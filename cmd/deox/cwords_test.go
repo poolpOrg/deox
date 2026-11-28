@@ -118,7 +118,7 @@ func cWordsProgram() (src, want string) {
 	}
 	// The bounds are a parameter: gcc warns of the unrolling it is
 	// asked for on a loop of a constant few turns that never turns twice.
-	w("    return int(sum)\n}\n\nfn labels(n: int) -> int {\n    let mut sum = 0")
+	w("    return sum as int\n}\n\nfn labels(n: int) -> int {\n    let mut sum = 0")
 	for i, n := range names {
 		w("    %s:\n    for i in 0..n {\n        for _ in 0..n {\n            if i == 1 { break %s }\n            continue %s\n        }\n    }\n    sum += %d", n, n, n, i+1)
 	}

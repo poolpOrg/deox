@@ -33,7 +33,7 @@ fn bitw() -> BitW {
 
 // add appends the low `bits` bits of v, at most 56.
 fn (w: mut BitW) add(v: u64, bits: u64) {
-    w.acc |= (v & ((u64(1) << bits) - 1)) << w.n
+    w.acc |= (v & ((1 as u64 << bits) - 1)) << w.n
     w.n += bits
     while w.n >= 8 {
         w.sb.push_byte(u8.truncate(w.acc))
@@ -66,14 +66,14 @@ struct CTable {
 // format lays a distribution out; None when the counts do not fill
 // the table.
 fn spread(norm: []int, log: u64) -> Option[List[u32]] {
-    let n = size(1) << log
+    let n = 1 as size << log
     let mut cells = List[u32]()
     for _ in 0..n { cells.push(0) }
     let mut low: size = 0
     for s in 0..norm.len() {
         if norm[s] == -1 {
             if low >= n { return None }
-            cells[n - 1 - low] = u32(s)
+            cells[n - 1 - low] = s as u32
             low += 1
         }
     }
@@ -82,10 +82,10 @@ fn spread(norm: []int, log: u64) -> Option[List[u32]] {
     let mut placed = low
     for s in 0..norm.len() {
         if norm[s] <= 0 { continue }
-        placed += size(norm[s])
+        placed += norm[s] as size
         if placed > n { return None }
         for _ in 0..norm[s] {
-            cells[pos] = u32(s)
+            cells[pos] = s as u32
             pos = (pos + step) & (n - 1)
             while pos >= n - low { pos = (pos + step) & (n - 1) }
         }
@@ -95,19 +95,19 @@ fn spread(norm: []int, log: u64) -> Option[List[u32]] {
 }
 
 fn ctable(norm: []int, log: u64) -> CTable {
-    let n = size(1) << log
+    let n = 1 as size << log
     let cells = spread(norm, log) or panic("zstd: a distribution that does not fill its table")
     let mut cumul = List[size]()
     let mut acc: size = 0
     for s in 0..norm.len() {
         cumul.push(acc)
-        acc += if norm[s] == -1 { 1 } else { size(norm[s]) }
+        acc += if norm[s] == -1 { 1 } else { norm[s] as size }
     }
     let mut next = List[u16]()
     for _ in 0..n { next.push(0) }
     for u in 0..n {
-        let s = size(cells[u])
-        next[cumul[s]] = u16(n + u)
+        let s = cells[u] as size
+        next[cumul[s]] = (n + u) as u16
         cumul[s] += 1
     }
     let mut bits = List[u32]()
@@ -116,15 +116,15 @@ fn ctable(norm: []int, log: u64) -> CTable {
     for s in 0..norm.len() {
         let c = norm[s]
         if c == 0 {
-            bits.push((u32(log + 1) << 16) - u32(n))
+            bits.push(((log + 1) as u32 << 16) - n as u32)
             find.push(0)
         } else if c == -1 || c == 1 {
-            bits.push((u32(log) << 16) - u32(n))
+            bits.push((log as u32 << 16) - n as u32)
             find.push(total - 1)
             total += 1
         } else {
-            let most = log - highbit(u64(c - 1))
-            bits.push((u32(most) << 16) - (u32(c) << u32(most)))
+            let most = log - highbit((c - 1) as u64)
+            bits.push((most as u32 << 16) - (c as u32 << most as u32))
             find.push(total - c)
             total += c
         }
@@ -136,15 +136,15 @@ fn ctable(norm: []int, log: u64) -> CTable {
 fn (t: CTable) first(sym: size) -> u32 {
     let nb = (t.bits[sym] + 32768) >> 16
     let value = (nb << 16) - t.bits[sym]
-    return u32(t.next[size(int(value >> nb) + t.find[sym])])
+    return t.next[((value >> nb) as int + t.find[sym]) as size] as u32
 }
 
 // put encodes sym from state: the bits the state gives up go to w, and
 // the result is the next state.
 fn (t: CTable) put(w: mut BitW, state: u32, sym: size) -> u32 {
     let nb = (state + t.bits[sym]) >> 16
-    w.add(u64(state), u64(nb))
-    return u32(t.next[size(int(state >> nb) + t.find[sym])])
+    w.add(state as u64, nb as u64)
+    return t.next[((state >> nb) as int + t.find[sym]) as size] as u32
 }
 
 // log2_256 is 256 times the base-2 logarithm of a nonzero x, a little
@@ -157,14 +157,14 @@ fn log2_256(x: u64) -> u64 {
 // normalize scales counts to sum to 1 << log, every symbol that
 // occurs keeping at least one.
 fn normalize(count: []u32, total: u64, log: u64) -> List[int] {
-    let n = int(size(1) << log)
+    let n = (1 as size << log) as int
     let mut norm = List[int]()
     let mut used = 0
     let mut largest: size = 0
     for s in 0..count.len() {
         let mut v = 0
         if count[s] > 0 {
-            v = int((u64(count[s]) * u64(n) + total / 2) / total)
+            v = ((count[s] as u64 * n as u64 + total / 2) / total) as int
             if v == 0 { v = 1 }
             if count[s] > count[largest] { largest = s }
         }
@@ -194,8 +194,8 @@ fn normalize(count: []u32, total: u64, log: u64) -> List[int] {
 fn write_ncount(norm: List[int], log: u64) -> string {
     let mut w = bitw()
     w.add(log - 5, 4)
-    let mut remaining = (1 << int(log)) + 1
-    let mut threshold = 1 << int(log)
+    let mut remaining = (1 << log as int) + 1
+    let mut threshold = 1 << log as int
     let mut nb = log + 1
     let mut s: size = 0
     let mut prev0 = false
@@ -207,7 +207,7 @@ fn write_ncount(norm: List[int], log: u64) -> string {
                 w.add(3, 2)
                 start += 3
             }
-            w.add(u64(s - start), 2)
+            w.add((s - start) as u64, 2)
         }
         let mut count = norm[s]
         s += 1
@@ -215,7 +215,7 @@ fn write_ncount(norm: List[int], log: u64) -> string {
         remaining -= count
         count += 1
         if count >= threshold { count += max }
-        w.add(u64(count), if count < max { nb - 1 } else { nb })
+        w.add(count as u64, if count < max { nb - 1 } else { nb })
         prev0 = count == 1
         while remaining < threshold {
             nb -= 1
@@ -232,9 +232,9 @@ fn write_ncount(norm: List[int], log: u64) -> string {
 // alphabet whose highest symbol is top.
 fn table_log(most: u64, n: size, top: size) -> u64 {
     let mut log = most
-    if n > 4 && highbit(u64(n - 1)) - 2 < log { log = highbit(u64(n - 1)) - 2 }
-    let floor_a = highbit(u64(n)) + 1
-    let floor_b = highbit(u64(top)) + 2
+    if n > 4 && highbit((n - 1) as u64) - 2 < log { log = highbit((n - 1) as u64) - 2 }
+    let floor_a = highbit(n as u64) + 1
+    let floor_b = highbit(top as u64) + 2
     let floor = if floor_a < floor_b { floor_a } else { floor_b }
     if floor > log { log = floor }
     if log < 5 { log = 5 }
@@ -247,7 +247,7 @@ fn table_log(most: u64, n: size, top: size) -> u64 {
 // two bytes occur.
 fn huf_code_lengths(freq: [256]u32) -> [256]u8 {
     let mut order = List[size]()
-    for s in 0..size(256) {
+    for s in 0..256 as size {
         if freq[s] > 0 { order.push(s) }
     }
     order.sort(fn(a, b) { return freq[a] < freq[b] || (freq[a] == freq[b] && a < b) })
@@ -257,7 +257,7 @@ fn huf_code_lengths(freq: [256]u32) -> [256]u8 {
     let mut weight = List[u64]()
     let mut parent = List[size]()
     for i in 0..m {
-        weight.push(u64(freq[order[i]]))
+        weight.push(freq[order[i]] as u64)
         parent.push(0)
     }
     let mut i: size = 0
@@ -293,15 +293,15 @@ fn huf_code_lengths(freq: [256]u32) -> [256]u8 {
     let cap: u64 = 11
     let mut total: u64 = 0
     for k in 0..m {
-        if u64(depth[k]) > cap { depth[k] = u8(cap) }
-        total += u64(1) << (cap - u64(depth[k]))
+        if depth[k] as u64 > cap { depth[k] = cap as u8 }
+        total += 1 as u64 << (cap - depth[k] as u64)
     }
-    let full = u64(1) << cap
+    let full = 1 as u64 << cap
     while total > full {
         for k in 0..m {
-            if u64(depth[k]) < cap {
+            if depth[k] as u64 < cap {
                 depth[k] += 1
-                total -= u64(1) << (cap - u64(depth[k]))
+                total -= 1 as u64 << (cap - depth[k] as u64)
                 break
             }
         }
@@ -310,7 +310,7 @@ fn huf_code_lengths(freq: [256]u32) -> [256]u8 {
         let mut k = m
         while k > 0 {
             k -= 1
-            let gain = u64(1) << (cap - u64(depth[k]))
+            let gain = 1 as u64 << (cap - depth[k] as u64)
             if depth[k] > 1 && gain <= full - total {
                 depth[k] -= 1
                 total += gain
@@ -331,9 +331,9 @@ fn huf_encode(out: mut strbuf, s: string, from: size, to: size, code: [256]u16, 
     let mut i = to
     while i > from {
         i -= 1
-        let b = size(s[i])
-        acc |= u64(code[b]) << n
-        n += u64(len[b])
+        let b = s[i] as size
+        acc |= code[b] as u64 << n
+        n += len[b] as u64
         if n >= 32 {
             out.push_byte(u8.truncate(acc))
             out.push_byte(u8.truncate(acc >> 8))
@@ -343,7 +343,7 @@ fn huf_encode(out: mut strbuf, s: string, from: size, to: size, code: [256]u16, 
             n -= 32
         }
     }
-    acc |= u64(1) << n
+    acc |= 1 as u64 << n
     n += 1
     while n > 0 {
         out.push_byte(u8.truncate(acc))
@@ -363,47 +363,47 @@ fn huf_weights(weights: List[u8]) -> Option[string] {
         let mut top: size = 0
         let mut most: u32 = 0
         for w in weights {
-            count[size(w)] += 1
-            if size(w) > top { top = size(w) }
-            if count[size(w)] > most { most = count[size(w)] }
+            count[w as size] += 1
+            if w as size > top { top = w as size }
+            if count[w as size] > most { most = count[w as size] }
         }
-        if most < u32(n) && most > 1 {
+        if most < n as u32 && most > 1 {
             let log = table_log(6, n, top)
-            let norm = normalize(count[..top + 1], u64(n), log)
+            let norm = normalize(count[..top + 1], n as u64, log)
             let ct = ctable(norm, log)
             let mut w = bitw()
             let mut s1: u32 = 0
             let mut s2: u32 = 0
             let mut i = n
             if n % 2 == 1 {
-                s1 = ct.first(size(weights[n - 1]))
-                s2 = ct.first(size(weights[n - 2]))
-                s1 = ct.put(&w, s1, size(weights[n - 3]))
+                s1 = ct.first(weights[n - 1] as size)
+                s2 = ct.first(weights[n - 2] as size)
+                s1 = ct.put(&w, s1, weights[n - 3] as size)
                 i = n - 3
             } else {
-                s2 = ct.first(size(weights[n - 1]))
-                s1 = ct.first(size(weights[n - 2]))
+                s2 = ct.first(weights[n - 1] as size)
+                s1 = ct.first(weights[n - 2] as size)
                 i = n - 2
             }
             while i > 0 {
-                s2 = ct.put(&w, s2, size(weights[i - 1]))
-                s1 = ct.put(&w, s1, size(weights[i - 2]))
+                s2 = ct.put(&w, s2, weights[i - 1] as size)
+                s1 = ct.put(&w, s1, weights[i - 2] as size)
                 i -= 2
             }
-            w.add(u64(s2), log)
-            w.add(u64(s1), log)
+            w.add(s2 as u64, log)
+            w.add(s1 as u64, log)
             packed = write_ncount(norm, log) + w.finish()
         }
     }
     if packed.len() > 0 && packed.len() < 128 && (n > 128 || packed.len() < (n + 1) / 2) {
         let mut sb = strbuf()
-        sb.push_byte(u8(packed.len()))
+        sb.push_byte(packed.len() as u8)
         sb.push(packed)
         return Some(sb.into_string())
     }
     if n > 128 { return None }
     let mut sb = strbuf()
-    sb.push_byte(u8(127 + n))
+    sb.push_byte((127 + n) as u8)
     let mut i: size = 0
     while i < n {
         sb.push_byte(weights[i] << 4 | (if i + 1 < n { weights[i + 1] } else { 0 }))
@@ -417,10 +417,10 @@ fn huf_weights(weights: List[u8]) -> Option[string] {
 fn push_literals(out: mut strbuf, lits: string) {
     let n = lits.len()
     let mut freq = [256]u32{}
-    for i in 0..n { freq[size(lits[i])] += 1 }
+    for i in 0..n { freq[lits[i] as size] += 1 }
     let mut distinct: size = 0
     let mut last: size = 0
-    for s in 0..size(256) {
+    for s in 0..256 as size {
         if freq[s] > 0 {
             distinct += 1
             last = s
@@ -429,14 +429,14 @@ fn push_literals(out: mut strbuf, lits: string) {
     if n > 0 && distinct == 1 {
         // One byte, repeated.
         if n < 32 {
-            out.push_byte(u8(1 | n << 3))
+            out.push_byte((1 | n << 3) as u8)
         } else if n < 4096 {
             out.push_byte(u8.truncate(1 | 1 << 2 | (n & 15) << 4))
-            out.push_byte(u8(n >> 4))
+            out.push_byte((n >> 4) as u8)
         } else {
             out.push_byte(u8.truncate(1 | 3 << 2 | (n & 15) << 4))
             out.push_byte(u8.truncate(n >> 4))
-            out.push_byte(u8(n >> 12))
+            out.push_byte((n >> 12) as u8)
         }
         out.push_byte(lits[0])
         return
@@ -445,23 +445,23 @@ fn push_literals(out: mut strbuf, lits: string) {
         let lens = huf_code_lengths(freq)
         let mut longest: u8 = 0
         let mut bits: u64 = 0
-        for s in 0..size(256) {
+        for s in 0..256 as size {
             if lens[s] > longest { longest = lens[s] }
-            bits += u64(freq[s]) * u64(lens[s])
+            bits += freq[s] as u64 * lens[s] as u64
         }
         let mut weights = List[u8]()
         for s in 0..last { weights.push(if lens[s] == 0 { 0 } else { longest + 1 - lens[s] }) }
         if let Some(tree) = huf_weights(weights) {
-            if size(bits / 8) + 6 + tree.len() + (n >> 6) + 2 < n {
+            if (bits / 8) as size + 6 + tree.len() + (n >> 6) + 2 < n {
                 // Codes in the order the decoder lays its table out:
                 // by weight, then by byte.
                 let mut code = [256]u16{}
                 let mut pos: u16 = 0
-                for w in 1..size(longest) + 1 {
+                for w in 1..longest as size + 1 {
                     for s in 0..last + 1 {
-                        if lens[s] != 0 && size(longest) + 1 - size(lens[s]) == w {
-                            code[s] = pos >> u16(w - 1)
-                            pos += u16(1) << u16(w - 1)
+                        if lens[s] != 0 && longest as size + 1 - lens[s] as size == w {
+                            code[s] = pos >> (w - 1) as u16
+                            pos += 1 as u16 << (w - 1) as u16
                         }
                     }
                 }
@@ -472,7 +472,7 @@ fn push_literals(out: mut strbuf, lits: string) {
                     let each = (n + 3) / 4
                     let mut streams = strbuf()
                     let mut mark = [4]size{}
-                    for k in 0..size(4) {
+                    for k in 0..4 as size {
                         let from = k * each
                         let to = if k == 3 { n } else { from + each }
                         huf_encode(&streams, lits, from, to, code, lens)
@@ -524,14 +524,14 @@ fn push_literals(out: mut strbuf, lits: string) {
         }
     }
     if n < 32 {
-        out.push_byte(u8(n << 3))
+        out.push_byte((n << 3) as u8)
     } else if n < 4096 {
         out.push_byte(u8.truncate(1 << 2 | (n & 15) << 4))
-        out.push_byte(u8(n >> 4))
+        out.push_byte((n >> 4) as u8)
     } else {
         out.push_byte(u8.truncate(3 << 2 | (n & 15) << 4))
         out.push_byte(u8.truncate(n >> 4))
-        out.push_byte(u8(n >> 12))
+        out.push_byte((n >> 12) as u8)
     }
     out.push(lits)
 }
@@ -539,14 +539,14 @@ fn push_literals(out: mut strbuf, lits: string) {
 // ll_code and ml_code are the codes of a literal length and of a
 // match length.
 fn ll_code(v: u64) -> size {
-    if v < 16 { return size(v) }
+    if v < 16 { return v as size }
     let mut c: size = 16
     while c < 35 && ll_base[c + 1] <= v { c += 1 }
     return c
 }
 
 fn ml_code(v: u64) -> size {
-    if v < 35 { return size(v - 3) }
+    if v < 35 { return (v - 3) as size }
     let mut c: size = 32
     while c < 52 && ml_base[c + 1] <= v { c += 1 }
     return c
@@ -560,8 +560,8 @@ fn cost(count: []u32, norm: []int, log: u64) -> Option[u64] {
     for s in 0..count.len() {
         if count[s] == 0 { continue }
         if s >= norm.len() || norm[s] == 0 { return None }
-        let share = if norm[s] < 0 { 1 } else { u64(norm[s]) }
-        total += u64(count[s]) * (log * 256 - log2_256(share))
+        let share = if norm[s] < 0 { 1 } else { norm[s] as u64 }
+        total += count[s] as u64 * (log * 256 - log2_256(share))
     }
     return Some(total)
 }
@@ -585,19 +585,19 @@ fn pick_table(head: mut strbuf, codes: List[u8], alphabet: size, most: u64, pres
     for _ in 0..alphabet { count.push(0) }
     let mut top: size = 0
     for c in codes {
-        count[size(c)] += 1
-        if size(c) > top { top = size(c) }
+        count[c as size] += 1
+        if c as size > top { top = c as size }
     }
     let n = codes.len()
-    if count[top] == u32(n) {
-        head.push_byte(u8(top))
+    if count[top] == n as u32 {
+        head.push_byte(top as u8)
         return (1, CTable{ log: 0, next: List[u16](), bits: List[u32](), find: List[int]() })
     }
     let fixed = cost(count, preset, preset_log)
     let log = table_log(most, n, top)
-    let norm = normalize(count[..top + 1], u64(n), log)
+    let norm = normalize(count[..top + 1], n as u64, log)
     let desc = write_ncount(norm, log)
-    let mine = (cost(count[..top + 1], norm, log) or 0) + u64(desc.len()) * 8 * 256
+    let mine = (cost(count[..top + 1], norm, log) or 0) + desc.len() as u64 * 8 * 256
     if let Some(f) = fixed {
         if f <= mine { return (0, ctable(preset, preset_log)) }
     }
@@ -609,9 +609,9 @@ fn pick_table(head: mut strbuf, codes: List[u8], alphabet: size, most: u64, pres
 fn push_sequences(out: mut strbuf, q: Seqs) {
     let n = q.ll.len()
     if n < 128 {
-        out.push_byte(u8(n))
+        out.push_byte(n as u8)
     } else if n < 0x7F00 {
-        out.push_byte(u8(128 + (n >> 8)))
+        out.push_byte((128 + (n >> 8)) as u8)
         out.push_byte(u8.truncate(n))
     } else {
         out.push_byte(255)
@@ -623,41 +623,41 @@ fn push_sequences(out: mut strbuf, q: Seqs) {
     let mut mlc = List[u8]()
     let mut ofc = List[u8]()
     for i in 0..n {
-        llc.push(u8(ll_code(u64(q.ll[i]))))
-        mlc.push(u8(ml_code(u64(q.ml[i]))))
-        ofc.push(u8(highbit(u64(q.of[i]))))
+        llc.push(ll_code(q.ll[i] as u64) as u8)
+        mlc.push(ml_code(q.ml[i] as u64) as u8)
+        ofc.push(highbit(q.of[i] as u64) as u8)
     }
     let mut head = strbuf()
     let (ll_mode, ll_t) = pick_table(&head, llc, 36, 9, ll_default, 6)
     let (of_mode, of_t) = pick_table(&head, ofc, 32, 8, of_default, 5)
     let (ml_mode, ml_t) = pick_table(&head, mlc, 53, 9, ml_default, 6)
-    out.push_byte(u8(ll_mode << 6 | of_mode << 4 | ml_mode << 2))
+    out.push_byte((ll_mode << 6 | of_mode << 4 | ml_mode << 2) as u8)
     out.push(head.into_string())
     // The decoder reads the stream from its end, so the last sequence
     // is written first; a code sent as "one repeated" has no state.
     let mut w = bitw()
     let last = n - 1
-    let mut sm: u32 = if ml_mode == 1 { 0 } else { ml_t.first(size(mlc[last])) }
-    let mut so: u32 = if of_mode == 1 { 0 } else { of_t.first(size(ofc[last])) }
-    let mut sl: u32 = if ll_mode == 1 { 0 } else { ll_t.first(size(llc[last])) }
+    let mut sm: u32 = if ml_mode == 1 { 0 } else { ml_t.first(mlc[last] as size) }
+    let mut so: u32 = if of_mode == 1 { 0 } else { of_t.first(ofc[last] as size) }
+    let mut sl: u32 = if ll_mode == 1 { 0 } else { ll_t.first(llc[last] as size) }
     let mut i = n
     while i > 0 {
         i -= 1
-        let lc = size(llc[i])
-        let mc = size(mlc[i])
-        let oc = size(ofc[i])
+        let lc = llc[i] as size
+        let mc = mlc[i] as size
+        let oc = ofc[i] as size
         if i != last {
             if of_mode != 1 { so = of_t.put(&w, so, oc) }
             if ml_mode != 1 { sm = ml_t.put(&w, sm, mc) }
             if ll_mode != 1 { sl = ll_t.put(&w, sl, lc) }
         }
-        w.add(u64(q.ll[i]) - ll_base[lc], ll_extra[lc])
-        w.add(u64(q.ml[i]) - ml_base[mc], ml_extra[mc])
-        w.add(u64(q.of[i]) - (u64(1) << u64(oc)), u64(oc))
+        w.add(q.ll[i] as u64 - ll_base[lc], ll_extra[lc])
+        w.add(q.ml[i] as u64 - ml_base[mc], ml_extra[mc])
+        w.add(q.of[i] as u64 - (1 as u64 << oc as u64), oc as u64)
     }
-    if ml_mode != 1 { w.add(u64(sm), ml_t.log) }
-    if of_mode != 1 { w.add(u64(so), of_t.log) }
-    if ll_mode != 1 { w.add(u64(sl), ll_t.log) }
+    if ml_mode != 1 { w.add(sm as u64, ml_t.log) }
+    if of_mode != 1 { w.add(so as u64, of_t.log) }
+    if ll_mode != 1 { w.add(sl as u64, ll_t.log) }
     out.push(w.finish())
 }
 
@@ -695,20 +695,20 @@ fn comp(level: int) -> Comp {
     if lv == 2 {
         c.wlog = 20
         c.hlog = 16
-        for _ in 0..size(1) << c.hlog { c.long.push(0) }
+        for _ in 0..1 as size << c.hlog { c.long.push(0) }
     } else if lv == 3 {
         c.wlog = 21
         c.hlog = 17
-        for _ in 0..size(1) << c.hlog { c.long.push(0) }
+        for _ in 0..1 as size << c.hlog { c.long.push(0) }
     } else if lv > 3 {
         c.lazy = true
         c.hlog = 17
         c.wlog = if lv < 6 { 21 } else if lv < 8 { 22 } else { 23 }
-        c.depth = size(1) << size(lv - 2)
+        c.depth = 1 as size << (lv - 2) as size
     }
-    for _ in 0..size(1) << c.hlog { c.head.push(0) }
+    for _ in 0..1 as size << c.hlog { c.head.push(0) }
     if c.depth > 0 {
-        for _ in 0..size(1) << c.wlog { c.prev.push(0) }
+        for _ in 0..1 as size << c.wlog { c.prev.push(0) }
     }
     return c
 }
@@ -747,9 +747,9 @@ fn (c: mut Comp) note(q: mut Seqs, buf: string, anchor: size, at: size, len: siz
             c.rep1 = offset
         }
     }
-    q.ll.push(u32(ll))
-    q.ml.push(u32(len))
-    q.of.push(u32(v))
+    q.ll.push(ll as u32)
+    q.ml.push(len as u32)
+    q.of.push(v as u32)
 }
 
 // run_length is how many bytes at a and at b are the same, b before
@@ -768,7 +768,7 @@ fn (c: mut Comp) scan(q: mut Seqs, buf: string, low: size, from: size, to: size)
     let stop = to - 7
     let org = c.origin
     let shift = 32 - c.hlog
-    let window = size(1) << c.wlog
+    let window = 1 as size << c.wlog
     let wmask = window - 1
     let mut i = from
     if c.depth == 0 {
@@ -790,18 +790,18 @@ fn (c: mut Comp) scan(q: mut Seqs, buf: string, low: size, from: size, to: size)
                 }
             }
             let here = buf[i..i + 8]
-            let v = u32(here[0]) | u32(here[1]) << 8 | u32(here[2]) << 16 | u32(here[3]) << 24
-            let h = size(u32.wrapping_mul(v, 2654435761) >> u32(shift))
-            let e = size(c.head[h])
+            let v = here[0] as u32 | here[1] as u32 << 8 | here[2] as u32 << 16 | here[3] as u32 << 24
+            let h = (u32.wrapping_mul(v, 2654435761) >> shift as u32) as size
+            let e = c.head[h] as size
             let mark = u32.truncate(org + i + 1)
             c.head[h] = mark
             let mut el: size = 0
             if two {
                 // A second table over eight bytes finds the longer
                 // matches, which are worth more than the nearer ones.
-                let v8 = u64(v) | u64(here[4]) << 32 | u64(here[5]) << 40 | u64(here[6]) << 48 | u64(here[7]) << 56
-                let hl = size(u64.wrapping_mul(v8, 0xCF1BBCDCB7A56463) >> lshift)
-                el = size(c.long[hl])
+                let v8 = v as u64 | here[4] as u64 << 32 | here[5] as u64 << 40 | here[6] as u64 << 48 | here[7] as u64 << 56
+                let hl = (u64.wrapping_mul(v8, 0xCF1BBCDCB7A56463) >> lshift) as size
+                el = c.long[hl] as size
                 c.long[hl] = mark
             }
             if !found {
@@ -840,11 +840,11 @@ fn (c: mut Comp) scan(q: mut Seqs, buf: string, low: size, from: size, to: size)
                 // come.
                 for k in [at + 2, i - 2] {
                     let w = buf[k..k + 8]
-                    let kv = u32(w[0]) | u32(w[1]) << 8 | u32(w[2]) << 16 | u32(w[3]) << 24
-                    c.head[size(u32.wrapping_mul(kv, 2654435761) >> u32(shift))] = u32.truncate(org + k + 1)
+                    let kv = w[0] as u32 | w[1] as u32 << 8 | w[2] as u32 << 16 | w[3] as u32 << 24
+                    c.head[(u32.wrapping_mul(kv, 2654435761) >> shift as u32) as size] = u32.truncate(org + k + 1)
                     if two {
-                        let k8 = u64(kv) | u64(w[4]) << 32 | u64(w[5]) << 40 | u64(w[6]) << 48 | u64(w[7]) << 56
-                        c.long[size(u64.wrapping_mul(k8, 0xCF1BBCDCB7A56463) >> lshift)] = u32.truncate(org + k + 1)
+                        let k8 = kv as u64 | w[4] as u64 << 32 | w[5] as u64 << 40 | w[6] as u64 << 48 | w[7] as u64 << 56
+                        c.long[(u64.wrapping_mul(k8, 0xCF1BBCDCB7A56463) >> lshift) as size] = u32.truncate(org + k + 1)
                     }
                 }
             }
@@ -885,9 +885,9 @@ fn (c: mut Comp) scan(q: mut Seqs, buf: string, low: size, from: size, to: size)
                 }
             }
             let here = buf[at..at + 4]
-            let v = u32(here[0]) | u32(here[1]) << 8 | u32(here[2]) << 16 | u32(here[3]) << 24
-            let h = size(u32.wrapping_mul(v, 2654435761) >> u32(shift))
-            let mut e = size(c.head[h])
+            let v = here[0] as u32 | here[1] as u32 << 8 | here[2] as u32 << 16 | here[3] as u32 << 24
+            let h = (u32.wrapping_mul(v, 2654435761) >> shift as u32) as size
+            let mut e = c.head[h] as size
             if turn == 0 || at > i {
                 c.prev[(org + at) & wmask] = u32.truncate(e)
                 c.head[h] = u32.truncate(org + at + 1)
@@ -901,7 +901,7 @@ fn (c: mut Comp) scan(q: mut Seqs, buf: string, low: size, from: size, to: size)
                     if l >= 4 {
                         // A longer match is worth more; a farther one
                         // costs the bits of its offset.
-                        let g = l * 4 + 64 - size(highbit(u64(at - p + 1)))
+                        let g = l * 4 + 64 - highbit((at - p + 1) as u64) as size
                         if g > gain {
                             gain = g
                             len = l
@@ -912,7 +912,7 @@ fn (c: mut Comp) scan(q: mut Seqs, buf: string, low: size, from: size, to: size)
                         if l >= 128 { break }
                     }
                 }
-                let before = size(c.prev[(org + p) & wmask])
+                let before = c.prev[(org + p) & wmask] as size
                 if before >= e { break }
                 e = before
                 tries -= 1
@@ -963,8 +963,8 @@ fn (c: mut Comp) scan(q: mut Seqs, buf: string, low: size, from: size, to: size)
         // otherwise make chains that take forever to walk.
         if end > k + 64 { k = end - 64 }
         while k < end && k < stop {
-            let kv = u32(buf[k]) | u32(buf[k + 1]) << 8 | u32(buf[k + 2]) << 16 | u32(buf[k + 3]) << 24
-            let kh = size(u32.wrapping_mul(kv, 2654435761) >> u32(shift))
+            let kv = buf[k] as u32 | buf[k + 1] as u32 << 8 | buf[k + 2] as u32 << 16 | buf[k + 3] as u32 << 24
+            let kh = (u32.wrapping_mul(kv, 2654435761) >> shift as u32) as size
             c.prev[(org + k) & wmask] = c.head[kh]
             c.head[kh] = u32.truncate(org + k + 1)
             k += 1
@@ -1034,28 +1034,28 @@ fn (c: mut Comp) start(out: mut strbuf, known: Option[size]) {
         Some(_) => true
         None    => false
     }
-    if sized && n <= size(1) << c.wlog {
+    if sized && n <= 1 as size << c.wlog {
         if n < 256 {
             out.push_byte(0x24)
-            out.push_byte(u8(n))
+            out.push_byte(n as u8)
         } else if n < 65792 {
             out.push_byte(0x64)
             out.push_byte(u8.truncate(n - 256))
             out.push_byte(u8.truncate((n - 256) >> 8))
         } else {
             out.push_byte(0xA4)
-            for k in 0..size(4) { out.push_byte(u8.truncate(n >> (8 * k))) }
+            for k in 0..4 as size { out.push_byte(u8.truncate(n >> (8 * k))) }
         }
         return
     }
     if sized {
         out.push_byte(0xC4)
-        out.push_byte(u8((c.wlog - 10) << 3))
-        for k in 0..size(8) { out.push_byte(u8.truncate(n >> (8 * k))) }
+        out.push_byte(((c.wlog - 10) << 3) as u8)
+        for k in 0..8 as size { out.push_byte(u8.truncate(n >> (8 * k))) }
         return
     }
     out.push_byte(0x04)
-    out.push_byte(u8((c.wlog - 10) << 3))
+    out.push_byte(((c.wlog - 10) << 3) as u8)
 }
 
 // add compresses data onto out as whole blocks, after what came
@@ -1084,9 +1084,9 @@ fn (c: mut Comp) add(out: mut strbuf, data: string, last: bool) {
     if last {
         if data.len() == 0 { out.push("\x01\x00\x00") }
         let sum = u32.truncate(c.sum.sum())
-        for k in 0..u32(4) { out.push_byte(u8.truncate(sum >> (8 * k))) }
+        for k in 0..4 as u32 { out.push_byte(u8.truncate(sum >> (8 * k))) }
     }
-    let window = size(1) << c.wlog
+    let window = 1 as size << c.wlog
     let keep = if n > window { window } else { n }
     c.origin += n - keep
     c.hist = buf[n - keep..].copy()
@@ -1144,7 +1144,7 @@ pub fn (w: mut Writer[W]) write(data: string) -> Result[(), io.Error] {
     if w.closed || data.len() == 0 { return Ok }
     w.pending.push(data.copy())
     w.held += data.len()
-    if w.held >= size(1) << w.c.wlog { w.emit(false)? }
+    if w.held >= 1 as size << w.c.wlog { w.emit(false)? }
     return Ok
 }
 

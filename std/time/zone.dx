@@ -146,7 +146,7 @@ fn malformed[T](why: string) -> Result[T, ZoneError] {
 
 /// The four bytes at `at`, big-endian, unsigned and signed.
 fn be_u32(s: string, at: size) -> int {
-    return (int(s[at]) << 24) | (int(s[at + 1]) << 16) | (int(s[at + 2]) << 8) | int(s[at + 3])
+    return (s[at] as int << 24) | (s[at + 1] as int << 16) | (s[at + 2] as int << 8) | s[at + 3] as int
 }
 
 fn be_i32(s: string, at: size) -> int {
@@ -174,8 +174,8 @@ struct Header {
 /// that sums and products of the counts cannot overflow.
 fn read_count(data: string, at: size) -> Result[size, ZoneError] {
     let n = be_u32(data, at)
-    if n > int(data.len()) { return malformed("a count is larger than the file") }
-    return Ok(size(n))
+    if n > data.len() as int { return malformed("a count is larger than the file") }
+    return Ok(n as size)
 }
 
 /// The header at `at`.
@@ -228,7 +228,7 @@ pub fn parse_tzif(name: string, data: string) -> Result[Zone, ZoneError] {
     at += h.timecnt * width
     let mut idx = List[size]()
     for i in 0..h.timecnt {
-        let k = size(data[at + i])
+        let k = data[at + i] as size
         if k >= h.typecnt { return malformed("transition names a type that is not there") }
         idx.push(k)
     }
@@ -240,7 +240,7 @@ pub fn parse_tzif(name: string, data: string) -> Result[Zone, ZoneError] {
         let offset = be_i32(data, rec)
         if offset < min_offset || offset > max_offset { return malformed(f"offset {offset} is out of range") }
         if data[rec + 4] > 1 { return malformed("daylight saving flag is neither 0 nor 1") }
-        let start = size(data[rec + 5])
+        let start = data[rec + 5] as size
         if start >= h.charcnt { return malformed("abbreviation index is out of range") }
         let mut end = start
         while end < h.charcnt && data[chars + end] != 0 { end += 1 }
@@ -301,7 +301,7 @@ fn tz_number(s: string, pos: mut size, digits: size, max: int) -> Option[int] {
     let start = pos
     let mut v = 0
     while pos < s.len() && is_digit(s[pos]) && pos - start < digits {
-        v = v * 10 + int(s[pos] - '0')
+        v = v * 10 + (s[pos] - '0') as int
         pos += 1
     }
     if pos == start || v > max { return None }

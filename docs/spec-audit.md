@@ -116,7 +116,7 @@ code.
     checker; `0755` is octal 493, a C rule deox never documented.
     (SYNTAX §2)
 11. **Runes out of range.** `'\u{D800}'` and `'\u{110000}'` silently
-    become U+FFFD, and `rune(n)` and `let r: rune = 0x110000` accept
+    become U+FFFD, and `n as rune` and `let r: rune = 0x110000` accept
     any number, although a rune holds a Unicode scalar value. (SPEC
     §11.11, SYNTAX §2)
 12. **An unexported method satisfies a foreign interface.** A private
@@ -125,8 +125,8 @@ code.
 13. **`compare` and `equals` are only checked to exist.** `fn (a: P)
     compare(b: P) -> string` passes the checker and fails in the C
     compiler. (SPEC §11.9)
-14. **Float to integer bounds are asymmetric.** `u8(255.9)` is 255 but
-    `u8(-0.9)` traps, `i8(-128.9)` traps: the check is made before the
+14. **Float to integer bounds are asymmetric.** `255.9 as u8` is 255 but
+    `-0.9 as u8` traps, `-128.9 as i8` traps: the check is made before the
     truncation it is about. (SPEC §11.11)
 15. **A deadlocked `main` hangs.** The runtime has a deadlock panic
     ("every task is waiting"), but `let c = chan int(); discard <-c`
@@ -181,7 +181,7 @@ compiler disagrees. These are the ones to look at:
   traps when negative or at least the width.
 - **`f64` to `f32` rounds**, overflowing to an infinity (§11.11):
   floats never trap. The integer bound check of float conversions is
-  on the truncated value, so `u8(-0.9)` is 0.
+  on the truncated value, so `-0.9 as u8` is 0.
 - **A range is not a value** (§11.13): it is written in a `for`, a
   slice expression and a pattern, and `let r = 0..3` is refused. The
   alternative is a `Range[T]` type with methods, which nothing in the

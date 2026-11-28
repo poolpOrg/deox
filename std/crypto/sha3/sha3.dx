@@ -109,7 +109,7 @@ fn keccak(a: mut [25]u64) {
     let mut a22 = a[22]
     let mut a23 = a[23]
     let mut a24 = a[24]
-    for r in 0..size(24) {
+    for r in 0..24 as size {
         let c0 = a0 ^ a5 ^ a10 ^ a15 ^ a20
         let c1 = a1 ^ a6 ^ a11 ^ a16 ^ a21
         let c2 = a2 ^ a7 ^ a12 ^ a17 ^ a22
@@ -244,7 +244,7 @@ fn sponge(rate: size, suffix: u8) -> Sponge {
 fn xor_block(a: mut [25]u64, b: [168]u8, rate: size) {
     for i in 0..rate / 8 {
         let mut w: u64 = 0
-        for j in 0..size(8) { w = w | (u64(b[8 * i + j]) << u64(8 * j)) }
+        for j in 0..8 as size { w = w | (b[8 * i + j] as u64 << (8 * j) as u64) }
         a[i] = a[i] ^ w
     }
 }
@@ -269,8 +269,8 @@ fn (s: mut Sponge) absorb(data: string) {
         let p = data[at..at + rate]
         for i in 0..rate / 8 {
             let j = 8 * i
-            let w = u64(p[j]) | (u64(p[j + 1]) << 8) | (u64(p[j + 2]) << 16) | (u64(p[j + 3]) << 24) |
-                (u64(p[j + 4]) << 32) | (u64(p[j + 5]) << 40) | (u64(p[j + 6]) << 48) | (u64(p[j + 7]) << 56)
+            let w = p[j] as u64 | (p[j + 1] as u64 << 8) | (p[j + 2] as u64 << 16) | (p[j + 3] as u64 << 24) |
+                (p[j + 4] as u64 << 32) | (p[j + 5] as u64 << 40) | (p[j + 6] as u64 << 48) | (p[j + 7] as u64 << 56)
             s.a[i] = s.a[i] ^ w
         }
         keccak(&s.a)
@@ -447,7 +447,7 @@ pub fn (h: Hasher) sum() -> string {
 pub fn (h: Hasher) sum_into(out: mut [64]u8) {
     // A digest is never longer than the rate, so one block holds it.
     let a = h.s.finish()
-    for i in 0..h.out { out[i] = u8.truncate(a[i / 8] >> u64(8 * (i % 8))) }
+    for i in 0..h.out { out[i] = u8.truncate(a[i / 8] >> (8 * (i % 8)) as u64) }
 }
 
 /// sum in lowercase hex.
@@ -487,26 +487,26 @@ pub fn new_shake256() -> Shake {
 // and at least one, after their count.
 fn left_encode(x: u64) -> string {
     let mut n: size = 1
-    while n < 8 && x >> u64(8 * n) != 0 { n += 1 }
+    while n < 8 && x >> (8 * n) as u64 != 0 { n += 1 }
     let mut sb = strbuf()
     sb.push_byte(u8.truncate(n))
-    for i in 0..n { sb.push_byte(u8.truncate(x >> u64(8 * (n - 1 - i)))) }
+    for i in 0..n { sb.push_byte(u8.truncate(x >> (8 * (n - 1 - i)) as u64)) }
     return sb.into_string()
 }
 
 // right_encode: the same bytes before their count.
 fn right_encode(x: u64) -> string {
     let mut n: size = 1
-    while n < 8 && x >> u64(8 * n) != 0 { n += 1 }
+    while n < 8 && x >> (8 * n) as u64 != 0 { n += 1 }
     let mut sb = strbuf()
-    for i in 0..n { sb.push_byte(u8.truncate(x >> u64(8 * (n - 1 - i)))) }
+    for i in 0..n { sb.push_byte(u8.truncate(x >> (8 * (n - 1 - i)) as u64)) }
     sb.push_byte(u8.truncate(n))
     return sb.into_string()
 }
 
 // encode_string, absorbed: the length of s in bits, then s.
 fn (s: mut Sponge) absorb_string(text: string) {
-    s.absorb(left_encode(u64(text.len()) * 8))
+    s.absorb(left_encode(text.len() as u64 * 8))
     s.absorb(text)
 }
 
@@ -514,7 +514,7 @@ fn cshake(rate: size, name: string, custom: string) -> Shake {
     // With neither string, cSHAKE is defined to be SHAKE.
     if name.len() == 0 && custom.len() == 0 { return Shake{ s: sponge(rate, 0x1F) } }
     let mut s = sponge(rate, 0x04)
-    s.absorb(left_encode(u64(rate)))
+    s.absorb(left_encode(rate as u64))
     s.absorb_string(name)
     s.absorb_string(custom)
     s.fill_block()
@@ -619,12 +619,12 @@ pub fn (o: mut Output) take(n: size) -> string {
             o.at += 8
             left -= 8
         } else {
-            out.push_byte(u8.truncate(o.a[o.at / 8] >> u64(8 * (o.at % 8))))
+            out.push_byte(u8.truncate(o.a[o.at / 8] >> (8 * (o.at % 8)) as u64))
             o.at += 1
             left -= 1
         }
     }
-    o.pos = u64.wrapping_add(o.pos, u64(n))
+    o.pos = u64.wrapping_add(o.pos, n as u64)
     return out.into_string()
 }
 
@@ -648,7 +648,7 @@ pub struct Kmac {
 
 fn kmac(rate: size, key: string, custom: string) -> Kmac {
     let mut x = cshake(rate, "KMAC", custom)
-    x.s.absorb(left_encode(u64(rate)))
+    x.s.absorb(left_encode(rate as u64))
     x.s.absorb_string(key)
     x.s.fill_block()
     return Kmac{ x: x }
@@ -685,7 +685,7 @@ pub fn (k: mut Kmac) write(data: string) -> Result[(), io.Error] {
 /// with `subtle.equal`.
 pub fn (k: Kmac) sum(n: size) -> string {
     let mut x = k.x
-    x.s.absorb(right_encode(u64(n) * 8))
+    x.s.absorb(right_encode(n as u64 * 8))
     return x.sum_len(n)
 }
 

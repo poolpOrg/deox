@@ -12,7 +12,7 @@ syn case match
 syn keyword deoxConditional if else match select case
 syn keyword deoxRepeat for while loop
 syn keyword deoxStatement return break continue defer errdefer spawn discard
-syn keyword deoxOperatorWord or
+syn keyword deoxOperatorWord or as
 syn keyword deoxDeclaration fn let extern unsafe
 syn keyword deoxModifier pub own ref mut weak chan
 syn keyword deoxBoolean true false

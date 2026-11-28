@@ -49,7 +49,7 @@ and the checker verifies it where it is written:
 - `@wire`, `@wire(be)`, `@wire(le)`: a struct with a fixed byte form,
   read from and written to bytes by derived functions.
 - `@mmio`: a block of device registers, reached at an address.
-- `@size(n)` on any of these and on `@c`, `@offset(n)` on a field:
+- `@n as size` on any of these and on `@c`, `@n as offset` on a field:
   assertions, never instructions.
 - `@be`, `@le` on a field of a `@wire` struct; `@ro`, `@wo`, `@rw` on a
   field of an `@mmio` one.
@@ -141,7 +141,7 @@ into an ordinary integer anyway. A width is a property of storage.
     _: u1
 }
 
-@wire(be) @size(20) struct Ipv4Header {
+@wire(be) @20 as size struct Ipv4Header {
     vihl: VersionIhl
     tos: u8
     total_len: u16
@@ -150,8 +150,8 @@ into an ordinary integer anyway. A width is a property of storage.
     ttl: u8
     protocol: u8
     checksum: u16
-    @offset(12) src: [4]u8
-    @offset(16) dst: [4]u8
+    @12 as offset src: [4]u8
+    @16 as offset dst: [4]u8
 }
 
 fn parse(packet: []u8) -> Option[Ipv4Header] {
@@ -205,8 +205,8 @@ observed by safe code.
 
 ## Sizes and offsets, checked
 
-`@size(n)` states the size of a `@c`, `@bits`, `@wire` or `@mmio`
-struct, in bytes; `@offset(n)` states a field's offset. Both are checked
+`@n as size` states the size of a `@c`, `@bits`, `@wire` or `@mmio`
+struct, in bytes; `@n as offset` states a field's offset. Both are checked
 and neither moves anything: a layout is the declaration's, and an
 assertion that disagrees is an error that gives the real figures. Had
 `Ipv4Header` above an `options: [4]u8` at its end:
@@ -235,17 +235,17 @@ import "volatile"
 }
 
 /// The PL011 UART of qemu's arm64 virt machine, at 0x0900_0000.
-@mmio @size(0x34) struct Pl011 {
+@mmio @0x34 as size struct Pl011 {
     @rw dr: u32
     @rw rsr: u32
     _: [16]u8
-    @ro @offset(0x18) fr: Flags
+    @ro @0x18 as offset fr: Flags
     _: [4]u8
     @rw ilpr: u32
     @rw ibrd: u32
     @rw fbrd: u32
     @rw lcr_h: u32
-    @rw @offset(0x30) cr: u32
+    @rw @0x30 as offset cr: u32
 }
 
 fn console() -> volatile.Regs[Pl011] {
@@ -254,7 +254,7 @@ fn console() -> volatile.Regs[Pl011] {
 
 fn put(uart: volatile.Regs[Pl011], b: u8) {
     while uart.fr.read().tx_full { }
-    uart.dr.write(u32(b))
+    uart.dr.write(b as u32)
 }
 ```
 
@@ -303,7 +303,7 @@ p { char a; int b; } __attribute__((packed))` is written as a plain
 With this sketch, bind asks clang for the layout it reads
 (`-Xclang -fdump-record-layouts`, for the target), and:
 
-- writes `@size(n)` on every struct it binds and `@offset(n)` on every
+- writes `@n as size` on every struct it binds and `@n as offset` on every
   field, so a layout deoxlang would get wrong is a compile error, not
   a silent mismatch;
 - writes each run of bit-fields that clang places in one unit as a
@@ -366,7 +366,7 @@ In order, each step shipping on its own:
    owned field refused.
 5. **`std/archive/zip` rewritten over it.** The local header, the
    central directory entry and the end records as `@wire(le)` structs
-   with their sizes; `std/archive/tar`'s header as a `@wire @size(512)`
+   with their sizes; `std/archive/tar`'s header as a `@wire @512 as size`
    struct of text fields, its octal parsing unchanged. Test: the
    packages' tests unchanged, under wasmtime too, and their benchmarks
    against the hand-written reads.

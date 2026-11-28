@@ -59,7 +59,7 @@ fn level_cost() -> size {
 // The levels of sound that fit in three quarters of the stack this is
 // called on.
 fn levels_that_fit(cost: size) -> int {
-    return int(stack_remaining() / 4 * 3 / cost)
+    return (stack_remaining() / 4 * 3 / cost) as int
 }
 
 @test fn stack_remaining_follows_the_stack() {
@@ -84,7 +84,7 @@ fn levels_that_fit(cost: size) -> int {
     let mut marks = List[int]()
     let mut low: size = 0
     with_stack(64 << 20, fn() { sound(deep, &low, &marks) })
-    assert(marks.len() == size(deep / 100000) && (marks.get(0) or 0) == 100000, "the closure wrote to a borrowed local")
+    assert(marks.len() == (deep / 100000) as size && (marks.get(0) or 0) == 100000, "the closure wrote to a borrowed local")
     assert(depth(100) == 100, "and the task is back on its own stack")
 }
 

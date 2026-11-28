@@ -39,7 +39,7 @@ fn pairs(ps: [](u8, i64)) -> i64 {
     let mut t: i64 = 0
     for p in ps {
         let (a, b) = p
-        t += i64(a) + b
+        t += a as i64 + b
     }
     return t
 }

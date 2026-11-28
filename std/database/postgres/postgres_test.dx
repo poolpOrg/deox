@@ -132,7 +132,7 @@ fn (x: mut Xor) next() -> u64 {
 fn damaged(x: mut Xor, s: string) -> string {
     let mut sb = strbuf()
     let cut = x.next() % 4 == 0
-    let stop = size(x.next() % u64(s.len() + 1))
+    let stop = (x.next() % (s.len() + 1) as u64) as size
     for i in 0..s.len() {
         if cut && i == stop { break }
         if x.next() % 12 == 0 {
@@ -178,7 +178,7 @@ fn damaged(x: mut Xor, s: string) -> string {
     let mut failed: size = 0
     for _ in 0..120 {
         let mut s = script()
-        let which = size(x.next() % 3)
+        let which = (x.next() % 3) as size
         s[which] = damaged(&x, s[which])
         scripts <- s
         match ask(port) {
@@ -196,6 +196,6 @@ fn damaged(x: mut Xor, s: string) -> string {
 
 fn strings_to_int(s: string) -> int {
     let mut n = 0
-    for i in 0..s.len() { n = n * 10 + int(s[i] - '0') }
+    for i in 0..s.len() { n = n * 10 + (s[i] - '0') as int }
     return n
 }

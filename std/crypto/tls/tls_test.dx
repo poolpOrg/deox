@@ -599,7 +599,7 @@ fn big_serve(conn: own Conn) -> Result[string, Error] {
     let mut c = conn
     let id = c.recv(1)?
     if id.len() != 1 { return Ok("no id") }
-    let seed = int(id[0])
+    let seed = id[0] as int
     let got = recv_exactly(&c, transfer)?
     if got != pattern(seed, transfer) { return Ok(f"connection {seed}: the server read something else") }
     send_in_pieces(&c, pattern(seed + 100, transfer))?
@@ -626,7 +626,7 @@ fn big_accept(l: own Listener, n: int, out: own chan string) {
 fn big_client(ctx: own Context, addr: own string, seed: int) -> Result[string, Error] {
     let mut c = ctx.client(net.dial(addr)?, "localhost")?
     let mut id = strbuf()
-    id.push_byte(u8(seed))
+    id.push_byte(seed as u8)
     c.send(id.into_string())?
     send_in_pieces(&c, pattern(seed, transfer))?
     let got = recv_exactly(&c, transfer)?
@@ -644,7 +644,7 @@ fn big_client_task(ctx: own Context, addr: own string, seed: int, out: own chan 
     let conns = 8
     let l = listen("127.0.0.1:0", server_cfg(dir, "server"))?
     let addr = l.addr()
-    let results = chan string(size(2 * conns))
+    let results = chan string((2 * conns) as size)
     spawn big_accept(l, conns, results.copy())
     // One context for every client: it crosses tasks.
     let ctx = client_context(client_cfg(dir))?

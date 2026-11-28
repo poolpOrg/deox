@@ -12,7 +12,7 @@
 /// waits for a deadline that may be called off: the done channel of a
 /// context, the stop channel of a server.
 pub fn sleep_or(d: Duration, stop: chan ()) -> bool {
-    return sleep_or_ns(int(d), stop)
+    return sleep_or_ns(d as int, stop)
 }
 
 fn fire(d: Duration, out: own chan ()) {

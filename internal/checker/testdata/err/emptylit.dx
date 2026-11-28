@@ -2,11 +2,11 @@
 // and it does not become a List.
 
 fn total(xs: []int) -> int {
-    return int(xs.len())
+    return xs.len() as int
 }
 
 fn sum(xs: List[int]) -> int {
-    return int(xs.len())
+    return xs.len() as int
 }
 
 fn count[T](xs: []T) -> size {

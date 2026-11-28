@@ -180,7 +180,7 @@ pub fn (g: Grid[T]) get(i: size) -> borrow Option[T] {
 
 /// The number of cells.
 pub fn (g: Grid[T]) area() -> f64 {
-    return f64(g.cells.len())
+    return g.cells.len() as f64
 }
 
 /// A grid of the same width over other cells.

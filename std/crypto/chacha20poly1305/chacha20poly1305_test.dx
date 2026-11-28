@@ -23,7 +23,7 @@ fn noise(seed: u64, n: size) -> string {
 // s with one bit flipped.
 fn flip(s: string, bit: size) -> string {
     let mut sb = strbuf()
-    for j in 0..s.len() { sb.push_byte(if j == bit / 8 { s[j] ^ (u8(1) << u8(bit % 8)) } else { s[j] }) }
+    for j in 0..s.len() { sb.push_byte(if j == bit / 8 { s[j] ^ (1 as u8 << (bit % 8) as u8) } else { s[j] }) }
     return sb.into_string()
 }
 
@@ -120,12 +120,12 @@ fn run_wycheproof(cases: []string, x: bool) -> (int, int) {
 let key = "\x80\x81\x82\x83\x84\x85\x86\x87\x88\x89\x8a\x8b\x8c\x8d\x8e\x8f\x90\x91\x92\x93\x94\x95\x96\x97\x98\x99\x9a\x9b\x9c\x9d\x9e\x9f"
 
 @test fn every_length_round_trips() {
-    for n in 0..size(301) {
-        let msg = noise(u64(n), n)
-        let aad = noise(u64(n) + 1000, n % 37)
+    for n in 0..301 as size {
+        let msg = noise(n as u64, n)
+        let aad = noise(n as u64 + 1000, n % 37)
         for v in 0..2 {
             let x = v == 1
-            let nonce = noise(u64(n) + 2000, if x { nonce_size_x } else { nonce_size })
+            let nonce = noise(n as u64 + 2000, if x { nonce_size_x } else { nonce_size })
             let sealed = must(seal_any(key, nonce, msg, aad, x))
             assert(sealed.len() == n + overhead, f"{n} bytes seal to {sealed.len()}")
             if n >= 8 { assert(sealed[..n] != msg, f"{n} bytes came out unchanged") }
@@ -144,10 +144,10 @@ let key = "\x80\x81\x82\x83\x84\x85\x86\x87\x88\x89\x8a\x8b\x8c\x8d\x8e\x8f\x90\
     let all = noise(77, (3 << 20) + 2)
     let aad = noise(78, 21)
     for i in 0..around.len() {
-        for d in 0..size(3) {
+        for d in 0..3 as size {
             let n = around[i] + d - 1
             let x = (i + d) % 2 == 0
-            let nonce = noise(u64(n), if x { nonce_size_x } else { nonce_size })
+            let nonce = noise(n as u64, if x { nonce_size_x } else { nonce_size })
             let sealed = must(seal_any(key, nonce, all[..n], aad, x))
             assert(must(open_any(key, nonce, sealed, aad, x)) == all[..n], f"{n} bytes, there and back")
             // One flipped bit at the very end of the ciphertext.

@@ -704,6 +704,24 @@ func (c *Checker) valueExpr(e ast.Expr, want types.Type, what string) *operand {
 }
 
 func (c *Checker) expr0(e ast.Expr, want types.Type) *operand {
+	// A call under a prefix or postfix operator: rewritten from T(x) to
+	// x as T, it needs parentheses, -(x as T) and (x as T).f.
+	switch x := e.(type) {
+	case *ast.UnaryExpr:
+		c.markTight(x.X)
+	case *ast.RefExpr:
+		c.markTight(x.X)
+	case *ast.SelectorExpr:
+		c.markTight(x.X)
+	case *ast.IndexExpr:
+		c.markTight(x.X)
+	case *ast.TryExpr:
+		c.markTight(x.X)
+	case *ast.CallExpr:
+		if sel, ok := x.Fun.(*ast.SelectorExpr); ok {
+			c.markTight(sel.X)
+		}
+	}
 	switch e := e.(type) {
 	case *ast.Ident:
 		return c.ident(e, want)
@@ -903,7 +921,7 @@ func (c *Checker) fstring(e *ast.FString) *operand {
 		} else if b, ok := types.Underlying(t).(*types.Basic); ok && part.Spec != "" && (b.Kind == types.I128 || b.Kind == types.U128) {
 			// The runtime formats 64 bits under a spec: a wider value
 			// would lose its top half without a word.
-			c.errorf(part.X.Pos(), "a format spec is not applied to a 128-bit integer; write it without one, f\"{x}\", or convert the part to format with u64(x)")
+			c.errorf(part.X.Pos(), "a format spec is not applied to a 128-bit integer; write it without one, f\"{x}\", or convert the part to format with x as u64")
 		}
 	}
 	return &operand{mode: value, typ: types.Typ[types.String], pos: e.At}
@@ -2262,6 +2280,10 @@ func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) 
 		c.errorf(e.At, "a conversion takes exactly one argument")
 		return c.invalidOp(e.At)
 	}
+	if !e.As && callee.conv == "" {
+		// The conversion is checked on: the rewrite is only spelling.
+		c.fixf(e.At, c.asFix(e), "a conversion is written x as %s, not %s(x): it is not a call", t, t)
+	}
 	if !types.IsNumeric(t) && !isRuneType(t) {
 		// Not a number: a named type and what it is declared over.
 		return c.namedConversion(callee, e)
@@ -2272,7 +2294,7 @@ func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) 
 	}
 	switch {
 	case isBool(x.typ) && callee.conv != "":
-		c.errorf(x.pos, "%s.%s takes a number, not a bool; a bool is converted with %s(b), 0 for false and 1 for true", t, callee.conv, t)
+		c.errorf(x.pos, "%s.%s takes a number, not a bool; a bool is converted with b as %s, 0 for false and 1 for true", t, callee.conv, t)
 	case callee.conv == "truncate":
 		// Chops bits: an integer source only; a float has no bits to keep.
 		if !types.IsInteger(x.typ) && !(x.isUntyped() && x.typ.(*types.Basic).Kind == types.UntypedInt) {
@@ -2300,7 +2322,7 @@ func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) 
 		// false is 0 and true is 1 (SPEC §4.4): a comparison becomes a
 		// number, and from there a mask, without a branch.
 	case isBool(x.typ):
-		c.errorf(x.pos, "cannot convert bool to %s; a bool converts to an integer type only, 0 for false and 1 for true: %s(b)", t, intOf(t))
+		c.errorf(x.pos, "cannot convert bool to %s; a bool converts to an integer type only, 0 for false and 1 for true: b as %s", t, intOf(t))
 	case !types.IsNumeric(x.typ) && !isRuneType(x.typ):
 		c.errorf(x.pos, "cannot convert %s to %s", x.typ, t)
 	case isRuneType(x.typ) && !types.IsInteger(t) && !isRuneType(t), isRuneType(t) && !types.IsInteger(x.typ) && !isRuneType(x.typ):
@@ -2308,6 +2330,70 @@ func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) 
 	}
 	c.info.Calls[e] = &CallInfo{Kind: CallConversion, ConvType: t, Args: []ast.Expr{e.Args[0].Value}, Conv: callee.conv}
 	return &operand{mode: value, typ: t, pos: e.At}
+}
+
+// leftmost is where the text of e begins: the start of the operand
+// that a selector, an index or a call is written after.
+func leftmost(e ast.Expr) token.Pos {
+	for {
+		switch x := e.(type) {
+		case *ast.SelectorExpr:
+			e = x.X
+		case *ast.IndexExpr:
+			e = x.X
+		case *ast.CallExpr:
+			e = x.Fun
+		default:
+			return e.Pos()
+		}
+	}
+}
+
+func (c *Checker) markTight(x ast.Expr) {
+	if call, ok := x.(*ast.CallExpr); ok {
+		c.tightConv[call] = true
+	}
+}
+
+// asFix is the fix that rewrites the conversion T(x) as x as T, from
+// the source: T's text and x's, x in parentheses where as would bind
+// tighter than it (a + b, a..b), and the whole in parentheses where it
+// is the operand of a prefix or postfix operator. It is nil where the
+// text is not there to take, as in a documentation example.
+func (c *Checker) asFix(e *ast.CallExpr) *token.Fix {
+	// A call's At is its parenthesis, and a selector's its dot: the
+	// text starts at the type's first token.
+	start := leftmost(e.Fun)
+	src, ok := c.srcs[c.file]
+	if !ok || !e.End.IsValid() || !start.IsValid() || start.Offset < 0 || e.End.Offset >= len(src) || start.Offset >= e.End.Offset {
+		return nil
+	}
+	if _, isTuple := e.Fun.(*ast.ParenExpr); isTuple {
+		return nil
+	}
+	if _, isTuple := e.Fun.(*ast.TupleLit); isTuple {
+		return nil
+	}
+	call := string(src[start.Offset : e.End.Offset+1])
+	lp := strings.IndexByte(call, '(')
+	if lp <= 0 || call[len(call)-1] != ')' {
+		return nil
+	}
+	typ := strings.TrimSpace(call[:lp])
+	arg := strings.TrimSpace(call[lp+1 : len(call)-1])
+	arg = strings.TrimSpace(strings.TrimSuffix(arg, ","))
+	if typ == "" || arg == "" {
+		return nil
+	}
+	switch e.Args[0].Value.(type) {
+	case *ast.BinaryExpr, *ast.RangeExpr, *ast.OrExpr, *ast.IfExpr, *ast.MatchExpr, *ast.FuncLit, *ast.ControlExpr:
+		arg = "(" + arg + ")"
+	}
+	text := arg + " as " + typ
+	if c.tightConv[e] {
+		text = "(" + text + ")"
+	}
+	return c.edit("Write "+text, start.Offset, e.End.Offset+1, text)
 }
 
 // intOf names an integer type to convert a bool to, in an error about

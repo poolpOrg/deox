@@ -145,7 +145,7 @@ fn selftest() -> Result[(), io.Error] {
     os.write_file("abc", "abc")?
     os.write_file("sub/big", strings.repeat("0123456789abcdef", 20000))?
     for i in 0..40 {
-        os.write_file(f"sub/deep/f{i:02}", strings.repeat(f"line {i}\n", size(i * 100)))?
+        os.write_file(f"sub/deep/f{i:02}", strings.repeat(f"line {i}\n", (i * 100) as size))?
     }
     let mut roots = List[string]()
     roots.push("abc")

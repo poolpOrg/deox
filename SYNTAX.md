@@ -171,9 +171,11 @@ Package-level `let` and `let mut` are allowed and initialised in import order
 `ref mut` nor anything that holds one, and a `mut` trivially copyable. Names share one namespace and an inner declaration hides an
 outer one, except where a type is written: there a name means the
 nearest type of that name, so `fn u64() -> u64` is allowed and hides
-only the conversion `u64(x)`, in its own package.
+only `u64` used as a value, `u64.max` and `u64.truncate(x)`, in its
+own package; `x as u64` names the type where a type is written, and
+still converts.
 
-A named type is declared over any type, and `T(x)` converts to it and
+A named type is declared over any type, and `x as T` converts to it and
 back (SPEC §3.3). The conversion moves its argument. A literal written
 where the named type is wanted needs no conversion, as `8080` needs none
 to be a `Port`:
@@ -185,8 +187,8 @@ type Quad = [4]u8
 let a: Pair = (1, "one")              // a literal adapts
 let b = Pair(make_tuple())            // a value is converted
 let (n, s) = b                        // and taken apart as a tuple
-let t = (int, string)(a)              // or converted back
-let q = [4]u8(Quad([1, 2, 3, 4]))
+let t = a as (int, string)            // or converted back
+let q = Quad([1, 2, 3, 4]) as [4]u8
 ```
 
 ## 4. Types
@@ -729,7 +731,7 @@ fn wrap(ctx: ref SslContext) -> Option[Ssl] {
 `unsafe`, `&x` is also a raw pointer to `x`: `*mut T` when `x` is mutable,
 usable wherever a `*T` or `*mut T` is wanted, and `p.field` reads through
 a pointer. C's types live in the `ffi` package under C's names, each a
-distinct type: `ffi.c_int(x)` converts. `ffi.to_cstring(s)` copies a
+distinct type: `x as ffi.c_int` converts. `ffi.to_cstring(s)` copies a
 string into an owned NUL-terminated `ffi.cstring`; `.ptr()` is what C
 receives, and `ffi.from_cstring(p)` copies back. For bytes that are not
 text, `ffi.string_data(s)` is a pointer to the bytes of `s` themselves,
@@ -741,7 +743,7 @@ A trailing `...` makes a C function variadic: `extern "c" fn printf(fmt:
 *ffi.c_char, ...) -> ffi.c_int`. The extra arguments are values with C's
 representation, each with its own type and C's promotions, so an `int`
 arrives as a `long long` and an untyped float as a `double`; write
-`ffi.c_int(x)` for a `%d`.
+`x as ffi.c_int` for a `%d`.
 
 A C function pointer type is `extern "c" fn(params) -> R`. A top-level
 function whose parameters and result all have C's representation
@@ -766,7 +768,7 @@ import c "stdlib.h"                    // under an alias
 
 link "z"
 
-unsafe { print(f"{zlib.crc32(0, nil, 0)} {c.abs(ffi.c_int(-1))}") }
+unsafe { print(f"{zlib.crc32(0, nil, 0)} {c.abs(-1 as ffi.c_int)}") }
 ```
 
 ## 13. A complete program
@@ -837,6 +839,7 @@ left.
 postfix   x.f   t.0   x[i]   f(x)   x?
 unary     -x   !x   ~x   &x   *p   <-ch   ref x   ref mut x   weak h
                                         (& only at a call site; * only in unsafe)
+as        x as T                        (-x as u8 converts -x; a * b as f64 converts b)
 mul       *   /   %   <<   >>   &
 add       +   -   |   ^
 compare   ==   !=   <   <=   >   >=
@@ -895,10 +898,11 @@ fallback  or
 - Arithmetic that does not trap is a call on the type (SPEC §4.3):
   `u64.wrapping_mul(a, b)`, `u8.saturating_add(a, b)`,
   `i32.checked_sub(a, b)`, each for `add`, `sub` and `mul`.
-- Numeric conversions are calls: `i32(x)` widens or traps on narrowing
-  (SPEC §4.4); `i8.truncate(x)` chops bits; `u8.saturate(x)` clamps,
-  and takes a float too; `f64(x)` and `int(x)` cross between integers
-  and floats under the rules of §4.4. `u64(b)` of a `bool` is 0 or 1;
+- A conversion is written `x as T`, not as a call: `x as i32` widens
+  or traps on narrowing (SPEC §4.4). The two that change the value are
+  calls on the type: `i8.truncate(x)` chops bits; `u8.saturate(x)` clamps,
+  and takes a float too; `x as f64` and `x as int` cross between integers
+  and floats under the rules of §4.4. `b as u64` of a `bool` is 0 or 1;
   the way back is `x != 0`.
 
 ## 15. Closures

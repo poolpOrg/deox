@@ -4,6 +4,6 @@
 // system's roots are.
 fn add_system_roots(store: *mut X509_STORE) -> bool {
     unsafe {
-        return X509_STORE_set_default_paths(store) == ffi.c_int(1)
+        return X509_STORE_set_default_paths(store) == 1 as ffi.c_int
     }
 }

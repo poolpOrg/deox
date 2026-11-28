@@ -13,41 +13,41 @@
 pub type Duration = int
 
 /// One nanosecond, the unit a Duration counts.
-pub let nanosecond: Duration = Duration(1)
+pub let nanosecond: Duration = 1 as Duration
 /// One microsecond: 1000 nanoseconds.
-pub let microsecond: Duration = Duration(1000)
+pub let microsecond: Duration = 1000 as Duration
 /// One millisecond: a million nanoseconds.
-pub let millisecond: Duration = Duration(1000000)
+pub let millisecond: Duration = 1000000 as Duration
 /// One second: 10^9 nanoseconds.
-pub let second: Duration = Duration(1000000000)
+pub let second: Duration = 1000000000 as Duration
 /// One minute.
-pub let minute: Duration = Duration(60000000000)
+pub let minute: Duration = 60000000000 as Duration
 /// One hour.
-pub let hour: Duration = Duration(3600000000000)
+pub let hour: Duration = 3600000000000 as Duration
 
 /// A count of nanoseconds as whole milliseconds, rounded toward zero:
 /// for the difference of two readings of now().
 pub fn millis(ns: int) -> int { return ns / 1000000 }
 
 /// A Duration of n hours; traps when it overflows 64 bits.
-pub fn hours(n: int) -> Duration { return Duration(n * 3600000000000) }
+pub fn hours(n: int) -> Duration { return (n * 3600000000000) as Duration }
 /// A Duration of n minutes.
-pub fn minutes(n: int) -> Duration { return Duration(n * 60000000000) }
+pub fn minutes(n: int) -> Duration { return (n * 60000000000) as Duration }
 /// A Duration of n seconds.
-pub fn seconds(n: int) -> Duration { return Duration(n * 1000000000) }
+pub fn seconds(n: int) -> Duration { return (n * 1000000000) as Duration }
 /// A Duration of n milliseconds.
-pub fn milliseconds(n: int) -> Duration { return Duration(n * 1000000) }
+pub fn milliseconds(n: int) -> Duration { return (n * 1000000) as Duration }
 /// A Duration of n microseconds.
-pub fn microseconds(n: int) -> Duration { return Duration(n * 1000) }
+pub fn microseconds(n: int) -> Duration { return (n * 1000) as Duration }
 /// A Duration of n nanoseconds.
-pub fn nanoseconds(n: int) -> Duration { return Duration(n) }
+pub fn nanoseconds(n: int) -> Duration { return n as Duration }
 
 /// The duration as a count of nanoseconds.
-pub fn (d: Duration) nanos() -> int { return int(d) }
+pub fn (d: Duration) nanos() -> int { return d as int }
 /// The duration in minutes, with its fraction: 1.5 for 90 seconds.
-pub fn (d: Duration) minutes() -> f64 { return f64(d) / 60000000000.0 }
+pub fn (d: Duration) minutes() -> f64 { return d as f64 / 60000000000.0 }
 /// The duration in hours, with its fraction.
-pub fn (d: Duration) hours() -> f64 { return f64(d) / 3600000000000.0 }
+pub fn (d: Duration) hours() -> f64 { return d as f64 / 3600000000000.0 }
 
 /// A duration written as a signed sequence of numbers with units,
 /// such as 1h30m, 250ms, 1.5s or -2m; the units are h, m, s, ms, us
@@ -63,7 +63,7 @@ pub fn parse_duration(s: string) -> Option[Duration] {
         let mut num = 0.0
         let mut digits = 0
         while pos < s.len() && s[pos] >= 48 && s[pos] <= 57 {
-            num = num * 10.0 + f64(s[pos] - 48)
+            num = num * 10.0 + (s[pos] - 48) as f64
             pos += 1
             digits += 1
         }
@@ -71,7 +71,7 @@ pub fn parse_duration(s: string) -> Option[Duration] {
             pos += 1
             let mut scale = 0.1
             while pos < s.len() && s[pos] >= 48 && s[pos] <= 57 {
-                num += f64(s[pos] - 48) * scale
+                num += (s[pos] - 48) as f64 * scale
                 scale /= 10.0
                 pos += 1
                 digits += 1
@@ -89,25 +89,25 @@ pub fn parse_duration(s: string) -> Option[Duration] {
         total += num * unit
     }
     if total > 9223372036854775807.0 { return None }
-    return Some(Duration(int(total) * sign))
+    return Some((total as int * sign) as Duration)
 }
 
 /// The duration in whole milliseconds, rounded toward zero.
 pub fn (d: Duration) millis() -> int {
-    return int(d) / 1000000
+    return d as int / 1000000
 }
 
 /// The duration in seconds, with its fraction: 1.5 for 1500ms.
 pub fn (d: Duration) seconds() -> f64 {
-    return f64(d) / 1000000000.0
+    return d as f64 / 1000000000.0
 }
 
 /// 1h30m, 2m5s, 1.5s, 20ms, 300us or 7ns: hours, minutes and whole
 /// seconds from a minute up, three significant digits below; what an
 /// f-string shows for a Duration.
 pub fn (d: Duration) format() -> string {
-    let n = int(d)
-    if n < 0 { return "-" + Duration(0 - n).format() }
+    let n = d as int
+    if n < 0 { return "-" + ((0 - n) as Duration).format() }
     if n >= 60000000000 {
         let secs = n / 1000000000
         let h = secs / 3600
@@ -119,9 +119,9 @@ pub fn (d: Duration) format() -> string {
         if s > 0 { sb.push(f"{s}s") }
         return sb.into_string()
     }
-    if n >= 1000000000 { return f"{f64(n) / 1000000000.0:.3g}s" }
-    if n >= 1000000 { return f"{f64(n) / 1000000.0:.3g}ms" }
-    if n >= 1000 { return f"{f64(n) / 1000.0:.3g}us" }
+    if n >= 1000000000 { return f"{n as f64 / 1000000000.0:.3g}s" }
+    if n >= 1000000 { return f"{n as f64 / 1000000.0:.3g}ms" }
+    if n >= 1000 { return f"{n as f64 / 1000.0:.3g}us" }
     return f"{n}ns"
 }
 
@@ -266,7 +266,7 @@ pub fn (d: Date) yearday() -> int {
 
 /// The date a duration later, in the same zone.
 pub fn (d: Date) add(span: Duration) -> Date {
-    let ns = d.unix_nanos() + int(span)
+    let ns = d.unix_nanos() + span as int
     let mut out = at(floor_div(ns, 1000000000), d.offset)
     out.nanos = floor_mod(ns, 1000000000)
     return out
@@ -274,7 +274,7 @@ pub fn (d: Date) add(span: Duration) -> Date {
 
 /// The time from other to d.
 pub fn (d: Date) since(other: Date) -> Duration {
-    return Duration(d.unix_nanos() - other.unix_nanos())
+    return (d.unix_nanos() - other.unix_nanos()) as Duration
 }
 
 /// Whether the two name the same instant.
@@ -327,7 +327,7 @@ fn digits(s: string, at: size, n: size) -> Option[int] {
     let mut v = 0
     for i in at..at + n {
         if s[i] < 48 || s[i] > 57 { return None }
-        v = v * 10 + int(s[i] - 48)
+        v = v * 10 + (s[i] - 48) as int
     }
     return Some(v)
 }
@@ -357,7 +357,7 @@ pub fn parse(s: string) -> Option[Date] {
         let mut scale = 100000000
         let mut any = false
         while pos < s.len() && s[pos] >= 48 && s[pos] <= 57 {
-            nanos += int(s[pos] - 48) * scale
+            nanos += (s[pos] - 48) as int * scale
             scale /= 10
             pos += 1
             any = true

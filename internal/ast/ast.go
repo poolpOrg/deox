@@ -593,7 +593,10 @@ type CallExpr struct {
 	At   token.Pos
 	Fun  Expr
 	Args []*Arg
-	End  token.Pos // the closing parenthesis
+	End  token.Pos // the closing parenthesis; for x as T, T's last token
+	// As marks a conversion written x as T: Fun is T, a TypeExpr, and
+	// Args holds x alone.
+	As bool
 	// Defaults is filled in by the checker: one call per parameter the
 	// call leaves to its default, in parameter order, so that whatever
 	// walks the tree sees the code the call runs.

@@ -6,7 +6,7 @@ import "os"
 
 // What the optimiser cannot see through: x times the number of the
 // program's arguments, which is one.
-@noinline fn hidden(x: f64) -> f64 { return x * f64(os.args().len()) }
+@noinline fn hidden(x: f64) -> f64 { return x * os.args().len() as f64 }
 
 let mut bad: int = 0
 

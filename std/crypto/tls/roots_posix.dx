@@ -4,6 +4,6 @@
 // knows where the system's roots are.
 fn load_system_roots(ctx: *mut SSL_CTX) -> bool {
     unsafe {
-        return SSL_CTX_set_default_verify_paths(ctx) == ffi.c_int(1)
+        return SSL_CTX_set_default_verify_paths(ctx) == 1 as ffi.c_int
     }
 }

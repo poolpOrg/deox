@@ -15,7 +15,7 @@ fn spin(d: time.Duration) -> u64 {
     let from = time.now()
     let mut x: u64 = 1
     while time.since(from).nanos() < d.nanos() {
-        for k in 0..size(1000) { x = u64.wrapping_add(u64.wrapping_mul(x, 6364136223846793005), u64(k)) }
+        for k in 0..1000 as size { x = u64.wrapping_add(u64.wrapping_mul(x, 6364136223846793005), k as u64) }
     }
     return x
 }
@@ -65,9 +65,9 @@ fn by_wait_group() -> int {
 fn echo(in_: own chan int, out: own chan int) {
     for v in in_ {
         // Now and then for longer than a next slot keeps its task.
-        let mut x = u64(v)
-        let work = if v % 97 == 0 { size(30000) } else { size(50) }
-        for k in 0..work { x = u64.wrapping_add(u64.wrapping_mul(x, 6364136223846793005), u64(k)) }
+        let mut x = v as u64
+        let work = if v % 97 == 0 { 30000 as size } else { 50 as size }
+        for k in 0..work { x = u64.wrapping_add(u64.wrapping_mul(x, 6364136223846793005), k as u64) }
         // The loop is kept by what it could decide; it never does.
         out <- if x == 1 { 0 } else { v }
     }
@@ -77,9 +77,9 @@ fn echo(in_: own chan int, out: own chan int) {
 fn source(a: own chan int, rounds: int) {
     for i in 0..rounds {
         a <- i
-        let mut x = u64(i)
-        let work = if i % 64 == 0 { size(30000) } else { size(30) }
-        for k in 0..work { x = u64.wrapping_add(u64.wrapping_mul(x, 6364136223846793005), u64(k)) }
+        let mut x = i as u64
+        let work = if i % 64 == 0 { 30000 as size } else { 30 as size }
+        for k in 0..work { x = u64.wrapping_add(u64.wrapping_mul(x, 6364136223846793005), k as u64) }
         if x == 1 { a <- 0 }
     }
     close(a)

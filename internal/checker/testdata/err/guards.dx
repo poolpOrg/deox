@@ -60,7 +60,7 @@ fn leaves(m: Msg) -> Result[int, string] {
 fn at(m: own Msg, t: (int, int)) -> int {
     let whole @ (a, b) = t                          // ERROR "whole @ pattern belongs where a pattern may fail to match"
     match own m {
-        all @ Text(s) => return int(s.len())        // ERROR "all takes the whole value, so the pattern after @ cannot take a part of it as well"
+        all @ Text(s) => return s.len() as int        // ERROR "all takes the whole value, so the pattern after @ cannot take a part of it as well"
         _ => {}
     }
     return a + b + whole.0

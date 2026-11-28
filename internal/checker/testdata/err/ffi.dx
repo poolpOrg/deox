@@ -6,7 +6,7 @@ struct Pair { a: ffi.c_int, b: ffi.c_int }
 fn main() {
     let pid = getpid()                              // ERROR "needs an unsafe block"
     let x: ffi.c_int = 1
-    let mut p = Pair{ a: ffi.c_int(1), b: ffi.c_int(2) }
+    let mut p = Pair{ a: 1 as ffi.c_int, b: 2 as ffi.c_int }
     let q = &p                                      // ERROR "& is only used"
     unsafe {
         let r = &p
@@ -16,21 +16,21 @@ fn main() {
     }
 }
 
-fn takes_owned(s: own string) -> ffi.c_int { return ffi.c_int(0) }
+fn takes_owned(s: own string) -> ffi.c_int { return 0 as ffi.c_int }
 fn (p: Pair) method(x: *ffi.c_void) -> ffi.c_int { return p.a }
 extern "c" fn register(cb: extern "c" fn(*ffi.c_void) -> ffi.c_int)
 
 fn callbacks() {
     unsafe {
         register(takes_owned)                       // ERROR "C's representation"
-        let f = fn(x: *ffi.c_void) -> ffi.c_int { return ffi.c_int(1) }
+        let f = fn(x: *ffi.c_void) -> ffi.c_int { return 1 as ffi.c_int }
         register(f)                                 // ERROR "-> ffi.c_int as extern"
     }
     let cb: extern "c" fn(*ffi.c_void) -> ffi.c_int = fine
     discard cb(nil)                                 // ERROR "needs an unsafe block" // ERROR "nil exists only"
 }
 
-fn fine(x: *ffi.c_void) -> ffi.c_int { return ffi.c_int(1) }
+fn fine(x: *ffi.c_void) -> ffi.c_int { return 1 as ffi.c_int }
 
 fn plain(a: ffi.c_int, ...) { }                     // ERROR "only an extern"
 extern "c" fn bare(...) -> ffi.c_int                // ERROR "at least one fixed parameter"
@@ -43,6 +43,6 @@ fn variadic() {
         let f = ffi.to_cstring("%s")
         discard printf(f.ptr(), s)                  // ERROR "C's representation"
         discard printf(f.ptr(), &n)                 // ERROR "take the pointer into a variable first"
-        discard getpid(ffi.c_int(1))                // ERROR "too many arguments"
+        discard getpid(1 as ffi.c_int)                // ERROR "too many arguments"
     }
 }

@@ -43,7 +43,7 @@ pub fn new() -> Rng {
 /// A number in 0..n; n must be positive.
 pub fn (r: mut Rng) below(n: int) -> int {
     assert(n > 0, "random.below needs a positive bound")
-    return int(r.next() % u64(n))
+    return (r.next() % n as u64) as int
 }
 
 /// A number in lo..hi; hi must be above lo.
@@ -54,7 +54,7 @@ pub fn (r: mut Rng) between(lo: int, hi: int) -> int {
 
 /// A number in [0, 1).
 pub fn (r: mut Rng) float() -> f64 {
-    return f64(r.next() >> 11) * (1.0 / 9007199254740992.0)
+    return (r.next() >> 11) as f64 * (1.0 / 9007199254740992.0)
 }
 
 /// True with probability p.
@@ -66,7 +66,7 @@ pub fn (r: mut Rng) chance(p: f64) -> bool {
 pub fn (r: mut Rng) shuffle[T](xs: mut List[T]) {
     let mut i = xs.len()
     while i > 1 {
-        let j = size(r.below(int(i)))
+        let j = r.below(i as int) as size
         i -= 1
         xs.swap(i, j)
     }
@@ -75,7 +75,7 @@ pub fn (r: mut Rng) shuffle[T](xs: mut List[T]) {
 /// A uniformly chosen element of xs, or None when it is empty.
 pub fn (r: mut Rng) pick[T](xs: List[T]) -> borrow Option[T] from xs {
     if xs.len() == 0 { return None }
-    return xs.get(size(r.below(int(xs.len()))))
+    return xs.get(r.below(xs.len() as int) as size)
 }
 
 /// A normally distributed number with mean 0 and deviation 1.
@@ -121,8 +121,8 @@ fn uuid_of(raw: bytes) -> string {
         if i == 6 { b = (b & 0x0F) | 0x40 }
         if i == 8 { b = (b & 0x3F) | 0x80 }
         if i == 4 || i == 6 || i == 8 || i == 10 { sb.push("-") }
-        sb.push_byte(hexdigits[size(b >> 4)])
-        sb.push_byte(hexdigits[size(b & 0x0F)])
+        sb.push_byte(hexdigits[(b >> 4) as size])
+        sb.push_byte(hexdigits[(b & 0x0F) as size])
     }
     return sb.into_string()
 }

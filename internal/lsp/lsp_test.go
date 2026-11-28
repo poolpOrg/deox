@@ -1078,7 +1078,7 @@ func TestTextPositions(t *testing.T) {
 			continue // the terminator is not a column
 		}
 		if back := tx.offset(p); back != off {
-			t.Errorf("offset(%+v) = %d, want %d", p, back, off)
+			t.Errorf("(%+v) as offset = %d, want %d", p, back, off)
 		}
 	}
 	for _, tc := range []struct {
@@ -1092,7 +1092,7 @@ func TestTextPositions(t *testing.T) {
 		{Position{Line: 2, Character: 5}, 11},  // an empty line
 	} {
 		if got := tx.offset(tc.p); got != tc.want {
-			t.Errorf("offset(%+v) = %d, want %d", tc.p, got, tc.want)
+			t.Errorf("(%+v) as offset = %d, want %d", tc.p, got, tc.want)
 		}
 	}
 }

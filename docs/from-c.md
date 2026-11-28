@@ -16,7 +16,7 @@ suite compiles.
 | `long y = 7;` | `let mut y = 7` |
 | `uint64_t big = 1ULL << 40;` | `let big: u64 = 1 << 40` |
 | `unsigned char c = 'A';` | `let c: u8 = 'A'` |
-| `(double)x / 2.0` | `f64(x) / 2.0` |
+| `(double)x / 2.0` | `x as f64 / 2.0` |
 | `(uint8_t)(big + 300)` | `u8.truncate(big + 300)` |
 | `#define MAX_USERS 64` | `let max_users: size = 64` |
 | `typedef uint16_t port_t;` (an alias) | `type Port = u16` (a distinct type) |
@@ -33,7 +33,7 @@ suite compiles.
 | `struct point p = { .x = 1, .y = 2 };` | `let mut p = Point{ x: 1, y: 2 }` |
 | `struct point q = p;` | `let q = p.copy()` |
 | `enum op { HALT, ADD, JUMP };` | `enum Op {` |
-| `(uint8_t)JUMP` | `u8(Op.Jump)` |
+| `(uint8_t)JUMP` | `Op.Jump as u8` |
 | `(enum op)code`, unchecked | `Op.from_ordinal(code) or Halt` |
 | a tagged union and a `switch` on the tag | `enum Token {` and `match t {` |
 | `long (*f)(long)` | `f: fn(int) -> int` |

@@ -247,12 +247,12 @@ fn (c: mut Core) start() {
     if !c.server { c.put(preface.copy()) }
     let mut pairs = List[(u16, u32)]()
     pairs.push((setting_enable_push, 0))
-    if c.server { pairs.push((setting_max_concurrent_streams, u32(c.lim.max_streams))) }
-    pairs.push((setting_max_header_list_size, u32(c.lim.max_header_list)))
+    if c.server { pairs.push((setting_max_concurrent_streams, c.lim.max_streams as u32)) }
+    pairs.push((setting_max_header_list_size, c.lim.max_header_list as u32))
     c.put(settings_frame(pairs))
-    let more = int(c.lim.window) - default_window
+    let more = c.lim.window as int - default_window
     if more > 0 {
-        c.put(frame(frame_window_update, 0, 0, u32_payload(u32(more))))
+        c.put(frame(frame_window_update, 0, 0, u32_payload(more as u32)))
         c.conn_avail += more
     }
 }
@@ -282,7 +282,7 @@ fn (c: mut Core) fail(code: int, why: string) {
 }
 
 fn (c: mut Core) rst(id: u32, code: int) {
-    c.put(frame(frame_rst_stream, 0, id, u32_payload(u32(code))))
+    c.put(frame(frame_rst_stream, 0, id, u32_payload(code as u32)))
 }
 
 // Counts one frame of the kinds a peer can send without end at no
@@ -414,8 +414,8 @@ fn (c: mut Core) pump() {
             if st.send_window <= 0 || c.send_window <= 0 {
                 n = 0
             } else {
-                if n > size(st.send_window) { n = size(st.send_window) }
-                if n > size(c.send_window) { n = size(c.send_window) }
+                if n > st.send_window as size { n = st.send_window as size }
+                if n > c.send_window as size { n = c.send_window as size }
             }
             if n == 0 {
                 c.streams.insert(id, st)
@@ -425,8 +425,8 @@ fn (c: mut Core) pump() {
             let last = st.out_pos + n == st.out.len()
             c.put(frame(frame_data, if last { flag_end_stream } else { 0 }, id, st.out[st.out_pos..st.out_pos + n]))
             st.out_pos += n
-            st.send_window -= int(n)
-            c.send_window -= int(n)
+            st.send_window -= n as int
+            c.send_window -= n as int
             moved = true
             if last {
                 discard c.sendq.remove(i)
@@ -488,7 +488,7 @@ fn (c: mut Core) feed(data: string) {
         let avail = c.inbuf.len() - c.inpos
         if avail < frame_head { break }
         let at = c.inpos
-        let length = size(c.inbuf[at]) << 16 | size(c.inbuf[at + 1]) << 8 | size(c.inbuf[at + 2])
+        let length = c.inbuf[at] as size << 16 | c.inbuf[at + 1] as size << 8 | c.inbuf[at + 2] as size
         // Refused by its length alone, before its payload is waited for.
         if length > default_frame_size {
             c.die(frame_size_error, f"a frame of {length} bytes")
@@ -544,8 +544,8 @@ fn (c: mut Core) handle(kind: u8, flags: u8, id: u32, payload: string) {
 
 // Gives the connection's window back once half of it is used.
 fn (c: mut Core) refill() {
-    if c.conn_credit * 2 < int(c.lim.window) || c.dead { return }
-    c.put(frame(frame_window_update, 0, 0, u32_payload(u32(c.conn_credit))))
+    if c.conn_credit * 2 < c.lim.window as int || c.dead { return }
+    c.put(frame(frame_window_update, 0, 0, u32_payload(c.conn_credit as u32)))
     c.conn_avail += c.conn_credit
     c.conn_credit = 0
 }
@@ -558,7 +558,7 @@ fn (c: mut Core) on_data(flags: u8, id: u32, payload: string) {
     // The whole frame counts against the connection's window, padding
     // included, whatever becomes of it; and all of it is given back,
     // since nothing waits here for a handler to read.
-    let n = int(payload.len())
+    let n = payload.len() as int
     if n > c.conn_avail {
         c.die(flow_control_error, "more DATA than the connection's window")
         return
@@ -567,11 +567,11 @@ fn (c: mut Core) on_data(flags: u8, id: u32, payload: string) {
     c.conn_credit += n
     let mut data = payload.copy()
     if flags & flag_padded != 0 {
-        if payload.len() == 0 || size(payload[0]) >= payload.len() {
+        if payload.len() == 0 || payload[0] as size >= payload.len() {
             c.die(protocol_error, "padding longer than its frame")
             return
         }
-        data = payload[1..payload.len() - size(payload[0])].copy()
+        data = payload[1..payload.len() - payload[0] as size].copy()
     }
     let end = flags & flag_end_stream != 0
     let mut st = match c.streams.remove(id) {
@@ -627,7 +627,7 @@ fn (c: mut Core) on_data(flags: u8, id: u32, payload: string) {
         c.message_end(st)
     } else {
         if st.credit * 2 >= default_window {
-            c.put(frame(frame_window_update, 0, id, u32_payload(u32(st.credit))))
+            c.put(frame(frame_window_update, 0, id, u32_payload(st.credit as u32)))
             st.recv_avail += st.credit
             st.credit = 0
         }
@@ -647,7 +647,7 @@ fn (c: mut Core) message_end(st: own Stream) {
         if s.send_closed { c.retire(s, false) } else { c.streams.insert(s.id, s) }
         return
     }
-    let whole = s.declared < 0 || size(s.declared) == s.body_len || (!c.server && (s.head_only || s.status == 304))
+    let whole = s.declared < 0 || s.declared as size == s.body_len || (!c.server && (s.head_only || s.status == 304))
     if !whole {
         // A length that is not the body's: two readings of one message.
         let id = s.id
@@ -689,7 +689,7 @@ fn (c: mut Core) on_headers(flags: u8, id: u32, payload: string) {
             return
         }
         from = 1
-        pad = size(payload[0])
+        pad = payload[0] as size
     }
     c.cont_selfish = false
     if flags & flag_priority != 0 {
@@ -777,7 +777,7 @@ fn (c: mut Core) on_rst(id: u32, payload: string) {
         c.die(protocol_error, "RST_STREAM on a stream that is not open")
         return
     }
-    let code = int(binary.u32_be(payload, 0))
+    let code = binary.u32_be(payload, 0) as int
     c.count(0)
     let st = c.streams.remove(id) or return
     if !c.server {
@@ -810,22 +810,22 @@ fn (c: mut Core) on_settings(flags: u8, id: u32, payload: string) {
         at += 6
         if key == setting_header_table_size {
             // This side's table is never larger than the default.
-            c.enc.resize(if size(value) < default_table_size { size(value) } else { default_table_size })
+            c.enc.resize(if value as size < default_table_size { value as size } else { default_table_size })
         } else if key == setting_enable_push {
             if value > 1 || (value == 1 && !c.server) {
                 c.die(protocol_error, "SETTINGS_ENABLE_PUSH that is not allowed")
                 return
             }
         } else if key == setting_max_concurrent_streams {
-            c.peer_streams = size(value)
+            c.peer_streams = value as size
         } else if key == setting_initial_window_size {
             if value > 0x7fffffff {
                 c.die(flow_control_error, "SETTINGS_INITIAL_WINDOW_SIZE past 2^31-1")
                 return
             }
             // Every stream's window moves by the difference (§6.9.2).
-            let delta = int(value) - c.peer_window
-            c.peer_window = int(value)
+            let delta = value as int - c.peer_window
+            c.peer_window = value as int
             for sid in c.streams.keys() {
                 if c.streams[sid].send_window + delta > max_window {
                     c.die(flow_control_error, "a window past 2^31-1")
@@ -838,7 +838,7 @@ fn (c: mut Core) on_settings(flags: u8, id: u32, payload: string) {
                 c.die(protocol_error, "SETTINGS_MAX_FRAME_SIZE out of range")
                 return
             }
-            c.peer_frame = size(value)
+            c.peer_frame = value as size
         }
         // SETTINGS_MAX_HEADER_LIST_SIZE is advice, and a setting nobody
         // knows is ignored.
@@ -872,7 +872,7 @@ fn (c: mut Core) on_goaway(id: u32, payload: string) {
         return
     }
     let last = binary.u32_be(payload, 0) & 0x7fffffff
-    let code = int(binary.u32_be(payload, 4))
+    let code = binary.u32_be(payload, 4) as int
     c.goaway_recv = true
     if c.server { return }
     // What the server did not get to may be sent again elsewhere; an
@@ -892,7 +892,7 @@ fn (c: mut Core) on_window_update(id: u32, payload: string) {
         c.die(frame_size_error, "WINDOW_UPDATE that is not 4 bytes")
         return
     }
-    let more = int(binary.u32_be(payload, 0) & 0x7fffffff)
+    let more = (binary.u32_be(payload, 0) & 0x7fffffff) as int
     if id == 0 {
         if more == 0 {
             c.die(protocol_error, "WINDOW_UPDATE of 0")
@@ -960,7 +960,7 @@ fn parse_length(s: string) -> Option[int] {
     let mut n = 0
     for i in 0..s.len() {
         if s[i] < '0' || s[i] > '9' { return None }
-        n = n * 10 + int(s[i] - '0')
+        n = n * 10 + (s[i] - '0') as int
     }
     return Some(n)
 }
@@ -1086,7 +1086,7 @@ fn (c: mut Core) request_head(id: u32, fields: List[Field], end: bool, overflow:
             return
         }
     }
-    if size(if st.declared < 0 { 0 } else { st.declared }) > c.http.max_body {
+    if (if st.declared < 0 { 0 } else { st.declared }) as size > c.http.max_body {
         st.dropped = true
         c.answer(st, http.response(413, "payload too large\n"))
         return
@@ -1095,7 +1095,7 @@ fn (c: mut Core) request_head(id: u32, fields: List[Field], end: bool, overflow:
     if end {
         c.message_end(st)
     } else {
-        if c.body_timeout > time.Duration(0) { st.recv_deadline = c.now + c.body_timeout.nanos() }
+        if c.body_timeout > 0 as time.Duration { st.recv_deadline = c.now + c.body_timeout.nanos() }
         c.streams.insert(id, st)
     }
 }
@@ -1204,7 +1204,7 @@ fn (c: mut Core) response_head(id: u32, fields: List[Field], end: bool, overflow
     st.status = status
     st.headers = head.headers.copy()
     st.declared = head.declared
-    if st.declared > 0 && size(st.declared) > c.http.max_body && !st.head_only {
+    if st.declared > 0 && st.declared as size > c.http.max_body && !st.head_only {
         c.rst(id, cancel)
         c.done.push_back((id, Err(Http(err: http.Error.BodyTooLarge(limit: c.http.max_body)))))
         c.retire(st, true)
@@ -1243,7 +1243,7 @@ fn (c: mut Core) answer(st: own Stream, resp: http.Response) {
     }
     s.out = r.body.copy()
     s.out_pos = 0
-    if c.write_timeout > time.Duration(0) { s.send_deadline = c.now + c.write_timeout.nanos() }
+    if c.write_timeout > 0 as time.Duration { s.send_deadline = c.now + c.write_timeout.nanos() }
     c.sendq.push(s.id)
     c.streams.insert(s.id, s)
     c.pump()
@@ -1342,7 +1342,7 @@ fn (c: mut Core) tick() {
         return
     }
     if !c.server { return }
-    if c.header_timeout > time.Duration(0) {
+    if c.header_timeout > 0 as time.Duration {
         let idle = c.idle_since != 0 && c.streams.len() == 0 && c.lingering == 0 && c.now - c.idle_since > c.header_timeout.nanos()
         if idle {
             if c.preface_left > 0 || !c.got_settings {
@@ -1374,12 +1374,12 @@ fn (c: mut Core) tick() {
 // response's way out. Zero when nothing is.
 fn (c: Core) patience() -> time.Duration {
     let mut due = 0
-    if c.header_timeout > time.Duration(0) && c.streams.len() == 0 && c.idle_since != 0 { due = c.idle_since + c.header_timeout.nanos() }
+    if c.header_timeout > 0 as time.Duration && c.streams.len() == 0 && c.idle_since != 0 { due = c.idle_since + c.header_timeout.nanos() }
     for (_, st) in c.streams {
         if st.recv_deadline != 0 && (due == 0 || st.recv_deadline < due) { due = st.recv_deadline }
         if st.send_deadline != 0 && (due == 0 || st.send_deadline < due) { due = st.send_deadline }
     }
-    if due == 0 { return time.Duration(0) }
+    if due == 0 { return 0 as time.Duration }
     let left = due - c.now
     if left < 1000000 { return time.millisecond }
     return time.nanoseconds(left)

@@ -1351,12 +1351,12 @@ fn compress_b(h: mut [8]u64, m: [16]u64, t0: u64, t1: u64, last: bool) {
 // The sixteen little-endian words of a buffered block.
 fn words_b(b: [128]u8) -> [16]u64 {
     let mut m = [16]u64{}
-    for i in 0..size(16) {
+    for i in 0..16 as size {
         let j = 8 * i
-        m[i] = u64(b[j]) | (u64(b[j + 1]) << 8) | (u64(b[j + 2]) << 16) | (u64(b[j + 3]) << 24) | (u64(b[j + 4]) << 32) |
-            (u64(b[j + 5]) << 40) |
-            (u64(b[j + 6]) << 48) |
-            (u64(b[j + 7]) << 56)
+        m[i] = b[j] as u64 | (b[j + 1] as u64 << 8) | (b[j + 2] as u64 << 16) | (b[j + 3] as u64 << 24) | (b[j + 4] as u64 << 32) |
+            (b[j + 5] as u64 << 40) |
+            (b[j + 6] as u64 << 48) |
+            (b[j + 7] as u64 << 56)
     }
     return m
 }
@@ -1390,9 +1390,9 @@ fn start_b(n: size, key: string, salt: string, person: string) -> Blake2b {
     for i in 0..salt.len() { p[32 + i] = salt[i] }
     for i in 0..person.len() { p[48 + i] = person[i] }
     let mut h = iv_b
-    for i in 0..size(8) {
+    for i in 0..8 as size {
         let mut w: u64 = 0
-        for k in 0..size(8) { w = w | (u64(p[8 * i + k]) << u64(8 * k)) }
+        for k in 0..8 as size { w = w | (p[8 * i + k] as u64 << (8 * k) as u64) }
         h[i] = h[i] ^ w
     }
     let mut b = Blake2b{ h: h, buf: [128]u8{}, held: 0, total: 0, out: n }
@@ -1504,22 +1504,22 @@ pub fn (h: mut Blake2b) update(data: string) {
         h.total = u64.wrapping_add(h.total, 128)
         compress_b(&h.h, [
             // generated: sixteen words of BLAKE2b (scripts/hashgen/gen_blake2.py)
-            u64(p[0]) | (u64(p[1]) << 8) | (u64(p[2]) << 16) | (u64(p[3]) << 24) | (u64(p[4]) << 32) | (u64(p[5]) << 40) | (u64(p[6]) << 48) | (u64(p[7]) << 56),
-            u64(p[8]) | (u64(p[9]) << 8) | (u64(p[10]) << 16) | (u64(p[11]) << 24) | (u64(p[12]) << 32) | (u64(p[13]) << 40) | (u64(p[14]) << 48) | (u64(p[15]) << 56),
-            u64(p[16]) | (u64(p[17]) << 8) | (u64(p[18]) << 16) | (u64(p[19]) << 24) | (u64(p[20]) << 32) | (u64(p[21]) << 40) | (u64(p[22]) << 48) | (u64(p[23]) << 56),
-            u64(p[24]) | (u64(p[25]) << 8) | (u64(p[26]) << 16) | (u64(p[27]) << 24) | (u64(p[28]) << 32) | (u64(p[29]) << 40) | (u64(p[30]) << 48) | (u64(p[31]) << 56),
-            u64(p[32]) | (u64(p[33]) << 8) | (u64(p[34]) << 16) | (u64(p[35]) << 24) | (u64(p[36]) << 32) | (u64(p[37]) << 40) | (u64(p[38]) << 48) | (u64(p[39]) << 56),
-            u64(p[40]) | (u64(p[41]) << 8) | (u64(p[42]) << 16) | (u64(p[43]) << 24) | (u64(p[44]) << 32) | (u64(p[45]) << 40) | (u64(p[46]) << 48) | (u64(p[47]) << 56),
-            u64(p[48]) | (u64(p[49]) << 8) | (u64(p[50]) << 16) | (u64(p[51]) << 24) | (u64(p[52]) << 32) | (u64(p[53]) << 40) | (u64(p[54]) << 48) | (u64(p[55]) << 56),
-            u64(p[56]) | (u64(p[57]) << 8) | (u64(p[58]) << 16) | (u64(p[59]) << 24) | (u64(p[60]) << 32) | (u64(p[61]) << 40) | (u64(p[62]) << 48) | (u64(p[63]) << 56),
-            u64(p[64]) | (u64(p[65]) << 8) | (u64(p[66]) << 16) | (u64(p[67]) << 24) | (u64(p[68]) << 32) | (u64(p[69]) << 40) | (u64(p[70]) << 48) | (u64(p[71]) << 56),
-            u64(p[72]) | (u64(p[73]) << 8) | (u64(p[74]) << 16) | (u64(p[75]) << 24) | (u64(p[76]) << 32) | (u64(p[77]) << 40) | (u64(p[78]) << 48) | (u64(p[79]) << 56),
-            u64(p[80]) | (u64(p[81]) << 8) | (u64(p[82]) << 16) | (u64(p[83]) << 24) | (u64(p[84]) << 32) | (u64(p[85]) << 40) | (u64(p[86]) << 48) | (u64(p[87]) << 56),
-            u64(p[88]) | (u64(p[89]) << 8) | (u64(p[90]) << 16) | (u64(p[91]) << 24) | (u64(p[92]) << 32) | (u64(p[93]) << 40) | (u64(p[94]) << 48) | (u64(p[95]) << 56),
-            u64(p[96]) | (u64(p[97]) << 8) | (u64(p[98]) << 16) | (u64(p[99]) << 24) | (u64(p[100]) << 32) | (u64(p[101]) << 40) | (u64(p[102]) << 48) | (u64(p[103]) << 56),
-            u64(p[104]) | (u64(p[105]) << 8) | (u64(p[106]) << 16) | (u64(p[107]) << 24) | (u64(p[108]) << 32) | (u64(p[109]) << 40) | (u64(p[110]) << 48) | (u64(p[111]) << 56),
-            u64(p[112]) | (u64(p[113]) << 8) | (u64(p[114]) << 16) | (u64(p[115]) << 24) | (u64(p[116]) << 32) | (u64(p[117]) << 40) | (u64(p[118]) << 48) | (u64(p[119]) << 56),
-            u64(p[120]) | (u64(p[121]) << 8) | (u64(p[122]) << 16) | (u64(p[123]) << 24) | (u64(p[124]) << 32) | (u64(p[125]) << 40) | (u64(p[126]) << 48) | (u64(p[127]) << 56),
+            p[0] as u64 | (p[1] as u64 << 8) | (p[2] as u64 << 16) | (p[3] as u64 << 24) | (p[4] as u64 << 32) | (p[5] as u64 << 40) | (p[6] as u64 << 48) | (p[7] as u64 << 56),
+            p[8] as u64 | (p[9] as u64 << 8) | (p[10] as u64 << 16) | (p[11] as u64 << 24) | (p[12] as u64 << 32) | (p[13] as u64 << 40) | (p[14] as u64 << 48) | (p[15] as u64 << 56),
+            p[16] as u64 | (p[17] as u64 << 8) | (p[18] as u64 << 16) | (p[19] as u64 << 24) | (p[20] as u64 << 32) | (p[21] as u64 << 40) | (p[22] as u64 << 48) | (p[23] as u64 << 56),
+            p[24] as u64 | (p[25] as u64 << 8) | (p[26] as u64 << 16) | (p[27] as u64 << 24) | (p[28] as u64 << 32) | (p[29] as u64 << 40) | (p[30] as u64 << 48) | (p[31] as u64 << 56),
+            p[32] as u64 | (p[33] as u64 << 8) | (p[34] as u64 << 16) | (p[35] as u64 << 24) | (p[36] as u64 << 32) | (p[37] as u64 << 40) | (p[38] as u64 << 48) | (p[39] as u64 << 56),
+            p[40] as u64 | (p[41] as u64 << 8) | (p[42] as u64 << 16) | (p[43] as u64 << 24) | (p[44] as u64 << 32) | (p[45] as u64 << 40) | (p[46] as u64 << 48) | (p[47] as u64 << 56),
+            p[48] as u64 | (p[49] as u64 << 8) | (p[50] as u64 << 16) | (p[51] as u64 << 24) | (p[52] as u64 << 32) | (p[53] as u64 << 40) | (p[54] as u64 << 48) | (p[55] as u64 << 56),
+            p[56] as u64 | (p[57] as u64 << 8) | (p[58] as u64 << 16) | (p[59] as u64 << 24) | (p[60] as u64 << 32) | (p[61] as u64 << 40) | (p[62] as u64 << 48) | (p[63] as u64 << 56),
+            p[64] as u64 | (p[65] as u64 << 8) | (p[66] as u64 << 16) | (p[67] as u64 << 24) | (p[68] as u64 << 32) | (p[69] as u64 << 40) | (p[70] as u64 << 48) | (p[71] as u64 << 56),
+            p[72] as u64 | (p[73] as u64 << 8) | (p[74] as u64 << 16) | (p[75] as u64 << 24) | (p[76] as u64 << 32) | (p[77] as u64 << 40) | (p[78] as u64 << 48) | (p[79] as u64 << 56),
+            p[80] as u64 | (p[81] as u64 << 8) | (p[82] as u64 << 16) | (p[83] as u64 << 24) | (p[84] as u64 << 32) | (p[85] as u64 << 40) | (p[86] as u64 << 48) | (p[87] as u64 << 56),
+            p[88] as u64 | (p[89] as u64 << 8) | (p[90] as u64 << 16) | (p[91] as u64 << 24) | (p[92] as u64 << 32) | (p[93] as u64 << 40) | (p[94] as u64 << 48) | (p[95] as u64 << 56),
+            p[96] as u64 | (p[97] as u64 << 8) | (p[98] as u64 << 16) | (p[99] as u64 << 24) | (p[100] as u64 << 32) | (p[101] as u64 << 40) | (p[102] as u64 << 48) | (p[103] as u64 << 56),
+            p[104] as u64 | (p[105] as u64 << 8) | (p[106] as u64 << 16) | (p[107] as u64 << 24) | (p[108] as u64 << 32) | (p[109] as u64 << 40) | (p[110] as u64 << 48) | (p[111] as u64 << 56),
+            p[112] as u64 | (p[113] as u64 << 8) | (p[114] as u64 << 16) | (p[115] as u64 << 24) | (p[116] as u64 << 32) | (p[117] as u64 << 40) | (p[118] as u64 << 48) | (p[119] as u64 << 56),
+            p[120] as u64 | (p[121] as u64 << 8) | (p[122] as u64 << 16) | (p[123] as u64 << 24) | (p[124] as u64 << 32) | (p[125] as u64 << 40) | (p[126] as u64 << 48) | (p[127] as u64 << 56),
             // end of generated
         ], h.total, 0, false)
         at += 128
@@ -1569,9 +1569,9 @@ pub fn (h: Blake2b) sum_into(out: mut [64]u8) {
     // length.
     let mut st = h.h
     let mut block = h.buf
-    for i in h.held..size(128) { block[i] = 0 }
-    compress_b(&st, words_b(block), u64.wrapping_add(h.total, u64(h.held)), 0, true)
-    for i in 0..h.out { out[i] = u8.truncate(st[i / 8] >> u64(8 * (i % 8))) }
+    for i in h.held..128 as size { block[i] = 0 }
+    compress_b(&st, words_b(block), u64.wrapping_add(h.total, h.held as u64), 0, true)
+    for i in 0..h.out { out[i] = u8.truncate(st[i / 8] >> (8 * (i % 8)) as u64) }
     subtle.wipe(&block)
     subtle.wipe(&st)
 }
@@ -2623,9 +2623,9 @@ fn compress_s(h: mut [8]u32, m: [16]u32, t0: u32, t1: u32, last: bool) {
 // The sixteen little-endian words of a buffered block.
 fn words_s(b: [64]u8) -> [16]u32 {
     let mut m = [16]u32{}
-    for i in 0..size(16) {
+    for i in 0..16 as size {
         let j = 4 * i
-        m[i] = u32(b[j]) | (u32(b[j + 1]) << 8) | (u32(b[j + 2]) << 16) | (u32(b[j + 3]) << 24)
+        m[i] = b[j] as u32 | (b[j + 1] as u32 << 8) | (b[j + 2] as u32 << 16) | (b[j + 3] as u32 << 24)
     }
     return m
 }
@@ -2654,9 +2654,9 @@ fn start_s(n: size, key: string, salt: string, person: string) -> Blake2s {
     for i in 0..salt.len() { p[16 + i] = salt[i] }
     for i in 0..person.len() { p[24 + i] = person[i] }
     let mut h = iv_s
-    for i in 0..size(8) {
+    for i in 0..8 as size {
         let mut w: u32 = 0
-        for k in 0..size(4) { w = w | (u32(p[4 * i + k]) << u32(8 * k)) }
+        for k in 0..4 as size { w = w | (p[4 * i + k] as u32 << (8 * k) as u32) }
         h[i] = h[i] ^ w
     }
     let mut s = Blake2s{ h: h, buf: [64]u8{}, held: 0, total: 0, out: n }
@@ -2744,22 +2744,22 @@ pub fn (h: mut Blake2s) update(data: string) {
         h.total = u64.wrapping_add(h.total, 64)
         compress_s(&h.h, [
             // generated: sixteen words of BLAKE2s (scripts/hashgen/gen_blake2.py)
-            u32(p[0]) | (u32(p[1]) << 8) | (u32(p[2]) << 16) | (u32(p[3]) << 24),
-            u32(p[4]) | (u32(p[5]) << 8) | (u32(p[6]) << 16) | (u32(p[7]) << 24),
-            u32(p[8]) | (u32(p[9]) << 8) | (u32(p[10]) << 16) | (u32(p[11]) << 24),
-            u32(p[12]) | (u32(p[13]) << 8) | (u32(p[14]) << 16) | (u32(p[15]) << 24),
-            u32(p[16]) | (u32(p[17]) << 8) | (u32(p[18]) << 16) | (u32(p[19]) << 24),
-            u32(p[20]) | (u32(p[21]) << 8) | (u32(p[22]) << 16) | (u32(p[23]) << 24),
-            u32(p[24]) | (u32(p[25]) << 8) | (u32(p[26]) << 16) | (u32(p[27]) << 24),
-            u32(p[28]) | (u32(p[29]) << 8) | (u32(p[30]) << 16) | (u32(p[31]) << 24),
-            u32(p[32]) | (u32(p[33]) << 8) | (u32(p[34]) << 16) | (u32(p[35]) << 24),
-            u32(p[36]) | (u32(p[37]) << 8) | (u32(p[38]) << 16) | (u32(p[39]) << 24),
-            u32(p[40]) | (u32(p[41]) << 8) | (u32(p[42]) << 16) | (u32(p[43]) << 24),
-            u32(p[44]) | (u32(p[45]) << 8) | (u32(p[46]) << 16) | (u32(p[47]) << 24),
-            u32(p[48]) | (u32(p[49]) << 8) | (u32(p[50]) << 16) | (u32(p[51]) << 24),
-            u32(p[52]) | (u32(p[53]) << 8) | (u32(p[54]) << 16) | (u32(p[55]) << 24),
-            u32(p[56]) | (u32(p[57]) << 8) | (u32(p[58]) << 16) | (u32(p[59]) << 24),
-            u32(p[60]) | (u32(p[61]) << 8) | (u32(p[62]) << 16) | (u32(p[63]) << 24),
+            p[0] as u32 | (p[1] as u32 << 8) | (p[2] as u32 << 16) | (p[3] as u32 << 24),
+            p[4] as u32 | (p[5] as u32 << 8) | (p[6] as u32 << 16) | (p[7] as u32 << 24),
+            p[8] as u32 | (p[9] as u32 << 8) | (p[10] as u32 << 16) | (p[11] as u32 << 24),
+            p[12] as u32 | (p[13] as u32 << 8) | (p[14] as u32 << 16) | (p[15] as u32 << 24),
+            p[16] as u32 | (p[17] as u32 << 8) | (p[18] as u32 << 16) | (p[19] as u32 << 24),
+            p[20] as u32 | (p[21] as u32 << 8) | (p[22] as u32 << 16) | (p[23] as u32 << 24),
+            p[24] as u32 | (p[25] as u32 << 8) | (p[26] as u32 << 16) | (p[27] as u32 << 24),
+            p[28] as u32 | (p[29] as u32 << 8) | (p[30] as u32 << 16) | (p[31] as u32 << 24),
+            p[32] as u32 | (p[33] as u32 << 8) | (p[34] as u32 << 16) | (p[35] as u32 << 24),
+            p[36] as u32 | (p[37] as u32 << 8) | (p[38] as u32 << 16) | (p[39] as u32 << 24),
+            p[40] as u32 | (p[41] as u32 << 8) | (p[42] as u32 << 16) | (p[43] as u32 << 24),
+            p[44] as u32 | (p[45] as u32 << 8) | (p[46] as u32 << 16) | (p[47] as u32 << 24),
+            p[48] as u32 | (p[49] as u32 << 8) | (p[50] as u32 << 16) | (p[51] as u32 << 24),
+            p[52] as u32 | (p[53] as u32 << 8) | (p[54] as u32 << 16) | (p[55] as u32 << 24),
+            p[56] as u32 | (p[57] as u32 << 8) | (p[58] as u32 << 16) | (p[59] as u32 << 24),
+            p[60] as u32 | (p[61] as u32 << 8) | (p[62] as u32 << 16) | (p[63] as u32 << 24),
             // end of generated
         ], u32.truncate(h.total), u32.truncate(h.total >> 32), false)
         at += 64
@@ -2807,10 +2807,10 @@ pub fn (h: Blake2s) sum() -> string {
 pub fn (h: Blake2s) sum_into(out: mut [64]u8) {
     let mut st = h.h
     let mut block = h.buf
-    for i in h.held..size(64) { block[i] = 0 }
-    let total = u64.wrapping_add(h.total, u64(h.held))
+    for i in h.held..64 as size { block[i] = 0 }
+    let total = u64.wrapping_add(h.total, h.held as u64)
     compress_s(&st, words_s(block), u32.truncate(total), u32.truncate(total >> 32), true)
-    for i in 0..h.out { out[i] = u8.truncate(st[i / 4] >> u32(8 * (i % 4))) }
+    for i in 0..h.out { out[i] = u8.truncate(st[i / 4] >> (8 * (i % 4)) as u32) }
     subtle.wipe(&block)
     subtle.wipe(&st)
 }

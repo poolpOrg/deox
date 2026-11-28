@@ -164,10 +164,10 @@ the same line, and the literal adapts as `port + 1` already does.
 
 ## Conversions
 
-`T(x)` is the conversion of §4.4 and does not change a unit into
+`x as T` is the conversion of §4.4 and does not change a unit into
 another:
 
-- `f64[m](x)` with `x: f64` attaches the unit; `f64(d)` with
+- `f64[m](x)` with `x: f64` attaches the unit; `d as f64` with
   `d: f64[m]` strips it. Both are explicit and both cost nothing.
 - `f64[m](n)` with `n: i32[m]` converts the number and keeps the unit.
 - `f64[m](t)` with `t: f64[s]` is refused.
@@ -230,7 +230,7 @@ constant parameter is (§3.1), bounded by `unit`:
 fn mean[U: unit](xs: []f64[U]) -> f64[U] {
     let mut sum: f64[U] = 0.0
     for x in xs { sum += x }
-    return sum / f64(xs.len())               // f64[U] / f64 is f64[U]
+    return sum / xs.len() as f64               // f64[U] / f64 is f64[U]
 }
 
 struct Vec3[U: unit] {
@@ -269,7 +269,7 @@ what lets the checker see the product.
 - **Named types (§3.3).** `type Speed = f64[m/s]` is a distinct type
   with methods of its own, as `Port` is over `u16`. `+`, `-`, `%` and
   the comparisons keep `Speed`; `*` and `/` give the computed unit,
-  unnamed, since the unit has changed, and `Speed(x)` names it again.
+  unnamed, since the unit has changed, and `x as Speed` names it again.
   A plain `type Meters = f64` keeps working, and means what it means.
 - **User types.** Units are on built-in numbers only: a user type's
   `mul` has one type (§3.1), and cannot combine two. A user type

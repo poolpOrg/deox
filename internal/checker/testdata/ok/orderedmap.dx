@@ -38,5 +38,5 @@ fn main() {
     let mut still = true
     let mut left = 0
     big.each(fn(k, v) { if k <= prev2 { still = false }; prev2 = k; left += 1 })
-    print(f"{n == int(big.len()) + removed} {ordered} {still} {left == int(big.len())}")
+    print(f"{n == big.len() as int + removed} {ordered} {still} {left == big.len() as int}")
 }

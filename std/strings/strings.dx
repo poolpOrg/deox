@@ -130,7 +130,7 @@ pub fn rune_count(s: string) -> size {
 
 /// The length of r in UTF-8.
 pub fn rune_len(r: rune) -> size {
-    let c = u32(r)
+    let c = r as u32
     if c < 0x80 { return 1 }
     if c < 0x800 { return 2 }
     if c < 0x10000 { return 3 }
@@ -161,35 +161,35 @@ pub fn to_lower(s: string) -> string {
 
 /// Whether r is white space (Unicode White_Space).
 pub fn is_space(r: rune) -> bool {
-    let c = u32(r)
+    let c = r as u32
     if c < 0x80 { return c == 32 || (c >= 9 && c <= 13) }
     return unicode.is_space(r)
 }
 
 /// Whether r is a decimal digit, in any script.
 pub fn is_digit(r: rune) -> bool {
-    let c = u32(r)
+    let c = r as u32
     if c < 0x80 { return c >= 48 && c <= 57 }
     return unicode.is_digit(r)
 }
 
 /// Whether r is an upper-case letter.
 pub fn is_upper(r: rune) -> bool {
-    let c = u32(r)
+    let c = r as u32
     if c < 0x80 { return c >= 65 && c <= 90 }
     return unicode.is_upper(r)
 }
 
 /// Whether r is a lower-case letter.
 pub fn is_lower(r: rune) -> bool {
-    let c = u32(r)
+    let c = r as u32
     if c < 0x80 { return c >= 97 && c <= 122 }
     return unicode.is_lower(r)
 }
 
 /// Whether r is a letter, with or without case.
 pub fn is_alpha(r: rune) -> bool {
-    let c = u32(r)
+    let c = r as u32
     if c < 0x80 { return (c >= 65 && c <= 90) || (c >= 97 && c <= 122) }
     return unicode.is_letter(r)
 }
@@ -202,16 +202,16 @@ pub fn is_alnum(r: rune) -> bool {
 /// Whether r is punctuation or a symbol: in ASCII, every printing
 /// character that is not a letter, a digit or the space.
 pub fn is_punct(r: rune) -> bool {
-    let c = u32(r)
+    let c = r as u32
     if c < 0x80 { return (c >= 33 && c <= 47) || (c >= 58 && c <= 64) || (c >= 91 && c <= 96) || (c >= 123 && c <= 126) }
     return unicode.is_punct(r) || unicode.is_symbol(r)
 }
 
 /// The upper-case form of r, or r when it has none.
 pub fn rune_upper(r: rune) -> rune {
-    let c = u32(r)
+    let c = r as u32
     if c < 0x80 {
-        if c >= 97 && c <= 122 { return rune(c - 32) }
+        if c >= 97 && c <= 122 { return (c - 32) as rune }
         return r
     }
     return unicode.upper(r)
@@ -219,9 +219,9 @@ pub fn rune_upper(r: rune) -> rune {
 
 /// The lower-case form of r, or r when it has none.
 pub fn rune_lower(r: rune) -> rune {
-    let c = u32(r)
+    let c = r as u32
     if c < 0x80 {
-        if c >= 65 && c <= 90 { return rune(c + 32) }
+        if c >= 65 && c <= 90 { return (c + 32) as rune }
         return r
     }
     return unicode.lower(r)

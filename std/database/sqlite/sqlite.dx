@@ -138,7 +138,7 @@ fn kind_of(code: int) -> sql.Kind {
 // The error the library holds for the last call on db.
 fn (d: Db) error() -> sql.Error {
     unsafe {
-        let code = int(sqlite3_extended_errcode(d.raw))
+        let code = sqlite3_extended_errcode(d.raw) as int
         return sql.Error{ kind: kind_of(code), code: code, state: "", text: ffi.from_cstring(sqlite3_errmsg(d.raw)) }
     }
 }
@@ -197,8 +197,8 @@ fn (c: mut Connection) prepare(query: string) -> Result[sql.DriverStmt, sql.Erro
     unsafe {
         let mut raw: *mut sqlite3_stmt = nil
         let mut tail: *ffi.c_char = nil
-        let rc = sqlite3_prepare_v2(c.db.raw, text.ptr(), ffi.c_int(-1), &raw, &tail)
-        if int(rc) != 0 { return Err(c.db.error()) }
+        let rc = sqlite3_prepare_v2(c.db.raw, text.ptr(), -1 as ffi.c_int, &raw, &tail)
+        if rc as int != 0 { return Err(c.db.error()) }
         // The statement owns raw from here: an early return frees it.
         let st = Statement{ db: c.db.copy(), raw: raw, changes: 0, last_id: 0 }
         if raw == nil { return Err(sql.error(sql.Kind.Arguments, "the query holds no statement")) }
@@ -211,7 +211,7 @@ fn (c: mut Connection) prepare(query: string) -> Result[sql.DriverStmt, sql.Erro
 
 fn (s: Statement) param_count() -> size {
     unsafe {
-        return size(sqlite3_bind_parameter_count(s.raw))
+        return sqlite3_bind_parameter_count(s.raw) as size
     }
 }
 
@@ -221,8 +221,8 @@ fn (s: Statement) param_index(name: string) -> Option[size] {
     for k in 0..prefixes.len() {
         let full = ffi.to_cstring(prefixes[k..k + 1] + name)
         unsafe {
-            let i = int(sqlite3_bind_parameter_index(s.raw, full.ptr()))
-            if i > 0 { return Some(size(i) - 1) }
+            let i = sqlite3_bind_parameter_index(s.raw, full.ptr()) as int
+            if i > 0 { return Some(i as size - 1) }
         }
     }
     return None
@@ -233,17 +233,17 @@ fn (s: mut Statement) bind_bytes(at: ffi.c_int, data: string, text: bool) -> ffi
         if data.len() == 0 {
             // A nil pointer would bind NULL, and the empty string has no
             // bytes to point at.
-            if !text { return sqlite3_bind_zeroblob(s.raw, at, ffi.c_int(0)) }
+            if !text { return sqlite3_bind_zeroblob(s.raw, at, 0 as ffi.c_int) }
             let empty = ffi.to_cstring("")
-            return sqlite3_bind_text(s.raw, at, ffi.as_void[ffi.c_char](empty.ptr()), ffi.c_int(0), transient)
+            return sqlite3_bind_text(s.raw, at, ffi.as_void[ffi.c_char](empty.ptr()), 0 as ffi.c_int, transient)
         }
-        if text { return sqlite3_bind_text(s.raw, at, ffi.string_data(data), ffi.c_int(data.len()), transient) }
-        return sqlite3_bind_blob(s.raw, at, ffi.string_data(data), ffi.c_int(data.len()), transient)
+        if text { return sqlite3_bind_text(s.raw, at, ffi.string_data(data), data.len() as ffi.c_int, transient) }
+        return sqlite3_bind_blob(s.raw, at, ffi.string_data(data), data.len() as ffi.c_int, transient)
     }
 }
 
 fn (s: mut Statement) bind(i: size, v: sql.Value) -> Result[(), sql.Error] {
-    let at = ffi.c_int(i + 1)
+    let at = (i + 1) as ffi.c_int
     match v {
         Text(t) => {
             if t.len() > 0x3FFFFFFF { return Err(sql.error(sql.Kind.Arguments, "a text of a gigabyte or more")) }
@@ -256,7 +256,7 @@ fn (s: mut Statement) bind(i: size, v: sql.Value) -> Result[(), sql.Error] {
     unsafe {
         let rc = match v {
             Null       => sqlite3_bind_null(s.raw, at)
-            Bool(b)    => sqlite3_bind_int64(s.raw, at, i64(b))
+            Bool(b)    => sqlite3_bind_int64(s.raw, at, b as i64)
             Int(n)     => sqlite3_bind_int64(s.raw, at, n)
             Float(f)   => sqlite3_bind_double(s.raw, at, f)
             Text(t)    => s.bind_bytes(at, t, true)
@@ -264,7 +264,7 @@ fn (s: mut Statement) bind(i: size, v: sql.Value) -> Result[(), sql.Error] {
             Decimal(d) => s.bind_bytes(at, f"{d}", true)
             Time(t)    => s.bind_bytes(at, t.format(), true)
         }
-        if int(rc) != 0 { return Err(s.db.error()) }
+        if rc as int != 0 { return Err(s.db.error()) }
     }
     return Ok
 }
@@ -286,9 +286,9 @@ fn expired(c: context.Context) -> bool {
 fn on_progress(arg: *ffi.c_void) -> ffi.c_int {
     unsafe {
         let c = ffi.as_ptr[context.Context](arg)
-        if expired(*c) { return ffi.c_int(1) }
+        if expired(*c) { return 1 as ffi.c_int }
     }
-    return ffi.c_int(0)
+    return 0 as ffi.c_int
 }
 
 fn (s: mut Statement) step(ctx: Option[context.Context]) -> Result[bool, sql.Error] {
@@ -300,21 +300,21 @@ fn (s: mut Statement) step(ctx: Option[context.Context]) -> Result[bool, sql.Err
             // other task has to run for the statement to stop.
             let mut watched = c.copy()
             unsafe {
-                sqlite3_progress_handler(s.db.raw, ffi.c_int(500), on_progress, ffi.as_void[context.Context](&watched))
-                rc = int(sqlite3_step(s.raw))
-                sqlite3_progress_handler(s.db.raw, ffi.c_int(0), on_progress, nil)
+                sqlite3_progress_handler(s.db.raw, 500 as ffi.c_int, on_progress, ffi.as_void[context.Context](&watched))
+                rc = sqlite3_step(s.raw) as int
+                sqlite3_progress_handler(s.db.raw, 0 as ffi.c_int, on_progress, nil)
             }
         }
         None    => {
             unsafe {
-                rc = int(sqlite3_step(s.raw))
+                rc = sqlite3_step(s.raw) as int
             }
         }
     }
     if rc == sqlite_row { return Ok(true) }
     if rc == sqlite_done {
         unsafe {
-            s.changes = i64(sqlite3_changes(s.db.raw))
+            s.changes = sqlite3_changes(s.db.raw) as i64
             s.last_id = sqlite3_last_insert_rowid(s.db.raw)
         }
         return Ok(false)
@@ -326,35 +326,35 @@ fn (s: mut Statement) step(ctx: Option[context.Context]) -> Result[bool, sql.Err
 
 fn (s: Statement) column_count() -> size {
     unsafe {
-        return size(sqlite3_column_count(s.raw))
+        return sqlite3_column_count(s.raw) as size
     }
 }
 
 fn (s: Statement) column_name(i: size) -> string {
     unsafe {
-        let p = sqlite3_column_name(s.raw, ffi.c_int(i))
+        let p = sqlite3_column_name(s.raw, i as ffi.c_int)
         if p == nil { return "" }
         return ffi.from_cstring(p)
     }
 }
 
 fn (s: Statement) column(i: size) -> sql.Value {
-    let at = ffi.c_int(i)
+    let at = i as ffi.c_int
     unsafe {
-        let kind = int(sqlite3_column_type(s.raw, at))
+        let kind = sqlite3_column_type(s.raw, at) as int
         if kind == 1 { return sql.Value.Int(sqlite3_column_int64(s.raw, at)) }
         if kind == 2 { return sql.Value.Float(sqlite3_column_double(s.raw, at)) }
         if kind == 3 {
             // The pointer first: asking for the size before it may be
             // answered for another encoding.
             let p = sqlite3_column_text(s.raw, at)
-            let n = size(sqlite3_column_bytes(s.raw, at))
+            let n = sqlite3_column_bytes(s.raw, at) as size
             if p == nil || n == 0 { return sql.Value.Text("") }
             return sql.Value.Text(ffi.string_from(p, n))
         }
         if kind == 4 {
             let p = sqlite3_column_blob(s.raw, at)
-            let n = size(sqlite3_column_bytes(s.raw, at))
+            let n = sqlite3_column_bytes(s.raw, at) as size
             if p == nil || n == 0 { return sql.Value.Blob("") }
             return sql.Value.Blob(ffi.string_from(p, n))
         }
@@ -429,21 +429,21 @@ pub fn open_with(path: string, o: Options) -> Result[sql.Conn, sql.Error] {
     let name = ffi.to_cstring(path)
     unsafe {
         let mut raw: *mut sqlite3 = nil
-        let rc = sqlite3_open_v2(name.ptr(), &raw, ffi.c_int(flags), nil)
+        let rc = sqlite3_open_v2(name.ptr(), &raw, flags as ffi.c_int, nil)
         // Even a failed open may return a handle, to ask for the error
         // and to close: db owns it from here.
         let db = Db{ raw: raw }
-        if int(rc) != 0 {
+        if rc as int != 0 {
             if raw == nil { return Err(sql.error(sql.Kind.Connection, "out of memory")) }
             let mut e = db.error()
             e.kind = sql.Kind.Connection
             return Err(e)
         }
-        discard sqlite3_extended_result_codes(raw, ffi.c_int(1))
+        discard sqlite3_extended_result_codes(raw, 1 as ffi.c_int)
         let mut ms = o.busy_timeout.millis()
         if ms < 0 { ms = 0 }
         if ms > 0x7FFFFFFF { ms = 0x7FFFFFFF }
-        discard sqlite3_busy_timeout(raw, ffi.c_int(ms))
+        discard sqlite3_busy_timeout(raw, ms as ffi.c_int)
         let conn = sql.connect(Connection{ db: ref db })
         if o.foreign_keys { discard conn.exec("PRAGMA foreign_keys = ON", [])? }
         return Ok(conn)

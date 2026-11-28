@@ -55,7 +55,7 @@ fn read_kicked(c: own Conn, kick: own chan (), over: own sync.AtomicInt, tally: 
     let mut got: size = 0
     let mut kicked = 0
     for _ in 0..8 {
-        let (g, k) = (<-tally) or (size(0), 0)
+        let (g, k) = (<-tally) or (0 as size, 0)
         got += g
         kicked += k
     }

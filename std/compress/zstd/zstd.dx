@@ -147,10 +147,10 @@ fn highbit(v: u64) -> u64 {
 fn peek_bits(data: string, end: size, bit: size, n: u64) -> u64 {
     let mut v: u64 = 0
     let first = bit >> 3
-    for k in 0..size(5) {
-        if first + k < end { v |= u64(data[first + k]) << (8 * u64(k)) }
+    for k in 0..5 as size {
+        if first + k < end { v |= data[first + k] as u64 << (8 * k as u64) }
     }
-    return (v >> u64(bit & 7)) & ((u64(1) << n) - 1)
+    return (v >> (bit & 7) as u64) & ((1 as u64 << n) - 1)
 }
 
 // read_ncount parses a distribution in the FSE table description at
@@ -162,8 +162,8 @@ fn read_ncount(data: string, at: size, end: size, max_sym: size, max_log: u64) -
     let log = peek_bits(data, end, bit, 4) + 5
     bit += 4
     if log > max_log { return None }
-    let mut remaining = (1 << int(log)) + 1
-    let mut threshold = 1 << int(log)
+    let mut remaining = (1 << log as int) + 1
+    let mut threshold = 1 << log as int
     let mut nb = log + 1
     let mut norm = List[int]()
     let mut prev0 = false
@@ -182,14 +182,14 @@ fn read_ncount(data: string, at: size, end: size, max_sym: size, max_log: u64) -
         }
         if bit > end * 8 { return None }
         let max = (2 * threshold - 1) - remaining
-        let low = int(peek_bits(data, end, bit, nb - 1))
+        let low = peek_bits(data, end, bit, nb - 1) as int
         let mut count = low
         if low < max {
-            bit += size(nb - 1)
+            bit += (nb - 1) as size
         } else {
-            let v = int(peek_bits(data, end, bit, nb))
+            let v = peek_bits(data, end, bit, nb) as int
             count = if v >= threshold { v - max } else { v }
-            bit += size(nb)
+            bit += nb as size
         }
         count -= 1
         remaining -= if count < 0 { 1 } else { count }
@@ -208,7 +208,7 @@ fn read_ncount(data: string, at: size, end: size, max_sym: size, max_log: u64) -
 // states: each entry is the base of the next state << 16, the bits to
 // read for it << 8, and the symbol.
 fn build_fse(norm: []int, log: u64) -> Option[List[u32]] {
-    let n = size(1) << log
+    let n = 1 as size << log
     let mut tab = List[u32]()
     for _ in 0..n { tab.push(0) }
     let mut next = List[u32]()
@@ -217,11 +217,11 @@ fn build_fse(norm: []int, log: u64) -> Option[List[u32]] {
     for s in 0..norm.len() {
         if norm[s] == -1 {
             if low >= n { return None }
-            tab[n - 1 - low] = u32(s)
+            tab[n - 1 - low] = s as u32
             low += 1
             next.push(1)
         } else {
-            next.push(u32(norm[s]))
+            next.push(norm[s] as u32)
         }
     }
     let step = (n >> 1) + (n >> 3) + 3
@@ -229,21 +229,21 @@ fn build_fse(norm: []int, log: u64) -> Option[List[u32]] {
     let mut placed = low
     for s in 0..norm.len() {
         if norm[s] <= 0 { continue }
-        placed += size(norm[s])
+        placed += norm[s] as size
         if placed > n { return None }
         for _ in 0..norm[s] {
-            tab[pos] = u32(s)
+            tab[pos] = s as u32
             pos = (pos + step) & (n - 1)
             while pos >= n - low { pos = (pos + step) & (n - 1) }
         }
     }
     if pos != 0 || placed != n { return None }
     for u in 0..n {
-        let s = size(tab[u])
+        let s = tab[u] as size
         let x = next[s]
         next[s] = x + 1
-        let nbits = log - highbit(u64(x))
-        tab[u] = ((x << u32(nbits)) - u32(n)) << 16 | u32(nbits) << 8 | u32(s)
+        let nbits = log - highbit(x as u64)
+        tab[u] = ((x << nbits as u32) - n as u32) << 16 | nbits as u32 << 8 | s as u32
     }
     return Some(tab)
 }
@@ -255,7 +255,7 @@ fn build_fse(norm: []int, log: u64) -> Option[List[u32]] {
 fn seq_table(tab: List[u32], kind: int) -> Option[List[u64]] {
     let mut out = List[u64]()
     for e in tab {
-        let sym = size(e & 0xFF)
+        let sym = (e & 0xFF) as size
         let mut base: u64 = 0
         let mut extra: u64 = 0
         if kind == kind_ll {
@@ -268,10 +268,10 @@ fn seq_table(tab: List[u32], kind: int) -> Option[List[u64]] {
             extra = ml_extra[sym]
         } else {
             if sym > 31 { return None }
-            base = u64(1) << u64(sym)
-            extra = u64(sym)
+            base = 1 as u64 << sym as u64
+            extra = sym as u64
         }
-        out.push(base << 32 | u64(e >> 8) << 8 | extra)
+        out.push(base << 32 | (e >> 8) as u64 << 8 | extra)
     }
     return Some(out)
 }
@@ -311,7 +311,7 @@ fn fse_weights(data: string, at: size, end: size) -> Option[List[u8]] {
     // The bits of the stream as one number, read from the top down:
     // `bits` of them are left below the marker.
     let mut p = end - 1
-    let mut acc = u64(data[p])
+    let mut acc = data[p] as u64
     let mut have = highbit(acc)
     let mut out = List[u8]()
     let mut s1: size = 0
@@ -319,11 +319,11 @@ fn fse_weights(data: string, at: size, end: size) -> Option[List[u8]] {
     for which in 0..2 {
         while have <= 55 && p > lo {
             p -= 1
-            acc = acc << 8 | u64(data[p])
+            acc = acc << 8 | data[p] as u64
             have += 8
         }
         if have < log { return None }
-        let v = size((acc >> (have - log)) & ((u64(1) << log) - 1))
+        let v = ((acc >> (have - log)) & ((1 as u64 << log) - 1)) as size
         have -= log
         if which == 0 { s1 = v } else { s2 = v }
     }
@@ -331,17 +331,17 @@ fn fse_weights(data: string, at: size, end: size) -> Option[List[u8]] {
         if out.len() > 254 { return None }
         while have <= 55 && p > lo {
             p -= 1
-            acc = acc << 8 | u64(data[p])
+            acc = acc << 8 | data[p] as u64
             have += 8
         }
         let e = tab[s1]
-        out.push(u8(e & 0xFF))
-        let nb = u64((e >> 8) & 0xFF)
+        out.push((e & 0xFF) as u8)
+        let nb = ((e >> 8) & 0xFF) as u64
         if nb > have {
-            out.push(u8(tab[s2] & 0xFF))
+            out.push((tab[s2] & 0xFF) as u8)
             break
         }
-        s1 = size(e >> 16) + size((acc >> (have - nb)) & ((u64(1) << nb) - 1))
+        s1 = (e >> 16) as size + ((acc >> (have - nb)) & ((1 as u64 << nb) - 1)) as size
         have -= nb
         // The other state takes the next turn.
         let t = s1
@@ -355,7 +355,7 @@ fn fse_weights(data: string, at: size, end: size) -> Option[List[u8]] {
 // and returns the bytes it took.
 fn read_huf(t: mut Tables, data: string, at: size, end: size) -> Option[size] {
     if at >= end { return None }
-    let hb = size(data[at])
+    let hb = data[at] as size
     let mut weights = List[u8]()
     let mut used: size = 0
     if hb < 128 {
@@ -377,31 +377,31 @@ fn read_huf(t: mut Tables, data: string, at: size, end: size) -> Option[size] {
     let mut sum: u64 = 0
     for w in weights {
         if w > 12 { return None }
-        if w > 0 { sum += u64(1) << u64(w - 1) }
+        if w > 0 { sum += 1 as u64 << (w - 1) as u64 }
     }
     if sum == 0 { return None }
     let bits = highbit(sum) + 1
     if bits > 11 { return None }
-    let left = (u64(1) << bits) - sum
+    let left = (1 as u64 << bits) - sum
     if left & (left - 1) != 0 { return None }
-    weights.push(u8(highbit(left) + 1))
+    weights.push((highbit(left) + 1) as u8)
     let mut count = [13]size{}
-    for w in weights { count[size(w)] += 1 }
+    for w in weights { count[w as size] += 1 }
     let mut start = [13]size{}
     let mut pos: size = 0
-    for w in 1..size(bits) + 1 {
+    for w in 1..bits as size + 1 {
         start[w] = pos
         pos += count[w] << (w - 1)
     }
     t.huf.clear()
-    for _ in 0..size(1) << bits { t.huf.push(0) }
+    for _ in 0..1 as size << bits { t.huf.push(0) }
     for sym in 0..weights.len() {
-        let w = size(weights[sym])
+        let w = weights[sym] as size
         if w == 0 { continue }
-        let entry = u16(sym) << 8 | u16(bits + 1 - u64(w))
+        let entry = sym as u16 << 8 | (bits + 1 - w as u64) as u16
         let from = start[w]
-        for k in 0..size(1) << (w - 1) { t.huf[from + k] = entry }
-        start[w] = from + (size(1) << (w - 1))
+        for k in 0..1 as size << (w - 1) { t.huf[from + k] = entry }
+        start[w] = from + (1 as size << (w - 1))
     }
     t.huf_bits = bits
     return Some(used)
@@ -413,7 +413,7 @@ fn read_huf(t: mut Tables, data: string, at: size, end: size) -> Option[size] {
 fn huf_stream(out: mut strbuf, tab: List[u16], mb: u64, s: string, lo: size, hi: size, count: size) -> bool {
     if hi <= lo || s[hi - 1] == 0 { return false }
     let p = hi - 1
-    let acc = u64(s[p])
+    let acc = s[p] as u64
     return huf_rest(&out, tab, mb, s, lo, p, acc, highbit(acc), count)
 }
 
@@ -424,7 +424,7 @@ fn huf_rest(out: mut strbuf, tab: List[u16], mb: u64, s: string, lo: size, p0: s
     let mut p = p0
     let mut acc = acc0
     let mut have = have0
-    let mask = (u64(1) << mb) - 1
+    let mask = (1 as u64 << mb) - 1
     let mut left = left0
     // Two symbols for each four bytes loaded: at most 22 bits of 32.
     // They are gathered in a block and appended together, and the
@@ -434,14 +434,14 @@ fn huf_rest(out: mut strbuf, tab: List[u16], mb: u64, s: string, lo: size, p0: s
     let mut k: size = 0
     while left >= 2 && p >= lo + 4 {
         if have <= 31 {
-            acc = acc << 32 | u64(binary.u32_le(s, size.wrapping_sub(p, 4)))
+            acc = acc << 32 | binary.u32_le(s, size.wrapping_sub(p, 4)) as u64
             p = size.wrapping_sub(p, 4)
             have = u64.wrapping_add(have, 32)
         }
-        let a = tab[size((acc >> (u64.wrapping_sub(have, mb) & 63)) & mask)]
-        have = u64.wrapping_sub(have, u64(a & 0xFF))
-        let b = tab[size((acc >> (u64.wrapping_sub(have, mb) & 63)) & mask)]
-        have = u64.wrapping_sub(have, u64(b & 0xFF))
+        let a = tab[((acc >> (u64.wrapping_sub(have, mb) & 63)) & mask) as size]
+        have = u64.wrapping_sub(have, (a & 0xFF) as u64)
+        let b = tab[((acc >> (u64.wrapping_sub(have, mb) & 63)) & mask) as size]
+        have = u64.wrapping_sub(have, (b & 0xFF) as u64)
         block[k & 255] = u8.truncate(a >> 8)
         block[(k + 1) & 255] = u8.truncate(b >> 8)
         k = size.wrapping_add(k, 2)
@@ -455,14 +455,14 @@ fn huf_rest(out: mut strbuf, tab: List[u16], mb: u64, s: string, lo: size, p0: s
     while left > 0 {
         while have <= 55 && p > lo {
             p -= 1
-            acc = acc << 8 | u64(s[p])
+            acc = acc << 8 | s[p] as u64
             have += 8
         }
-        let e = tab[size(if have >= mb { (acc >> (have - mb)) & mask } else { (acc << (mb - have)) & mask })]
-        let nb = u64(e & 0xFF)
+        let e = tab[(if have >= mb { (acc >> (have - mb)) & mask } else { (acc << (mb - have)) & mask }) as size]
+        let nb = (e & 0xFF) as u64
         if nb > have { return false }
         have -= nb
-        out.push_byte(u8(e >> 8))
+        out.push_byte((e >> 8) as u8)
         left -= 1
     }
     return have == 0 && p == lo
@@ -478,15 +478,15 @@ fn huf_rest(out: mut strbuf, tab: List[u16], mb: u64, s: string, lo: size, p0: s
 // out and appended after the first; huf_rest takes each to its end.
 fn huf4(out: mut strbuf, tab: List[u16], mb: u64, s: string, b0: size, b1: size, b2: size, b3: size, b4: size, each: size, last: size) -> bool {
     if b1 <= b0 || s[b1 - 1] == 0 || b2 <= b1 || s[b2 - 1] == 0 || b3 <= b2 || s[b3 - 1] == 0 || b4 <= b3 || s[b4 - 1] == 0 { return false }
-    let mask = (u64(1) << mb) - 1
+    let mask = (1 as u64 << mb) - 1
     let mut p1 = b1 - 1
     let mut p2 = b2 - 1
     let mut p3 = b3 - 1
     let mut p4 = b4 - 1
-    let mut a1 = u64(s[p1])
-    let mut a2 = u64(s[p2])
-    let mut a3 = u64(s[p3])
-    let mut a4 = u64(s[p4])
+    let mut a1 = s[p1] as u64
+    let mut a2 = s[p2] as u64
+    let mut a3 = s[p3] as u64
+    let mut a4 = s[p4] as u64
     let mut h1 = highbit(a1)
     let mut h2 = highbit(a2)
     let mut h3 = highbit(a3)
@@ -505,41 +505,41 @@ fn huf4(out: mut strbuf, tab: List[u16], mb: u64, s: string, b0: size, b1: size,
     // two symbols of at most 11 each taken from them.
     while left4 >= 2 && p1 >= b0 + 4 && p2 >= b1 + 4 && p3 >= b2 + 4 && p4 >= b3 + 4 {
         if h1 <= 31 {
-            a1 = a1 << 32 | u64(binary.u32_le(s, size.wrapping_sub(p1, 4)))
+            a1 = a1 << 32 | binary.u32_le(s, size.wrapping_sub(p1, 4)) as u64
             p1 = size.wrapping_sub(p1, 4)
             h1 = u64.wrapping_add(h1, 32)
         }
         if h2 <= 31 {
-            a2 = a2 << 32 | u64(binary.u32_le(s, size.wrapping_sub(p2, 4)))
+            a2 = a2 << 32 | binary.u32_le(s, size.wrapping_sub(p2, 4)) as u64
             p2 = size.wrapping_sub(p2, 4)
             h2 = u64.wrapping_add(h2, 32)
         }
         if h3 <= 31 {
-            a3 = a3 << 32 | u64(binary.u32_le(s, size.wrapping_sub(p3, 4)))
+            a3 = a3 << 32 | binary.u32_le(s, size.wrapping_sub(p3, 4)) as u64
             p3 = size.wrapping_sub(p3, 4)
             h3 = u64.wrapping_add(h3, 32)
         }
         if h4 <= 31 {
-            a4 = a4 << 32 | u64(binary.u32_le(s, size.wrapping_sub(p4, 4)))
+            a4 = a4 << 32 | binary.u32_le(s, size.wrapping_sub(p4, 4)) as u64
             p4 = size.wrapping_sub(p4, 4)
             h4 = u64.wrapping_add(h4, 32)
         }
-        let x1 = tab[size((a1 >> (u64.wrapping_sub(h1, mb) & 63)) & mask)]
-        h1 = u64.wrapping_sub(h1, u64(x1 & 0xFF))
-        let x2 = tab[size((a2 >> (u64.wrapping_sub(h2, mb) & 63)) & mask)]
-        h2 = u64.wrapping_sub(h2, u64(x2 & 0xFF))
-        let x3 = tab[size((a3 >> (u64.wrapping_sub(h3, mb) & 63)) & mask)]
-        h3 = u64.wrapping_sub(h3, u64(x3 & 0xFF))
-        let x4 = tab[size((a4 >> (u64.wrapping_sub(h4, mb) & 63)) & mask)]
-        h4 = u64.wrapping_sub(h4, u64(x4 & 0xFF))
-        let y1 = tab[size((a1 >> (u64.wrapping_sub(h1, mb) & 63)) & mask)]
-        h1 = u64.wrapping_sub(h1, u64(y1 & 0xFF))
-        let y2 = tab[size((a2 >> (u64.wrapping_sub(h2, mb) & 63)) & mask)]
-        h2 = u64.wrapping_sub(h2, u64(y2 & 0xFF))
-        let y3 = tab[size((a3 >> (u64.wrapping_sub(h3, mb) & 63)) & mask)]
-        h3 = u64.wrapping_sub(h3, u64(y3 & 0xFF))
-        let y4 = tab[size((a4 >> (u64.wrapping_sub(h4, mb) & 63)) & mask)]
-        h4 = u64.wrapping_sub(h4, u64(y4 & 0xFF))
+        let x1 = tab[((a1 >> (u64.wrapping_sub(h1, mb) & 63)) & mask) as size]
+        h1 = u64.wrapping_sub(h1, (x1 & 0xFF) as u64)
+        let x2 = tab[((a2 >> (u64.wrapping_sub(h2, mb) & 63)) & mask) as size]
+        h2 = u64.wrapping_sub(h2, (x2 & 0xFF) as u64)
+        let x3 = tab[((a3 >> (u64.wrapping_sub(h3, mb) & 63)) & mask) as size]
+        h3 = u64.wrapping_sub(h3, (x3 & 0xFF) as u64)
+        let x4 = tab[((a4 >> (u64.wrapping_sub(h4, mb) & 63)) & mask) as size]
+        h4 = u64.wrapping_sub(h4, (x4 & 0xFF) as u64)
+        let y1 = tab[((a1 >> (u64.wrapping_sub(h1, mb) & 63)) & mask) as size]
+        h1 = u64.wrapping_sub(h1, (y1 & 0xFF) as u64)
+        let y2 = tab[((a2 >> (u64.wrapping_sub(h2, mb) & 63)) & mask) as size]
+        h2 = u64.wrapping_sub(h2, (y2 & 0xFF) as u64)
+        let y3 = tab[((a3 >> (u64.wrapping_sub(h3, mb) & 63)) & mask) as size]
+        h3 = u64.wrapping_sub(h3, (y3 & 0xFF) as u64)
+        let y4 = tab[((a4 >> (u64.wrapping_sub(h4, mb) & 63)) & mask) as size]
+        h4 = u64.wrapping_sub(h4, (y4 & 0xFF) as u64)
         c1[k & 255] = u8.truncate(x1 >> 8)
         c1[(k + 1) & 255] = u8.truncate(y1 >> 8)
         c2[k & 255] = u8.truncate(x2 >> 8)
@@ -577,7 +577,7 @@ fn huf4(out: mut strbuf, tab: List[u16], mb: u64, s: string, b0: size, b1: size,
 // and returns the literals and the bytes the section took.
 fn literals(t: mut Tables, blk: string, end: size, at: size) -> Result[(string, size), Error] {
     if end == 0 { return corrupt(at, "a compressed block without literals") }
-    let b0 = size(blk[0])
+    let b0 = blk[0] as size
     let kind = b0 & 3
     let format = (b0 >> 2) & 3
     if kind < 2 {
@@ -586,11 +586,11 @@ fn literals(t: mut Tables, blk: string, end: size, at: size) -> Result[(string, 
         if format == 1 {
             head = 2
             if end < 2 { return corrupt(at, "the literals header is cut short") }
-            regen = (b0 >> 4) + (size(blk[1]) << 4)
+            regen = (b0 >> 4) + (blk[1] as size << 4)
         } else if format == 3 {
             head = 3
             if end < 3 { return corrupt(at, "the literals header is cut short") }
-            regen = (b0 >> 4) + (size(blk[1]) << 4) + (size(blk[2]) << 12)
+            regen = (b0 >> 4) + (blk[1] as size << 4) + (blk[2] as size << 12)
         }
         if regen > block_max { return corrupt(at, "more literals than a block holds") }
         if kind == 0 {
@@ -604,20 +604,20 @@ fn literals(t: mut Tables, blk: string, end: size, at: size) -> Result[(string, 
     let mut regen: size = 0
     let mut comp: size = 0
     if end < 3 { return corrupt(at, "the literals header is cut short") }
-    let v = b0 | size(blk[1]) << 8 | size(blk[2]) << 16
+    let v = b0 | blk[1] as size << 8 | blk[2] as size << 16
     if format < 2 {
         regen = (v >> 4) & 0x3FF
         comp = (v >> 14) & 0x3FF
     } else if format == 2 {
         head = 4
         if end < 4 { return corrupt(at, "the literals header is cut short") }
-        let w = v | size(blk[3]) << 24
+        let w = v | blk[3] as size << 24
         regen = (w >> 4) & 0x3FFF
         comp = (w >> 18) & 0x3FFF
     } else {
         head = 5
         if end < 5 { return corrupt(at, "the literals header is cut short") }
-        let w = v | size(blk[3]) << 24 | size(blk[4]) << 32
+        let w = v | blk[3] as size << 24 | blk[4] as size << 32
         regen = (w >> 4) & 0x3FFFF
         comp = (w >> 22) & 0x3FFFF
     }
@@ -638,9 +638,9 @@ fn literals(t: mut Tables, blk: string, end: size, at: size) -> Result[(string, 
     }
     // Four streams: the lengths of the first three, then the streams.
     if stop - from < 10 { return corrupt(at, "four Huffman streams in too few bytes") }
-    let n1 = size(blk[from]) | size(blk[from + 1]) << 8
-    let n2 = size(blk[from + 2]) | size(blk[from + 3]) << 8
-    let n3 = size(blk[from + 4]) | size(blk[from + 5]) << 8
+    let n1 = blk[from] as size | blk[from + 1] as size << 8
+    let n2 = blk[from + 2] as size | blk[from + 3] as size << 8
+    let n3 = blk[from + 4] as size | blk[from + 5] as size << 8
     from += 6
     if n1 + n2 + n3 >= stop - from { return corrupt(at, "Huffman streams run past the literals") }
     let each = (regen + 3) / 4
@@ -670,7 +670,7 @@ fn set_table(t: mut Tables, kind: int, mode: size, blk: string, from: size, end:
     } else if mode == 1 {
         if from >= end { return corrupt(at, "the repeated sequence code is missing") }
         let mut one = List[u32]()
-        one.push(u32(blk[from]))
+        one.push(blk[from] as u32)
         tab = seq_table(one, kind) or return corrupt(at, "a sequence code past the last one")
         used = 1
     } else {
@@ -739,19 +739,19 @@ fn run(out: mut strbuf, floor: size, blk: string, lo: size, lits: string, ll: Li
     // is negative, by the checks on `have` beside them, and the checks
     // the language would add cost a third of the time spent here.
     let mut p = blk.len() - 1
-    let mut acc = u64(blk[p])
+    let mut acc = blk[p] as u64
     let mut have = highbit(acc)
     while have <= 55 && p > lo {
         p = size.wrapping_sub(p, 1)
-        acc = acc << 8 | u64(blk[p])
+        acc = acc << 8 | blk[p] as u64
         have = u64.wrapping_add(have, 8)
     }
     if have < ll_log + of_log + ml_log { return (run_short, r1, r2, r3) }
-    let mut sl = size((acc >> (u64.wrapping_sub(have, ll_log) & 63)) & u64.wrapping_sub(u64(1) << (ll_log & 63), 1))
+    let mut sl = ((acc >> (u64.wrapping_sub(have, ll_log) & 63)) & u64.wrapping_sub(1 as u64 << (ll_log & 63), 1)) as size
     have = u64.wrapping_sub(have, ll_log)
-    let mut so = size((acc >> (u64.wrapping_sub(have, of_log) & 63)) & u64.wrapping_sub(u64(1) << (of_log & 63), 1))
+    let mut so = ((acc >> (u64.wrapping_sub(have, of_log) & 63)) & u64.wrapping_sub(1 as u64 << (of_log & 63), 1)) as size
     have = u64.wrapping_sub(have, of_log)
-    let mut sm = size((acc >> (u64.wrapping_sub(have, ml_log) & 63)) & u64.wrapping_sub(u64(1) << (ml_log & 63), 1))
+    let mut sm = ((acc >> (u64.wrapping_sub(have, ml_log) & 63)) & u64.wrapping_sub(1 as u64 << (ml_log & 63), 1)) as size
     have = u64.wrapping_sub(have, ml_log)
     let mut rep1 = r1
     let mut rep2 = r2
@@ -767,13 +767,13 @@ fn run(out: mut strbuf, floor: size, blk: string, lo: size, lits: string, ll: Li
         // Offset bits, at most 31.
         if have <= 31 {
             if p >= lo + 4 {
-                acc = acc << 32 | u64(binary.u32_le(blk, size.wrapping_sub(p, 4)))
+                acc = acc << 32 | binary.u32_le(blk, size.wrapping_sub(p, 4)) as u64
                 p = size.wrapping_sub(p, 4)
                 have = u64.wrapping_add(have, 32)
             } else {
                 while have <= 55 && p > lo {
                     p = size.wrapping_sub(p, 1)
-                    acc = acc << 8 | u64(blk[p])
+                    acc = acc << 8 | blk[p] as u64
                     have = u64.wrapping_add(have, 8)
                 }
             }
@@ -783,18 +783,18 @@ fn run(out: mut strbuf, floor: size, blk: string, lo: size, lits: string, ll: Li
             code = run_short
             break
         }
-        let mut ofv = size((eo >> 32) + ((acc >> (u64.wrapping_sub(have, nb) & 63)) & u64.wrapping_sub(u64(1) << (nb & 63), 1)))
+        let mut ofv = ((eo >> 32) + ((acc >> (u64.wrapping_sub(have, nb) & 63)) & u64.wrapping_sub(1 as u64 << (nb & 63), 1))) as size
         have = u64.wrapping_sub(have, nb)
         // Match length and literal length bits, at most 16 each.
         if have <= 31 {
             if p >= lo + 4 {
-                acc = acc << 32 | u64(binary.u32_le(blk, size.wrapping_sub(p, 4)))
+                acc = acc << 32 | binary.u32_le(blk, size.wrapping_sub(p, 4)) as u64
                 p = size.wrapping_sub(p, 4)
                 have = u64.wrapping_add(have, 32)
             } else {
                 while have <= 55 && p > lo {
                     p = size.wrapping_sub(p, 1)
-                    acc = acc << 8 | u64(blk[p])
+                    acc = acc << 8 | blk[p] as u64
                     have = u64.wrapping_add(have, 8)
                 }
             }
@@ -805,21 +805,21 @@ fn run(out: mut strbuf, floor: size, blk: string, lo: size, lits: string, ll: Li
             code = run_short
             break
         }
-        let mlen = size((em >> 32) + ((acc >> (u64.wrapping_sub(have, nb) & 63)) & u64.wrapping_sub(u64(1) << (nb & 63), 1)))
+        let mlen = ((em >> 32) + ((acc >> (u64.wrapping_sub(have, nb) & 63)) & u64.wrapping_sub(1 as u64 << (nb & 63), 1))) as size
         have = u64.wrapping_sub(have, nb)
-        let mut llen = size((el >> 32) + ((acc >> (u64.wrapping_sub(have, lb) & 63)) & u64.wrapping_sub(u64(1) << (lb & 63), 1)))
+        let mut llen = ((el >> 32) + ((acc >> (u64.wrapping_sub(have, lb) & 63)) & u64.wrapping_sub(1 as u64 << (lb & 63), 1))) as size
         have = u64.wrapping_sub(have, lb)
         if n + 1 < nseq {
             // The three next states, at most 26 bits.
             if have <= 31 {
                 if p >= lo + 4 {
-                    acc = acc << 32 | u64(binary.u32_le(blk, size.wrapping_sub(p, 4)))
+                    acc = acc << 32 | binary.u32_le(blk, size.wrapping_sub(p, 4)) as u64
                     p = size.wrapping_sub(p, 4)
                     have = u64.wrapping_add(have, 32)
                 } else {
                     while have <= 55 && p > lo {
                         p = size.wrapping_sub(p, 1)
-                        acc = acc << 8 | u64(blk[p])
+                        acc = acc << 8 | blk[p] as u64
                         have = u64.wrapping_add(have, 8)
                     }
                 }
@@ -831,11 +831,11 @@ fn run(out: mut strbuf, floor: size, blk: string, lo: size, lits: string, ll: Li
                 code = run_short
                 break
             }
-            sl = size(((el >> 16) & 0xFFFF) + ((acc >> (u64.wrapping_sub(have, bl) & 63)) & u64.wrapping_sub(u64(1) << (bl & 63), 1)))
+            sl = (((el >> 16) & 0xFFFF) + ((acc >> (u64.wrapping_sub(have, bl) & 63)) & u64.wrapping_sub(1 as u64 << (bl & 63), 1))) as size
             have = u64.wrapping_sub(have, bl)
-            sm = size(((em >> 16) & 0xFFFF) + ((acc >> (u64.wrapping_sub(have, bm) & 63)) & u64.wrapping_sub(u64(1) << (bm & 63), 1)))
+            sm = (((em >> 16) & 0xFFFF) + ((acc >> (u64.wrapping_sub(have, bm) & 63)) & u64.wrapping_sub(1 as u64 << (bm & 63), 1))) as size
             have = u64.wrapping_sub(have, bm)
-            so = size(((eo >> 16) & 0xFFFF) + ((acc >> (u64.wrapping_sub(have, bo) & 63)) & u64.wrapping_sub(u64(1) << (bo & 63), 1)))
+            so = (((eo >> 16) & 0xFFFF) + ((acc >> (u64.wrapping_sub(have, bo) & 63)) & u64.wrapping_sub(1 as u64 << (bo & 63), 1))) as size
             have = u64.wrapping_sub(have, bo)
         }
         // An offset value above 3 is an offset; the first three name
@@ -896,16 +896,16 @@ fn block(t: mut Tables, out: mut strbuf, floor: size, blk: string, at: size) -> 
     let (lits, lit_end) = literals(&t, blk, end, at)?
     let mut q = lit_end
     if q >= end { return corrupt(at, "a compressed block without sequences") }
-    let mut nseq = size(blk[q])
+    let mut nseq = blk[q] as size
     q += 1
     if nseq >= 128 {
         if nseq == 255 {
             if end - q < 2 { return corrupt(at, "the sequence count is cut short") }
-            nseq = size(blk[q]) + (size(blk[q + 1]) << 8) + 0x7F00
+            nseq = blk[q] as size + (blk[q + 1] as size << 8) + 0x7F00
             q += 2
         } else {
             if end - q < 1 { return corrupt(at, "the sequence count is cut short") }
-            nseq = ((nseq - 128) << 8) + size(blk[q])
+            nseq = ((nseq - 128) << 8) + blk[q] as size
             q += 1
         }
     }
@@ -917,7 +917,7 @@ fn block(t: mut Tables, out: mut strbuf, floor: size, blk: string, at: size) -> 
         return Ok
     }
     if q >= end { return corrupt(at, "the sequence modes are missing") }
-    let modes = size(blk[q])
+    let modes = blk[q] as size
     q += 1
     if modes & 3 != 0 { return corrupt(at, "reserved bits in the sequence modes") }
     q += set_table(&t, kind_ll, modes >> 6, blk, q, end, at)?
@@ -963,7 +963,7 @@ pub fn dict(data: string) -> Result[Dict, Error] {
     }
     let mut t = tables()
     let end = data.len()
-    let id = u32(data[4]) | u32(data[5]) << 8 | u32(data[6]) << 16 | u32(data[7]) << 24
+    let id = data[4] as u32 | data[5] as u32 << 8 | data[6] as u32 << 16 | data[7] as u32 << 24
     let mut q: size = 8
     q += read_huf(&t, data, q, end) or return corrupt(q, "the dictionary's Huffman table is bad")
     for kind in [kind_of, kind_ml, kind_ll] {
@@ -989,9 +989,9 @@ pub fn dict(data: string) -> Result[Dict, Error] {
     if end - q < 12 { return corrupt(q, "the dictionary ends before its repeat offsets") }
     let content = data[q + 12..]
     let mut reps = [3]size{}
-    for i in 0..size(3) {
+    for i in 0..3 as size {
         let at = q + 4 * i
-        reps[i] = size(data[at]) | size(data[at + 1]) << 8 | size(data[at + 2]) << 16 | size(data[at + 3]) << 24
+        reps[i] = data[at] as size | data[at + 1] as size << 8 | data[at + 2] as size << 16 | data[at + 3] as size << 24
         if reps[i] == 0 || reps[i] > content.len() { return corrupt(at, "a repeat offset of the dictionary reaches outside it") }
     }
     t.rep1 = reps[0]
@@ -1016,37 +1016,37 @@ struct Frame {
 fn frame_header(data: string, at: size) -> Result[Option[Frame], Error] {
     let n = data.len() - at
     if n < 5 { return Ok(None) }
-    let d = size(data[at + 4])
+    let d = data[at + 4] as size
     if d & 8 != 0 { return corrupt(at + 4, "a reserved bit in the frame header") }
     let single = d & 32 != 0
     let id_len: size = if d & 3 == 3 { 4 } else { d & 3 }
     let size_flag = d >> 6
-    let size_len: size = if size_flag == 0 { if single { 1 } else { 0 } } else { size(1) << size_flag }
+    let size_len: size = if size_flag == 0 { if single { 1 } else { 0 } } else { 1 as size << size_flag }
     let len = 5 + (if single { 0 } else { 1 }) + id_len + size_len
     if n < len { return Ok(None) }
     let mut q = at + 5
     let mut window: size = 0
     if !single {
-        let w = size(data[q])
+        let w = data[q] as size
         q += 1
-        let base = size(1) << (10 + (w >> 3))
+        let base = 1 as size << (10 + (w >> 3))
         window = base + base / 8 * (w & 7)
     }
     let mut id: u32 = 0
-    for i in 0..id_len { id |= u32(data[q + i]) << (8 * u32(i)) }
+    for i in 0..id_len { id |= data[q + i] as u32 << (8 * i as u32) }
     q += id_len
     let mut content: u64 = 0
-    for i in 0..size_len { content |= u64(data[q + i]) << (8 * u64(i)) }
+    for i in 0..size_len { content |= data[q + i] as u64 << (8 * i as u64) }
     if size_len == 2 { content += 256 }
-    if single { window = size(content) }
-    return Ok(Some(Frame{ len: len, window: window, has_size: size_len > 0, content: size(content), checksum: d & 4 != 0, dict_id: id }))
+    if single { window = content as size }
+    return Ok(Some(Frame{ len: len, window: window, has_size: size_len > 0, content: content as size, checksum: d & 4 != 0, dict_id: id }))
 }
 
 // skippable is the length of the skippable frame at data[at..], which
 // has at least eight bytes; None when it is not one.
 fn skippable(data: string, at: size) -> Option[size] {
     if data[at] & 0xF0 != 0x50 || data[at + 1] != 0x2A || data[at + 2] != 0x4D || data[at + 3] != 0x18 { return None }
-    return Some(size(data[at + 4]) | size(data[at + 5]) << 8 | size(data[at + 6]) << 16 | size(data[at + 7]) << 24)
+    return Some(data[at + 4] as size | data[at + 5] as size << 8 | data[at + 6] as size << 16 | data[at + 7] as size << 24)
 }
 
 fn is_frame(data: string, at: size) -> bool {
@@ -1113,7 +1113,7 @@ pub fn decompress_with(data: string, max: size, window_max: size, d: Dict) -> Re
         let mut so_far: size = 0
         loop {
             if n - at < 3 { return Err(Truncated(at: n, frame: frame)) }
-            let head = size(data[at]) | size(data[at + 1]) << 8 | size(data[at + 2]) << 16
+            let head = data[at] as size | data[at + 1] as size << 8 | data[at + 2] as size << 16
             let len = head >> 3
             let kind = (head >> 1) & 3
             let here = at
@@ -1320,7 +1320,7 @@ fn (r: mut Reader[R]) step() -> Result[(), Error] {
         }
     } else if r.state == at_block {
         if have >= 3 {
-            let head = size(r.buf[r.pos]) | size(r.buf[r.pos + 1]) << 8 | size(r.buf[r.pos + 2]) << 16
+            let head = r.buf[r.pos] as size | r.buf[r.pos + 1] as size << 8 | r.buf[r.pos + 2] as size << 16
             let len = head >> 3
             let kind = (head >> 1) & 3
             let biggest = if r.frame.window < block_max { r.frame.window } else { block_max }
@@ -1357,7 +1357,7 @@ fn (r: mut Reader[R]) step() -> Result[(), Error] {
             }
         }
     } else if have >= 4 {
-        let want = u32(r.buf[r.pos]) | u32(r.buf[r.pos + 1]) << 8 | u32(r.buf[r.pos + 2]) << 16 | u32(r.buf[r.pos + 3]) << 24
+        let want = r.buf[r.pos] as u32 | r.buf[r.pos + 1] as u32 << 8 | r.buf[r.pos + 2] as u32 << 16 | r.buf[r.pos + 3] as u32 << 24
         if u32.truncate(r.sum.sum()) != want { return Err(Checksum) }
         r.pos += 4
         r.frames += 1

@@ -34,6 +34,6 @@ fn main() {
     let r = 'x'  // a rune when nothing asks for a byte
     let mut bs = List[u8]()
     bs.push('!')
-    print(f"{count("a*b*c", '*')} {b} {int(r)} {'a' < 'b'} {s[0] == 'a'} {'a' != s[2]} {u8('A') + 1} {bs.len()}")
-    print(f"{is_vowel('e')} {is_vowel('é')} {int('\u{e9}')} {u32('a')} {i64('z')}")
+    print(f"{count("a*b*c", '*')} {b} {r as int} {'a' < 'b'} {s[0] == 'a'} {'a' != s[2]} {'A' as u8 + 1} {bs.len()}")
+    print(f"{is_vowel('e')} {is_vowel('é')} {'\u{e9}' as int} {'a' as u32} {'z' as i64}")
 }

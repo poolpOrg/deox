@@ -2,6 +2,6 @@
 fn main() {
     let big = 300
     print("before")
-    let x = u8(big)
+    let x = big as u8
     print(f"unreachable {x}")
 }

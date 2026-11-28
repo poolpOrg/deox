@@ -515,9 +515,9 @@ fn compress(st: mut [8]u64, m: [16]u64) {
 // The sixteen big-endian words of a buffered block.
 fn words(b: [128]u8) -> [16]u64 {
     let mut m = [16]u64{}
-    for i in 0..size(16) {
+    for i in 0..16 as size {
         let mut w: u64 = 0
-        for j in 0..size(8) { w = (w << 8) | u64(b[8 * i + j]) }
+        for j in 0..8 as size { w = (w << 8) | b[8 * i + j] as u64 }
         m[i] = w
     }
     return m
@@ -526,7 +526,7 @@ fn words(b: [128]u8) -> [16]u64 {
 /// Feeds data to the hash.
 pub fn (h: mut Hasher) update(data: string) {
     let n = data.len()
-    h.total = u64.wrapping_add(h.total, u64(n))
+    h.total = u64.wrapping_add(h.total, n as u64)
     let mut at: size = 0
     if h.held > 0 {
         while h.held < 128 && at < n {
@@ -542,22 +542,22 @@ pub fn (h: mut Hasher) update(data: string) {
     while n - at >= 128 {
         let p = data[at..at + 128]
         compress(&h.h, [
-            (u64(p[0]) << 56) | (u64(p[1]) << 48) | (u64(p[2]) << 40) | (u64(p[3]) << 32) | (u64(p[4]) << 24) | (u64(p[5]) << 16) | (u64(p[6]) << 8) | u64(p[7]),
-            (u64(p[8]) << 56) | (u64(p[9]) << 48) | (u64(p[10]) << 40) | (u64(p[11]) << 32) | (u64(p[12]) << 24) | (u64(p[13]) << 16) | (u64(p[14]) << 8) | u64(p[15]),
-            (u64(p[16]) << 56) | (u64(p[17]) << 48) | (u64(p[18]) << 40) | (u64(p[19]) << 32) | (u64(p[20]) << 24) | (u64(p[21]) << 16) | (u64(p[22]) << 8) | u64(p[23]),
-            (u64(p[24]) << 56) | (u64(p[25]) << 48) | (u64(p[26]) << 40) | (u64(p[27]) << 32) | (u64(p[28]) << 24) | (u64(p[29]) << 16) | (u64(p[30]) << 8) | u64(p[31]),
-            (u64(p[32]) << 56) | (u64(p[33]) << 48) | (u64(p[34]) << 40) | (u64(p[35]) << 32) | (u64(p[36]) << 24) | (u64(p[37]) << 16) | (u64(p[38]) << 8) | u64(p[39]),
-            (u64(p[40]) << 56) | (u64(p[41]) << 48) | (u64(p[42]) << 40) | (u64(p[43]) << 32) | (u64(p[44]) << 24) | (u64(p[45]) << 16) | (u64(p[46]) << 8) | u64(p[47]),
-            (u64(p[48]) << 56) | (u64(p[49]) << 48) | (u64(p[50]) << 40) | (u64(p[51]) << 32) | (u64(p[52]) << 24) | (u64(p[53]) << 16) | (u64(p[54]) << 8) | u64(p[55]),
-            (u64(p[56]) << 56) | (u64(p[57]) << 48) | (u64(p[58]) << 40) | (u64(p[59]) << 32) | (u64(p[60]) << 24) | (u64(p[61]) << 16) | (u64(p[62]) << 8) | u64(p[63]),
-            (u64(p[64]) << 56) | (u64(p[65]) << 48) | (u64(p[66]) << 40) | (u64(p[67]) << 32) | (u64(p[68]) << 24) | (u64(p[69]) << 16) | (u64(p[70]) << 8) | u64(p[71]),
-            (u64(p[72]) << 56) | (u64(p[73]) << 48) | (u64(p[74]) << 40) | (u64(p[75]) << 32) | (u64(p[76]) << 24) | (u64(p[77]) << 16) | (u64(p[78]) << 8) | u64(p[79]),
-            (u64(p[80]) << 56) | (u64(p[81]) << 48) | (u64(p[82]) << 40) | (u64(p[83]) << 32) | (u64(p[84]) << 24) | (u64(p[85]) << 16) | (u64(p[86]) << 8) | u64(p[87]),
-            (u64(p[88]) << 56) | (u64(p[89]) << 48) | (u64(p[90]) << 40) | (u64(p[91]) << 32) | (u64(p[92]) << 24) | (u64(p[93]) << 16) | (u64(p[94]) << 8) | u64(p[95]),
-            (u64(p[96]) << 56) | (u64(p[97]) << 48) | (u64(p[98]) << 40) | (u64(p[99]) << 32) | (u64(p[100]) << 24) | (u64(p[101]) << 16) | (u64(p[102]) << 8) | u64(p[103]),
-            (u64(p[104]) << 56) | (u64(p[105]) << 48) | (u64(p[106]) << 40) | (u64(p[107]) << 32) | (u64(p[108]) << 24) | (u64(p[109]) << 16) | (u64(p[110]) << 8) | u64(p[111]),
-            (u64(p[112]) << 56) | (u64(p[113]) << 48) | (u64(p[114]) << 40) | (u64(p[115]) << 32) | (u64(p[116]) << 24) | (u64(p[117]) << 16) | (u64(p[118]) << 8) | u64(p[119]),
-            (u64(p[120]) << 56) | (u64(p[121]) << 48) | (u64(p[122]) << 40) | (u64(p[123]) << 32) | (u64(p[124]) << 24) | (u64(p[125]) << 16) | (u64(p[126]) << 8) | u64(p[127]),
+            (p[0] as u64 << 56) | (p[1] as u64 << 48) | (p[2] as u64 << 40) | (p[3] as u64 << 32) | (p[4] as u64 << 24) | (p[5] as u64 << 16) | (p[6] as u64 << 8) | p[7] as u64,
+            (p[8] as u64 << 56) | (p[9] as u64 << 48) | (p[10] as u64 << 40) | (p[11] as u64 << 32) | (p[12] as u64 << 24) | (p[13] as u64 << 16) | (p[14] as u64 << 8) | p[15] as u64,
+            (p[16] as u64 << 56) | (p[17] as u64 << 48) | (p[18] as u64 << 40) | (p[19] as u64 << 32) | (p[20] as u64 << 24) | (p[21] as u64 << 16) | (p[22] as u64 << 8) | p[23] as u64,
+            (p[24] as u64 << 56) | (p[25] as u64 << 48) | (p[26] as u64 << 40) | (p[27] as u64 << 32) | (p[28] as u64 << 24) | (p[29] as u64 << 16) | (p[30] as u64 << 8) | p[31] as u64,
+            (p[32] as u64 << 56) | (p[33] as u64 << 48) | (p[34] as u64 << 40) | (p[35] as u64 << 32) | (p[36] as u64 << 24) | (p[37] as u64 << 16) | (p[38] as u64 << 8) | p[39] as u64,
+            (p[40] as u64 << 56) | (p[41] as u64 << 48) | (p[42] as u64 << 40) | (p[43] as u64 << 32) | (p[44] as u64 << 24) | (p[45] as u64 << 16) | (p[46] as u64 << 8) | p[47] as u64,
+            (p[48] as u64 << 56) | (p[49] as u64 << 48) | (p[50] as u64 << 40) | (p[51] as u64 << 32) | (p[52] as u64 << 24) | (p[53] as u64 << 16) | (p[54] as u64 << 8) | p[55] as u64,
+            (p[56] as u64 << 56) | (p[57] as u64 << 48) | (p[58] as u64 << 40) | (p[59] as u64 << 32) | (p[60] as u64 << 24) | (p[61] as u64 << 16) | (p[62] as u64 << 8) | p[63] as u64,
+            (p[64] as u64 << 56) | (p[65] as u64 << 48) | (p[66] as u64 << 40) | (p[67] as u64 << 32) | (p[68] as u64 << 24) | (p[69] as u64 << 16) | (p[70] as u64 << 8) | p[71] as u64,
+            (p[72] as u64 << 56) | (p[73] as u64 << 48) | (p[74] as u64 << 40) | (p[75] as u64 << 32) | (p[76] as u64 << 24) | (p[77] as u64 << 16) | (p[78] as u64 << 8) | p[79] as u64,
+            (p[80] as u64 << 56) | (p[81] as u64 << 48) | (p[82] as u64 << 40) | (p[83] as u64 << 32) | (p[84] as u64 << 24) | (p[85] as u64 << 16) | (p[86] as u64 << 8) | p[87] as u64,
+            (p[88] as u64 << 56) | (p[89] as u64 << 48) | (p[90] as u64 << 40) | (p[91] as u64 << 32) | (p[92] as u64 << 24) | (p[93] as u64 << 16) | (p[94] as u64 << 8) | p[95] as u64,
+            (p[96] as u64 << 56) | (p[97] as u64 << 48) | (p[98] as u64 << 40) | (p[99] as u64 << 32) | (p[100] as u64 << 24) | (p[101] as u64 << 16) | (p[102] as u64 << 8) | p[103] as u64,
+            (p[104] as u64 << 56) | (p[105] as u64 << 48) | (p[106] as u64 << 40) | (p[107] as u64 << 32) | (p[108] as u64 << 24) | (p[109] as u64 << 16) | (p[110] as u64 << 8) | p[111] as u64,
+            (p[112] as u64 << 56) | (p[113] as u64 << 48) | (p[114] as u64 << 40) | (p[115] as u64 << 32) | (p[116] as u64 << 24) | (p[117] as u64 << 16) | (p[118] as u64 << 8) | p[119] as u64,
+            (p[120] as u64 << 56) | (p[121] as u64 << 48) | (p[122] as u64 << 40) | (p[123] as u64 << 32) | (p[124] as u64 << 24) | (p[125] as u64 << 16) | (p[126] as u64 << 8) | p[127] as u64,
         ])
         at += 128
     }
@@ -571,7 +571,7 @@ pub fn (h: mut Hasher) update(data: string) {
 /// Feeds the bytes of an array or of a slice to the hash, as update
 /// feeds those of a string: for a digest or a key held in an array.
 pub fn (h: mut Hasher) update_bytes(data: []u8) {
-    h.total = u64.wrapping_add(h.total, u64(data.len()))
+    h.total = u64.wrapping_add(h.total, data.len() as u64)
     for i in 0..data.len() {
         h.buf[h.held] = data[i]
         h.held += 1
@@ -609,18 +609,18 @@ pub fn (h: Hasher) sum_into(out: mut [64]u8) {
     let mut st = h.h
     let mut block = h.buf
     block[h.held] = 0x80
-    for i in h.held + 1..size(128) { block[i] = 0 }
+    for i in h.held + 1..128 as size { block[i] = 0 }
     if h.held >= 112 {
         compress(&st, words(block))
-        for i in 0..size(128) { block[i] = 0 }
+        for i in 0..128 as size { block[i] = 0 }
     }
     // The length in bytes is kept in 64 bits, so its top three bits
     // are all that reaches the upper half of the length in bits.
     block[119] = u8.truncate(h.total >> 61)
     let bits = h.total << 3
-    for i in 0..size(8) { block[120 + i] = u8.truncate(bits >> u64(56 - 8 * i)) }
+    for i in 0..8 as size { block[120 + i] = u8.truncate(bits >> (56 - 8 * i) as u64) }
     compress(&st, words(block))
-    for i in 0..h.out { out[i] = u8.truncate(st[i / 8] >> u64(56 - 8 * (i % 8))) }
+    for i in 0..h.out { out[i] = u8.truncate(st[i / 8] >> (56 - 8 * (i % 8)) as u64) }
 }
 
 /// sum in lowercase hex.

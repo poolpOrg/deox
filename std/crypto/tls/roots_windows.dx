@@ -38,7 +38,7 @@ fn load_system_roots(ctx: *mut SSL_CTX) -> bool {
         let mut cert = CertEnumCertificatesInStore(system, nil)
         while cert != nil {
             let mut p = cert.encoded
-            let root = d2i_X509(nil, &p, ffi.c_long(cert.len))
+            let root = d2i_X509(nil, &p, cert.len as ffi.c_long)
             if root != nil {
                 // The store counts the certificate; this count is ours.
                 discard X509_STORE_add_cert(store, root)
@@ -48,7 +48,7 @@ fn load_system_roots(ctx: *mut SSL_CTX) -> bool {
             cert = CertEnumCertificatesInStore(system, cert)
         }
         ERR_clear_error()
-        discard CertCloseStore(system, ffi.c_uint(0))
+        discard CertCloseStore(system, 0 as ffi.c_uint)
         return true
     }
 }

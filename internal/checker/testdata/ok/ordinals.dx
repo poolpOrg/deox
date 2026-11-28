@@ -25,18 +25,18 @@ fn decode(b: u8) -> Option[Op] {
 }
 
 fn main() {
-    let n = int(Op.Add)
-    let b = u8(Op.Jump)
+    let n = Op.Add as int
+    let b = Op.Jump as u8
     let op = Op.Sub
-    let s: size = size(op)
-    print(f"{n} {b} {s} {i8(Wide.B)} {u128(op)}")
+    let s: size = op as size
+    print(f"{n} {b} {s} {Wide.B as i8} {op as u128}")
     print(f"count {Op.count()} {Wide.count()}")
     for i in 0..Op.count() {
         let o = Op.from_ordinal(i) or Op.Halt
-        print(f"{i} {name(o)} {int(o)}")
+        print(f"{i} {name(o)} {o as int}")
     }
     let mut table = [4]int{}
-    table[size(Op.Sub)] = 7
+    table[Op.Sub as size] = 7
     print(f"{table[2]}")
     let neg = -1
     let big: u64 = 0xFFFF_FFFF_0000_0001
@@ -58,5 +58,5 @@ fn main() {
             None    => print("none")
         }
     }
-    if let Some(o) = Op.from_ordinal(u8(Op.Jump)) { print(f"round trip {name(o)}") }
+    if let Some(o) = Op.from_ordinal(Op.Jump as u8) { print(f"round trip {name(o)}") }
 }

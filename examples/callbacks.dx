@@ -13,9 +13,9 @@ fn by_value(a: *ffi.c_void, b: *ffi.c_void) -> ffi.c_int {
     unsafe {
         let x = *ffi.as_ptr[ffi.c_int](a)
         let y = *ffi.as_ptr[ffi.c_int](b)
-        if abs(x - y) == ffi.c_int(0) { return ffi.c_int(0) }
-        if x < y { return ffi.c_int(-1) }
-        return ffi.c_int(1)
+        if abs(x - y) == 0 as ffi.c_int { return 0 as ffi.c_int }
+        if x < y { return -1 as ffi.c_int }
+        return 1 as ffi.c_int
     }
 }
 

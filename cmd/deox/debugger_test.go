@@ -253,8 +253,8 @@ func TestGDBBreakAndStep(t *testing.T) {
 		"delete", "break dbgtypes.dx:102", "run", "step", "bt 2", "finish")
 	for _, want := range []string{
 		"Breakpoint 1, dxe_main_f_parse (p_text=\"abc\", p_limit=200)",
-		"\n51\t    let total = limit + int(text.len())\n", // next
-		"\n52\t    if total > 100 {\n",                    // next
+		"\n51\t    let total = limit + text.len() as int\n", // next
+		"\n52\t    if total > 100 {\n",                      // next
 		"#0  main.parse (text=\"abc\", limit=200)",
 		"#0  main.describe (n=Named(Dog{age: 3}))",
 		"#0  main.Dog.name (d=Dog{age: 3})", // the receiver under its own name
@@ -549,7 +549,7 @@ func TestGDBLLVM(t *testing.T) {
 	for _, want := range []string{
 		"Breakpoint 1, ll_dxe_main_f_parse (p_text=\"abc\", p_limit=200) at " + src + ":50",
 		"#0  main.parse (text=\"abc\", limit=200) at " + src + ":50",
-		"\n51\t    let total = limit + int(text.len())\n",
+		"\n51\t    let total = limit + text.len() as int\n",
 		"\n52\t    if total > 100 {\n",
 		"\n53\t        let total = \"shadow\"\n",
 		"#0  main.tasks () at " + src + ":" + stopLine(t, "tasks"),

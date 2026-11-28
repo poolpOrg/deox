@@ -4,7 +4,7 @@
 fn total(xs: []int) -> int {
     let mut t = 0
     for x in xs { t += x }
-    return t + int(xs.len()) + xs[0]
+    return t + xs.len() as int + xs[0]
 }
 
 fn main() {

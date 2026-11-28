@@ -188,7 +188,7 @@ pub fn drain_errors() -> string {
         let mut buf = [256]ffi.c_char{}
         loop {
             let code = ERR_get_error()
-            if code == ffi.c_ulong(0) { break }
+            if code == 0 as ffi.c_ulong { break }
             ERR_error_string_n(code, &buf[0], 256)
             if out.len() > 0 { out.push("; ") }
             out.push(ffi.from_cstring(&buf[0]))
@@ -260,8 +260,8 @@ fn (b: MemBio) take() -> string {
         let mut buf = [512]u8{}
         loop {
             let n = BIO_read(b.raw, ffi.as_void[u8](&buf[0]), 512)
-            if n <= ffi.c_int(0) { break }
-            out.push(ffi.string_from(ffi.as_void[u8](&buf[0]), size(n)))
+            if n <= 0 as ffi.c_int { break }
+            out.push(ffi.string_from(ffi.as_void[u8](&buf[0]), n as size))
         }
         ERR_clear_error()
     }
@@ -311,11 +311,11 @@ pub fn tlv(s: string, at: size) -> Option[Tlv] {
     let mut start = at + 2
     let mut n: size = 0
     if first < 0x80 {
-        n = size(first)
+        n = first as size
     } else {
-        let count = size(first & 0x7F)
+        let count = (first & 0x7F) as size
         if count == 0 || count > 4 || start + count > s.len() { return None }
-        for i in 0..count { n = (n << 8) | size(s[start + i]) }
+        for i in 0..count { n = (n << 8) | s[start + i] as size }
         start += count
         if n < 0x80 || s[at + 2] == 0 { return None }
     }
@@ -457,11 +457,11 @@ pub fn (k: Key) clone() -> Key {
 pub fn (k: Key) public_der() -> Result[string, Error] {
     unsafe {
         let n = i2d_PUBKEY(k.raw, nil)
-        if n <= ffi.c_int(0) { return Err(library("encoding the public key")) }
-        let b = buf(size(n))?
+        if n <= 0 as ffi.c_int { return Err(library("encoding the public key")) }
+        let b = buf(n as size)?
         let mut p = b.p
         if i2d_PUBKEY(k.raw, &p) != n { return Err(library("encoding the public key")) }
-        return Ok(ffi.string_from(b.p, size(n)))
+        return Ok(ffi.string_from(b.p, n as size))
     }
 }
 
@@ -490,7 +490,7 @@ pub fn public_from_der(der: string) -> Result[Key, Error] {
     if !single(der, 0x30) || der.len() > 0x7FFFFFFF { return Err(Encoding(what: "a SubjectPublicKeyInfo", detail: "")) }
     unsafe {
         let mut p = ffi.string_data(der)
-        let key = Key{ raw: d2i_PUBKEY(nil, &p, ffi.c_long(der.len())), private: false }
+        let key = Key{ raw: d2i_PUBKEY(nil, &p, der.len() as ffi.c_long), private: false }
         if key.raw == nil { return Err(encoding("a SubjectPublicKeyInfo")) }
         ERR_clear_error()
         if key.public_der()? != der { return Err(Encoding(what: "a SubjectPublicKeyInfo", detail: "it is not in DER")) }
@@ -506,7 +506,7 @@ pub fn private_from_der(der: string) -> Result[Key, Error] {
     if !single(der, 0x30) || der.len() > 0x7FFFFFFF { return Err(Encoding(what: "a private key", detail: "")) }
     unsafe {
         let mut p = ffi.string_data(der)
-        let raw = d2i_AutoPrivateKey(nil, &p, ffi.c_long(der.len()))
+        let raw = d2i_AutoPrivateKey(nil, &p, der.len() as ffi.c_long)
         if raw == nil { return Err(encoding("a private key")) }
         ERR_clear_error()
         return Ok(Key{ raw: raw, private: true })
@@ -527,7 +527,7 @@ pub fn private_from_encrypted_der(der: string, passphrase: string) -> Result[Key
     if has_zero(passphrase) || passphrase.len() == 0 { return Err(Passphrase) }
     let pass = ffi.to_cstring(passphrase)
     unsafe {
-        let bio = MemBio{ raw: BIO_new_mem_buf(ffi.string_data(der), ffi.c_int(der.len())) }
+        let bio = MemBio{ raw: BIO_new_mem_buf(ffi.string_data(der), der.len() as ffi.c_int) }
         if bio.raw == nil { return Err(library("out of memory")) }
         let raw = d2i_PKCS8PrivateKey_bio(bio.raw, nil, nil, pass.ptr())
         if raw == nil {
@@ -545,7 +545,7 @@ pub fn (k: Key) private_der() -> Result[string, Error] {
     unsafe {
         let bio = MemBio{ raw: BIO_new(BIO_s_mem()) }
         if bio.raw == nil { return Err(library("out of memory")) }
-        if i2d_PKCS8PrivateKey_bio(bio.raw, k.raw, nil, nil, ffi.c_int(0), nil, nil) != ffi.c_int(1) {
+        if i2d_PKCS8PrivateKey_bio(bio.raw, k.raw, nil, nil, 0 as ffi.c_int, nil, nil) != 1 as ffi.c_int {
             return Err(library("encoding the private key"))
         }
         return Ok(bio.take())
@@ -563,7 +563,7 @@ pub fn (k: Key) private_encrypted_der(passphrase: string) -> Result[string, Erro
     unsafe {
         let bio = MemBio{ raw: BIO_new(BIO_s_mem()) }
         if bio.raw == nil { return Err(library("out of memory")) }
-        if i2d_PKCS8PrivateKey_bio(bio.raw, k.raw, EVP_aes_256_cbc(), pass.ptr(), ffi.c_int(passphrase.len()), nil, nil) != ffi.c_int(1) {
+        if i2d_PKCS8PrivateKey_bio(bio.raw, k.raw, EVP_aes_256_cbc(), pass.ptr(), passphrase.len() as ffi.c_int, nil, nil) != 1 as ffi.c_int {
             return Err(library("encrypting the private key"))
         }
         return Ok(bio.take())
@@ -608,14 +608,14 @@ pub fn (k: Key) public_pem() -> Result[string, Error] {
 
 fn keygen(id: int, cmd: int, arg: int, what: string) -> Result[Key, Error] {
     unsafe {
-        let ctx = PkeyCtx{ raw: EVP_PKEY_CTX_new_id(ffi.c_int(id), nil) }
+        let ctx = PkeyCtx{ raw: EVP_PKEY_CTX_new_id(id as ffi.c_int, nil) }
         if ctx.raw == nil { return Err(library(what)) }
-        if EVP_PKEY_keygen_init(ctx.raw) != ffi.c_int(1) { return Err(library(what)) }
-        if EVP_PKEY_CTX_ctrl(ctx.raw, ffi.c_int(id), ffi.c_int(-1), ffi.c_int(cmd), ffi.c_int(arg), nil) <= ffi.c_int(0) {
+        if EVP_PKEY_keygen_init(ctx.raw) != 1 as ffi.c_int { return Err(library(what)) }
+        if EVP_PKEY_CTX_ctrl(ctx.raw, id as ffi.c_int, -1 as ffi.c_int, cmd as ffi.c_int, arg as ffi.c_int, nil) <= 0 as ffi.c_int {
             return Err(library(what))
         }
         let mut raw: *mut EVP_PKEY = nil
-        if EVP_PKEY_keygen(ctx.raw, &raw) != ffi.c_int(1) || raw == nil { return Err(library(what)) }
+        if EVP_PKEY_keygen(ctx.raw, &raw) != 1 as ffi.c_int || raw == nil { return Err(library(what)) }
         return Ok(Key{ raw: raw, private: true })
     }
 }
@@ -661,16 +661,16 @@ fn digest(name: string) -> Result[*EVP_MD, Error] {
 
 fn set_pss(pctx: *mut EVP_PKEY_CTX, pss: Pss) -> Result[(), Error] {
     unsafe {
-        if EVP_PKEY_CTX_ctrl(pctx, ffi.c_int(-1), ffi.c_int(-1), ffi.c_int(ctrl_rsa_padding), ffi.c_int(rsa_pkcs1_pss_padding), nil) <= ffi.c_int(0) {
+        if EVP_PKEY_CTX_ctrl(pctx, -1 as ffi.c_int, -1 as ffi.c_int, ctrl_rsa_padding as ffi.c_int, rsa_pkcs1_pss_padding as ffi.c_int, nil) <= 0 as ffi.c_int {
             return Err(library("choosing PSS"))
         }
         if pss.salt_length < -1 { return Err(Input(what: "a salt length below zero")) }
-        if EVP_PKEY_CTX_ctrl(pctx, ffi.c_int(-1), ffi.c_int(-1), ffi.c_int(ctrl_rsa_pss_saltlen), ffi.c_int(pss.salt_length), nil) <= ffi.c_int(0) {
+        if EVP_PKEY_CTX_ctrl(pctx, -1 as ffi.c_int, -1 as ffi.c_int, ctrl_rsa_pss_saltlen as ffi.c_int, pss.salt_length as ffi.c_int, nil) <= 0 as ffi.c_int {
             return Err(library("setting the salt length"))
         }
         if pss.mgf1_hash.len() > 0 {
             let md = digest(pss.mgf1_hash)?
-            if EVP_PKEY_CTX_ctrl(pctx, ffi.c_int(-1), ffi.c_int(-1), ffi.c_int(ctrl_rsa_mgf1_md), ffi.c_int(0), ffi.as_void[EVP_MD](md)) <= ffi.c_int(0) {
+            if EVP_PKEY_CTX_ctrl(pctx, -1 as ffi.c_int, -1 as ffi.c_int, ctrl_rsa_mgf1_md as ffi.c_int, 0 as ffi.c_int, ffi.as_void[EVP_MD](md)) <= 0 as ffi.c_int {
                 return Err(library("setting the MGF1 hash"))
             }
         }
@@ -689,17 +689,17 @@ pub fn (k: Key) sign(hash: string, msg: string, pss: Option[Pss]) -> Result[stri
         let ctx = MdCtx{ raw: EVP_MD_CTX_new() }
         if ctx.raw == nil { return Err(library("out of memory")) }
         let mut pctx: *mut EVP_PKEY_CTX = nil
-        if EVP_DigestSignInit(ctx.raw, &pctx, md, nil, k.raw) != ffi.c_int(1) { return Err(library("starting a signature")) }
+        if EVP_DigestSignInit(ctx.raw, &pctx, md, nil, k.raw) != 1 as ffi.c_int { return Err(library("starting a signature")) }
         if let Some(p) = pss { set_pss(pctx, p)? }
-        let mut n = ffi.c_size_t(0)
-        if EVP_DigestSign(ctx.raw, nil, &n, ffi.string_data(msg), ffi.c_size_t(msg.len())) != ffi.c_int(1) {
+        let mut n = 0 as ffi.c_size_t
+        if EVP_DigestSign(ctx.raw, nil, &n, ffi.string_data(msg), msg.len() as ffi.c_size_t) != 1 as ffi.c_int {
             return Err(library("signing"))
         }
-        let b = buf(size(n))?
-        if EVP_DigestSign(ctx.raw, b.p, &n, ffi.string_data(msg), ffi.c_size_t(msg.len())) != ffi.c_int(1) {
+        let b = buf(n as size)?
+        if EVP_DigestSign(ctx.raw, b.p, &n, ffi.string_data(msg), msg.len() as ffi.c_size_t) != 1 as ffi.c_int {
             return Err(library("signing"))
         }
-        return Ok(ffi.string_from(b.p, size(n)))
+        return Ok(ffi.string_from(b.p, n as size))
     }
 }
 
@@ -714,11 +714,11 @@ pub fn (k: Key) verify(hash: string, msg: string, sig: string, pss: Option[Pss])
         let ctx = MdCtx{ raw: EVP_MD_CTX_new() }
         if ctx.raw == nil { return Err(library("out of memory")) }
         let mut pctx: *mut EVP_PKEY_CTX = nil
-        if EVP_DigestVerifyInit(ctx.raw, &pctx, md, nil, k.raw) != ffi.c_int(1) { return Err(library("starting a verification")) }
+        if EVP_DigestVerifyInit(ctx.raw, &pctx, md, nil, k.raw) != 1 as ffi.c_int { return Err(library("starting a verification")) }
         if let Some(p) = pss { set_pss(pctx, p)? }
-        let rc = EVP_DigestVerify(ctx.raw, ffi.string_data(sig), ffi.c_size_t(sig.len()), ffi.string_data(msg), ffi.c_size_t(msg.len()))
+        let rc = EVP_DigestVerify(ctx.raw, ffi.string_data(sig), sig.len() as ffi.c_size_t, ffi.string_data(msg), msg.len() as ffi.c_size_t)
         ERR_clear_error()
-        return Ok(rc == ffi.c_int(1))
+        return Ok(rc == 1 as ffi.c_int)
     }
 }
 
@@ -732,25 +732,25 @@ fn oaep(k: Key, hash: string, mgf1_hash: string, label: string, encrypt: bool) -
         let ctx = PkeyCtx{ raw: EVP_PKEY_CTX_new(k.raw, nil) }
         if ctx.raw == nil { return Err(library("out of memory")) }
         let rc = if encrypt { EVP_PKEY_encrypt_init(ctx.raw) } else { EVP_PKEY_decrypt_init(ctx.raw) }
-        if rc != ffi.c_int(1) { return Err(library("starting RSA-OAEP")) }
-        if EVP_PKEY_CTX_ctrl(ctx.raw, ffi.c_int(-1), ffi.c_int(-1), ffi.c_int(ctrl_rsa_padding), ffi.c_int(rsa_pkcs1_oaep_padding), nil) <= ffi.c_int(0) {
+        if rc != 1 as ffi.c_int { return Err(library("starting RSA-OAEP")) }
+        if EVP_PKEY_CTX_ctrl(ctx.raw, -1 as ffi.c_int, -1 as ffi.c_int, ctrl_rsa_padding as ffi.c_int, rsa_pkcs1_oaep_padding as ffi.c_int, nil) <= 0 as ffi.c_int {
             return Err(library("choosing OAEP"))
         }
-        if EVP_PKEY_CTX_ctrl(ctx.raw, ffi.c_int(-1), ffi.c_int(-1), ffi.c_int(ctrl_rsa_oaep_md), ffi.c_int(0), ffi.as_void[EVP_MD](md)) <= ffi.c_int(0) {
+        if EVP_PKEY_CTX_ctrl(ctx.raw, -1 as ffi.c_int, -1 as ffi.c_int, ctrl_rsa_oaep_md as ffi.c_int, 0 as ffi.c_int, ffi.as_void[EVP_MD](md)) <= 0 as ffi.c_int {
             return Err(library("setting the OAEP hash"))
         }
-        if EVP_PKEY_CTX_ctrl(ctx.raw, ffi.c_int(-1), ffi.c_int(-1), ffi.c_int(ctrl_rsa_mgf1_md), ffi.c_int(0), ffi.as_void[EVP_MD](mgf)) <= ffi.c_int(0) {
+        if EVP_PKEY_CTX_ctrl(ctx.raw, -1 as ffi.c_int, -1 as ffi.c_int, ctrl_rsa_mgf1_md as ffi.c_int, 0 as ffi.c_int, ffi.as_void[EVP_MD](mgf)) <= 0 as ffi.c_int {
             return Err(library("setting the MGF1 hash"))
         }
         if label.len() > 0 {
             if label.len() > 0x7FFFFFFF { return Err(Input(what: "an OAEP label too long")) }
             // The library takes the copy and frees it.
-            let copy = CRYPTO_malloc(ffi.c_size_t(label.len()), ffi.to_cstring("pkey").ptr(), ffi.c_int(0))
+            let copy = CRYPTO_malloc(label.len() as ffi.c_size_t, ffi.to_cstring("pkey").ptr(), 0 as ffi.c_int)
             if copy == nil { return Err(library("out of memory")) }
             discard memcpy(copy, ffi.string_data(label), label.len())
-            if EVP_PKEY_CTX_set0_rsa_oaep_label(ctx.raw, copy, ffi.c_int(label.len())) <= ffi.c_int(0) {
+            if EVP_PKEY_CTX_set0_rsa_oaep_label(ctx.raw, copy, label.len() as ffi.c_int) <= 0 as ffi.c_int {
                 // Refused, so still ours.
-                CRYPTO_free(copy, ffi.to_cstring("pkey").ptr(), ffi.c_int(0))
+                CRYPTO_free(copy, ffi.to_cstring("pkey").ptr(), 0 as ffi.c_int)
                 return Err(library("setting the OAEP label"))
             }
         }
@@ -765,15 +765,15 @@ fn oaep(k: Key, hash: string, mgf1_hash: string, label: string, encrypt: bool) -
 pub fn (k: Key) oaep_encrypt(hash: string, mgf1_hash: string, label: string, msg: string) -> Result[string, Error] {
     let ctx = oaep(k, hash, mgf1_hash, label, true)?
     unsafe {
-        let mut n = ffi.c_size_t(0)
-        if EVP_PKEY_encrypt(ctx.raw, nil, &n, ffi.string_data(msg), ffi.c_size_t(msg.len())) != ffi.c_int(1) {
+        let mut n = 0 as ffi.c_size_t
+        if EVP_PKEY_encrypt(ctx.raw, nil, &n, ffi.string_data(msg), msg.len() as ffi.c_size_t) != 1 as ffi.c_int {
             return Err(library("encrypting"))
         }
-        let b = buf(size(n))?
-        if EVP_PKEY_encrypt(ctx.raw, b.p, &n, ffi.string_data(msg), ffi.c_size_t(msg.len())) != ffi.c_int(1) {
+        let b = buf(n as size)?
+        if EVP_PKEY_encrypt(ctx.raw, b.p, &n, ffi.string_data(msg), msg.len() as ffi.c_size_t) != 1 as ffi.c_int {
             return Err(library("encrypting"))
         }
-        return Ok(ffi.string_from(b.p, size(n)))
+        return Ok(ffi.string_from(b.p, n as size))
     }
 }
 
@@ -784,17 +784,17 @@ pub fn (k: Key) oaep_decrypt(hash: string, mgf1_hash: string, label: string, cip
     if !k.private { return Err(Input(what: "decrypting takes a private key")) }
     let ctx = oaep(k, hash, mgf1_hash, label, false)?
     unsafe {
-        let mut n = ffi.c_size_t(0)
-        if EVP_PKEY_decrypt(ctx.raw, nil, &n, ffi.string_data(ciphertext), ffi.c_size_t(ciphertext.len())) != ffi.c_int(1) {
+        let mut n = 0 as ffi.c_size_t
+        if EVP_PKEY_decrypt(ctx.raw, nil, &n, ffi.string_data(ciphertext), ciphertext.len() as ffi.c_size_t) != 1 as ffi.c_int {
             ERR_clear_error()
             return Err(Decryption)
         }
-        let b = buf(size(n))?
-        if EVP_PKEY_decrypt(ctx.raw, b.p, &n, ffi.string_data(ciphertext), ffi.c_size_t(ciphertext.len())) != ffi.c_int(1) {
+        let b = buf(n as size)?
+        if EVP_PKEY_decrypt(ctx.raw, b.p, &n, ffi.string_data(ciphertext), ciphertext.len() as ffi.c_size_t) != 1 as ffi.c_int {
             ERR_clear_error()
             return Err(Decryption)
         }
-        return Ok(ffi.string_from(b.p, size(n)))
+        return Ok(ffi.string_from(b.p, n as size))
     }
 }
 
@@ -809,13 +809,13 @@ pub fn (k: Key) derive(peer: Key) -> Result[string, Error] {
     unsafe {
         let ctx = PkeyCtx{ raw: EVP_PKEY_CTX_new(k.raw, nil) }
         if ctx.raw == nil { return Err(library("out of memory")) }
-        if EVP_PKEY_derive_init(ctx.raw) != ffi.c_int(1) { return Err(library("starting a key agreement")) }
-        if EVP_PKEY_derive_set_peer(ctx.raw, peer.raw) != ffi.c_int(1) { return Err(library("taking the peer's key")) }
-        let mut n = ffi.c_size_t(0)
-        if EVP_PKEY_derive(ctx.raw, nil, &n) != ffi.c_int(1) { return Err(library("deriving the shared secret")) }
-        let b = buf(size(n))?
-        if EVP_PKEY_derive(ctx.raw, b.p, &n) != ffi.c_int(1) { return Err(library("deriving the shared secret")) }
-        return Ok(ffi.string_from(b.p, size(n)))
+        if EVP_PKEY_derive_init(ctx.raw) != 1 as ffi.c_int { return Err(library("starting a key agreement")) }
+        if EVP_PKEY_derive_set_peer(ctx.raw, peer.raw) != 1 as ffi.c_int { return Err(library("taking the peer's key")) }
+        let mut n = 0 as ffi.c_size_t
+        if EVP_PKEY_derive(ctx.raw, nil, &n) != 1 as ffi.c_int { return Err(library("deriving the shared secret")) }
+        let b = buf(n as size)?
+        if EVP_PKEY_derive(ctx.raw, b.p, &n) != 1 as ffi.c_int { return Err(library("deriving the shared secret")) }
+        return Ok(ffi.string_from(b.p, n as size))
     }
 }
 
@@ -906,10 +906,10 @@ pub fn (k: Key) point() -> Result[string, Error] {
     if s.key.len() == want && s.key[0] == 4 { return Ok(s.key.copy()) }
     unsafe {
         let mut p: *ffi.c_void = nil
-        let n = size(EVP_PKEY_get1_encoded_public_key(k.raw, &p))
+        let n = EVP_PKEY_get1_encoded_public_key(k.raw, &p) as size
         if p == nil || n == 0 { return Err(library("expanding a compressed point")) }
         let out = ffi.string_from(p, n)
-        CRYPTO_free(p, ffi.to_cstring("pkey").ptr(), ffi.c_int(0))
+        CRYPTO_free(p, ffi.to_cstring("pkey").ptr(), 0 as ffi.c_int)
         if out.len() != want || out[0] != 4 { return Err(Encoding(what: "an uncompressed point", detail: "")) }
         return Ok(out)
     }
@@ -945,7 +945,7 @@ pub fn (k: Key) check() -> bool {
             ERR_clear_error()
             return false
         }
-        let ok = EVP_PKEY_check(ctx.raw) == ffi.c_int(1)
+        let ok = EVP_PKEY_check(ctx.raw) == 1 as ffi.c_int
         ERR_clear_error()
         return ok
     }
@@ -1026,7 +1026,7 @@ pub fn signature_to_der(curve: Curve, sig: string) -> Option[string] {
     let n = curve.size()
     if sig.len() != 2 * n { return None }
     let mut body = strbuf()
-    for half in 0..size(2) {
+    for half in 0..2 as size {
         let mut from = half * n
         let end = from + n
         while from + 1 < end && sig[from] == 0 { from += 1 }

@@ -150,7 +150,7 @@ fn keyed_hasher() -> Hasher {
         let mut d = new_derive_key(vector_context)
         let mut at: size = 0
         while at < data.len() {
-            let mut step = size(rng.below(limit))
+            let mut step = rng.below(limit) as size
             if rng.chance(0.1) { step = 0 }
             let end = if at + step > data.len() { data.len() } else { at + step }
             h.update(data[at..end])
@@ -202,7 +202,7 @@ fn keyed_hasher() -> Hasher {
     h.update(input(1025))
     let whole = h.sum_len(1000)
     assert(hex.encode(whole[..131]) == extended[4].keyed, "the keyed output of 1025 bytes")
-    for piece in 1..size(200) {
+    for piece in 1..200 as size {
         let mut out = h.xof()
         let mut got = strbuf()
         while got.len() < 1000 {
@@ -230,9 +230,9 @@ fn keyed_hasher() -> Hasher {
     let offsets: [9]size = [0, 1, 63, 64, 65, 100, 127, 128, 900]
     for i in 0..offsets.len() {
         let at = offsets[i]
-        out.seek(u64(at))
+        out.seek(at as u64)
         assert(out.take(70) == whole[at..at + 70], f"70 bytes from offset {at}")
-        assert(out.position() == u64(at + 70), "the position after a read")
+        assert(out.position() == (at + 70) as u64, "the position after a read")
     }
     out.seek(999)
     out.seek(5)
@@ -345,9 +345,9 @@ fn pull[R: io.Reader](r: mut R, n: size) -> Result[string, io.Error] {
         assert(mixed.sum() == whole, f"{n} bytes, a slice from {cut}")
         // sum_into writes the 32 bytes and nothing after them.
         let mut out = [64]u8{}
-        for i in 0..size(64) { out[i] = 0xA5 }
+        for i in 0..64 as size { out[i] = 0xA5 }
         h.sum_into(&out)
-        for i in 0..size(64) {
+        for i in 0..64 as size {
             let want: u8 = if i < 32 { whole[i] } else { 0xA5 }
             assert(out[i] == want, f"byte {i} of sum_into after {n} bytes")
         }

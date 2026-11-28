@@ -204,7 +204,7 @@ fn (w: mut Wire) fill(n: size) -> Result[(), sql.Error] {
 fn (w: mut Wire) message() -> Result[(u8, string), sql.Error] {
     w.fill(5)?
     let kind = w.pending[0]
-    let len = size(binary.u32_be(w.pending, 1))
+    let len = binary.u32_be(w.pending, 1) as size
     if len < 4 || len - 4 > w.max_message {
         w.broken = true
         return Err(fail(sql.Kind.Connection, f"the server sent a message of {len} bytes, which is not one or is over the limit"))
@@ -219,7 +219,7 @@ fn (w: mut Wire) message() -> Result[(u8, string), sql.Error] {
 fn frame(kind: u8, body: string) -> string {
     let mut sb = strbuf()
     sb.push_byte(kind)
-    binary.push_u32_be(&sb, u32(body.len() + 4))
+    binary.push_u32_be(&sb, (body.len() + 4) as u32)
     sb.push(body)
     return sb.into_string()
 }
@@ -252,7 +252,7 @@ fn (b: mut Body) u16() -> size {
         return 0
     }
     b.at += 2
-    return size(binary.u16_be(b.s, b.at - 2))
+    return binary.u16_be(b.s, b.at - 2) as size
 }
 
 fn (b: mut Body) u32() -> u32 {
@@ -342,7 +342,7 @@ fn scram_final(password: string, client_nonce: string, client_first_bare: string
     // the iteration count is the server's to choose, within reason.
     if !strings.starts_with(nonce, client_nonce) || nonce.len() <= client_nonce.len() { return Err(malformed("SCRAM nonce")) }
     if rounds < 1 || rounds > 10000000 || salt.len() == 0 { return Err(malformed("SCRAM challenge")) }
-    let salted = match pbkdf2.derive(sha256.new(), password, salt, size(rounds), 32) {
+    let salted = match pbkdf2.derive(sha256.new(), password, salt, rounds as size, 32) {
         Ok(k)  => k
         Err(e) => return Err(fail(sql.Kind.Connection, f"deriving the SCRAM key: {e.message()}"))
     }
@@ -398,7 +398,7 @@ fn (w: mut Wire) authenticate(o: Options) -> Result[(), sql.Error] {
             let first = "n,," + client_first_bare
             let mut sb = strbuf()
             push_cstr(&sb, "SCRAM-SHA-256")
-            binary.push_u32_be(&sb, u32(first.len()))
+            binary.push_u32_be(&sb, first.len() as u32)
             sb.push(first)
             w.send(frame('p', sb.into_string()))?
         } else if code == 11 {
@@ -473,7 +473,7 @@ pub fn open_with(o: Options) -> Result[sql.Conn, sql.Error] {
     start.push_byte(0)
     let body = start.into_string()
     let mut framed = strbuf()
-    binary.push_u32_be(&framed, u32(body.len() + 4))
+    binary.push_u32_be(&framed, (body.len() + 4) as u32)
     framed.push(body)
     w.send(framed.into_string())?
     w.authenticate(o)?
@@ -591,8 +591,8 @@ fn (s: Statement) param_count() -> size {
 // that is a number, "1" for $1, is its position.
 fn (s: Statement) param_index(name: string) -> Option[size] {
     let n = strings.parse_int(name)?
-    if n < 1 || size(n) > s.params { return None }
-    return Some(size(n) - 1)
+    if n < 1 || n as size > s.params { return None }
+    return Some(n as size - 1)
 }
 
 fn (s: mut Statement) bind(i: size, v: sql.Value) -> Result[(), sql.Error] {
@@ -643,11 +643,11 @@ fn (s: mut Statement) execute(ctx: Option[context.Context]) -> Result[(), sql.Er
     push_cstr(&bind, s.name)
     // Every parameter and every result in the text format.
     binary.push_u16_be(&bind, 0)
-    binary.push_u16_be(&bind, u16(s.bound.len()))
+    binary.push_u16_be(&bind, s.bound.len() as u16)
     for i in 0..s.bound.len() {
         match s.bound[i] {
             Some(text) => {
-                binary.push_u32_be(&bind, u32(text.len()))
+                binary.push_u32_be(&bind, text.len() as u32)
                 bind.push(text)
             }
             None       => binary.push_u32_be(&bind, 0xFFFFFFFF)
@@ -688,7 +688,7 @@ fn (s: mut Statement) execute(ctx: Option[context.Context]) -> Result[(), sql.Er
                 if len == 0xFFFFFFFF {
                     row.push(None)
                 } else {
-                    row.push(Some(b.bytes(size(len))))
+                    row.push(Some(b.bytes(len as size)))
                 }
                 if b.bad { break }
             }
@@ -700,7 +700,7 @@ fn (s: mut Statement) execute(ctx: Option[context.Context]) -> Result[(), sql.Er
         } else if kind == 'C' {
             // "INSERT 0 5", "UPDATE 3", "SELECT 2": the count is last.
             let words = strings.split(strings.trim_right(body, "\x00"), " ")
-            s.affected = i64(strings.parse_int(words[words.len() - 1]) or 0)
+            s.affected = (strings.parse_int(words[words.len() - 1]) or 0) as i64
         } else if kind == 'E' {
             if failure == None { failure = Some(server_error(body)) }
         } else if kind == 'Z' {
@@ -760,7 +760,7 @@ fn (s: Statement) column(i: size) -> sql.Value {
     if oid == 16 { return sql.Value.Bool(text == "t") }
     if oid == 20 || oid == 21 || oid == 23 || oid == 26 {
         return match strings.parse_int(text) {
-            Some(n) => sql.Value.Int(i64(n))
+            Some(n) => sql.Value.Int(n as i64)
             None    => sql.Value.Text(text)
         }
     }

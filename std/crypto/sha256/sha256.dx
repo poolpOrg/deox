@@ -393,9 +393,9 @@ fn compress(st: mut [8]u32, m: [16]u32) {
 // The sixteen big-endian words of a buffered block.
 fn words(b: [64]u8) -> [16]u32 {
     let mut m = [16]u32{}
-    for i in 0..size(16) {
+    for i in 0..16 as size {
         let j = 4 * i
-        m[i] = (u32(b[j]) << 24) | (u32(b[j + 1]) << 16) | (u32(b[j + 2]) << 8) | u32(b[j + 3])
+        m[i] = (b[j] as u32 << 24) | (b[j + 1] as u32 << 16) | (b[j + 2] as u32 << 8) | b[j + 3] as u32
     }
     return m
 }
@@ -403,7 +403,7 @@ fn words(b: [64]u8) -> [16]u32 {
 /// Feeds data to the hash.
 pub fn (h: mut Hasher) update(data: string) {
     let n = data.len()
-    h.total = u64.wrapping_add(h.total, u64(n))
+    h.total = u64.wrapping_add(h.total, n as u64)
     let mut at: size = 0
     if h.held > 0 {
         while h.held < 64 && at < n {
@@ -419,22 +419,22 @@ pub fn (h: mut Hasher) update(data: string) {
     while n - at >= 64 {
         let p = data[at..at + 64]
         compress(&h.h, [
-            (u32(p[0]) << 24) | (u32(p[1]) << 16) | (u32(p[2]) << 8) | u32(p[3]),
-            (u32(p[4]) << 24) | (u32(p[5]) << 16) | (u32(p[6]) << 8) | u32(p[7]),
-            (u32(p[8]) << 24) | (u32(p[9]) << 16) | (u32(p[10]) << 8) | u32(p[11]),
-            (u32(p[12]) << 24) | (u32(p[13]) << 16) | (u32(p[14]) << 8) | u32(p[15]),
-            (u32(p[16]) << 24) | (u32(p[17]) << 16) | (u32(p[18]) << 8) | u32(p[19]),
-            (u32(p[20]) << 24) | (u32(p[21]) << 16) | (u32(p[22]) << 8) | u32(p[23]),
-            (u32(p[24]) << 24) | (u32(p[25]) << 16) | (u32(p[26]) << 8) | u32(p[27]),
-            (u32(p[28]) << 24) | (u32(p[29]) << 16) | (u32(p[30]) << 8) | u32(p[31]),
-            (u32(p[32]) << 24) | (u32(p[33]) << 16) | (u32(p[34]) << 8) | u32(p[35]),
-            (u32(p[36]) << 24) | (u32(p[37]) << 16) | (u32(p[38]) << 8) | u32(p[39]),
-            (u32(p[40]) << 24) | (u32(p[41]) << 16) | (u32(p[42]) << 8) | u32(p[43]),
-            (u32(p[44]) << 24) | (u32(p[45]) << 16) | (u32(p[46]) << 8) | u32(p[47]),
-            (u32(p[48]) << 24) | (u32(p[49]) << 16) | (u32(p[50]) << 8) | u32(p[51]),
-            (u32(p[52]) << 24) | (u32(p[53]) << 16) | (u32(p[54]) << 8) | u32(p[55]),
-            (u32(p[56]) << 24) | (u32(p[57]) << 16) | (u32(p[58]) << 8) | u32(p[59]),
-            (u32(p[60]) << 24) | (u32(p[61]) << 16) | (u32(p[62]) << 8) | u32(p[63]),
+            (p[0] as u32 << 24) | (p[1] as u32 << 16) | (p[2] as u32 << 8) | p[3] as u32,
+            (p[4] as u32 << 24) | (p[5] as u32 << 16) | (p[6] as u32 << 8) | p[7] as u32,
+            (p[8] as u32 << 24) | (p[9] as u32 << 16) | (p[10] as u32 << 8) | p[11] as u32,
+            (p[12] as u32 << 24) | (p[13] as u32 << 16) | (p[14] as u32 << 8) | p[15] as u32,
+            (p[16] as u32 << 24) | (p[17] as u32 << 16) | (p[18] as u32 << 8) | p[19] as u32,
+            (p[20] as u32 << 24) | (p[21] as u32 << 16) | (p[22] as u32 << 8) | p[23] as u32,
+            (p[24] as u32 << 24) | (p[25] as u32 << 16) | (p[26] as u32 << 8) | p[27] as u32,
+            (p[28] as u32 << 24) | (p[29] as u32 << 16) | (p[30] as u32 << 8) | p[31] as u32,
+            (p[32] as u32 << 24) | (p[33] as u32 << 16) | (p[34] as u32 << 8) | p[35] as u32,
+            (p[36] as u32 << 24) | (p[37] as u32 << 16) | (p[38] as u32 << 8) | p[39] as u32,
+            (p[40] as u32 << 24) | (p[41] as u32 << 16) | (p[42] as u32 << 8) | p[43] as u32,
+            (p[44] as u32 << 24) | (p[45] as u32 << 16) | (p[46] as u32 << 8) | p[47] as u32,
+            (p[48] as u32 << 24) | (p[49] as u32 << 16) | (p[50] as u32 << 8) | p[51] as u32,
+            (p[52] as u32 << 24) | (p[53] as u32 << 16) | (p[54] as u32 << 8) | p[55] as u32,
+            (p[56] as u32 << 24) | (p[57] as u32 << 16) | (p[58] as u32 << 8) | p[59] as u32,
+            (p[60] as u32 << 24) | (p[61] as u32 << 16) | (p[62] as u32 << 8) | p[63] as u32,
         ])
         at += 64
     }
@@ -448,7 +448,7 @@ pub fn (h: mut Hasher) update(data: string) {
 /// Feeds the bytes of an array or of a slice to the hash, as update
 /// feeds those of a string: for a digest or a key held in an array.
 pub fn (h: mut Hasher) update_bytes(data: []u8) {
-    h.total = u64.wrapping_add(h.total, u64(data.len()))
+    h.total = u64.wrapping_add(h.total, data.len() as u64)
     for i in 0..data.len() {
         h.buf[h.held] = data[i]
         h.held += 1
@@ -485,15 +485,15 @@ pub fn (h: Hasher) sum_into(out: mut [64]u8) {
     let mut st = h.h
     let mut block = h.buf
     block[h.held] = 0x80
-    for i in h.held + 1..size(64) { block[i] = 0 }
+    for i in h.held + 1..64 as size { block[i] = 0 }
     if h.held >= 56 {
         compress(&st, words(block))
-        for i in 0..size(56) { block[i] = 0 }
+        for i in 0..56 as size { block[i] = 0 }
     }
     let bits = h.total << 3
-    for i in 0..size(8) { block[56 + i] = u8.truncate(bits >> u64(56 - 8 * i)) }
+    for i in 0..8 as size { block[56 + i] = u8.truncate(bits >> (56 - 8 * i) as u64) }
     compress(&st, words(block))
-    for i in 0..h.out { out[i] = u8.truncate(st[i / 4] >> u32(24 - 8 * (i % 4))) }
+    for i in 0..h.out { out[i] = u8.truncate(st[i / 4] >> (24 - 8 * (i % 4)) as u32) }
 }
 
 /// sum in lowercase hex.

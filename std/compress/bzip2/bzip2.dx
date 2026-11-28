@@ -70,8 +70,8 @@ fn corrupt[T](at: size, why: string) -> Result[T, Error] {
 // down.
 fn crc_table() -> [256]u32 {
     let mut t = [256]u32{}
-    for i in 0..size(256) {
-        let mut c = u32(i) << 24
+    for i in 0..256 as size {
+        let mut c = i as u32 << 24
         for _ in 0..8 { c = if c & 0x80000000 != 0 { (c << 1) ^ 0x04C11DB7 } else { c << 1 } }
         t[i] = c
     }
@@ -97,7 +97,7 @@ struct Bits {
 fn (b: mut Bits) take(n: u64) -> u64 {
     if n == 0 { return 0 }
     while b.have <= 55 && b.at < b.data.len() {
-        b.acc = b.acc << 8 | u64(b.data[b.at])
+        b.acc = b.acc << 8 | b.data[b.at] as u64
         b.at += 1
         b.have += 8
     }
@@ -106,7 +106,7 @@ fn (b: mut Bits) take(n: u64) -> u64 {
         return 0
     }
     b.have -= n
-    return (b.acc >> b.have) & ((u64(1) << n) - 1)
+    return (b.acc >> b.have) & ((1 as u64 << n) - 1)
 }
 
 // What parse reports.
@@ -144,25 +144,25 @@ fn parse_message(code: int) -> string {
 // p_more means buf ended first and nothing was decided.
 fn parse(buf: string, bit0: size, tt: mut List[u32], most: size) -> (int, size, size, size, u32) {
     let mut b = Bits{ data: buf.copy(), at: bit0 / 8, acc: 0, have: 0, short: false }
-    discard b.take(u64(bit0 % 8))
+    discard b.take((bit0 % 8) as u64)
     let magic = b.take(24) << 24 | b.take(24)
-    let crc = u32(b.take(32))
+    let crc = b.take(32) as u32
     if b.short { return (p_more, 0, 0, 0, 0) }
-    if magic == 0x177245385090 { return (p_end, b.at * 8 - size(b.have), 0, 0, crc) }
+    if magic == 0x177245385090 { return (p_end, b.at * 8 - b.have as size, 0, 0, crc) }
     if magic != 0x314159265359 { return (p_magic, 0, 0, 0, 0) }
     if b.take(1) != 0 { return (p_random, 0, 0, 0, 0) }
-    let orig = size(b.take(24))
+    let orig = b.take(24) as size
     // Which byte values the block uses: sixteen bits for the rows that
     // have any, then sixteen for each such row.
     let rows = b.take(16)
     let mut unseq = [256]u8{}
     let mut in_use: size = 0
-    for i in 0..u64(16) {
-        if rows & (u64(1) << (15 - i)) == 0 { continue }
+    for i in 0..16 as u64 {
+        if rows & (1 as u64 << (15 - i)) == 0 { continue }
         let row = b.take(16)
-        for j in 0..u64(16) {
-            if row & (u64(1) << (15 - j)) != 0 {
-                unseq[in_use] = u8(i * 16 + j)
+        for j in 0..16 as u64 {
+            if row & (1 as u64 << (15 - j)) != 0 {
+                unseq[in_use] = (i * 16 + j) as u8
                 in_use += 1
             }
         }
@@ -170,15 +170,15 @@ fn parse(buf: string, bit0: size, tt: mut List[u32], most: size) -> (int, size, 
     if b.short { return (p_more, 0, 0, 0, 0) }
     if in_use == 0 { return (p_map, 0, 0, 0, 0) }
     let alpha = in_use + 2
-    let groups = size(b.take(3))
-    let nsel = size(b.take(15))
+    let groups = b.take(3) as size
+    let nsel = b.take(15) as size
     if b.short { return (p_more, 0, 0, 0, 0) }
     if groups < 2 || groups > 6 || nsel < 1 { return (p_groups, 0, 0, 0, 0) }
     // The table each run of fifty symbols uses, as moves to the front
     // of a list. More than a block can use are read and dropped.
     let mut selectors = List[u8]()
     let mut order = [6]u8{}
-    for i in 0..size(6) { order[i] = u8(i) }
+    for i in 0..6 as size { order[i] = i as u8 }
     for i in 0..nsel {
         let mut j: size = 0
         while b.take(1) == 1 {
@@ -213,22 +213,22 @@ fn parse(buf: string, bit0: size, tt: mut List[u32], most: size) -> (int, size, 
                 if b.take(1) == 0 { break }
                 if b.take(1) == 0 { curr += 1 } else { curr -= 1 }
             }
-            lens[i] = u8(curr)
+            lens[i] = curr as u8
         }
         let mut lo: size = 20
         let mut hi: size = 1
         for i in 0..alpha {
-            if size(lens[i]) < lo { lo = size(lens[i]) }
-            if size(lens[i]) > hi { hi = size(lens[i]) }
+            if lens[i] as size < lo { lo = lens[i] as size }
+            if lens[i] as size > hi { hi = lens[i] as size }
         }
         shortest[t] = lo
         let mut count = [22]int{}
-        for i in 0..alpha { count[size(lens[i]) + 1] += 1 }
-        for l in 1..size(22) { count[l] += count[l - 1] }
-        for _ in 0..size(1024) { fast.push(0) }
+        for i in 0..alpha { count[lens[i] as size + 1] += 1 }
+        for l in 1..22 as size { count[l] += count[l - 1] }
+        for _ in 0..1024 as size { fast.push(0) }
         let mut vec = 0
         let mut code: size = 0
-        for l in 0..size(21) {
+        for l in 0..21 as size {
             if l < lo || l > hi {
                 limit.push(-1)
                 base.push(0)
@@ -236,11 +236,11 @@ fn parse(buf: string, bit0: size, tt: mut List[u32], most: size) -> (int, size, 
             }
             // count[l] codes are shorter than l bits.
             for s in 0..alpha {
-                if size(lens[s]) != l { continue }
-                perm.push(u16(s))
-                if l <= 10 && code < size(1) << l {
+                if lens[s] as size != l { continue }
+                perm.push(s as u16)
+                if l <= 10 && code < 1 as size << l {
                     let first = code << (10 - l)
-                    for k in 0..size(1) << (10 - l) { fast[t * 1024 + first + k] = u32(l) << 16 | u32(s) }
+                    for k in 0..1 as size << (10 - l) { fast[t * 1024 + first + k] = l as u32 << 16 | s as u32 }
                 }
                 code += 1
             }
@@ -257,7 +257,7 @@ fn parse(buf: string, bit0: size, tt: mut List[u32], most: size) -> (int, size, 
     // The symbols: runs of the byte at the front of a list, coded in
     // two digits, and positions in the list, which move to its front.
     let mut mtf = [256]u8{}
-    for i in 0..size(256) { mtf[i] = u8(i) }
+    for i in 0..256 as size { mtf[i] = i as u8 }
     let mut freq = [256]size{}
     let end_sym = in_use + 1
     let mut count: size = 0
@@ -274,39 +274,39 @@ fn parse(buf: string, bit0: size, tt: mut List[u32], most: size) -> (int, size, 
     loop {
         if left == 0 {
             if group >= selectors.len() { return (p_selector, 0, 0, 0, 0) }
-            table = size(selectors[group])
+            table = selectors[group] as size
             group += 1
             left = 50
         }
         left -= 1
         while have <= 55 && at < n {
-            acc = acc << 8 | u64(data[at])
+            acc = acc << 8 | data[at] as u64
             at += 1
             have += 8
         }
         // A code is twenty bits at most, and more than that follows
         // the last symbol of any block.
         if have < 20 { return (p_more, 0, 0, 0, 0) }
-        let w = size((acc >> (have - 20)) & 0xFFFFF)
+        let w = ((acc >> (have - 20)) & 0xFFFFF) as size
         let mut sym: size = 0
         let e = fast[table * 1024 + (w >> 10)]
         if e != 0 {
-            have -= u64(e >> 16)
-            sym = size(e & 0xFFFF)
+            have -= (e >> 16) as u64
+            sym = (e & 0xFFFF) as size
         } else {
             let mut zn = shortest[table]
             loop {
                 if zn > 20 { return (p_symbol, 0, 0, 0, 0) }
-                let zvec = int(w >> (20 - zn))
+                let zvec = (w >> (20 - zn)) as int
                 if zvec <= limit[table * 21 + zn] {
                     let k = zvec - base[table * 21 + zn]
                     if k < 0 || k >= 258 { return (p_symbol, 0, 0, 0, 0) }
-                    sym = size(perm[table * 258 + size(k)])
+                    sym = perm[table * 258 + k as size] as size
                     break
                 }
                 zn += 1
             }
-            have -= u64(zn)
+            have -= zn as u64
         }
         if sym < 2 {
             // One digit of a run length: 1 or 2 times the weight.
@@ -317,11 +317,11 @@ fn parse(buf: string, bit0: size, tt: mut List[u32], most: size) -> (int, size, 
         }
         if run > 0 {
             if run > most - count { return (p_large, 0, 0, 0, 0) }
-            let v = unseq[size(mtf[0])]
-            freq[size(v)] += run
+            let v = unseq[mtf[0] as size]
+            freq[v as size] += run
             // tt grows to the largest block met, and no further.
             for _ in 0..run {
-                if count < tt.len() { tt[count] = u32(v) } else { tt.push(u32(v)) }
+                if count < tt.len() { tt[count] = v as u32 } else { tt.push(v as u32) }
                 count += 1
             }
             run = 0
@@ -336,9 +336,9 @@ fn parse(buf: string, bit0: size, tt: mut List[u32], most: size) -> (int, size, 
             k -= 1
         }
         mtf[0] = front
-        let v = unseq[size(front)]
-        freq[size(v)] += 1
-        if count < tt.len() { tt[count] = u32(v) } else { tt.push(u32(v)) }
+        let v = unseq[front as size]
+        freq[v as size] += 1
+        if count < tt.len() { tt[count] = v as u32 } else { tt.push(v as u32) }
         count += 1
     }
     if orig >= count { return (p_origin, 0, 0, 0, 0) }
@@ -346,17 +346,17 @@ fn parse(buf: string, bit0: size, tt: mut List[u32], most: size) -> (int, size, 
     // follows it in the text: the inverse of the transform, to be
     // walked from the start pointer.
     let mut sum: size = 0
-    for i in 0..size(256) {
+    for i in 0..256 as size {
         let c = freq[i]
         freq[i] = sum
         sum += c
     }
     for i in 0..count {
-        let v = size(tt[i] & 0xFF)
-        tt[freq[v]] |= u32(i) << 8
+        let v = (tt[i] & 0xFF) as size
+        tt[freq[v]] |= i as u32 << 8
         freq[v] += 1
     }
-    return (p_block, at * 8 - size(have), count, orig, crc)
+    return (p_block, at * 8 - have as size, count, orig, crc)
 }
 
 // unwind walks `left` more bytes of the block in tt from `pos`, undoes
@@ -372,15 +372,15 @@ fn unwind(out: mut strbuf, tt: List[u32], pos0: size, left0: size, last0: size, 
     let mut crc = crc0
     while left > 0 && out.len() < limit {
         let e = tt[pos]
-        pos = size(e >> 8)
-        let v = size(e & 0xFF)
+        pos = (e >> 8) as size
+        let v = (e & 0xFF) as size
         left -= 1
         if same == 4 {
             // After four of a byte comes a count of how many more.
             let b = u8.truncate(last)
             for _ in 0..v {
                 out.push_byte(b)
-                crc = (crc << 8) ^ crc_of[size(crc >> 24) ^ last]
+                crc = (crc << 8) ^ crc_of[(crc >> 24) as size ^ last]
             }
             same = 0
             continue
@@ -392,7 +392,7 @@ fn unwind(out: mut strbuf, tt: List[u32], pos0: size, left0: size, last0: size, 
             same = 1
         }
         out.push_byte(u8.truncate(v))
-        crc = (crc << 8) ^ crc_of[size(crc >> 24) ^ v]
+        crc = (crc << 8) ^ crc_of[(crc >> 24) as size ^ v]
     }
     return (pos, left, last, same, crc)
 }
@@ -521,7 +521,7 @@ pub fn (r: mut Reader[R]) read_some(max: size) -> Result[string, Error] {
                     }
                     return corrupt(here, "not a bzip2 file")
                 }
-                r.most = size(r.buf[at + 3] - '0') * 100000
+                r.most = (r.buf[at + 3] - '0') as size * 100000
                 r.bit += 32
                 r.blocks = 0
                 r.stream_crc = 0
@@ -534,7 +534,7 @@ pub fn (r: mut Reader[R]) read_some(max: size) -> Result[string, Error] {
                 r.bit = end
                 r.want = 65536
                 r.left = count
-                r.pos = size(r.tt[orig] >> 8)
+                r.pos = (r.tt[orig] >> 8) as size
                 r.last = 256
                 r.same = 0
                 r.crc = 0xFFFFFFFF

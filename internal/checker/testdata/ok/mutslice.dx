@@ -21,7 +21,7 @@ struct S {
 
 fn sum(xs: []u8) -> int {
     let mut n = 0
-    for x in xs { n += int(x) }
+    for x in xs { n += x as int }
     return n
 }
 
@@ -31,7 +31,7 @@ fn main() {
     discard fill(&a[2..4], 7)
     print(f"{a[0]} {a[2]} {a[3]} {a[4]}")
     let mut l = List[u8]()
-    for i in 0..6 { l.push(u8(i)) }
+    for i in 0..6 { l.push(i as u8) }
     discard fill(&l[1..3], 9)
     print(f"{sum(l)}")
     let mut s = S{ data: [1, 2, 3, 4], list: List() }

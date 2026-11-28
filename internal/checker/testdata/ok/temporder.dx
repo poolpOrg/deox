@@ -70,7 +70,7 @@ fn cond_statement(n: int) {
         print("else then")
     }
     let mut rounds = 0
-    while noisy(n + 2).name.len() > size(rounds) {
+    while noisy(n + 2).name.len() > rounds as size {
         print("round")
         rounds += 100
     }

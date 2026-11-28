@@ -78,7 +78,7 @@ fn window_bits(v: string) -> Option[int] {
     let mut n = 0
     for i in 0..v.len() {
         if v[i] < '0' || v[i] > '9' { return None }
-        n = n * 10 + int(v[i] - '0')
+        n = n * 10 + (v[i] - '0') as int
     }
     if n < 8 || n > 15 || (v.len() == 2 && v[0] == '0') { return None }
     return Some(n)

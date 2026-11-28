@@ -38,7 +38,7 @@ let nonce = "\x07\x00\x00\x00\x40\x41\x42\x43\x44\x45\x46\x47"
         let f = strings.split(stream_vectors[i], " ")
         let k = unhex(f[1])
         let n = unhex(f[2])
-        let counter = u32(strings.parse_int(f[3]) or panic("the counter is a number"))
+        let counter = (strings.parse_int(f[3]) or panic("the counter is a number")) as u32
         let input = unhex(f[4])
         let output = unhex(f[5])
         assert(must(xor(k, n, counter, input)) == output, f"vector {i} ({f[0]}), encrypting")
@@ -49,7 +49,7 @@ let nonce = "\x07\x00\x00\x00\x40\x41\x42\x43\x44\x45\x46\x47"
 @test fn published_xchacha20_vectors() {
     for i in 0..xchacha_vectors.len() {
         let f = strings.split(xchacha_vectors[i], " ")
-        let counter = u32(strings.parse_int(f[2]) or panic("the counter is a number"))
+        let counter = (strings.parse_int(f[2]) or panic("the counter is a number")) as u32
         assert(must(xor_x(unhex(f[0]), unhex(f[1]), counter, unhex(f[3]))) == unhex(f[4]), f"XChaCha20 vector {i}")
     }
     let f = strings.split(hchacha_vectors[0], " ")
@@ -98,8 +98,8 @@ let nonce = "\x07\x00\x00\x00\x40\x41\x42\x43\x44\x45\x46\x47"
 }
 
 @test fn every_length_round_trips() {
-    for n in 0..size(301) {
-        let data = noise(u64(n), n)
+    for n in 0..301 as size {
+        let data = noise(n as u64, n)
         let ct = must(xor(key, nonce, 1, data))
         assert(ct.len() == n, f"{n} bytes in, {ct.len()} out")
         if n >= 8 { assert(ct != data, f"{n} bytes came out unchanged") }
@@ -113,13 +113,13 @@ let nonce = "\x07\x00\x00\x00\x40\x41\x42\x43\x44\x45\x46\x47"
 @test fn megabytes_round_trip() {
     let sizes: [5]size = [65535, 65536, 65537, 1048576, 3145745]
     for i in 0..sizes.len() {
-        let data = noise(u64(i) + 40, sizes[i])
+        let data = noise(i as u64 + 40, sizes[i])
         let ct = must(xor(key, nonce, 0, data))
         assert(must(xor(key, nonce, 0, ct)) == data, f"{sizes[i]} bytes, there and back")
         // The end of the stream, reached by seeking, agrees.
         let from = (sizes[i] / 64 - 1) * 64
         let mut c = cipher(key, nonce, 0)
-        c.seek(u32(from / 64))
+        c.seek((from / 64) as u32)
         assert(must(c.xor(data[from..])) == ct[from..], f"{sizes[i]} bytes, the last block by seek")
     }
 }
@@ -235,12 +235,12 @@ let nonce = "\x07\x00\x00\x00\x40\x41\x42\x43\x44\x45\x46\x47"
     let base = must(block(key, nonce, 0))
     for i in 0..8 * key_size {
         let mut k = strbuf()
-        for j in 0..key_size { k.push_byte(if j == i / 8 { key[j] ^ (u8(1) << u8(i % 8)) } else { key[j] }) }
+        for j in 0..key_size { k.push_byte(if j == i / 8 { key[j] ^ (1 as u8 << (i % 8) as u8) } else { key[j] }) }
         assert(must(block(k.into_string(), nonce, 0)) != base, f"bit {i} of the key")
     }
     for i in 0..8 * nonce_size {
         let mut n = strbuf()
-        for j in 0..nonce_size { n.push_byte(if j == i / 8 { nonce[j] ^ (u8(1) << u8(i % 8)) } else { nonce[j] }) }
+        for j in 0..nonce_size { n.push_byte(if j == i / 8 { nonce[j] ^ (1 as u8 << (i % 8) as u8) } else { nonce[j] }) }
         assert(must(block(key, n.into_string(), 0)) != base, f"bit {i} of the nonce")
     }
 }

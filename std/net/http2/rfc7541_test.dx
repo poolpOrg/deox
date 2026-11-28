@@ -31,7 +31,7 @@ fn list_of[N: size](pairs: [N](string, string)) -> List[(string, string)] {
 
 fn table_of[N: size](entries: [N](string, string, int)) -> List[(string, string, size)] {
     let mut out = List[(string, string, size)]()
-    for (a, b, s) in entries { out.push((a.copy(), b.copy(), size(s))) }
+    for (a, b, s) in entries { out.push((a.copy(), b.copy(), s as size)) }
     return out
 }
 

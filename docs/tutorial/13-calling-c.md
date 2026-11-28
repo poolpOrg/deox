@@ -80,7 +80,7 @@ C headers, so a wrong signature is yours to find.
 C's own types are in the `ffi` package under C's names: `ffi.c_int`,
 `ffi.c_long`, `ffi.c_size_t`, `ffi.c_char`, `ffi.c_void`. Each is a
 distinct type, so an `int` does not silently become a `c_int`:
-`ffi.c_int(x)` converts, and a literal adapts by itself, as `div(17, 5)`
+`x as ffi.c_int` converts, and a literal adapts by itself, as `div(17, 5)`
 shows.
 
 `*T` is a read-only raw pointer and `*mut T` a mutable one. They exist

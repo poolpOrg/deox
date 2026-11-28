@@ -1069,7 +1069,7 @@ An enum none of whose variants carries a payload numbers its variants in
 declaration order, from zero. That number is the variant's ordinal, and
 it is reached by conversion, never implicitly:
 
-- `int(e)`, `u8(e)` and the other integer conversions give the ordinal.
+- `e as int`, `e as u8` and the other integer conversions give the ordinal.
   Nothing traps: the checker knows how many variants there are and
   refuses a target they do not fit in, so an enum of 300 variants does
   not convert to `u8`.
@@ -1102,10 +1102,10 @@ and slicing, iteration, destructuring and patterns, calling, `==` and
 hashing where `U` has them) and its own methods, and none of the methods
 of `U`.
 
-- **Conversion is `T(x)`, both ways.** `T(x)` takes a value of the type
-  `T` is declared over, and `U(t)` goes back, the type written as it is
-  in a declaration: `string(t)`, `[4]u8(q)`, `(int, string)(p)`,
-  `List[string](names)`. Two named types declared over the same type
+- **Conversion is `x as T`, both ways.** `x as T` takes a value of the
+  type `T` is declared over, and `t as U` goes back, the type written as
+  it is in a declaration: `t as string`, `q as [4]u8`, `p as (int,
+  string)`, `names as List[string]`. Two named types declared over the same type
   convert to each other. Nothing is copied: the conversion moves its
   argument, as a `let` would, so a borrow is converted with `.copy()`.
   For numbers it is the conversion of §4.4.
@@ -1307,7 +1307,7 @@ becomes, and `~` flips the bits of the type it lands in, so `~0` is 255
 as a `u8`. Only the final value must fit: `(1 << 70) >> 68` is the
 `int` 4, `200 + 100 - 100` is a `u8`, and `let a: u8 = 200 + 100` is
 the error that names 300 and the range of `u8`. A conversion is a
-context like any other: `u8(300)` is the same error, and
+context like any other: `300 as u8` is the same error, and
 `u8.truncate(300)` is how 44 is written. An integer constant holds at
 most 512 bits, so `1 << 100000000` is refused, as is an integer
 division by zero. Floats never trap (§4.3), so a float constant that
@@ -1393,6 +1393,17 @@ both backends to the results and the traps.
 
 ### 4.4 Conversions
 
+- **A conversion is written `x as T`**, an operator and not a call, so
+  that a conversion is never read as a function of the type's name
+  (which a function may take, `fn u64() -> u64`). It binds tighter than
+  every binary operator and looser than a prefix one: `xs.len() as int
+  - 1` subtracts from the converted length, `-n as u8` converts `-n`,
+  and `n as u8 as int` converts twice, left to right. Unlike Rust's
+  `as` it never changes a value to make it fit: it traps, and the forms
+  that change the value are calls on the type, `T.truncate(x)` and
+  `T.saturate(x)`. `T(x)` is an error whose fix writes `x as T`, with
+  the parentheses the operator needs, so `deox fix` moves code across.
+  `T()` stays the default value of a type, which converts nothing.
 - No implicit conversions between any two numeric types, including between
   widths of the same signedness and between integers and floats. A
   comparison of two integer types converts neither (§4.3).
@@ -1403,15 +1414,15 @@ both backends to the results and the traps.
   wanted at that point.
 - Float to integer traps on NaN or out of range; a saturating variant
   exists.
-- A `bool` converts to any integer type: `T(b)` is 0 for `false` and 1
+- A `bool` converts to any integer type: `b as T` is 0 for `false` and 1
   for `true`. It is a widening of one bit, with no branch in it, so a
   comparison becomes a number and from there a mask:
-  `u64.wrapping_sub(0, u64(a < b))` is all ones or zero. Nothing
+  `u64.wrapping_sub(0, (a < b) as u64)` is all ones or zero. Nothing
   converts to a `bool`; the way back is the comparison, `x != 0`. A
   `bool` has no `truncate` or `saturate` and no conversion to a float
   or a `rune`.
 
-Implementation status: in. `T(x)` is the trapping conversion: to an
+Implementation status: in. `x as T` is the trapping conversion: to an
 integer type it checks the value against the target's range in 128-bit
 arithmetic, or against the open upper bound for a float source, and a
 constant is spelled in the target type after the checker has found it
@@ -1419,7 +1430,7 @@ representable. `T.truncate(x)` keeps the low bits of an integer
 source; it refuses a float, which has no bits to keep. `T.saturate(x)`
 clamps a number to `T`'s range; for a float source NaN becomes zero and
 the infinities the bounds. Both exist for every integer `T` and nothing
-else, and both are plain C once the checker has sized them. `T(b)` of
+else, and both are plain C once the checker has sized them. `b as T` of
 a `bool` is a cast in C and a `zext` in the LLVM backend's IR.
 
 ### 4.5 Byte order
@@ -1448,7 +1459,7 @@ correction for strong typing.
   Character literals are runes; one below 128 is also a `u8` where a
   byte is wanted, so `s[i] == '*'` compares a byte of a string, and one
   above is not. A rune converts to and from the integer
-  types with `rune(n)` and `u32(r)`, checked like any integer conversion.
+  types with `n as rune` and `r as u32`, checked like any integer conversion.
 - **`strbuf`**: a growable, exclusively owned builder for constructing text
   in loops. Converted to a `string` by move, without copying.
 - A **C string** is a distinct NUL-terminated type that exists only in the
@@ -1902,7 +1913,7 @@ visibility, and import.
   field, `let x: T`, a type argument. A name written there means the
   nearest type of that name, whatever hides it in expressions, so
   `fn u64() -> u64` is a function that returns a `u64`. In an
-  expression the nearest declaration wins: in that package `u64(x)`
+  expression the nearest declaration wins: in that package `x as u64`
   calls the function, and the conversion cannot be written. An error
   that comes of a hidden name says so, with both declarations: a local
   `at` called where the function `at` was meant, a function called
@@ -3748,7 +3759,7 @@ cases, which are all there are:
 
 There are no others: no widening, no conversion of a number to a
 float or of a `bool` to a number, no conversion of `T` to `Option[T]`.
-Every other change of type is a conversion written as a call (§11.11).
+Every other change of type is a conversion, written `x as T` (§11.11).
 
 A closure captures by borrow when it is passed to a borrowed
 parameter and by move everywhere else, a `let` included (§2.9). What
@@ -3878,13 +3889,13 @@ when the left does not decide (SYNTAX §14). `!` is on `bool` only.
 
 ### 11.11 Conversions
 
-Every conversion is written. `T(x)` converts to `T`:
+Every conversion is written. `x as T` converts to `T`:
 
 | From → to | Rule |
 |---|---|
 | integer → integer | exact; traps when the value does not fit |
 | integer → float | rounds to nearest even; a value beyond the float's range is an infinity; never traps |
-| float → integer | truncates toward zero, then traps when the truncated value does not fit or the source is NaN: `u8(255.9)` is 255 and `u8(-0.9)` is 0 |
+| float → integer | truncates toward zero, then traps when the truncated value does not fit or the source is NaN: `255.9 as u8` is 255 and `-0.9 as u8` is 0 |
 | `f64` → `f32` | rounds to nearest even; a finite value beyond `f32.max` becomes an infinity, NaN stays NaN |
 | `f32` → `f64` | exact |
 | `bool` → integer | 0 or 1 (§4.4) |
@@ -3892,22 +3903,22 @@ Every conversion is written. `T(x)` converts to `T`:
 | `rune` → integer | the code point, checked like any integer conversion |
 | fieldless enum → integer | the ordinal (§3.2) |
 | `U` ↔ `type T = U` | a move (§3.3) |
-| `string` ↔ `bytes` | `strings.to_bytes(s)` and `strings.from_bytes(b)`, not `T(x)` (§5.1) |
+| `string` ↔ `bytes` | `strings.to_bytes(s)` and `strings.from_bytes(b)`, not `x as T` (§5.1) |
 
-Anything else, `bool(x)`, `string(n)`, `string(r)`, a pointer to an
+Anything else, `x as bool`, `n as string`, `r as string`, a pointer to an
 integer, is an error; text is made with f-strings or `strings`. The
 non-trapping forms are `T.truncate(x)` for integers, `T.saturate(x)`
 for integers and floats (NaN to zero), and `T.from_ordinal(n)` for
 enums (§3.2, §4.4).
 
 A constant converted is checked when the program is compiled: an
-untyped float constant never becomes an integer, `int(2.0)` and `let
+untyped float constant never becomes an integer, `2.0 as int` and `let
 n: int = 1e3` included, and an integer constant becoming a float is
 rounded to the nearest, `let f: f64 = 9007199254740993` being
 9007199254740992.
 
 Implementation status: in, except that the float to integer bound is
-checked before the truncation (`u8(-0.9)` traps) and that integer to
+checked before the truncation (`-0.9 as u8` traps) and that integer to
 `rune` accepts any value.
 
 ### 11.12 Constant expressions
@@ -4032,7 +4043,7 @@ that opens the report (§7.6):
 | integer division or remainder by zero | `division by zero` |
 | `T.min / -1` | `integer overflow in /` |
 | shift count negative or too large | `shift count out of range` |
-| `T(x)` that does not fit, NaN to an integer | `value does not fit in conversion` |
+| `x as T` that does not fit, NaN to an integer | `value does not fit in conversion` |
 | send on a closed channel | `send on closed channel` |
 | closing a closed channel | `close of closed channel` (not yet: see below) |
 | every task waiting and nothing able to wake one | `every task is waiting, and nothing can wake one: a deadlock` |

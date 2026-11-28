@@ -99,7 +99,7 @@ fn settings_frame(pairs: List[(u16, u32)]) -> string {
 fn goaway_frame(last: u32, code: int, debug: string) -> string {
     let mut sb = strbuf()
     binary.push_u32_be(&sb, last)
-    binary.push_u32_be(&sb, u32(code))
+    binary.push_u32_be(&sb, code as u32)
     sb.push(debug)
     return frame(frame_goaway, 0, 0, sb.into_string())
 }

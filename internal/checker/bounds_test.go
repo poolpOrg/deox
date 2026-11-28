@@ -120,7 +120,7 @@ fn arrays(i: size) -> int {
     s += a[i % 5]                               // checked
     if i < 4 { s += a[i] }                      // proven
     if i < 5 { s += a[i] }                      // checked
-    for j in size(0)..4 { s += a[j] }           // proven
+    for j in (0 as size)..4 { s += a[j] }           // proven
     return s
 }
 fn strings(s: string, i: size) -> u8 {
@@ -261,15 +261,15 @@ func TestBoundsErrors(t *testing.T) {
     let a = [1, 2, 3]
     let xs = List.filled(3, 0)
     print(f"{a[3]}")
-    for i in size(0)..5 { print(f"{a[i]}") }
+    for i in (0 as size)..5 { print(f"{a[i]}") }
     for i in 0..=xs.len() { print(f"{xs[i]}") }
     let s = a[1..5]
     let mut j: size = 0
     if j >= xs.len() { print(f"{xs[j]}") }
     if j > 3 { print(f"{a[j]}") }
-    for i in size(0)..5 { if i < 3 { print(f"{a[i]}") } }
+    for i in (0 as size)..5 { if i < 3 { print(f"{a[i]}") } }
     for i in 0..=xs.len() { print(f"{xs.get(i) or 0}") }
-    for i in size(0)..5 {
+    for i in (0 as size)..5 {
         if i == 4 { break }
         print(f"{a[i]}")
     }

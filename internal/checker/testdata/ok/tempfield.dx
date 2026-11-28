@@ -141,7 +141,7 @@ fn main() {
     let mut count: size = 0
     for t in outer(4).tags { count += t.len() }
     // Read and not kept: the temporary is dropped whole.
-    let q = make(5).body.len() + size(make(1).status)
+    let q = make(5).body.len() + make(1).status as size
     print(f"{body} {n} {xs[0]} {o.name} {o.tags[0]} {p} {count} {q}")
     let log = ref mut List[string]()
     let r = of_guard(log.copy())

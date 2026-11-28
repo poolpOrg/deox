@@ -90,7 +90,7 @@ pub fn check(n: size, r: size, p: size, len: size, max_memory: size) -> Result[(
     if p == 0 || r > 0x3FFF_FFFF || p > 0x3FFF_FFFF || r * p >= 0x4000_0000 { return Err(Parallelism(r: r, p: p)) }
     if n < 2 || n & (n - 1) != 0 { return Err(Cost(n: n, r: r)) }
     // N must fit the 16 r bytes the index is read from.
-    if r < 4 && n >= size(1) << (16 * r) { return Err(Cost(n: n, r: r)) }
+    if r < 4 && n >= 1 as size << (16 * r) { return Err(Cost(n: n, r: r)) }
     if len == 0 || len > 32 * 0xFFFF_FFFF { return Err(OutputLength(got: len)) }
     let needed = memory(n, r, p)
     if needed > max_memory { return Err(Memory(needed: needed, max: max_memory)) }
@@ -407,20 +407,20 @@ fn block_mix(m: mut List[u32], a: size, b: size, with: bool, dst: size, r: size)
     let mut x = [16]u32{}
     let last = 16 * (2 * r - 1)
     if with {
-        for k in 0..size(16) { x[k] = m[a + last + k] ^ m[b + last + k] }
+        for k in 0..16 as size { x[k] = m[a + last + k] ^ m[b + last + k] }
     } else {
-        for k in 0..size(16) { x[k] = m[a + last + k] }
+        for k in 0..16 as size { x[k] = m[a + last + k] }
     }
     for i in 0..2 * r {
         let at = 16 * i
         if with {
-            for k in 0..size(16) { x[k] = x[k] ^ m[a + at + k] ^ m[b + at + k] }
+            for k in 0..16 as size { x[k] = x[k] ^ m[a + at + k] ^ m[b + at + k] }
         } else {
-            for k in 0..size(16) { x[k] = x[k] ^ m[a + at + k] }
+            for k in 0..16 as size { x[k] = x[k] ^ m[a + at + k] }
         }
         salsa(&x)
         let to = dst + 16 * (if i % 2 == 0 { i / 2 } else { r + i / 2 })
-        for k in 0..size(16) { m[to + k] = x[k] }
+        for k in 0..16 as size { m[to + k] = x[k] }
     }
     subtle.wipe(&x)
 }
@@ -439,7 +439,7 @@ fn ro_mix(m: mut List[u32], x: size, y: size, n: size, r: size) -> size {
     let mut to = y
     for _ in 0..n {
         // Integerify: the first word of the last sixteen, modulo N.
-        let j = size(m[from + w - 16]) & (n - 1)
+        let j = m[from + w - 16] as size & (n - 1)
         block_mix(&m, from, j * w, true, to, r)
         let t = from
         from = to
@@ -467,7 +467,7 @@ pub fn derive_within(password: string, salt: string, n: size, r: size, p: size, 
     let b = pbkdf2.derive(sha256.hash, password, salt, 1, 128 * r * p) or panic("scrypt: a PBKDF2 output in range")
     // The memory, allocated once: V, the block being mixed and a
     // scratch block.
-    let mut m = List.filled((n + 2) * w, u32(0))
+    let mut m = List.filled((n + 2) * w, 0 as u32)
     let x = n * w
     let y = x + w
     let mut mixed = strbuf()
@@ -475,7 +475,7 @@ pub fn derive_within(password: string, salt: string, n: size, r: size, p: size, 
         let at = 128 * r * i
         for k in 0..w {
             let j = at + 4 * k
-            m[x + k] = u32(b[j]) | (u32(b[j + 1]) << 8) | (u32(b[j + 2]) << 16) | (u32(b[j + 3]) << 24)
+            m[x + k] = b[j] as u32 | (b[j + 1] as u32 << 8) | (b[j + 2] as u32 << 16) | (b[j + 3] as u32 << 24)
         }
         let out = ro_mix(&m, x, y, n, r)
         for k in 0..w {

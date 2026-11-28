@@ -121,7 +121,7 @@ The hint the checker prints today already tells users to write
 
 - **Integers.** `x ** n` with `x` of an integer type and `n` a `u64`:
   repeated multiplication, which traps on overflow as `*` does (§4.3).
-  A signed exponent is converted, `x ** u64(n)`, and the conversion
+  A signed exponent is converted, `x ** n as u64`, and the conversion
   traps on a negative one (§4.4). The named forms are on the type, as
   for the other arithmetic: `i64.pow(x, n)`, `i64.checked_pow`,
   `wrapping_pow` and `saturating_pow`; `math.ipow` becomes a call of

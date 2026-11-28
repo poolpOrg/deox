@@ -93,7 +93,7 @@ fn push_header(sb: mut strbuf, h: Header, level: int) -> Result[(), Error] {
     sb.push_byte(if level == 9 { 2 } else if level == 1 { 4 } else { 0 })
     sb.push_byte(h.os)
     if h.extra.len() > 0 {
-        binary.push_u16_le(&sb, u16(h.extra.len()))
+        binary.push_u16_le(&sb, h.extra.len() as u16)
         sb.push(h.extra)
     }
     if h.name.len() > 0 {
@@ -130,7 +130,7 @@ fn parse_header(data: string) -> Result[Option[(Header, size)], Error] {
     let mut at: size = 10
     if flags & flag_extra != 0 {
         if at + 2 > n { return Ok(None) }
-        let len = size(binary.u16_le(data, at))
+        let len = binary.u16_le(data, at) as size
         if at + 2 + len > n { return Ok(None) }
         h.extra = data[at + 2..at + 2 + len].copy()
         at += 2 + len

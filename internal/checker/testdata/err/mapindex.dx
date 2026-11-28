@@ -16,7 +16,7 @@ fn main() {
         m.insert(2, List[int]())  // ERROR "this closure uses m, which the call holds by mut"
     })
     m.upsert(1, List[int](), fn(v) {
-        v.push(int(m.len()))  // ERROR "this closure uses m, which the call holds by mut"
+        v.push(m.len() as int)  // ERROR "this closure uses m, which the call holds by mut"
     })
     discard m.update(1, fn(v) { v.push(1) })
 

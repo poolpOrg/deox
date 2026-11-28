@@ -225,7 +225,7 @@ fn main() {
     if args.len() < 3 { fail("usage: see the head of archive.dx") }
     let mode = args[1].copy()
     if mode == "unpack" && args.len() >= 5 {
-        let cap: size = if args.len() > 5 { size(strings.parse_int(args[5]) or 0) } else { 8 << 30 }
+        let cap: size = if args.len() > 5 { (strings.parse_int(args[5]) or 0) as size } else { 8 << 30 }
         let mut d = zstd.no_dict()
         if args.len() > 6 {
             d = match zstd.dict(os.read_file(args[6]) or fail("cannot read the dictionary")) {
@@ -280,7 +280,7 @@ fn main() {
         let mut r = tar.reader(os.open(args[2]) or fail("cannot open"))
         let mut o = tar.options()
         o.umask = 0
-        if args.len() > 4 { o.max_bytes = size(strings.parse_int(args[4]) or 0) }
+        if args.len() > 4 { o.max_bytes = (strings.parse_int(args[4]) or 0) as size }
         match tar.extract(&r, args[3], o) {
             Ok(rep) => {
                 print(f"{rep.entries} written, {rep.bytes} bytes")
@@ -301,7 +301,7 @@ fn main() {
         }
         let mut o = zip.options()
         o.umask = 0
-        if args.len() > 4 { o.max_bytes = size(strings.parse_int(args[4]) or 0) }
+        if args.len() > 4 { o.max_bytes = (strings.parse_int(args[4]) or 0) as size }
         match zip.extract(a, args[3], o) {
             Ok(rep) => {
                 print(f"{rep.entries} written, {rep.bytes} bytes")
