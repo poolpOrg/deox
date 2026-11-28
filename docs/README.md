@@ -52,7 +52,7 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [Units of measure](units.md): dimensions on numbers, checked and erased | [#11](https://github.com/poolpOrg/deox/issues/11) | 1, 2 | 3–6, unit parameters first |
 | [Operators with a scalar](operators.md): `v * k`, indexing and `**`, with no overloading | [#12](https://github.com/poolpOrg/deox/issues/12) | 1, 2 | 3–7, `index_mut` first |
 | [Portable SIMD](simd.md): vector types with lane-wise operators | [#13](https://github.com/poolpOrg/deox/issues/13) | 1–3 | 4–9, reductions and lane functions first |
-| [Declarative binary layout](layout.md): bit-field structs, wire formats, register blocks | [#14](https://github.com/poolpOrg/deox/issues/14) | 1, 2 | 3–6, bind's bit-fields first |
+| [Declarative binary layout](layout.md): bit-field structs, wire formats, register blocks | [#14](https://github.com/poolpOrg/deox/issues/14) | 1–3 | 4–6, `@wire` structs first |
 | [Checked effects](effects.md): `@noalloc`, `@nopanic`, `@noblock`, `@realtime` | [#15](https://github.com/poolpOrg/deox/issues/15) | 1, `@noblock` | 2–9, `@noalloc` first |
 | [Secret types](secrets.md): constant-time code held to its promise, secrets wiped | [#16](https://github.com/poolpOrg/deox/issues/16) | 1–4 | 5–8, `@ct_test` first |
 | [Structured concurrency](scopes.md): task scopes that join, cancel and borrow | [#17](https://github.com/poolpOrg/deox/issues/17) | 1, `std/task` | 2–7, the static checks first |

@@ -355,6 +355,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: halfWant,
 		},
 		{
+			file:    "floatbits.dx",
+			wantOut: "13835058055282163712 4607182418800017408 3217031168 0\n-2 -1.5\n-123.25\n9223372036854775808 3217031168 1\n",
+		},
+		{
 			file:    "operators.dx",
 			wantOut: "2 -1 0 -2 3\n-1 -6 0\n1000 1999 998001 15511210043330985984000000\ndrop balance\ndrop deposit\n123 1.5\n200 255 255\nscalars\n2 4 2 4 0.5 1\n  k\n  v\n  v\n  k\n  v\n  k\n3 6 0.5\n3 6\n2997 2997 5994\nindexing\n  i\n  j\n15.5 3 8\n  r\n2 3 6 2\ngrace 3 true\n  k\n  i\n  j\n2 2.5 103 6.5 8.5\n2 8 1\n2 9\nend\ndrop y\ndrop x\n",
 		},
@@ -1500,6 +1504,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/unitparams.dx", must: true},
 		{file: "../checker/testdata/ok/simd.dx", must: true},
 		{file: "../checker/testdata/ok/half.dx", must: true},
+		{file: "../checker/testdata/ok/floatbits.dx", must: true},
 		{file: "../checker/testdata/ok/evalorder2.dx", must: true},
 		{file: "../checker/testdata/ok/mathsame.dx", must: true},
 		{file: "../checker/testdata/ok/evalsame.dx", must: true},

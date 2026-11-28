@@ -15,13 +15,13 @@ import (
 var layoutMark = regexp.MustCompile(`deox-(layout|packed)-(\d+)`)
 
 // What clang's -fdump-record-layouts prints: a record's header line,
-// a field's line (a bit-field's offset is bit:lo-hi), and the closing
+// a field's line (a bit-field's is byte:lo-hi, or byte:- for one of
+// width zero), and the closing
 // sizes.
 var (
 	recordHeader = regexp.MustCompile(`^\s*0 \| (?:struct |union )?(\S+)$`)
-	recordField  = regexp.MustCompile(`^\s*\d+(?::\d+-\d+)? \|( +)\S`)
+	recordField  = regexp.MustCompile(`^\s*(\d+)(?::(-|(\d+)-(\d+)))? \|( +)\S`)
 	recordSize   = regexp.MustCompile(`\[sizeof=(\d+),(?: dsize=\d+,)? align=(\d+)`)
-	recordOffset = regexp.MustCompile(`^\s*(\d+) \|`)
 )
 
 // readLayouts asks clang for the layout of every struct that is bound
@@ -69,10 +69,10 @@ func (b *binder) readLayouts(clang string) {
 		byName[r.name] = r
 	}
 	var cur *record
-	var offsets []int64
+	var places []place
 	for _, line := range strings.Split(string(out), "\n") {
 		if m := recordHeader.FindStringSubmatch(line); m != nil && cur == nil {
-			cur, offsets = byName[m[1]], nil
+			cur, places = byName[m[1]], nil
 			continue
 		}
 		if cur == nil {
@@ -80,21 +80,31 @@ func (b *binder) readLayouts(clang string) {
 		}
 		if m := recordSize.FindStringSubmatch(line); m != nil {
 			size, _ := strconv.ParseInt(m[1], 10, 64)
-			if len(offsets) == len(cur.fields) {
-				cur.size, cur.offsets, cur.known = size, offsets, true
+			align, _ := strconv.ParseInt(m[2], 10, 64)
+			if len(places) == len(cur.fields) {
+				cur.size, cur.align, cur.places, cur.known = size, align, places, true
+				cur.offsets = nil
+				for _, p := range places {
+					cur.offsets = append(cur.offsets, p.off)
+				}
 			}
 			cur = nil
 			continue
 		}
 		// A field of the record itself is indented three spaces after
 		// the bar; a field of a nested struct, more.
-		if m := recordField.FindStringSubmatch(line); m != nil && len(m[1]) == 3 {
-			if om := recordOffset.FindStringSubmatch(line); om != nil {
-				off, _ := strconv.ParseInt(om[1], 10, 64)
-				offsets = append(offsets, off)
-			} else {
-				offsets = append(offsets, -1) // a bit-field: no byte offset
+		if m := recordField.FindStringSubmatch(line); m != nil && len(m[5]) == 3 {
+			p := place{}
+			p.off, _ = strconv.ParseInt(m[1], 10, 64)
+			switch {
+			case m[2] == "-":
+				p.bits, p.zero = true, true
+			case m[2] != "":
+				p.bits = true
+				p.lo, _ = strconv.Atoi(m[3])
+				p.hi, _ = strconv.Atoi(m[4])
 			}
+			places = append(places, p)
 		}
 	}
 }
@@ -129,6 +139,10 @@ func (b *binder) checkLayouts(clang string) {
 		spell := "struct " + r.name
 		if r.byName {
 			spell = r.name
+		}
+		if r.hasBits() {
+			r.why = r.packed + ", and has bit-fields, which a @packed struct does not hold"
+			continue
 		}
 		ok := len(r.fields) > 0
 		for _, f := range r.fields {
