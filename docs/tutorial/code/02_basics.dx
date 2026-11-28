@@ -5,8 +5,8 @@
 /// A doc comment documents what follows it: here, a package-level value.
 let greeting = "hello"
 
-/// A package-level mut is shared by every function of the package.
-mut calls = 0
+/// A package-level let mut is shared by every function of the package.
+let mut calls = 0
 
 fn add(a: int, b: int) -> int {
     return a + b
@@ -22,15 +22,15 @@ fn shout(text: string) {
 }
 
 fn main() {
-    let x = 40  // let: bound once
-    mut y = 1   // mut: may be assigned again
+    let x = 40     // let: bound once
+    let mut y = 1  // let mut: may be assigned again
     y = y + 1
     print(f"{greeting}: {add(x, y)}")
 
     let (q, r) = divmod(17, 5)
     print(f"17 = 5 * {q} + {r}")
 
-    mut size_word: string  // declared here, assigned on every path below
+    let mut size_word: string  // declared here, assigned on every path below
     if x > 10 {
         size_word = "big"
     } else {

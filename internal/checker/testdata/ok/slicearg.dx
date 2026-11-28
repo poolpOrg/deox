@@ -8,13 +8,13 @@ struct Stats {
 type Quad = [4]int
 
 fn total(xs: []int) -> int {
-    mut t = 0
+    let mut t = 0
     for x in xs { t += x }
     return t
 }
 
 fn bytes(xs: []u8) -> int {
-    mut t = 0
+    let mut t = 0
     for x in xs { t += int(x) }
     return t
 }
@@ -24,7 +24,7 @@ fn count[T](xs: []T) -> size {
 }
 
 fn longest(xs: []string) -> size {
-    mut best: size = 0
+    let mut best: size = 0
     for i in 0..xs.len() {
         if xs[i].len() > xs[best].len() { best = i }
     }
@@ -32,7 +32,7 @@ fn longest(xs: []string) -> size {
 }
 
 fn join(xs: []string, sep: string) -> string {
-    mut out = strbuf()
+    let mut out = strbuf()
     for i in 0..xs.len() {
         if i > 0 { out.push(sep) }
         out.push(xs[i])
@@ -49,7 +49,7 @@ fn make() -> [2]int {
 }
 
 fn words() -> List[string] {
-    mut l = List[string]()
+    let mut l = List[string]()
     l.push("made")
     l.push("fresh")
     return l
@@ -62,7 +62,7 @@ fn (s: Stats) sum() -> int {
 fn main() {
     // Places: a variable, a field, a list.
     let a: [3]int = [1, 2, 3]
-    mut l = List[int]()
+    let mut l = List[int]()
     l.push(4)
     l.push(5)
     let s = Stats{ samples: [1, 1, 1, 1], names: words() }

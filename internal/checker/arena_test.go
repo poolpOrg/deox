@@ -40,7 +40,7 @@ fn mixed(a: arena.Arena, b: arena.Arena) {
     discard a.make(Node{ value: 2, next: Some(x) })
 }
 fn main() {
-    mut a = arena.new()
+    let mut a = arena.new()
     let n = a.make(Node{ value: 1, next: None })
     let same = a.make(Node{ value: 2, next: Some(n) })
     discard global(same)

@@ -88,7 +88,7 @@ are spelled. Last updated: 2026-11-28.
   return break continue spawn select case chan defer errdefer unsafe
   extern own ref weak discard or true false nil`. Using one
   as a name is an error that says so. `var` is reserved too, so that a
-  `var x = ...` is told it is written `mut x = ...`.
+  `var x = ...` is told it is written `let mut x = ...`.
 - Contextual keywords: `with from in link borrow default where`, and
   the words that open a declaration, `type struct enum interface
   import`. Each is a keyword in the one place the grammar expects it,
@@ -148,7 +148,7 @@ import "net/http"
 import json "encoding/json"       // alias
 
 let limit = 10                    // immutable binding, inferred int
-mut count: size = 0               // mutable binding, explicit type
+let mut count: size = 0           // mutable binding, explicit type
 
 pub fn add(a: int, b: int) -> int {
     return a + b
@@ -161,12 +161,12 @@ fn log(msg: string) {             // no arrow: returns nothing, cannot fail
 pub type Port = u16               // distinct named type, not an alias
 ```
 
-A binding that changes is declared `mut`, one that does not `let`:
+A binding is declared with `let`, and one that changes with `let mut`:
 `mut` is the word for a place that changes in `ref mut T`, `weak mut
-T` and `*mut T` as well. The two are never written together, `let mut
-x` is an error that says which to keep.
+T` and `*mut T` as well. A bare `mut x = ...` is an error that says to
+write `let mut`, and `deox fix` writes it.
 
-Package-level `let` and `mut` are allowed and initialised in import order
+Package-level `let` and `let mut` are allowed and initialised in import order
 (SPEC §8). Every task can reach them: a `let` must be shareable, so not a
 `ref mut` nor anything that holds one, and a `mut` trivially copyable. Names share one namespace and an inner declaration hides an
 outer one, except where a type is written: there a name means the
@@ -232,7 +232,7 @@ special lexing.
 
 A parameter is borrowed, the default, unmarked; `mut`, lent to be
 changed, exclusively; or `own`, moved in. `mut` is the keyword of
-`mut x = ...`, `ref mut T` and `*mut T` as well, and means the same in
+`let mut x = ...`, `ref mut T` and `*mut T` as well, and means the same in
 each: this may change. After the colon of a parameter, or after `match`
 and the `=` of `if let` and `while let`, it is the mode; a type never
 starts with it. A mutable borrow is also visible at the call site. (The
@@ -469,7 +469,7 @@ struct's own package, the `pub` ones elsewhere.
 
 ```
 fn describe[T: fields[formattable]](v: T) -> string {
-    mut parts = List[string]()
+    let mut parts = List[string]()
     for f in fields[T] { parts.push(f"{f.name}: {f.get(v)}") }
     return strings.join(parts, ", ")
 }
@@ -795,7 +795,7 @@ fn count_words(path: string) -> Result[size, CountError] {
     defer f.close()
     let text = f.read_all()?
     if text.len() == 0 { return Err(Empty(path.copy())) }
-    mut n: size = 0
+    let mut n: size = 0
     for _ in strings.fields(text) { n += 1 }
     return Ok(n)
 }
@@ -814,7 +814,7 @@ fn main() -> Result[(), Error] {
         }
     }
 
-    mut total: size = 0
+    let mut total: size = 0
     for _ in 0..paths.len() {
         let (path, r) = <-results or break
         match r {
@@ -1112,7 +1112,7 @@ does not run: that is how a method gives back what the value wrapped
 
 ```
 pub fn (w: own Writer) into_inner() -> File {
-    mut last = w
+    let mut last = w
     last.flush()
     let Writer{ file, buf: _ } = last     // file moves out; drop() does not run
     return file
@@ -1178,7 +1178,7 @@ if let Text(s) = own msg {
     send(s)                               // s is owned
 }
 
-mut next = Some(first)
+let mut next = Some(first)
 while let Some(job) = own next {
     next = job.run()                      // run takes the job, returns what follows
 }

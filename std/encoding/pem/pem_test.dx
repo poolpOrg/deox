@@ -23,8 +23,8 @@ fn refused(text: string, want: string) {
 }
 
 fn noise(n: size) -> string {
-    mut sb = strbuf()
-    mut x: u32 = 7
+    let mut sb = strbuf()
+    let mut x: u32 = 7
     for _ in 0..n {
         x = u32.wrapping_add(u32.wrapping_mul(x, 1664525), 1013904223)
         sb.push_byte(u8.truncate(x >> 24))

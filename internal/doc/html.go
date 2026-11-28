@@ -188,7 +188,7 @@ func (s *site) page(p *Package) string {
 		for _, v := range vs {
 			kw := "let "
 			if title == "Variables" {
-				kw = "mut "
+				kw = "let mut "
 			}
 			anchor(&sb, "h3", v.Name, kw+v.Name)
 			s.declBlock(&sb, p, v.Decl, v.Doc)

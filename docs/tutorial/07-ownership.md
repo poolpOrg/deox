@@ -55,7 +55,7 @@ fn add_header(buf: mut strbuf, key: string, value: string) {
 }
 
 fn main() {
-    mut buf = strbuf()
+    let mut buf = strbuf()
     add_header(buf, "Host", "example.org")
     print(buf.into_string())
 }
@@ -75,7 +75,7 @@ of arguments.
 import "path"
 
 fn banner(text: string, width: size = 20, fill: string = "-") -> string {
-    mut sb = strbuf()
+    let mut sb = strbuf()
     sb.push(text)
     sb.push(" ")
     while sb.len() < width { sb.push(fill) }
@@ -83,7 +83,7 @@ fn banner(text: string, width: size = 20, fill: string = "-") -> string {
 }
 
 fn longest(first: string, rest: ..string) -> size {
-    mut best = first.len()
+    let mut best = first.len()
     for s in rest {
         if s.len() > best { best = s.len() }
     }
@@ -144,7 +144,7 @@ fn main() {
 ```
 
 ```text error
-code/07_assign.dx:4:9: cannot assign to total: it was declared with let; declare it with mut
+code/07_assign.dx:4:9: cannot assign to total: it was declared with let; declare it with let mut
 1 error(s)
 ```
 
@@ -157,7 +157,7 @@ and the value:
 
 ```dx fails=code/07_keep.dx
 fn longest(words: List[string]) -> string {
-    mut best = ""
+    let mut best = ""
     for w in words {
         if w.len() > best.len() {
             best = w
@@ -167,7 +167,7 @@ fn longest(words: List[string]) -> string {
 }
 
 fn main() {
-    mut words = List[string]()
+    let mut words = List[string]()
     words.push("borrow")
     words.push("own")
     print(longest(words))
@@ -209,7 +209,7 @@ move its storage and leave `n` pointing nowhere.
 
 ```dx fails=code/07_loop.dx
 fn main() {
-    mut names = List[string]()
+    let mut names = List[string]()
     names.push("ada")
     names.push("grace")
     for n in names {
@@ -240,7 +240,7 @@ fn append_all(dst: mut List[int], src: List[int]) {
 }
 
 fn main() {
-    mut xs = List[int]()
+    let mut xs = List[int]()
     xs.push(1)
     append_all(&xs, xs)
     print(f"{xs.len()}")
@@ -293,7 +293,7 @@ fn finish(c: own Conn) {
 
 // A result that is a borrow says so; it borrows from the one parameter.
 fn longest(words: List[string]) -> borrow string {
-    mut best: size = 0
+    let mut best: size = 0
     for i in 0..words.len() {
         if words[i].len() > words[best].len() { best = i }
     }
@@ -301,7 +301,7 @@ fn longest(words: List[string]) -> borrow string {
 }
 
 fn main() {
-    mut c = Conn{ name: "db", sent: 0 }
+    let mut c = Conn{ name: "db", sent: 0 }
     send(&c, "hello")
     print(label(c))
 
@@ -309,7 +309,7 @@ fn main() {
     finish(c)             // c is gone
     print(label(spare))   // spare is not
 
-    mut words = List[string]()
+    let mut words = List[string]()
     words.push("borrow")
     words.push("own")
     {

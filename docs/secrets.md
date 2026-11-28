@@ -119,13 +119,13 @@ Today's code in `std/crypto/poly1305` already has the shape. With
 
 ```
 // h is below 2^130 and may still be 2^130 - 5 or more.
-mut g0 = u64.wrapping_add(h0, 5)
+let mut g0 = u64.wrapping_add(h0, 5)
 c = g0 >> 44
 g0 = g0 & mask44
-mut g1 = u64.wrapping_add(h1, c)
+let mut g1 = u64.wrapping_add(h1, c)
 c = g1 >> 44
 g1 = g1 & mask44
-mut g2 = u64.wrapping_sub(u64.wrapping_add(h2, c), 1 << 42)
+let mut g2 = u64.wrapping_sub(u64.wrapping_add(h2, c), 1 << 42)
 // All ones when g is not negative, zero when it is.
 let keep_g = u64.wrapping_sub(g2 >> 63, 1)
 h0 = subtle.select(keep_g, g0, h0)

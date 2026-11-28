@@ -50,15 +50,15 @@ struct Authority {
 fn authority() -> Result[Authority, Error] {
     let (seed, _) = ed25519.generate()
     let root_key = ed25519_key(seed)?
-    mut root_t = ca_template("Test Root", 3650)
+    let mut root_t = ca_template("Test Root", 3650)
     root_t.subject.insert(0, attribute("O", "Deox Test"))
     let root = self_signed(root_t, root_key)?
     let mid_key = ecdsa.generate(ecdsa.Curve.P384)?.pkey()
-    mut mid_t = ca_template("Test Intermediate", 365)
+    let mut mid_t = ca_template("Test Intermediate", 365)
     mid_t.path_length = 0
     let mid = sign(mid_t, mid_key.public_key()?, root, root_key)?
     let leaf_key = ecdsa.generate(ecdsa.Curve.P256)?.pkey()
-    mut leaf_t = server_template("www.example.test", 30)
+    let mut leaf_t = server_template("www.example.test", 30)
     leaf_t.dns_names.push("*.wild.example.test")
     leaf_t.ip_addresses.push("192.0.2.7")
     leaf_t.ip_addresses.push("2001:db8::1")
@@ -67,9 +67,9 @@ fn authority() -> Result[Authority, Error] {
 }
 
 fn options(a: Authority, name: string) -> VerifyOptions {
-    mut roots = pool()
+    let mut roots = pool()
     roots.add(a.root)
-    mut o = verify_options(roots, name)
+    let mut o = verify_options(roots, name)
     o.intermediates.push(parse(a.mid.der()) or panic("the intermediate"))
     return o
 }
@@ -156,14 +156,14 @@ fn options(a: Authority, name: string) -> VerifyOptions {
     assert(a.leaf.matches("www.example.test") && a.leaf.matches("x.wild.example.test"), "matches")
     assert(!a.leaf.matches("example.test") && !a.leaf.matches("a.b.wild.example.test") && !a.leaf.matches("wild.example.test"), "a wildcard is one label")
     // The authorities verify too, as what they are.
-    mut o = options(a, "")
+    let mut o = options(a, "")
     o.usage = Any
     assert(outcome(a.mid.verify(o)) == "ok" && outcome(a.root.verify(o)) == "ok", "the authorities")
     // A certificate of the pool ends the chain, root or not.
-    mut pinned = pool()
+    let mut pinned = pool()
     pinned.add(a.mid)
     assert(outcome(a.leaf.verify(verify_options(pinned, "www.example.test"))) == "ok", "the intermediate as the anchor")
-    mut leaf_only = pool()
+    let mut leaf_only = pool()
     assert(leaf_only.add_pem(a.leaf.pem())? == 1, "one certificate added")
     assert(outcome(a.leaf.verify(verify_options(leaf_only, "www.example.test"))) == "ok", "the certificate itself, pinned")
     return Ok
@@ -182,36 +182,36 @@ fn options(a: Authority, name: string) -> VerifyOptions {
         assert(outcome(a.leaf.verify(options(a, name))) == "name mismatch", f"{name}: {outcome(a.leaf.verify(options(a, name)))}")
     }
     // The time: a year before and ten years after.
-    mut early = options(a, "www.example.test")
+    let mut early = options(a, "www.example.test")
     early.at = time.unix() - 365 * 86400
     assert(outcome(a.leaf.verify(early)) == "not yet valid", outcome(a.leaf.verify(early)))
-    mut late = options(a, "www.example.test")
+    let mut late = options(a, "www.example.test")
     late.at = time.unix() + 31 * 86400
     assert(outcome(a.leaf.verify(late)) == "expired", outcome(a.leaf.verify(late)))
     // The issuer: no intermediate, another root, no root at all.
-    mut roots = pool()
+    let mut roots = pool()
     roots.add(a.root)
     assert(outcome(a.leaf.verify(verify_options(roots, "www.example.test"))) == "unknown issuer", "without the intermediate")
     let b = authority()?
-    mut other = options(b, "www.example.test")
+    let mut other = options(b, "www.example.test")
     other.intermediates.push(parse(a.mid.der())?)
     assert(outcome(a.leaf.verify(other)) == "unknown issuer", outcome(a.leaf.verify(other)))
     assert(outcome(a.leaf.verify(verify_options(pool(), "www.example.test"))) == "unknown issuer", "an empty pool")
     assert(outcome(a.root.verify(verify_options(pool(), ""))) == "unknown issuer", "a self-signed certificate nobody trusts")
     // The usage: a server's certificate is not a client's, and the
     // intermediate may not have an authority below it.
-    mut client = options(a, "")
+    let mut client = options(a, "")
     client.usage = ClientAuth
     assert(outcome(a.leaf.verify(client)) == "wrong usage", outcome(a.leaf.verify(client)))
     let sub_key = ecdsa.generate(ecdsa.Curve.P256)?.pkey()
     let sub = sign(ca_template("Too Deep", 30), sub_key.public_key()?, a.mid, a.mid_key)?
     let deep = sign(server_template("deep.example.test", 30), a.leaf_key.public_key()?, sub, sub_key)?
-    mut long = options(a, "deep.example.test")
+    let mut long = options(a, "deep.example.test")
     long.intermediates.push(parse(sub.der())?)
     assert(outcome(deep.verify(long)) == "wrong usage", outcome(deep.verify(long)))
     // The signature: one bit of it flipped.
     let der = a.leaf.der()
-    mut forged = strbuf()
+    let mut forged = strbuf()
     forged.push(der[0..der.len() - 1])
     forged.push_byte(der[der.len() - 1] ^ 1)
     let bad = parse(forged.into_string())?
@@ -227,7 +227,7 @@ fn options(a: Authority, name: string) -> VerifyOptions {
 @test fn requests() -> Result[(), Error] {
     let a = authority()?
     let key = rsa.generate(2048)?
-    mut t = server_template("csr.example.test", 0)
+    let mut t = server_template("csr.example.test", 0)
     t.subject.insert(0, attribute("O", "Requester"))
     t.email_addresses.push("admin@example.test")
     t.uris.push("https://example.test/id")
@@ -241,18 +241,18 @@ fn options(a: Authority, name: string) -> VerifyOptions {
     assert(again.der() == req.der() && strings.starts_with(req.pem(), "-----BEGIN CERTIFICATE REQUEST-----\n"), "PEM and back")
     // The authority signs it: the names are the request's, the rest
     // the signer's.
-    mut grant = template("ignored", 7)
+    let mut grant = template("ignored", 7)
     grant.ext_key_usage.push("clientAuth")
     grant.serial = "\x01\x02\x03"
     let cert = sign_request(again, grant, a.mid, a.mid_key)?
     assert(cert.subject == req.subject && join(cert.dns_names) == "csr.example.test" && join(cert.uris) == "https://example.test/id", cert.subject)
     assert(cert.serial == "010203" && join(cert.ext_key_usage) == "clientAuth" && cert.public_key_der() == req.public_key_der(), cert.serial)
-    mut o = options(a, "")
+    let mut o = options(a, "")
     o.usage = ClientAuth
     assert(outcome(cert.verify(o)) == "ok", outcome(cert.verify(o)))
     // A request whose signature does not hold is refused when read.
     let der = req.der()
-    mut forged = strbuf()
+    let mut forged = strbuf()
     forged.push(der[0..der.len() - 1])
     forged.push_byte(der[der.len() - 1] ^ 1)
     match parse_request(forged.into_string()) {
@@ -293,7 +293,7 @@ fn options(a: Authority, name: string) -> VerifyOptions {
         Err(e) => assert(e.message() == "x509: not a PEM certificate: no CERTIFICATE block", e.message())
     }
     // What cannot go into a certificate.
-    mut t = server_template("x.example.test", 1)
+    let mut t = server_template("x.example.test", 1)
     t.key_usage.push("worldDomination")
     assert(outcome_of(self_signed(t, a.leaf_key)) == "input: worldDomination is not a key usage", outcome_of(self_signed(t, a.leaf_key)))
     t = server_template("x.example.test", 1)
@@ -381,12 +381,12 @@ fn outcome_of(r: Result[Certificate, Error]) -> string {
     }
     let roots = parse_pem_all(text)?
     assert(roots.len() > 10, f"{roots.len()} roots")
-    mut checked = 0
+    let mut checked = 0
     for r in roots {
         assert(r.subject.len() > 0 && r.serial.len() > 0 && r.not_after.unix() > r.not_before.unix(), r.subject)
         assert(r.fingerprint().len() == 32 && r.public_key_der().len() > 32, r.subject)
         if r.subject == r.issuer && r.is_ca && checked < 5 {
-            mut o = verify_options(system_roots(), "")
+            let mut o = verify_options(system_roots(), "")
             o.usage = Any
             // Roots that have expired stay in bundles for a while.
             let got = outcome(r.verify(o))

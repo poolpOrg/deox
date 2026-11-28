@@ -22,7 +22,7 @@ fn bump(n: mut int) { n += 1 }
 
 fn main() {
     var a = 1
-    let mut b = 2
+    mut b = 2
     let c = 3
     c = 4
     a += b + c
@@ -38,9 +38,9 @@ fn main() {
 fn bump(n: mut int) { n += 1 }
 
 fn main() {
-    mut a = 1
-    mut b = 2
-    mut c = 3
+    let mut a = 1
+    let mut b = 2
+    let mut c = 3
     c = 4
     a += b + c
     bump(&c)
@@ -51,9 +51,9 @@ fn main() {
 }
 `
 	const notes = `main.dx:2: Remove the unused import "math"
-main.dx:7: Write mut for var
-main.dx:8: Write mut for let mut
-main.dx:9: Declare c with mut
+main.dx:7: Write let mut for var
+main.dx:8: Write let mut for mut
+main.dx:9: Declare c with let mut
 main.dx:12: Pass it as a mutable borrow: add &
 main.dx:13: Write List[int]()
 main.dx:14: Spawn the closure: remove the ()
@@ -145,7 +145,7 @@ func TestEmbed(t *testing.T) {
 		}
 	}
 	write("data/blob.bin", "\x00\x01\xff\\x41\"{")
-	write("main.dx", "@embed(\"data/blob.bin\")\nlet blob: string\n\nfn main() {\n    mut sb = strbuf()\n    for i in 0..blob.len() {\n        sb.push(f\"{blob[i]} \")\n    }\n    print(sb.into_string())\n}\n")
+	write("main.dx", "@embed(\"data/blob.bin\")\nlet blob: string\n\nfn main() {\n    let mut sb = strbuf()\n    for i in 0..blob.len() {\n        sb.push(f\"{blob[i]} \")\n    }\n    print(sb.into_string())\n}\n")
 	const want = "0 1 255 92 120 52 49 34 123 \n"
 	backends := []string{"-backend=c"}
 	if _, err := exec.LookPath("clang"); err == nil {
@@ -236,7 +236,7 @@ func TestFieldsLoops(t *testing.T) {
 }
 
 pub fn count[T: fields[formattable]]() -> size {
-    mut n: size = 0
+    let mut n: size = 0
     for f in fields[T] { n += 1 }
     return n
 }
@@ -249,7 +249,7 @@ pub fn square() -> Shape { return Shape{ name: "square", sides: 4 } }
 import "example.com/m/shape"
 
 fn describe[T: fields[formattable]](v: T) -> string {
-    mut parts = List[string]()
+    let mut parts = List[string]()
     for f in fields[T] {
         parts.push(f"{f.name}: {f.get(v)}")
     }
@@ -264,7 +264,7 @@ fn differs[T: fields[equatable]](a: T, b: T) -> Option[string] {
 }
 
 fn until_stop[T: fields[formattable]](v: T) -> string {
-    mut out = ""
+    let mut out = ""
     for f in fields[T] {
         if f.index == 1 { continue }
         if f.name == "stop" { break }
@@ -391,7 +391,7 @@ struct Place {
 }
 
 fn size_of_field[T: fields[int | string]](v: T) -> int {
-    mut n = 0
+    let mut n = 0
     for f in fields[T] {
         n += match type f.type {
             int    => f.get(v)
@@ -404,7 +404,7 @@ fn size_of_field[T: fields[int | string]](v: T) -> int {
 struct Pair { a: int, b: string }
 
 fn main() {
-    mut out = strbuf()
+    let mut out = strbuf()
     encode(Place{ name: "home", at: Point{ x: 1.5, y: -2.0 }, visits: 3, open: true }, &out)
     print(out.into_string())
     print(f"{size_of_field(Pair{ a: 40, b: "ab" })}")

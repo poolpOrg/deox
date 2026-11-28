@@ -57,7 +57,7 @@ cannot observe the target's byte order or pointer width, since those
 are reached only through `unsafe` and `ffi`, which a pure function does
 not use. And the checker already knows each ingredient of purity:
 where `unsafe` is, which calls are foreign, what spawns, what reads a
-package-level `mut`. Nothing has to be marked.
+package-level `let mut`. Nothing has to be marked.
 
 ## What exists today
 
@@ -94,9 +94,9 @@ The program asks with a declaration:
 // The CRC-32 table for the reflected polynomial 0xEDB88320: entry n is
 // the CRC of the single byte n.
 fn crc32_table() -> [256]u32 {
-    mut table = [256]u32{}
+    let mut table = [256]u32{}
     for n in 0..size(256) {
-        mut c = u32(n)
+        let mut c = u32(n)
         for _ in 0..8 { c = if c & 1 == 1 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 } }
         table[n] = c
     }
@@ -136,7 +136,7 @@ given and destructors that run:
   defines (`print`, `os`, `net`, `time`'s clock);
 - calls a foreign function, or contains an `unsafe` block;
 - starts a task, or makes, sends on or receives from a channel;
-- reads or assigns a package-level `mut`, or reads a package-level
+- reads or assigns a package-level `let mut`, or reads a package-level
   `let` that is not itself a constant;
 - reads process state: the hash key (`hash.of`, SPEC §8.2), randomness,
   the environment, the arguments;

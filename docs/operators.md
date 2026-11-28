@@ -184,7 +184,7 @@ pub fn (m: mut Matrix) index_mut(i: size, j: size) -> borrow mut f64 {
 }
 
 fn trace(m: Matrix) -> f64 {
-    mut t = 0.0
+    let mut t = 0.0
     for i in 0..m.rows { t += m[i, i] }
     return t
 }
@@ -239,7 +239,7 @@ gives a user type one: `T.zero()` is written where `0` would be.
 
 ```
 fn horner[T: ring](coeffs: []T, x: T) -> T {
-    mut acc = T.zero()
+    let mut acc = T.zero()
     for c in coeffs { acc = acc * x + c }
     return acc
 }

@@ -26,7 +26,7 @@ fn pick(mode: string) -> int {
 
 fn main() {
     let args = os.args()
-    mut mode = "plain"
+    let mut mode = "plain"
     if args.len() > 1 {
         mode = args[1].copy()
     }

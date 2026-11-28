@@ -46,7 +46,7 @@ fn main() {
     let e = Cat{ name: "tam" }
     let o: Option[Named] = Some(e)
     print(e.name)                        // ERROR "e was moved"
-    mut f = Cat{ name: "tum" }
+    let mut f = Cat{ name: "tum" }
     twice(&f)                            // ERROR "cannot pass &f of type Cat as mut Counter"
     let g = Cat{ name: "tem" }
     let xs: [1]Named = [g]
@@ -58,11 +58,11 @@ fn main() {
     let i = Cat{ name: "tom" }
     let t: (Named, int) = (i, 1)
     print(i.name)                        // ERROR "i was moved"
-    mut v: Named = Cat{ name: "tem" }
+    let mut v: Named = Cat{ name: "tem" }
     let j = Cat{ name: "tim" }
     v = j
     print(j.name)                        // ERROR "j was moved"
-    mut cats = List[Cat]()
+    let mut cats = List[Cat]()
     cats.push(Cat{ name: "tum" })
     let k: Named = cats[0]               // ERROR "cannot use a borrowed Cat as the value of this let"
     let m: Named = if cats.len() > 1 { same(v) } else { Cat{ name: "new" } }  // ERROR "one branch yields a borrow and another a new value"

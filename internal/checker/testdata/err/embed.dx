@@ -10,7 +10,7 @@ let count: int                                   // ERROR "@embed makes a string
 let given: string = "x"                          // ERROR "@embed gives given its value, the contents of the file; write let given: string with no = ..."
 
 @embed("embed/words.txt")
-mut changing: string                             // ERROR "an embedded value is a let: the file's contents are fixed when the program is built"
+let mut changing: string                         // ERROR "an embedded value is a let: the file's contents are fixed when the program is built"
 
 @embed("../embed.dx")                            // ERROR "@embed names a file below the directory of embed.dx, with slashes and no ..: "
 let up: string

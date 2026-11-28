@@ -8,10 +8,10 @@ import "os"
 import "strings"
 
 @test fn directory_and_environment() -> Result[(), Error] {
-    mut args = List[string]()
+    let mut args = List[string]()
     args.push("/c")
     args.push("cd & echo %DEOX_TEST_VAR%")
-    mut c = command("cmd.exe", args)
+    let mut c = command("cmd.exe", args)
     c.dir = os.temp_dir()
     c.env.push("DEOX_TEST_VAR=forty-two")
     let out = c.run()?

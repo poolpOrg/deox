@@ -3,7 +3,7 @@ fn add_header(buf: mut strbuf, key: string, value: string) {
 }
 
 fn main() {
-    mut buf = strbuf()
+    let mut buf = strbuf()
     add_header(buf, "Host", "example.org")
     print(buf.into_string())
 }

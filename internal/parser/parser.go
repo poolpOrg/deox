@@ -133,27 +133,23 @@ func declKind(t token.Token) token.Kind {
 	return t.Kind
 }
 
-// binding reads the word that opens a binding, let or mut, and reports
-// whether the binding is mutable. var and let mut are refused with the
-// spelling that replaces them, and read as mut.
+// binding reads the words that open a binding, let or let mut, and
+// reports whether the binding is mutable. var and a bare mut are refused
+// with the spelling that replaces them, and read as let mut.
 func (p *Parser) binding() bool {
 	pos := p.tok.Pos
 	switch p.tok.Kind {
 	case token.VAR:
-		p.fixf(pos, "Write mut for var", pos.Offset, pos.Offset+len("var"), "mut", "a mutable binding is declared with mut, not var: mut x = ...")
+		p.fixf(pos, "Write let mut for var", pos.Offset, pos.Offset+len("var"), "let mut", "a mutable binding is declared with let mut, not var: let mut x = ...")
 		p.next()
 		return true
 	case token.MUT:
+		p.fixf(pos, "Write let mut for mut", pos.Offset, pos.Offset, "let ", "a mutable binding is declared with let mut: let mut x = ...")
 		p.next()
 		return true
 	}
 	p.next()
-	if p.is(token.MUT) {
-		p.fixf(pos, "Write mut for let mut", pos.Offset, p.tok.Pos.Offset, "", "a binding is let or mut, not both: write mut x = ... for one that changes")
-		p.next()
-		return true
-	}
-	return false
+	return p.got(token.MUT)
 }
 
 func (p *Parser) gotWord(w string) bool {

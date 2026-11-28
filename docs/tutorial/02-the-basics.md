@@ -11,8 +11,8 @@ written.
 /// A doc comment documents what follows it: here, a package-level value.
 let greeting = "hello"
 
-/// A package-level mut is shared by every function of the package.
-mut calls = 0
+/// A package-level let mut is shared by every function of the package.
+let mut calls = 0
 
 fn add(a: int, b: int) -> int {
     return a + b
@@ -28,15 +28,15 @@ fn shout(text: string) {
 }
 
 fn main() {
-    let x = 40  // let: bound once
-    mut y = 1   // mut: may be assigned again
+    let x = 40     // let: bound once
+    let mut y = 1  // let mut: may be assigned again
     y = y + 1
     print(f"{greeting}: {add(x, y)}")
 
     let (q, r) = divmod(17, 5)
     print(f"17 = 5 * {q} + {r}")
 
-    mut size_word: string  // declared here, assigned on every path below
+    let mut size_word: string  // declared here, assigned on every path below
     if x > 10 {
         size_word = "big"
     } else {
@@ -87,20 +87,20 @@ and any Unicode letter counts. Case means nothing to the compiler:
 reserved words are listed in [SYNTAX.md](../../SYNTAX.md) §2, and using
 one as a name is an error that says so.
 
-## let and mut
+## let and let mut
 
-`let` binds a name to a value once. `mut` binds a variable, which may
+`let` binds a name to a value once. `let mut` binds a variable, which may
 be assigned again. The type follows the name after a colon, or is
 inferred from the value.
 
 ```dx fragment
 let limit = 10           // an int, never reassigned
 let ratio: f64 = 0.5     // the type written out
-mut count = 0            // a variable
+let mut count = 0        // a variable
 count += 1
 ```
 
-A `let` always has a value. A `mut` may be declared with its type and
+A `let` always has a value. A `let mut` may be declared with its type and
 no value, as `size_word` is above, but every path must assign it before
 it is read, and the compiler checks that every path does.
 
@@ -129,13 +129,13 @@ code/02_redeclare.dx:3:9: total is already declared at 2:9; rename one of them
 1 error(s)
 ```
 
-Write `mut total = 10` and then `total += 1`, or give the second value
+Write `let mut total = 10` and then `total += 1`, or give the second value
 a name of its own.
 
-A `let` or `mut` outside any function is package-level, like `greeting`
+A `let` or `let mut` outside any function is package-level, like `greeting`
 and `calls` above, and every function of the package sees it. A
 package-level `let` is computed once, before `main` starts. A
-package-level `mut` holds only plain values such as numbers, since
+package-level `let mut` holds only plain values such as numbers, since
 every task of the program can reach it.
 
 ## Functions

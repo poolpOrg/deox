@@ -1,11 +1,11 @@
 fn sum(xs: []f64) -> f64 {
-    mut t = 0.0
+    let mut t = 0.0
     for x in xs { t += x }
     return t
 }
 
 fn bytes_of(xs: []u8) -> int {
-    mut t = 0
+    let mut t = 0
     for x in xs { t += int(x) }
     return t
 }

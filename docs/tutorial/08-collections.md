@@ -4,7 +4,7 @@
 import "strings"
 
 fn sum(xs: []int) -> int {
-    mut total = 0
+    let mut total = 0
     for x in xs { total += x }
     return total
 }
@@ -15,7 +15,7 @@ fn main() {
     print(f"{sum(primes[1..4])} {sum(primes)} {primes.len()}")
 
     // A List grows.
-    mut names = List[string]()
+    let mut names = List[string]()
     for n in ["grace", "ada", "edsger"] { names.push(n.copy()) }
     names.sort(fn(a, b) { return a < b })
     print(strings.join(names, ", "))
@@ -23,16 +23,16 @@ fn main() {
     print(f"{lengths[0]} {lengths.get(7) or 0} {names.contains("ada")}")
 
     // A Map is indexed by key; m[k] is a place once the key is there.
-    mut count = Map[string, int]()
+    let mut count = Map[string, int]()
     for w in strings.fields("the cat and the hat and the bat") {
         if count.contains(w) { count[w] += 1 } else { count[w] = 1 }
     }
-    mut words = count.keys()
+    let mut words = count.keys()
     words.sort(fn(a, b) { return a < b })
     for w in words { print(f"{w}: {count[w]}") }
     print(f"{count.get("dog") or 0} dogs")
 
-    mut seen = Set[int]()
+    let mut seen = Set[int]()
     for x in [3, 1, 3, 2, 1] { discard seen.insert(x) }
     print(f"{seen.len()} distinct")
 
@@ -40,7 +40,7 @@ fn main() {
     let s = "naïve café"
     print(f"{s.len()} bytes, {strings.rune_count(s)} runes, starts with {s[0..2]}")
     if s[0] == 'n' { print("s[0] is the byte 'n'") }
-    mut upper = strbuf()
+    let mut upper = strbuf()
     for r in strings.runes(s) { upper.push_rune(strings.rune_upper(r)) }
     print(upper.into_string())
 
@@ -117,7 +117,7 @@ fn zero(part: mut []int) {
 }
 
 fn main() {
-    mut w = Worker{ name: "ada", job: Some("compile"), log: List[string].with_capacity(8) }
+    let mut w = Worker{ name: "ada", job: Some("compile"), log: List[string].with_capacity(8) }
 
     // A field cannot be moved out of its struct; it is exchanged.
     let old = replace(&w.name, "grace")
@@ -125,15 +125,15 @@ fn main() {
     w.log.push(f"{old} left {job or "nothing"} to {w.name}")
     print(f"{w.log[0]}; job is none: {w.job == None}")
 
-    mut a = "left"
-    mut b = "right"
+    let mut a = "left"
+    let mut b = "right"
     swap(&a, &b)
     print(f"{a} {b}")
 
     // A view to write through: part of a list, passed with &.
-    mut xs = List.filled(6, 7)
+    let mut xs = List.filled(6, 7)
     zero(&xs[1..4])
-    mut text = strbuf.with_capacity(16)
+    let mut text = strbuf.with_capacity(16)
     for x in xs { text.push(f"{x}") }
     print(text.into_string())
 }

@@ -19,9 +19,9 @@ fn kind(e: Error) -> string {
 // RFC 8032 §7.1 to §7.3: the public key of each seed, the signature,
 // and that it verifies under its own variant and context only.
 @test fn rfc8032_vectors() -> Result[(), Error] {
-    mut plain = 0
-    mut ctx = 0
-    mut ph = 0
+    let mut plain = 0
+    let mut ctx = 0
+    let mut ph = 0
     for line in rfc_vectors {
         let f = strings.split(line, " ")
         let what = f"test vector {f[0]} ({f[1]})"
@@ -70,7 +70,7 @@ fn kind(e: Error) -> string {
         // A flipped bit anywhere is refused.
         assert(!verify(public, msg + "x", sig), "another message")
         for at in [size(0), 31, 32, 63] {
-            mut changed = strbuf()
+            let mut changed = strbuf()
             for i in 0..sig.len() { changed.push_byte(if i == at { sig[i] ^ 1 } else { sig[i] }) }
             assert(!verify(public, msg, changed.into_string()), f"bit flipped in byte {at}")
         }
@@ -85,11 +85,11 @@ fn kind(e: Error) -> string {
 // small order, and takes a key of mixed order exactly when the
 // equation without the cofactor holds.
 @test fn wycheproof_cases() {
-    mut valid = 0
-    mut invalid = 0
-    mut small_refused = 0
-    mut mixed_accepted = 0
-    mut mixed_refused = 0
+    let mut valid = 0
+    let mut invalid = 0
+    let mut small_refused = 0
+    let mut mixed_accepted = 0
+    let mut mixed_refused = 0
     for line in wycheproof {
         let f = strings.split(line, " ")
         let what = f"case {f[0]} ({f[2]})"
@@ -132,7 +132,7 @@ fn kind(e: Error) -> string {
 // 10  non-canonical A, reduced for the hash   refused: A is not canonical
 // 11  non-canonical A, hashed as given        refused: A is not canonical
 @test fn speccheck_verdicts() {
-    mut got = strbuf()
+    let mut got = strbuf()
     for line in speccheck {
         let f = strings.split(line, " ")
         got.push_byte(if verify(raw(f[1]), raw(f[0]), raw(f[2])) { 'V' } else { 'X' })

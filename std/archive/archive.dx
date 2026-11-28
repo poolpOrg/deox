@@ -77,12 +77,12 @@ fn starts(head: string, magic: string) -> bool {
 // as spaces.
 fn tar_block(head: string) -> bool {
     if head.len() < 512 { return false }
-    mut sum: u32 = 0
+    let mut sum: u32 = 0
     for i in 0..size(512) {
         sum += if i >= 148 && i < 156 { 32 } else { u32(head[i]) }
     }
-    mut want: u32 = 0
-    mut digits = 0
+    let mut want: u32 = 0
+    let mut digits = 0
     for i in 148..size(156) {
         let c = head[i]
         if c >= '0' && c <= '7' {
@@ -113,7 +113,7 @@ pub fn detect(head: string) -> Format {
     if n >= 13 && head[0] < 225 && head[4] <= 0x40 {
         // The size is unknown (all ones) or below 256 GiB, and the
         // dictionary is not absurd: what xz itself accepts as .lzma.
-        mut unknown = true
+        let mut unknown = true
         for i in 5..size(13) {
             if head[i] != 0xFF { unknown = false }
         }
@@ -142,10 +142,10 @@ pub fn check_name(name: string) -> Result[string, string] {
         if name[i] == 0 { return Err("a NUL byte in the name") }
         if name[i] == '\\' { return Err("a backslash in the name") }
     }
-    mut out = strbuf()
-    mut at: size = 0
+    let mut out = strbuf()
+    let mut at: size = 0
     while at <= name.len() {
-        mut end = at
+        let mut end = at
         while end < name.len() && name[end] != '/' { end += 1 }
         let part = name[at..end]
         if part == ".." { return Err("a .. element in the name") }

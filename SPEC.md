@@ -469,7 +469,7 @@ it lives the handle cannot be assigned, moved or passed by `&`, and
 neither can anything it is stored in.
 
 ```
-mut h = ref mut Noisy{ name: f"n{1}" }
+let mut h = ref mut Noisy{ name: f"n{1}" }
 let a = h.name
 h = other            // refused: a borrows h.name, and this drops the object
 ```
@@ -507,7 +507,7 @@ declaration to the end of its scope, like any borrow local:
 `let s = xs[0..2]` makes `xs` read-only while `s` lives, and so does a
 slice of a field (`b.items[..]` holds `b.items`), of another slice, of a
 borrowed result, or one joined from two branches. Unlike other borrow
-locals it may be declared with `mut` and assigned again, and then it
+locals it may be declared with `let mut` and assigned again, and then it
 holds **everything it was ever assigned**: after `s = ys[..]` both `xs`
 and `ys` are read-only until `s` goes out of scope, because which
 assignment ran last is not known where `s` is used next. Narrowing,
@@ -975,7 +975,7 @@ A plain value becomes an interface value wherever one is wanted and its
 type has the methods, and the place that wants it decides what happens
 to the value, as for any value. Where the interface value is kept, the
 value moves into a box that is dropped once, with the interface value:
-an `own` parameter, a `let` or `mut` of the interface type and an
+an `own` parameter, a `let` or `let mut` of the interface type and an
 assignment to one, a field, an element of a tuple, an array, a `List`
 or a `Map`, the payload of a variant (`Some(c)` for an
 `Option[Named]`), a `return`, the value of an `if` or a `match` whose
@@ -1912,7 +1912,7 @@ visibility, and import.
   object, and at package level it would be in every task's hands, with
   counts and an exclusivity flag that are not atomic: the compiler
   refuses it and says to put it behind a `sync.Mutex` or to make it a
-  local that is passed down. A package-level `mut` is unsynchronised
+  local that is passed down. A package-level `let mut` is unsynchronised
   state visible to every task, so it may only hold a trivially copyable
   type: a write by one task and a read by another are not ordered, and
   of a value wider than a machine word a reader may see half, which is
@@ -2948,7 +2948,7 @@ signatures and C-layout types at the boundary.
   aggregate by address, marks a borrowed one `noalias readonly`. Where
   an argument has no storage of the caller's own that stays unchanged,
   the result of a call, a value reached through a handle, a
-  package-level `mut` (which the callee may assign by name), a
+  package-level `let mut` (which the callee may assign by name), a
   temporary holds it for the call. In the C backend the pointer form
   is the function itself, and whatever reaches a function without
   seeing its declaration goes through a by-value entry that the C
@@ -3653,7 +3653,7 @@ string inside a struct, a tuple or an array is not a valid string.
 `let name = e` and `let name: T = e` bind a value that is never
 assigned again. A `let` has a value, always.
 
-`mut name = e` and `mut name: T = e` bind a variable. `mut name: T`,
+`let mut name = e` and `let mut name: T = e` bind a variable. `let mut name: T`,
 with the type and no value, declares a variable that is not yet
 assigned: every path from the declaration to a read of it must assign
 it first, as a branch of an `if` or every arm of a `match` may. Reading
@@ -3661,7 +3661,7 @@ it where some path has not is an error, at the read, that names the
 path. A variable that is moved from is unassigned again until it is
 assigned, under the same rule (§2.1).
 
-A package-level `let` or `mut` has a value written or is an `@embed`;
+A package-level `let` or `let mut` has a value written or is an `@embed`;
 the order in which those values are computed is §11.17.
 
 Implementation status: in, but the error for a read of a variable never
@@ -3774,7 +3774,7 @@ receiver mode: borrowed, `mut` or `own`. At a call `x.m(...)`:
 
 - a borrowed receiver borrows `x`, whatever `x` is;
 - a `mut` receiver needs `x` to be a place the caller may change: a
-  `mut` variable, a `mut` parameter, a field or an element of one, or
+  `let mut` variable, a `mut` parameter, a field or an element of one, or
   a temporary; the call writes no `&`. Through a `ref mut` handle it
   changes the object; through a `ref` it is refused;
 - an `own` receiver moves `x`, or copies it when it is trivial;
@@ -3957,7 +3957,7 @@ before `a` is. This is true on every exit: falling off the end,
 
 A `defer` or `errdefer` statement is run as it is written when the
 scope exits: its operands are read then, not when the `defer` is
-reached, so `mut x = 1; defer print(f"{x}"); x = 2` prints 2. This is
+reached, so `let mut x = 1; defer print(f"{x}"); x = 2` prints 2. This is
 where deox departs from Go. What a pending `defer` names is borrowed by
 it until it runs: such a variable may be assigned but not moved from.
 
@@ -4068,14 +4068,14 @@ through one of these edges:
 
 Safe code cannot race on owned data: a value is in one task at a time
 (§6.3). The one place two tasks reach the same memory without one of
-these edges is a package-level `mut` of a trivially copyable type
+these edges is a package-level `let mut` of a trivially copyable type
 (§8). Each machine word of it is read and written atomically, with no
 ordering, so a reader sees for each word some value that was written to
 it, and a value of several words may mix two writes; nothing is
 undefined, and a program that needs more uses a channel, a lock or an
 atomic.
 
-Implementation status: not yet. A package-level `mut` is an ordinary C
+Implementation status: not yet. A package-level `let mut` is an ordinary C
 global, and a race on it is undefined behaviour for the C compiler,
 which hoists a load out of a loop that waits on another task's store.
 

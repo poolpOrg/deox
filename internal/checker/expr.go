@@ -945,7 +945,7 @@ func (c *Checker) unary(e *ast.UnaryExpr, want types.Type) *operand {
 		}
 		if !x.place || !x.mutable {
 			if x.v != nil && !x.mutable {
-				c.fixf(e.At, c.mutFix(x.v), "cannot borrow %s mutably: it is immutable; declare it with mut", x.v.Name())
+				c.fixf(e.At, c.mutFix(x.v), "cannot borrow %s mutably: it is immutable; declare it with let mut", x.v.Name())
 			} else {
 				c.errorf(e.At, "& needs a mutable variable, field, or element")
 			}
@@ -3486,7 +3486,7 @@ func (c *Checker) checkReceiver(callee *operand, recv *types.Param) {
 			if x.v == nil && !x.borrowed {
 				return // a temporary may be mutated by its own methods
 			}
-			c.fixf(x.pos, c.mutFix(x.v), "cannot call %s on %s: the method takes its receiver by mut and %s is immutable; declare it with mut", mname, name, name)
+			c.fixf(x.pos, c.mutFix(x.v), "cannot call %s on %s: the method takes its receiver by mut and %s is immutable; declare it with let mut", mname, name, name)
 			return
 		}
 		if x.borrowed && !x.viaRef && !ownedRoot(x.v) {
@@ -3752,7 +3752,7 @@ func (c *Checker) mutSubject(e ast.Expr, subj *operand, st types.Type, form stri
 		return true
 	case !subj.place || !subj.mutable:
 		if subj.v != nil && subj.place && !subj.mutable {
-			c.fixf(pos, c.mutFix(subj.v), "%s changes %s in place, and %s is immutable; declare it with mut, or take it as a mut parameter", form, subj.v.Name(), subj.v.Name())
+			c.fixf(pos, c.mutFix(subj.v), "%s changes %s in place, and %s is immutable; declare it with let mut, or take it as a mut parameter", form, subj.v.Name(), subj.v.Name())
 		} else {
 			c.errorf(pos, "%s needs a place to change: a mutable variable, a field or an element of one; to take apart a value that is computed here, match it without mut and own what it binds", form)
 		}

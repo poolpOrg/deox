@@ -4,7 +4,7 @@ fn name(i: int) -> string {
 }
 
 fn main() {
-    mut kept = List[string]()
+    let mut kept = List[string]()
     for i in 0..4 {
         if i != 1 && name(i) == "nobody" { print("found") }
         kept.push(f"kept string {i}")

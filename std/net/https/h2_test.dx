@@ -69,7 +69,7 @@ fn get_into(c: own Client, target: own string, out: own chan string) {
 
     // A Config that names HTTP/1.1 alone keeps a client to it: a
     // connection per request, as before.
-    mut old = tls.config()
+    let mut old = tls.config()
     old.roots_file = dir + "/ca.pem"
     old.alpn.push("http/1.1")
     let h1 = client_with(old)?
@@ -78,13 +78,13 @@ fn get_into(c: own Client, target: own string, out: own chan string) {
 
     // A server that names HTTP/1.1 alone: the default client falls
     // back, and one that insists on HTTP/2 is refused in the handshake.
-    mut only1 = tls.server_config(dir + "/server.pem", dir + "/server.key")
+    let mut only1 = tls.server_config(dir + "/server.pem", dir + "/server.key")
     only1.alpn.push("http/1.1")
     let l1 = listen("127.0.0.1:0", only1)?
     let base1 = f"https://localhost:{port_of(l1.addr())}"
     spawn serve_counting(l1, site.copy(), sync.atomic(0))
     assert(strings.starts_with(c.get(base1 + "/")?.body, "HTTP/1.1 GET "), "the default client falls back to HTTP/1.1")
-    mut new = tls.config()
+    let mut new = tls.config()
     new.roots_file = dir + "/ca.pem"
     new.alpn.push("h2")
     let h2 = client_with(new)?

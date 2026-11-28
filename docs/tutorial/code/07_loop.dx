@@ -1,5 +1,5 @@
 fn main() {
-    mut names = List[string]()
+    let mut names = List[string]()
     names.push("ada")
     names.push("grace")
     for n in names {

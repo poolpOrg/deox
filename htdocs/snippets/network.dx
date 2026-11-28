@@ -26,7 +26,7 @@ fn job(ctx: own context.Context, name: own string, done: own chan string) {
 }
 
 fn main() {
-    mut jobs = List[string]()
+    let mut jobs = List[string]()
     jobs.push("a")
     jobs.push("b")
     run_all(jobs)

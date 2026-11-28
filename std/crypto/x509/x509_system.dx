@@ -22,7 +22,7 @@ pub fn template(common_name: string, days: int) -> Template {
 /// IP address: it is the common name and the subjectAltName, and the
 /// usages are a server's.
 pub fn server_template(name: string, days: int) -> Template {
-    mut t = template(name, days)
+    let mut t = template(name, days)
     match ip_bytes(name) {
         Some(_) => t.ip_addresses.push(name.copy())
         None    => t.dns_names.push(name.copy())
@@ -35,7 +35,7 @@ pub fn server_template(name: string, days: int) -> Template {
 /// A Template for a certificate authority: it may sign certificates
 /// and revocation lists, and nothing else.
 pub fn ca_template(common_name: string, days: int) -> Template {
-    mut t = template(common_name, days)
+    let mut t = template(common_name, days)
     t.is_ca = true
     t.key_usage.clear()
     t.key_usage.push("keyCertSign")
@@ -50,7 +50,7 @@ pub fn ca_template(common_name: string, days: int) -> Template {
 /// is the caller's to decide that the requester may have those names:
 /// nothing here checks it.
 pub fn sign_request(r: Request, t: Template, issuer: Certificate, issuer_key: pkey.Key) -> Result[Certificate, Error] {
-    mut names = template("", 0)
+    let mut names = template("", 0)
     for n in r.dns_names { names.dns_names.push(n.copy()) }
     for n in r.email_addresses { names.email_addresses.push(n.copy()) }
     for n in r.uris { names.uris.push(n.copy()) }

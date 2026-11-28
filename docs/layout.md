@@ -80,7 +80,7 @@ reflection's `@tag` needs them too, and whichever comes first adds them.
 }
 
 fn map_page(table: mut [512]Pte, i: size, phys: u64) {
-    mut e = Pte.from_bits(0)
+    let mut e = Pte.from_bits(0)
     e.present = true
     e.writable = true
     e.frame = phys >> 12      // traps unless it fits 40 bits

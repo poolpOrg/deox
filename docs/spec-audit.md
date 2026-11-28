@@ -153,7 +153,7 @@ code.
     choose. (SPEC §7.2)
 24. **`Set[[2]int]()` does not parse** ("expected '{', found ]"): a
     type argument that starts with `[` is not taken as a type in an
-    expression; `mut s: Set[[2]int] = Set()` is the way round it.
+    expression; `let mut s: Set[[2]int] = Set()` is the way round it.
 25. **An empty range pattern, `5..3`, is accepted** and never matches;
     `'\xff'` as a rune is U+FFFD rather than an error. (SYNTAX §2, §8)
 26. **Default values under the LLVM backend.** `string()` crashes when

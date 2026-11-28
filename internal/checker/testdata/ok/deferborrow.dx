@@ -15,7 +15,7 @@ struct M {
 }
 
 fn mk(k: int) -> ref mut M {
-    mut items = List[string]()
+    let mut items = List[string]()
     items.push(f"item-{k}-with-a-long-name")
     return ref mut M{ a: Noisy{ name: f"noisy-{k}-with-a-long-name" }, items: items, n: k }
 }

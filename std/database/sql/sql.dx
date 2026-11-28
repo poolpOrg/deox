@@ -8,7 +8,7 @@
 //   let db = sqlite.open("app.db")?
 //   db.exec("create table if not exists item (id integer primary key, name text, price text)", [])?
 //   db.exec("insert into item (name, price) values (?, ?)", [sql.text(name), sql.decimal(price)])?
-//   mut rows = db.query("select id, name from item where name like ?", [sql.text("a%")])?
+//   let mut rows = db.query("select id, name from item where name like ?", [sql.text("a%")])?
 //   while let Some(row) = rows.next()? {
 //       print(f"{row.int(0)?} {row.text(1)?}")
 //   }
@@ -289,7 +289,7 @@ fn bind_all(c: ref mut Cached, args: []Value) -> Result[(), Error] {
 fn bind_named(c: ref mut Cached, args: []Named) -> Result[(), Error] {
     c.stmt.reset()
     let want = c.stmt.param_count()
-    mut bound = List[bool].filled(want, false)
+    let mut bound = List[bool].filled(want, false)
     for i in 0..args.len() {
         let at = c.stmt.param_index(args[i].name) or return Err(error(Arguments, f"the statement has no parameter named {args[i].name}"))
         if at >= want || bound[at] { return Err(error(Arguments, f"the parameter {args[i].name} is given twice")) }
@@ -326,7 +326,7 @@ struct Names {
 
 fn rows_of(c: own ref mut Cached, ctx: own Option[context.Context]) -> Rows {
     c.busy = true
-    mut names = List[string]()
+    let mut names = List[string]()
     for i in 0..c.stmt.column_count() { names.push(c.stmt.column_name(i)) }
     return Rows{ stmt: c, names: ref Names{ list: names }, ctx: ctx, done: false }
 }
@@ -379,7 +379,7 @@ pub fn (c: Conn) query_named(query: string, args: []Named) -> Result[Rows, Error
 /// The first row of a query; an error of kind NoRows when it returns
 /// none.
 pub fn (c: Conn) query_row(query: string, args: []Value) -> Result[Row, Error] {
-    mut rows = c.query(query, args)?
+    let mut rows = c.query(query, args)?
     let row = rows.next()? or return Err(error(NoRows, "the query returned no row"))
     return Ok(row)
 }
@@ -478,21 +478,21 @@ pub fn (r: mut Rows) next() -> Result[Option[Row], Error] {
         r.done = true
         return Ok(None)
     }
-    mut values = List[Value]()
+    let mut values = List[Value]()
     for i in 0..r.names.list.len() { values.push(r.stmt.stmt.column(i)) }
     return Ok(Some(Row{ values: values, names: r.names.copy() }))
 }
 
 /// The names of the columns, in order.
 pub fn (r: Rows) columns() -> List[string] {
-    mut out = List[string]()
+    let mut out = List[string]()
     for i in 0..r.names.list.len() { out.push(r.names.list[i].copy()) }
     return out
 }
 
 /// Every row that is left.
 pub fn (r: mut Rows) collect() -> Result[List[Row], Error] {
-    mut out = List[Row]()
+    let mut out = List[Row]()
     while let Some(row) = r.next()? { out.push(row) }
     return Ok(out)
 }
@@ -744,7 +744,7 @@ pub fn (t: own Tx) commit() -> Result[(), Error] {
         t.state.command(f"RELEASE dx_sp_{t.level}")?
     }
     // Finished: the drop that follows has nothing to undo.
-    mut ended = t
+    let mut ended = t
     ended.finished = true
     ended.state.depth = ended.level
     return Ok
@@ -759,7 +759,7 @@ pub fn (t: own Tx) rollback() -> Result[(), Error] {
         t.state.command(f"RELEASE dx_sp_{t.level}")?
     }
     // Finished: the drop that follows has nothing to undo.
-    mut ended = t
+    let mut ended = t
     ended.finished = true
     ended.state.depth = ended.level
     return Ok
@@ -821,7 +821,7 @@ pub fn (t: Tx) query_named(query: string, args: []Named) -> Result[Rows, Error] 
 
 /// query_row, inside the transaction.
 pub fn (t: Tx) query_row(query: string, args: []Value) -> Result[Row, Error] {
-    mut rows = t.query(query, args)?
+    let mut rows = t.query(query, args)?
     let row = rows.next()? or return Err(error(NoRows, "the query returned no row"))
     return Ok(row)
 }

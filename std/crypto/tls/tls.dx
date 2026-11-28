@@ -248,9 +248,9 @@ fn (e: Error) as_io() -> io.Error {
 // when it parks, so this runs right after the call that failed, before
 // anything that can wait.
 fn drain_errors() -> string {
-    mut out = strbuf()
+    let mut out = strbuf()
     unsafe {
-        mut buf = [256]ffi.c_char{}
+        let mut buf = [256]ffi.c_char{}
         loop {
             let code = ERR_get_error()
             if code == ffi.c_ulong(0) { break }
@@ -305,9 +305,9 @@ fn (b: own MemBio) drop() {
 
 // What the BIO holds, as a string.
 fn (b: MemBio) take() -> string {
-    mut out = strbuf()
+    let mut out = strbuf()
     unsafe {
-        mut buf = [256]u8{}
+        let mut buf = [256]u8{}
         loop {
             let n = BIO_read(b.raw, ffi.as_void[u8](&buf[0]), 256)
             if n <= ffi.c_int(0) { break }
@@ -335,8 +335,8 @@ fn (s: own Ssl) drop() {
 }
 
 fn new_ssl(ctx: SslCtx) -> Result[Ssl, Error] {
-    mut rbio = mem_bio() or return Err(config_error("out of memory"))
-    mut wbio = mem_bio() or return Err(config_error("out of memory"))
+    let mut rbio = mem_bio() or return Err(config_error("out of memory"))
+    let mut wbio = mem_bio() or return Err(config_error("out of memory"))
     unsafe {
         let p = SSL_new(ctx.raw)
         if p == nil { return Err(config_error("creating the session")) }
@@ -466,7 +466,7 @@ pub fn config() -> Config {
 /// A server's defaults with its certificate chain and key, both PEM
 /// files.
 pub fn server_config(cert_file: string, key_file: string) -> Config {
-    mut c = config()
+    let mut c = config()
     c.cert_file = cert_file.copy()
     c.key_file = key_file.copy()
     return c
@@ -475,7 +475,7 @@ pub fn server_config(cert_file: string, key_file: string) -> Config {
 // The protocols in the form the wire and the library want: each name
 // behind its length.
 fn alpn_wire(names: List[string]) -> Result[string, Error] {
-    mut sb = strbuf()
+    let mut sb = strbuf()
     for name in names {
         if name.len() == 0 || name.len() > 255 { return Err(Config(detail: f"ALPN protocol of {name.len()} bytes")) }
         for i in 0..name.len() {
@@ -520,7 +520,7 @@ pub struct Context {
 fn build(config: Config, server: bool) -> Result[Context, Error] {
     let wire = alpn_wire(config.alpn)?
     let alpn = ffi.to_cstring(wire)
-    mut verify = !config.insecure_skip_verify
+    let mut verify = !config.insecure_skip_verify
     if server { verify = config.require_client_cert }
     if server && config.cert_file.len() == 0 { return Err(Config(detail: "a server needs a certificate")) }
     if (config.cert_file.len() == 0) != (config.key_file.len() == 0) {
@@ -542,8 +542,8 @@ fn build(config: Config, server: bool) -> Result[Context, Error] {
         if config.roots_file.len() == 0 && config.roots_dir.len() == 0 {
             if !load_system_roots(raw) { return Err(config_error("loading the system's roots")) }
         } else {
-            mut file: *ffi.c_char = nil
-            mut dir: *ffi.c_char = nil
+            let mut file: *ffi.c_char = nil
+            let mut dir: *ffi.c_char = nil
             if config.roots_file.len() > 0 { file = roots_file.ptr() }
             if config.roots_dir.len() > 0 { dir = roots_dir.ptr() }
             if SSL_CTX_load_verify_locations(raw, file, dir) != ffi.c_int(1) {
@@ -561,7 +561,7 @@ fn build(config: Config, server: bool) -> Result[Context, Error] {
                 return Err(config_error(f"the key {config.key_file} is not the certificate's"))
             }
         }
-        mut mode = ssl_verify_none
+        let mut mode = ssl_verify_none
         if verify { mode = ssl_verify_peer }
         if server && verify { mode = ssl_verify_peer | ssl_verify_fail_if_no_peer_cert }
         SSL_CTX_set_verify(raw, ffi.c_int(mode), nil)
@@ -687,14 +687,14 @@ fn attach(ctx: Context, conn: own net.Conn, given_name: string) -> Result[Conn, 
 /// channel, if it has one, ends the handshake.
 pub fn (ctx: Context) client(conn: own net.Conn, server_name: string) -> Result[Conn, Error] {
     if ctx.inner.server { return Err(Config(detail: "a server's context cannot make a client")) }
-    mut c = attach(ctx, conn, server_name)?
+    let mut c = attach(ctx, conn, server_name)?
     c.handshake()?
     return Ok(c)
 }
 
 /// A server's session over an accepted conn, the handshake done.
 pub fn (ctx: Context) server(conn: own net.Conn) -> Result[Conn, Error] {
-    mut c = ctx.accepted(conn)?
+    let mut c = ctx.accepted(conn)?
     c.handshake()?
     return Ok(c)
 }
@@ -770,7 +770,7 @@ fn (c: mut Conn) fail(e: own Error) -> Error {
 fn (c: mut Conn) flush() -> Result[(), Error] {
     if let Some(e) = c.werr { return Err(e.copy()) }
     loop {
-        mut data = ""
+        let mut data = ""
         unsafe {
             if BIO_ctrl_pending(c.ssl.wbio) == ffi.c_size_t(0) { break }
             let n = BIO_read(c.ssl.wbio, c.buf.p, ffi.c_int(scratch_size))
@@ -793,9 +793,9 @@ fn (c: mut Conn) flush() -> Result[(), Error] {
 // The library's verdict and its error queue are read first, on the
 // thread the call ran on; only then does the task wait for the socket.
 fn (c: mut Conn) after(rc: ffi.c_int) -> Result[bool, Error] {
-    mut code = 0
-    mut detail = ""
-    mut verdict = 0
+    let mut code = 0
+    let mut detail = ""
+    let mut verdict = 0
     unsafe {
         code = int(SSL_get_error(c.ssl.raw, rc))
         if code == ssl_error_ssl || code == ssl_error_syscall {
@@ -843,7 +843,7 @@ fn (c: mut Conn) after(rc: ffi.c_int) -> Result[bool, Error] {
         return Ok(true)
     }
     if code == ssl_error_zero_return { return Ok(false) }
-    mut e = Error.Protocol(detail: if detail.len() > 0 { detail } else { f"the library failed with code {code}" })
+    let mut e = Error.Protocol(detail: if detail.len() > 0 { detail } else { f"the library failed with code {code}" })
     if !c.shaken && c.ctx.inner.verify && verdict != 0 {
         unsafe { e = Certificate(reason: ffi.from_cstring(X509_verify_cert_error_string(ffi.c_long(verdict)))) }
     }
@@ -860,7 +860,7 @@ pub fn (c: mut Conn) handshake() -> Result[(), Error] {
     if let Some(e) = c.err { return Err(e.copy()) }
     if c.shaken { return Ok }
     loop {
-        mut rc = ffi.c_int(0)
+        let mut rc = ffi.c_int(0)
         unsafe {
             ERR_clear_error()
             rc = SSL_do_handshake(c.ssl.raw)
@@ -873,15 +873,15 @@ pub fn (c: mut Conn) handshake() -> Result[(), Error] {
         // The library has already refused a chain or a name that does
         // not verify; this is the same question asked once more, so
         // that no path through it ends in an unverified session.
-        mut verdict = 0
-        mut present = false
+        let mut verdict = 0
+        let mut present = false
         unsafe {
             verdict = int(SSL_get_verify_result(c.ssl.raw))
             let cert = Cert{ raw: SSL_get1_peer_certificate(c.ssl.raw) }
             present = cert.raw != nil
         }
         if verdict != 0 {
-            mut reason = ""
+            let mut reason = ""
             unsafe { reason = ffi.from_cstring(X509_verify_cert_error_string(ffi.c_long(verdict))) }
             return Err(c.fail(Certificate(reason: reason)))
         }
@@ -904,9 +904,9 @@ pub fn (c: mut Conn) recv(max: size) -> Result[string, Error] {
     if c.eof { return Ok("") }
     let want = if max < scratch_size { max } else { scratch_size }
     loop {
-        mut rc = ffi.c_int(0)
-        mut data = ""
-        mut pending = false
+        let mut rc = ffi.c_int(0)
+        let mut data = ""
+        let mut pending = false
         unsafe {
             ERR_clear_error()
             rc = SSL_read(c.ssl.raw, c.buf.p, ffi.c_int(want))
@@ -933,13 +933,13 @@ pub fn (c: mut Conn) recv(max: size) -> Result[string, Error] {
 pub fn (c: mut Conn) send(data: string) -> Result[(), Error] {
     c.handshake()?
     if let Some(e) = c.werr { return Err(e.copy()) }
-    mut off: size = 0
+    let mut off: size = 0
     while off < data.len() {
-        mut n = data.len() - off
+        let mut n = data.len() - off
         if n > record_max { n = record_max }
         loop {
-            mut rc = ffi.c_int(0)
-            mut pending: size = 0
+            let mut rc = ffi.c_int(0)
+            let mut pending: size = 0
             unsafe {
                 ERR_clear_error()
                 rc = SSL_write(c.ssl.raw, ffi.string_data(data[off..off + n]), ffi.c_int(n))
@@ -996,8 +996,8 @@ pub fn (c: mut Conn) set_stop(stop: chan ()) {
 pub fn (c: mut Conn) key_update() -> Result[(), Error] {
     c.handshake()?
     if let Some(e) = c.werr { return Err(e.copy()) }
-    mut ok = false
-    mut detail = ""
+    let mut ok = false
+    let mut detail = ""
     unsafe {
         ERR_clear_error()
         ok = SSL_key_update(c.ssl.raw, ffi.c_int(ssl_key_update_requested)) == ffi.c_int(1)
@@ -1007,7 +1007,7 @@ pub fn (c: mut Conn) key_update() -> Result[(), Error] {
     // The library sends the message with its next record, or now if
     // asked to go on with its handshake.
     loop {
-        mut rc = ffi.c_int(0)
+        let mut rc = ffi.c_int(0)
         unsafe {
             ERR_clear_error()
             rc = SSL_do_handshake(c.ssl.raw)
@@ -1046,7 +1046,7 @@ pub fn (c: mut Conn) close_write() {
 /// end of what it sent itself: when both sides talk, the side that
 /// reads last closes last.
 pub fn (c: own Conn) close() {
-    mut closing = c
+    let mut closing = c
     let sound = match (closing.err, closing.werr) {
         (None, None) => true
         _            => false
@@ -1091,8 +1091,8 @@ pub fn (c: Conn) cipher() -> string {
 /// was not used.
 pub fn (c: Conn) alpn() -> Option[string] {
     unsafe {
-        mut data: *ffi.c_void = nil
-        mut n = ffi.c_uint(0)
+        let mut data: *ffi.c_void = nil
+        let mut n = ffi.c_uint(0)
         SSL_get0_alpn_selected(c.ssl.raw, &data, &n)
         if data == nil || n == ffi.c_uint(0) { return None }
         return Some(ffi.string_from(data, size(n)))
@@ -1132,7 +1132,7 @@ fn name_text(name: *X509_NAME) -> string {
 
 fn time_text(t: *ASN1_TIME) -> string {
     unsafe {
-        mut tm = Tm{
+        let mut tm = Tm{
             sec: ffi.c_int(0),
             min: ffi.c_int(0),
             hour: ffi.c_int(0),
@@ -1155,8 +1155,8 @@ fn time_text(t: *ASN1_TIME) -> string {
 
 fn ip_text(raw: string) -> string {
     if raw.len() == 4 { return f"{raw[0]}.{raw[1]}.{raw[2]}.{raw[3]}" }
-    mut sb = strbuf()
-    mut i: size = 0
+    let mut sb = strbuf()
+    let mut i: size = 0
     while i + 1 < raw.len() {
         if i > 0 { sb.push(":") }
         sb.push(f"{int(raw[i]) << 8 | int(raw[i + 1]):x}")
@@ -1169,7 +1169,7 @@ fn ip_text(raw: string) -> string {
 /// client that was not asked for one, or a session before its
 /// handshake. Verified, unless the Config said not to.
 pub fn (c: Conn) peer_certificate() -> Option[Certificate] {
-    mut out = Certificate{
+    let mut out = Certificate{
         subject: "",
         issuer: "",
         not_before: "",
@@ -1188,7 +1188,7 @@ pub fn (c: Conn) peer_certificate() -> Option[Certificate] {
         if names.raw != nil {
             let count = int(OPENSSL_sk_num(names.raw))
             for i in 0..count {
-                mut kind = ffi.c_int(0)
+                let mut kind = ffi.c_int(0)
                 let value = GENERAL_NAME_get0_value(OPENSSL_sk_value(names.raw, ffi.c_int(i)), &kind)
                 if value == nil { continue }
                 if int(kind) != gen_dns && int(kind) != gen_ipadd { continue }

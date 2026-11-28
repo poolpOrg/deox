@@ -68,7 +68,7 @@ fn cleanup(path: string) {
         sql.bool(true),
     ])?
     assert(r2.last_insert_id == 2, "the next id")
-    mut rows = db.query("select i, f, s, b, n, id from t order by id", [])?
+    let mut rows = db.query("select i, f, s, b, n, id from t order by id", [])?
     assert(strings.join(rows.columns(), ",") == "i,f,s,b,n,id", "the names of the columns")
     let a = rows.next()? or panic("the first row")
     assert(a.int(0)? == -9223372036854775808 && a.float(1)? == 2.5 && a.text(2)? == "héllo 🇫🇷" && a.blob(3)? == "\x00\x01\xff" && a.is_null(4), "the first row")
@@ -77,7 +77,7 @@ fn cleanup(path: string) {
     assert(!b.is_null(2) && !b.is_null(3) && b.int_by("ID")? == 2, "by name")
     assert(outcome(rows.next()) == "ok" && outcome(a.text(0)) == "column", "the end; and a column of another type")
     // A megabyte of bytes with every value in it.
-    mut big = strbuf()
+    let mut big = strbuf()
     for i in 0..1048576 { big.push_byte(u8.truncate(i * 7)) }
     let data = big.into_string()
     discard db.exec("insert into t (b) values (?)", [sql.blob(data)])?
@@ -100,7 +100,7 @@ fn cleanup(path: string) {
 
 @test fn parameters_by_name_and_number() -> Result[(), sql.Error] {
     let db = open_memory()?
-    mut named = db.query_named("select :a + 1, @b || 'x', $c, :a", [
+    let mut named = db.query_named("select :a + 1, @b || 'x', $c, :a", [
         sql.named("a", sql.int(41)),
         sql.named("b", sql.text("y")),
         sql.named("c", sql.null()),
@@ -186,7 +186,7 @@ fn cleanup(path: string) {
         })?
         return Ok
     })?
-    mut all = db.query("select balance from acct order by id", [])?
+    let mut all = db.query("select balance from acct order by id", [])?
     let both = all.collect()?
     assert(both[0].int(0)? == 1 && both[1].int(0)? == 3, "a failed savepoint is undone alone, a later one kept")
     return Ok
@@ -203,36 +203,36 @@ fn leaves_early(db: sql.Conn) -> Result[(), sql.Error] {
     let db = open_memory()?
     discard db.exec("create table n (v)", [])?
     discard db.exec("insert into n values (1), (2), (3)", [])?
-    mut rows = db.query("select v from n order by v", [])?
+    let mut rows = db.query("select v from n order by v", [])?
     let st = db.prepare("select count(*) from n")?
     assert((rows.next()? or panic("a row")).int(0)? == 1, "the first row")
     db.close()
     // The database is held open by what still uses it.
     assert((rows.next()? or panic("a row")).int(0)? == 2 && (rows.next()? or panic("a row")).int(0)? == 3, "the rows read on")
-    mut counted = st.query([])?
+    let mut counted = st.query([])?
     assert((counted.next()? or panic("a row")).int(0)? == 3, "and so does a prepared statement")
     return Ok
 }
 
 @test fn files_flags_and_two_connections() -> Result[(), sql.Error] {
     let path = temp_path("two")
-    mut o = options()
+    let mut o = options()
     o.create = false
     assert(outcome(open_with(path, o)) == "connection", "a file that is not there, without create")
     let db = open(path)?
     enable_wal(db)?
     discard db.exec("create table log (line text)", [])?
     discard db.exec("insert into log values ('one')", [])?
-    mut ro = options()
+    let mut ro = options()
     ro.read_only = true
     let reader = open_with(path, ro)?
     assert(count(reader, "log") == 1 && outcome(reader.exec("insert into log values ('no')", [])) == "database", "a read-only connection reads and does not write")
-    mut uri = options()
+    let mut uri = options()
     uri.uri = true
     let by_uri = open_with("file:" + path + "?mode=ro", uri)?
     assert(count(by_uri, "log") == 1 && code_of(by_uri.exec("delete from log", [])) == 8, "a URI with mode=ro: SQLITE_READONLY")
     // A second writer waits for the busy timeout, then fails.
-    mut quick = options()
+    let mut quick = options()
     quick.busy_timeout = time.milliseconds(50)
     let other = open_with(path, quick)?
     let tx = db.begin()?
@@ -255,7 +255,7 @@ fn leaves_early(db: sql.Conn) -> Result[(), sql.Error] {
     let slow = "with recursive c(x) as (select 1 union all select x + 1 from c where x < 200000000) select count(*) from c"
     let ctx = context.with_timeout(context.background(), time.milliseconds(50))
     let started = time.now()
-    mut rows = db.query_ctx(ctx, slow, [])?
+    let mut rows = db.query_ctx(ctx, slow, [])?
     let r = rows.next()
     let took = time.since(started).millis()
     assert(outcome(r) == "cancelled" && code_of(r) == 9, f"interrupted ({outcome(r)} after {took} ms)")
@@ -275,9 +275,9 @@ fn leaves_early(db: sql.Conn) -> Result[(), sql.Error] {
     for i in 0..1000 { discard db.exec("insert into k values (?)", [sql.int(i)])? }
     assert(db.cached_statements() == before + 1, "a thousand runs, one statement")
     let st = db.prepare("select v from k where v >= ? order by v limit 3")?
-    mut total: i64 = 0
+    let mut total: i64 = 0
     for from in 0..100 {
-        mut rows = st.query([sql.int(from * 10)])?
+        let mut rows = st.query([sql.int(from * 10)])?
         while let Some(row) = rows.next()? { total += row.int(0)? }
     }
     assert(total == 148800, "a prepared statement run a hundred times")
@@ -286,7 +286,7 @@ fn leaves_early(db: sql.Conn) -> Result[(), sql.Error] {
 }
 
 fn tick_until(stop: own sync.AtomicInt, ticks: own chan int) {
-    mut n = 0
+    let mut n = 0
     while stop.load() == 0 {
         time.sleep(time.milliseconds(2))
         n += 1
@@ -304,7 +304,7 @@ fn tick_until(stop: own sync.AtomicInt, ticks: own chan int) {
     spawn tick_until(stop.copy(), ticks.copy())
     let ctx = context.with_timeout(context.background(), time.milliseconds(300))
     let started = time.now()
-    mut rows = db.query_ctx(ctx, slow, [])?
+    let mut rows = db.query_ctx(ctx, slow, [])?
     let r = rows.next()
     let took = time.since(started).millis()
     stop.store(1)

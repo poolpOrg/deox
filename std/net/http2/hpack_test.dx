@@ -7,7 +7,7 @@ fn field(name: string, value: string) -> Field {
 }
 
 fn show(fields: List[Field]) -> string {
-    mut parts = List[string]()
+    let mut parts = List[string]()
     for f in fields { parts.push(f.name + "=" + f.value + if f.sensitive { "!" } else { "" }) }
     return strings.join(parts, "&")
 }
@@ -25,13 +25,13 @@ fn bytes(digits: string) -> string {
 
 @test fn integers_take_the_rfcs_forms() {
     // RFC 7541 C.1: 10 in five bits, 1337 in five bits, 42 in eight.
-    mut a = strbuf()
+    let mut a = strbuf()
     write_int(&a, 0, 5, 10)
     assert(a.into_string() == "\x0a", "10 with a prefix of 5 bits")
-    mut b = strbuf()
+    let mut b = strbuf()
     write_int(&b, 0, 5, 1337)
     assert(b.into_string() == "\x1f\x9a\x0a", "1337 with a prefix of 5 bits")
-    mut c = strbuf()
+    let mut c = strbuf()
     write_int(&c, 0, 8, 42)
     assert(c.into_string() == "\x2a", "42 with a prefix of 8 bits")
     assert((read_int("\x1f\x9a\x0a", 0, 5) or panic("1337")) == (1337, 3), "1337 read back")
@@ -56,7 +56,7 @@ fn bytes(digits: string) -> string {
             2097152,
             0x7fffffff,
         ] {
-            mut sb = strbuf()
+            let mut sb = strbuf()
             write_int(&sb, 0, u8(n), size(v))
             let wire = sb.into_string()
             assert((read_int(wire, 0, u8(n)) or panic("round trip")) == (size(v), wire.len()), f"{v} with a prefix of {n} bits")
@@ -84,7 +84,7 @@ fn bytes(digits: string) -> string {
 
 @test fn huffman_round_trips_and_refuses_bad_padding() {
     let h = huffman()
-    mut all = strbuf()
+    let mut all = strbuf()
     for b in 0..256 { all.push_byte(u8(b)) }
     let texts = [
         "",
@@ -97,14 +97,14 @@ fn bytes(digits: string) -> string {
         all.into_string(),
     ]
     for t in texts {
-        mut sb = strbuf()
+        let mut sb = strbuf()
         huffman_encode(&sb, t)
         let coded = sb.into_string()
         assert(coded.len() == huffman_len(t), "the length is known before the bytes")
         assert((h.decode(coded) or panic("decoding what was encoded")) == t, "round trip")
     }
     // RFC 7541 C.4.1: www.example.com.
-    mut sb = strbuf()
+    let mut sb = strbuf()
     huffman_encode(&sb, "www.example.com")
     assert(sb.into_string() == bytes("f1e3 c2e5 f23a 6ba0 ab90 f4ff"), "the RFC's code for www.example.com")
     // "a" is 00011: three bits of padding. Each way to get it wrong.
@@ -123,16 +123,16 @@ fn bytes(digits: string) -> string {
         }
     }
     // Two five-bit symbols and six bits left that hold a third.
-    mut three = strbuf()
+    let mut three = strbuf()
     huffman_encode(&three, "ace")
     assert((h.decode(three.into_string()) or "?") == "ace", "a symbol in the last bits")
     // Random strings, decoded a second time from the same decoder.
-    mut r = random.seed(7541)
+    let mut r = random.seed(7541)
     for _ in 0..500 {
-        mut text = strbuf()
+        let mut text = strbuf()
         for _ in 0..r.below(40) { text.push_byte(u8.truncate(r.next())) }
         let t = text.into_string()
-        mut coded = strbuf()
+        let mut coded = strbuf()
         huffman_encode(&coded, t)
         assert((h.decode(coded.into_string()) or panic("random text")) == t, "random round trip")
     }
@@ -143,7 +143,7 @@ fn bytes(digits: string) -> string {
     assert(static_names[7] == ":status" && static_values[7] == "200" && static_values[13] == "500", "the statuses")
     assert(huff_codes[0] == 0x1ff8 && huff_lens[0] == 13 && huff_codes[256] == 0x3fffffff && huff_lens[256] == 30, "the code's ends")
     assert(huff_codes[97] == 0x3 && huff_lens[97] == 5 && huff_codes[47] == 0x18 && huff_lens[47] == 6, "a and /")
-    mut d = decoder(4096)
+    let mut d = decoder(4096)
     assert(decoded(&d, "\x82\x87\x84\xbd") == "error: index 61 past the end of the table" || decoded(&d, "\x82\x87\x84") == ":method=GET&:scheme=https&:path=/", "indexed fields")
     assert(decoded(&d, "\xbd") == "www-authenticate=", "the last static entry")
     assert(decoded(&d, "\xbe") == "error: index 62 past the end of the table", "an empty dynamic table")
@@ -151,7 +151,7 @@ fn bytes(digits: string) -> string {
 }
 
 @test fn the_dynamic_table_evicts_and_resizes() {
-    mut d = decoder(4096)
+    let mut d = decoder(4096)
     // Literal with indexing: x-a: 1 is 36 bytes of table.
     assert(decoded(&d, "\x40\x03x-a\x011") == "x-a=1", "a literal that enters the table")
     assert(decoded(&d, "\xbe") == "x-a=1" && d.table.size == 36, "and is found there")
@@ -162,7 +162,7 @@ fn bytes(digits: string) -> string {
     assert(decoded(&d, "\x3f\xe2\x1f") == "error: a table size of 4097 where 4096 is allowed", "past what was allowed")
     assert(decoded(&d, "\x82\x20") == "error: a table size update after a field", "an update after a field")
     // An entry larger than the table empties it.
-    mut small = decoder(64)
+    let mut small = decoder(64)
     assert(decoded(&small, "\x40\x03x-a\x011") == "x-a=1" && small.table.entries.len() == 1, "one entry fits")
     assert(decoded(&small, "\x40\x03x-b\x012") == "x-b=2" && small.table.entries.len() == 1 && decoded(&small, "\xbe") == "x-b=2", "the older one is evicted")
     assert(decoded(&small, "\x40\x03x-c\x40" + strings.repeat("v", 64)) == "x-c=" + strings.repeat("v", 64) && small.table.entries.len() == 0, "an entry too large empties the table")
@@ -175,7 +175,7 @@ fn bytes(digits: string) -> string {
         "40", "40 03 78", "40 03 78 2d 61", "40 03 78 2d 61 05 31", "00 7f", "7f", "be", "ff ff ff ff ff ff",
         "40 81 ff 01 31", "00 01 78 83 ff ff ff", "40 7f ff ff ff ff 7f",
     ] {
-        mut d = decoder(4096)
+        let mut d = decoder(4096)
         assert(strings.starts_with(decoded(&d, bytes(bad)), "error: "), f"{bad}: {decoded(&d, bytes(bad))}")
     }
 }
@@ -183,9 +183,9 @@ fn bytes(digits: string) -> string {
 @test fn a_header_list_is_capped_and_the_table_kept() {
     // One entry of 4000 bytes, then a block that names it 20000 times:
     // 20 KiB on the wire for 80 MB of headers.
-    mut d = decoder(4096)
+    let mut d = decoder(4096)
     let big = strings.repeat("v", 4000)
-    mut first = strbuf()
+    let mut first = strbuf()
     first.push("\x40\x01b\x7f\xa1\x1e")
     first.push(big)
     assert(decoded(&d, first.into_string()) == "b=" + big, "the entry")
@@ -201,9 +201,9 @@ fn bytes(digits: string) -> string {
 }
 
 @test fn the_encoder_and_the_decoder_agree() {
-    mut e = encoder(4096)
-    mut d = decoder(4096)
-    mut r = random.seed(9113)
+    let mut e = encoder(4096)
+    let mut d = decoder(4096)
+    let mut r = random.seed(9113)
     let names = [
         ":method",
         ":path",
@@ -217,10 +217,10 @@ fn bytes(digits: string) -> string {
         "x-long",
     ]
     for round in 0..300 {
-        mut fields = List[Field]()
+        let mut fields = List[Field]()
         for _ in 0..r.between(1, 12) {
             let name = names[size(r.below(10))]
-            mut value = strbuf()
+            let mut value = strbuf()
             for _ in 0..r.below(if name == "x-long" { 5000 } else { 30 }) { value.push_byte(u8(r.between(32, 126))) }
             // A value from a few, so that entries repeat and are found.
             let v = if r.chance(0.5) { f"v{r.below(4)}" } else { value.into_string() }
@@ -236,11 +236,11 @@ fn bytes(digits: string) -> string {
         assert(d.table.size == e.table.size && d.table.max == e.table.max && d.table.entries.len() == e.table.entries.len(), f"round {round}: the two tables differ")
     }
     // A sensitive field never enters a table, and says so on the wire.
-    mut s = encoder(4096)
+    let mut s = encoder(4096)
     let wire = s.encode([Field{ name: "authorization", value: "Basic secret", sensitive: true }])
     assert(wire[0] == 0x1f && s.table.entries.len() == 0, "never indexed, with the static name")
     // Two resizes between blocks: the lowest is announced, then the last.
-    mut z = encoder(4096)
+    let mut z = encoder(4096)
     z.resize(0)
     z.resize(1024)
     assert(strings.starts_with(z.encode([field(":method", "GET")]), "\x20\x3f\xe1\x07\x82"), "both sizes, then the field")

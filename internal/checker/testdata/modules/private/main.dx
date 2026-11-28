@@ -1,7 +1,7 @@
 import "example.com/private/box"
 
 fn main() {
-    mut b = box.make()
+    let mut b = box.make()
     print(f"{b.shown()} {b.n}")
     print(f"{b.hidden()}")
     b.bump()

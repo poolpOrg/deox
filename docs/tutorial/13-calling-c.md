@@ -54,7 +54,7 @@ fn main() {
         let d = div(17, 5)
         print(f"17 / 5 = {d.quot} remainder {d.rem}")
 
-        mut xs: [5]ffi.c_int = [3, 1, 4, 1, 5]  // a literal adapts to the named type
+        let mut xs: [5]ffi.c_int = [3, 1, 4, 1, 5]  // a literal adapts to the named type
         qsort(ffi.as_void[ffi.c_int](&xs[0]), 5, 4, descending)
         print(f"sorted by C: {xs[0]} {xs[1]} {xs[2]} {xs[3]} {xs[4]}")
     }

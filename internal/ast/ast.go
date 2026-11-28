@@ -337,7 +337,7 @@ type Block struct {
 // ExprStmt is an expression used as a statement.
 type ExprStmt struct{ X Expr }
 
-// LetStmt is `let pat = v` or `mut name: T = v`.
+// LetStmt is `let pat = v` or `let mut name: T = v`.
 type LetStmt struct {
 	At      token.Pos
 	Mutable bool

@@ -306,7 +306,7 @@ fn eval(e: ref Expr) -&gt; int {
   <ul class="claims">
 <li class="claim"><h4>Scripts, cached.</h4><p><code>deox run</code> builds into a cache keyed by its inputs, so an unchanged script is not built again, and a file that starts with <code>#!/usr/bin/env deox</code> runs as a script.</p><pre class="code sh"><span class="p">$</span> deox run deploy.dx --dry-run</pre><p class="src">Source: <a href="https://github.com/poolpOrg/deox/blob/main/README.md?plain=1#L231">README, deox run</a> · <a href="https://github.com/poolpOrg/deox/blob/main/README.md?plain=1#L379">README, the cache</a></p></li>
 <li class="claim"><h4>No shell in the middle.</h4><p><code>os/process</code> takes the arguments as a list: each is one argument, whatever it holds.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/sysadmin.dx">fn head() -&gt; Result[string, Error] {
-    mut args = List[string]()
+    let mut args = List[string]()
     args.push(&quot;rev-parse&quot;)
     args.push(&quot;--short&quot;)
     args.push(&quot;HEAD&quot;)
@@ -316,7 +316,7 @@ fn eval(e: ref Expr) -&gt; int {
 }</pre><p class="src">Source: <a href="https://github.com/poolpOrg/deox/tree/main/std/os/process">std/os/process</a></p></li>
 <li class="claim"><h4>Archives and compression.</h4><p>tar, zip, gzip, zstd and lz4 are read and written; xz and bzip2 are read. Extraction refuses entries that would land outside the target directory.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/sysadmin.dx">fn unpack(path: string) -&gt; Result[(), Error] {
     let f = os.open(path)?
-    mut r = tar.reader(f)
+    let mut r = tar.reader(f)
     discard tar.extract(&amp;r, &quot;dest&quot;, tar.options())?  // refuses ../ and absolute names
     return Ok
 }</pre><p class="src">Source: <a href="https://github.com/poolpOrg/deox/blob/main/README.md?plain=1#L88">README, compression and archives</a> · <a href="https://github.com/poolpOrg/deox/tree/main/std/archive">std/archive</a></p></li>

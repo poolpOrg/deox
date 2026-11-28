@@ -24,7 +24,7 @@ fn eval(e: ref Expr) -> int {
 }
 
 fn sum(n: borrow Node) -> int {
-    mut total = n.value
+    let mut total = n.value
     if let Some(l) = n.left { total += sum(l) }
     if let Some(r) = n.right { total += sum(r) }
     return total

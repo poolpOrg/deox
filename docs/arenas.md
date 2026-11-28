@@ -53,7 +53,7 @@ import "arena"
 
 fn leaves(n: borrow Node) -> int {
     if n.kids.len() == 0 { return 1 }
-    mut total = 0
+    let mut total = 0
     for k in n.kids { total += leaves(k) }
     return total
 }
@@ -144,8 +144,8 @@ task, so two assignments cannot race.
 ```
 @arena struct Node {
     name: string
-    mut parent: Option[borrow Node]
-    mut visits: int
+    let mut parent: Option[borrow Node]
+    let mut visits: int
 }
 
 let root = a.make(Node{ name: "root", parent: None, visits: 0 })

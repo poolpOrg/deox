@@ -2,7 +2,7 @@
 // numbers, bools, and structs and arrays of them), done as one memory
 // operation instead of a loop of checked stores.
 //
-//   mut table: [1024]u32 = [1024]u32{}
+//   let mut table: [1024]u32 = [1024]u32{}
 //   slices.fill(&table[..], 0xFFFF_FFFF)
 //   slices.copy(&table[0..16], table[512..528])
 

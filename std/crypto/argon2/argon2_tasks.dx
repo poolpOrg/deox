@@ -27,14 +27,14 @@ fn fetch(m: Shared, s: Shape, lane: size, column: size, out: mut [128]u64) {
 // to a slice that is being written, and reads every other block it
 // needs through `fetch`.
 fn fill_piece(m: own Shared, s: Shape, pass: size, slice: size, lane: size, done: own sync.WaitGroup) {
-    mut mine = m.pieces[4 * lane + slice].swap(List[u64]())
+    let mut mine = m.pieces[4 * lane + slice].swap(List[u64]())
     let counted = independent(s, pass, slice)
-    mut input = address_input(s, pass, lane, slice)
-    mut addr = [128]u64{}
-    mut prev = [128]u64{}
-    mut other = [128]u64{}
-    mut r = [128]u64{}
-    mut start: size = 0
+    let mut input = address_input(s, pass, lane, slice)
+    let mut addr = [128]u64{}
+    let mut prev = [128]u64{}
+    let mut other = [128]u64{}
+    let mut r = [128]u64{}
+    let mut start: size = 0
     if pass == 0 && slice == 0 {
         start = 2
         if counted { next_addresses(&input, &addr) }
@@ -43,7 +43,7 @@ fn fill_piece(m: own Shared, s: Shape, pass: size, slice: size, lane: size, done
         fetch(m, s, lane, (slice * s.seg + s.q - 1) % s.q, &prev)
     }
     for idx in start..s.seg {
-        mut j = prev[0]
+        let mut j = prev[0]
         if counted {
             if idx % 128 == 0 { next_addresses(&input, &addr) }
             j = addr[idx % 128]
@@ -80,10 +80,10 @@ fn fill_piece(m: own Shared, s: Shape, pass: size, slice: size, lane: size, done
 // The lanes of each slice by as many tasks, the memory in one piece
 // per lane and slice.
 fn run_tasks(s: Shape, h0: mut [72]u8, n: size) -> string {
-    mut m = Shared{ pieces: List() }
+    let mut m = Shared{ pieces: List() }
     for lane in 0..s.lanes {
         for slice in 0..size(4) {
-            mut words = List.filled(128 * s.seg, u64(0))
+            let mut words = List.filled(128 * s.seg, u64(0))
             if slice == 0 {
                 first_block(&h0, 0, lane, &words, 0)
                 first_block(&h0, 1, lane, &words, 128)
@@ -99,8 +99,8 @@ fn run_tasks(s: Shape, h0: mut [72]u8, n: size) -> string {
             done.wait()
         }
     }
-    mut last = [128]u64{}
-    mut block = [128]u64{}
+    let mut last = [128]u64{}
+    let mut block = [128]u64{}
     for lane in 0..s.lanes {
         fetch(m, s, lane, s.q - 1, &block)
         for k in 0..size(128) { last[k] = last[k] ^ block[k] }

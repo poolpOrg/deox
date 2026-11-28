@@ -13,12 +13,12 @@ fn put32(sb: mut strbuf, v: int) {
 /// with the type each begins, types as (offset, dst, abbreviation
 /// index), and the abbreviations, each ended by a zero byte.
 fn tzif_block(version: u8, width: size, times: []int, kinds: []u8, types: [](int, u8, u8), names: []string) -> string {
-    mut chars = strbuf()
+    let mut chars = strbuf()
     for name in names {
         chars.push(name)
         chars.push_byte(0)
     }
-    mut sb = strbuf()
+    let mut sb = strbuf()
     sb.push("TZif")
     sb.push_byte(version)
     for _ in 0..15 { sb.push_byte(0) }
@@ -71,7 +71,7 @@ fn sample_v2(version: u8, footer: string) -> string {
     let no_kinds: [1]u8 = [0]
     let one_type: [1](int, u8, u8) = [(0, 0, 0)]
     let one_name = [""]
-    mut sb = strbuf()
+    let mut sb = strbuf()
     sb.push(tzif_block(version, 4, none[..0], no_kinds[..0], one_type[..], one_name[..]))
     sb.push(sample_block(version, 8))
     sb.push("\n")
@@ -82,7 +82,7 @@ fn sample_v2(version: u8, footer: string) -> string {
 
 /// data with the byte at `at` replaced.
 fn patched(data: string, at: size, b: u8) -> string {
-    mut sb = strbuf()
+    let mut sb = strbuf()
     sb.push(data[..at])
     sb.push_byte(b)
     sb.push(data[at + 1..])
@@ -146,7 +146,7 @@ fn system_zone(name: string) -> Option[Zone] {
     let kinds: [2]u8 = [1, 0]
     let types: [2](int, u8, u8) = [(561, 0, 0), (3600, 0, 4)]
     let names = ["LMT", "CET"]
-    mut wide = strbuf()
+    let mut wide = strbuf()
     wide.push(tzif_block('2', 4, early[..0], kinds[..0], types[..], names[..]))
     wide.push(tzif_block('2', 8, early[..], kinds[..], types[..], names[..]))
     wide.push("\n\n")
@@ -248,7 +248,7 @@ fn system_zone(name: string) -> Option[Zone] {
     // Whatever one byte becomes, the answer is a zone that can be
     // asked anything or an error: never a panic.
     let two = sample_v2('3', "CET-1CEST,M3.5.0,M10.5.0/3")
-    mut accepted = 0
+    let mut accepted = 0
     for at in 0..two.len() {
         for b in [0x00, 0x01, 0x7f, 0x80, 0xff] {
             match parse_tzif("smashed", patched(two, at, u8(b))) {
@@ -498,7 +498,7 @@ fn system_zone(name: string) -> Option[Zone] {
     }
     assert(zoned(datetime(1996, 3, 31, 2, 30, 0), z).unix() == spring_1996 + 1800, "1996")
     // The fraction of a second comes through.
-    mut frac = datetime(2026, 3, 29, 2, 30, 0)
+    let mut frac = datetime(2026, 3, 29, 2, 30, 0)
     frac.nanos = 250000000
     assert(zoned(frac, paris).format() == "2026-03-29T03:30:00.25+02:00", "nanoseconds")
 }
@@ -528,7 +528,7 @@ fn system_zone(name: string) -> Option[Zone] {
         _      => panic("03:00:00 happens once")
     }
     // The offset the wall date carries is not looked at.
-    mut odd = datetime(2026, 10, 25, 2, 30, 0)
+    let mut odd = datetime(2026, 10, 25, 2, 30, 0)
     odd.offset = -18000
     assert(zoned(odd, paris).unix() == 1792888200, "offset ignored")
     // In the south, and west of UTC: New York, 1 November 2026.
@@ -552,9 +552,9 @@ fn system_zone(name: string) -> Option[Zone] {
         "XXX-3YYY,0/0,J365/25",
     ] {
         let z = posix(tz)
-        mut t = date(2099, 12, 1).unix()
+        let mut t = date(2099, 12, 1).unix()
         let end = date(2101, 2, 1).unix()
-        mut twice = 0
+        let mut twice = 0
         while t < end {
             match z.resolve(in_zone(t, z)) {
                 One(got)                => assert(got == t, f"{tz}: {t} came back as {got}")
@@ -571,9 +571,9 @@ fn system_zone(name: string) -> Option[Zone] {
 }
 
 @test fn bad_names() {
-    mut long = strbuf()
+    let mut long = strbuf()
     for _ in 0..300 { long.push("a") }
-    mut nul = strbuf()
+    let mut nul = strbuf()
     nul.push("Europe/Paris")
     nul.push_byte(0)
     nul.push("x")

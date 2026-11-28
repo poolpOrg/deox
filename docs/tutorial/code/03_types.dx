@@ -25,7 +25,7 @@ fn main() {
 
     // Text: string is immutable bytes, strbuf builds one, bytes is not text.
     let s = "héllo"
-    mut sb = strbuf()
+    let mut sb = strbuf()
     sb.push(s)
     sb.push_rune('!')
     let raw = strings.to_bytes(s)
@@ -43,9 +43,9 @@ fn main() {
     print(f"{maybe or -1} {parsed or 0}")
 
     // Collections from the prelude.
-    mut ages = Map[string, int]()
+    let mut ages = Map[string, int]()
     ages["ada"] = 36
-    mut tags = Set[string]()
+    let mut tags = Set[string]()
     discard tags.insert("math")
     let squares = List.filled(4, 0)
     print(f"{ages["ada"]} {tags.contains("math")} {squares.len()}")

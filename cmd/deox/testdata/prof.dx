@@ -10,7 +10,7 @@ import "time"
 
 // The hot function: nearly all of the CPU time of `hot`.
 fn spin(n: int) -> int {
-    mut x = 1
+    let mut x = 1
     for i in 0..n {
         x = (x * 1103515245 + 12345 + i) % 2147483648
     }
@@ -18,7 +18,7 @@ fn spin(n: int) -> int {
 }
 
 fn cold(n: int) -> int {
-    mut s = 0
+    let mut s = 0
     for i in 0..n {
         s += i % 7
     }
@@ -26,7 +26,7 @@ fn cold(n: int) -> int {
 }
 
 fn work(rounds: int) -> int {
-    mut total = 0
+    let mut total = 0
     for round in 0..rounds {
         total += spin(2000000) % 10
         total += cold(2000)
@@ -35,7 +35,7 @@ fn work(rounds: int) -> int {
 }
 
 fn burn_a(n: int) -> int {
-    mut x = 5
+    let mut x = 5
     for i in 0..n {
         x = (x * 214013 + 2531011 + i) % 2147483648
     }
@@ -43,7 +43,7 @@ fn burn_a(n: int) -> int {
 }
 
 fn burn_b(n: int) -> int {
-    mut x = 7
+    let mut x = 7
     for i in 0..n {
         x = (x * 69069 + 1 + i) % 2147483648
     }
@@ -89,7 +89,7 @@ fn tasks(n: int) {
     for i in 0..4 {
         gate <- i
     }
-    mut s = 0
+    let mut s = 0
     for i in 0..4 {
         s += <-got or 0
     }
@@ -109,7 +109,7 @@ fn blocked() {
     for i in 0..4 {
         gate <- i
     }
-    mut s = 0
+    let mut s = 0
     for i in 0..4 {
         s += <-got or 0
     }
@@ -130,12 +130,12 @@ extern "c" fn qsort(base: *ffi.c_void, n: size, width: size, cmp: extern "c" fn(
 
 // The time is libc's: qsort, and the comparisons it calls back for.
 fn sort_rounds(rounds: int) -> int {
-    mut xs = List[ffi.c_int]()
+    let mut xs = List[ffi.c_int]()
     for i in 0..4096 {
         xs.push(ffi.c_int(0))
     }
-    mut seed = 12345
-    mut sum = 0
+    let mut seed = 12345
+    let mut sum = 0
     for r in 0..rounds {
         for i in 0..4096 {
             seed = (seed * 1103515245 + 12345) % 2147483648
@@ -156,7 +156,7 @@ struct Node {
 
 // The dominant allocation site of what stays in use.
 fn keep(n: int) -> List[ref Node] {
-    mut out = List[ref Node]()
+    let mut out = List[ref Node]()
     for i in 0..n {
         out.push(ref Node{ id: i, payload: strings.repeat("x", 1000) })
     }
@@ -165,7 +165,7 @@ fn keep(n: int) -> List[ref Node] {
 
 // Allocates more than keep, and keeps none of it.
 fn churn(n: int) -> int {
-    mut total = 0
+    let mut total = 0
     for i in 0..n {
         let s = strings.repeat("y", 2000)
         total += int(s.len())
@@ -226,7 +226,7 @@ fn deadlock(dump: bool) {
 }
 
 fn after(n: int) -> int {
-    mut x = 3
+    let mut x = 3
     for i in 0..n {
         x = (x * 22695477 + 1 + i) % 2147483648
     }

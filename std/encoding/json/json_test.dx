@@ -67,7 +67,7 @@ fn num_at(v: Value, key: string) -> f64 {
 }
 
 @test fn rejects_bad_text() {
-    mut bad = List[string]()
+    let mut bad = List[string]()
     bad.push("")
     bad.push("{")
     bad.push("[1,]")
@@ -91,7 +91,7 @@ fn num_at(v: Value, key: string) -> f64 {
     assert(Value.Number(3.0).encode() == "3" && Value.Number(-0.5).encode() == "-0.5", "integers and fractions")
     let big = Value.Number(1.0e300).encode()
     assert(big == "1.0000000000000001e+300" || big == "1e+300", big)
-    mut items = List[Value]()
+    let mut items = List[Value]()
     items.push(Number(1.0))
     items.push(Array(List[Value]()))
     items.push(Object(Map[string, Value]()))
@@ -376,7 +376,7 @@ fn handle_on_a_task(text: own string, out: own chan string) {
     let odd = Value.String("ok \xff\xc3 é \xed\xa0\x80 end")
     assert(odd.encode() == "\"ok \u{FFFD}\u{FFFD} é \u{FFFD}\u{FFFD}\u{FFFD} end\"", odd.encode())
     assert(parse(odd.encode())?.encode() == odd.encode(), "and round trips from there")
-    mut m = Map[string, Value]()
+    let mut m = Map[string, Value]()
     m.insert("k\xfe", Number(1.0e308 * 10.0))
     m.insert("nan", Number(0.0 / 0.0))
     let text = Value.Object(m).encode()

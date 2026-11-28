@@ -19,8 +19,8 @@ pub let max_len: size = 64
 /// A lower-case slug of s: runs of anything but ASCII letters and digits
 /// become one hyphen, and none is left at either end.
 pub fn make(s: string) -> string {
-    mut out = strbuf()
-    mut gap = false
+    let mut out = strbuf()
+    let mut gap = false
     for i in 0..s.len() {
         if out.len() >= max_len { break }
         let c = lower(s[i])
@@ -129,15 +129,15 @@ of the build to a commit:
 
 ```text git=deox.lock
 // Written by deox get: every git dependency of the build, direct or not, pinned to a commit.
-example.com/textkit https://git.example.com/textkit.git v0.1.0 f3bc507e96b87255840ace1d573e072c37819ff6
+example.com/textkit https://git.example.com/textkit.git v0.1.0 e4e046040300576e3a01be6e4250c201d38b85f2
 ```
 
 and `deox.sum` records the hash of what was fetched, the tree and its
 manifest, as `go.sum` does:
 
 ```text git=deox.sum
-example.com/textkit f3bc507e96b87255840ace1d573e072c37819ff6 h1:4ab68c5c679d8225ab863068ed8aab82df11c5fa5d0cd6d05a224c6f401c39cb
-example.com/textkit f3bc507e96b87255840ace1d573e072c37819ff6/deox.mod h1:ed5a08cc33413c46bbef708ef235918fd70a6b58d9f583de6af22d50989a879c
+example.com/textkit e4e046040300576e3a01be6e4250c201d38b85f2 h1:c48fa0da36b21a466c865776834dd33a3cd4652e1f38e0b2ef69f86ddb88b6b9
+example.com/textkit e4e046040300576e3a01be6e4250c201d38b85f2/deox.mod h1:ed5a08cc33413c46bbef708ef235918fd70a6b58d9f583de6af22d50989a879c
 ```
 
 Commit both. From then on the build uses exactly those commits, and
@@ -267,7 +267,7 @@ stacks. Take a program that is slow on purpose:
 ```dx file=code/12_profile.dx
 fn is_prime(n: int) -> bool {
     if n < 2 { return false }
-    mut d = 2
+    let mut d = 2
     while d * d <= n {
         if n % d == 0 { return false }
         d += 1
@@ -276,7 +276,7 @@ fn is_prime(n: int) -> bool {
 }
 
 fn count_primes(limit: int) -> int {
-    mut count = 0
+    let mut count = 0
     for n in 0..limit {
         if is_prime(n) { count += 1 }
     }

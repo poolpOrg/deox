@@ -20,26 +20,26 @@ struct S {
 }
 
 fn sum(xs: []u8) -> int {
-    mut n = 0
+    let mut n = 0
     for x in xs { n += int(x) }
     return n
 }
 
 fn main() {
-    mut a = [8]u8{ 1, 2, 3 }
+    let mut a = [8]u8{ 1, 2, 3 }
     zero(&a[..])
     discard fill(&a[2..4], 7)
     print(f"{a[0]} {a[2]} {a[3]} {a[4]}")
-    mut l = List[u8]()
+    let mut l = List[u8]()
     for i in 0..6 { l.push(u8(i)) }
     discard fill(&l[1..3], 9)
     print(f"{sum(l)}")
-    mut s = S{ data: [1, 2, 3, 4], list: List() }
+    let mut s = S{ data: [1, 2, 3, 4], list: List() }
     s.list.push(5)
     discard fill(&s.data[..2], 8)
     discard fill(&s.list[..], 6)
     print(f"{sum(s.data)} {sum(s.list)}")
-    mut v = a[..]
+    let mut v = a[..]
     skip(&v)
     discard fill(&v, 1)
     discard fill(&v[5..], 2)

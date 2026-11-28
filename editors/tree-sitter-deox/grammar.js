@@ -138,10 +138,11 @@ module.exports = grammar({
 
     link_declaration: $ => seq('link', field('library', $.string_literal)),
 
-    // A package-level let or mut, and the statement.
+    // A package-level let or let mut, and the statement.
     let_declaration: $ => seq(
       optional($.visibility_modifier),
-      choice('let', 'mut'),
+      'let',
+      optional('mut'),
       field('pattern', $._pattern),
       optional(seq(':', field('type', $._type))),
       optional(seq('=', field('value', $._expression))),

@@ -32,7 +32,7 @@ fn test_key() -> PrivateKey {
 // whose DigestInfo leaves out the NULL parameters of the hash, which
 // old signers wrote; OpenSSL refuses it, and so does this.
 @test fn wycheproof_pkcs1_signatures() -> Result[(), pkey.Error] {
-    mut counts = [0, 0, 0, 0]
+    let mut counts = [0, 0, 0, 0]
     for line in pkcs1 {
         let f = strings.split(line, " ")
         let key = public_from_der(raw(pkcs1_keys[size(strings.parse_int(f[3]) or panic("an index"))]))?
@@ -55,8 +55,8 @@ fn test_key() -> PrivateKey {
 }
 
 @test fn wycheproof_pss_signatures() -> Result[(), pkey.Error] {
-    mut valid = 0
-    mut invalid = 0
+    let mut valid = 0
+    let mut invalid = 0
     let key = public_from_der(raw(pss_keys[0]))?
     for line in pss {
         let f = strings.split(line, " ")
@@ -77,8 +77,8 @@ fn test_key() -> PrivateKey {
 }
 
 @test fn wycheproof_oaep_decryption() -> Result[(), pkey.Error] {
-    mut valid = 0
-    mut invalid = 0
+    let mut valid = 0
+    let mut invalid = 0
     let key = private_from_der(raw(oaep_keys[0]))?
     for line in oaep {
         let f = strings.split(line, " ")

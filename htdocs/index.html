@@ -139,7 +139,7 @@ enum NumError {
 
 fn number(s: string) -> Result[int, NumError] {
     if s.len() == 0 { return Err(Empty) }
-    mut n = 0
+    let mut n = 0
     for i in 0..s.len() {
         if s[i] < '0' || s[i] > '9' { return Err(BadDigit(text: s.copy())) }
         n = n * 10 + int(s[i] - '0')

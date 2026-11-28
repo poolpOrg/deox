@@ -11,7 +11,7 @@ and every output and every compiler error shown is what the toolchain
 printed.
 
 1. [Install and hello](01-install-and-hello.md)
-2. [The basics: files, names, let and mut, functions](02-the-basics.md)
+2. [The basics: files, names, let and let mut, functions](02-the-basics.md)
 3. [Types](03-types.md)
 4. [Operators and conversions](04-operators-and-conversions.md)
 5. [Control flow](05-control-flow.md)

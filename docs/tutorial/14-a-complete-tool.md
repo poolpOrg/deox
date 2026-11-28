@@ -36,7 +36,7 @@ they are an enum and not a status code with magic values.
 /// The URLs of a list file: one per line, blank lines and # comments skipped.
 fn read_list(path: string) -> Result[List[string], Error] {
     let text = os.read_file(path).wrap(f"reading {path}")?
-    mut urls = List[string]()
+    let mut urls = List[string]()
     for line in strings.lines(text) {
         let url = strings.trim_space(line)
         if url.len() == 0 || strings.starts_with(url, "#") { continue }
@@ -57,7 +57,7 @@ more code than this.
 ```dx part=code/14_urlcheck.dx
 fn check(url: string, timeout: time.Duration) -> Check {
     let start = time.now()
-    mut client = http.client()
+    let mut client = http.client()
     client.timeout = timeout
     let outcome = match client.get(url) {
         Ok(resp) => Outcome.Status(code: resp.status)
@@ -88,7 +88,7 @@ fn check_all(urls: List[string], jobs: int, timeout: time.Duration) -> List[Chec
             discard <-slots
         }
     }
-    mut checks = List[Check]()
+    let mut checks = List[Check]()
     for i in 0..urls.len() {
         checks.push(Check{ url: urls[i].copy(), outcome: TimedOut, millis: 0 })
     }
@@ -112,10 +112,10 @@ of the list whichever task finishes first.
 ```dx part=code/14_urlcheck.dx
 /// The report as JSON. with_times is off in the self-test, whose output is fixed.
 fn report(checks: List[Check], with_times: bool) -> json.Value {
-    mut rows = List[json.Value]()
-    mut failed = 0
+    let mut rows = List[json.Value]()
+    let mut failed = 0
     for c in checks {
-        mut row = Map[string, json.Value]()
+        let mut row = Map[string, json.Value]()
         row["url"] = json.Value.String(c.url.copy())
         row["ok"] = json.Value.Bool(c.outcome.ok())
         match c.outcome {
@@ -127,7 +127,7 @@ fn report(checks: List[Check], with_times: bool) -> json.Value {
         if !c.outcome.ok() { failed += 1 }
         rows.push(json.Value.Object(row))
     }
-    mut top = Map[string, json.Value]()
+    let mut top = Map[string, json.Value]()
     top["checked"] = json.Value.Number(f64(checks.len()))
     top["failed"] = json.Value.Number(f64(failed))
     top["results"] = json.Value.Array(rows)
@@ -146,7 +146,7 @@ fn main() -> Result[(), Error] {
     let args = os.args()
     if args.len() == 2 && args[1] == "selftest" { return selftest() }
 
-    mut flags = flag.set("urlcheck", "GET every URL in a list and report as JSON")
+    let mut flags = flag.set("urlcheck", "GET every URL in a list and report as JSON")
     flags.int("jobs", "j", 4, "checks in flight at once")
     flags.duration("timeout", "t", time.seconds(10), "how long one URL may take")
     flags.string("out", "o", "", "write the report to this file, not standard output")

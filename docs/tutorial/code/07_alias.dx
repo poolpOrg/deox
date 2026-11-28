@@ -5,7 +5,7 @@ fn append_all(dst: mut List[int], src: List[int]) {
 }
 
 fn main() {
-    mut xs = List[int]()
+    let mut xs = List[int]()
     xs.push(1)
     append_all(&xs, xs)
     print(f"{xs.len()}")

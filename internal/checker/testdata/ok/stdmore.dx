@@ -3,7 +3,7 @@ import "os"
 import "flag"
 
 fn main() {
-    mut sb = strbuf()
+    let mut sb = strbuf()
     sb.push("abc")
     let last = sb.get(2) or 0
     let none = sb.get(3) or 0
@@ -17,7 +17,7 @@ fn main() {
     let kept = info.mode & 0o777 == os.mode_kept(0o600, false)
     print(if kept { "600" } else { f"{info.mode & 0o777:o}" })
     os.remove(p) or panic("remove")
-    mut f = flag.set("demo", "about")
+    let mut f = flag.set("demo", "about")
     f.bool("desc", "d", "largest first")
     print(f.usage())
 }

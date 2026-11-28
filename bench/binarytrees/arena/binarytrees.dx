@@ -19,7 +19,7 @@ fn make(a: arena.Arena, d: int) -> borrow Node {
 }
 
 fn check(t: borrow Node) -> int {
-    mut n = 1
+    let mut n = 1
     if let Some(l) = t.l { n += check(l) }
     if let Some(r) = t.r { n += check(r) }
     return n
@@ -35,11 +35,11 @@ fn main() {
     }
     with long = arena.new() {
         let long_lived = make(long, max_depth)
-        mut a = arena.new()
-        mut d = min_depth
+        let mut a = arena.new()
+        let mut d = min_depth
         while d <= max_depth {
             let iterations = 1 << (max_depth - d + min_depth)
-            mut sum = 0
+            let mut sum = 0
             for _ in 0..iterations {
                 sum += check(make(a, d))
                 a.reset()

@@ -181,7 +181,7 @@ fn push_utf8(sb: mut strbuf, code: int) {
 
 fn parse_hex4(s: string, pos: mut size) -> Result[int, Error] {
     if pos + 4 > s.len() { return fail(pos, "truncated \\u escape") }
-    mut code = 0
+    let mut code = 0
     for k in 0..size(4) {
         let d = hex_digit(s[pos + k])
         if d < 0 { return fail(pos + k, "bad hex digit in \\u escape") }
@@ -193,7 +193,7 @@ fn parse_hex4(s: string, pos: mut size) -> Result[int, Error] {
 
 fn parse_string(s: string, pos: mut size) -> Result[string, Error] {
     pos += 1
-    mut sb = strbuf()
+    let mut sb = strbuf()
     loop {
         if pos >= s.len() { return fail(pos, "unterminated string") }
         let c = s[pos]
@@ -229,7 +229,7 @@ fn parse_string(s: string, pos: mut size) -> Result[string, Error] {
         else if e == 'r' { sb.push_byte('\r') }
         else if e == 't' { sb.push_byte('\t') }
         else if e == 'u' {
-            mut code = parse_hex4(s, &pos)?
+            let mut code = parse_hex4(s, &pos)?
             if code >= 0xD800 && code <= 0xDBFF {
                 // A high surrogate must be followed by \u and a low one.
                 if pos + 6 <= s.len() && s[pos] == '\\' && s[pos + 1] == 'u' {
@@ -346,15 +346,15 @@ pub fn parse(s: string) -> Result[Value, Error] {
 /// hundred of encode's, so raise the limit only for a Value handled on
 /// a stack known to be large enough.
 pub fn parse_depth(s: string, limit: size) -> Result[Value, Error] {
-    mut pos: size = 0
-    mut open = Open{ objects: List[bool](), items: List[List[Value]](), members: List[Map[string, Value]](), keys: List[string]() }
+    let mut pos: size = 0
+    let mut open = Open{ objects: List[bool](), items: List[List[Value]](), members: List[Map[string, Value]](), keys: List[string]() }
     loop {
         // A value starts here: the whole text's, an element's or a
         // member's.
         skip_space(s, &pos)
         if pos >= s.len() { return fail(pos, "unexpected end") }
         let c = s[pos]
-        mut done = Value.Null
+        let mut done = Value.Null
         if c == '[' || c == '{' {
             if open.objects.len() >= limit { return Err(TooDeep(at: pos, limit: limit)) }
             pos += 1
@@ -384,7 +384,7 @@ pub fn parse_depth(s: string, limit: size) -> Result[Value, Error] {
         // what follows it there is read: a comma, and another value is
         // due; or the end of the container, which is then the next
         // finished value, and may close the one around it in turn.
-        mut finished = Some(done)
+        let mut finished = Some(done)
         while let Some(v) = own finished {
             if open.objects.len() == 0 {
                 skip_space(s, &pos)
@@ -434,7 +434,7 @@ let hex_digits = "0123456789abcdef"
 // JSON whatever the string held.
 fn write_string(s: string, sb: mut strbuf) {
     sb.push_byte('"')
-    mut i: size = 0
+    let mut i: size = 0
     while i < s.len() {
         let b = s[i]
         if b >= 0x80 {
@@ -477,7 +477,7 @@ fn write_number(n: f64, sb: mut strbuf) {
 // three frames: they are what bounds the depth a stack can encode.
 
 fn sorted_keys(m: Map[string, Value]) -> List[string] {
-    mut keys = m.keys()
+    let mut keys = m.keys()
     keys.sort(fn(a, b) => a < b)
     return keys
 }
@@ -526,7 +526,7 @@ fn write(v: Value, sb: mut strbuf) {
 /// are not UTF-8 as U+FFFD. It recurses once per level of nesting,
 /// which a Value from parse keeps within max_depth.
 pub fn (v: Value) encode() -> string {
-    mut sb = strbuf()
+    let mut sb = strbuf()
     write(v, &sb)
     return sb.into_string()
 }

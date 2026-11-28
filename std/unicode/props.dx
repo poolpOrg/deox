@@ -30,8 +30,8 @@ pub fn fold(r: rune) -> rune {
 fn full_fold(c: u32) -> u64 {
     if c < 0xDF || c > 0xFFFF { return 0 }
     let x = u64(c)
-    mut lo: size = 0
-    mut hi: size = full_folds.len()
+    let mut lo: size = 0
+    let mut hi: size = full_folds.len()
     while lo < hi {
         let mid = lo + (hi - lo) / 2
         let e = full_folds[mid]
@@ -54,8 +54,8 @@ fn full_fold(c: u32) -> u64 {
 /// capital I folds to i and a dotless i stays what it is. Bytes that
 /// are not UTF-8 pass through.
 pub fn fold_string(s: string) -> string {
-    mut sb = strbuf()
-    mut i: size = 0
+    let mut sb = strbuf()
+    let mut i: size = 0
     while i < s.len() {
         let b = s[i]
         if b < 0x80 {

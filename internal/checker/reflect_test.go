@@ -21,7 +21,7 @@ func TestFieldsLoops(t *testing.T) {
 }
 
 pub fn count[T: fields[formattable]]() -> size {
-    mut n: size = 0
+    let mut n: size = 0
     for f in fields[T] { n += 1 }
     return n
 }
@@ -33,7 +33,7 @@ pub fn square() -> Shape { return Shape{ name: "square", sides: 4 } }
 		"cmd/main.dx": `import "example.com/m/shape"
 
 fn names[T: fields[formattable]](v: T) -> List[string] {
-    mut out = List[string]()
+    let mut out = List[string]()
     for f in fields[T] { out.push(f"{f.name}={f.get(v)}") }
     return out
 }
@@ -99,7 +99,7 @@ func TestMatchType(t *testing.T) {
 	src := `interface Encode { fn encode() -> string }
 
 fn enc[T: fields[int | string | Encode]](v: T) -> string {
-    mut out = ""
+    let mut out = ""
     for f in fields[T] {
         out = out + match type f.type {
             int    => f"{f.get(v)}"

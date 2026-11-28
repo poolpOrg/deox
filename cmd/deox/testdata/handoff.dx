@@ -13,7 +13,7 @@ import "time"
 
 fn spin(d: time.Duration) -> u64 {
     let from = time.now()
-    mut x: u64 = 1
+    let mut x: u64 = 1
     while time.since(from).nanos() < d.nanos() {
         for k in 0..size(1000) { x = u64.wrapping_add(u64.wrapping_mul(x, 6364136223846793005), u64(k)) }
     }
@@ -65,7 +65,7 @@ fn by_wait_group() -> int {
 fn echo(in_: own chan int, out: own chan int) {
     for v in in_ {
         // Now and then for longer than a next slot keeps its task.
-        mut x = u64(v)
+        let mut x = u64(v)
         let work = if v % 97 == 0 { size(30000) } else { size(50) }
         for k in 0..work { x = u64.wrapping_add(u64.wrapping_mul(x, 6364136223846793005), u64(k)) }
         // The loop is kept by what it could decide; it never does.
@@ -77,7 +77,7 @@ fn echo(in_: own chan int, out: own chan int) {
 fn source(a: own chan int, rounds: int) {
     for i in 0..rounds {
         a <- i
-        mut x = u64(i)
+        let mut x = u64(i)
         let work = if i % 64 == 0 { size(30000) } else { size(30) }
         for k in 0..work { x = u64.wrapping_add(u64.wrapping_mul(x, 6364136223846793005), u64(k)) }
         if x == 1 { a <- 0 }
@@ -86,7 +86,7 @@ fn source(a: own chan int, rounds: int) {
 }
 
 fn sink(c: own chan int, total: own sync.AtomicInt, done: own sync.WaitGroup) {
-    mut sum = 0
+    let mut sum = 0
     for v in c { sum += v }
     discard total.add(sum)
     done.done()

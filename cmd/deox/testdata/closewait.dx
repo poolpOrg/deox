@@ -21,7 +21,7 @@ fn reader(c: own ref net.Conn, got: own chan string) {
 }
 
 fn main() -> Result[(), Error] {
-    mut low = 0
+    let mut low = 0
     unsafe {
         low = int(dup(ffi.c_int(0)))
         discard close(ffi.c_int(low))

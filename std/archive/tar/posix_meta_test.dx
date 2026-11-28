@@ -14,15 +14,15 @@ import "strings"
     let me = os.stat(base)?
     let packed = owned_archive(4242, 4343)?
     // Not asked: the files belong to whoever extracts.
-    mut r = over(packed)
+    let mut r = over(packed)
     let rep = extract(&r, base + "/plain", options())?
     assert(rep.failed.len() == 0 && os.stat(base + "/plain/d/f")?.uid == me.uid, failures(rep))
     // Asked: given away by a privileged process, left alone and not
     // reported as a failure by any other.
-    mut o = options()
+    let mut o = options()
     o.preserve_owner = true
     o.keep_special = true
-    mut r2 = over(packed)
+    let mut r2 = over(packed)
     let rep2 = extract(&r2, base + "/kept", o)?
     assert(rep2.failed.len() == 0 && rep2.entries == 3, failures(rep2))
     let f = os.stat(base + "/kept/d/f")?
@@ -47,9 +47,9 @@ import "strings"
     os.symlink("f", out + "/d/l")?
     let before = os.stat(out + "/d/f")?
     let reader_of_old = os.open(out + "/d/f")?
-    mut o = options()
+    let mut o = options()
     o.atomic = true
-    mut r = over(owned_archive(0, 0)?)
+    let mut r = over(owned_archive(0, 0)?)
     let rep = extract(&r, out, o)?
     assert(rep.failed.len() == 0 && rep.entries == 3 && rep.bytes == 5, failures(rep))
     let after = os.stat(out + "/d/f")?
@@ -60,16 +60,16 @@ import "strings"
     // here a file where a directory already is.
     os.remove(out + "/d/l")?
     os.mkdir(out + "/d/l")?
-    mut w = writer(Mem{ sb: strbuf() })
+    let mut w = writer(Mem{ sb: strbuf() })
     w.add(file("d/l", 3), "abc")?
     w.close()?
-    mut r3 = over(w.sink().sb.copy().into_string())
+    let mut r3 = over(w.sink().sb.copy().into_string())
     let rep3 = extract(&r3, out, o)?
     assert(rep3.failed.len() == 1 && os.is_dir(out + "/d/l"), failures(rep3))
     for name in os.list_dir(out + "/d")? { assert(name == "f" || name == "l", f"left behind: {name}") }
     // The same archive, in place and atomically, gives the same tree.
-    mut r4 = over(sample()?)
-    mut r5 = over(sample()?)
+    let mut r4 = over(sample()?)
+    let mut r5 = over(sample()?)
     let in_place = extract(&r4, base + "/a", options())?
     let swapped = extract(&r5, base + "/b", o)?
     assert(in_place.entries == swapped.entries && in_place.bytes == swapped.bytes && failures(in_place) == failures(swapped), failures(swapped))

@@ -111,27 +111,27 @@ fn lz_message(code: int) -> string {
 // bit is written out wherever one is decoded, since a call for each
 // bit would cost more than the bit.
 fn run(p: mut List[u16], c: mut Coder, cur0: own strbuf, chunks: mut List[string], dropped: size, floor: size, dict: size, inp: string, ip0: size, last: bool, soft: size, hard: size) -> (strbuf, int, size, size) {
-    mut cur = cur0
-    mut cbase = (dropped + chunks.len()) << 14
+    let mut cur = cur0
+    let mut cbase = (dropped + chunks.len()) << 14
     let n = inp.len()
-    mut ip = ip0
-    mut rng = c.range
-    mut cod = c.code
-    mut state = c.state
-    mut rep0 = c.rep0
-    mut rep1 = c.rep1
-    mut rep2 = c.rep2
-    mut rep3 = c.rep3
-    mut prev = size(c.prev)
+    let mut ip = ip0
+    let mut rng = c.range
+    let mut cod = c.code
+    let mut state = c.state
+    let mut rep0 = c.rep0
+    let mut rep1 = c.rep1
+    let mut rep2 = c.rep2
+    let mut rep3 = c.rep3
+    let mut prev = size(c.prev)
     let lc = c.lc
     let lp_mask = (size(1) << c.lp) - 1
     let pb_mask = (size(1) << c.pb) - 1
-    mut made: size = 0
-    mut result = lz_more
-    mut pr: u32 = 0
-    mut bound: u32 = 0
-    mut bit: u32 = 0
-    mut pi: size = 0
+    let mut made: size = 0
+    let mut result = lz_more
+    let mut pr: u32 = 0
+    let mut bound: u32 = 0
+    let mut bit: u32 = 0
+    let mut pi: size = 0
     main:
     loop {
         if made >= soft || made >= hard { break }
@@ -156,7 +156,7 @@ fn run(p: mut List[u16], c: mut Coder, cur0: own strbuf, chunks: mut List[string
             // A literal: eight bits down a tree chosen by the byte
             // before and the position.
             let lbase = p_literal + 768 * (((pos & lp_mask) << lc) + (prev >> (8 - lc)))
-            mut sym: size = 1
+            let mut sym: size = 1
             if state < 7 {
                 while sym < 256 {
                     pi = lbase + sym
@@ -191,8 +191,8 @@ fn run(p: mut List[u16], c: mut Coder, cur0: own strbuf, chunks: mut List[string
                     break main
                 }
                 let q = cbase + cur.len() - rep0 - 1
-                mut mb = size(if q >= cbase { cur.get(q - cbase) or 0 } else { chunks[(q >> 14) - dropped][q & 16383] })
-                mut offs: size = 256
+                let mut mb = size(if q >= cbase { cur.get(q - cbase) or 0 } else { chunks[(q >> 14) - dropped][q & 16383] })
+                let mut offs: size = 256
                 while sym < 256 {
                     mb = mb << 1
                     let mbit = mb & offs
@@ -249,8 +249,8 @@ fn run(p: mut List[u16], c: mut Coder, cur0: own strbuf, chunks: mut List[string
         }
         pr = u32(p[pi])
         bound = (rng >> 11) * pr
-        mut lb = p_len
-        mut fresh = false
+        let mut lb = p_len
+        let mut fresh = false
         if cod < bound {
             rng = bound
             p[pi] = u16.truncate(pr + ((2048 - pr) >> 5))
@@ -330,7 +330,7 @@ fn run(p: mut List[u16], c: mut Coder, cur0: own strbuf, chunks: mut List[string
                 }
                 pr = u32(p[pi])
                 bound = (rng >> 11) * pr
-                mut dist = rep1
+                let mut dist = rep1
                 if cod < bound {
                     rng = bound
                     p[pi] = u16.truncate(pr + ((2048 - pr) >> 5))
@@ -380,9 +380,9 @@ fn run(p: mut List[u16], c: mut Coder, cur0: own strbuf, chunks: mut List[string
         }
         pr = u32(p[pi])
         bound = (rng >> 11) * pr
-        mut tb = lb + 2 + (pstate << 3)
-        mut nb: size = 3
-        mut len: size = 2
+        let mut tb = lb + 2 + (pstate << 3)
+        let mut nb: size = 3
+        let mut len: size = 2
         if cod < bound {
             rng = bound
             p[pi] = u16.truncate(pr + ((2048 - pr) >> 5))
@@ -416,7 +416,7 @@ fn run(p: mut List[u16], c: mut Coder, cur0: own strbuf, chunks: mut List[string
                 len = 18
             }
         }
-        mut m: size = 1
+        let mut m: size = 1
         for _ in 0..nb {
             pi = tb + m
             if rng < 16777216 {
@@ -476,7 +476,7 @@ fn run(p: mut List[u16], c: mut Coder, cur0: own strbuf, chunks: mut List[string
                 rep0 = slot
             } else {
                 let direct = (slot >> 1) - 1
-                mut d = 2 | (slot & 1)
+                let mut d = 2 | (slot & 1)
                 if slot < 14 {
                     d = d << direct
                     tb = p_special + d - slot
@@ -574,17 +574,17 @@ fn run(p: mut List[u16], c: mut Coder, cur0: own strbuf, chunks: mut List[string
         }
         made += len
         let fill = cur.len()
-        mut src = cbase + fill - rep0 - 1
+        let mut src = cbase + fill - rep0 - 1
         if src < dropped << 14 {
             result = lz_reach
             break main
         }
-        mut rest = len
+        let mut rest = len
         while rest > 0 {
-            mut k = 16384 - cur.len()
+            let mut k = 16384 - cur.len()
             if k > rest { k = rest }
             if src >= cbase {
-                mut from = src - cbase
+                let mut from = src - cbase
                 for _ in 0..k {
                     cur.push_byte(cur.get(from) or 0)
                     from += 1

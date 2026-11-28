@@ -74,7 +74,7 @@ import "strings"
 
 /// What a value of T looks like, for a debugger or a log.
 pub fn describe[T: fields[formattable]](v: T) -> string {
-    mut parts = List[string]()
+    let mut parts = List[string]()
     for f in fields[T] {
         parts.push(f"{f.name}: {f.get(v)}")
     }
@@ -231,7 +231,7 @@ evaluates it at build time:
 - A call whose arguments are all constants, of a function that is
   **pure**, is evaluated by the compiler and replaced by its value.
   Pure means that what it reaches does no I/O, uses no `unsafe`, calls
-  nothing foreign, starts no task, and reads no package-level `mut`.
+  nothing foreign, starts no task, and reads no package-level `let mut`.
   This is inferred, not declared: the checker already knows each of
   these.
 - Where a constant is only an optimization, a call that is not pure or
@@ -271,7 +271,7 @@ shows only the arm it took:
 ```
 $ deox expand app describe[Point]
 fn describe_Point(v: Point) -> string {
-    mut parts = List[string]()
+    let mut parts = List[string]()
     // field x
     parts.push(f"x: {v.x}")
     // field y

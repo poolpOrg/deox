@@ -13,7 +13,7 @@ fn (t: own Token) drop() {
 }
 
 fn offer(out: chan Token, stop: chan (), t: own Token) -> bool {
-    mut sent = false
+    let mut sent = false
     select {
         case out <- t: sent = true
         case <-stop:   { }

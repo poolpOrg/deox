@@ -5,7 +5,7 @@ import "os"
 import "os/process"
 
 fn head() -> Result[string, Error] {
-    mut args = List[string]()
+    let mut args = List[string]()
     args.push("rev-parse")
     args.push("--short")
     args.push("HEAD")
@@ -16,7 +16,7 @@ fn head() -> Result[string, Error] {
 
 fn unpack(path: string) -> Result[(), Error] {
     let f = os.open(path)?
-    mut r = tar.reader(f)
+    let mut r = tar.reader(f)
     discard tar.extract(&r, "dest", tar.options())?  // refuses ../ and absolute names
     return Ok
 }

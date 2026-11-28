@@ -12,7 +12,7 @@ suite compiles.
 | In Go | Here |
 | --- | --- |
 | `x := 1` | `let x = 1` |
-| `count := 0`, reassigned later | `mut count = 0` |
+| `count := 0`, reassigned later | `let mut count = 0` |
 | `var name string = "ada"` | `let name: string = "ada"` |
 | `func add(a, b int) int` | `fn add(a: int, b: int) -> int` |
 | `func (p Point) Name() string` | `fn (p: Point) name() -> string` |
@@ -23,9 +23,9 @@ suite compiles.
 | `func First[T any](xs []T)` | `fn first[T: copyable](xs: []T) -> Option[T]` |
 | `func Join(parts ...string) string`, `Join(xs...)` | `fn join(parts: ..string) -> string`, `join(..xs)` |
 | a second function or an options struct for one option | `fn dial(addr: string, timeout: int = 30)` |
-| `xs := []int{}` | `mut xs = List[int]()` |
+| `xs := []int{}` | `let mut xs = List[int]()` |
 | `xs = append(xs, 4)` | `xs.push(4)` |
-| `m := map[string]int{}` | `mut m = Map[string, int]()` |
+| `m := map[string]int{}` | `let mut m = Map[string, int]()` |
 | `m["k"] = x` | `m["k"] = x` |
 | `v, ok := m["k"]` | `let v = m.get("k") or 0` |
 | `for i := 0; i < 10; i++ {` | `for i in 0..10 {` |

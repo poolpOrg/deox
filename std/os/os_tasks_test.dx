@@ -48,9 +48,9 @@ import "strings"
         // 200 times at least, and until the file has been replaced a
         // few times under it: with one worker the reader may get all
         // its turns while the first write waits for the disk.
-        mut bad = 0
-        mut reads = 0
-        mut raced = false
+        let mut bad = 0
+        let mut reads = 0
+        let mut raced = false
         while reads < 200 || !raced {
             match read_file(watched) {
                 Ok(s)  => { if !whole(s) { bad += 1 } }
@@ -65,8 +65,8 @@ import "strings"
         report <- bad
     }
     // The file is rewritten until the reader has read it 200 times.
-    mut writes = 0
-    mut bad = -1
+    let mut writes = 0
+    let mut bad = -1
     while bad < 0 {
         if writes % 2 == 0 { write_file_atomic(path, b)? } else { write_file_atomic(path, a)? }
         writes += 1

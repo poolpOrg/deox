@@ -15,8 +15,8 @@ fn yes(b: bool) -> string {
 
 // a + b, two little-endian numbers of the same length.
 fn sum(a: string, b: string) -> string {
-    mut out = strbuf()
-    mut carry = 0
+    let mut out = strbuf()
+    let mut carry = 0
     for i in 0..a.len() {
         let v = int(a[i]) + int(b[i]) + carry
         out.push_byte(u8.truncate(v))

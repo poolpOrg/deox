@@ -10,8 +10,8 @@ fn unhex(s: string) -> string {
 
 // n bytes that depend on the seed, the same on every run.
 fn noise(seed: u64, n: size) -> string {
-    mut x = seed * 2 + 1
-    mut sb = strbuf()
+    let mut x = seed * 2 + 1
+    let mut sb = strbuf()
     for _ in 0..n {
         x = u64.wrapping_mul(x, 6364136223846793005)
         x = u64.wrapping_add(x, 1442695040888963407)
@@ -22,7 +22,7 @@ fn noise(seed: u64, n: size) -> string {
 
 // s with one bit flipped.
 fn flip(s: string, bit: size) -> string {
-    mut sb = strbuf()
+    let mut sb = strbuf()
     for j in 0..s.len() { sb.push_byte(if j == bit / 8 { s[j] ^ (u8(1) << u8(bit % 8)) } else { s[j] }) }
     return sb.into_string()
 }
@@ -58,8 +58,8 @@ fn open_any(key: string, nonce: string, sealed: string, aad: string, x: bool) ->
 // an invalid one must not open, with the error that says why.
 fn run_wycheproof(cases: []string, x: bool) -> (int, int) {
     let nonce_len = if x { nonce_size_x } else { nonce_size }
-    mut accepted = 0
-    mut refused = 0
+    let mut accepted = 0
+    let mut refused = 0
     for i in 0..cases.len() {
         let f = strings.split(cases[i], " ")
         let id = f[0]

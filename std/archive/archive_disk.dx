@@ -14,11 +14,11 @@ import "strings"
 /// directory, or when a directory cannot be made. The last element
 /// itself is not examined: settle does that.
 pub fn prepare(dest: string, rel: string) -> Result[string, string] {
-    mut at = dest.copy()
+    let mut at = dest.copy()
     if rel.len() == 0 { return Ok(at) }
-    mut from: size = 0
+    let mut from: size = 0
     loop {
-        mut end = from
+        let mut end = from
         while end < rel.len() && rel[end] != '/' { end += 1 }
         at = if at.len() == 0 { rel[from..end].copy() } else if strings.ends_with(at, "/") { at + rel[from..end] } else { at + "/" + rel[from..end] }
         if end >= rel.len() { return Ok(at) }
@@ -76,8 +76,8 @@ pub fn settle_replace(target: string) -> Result[(), string] {
 /// finish_file.
 pub fn begin_file(target: string, atomic: bool) -> Result[(os.File, string), io.Error] {
     if !atomic { return Ok((os.create(target)?, target.copy())) }
-    mut dir = "."
-    mut base = target.copy()
+    let mut dir = "."
+    let mut base = target.copy()
     match strings.last_index(target, "/") {
         Some(i) => {
             dir = if i == 0 { "/" } else { target[..i].copy() }

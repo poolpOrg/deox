@@ -205,7 +205,7 @@ pub unit eur_cent = EUR / 100
 pub unit usd_cent = USD / 100
 
 fn total(items: []i64[eur_cent]) -> i64[eur_cent] {
-    mut sum: i64[eur_cent] = 0
+    let mut sum: i64[eur_cent] = 0
     for x in items { sum += x }
     return sum
 }
@@ -228,7 +228,7 @@ constant parameter is (§3.1), bounded by `unit`:
 
 ```dx fragment
 fn mean[U: unit](xs: []f64[U]) -> f64[U] {
-    mut sum: f64[U] = 0.0
+    let mut sum: f64[U] = 0.0
     for x in xs { sum += x }
     return sum / f64(xs.len())               // f64[U] / f64 is f64[U]
 }

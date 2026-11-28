@@ -27,14 +27,14 @@ fn rawpanic() -> Result[(), io.Error] {
 }
 
 fn myself(mode: string) -> process.Command {
-    mut args = List[string]()
+    let mut args = List[string]()
     args.push(mode.copy())
     return process.command(os.args()[0], args)
 }
 
 // Reads the child's output until it holds want.
 fn read_until(s: pty.Session, want: string) -> Result[string, io.Error] {
-    mut seen = ""
+    let mut seen = ""
     while !strings.contains(seen, want) {
         let chunk = s.read(4096)?
         if chunk.len() == 0 { break }
@@ -46,11 +46,11 @@ fn read_until(s: pty.Session, want: string) -> Result[string, io.Error] {
 // Whether the terminal at path reads whole lines, which raw mode turns
 // off: asked of stty, which opens the terminal itself.
 fn line_mode(path: string) -> Result[bool, io.Error] {
-    mut settings = ""
+    let mut settings = ""
     // -F is GNU's spelling of the flag and -f BSD's.
     let flags: [2]string = ["-F", "-f"]
     for i in 0..flags.len() {
-        mut args = List[string]()
+        let mut args = List[string]()
         args.push(flags[i].copy())
         args.push(path.copy())
         args.push("-a")
@@ -69,13 +69,13 @@ fn visible(s: string) -> string {
 
 fn parent() -> Result[(), io.Error] {
     let dims = term.Size{ rows: 24, cols: 80 }
-    mut asked = pty.start(myself("password"), dims)?
+    let mut asked = pty.start(myself("password"), dims)?
     let prompt = read_until(asked, "Password: ")?
     asked.write("s3cret\n")?
     let rest = asked.read_all()?
     print(f"password: {visible(prompt + rest)} (status {asked.wait()?})")
 
-    mut raw = pty.start(myself("rawpanic"), dims)?
+    let mut raw = pty.start(myself("rawpanic"), dims)?
     let name = raw.slave_name()
     let first = read_until(raw, "raw\n")?
     print(f"the child wrote {visible(first)}: line mode {line_mode(name)?}")
@@ -88,7 +88,7 @@ fn parent() -> Result[(), io.Error] {
 
 fn main() {
     let args = os.args()
-    mut r: Result[(), io.Error] = Ok(())
+    let mut r: Result[(), io.Error] = Ok(())
     if args.len() == 1 {
         r = parent()
     } else if args[1] == "password" {

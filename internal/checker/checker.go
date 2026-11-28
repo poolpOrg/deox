@@ -382,11 +382,11 @@ func (c *Checker) noteLet(v *types.Var, pos token.Pos) {
 	if c.letAt == nil {
 		c.letAt = map[*types.Var]token.Edit{}
 	}
-	c.letAt[v] = token.Edit{File: c.file, Off: pos.Offset, End: pos.Offset + len("let"), New: "mut"}
+	c.letAt[v] = token.Edit{File: c.file, Off: pos.Offset + len("let"), End: pos.Offset + len("let"), New: " mut"}
 }
 
-// mutFix is the fix that declares v with mut, when it was declared
-// with a let this check saw.
+// mutFix is the fix that declares v with let mut, when it was
+// declared with a let this check saw.
 func (c *Checker) mutFix(v *types.Var) *token.Fix {
 	if v == nil {
 		return nil
@@ -395,7 +395,7 @@ func (c *Checker) mutFix(v *types.Var) *token.Fix {
 	if !ok {
 		return nil
 	}
-	return &token.Fix{Title: "Declare " + v.Name() + " with mut", Edits: []token.Edit{e}}
+	return &token.Fix{Title: "Declare " + v.Name() + " with let mut", Edits: []token.Edit{e}}
 }
 
 // ---------------------------------------------------------------------------
@@ -1905,7 +1905,7 @@ func (c *Checker) checkGlobalType(d *ast.ValueDecl, t types.Type) {
 	}
 	if d.Mutable {
 		if !types.IsTrivial(t) {
-			c.errorf(d.At, "package-level mut %s has type %s, which is not trivially copyable; a package-level mut is unsynchronised shared state and may only hold scalars. Use a let, or pass the value to the tasks that need it", d.Name, t)
+			c.errorf(d.At, "package-level let mut %s has type %s, which is not trivially copyable; a package-level let mut is unsynchronised shared state and may only hold scalars. Use a let, or pass the value to the tasks that need it", d.Name, t)
 		}
 		return
 	}

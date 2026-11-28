@@ -91,7 +91,7 @@ rather than carrying on with a wrong number:
 
 ```dx file=code/04_overflow.dx
 fn main() {
-    mut x: u8 = 250
+    let mut x: u8 = 250
     for _ in 0..10 {
         x += 1
     }

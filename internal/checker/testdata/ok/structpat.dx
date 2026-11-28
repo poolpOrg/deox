@@ -22,7 +22,7 @@ struct Writer {
 
 fn (w: own Writer) finish() -> string {
     let Writer{ out, last } = w
-    mut o = out
+    let mut o = out
     o.push_byte(last)
     return o.into_string()
 }
@@ -48,7 +48,7 @@ fn main() {
     print(describe(Timed{ at: 4, seq: 2, event: Event.Leave(id: 7) }))
     let t = Timed{ at: 0, seq: 3, event: Event.Leave(id: 1) }
     print(f"{kind(t)} | {kind(Timed{ at: 5, seq: 4, event: Event.Leave(id: 2) })} | {kind(Timed{ at: 6, seq: 5, event: Event.Arrive(Res{ name: "bob" }) })}")
-    mut w = Writer{ out: strbuf(), last: '!' }
+    let mut w = Writer{ out: strbuf(), last: '!' }
     w.out.push("done")
     print(w.finish())
     if let Timed{ at, seq: 9, event: _ } = t { print(f"seq nine at {at}") } else { print("not nine") }

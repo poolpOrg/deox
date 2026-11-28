@@ -2,7 +2,7 @@
 // exported here is reachable unqualified: Option and Result, printing
 // and panicking, the collections, and the iterator adapters.
 //
-//   mut xs = List[int]()
+//   let mut xs = List[int]()
 //   xs.push(3)
 //   let first = xs.get(0) or 0
 //   print(f"{xs.len()} items, the first is {first}")
@@ -100,11 +100,11 @@ pub struct List[T] { }
 /// that grows by pushes alone doubles its room as it goes, and holds
 /// the old and the new while it moves.
 ///
-///   mut out = List[u8].with_capacity(input.len())
+///   let mut out = List[u8].with_capacity(input.len())
 @builtin pub fn List[T].with_capacity(n: size) -> List[T]
 /// A list of n copies of value, allocated once and to that size.
 ///
-///   mut seen = List.filled(n, false)
+///   let mut seen = List.filled(n, false)
 @builtin pub fn List[T].filled(n: size, value: T) -> List[T] where T: copyable
 
 /// Appends x, in constant time amortised.
@@ -150,7 +150,7 @@ pub fn (l: List[T]) last() -> borrow Option[T] {
 /// Reverses the order of the elements, in place.
 pub fn (l: mut List[T]) reverse() {
     let n = l.len()
-    mut i: size = 0
+    let mut i: size = 0
     while i + 1 < n - i {
         l.swap(i, n - 1 - i)
         i += 1
@@ -165,7 +165,7 @@ pub fn (l: mut List[T]) truncate(n: size) {
 /// Inserts x at i, shifting the rest up; i may be len().
 pub fn (l: mut List[T]) insert(i: size, x: own T) {
     l.push(x)
-    mut j = l.len() - 1
+    let mut j = l.len() - 1
     while j > i {
         l.swap(j, j - 1)
         j -= 1
@@ -174,8 +174,8 @@ pub fn (l: mut List[T]) insert(i: size, x: own T) {
 
 /// The index of x in a list sorted by less, or None.
 pub fn (l: List[T]) binary_search(x: T, less: fn(T, T) -> bool) -> Option[size] {
-    mut lo: size = 0
-    mut hi = l.len()
+    let mut lo: size = 0
+    let mut hi = l.len()
     while lo < hi {
         let mid = lo + (hi - lo) / 2
         let y = l.get(mid) or panic("binary_search: index")
@@ -188,8 +188,8 @@ pub fn (l: List[T]) binary_search(x: T, less: fn(T, T) -> bool) -> Option[size] 
 
 /// Inserts x where it keeps a list sorted by less, after equal elements.
 pub fn (l: mut List[T]) insert_sorted(x: own T, less: fn(T, T) -> bool) {
-    mut lo: size = 0
-    mut hi = l.len()
+    let mut lo: size = 0
+    let mut hi = l.len()
     while lo < hi {
         let mid = lo + (hi - lo) / 2
         let y = l.get(mid) or panic("insert_sorted: index")
@@ -202,7 +202,7 @@ pub fn (l: mut List[T]) insert_sorted(x: own T, less: fn(T, T) -> bool) {
 pub fn (l: mut List[T]) dedup(eq: fn(T, T) -> bool) {
     let n = l.len()
     if n < 2 { return }
-    mut w: size = 0
+    let mut w: size = 0
     for r in 1..n {
         let same = eq(l.get(w) or panic("dedup: index"), l.get(r) or panic("dedup: index"))
         if !same {
@@ -215,7 +215,7 @@ pub fn (l: mut List[T]) dedup(eq: fn(T, T) -> bool) {
 
 /// Consumes the list into an iterator over its elements, in order.
 pub fn (l: own List[T]) into_iter() -> ListIter[T] {
-    mut items = l
+    let mut items = l
     items.reverse()
     return ListIter[T]{ items: items }
 }
@@ -364,8 +364,8 @@ pub fn (z: mut Zipped[A, B]) next() -> Option[(A.Item, B.Item)] {
 
 /// fold(it, init, f): f over the elements, from init.
 pub fn fold[I: Iterator, A](it: own I, init: own A, f: fn(A, I.Item) -> A) -> A {
-    mut i = it
-    mut acc = init
+    let mut i = it
+    let mut acc = init
     while let Some(x) = i.next() {
         acc = f(acc, x)
     }
@@ -374,23 +374,23 @@ pub fn fold[I: Iterator, A](it: own I, init: own A, f: fn(A, I.Item) -> A) -> A 
 
 /// The number of elements.
 pub fn count[I: Iterator](it: own I) -> size {
-    mut i = it
-    mut n: size = 0
+    let mut i = it
+    let mut n: size = 0
     while let Some(_) = i.next() { n += 1 }
     return n
 }
 
 /// The elements, in a list.
 pub fn collect[I, T](it: own I) -> List[T] where I: Iterator, I.Item == T {
-    mut i = it
-    mut out = List[T]()
+    let mut i = it
+    let mut out = List[T]()
     while let Some(x) = i.next() { out.push(x) }
     return out
 }
 
 /// Whether some element satisfies pred.
 pub fn any[I: Iterator](it: own I, pred: fn(I.Item) -> bool) -> bool {
-    mut i = it
+    let mut i = it
     while let Some(x) = i.next() {
         if pred(x) { return true }
     }
@@ -399,7 +399,7 @@ pub fn any[I: Iterator](it: own I, pred: fn(I.Item) -> bool) -> bool {
 
 /// Whether every element satisfies pred.
 pub fn all[I: Iterator](it: own I, pred: fn(I.Item) -> bool) -> bool {
-    mut i = it
+    let mut i = it
     while let Some(x) = i.next() {
         if !pred(x) { return false }
     }
@@ -481,9 +481,9 @@ pub struct strbuf { }
 /// An empty buffer with room for n bytes: the pushes that fit in them
 /// allocate nothing, and the buffer grows as any other past them.
 ///
-///   mut out = strbuf.with_capacity(input.len())
+///   let mut out = strbuf.with_capacity(input.len())
 pub fn strbuf.with_capacity(n: size) -> strbuf {
-    mut b = strbuf()
+    let mut b = strbuf()
     b.reserve(n)
     return b
 }
@@ -610,7 +610,7 @@ fn (h: Heap[T]) before(i: size, j: size) -> bool {
 /// Adds x, in time logarithmic in the heap's size.
 pub fn (h: mut Heap[T]) push(x: own T) {
     h.items.push(x)
-    mut i = h.items.len() - 1
+    let mut i = h.items.len() - 1
     while i > 0 {
         let parent = (i - 1) / 2
         if !h.before(i, parent) { break }
@@ -625,12 +625,12 @@ pub fn (h: mut Heap[T]) pop() -> Option[T] {
     if n == 0 { return None }
     h.items.swap(0, n - 1)
     let out = h.items.pop()
-    mut i: size = 0
+    let mut i: size = 0
     let m = n - 1
     loop {
         let l = 2 * i + 1
         let r = l + 1
-        mut best = i
+        let mut best = i
         if l < m && h.before(l, best) { best = l }
         if r < m && h.before(r, best) { best = r }
         if best == i { break }
@@ -689,7 +689,7 @@ pub fn (m: mut OrderedMap[K, V]) clear() {
 }
 
 fn (m: OrderedMap[K, V]) find(k: K) -> size {
-    mut n = m.root
+    let mut n = m.root
     while n != tree_nil {
         let node = m.nodes.get(n) or panic("ordered map: index")
         if k < node.key { n = node.left }
@@ -724,7 +724,7 @@ pub fn (m: mut OrderedMap[K, V]) update(k: K, f: fn(mut V)) -> bool {
 /// k, in place. A key that is there keeps its value, and k and init
 /// are dropped.
 pub fn (m: mut OrderedMap[K, V]) upsert(k: own K, init: own V, f: fn(mut V)) {
-    mut n = m.find(k)
+    let mut n = m.find(k)
     if n == tree_nil {
         // A new node is always the last of the list, wherever the
         // rotations link it.
@@ -806,7 +806,7 @@ fn (m: mut OrderedMap[K, V]) rebalance(n: size) -> size {
 /// takes the new value.
 fn (m: mut OrderedMap[K, V]) insert_at(n: size, k: own K, v: own V) -> size {
     if n == tree_nil {
-        mut vals = List[V]()
+        let mut vals = List[V]()
         vals.push(v)
         m.nodes.push(TreeNode[K, V]{ key: k, vals: vals, left: tree_nil, right: tree_nil, height: 1 })
         return m.nodes.len() - 1
@@ -834,7 +834,7 @@ pub fn (m: mut OrderedMap[K, V]) insert(k: own K, v: own V) {
 }
 
 fn (m: OrderedMap[K, V]) min_of(n: size) -> size {
-    mut cur = n
+    let mut cur = n
     while m.left_of(cur) != tree_nil { cur = m.left_of(cur) }
     return cur
 }
@@ -896,7 +896,7 @@ fn (m: mut OrderedMap[K, V]) relocate(from: size, to: size) {
         m.root = to
         return
     }
-    mut n = m.root
+    let mut n = m.root
     loop {
         let l = m.left_of(n)
         let r = m.right_of(n)
@@ -941,7 +941,7 @@ pub fn (m: OrderedMap[K, V]) first() -> borrow Option[V] {
 /// The value of the largest key.
 pub fn (m: OrderedMap[K, V]) last() -> borrow Option[V] {
     if m.root == tree_nil { return None }
-    mut cur = m.root
+    let mut cur = m.root
     while m.right_of(cur) != tree_nil { cur = m.right_of(cur) }
     let node = m.nodes.get(cur) or panic("ordered map: index")
     return node.vals.get(0)
@@ -949,8 +949,8 @@ pub fn (m: OrderedMap[K, V]) last() -> borrow Option[V] {
 
 /// Calls f on every pair in key order.
 pub fn (m: OrderedMap[K, V]) each(f: fn(K, V)) {
-    mut stack = List[size]()
-    mut n = m.root
+    let mut stack = List[size]()
+    let mut n = m.root
     while n != tree_nil || stack.len() > 0 {
         while n != tree_nil {
             stack.push(n)
@@ -965,8 +965,8 @@ pub fn (m: OrderedMap[K, V]) each(f: fn(K, V)) {
 
 /// Calls f on every pair whose key is in [lo, hi), in key order.
 pub fn (m: OrderedMap[K, V]) each_range(lo: K, hi: K, f: fn(K, V)) {
-    mut stack = List[size]()
-    mut n = m.root
+    let mut stack = List[size]()
+    let mut n = m.root
     while n != tree_nil || stack.len() > 0 {
         while n != tree_nil {
             stack.push(n)
