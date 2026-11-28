@@ -11,6 +11,12 @@
 //     files: { "/data/in.txt": "hello\n" },
 //   });
 //
+// A program's extern "js" functions (docs/js.md) come from the files
+// deox web writes under js/, beside this one, or from the js option,
+// which maps each file's name in the module to its functions:
+//
+//   await run(wasm, { js: { "app/app_wasi.js": { add: (a, b) => a + b } } });
+//
 // Files live in memory, under the one preopened directory, /, from the
 // files option on; they are gone when the run ends, and `run` returns
 // them with the status, as result.files. Standard input is the stdin
@@ -574,13 +580,33 @@ export async function run(wasm, opts = {}) {
     },
   };
 
-  // Every import the module names: WASI's, the browser's, and ENOSYS
-  // for what this host does not have.
+  // Every import the module names: WASI's, the browser's, the
+  // program's own JS (extern "js", from the files under js/ or the js
+  // option), and ENOSYS for what this host does not have. A program's
+  // JS function that is not there stops the module before it starts.
   const module = await WebAssembly.compile(wasm);
   const imports = { wasi_snapshot_preview1: {}, deox_web: {} };
+  const loaded = new Map();
+  const jsModule = async (name) => {
+    if (opts.js?.[name]) return opts.js[name];
+    if (!loaded.has(name)) {
+      const url = new URL("js/" + name, opts.jsBase ?? import.meta.url);
+      loaded.set(name, import(url.href).catch((e) => {
+        throw new Error(`the program's JavaScript ${name} could not be loaded from ${url.href}: ${e.message ?? e}`);
+      }));
+    }
+    return loaded.get(name);
+  };
   for (const imp of WebAssembly.Module.imports(module)) {
     if (imp.kind !== "function") continue;
-    const have = imp.module === "wasi_snapshot_preview1" ? wasi[imp.name] : imp.module === "deox_web" ? web[imp.name] : undefined;
+    let have;
+    if (imp.module === "wasi_snapshot_preview1") have = wasi[imp.name];
+    else if (imp.module === "deox_web") have = web[imp.name];
+    else if (imp.module.endsWith(".js")) {
+      const m = await jsModule(imp.module);
+      have = m[imp.name];
+      if (typeof have !== "function") throw new Error(`${imp.module} has no exported function ${imp.name}, which the program declares extern "js"`);
+    }
     (imports[imp.module] ??= {})[imp.name] = have ?? (() => ERR.NOSYS);
   }
   const instance = await WebAssembly.instantiate(module, imports);
