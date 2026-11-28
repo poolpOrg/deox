@@ -62,6 +62,16 @@ func NewAt(src []byte, base token.Pos) *Lexer {
 // Errors returns the errors encountered so far.
 func (l *Lexer) Errors() []*Error { return l.errors }
 
+// Text is the source from byte offset from to to, without the blanks
+// around it, for a message that quotes what was written.
+func (l *Lexer) Text(from, to int) string {
+	from, to = from-l.base, to-l.base
+	if from < 0 || to > len(l.src) || from > to {
+		return ""
+	}
+	return strings.TrimSpace(string(l.src[from:to]))
+}
+
 func (l *Lexer) errorf(pos token.Pos, format string, args ...any) {
 	l.errors = append(l.errors, &Error{Pos: pos, Msg: fmt.Sprintf(format, args...)})
 }
@@ -489,6 +499,11 @@ func (l *Lexer) scanOperator(pos token.Pos) token.Token {
 	case '*':
 		if n1 == '=' {
 			return two(token.MUL_ASSIGN)
+		}
+		if n1 == '*' {
+			// The power. Where two stars are two pointers or two
+			// dereferences, the parser splits it (Parser.splitPow).
+			return two(token.POW)
 		}
 		return one(token.MUL)
 	case '/':

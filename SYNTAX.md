@@ -1065,6 +1065,7 @@ postfix   x.f   t.0   x[i]   f(x)   x?
 unary     -x   !x   ~x   &x   *p   <-ch   ref x   ref mut x   weak h
                                         (& only at a call site; * only in unsafe)
 as        x as T                        (-x as u8 converts -x; a * b as f64 converts b)
+power     **                            (-x ** 2 and a ** b ** c refused)
 mul       *   /   %   <<   >>   &
 add       +   -   |   ^
 compare   ==   !=   <   <=   >   >=
@@ -1145,6 +1146,16 @@ fallback  or
   `i32.checked_sub(a, b)`, each for `add`, `sub` and `mul`. The power
   is named the same way, `i64.pow(x, n)`, which traps, and
   `wrapping_pow`, `saturating_pow` and `checked_pow`, with `n` a `u64`.
+- `x ** n` is the power (SPEC §4.3): `T.pow(x, n)` on an integer, with
+  `n` a `u64` (`x ** k as u64` for a signed `k`), the library's `pow`
+  on two floats of one type, and the method `fn (x: T) pow(n: u64) ->
+  T` on a type of the program's own. It binds tighter than `*` and
+  looser than `as` and the prefix operators, and the two readings
+  other languages disagree on are refused rather than chosen: `-x ** 2`
+  asks for `-(x ** 2)` or `(-x) ** 2`, and `a ** b ** c` for the
+  parentheses. There is no `**=`. Where a type or an operand begins,
+  `**` is two stars: `**T` is a pointer to a pointer and `**pp`
+  dereferences twice, but `a**p` is a power, and `a * *p` the product.
 - A conversion is written `x as T`, not as a call: `x as i32` widens
   or traps on narrowing (SPEC §4.4). The two that change the value are
   calls on the type: `i8.truncate(x)` chops bits; `u8.saturate(x)` clamps,

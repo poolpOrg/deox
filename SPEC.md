@@ -1659,6 +1659,20 @@ language pleasant to write.
   base's, and a `Secret[T]` (§4.6) has none either, as the power is a
   loop over the exponent's bits. `math.ipow(b, e)` is `int.pow(b, e as
   u64)`.
+- **`x ** n` is the power** where it has one meaning. On an integer it
+  is `T.pow(x, n)`, with `n` a `u64` and a signed one converted, `x **
+  n as u64`; on a float, `x ** y` with both of one float type is the
+  library's `pow` (`powf` for an `f32`), a call at run time and inexact
+  as below, and `x ** 2` is that call too, not `x * x`; on a type of
+  the program's own it calls the method `fn (x: T) pow(n: u64) -> T`,
+  the receiver borrowed and a new value returned, as `bigint.Int`
+  declares. A constant base takes the type wanted of it, `let b: u8 =
+  3 ** 5`. A number with a unit, a `Secret[T]`, an `f16` or a `bf16`
+  has no `**`, and `x ** p` with a raw pointer `p` says to write `x *
+  *p`, which is what `x**p` meant before `**` was an operator. `**`
+  binds tighter than `*` and looser than `as`; `-x ** 2` and `a ** b **
+  c` are refused with the parentheses to write (SYNTAX.md §14), and
+  there is no `**=`.
 - Negating the smallest value of a signed type traps, as subtracting it
   from zero does; `-128` written as an `i8` is a constant, not a negation.
 - **Integers of different types compare by value.** `==`, `!=`, `<`,

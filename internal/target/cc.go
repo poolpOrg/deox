@@ -60,7 +60,7 @@ var libmCalls = []string{
 	"sin", "cos", "tan", "asin", "acos", "atan", "atan2",
 	"sinh", "cosh", "tanh",
 	"exp", "exp2", "log", "log2", "log10",
-	"pow", "cbrt", "hypot",
+	"pow", "powf", "cbrt", "hypot",
 }
 
 // MathFlags make every call of those functions a call of the target's
