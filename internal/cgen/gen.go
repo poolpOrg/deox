@@ -1876,6 +1876,10 @@ func (g *Gen) instance(fn *types.Func, binds map[*types.TypeParam]types.Type) *f
 		// package.function whichever way it was built.
 		inst.name = externalName(fn)
 	}
+	if fn.Extern == "js" {
+		g.jsImport(inst)
+		return inst
+	}
 	if fn.Extern != "" {
 		// A C function: declared from its deoxlang signature under a
 		// private name bound to the real symbol, so the declaration can
