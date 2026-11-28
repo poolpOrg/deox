@@ -270,7 +270,7 @@ Each step stands alone, with its own test:
    Negotiation and Retry (§17), every frame of §19 encoded and parsed,
    and the transport parameters (§18), each parse refusing what is
    malformed with the error code a peer would be closed with
-   (FRAME_ENCODING_ERROR, TRANSPORT_PARAMETER_ERROR, PROTOCOL_ERROR).
+   (FRAME_ENCODING_ERROR, TRANSPORT_PARAMETER_ERROR, PROTOCOL_VIOLATION).
    No connection yet. Test: RFC 9000's examples of §16 and Appendix
    A.1, a round trip of every frame type and of the transport
    parameters, and each malformed case refused with its code.
