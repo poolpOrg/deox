@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -33,6 +34,9 @@ int greet_add(int a, int b);
 int64_t greet_square(int64_t i);
 double greet_norm2(const struct Point *p);
 int64_t greet_sum(int64_t n);
+uint64_t greet_where(int64_t n);
+uint64_t greet_where_task(void);
+bool greet_closed_write(void);
 
 #ifdef __cplusplus
 }
@@ -42,19 +46,19 @@ int64_t greet_sum(int64_t n);
 `
 
 // TestCArchive builds testdata/carchive/greet as a static library
-// (docs/mobile.md, step 1) under both backends and links it into a C
-// host, which calls it from its main thread and from four threads of
-// its own at once: an export that computes, one that reads what the
+// (docs/mobile.md, steps 1 and 2) under both backends and links it into
+// a C host, which calls it from its main thread and from four threads
+// of its own at once: an export that computes, one that reads what the
 // package's initialiser made, one that takes a @c struct, an exported
-// value, and one that spawns tasks and receives from a channel. The
+// value, and one that spawns tasks and receives from a channel. An
+// export that nothing it reaches parks (@noblock, inferred) runs on
+// the calling thread, a million times over four threads, and one that
+// may park on a thread of the library's. A write to a closed
+// connection fails without raising the SIGPIPE the host handles. The
 // header must be the one above and compile under -pedantic.
 func TestCArchive(t *testing.T) {
 	t.Parallel()
-	cache := sharedCache(t)
-	std, _ := filepath.Abs("../../std")
-	host, _ := filepath.Abs("testdata/carchive/host.c")
-	pkg, _ := filepath.Abs("testdata/carchive/greet")
-	const want = "version=3 add=5 square=49 norm2=25 sum=4950\nthreads agree\n"
+	const want = "version=3 add=5 square=49 norm2=25 sum=4950\nthreads agree\nclosed write failed=1 handler kept=1 raised=0\n"
 	for _, backend := range []string{"c", "llvm"} {
 		t.Run(backend, func(t *testing.T) {
 			t.Parallel()
@@ -63,24 +67,9 @@ func TestCArchive(t *testing.T) {
 					t.Skip("no clang for the LLVM backend")
 				}
 			}
-			dir := t.TempDir()
-			lib := filepath.Join(dir, "libgreet.a")
-			cmd := exec.Command(driver(t), "build", "-buildmode=c-archive", "-backend="+backend, "-o", lib, pkg)
-			cmd.Env = append(os.Environ(), "DEOX_CACHE="+cache, "DEOX_STD="+std)
-			if out, err := cmd.CombinedOutput(); err != nil {
-				t.Fatalf("deox build: %v\n%s", err, out)
-			}
-			hdr, err := os.ReadFile(filepath.Join(dir, "libgreet.h"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if string(hdr) != greetHeader {
+			bin, hdr := greetHost(t, backend)
+			if hdr != greetHeader {
 				t.Errorf("the header is\n%s\nwant\n%s", hdr, greetHeader)
-			}
-			bin := filepath.Join(dir, "host")
-			cc := exec.Command("cc", "-Wall", "-Werror", "-pedantic", "-std=c11", "-I", dir, "-o", bin, host, lib, "-lm", "-lpthread")
-			if out, err := cc.CombinedOutput(); err != nil {
-				t.Fatalf("linking the host: %v\n%s", err, out)
 			}
 			out, err := exec.Command(bin).CombinedOutput()
 			if err != nil || string(out) != want {
@@ -88,6 +77,53 @@ func TestCArchive(t *testing.T) {
 			}
 		})
 	}
+}
+
+// greetHost builds testdata/carchive/greet as a static library with the
+// given backend and links testdata/carchive/host.c with it, returning
+// the host and the header the build wrote.
+func greetHost(t testing.TB, backend string) (bin, header string) {
+	cache := sharedCache(t)
+	std, _ := filepath.Abs("../../std")
+	host, _ := filepath.Abs("testdata/carchive/host.c")
+	pkg, _ := filepath.Abs("testdata/carchive/greet")
+	dir := t.TempDir()
+	lib := filepath.Join(dir, "libgreet.a")
+	cmd := exec.Command(driver(t), "build", "-buildmode=c-archive", "-backend="+backend, "-o", lib, pkg)
+	cmd.Env = append(os.Environ(), "DEOX_CACHE="+cache, "DEOX_STD="+std)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("deox build: %v\n%s", err, out)
+	}
+	hdr, err := os.ReadFile(filepath.Join(dir, "libgreet.h"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin = filepath.Join(dir, "host")
+	cc := exec.Command("cc", "-Wall", "-Werror", "-pedantic", "-std=c11", "-I", dir, "-o", bin, host, lib, "-lm", "-lpthread")
+	if out, err := cc.CombinedOutput(); err != nil {
+		t.Fatalf("linking the host: %v\n%s", err, out)
+	}
+	return bin, string(hdr)
+}
+
+// BenchmarkCArchiveCall reports what a call from a thread of the
+// host's costs when it runs on that thread (an export that never
+// parks) and when it is handed to the library's scheduler (one that
+// may), in nanoseconds a call: the host times both itself.
+func BenchmarkCArchiveCall(b *testing.B) {
+	bin, _ := greetHost(b, "c")
+	var noblock, handoff float64
+	for b.Loop() {
+		out, err := exec.Command(bin, "bench").Output()
+		if err != nil {
+			b.Fatalf("the host: %v\n%s", err, out)
+		}
+		if _, err := fmt.Sscan(string(out), &noblock, &handoff); err != nil {
+			b.Fatalf("the host said %q: %v", out, err)
+		}
+	}
+	b.ReportMetric(noblock, "ns/noblock-call")
+	b.ReportMetric(handoff, "ns/handoff-call")
 }
 
 // TestCArchiveRefused checks what a library build refuses, each message

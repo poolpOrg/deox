@@ -2049,6 +2049,14 @@ static void dx_os_init(void) {
 	dx_w_args();
 }
 
+#if defined(DX_LIB) && !defined(DX_SIM)
+/* Windows has no SIGPIPE: a write to a closed pipe or socket is an
+ * error already. */
+static void dx_os_lib_threads(bool begin) {
+	(void)begin;
+}
+#endif
+
 static int dx_os_ncpu(void) {
 	DWORD n = GetActiveProcessorCount(ALL_PROCESSOR_GROUPS);
 	return n > 0 && n < 4096 ? (int)n : 1;

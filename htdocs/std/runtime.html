@@ -51,6 +51,9 @@ their profiles when the program ends, and SIGQUIT dumps the tasks.</p>
 <li><a href="#stack_remaining"><code>pub fn stack_remaining() -&gt; size</code></a></li>
 <li><a href="#with_stack"><code>pub fn with_stack(bytes: size, f: fn())</code></a></li>
 <li><a href="#with_stack_get"><code>pub fn with_stack_get[T](bytes: size, f: fn() -&gt; T) -&gt; T</code></a></li>
+<li><a href="#main_thread"><code>pub fn main_thread(f: fn())</code></a></li>
+<li><a href="#main_thread_get"><code>pub fn main_thread_get[T](f: fn() -&gt; T) -&gt; T</code></a></li>
+<li><a href="#is_main_thread"><code>pub fn is_main_thread() -&gt; bool</code></a></li>
 <li><a href="#start_cpu_profile"><code>pub fn start_cpu_profile(path: string) -&gt; Result[(), io.Error]</code></a></li>
 <li><a href="#stop_cpu_profile"><code>pub fn stop_cpu_profile() -&gt; Result[(), io.Error]</code></a></li>
 <li><a href="#write_heap_profile"><code>pub fn write_heap_profile(path: string) -&gt; Result[(), io.Error]</code></a></li>
@@ -89,6 +92,28 @@ the same panic as running out of any other.</p>
 <p>Like with_stack, returning what f returns. A closure that returns
 nothing is accepted here too, as a <code>fn() -&gt; ()</code>; with_stack stays
 for a named function of type <code>fn()</code>.</p>
+<h3 id="main_thread"><a href="#main_thread">fn main_thread</a></h3>
+<pre>pub fn main_thread(f: fn())</pre>
+<p>Runs f on the program&#39;s first thread, the one the system started
+the process on, and returns when f does. A GUI toolkit wants it:
+AppKit makes windows nowhere else, and GTK and Win32 keep their
+objects on the thread that made them. Until f returns this task
+runs there and nowhere else, and nothing else runs there: f may
+wait on a channel, sleep or take a lock, and comes back to the same
+thread; every foreign call it makes, and every callback C makes
+into it, is on that thread. A second task that asks while one holds
+the thread waits its turn; a call inside f runs at once. f borrows
+what it captures. Not from a callback that C made on a thread of
+its own.</p>
+<p><code>runtime.main_thread(fn() { app.run() })</code></p>
+<h3 id="main_thread_get"><a href="#main_thread_get">fn main_thread_get</a></h3>
+<pre>pub fn main_thread_get[T](f: fn() -&gt; T) -&gt; T</pre>
+<p>Like main_thread, returning what f returns.</p>
+<h3 id="is_main_thread"><a href="#is_main_thread">fn is_main_thread</a></h3>
+<pre>pub fn is_main_thread() -&gt; bool</pre>
+<p>Whether this task is running inside runtime.main_thread, on the
+program&#39;s first thread: what a binding checks before it calls a
+toolkit that must be called there.</p>
 <h3 id="start_cpu_profile"><a href="#start_cpu_profile">fn start_cpu_profile</a></h3>
 <pre>pub fn start_cpu_profile(path: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
 <p>Starts sampling where the program spends its CPU time, into the

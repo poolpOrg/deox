@@ -45,6 +45,9 @@ pub struct Header {
     pub versions: List[u32]
     /// A Retry's integrity tag, 16 bytes.
     pub tag: string
+    /// Where the packet begins in the datagram: the at parse_header
+    /// was given.
+    pub start: size
     /// Where the packet number begins, from the start of the datagram;
     /// the end of the packet for a Retry or a VersionNegotiation.
     pub pn_offset: size
@@ -54,8 +57,8 @@ pub struct Header {
     pub end: size
 }
 
-fn header(kind: PacketType, first: u8) -> Header {
-    return Header{ kind: kind, first: first, version: 0, dcid: "", scid: "", token: "", versions: List[u32](), tag: "", pn_offset: 0, end: 0 }
+fn header(kind: PacketType, first: u8, start: size) -> Header {
+    return Header{ kind: kind, first: first, version: 0, dcid: "", scid: "", token: "", versions: List[u32](), tag: "", start: start, pn_offset: 0, end: 0 }
 }
 
 fn type_bits(kind: PacketType) -> u8 {
@@ -78,7 +81,7 @@ pub fn parse_header(datagram: string, at: size, short_cid_len: size) -> Result[H
     let first = c.byte("the first byte")?
     if first & 0x80 == 0 {
         if first & 0x40 == 0 { return Err(c.fail("a short header whose fixed bit is 0")) }
-        let mut h = header(OneRtt, first)
+        let mut h = header(OneRtt, first, at)
         h.dcid = c.bytes(short_cid_len as u64, "the destination connection ID")?
         h.pn_offset = c.at
         h.end = c.end
@@ -86,7 +89,7 @@ pub fn parse_header(datagram: string, at: size, short_cid_len: size) -> Result[H
         return Ok(h)
     }
     let version = c.u32("the version")?
-    let mut h = header(Unsupported, first)
+    let mut h = header(Unsupported, first, at)
     h.version = version
     // The connection IDs of a version this package does not know may be
     // as long as 255 bytes (RFC 8999 §5.1).
