@@ -810,3 +810,31 @@ fn leftmost(n: borrow Node) -> borrow Node {
       (expression_statement
         (return_expression
           (identifier))))))
+
+====================
+mut fields of an @arena struct
+====================
+
+@arena struct Node {
+    name: string
+    mut parent: Option[borrow Node]
+}
+
+---
+
+(source_file
+  (attribute
+    (identifier))
+  (struct_declaration
+    (type_identifier)
+    (field_declaration_list
+      (field_declaration
+        (field_identifier)
+        (type_identifier))
+      (field_declaration
+        (field_identifier)
+        (generic_type
+          (type_identifier)
+          (type_arguments
+            (borrow_type
+              (type_identifier))))))))

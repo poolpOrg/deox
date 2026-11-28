@@ -145,6 +145,7 @@ type FuncDecl struct {
 type Field struct {
 	At   token.Pos
 	Pub  bool
+	Mut  bool   // `mut name: T`, a field of an @arena struct assigned through a borrow
 	Name string // may be empty in an enum variant payload
 	Type Type
 }

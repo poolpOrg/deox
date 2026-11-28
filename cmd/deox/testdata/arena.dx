@@ -1,0 +1,36 @@
+// Values of an arena that own storage, strings, lists and counted
+// boxes, set into a graph after they are made: valgrind must find
+// nothing lost once each reset and the release have run the drop list.
+import "arena"
+
+struct Counter { n: int }
+
+@arena struct Node {
+    name: string
+    tags: List[int]
+    count: ref Counter
+    mut next: Option[borrow Node]
+}
+
+fn ring(a: arena.Arena, n: int) -> size {
+    let first = a.make(Node{ name: "first", tags: List.filled(4, 1), count: ref Counter{ n: 0 }, next: None })
+    let mut last = first
+    let mut total: size = 0
+    for i in 0..n {
+        let node = a.make(Node{ name: f"node {i}", tags: List.filled(size(i % 8), i), count: ref Counter{ n: i }, next: None })
+        last.next = Some(node)
+        last = node
+        total += node.tags.len()
+    }
+    last.next = Some(first)
+    return total
+}
+
+fn main() {
+    let mut a = arena.with_capacity(1 << 16)
+    for round in 0..3 {
+        print(f"{ring(a, 2000)}")
+        a.reset()
+    }
+    print(f"{ring(a, 10)}")
+}

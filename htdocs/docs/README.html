@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Documentation · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../playground.html">Playground</a>
+    <a href="../docs/README.html" aria-current="page">Docs</a>
+    <a href="../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>README.md</b></nav>
+<main>
+<h1 id="documentation"><a href="#documentation">Documentation</a></h1>
+<p>Start here:</p>
+<ul>
+<li><a href="tutorial/README.html">The tutorial</a>: eleven chapters, from installing
+the compiler to a small complete tool.</li>
+<li>Coming from another language, a page of equivalents and the three
+things that will surprise you: <a href="from-go.html">Go</a>, <a href="from-rust.html">Rust</a>,
+<a href="from-python.html">Python</a>, <a href="from-c.html">C</a>.</li>
+</ul>
+<p>Reference:</p>
+<ul>
+<li><a href="../SYNTAX.html">SYNTAX.md</a>: how the language is spelled, in one
+document short enough to read whole.</li>
+<li><a href="../SPEC.html">SPEC.md</a>: the semantics. Memory model (§2), types (§3),
+numbers (§4), strings (§5), concurrency (§6), errors (§7), packages
+and modules (§8), calling C (§9), the toolchain (§10).</li>
+<li>The standard library documents itself: <code>deox doc strings</code>,
+<code>deox doc strings.split</code>, or <code>deox doc -html -o site std</code> for a
+static site of all of it.</li>
+<li>[<code>examples/</code>](../examples): about thirty programs, each with a
+self-test, that the test suite builds and runs.</li>
+</ul>
+<p>Tools and project:</p>
+<ul>
+<li>Systems: <a href="macos.html">macOS</a>, <a href="windows.html">Windows</a>,
+<a href="freebsd.html">FreeBSD</a>: what to install, what differs, what is
+tested where.</li>
+<li><a href="debugging.html">Debugging</a>: gdb and lldb on a <code>-g</code> build, values and
+tasks as the source reads, core files after a panic.</li>
+<li><a href="../editors/README.html">Editor support</a>: VS Code, Vim and Neovim,
+Emacs, Helix.</li>
+<li><a href="../CONTRIBUTING.html">CONTRIBUTING.md</a>: building, testing, adding to
+the standard library.</li>
+<li><a href="../README.html">README.md</a>: what deox is, how to install it, and the
+commands.</li>
+<li><a href="implementation.html">The implementation</a>: the layout of the
+repository, the status of each part, debugging, profiling,
+cross-compiling, modules and the build cache.</li>
+</ul>
+<p>Design sketches, for what is not settled:</p>
+<ul>
+<li><a href="freestanding.html">Freestanding and WebAssembly builds</a>: a kernel's
+object, a WASI module, and a page that runs one.</li>
+<li><a href="arenas.html">Arenas</a>: a region allocator made safe by the borrow
+rules, and the one struct that may hold a borrow.</li>
+<li><a href="reflection.html">Compile-time reflection</a>: loops over a type's fields,
+checked where they are written, in place of macros.</li>
+<li><a href="consteval.html">Compile-time evaluation</a>: <code>const</code> values computed by
+ordinary pure functions, emitted as read-only data.</li>
+<li><a href="literals.html">Literals for user types</a>: exact constants that a
+decimal, a big integer or a rational takes as written.</li>
+<li><a href="units.html">Units of measure</a>: dimensions on numbers, checked at
+compile time and erased before code is generated.</li>
+<li><a href="operators.html">Operators with a scalar</a>: <code>v * k</code> from one declared
+scalar type, indexing and <code>**</code>, with no overloading.</li>
+<li><a href="simd.html">Portable SIMD</a>: vector types with lane-wise operators,
+lowered by both backends.</li>
+<li><a href="layout.html">Declarative binary layout</a>: bit-field structs, wire
+formats with a byte order, and register blocks.</li>
+<li><a href="effects.html">Checked effects</a>: <code>@noalloc</code>, <code>@nopanic</code>, <code>@noblock</code>
+and <code>@realtime</code>, checked through every call.</li>
+<li><a href="secrets.html">Secret types</a>: constant-time code that the checker holds
+to its promise, and secrets wiped when they end.</li>
+<li><a href="scopes.html">Structured concurrency</a>: task scopes that join, cancel,
+carry deadlines and let tasks borrow from the frame.</li>
+<li><a href="simulation.html">Deterministic simulation</a>: tests run on a seeded
+schedule and a virtual clock, replayed from the seed.</li>
+<li><a href="capabilities.html">Capabilities per package</a>: what each dependency may
+reach, granted in the manifest and checked through imports.</li>
+<li><a href="commands.html">Commands as literals</a>: <code>cmd"..."</code> split at compile
+time, so no argument can be re-split, and scripts without <code>main</code>.</li>
+</ul>
+<p>Every program, compiler error and output shown in the tutorial and in
+the language pages is checked by <code>go test ./internal/tutorial</code>.</p>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

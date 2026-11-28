@@ -53,13 +53,17 @@ skips_fast=': the tables are Unicode '
 # TestCrossObjects compiles with a bare `clang --target=TRIPLE`, which
 # finds a target's C library headers only for glibc on arm64 there
 # (libc6-dev-arm64-cross): macOS and the BSDs have none, and musl's are
-# found by musl-gcc, not by clang.
-skips_driver='^TestGDBCore: (the kernel does not write a core file|the panic left no core file)|^TestCrossObjects/(darwin|openbsd|freebsd|netbsd|linux-musl)_(amd64|arm64): clang has no usable C library headers'
+# found by musl-gcc, not by clang (for wasm32 as for the others).
+# Ubuntu has no musl toolchain for arm64, so TestCrossBuildRuns cannot
+# build linux-musl/arm64. The job installs no WebAssembly runtime
+# (wasmtime is not packaged for Ubuntu), so the tests of wasi/wasm32
+# builds skip; a desk with wasmtime, wasi-libc and binaryen runs them.
+skips_driver='^TestGDBCore: (the kernel does not write a core file|the panic left no core file)|^TestCrossObjects/(darwin|openbsd|freebsd|netbsd|linux-musl)_(amd64|arm64|wasm32): clang has no usable C library headers|^TestCrossBuildRuns/linux-musl/arm64: no cross toolchain for linux-musl/arm64|^(TestWasm|TestWasmTests|TestWasmExamples|TestWasmSystem|TestWasmTasks|TestWeb): no wasmtime'
 # windows/arm64 is refused by the driver, which has no context switch
 # for it. There is no Windows build of OpenSSL or SQLite on the runner,
 # so the examples and the std packages that bind them are compiled for
 # Windows and not linked.
-skips_cross='^TestCrossObjects/windows_arm64: clang has no usable C library headers|^TestWindowsExamples/[A-Za-z0-9_]+: links .* no Windows build of|^TestWindowsStdTests/[A-Za-z0-9_]+: compiled; not linked: '
+skips_cross='^TestCrossObjects/windows_arm64: clang has no usable C library headers|^TestWindowsExamples/[A-Za-z0-9_/]+: links .* no Windows build of|^TestWindowsStdTests/[A-Za-z0-9_/]+: compiled; not linked: '
 skips_cgen=''
 
 usage() {
@@ -143,10 +147,27 @@ check_paths() {
 
 # What a push of prose or editor support alone is checked by
 # (prose.yml): the guards over the tree, the pages of docs/ against the
-# programs they show, the grammar, the formatter over every file.
+# programs they show, the grammar, the formatter over every file, and
+# the website against the tree it is built from.
 job_prose() {
 	job_lint
 	run_tests prose "$skips_fast" . ./editors ./internal/tutorial ./internal/doc ./internal/format
+	check_htdocs
+}
+
+# The website is committed as htdocs/build.py writes it from the tree,
+# because the server pulls the repository and serves htdocs/ as it is:
+# a commit that changes a page's source, an example or a package's
+# documentation without running the build would publish stale pages.
+check_htdocs() {
+	local driver
+	driver=$(build_driver)
+	DEOX=$driver python3 -I htdocs/build.py > /dev/null
+	if [ -n "$(git status --porcelain -- htdocs)" ]; then
+		echo "htdocs/ is not what htdocs/build.py writes from this tree; run it and commit what changed:" >&2
+		git status --short -- htdocs >&2
+		return 1
+	fi
 }
 
 # Everything but the driver and the backends.

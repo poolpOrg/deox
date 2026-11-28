@@ -18,6 +18,7 @@ on:
     paths-ignore:
       - 'docs/**/*.md'
       - 'editors/**'
+      - 'htdocs/**'
       - 'CONTRIBUTING.md'
       - 'SYNTAX.md'
       - 'LICENSE'
@@ -28,6 +29,7 @@ on:
     paths-ignore:
       - 'docs/**/*.md'
       - 'editors/**'
+      - 'htdocs/**'
       - 'CONTRIBUTING.md'
       - 'SYNTAX.md'
       - 'LICENSE'
@@ -120,18 +122,20 @@ jobs:
       # gcc and clang (both backends, cross objects); gdb and lldb for
       # the debugger tests; valgrind; musl-tools for the linux-musl
       # target; the arm64 cross C library, lld and qemu-user-static to
-      # build for linux/arm64 and run it; file(1) to look at what was
-      # built. What is built for Windows is the windows-cross job's.
+      # build for linux/arm64 and run it; qemu-system-x86 and
+      # qemu-system-arm to boot TestBoot's kernels; file(1) to look at
+      # what was built. What is built for Windows is the windows-cross
+      # job's.
       - uses: ./.github/actions/apt
         with:
           name: driver
           packages: >-
             gcc clang lld gdb lldb valgrind musl-tools
             gcc-aarch64-linux-gnu libc6-dev-arm64-cross libgcc-13-dev-arm64-cross
-            qemu-user-static file libssl-dev
+            qemu-user-static qemu-system-x86 qemu-system-arm file libssl-dev
       - name: What is installed
         run: |
-          for tool in cc gcc clang gdb lldb valgrind musl-gcc qemu-aarch64-static aarch64-linux-gnu-gcc file; do
+          for tool in cc gcc clang ld.lld gdb lldb valgrind musl-gcc qemu-aarch64-static qemu-system-x86_64 qemu-system-aarch64 aarch64-linux-gnu-gcc file; do
             command -v "$tool"
           done
           clang --version

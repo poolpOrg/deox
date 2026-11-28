@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>compress/zlib · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../playground.html">Playground</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package zlib</h1>
+<p><code>import &quot;compress/zlib&quot;</code></p>
+<p>The zlib format (RFC 1950): two bytes of header, a DEFLATE stream,
+and the Adler-32 of the original. It is what PNG, git objects and
+HTTP&#39;s &#34;deflate&#34; carry.</p>
+<pre><code>let packed = zlib.compress(data, 6)
+let data = zlib.decompress(packed)?</code></pre>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#compress"><code>pub fn compress(data: string, level: int) -&gt; string</code></a></li>
+<li><a href="#decompress"><code>pub fn decompress(data: string, max: size = flate.default_max_output) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#Error"><code>pub enum Error { ... }</code></a>
+<ul>
+<li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Functions</h2>
+<h3 id="compress"><a href="#compress">fn compress</a></h3>
+<pre>pub fn compress(data: string, level: int) -&gt; string</pre>
+<p>Compresses data into a zlib stream. Levels are flate.deflate&#39;s: 0
+stores, 9 is smallest, 6 is zlib&#39;s own default.</p>
+<h3 id="decompress"><a href="#decompress">fn decompress</a></h3>
+<pre>pub fn decompress(data: string, max: size = flate.default_max_output) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>Decompresses a zlib stream, which must be all of data, and checks
+its Adler-32. The output is limited to max bytes.</p>
+<h2>Types</h2>
+<h3 id="Error"><a href="#Error">enum Error</a></h3>
+<pre>pub enum Error {
+    /// The two header bytes are not a zlib header this package reads.
+    Header(why: string)
+    /// The compressed data is bad.
+    Flate(<a href="compress.flate.html#Error">flate.Error</a>)
+    /// The data does not have the Adler-32 the stream records.
+    Checksum
+    /// The stream ends inside its header or before its checksum.
+    Truncated
+    /// Bytes follow the checksum.
+    Trailing
+}</pre>
+<p>Why zlib data could not be read.</p>
+<h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
+<p>The error as one line starting with &#34;zlib: &#34;.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

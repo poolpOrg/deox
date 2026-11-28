@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>compress/bzip2 · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../playground.html">Playground</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package bzip2</h1>
+<p><code>import &quot;compress/bzip2&quot;</code></p>
+<p>Decompression of bzip2 files: whole strings, and a Reader over an
+io.Reader that decodes a block at a time. There is no compression
+here.</p>
+<pre><code>let data = bzip2.decompress(packed)?
+mut r = bzip2.reader(file)
+let text = io.read_all(&amp;r)?</code></pre>
+<p>Every block size is read, 100 KB to 900 KB, and files of several
+streams one after another, as <code>cat a.bz2 b.bz2</code> and pbzip2 make,
+read as their contents joined. The CRC of every block and of every
+stream is verified. Blocks marked as randomised, which bzip2 has
+not written since version 0.9.5, are an Unsupported error. Anything
+after the last stream that is not another stream is an error, where
+the bzip2 command warns and goes on; a Reader does the same when
+asked to with ignore_trailing.</p>
+<p>Nothing here trusts its input: a malformed file is an Error value
+that names the byte at fault. A block is decoded whole before any of
+it is given out, so a Reader holds four bytes for each byte of the
+block, 3.6 MB at the largest block size, the compressed block
+itself, which is under 4 MB whatever the file claims, and the
+64 KiB it gives out at a time. A block of 900 KB can expand to 46 MB
+of one repeated byte: that is given out a piece at a time and never
+held. decompress stops at default_max_output, 1 GiB, or at the cap
+it is given, and holds its output twice while it joins the pieces.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#default_max_output"><code>pub let default_max_output: size = 1073741824</code></a></li>
+<li><a href="#reader"><code>pub fn reader[R: io.Reader](r: own R) -&gt; Reader[R]</code></a></li>
+<li><a href="#decompress"><code>pub fn decompress(data: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#decompress_max"><code>pub fn decompress_max(data: string, max: size) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#Error"><code>pub enum Error { ... }</code></a>
+<ul>
+<li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
+</ul>
+</li>
+<li><a href="#Reader"><code>pub struct Reader[R: io.Reader] { ... }</code></a>
+<ul>
+<li><a href="#Reader.ignore_trailing"><code>pub fn (r: mut Reader[R]) ignore_trailing()</code></a></li>
+<li><a href="#Reader.read_some"><code>pub fn (r: mut Reader[R]) read_some(max: size) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#Reader.read"><code>pub fn (r: mut Reader[R]) read(max: size) -&gt; Result[string, io.Error]</code></a></li>
+<li><a href="#Reader.failure"><code>pub fn (r: Reader[R]) failure() -&gt; string</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Constants</h2>
+<h3 id="default_max_output"><a href="#default_max_output">let default_max_output</a></h3>
+<pre>pub let default_max_output: size = 1073741824</pre>
+<p>The most output decompress produces before giving up with
+TooLarge: 1 GiB.</p>
+<h2>Functions</h2>
+<h3 id="reader"><a href="#reader">fn reader</a></h3>
+<pre>pub fn reader[R: <a href="io.html#Reader">io.Reader</a>](r: own R) -&gt; <a href="#Reader">Reader</a>[R]</pre>
+<p>Reads a bzip2 file from r.</p>
+<h3 id="decompress"><a href="#decompress">fn decompress</a></h3>
+<pre>pub fn decompress(data: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>Decompresses a bzip2 file: every stream in it, every CRC verified.
+The output is limited to default_max_output bytes.</p>
+<h3 id="decompress_max"><a href="#decompress_max">fn decompress_max</a></h3>
+<pre>pub fn decompress_max(data: string, max: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>decompress with a limit of max bytes of output in all. While the
+pieces of the output are joined at the end, the output is held
+twice.</p>
+<h2>Types</h2>
+<h3 id="Error"><a href="#Error">enum Error</a></h3>
+<pre>pub enum Error {
+    /// The file breaks the format at about byte `at` of the input.
+    Corrupt(at: size, why: string)
+    /// The input ends inside a stream: at is how many bytes of it there
+    /// were, stream the stream it ends in, from 1, and blocks how many
+    /// blocks of that stream were whole.
+    Truncated(at: size, stream: size, blocks: size)
+    /// The output would pass the limit.
+    TooLarge(limit: size)
+    /// A CRC does not match: of a &#34;block&#34; or of the &#34;stream&#34;.
+    Checksum(of: string)
+    /// The file uses what this package does not read: randomised
+    /// blocks.
+    Unsupported(why: string)
+    /// The source failed.
+    Io(<a href="io.html#Error">io.Error</a>)
+}</pre>
+<p>Why a file could not be decoded.</p>
+<h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
+<p>The error as one line starting with &#34;bzip2: &#34;.</p>
+</div>
+<h3 id="Reader"><a href="#Reader">struct Reader</a></h3>
+<pre>pub struct Reader[R: <a href="io.html#Reader">io.Reader</a>] {
+    // private fields omitted
+}</pre>
+<p>A bzip2 file read through an io.Reader and decompressed as it is
+read. It is an io.Reader itself. Streams one after another read as
+their contents joined.</p>
+<h4 id="Reader.ignore_trailing"><a href="#Reader.ignore_trailing">fn (Reader) ignore_trailing</a></h4>
+<div class="method">
+<pre>pub fn (r: mut <a href="#Reader">Reader</a>[R]) ignore_trailing()</pre>
+<p>Makes the Reader end quietly at bytes after a stream that do not
+start another one, as the bzip2 command does with a warning. By
+default they are an error: a second stream whose first bytes are
+damaged would otherwise vanish without a word.</p>
+</div>
+<h4 id="Reader.read_some"><a href="#Reader.read_some">fn (Reader) read_some</a></h4>
+<div class="method">
+<pre>pub fn (r: mut <a href="#Reader">Reader</a>[R]) read_some(max: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>Up to max decompressed bytes, and an empty string at the end of
+the input, with the reason when the file is bad. A block is
+returned before the CRC of its stream has been read, so the data
+is known to be good only once the end has been reached. A max of 0
+reads nothing and returns &#34;&#34; at once (io.Reader).</p>
+</div>
+<h4 id="Reader.read"><a href="#Reader.read">fn (Reader) read</a></h4>
+<div class="method">
+<pre>pub fn (r: mut <a href="#Reader">Reader</a>[R]) read(max: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
+<p>read_some as the io.Reader interface spells it. Data that is not
+what the format allows comes back as io.Error.Data with the reason,
+which failure() has as well.</p>
+</div>
+<h4 id="Reader.failure"><a href="#Reader.failure">fn (Reader) failure</a></h4>
+<div class="method">
+<pre>pub fn (r: <a href="#Reader">Reader</a>[R]) failure() -&gt; string</pre>
+<p>Why the last read failed; empty when none has.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

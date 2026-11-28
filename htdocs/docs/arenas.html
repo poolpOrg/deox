@@ -1,0 +1,401 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arenas: a design sketch · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../playground.html">Playground</a>
+    <a href="../docs/README.html" aria-current="page">Docs</a>
+    <a href="../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>arenas.md</b></nav>
+<main>
+<h1 id="arenas-a-design-sketch"><a href="#arenas-a-design-sketch">Arenas: a design sketch</a></h1>
+<p>Status: a sketch, not a decision, whose four steps are in (below, "How
+it would be built"), with <code>@arena enum</code> and a rule for functions that
+the building called for. It is written to find out whether a region
+allocator can be added to deoxlang safely, with nothing for its users
+to annotate, and what it would cost the checker.</p>
+<h2 id="why"><a href="#why">Why</a></h2>
+<p>Every value that outlives a scope lives in a counted box (SPEC §2.3).
+That is right for most programs, but it costs the most where
+programs allocate the most: a syntax tree, a graph, the working state
+of one request. Each node is then:</p>
+<ul>
+<li>a box with a header and a count, allocated on its own and freed on its own;</li>
+<li>a count that moves wherever a node is shared, as in a parent and a
+list of uses;</li>
+<li>a candidate for the cycle collector as soon as a node can reach its
+own type (§2.4), which a tree with parent links, or any graph, can.</li>
+</ul>
+<p>All of the nodes die together, when the parse or the request ends. A
+region allocator fits that shape: allocation is a pointer bump, there
+is no count, and the whole region is released at once. In C an arena is
+the classic way to get a use after free. The question is whether
+deoxlang's rules make one safe.</p>
+<h2 id="the-idea"><a href="#the-idea">The idea</a></h2>
+<p>A value made in an arena is a <strong>borrow of the arena</strong>. Nothing else
+about it is new. SPEC §2.2 already forbids a borrow:</p>
+<ul>
+<li>to be stored in a struct, a global or a collection outside;</li>
+<li>to be sent on a channel;</li>
+<li>to be captured by an escaping closure or a spawned task;</li>
+<li>to outlive the scope that made it.</li>
+</ul>
+<p>§2.9 lets a function return a borrow derived from a borrowed
+parameter, so a function that takes the arena can build in it and hand
+the result back. And a place cannot be moved, or changed through
+<code>mut</code>, while a borrow derived from it lives. Together, these rules
+are what an arena needs: nothing made in it can be reached after it is
+released, because nothing made in it can leave the scope where the
+arena lives. This is checked as borrows are checked today, without
+lifetimes.</p>
+<pre class="code">import "arena"
+
+@arena struct Node {
+    name: string
+    kids: List[borrow Node]
+}
+
+fn leaves(n: borrow Node) -&gt; int {
+    if n.kids.len() == 0 { return 1 }
+    mut total = 0
+    for k in n.kids { total += leaves(k) }
+    return total
+}
+
+fn main() {
+    with a = arena.new() {
+        let x = a.make(Node{ name: "x", kids: [] })
+        let y = a.make(Node{ name: "y", kids: [] })
+        let root = a.make(Node{ name: "root", kids: [x, y] })
+        print(f"{leaves(root)}")         // 2
+    }                                    // released: one call, no counts
+}</pre>
+<p><code>make</code> is an ordinary method of the arena: it takes the arena by
+borrow and returns a borrow of it, the elided case of §2.9. The
+<code>with</code> block is not what makes this safe; the borrow rules are, and a
+<code>let a = arena.new()</code> is just as safe. <code>with</code> is the idiom because it
+shows where the arena's lifetime ends, and forbids moving the arena
+out of the block (SYNTAX.md §10).</p>
+<h2 id="the-one-new-thing-a-struct-that-holds-borrows"><a href="#the-one-new-thing-a-struct-that-holds-borrows">The one new thing: a struct that holds borrows</a></h2>
+<p>§2.9 says "no struct ever holds a borrow", and the arena is only worth
+having if one can: a node that cannot point at another node gives a
+list of scalars, not a tree. So this sketch makes one exception:</p>
+<ul>
+<li>A type marked <code>@arena</code> may have fields of type <code>borrow T</code>, where <code>T</code>
+is itself an <code>@arena</code> type. They may also appear inside <code>Option</code>,
+<code>List</code> and <code>Map</code>: <code>Option[borrow Node]</code>, <code>List[borrow Node]</code>.</li>
+<li>A value of an <code>@arena</code> type exists only in an arena. Its literal may
+appear only as the argument of <code>make</code>; anywhere else, it is an error
+that says so.</li>
+<li>Every <code>borrow</code> a literal stores must derive from the same arena that
+<code>make</code> is called on. The checker already records which places a
+borrow derives from (§2.9). Here it compares them: a node of <code>a</code>
+holding a node of <code>b</code> is refused, as is a node holding a borrow of
+a local.</li>
+</ul>
+<p>That gives each <code>@arena</code> value one implicit region: the arena that
+made it. It is never written, and a type has no lifetime parameters.
+This is the difference from Rust's <code>Node&lt;'a&gt;</code>: one region per value,
+always the arena's, is all this design can express, and all an arena
+needs.</p>
+<p>What a <code>borrow Node</code> costs at run time is a pointer. <code>List[borrow Node]</code>
+is a list of pointers, trivially copyable.</p>
+<h2 id="what-may-live-in-an-arena"><a href="#what-may-live-in-an-arena">What may live in an arena</a></h2>
+<ul>
+<li><strong>Trivially copyable fields</strong> (scalars, plain structs) and <code>borrow</code>
+fields: nothing to drop.</li>
+<li><strong>Owned fields without a destructor</strong> (<code>string</code>, <code>List[int]</code>, a
+<code>ref T</code>): they keep their own storage on the ordinary heap. The
+arena keeps a drop list of what it made that has anything to drop,
+and runs it at release, in reverse order. A type with nothing to
+drop does not appear in the list and costs nothing.</li>
+<li><strong>Types with a destructor</strong> (<code>fn drop</code>) are refused. A file or a lock
+in an arena would be closed when the arena is released, not when it
+is no longer used, and that is easy to miss. Making it an error
+costs little: such a value can still be an ordinary owner beside the
+arena.</li>
+</ul>
+<p>An arena is not shareable (§6.3): it is used by one task, so the bump
+needs no atomics. Its borrows cannot be captured by a spawn in any case.</p>
+<h2 id="changing-what-was-made"><a href="#changing-what-was-made">Changing what was made</a></h2>
+<p>Everything reached through a shared borrow is read-only, so a node is
+fixed once made. That is enough to build trees and DAGs bottom-up,
+which covers most syntax trees. A graph with cycles, or a tree with
+parent links, needs to set a field after the node exists.</p>
+<p>The proposal: in an <code>@arena</code> type, a field declared <code>mut</code> may be
+assigned through a shared borrow, under two conditions:</p>
+<ul>
+<li>the field is a <code>borrow</code> or trivially copyable;</li>
+<li>an assignment replaces the whole field, and nothing borrows into it:
+reading the field copies it.</li>
+</ul>
+<p>This is safe here, and only here. Replacing a <code>borrow</code> field cannot
+leave a dangling pointer, because what it pointed at stays in the
+arena until release. Replacing a scalar destroys nothing. An owned
+field (a <code>string</code>) is refused: replacing it would drop the old string
+while a borrow of it might still live. And an arena belongs to one
+task, so two assignments cannot race.</p>
+<pre class="code">@arena struct Node {
+    name: string
+    mut parent: Option[borrow Node]
+    mut visits: int
+}
+
+let root = a.make(Node{ name: "root", parent: None, visits: 0 })
+let kid = a.make(Node{ name: "kid", parent: None, visits: 0 })
+kid.parent = Some(root)                // a cycle, and no collector involved
+root.visits += 1</pre>
+<p>This is Rust's <code>Cell</code>, without a wrapper type: the restriction is the
+one that makes <code>Cell</code> sound, stated on the field.</p>
+<h2 id="reuse"><a href="#reuse">Reuse</a></h2>
+<p><code>a.reset()</code> releases everything and keeps the chunks for reuse: one
+arena serves a loop of requests. It takes the arena by <code>mut</code>, so the
+exclusivity rule (§2.9) refuses it while any borrow made from the arena
+lives. That is exactly the rule a reset needs, and it is already in the
+checker.</p>
+<pre class="code">with a = arena.new() {
+    for req in requests {
+        handle(a, req)?                // builds in a, returns an owned answer
+        a.reset()                      // nothing from the last round is live
+    }
+}</pre>
+<p>A function that builds in the arena and returns something owned, such
+as a string, an int or a <code>List[string]</code>, hands back a value with no tie
+to the arena. Only results whose type holds a <code>borrow</code> stay inside.</p>
+<h2 id="the-runtime"><a href="#the-runtime">The runtime</a></h2>
+<ul>
+<li><code>std/arena</code>: <code>new()</code>, <code>with_capacity(n)</code>, <code>make</code>, <code>reset</code>, and a
+destructor that releases.</li>
+<li>Chunks of 64 KiB, doubling up to a cap, from the allocator a build
+has (<code>dx_host_alloc</code> in a freestanding build). A value larger than
+half a chunk gets a chunk of its own.</li>
+<li>A drop list: pairs of a pointer and a drop function, appended by
+<code>make</code> only for types that need it.</li>
+<li>No checks at run time: the checker has proven that nothing is used
+after release. A <code>-g</code> build fills released chunks with a pattern, so
+that a bug in the checker shows up as garbage and not as stale data
+that still looks plausible.</li>
+</ul>
+<p>Panics unwind through the <code>with</code> block and drop the arena, which
+releases it (§2.8).</p>
+<h2 id="alternatives-not-taken"><a href="#alternatives-not-taken">Alternatives not taken</a></h2>
+<ul>
+<li><strong>Handles into a pool</strong> (an index, maybe with a generation): this is
+safe with no language change and works today as a library. But every
+access is a bounds check and a generation check, a handle can outlive
+its pool (it is caught at run time, not at compile time), and a
+handle from one pool can be used in another. It stays a good library
+for what must outlive a scope.</li>
+<li><strong>Lifetime parameters</strong> (Rust, Cyclone's regions): they express more,
+such as two regions in one type, or a region chosen by the caller.
+This is the vocabulary §2.2 was written to avoid.</li>
+<li><strong>An allocator for everything inside a block</strong> (Odin's context
+allocator, Zig's allocator parameter, made implicit): it is easy to
+use and unsafe. A function called from the block may store what it
+allocates in a global or a cache, and that value would dangle once
+the block is released. The checker cannot see into every callee to
+prevent it.</li>
+</ul>
+<h2 id="how-it-would-be-built"><a href="#how-it-would-be-built">How it would be built</a></h2>
+<p>Each step stands alone, with its own test:</p>
+<ol>
+<li>
+<p>**The runtime, <code>std/arena</code>, and <code>@arena</code> types with <code>borrow</code>
+fields.** Test: a tree built bottom-up, read through its borrows,
+and released; an escape through a return, a field, a channel, a
+spawn or a global refused, with messages that say it is an arena's
+value; a node of one arena in another refused; <code>reset</code> refused
+while a borrow lives.</p>
+<p>This was two steps, and the first alone was hollow: a struct of
+plain values lives inline, wherever it is, so an arena of them saves
+no allocation, and a borrow of a value with nothing in it to point
+at protects nothing. The arena pays for itself only once a value
+can point to another, so the two were built as one.</p>
+<p><em>Done.</em> <code>borrow T</code>, for an <code>@arena</code> struct <code>T</code>, is a type: a pointer
+at run time (<code>types.Ptr</code> marked <code>Arena</code>, which both backends
+compile as they compile a raw pointer, field reads included), and to
+the checker a view of the arena, as a slice is a view of what it
+slices. Everything the checker does with views it does with these
+(SPEC §2.2): a variable that holds one is a borrow local of the
+arena, a function returns one only from a parameter
+(<code>-&gt; borrow Node</code>), and none is kept in a struct, an enum, a
+collection, a channel, a package-level value or a closure that
+outlives its scope. <code>Option[borrow T]</code> is a view too, since a tree's
+links are optional, and <code>Some(n)</code> views what <code>n</code> views. An <code>@arena</code>
+struct holds plain values, <code>borrow T</code> and <code>Option[borrow T]</code> of
+<code>@arena</code> structs; its literal is written only in <code>a.make(...)</code>, for
+a variable <code>a</code>, which checks that every borrow in it is of <code>a</code>. The
+runtime is a bump allocator in the freestanding core
+(<code>dx_arena_*</code>), so every target has it: chunks of 64 KiB doubling to
+16 MiB, a value larger than half a chunk in a chunk of its own,
+memory zeroed, the bump inline where <code>make</code> is called. A reset
+keeps every chunk and the rounds after it take them back, so an
+arena that serves a loop asks for memory in its first round only.
+<code>Option[borrow T]</code> is a pointer that is null for <code>None</code>, as an
+<code>Option[ref T]</code> is. <code>TestArenas</code> (the checker) and std/arena's tests,
+under wasmtime too, hold it. Not in it: <code>with_capacity</code>, the <code>-g</code>
+poisoning of released chunks, and the <code>examples/</code> measurement.</p>
+<p><em>Since.</em> <code>arena.with_capacity(n)</code> takes a first chunk of at least
+<code>n</code> bytes at once, and a reset starts the sizes again from it. A
+<code>-g</code> build compiles the runtime with <code>DX_DEBUG</code>, which fills what a
+reset or a release gives back with <code>0xdb</code>.</p>
+</li>
+<li>
+<p><strong>Owned fields, and the drop list.</strong> Test: strings and lists in
+nodes are freed at release, under the leak checker; a type with a
+destructor refused.</p>
+<p><em>Done.</em> An <code>@arena</code> type may hold anything without a destructor: a
+<code>string</code>, a <code>List[int]</code>, a <code>Map</code>, a <code>ref T</code> of such a type. <code>make</code>
+puts a value whose type has anything to drop on the arena's drop
+list, an entry of three words bumped in the arena itself, and a type
+with nothing to drop costs nothing; <code>reset</code> and the release run the
+list, the newest first, before the chunks are kept or freed. A type
+that declares <code>fn drop</code>, a file, a connection or a child process,
+directly or anywhere in what the field holds, is refused with the
+fix, and so are an interface and a closure, which may hold one
+without their type saying so. What a node owns is read through its
+borrow as a borrow: <code>let s = n.name</code> borrows, and passing it <code>own</code>
+is refused. <code>TestArenaOwnedFields</code>, std/arena's
+<code>owned_fields_are_read_and_dropped</code>, and cmd/deox's valgrind case
+<code>arena</code>, which builds rings of nodes owning strings, lists and boxes
+over three resets and wants nothing lost, hold it. Without the drop
+list, LeakSanitizer finds 1.1 MiB lost in the same program.</p>
+</li>
+<li>
+<p>**<code>mut</code> fields.** Test: a graph with cycles and parent links; an
+owned <code>mut</code> field refused; borrowing into a <code>mut</code> field refused.</p>
+<p><em>Done.</em> <code>mut name: T</code> declares a field of an <code>@arena</code> struct that is
+assigned through any borrow of the value, <code>kid.parent = Some(root)</code>
+and <code>n.visits += 1</code>, when <code>T</code> is a borrow, an <code>Option</code> of one or a
+plain value; anywhere else <code>mut</code> on a field is refused. Reading the
+field copies it: it is no place, so <code>&amp;n.visits</code>, a <code>mut</code> method on
+it and an assignment to a part of it (<code>n.at.x = 1</code>) are refused,
+each with the fix (copy, change, assign back). An owned <code>mut</code> field
+is refused, as is storing a borrow of another arena in one; a field
+without <code>mut</code> says to declare it. The backends compile the
+assignment as a store through the pointer; a field read through a
+borrow is copied before it is passed, so a callee that replaces the
+field does not change what it was given. <code>TestArenaMutFields</code> and
+std/arena's <code>mut_fields_make_cycles</code>, a ring with parent links on
+both backends, hold it.</p>
+</li>
+<li>
+<p><strong>Something real moved onto it,</strong> such as <code>examples/lisp</code>'s or
+<code>examples/md</code>'s tree, measured against counted boxes: allocations,
+time, peak memory, and the cycle collector's work, which should be
+zero.</p>
+<p>A first measure is <code>bench/binarytrees/arena</code>, the benchmark's
+program over arenas, one reset a tree: 173 ms and 20 MiB, against
+395 ms and 66 MiB for counted boxes and 701 ms and 34 MiB for C's
+malloc (bench/RESULTS.md).</p>
+<p><em>Done,</em> with <code>examples/lisp.dx</code>. <code>examples/md</code> has no tree, a flat
+list of blocks, so the Lisp it is; and its tree is an enum, so this
+step first settled the open question of enums (below). The Lisp now
+lives in an arena whole, one for each program it runs: the code as
+it is read (<code>@arena enum Value</code>, lists as pairs), the values it
+computes, and the environments, <code>@arena struct Env</code> whose bindings
+are a <code>mut</code> list head that <code>define</code> replaces. A lambda stored in the
+environment it closes over is the cycle that made the old version a
+job for the collector; here it is two pointers. Errors are a value,
+<code>Fail(msg)</code>, which every step hands up, since a <code>Result</code> holds no
+borrow.</p>
+<p><code>bench/lisp</code> measures it: <code>arena/</code> is the example, and <code>deox/</code> the
+same interpreter, line for line, over counted boxes (<code>ref Value</code>
+pairs, <code>ref mut Env</code>), which needs a <code>.copy()</code> at every step down a
+list. On <code>(fib 25)</code> and the sum of the squares of a list of 2500:</p>
+<table>
+<thead>
+<tr><th></th><th style="text-align:right">allocations</th><th style="text-align:right">time</th><th style="text-align:right">peak RSS</th><th style="text-align:right">cycle collections</th></tr>
+</thead>
+<tbody>
+<tr><td>counted boxes</td><td style="text-align:right">3,544,344</td><td style="text-align:right">218 ms</td><td style="text-align:right">78 MiB</td><td style="text-align:right">15, over 2,097,103 candidates</td></tr>
+<tr><td>arenas</td><td style="text-align:right">63, 25 of them chunks</td><td style="text-align:right">90 ms</td><td style="text-align:right">176 MiB</td><td style="text-align:right">none</td></tr>
+</tbody>
+</table>
+<p>The arena version is 2.4 times as fast and asks the allocator for
+memory 63 times; but nothing it makes is given back before the
+program ends, intermediate numbers and argument lists included, so
+it peaks at 176 MiB where the boxes, freed as they go, peak at 78.
+An arena fits what dies together; an evaluator's temporaries do not,
+and an interpreter that runs long would make them in an arena of
+their own, reset between top-level forms, and copy out what a
+<code>define</code> keeps. bench/RESULTS.md has the run.</p>
+<p>What the port called for, besides enums, is a rule for functions.
+An evaluator's helpers take the arena and nodes made in it, and
+build with both: <code>define(a, env, name, v)</code> makes a binding holding
+<code>v</code> and stores it in <code>env</code>. Checked as <code>make</code> checked in step 1,
+<code>v</code> and <code>env</code> are parameters, not borrows of <code>a</code>, and that was
+refused. Now what a function is given of arenas, an <code>Arena</code> and
+borrows of what arenas made, is taken to be one arena: inside, they
+may be stored in one another and any of them returned (the elided
+source of <code>-&gt; borrow T</code> or <code>-&gt; Option[borrow T]</code> is the <code>Arena</code>
+parameter if there is one), and each call is checked to give values
+of one arena, <code>link(x_of_a, z_of_b)</code> refused where it is written.
+A closure's own parameters are not part of it, since a call through
+a function value is not checked, and a function with two or more
+such parameters cannot be one. <code>TestArenaOneArena</code> holds it, with
+the escapes this opened and closed: a result that views an arena
+made in the function, through <code>or</code> or an <code>if</code>, is refused.</p>
+</li>
+</ol>
+<h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
+<ul>
+<li><strong>Strings and lists in the arena itself.</strong> In step 3 a node's
+<code>string</code> still lives on the general heap. Allocating it in the arena
+too (<code>a.string(...)</code>, <code>a.list[T]()</code>) would mean containers with an
+allocator, which the standard library does not have. Worth it only
+if measurements say the general heap is still where the time goes:
+in <code>bench/lisp</code> it is not, 38 of the 63 allocations are the
+general heap's.</li>
+<li><strong>Enums.</strong> <em>Settled:</em> <code>@arena enum Expr { Num(int), Add(borrow Expr,
+borrow Expr) }</code> is in, with no rule that a struct does not have. A
+variant is built only in <code>make</code>, <code>a.make(Add(l, r))</code>, where a bare
+name is the variant of the <code>@arena enum</code> the call is wanted as, or
+of the one <code>@arena enum</code> of the package that has it; its payloads
+follow the rules of an <code>@arena</code> struct's fields. <code>match</code>, <code>if let</code>
+and <code>while let</code> read it through its borrow, and the bindings are
+borrows of the arena, as its fields are (<code>MatchArena</code>, which both
+backends compile as a read through the pointer). <code>TestArenaEnums</code>
+and std/arena's <code>an_arena_enum_is_a_syntax_tree</code> hold it.</li>
+<li><strong>A list of borrows.</strong> The first example above writes
+<code>kids: List[borrow Node]</code>; a <code>List</code> still holds no borrow, only
+<code>Option</code> does. A tree with any number of children is written as
+pairs, a first child and a next sibling, as the Lisp's lists are.</li>
+<li><strong>Generic code over arena types.</strong> <code>fn walk[T: arena](n: borrow T)</code>
+needs an <code>arena</code> bound so that <code>make</code> can be written generically.
+Whether anything beyond <code>make</code> needs one is unclear.</li>
+<li><strong>Debuggers and profiles.</strong> The memory profiler counts by allocation
+site. An arena is one site that makes many values; it should report
+per <code>make</code> call site instead.</li>
+</ul>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

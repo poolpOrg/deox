@@ -1,0 +1,649 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>os · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../playground.html">Playground</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package os</h1>
+<p><code>import &quot;os&quot;</code></p>
+<p>The operating system: files and directories, the arguments and the
+environment, the standard streams, signals, and ending the process.
+Paths are the system&#39;s own; a relative one starts at cwd().</p>
+<pre><code>let text = os.read_file(&#34;notes.txt&#34;)?
+os.write_file(&#34;copy.txt&#34;, text)?
+os.write_file_atomic(&#34;state.json&#34;, text)?
+for arg in os.args() { ... }</code></pre>
+<p>A File reads and writes at its position, or at an offset that
+leaves the position alone (read_at, write_at), and can be measured,
+cut, locked and made durable:</p>
+<pre><code>mut o = os.open_options()
+o.read = true
+o.write = true
+o.create = true
+let f = os.open_with(&#34;index.db&#34;, o)?
+f.lock()?
+f.write_at(page, 4096 * n)?
+f.sync()?</code></pre>
+<p>A call on a regular file, a directory or a path runs on the thread
+of the task that makes it and keeps that thread until the system
+answers: files are not polled, and there is no pool of helper
+threads behind them. Only a pipe, a socket or a terminal that has
+nothing yet parks the task instead.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#args"><code>pub fn args() -&gt; List[string]</code></a></li>
+<li><a href="#open"><code>pub fn open(path: string) -&gt; Result[File, io.Error]</code></a></li>
+<li><a href="#open_options"><code>pub fn open_options() -&gt; OpenOptions</code></a></li>
+<li><a href="#open_with"><code>pub fn open_with(path: string, o: OpenOptions) -&gt; Result[File, io.Error]</code></a></li>
+<li><a href="#create"><code>pub fn create(path: string) -&gt; Result[File, io.Error]</code></a></li>
+<li><a href="#append"><code>pub fn append(path: string) -&gt; Result[File, io.Error]</code></a></li>
+<li><a href="#stdin"><code>pub fn stdin() -&gt; File</code></a></li>
+<li><a href="#stdout"><code>pub fn stdout() -&gt; File</code></a></li>
+<li><a href="#stderr"><code>pub fn stderr() -&gt; File</code></a></li>
+<li><a href="#read_file"><code>pub fn read_file(path: string) -&gt; Result[string, io.Error]</code></a></li>
+<li><a href="#write_file"><code>pub fn write_file(path: string, data: string) -&gt; Result[(), io.Error]</code></a></li>
+<li><a href="#remove"><code>pub fn remove(path: string) -&gt; Result[(), io.Error]</code></a></li>
+<li><a href="#env"><code>pub fn env(name: string) -&gt; Option[string]</code></a></li>
+<li><a href="#exit"><code>pub fn exit(code: int) -&gt; never</code></a></li>
+<li><a href="#pid"><code>pub fn pid() -&gt; int</code></a></li>
+<li><a href="#notify"><code>pub fn notify(sig: Signal) -&gt; chan Signal</code></a></li>
+<li><a href="#kill"><code>pub fn kill(pid: int, sig: Signal) -&gt; Result[(), io.Error]</code></a></li>
+<li><a href="#stat"><code>pub fn stat(path: string) -&gt; Result[FileInfo, io.Error]</code></a></li>
+<li><a href="#lstat"><code>pub fn lstat(path: string) -&gt; Result[FileInfo, io.Error]</code></a></li>
+<li><a href="#is_link"><code>pub fn is_link(path: string) -&gt; bool</code></a></li>
+<li><a href="#set_modified"><code>pub fn set_modified(path: string, unix_nanos: int) -&gt; Result[(), io.Error]</code></a></li>
+<li><a href="#symlink"><code>pub fn symlink(target: string, path: string) -&gt; Result[(), io.Error]</code></a></li>
+<li><a href="#read_link"><code>pub fn read_link(path: string) -&gt; Result[string, io.Error]</code></a></li>
+<li><a href="#hard_link"><code>pub fn hard_link(src: string, dst: string) -&gt; Result[(), io.Error]</code></a></li>
+<li><a href="#truncate"><code>pub fn truncate(path: string, size: size) -&gt; Result[(), io.Error]</code></a></li>
+<li><a href="#chown"><code>pub fn chown(path: string, uid: int, gid: int) -&gt; Result[(), io.Error]</code></a></li>
+<li><a href="#lchown"><code>pub fn lchown(path: string, uid: int, gid: int) -&gt; Result[(), io.Error]</code></a></li>
+<li><a href="#mkfifo"><code>pub fn mkfifo(path: string, mode: int) -&gt; Result[(), io.Error]</code></a></li>
+<li><a href="#sync_dir"><code>pub fn sync_dir(path: string) -&gt; Result[(), io.Error]</code></a></li>
+<li><a href="#exists"><code>pub fn exists(path: string) -&gt; bool</code></a></li>
+<li><a href="#list_dir"><code>pub fn list_dir(path: string) -&gt; Result[List[string], io.Error]</code></a></li>
+<li><a href="#read_dir"><code>pub fn read_dir(path: string) -&gt; Result[List[DirEntry], io.Error]</code></a></li>
+<li><a href="#mkdir"><code>pub fn mkdir(path: string) -&gt; Result[(), io.Error]</code></a></li>
+<li><a href="#chmod"><code>pub fn chmod(path: string, mode: int) -&gt; Result[(), io.Error]</code></a></li>
+<li><a href="#rmdir"><code>pub fn rmdir(path: string) -&gt; Result[(), io.Error]</code></a></li>
+<li><a href="#rename"><code>pub fn rename(src: string, dst: string) -&gt; Result[(), io.Error]</code></a></li>
+<li><a href="#cwd"><code>pub fn cwd() -&gt; string</code></a></li>
+<li><a href="#chdir"><code>pub fn chdir(path: string) -&gt; Result[(), io.Error]</code></a></li>
+<li><a href="#mkdir_all"><code>pub fn mkdir_all(path: string) -&gt; Result[(), io.Error]</code></a></li>
+<li><a href="#remove_all"><code>pub fn remove_all(path: string) -&gt; Result[(), io.Error]</code></a></li>
+<li><a href="#temp_dir"><code>pub fn temp_dir() -&gt; string</code></a></li>
+<li><a href="#create_temp"><code>pub fn create_temp(dir: string, pattern: string) -&gt; Result[(File, string), io.Error]</code></a></li>
+<li><a href="#mkdir_temp"><code>pub fn mkdir_temp(dir: string, pattern: string) -&gt; Result[string, io.Error]</code></a></li>
+<li><a href="#write_file_atomic"><code>pub fn write_file_atomic(path: string, data: string) -&gt; Result[(), io.Error]</code></a></li>
+<li><a href="#write_file_atomic_mode"><code>pub fn write_file_atomic_mode(path: string, data: string, mode: int) -&gt; Result[(), io.Error]</code></a></li>
+<li><a href="#is_dir"><code>pub fn is_dir(path: string) -&gt; bool</code></a></li>
+<li><a href="#is_file"><code>pub fn is_file(path: string) -&gt; bool</code></a></li>
+<li><a href="#walk"><code>pub fn walk(root: string) -&gt; Result[List[string], io.Error]</code></a></li>
+<li><a href="#copy_file"><code>pub fn copy_file(src: string, dst: string) -&gt; Result[size, io.Error]</code></a></li>
+<li><a href="#read_lines"><code>pub fn read_lines(path: string) -&gt; Result[List[string], io.Error]</code></a></li>
+<li><a href="#write_lines"><code>pub fn write_lines(path: string, lines: List[string]) -&gt; Result[(), io.Error]</code></a></li>
+<li><a href="#glob"><code>pub fn glob(pattern: string) -&gt; Result[List[string], io.Error]</code></a></li>
+<li><a href="#glob_match"><code>pub fn glob_match(pattern: string, name: string) -&gt; bool</code></a></li>
+<li><a href="#stdin_lines"><code>pub fn stdin_lines() -&gt; io.BufReader[File]</code></a></li>
+<li><a href="#mode_kept"><code>pub fn mode_kept(mode: int, is_dir: bool) -&gt; int</code></a></li>
+<li><a href="#File"><code>pub struct File { }</code></a>
+<ul>
+<li><a href="#File.read_all"><code>pub fn (f: File) read_all() -&gt; Result[string, io.Error]</code></a></li>
+<li><a href="#File.read"><code>pub fn (f: File) read(max: size) -&gt; Result[string, io.Error]</code></a></li>
+<li><a href="#File.close"><code>pub fn (f: own File) close()</code></a></li>
+<li><a href="#File.seek"><code>pub fn (f: File) seek(offset: int, whence: io.Whence) -&gt; Result[u64, io.Error]</code></a></li>
+<li><a href="#File.tell"><code>pub fn (f: File) tell() -&gt; Result[u64, io.Error]</code></a></li>
+<li><a href="#File.read_at"><code>pub fn (f: File) read_at(max: size, offset: u64) -&gt; Result[string, io.Error]</code></a></li>
+<li><a href="#File.write_at"><code>pub fn (f: File) write_at(data: string, offset: u64) -&gt; Result[(), io.Error]</code></a></li>
+<li><a href="#File.truncate"><code>pub fn (f: File) truncate(len: u64) -&gt; Result[(), io.Error]</code></a></li>
+<li><a href="#File.set_len"><code>pub fn (f: File) set_len(len: u64) -&gt; Result[(), io.Error]</code></a></li>
+<li><a href="#File.sync"><code>pub fn (f: File) sync() -&gt; Result[(), io.Error]</code></a></li>
+<li><a href="#File.datasync"><code>pub fn (f: File) datasync() -&gt; Result[(), io.Error]</code></a></li>
+<li><a href="#File.stat"><code>pub fn (f: File) stat() -&gt; Result[FileInfo, io.Error]</code></a></li>
+<li><a href="#File.size"><code>pub fn (f: File) size() -&gt; Result[u64, io.Error]</code></a></li>
+<li><a href="#File.try_lock"><code>pub fn (f: File) try_lock() -&gt; Result[bool, io.Error]</code></a></li>
+<li><a href="#File.try_lock_shared"><code>pub fn (f: File) try_lock_shared() -&gt; Result[bool, io.Error]</code></a></li>
+<li><a href="#File.lock"><code>pub fn (f: File) lock() -&gt; Result[(), io.Error]</code></a></li>
+<li><a href="#File.lock_shared"><code>pub fn (f: File) lock_shared() -&gt; Result[(), io.Error]</code></a></li>
+<li><a href="#File.unlock"><code>pub fn (f: File) unlock() -&gt; Result[(), io.Error]</code></a></li>
+<li><a href="#File.write"><code>pub fn (f: File) write(data: string) -&gt; Result[(), io.Error]</code></a></li>
+<li><a href="#File.set_stop"><code>pub fn (f: mut File) set_stop(stop: chan ())</code></a></li>
+</ul>
+</li>
+<li><a href="#OpenOptions"><code>pub struct OpenOptions { ... }</code></a></li>
+<li><a href="#Signal"><code>pub enum Signal { ... }</code></a></li>
+<li><a href="#FileInfo"><code>pub struct FileInfo { ... }</code></a></li>
+<li><a href="#EntryKind"><code>pub enum EntryKind { ... }</code></a></li>
+<li><a href="#DirEntry"><code>pub struct DirEntry { ... }</code></a></li>
+</ul>
+<h2>Functions</h2>
+<h3 id="args"><a href="#args">fn args</a></h3>
+<pre>pub fn args() -&gt; <a href="prelude.html#List">List</a>[string]</pre>
+<p>The command line: the program&#39;s name as it was run, then its
+arguments.</p>
+<h3 id="open"><a href="#open">fn open</a></h3>
+<pre>pub fn open(path: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#File">File</a>, <a href="io.html#Error">io.Error</a>]</pre>
+<p>Opens an existing file for reading only; a write to it fails.</p>
+<h3 id="open_options"><a href="#open_options">fn open_options</a></h3>
+<pre>pub fn open_options() -&gt; <a href="#OpenOptions">OpenOptions</a></pre>
+<p>Options with nothing asked for, and mode 0o644 for a file that is
+created: set the fields that are wanted.</p>
+<h3 id="open_with"><a href="#open_with">fn open_with</a></h3>
+<pre>pub fn open_with(path: string, o: <a href="#OpenOptions">OpenOptions</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#File">File</a>, <a href="io.html#Error">io.Error</a>]</pre>
+<p>Opens a file as o says. Options that ask for nothing (neither read
+nor write), or for a change to a file opened only for reading
+(create, create_new or truncate without write), fail with
+Other(EINVAL) before the system is asked.</p>
+<h3 id="create"><a href="#create">fn create</a></h3>
+<pre>pub fn create(path: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#File">File</a>, <a href="io.html#Error">io.Error</a>]</pre>
+<p>Creates or truncates a file for writing.</p>
+<h3 id="append"><a href="#append">fn append</a></h3>
+<pre>pub fn append(path: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#File">File</a>, <a href="io.html#Error">io.Error</a>]</pre>
+<p>Opens a file for appending, creating it if needed.</p>
+<h3 id="stdin"><a href="#stdin">fn stdin</a></h3>
+<pre>pub fn stdin() -&gt; <a href="#File">File</a></pre>
+<p>Standard input, as a File of its own each call: closing or dropping
+it leaves the process&#39;s input open. Reading parks the task when
+input is a pipe or a socket; a terminal blocks the worker thread
+instead.</p>
+<h3 id="stdout"><a href="#stdout">fn stdout</a></h3>
+<pre>pub fn stdout() -&gt; <a href="#File">File</a></pre>
+<p>Standard output, as a File of its own each call: closing or
+dropping it leaves the process&#39;s output open. Writes are not
+buffered.</p>
+<h3 id="stderr"><a href="#stderr">fn stderr</a></h3>
+<pre>pub fn stderr() -&gt; <a href="#File">File</a></pre>
+<p>Standard error, as a File of its own each call; writes are not
+buffered.</p>
+<h3 id="read_file"><a href="#read_file">fn read_file</a></h3>
+<pre>pub fn read_file(path: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
+<p>The whole file as a string.</p>
+<h3 id="write_file"><a href="#write_file">fn write_file</a></h3>
+<pre>pub fn write_file(path: string, data: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
+<p>Writes data as the whole file.</p>
+<h3 id="remove"><a href="#remove">fn remove</a></h3>
+<pre>pub fn remove(path: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
+<p>Removes a file, or a symbolic link without touching what it points
+at. A directory is an error: rmdir or remove_all.</p>
+<h3 id="env"><a href="#env">fn env</a></h3>
+<pre>pub fn env(name: string) -&gt; <a href="prelude.html#Option">Option</a>[string]</pre>
+<p>The value of an environment variable; None when it is not set,
+Some(&#34;&#34;) when it is set and empty.</p>
+<h3 id="exit"><a href="#exit">fn exit</a></h3>
+<pre>pub fn exit(code: int) -&gt; never</pre>
+<p>Ends the process now; destructors of live frames do not run.</p>
+<h3 id="pid"><a href="#pid">fn pid</a></h3>
+<pre>pub fn pid() -&gt; int</pre>
+<p>This process&#39;s id.</p>
+<h3 id="notify"><a href="#notify">fn notify</a></h3>
+<pre>pub fn notify(sig: <a href="#Signal">Signal</a>) -&gt; chan <a href="#Signal">Signal</a></pre>
+<p>A channel that receives sig each time it arrives, replacing the
+default action. A signal that arrives while sixteen are already
+waiting on the channel is dropped.</p>
+<h3 id="kill"><a href="#kill">fn kill</a></h3>
+<pre>pub fn kill(pid: int, sig: <a href="#Signal">Signal</a>) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
+<p>Sends a signal to a process.</p>
+<h3 id="stat"><a href="#stat">fn stat</a></h3>
+<pre>pub fn stat(path: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#FileInfo">FileInfo</a>, <a href="io.html#Error">io.Error</a>]</pre>
+<p>What is at path, following symbolic links: a link is reported as
+what it points at, and a link to nothing as NotFound.</p>
+<h3 id="lstat"><a href="#lstat">fn lstat</a></h3>
+<pre>pub fn lstat(path: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#FileInfo">FileInfo</a>, <a href="io.html#Error">io.Error</a>]</pre>
+<p>What is at path itself: a symbolic link is reported as one
+(is_link, with its own size, time and mode) and never followed.</p>
+<h3 id="is_link"><a href="#is_link">fn is_link</a></h3>
+<pre>pub fn is_link(path: string) -&gt; bool</pre>
+<p>Whether path is a symbolic link, whatever it points to.</p>
+<h3 id="set_modified"><a href="#set_modified">fn set_modified</a></h3>
+<pre>pub fn set_modified(path: string, unix_nanos: int) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
+<p>Sets a path&#39;s modification time, in nanoseconds since the Unix
+epoch, as FileInfo.modified reports it; the access time is left
+alone. A symbolic link is not followed: the time set is the
+link&#39;s own.</p>
+<h3 id="symlink"><a href="#symlink">fn symlink</a></h3>
+<pre>pub fn symlink(target: string, path: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
+<p>Creates path as a symbolic link holding target, which is stored as
+written and need not exist.</p>
+<h3 id="read_link"><a href="#read_link">fn read_link</a></h3>
+<pre>pub fn read_link(path: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
+<p>The target a symbolic link holds, as it was written.</p>
+<h3 id="hard_link"><a href="#hard_link">fn hard_link</a></h3>
+<pre>pub fn hard_link(src: string, dst: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
+<p>Creates dst as another name for the file src: a hard link, link(2).</p>
+<h3 id="truncate"><a href="#truncate">fn truncate</a></h3>
+<pre>pub fn truncate(path: string, size: size) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
+<p>Cuts a file to size bytes, or extends it with zeros.</p>
+<h3 id="chown"><a href="#chown">fn chown</a></h3>
+<pre>pub fn chown(path: string, uid: int, gid: int) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
+<p>Gives a path to a user and a group, by id; -1 leaves one as it is.
+A symbolic link is followed. Only a privileged process may give a
+file away: anyone else gets Permission, as a value. Windows has no
+numeric owners: the uid and gid of a FileInfo are -1 there, leaving
+a file as it is (-1) succeeds, and any id is Permission.</p>
+<h3 id="lchown"><a href="#lchown">fn lchown</a></h3>
+<pre>pub fn lchown(path: string, uid: int, gid: int) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
+<p>chown of the path itself: a symbolic link is changed and not
+followed.</p>
+<h3 id="mkfifo"><a href="#mkfifo">fn mkfifo</a></h3>
+<pre>pub fn mkfifo(path: string, mode: int) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
+<p>Creates a named pipe with the given permission bits, less the
+umask; something already at path is an error. Windows keeps no
+named pipes among its files: there it fails, &#34;not supported&#34;.</p>
+<h3 id="sync_dir"><a href="#sync_dir">fn sync_dir</a></h3>
+<pre>pub fn sync_dir(path: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
+<p>Makes the names in a directory durable: after a file is created,
+renamed or removed in it, the change survives a crash once this
+returns. A file system with nothing to sync for a directory
+counts as success.</p>
+<h3 id="exists"><a href="#exists">fn exists</a></h3>
+<pre>pub fn exists(path: string) -&gt; bool</pre>
+<p>Whether anything exists at path.</p>
+<h3 id="list_dir"><a href="#list_dir">fn list_dir</a></h3>
+<pre>pub fn list_dir(path: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#List">List</a>[string], <a href="io.html#Error">io.Error</a>]</pre>
+<p>The names in a directory, sorted, without . and ..</p>
+<h3 id="read_dir"><a href="#read_dir">fn read_dir</a></h3>
+<pre>pub fn read_dir(path: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#List">List</a>[<a href="#DirEntry">DirEntry</a>], <a href="io.html#Error">io.Error</a>]</pre>
+<p>The entries of a directory, sorted by name, without . and .., each
+with its kind. The kind comes from the directory itself where the
+file system records it there, which the common ones do, so a
+listing costs no stat per entry; where it does not, the entries
+are examined one by one, links not followed.</p>
+<h3 id="mkdir"><a href="#mkdir">fn mkdir</a></h3>
+<pre>pub fn mkdir(path: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
+<p>Creates a directory; an existing directory is not an error.</p>
+<h3 id="chmod"><a href="#chmod">fn chmod</a></h3>
+<pre>pub fn chmod(path: string, mode: int) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
+<p>Sets a file&#39;s permission bits, as chmod(2): 0o644, 0o755.</p>
+<h3 id="rmdir"><a href="#rmdir">fn rmdir</a></h3>
+<pre>pub fn rmdir(path: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
+<p>Removes an empty directory.</p>
+<h3 id="rename"><a href="#rename">fn rename</a></h3>
+<pre>pub fn rename(src: string, dst: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
+<p>Moves src to dst, as rename(2). Both must be on one file system.</p>
+<p>A file already at dst is replaced in one step: at every moment,
+and after a crash, dst names either the old file or the new one
+whole, never neither and never a mixture, and a program that has
+the old file open goes on reading the old file. That is what makes
+&#34;write a new file beside it, then rename over it&#34; the way to
+change a file safely (write_file_atomic). A directory replaces
+only an empty directory; a file never replaces a directory. The
+rename is durable once sync_dir of the directory returns.</p>
+<h3 id="cwd"><a href="#cwd">fn cwd</a></h3>
+<pre>pub fn cwd() -&gt; string</pre>
+<p>The current directory, absolute; &#34;&#34; if the system cannot tell.</p>
+<h3 id="chdir"><a href="#chdir">fn chdir</a></h3>
+<pre>pub fn chdir(path: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
+<p>Makes path the current directory of the whole process, every task
+included.</p>
+<h3 id="mkdir_all"><a href="#mkdir_all">fn mkdir_all</a></h3>
+<pre>pub fn mkdir_all(path: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
+<p>Creates a directory and every missing parent.</p>
+<h3 id="remove_all"><a href="#remove_all">fn remove_all</a></h3>
+<pre>pub fn remove_all(path: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
+<p>Removes a path and, for a directory, everything under it. A path
+that does not exist is not an error. A symbolic link is removed
+and never followed, so nothing outside path is touched.</p>
+<h3 id="temp_dir"><a href="#temp_dir">fn temp_dir</a></h3>
+<pre>pub fn temp_dir() -&gt; string</pre>
+<p>The directory for temporary files: $TMPDIR when it is set; else
+/tmp, or on Windows what %TEMP% or %TMP% names.</p>
+<h3 id="create_temp"><a href="#create_temp">fn create_temp</a></h3>
+<pre>pub fn create_temp(dir: string, pattern: string) -&gt; <a href="prelude.html#Result">Result</a>[(<a href="#File">File</a>, string), <a href="io.html#Error">io.Error</a>]</pre>
+<p>Creates a new file in dir (&#34;&#34; for temp_dir()) for reading and
+writing, with a name nobody could have guessed, and returns it with
+its path. The name is pattern with its last * replaced by random
+hex digits, or with them appended: &#34;upload-*.part&#34;. The file is
+created with create_new and mode 0o600, so it is never one that
+was already there and nobody else can open it. The caller removes
+it.</p>
+<h3 id="mkdir_temp"><a href="#mkdir_temp">fn mkdir_temp</a></h3>
+<pre>pub fn mkdir_temp(dir: string, pattern: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
+<p>Creates a new directory in dir (&#34;&#34; for temp_dir()) with mode 0o700
+and a name made as create_temp makes one, and returns its path.
+The caller removes it (remove_all).</p>
+<h3 id="write_file_atomic"><a href="#write_file_atomic">fn write_file_atomic</a></h3>
+<pre>pub fn write_file_atomic(path: string, data: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
+<p>Writes data as the whole file at path so that the file is, at
+every moment and after a crash at any moment, either what it was
+before or all of data: never empty, never a part.</p>
+<p>The data goes to a new file beside path (same directory, a random
+name ending in .tmp, created with create_new), which is synced,
+given the mode of the file it replaces (0o644, less the umask, for
+a new one), and renamed over path; then the directory is synced so
+that the rename itself survives a crash. A reader that opens path
+meanwhile gets the old file or the new one, whole. When anything
+fails the temporary file is removed and path is as it was. A
+symbolic link at path is replaced by the file, not written
+through. After a crash a leftover *.tmp file may remain beside
+path; it is never mistaken for it.</p>
+<h3 id="write_file_atomic_mode"><a href="#write_file_atomic_mode">fn write_file_atomic_mode</a></h3>
+<pre>pub fn write_file_atomic_mode(path: string, data: string, mode: int) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
+<p>write_file_atomic with the permission bits of the file given
+instead of taken from the file it replaces: 0o600 for a secret.</p>
+<h3 id="is_dir"><a href="#is_dir">fn is_dir</a></h3>
+<pre>pub fn is_dir(path: string) -&gt; bool</pre>
+<p>Whether path is a directory, or a symbolic link to one; false when
+nothing is there.</p>
+<h3 id="is_file"><a href="#is_file">fn is_file</a></h3>
+<pre>pub fn is_file(path: string) -&gt; bool</pre>
+<p>Whether path is a regular file, or a symbolic link to one; false
+when nothing is there.</p>
+<h3 id="walk"><a href="#walk">fn walk</a></h3>
+<pre>pub fn walk(root: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#List">List</a>[string], <a href="io.html#Error">io.Error</a>]</pre>
+<p>Every path under root, depth first with each directory&#39;s names in
+order, root itself excluded. A symbolic link is listed and not
+followed, so the walk stays under root and ends.</p>
+<h3 id="copy_file"><a href="#copy_file">fn copy_file</a></h3>
+<pre>pub fn copy_file(src: string, dst: string) -&gt; <a href="prelude.html#Result">Result</a>[size, <a href="io.html#Error">io.Error</a>]</pre>
+<p>Copies a file&#39;s contents to dst, created or truncated.</p>
+<h3 id="read_lines"><a href="#read_lines">fn read_lines</a></h3>
+<pre>pub fn read_lines(path: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#List">List</a>[string], <a href="io.html#Error">io.Error</a>]</pre>
+<p>The lines of a file, as strings.lines splits them.</p>
+<h3 id="write_lines"><a href="#write_lines">fn write_lines</a></h3>
+<pre>pub fn write_lines(path: string, lines: <a href="prelude.html#List">List</a>[string]) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
+<p>Writes lines to a file, each ending in a newline.</p>
+<h3 id="glob"><a href="#glob">fn glob</a></h3>
+<pre>pub fn glob(pattern: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#List">List</a>[string], <a href="io.html#Error">io.Error</a>]</pre>
+<p>The paths in a directory whose names match a pattern, sorted: the
+pattern is a directory part, taken as it is, and a name part with
+* for any run, ? for one byte and [a-z] for a class (path.match).</p>
+<h3 id="glob_match"><a href="#glob_match">fn glob_match</a></h3>
+<pre>pub fn glob_match(pattern: string, name: string) -&gt; bool</pre>
+<p>Whether name matches a glob pattern: * any run, ? one byte, [abc]
+or [a-z] a class, [!...] its complement, and \ before a literal.</p>
+<h3 id="stdin_lines"><a href="#stdin_lines">fn stdin_lines</a></h3>
+<pre>pub fn stdin_lines() -&gt; <a href="io.html#BufReader">io.BufReader</a>[<a href="#File">File</a>]</pre>
+<p>Standard input wrapped for reading by line: io.buffered(stdin()).</p>
+<h3 id="mode_kept"><a href="#mode_kept">fn mode_kept</a></h3>
+<pre>pub fn mode_kept(mode: int, is_dir: bool) -&gt; int</pre>
+<p>The permission bits the system keeps of a mode, and stat reports
+back, for a file or a directory: all of them here (the umask aside).
+Windows keeps only whether a file may be written. What restores or
+compares modes across systems asks this instead of assuming.</p>
+<h2>Types</h2>
+<h3 id="File"><a href="#File">struct File</a></h3>
+<pre>@shareable
+pub struct File { }</pre>
+<p>An open file; closed when dropped.</p>
+<h4 id="File.read_all"><a href="#File.read_all">fn (File) read_all</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#File">File</a>) read_all() -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
+<p>Everything from the file&#39;s position to its end, which may be &#34;&#34;.
+On a pipe or a socket the task parks until the other side closes.</p>
+</div>
+<h4 id="File.read"><a href="#File.read">fn (File) read</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#File">File</a>) read(max: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
+<p>Up to max bytes from the file&#39;s position; an empty string means end
+of file. A max of 0 reads nothing and returns &#34;&#34; at once, at the
+end or not (io.Reader).</p>
+</div>
+<h4 id="File.close"><a href="#File.close">fn (File) close</a></h4>
+<div class="method">
+<pre>pub fn (f: own <a href="#File">File</a>) close()</pre>
+<p>Closes the file now instead of when it is dropped.</p>
+</div>
+<h4 id="File.seek"><a href="#File.seek">fn (File) seek</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#File">File</a>) seek(offset: int, whence: <a href="io.html#Whence">io.Whence</a>) -&gt; <a href="prelude.html#Result">Result</a>[u64, <a href="io.html#Error">io.Error</a>]</pre>
+<p>Moves the file&#39;s position: offset bytes from its start, from where
+it is, or from its end (io.Whence), and returns the new position
+counted from the start. A position past the end is allowed: a
+write there leaves a hole that reads as zeros. A pipe or a socket
+has no position and fails.</p>
+</div>
+<h4 id="File.tell"><a href="#File.tell">fn (File) tell</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#File">File</a>) tell() -&gt; <a href="prelude.html#Result">Result</a>[u64, <a href="io.html#Error">io.Error</a>]</pre>
+<p>The file&#39;s position, counted from its start.</p>
+</div>
+<h4 id="File.read_at"><a href="#File.read_at">fn (File) read_at</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#File">File</a>) read_at(max: size, offset: u64) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
+<p>Up to max bytes at offset, without moving the file&#39;s position, so
+that several tasks may read one File at once (pread). The result is
+shorter than max only when the file ends there, and &#34;&#34; at or past
+its end; asking a regular file for more than it holds costs only
+what it holds.</p>
+</div>
+<h4 id="File.write_at"><a href="#File.write_at">fn (File) write_at</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#File">File</a>) write_at(data: string, offset: u64) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
+<p>Writes all of data at offset, without moving the file&#39;s position
+(pwrite). On a file opened for appending the system writes at the
+end instead, whatever the offset.</p>
+</div>
+<h4 id="File.truncate"><a href="#File.truncate">fn (File) truncate</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#File">File</a>) truncate(len: u64) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
+<p>Cuts the file to len bytes, or extends it with zeros; the position
+does not move.</p>
+</div>
+<h4 id="File.set_len"><a href="#File.set_len">fn (File) set_len</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#File">File</a>) set_len(len: u64) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
+<p>truncate under the name other libraries give it.</p>
+</div>
+<h4 id="File.sync"><a href="#File.sync">fn (File) sync</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#File">File</a>) sync() -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
+<p>Returns once the file&#39;s data and what describes it (length, times)
+are on the disk, as far as the system can tell (fsync). Until then
+a write that returned Ok may still be lost in a crash. It does not
+make the file&#39;s name durable: that is sync_dir on its directory.</p>
+</div>
+<h4 id="File.datasync"><a href="#File.datasync">fn (File) datasync</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#File">File</a>) datasync() -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
+<p>sync without the metadata that reading the data back does not
+need, such as the modification time (fdatasync); a plain sync
+where the system has no such call.</p>
+</div>
+<h4 id="File.stat"><a href="#File.stat">fn (File) stat</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#File">File</a>) stat() -&gt; <a href="prelude.html#Result">Result</a>[<a href="#FileInfo">FileInfo</a>, <a href="io.html#Error">io.Error</a>]</pre>
+<p>What stat reports, of the open file itself: still right after the
+path has been renamed or removed.</p>
+</div>
+<h4 id="File.size"><a href="#File.size">fn (File) size</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#File">File</a>) size() -&gt; <a href="prelude.html#Result">Result</a>[u64, <a href="io.html#Error">io.Error</a>]</pre>
+<p>The file&#39;s length in bytes.</p>
+</div>
+<h4 id="File.try_lock"><a href="#File.try_lock">fn (File) try_lock</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#File">File</a>) try_lock() -&gt; <a href="prelude.html#Result">Result</a>[bool, <a href="io.html#Error">io.Error</a>]</pre>
+<p>Takes the exclusive advisory lock on the file if nobody holds one:
+true when it was taken. The lock (flock) is advisory: it keeps out
+only those who ask for it too. It belongs to this open File, also
+against another File of the same process on the same path, and is
+released by unlock, by closing or dropping the File, and when the
+process ends, however it ends.</p>
+</div>
+<h4 id="File.try_lock_shared"><a href="#File.try_lock_shared">fn (File) try_lock_shared</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#File">File</a>) try_lock_shared() -&gt; <a href="prelude.html#Result">Result</a>[bool, <a href="io.html#Error">io.Error</a>]</pre>
+<p>try_lock for the shared lock, which any number may hold together
+while nobody holds the exclusive one.</p>
+</div>
+<h4 id="File.lock"><a href="#File.lock">fn (File) lock</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#File">File</a>) lock() -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
+<p>Takes the exclusive lock, waiting until it is free. The task
+sleeps between tries, a millisecond at first and up to fifty, so
+the wait holds no thread: the holder may be another task of this
+program.</p>
+</div>
+<h4 id="File.lock_shared"><a href="#File.lock_shared">fn (File) lock_shared</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#File">File</a>) lock_shared() -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
+<p>lock for the shared lock.</p>
+</div>
+<h4 id="File.unlock"><a href="#File.unlock">fn (File) unlock</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#File">File</a>) unlock() -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
+<p>Releases the lock this File holds; without one it does nothing.</p>
+</div>
+<h4 id="File.write"><a href="#File.write">fn (File) write</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#File">File</a>) write(data: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
+<p>Writes all of data at the file&#39;s position, straight to the system:
+File keeps no buffer, so many small writes are many system calls
+(io.buffered_writer gathers them). When the File is a pipe or a
+socket that is full, such as a child&#39;s standard input, the task
+parks until the reader takes more. An error, Cancelled included,
+leaves an unknown part of data written.</p>
+</div>
+<h4 id="File.set_stop"><a href="#File.set_stop">fn (File) set_stop</a></h4>
+<div class="method">
+<pre>pub fn (f: mut <a href="#File">File</a>) set_stop(stop: chan ())</pre>
+<p>From now on a read, read_all or write that would wait, as on a
+pipe or a socket, fails with io.Error.Cancelled once stop receives
+or closes. A regular file never waits.</p>
+</div>
+<h3 id="OpenOptions"><a href="#OpenOptions">struct OpenOptions</a></h3>
+<pre>pub struct OpenOptions {
+    /// The file may be read.
+    pub read: bool
+    /// The file may be written.
+    pub write: bool
+    /// Every write goes to the end of the file, whatever its position;
+    /// implies write.
+    pub append: bool
+    /// The file is created when it does not exist. Needs write.
+    pub create: bool
+    /// The file is created and must not exist: opening fails when
+    /// anything is at the path, a dangling symbolic link included. The
+    /// check and the creation are one step, so of several programs
+    /// that try, one succeeds. Needs write.
+    pub create_new: bool
+    /// The file is cut to no bytes when it is opened. Needs write.
+    pub truncate: bool
+    /// The permission bits of a file that is created, less what the
+    /// process&#39;s umask removes.
+    pub mode: int
+}</pre>
+<p>How a file is opened by open_with: what may be done with it, and
+what happens when it exists or does not. open_options() is the one
+with everything off.</p>
+<h3 id="Signal"><a href="#Signal">enum Signal</a></h3>
+<pre>pub enum Signal {
+    /// SIGINT, what Ctrl-C sends.
+    Interrupt
+    /// SIGTERM, the polite request to end.
+    Terminate
+    /// SIGHUP: the terminal went away; by convention, reload.
+    Hangup
+    /// SIGUSR1, for the program&#39;s own use.
+    User1
+    /// SIGUSR2, for the program&#39;s own use.
+    User2
+}</pre>
+<p>The signals a program can subscribe to or send.</p>
+<h3 id="FileInfo"><a href="#FileInfo">struct FileInfo</a></h3>
+<pre>pub struct FileInfo {
+    /// The length in bytes.
+    pub size: size
+    /// Whether it is a directory.
+    pub is_dir: bool
+    /// Whether it is a regular file: false for a directory, a device, a
+    /// pipe or a socket.
+    pub is_file: bool
+    /// A symbolic link. Only lstat reports one: stat follows it and
+    /// describes what it leads to.
+    pub is_link: bool
+    /// Last modification, in nanoseconds since the Unix epoch.
+    pub modified: int
+    /// Permission bits.
+    pub mode: int
+    /// The owning user&#39;s id.
+    pub uid: int
+    /// The owning group&#39;s id.
+    pub gid: int
+    /// How many names the file has: above 1 for a file with hard
+    /// links.
+    pub nlink: int
+    /// The file&#39;s number on its device. Two paths with the same
+    /// inode and device are the same file.
+    pub inode: u64
+    /// The device the file is on.
+    pub device: u64
+    /// Last access, in nanoseconds since the Unix epoch.
+    pub accessed: int
+    /// Last change of the file&#39;s metadata (owner, mode, links) or
+    /// data, in nanoseconds since the Unix epoch.
+    pub changed: int
+    /// The size the file system prefers for reads and writes.
+    pub block_size: int
+    /// The storage the file takes, in bytes: less than size for a
+    /// file with holes.
+    pub allocated: size
+}</pre>
+<p>What stat reports about a path.</p>
+<h3 id="EntryKind"><a href="#EntryKind">enum EntryKind</a></h3>
+<pre>pub enum EntryKind {
+    /// A regular file.
+    File
+    /// A directory.
+    Dir
+    /// A symbolic link, whatever it points at.
+    Link
+    /// A named pipe.
+    Fifo
+    /// A socket.
+    Socket
+    /// A character device, such as a terminal.
+    CharDevice
+    /// A block device, such as a disk.
+    BlockDevice
+    /// The entry went away, or could not be examined, between being
+    /// listed and being asked about.
+    Unknown
+}</pre>
+<p>What a directory entry is.</p>
+<h3 id="DirEntry"><a href="#DirEntry">struct DirEntry</a></h3>
+<pre>pub struct DirEntry {
+    /// The entry&#39;s name.
+    pub name: string
+    /// What the entry is. A symbolic link is a Link: it is not
+    /// followed.
+    pub kind: <a href="#EntryKind">EntryKind</a>
+}</pre>
+<p>One entry of a directory: its name, without the directory&#39;s path,
+and what it is.</p>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

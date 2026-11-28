@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>crypto/ecdsa · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../playground.html">Playground</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package ecdsa</h1>
+<p><code>import &quot;crypto/ecdsa&quot;</code></p>
+<p>ECDSA signatures on the NIST curves P-256, P-384 and P-521, through
+the system&#39;s libcrypto.</p>
+<pre><code>let key = ecdsa.generate(ecdsa.Curve.P256)?
+let sig = key.sign(&#34;sha256&#34;, msg)?
+if key.public_key()?.verify(&#34;sha256&#34;, msg, sig)? { ... }</code></pre>
+<p>Choose ECDSA when something else already did: certificates, TLS,
+JOSE&#39;s ES256, WebAuthn, a hardware token. For signatures of your own
+design <code>ed25519</code> is the one to use: it is deterministic, it has one
+encoding and no hash to pick.</p>
+<p>A signature is two numbers, r and s, and the world carries them two
+ways. X.509, TLS and most libraries use the DER of a SEQUENCE of two
+INTEGERs, which is 70 to 72 bytes on P-256 and varies; JOSE,
+WebCrypto and COSE use the two numbers at fixed width, 64 bytes on
+P-256 (also called P1363 or &#34;raw&#34;). <code>sign</code> and <code>verify</code> speak DER,
+<code>sign_raw</code> and <code>verify_raw</code> the fixed width, and <code>signature_to_raw</code>
+and <code>signature_to_der</code> convert. A verifier takes exactly one
+encoding of a signature: DER that is not the shortest form, with
+bytes after it or with a negative number is refused, and so is a
+fixed-width signature of another length.</p>
+<p>The hash is named as the library names it, &#34;sha256&#34;, &#34;sha384&#34;,
+&#34;sha512&#34;, and it is the caller&#39;s to pair with the curve: P-256 with
+SHA-256, P-384 with SHA-384 and P-521 with SHA-512 are what every
+protocol does. The functions take the message and hash it
+themselves. Signing draws a random nonce from the library&#39;s
+generator: two signatures of one message differ, and both verify.
+(s, and its negation modulo the order, both verify too: an ECDSA
+signature can be altered into another valid one for the same
+message, which matters to a protocol that identifies things by
+their signature.)</p>
+<p>Keys. A private key reads from PKCS #8 (&#34;PRIVATE KEY&#34;), encrypted
+PKCS #8 and SEC 1 (&#34;EC PRIVATE KEY&#34;), DER or PEM, and from its
+scalar, the &#34;d&#34; of a JWK; it writes as PKCS #8. A public key reads
+and writes as SubjectPublicKeyInfo (&#34;PUBLIC KEY&#34;) and as a point in
+the forms of SEC 1, uncompressed (0x04, x, y: the &#34;x&#34; and &#34;y&#34; of a
+JWK) or compressed (0x02 or 0x03, x). A key on another curve, or
+one that spells out its curve&#39;s parameters instead of naming it, is
+the error <code>WrongKey</code>; the library checks that a point is on its
+curve.</p>
+<p>A PrivateKey and a PublicKey own a key of the library and free it
+when they are dropped. Errors are <code>pkey.Error</code> and carry the
+library&#39;s own reason. The arithmetic, its timing and the wiping of
+its memory are OpenSSL&#39;s.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#generate"><code>pub fn generate(curve: Curve) -&gt; Result[PrivateKey, pkey.Error]</code></a></li>
+<li><a href="#private_from_key"><code>pub fn private_from_key(key: own pkey.Key) -&gt; Result[PrivateKey, pkey.Error]</code></a></li>
+<li><a href="#public_from_key"><code>pub fn public_from_key(key: own pkey.Key) -&gt; Result[PublicKey, pkey.Error]</code></a></li>
+<li><a href="#private_from_der"><code>pub fn private_from_der(der: string) -&gt; Result[PrivateKey, pkey.Error]</code></a></li>
+<li><a href="#private_from_pem"><code>pub fn private_from_pem(text: string, passphrase: string) -&gt; Result[PrivateKey, pkey.Error]</code></a></li>
+<li><a href="#private_from_encrypted_der"><code>pub fn private_from_encrypted_der(der: string, passphrase: string) -&gt; Result[PrivateKey, pkey.Error]</code></a></li>
+<li><a href="#private_from_scalar"><code>pub fn private_from_scalar(curve: Curve, scalar: string) -&gt; Result[PrivateKey, pkey.Error]</code></a></li>
+<li><a href="#public_from_der"><code>pub fn public_from_der(der: string) -&gt; Result[PublicKey, pkey.Error]</code></a></li>
+<li><a href="#public_from_pem"><code>pub fn public_from_pem(text: string) -&gt; Result[PublicKey, pkey.Error]</code></a></li>
+<li><a href="#public_from_point"><code>pub fn public_from_point(curve: Curve, point: string) -&gt; Result[PublicKey, pkey.Error]</code></a></li>
+<li><a href="#signature_to_raw"><code>pub fn signature_to_raw(curve: Curve, sig: string) -&gt; Option[string]</code></a></li>
+<li><a href="#signature_to_der"><code>pub fn signature_to_der(curve: Curve, sig: string) -&gt; Option[string]</code></a></li>
+<li><a href="#Curve"><code>pub enum Curve { ... }</code></a>
+<ul>
+<li><a href="#Curve.name"><code>pub fn (c: Curve) name() -&gt; string</code></a></li>
+<li><a href="#Curve.size"><code>pub fn (c: Curve) size() -&gt; size</code></a></li>
+</ul>
+</li>
+<li><a href="#PrivateKey"><code>pub struct PrivateKey { ... }</code></a>
+<ul>
+<li><a href="#PrivateKey.pkey"><code>pub fn (k: PrivateKey) pkey() -&gt; pkey.Key</code></a></li>
+<li><a href="#PrivateKey.curve"><code>pub fn (k: PrivateKey) curve() -&gt; Curve</code></a></li>
+<li><a href="#PrivateKey.public_key"><code>pub fn (k: PrivateKey) public_key() -&gt; Result[PublicKey, pkey.Error]</code></a></li>
+<li><a href="#PrivateKey.scalar"><code>pub fn (k: PrivateKey) scalar() -&gt; Result[string, pkey.Error]</code></a></li>
+<li><a href="#PrivateKey.der"><code>pub fn (k: PrivateKey) der() -&gt; Result[string, pkey.Error]</code></a></li>
+<li><a href="#PrivateKey.pem"><code>pub fn (k: PrivateKey) pem() -&gt; Result[string, pkey.Error]</code></a></li>
+<li><a href="#PrivateKey.encrypted_der"><code>pub fn (k: PrivateKey) encrypted_der(passphrase: string) -&gt; Result[string, pkey.Error]</code></a></li>
+<li><a href="#PrivateKey.encrypted_pem"><code>pub fn (k: PrivateKey) encrypted_pem(passphrase: string) -&gt; Result[string, pkey.Error]</code></a></li>
+<li><a href="#PrivateKey.sign"><code>pub fn (k: PrivateKey) sign(hash: string, msg: string) -&gt; Result[string, pkey.Error]</code></a></li>
+<li><a href="#PrivateKey.sign_raw"><code>pub fn (k: PrivateKey) sign_raw(hash: string, msg: string) -&gt; Result[string, pkey.Error]</code></a></li>
+</ul>
+</li>
+<li><a href="#PublicKey"><code>pub struct PublicKey { ... }</code></a>
+<ul>
+<li><a href="#PublicKey.pkey"><code>pub fn (k: PublicKey) pkey() -&gt; pkey.Key</code></a></li>
+<li><a href="#PublicKey.curve"><code>pub fn (k: PublicKey) curve() -&gt; Curve</code></a></li>
+<li><a href="#PublicKey.point"><code>pub fn (k: PublicKey) point() -&gt; Result[string, pkey.Error]</code></a></li>
+<li><a href="#PublicKey.point_compressed"><code>pub fn (k: PublicKey) point_compressed() -&gt; Result[string, pkey.Error]</code></a></li>
+<li><a href="#PublicKey.der"><code>pub fn (k: PublicKey) der() -&gt; Result[string, pkey.Error]</code></a></li>
+<li><a href="#PublicKey.pem"><code>pub fn (k: PublicKey) pem() -&gt; Result[string, pkey.Error]</code></a></li>
+<li><a href="#PublicKey.verify"><code>pub fn (k: PublicKey) verify(hash: string, msg: string, sig: string) -&gt; Result[bool, pkey.Error]</code></a></li>
+<li><a href="#PublicKey.verify_raw"><code>pub fn (k: PublicKey) verify_raw(hash: string, msg: string, sig: string) -&gt; Result[bool, pkey.Error]</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Functions</h2>
+<h3 id="generate"><a href="#generate">fn generate</a></h3>
+<pre>pub fn generate(curve: <a href="#Curve">Curve</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#PrivateKey">PrivateKey</a>, <a href="crypto.pkey.html#Error">pkey.Error</a>]</pre>
+<p>A fresh private key on the curve.</p>
+<h3 id="private_from_key"><a href="#private_from_key">fn private_from_key</a></h3>
+<pre>pub fn private_from_key(key: own <a href="crypto.pkey.html#Key">pkey.Key</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#PrivateKey">PrivateKey</a>, <a href="crypto.pkey.html#Error">pkey.Error</a>]</pre>
+<p>The PrivateKey of a key of the library, which must be a private
+key on one of the three curves.</p>
+<h3 id="public_from_key"><a href="#public_from_key">fn public_from_key</a></h3>
+<pre>pub fn public_from_key(key: own <a href="crypto.pkey.html#Key">pkey.Key</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#PublicKey">PublicKey</a>, <a href="crypto.pkey.html#Error">pkey.Error</a>]</pre>
+<p>The PublicKey of a key of the library, which must be on one of the
+three curves.</p>
+<h3 id="private_from_der"><a href="#private_from_der">fn private_from_der</a></h3>
+<pre>pub fn private_from_der(der: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#PrivateKey">PrivateKey</a>, <a href="crypto.pkey.html#Error">pkey.Error</a>]</pre>
+<p>The private key of DER that is not encrypted: PKCS #8, or SEC 1
+(the &#34;EC PRIVATE KEY&#34; form).</p>
+<h3 id="private_from_pem"><a href="#private_from_pem">fn private_from_pem</a></h3>
+<pre>pub fn private_from_pem(text: string, passphrase: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#PrivateKey">PrivateKey</a>, <a href="crypto.pkey.html#Error">pkey.Error</a>]</pre>
+<p>The private key of a PEM text: &#34;PRIVATE KEY&#34;, &#34;EC PRIVATE KEY&#34;, or
+&#34;ENCRYPTED PRIVATE KEY&#34;, which the passphrase opens. Pass &#34;&#34; for a
+key that is not encrypted.</p>
+<h3 id="private_from_encrypted_der"><a href="#private_from_encrypted_der">fn private_from_encrypted_der</a></h3>
+<pre>pub fn private_from_encrypted_der(der: string, passphrase: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#PrivateKey">PrivateKey</a>, <a href="crypto.pkey.html#Error">pkey.Error</a>]</pre>
+<p>The private key of encrypted PKCS #8 in DER, opened with the
+passphrase.</p>
+<h3 id="private_from_scalar"><a href="#private_from_scalar">fn private_from_scalar</a></h3>
+<pre>pub fn private_from_scalar(curve: <a href="#Curve">Curve</a>, scalar: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#PrivateKey">PrivateKey</a>, <a href="crypto.pkey.html#Error">pkey.Error</a>]</pre>
+<p>The private key of a scalar, as big-endian bytes of the curve&#39;s
+size: the &#34;d&#34; of a JWK, decoded. Zero and numbers not below the
+order of the curve are refused.</p>
+<h3 id="public_from_der"><a href="#public_from_der">fn public_from_der</a></h3>
+<pre>pub fn public_from_der(der: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#PublicKey">PublicKey</a>, <a href="crypto.pkey.html#Error">pkey.Error</a>]</pre>
+<p>The public key of a SubjectPublicKeyInfo in DER.</p>
+<h3 id="public_from_pem"><a href="#public_from_pem">fn public_from_pem</a></h3>
+<pre>pub fn public_from_pem(text: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#PublicKey">PublicKey</a>, <a href="crypto.pkey.html#Error">pkey.Error</a>]</pre>
+<p>The public key of a PEM text: its first &#34;PUBLIC KEY&#34; block.</p>
+<h3 id="public_from_point"><a href="#public_from_point">fn public_from_point</a></h3>
+<pre>pub fn public_from_point(curve: <a href="#Curve">Curve</a>, point: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#PublicKey">PublicKey</a>, <a href="crypto.pkey.html#Error">pkey.Error</a>]</pre>
+<p>The public key of a point of the curve in the forms of SEC 1:
+uncompressed (0x04, x, y) or compressed (0x02 or 0x03, x). A point
+that is not on the curve is refused.</p>
+<h3 id="signature_to_raw"><a href="#signature_to_raw">fn signature_to_raw</a></h3>
+<pre>pub fn signature_to_raw(curve: <a href="#Curve">Curve</a>, sig: string) -&gt; <a href="prelude.html#Option">Option</a>[string]</pre>
+<p>The fixed-width form of a signature in DER, or None when the bytes
+are not the one DER encoding of two positive numbers that fit the
+curve.</p>
+<h3 id="signature_to_der"><a href="#signature_to_der">fn signature_to_der</a></h3>
+<pre>pub fn signature_to_der(curve: <a href="#Curve">Curve</a>, sig: string) -&gt; <a href="prelude.html#Option">Option</a>[string]</pre>
+<p>The DER form of a fixed-width signature, or None when it is not
+twice the size of the curve.</p>
+<h2>Types</h2>
+<h3 id="Curve"><a href="#Curve">enum Curve</a></h3>
+<pre>pub enum Curve {
+    /// P-256, also secp256r1 and prime256v1: the one nearly everything
+    /// uses.
+    P256
+    /// P-384, also secp384r1.
+    P384
+    /// P-521, also secp521r1.
+    P521
+}</pre>
+<p>One of the NIST prime curves.</p>
+<h4 id="Curve.name"><a href="#Curve.name">fn (Curve) name</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Curve">Curve</a>) name() -&gt; string</pre>
+<p>The name of the curve: &#34;P-256&#34;.</p>
+</div>
+<h4 id="Curve.size"><a href="#Curve.size">fn (Curve) size</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Curve">Curve</a>) size() -&gt; size</pre>
+<p>The size in bytes of a coordinate, of a scalar and of each half of
+a fixed-width signature: 32, 48 or 66.</p>
+</div>
+<h3 id="PrivateKey"><a href="#PrivateKey">struct PrivateKey</a></h3>
+<pre>pub struct PrivateKey {
+    // private fields omitted
+}</pre>
+<p>An ECDSA private key.</p>
+<h4 id="PrivateKey.pkey"><a href="#PrivateKey.pkey">fn (PrivateKey) pkey</a></h4>
+<div class="method">
+<pre>pub fn (k: <a href="#PrivateKey">PrivateKey</a>) pkey() -&gt; <a href="crypto.pkey.html#Key">pkey.Key</a></pre>
+<p>The key of the library under the PrivateKey, for the packages that
+take one, such as <code>x509</code>.</p>
+</div>
+<h4 id="PrivateKey.curve"><a href="#PrivateKey.curve">fn (PrivateKey) curve</a></h4>
+<div class="method">
+<pre>pub fn (k: <a href="#PrivateKey">PrivateKey</a>) curve() -&gt; <a href="#Curve">Curve</a></pre>
+<p>The curve the key is on.</p>
+</div>
+<h4 id="PrivateKey.public_key"><a href="#PrivateKey.public_key">fn (PrivateKey) public_key</a></h4>
+<div class="method">
+<pre>pub fn (k: <a href="#PrivateKey">PrivateKey</a>) public_key() -&gt; <a href="prelude.html#Result">Result</a>[<a href="#PublicKey">PublicKey</a>, <a href="crypto.pkey.html#Error">pkey.Error</a>]</pre>
+<p>The public key of the private key.</p>
+</div>
+<h4 id="PrivateKey.scalar"><a href="#PrivateKey.scalar">fn (PrivateKey) scalar</a></h4>
+<div class="method">
+<pre>pub fn (k: <a href="#PrivateKey">PrivateKey</a>) scalar() -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="crypto.pkey.html#Error">pkey.Error</a>]</pre>
+<p>The scalar of the private key, as big-endian bytes of the curve&#39;s
+size.</p>
+</div>
+<h4 id="PrivateKey.der"><a href="#PrivateKey.der">fn (PrivateKey) der</a></h4>
+<div class="method">
+<pre>pub fn (k: <a href="#PrivateKey">PrivateKey</a>) der() -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="crypto.pkey.html#Error">pkey.Error</a>]</pre>
+<p>The private key as DER: PKCS #8, not encrypted.</p>
+</div>
+<h4 id="PrivateKey.pem"><a href="#PrivateKey.pem">fn (PrivateKey) pem</a></h4>
+<div class="method">
+<pre>pub fn (k: <a href="#PrivateKey">PrivateKey</a>) pem() -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="crypto.pkey.html#Error">pkey.Error</a>]</pre>
+<p>The private key as PEM: a &#34;PRIVATE KEY&#34; block, not encrypted.</p>
+</div>
+<h4 id="PrivateKey.encrypted_der"><a href="#PrivateKey.encrypted_der">fn (PrivateKey) encrypted_der</a></h4>
+<div class="method">
+<pre>pub fn (k: <a href="#PrivateKey">PrivateKey</a>) encrypted_der(passphrase: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="crypto.pkey.html#Error">pkey.Error</a>]</pre>
+<p>The private key as DER, encrypted under a passphrase: PKCS #8 with
+PBES2 and AES-256-CBC.</p>
+</div>
+<h4 id="PrivateKey.encrypted_pem"><a href="#PrivateKey.encrypted_pem">fn (PrivateKey) encrypted_pem</a></h4>
+<div class="method">
+<pre>pub fn (k: <a href="#PrivateKey">PrivateKey</a>) encrypted_pem(passphrase: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="crypto.pkey.html#Error">pkey.Error</a>]</pre>
+<p>The private key as PEM, encrypted under a passphrase: an &#34;ENCRYPTED
+PRIVATE KEY&#34; block.</p>
+</div>
+<h4 id="PrivateKey.sign"><a href="#PrivateKey.sign">fn (PrivateKey) sign</a></h4>
+<div class="method">
+<pre>pub fn (k: <a href="#PrivateKey">PrivateKey</a>) sign(hash: string, msg: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="crypto.pkey.html#Error">pkey.Error</a>]</pre>
+<p>The signature of msg, hashed with the named hash, as DER: the form
+X.509 and TLS carry.</p>
+</div>
+<h4 id="PrivateKey.sign_raw"><a href="#PrivateKey.sign_raw">fn (PrivateKey) sign_raw</a></h4>
+<div class="method">
+<pre>pub fn (k: <a href="#PrivateKey">PrivateKey</a>) sign_raw(hash: string, msg: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="crypto.pkey.html#Error">pkey.Error</a>]</pre>
+<p>The signature of msg at fixed width, r then s: the form JOSE and
+WebCrypto carry, twice the size of the curve.</p>
+</div>
+<h3 id="PublicKey"><a href="#PublicKey">struct PublicKey</a></h3>
+<pre>pub struct PublicKey {
+    // private fields omitted
+}</pre>
+<p>An ECDSA public key.</p>
+<h4 id="PublicKey.pkey"><a href="#PublicKey.pkey">fn (PublicKey) pkey</a></h4>
+<div class="method">
+<pre>pub fn (k: <a href="#PublicKey">PublicKey</a>) pkey() -&gt; <a href="crypto.pkey.html#Key">pkey.Key</a></pre>
+<p>The key of the library under the PublicKey.</p>
+</div>
+<h4 id="PublicKey.curve"><a href="#PublicKey.curve">fn (PublicKey) curve</a></h4>
+<div class="method">
+<pre>pub fn (k: <a href="#PublicKey">PublicKey</a>) curve() -&gt; <a href="#Curve">Curve</a></pre>
+<p>The curve the key is on.</p>
+</div>
+<h4 id="PublicKey.point"><a href="#PublicKey.point">fn (PublicKey) point</a></h4>
+<div class="method">
+<pre>pub fn (k: <a href="#PublicKey">PublicKey</a>) point() -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="crypto.pkey.html#Error">pkey.Error</a>]</pre>
+<p>The public key as a point in the uncompressed form of SEC 1: 0x04,
+then x and y, each of the curve&#39;s size.</p>
+</div>
+<h4 id="PublicKey.point_compressed"><a href="#PublicKey.point_compressed">fn (PublicKey) point_compressed</a></h4>
+<div class="method">
+<pre>pub fn (k: <a href="#PublicKey">PublicKey</a>) point_compressed() -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="crypto.pkey.html#Error">pkey.Error</a>]</pre>
+<p>The public key as a point in the compressed form of SEC 1: 0x02 or
+0x03, then x.</p>
+</div>
+<h4 id="PublicKey.der"><a href="#PublicKey.der">fn (PublicKey) der</a></h4>
+<div class="method">
+<pre>pub fn (k: <a href="#PublicKey">PublicKey</a>) der() -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="crypto.pkey.html#Error">pkey.Error</a>]</pre>
+<p>The public key as DER: SubjectPublicKeyInfo.</p>
+</div>
+<h4 id="PublicKey.pem"><a href="#PublicKey.pem">fn (PublicKey) pem</a></h4>
+<div class="method">
+<pre>pub fn (k: <a href="#PublicKey">PublicKey</a>) pem() -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="crypto.pkey.html#Error">pkey.Error</a>]</pre>
+<p>The public key as PEM: a &#34;PUBLIC KEY&#34; block.</p>
+</div>
+<h4 id="PublicKey.verify"><a href="#PublicKey.verify">fn (PublicKey) verify</a></h4>
+<div class="method">
+<pre>pub fn (k: <a href="#PublicKey">PublicKey</a>) verify(hash: string, msg: string, sig: string) -&gt; <a href="prelude.html#Result">Result</a>[bool, <a href="crypto.pkey.html#Error">pkey.Error</a>]</pre>
+<p>Whether sig, in DER, is a signature of msg under the key. Ok(false)
+for a signature that does not verify, whatever is wrong with it.</p>
+</div>
+<h4 id="PublicKey.verify_raw"><a href="#PublicKey.verify_raw">fn (PublicKey) verify_raw</a></h4>
+<div class="method">
+<pre>pub fn (k: <a href="#PublicKey">PublicKey</a>) verify_raw(hash: string, msg: string, sig: string) -&gt; <a href="prelude.html#Result">Result</a>[bool, <a href="crypto.pkey.html#Error">pkey.Error</a>]</pre>
+<p>Whether sig, at fixed width, is a signature of msg under the key.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

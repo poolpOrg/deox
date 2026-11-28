@@ -90,6 +90,10 @@ type Info struct {
 	// handle to an enum: the patterns apply to the object behind it and
 	// the bindings borrow through the handle.
 	MatchDeref map[ast.Expr]bool
+	// MatchArena marks a match, if-let or while-let subject that is a
+	// borrow T of an @arena enum T: the patterns apply to the value it
+	// points at, and the bindings are borrows of the arena.
+	MatchArena map[ast.Expr]bool
 	// MatchMut marks a match, if-let or while-let subject written
 	// after mut: the bindings name its payloads where they lie.
 	MatchMut map[ast.Expr]bool
@@ -316,6 +320,7 @@ func newInfo() *Info {
 		Borrowed:      map[ast.Expr]bool{},
 		InBounds:      map[*ast.IndexExpr]bool{},
 		MatchDeref:    map[ast.Expr]bool{},
+		MatchArena:    map[ast.Expr]bool{},
 		MatchMut:      map[ast.Expr]bool{},
 		XlBorrow:      map[ast.Expr]any{},
 		XlTemps:       map[ast.Expr]bool{},

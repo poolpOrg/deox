@@ -1,0 +1,235 @@
+package main
+
+import (
+	"io"
+	"log"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// fakeDeox stands in for the compiler: `web -o DIR main.dx` fails on a
+// program that says BAD, sleeps on one that says SLOW, and otherwise
+// writes a module of known bytes; `fmt -` echoes its input. Enough to
+// drive every answer the service gives without a toolchain.
+const fakeDeox = `#!/bin/sh
+case "$1" in
+web)
+	src=$(cat "$4")
+	case "$src" in *SLOW*) sleep 10 ;; esac
+	case "$src" in *BAD*) echo "main.dx:1:1: bad program" >&2; exit 1 ;; esac
+	mkdir -p "$3" && printf 'fake wasm' > "$3/app.wasm"
+	;;
+fmt)
+	cat
+	;;
+*)
+	echo "fake deox: $*" >&2; exit 2
+	;;
+esac
+`
+
+// newTestServer serves the API around the fake compiler, with the
+// given options on top of small defaults.
+func newTestServer(t *testing.T, o options) *httptest.Server {
+	t.Helper()
+	if o.Deox == "" {
+		script := filepath.Join(t.TempDir(), "deox")
+		if err := os.WriteFile(script, []byte(fakeDeox), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		o.Deox = script
+	}
+	if o.Timeout == 0 {
+		o.Timeout = 5 * time.Second
+	}
+	if o.MaxSource == 0 {
+		o.MaxSource = 1024
+	}
+	if o.Jobs == 0 {
+		o.Jobs = 2
+	}
+	if o.Cache == 0 {
+		o.Cache = 8
+	}
+	o.Log = log.New(io.Discard, "", 0)
+	srv := httptest.NewServer(newServer(o))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// post sends a body to a path and returns the response with its body
+// read, the way the page uses the API.
+func post(t *testing.T, srv *httptest.Server, path, body string) (*http.Response, string) {
+	t.Helper()
+	resp, err := http.Post(srv.URL+path, "text/plain", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp, string(data)
+}
+
+func TestCompile(t *testing.T) {
+	srv := newTestServer(t, options{})
+	resp, body := post(t, srv, "/api/compile", "fn main() {}\n")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d, body %q", resp.StatusCode, body)
+	}
+	if ct := resp.Header.Get("Content-Type"); ct != "application/wasm" {
+		t.Errorf("Content-Type %q, want application/wasm", ct)
+	}
+	if body != "fake wasm" {
+		t.Errorf("body %q, want the fake module", body)
+	}
+	if c := resp.Header.Get("X-Cache"); c != "miss" {
+		t.Errorf("X-Cache %q on a first compile, want miss", c)
+	}
+	if o := resp.Header.Get("Access-Control-Allow-Origin"); o != "*" {
+		t.Errorf("Access-Control-Allow-Origin %q, want *", o)
+	}
+}
+
+func TestCompileCacheHit(t *testing.T) {
+	srv := newTestServer(t, options{})
+	const src = "fn main() { cached }\n"
+	if resp, body := post(t, srv, "/api/compile", src); resp.StatusCode != http.StatusOK {
+		t.Fatalf("first compile: status %d, body %q", resp.StatusCode, body)
+	}
+	resp, body := post(t, srv, "/api/compile", src)
+	if resp.StatusCode != http.StatusOK || body != "fake wasm" {
+		t.Fatalf("second compile: status %d, body %q", resp.StatusCode, body)
+	}
+	if c := resp.Header.Get("X-Cache"); c != "hit" {
+		t.Errorf("X-Cache %q on an identical compile, want hit", c)
+	}
+	if resp, _ := post(t, srv, "/api/compile", src+"\n"); resp.Header.Get("X-Cache") != "miss" {
+		t.Errorf("X-Cache %q on a changed program, want miss", resp.Header.Get("X-Cache"))
+	}
+}
+
+func TestCompileError(t *testing.T) {
+	srv := newTestServer(t, options{})
+	resp, body := post(t, srv, "/api/compile", "fn main() { BAD }\n")
+	if resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("status %d, want 422; body %q", resp.StatusCode, body)
+	}
+	if !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/plain") {
+		t.Errorf("Content-Type %q, want text/plain", resp.Header.Get("Content-Type"))
+	}
+	if !strings.Contains(body, "main.dx:1:1: bad program") {
+		t.Errorf("body %q, want the compiler's diagnostic", body)
+	}
+}
+
+func TestCompileTooLarge(t *testing.T) {
+	srv := newTestServer(t, options{MaxSource: 64})
+	resp, _ := post(t, srv, "/api/compile", strings.Repeat("x", 65))
+	if resp.StatusCode != http.StatusRequestEntityTooLarge {
+		t.Errorf("status %d, want 413", resp.StatusCode)
+	}
+	if resp, _ := post(t, srv, "/api/fmt", strings.Repeat("x", 65)); resp.StatusCode != http.StatusRequestEntityTooLarge {
+		t.Errorf("fmt: status %d, want 413", resp.StatusCode)
+	}
+}
+
+func TestCompileTimeout(t *testing.T) {
+	srv := newTestServer(t, options{Timeout: 200 * time.Millisecond})
+	start := time.Now()
+	resp, body := post(t, srv, "/api/compile", "fn main() { SLOW }\n")
+	if resp.StatusCode != http.StatusGatewayTimeout {
+		t.Fatalf("status %d, want 504; body %q", resp.StatusCode, body)
+	}
+	// The fake sleeps far longer than the timeout; the answer must come
+	// from the kill, with the sleep child gone, not from the sleep.
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("the timeout took %s to answer; the process group was not killed", d)
+	}
+}
+
+func TestFormat(t *testing.T) {
+	srv := newTestServer(t, options{})
+	const src = "fn   main() {}\n"
+	resp, body := post(t, srv, "/api/fmt", src)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d, body %q", resp.StatusCode, body)
+	}
+	if body != src {
+		t.Errorf("body %q, want the input back from the fake", body)
+	}
+}
+
+func TestHostJS(t *testing.T) {
+	srv := newTestServer(t, options{})
+	resp, err := http.Get(srv.URL + "/api/host.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	if !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/javascript") {
+		t.Errorf("Content-Type %q, want text/javascript", resp.Header.Get("Content-Type"))
+	}
+	if len(body) == 0 || !strings.Contains(string(body), "export") {
+		t.Errorf("host.js is %d bytes and not a module", len(body))
+	}
+	if o := resp.Header.Get("Access-Control-Allow-Origin"); o != "*" {
+		t.Errorf("Access-Control-Allow-Origin %q, want *", o)
+	}
+}
+
+func TestPreflightAndHealth(t *testing.T) {
+	srv := newTestServer(t, options{})
+	req, _ := http.NewRequest(http.MethodOptions, srv.URL+"/api/compile", nil)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		t.Errorf("preflight: status %d, want 204", resp.StatusCode)
+	}
+	if m := resp.Header.Get("Access-Control-Allow-Methods"); !strings.Contains(m, "POST") {
+		t.Errorf("preflight: Access-Control-Allow-Methods %q", m)
+	}
+	if h := resp.Header.Get("Access-Control-Allow-Headers"); !strings.Contains(h, "Content-Type") {
+		t.Errorf("preflight: Access-Control-Allow-Headers %q", h)
+	}
+	resp, err = http.Get(srv.URL + "/api/health")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || string(body) != "ok\n" {
+		t.Errorf("health: status %d, body %q", resp.StatusCode, body)
+	}
+}
+
+func TestHtdocs(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte("<p>site</p>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	srv := newTestServer(t, options{Htdocs: dir})
+	resp, err := http.Get(srv.URL + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || string(body) != "<p>site</p>" {
+		t.Errorf("static: status %d, body %q", resp.StatusCode, body)
+	}
+}

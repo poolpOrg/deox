@@ -1,0 +1,390 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Compile-time reflection: a design sketch · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../playground.html">Playground</a>
+    <a href="../docs/README.html" aria-current="page">Docs</a>
+    <a href="../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>reflection.md</b></nav>
+<main>
+<h1 id="compile-time-reflection-a-design-sketch"><a href="#compile-time-reflection-a-design-sketch">Compile-time reflection: a design sketch</a></h1>
+<p>Status: a sketch, not a decision, whose first step is in (below, "How
+it would be built"). It is written to find out how much of what macros
+are used for in other languages deoxlang can offer without macros, and
+without weakening anything in SPEC §2.</p>
+<p>Type arguments are written in brackets in deoxlang, so the bound is
+<code>fields[B]</code> and the loop <code>for f in fields[T]</code>, as <code>List[T]</code> and
+<code>count[T]()</code> are.</p>
+<h2 id="what-is-missing-today"><a href="#what-is-missing-today">What is missing today</a></h2>
+<p>A program that wants to turn a struct into JSON, compare two values
+field by field, print one for debugging or map a database row onto
+one writes it out by hand, for every type. <code>std/encoding/json</code> has a dynamic
+<code>Value</code> and nothing typed; <code>std/database/sql</code> hands back columns one at a time.
+The compiler derives equality and hashing for structs (§3.1), and that
+is the only code written for each field that a user does not write
+themselves.</p>
+<p>Other languages fill this gap in one of three ways:</p>
+<ul>
+<li><strong>Text or token macros</strong> (C, Rust's <code>macro_rules!</code>, procedural
+macros): powerful, but the code is generated before it is checked.
+An error lands in text nobody wrote, and a procedural macro is a
+compiler plugin that can run anything.</li>
+<li><strong>Run-time reflection</strong> (Go's <code>reflect</code>): it works on any value, but
+every mistake is a panic at run time, every access is slow, and a
+value is reached through an interface the ownership checker cannot
+follow.</li>
+<li><strong>Compile-time evaluation</strong> (Zig's <code>comptime</code>, C++ templates): typed
+and fast, but generic code is checked only when it is instantiated,
+so the same declaration can be right for one type and wrong for the
+next, and the error appears at the use, in someone else's code.</li>
+</ul>
+<p>This sketch takes Zig's direction, then holds it to the rule deoxlang
+already applies to generics: **a declaration is checked once, where it
+is written.**</p>
+<h2 id="rules-from-safest-to-most-powerful"><a href="#rules-from-safest-to-most-powerful">Rules, from safest to most powerful</a></h2>
+<ol>
+<li><strong>Reflection is read-only and typed.</strong> <code>fields[T]</code> gives a handle to
+each field of <code>T</code>: its name, its type and its tags. A loop over the
+handles writes what would otherwise be written by hand for each
+field. No text is produced, and no new syntax can be defined.</li>
+<li><strong>It is checked at the declaration.</strong> A bound such as "every field
+of <code>T</code> is <code>Encode</code>" is either proven inside the function or
+reported there, and at an instantiation only the bound is checked,
+as for any bound (§3.1).</li>
+<li><strong>Constant evaluation is pure.</strong> An ordinary subset of the language
+runs at build time, with no I/O, no <code>unsafe</code>, no foreign calls and
+a step budget the compiler enforces. Its results are deterministic,
+so they are cached by source hash like everything else the build
+produces.</li>
+<li><strong>The expansion is checked again.</strong> What a loop over fields unrolls
+to goes through the ownership checker in full. That one rule keeps
+§2 whole.</li>
+<li><strong>The expansion can be read.</strong> <code>deox expand</code> prints the unrolled
+code, and an error points at the source line and names the field
+that caused it.</li>
+<li>**Metacode gets no <code>unsafe</code> of its own.** A reflective function may
+use <code>unsafe</code> only if it is itself marked <code>unsafe</code>, so it shows up in
+a review like any other.</li>
+</ol>
+<p>Left out on purpose: text macros, procedural macros (Rust's user-written
+compiler plugins), anything that changes the grammar, and running
+arbitrary code at build time.</p>
+<h2 id="reading-fields"><a href="#reading-fields">Reading fields</a></h2>
+<pre class="code">import "strings"
+
+/// What a value of T looks like, for a debugger or a log.
+pub fn describe[T: fields[formattable]](v: T) -&gt; string {
+    mut parts = List[string]()
+    for f in fields[T] {
+        parts.push(f"{f.name}: {f.get(v)}")
+    }
+    return f"{T.name}{{{strings.join(parts, ", ")}}}"
+}
+
+struct Point { x: int, y: int, label: string }
+
+describe(Point{ x: 1, y: 2, label: "origin" })   // Point{x: 1, y: 2, label: origin}</pre>
+<ul>
+<li><code>for f in fields[T]</code> is not a loop at run time. Its body is checked
+once, with <code>f</code> a field of <code>T</code> whose type is unknown but bounded, and
+then unrolled, once per field, in declaration order. The body is not
+a closure: <code>?</code>, <code>return</code>, <code>break</code> and <code>continue</code> act on the
+enclosing function, as they do in a written-out sequence.</li>
+<li><code>f.name</code> is a constant <code>string</code>. <code>T.name</code>, the type's name as
+written in its declaration, is not in step 1.</li>
+<li><code>f.get(v)</code> is a borrow of that field of <code>v</code>, derived from <code>v</code> (§2.9),
+of type <code>f.type</code>. Inside the body <code>f.type</code> is a type parameter; the
+bound on <code>T</code> says what it can do.</li>
+<li><code>f.index</code> is the field's position, a constant <code>size</code>.</li>
+<li>Inside the body the field's type is named <code>f.type</code> in messages. It
+is a type parameter of its own, bounded as <code>fields[B]</code> says: <code>formattable</code>
+admits the built-in types, which no interface of the program can.</li>
+</ul>
+<p><strong>Visibility.</strong> <code>fields[T]</code> lists exactly the fields that code at that
+place could name: all of them in <code>T</code>'s own package, the <code>pub</code> ones
+elsewhere. Reflection opens no door that the language keeps shut. In
+particular, a type with a destructor cannot be taken apart from
+outside its package (§2.8), and reflection does not change that.</p>
+<h2 id="bounds-on-fields"><a href="#bounds-on-fields">Bounds on fields</a></h2>
+<p><code>fields[B]</code> is a bound on a type parameter: <code>T</code> is a struct, and the
+type of every field of <code>T</code> that is visible here satisfies <code>B</code>. It is
+checked like the bounds that exist today: inside the function, a use of
+<code>f.get(v)</code> may call what <code>B</code> allows and nothing else. At the call, <code>T</code>
+is checked against it, and a failure names the field:</p>
+<pre class="code">error: Session does not satisfy fields[Format], which describe asks of T
+  --&gt; app/session.dx:4:5
+   |
+ 4 |     conn: net.Conn
+   |     ^^^^ this field's type, net.Conn, is not Format</pre>
+<p>That is rule 2: the error is at the use only because the use is where
+the type is chosen. The body of <code>describe</code> was checked when it was
+written.</p>
+<h2 id="built-in-types-a-match-on-a-type"><a href="#built-in-types-a-match-on-a-type">Built-in types: a match on a type</a></h2>
+<p>A serializer has to deal with the field types it cannot give methods
+to: an <code>int</code> gets no <code>encode</code> method from <code>std/encoding/json</code>, because methods
+are declared in their type's package. A bound can be a union, and a
+<code>match</code> on a type picks the arm:</p>
+<pre class="code">pub interface Encode {
+    fn encode(out: mut strings.Builder)
+}
+
+pub fn encode[T: fields[int | f64 | bool | string | Encode]](v: T, out: mut strings.Builder) {
+    out.push("{")
+    for f in fields[T] {
+        if f.index &gt; 0 { out.push(",") }
+        out.push(quote(f.tag("json") or f.name))
+        out.push(":")
+        match type f.type {
+            int | f64 | bool =&gt; out.push(f"{f.get(v)}")
+            string           =&gt; out.push(quote(f.get(v)))
+            Encode           =&gt; f.get(v).encode(&amp;out)
+        }
+    }
+    out.push("}")
+}</pre>
+<p><code>match type</code> is checked for exhaustiveness against the bound: the union
+lists five alternatives, the arms cover five, so nothing is missing,
+and an arm for a type outside the bound is an error. Each arm is
+checked with <code>f.type</code> narrowed to its alternative. An arm for an
+interface matches any type that satisfies it, and arms are tried in
+order, as in any <code>match</code>. After unrolling, each field keeps exactly one
+arm; the others are not compiled.</p>
+<p><code>Option[X]</code>, <code>List[X]</code> and <code>Map[K, X]</code> need an arm that names the
+element: <code>List[E: Encode] =&gt; ...</code> binds <code>E</code> inside the arm. A nested
+struct is handled by recursion, when the same function's bound holds
+for it: <code>fields[...]</code> can appear in an arm.</p>
+<h2 id="tags"><a href="#tags">Tags</a></h2>
+<p>The set of attributes is closed (SYNTAX.md §16). Reflection needs
+data on fields that only the reading library understands, so this
+sketch adds one attribute for that, and no others:</p>
+<pre class="code">struct User {
+    @tag("json", "id") @tag("sql", "user_id")
+    id: int
+    @tag("json", "-")
+    password_hash: string
+}</pre>
+<p><code>f.tag("json")</code> is an <code>Option[string]</code> constant. The compiler does not
+interpret tags: they are strings, read by the library they are for. A
+tag nothing reads is not an error, as in Go; a lint could list the
+keys that no imported package reads.</p>
+<h2 id="building-values"><a href="#building-values">Building values</a></h2>
+<p>A decoder must make a <code>T</code>. Inside a function that reflects, a struct
+literal may be filled by a loop over fields:</p>
+<pre class="code">pub fn decode[T: fields[int | string | Decode]](obj: json.Value) -&gt; Result[T, Error] {
+    return Ok(T{
+        for f in fields[T] {
+            let raw = obj.get(f.tag("json") or f.name) or return Err(missing(f.name))
+            f: match type f.type {
+                int    =&gt; raw.as_number()?.to_int()?
+                string =&gt; raw.as_string() or return Err(wrong(f.name, "a string"))
+                Decode =&gt; f.type.decode(raw)?
+            }
+        }
+    })
+}</pre>
+<p><code>f: value</code> gives the field <code>f</code> its value; every field must get one in
+every iteration, which is checked once, in the body. The literal is
+allowed where a literal of <code>T</code> written by hand would be: every field
+visible, and no destructor in the way from outside the package. A
+failure part way leaves the fields that were already made, and they
+are dropped as on any early exit (§7.7).</p>
+<h2 id="enums"><a href="#enums">Enums</a></h2>
+<p><code>variants[T]</code> is to an enum what <code>fields[T]</code> is to a struct. A handle
+has <code>name</code>, <code>index</code>, the payload's fields through <code>fields[...]</code>, a
+<code>match</code> that binds the payload, and a constructor. It follows the same
+rules and comes after structs, since encoders want structs first.</p>
+<h2 id="constant-evaluation"><a href="#constant-evaluation">Constant evaluation</a></h2>
+<p>Most of what a reflective function computes from a field, such as
+<code>quote(f.tag("json") or f.name)</code>, depends only on constants. Rule 3
+evaluates it at build time:</p>
+<ul>
+<li>A call whose arguments are all constants, of a function that is
+<strong>pure</strong>, is evaluated by the compiler and replaced by its value.
+Pure means that what it reaches does no I/O, uses no <code>unsafe</code>, calls
+nothing foreign, starts no task, and reads no package-level <code>mut</code>.
+This is inferred, not declared: the checker already knows each of
+these.</li>
+<li>Where a constant is only an optimization, a call that is not pure or
+that exceeds the step budget is simply left for run time. Where a
+constant is required (an array length, a tag argument, a pattern), it
+is an error that names the call that is not pure, or the budget.</li>
+<li>The evaluator is an interpreter over the checked program, not
+generated code run on the build machine, so it gives the same answer
+for every target: integers wrap or trap as the target's would,
+<code>size</code> is the target's.</li>
+<li>Results are part of the unit's hash (SPEC §8.7), so a change to the
+function evaluated rebuilds what used its value.</li>
+</ul>
+<h2 id="the-second-check-and-what-it-may-find"><a href="#the-second-check-and-what-it-may-find">The second check, and what it may find</a></h2>
+<p>The unrolled code is ordinary code, and rule 4 sends it through the
+ownership checker again. The first check models a field of <code>v</code> as a
+place of its own (<code>v.&lt;f&gt;</code>), distinct for each iteration, so code that
+moves or borrows one field per iteration passes both checks.</p>
+<p>The second check should therefore find nothing the first did not,
+except what depends on the concrete type: a field that is a <code>ref mut</code>
+handle, whose borrows are counted at run time (§2.9), or an arm that
+only one field takes. When it does find something, the error carries
+three locations: the line in the reflective function, the field that
+was being unrolled, and the call that chose <code>T</code>. An error at that
+stage that does not depend on the concrete type is a bug in the first
+check, and the test suite should treat it as one.</p>
+<h2 id="seeing-the-expansion"><a href="#seeing-the-expansion">Seeing the expansion</a></h2>
+<p><code>deox expand PATH NAME[TYPE]</code> prints a reflective function as it is for
+one type, as deoxlang source that <code>deox check</code> accepts. Each unrolled
+iteration starts with a <code>// field NAME</code> line, and each <code>match type</code>
+shows only the arm it took:</p>
+<pre class="code">$ deox expand app describe[Point]
+fn describe_Point(v: Point) -&gt; string {
+    mut parts = List[string]()
+    // field x
+    parts.push(f"x: {v.x}")
+    // field y
+    parts.push(f"y: {v.y}")
+    // field label
+    parts.push(f"label: {v.label}")
+    return f"Point{{{strings.join(parts, ", ")}}}"
+}</pre>
+<p>The mapping from expanded lines back to source lines is the one the
+doc examples already use (<code>internal/checker/examples.go</code>): every
+diagnostic and every line in a debugger points at what the user wrote.</p>
+<h2 id="unsafe"><a href="#unsafe">unsafe</a></h2>
+<p>A reflective function follows the rule of every function: an <code>unsafe</code>
+block in it is visible in its source. Nothing a reflection handle does
+needs one: <code>f.get</code> is a typed borrow, and <code>T{ for f in fields[T] ... }</code>
+is a checked literal. A function that wants raw access to a field's
+bytes (a memcpy-style serializer for <code>@c</code> structs) must be declared
+<code>unsafe fn</code>, so its callers write <code>unsafe</code> too and a review finds it.</p>
+<h2 id="cost"><a href="#cost">Cost</a></h2>
+<ul>
+<li><strong>Compile time.</strong> Each instantiation is unrolled and checked again;
+this is the price of rule 4. Expansions are cached by the hash of the
+declaration and of <code>T</code>, like units. A struct of 200 fields in a
+serializer is 200 copies of the body, which is also what writing it by
+hand would compile to.</li>
+<li><strong>Run time.</strong> None beyond the code written out: no type descriptors
+in the binary, no interface calls, nothing to look up.</li>
+<li><strong>Language.</strong> Four forms: <code>fields[T]</code> (and <code>variants[T]</code>), the
+<code>fields[B]</code> bound with union bounds, <code>match type</code>, and the
+field-filling literal. One attribute, <code>@tag</code>. One command,
+<code>deox expand</code>.</li>
+</ul>
+<h2 id="how-it-would-be-built"><a href="#how-it-would-be-built">How it would be built</a></h2>
+<p>Each step stands alone, with its own test:</p>
+<ol>
+<li>
+<p>**<code>for f in fields[T]</code> with <code>name</code>, <code>index</code> and <code>get</code>, the
+<code>fields[B]</code> bound, the second check, and <code>deox expand</code>.** Test:
+<code>describe</code> and a field-wise equality over the std's structs; the
+error for a field outside the bound; a body that moves one field
+per iteration, accepted by both checks; visibility from another
+package.</p>
+<p><em>Done.</em> The checker reads <code>fields[B]</code> in a type parameter's bounds,
+a struct is checked against it field by field at each instantiation
+(an error names the field and its type), and a type parameter passed
+on must carry a bound that implies it (step 2 says how). <code>for f in fields[T]</code> requires <code>T</code> to be
+a type parameter so bounded; <code>f</code> is usable only as <code>f.name</code>,
+<code>f.index</code> and <code>f.get(v)</code>, not as a value and not from a closure,
+which is compiled once while <code>f</code> names a field a round. <code>f.get(v)</code> is
+a borrow of <code>v</code>, so moving <code>v</code> while it lives, or pushing it into a
+list of owned values, is refused as for any field. The C generator
+unrolls the loop in each instance, binding the field's type
+parameter to each field's type in turn; generic functions never go
+through the LLVM backend, so <code>-backend=llvm</code> builds them the same way.
+<code>formattable</code> is a new marker, for <code>describe</code>. <code>deox expand PATH
+NAME[TYPE]</code> prints the instance, a block a field, or a one-round
+loop a field when the body breaks or continues, and checks it beside
+the package; <code>TestFieldsLoops</code> (cmd/deox and the checker) holds all
+of it, across two packages.</p>
+<p>Not in step 1: moving a field out (everything a handle gives is a
+borrow, so the second check has nothing to find yet that the first
+does not, and it runs in <code>deox expand</code>, not in every build); <code>T.name</code>;
+<code>where T: fields[...]</code>; and a loop over the fields of a concrete
+struct, which is written by hand.</p>
+</li>
+<li>
+<p>**Union bounds and <code>match type</code>.** Test: exhaustiveness against the
+bound; an arm outside the bound refused; an arm per field after
+expansion.</p>
+<p><em>Done.</em> A bound is alternatives joined by <code>|</code>, each requirements
+joined by <code>+</code>: a type, alone in its alternative, which the field's
+type is, or interfaces and markers it satisfies. A struct meets it
+when each field meets one alternative, and a type parameter passed
+on when each alternative of its own bound implies one of this. In
+the body, <code>f.type</code> is the one type the bound allows, if it allows
+one; a type parameter bounded by the alternative's requirements, if
+there is one alternative; else one bounded by the markers every
+alternative gives. An arm of <code>match type f.type</code> names types joined
+by <code>|</code>, as a pattern's alternatives are (a comma would be read as
+the end of an arm on one line), or is <code>_</code>; <code>f.get(v)</code> in it has the
+type its types give, worked out the same way, so <code>int | f64 | bool</code>
+formats and compares. An arm for a type outside the bound, one
+after <code>_</code>, a guard, and a bound some alternative of which no arm
+takes are errors. The C generator keeps, in each round, the first
+arm whose types the field's type is or satisfies, binding the arm's
+type parameter to it; <code>deox expand</code> writes that arm's body in the
+match's place, and its second check is what found that a call is
+placed at its parenthesis. <code>TestMatchType</code> (cmd/deox and the
+checker) holds it. An arm that names an element, <code>List[E: Encode]</code>,
+is not in step 2.</p>
+</li>
+<li>**<code>@tag</code>.** Test: tags read as constants; a tag on something that is
+not a field refused.</li>
+<li><strong>Building values.</strong> Test: a decoder for structs with nested
+structs; a field given no value refused; a failure part way, under
+the leak checker.</li>
+<li><strong>Constant evaluation of pure calls,</strong> as an optimization first,
+then where constants are required. Test: the same values on every
+target; the step budget; an impure call named in the error.</li>
+<li>**<code>variants[T]</code>.**</li>
+<li>**Typed <code>json.encode</code>/<code>json.decode</code> and <code>sql</code> row mapping** on top of
+it, measured for compile time against hand-written equivalents.</li>
+</ol>
+<h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
+<ul>
+<li><strong>Recursive types.</strong> <code>describe</code> on a type that contains itself
+through <code>Option[ref T]</code> instantiates itself; the unrolling must stop
+at the type, not at a depth. Ordinary generic recursion should
+already handle it; this needs checking.</li>
+<li><strong>Field order as API.</strong> Unrolling in declaration order makes the
+order observable (JSON key order, for one). It probably should be,
+as Go's <code>encoding/json</code> does, but then reordering fields is a
+visible change, and <code>deox doc</code> should say so.</li>
+<li>**<code>fields[T]</code> for tuples and arrays.** Tuples could be structs with
+fields <code>_0</code>, <code>_1</code>; arrays with a constant length could unroll over
+indices. Neither is needed for the first users.</li>
+<li><strong>Derived defaults.</strong> Equality and hashing are derived today by the
+compiler. Once <code>fields[T]</code> exists, they could be ordinary library
+code; whether moving them is worth the compile time is unclear.</li>
+</ul>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

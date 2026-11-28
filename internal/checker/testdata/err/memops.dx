@@ -1,0 +1,36 @@
+// volatile and atomic go through raw pointers, so they are called in
+// unsafe; the pointee is a number one access moves, an integer for an
+// atomic; and an order is a variant written at the call, one the
+// operation can have (docs/freestanding.md, step 4).
+import "atomic"
+import "volatile"
+
+struct Reg { p: *mut u32 }
+
+fn outside(r: Reg) -> u32 {
+    volatile.write(r.p, 1)                                // ERROR "volatile.write goes through a raw pointer and needs an unsafe block"
+    return atomic.load(r.p, atomic.Order.Acquire)         // ERROR "atomic.load goes through a raw pointer and needs an unsafe block"
+}
+
+fn generic[T: numeric](p: *mut T) -> T {
+    unsafe { return volatile.read(p) }                    // ERROR "volatile.read needs a concrete number type, and T is a type parameter"
+}
+
+fn main() {
+    let mut n: int = 0
+    let mut f: f64 = 1.0
+    let mut w: u128 = 1
+    let o = atomic.Order.SeqCst
+    unsafe {
+        let a = atomic.load(&n, atomic.Order.Release)     // ERROR "a load cannot be Release"
+        let b = atomic.load(&n, atomic.Order.AcqRel)      // ERROR "a load cannot be AcqRel"
+        atomic.store(&n, 1, atomic.Order.Acquire)         // ERROR "a store cannot be Acquire, which orders the reads after it: write atomic.Order.Release"
+        let c = atomic.load(&f, atomic.Order.SeqCst)      // ERROR "atomic.load works on an integer, and f64 is not one"
+        let d = atomic.fetch_add(&w, 1, atomic.Order.SeqCst) // ERROR "atomic.fetch_add cannot move a u128 in one access"
+        let e = volatile.read(&w)                         // ERROR "volatile.read cannot move a u128 in one access"
+        let g = atomic.swap(&n, 2, o)                     // ERROR "the order of atomic.swap is written as a variant at the call"
+        print(f"{a} {b} {c} {d} {e} {g}")
+    }
+    atomic.fence(atomic.Order.Relaxed)                    // ERROR "a Relaxed fence orders nothing"
+    let fence = atomic.fence                              // ERROR "atomic.fence is compiled at each call"
+}

@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>crypto/sha512 · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../playground.html">Playground</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package sha512</h1>
+<p><code>import &quot;crypto/sha512&quot;</code></p>
+<p>SHA-512 and the three hashes cut from it, SHA-384, SHA-512/256 and
+SHA-512/224 (FIPS 180-4): a one-shot sum and a streaming Hasher that
+is also an io.Writer.</p>
+<pre><code>sha512.hex_sum(&#34;abc&#34;)
+sha512.sum384(data)
+mut h = sha512.new512_256()
+h.update(chunk)
+let digest = h.sum()
+
+let tag = hmac.sum(sha512.hash, key, msg)</code></pre>
+<p>The four are one function over 64-bit words, each from its own
+starting state and with its own digest length: 64, 48, 32 and 28
+bytes. On a 64-bit machine it is faster than SHA-256 on long
+inputs. SHA-384 is what TLS and the larger elliptic curves pair
+with; Ed25519 uses SHA-512 itself; SHA-512/256 gives a 32-byte
+digest that, unlike SHA-256, cannot be extended by someone who knows
+only the digest. <code>hash</code>, <code>hash384</code>, <code>hash512_256</code> and <code>hash512_224</code>
+describe them to the packages that work over any hash: hmac, hkdf,
+pbkdf2.</p>
+<p>It is not a password hash: it is fast on purpose, so a stored
+password needs pbkdf2 or better. <code>sum(key + msg)</code> with the full
+64-byte digest is not a MAC either; hmac is.</p>
+<p>This is portable scalar code with the 80 rounds written out and the
+state held in locals; it uses no SIMD. Its control flow and memory
+access depend on the length of the input and never on its bytes: the
+function is additions, rotations and bitwise logic on 64-bit words,
+with no table indexed by data and no branch on data. The state is
+not wiped from memory.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#digest_size"><code>pub let digest_size: size = 64</code></a></li>
+<li><a href="#digest_size384"><code>pub let digest_size384: size = 48</code></a></li>
+<li><a href="#digest_size512_256"><code>pub let digest_size512_256: size = 32</code></a></li>
+<li><a href="#digest_size512_224"><code>pub let digest_size512_224: size = 28</code></a></li>
+<li><a href="#block_size"><code>pub let block_size: size = 128</code></a></li>
+<li><a href="#hash"><code>pub let hash: Hasher = new()</code></a></li>
+<li><a href="#hash384"><code>pub let hash384: Hasher = new384()</code></a></li>
+<li><a href="#hash512_256"><code>pub let hash512_256: Hasher = new512_256()</code></a></li>
+<li><a href="#hash512_224"><code>pub let hash512_224: Hasher = new512_224()</code></a></li>
+<li><a href="#new"><code>pub fn new() -&gt; Hasher</code></a></li>
+<li><a href="#new384"><code>pub fn new384() -&gt; Hasher</code></a></li>
+<li><a href="#new512_256"><code>pub fn new512_256() -&gt; Hasher</code></a></li>
+<li><a href="#new512_224"><code>pub fn new512_224() -&gt; Hasher</code></a></li>
+<li><a href="#sum"><code>pub fn sum(s: string) -&gt; string</code></a></li>
+<li><a href="#hex_sum"><code>pub fn hex_sum(s: string) -&gt; string</code></a></li>
+<li><a href="#sum384"><code>pub fn sum384(s: string) -&gt; string</code></a></li>
+<li><a href="#hex_sum384"><code>pub fn hex_sum384(s: string) -&gt; string</code></a></li>
+<li><a href="#sum512_256"><code>pub fn sum512_256(s: string) -&gt; string</code></a></li>
+<li><a href="#hex_sum512_256"><code>pub fn hex_sum512_256(s: string) -&gt; string</code></a></li>
+<li><a href="#sum512_224"><code>pub fn sum512_224(s: string) -&gt; string</code></a></li>
+<li><a href="#hex_sum512_224"><code>pub fn hex_sum512_224(s: string) -&gt; string</code></a></li>
+<li><a href="#Hasher"><code>pub struct Hasher { ... }</code></a>
+<ul>
+<li><a href="#Hasher.update"><code>pub fn (h: mut Hasher) update(data: string)</code></a></li>
+<li><a href="#Hasher.update_bytes"><code>pub fn (h: mut Hasher) update_bytes(data: []u8)</code></a></li>
+<li><a href="#Hasher.write"><code>pub fn (h: mut Hasher) write(data: string) -&gt; Result[(), io.Error]</code></a></li>
+<li><a href="#Hasher.sum"><code>pub fn (h: Hasher) sum() -&gt; string</code></a></li>
+<li><a href="#Hasher.sum_into"><code>pub fn (h: Hasher) sum_into(out: mut [64]u8)</code></a></li>
+<li><a href="#Hasher.hex_sum"><code>pub fn (h: Hasher) hex_sum() -&gt; string</code></a></li>
+<li><a href="#Hasher.block_size"><code>pub fn (h: Hasher) block_size() -&gt; size</code></a></li>
+<li><a href="#Hasher.digest_size"><code>pub fn (h: Hasher) digest_size() -&gt; size</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Constants</h2>
+<h3 id="digest_size"><a href="#digest_size">let digest_size</a></h3>
+<pre>pub let digest_size: size = 64</pre>
+<p>The size of a SHA-512 digest in bytes.</p>
+<h3 id="digest_size384"><a href="#digest_size384">let digest_size384</a></h3>
+<pre>pub let digest_size384: size = 48</pre>
+<p>The size of a SHA-384 digest in bytes.</p>
+<h3 id="digest_size512_256"><a href="#digest_size512_256">let digest_size512_256</a></h3>
+<pre>pub let digest_size512_256: size = 32</pre>
+<p>The size of a SHA-512/256 digest in bytes.</p>
+<h3 id="digest_size512_224"><a href="#digest_size512_224">let digest_size512_224</a></h3>
+<pre>pub let digest_size512_224: size = 28</pre>
+<p>The size of a SHA-512/224 digest in bytes.</p>
+<h3 id="block_size"><a href="#block_size">let block_size</a></h3>
+<pre>pub let block_size: size = 128</pre>
+<p>The size in bytes of the blocks the hash works on, which HMAC needs.</p>
+<h3 id="hash"><a href="#hash">let hash</a></h3>
+<pre>pub let hash: <a href="#Hasher">Hasher</a> = new()</pre>
+<p>SHA-512 as a value, for the functions that take any hash:
+<code>hmac.sum(sha512.hash, key, msg)</code>. It is a fresh hasher, which they
+copy and never change.</p>
+<h3 id="hash384"><a href="#hash384">let hash384</a></h3>
+<pre>pub let hash384: <a href="#Hasher">Hasher</a> = new384()</pre>
+<p>SHA-384 as a value, for the functions that take any hash.</p>
+<h3 id="hash512_256"><a href="#hash512_256">let hash512_256</a></h3>
+<pre>pub let hash512_256: <a href="#Hasher">Hasher</a> = new512_256()</pre>
+<p>SHA-512/256 as a value, for the functions that take any hash.</p>
+<h3 id="hash512_224"><a href="#hash512_224">let hash512_224</a></h3>
+<pre>pub let hash512_224: <a href="#Hasher">Hasher</a> = new512_224()</pre>
+<p>SHA-512/224 as a value, for the functions that take any hash.</p>
+<h2>Functions</h2>
+<h3 id="new"><a href="#new">fn new</a></h3>
+<pre>pub fn new() -&gt; <a href="#Hasher">Hasher</a></pre>
+<p>A fresh SHA-512 hasher.</p>
+<h3 id="new384"><a href="#new384">fn new384</a></h3>
+<pre>pub fn new384() -&gt; <a href="#Hasher">Hasher</a></pre>
+<p>A fresh SHA-384 hasher.</p>
+<h3 id="new512_256"><a href="#new512_256">fn new512_256</a></h3>
+<pre>pub fn new512_256() -&gt; <a href="#Hasher">Hasher</a></pre>
+<p>A fresh SHA-512/256 hasher.</p>
+<h3 id="new512_224"><a href="#new512_224">fn new512_224</a></h3>
+<pre>pub fn new512_224() -&gt; <a href="#Hasher">Hasher</a></pre>
+<p>A fresh SHA-512/224 hasher.</p>
+<h3 id="sum"><a href="#sum">fn sum</a></h3>
+<pre>pub fn sum(s: string) -&gt; string</pre>
+<p>The SHA-512 digest of s, as 64 raw bytes.</p>
+<h3 id="hex_sum"><a href="#hex_sum">fn hex_sum</a></h3>
+<pre>pub fn hex_sum(s: string) -&gt; string</pre>
+<p>The SHA-512 digest of s in lowercase hex.</p>
+<h3 id="sum384"><a href="#sum384">fn sum384</a></h3>
+<pre>pub fn sum384(s: string) -&gt; string</pre>
+<p>The SHA-384 digest of s, as 48 raw bytes.</p>
+<h3 id="hex_sum384"><a href="#hex_sum384">fn hex_sum384</a></h3>
+<pre>pub fn hex_sum384(s: string) -&gt; string</pre>
+<p>The SHA-384 digest of s in lowercase hex.</p>
+<h3 id="sum512_256"><a href="#sum512_256">fn sum512_256</a></h3>
+<pre>pub fn sum512_256(s: string) -&gt; string</pre>
+<p>The SHA-512/256 digest of s, as 32 raw bytes.</p>
+<h3 id="hex_sum512_256"><a href="#hex_sum512_256">fn hex_sum512_256</a></h3>
+<pre>pub fn hex_sum512_256(s: string) -&gt; string</pre>
+<p>The SHA-512/256 digest of s in lowercase hex.</p>
+<h3 id="sum512_224"><a href="#sum512_224">fn sum512_224</a></h3>
+<pre>pub fn sum512_224(s: string) -&gt; string</pre>
+<p>The SHA-512/224 digest of s, as 28 raw bytes.</p>
+<h3 id="hex_sum512_224"><a href="#hex_sum512_224">fn hex_sum512_224</a></h3>
+<pre>pub fn hex_sum512_224(s: string) -&gt; string</pre>
+<p>The SHA-512/224 digest of s in lowercase hex.</p>
+<h2>Types</h2>
+<h3 id="Hasher"><a href="#Hasher">struct Hasher</a></h3>
+<pre>pub struct Hasher {
+    // private fields omitted
+}</pre>
+<p>A hash in progress, any of the four. It holds no pointers: a copy
+is an independent hash from the same point.</p>
+<h4 id="Hasher.update"><a href="#Hasher.update">fn (Hasher) update</a></h4>
+<div class="method">
+<pre>pub fn (h: mut <a href="#Hasher">Hasher</a>) update(data: string)</pre>
+<p>Feeds data to the hash.</p>
+</div>
+<h4 id="Hasher.update_bytes"><a href="#Hasher.update_bytes">fn (Hasher) update_bytes</a></h4>
+<div class="method">
+<pre>pub fn (h: mut <a href="#Hasher">Hasher</a>) update_bytes(data: []u8)</pre>
+<p>Feeds the bytes of an array or of a slice to the hash, as update
+feeds those of a string: for a digest or a key held in an array.</p>
+</div>
+<h4 id="Hasher.write"><a href="#Hasher.write">fn (Hasher) write</a></h4>
+<div class="method">
+<pre>pub fn (h: mut <a href="#Hasher">Hasher</a>) write(data: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
+<p>update, as the io.Writer interface spells it.</p>
+</div>
+<h4 id="Hasher.sum"><a href="#Hasher.sum">fn (Hasher) sum</a></h4>
+<div class="method">
+<pre>pub fn (h: <a href="#Hasher">Hasher</a>) sum() -&gt; string</pre>
+<p>The digest of everything fed so far, as raw bytes: 64 from a
+SHA-512 hasher, 48, 32 or 28 from the others. The hasher is
+unchanged and can take more.</p>
+</div>
+<h4 id="Hasher.sum_into"><a href="#Hasher.sum_into">fn (Hasher) sum_into</a></h4>
+<div class="method">
+<pre>pub fn (h: <a href="#Hasher">Hasher</a>) sum_into(out: mut [64]u8)</pre>
+<p>Writes the digest of everything fed so far to the front of out and
+leaves the rest of out as it was, allocating nothing: what a loop
+that hashes digests wants. The hasher is unchanged.</p>
+</div>
+<h4 id="Hasher.hex_sum"><a href="#Hasher.hex_sum">fn (Hasher) hex_sum</a></h4>
+<div class="method">
+<pre>pub fn (h: <a href="#Hasher">Hasher</a>) hex_sum() -&gt; string</pre>
+<p>sum in lowercase hex.</p>
+</div>
+<h4 id="Hasher.block_size"><a href="#Hasher.block_size">fn (Hasher) block_size</a></h4>
+<div class="method">
+<pre>pub fn (h: <a href="#Hasher">Hasher</a>) block_size() -&gt; size</pre>
+<p>The size in bytes of the blocks this hash works on: 128.</p>
+</div>
+<h4 id="Hasher.digest_size"><a href="#Hasher.digest_size">fn (Hasher) digest_size</a></h4>
+<div class="method">
+<pre>pub fn (h: <a href="#Hasher">Hasher</a>) digest_size() -&gt; size</pre>
+<p>The size in bytes of the digest <code>sum</code> returns.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

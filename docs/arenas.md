@@ -1,7 +1,8 @@
 # Arenas: a design sketch
 
-Status: a sketch, not a decision, whose first step is in (below, "How
-it would be built"). It is written to find out whether a region
+Status: a sketch, not a decision, whose four steps are in (below, "How
+it would be built"), with `@arena enum` and a rule for functions that
+the building called for. It is written to find out whether a region
 allocator can be added to deoxlang safely, with nothing for its users
 to annotate, and what it would cost the checker.
 
@@ -254,11 +255,48 @@ Each step stands alone, with its own test:
    `Option[ref T]` is. `TestArenas` (the checker) and std/arena's tests,
    under wasmtime too, hold it. Not in it: `with_capacity`, the `-g`
    poisoning of released chunks, and the `examples/` measurement.
+
+   *Since.* `arena.with_capacity(n)` takes a first chunk of at least
+   `n` bytes at once, and a reset starts the sizes again from it. A
+   `-g` build compiles the runtime with `DX_DEBUG`, which fills what a
+   reset or a release gives back with `0xdb`.
 2. **Owned fields, and the drop list.** Test: strings and lists in
    nodes are freed at release, under the leak checker; a type with a
    destructor refused.
+
+   *Done.* An `@arena` type may hold anything without a destructor: a
+   `string`, a `List[int]`, a `Map`, a `ref T` of such a type. `make`
+   puts a value whose type has anything to drop on the arena's drop
+   list, an entry of three words bumped in the arena itself, and a type
+   with nothing to drop costs nothing; `reset` and the release run the
+   list, the newest first, before the chunks are kept or freed. A type
+   that declares `fn drop`, a file, a connection or a child process,
+   directly or anywhere in what the field holds, is refused with the
+   fix, and so are an interface and a closure, which may hold one
+   without their type saying so. What a node owns is read through its
+   borrow as a borrow: `let s = n.name` borrows, and passing it `own`
+   is refused. `TestArenaOwnedFields`, std/arena's
+   `owned_fields_are_read_and_dropped`, and cmd/deox's valgrind case
+   `arena`, which builds rings of nodes owning strings, lists and boxes
+   over three resets and wants nothing lost, hold it. Without the drop
+   list, LeakSanitizer finds 1.1 MiB lost in the same program.
 3. **`mut` fields.** Test: a graph with cycles and parent links; an
    owned `mut` field refused; borrowing into a `mut` field refused.
+
+   *Done.* `mut name: T` declares a field of an `@arena` struct that is
+   assigned through any borrow of the value, `kid.parent = Some(root)`
+   and `n.visits += 1`, when `T` is a borrow, an `Option` of one or a
+   plain value; anywhere else `mut` on a field is refused. Reading the
+   field copies it: it is no place, so `&n.visits`, a `mut` method on
+   it and an assignment to a part of it (`n.at.x = 1`) are refused,
+   each with the fix (copy, change, assign back). An owned `mut` field
+   is refused, as is storing a borrow of another arena in one; a field
+   without `mut` says to declare it. The backends compile the
+   assignment as a store through the pointer; a field read through a
+   borrow is copied before it is passed, so a callee that replaces the
+   field does not change what it was given. `TestArenaMutFields` and
+   std/arena's `mut_fields_make_cycles`, a ring with parent links on
+   both backends, hold it.
 4. **Something real moved onto it,** such as `examples/lisp`'s or
    `examples/md`'s tree, measured against counted boxes: allocations,
    time, peak memory, and the cycle collector's work, which should be
@@ -269,17 +307,77 @@ Each step stands alone, with its own test:
    395 ms and 66 MiB for counted boxes and 701 ms and 34 MiB for C's
    malloc (bench/RESULTS.md).
 
+   *Done,* with `examples/lisp.dx`. `examples/md` has no tree, a flat
+   list of blocks, so the Lisp it is; and its tree is an enum, so this
+   step first settled the open question of enums (below). The Lisp now
+   lives in an arena whole, one for each program it runs: the code as
+   it is read (`@arena enum Value`, lists as pairs), the values it
+   computes, and the environments, `@arena struct Env` whose bindings
+   are a `mut` list head that `define` replaces. A lambda stored in the
+   environment it closes over is the cycle that made the old version a
+   job for the collector; here it is two pointers. Errors are a value,
+   `Fail(msg)`, which every step hands up, since a `Result` holds no
+   borrow.
+
+   `bench/lisp` measures it: `arena/` is the example, and `deox/` the
+   same interpreter, line for line, over counted boxes (`ref Value`
+   pairs, `ref mut Env`), which needs a `.copy()` at every step down a
+   list. On `(fib 25)` and the sum of the squares of a list of 2500:
+
+   | | allocations | time | peak RSS | cycle collections |
+   |---|---:|---:|---:|---:|
+   | counted boxes | 3,544,344 | 218 ms | 78 MiB | 15, over 2,097,103 candidates |
+   | arenas | 63, 25 of them chunks | 90 ms | 176 MiB | none |
+
+   The arena version is 2.4 times as fast and asks the allocator for
+   memory 63 times; but nothing it makes is given back before the
+   program ends, intermediate numbers and argument lists included, so
+   it peaks at 176 MiB where the boxes, freed as they go, peak at 78.
+   An arena fits what dies together; an evaluator's temporaries do not,
+   and an interpreter that runs long would make them in an arena of
+   their own, reset between top-level forms, and copy out what a
+   `define` keeps. bench/RESULTS.md has the run.
+
+   What the port called for, besides enums, is a rule for functions.
+   An evaluator's helpers take the arena and nodes made in it, and
+   build with both: `define(a, env, name, v)` makes a binding holding
+   `v` and stores it in `env`. Checked as `make` checked in step 1,
+   `v` and `env` are parameters, not borrows of `a`, and that was
+   refused. Now what a function is given of arenas, an `Arena` and
+   borrows of what arenas made, is taken to be one arena: inside, they
+   may be stored in one another and any of them returned (the elided
+   source of `-> borrow T` or `-> Option[borrow T]` is the `Arena`
+   parameter if there is one), and each call is checked to give values
+   of one arena, `link(x_of_a, z_of_b)` refused where it is written.
+   A closure's own parameters are not part of it, since a call through
+   a function value is not checked, and a function with two or more
+   such parameters cannot be one. `TestArenaOneArena` holds it, with
+   the escapes this opened and closed: a result that views an arena
+   made in the function, through `or` or an `if`, is refused.
+
 ## Open questions
 
 - **Strings and lists in the arena itself.** In step 3 a node's
   `string` still lives on the general heap. Allocating it in the arena
   too (`a.string(...)`, `a.list[T]()`) would mean containers with an
   allocator, which the standard library does not have. Worth it only
-  if step 5's measurements say the general heap is still where the
-  time goes.
-- **Enums.** `@arena enum Expr { Num(int), Add(borrow Expr, borrow Expr) }`
-  is the natural way to write a syntax tree. It should follow from
-  step 2 without new rules; this needs checking.
+  if measurements say the general heap is still where the time goes:
+  in `bench/lisp` it is not, 38 of the 63 allocations are the
+  general heap's.
+- **Enums.** *Settled:* `@arena enum Expr { Num(int), Add(borrow Expr,
+  borrow Expr) }` is in, with no rule that a struct does not have. A
+  variant is built only in `make`, `a.make(Add(l, r))`, where a bare
+  name is the variant of the `@arena enum` the call is wanted as, or
+  of the one `@arena enum` of the package that has it; its payloads
+  follow the rules of an `@arena` struct's fields. `match`, `if let`
+  and `while let` read it through its borrow, and the bindings are
+  borrows of the arena, as its fields are (`MatchArena`, which both
+  backends compile as a read through the pointer). `TestArenaEnums`
+  and std/arena's `an_arena_enum_is_a_syntax_tree` hold it.
+- **A list of borrows.** The first example above writes
+  `kids: List[borrow Node]`; a `List` still holds no borrow, only
+  `Option` does. A tree with any number of children is written as
+  pairs, a first child and a next sibling, as the Lisp's lists are.
 - **Generic code over arena types.** `fn walk[T: arena](n: borrow T)`
   needs an `arena` bound so that `make` can be written generically.
   Whether anything beyond `make` needs one is unclear.

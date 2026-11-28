@@ -1,4 +1,4 @@
-// deox-lang.org: syntax colours, tabs, copy buttons.
+// deox.cc: syntax colours, tabs, copy buttons.
 (() => {
   "use strict";
 

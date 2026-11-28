@@ -40,6 +40,9 @@ BENCHES = {
     "strings": (["2000000"], True),
     "dispatch": (["1000000"], True),
     "tasks": ([], False),  # prints its own timings
+    # A Lisp interpreter (examples/lisp.dx), deoxlang only: over counted
+    # boxes and over arenas.
+    "lisp": (["25"], True),
 }
 # arena is a deoxlang version written over arenas (docs/arenas.md), in
 # bench/<name>/arena/ where there is one, built by the C backend.
@@ -52,6 +55,10 @@ TOOL = {"rust": "rustc", "zig": os.environ.get("ZIG", "zig"), "v": os.environ.ge
 TIMEOUT = 120
 # The two deoxlang backends build the same source.
 SRC_LANG = {"llvm": "deox"}
+# What is left out, and why. The LLVM backend miscompiles
+# bench/lisp/deox: (fib 25) evaluates to "error: not a number: ()",
+# where the C backend's build prints 75025.
+SKIP = {("lisp", "llvm")}
 
 
 def wall(cmd, env=None, cwd=None):
@@ -175,6 +182,8 @@ def main():
                 continue
             if lang in TOOL and shutil.which(TOOL[lang]) is None:
                 continue
+            if (name, lang) in SKIP:
+                continue
             binary, ct, size = build(name, lang, gocache)
             t, rss, out = measure(binary, args, a.runs)
             if t is None:
@@ -187,11 +196,13 @@ def main():
             lines.append(f"| {LABEL[lang]} | {ct:.2f} | {size // 1024} | {t * 1000:.1f} | {rss // (1 << 20)} |")
             print(f"{name:12} {lang:7} {t * 1000:9.1f} ms  {rss // (1 << 20):5} MiB", file=sys.stderr)
         if compare:
-            ref = sorted(outs["c"].splitlines())
+            # Against C's, or the first there is for a benchmark C has none of.
+            first = "c" if "c" in outs else next(iter(outs))
+            ref = sorted(outs[first].splitlines())
             for lang, out in outs.items():
                 if sorted(out.splitlines()) != ref:
-                    sys.exit(f"{name}: {lang} output differs from C:\n{out}\n--- C ---\n{outs['c']}")
-            lines.append(f"\noutputs agree: `{outs['c'].splitlines()[-1].strip()}`")
+                    sys.exit(f"{name}: {lang} output differs from {LABEL[first]}:\n{out}\n--- {LABEL[first]} ---\n{outs[first]}")
+            lines.append(f"\noutputs agree: `{outs[first].splitlines()[-1].strip()}`")
         else:
             for lang, out in outs.items():
                 lines.append(f"\n{LABEL[lang]}:\n")

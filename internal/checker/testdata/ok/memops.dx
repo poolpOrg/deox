@@ -1,0 +1,36 @@
+// volatile and atomic in unsafe, on integers and floats of every
+// width they take, through &x and through pointers held in a struct,
+// a *mut where a *T is asked; fence outside unsafe.
+import "atomic"
+import "volatile"
+
+struct Regs { status: *u32, tx: *mut u8 }
+
+fn send(r: Regs, b: u8) {
+    unsafe {
+        while volatile.read(r.status) & 0x20 == 0 { }
+        volatile.write(r.tx, b)
+    }
+}
+
+fn main() {
+    let mut status: u32 = 0x20
+    let mut tx: u8 = 0
+    let mut x: f64 = 0.5
+    let mut small: i8 = 0
+    let mut count: u64 = 0
+    let mut owner: int = 0
+    unsafe {
+        send(Regs{ status: &status, tx: &tx }, 65)
+        volatile.write(&x, volatile.read(&x) * 2.0)
+        atomic.store(&small, 3, atomic.Order.Relaxed)
+        let old = atomic.fetch_add(&count, 1, atomic.Order.AcqRel)
+        let took = atomic.compare_swap(&owner, 0, 7, atomic.Order.Release)
+        let was = atomic.swap(&owner, 0, atomic.Order.Acquire)
+        let seen = atomic.load(&count, atomic.Order.SeqCst)
+        print(f"{tx} {x} {small} {old} {took} {was} {seen}")
+    }
+    atomic.fence(atomic.Order.Acquire)
+    atomic.fence(atomic.Order.Release)
+    atomic.fence(atomic.Order.AcqRel)
+}

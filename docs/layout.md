@@ -1,10 +1,9 @@
 # Declarative binary layout: a design sketch
 
-Status: a sketch, not a decision. Nothing of it is implemented, nor is
-what it builds on: `@c @packed`, `@c @align(n)`, `@section`, `@export`
-and `volatile` are proposed in docs/freestanding.md ("Language
-additions", step 4), and neither the parser nor the checker knows them
-yet. It is written to find out how much hand-written shifting, masking
+Status: a sketch, not a decision. Nothing of it is implemented. What it
+builds on is: `@c @packed`, `@c @align(n)`, `@section`, `@export`,
+`volatile` and `atomic` are docs/freestanding.md's step 4, and SYNTAX
+§16 and SPEC §2.7 say what they are. It is written to find out how much hand-written shifting, masking
 and byte swapping deoxlang can replace with declarations the checker
 reads, and what that costs the type system.
 
@@ -295,10 +294,11 @@ uart.dx:31:13: fr is read-only (@ro at uart.dx:20:5), so it has read() and no wr
 ## Binding C
 
 `deox bind` makes a C struct with a bit-field opaque today
-(`internal/bind/bind.go`: "it has bit-fields"), and binds a struct
-whose layout clang changes by an attribute as if it had none: `struct
-p { char a; int b; } __attribute__((packed))` is written as a plain
-`@c struct p` of 8 bytes, for 5 in C.
+(`internal/bind/bind.go`: "it has bit-fields"). A struct whose layout
+clang changes by an attribute is bound `@c @packed` when clang places
+every field at the next byte, and opaque, saying why, when its layout
+is neither that nor the natural one: `#pragma pack(2)`, or an
+alignment of its own.
 
 With this sketch, bind asks clang for the layout it reads
 (`-Xclang -fdump-record-layouts`, for the target), and:
@@ -313,8 +313,9 @@ With this sketch, bind asks clang for the layout it reads
   struct demo_flags { bits0: demo_flags_bits0 }`. clang has applied
   the ABI's rules, the Windows ones included, so bind copies an
   answer and needs no rules of its own;
-- writes `@c @packed` once freestanding.md's step 4 is in, and until
-  then keeps a packed struct opaque, saying why.
+- writes `@c @align(n)` and `@c @packed @align(n)` too, which the
+  probe of each candidate layout cannot yet tell apart from the rest
+  without the record layout's numbers.
 
 ## Alternatives not taken
 

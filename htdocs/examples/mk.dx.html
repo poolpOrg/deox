@@ -1,0 +1,476 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>examples/mk.dx · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../playground.html">Playground</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../index.html">deox</a> › examples › <b>mk.dx</b></nav>
+<main>
+<p class="actions"><a class="btn btn-primary" href="../playground.html?example=examples/mk.dx">Run in the playground</a> <a class="btn" href="mk.dx" download>Download</a></p>
+<pre class="code source" data-lang="dx">// mk: a task runner. A project is a mk.json naming tasks, each a shell
+// command with the tasks it depends on and the files it reads:
+//
+//   {"tasks": {
+//     "gen":    {"cmd": "echo data &gt; gen.txt"},
+//     "count":  {"cmd": "wc -c &lt; gen.txt &gt; count.txt", "deps": ["gen"], "inputs": ["gen.txt"]}
+//   }}
+//
+// Tasks run as soon as their dependencies have, independent ones at
+// the same time, each a task of the runtime waiting on its child
+// process. A task with inputs is skipped when none has changed since
+// it last succeeded; the hashes live in .mk-cache.json next to the
+// project. A failed task blocks what depends on it. Ctrl-C kills the
+// running children and reports what was interrupted.
+//
+//   mk [TASK...]   run the named tasks and what they need, or every task
+//   mk selftest    build a throwaway project in a temporary directory
+//                  and run it three times, the last one interrupted
+import "hash"
+import "io"
+import "encoding/json"
+import "os"
+import "path"
+import "os/process"
+import "strings"
+import "sync"
+import "time"
+
+enum MkError {
+    Config(msg: string)
+    Io(io.Error)
+    Json(json.Error)
+}
+
+fn (e: MkError) message() -&gt; string {
+    return match e {
+        Config(msg) =&gt; f"mk: {msg}"
+        Io(e)       =&gt; f"mk: {e.message()}"
+        Json(e)     =&gt; f"mk: mk.json: {e.message()}"
+    }
+}
+
+struct Task {
+    name: string
+    cmd: string
+    deps: List[string]
+    inputs: List[string]
+}
+
+// strings_of reads an array of strings under key, or nothing.
+fn strings_of(v: json.Value, key: string) -&gt; Result[List[string], MkError] {
+    mut out = List[string]()
+    match v.get(key) {
+        Some(arr) =&gt; {
+            for i in 0..arr.len() {
+                match arr.at(i) {
+                    Some(x) =&gt; {
+                        let s = x.as_string() or return Err(Config(msg: f"{key} must hold strings"))
+                        out.push(s)
+                    }
+                    None    =&gt; { }
+                }
+            }
+        }
+        None      =&gt; { }
+    }
+    return Ok(out)
+}
+
+fn load(dir: string) -&gt; Result[List[Task], MkError] {
+    let text = os.read_file(path.join(dir, "mk.json"))?
+    let cfg = json.parse(text)?
+    mut tasks = List[Task]()
+    match cfg.get("tasks") {
+        Some(t) =&gt; {
+            match t {
+                Object(m) =&gt; {
+                    mut names = m.keys()
+                    names.sort(fn(a, b) =&gt; a &lt; b)
+                    for name in names {
+                        match m.get(name) {
+                            Some(spec) =&gt; {
+                                let cmd = match spec.get("cmd") {
+                                    Some(c) =&gt; c.as_string() or return Err(Config(msg: f"task {name}: cmd must be a string"))
+                                    None    =&gt; return Err(Config(msg: f"task {name} has no cmd"))
+                                }
+                                tasks.push(Task{ name: name.copy(), cmd: cmd, deps: strings_of(spec, "deps")?, inputs: strings_of(spec, "inputs")? })
+                            }
+                            None       =&gt; { }
+                        }
+                    }
+                }
+                _         =&gt; return Err(Config(msg: "tasks must be an object"))
+            }
+        }
+        None    =&gt; return Err(Config(msg: "no tasks"))
+    }
+    for t in tasks {
+        for d in t.deps {
+            mut found = false
+            for u in tasks { if u.name == d { found = true } }
+            if !found { return Err(Config(msg: f"task {t.name} depends on {d}, which is not defined")) }
+        }
+    }
+    return Ok(tasks)
+}
+
+// ---------------------------------------------------------------------
+// The cache: task name to the hash of its inputs when it last succeeded.
+
+fn load_cache(dir: string) -&gt; Map[string, string] {
+    mut cache = Map[string, string]()
+    let text = os.read_file(path.join(dir, ".mk-cache.json")) or return Map[string, string]()
+    let v = json.parse(text) or return Map[string, string]()
+    match v {
+        Object(m) =&gt; {
+            for k in m.keys() {
+                match m.get(k) {
+                    Some(x) =&gt; { if let Some(s) = x.as_string() { cache.insert(k.copy(), s) } }
+                    None    =&gt; { }
+                }
+            }
+        }
+        _         =&gt; { }
+    }
+    return cache
+}
+
+fn save_cache(dir: string, cache: Map[string, string]) -&gt; Result[(), MkError] {
+    mut members = Map[string, json.Value]()
+    for k in cache.keys() {
+        members.insert(k.copy(), json.Value.String((cache.get(k) or "").copy()))
+    }
+    os.write_file(path.join(dir, ".mk-cache.json"), json.Value.Object(members).encode())?
+    return Ok
+}
+
+// input_hash hashes the contents of every input, or None when one is
+// missing or the task has none.
+fn input_hash(dir: string, t: Task) -&gt; Option[string] {
+    if t.inputs.len() == 0 { return None }
+    mut sb = strbuf()
+    for name in t.inputs {
+        let data = os.read_file(path.join(dir, name)) or return None
+        sb.push(f"{hash.fnv64(data):016x}\n")
+    }
+    return Some(f"{hash.fnv64(sb.into_string()):016x}")
+}
+
+// ---------------------------------------------------------------------
+// Running
+
+enum Outcome {
+    Ran(took: time.Duration)
+    UpToDate
+    Failed(status: int, stderr: string)
+    Killed
+    Blocked(by: string)
+}
+
+struct Report {
+    name: string
+    outcome: Outcome
+}
+
+struct Shared {
+    cache: Map[string, string]
+    pids: List[int]
+    cancelled: bool
+}
+
+fn run_task(dir: own string, t: own Task, shared: own sync.Mutex[Shared], done: own chan Report) {
+    let fresh = input_hash(dir, t)
+    if let Some(h) = fresh {
+        let same = shared.get(fn(s) =&gt; (s.cache.get(t.name) or "") == h)
+        if same {
+            done &lt;- Report{ name: t.name.copy(), outcome: UpToDate }
+            return
+        }
+    }
+    let start = time.now()
+    mut args = List[string]()
+    args.push("-c")
+    args.push(t.cmd.copy())
+    mut command = process.command("sh", args)
+    command.dir = dir.copy()
+    mut child = match command.start() {
+        Ok(c)  =&gt; c
+        Err(e) =&gt; {
+            done &lt;- Report{ name: t.name.copy(), outcome: Failed(status: -1, stderr: e.message()) }
+            return
+        }
+    }
+    let pid = child.pid()
+    shared.lock(fn(s) { s.pids.push(pid) })
+    let stdin = child.stdin()
+    stdin.close()
+    mut out = io.buffered(child.stdout())
+    let errs = chan string(1)
+    spawn drain(child.stderr(), errs.copy())
+    while let Some(line) = out.read_line() or None {
+        print(f"  {t.name} | {line}")
+    }
+    let stderr = &lt;-errs or ""
+    let status = child.wait() or -1
+    shared.lock(fn(s) {
+        mut i: size = 0
+        while i &lt; s.pids.len() {
+            if (s.pids.get(i) or 0) == pid { discard s.pids.remove(i) } else { i += 1 }
+        }
+    })
+    let took = time.since(start)
+    if status == 0 {
+        if let Some(h) = fresh { shared.lock(fn(s) { s.cache.insert(t.name.copy(), h.copy()) }) }
+        done &lt;- Report{ name: t.name.copy(), outcome: Ran(took: took) }
+    } else if shared.get(fn(s) =&gt; s.cancelled) {
+        done &lt;- Report{ name: t.name.copy(), outcome: Killed }
+    } else {
+        done &lt;- Report{ name: t.name.copy(), outcome: Failed(status: status, stderr: strings.trim_space(stderr)) }
+    }
+}
+
+fn drain(f: own os.File, out: own chan string) {
+    mut src = f
+    out &lt;- (io.read_all(&amp;src) or "")
+}
+
+// watch_interrupt turns Ctrl-C into a cancellation: the children are
+// killed and no new task starts.
+fn watch_interrupt(signals: own chan os.Signal, shared: own sync.Mutex[Shared]) {
+    let _ = &lt;-signals
+    shared.lock(fn(s) {
+        s.cancelled = true
+        for pid in s.pids { discard os.kill(pid, os.Signal.Terminate) }
+    })
+}
+
+// wanted is the closure of the requested tasks over their dependencies.
+fn wanted(tasks: List[Task], names: List[string]) -&gt; Result[Set[string], MkError] {
+    mut want = Set[string]()
+    mut queue = Deque[string]()
+    for n in names { queue.push_back(n.copy()) }
+    while let Some(n) = queue.pop_front() {
+        if want.contains(n) { continue }
+        mut found = false
+        for t in tasks {
+            if t.name == n {
+                found = true
+                for d in t.deps { queue.push_back(d.copy()) }
+            }
+        }
+        if !found { return Err(Config(msg: f"no task named {n}")) }
+        want.insert(n)
+    }
+    return Ok(want)
+}
+
+/// Runs the wanted tasks in dependency order and returns one report
+/// per task, sorted by name.
+fn run(dir: string, tasks: List[Task], want: Set[string], shared: sync.Mutex[Shared]) -&gt; List[Report] {
+    let done = chan Report(tasks.len())
+    mut finished = Map[string, bool]()  // true: succeeded or up to date
+    mut running = Set[string]()
+    mut reports = List[Report]()
+    mut left = want.len()
+    while left &gt; 0 {
+        // Start everything whose dependencies have succeeded.
+        for t in tasks {
+            if !want.contains(t.name) || finished.contains(t.name) || running.contains(t.name) { continue }
+            mut ready = true
+            mut blocker = ""
+            for d in t.deps {
+                match finished.get(d) {
+                    Some(ok) =&gt; { if !ok { blocker = d.copy() } }
+                    None     =&gt; { ready = false }
+                }
+            }
+            if blocker.len() &gt; 0 {
+                finished.insert(t.name.copy(), false)
+                reports.push(Report{ name: t.name.copy(), outcome: Blocked(by: blocker) })
+                left -= 1
+                continue
+            }
+            if !ready { continue }
+            if shared.get(fn(s) =&gt; s.cancelled) {
+                finished.insert(t.name.copy(), false)
+                reports.push(Report{ name: t.name.copy(), outcome: Killed })
+                left -= 1
+                continue
+            }
+            running.insert(t.name.copy())
+            spawn run_task(dir.copy(), Task{ name: t.name.copy(), cmd: t.cmd.copy(), deps: t.deps.copy(), inputs: t.inputs.copy() }, shared.copy(), done.copy())
+        }
+        if running.len() == 0 {
+            // Nothing running and nothing startable: a dependency cycle.
+            for t in tasks {
+                if want.contains(t.name) &amp;&amp; !finished.contains(t.name) {
+                    finished.insert(t.name.copy(), false)
+                    reports.push(Report{ name: t.name.copy(), outcome: Blocked(by: "a cycle") })
+                    left -= 1
+                }
+            }
+            continue
+        }
+        let r = &lt;-done or break
+        discard running.remove(r.name)
+        let ok = match r.outcome {
+            Ran(_)   =&gt; true
+            UpToDate =&gt; true
+            _        =&gt; false
+        }
+        finished.insert(r.name.copy(), ok)
+        reports.push(r)
+        left -= 1
+    }
+    reports.sort(fn(a, b) =&gt; a.name &lt; b.name)
+    return reports
+}
+
+fn describe(r: Report, times: bool) -&gt; string {
+    return match r.outcome {
+        Ran(took)              =&gt; if times { f"ok       {r.name} ({took})" } else { f"ok       {r.name}" }
+        UpToDate               =&gt; f"same     {r.name}"
+        Failed(status, stderr) =&gt; if stderr.len() &gt; 0 { f"FAILED   {r.name}: exit {status}: {stderr}" } else { f"FAILED   {r.name}: exit {status}" }
+        Killed                 =&gt; f"killed   {r.name}"
+        Blocked(by)            =&gt; f"blocked  {r.name} (needs {by})"
+    }
+}
+
+fn mk(dir: string, names: List[string]) -&gt; Result[List[Report], MkError] {
+    let tasks = load(dir)?
+    mut requested = names.copy()
+    if requested.len() == 0 {
+        for t in tasks { requested.push(t.name.copy()) }
+    }
+    let want = wanted(tasks, requested)?
+    let shared = sync.mutex(Shared{ cache: load_cache(dir), pids: List[int](), cancelled: false })
+    spawn watch_interrupt(os.notify(os.Signal.Interrupt), shared.copy())
+    let reports = run(dir, tasks, want, shared.copy())
+    save_cache(dir, shared.get(fn(s) =&gt; s.cache.copy()))?
+    return Ok(reports)
+}
+
+// ---------------------------------------------------------------------
+// The self-test: a project in a temporary directory, run three times.
+
+fn write_project(dir: string, slow: bool) -&gt; Result[(), MkError] {
+    os.mkdir_all(dir)?
+    let text = if slow {
+        "{\"tasks\": {\"slow\": {\"cmd\": \"sleep 5\"}, \"quick\": {\"cmd\": \"echo quick\"}}}"
+    } else {
+
+        "{\"tasks\": {" + "\"gen\": {\"cmd\": \"cat seed.txt &gt; gen.txt\", \"inputs\": [\"seed.txt\"]}, " + "\"count\": {\"cmd\": \"wc -c &lt; gen.txt | tr -d ' ' &gt; count.txt\", \"deps\": [\"gen\"], \"inputs\": [\"gen.txt\"]}, " + "\"upper\": {\"cmd\": \"tr a-z A-Z &lt; gen.txt &gt; upper.txt\", \"deps\": [\"gen\"], \"inputs\": [\"gen.txt\"]}, " + "\"report\": {\"cmd\": \"cat count.txt upper.txt\", \"deps\": [\"count\", \"upper\"], \"inputs\": [\"count.txt\", \"upper.txt\"]}, " + "\"flaky\": {\"cmd\": \"echo boom 1&gt;&amp;2; exit 3\"}, " + "\"after_flaky\": {\"cmd\": \"echo never\", \"deps\": [\"flaky\"]}" + "}}"
+    }
+    os.write_file(path.join(dir, "mk.json"), text)?
+    if !slow { os.write_file(path.join(dir, "seed.txt"), "some data\n")? }
+    return Ok
+}
+
+fn summary(reports: List[Report]) -&gt; string {
+    mut ran = 0
+    mut same = 0
+    mut failed = 0
+    mut killed = 0
+    mut blocked = 0
+    for r in reports {
+        match r.outcome {
+            Ran(_)       =&gt; { ran += 1 }
+            UpToDate     =&gt; { same += 1 }
+            Failed(_, _) =&gt; { failed += 1 }
+            Killed       =&gt; { killed += 1 }
+            Blocked(_)   =&gt; { blocked += 1 }
+        }
+    }
+    return f"ran {ran}, up to date {same}, failed {failed}, killed {killed}, blocked {blocked}"
+}
+
+fn interrupt_soon() {
+    time.sleep(150 * time.millisecond)
+    discard os.kill(os.pid(), os.Signal.Interrupt)
+}
+
+fn selftest() -&gt; Result[(), MkError] {
+    let dir = path.join(os.temp_dir(), f"deox-mk-{os.pid()}")
+    os.remove_all(dir)?
+    write_project(dir, false)?
+    print("== run 1: everything")
+    let first = mk(dir, List[string]())?
+    for r in first { print(describe(r, false)) }
+    print(summary(first))
+    print("== run 2: the same project")
+    let second = mk(dir, List[string]())?
+    for r in second { print(describe(r, false)) }
+    print(summary(second))
+    print("== run 3: only report, after the seed changed")
+    os.write_file(path.join(dir, "seed.txt"), "other data!\n")?
+    mut only = List[string]()
+    only.push("report")
+    let third = mk(dir, only)?
+    for r in third { print(describe(r, false)) }
+    print(summary(third))
+    print("== run 4: interrupted")
+    let slow_dir = path.join(dir, "slow")
+    write_project(slow_dir, true)?
+    spawn interrupt_soon()
+    let fourth = mk(slow_dir, List[string]())?
+    for r in fourth { print(describe(r, false)) }
+    print(summary(fourth))
+    os.remove_all(dir)?
+    return Ok
+}
+
+fn main() -&gt; Result[(), Error] {
+    let args = os.args()
+    if args.len() &gt;= 2 &amp;&amp; (args.get(1) or "") == "selftest" {
+        selftest()?
+        return Ok
+    }
+    mut names = List[string]()
+    for i in 1..args.len() { names.push((args.get(i) or "").copy()) }
+    let reports = mk(os.cwd(), names)?
+    mut failed = false
+    for r in reports {
+        print(describe(r, true))
+        match r.outcome {
+            Ran(_)   =&gt; { }
+            UpToDate =&gt; { }
+            _        =&gt; { failed = true }
+        }
+    }
+    if failed { os.exit(1) }
+    return Ok
+}
+</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

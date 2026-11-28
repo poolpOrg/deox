@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>compress/zstd · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../playground.html">Playground</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package zstd</h1>
+<p><code>import &quot;compress/zstd&quot;</code></p>
+<p>Zstandard (RFC 8878): compress and decompress on whole strings, a
+Reader and a Writer that do the same over an io.Reader and an
+io.Writer a piece at a time, and dictionaries for decompression.</p>
+<pre><code>let packed = zstd.compress(data, 3)
+let data = zstd.decompress(packed)?
+mut r = zstd.reader(file)</code></pre>
+<p>Decompression reads every valid frame: raw, RLE and compressed
+blocks, Huffman-coded literals in one stream or four, the three
+sequence codes in each of their modes, repeat offsets, content
+checksums, skippable frames, frames one after another, and
+dictionaries, raw or with entropy tables. Compression (compress.dx)
+is a simpler machine than the reference: the same format, about the
+ratio of the reference&#39;s levels 1 to 3.</p>
+<p>Nothing here trusts its input. Every malformed frame is an Error
+value that names the byte at fault, and three caps bound what a
+frame can make a decoder do. A frame declares a window, how far
+back its matches reach: one over the window cap is refused before
+anything is decoded (default_window_max, 128 MiB, the default
+limit of the reference decoder). The output of decompress stops at
+default_max_output, 1 GiB, or at the cap decompress_max and
+decompress_with are given. And no block may produce more than
+128 KiB, whatever its sequences claim.</p>
+<p>decompress decodes into the string it returns and holds nothing
+else of that size, and no window beside it. A Reader holds the
+window the frame declares and up to as much again, 8 MiB at most,
+decoded since it last moved the window down, a block of input and
+a block of output; never much more than the data that has actually
+been decoded, so a frame that declares 128 MiB and holds ten bytes
+costs one block of room.</p>
+<p>Compression. The frames written here are plain Zstandard: any
+decoder reads them. The machine that writes them is simpler than
+the reference&#39;s. Matches come from one hash table at level 1, from
+two at levels 2 and 3, one of them over eight bytes, and from hash
+chains searched lazily from level 4 up; literals are
+Huffman-coded; the three sequence codes use the predefined tables,
+a table built for the block, or a single repeated code, whichever
+costs least. Every frame carries a content checksum. Levels run
+from 1 to 9, and the result is about what the reference makes at
+its levels 1 to 3, more slowly.</p>
+<p>A compressor holds the window (512 KiB at level 1, 2 MiB at level 3,
+8 MiB at level 9), tables of four bytes for each position of it at
+most, and the block in hand.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#default_max_output"><code>pub let default_max_output: size = 1073741824</code></a></li>
+<li><a href="#default_window_max"><code>pub let default_window_max: size = 134217728</code></a></li>
+<li><a href="#default_level"><code>pub let default_level: int = 3</code></a></li>
+<li><a href="#no_dict"><code>pub fn no_dict() -&gt; Dict</code></a></li>
+<li><a href="#dict"><code>pub fn dict(data: string) -&gt; Result[Dict, Error]</code></a></li>
+<li><a href="#decompress"><code>pub fn decompress(data: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#decompress_max"><code>pub fn decompress_max(data: string, max: size) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#decompress_with"><code>pub fn decompress_with(data: string, max: size, window_max: size, d: Dict) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#reader"><code>pub fn reader[R: io.Reader](r: own R) -&gt; Reader[R]</code></a></li>
+<li><a href="#reader_with"><code>pub fn reader_with[R: io.Reader](r: own R, window_max: size, d: Dict) -&gt; Reader[R]</code></a></li>
+<li><a href="#compress"><code>pub fn compress(data: string, level: int) -&gt; string</code></a></li>
+<li><a href="#writer"><code>pub fn writer[W: io.Writer](w: own W, level: int) -&gt; Writer[W]</code></a></li>
+<li><a href="#Error"><code>pub enum Error { ... }</code></a>
+<ul>
+<li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
+</ul>
+</li>
+<li><a href="#Dict"><code>pub struct Dict { ... }</code></a></li>
+<li><a href="#Reader"><code>pub struct Reader[R: io.Reader] { ... }</code></a>
+<ul>
+<li><a href="#Reader.read_some"><code>pub fn (r: mut Reader[R]) read_some(max: size) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#Reader.read"><code>pub fn (r: mut Reader[R]) read(max: size) -&gt; Result[string, io.Error]</code></a></li>
+<li><a href="#Reader.failure"><code>pub fn (r: Reader[R]) failure() -&gt; string</code></a></li>
+</ul>
+</li>
+<li><a href="#Writer"><code>pub struct Writer[W: io.Writer] { ... }</code></a>
+<ul>
+<li><a href="#Writer.write"><code>pub fn (w: mut Writer[W]) write(data: string) -&gt; Result[(), io.Error]</code></a></li>
+<li><a href="#Writer.flush"><code>pub fn (w: mut Writer[W]) flush() -&gt; Result[(), io.Error]</code></a></li>
+<li><a href="#Writer.close"><code>pub fn (w: mut Writer[W]) close() -&gt; Result[(), io.Error]</code></a></li>
+<li><a href="#Writer.sink"><code>pub fn (w: Writer[W]) sink() -&gt; borrow W</code></a></li>
+<li><a href="#Writer.drop"><code>pub fn (w: own Writer[W]) drop()</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Constants</h2>
+<h3 id="default_max_output"><a href="#default_max_output">let default_max_output</a></h3>
+<pre>pub let default_max_output: size = 1073741824</pre>
+<p>The most output decompress produces before giving up with
+TooLarge: 1 GiB.</p>
+<h3 id="default_window_max"><a href="#default_window_max">let default_window_max</a></h3>
+<pre>pub let default_window_max: size = 134217728</pre>
+<p>The largest window a frame may declare before it is refused with
+Window: 128 MiB, the default limit of the reference decoder.</p>
+<h3 id="default_level"><a href="#default_level">let default_level</a></h3>
+<pre>pub let default_level: int = 3</pre>
+<p>The level compress uses for a level outside 1..9.</p>
+<h2>Functions</h2>
+<h3 id="no_dict"><a href="#no_dict">fn no_dict</a></h3>
+<pre>pub fn no_dict() -&gt; <a href="#Dict">Dict</a></pre>
+<p>No dictionary: what decompress_with takes when there is none.</p>
+<h3 id="dict"><a href="#dict">fn dict</a></h3>
+<pre>pub fn dict(data: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Dict">Dict</a>, <a href="#Error">Error</a>]</pre>
+<p>Reads a dictionary. One that starts with the dictionary magic
+number (0xEC30A437) has an id, entropy tables and content, and
+Corrupt says what is wrong with them; anything else is content as
+it is.</p>
+<h3 id="decompress"><a href="#decompress">fn decompress</a></h3>
+<pre>pub fn decompress(data: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>Decompresses data: every frame in it, one after another, skippable
+frames passed over, each frame&#39;s checksum and length verified when
+it records them. Anything that is not a frame is an error. The
+output is limited to default_max_output bytes and each frame&#39;s
+window to default_window_max.</p>
+<h3 id="decompress_max"><a href="#decompress_max">fn decompress_max</a></h3>
+<pre>pub fn decompress_max(data: string, max: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>decompress with a limit of max bytes of output in all.</p>
+<h3 id="decompress_with"><a href="#decompress_with">fn decompress_with</a></h3>
+<pre>pub fn decompress_with(data: string, max: size, window_max: size, d: <a href="#Dict">Dict</a>) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>decompress with every knob: at most max bytes of output, frames
+refused when they declare a window over window_max, and a
+dictionary (no_dict() for none) for the frames that name it or
+name none. The frames are decoded into one buffer, which becomes
+the string returned: nothing else of that size is held, unless a
+dictionary is given, whose frames are decoded behind a copy of it
+and then moved.</p>
+<h3 id="reader"><a href="#reader">fn reader</a></h3>
+<pre>pub fn reader[R: <a href="io.html#Reader">io.Reader</a>](r: own R) -&gt; <a href="#Reader">Reader</a>[R]</pre>
+<p>Reads Zstandard data from r, with the default window limit and no
+dictionary.</p>
+<h3 id="reader_with"><a href="#reader_with">fn reader_with</a></h3>
+<pre>pub fn reader_with[R: <a href="io.html#Reader">io.Reader</a>](r: own R, window_max: size, d: <a href="#Dict">Dict</a>) -&gt; <a href="#Reader">Reader</a>[R]</pre>
+<p>reader with a window limit and a dictionary (no_dict() for none).</p>
+<h3 id="compress"><a href="#compress">fn compress</a></h3>
+<pre>pub fn compress(data: string, level: int) -&gt; string</pre>
+<p>Compresses data into one frame, with its size and a checksum of
+its content. Levels run from 1, fastest, to 9, smallest; any other
+level is default_level, 3.</p>
+<h3 id="writer"><a href="#writer">fn writer</a></h3>
+<pre>pub fn writer[W: <a href="io.html#Writer">io.Writer</a>](w: own W, level: int) -&gt; <a href="#Writer">Writer</a>[W]</pre>
+<p>Writes Zstandard data to w at the given level, 1 to 9.</p>
+<h2>Types</h2>
+<h3 id="Error"><a href="#Error">enum Error</a></h3>
+<pre>pub enum Error {
+    /// The frame breaks the format at about byte `at` of the input.
+    Corrupt(at: size, why: string)
+    /// The input ends inside a frame: at is how many bytes of it there
+    /// were, frame the frame it ends in, from 1, skippable ones counted.
+    Truncated(at: size, frame: size)
+    /// The output would pass the limit.
+    TooLarge(limit: size)
+    /// The frame declares a window of `need` bytes, over the limit.
+    Window(need: size, limit: size)
+    /// The content does not have the checksum the frame records.
+    Checksum
+    /// The frame needs a dictionary that was not given, or another
+    /// one; `id` is the one it names.
+    Dictionary(id: u32)
+    /// The source or the sink failed.
+    Io(<a href="io.html#Error">io.Error</a>)
+}</pre>
+<p>Why a frame could not be decoded or written.</p>
+<h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
+<p>The error as one line starting with &#34;zstd: &#34;.</p>
+</div>
+<h3 id="Dict"><a href="#Dict">struct Dict</a></h3>
+<pre>pub struct Dict {
+    /// The id frames name it by; 0 for a dictionary of raw content,
+    /// which any frame may use.
+    pub id: u32
+    // private fields omitted
+}</pre>
+<p>A dictionary for decompression: content that matches may reach
+into before the first byte of a frame, and, in a dictionary made by
+<code>zstd --train</code>, the entropy tables and repeat offsets a frame
+starts with.</p>
+<h3 id="Reader"><a href="#Reader">struct Reader</a></h3>
+<pre>pub struct Reader[R: <a href="io.html#Reader">io.Reader</a>] {
+    // private fields omitted
+}</pre>
+<p>Zstandard data read through an io.Reader and decompressed as it is
+read. It is an io.Reader itself. Frames one after another read as
+their contents joined. It holds the window of the frame being
+read and up to as much again (8 MiB at most) decoded since the
+window was last moved down, one block of input, and what has been
+decoded and not read yet, which is at most a block.</p>
+<h4 id="Reader.read_some"><a href="#Reader.read_some">fn (Reader) read_some</a></h4>
+<div class="method">
+<pre>pub fn (r: mut <a href="#Reader">Reader</a>[R]) read_some(max: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>Up to max decompressed bytes, and an empty string at the end of
+the input, with the reason when the data is bad. The last bytes of
+a frame may be returned before its checksum has been read, so the
+data is known to be good only once the end has been reached. A max
+of 0 reads nothing and returns &#34;&#34; at once (io.Reader).</p>
+</div>
+<h4 id="Reader.read"><a href="#Reader.read">fn (Reader) read</a></h4>
+<div class="method">
+<pre>pub fn (r: mut <a href="#Reader">Reader</a>[R]) read(max: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
+<p>read_some as the io.Reader interface spells it. Data that is not
+what the format allows comes back as io.Error.Data with the reason,
+which failure() has as well.</p>
+</div>
+<h4 id="Reader.failure"><a href="#Reader.failure">fn (Reader) failure</a></h4>
+<div class="method">
+<pre>pub fn (r: <a href="#Reader">Reader</a>[R]) failure() -&gt; string</pre>
+<p>Why the last read failed; empty when none has.</p>
+</div>
+<h3 id="Writer"><a href="#Writer">struct Writer</a></h3>
+<pre>pub struct Writer[W: <a href="io.html#Writer">io.Writer</a>] {
+    // private fields omitted
+}</pre>
+<p>Zstandard data written through an io.Writer, compressed as it is
+written: one frame, with a checksum of its content. close() ends
+the frame; dropping the Writer closes it too, though a failure then
+is lost, so close() first when it matters.</p>
+<h4 id="Writer.write"><a href="#Writer.write">fn (Writer) write</a></h4>
+<div class="method">
+<pre>pub fn (w: mut <a href="#Writer">Writer</a>[W]) write(data: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
+<p>Compresses data onto the frame. It reaches the sink when a window
+of it has gathered, or at flush() or close().</p>
+</div>
+<h4 id="Writer.flush"><a href="#Writer.flush">fn (Writer) flush</a></h4>
+<div class="method">
+<pre>pub fn (w: mut <a href="#Writer">Writer</a>[W]) flush() -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
+<p>Writes out everything written so far, as whole blocks a reader can
+decode without waiting for more.</p>
+</div>
+<h4 id="Writer.close"><a href="#Writer.close">fn (Writer) close</a></h4>
+<div class="method">
+<pre>pub fn (w: mut <a href="#Writer">Writer</a>[W]) close() -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
+<p>Ends the frame: the rest of the data, then the checksum. Writes
+after it are ignored.</p>
+</div>
+<h4 id="Writer.sink"><a href="#Writer.sink">fn (Writer) sink</a></h4>
+<div class="method">
+<pre>pub fn (w: <a href="#Writer">Writer</a>[W]) sink() -&gt; borrow W</pre>
+<p>The writer the frame goes to.</p>
+</div>
+<h4 id="Writer.drop"><a href="#Writer.drop">fn (Writer) drop</a></h4>
+<div class="method">
+<pre>pub fn (w: own <a href="#Writer">Writer</a>[W]) drop()</pre>
+<p>Runs when a Writer goes out of scope: closes it if close() was not
+called, discarding any error.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

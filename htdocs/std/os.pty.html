@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>os/pty · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../playground.html">Playground</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package pty</h1>
+<p><code>import &quot;os/pty&quot;</code></p>
+<p>Pseudo-terminals: a pair of ends, a master a program holds and a
+slave that is a terminal to whatever runs on it. A child started on
+one believes a person is typing: a shell shows its prompt, a program
+colours its output and asks for a password.</p>
+<pre><code>mut s = pty.start(process.command(&#34;sh&#34;, args), term.Size{ rows: 24, cols: 80 })?
+s.write(&#34;echo hello\n&#34;)?
+let text = s.read(4096)?            // what the child wrote; &#34;&#34; once it is gone
+s.resize(term.Size{ rows: 40, cols: 120 })?
+let status = s.wait()?</code></pre>
+<p>The child is the leader of a new session, with the slave as its
+controlling terminal and its three standard streams. The master is
+read and written through the runtime&#39;s poller, like a socket: a task
+that waits for the child&#39;s output parks, it does not hold a worker.
+What comes out is what a terminal would show: the child&#39;s output
+with line breaks as CR LF, and, unless the child turned echo off,
+the input that was written to it.</p>
+<p>To follow the size of the program&#39;s own terminal, read
+<code>term.window_changes()</code> and call <code>match_size</code>.</p>
+<p>POSIX systems only; on another every call here returns an error.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#open"><code>pub fn open() -&gt; Result[Master, io.Error]</code></a></li>
+<li><a href="#start"><code>pub fn start(c: process.Command, dims: term.Size) -&gt; Result[Session, io.Error]</code></a></li>
+<li><a href="#Master"><code>pub struct Master { ... }</code></a>
+<ul>
+<li><a href="#Master.slave_name"><code>pub fn (m: Master) slave_name() -&gt; string</code></a></li>
+<li><a href="#Master.read"><code>pub fn (m: Master) read(max: size) -&gt; Result[string, io.Error]</code></a></li>
+<li><a href="#Master.write"><code>pub fn (m: Master) write(data: string) -&gt; Result[(), io.Error]</code></a></li>
+<li><a href="#Master.set_stop"><code>pub fn (m: mut Master) set_stop(stop: chan ())</code></a></li>
+<li><a href="#Master.size"><code>pub fn (m: Master) size() -&gt; Result[term.Size, io.Error]</code></a></li>
+<li><a href="#Master.resize"><code>pub fn (m: Master) resize(s: term.Size) -&gt; Result[(), io.Error]</code></a></li>
+<li><a href="#Master.match_size"><code>pub fn (m: Master) match_size(tty: os.File) -&gt; Result[term.Size, io.Error]</code></a></li>
+</ul>
+</li>
+<li><a href="#Session"><code>pub struct Session { ... }</code></a>
+<ul>
+<li><a href="#Session.pid"><code>pub fn (s: Session) pid() -&gt; int</code></a></li>
+<li><a href="#Session.read"><code>pub fn (s: Session) read(max: size) -&gt; Result[string, io.Error]</code></a></li>
+<li><a href="#Session.read_all"><code>pub fn (s: Session) read_all() -&gt; Result[string, io.Error]</code></a></li>
+<li><a href="#Session.write"><code>pub fn (s: Session) write(data: string) -&gt; Result[(), io.Error]</code></a></li>
+<li><a href="#Session.resize"><code>pub fn (s: Session) resize(dims: term.Size) -&gt; Result[(), io.Error]</code></a></li>
+<li><a href="#Session.match_size"><code>pub fn (s: Session) match_size(tty: os.File) -&gt; Result[term.Size, io.Error]</code></a></li>
+<li><a href="#Session.set_stop"><code>pub fn (s: mut Session) set_stop(stop: chan ())</code></a></li>
+<li><a href="#Session.hangup"><code>pub fn (s: Session) hangup() -&gt; Result[(), io.Error]</code></a></li>
+<li><a href="#Session.kill"><code>pub fn (s: Session) kill() -&gt; Result[(), io.Error]</code></a></li>
+<li><a href="#Session.wait"><code>pub fn (s: mut Session) wait() -&gt; Result[int, io.Error]</code></a></li>
+<li><a href="#Session.slave_name"><code>pub fn (s: Session) slave_name() -&gt; string</code></a></li>
+<li><a href="#Session.size"><code>pub fn (s: Session) size() -&gt; Result[term.Size, io.Error]</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Functions</h2>
+<h3 id="open"><a href="#open">fn open</a></h3>
+<pre>pub fn open() -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Master">Master</a>, <a href="io.html#Error">io.Error</a>]</pre>
+<p>A new pseudo-terminal: its master end, which knows the path of its
+slave.</p>
+<h3 id="start"><a href="#start">fn start</a></h3>
+<pre>pub fn start(c: <a href="os.process.html#Command">process.Command</a>, dims: <a href="os.term.html#Size">term.Size</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Session">Session</a>, <a href="io.html#Error">io.Error</a>]</pre>
+<p>Starts the command on a new pseudo-terminal of the given size: the
+program is found on PATH, runs in the command&#39;s directory with its
+environment, and has the terminal as its standard input, output and
+error and as its controlling terminal, in a session of its own. A
+command that cannot be run is an error here.</p>
+<h2>Types</h2>
+<h3 id="Master"><a href="#Master">struct Master</a></h3>
+<pre>pub struct Master {
+    // private fields omitted
+}</pre>
+<p>The master end of a pseudo-terminal. Dropping it closes it, which
+hangs up whatever runs on the slave.</p>
+<h4 id="Master.slave_name"><a href="#Master.slave_name">fn (Master) slave_name</a></h4>
+<div class="method">
+<pre>pub fn (m: <a href="#Master">Master</a>) slave_name() -&gt; string</pre>
+<p>The path of the slave end, such as /dev/pts/7: what a program
+opens to be on the terminal.</p>
+</div>
+<h4 id="Master.read"><a href="#Master.read">fn (Master) read</a></h4>
+<div class="method">
+<pre>pub fn (m: <a href="#Master">Master</a>) read(max: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
+<p>Up to max bytes of what was written to the slave; the task parks
+until there is something. An empty string is the end: every program
+that had the slave open is gone.</p>
+</div>
+<h4 id="Master.write"><a href="#Master.write">fn (Master) write</a></h4>
+<div class="method">
+<pre>pub fn (m: <a href="#Master">Master</a>) write(data: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
+<p>Writes data as if typed on the terminal.</p>
+</div>
+<h4 id="Master.set_stop"><a href="#Master.set_stop">fn (Master) set_stop</a></h4>
+<div class="method">
+<pre>pub fn (m: mut <a href="#Master">Master</a>) set_stop(stop: chan ())</pre>
+<p>From now on a read or a write that would wait fails with
+io.Error.Cancelled once stop receives or closes.</p>
+</div>
+<h4 id="Master.size"><a href="#Master.size">fn (Master) size</a></h4>
+<div class="method">
+<pre>pub fn (m: <a href="#Master">Master</a>) size() -&gt; <a href="prelude.html#Result">Result</a>[<a href="os.term.html#Size">term.Size</a>, <a href="io.html#Error">io.Error</a>]</pre>
+<p>The terminal&#39;s size.</p>
+</div>
+<h4 id="Master.resize"><a href="#Master.resize">fn (Master) resize</a></h4>
+<div class="method">
+<pre>pub fn (m: <a href="#Master">Master</a>) resize(s: <a href="os.term.html#Size">term.Size</a>) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
+<p>Sets the terminal&#39;s size; the programs on it are told by SIGWINCH.</p>
+</div>
+<h4 id="Master.match_size"><a href="#Master.match_size">fn (Master) match_size</a></h4>
+<div class="method">
+<pre>pub fn (m: <a href="#Master">Master</a>) match_size(tty: <a href="os.html#File">os.File</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="os.term.html#Size">term.Size</a>, <a href="io.html#Error">io.Error</a>]</pre>
+<p>Gives the terminal the size of the one tty is, standard input as a
+rule, and returns it: what to call when <code>term.window_changes()</code>
+says the program&#39;s own window changed.</p>
+</div>
+<h3 id="Session"><a href="#Session">struct Session</a></h3>
+<pre>pub struct Session {
+    // private fields omitted
+}</pre>
+<p>A child running on a pseudo-terminal.</p>
+<h4 id="Session.pid"><a href="#Session.pid">fn (Session) pid</a></h4>
+<div class="method">
+<pre>pub fn (s: <a href="#Session">Session</a>) pid() -&gt; int</pre>
+<p>The child&#39;s process id.</p>
+</div>
+<h4 id="Session.read"><a href="#Session.read">fn (Session) read</a></h4>
+<div class="method">
+<pre>pub fn (s: <a href="#Session">Session</a>) read(max: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
+<p>Up to max bytes of the child&#39;s output; &#34;&#34; once it has exited and
+everything it wrote was read.</p>
+</div>
+<h4 id="Session.read_all"><a href="#Session.read_all">fn (Session) read_all</a></h4>
+<div class="method">
+<pre>pub fn (s: <a href="#Session">Session</a>) read_all() -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
+<p>Everything the child writes until it is gone.</p>
+</div>
+<h4 id="Session.write"><a href="#Session.write">fn (Session) write</a></h4>
+<div class="method">
+<pre>pub fn (s: <a href="#Session">Session</a>) write(data: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
+<p>Writes data as if typed to the child.</p>
+</div>
+<h4 id="Session.resize"><a href="#Session.resize">fn (Session) resize</a></h4>
+<div class="method">
+<pre>pub fn (s: <a href="#Session">Session</a>) resize(dims: <a href="os.term.html#Size">term.Size</a>) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
+<p>Sets the terminal&#39;s size; the child is told by SIGWINCH.</p>
+</div>
+<h4 id="Session.match_size"><a href="#Session.match_size">fn (Session) match_size</a></h4>
+<div class="method">
+<pre>pub fn (s: <a href="#Session">Session</a>) match_size(tty: <a href="os.html#File">os.File</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="os.term.html#Size">term.Size</a>, <a href="io.html#Error">io.Error</a>]</pre>
+<p>Gives the child&#39;s terminal the size of the one tty is.</p>
+</div>
+<h4 id="Session.set_stop"><a href="#Session.set_stop">fn (Session) set_stop</a></h4>
+<div class="method">
+<pre>pub fn (s: mut <a href="#Session">Session</a>) set_stop(stop: chan ())</pre>
+<p>From now on a read or a write that would wait fails with
+io.Error.Cancelled once stop receives or closes.</p>
+</div>
+<h4 id="Session.hangup"><a href="#Session.hangup">fn (Session) hangup</a></h4>
+<div class="method">
+<pre>pub fn (s: <a href="#Session">Session</a>) hangup() -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
+<p>Hangs up on the child (SIGHUP), as closing a terminal&#39;s window
+does.</p>
+</div>
+<h4 id="Session.kill"><a href="#Session.kill">fn (Session) kill</a></h4>
+<div class="method">
+<pre>pub fn (s: <a href="#Session">Session</a>) kill() -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
+<p>Kills the child (SIGKILL).</p>
+</div>
+<h4 id="Session.wait"><a href="#Session.wait">fn (Session) wait</a></h4>
+<div class="method">
+<pre>pub fn (s: mut <a href="#Session">Session</a>) wait() -&gt; <a href="prelude.html#Result">Result</a>[int, <a href="io.html#Error">io.Error</a>]</pre>
+<p>Waits for the child to exit and returns its status: its exit code,
+or 128 plus the signal that ended it. The task parks meanwhile.
+Read the output to its end first: a child that still has output to
+write may wait for it to be read.</p>
+</div>
+<h4 id="Session.slave_name"><a href="#Session.slave_name">fn (Session) slave_name</a></h4>
+<div class="method">
+<pre>pub fn (s: <a href="#Session">Session</a>) slave_name() -&gt; string</pre>
+<p>The path of the terminal the child is on.</p>
+</div>
+<h4 id="Session.size"><a href="#Session.size">fn (Session) size</a></h4>
+<div class="method">
+<pre>pub fn (s: <a href="#Session">Session</a>) size() -&gt; <a href="prelude.html#Result">Result</a>[<a href="os.term.html#Size">term.Size</a>, <a href="io.html#Error">io.Error</a>]</pre>
+<p>The size of the terminal the child is on.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

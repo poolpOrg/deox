@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>crypto/aes · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../playground.html">Playground</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package aes</h1>
+<p><code>import &quot;crypto/aes&quot;</code></p>
+<p>AES (FIPS 197) with keys of 128, 192 and 256 bits, in constant
+time, and the two unauthenticated modes that existing formats still
+ask for: CTR and CBC.</p>
+<p>Most programs do not want this package. A block cipher and a mode
+keep data secret and do nothing to keep it intact, and data that is
+encrypted but not authenticated can be changed by whoever carries
+it. To encrypt messages or files, use an AEAD: <code>aesgcm</code> when the
+format says AES-GCM, <code>chacha20poly1305</code> otherwise. This package is
+what <code>aesgcm</code> is built from, and is here to read and write the
+formats that are specified over AES itself.</p>
+<pre><code>let c = aes.new(key)?                      // 16, 24 or 32 bytes
+let ct = c.ctr(iv, plaintext)?             // and back with the same call
+let ct = c.cbc_encrypt(iv, plaintext)?     // PKCS#7 padding
+let pt = c.cbc_decrypt(iv, ct)?
+let b = c.encrypt_block(block)?            // one block of 16 bytes</code></pre>
+<p>CTR turns the cipher into a keystream: the 16-byte <code>iv</code> is the first
+counter block, a big-endian number that is incremented for each
+block of 16 bytes, as NIST SP 800-38A and OpenSSL&#39;s aes-*-ctr have
+it. It is unauthenticated, and a counter block must never be used
+twice under one key: two messages whose counters overlap are XORed
+with the same keystream, which gives away the XOR of the
+plaintexts.</p>
+<p>CBC with PKCS#7 padding is here to read existing formats only. It is
+unauthenticated, and it is prone to the padding oracle: a party that
+decrypts ciphertexts it was handed and lets the sender see whether
+the padding was right, by an error or by its timing, decrypts for
+the sender. Never report that outcome to whoever supplied the
+ciphertext, and authenticate the ciphertext before decrypting where
+the format allows. An IV must be unpredictable and used once. Every
+way the padding can be wrong is the one error <code>Padding</code>.</p>
+<p>There is no ECB mode: encrypting data block by block shows which
+blocks are equal. <code>encrypt_block</code> and <code>decrypt_block</code> are the cipher
+on one block, for constructions that are built from it.</p>
+<p>What is promised about timing: the cipher is bitsliced. The state
+of four blocks is held as eight 64-bit words, one per bit position,
+and the S-box is a fixed circuit of XOR and AND over those words,
+so there is no table indexed by a secret and no branch on one, in
+the key schedule, in encryption and in decryption alike; the classic
+table implementation, which leaks the key through the cache, is not
+used. Control flow and memory access depend on the lengths of the
+key and the data and on nothing else. The removal of CBC padding
+checks every padding byte in the same time whatever is wrong, but
+its outcome, and the length of the plaintext, are visible. What is
+not promised: the key, the round keys and the plaintext are not
+wiped from memory, and nothing is done against an attacker who
+measures power or can induce faults. Being portable and constant
+time costs speed: this runs at tens of megabytes a second where a
+processor&#39;s AES instructions reach gigabytes, and CBC encryption,
+which cannot use the four blocks at once, is slower still.</p>
+<p>The design is that of BearSSL&#39;s aes_ct64 by Thomas Pornin, and the
+S-box circuit is Boyar and Peralta&#39;s.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#block_size"><code>pub let block_size: size = 16</code></a></li>
+<li><a href="#new"><code>pub fn new(key: string) -&gt; Result[Cipher, Error]</code></a></li>
+<li><a href="#ctr"><code>pub fn ctr(key: string, iv: string, data: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#cbc_encrypt"><code>pub fn cbc_encrypt(key: string, iv: string, plaintext: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#cbc_decrypt"><code>pub fn cbc_decrypt(key: string, iv: string, ciphertext: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#Error"><code>pub enum Error { ... }</code></a>
+<ul>
+<li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
+</ul>
+</li>
+<li><a href="#Cipher"><code>pub struct Cipher { ... }</code></a>
+<ul>
+<li><a href="#Cipher.encrypt_block"><code>pub fn (c: Cipher) encrypt_block(block: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#Cipher.decrypt_block"><code>pub fn (c: Cipher) decrypt_block(block: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#Cipher.ctr"><code>pub fn (c: Cipher) ctr(iv: string, data: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#Cipher.cbc_encrypt"><code>pub fn (c: Cipher) cbc_encrypt(iv: string, plaintext: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#Cipher.cbc_decrypt"><code>pub fn (c: Cipher) cbc_decrypt(iv: string, ciphertext: string) -&gt; Result[string, Error]</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Constants</h2>
+<h3 id="block_size"><a href="#block_size">let block_size</a></h3>
+<pre>pub let block_size: size = 16</pre>
+<p>The size of a block in bytes, which is also the size of an IV.</p>
+<h2>Functions</h2>
+<h3 id="new"><a href="#new">fn new</a></h3>
+<pre>pub fn new(key: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Cipher">Cipher</a>, <a href="#Error">Error</a>]</pre>
+<p>The cipher under a key of 16, 24 or 32 bytes, for AES-128, AES-192
+or AES-256.</p>
+<h3 id="ctr"><a href="#ctr">fn ctr</a></h3>
+<pre>pub fn ctr(key: string, iv: string, data: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p><code>ctr</code> under a key of 16, 24 or 32 bytes, for a single call.</p>
+<h3 id="cbc_encrypt"><a href="#cbc_encrypt">fn cbc_encrypt</a></h3>
+<pre>pub fn cbc_encrypt(key: string, iv: string, plaintext: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p><code>cbc_encrypt</code> under a key of 16, 24 or 32 bytes, for a single call.</p>
+<h3 id="cbc_decrypt"><a href="#cbc_decrypt">fn cbc_decrypt</a></h3>
+<pre>pub fn cbc_decrypt(key: string, iv: string, ciphertext: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p><code>cbc_decrypt</code> under a key of 16, 24 or 32 bytes, for a single call.</p>
+<h2>Types</h2>
+<h3 id="Error"><a href="#Error">enum Error</a></h3>
+<pre>pub enum Error {
+    /// The key is not 16, 24 or 32 bytes long; `got` is its length.
+    KeyLength(got: size)
+    /// The IV or the counter block is not 16 bytes long; `got` is its
+    /// length.
+    IvLength(got: size)
+    /// The input is not one block, or for CBC decryption not a whole
+    /// number of blocks and at least one; `got` is its length.
+    BlockLength(got: size)
+    /// The plaintext that CBC decryption found does not end in PKCS#7
+    /// padding: the key, the IV or the ciphertext is wrong. Which byte
+    /// was wrong is deliberately not said.
+    Padding
+}</pre>
+<p>What can be wrong with a call.</p>
+<h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
+<p>The error as one line.</p>
+</div>
+<h3 id="Cipher"><a href="#Cipher">struct Cipher</a></h3>
+<pre>pub struct Cipher {
+    // private fields omitted
+}</pre>
+<p>AES under one key, ready to encrypt and decrypt: what <code>new</code>
+returns. Making one runs the key schedule, so a program that
+handles many messages under a key keeps it.</p>
+<h4 id="Cipher.encrypt_block"><a href="#Cipher.encrypt_block">fn (Cipher) encrypt_block</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Cipher">Cipher</a>) encrypt_block(block: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>One block of 16 bytes, encrypted. This is the bare cipher, for
+constructions built from it; it is not a way to encrypt data, for
+which see the overview.</p>
+</div>
+<h4 id="Cipher.decrypt_block"><a href="#Cipher.decrypt_block">fn (Cipher) decrypt_block</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Cipher">Cipher</a>) decrypt_block(block: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>One block of 16 bytes, decrypted: the inverse of <code>encrypt_block</code>.</p>
+</div>
+<h4 id="Cipher.ctr"><a href="#Cipher.ctr">fn (Cipher) ctr</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Cipher">Cipher</a>) ctr(iv: string, data: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>CTR mode: data XORed with the keystream that starts at the counter
+block <code>iv</code>, 16 bytes read as a big-endian number that goes up by
+one for each block and wraps to zero after the last value. The
+result is as long as data, and the same call decrypts.</p>
+<p>Unauthenticated: use <code>aesgcm</code> unless a format asks for this. No
+counter block may be used twice under one key, so a message of n
+blocks uses up the n values from <code>iv</code> on.</p>
+</div>
+<h4 id="Cipher.cbc_encrypt"><a href="#Cipher.cbc_encrypt">fn (Cipher) cbc_encrypt</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Cipher">Cipher</a>) cbc_encrypt(iv: string, plaintext: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>CBC mode: plaintext padded as PKCS#7 has it, to a whole number of
+blocks with one to sixteen bytes that each hold their count, and
+encrypted under a 16-byte IV. The result is longer than the
+plaintext by the padding and does not include the IV.</p>
+<p>For existing formats only: CBC is unauthenticated and prone to the
+padding oracle that the overview describes. The IV must be
+unpredictable and used once.</p>
+</div>
+<h4 id="Cipher.cbc_decrypt"><a href="#Cipher.cbc_decrypt">fn (Cipher) cbc_decrypt</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Cipher">Cipher</a>) cbc_decrypt(iv: string, ciphertext: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>The inverse of <code>cbc_encrypt</code>: the plaintext of a ciphertext under a
+16-byte IV, with its padding removed. A ciphertext that is empty or
+not a whole number of blocks is <code>BlockLength</code>; any padding that is
+not right is <code>Padding</code>, which is also what a wrong key or a
+modified ciphertext usually shows as, though not always: CBC does
+not authenticate, and a modified ciphertext can decrypt to a wrong
+plaintext without an error.</p>
+<p>Do not let whoever supplied the ciphertext learn whether the result
+was <code>Padding</code>: see the overview.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

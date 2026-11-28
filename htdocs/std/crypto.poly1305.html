@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>crypto/poly1305 · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../playground.html">Playground</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package poly1305</h1>
+<p><code>import &quot;crypto/poly1305&quot;</code></p>
+<p>Poly1305 (RFC 8439 §2.5): a message authentication code with a
+16-byte tag under a 32-byte key that is used for one message only.</p>
+<p>Most programs do not want this package. Poly1305 is a one-time
+authenticator: a key that authenticates two different messages
+gives away enough to forge tags for any message. A protocol
+therefore derives a fresh key for every message, which is what
+<code>chacha20poly1305</code> does, and that package is the one to use to
+encrypt and authenticate data. For a MAC under a long-lived key, use
+<code>hmac</code>, or the keyed mode of <code>blake3</code>. This package is here for the
+constructions that are specified over Poly1305 itself.</p>
+<pre><code>let tag = poly1305.sum(key, msg)?
+if poly1305.verify(key, msg, given)? { ... }
+
+mut m = poly1305.new(key)?
+m.update(head)
+m.update(tail)
+let tag = m.sum()</code></pre>
+<p>The first half of the key is the point r the message is evaluated at,
+as a polynomial modulo 2^130 - 5, and the second half is added to the
+result. The arithmetic is on three limbs of 44, 44 and 42 bits with
+128-bit products, and it is written to take the same time whatever
+the key and the message hold: there is no branch on and no table
+indexed by anything derived from them, every operation on them is a
+wrapping addition, a multiplication, a shift by a constant or a mask,
+and the last reduction picks its result with a mask rather than a
+comparison. That holds as far as the processor multiplies in constant
+time, which the common 64-bit ones do. Tags are compared by <code>verify</code>
+in time that does not depend on where they differ. The key and the
+state are not wiped from memory.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#key_size"><code>pub let key_size: size = 32</code></a></li>
+<li><a href="#tag_size"><code>pub let tag_size: size = 16</code></a></li>
+<li><a href="#new"><code>pub fn new(key: string) -&gt; Result[Mac, Error]</code></a></li>
+<li><a href="#sum"><code>pub fn sum(key: string, msg: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#verify"><code>pub fn verify(key: string, msg: string, tag: string) -&gt; Result[bool, Error]</code></a></li>
+<li><a href="#Error"><code>pub enum Error { ... }</code></a>
+<ul>
+<li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
+</ul>
+</li>
+<li><a href="#Mac"><code>pub struct Mac { ... }</code></a>
+<ul>
+<li><a href="#Mac.update"><code>pub fn (m: mut Mac) update(data: string)</code></a></li>
+<li><a href="#Mac.write"><code>pub fn (m: mut Mac) write(data: string) -&gt; Result[(), io.Error]</code></a></li>
+<li><a href="#Mac.sum"><code>pub fn (m: Mac) sum() -&gt; string</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Constants</h2>
+<h3 id="key_size"><a href="#key_size">let key_size</a></h3>
+<pre>pub let key_size: size = 32</pre>
+<p>The size of a key in bytes.</p>
+<h3 id="tag_size"><a href="#tag_size">let tag_size</a></h3>
+<pre>pub let tag_size: size = 16</pre>
+<p>The size of a tag in bytes.</p>
+<h2>Functions</h2>
+<h3 id="new"><a href="#new">fn new</a></h3>
+<pre>pub fn new(key: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Mac">Mac</a>, <a href="#Error">Error</a>]</pre>
+<p>A fresh authenticator under a 32-byte key. The key must be used for
+one message only.</p>
+<h3 id="sum"><a href="#sum">fn sum</a></h3>
+<pre>pub fn sum(key: string, msg: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>The tag of msg under a 32-byte key, as 16 raw bytes. The key must
+be used for this one message only.</p>
+<h3 id="verify"><a href="#verify">fn verify</a></h3>
+<pre>pub fn verify(key: string, msg: string, tag: string) -&gt; <a href="prelude.html#Result">Result</a>[bool, <a href="#Error">Error</a>]</pre>
+<p>Whether tag is the tag of msg under key. The comparison takes the
+same time wherever the tags differ; a tag of the wrong length is
+not the tag.</p>
+<h2>Types</h2>
+<h3 id="Error"><a href="#Error">enum Error</a></h3>
+<pre>pub enum Error {
+    /// The key is not 32 bytes long; `got` is its length.
+    KeyLength(got: size)
+}</pre>
+<p>What can be wrong with a key.</p>
+<h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
+<p>The error as one line.</p>
+</div>
+<h3 id="Mac"><a href="#Mac">struct Mac</a></h3>
+<pre>pub struct Mac {
+    // private fields omitted
+}</pre>
+<p>A tag in progress, for a message that arrives in pieces. It is also
+an io.Writer.</p>
+<h4 id="Mac.update"><a href="#Mac.update">fn (Mac) update</a></h4>
+<div class="method">
+<pre>pub fn (m: mut <a href="#Mac">Mac</a>) update(data: string)</pre>
+<p>Feeds data to the authenticator.</p>
+</div>
+<h4 id="Mac.write"><a href="#Mac.write">fn (Mac) write</a></h4>
+<div class="method">
+<pre>pub fn (m: mut <a href="#Mac">Mac</a>) write(data: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
+<p>update, as the io.Writer interface spells it.</p>
+</div>
+<h4 id="Mac.sum"><a href="#Mac.sum">fn (Mac) sum</a></h4>
+<div class="method">
+<pre>pub fn (m: <a href="#Mac">Mac</a>) sum() -&gt; string</pre>
+<p>The tag of everything fed so far, as 16 raw bytes. The
+authenticator is unchanged, but a key authenticates one message:
+the tags of two different messages under one key give the key away.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

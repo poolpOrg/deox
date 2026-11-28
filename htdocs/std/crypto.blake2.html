@@ -1,0 +1,399 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>crypto/blake2 · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../playground.html">Playground</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package blake2</h1>
+<p><code>import &quot;crypto/blake2&quot;</code></p>
+<p>BLAKE2 (RFC 7693): the hashes BLAKE2b, with a digest of up to 64
+bytes, and BLAKE2s, of up to 32, each with a keyed mode, a salt and
+a personalisation. A one-shot sum, and streaming hashers that are
+also io.Writers.</p>
+<pre><code>blake2.hex_sum_b(&#34;abc&#34;)                      // BLAKE2b-512
+blake2.sum_b256(data)                        // BLAKE2b with 32 bytes of digest
+blake2.sum_s(data)                           // BLAKE2s-256
+
+mut h = blake2.new_b(48)?                    // any length from 1 to 64
+h.update(chunk)
+let digest = h.sum()
+
+let tag = blake2.keyed_b(key, msg, 32)?      // a MAC
+
+mut p = blake2.params(32)
+p.person = &#34;my app v1&#34;
+mut h = blake2.new_b_with(p)?</code></pre>
+<p>BLAKE2b is the one for 64-bit machines and BLAKE2s the one for small
+ones; they are different functions, not two lengths of one. The
+digest length is part of what is hashed: a 32-byte BLAKE2b digest is
+not the first half of the 64-byte one, and is as strong as a 32-byte
+digest can be.</p>
+<p>The keyed mode is a MAC under a secret key of up to 64 bytes (32 for
+BLAKE2s): it replaces HMAC and costs one pass. Compare tags with
+<code>hmac.equal</code> or <code>subtle.equal</code>, never with <code>==</code>. A salt (16 bytes,
+8 for BLAKE2s) randomises the hash and a personalisation of the
+same size gives each use in an application a function of its own;
+a shorter one is padded with zeros, as Python&#39;s hashlib does.</p>
+<p><code>hash_b512</code>, <code>hash_b384</code>, <code>hash_b256</code>, <code>hash_s256</code> and <code>hash_s224</code>
+describe the usual sizes to the packages that work over any hash:
+<code>hmac.sum(blake2.hash_b512, key, msg)</code>, <code>hkdf</code>, <code>pbkdf2</code>.</p>
+<p>It is not a password hash: it is fast on purpose, and a stored
+password goes through <code>password</code>, whose Argon2 is built on BLAKE2b.
+The extendable-output variant BLAKE2X is not here; for an output of
+any length use <code>sha3</code>&#39;s SHAKE or <code>blake3</code>.</p>
+<p>This is portable scalar code with the rounds written out and the
+state held in locals; the libraries that use SIMD are faster. Its
+control flow and memory access depend on the lengths of the input
+and of the key and never on their bytes: the function is additions,
+rotations and xors of words, with no table indexed by data and no
+branch on data. The one-shot keyed functions wipe their hasher,
+which holds the key, before they return; a hasher a program keeps
+is its own to erase, with <code>subtle.wipe(&amp;h)</code>, and the key string
+itself is never wiped.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#block_size_b"><code>pub let block_size_b: size = 128</code></a></li>
+<li><a href="#digest_size_b"><code>pub let digest_size_b: size = 64</code></a></li>
+<li><a href="#key_size_b"><code>pub let key_size_b: size = 64</code></a></li>
+<li><a href="#salt_size_b"><code>pub let salt_size_b: size = 16</code></a></li>
+<li><a href="#block_size_s"><code>pub let block_size_s: size = 64</code></a></li>
+<li><a href="#digest_size_s"><code>pub let digest_size_s: size = 32</code></a></li>
+<li><a href="#key_size_s"><code>pub let key_size_s: size = 32</code></a></li>
+<li><a href="#salt_size_s"><code>pub let salt_size_s: size = 8</code></a></li>
+<li><a href="#hash_b512"><code>pub let hash_b512: Blake2b = start_b(64, &#34;&#34;, &#34;&#34;, &#34;&#34;)</code></a></li>
+<li><a href="#hash_b384"><code>pub let hash_b384: Blake2b = start_b(48, &#34;&#34;, &#34;&#34;, &#34;&#34;)</code></a></li>
+<li><a href="#hash_b256"><code>pub let hash_b256: Blake2b = start_b(32, &#34;&#34;, &#34;&#34;, &#34;&#34;)</code></a></li>
+<li><a href="#hash_s256"><code>pub let hash_s256: Blake2s = start_s(32, &#34;&#34;, &#34;&#34;, &#34;&#34;)</code></a></li>
+<li><a href="#hash_s224"><code>pub let hash_s224: Blake2s = start_s(28, &#34;&#34;, &#34;&#34;, &#34;&#34;)</code></a></li>
+<li><a href="#params"><code>pub fn params(n: size) -&gt; Params</code></a></li>
+<li><a href="#new_b"><code>pub fn new_b(n: size) -&gt; Result[Blake2b, Error]</code></a></li>
+<li><a href="#new_b_keyed"><code>pub fn new_b_keyed(key: string, n: size) -&gt; Result[Blake2b, Error]</code></a></li>
+<li><a href="#new_b_with"><code>pub fn new_b_with(p: Params) -&gt; Result[Blake2b, Error]</code></a></li>
+<li><a href="#sum_b"><code>pub fn sum_b(data: string) -&gt; string</code></a></li>
+<li><a href="#hex_sum_b"><code>pub fn hex_sum_b(data: string) -&gt; string</code></a></li>
+<li><a href="#sum_b256"><code>pub fn sum_b256(data: string) -&gt; string</code></a></li>
+<li><a href="#hex_sum_b256"><code>pub fn hex_sum_b256(data: string) -&gt; string</code></a></li>
+<li><a href="#sum_b_len"><code>pub fn sum_b_len(data: string, n: size) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#keyed_b"><code>pub fn keyed_b(key: string, data: string, n: size) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#new_s"><code>pub fn new_s(n: size) -&gt; Result[Blake2s, Error]</code></a></li>
+<li><a href="#new_s_keyed"><code>pub fn new_s_keyed(key: string, n: size) -&gt; Result[Blake2s, Error]</code></a></li>
+<li><a href="#new_s_with"><code>pub fn new_s_with(p: Params) -&gt; Result[Blake2s, Error]</code></a></li>
+<li><a href="#sum_s"><code>pub fn sum_s(data: string) -&gt; string</code></a></li>
+<li><a href="#hex_sum_s"><code>pub fn hex_sum_s(data: string) -&gt; string</code></a></li>
+<li><a href="#sum_s_len"><code>pub fn sum_s_len(data: string, n: size) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#keyed_s"><code>pub fn keyed_s(key: string, data: string, n: size) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#Error"><code>pub enum Error { ... }</code></a>
+<ul>
+<li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
+</ul>
+</li>
+<li><a href="#Params"><code>pub struct Params { ... }</code></a></li>
+<li><a href="#Blake2b"><code>pub struct Blake2b { ... }</code></a>
+<ul>
+<li><a href="#Blake2b.update"><code>pub fn (h: mut Blake2b) update(data: string)</code></a></li>
+<li><a href="#Blake2b.update_bytes"><code>pub fn (h: mut Blake2b) update_bytes(data: []u8)</code></a></li>
+<li><a href="#Blake2b.write"><code>pub fn (h: mut Blake2b) write(data: string) -&gt; Result[(), io.Error]</code></a></li>
+<li><a href="#Blake2b.sum"><code>pub fn (h: Blake2b) sum() -&gt; string</code></a></li>
+<li><a href="#Blake2b.sum_into"><code>pub fn (h: Blake2b) sum_into(out: mut [64]u8)</code></a></li>
+<li><a href="#Blake2b.hex_sum"><code>pub fn (h: Blake2b) hex_sum() -&gt; string</code></a></li>
+<li><a href="#Blake2b.block_size"><code>pub fn (h: Blake2b) block_size() -&gt; size</code></a></li>
+<li><a href="#Blake2b.digest_size"><code>pub fn (h: Blake2b) digest_size() -&gt; size</code></a></li>
+</ul>
+</li>
+<li><a href="#Blake2s"><code>pub struct Blake2s { ... }</code></a>
+<ul>
+<li><a href="#Blake2s.update"><code>pub fn (h: mut Blake2s) update(data: string)</code></a></li>
+<li><a href="#Blake2s.update_bytes"><code>pub fn (h: mut Blake2s) update_bytes(data: []u8)</code></a></li>
+<li><a href="#Blake2s.write"><code>pub fn (h: mut Blake2s) write(data: string) -&gt; Result[(), io.Error]</code></a></li>
+<li><a href="#Blake2s.sum"><code>pub fn (h: Blake2s) sum() -&gt; string</code></a></li>
+<li><a href="#Blake2s.sum_into"><code>pub fn (h: Blake2s) sum_into(out: mut [64]u8)</code></a></li>
+<li><a href="#Blake2s.hex_sum"><code>pub fn (h: Blake2s) hex_sum() -&gt; string</code></a></li>
+<li><a href="#Blake2s.block_size"><code>pub fn (h: Blake2s) block_size() -&gt; size</code></a></li>
+<li><a href="#Blake2s.digest_size"><code>pub fn (h: Blake2s) digest_size() -&gt; size</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Constants</h2>
+<h3 id="block_size_b"><a href="#block_size_b">let block_size_b</a></h3>
+<pre>pub let block_size_b: size = 128</pre>
+<p>The size in bytes of the blocks BLAKE2b works on.</p>
+<h3 id="digest_size_b"><a href="#digest_size_b">let digest_size_b</a></h3>
+<pre>pub let digest_size_b: size = 64</pre>
+<p>The longest digest of BLAKE2b in bytes, and the size of <code>sum_b</code>&#39;s.</p>
+<h3 id="key_size_b"><a href="#key_size_b">let key_size_b</a></h3>
+<pre>pub let key_size_b: size = 64</pre>
+<p>The longest key of BLAKE2b in bytes.</p>
+<h3 id="salt_size_b"><a href="#salt_size_b">let salt_size_b</a></h3>
+<pre>pub let salt_size_b: size = 16</pre>
+<p>The longest salt, and the longest personalisation, of BLAKE2b.</p>
+<h3 id="block_size_s"><a href="#block_size_s">let block_size_s</a></h3>
+<pre>pub let block_size_s: size = 64</pre>
+<p>The size in bytes of the blocks BLAKE2s works on.</p>
+<h3 id="digest_size_s"><a href="#digest_size_s">let digest_size_s</a></h3>
+<pre>pub let digest_size_s: size = 32</pre>
+<p>The longest digest of BLAKE2s in bytes, and the size of <code>sum_s</code>&#39;s.</p>
+<h3 id="key_size_s"><a href="#key_size_s">let key_size_s</a></h3>
+<pre>pub let key_size_s: size = 32</pre>
+<p>The longest key of BLAKE2s in bytes.</p>
+<h3 id="salt_size_s"><a href="#salt_size_s">let salt_size_s</a></h3>
+<pre>pub let salt_size_s: size = 8</pre>
+<p>The longest salt, and the longest personalisation, of BLAKE2s.</p>
+<h3 id="hash_b512"><a href="#hash_b512">let hash_b512</a></h3>
+<pre>pub let hash_b512: <a href="#Blake2b">Blake2b</a> = start_b(64, &#34;&#34;, &#34;&#34;, &#34;&#34;)</pre>
+<p>BLAKE2b-512 as a value, for the functions that take any hash:
+<code>hmac.sum(blake2.hash_b512, key, msg)</code>. It is a fresh hasher, which
+they copy and never change.</p>
+<h3 id="hash_b384"><a href="#hash_b384">let hash_b384</a></h3>
+<pre>pub let hash_b384: <a href="#Blake2b">Blake2b</a> = start_b(48, &#34;&#34;, &#34;&#34;, &#34;&#34;)</pre>
+<p>BLAKE2b with a digest of 48 bytes as a value, for the functions
+that take any hash.</p>
+<h3 id="hash_b256"><a href="#hash_b256">let hash_b256</a></h3>
+<pre>pub let hash_b256: <a href="#Blake2b">Blake2b</a> = start_b(32, &#34;&#34;, &#34;&#34;, &#34;&#34;)</pre>
+<p>BLAKE2b with a digest of 32 bytes as a value, for the functions
+that take any hash.</p>
+<h3 id="hash_s256"><a href="#hash_s256">let hash_s256</a></h3>
+<pre>pub let hash_s256: <a href="#Blake2s">Blake2s</a> = start_s(32, &#34;&#34;, &#34;&#34;, &#34;&#34;)</pre>
+<p>BLAKE2s-256 as a value, for the functions that take any hash.</p>
+<h3 id="hash_s224"><a href="#hash_s224">let hash_s224</a></h3>
+<pre>pub let hash_s224: <a href="#Blake2s">Blake2s</a> = start_s(28, &#34;&#34;, &#34;&#34;, &#34;&#34;)</pre>
+<p>BLAKE2s with a digest of 28 bytes as a value, for the functions
+that take any hash.</p>
+<h2>Functions</h2>
+<h3 id="params"><a href="#params">fn params</a></h3>
+<pre>pub fn params(n: size) -&gt; <a href="#Params">Params</a></pre>
+<p>The parameters of a plain hash with a digest of n bytes: no key, no
+salt and no personalisation.</p>
+<h3 id="new_b"><a href="#new_b">fn new_b</a></h3>
+<pre>pub fn new_b(n: size) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Blake2b">Blake2b</a>, <a href="#Error">Error</a>]</pre>
+<p>A fresh BLAKE2b hasher with a digest of n bytes, 1 to 64.</p>
+<h3 id="new_b_keyed"><a href="#new_b_keyed">fn new_b_keyed</a></h3>
+<pre>pub fn new_b_keyed(key: string, n: size) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Blake2b">Blake2b</a>, <a href="#Error">Error</a>]</pre>
+<p>A fresh BLAKE2b hasher in the keyed mode, a MAC with a tag of n
+bytes under a key of 1 to 64 bytes. An empty key gives the plain
+hash.</p>
+<h3 id="new_b_with"><a href="#new_b_with">fn new_b_with</a></h3>
+<pre>pub fn new_b_with(p: <a href="#Params">Params</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Blake2b">Blake2b</a>, <a href="#Error">Error</a>]</pre>
+<p>A fresh BLAKE2b hasher from all of its parameters; one out of
+range is an error.</p>
+<h3 id="sum_b"><a href="#sum_b">fn sum_b</a></h3>
+<pre>pub fn sum_b(data: string) -&gt; string</pre>
+<p>The BLAKE2b-512 digest of data, as 64 raw bytes.</p>
+<h3 id="hex_sum_b"><a href="#hex_sum_b">fn hex_sum_b</a></h3>
+<pre>pub fn hex_sum_b(data: string) -&gt; string</pre>
+<p>The BLAKE2b-512 digest of data in lowercase hex.</p>
+<h3 id="sum_b256"><a href="#sum_b256">fn sum_b256</a></h3>
+<pre>pub fn sum_b256(data: string) -&gt; string</pre>
+<p>The BLAKE2b digest of data with a length of 32 bytes: BLAKE2b-256,
+which is not the first half of <code>sum_b</code>.</p>
+<h3 id="hex_sum_b256"><a href="#hex_sum_b256">fn hex_sum_b256</a></h3>
+<pre>pub fn hex_sum_b256(data: string) -&gt; string</pre>
+<p>sum_b256 in lowercase hex.</p>
+<h3 id="sum_b_len"><a href="#sum_b_len">fn sum_b_len</a></h3>
+<pre>pub fn sum_b_len(data: string, n: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>The BLAKE2b digest of data with a length of n bytes, 1 to 64.</p>
+<h3 id="keyed_b"><a href="#keyed_b">fn keyed_b</a></h3>
+<pre>pub fn keyed_b(key: string, data: string, n: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>The keyed BLAKE2b hash of data under key, as n raw bytes: a MAC.
+The key is 1 to 64 bytes, n is 1 to 64. Compare tags with
+<code>subtle.equal</code>. The hasher, which holds the key, is wiped before
+the function returns.</p>
+<h3 id="new_s"><a href="#new_s">fn new_s</a></h3>
+<pre>pub fn new_s(n: size) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Blake2s">Blake2s</a>, <a href="#Error">Error</a>]</pre>
+<p>A fresh BLAKE2s hasher with a digest of n bytes, 1 to 32.</p>
+<h3 id="new_s_keyed"><a href="#new_s_keyed">fn new_s_keyed</a></h3>
+<pre>pub fn new_s_keyed(key: string, n: size) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Blake2s">Blake2s</a>, <a href="#Error">Error</a>]</pre>
+<p>A fresh BLAKE2s hasher in the keyed mode, a MAC with a tag of n
+bytes under a key of 1 to 32 bytes. An empty key gives the plain
+hash.</p>
+<h3 id="new_s_with"><a href="#new_s_with">fn new_s_with</a></h3>
+<pre>pub fn new_s_with(p: <a href="#Params">Params</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Blake2s">Blake2s</a>, <a href="#Error">Error</a>]</pre>
+<p>A fresh BLAKE2s hasher from all of its parameters; one out of
+range is an error.</p>
+<h3 id="sum_s"><a href="#sum_s">fn sum_s</a></h3>
+<pre>pub fn sum_s(data: string) -&gt; string</pre>
+<p>The BLAKE2s-256 digest of data, as 32 raw bytes.</p>
+<h3 id="hex_sum_s"><a href="#hex_sum_s">fn hex_sum_s</a></h3>
+<pre>pub fn hex_sum_s(data: string) -&gt; string</pre>
+<p>The BLAKE2s-256 digest of data in lowercase hex.</p>
+<h3 id="sum_s_len"><a href="#sum_s_len">fn sum_s_len</a></h3>
+<pre>pub fn sum_s_len(data: string, n: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>The BLAKE2s digest of data with a length of n bytes, 1 to 32.</p>
+<h3 id="keyed_s"><a href="#keyed_s">fn keyed_s</a></h3>
+<pre>pub fn keyed_s(key: string, data: string, n: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>The keyed BLAKE2s hash of data under key, as n raw bytes: a MAC.
+The key is 1 to 32 bytes, n is 1 to 32. The hasher, which holds the
+key, is wiped before the function returns.</p>
+<h2>Types</h2>
+<h3 id="Error"><a href="#Error">enum Error</a></h3>
+<pre>pub enum Error {
+    /// A digest of `got` bytes, where the function gives 1 to `max`.
+    DigestSize(got: size, max: size)
+    /// A key of `got` bytes, where the function takes at most `max`.
+    KeyLength(got: size, max: size)
+    /// A salt of `got` bytes, where the function takes at most `max`.
+    SaltLength(got: size, max: size)
+    /// A personalisation of `got` bytes, where the function takes at
+    /// most `max`.
+    PersonLength(got: size, max: size)
+}</pre>
+<p>What can be wrong with the parameters of a hash.</p>
+<h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
+<p>The error as one line.</p>
+</div>
+<h3 id="Params"><a href="#Params">struct Params</a></h3>
+<pre>pub struct Params {
+    /// The length of the digest in bytes: 1 to 64 for BLAKE2b, 1 to 32
+    /// for BLAKE2s.
+    pub size: size
+    /// The key of the keyed mode, a MAC; empty for a plain hash.
+    pub key: string
+    /// A salt of up to 16 bytes (8 for BLAKE2s), padded with zeros;
+    /// empty for none.
+    pub salt: string
+    /// A personalisation of up to 16 bytes (8 for BLAKE2s), padded with
+    /// zeros; empty for none.
+    pub person: string
+}</pre>
+<p>Everything a BLAKE2 hash can be given besides its input. <code>params(n)</code>
+makes one for a plain hash of n bytes; set the fields that are
+wanted and pass it to <code>new_b_with</code> or <code>new_s_with</code>.</p>
+<h3 id="Blake2b"><a href="#Blake2b">struct Blake2b</a></h3>
+<pre>pub struct Blake2b {
+    // private fields omitted
+}</pre>
+<p>A BLAKE2b hash in progress. It holds no pointers: a copy is an
+independent hash from the same point. One made with a key holds
+the key.</p>
+<h4 id="Blake2b.update"><a href="#Blake2b.update">fn (Blake2b) update</a></h4>
+<div class="method">
+<pre>pub fn (h: mut <a href="#Blake2b">Blake2b</a>) update(data: string)</pre>
+<p>Feeds data to the hash.</p>
+</div>
+<h4 id="Blake2b.update_bytes"><a href="#Blake2b.update_bytes">fn (Blake2b) update_bytes</a></h4>
+<div class="method">
+<pre>pub fn (h: mut <a href="#Blake2b">Blake2b</a>) update_bytes(data: []u8)</pre>
+<p>Feeds the bytes of an array or of a slice to the hash, as update
+feeds those of a string.</p>
+</div>
+<h4 id="Blake2b.write"><a href="#Blake2b.write">fn (Blake2b) write</a></h4>
+<div class="method">
+<pre>pub fn (h: mut <a href="#Blake2b">Blake2b</a>) write(data: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
+<p>update, as the io.Writer interface spells it.</p>
+</div>
+<h4 id="Blake2b.sum"><a href="#Blake2b.sum">fn (Blake2b) sum</a></h4>
+<div class="method">
+<pre>pub fn (h: <a href="#Blake2b">Blake2b</a>) sum() -&gt; string</pre>
+<p>The digest of everything fed so far, as raw bytes of the length the
+hasher was made with. The hasher is unchanged and can take more.</p>
+</div>
+<h4 id="Blake2b.sum_into"><a href="#Blake2b.sum_into">fn (Blake2b) sum_into</a></h4>
+<div class="method">
+<pre>pub fn (h: <a href="#Blake2b">Blake2b</a>) sum_into(out: mut [64]u8)</pre>
+<p>Writes the digest of everything fed so far to the front of out and
+leaves the rest of out as it was, allocating nothing. The hasher is
+unchanged.</p>
+</div>
+<h4 id="Blake2b.hex_sum"><a href="#Blake2b.hex_sum">fn (Blake2b) hex_sum</a></h4>
+<div class="method">
+<pre>pub fn (h: <a href="#Blake2b">Blake2b</a>) hex_sum() -&gt; string</pre>
+<p>sum in lowercase hex.</p>
+</div>
+<h4 id="Blake2b.block_size"><a href="#Blake2b.block_size">fn (Blake2b) block_size</a></h4>
+<div class="method">
+<pre>pub fn (h: <a href="#Blake2b">Blake2b</a>) block_size() -&gt; size</pre>
+<p>The size in bytes of the blocks this hash works on: 128.</p>
+</div>
+<h4 id="Blake2b.digest_size"><a href="#Blake2b.digest_size">fn (Blake2b) digest_size</a></h4>
+<div class="method">
+<pre>pub fn (h: <a href="#Blake2b">Blake2b</a>) digest_size() -&gt; size</pre>
+<p>The size in bytes of the digest <code>sum</code> returns.</p>
+</div>
+<h3 id="Blake2s"><a href="#Blake2s">struct Blake2s</a></h3>
+<pre>pub struct Blake2s {
+    // private fields omitted
+}</pre>
+<p>A BLAKE2s hash in progress. It holds no pointers: a copy is an
+independent hash from the same point. One made with a key holds
+the key.</p>
+<h4 id="Blake2s.update"><a href="#Blake2s.update">fn (Blake2s) update</a></h4>
+<div class="method">
+<pre>pub fn (h: mut <a href="#Blake2s">Blake2s</a>) update(data: string)</pre>
+<p>Feeds data to the hash.</p>
+</div>
+<h4 id="Blake2s.update_bytes"><a href="#Blake2s.update_bytes">fn (Blake2s) update_bytes</a></h4>
+<div class="method">
+<pre>pub fn (h: mut <a href="#Blake2s">Blake2s</a>) update_bytes(data: []u8)</pre>
+<p>Feeds the bytes of an array or of a slice to the hash, as update
+feeds those of a string.</p>
+</div>
+<h4 id="Blake2s.write"><a href="#Blake2s.write">fn (Blake2s) write</a></h4>
+<div class="method">
+<pre>pub fn (h: mut <a href="#Blake2s">Blake2s</a>) write(data: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
+<p>update, as the io.Writer interface spells it.</p>
+</div>
+<h4 id="Blake2s.sum"><a href="#Blake2s.sum">fn (Blake2s) sum</a></h4>
+<div class="method">
+<pre>pub fn (h: <a href="#Blake2s">Blake2s</a>) sum() -&gt; string</pre>
+<p>The digest of everything fed so far, as raw bytes of the length the
+hasher was made with. The hasher is unchanged and can take more.</p>
+</div>
+<h4 id="Blake2s.sum_into"><a href="#Blake2s.sum_into">fn (Blake2s) sum_into</a></h4>
+<div class="method">
+<pre>pub fn (h: <a href="#Blake2s">Blake2s</a>) sum_into(out: mut [64]u8)</pre>
+<p>Writes the digest of everything fed so far to the front of out and
+leaves the rest of out as it was, allocating nothing. The hasher is
+unchanged.</p>
+</div>
+<h4 id="Blake2s.hex_sum"><a href="#Blake2s.hex_sum">fn (Blake2s) hex_sum</a></h4>
+<div class="method">
+<pre>pub fn (h: <a href="#Blake2s">Blake2s</a>) hex_sum() -&gt; string</pre>
+<p>sum in lowercase hex.</p>
+</div>
+<h4 id="Blake2s.block_size"><a href="#Blake2s.block_size">fn (Blake2s) block_size</a></h4>
+<div class="method">
+<pre>pub fn (h: <a href="#Blake2s">Blake2s</a>) block_size() -&gt; size</pre>
+<p>The size in bytes of the blocks this hash works on: 64.</p>
+</div>
+<h4 id="Blake2s.digest_size"><a href="#Blake2s.digest_size">fn (Blake2s) digest_size</a></h4>
+<div class="method">
+<pre>pub fn (h: <a href="#Blake2s">Blake2s</a>) digest_size() -&gt; size</pre>
+<p>The size in bytes of the digest <code>sum</code> returns.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

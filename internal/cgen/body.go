@@ -787,10 +787,16 @@ func (g *Gen) genAssign(s *ast.AssignStmt) {
 	t := g.typeOf(s.LHS)
 	r := g.tmp("r")
 	p := g.tmp("p")
+	// A field of a @packed struct may lie at any address, and the
+	// pointer says so.
+	pt := g.cType(t)
+	if g.packedPlace(s.LHS) {
+		pt = g.unalignedC(t)
+	}
 	if s.Op != token.ASSIGN {
 		rhs := g.genExpr(s.RHS, false)
 		g.w("%s %s = %s;", g.cType(g.typeOf(s.RHS)), r, rhs)
-		g.w("%s *%s = &%s;", g.cType(t), p, g.genPlace(s.LHS))
+		g.w("%s *%s = &%s;", pt, p, g.genPlace(s.LHS))
 		if g.info.SizeOffsets[s] {
 			g.w("*%s = %s(*%s, %s);", p, sizeOffsetFn(s.Op), p, r)
 			return
@@ -800,7 +806,7 @@ func (g *Gen) genAssign(s *ast.AssignStmt) {
 	}
 	rhs := g.coerce(g.genExpr(s.RHS, true), g.typeOf(s.RHS), t)
 	g.w("%s %s = %s;", g.cType(t), r, rhs)
-	g.w("%s *%s = &%s;", g.cType(t), p, g.genPlace(s.LHS))
+	g.w("%s *%s = &%s;", pt, p, g.genPlace(s.LHS))
 	if d := g.dropStmt(t, "(*"+p+")"); d != "" {
 		g.w("%s", d)
 	}
@@ -3545,6 +3551,9 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 			return ""
 		}
 	}
+	if v, ok := g.genMemOpCall(x, ci); ok {
+		return v
+	}
 	// Function or method.
 	var inst *fnInst
 	var args []string
@@ -3997,6 +4006,9 @@ func (g *Gen) subjectType(e ast.Expr) types.Type {
 	if g.info.MatchDeref[e] {
 		return t.(*types.Ref).Elem
 	}
+	if g.info.MatchArena[e] {
+		return types.ArenaPtr(t).Elem
+	}
 	return t
 }
 
@@ -4014,6 +4026,13 @@ func (g *Gen) matchSubjectOwn(e ast.Expr, own bool) (string, bool) {
 		// bindings are pointers into it (bindPattern).
 		tmp := g.tmp("m")
 		g.w("%s *%s = &%s;", g.cType(t), tmp, g.genPlace(e))
+		return "(*" + tmp + ")", false
+	}
+	if g.info.MatchArena[e] {
+		// borrow T of an @arena enum: the patterns read what it points
+		// at, which the arena keeps for as long as the borrow lives.
+		tmp := g.tmp("m")
+		g.w("%s %s = %s;", g.cType(t), tmp, g.genExpr(e, false))
 		return "(*" + tmp + ")", false
 	}
 	if own && !g.info.MatchDeref[e] && !isTrivial(t) {

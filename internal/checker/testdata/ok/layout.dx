@@ -1,0 +1,71 @@
+// @packed and @align on @c structs, @align, @section and @export on
+// package-level values and functions (docs/freestanding.md, step 4).
+// The program reads and writes packed fields in place, through a
+// compound assignment, in an array and in a nested packed struct, and
+// passes packed values by value; cgen's TestLayoutCode reads the C
+// and the IR made of it.
+import "ffi"
+
+/// An x86-64 descriptor-table pointer: lgdt reads 10 bytes.
+@c @packed struct Gdtr {
+    limit: u16
+    base: u64
+}
+
+@c @packed struct Entry {
+    kind: u8
+    ptr: Gdtr
+    tail: [3]u8
+}
+
+@c @align(16) struct Pair {
+    a: u32
+    b: u32
+}
+
+@c @packed @align(4) struct Hdr {
+    tag: u8
+    len: u32
+}
+
+/// Not packed, and holds what is: code that reads n alone is the IR's
+/// under the LLVM backend, which lays out the others for it.
+struct Holder {
+    e: Entry
+    h: Hdr
+    p: Pair
+    n: int
+}
+
+@noinline fn count(h: Holder) -> int { return h.n + 1 }
+
+@align(4096) let mut table: [512]u64 = [512]u64{}
+@section(".data.boot") @export("boot_flag") let mut flag: u32 = 7
+@export("answer") let answer: i32 = 42
+
+@export("add_one") @section(".text.boot")
+fn add_one(x: ffi.c_int) -> ffi.c_int { return x + 1 }
+
+@noinline fn sum(g: Gdtr) -> u64 { return u64(g.limit) + g.base }
+
+@noinline fn bump(e: mut Entry) {
+    e.ptr.base += 0x100
+    e.tail[2] = e.kind
+}
+
+fn main() {
+    let mut g = Gdtr{ limit: 0x17, base: 0x1000 }
+    g.base += 1
+    g.limit = g.limit * 2
+    let mut es = [
+        Entry{ kind: 1, ptr: g, tail: [3]u8{} },
+        Entry{ kind: 2, ptr: Gdtr{ limit: 1, base: 2 }, tail: [3]u8{} },
+    ]
+    bump(&es[1])
+    let h = Hdr{ tag: 1, len: 0x0102_0304 }
+    let p = Pair{ a: 1, b: 2 }
+    let held = Holder{ e: es[0], h: h, p: p, n: 4 }
+    table[3] = 9
+    flag += 1
+    print(f"{sum(g)} {es[0].ptr.limit} {es[1].ptr.base} {es[1].tail[2]} {h.len} {p.b} {table[3]} {flag} {answer} {add_one(1)} {count(held)}")
+}

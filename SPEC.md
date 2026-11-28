@@ -235,6 +235,23 @@ roughly C with better types. Outside them raw pointers do not exist.
 Every unsafe region is syntactically marked so that a codebase can be audited
 by grepping for them. Calling a foreign function is unsafe by definition.
 
+Two packages give unsafe code what device registers and lock-free
+structures need. `volatile.read(p)` and `volatile.write(p, v)` are
+one access of a number through a raw pointer, which neither backend
+merges, removes or reorders against another volatile access; they
+order nothing else. `atomic.load`, `store`, `swap`, `compare_swap` and
+`fetch_add` act on an integer through a raw pointer with one of C11's
+orders, `atomic.Order.Relaxed`, `Acquire`, `Release`, `AcqRel` or
+`SeqCst`, and `atomic.fence(order)` orders the memory operations
+around it. The order is a variant written at the call, never a value
+computed at run time, since it decides the instruction; a load that
+releases, a store that acquires and a fence that is `Relaxed` are
+errors that name the order to write. `compare_swap` fails with its
+order less the release, and `fetch_add` wraps. Each call but a
+fence's is in `unsafe`, and the pointee is a number of at most 64
+bits, an integer for an atomic. `ffi.ptr_at[T](addr)` is the pointer
+to an address, and `ffi.address(p)` the address a pointer holds.
+
 ### 2.8 Deterministic cleanup
 
 Because destruction happens when the last owner leaves scope, resource cleanup
@@ -373,10 +390,28 @@ This is Rust's lifetime elision rule with the lifetimes removed. There are no
 lifetime variables, no generic lifetime parameters, no variance, and no
 struct ever holds a borrow. Those four are where Rust's difficulty lives;
 returning a view into a receiver is not one of them. The one struct
-that holds a borrow is an `@arena` struct (docs/arenas.md), and what it
-holds is `borrow T` of a value its own arena made: to the checker such a
-borrow is a view of the arena, as a slice is of what it slices, and the
-rules above keep it in the arena's scope.
+that holds a borrow is an `@arena` struct or enum (docs/arenas.md), and
+what it holds is `borrow T` or `Option[borrow T]` of a value its own
+arena made: to the checker such a borrow is a view of the arena, as a
+slice is of what it slices, and the rules above keep it in the arena's
+scope.
+
+What arenas a function is given, an `arena.Arena` and borrows of what
+arenas made, are taken to be **one arena**: inside, the function may
+store any of them in another (a node made from a parameter, a `mut`
+field set to one), and return any of them, the elided source of a
+result `-> borrow T` or `-> Option[borrow T]` being the Arena if there
+is one. Each call is checked to give it what one arena made, and such a
+function with two or more of them is not a function value. This is the
+one region a function sees, as a value has the one region of the arena
+that made it.
+
+An `@arena` type may own a string, a list, a map or a `ref`: the arena
+drops them when it is reset or released, the newest first. A type with
+a destructor is refused in it, as is an interface or a closure, which
+may hold one. A field declared `mut` is assigned whole through any
+borrow of the value; it is a borrow, an `Option` of one or a plain
+value, reading it copies it, and nothing borrows into it.
 
 #### Closures
 
@@ -1018,7 +1053,15 @@ array length is still a literal or a parameter, not an expression:
 **Inference.** Type arguments are inferred from the value arguments and from
 the expected type when there is one, so a constructor assigned to an
 annotated variable needs none. When neither suffices they are written. No
-inference across statements.
+inference across statements: `let x = Err("e")` and `let y = None` are
+errors, since nothing in the statement says the `T` they leave open; annotate
+the variable, `let x: Result[int, string] = Err("e")`. So is such a value as
+the subject of a `match`, an `if let` or a `while let`, or in a `discard`. A closure without a
+result type takes it from its returns together: `return Err(e)` says the E of
+a Result and a later `return Ok(1.5)` its T. One that only returns `Err(e)`
+says nothing of T, so `run(fn() { return Err(e) })` is an error that asks for
+`run[int](...)`, an annotated variable or a result type on the closure; inside
+a generic function, its own T is a type like any other.
 
 **Deliberately absent:**
 
@@ -1944,7 +1987,7 @@ visibility, and import.
   of a value wider than a machine word a reader may see half, which is
   wrong and never unsafe, since such a value holds nothing that is
   owned (§11.18 says how that is kept true). State that tasks must agree
-  on goes through `sync.atomic`, a channel or a synchronised type (§6.3).
+  on goes through `sync.AtomicInt`, a channel or a synchronised type (§6.3).
 - A **program** is a package with an entry-point function; a **library** is
   a package without one. Both compile the same way. A module may contain
   several programs.
@@ -2154,7 +2197,12 @@ after its header, body and write timeouts, with 431, 414, 413 and 408
 for answers; a message that can be read two ways is refused, as is
 one to send that holds a line break, and a redirect to another origin
 goes without the request's credentials); `sync` (Mutex, AtomicInt, WaitGroup, and Once: a function run once
-however many tasks ask);
+however many tasks ask; AtomicInt is built on `atomic`);
+`atomic` (load, store, swap, compare_swap and fetch_add on an integer
+through a raw pointer, and fence, each with a memory order written at
+the call, §2.7) and `volatile` (read and write of a number through a
+raw pointer, as one access the compiler keeps), both in `unsafe` and
+both built for every target, `none` included;
 `random` (a seeded generator: integers, floats, gaussian, bytes,
 shuffle and pick, not for secrets; and `uuid()` and `entropy_bytes(n)`,
 which take no generator and every byte from the system's); `rand`
@@ -2863,6 +2911,17 @@ Calling C is a first-class, zero-marshalling operation:
 - A foreign function is declared with its C signature and called directly.
 - A struct marked as C-layout has exactly the layout the platform C ABI gives
   it, so it can be passed to and received from C by pointer or by value.
+  `@c @packed` asks for every field at the next byte, as C's `packed`
+  attribute does, and `@c @align(n)` for an alignment of n bytes; a
+  field of a packed struct is a number, a bool, a raw pointer or a value
+  of alignment 1, and `&` of a wider one is an error, since the pointer
+  would be misaligned.
+- `@export("name")` gives a top-level function with C's representation
+  throughout, or a package-level value of one, a C symbol of that name,
+  which C calls or reads; `@section("name")` puts a function or a
+  package-level value in that section of the object, and `@align(n)` a
+  value at a multiple of n. A value placed or exported is in the object
+  with its value, which is a constant.
 - Foreign calls run on the OS thread's system stack, not the task's (§6.1).
   A callback from C into deoxlang runs on that system stack with a
   borrowed task context, as Go does; the mechanics belong to the runtime
@@ -2904,9 +2963,11 @@ and what those declarations use from elsewhere. A C typedef is an alias
 of its type, so it is written out as that type, and only a struct keeps
 a name. A C enum is an int: its constants become `ffi.c_int` constants.
 A struct that cannot be laid out here, with a union, a bit-field or an
-anonymous member, becomes opaque, and so does one that is packed, under
-`#pragma pack` or given an alignment, when clang lays it out other than
-as a `@c` struct is laid out. What cannot be said at all, `long
+anonymous member, becomes opaque. One that is packed, under
+`#pragma pack` or given an alignment is bound as a `@c @packed` struct
+when clang places every field at the next byte and each field may lie
+at any address, as a plain `@c` struct when its layout is the natural
+one, and as an opaque one otherwise. What cannot be said at all, `long
 double` or an inline function, is left out with a comment, never
 guessed.
 
@@ -2950,7 +3011,10 @@ that reads C headers is a later tool, not a language feature.
 
 Going the other way, a deoxlang package can be built as a C-ABI library so
 that other languages can call it. Exported functions get C-compatible
-signatures and C-layout types at the boundary.
+signatures and C-layout types at the boundary. `@export("name")` is the
+part of this that is in: a function or a value under a C symbol of its
+own, which a freestanding build's host calls and reads (docs/
+freestanding.md); the build mode that writes a library is not.
 
 ## 10. Compiler and toolchain
 

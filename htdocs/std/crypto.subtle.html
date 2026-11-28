@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>crypto/subtle · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../playground.html">Playground</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package subtle</h1>
+<p><code>import &quot;crypto/subtle&quot;</code></p>
+<p>Operations on secrets that take the same time whatever the secrets
+are: comparison, selection and xor of byte strings; and the erasing
+of a secret from memory.</p>
+<pre><code>if subtle.equal(tag, expected) { ... }
+let key = subtle.choose(ok, real, dummy) or panic(&#34;the same length&#34;)
+let masked = subtle.xor(block, pad) or panic(&#34;the same length&#34;)
+subtle.wipe(&amp;key)</code></pre>
+<p>Comparing a MAC, a password hash or a token with <code>==</code> stops at the
+first byte that differs, and how long it took tells an attacker how
+many bytes of a guess were right. <code>equal</code> reads every byte whatever
+it finds. <code>choose</code> picks one of two strings without a branch on the
+choice, which is a 1 or a 0 as <code>eq_u64</code> computes one, and
+<code>choose_u64</code> one of two numbers; <code>xor</code> combines two strings byte by
+byte. The lengths of the strings are not hidden: a length is taken
+to be public, and a mismatch is reported at once.</p>
+<p>What this is not: a promise about the machine. The functions are
+written without a branch or an index that depends on a secret, and
+the code the compiler makes of them today has none either, but
+nothing in the language holds a compiler to that.</p>
+<p><code>wipe</code> erases a secret a program is done with: it overwrites an
+array, a struct of numbers, the elements of a List or the bytes of a
+strbuf with zeros, through the runtime, which makes the store one no
+compiler may drop even when the buffer is never read again.</p>
+<pre><code>mut key = [32]u8{}
+derive(&amp;key)
+use(key)
+subtle.wipe(&amp;key)</code></pre>
+<p>What cannot be wiped is a <code>string</code>: it is immutable and may be
+shared, so the bytes of a password that arrived as a string, or of a
+key returned as one, stay in memory until the allocator reuses them.
+Nor does wiping reach the copies the program made along the way: a
+value passed or returned by value, a register, a strbuf or List
+that grew and left its smaller buffer behind. It narrows the window
+in which a memory dump or a later bug shows the secret; it does not
+close it.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#equal"><code>pub fn equal(a: string, b: string) -&gt; bool</code></a></li>
+<li><a href="#equal_bytes"><code>pub fn equal_bytes(a: []u8, b: []u8) -&gt; bool</code></a></li>
+<li><a href="#eq_u64"><code>pub fn eq_u64(a: u64, b: u64) -&gt; u64</code></a></li>
+<li><a href="#choose_u64"><code>pub fn choose_u64(pick: u64, a: u64, b: u64) -&gt; u64</code></a></li>
+<li><a href="#choose"><code>pub fn choose(pick: u64, a: string, b: string) -&gt; Option[string]</code></a></li>
+<li><a href="#xor"><code>pub fn xor(a: string, b: string) -&gt; Option[string]</code></a></li>
+<li><a href="#wipe"><code>pub fn wipe[T: trivial](x: mut T)</code></a></li>
+<li><a href="#wipe_list"><code>pub fn wipe_list[T: trivial](xs: mut List[T])</code></a></li>
+<li><a href="#wipe_bytes"><code>pub fn wipe_bytes(buf: mut []u8)</code></a></li>
+<li><a href="#wipe_strbuf"><code>pub fn wipe_strbuf(buf: mut strbuf)</code></a></li>
+</ul>
+<h2>Functions</h2>
+<h3 id="equal"><a href="#equal">fn equal</a></h3>
+<pre>pub fn equal(a: string, b: string) -&gt; bool</pre>
+<p>Whether a and b are the same bytes, in time that depends on their
+length alone, so that a comparison cannot tell where they differ.
+Strings of different lengths are unequal, and that answer is
+immediate: the length is not secret.</p>
+<h3 id="equal_bytes"><a href="#equal_bytes">fn equal_bytes</a></h3>
+<pre>pub fn equal_bytes(a: []u8, b: []u8) -&gt; bool</pre>
+<p>equal, over arrays or slices of bytes.</p>
+<h3 id="eq_u64"><a href="#eq_u64">fn eq_u64</a></h3>
+<pre>pub fn eq_u64(a: u64, b: u64) -&gt; u64</pre>
+<p>1 when a and b are equal and 0 when they are not, without a branch
+on either: the form a condition takes when it must not show in the
+timing, and what <code>choose</code> takes.</p>
+<h3 id="choose_u64"><a href="#choose_u64">fn choose_u64</a></h3>
+<pre>pub fn choose_u64(pick: u64, a: u64, b: u64) -&gt; u64</pre>
+<p>a when pick is 1 and b when pick is 0, without a branch on pick.
+Only the low bit of pick counts.</p>
+<h3 id="choose"><a href="#choose">fn choose</a></h3>
+<pre>pub fn choose(pick: u64, a: string, b: string) -&gt; <a href="prelude.html#Option">Option</a>[string]</pre>
+<p>A copy of a when pick is 1 and of b when pick is 0, made the same
+way in both cases: every byte of both is read, and there is no
+branch on pick, of which only the low bit counts. None when the
+two differ in length.</p>
+<h3 id="xor"><a href="#xor">fn xor</a></h3>
+<pre>pub fn xor(a: string, b: string) -&gt; <a href="prelude.html#Option">Option</a>[string]</pre>
+<p>The bytes of a xored with those of b. None when the two differ in
+length.</p>
+<h3 id="wipe"><a href="#wipe">fn wipe</a></h3>
+<pre>pub fn wipe[T: trivial](x: mut T)</pre>
+<p>Overwrites x with zeros, in a way the compiler may not drop even
+when x is never read again: for a key, a hash state or a working
+buffer that held a secret. x is any value without a pointer in it,
+an array of numbers of any length (<code>subtle.wipe(&amp;key)</code>) or a struct
+of such, and is left holding zeros. A string cannot be wiped.</p>
+<h3 id="wipe_list"><a href="#wipe_list">fn wipe_list</a></h3>
+<pre>pub fn wipe_list[T: trivial](xs: mut <a href="prelude.html#List">List</a>[T])</pre>
+<p>Overwrites every element of xs with zeros, as wipe does; the
+length is unchanged. An element that was popped or truncated away
+is not reached, nor are the smaller buffers a List left behind as
+it grew: wipe before shrinking, and fill a List that will hold a
+secret to its full size before the secret goes in.</p>
+<h3 id="wipe_bytes"><a href="#wipe_bytes">fn wipe_bytes</a></h3>
+<pre>pub fn wipe_bytes(buf: mut []u8)</pre>
+<p>Overwrites the bytes buf views with zeros, as wipe does: part of an
+array or of a List of bytes that the caller may change, passed as
+<code>subtle.wipe_bytes(&amp;key[..])</code> or <code>subtle.wipe_bytes(&amp;block[16..32])</code>.
+What lies outside the view is untouched.</p>
+<h3 id="wipe_strbuf"><a href="#wipe_strbuf">fn wipe_strbuf</a></h3>
+<pre>pub fn wipe_strbuf(buf: mut <a href="prelude.html#strbuf">strbuf</a>)</pre>
+<p>Overwrites the bytes of buf with zeros, as wipe does; its length is
+unchanged. A strbuf that grew has left smaller buffers behind, and
+<code>into_string</code> copies: wipe before, and nothing of the string that
+was taken is erased.</p>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

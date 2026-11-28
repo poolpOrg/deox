@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>editors/zed/languages/deox/outline.scm · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../../../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../../../../index.html"><img src="../../../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../../../index.html#features">Features</a>
+    <a href="../../../../personas.html">Who for</a>
+    <a href="../../../../playground.html">Playground</a>
+    <a href="../../../../docs/README.html">Docs</a>
+    <a href="../../../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../../../index.html">deox</a> › editors › zed › languages › deox › <b>outline.scm</b></nav>
+<main>
+<pre class="code source">; The outline panel and the breadcrumbs: declarations by name.
+(function_declaration
+  (visibility_modifier)? @context
+  "fn" @context
+  owner: (type_identifier)? @context
+  name: (identifier) @name) @item
+
+(struct_declaration
+  (visibility_modifier)? @context
+  "struct" @context
+  name: (type_identifier) @name) @item
+
+(enum_declaration
+  (visibility_modifier)? @context
+  "enum" @context
+  name: (type_identifier) @name) @item
+
+(enum_variant
+  name: (identifier) @name) @item
+
+(interface_declaration
+  (visibility_modifier)? @context
+  "interface" @context
+  name: (type_identifier) @name) @item
+
+(type_declaration
+  (visibility_modifier)? @context
+  "type" @context
+  name: (type_identifier) @name) @item
+
+(field_declaration
+  name: (field_identifier) @name) @item
+
+(source_file
+  (let_declaration
+    (visibility_modifier)? @context
+    ["let" "mut"] @context
+    pattern: (binding_pattern) @name) @item)
+</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../../../main.js" defer></script>
+</body>
+</html>
