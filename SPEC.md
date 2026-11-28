@@ -2175,6 +2175,9 @@ task is on the first thread already, and one at a time holds it as
 here. The first thread is also where the process ends: the thread
 that begins the end joins the others and hands over to it, as before
 to worker 0. The main task itself runs on the workers like any other.
+A library (`-buildmode=c-archive`) has no first thread of its own,
+since the program that links it holds that thread and runs its event
+loop there: `main_thread` in a library panics, saying so.
 
 ### 6.3 Sharing across tasks
 

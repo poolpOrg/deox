@@ -302,6 +302,9 @@ Each step stands alone, with its own test:
    none, and the release switches back so that the task is pushed to
    the global queue once it is off the first thread's stack. Under
    `DX_SIM` the turns are kept by a queue of its own (`dx_sim_host`).
+   A library built with `-buildmode=c-archive` (#84) has no host
+   thread, and `main_thread` there panics, saying the program that
+   links it runs its own loop.
    The task dump says "waiting for the main thread"; the debugger
    scripts' table is unchanged and they say "parked". Tests: std/
    runtime's `main_thread_test.dx` (inside and outside, across a
