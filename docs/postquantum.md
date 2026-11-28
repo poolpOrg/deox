@@ -299,6 +299,34 @@ Each step is one pull request, and stands alone with its own tests.
    compares the outputs; `TestSecretWipe`'s pattern finds the wipe of
    a local `Hasher`; the benchmarks of `sha3` before and after are in
    the pull request, and a slowdown over 5% is a reason to stop.
+
+   *Done.* `Sponge` and `Output` hold `[25]Secret[u64]` and the
+   buffer `[168]Secret[u8]`; `keccak` changed only in its parameter's
+   type, and the C made of it is the same, line for line. The secret
+   forms are `Hasher.update_secret`, `Hasher.sum_secret_into`,
+   `Shake.update_secret` and `Output.read_secret`, which continues the
+   same stream as `take`. The public outputs leave through one
+   function, `public_lane`, the package's only `declassify`. A local
+   hasher, Shake or Output is now wiped where its scope ends, by step
+   4 of docs/secrets.md, which is the one change to the code a public
+   hash runs: one store of some 200 bytes for each. The package's
+   descriptors (`hash`, `hash512`, ...) are `Hasher`s built by a
+   function and were static data; for them to stay so, the evaluator
+   of docs/consteval.md now makes a `Secret[T]` from a constant or as
+   a default and copies it, while an operator on one still leaves the
+   value to start-up, since a comparison of secrets is a mask.
+   Tests: sha3's vectors unchanged; `secret_bytes_hash_as_public_ones`
+   and `secret_bytes_through_a_shake` in sha3_test.dx, every hash and
+   both SHAKEs fed secret, public and mixed at both sides of every
+   block boundary, read in secret and public pieces, and a cSHAKE;
+   `TestSecretHasher` (internal/cgen/secret_test.go) finds the wipe of
+   a local Hasher and Shake under both backends, holds `sha3.hash` to
+   static data, and runs the digests; `TestEvalSecrets` in
+   internal/checker holds the evaluator to the line above. The
+   benchmarks could not be measured to 5% while this was built (load
+   averages of 150 to 240); a release build hashing 64 KiB, run six
+   times each way, interleaved, gave medians of 190 µs before and
+   after.
 2. **ML-KEM.** `std/crypto/mlkem`, all three parameter sets, as above,
    with `scripts/crypto_vectors.py pq` writing
    `vectors_test.dx` from ACVP, CCTV and Wycheproof. Test: every

@@ -2347,10 +2347,12 @@ visibility, and import.
   (docs/consteval.md): integer arithmetic of up to 64 bits with the
   traps of §4.3 and its named forms, `bool`, `rune`, and arrays, tuples,
   structs and enums of them, through loops, matches, methods and generic
-  functions. Its value is static data as above, the same on every
+  functions. A `Secret[T]` may be made, from a constant or as a
+  default, and copied, but not operated on: its operators are not the
+  public ones (§4.6). Its value is static data as above, the same on every
   target. Anything else the evaluation reaches (a builtin, a foreign
   function, a package-level `mut`, a value that is not itself a
-  constant, a float, a string), a trap, or more than ten million steps
+  constant, a float, a string, an operator on a secret), a trap, or more than ten million steps
   of evaluation leaves the value to its initialiser, which computes it
   at start-up, and traps there if it traps: the compiler changes when
   the value is computed, never what it is.
@@ -2874,7 +2876,10 @@ MACs, key derivation, AEADs and curve25519 are deoxlang; RSA, the
 NIST curves and X.509 go through the system's libcrypto, alongside
 `tls`. What exists: `sha256` (with SHA-224), `sha512` (with SHA-384,
 SHA-512/256 and SHA-512/224), `sha3` (SHA3-224 to 512, SHAKE128 and
-SHAKE256 with an output read as a stream, cSHAKE and KMAC), `blake3`,
+SHAKE256 with an output read as a stream, cSHAKE and KMAC; its state
+is `Secret[u64]` lanes, wiped where a hasher ends, and `update_secret`,
+`sum_secret_into` and `read_secret` feed and read it with secrets),
+`blake3`,
 `blake2` (BLAKE2b and BLAKE2s of RFC 7693, with any digest length, a
 key, a salt and a personalisation), and `sha1` and `md5`, which are
 broken for collision resistance and kept for the protocols that name
