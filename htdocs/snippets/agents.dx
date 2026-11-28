@@ -1,0 +1,16 @@
+// Snippets for the "AI agents" section of personas.html.
+// htdocs/check.py runs `deox check` on this file.
+
+// Spelled out, as in Rust and Swift: no ?T or T!E shorthands.
+fn find(names: List[string], wanted: string) -> Option[size] {
+    for i in 0..names.len() {
+        if names[i] == wanted { return Some(i) }
+    }
+    return None
+}
+
+fn main() {
+    mut names = List[string]()
+    names.push("ada")
+    print(f"{find(names, "ada") or 0}")
+}

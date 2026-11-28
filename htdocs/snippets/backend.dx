@@ -1,0 +1,40 @@
+// Snippets for the "Backend developers" section of personas.html.
+// htdocs/check.py runs `deox check` on this file.
+import "database/sql"
+import "database/sqlite"
+import "database/postgres"
+import "encoding/json"
+import "math/decimal"
+import "net/http"
+import "time"
+
+struct Api : http.Handler { }
+
+fn (a: Api) handle(req: http.Request) -> http.Response {
+    if req.path() == "/health" { return http.response(200, "ok") }
+    return http.response(404, "not found")
+}
+
+fn rename(db: mut sql.Conn, id: int, name: string) -> Result[(), Error] {
+    db.transaction(fn(tx) {
+        // ? binds name and id by type: they never become query text.
+        discard tx.exec("update item set name = ? where id = ?", [sql.text(name), sql.int(id)])?
+        return Ok
+    })?
+    return Ok
+}
+
+fn misc(body: string) -> Result[(), Error] {
+    let v = json.parse(body)?
+    let paris = time.load_zone("Europe/Paris")?
+    let price = decimal.parse("19.99")?
+    print(f"{v.encode()} {time.in_zone(time.now(), paris).format()} {price}")
+    return Ok
+}
+
+fn main() -> Result[(), Error] {
+    mut lite = sqlite.open("app.db")?
+    rename(&lite, 1, "widget")?
+    let pg = postgres.open("postgres://app:secret@host/db?sslmode=verify-full")?
+    return Ok
+}

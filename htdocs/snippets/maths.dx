@@ -1,0 +1,10 @@
+// Snippets for the "Mathematicians" section of personas.html.
+// htdocs/check.py runs `deox check` on this file.
+import "math/bigint"
+
+fn main() -> Result[(), Error] {
+    let p = bigint.parse("57896044618658097711785492504343953926634992332820282019728792003956564819949")?
+    print(f"{p.is_prime()}")  // 2^255 - 19
+    print(f"{bigint.from_int(42).pow(100)}")
+    return Ok
+}
