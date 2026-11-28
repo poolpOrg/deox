@@ -62,6 +62,8 @@ type Checker struct {
 	universe *types.Scope
 	// bitsDecls are the @bits structs, for their widths (bits.go).
 	bitsDecls map[*types.Named]*bitsDecl
+	// wireDecls are the @wire structs, for their byte forms (wire.go).
+	wireDecls map[*types.Named]*wireDecl
 	// fieldNarrow is the type f.get(v) has in the arm of a match type
 	// being checked, for each handle f (reflect.go).
 	fieldNarrow map[*types.Var]types.Type
@@ -758,6 +760,7 @@ func (c *Checker) resolveDecls(p *pkg, late bool) {
 			if sd, ok := d.(*ast.StructDecl); ok {
 				if n := c.namedOf(p, sd.Name); n != nil {
 					c.finishBits(n)
+					c.finishWire(n)
 				}
 				c.checkStructLayout(p, sd)
 			}
@@ -918,6 +921,9 @@ var attrKinds = map[string]string{
 	"tag":           "a field",
 	"size":          "a struct",
 	"bits":          "a struct",
+	"wire":          "a struct",
+	"be":            "a field",
+	"le":            "a field",
 	"offset":        "a field",
 	"noalloc":       "a function",
 	"nopanic":       "a function",
@@ -946,7 +952,7 @@ func (c *Checker) checkAttrs(attrs []*ast.Attr, what string) {
 		kind, ok := attrKinds[a.Name]
 		switch {
 		case !ok:
-			c.errorf(a.At, "unknown attribute @%s; the attributes are @inline, @noinline, @cold, @deprecated, @test, @bench, @fuzz, @c, @packed, @align, @section, @export, @arena, @nonexhaustive, @embed, @tag, @size, @offset, @bits, @noalloc, @nopanic, @noblock, @realtime, @steps and @build", a.Name)
+			c.errorf(a.At, "unknown attribute @%s; the attributes are @inline, @noinline, @cold, @deprecated, @test, @bench, @fuzz, @c, @packed, @align, @section, @export, @arena, @nonexhaustive, @embed, @tag, @size, @offset, @bits, @wire, @be, @le, @noalloc, @nopanic, @noblock, @realtime, @steps and @build", a.Name)
 		case kind != "" && kind != what && !strings.Contains(kind, " or "+what) && !strings.HasPrefix(kind, what+" or "):
 			c.errorf(a.At, "@%s belongs before %s, not before %s; remove it", a.Name, kind, what)
 		case seen[a.Name] && a.Name != "tag":
@@ -1221,6 +1227,9 @@ func (c *Checker) resolveTypeDecl(p *pkg, d ast.Decl) {
 			st.Fields = append(st.Fields, &types.Field{Name: f.Name, Type: ft, Pub: f.Pub, Mut: f.Mut && n.Attrs["arena"], Tags: c.fieldTags(f)})
 		}
 		n.SetUnderlying(st)
+		if n.Attrs["wire"] {
+			c.resolveWire(p, d, n)
+		}
 	case *ast.EnumDecl:
 		n := p.Scope.LookupLocal(d.Name).(*types.TypeName).Type.(*types.Named)
 		scope := c.typeParamScope(p.Scope, d.TypeParams, n.TypeParams)
@@ -1762,6 +1771,9 @@ func (c *Checker) resolveSignature(p *pkg, fd *funcDecl) {
 			return
 		}
 		recvNamed = named
+		if c.wireDerivedError(named, d) {
+			return
+		}
 		if len(rt.Args) != len(named.TypeParams) {
 			c.errorf(d.Receiver.At, "receiver %s must name all %d type parameter(s) of %s", rt.Path[0], len(named.TypeParams), rt.Path[0])
 			return
@@ -1886,6 +1898,9 @@ func (c *Checker) resolveAssoc(p *pkg, fd *funcDecl) {
 			self = named.Instantiate(args)
 		}
 		c.checkFromLiteral(named, d, sig, self)
+	}
+	if c.wireDerivedError(named, d) {
+		return
 	}
 	switch {
 	case named.AssocFunc(d.Name) != nil:

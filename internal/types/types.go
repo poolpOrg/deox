@@ -380,7 +380,10 @@ type Named struct {
 	Align int64
 	// Bits is the layout of a @bits struct, nil for any other type
 	// (bits.go).
-	Bits      *BitsLayout
+	Bits *BitsLayout
+	// Wire is the byte form of a @wire struct, nil for any other type
+	// (wire.go).
+	Wire      *WireLayout
 	instances map[string]*Named
 	assoc     map[string]Type
 	assocFns  map[string]*Func // functions declared on the type: T.name(...)

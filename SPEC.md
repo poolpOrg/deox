@@ -1505,6 +1505,52 @@ Implementation status: in. Both backends lay the struct out as C's
 member, a write a mask, a shift and an or, never C's bit-fields, whose
 order is the ABI's.
 
+### 3.6 Wire structs
+
+`@wire(be) struct T { ... }`, `@wire(le)` or `@wire` gives a struct a
+byte form (docs/layout.md): its fields one after the other in the order
+written, with no padding, each its own size. A word wider than a byte
+is in the struct's order, big-endian or little-endian, or in the one
+`@be` or `@le` before its field says; `@wire` alone is for a struct none
+of whose words is wider than a byte, and a word whose order nothing
+says is refused with both ways to say it. A field is a fixed-width
+integer of 8 to 64 bits, `f32` or `f64` as its IEEE bits, a `@bits`
+struct as its integer (§3.5), another `@wire` struct, in the order that
+struct says, or an array of these. Not `int`, `uint`, `size` or
+`offset`, which are ordinary numbers and never a format's field; not
+`bool`, whose byte could be neither 0 nor 1; not a 128-bit word; and
+nothing that owns memory. Every field is named: bytes a format
+reserves are a field such as `reserved: [2]u8`.
+
+In memory a `@wire` struct is an ordinary struct, laid out as the
+compiler likes, trivially copyable, compared and hashed by its fields.
+`@size(n)` states the size of its byte form and `@offset(n)` a field's
+offset in it, with the real figures in the error when they disagree. It
+takes neither `@c`, `@packed`, `@align`, `@arena` nor type parameters.
+
+The compiler derives, for a `@wire` struct `T`:
+
+- `T.wire_size`, the size of the byte form, a `size` constant;
+- `T.get(xs: []u8, at: size) -> Option[T]` and `T.read(s: string, at:
+  size) -> Option[T]`, `None` when fewer than `T.wire_size` bytes follow
+  `at`: a message too short for its header is input, not a bug;
+- `v.put(xs: mut []u8, at: size)`, which writes the byte form and,
+  out of range, panics and writes nothing, and `v.push(sb: mut
+  strbuf)`, which appends it.
+
+A function or a method of the same name declared on `T` is refused.
+Each checks its length once, and every load and store after it is
+unchecked; a read copies out of the bytes, so nothing keeps a borrow
+of them, and `put` of what `get` read gives back the same bytes.
+`get` and `read` are `@noalloc @noblock @nopanic`, `put` `@noalloc
+@noblock` and `push` `@noblock` (docs/effects.md).
+
+Implementation status: in, without the `T: wire` bound of
+docs/layout.md. Both backends call the four functions as C the C
+generator writes beside the derived equality: an unaligned load or
+store of the runtime for each word, swapped where the order is not the
+target's.
+
 ## 4. Numerics
 
 The type names are settled (SYNTAX §4); §11.10 to §11.12 give the
@@ -1814,8 +1860,11 @@ a `bool` is a cast in C and a `zext` in the LLVM backend's IR.
 
 ### 4.5 Byte order
 
-A library concern. Explicit big-endian and little-endian encode and decode
-functions; nothing in the language is endianness-aware.
+Explicit big-endian and little-endian encode and decode functions
+(`std/encoding/binary`), and the byte form of a `@wire` struct (§3.6),
+whose declaration says the order of each word. Byte order is part of a
+declaration and never of a type, and the target's own order cannot be
+observed by safe code.
 
 ### 4.6 Secrets
 

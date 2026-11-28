@@ -14,6 +14,10 @@ import (
 func (g *Gen) emitBuiltin(inst *fnInst) {
 	fn := inst.fn
 	sig := inst.sig
+	if wl := types.WireDerived(fn); wl != nil {
+		g.emitWire(inst, wl)
+		return
+	}
 	pkg := ""
 	if fn.Pkg != nil {
 		pkg = fn.Pkg.Name
