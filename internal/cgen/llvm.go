@@ -1437,6 +1437,19 @@ func (l *llGen) memcpy(dst, src string, t types.Type) {
 		return
 	}
 	lo := l.layoutOf(t)
+	if lo.align >= 8 && lo.size%8 == 0 && lo.size <= 32 {
+		// A small value, a string or a slice, word by word: its words
+		// were usually just stored one by one, and a copy that loads
+		// them as one vector waits for those stores to drain instead of
+		// taking each from the store it follows (a store-forwarding
+		// stall: a third of XXH64's time over a slice made per round).
+		for off := int64(0); off < int64(lo.size); off += 8 {
+			w := l.tmp()
+			l.emit("%s = load i64, ptr %s", w, l.gep(src, off))
+			l.emit("store i64 %s, ptr %s", w, l.gep(dst, off))
+		}
+		return
+	}
 	l.declare("llvm.memcpy", "declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)")
 	l.emit("call void @llvm.memcpy.p0.p0.i64(ptr align %d %s, ptr align %d %s, i64 %d, i1 false)", lo.align, dst, lo.align, src, lo.size)
 }
@@ -1963,7 +1976,9 @@ func (l *llGen) forStmt(s *ast.ForStmt) {
 	hi := l.coerce(l.expr(r.Hi, et), et).v
 	l.flushTemps()
 	ty := l.scalar(et)
-	iv := l.alloca(ty, 8, "i")
+	// A plain alloca: nothing a panic cleans up reads the counter,
+	// and out of the frame, which escapes, it is a register.
+	iv := l.allocaPlain(ty, 8, "i")
 	l.emit("store %s %s, ptr %s", ty, lo, iv)
 	head, body, next, done := l.label("for"), l.label("forbody"), l.label("fornext"), l.label("endfor")
 	l.emit("br label %%%s", head)
@@ -2739,6 +2754,19 @@ func (l *llGen) fstring(x *ast.FString) llVal {
 	sbT := &types.Tuple{Elems: []types.Type{&types.Ptr{Elem: types.Typ[types.U8]}, types.Typ[types.Size], types.Typ[types.Size]}}
 	sb := l.allocaFor(sbT, "sb")
 	l.memzero(sb, sbT)
+	l.fstringInto(x, sb)
+	l.rtBridge("dxb_rt_sb_into_string", "void dxb_rt_sb_into_string(dx_string *out, dx_sb *sb) { *out = dx_sb_into_string(sb); }", "declare void @dxb_rt_sb_into_string(ptr, ptr)")
+	st := types.Typ[types.String]
+	out := l.allocaFor(st, "fstr")
+	l.emit("call void @dxb_rt_sb_into_string(ptr %s, ptr %s)", out, sb)
+	return llVal{t: st, v: out, tmp: l.newTemp(st, out)}
+}
+
+// fstringInto appends the pieces of an f-string to the dx_sb at sb:
+// a temporary of fstring's, or a strbuf's own for buf.push(f"..."), as
+// the C backend's genFStringInto.
+func (l *llGen) fstringInto(x *ast.FString, sb string) {
+	sbT := &types.Tuple{Elems: []types.Type{&types.Ptr{Elem: types.Typ[types.U8]}, types.Typ[types.Size], types.Typ[types.Size]}}
 	l.declare("dx_sb_push_bytes", "declare void @dx_sb_push_bytes(ptr, ptr, i64)")
 	for i, part := range x.Parts {
 		if part.X == nil {
@@ -2847,11 +2875,6 @@ func (l *llGen) fstring(x *ast.FString) llVal {
 			l.xlFinish(op)
 		}
 	}
-	l.rtBridge("dxb_rt_sb_into_string", "void dxb_rt_sb_into_string(dx_string *out, dx_sb *sb) { *out = dx_sb_into_string(sb); }", "declare void @dxb_rt_sb_into_string(ptr, ptr)")
-	st := types.Typ[types.String]
-	out := l.allocaFor(st, "fstr")
-	l.emit("call void @dxb_rt_sb_into_string(ptr %s, ptr %s)", out, sb)
-	return llVal{t: st, v: out, tmp: l.newTemp(st, out)}
 }
 
 // orExpr unwraps an Option or Result, falling back to the right side.
@@ -3642,6 +3665,15 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 			n := l.tmp()
 			l.emit("%s = load i64, ptr %s", n, l.gep(base, 8))
 			return llVal{t: types.Typ[types.Size], v: n}
+		}
+	}
+	// buf.push(f"...") formats straight into buf, as the C backend's
+	// does: no temporary buffer, no counted string built, pushed and
+	// freed per call. A strbuf is its dx_sb.
+	if xlField == nil && fn.Builtin && fn.Pkg != nil && fn.Pkg.Name == "prelude" && fn.Recv != nil && fn.Recv.Obj.Name() == "strbuf" && fn.Name() == "push" && ci.Derefs == 0 {
+		if fs, ok := ci.Args[0].(*ast.FString); ok {
+			l.fstringInto(fs, l.place(stripAnd(ci.Recv)))
+			return llVal{t: types.Unit, v: "undef"}
 		}
 	}
 	if fn.Builtin && fn.Pkg != nil && fn.Pkg.Name == "math" && fn.Name() == "sqrt" {

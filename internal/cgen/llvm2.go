@@ -2004,7 +2004,7 @@ func (l *llGen) forIter0(s *ast.ForStmt, ii *checker.IterInfo) {
 			l.emit("%s = load i64, ptr %s", length, l.gep(base, 8))
 		}
 		el := l.layoutOf(elem)
-		iv := l.alloca("i64", 8, "i")
+		iv := l.allocaPlain("i64", 8, "i")
 		l.emit("store i64 0, ptr %s", iv)
 		head, body, next, done := l.label("for"), l.label("forbody"), l.label("fornext"), l.label("endfor")
 		l.emit("br label %%%s", head)
