@@ -70,16 +70,16 @@ options:
 ```
 /// The time-stamp counter, or the virtual count on arm64.
 fn ticks() -> u64 {
-    let mut lo: u32
-    let mut hi: u32
     let mut t: u64
     unsafe {
         asm {
             amd64 {
                 "rdtsc"
-                out("rax") lo
-                out("rdx") hi
-                options(nomem, nostack, preserves_flags)
+                "shl rdx, 32"
+                "or rax, rdx"
+                out("rax") t
+                clobber("rdx")
+                options(nomem, nostack)
             }
             arm64 {
                 "mrs {t}, cntvct_el0"
@@ -93,7 +93,7 @@ fn ticks() -> u64 {
             }
         }
     }
-    ...
+    return t
 }
 ```
 
@@ -230,14 +230,12 @@ code, covers the instructions as well.
 **The C backend**, for the amd64 block of `ticks` above:
 
 ```
-uint32_t lo, hi;
+uint64_t t;
 {
     register uint64_t r_rax __asm__("rax");
-    register uint64_t r_rdx __asm__("rdx");
-    __asm__ volatile(".intel_syntax noprefix\n\trdtsc\n\t.att_syntax prefix"
-                     : "=&r"(r_rax), "=&r"(r_rdx));
-    lo = (uint32_t)r_rax;
-    hi = (uint32_t)r_rdx;
+    __asm__ volatile(".intel_syntax noprefix\n\trdtsc\n\tshl rdx, 32\n\tor rax, rdx\n\t.att_syntax prefix"
+                     : "=&r"(r_rax) : : "rdx", "cc");
+    t = r_rax;
 }
 ```
 
@@ -253,8 +251,8 @@ keeps it too, since C has nothing between; without
 (internal/target/fast.go), has no Intel syntax, and a unit with an
 `asm` goes to `cc`.
 
-**The LLVM backend** emits `call { i64, i64 } asm sideeffect
-inteldialect "rdtsc", "=&{rax},=&{rdx},~{dirflag},~{fpsr},~{flags},~{memory}"()`,
+**The LLVM backend** emits `call i64 asm sideeffect
+inteldialect "rdtsc\0Ashl rdx, 32\0Aor rax, rdx", "=&{rax},~{rdx},~{dirflag},~{fpsr},~{flags}"()`,
 `${0:k}` for a modified placeholder, a `$` in the template as `$$`,
 `memory(none)` or `memory(read)` on the call for `nomem` and
 `readonly`, and `unreachable` after a `noreturn` one. A function with
@@ -267,20 +265,20 @@ Each says what to write:
 ```
 error: asm is unsafe: put it inside unsafe { }
 error: this asm has no block for arm64, which the build targets: add
-       arm64 { ... } to it, or move the function into a file named
-       _amd64.dx and give arm64 one of its own (SPEC §8.5)
+       arm64 { ... } to it, or move the function into a file whose name
+       ends in _amd64.dx and give arm64 one of its own (SPEC §8.5)
 error: this asm is built for wasi/wasm32, which has no inline assembly:
-       move the function into a file named _amd64.dx or _arm64.dx and
-       give wasi/wasm32 one without asm
-error: wasm32 is not an asm architecture; the blocks are amd64, arm64
-       and riscv64
-error: amd64 has no register "eax"; name the whole register, "rax",
-       and give the operand a u32 to mean its low half
-error: "rsp" is the stack pointer and cannot be an operand; the block
-       may push and pop unless options(nostack) says not
+       move the function into a file whose name ends in _amd64.dx or
+       _arm64.dx and give wasi/wasm32 one without asm
+error: wasm32 is not an asm architecture: WebAssembly has no registers
+       to name; the blocks are amd64, arm64 and riscv64
+error: amd64 has no register "eax" to name: name the whole register,
+       "rax", and give the operand a type as wide as the part meant
+error: "rsp" is the stack pointer, which the block may push to and pop
+       from unless options(nostack) says not, and cannot be named in asm
 error: a u128 is two registers: pass x as u64 and (x >> 64) as u64
-error: an out operand is a mutable local or its field; write the
-       output to a local and store it with *p = v after the block
+error: an asm output is a mutable local or its field; write the output
+       to a local and store it after the block, *p = v
 error: {count} is not an operand of this block; name one, count =
        in(reg) n
 error: the operand named tmp is not in the template: remove the name,
@@ -288,8 +286,9 @@ error: the operand named tmp is not in the template: remove the name,
 error: the input k is a Secret[u64], so the output into x would
        declassify it: declare x as a Secret[u64], or write
        declassify(k) as the input
-error: a named label in asm, loop:, is defined twice wherever the
-       function is inlined; write a numeric label, 1: and jnz 1b
+error: a named label in asm, again:, is defined twice wherever the
+       function is inlined or a loop unrolled; write a numeric label, 1:
+       and jnz 1b
 error: options(noreturn) on the amd64 block and not the arm64 one;
        a statement that ends on one target ends on all
 ```
