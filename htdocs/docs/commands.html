@@ -28,9 +28,9 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>commands.md</b></nav>
 <main>
 <h1 id="commands-as-literals-a-design-sketch"><a href="#commands-as-literals-a-design-sketch">Commands as literals: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. Steps 1 and 4 of "How it would be
-built", streams and pipelines in the library and the script cache,
-are done; steps 2, 3, 5 and 6, the literal, script mode, reaping
+<p>Status: a sketch, not a decision. Steps 1, 2 and 4 of "How it would
+be built", streams and pipelines in the library, the literal and the
+script cache, are done; steps 3, 5 and 6, script mode, reaping
 without polling and the lint, are not. It is written to find out whether deoxlang can
 replace a shell script for the work shell scripts are used for,
 running other programs and wiring them together, with shell injection
@@ -111,8 +111,9 @@ and stays an ordinary name elsewhere.</p>
 interpolations: <code>--out={path}</code> and <code>{host}:/srv/backup/</code> are one
 argument each, the text and the value joined.</li>
 <li><code>'...'</code> is text taken as it is: no interpolation, no operator, no
-escape. <code>cmd"awk '{print $1}' {file}"</code> passes awk its program
-unchanged, as sh would.</li>
+escape but <code>\"</code>, the quote, which the literal's own quotes leave no
+other way to write. <code>cmd"awk '{print $1}' {file}"</code> passes awk its
+program unchanged, as sh would.</li>
 <li>The escapes of a string literal apply outside single quotes (<code>\"</code>,
 <code>\\</code>, <code>\t</code>), and <code>\'</code> is an apostrophe.</li>
 <li><code>{{</code> and <code>}}</code> are braces, as in an f-string (SYNTAX.md §19).</li>
@@ -382,7 +383,8 @@ of CI and was not run on Windows for this change. The package's
 tests write <code>Result[(), prelude.Error]</code>, since <code>Error</code> there now
 names <code>process.Error</code>.</p>
 </li>
-<li><strong>The literal.</strong> A <code>CMDSTRING</code> token (internal/token,
+<li>
+<p><strong>The literal.</strong> A <code>CMDSTRING</code> token (internal/token,
 internal/lexer), a <code>CmdLit</code> node with its parts (internal/ast,
 internal/parser), the split and its errors in a new
 internal/checker/cmdlit.go, recorded for the generator, which builds
@@ -391,7 +393,45 @@ formatter and the language server keep it as written. Test:
 <code>TestCmdLiterals</code> in the checker, a table of literals and their
 stages, arguments and redirections, and every error above with its
 message; a cmd/deox test that runs <code>cmd"printf %s {x}"</code> with <code>x</code>
-holding spaces, quotes, <code>;</code> and a leading <code>-</code>.</li>
+holding spaces, quotes, <code>;</code> and a leading <code>-</code>.</p>
+<p><em>Done.</em> The lexer reads <code>cmd"</code> as a <code>CMDSTRING</code> when nothing of a
+name comes before it, as it reads an f-string, except that a
+single-quoted part is text, braces included. The parser makes a
+<code>CmdLit</code> of the text as written and the interpolations, <code>{x}</code> and
+<code>{..xs}</code>, each with its spec. internal/checker/cmdlit.go splits the
+text into words and operators, then into stages, and gives the
+errors above, the first of a literal only, since what follows a
+mistake in sh's syntax, the <code>)</code> of a <code>$(</code>, is seldom one of its
+own. It then lowers the literal to a block that builds the
+Pipeline with <code>process.command</code>, a field set for each word in the
+order written, so that the interpolations are evaluated left to
+right, and <code>process.pipeline</code>; the block is checked as any code is,
+<code>Info.Erased</code> maps the literal to it, and both backends compile the
+block, so neither has code of its own for the literal. Its names
+hold a <code>·</code>, which no program can spell. A word is a string literal,
+or an f-string of its text and interpolations; <code>{..xs}</code> is a for
+loop that pushes each element formatted. Two of the errors are
+given where the block is checked, with the literal's text: a list
+written <code>{x}</code>, in the f-string's check, and <code>{..n}</code> of a value that
+is not a list, an array or a slice, in the for loop's. The literal
+takes the name os/process is imported under, an alias included,
+and a package-level <code>let</code> may be one. The formatter keeps the text
+as written and formats the interpolations, the language server
+counts a literal as a use of the process import, and the
+tree-sitter grammar, vim and VS Code read it. Found on the way: a
+stage whose file of a redirection could not be opened was
+<code>NotFound</code> of the program, as posix_spawn's ENOENT is; it is now
+<code>Io</code>, "cannot open PATH". <code>TestCmdLiterals</code> (internal/checker) is a
+table of literals and their stages, every error with its message
+and position, and the literal without the import;
+<code>TestCmdLiteralChecks</code> accepts an alias, values of each kind, and
+<code>cmd</code> as a name; <code>TestCmdLiteralArguments</code> (cmd/deox) runs
+testdata/cmdlit.dx under both backends with arguments that hold
+spaces, quotes, <code>;</code>, <code>&amp;&amp;</code>, <code>$HOME</code>, <code>*</code>, backquotes, an empty one
+and a leading <code>-</code>, each reaching printf as it is, and a pipe, a
+redirection to a file and two failing stages; posix_test.dx has
+the missing file.</p>
+</li>
 <li><strong>Script mode.</strong> The parser accepts statements in a file whose
 first line is <code>#!</code>; the checker gives them the implicit <code>main</code>; the
 driver runs any file that starts with <code>#!</code> (cmd/deox/help.go).

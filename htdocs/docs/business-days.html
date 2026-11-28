@@ -28,7 +28,7 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>business-days.md</b></nav>
 <main>
 <h1 id="business-days-a-design-sketch"><a href="#business-days-a-design-sketch">Business days: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. Steps 1 and 2 of "How it would be
+<p>Status: a sketch, not a decision. Steps 1 to 3 of "How it would be
 built" are done, and their <em>Done</em> paragraphs say what was built and
 how it is tested; the rest is not. It is written to find out what a program
 that settles trades, accrues interest or counts days to a deadline
@@ -291,14 +291,41 @@ errors of <code>parse</code> by its message, the four of <code>calendar</code>,
 join with a calendar of weekends alone, and a join of calendars
 that share no day.</p>
 </li>
-<li><strong>Rolls and business-day arithmetic</strong>: <code>Roll</code>, <code>adjust</code>,
+<li>
+<p><strong>Rolls and business-day arithmetic</strong>: <code>Roll</code>, <code>adjust</code>,
 <code>add_business_days</code>, <code>business_days_between</code>. Test: each roll at a
 month end and over a holiday; <code>add_business_days</code> and
 <code>business_days_between</code> against a day-by-day walk over every start
 in four years and <code>n</code> from -30 to 30; and vectors drawn by a script
 from NumPy's <code>busday_offset</code> and <code>busday_count</code>
 (<code>scripts/busday_vectors.py</code>, checked in with its output, as
-<code>scripts/decimal_vectors.py</code> is), so the test needs no Python.</li>
+<code>scripts/decimal_vectors.py</code> is), so the test needs no Python.</p>
+<p><em>Done.</em> std/time/business/business.dx has <code>Roll</code>, <code>adjust</code>,
+<code>add_business_days</code> and <code>business_days_between</code> as above, with
+three things settled. Every question checks its day, so
+<code>adjust(d, Unadjusted)</code> is <code>OutOfRange</code> past the data too; the
+modified rolls look no further than the month, so a month that
+ends where the data does still rolls back inside it. A calendar
+whose weekend is every day of the week has no business day, and
+arithmetic on it is <code>Invalid</code> rather than a walk without end.
+<code>business_days_between(a, b)</code> with <code>b</code> before <code>a</code> is NumPy's: minus
+the business days after <code>b</code> up to <code>a</code>, <code>a</code> counted and <code>b</code> not, so
+it is not minus <code>business_days_between(b, a)</code>. A calendar keeps,
+beside its holidays, how many of them fall on a weekday, so a count
+is whole weeks, at most six days and two binary searches;
+<code>add_business_days</code> jumps by whole weeks with that count and walks
+the last few days. Tested by std/time/business/business_test.dx:
+each roll on a business day, over Easter, at both ends of a month
+and over Christmas; a month that ends with the data; <code>OutOfRange</code>
+and <code>Invalid</code> of each function; T+2 from a Saturday and over
+Easter; and <code>add_business_days</code> and <code>business_days_between</code> against
+a day-by-day walk from every day of 2025 to 2028 with <code>n</code> from -30
+to 30, under a weekend of Saturday and Sunday and one of five days.
+And by std/time/business/vectors_test.dx, 2,400 cases over TARGET
+and a calendar of drawn holidays with a Friday and Saturday
+weekend, answered by NumPy's <code>busday_offset</code> and <code>busday_count</code> and
+written by scripts/busday_vectors.py.</p>
+</li>
 <li><strong>Day counts</strong> in std/time/daycount: <code>Convention</code>, <code>Fraction</code> with
 <code>to_f64</code> and <code>of</code>, and <code>act_act_icma</code>. Test: the worked examples of
 ISDA's 2006 definitions and of its "EMU and market conventions"

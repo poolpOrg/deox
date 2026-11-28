@@ -31,12 +31,15 @@
 <p><code>import &quot;time/business&quot;</code></p>
 <p>Business-day calendars: which days of the week are not business
 days, which holidays a market or a country closes on, and the range
-of days those holidays are known for.</p>
+of days those holidays are known for; and the arithmetic of business
+days over them.</p>
 <pre><code>@embed(&#34;calendars/target.txt&#34;)
 let target_text: string
 
 let target = business.parse(target_text)?
 if target.is_business(trade)? { settle(trade) }
+let t2 = target.add_business_days(trade, 2)?                // T+2
+let pay = target.adjust(coupon, business.Roll.ModifiedFollowing)?
 let both = target.join(business.parse(london_text)?)?    // TARGET+GBLO</code></pre>
 <p>The package carries no holiday data: a program loads its calendars,
 from a file it reads or one it embeds, in the form parse reads:</p>
@@ -73,8 +76,12 @@ covers every day.</p>
 <li><a href="#Calendar.is_holiday"><code>pub fn (c: Calendar) is_holiday(d: time.Day) -&gt; Result[bool, CalendarError]</code></a></li>
 <li><a href="#Calendar.holidays"><code>pub fn (c: Calendar) holidays(from: time.Day, to: time.Day) -&gt; Result[List[time.Day], CalendarError]</code></a></li>
 <li><a href="#Calendar.join"><code>pub fn (c: Calendar) join(other: Calendar) -&gt; Result[Calendar, CalendarError]</code></a></li>
+<li><a href="#Calendar.adjust"><code>pub fn (c: Calendar) adjust(d: time.Day, roll: Roll) -&gt; Result[time.Day, CalendarError]</code></a></li>
+<li><a href="#Calendar.add_business_days"><code>pub fn (c: Calendar) add_business_days(d: time.Day, n: int) -&gt; Result[time.Day, CalendarError]</code></a></li>
+<li><a href="#Calendar.business_days_between"><code>pub fn (c: Calendar) business_days_between(a: time.Day, b: time.Day) -&gt; Result[int, CalendarError]</code></a></li>
 </ul>
 </li>
+<li><a href="#Roll"><code>pub enum Roll { ... }</code></a></li>
 </ul>
 <h2>Functions</h2>
 <h3 id="calendar"><a href="#calendar">fn calendar</a></h3>
@@ -181,6 +188,54 @@ cover: the calendar of a payment between accounts in two markets.
 It is named c&#39;s name, a plus and other&#39;s: TARGET+GBLO. Invalid when
 the two cover no day in common.</p>
 </div>
+<h4 id="Calendar.adjust"><a href="#Calendar.adjust">fn (Calendar) adjust</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Calendar">Calendar</a>) adjust(d: <a href="time.html#Day">time.Day</a>, roll: <a href="#Roll">Roll</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="time.html#Day">time.Day</a>, <a href="#CalendarError">CalendarError</a>]</pre>
+<p>d if it is a business day, and otherwise the business day roll
+moves it to. OutOfRange when the calendar does not cover d or the
+days up to the one it moves to; Invalid when every day of the week
+is in the weekend.</p>
+</div>
+<h4 id="Calendar.add_business_days"><a href="#Calendar.add_business_days">fn (Calendar) add_business_days</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Calendar">Calendar</a>) add_business_days(d: <a href="time.html#Day">time.Day</a>, n: int) -&gt; <a href="prelude.html#Result">Result</a>[<a href="time.html#Day">time.Day</a>, <a href="#CalendarError">CalendarError</a>]</pre>
+<p>The nth business day after d, d itself not counted whether or not
+it is one; before d when n is negative, and adjust(d, Following)
+when n is 0. What &#34;T+2&#34; means: a trade on a Saturday settles on the
+Tuesday, as QuantLib&#39;s advance has it. NumPy&#39;s busday_offset moves
+d to a business day first and then counts, and settles that trade
+on the Wednesday. OutOfRange when the calendar does not cover d or
+the days up to the answer; Invalid when every day of the week is in
+the weekend.</p>
+</div>
+<h4 id="Calendar.business_days_between"><a href="#Calendar.business_days_between">fn (Calendar) business_days_between</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Calendar">Calendar</a>) business_days_between(a: <a href="time.html#Day">time.Day</a>, b: <a href="time.html#Day">time.Day</a>) -&gt; <a href="prelude.html#Result">Result</a>[int, <a href="#CalendarError">CalendarError</a>]</pre>
+<p>The number of business days from a to b, a counted and b not; when
+b is before a, minus the number after b up to a, b not counted and
+a counted. This is NumPy&#39;s busday_count; Excel&#39;s NETWORKDAYS counts
+both ends. The whole weeks are counted at once and the holidays
+found by binary search, so thirty years cost what a week does.
+OutOfRange when the calendar does not cover the days counted.</p>
+</div>
+<h3 id="Roll"><a href="#Roll">enum Roll</a></h3>
+<pre>pub enum Roll {
+    /// It does not move.
+    Unadjusted
+    /// To the first business day after it.
+    Following
+    /// To the first business day after it, unless that is in the next
+    /// month; then to the last business day before it. The usual roll
+    /// of a payment date.
+    ModifiedFollowing
+    /// To the last business day before it.
+    Preceding
+    /// To the last business day before it, unless that is in the
+    /// month before; then to the first business day after it.
+    ModifiedPreceding
+}</pre>
+<p>How a day that is not a business day moves to one (ISDA 2006
+§4.12).</p>
 </main>
 
 </div>

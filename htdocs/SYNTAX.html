@@ -108,7 +108,8 @@ where a byte is wanted: <code>s[i] == '*'</code>, <code>let b: u8 = 'x'</code>, 
 arm over a byte.</li>
 <li>String literals: <code>"..."</code> with escapes, on one line; <code>r"..."</code> raw: no
 escapes, may span lines, cannot hold a <code>"</code>; <code>f"..."</code> with <code>{expr}</code>
-interpolation (§19).</li>
+interpolation (§19); <code>cmd"..."</code>, a command (§19b). The prefix is one
+only directly before the quote: <code>cmd</code> is an ordinary name elsewhere.</li>
 <li>Keywords (reserved): <code>fn let mut pub if else for while loop match
 return break continue spawn select case chan defer errdefer unsafe
 asm extern own ref weak discard or true false nil</code>. Using one
@@ -1160,6 +1161,40 @@ with <code>e</code> otherwise; <code>NaN</code>, <code>+Inf</code> and <code>-In
 not yet. A float prints as C's <code>%g</code>, six significant digits, so
 <code>{1.0 / 3.0}</code> is <code>0.333333</code> and does not read back; NaN and the
 infinities are spelled as the C library spells them.)</p>
+<h2 id="19b-command-literals"><a href="#19b-command-literals">19b. Command literals</a></h2>
+<p><code>cmd"..."</code> is a command to run, a <code>process.Pipeline</code> (SPEC §5.4). Its
+text is split into words when the program is compiled, and nothing
+interpolated is split again:</p>
+<pre class="code">cmd"tar -czf {out} -C {dir} {..files}".run()?
+let head = cmd"git rev-parse --short HEAD".output()?
+cmd"journalctl -u app --since today | grep -c ERROR".output()?
+cmd"pg_dump {db} &gt; {path} 2&gt;&gt; {log}".run()?
+cmd"LC_ALL=C sort -u {file}".run()?
+cmd"awk '{print $1}' {file}".run()?</pre>
+<ul>
+<li>Spaces and tabs separate words. Text and interpolations written
+together are one word: <code>--out={path}</code>, <code>{host}:/srv/backup/</code>.</li>
+<li><code>{x}</code> is one argument, formatted as in an f-string, a spec
+included: <code>{mode:o}</code>. <code>{..xs}</code> is one argument for each element of
+a list, an array or a slice, none for an empty one, and is a word
+of its own.</li>
+<li><code>'...'</code> is text as it is, braces and operators included, and no
+escape but <code>\"</code>, which is the quote: <code>'{print $1}'</code>, <code>'*.log'</code>,
+<code>''</code> (an empty argument). Outside it the escapes of a string literal
+apply, <code>\'</code> is an apostrophe, and <code>{{</code> and <code>}}</code> are braces.</li>
+<li>Words of the form <code>NAME=value</code> before the program set that variable
+for the command. The program is the first other word.</li>
+<li><code>|</code> joins two commands, standard output to standard input. <code>&lt; p</code>,
+<code>&gt; p</code>, <code>&gt;&gt; p</code>, <code>2&gt; p</code>, <code>2&gt;&gt; p</code> redirect a stream to or from the
+file at the next word, which may be interpolated and need not be
+spaced: <code>2&gt;/dev/null</code>. <code>2&gt;&amp;1</code> sends standard error where standard
+output goes, and is written after a redirection of standard output.</li>
+<li>What sh would read otherwise is an error that says what to write:
+<code>*</code>, <code>?</code> and <code>[</code> (globs), <code>$</code>, <code>`</code>, <code>;</code>, <code>&amp;</code>, <code>&amp;&amp;</code>, <code>||</code>, <code>(</code>,
+<code>)</code>, <code>&lt;&lt;</code>, <code>|&amp;</code>, <code>&gt;&amp;</code>, and <code>~</code> or <code>#</code> at the start of a word. Quoted,
+each is text.</li>
+</ul>
+<p>A command literal is one line, as a string is.</p>
 <h2 id="20-enum-variants"><a href="#20-enum-variants">20. Enum variants</a></h2>
 <p>Variants are exported with their enum; there is no per-variant visibility.
 Hiding a variant would make exhaustive matching impossible for callers.
