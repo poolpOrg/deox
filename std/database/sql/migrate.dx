@@ -1,0 +1,102 @@
+// Migrations: a schema brought from one version to the next by SQL
+// texts applied in order, each once, and recorded in the database
+// (docs/queries.md).
+//
+//   @embed("schema/001_users.sql") let m001: string
+//   @embed("schema/002_email.sql") let m002: string
+//
+//   sql.migrate(db, &[
+//       sql.migration(1, "users", m001),
+//       sql.migration(2, "email", m002),
+//   ])?
+//
+// The list is written by hand, in order: there is no directory scan.
+// There are no down migrations: a rollback is a new migration forward.
+
+@build(os != "none" && os != "wasi")
+
+import "crypto/sha256"
+
+/// One version of a schema: the SQL text that brings the database to
+/// it from the version before.
+pub struct Migration {
+    /// Its number, greater than the one before it in the list.
+    pub version: int
+    /// A word for the messages: "users", "email".
+    pub name: string
+    /// One statement or more, separated as the driver separates them.
+    pub text: string
+}
+
+/// The migration to version, called name, of this text.
+pub fn migration(version: int, name: string, text: string) -> Migration {
+    return Migration{ version: version, name: name.copy(), text: text.copy() }
+}
+
+/// Applies, in order, each migration of the list that the database
+/// has not had, each in its own transaction with the row that records
+/// it in the table deox_migrations, which is created when it is
+/// missing. A migration that fails is rolled back, the ones before it
+/// stay applied, and the error names it. A migration whose text has
+/// changed since it was applied, and a database at a version the list
+/// does not have, are errors of kind Arguments, before anything is
+/// applied.
+pub fn migrate(db: Conn, list: []Migration) -> Result[(), Error] {
+    for i in 1..list.len() {
+        if list[i].version <= list[i - 1].version {
+            return Err(error(Arguments, f"migration {list[i].version} ({list[i].name}) comes after migration {list[i - 1].version} ({list[i - 1].name}): list the migrations by increasing version, each once"))
+        }
+    }
+    discard db.exec("create table if not exists deox_migrations (version bigint primary key, name text not null, sum text not null, applied timestamp not null default current_timestamp)", [])?
+    let applied = applied_versions(db, list)?
+    for m in list {
+        if applied.contains(m.version) { continue }
+        match apply(db, m) {
+            Ok(_)  => { }
+            Err(e) => {
+                let mut failed = e
+                failed.text = f"migration {m.version} ({m.name}) failed, and the database is at the one before it: {failed.text}"
+                return Err(failed)
+            }
+        }
+    }
+    return Ok
+}
+
+// The versions the database has had, each checked against the list.
+fn applied_versions(db: Conn, list: []Migration) -> Result[Set[int], Error] {
+    let mut out = Set[int]()
+    let mut rows = db.query("select version, name, sum from deox_migrations order by version", [])?
+    while let Some(row) = rows.next()? {
+        let version = row.int(0)? as int
+        let name = row.text(1)?
+        let sum = row.text(2)?
+        let at = find(list, version) or return Err(error(Arguments, f"the database is at migration {version} ({name}), which the list does not have: a newer program migrated it; run that one, or add the migration to the list"))
+        if sha256.hex_sum(list[at].text) != sum {
+            return Err(error(Arguments, f"migration {version} ({list[at].name}) was changed after it was applied: give it back the text it was applied with, and put the change in a new migration"))
+        }
+        out.insert(version)
+    }
+    return Ok(out)
+}
+
+fn find(list: []Migration, version: int) -> Option[size] {
+    for i in 0..list.len() {
+        if list[i].version == version { return Some(i) }
+    }
+    return None
+}
+
+fn apply(db: Conn, m: Migration) -> Result[(), Error] {
+    let statements = db.state.driver.split(m.text)?
+    let tx = db.begin()?
+    for s in statements { discard tx.exec(s, [])? }
+    // $1 is a parameter to SQLite as to PostgreSQL.
+    discard tx.exec("insert into deox_migrations (version, name, sum) values ($1, $2, $3)", [
+        int(m.version),
+        text(m.name),
+        text(sha256.hex_sum(m.text)),
+    ])?
+    tx.commit()?
+    return Ok
+}
