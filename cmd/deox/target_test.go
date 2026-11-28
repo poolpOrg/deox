@@ -641,9 +641,6 @@ func crossBuildRuns(t *testing.T, tg target.Target) {
 			src = "testdata/debug.dx"
 		case "inlineasm":
 			// docs/asm.md: the other architecture's blocks.
-			if tg.Arch == "riscv64" {
-				continue
-			}
 			src = "../../internal/cgen/testdata/inlineasm.dx"
 		case "floatstructs":
 			// docs/games.md, step 3: structs of floats by value against
