@@ -78,6 +78,8 @@ type Info struct {
 	VariantLits map[*ast.StructLit]*types.Var
 	// MatchTypes describes each `match type f.type`.
 	MatchTypes map[*ast.MatchExpr]*MatchTypeInfo
+	// ParamMatches describes each `match type T`.
+	ParamMatches map[*ast.MatchExpr]*ParamMatch
 	// ArenaMakes describes each a.make(T{...}) (arena.go).
 	ArenaMakes map[*ast.CallExpr]*ArenaMake
 	// Funcs maps declarations to their objects.
@@ -425,6 +427,7 @@ func newInfo() *Info {
 		VariantOps:    map[ast.Expr]*VariantOp{},
 		VariantLits:   map[*ast.StructLit]*types.Var{},
 		MatchTypes:    map[*ast.MatchExpr]*MatchTypeInfo{},
+		ParamMatches:  map[*ast.MatchExpr]*ParamMatch{},
 		ArenaMakes:    map[*ast.CallExpr]*ArenaMake{},
 		Funcs:         map[*ast.FuncDecl]*types.Func{},
 		Decls:         map[*types.Package][]*DeclInfo{},

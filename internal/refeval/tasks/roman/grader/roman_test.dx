@@ -1,0 +1,38 @@
+@test fn writes() {
+    let cases = [
+        (1, "I"),
+        (4, "IV"),
+        (9, "IX"),
+        (14, "XIV"),
+        (40, "XL"),
+        (90, "XC"),
+        (400, "CD"),
+        (944, "CMXLIV"),
+        (1994, "MCMXCIV"),
+        (2024, "MMXXIV"),
+        (3999, "MMMCMXCIX"),
+    ]
+    for (n, want) in cases {
+        let got = to_roman(n) or "none"
+        assert(got == want, f"{n}: {got}")
+    }
+    assert(to_roman(0).is_none(), "zero")
+    assert(to_roman(4000).is_none(), "4000")
+    assert(to_roman(-5).is_none(), "negative")
+}
+
+@test fn reads() {
+    assert((from_roman("MCMXCIV") or 0) == 1994, "1994")
+    assert((from_roman("XLII") or 0) == 42, "42")
+    assert((from_roman("I") or 0) == 1, "1")
+    for bad in ["", "IIII", "VX", "IC", "MMMM", "xiv", "IIV", "VV", "XIIIV", "ABC", "CDD"] {
+        assert(from_roman(bad).is_none(), f"{bad} is not a numeral")
+    }
+}
+
+@test fn round_trip() {
+    for n in 1..4000 {
+        let s = to_roman(n) or panic(f"{n}")
+        assert((from_roman(s) or 0) == n, f"{n} through {s}")
+    }
+}

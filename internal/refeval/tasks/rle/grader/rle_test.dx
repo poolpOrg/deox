@@ -1,0 +1,35 @@
+@test fn encodes() {
+    assert(encode("aaab") == "3a1b", encode("aaab"))
+    assert(encode("") == "", "empty")
+    assert(encode("abc") == "1a1b1c", encode("abc"))
+    assert(encode("zzzzzzzzzzzz") == "12z", encode("zzzzzzzzzzzz"))
+    assert(encode("  !!") == "2 2!", encode("  !!"))
+}
+
+@test fn decodes() -> Result[(), Error] {
+    assert(decode("3a1b")? == "aaab", "3a1b")
+    assert(decode("12x")? == "xxxxxxxxxxxx", "12x")
+    assert(decode("")? == "", "empty")
+    assert(decode("1a2b3c")? == "abbccc", "1a2b3c")
+    return Ok
+}
+
+fn fails(s: string) -> bool {
+    return match decode(s) {
+        Ok(_)  => false
+        Err(_) => true
+    }
+}
+
+@test fn rejects() {
+    for bad in ["a", "3", "2a3", "0a", "3ab", "00a"] {
+        assert(fails(bad), f"{bad} is not an encoding")
+    }
+}
+
+@test fn round_trip() -> Result[(), Error] {
+    for s in ["hello", "aaaaaaaaaaaaaaaaaaaaaaaaaab", "x", "mississippi"] {
+        assert(decode(encode(s))? == s, s)
+    }
+    return Ok
+}

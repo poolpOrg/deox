@@ -1476,7 +1476,7 @@ func (p *printer) matchExpr(e *ast.MatchExpr) string {
 		head += "mut "
 	}
 	head += p.expr(e.Subject)
-	if e.Type {
+	if e.Type && !e.Param {
 		head += ".type"
 	}
 	head += " {"

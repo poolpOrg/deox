@@ -341,6 +341,10 @@ type TypeParam struct {
 	// symbol U stands for in unit expressions, f64[U**2], which is bound
 	// to a UnitArg. Such a parameter has no bounds.
 	Unit *UnitSym
+	// Narrow is the type the parameter is in the arm of a `match type T`
+	// that names one, while the checker checks that arm: there T is that
+	// type, and Identical says so. Nil everywhere else.
+	Narrow Type
 }
 
 // IsConst reports whether the parameter is a constant (`N: size`).
@@ -686,6 +690,12 @@ func Identical(a, b Type) bool {
 	}
 	if a == nil || b == nil {
 		return false
+	}
+	if p, ok := a.(*TypeParam); ok && p.Narrow != nil {
+		return Identical(p.Narrow, b)
+	}
+	if p, ok := b.(*TypeParam); ok && p.Narrow != nil {
+		return Identical(a, p.Narrow)
 	}
 	switch x := a.(type) {
 	case *Basic:

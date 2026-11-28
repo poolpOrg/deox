@@ -287,10 +287,8 @@ compilers write memory back before the block and read it again after;
 without `preserves_flags` the flags are lost; without `nostack` an
 amd64 block runs below the red zone. A block is never removed, nor
 moved across another, a `volatile` access or an atomic.
-Implementation status: the C backend compiles the amd64 and arm64
-blocks, and under `-backend=llvm` a function with `asm` is compiled
-in the C unit (docs/asm.md, step 3); riscv64's are checked and not
-compiled (step 5).
+Implementation status: both backends compile the amd64 and arm64
+blocks; riscv64's are checked and not compiled (docs/asm.md, step 5).
 
 ### 2.8 Deterministic cleanup
 
@@ -980,6 +978,16 @@ is the one type parameter with a default value (§11.2): `T()` is its
 zero, so `let mut acc = T()` starts a sum over any number type. It is
 `formattable` too, and an f-string formats it as it formats the
 number type, through that type's own `format()` when it has one.
+
+**A generic body may branch on its type parameter.** `match type T`, on
+a type parameter of the function or its receiver, names in each arm
+types `T`'s bounds allow, joined by `|`, and ends with `_`, since no
+bound is a list of types. An arm that names one type is checked with
+`T` that type, so in `f32 => return matmul_f32(a, b)` a `Tensor[T]` is
+a `Tensor[f32]`; each instance compiles the first arm that names its
+type, or `_`, and none of the others. A named number is its own type,
+not the one it is named over. This is how a kernel written once over
+`T` takes a vector path for `f32` (docs/tensors.md).
 
 **A bound can ask about fields.** `fields[B]` is satisfied by a struct
 each of whose fields, those the bound's package can name, satisfies
@@ -2266,10 +2274,29 @@ sleeper's deadline, so a sleep, a timer, a ticker or a context's
 deadline takes no real time and compute takes no virtual time. A task
 that reads the clock ten thousand times with no task parking meanwhile
 panics, saying to sleep or wait instead. A run in which every task
-waits and none sleeps is a deadlock: it prints the task dump of
-`runtime.dump_tasks()` and panics, with the seed. The network is not
-simulated, and a socket is refused with a panic saying so; what it
-becomes is the sketch's.
+waits, none sleeps and nothing is on the way on the network is a deadlock: it prints the task dump of
+`runtime.dump_tasks()` and panics, with the seed.
+The network is simulated, in memory, and nothing leaves the process.
+`std/net`'s calls keep their signatures. A listener and a UDP socket
+are an address in the simulator's table; a port of 0 is the next free
+one from 49152, the same in every run. A host name is known once
+something has listened or bound on it (`net.listen("a:7000")`) and
+stays known; `localhost` is 127.0.0.1 and then ::1; an address is
+itself, and a listener on every interface takes a dial to any of
+them. A dial to an address nobody listens on is refused
+(ECONNREFUSED), and one to a name nobody bound is `io.Error.NotFound`.
+What one end of a connection writes reaches the other after a latency
+drawn from a fifth stream of the seed, in the order it was written; a
+datagram arrives after one of its own, so two may arrive out of order,
+and one that nobody is bound to receive is lost. `runtime/sim`'s
+`sim.network().latency(min, max)` sets the bounds of the latencies
+drawn from then on, 10 µs to 1 ms until it is called, and changes
+nothing outside the simulator. A delivery is an event on the virtual
+clock, which moves to the first sleeper or the first delivery,
+whichever comes first; a dial takes a round trip. A connection holds
+256 KiB that its peer has not read, beyond which a write waits for the
+peer to read. A wait on any other descriptor, a pipe or a terminal,
+panics, saying that only sockets are simulated.
 
 Threads are made as they are needed and kept: there are never more
 than the workers plus the calls that were taken from at one time, and
@@ -2578,14 +2605,21 @@ visibility, and import.
   A `let` whose initialiser calls functions is computed by the compiler
   when what it reaches is pure and it is given constants
   (docs/consteval.md): integer arithmetic of up to 64 bits with the
-  traps of §4.3 and its named forms, `bool`, `rune`, and arrays, tuples,
-  structs and enums of them, through loops, matches, methods and generic
-  functions. A `Secret[T]` may be made, from a constant or as a
+  traps of §4.3 and its named forms, `bool`, `rune`, `f32` and `f64`,
+  and arrays, tuples, structs and enums of them, through loops,
+  matches, methods and generic functions. A float is computed with the
+  operations §4.3 calls exact, each rounded to its type as the target
+  rounds it and none fused, so the value is the bits the program would
+  compute at start-up; the inexact functions of `math` are never
+  computed by the compiler, as one call has one result on a target,
+  its C library's. A NaN computed so is a quiet NaN whose sign and
+  payload are not the program's to rely on, as at run time. A `Secret[T]` may be made, from a constant or as a
   default, and copied, but not operated on: its operators are not the
   public ones (§4.6). Its value is static data as above, the same on every
   target. Anything else the evaluation reaches (a builtin, a foreign
   function, a package-level `mut`, a value that is not itself a
-  constant, a float, a string, an operator on a secret), a trap, or more than ten million steps
+  constant, an inexact function of `math`, a 16-bit float, a string,
+  an operator on a secret), a trap, or more than ten million steps
   of evaluation leaves the value to its initialiser, which computes it
   at start-up, and traps there if it traps: the compiler changes when
   the value is computed, never what it is.
@@ -2597,8 +2631,9 @@ visibility, and import.
   the chain of calls that led there, innermost last: a spent budget, a
   trap (an overflow, an index out of bounds), something only the
   running program can do (a builtin that reaches the system or the
-  process, a foreign function, a package-level `let mut`), or what the
-  evaluator does not compute yet (floats, strings, most builtins). Its
+  process, a foreign function, a package-level `let mut`, an inexact
+  function of `math`), or what the evaluator does not compute yet
+  (16-bit floats, strings, most builtins). Its
   budget is a hundred million steps, which `@steps(n)` before it
   replaces (SYNTAX.md §16), so that what a package means depends on its
   sources and on no flag; a `let` it reads is evaluated on a `let`'s
@@ -2884,7 +2919,11 @@ a whole body is, in constant memory and without `max_body`;
 returns an `Incoming` at the end of the last head, its timeout
 covering the connections, the redirects and the head and not the
 body, whose waits end with the caller's stop or context, and whose
-drop ends the call; a
+drop ends the call; `streaming` is a Response whose body a `Producer`
+makes after the head, a piece at a time, each piece one chunk asked
+for only once the one before is written, under its own write timeout,
+unframed to HTTP/1.0 and cut short when the producer fails or the
+server stops, and answered with 500 over HTTP/2; a
 Response's trailers are read after a chunked body, a `Body`'s by its
 `trailers`, and sent after one when a handler sets them, except to
 HTTP/1.0); `sync` (Mutex, AtomicInt, WaitGroup, and Once: a function run once
@@ -2944,7 +2983,13 @@ slice of structs and read back as them through `fields[T]`, the
 struct checked against the frame before the first row with every
 field that does not fit listed; projections and views that share the
 columns' buffers by count, `concat`, and `format` in Polars's layout;
-a column's values lent as a slice borrowed from it); `protobuf` (protocol buffers: a wire Writer and Reader a
+a column's values lent as a slice borrowed from it; expressions, values
+built from `col` and literals with `+ - * /` and methods, checked
+against the frame's types before any row is computed, the operands of
+one type but for an integer in a decimal's place, integer overflow and
+division by zero errors and not traps, decimals exact unless a scale
+and a rounding are named, a null in an operand a null in the result;
+`filter`, `with_column` and `project`); `protobuf` (protocol buffers: a wire Writer and Reader a
 field at a time, and a struct as a message through `fields[T]`, each
 field numbered by its proto tag, `@tag("proto", "3,zigzag")`, with
 `zigzag`, `fixed` and `unpacked` saying what the type does not; a
@@ -2996,7 +3041,8 @@ name); `runtime` (collect_cycles, live_boxes, with_stack and
 with_stack_get, which run a closure on a larger stack, §6.1,
 stack_remaining, the bytes of stack a recursion still has, and
 start_cpu_profile, stop_cpu_profile, write_heap_profile and dump_tasks,
-§10); `ffi`;
+§10); `runtime/sim` (what a test sees of the simulator, §6.2:
+network, and the latency of its deliveries); `ffi`;
 `tls` (a binding to the system's OpenSSL: a Config, a Context made
 from it once, client, server, dial, dial_ctx and listen, and a Conn
 that is an io.Reader and an io.Writer with close, peer_certificate,
@@ -3649,7 +3695,7 @@ and what stands before `_test` selects it like any other file:
 
 The systems are `darwin`, `linux`, `openbsd`, `freebsd`, `netbsd`,
 `windows`, `none` and `wasi`, the architectures `amd64`, `arm64`,
-`riscv64`, which pairs with `linux` alone for now, and `wasm32`, which
+`riscv64`, which pairs with `linux` and `none` alone for now, and `wasm32`, which
 pairs with `wasi` alone; any other word after an underscore is
 part of the file's name. `wasi/wasm32` is WebAssembly under a WASI
 runtime: files, clocks, the environment and randomness as WASI gives
@@ -4641,6 +4687,7 @@ later steps.
   | `linux/arm64` | from `linux/amd64` (clang, lld) | cross-built, and run under qemu in CI; a native job runs when the repository is public |
   | `linux/riscv64` | from `linux/amd64` (clang, lld, or `riscv64-linux-gnu-gcc` as `$CC`) | cross-built, and run under qemu in CI by `TestCrossBuildRuns`: sum's, pipe's and sim's selftests and a panic's trace, under both backends (docs/targets.md) |
   | `linux-musl/amd64` | natively (`musl-gcc`) | built and run in CI |
+  | `none/amd64`, `none/arm64`, `none/riscv64` | from `linux/amd64` (clang, lld) | objects linked with a host of system calls and run under qemu in CI by `TestFreestanding`, and booted as kernels under qemu's system emulators by `TestBoot`, riscv64's through OpenSBI (docs/freestanding.md, docs/targets.md) |
   | `darwin/arm64` | natively | run in CI for a push to the `platforms` branch (last run green at commit 533bdca), failing the workflow when it fails: build, check, the tests of every standard package, the examples' selftests; the driver's and the backends' Go suites weekly, reporting without failing the workflow (docs/macos.md) |
   | `freebsd/amd64` | natively, in a virtual machine | run in CI weekly: build, check, hello and a hundred tasks run repeatedly, the standard library's tests; reports without failing the workflow, and has not passed yet (docs/freebsd.md) |
   | `windows/amd64` | natively (mingw-w64 gcc or clang), and from Linux (mingw-w64) | run in CI for a push to the `platforms` branch (last run green at commit 533bdca), failing the workflow when it fails, natively and cross-built on Linux then run on Windows: build, check, a panic's trace, the tests of every standard package, the examples' selftests; the driver's Go suite and the backends' programs weekly, reporting without failing the workflow (docs/windows.md) |

@@ -608,6 +608,8 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = fmt.Sprintf("int e = dx_prof_cpu_stop();\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
 	case "runtime..dump_tasks":
 		body = "dx_dump_tasks();"
+	case "sim..set_latency":
+		body = "dx_rt_sim_latency(p_min, p_max);"
 	case "ffi..as_ptr":
 		body = fmt.Sprintf("return (%s)p_p;", g.cType(sig.Result))
 	case "ffi..as_void":

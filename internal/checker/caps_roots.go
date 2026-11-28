@@ -129,7 +129,7 @@ var stdRoots = map[string]map[Cap]string{
 			sqlite3_bind_parameter_index sqlite3_bind_text
 			sqlite3_bind_zeroblob sqlite3_busy_timeout sqlite3_changes
 			sqlite3_clear_bindings sqlite3_close_v2 sqlite3_column_blob
-			sqlite3_column_bytes sqlite3_column_count sqlite3_column_double
+			sqlite3_column_bytes sqlite3_column_count sqlite3_column_double sqlite3_complete
 			sqlite3_column_int64 sqlite3_column_name sqlite3_column_text
 			sqlite3_column_type sqlite3_errmsg sqlite3_errstr
 			sqlite3_extended_errcode sqlite3_extended_result_codes
@@ -261,6 +261,9 @@ var stdRoots = map[string]map[Cap]string{
 		0: `collect_cycles dump_tasks is_main_thread live_boxes
 			main_thread main_thread_get stack_remaining stop_cpu_profile
 			with_stack with_stack_get`,
+	},
+	"runtime/sim": {
+		0: `set_latency`,
 	},
 	"slices": {
 		0: `copy fill`,

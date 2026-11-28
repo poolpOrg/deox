@@ -13,17 +13,20 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/poolpOrg/deox/internal/target"
 )
 
 // TestBoot boots a kernel whose work is deoxlang code (docs/
 // freestanding.md, step 5): a multiboot kernel for x86-64 under
-// qemu-system-x86_64 and one for arm64's virt machine under
-// qemu-system-aarch64. The boot code is assembly that turns paging on
+// qemu-system-x86_64, one for arm64's virt machine under
+// qemu-system-aarch64, and one for riscv64's under qemu-system-riscv64,
+// which OpenSBI starts in supervisor mode (docs/targets.md, step 3). The boot code is assembly that turns paging on
 // over page tables the deoxlang half exports, with @align(4096) and
 // @export; the host is C with no library, which finds the initrd
 // where the boot loader put it and calls dx_start. The deoxlang half
 // drives the serial port, through volatile on arm64's PL011 and
-// through the host's port I/O on x86-64's 16550, counts what it sends
+// riscv64's 16550 and through the host's port I/O on x86-64's 16550, counts what it sends
 // with an atomic, decompresses the initrd, a tar archive under zstd,
 // prints its listing and then overflows a u8: the panic's message
 // must reach the serial port, and qemu must end with the host's status
@@ -84,6 +87,8 @@ func TestBoot(t *testing.T) {
 		{"amd64", "x86_64-none-elf", "qemu-system-x86_64", "boot_pml4", 7},
 		// Semihosting ends it with the code itself.
 		{"arm64", "aarch64-none-elf", "qemu-system-aarch64", "boot_l1", 3},
+		// So does the virt machine's SiFive test device.
+		{"riscv64", "riscv64-unknown-elf", "qemu-system-riscv64", "boot_l1", 3},
 	} {
 		t.Run(c.arch, func(t *testing.T) {
 			for _, tool := range []string{"clang", "ld.lld", c.qemu} {
@@ -106,13 +111,21 @@ func TestBoot(t *testing.T) {
 					t.Fatalf("%s %s: %v\n%s", name, strings.Join(args, " "), err, out)
 				}
 			}
-			cflags := []string{"--target=" + c.triple, "-std=gnu11", "-O1", "-ffreestanding", "-nostdlib", "-fno-pic", "-fno-stack-protector", "-mgeneral-regs-only"}
-			if c.arch == "amd64" {
-				cflags = append(cflags, "-mno-red-zone")
+			// The object's ABI, which riscv64's link checks object by
+			// object; the boot code turns its floating-point unit on.
+			abi := []string{"--target=" + c.triple}
+			cflags := []string{"-std=gnu11", "-O1", "-ffreestanding", "-nostdlib", "-fno-pic", "-fno-stack-protector"}
+			switch c.arch {
+			case "amd64":
+				cflags = append(cflags, "-mgeneral-regs-only", "-mno-red-zone")
+			case "arm64":
+				cflags = append(cflags, "-mgeneral-regs-only")
+			case "riscv64":
+				abi = append(abi, target.RiscvFreeFlags...)
 			}
 			hostObj, bootObj := filepath.Join(dir, c.arch+"-host.o"), filepath.Join(dir, c.arch+"-boot.o")
-			run("clang", append(cflags, "-c", filepath.Join(boot, "host.c"), "-o", hostObj)...)
-			run("clang", "--target="+c.triple, "-c", filepath.Join(boot, "boot_"+c.arch+".S"), "-o", bootObj)
+			run("clang", append(append(abi, cflags...), "-c", filepath.Join(boot, "host.c"), "-o", hostObj)...)
+			run("clang", append(abi, "-c", filepath.Join(boot, "boot_"+c.arch+".S"), "-o", bootObj)...)
 			kernel := filepath.Join(dir, c.arch+"-kernel.elf")
 			run("ld.lld", "-nostdlib", "-static", "-T", filepath.Join(boot, "link_"+c.arch+".ld"), "-o", kernel, bootObj, hostObj, obj)
 
@@ -130,7 +143,7 @@ func TestBoot(t *testing.T) {
 				k32 := filepath.Join(dir, "kernel32.elf")
 				run(objcopy, "-O", "elf32-i386", kernel, k32)
 				args = append(args, "-kernel", k32, "-initrd", initrd, "-device", "isa-debug-exit,iobase=0xf4,iosize=0x04")
-			case "arm64":
+			case "arm64", "riscv64":
 				// The generic loader puts the initrd in RAM after its
 				// length, where the host looks.
 				data, err := os.ReadFile(initrd)
@@ -142,8 +155,13 @@ func TestBoot(t *testing.T) {
 				if err := os.WriteFile(blobPath, append(blob, data...), 0o644); err != nil {
 					t.Fatal(err)
 				}
-				args = append(args, "-M", "virt", "-cpu", "cortex-a57", "-semihosting-config", "enable=on,target=native",
-					"-kernel", kernel, "-device", "loader,file="+blobPath+",addr=0x44000000,force-raw=on")
+				if c.arch == "arm64" {
+					args = append(args, "-M", "virt", "-cpu", "cortex-a57", "-semihosting-config", "enable=on,target=native",
+						"-kernel", kernel, "-device", "loader,file="+blobPath+",addr=0x44000000,force-raw=on")
+				} else {
+					args = append(args, "-M", "virt", "-bios", "default",
+						"-kernel", kernel, "-device", "loader,file="+blobPath+",addr=0x84000000,force-raw=on")
+				}
 			}
 			// A kernel that hangs rather than ending is the failure a
 			// timeout catches; a booted one takes a second or two.
@@ -159,7 +177,14 @@ func TestBoot(t *testing.T) {
 			if ee, ok := err.(*exec.ExitError); !ok || ee.ExitCode() != c.status {
 				t.Errorf("qemu ended with %v, want status %d for the host's panic\n%s", err, c.status, stderr.String())
 			}
-			if got := stdout.String(); got != want {
+			got := stdout.String()
+			if c.arch == "riscv64" {
+				// OpenSBI's banner comes first, on the same port.
+				if i := strings.Index(got, "initrd: "); i > 0 {
+					got = got[i:]
+				}
+			}
+			if got != want {
 				t.Errorf("the serial port said:\n%s\nwant:\n%s", got, want)
 			}
 		})

@@ -1210,6 +1210,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: "21 2 43\n0 0 0 0\n3 3\n6 15\n45\n<-3><-3><0.25><4.5><300K>\n",
 		},
 		{
+			file:    "matchtypeparam.dx",
+			wantOut: "f32 1.5\na signed integer, 7\na signed integer, -2\nanother number, 3.25\nanother number, 9\n1.5 2.5 20 14\n8 0 0\ni64 pair summing to 42\nsome pair\n",
+		},
+		{
 			file:      "tensorshape.dx",
 			wantOut:   "[2, 2] 7.5\n[[  3   3]\n [7.5 7.5]]\n",
 			wantExit:  -1,
@@ -1605,6 +1609,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/rescale.dx", args: []string{"overflow"}, must: true},
 		{file: "../checker/testdata/ok/unitparams.dx", must: true},
 		{file: "../checker/testdata/ok/simd.dx", must: true},
+		{file: "testdata/inlineasm.dx", must: true},
 		{file: "../checker/testdata/ok/half.dx", must: true},
 		{file: "../checker/testdata/ok/floatbits.dx", must: true},
 		{file: "../checker/testdata/ok/evalorder2.dx", must: true},
@@ -1765,6 +1770,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/unrollnest.dx", must: true},
 		{file: "../checker/testdata/ok/constparam.dx", must: true},
 		{file: "../checker/testdata/ok/numericparam.dx", must: true},
+		{file: "../checker/testdata/ok/matchtypeparam.dx", must: true},
 		{file: "../checker/testdata/ok/boolint.dx", must: true},
 		{file: "../checker/testdata/ok/typename.dx", must: true},
 		{file: "../checker/testdata/ok/wide128.dx", must: true},
