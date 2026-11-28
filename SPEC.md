@@ -1017,7 +1017,10 @@ array length is still a literal or a parameter, not an expression:
 **Inference.** Type arguments are inferred from the value arguments and from
 the expected type when there is one, so a constructor assigned to an
 annotated variable needs none. When neither suffices they are written. No
-inference across statements.
+inference across statements. A closure that only returns `Err(e)` says
+nothing of the T of its Result, so `run(fn() { return Err(e) })` is an
+error that asks for `run[int](...)` or an annotated variable; inside a
+generic function, its own T is a type like any other.
 
 **Deliberately absent:**
 

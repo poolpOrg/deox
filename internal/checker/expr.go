@@ -3,6 +3,7 @@ package checker
 import (
 	"fmt"
 	"math/big"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -2727,7 +2728,7 @@ func (c *Checker) fixOpenFrom(op *operand, hint types.Type) {
 	changed := false
 	for i, a := range n.Args {
 		args[i] = a
-		if tp, ok := a.(*types.TypeParam); ok && tp == n.Origin().TypeParams[i] && !containsParam(hn.Args[i]) {
+		if tp, ok := a.(*types.TypeParam); ok && tp == n.Origin().TypeParams[i] && !c.hasFreeParam(hn.Args[i]) {
 			args[i] = hn.Args[i]
 			changed = true
 		}
@@ -3051,6 +3052,16 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 	}
 	pass(true)
 	if generic {
+		// A closure that never says what a parameter is, one that only
+		// returns Err say, takes a type that still has a parameter in it
+		// from the call or from Err itself: T then stands for a type
+		// parameter of no function being checked, which is no more
+		// inferred than unbound.
+		for _, tp := range sig.TypeParams {
+			if b, ok := binds[tp]; ok && c.hasFreeParam(b) {
+				delete(binds, tp)
+			}
+		}
 		for _, tp := range sig.TypeParams {
 			if _, ok := binds[tp]; !ok {
 				if fn := callee.fn; fn != nil && fn.Recv != nil && fn.Sig != nil && fn.Sig.Recv == nil && tp.Index < len(fn.Recv.TypeParams) {
@@ -3446,6 +3457,69 @@ func (c *Checker) checkCallConflicts(callee *operand, sig *types.Signature, ops 
 func isMutHandle(t types.Type) bool {
 	r, ok := t.(*types.Ref)
 	return ok && r.Mut
+}
+
+// hasFreeParam reports whether t names a type parameter that is not in
+// scope where it is checked: one of a callee still to be inferred, or
+// of a generic type, as the T of a bare Err("no"). The type parameters
+// of the functions being checked, the innermost and those around it,
+// and of their receivers' types, are in scope: there T is a type like
+// any other, so a closure written inside fn f[T] may return
+// Result[T, E] as it is.
+func (c *Checker) hasFreeParam(t types.Type) bool {
+	if !containsParam(t) {
+		return false
+	}
+	return mentionsParam(t, func(p *types.TypeParam) bool {
+		for fs := c.fn; fs != nil; fs = fs.outer {
+			if fs.sig != nil && slices.Contains(fs.sig.TypeParams, p) {
+				return false
+			}
+			if fs.fn != nil && fs.fn.Recv != nil && slices.Contains(fs.fn.Recv.TypeParams, p) {
+				return false
+			}
+		}
+		return true
+	})
+}
+
+// mentionsParam reports whether t names a type parameter for which in
+// holds, itself or through an associated type of it.
+func mentionsParam(t types.Type, in func(*types.TypeParam) bool) bool {
+	switch x := t.(type) {
+	case *types.TypeParam:
+		return in(x)
+	case *types.AssocRef:
+		return in(x.Param)
+	case *types.Named:
+		for _, a := range x.Args {
+			if mentionsParam(a, in) {
+				return true
+			}
+		}
+	case *types.Slice:
+		return mentionsParam(x.Elem, in)
+	case *types.Array:
+		return mentionsParam(x.Elem, in) || (x.LenParam != nil && in(x.LenParam))
+	case *types.Ref:
+		return mentionsParam(x.Elem, in)
+	case *types.Chan:
+		return mentionsParam(x.Elem, in)
+	case *types.Tuple:
+		for _, e := range x.Elems {
+			if mentionsParam(e, in) {
+				return true
+			}
+		}
+	case *types.Signature:
+		for _, p := range x.Params {
+			if mentionsParam(p.Type, in) {
+				return true
+			}
+		}
+		return x.Result != nil && mentionsParam(x.Result, in)
+	}
+	return false
 }
 
 func containsParam(t types.Type) bool {
@@ -4014,7 +4088,7 @@ func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 	}
 	if e.Result != nil {
 		sig.Result = c.typeOf(e.Result, scope)
-	} else if wsig != nil && !containsParam(wsig.Result) {
+	} else if wsig != nil && !c.hasFreeParam(wsig.Result) {
 		sig.Result = wsig.Result
 	} else {
 		fs.inferResult = true
@@ -4543,7 +4617,7 @@ func (c *Checker) tryExpr(e *ast.TryExpr) *operand {
 		// for a fn(Tx) -> Result[T, Error]: a ? before its first return
 		// propagates into what the closure is wanted to return, whose
 		// error is known though T is not yet.
-		if hn, ok := c.fn.resultHint.(*types.Named); ok && hn.Origin() == n.Origin() && (hn.Origin() == c.optionType || !containsParam(hn.Args[1])) {
+		if hn, ok := c.fn.resultHint.(*types.Named); ok && hn.Origin() == n.Origin() && (hn.Origin() == c.optionType || !c.hasFreeParam(hn.Args[1])) {
 			fnRes = hn
 		}
 	}
