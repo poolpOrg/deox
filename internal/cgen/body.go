@@ -760,6 +760,10 @@ func (g *Gen) genAssign(s *ast.AssignStmt) {
 			// first.
 			r := g.tmp("r")
 			g.w("%s %s = %s;", g.cType(g.typeOf(s.RHS)), r, g.genExpr(s.RHS, false))
+			if g.info.SizeOffsets[s] {
+				g.w("%s = %s(%s, %s);", target, sizeOffsetFn(s.Op), target, r)
+				return
+			}
 			g.w("%s = %s;", target, g.arith(opOf(s.Op), cv.typ, target, r))
 			return
 		}
@@ -787,6 +791,10 @@ func (g *Gen) genAssign(s *ast.AssignStmt) {
 		rhs := g.genExpr(s.RHS, false)
 		g.w("%s %s = %s;", g.cType(g.typeOf(s.RHS)), r, rhs)
 		g.w("%s *%s = &%s;", g.cType(t), p, g.genPlace(s.LHS))
+		if g.info.SizeOffsets[s] {
+			g.w("*%s = %s(*%s, %s);", p, sizeOffsetFn(s.Op), p, r)
+			return
+		}
 		g.w("*%s = %s;", p, g.arith(opOf(s.Op), t, "(*"+p+")", r))
 		return
 	}
@@ -2938,6 +2946,45 @@ func userCompares(t types.Type, op token.Kind) bool {
 	return n.Method("compare") != nil
 }
 
+// sizeOffsetFn is the runtime function of size + offset or size -
+// offset, an operator or its compound assignment.
+func sizeOffsetFn(op token.Kind) string {
+	if op == token.SUB || op == token.SUB_ASSIGN {
+		return "dx_sub_size_offset"
+	}
+	return "dx_add_size_offset"
+}
+
+// mixedCompare compares two integers of different types by their
+// values. Both widen to a 128-bit type that holds each exactly, except
+// a u128 against a signed type, which no type holds: there a negative
+// value decides the comparison alone.
+func (g *Gen) mixedCompare(x *ast.BinaryExpr) string {
+	xt, yt := basicOf(g.typeOf(x.X)), basicOf(g.typeOf(x.Y))
+	a := g.pin(g.genExpr(x.X, false), x.X, x.Y)
+	b := g.genExpr(x.Y, false)
+	switch {
+	case xt.Kind == types.U128 && !yt.IsUnsigned(), yt.Kind == types.U128 && !xt.IsUnsigned():
+		ta, tb := g.tmp("ca"), g.tmp("cb")
+		g.w("%s %s = %s; %s %s = %s;", g.cType(xt), ta, a, g.cType(yt), tb, b)
+		neg, signedLeft := tb, false
+		if yt.Kind == types.U128 {
+			neg, signedLeft = ta, true
+		}
+		// A negative signed side is below every u128.
+		below := map[token.Kind]bool{token.LSS: true, token.LEQ: true, token.NEQ: true}[x.Op]
+		above := map[token.Kind]bool{token.GTR: true, token.GEQ: true, token.NEQ: true}[x.Op]
+		k := above
+		if signedLeft {
+			k = below
+		}
+		return fmt.Sprintf("(%s < 0 ? %t : ((dx_u128)%s %s (dx_u128)%s))", neg, k, ta, x.Op, tb)
+	case xt.Kind == types.U128 || yt.Kind == types.U128:
+		return fmt.Sprintf("((dx_u128)(%s) %s (dx_u128)(%s))", a, x.Op, b)
+	}
+	return fmt.Sprintf("((dx_i128)(%s) %s (dx_i128)(%s))", a, x.Op, b)
+}
+
 func (g *Gen) genBinary(x *ast.BinaryExpr, consume bool) string {
 	t := g.typeOf(x)
 	switch x.Op {
@@ -2964,6 +3011,13 @@ func (g *Gen) genBinary(x *ast.BinaryExpr, consume bool) string {
 			return "(!" + is + ")"
 		}
 		return is
+	}
+	if g.info.MixedCompares[x] {
+		return g.mixedCompare(x)
+	}
+	if g.info.SizeOffsets[x] {
+		a := g.pin(g.genExpr(x.X, false), x.X, x.Y)
+		return fmt.Sprintf("%s(%s, %s)", sizeOffsetFn(x.Op), a, g.genExpr(x.Y, false))
 	}
 	a := g.pin(g.genExprHint(x.X, t, false), x.X, x.Y)
 	b := g.genExprHint(x.Y, t, false)

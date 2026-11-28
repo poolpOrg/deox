@@ -205,6 +205,11 @@ fn offset_low(xs: List[int], i: size) -> int {
     if i + 3 < xs.len() { return xs[i + 4] }    // checked
     return 0
 }
+fn signed(xs: List[int], o: offset) -> int {
+    if o < xs.len() { return xs[o] }            // checked
+    if o >= 0 && o < xs.len() { return xs[o] }  // checked
+    return 0
+}
 fn main() { }
 `
 	info, errs := checkSource(t, src)

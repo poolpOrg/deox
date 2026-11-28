@@ -136,6 +136,14 @@ code/04_convert.dx:4:20: mismatched types int and size; there are no implicit co
 1 error(s)
 ```
 
+Two exceptions need no conversion, because nothing is converted in
+them. A comparison takes any two integer types and compares the
+numbers: `i < xs.len()` works for an `int` or an `offset` `i`, and is
+true when `i` is negative. And `offset`, the signed partner of `size`,
+indexes and slices as a `size` does (a negative one is out of range)
+and moves one: `pos + delta` is a `size`, and traps if it would go
+below zero.
+
 A conversion is a call on the type you want:
 
 - `int(x)` converts any number, and traps if the value does not fit.

@@ -1,0 +1,24 @@
+// What mixing integer types still refuses: arithmetic other than a
+// size moved by an offset, an int as an index, and a type declared over
+// an integer, which compares only with itself.
+type Port = u16
+
+fn main() {
+    let xs = List.filled(3, 0)
+    let at: size = 1
+    let back: offset = -1
+    let n: int = 2
+    let p: Port = 80
+    let raw: u16 = 80
+    discard back + at                               // ERROR "offset + size is written size + offset"
+    discard at * back                               // ERROR "mismatched types size and offset"
+    discard at + n                                  // ERROR "mismatched types size and int"
+    discard back - at                               // ERROR "mismatched types offset and size"
+    discard xs[n]                                   // ERROR "cannot use a value of type int as size in index"
+    discard p == raw                                // ERROR "mismatched types Port and u16"
+    discard -1 < xs.len()                           // ERROR "the constant -1 does not fit in size"
+    let mut m: int = 0
+    m += back                                       // ERROR "cannot use"
+    let mut s: size = 0
+    s *= back                                       // ERROR "cannot use"
+}

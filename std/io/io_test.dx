@@ -195,7 +195,7 @@ fn probe[R: ReaderAt](r: R) -> Result[string, Error] {
 }
 
 // Any Seeker that is a Reader: the last n bytes.
-fn tail[R: Reader + Seeker](r: mut R, n: int) -> Result[string, Error] {
+fn tail[R: Reader + Seeker](r: mut R, n: offset) -> Result[string, Error] {
     discard r.seek(-n, End)?
     return r.read(100)
 }

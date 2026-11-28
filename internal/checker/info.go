@@ -37,6 +37,14 @@ type Info struct {
 	// that carries nothing, on an enum whose payloads == cannot
 	// compare: only the tag is looked at.
 	TagTests map[*ast.BinaryExpr]*TagTest
+	// MixedCompares are the comparisons of two integers of different
+	// types: they compare the values, as if both were widened to a type
+	// that holds every value of each (SPEC §4.3).
+	MixedCompares map[*ast.BinaryExpr]bool
+	// SizeOffsets are the expressions size + offset and size - offset,
+	// and the assignments += and -= of an offset to a size: a size
+	// moved by a signed amount, which traps outside size's range.
+	SizeOffsets map[ast.Node]bool
 	// Patterns resolves variant patterns and bare-name variant patterns.
 	Patterns map[ast.Pattern]*VariantInfo
 	// PatConsts maps a bare name in a pattern that is a package-level
@@ -281,36 +289,38 @@ type IterInfo struct {
 
 func newInfo() *Info {
 	return &Info{
-		Types:       map[ast.Expr]types.Type{},
-		Consts:      map[ast.Expr]*Folded{},
-		Uses:        map[*ast.Ident]types.Object{},
-		Defs:        map[ast.Node]*types.Var{},
-		Selections:  map[*ast.SelectorExpr]*Selection{},
-		Calls:       map[*ast.CallExpr]*CallInfo{},
-		Variants:    map[ast.Expr]*VariantInfo{},
-		Patterns:    map[ast.Pattern]*VariantInfo{},
-		PatConsts:   map[*ast.BindPat]*ast.Ident{},
-		TagTests:    map[*ast.BinaryExpr]*TagTest{},
-		OpCalls:     map[ast.Expr]*ast.CallExpr{},
-		OpAssigns:   map[*ast.AssignStmt]*ast.AssignStmt{},
-		Closures:    map[*ast.FuncLit]*ClosureInfo{},
-		Conversions: map[ast.Expr]*ErrConversion{},
-		Iters:       map[*ast.ForStmt]*IterInfo{},
-		FieldOps:    map[ast.Expr]*FieldOp{},
-		MatchTypes:  map[*ast.MatchExpr]*MatchTypeInfo{},
-		ArenaMakes:  map[*ast.CallExpr]*ArenaMake{},
-		Funcs:       map[*ast.FuncDecl]*types.Func{},
-		Decls:       map[*types.Package][]*DeclInfo{},
-		StructLits:  map[*ast.StructLit]*types.Named{},
-		FuncRefs:    map[ast.Expr]*types.Func{},
-		Borrowed:    map[ast.Expr]bool{},
-		InBounds:    map[*ast.IndexExpr]bool{},
-		MatchDeref:  map[ast.Expr]bool{},
-		MatchMut:    map[ast.Expr]bool{},
-		XlBorrow:    map[ast.Expr]any{},
-		XlTemps:     map[ast.Expr]bool{},
-		XlExcl:      map[ast.Expr]bool{},
-		XlHeld:      map[ast.Expr]int{},
-		MapStores:   map[*ast.IndexExpr]*types.Named{},
+		Types:         map[ast.Expr]types.Type{},
+		Consts:        map[ast.Expr]*Folded{},
+		Uses:          map[*ast.Ident]types.Object{},
+		Defs:          map[ast.Node]*types.Var{},
+		Selections:    map[*ast.SelectorExpr]*Selection{},
+		Calls:         map[*ast.CallExpr]*CallInfo{},
+		Variants:      map[ast.Expr]*VariantInfo{},
+		Patterns:      map[ast.Pattern]*VariantInfo{},
+		PatConsts:     map[*ast.BindPat]*ast.Ident{},
+		TagTests:      map[*ast.BinaryExpr]*TagTest{},
+		MixedCompares: map[*ast.BinaryExpr]bool{},
+		SizeOffsets:   map[ast.Node]bool{},
+		OpCalls:       map[ast.Expr]*ast.CallExpr{},
+		OpAssigns:     map[*ast.AssignStmt]*ast.AssignStmt{},
+		Closures:      map[*ast.FuncLit]*ClosureInfo{},
+		Conversions:   map[ast.Expr]*ErrConversion{},
+		Iters:         map[*ast.ForStmt]*IterInfo{},
+		FieldOps:      map[ast.Expr]*FieldOp{},
+		MatchTypes:    map[*ast.MatchExpr]*MatchTypeInfo{},
+		ArenaMakes:    map[*ast.CallExpr]*ArenaMake{},
+		Funcs:         map[*ast.FuncDecl]*types.Func{},
+		Decls:         map[*types.Package][]*DeclInfo{},
+		StructLits:    map[*ast.StructLit]*types.Named{},
+		FuncRefs:      map[ast.Expr]*types.Func{},
+		Borrowed:      map[ast.Expr]bool{},
+		InBounds:      map[*ast.IndexExpr]bool{},
+		MatchDeref:    map[ast.Expr]bool{},
+		MatchMut:      map[ast.Expr]bool{},
+		XlBorrow:      map[ast.Expr]any{},
+		XlTemps:       map[ast.Expr]bool{},
+		XlExcl:        map[ast.Expr]bool{},
+		XlHeld:        map[ast.Expr]int{},
+		MapStores:     map[*ast.IndexExpr]*types.Named{},
 	}
 }

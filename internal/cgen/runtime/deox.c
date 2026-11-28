@@ -4441,7 +4441,7 @@ int dx_rt_open_with(dx_string path, bool rd, bool wr, bool append, bool create, 
 	return 0;
 }
 
-int dx_rt_seek(int fd, dx_int offset, int whence, dx_u64 *pos) {
+int dx_rt_seek(int fd, dx_offset offset, int whence, dx_u64 *pos) {
 	off_t r = lseek(fd, (off_t)offset, whence == 0 ? SEEK_SET : whence == 1 ? SEEK_CUR : SEEK_END);
 	if (r < 0) return errno;
 	*pos = (dx_u64)r;

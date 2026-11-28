@@ -1084,6 +1084,31 @@ func (c *Checker) binary(e *ast.BinaryExpr, want types.Type) *operand {
 		c.fixLiteralPayload(y, x.typ)
 		c.fixLiteralPayload(x, y.typ)
 	}
+	isCmp := e.Op == token.EQL || e.Op == token.NEQ || e.Op == token.LSS || e.Op == token.LEQ || e.Op == token.GTR || e.Op == token.GEQ
+	if isCmp && mixedIntegers(x.typ, y.typ) {
+		// Two integers of different types compare as values: nothing is
+		// converted, so -1 < xs.len() is true (SPEC §4.3).
+		c.info.MixedCompares[e] = true
+		c.holdOps(XlOp{Expr: e}, []xlItem{
+			{op: x, expr: e.X, typ: x.typ, chg: [2]int{m0, m1}},
+			{op: y, expr: e.Y, typ: y.typ, chg: [2]int{m1, m2}},
+		}, false, true)
+		return &operand{mode: value, typ: types.Typ[types.Bool], pos: e.At}
+	}
+	if (e.Op == token.ADD || e.Op == token.SUB) && sizeAndOffset(x.typ, y.typ) {
+		// A size moved by a signed amount is a size, and traps where it
+		// would leave size's range.
+		c.info.SizeOffsets[e] = true
+		c.holdOps(XlOp{Expr: e}, []xlItem{
+			{op: x, expr: e.X, typ: x.typ, chg: [2]int{m0, m1}},
+			{op: y, expr: e.Y, typ: y.typ, chg: [2]int{m1, m2}},
+		}, false, true)
+		return &operand{mode: value, typ: types.Typ[types.Size], pos: e.At}
+	}
+	if e.Op == token.ADD && sizeAndOffset(y.typ, x.typ) {
+		c.errorf(e.At, "offset + size is written size + offset: the size is what moves, and the sum is a size")
+		return c.invalidOp(e.At)
+	}
 	t, ok := c.sameType(x, y, e)
 	if !ok {
 		return c.invalidOp(e.At)
@@ -1095,7 +1120,6 @@ func (c *Checker) binary(e *ast.BinaryExpr, want types.Type) *operand {
 		{op: x, expr: e.X, typ: x.typ, chg: [2]int{m0, m1}},
 		{op: y, expr: e.Y, typ: y.typ, chg: [2]int{m1, m2}},
 	}, false, basic)
-	isCmp := e.Op == token.EQL || e.Op == token.NEQ || e.Op == token.LSS || e.Op == token.LEQ || e.Op == token.GTR || e.Op == token.GEQ
 	if isCmp {
 		switch e.Op {
 		case token.EQL, token.NEQ:
@@ -1306,6 +1330,20 @@ func (c *Checker) howToCompare(t types.Type, marker, method string) string {
 		return fmt.Sprintf("%s is compared through what it holds, which has no ==; ask which variant it is with a match, or with == None, is_none() and is_some() on an Option", t)
 	}
 	return fmt.Sprintf("give %s %s method", t, method)
+}
+
+// mixedIntegers reports whether a and b are two different predeclared
+// integer types, which a comparison takes as they are. A type declared
+// over an integer is its own type, and compares only with itself.
+func mixedIntegers(a, b types.Type) bool {
+	x, ok1 := a.(*types.Basic)
+	y, ok2 := b.(*types.Basic)
+	return ok1 && ok2 && x.IsInteger() && y.IsInteger() && !x.IsUntyped() && !y.IsUntyped() && x.Kind != y.Kind
+}
+
+// sizeAndOffset reports whether a is size and b is offset.
+func sizeAndOffset(a, b types.Type) bool {
+	return types.Identical(a, types.Typ[types.Size]) && types.Identical(b, types.Typ[types.Offset])
 }
 
 // sameType unifies the operand types of a binary expression.
@@ -1790,7 +1828,7 @@ func (c *Checker) index(e *ast.IndexExpr, want types.Type) *operand {
 		return c.invalidOp(e.At)
 	}
 	if r, ok := ix.typ.(*types.Range); ok {
-		if !types.Identical(r.Elem, types.Typ[types.Size]) && !types.Identical(r.Elem, types.Typ[types.Int]) {
+		if !types.Identical(r.Elem, types.Typ[types.Size]) && !types.Identical(r.Elem, types.Typ[types.Int]) && !types.Identical(r.Elem, types.Typ[types.Offset]) {
 			c.errorf(ix.pos, "slice bounds must be size, not %s", r.Elem)
 		}
 		var st types.Type = &types.Slice{Elem: elem}
@@ -1801,7 +1839,11 @@ func (c *Checker) index(e *ast.IndexExpr, want types.Type) *operand {
 		op.endPath(x)
 		return op
 	}
-	c.assignTo(ix, types.Typ[types.Size], "index", ix.pos)
+	if !types.Identical(ix.typ, types.Typ[types.Offset]) {
+		// An offset indexes too: a negative one is out of range, and the
+		// one check that catches an index past the end catches it.
+		c.assignTo(ix, types.Typ[types.Size], "index", ix.pos)
+	}
 	op := &operand{mode: value, typ: elem, pos: e.At, place: true, mutable: x.mutable,
 		borrowed: !types.IsTrivial(elem), v: x.v, field: true, tempRef: !types.IsTrivial(elem) && isTemp(x)}
 	// Two indices cannot be told apart: an element is all of x.

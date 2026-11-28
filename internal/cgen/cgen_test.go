@@ -220,6 +220,32 @@ func TestPrograms(t *testing.T) {
 			wantOut: "drop fresh-noisy-value-30\ndrop fresh-noisy-value-31\ndrop fresh-noisy-value-50\ndrop fresh-noisy-value-51\ndrop fresh-noisy-value-10\ndrop fresh-noisy-value-11\n6\nboth fresh-noisy-value-1 fresh-noisy-value-2\ndrop fresh-noisy-value-2\ndrop fresh-noisy-value-1\nboth fresh-noisy-value-1 fresh-noisy-value-3\ndrop fresh-noisy-value-3\ndrop fresh-noisy-value-1\n38 38\nboth fresh-noisy-value-4 fresh-noisy-value-5\ndrop fresh-noisy-value-5\ndrop fresh-noisy-value-4\nboth fresh-noisy-value-4 fresh-noisy-value-6\ndrop fresh-noisy-value-6\ndrop fresh-noisy-value-4\n38 38\nboth fresh-noisy-value-7 fresh-noisy-value-8\ndrop fresh-noisy-value-8\ndrop fresh-noisy-value-7\nboth fresh-noisy-value-7 fresh-noisy-value-9\ndrop fresh-noisy-value-9\ndrop fresh-noisy-value-7\n38 38\ndrop fresh-noisy-value-14\nboth fresh-noisy-value-11 fresh-noisy-value-12\ndrop fresh-noisy-value-12\ndrop fresh-noisy-value-11\n40\ndrop fresh-noisy-value-15\nthen\ndrop fresh-noisy-value-17\nround\ndrop fresh-noisy-value-17\nend\n",
 		},
 		{
+			file:    "mixedints.dx",
+			wantOut: "y y y y\ny y n y\ny y n n\ny y y y\ny y\n20 2\n5 2 1 4\n3 20\n20\n0 9223372036854775808 y y\n",
+		},
+		{
+			file:     "offsettrap.dx",
+			wantExit: -1,
+		},
+		{
+			file:      "offsettrap.dx",
+			args:      []string{"sub"},
+			wantExit:  -1,
+			wantPanic: "integer overflow in -",
+		},
+		{
+			file:      "offsettrap.dx",
+			args:      []string{"add"},
+			wantExit:  -1,
+			wantPanic: "integer overflow in +",
+		},
+		{
+			file:      "offsettrap.dx",
+			args:      []string{"addneg"},
+			wantExit:  -1,
+			wantPanic: "integer overflow in +",
+		},
+		{
 			file:      "slicemax.dx",
 			wantOut:   "1 3\nell\n",
 			wantExit:  -1,

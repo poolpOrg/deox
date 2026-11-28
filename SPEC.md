@@ -1232,7 +1232,10 @@ operators, conversions and constants in full.
   index, and allocation size. Equivalent of `size_t`.
 - **`offset`**: signed 64-bit, distinct. File offsets, seek positions,
   pointer differences, anything relative that may be negative. Equivalent of
-  `off_t` and `ptrdiff_t`, both 64-bit on all targets.
+  `off_t` and `ptrdiff_t`, both 64-bit on all targets. It is the signed
+  partner of `size`: it compares with one, indexes and slices as one
+  does (a negative offset is out of range), and moves one,
+  `pos + delta` being a `size` (§4.3).
 - **`bool`** is not an integer: no arithmetic, and no conversion but the
   explicit one to an integer type (§4.4).
 - **Limits are constants of the type.** `T.max` and `T.min` are the
@@ -1330,6 +1333,20 @@ language pleasant to write.
   would differ from the true result. Both operands have the type named.
 - Negating the smallest value of a signed type traps, as subtracting it
   from zero does; `-128` written as an `i8` is a constant, not a negation.
+- **Integers of different types compare by value.** `==`, `!=`, `<`,
+  `<=`, `>` and `>=` take any two of the predeclared integer types and
+  give the answer the numbers give: `o < xs.len()` with `o: offset` is
+  true for `o == -1`, and `small == big` with an `i8` and a `u64` asks
+  whether they are the same number. Nothing is converted, so C's
+  `-1 > 0u` cannot happen. A type declared over an integer (`type Port
+  = u16`) compares only with itself, and an untyped constant still
+  takes the other side's type, so `-1 < xs.len()` is the error that
+  -1 is not a size.
+- **A size moves by an offset.** `s + o` and `s - o`, with `s: size`
+  and `o: offset`, and `s += o` and `s -= o`, are a `size`, and trap
+  where the true result is below zero or above `size.max`. The size
+  is written first; `o + s` is refused with the spelling that
+  replaces it. No other operator mixes the two.
 - Floats never trap: NaN propagates, division by zero yields infinity.
 - **Which float results are exact.** `+ - * /` on floats, the
   conversions, and `math.sqrt` are correctly rounded, as IEEE 754
@@ -1365,11 +1382,20 @@ release build of the C backend and 3.0000000000000004 under `-g`, under
 the LLVM backend, and for an argument that was not a constant.
 `mathsame.dx` holds both backends to it. A signed 128-bit multiply is checked on the magnitudes of its
 operands, so that no build asks its C library for a helper.
+A comparison of two integer types widens both to a 128-bit type that
+holds each, signed, or unsigned when one is a `u128` and the other
+unsigned; a `u128` against a signed value is decided by the sign
+first. `size ± offset` is one `__builtin_add_overflow` in C, which
+checks an operation on mixed types against the type of its result,
+and in the IR a wrapping add or subtract with one unsigned comparison,
+chosen by the offset's sign. `mixedints.dx` and `offsettrap.dx` hold
+both backends to the results and the traps.
 
 ### 4.4 Conversions
 
 - No implicit conversions between any two numeric types, including between
-  widths of the same signedness and between integers and floats.
+  widths of the same signedness and between integers and floats. A
+  comparison of two integer types converts neither (§4.3).
 - **Widening** is a plain explicit conversion.
 - **Narrowing traps** if the value does not fit. A separate **truncating**
   conversion chops bits and says so in its name.
@@ -1443,7 +1469,7 @@ detail the type does not expose.
 ### 5.3 Operations
 
 - **Indexing yields bytes.** Length is byte length (a `size`), indexing by
-  `size` yields a `u8`, slicing is by byte offset. There is no O(n) character
+  a `size` or an `offset` yields a `u8`, slicing is by byte offset. There is no O(n) character
   indexing hiding behind an integer subscript.
 - **Decoding is explicit**: an iteration that yields runes and substitutes
   the replacement character for invalid sequences.

@@ -87,12 +87,12 @@ pub fn open_options() -> OpenOptions {
 /// Other(EINVAL) before the system is asked.
 @builtin pub fn open_with(path: string, o: OpenOptions) -> Result[File, io.Error]
 
-/// Moves the file's position: offset bytes from its start, from where
+/// Moves the file's position: off bytes from its start, from where
 /// it is, or from its end (io.Whence), and returns the new position
 /// counted from the start. A position past the end is allowed: a
 /// write there leaves a hole that reads as zeros. A pipe or a socket
 /// has no position and fails.
-@builtin pub fn (f: File) seek(offset: int, whence: io.Whence) -> Result[u64, io.Error]
+@builtin pub fn (f: File) seek(off: offset, whence: io.Whence) -> Result[u64, io.Error]
 
 /// The file's position, counted from its start.
 pub fn (f: File) tell() -> Result[u64, io.Error] {

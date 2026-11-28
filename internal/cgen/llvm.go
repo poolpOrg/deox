@@ -1720,6 +1720,13 @@ func (l *llGen) assign(s *ast.AssignStmt) {
 		return
 	}
 	// A compound assignment: read, operate, write.
+	if l.g.info.SizeOffsets[s] {
+		rhs := l.expr(s.RHS, nil)
+		ptr := l.place(target)
+		cur := llVal{t: t, v: l.load(t, ptr)}
+		l.store(t, ptr, l.sizeOffset(s.Op, cur, rhs).v)
+		return
+	}
 	rhs := l.expr(s.RHS, t)
 	ptr := l.place(target)
 	cur := llVal{t: t, v: l.load(t, ptr)}
@@ -3071,6 +3078,13 @@ func (l *llGen) binaryExpr(x *ast.BinaryExpr, want types.Type) llVal {
 		}
 		return llVal{t: types.Typ[types.Bool], v: is}
 	}
+	if l.g.info.MixedCompares[x] {
+		return l.mixedCompare(x)
+	}
+	if l.g.info.SizeOffsets[x] {
+		a := l.expr(x.X, nil)
+		return l.sizeOffset(x.Op, a, l.expr(x.Y, nil))
+	}
 	// The operand type: the typed side, else the context, else int.
 	rt := l.typeOf(x)
 	lt, rtt := l.rawType(x.X), l.rawType(x.Y)
@@ -3165,6 +3179,87 @@ func (l *llGen) binaryExpr(x *ast.BinaryExpr, want types.Type) llVal {
 		return llVal{t: types.Typ[types.Bool], v: c}
 	}
 	return l.binary(x.Op, a, b, opT, x.At)
+}
+
+// mixedCompare compares two integers of different types by their
+// values, as the C backend does (mixedCompare there): both widened to
+// i128, signed, or unsigned when one is a u128 and the other unsigned;
+// a u128 against a signed value is decided by the sign first.
+func (l *llGen) mixedCompare(x *ast.BinaryExpr) llVal {
+	a := l.expr(x.X, nil)
+	b := l.expr(x.Y, nil)
+	at, bt := basicOf(a.t), basicOf(b.t)
+	wide := func(v llVal, t *types.Basic) string {
+		if intBits(t) == 128 {
+			return v.v
+		}
+		r := l.tmp()
+		ext := "zext"
+		if isSignedKind(t) {
+			ext = "sext"
+		}
+		l.emit("%s = %s %s %s to i128", r, ext, l.scalar(t), v.v)
+		return r
+	}
+	wa, wb := wide(a, at), wide(b, bt)
+	pred := map[token.Kind]string{token.EQL: "eq", token.NEQ: "ne", token.LSS: "lt", token.LEQ: "le", token.GTR: "gt", token.GEQ: "ge"}[x.Op]
+	ord := x.Op != token.EQL && x.Op != token.NEQ
+	r := l.tmp()
+	u128 := at.Kind == types.U128 || bt.Kind == types.U128
+	signedSide := (at.Kind == types.U128 && isSignedKind(bt)) || (bt.Kind == types.U128 && isSignedKind(at))
+	if ord {
+		if u128 {
+			pred = "u" + pred
+		} else {
+			pred = "s" + pred
+		}
+	}
+	l.emit("%s = icmp %s i128 %s, %s", r, pred, wa, wb)
+	if !signedSide {
+		return llVal{t: types.Typ[types.Bool], v: r}
+	}
+	// A negative signed side is below every u128.
+	neg, signedLeft := wb, false
+	if bt.Kind == types.U128 {
+		neg, signedLeft = wa, true
+	}
+	below := map[token.Kind]bool{token.LSS: true, token.LEQ: true, token.NEQ: true}[x.Op]
+	above := map[token.Kind]bool{token.GTR: true, token.GEQ: true, token.NEQ: true}[x.Op]
+	k := above
+	if signedLeft {
+		k = below
+	}
+	isNeg := l.tmp()
+	l.emit("%s = icmp slt i128 %s, 0", isNeg, neg)
+	out := l.tmp()
+	l.emit("%s = select i1 %s, i1 %t, i1 %s", out, isNeg, k, r)
+	return llVal{t: types.Typ[types.Bool], v: out}
+}
+
+// sizeOffset is size + offset or size - offset, an operator or its
+// compound assignment: the wrapped result, and a trap when the true
+// one is not a size. Moving by a non-negative amount, it wraps
+// forward past a and below it; moving by a negative amount, backward
+// above it.
+func (l *llGen) sizeOffset(op token.Kind, a, b llVal) llVal {
+	sub := op == token.SUB || op == token.SUB_ASSIGN
+	r := l.tmp()
+	name, sym := "add", "+"
+	if sub {
+		name, sym = "sub", "-"
+	}
+	l.emit("%s = %s i64 %s, %s", r, name, a.v, b.v)
+	neg, lt, gt, ov := l.tmp(), l.tmp(), l.tmp(), l.tmp()
+	l.emit("%s = icmp slt i64 %s, 0", neg, b.v)
+	l.emit("%s = icmp ult i64 %s, %s", lt, r, a.v)
+	l.emit("%s = icmp ugt i64 %s, %s", gt, r, a.v)
+	if sub {
+		l.emit("%s = select i1 %s, i1 %s, i1 %s", ov, neg, lt, gt)
+	} else {
+		l.emit("%s = select i1 %s, i1 %s, i1 %s", ov, neg, gt, lt)
+	}
+	l.check(ov, "integer overflow in "+sym)
+	return llVal{t: types.Typ[types.Size], v: r}
 }
 
 // cmpBridge returns the IR-callable form of the compare() helper of t,
