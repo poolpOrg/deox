@@ -612,19 +612,18 @@ int</pre><p class="src">Source: <a href="docs/repl.html">docs/repl.md, step 1</a
   <h3 class="ph">Today</h3>
   <ul class="claims">
 <li class="claim"><h4>A page that runs your program.</h4><p><code>deox web</code> builds a <code>wasi/wasm32</code> module and writes the page that runs it.</p><pre class="code sh"><span class="p">$</span> deox web -o site examples/maze.dx</pre><p class="src">Source: <a href="README.html#commands">README, deox web</a> · <a href="docs/freestanding.html">docs/freestanding.md</a></p></li>
-<li class="claim"><h4>The page's fetch.</h4><p><code>web</code> gives the module the page's <code>fetch</code>. A fetch needs the browser's JavaScript Promise Integration (JSPI) today; without it a fetch fails.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/web.dx">let r = web.get(&quot;/data.json&quot;)?  // the page&#x27;s fetch; the module waits for it</pre><p class="src">Source: <a href="std/web.html">std/web</a></p></li>
+<li class="claim"><h4>The page's fetch.</h4><p><code>web</code> gives the module the page's <code>fetch</code>. A fetch parks only its task; the others run, and the page goes on, in any browser.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/web.dx">let r = web.get(&quot;/data.json&quot;)?  // the page&#x27;s fetch; the module waits for it</pre><p class="src">Source: <a href="std/web.html">std/web</a></p></li>
 <li class="claim"><h4>Calls into the page's JavaScript.</h4><p>An <code>extern "js"</code> function is implemented in the JavaScript module beside its file, which <code>deox web</code> copies into the site; a missing export stops the module before it starts, naming it. Numbers and booleans cross today, in <code>unsafe</code> as a C call is.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/page_wasi.dx">// now_ms is in page_wasi.js, beside this file: deox web copies it, and
 // the host fills the import from its export. Numbers cross today.
 extern &quot;js&quot; fn now_ms() -&gt; f64</pre><p class="src">Source: <a href="docs/js.html">docs/js.md, step 1</a></p></li>
-<li class="claim"><h4>Sleeping without JSPI.</h4><p>In a page, the scheduler's idle is the browser's event loop: a task that sleeps returns to the page, which calls back when its timer is due, so a browser without JSPI keeps painting.</p><p class="src">Source: <a href="docs/web-event-loop.html">docs/web-event-loop.md, step 1</a></p></li>
+<li class="claim"><h4>No JSPI needed.</h4><p>In a page, the scheduler's idle is the browser's event loop: a sleep or a fetch returns to the page, which calls back when its timer is due or the response is in, so a browser without JavaScript Promise Integration runs it as one with it does.</p><p class="src">Source: <a href="docs/web-event-loop.html">docs/web-event-loop.md</a></p></li>
   </ul>
   <h3 class="ph">On the roadmap</h3>
   <ul class="road">
 <li><a href="https://github.com/poolpOrg/deox/issues/67">#67</a> Strings, byte slices and throws across the boundary, then <code>js.Value</code> and promises.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/83">#83</a> A fetch that parks its task, so that fetching needs no JSPI either.</li>
   </ul>
   
-  <p class="notfit"><b>Not yet a fit if</b> you need the DOM, or calls into JavaScript with strings, objects or promises: numbers cross today (<a href="https://github.com/poolpOrg/deox/issues/67">#67</a>). Or a fetch in a browser without JSPI: sleeping works there, fetching does not yet (<a href="https://github.com/poolpOrg/deox/issues/83">#83</a>).</p>
+  <p class="notfit"><b>Not yet a fit if</b> you need the DOM, or calls into JavaScript with strings, objects or promises: numbers cross today (<a href="https://github.com/poolpOrg/deox/issues/67">#67</a>).</p>
   <p class="starthere"><b>Start here:</b> <a href="docs/implementation.html#status">implementation notes: deox web</a></p>
   <p class="back"><a href="#who">↑ All personas</a></p>
 </section>
