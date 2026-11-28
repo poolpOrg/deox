@@ -46,6 +46,10 @@ func TestLLVMDebugMetadata(t *testing.T) {
 	// Less one thing a debug build moves: its stack check comes after
 	// the end of the prologue (dbgPrologueInEntry), so both are
 	// compared without it and with the block it began joined back.
+	// And the plain IR's alias classes (llGen.tbaa), which an
+	// unoptimised debug build has no use for.
+	plain = regexp.MustCompile(`(?m)^(![0-9]+) = .*\n`).ReplaceAllString(plain, "")
+	plain = regexp.MustCompile(`, !tbaa ![0-9]+`).ReplaceAllString(plain, "")
 	stripped, plain = withoutStackCheck(stripped), withoutStackCheck(plain)
 	if strings.TrimRight(stripped, "\n") != strings.TrimRight(plain, "\n") {
 		t.Errorf("the debug IR without its debug information is not the plain IR%s", firstDifference(stripped, plain))
