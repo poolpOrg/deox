@@ -1,0 +1,382 @@
+# Secret types: a design sketch
+
+Status: a sketch, not a decision. Nothing of it is implemented. It is
+written to find out whether the checker can hold code that handles
+keys to the rules constant-time code is written by today, so that a
+branch on a secret is a compile error rather than a finding in an
+audit.
+
+## Why
+
+The standard library's cryptography is written in deoxlang, and most
+of it promises to take the same time whatever its secrets hold:
+`chacha20`, `poly1305`, the bitsliced `aes`, `curve25519` under
+`x25519` and `ed25519` (SPEC §8.2). The promise is kept by
+discipline. Every operation on a secret is spelled as a wrapping one,
+because "the operators trap, and a trap is a branch on the operands"
+(§4.3); the ladder swaps by a mask (`fe_cswap`); the signing
+multiplication reads every entry of a table row and keeps one with a
+mask (`lookup`); the last reduction of Poly1305 picks its result with
+`u64.wrapping_sub(g2 >> 63, 1)` rather than a comparison.
+
+Nothing checks the discipline. `std/crypto/subtle` says so in as many
+words: "The functions are written without a branch or an index that
+depends on a secret, and the code the compiler makes of them today
+has none either, but nothing in the language holds a compiler to
+that." One `if` in the wrong place, or one `==` on two tags, passes
+every test vector and leaks the key.
+
+Three readers want more: the author of a cryptographic package, who
+wants the checker to find what review finds today; the reviewer, who
+wants the places where a secret becomes public to be few and
+greppable, as `unsafe` is (§2.7); and the user of the package, who
+wants the promise in the package's doc to mean something.
+
+Other languages answer by library or by tool. Rust's `subtle` crate
+wraps values in `Choice` and `CtOption` types, but the operators of
+the wrapped integers stay ordinary, and nothing stops a `u8` being
+taken back out. Jasmin and FaCT are languages built for constant-time
+code, with type systems that track secrecy, and they are not
+general-purpose. Valgrind-based checkers (ctgrind, TIMECOP) mark
+secret memory as uninitialised and report the branches that read it,
+on the paths a test runs. dudect measures time and compares
+statistically. C has nothing in the language at all.
+
+deoxlang is placed to do better because it already has the pieces: a
+checker that knows every operator and every trap it inserts, named
+types with the representation of what they wrap (§3.3), a wipe that
+no optimiser may drop (`dx_rt_wipe`, behind `subtle.wipe`), and both
+backends under its control, so that what is checked in the source can
+be kept in the machine code.
+
+## The idea
+
+`Secret[T]`, for `T` an integer type, is a value whose bits must not
+reach the timing of the program, nor its output, except through an
+explicit `declassify`. It has `T`'s representation, as a named type
+has. Arrays and structs of secrets are ordinary arrays and structs:
+`[32]Secret[u8]`, `struct Fe { v: [5]Secret[u64] }`.
+
+```
+// Exchanges f and g when swap is all ones, by a mask.
+fn fe_cswap(f: mut Fe, g: mut Fe, swap: Secret[u64]) {
+    for i in 0..size(5) {
+        let t = swap & (f.v[i] ^ g.v[i])
+        f.v[i] = f.v[i] ^ t
+        g.v[i] = g.v[i] ^ t
+    }
+}
+```
+
+The rules, in one place:
+
+- **Bitwise operators** `& | ^ ~` on secrets give secrets.
+- **The wrapping forms** of §4.3, `u64.wrapping_add(a, b)` and its
+  kin, take secrets and give secrets. They are straight-line code.
+- **The trapping operators** `+ - *` on a secret are errors: the
+  overflow check is a branch on the operands. The error carries the
+  wrapping form as its fix.
+- **Shifts** by a public amount give secrets: the check of the amount
+  (§4.3) is a branch on public data. A shift by a secret amount is an
+  error.
+- **Division and remainder** with a secret on either side are errors:
+  the hardware divides in time that depends on the operands on most
+  processors, which is how KyberSlash leaked keys.
+- **Comparisons** of secrets give masks, not bools: `a == b` and
+  `a < b` on `Secret[u64]` are a `Secret[u64]`, all ones when true and
+  zero when false, computed by arithmetic. A mask is what `&`, `|` and
+  `subtle.select` take.
+- **Branching** on a secret is an error: `if`, `while`, `match`, the
+  bound of a `for`, `&&`, `||`, `?`, `or`. A mask is not a `bool`, so
+  most of these are refused already by their types; the checker says
+  why.
+- **Indexing** by a secret is an error: which entry is read shows in
+  the cache. Indexing an array of secrets by a public index is fine,
+  and its bounds check is on the public index.
+- **Comparison of arrays** of secrets with `==`, which stops at the
+  first difference, is an error; `subtle.equal` gives a mask.
+- **Conversions** keep secrecy. Widening (`u128(s)`) and
+  `T.truncate(s)` of a secret give secrets; the narrowing conversion
+  that traps is an error. A secret is never given where a public value
+  is wanted: `let x: u64 = s` is an error.
+- **Formatting** a secret is an error: it does not satisfy
+  `formattable`, nor `equatable`, `ordered`, `hashable` or `numeric`.
+  It satisfies `trivial`, `copyable` and `shareable`.
+- **A public value becomes secret** where a secret is wanted, with no
+  conversion written: an operand, an argument, a field. Going up loses
+  nothing; going down is `declassify`.
+- **`declassify(s)`** gives the `T` inside. It is a function of the
+  prelude, so `grep -n declassify` lists every place a package lets a
+  secret be seen, as `grep -n unsafe` lists its unsafe code.
+
+A function can be written against these rules without a secret in
+sight of a branch, and the checker refuses every other kind.
+
+## Worked example: the last step of Poly1305
+
+Today's code in `std/crypto/poly1305` already has the shape. With
+`h0`, `h1`, `h2` and `pad` secret, it is unchanged but for the types:
+
+```
+// h is below 2^130 and may still be 2^130 - 5 or more.
+mut g0 = u64.wrapping_add(h0, 5)
+c = g0 >> 44
+g0 = g0 & mask44
+mut g1 = u64.wrapping_add(h1, c)
+c = g1 >> 44
+g1 = g1 & mask44
+mut g2 = u64.wrapping_sub(u64.wrapping_add(h2, c), 1 << 42)
+// All ones when g is not negative, zero when it is.
+let keep_g = u64.wrapping_sub(g2 >> 63, 1)
+h0 = subtle.select(keep_g, g0, h0)
+h1 = subtle.select(keep_g, g1, h1)
+h2 = subtle.select(keep_g, g2, h2)
+```
+
+`mask44` is a public package-level `u64`, taken as secret where it
+meets one. The tag that `sum` returns is the one value that leaves:
+it is written out through `declassify`, once, at the end, since a tag
+is public by definition. `verify` compares the computed tag with the
+given one by `subtle.equal`, and declassifies the one mask that says
+whether they matched.
+
+`chacha20` changes less still. Its `rounds` are wrapping additions,
+XORs and rotations by constants, which take secrets as they are; the
+`Cipher`'s state, `st: [16]u32`, becomes `[16]Secret[u32]`, and the
+one declassify is where the keystream is XORed into the data and the
+result leaves as ciphertext.
+
+Written the obvious way, the Poly1305 step is refused:
+
+```
+poly1305.dx:241:8: g2 >> 63 == 0 compares secrets, and a branch on the result shows in the time taken; keep both results and pick one with subtle.select(mask, g, h), where mask is the comparison itself
+poly1305.dx:198:23: h0 + t0 traps on overflow, and the trap is a branch on secrets; write u64.wrapping_add(h0, t0)
+poly1305.dx:276:15: want == tag compares secrets and stops at the first difference; write subtle.equal(want, tag), a mask, and declassify it
+curve25519.dx:776:31: base_table[o + 15 * magnitude] is indexed by a secret, and which entry is read shows in the cache; read every entry and keep one with a mask, as subtle.lookup(table, i) does
+```
+
+## Ownership, and the wipe
+
+A secret is trivially copyable, and stays so: `Fe` values are copied
+freely in `curve25519`, and making them owners with destructors would
+change every line. Wiping is therefore not a destructor (§2.8). It is
+a store the backends emit where storage that holds a secret ends:
+
+- **A local array or struct** that holds a secret is overwritten with
+  zeros at the end of its scope, by every path out of it. A scalar
+  local is not: it lives in a register, or in a slot that the next
+  frame reuses, and wiping it would force it into memory.
+- **A `List[Secret[T]]`** is wiped when it is dropped, its whole
+  capacity, and when it grows: `dx_list_grow` gets a variant that
+  wipes the buffer it leaves, which is the gap `subtle.wipe_list`
+  warns of today.
+- **A channel slot** that held a secret is wiped when the value is
+  received. A secret is shareable, like the integer it is, and crosses
+  tasks by copy (§6.3).
+
+The store is `dx_rt_wipe` (`deox.c`: `explicit_bzero` where the C
+library has it, else `memset` through a volatile pointer; in the
+freestanding runtime a loop of volatile stores), which both backends
+already call for `subtle.wipe`. A panic ends the process (§7.6), so
+the wipes are not registered on the pad stack; the cleanup that a
+panic runs does not need them, and a function that holds only
+secrets keeps the frame it had.
+
+A `string` cannot hold a secret: it is immutable and may be shared,
+so it cannot be wiped, as `std/crypto/subtle` says of `wipe`. Keys still arrive as
+strings at the packages' boundaries, and are read into secrets there;
+what the string held stays in memory, as it does today.
+
+## What the compilers may do
+
+The checker proves the source has no branch on a secret. The C
+compiler and LLVM are free to put one back, and sometimes do: a
+mask-and-select is a pattern that an optimiser recognises as a
+`select`, and a `select` may become a branch where the target's cost
+model prefers one. LLVM's x86 pass that converts `cmov` back into
+branches does exactly this, and in 2024 clang was shown to compile
+the reference ML-KEM's mask-based decoding into a secret-dependent
+branch at some optimisation levels.
+
+No flag prevents it. Release builds are `-O2` in both backends
+(`cmd/deox/main.go`), fast builds `-O0` (`target.FastLevel`), and the
+flags every target adds (`target.MathFlags`: `-ffp-contract=off` and
+the `-fno-builtin-` of the inexact math functions) say nothing of
+if-conversion. The design therefore relies on value barriers:
+
+- In the C backend, a mask made by a comparison and the mask given to
+  `subtle.select` pass through `dx_ct_barrier_u64` and its kin in
+  `deox_core.h`, `__asm__("" : "+r"(x))`: an assembly statement that
+  produces `x` from `x`, which the compiler cannot see through, so it
+  cannot know the mask is all ones or zero and has nothing to turn
+  into a branch. It costs no instruction.
+- In the LLVM backend, the same barrier is an inline assembly call in
+  the IR, `call i64 asm "", "=r,0"(i64 %x)`.
+- A comparison of secrets is emitted as arithmetic, never as C's `==`
+  or IR's `icmp`, which an optimiser may fold into a branch: `a == b`
+  is the `eq_u64` of `subtle` today, `((x | -x) >> 63) ^ 1` on
+  `x = a ^ b`, then negated to a mask.
+- The accumulator of `subtle.equal`, `diff | (a[i] ^ b[i])`, passes
+  through a barrier each round, so that no compiler can prove the
+  loop may stop once it is non-zero.
+
+What is left is what no compiler controls. The promise is made for
+amd64 and arm64, whose multiplications take constant time on the
+processors in common use; a 128-bit multiply on wasm32 is a call of a
+compiler helper, and a WebAssembly engine promises nothing about time,
+so the wasi target keeps the checker's rules and makes no promise
+about the machine.
+
+## Testing the machine code
+
+Two tests hold the backends to the checker, and neither proves
+anything alone.
+
+**A test of the code made.** `TestSecretNoBranch` compiles functions
+over secrets at `-O2` with gcc and clang, and through the LLVM
+backend, for amd64 and arm64, disassembles each with `objdump`, and
+fails on a conditional branch or a load whose address depends on a
+secret, which it finds by the instructions between a barrier and the
+function's end.
+
+**A statistical test of time.** `@ct_test(N)` before a function with
+one `string` parameter, which returns nothing or a `Result` as a
+`@test` does (SPEC §8.5), makes it a timing test, in the manner of
+dudect:
+
+```
+@ct_test(32)
+fn sum_time(key: string) -> Result[(), poly1305.Error] {
+    let _ = poly1305.sum(key, "a message of public bytes")?
+    return Ok
+}
+```
+
+`deox test -ct DIR` runs each in a process of its own, as benchmarks
+run, built at the release level (`optLevel` in internal/testrun, as
+for `-bench`). The runner makes inputs of N bytes in two classes, one
+fixed (zeros) and one fresh from `rand`, chosen at random for each
+call; it times each call with the cycle counter (`rdtsc` on amd64,
+`cntvct_el0` on arm64), drops the slowest tenth, and compares the
+classes with Welch's t-test. A test fails when |t| exceeds 10, which
+dudect takes as a leak; it passes when a time budget, `-cttime=D`,
+runs out below that. A pass is evidence on this machine, not a proof,
+and a noisy machine fails tests that would pass on a quiet one, which
+is why `-ct` is asked for and not run by default. Without it, `deox
+test` calls each `@ct_test` function once per class as a plain test,
+as a `@fuzz` function runs over its corpus.
+
+## Generics, tasks and foreign code
+
+- **Generics.** `Secret[T]` satisfies `trivial`, `copyable` and
+  `shareable`, so it fills a `List`, a `chan` or an `Option`. It
+  satisfies no bound that gives an operator, so generic code cannot
+  branch on one, and code that must work on both secret and public
+  integers is written for secrets and declassified at the end. That is
+  `curve25519`'s case: `fe_mul` serves the ladder and the variable-time
+  verification alike. The verification's final comparison declassifies
+  one mask.
+- **Tasks.** A secret crosses by copy, and the slot it crossed in is
+  wiped (above). Nothing about secrets constrains the scheduler.
+- **Foreign code.** An `extern "c"` declaration may take
+  `*Secret[u8]`, and the C behind it is trusted to keep the rules, as
+  its signature is trusted (§9). `ffi.as_void` of a pointer to secrets
+  is an error: it would make the secret readable as plain bytes; the
+  pointer is declassified first, which `grep` finds.
+- **Unsafe code.** A raw read through `*Secret[T]` gives a secret.
+  `unsafe` changes what is memory-safe, not what is secret.
+
+## Alternatives not taken
+
+- **Operators that wrap on secrets.** `+` on a `Secret[u64]` could
+  mean wrapping addition, and the code would be shorter. It would
+  make one operator mean two things, depending on a type that may be
+  far away, against §4.3's rule that the explicit forms are named.
+- **A library type with methods** (Rust's `subtle`). It cannot refuse
+  `if declassify(x) == y` in callers, nor a branch on a value read out
+  of it, nor keep the compiler from undoing its selects.
+- **Taint tracking on every value**, inferred rather than declared.
+  It finds more and explains less: an error deep in a call chain about
+  a value nobody marked. The type says where secrecy starts.
+- **A constant-time mode for a whole function**, with its own
+  compiler pipeline at `-O0`. Slower everywhere, and still not a
+  promise: `-O0` code is branch-free only by habit.
+- **Valgrind-style checking alone.** It sees the paths a test takes,
+  on one build. Kept in spirit by `TestSecretNoBranch`, which checks
+  the code made, and by `@ct_test`, which checks the time.
+
+## How it would be built
+
+Each step stands alone, with its own test:
+
+1. **The type and its rules.** `types.Secret` in internal/types,
+   resolved from `Secret[T]` in the checker; the rules above in a new
+   `internal/checker/secret.go`; `declassify` in std/prelude; masks
+   for comparisons as inline functions of `deox_core.h`, emitted by
+   internal/cgen in both backends. Test: `TestSecrets` in
+   internal/checker, one case for each rule, allowed and refused, with
+   the messages; `TestSecretOps` in internal/cgen/cgen_test.go runs
+   every comparison and wrapping form on secrets under both backends
+   and compares with the public results.
+2. **Value barriers.** `dx_ct_barrier_*` in `deox_core.h`, the inline
+   assembly in the LLVM backend (`internal/cgen/llvm*.go`), at every
+   mask made and taken. Test: `TestSecretNoBranch` in
+   internal/cgen/cgen_test.go, over gcc and clang at `-O2` and the LLVM
+   backend, amd64 natively and arm64 under clang's cross target; a
+   function that selects by mask is free of conditional branches, and
+   the same function built without barriers is the control that shows
+   the test can fail.
+3. **`subtle`'s secret forms.** `select`, `equal` over arrays of
+   secrets giving a mask, and `lookup`, in std/crypto/subtle; the
+   existing functions unchanged. Test:
+   std/crypto/subtle/subtle_test.dx.
+4. **The wipe.** Locals that hold secret aggregates wiped at scope end
+   in both backends; the wiping list growth in `deox_core.c`; channel
+   slots. Test: internal/cgen/cgen_test.go reads the C and the IR for
+   the wipe on every exit of a scope, `return`, `?` and `break`
+   included; internal/cgen/core_test.go checks the grown list's old
+   buffer is zero before it is freed, through a test allocator.
+5. **`@ct_test`.** The attribute in `attrKinds`, its collection in
+   `Info` beside `Benches`, the runner in internal/testrun with
+   `--list-ct` and `--ct NAME` in the test binary, and the cycle
+   counter and t-test in the runtime's test harness. Test:
+   internal/testrun/testrun_test.go, with a fixture where a comparison
+   by `subtle.equal` passes and an early-exit loop fails, at the
+   release level.
+6. **`poly1305` migrated: the proving step.** Its limbs, key halves
+   and buffer become secrets, `sum` declassifies the tag and `verify`
+   one mask; the public API is unchanged. Test: its vectors and those
+   of `chacha20poly1305` pass; `@ct_test`s of `sum` and `verify` pass
+   under `-ct` in both backends; its benchmark is measured against the
+   current figure (bench/RESULTS.md); `TestSecrets` holds a copy of
+   the package with the final selection written as an `if`, refused.
+7. **The rest of the constant-time packages**: `chacha20`, the
+   bitsliced `aes`, `curve25519` with `x25519` and `ed25519`'s
+   signing. Test: their vectors, a `@ct_test` for each promise their
+   docs make, and the count of `declassify` calls in each package
+   written in its doc comment, where review starts.
+8. **Foreign declarations.** `*Secret[T]` in `extern "c"`
+   signatures, `ffi.as_void` of one refused. Test: `TestSecrets`.
+
+## Open questions
+
+- **Scalars and the stack.** Wiping aggregates and not scalars leaves
+  spilled registers in frames below. A stack scrub at the boundary of
+  a package (zero the stack below the caller after `x25519` returns,
+  as libsodium's `sodium_stackzero` does) would reach them; whether it
+  is a rule or a call is open.
+- **Division by a public constant.** `s % 16` on a secret is a mask
+  and `s / 16` a shift; both compilers lower division by other
+  constants to multiplications at `-O2`, and not at `-O0`. Allowing
+  division by a constant power of two only is the safe first answer.
+- **Secret lengths.** A length is public everywhere here, as `subtle`
+  takes it to be. Padding oracles and compression leaks are about
+  lengths; they are out of scope.
+- **Code generic over secrecy.** A function written once for secret
+  and public integers, compiled branch-free for the first and freely
+  for the second, would spare `curve25519`'s verification its
+  declassify. It needs a bound that says "public or secret", and is
+  not needed for the first package.
+- **Effects.** A function over secrets is a natural `@nopanic` and
+  `@noalloc` function (docs/effects.md); whether `Secret` should imply
+  anything about effects, or only sit well beside them, is open.
