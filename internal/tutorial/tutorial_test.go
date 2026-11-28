@@ -250,7 +250,8 @@ func sameFile(t *testing.T, b block, rel string, ed *edits) {
 // the file's, what must check checks, and what must fail fails with the
 // message the page shows.
 func TestBlocks(t *testing.T) {
-	shown := map[string]bool{} // files under a code directory that a page shows
+	shown := map[string]bool{}   // files under a code directory that a page shows
+	failing := map[string]bool{} // those of them a page shows failing to check
 	type key struct{ dir, unit string }
 	checks := map[key]string{} // unit to check, and the block that first showed it
 	type failure struct {
@@ -294,6 +295,7 @@ func TestBlocks(t *testing.T) {
 				rel := b.attrs["fails"]
 				sameFile(t, b, rel, &ed)
 				shown[filepath.Join(b.dir(), rel)] = true
+				failing[filepath.Join(b.dir(), rel)] = true
 				if i+1 >= len(bs) || bs[i+1].lang != "text" || !bs[i+1].has("error") {
 					t.Errorf("%s: a block that must fail is followed by a ```text error block with what the compiler says", b.where())
 					continue
@@ -354,9 +356,18 @@ func TestBlocks(t *testing.T) {
 		t.Fatal(err)
 	}
 	for dir := range codeDirs {
-		stdout, stderr, ok := run(t, deox(t, dir, "fmt", "-l", "."))
-		if !ok || stdout != "" {
-			t.Errorf("deox fmt -l %s lists files to reformat (run deox fmt on them and copy them into the pages again):\n%s%s", dir, stdout, stderr)
+		stdout, stderr, _ := run(t, deox(t, dir, "fmt", "-l", "."))
+		// A program a page shows failing may not parse, and is shown as
+		// written: the formatter is not asked about it.
+		var listed []string
+		for _, line := range strings.Split(strings.TrimSpace(stdout+stderr), "\n") {
+			name, _, _ := strings.Cut(line, ":")
+			if line != "" && !failing[filepath.Join(dir, name)] {
+				listed = append(listed, line)
+			}
+		}
+		if len(listed) > 0 {
+			t.Errorf("deox fmt -l %s lists files to reformat (run deox fmt on them and copy them into the pages again):\n%s", dir, strings.Join(listed, "\n"))
 		}
 	}
 }

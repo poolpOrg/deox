@@ -1,0 +1,4 @@
+fn main() {
+    let m = Map[string, int]()
+    print(f"{m.get("a").unwrap()}")
+}
