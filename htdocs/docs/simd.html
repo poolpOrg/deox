@@ -452,8 +452,41 @@ product that only <code>fma</code> keeps, and the encodings against
 lowering of <code>TestSimdLowerings</code>; by <code>TestSimdTraps</code> for an <code>abs</code> of
 the minimum and sums that do not fit; and by err/simd.dx.</p>
 </li>
-<li><strong>The LLVM backend,</strong> in internal/cgen/llvm*.go. Test: the programs
-of steps 2 to 4 in <code>TestLLVMBackend</code>, the same bits as the C backend.</li>
+<li>
+<p><strong>The LLVM backend,</strong> in internal/cgen/llvm*.go. Test: the programs
+of steps 2 to 4 in <code>TestLLVMBackend</code>, the same bits as the C backend.</p>
+<p><em>Done.</em> A function that touches a vector is IR now: <code>llKeepsInC</code>
+no longer keeps it in C. A <code>Simd</code> or a <code>Mask</code> lives in memory as
+every aggregate of the IR does, laid out as the C unit's struct,
+and an operation loads it as an LLVM vector <code>&lt;N x T&gt;</code>, computes,
+and stores the result, which LLVM keeps in registers
+(internal/cgen/llvmsimd.go). The builtins are open-coded where the
+IR says them as simd.go's C does, bit for bit (<code>simdOp</code>): float
+<code>+ - * /</code> and negation with no flags; integer <code>+ - *</code> and negation
+through <code>llvm.sadd.with.overflow</code> and its kin, the lanes' overflow
+bits joined by <code>llvm.vector.reduce.or</code> before the one branch to
+the panic; the bit operations, the shifts with their count checked,
+the wrapping and saturating forms (<code>llvm.sadd.sat</code> and its kin),
+comparisons as <code>icmp</code> or <code>fcmp</code> widened to a mask's lanes, <code>==</code>
+through <code>llvm.vector.reduce.and</code>, <code>choose</code> as a <code>select</code>, <code>reverse</code>
+and the shuffles as <code>shufflevector</code>, a float <code>reduce_sum</code> as its
+tree of shuffles and adds, <code>sqrt</code>, the roundings, <code>abs</code> and <code>fma</code>
+as their intrinsics, and a mask's <code>any</code>, <code>all</code>, <code>count</code> and <code>bits</code>
+on its <code>&lt;N x i1&gt;</code>. A float <code>min</code> and <code>max</code> are <code>select</code>s, not
+<code>llvm.minnum</code>, which may order two zeros either way. A load or a
+store is the vector load or store at the slice's element, after
+step 3's one check unless the call is proven. An array literal, a
+lane, <code>as</code> between a <code>Simd</code> and an array or another <code>Simd</code>, are
+memory as an array's are. What stays the C builtin's, reached
+through its bridge: <code>format</code>, the Options of <code>checked_*</code> and
+<code>first</code>, an integer <code>reduce_sum</code>, <code>reduce_min</code> and <code>reduce_max</code>,
+and <code>truncate</code> and <code>saturate</code>. Tested by ok/simd.dx in
+<code>TestLLVMBackend</code>, the C backend's output bit for bit; by
+<code>TestSimdInIR</code>, which finds ok/simd.dx's functions in the IR and
+<code>dot</code>'s loads and products as <code>&lt;8 x float&gt;</code> with no check and no
+bridge; and by <code>TestSimdTraps</code>, each trap under the LLVM backend
+as well.</p>
+</li>
 <li><strong>Targets.</strong> <code>-msimd128</code> for wasi/wasm32, the <code>-cpu</code> levels in
 internal/target with the start-up check, and the fallback under
 <code>-mgeneral-regs-only</code>. Test: step 2's program under wasmtime, arm64's

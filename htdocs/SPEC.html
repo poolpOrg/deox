@@ -1590,9 +1590,10 @@ takes the other lane where one is NaN and orders <code>-0.0</code> below <code>0
 so that no result depends on the target, and an integer <code>abs</code> of the
 minimum traps. <code>v.to_bits()</code> is a float vector's encodings, a <code>Simd</code>
 of the unsigned integers of its lanes' width, and
-<code>Simd[f32, 4].from_bits(u)</code> the floats back. Both backends lower a
+<code>Simd[f32, 4].from_bits(u)</code> the floats back. The C backend lowers a
 <code>Simd</code> to the C compiler's vectors, or to a loop over the lanes where
-it has none, with the same bits.</li>
+it has none, and the LLVM backend to LLVM's vectors, with the same
+bits.</li>
 <li><strong>Which float results are exact.</strong> <code>+ - * /</code> on floats, the
 conversions, and <code>math.sqrt</code> are correctly rounded, as IEEE 754
 requires; <code>floor</code>, <code>ceil</code>, <code>trunc</code>, <code>round</code>, <code>abs</code>, <code>fmin</code>, <code>fmax</code> and
