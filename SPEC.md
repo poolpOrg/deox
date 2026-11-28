@@ -234,6 +234,23 @@ roughly C with better types. Outside them raw pointers do not exist.
 Every unsafe region is syntactically marked so that a codebase can be audited
 by grepping for them. Calling a foreign function is unsafe by definition.
 
+Two packages give unsafe code what device registers and lock-free
+structures need. `volatile.read(p)` and `volatile.write(p, v)` are
+one access of a number through a raw pointer, which neither backend
+merges, removes or reorders against another volatile access; they
+order nothing else. `atomic.load`, `store`, `swap`, `compare_swap` and
+`fetch_add` act on an integer through a raw pointer with one of C11's
+orders, `atomic.Order.Relaxed`, `Acquire`, `Release`, `AcqRel` or
+`SeqCst`, and `atomic.fence(order)` orders the memory operations
+around it. The order is a variant written at the call, never a value
+computed at run time, since it decides the instruction; a load that
+releases, a store that acquires and a fence that is `Relaxed` are
+errors that name the order to write. `compare_swap` fails with its
+order less the release, and `fetch_add` wraps. Each call but a
+fence's is in `unsafe`, and the pointee is a number of at most 64
+bits, an integer for an atomic. `ffi.ptr_at[T](addr)` is the pointer
+to an address, and `ffi.address(p)` the address a pointer holds.
+
 ### 2.8 Deterministic cleanup
 
 Because destruction happens when the last owner leaves scope, resource cleanup
@@ -1904,7 +1921,7 @@ visibility, and import.
   type: a write by one task and a read by another are not ordered, and
   of a value wider than a machine word a reader may see half, which is
   wrong and never unsafe, since such a value holds nothing that is
-  owned. State that tasks must agree on goes through `sync/atomic`, a
+  owned. State that tasks must agree on goes through `sync.AtomicInt`, a
   channel or a synchronised type (§6.3).
 - A **program** is a package with an entry-point function; a **library** is
   a package without one. Both compile the same way. A module may contain
@@ -2115,7 +2132,12 @@ after its header, body and write timeouts, with 431, 414, 413 and 408
 for answers; a message that can be read two ways is refused, as is
 one to send that holds a line break, and a redirect to another origin
 goes without the request's credentials); `sync` (Mutex, AtomicInt, WaitGroup, and Once: a function run once
-however many tasks ask);
+however many tasks ask; AtomicInt is built on `atomic`);
+`atomic` (load, store, swap, compare_swap and fetch_add on an integer
+through a raw pointer, and fence, each with a memory order written at
+the call, §2.7) and `volatile` (read and write of a number through a
+raw pointer, as one access the compiler keeps), both in `unsafe` and
+both built for every target, `none` included;
 `random` (a seeded generator: integers, floats, gaussian, bytes,
 shuffle and pick, not for secrets; and `uuid()` and `entropy_bytes(n)`,
 which take no generator and every byte from the system's); `rand`
@@ -2824,6 +2846,17 @@ Calling C is a first-class, zero-marshalling operation:
 - A foreign function is declared with its C signature and called directly.
 - A struct marked as C-layout has exactly the layout the platform C ABI gives
   it, so it can be passed to and received from C by pointer or by value.
+  `@c @packed` asks for every field at the next byte, as C's `packed`
+  attribute does, and `@c @align(n)` for an alignment of n bytes; a
+  field of a packed struct is a number, a bool, a raw pointer or a value
+  of alignment 1, and `&` of a wider one is an error, since the pointer
+  would be misaligned.
+- `@export("name")` gives a top-level function with C's representation
+  throughout, or a package-level value of one, a C symbol of that name,
+  which C calls or reads; `@section("name")` puts a function or a
+  package-level value in that section of the object, and `@align(n)` a
+  value at a multiple of n. A value placed or exported is in the object
+  with its value, which is a constant.
 - Foreign calls run on the OS thread's system stack, not the task's (§6.1).
   A callback from C into deoxlang runs on that system stack with a
   borrowed task context, as Go does; the mechanics belong to the runtime
@@ -2865,9 +2898,11 @@ and what those declarations use from elsewhere. A C typedef is an alias
 of its type, so it is written out as that type, and only a struct keeps
 a name. A C enum is an int: its constants become `ffi.c_int` constants.
 A struct that cannot be laid out here, with a union, a bit-field or an
-anonymous member, becomes opaque, and so does one that is packed, under
-`#pragma pack` or given an alignment, when clang lays it out other than
-as a `@c` struct is laid out. What cannot be said at all, `long
+anonymous member, becomes opaque. One that is packed, under
+`#pragma pack` or given an alignment is bound as a `@c @packed` struct
+when clang places every field at the next byte and each field may lie
+at any address, as a plain `@c` struct when its layout is the natural
+one, and as an opaque one otherwise. What cannot be said at all, `long
 double` or an inline function, is left out with a comment, never
 guessed.
 
@@ -2911,7 +2946,10 @@ that reads C headers is a later tool, not a language feature.
 
 Going the other way, a deoxlang package can be built as a C-ABI library so
 that other languages can call it. Exported functions get C-compatible
-signatures and C-layout types at the boundary.
+signatures and C-layout types at the boundary. `@export("name")` is the
+part of this that is in: a function or a value under a C symbol of its
+own, which a freestanding build's host calls and reads (docs/
+freestanding.md); the build mode that writes a library is not.
 
 ## 10. Compiler and toolchain
 

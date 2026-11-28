@@ -684,6 +684,31 @@ extern "c" fn qsort(base: *ffi.c_void, n: size, width: size,
 unsafe { qsort(ffi.as_void[ffi.c_int](&xs[0]), 5, 4, compare) }
 ```
 
+Device registers and memory shared with another processor are reached
+through `volatile` and `atomic`, in `unsafe` (SPEC §2.7). The order of an
+atomic is written at the call, as a variant of `atomic.Order`.
+`ffi.ptr_at[T](addr)` is the pointer to an address; `ffi.address(p)` the
+address a pointer holds.
+
+```
+import "atomic"
+import "ffi"
+import "volatile"
+
+let UART: size = 0x0900_0000
+
+unsafe {
+    let fr = ffi.ptr_at[u32](UART + 0x18)
+    while (volatile.read(fr) & 0x20) != 0 { }       // the FIFO is full
+    volatile.write(ffi.ptr_at[u32](UART), u32(b))
+
+    atomic.store(&ready, 1, atomic.Order.Release)
+    let old = atomic.fetch_add(&count, 1, atomic.Order.Relaxed)
+    if atomic.compare_swap(&owner, 0, me, atomic.Order.AcqRel) { ... }
+}
+atomic.fence(atomic.Order.SeqCst)                   // no pointer: no unsafe
+```
+
 A C header is imported as a package: its path ends in `.h`, and what it
 declares is read by clang when the program is built (SPEC §9), so no
 declaration is written by hand.
@@ -872,6 +897,8 @@ A file-level attribute is the first non-comment line of the file.
 
 ```
 @c struct timeval { ... }              // C layout
+@c @packed struct gdtr { ... }         // C layout, every field at the next byte
+@c @align(64) struct line { ... }      // C layout, at a multiple of 64 bytes
 @arena struct Node { ... }             // made by an arena, and may hold borrow Node (docs/arenas.md)
 @inline fn hot() { }
 @noinline fn kept_apart() { }
@@ -881,6 +908,9 @@ A file-level attribute is the first non-comment line of the file.
 @bench fn hash_1k(n: int) { }          // runs n iterations under deox test -bench
 @fuzz fn parse_never_panics(data: string) { }  // fed inputs by deox test -fuzz
 @embed("data/words.txt") let words: string   // the file's contents, read at build time
+@align(4096) mut pml4: [512]u64 = [512]u64{}  // at a multiple of 4096 bytes
+@section(".text.boot") fn early() { }        // in that section of the object
+@export("kernel_main") fn kmain() { }        // a C symbol of that name, which C calls
 
 @build(os == "openbsd" || arch == "arm64")   // file-level build condition, above the first declaration
 ```
@@ -903,6 +933,22 @@ is relative to the directory of the file that declares it, written
 with slashes, and stays below it: no `..`, no absolute path. The file
 is part of what the build depends on, so a change to it alone rebuilds.
 A `mut`, another type, or a value written as well is an error.
+
+`@packed` and `@align(n)` lay out a `@c` struct (docs/freestanding.md):
+`@packed` puts every field at the next byte and the struct at any
+address, as C's `packed` does, so a field is a number, a bool, a raw
+pointer or a value of alignment 1, and `&s.f` of a wider one is an
+error; `@align(n)`, a power of two up to 65536, raises the alignment,
+and alone is refused below what the fields need. `@align(n)` before a
+package-level value aligns it. `@section("name")` before a function or
+a package-level value puts it in that section, and keeps it there when
+nothing in the program uses it. `@export("name")` before a top-level
+function with C's representation throughout, or before a package-level
+value of one, defines a C symbol of that name: C calls the function as
+it calls a callback (SPEC §9), and reads and writes the value. A value
+placed or exported is in the object with its value, which is a
+constant. An exported name is a C identifier, not starting with `dx`
+and not `main`, and is exported once in a program.
 
 The set is closed: unknown attributes are errors, and new ones are added
 to this document, not invented in code. An attribute before a
