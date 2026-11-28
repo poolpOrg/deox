@@ -53,8 +53,7 @@ var stdRoots = map[string]map[Cap]string{
 			d2i_PUBKEY free i2d_PKCS8PrivateKey_bio i2d_PUBKEY malloc memcpy`,
 	},
 	"crypto/rand": {
-		// clock and random, step 6 of docs/capabilities.md: none until then.
-		capLater: `bytes`,
+		CapRandom: `bytes`,
 	},
 	"crypto/subtle": {
 		0: `barrier mask_of wipe wipe_bytes wipe_list wipe_strbuf`,
@@ -193,9 +192,8 @@ var stdRoots = map[string]map[Cap]string{
 			sinh sqrt tan tanh trailing_zeros trunc`,
 	},
 	"math/random": {
-		// clock and random, step 6 of docs/capabilities.md: none until then.
-		capLater: `entropy`,
-		0:        `Rng.next seed`,
+		CapRandom: `entropy`,
+		0:         `Rng.next seed`,
 	},
 	"net": {
 		CapNet: `listen dial dial_until bind_udp`,
@@ -208,9 +206,9 @@ var stdRoots = map[string]map[Cap]string{
 			lstat set_modified symlink read_link hard_link truncate chown
 			lchown mkfifo mkdir_new sync_dir list_dir read_dir_raw mkdir
 			chmod rmdir rename cwd chdir`,
-		CapProcess: `env kill notify`,
-		// clock and random, step 6 of docs/capabilities.md: none until then.
-		capLater: `entropy`,
+		CapEnv:     `env`,
+		CapProcess: `kill notify`,
+		CapRandom:  `entropy`,
 		0: `File.close File.datasync File.flock File.read File.read_all
 			File.read_at File.seek File.set_stop File.stat File.sync
 			File.truncate File.write File.write_at args exit pause_ns pid
@@ -284,8 +282,8 @@ var stdRoots = map[string]map[Cap]string{
 		0: `cancelled cell launch`,
 	},
 	"time": {
-		// clock and random, step 6 of docs/capabilities.md: none until then.
-		capLater: `local_offset unix_nanos`,
+		// now is the monotonic clock, a timer: none.
+		CapClock: `local_offset unix_nanos`,
 		0:        `now sleep_ns sleep_or_ns`,
 	},
 	"volatile": {
@@ -295,10 +293,6 @@ var stdRoots = map[string]map[Cap]string{
 		CapNet: `request`,
 	},
 }
-
-// capLater marks the roots of the capabilities a later step adds
-// (clock and random, step 6): classified, and none until then.
-const capLater Cap = 1 << 7
 
 var (
 	stdRootsOnce sync.Once
@@ -312,7 +306,7 @@ func stdRootIndex() map[string]Cap {
 		for pkg, rows := range stdRoots {
 			for set, names := range rows {
 				for _, n := range strings.Fields(names) {
-					stdRootsMap[pkg+":"+n] = set &^ capLater
+					stdRootsMap[pkg+":"+n] = set
 				}
 			}
 		}
