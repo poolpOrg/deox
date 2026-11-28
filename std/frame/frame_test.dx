@@ -1,0 +1,321 @@
+import "math/decimal"
+import "time"
+
+struct Every {
+    pub a: int
+    pub b: i64
+    pub c: i32
+    pub d: i16
+    pub e: i8
+    pub x: f64
+    pub y: f32
+    pub ok: bool
+    pub name: string
+    pub price: decimal.Decimal
+    pub at: time.Date
+}
+
+struct Maybe {
+    pub a: Option[int]
+    pub b: Option[i64]
+    pub c: Option[i32]
+    pub d: Option[i16]
+    pub e: Option[i8]
+    pub x: Option[f64]
+    pub y: Option[f32]
+    pub ok: Option[bool]
+    pub name: Option[string]
+    pub price: Option[decimal.Decimal]
+    pub at: Option[time.Date]
+    @tag("frame", "-")
+    pub skipped: Option[string]
+}
+
+fn dec(s: string) -> decimal.Decimal {
+    return match decimal.parse(s) {
+        Ok(d)  => d
+        Err(e) => panic(e.message())
+    }
+}
+
+fn every() -> List[Every] {
+    let mut out = List[Every]()
+    out.push(Every{ a: 1, b: -9000000000, c: -2147483648, d: 32767, e: -128, x: 2.5, y: 0.25, ok: true, name: "Smith, J.", price: dec("19.99"), at: time.datetime(2026, 11, 28, 12, 34, 56) })
+    out.push(Every{ a: -2, b: 0, c: 7, d: -1, e: 127, x: -0.125, y: -1.5, ok: false, name: "", price: dec("1.5"), at: time.from_unix_nanos(-1) })
+    out.push(Every{ a: 3, b: 9223372036854775807, c: 0, d: 0, e: 0, x: 1e300, y: 3.0, ok: true, name: "été", price: dec("-0.001"), at: time.date(1970, 1, 1) })
+    return out
+}
+
+fn same_every(a: Every, b: Every) -> bool {
+    return a.a == b.a && a.b == b.b && a.c == b.c && a.d == b.d && a.e == b.e && a.x == b.x && a.y == b.y && a.ok == b.ok && a.name == b.name && a.price.equals(b.price) && a.at.equals(b.at)
+}
+
+@test fn every_field_type_round_trips() -> Result[(), Error] {
+    let rows = every()
+    let f = from_rows[Every](rows)?
+    assert(f.height() == 3 && f.width() == 11, f"{f.height()} x {f.width()}")
+    let back = f.rows[Every]()?
+    assert(back.len() == 3, f"{back.len()} rows")
+    for i in 0..rows.len() {
+        assert(same_every(rows[i], back[i]), f"row {i}")
+    }
+    // The decimal column takes the largest scale; 1.5 is 1.500.
+    assert(back[1].price.format() == "1.500", back[1].price.format())
+    let p = f.column("price")?
+    match p.kind() {
+        Dec(s) => assert(s == 3, f"scale {s}")
+        _      => panic("price is not a Dec")
+    }
+    assert(p.null_count() == 0, "no nulls")
+    return Ok(())
+}
+
+@test fn options_round_trip_with_nulls() -> Result[(), Error] {
+    let mut rows = List[Maybe]()
+    rows.push(Maybe{ a: Some(1), b: None, c: Some(5), d: None, e: Some(-3), x: None, y: Some(0.5), ok: Some(false), name: None, price: Some(dec("2.50")), at: None, skipped: Some("no") })
+    rows.push(Maybe{ a: None, b: Some(8), c: None, d: Some(9), e: None, x: Some(1.25), y: None, ok: None, name: Some("x"), price: None, at: Some(time.date(2000, 2, 29)), skipped: None })
+    let f = from_rows[Maybe](rows)?
+    assert(f.width() == 11, f"{f.width()} columns: the skipped field has none")
+    let back = f.rows[Maybe]()?
+    let a = back[0]
+    assert((a.a or 0) == 1 && a.b.is_none() && (a.c or 0) == 5 && a.d.is_none() && (a.e or 0) == -3, "the integers of row 0")
+    assert(a.x.is_none() && (a.y or 0.0) == 0.5 && !(a.ok or true) && a.name.is_none() && a.at.is_none() && a.skipped.is_none(), "the rest of row 0")
+    match a.price {
+        Some(p) => assert(p.format() == "2.50", p.format())
+        None    => panic("no price")
+    }
+    let b = back[1]
+    assert(b.a.is_none() && (b.b or 0) == 8 && b.c.is_none() && (b.d or 0) == 9 && b.e.is_none(), "the integers of row 1")
+    assert((b.x or 0.0) == 1.25 && b.y.is_none() && b.ok.is_none() && (b.name or "") == "x" && b.price.is_none(), "the rest of row 1")
+    match b.at {
+        Some(d) => assert(d.format() == "2000-02-29T00:00:00Z", d.format())
+        None    => panic("no date")
+    }
+    let c = f.column("b")?
+    assert(c.null_count() == 1 && c.is_null(0) && !c.is_null(1), "the nulls of b")
+    // A null's slot holds zero.
+    let v = c.i64s()
+    assert(v.len() == 2 && v[0] == 0 && v[1] == 8, "the values of b")
+    return Ok(())
+}
+
+@test fn values_are_the_buffers() -> Result[(), Error] {
+    let f = from_rows[Every](every())?
+    let b = f.column("b")?
+    let ints = b.i64s()
+    assert(ints.len() == 3 && ints[0] == -9000000000 && ints[2] == 9223372036854775807, "i64s")
+    let x = f.column("x")?
+    let floats = x.f64s()
+    assert(floats[0] == 2.5 && floats[1] == -0.125, "f64s")
+    let p = f.column("price")?
+    let coeffs = p.coefficients()
+    assert(coeffs[0] == 19990 && coeffs[1] == 1500 && coeffs[2] == -1, "coefficients at scale 3")
+    let at = f.column("at")?
+    let ns = at.nanos()
+    assert(ns[1] == -1 && ns[2] == 0, "nanos")
+    let ok = f.column("ok")?
+    assert(ok.bool_at(0) && !ok.bool_at(1), "bool_at")
+    let name = f.column("name")?
+    assert(name.str_at(0) == "Smith, J." && name.str_at(1) == "" && name.str_at(2) == "été", "str_at")
+    // A view shares the buffer and starts where it was cut.
+    let tail = f.slice(1, 5)
+    assert(tail.height() == 2, f"{tail.height()} rows")
+    let tb = tail.column("b")?
+    let tv = tb.i64s()
+    assert(tv.len() == 2 && tv[0] == 0, "a slice's values")
+    let tn = tail.column("name")?
+    assert(tn.str_at(1) == "été", "a slice's text")
+    return Ok(())
+}
+
+@test fn rows_lists_every_mismatch() -> Result[(), Error] {
+    let mut rows = List[Maybe]()
+    rows.push(Maybe{ a: None, b: Some(1), c: None, d: None, e: None, x: Some(1.0), y: None, ok: None, name: Some("n"), price: None, at: None, skipped: None })
+    let f = from_rows[Maybe](rows)?.without(["d"])?
+    match f.rows[Every]() {
+        Ok(_)  => panic("Every read from a frame that does not fit it")
+        Err(e) => assert(e.message() == "frame: the frame does not fit the struct:\ncolumn \"a\" has 1 nulls where field a is int; declare it Option[int]\ncolumn \"c\" has 1 nulls where field c is i32; declare it Option[i32]\nfield d has no column \"d\" (the columns are a, b, c, e, x, y, ok, name, price, at); name one with @tag(\"frame\", \"...\")\ncolumn \"e\" has 1 nulls where field e is i8; declare it Option[i8]\ncolumn \"y\" has 1 nulls where field y is f32; declare it Option[f32]\ncolumn \"ok\" has 1 nulls where field ok is bool; declare it Option[bool]\ncolumn \"price\" has 1 nulls where field price is decimal.Decimal; declare it Option[decimal.Decimal]\ncolumn \"at\" has 1 nulls where field at is time.Date; declare it Option[time.Date]", e.message())
+    }
+    let g = from_rows[Every](every())?.rename("x", "y2")?.rename("y", "x")?.rename("y2", "y")?
+    // x and y swapped are still an f64 and an f32.
+    let swapped = g.rows[Maybe]()?
+    assert((swapped[0].x or 0.0) == 0.25 && (swapped[0].y or 0.0) == 2.5, "swapped")
+    return Ok(())
+}
+
+struct Wrong {
+    pub a: string
+    pub price: f64
+    pub name: Option[i64]
+    @tag("frame", "-")
+    pub gone: int
+}
+
+@test fn rows_says_which_type_to_declare() -> Result[(), Error] {
+    let f = from_rows[Every](every())?
+    match f.rows[Wrong]() {
+        Ok(_)  => panic("Wrong read")
+        Err(e) => assert(e.message() == "frame: the frame does not fit the struct:\ncolumn \"a\" is i64 where field a is string; declare the field i64\ncolumn \"price\" is decimal[38,3] where field price is f64; declare the field decimal.Decimal\ncolumn \"name\" is str where field name is Option[i64]; declare the field Option[string]\nfield gone is tagged \"-\", which leaves out only an Option; declare it Option[int]", e.message())
+    }
+    return Ok(())
+}
+
+struct Small {
+    pub b: i8
+}
+
+@test fn narrow_fields_overflow() -> Result[(), Error] {
+    let f = from_rows[Every](every())?
+    match f.rows[Small]() {
+        Ok(_)  => panic("-9000000000 read as an i8")
+        Err(e) => assert(e.message() == "frame: the value of column \"b\" at row 0 does not fit", e.message())
+    }
+    let ok = f.slice(1, 1).rows[Small]()?
+    assert(ok[0].b == 0, "row 1 fits")
+    return Ok(())
+}
+
+struct Price {
+    pub price: decimal.Decimal
+}
+
+struct When {
+    pub at: time.Date
+}
+
+@test fn from_rows_overflows() -> Result[(), Error] {
+    let mut ps = List[Price]()
+    ps.push(Price{ price: dec("12345678901234567890123456789012345678") })
+    ps.push(Price{ price: dec("0.5") })
+    match from_rows[Price](ps) {
+        Ok(_)  => panic("38 digits at scale 1")
+        Err(e) => assert(e.message() == "frame: the value of column \"price\" at row 0 does not fit", e.message())
+    }
+    let mut ws = List[When]()
+    ws.push(When{ at: time.date(2262, 4, 11) })
+    ws.push(When{ at: time.date(2263, 1, 1) })
+    match from_rows[When](ws) {
+        Ok(_)  => panic("2263 in i64 nanoseconds")
+        Err(e) => assert(e.message() == "frame: the value of column \"at\" at row 1 does not fit", e.message())
+    }
+    return Ok(())
+}
+
+struct Tagged {
+    @tag("frame", "qty")
+    pub quantity: i64
+    pub sym: string
+}
+
+@test fn schema_of_a_struct() -> Result[(), Error] {
+    let s = schema[Tagged]()
+    assert(s.len() == 2 && s[0].name == "qty" && s[1].name == "sym", "names")
+    assert(s[0].kind.name() == "i64" && s[1].kind.name() == "str", "types")
+    let e = schema[Every]()
+    assert(e[9].kind.name() == "decimal[38,0]" && e[10].kind.name() == "datetime[ns, UTC]" && e[6].kind.name() == "f64", "the other types")
+    let mut ts = List[Tagged]()
+    ts.push(Tagged{ quantity: 4, sym: "EUR" })
+    let f = from_rows[Tagged](ts)?
+    let fs = f.schema()
+    assert(fs.len() == 2 && fs[0].name == "qty" && fs[0].kind.name() == "i64", "the frame's schema")
+    assert(f.rows[Tagged]()?[0].quantity == 4, "back through the tag")
+    return Ok(())
+}
+
+fn tagged(n: int) -> Frame {
+    let mut ts = List[Tagged]()
+    for i in 0..n { ts.push(Tagged{ quantity: i as i64, sym: f"s{i}" }) }
+    return match from_rows[Tagged](ts) {
+        Ok(f)  => f
+        Err(e) => panic(e.message())
+    }
+}
+
+@test fn projections() -> Result[(), Error] {
+    let f = tagged(3)
+    let p = f.pick(["sym", "qty"])?
+    assert(p.columns().len() == 2 && p.columns()[0] == "sym", "pick orders")
+    match f.pick(["qtty"]) {
+        Ok(_)  => panic("no such column")
+        Err(e) => assert(e.message() == "frame: no column \"qtty\"; the columns are qty, sym", e.message())
+    }
+    match f.pick(["qty", "qty"]) {
+        Ok(_)  => panic("twice")
+        Err(e) => assert(e.message() == "frame: two columns named \"qty\"; rename one first", e.message())
+    }
+    let w = f.without(["qty"])?
+    assert(w.width() == 1 && w.columns()[0] == "sym" && w.height() == 3, "without")
+    match f.without(["nope"]) {
+        Ok(_)  => panic("without a column that is not there")
+        Err(e) => assert(e.message() == "frame: no column \"nope\"; the columns are qty, sym", e.message())
+    }
+    let r = f.rename("sym", "symbol")?
+    assert(r.columns()[1] == "symbol", "rename")
+    match f.rename("sym", "qty") {
+        Ok(_)  => panic("rename onto another column")
+        Err(e) => assert(e.message() == "frame: two columns named \"qty\"; rename one first", e.message())
+    }
+    assert(f.head(2).height() == 2 && f.head(10).height() == 3 && f.slice(5, 1).height() == 0, "head and slice clamp")
+    return Ok(())
+}
+
+@test fn concat_frames() -> Result[(), Error] {
+    let a = tagged(3)
+    let b = tagged(2).slice(1, 1)
+    let c = concat([a.copy(), b.copy(), a.head(1)])?
+    assert(c.height() == 5, f"{c.height()} rows")
+    let rows = c.rows[Tagged]()?
+    assert(rows[3].quantity == 1 && rows[3].sym == "s1" && rows[4].sym == "s0", "the rows in order")
+    match concat([a.copy(), a.without(["sym"])?]) {
+        Ok(_)  => panic("different widths")
+        Err(e) => assert(e.message() == "frame: frame 1 of concat has 1 columns where frame 0 has 2; pick the same columns in each", e.message())
+    }
+    match concat([a.copy(), a.pick(["sym", "qty"])?]) {
+        Ok(_)  => panic("different order")
+        Err(e) => assert(e.message() == "frame: column 0 of frame 1 of concat is \"sym\" where frame 0 has \"qty\"; pick the columns in the same order", e.message())
+    }
+    let mut ps = List[Price]()
+    ps.push(Price{ price: dec("1.5") })
+    let p1 = from_rows[Price](ps)?
+    let mut qs = List[Price]()
+    qs.push(Price{ price: dec("1.25") })
+    let p2 = from_rows[Price](qs)?
+    match concat([p1, p2]) {
+        Ok(_)  => panic("two scales")
+        Err(e) => assert(e.message() == "frame: column \"price\" is decimal[38,2] in frame 1 of concat and decimal[38,1] in frame 0; give them one type", e.message())
+    }
+    assert(concat([])?.height() == 0, "nothing")
+    return Ok(())
+}
+
+@test fn concat_keeps_nulls() -> Result[(), Error] {
+    let mut rows = List[Maybe]()
+    rows.push(Maybe{ a: Some(1), b: None, c: None, d: None, e: None, x: None, y: None, ok: Some(true), name: Some("a"), price: Some(dec("1.0")), at: None, skipped: None })
+    rows.push(Maybe{ a: None, b: Some(2), c: None, d: None, e: None, x: None, y: None, ok: None, name: None, price: None, at: None, skipped: None })
+    let f = from_rows[Maybe](rows)?
+    let c = concat([f.slice(1, 1), f.copy()])?
+    let back = c.rows[Maybe]()?
+    assert(back[0].a.is_none() && (back[1].a or 0) == 1 && back[2].a.is_none(), "a")
+    assert((back[1].ok or false) && back[0].ok.is_none() && (back[1].name or "") == "a", "ok and name")
+    let a = c.column("a")?
+    assert(a.null_count() == 2, f"{a.null_count()} nulls")
+    return Ok(())
+}
+
+@test fn format_as_polars() -> Result[(), Error] {
+    let f = from_rows[Every](every())?.pick(["a", "x", "ok", "name", "price", "at"])?
+    let want = "shape: (3, 6)\n┌─────┬─────────┬───────┬───────────┬───────────────┬───────────────────────────────────┐\n│ a   ┆ x       ┆ ok    ┆ name      ┆ price         ┆ at                                │\n│ --- ┆ ---     ┆ ---   ┆ ---       ┆ ---           ┆ ---                               │\n│ i64 ┆ f64     ┆ bool  ┆ str       ┆ decimal[38,3] ┆ datetime[ns, UTC]                 │\n╞═════╪═════════╪═══════╪═══════════╪═══════════════╪═══════════════════════════════════╡\n│ 1   ┆ 2.5     ┆ true  ┆ Smith, J. ┆ 19.990        ┆ 2026-11-28 12:34:56 UTC           │\n│ -2  ┆ -0.125  ┆ false ┆           ┆ 1.500         ┆ 1969-12-31 23:59:59.999999999 UTC │\n│ 3   ┆ 1.0e300 ┆ true  ┆ été       ┆ -0.001        ┆ 1970-01-01 00:00:00 UTC           │\n└─────┴─────────┴───────┴───────────┴───────────────┴───────────────────────────────────┘"
+    assert(f"{f}" == want, f"{f}")
+    return Ok(())
+}
+
+@test fn format_cuts_long_frames() -> Result[(), Error] {
+    let f = tagged(12)
+    let want = "shape: (12, 2)\n┌─────┬─────┐\n│ qty ┆ sym │\n│ --- ┆ --- │\n│ i64 ┆ str │\n╞═════╪═════╡\n│ 0   ┆ s0  │\n│ 1   ┆ s1  │\n│ 2   ┆ s2  │\n│ 3   ┆ s3  │\n│ 4   ┆ s4  │\n│ …   ┆ …   │\n│ 7   ┆ s7  │\n│ 8   ┆ s8  │\n│ 9   ┆ s9  │\n│ 10  ┆ s10 │\n│ 11  ┆ s11 │\n└─────┴─────┘"
+    assert(f.format() == want, f.format())
+    let mut rows = List[Maybe]()
+    rows.push(Maybe{ a: None, b: Some(1), c: None, d: None, e: None, x: None, y: None, ok: None, name: None, price: None, at: None, skipped: None })
+    let n = from_rows[Maybe](rows)?.pick(["a", "b"])?
+    assert(n.format() == "shape: (1, 2)\n┌──────┬─────┐\n│ a    ┆ b   │\n│ ---  ┆ --- │\n│ i64  ┆ i64 │\n╞══════╪═════╡\n│ null ┆ 1   │\n└──────┴─────┘", n.format())
+    return Ok(())
+}

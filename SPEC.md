@@ -420,6 +420,15 @@ list that was passed. Inside, the result must be reached from the
 parameter itself, `xs[i]` or `xs[a..b]`: a slice first held in a local
 is refused, since what a local slice views is not tracked.
 
+The way from the parameter may pass through `ref` handles it holds:
+`fn (c: Column) i64s() -> borrow []i64` may return
+`c.buf.ints[c.start..c.end]` where `buf` is a `ref Buf`. No handle
+changes the object behind a `ref`, and the parameter keeps its handle,
+so the object, for as long as the caller's borrow of it lasts. A `ref
+mut` on the way is refused: another handle may change its object
+meanwhile. This is how a value that shares its buffers by count, as a
+frame's columns do, lends them as slices.
+
 A returned borrow is shared, with one exception: `-> borrow mut E` is
 the result of a method `index_mut` from a `mut` receiver, and of no
 other function (§3.1). It is a place in the receiver, reached from it
@@ -2620,7 +2629,8 @@ The library is laid out as Go's is: `crypto/` (every hash, cipher, key
 and protocol, those Go keeps in golang.org/x/crypto included),
 `encoding/` (`base64`, `hex`, `binary`, `csv`, `json`, `pem`, `protobuf`), `compress/`,
 `archive/tar` and `archive/zip`, `hash/`, `math/` (`bigint`, `complex`, `decimal`,
-`random`, `rational`), `tensor`, `time/business`, `literal` (the shapes a type takes a literal in, §4.2),
+`random`, `rational`), `tensor`, `time/business`, `literal` (the shapes a type takes a literal in, §4.2), `frame`
+(dataframes),
 `net/` (`http`, `https`, `http2`, `quic`, `url`, `websocket`, `wss`),
 `os/` (`process`, `pty`, `term`), `path/winpath` and `database/`, the
 rest at the top. A package is named by the last element of its path, so
@@ -2859,7 +2869,13 @@ io.Reader and written to an io.Writer, strict by default with every
 error naming its line and column, the bytes of a quoted field kept as
 they are so that every record written reads back as itself, and
 records as structs through `fields[T]`, a column by its csv tag or its
-field's name); `protobuf` (protocol buffers: a wire Writer and Reader a
+field's name); `frame` (dataframes: tables of named columns typed I64,
+F64, Bool, Str, Dec of one scale and Time, with nulls, made from a
+slice of structs and read back as them through `fields[T]`, the
+struct checked against the frame before the first row with every
+field that does not fit listed; projections and views that share the
+columns' buffers by count, `concat`, and `format` in Polars's layout;
+a column's values lent as a slice borrowed from it); `protobuf` (protocol buffers: a wire Writer and Reader a
 field at a time, and a struct as a message through `fields[T]`, each
 field numbered by its proto tag, `@tag("proto", "3,zigzag")`, with
 `zigzag`, `fixed` and `unpacked` saying what the type does not; a

@@ -175,7 +175,8 @@ it, and `deox doc -html -o site std` builds a site of all of it.
   WebSocket, and QUIC's wire format.
 - **Data:** `strings`, `unicode`, `regex`, `bytes`, `slices`, and JSON,
   CSV, protocol buffers, hex, base64 and binary encodings; `peg`,
-  parsers from parsing expression grammars, decoded into typed trees.
+  parsers from parsing expression grammars, decoded into typed trees; `frame`,
+  dataframes of typed columns.
 - **Databases:** `database/sql`, with a driver for SQLite; PostgreSQL's is a module of its own, [deox-postgres](https://github.com/poolpOrg/deox-postgres).
 - **Cryptography:** hashes, MACs, key derivation, password hashing,
   AEADs, X25519 and Ed25519, and the post-quantum ML-KEM, all written

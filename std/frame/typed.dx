@@ -1,0 +1,267 @@
+// Frames from structs and back, a column for each field, by code the
+// compiler unrolls for each struct (docs/reflection.md). The package
+// overview says what a field may be.
+
+/// The frame of rows, a column for each field of T that is not tagged
+/// "-", named by its frame tag or its own name. A Decimal column takes
+/// the largest scale of its values; Overflow when a value does not fit
+/// 38 digits at that scale, or a Date is outside the years 1677 to
+/// 2262.
+pub fn from_rows[T: fields[int | i64 | i32 | i16 | i8 | f64 | f32 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[i32] | Option[i16] | Option[i8] | Option[f64] | Option[f32] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]](rows: []T) -> Result[Frame, Error] {
+    let mut cols = List[Column]()
+    for f in fields[T] {
+        let name = f.tag("frame") or f.name
+        if name != "-" {
+            for c in cols {
+                if c.name == name { return Err(Duplicate(name: name.copy())) }
+            }
+            let mut b = builder()
+            let mut decs = List[Option[decimal.Decimal]]()
+            for r in rows {
+                match type f.type {
+                    int | i64 | i32 | i16 | i8 => b.int(f.get(r) as i64, true)
+                    f64 | f32                  => b.float(f.get(r) as f64, true)
+                    bool                       => b.boolean(f.get(r), true)
+                    string                     => b.str(f.get(r), true)
+                    decimal.Decimal            => decs.push(Some(f.get(r)))
+                    time.Date                  => b.int(nanos_of(f.get(r), name, b.n)?, true)
+                    Option[int] | Option[i64] | Option[i32] | Option[i16] | Option[i8] => match f.get(r) {
+                        Some(x) => b.int(x as i64, true)
+                        None    => b.int(0, false)
+                    }
+                    Option[f64] | Option[f32]  => match f.get(r) {
+                        Some(x) => b.float(x as f64, true)
+                        None    => b.float(0.0, false)
+                    }
+                    Option[bool]               => match f.get(r) {
+                        Some(x) => b.boolean(x, true)
+                        None    => b.boolean(false, false)
+                    }
+                    Option[string]             => match f.get(r) {
+                        Some(x) => b.str(x, true)
+                        None    => b.str("", false)
+                    }
+                    Option[decimal.Decimal]    => decs.push(f.get(r))
+                    Option[time.Date]          => match f.get(r) {
+                        Some(x) => b.int(nanos_of(x, name, b.n)?, true)
+                        None    => b.int(0, false)
+                    }
+                }
+            }
+            let kind = match type f.type {
+                int | i64 | i32 | i16 | i8 | Option[int] | Option[i64] | Option[i32] | Option[i16] | Option[i8] => Type.I64
+                f64 | f32 | Option[f64] | Option[f32]     => Type.F64
+                bool | Option[bool]                       => Type.Bool
+                string | Option[string]                   => Type.Str
+                decimal.Decimal | Option[decimal.Decimal] => Type.Dec(scale: fill_decimals(&b, decs, name)?)
+                time.Date | Option[time.Date]             => Type.Time
+            }
+            cols.push(b.finish(name, kind))
+        }
+    }
+    return Ok(Frame{ cols: cols, height: rows.len() })
+}
+
+// Pushes the coefficients of decs at the largest scale among them,
+// and returns that scale.
+fn fill_decimals(b: mut Builder, decs: []Option[decimal.Decimal], name: string) -> Result[u32, Error] {
+    let mut scale: u32 = 0
+    for d in decs {
+        match d {
+            Some(x) => {
+                if x.scale() > scale { scale = x.scale() }
+            }
+            None    => { }
+        }
+    }
+    for i in 0..decs.len() {
+        match decs[i] {
+            Some(x) => {
+                let q = x.quantize(scale, decimal.Rounding.HalfEven) or return Err(Overflow(column: name.copy(), row: i))
+                b.coeff(q.coefficient(), true)
+            }
+            None    => b.coeff(0, false)
+        }
+    }
+    return Ok(scale)
+}
+
+// The Unix nanoseconds of d, or Overflow when they do not fit an i64.
+fn nanos_of(d: time.Date, name: string, row: size) -> Result[i64, Error] {
+    let s = d.unix()
+    // i64 nanoseconds reach from 1677-09-21T00:12:43Z to 2262-04-11T23:47:16Z.
+    if s < -9223372036 || s > 9223372035 { return Err(Overflow(column: name.copy(), row: row)) }
+    let n = s * 1000000000
+    if (n > 0 && d.nanos > 9223372036854775807 - n) || (n < 0 && d.nanos < -9223372036854775807 - 1 - n) { return Err(Overflow(column: name.copy(), row: row)) }
+    return Ok((n + d.nanos) as i64)
+}
+
+/// The names and types of the columns from_rows makes of a T. A
+/// Decimal field is Dec of scale 0 here, since its scale is its
+/// values'.
+pub fn schema[T: fields[int | i64 | i32 | i16 | i8 | f64 | f32 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[i32] | Option[i16] | Option[i8] | Option[f64] | Option[f32] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]]() -> List[Field] {
+    let mut out = List[Field]()
+    for f in fields[T] {
+        let name = f.tag("frame") or f.name
+        if name != "-" {
+            out.push(Field{ name: name.copy(), kind: match type f.type {
+                int | i64 | i32 | i16 | i8 | Option[int] | Option[i64] | Option[i32] | Option[i16] | Option[i8] => Type.I64
+                f64 | f32 | Option[f64] | Option[f32]     => Type.F64
+                bool | Option[bool]                       => Type.Bool
+                string | Option[string]                   => Type.Str
+                decimal.Decimal | Option[decimal.Decimal] => Type.Dec(scale: 0)
+                time.Date | Option[time.Date]             => Type.Time
+            } })
+        }
+    }
+    return out
+}
+
+/// The rows of the frame as Ts, each field from the column its frame
+/// tag or its own name names; a field tagged "-", which must be an
+/// Option, is None. Schema, before any row is built, when a field has
+/// no column, a column of another type, or nulls where the field is
+/// not an Option, with a line for each such field; Overflow when a
+/// value does not fit a narrow field.
+pub fn (fr: Frame) rows[T: fields[int | i64 | i32 | i16 | i8 | f64 | f32 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[i32] | Option[i16] | Option[i8] | Option[f64] | Option[f32] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]]() -> Result[List[T], Error] {
+    let mut at = List[size]()
+    let mut why = List[string]()
+    for f in fields[T] {
+        let name = f.tag("frame") or f.name
+        let (kind, opt, label) = match type f.type {
+            int                     => (Type.I64, false, "int")
+            i64                     => (Type.I64, false, "i64")
+            i32                     => (Type.I64, false, "i32")
+            i16                     => (Type.I64, false, "i16")
+            i8                      => (Type.I64, false, "i8")
+            f64                     => (Type.F64, false, "f64")
+            f32                     => (Type.F64, false, "f32")
+            bool                    => (Type.Bool, false, "bool")
+            string                  => (Type.Str, false, "string")
+            decimal.Decimal         => (Type.Dec(scale: 0), false, "decimal.Decimal")
+            time.Date               => (Type.Time, false, "time.Date")
+            Option[int]             => (Type.I64, true, "int")
+            Option[i64]             => (Type.I64, true, "i64")
+            Option[i32]             => (Type.I64, true, "i32")
+            Option[i16]             => (Type.I64, true, "i16")
+            Option[i8]              => (Type.I64, true, "i8")
+            Option[f64]             => (Type.F64, true, "f64")
+            Option[f32]             => (Type.F64, true, "f32")
+            Option[bool]            => (Type.Bool, true, "bool")
+            Option[string]          => (Type.Str, true, "string")
+            Option[decimal.Decimal] => (Type.Dec(scale: 0), true, "decimal.Decimal")
+            Option[time.Date]       => (Type.Time, true, "time.Date")
+        }
+        let field = f"field {f.name}"
+        let shown = if opt { f"Option[{label}]" } else { label.copy() }
+        at.push(0)
+        if name == "-" {
+            if !opt { why.push(f"{field} is tagged \"-\", which leaves out only an Option; declare it Option[{label}]") }
+        } else {
+            match fr.index_of(name) {
+                None    => why.push(f"{field} has no column \"{name}\" (the columns are {strings.join(fr.columns(), ", ")}); name one with @tag(\"frame\", \"...\")")
+                Some(i) => {
+                    at[f.index] = i
+                    let c = fr.cols[i]
+                    if !same_kind(c.kind, kind) {
+                        let want = if opt || c.nulls > 0 { f"Option[{field_type(c.kind)}]" } else { field_type(c.kind) }
+                        why.push(f"column \"{name}\" is {c.kind.name()} where {field} is {shown}; declare the field {want}")
+                    } else if c.nulls > 0 && !opt {
+                        why.push(f"column \"{name}\" has {c.nulls} nulls where {field} is {label}; declare it Option[{label}]")
+                    }
+                }
+            }
+        }
+    }
+    if why.len() > 0 { return Err(Schema(why: strings.join(why, "\n"))) }
+    let mut out = List[T]()
+    for i in 0..fr.height {
+        out.push(T{
+            for f in fields[T] {
+                let skip = (f.tag("frame") or f.name) == "-"
+                let k = at[f.index]
+                f: match type f.type {
+                    int                     => fr.cols[k].ival(i) as int
+                    i64                     => fr.cols[k].ival(i)
+                    i32                     => narrow32(fr.cols[k], i)?
+                    i16                     => narrow16(fr.cols[k], i)?
+                    i8                      => narrow8(fr.cols[k], i)?
+                    f64                     => fr.cols[k].fval(i)
+                    f32                     => fr.cols[k].fval(i) as f32
+                    bool                    => fr.cols[k].bval(i)
+                    string                  => fr.cols[k].sval(i)
+                    decimal.Decimal         => fr.cols[k].dval(i)?
+                    time.Date               => fr.cols[k].tval(i)
+                    Option[int]             => if skip || fr.cols[k].null(i) { None } else { Some(fr.cols[k].ival(i) as int) }
+                    Option[i64]             => if skip || fr.cols[k].null(i) { None } else { Some(fr.cols[k].ival(i)) }
+                    Option[i32]             => if skip || fr.cols[k].null(i) { None } else { Some(narrow32(fr.cols[k], i)?) }
+                    Option[i16]             => if skip || fr.cols[k].null(i) { None } else { Some(narrow16(fr.cols[k], i)?) }
+                    Option[i8]              => if skip || fr.cols[k].null(i) { None } else { Some(narrow8(fr.cols[k], i)?) }
+                    Option[f64]             => if skip || fr.cols[k].null(i) { None } else { Some(fr.cols[k].fval(i)) }
+                    Option[f32]             => if skip || fr.cols[k].null(i) { None } else { Some(fr.cols[k].fval(i) as f32) }
+                    Option[bool]            => if skip || fr.cols[k].null(i) { None } else { Some(fr.cols[k].bval(i)) }
+                    Option[string]          => if skip || fr.cols[k].null(i) { None } else { Some(fr.cols[k].sval(i)) }
+                    Option[decimal.Decimal] => if skip || fr.cols[k].null(i) { None } else { Some(fr.cols[k].dval(i)?) }
+                    Option[time.Date]       => if skip || fr.cols[k].null(i) { None } else { Some(fr.cols[k].tval(i)) }
+                }
+            }
+        })
+    }
+    return Ok(out)
+}
+
+// The field type that holds a column of type t.
+fn field_type(t: Type) -> string {
+    return match t {
+        I64    => "i64"
+        F64    => "f64"
+        Bool   => "bool"
+        Str    => "string"
+        Dec(_) => "decimal.Decimal"
+        Time   => "time.Date"
+    }
+}
+
+// The value at row i of a column, of the type its arm of rows wants.
+fn (c: Column) null(i: size) -> bool { return c.nulls > 0 && !bit(c.buf.valid, c.start + i) }
+fn (c: Column) ival(i: size) -> i64 { return c.buf.ints[c.start + i] }
+fn (c: Column) fval(i: size) -> f64 { return c.buf.floats[c.start + i] }
+fn (c: Column) bval(i: size) -> bool { return bit(c.buf.bits, c.start + i) }
+
+fn (c: Column) sval(i: size) -> string {
+    let j = c.start + i
+    return c.buf.text[c.buf.offsets[j] as size..c.buf.offsets[j + 1] as size].copy()
+}
+
+fn (c: Column) dval(i: size) -> Result[decimal.Decimal, Error] {
+    let s = match c.kind {
+        Dec(s) => s
+        _      => 0
+    }
+    return match decimal.from_parts(c.buf.coeffs[c.start + i], s) {
+        Ok(d)  => Ok(d)
+        Err(_) => Err(Overflow(column: c.name.copy(), row: i))
+    }
+}
+
+fn (c: Column) tval(i: size) -> time.Date {
+    return time.from_unix_nanos(c.buf.ints[c.start + i] as int)
+}
+
+fn narrow32(c: Column, i: size) -> Result[i32, Error] {
+    let x = c.ival(i)
+    if x < -2147483648 || x > 2147483647 { return Err(Overflow(column: c.name.copy(), row: i)) }
+    return Ok(x as i32)
+}
+
+fn narrow16(c: Column, i: size) -> Result[i16, Error] {
+    let x = c.ival(i)
+    if x < -32768 || x > 32767 { return Err(Overflow(column: c.name.copy(), row: i)) }
+    return Ok(x as i16)
+}
+
+fn narrow8(c: Column, i: size) -> Result[i8, Error] {
+    let x = c.ival(i)
+    if x < -128 || x > 127 { return Err(Overflow(column: c.name.copy(), row: i)) }
+    return Ok(x as i8)
+}

@@ -1992,6 +1992,11 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 				// It is rooted at no variable, since it is never moved
 				// and may be assigned through whatever the variable is.
 				op.srcs = fieldPlaces(c.throughOf(x), f.Name)
+				if isMutHandle(x.typ) {
+					for i := range op.srcs {
+						op.srcs[i].mutHop = true
+					}
+				}
 				op.tempRef = x.tempRef || x.mixed || (op.borrowed && op.srcs == nil && !x.borrowed)
 				op.derefs = x.derefs
 				if isMutHandle(x.typ) {
