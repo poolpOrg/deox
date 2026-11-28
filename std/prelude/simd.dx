@@ -21,6 +21,15 @@ pub struct Mask[T, N: size] { }
 /// A vector with every lane x.
 @noblock @builtin pub fn Simd[T, N].splat(x: T) -> Simd[T, N]
 
+/// The N elements of xs from i, xs[i..i + N], as a vector: one bounds
+/// check for all of them, `i + N <= xs.len()`, which goes where the
+/// source proves it, as for an index. An array is borrowed as a slice.
+@noblock @builtin pub fn Simd[T, N].load(xs: []T, i: size) -> Simd[T, N]
+/// Writes the lanes to ys[i..i + N], with one bounds check, as load
+/// reads them: `v.store(&ys, i)`, or `v.store(&arr[..], i)` for an
+/// array or a List.
+@noblock @builtin pub fn (v: Simd[T, N]) store(ys: mut []T, i: size)
+
 /// Lane by lane a + b: what `a + b` calls. An integer lane that
 /// overflows traps.
 @noblock @builtin pub fn (a: Simd[T, N]) add(b: Simd[T, N]) -> Simd[T, N]

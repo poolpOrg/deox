@@ -202,7 +202,17 @@ fail, which changes nothing a program can observe. The proofs are:
   `v < xs.len() - k` says `v + k < xs.len()`, as
   `for v in 0..xs.len() - k` does, since the subtraction traps when
   `xs` is shorter than `k`; `v <= xs.len() - k` and `..=` say one
-  less. `let w = v` and `w = v` give `w` what is known of `v` there.
+  less, and `v + k <= xs.len()` for `k` of at least 1 says
+  `v + k - 1 < xs.len()`. `let w = v` and `w = v` give `w` what is
+  known of `v` there.
+- **A load or a store of `N` lanes** (`Simd[T, N].load(xs, v)`,
+  `x.store(&xs, v)`, below) is the `N` indices `v` to `v + N - 1` at
+  once, under the same facts: proven by `v + k < xs.len()` with `k` of
+  at least `N - 1`, which is what `v + N <= xs.len()` says, or by
+  `v + k < c` with `c + N - 1 - k` no greater than the length of a fixed
+  array, or by a constant `v` of at most that length less `N`. The
+  slice is `xs`, `&xs`, or a whole view of one, `xs[..]` or `&xs[..]`;
+  a store's `&xs` changes `xs`'s elements and not its length.
 
 What a test says holds from the test to the first statement that could
 change `v` or the length of `xs`: an assignment to either, `&v` or
@@ -216,7 +226,8 @@ another variable, a test on another collection: each keeps its check.
 An index the source proves out of range is an error, not a check that
 will trap: a constant index or slice past the end of a fixed array; an
 index under a test that puts it past the end, `xs[i]` under
-`if i >= xs.len()`; the variable of a loop that goes past the end on a
+`if i >= xs.len()`; a load or a store at a constant offset whose lanes
+go past the end of a fixed array; the variable of a loop that goes past the end on a
 round the body cannot skip, `for i in 0..=xs.len() { xs[i] }` or
 `for i in 0..5 { a[i] }` on a `[3]T`, when the index is evaluated on
 every round and nothing in the body leaves the loop early.
@@ -1511,7 +1522,10 @@ language pleasant to write.
   which has `& | ^ !`, `any`, `all`, `count`, `bits`, `first` and
   `m.choose(a, b)`, each lane from `a` where the mask is set. A mask is
   not a `bool`. `v[i]` is a lane, to read or to assign, with its index
-  checked. `arr as Simd[T, N]` converts from `[N]T` and `v as [N]T`
+  checked. `Simd[T, N].load(xs, i)` reads `xs[i..i + N]` from a slice of
+  `T` and `v.store(&ys, i)` writes it, each with one check,
+  `i + N <= len`, which traps as an index does and goes where the
+  source proves it (§2.6). `arr as Simd[T, N]` converts from `[N]T` and `v as [N]T`
   back; `v as Simd[U, N]` converts each lane under §4.4, trapping where one
   does not fit, and `truncate` and `saturate` are named on the type. A
   number beside a vector is refused with the splat to write, `v *
