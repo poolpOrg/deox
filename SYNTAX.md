@@ -221,6 +221,7 @@ List[T]          // generic type arguments in square brackets
 Map[K, V]
 Simd[f32, 4]     // a constant argument for a parameter N: size; four lanes of f32 (SPEC §4.3)
 Mask[f32, 4]     // a lane comparison's result: a.lt(b)
+                 // v.shuffle([3, 2, 1, 0]): a shuffle's lanes are a literal
 (int, string)    // tuple; t.0 and t.1 are its elements, places like a struct's fields
 ()               // unit
 

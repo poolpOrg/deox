@@ -1650,9 +1650,23 @@ language pleasant to write.
   back; `v as Simd[U, N]` converts each lane under §4.4, trapping where one
   does not fit, and `truncate` and `saturate` are named on the type. A
   number beside a vector is refused with the splat to write, `v *
-  Simd[f32, 4].splat(k)`. Both backends lower a `Simd` to the C
-  compiler's vectors, or to a loop over the lanes where it has none,
-  with the same bits.
+  Simd[f32, 4].splat(k)`. A shuffle takes its lanes as a literal,
+  `v.shuffle([3, 2, 1, 0])`, a `Simd` of as many lanes, and
+  `a.shuffle_with(b, [0, 4, 1, 5])` numbers `a`'s lanes and then `b`'s;
+  a lane that is not there, or lanes that are not a literal, are an
+  error. `reduce_sum`, `reduce_min` and `reduce_max` give a `T`: a float
+  sum is a tree of adjacent pairs, `(v0 + v1) + (v2 + v3)`, on every
+  target, and an integer one traps when the sum does not fit `T`.
+  `min`, `max`, `abs`, `sqrt`, `floor`, `ceil`, `trunc`, `round` and
+  `a.fma(b, c)` are lane by lane what `math` gives one number, the last
+  four and `sqrt` and `fma` on float lanes; a float `min` or `max`
+  takes the other lane where one is NaN and orders `-0.0` below `0.0`,
+  so that no result depends on the target, and an integer `abs` of the
+  minimum traps. `v.to_bits()` is a float vector's encodings, a `Simd`
+  of the unsigned integers of its lanes' width, and
+  `Simd[f32, 4].from_bits(u)` the floats back. Both backends lower a
+  `Simd` to the C compiler's vectors, or to a loop over the lanes where
+  it has none, with the same bits.
 - **Which float results are exact.** `+ - * /` on floats, the
   conversions, and `math.sqrt` are correctly rounded, as IEEE 754
   requires; `floor`, `ceil`, `trunc`, `round`, `abs`, `fmin`, `fmax` and
