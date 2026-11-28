@@ -39,6 +39,12 @@ func (c *Checker) unifyArg(p *types.Param, pt, at types.Type, binds map[*types.T
 			return types.Unify(pp.Elem, ap.Elem, binds)
 		}
 	}
+	if b, ok := at.(*types.Basic); ok && b.Kind == types.UntypedInt && types.IsSecret(pt) {
+		// A constant where a Secret[T] is wanted binds nothing: T comes
+		// from the other arguments, and the constant takes the secret's
+		// type, as a constant takes a T's.
+		return true
+	}
 	return types.Unify(pt, at, binds)
 }
 

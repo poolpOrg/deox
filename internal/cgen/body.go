@@ -3611,6 +3611,9 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 			return ""
 		}
 	}
+	if v, ok := g.genCtOpCall(x, ci); ok {
+		return v
+	}
 	if v, ok := g.genMemOpCall(x, ci); ok {
 		return v
 	}
