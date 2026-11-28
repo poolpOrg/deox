@@ -1,10 +1,11 @@
 # Deterministic simulation testing: a design sketch
 
-Status: a sketch, not a decision. Nothing of it is implemented. It is
-written to find out whether `deox test` can run a concurrent program's
-tests so that a failing interleaving of its tasks is found by a seed,
-reproduced from it, and made small, and how much of the runtime that
-asks to replace.
+Status: a sketch, being built step by step. Step 1 of "How it would be
+built" is done, the rest is not decided; the *Done* paragraphs say
+what was built and how it is tested. It is written to find out whether
+`deox test` can run a concurrent program's tests so that a failing
+interleaving of its tasks is found by a seed, reproduced from it, and
+made small, and how much of the runtime that asks to replace.
 
 ## Why
 
@@ -348,6 +349,55 @@ Each step stands alone, with its own test:
    channels, select and a mutex, whose printed interleaving is the same
    for one seed run twice, once with address randomisation off and
    once on, and differs between seeds.
+
+   *Done.* The hosted runtime compiled with `-DDX_SIM` is the
+   simulator's scheduler, and until `deox test -sched` exists (step 3)
+   a program is built with it through the driver's compiler flags:
+   `DEOX_CFLAGS=-DDX_SIM deox build -o prog main.dx`, then
+   `DEOX_SCHED=N ./prog`. The flags are in the cache's keys, so the two
+   runtimes sit side by side in it. Under `DX_SIM` the runtime starts
+   no thread but the program's own: `dx_run` makes one proc and one
+   worker, as a hosted build with `DEOX_WORKERS=1` has them, and runs
+   `dx_sim_schedule` on the first thread in place of the workers'
+   loop; there is no poller, no timer thread and so no monitor, and
+   no resolver threads. A task is a hosted task: its stack comes from
+   the stack pool, so the prologue check, `runtime.with_stack`,
+   foreign calls and the panic trace are what they are in a hosted
+   build, and it runs until it parks, yields or ends. The runnable
+   tasks are an array in the order they were readied, and at each
+   switch the next is drawn from it by the seed, one draw where there
+   is a choice: a task readied by the one running is a candidate like
+   any other, no likelier to run next. Channels, select and wait
+   groups are the hosted code, whose locks nothing contends on one
+   thread; the mutex is `deox_tasks.c`'s (taken, or the task waits its
+   turn, and an unlock hands the lock to the first waiter), since the
+   hosted lock's barging is a race between threads and its starvation
+   bound is a millisecond of real time. `DEOX_SCHED` is the seed, a
+   zero included and the value when it is unset; two streams are split
+   from it, the schedule's and `select`'s, so that a program that
+   selects once more shifts `select`'s draws and not the schedule's;
+   `DEOX_SEED` is not read. The sleepers are the hosted timer heap
+   without its thread, still on the real clock: the scheduler readies
+   those that are due before each draw and sleeps the thread until the
+   first when nothing can run, which step 2 replaces. A socket
+   (`listen`, `dial`, `bind`) and a wait on a descriptor are refused
+   with a panic that says the network is not simulated yet and to run
+   the test without `-DDX_SIM`; with nothing runnable and nothing
+   asleep the run is a deadlock and panics saying so, with the seed.
+   A callback from a thread of C's own that readies a task panics too.
+   An ordinary build is untouched: with `DX_SIM` undefined the
+   preprocessed runtime is byte for byte what it was. Tested by
+   `TestSimRepeats` in cmd/deox (`sim_test.go`): fifty tasks over two
+   unbuffered channels, a `select` and a mutex, each printing what it
+   did; one seed run twice prints the same 111 lines, seeds 7 and 8
+   differ, and `DEOX_SCHED=0` and the variable unset agree. Every run
+   is a new process under address-space randomisation, so the two
+   agreeing already shows no address steers a decision; on Linux a
+   third run is made with randomisation off through `setarch -R`
+   where it is installed, and on macOS, which gives no supported way
+   to start a child without it, the test says so and makes only the
+   runs with it on. `TestSimRefusesNetwork` holds the two panics to
+   their messages.
 2. **The virtual clock.** `dx_now_ns`, `dx_unix_ns`, `dx_sleep_ns`,
    `dx_sleep_or`; the deadlock report with the task dump; the bound on
    clock reads. Test: std/time's and std/context's tests pass under
