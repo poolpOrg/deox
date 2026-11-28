@@ -1,6 +1,6 @@
 # What the public functions of std use, for linux/amd64 (docs/capabilities.md).
 # A function not listed uses none. Rewrite: go test ./internal/checker -run TestStdCaps -update-caps
-archive.begin_file fs process
+archive.begin_file fs env random
 archive.finish_file fs
 archive.give fs
 archive.prepare fs
@@ -8,9 +8,30 @@ archive.settle fs
 archive.settle_replace fs
 archive/tar.Writer.add_tree fs
 archive/tar.create fs
-archive/tar.extract fs process
-archive/zip.extract fs process
+archive/tar.extract fs env random
+archive/zip.extract fs env random
 archive/zip.open fs
+context.Context.remaining clock
+context.with_deadline clock
+context.with_timeout clock
+crypto/bcrypt.hash random
+crypto/bcrypt.hash_truncated random
+crypto/ed25519.generate random
+crypto/mlkem.EncapsulationKey1024.encapsulate random
+crypto/mlkem.EncapsulationKey512.encapsulate random
+crypto/mlkem.EncapsulationKey768.encapsulate random
+crypto/mlkem.generate1024 random
+crypto/mlkem.generate512 random
+crypto/mlkem.generate768 random
+crypto/password.hash random
+crypto/password.hash_with random
+crypto/rand.Reader.read random
+crypto/rand.below random
+crypto/rand.bytes random
+crypto/rand.fill random
+crypto/rand.hex random
+crypto/rand.uint32 random
+crypto/rand.uint64 random
 crypto/tls.client fs
 crypto/tls.client_context fs
 crypto/tls.dial fs net
@@ -19,8 +40,35 @@ crypto/tls.dial_until fs net
 crypto/tls.listen fs net
 crypto/tls.server fs
 crypto/tls.server_context fs
+crypto/x25519.generate random
+crypto/x509.ca_template clock
+crypto/x509.self_signed random
+crypto/x509.server_template clock
+crypto/x509.sign random
+crypto/x509.sign_request clock random
+crypto/x509.template clock
 database/sqlite.open fs
 database/sqlite.open_with fs
+log.Logger.debug clock
+log.Logger.error clock
+log.Logger.info clock
+log.Logger.log clock
+log.Logger.warn clock
+log.debug clock
+log.error clock
+log.format clock
+log.info clock
+log.log clock
+log.warn clock
+math/bigint.Int.is_prime random
+math/bigint.Int.is_probable_prime random
+math/bigint.random_below random
+math/bigint.random_bits random
+math/bigint.random_range random
+math/random.entropy random
+math/random.entropy_bytes random
+math/random.new random
+math/random.uuid random
 net.bind_udp net
 net.dial net
 net.dial_ctx net
@@ -38,11 +86,21 @@ net/http.Client.post_ctx net
 net/http.Client.send net
 net/http.Client.send_ctx net
 net/http.Client.send_until net
+net/http.Server.serve clock
+net/http.Server.serve_conn clock
+net/http.Server.serve_ctx clock
+net/http.Server.serve_stream clock
 net/http.get net
 net/http.get_ctx net
-net/http.listen_and_serve net
-net/http.listen_and_serve_fn net
+net/http.listen_and_serve net clock
+net/http.listen_and_serve_fn net clock
 net/http.post net
+net/http.serve clock
+net/http.serve_ctx clock
+net/http.serve_fn clock
+net/http2.Server.serve clock
+net/http2.Server.serve_ctx clock
+net/http2.serve clock
 net/https.Client.get net
 net/https.Client.get_ctx net
 net/https.Client.head net
@@ -51,28 +109,52 @@ net/https.Client.post_ctx net
 net/https.Client.send net
 net/https.Client.send_ctx net
 net/https.Client.send_until net
+net/https.Server.serve clock
+net/https.Server.serve_ctx clock
 net/https.client fs
 net/https.client_with fs
 net/https.get fs net
 net/https.get_ctx fs net
 net/https.listen fs net
-net/https.listen_and_serve fs net
-net/https.listen_and_serve_fn fs net
+net/https.listen_and_serve fs net clock
+net/https.listen_and_serve_fn fs net clock
 net/https.post fs net
-net/websocket.dial net
-net/websocket.dial_ctx net
-net/wss.dial fs net
-net/wss.dial_ctx fs net
-net/wss.dial_with fs net
+net/https.serve clock
+net/https.serve_ctx clock
+net/https.serve_fn clock
+net/quic.Handshake.feed random
+net/quic.client_handshake random
+net/websocket.Conn.close random
+net/websocket.Conn.ping random
+net/websocket.Conn.read random
+net/websocket.Conn.read_ctx random
+net/websocket.Conn.read_until random
+net/websocket.Conn.write random
+net/websocket.Conn.write_binary random
+net/websocket.Conn.write_text random
+net/websocket.MessageWriter.close random
+net/websocket.MessageWriter.write random
+net/websocket.Sender.close random
+net/websocket.Sender.ping random
+net/websocket.Sender.pong random
+net/websocket.Sender.write random
+net/websocket.Sender.write_binary random
+net/websocket.Sender.write_text random
+net/websocket.client random
+net/websocket.dial net clock random
+net/websocket.dial_ctx net clock random
+net/wss.dial fs net clock random
+net/wss.dial_ctx fs net clock random
+net/wss.dial_with fs net clock random
 os.append fs
 os.chdir fs
 os.chmod fs
 os.chown fs
 os.copy_file fs
 os.create fs
-os.create_temp fs process
+os.create_temp fs env random
 os.cwd fs
-os.env process
+os.env env
 os.exists fs
 os.glob fs
 os.hard_link fs
@@ -85,7 +167,7 @@ os.list_dir fs
 os.lstat fs
 os.mkdir fs
 os.mkdir_all fs
-os.mkdir_temp fs process
+os.mkdir_temp fs env random
 os.mkfifo fs
 os.notify process
 os.open fs
@@ -102,12 +184,12 @@ os.set_modified fs
 os.stat fs
 os.symlink fs
 os.sync_dir fs
-os.temp_dir process
+os.temp_dir env
 os.truncate fs
 os.walk fs
 os.write_file fs
-os.write_file_atomic fs process
-os.write_file_atomic_mode fs process
+os.write_file_atomic fs env random
+os.write_file_atomic_mode fs env random
 os.write_lines fs
 os/process.Command.run fs process
 os/process.Command.run_ctx fs process
@@ -122,11 +204,16 @@ os/process.Pipeline.status fs process
 os/process.run fs process
 os/process.start fs process
 os/pty.start process
-os/term.colors process
+os/term.colors env
 os/term.window_changes process
 runtime.start_cpu_profile fs
 runtime.write_heap_profile fs
-time.load_zone fs process
+time.load_zone fs env
+time.local clock
+time.now_local clock
+time.now_utc clock
+time.unix clock
+time.unix_nanos clock
 web.get net
 web.post net
 web.request net

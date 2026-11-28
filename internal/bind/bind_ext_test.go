@@ -45,6 +45,8 @@ func TestBind(t *testing.T) {
 		"@c struct demo_ctx { }",
 		"pub let DEMO_ERR: ffi.c_int = -1",
 		"pub let DEMO_BIG: ffi.c_int = 16",
+		"pub let DEMO_ARGB: ffi.c_int = 372645892",
+		"pub let DEMO_NEXT: ffi.c_int = 372645893",
 		"@c @size(24) struct demo_point {\n    @offset(0) x: ffi.c_int\n    @offset(4) y: ffi.c_int\n    @offset(8) weight: ffi.c_double\n    @offset(16) tag: [4]ffi.c_uchar\n}",
 		"extern \"c\" fn demo_open(path: *ffi.c_char, flags: ffi.c_int) -> *mut demo_ctx",
 		"extern \"c\" fn demo_read(c: *mut demo_ctx, buf: *mut ffi.c_void, n: ffi.c_size_t, got: *mut ffi.c_size_t) -> ffi.c_int",

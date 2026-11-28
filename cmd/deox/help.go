@@ -82,7 +82,7 @@ var commands = []command{
 		long:  "usage: deox mod (tidy|verify|download|vendor|graph|allow) [DIR]\n       deox mod why PKG [DIR]\n\ntidy      drop the requirements nothing imports, then fetch (deox get)\nverify    hash the dependencies again, in vendor/ or in the module cache, and compare with deox.sum\ndownload  fetch into the module cache what deox.lock pins, check it against deox.sum, build nothing\nvendor    copy the dependencies under vendor/, from which the module is then built, offline\ngraph     print the requirement graph: MODULE REQUIRED WHERE, an edge a line\nwhy PKG   print the shortest chain of imports from the module to the package or module PKG\nallow     write into deox.mod an allow line for each dependency no line covers, granting what it\n          uses today on every hosted target, tests included (docs/capabilities.md)"},
 	{name: "audit", args: "DIR", lines: []string{"list what each module of the build of the package at DIR uses: files, network, processes, C, unsafe; -json"},
 		flags: []string{"-json"},
-		long:  "usage: deox audit [-json] DIR\n\nChecks the package at DIR for every hosted target and prints, for each module of its build, the\ncapabilities its code uses (fs, net, process, ffi, unsafe) at each place it names something of\nanother module or of the standard library that uses them, its unsafe blocks with the function\nand the lines they span, its extern \"c\" declarations, link lines and header imports, and its\ncalls to them (docs/capabilities.md). A line that only some targets build is followed by them.\n-json writes one object a line instead, for a CI job to compare with the last release's. Each module\nis shown with its grant when deox.mod has allow lines, and a use beyond one is written to standard\nerror as deox build would refuse it, and makes the audit exit 1."},
+		long:  "usage: deox audit [-json] DIR\n\nChecks the package at DIR for every hosted target and prints, for each module of its build, the\ncapabilities its code uses (fs, net, env, process, clock, random, ffi, unsafe) at each place it names something of\nanother module or of the standard library that uses them, its unsafe blocks with the function\nand the lines they span, its extern \"c\" declarations, link lines and header imports, and its\ncalls to them (docs/capabilities.md). A line that only some targets build is followed by them.\n-json writes one object a line instead, for a CI job to compare with the last release's. Each module\nis shown with its grant when deox.mod has allow lines, and a use beyond one is written to standard\nerror as deox build would refuse it, and makes the audit exit 1."},
 	{name: "doc", args: "PATH", lines: []string{"print the documentation of the package at PATH, or of one NAME in it; -html -o DIR writes a site"},
 		flags: []string{"-all", "-brief", "-html", "-o", "-target"},
 		long:  "usage: deox doc [-all] [-target OS/ARCH] PATH [NAME]\n       deox doc [-all] [-target OS/ARCH] -brief PATH NAME...\n       deox doc [-all] [-target OS/ARCH] -html -o DIR PATH...\n\n-brief prints each NAME on one line, its signature and the first sentence of its doc, a type with\nits methods below it. -all includes what is not exported. A standard package is named by its\nimport path, and std is the whole standard library. -target documents the files another platform builds (default: this\nmachine, or $DEOX_OS/$DEOX_ARCH)."},
@@ -205,14 +205,29 @@ func wantsHelp(cmd string, args []string) bool {
 	return false
 }
 
-// isScript reports whether a command line's first word is a .dx file
-// to run rather than a command.
+// isScript reports whether a command line's first word is a file to
+// run rather than a command: a .dx file, or a file that is not named as
+// a command is and whose first line is #!, so that a script installed
+// as /usr/local/bin/backup runs.
 func isScript(word string) bool {
-	if !strings.HasSuffix(word, ".dx") {
+	st, err := os.Stat(word)
+	if err != nil || st.IsDir() {
 		return false
 	}
-	st, err := os.Stat(word)
-	return err == nil && !st.IsDir()
+	if strings.HasSuffix(word, ".dx") {
+		return true
+	}
+	if commandHelp(word) != "" && !strings.ContainsAny(word, `/\`) {
+		return false
+	}
+	f, err := os.Open(word)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	head := make([]byte, 2)
+	n, _ := io.ReadFull(f, head)
+	return n == 2 && string(head) == "#!"
 }
 
 // dispatch runs the commands that need neither a target nor a PATH, and
