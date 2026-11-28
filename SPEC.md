@@ -2951,7 +2951,12 @@ against the frame's types before any row is computed, the operands of
 one type but for an integer in a decimal's place, integer overflow and
 division by zero errors and not traps, decimals exact unless a scale
 and a rounding are named, a null in an operand a null in the result;
-`filter`, `with_column` and `project`); `protobuf` (protocol buffers: a wire Writer and Reader a
+`filter`, `with_column` and `project`, the arithmetic and comparisons
+of I64 and F64 four lanes at a time; a stable `sort` by several
+columns, nulls last unless told; `group_by` and `agg`, the groups in
+the order of their first row whatever the hash, with `count`, `sum`,
+`min`, `max`, `mean`, `mean_dec`, `first`, `last` and `n_unique`,
+nulls skipped); `protobuf` (protocol buffers: a wire Writer and Reader a
 field at a time, and a struct as a message through `fields[T]`, each
 field numbered by its proto tag, `@tag("proto", "3,zigzag")`, with
 `zigzag`, `fixed` and `unpacked` saying what the type does not; a
