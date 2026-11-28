@@ -47,6 +47,29 @@ func FramePointers(ll string) string {
 	return strings.Join(lines, "\n")
 }
 
+// FrameRecords returns the IR unit with every function it defines that
+// says nothing of frame pointers made to keep a frame record unless it
+// is a leaf: what clang gives C by default on arm64, where a panic's
+// trace follows the chain of records (runtime/deox.c, dx_bt_capture).
+// IR says nothing unless told, and LLVM then keeps none, so the chain
+// broke at the first function of the IR unit and the trace stopped
+// there. The attribute goes before a debug location, where a define's
+// attributes are written.
+func FrameRecords(ll string) string {
+	lines := strings.Split(ll, "\n")
+	for i, line := range lines {
+		if !strings.HasPrefix(line, "define ") || !strings.HasSuffix(line, " {") || strings.Contains(line, `"frame-pointer"`) {
+			continue
+		}
+		at := len(line) - len(" {")
+		if j := strings.Index(line, " !dbg "); j >= 0 {
+			at = j
+		}
+		lines[i] = line[:at] + ` "frame-pointer"="non-leaf"` + line[at:]
+	}
+	return strings.Join(lines, "\n")
+}
+
 // FunctionAttrs returns the IR unit with attrs, LLVM function
 // attributes written as in a define ("no-builtin-sin"), added to every
 // function it defines. clang inlines one function into another only

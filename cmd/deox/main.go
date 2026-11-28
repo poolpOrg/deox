@@ -320,6 +320,11 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 			ll = cgen.FramePointers(ll)
 		}
 	}
+	if ll != "" && tgt.Resolve().Arch == "arm64" {
+		// A trace follows frame records there, which C has by default
+		// and IR only when asked (cgen.FrameRecords).
+		ll = cgen.FrameRecords(ll)
+	}
 	fast = fast && !debug && backend == "c"
 	level := "-O2"
 	if fast {
