@@ -78,15 +78,18 @@ it.</p>
 <p>The C compiler is given <code>-ffreestanding -fno-builtin -nostdlib
 -mno-red-zone</code> (and, on x86-64, <code>-mgeneral-regs-only</code> unless the host
 saves vector state), and the result is an object, not an executable:
-<code>deox build -target none/amd64 -o kernel_part.o</code>. The host links it.</p>
+<code>deox build -target none/amd64 -o kernel_part.o</code>. The host links it.
+As built (<code>target.FreestandingFlags</code>), <code>-mno-red-zone</code> is x86-64's
+alone, and <code>-mgeneral-regs-only</code> is the host's to add through
+<code>$DEOX_CFLAGS</code> (below, "Decided").</p>
 <p>Separate compilation (§8.7) and the LLVM backend need nothing new: the
 IR has no libc in it, and its C unit is generated against the same
 headers as the C backend's.</p>
 <h2 id="the-runtime-split-in-two"><a href="#the-runtime-split-in-two">The runtime, split in two</a></h2>
 <p>The runtime becomes a core and a hosted half:</p>
 <ul>
-<li><strong>core</strong> (<code>dx_core.h</code>, <code>dx_core.c</code>): strings, string builders, lists,
-maps, boxes and their counts, slices, conversions, formatting into a
+<li><strong>core</strong> (<code>deox_core.h</code>, <code>deox_core.c</code>): strings, string builders,
+lists, maps, boxes and their counts, slices, conversions, formatting into a
 builder, the checks' failure paths, the pad stack and destructors on
 unwind. It includes only what a freestanding C compiler provides:
 <code>stddef.h</code>, <code>stdint.h</code>, <code>stdbool.h</code>, <code>stdarg.h</code>, <code>limits.h</code>, and the
@@ -96,8 +99,10 @@ the scheduler, the poller, files, sockets, processes, signals, time,
 profiles, the unwinder walk for traces, <code>print</code>.</li>
 </ul>
 <p>A hosted build includes both. A freestanding build includes the core
-only, and generated code that needs the hosted half does not compile,
-because the checker has refused it first (below).</p>
+and, as built, a freestanding half of its own over the hooks
+(<code>deox_free.h</code>, <code>deox_free.c</code>, <code>deox_float.c</code>), and generated code that
+needs the hosted half does not compile, because the checker has
+refused it first (below).</p>
 <p>Most of the work is here, and most of it is mechanical: separating what
 <code>deox.c</code> mixes today. The rule is that the core may call only the hooks.</p>
 <h2 id="the-hooks"><a href="#the-hooks">The hooks</a></h2>
@@ -214,8 +219,8 @@ representation (§9's callbacks already require that representation).</li>
 behaviour: the hosted build includes both and every test passes. This
 is the bulk of the work, and it is worth doing even if nothing else
 follows, since the boundary is documented by the include graph.</p>
-<p><em>Begun.</em> The core is <code>deox_core.h</code> and <code>deox_core.c</code>: the scalar
-types, the counted header and its borrow checks, the inline half of
+<p><em>Done,</em> with step 3. The core is <code>deox_core.h</code> and <code>deox_core.c</code>:
+the scalar types, the counted header and its borrow checks, the inline half of
 boxes, the bound and overflow checks, strings, builders and lists,
 the keyed hashes that maps and sets are generated over (their keys
 are the core's; the host seeds them), and format specs, with
@@ -226,12 +231,13 @@ so a hosted build is the same code. <code>TestCoreIsFreestanding</code> compiles
 it alone with <code>-ffreestanding -nostdinc</code> under gcc and clang, and
 clang for bare x86-64 and arm64, and allows no undefined symbol but
 the hooks and what the compiler calls itself (<code>memcpy</code> and the rest,
-128-bit division). Still in the hosted half: floats, formatted and
-parsed by the C library, which a core of its own would need its own
-conversion for; and what is per task, the cycle collector's roots,
-the pad stack and the panic path, and <code>print</code>. Those belong with the
-hooks of step 3, where the one context a freestanding build has
-stands in for the task.</p>
+128-bit division). Left out of the core at first: floats, formatted
+and parsed by the C library, and what is per task, the cycle
+collector's roots, the pad stack and the panic path, and <code>print</code>.
+Step 3 gave each a freestanding form in <code>deox_free.c</code> and
+<code>deox_float.c</code>, where the one context a freestanding build has
+stands in for the task, while the hosted half keeps its own; the
+collector itself is the core's, over the roots each half gives it.</p>
 </li>
 <li>
 <p>**The <code>none</code> target** in the checker (§8.5's system list, the hosted
@@ -239,23 +245,26 @@ packages' <code>@build</code>, the refusals above) and in the driver (flags,
 object output). Test: <code>deox check -target none/amd64</code> over the
 standard library sorts its packages into the ones that build and the
 ones that are refused, with nothing in between.</p>
-<p><em>Done in the checker.</em> <code>none</code> is a system: files and <code>@build</code> select
-for it, <code>spawn</code>, channels made, sends, receives and <code>select</code> are
-refused, and twenty-four standard packages are the system's, or bind
+<p><em>Done,</em> the driver's half with step 3. <code>none</code> is a system: files
+and <code>@build</code> select for it, <code>spawn</code>, channels made, sends, receives and <code>select</code> are
+refused, and twenty-five standard packages are the system's, or bind
 a C library (OpenSSL's, for pkey and what is built on it), and have
 no file for it (context, ecdh, ecdsa, flag, http, http2, https, log,
 net, os, pkey, process, pty, rand, rsa, runtime, sql,
-sqlite, sync, term, tls, websocket, wss, x509). Others had a corner that asks the system, now in
-a file of its own: time's clock and local zone, the random half of
+sqlite, sync, task, term, tls, websocket, wss, x509; <code>task</code> came
+later, with its scopes in #60). Others had a corner that asks the
+system, now in a file of its own: time's clock and local zone, the random half of
 bcrypt, bigint, ed25519, x25519, random and password, argon2's lanes as tasks, the disk half of
 archive, tar and zip. <code>TestStdSortsForNone</code> holds the sort for both
 architectures. The target's flags (<code>target.FreestandingFlags</code>:
-<code>-ffreestanding -nostdlib -mno-red-zone -mgeneral-regs-only</code> and the
-rest) are there for the driver; <code>deox build -target none/...</code> says
-that the runtime's freestanding half, step 3, is what it waits for.
-What is checked and not yet refused: a call of a builtin that only
-the hosted runtime defines (the C library's <code>math</code>, a float's text),
-which step 3's link will show.</p>
+<code>-ffreestanding -fno-builtin -nostdlib</code>, frame pointers, no stack
+protector, and <code>-mno-red-zone</code> on x86-64) are the driver's, which
+step 3 completed: <code>deox build -target none/...</code> writes the object.
+What is checked and not refused: a call of a builtin that only the
+hosted runtime defined then, the C library's <code>math</code> and a float's
+text. Step 3 gave the freestanding runtime a float's text and the
+exact half of <code>math</code>, and leaves the rest of <code>math</code> undefined in the
+object, for the host.</p>
 </li>
 <li>
 <p><strong>The hooks and panic path.</strong> Test: a C harness under <code>-ffreestanding

@@ -38,23 +38,25 @@ func foreign() target.Target {
 // TestTriples: the C toolchain's name for every target.
 func TestTriples(t *testing.T) {
 	want := map[string][2]string{
-		"linux/amd64":      {"x86_64-linux-gnu", "x86_64-linux-gnu"},
-		"linux/arm64":      {"aarch64-linux-gnu", "aarch64-linux-gnu"},
-		"linux-musl/amd64": {"x86_64-linux-musl", "x86_64-linux-musl"},
-		"linux-musl/arm64": {"aarch64-linux-musl", "aarch64-linux-musl"},
-		"darwin/arm64":     {"arm64-apple-macos", "aarch64-macos"},
-		"darwin/amd64":     {"x86_64-apple-macos", "x86_64-macos"},
-		"openbsd/amd64":    {"x86_64-unknown-openbsd", ""},
-		"openbsd/arm64":    {"aarch64-unknown-openbsd", ""},
-		"freebsd/amd64":    {"x86_64-unknown-freebsd", ""},
-		"freebsd/arm64":    {"aarch64-unknown-freebsd", ""},
-		"netbsd/amd64":     {"x86_64-unknown-netbsd", ""},
-		"netbsd/arm64":     {"aarch64-unknown-netbsd", ""},
-		"windows/amd64":    {"x86_64-w64-mingw32", "x86_64-windows-gnu"},
-		"windows/arm64":    {"aarch64-w64-mingw32", "aarch64-windows-gnu"},
-		"none/amd64":       {"x86_64-unknown-none", "x86_64-freestanding-none"},
-		"none/arm64":       {"aarch64-unknown-none", "aarch64-freestanding-none"},
-		"wasi/wasm32":      {"wasm32-wasip1", "wasm32-wasi"},
+		"linux/amd64":        {"x86_64-linux-gnu", "x86_64-linux-gnu"},
+		"linux/arm64":        {"aarch64-linux-gnu", "aarch64-linux-gnu"},
+		"linux-musl/amd64":   {"x86_64-linux-musl", "x86_64-linux-musl"},
+		"linux-musl/arm64":   {"aarch64-linux-musl", "aarch64-linux-musl"},
+		"linux/riscv64":      {"riscv64-linux-gnu", "riscv64-linux-gnu"},
+		"linux-musl/riscv64": {"riscv64-linux-musl", "riscv64-linux-musl"},
+		"darwin/arm64":       {"arm64-apple-macos", "aarch64-macos"},
+		"darwin/amd64":       {"x86_64-apple-macos", "x86_64-macos"},
+		"openbsd/amd64":      {"x86_64-unknown-openbsd", ""},
+		"openbsd/arm64":      {"aarch64-unknown-openbsd", ""},
+		"freebsd/amd64":      {"x86_64-unknown-freebsd", ""},
+		"freebsd/arm64":      {"aarch64-unknown-freebsd", ""},
+		"netbsd/amd64":       {"x86_64-unknown-netbsd", ""},
+		"netbsd/arm64":       {"aarch64-unknown-netbsd", ""},
+		"windows/amd64":      {"x86_64-w64-mingw32", "x86_64-windows-gnu"},
+		"windows/arm64":      {"aarch64-w64-mingw32", "aarch64-windows-gnu"},
+		"none/amd64":         {"x86_64-unknown-none", "x86_64-freestanding-none"},
+		"none/arm64":         {"aarch64-unknown-none", "aarch64-freestanding-none"},
+		"wasi/wasm32":        {"wasm32-wasip1", "wasm32-wasi"},
 	}
 	for s, w := range want {
 		tg, err := target.Parse(s)
@@ -72,13 +74,13 @@ func TestTriples(t *testing.T) {
 			t.Errorf("%s: %d-bit pointers and a %d-bit size", s, tg.PointerBits(), tg.SizeBits())
 		}
 	}
-	if len(want) != len(target.All())+2 {
-		t.Errorf("the table has %d targets, the compiler knows %d and two musl variants", len(want), len(target.All()))
+	if len(want) != len(target.All())+3 {
+		t.Errorf("the table has %d targets, the compiler knows %d and three musl variants", len(want), len(target.All()))
 	}
 	if tg, err := target.Parse("linux-gnu/arm64"); err != nil || tg.String() != "linux/arm64" {
 		t.Errorf("linux-gnu/arm64: %v %v", tg, err)
 	}
-	for _, bad := range []string{"", "linux", "linux/", "/arm64", "linux/arm64/v8", "plan9/amd64", "windows-msvc/amd64", "linux/386", "darwin-musl/arm64", "linux-/amd64", "linux-uclibc/amd64"} {
+	for _, bad := range []string{"", "linux", "linux/", "/arm64", "linux/arm64/v8", "plan9/amd64", "windows-msvc/amd64", "linux/386", "darwin-musl/arm64", "linux-/amd64", "linux-uclibc/amd64", "darwin/riscv64", "none/riscv64", "wasi/riscv64", "linux/riscv32"} {
 		if tg, err := target.Parse(bad); err == nil {
 			t.Errorf("%q was accepted as %s", bad, tg)
 		}
@@ -556,10 +558,7 @@ func TestExplainLink(t *testing.T) {
 // crossRunner returns the program that runs binaries of tg here (a
 // qemu user-mode emulator), or "".
 func crossRunner(tg target.Target) string {
-	arch := "aarch64"
-	if tg.Arch == "amd64" {
-		arch = "x86_64"
-	}
+	arch := tg.CArch()
 	for _, name := range []string{"qemu-" + arch + "-static", "qemu-" + arch} {
 		if p, err := exec.LookPath(name); err == nil {
 			return p
@@ -578,7 +577,7 @@ func crossRunner(tg target.Target) string {
 //
 // The same for the other architecture's musl, linux-musl/ARCH, which
 // zig cc builds with the musl it carries (statically linked, so qemu
-// needs no sysroot to run it).
+// needs no sysroot to run it), and for linux/riscv64 (docs/targets.md).
 func TestCrossBuildRuns(t *testing.T) {
 	slow(t, "cross-builds for the other architecture and runs the result under qemu")
 	if target.Host().OS != "linux" {
@@ -587,7 +586,8 @@ func TestCrossBuildRuns(t *testing.T) {
 	glibc := foreign()
 	musl := glibc
 	musl.Libc = "musl"
-	for _, tg := range []target.Target{glibc, musl} {
+	riscv := target.Target{OS: "linux", Arch: "riscv64"}
+	for _, tg := range []target.Target{glibc, musl, riscv} {
 		t.Run(tg.String(), func(t *testing.T) { crossBuildRuns(t, tg) })
 	}
 }
@@ -604,10 +604,7 @@ func crossBuildRuns(t *testing.T, tg target.Target) {
 		t.Fatalf("build for %s: %v\n%s", tg, err, out)
 	}
 	// The executable is the target's, whatever runs it.
-	want := "aarch64"
-	if tg.Arch == "amd64" {
-		want = "x86-64"
-	}
+	want := map[string]string{"amd64": "x86-64", "arm64": "aarch64", "riscv64": "risc-v"}[tg.Arch]
 	if fileOut, err := exec.Command("file", "-b", hello).Output(); err == nil && !strings.Contains(strings.ToLower(string(fileOut)), want) {
 		t.Errorf("the executable built for %s is: %s", tg, fileOut)
 	}
@@ -638,6 +635,14 @@ func crossBuildRuns(t *testing.T, tg target.Target) {
 			t.Fatalf("%s: %v\n%s", ex, err, out)
 		}
 		for _, backend := range []string{"c", "llvm"} {
+			if backend == "llvm" && tg.Arch == "riscv64" {
+				// Refused until docs/targets.md's step 2.
+				out, err := deox(t, cache, nil, "build", "-backend=llvm", "-target", tg.String(), "-o", cross, src)
+				if err == nil || !strings.Contains(out, "drop -backend=llvm") {
+					t.Errorf("%s for %s (llvm backend): want the refusal, got %v\n%s", ex, tg, err, out)
+				}
+				continue
+			}
 			if out, err := deox(t, cache, nil, "build", "-backend="+backend, "-target", tg.String(), "-o", cross, src); err != nil {
 				t.Errorf("%s for %s (%s backend): %v\n%s", ex, tg, backend, err, out)
 				continue

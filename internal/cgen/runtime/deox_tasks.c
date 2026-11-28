@@ -561,11 +561,18 @@ static void __attribute__((noinline)) dx_wasm_enter(dx_task *t) {
 	fn(t->arg);
 }
 
+/* In a page (dx_web_start, deox_wasi.c) the scheduler never sleeps:
+ * the page's event loop is its idle. */
+static bool dx_wasm_in_page;
+
 /* The scheduler: runs the ready tasks in turn until the main task has
- * ended, waking the sleepers whose time has come, and sleeping the
- * thread until the first of them when nothing else can run. It is left
- * out of Asyncify's instrumentation, so that an unwind ends in it. */
-static __attribute__((noinline)) void dx_wasm_schedule(void) {
+ * ended, then returns -1, waking the sleepers whose time has come, and
+ * sleeping the thread until the first of them when nothing else can
+ * run. In a page it returns instead, with the nanoseconds until that
+ * sleeper's deadline, and the page calls it again: every task is parked
+ * in its own frames, and what the scheduler keeps is in globals. It is
+ * left out of Asyncify's instrumentation, so that an unwind ends in it. */
+static __attribute__((noinline)) int64_t dx_wasm_schedule(void) {
 	uintptr_t sp = dx_wasm_get_sp();
 	for (;;) {
 		int64_t now = dx_wasm_sleepers ? dx_now_ns() : 0;
@@ -581,8 +588,9 @@ static __attribute__((noinline)) void dx_wasm_schedule(void) {
 				 * can come: WebAssembly here has no I/O to wait for. */
 				dx_panic_cstr("every task is waiting, and nothing can wake one: a deadlock");
 			}
-			struct timespec ts;
 			int64_t d = dx_wasm_sleepers->wake - now;
+			if (dx_wasm_in_page) return d;
+			struct timespec ts;
 			ts.tv_sec = (time_t)(d / 1000000000);
 			ts.tv_nsec = (long)(d % 1000000000);
 			nanosleep(&ts, NULL);
@@ -611,7 +619,7 @@ static __attribute__((noinline)) void dx_wasm_schedule(void) {
 		}
 		/* Ended. The main task's end is the program's. */
 		t->done = true;
-		if (t == dx_wasm_main) return;
+		if (t == dx_wasm_main) return -1;
 		free(t->stack);
 		free(t);
 	}
@@ -622,5 +630,5 @@ static __attribute__((noinline)) void dx_wasm_schedule(void) {
 static void dx_wasm_run_main(void (*fn)(void *), void *arg) {
 	dx_wasm_main = dx_task_new(fn, arg);
 	dx_ready(dx_wasm_main);
-	dx_wasm_schedule();
+	(void)dx_wasm_schedule();
 }
