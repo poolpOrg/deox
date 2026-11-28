@@ -205,11 +205,61 @@ main { max-width: 1080px; margin: 0 auto; padding: 0 16px; }
 .badges { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 18px !important; }
 .badge { font-size: 11px; padding: 2px 8px; border: 1px solid var(--rule); color: var(--ink); letter-spacing: .04em; }
 
+/* ---------- who is it for (personas.html) ---------- */
+/* the pixel face draws "fi" as a ligature that reads as "A" */
+h1, h2, h3, h4, .brand, .continue, .sprite, .step b { font-variant-ligatures: none; }
+.topbar nav a[aria-current="page"] { text-decoration: underline; text-decoration-thickness: 2px; }
+.who-intro { padding-top: 56px; }
+.h1 { font-family: var(--pixel); font-weight: 600; font-size: clamp(32px, 6vw, 56px); line-height: 1.05; margin: 0 0 16px; }
+.status { border: var(--px) solid var(--rule); background: var(--card); padding: 12px 16px; margin: 0 0 14px; max-width: 72ch; }
+.legend { color: var(--dim); font-size: 14px; margin: 0 0 8px; }
+.tag { display: inline-block; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; padding: 1px 8px; border: 1px solid var(--rule); white-space: nowrap; }
+.tag.strong { background: var(--ink); color: var(--paper); }
+.tag.road { background: var(--card); color: var(--ink); border-style: dashed; }
+.group { font-family: var(--pixel); font-weight: 600; font-size: 22px; margin: 40px 0 16px; }
+.pcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 22px; margin-bottom: 8px; }
+.pcard { display: block; padding: 16px 18px; color: var(--ink); text-decoration: none; border: var(--px) solid var(--rule); background: var(--card); box-shadow: 4px 4px 0 var(--rule); }
+.pcard:hover { background: var(--soft); }
+.pcard:active { transform: translate(2px, 2px); box-shadow: 2px 2px 0 var(--rule); }
+.pcard h3 { font-family: var(--pixel); font-weight: 600; font-size: 19px; line-height: 1.2; margin: 0 0 10px; }
+.pcard p { margin: 0 0 6px; font-size: 14.5px; }
+.pcard p span { display: inline-block; min-width: 3.6em; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); }
+.pcard .answer { color: var(--ink); }
+.pcard .pain { color: var(--dim); }
+
+.persona { border-top: var(--px) solid var(--rule); margin-top: 56px; padding-top: 40px; }
+.persona .h2 { margin-bottom: 10px; }
+.persona .h2::after { display: none; }
+.ph { font-family: var(--pixel); font-weight: 600; font-size: 18px; margin: 28px 0 8px; }
+.problem { max-width: 68ch; margin: 0; }
+.claims { list-style: none; padding: 0; margin: 0; display: grid; gap: 22px; }
+.claim { border: var(--px) solid var(--rule); background: var(--card); box-shadow: 4px 4px 0 var(--rule); padding: 16px 18px; min-width: 0; }
+.claim h4 { margin: 0 0 4px; font-size: 16px; }
+.claim > p { margin: 0 0 12px; max-width: 72ch; }
+.claim pre { margin: 0 0 12px; border: 1px solid var(--rule); background: var(--code-bg); }
+.claim .code { padding: 14px 16px; font-size: 13.5px; }
+.code.sh .p { color: var(--dim); }
+.out-label { font-size: 13px; color: var(--dim); margin: 0 0 4px !important; }
+.out { margin: 0; padding: 10px 14px; font-family: var(--mono); font-size: 13.5px; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--soft) !important; }
+.figure { border-left: 6px solid var(--rule); padding: 4px 0 4px 12px; margin: 0 0 12px !important; font-size: 14.5px; }
+.src { font-size: 13px; color: var(--dim); margin: 0 !important; }
+.road { margin: 0; padding-left: 20px; }
+.road li { margin-bottom: 6px; max-width: 72ch; }
+.proposed { margin-top: 14px; border: var(--px) dashed var(--rule); padding: 12px 14px; background: var(--card); }
+.proposed pre { margin: 0; overflow-x: auto; font-size: 13.5px; }
+.notfit { margin: 24px 0 8px; padding: 10px 14px; background: var(--soft); max-width: 76ch; }
+.starthere { margin: 0; }
+.back { margin: 16px 0 0; font-size: 13px; }
+@media (max-width: 480px) {
+  .claim, .pcard { padding: 12px 14px; }
+  .claim .code { font-size: 12.5px; padding: 12px; }
+}
+
 /* ---------- small screens ---------- */
 @media (max-width: 860px) {
   .hero, .install { grid-template-columns: 1fr; gap: 32px; }
   .hero { padding-top: 48px; }
-  .topbar nav a:not(.nav-gh) { display: none; }
+  .topbar nav a:not(.nav-gh):not([href="personas.html"]) { display: none; }
   .row { grid-template-columns: 24px 1fr 64px 48px; }
   .row .bar, .row .bar-h { display: none; }
 }

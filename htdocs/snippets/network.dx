@@ -1,0 +1,33 @@
+// Snippets for the "Network developers" section of personas.html.
+// htdocs/check.py runs `deox check` on this file.
+import "context"
+import "time"
+
+// One task per job, a shared deadline, and the first of two events wins.
+fn run_all(jobs: List[string]) {
+    let ctx = context.with_timeout(context.background(), time.seconds(5))
+    let done = chan string(jobs.len())
+    for j in jobs {
+        spawn job(ctx.copy(), j.copy(), done.copy())
+    }
+    for _ in 0..jobs.len() {
+        select {
+            case name := <-done:
+                print(f"{name or ""} done")
+            case <-ctx.done():
+                print("deadline passed")
+                return
+        }
+    }
+}
+
+fn job(ctx: own context.Context, name: own string, done: own chan string) {
+    done <- name
+}
+
+fn main() {
+    mut jobs = List[string]()
+    jobs.push("a")
+    jobs.push("b")
+    run_all(jobs)
+}

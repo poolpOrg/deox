@@ -1,0 +1,19 @@
+// Snippets for the "System and CLI developers" section of personas.html.
+// htdocs/check.py runs `deox check` on this file.
+import "ffi"
+import "zlib.h"
+link "z"
+
+fn zlib_version() -> string {
+    unsafe { return ffi.from_cstring(zlib.zlibVersion()) }
+}
+
+fn add_ten(a: u8) -> (u8, u8) {
+    let wrapped = u8.wrapping_add(a, 10)   // 250 gives 4: asked for by name
+    let checked = a + 10                   // 250 traps: integer overflow
+    return (wrapped, checked)
+}
+
+fn main() {
+    print(f"{add_ten(5).0} {zlib_version()}")
+}

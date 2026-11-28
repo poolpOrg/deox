@@ -1,0 +1,16 @@
+// Snippets for the "Game, physics and HPC developers" section of
+// personas.html. htdocs/check.py runs `deox check` on this file.
+struct Vec {
+    x: f64
+    y: f64
+}
+
+fn (a: Vec) add(b: Vec) -> Vec { return Vec{ x: a.x + b.x, y: a.y + b.y } }
+fn (a: Vec) neg() -> Vec { return Vec{ x: -a.x, y: -a.y } }
+
+fn main() {
+    let a = Vec{ x: 1.0, y: 2.0 }
+    let b = Vec{ x: 0.5, y: 0.5 }
+    let c = a + -b              // a.add(b.neg())
+    print(f"{c.x}")
+}

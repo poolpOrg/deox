@@ -1,0 +1,7 @@
+// A mistake a model makes when it writes Go or JavaScript by habit.
+// htdocs/check.py expects this file to FAIL `deox check` with the
+// message shown on personas.html.
+fn main() {
+    var count = 0
+    print(f"{count}")
+}
