@@ -28,8 +28,9 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>games.md</b></nav>
 <main>
 <h1 id="a-game-framework-through-the-ffi-a-design-sketch"><a href="#a-game-framework-through-the-ffi-a-design-sketch">A game framework through the FFI: a design sketch</a></h1>
-<p>Status: a sketch, nothing of it built. The main thread is
-docs/gui.md's (#85). It is written to find out whether a C
+<p>Status: a sketch, being built step by step. Step 1 is done; its
+<em>Done</em> paragraph says what was built and how it is tested. The main
+thread is docs/gui.md's (#85). It is written to find out whether a C
 game framework can be used from deoxlang as it is written, through
 <code>import "SDL3/SDL.h"</code>, by a small game that CI plays without a screen,
 and to fix what that finds wrong with the FFI. It is issue
@@ -252,7 +253,8 @@ of the FFI and needs a GL context in CI.</li>
 <h2 id="how-it-would-be-built"><a href="#how-it-would-be-built">How it would be built</a></h2>
 <p>Each step is one pull request with its tests.</p>
 <ol>
-<li><strong>Bind SDL3's headers.</strong> The three rules of "Binding SDL3" in
+<li>
+<p><strong>Bind SDL3's headers.</strong> The three rules of "Binding SDL3" in
 internal/bind and the header import (internal/checker/header.go):
 a directory with the header, unions as their bytes, macros by their
 expansion. Test: a new testdata/umbrella/ of a few headers laid out
@@ -261,7 +263,36 @@ union with a struct holding it and an anonymous member, flags under
 a <code>UINT64_C</code> macro, flags joined by <code>|</code>), bound by <code>TestBind</code>'s
 checks, imported as a header by a program that declares the union,
 passes it to C and reads a member, in <code>TestPrograms</code> and
-<code>TestLLVMBackend</code>; demo.h's expectations change for its union.</li>
+<code>TestLLVMBackend</code>; demo.h's expectations change for its union.</p>
+<p><em>Done.</em> <code>bind.Options.Dir</code> (<code>deox bind -dir DIR</code>) makes the headers
+under a directory the binding's own, and a header imported by a
+path with a directory part, <code>import "SDL3/SDL.h"</code>, binds its
+directory (internal/checker/header.go). Writing it found that a
+declaration in a header the bound one includes was taken for the
+includer's, since clang's <code>includedFrom</code> names a file too: <code>files</code>
+skips it now, so an umbrella binds nothing without its directory. A
+union is an <code>@c @align(a) @size(n)</code> struct of <code>bytes: [n]u8</code>, its
+size and alignment read by <code>unionLayouts</code> (internal/bind/layout.go)
+from <code>char[sizeof]</code> and <code>char[_Alignof]</code> probes, which reach an
+anonymous union through <code>__typeof__</code> of its field; a named field of
+an anonymous union type is a union named after the struct and the
+field, <code>Game_Binding_input</code>. An anonymous struct member is opaque,
+as before. A macro not read as written is read as the preprocessor
+expands it (<code>expandMacros</code>), with parentheses and a cast around a
+literal taken off, and then as a constant expression of integers and
+the macros read, joined by <code>| &amp; &lt;&lt; &gt;&gt; + - *</code>, over its definition or
+its expansion. A macro is a <code>pub let</code> of <code>int</code>, so a flag is
+converted where a <code>u32</code> is wanted: <code>GAME_EVENT_MOVE as u32</code>. Tested
+by <code>TestBindUmbrella</code> (internal/bind), which binds
+testdata/umbrella/game/ with and without its directory and checks
+the result, by <code>TestBind</code>'s union and the struct that holds it, and
+by <code>TestUmbrellaHeader</code> (internal/cgen), which imports the header
+from a program that fills the union in C, reads two of its members
+through pointers, passes and returns it by value, writes through an
+anonymous union member and prints the flags, under both backends;
+a test of its own rather than an entry of the tables, since it links
+the C that implements the header.</p>
+</li>
 <li><strong>The main thread</strong> is docs/gui.md's step 1 (#85), built there.
 This step waits for it and adds what a game needs of it: a program
 that calls <code>SDL_Init</code> and makes a window inside <code>main_thread</code>, run

@@ -1,0 +1,31 @@
+// A header laid out as SDL3's: an umbrella in a directory, an event
+// that is a union, read through pointers to its members, passed to C
+// by pointer and by value, and held in a struct.
+import "ffi"
+import "game/game.h"
+
+fn main() {
+    unsafe {
+        discard game.Game_PushKey(65 as i32)
+        discard game.Game_PushKey(66 as i32)
+        let mut ev = game.Game_Event()
+        while game.Game_PollEvent(&ev) != 0 as ffi.c_int {
+            let kind = *ffi.as_ptr[u32](ffi.as_void[game.Game_Event](&ev))
+            if kind == game.GAME_EVENT_KEY {
+                let key = ffi.as_ptr[game.Game_KeyEvent](ffi.as_void[game.Game_Event](&ev))
+                print(f"key {(*key).key}")
+            }
+        }
+        let mut q = game.Game_Queued{ n: 1 as ffi.c_int, ev: game.Game_Event() }
+        let m = ffi.as_ptr[game.Game_MoveEvent](ffi.as_void[game.Game_Event](&q.ev))
+        (*m).type = game.GAME_EVENT_MOVE as u32
+        (*m).x = 1.5
+        (*m).y = -2.0
+        let mut back = game.Game_Echo(q.ev)
+        let moved = ffi.as_ptr[game.Game_MoveEvent](ffi.as_void[game.Game_Event](&back))
+        print(f"move {(*moved).x} {(*moved).y} {q.n}")
+        let mut b = game.Game_Binding{ kind: 2 as ffi.c_int, input: game.Game_Binding_input() }
+        *ffi.as_ptr[ffi.c_int](ffi.as_void[game.Game_Binding_input](&b.input)) = 7 as ffi.c_int
+        print(f"bound {game.Game_Bound(&b)} {game.GAME_INIT_ALL} {game.GAME_WINDOW_HIGH}")
+    }
+}
