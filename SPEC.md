@@ -1883,8 +1883,9 @@ secrets: `choose_secret` by a mask, `equal_secrets` giving one, `lookup`
 of a row of a table, and the `barrier` and `mask_of` they are made of,
 which both backends write in place of a call. The wipe of secret
 storage is in, in both backends, and so is the statistical test of
-time, `@ct_test` (§8.5); the library's constant-time packages are not
-yet written over secrets (docs/secrets.md, steps 6 to 8).
+time, `@ct_test` (§8.5). `poly1305` is written over secrets, with
+two `declassify` calls; the library's other constant-time packages
+are not yet (docs/secrets.md, steps 7 and 8).
 
 ## 5. Strings
 
@@ -2274,10 +2275,29 @@ sleeper's deadline, so a sleep, a timer, a ticker or a context's
 deadline takes no real time and compute takes no virtual time. A task
 that reads the clock ten thousand times with no task parking meanwhile
 panics, saying to sleep or wait instead. A run in which every task
-waits and none sleeps is a deadlock: it prints the task dump of
-`runtime.dump_tasks()` and panics, with the seed. The network is not
-simulated, and a socket is refused with a panic saying so; what it
-becomes is the sketch's.
+waits, none sleeps and nothing is on the way on the network is a deadlock: it prints the task dump of
+`runtime.dump_tasks()` and panics, with the seed.
+The network is simulated, in memory, and nothing leaves the process.
+`std/net`'s calls keep their signatures. A listener and a UDP socket
+are an address in the simulator's table; a port of 0 is the next free
+one from 49152, the same in every run. A host name is known once
+something has listened or bound on it (`net.listen("a:7000")`) and
+stays known; `localhost` is 127.0.0.1 and then ::1; an address is
+itself, and a listener on every interface takes a dial to any of
+them. A dial to an address nobody listens on is refused
+(ECONNREFUSED), and one to a name nobody bound is `io.Error.NotFound`.
+What one end of a connection writes reaches the other after a latency
+drawn from a fifth stream of the seed, in the order it was written; a
+datagram arrives after one of its own, so two may arrive out of order,
+and one that nobody is bound to receive is lost. `runtime/sim`'s
+`sim.network().latency(min, max)` sets the bounds of the latencies
+drawn from then on, 10 µs to 1 ms until it is called, and changes
+nothing outside the simulator. A delivery is an event on the virtual
+clock, which moves to the first sleeper or the first delivery,
+whichever comes first; a dial takes a round trip. A connection holds
+256 KiB that its peer has not read, beyond which a write waits for the
+peer to read. A wait on any other descriptor, a pipe or a terminal,
+panics, saying that only sockets are simulated.
 
 Threads are made as they are needed and kept: there are never more
 than the workers plus the calls that were taken from at one time, and
@@ -2586,14 +2606,21 @@ visibility, and import.
   A `let` whose initialiser calls functions is computed by the compiler
   when what it reaches is pure and it is given constants
   (docs/consteval.md): integer arithmetic of up to 64 bits with the
-  traps of §4.3 and its named forms, `bool`, `rune`, and arrays, tuples,
-  structs and enums of them, through loops, matches, methods and generic
-  functions. A `Secret[T]` may be made, from a constant or as a
+  traps of §4.3 and its named forms, `bool`, `rune`, `f32` and `f64`,
+  and arrays, tuples, structs and enums of them, through loops,
+  matches, methods and generic functions. A float is computed with the
+  operations §4.3 calls exact, each rounded to its type as the target
+  rounds it and none fused, so the value is the bits the program would
+  compute at start-up; the inexact functions of `math` are never
+  computed by the compiler, as one call has one result on a target,
+  its C library's. A NaN computed so is a quiet NaN whose sign and
+  payload are not the program's to rely on, as at run time. A `Secret[T]` may be made, from a constant or as a
   default, and copied, but not operated on: its operators are not the
   public ones (§4.6). Its value is static data as above, the same on every
   target. Anything else the evaluation reaches (a builtin, a foreign
   function, a package-level `mut`, a value that is not itself a
-  constant, a float, a string, an operator on a secret), a trap, or more than ten million steps
+  constant, an inexact function of `math`, a 16-bit float, a string,
+  an operator on a secret), a trap, or more than ten million steps
   of evaluation leaves the value to its initialiser, which computes it
   at start-up, and traps there if it traps: the compiler changes when
   the value is computed, never what it is.
@@ -2605,8 +2632,9 @@ visibility, and import.
   the chain of calls that led there, innermost last: a spent budget, a
   trap (an overflow, an index out of bounds), something only the
   running program can do (a builtin that reaches the system or the
-  process, a foreign function, a package-level `let mut`), or what the
-  evaluator does not compute yet (floats, strings, most builtins). Its
+  process, a foreign function, a package-level `let mut`, an inexact
+  function of `math`), or what the evaluator does not compute yet
+  (16-bit floats, strings, most builtins). Its
   budget is a hundred million steps, which `@steps(n)` before it
   replaces (SYNTAX.md §16), so that what a package means depends on its
   sources and on no flag; a `let` it reads is evaluated on a `let`'s
@@ -2696,7 +2724,7 @@ The library is laid out as Go's is: `crypto/` (every hash, cipher, key
 and protocol, those Go keeps in golang.org/x/crypto included),
 `encoding/` (`base64`, `hex`, `binary`, `csv`, `json`, `pem`, `protobuf`), `compress/`,
 `archive/tar` and `archive/zip`, `hash/`, `math/` (`bigint`, `complex`, `decimal`,
-`random`, `rational`), `tensor`, `time/business`, `literal` (the shapes a type takes a literal in, §4.2), `frame`
+`random`, `rational`), `tensor`, `time/business`, `time/daycount`, `literal` (the shapes a type takes a literal in, §4.2), `frame`
 (dataframes),
 `net/` (`http`, `https`, `http2`, `quic`, `url`, `websocket`, `wss`),
 `os/` (`process`, `pty`, `term`), `path/winpath` and `database/`, the
@@ -2852,7 +2880,12 @@ days both cover; adjust moves a day by a Roll, Unadjusted, Following,
 ModifiedFollowing, Preceding or ModifiedPreceding, add_business_days
 is the nth business day after a day, the day itself not counted, and
 business_days_between counts as NumPy's busday_count, the first day
-counted and the last not); `net` (TCP and UDP, with a stop channel on a listener or connection
+counted and the last not); `time/daycount` (the day count conventions
+of ISDA 2006 §4.16, a Convention, ACT/360, ACT/365 (Fixed), ACT/ACT
+(ISDA) and the three 30/360, and act_act_icma, whose year fraction is a
+Fraction, an exact numerator and denominator in lowest terms, with of
+to multiply a Decimal by it and round once; 30E/360 (ISDA) needs the
+maturity, and its fraction without one is NeedsMaturity, an error); `net` (TCP and UDP, with a stop channel on a listener or connection
 that wakes a blocked accept, read or write; an address is `host:port`
 with an IPv6 address in brackets, `[::1]:8080`, read and printed that
 way, and split_host_port and join_host_port for its parts);
@@ -2912,7 +2945,8 @@ JavaScript functions, §9, name beyond numbers, strings and byte
 slices: `js.Error`, what one threw, by `String(e)`; and, built for
 `wasi`, `js.Value`, any JavaScript value held in a slot of the host's,
 released by its drop, with `global()`, `get`, `set`, `index`, `call`,
-`new`, `kind` and the `as_` conversions);
+`new`, `kind` and the `as_` conversions, and `js.Promise[T]`, whose
+`wait` parks the calling task alone until the promise settles);
 `random` (a seeded generator: integers, floats, gaussian, bytes,
 shuffle and pick, not for secrets; and `uuid()` and `entropy_bytes(n)`,
 which take no generator and every byte from the system's); `rand`
@@ -3013,7 +3047,8 @@ name); `runtime` (collect_cycles, live_boxes, with_stack and
 with_stack_get, which run a closure on a larger stack, §6.1,
 stack_remaining, the bytes of stack a recursion still has, and
 start_cpu_profile, stop_cpu_profile, write_heap_profile and dump_tasks,
-§10); `ffi`;
+§10); `runtime/sim` (what a test sees of the simulator, §6.2:
+network, and the latency of its deliveries); `ffi`;
 `tls` (a binding to the system's OpenSSL: a Config, a Context made
 from it once, client, server, dial, dial_ctx and listen, and a Conn
 that is an io.Reader and an io.Writer with close, peer_certificate,
@@ -3028,14 +3063,19 @@ start with it, and a ClientConn that many tasks send requests over;
 header blocks, streams, resets, control frames and windows are
 bounded, server push is refused, and a response's trailers go in a
 last header block after its body); `quic` (RFC 9000's wire
-format and RFC 9001's packet protection so far, docs/quic.md:
+format, RFC 9001's packet protection and its TLS 1.3 handshake so
+far, docs/quic.md:
 variable-length integers, packet headers up to the packet number,
 every frame and the transport parameters, each encoded and parsed, a
 malformed one refused with the code a connection closes with; the
 keys of a TLS 1.3 secret and the Initial ones, payloads sealed under
 AES-GCM or ChaCha20-Poly1305 and headers masked, packet numbers
 shortened and recovered, the Retry integrity tag and key update, a
-packet that does not open dropped); `websocket` (RFC 6455 over a
+packet that does not open dropped; a TLS 1.3 handshake in deoxlang
+without records, fed and polled by encryption level, on x25519 or
+P-256 and a server's RSA, ECDSA or Ed25519 certificate verified by
+`x509`, carrying ALPN and the transport parameters, a peer's mistake
+refused with CRYPTO_ERROR and its alert); `websocket` (RFC 6455 over a
 connection an http handler takes over, or one dialed: accept and
 upgrade with an Origin check and subprotocols, dial, a Conn that
 reads messages while any number of tasks write through its Sender,
@@ -3620,6 +3660,15 @@ appends a line for each dependency that no line covers, with what its
 packages use on every hosted target, tests included: the lines record
 the present, and a later version that reaches for more is refused.
 
+A grant of `ffi` or `unsafe` is a trust boundary: C and a raw pointer
+can do anything, and the line says that a person read that code and
+what it does. A function of a package so granted, that uses what the
+line grants of the two, charges its callers in other packages the
+line's other capabilities in their place, so a safe wrapper over C
+granted `ffi unsafe` needs no grant from its callers, and one granted
+`ffi unsafe fs` charges them `fs`. What a line does not grant of the
+two is charged as any capability is.
+
 `deox audit DIR` reports them. It checks the package in DIR for every
 hosted target of §8.5, all but `none`, and prints for each module of
 the build, the root first: each place where its code names a function
@@ -3666,7 +3715,7 @@ and what stands before `_test` selects it like any other file:
 
 The systems are `darwin`, `linux`, `openbsd`, `freebsd`, `netbsd`,
 `windows`, `none` and `wasi`, the architectures `amd64`, `arm64`,
-`riscv64`, which pairs with `linux` and `none` alone for now, and `wasm32`, which
+`riscv64`, which pairs with `linux`, the BSDs and `none`, and `wasm32`, which
 pairs with `wasi` alone; any other word after an underscore is
 part of the file's name. `wasi/wasm32` is WebAssembly under a WASI
 runtime: files, clocks, the environment and randomness as WASI gives
@@ -3967,8 +4016,11 @@ the implementation; `deox web` copies the file under `js/` and the host
 refuses to start a program whose file lacks one. A parameter is a
 `bool`, a fixed-width integer of up to 64 bits, `int`, `uint`, `f32`,
 `f64`, a `string`, a `[]u8` or a `js.Value`, borrowed, or a
-`mut []u8`; the result is one of them but the slice, nothing, or a
-`Result[T, js.Error]` of one (std/js). A `bool` crosses as a `boolean`, a 64-bit integer as a
+`mut []u8`; the result is one of them but the slice, a
+`js.Promise[T]` of one of them or of `()`, nothing, or a
+`Result[T, js.Error]` of one (std/js). A promise's `wait()` is the
+value it resolves with, held to `T` as a result is, or what it rejects
+with as the error. A `bool` crosses as a `boolean`, a 64-bit integer as a
 `bigint`, any other number as a `number`, unsigned ones raised as
 unsigned; a `string` as a JS string, decoded from UTF-8 and encoded
 back, a copy each way; a `[]u8` as a `Uint8Array` viewing the slice's
@@ -4661,7 +4713,7 @@ later steps.
   | `windows/amd64` | natively (mingw-w64 gcc or clang), and from Linux (mingw-w64) | run in CI for a push to the `platforms` branch (last run green at commit 533bdca), failing the workflow when it fails, natively and cross-built on Linux then run on Windows: build, check, a panic's trace, the tests of every standard package, the examples' selftests; the driver's Go suite and the backends' programs weekly, reporting without failing the workflow (docs/windows.md) |
   | `darwin/amd64` | not yet | type-checks, and its units compile to objects on a Mac; nothing is linked or run |
   | `linux-musl/arm64`, `linux-musl/riscv64` | from `linux/amd64` (zig cc, with the musl it carries) | cross-built and run under qemu by `TestCrossBuildRuns` where zig and qemu are installed, under both backends: sum's, pipe's and sim's selftests and a panic's trace; not in CI |
-  | `freebsd/arm64`, `openbsd`, `netbsd`, `windows/arm64` | not yet | type-checks only (`deox check -target`) |
+  | `freebsd/arm64`, `freebsd/riscv64`, `openbsd`, `netbsd`, `windows/arm64` | not yet | type-checks only (`deox check -target`); `TestCrossObjects` compiles their objects where clang has the system's headers (`-sysroot`), which CI does not |
 
   A job that reports without failing the workflow has not yet been
   seen to pass; its line says what it is meant to show.

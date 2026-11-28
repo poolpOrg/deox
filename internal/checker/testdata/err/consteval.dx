@@ -1,6 +1,7 @@
 // A const whose value the compiler cannot compute: each error says why,
 // what to do, and the chain of calls that led there, innermost last
-// (docs/consteval.md, step 2).
+// (docs/consteval.md, steps 2 and 3).
+import "math"
 import "os"
 
 fn square(x: u32) -> u32 {
@@ -38,22 +39,40 @@ fn element(i: size) -> u8 {
     return xs[i]
 }
 
-const traps: u32 = overflow()  // ERROR "traps is not a constant: its evaluation traps: a multiplication overflows; a const that traps would stop the program at every start, so correct the computation" // ERROR "in square at testdata/err/consteval.dx:7:" // ERROR "in overflow at testdata/err/consteval.dx:11:"
+const traps: u32 = overflow()  // ERROR "traps is not a constant: its evaluation traps: a multiplication overflows; a const that traps would stop the program at every start, so correct the computation" // ERROR "in square at testdata/err/consteval.dx:8:" // ERROR "in overflow at testdata/err/consteval.dx:12:"
 
 @steps(1000)
 const slow: u64 = spin(1_000_000)  // ERROR "slow is not a constant: the evaluation took more than 1000 steps; write @steps(N) before the const with a larger N" // ERROR "in spin at testdata/err/consteval.dx:"
 
-const mutable: u32 = next()  // ERROR "mutable is not a constant: it reads counter, a package-level let mut, which may change while the program runs; declare mutable with let" // ERROR "in next at testdata/err/consteval.dx:25:"
+const mutable: u32 = next()  // ERROR "mutable is not a constant: it reads counter, a package-level let mut, which may change while the program runs; declare mutable with let" // ERROR "in next at testdata/err/consteval.dx:26:"
 
-const process: size = argc()  // ERROR "process is not a constant: it calls os.args, which asks the running program's system or process; declare process with let" // ERROR "in argc at testdata/err/consteval.dx:29:"
+const process: size = argc()  // ERROR "process is not a constant: it calls os.args, which asks the running program's system or process; declare process with let" // ERROR "in argc at testdata/err/consteval.dx:30:"
 
 const nested: u32 = deep(2000)  // ERROR "nested is not a constant: calls nest more than 1000 deep; compute less at build time, or declare nested with let"
 
-const outside: u8 = element(5)  // ERROR "outside is not a constant: its evaluation traps: an index out of bounds" // ERROR "in element at testdata/err/consteval.dx:38:"
+const outside: u8 = element(5)  // ERROR "outside is not a constant: its evaluation traps: an index out of bounds" // ERROR "in element at testdata/err/consteval.dx:39:"
 
 const via: u32 = traps + 1  // ERROR "via is not a constant: its evaluation traps: traps is not a constant: a multiplication overflows"
 
-const pi: f64 = 3.14159  // ERROR "pi is not a constant: a literal of type f64 is not evaluated at build time yet; declare pi with let"
+fn make_sine() -> [4]f64 {
+    let mut t = [4]f64{}
+    for i in 0..4 as size {
+        t[i] = math.sin(i as f64 * 0.5)
+    }
+    return t
+}
+
+fn to_byte(x: f64) -> u8 {
+    return x as u8
+}
+
+const sine: [4]f64 = make_sine()  // ERROR "sine is not a constant: math.sin is computed by the target's C library and never at build time, so that one call has one result on a target (SPEC §4.3); declare sine with let to compute it at start-up" // ERROR "in make_sine at testdata/err/consteval.dx:"
+
+const too_big: u8 = to_byte(255.5 + 1.0)  // ERROR "too_big is not a constant: its evaluation traps: a conversion to u8 does not fit" // ERROR "in to_byte at testdata/err/consteval.dx:"
+
+const nan_byte: u8 = to_byte(math.nan())  // ERROR "nan_byte is not a constant: its evaluation traps: a conversion to u8 does not fit"
+
+const half: f16 = 1.5 as f16 + to_byte(1.0) as f16  // ERROR "half is not a constant: the operator + on f16 is not evaluated at build time yet; declare half with let"
 
 // A let is evaluated too, but one that cannot be is computed at
 // start-up and is no error.

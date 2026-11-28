@@ -1,0 +1,15 @@
+import "net"
+import "time"
+
+// On a host the latency is the host's, and setting it changes nothing;
+// under the simulator (-sched) the same round trip takes the latency set.
+@test fn a_round_trip_runs_either_way() -> Result[(), Error] {
+    network().latency(2 * time.millisecond, 3 * time.millisecond)
+    let l = net.listen("127.0.0.1:0")?
+    let c = net.dial(l.addr())?
+    let srv = l.accept()?
+    c.write("ping")?
+    assert(srv.read(16)? == "ping", "the bytes written are read")
+    network().latency(0 as time.Duration, 0 as time.Duration)
+    return Ok
+}
