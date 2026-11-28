@@ -3431,6 +3431,7 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 	if callee.fn == nil && sig.Extern != "" && c.fn.unsafe == 0 {
 		c.errorf(e.At, "calling through a C function pointer needs an unsafe block (SPEC §9)")
 	}
+	taskSpawn := isTaskSpawn(callee.fn)
 	// Bind arguments to parameters.
 	params := sig.Params
 	bound := make([]ast.Expr, len(params))
@@ -3594,7 +3595,16 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 			}
 			c.escaping = p.Mode == ast.Own
 			opChg[i][0] = c.xlMark()
-			ops[i] = c.valueExpr(bound[i], argWant, "argument "+p.Name)
+			if isClosure && taskSpawn {
+				// The closure is a task's body: it captures as a spawned
+				// one does (spawn.go).
+				spawning := c.spawning
+				c.spawning, c.startingTask = true, true
+				ops[i] = c.valueExpr(bound[i], argWant, "argument "+p.Name)
+				c.spawning, c.startingTask = spawning, false
+			} else {
+				ops[i] = c.valueExpr(bound[i], argWant, "argument "+p.Name)
+			}
 			opChg[i][1] = c.xlMark()
 			c.escaping = true
 			if ops[i].mode == invalid {
@@ -3734,6 +3744,8 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 				c.consume(op, "pass "+p.Name+" by own")
 				if c.spawning && !types.IsShareable(op.typ) {
 					c.errorf(op.pos, "cannot pass a value of type %s to a spawned task; it is not shareable (SPEC §6.3)", op.typ)
+				} else if _, lit := unparenExpr(bound[i]).(*ast.FuncLit); taskSpawn && !lit && !types.IsShareable(op.typ) {
+					c.errorf(op.pos, "%s starts a task on %s, a function value of type %s that is not shareable: it may carry an environment that belongs to this task (SPEC §6.3). Pass the closure itself: %s(fn() { ... })", name, exprString(bound[i]), op.typ, exprString(e.Fun))
 				}
 				continue
 			}
@@ -4754,8 +4766,10 @@ func (c *Checker) chanExpr(e *ast.ChanExpr) *operand {
 func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 	escaping := c.escaping
 	spawning := c.spawning
+	startingTask := c.startingTask
 	c.escaping = true
 	c.spawning = false
+	c.startingTask = false
 	var wsig *types.Signature
 	if want != nil {
 		wsig, _ = types.Underlying(want).(*types.Signature)
@@ -4768,7 +4782,7 @@ func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 	scope := types.NewScope(c.fn.scope)
 	outer := c.fn
 	fs := newFuncState(outer, sig, scope, nil)
-	fs.runOnce = spawning
+	fs.runOnce = spawning && !startingTask
 	scope.Depth = fs.depth
 	c.fn = fs
 	for i, prm := range e.Params {
@@ -4840,7 +4854,7 @@ func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 		}
 	}
 	c.fn = outer
-	ci := &ClosureInfo{Sig: sig, Escapes: escaping, mutated: fs.mutated}
+	ci := &ClosureInfo{Sig: sig, Escapes: escaping, Task: spawning, mutated: fs.mutated}
 	for _, v := range fs.captureOrder {
 		ci.Captures = append(ci.Captures, v)
 	}

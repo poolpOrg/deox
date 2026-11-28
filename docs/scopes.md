@@ -1,7 +1,10 @@
 # Structured concurrency: a design sketch
 
-Status: a sketch, not a decision. Nothing of it is implemented. It is
-written to find out whether a task can be given a lexical lifetime in
+Status: a sketch, not a decision. Step 1 of "How it would be built"
+is done, and its *Done* paragraph says what was built and how it is
+tested; the rest is not implemented. The scope's spawn is spelled
+`s.start(f)`, since `spawn` is a keyword: read `s.spawn` below as
+that. The sketch was written to find out whether a task can be given a lexical lifetime in
 deoxlang, so that the tasks a function starts end before it returns,
 and what that buys: results without channels, errors that cancel,
 cancellation without a `ctx` argument, and tasks that borrow.
@@ -349,6 +352,53 @@ Each step stands alone, with its own test:
    `runtime/deox.c`. Test: `TestTaskScopes` in the checker, std/task's
    tests (first error wins, siblings end, results in order of take),
    and `examples/wordcount.dx` rewritten without its channel.
+
+   *Done.* `std/task` is written in deoxlang over `sync`: a `Scope[E]`
+   holds a wait group of its running children, an atomic cancellation
+   flag and a cell for the first error; `task.scope()` is
+   `Scope[Error]`, and `Scope[E].new()` takes any `E`. `s.start(f)` is
+   the spawn (`spawn` is a keyword, and a selector that may be one would
+   be new grammar, in the tree-sitter parser as well): `f` is a
+   `fn() -> Result[T, E]`, its result goes into the `Handle[T]`'s cell,
+   and its error, when its task is the one that sets the flag, into the
+   scope's. `wait` takes the scope apart with a pattern, so its
+   destructor does not run, waits on the group and returns the stored
+   error; the destructor sets the flag and waits. `take` panics on an
+   empty cell, the case step 2 makes a compile error.
+   Three things are not deoxlang. The checker treats a closure
+   passed to `Scope.start` as a spawned one (`isTaskSpawn` in
+   `spawn.go`): captures by move, each shareable, and a function value
+   with an environment is refused with the edit that fixes it. The
+   closure is a closure value, whose environment drops its captures,
+   so unlike a spawned one its body may not move a capture out: it
+   returns `path.copy()`, as wordcount does. The closure is marked
+   `Task`, and both backends' closure builders
+   (`genClosure`, `closureValue`) run the share walk over its captures,
+   as `emitThunk` does for a spawn. Two private builtins of std/task's:
+   `launch`, which hands the closure to `dx_spawn_scoped` in the
+   runtime, and `cell`, `sync.mutex` without its `shareable` bound.
+   And the runtime's task carries the flag (`dx_task.scope`, in
+   `deox.c` and in `deox_tasks.c` for WebAssembly), which
+   `task.cancelled()` reads; a scoped task holds a count on the flag
+   and on the wait group, and once its closure has returned it collects
+   its cycles, forgets the flag and drops the closure, and only then
+   leaves the group. So when `wait` returns nothing of a child refers
+   to what it handed over, and neither `T` nor `E` needs to be
+   shareable: the boxed `Error`, an interface, never is. No `dx_scope`
+   struct was needed yet; it comes with nesting and deadlines (step 4).
+   Tested by `TestTaskScopes` (`internal/checker/scopes_test.go`: the
+   boxed and typed scopes, `check()?` lifting into both, a named
+   function, a capture that moves, and a capture consumed in the body,
+   the borrow, the `ref mut` and the closure value refused, each
+   message whole); std/task's tests,
+   under both backends and the simulated scheduler (results taken in
+   reverse order of start, the first error winning over the siblings'
+   `Cancelled` and every sibling ended, `break`, `continue` and
+   `return` out of the block joining, a boxed error and a list crossing,
+   nothing cancelled outside a scope), clean under AddressSanitizer;
+   and `examples/wordcount.dx`,
+   whose tasks return each file's `Result` as their value and whose
+   report now comes in the order of its arguments.
 2. **The static checks:** `wait` on every path that falls off the
    block, `take` after `wait`, a `Scope` only in a `with`, the lift of
    `task.Error` into `E`. Touches `internal/checker/stmt.go`

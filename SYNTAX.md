@@ -817,6 +817,20 @@ select {
 `select` is not a loop: `break` and `continue` inside a case refer to the
 enclosing loop.
 
+A task scope (`import "task"`, SPEC §6.1) is a value bound by `with`
+whose tasks end at its brace. `s.start` is its spawn, since `spawn` is
+a keyword; each closure returns a `Result`, and its value comes back
+through the handle `start` returns:
+
+```
+with s = task.scope() {
+    let a = s.start(fn() { return fetch(u1) })
+    let b = s.start(fn() { return fetch(u2) })
+    s.wait()?                           // the first error, if any
+    use(a.take(), b.take())
+}                                       // left early: cancelled and joined
+```
+
 ## 12. Unsafe and foreign code
 
 ```
@@ -916,6 +930,7 @@ A concurrent word counter over files (`examples/wordcount.dx`).
 import "os"
 import "io"
 import "strings"
+import "task"
 
 enum CountError {
     Io(io.Error)
@@ -941,21 +956,23 @@ fn count_words(path: string) -> Result[size, CountError] {
 
 fn main() -> Result[(), Error] {
     let args = os.args()
-    let paths = args[1..]
-    let results = chan (string, Result[size, CountError])(paths.len())
-
-    for p in paths {
-        let path = p.copy()
-        let out = results.copy()
-        spawn fn() {
-            let n = count_words(path)
-            out <- (path, n)
+    let mut counts = List[task.Handle[(string, Result[size, CountError])]]()
+    with s = task.scope() {
+        for p in args[1..] {
+            let path = p.copy()
+            // A file that cannot be counted is a line of the report,
+            // not a failure of the scope: its Result is the task's value.
+            counts.push(s.start(fn() {
+                let n = count_words(path)
+                return Ok((path.copy(), n))
+            }))
         }
+        s.wait()?
     }
 
     let mut total: size = 0
-    for _ in 0..paths.len() {
-        let (path, r) = <-results or break
+    for h in counts.into_iter() {
+        let (path, r) = h.take()
         match r {
             Ok(n)  => { total += n; print(f"{path}: {n}") }
             Err(e) => print(f"{path}: {e}")

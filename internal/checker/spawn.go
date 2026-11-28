@@ -46,6 +46,14 @@ func (c *Checker) checkSpawnCall(s *ast.SpawnStmt, call *ast.CallExpr) {
 	}
 }
 
+// isTaskSpawn reports whether fn is std/task's Scope.start, whose
+// argument is the body of a task: a closure there captures by move and
+// what it captures must be shareable, as for spawn fn() { ... }
+// (docs/scopes.md).
+func isTaskSpawn(fn *types.Func) bool {
+	return fn != nil && fn.Pkg != nil && fn.Pkg.Path == "task" && fn.Recv != nil && fn.Recv.Obj.Name() == "Scope" && fn.Name() == "start"
+}
+
 // unparenExpr strips the parentheses around an expression.
 func unparenExpr(e ast.Expr) ast.Expr {
 	for {

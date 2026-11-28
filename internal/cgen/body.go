@@ -4544,6 +4544,10 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 		if c.src.owned && !c.v.Borrowed {
 			g.w("%s = 0;", c.src.live)
 		}
+		if fn := g.shareFn(c.t); fn != "" && ci.Task && !c.v.Borrowed {
+			// The body of a task of a scope: what it captures crosses.
+			g.w("%s(&%s->%s);", fn, e, c.name)
+		}
 	}
 	dropName := "NULL"
 	if ci.Escapes && len(caps) > 0 {

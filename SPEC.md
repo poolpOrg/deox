@@ -1910,6 +1910,35 @@ Consequences: a task can call C and block in it, recursion works, debuggers
 show an ordinary backtrace, and there are no coloured functions. Stackless
 state machines (Rust async) are explicitly rejected.
 
+**A task scope gives tasks a lexical lifetime** (std/task,
+docs/scopes.md). A `task.Scope[E]` is bound by `with`, and the tasks
+started through it are its children; `task.scope()` is a
+`Scope[Error]`. `s.start(f)`, the scope's spawn (`spawn` itself is a
+keyword), runs the closure `f`, a `fn() -> Result[T, E]`, as a task and
+returns a `task.Handle[T]`. The closure captures as a spawned one does:
+by move, each capture shareable, and a function value with an
+environment is refused; the captured values are marked shared when
+the closure is made. Unlike a spawned closure's, its body cannot move
+a capture out, since its environment drops what it captured: it
+returns a copy. `s.wait()` takes the scope by own, parks until
+every child has ended, and returns `Ok` or the first error a child
+returned; the first child to fail cancels its siblings, and the errors
+after it are dropped. `h.take()` takes the handle by own and returns the
+child's value; it panics when the child failed or has not ended, so it
+is called after `s.wait()?`. A block left without `wait`, by `?`,
+`return`, `break` or `continue`, runs the scope's destructor, which
+cancels the children, waits for them and drops what they returned.
+Cancellation is seen by asking: `task.check()` returns
+`Err(task.Error.Cancelled)` in a task of a cancelled scope and
+`task.cancelled()` says so as a bool, both false outside a scope; no
+parking operation observes it yet. A child's result and error need not
+be shareable: a child is taken off its scope's count only once it has
+returned, collected its cycles and dropped its closure, so when `wait`
+returns nothing of the child refers to what it handed over. Not built
+yet: the static checks on `wait` and `take`, cancellation at park
+points, deadlines and nesting, and borrowing from the enclosing frame
+(docs/scopes.md, steps 2 to 7).
+
 **`@noblock` is a checked promise that a function never parks.** A
 function declared `@noblock` (SYNTAX.md §16) may reach nothing that
 parks the task or waits for another thread: a send, a receive, a
@@ -2551,6 +2580,8 @@ for answers; a message that can be read two ways is refused, as is
 one to send that holds a line break, and a redirect to another origin
 goes without the request's credentials); `sync` (Mutex, AtomicInt, WaitGroup, and Once: a function run once
 however many tasks ask; AtomicInt is built on `atomic`);
+`task` (task scopes, §6.1: Scope bound by `with`, start, wait, a
+Handle's take, and check and cancelled for the task that asks);
 `atomic` (load, store, swap, compare_swap and fetch_add on an integer
 through a raw pointer, and fence, each with a memory order written at
 the call, §2.7) and `volatile` (read and write of a number through a
@@ -4451,8 +4482,8 @@ The process ends:
 
 When `main` returns, the process ends whatever the other tasks are
 doing: they are not waited for, and nothing of theirs is dropped. A
-program that must wait for its tasks waits for them, with a channel or
-a `sync.WaitGroup`.
+program that must wait for its tasks waits for them, in a task scope
+(§6.1), with a channel or with a `sync.WaitGroup`.
 
 Implementation status: in, except that an `E` other than `Error` prints
 `error` alone, without its `message()`.

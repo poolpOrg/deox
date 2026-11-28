@@ -495,7 +495,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 			g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.cType(rt.Args[0]))
 	case "net.Udp.close":
 		body = "if (self.fd >= 0) dx_rt_close(self.fd);\n\tif (self.stop) dx_chan_drop(self.stop);"
-	case "sync..mutex":
+	case "sync..mutex", "task..cell":
 		rt := g.cType(sig.Result)
 		body = fmt.Sprintf("%s_cell *c = malloc(sizeof *c); dx_hdr_init(&c->hdr); dx_mutex_init(&c->mu); c->val = p_v; return (%s){ c };", rt, rt)
 	case "sync.Mutex.lock":
@@ -514,6 +514,11 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "sync.AtomicInt.cell":
 		// The rest of AtomicInt is std/sync over std/atomic.
 		body = "return &self.p->v;"
+	case "task..launch":
+		// The closure moves into the task, which drops it when it ends.
+		body = "dx_spawn_scoped((dx_task_closure){ p_f.env, p_f.fn, p_f.drop }, p_running.p, p_cancel.p);"
+	case "task..cancelled":
+		body = "dx_atomic *a = dx_task_scope();\n\treturn a != NULL && __atomic_load_n(&a->v, __ATOMIC_SEQ_CST) != 0;"
 	case "sync..wait_group":
 		body = fmt.Sprintf("return (%s){ dx_wg_new() };", g.cType(sig.Result))
 	case "sync.WaitGroup.add":
