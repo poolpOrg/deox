@@ -435,7 +435,7 @@ func (s *Server) inlayHints(doc *document, r Range) any {
 // stands: a literal, a struct literal, a conversion.
 func spellsType(x ast.Expr) bool {
 	switch x := x.(type) {
-	case *ast.BasicLit, *ast.FString, *ast.StructLit:
+	case *ast.BasicLit, *ast.FString, *ast.CmdLit, *ast.StructLit:
 		return true
 	case *ast.ArrayLit:
 		return x.Type != nil
@@ -801,6 +801,14 @@ func qualifiers(toks []token.Token, used map[string]bool, depth int) {
 		switch {
 		case t.Kind == token.IDENT && i+1 < len(toks) && toks[i+1].Kind == token.PERIOD && !(i > 0 && toks[i-1].Kind == token.PERIOD):
 			used[t.Lit] = true
+		case t.Kind == token.CMDSTRING && depth < 8:
+			// A command literal is a use of os/process, and its
+			// interpolations are code.
+			used["process"] = true
+			for _, part := range fstringParts(t.Lit) {
+				inner, _ := lexer.All([]byte(part))
+				qualifiers(inner, used, depth+1)
+			}
 		case t.Kind == token.FSTRING && depth < 8:
 			for _, part := range fstringParts(t.Lit) {
 				inner, _ := lexer.All([]byte(part))

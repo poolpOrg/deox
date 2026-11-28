@@ -319,6 +319,15 @@ type ConstType struct {
 	Lit string
 }
 
+// UnitArgType is a unit written as a type argument, the m/s of
+// `Vec3[m/s]`: what a unit parameter `U: unit` takes. A unit that is a
+// name alone, `Vec3[m]`, is a NamedType, which the checker reads as a
+// unit where the parameter is one.
+type UnitArgType struct {
+	At   token.Pos
+	Unit UnitExpr
+}
+
 // NamedType is `Name`, `pkg.Name`, or `Name[Args]`; with Unit set it is
 // a built-in number with a unit, `f64[m/s]` (docs/units.md).
 type NamedType struct {
@@ -387,30 +396,32 @@ type PtrType struct {
 	Elem Type
 }
 
-func (t *NamedType) Pos() token.Pos { return t.At }
-func (t *ConstType) Pos() token.Pos { return t.At }
-func (t *ArrayType) Pos() token.Pos { return t.At }
-func (t *SliceType) Pos() token.Pos { return t.At }
-func (t *TupleType) Pos() token.Pos { return t.At }
-func (t *RefType) Pos() token.Pos   { return t.At }
-func (t *WeakType) Pos() token.Pos  { return t.At }
-func (t *ChanType) Pos() token.Pos  { return t.At }
-func (t *FuncType) Pos() token.Pos  { return t.At }
-func (t *PtrType) Pos() token.Pos   { return t.At }
+func (t *NamedType) Pos() token.Pos   { return t.At }
+func (t *ConstType) Pos() token.Pos   { return t.At }
+func (t *UnitArgType) Pos() token.Pos { return t.At }
+func (t *ArrayType) Pos() token.Pos   { return t.At }
+func (t *SliceType) Pos() token.Pos   { return t.At }
+func (t *TupleType) Pos() token.Pos   { return t.At }
+func (t *RefType) Pos() token.Pos     { return t.At }
+func (t *WeakType) Pos() token.Pos    { return t.At }
+func (t *ChanType) Pos() token.Pos    { return t.At }
+func (t *FuncType) Pos() token.Pos    { return t.At }
+func (t *PtrType) Pos() token.Pos     { return t.At }
 
-func (*NamedType) typeNode()  {}
-func (*ConstType) typeNode()  {}
-func (*BoundSet) typeNode()   {}
-func (*BoundParam) typeNode() {}
-func (*BorrowType) typeNode() {}
-func (*ArrayType) typeNode()  {}
-func (*SliceType) typeNode()  {}
-func (*TupleType) typeNode()  {}
-func (*RefType) typeNode()    {}
-func (*WeakType) typeNode()   {}
-func (*ChanType) typeNode()   {}
-func (*FuncType) typeNode()   {}
-func (*PtrType) typeNode()    {}
+func (*NamedType) typeNode()   {}
+func (*ConstType) typeNode()   {}
+func (*UnitArgType) typeNode() {}
+func (*BoundSet) typeNode()    {}
+func (*BoundParam) typeNode()  {}
+func (*BorrowType) typeNode()  {}
+func (*ArrayType) typeNode()   {}
+func (*SliceType) typeNode()   {}
+func (*TupleType) typeNode()   {}
+func (*RefType) typeNode()     {}
+func (*WeakType) typeNode()    {}
+func (*ChanType) typeNode()    {}
+func (*FuncType) typeNode()    {}
+func (*PtrType) typeNode()     {}
 
 // ---------------------------------------------------------------------------
 // Statements
@@ -716,6 +727,26 @@ type FString struct {
 	Parts []*FStringPart
 }
 
+// CmdPart is one segment of a command literal: Text as written, its
+// escapes, quotes and operators not yet read, or an interpolated X,
+// several arguments when Spread ({..xs}), with an optional format
+// Spec. Off is where it starts in the literal's text.
+type CmdPart struct {
+	Off    int
+	Text   string
+	X      Expr
+	Spread bool
+	Spec   string
+}
+
+// CmdLit is `cmd"..."`, a process.Pipeline (docs/commands.md). Raw is
+// the text between the quotes, as written.
+type CmdLit struct {
+	At    token.Pos
+	Raw   string
+	Parts []*CmdPart
+}
+
 // UnaryExpr is `op x`: - ! ~ & * <-.
 type UnaryExpr struct {
 	At token.Pos
@@ -850,7 +881,10 @@ type MatchExpr struct {
 	Mut bool // `match mut x`: the bindings are the payloads of x, changed in place
 	// Type is `match type f.type`: Subject is the handle f of a fields
 	// loop, and each arm's pattern a TypePat or _ (docs/reflection.md).
-	Type    bool
+	Type bool
+	// Param is `match type T`, Type set too: Subject names a type
+	// parameter of the function or its receiver (docs/tensors.md).
+	Param   bool
 	Subject Expr
 	Arms    []*MatchArm
 	End     token.Pos // the closing brace
@@ -918,6 +952,7 @@ type TypeExpr struct{ T Type }
 func (e *Ident) Pos() token.Pos        { return e.At }
 func (e *BasicLit) Pos() token.Pos     { return e.At }
 func (e *FString) Pos() token.Pos      { return e.At }
+func (e *CmdLit) Pos() token.Pos       { return e.At }
 func (e *UnaryExpr) Pos() token.Pos    { return e.At }
 func (e *BinaryExpr) Pos() token.Pos   { return e.At }
 func (e *RangeExpr) Pos() token.Pos    { return e.At }
@@ -941,6 +976,7 @@ func (e *TypeExpr) Pos() token.Pos     { return e.T.Pos() }
 func (*Ident) exprNode()        {}
 func (*BasicLit) exprNode()     {}
 func (*FString) exprNode()      {}
+func (*CmdLit) exprNode()       {}
 func (*UnaryExpr) exprNode()    {}
 func (*BinaryExpr) exprNode()   {}
 func (*RangeExpr) exprNode()    {}

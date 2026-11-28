@@ -1,0 +1,25 @@
+import "strings"
+
+fn show(text: string, width: size) -> string { return strings.join(wrap(text, width), "|") }
+
+@test fn fills() {
+    let t = "the quick brown fox jumps over the lazy dog"
+    assert(show(t, 10) == "the quick|brown fox|jumps over|the lazy|dog", show(t, 10))
+    assert(show(t, 100) == t, "one line")
+    assert(show("  a   b  ", 3) == "a b", show("  a   b  ", 3))
+}
+
+@test fn long_words() {
+    assert(show("a extraordinary b", 5) == "a|extraordinary|b", show("a extraordinary b", 5))
+    assert(show("abc", 1) == "abc", "alone")
+}
+
+@test fn runes() {
+    let got = show("héé ààà ü", 7)
+    assert(got == "héé ààà|ü", got)
+}
+
+@test fn no_words() {
+    assert(wrap("", 10).len() == 0, "empty")
+    assert(wrap(" \n\t ", 10).len() == 0, "blank")
+}

@@ -1,12 +1,11 @@
 # Business days: a design sketch
 
-Status: a sketch, not a decision. Steps 1 and 2 of "How it would be
-built" are done, and their *Done* paragraphs say what was built and
-how it is tested; the rest is not. It is written to find out what a program
-that settles trades, accrues interest or counts days to a deadline
+Status: done. Every step of "How it would be built" has shipped, and
+its *Done* paragraph says what was built and how it is tested. It was
+written to find out what a program that settles trades, accrues interest or counts days to a deadline
 needs from std/time, what belongs in std and what does not, and how
 holiday calendars can be data a program loads rather than tables the
-toolchain carries.
+toolchain carries. The open questions at the end are still open.
 
 ## Why
 
@@ -300,12 +299,64 @@ Each step stands alone, with its own test:
    from NumPy's `busday_offset` and `busday_count`
    (`scripts/busday_vectors.py`, checked in with its output, as
    `scripts/decimal_vectors.py` is), so the test needs no Python.
+
+   *Done.* std/time/business/business.dx has `Roll`, `adjust`,
+   `add_business_days` and `business_days_between` as above, with
+   three things settled. Every question checks its day, so
+   `adjust(d, Unadjusted)` is `OutOfRange` past the data too; the
+   modified rolls look no further than the month, so a month that
+   ends where the data does still rolls back inside it. A calendar
+   whose weekend is every day of the week has no business day, and
+   arithmetic on it is `Invalid` rather than a walk without end.
+   `business_days_between(a, b)` with `b` before `a` is NumPy's: minus
+   the business days after `b` up to `a`, `a` counted and `b` not, so
+   it is not minus `business_days_between(b, a)`. A calendar keeps,
+   beside its holidays, how many of them fall on a weekday, so a count
+   is whole weeks, at most six days and two binary searches;
+   `add_business_days` jumps by whole weeks with that count and walks
+   the last few days. Tested by std/time/business/business_test.dx:
+   each roll on a business day, over Easter, at both ends of a month
+   and over Christmas; a month that ends with the data; `OutOfRange`
+   and `Invalid` of each function; T+2 from a Saturday and over
+   Easter; and `add_business_days` and `business_days_between` against
+   a day-by-day walk from every day of 2025 to 2028 with `n` from -30
+   to 30, under a weekend of Saturday and Sunday and one of five days.
+   And by std/time/business/vectors_test.dx, 2,400 cases over TARGET
+   and a calendar of drawn holidays with a Friday and Saturday
+   weekend, answered by NumPy's `busday_offset` and `busday_count` and
+   written by scripts/busday_vectors.py.
 4. **Day counts** in std/time/daycount: `Convention`, `Fraction` with
    `to_f64` and `of`, and `act_act_icma`. Test: the worked examples of
    ISDA's 2006 definitions and of its "EMU and market conventions"
    note for every convention, the 31st and February ends of 30/360's
    three forms, ACT/ACT ISDA across one and several year ends, and
    `of` against `Decimal.div` at the same scale and rounding.
+
+   *Done.* std/time/daycount/daycount.dx has `Convention` with `name`,
+   `fraction` and `fraction_to`, `act_act_icma`, and `Fraction` with
+   `to_f64`, `of`, `numerator`, `denominator`, `add`, `format` and
+   `ratio(num, den)` to make one. Settled on the way: `fraction` is a
+   `Result`, so that `ThirtyE360ISDA.fraction` is the error
+   `NeedsMaturity` rather than a guess, and `fraction_to` is a plain
+   `Fraction`, the maturity ignored by every other convention. A
+   variant is named with its enum where nothing is wanted, so the
+   call is `daycount.Convention.Act360.fraction(start, end)?`. A
+   fraction is kept in lowest terms with its denominator positive,
+   and from a later day to an earlier one it is minus the fraction the
+   other way. ACT/ACT ISDA is `(366 a + 365 b) / (365 * 366)` with `a`
+   the days in common years and `b` those in leap years.
+   `act_act_icma` takes one
+   coupon period and refuses days outside it; a long stub is the sum,
+   by `add`, of a call for each notional period. Tested by
+   std/time/daycount/daycount_test.dx: the five ACT/ACT examples of
+   the EMU note under ISDA and four under ICMA to their eleven
+   decimals, its long first period as two periods added; ACT/ACT ISDA
+   across one and several year ends and backwards; nine pairs of days
+   at the 30th, the 31st and the end of February under all three
+   30/360 forms, and 30E/360 (ISDA) at and off the maturity; every
+   error by its message; and `of` against `Decimal.div` over two
+   hundred amounts in three roundings, with the result off by two
+   dollars when the fraction is rounded first.
 5. **Rules for building data**: `business.easter(year)` (the Gregorian
    computus), `nth_weekday(year, month, weekday, n)`,
    `last_weekday(year, month, weekday)` and `observed(d, rule)` for a
@@ -313,6 +364,24 @@ Each step stands alone, with its own test:
    writes TARGET's file for a range of years from its six rules. Test:
    `easter` against a published table of 1900 to 2100, and the example's
    output in `TestPrograms`.
+
+   *Done.* std/time/business/business.dx has `easter(year)`,
+   `nth_weekday`, `last_weekday`, and `observed(d, rule)` with
+   `Observance`: `NextMonday`, `NearestWeekday` and `SundayToMonday`,
+   the British, American and Japanese rules. `easter` panics before
+   1583, the first year of the Gregorian calendar; `nth_weekday` and
+   `last_weekday` are `None` for a month, a weekday or an `n` out of
+   range, and for a fifth weekday the month does not have. `observed`
+   moves one holiday; two that land on one day, a Christmas and a
+   Boxing Day on a weekend, are the program's to part, and its doc
+   comment shows how. examples/target.dx prints TARGET's file for a
+   range of years from its six days and reads it back with `parse`
+   before printing it. Tested by std/time/business/business_test.dx:
+   `easter` against the US Census Bureau's table of Easter from 1600
+   to 2099 (std/time/business/easter_test.dx, which has no 2100), the
+   nth and last weekday of every month of four years against each
+   other, and each observance on a Saturday, a Sunday and a Monday;
+   and by the example's output for 2026 and 2027 in `TestPrograms`.
 
 ## Open questions
 

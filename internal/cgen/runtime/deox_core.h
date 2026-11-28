@@ -1351,4 +1351,18 @@ static inline unsigned __int128 dx_ct_lt_u128(unsigned __int128 a, unsigned __in
 	return ((~a & b) | ((~a | b) & (a - b))) >> 127;
 }
 
+#if defined(__wasm__)
+/* std/js's table of the page's values (docs/js.md): a js.Value is a
+ * slot of the host's, released when it is dropped, taken a second time
+ * when it is copied; live is how many are held. */
+__attribute__((import_module("deox_js"), import_name("release"))) void dx_js_release(int32_t slot);
+__attribute__((import_module("deox_js"), import_name("dup"))) int32_t dx_js_dup(int32_t slot);
+__attribute__((import_module("deox_js"), import_name("live"))) int32_t dx_js_live(void);
+/* A js.Promise is a number the host settles as a fetch's: forget lets
+ * one go, and dx_rt_js_wait parks the task until it has settled, or is
+ * ENOTSUP outside a page; only the runtime with tasks defines it. */
+__attribute__((import_module("deox_js"), import_name("forget"))) void dx_js_forget(int32_t id);
+int dx_rt_js_wait(int32_t id);
+#endif
+
 #endif /* DX_CORE_H */

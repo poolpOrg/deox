@@ -124,8 +124,9 @@ jobs:
       # the debugger tests; valgrind; musl-tools for the linux-musl
       # target; the arm64 and riscv64 cross C libraries, lld and
       # qemu-user-static to build for linux/arm64 and linux/riscv64 and
-      # run them; qemu-system-x86 and
-      # qemu-system-arm to boot TestBoot's kernels; file(1) to look at
+      # run them; qemu-system-x86, qemu-system-arm and
+      # qemu-system-misc with opensbi, riscv64's, to boot TestBoot's
+      # kernels; file(1) to look at
       # what was built; the Vulkan loader, Mesa's lavapipe and
       # SPIRV-Tools for TestVulkan. What is built for Windows is the
       # windows-cross job's.
@@ -136,7 +137,7 @@ jobs:
             gcc clang lld gdb lldb valgrind musl-tools
             gcc-aarch64-linux-gnu libc6-dev-arm64-cross libgcc-13-dev-arm64-cross
             gcc-riscv64-linux-gnu libc6-dev-riscv64-cross libgcc-13-dev-riscv64-cross
-            qemu-user-static qemu-system-x86 qemu-system-arm file libssl-dev
+            qemu-user-static qemu-system-x86 qemu-system-arm qemu-system-misc opensbi file libssl-dev
             clang-20 lld-20 libclang-rt-20-dev-wasm32
             libvulkan-dev mesa-vulkan-drivers spirv-tools
       # The wasi/wasm32 tests: wasmtime runs the modules; the wasi-sdk
@@ -145,8 +146,8 @@ jobs:
       # wasm ($DEOX_WASM_CLANG) while clang 18 stays the LLVM backend's;
       # binaryen's wasm-opt and wasm-merge build a module with tasks
       # (Ubuntu's has no wasm-merge that takes them). Each release is
-      # pinned and checked against its digest. node with JavaScript
-      # Promise Integration runs TestWeb.
+      # pinned and checked against its digest. node runs TestWeb,
+      # with and without JavaScript Promise Integration.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '26'
@@ -184,7 +185,7 @@ jobs:
           ls -l "$want"
       - name: What is installed
         run: |
-          for tool in cc gcc clang ld.lld wasm-ld gdb lldb valgrind musl-gcc qemu-aarch64-static qemu-riscv64-static qemu-system-x86_64 qemu-system-aarch64 aarch64-linux-gnu-gcc riscv64-linux-gnu-gcc file wasmtime wasm-opt wasm-merge node; do
+          for tool in cc gcc clang ld.lld wasm-ld gdb lldb valgrind musl-gcc qemu-aarch64-static qemu-riscv64-static qemu-system-x86_64 qemu-system-aarch64 qemu-system-riscv64 aarch64-linux-gnu-gcc riscv64-linux-gnu-gcc file wasmtime wasm-opt wasm-merge node; do
             command -v "$tool"
           done
           clang --version
@@ -308,6 +309,45 @@ jobs:
           path: test-*.log
           retention-days: 7
 
+  sdl:
+    name: SDL3 (the main thread, the game)
+    if: ${{ github.ref_name == 'ci' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/go
+        with:
+          name: sdl
+      - uses: ./.github/actions/apt
+        with:
+          name: sdl
+          packages: gcc clang cmake
+      # Ubuntu 24.04 has no SDL3: a pinned release is built, and kept
+      # until the script that builds it changes.
+      - name: Restore SDL3
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/sdl3
+          key: sdl3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci-sdl3.sh') }}
+      - name: Build SDL3
+        run: |
+          scripts/ci-sdl3.sh "$RUNNER_TEMP/sdl3"
+          {
+            echo "CPATH=$RUNNER_TEMP/sdl3/include"
+            echo "LIBRARY_PATH=$RUNNER_TEMP/sdl3/lib"
+            echo "LD_LIBRARY_PATH=$RUNNER_TEMP/sdl3/lib"
+          } >> "$GITHUB_ENV"
+      - run: scripts/test.sh ci-job sdl
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-sdl-log
+          path: test-*.log
+          retention-days: 7
+
   macos:
     name: macOS (build, check, std tests, selftests)
     # Billed at a multiple of a Linux minute: runs for a push to the
@@ -370,12 +410,21 @@ jobs:
       - name: The examples' selftests
         if: ${{ !cancelled() }}
         run: scripts/selftests.sh ./deox 2>&1 | tee selftests-macos.log
+      - name: SDL3's main thread and the game, in Cocoa windows
+        # Homebrew's SDL3, which the tests find under its prefix. Here
+        # the window is a real Cocoa one, which AppKit takes on the
+        # first thread only (docs/games.md).
+        if: ${{ !cancelled() }}
+        run: |
+          brew install sdl3
+          scripts/test.sh ci-job sdl
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-macos-log
           path: |
             test-macos.log
+            test-sdl.log
             selftests-macos.log
           retention-days: 7
 
@@ -642,7 +691,7 @@ jobs:
   all:
     name: all checks
     if: ${{ always() }}
-    needs: [lint, fast, driver, backends, macos, windows-cross, windows, linux-arm64]
+    needs: [lint, fast, driver, backends, sdl, macos, windows-cross, windows, linux-arm64]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

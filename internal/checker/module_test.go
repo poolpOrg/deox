@@ -166,3 +166,221 @@ func TestPrivateMethods(t *testing.T) {
 		}
 	}
 }
+
+// grantTree writes a module app that imports two packages of a
+// dependency lib, one of which calls a package of util that dials, and
+// a package of its own that reads a file; app's manifest ends with
+// allow.
+func grantTree(t *testing.T, allow string) string {
+	t.Helper()
+	root := t.TempDir()
+	files := map[string]string{
+		"util/deox.mod":        "module example.com/util\n",
+		"util/http/http.dx":    "import \"net\"\n\npub fn get(addr: string) -> bool {\n    return match net.dial(addr) {\n        Ok(_) => true\n        Err(_) => false\n    }\n}\n",
+		"lib/deox.mod":         "module example.com/lib\nrequire example.com/util ../util\n",
+		"lib/remote/remote.dx": "import \"example.com/util/http\"\n\npub fn fetch(addr: string) -> bool {\n    return http.get(addr)\n}\n",
+		"lib/store/store.dx":   "import \"os\"\n\npub fn save(path: string) -> bool {\n    return match os.write_file(path, \"x\") {\n        Ok(_) => true\n        Err(_) => false\n    }\n}\n",
+		"app/deox.mod":         "module example.com/app\nrequire example.com/lib ../lib\n" + allow,
+		"app/tools/tools.dx":   "import \"os\"\n\npub fn read(path: string) -> string {\n    return match os.read_file(path) {\n        Ok(s) => s\n        Err(_) => \"\"\n    }\n}\n",
+		"app/main.dx":          "import \"example.com/lib/remote\"\nimport \"example.com/lib/store\"\nimport \"example.com/app/tools\"\n\nfn main() {\n    print(f\"{remote.fetch(\"localhost:80\")} {store.save(\"out\")} {tools.read(\"in\")}\")\n}\n",
+	}
+	for name, src := range files {
+		p := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return filepath.Join(root, "app")
+}
+
+// TestGrants checks the allow lines of deox.mod (docs/capabilities.md):
+// a dependency over its grant is refused with the chain to the root and
+// the line to write, one that no line names is granted nothing, a
+// longer prefix narrows a line for one package, a line confines a
+// package of the root module, and a manifest with no line checks
+// nothing.
+func TestGrants(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name  string
+		allow string
+		want  [][]string // the lines of each error, in order
+	}{
+		{name: "no line"},
+		{name: "over the grant", allow: "allow example.com/lib fs\n", want: [][]string{
+			{
+				"lib/remote/remote.dx:4:20: example.com/lib/remote reaches the network, and deox.mod allows it fs only (line 3)",
+				"    remote.fetch calls http.get (../lib/remote/remote.dx:4:20)",
+				"    http.get calls net.dial (../util/http/http.dx:4:26)",
+				"  if example.com/lib may use the network, change line 3 of deox.mod to",
+				"    allow example.com/lib fs net",
+				"  else use a version of example.com/lib that does not, or remove the import",
+			},
+			{
+				"util/http/http.dx:4:26: example.com/util/http reaches the network, and deox.mod allows it nothing: no allow line names it",
+				"    http.get calls net.dial (../util/http/http.dx:4:26)",
+				"  if example.com/util may use the network, add to deox.mod",
+				"    allow example.com/util net",
+			},
+		}},
+		{name: "a narrower line", allow: "allow example.com/lib net\nallow example.com/lib/store none\nallow example.com/util net\n", want: [][]string{
+			{
+				"lib/store/store.dx:4:31: example.com/lib/store reaches the file system, and deox.mod allows it nothing (line 4)",
+				"    store.save calls os.write_file (../lib/store/store.dx:4:31)",
+				"  if example.com/lib/store may use the file system, change line 4 of deox.mod to",
+				"    allow example.com/lib/store fs",
+			},
+		}},
+		{name: "every grant", allow: "allow example.com/lib fs net\nallow example.com/util net\n"},
+		{name: "a root package", allow: "allow example.com/lib fs net\nallow example.com/util net\nallow example.com/app/tools none\n", want: [][]string{
+			{
+				"app/tools/tools.dx:4:30: example.com/app/tools reaches the file system, and deox.mod allows it nothing (line 5)",
+				"    tools.read calls os.read_file (tools/tools.dx:4:30)",
+				"  if example.com/app/tools may use the file system, change line 5 of deox.mod to",
+				"    allow example.com/app/tools fs",
+				"  else remove the use",
+			},
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			dir := grantTree(t, c.allow)
+			root := filepath.Dir(dir)
+			_, errs := CheckDir(Config{StdRoot: stdRoot}, dir)
+			if len(errs) != len(c.want) {
+				t.Fatalf("%d errors, want %d: %v", len(errs), len(c.want), errs)
+			}
+			for i, e := range errs {
+				got := e.Error()
+				if rel, err := filepath.Rel(root, e.File); err == nil {
+					got = filepath.ToSlash(rel) + got[len(e.File):]
+				}
+				for _, line := range c.want[i] {
+					if !strings.Contains(got, line) {
+						t.Errorf("error %d has no %q:\n%s", i, line, got)
+					}
+				}
+			}
+			if _, errs := CheckDir(Config{StdRoot: stdRoot, IgnoreGrants: true}, dir); len(errs) != 0 {
+				t.Errorf("IgnoreGrants: %v", errs)
+			}
+		})
+	}
+}
+
+// TestAllowLines checks how the manifest's allow lines are read, and
+// refused when malformed.
+func TestAllowLines(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		lines string
+		want  string
+	}{
+		{"allow example.com/lib fs net\nallow example.com/x/ none\n", ""},
+		{"allow example.com/lib\n", "allow takes an import prefix and the capabilities it grants: fs, net, process, ffi, unsafe, or none"},
+		{"allow example.com/lib disk\n", `unknown capability "disk"; allow takes fs, net, process, ffi, unsafe, or none`},
+		{"allow example.com/lib fs none\n", "none grants nothing and stands alone"},
+		{"allow example.com/lib fs fs\n", "fs is listed twice"},
+		{"allow example.com/lib fs\nallow example.com/lib net\n", "deox.mod:3: example.com/lib is allowed twice, here and on line 2"},
+	} {
+		dir := t.TempDir()
+		path := filepath.Join(dir, ManifestName)
+		if err := os.WriteFile(path, []byte("module example.com/app\n"+c.lines), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		m, err := ParseManifest(path)
+		if c.want == "" {
+			if err != nil {
+				t.Errorf("%q: %v", c.lines, err)
+			} else if len(m.Allow) != 2 || m.Allow[0].Set != CapFS|CapNet || m.Allow[1].Prefix != "example.com/x" || m.Allow[1].Set != 0 || m.Allow[1].Line != 3 {
+				t.Errorf("%q: read as %+v %+v", c.lines, m.Allow[0], m.Allow[1])
+			}
+			continue
+		}
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%q: %v, want %q", c.lines, err, c.want)
+		}
+	}
+}
+
+// TestTrustBoundary checks that a grant of ffi or unsafe is a trust
+// boundary (docs/capabilities.md, step 5): a safe wrapper over C granted
+// ffi unsafe is used by a package granted nothing; granted ffi unsafe fs
+// it charges its callers fs, with the line in the chain; and what a
+// line does not grant of the two is still charged to them.
+func TestTrustBoundary(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name  string
+		allow string
+		want  [][]string
+	}{
+		{name: "ffi unsafe", allow: "allow example.com/wrap ffi unsafe\nallow example.com/user none\n"},
+		{name: "ffi unsafe fs", allow: "allow example.com/wrap ffi unsafe fs\nallow example.com/user none\n", want: [][]string{
+			{
+				"user/user.dx:4:21: example.com/user reaches the file system, and deox.mod allows it nothing (line 4)",
+				"    user.count calls wrap.clen (../user/user.dx:4:21)",
+				"    wrap.clen uses ffi unsafe, and line 3 of deox.mod trusts example.com/wrap with fs ffi unsafe",
+				"    allow example.com/user fs",
+			},
+		}},
+		{name: "ffi alone", allow: "allow example.com/wrap ffi\nallow example.com/user none\n", want: [][]string{
+			{
+				"user/user.dx:4:21: example.com/user reaches unsafe code, and deox.mod allows it nothing (line 4)",
+				"    user.count calls wrap.clen (../user/user.dx:4:21)",
+				"    wrap.clen has an unsafe block (../wrap/wrap.dx:6:5)",
+			},
+			{
+				"wrap/wrap.dx:6:5: example.com/wrap reaches unsafe code, and deox.mod allows it ffi only (line 3)",
+			},
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			files := map[string]string{
+				"wrap/deox.mod": "module example.com/wrap\n",
+				"wrap/wrap.dx":  "import \"ffi\"\n\nextern \"c\" fn strlen(s: *ffi.c_char) -> ffi.c_size_t\n\npub fn clen(s: string) -> size {\n    unsafe {\n        let cs = ffi.to_cstring(s)\n        return strlen(cs.ptr()) as size\n    }\n}\n",
+				"user/deox.mod": "module example.com/user\nrequire example.com/wrap ../wrap\n",
+				"user/user.dx":  "import \"example.com/wrap\"\n\npub fn count(s: string) -> size {\n    return wrap.clen(s) + 1\n}\n",
+				"app/deox.mod":  "module example.com/app\nrequire example.com/user ../user\n" + c.allow,
+				"app/main.dx":   "import \"example.com/user\"\n\nfn main() {\n    print(f\"{user.count(\"abc\")}\")\n}\n",
+			}
+			for name, src := range files {
+				p := filepath.Join(root, filepath.FromSlash(name))
+				if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(p, []byte(src), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			info, errs := CheckDir(Config{StdRoot: stdRoot}, filepath.Join(root, "app"))
+			if len(errs) != len(c.want) {
+				t.Fatalf("%d errors, want %d: %v", len(errs), len(c.want), errs)
+			}
+			for i, e := range errs {
+				got := e.Error()
+				if rel, err := filepath.Rel(root, e.File); err == nil {
+					got = filepath.ToSlash(rel) + got[len(e.File):]
+				}
+				for _, line := range c.want[i] {
+					if !strings.Contains(got, line) {
+						t.Errorf("error %d has no %q:\n%s", i, line, got)
+					}
+				}
+			}
+			if len(errs) == 0 {
+				// The root, unchecked, is charged no more than the user.
+				for p, pc := range info.Caps.Packages {
+					if p.Path == "example.com/app" && pc.Set&(CapFFI|CapUnsafe) != 0 {
+						t.Errorf("the root is charged %s", pc.Set)
+					}
+				}
+			}
+		})
+	}
+}

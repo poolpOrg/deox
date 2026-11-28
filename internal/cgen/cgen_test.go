@@ -331,6 +331,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: "true true 484675 1985228803 true false\n1099511627775 18014398509477888 true\nfalse 2 7079658614226421240 9 -8 137\ntrue false\n13551331278757830149 -1 true\n-8 0\n7 15 127\n-1 7 247\n633825300114114700748351602688 -67108864 true\n67108863 633825300114114700748351602687 201326591\n4660 true\n5 true 2\nroot true true 9223372036854775809\n",
 		},
 		{
+			file:    "wire.dx",
+			wantOut: "65 65\nabfeff010203048877665544332211ffffffffffffffff901f0000c03f000000000000d0bfed090001fe0001000302ffffff020380020103040500000607000008\ntrue -2 -1 8080 1.5 -0.25 493 127 -128 8\ntrue true true true\n3 0 255 255 7\n",
+		},
+		{
 			file:    "units.dx",
 			wantOut: "true true 4358.42\n1 2 4\n450.163 451.163 103\n102.5 2.5 10\n2 3 true false\n21 3 21 -7 3\n",
 		},
@@ -341,6 +345,10 @@ func TestPrograms(t *testing.T) {
 		{
 			file:    "unitparams.dx",
 			wantOut: "3 1 3\n5 9 3 1.41421\n3 1.41421 0 3 3\n",
+		},
+		{
+			file:    "unittypes.dx",
+			wantOut: "3.5 1 4 5 26.5\n1.75 8 0\ndt 1\n",
 		},
 		{
 			file:      "rescale.dx",
@@ -687,6 +695,12 @@ func TestPrograms(t *testing.T) {
 			file:    "errors.dx",
 			dir:     "../../examples",
 			wantOut: "  good: done\ngood: example.org:8080, 5 retries\n  defaults: done\ndefaults: localhost:80, 3 retries\n  bad port: giving up\n  bad port: done\nbad port: error: loading bad port: 80a is not a number\n  big port: giving up\n  big port: done\nbig port: error: loading big port: 99999 is above 65535\n  no port: giving up\n  no port: done\nno port: error: loading no port: port is required\n  typo: giving up\n  typo: done\ntypo: error: loading typo: unknown key prot\n  junk: giving up\n  junk: done\njunk: error: loading junk: line 2: expected key=value\nport= => a number: no digits\nhost=h / port=1 => ok, port 1\n= => unknown key \"\"\nhost => syntax on line 1\nanswer 42\nsum before the bad cell: 10\n  last: done\nlast: ::1:22, 3 retries\n",
+		},
+		{
+			file:    "target.dx",
+			dir:     "../../examples",
+			args:    []string{"2026", "2027"},
+			wantOut: "# TARGET, the euro's settlement calendar, written by examples/target.dx\ncalendar TARGET\nweekend sat sun\ncovers 2026-01-01 2027-12-31\n2026-01-01 New Year's Day\n2026-04-03 Good Friday\n2026-04-06 Easter Monday\n2026-05-01 Labour Day\n2026-12-25 Christmas Day\n2026-12-26 Christmas Holiday\n2027-01-01 New Year's Day\n2027-03-26 Good Friday\n2027-03-29 Easter Monday\n2027-05-01 Labour Day\n2027-12-25 Christmas Day\n2027-12-26 Christmas Holiday\n# 12 holidays from 2026-01-01 to 2027-12-31\n",
 		},
 		{
 			file:    "shapes.dx",
@@ -1211,6 +1225,14 @@ func TestPrograms(t *testing.T) {
 			wantOut: "21 2 43\n0 0 0 0\n3 3\n6 15\n45\n<-3><-3><0.25><4.5><300K>\n",
 		},
 		{
+			file:    "tensorkernels.dx",
+			wantOut: tensorKernelsWant,
+		},
+		{
+			file:    "matchtypeparam.dx",
+			wantOut: "f32 1.5\na signed integer, 7\na signed integer, -2\nanother number, 3.25\nanother number, 9\n1.5 2.5 20 14\n8 0 0\ni64 pair summing to 42\nsome pair\n",
+		},
+		{
 			file:      "tensorshape.dx",
 			wantOut:   "[2, 2] 7.5\n[[  3   3]\n [7.5 7.5]]\n",
 			wantExit:  -1,
@@ -1281,6 +1303,10 @@ func TestPrograms(t *testing.T) {
 			wantOut:   "1000\n",
 			wantExit:  -1,
 			wantPanic: "stack overflow",
+		},
+		{
+			file:    "floatstructs.dx",
+			wantOut: "conj 1.5 2.25\nabs 5 imag 0.5\nswapped twice 1 2\ndim 0.25 0.5 0.125 1\nmix 1.5 2.5 3.5 -3.5\n",
 		},
 		{
 			file:    "ffi.dx",
@@ -1605,11 +1631,14 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/bitstrap.dx", args: []string{"above"}, must: true},
 		{file: "../checker/testdata/ok/bitstrap.dx", args: []string{"below"}, must: true},
 		{file: "../checker/testdata/ok/bitstrap.dx", args: []string{"literal"}, must: true},
+		{file: "../checker/testdata/ok/wire.dx", must: true},
 		{file: "../checker/testdata/ok/units.dx", must: true},
 		{file: "../checker/testdata/ok/rescale.dx", must: true},
 		{file: "../checker/testdata/ok/rescale.dx", args: []string{"overflow"}, must: true},
 		{file: "../checker/testdata/ok/unitparams.dx", must: true},
+		{file: "../checker/testdata/ok/unittypes.dx", must: true},
 		{file: "../checker/testdata/ok/simd.dx", must: true},
+		{file: "testdata/inlineasm.dx", must: true},
 		{file: "../checker/testdata/ok/half.dx", must: true},
 		{file: "../checker/testdata/ok/floatbits.dx", must: true},
 		{file: "../checker/testdata/ok/evalorder2.dx", must: true},
@@ -1664,6 +1693,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/cycles.dx", must: true},
 		{file: "../checker/testdata/ok/refmatch.dx", must: true},
 		{file: "../checker/testdata/ok/cbwait.dx", must: true},
+		{file: "../checker/testdata/ok/floatstructs.dx", must: true},
 		{file: "../checker/testdata/ok/panics.dx", must: true},
 		{file: "../checker/testdata/ok/panicdefer.dx", must: true},
 		{file: "../checker/testdata/ok/errdefer.dx", must: true},
@@ -1769,6 +1799,8 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/unrollnest.dx", must: true},
 		{file: "../checker/testdata/ok/constparam.dx", must: true},
 		{file: "../checker/testdata/ok/numericparam.dx", must: true},
+		{file: "../checker/testdata/ok/matchtypeparam.dx", must: true},
+		{file: "../checker/testdata/ok/tensorkernels.dx", must: true},
 		{file: "../checker/testdata/ok/boolint.dx", must: true},
 		{file: "../checker/testdata/ok/typename.dx", must: true},
 		{file: "../checker/testdata/ok/wide128.dx", must: true},

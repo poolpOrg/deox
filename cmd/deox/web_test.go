@@ -29,13 +29,19 @@ const r = await run(readFileSync(wasm), {
 process.exitCode = r.code;
 `
 
+// hideJSPI makes node a browser without JavaScript Promise Integration,
+// as far as a host imported after it can tell.
+const hideJSPI = "delete WebAssembly.Suspending;\ndelete WebAssembly.promising;\n"
+
+// nodeRunnerHidden is nodeRunner in a browser without JSPI.
+var nodeRunnerHidden = hideJSPI + strings.Replace(nodeRunner,
+	`import { run } from "./deox_host.js";`, `const { run } = await import("./deox_host.js");`, 1)
+
 // nodeRunnerNoJSPI runs a module as nodeRunner does, in a page without
 // JavaScript Promise Integration as far as the host can tell, and
 // counts the ticks of a page timer while it runs: none means the
 // module held the page.
-const nodeRunnerNoJSPI = `delete WebAssembly.Suspending;
-delete WebAssembly.promising;
-const { run } = await import("./deox_host.js");
+var nodeRunnerNoJSPI = hideJSPI + `const { run } = await import("./deox_host.js");
 import { readFileSync } from "node:fs";
 const [wasm, ...args] = process.argv.slice(2);
 let ticks = 0;
@@ -81,6 +87,21 @@ func TestWeb(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(out, "nojspi.mjs"), []byte(nodeRunnerNoJSPI), 0o644); err != nil {
 			t.Fatal(err)
 		}
+		if err := os.WriteFile(filepath.Join(out, "hidden.mjs"), []byte(nodeRunnerHidden), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		// A browser without JSPI (docs/web-event-loop.md, step 4): the
+		// host has one way to wait, the page's event loop, and does not
+		// look for JSPI to pick another.
+		host, err := os.ReadFile(filepath.Join(out, "deox_host.js"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{"Suspending", "promising"} {
+			if strings.Contains(string(host), name) {
+				t.Errorf("deox_host.js names WebAssembly.%s: a browser without JSPI would run another path", name)
+			}
+		}
 		return out
 	}
 	nodeWith := func(runner, site string, args ...string) (string, error) {
@@ -89,7 +110,26 @@ func TestWeb(t *testing.T) {
 		out, err := cmd.CombinedOutput()
 		return string(out), err
 	}
-	node := func(site string, args ...string) (string, error) { return nodeWith("run.mjs", site, args...) }
+	// node runs a module as a page with JSPI and as one without, and
+	// fails a test where the two print differently, but for the line of
+	// a stack that names the runner.
+	node := func(site string, args ...string) (string, error) {
+		got, err := nodeWith("run.mjs", site, args...)
+		hidden, herr := nodeWith("hidden.mjs", site, args...)
+		runnerless := func(s string) string {
+			var keep []string
+			for _, l := range strings.Split(s, "\n") {
+				if !strings.Contains(l, ".mjs:") {
+					keep = append(keep, l)
+				}
+			}
+			return strings.Join(keep, "\n")
+		}
+		if runnerless(hidden) != runnerless(got) || (herr == nil) != (err == nil) {
+			t.Errorf("without JSPI: %v\n%s\nwith JSPI: %v\n%s", herr, hidden, err, got)
+		}
+		return got, err
+	}
 	t.Run("diff", func(t *testing.T) {
 		src, _ := filepath.Abs(filepath.Join("..", "..", "examples", "diff.dx"))
 		s := site(t, src, "diff")
@@ -437,6 +477,189 @@ err SyntaxError: `
 		}
 		if strings.Contains(got, "not reached") {
 			t.Errorf("the program went on after a throw it does not catch:\n%s", got)
+		}
+	})
+	// js.Value and std/js (docs/js.md, step 3): values across both ways,
+	// the dynamic API, a throw of a call as its error, and a million
+	// values made, copied and dropped, which leave the host's table as
+	// it was.
+	t.Run("js values", func(t *testing.T) {
+		pkg := filepath.Join(dir, "jsvalues")
+		if err := os.MkdirAll(pkg, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		src := filepath.Join(pkg, "app_wasi.dx")
+		text := `import "js"
+
+extern "js" fn make(n: f64) -> js.Value
+extern "js" fn total(v: js.Value) -> f64
+extern "js" fn maybe(ok: bool) -> Result[js.Value, js.Error]
+
+fn num(v: js.Value) -> f64 {
+    return v.as_f64() or -1.0
+}
+
+fn show(r: Result[js.Value, js.Error]) -> string {
+    return match r { Ok(v) => f"ok {v.kind()} {num(v)}", Err(e) => f"err {e.message()}" }
+}
+
+fn main() {
+    let none = List[js.Value]()
+    let mut o = js.null()
+    unsafe {
+        o = make(3.0)
+        print(f"{total(o)} {o.kind()}")
+        print(show(maybe(true)))
+        print(show(maybe(false)))
+    }
+    let m = js.global().get("Math")
+    print(show(m.call("max", [js.Value.from_f64(2.0), js.Value.from_f64(7.0)][..])))
+    print(show(m.call("nope", none[..])))
+    match js.global().get("Date").new([js.Value.from_f64(5.0)][..]) {
+        Ok(d) => print(show(d.call("getTime", none[..])))
+        Err(e) => print(e.message())
+    }
+    let s = js.Value.from_string("héllo")
+    let text = s.as_string() or ""
+    print(f"{text} {s.as_f64() == None} {s.as_bool() == None} {js.Value.from_bool(true).as_bool() or false}")
+    let back = js.Value.from_bytes([1 as u8, 2, 3][..]).bytes() or List[u8]()
+    print(f"{back.len()} {back[2]} {s.bytes() == None}")
+    let a = js.array()
+    a.push(o.copy())
+    a.push(js.Value.from_f64(4.0))
+    o.set("n", js.Value.from_f64(5.0))
+    print(f"{num(a.index(0).get("n"))} {num(a.index(1))} {num(a.get("length"))}")
+    print(f"{js.null().kind()} {js.undefined().kind()} {a.kind()} {m.get("max").kind()} {js.global().kind()}")
+    let before = js.live_values()
+    for i in 0..1000000 {
+        let v = js.Value.from_f64(i as f64)
+        let w = v.copy()
+        a.push(w)
+        let _ = a.call("pop", none[..])
+    }
+    print(f"live {js.live_values() - before} of {before}")
+}
+`
+		js := `export function make(n) { return { n, items: [1, 2, 3] }; }
+export function total(v) { return v.items.reduce((a, x) => a + x, 0) * v.n; }
+export function maybe(ok) { if (!ok) throw new RangeError("not ok"); return 1; }
+`
+		for name, content := range map[string]string{src: text, filepath.Join(pkg, "app_wasi.js"): js} {
+			if err := os.WriteFile(name, []byte(content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		s := site(t, src, "jsvalues")
+		if _, err := os.Stat(filepath.Join(s, "js", "js", "js_wasi.js")); err != nil {
+			t.Fatalf("deox web did not copy std/js's JavaScript: %v", err)
+		}
+		got, err := node(s)
+		want := `18 object
+ok number 1
+err RangeError: not ok
+ok number 7
+err TypeError: nope is not a function
+ok number 5
+héllo true true true
+3 3 true
+5 4 2
+null undefined array function object
+live 0 of 4
+`
+		if err != nil || got != want {
+			t.Fatalf("under node: %v\n%s\nwant:\n%s", err, got, want)
+		}
+	})
+	// js.Promise (docs/js.md, step 4): a wait parks its task alone, so
+	// the other task runs and opens the gate the first waits on; a
+	// rejection, and a value of another type than the one declared, are
+	// errors; a promise that settled before its wait, one of (), one of
+	// a js.Value and one dropped unwaited leave nothing held.
+	t.Run("js promises", func(t *testing.T) {
+		pkg := filepath.Join(dir, "jspromises")
+		if err := os.MkdirAll(pkg, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		src := filepath.Join(pkg, "app_wasi.dx")
+		text := `import "js"
+import "time"
+
+extern "js" fn gate() -> js.Promise[string]
+extern "js" fn open(s: string)
+extern "js" fn refuse(ms: f64) -> js.Promise[f64]
+extern "js" fn resolved() -> js.Promise[f64]
+extern "js" fn wrong() -> js.Promise[i64]
+extern "js" fn nothing(ms: f64) -> js.Promise[()]
+extern "js" fn object() -> js.Promise[js.Value]
+
+fn text(r: Result[string, js.Error]) -> string {
+    return match r { Ok(v) => f"ok {v}", Err(e) => f"err {e.message()}" }
+}
+
+fn num(r: Result[f64, js.Error]) -> string {
+    return match r { Ok(v) => f"ok {v}", Err(e) => f"err {e.message()}" }
+}
+
+fn main() {
+    let done = chan int()
+    let tx = done.copy()
+    unsafe {
+        let g = gate()
+        spawn fn() {
+            print("the other task runs")
+            unsafe { open("opened by the other task") }
+            tx <- 1
+        }
+        print(text(g.wait()))
+        let _ = <-done
+        print(num(refuse(5.0).wait()))
+        let early = resolved()
+        time.sleep(time.milliseconds(5))
+        print(num(early.wait()))
+        match wrong().wait() {
+            Ok(v) => print(f"ok {v}")
+            Err(e) => print(f"err {e.message()}")
+        }
+        match nothing(1.0).wait() {
+            Ok(_) => print("ok ()")
+            Err(e) => print(f"err {e.message()}")
+        }
+        let _ = refuse(1.0)
+        match object().wait() {
+            Ok(v) => print(f"ok {v.get("a").as_f64() or 0.0}")
+            Err(e) => print(f"err {e.message()}")
+        }
+    }
+    print(f"live {js.live_values()}")
+}
+`
+		js := `let opened;
+const gated = new Promise((r) => { opened = r; });
+export function gate() { return gated; }
+export function open(s) { opened(s); }
+export function refuse(ms) { return new Promise((_, no) => setTimeout(() => no(new RangeError("refused")), ms)); }
+export function resolved() { return Promise.resolve(2.5); }
+export function wrong() { return 7; }
+export function nothing(ms) { return new Promise((r) => setTimeout(r, ms)); }
+export function object() { return Promise.resolve({ a: 3 }); }
+`
+		for name, content := range map[string]string{src: text, filepath.Join(pkg, "app_wasi.js"): js} {
+			if err := os.WriteFile(name, []byte(content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got, err := node(site(t, src, "jspromises"))
+		want := `the other task runs
+ok opened by the other task
+err RangeError: refused
+ok 2.5
+err TypeError: the promise returned number, and the program declares i64, a bigint
+ok ()
+ok 3
+live 0
+`
+		if err != nil || got != want {
+			t.Fatalf("under node: %v\n%s\nwant:\n%s", err, got, want)
 		}
 	})
 	// A program with no tasks that sleeps and fetches (step 3): deox web

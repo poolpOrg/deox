@@ -815,6 +815,8 @@ func (c *Checker) expr0(e ast.Expr, want types.Type) *operand {
 		return c.basicLit(e)
 	case *ast.FString:
 		return c.fstring(e)
+	case *ast.CmdLit:
+		return c.cmdLit(e, want)
 	case *ast.ParenExpr:
 		return c.expr(e.X, want)
 	case *ast.UnaryExpr:
@@ -1012,8 +1014,12 @@ func (c *Checker) fstring(e *ast.FString) *operand {
 		if b, ok := t.(*types.Basic); ok && b.IsUntyped() {
 			t = types.Default(b)
 		}
-		if types.HoldsSecret(t) {
+		if text, ok := c.cmdArgs[part.X]; ok && c.isCollection(t) {
+			c.errorf(part.X.Pos(), "%s is a %s, which is several arguments; write {..%s}", text, t, text)
+		} else if types.HoldsSecret(t) {
 			c.errorf(part.X.Pos(), "%s is a %s, and formatting it writes the secret out; declassify(%s) first, where it is meant to be seen", secretText(part.X), t, secretText(part.X))
+		} else if _, ok := c.cmdArgs[part.X]; ok && !c.formattable(t) {
+			c.errorf(part.X.Pos(), "cannot pass a value of type %s as an argument; an argument is a number, a string, or a value with a format() -> string method", t)
 		} else if !c.formattable(t) {
 			c.errorf(part.X.Pos(), "cannot format a value of type %s in an f-string; give %s a format() -> string method", t, t)
 		} else if b, ok := types.Underlying(t).(*types.Basic); ok && part.Spec != "" && (b.Kind == types.I128 || b.Kind == types.U128) {
@@ -1023,6 +1029,18 @@ func (c *Checker) fstring(e *ast.FString) *operand {
 		}
 	}
 	return &operand{mode: value, typ: types.Typ[types.String], pos: e.At}
+}
+
+// isCollection reports whether t is a List, an array or a slice.
+func (c *Checker) isCollection(t types.Type) bool {
+	if r, ok := t.(*types.Ref); ok {
+		t = r.Elem
+	}
+	switch types.Underlying(t).(type) {
+	case *types.Array, *types.Slice:
+		return true
+	}
+	return c.isList(t)
 }
 
 func (c *Checker) formattable(t types.Type) bool {
@@ -1801,6 +1819,9 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 		if ok && e.Sel == "from_bits" && types.IsSimd(n) {
 			// The float lanes whose encodings a Simd of integers holds.
 			return &operand{mode: convfn, typ: n, conv: "simd_from_bits", pos: e.At}
+		}
+		if ok && e.Sel == "wire_size" && c.wireOf(n) != nil {
+			return c.wireSize(n, e)
 		}
 		if ok && e.Sel == "from_bits" && c.bitsOf(n) != nil {
 			return &operand{mode: convfn, typ: n, conv: e.Sel, pos: e.At}
@@ -2741,13 +2762,21 @@ func (c *Checker) instantiateType(x *operand, e *ast.IndexExpr) *operand {
 		c.errorf(e.At, "%s is not generic", x.typ)
 		return c.invalidOp(e.At)
 	}
-	args := c.typeArgs(e)
-	if len(args) != len(n.TypeParams) {
-		c.errorf(e.At, "%s takes %d type argument(s), %d given", n, len(n.TypeParams), len(args))
+	if len(e.Index) != len(n.TypeParams) {
+		c.errorf(e.At, "%s takes %d type argument(s), %d given", n, len(n.TypeParams), len(e.Index))
 		return c.invalidOp(e.At)
 	}
-	for i, a := range args {
-		c.checkTypeArg(n.TypeParams[i], a, e.Index[i].Pos())
+	args := make([]types.Type, len(e.Index))
+	for i, ix := range e.Index {
+		if tp := n.TypeParams[i]; tp.Unit != nil {
+			// Vec3[m / s]{...}: a unit, read as one.
+			if args[i] = c.unitArg(tp, ix); args[i] == nil {
+				return c.invalidOp(e.At)
+			}
+			continue
+		}
+		args[i] = c.typeArg(ix)
+		c.checkTypeArg(n.TypeParams[i], args[i], ix.Pos())
 	}
 	inst := n.Instantiate(args)
 	if !c.checkSimdShape(inst, e.At) {
@@ -4533,6 +4562,8 @@ func containsParam(t types.Type) bool {
 		return true
 	case *types.Basic:
 		return x.Unit.HasParam()
+	case *types.UnitArg:
+		return x.Vec.HasParam()
 	case *types.Named:
 		for _, a := range x.Args {
 			if containsParam(a) {
@@ -5475,6 +5506,9 @@ func patternBinds(p ast.Pattern, f func(*ast.BindPat)) {
 }
 
 func (c *Checker) matchExpr(e *ast.MatchExpr, want types.Type) *operand {
+	if e.Param {
+		return c.matchTypeParam(e, want)
+	}
 	if e.Type {
 		return c.matchType(e, want)
 	}

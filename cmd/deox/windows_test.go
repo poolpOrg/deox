@@ -242,6 +242,11 @@ func exampleLibs(t *testing.T, std, path string) []string {
 		info, errs = checker.Check(cfg, path, src)
 	}
 	if len(errs) > 0 {
+		// examples/grid imports SDL3's headers, which no Windows
+		// toolchain here has.
+		if strings.Contains(errs[0].Msg, ": no header ") {
+			t.Skipf("imports a C header there is none of here: %v", errs[0])
+		}
 		t.Fatalf("%s does not check for %s: %v", path, windows, errs[0])
 	}
 	return cgen.Links(info)

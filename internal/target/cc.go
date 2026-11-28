@@ -37,14 +37,24 @@ func (t Target) CFlags() []string {
 // guard the host may not have (docs/freestanding.md). Floats use the
 // vector registers, as the ABI says: a kernel that does not save them
 // on entry adds -mgeneral-regs-only through $DEOX_CFLAGS, and then a
-// program that computes with floats does not compile.
+// program that computes with floats does not compile. On riscv64, the
+// hosted target's rv64gc and lp64d rather than a bare-metal compiler's
+// rv64imac and soft floats, and the medany code model, since a kernel
+// is linked above the 2 GiB that the default model reaches.
 func FreestandingFlags(t Target) []string {
 	flags := []string{"-ffreestanding", "-fno-builtin", "-nostdlib", "-fno-stack-protector", "-fno-omit-frame-pointer", "-DDX_FREESTANDING=1", "-DDX_NO_VEC=1"}
-	if t.Resolve().Arch == "amd64" {
+	switch t.Resolve().Arch {
+	case "amd64":
 		flags = append(flags, "-mno-red-zone")
+	case "riscv64":
+		flags = append(flags, RiscvFreeFlags...)
 	}
 	return flags
 }
+
+// RiscvFreeFlags are what code linked with a none/riscv64 object is
+// compiled with, the object's own included.
+var RiscvFreeFlags = []string{"-march=rv64gc", "-mabi=lp64d", "-mcmodel=medany"}
 
 // libmCalls are the functions of the C library that std/math calls and
 // that IEEE 754 does not require to be correctly rounded: the target's
@@ -54,12 +64,12 @@ func FreestandingFlags(t Target) []string {
 // being 3 folded and 3.0000000000000004 computed on glibc, and a
 // program's result would depend on whether an argument is a constant,
 // on the optimisation level and on the backend. sqrt, the rounding
-// functions, fabs, fmin, fmax and fmod are exact or correctly rounded
+// functions, fabs, copysign, fmin, fmax and fmod are exact or correctly rounded
 // either way and stay the compiler's to fold.
 var libmCalls = []string{
 	"sin", "cos", "tan", "asin", "acos", "atan", "atan2",
-	"sinh", "cosh", "tanh",
-	"exp", "exp2", "log", "log2", "log10",
+	"sinh", "cosh", "tanh", "asinh", "acosh", "atanh",
+	"exp", "exp2", "expm1", "log", "log2", "log10", "log1p",
 	"pow", "cbrt", "hypot",
 }
 
