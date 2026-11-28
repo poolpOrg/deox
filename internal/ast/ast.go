@@ -850,7 +850,10 @@ type MatchExpr struct {
 	Mut bool // `match mut x`: the bindings are the payloads of x, changed in place
 	// Type is `match type f.type`: Subject is the handle f of a fields
 	// loop, and each arm's pattern a TypePat or _ (docs/reflection.md).
-	Type    bool
+	Type bool
+	// Param is `match type T`, Type set too: Subject names a type
+	// parameter of the function or its receiver (docs/tensors.md).
+	Param   bool
 	Subject Expr
 	Arms    []*MatchArm
 	End     token.Pos // the closing brace

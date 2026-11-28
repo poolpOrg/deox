@@ -730,13 +730,15 @@ module.exports = grammar({
     match_guard: $ => seq('if', $._expression),
 
     // match type f.type { int | f64 => ..., Encode => ..., _ => ... }:
-    // the arm of a fields loop's round, chosen when the program is built.
+    // the arm of a fields loop's round, chosen when the program is built;
+    // match type T { f32 => ..., _ => ... }, the arm of an instance.
     match_type_expression: $ => seq(
       'match',
       'type',
-      field('handle', $.identifier),
-      '.',
-      'type',
+      choice(
+        seq(field('handle', $.identifier), '.', 'type'),
+        field('param', alias($.identifier, $.type_identifier)),
+      ),
       field('body', alias($.type_match_block, $.match_block)),
     ),
 

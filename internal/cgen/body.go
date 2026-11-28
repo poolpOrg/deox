@@ -4411,6 +4411,9 @@ func (g *Gen) patternCond(p ast.Pattern, t types.Type, path string) string {
 }
 
 func (g *Gen) genMatch(x *ast.MatchExpr, consume bool) string {
+	if x.Param {
+		return g.genMatchTypeParam(x, consume)
+	}
 	if x.Type {
 		return g.genMatchType(x, consume)
 	}

@@ -545,6 +545,20 @@ fn encode[T: fields[int | f64 | bool | string | Encode]](v: T, out: mut strbuf) 
 }
 ```
 
+`match type T` does the same on a type parameter of the function or
+its receiver: each instance compiles the first arm that names its type,
+in which `T` is that type, or the `_` arm, which is required:
+
+```
+fn (a: Tensor[T]) matmul(b: Tensor[T]) -> Tensor[T] {
+    match type T {
+        f32 => return matmul_f32(a, b)    // a and b are Tensor[f32] here
+        f64 => return matmul_f64(a, b)
+        _   => return matmul_any(a, b)
+    }
+}
+```
+
 A field may carry tags, `@tag(KEY, VALUE)`, data that only the library
 reading `KEY` understands. `f.tag("json")` is the round's field's tag,
 an `Option[string]` the build fixes; the key is a string literal:

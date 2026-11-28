@@ -5467,6 +5467,9 @@ func patternBinds(p ast.Pattern, f func(*ast.BindPat)) {
 }
 
 func (c *Checker) matchExpr(e *ast.MatchExpr, want types.Type) *operand {
+	if e.Param {
+		return c.matchTypeParam(e, want)
+	}
 	if e.Type {
 		return c.matchType(e, want)
 	}
