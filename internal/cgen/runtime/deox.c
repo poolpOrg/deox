@@ -5613,6 +5613,168 @@ dx_string dx_rt_random_bytes(dx_size n) {
 	return (dx_string){b, 0, n};
 }
 
+/* ---- timing tests (@ct_test, docs/secrets.md) -------------------------- */
+
+/* The processor's cycle counter, fenced so that the reading is taken
+ * after what comes before it: rdtsc on amd64, the virtual counter on
+ * arm64. Elsewhere the monotonic clock, which makes no promise. */
+static inline uint64_t dx_ct_cycles(void) {
+#if defined(__x86_64__)
+	uint32_t lo, hi;
+	__asm__ volatile("lfence\n\trdtsc" : "=a"(lo), "=d"(hi) : : "memory");
+	return ((uint64_t)hi << 32) | lo;
+#elif defined(__aarch64__)
+	uint64_t v;
+	__asm__ volatile("isb\n\tmrs %0, cntvct_el0" : "=r"(v) : : "memory");
+	return v;
+#else
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec;
+#endif
+}
+
+static double dx_ct_clock(void) {
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (double)ts.tv_sec + (double)ts.tv_nsec / 1e9;
+}
+
+/* xorshift64*: the class of each call and the bytes of the random
+ * class, seeded from the system's random source. */
+static uint64_t dx_ct_next(uint64_t *s) {
+	*s ^= *s >> 12;
+	*s ^= *s << 25;
+	*s ^= *s >> 27;
+	return *s * 0x2545F4914F6CDD1DULL;
+}
+
+/* An input of n bytes of class c: zeros for 0, random for 1. */
+static dx_string dx_ct_input(int c, dx_size n, uint64_t *rng) {
+	dx_strbuf *b = dx_strbuf_alloc(n);
+	unsigned char *p = (unsigned char *)b->data;
+	/* The same work for both classes. */
+	uint64_t keep = (uint64_t)0 - (uint64_t)c;
+	for (dx_size i = 0; i < n; i += 8) {
+		uint64_t r = dx_ct_next(rng) & keep;
+		for (dx_size j = 0; j < 8 && i + j < n; j++) p[i + j] = (unsigned char)(r >> (8 * j));
+	}
+	return (dx_string){b, 0, n};
+}
+
+static uint64_t dx_ct_seed(void) {
+	dx_string s = dx_rt_random_bytes(8);
+	uint64_t seed = 0;
+	memcpy(&seed, dx_str_data(s), 8);
+	dx_str_drop(s);
+	return seed | 1;
+}
+
+int dx_ct_plain(int (*f)(dx_string), dx_size n) {
+	uint64_t rng = dx_ct_seed();
+	int failed = 0;
+	for (int c = 0; c < 2; c++) {
+		dx_string s = dx_ct_input(c, n, &rng);
+		failed |= f(s);
+		dx_str_drop(s);
+	}
+	return failed;
+}
+
+/* Welford's running mean and variance of one class. */
+typedef struct { double n, mean, m2; } dx_ct_class;
+
+static void dx_ct_add(dx_ct_class *k, double x) {
+	k->n += 1;
+	double d = x - k->mean;
+	k->mean += d / k->n;
+	k->m2 += d * (x - k->mean);
+}
+
+/* Welch's t of the two classes. */
+static double dx_ct_t(const dx_ct_class *a, const dx_ct_class *b) {
+	if (a->n < 2 || b->n < 2) return 0;
+	double se = a->m2 / (a->n - 1) / a->n + b->m2 / (b->n - 1) / b->n;
+	if (se == 0) return a->mean == b->mean ? 0 : INFINITY;
+	return (a->mean - b->mean) / sqrt(se);
+}
+
+static int dx_ct_cmp(const void *a, const void *b) {
+	uint64_t x = *(const uint64_t *)a, y = *(const uint64_t *)b;
+	return x < y ? -1 : x > y;
+}
+
+#define DX_CT_FIRST 10000 /* the calls that set the cut-off */
+#define DX_CT_ROUND 1000  /* the most calls between two looks at t */
+#define DX_CT_BYTES (4 << 20) /* the most input made ahead of a round */
+#define DX_CT_LEAK 10.0   /* |t| above this is a leak, as dudect takes it */
+
+/* Times f on inputs of n bytes, of a class chosen at random for each
+ * call, until |t| exceeds DX_CT_LEAK or seconds have passed. The inputs
+ * of a round are all made before the first is timed, so that none is
+ * timed just after it was written. The slowest tenth of the first
+ * DX_CT_FIRST calls sets a cut-off above which a time is dropped: an
+ * interrupt or a migration, not f. Prints NAME, t and the number of
+ * times kept, and returns 1 for a leak or an error of f's. */
+int dx_ct_time(const char *name, int (*f)(dx_string), dx_size n, double seconds) {
+	uint64_t rng = dx_ct_seed();
+	dx_ct_class k[2] = {{0, 0, 0}, {0, 0, 0}};
+	int round = n >= DX_CT_BYTES / DX_CT_ROUND ? (int)(DX_CT_BYTES / n) : DX_CT_ROUND;
+	if (round < 1) round = 1;
+	uint64_t *first = malloc(DX_CT_FIRST * sizeof *first);
+	unsigned char *first_c = malloc(DX_CT_FIRST);
+	dx_string *in = malloc((size_t)round * sizeof *in);
+	unsigned char *cls = malloc((size_t)round);
+	uint64_t *took = malloc((size_t)round * sizeof *took);
+	if (first == NULL || first_c == NULL || in == NULL || cls == NULL || took == NULL) dx_panic_cstr("out of memory");
+	uint64_t cut = UINT64_MAX;
+	double t = 0, end = dx_ct_clock() + seconds;
+	long long calls = 0;
+	int failed = 0;
+	while (!failed) {
+		for (int i = 0; i < round; i++) {
+			cls[i] = (unsigned char)(dx_ct_next(&rng) >> 63);
+			in[i] = dx_ct_input(cls[i], n, &rng);
+		}
+		for (int i = 0; i < round && !failed; i++) {
+			uint64_t t0 = dx_ct_cycles();
+			failed = f(in[i]);
+			uint64_t t1 = dx_ct_cycles();
+			took[i] = t1 - t0;
+		}
+		for (int i = 0; i < round; i++) dx_str_drop(in[i]);
+		for (int i = 0; i < round && !failed; i++, calls++) {
+			if (calls >= DX_CT_FIRST) {
+				if (took[i] <= cut) dx_ct_add(&k[cls[i]], (double)took[i]);
+				continue;
+			}
+			first[calls] = took[i];
+			first_c[calls] = cls[i];
+			if (calls < DX_CT_FIRST - 1) continue;
+			uint64_t *sorted = malloc(DX_CT_FIRST * sizeof *sorted);
+			if (sorted == NULL) dx_panic_cstr("out of memory");
+			memcpy(sorted, first, DX_CT_FIRST * sizeof *sorted);
+			qsort(sorted, DX_CT_FIRST, sizeof *sorted, dx_ct_cmp);
+			cut = sorted[DX_CT_FIRST * 9 / 10];
+			free(sorted);
+			for (int j = 0; j < DX_CT_FIRST; j++) {
+				if (first[j] <= cut) dx_ct_add(&k[first_c[j]], (double)first[j]);
+			}
+		}
+		if (failed || calls < DX_CT_FIRST) continue;
+		t = dx_ct_t(&k[0], &k[1]);
+		if (fabs(t) > DX_CT_LEAK || dx_ct_clock() >= end) break;
+	}
+	free(first);
+	free(first_c);
+	free(in);
+	free(cls);
+	free(took);
+	if (failed) return 1;
+	printf("%s %.2f %.0f\n", name, t, k[0].n + k[1].n);
+	return fabs(t) > DX_CT_LEAK;
+}
+
 /* Zeros n bytes at p in a way no optimiser may drop, even when nothing
  * reads them afterwards: what subtle.wipe is. explicit_bzero where the
  * C library has it; elsewhere memset through a volatile pointer, which
