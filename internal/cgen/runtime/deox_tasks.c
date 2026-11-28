@@ -55,6 +55,7 @@ struct dx_task {
 	int64_t wake;           /* a sleeper's deadline */
 	dx_task *next;          /* in the run queue or among the sleepers */
 	dx_atomic *scope;       /* the task scope's cancellation flag, or NULL (deox.h) */
+	dx_chan *stop;          /* and its stop channel */
 };
 
 static dx_task *dx_wasm_cur, *dx_wasm_main;
@@ -125,14 +126,17 @@ static void dx_task_closure_run(void *p) {
 	s.f.fn(s.f.env);
 	dx_task *t = dx_wasm_cur;
 	dx_atomic *flag = t->scope;
+	dx_chan *stop = t->stop;
 	t->scope = NULL;
+	t->stop = NULL;
 	if (s.f.drop) s.f.drop(s.f.env);
+	dx_chan_drop(stop);
 	dx_wg_add(s.running, -1);
 	if (dx_dec(&s.running->hdr)) dx_wg_free(s.running);
 	if (dx_dec(&flag->hdr)) free(flag);
 }
 
-void dx_spawn_scoped(dx_task_closure f, dx_wg *running, dx_atomic *scope) {
+void dx_spawn_scoped(dx_task_closure f, dx_wg *running, dx_atomic *scope, dx_chan *stop) {
 	dx_scoped *p = malloc(sizeof *p);
 	if (p == NULL) dx_panic_cstr("out of memory");
 	p->f = f;
@@ -141,26 +145,28 @@ void dx_spawn_scoped(dx_task_closure f, dx_wg *running, dx_atomic *scope) {
 	dx_inc(&running->hdr);
 	dx_share(&scope->hdr);
 	dx_inc(&scope->hdr);
+	dx_share(&stop->hdr);
+	dx_inc(&stop->hdr);
 	dx_task *t = dx_task_new(dx_task_closure_run, p);
 	t->scope = scope;
+	t->stop = stop;
 	dx_ready(t);
 }
 
 dx_atomic *dx_task_scope(void) { return dx_wasm_cur == NULL ? NULL : dx_wasm_cur->scope; }
+dx_chan *dx_task_stop(void) { return dx_wasm_cur == NULL ? NULL : dx_wasm_cur->stop; }
 
 void dx_yield(void) {
 	dx_ready(dx_wasm_cur);
 	dx_wasm_park();
 }
 
+static bool dx_sleep_on(int64_t ns, dx_chan *a, dx_chan *b);
+
 /* A sleeper waits in deadline order; the scheduler wakes it when the
  * clock has passed its deadline and sleeps the thread when nothing else
  * can run. */
-void dx_sleep_ns(int64_t ns) {
-	if (ns <= 0) {
-		dx_yield();
-		return;
-	}
+static void dx_wasm_sleep(int64_t ns) {
 	dx_task *t = dx_wasm_cur;
 	t->wake = dx_now_ns() + ns;
 	dx_task **p = &dx_wasm_sleepers;
@@ -170,23 +176,43 @@ void dx_sleep_ns(int64_t ns) {
 	dx_wasm_park();
 }
 
-/* Sleeps for ns or until stop is closed or has a value, which is taken:
- * true when the time passed. The stop channel is looked at between
- * sleeps of at most a millisecond, which on one thread costs a wake-up
- * a millisecond while it waits. */
+/* A task in a scope sleeps until its scope's stop, as time.sleep_or. */
+void dx_sleep_ns(int64_t ns) {
+	if (ns <= 0) {
+		dx_yield();
+		return;
+	}
+	if (dx_wasm_cur->stop != NULL) (void)dx_sleep_on(ns, dx_wasm_cur->stop, NULL);
+	else dx_wasm_sleep(ns);
+}
+
+/* Sleeps for ns or until stop, or the stop of the task's scope, is
+ * closed or has a value, which is taken: true when the time passed. */
 bool dx_sleep_or(int64_t ns, dx_chan *stop) {
+	dx_chan *own = dx_wasm_cur->stop;
+	return dx_sleep_on(ns, stop, own == stop ? NULL : own);
+}
+
+/* The stop channels are looked at between sleeps of at most a
+ * millisecond, which on one thread costs a wake-up a millisecond while
+ * it waits. */
+static bool dx_sleep_on(int64_t ns, dx_chan *a, dx_chan *b) {
 	int64_t end = dx_now_ns() + ns;
+	dx_chan *chs[2] = { a, b };
 	for (;;) {
-		if (stop != NULL) {
+		for (int i = 0; i < 2; i++) {
+			dx_chan *stop = chs[i];
+			if (stop == NULL) continue;
 			char tmp[64];
 			void *p = stop->elem <= sizeof tmp ? (void *)tmp : malloc(stop->elem);
 			int r = dx_chan_try_recv(stop, p);
+			if (r > 0 && stop->drop_elem) stop->drop_elem(p);
 			if (p != (void *)tmp) free(p);
 			if (r != 0) return false;
 		}
 		int64_t left = end - dx_now_ns();
 		if (left <= 0) return true;
-		dx_sleep_ns(left < 1000000 ? left : 1000000);
+		dx_wasm_sleep(left < 1000000 ? left : 1000000);
 	}
 }
 
@@ -321,13 +347,23 @@ static int dx_recv_now(dx_chan *c, void *out) {
 	return 0;
 }
 
+static int dx_select_in(dx_sel_case *cases, int n, bool has_default, dx_chan *stop);
+
 void dx_chan_send(dx_chan *c, const void *elem) {
 	dx_lock_nop(&c->mu);
 	if (dx_send_now(c, elem)) {
 		dx_lock_nop(&c->mu);
 		return;
 	}
-	dx_waiter w = { dx_current(), (void *)elem, NULL, 0, false, NULL };
+	dx_task *t = dx_current();
+	if (t->stop != NULL && t->stop != c) {
+		/* In a task scope: the send waits on the scope's stop too, and
+		 * when that comes first drops its value and returns. */
+		dx_sel_case sc = { c, 1, (void *)elem, false };
+		if (dx_select_in(&sc, 1, false, t->stop) == 1 && c->drop_elem) c->drop_elem((void *)elem);
+		return;
+	}
+	dx_waiter w = { t, (void *)elem, NULL, 0, false, NULL };
 	dx_wq_push(&c->sendq, &c->sendq_tail, &w);
 	dx_lock_t *mu = &c->mu;
 	dx_park(DX_WAIT_CHAN_SEND, c, &mu, 1);
@@ -341,7 +377,13 @@ bool dx_chan_recv(dx_chan *c, void *out) {
 		dx_lock_nop(&c->mu);
 		return r > 0;
 	}
-	dx_waiter w = { dx_current(), out, NULL, 0, false, NULL };
+	dx_task *t = dx_current();
+	if (t->stop != NULL && t->stop != c) {
+		/* In a task scope: the stop yields None, as a closed channel. */
+		dx_sel_case sc = { c, 0, out, false };
+		return dx_select_in(&sc, 1, false, t->stop) == 0 && sc.ok;
+	}
+	dx_waiter w = { t, out, NULL, 0, false, NULL };
 	dx_wq_push(&c->recvq, &c->recvq_tail, &w);
 	dx_lock_t *mu = &c->mu;
 	dx_park(DX_WAIT_CHAN_RECV, c, &mu, 1);
@@ -400,37 +442,53 @@ static int dx_cmp_chan(const void *a, const void *b) {
 	return x < y ? -1 : x > y ? 1 : 0;
 }
 
-int dx_select(dx_sel_case *cases, int n, bool has_default) {
-	if (n == 0) {
+/* dx_select_in chooses among the cases, and when stop is not NULL waits
+ * on it beside them: a receive judged after every case, so a case that
+ * is ready wins, which returns n when it fires. What a send to stop
+ * left there is dropped. */
+static int dx_select_in(dx_sel_case *cases, int n, bool has_default, dx_chan *stop) {
+	int nc = n + (stop != NULL);
+	if (nc == 0) {
 		if (has_default) return -1;
 		dx_park(DX_WAIT_FOREVER, NULL, NULL, 0); /* blocks forever, as in Go */
 		return -1;
 	}
+	char tmp[64];
+	void *sbuf = stop == NULL || stop->elem <= sizeof tmp ? (void *)tmp : malloc(stop->elem);
+	/* A few cases, as a receive or a send in a scope makes, need no
+	 * allocation. */
+	dx_chan *lbuf[4];
+	dx_waiter wbuf[4];
+	dx_lock_t *mbuf[4];
+	bool small = nc <= 4;
 	/* Lock every channel once, in address order, so readiness is judged
 	 * atomically and the park cannot miss a wake-up. */
-	dx_chan **locks = malloc(sizeof(dx_chan *) * (dx_size)n);
+	dx_chan **locks = small ? lbuf : malloc(sizeof(dx_chan *) * (dx_size)nc);
 	int nl = 0;
 	for (int i = 0; i < n; i++) locks[nl++] = cases[i].c;
-	qsort(locks, (dx_size)nl, sizeof(dx_chan *), dx_cmp_chan);
+	if (stop != NULL) locks[nl++] = stop;
+	if (nl > 1) qsort(locks, (dx_size)nl, sizeof(dx_chan *), dx_cmp_chan);
 	int m = 0;
 	for (int i = 0; i < nl; i++)
 		if (m == 0 || locks[m - 1] != locks[i]) locks[m++] = locks[i];
 	nl = m;
 	for (int i = 0; i < nl; i++) dx_lock_nop(&locks[i]->mu);
 
-	int start = (int)(dx_rand() % (uint32_t)n);
+	int start = n > 1 ? (int)(dx_rand() % (uint32_t)n) : 0;
 	for (int k = 0; k < n; k++) {
 		int i = (start + k) % n;
 		dx_sel_case *sc = &cases[i];
 		if (sc->dir == 1) {
 			if (sc->c->closed) {
 				for (int j = 0; j < nl; j++) dx_lock_nop(&locks[j]->mu);
-				free(locks);
+				if (!small) free(locks);
+				if (sbuf != tmp) free(sbuf);
 				dx_panic_cstr("send on closed channel");
 			}
 			if (dx_send_now(sc->c, sc->elem)) {
 				for (int j = 0; j < nl; j++) dx_lock_nop(&locks[j]->mu);
-				free(locks);
+				if (!small) free(locks);
+				if (sbuf != tmp) free(sbuf);
 				return i;
 			}
 		} else {
@@ -438,50 +496,81 @@ int dx_select(dx_sel_case *cases, int n, bool has_default) {
 			if (r != 0) {
 				sc->ok = r > 0;
 				for (int j = 0; j < nl; j++) dx_lock_nop(&locks[j]->mu);
-				free(locks);
+				if (!small) free(locks);
+				if (sbuf != tmp) free(sbuf);
 				return i;
 			}
 		}
 	}
-	if (has_default) {
+	int r = stop != NULL ? dx_recv_now(stop, sbuf) : 0;
+	if (r != 0 || has_default) {
 		for (int j = 0; j < nl; j++) dx_lock_nop(&locks[j]->mu);
-		free(locks);
-		return -1;
+		if (!small) free(locks);
+		if (r > 0 && stop->drop_elem) stop->drop_elem(sbuf);
+		if (sbuf != tmp) free(sbuf);
+		return r != 0 ? n : -1;
 	}
 	/* Nothing ready: wait on all of them. */
 	dx_sel sel = { 0, -1 };
-	dx_waiter *ws = calloc((dx_size)n, sizeof *ws);
+	dx_waiter *ws = small ? wbuf : calloc((dx_size)nc, sizeof *ws);
+	if (small) memset(wbuf, 0, sizeof wbuf);
 	dx_task *t = dx_current();
-	for (int i = 0; i < n; i++) {
+	for (int i = 0; i < nc; i++) {
+		dx_chan *c = i < n ? cases[i].c : stop;
 		ws[i].task = t;
-		ws[i].elem = cases[i].elem;
+		ws[i].elem = i < n ? cases[i].elem : sbuf;
 		ws[i].sel = &sel;
 		ws[i].index = i;
-		if (cases[i].dir == 1) dx_wq_push(&cases[i].c->sendq, &cases[i].c->sendq_tail, &ws[i]);
-		else dx_wq_push(&cases[i].c->recvq, &cases[i].c->recvq_tail, &ws[i]);
+		if (i < n && cases[i].dir == 1) dx_wq_push(&c->sendq, &c->sendq_tail, &ws[i]);
+		else dx_wq_push(&c->recvq, &c->recvq_tail, &ws[i]);
 	}
-	dx_lock_t **mus = malloc(sizeof(dx_lock_t *) * (dx_size)nl);
+	dx_lock_t **mus = small ? mbuf : malloc(sizeof(dx_lock_t *) * (dx_size)nl);
 	for (int j = 0; j < nl; j++) mus[j] = &locks[j]->mu;
 	dx_park(DX_WAIT_SELECT, (void *)(uintptr_t)n, mus, nl);
 	/* Woken: one case fired. Withdraw the other waiters. */
 	for (int j = 0; j < nl; j++) dx_lock_nop(&locks[j]->mu);
 	int chosen = sel.index;
-	for (int i = 0; i < n; i++) {
+	for (int i = 0; i < nc; i++) {
 		if (i == chosen) continue;
-		if (cases[i].dir == 1) dx_wq_remove(&cases[i].c->sendq, &cases[i].c->sendq_tail, &ws[i]);
-		else dx_wq_remove(&cases[i].c->recvq, &cases[i].c->recvq_tail, &ws[i]);
+		dx_chan *c = i < n ? cases[i].c : stop;
+		if (i < n && cases[i].dir == 1) dx_wq_remove(&c->sendq, &c->sendq_tail, &ws[i]);
+		else dx_wq_remove(&c->recvq, &c->recvq_tail, &ws[i]);
 	}
 	for (int j = 0; j < nl; j++) dx_lock_nop(&locks[j]->mu);
 	bool ok = ws[chosen].ok;
-	free(mus);
-	free(locks);
-	free(ws);
+	if (!small) free(mus);
+	if (!small) free(locks);
+	if (!small) free(ws);
+	if (chosen == n && ok && stop->drop_elem) stop->drop_elem(sbuf);
+	if (sbuf != tmp) free(sbuf);
+	if (chosen == n) return n;
 	if (cases[chosen].dir == 1) {
 		if (!ok) dx_panic_cstr("send on closed channel");
 	} else {
 		cases[chosen].ok = ok;
 	}
 	return chosen;
+}
+
+/* A select that would wait in a task scope waits on the scope's stop
+ * too, unless one of its cases receives from it (task.done()). When the
+ * stop comes first, the select takes its first receive, as from a
+ * closed channel, or with only sends its first send, whose value is
+ * dropped as a plain send's is: a select always takes a case. One with
+ * no case at all waits for ever, cancelled or not. */
+int dx_select(dx_sel_case *cases, int n, bool has_default) {
+	dx_chan *stop = has_default || n == 0 ? NULL : dx_current()->stop;
+	for (int i = 0; stop != NULL && i < n; i++)
+		if (cases[i].dir == 0 && cases[i].c == stop) stop = NULL;
+	int r = dx_select_in(cases, n, has_default, stop);
+	if (stop == NULL || r != n) return r;
+	for (int i = 0; i < n; i++) {
+		if (cases[i].dir != 0) continue;
+		cases[i].ok = false;
+		return i;
+	}
+	if (cases[0].c->drop_elem) cases[0].c->drop_elem(cases[0].elem);
+	return 0;
 }
 
 dx_wg *dx_wg_new(void) {

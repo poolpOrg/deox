@@ -1,6 +1,6 @@
 # Dataframes: a design sketch
 
-Status: a sketch, not a decision. Steps 1 to 3 of "How it would be
+Status: a sketch, not a decision. Steps 1 to 4 of "How it would be
 built" are done; their *Done* paragraphs say what was built and how it
 is tested. It is written to find out whether deoxlang can offer columnar
 tables, in the spirit of Polars rather than pandas, whose columns are
@@ -505,6 +505,35 @@ Each step stands alone, with its own test:
 4. **The kernels over `Simd`.** Test: the same results as step 3's,
    bit for bit for float sums, under both backends and the portable
    form; a benchmark against the loop by hand.
+
+   *Done.* std/frame/kernels.dx. `+ - *` on `I64`, `+ - * /` on
+   `F64`, and the comparisons on `I64`, `F64` and `Time` load four
+   lanes at a time as `Simd[i64, 4]` and `Simd[f64, 4]`, with the tail
+   one value at a time; a comparison's mask goes into the result's
+   bitmap four bits at a time through `bits()`. Integer lanes use
+   `checked_add` and its kin, and a chunk that overflows is done again
+   a value at a time, so that a null's slot, whose zero can overflow
+   (`0 - i64.min`), is skipped and the first row that does is the one
+   reported. Validity is the two bitmaps `&`ed a word at a time, a
+   view's words shifted into place, and a column with no nulls carries
+   none; the slots of the nulls are zeroed after. `Dec` has no lanes,
+   `i128` being wider than any, so its kernel is a loop over the
+   coefficients scaled to the result's scale, with no `Decimal` per
+   row. `I64 / I64` stays scalar, as no target divides integer lanes.
+   `filter` gathers each column a type at a time. `sum_f64` adds in
+   the order the Expressions section fixes, from `-0.0` so that a sum
+   of negative zeros keeps its sign, and `sum_i64` falls back to 128
+   bits when the lanes overflow and the sum does not; step 5's
+   aggregates call them. Tested by kernels_test.dx: every kernel over
+   203 rows with nulls, and over views that start off a word and off
+   a lane, against the loop over the rows (floats bit for bit); a
+   null that would overflow; a sum whose sequential and fixed orders
+   differ, against the fixed order written by hand; under both
+   backends. `deox test` builds std with the vector form, so the
+   portable form is the one docs/simd.md's `TestSimdLowerings` holds
+   to the same bits. The benchmarks there, `add_i64_frame` against
+   `add_i64_by_hand` and `sum_f64_kernel` against `sum_f64_by_hand`,
+   put the kernels at or below the loop by hand.
 5. **`sort`, `group_by` and the aggregates.** Test: against a `Map`
    and a sort over `rows`; the order of groups the same under every
    `DEOX_HASH_SEED`; `mean_dec` rounding.

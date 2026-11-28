@@ -430,6 +430,39 @@ Each step stands alone, with its own test:
    multiples of the width, under both backends, under arm64's qemu and
    in the portable form of `TestSimdLowerings`; a benchmark in bench/
    against the step 2 loop and against C at `-O2`.
+
+   *Done.* std/tensor/kernels.dx holds them, and `matmul`, `sum`,
+   `max` and `softmax` take them through `match type T`. A dot product
+   keeps one vector of lanes, lane `l` summing with `fma` the products
+   at `l`, `l + N` and so on, reduces it as `reduce_sum`'s tree of
+   adjacent pairs, and adds the tail's products in order with `fma`
+   (a one-lane `Simd[f32, 1]` for `f32`, since `math.fma` is `f64`'s).
+   `matmul` transposes `b` once, so that a column is a row; computes
+   four columns of a row at a time, each in its own vector, which reads
+   the row once for four and leaves each element's order as `dot`'s;
+   takes 64 columns to a block; and above `m * k * n` of 2^21 splits the
+   rows into at most 16 parts across a task scope, which shares the
+   operands through one `ref` and copies nothing per task. `sum` is
+   the same with `+`; `max` takes the lanes' max and then one lane's
+   with each element of the tail, so a NaN is passed over and `-0.0`
+   is below `0.0` on every target, where the scalar `max` keeps the
+   first of equals and a NaN at the front; `softmax` along the last
+   axis takes `max` and `sum` of each line and divides in lanes, the
+   exponentials alone in `f64` until there is a vector `exp`. Along
+   another axis, and for every other `T`, the step 2 loops remain;
+   `exp`, `log`, `tanh` and `sqrt` compute in `f64` as before. Tested
+   by std/tensor/kernels_test.dx, each kernel bit for bit against a
+   scalar loop written in that order, for sizes on either side of the
+   lanes, for products past a block, of rows not a multiple of four,
+   by a vector, of no rows or columns, and one split across tasks, a
+   NaN and signed zeros in `max`; by ok/tensorkernels.dx, checksums of
+   the bits of each kernel, under `TestPrograms`, `TestLLVMBackend`,
+   both forms of `TestSimdLowerings` and, in `TestCrossBuildRuns`, the
+   other architecture's qemu against this one's. bench/matmul times a
+   512 by 512 product: on a ten-core arm64 Mac the kernel takes 12 ms,
+   the step 2 loop, which a tensor of a named `f32` still takes, 1.6 s,
+   and C's i-k-j loop at `-O2` 106 ms; at 1024, 284 ms against C's
+   3.5 s. SPEC §8.2 says which operations are in lanes.
 5. **`std/tensor/grad`.** The tape, `param`, `input`, `mark`,
    `rewind`, the operations above with their backward rules, `custom`,
    `backward`, `grad` and `step_sgd`. Test: every operation's gradient

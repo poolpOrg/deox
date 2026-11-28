@@ -1,0 +1,25 @@
+// The input cut where its own bytes say: each piece is as long as its
+// first byte, plus one, and an empty piece is fed before each piece
+// whose first byte is even.
+fn pieces_of(data: string) -> List[string] {
+    let mut out = List[string]()
+    let mut at: size = 0
+    while at < data.len() {
+        if data[at] % 2 == 0 { out.push("") }
+        let end = if at + data[at] as size + 1 < data.len() { at + data[at] as size + 1 } else { data.len() }
+        out.push(data[at..end].copy())
+        at = end
+    }
+    return out
+}
+
+@fuzz fn pieces_hash_as_one(data: string) {
+    let mut h = new()
+    let mut h224 = new224()
+    for p in pieces_of(data) {
+        h.update(p)
+        h224.update(p)
+    }
+    assert(h.sum() == sum(data), "SHA-256 in pieces is SHA-256 in one")
+    assert(h224.sum() == sum224(data), "SHA-224 in pieces is SHA-224 in one")
+}
