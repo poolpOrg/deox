@@ -1,7 +1,6 @@
 // What unit parameters refuse (docs/units.md): a unit added to U in a
 // body checked once, two units for one U, an exponent no U fits, a U no
-// argument says, a unit where a type is wanted and the reverse, and a
-// type generic in units, which is not built yet.
+// argument says, and a unit where a type is wanted and the reverse.
 import "math"
 
 unit m
@@ -33,10 +32,6 @@ fn zero[U: unit]() -> f64[U] {
 
 fn first[T](xs: []T) -> int {
     return 0
-}
-
-struct Vec3[U: unit] {                              // ERROR "a type generic in units, Vec3[U: unit], is not built yet"
-    x: f64
 }
 
 fn main() {
