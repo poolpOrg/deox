@@ -28,7 +28,7 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>games.md</b></nav>
 <main>
 <h1 id="a-game-framework-through-the-ffi-a-design-sketch"><a href="#a-game-framework-through-the-ffi-a-design-sketch">A game framework through the FFI: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Steps 1 to 3 are done;
+<p>Status: a sketch, being built step by step. Steps 1 to 4 are done;
 their <em>Done</em> paragraphs say what was built and how it is tested. The main
 thread is docs/gui.md's (#85). It is written to find out whether a C
 game framework can be used from deoxlang as it is written, through
@@ -335,13 +335,47 @@ structs through <code>extern "c" fn</code> pointers to functions of its own;
 cmd/deox's <code>TestCrossBuildRuns</code> runs it for the other architecture
 under qemu against that architecture's libm, under both backends.</p>
 </li>
-<li><strong>The game.</strong> examples/grid/, its rules under <code>deox test</code>, its
+<li>
+<p><strong>The game.</strong> examples/grid/, its rules under <code>deox test</code>, its
 headless run in the cgen tests, skipping without SDL3; a CI job that
 builds a pinned SDL3 release on ubuntu-24.04 (cached as <code>ci-apt.sh</code>
 caches packages) and takes Homebrew's on macOS-15, where the window
 is a real Cocoa one and the main-thread rule bites; its skip
 allowed nowhere else. The bindings' remaining gaps found by writing
-it are fixed here or listed in this sketch.</li>
+it are fixed here or listed in this sketch.</p>
+<p><em>Done.</em> examples/grid/ is a module of two packages: <code>game</code>, the
+rules, a snake on a 16 by 12 grid with its own generator for the
+food, tested by <code>deox test examples/grid/game</code> without SDL; and the
+program, which imports <code>SDL3/SDL.h</code>, runs inside <code>main_thread</code>,
+draws with <code>SDL_RenderFillRect</code> and reads the arrow keys. With
+<code>-script=FILE</code> it pushes each line's input as an
+<code>SDL_EVENT_KEY_DOWN</code>, reads it back through <code>SDL_PollEvent</code> as the
+keyboard's, draws into a hidden window with the software renderer,
+and prints the score and the SHA-256 of the last frame, read back
+with <code>SDL_RenderReadPixels</code>. <code>TestGrid</code> (internal/cgen) plays
+testdata/grid/game.script under both backends and compares both
+lines; Cocoa, SDL's offscreen driver and its dummy one give the same
+frame. scripts/ci-sdl3.sh builds SDL 3.4.20, checked by its SHA-256,
+without X11 or Wayland (<code>SDL_UNIX_CONSOLE_BUILD</code>), into a directory
+the <code>sdl</code> job of ci.yml caches by the script's hash, and that job
+runs <code>TestSDLMainThread</code> and <code>TestGrid</code> with no skip allowed; the
+macOS job runs the same against Homebrew's SDL3, in Cocoa windows.
+Elsewhere the two skip without SDL3, and <code>TestWindowsExamples</code>
+skips the game, whose header no Windows toolchain there has.</p>
+<p>Writing it found one bug, fixed here: an enum with no negative
+values is unsigned to clang, which wraps each initializer in a
+conversion, and <code>deox bind</code> read past it and numbered the constants
+from zero, so <code>SDL_PIXELFORMAT_ARGB8888</code> was bound as 29 and not
+<code>0x16362004</code>. The value is now read under the conversions
+(<code>enumValue</code>), tested by demo.h's <code>demo_format</code>. Two frictions are
+left as they are: a bound <code>float</code> field is <code>ffi.c_float</code>, distinct
+from <code>f32</code>, so a rectangle is written with <code>as ffi.c_float</code>; and
+<code>&amp;x</code> passed for a <code>*T</code> parameter, <code>SDL_RenderFillRect</code>'s <code>const
+SDL_FRect *</code>, still asks for <code>let mut x</code>. SDL's own: its offscreen
+driver makes a window for GL unless the render driver is named
+first, so the game sets <code>SDL_HINT_RENDER_DRIVER</code> to <code>software</code>
+before it makes one.</p>
+</li>
 <li><strong>The SPEC.</strong> §9 for what step 3 and 4 settle, §11.20 for the
 union's layout, and the
 persona page's line, which the website's owner changes.</li>

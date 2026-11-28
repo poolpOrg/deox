@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>examples/grid/game/game.dx · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../../../index.html"><img src="../../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../../index.html#features">Features</a>
+    <a href="../../../personas.html">Who for</a>
+    <a href="../../../docs/README.html">Docs</a>
+    <a href="../../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../../index.html">deox</a> › examples › grid › game › <b>game.dx</b></nav>
+<main>
+<p class="actions"><a class="btn" href="game.dx" download>Download</a></p>
+<pre class="code source" data-lang="dx">// The rules of grid, with no C in them: a snake on a grid that turns,
+// moves one cell a tick, eats the food and grows, and dies on a wall or
+// on itself. The food is placed by a generator of the game's own, so a
+// seed and the same inputs always give the same game.
+
+/// The grid's width and height, in cells.
+pub let width: size = 16
+pub let height: size = 12
+
+/// What the player asks for at a tick.
+pub enum Input {
+    Idle
+    Up
+    Down
+    Left
+    Right
+}
+
+/// A cell of the grid.
+pub struct Cell {
+    pub x: size
+    pub y: size
+}
+
+/// A game: the snake, head first, the way it goes, the food, the score.
+pub struct State {
+    pub snake: List[Cell]
+    pub food: Cell
+    pub score: int
+    pub alive: bool
+    going: Input
+    rng: u64
+}
+
+/// A game at its start: a snake of three cells in the middle, going
+/// right, and the food placed from seed.
+pub fn start(seed: u64) -&gt; State {
+    let mut s = State{ snake: List[Cell](), food: Cell{ x: 0, y: 0 }, score: 0, alive: true, going: Right, rng: seed }
+    for i in 0..(3 as size) {
+        s.snake.push(Cell{ x: width / 2 - i, y: height / 2 })
+    }
+    s.place()
+    return s
+}
+
+fn opposite(a: Input, b: Input) -&gt; bool {
+    return match a {
+        Up    =&gt; b == Input.Down
+        Down  =&gt; b == Input.Up
+        Left  =&gt; b == Input.Right
+        Right =&gt; b == Input.Left
+        Idle  =&gt; false
+    }
+}
+
+/// One tick: turn as asked, unless it is back onto the snake's own
+/// neck, and move. Nothing moves once the snake is dead.
+pub fn (s: mut State) step(input: Input) {
+    if !s.alive { return }
+    if input != Input.Idle &amp;&amp; !opposite(input, s.going) {
+        s.going = input
+    }
+    let head = s.snake[0]
+    let next = match s.going {
+        Up    =&gt; if head.y &gt; 0 { Some(Cell{ x: head.x, y: head.y - 1 }) } else { None }
+        Down  =&gt; if head.y + 1 &lt; height { Some(Cell{ x: head.x, y: head.y + 1 }) } else { None }
+        Left  =&gt; if head.x &gt; 0 { Some(Cell{ x: head.x - 1, y: head.y }) } else { None }
+        Right =&gt; if head.x + 1 &lt; width { Some(Cell{ x: head.x + 1, y: head.y }) } else { None }
+        Idle  =&gt; None
+    }
+    let cell = next or {
+        s.alive = false
+        return
+    }
+    let eats = cell == s.food
+    if !eats {
+        discard s.snake.pop()
+    }
+    if s.holds(cell) {
+        s.alive = false
+        return
+    }
+    s.snake.insert(0, cell)
+    if eats {
+        s.score += 1
+        s.place()
+    }
+}
+
+/// Whether the snake covers cell.
+pub fn (s: State) holds(cell: Cell) -&gt; bool {
+    for c in s.snake {
+        if c == cell { return true }
+    }
+    return false
+}
+
+// place puts the food on a free cell, the generator's pick among them.
+fn (s: mut State) place() {
+    let free = width * height - s.snake.len()
+    if free == 0 {
+        s.alive = false
+        return
+    }
+    s.rng = u64.wrapping_add(u64.wrapping_mul(s.rng, 6364136223846793005), 1442695040888963407)
+    let mut n = ((s.rng &gt;&gt; 33) % free as u64) as size
+    for y in 0..height {
+        for x in 0..width {
+            let c = Cell{ x: x, y: y }
+            if s.holds(c) { continue }
+            if n == 0 {
+                s.food = c
+                return
+            }
+            n -= 1
+        }
+    }
+}
+
+/// The input a line of a script names: up, down, left, right, or
+/// anything else for none.
+pub fn parse(word: string) -&gt; Input {
+    return match word {
+        "up"    =&gt; Up
+        "down"  =&gt; Down
+        "left"  =&gt; Left
+        "right" =&gt; Right
+        _       =&gt; Idle
+    }
+}
+</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../../main.js" defer></script>
+</body>
+</html>

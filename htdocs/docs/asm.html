@@ -28,13 +28,13 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>asm.md</b></nav>
 <main>
 <h1 id="inline-assembly-a-design-sketch"><a href="#inline-assembly-a-design-sketch">Inline assembly: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Steps 1 to 4 of "How it
-would be built" are done, and their <em>Done</em> paragraphs say what was
-built and how it is tested; the rest is not implemented. It is
-written to find out whether deoxlang can let unsafe code write a few
-instructions in place, with every register it reads and writes named
-and typed, so that the checker knows what the block touches, both
-backends lower it, and <code>unsafe</code> still says where to look.</p>
+<p>Status: built. The five steps of "How it would be built" are done,
+and their <em>Done</em> paragraphs say what was built and how it is tested;
+the open questions at the end are not. It was written to find out
+whether deoxlang can let unsafe code write a few instructions in
+place, with every register it reads and writes named and typed, so
+that the checker knows what the block touches, both backends lower
+it, and <code>unsafe</code> still says where to look.</p>
 <h2 id="why"><a href="#why">Why</a></h2>
 <p><code>volatile</code>, <code>atomic</code>, <code>@builtin</code> and the layout attributes
 (docs/freestanding.md) reach most of what a kernel or firmware does
@@ -492,9 +492,28 @@ a freestanding build did not pass <code>-masm=intel</code> to the unit with an
 kernels in <code>checkAsm</code>: no <code>port_out8</code> or <code>port_in8</code> in the x86-64
 one, and <code>mmu_on</code> in the arm64 one.</p>
 </li>
-<li><strong>riscv64</strong>, once issue #63 makes it a target: its blocks compiled
+<li>
+<p><strong>riscv64</strong>, once issue #63 makes it a target: its blocks compiled
 by both backends. Test: step 2's program with a riscv64 block,
-under qemu.</li>
+under qemu.</p>
+<p><em>Done.</em> The lowering of steps 2 and 3 takes the riscv64 block as it
+takes the others: a float class is <code>f</code> in both C and the IR, an
+explicit register is its ABI name (<code>"a0"</code>, <code>"f10"</code>), a placeholder
+has no width to print, and nothing steps over a red zone, which the
+RISC-V psABI does not have. RISC-V has no flags, so the IR clobbers
+none whatever <code>preserves_flags</code> says; the C keeps <code>"cc"</code>, which gcc
+and clang take on every target. The step's program found that
+RV64GC, the targets' baseline (docs/targets.md), has no byte
+reversal, leading zeros or population count, which are Zbb's: its
+riscv64 blocks loop instead, through numeric labels, and <code>machine</code>
+reads <code>rdtime</code>. Tested by internal/cgen/testdata/inlineasm.dx, now
+with a riscv64 block in every function, in <code>TestCrossBuildRuns</code>,
+which builds it for linux/riscv64 with each backend and runs it
+under qemu, the same output as on the host; by <code>TestAsmLowering</code>,
+<code>TestAsmLLVMLowering</code> and <code>TestAsmInIR</code>, the C and the IR for
+riscv64; and by testdata/asmtrap.dx's <code>ebreak</code>, which <code>TestAsmTrap</code>
+runs where the host is riscv64.</p>
+</li>
 </ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>

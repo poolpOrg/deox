@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>examples/grid/main.dx · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../../index.html"><img src="../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../index.html#features">Features</a>
+    <a href="../../personas.html">Who for</a>
+    <a href="../../docs/README.html">Docs</a>
+    <a href="../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../index.html">deox</a> › examples › grid › <b>main.dx</b></nav>
+<main>
+<p class="actions"><a class="btn" href="main.dx" download>Download</a></p>
+<pre class="code source" data-lang="dx">// grid: a snake on a grid, drawn with SDL3 (docs/games.md, step 4).
+//
+//   grid                 play: the arrow keys turn, escape quits
+//   grid -script=FILE    play FILE's inputs, one line a tick (up, down,
+//                        left, right, or anything else for none), then
+//                        print the score and a SHA-256 of the last frame
+//
+// The rules are package game's, with no C in them; this file is the C
+// side: a window on the process's first thread, the keyboard read into
+// inputs, the grid drawn with SDL's renderer. A script's inputs are
+// pushed as key events and read back like the keyboard's, so the run
+// CI makes with SDL_VIDEO_DRIVER=offscreen goes through the same path
+// as a game played. SDL3 is found through $CPATH and $LIBRARY_PATH.
+import "SDL3/SDL.h"
+import "crypto/sha256"
+import "encoding/hex"
+import "ffi"
+import "example.com/grid/game"
+import "os"
+import "runtime"
+import "strings"
+
+link "SDL3"
+
+// The side of a cell, in pixels, and the milliseconds a tick lasts
+// when played.
+let cell: size = 8
+let tick: u32 = 120
+
+fn main() {
+    let mut script: Option[List[game.Input]] = None
+    let args = os.args()
+    for i in 1..args.len() {
+        let arg = args[i]
+        if strings.starts_with(arg, "-script=") {
+            let text = match os.read_file(strings.trim_prefix(arg, "-script=")) {
+                Ok(t)  =&gt; t
+                Err(e) =&gt; {
+                    eprint(f"grid: {e}")
+                    os.exit(1)
+                }
+            }
+            let mut inputs = List[game.Input]()
+            for line in strings.lines(text) {
+                inputs.push(game.parse(strings.trim(line, " \t\r")))
+            }
+            script = Some(inputs)
+        } else {
+            eprint("usage: grid [-script=FILE]")
+            os.exit(2)
+        }
+    }
+    runtime.main_thread(fn() { play(script) })
+}
+
+// The renderer of a window of the grid's size, or a panic saying what
+// SDL refused. A script draws with the software renderer, whose pixels
+// are the same on every machine.
+fn open(scripted: bool) -&gt; (*mut SDL.SDL_Window, *mut SDL.SDL_Renderer) {
+    unsafe {
+        let software = ffi.to_cstring("software")
+        if scripted {
+            // Asked before the window is made, which is then made for
+            // it: without GL, which the offscreen driver has none of.
+            let hint = ffi.to_cstring(SDL.SDL_HINT_RENDER_DRIVER)
+            discard SDL.SDL_SetHint(hint.ptr(), software.ptr())
+        }
+        if !SDL.SDL_Init(SDL.SDL_INIT_VIDEO as u32) {
+            panic("SDL_Init: " + ffi.from_cstring(SDL.SDL_GetError()))
+        }
+        let title = ffi.to_cstring("grid")
+        let flags = if scripted { SDL.SDL_WINDOW_HIDDEN as u64 } else { 0 as u64 }
+        let w = SDL.SDL_CreateWindow(title.ptr(), (game.width * cell) as ffi.c_int, (game.height * cell) as ffi.c_int, flags)
+        if w == nil {
+            panic("SDL_CreateWindow: " + ffi.from_cstring(SDL.SDL_GetError()))
+        }
+        let name = if scripted { software.ptr() } else { nil }
+        let r = SDL.SDL_CreateRenderer(w, name)
+        if r == nil {
+            panic("SDL_CreateRenderer: " + ffi.from_cstring(SDL.SDL_GetError()))
+        }
+        return (w, r)
+    }
+}
+
+fn play(script: Option[List[game.Input]]) {
+    let scripted = script.is_some()
+    let (window, r) = open(scripted)
+    let mut s = game.start(1)
+    let mut t: size = 0
+    let mut quit = false
+    while !quit {
+        let mut input = game.Input.Idle
+        if let Some(inputs) = script {
+            if t == inputs.len() { break }
+            push(inputs[t])
+        }
+        unsafe {
+            let mut ev = SDL.SDL_Event()
+            while SDL.SDL_PollEvent(&amp;ev) {
+                let kind = *ffi.as_ptr[u32](ffi.as_void[SDL.SDL_Event](&amp;ev))
+                if kind == SDL.SDL_EVENT_QUIT as u32 {
+                    quit = true
+                } else if kind == SDL.SDL_EVENT_KEY_DOWN as u32 {
+                    let key = (*ffi.as_ptr[SDL.SDL_KeyboardEvent](ffi.as_void[SDL.SDL_Event](&amp;ev))).key
+                    if key == SDL.SDLK_ESCAPE as u32 { quit = true }
+                    let asked = from_key(key)
+                    if asked != game.Input.Idle { input = asked }
+                }
+            }
+        }
+        s.step(input)
+        draw(r, s)
+        t += 1
+        if !scripted {
+            if !s.alive { quit = true }
+            unsafe { SDL.SDL_Delay(tick) }
+        }
+    }
+    print(f"score {s.score} ticks {t} alive {s.alive}")
+    if scripted {
+        print(f"frame {frame(r)}")
+    }
+    unsafe {
+        SDL.SDL_DestroyRenderer(r)
+        SDL.SDL_DestroyWindow(window)
+        SDL.SDL_Quit()
+    }
+}
+
+fn from_key(key: u32) -&gt; game.Input {
+    if key == SDL.SDLK_UP as u32 { return game.Input.Up }
+    if key == SDL.SDLK_DOWN as u32 { return game.Input.Down }
+    if key == SDL.SDLK_LEFT as u32 { return game.Input.Left }
+    if key == SDL.SDLK_RIGHT as u32 { return game.Input.Right }
+    return game.Input.Idle
+}
+
+fn to_key(input: game.Input) -&gt; u32 {
+    return match input {
+        Up    =&gt; SDL.SDLK_UP as u32
+        Down  =&gt; SDL.SDLK_DOWN as u32
+        Left  =&gt; SDL.SDLK_LEFT as u32
+        Right =&gt; SDL.SDLK_RIGHT as u32
+        Idle  =&gt; 0
+    }
+}
+
+// push puts a script's input on SDL's queue as the key press it names.
+fn push(input: game.Input) {
+    if input == game.Input.Idle { return }
+    unsafe {
+        let mut ev = SDL.SDL_Event()
+        let key = ffi.as_ptr[SDL.SDL_KeyboardEvent](ffi.as_void[SDL.SDL_Event](&amp;ev))
+        (*key).type = SDL.SDL_EVENT_KEY_DOWN
+        (*key).key = to_key(input)
+        (*key).down = true
+        if !SDL.SDL_PushEvent(&amp;ev) {
+            panic("SDL_PushEvent: " + ffi.from_cstring(SDL.SDL_GetError()))
+        }
+    }
+}
+
+fn fill(r: *mut SDL.SDL_Renderer, c: game.Cell, red: u8, green: u8, blue: u8) {
+    unsafe {
+        let mut rect = SDL.SDL_FRect{ x: (c.x * cell) as ffi.c_float, y: (c.y * cell) as ffi.c_float, w: cell as ffi.c_float, h: cell as ffi.c_float }
+        discard SDL.SDL_SetRenderDrawColor(r, red, green, blue, 255)
+        discard SDL.SDL_RenderFillRect(r, &amp;rect)
+    }
+}
+
+fn draw(r: *mut SDL.SDL_Renderer, s: game.State) {
+    unsafe {
+        discard SDL.SDL_SetRenderDrawColor(r, 16, 16, 24, 255)
+        discard SDL.SDL_RenderClear(r)
+    }
+    fill(r, s.food, 220, 60, 60)
+    for c in s.snake {
+        if s.alive { fill(r, c, 80, 200, 120) } else { fill(r, c, 120, 120, 120) }
+    }
+    fill(r, s.snake[0], 240, 240, 160)
+    unsafe { discard SDL.SDL_RenderPresent(r) }
+}
+
+// frame is the SHA-256 of the pixels last drawn, read back as ARGB8888
+// one row at a time, so that a surface's padding is not hashed.
+fn frame(r: *mut SDL.SDL_Renderer) -&gt; string {
+    unsafe {
+        let read = SDL.SDL_RenderReadPixels(r, nil)
+        if read == nil {
+            panic("SDL_RenderReadPixels: " + ffi.from_cstring(SDL.SDL_GetError()))
+        }
+        let px = SDL.SDL_ConvertSurface(read, SDL.SDL_PIXELFORMAT_ARGB8888)
+        SDL.SDL_DestroySurface(read)
+        if px == nil {
+            panic("SDL_ConvertSurface: " + ffi.from_cstring(SDL.SDL_GetError()))
+        }
+        let mut h = sha256.new()
+        let base = ffi.address[ffi.c_void]((*px).pixels)
+        let row = (*px).w as size * 4
+        for y in 0..(*px).h as size {
+            let p = ffi.ptr_at[ffi.c_void](base + y * (*px).pitch as size)
+            h.update(ffi.string_from(p, row))
+        }
+        SDL.SDL_DestroySurface(px)
+        return hex.encode(h.sum())
+    }
+}
+</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../main.js" defer></script>
+</body>
+</html>

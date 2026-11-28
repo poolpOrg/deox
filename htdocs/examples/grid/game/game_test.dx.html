@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>examples/grid/game/game_test.dx · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../../../index.html"><img src="../../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../../index.html#features">Features</a>
+    <a href="../../../personas.html">Who for</a>
+    <a href="../../../docs/README.html">Docs</a>
+    <a href="../../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../../index.html">deox</a> › examples › grid › game › <b>game_test.dx</b></nav>
+<main>
+<p class="actions"><a class="btn" href="game_test.dx" download>Download</a></p>
+<pre class="code source" data-lang="dx">@test fn it_starts_in_the_middle_going_right() {
+    let s = start(1)
+    assert(s.snake.len() == 3, "three cells")
+    assert(s.snake[0] == Cell{ x: 8, y: 6 }, "the head")
+    assert(s.alive &amp;&amp; s.score == 0, "alive, no score")
+    assert(!s.holds(s.food), "the food is on a free cell")
+}
+
+@test fn it_moves_one_cell_a_tick() {
+    let mut s = start(1)
+    s.step(Input.Idle)
+    assert(s.snake[0] == Cell{ x: 9, y: 6 }, "one to the right")
+    assert(s.snake.len() == 3, "the same length")
+    s.step(Input.Up)
+    assert(s.snake[0] == Cell{ x: 9, y: 5 }, "one up")
+}
+
+@test fn it_does_not_turn_back_on_itself() {
+    let mut s = start(1)
+    s.step(Input.Left)
+    assert(s.alive, "turning back is ignored")
+    assert(s.snake[0] == Cell{ x: 9, y: 6 }, "still going right")
+}
+
+@test fn a_wall_kills() {
+    let mut s = start(1)
+    for _ in 0..20 { s.step(Input.Idle) }
+    assert(!s.alive, "dead on the right wall")
+    let len = s.snake.len()
+    s.step(Input.Up)
+    assert(!s.alive &amp;&amp; s.snake.len() == len, "nothing moves once dead")
+}
+
+@test fn it_dies_on_itself() {
+    let mut s = start(1)
+    // Grow to five, then turn in a tight square.
+    s.food = Cell{ x: 9, y: 6 }
+    s.step(Input.Idle)
+    s.food = Cell{ x: 10, y: 6 }
+    s.step(Input.Idle)
+    assert(s.snake.len() == 5 &amp;&amp; s.score == 2, "two eaten")
+    s.food = Cell{ x: 0, y: 0 }
+    s.step(Input.Up)
+    s.step(Input.Left)
+    s.step(Input.Down)
+    assert(!s.alive, "the head ran into the body")
+}
+
+@test fn eating_grows_and_places_new_food() {
+    let mut s = start(7)
+    s.food = Cell{ x: 9, y: 6 }
+    s.step(Input.Idle)
+    assert(s.score == 1 &amp;&amp; s.snake.len() == 4, "grown by one")
+    assert(!s.holds(s.food), "new food on a free cell")
+}
+
+@test fn the_same_seed_gives_the_same_food() {
+    let a = start(42)
+    let b = start(42)
+    assert(a.food == b.food, "same seed, same food")
+}
+
+@test fn a_script_names_the_inputs() {
+    assert(parse("up") == Input.Up &amp;&amp; parse("left") == Input.Left &amp;&amp; parse("") == Input.Idle &amp;&amp; parse("jump") == Input.Idle, "the words")
+}
+</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../../main.js" defer></script>
+</body>
+</html>
