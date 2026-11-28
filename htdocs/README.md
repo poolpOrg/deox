@@ -11,6 +11,7 @@ Hand-written, and committed:
 - `security.html`: what safe code cannot do, and how each promise is
   kept.
 - `performance.html`: the benchmarks, and what makes deox fast.
+- `targets.html`: every target, and how each one is tested.
 - `style.css`: the look (frames with a hard shadow, dithering, the pixel
   face for headings), in light and dark.
 - `main.js`: the highlighter for the samples, the tabs, the copy buttons.
