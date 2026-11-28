@@ -223,7 +223,7 @@ Each step stands alone, with its own test:
    about a program a page shows failing, since some of the mistakes do
    not parse. Nine of the seventeen errors are not instructions yet:
    `x := 1`, `List<int>()`, an `impl` block, `|x| x * 2`, `c ? a : b`,
-   a C `for`, `import "fmt"`, `.unwrap()` and an `int` index each get a
+   a C `for`, `fmt.Println`, `.unwrap()` and an `int` index each get a
    parse or type error that does not say what to write.
 2. **`deox doc -brief` and the generated library section.** A flag that
    prints, for the names given, the signature and the first sentence of

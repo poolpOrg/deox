@@ -232,7 +232,7 @@ measured: step 4 measures it. TestBlocks no longer asks the formatter
 about a program a page shows failing, since some of the mistakes do
 not parse. Nine of the seventeen errors are not instructions yet:
 <code>x := 1</code>, <code>List&lt;int&gt;()</code>, an <code>impl</code> block, <code>|x| x * 2</code>, <code>c ? a : b</code>,
-a C <code>for</code>, <code>import "fmt"</code>, <code>.unwrap()</code> and an <code>int</code> index each get a
+a C <code>for</code>, <code>fmt.Println</code>, <code>.unwrap()</code> and an <code>int</code> index each get a
 parse or type error that does not say what to write.</p>
 </li>
 <li>**<code>deox doc -brief</code> and the generated library section.** A flag that

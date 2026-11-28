@@ -685,14 +685,11 @@ reference/code/mistakes/forc.dx:2:38: expected end of statement, found )
 reference/code/mistakes/forc.dx:3:1: expected declaration, found }
 3 error(s)</pre>
 <p>There is no <code>fmt</code>: <code>print(f"...")</code> and interpolation.</p>
-<pre class="code" data-lang="dx">import "fmt"
-
-fn main() {
+<pre class="code" data-lang="dx">fn main() {
     fmt.Println("hi")
 }</pre>
-<pre class="code">reference/code/mistakes/println.dx:1:1: cannot import "fmt": no package at /Users/gilles/Wip/github.com/poolpOrg/deox/.claude/worktrees/sketch-68-b8cd68/std/fmt
-reference/code/mistakes/println.dx:4:5: undefined: fmt
-2 error(s)</pre>
+<pre class="code">reference/code/mistakes/println.dx:2:5: undefined: fmt
+1 error(s)</pre>
 <p>There is no <code>unwrap()</code>: <code>m.get("a") or 0</code>, <code>?</code>, or <code>or panic("why")</code>.</p>
 <pre class="code" data-lang="dx">fn main() {
     let m = Map[string, int]()

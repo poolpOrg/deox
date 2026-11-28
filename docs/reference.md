@@ -797,17 +797,14 @@ reference/code/mistakes/forc.dx:3:1: expected declaration, found }
 There is no `fmt`: `print(f"...")` and interpolation.
 
 ```dx fails=reference/code/mistakes/println.dx
-import "fmt"
-
 fn main() {
     fmt.Println("hi")
 }
 ```
 
 ```text error
-reference/code/mistakes/println.dx:1:1: cannot import "fmt": no package at /Users/gilles/Wip/github.com/poolpOrg/deox/.claude/worktrees/sketch-68-b8cd68/std/fmt
-reference/code/mistakes/println.dx:4:5: undefined: fmt
-2 error(s)
+reference/code/mistakes/println.dx:2:5: undefined: fmt
+1 error(s)
 ```
 
 There is no `unwrap()`: `m.get("a") or 0`, `?`, or `or panic("why")`.

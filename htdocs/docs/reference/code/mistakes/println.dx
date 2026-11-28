@@ -1,5 +1,3 @@
-import "fmt"
-
 fn main() {
     fmt.Println("hi")
 }
