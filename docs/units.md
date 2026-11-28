@@ -457,7 +457,8 @@ Each step stands alone, with its own test:
    (`generic`), and a type's key leaves units out (`types.KeyString`),
    so `[]f64[m]` and `[]f64[U]` are one C type. `math.sqrt` in
    std/math/math.dx is `fn sqrt[U: unit](x: f64[U**2]) -> f64[U]`. A
-   type generic in units is refused until step 4. Tested by
+   type generic in units is refused until step 4. `deox doc` prints
+   a number's unit as written, so sqrt's page shows `f64[U**2]`. Tested by
    `TestUnitParams` in internal/cgen, which generates the C and the IR
    of a program calling `mean` over metres and seconds and `math.sqrt`
    of an area and of an `f64`, and of the same program with plain

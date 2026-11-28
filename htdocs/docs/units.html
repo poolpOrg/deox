@@ -428,7 +428,8 @@ function generic only in units is plain to both backends
 (<code>generic</code>), and a type's key leaves units out (<code>types.KeyString</code>),
 so <code>[]f64[m]</code> and <code>[]f64[U]</code> are one C type. <code>math.sqrt</code> in
 std/math/math.dx is <code>fn sqrt[U: unit](x: f64[U**2]) -&gt; f64[U]</code>. A
-type generic in units is refused until step 4. Tested by
+type generic in units is refused until step 4. <code>deox doc</code> prints
+a number's unit as written, so sqrt's page shows <code>f64[U**2]</code>. Tested by
 <code>TestUnitParams</code> in internal/cgen, which generates the C and the IR
 of a program calling <code>mean</code> over metres and seconds and <code>math.sqrt</code>
 of an area and of an <code>f64</code>, and of the same program with plain
