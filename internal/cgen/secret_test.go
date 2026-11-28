@@ -15,7 +15,7 @@ import (
 
 // secretOpsSource is a program that runs every comparison, wrapping
 // form, bitwise operator, shift and conversion on secrets of each
-// integer type, over the pairs of a set of edge values, and compares
+// integer type, and subtle's pick, equal_secrets and lookup, over the pairs of a set of edge values, and compares
 // each result with the same operation on public values. A comparison of
 // secrets is a mask, so it is compared with the public comparison made
 // a mask. The program prints, per type, how many checks it made and how
@@ -37,6 +37,7 @@ func secretOpsSource() (string, map[string]int) {
 	cmps := []string{"==", "!=", "<", "<=", ">", ">="}
 	checks := map[string]int{}
 	var b strings.Builder
+	b.WriteString("import \"crypto/subtle\"\n")
 	for _, t := range tys {
 		vals := []string{t.name + ".min", t.name + ".min + 1", "0", "1", "2", "42", t.name + ".max - 1", t.name + ".max"}
 		if t.signed {
@@ -77,6 +78,17 @@ func secretOpsSource() (string, map[string]int) {
 		fmt.Fprintf(&b, "    if declassify(u8.truncate(sa)) != u8.truncate(a) { bad += 1 }\n")
 		fmt.Fprintf(&b, "    let mut m = sa\n    m ^= b\n    m >>= 2\n")
 		fmt.Fprintf(&b, "    if declassify(m) != (a ^ b) >> 2 { bad += 1 }\n")
+		n += 6
+		// subtle's forms: a pick by a mask from a comparison, the mask of
+		// two arrays' equality, and a lookup by a secret index.
+		fmt.Fprintf(&b, "    if declassify(subtle.pick(sa < sb, sa, sb)) != (if a < b { a } else { b }) { bad += 1 }\n")
+		fmt.Fprintf(&b, "    if declassify(subtle.pick(sa != sb, a, 0)) != (if a != b { a } else { 0 }) { bad += 1 }\n")
+		fmt.Fprintf(&b, "    let xs: [2]Secret[%s] = [sa, sb]\n    let ys: [2]Secret[%s] = [a, b]\n    let zs: [2]Secret[%s] = [b, a]\n", t.name, t.name, t.name)
+		fmt.Fprintf(&b, "    if declassify(subtle.equal_secrets(xs, ys)) != mask_%s(true) { bad += 1 }\n", t.name)
+		fmt.Fprintf(&b, "    if declassify(subtle.equal_secrets(xs, zs)) != mask_%s(a == b) { bad += 1 }\n", t.name)
+		fmt.Fprintf(&b, "    let one: Secret[size] = 1\n")
+		fmt.Fprintf(&b, "    if declassify(subtle.lookup(xs, one)) != b || declassify(subtle.lookup(xs, 0)) != a { bad += 1 }\n")
+		fmt.Fprintf(&b, "    if declassify(subtle.lookup(xs, 2)) != 0 { bad += 1 }\n")
 		n += 6
 		fmt.Fprintf(&b, "    return bad\n}\n")
 		fmt.Fprintf(&b, "fn run_%s() {\n    let vs: [%d]%s = [%s]\n    let mut bad = 0\n    let mut n = 0\n", t.name, len(vals), t.name, strings.Join(vals, ", "))
@@ -142,7 +154,8 @@ func TestSecretOps(t *testing.T) {
 // secretSelectSource is a program of functions that select by a mask
 // made by a comparison of secrets: of each width and signedness, with
 // expensive arms, with loaded arms, a table lookup that reads every
-// entry, and a swap. None has a loop, so that every conditional branch
+// entry, a swap, and subtle.pick by a mask made by arithmetic. None
+// has a loop, so that every conditional branch
 // in the code made of them is one the compiler made of a mask. For the
 // C backend each is @export("ct_NAME"), which it would otherwise inline
 // and fold the arguments of; the LLVM backend keeps an exported
@@ -192,8 +205,13 @@ func secretSelectSource(export bool) (string, []string) {
 	}
 	swap.WriteString("    return a[0] ^ b[1] ^ a[2] ^ b[3] ^ a[4]\n")
 	fn("swap", "f: [5]Secret[u64], g: [5]Secret[u64], s: Secret[u64]", "Secret[u64]", swap.String())
+	// subtle.pick by a mask made by arithmetic, the last step of
+	// Poly1305: g's top bit taken as a mask, which a compiler can tell
+	// is all ones or zero but for the barrier pick puts on it.
+	fn("pick_arith", "g: Secret[u64], x: Secret[u64], y: Secret[u64]", "Secret[u64]",
+		"    let keep = u64.wrapping_sub(g >> 63, 1)\n    return subtle.pick(keep, mix(x), y)\n")
 	b.WriteString("fn main() { }\n")
-	return b.String(), names
+	return "import \"crypto/subtle\"\n" + b.String(), names
 }
 
 // selectLike reports whether an instruction is a conditional branch or

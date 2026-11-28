@@ -10,7 +10,8 @@ import (
 // and what is refused gives exactly the one error, whose message says
 // why and what to write instead.
 func TestSecrets(t *testing.T) {
-	const head = `struct Fe { v: [5]Secret[u64] }
+	const head = `import "crypto/subtle"
+struct Fe { v: [5]Secret[u64] }
 let mask44: u64 = 0xfffffffffff
 let ks: Secret[u64] = 5
 fn widen[T: numeric](a: T) -> bool { return true }
@@ -47,6 +48,13 @@ fn f(a: Secret[u64], b: Secret[u64], p: u64, q: u32, n: size, x: Secret[i32], k:
     l.push(k[0])
     let o: Option[Secret[u64]] = Some(a)`, ""},
 		{"package-level secret", `let r: Secret[u64] = ks == 5`, ""},
+		{"subtle's forms", `let r: Secret[u64] = subtle.pick(a < b, a, b)
+    let e: Secret[u8] = subtle.equal_secrets(k, j)
+    let l: Secret[u8] = subtle.lookup(k, a as Secret[size])`, ""},
+		{"public and constant arguments to a generic secret", `let r: Secret[u64] = subtle.pick(a == p, p, 0)
+    let s: Secret[u64] = subtle.pick(a, 1, b)
+    let l: Secret[u8] = subtle.lookup(k, n)
+    let e: Secret[u8] = subtle.equal_secrets(k[..1], j[1..])`, ""},
 
 		// Refused, with the fix.
 		{"trapping add", `let r = a + b`, "a + b traps on overflow, and the trap is a branch on secrets; write u64.wrapping_add(a, b)"},
@@ -60,14 +68,14 @@ fn f(a: Secret[u64], b: Secret[u64], p: u64, q: u32, n: size, x: Secret[i32], k:
 		{"compound division", `let mut m = a
     m %= 2`, "m %= 2 divides a secret, and a division takes a time that depends on its operands on most processors; a division by a constant power of two is a shift and its remainder a mask"},
 		{"shift by secret", `let r = p << a`, "p << a shifts by a secret count, and the check of the count is a branch on it; shift by a public count, or select between the shifts by a mask"},
-		{"if", `if a == b { }`, "if takes a bool, and a == b is a Secret[u64]: a branch on a secret shows in the time taken. Keep both results and pick one by a mask, (m & a) | (~m & b), where m is the comparison itself; or declassify(a == b) != 0, where the outcome is public"},
-		{"while", `while a < b { }`, "while takes a bool, and a < b is a Secret[u64]: a branch on a secret shows in the time taken. Keep both results and pick one by a mask, (m & a) | (~m & b), where m is the comparison itself; or declassify(a < b) != 0, where the outcome is public"},
-		{"and", `let r = a == b && true`, "&& takes a bool, and a == b is a Secret[u64]: a branch on a secret shows in the time taken. Keep both results and pick one by a mask, (m & a) | (~m & b), where m is the comparison itself; or declassify(a == b) != 0, where the outcome is public"},
-		{"not", `let r = !a`, "! takes a bool, and a is a Secret[u64]: a branch on a secret shows in the time taken. Keep both results and pick one by a mask, (m & a) | (~m & b), where m is the comparison itself; or declassify(a) != 0, where the outcome is public"},
+		{"if", `if a == b { }`, "if takes a bool, and a == b is a Secret[u64]: a branch on a secret shows in the time taken. Keep both results and pick one by a mask, subtle.pick(m, a, b), where m is the comparison itself; or declassify(a == b) != 0, where the outcome is public"},
+		{"while", `while a < b { }`, "while takes a bool, and a < b is a Secret[u64]: a branch on a secret shows in the time taken. Keep both results and pick one by a mask, subtle.pick(m, a, b), where m is the comparison itself; or declassify(a < b) != 0, where the outcome is public"},
+		{"and", `let r = a == b && true`, "&& takes a bool, and a == b is a Secret[u64]: a branch on a secret shows in the time taken. Keep both results and pick one by a mask, subtle.pick(m, a, b), where m is the comparison itself; or declassify(a == b) != 0, where the outcome is public"},
+		{"not", `let r = !a`, "! takes a bool, and a is a Secret[u64]: a branch on a secret shows in the time taken. Keep both results and pick one by a mask, subtle.pick(m, a, b), where m is the comparison itself; or declassify(a) != 0, where the outcome is public"},
 		{"guard", `match p {
         v if a == v => {}
         _ => {}
-    }`, "a guard takes a bool, and a == v is a Secret[u64]: a branch on a secret shows in the time taken. Keep both results and pick one by a mask, (m & a) | (~m & b), where m is the comparison itself; or declassify(a == v) != 0, where the outcome is public"},
+    }`, "a guard takes a bool, and a == v is a Secret[u64]: a branch on a secret shows in the time taken. Keep both results and pick one by a mask, subtle.pick(m, a, b), where m is the comparison itself; or declassify(a == v) != 0, where the outcome is public"},
 		{"match", `match a {
         0 => {}
         _ => {}
@@ -77,9 +85,12 @@ fn f(a: Secret[u64], b: Secret[u64], p: u64, q: u32, n: size, x: Secret[i32], k:
         _ => {}
     }`, "this pattern compares a Secret[u64], and which arm runs shows in the time taken; compute a mask with == and pick by it, or match on declassify(...) where the outcome is public"},
 		{"for bound", `for i in 0..n as Secret[size] { }`, "a range bound of Secret[size] is a branch on a secret at every step, which shows in the time taken; loop to a public bound and keep what each step gives by a mask"},
-		{"index by secret", `let r = tab[n as Secret[size]]`, "tab[n as Secret[size]] is indexed by a secret, and which entry is read shows in the cache; read every entry and keep one with a mask: (m & e) | (~m & acc), where m is the comparison i == k"},
-		{"array equality", `let r = k == j`, "k == j compares secrets and stops at the first difference, which shows in the time taken; fold the difference over the elements, d = d | (a[i] ^ b[i]), and compare d with 0 as a mask"},
-		{"struct equality", `let r = fe != ge`, "fe != ge compares secrets and stops at the first difference, which shows in the time taken; fold the difference over the elements, d = d | (a[i] ^ b[i]), and compare d with 0 as a mask"},
+		{"index by secret", `let r = tab[n as Secret[size]]`, "tab[n as Secret[size]] is indexed by a secret, and which entry is read shows in the cache; read every entry and keep one with a mask: declare the table of Secret[u8], public as it may be, and write subtle.lookup(tab, n as Secret[size])"},
+		{"secret table by secret", `let r = k[a as Secret[size]]`, "k[a as Secret[size]] is indexed by a secret, and which entry is read shows in the cache; read every entry and keep one with a mask: subtle.lookup(k, a as Secret[size])"},
+		{"table of structs by secret", `let fs: [2]Fe = [fe, ge]
+    let r = fs[a as Secret[size]]`, "fs[a as Secret[size]] is indexed by a secret, and which entry is read shows in the cache; read every entry and keep one with a mask, (m & e) | (~m & acc), where m is the comparison i == k"},
+		{"array equality", `let r = k == j`, "k == j compares secrets and stops at the first difference, which shows in the time taken; write subtle.equal_secrets(k, j), a mask, and declassify it where the outcome is public"},
+		{"struct equality", `let r = fe != ge`, "fe != ge compares secrets and stops at the first difference, which shows in the time taken; fold the difference over the fields, d = d | (a.f ^ b.f), and compare d with 0 as a mask"},
 		{"to public", `let r: u64 = a`, "a is a Secret[u64], and a secret is not given where a public u64 is wanted (let); declassify(a) lets it out, where that is meant"},
 		{"to public argument", `assert(a)`, "cannot use a, which holds secrets, as bool in argument cond of assert; a secret becomes public only through declassify"},
 		{"conversion to public", `let r = a as u64`, "a as u64 would make a public u64 of a secret; declassify(a) lets a secret out, where that is meant"},
@@ -94,6 +105,7 @@ fn f(a: Secret[u64], b: Secret[u64], p: u64, q: u32, n: size, x: Secret[i32], k:
 		{"numeric bound", `let r = widen(a)`, "Secret[u64] does not satisfy numeric: it is not numeric"},
 		{"equatable bound", `let r = same(a, b)`, "Secret[u64] does not satisfy equatable: it is not equatable"},
 		{"map key", `let r = Map[Secret[u8], int]()`, "Secret[u8] cannot be hashed: it holds secrets, and a table finds a key by comparing it, which shows the secret in the time taken; key by a public value, or declassify where the key is meant to be public"},
+		{"nothing to infer from", `let r = subtle.pick(1, 2, 3)`, "cannot infer T for pick; write pick[...](...)"},
 		{"not an integer", `let r: Secret[string] = "k"`, "Secret takes an integer type, not string: a secret is a number whose bits the checker keeps out of the program's timing; hold other secret data in an array of them, as [32]Secret[u8]"},
 	}
 	for _, tc := range cases {

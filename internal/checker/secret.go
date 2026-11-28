@@ -68,6 +68,28 @@ func wideningOf(from, to *types.Basic) bool {
 	return false // a negative value fits no unsigned type
 }
 
+// unifySecretArg unifies a parameter of type Secret[X] with a public
+// argument during inference, as assignable takes a public T where a
+// Secret[T] is wanted: X is unified with the argument's type, and an
+// untyped constant says nothing, leaving X to the other arguments, so
+// that subtle.pick(m, a, 0) takes its T from m and a. done is false
+// where the rule has nothing to say.
+func unifySecretArg(pt, at types.Type, binds map[*types.TypeParam]types.Type) (ok, done bool) {
+	elem := types.SecretElem(pt)
+	if elem == nil || at == nil || types.IsSecret(at) {
+		return false, false
+	}
+	if b, isBasic := at.(*types.Basic); isBasic && b.IsUntyped() {
+		if tp, isParam := elem.(*types.TypeParam); isParam {
+			if bound, has := binds[tp]; has {
+				return types.Unify(bound, at, binds), true
+			}
+			return true, true
+		}
+	}
+	return types.Unify(elem, at, binds), true
+}
+
 // secretOperands finds the type of a binary operation with a secret on
 // one side at least: the secret's. The other side is the same secret, a
 // public value of the type the secret holds, which is taken as secret,
@@ -161,7 +183,7 @@ func (c *Checker) secretBranch(op *operand, what string) bool {
 	if text == "" {
 		text = "the condition"
 	}
-	c.errorf(op.pos, "%s takes a bool, and %s is a %s: a branch on a secret shows in the time taken. Keep both results and pick one by a mask, (m & a) | (~m & b), where m is the comparison itself; or declassify(%s) != 0, where the outcome is public", what, text, op.typ, text)
+	c.errorf(op.pos, "%s takes a bool, and %s is a %s: a branch on a secret shows in the time taken. Keep both results and pick one by a mask, subtle.pick(m, a, b), where m is the comparison itself; or declassify(%s) != 0, where the outcome is public", what, text, op.typ, text)
 	return true
 }
 
@@ -175,8 +197,10 @@ func (c *Checker) secretPattern(pos token.Pos, t types.Type) bool {
 	return true
 }
 
-// secretIndex refuses a secret index or slice bound.
-func (c *Checker) secretIndex(e *ast.IndexExpr, ix *operand) bool {
+// secretIndex refuses a secret index or slice bound into a value of
+// type of. The fix names subtle.lookup where it applies: a table of
+// integers, which a public table is once declared as one of secrets.
+func (c *Checker) secretIndex(e *ast.IndexExpr, of types.Type, ix *operand) bool {
 	secret := types.IsSecret(ix.typ)
 	if r, ok := ix.typ.(*types.Range); ok {
 		secret = types.IsSecret(r.Elem)
@@ -184,7 +208,25 @@ func (c *Checker) secretIndex(e *ast.IndexExpr, ix *operand) bool {
 	if !secret {
 		return false
 	}
-	c.errorf(ix.pos, "%s is indexed by a secret, and which entry is read shows in the cache; read every entry and keep one with a mask: (m & e) | (~m & acc), where m is the comparison i == k", secretText(e))
+	text := secretText(e)
+	var elem types.Type
+	switch x := types.Underlying(of).(type) {
+	case *types.Array:
+		elem = x.Elem
+	case *types.Slice:
+		elem = x.Elem
+	default:
+		elem = c.sliceElem(of)
+	}
+	_, isRange := ix.typ.(*types.Range)
+	switch {
+	case !isRange && types.IsSecret(elem):
+		c.errorf(ix.pos, "%s is indexed by a secret, and which entry is read shows in the cache; read every entry and keep one with a mask: subtle.lookup(%s, %s)", text, secretText(e.X), secretText(e.Index[0]))
+	case !isRange && types.IsInteger(elem):
+		c.errorf(ix.pos, "%s is indexed by a secret, and which entry is read shows in the cache; read every entry and keep one with a mask: declare the table of Secret[%s], public as it may be, and write subtle.lookup(%s, %s)", text, elem, secretText(e.X), secretText(e.Index[0]))
+	default:
+		c.errorf(ix.pos, "%s is indexed by a secret, and which entry is read shows in the cache; read every entry and keep one with a mask, (m & e) | (~m & acc), where m is the comparison i == k", text)
+	}
 	return true
 }
 
@@ -205,7 +247,11 @@ func (c *Checker) secretCompare(e *ast.BinaryExpr, t types.Type) bool {
 	if types.IsSecret(t) || !types.HoldsSecret(t) {
 		return false
 	}
-	c.errorf(e.At, "%s compares secrets and stops at the first difference, which shows in the time taken; fold the difference over the elements, d = d | (a[i] ^ b[i]), and compare d with 0 as a mask", secretText(e))
+	if _, isArray := types.Underlying(t).(*types.Array); isArray {
+		c.errorf(e.At, "%s compares secrets and stops at the first difference, which shows in the time taken; write subtle.equal_secrets(%s, %s), a mask, and declassify it where the outcome is public", secretText(e), secretText(e.X), secretText(e.Y))
+		return true
+	}
+	c.errorf(e.At, "%s compares secrets and stops at the first difference, which shows in the time taken; fold the difference over the fields, d = d | (a.f ^ b.f), and compare d with 0 as a mask", secretText(e))
 	return true
 }
 

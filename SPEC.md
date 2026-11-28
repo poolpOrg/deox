@@ -1645,14 +1645,23 @@ the rules constant-time code is written by (docs/secrets.md):
   `equatable`, `ordered`, `hashable`, `numeric` or `formattable`: a
   `List`, a `chan` or an `Option` holds one, a `Map` key cannot be one,
   and no generic code can branch on one.
+- `std/crypto/subtle` holds the forms that take and give masks:
+  `subtle.pick(m, a, b)` is `a` where the mask `m` is all ones and `b`
+  where it is zero, bit by bit; `subtle.equal_secrets(a, b)` over two
+  arrays or slices of secrets is a mask, all ones when every element is
+  equal, read in full whatever they hold, and zero for two lengths;
+  `subtle.lookup(table, i)` reads every entry and keeps `table[i]` by a
+  mask, zero for an `i` past the end. Each passes the masks it makes
+  and takes through a value barrier. (`select`, the sketch's name for
+  `pick`, is a keyword.)
 
-Implementation status: the type, its rules and the masks are in, in
-both backends, and every mask a comparison makes passes a value
-barrier, so that neither gcc, clang nor LLVM can turn it back into a
-conditional move or a branch; `TestSecretNoBranch` holds the code made
-on amd64 and arm64 to it. The wipe of secret storage, `subtle`'s forms
-over secrets, whose `select` will put a barrier on the mask it takes,
-and the timing tests are not yet (docs/secrets.md, steps 3 to 8).
+Implementation status: the type, its rules, the masks and `subtle`'s
+forms are in, in both backends, and every mask a comparison makes or
+`subtle` takes passes a value barrier, so that neither gcc, clang nor
+LLVM can turn it back into a conditional move or a branch;
+`TestSecretNoBranch` holds the code made on amd64 and arm64 to it. The
+wipe of secret storage and the timing tests are not yet
+(docs/secrets.md, steps 4 to 8).
 
 ## 5. Strings
 
@@ -2717,7 +2726,8 @@ SHAKE256 with an output read as a stream, cSHAKE and KMAC), `blake3`,
 key, a salt and a personalisation), and `sha1` and `md5`, which are
 broken for collision resistance and kept for the protocols that name
 them; `hmac` (RFC 2104), `hkdf` (RFC 5869) and `pbkdf2` (RFC 8018);
-`subtle` (comparison, selection and xor in constant time, and `wipe`);
+`subtle` (comparison, selection and xor in constant time, the same
+over `Secret[T]` by masks, and `wipe`);
 `rand`. For the passwords of users there is `password`, the one
 package an application calls: `password.hash(pw)` returns an Argon2id
 string in the PHC format with the second recommended parameters of

@@ -1523,14 +1523,23 @@ formatted.</li>
 <code>equatable</code>, <code>ordered</code>, <code>hashable</code>, <code>numeric</code> or <code>formattable</code>: a
 <code>List</code>, a <code>chan</code> or an <code>Option</code> holds one, a <code>Map</code> key cannot be one,
 and no generic code can branch on one.</li>
+<li><code>std/crypto/subtle</code> holds the forms that take and give masks:
+<code>subtle.pick(m, a, b)</code> is <code>a</code> where the mask <code>m</code> is all ones and <code>b</code>
+where it is zero, bit by bit; <code>subtle.equal_secrets(a, b)</code> over two
+arrays or slices of secrets is a mask, all ones when every element is
+equal, read in full whatever they hold, and zero for two lengths;
+<code>subtle.lookup(table, i)</code> reads every entry and keeps <code>table[i]</code> by a
+mask, zero for an <code>i</code> past the end. Each passes the masks it makes
+and takes through a value barrier. (<code>select</code>, the sketch's name for
+<code>pick</code>, is a keyword.)</li>
 </ul>
-<p>Implementation status: the type, its rules and the masks are in, in
-both backends, and every mask a comparison makes passes a value
-barrier, so that neither gcc, clang nor LLVM can turn it back into a
-conditional move or a branch; <code>TestSecretNoBranch</code> holds the code made
-on amd64 and arm64 to it. The wipe of secret storage, <code>subtle</code>'s forms
-over secrets, whose <code>select</code> will put a barrier on the mask it takes,
-and the timing tests are not yet (docs/secrets.md, steps 3 to 8).</p>
+<p>Implementation status: the type, its rules, the masks and <code>subtle</code>'s
+forms are in, in both backends, and every mask a comparison makes or
+<code>subtle</code> takes passes a value barrier, so that neither gcc, clang nor
+LLVM can turn it back into a conditional move or a branch;
+<code>TestSecretNoBranch</code> holds the code made on amd64 and arm64 to it. The
+wipe of secret storage and the timing tests are not yet
+(docs/secrets.md, steps 4 to 8).</p>
 <h2 id="5-strings"><a href="#5-strings">5. Strings</a></h2>
 <p>The deciding question is whether <code>string</code> guarantees valid UTF-8. Rust says
 yes and pays with <code>OsStr</code>, <code>Path</code>, <code>CStr</code>, and the conversions between them,
@@ -2523,7 +2532,8 @@ SHAKE256 with an output read as a stream, cSHAKE and KMAC), <code>blake3</code>,
 key, a salt and a personalisation), and <code>sha1</code> and <code>md5</code>, which are
 broken for collision resistance and kept for the protocols that name
 them; <code>hmac</code> (RFC 2104), <code>hkdf</code> (RFC 5869) and <code>pbkdf2</code> (RFC 8018);
-<code>subtle</code> (comparison, selection and xor in constant time, and <code>wipe</code>);
+<code>subtle</code> (comparison, selection and xor in constant time, the same
+over <code>Secret[T]</code> by masks, and <code>wipe</code>);
 <code>rand</code>. For the passwords of users there is <code>password</code>, the one
 package an application calls: <code>password.hash(pw)</code> returns an Argon2id
 string in the PHC format with the second recommended parameters of

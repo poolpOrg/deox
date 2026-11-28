@@ -171,3 +171,92 @@ struct State {
     wipe_bytes(&buf[0..0])
     assert(buf[0] == 1, "an empty view wipes nothing")
 }
+
+@test fn pick_by_a_mask() {
+    let values: [6]u64 = [
+        0,
+        1,
+        0x8000_0000_0000_0000,
+        0xFFFF_FFFF_FFFF_FFFF,
+        0x0123_4567_89AB_CDEF,
+        77,
+    ]
+    for x in values {
+        for y in values {
+            let a: Secret[u64] = x
+            let b: Secret[u64] = y
+            assert(declassify(pick(a == a, a, b)) == x && declassify(pick(a != a, a, b)) == y, f"pick of {x} and {y}")
+            // A mask from a comparison picks as the comparison would.
+            let lo: u64 = if x < y { x } else { y }
+            assert(declassify(pick(a < b, a, b)) == lo, f"the smaller of {x} and {y}")
+            // A public value and a constant are taken as secret.
+            assert(declassify(pick(a == b, x, 5)) == (if x == y { x } else { 5 }), f"pick of a public {x}")
+        }
+    }
+    // Each bit comes from a where the mask's bit is set, from b where not.
+    let m: Secret[u8] = 0x0F
+    assert(declassify(pick(m, 0xAA as u8, 0x55 as u8)) == 0x5A, "bit by bit")
+    // Every width and signedness.
+    let sa: Secret[i8] = -128
+    let sb: Secret[i8] = 127
+    assert(declassify(pick(sa < sb, sa, sb)) == -128 && declassify(pick(sb < sa, sa, sb)) == 127, "i8")
+    let wa: Secret[i32] = -1
+    let wb: Secret[i32] = 0x7FFF_FFFF
+    assert(declassify(pick(wa == wb, wa, wb)) == 0x7FFF_FFFF && declassify(pick(wa < wb, wa, wb)) == -1, "i32")
+    let ha: Secret[u128] = 0xFFFF_FFFF_FFFF_FFFF_0000_0000_0000_0001
+    let hb: Secret[u128] = 2
+    assert(declassify(pick(ha > hb, ha, hb)) == 0xFFFF_FFFF_FFFF_FFFF_0000_0000_0000_0001 && declassify(pick(ha < hb, ha, hb)) == 2, "u128")
+    let ia: Secret[i128] = -0x8000_0000_0000_0000_0000_0000_0000_0000
+    let ib: Secret[i128] = 1
+    assert(declassify(pick(ia < ib, ia, ib)) == -0x8000_0000_0000_0000_0000_0000_0000_0000 && declassify(pick(ia >= ib, ia, ib)) == 1, "i128")
+}
+
+@test fn equal_secrets_is_a_mask() {
+    let a: [5]Secret[u8] = [1, 2, 3, 4, 5]
+    let b: [5]Secret[u8] = [1, 2, 3, 4, 5]
+    assert(declassify(equal_secrets(a, b)) == 0xFF, "equal arrays give all ones")
+    // A difference of any one bit, anywhere, gives zero.
+    for at in 0..5 as size {
+        for bit in 0..8 {
+            let mut c = b
+            c[at] = c[at] ^ (1 as u8 << bit)
+            assert(declassify(equal_secrets(a, c)) == 0 && declassify(equal_secrets(c, a)) == 0, f"bit {bit} of element {at} flipped")
+        }
+    }
+    // Differences that cancel under addition do not cancel here.
+    let p: [2]Secret[u8] = [0x01, 0xFF]
+    let q: [2]Secret[u8] = [0xFF, 0x01]
+    assert(declassify(equal_secrets(p, q)) == 0, "no cancelling")
+    assert(declassify(equal_secrets(a[..4], b[..4])) == 0xFF && declassify(equal_secrets(a[..4], b)) == 0, "slices, and lengths")
+    assert(declassify(equal_secrets(a[..0], b[..0])) == 0xFF, "two empty slices")
+    // Wider and signed elements, and a List.
+    let w: [3]Secret[i64] = [-1, 0, -0x8000_0000_0000_0000]
+    let mut v = List[Secret[i64]]()
+    v.push(-1)
+    v.push(0)
+    v.push(-0x8000_0000_0000_0000)
+    assert(declassify(equal_secrets(w, v)) == -1, "an array and a list of i64")
+    v[2] = 0x7FFF_FFFF_FFFF_FFFF
+    assert(declassify(equal_secrets(w, v)) == 0, "the top bit differs")
+    let h: [2]Secret[u128] = [0x1_0000_0000_0000_0000, 0]
+    let k: [2]Secret[u128] = [0x1_0000_0000_0000_0000, 0]
+    let l: [2]Secret[u128] = [0, 0]
+    assert(declassify(equal_secrets(h, k)) == 0xFFFF_FFFF_FFFF_FFFF_FFFF_FFFF_FFFF_FFFF && declassify(equal_secrets(h, l)) == 0, "u128, a difference in the high half")
+}
+
+@test fn lookup_reads_by_a_mask() {
+    let mut table = [16]Secret[u32]{}
+    for j in 0..16 as size { table[j] = u32.wrapping_mul(j as u32 + 1, 0x9E37_79B9) }
+    for j in 0..16 as size {
+        let i: Secret[size] = j
+        assert(declassify(lookup(table, i)) == u32.wrapping_mul(j as u32 + 1, 0x9E37_79B9), f"entry {j}")
+        assert(declassify(lookup(table, j)) == declassify(table[j]), f"entry {j} by a public index")
+    }
+    // An index past the end gives zero.
+    assert(declassify(lookup(table, 16)) == 0 && declassify(lookup(table[..4], 4)) == 0, "past the end")
+    assert(declassify(lookup(table[..0], 0)) == 0, "an empty table")
+    let signed: [3]Secret[i128] = [-1, -0x8000_0000_0000_0000_0000_0000_0000_0000, 7]
+    assert(declassify(lookup(signed, 0)) == -1 && declassify(lookup(signed, 1)) == -0x8000_0000_0000_0000_0000_0000_0000_0000 && declassify(lookup(signed, 2)) == 7, "i128 entries")
+    let bytes: [4]Secret[i8] = [-1, -128, 127, 0]
+    assert(declassify(lookup(bytes, 1)) == -128 && declassify(lookup(bytes, 0)) == -1, "i8 entries")
+}

@@ -48,6 +48,15 @@ to be public, and a mismatch is reported at once.</p>
 written without a branch or an index that depends on a secret, and
 the code the compiler makes of them today has none either, but
 nothing in the language holds a compiler to that.</p>
+<p>Over <code>Secret[T]</code> (docs/secrets.md) the checker holds the code to it,
+and the forms take masks, all ones or zero, as a comparison of
+secrets gives them: <code>pick</code> selects by one, <code>equal_secrets</code> gives one
+for two arrays of secrets, and <code>lookup</code> reads a table by a secret
+index. Each passes its masks through a value barrier, so that no
+compiler can make a branch of them.</p>
+<pre><code>let keep = u64.wrapping_sub(g2 &gt;&gt; 63, 1)
+h0 = subtle.pick(keep, g0, h0)
+let ok = declassify(subtle.equal_secrets(want, tag)) != 0</code></pre>
 <p><code>wipe</code> erases a secret a program is done with: it overwrites an
 array, a struct of numbers, the elements of a List or the bytes of a
 strbuf with zeros, through the runtime, which makes the store one no
@@ -76,6 +85,9 @@ close it.</p>
 <li><a href="#wipe_list"><code>pub fn wipe_list[T: trivial](xs: mut List[T])</code></a></li>
 <li><a href="#wipe_bytes"><code>pub fn wipe_bytes(buf: mut []u8)</code></a></li>
 <li><a href="#wipe_strbuf"><code>pub fn wipe_strbuf(buf: mut strbuf)</code></a></li>
+<li><a href="#pick"><code>pub fn pick[T](m: Secret[T], a: Secret[T], b: Secret[T]) -&gt; Secret[T]</code></a></li>
+<li><a href="#equal_secrets"><code>pub fn equal_secrets[T](a: []Secret[T], b: []Secret[T]) -&gt; Secret[T]</code></a></li>
+<li><a href="#lookup"><code>pub fn lookup[T](table: []Secret[T], i: Secret[size]) -&gt; Secret[T]</code></a></li>
 </ul>
 <h2>Functions</h2>
 <h3 id="equal"><a href="#equal">fn equal</a></h3>
@@ -132,6 +144,30 @@ What lies outside the view is untouched.</p>
 unchanged. A strbuf that grew has left smaller buffers behind, and
 <code>into_string</code> copies: wipe before, and nothing of the string that
 was taken is erased.</p>
+<h3 id="pick"><a href="#pick">fn pick</a></h3>
+<pre>pub fn pick[T](m: <a href="prelude.html#Secret">Secret</a>[T], a: <a href="prelude.html#Secret">Secret</a>[T], b: <a href="prelude.html#Secret">Secret</a>[T]) -&gt; <a href="prelude.html#Secret">Secret</a>[T]</pre>
+<p>a where m is all ones and b where it is zero, by the mask and not by
+a branch: m is a comparison of secrets, <code>subtle.pick(x &lt; y, x, y)</code>.
+Each bit of the result is a&#39;s where m&#39;s bit is set and b&#39;s where it
+is clear. The <code>select</code> of docs/secrets.md, named so because <code>select</code>
+is a keyword.</p>
+<h3 id="equal_secrets"><a href="#equal_secrets">fn equal_secrets</a></h3>
+<pre>pub fn equal_secrets[T](a: []<a href="prelude.html#Secret">Secret</a>[T], b: []<a href="prelude.html#Secret">Secret</a>[T]) -&gt; <a href="prelude.html#Secret">Secret</a>[T]</pre>
+<p>A mask, all ones when a and b hold the same elements and zero when
+they do not, in time that depends on their length alone: every
+element of both is read, and the difference is folded through a
+barrier, so that no compiler can stop at the first one. The equal of
+docs/secrets.md for arrays and slices of secrets, which <code>==</code> refuses;
+a tag is compared so and the mask declassified,
+<code>declassify(subtle.equal_secrets(want, tag)) != 0</code>. Lengths are
+public: two of different lengths give zero at once.</p>
+<h3 id="lookup"><a href="#lookup">fn lookup</a></h3>
+<pre>pub fn lookup[T](table: []<a href="prelude.html#Secret">Secret</a>[T], i: <a href="prelude.html#Secret">Secret</a>[size]) -&gt; <a href="prelude.html#Secret">Secret</a>[T]</pre>
+<p>table[i], read without an index that depends on i: every entry is
+read, and the one at i kept by a mask, so which entry was wanted does
+not show in the cache. An i past the end gives zero, since a bounds
+check would branch on it. The time grows with the table&#39;s length,
+which is public.</p>
 </main>
 
 </div>

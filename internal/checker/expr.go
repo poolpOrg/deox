@@ -2100,7 +2100,7 @@ func (c *Checker) index(e *ast.IndexExpr, want types.Type) *operand {
 	if ix.mode == invalid {
 		return ix
 	}
-	if c.secretIndex(e, ix) {
+	if c.secretIndex(e, x.typ, ix) {
 		return c.invalidOp(e.At)
 	}
 	c.checkHeldAcross(x, "the collection being indexed", e.Index[0])

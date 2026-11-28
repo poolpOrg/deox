@@ -326,6 +326,8 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "dx_rt_wipe(p_buf->ptr, p_buf->len);"
 	case "subtle..wipe_strbuf":
 		body = "dx_rt_wipe(p_buf->sb.data, p_buf->sb.cap);"
+	case "subtle..pick", "subtle..equal_secrets", "subtle..lookup":
+		body = g.subtleSecretBody(fn.Name(), sig)
 	case "random..seed":
 		body = fmt.Sprintf("dx_u64 st = p_s; %s r; r.m_s0 = dx_rt_splitmix(&st); r.m_s1 = dx_rt_splitmix(&st); r.m_s2 = dx_rt_splitmix(&st); r.m_s3 = dx_rt_splitmix(&st); return r;", g.cType(sig.Result))
 	case "random.Rng.next":
@@ -928,4 +930,37 @@ func (g *Gen) ioErrorExpr(t types.Type, errnoVar string) string {
 	ct := g.cType(n)
 	return fmt.Sprintf("(%s == ENOENT ? (%s){ .tag = %d } : (%s == EACCES || %s == EPERM) ? (%s){ .tag = %d } : %s == ECANCELED ? (%s){ .tag = %d } : (%s){ .tag = %d, .u.v_Other = { .m_code = (dx_int)%s } })",
 		errnoVar, ct, notFound, errnoVar, errnoVar, ct, perm, errnoVar, ct, cancelled, ct, other, errnoVar)
+}
+
+// subtleSecretBody is the C of subtle's forms over secrets
+// (docs/secrets.md): pick, equal_secrets and lookup. Each works on the
+// elements widened to 64 bits, or 128, as the comparisons of secrets
+// do; passes every mask it makes or takes through a value barrier, so
+// that no compiler can know it to be all ones or zero and make a branch
+// or a conditional move of it; and reads every element. A mask is made
+// from a bit by 0 - bit, never by a comparison.
+func (g *Gen) subtleSecretBody(name string, sig *types.Signature) string {
+	t := sig.Result
+	ct := g.cType(t)
+	w, ut := "u64", "uint64_t"
+	if b := basicOf(types.SecretElem(t)); b != nil && (b.Kind == types.I128 || b.Kind == types.U128) {
+		w, ut = "u128", "unsigned __int128"
+	}
+	switch name {
+	case "pick":
+		// b, with the bits where a differs from it and m is set
+		// flipped: a where m is all ones, b where it is zero.
+		return fmt.Sprintf("%s m = dx_ct_barrier_%s((%s)p_m);\n\treturn (%s)((%s)p_b ^ (m & ((%s)p_a ^ (%s)p_b)));", ut, w, ut, ct, ut, ut, ut)
+	case "equal_secrets":
+		// The difference of every pair folded into d, through a barrier
+		// each round, so that no compiler can prove the loop may stop
+		// once d is not zero.
+		return fmt.Sprintf("if (p_a.len != p_b.len) return 0;\n\t%s d = 0;\n\tfor (dx_size i = 0; i < p_a.len; i++) d = dx_ct_barrier_%s(d | ((%s)p_a.ptr[i] ^ (%s)p_b.ptr[i]));\n\treturn (%s)dx_ct_barrier_%s((%s)0 - dx_ct_eq_%s(d, 0));", ut, w, ut, ut, ct, w, ut, w)
+	case "lookup":
+		// Every entry read, and the one at i kept: the mask of j == i,
+		// by arithmetic, through a barrier.
+		return fmt.Sprintf("%s acc = 0;\n\tfor (dx_size j = 0; j < p_table.len; j++) {\n\t\tuint64_t m = dx_ct_barrier_u64((uint64_t)0 - dx_ct_eq_u64((uint64_t)j, (uint64_t)p_i));\n\t\tacc |= (%s)p_table.ptr[j] & (%s)(int64_t)m;\n\t}\n\treturn (%s)acc;", ut, ut, ut, ct)
+	}
+	g.errorf("internal: subtle has no secret form %s", name)
+	return ""
 }

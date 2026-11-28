@@ -213,6 +213,12 @@ func (g *Gen) leafCall(x *ast.CallExpr) (int, bool) {
 	case checker.CallBuiltin:
 		return 0, ci.Builtin == "len"
 	case checker.CallFunc, checker.CallMethod:
+		if subtleSecretForm(ci.Fn) {
+			// Straight-line C over numbers and the slices it is given,
+			// calling nothing: no check, as a wrapping form has none,
+			// which a function over secrets would otherwise branch on.
+			return leafBase, true
+		}
 		if ci.Fn == nil || ci.Dynamic || ci.Derefs > 0 || len(ci.Binds) > 0 || !plainFunc(ci.Fn) {
 			return 0, false
 		}
@@ -331,4 +337,18 @@ func (g *Gen) recursive(fn *types.Func) bool {
 		return found
 	}
 	return reaches(fn)
+}
+
+// subtleSecretForm reports whether fn is one of std/crypto/subtle's
+// builtins over secrets, pick, equal_secrets and lookup, whose C bodies
+// (subtleSecretBody) call nothing.
+func subtleSecretForm(fn *types.Func) bool {
+	if fn == nil || !fn.Builtin || fn.Pkg == nil || fn.Pkg.Path != "crypto/subtle" || fn.Recv != nil {
+		return false
+	}
+	switch fn.Name() {
+	case "pick", "equal_secrets", "lookup":
+		return true
+	}
+	return false
 }

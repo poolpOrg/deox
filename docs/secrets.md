@@ -1,6 +1,6 @@
 # Secret types: a design sketch
 
-Status: a sketch, not a decision. The first two steps are built
+Status: a sketch, not a decision. The first three steps are built
 (below, "How it would be built"); the rest is not implemented. It is
 written to find out whether the checker can hold code that handles
 keys to the rules constant-time code is written by today, so that a
@@ -86,7 +86,7 @@ The rules, in one place:
 - **Comparisons** of secrets give masks, not bools: `a == b` and
   `a < b` on `Secret[u64]` are a `Secret[u64]`, all ones when true and
   zero when false, computed by arithmetic. A mask is what `&`, `|` and
-  `subtle.select` take.
+  `subtle.pick` take.
 - **Branching** on a secret is an error: `if`, `while`, `match`, the
   bound of a `for`, `&&`, `||`, `?`, `or`. A mask is not a `bool`, so
   most of these are refused already by their types; the checker says
@@ -95,7 +95,7 @@ The rules, in one place:
   the cache. Indexing an array of secrets by a public index is fine,
   and its bounds check is on the public index.
 - **Comparison of arrays** of secrets with `==`, which stops at the
-  first difference, is an error; `subtle.equal` gives a mask.
+  first difference, is an error; `subtle.equal_secrets` gives a mask.
 - **Conversions** keep secrecy. Widening (`s as u128`) and
   `T.truncate(s)` of a secret give secrets; the narrowing conversion
   that traps is an error. A secret is never given where a public value
@@ -129,16 +129,16 @@ g1 = g1 & mask44
 let mut g2 = u64.wrapping_sub(u64.wrapping_add(h2, c), 1 << 42)
 // All ones when g is not negative, zero when it is.
 let keep_g = u64.wrapping_sub(g2 >> 63, 1)
-h0 = subtle.select(keep_g, g0, h0)
-h1 = subtle.select(keep_g, g1, h1)
-h2 = subtle.select(keep_g, g2, h2)
+h0 = subtle.pick(keep_g, g0, h0)
+h1 = subtle.pick(keep_g, g1, h1)
+h2 = subtle.pick(keep_g, g2, h2)
 ```
 
 `mask44` is a public package-level `u64`, taken as secret where it
 meets one. The tag that `sum` returns is the one value that leaves:
 it is written out through `declassify`, once, at the end, since a tag
 is public by definition. `verify` compares the computed tag with the
-given one by `subtle.equal`, and declassifies the one mask that says
+given one by `subtle.equal_secrets`, and declassifies the one mask that says
 whether they matched.
 
 `chacha20` changes less still. Its `rounds` are wrapping additions,
@@ -150,9 +150,9 @@ result leaves as ciphertext.
 Written the obvious way, the Poly1305 step is refused:
 
 ```
-poly1305.dx:241:8: g2 >> 63 == 0 compares secrets, and a branch on the result shows in the time taken; keep both results and pick one with subtle.select(mask, g, h), where mask is the comparison itself
+poly1305.dx:241:8: g2 >> 63 == 0 compares secrets, and a branch on the result shows in the time taken; keep both results and pick one with subtle.pick(mask, g, h), where mask is the comparison itself
 poly1305.dx:198:23: h0 + t0 traps on overflow, and the trap is a branch on secrets; write u64.wrapping_add(h0, t0)
-poly1305.dx:276:15: want == tag compares secrets and stops at the first difference; write subtle.equal(want, tag), a mask, and declassify it
+poly1305.dx:276:15: want == tag compares secrets and stops at the first difference; write subtle.equal_secrets(want, tag), a mask, and declassify it
 curve25519.dx:776:31: base_table[o + 15 * magnitude] is indexed by a secret, and which entry is read shows in the cache; read every entry and keep one with a mask, as subtle.lookup(table, i) does
 ```
 
@@ -206,7 +206,7 @@ the `-fno-builtin-` of the inexact math functions) say nothing of
 if-conversion. The design therefore relies on value barriers:
 
 - In the C backend, a mask made by a comparison and the mask given to
-  `subtle.select` pass through `dx_ct_barrier_u64` and its kin in
+  `subtle.pick` pass through `dx_ct_barrier_u64` and its kin in
   `deox_core.h`, `__asm__("" : "+r"(x))`: an assembly statement that
   produces `x` from `x`, which the compiler cannot see through, so it
   cannot know the mask is all ones or zero and has nothing to turn
@@ -217,7 +217,7 @@ if-conversion. The design therefore relies on value barriers:
   or IR's `icmp`, which an optimiser may fold into a branch: `a == b`
   is the `eq_u64` of `subtle` today, `((x | -x) >> 63) ^ 1` on
   `x = a ^ b`, then negated to a mask.
-- The accumulator of `subtle.equal`, `diff | (a[i] ^ b[i])`, passes
+- The accumulator of `subtle.equal_secrets`, `diff | (a[i] ^ b[i])`, passes
   through a barrier each round, so that no compiler can prove the
   loop may stop once it is non-zero.
 
@@ -392,6 +392,61 @@ Each step stands alone, with its own test:
    secrets giving a mask, and `lookup`, in std/crypto/subtle; the
    existing functions unchanged. Test:
    std/crypto/subtle/subtle_test.dx.
+
+   *Done.* Two names changed. `select` is a keyword, so the selection
+   is `subtle.pick(m, a, b)`; and the language has no overloading, so
+   the comparison over secrets, beside the `equal` of strings that
+   stays as it is, is `subtle.equal_secrets(a, b)`, named as
+   `equal_bytes` is. The three are generic builtins of
+   std/crypto/subtle, `pick[T](m, a, b: Secret[T]) -> Secret[T]`,
+   `equal_secrets[T](a, b: []Secret[T]) -> Secret[T]` and
+   `lookup[T](table: []Secret[T], i: Secret[size]) -> Secret[T]`,
+   whose C bodies (`subtleSecretBody` in internal/cgen/builtins.go)
+   both backends call, as they call `wipe`'s. Each works on its
+   elements widened to 64 or 128 bits, as the comparisons do, and
+   makes every mask by `0 - bit`, with no comparison: `pick` passes
+   the mask it takes through a barrier, then `b ^ (m & (a ^ b))`;
+   `equal_secrets` folds `d | (a[i] ^ b[i])` through a barrier each
+   round and gives the mask of `d == 0`, through another, or zero at
+   once for two lengths, which are public; `lookup` reads every entry
+   and keeps the one whose index is `i` by the mask of `j == i`, and
+   gives zero for an `i` past the end, since a bounds check would
+   branch on it. A public value or a constant is taken as secret for
+   an argument of these, as for any parameter of type `Secret[T]`:
+   inference unifies `T` with a public argument's type and lets a
+   constant say nothing (`unifySecretArg`), so `subtle.pick(m, a, 0)`
+   takes its `T` from `m` and `a`. A table must be declared of secrets
+   to be given to `lookup`, public as its entries may be, since a
+   `[]u8` is not a `[]Secret[u8]` in the backends' types. The
+   checker's messages now name the three where step 1's wrote the
+   mask out: a branch on a secret names `subtle.pick`, an array `==`
+   `subtle.equal_secrets(a, b)` with its operands, and an index by a
+   secret `subtle.lookup(t, i)` into a table of secrets, or says to
+   declare a public table of integers as one; a struct `==` and an
+   index into a table of anything else keep the folded forms. Test:
+   std/crypto/subtle/subtle_test.dx picks over every width and
+   signedness, by masks from comparisons, bit by bit, and with public
+   and constant arms; compares arrays, slices and a List of secrets,
+   with every one-bit difference, differences that cancel under
+   addition, two lengths and two empty slices, up to `u128`; and reads
+   every entry of a table, by a secret and by a public index, past
+   the end and from an empty table, of `u32`, `i8` and `i128`; the
+   package's tests run under both backends (TestStdPackages).
+   `TestSecrets` holds the three called with secrets, with public and
+   constant arguments, the call that leaves `T` with nothing to infer
+   from, and each new message. `TestSecretOps` runs the three on
+   every integer type over its edge values under both backends, and
+   `TestSecretNoBranch` holds a `subtle.pick` by a mask made by
+   arithmetic, `u64.wrapping_sub(g >> 63, 1)` as in Poly1305: built
+   without the barriers, clang makes it a `cmov`. The test found that
+   a function calling a generic function lost its place among the
+   leaves that go without a stack check (SPEC §6.1), and so branched
+   on the stack pointer; the three call nothing, and now stand in a
+   leaf as a wrapping form does (`subtleSecretForm` in
+   internal/cgen/leaf.go). Under the LLVM backend they are a call into
+   the C unit, as `wipe` is, which no compiler inlines; whether
+   `pick` should be emitted in the IR is for step 6's benchmark to
+   say.
 4. **The wipe.** Locals that hold secret aggregates wiped at scope end
    in both backends; the wiping list growth in `deox_core.c`; channel
    slots. Test: internal/cgen/cgen_test.go reads the C and the IR for
@@ -403,7 +458,7 @@ Each step stands alone, with its own test:
    `--list-ct` and `--ct NAME` in the test binary, and the cycle
    counter and t-test in the runtime's test harness. Test:
    internal/testrun/testrun_test.go, with a fixture where a comparison
-   by `subtle.equal` passes and an early-exit loop fails, at the
+   by `subtle.equal_secrets` passes and an early-exit loop fails, at the
    release level.
 6. **`poly1305` migrated: the proving step.** Its limbs, key halves
    and buffer become secrets, `sum` declassifies the tag and `verify`
