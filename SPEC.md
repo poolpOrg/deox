@@ -3156,7 +3156,17 @@ record, each in its own transaction with its row, so a failure leaves
 the database at the migration before it; an applied migration whose
 text's SHA-256 has changed, a database at a version the list does not
 have and a list out of order are errors of kind `Arguments`, before
-anything is applied. There are no down migrations. A Conn keeps the
+anything is applied. There are no down migrations. `query[P, R](text)` is a `Query[P, R]`,
+the text bound to the struct whose fields give its parameters and the
+struct each row fills; `one` (an error of kind `NoRows` when there is
+no row), `optional`, `all`, `rows` and `exec` run it on a `Db`, which
+a `Conn` and a `Tx` are, and `NoParams` and `NoRow` stand for none.
+`check` prepares it on a database and compares names, not types: each
+parameter is given by a field of `P`, each field of `R` reads a column
+the statement returns, and no two of those columns share a name, each
+mismatch a line of the error with the edit that fixes it;
+`check_all` runs the `checker()` of every query and reports every
+failure in one error. A Conn keeps the
 statements it has prepared, by their
 text. A driver is a package that implements the `DriverConn` and
 `DriverStmt` interfaces and returns `sql.connect` of the first;
