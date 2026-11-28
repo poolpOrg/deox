@@ -31,8 +31,8 @@ finds four things that would break:
    binding is empty and every name is undefined.
 2. **The event is a union.** `SDL_Event` is a union of thirty structs,
    and a game reads one every frame. A union becomes an opaque struct,
-   usable through pointers only (SPEC §9): `let mut ev: SDL_Event`
-   cannot be declared, so there is nothing to hand `SDL_PollEvent`.
+   usable through pointers only (SPEC §9): no `SDL_Event` can be
+   made, so there is nothing to hand `SDL_PollEvent`.
    Several structs that hold a union by value go opaque with it.
 3. **Most flags are lost.** `SDL_WINDOW_RESIZABLE` is
    `SDL_UINT64_C(0x0000000000000020)`, a function-like macro around the
@@ -132,12 +132,12 @@ game needs is there, with no file written by hand. Three changes to
   bound as the structs they are, and a member is read as cgo reads one:
 
   ```dx fragment
-  let mut ev: SDL.SDL_Event
+  let mut ev = SDL.SDL_Event()
   unsafe {
-      while SDL.SDL_PollEvent(&mut ev) {
-          let kind = *ffi.as_ptr[u32](ffi.as_void(&ev))
-          if kind == SDL.SDL_EVENT_KEY_DOWN {
-              let key = ffi.as_ptr[SDL.SDL_KeyboardEvent](ffi.as_void(&ev))
+      while SDL.SDL_PollEvent(&ev) {
+          let kind = *ffi.as_ptr[u32](ffi.as_void[SDL.SDL_Event](&ev))
+          if kind == SDL.SDL_EVENT_KEY_DOWN as u32 {
+              let key = ffi.as_ptr[SDL.SDL_KeyboardEvent](ffi.as_void[SDL.SDL_Event](&ev))
               game.press((*key).key)
           }
       }
