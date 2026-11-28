@@ -207,7 +207,7 @@ func formattable(t Type) bool {
 		return formattable(x.Elem)
 	case *TypeParam:
 		for _, b := range x.InterfaceBounds() {
-			if it, ok := b.Underlying().(*Interface); ok && it.Marker == "formattable" {
+			if it, ok := b.Underlying().(*Interface); ok && (it.Marker == "formattable" || it.Marker == "numeric") {
 				return true
 			}
 		}

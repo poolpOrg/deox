@@ -190,6 +190,8 @@ __attribute__((pure)) int dx_stack_strip(void);
 /* Runs fn(arg) on a fresh stack of at least bytes (rounded up to a power
  * of two, never less than the default) and returns when it does. */
 void dx_with_stack(dx_size bytes, void (*fn)(void *), void *arg);
+void dx_main_thread(void (*fn)(void *), void *arg);
+bool dx_is_main_thread(void);
 
 /* Foreign calls run on the worker thread's own stack, not the task's
  * (SPEC §6.1): fn(arg) runs there and returns here. A callback from C
@@ -197,6 +199,10 @@ void dx_with_stack(dx_size bytes, void (*fn)(void *), void *arg);
  * to the task's stack for the duration; a callback cannot park. */
 void dx_foreign_call(void (*fn)(void *), void *arg);
 void dx_callback_call(void (*fn)(void *), void *arg);
+/* The same for an exported function that nothing it reaches parks
+ * (@noblock, inferred): in a library a call from a thread of the
+ * host's runs on that thread instead of becoming a task. */
+void dx_callback_noblock(void (*fn)(void *), void *arg);
 /* Under AddressSanitizer a local whose address is taken may live in a
  * fake frame on the heap (its use-after-return check), so the address of
  * one says nothing of the stack: the frame's own address does. */

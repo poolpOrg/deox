@@ -165,6 +165,21 @@ let mixed_results: [4]bool = mixed()
 let hello: u32 = crc_of(['h', 'e', 'l', 'l', 'o'])
 let norm: i64 = Point{ x: -7, y: 2 }.norm1()
 
+// A const must be computed, and is a pattern constant like a let.
+fn halt_code() -> u8 {
+    return 0x70 | 0x0F
+}
+
+const halt: u8 = halt_code()
+pub const halt_pair: (u8, u8) = (halt, halt + 1)
+
+fn op_name(op: u8) -> string {
+    return match op {
+        halt => "halt"
+        _    => "other"
+    }
+}
+
 fn show_shapes(ss: [4]Shape) -> string {
     let mut out = ""
     for s in ss { out = out + f"{area(s)} " }
@@ -204,4 +219,5 @@ fn main() {
     print(show_bools(mixed()))
     print(f"{hello} {crc_of(['h', 'e', 'l', 'l', 'o'])} {table[255]} {crc_table()[255]}")
     print(f"{norm} {Point{ x: -7, y: 2 }.norm1()}")
+    print(f"{op_name(halt_code())} {op_name(0)} {halt_pair.1} {halt_code() + 1}")
 }

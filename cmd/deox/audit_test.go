@@ -1,0 +1,73 @@
+package main
+
+import (
+	"bytes"
+	"flag"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+var updateAudit = flag.Bool("update-audit", false, "rewrite testdata/audit/*.golden from what deox audit prints")
+
+// TestAudit runs deox audit over testdata/audit/app, whose dependencies
+// call C, one of them in an unsafe block of a _linux.dx file, and dial,
+// and compares the report and its -json form with the golden files.
+// Every hosted target is checked whatever the host, so the report is
+// the same on every machine.
+func TestAudit(t *testing.T) {
+	t.Parallel()
+	std, err := filepath.Abs("../../std")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		golden string
+		json   bool
+	}{{"audit.golden", false}, {"audit.json.golden", true}} {
+		var out, errs bytes.Buffer
+		if code := audit(std, "testdata/audit/app", c.json, &out, &errs); code != 0 {
+			t.Fatalf("deox audit (json %v): exit %d\n%s", c.json, code, errs.String())
+		}
+		path := filepath.Join("testdata", "audit", c.golden)
+		if *updateAudit {
+			if err := os.WriteFile(path, out.Bytes(), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
+		want, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out.String() != string(want) {
+			t.Errorf("deox audit (json %v) differs from %s (go test ./cmd/deox -run TestAudit -update-audit rewrites it):\n%s", c.json, path, out.String())
+		}
+	}
+	// The lines a reader looks for, so that a golden rewritten without
+	// reading it cannot lose them.
+	want, _ := os.ReadFile(filepath.Join("testdata", "audit", "audit.golden"))
+	for _, line := range []string{
+		"example.com/app (the root)",
+		"fs      main.dx:8:34   os.read_file",
+		"example.com/fast ../fast",
+		"in fast.sum, 4 lines (linux)",
+		"extern \"c\" fn strlen",
+		"calls   fast.dx:10:22",
+		"net     fetch.dx:6:26  net.dial",
+		"not audited for wasi/wasm32",
+	} {
+		if !strings.Contains(string(want), line) {
+			t.Errorf("the audit has no %q", line)
+		}
+	}
+
+	var out, errs bytes.Buffer
+	if code := audit(std, "testdata/audit/app/main.dx", false, &out, &errs); code != 2 || !strings.Contains(errs.String(), "name the directory") {
+		t.Errorf("deox audit FILE: exit %d, %s", code, errs.String())
+	}
+	if code := auditCommand([]string{"-x", "."}, &out, &errs); code != 2 || !strings.Contains(errs.String(), "unknown flag -x") {
+		t.Errorf("deox audit -x: exit %d, %s", code, errs.String())
+	}
+}

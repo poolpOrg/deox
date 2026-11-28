@@ -1,7 +1,7 @@
 # Portable SIMD: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 to 3 of "How it
-would be built" are done, steps 4 to 9 are not built and not decided;
+Status: a sketch, being built step by step. Steps 1 to 4 of "How it
+would be built" are done, steps 5 to 9 are not built and not decided;
 the *Done* paragraphs say what was built and how it is tested. It is
 written to find out whether deoxlang can offer fixed-width vectors that
 mean the same on every target and in both backends, keep every check of
@@ -442,6 +442,34 @@ Each step stands alone, with its own test:
    end, one at an offset where `i + N` would wrap, and a store.
 4. **Shuffles, reductions and the lane functions.** Test: step 2's
    comparison extended, NaN lanes and the tree order of a sum included.
+
+   *Done.* `reverse`, the reductions and the lane functions are
+   builtin methods of std/prelude/simd.dx; `shuffle`, `shuffle_with`,
+   `to_bits` and `from_bits`, whose result type no signature can say,
+   are typed by the checker (`simdLaneCall` in
+   internal/checker/simd.go) and recorded as conversions of their
+   operands, a shuffle's lanes in `CallInfo.Lanes`. A shuffle's lanes
+   are an array literal of integer literals, any count that makes a
+   `Simd`, each checked against the lanes there are; the C backend
+   builds the result from the operands' lanes (`simdShuffle`), which
+   the C compiler makes one shuffle. A float `reduce_sum` adds a tree
+   of adjacent pairs; an integer one adds in 128 bits and traps when
+   the sum does not fit the lane, so its order does not matter.
+   `min` and `max` on floats are `math.fmin`'s and `math.fmax`'s with
+   `-0.0` below `0.0`, so that they and `reduce_min` and `reduce_max`
+   depend on neither the target nor the order. `sqrt` and the roundings
+   go through `double`, which is exact for an `f32` lane; `fma` is
+   `__builtin_fma` or `__builtin_fmaf` per lane. These bodies are loops
+   over the lanes in both forms, left to the C compiler to vectorise;
+   step 5 gives the IR its intrinsics, and step 6 an `fmaf` to the
+   freestanding runtime. Tested by ok/simd.dx's `lane_functions`, each
+   against its scalar code bit for bit: shuffles against indexing, a
+   sum whose tree and sequential orders differ, NaN lanes in `min`,
+   `max`, the reductions and `fma` against `math`, signed zeros, a
+   product that only `fma` keeps, and the encodings against
+   `f32.to_bits`, in `TestPrograms`, `TestLLVMBackend` and every
+   lowering of `TestSimdLowerings`; by `TestSimdTraps` for an `abs` of
+   the minimum and sums that do not fit; and by err/simd.dx.
 5. **The LLVM backend,** in internal/cgen/llvm*.go. Test: the programs
    of steps 2 to 4 in `TestLLVMBackend`, the same bits as the C backend.
 6. **Targets.** `-msimd128` for wasi/wasm32, the `-cpu` levels in

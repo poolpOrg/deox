@@ -91,7 +91,7 @@ func (g *Gen) seedExports() {
 				continue
 			}
 			if name := exportName(fd.Attrs); name != "" {
-				g.exportFunc(g.instance(d.Func, nil), name, fd.Attrs)
+				g.exportFunc(g.instance(d.Func, nil), name, fd.Attrs, g.info.Effects[d.Func]&checker.NoBlock != 0)
 			}
 		}
 	}
@@ -102,8 +102,10 @@ func (g *Gen) seedExports() {
 // runs the generated one as a callback runs (SPEC §9): on the task's
 // stack when C called from a task, on one of its own when C called
 // from a thread of its own, and directly in a freestanding build,
-// which has the one stack its host gave it.
-func (g *Gen) exportFunc(inst *fnInst, name string, attrs []*ast.Attr) {
+// which has the one stack its host gave it. In a library a call from a
+// thread of the host's becomes a task, unless nothing the function
+// reaches parks (noblock), when it runs on that thread.
+func (g *Gen) exportFunc(inst *fnInst, name string, attrs []*ast.Attr, noblock bool) {
 	sig := inst.sig
 	var fields, params, args, inits []string
 	for i, p := range sig.Params {
@@ -135,11 +137,15 @@ func (g *Gen) exportFunc(inst *fnInst, name string, attrs []*ast.Attr) {
 		inits = []string{"0"}
 	}
 	tag := g.uniqueName("dxx_" + sanitize(name))
+	enter := "dx_callback_call"
+	if noblock && g.info.Library {
+		enter = "dx_callback_noblock"
+	}
 	fmt.Fprintf(&g.protos, "%s%s %s(%s);\n", sec, rt, name, strings.Join(params, ", "))
 	fmt.Fprintf(&g.funcs, "struct %s_args { %s};\n", tag, strings.Join(fields, ""))
 	fmt.Fprintf(&g.funcs, "static void %s_thunk(void *p) { struct %s_args *a = p; %s%s(%s); }\n", tag, tag, assign, g.entryV(inst), strings.Join(args, ", "))
-	fmt.Fprintf(&g.funcs, "%s%s %s(%s) { struct %s_args a = { %s }; dx_callback_call(%s_thunk, &a);%s }\n",
-		sec, rt, name, strings.Join(params, ", "), tag, strings.Join(inits, ", "), tag, ret)
+	fmt.Fprintf(&g.funcs, "%s%s %s(%s) { struct %s_args a = { %s }; %s(%s_thunk, &a);%s }\n",
+		sec, rt, name, strings.Join(params, ", "), tag, strings.Join(inits, ", "), enter, tag, ret)
 }
 
 // packedPlace reports whether a place is a field of a @packed struct,
@@ -203,7 +209,7 @@ func (g *Gen) llKeepsInC(fn *types.Func) bool {
 	}
 	found := false
 	walkExprs(reflect.ValueOf(fn.Decl), func(e ast.Expr) {
-		if t := g.info.Types[e]; !found && (packedIn(t) || vecIn(t) || halfIn(t)) {
+		if t := g.info.Types[e]; !found && (packedIn(t) || vecIn(t)) {
 			found = true
 		}
 	})
@@ -211,9 +217,9 @@ func (g *Gen) llKeepsInC(fn *types.Func) bool {
 		// A vector in the signature alone: the IR has no lowering of
 		// one yet (simd.go).
 		for _, p := range sig.Params {
-			found = found || vecIn(p.Type) || halfIn(p.Type)
+			found = found || vecIn(p.Type)
 		}
-		found = found || (sig.Result != nil && (vecIn(sig.Result) || halfIn(sig.Result))) || (sig.Recv != nil && vecIn(sig.Recv.Type))
+		found = found || (sig.Result != nil && vecIn(sig.Result)) || (sig.Recv != nil && vecIn(sig.Recv.Type))
 	}
 	g.packedFns[fn.Decl] = found
 	return found
@@ -270,41 +276,4 @@ func walkExprs(v reflect.Value, f func(ast.Expr)) {
 			walkExprs(it.Value(), f)
 		}
 	}
-}
-
-// halfIn reports whether t is a 16-bit float, which the IR has no
-// lowering of yet (docs/f16.md, step 2), or an array, a pointer, a
-// tuple or an Option of one.
-func halfIn(t types.Type) bool {
-	for i := 0; t != nil && i < 32; i++ {
-		switch x := t.(type) {
-		case *types.Basic:
-			return x.IsHalf()
-		case *types.Named:
-			if b, ok := x.Underlying().(*types.Basic); ok {
-				return b.IsHalf()
-			}
-			if on := x.Origin(); on != nil && len(x.Args) == 1 && on.Obj != nil && on.Obj.Name() == "Option" {
-				t = x.Args[0]
-				continue
-			}
-			return false
-		case *types.Array:
-			t = x.Elem
-		case *types.Slice:
-			t = x.Elem
-		case *types.Ptr:
-			t = x.Elem
-		case *types.Tuple:
-			for _, e := range x.Elems {
-				if halfIn(e) {
-					return true
-				}
-			}
-			return false
-		default:
-			return false
-		}
-	}
-	return false
 }

@@ -1,0 +1,214 @@
+// Typed trees: a struct or an enum made from a node of a Tree, field
+// by field, by code the compiler unrolls for each type
+// (docs/reflection.md), as encoding/json's decode makes one from a
+// document.
+//
+//   Sum  <- _ first:Num (rest:Term)*
+//   Term <- op:('+' / '-') _ num:Num
+//   Num  <- digits:[0-9]+ _
+//
+//   struct Sum { first: Num, rest: List[Term] }
+//   struct Term { op: string, num: Num }
+//   struct Num { digits: string }
+//   fn Term.decode_peg(t: peg.Tree, n: size, input: string) -> Result[Term, peg.Error] { return peg.from_node(t, n, input) }
+//   fn Num.decode_peg(t: peg.Tree, n: size, input: string) -> Result[Num, peg.Error] { return peg.from_node(t, n, input) }
+//
+//   let sum = peg.decode[Sum](tree, input)?
+//
+// A struct's field is decoded from the children of the node labelled
+// with its peg tag, @tag("peg", "name"), or with the field's own name;
+// a tag of "-" gives it no child. A string is the text of the one
+// child, a bool whether there is one, an Option the child if there is
+// one, and a List every child, in order. A label on a repetition or an
+// option labels it, one node that is there even when it matched
+// nothing: a List is written (rest:Term)*, which labels each Term, and
+// a bool (mutable:'mut')?. A nested struct or enum joins
+// in with a line that says so, a decode_peg calling from_node or
+// from_choice, and an Option or a List of such a type is taken as well.
+//
+// An enum is decoded from a node whose rule is a choice of labelled
+// alternatives, each labelled with a variant's name:
+//
+//   Stmt <- Let:LetStmt / Print:PrintStmt
+//
+// The first child whose label is a variant's name is the variant, and
+// its payload is decoded from that child as a struct's fields are, each
+// field by its name. An unnamed field, Let(LetStmt), is decoded from
+// the child itself, and a variant with no payload, Nil, needs nothing
+// more than the label. Children with other labels, and children with
+// none, are not read by any field.
+//
+// What the tree does not give is a Mismatch naming the path to it,
+// "rest[1].op", and saying which label to add to the grammar or how to
+// change the field.
+
+/// A type that makes itself from a node, which decode then takes as a
+/// field: fn Num.decode_peg(t: peg.Tree, n: size, input: string) -> Result[Num, peg.Error] { return peg.from_node(t, n, input) }.
+pub interface Decode {
+    /// The value node n of t describes, or a Mismatch whose path is from n.
+    fn Self.decode_peg(t: Tree, n: size, input: string) -> Result[Self, Error]
+}
+
+/// The T that the tree's root describes: from_node at the root.
+pub fn decode[T: fields[string | bool | Decode | Option[string] | List[string] | Option[E: Decode] | List[E: Decode]]](t: Tree, input: string) -> Result[T, Error] {
+    return from_node(t, t.root(), input)
+}
+
+/// The struct T that node n describes, each field from the children
+/// labelled with its peg tag or its own name. A child that is missing,
+/// or given more times than the field takes, is a Mismatch that names
+/// it as a path from n: "rest[1].op".
+pub fn from_node[T: fields[string | bool | Decode | Option[string] | List[string] | Option[E: Decode] | List[E: Decode]]](t: Tree, n: size, input: string) -> Result[T, Error] {
+    return Ok(T{
+        for f in fields[T] {
+            let key = f.tag("peg") or f.name
+            let ns = if key == "-" { List[size]() } else { t.children_labelled(n, key) }
+            let path = if key == "-" { f.name.copy() } else { key.copy() }
+            f: match type f.type {
+                string            => t.text(single(t, n, path, key, ns)?, input)
+                bool              => ns.len() > 0
+                Decode            => match f.type.decode_peg(t, single(t, n, path, key, ns)?, input) {
+                    Ok(x)  => x
+                    Err(e) => return Err(within(path, e))
+                }
+                Option[string]    => match optional(t, n, path, key, ns)? {
+                    Some(c) => Some(t.text(c, input))
+                    None    => None
+                }
+                List[string]      => {
+                    let mut out = List[string]()
+                    for c in ns { out.push(t.text(c, input)) }
+                    out
+                }
+                Option[E: Decode] => match optional(t, n, path, key, ns)? {
+                    Some(c) => match E.decode_peg(t, c, input) {
+                        Ok(x)  => Some(x)
+                        Err(e) => return Err(within(path, e))
+                    }
+                    None    => None
+                }
+                List[E: Decode]   => {
+                    let mut out = List[E]()
+                    for (i, c) in enumerate(ns.into_iter()) {
+                        match E.decode_peg(t, c, input) {
+                            Ok(x)  => out.push(x)
+                            Err(e) => return Err(within(f"{path}[{i}]", e))
+                        }
+                    }
+                    out
+                }
+            }
+        }
+    })
+}
+
+/// The enum T that node n describes: the variant named by the label of
+/// n's first child that names one, its payload decoded from that child,
+/// a named field from the child's children with its name, an unnamed
+/// one from the child itself. A node with no such child is a Mismatch
+/// that lists the labels it wants.
+pub fn from_choice[T: variants[string | bool | Decode | Option[string] | List[string] | Option[E: Decode] | List[E: Decode]]](t: Tree, n: size, input: string) -> Result[T, Error] {
+    for c in t.children(n) {
+        let l = t.label(c)
+        for v in variants[T] {
+            if l == v.name {
+                return Ok(v{
+                    for p in fields[v] {
+                        let unnamed = is_unnamed(p.name)
+                        let path = if unnamed { v.name.copy() } else { f"{v.name}.{p.name}" }
+                        let mut ns = List[size]()
+                        if unnamed { ns.push(c) } else { ns = t.children_labelled(c, p.name) }
+                        p: match type p.type {
+                            string            => t.text(single(t, c, path, p.name, ns)?, input)
+                            bool              => ns.len() > 0
+                            Decode            => match p.type.decode_peg(t, single(t, c, path, p.name, ns)?, input) {
+                                Ok(x)  => x
+                                Err(e) => return Err(within(path, e))
+                            }
+                            Option[string]    => match optional(t, c, path, p.name, ns)? {
+                                Some(x) => Some(t.text(x, input))
+                                None    => None
+                            }
+                            List[string]      => {
+                                let mut out = List[string]()
+                                for x in ns { out.push(t.text(x, input)) }
+                                out
+                            }
+                            Option[E: Decode] => match optional(t, c, path, p.name, ns)? {
+                                Some(x) => match E.decode_peg(t, x, input) {
+                                    Ok(y)  => Some(y)
+                                    Err(e) => return Err(within(path, e))
+                                }
+                                None    => None
+                            }
+                            List[E: Decode]   => {
+                                let mut out = List[E]()
+                                for (i, x) in enumerate(ns.into_iter()) {
+                                    match E.decode_peg(t, x, input) {
+                                        Ok(y)  => out.push(y)
+                                        Err(e) => return Err(within(f"{path}[{i}]", e))
+                                    }
+                                }
+                                out
+                            }
+                        }
+                    }
+                })
+            }
+        }
+    }
+    let mut names = List[string]()
+    for v in variants[T] { names.push(v.name.copy()) }
+    let mut alts = strbuf()
+    for i in 0..names.len() {
+        if i > 0 { alts.push(" / ") }
+        alts.push(f"{names.get(i) or ""}:...")
+    }
+    return Err(Mismatch(path: "", msg: f"is {what(t, n)}, with no child labelled {one_of(names)}; label each alternative of its rule with a variant's name, {alts.into_string()}"))
+}
+
+// Whether a payload field is positional, _0, _1, and so has no name a
+// label could give.
+fn is_unnamed(name: string) -> bool {
+    return name.len() > 1 && name[0] == '_' && name[1] >= '0' && name[1] <= '9'
+}
+
+// What node n is, for a message: its rule, or its label.
+fn what(t: Tree, n: size) -> string {
+    let r = t.rule(n)
+    if r != "" { return r }
+    let l = t.label(n)
+    if l != "" { return f"the node labelled {l}" }
+    return "the node"
+}
+
+// The one child in ns, the children of n labelled key, for the field
+// at path that takes exactly one.
+fn single(t: Tree, n: size, path: string, key: string, ns: List[size]) -> Result[size, Error] {
+    if ns.len() == 1 { return Ok(ns.get(0) or 0) }
+    if ns.len() == 0 {
+        if key == "-" {
+            return Err(Mismatch(path: path.copy(), msg: "is left out by its peg tag, and only an Option, a List or a bool can be decoded without a node"))
+        }
+        return Err(Mismatch(path: path.copy(), msg: f"is missing: {what(t, n)} has no child labelled {key}; label one in the grammar, {key}:..., or make the field an Option"))
+    }
+    return Err(many(t, n, path, key, ns))
+}
+
+// The child in ns, if there is one, for an Option field at path.
+fn optional(t: Tree, n: size, path: string, key: string, ns: List[size]) -> Result[Option[size], Error] {
+    if ns.len() > 1 { return Err(many(t, n, path, key, ns)) }
+    return Ok(ns.get(0))
+}
+
+fn many(t: Tree, n: size, path: string, key: string, ns: List[size]) -> Error {
+    return Mismatch(path: path.copy(), msg: f"is given {ns.len()} times: {what(t, n)} has {ns.len()} children labelled {key}, and the field takes one; make it a List")
+}
+
+// The error e, met at path inside a node.
+fn within(path: string, e: own Error) -> Error {
+    return match own e {
+        Mismatch(inner, msg) => Mismatch(path: if inner == "" { path.copy() } else if inner[0] == '[' { path + inner } else { path + "." + inner }, msg: msg)
+        other                => other
+    }
+}

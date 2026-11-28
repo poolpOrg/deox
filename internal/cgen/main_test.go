@@ -88,7 +88,7 @@ func slow(t *testing.T, what string) {
 // out; a program added to a table is in the quick run unless it is
 // named here.
 var slowPrograms = map[string]bool{
-	"archives.dx": true, "cancels.dx": true, "curves.dx": true, "digests.dx": true,
+	"archives.dx": true, "cancels.dx": true, "crypto.dx": true, "curves.dx": true, "digests.dx": true,
 	"fetch.dx": true, "gz.dx": true, "http.dx": true, "mk.dx": true,
 	"packers.dx": true, "passwords.dx": true, "pubkeys.dx": true, "tar.dx": true,
 	"tartrunc.dx": true, "webstack.dx": true,

@@ -212,13 +212,13 @@ jobs:
           # The C half is the programs of the suite and the interop
           # tests. gcc and clang; OpenSSL's headers and its command,
           # gzip, b3sum and the zone database as references; the other
-          # compressors, curl, nghttp2 and SQLite for the
+          # compressors, curl, nghttp2, protoc and SQLite for the
           # interop tests; valgrind; python3.
           - half: c
             packages: >-
               gcc clang libssl-dev openssl gzip b3sum tzdata python3 python3-venv
               zstd lz4 xz-utils bzip2 zip unzip libarchive-tools curl nghttp2-client nghttp2-server
-              libsqlite3-dev valgrind
+              libsqlite3-dev valgrind protobuf-compiler
           # The LLVM half is the same programs under the LLVM backend,
           # compared with the C backend's, then the standard library's
           # tests and every example and tutorial program built by it.
@@ -251,7 +251,7 @@ jobs:
         # comes first on the PATH. A restored one that no longer works
         # (the runner's python changed under it) is made again.
         run: |
-          for tool in openssl gzip b3sum zstd curl nghttp valgrind; do
+          for tool in openssl gzip b3sum zstd curl nghttp valgrind protoc; do
             command -v "$tool"
           done
           venv="$RUNNER_TEMP/venv"
