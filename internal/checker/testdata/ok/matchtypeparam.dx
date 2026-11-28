@@ -1,0 +1,71 @@
+// match type T on a type parameter of the function or its receiver
+// (docs/tensors.md): each arm is checked with T the type it names, and
+// each instance compiles the one arm T is, or _.
+type Meters = f64
+
+fn kind[T: numeric](x: T) -> string {
+    match type T {
+        f32       => return f"f32 {x}"
+        i64 | i32 => return f"a signed integer, {x}"
+        _         => return f"another number, {x}"
+    }
+}
+
+fn half_f32(xs: []f32) -> List[f32] {
+    let mut out = List[f32]()
+    for x in xs { out.push(x * 0.5) }
+    return out
+}
+
+fn double_any[T: numeric](xs: []T) -> List[T] {
+    let mut out = List[T]()
+    for x in xs { out.push(x + x) }
+    return out
+}
+
+// The f32 arm hands a []T to a function of []f32, and gives back its
+// List[f32] as the List[T] the function returns.
+fn scale[T: numeric](xs: []T) -> List[T] {
+    match type T {
+        f32 => return half_f32(xs)
+        _   => return double_any(xs)
+    }
+}
+
+// A match type T is an expression: an arm gives a T, here an f64.
+fn width[T: numeric]() -> T {
+    let w: T = match type T {
+        f64 => 8.0
+        _   => T()
+    }
+    return w
+}
+
+struct Pair[T: numeric] {
+    a: T
+    b: T
+}
+
+fn (p: Pair[T]) describe() -> string {
+    match type T {
+        i64 => {
+            let s: i64 = p.a + p.b
+            return f"i64 pair summing to {s}"
+        }
+        _   => return "some pair"
+    }
+}
+
+fn main() {
+    print(kind(1.5 as f32))
+    print(kind(7 as i64))
+    print(kind(-2 as i32))
+    print(kind(3.25 as Meters))
+    print(kind(9 as u8))
+    let fs = scale([3.0 as f32, 5.0])
+    let ns = scale([10 as i64, 7])
+    print(f"{fs[0]} {fs[1]} {ns[0]} {ns[1]}")
+    print(f"{width[f64]()} {width[f32]()} {width[Meters]() as f64}")
+    print(Pair[i64]{ a: 2, b: 40 }.describe())
+    print(Pair[f32]{ a: 1.0, b: 2.0 }.describe())
+}

@@ -1,0 +1,100 @@
+// match type T: a last _ arm, arms for types the bound allows, and T
+// narrowed only in an arm that names one type.
+interface Show {
+    fn show() -> string
+}
+
+fn no_wild[T: numeric](x: T) -> T {
+    match type T { // ERROR "match type T has no arm for every type T may be: T is any numeric; add a last arm _ => ..."
+        f32 => return x
+    }
+}
+
+fn no_wild_any[T](x: own T) -> T {
+    match type T { // ERROR "T is any type; add a last arm _ => ..."
+        int => return x
+    }
+}
+
+fn outside[T: numeric](x: T) -> T {
+    match type T {
+        string => return x // ERROR "an arm of match type T names string, which T: numeric never is; remove the arm"
+        _      => return x
+    }
+}
+
+fn iface[T: numeric](x: T) -> T {
+    match type T {
+        Show => return x // ERROR "Show is an interface; an arm of match type T names types, which T then is in the arm: name the types that satisfy Show, or use _"
+        _    => return x
+    }
+}
+
+fn generic_arm[T: numeric, U: numeric](x: T) -> T {
+    match type T {
+        List[U] => return x // ERROR "List[U] has a type parameter in it, and T is the type an arm of match type T names: name a type with none, or use _"
+        _       => return x
+    }
+}
+
+fn twice_named[T: numeric](x: T) -> T {
+    match type T {
+        f32 => return x
+        f64 | f32 => return x // ERROR "an earlier arm names f32, and this one is never chosen for it; remove it"
+        _   => return x
+    }
+}
+
+fn after_wild[T: numeric](x: T) -> T {
+    match type T {
+        _   => return x
+        f32 => return x // ERROR "this arm is after _ and is never chosen"
+    }
+}
+
+fn guarded[T: numeric](x: T) -> T {
+    match type T {
+        f32 if true => return x // ERROR "an arm of a match type has no guard"
+        _ => return x
+    }
+}
+
+fn narrowed[T: numeric](x: T) -> i64 {
+    match type T {
+        f32 => {
+            let y: i64 = x // ERROR "cannot use a value of type T as i64 in let"
+            return y
+        }
+        i64 | i32 => return x // ERROR "cannot use a value of type T as i64 in return"
+        _ => return 0
+    }
+}
+
+fn not_a_param(x: int) -> int {
+    match type x { // ERROR "match type takes a type parameter of the function or its receiver, match type T, or a field's type, match type f.type; x is neither"
+        _ => return x
+    }
+}
+
+fn constant[N: size]() -> size {
+    match type N { // ERROR "N is a constant parameter, a number and not a type"
+        _ => return N
+    }
+}
+
+struct Point {
+    x: int
+}
+
+fn handle[T: fields[int]](v: T) {
+    for f in fields[T] {
+        match type f { // ERROR "f is the handle of a fields loop; its field's type is f.type: match type f.type"
+            _ => print(f.name)
+        }
+    }
+}
+
+fn main() {
+    let _ = no_wild(1.0 as f32)
+    handle(Point{x: 1})
+}

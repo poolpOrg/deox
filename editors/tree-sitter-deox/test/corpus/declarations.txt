@@ -811,6 +811,48 @@ fn encode[T: fields[int | string | equatable + Encode]](v: T) {
                   (block))))))))))
 
 ================================================================================
+match type on a type parameter
+================================================================================
+
+fn kind[T: numeric](x: T) -> string {
+    match type T {
+        f32 => return "f32"
+        _   => return "other"
+    }
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (type_parameters
+      (type_parameter
+        (type_identifier)
+        (bounds
+          (type_identifier))))
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (type_identifier)
+    (block
+      (expression_statement
+        (match_type_expression
+          (type_identifier)
+          (match_block
+            (type_arm
+              (type_identifier)
+              (return_expression
+                (string_literal
+                  (string_content))))
+            (type_arm
+              (wildcard_pattern)
+              (return_expression
+                (string_literal
+                  (string_content))))))))))
+
+================================================================================
 an @arena struct and borrow T
 ================================================================================
 

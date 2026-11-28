@@ -84,6 +84,26 @@ func (n *node) inner() []*node {
 	return out
 }
 
+// enumValue is the value clang gives an enum constant's initializer.
+// The ConstantExpr that holds it is a child of the constant, or under
+// the implicit conversions to the enum's type: an enum of no negative
+// values is unsigned, so each initializer is converted to it.
+func enumValue(c *node) (int64, bool) {
+	for _, x := range c.inner() {
+		for x != nil {
+			if s := x.str("value"); s != "" {
+				n, err := strconv.ParseInt(s, 10, 64)
+				return n, err == nil
+			}
+			if x.str("kind") != "ImplicitCastExpr" || len(x.inner()) != 1 {
+				break
+			}
+			x = x.inner()[0]
+		}
+	}
+	return 0, false
+}
+
 func decodeOrdered(dec *json.Decoder) (any, error) {
 	tok, err := dec.Token()
 	if err != nil {
@@ -374,12 +394,8 @@ func (b *binder) collect(root *node) {
 					continue
 				}
 				val := next
-				for _, x := range c.inner() {
-					if s := x.str("value"); s != "" {
-						if n, err := strconv.ParseInt(s, 10, 64); err == nil {
-							val = n
-						}
-					}
+				if n, ok := enumValue(c); ok {
+					val = n
 				}
 				e.consts = append(e.consts, enumConst{name: c.str("name"), value: val})
 				next = val + 1

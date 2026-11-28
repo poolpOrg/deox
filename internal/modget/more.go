@@ -226,42 +226,14 @@ func Why(dir, pkg string, out io.Writer) error {
 		return filepath.Join(bestDir, filepath.FromSlash(strings.TrimPrefix(strings.TrimPrefix(path, best), "/"))), true
 	}
 	// The packages of the module itself are where every chain starts.
-	var starts []string
-	err = filepath.WalkDir(m.Root, func(p string, d os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		name := d.Name()
-		if d.IsDir() {
-			if p != m.Root && (strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || name == "testdata" || name == checker.VendorDir) {
-				return filepath.SkipDir
-			}
-			if p != m.Root {
-				if st, err := os.Stat(filepath.Join(p, checker.ManifestName)); err == nil && !st.IsDir() {
-					return filepath.SkipDir
-				}
-			}
-			return nil
-		}
-		if strings.HasSuffix(name, ".dx") {
-			rel, err := filepath.Rel(m.Root, filepath.Dir(p))
-			if err != nil {
-				return err
-			}
-			path := m.Prefix
-			if rel != "." {
-				path += "/" + filepath.ToSlash(rel)
-			}
-			if len(starts) == 0 || starts[len(starts)-1] != path {
-				starts = append(starts, path)
-			}
-		}
-		return nil
-	})
+	pkgs, err := rootPackages(m)
 	if err != nil {
 		return err
 	}
-	sort.Strings(starts)
+	var starts []string
+	for _, p := range pkgs {
+		starts = append(starts, p.path)
+	}
 	matches := func(path string) bool { return path == pkg || strings.HasPrefix(path, pkg+"/") }
 	parent := map[string]string{}
 	seen := map[string]bool{}

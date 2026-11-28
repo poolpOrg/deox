@@ -49,7 +49,8 @@ type Gen struct {
 	variadicN   int                    // wrappers emitted by genVariadicCall
 	info        *checker.Info
 	main        *types.Package
-	repl        *REPL // an input of deox repl: the functions whose bodies are the session's (repl.go)
+	repl        *REPL    // an input of deox repl: the functions whose bodies are the session's (repl.go)
+	replSlots   []replFn // the session's functions an input's unit has, for dx_repl_enter to set
 
 	pre      strings.Builder // forward declarations
 	vars     strings.Builder // package-level variables, after the types are complete
@@ -59,7 +60,8 @@ type Gen struct {
 	protos   strings.Builder // function prototypes
 	funcs    strings.Builder // function bodies
 
-	jsHelpers bool // dx_js_string is in protos (js.go)
+	jsHelpers bool              // dx_js_string is in protos (js.go)
+	jsTakes   map[string]string // std/js's take[T] import by T's key (js.go)
 
 	typeNames  map[string]string // type key -> C name
 	usedNames  map[string]bool
@@ -279,14 +281,19 @@ func plainFunc(fn *types.Func) bool {
 
 // generic reports whether fn has instances: it or its receiver's type
 // has a type parameter that is not a unit's. Units are erased, so a
-// function generic only in units is plain to both backends.
+// function generic only in units, or a method of a type generic only
+// in units, is plain to both backends.
 func generic(fn *types.Func) bool {
-	for _, tp := range fn.Sig.TypeParams {
+	tps := fn.Sig.TypeParams
+	if fn.Recv != nil {
+		tps = append(append([]*types.TypeParam(nil), tps...), fn.Recv.TypeParams...)
+	}
+	for _, tp := range tps {
 		if tp.Unit == nil {
 			return true
 		}
 	}
-	return fn.Recv != nil && len(fn.Recv.TypeParams) > 0
+	return false
 }
 
 // externalName is the symbol of an external function, the same in every
@@ -906,6 +913,10 @@ func (g *Gen) mangle(t types.Type) string {
 	case *types.Named:
 		s := g.pkgPrefix(x.Obj.Pkg) + x.Obj.Name()
 		for _, a := range x.Args {
+			if _, ok := a.(*types.UnitArg); ok {
+				// Erased: Vec3[m] is spelled as a Vec3 without units.
+				continue
+			}
 			s += "_" + g.mangle(a)
 		}
 		return s
@@ -2200,6 +2211,7 @@ func (g *Gen) emitFunc(inst *fnInst) {
 		g.funcs.WriteString(g.noPanicEntryC(inst, header))
 		return
 	}
+	fs.prologue = g.replSlot(inst)
 	g.funcs.WriteString(g.assemble(g.signatureC(inst), fs, inst.name))
 }
 

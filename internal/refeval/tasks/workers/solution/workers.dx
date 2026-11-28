@@ -1,0 +1,34 @@
+struct Job {
+    index: size
+    word: string
+}
+
+pub fn word_lengths(words: List[string], workers: int) -> List[size] {
+    let n = words.len()
+    let jobs = chan Job(16)
+    let results = chan (size, size)(16)
+    let count = if workers < 1 { 1 } else { workers }
+    for _ in 0..count {
+        let jobs = jobs.copy()
+        let results = results.copy()
+        spawn fn() {
+            while let Some(j) = <-jobs { results <- (j.index, j.word.len()) }
+        }
+    }
+    let feed = jobs.copy()
+    let all = words.copy()
+    spawn fn() {
+        let mut i: size = 0
+        for w in all {
+            feed <- Job{ index: i, word: w.copy() }
+            i += 1
+        }
+        close(feed)
+    }
+    let mut out = List.filled(n, 0 as size)
+    for _ in 0..n {
+        let (i, len) = <-results or break
+        out[i] = len
+    }
+    return out
+}

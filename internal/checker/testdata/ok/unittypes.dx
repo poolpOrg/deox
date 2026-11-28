@@ -1,0 +1,80 @@
+// Types generic in units (docs/units.md): a struct with a unit
+// parameter, Vec3[U: unit], is one type for each unit and one layout
+// for all of them. Its methods are checked once, with U a dimension of
+// their own, and a method may return U**2.
+import "math"
+
+unit m
+unit s
+unit kg
+
+struct Vec3[U: unit] {
+    x: f64[U]
+    y: f64[U]
+    z: f64[U]
+}
+
+fn (a: Vec3[U]) add(b: Vec3[U]) -> Vec3[U] {
+    return Vec3[U]{ x: a.x + b.x, y: a.y + b.y, z: a.z + b.z }
+}
+
+fn (a: Vec3[U]) scale(k: f64) -> Vec3[U] {
+    return Vec3[U]{ x: a.x * k, y: a.y * k, z: a.z * k }
+}
+
+fn (a: Vec3[U]) dot(b: Vec3[U]) -> f64[U**2] {
+    return a.x * b.x + a.y * b.y + a.z * b.z
+}
+
+fn (a: Vec3[U]) norm() -> f64[U] {
+    return math.sqrt(a.dot(a))
+}
+
+fn (a: Vec3[U]) per(t: f64[s]) -> Vec3[U / s] {
+    return Vec3[U / s]{ x: a.x / t, y: a.y / t, z: a.z / t }
+}
+
+fn Vec3[U].zero() -> Vec3[U] {
+    return Vec3[U]{ x: 0.0, y: 0.0, z: 0.0 }
+}
+
+// A body generic in U passes it on to the type.
+fn sum[U: unit](vs: []Vec3[U]) -> Vec3[U] {
+    let mut acc = Vec3[U].zero()
+    for v in vs {
+        acc = acc.add(v)
+    }
+    return acc
+}
+
+// A body generic in a type and a unit.
+struct Tagged[T, U: unit] {
+    tag: T
+    value: f64[U]
+}
+
+fn (t: Tagged[T, U]) twice() -> f64[U] {
+    return t.value + t.value
+}
+
+// One step of a simulation: a position moved by a velocity for a time.
+fn step(p: Vec3[m], v: Vec3[m / s], dt: f64[s]) -> Vec3[m] {
+    return p.add(Vec3[m]{ x: v.x * dt, y: v.y * dt, z: v.z * dt })
+}
+
+fn main() {
+    let p = Vec3[m]{ x: 3.0, y: 0.0, z: 4.0 }
+    let v: Vec3[m / s] = Vec3{ x: 1.0, y: 2.0, z: 0.0 }
+    let dt: f64[s] = 0.5
+    let q = step(p, v, dt)
+    let n: f64[m] = p.norm()
+    let a: f64[m**2] = p.dot(q)
+    print(f"{q.x} {q.y} {q.z} {n} {a}")
+    let w: Vec3[m / s] = q.per(2.0 * s)
+    let total: Vec3[m] = sum([p, q])
+    let none = Vec3[kg].zero()
+    print(f"{w.x} {total.z} {none.norm()}")
+    let t = Tagged[string, s]{ tag: "dt", value: dt }
+    let tt: f64[s] = t.twice()
+    print(f"{t.tag} {tt}")
+}

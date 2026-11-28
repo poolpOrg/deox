@@ -1552,9 +1552,7 @@ func (l *llGen) stmt0(s ast.Stmt) {
 	case *ast.UnsafeStmt:
 		l.blockStmt(s.Body)
 	case *ast.AsmStmt:
-		// llKeepsInC keeps a function with asm in the C unit until
-		// docs/asm.md's step 3.
-		l.errorf("%s: internal: inline assembly reached the llvm backend", s.Pos())
+		l.asmStmt(s)
 	default:
 		l.errorf("%s: the llvm backend does not support this statement yet", s.Pos())
 	}
@@ -2595,6 +2593,10 @@ func (l *llGen) indexPtr(x *ast.IndexExpr) string {
 			elem = types.Typ[types.U8]
 		}
 	case *types.Opaque:
+		if lane, n, ok := types.SimdShape(l.g.subst(xt)); ok && types.IsSimd(xt) {
+			// A lane, in the vector's memory.
+			items, lenV, elem = base, strconv.FormatInt(n, 10), lane
+		}
 		if n, ok := xt.(*types.Named); ok && n.Obj.Name() == "List" {
 			items = l.tmp()
 			l.emit("%s = load ptr, ptr %s%s", items, base, l.tbaa("header"))
@@ -2791,6 +2793,9 @@ func (l *llGen) structLit(x *ast.StructLit) llVal {
 func (l *llGen) arrayLit(x *ast.ArrayLit, want types.Type) llVal {
 	t := l.g.subst(l.typeOf(x))
 	arr, ok := types.Underlying(t).(*types.Array)
+	if !ok && types.IsSimd(t) {
+		return l.simdLit(x, t)
+	}
 	if !ok {
 		l.errorf("%s: the llvm backend does not support slice literals yet", x.At)
 		return llVal{t: t, v: "undef"}
@@ -3915,6 +3920,12 @@ func (l *llGen) call(x *ast.CallExpr, want types.Type) llVal {
 		if ci.Conv == "rename" {
 			return l.rename(ci.Args[0], t)
 		}
+		if ci.Conv == "shuffle" {
+			return l.simdShuffle(ci, t)
+		}
+		if ci.Conv == "bits" || ci.Conv == "lanes" {
+			return l.simdConvert(ci, t, x.At)
+		}
 		if ci.Conv == "float_to_bits" || ci.Conv == "float_from_bits" {
 			return l.floatBits(ci.Args[0], t)
 		}
@@ -4160,6 +4171,11 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 		l.emit("call void @%s(ptr %s, i32 %d)", l.xlBridgeN("begin"), hv.v, l.g.info.XlHeld[x])
 		xlEnd = hv.v
 		args = append([]string{recv}, args...)
+	}
+	if xlField == nil && recvArg == "" {
+		if v, ok := l.simdOp(x, inst, args); ok {
+			return v
+		}
 	}
 	rt := sig.Result
 	hasResult := rt != nil && !isUnit(rt) && !isNeverT(rt)

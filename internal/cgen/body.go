@@ -20,6 +20,10 @@ import (
 // Function state
 
 type fnState struct {
+	// prologue is written first in the body, before the stack check
+	// and the frame: the call of a session's newer definition
+	// (replSlot).
+	prologue string
 	// branchTypes maps a branch result temporary to the type its
 	// branches must produce, so an arm of a concrete type is boxed when
 	// the result is an interface.
@@ -4413,6 +4417,9 @@ func (g *Gen) patternCond(p ast.Pattern, t types.Type, path string) string {
 }
 
 func (g *Gen) genMatch(x *ast.MatchExpr, consume bool) string {
+	if x.Param {
+		return g.genMatchTypeParam(x, consume)
+	}
 	if x.Type {
 		return g.genMatchType(x, consume)
 	}
@@ -4758,10 +4765,9 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 func (g *Gen) assemble(header string, fs *fnState, name string) string {
 	body := fs.body.String()
 	var sb strings.Builder
-	if fs.noPanic || (fs.noCheck && !fs.hasFrame) {
-		sb.WriteString(header + " {\n")
-	} else {
-		sb.WriteString(header + " {\n\tDX_STACK_CHECK();\n")
+	sb.WriteString(header + " {\n" + fs.prologue)
+	if !fs.noPanic && !(fs.noCheck && !fs.hasFrame) {
+		sb.WriteString("\tDX_STACK_CHECK();\n")
 	}
 	if fs.hasFrame && fs.noPanic {
 		// Nothing below it unwinds: the frame holds what the body

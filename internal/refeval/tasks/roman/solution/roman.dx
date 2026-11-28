@@ -1,0 +1,32 @@
+import "strings"
+
+let values = [1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1]
+let symbols = ["M", "CM", "D", "CD", "C", "XC", "L", "XL", "X", "IX", "V", "IV", "I"]
+
+pub fn to_roman(n: int) -> Option[string] {
+    if n < 1 || n > 3999 { return None }
+    let mut rest = n
+    let mut b = strbuf()
+    for i in 0..values.len() {
+        while rest >= values[i] {
+            b.push(symbols[i])
+            rest -= values[i]
+        }
+    }
+    return Some(b.into_string())
+}
+
+pub fn from_roman(s: string) -> Option[int] {
+    let mut total = 0
+    let mut at: size = 0
+    for i in 0..values.len() {
+        while strings.starts_with(s[at..], symbols[i]) {
+            total += values[i]
+            at += symbols[i].len()
+        }
+    }
+    if at != s.len() { return None }
+    let back = to_roman(total) or return None
+    if back != s { return None }
+    return Some(total)
+}

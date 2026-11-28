@@ -1,0 +1,32 @@
+import "math"
+
+fn near(a: f64, b: f64) -> bool { return math.abs(a - b) < 1e-9 }
+
+@test fn converts() {
+    assert(near(to_fahrenheit(100.0 as Celsius) as f64, 212.0), "boiling")
+    assert(near(to_fahrenheit(-40.0 as Celsius) as f64, -40.0), "-40")
+    assert(near(to_celsius(32.0 as Fahrenheit) as f64, 0.0), "freezing")
+    assert(near(to_celsius(to_fahrenheit(37.5 as Celsius)) as f64, 37.5), "round trip")
+}
+
+@test fn means() {
+    let xs: [3]Celsius = [10.0, 20.0, 33.0]
+    let m = mean(xs[..]) or panic("a mean")
+    assert(near(m as f64, 21.0), f"{m as f64}")
+    let none: [0]Celsius = []
+    assert(mean(none[..]).is_none(), "empty")
+}
+
+@test fn describes() {
+    let cases = [
+        (-0.5, "freezing"),
+        (0.0, "cold"),
+        (9.9, "cold"),
+        (10.0, "mild"),
+        (25.0, "warm"),
+        (30.0, "hot"),
+    ]
+    for (t, want) in cases {
+        assert(describe(t as Celsius) == want, f"{t}: {describe(t as Celsius)}")
+    }
+}

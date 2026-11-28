@@ -780,6 +780,10 @@ func (p *Parser) parseTypeArg() ast.Type {
 		p.next()
 		return &ast.ConstType{At: pos, Lit: lit}
 	}
+	if p.unitArgAhead() {
+		// Vec3[m/s]: a unit for a parameter U: unit.
+		return &ast.UnitArgType{At: pos, Unit: p.parseUnitExpr()}
+	}
 	first := p.parseType()
 	if !p.is(token.OR) && !p.is(token.ADD) {
 		return first
@@ -798,6 +802,20 @@ func (p *Parser) parseTypeArg() ast.Type {
 			return set
 		}
 	}
+}
+
+// unitArgAhead reports whether a type argument is a unit expression of
+// more than a name: a name or pkg.name followed by *, / or **.
+func (p *Parser) unitArgAhead() bool {
+	if !p.is(token.IDENT) {
+		return false
+	}
+	i := 1
+	if p.peek(1).Kind == token.PERIOD && p.peek(2).Kind == token.IDENT {
+		i = 3
+	}
+	k := p.peek(i).Kind
+	return k == token.MUL || k == token.QUO
 }
 
 // parseBounds parses `A + B + C`.
@@ -1902,12 +1920,17 @@ func (p *Parser) parseMatch() ast.Expr {
 	if p.isWord("type") && p.peek(1).Kind == token.IDENT {
 		// match type f.type: the subject is the handle, named alone. A
 		// variable may be called type, but no expression is a name
-		// followed by a name, so the two words decide.
+		// followed by a name, so the two words decide. match type T,
+		// with no .type, names a type parameter.
 		p.next()
 		m.Type = true
 		id := &ast.Ident{At: p.tok.Pos, Name: p.expectIdent()}
-		p.expect(token.PERIOD)
-		p.expectWord("type")
+		if p.is(token.PERIOD) {
+			p.next()
+			p.expectWord("type")
+		} else {
+			m.Param = true
+		}
 		m.Subject = id
 	} else {
 		m.Own = p.got(token.OWN)

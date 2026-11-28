@@ -1,7 +1,7 @@
 # Declarative binary layout: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 to 3 of "How it
-would be built" are done, steps 4 to 6 are not built and not decided;
+Status: a sketch, being built step by step. Steps 1 to 4 of "How it
+would be built" are done, steps 5 and 6 are not built and not decided;
 the *Done* paragraphs say what was built and how it is tested. What it
 builds on is: `@c @packed`, `@c @align(n)`, `@section`, `@export`,
 `volatile` and `atomic` are docs/freestanding.md's step 4, and SYNTAX
@@ -58,7 +58,8 @@ and the checker verifies it where it is written:
 The attribute set is closed (SYNTAX.md §16), so each is added there.
 Field attributes came with reflection's `@tag` (`ast.Field.Attrs`);
 `@size` and `@offset` are in (step 1), and so is `@bits` (step 2),
-which `deox bind` writes for C's bit-fields (step 3).
+which `deox bind` writes for C's bit-fields (step 3), and `@wire`,
+`@be` and `@le` (step 4).
 
 ## Bit-field structs
 
@@ -443,6 +444,35 @@ In order, each step shipping on its own:
    written back byte for byte, under both backends; the generated C of
    `Ipv4Header.get` holds one length check; a `bool`, an `int` and an
    owned field refused.
+
+   *Done.* `@wire`, `@wire(be)` and `@wire(le)` join the closed set,
+   with `@be` and `@le` on a field. A `@wire` struct is an ordinary
+   struct whose byte form is `types.WireLayout` on the type
+   (internal/types/wire.go); internal/checker/wire.go places its
+   fields, refuses a field with no byte form (`bool`, `int` and its
+   kin, a 128-bit word, anything that owns memory) and a word whose
+   order nothing says, each with the field to write, and holds
+   `@size` and `@offset` to the byte form with the figures in the
+   refusal, in the words above. `T.get`, `T.read`, `v.put` and
+   `v.push` are builtins the checker declares on the type, so a call
+   of one is a call like any other and its effects are declared
+   (`get` and `read` `@noalloc @noblock @nopanic`); internal/cgen/wire.go
+   writes their C beside the derived equality, one length check and
+   then `dx_load_u16_be` and its kin, and the LLVM backend calls that C
+   as it calls every builtin. `T.wire_size` is the literal it stands
+   for. Not built: `_` fields, since a literal names every field and
+   the backends would have to zero the ones it cannot, so bytes a
+   format reserves are a named field, `reserved: [2]u8`; and the
+   `T: wire` bound, which waits for a generic caller. Tested by
+   `TestWireLayout` over internal/cgen/testdata/layout_net.dx, a
+   72-byte IPv4 and TCP packet with options and a payload, decoded,
+   both checksums verified, written back byte for byte with `push`
+   and `put`, a short buffer giving `None` and a `put` past the end
+   panicking, under both backends, with the C of `Ipv4Header.get`
+   read for its one check and its unchecked loads; by err/wire.dx and
+   ok/wire.dx in internal/checker/testdata, the latter, every kind of
+   field in both orders and with a field's own, run under both
+   backends by `TestPrograms` and `TestLLVMBackend`.
 5. **`std/archive/zip` rewritten over it.** The local header, the
    central directory entry and the end records as `@wire(le)` structs
    with their sizes; `std/archive/tar`'s header as a `@wire @size(512)`

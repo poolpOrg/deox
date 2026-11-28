@@ -23,7 +23,8 @@
 //	deox web PATH                    build the program for wasi/wasm32 into a directory with a page that runs it in a browser: app.wasm, deox_host.js, index.html
 //	deox get DIR                     fetch the git dependencies of the module above DIR and write deox.lock and deox.sum
 //	deox mod tidy DIR                drop the requirements nothing imports, then fetch; mod verify DIR checks deox.sum;
-//	                                 mod download fetches what deox.lock pins, mod vendor copies it under vendor/, mod graph and mod why PKG explain it
+//	                                 mod download fetches what deox.lock pins, mod vendor copies it under vendor/, mod graph and mod why PKG explain it,
+//	                                 mod allow writes an allow line for each dependency with what it uses
 //	deox audit DIR                   list what each module of the build of the package at DIR uses: files, network, processes, C, unsafe; -json
 //	deox doc PATH                    print the documentation of the package at PATH, or of one NAME in it; -html -o DIR writes a site
 //	deox prof FILE                   print a profile the program wrote (DEOX_CPUPROFILE, DEOX_MEMPROFILE): -tree, -collapsed, -html OUT
@@ -1259,6 +1260,8 @@ func modCommand(args []string) int {
 		err = modget.Download(dir, os.Stdout)
 	case "vendor":
 		err = modget.Vendor(dir, os.Stdout)
+	case "allow":
+		err = modget.Allow(dir, stdRoot(), os.Stdout)
 	default:
 		usage()
 	}

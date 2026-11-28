@@ -109,6 +109,9 @@ int dx_rt_dial(dx_string addr, int *fd_out, dx_chan *stop);
 int dx_rt_read(int fd, dx_size max, dx_string *out, dx_chan *stop); /* empty at end of stream, or for max 0 */
 int dx_rt_write(int fd, dx_string data, dx_chan *stop);
 dx_string dx_rt_local_addr(int fd);
+/* runtime/sim: the bounds of the simulated network's latencies, in
+ * nanoseconds; nothing outside the simulator. */
+void dx_rt_sim_latency(int64_t lo, int64_t hi);
 
 /* os: positioned I/O, metadata, locks, directories (deox.c keeps them in
  * one block). Each returns 0, else errno. */

@@ -1,0 +1,22 @@
+import "strings"
+
+fn show(words: string) -> string {
+    let mut ws = List[string]()
+    for w in strings.fields(words) { ws.push(w.copy()) }
+    let gs = groups(ws)
+    let mut parts = List[string]()
+    for g in gs { parts.push(strings.join(g, ",")) }
+    return strings.join(parts, " ")
+}
+
+@test fn groups_them() {
+    let got = show("eat tea tan ate nat bat")
+    assert(got == "eat,tea,ate tan,nat bat", got)
+}
+
+@test fn case_and_repeats() {
+    let got = show("Listen silent ENLIST google listen")
+    assert(got == "Listen,silent,ENLIST,listen google", got)
+    assert(show("") == "", "none")
+    assert(show("a a b") == "a,a b", show("a a b"))
+}

@@ -1,6 +1,6 @@
 # A game framework through the FFI: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 and 2 are done;
+Status: a sketch, being built step by step. Steps 1 to 4 are done;
 their *Done* paragraphs say what was built and how it is tested. The main
 thread is docs/gui.md's (#85). It is written to find out whether a C
 game framework can be used from deoxlang as it is written, through
@@ -320,6 +320,19 @@ Each step is one pull request with its tests.
    both ways across a callback too. Test: in `TestPrograms` and
    `TestLLVMBackend`, under arm64's qemu as well. If it passes as it is,
    this step is the test alone.
+
+   *Done.* It passed as it was: the step is the tests. `TestFloatStructs`
+   (internal/cgen) links testdata/floatstructs' main.dx with a C file
+   that takes and returns `{ float x, y; }` and `{ float r, g, b, a; }`
+   by value, sums six of them, past the registers onto the stack, and
+   calls back into the program with both, by value each way, under both
+   backends. floatstructs.dx (checker/testdata/ok), in `TestPrograms`
+   and `TestLLVMBackend`, passes the two-float struct to libm's
+   `conjf`, `cabsf` and `cimagf`, since C's `float complex` is laid out
+   and passed as that struct on amd64, arm64 and riscv64, and both
+   structs through `extern "c" fn` pointers to functions of its own;
+   cmd/deox's `TestCrossBuildRuns` runs it for the other architecture
+   under qemu against that architecture's libm, under both backends.
 4. **The game.** examples/grid/, its rules under `deox test`, its
    headless run in the cgen tests, skipping without SDL3; a CI job that
    builds a pinned SDL3 release on ubuntu-24.04 (cached as `ci-apt.sh`
@@ -327,6 +340,40 @@ Each step is one pull request with its tests.
    is a real Cocoa one and the main-thread rule bites; its skip
    allowed nowhere else. The bindings' remaining gaps found by writing
    it are fixed here or listed in this sketch.
+
+   *Done.* examples/grid/ is a module of two packages: `game`, the
+   rules, a snake on a 16 by 12 grid with its own generator for the
+   food, tested by `deox test examples/grid/game` without SDL; and the
+   program, which imports `SDL3/SDL.h`, runs inside `main_thread`,
+   draws with `SDL_RenderFillRect` and reads the arrow keys. With
+   `-script=FILE` it pushes each line's input as an
+   `SDL_EVENT_KEY_DOWN`, reads it back through `SDL_PollEvent` as the
+   keyboard's, draws into a hidden window with the software renderer,
+   and prints the score and the SHA-256 of the last frame, read back
+   with `SDL_RenderReadPixels`. `TestGrid` (internal/cgen) plays
+   testdata/grid/game.script under both backends and compares both
+   lines; Cocoa, SDL's offscreen driver and its dummy one give the same
+   frame. scripts/ci-sdl3.sh builds SDL 3.4.20, checked by its SHA-256,
+   without X11 or Wayland (`SDL_UNIX_CONSOLE_BUILD`), into a directory
+   the `sdl` job of ci.yml caches by the script's hash, and that job
+   runs `TestSDLMainThread` and `TestGrid` with no skip allowed; the
+   macOS job runs the same against Homebrew's SDL3, in Cocoa windows.
+   Elsewhere the two skip without SDL3, and `TestWindowsExamples`
+   skips the game, whose header no Windows toolchain there has.
+
+   Writing it found one bug, fixed here: an enum with no negative
+   values is unsigned to clang, which wraps each initializer in a
+   conversion, and `deox bind` read past it and numbered the constants
+   from zero, so `SDL_PIXELFORMAT_ARGB8888` was bound as 29 and not
+   `0x16362004`. The value is now read under the conversions
+   (`enumValue`), tested by demo.h's `demo_format`. Two frictions are
+   left as they are: a bound `float` field is `ffi.c_float`, distinct
+   from `f32`, so a rectangle is written with `as ffi.c_float`; and
+   `&x` passed for a `*T` parameter, `SDL_RenderFillRect`'s `const
+   SDL_FRect *`, still asks for `let mut x`. SDL's own: its offscreen
+   driver makes a window for GL unless the render driver is named
+   first, so the game sets `SDL_HINT_RENDER_DRIVER` to `software`
+   before it makes one.
 5. **The SPEC.** §9 for what step 3 and 4 settle, §11.20 for the
    union's layout, and the
    persona page's line, which the website's owner changes.
