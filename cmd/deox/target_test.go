@@ -580,7 +580,8 @@ func crossRunner(tg target.Target) string {
 // needs no sysroot to run it), and for linux/riscv64 and
 // linux-musl/riscv64 (docs/targets.md), under both backends.
 // The inline assembly of docs/asm.md runs here for the other
-// architecture, as TestPrograms runs it for this one.
+// architecture, as TestPrograms runs it for this one, and so does
+// ok/simd.dx (docs/simd.md).
 func TestCrossBuildRuns(t *testing.T) {
 	slow(t, "cross-builds for the other architecture and runs the result under qemu")
 	if target.Host().OS != "linux" {
@@ -630,11 +631,15 @@ func crossBuildRuns(t *testing.T, tg target.Target) {
 		t.Errorf("sum selftest for %s under %s: %v\n%s", tg, filepath.Base(runner), err, got)
 	}
 	// The same programs, built for this machine, say what the output must be.
-	for _, ex := range []string{"sum", "pipe", "sim", "debug", "inlineasm"} {
+	for _, ex := range []string{"sum", "pipe", "sim", "debug", "inlineasm", "simd"} {
 		src := "../../examples/" + ex + ".dx"
 		switch ex {
 		case "debug":
 			src = "testdata/debug.dx"
+		case "simd":
+			// docs/simd.md: NEON's vectors and RISC-V's lanes, under
+			// both backends.
+			src = "../../internal/checker/testdata/ok/simd.dx"
 		case "inlineasm":
 			// docs/asm.md: the other architecture's blocks.
 			if tg.Arch == "riscv64" {

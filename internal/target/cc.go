@@ -22,12 +22,26 @@ func (t Target) CFlags() []string {
 	}
 	if t.IsWasm() {
 		// getpid is wasi-libc's emulation: WASI has no processes.
-		return append(flags, "-DDX_FREESTANDING=1", "-DDX_NO_VEC=1", "-DDX_WASI=1", "-D_WASI_EMULATED_GETPID")
+		// -msimd128: a Simd is WebAssembly's 128-bit vectors, which
+		// wasmtime and the browsers have run since 2023, not lanes
+		// clang scalarises (docs/simd.md).
+		return append(flags, "-msimd128", "-DDX_FREESTANDING=1", "-DDX_NO_VEC=1", "-DDX_WASI=1", "-D_WASI_EMULATED_GETPID")
 	}
 	if t.Resolve().OS == "windows" {
 		flags = append(flags, "-D__USE_MINGW_ANSI_STDIO=1", "-D_WIN32_WINNT=0x0A00")
 	}
 	return flags
+}
+
+// CPULevel reports whether level is an x86-64 level that deox build
+// -cpu takes: the C compiler's -march and the IR's target-cpu, which
+// the runtime checks the CPU for before main (docs/simd.md, Targets).
+func CPULevel(level string) bool {
+	switch level {
+	case "x86-64-v2", "x86-64-v3", "x86-64-v4":
+		return true
+	}
+	return false
 }
 
 // FreestandingFlags are what a none target's code is compiled with: no

@@ -23,13 +23,22 @@ _Static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "deoxlang needs a litt
 #endif
 
 /* Portable vectors (docs/simd.md): a Simd's lanes are a GNU C vector
- * where the compiler has them, and an array where it has none (tcc) or
- * where the build asks for the portable form with -DDX_SIMD_PORTABLE.
- * Both are laid out alike, N lanes aligned as one lane, and give the
- * same bits. A vector wider than the target's registers is passed in
- * memory, which gcc warns of; every unit is built with the same flags,
- * so the warning says nothing here. */
-#if !defined(DX_SIMD_PORTABLE) && !defined(__TINYC__) && defined(__GNUC__)
+ * where the compiler has them, and an array where it has none (tcc),
+ * where the target's vector registers are off (-mgeneral-regs-only,
+ * which a kernel adds through $DEOX_CFLAGS, and under which gcc
+ * refuses to return a vector), or where the build asks for the
+ * portable form with -DDX_SIMD_PORTABLE. Both are laid out alike, N
+ * lanes aligned as one lane, and give the same bits. A vector wider
+ * than the target's registers is passed in memory, which gcc warns of;
+ * every unit is built with the same flags, so the warning says nothing
+ * here. */
+#if (defined(__x86_64__) && !defined(__SSE2__)) || (defined(__aarch64__) && !defined(__ARM_FP))
+/* No register holds a float or a vector (-mgeneral-regs-only): the
+ * runtime leaves out what computes with floats, which the compiler
+ * refuses, and a program that does is refused as it is compiled. */
+#define DX_GENERAL_REGS_ONLY 1
+#endif
+#if !defined(DX_SIMD_PORTABLE) && !defined(DX_GENERAL_REGS_ONLY) && !defined(__TINYC__) && defined(__GNUC__)
 #define DX_SIMD_VECTORS 1
 #else
 #define DX_SIMD_VECTORS 0

@@ -162,7 +162,9 @@ void dx_print(dx_string s) { dx_print_to(1, s); }
 void dx_eprint(dx_string s) { dx_print_to(2, s); }
 
 /* Floats to text and back, exactly, as glibc's printf and strtod. */
+#if !defined(DX_GENERAL_REGS_ONLY)
 #include "deox_float.c"
+#endif
 
 
 void dx_rt_wipe(void *p, dx_size n) {
@@ -187,6 +189,7 @@ __attribute__((weak)) const char *dx_rt_strerror(int code) {
 /* The exact half of std/math, on the bits. Each is weak, for a host
  * that links a C math library. */
 
+#if !defined(DX_GENERAL_REGS_ONLY)
 typedef union { double f; uint64_t u; } dx_bits;
 
 __attribute__((weak)) double fabs(double x) {
@@ -398,4 +401,5 @@ __attribute__((weak)) double fmod(double a, double b) {
 	ux.u = uxi;
 	return ux.f;
 }
+#endif /* DX_GENERAL_REGS_ONLY */
 

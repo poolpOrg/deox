@@ -308,6 +308,59 @@ static void dx_sim_seed(void) {
 }
 #endif
 
+/* A program built for an x86-64 level (deox build -cpu, docs/simd.md)
+ * runs only where the CPU has what the level promises: the compiler
+ * may use any of it anywhere. What the C compiler was told is in its
+ * macros, -march=x86-64-v3 or $DEOX_CFLAGS's own, and this asks cpuid
+ * for each before main, rather than let the program die of an illegal
+ * instruction. The function itself is built for the baseline, and does
+ * its own cpuid: nothing it runs may need the level. A constructor of
+ * the first priority, it runs before the others. */
+#if defined(__x86_64__) && defined(__SSE4_2__)
+#if defined(__AVX512F__)
+#define DX_CPU_LEVEL "x86-64-v4"
+#elif defined(__AVX2__)
+#define DX_CPU_LEVEL "x86-64-v3"
+#else
+#define DX_CPU_LEVEL "x86-64-v2"
+#endif
+__attribute__((constructor(101), target("arch=x86-64"))) static void dx_cpu_level(void) {
+	uint32_t a, b, c, d, max, c1, b7 = 0, c81 = 0, xcr0 = 0;
+	__asm__ volatile("cpuid" : "=a"(a), "=b"(b), "=c"(c), "=d"(d) : "a"(0), "c"(0));
+	max = a;
+	__asm__ volatile("cpuid" : "=a"(a), "=b"(b), "=c"(c1), "=d"(d) : "a"(1), "c"(0));
+	if (max >= 7) __asm__ volatile("cpuid" : "=a"(a), "=b"(b7), "=c"(c), "=d"(d) : "a"(7), "c"(0));
+	__asm__ volatile("cpuid" : "=a"(a), "=b"(b), "=c"(c), "=d"(d) : "a"(0x80000000), "c"(0));
+	if (a >= 0x80000001) __asm__ volatile("cpuid" : "=a"(a), "=b"(b), "=c"(c81), "=d"(d) : "a"(0x80000001), "c"(0));
+	if (c1 & (1u << 27)) {
+		uint32_t hi;
+		__asm__ volatile("xgetbv" : "=a"(xcr0), "=d"(hi) : "c"(0));
+	}
+	struct { const char *name; bool has; } need[] = {
+		{"cx16", c1 & (1u << 13)}, {"popcnt", c1 & (1u << 23)}, {"sse3", c1 & 1u},
+		{"ssse3", c1 & (1u << 9)}, {"sse4.1", c1 & (1u << 19)}, {"sse4.2", c1 & (1u << 20)},
+		{"lahf", c81 & 1u},
+#if defined(__AVX2__)
+		/* The ymm registers saved by the system, too (XCR0's bits 1, 2). */
+		{"avx", (c1 & (1u << 28)) && (xcr0 & 6) == 6}, {"avx2", b7 & (1u << 5)},
+		{"bmi1", b7 & (1u << 3)}, {"bmi2", b7 & (1u << 8)}, {"f16c", c1 & (1u << 29)},
+		{"fma", c1 & (1u << 12)}, {"lzcnt", c81 & (1u << 5)}, {"movbe", c1 & (1u << 22)},
+#endif
+#if defined(__AVX512F__)
+		{"avx512f", (b7 & (1u << 16)) && (xcr0 & 0xe6) == 0xe6}, {"avx512bw", b7 & (1u << 30)},
+		{"avx512cd", b7 & (1u << 28)}, {"avx512dq", b7 & (1u << 17)}, {"avx512vl", b7 & (1u << 31)},
+#endif
+	};
+	for (size_t i = 0; i < sizeof need / sizeof need[0]; i++) {
+		if (!need[i].has) {
+			fprintf(stderr, "panic: this program is built for %s (deox build -cpu), and this CPU has no %s\n", DX_CPU_LEVEL, need[i].name);
+			fflush(stderr);
+			abort();
+		}
+	}
+}
+#endif
+
 void dx_init(int argc, char **argv) {
 	dx_argc = argc;
 	dx_argv = argv;
