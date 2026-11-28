@@ -1,4 +1,4 @@
-# deoxlang
+# deox
 
 A compiled, statically typed, general-purpose language: C's reach, Go's
 feel and concurrency, Rust's safety without lifetimes, deterministic
