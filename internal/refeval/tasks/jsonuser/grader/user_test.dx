@@ -1,0 +1,47 @@
+fn ada() -> User {
+    let mut tags = List[string]()
+    tags.push("math")
+    tags.push("engines")
+    return User{ name: "Ada", age: 36, email: Some("ada@example.com"), tags: tags }
+}
+
+@test fn encodes() {
+    let got = to_json(ada())
+    assert(got == "{\"name\":\"Ada\",\"age\":36,\"email\":\"ada@example.com\",\"tags\":[\"math\",\"engines\"]}", got)
+    let none = to_json(User{ name: "B \"b\"", age: 0, email: None, tags: List[string]() })
+    assert(none == "{\"name\":\"B \\\"b\\\"\",\"age\":0,\"email\":null,\"tags\":[]}", none)
+}
+
+@test fn round_trip() -> Result[(), Error] {
+    let back = from_json(to_json(ada()))?
+    assert(back.name == "Ada" && back.age == 36, "scalars")
+    match back.email {
+        Some(e) => assert(e == "ada@example.com", e)
+        None    => panic("no email")
+    }
+    assert(back.tags.len() == 2 && back.tags[1] == "engines", "tags")
+    return Ok
+}
+
+@test fn absent_email() -> Result[(), Error] {
+    let u = from_json("{ \"name\": \"C\", \"age\": 5, \"tags\": [\"x\"] }")?
+    assert(u.email.is_none(), "absent is None")
+    return Ok
+}
+
+fn fails(text: string) -> bool {
+    return match from_json(text) {
+        Ok(_)  => false
+        Err(_) => true
+    }
+}
+
+@test fn rejects() {
+    assert(fails("[1, 2]"), "an array")
+    assert(fails("{\"name\": 3, \"age\": 1, \"tags\": []}"), "a number for a name")
+    assert(fails("not json"), "not JSON")
+    match from_json("{\"name\": \"D\", \"age\": -1, \"tags\": []}") {
+        Ok(_)  => panic("a negative age")
+        Err(e) => assert(e.message() == "age must not be negative", e.message())
+    }
+}

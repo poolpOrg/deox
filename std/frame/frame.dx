@@ -104,6 +104,11 @@ pub enum Error {
     /// 38 digits at the column's scale, a date outside the years 1677
     /// to 2262, or an integer too large for a narrow field.
     Overflow(column: string, row: size)
+    /// An expression does not fit the frame's types: why says what
+    /// it is and the edit that fixes it.
+    Mistyped(why: string)
+    /// An integer or decimal division by zero in column at row.
+    Divide(column: string, row: size)
 }
 
 /// What went wrong, and the edit that fixes it.
@@ -114,6 +119,8 @@ pub fn (e: Error) message() -> string {
         Mismatch(why)           => f"frame: {why}"
         Schema(why)             => f"frame: the frame does not fit the struct:\n{why}"
         Overflow(column, row)   => f"frame: the value of column \"{column}\" at row {row} does not fit"
+        Mistyped(why)           => f"frame: {why}"
+        Divide(column, row)     => f"frame: division by zero in column \"{column}\" at row {row}; filter the zeros out first"
     }
 }
 
@@ -460,16 +467,19 @@ fn (b: mut Builder) coeff(x: i128, ok: bool) {
 
 // Appends every value of c, whose type is the builder's.
 fn (b: mut Builder) append(c: Column) {
-    for i in 0..c.len {
-        let j = c.start + i
-        let ok = c.nulls == 0 || bit(c.buf.valid, j)
-        match c.kind {
-            I64 | Time => b.int(c.buf.ints[j], ok)
-            F64        => b.float(c.buf.floats[j], ok)
-            Bool       => b.boolean(bit(c.buf.bits, j), ok)
-            Str        => b.str(c.buf.text[c.buf.offsets[j] as size..c.buf.offsets[j + 1] as size], ok)
-            Dec(_)     => b.coeff(c.buf.coeffs[j], ok)
-        }
+    for i in 0..c.len { b.push_row(c, i) }
+}
+
+// Appends the value of c at row i, null or not.
+fn (b: mut Builder) push_row(c: Column, i: size) {
+    let j = c.start + i
+    let ok = c.nulls == 0 || bit(c.buf.valid, j)
+    match c.kind {
+        I64 | Time => b.int(c.buf.ints[j], ok)
+        F64        => b.float(c.buf.floats[j], ok)
+        Bool       => b.boolean(bit(c.buf.bits, j), ok)
+        Str        => b.str(c.buf.text[c.buf.offsets[j] as size..c.buf.offsets[j + 1] as size], ok)
+        Dec(_)     => b.coeff(c.buf.coeffs[j], ok)
     }
 }
 

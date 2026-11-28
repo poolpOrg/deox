@@ -1,0 +1,38 @@
+pub struct Cache {
+    capacity: size
+    values: Map[string, int]
+    order: List[string]  // most recently used last
+}
+
+pub fn Cache.new(capacity: size) -> Cache {
+    return Cache{ capacity: capacity, values: Map[string, int](), order: List[string]() }
+}
+
+fn (c: mut Cache) touch(key: string) {
+    if let Some(i) = c.order.index_of(key) { discard c.order.remove(i) }
+    c.order.push(key.copy())
+}
+
+pub fn (c: mut Cache) get(key: string) -> Option[int] {
+    let v = c.values.get(key) or return None
+    c.touch(key)
+    return Some(v)
+}
+
+pub fn (c: mut Cache) put(key: string, value: int) {
+    if c.capacity == 0 { return }
+    if !c.values.contains(key) && c.values.len() == c.capacity {
+        let old = c.order.remove(0)
+        discard c.values.remove(old)
+    }
+    c.values.insert(key.copy(), value)
+    c.touch(key)
+}
+
+pub fn (c: Cache) len() -> size { return c.values.len() }
+
+pub fn (c: Cache) keys() -> List[string] {
+    let mut out = c.order.copy()
+    out.reverse()
+    return out
+}

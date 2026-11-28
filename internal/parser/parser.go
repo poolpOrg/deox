@@ -1871,12 +1871,17 @@ func (p *Parser) parseMatch() ast.Expr {
 	if p.isWord("type") && p.peek(1).Kind == token.IDENT {
 		// match type f.type: the subject is the handle, named alone. A
 		// variable may be called type, but no expression is a name
-		// followed by a name, so the two words decide.
+		// followed by a name, so the two words decide. match type T,
+		// with no .type, names a type parameter.
 		p.next()
 		m.Type = true
 		id := &ast.Ident{At: p.tok.Pos, Name: p.expectIdent()}
-		p.expect(token.PERIOD)
-		p.expectWord("type")
+		if p.is(token.PERIOD) {
+			p.next()
+			p.expectWord("type")
+		} else {
+			m.Param = true
+		}
 		m.Subject = id
 	} else {
 		m.Own = p.got(token.OWN)

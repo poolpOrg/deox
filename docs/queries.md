@@ -1,6 +1,6 @@
 # Database access past rows: a design sketch
 
-Status: a sketch, not a decision. Steps 1 and 2 of "How it would be
+Status: a sketch, not a decision. Steps 1 to 3 of "How it would be
 built" are done, and their *Done* paragraphs say what was built and how it is
 tested; the rest is not implemented. The sketch was written to answer the backend
 persona's "not yet a fit if you want an ORM" (htdocs/personas.html):
@@ -321,6 +321,33 @@ Each step is one pull request, with its own tests:
    second run that does nothing; a failing migration leaving the one
    before it applied; a changed migration and a database newer than
    the list refused.
+
+   *Done* in deox, std/database/sql/migrate.dx: `migrate` and
+   `migration`, over a new `DriverConn.split(text) -> Result[List[string],
+   Error]` that every driver implements. SQLite's cuts at each `;` after
+   which `sqlite3_complete` says the statement is whole, so a `;` in a
+   string, a comment or a trigger's body cuts nothing, and drops pieces
+   that are only spaces and comments. The table is `deox_migrations
+   (version bigint primary key, name text not null, sum text not null,
+   applied timestamp not null default current_timestamp)`: the database
+   writes `applied`, so `sql` reads no clock, and the row is inserted with
+   `$1`, `$2`, `$3`, which SQLite and PostgreSQL both take. Before
+   anything is applied, the list is checked to be in increasing order,
+   and each recorded row against it: a version the list does not have,
+   `the database is at migration 2 (email), which the list does not
+   have`, and a sum that differs, `migration 1 (users) was changed after
+   it was applied`, are errors of kind `Arguments` that say what to do.
+   A failing migration keeps its error's kind, code and SQLSTATE, and its
+   text says `migration 2 (broken) failed, and the database is at the one
+   before it: ...`. Tested in std/database/sqlite by
+   `migrations_bring_a_fresh_database_to_the_last_version` (a trigger, a
+   `;` in a string and in a comment, a second run that does nothing),
+   `a_failing_migration_leaves_the_one_before_it_applied` and
+   `a_changed_migration_and_a_newer_database_are_refused`, under both
+   backends. The PostgreSQL half, its `split` and the server test, is
+   [poolpOrg/deox-postgres#2](https://github.com/poolpOrg/deox-postgres/pull/2):
+   until it is merged, deox-postgres does not build against this std,
+   since its connection lacks `split`.
 4. **`sql.Query[P, R]` and its check.** Tests: each form against
    SQLite; `check` passing, and failing on a missing column, a
    parameter no field gives and a duplicated column name, each
