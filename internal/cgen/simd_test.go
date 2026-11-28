@@ -31,7 +31,20 @@ const simdWant = "[1.5, 3, 4.5, 6] true 4.5\n" +
 	"[2.25, 1.5625] [8, 9, 10, 77] 85\n" +
 	"false [false, true] [true, false] true true\n" +
 	"-159.03 true true\n" +
-	"[3, 9, 9, 0, 10, 20, 30, 40] 41\n"
+	"[3, 9, 9, 0, 10, 20, 30, 40] 41\n" +
+	"[4, 4, 1, 2, 3, 3, 2, 1] true [1, 10, 2, 20] true\n" +
+	"[4, 3, 2, 1] true [3, 2] [7, 7]\n" +
+	"0 true 1\n" +
+	"3.6 true 0.1 0.8\n" +
+	"[1, 3, -2.5, -7.25] true [1, 3, 0.5, 2.5] true [nan, nan, -3.75, -15.625] true\n" +
+	"-2.5 3 nan 1\n" +
+	"true [-0, -0] [0, 0] -0 0\n" +
+	"[-8.67362e-19, -8.67362e-19] [0, 0] [3.25, 3.25]\n" +
+	"[2.5, 2.5, 0, 1] [nan, 1.58114, -0, nan] [-3, 2, -0, -1] [-2, 3, -0, -1] [-2, 2, -0, -1] [-3, 3, -0, -1]\n" +
+	"true true true true true true\n" +
+	"[1.41421, 1.73205, 0.316228, 1e+15] true [1073741824, 1077936128, 1036831949, 1900671690] true true\n" +
+	"[5, 7, 32767, 3, 0, 1, 1, 100] [-5, -1, -32767, 0, 0, -32767, -1, -5] [100, 7, 1, 3, 3, 1, 7, 100] true -32662 true -32767 100\n" +
+	"240 3 -120\n"
 
 // TestSimdLowerings builds ok/simd.dx with every C compiler there is,
 // gcc and clang where they are both installed, once as GNU C vector
@@ -92,7 +105,8 @@ func TestSimdLowerings(t *testing.T) {
 
 // TestSimdTraps checks that an integer lane traps as a scalar does, in
 // both forms: an overflowing add, a negation of the minimum, a shift
-// past the lane's width and a lane index out of range.
+// past the lane's width, a lane index out of range, the abs of the
+// minimum and a sum that does not fit its lane.
 func TestSimdTraps(t *testing.T) {
 	needCC(t)
 	cases := []struct {
@@ -106,6 +120,9 @@ func TestSimdTraps(t *testing.T) {
 		{"lane", "let a = Simd[f64, 2].splat(1.0)\n    let i: size = 2\n    print(f\"{a[i]}\")", "index out of range"},
 		{"load", "let xs = List.filled(7, 1 as u8)\n    print(f\"{Simd[u8, 4].load(xs[..], 4)}\")", "index out of range"},
 		{"load-wrap", "let xs = List.filled(7, 1 as u8)\n    let i = size.wrapping_sub(0, 1)\n    print(f\"{Simd[u8, 4].load(xs[..], i)}\")", "index out of range"},
+		{"abs", "let a = [-32768, 1] as Simd[i16, 2]\n    print(f\"{a.abs()}\")", "integer overflow in -"},
+		{"sum", "let a = Simd[i8, 4].splat(-60)\n    print(f\"{a.reduce_sum()}\")", "integer overflow in reduce_sum"},
+		{"sum-unsigned", "let a = Simd[u64, 2].splat(9223372036854775808)\n    print(f\"{a.reduce_sum()}\")", "integer overflow in reduce_sum"},
 		{"store", "let mut xs = List.filled(7, 0.0)\n    let mut s: []f64 = xs[1..]\n    Simd[f64, 2].splat(1.0).store(&s, 5)", "index out of range"},
 	}
 	for _, tc := range cases {
@@ -191,7 +208,8 @@ func compileCWith(t *testing.T, cc string, extra []string, c string) string {
 		if err := os.WriteFile(src, []byte(c), 0o644); err != nil {
 			return err.Error()
 		}
-		args := append(append([]string{}, flags...), "-o", bin, src, rtObj, "-I", include, "-lm")
+		args := append(append([]string{}, flags...), AsmFlags(host, c)...)
+		args = append(args, "-o", bin, src, rtObj, "-I", include, "-lm")
 		args = append(args, host.LDFlags()...)
 		if out, err := exec.Command(cc, args...).CombinedOutput(); err != nil {
 			return fmt.Sprintf("%s: %v\n%s", cc, err, out)

@@ -55,7 +55,7 @@ func webCommand(args []string, stdout, stderr io.Writer) int {
 	tgt, backend = target.Target{OS: "wasi", Arch: "wasm32"}, "c"
 	// The JS files of the program's extern "js" functions, at the path
 	// the module imports each from, under js/ (docs/js.md).
-	for mod, from := range buildWasm(name, filepath.Join(dir, "app.wasm"), src, debug) {
+	for mod, from := range buildWasm(name, filepath.Join(dir, "app.wasm"), src, debug, true) {
 		data, err := os.ReadFile(from)
 		if err == nil {
 			to := filepath.Join(dir, "js", filepath.FromSlash(mod))
@@ -122,7 +122,7 @@ const args = ["{{TITLE}}", ...new URLSearchParams(location.search).getAll("arg")
 try {
   const wasm = await (await fetch("app.wasm")).arrayBuffer();
   const r = await run(wasm, { args, stdout: show(""), stderr: show("err") });
-  status.textContent = "exited with status " + r.code + (r.jspi ? "" : " (this browser cannot suspend WebAssembly: sleeping waits in a loop, and fetch fails)");
+  status.textContent = "exited with status " + r.code;
 } catch (e) {
   status.textContent = "could not run: " + e;
   status.className = "err";

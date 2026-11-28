@@ -28,9 +28,9 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>parsers.md</b></nav>
 <main>
 <h1 id="parser-generators-and-the-macros-question-a-design-sketch"><a href="#parser-generators-and-the-macros-question-a-design-sketch">Parser generators, and the macros question: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. Step 1 of "How it would be built"
-is done, and its <em>Done</em> paragraph says what was built and how it is
-tested; the rest is not implemented. It is written to find out how a deoxlang program turns a grammar
+<p>Status: a sketch, not a decision. Steps 1 and 2 of "How it would be
+built" are done, and their <em>Done</em> paragraphs say what was built and
+how it is tested; the rest is not implemented. It is written to find out how a deoxlang program turns a grammar
 into a parser without a second language in the build and without
 macros, and to say once, with the cases, what deoxlang offers in
 macros' place.</p>
@@ -279,6 +279,9 @@ a <code>ParseError</code>, never a panic. That is <code>std/regex</code>'s promi
 <h2 id="typed-trees"><a href="#typed-trees">Typed trees</a></h2>
 <p>Labels are what a decoder needs. Reflection (#8) reads them as it reads
 JSON members:</p>
+<pre class="code">Sum  &lt;- _ first:Num (rest:Term)*
+Term &lt;- op:('+' / '-') _ num:Num
+Num  &lt;- digits:[0-9]+ _</pre>
 <pre class="code" data-lang="dx">import "peg"
 
 struct Sum {
@@ -288,10 +291,13 @@ struct Sum {
 
 struct Term {
     op: string                // the text of the child labelled op
-    rest: Num                 // a field's tag or name is the label: @tag("peg", "rest")
+    num: Num                  // a field's tag or name is the label: @tag("peg", "num")
 }
 
 struct Num { digits: string }
+
+fn Term.decode_peg(t: peg.Tree, n: size, input: string) -&gt; Result[Term, peg.Error] { return peg.from_node(t, n, input) }
+fn Num.decode_peg(t: peg.Tree, n: size, input: string) -&gt; Result[Num, peg.Error] { return peg.from_node(t, n, input) }
 
 let sum: Sum = peg.decode[Sum](tree, input)?</pre>
 <ul>
@@ -302,8 +308,8 @@ the label, <code>List[X]</code> is every child with it, in order, and <code>bool
 whether there is one.</li>
 <li>A <strong>nested type</strong> joins in with <code>peg.Decode</code>, which asks for
 <code>fn Self.decode_peg(t: Tree, n: size, input: string) -&gt; Result[Self, Error]</code>,
-written as one line that calls <code>peg.decode[Self]</code>, as
-<code>json.Decode</code> is.</li>
+written as one line that calls <code>peg.from_node</code> (a struct) or
+<code>peg.from_choice</code> (an enum), as <code>json.Decode</code> calls <code>from_value</code>.</li>
 <li>An <strong>enum</strong> is decoded from a node whose rule is a choice of labelled
 alternatives, <code>Stmt &lt;- Let:LetStmt / Return:ReturnStmt</code>: the label of
 the child is the variant's name, and its payload is decoded from that
@@ -428,10 +434,42 @@ document of 1.1 MB, 20 000 objects, the JSON grammar takes 2.7 s
 where <code>json.parse</code> takes 0.6 s, four and a half times: step 5's
 measurement starts from there.</p>
 </li>
-<li><strong>Typed trees.</strong> <code>peg.decode[T]</code>, <code>peg.Decode</code>, enums from labelled
+<li>
+<p><strong>Typed trees.</strong> <code>peg.decode[T]</code>, <code>peg.Decode</code>, enums from labelled
 choices, <code>Mismatch</code> with its path. Files: <code>std/peg/typed.dx</code> and
 its test. Test: a small language's AST decoded from its grammar;
-every field kind; each mismatch named; under both backends.</li>
+every field kind; each mismatch named; under both backends.</p>
+<p><em>Done.</em> <code>std/peg/typed.dx</code> has <code>decode[T]</code> (the root), <code>from_node[T]</code>
+(a struct from any node) and <code>from_choice[T]</code> (an enum), over one
+bound, <code>string | bool | Decode | Option[string] | List[string] |
+Option[E: Decode] | List[E: Decode]</code>, and the <code>Decode</code> interface. A
+field reads the children labelled with <code>f.tag("peg") or f.name</code>; a
+tag of <code>"-"</code> gives it none, so only an Option, a List or a bool can
+be left out. An enum's variant is the first child whose label is a
+variant's name. Its named payload fields read that child's labelled
+children, and an unnamed one, <code>Let(LetStmt)</code>, the child itself, so
+that a choice of rules decodes into the rules' own types; a variant
+with no payload needs the label alone. <code>Error</code> gained
+<code>Mismatch(path, msg)</code>, printed <code>peg: PATH MSG</code>, with three messages:
+a missing child ("label one in the grammar, c:..., or make the field
+an Option"), a child given more times than an Option or a single
+field takes ("make it a List"), and a node with none of an enum's
+labels, which lists them as the alternatives to write. The path runs
+through list indices and variants, <code>body[1].Let.name</code>.</p>
+<p>Two things the sketch did not say. A label on a repetition or an
+option labels that expression, one node even when it matched
+nothing (step 1's tree), so a list is written <code>(rest:Term)*</code> and a
+flag <code>(mutable:'mut')?</code>; the module comment says so. And the tree
+does not hold the grammar, so a node whose rule is not the one a
+type wants is found only through the labels it lacks: checking the
+types against the grammar itself is <code>peg.check[T]</code>, step 3.</p>
+<p>The tests are in <code>std/peg/typed_test.dx</code>: a language of <code>let</code>,
+<code>print</code> and <code>skip</code> with sums, negation and groups, whose AST uses
+every field kind and every payload form, decoded and written back;
+absent children as empty Options, Lists and <code>false</code>; and each
+mismatch, word for word, at the root, in a list and in a variant.
+They pass under <code>deox test</code> and <code>deox test -backend=llvm</code>.</p>
+</li>
 <li><strong>Grammars at build time.</strong> <code>peg.must</code>, <code>peg.check[T]</code>, and the
 gaps the evaluator shows when it runs <code>compile</code> (it needs #9 steps
 2 and 5, <code>const</code> and the compile-time heap). Test: a grammar

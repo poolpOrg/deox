@@ -235,6 +235,9 @@ func (l *llGen) andCond(a, b string) string {
 }
 
 func (l *llGen) unaryNeg(v llVal, t types.Type) llVal {
+	if halfBasic(t) != nil {
+		return l.halfNeg(l.coerce(v, t), t)
+	}
 	if isFloatKind(basicOf(t)) {
 		r := l.tmp()
 		l.emit("%s = fneg %s %s", r, l.scalar(t), v.v)
@@ -959,7 +962,7 @@ func (l *llGen) dynCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 		default:
 			cT, _ := l.bridgeScalar(p.Type)
 			cParams = append(cParams, fmt.Sprintf("%s %s", cT, pn))
-			cArgs = append(cArgs, fmt.Sprintf("(%s)%s", ct, pn))
+			cArgs = append(cArgs, l.fromBridge(p.Type, pn))
 		}
 	}
 	if !ok {
@@ -972,7 +975,7 @@ func (l *llGen) dynCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 		case sig.Result == nil || isUnit(sig.Result):
 			body = call + ";"
 		case l.isScalar(sig.Result):
-			body = fmt.Sprintf("return (%s)%s;", cRet, call)
+			body = "return " + l.toBridge(sig.Result, cRet, call) + ";"
 		default:
 			body = "*out = " + call + ";"
 		}
@@ -1275,7 +1278,7 @@ func (l *llGen) emitCThunk(cThunk, irBody string, sig *types.Signature) {
 		default:
 			cT, _ := l.bridgeScalar(p.Type)
 			protoParams = append(protoParams, fmt.Sprintf("%s %s", cT, pn))
-			args = append(args, fmt.Sprintf("(%s)%s", cT, pn))
+			args = append(args, l.toBridge(p.Type, cT, pn))
 		}
 	}
 	cRet := l.g.resultCType(sig)
@@ -1294,7 +1297,7 @@ func (l *llGen) emitCThunk(cThunk, irBody string, sig *types.Signature) {
 	case sig.Result != nil && isUnit(sig.Result):
 		body = fmt.Sprintf("%s(%s); return (%s){0};", irBody, strings.Join(args, ", "), cRet)
 	case sig.Result != nil:
-		body = fmt.Sprintf("return (%s)%s(%s);", cRet, irBody, strings.Join(args, ", "))
+		body = "return " + l.fromBridge(sig.Result, fmt.Sprintf("%s(%s)", irBody, strings.Join(args, ", "))) + ";"
 	default:
 		body = fmt.Sprintf("%s(%s);", irBody, strings.Join(args, ", "))
 	}
@@ -1621,7 +1624,7 @@ func (l *llGen) callValue(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 			default:
 				cT, irT := l.bridgeScalar(p.Type)
 				cParams = append(cParams, fmt.Sprintf("%s %s", cT, pn))
-				cArgs = append(cArgs, fmt.Sprintf("(%s)%s", ct, pn))
+				cArgs = append(cArgs, l.fromBridge(p.Type, pn))
 				irParams = append(irParams, irT)
 			}
 		}
@@ -1635,7 +1638,7 @@ func (l *llGen) callValue(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 			body = "*out = " + call + ";"
 		default:
 			cRet, _ = l.bridgeScalar(sig.Result)
-			body = fmt.Sprintf("return (%s)%s;", cRet, call)
+			body = "return " + l.toBridge(sig.Result, cRet, call) + ";"
 		}
 		fmt.Fprintf(&l.g.funcs, "%s %s(%s) { %s }\n", cRet, name, strings.Join(cParams, ", "), body)
 		l.declare(name, fmt.Sprintf("declare %s @%s(%s)", irRet, name, strings.Join(irParams, ", ")))

@@ -15,7 +15,11 @@ func evalAll(t *testing.T, src string) (map[string]*Value, map[string]*EvalError
 	t.Helper()
 	info, errs := Check(Config{StdRoot: stdRoot}, "eval.dx", []byte(src))
 	for _, e := range errs {
-		t.Fatalf("%v", e)
+		// A const that cannot be computed is an error, which the
+		// tests look at through why.
+		if !strings.Contains(e.Msg, " is not a constant: ") {
+			t.Fatalf("%v", e)
+		}
 	}
 	ev := newEvaluator(info)
 	vals, why, steps := map[string]*Value{}, map[string]*EvalError{}, map[string]int64{}
@@ -168,9 +172,9 @@ fn main() {}
 	}
 	for name, want := range map[string]string{
 		"trapped": "a multiplication overflows",
-		"effect":  "print is a builtin",
+		"effect":  "it calls print, which asks the running program",
 		"slow":    "more than 100000 steps",
-		"mutable": "counter is not a constant",
+		"mutable": "it reads counter, a package-level let mut",
 		"outside": "an index out of bounds",
 		"nested":  "calls nest more than 1000 deep",
 	} {
@@ -183,8 +187,47 @@ fn main() {}
 		}
 	}
 	// The chain names the calls, innermost last.
-	if e := why["trapped"]; e != nil && (len(e.Chain) != 1 || e.Chain[0].Func != "grow") {
-		t.Errorf("trapped: the chain is %v, want grow", e.Chain)
+	if e := why["trapped"]; e != nil && (len(e.Chain) != 1 || e.Chain[0].Func != "grow" || e.Chain[0].File != "eval.dx") {
+		t.Errorf("trapped: the chain is %v, want grow in eval.dx", e.Chain)
+	}
+	// The kind decides what a const's error says to do.
+	for name, want := range map[string]EvalKind{"trapped": EvalTrap, "effect": EvalImpure, "slow": EvalSteps, "mutable": EvalImpure, "outside": EvalTrap, "nested": EvalLimit} {
+		if e := why[name]; e != nil && e.Kind != want {
+			t.Errorf("%s: kind %d, want %d", name, e.Kind, want)
+		}
+	}
+}
+
+// TestConstBudget: a const has a budget of its own, which @steps
+// replaces, and a let it reads keeps a let's.
+func TestConstBudget(t *testing.T) {
+	savedLet, savedConst := evalMaxSteps, evalConstSteps
+	evalMaxSteps, evalConstSteps = 10_000, 100_000
+	defer func() { evalMaxSteps, evalConstSteps = savedLet, savedConst }()
+	vals, why, _ := evalAll(t, `fn spin(n: u64) -> u64 {
+    let mut i: u64 = 0
+    while i < n { i += 1 }
+    return i
+}
+
+const fits: u64 = spin(5_000)
+let too_slow: u64 = spin(5_000)
+const reads_slow: u64 = too_slow + 1
+@steps(1_000_000) const raised: u64 = spin(50_000)
+@steps(100) const lowered: u64 = spin(50)
+
+fn main() {}
+`)
+	if v := vals["fits"]; v == nil || v.Bits != 5000 {
+		t.Errorf("fits is %v (%v), want 5000", v, why["fits"])
+	}
+	if v := vals["raised"]; v == nil || v.Bits != 50000 {
+		t.Errorf("raised is %v (%v), want 50000", v, why["raised"])
+	}
+	for _, name := range []string{"too_slow", "reads_slow", "lowered"} {
+		if e := why[name]; vals[name] != nil || e == nil || e.Kind != EvalSteps {
+			t.Errorf("%s: %v (%v), want a spent budget", name, vals[name], e)
+		}
 	}
 }
 

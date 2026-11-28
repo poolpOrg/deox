@@ -1,8 +1,8 @@
 # Streaming HTTP bodies and server-sent events: a design sketch
 
-Status: a sketch, not a decision. Step 1 of "How it would be built"
-is done, and its *Done* paragraph says what was built and how it is
-tested; the rest is not implemented. It is
+Status: a sketch, not a decision. Steps 1 and 2 of "How it would be
+built" are done, and their *Done* paragraphs say what was built and
+how it is tested; the rest is not implemented. It is
 written to find out what `std/net/http` needs so that a program reads a
 response as it arrives, and writes one as it is made, with memory that
 does not grow with the body and with cancellation that reaches a read
@@ -97,22 +97,22 @@ pub struct Incoming[S: io.Reader] {
     pub status: int
     pub reason: string
     pub headers: Headers
-    pub body: Body[S]
-    // the call's deadline, ended when the body is dropped
-    limit: Deadline
+    pub body: Body[S]      // the call's deadline rides in it
+    max_body: size         // for text
 }
 
 pub fn (c: Client) open(req: own Request) -> Result[Incoming[net.Conn], Error]
 pub fn (c: Client) open_ctx(ctx: context.Context, req: own Request) -> Result[Incoming[net.Conn], Error]
 pub fn (c: Client) open_until(req: own Request, stop: own chan ()) -> Result[Incoming[net.Conn], Error]
 pub fn (r: Incoming[S]) ok() -> bool
+pub fn (r: own Incoming[S]) into_body() -> Body[S]
 pub fn (r: own Incoming[S]) text() -> Result[string, Error]   // the body whole, under max_body
 ```
 
 ```
 let resp = http.client().open(http.request("GET", url, "")?)?
 if !resp.ok() { return Err(Status(resp.status)) }
-let mut lines = io.buffered(resp.body)
+let mut lines = io.buffered(resp.into_body())
 while let Some(line) = lines.read_line()? { print(line) }
 ```
 
@@ -124,7 +124,7 @@ while let Some(line) = lines.read_line()? { print(line) }
   does not cover the body, which may rightly stay open for an hour. So
   the `Deadline` gains `release()`: the clock stops counting, and the
   stop channel the connection watches stays open, closed now only by
-  the caller's stop or context. `Incoming` keeps the `Deadline`, and
+  the caller's stop or context. The `Body` keeps the `Deadline`, and
   dropping the `Incoming`, or the `Body` once it is taken out, ends it,
   so the `relay` task that watches the caller's channel ends with the
   body and nothing is left behind.
@@ -213,7 +213,7 @@ line break in it, so one event cannot be read as two.
 
 ```
 let resp = http.client().open(req)?
-let mut events = sse.reader(resp.body)
+let mut events = sse.reader(resp.into_body())
 while let Some(e) = events.next()? {
     if e.data == "[DONE]" { break }
     out.push(json.parse(e.data)?)
@@ -292,6 +292,32 @@ Each step stands alone, with its own test:
    stop closed in the middle of the body ending the read with
    Cancelled; no task left once the body is dropped
    (`TestTimeoutsLeaveNothing` is the model).
+
+   *Done.* The call's `Deadline` rides in the `Body` and not in
+   `Incoming`: a field cannot be moved out of a struct (SPEC §2.9), so
+   the body is taken out with `into_body()`, and what ends the call
+   must go with it. It is a private `Release` with a destructor that
+   finishes the deadline, so dropping the `Incoming` or its body, or
+   `into_source`, ends the task that relays the caller's stop; the
+   connection watches the deadline's channel throughout, so the
+   caller's stop reaches a read of the body through that task.
+   `release()` stops the clock with a compare-and-swap against the
+   timeout's own, and is false when the timeout won, which `open`
+   reports as `Timeout` though the head was in. `text()` reads what
+   is left under `max_body`, refusing a Content-Length past it before
+   a byte is read, as `send` does. `exchange` and `open` share the
+   checks of an http:// request before the connection. Tested by
+   `std/net/http/open_test.dx` over local listeners: three chunked
+   lines read by line, each sent only once the one before is read and
+   after a pause twice the client's timeout; a Length, a chunked and a
+   close-delimited body, one cut short, and three past `max_body`,
+   through `text`; a redirect of this package's server followed; a
+   head two seconds late failing with Timeout within a second; a stop
+   closed while a read of the body waits, with a timeout and without,
+   and a context's deadline, ending it with Cancelled; and the
+   deadline's channel open past the timeout while the body lives and
+   closed once it is dropped. The tests of http and https pass
+   unchanged.
 3. **The streaming server.** `Producer`, `Chunks`, `streaming`; the
    chunked head, the per-chunk write timeout, HEAD and HTTP/1.0.
    Touches `std/net/http/http.dx`. Test: a producer streaming to

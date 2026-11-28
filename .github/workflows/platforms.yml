@@ -317,7 +317,7 @@ jobs:
       - uses: ./.github/actions/apt
         with:
           name: fast
-          packages: gcc git libssl-dev libsqlite3-dev python3
+          packages: gcc git libssl-dev libsqlite3-dev python3 libvulkan-dev mesa-vulkan-drivers
       - run: scripts/test.sh ci-job sanitizer 2>&1 | tee test-sanitizer.log
         shell: bash -e -o pipefail {0}
       - if: failure()

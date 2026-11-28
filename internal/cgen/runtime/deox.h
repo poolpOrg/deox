@@ -177,7 +177,9 @@ static inline __attribute__((always_inline)) int dx_stack_strip_call(void) {
 	 * written, and a function inlined into a loop keeps its check out
 	 * of the loop only if the mask is known to survive this. */
 	int over;
-	__asm__ volatile("leaq -128(%%rsp), %%rsp\n\tcall dx_stack_strip\n\tleaq 128(%%rsp), %%rsp" : "=a"(over) : : "cc");
+	/* In either dialect: a unit with inline assembly is compiled with
+	 * -masm=intel (cgen.AsmFlags). */
+	__asm__ volatile("{leaq -128(%%rsp), %%rsp|lea rsp, [rsp - 128]}\n\tcall dx_stack_strip\n\t{leaq 128(%%rsp), %%rsp|lea rsp, [rsp + 128]}" : "=a"(over) : : "cc");
 	return over;
 }
 #define DX_STACK_STRIP() dx_stack_strip_call()
@@ -190,6 +192,8 @@ __attribute__((pure)) int dx_stack_strip(void);
 /* Runs fn(arg) on a fresh stack of at least bytes (rounded up to a power
  * of two, never less than the default) and returns when it does. */
 void dx_with_stack(dx_size bytes, void (*fn)(void *), void *arg);
+void dx_main_thread(void (*fn)(void *), void *arg);
+bool dx_is_main_thread(void);
 
 /* Foreign calls run on the worker thread's own stack, not the task's
  * (SPEC §6.1): fn(arg) runs there and returns here. A callback from C
@@ -197,6 +201,10 @@ void dx_with_stack(dx_size bytes, void (*fn)(void *), void *arg);
  * to the task's stack for the duration; a callback cannot park. */
 void dx_foreign_call(void (*fn)(void *), void *arg);
 void dx_callback_call(void (*fn)(void *), void *arg);
+/* The same for an exported function that nothing it reaches parks
+ * (@noblock, inferred): in a library a call from a thread of the
+ * host's runs on that thread instead of becoming a task. */
+void dx_callback_noblock(void (*fn)(void *), void *arg);
 /* Under AddressSanitizer a local whose address is taken may live in a
  * fake frame on the heap (its use-after-return check), so the address of
  * one says nothing of the stack: the frame's own address does. */

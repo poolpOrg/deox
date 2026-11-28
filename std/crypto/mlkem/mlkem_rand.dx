@@ -1,0 +1,49 @@
+@build(os != "none")
+
+// What takes its randomness from the system (std/crypto/rand), which a
+// target with no system does not have: there, pass a seed in.
+
+import "crypto/rand"
+
+fn fresh[K: size]() -> Dk[K] {
+    let seed = rand.bytes(seed_size)
+    return keygen[K](secret32(seed, 0), secret32(seed, 32))
+}
+
+fn encapsulate_fresh[K: size](ek: Ek[K]) -> (string, string) {
+    let (k, c) = ek.encaps(secret32(rand.bytes(32), 0))
+    return (reveal(k[..]), c)
+}
+
+/// A fresh ML-KEM-512 decapsulation key from 64 bytes of `rand`.
+pub fn generate512() -> DecapsulationKey512 {
+    return DecapsulationKey512{ k: fresh[2]() }
+}
+
+/// A fresh shared secret and the ciphertext that carries it to the
+/// holder of the decapsulation key, in that order: 32 bytes and 768.
+pub fn (ek: EncapsulationKey512) encapsulate() -> (string, string) {
+    return encapsulate_fresh(ek.k)
+}
+
+/// A fresh ML-KEM-768 decapsulation key from 64 bytes of `rand`.
+pub fn generate768() -> DecapsulationKey768 {
+    return DecapsulationKey768{ k: fresh[3]() }
+}
+
+/// A fresh shared secret and the ciphertext that carries it to the
+/// holder of the decapsulation key, in that order: 32 bytes and 1088.
+pub fn (ek: EncapsulationKey768) encapsulate() -> (string, string) {
+    return encapsulate_fresh(ek.k)
+}
+
+/// A fresh ML-KEM-1024 decapsulation key from 64 bytes of `rand`.
+pub fn generate1024() -> DecapsulationKey1024 {
+    return DecapsulationKey1024{ k: fresh[4]() }
+}
+
+/// A fresh shared secret and the ciphertext that carries it to the
+/// holder of the decapsulation key, in that order: 32 bytes and 1568.
+pub fn (ek: EncapsulationKey1024) encapsulate() -> (string, string) {
+    return encapsulate_fresh(ek.k)
+}

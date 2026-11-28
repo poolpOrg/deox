@@ -28,9 +28,9 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>startup.md</b></nav>
 <main>
 <h1 id="start-up-and-builds-without-a-system-c-compiler-a-design-sketch"><a href="#start-up-and-builds-without-a-system-c-compiler-a-design-sketch">Start-up, and builds without a system C compiler: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Step 1 of "How it would
-be built" is done; its <em>Done</em> paragraph says what was built. It is
-written for issue #77, from the website's "Not yet a fit" line for
+<p>Status: a sketch, being built step by step. Steps 1 and 2 of "How it
+would be built" are done; their <em>Done</em> paragraphs say what was built.
+It is written for issue #77, from the website's "Not yet a fit" line for
 sysadmins: every machine that builds a script needs a C compiler, and
 start-up is slower than sh or Python. It asks where the time of a
 <code>deox run</code> goes, for a script that did not change and for one that
@@ -306,12 +306,36 @@ is in <code>run/</code> and that its file in <code>bin/</code> was not written a
 bench/RESULTS.md has the figures, measured on a loaded machine; the
 Windows half was not run on Windows by this change.</p>
 </li>
-<li><strong>The script's own key</strong> (docs/commands.md step 4). The key above,
+<li>
+<p><strong>The script's own key</strong> (docs/commands.md step 4). The key above,
 recorded on a miss and looked up before parsing. Test: a second run
 of an unchanged script does not run the front end, and an edit,
 another <code>DEOX_CFLAGS</code>, another <code>-backend</code>, <code>-O</code>, or another
 <code>$DEOX_STD</code> tree does; a file that imports a package of its own
-never takes this path.</li>
+never takes this path.</p>
+<p><em>Done.</em> <code>deox run FILE</code> (cmd/deox/runcmd.go, scriptcache.go) makes
+the key before it parses: the hash of the <code>deox</code> executable, the
+target, the mode, the backend, <code>$CC</code>, <code>$DEOX_CFLAGS</code>, <code>$DEOX_CLANG</code>,
+<code>$DEOX_SYSROOT</code>, <code>$DEOX_TCC</code>, <code>$DEOX_OPENSSL_DIR</code>, <code>$PATH</code> (which
+decides the cc, tcc and clang found), <code>$DEOX_STD</code> and the hash of
+its tree, the file's absolute path (a panic names it) and its
+bytes. <code>script/KEY</code> in the cache names the executable in <code>bin/</code>;
+when both are there the run execs it, and otherwise builds as
+before and writes <code>script/KEY</code> if the program's packages, its own
+aside, are all under the standard library's root and it has no
+<code>@embed</code>. So a header import, a package of its module or a
+dependency keeps the front end. The compiler is the hash of the
+executable's bytes, the open question of this sketch settled as its
+design proposed, kept in <code>script/self-*</code> by the executable's path,
+size and time. <code>deox clean</code> removes
+<code>script/</code>. <code>TestScriptCache</code> (cmd/deox/cli_test.go) runs a script
+twice, then overwrites the unpacked prelude in the cache: the
+unchanged script still runs, and another <code>$DEOX_CFLAGS</code>,
+<code>-backend=llvm</code>, <code>-O</code>, an edit, and a file that imports a package of
+its own module each fail on the prelude; and with <code>$DEOX_STD</code> set to
+a copy of std, an edit of that copy reaches the front end.
+bench/RESULTS.md has the figures.</p>
+</li>
 <li><strong>zig for this machine when there is no cc</strong>, and the error above
 when there is neither. In <code>selectToolchain</code> (cmd/deox/target.go)
 and <code>target.HostCC</code>. Test: <code>selectToolchain</code> with a <code>toolEnv</code> that
@@ -332,10 +356,6 @@ checks today only for what it can.</li>
 <li><strong>The website's line.</strong> With steps 1 to 3 the sysadmin's "not yet
 a fit" would read: a build needs cc or zig, or a machine to build
 on. Whether that is a fit is the author's to say.</li>
-<li><strong>The compiler's hash</strong> for step 2: the bytes of the <code>deox</code>
-executable, or the version a release carries and, for a build from
-the tree, its commit and whether the tree was clean. The bytes are
-always right and cost a read of some 20 MB per install.</li>
 <li><strong>Remembering the glibc probe</strong> (bench/RESULTS.md, 5 ms of every
 build on glibc) stays useful for directories and modules, which do
 not take step 2's path.</li>

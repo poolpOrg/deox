@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>math/complex · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package complex</h1>
+<p><code>import &quot;math/complex&quot;</code></p>
+<p>Complex numbers over any number type: Complex[T], a real and an
+imaginary part.</p>
+<pre><code>let z = complex.of(1.0, 2.0)
+let w = z * z + complex.Complex[f64].one()      // -2+4i
+print(f&#34;{w} {w.conj()} {w * 0.5}&#34;)              // -2+4i -2-4i -1+2i
+let g = complex.of(3, 4) * complex.of(3, -4)    // 25+0i, a Gaussian integer</code></pre>
+<p>A Complex is a value with two public fields, re and im, and no
+invariant to keep. <code>+</code>, <code>-</code>, <code>*</code> and unary <code>-</code> are its ring
+operations, through add, sub, mul and neg; <code>z * k</code>, <code>k * z</code> and
+<code>z / k</code>, with k of the part type, scale both parts, through scale
+and unscale. <code>==</code> compares the parts, so over floats a number that
+holds a NaN is not equal to itself, as in IEEE 754.</p>
+<p>The parts are of any numeric type: Complex[f64] and Complex[f32] for
+computing, Complex[int] for the Gaussian integers. Each operation is
+the part type&#39;s arithmetic, so over an integer type it traps where
+that type overflows, and the negation of a Complex over an unsigned
+type traps unless it is zero.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#of"><code>pub fn of[T: numeric](re: T, im: T) -&gt; Complex[T]</code></a></li>
+<li><a href="#Complex"><code>pub struct Complex[T: numeric] { ... }</code></a>
+<ul>
+<li><a href="#Complex.zero"><code>pub fn Complex[T].zero() -&gt; Complex[T]</code></a></li>
+<li><a href="#Complex.one"><code>pub fn Complex[T].one() -&gt; Complex[T]</code></a></li>
+<li><a href="#Complex.add"><code>pub fn (a: Complex[T]) add(b: Complex[T]) -&gt; Complex[T]</code></a></li>
+<li><a href="#Complex.sub"><code>pub fn (a: Complex[T]) sub(b: Complex[T]) -&gt; Complex[T]</code></a></li>
+<li><a href="#Complex.mul"><code>pub fn (a: Complex[T]) mul(b: Complex[T]) -&gt; Complex[T]</code></a></li>
+<li><a href="#Complex.neg"><code>pub fn (a: Complex[T]) neg() -&gt; Complex[T]</code></a></li>
+<li><a href="#Complex.conj"><code>pub fn (a: Complex[T]) conj() -&gt; Complex[T]</code></a></li>
+<li><a href="#Complex.norm"><code>pub fn (a: Complex[T]) norm() -&gt; T</code></a></li>
+<li><a href="#Complex.scale"><code>pub fn (a: Complex[T]) scale(k: T) -&gt; Complex[T]</code></a></li>
+<li><a href="#Complex.unscale"><code>pub fn (a: Complex[T]) unscale(k: T) -&gt; Complex[T]</code></a></li>
+<li><a href="#Complex.format"><code>pub fn (a: Complex[T]) format() -&gt; string</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Functions</h2>
+<h3 id="of"><a href="#of">fn of</a></h3>
+<pre>pub fn of[T: numeric](re: T, im: T) -&gt; <a href="#Complex">Complex</a>[T]</pre>
+<p>The complex number re + im·i.</p>
+<h2>Types</h2>
+<h3 id="Complex"><a href="#Complex">struct Complex</a></h3>
+<pre>pub struct Complex[T: numeric] {
+    /// The real part.
+    pub re: T
+    /// The imaginary part.
+    pub im: T
+}</pre>
+<p>A complex number re + im·i, with parts of the number type T.</p>
+<h4 id="Complex.zero"><a href="#Complex.zero">fn Complex.zero</a></h4>
+<div class="method">
+<pre>pub fn <a href="#Complex">Complex</a>[T].zero() -&gt; <a href="#Complex">Complex</a>[T]</pre>
+<p>Zero, 0+0i.</p>
+</div>
+<h4 id="Complex.one"><a href="#Complex.one">fn Complex.one</a></h4>
+<div class="method">
+<pre>pub fn <a href="#Complex">Complex</a>[T].one() -&gt; <a href="#Complex">Complex</a>[T]</pre>
+<p>One, 1+0i.</p>
+</div>
+<h4 id="Complex.add"><a href="#Complex.add">fn (Complex) add</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Complex">Complex</a>[T]) add(b: <a href="#Complex">Complex</a>[T]) -&gt; <a href="#Complex">Complex</a>[T]</pre>
+<p>The sum, a + b.</p>
+</div>
+<h4 id="Complex.sub"><a href="#Complex.sub">fn (Complex) sub</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Complex">Complex</a>[T]) sub(b: <a href="#Complex">Complex</a>[T]) -&gt; <a href="#Complex">Complex</a>[T]</pre>
+<p>The difference, a - b.</p>
+</div>
+<h4 id="Complex.mul"><a href="#Complex.mul">fn (Complex) mul</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Complex">Complex</a>[T]) mul(b: <a href="#Complex">Complex</a>[T]) -&gt; <a href="#Complex">Complex</a>[T]</pre>
+<p>The product, a * b: (ac - bd) + (ad + bc)i.</p>
+</div>
+<h4 id="Complex.neg"><a href="#Complex.neg">fn (Complex) neg</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Complex">Complex</a>[T]) neg() -&gt; <a href="#Complex">Complex</a>[T]</pre>
+<p>The negation, -a.</p>
+</div>
+<h4 id="Complex.conj"><a href="#Complex.conj">fn (Complex) conj</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Complex">Complex</a>[T]) conj() -&gt; <a href="#Complex">Complex</a>[T]</pre>
+<p>The conjugate, re - im·i.</p>
+</div>
+<h4 id="Complex.norm"><a href="#Complex.norm">fn (Complex) norm</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Complex">Complex</a>[T]) norm() -&gt; T</pre>
+<p>The squared magnitude, re² + im², which takes no square root.</p>
+</div>
+<h4 id="Complex.scale"><a href="#Complex.scale">fn (Complex) scale</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Complex">Complex</a>[T]) scale(k: T) -&gt; <a href="#Complex">Complex</a>[T]</pre>
+<p>Both parts times k, which is <code>a * k</code> and <code>k * a</code>.</p>
+</div>
+<h4 id="Complex.unscale"><a href="#Complex.unscale">fn (Complex) unscale</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Complex">Complex</a>[T]) unscale(k: T) -&gt; <a href="#Complex">Complex</a>[T]</pre>
+<p>Both parts divided by k, which is <code>a / k</code>. Over an integer type the
+parts truncate, and a zero k traps.</p>
+</div>
+<h4 id="Complex.format"><a href="#Complex.format">fn (Complex) format</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Complex">Complex</a>[T]) format() -&gt; string</pre>
+<p>The text: &#34;1+2i&#34;, &#34;1-2i&#34;, &#34;0+0i&#34;, the parts as an f-string writes
+them, so &#34;1-0i&#34; over floats for a negative zero and &#34;nan+nani&#34;.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

@@ -266,8 +266,18 @@ mutable locals, a local is assigned after the statement when every
 block writes it, a block that reads a <code>Secret</code> writes only secrets
 (§4.6), and a build for an architecture with no block is an error.
 What the instructions do is the author's, as a C function's is.
-Implementation status: checked; neither backend compiles it yet
-(docs/asm.md, step 2).</p>
+A block may not name the stack, frame and instruction pointers, nor
+the registers LLVM keeps as a base pointer, <code>rbx</code> on amd64 and <code>x19</code>
+on arm64: a block that writes one, as <code>cpuid</code> writes <code>rbx</code>, saves it
+by hand in a register of its own. Without <code>options(nomem)</code> the
+compilers write memory back before the block and read it again after;
+without <code>preserves_flags</code> the flags are lost; without <code>nostack</code> an
+amd64 block runs below the red zone. A block is never removed, nor
+moved across another, a <code>volatile</code> access or an atomic.
+Implementation status: the C backend compiles the amd64 and arm64
+blocks, and under <code>-backend=llvm</code> a function with <code>asm</code> is compiled
+in the C unit (docs/asm.md, step 3); riscv64's are checked and not
+compiled (step 5).</p>
 <h3 id="28-deterministic-cleanup"><a href="#28-deterministic-cleanup">2.8 Deterministic cleanup</a></h3>
 <p>Because destruction happens when the last owner leaves scope, resource cleanup
 is a property of the type, not of the call site. A type declares its
@@ -873,7 +883,9 @@ Inferred for concrete types, checked for generic ones, declared nowhere.
 <code>numeric</code> implies the three, since every type that meets it is a
 built-in number or a named one over a number, and a <code>numeric</code> parameter
 is the one type parameter with a default value (§11.2): <code>T()</code> is its
-zero, so <code>let mut acc = T()</code> starts a sum over any number type.</p>
+zero, so <code>let mut acc = T()</code> starts a sum over any number type. It is
+<code>formattable</code> too, and an f-string formats it as it formats the
+number type, through that type's own <code>format()</code> when it has one.</p>
 <p><strong>A bound can ask about fields.</strong> <code>fields[B]</code> is satisfied by a struct
 each of whose fields, those the bound's package can name, satisfies
 <code>B</code>, and <code>for f in fields[T]</code> walks them: checked once, with the field's
@@ -1225,8 +1237,27 @@ The number is not converted, <code>T</code> and <code>x</code> are one numeric t
 constant <code>x</code> takes <code>T</code>'s. On an integer the ratio is an integer and the
 multiplication traps on overflow (§4.3); a ratio below one, the way
 from cents back to euros, is refused, since it would drop a remainder.
-Unit parameters and <code>std/units/si</code> are the sketch's later steps and
-are refused until built.</p>
+A <strong>unit parameter</strong>, <code>fn mean[U: unit](xs: []f64[U]) -&gt; f64[U]</code>, is
+a compile-time parameter bounded by <code>unit</code>. In the body <code>U</code> is a unit
+of its own, so the body is checked once: <code>sum + x</code> of two <code>f64[U]</code> is
+accepted and <code>x + 1.0 * m</code> is refused, whatever <code>U</code> is. A call infers
+<code>U</code> by matching, not solving: an argument whose type is <code>f64[U**k]</code>
+times known units, against an <code>f64</code> with a unit, binds <code>U</code> to what is
+left once the known units are divided out, each exponent divided by
+<code>k</code>; an exponent that is not a multiple of <code>k</code> is refused, naming the
+unit whose exponent it is. A result wanted, <code>let z: f64[kg] =
+zero()</code>, binds <code>U</code> too. A constant with no unit binds nothing, and a
+<code>U</code> that only such constants were passed for is no unit, so
+<code>math.sqrt(2.0)</code> is the root of an <code>f64</code>. A <code>U</code> that nothing binds is
+refused with the edit, <code>zero[m]()</code>, and is written in brackets as a
+unit expression of names, <code>*</code>, <code>/</code> and <code>1</code>: <code>mean[m / s](vs)</code>.
+Units are erased, so a function generic only in units has one
+instance, compiled as a function not generic; one generic in types as
+well has an instance for each binding of its type parameters alone.
+<code>math.sqrt</code> is <code>fn sqrt[U: unit](x: f64[U**2]) -&gt; f64[U]</code>: the root
+of an <code>f64[m**2]</code> is an <code>f64[m]</code>, and of an <code>f64[m**3]</code> is refused.
+Types generic in units and <code>std/units/si</code> are the sketch's later steps
+and are refused until built.</p>
 <h3 id="34-default-arguments-and-variadic-parameters"><a href="#34-default-arguments-and-variadic-parameters">3.4 Default arguments and variadic parameters</a></h3>
 <p>Two conveniences at the call, both resolved by the compiler from the
 declaration and neither part of a function's type.</p>
@@ -1521,9 +1552,23 @@ source proves it (§2.6). <code>arr as Simd[T, N]</code> converts from <code>[N]
 back; <code>v as Simd[U, N]</code> converts each lane under §4.4, trapping where one
 does not fit, and <code>truncate</code> and <code>saturate</code> are named on the type. A
 number beside a vector is refused with the splat to write, <code>v *
-Simd[f32, 4].splat(k)</code>. Both backends lower a <code>Simd</code> to the C
-compiler's vectors, or to a loop over the lanes where it has none,
-with the same bits.</li>
+Simd[f32, 4].splat(k)</code>. A shuffle takes its lanes as a literal,
+<code>v.shuffle([3, 2, 1, 0])</code>, a <code>Simd</code> of as many lanes, and
+<code>a.shuffle_with(b, [0, 4, 1, 5])</code> numbers <code>a</code>'s lanes and then <code>b</code>'s;
+a lane that is not there, or lanes that are not a literal, are an
+error. <code>reduce_sum</code>, <code>reduce_min</code> and <code>reduce_max</code> give a <code>T</code>: a float
+sum is a tree of adjacent pairs, <code>(v0 + v1) + (v2 + v3)</code>, on every
+target, and an integer one traps when the sum does not fit <code>T</code>.
+<code>min</code>, <code>max</code>, <code>abs</code>, <code>sqrt</code>, <code>floor</code>, <code>ceil</code>, <code>trunc</code>, <code>round</code> and
+<code>a.fma(b, c)</code> are lane by lane what <code>math</code> gives one number, the last
+four and <code>sqrt</code> and <code>fma</code> on float lanes; a float <code>min</code> or <code>max</code>
+takes the other lane where one is NaN and orders <code>-0.0</code> below <code>0.0</code>,
+so that no result depends on the target, and an integer <code>abs</code> of the
+minimum traps. <code>v.to_bits()</code> is a float vector's encodings, a <code>Simd</code>
+of the unsigned integers of its lanes' width, and
+<code>Simd[f32, 4].from_bits(u)</code> the floats back. Both backends lower a
+<code>Simd</code> to the C compiler's vectors, or to a loop over the lanes where
+it has none, with the same bits.</li>
 <li><strong>Which float results are exact.</strong> <code>+ - * /</code> on floats, the
 conversions, and <code>math.sqrt</code> are correctly rounded, as IEEE 754
 requires; <code>floor</code>, <code>ceil</code>, <code>trunc</code>, <code>round</code>, <code>abs</code>, <code>fmin</code>, <code>fmax</code> and
@@ -2016,6 +2061,27 @@ thread C called it on, under C's frames. It runs without a worker's
 queues, since those may have been given away while C ran: a task it
 spawns or wakes goes to the global queue, and it cannot park, as before
 (§6.1).</p>
+<p><strong>The main thread.</strong> The process's first thread is not a worker. It is
+kept for <code>runtime.main_thread(f)</code>, which a GUI toolkit needs (AppKit
+makes windows nowhere else; GTK and Win32 keep their objects on the
+thread that made them): the calling task moves there, runs <code>f</code>, and
+moves back to the workers when <code>f</code> returns; <code>main_thread_get(f)</code>
+returns what <code>f</code> returns. Until then the task runs on that thread and
+nowhere else, parks included, and nothing else runs there; every
+foreign call it makes and every callback C makes into it is on that
+thread, on the stack the system gave the process. The thread holds no
+worker's queues, so a long call there, an event loop, keeps no task
+waiting. One task holds it at a time: another that asks waits its
+turn, in order, and a call inside <code>f</code> runs at once.
+<code>runtime.is_main_thread()</code> is true while the task holds it. A program
+that never asks has a first thread that sleeps. Under simulation every
+task is on the first thread already, and one at a time holds it as
+here. The first thread is also where the process ends: the thread
+that begins the end joins the others and hands over to it, as before
+to worker 0. The main task itself runs on the workers like any other.
+A library (<code>-buildmode=c-archive</code>) has no first thread of its own,
+since the program that links it holds that thread and runs its event
+loop there: <code>main_thread</code> in a library panics, saying so.</p>
 <h3 id="63-sharing-across-tasks"><a href="#63-sharing-across-tasks">6.3 Sharing across tasks</a></h3>
 <p>The compiler infers, per type, whether a value may cross a task boundary.
 Roughly: a value is <strong>shareable</strong> if everything it contains is shareable, and
@@ -2253,7 +2319,22 @@ function, a package-level <code>mut</code>, a value that is not itself a
 constant, a float, a string, an operator on a secret), a trap, or more than ten million steps
 of evaluation leaves the value to its initialiser, which computes it
 at start-up, and traps there if it traps: the compiler changes when
-the value is computed, never what it is.</li>
+the value is computed, never what it is.
+A <code>const</code> (SYNTAX.md §3) is a <code>let</code> whose value the compiler must
+compute: the same type rules, the same uses, a pattern constant
+among them, and its value is read-only static data. What would leave
+a <code>let</code> to start-up is an error for a <code>const</code>, at its initialiser,
+that says what stopped the evaluation and what to do about it, with
+the chain of calls that led there, innermost last: a spent budget, a
+trap (an overflow, an index out of bounds), something only the
+running program can do (a builtin that reaches the system or the
+process, a foreign function, a package-level <code>let mut</code>), or what the
+evaluator does not compute yet (floats, strings, most builtins). Its
+budget is a hundred million steps, which <code>@steps(n)</code> before it
+replaces (SYNTAX.md §16), so that what a package means depends on its
+sources and on no flag; a <code>let</code> it reads is evaluated on a <code>let</code>'s
+budget. The language server does not evaluate a <code>const</code>; <code>deox
+check</code> and every build do.</li>
 <li><strong>Package-level values</strong> own their data and cannot be moved; copy them.
 Every task can reach one, so its type is held to what may cross a task
 boundary. A package-level <code>let</code> must be shareable (§6.3), as what a
@@ -2325,9 +2406,9 @@ the standard library, resolved from the toolchain installation. <code>io</code>,
 manifest.</p>
 <p>The library is laid out as Go's is: <code>crypto/</code> (every hash, cipher, key
 and protocol, those Go keeps in golang.org/x/crypto included),
-<code>encoding/</code> (<code>base64</code>, <code>hex</code>, <code>binary</code>, <code>csv</code>, <code>json</code>, <code>pem</code>), <code>compress/</code>,
-<code>archive/tar</code> and <code>archive/zip</code>, <code>hash/</code>, <code>math/</code> (<code>bigint</code>, <code>decimal</code>,
-<code>random</code>), <code>literal</code> (the shapes a type takes a literal in, §4.2),
+<code>encoding/</code> (<code>base64</code>, <code>hex</code>, <code>binary</code>, <code>csv</code>, <code>json</code>, <code>pem</code>, <code>protobuf</code>), <code>compress/</code>,
+<code>archive/tar</code> and <code>archive/zip</code>, <code>hash/</code>, <code>math/</code> (<code>bigint</code>, <code>complex</code>, <code>decimal</code>,
+<code>random</code>, <code>rational</code>), <code>tensor</code>, <code>time/business</code>, <code>literal</code> (the shapes a type takes a literal in, §4.2),
 <code>net/</code> (<code>http</code>, <code>https</code>, <code>http2</code>, <code>quic</code>, <code>url</code>, <code>websocket</code>, <code>wss</code>),
 <code>os/</code> (<code>process</code>, <code>pty</code>, <code>term</code>), <code>path/winpath</code> and <code>database/</code>, the
 rest at the top. A package is named by the last element of its path, so
@@ -2386,7 +2467,16 @@ and compiled to a parsing machine; Grammar.parse, which must consume
 the whole input and runs with an explicit stack, max_depth calls deep
 and max_steps long, into a flat Tree of rule nodes and labelled
 children, or a ParseError at the farthest byte reached with what was
-expected there; docs/parsers.md);
+expected there; decode[T] and from_node[T], a struct from a node, each
+field from the children labelled with its peg tag or its name, a
+string as the one child's text, a bool as whether there is one, an
+Option or a List of them, or a type with a Decode function;
+from_choice[T], an enum from a node, the variant named by the label of
+its first child that names one, a named payload field from that
+child's labelled children and an unnamed one from the child itself;
+an Error.Mismatch with the path from the node, "rest[1].op", when a
+child is missing or given more times than the field takes;
+docs/parsers.md);
 <code>io</code> (Error, the Reader
 and Writer interfaces, BufReader with read_line, read_until, which
 stops at a length, and read_all, BufWriter that flushes when dropped,
@@ -2460,7 +2550,15 @@ since 1970-01-01, equal, ordered and hashed by it: day, which refuses a
 day that does not exist, its fields, add_days, days_since, add_months
 and add_years, which clamp to the end of a shorter month, ISO 8601's
 2026-11-28 by format and parse_day, and at and Date.to_day between a
-day and an instant); <code>net</code> (TCP and UDP, with a stop channel on a listener or connection
+day and an instant); <code>time/business</code> (Calendar, a business-day
+calendar made from data, with no holiday data of its own: parse reads
+a text of a name, a weekend and the range the holidays are known for,
+then a holiday a line; calendar makes the same from values and
+weekends a calendar of a weekend alone, which covers every day;
+is_business, is_holiday and holidays answer about a day, and every
+question about a day outside the range is OutOfRange, an error
+rather than a guess; join is closed when either calendar is, over the
+days both cover); <code>net</code> (TCP and UDP, with a stop channel on a listener or connection
 that wakes a blocked accept, read or write; an address is <code>host:port</code>
 with an IPv6 address in brackets, <code>[::1]:8080</code>, read and printed that
 way, and split_host_port and join_host_port for its parts);
@@ -2493,7 +2591,12 @@ one to send that holds a line break, and a redirect to another origin
 goes without the request's credentials; <code>read_response_head</code> stops at
 the end of the headers and gives the body as a <code>Body</code>, an <code>io.Reader</code>
 that reads it as it arrives, framed as the headers say and refused as
-a whole body is, in constant memory and without <code>max_body</code>; a
+a whole body is, in constant memory and without <code>max_body</code>;
+<code>Client.open</code>, with <code>open_ctx</code> and <code>open_until</code>, is <code>send</code> that
+returns an <code>Incoming</code> at the end of the last head, its timeout
+covering the connections, the redirects and the head and not the
+body, whose waits end with the caller's stop or context, and whose
+drop ends the call; a
 Response's trailers are read after a chunked body, a <code>Body</code>'s by its
 <code>trailers</code>, and sent after one when a handler sets them, except to
 HTTP/1.0); <code>sync</code> (Mutex, AtomicInt, WaitGroup, and Once: a function run once
@@ -2541,7 +2644,24 @@ io.Reader and written to an io.Writer, strict by default with every
 error naming its line and column, the bytes of a quoted field kept as
 they are so that every record written reads back as itself, and
 records as structs through <code>fields[T]</code>, a column by its csv tag or its
-field's name); <code>flate</code> (DEFLATE in the language itself: inflate with an output
+field's name); <code>protobuf</code> (protocol buffers: a wire Writer and Reader a
+field at a time, and a struct as a message through <code>fields[T]</code>, each
+field numbered by its proto tag, <code>@tag("proto", "3,zigzag")</code>, with
+<code>zigzag</code>, <code>fixed</code> and <code>unpacked</code> saying what the type does not; a
+nested message, a proto enum (a named <code>i32</code>) and the element of an
+<code>Option</code>, a <code>List</code> or a <code>Map</code> are types that say so through the
+<code>Message</code> and <code>Enum</code> interfaces. Encoding writes fields in number
+order whatever the declaration's, leaves out proto3's zero values but
+writes an <code>Option</code> that is <code>Some</code>, packs lists of numbers and writes a
+map's entries by key, so one value has one encoding, the one protoc
+writes; decoding keeps the last of a scalar seen twice, merges a
+message seen twice, takes a list packed and unpacked, skips unknown
+fields and those of the wrong wire type, checks every length before
+taking it, refuses a string that is not UTF-8 and nesting past
+max_depth, and <code>decode_limited</code> a message past a size. A tag that is
+wrong (no number, one out of range or taken twice, a mode the type
+cannot have) panics, naming the field, the first time its struct is
+encoded or decoded; docs/grpc.md is the design); <code>flate</code> (DEFLATE in the language itself: inflate with an output
 limit, 1 GiB by default, and every malformed stream an error value;
 deflate at levels 0 to 9 with hash chains over a 32 KiB window and a
 Huffman code per block; an Inflater and a Deflater fed in pieces, the
@@ -2591,10 +2711,14 @@ start with it, and a ClientConn that many tasks send requests over;
 header blocks, streams, resets, control frames and windows are
 bounded, server push is refused, and a response's trailers go in a
 last header block after its body); <code>quic</code> (RFC 9000's wire
-format so far, docs/quic.md: variable-length integers, packet headers
-up to the packet number, every frame and the transport parameters,
-each encoded and parsed, a malformed one refused with the code a
-connection closes with); <code>websocket</code> (RFC 6455 over a
+format and RFC 9001's packet protection so far, docs/quic.md:
+variable-length integers, packet headers up to the packet number,
+every frame and the transport parameters, each encoded and parsed, a
+malformed one refused with the code a connection closes with; the
+keys of a TLS 1.3 secret and the Initial ones, payloads sealed under
+AES-GCM or ChaCha20-Poly1305 and headers masked, packet numbers
+shortened and recovered, the Retry integrity tag and key update, a
+packet that does not open dropped); <code>websocket</code> (RFC 6455 over a
 connection an http handler takes over, or one dialed: accept and
 upgrade with an Origin check and subprotocols, dial, a Conn that
 reads messages while any number of tasks write through its Sender,
@@ -2643,6 +2767,23 @@ written. Its tests compare checksums with Python's <code>decimal</code> module
 on operands both sides draw (<code>scripts/decimal_vectors.py</code>); a Go test
 asks a running <code>python3</code> at random and runs the cases of the General
 Decimal Arithmetic test suite that apply to a fixed scale.
+<code>tensor</code> is the dense n-dimensional array, <code>Tensor[T: numeric]</code>, the
+type every numerical library passes (docs/tensors.md): the element type
+is in the type and the shape is a value, the elements are contiguous
+and row-major in a <code>List[T]</code>, and a tensor is a value that moves, with
+no views (<code>transpose</code>, <code>slice</code> and <code>expand</code> copy, <code>reshape</code> moves the
+buffer, <code>row(i)</code> and <code>data()</code> borrow it, <code>into_list</code> and <code>from_list</code>
+move it out and back). <code>+</code>, <code>-</code>, <code>*</code> and <code>/</code> are element by element and
+want one shape, <code>t * k</code>, <code>k * t</code> and <code>t / k</code> scale by a <code>T</code>, and
+<code>matmul</code> is the product of a matrix by a matrix or a vector; shapes are
+never broadcast, and a mismatch panics with both shapes and the call
+likely meant, <code>x.add_rows(b)</code> or <code>b.expand(...)</code>. The rest is what
+every array library has: <code>at</code> and <code>set</code> with an index per axis,
+<code>concat</code>, <code>stack</code>, the in-place <code>add_from</code>, <code>sub_from</code>, <code>mul_from</code> and
+<code>scale_by</code>, <code>sum</code>, <code>max</code>, <code>mean</code> and <code>argmax</code> over all elements and
+<code>_along</code> an axis, <code>map</code>, <code>exp</code>, <code>log</code>, <code>tanh</code>, <code>sqrt</code> and <code>softmax</code>
+computed in <code>f64</code>, <code>relu</code>, <code>to[U]()</code>, and formatting as NumPy prints.
+Its kernels are scalar, written once over <code>T</code>.
 <code>sql</code> is a small interface to SQL databases, the same over every
 driver, in the spirit of Go's <code>database/sql</code> without a pool: a <code>Conn</code>
 with <code>exec</code>, <code>query</code>, <code>query_row</code> and <code>prepare</code>, their <code>_named</code> forms
@@ -2681,6 +2822,29 @@ it returns; a <code>_ctx</code> call is stopped by the library's progress
 handler, which asks the context as the statement runs, so that it
 needs no other task to run. Not in: user-defined functions, the
 backup API, a pool.
+<code>gpu</code> is GPU compute through Vulkan (docs/gpu.md): a binding to the
+loader, libvulkan, linked only into programs that import it, whose
+declarations were written by <code>deox bind</code> and are kept in the package,
+so that checking it needs no Vulkan headers. <code>open</code> takes the first
+discrete GPU, then the first integrated one, then any device with a
+compute queue; <code>open_named</code> the one <code>devices</code> lists by that name. A
+<code>Device</code> holds the instance, the logical device and one compute queue.
+A <code>Buffer[T]</code>, of a trivially copyable <code>T</code>, is <code>n</code> elements in memory
+the host and the device both see, made by <code>upload</code> (a copy of a slice)
+or <code>zeroed</code>, read by <code>read</code> and written by <code>write</code> (a slice of its
+length), never mapped into the program; its drop frees the memory,
+and it holds a counted handle on its device, which is destroyed after
+its last buffer. <code>run_spirv(code, words, entry, groups, buffers...)</code>
+runs a SPIR-V module over <code>groups</code> workgroups, buffer <code>k</code> bound as
+storage buffer <code>k</code> of set 0, and waits on a fence, a foreign call
+during which the scheduler gives the worker to other tasks (§6.2). It
+takes the module as a raw pointer, so it is called in <code>unsafe</code>: nothing
+checks what the module does with the buffers. A loader with no driver,
+no device that computes, no device of the name asked for, a buffer of
+no elements and a write of the wrong length are each an <code>Error</code> that
+says so; a machine with no loader does not link the program.
+<code>@kernel</code> functions, written in deoxlang and checked, are the
+sketch's later steps.
 <code>term</code> is the terminal a program runs in: <code>is_terminal</code>, <code>size</code> and
 <code>set_size</code>, <code>window_changes</code> (a channel fed by SIGWINCH), <code>make_raw</code>,
 which returns a guard that owns the file, reads keys through it and
@@ -2702,7 +2866,12 @@ and <code>setsid</code> for the child, <code>ioctl</code> for sizes, termios); a
 without POSIX terminals gets the calls with ENOSYS behind them.
 The driver for PostgreSQL is not in the library: it is the module
 <code>github.com/poolpOrg/deox-postgres</code>, written in the language over <code>net</code>
-and <code>tls</code>, which a program requires as it does any other (§8.3).
+and <code>tls</code>, which a program requires as it does any other (§8.3). It
+takes <code>:name</code> parameters as well as PostgreSQL's own <code>$1</code>, and
+numbers them itself before the server sees the text, outside strings,
+quoted identifiers, dollar quotes, comments and <code>::</code> casts, so that
+<code>exec_named</code> and <code>exec_struct</code> work there as over SQLite; a text with
+both kinds is refused.
 Each package's <code>_test.dx</code> files are its tests.</p>
 <p>A value stored in a <code>Map</code> is changed where it is. <code>m[k]</code> is a place
 under the rules of a list element (§2.9): <code>m[k] += 1</code>,
@@ -2870,6 +3039,29 @@ cases of ed25519-speccheck; it refuses nothing an honest signer
 produces, and it refuses the keys of small order that OpenSSL and Go
 take. Keys of both read and write as PKCS #8 and SubjectPublicKeyInfo
 (RFC 8410), DER or PEM.</p>
+<p><code>mlkem</code> is ML-KEM (FIPS 203), the post-quantum key encapsulation, at
+ML-KEM-512, 768 and 1024, written in the language as these are and
+for the same reason (docs/postquantum.md): a key type pair for each
+set over one implementation generic over the module's rank. A
+decapsulation key is its 64-byte seed <code>d || z</code> (<code>seed()</code>,
+<code>decapsulation_key768(seed)</code>), and reads and writes the expanded form
+of FIPS 203 §7.1 too, checking the hash it holds (§7.3); a key read
+that way has no seed. An encapsulation key is checked as it is read,
+every coefficient below q (§7.2), and a key that fails is the error
+<code>Modulus</code>, not a panic. Decapsulation of a ciphertext of the right
+length always gives 32 bytes: one that was tampered with gives the
+implicit rejection secret, picked by a mask; only a wrong length is an
+error. Randomness is <code>rand</code>'s, and the deterministic forms that
+NIST's tests need are private. The arithmetic is over <code>Secret[u16]</code>
+and <code>Secret[u32]</code> (§4.6), so the checker holds it to constant time:
+compression divides by q with Barrett's multiplication and a shift,
+and decapsulation compares the re-encryption with
+<code>subtle.equal_secrets</code> and chooses with <code>subtle.choose_secret</code>. The
+shared secret and the keys' bytes leave as strings, declassified, as
+<code>x25519</code>'s do. It is tested against every case of NIST's ACVP files
+for the three sets, Wycheproof's, CCTV's for the modulus check and
+for a comparison that stops at a zero byte, Go's <code>crypto/mlkem</code> over
+ten thousand rounds, and the openssl command both ways.</p>
 <p><code>rsa</code> (PSS and PKCS #1 v1.5 signatures, OAEP encryption), <code>ecdsa</code> and
 <code>ecdh</code> (P-256, P-384, P-521) and <code>x509</code> are for interoperability, and
 go through the system's libcrypto by way of <code>pkey</code>, the binding they
@@ -3066,7 +3258,21 @@ entry stops the walk (<code>sqlite.open</code> is <code>fs</code>, <code>sqlite.
 none), and the standard library's own <code>unsafe</code> and C are never charged
 to a caller. A package uses the union over its functions and its
 package-level initialisers. The sets are recorded and not yet enforced;
-<code>deox audit</code> and the grants of deox.mod are the sketch's later steps.</p>
+the grants of deox.mod are the sketch's later steps.</p>
+<p><code>deox audit DIR</code> reports them. It checks the package in DIR for every
+hosted target of §8.5, all but <code>none</code>, and prints for each module of
+the build, the root first: each place where its code names a function
+of another module or of the standard library, under every capability
+that function uses; its <code>unsafe</code> blocks, with the function they are in
+and the lines they span; its <code>extern "c"</code> declarations, <code>link</code> lines
+and header imports; and its calls to its own C functions. A line found
+for only some of the targets that build ends with them, an operating
+system standing for all of its architectures, and the targets the
+package does not build for are named at the end; one that does not
+build for this machine is an error. A local dependency is shown with
+its directory, a git one with the version the lockfile pins. <code>-json</code>
+writes one object a line, a field for each column, for a CI job to
+compare with the last release's.</p>
 <h3 id="84-package-names-and-internal-packages"><a href="#84-package-names-and-internal-packages">8.4 Package names and internal packages</a></h3>
 <p>A package's <strong>name is its directory name</strong>. There is no package clause in
 source files; a file belongs to the package of the directory it sits in. An
@@ -3096,7 +3302,12 @@ part of the file's name. <code>wasi/wasm32</code> is WebAssembly under a WASI
 runtime: files, clocks, the environment and randomness as WASI gives
 them, and tasks and channels on one thread, switched by binaryen's
 Asyncify; it builds a <code>.wasm</code> module whose tests <code>deox test -target
-wasi/wasm32</code> runs under wasmtime. Sockets, processes and terminals are
+wasi/wasm32</code> runs under wasmtime. In a page (<code>deox web</code>), the page's
+event loop is the scheduler's idle, and a fetch (<code>std/web</code>) parks only
+the task that makes it: the others run, and the page goes on, until
+the response is in. A program that sleeps or fetches has the scheduler
+there even when it has no tasks, and needs nothing of the browser
+beyond WebAssembly (docs/web-event-loop.md). Sockets, processes and terminals are
 not there. <code>none</code> is no system at all: a freestanding
 build for a kernel or firmware, which <code>deox check -target none/amd64</code>
 checks a program for (docs/freestanding.md). There <code>spawn</code>, making a
@@ -3255,7 +3466,11 @@ throughout converts to an <code>extern "c" fn</code> pointer to a trampoline tha
 moves back onto the task's stack and runs the generated function there,
 in the task's context, so a panic inside a callback unwinds the frames
 above it and aborts as usual; a callback cannot park (§6.1), and a
-yield inside one, <code>time.sleep</code> of nothing, returns at once. Foreign
+yield inside one, <code>time.sleep</code> of nothing, returns at once. A call
+from a thread of C's own, outside any task, runs on that thread as a
+guest: on a task-sized stack and in a task context the thread keeps
+for its next call, so that what the call owns is released and a panic
+unwinds as on a worker; it cannot park either. Foreign
 calls run on the thread's system stack as §6.1 asks, through a wrapper
 per C pointer type that carries the arguments across the switch.
 Variadic C functions are in: a trailing <code>...</code> in an <code>extern "c"</code>
@@ -3276,9 +3491,23 @@ pointer to it; a named field of an anonymous union type has a union
 named after the struct and the field. A macro is bound when its value,
 as written or as the preprocessor expands it, is a number or a string,
 under parentheses or a cast, or a constant expression of numbers and
-the macros bound, as a <code>pub let</code>.
-A struct that cannot be laid out here, with a bit-field or an
-anonymous struct member, becomes opaque. One that is packed, under
+the macros bound, as a <code>pub let</code>: an untyped constant, or a <code>u64</code> when
+the number is past <code>int</code>, as <code>SDL_MAX_UINT64</code> is.
+A run of bit-fields is written as <code>@bits</code> structs (§3.5), one for each
+unit: the widest integer, no wider than the struct's alignment, that
+lies at a multiple of its own size inside the bytes the run has, and
+holds the bit-fields clang places in it, the bits no field takes
+written as <code>_</code>. The struct holds each unit as a field at the unit's
+offset, named <code>bits0</code>, <code>bits1</code> and so on, of a type named after the
+struct and the field (<code>demo_flags_bits0</code>), and so a bit-field <code>a</code> is
+<code>f.bits0.a</code>. clang applies the target's rules, so bind copies where it
+places each bit and keeps no rules of its own; a probe then asks clang
+whether a struct of those units is laid out as the C struct is, and
+one whose units are less aligned than it carries <code>@align(n)</code>. A bit-field of <code>char</code> or of an enum,
+whose signedness is the compiler's, a signed one of one bit, one that
+no unit can hold, or one in a packed struct, makes the struct opaque.
+A struct that cannot be laid out here otherwise, with an anonymous
+struct member, becomes opaque. One that is packed, under
 <code>#pragma pack</code> or given an alignment is bound as a <code>@c @packed</code> struct
 when clang places every field at the next byte and each field may lie
 at any address, as a plain <code>@c</code> struct when its layout is the natural
@@ -3355,9 +3584,17 @@ each on a thread of its own, the packages' initialisers run as a task
 and waited for, and nothing ends the process when no task is left. A
 call from a thread the runtime did not start becomes a task, and the
 calling thread waits for it, so what it calls may park, spawn and wait
-on sockets as any task does; a call from a task that is in a foreign
-call is a callback, as above. A panic in a library aborts the process,
-as in a program. A shared library (<code>c-shared</code>) and the targets of
+on sockets as any task does, unless the exported function is
+<code>@noblock</code>, written or inferred (§6.1): nothing it reaches
+parks, so it runs on the calling thread as a guest, as above, for the
+cost of a stack switch instead of a hand-off to a worker and back. A
+call from a task that is in a foreign call is a callback, as above. A
+panic in a library aborts the process, as in a program. A library
+leaves the process's signals to its host: it does not ignore
+<code>SIGPIPE</code> as a program does, and a write to a closed pipe or socket on
+its threads, which block the signal (and on Darwin, where a socket's
+<code>SIGPIPE</code> is the process's, with <code>SO_NOSIGPIPE</code> on each connection),
+fails with an error without the host's handler seeing it. A shared library (<code>c-shared</code>) and the targets of
 phones are docs/mobile.md's later steps.</p>
 <h2 id="10-compiler-and-toolchain"><a href="#10-compiler-and-toolchain">10. Compiler and toolchain</a></h2>
 <ul>
@@ -3424,7 +3661,12 @@ lists, maps and the other collections through their C instances,
 ranges, slices, enums and <code>match</code> with nested patterns, <code>if let</code>
 and <code>while let</code> as statements and as values, Option and Result with
 <code>or</code> and <code>?</code> (lifting and boxing the error), f-strings, the numeric
-conversions, globals, closures and their captures, <code>spawn</code>,
+conversions, the 16-bit floats (an <code>i16</code> in IR, each operation
+widened to <code>float</code> and rounded back: through the IR's <code>half</code> on
+arm64, in integer instructions for <code>bf16</code>, through the runtime's
+conversions for <code>f16</code> elsewhere, and from an <code>f64</code> or an integer
+rounded once in the runtime, the same bits as the C unit's),
+globals, closures and their captures, <code>spawn</code>,
 channels, <code>select</code>, <code>defer</code> and <code>errdefer</code>, <code>with</code>, <code>for</code> over
 slices, lists, channels and
 iterators, labelled jumps, interfaces and dynamic dispatch, <code>ref</code>,
@@ -3471,7 +3713,15 @@ the cache and runs the program, whose exit status is its own. It
 runs the cached executable where it lies, which the cache writes only
 by renaming a whole file into place, so that a program that did not
 change is one file from run to run (on macOS the system assesses
-each new executable before its first run, docs/startup.md).
+each new executable before its first run, docs/startup.md). A file
+run on its own whose packages, its own aside, are all the standard
+library's, and that embeds nothing, is recorded under a key of its
+path and bytes, the <code>deox</code> executable's hash, the target, the mode,
+the backend and the environment a build reads (<code>$CC</code>,
+<code>$DEOX_CFLAGS</code>, <code>$DEOX_CLANG</code>, <code>$DEOX_SYSROOT</code>, <code>$DEOX_TCC</code>,
+<code>$DEOX_OPENSSL_DIR</code>, <code>$PATH</code>, and <code>$DEOX_STD</code> with its tree's
+content); a later run with that key execs the cached executable
+without parsing anything.
 <code>deox repl</code> reads a session one input at a time (docs/repl.md):
 declarations join the session's package, statements are the body of
 its <code>fn main() -&gt; Result[(), Error]</code>, and an input whose <code>let</code> names
@@ -3481,7 +3731,28 @@ shown with its type, through a borrow, so that naming a value does
 not move it. An input with an error leaves the session as it was; a
 declaration replaces the earlier one of its name when the session
 still checks with it. Errors are at the input's line and column,
-<code>[n]:L:C</code>. Implementation status: inputs are checked, not yet run.
+<code>[n]:L:C</code>. On Linux, macOS and the BSDs the inputs are run, in a
+host process that holds the session's values: each input of
+statements is a function whose parameters are the values of earlier
+inputs that it sees, <code>let mut</code> ones as <code>mut</code> and the others
+borrowed, compiled at <code>-O0</code> into a shared object the host loads; it
+ends by handing the host the values the next input sees, which then
+runs inside it, so that an input's values live until the session
+ends, and are dropped then, the last input's first, as nested blocks
+end (§11.14). A value an input moves is not passed on, and a later
+input does not move an earlier one's. An input that ends through an
+error prints <code>error:</code> and the message, drops its own values and is
+forgotten. A shown expression and each name a <code>let</code> declares are
+shown with their type and their text: through <code>message()</code> or
+<code>format()</code> when the type has one, numbers as an f-string writes
+them, strings quoted, lists, arrays, tuples, structs and enums item
+by item to a depth of four and twenty items, and anything else as
+<code>&lt;T&gt;</code>. A type cannot be redefined while a value of the session has
+it. Implementation status: a panic ends the host and the session's
+values, and keeps its declarations; <code>^C</code> ends both; a redefined
+function is not reached by the values that hold the old one; an
+imported package's <code>let mut</code> values are each input's own; on
+Windows inputs are checked and not run (docs/repl.md, steps 3 to 7).
 A build is fast or release. A release build compiles the C at <code>-O2</code>;
 a fast one at <code>-O0</code>, where the C compiler spends a quarter of the
 time (bench/RESULTS.md), and with tcc when <code>$DEOX_TCC</code> names one,
@@ -3503,8 +3774,8 @@ units' order once all are done, and when several units fail, the
 first of them is the one reported, its C kept at
 <code>deox-last-build.c</code> in the temporary directory, so that a build
 says the same whatever order its compilers finish in.
-<code>deox clean</code> removes the cached objects, executables, debug sources
-and unpacked standard library, and with <code>-modcache</code> the fetched
+<code>deox clean</code> removes the cached objects, executables, script keys,
+debug sources and unpacked standard library, and with <code>-modcache</code> the fetched
 dependencies. <code>deox fmt -l</code> (or <code>-check</code>) lists the files that are
 not in the canonical style and <code>-d</code> prints the change as a unified
 diff, both exiting 1 when there is one; <code>deox fmt -</code> formats
@@ -3525,7 +3796,12 @@ by the language server.</li>
 <li><strong>Documentation</strong> (<code>internal/doc</code>, <code>deox doc</code>) is generated from
 source: the <code>///</code> comments and the package overview of SYNTAX §2, and
 every exported declaration printed as source. <code>deox doc PATH</code> prints
-a package as text, <code>deox doc PATH NAME</code> one declaration in full, and
+a package as text, <code>deox doc PATH NAME</code> one declaration in full,
+<code>deox doc -brief PATH NAME...</code> the declarations named one a line
+(the signature without <code>pub</code> and its attributes, then the first
+sentence of its doc comment as a <code>//</code> comment; a type is followed by
+its methods, a name the package lacks is an error naming it, and
+nothing is printed), and
 <code>deox doc -html -o DIR PATH...</code> writes a static site, a page per
 package with links between the types they name; <code>std</code> as a path is
 the whole standard library, and a standard package is named by its
@@ -3865,8 +4141,9 @@ link winpthreads and the compiler's support library in so that they
 need no DLL but the system's, and ask for a main thread stack of
 8 MiB. Only the C backend builds for Windows, and only x86-64
 (docs/windows.md). Linux has a second C library:
-<code>linux-musl/amd64</code> and <code>linux-musl/arm64</code> are targets of their own
-(<code>x86_64-linux-musl</code>, <code>aarch64-linux-musl</code>). The C library is in the
+<code>linux-musl/amd64</code>, <code>linux-musl/arm64</code> and <code>linux-musl/riscv64</code> are
+targets of their own (<code>x86_64-linux-musl</code>, <code>aarch64-linux-musl</code>,
+<code>riscv64-linux-musl</code>). The C library is in the
 target's name because it is in the triple, the sysroot and the
 objects: a musl object and a glibc object of the same unit must not
 meet in one link, so they must not share a cache key, and a spelling
@@ -3908,13 +4185,13 @@ the continuous integration runs on Windows what Linux built.</p>
 <tbody>
 <tr><td><code>linux/amd64</code></td><td>natively</td><td>run in CI: the whole suite</td></tr>
 <tr><td><code>linux/arm64</code></td><td>from <code>linux/amd64</code> (clang, lld)</td><td>cross-built, and run under qemu in CI; a native job runs when the repository is public</td></tr>
-<tr><td><code>linux/riscv64</code></td><td>from <code>linux/amd64</code> (clang, lld, or <code>riscv64-linux-gnu-gcc</code> as <code>$CC</code>)</td><td>cross-built, and run under qemu in CI by <code>TestCrossBuildRuns</code>: sum's, pipe's and sim's selftests and a panic's trace, under the C backend; the LLVM backend refuses it (docs/targets.md)</td></tr>
+<tr><td><code>linux/riscv64</code></td><td>from <code>linux/amd64</code> (clang, lld, or <code>riscv64-linux-gnu-gcc</code> as <code>$CC</code>)</td><td>cross-built, and run under qemu in CI by <code>TestCrossBuildRuns</code>: sum's, pipe's and sim's selftests and a panic's trace, under both backends (docs/targets.md)</td></tr>
 <tr><td><code>linux-musl/amd64</code></td><td>natively (<code>musl-gcc</code>)</td><td>built and run in CI</td></tr>
 <tr><td><code>darwin/arm64</code></td><td>natively</td><td>run in CI for a push to the <code>platforms</code> branch (last run green at commit 533bdca), failing the workflow when it fails: build, check, the tests of every standard package, the examples' selftests; the driver's and the backends' Go suites weekly, reporting without failing the workflow (docs/macos.md)</td></tr>
 <tr><td><code>freebsd/amd64</code></td><td>natively, in a virtual machine</td><td>run in CI weekly: build, check, hello and a hundred tasks run repeatedly, the standard library's tests; reports without failing the workflow, and has not passed yet (docs/freebsd.md)</td></tr>
 <tr><td><code>windows/amd64</code></td><td>natively (mingw-w64 gcc or clang), and from Linux (mingw-w64)</td><td>run in CI for a push to the <code>platforms</code> branch (last run green at commit 533bdca), failing the workflow when it fails, natively and cross-built on Linux then run on Windows: build, check, a panic's trace, the tests of every standard package, the examples' selftests; the driver's Go suite and the backends' programs weekly, reporting without failing the workflow (docs/windows.md)</td></tr>
 <tr><td><code>darwin/amd64</code></td><td>not yet</td><td>type-checks, and its units compile to objects on a Mac; nothing is linked or run</td></tr>
-<tr><td><code>linux-musl/arm64</code></td><td>from <code>linux/amd64</code> (zig cc, with the musl it carries)</td><td>cross-built and run under qemu by <code>TestCrossBuildRuns</code> where zig and qemu are installed, under both backends: sum's, pipe's and sim's selftests and a panic's trace; not in CI</td></tr>
+<tr><td><code>linux-musl/arm64</code>, <code>linux-musl/riscv64</code></td><td>from <code>linux/amd64</code> (zig cc, with the musl it carries)</td><td>cross-built and run under qemu by <code>TestCrossBuildRuns</code> where zig and qemu are installed, under both backends: sum's, pipe's and sim's selftests and a panic's trace; not in CI</td></tr>
 <tr><td><code>freebsd/arm64</code>, <code>openbsd</code>, <code>netbsd</code>, <code>windows/arm64</code></td><td>not yet</td><td>type-checks only (<code>deox check -target</code>)</td></tr>
 </tbody>
 </table>
@@ -4110,7 +4387,8 @@ it first, as a branch of an <code>if</code> or every arm of a <code>match</code>
 it where some path has not is an error, at the read, that names the
 path. A variable that is moved from is unassigned again until it is
 assigned, under the same rule (§2.1).</p>
-<p>A package-level <code>let</code> or <code>let mut</code> has a value written or is an <code>@embed</code>;
+<p>A package-level <code>let</code> or <code>let mut</code> has a value written or is an <code>@embed</code>,
+and a <code>const</code> has a value written;
 the order in which those values are computed is §11.17.</p>
 <p>Implementation status: in, but the error for a read of a variable never
 assigned is the one for a moved variable, "x was moved at line N",
