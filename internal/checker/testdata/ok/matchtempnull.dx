@@ -1,0 +1,40 @@
+// A match on a temporary Option of a handle, which the llvm backend
+// keeps as a bare pointer: the Some binding takes the payload, as it
+// does for any other temporary subject. It borrowed it instead, so that
+// `let x = match get(h) { Some(v) => v ... }` kept a handle no count
+// was added for, and the temporary dropped with the statement took the
+// box's last count with it: the destructor ran with x still live, and
+// a counted-box interpreter read freed memory.
+struct Probe {
+    name: string
+}
+
+fn (p: own Probe) drop() { print(f"drop {p.name}") }
+
+fn get(h: ref Probe) -> Option[ref Probe] { return Some(h.copy()) }
+
+fn take(h: ref Probe) -> ref Probe {
+    let x = match get(h) {
+        Some(v) => v
+        None    => return h.copy()
+    }
+    return x
+}
+
+fn name(h: ref Probe) -> string {
+    if let Some(v) = get(h) { return v.name.copy() }
+    return "none"
+}
+
+fn main() {
+    mut kept = List[ref Probe]()
+    {
+        let h = ref Probe{ name: "a" }
+        for i in 0..3 { kept.push(take(h)) }
+        print(f"kept {kept.len()} {name(h)}")
+    }
+    print("scope left")
+    for p in kept { print(p.name) }
+    kept.clear()
+    print("cleared")
+}

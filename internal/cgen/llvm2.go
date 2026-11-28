@@ -379,6 +379,13 @@ func (l *llGen) subject(e ast.Expr, own bool) (ptr string, owned bool, t types.T
 		v := l.expr(e, nil)
 		if own {
 			l.consume(v, e)
+		} else if v.tmp != nil && !isTrivial(t) && !l.g.info.Borrowed[e] {
+			// A temporary subject, an Option of a handle from a call
+			// say: the bindings take the payloads, as they do for a
+			// temporary in memory below, instead of borrowing from a
+			// value that is dropped with the statement.
+			v.tmp.live = false
+			own = true
 		}
 		p := l.allocaFor(t, "subj")
 		l.store(t, p, v.v)
