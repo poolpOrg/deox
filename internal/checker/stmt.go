@@ -818,6 +818,13 @@ func (c *Checker) checkReturnOwnership(op *operand, pos token.Pos) {
 		}
 		return
 	}
+	if op.v == nil && sig.From != "" && throughRefsOf(op.srcs, sig.From) {
+		// Read through ref handles the source holds: the object behind
+		// a ref is changed by no handle, and lives while the source
+		// holds the handle, which the caller's borrow of the source
+		// keeps in place.
+		return
+	}
 	// A borrow local, such as a match binding, derives from what it
 	// borrows; follow that chain to the parameter.
 	root := borrowRoot(op.v)
@@ -1476,3 +1483,18 @@ func (c *Checker) reportOpen(pos token.Pos, op *operand, fix string) types.Type 
 // bindOpenFix is reportOpen's fix for a value that is not bound to a
 // variable: a match, if let or while let subject, or a discard.
 const bindOpenFix = "bind it to a variable with a type first, let x: %s = ..."
+
+// throughRefsOf reports whether every place of srcs is under parameter
+// from, reached through ref handles only, none of them a ref mut.
+func throughRefsOf(srcs []borrowPlace, from string) bool {
+	if len(srcs) == 0 {
+		return false
+	}
+	for _, p := range srcs {
+		r := borrowRoot(p.root)
+		if r == nil || !r.IsParam || r.Name() != from || p.mutHop || p.deep {
+			return false
+		}
+	}
+	return true
+}
