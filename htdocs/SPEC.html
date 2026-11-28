@@ -3420,6 +3420,14 @@ library and the allow line that would grant it. <code>deox mod allow</code>
 appends a line for each dependency that no line covers, with what its
 packages use on every hosted target, tests included: the lines record
 the present, and a later version that reaches for more is refused.</p>
+<p>A grant of <code>ffi</code> or <code>unsafe</code> is a trust boundary: C and a raw pointer
+can do anything, and the line says that a person read that code and
+what it does. A function of a package so granted, that uses what the
+line grants of the two, charges its callers in other packages the
+line's other capabilities in their place, so a safe wrapper over C
+granted <code>ffi unsafe</code> needs no grant from its callers, and one granted
+<code>ffi unsafe fs</code> charges them <code>fs</code>. What a line does not grant of the
+two is charged as any capability is.</p>
 <p><code>deox audit DIR</code> reports them. It checks the package in DIR for every
 hosted target of §8.5, all but <code>none</code>, and prints for each module of
 the build, the root first: each place where its code names a function
@@ -3460,7 +3468,7 @@ and what stands before <code>_test</code> selects it like any other file:
 <code>pipe_windows_test.dx</code> holds tests for Windows alone.</p>
 <p>The systems are <code>darwin</code>, <code>linux</code>, <code>openbsd</code>, <code>freebsd</code>, <code>netbsd</code>,
 <code>windows</code>, <code>none</code> and <code>wasi</code>, the architectures <code>amd64</code>, <code>arm64</code>,
-<code>riscv64</code>, which pairs with <code>linux</code> and <code>none</code> alone for now, and <code>wasm32</code>, which
+<code>riscv64</code>, which pairs with <code>linux</code>, the BSDs and <code>none</code>, and <code>wasm32</code>, which
 pairs with <code>wasi</code> alone; any other word after an underscore is
 part of the file's name. <code>wasi/wasm32</code> is WebAssembly under a WASI
 runtime: files, clocks, the environment and randomness as WASI gives
@@ -4434,7 +4442,7 @@ the continuous integration runs on Windows what Linux built.</p>
 <tr><td><code>windows/amd64</code></td><td>natively (mingw-w64 gcc or clang), and from Linux (mingw-w64)</td><td>run in CI for a push to the <code>platforms</code> branch (last run green at commit 533bdca), failing the workflow when it fails, natively and cross-built on Linux then run on Windows: build, check, a panic's trace, the tests of every standard package, the examples' selftests; the driver's Go suite and the backends' programs weekly, reporting without failing the workflow (docs/windows.md)</td></tr>
 <tr><td><code>darwin/amd64</code></td><td>not yet</td><td>type-checks, and its units compile to objects on a Mac; nothing is linked or run</td></tr>
 <tr><td><code>linux-musl/arm64</code>, <code>linux-musl/riscv64</code></td><td>from <code>linux/amd64</code> (zig cc, with the musl it carries)</td><td>cross-built and run under qemu by <code>TestCrossBuildRuns</code> where zig and qemu are installed, under both backends: sum's, pipe's and sim's selftests and a panic's trace; not in CI</td></tr>
-<tr><td><code>freebsd/arm64</code>, <code>openbsd</code>, <code>netbsd</code>, <code>windows/arm64</code></td><td>not yet</td><td>type-checks only (<code>deox check -target</code>)</td></tr>
+<tr><td><code>freebsd/arm64</code>, <code>freebsd/riscv64</code>, <code>openbsd</code>, <code>netbsd</code>, <code>windows/arm64</code></td><td>not yet</td><td>type-checks only (<code>deox check -target</code>); <code>TestCrossObjects</code> compiles their objects where clang has the system's headers (<code>-sysroot</code>), which CI does not</td></tr>
 </tbody>
 </table>
 <p>A job that reports without failing the workflow has not yet been

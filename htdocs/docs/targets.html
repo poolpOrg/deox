@@ -326,9 +326,28 @@ And by <code>TestFreestanding/riscv64</code>: the program linked with a host of
 Linux system calls under <code>qemu-riscv64</code>. CI's driver job installs
 <code>qemu-system-misc</code> and <code>opensbi</code>.</p>
 </li>
-<li><strong>The BSDs on riscv64</strong>, if asked for: FreeBSD's <code>ucontext</code> for the
+<li>
+<p><strong>The BSDs on riscv64</strong>, if asked for: FreeBSD's <code>ucontext</code> for the
 profiler and the cross sysroot. Test: the cross build of
-<code>TestCrossObjects</code>.</li>
+<code>TestCrossObjects</code>.</p>
+<p><em>Done.</em> <code>freebsd/riscv64</code>, <code>openbsd/riscv64</code> and <code>netbsd/riscv64</code>
+are targets (<code>Pairs</code>; <code>darwin/riscv64</code> and <code>windows/riscv64</code> are
+still refused, saying which systems riscv64 has), with the triples
+<code>riscv64-unknown-freebsd</code>, <code>-openbsd</code> and <code>-netbsd</code>. The runtime
+needed nothing per system for the switch, the stack check and the
+frame walk, which are riscv64's; on FreeBSD the signal context is
+read from <code>mc_gpregs</code> (<code>gp_sepc</code>, <code>gp_sp</code>, <code>gp_s[0]</code>, <code>gp_ra</code>) for
+the profiler and the task dump, and a dump's <code>pthread_kill</code>, which
+FreeBSD reports as <code>SI_LWP</code>, is not counted as a profiling tick.
+Tested by <code>TestTriples</code> and the parse failures for <code>darwin/riscv64</code>
+and <code>windows/riscv64</code>, by <code>TestFileSelectionMatrix</code> and the
+checker's other tests over every target, and by
+<code>TestCrossObjects</code>, which compiles the runtime and four programs
+for each where clang has the system's headers: CI has no BSD
+sysroot, so those are skips there, and no BSD sysroot for riscv64
+has been tried by hand either. OpenBSD and NetBSD keep reading no
+signal context, as on their other architectures.</p>
+</li>
 <li>**128-bit integers without <code>__int128</code>.** The mixed comparisons and
 the conversion checks written in 64-bit arithmetic where both sides
 fit it (a sign test and an unsigned compare), and <code>i128</code>/<code>u128</code> as

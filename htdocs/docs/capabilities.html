@@ -476,15 +476,34 @@ dependency that only a test file imports, keeps a line already
 there, adds a module's line beside a narrower one, and the build then
 passes. <code>TestAuditGrants</code> covers the headings and the exit status.
 SPEC §8.3 has it.</p>
-<p>Calling into a package granted <code>ffi</code> or <code>unsafe</code> still charges the
-caller both until step 5, so a program that grants a C wrapper <code>ffi
-unsafe</code> must, for now, grant them to its callers too.</p>
 </li>
-<li>**Grants of <code>ffi</code> and <code>unsafe</code> as trust boundaries.** Their callers
+<li>
+<p>**Grants of <code>ffi</code> and <code>unsafe</code> as trust boundaries.** Their callers
 charged only the other capabilities of the line. Test: a safe
 wrapper over a C library granted <code>ffi unsafe</code>, used by a package
 granted none; the same wrapper granted <code>ffi unsafe fs</code> charging its
-callers <code>fs</code>.</li>
+callers <code>fs</code>.</p>
+<p><em>Done.</em> After a package's sets are computed, a function of a package
+whose line grants <code>ffi</code> or <code>unsafe</code>, and that uses what the line
+grants of them, gets the line as its <code>FuncCaps.Trust</code>, and
+<code>FuncCaps.Charged</code> is what a caller in another package is charged
+for naming it: its set without the trusted two, with the line's other
+capabilities added. A caller in its own package is charged its set,
+so the package is still checked against its line as before, and what
+a line does not grant of the two, <code>unsafe</code> under <code>allow PREFIX ffi</code>,
+is refused in the wrapper and charged to its callers. The caller's
+fixed point (caps.go), the refusal's chain (grants.go), which ends at
+the wrapper with the line that trusts it, and <code>deox audit</code>, whose
+root no longer shows <code>ffi</code> and <code>unsafe</code> for a call into a trusted
+wrapper, all use <code>Charged</code>. The boundary holds whether the grants are
+checked or not (<code>IgnoreGrants</code>), as it decides what the sets are.
+<code>TestTrustBoundary</code>, in internal/checker/module_test.go: a wrapper
+over <code>strlen</code> granted <code>ffi unsafe</code> used by a package granted none,
+with the root not charged either; the same granted <code>ffi unsafe fs</code>,
+its caller refused for <code>fs</code> with the trusting line in the chain; and
+granted <code>ffi</code> alone, the wrapper refused for <code>unsafe</code> and its caller
+too. <code>TestAuditGrants</code> checks the root's report. SPEC §8.3 has it.</p>
+</li>
 <li>**<code>clock</code> and <code>random</code>.** Their roots, and the decision below on
 whether they are granted unless denied. Test: <code>log</code> with timestamps
 charged <code>clock</code>; <code>math/random.seed</code> charged nothing.</li>

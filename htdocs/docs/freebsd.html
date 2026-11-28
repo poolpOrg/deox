@@ -54,12 +54,14 @@ the functions the dynamic linker can name (<code>dladdr</code>), which has not
 been looked at on FreeBSD, and has no files and lines yet, with or
 without <code>-g</code>.</p>
 <p><strong>Profiles and the task dump</strong> have no machine state to start from on
-FreeBSD (the signal context is read on Linux and macOS only): a CPU
-profile is empty and a running task's stack is not shown.</p>
+FreeBSD for x86-64 and arm64 (the signal context is read there on Linux
+and macOS only): a CPU profile is empty and a running task's stack is
+not shown. On riscv64 the runtime reads FreeBSD's <code>mc_gpregs</code>
+(docs/targets.md, step 4).</p>
 <h2 id="not-there-yet"><a href="#not-there-yet">Not there yet</a></h2>
 <ul>
 <li>Files and lines in a trace; CPU profiles.</li>
-<li><code>freebsd/arm64</code>: type-checks only.</li>
+<li><code>freebsd/arm64</code> and <code>freebsd/riscv64</code>: type-check only.</li>
 <li>Building for FreeBSD from another system needs its headers and
 libraries (<code>-sysroot</code>); the driver says what is missing.</li>
 </ul>
