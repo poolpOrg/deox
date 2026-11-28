@@ -1580,20 +1580,61 @@ static void dx_lib_enter(void);
 static void dx_lib_handoff(void (*fn)(void *), void *arg);
 #endif
 
-void dx_callback_call(void (*fn)(void *), void *arg) {
+#ifndef DX_SIM
+/* A thread of C's own runs a call outside any task as a guest: a worker
+ * and a task of the thread's own, which no scheduler knows of, made at
+ * its first call and kept for the next. The call's frames register
+ * their cleanups and cycles with the task as on a worker; the task is
+ * under frames of C (callback is 1), so it cannot park, and the thread
+ * holds no proc, so what it readies goes to the global queue. A foreign
+ * call from it runs on the thread's own stack, where the call came in. */
+static __thread dx_worker *dx_guest;
+
+static void dx_guest_call(void (*fn)(void *), void *arg) {
+	if (dx_guest == NULL) {
+		dx_worker *w = calloc(1, sizeof *w);
+		if (w == NULL) dx_panic_cstr("out of memory");
+		w->id = -1;
+		w->current = dx_task_new(NULL, NULL, dx_sched.stack_size);
+		w->current->callback = 1;
+		w->current->state = DX_RUNNING;
+		dx_guest = w;
+	}
+	dx_task *t = dx_guest->current;
+	uintptr_t saved_sp = t->sys_sp;
+	t->sys_sp = DX_SP_HERE();
+	dx_cur_worker = dx_guest;
+	void *top = (void *)(((uintptr_t)t->stack + t->stack_size - 16) & ~(uintptr_t)15);
+	dx_vg_enter_stack(top);
+	DX_CALL_ON_STACK(top, fn, arg, t->stack, t->stack_size);
+	if (t->gc.nroots > 0) dx_collect_cycles();
+	dx_cur_worker = NULL;
+	t->sys_sp = saved_sp;
+}
+#endif
+
+/* An exported function's C face (placement.go) enters here; noblock
+ * says that nothing the function reaches parks (@noblock, inferred),
+ * which in a library lets a call from a thread of the host's run on
+ * that thread rather than be handed to the scheduler. */
+static void dx_callback_enter(void (*fn)(void *), void *arg, bool noblock) {
 #if defined(DX_LIB) && !defined(DX_SIM)
 	dx_lib_enter();
 #endif
 	dx_worker *w = dx_worker_now();
 	dx_task *t = w == NULL ? NULL : w->current;
 #if defined(DX_LIB) && !defined(DX_SIM)
-	if (t == NULL) {
-		/* A thread of the host's: the call becomes a task. */
+	if (!noblock && (t == NULL || w == dx_guest)) {
+		/* A thread of the host's, outside any task or under a guest's
+		 * foreign call: the call becomes a task. */
 		dx_lib_handoff(fn, arg);
 		return;
 	}
+#else
+	(void)noblock;
 #endif
 	if (t == NULL) {
+#ifdef DX_SIM
 		/* A thread of C's own, outside any task. Generated code needs an
 		 * aligned task-sized stack for its prologue checks, so the thread
 		 * borrows one, kept for its next callback. */
@@ -1608,6 +1649,9 @@ void dx_callback_call(void (*fn)(void *), void *arg) {
 		dx_vg_enter_stack((char *)stack + dx_sched.stack_size - 16);
 		DX_CALL_ON_STACK((char *)stack + dx_sched.stack_size - 16, fn, arg, stack, dx_sched.stack_size);
 		depth--;
+#else
+		dx_guest_call(fn, arg);
+#endif
 		return;
 	}
 	if (t->foreign == 0) {
@@ -1629,6 +1673,14 @@ void dx_callback_call(void (*fn)(void *), void *arg) {
 	t->callback--;
 	t->sys_sp = saved_sp;
 	w->p = left;
+}
+
+void dx_callback_call(void (*fn)(void *), void *arg) {
+	dx_callback_enter(fn, arg, false);
+}
+
+void dx_callback_noblock(void (*fn)(void *), void *arg) {
+	dx_callback_enter(fn, arg, true);
 }
 
 /* dx_park switches to the worker; the worker releases the given mutexes
@@ -2337,9 +2389,11 @@ static void dx_lib_inits_task(void *arg) {
 static void dx_lib_start(void) {
 	dx_init(0, NULL);
 	dx_stack_sizes();
+	dx_os_lib_threads(true);
 	dx_worker **workers = dx_sched_init();
 	dx_prof_init();
 	for (int i = 0; i < dx_sched.nworkers; i++) dx_worker_start(workers[i]);
+	dx_os_lib_threads(false);
 	free(workers);
 	dx_lib_handoff(dx_lib_inits_task, NULL);
 }
@@ -3813,9 +3867,18 @@ static int dx_set_nonblock(int fd) {
 
 /* Small writes go out as they are made: a line protocol that answers
  * in two writes otherwise waits on the peer's delayed acknowledgement. */
-static void dx_nodelay(int fd) {
+/* A connection's options: no delay, and where the system raises SIGPIPE
+ * for the whole process on a write to a closed socket (Darwin), not
+ * that, which a library's host may handle its own way and a program
+ * ignores already: the write reports EPIPE. Elsewhere the signal is the
+ * writing thread's, and a library's threads block it
+ * (dx_os_lib_threads). */
+static void dx_conn_opts(int fd) {
 	int one = 1;
 	setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
+#ifdef SO_NOSIGPIPE
+	setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
+#endif
 }
 
 /* A host name is looked up by the system's resolver, which blocks for
@@ -4121,7 +4184,7 @@ int dx_rt_accept(int lfd, int *fd_out, dx_chan *stop) {
 				close(fd);
 				return e;
 			}
-			dx_nodelay(fd);
+			dx_conn_opts(fd);
 			*fd_out = fd;
 			return 0;
 		}
@@ -4172,7 +4235,7 @@ static int dx_dial_one(const struct sockaddr *sa, socklen_t len, int *fd_out, dx
 			if (getpeername(fd, (struct sockaddr *)&peer, &plen) == 0 || dx_errno() != ENOTCONN) break;
 		}
 	}
-	dx_nodelay(fd);
+	dx_conn_opts(fd);
 	*fd_out = fd;
 	return 0;
 }

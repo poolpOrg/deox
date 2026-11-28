@@ -1,0 +1,60 @@
+// A const whose value the compiler cannot compute: each error says why,
+// what to do, and the chain of calls that led there, innermost last
+// (docs/consteval.md, step 2).
+import "os"
+
+fn square(x: u32) -> u32 {
+    return x * x
+}
+
+fn overflow() -> u32 {
+    return square(70000)
+}
+
+fn spin(n: u64) -> u64 {
+    let mut i: u64 = 0
+    while i < n {
+        i += 1
+    }
+    return i
+}
+
+let mut counter: u32 = 3
+
+fn next() -> u32 {
+    return counter + 1
+}
+
+fn argc() -> size {
+    return os.args().len()
+}
+
+fn deep(n: u32) -> u32 {
+    return if n == 0 { 0 } else { deep(n - 1) + 1 }
+}
+
+fn element(i: size) -> u8 {
+    let xs = [3]u8{}
+    return xs[i]
+}
+
+const traps: u32 = overflow()  // ERROR "traps is not a constant: its evaluation traps: a multiplication overflows; a const that traps would stop the program at every start, so correct the computation" // ERROR "in square at testdata/err/consteval.dx:7:" // ERROR "in overflow at testdata/err/consteval.dx:11:"
+
+@steps(1000)
+const slow: u64 = spin(1_000_000)  // ERROR "slow is not a constant: the evaluation took more than 1000 steps; write @steps(N) before the const with a larger N" // ERROR "in spin at testdata/err/consteval.dx:"
+
+const mutable: u32 = next()  // ERROR "mutable is not a constant: it reads counter, a package-level let mut, which may change while the program runs; declare mutable with let" // ERROR "in next at testdata/err/consteval.dx:25:"
+
+const process: size = argc()  // ERROR "process is not a constant: it calls os.args, which asks the running program's system or process; declare process with let" // ERROR "in argc at testdata/err/consteval.dx:29:"
+
+const nested: u32 = deep(2000)  // ERROR "nested is not a constant: calls nest more than 1000 deep; compute less at build time, or declare nested with let"
+
+const outside: u8 = element(5)  // ERROR "outside is not a constant: its evaluation traps: an index out of bounds" // ERROR "in element at testdata/err/consteval.dx:38:"
+
+const via: u32 = traps + 1  // ERROR "via is not a constant: its evaluation traps: traps is not a constant: a multiplication overflows"
+
+const pi: f64 = 3.14159  // ERROR "pi is not a constant: a literal of type f64 is not evaluated at build time yet; declare pi with let"
+
+// A let is evaluated too, but one that cannot be is computed at
+// start-up and is no error.
+let later: u32 = next()

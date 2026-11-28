@@ -15,11 +15,14 @@ import (
 )
 
 const usageText = `usage: deox doc [-all] [-target OS/ARCH] PATH [NAME]
+       deox doc [-all] [-target OS/ARCH] -brief PATH NAME...
        deox doc [-all] [-target OS/ARCH] -html -o DIR PATH...
 
 PATH is a package directory, a .dx file, or a standard library package
 by its import path (strings, net); std is the whole standard library.
 NAME is a declaration, or Type.method; PATH.NAME is the same in one word.
+-brief prints each NAME on one line, its signature and the first
+sentence of its doc, a type with its methods below it.
 -all includes what is not exported. -target documents the files another
 platform builds (default: this machine, or $DEOX_OS/$DEOX_ARCH).
 `
@@ -33,6 +36,7 @@ func Main(args []string, stdRoot func() string, stdout, stderr io.Writer) int {
 	fl.Usage = func() { fmt.Fprint(stderr, usageText) }
 	all := fl.Bool("all", false, "")
 	asHTML := fl.Bool("html", false, "")
+	asBrief := fl.Bool("brief", false, "")
 	out := fl.String("o", "", "")
 	targetName := fl.String("target", "", "")
 	if err := fl.Parse(args); err != nil {
@@ -46,6 +50,15 @@ func Main(args []string, stdRoot func() string, stdout, stderr io.Writer) int {
 	}
 	c := &cli{opts: Options{All: *all, Target: tg}, stdRoot: stdRoot, stderr: stderr}
 	switch {
+	case *asHTML && *asBrief:
+		fl.Usage()
+		return 2
+	case *asBrief:
+		if *out != "" || len(rest) < 2 {
+			fl.Usage()
+			return 2
+		}
+		err = c.brief(rest[0], rest[1:], stdout)
 	case *asHTML:
 		if *out == "" || len(rest) == 0 {
 			fl.Usage()
@@ -250,6 +263,21 @@ func (c *cli) text(args []string, stdout io.Writer) error {
 		return fmt.Errorf("doc: package %s declares no %s", p.ImportPath, name)
 	}
 	return WriteItems(stdout, p, items)
+}
+
+func (c *cli) brief(arg string, names []string, stdout io.Writer) error {
+	targets, err := c.resolve(arg)
+	if err != nil {
+		return err
+	}
+	if len(targets) != 1 {
+		return fmt.Errorf("doc: std is every package; name one to look up %s in it", names[0])
+	}
+	p, err := c.build(targets[0], c.opts)
+	if err != nil {
+		return err
+	}
+	return WriteBrief(stdout, p, names)
 }
 
 func (c *cli) html(dir string, args []string, stdout io.Writer) error {

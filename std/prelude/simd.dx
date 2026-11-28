@@ -10,6 +10,14 @@
 ///
 ///   let a: Simd[f32, 4] = [1.0, 2.0, 3.0, 4.0]
 ///   let c = a * Simd[f32, 4].splat(0.5) + a      // [1.5, 3, 4.5, 6]
+///
+/// Three operations are typed by the checker, since their result is
+/// not the vector's type: `v.shuffle([3, 2, 1, 0])` takes the lanes
+/// named, a literal, into a Simd of as many lanes;
+/// `a.shuffle_with(b, [0, 4, 1, 5])` numbers a's lanes and then b's;
+/// `v.to_bits()` is the encodings of float lanes, a Simd of the
+/// unsigned integers of their width, and `Simd[f32, 4].from_bits(u)`
+/// the floats back.
 @builtin @shareable @copyable
 pub struct Simd[T, N: size] { }
 
@@ -73,6 +81,41 @@ pub struct Mask[T, N: size] { }
 @noalloc @noblock @builtin pub fn (a: Simd[T, N]) gt(b: Simd[T, N]) -> Mask[T, N]
 /// The lanes greater than or equal to b's.
 @noalloc @noblock @builtin pub fn (a: Simd[T, N]) ge(b: Simd[T, N]) -> Mask[T, N]
+
+/// The lanes in the other order, the last first.
+@noalloc @noblock @builtin pub fn (v: Simd[T, N]) reverse() -> Simd[T, N]
+
+/// The sum of the lanes. A float sum is added as a tree of adjacent
+/// pairs, (v0 + v1) + (v2 + v3) for four lanes, on every target; an
+/// integer one traps if the sum does not fit T.
+@noalloc @noblock @builtin pub fn (v: Simd[T, N]) reduce_sum() -> T
+/// The least lane; a NaN lane only where every lane is one.
+@noalloc @noblock @builtin pub fn (v: Simd[T, N]) reduce_min() -> T
+/// The greatest lane; a NaN lane only where every lane is one.
+@noalloc @noblock @builtin pub fn (v: Simd[T, N]) reduce_max() -> T
+
+/// Lane by lane the lesser of a and b. For floats, as math.fmin: when
+/// one lane is NaN, the other, and -0.0 is less than 0.0.
+@noalloc @noblock @builtin pub fn (a: Simd[T, N]) min(b: Simd[T, N]) -> Simd[T, N]
+/// Lane by lane the greater of a and b, as math.fmax for floats.
+@noalloc @noblock @builtin pub fn (a: Simd[T, N]) max(b: Simd[T, N]) -> Simd[T, N]
+/// Every lane without its sign, on signed and float lanes. A signed
+/// lane at its minimum traps, as its negation does.
+@noalloc @noblock @builtin pub fn (v: Simd[T, N]) abs() -> Simd[T, N]
+/// Every lane's square root, correctly rounded, on float lanes.
+@noalloc @noblock @builtin pub fn (v: Simd[T, N]) sqrt() -> Simd[T, N]
+/// Every lane rounded down, as math.floor, on float lanes.
+@noalloc @noblock @builtin pub fn (v: Simd[T, N]) floor() -> Simd[T, N]
+/// Every lane rounded up, as math.ceil, on float lanes.
+@noalloc @noblock @builtin pub fn (v: Simd[T, N]) ceil() -> Simd[T, N]
+/// Every lane rounded toward zero, as math.trunc, on float lanes.
+@noalloc @noblock @builtin pub fn (v: Simd[T, N]) trunc() -> Simd[T, N]
+/// Every lane rounded to the nearest whole number, halves away from
+/// zero, as math.round, on float lanes.
+@noalloc @noblock @builtin pub fn (v: Simd[T, N]) round() -> Simd[T, N]
+/// Lane by lane a * b + c rounded once, as math.fma, on float lanes:
+/// the fused multiply-add, which `a * b + c` never is.
+@noalloc @noblock @builtin pub fn (a: Simd[T, N]) fma(b: Simd[T, N], c: Simd[T, N]) -> Simd[T, N]
 
 /// The lanes in brackets, each as a number prints: `[1.5, 3, 4.5, 6]`.
 @builtin pub fn (a: Simd[T, N]) format() -> string

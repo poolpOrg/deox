@@ -44,7 +44,7 @@
   :safe #'booleanp)
 
 (defconst deox-keywords
-  '("fn" "let" "pub"
+  '("fn" "let" "const" "pub"
     "if" "else" "for" "while" "loop" "match" "return" "break" "continue"
     "spawn" "select" "case" "chan" "defer" "errdefer" "unsafe" "asm" "extern"
     "own" "ref" "mut" "weak" "discard" "or" "as")
