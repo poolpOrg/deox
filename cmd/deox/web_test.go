@@ -26,7 +26,6 @@ const r = await run(readFileSync(wasm), {
   stderr: (t) => process.stderr.write(t),
   files: { "/data/in.txt": "from the page\n" },
 });
-if (!r.jspi) throw new Error("no JSPI");
 process.exitCode = r.code;
 `
 
@@ -48,7 +47,6 @@ const r = await run(readFileSync(wasm), {
   files: { "/data/in.txt": "from the page\n" },
 });
 clearInterval(timer);
-if (r.jspi) throw new Error("JSPI is still there");
 if (ticks === 0) throw new Error("the page's timer never ran");
 process.exitCode = r.code;
 `
@@ -62,8 +60,8 @@ func TestWeb(t *testing.T) {
 	if _, err := exec.LookPath("wasm-opt"); err != nil {
 		t.Skip("no binaryen, for Asyncify")
 	}
-	if exec.Command("node", "-e", `process.exit(typeof WebAssembly.Suspending === "function" ? 0 : 1)`).Run() != nil {
-		t.Skip("no node with JavaScript Promise Integration")
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("no node")
 	}
 	cache, dir := t.TempDir(), t.TempDir()
 	site := func(t *testing.T, src, name string) string {
@@ -285,7 +283,7 @@ export function note(x) { console.log("note " + x); }
 	})
 	// Tasks that sleep, in a page without JSPI: the scheduler returns to
 	// the page's event loop, which resumes it, and the page's own timer
-	// ticks meanwhile. With JSPI it prints the same.
+	// ticks meanwhile. Where the page has JSPI it prints the same.
 	t.Run("nojspi", func(t *testing.T) {
 		src := filepath.Join(dir, "sleeps.dx")
 		text := `import "time"
@@ -316,5 +314,63 @@ fn main() {
 				t.Errorf("under node, %s: %v\n%s\nwant:\n%s", runner, err, got, want)
 			}
 		}
+	})
+	// A program with no tasks that sleeps and fetches (step 3): deox web
+	// links it with the scheduler, whose waits are the page's, so it
+	// runs without JSPI and the page's timer ticks meanwhile. Built for
+	// wasi/wasm32 without a page, the same program has no scheduler, and
+	// the host refuses its sleep with an error that says what to do.
+	t.Run("plain", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			fmt.Fprintf(w, "%s", r.URL.Path)
+		}))
+		defer srv.Close()
+		src := filepath.Join(dir, "plain.dx")
+		text := `import "os"
+import "time"
+import "web"
+
+fn main() {
+    time.sleep(time.milliseconds(30))
+    let args = os.args()
+    let base = args.get(1) or ""
+    match web.get(base + "/hi") {
+        Ok(r)  => print(f"{r.status} {r.body}")
+        Err(e) => print(f"{e}")
+    }
+}
+`
+		if err := os.WriteFile(src, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		s := site(t, src, "plain")
+		for _, runner := range []string{"run.mjs", "nojspi.mjs"} {
+			got, err := nodeWith(runner, s, srv.URL)
+			if err != nil || got != "200 /hi\n" {
+				t.Errorf("under node, %s: %v\n%s\nwant: 200 /hi", runner, err, got)
+			}
+		}
+		sleeps := filepath.Join(dir, "sleeps_only.dx")
+		if err := os.WriteFile(sleeps, []byte("import \"time\"\n\nfn main() {\n    time.sleep(time.milliseconds(30))\n    print(\"slept\")\n}\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		page := site(t, sleeps, "sleeps_only")
+		bare := filepath.Join(page, "bare.wasm")
+		if o, errs, code := cli(t, cache, dir, "", "build", "-target", "wasi/wasm32", "-o", bare, sleeps); code != 0 {
+			t.Fatalf("deox build: exit %d\n%s%s", code, o, errs)
+		}
+		got, err := nodeWith("nojspi.mjs", page)
+		if err != nil || got != "slept\n" {
+			t.Errorf("deox web, under node: %v\n%s", err, got)
+		}
+		cmd := exec.Command("node", "run.mjs", "bare.wasm")
+		cmd.Dir = page
+		out, err := cmd.CombinedOutput()
+		if err == nil || !strings.Contains(string(out), "build it with deox web") {
+			t.Errorf("deox build's module under node: %v\n%s\nwant the host's refusal to sleep", err, out)
+		}
+		a, _ := os.Stat(filepath.Join(page, "app.wasm"))
+		b, _ := os.Stat(bare)
+		t.Logf("a program that sleeps: %d bytes with the scheduler (deox web), %d without (deox build)", a.Size(), b.Size())
 	})
 }

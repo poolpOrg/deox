@@ -26,10 +26,11 @@
 // wakes, or that it waits on a fetch, and a timer or the fetch's
 // settling calls dx_web_resume, so the page goes on while its tasks
 // sleep and fetch, in any browser (docs/web-event-loop.md). A fetch
-// parks only the task that made it. A module without tasks sleeps by
-// suspending through JavaScript Promise Integration
-// (WebAssembly.Suspending); where JSPI is missing that sleep waits in a
-// loop. What WASI asks that a page has no notion of is ENOSYS.
+// parks only the task that made it. deox web gives a program that
+// sleeps the scheduler even when it has no tasks: a page cannot block,
+// so a module that asks the host itself to sleep (poll_oneoff) stops
+// with an error that says to build it so. What WASI asks that a page
+// has no notion of is ENOSYS.
 
 const ERR = {
   SUCCESS: 0, ACCES: 2, BADF: 8, EXIST: 20, INVAL: 28, IO: 29, ISDIR: 31, LOOP: 32,
@@ -67,7 +68,6 @@ export async function run(wasm, opts = {}) {
   const decoders = { 1: new TextDecoder(), 2: new TextDecoder() };
   const stdin = bytesOf(opts.stdin ?? "");
   let stdinPos = 0;
-  const jspi = typeof WebAssembly.Suspending === "function" && typeof WebAssembly.promising === "function";
 
   // The file system: a tree under /, preopened as descriptor 3.
   const root = dir();
@@ -181,13 +181,9 @@ export async function run(wasm, opts = {}) {
     return n;
   }
 
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  function spin(ms) {
-    const end = Date.now() + ms;
-    while (Date.now() < end) { /* no JSPI: nothing else can run */ }
-  }
-
-  async function pollOneoff(inPtr, outPtr, nsubs, neventsPtr) {
+  // A wait of no time is answered; any other would hold the page, which
+  // is the scheduler's to wait on, between two calls of the module.
+  function pollOneoff(inPtr, outPtr, nsubs, neventsPtr) {
     const v = view();
     let wait = 0n;
     for (let i = 0; i < nsubs; i++) {
@@ -197,9 +193,7 @@ export async function run(wasm, opts = {}) {
       if (v.getUint16(s + 40, true) & 1) t = t > now() ? t - now() : 0n; // an absolute time
       if (t > wait) wait = t;
     }
-    const ms = Number(wait / 1000000n);
-    if (jspi) await sleep(ms);
-    else spin(ms);
+    if (wait > 0n) throw new Error("the program sleeps, and a page cannot block: build it with deox web, which links the scheduler, whose waits are the page's");
     const w = view();
     for (let i = 0; i < nsubs; i++) {
       const s = inPtr + 48 * i, e = outPtr + 32 * i;
@@ -576,13 +570,7 @@ export async function run(wasm, opts = {}) {
       to.parent.entries.set(to.name, from.node);
       return 0;
     },
-    poll_oneoff: jspi ? new WebAssembly.Suspending(pollOneoff) : (...a) => {
-      // Without JSPI the promise cannot be waited on: pollOneoff spins,
-      // and returns a settled promise whose value is read here.
-      let r;
-      pollOneoff(...a).then((v) => { r = v; });
-      return r ?? ERR.SUCCESS;
-    },
+    poll_oneoff: pollOneoff,
   };
 
   const web = {
@@ -626,7 +614,6 @@ export async function run(wasm, opts = {}) {
   }
   const instance = await WebAssembly.instantiate(module, imports);
   memory = instance.exports.memory;
-  const enter = (f) => (jspi ? WebAssembly.promising(f) : f);
   const ex = instance.exports;
   let code = 0;
   try {
@@ -635,8 +622,7 @@ export async function run(wasm, opts = {}) {
       // to wait, or -1 to wait on a fetch alone, and ends the program
       // through proc_exit, which throws. A fetch that settles wakes it
       // early; the module hears of it only here, off its stack.
-      const resume = enter(ex.dx_web_resume);
-      for (let wait = await enter(ex.dx_web_start)(); ; wait = await resume()) {
+      for (let wait = ex.dx_web_start(); ; wait = ex.dx_web_resume()) {
         if (settled.length === 0) {
           let timer;
           await new Promise((r) => {
@@ -649,7 +635,7 @@ export async function run(wasm, opts = {}) {
         for (const [id, len] of settled.splice(0)) ex.dx_web_settle(id, len);
       }
     }
-    await enter(ex._start)();
+    ex._start();
   } catch (e) {
     if (e instanceof Exit) code = e.code;
     else if (e instanceof WebAssembly.RuntimeError) code = 134; // a panic's abort, as on a system
@@ -669,5 +655,5 @@ export async function run(wasm, opts = {}) {
     }
   };
   walk(root, "");
-  return { code, files, jspi };
+  return { code, files };
 }
