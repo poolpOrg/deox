@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sync"
 
 	"github.com/poolpOrg/deox/internal/cgen"
 	"github.com/poolpOrg/deox/internal/target"
@@ -104,10 +105,17 @@ func Build(o Options) error {
 	// memory, below the data, where the prologue's check guards it.
 	// clang would run binaryen's wasm-opt itself when it finds it, which
 	// drops the names Asyncify is told about: it is run here instead.
+	// clang runs it only for a link given -O, which this one is not, and
+	// says so with --no-wasm-opt since clang 19; clang 18 refuses the
+	// flag, and needs none.
 	link := func(host, out string) ([]byte, error) {
-		args := []string{"--target=" + t.Triple(), "--sysroot=" + root, "--no-wasm-opt", "-o", out,
+		args := []string{"--target=" + t.Triple(), "--sysroot=" + root}
+		if takesNoWasmOpt(clang) {
+			args = append(args, "--no-wasm-opt")
+		}
+		args = append(args, "-o", out,
 			filepath.Join(tmp, "prog.o"), filepath.Join(tmp, "deox_rt.o"), filepath.Join(tmp, host),
-			"-Wl,-z,stack-size=8388608", "-Wl,--stack-first", "-lwasi-emulated-getpid"}
+			"-Wl,-z,stack-size=8388608", "-Wl,--stack-first", "-lwasi-emulated-getpid")
 		return exec.Command(clang, args...).CombinedOutput()
 	}
 	plain := filepath.Join(tmp, "plain.wasm")
@@ -156,4 +164,22 @@ func asyncify(in, out, tmp string) error {
 		return fmt.Errorf("optimising failed:\n%s", o)
 	}
 	return nil
+}
+
+var (
+	noWasmOptMu sync.Mutex
+	noWasmOpt   = map[string]bool{}
+)
+
+// takesNoWasmOpt reports whether a clang knows --no-wasm-opt, asked
+// once per compiler.
+func takesNoWasmOpt(clang string) bool {
+	noWasmOptMu.Lock()
+	defer noWasmOptMu.Unlock()
+	if v, ok := noWasmOpt[clang]; ok {
+		return v
+	}
+	v := exec.Command(clang, "--no-wasm-opt", "--version").Run() == nil
+	noWasmOpt[clang] = v
+	return v
 }
