@@ -182,7 +182,10 @@ type Signature struct {
 	Variadic     bool // extern only: C's `...` after Params
 	Result       Type // nil means no value
 	ResultBorrow bool
-	From         string
+	// ResultMut marks -> borrow mut T, index_mut's result: a place in
+	// its mut receiver, which the backends return as its address.
+	ResultMut bool
+	From      string
 	// Plain marks the type of a value with no environment: a named
 	// function, or a closure without captures. Such a value is
 	// shareable and copyable; the flag never appears in written types
@@ -537,7 +540,9 @@ func (t *Signature) String() string {
 	sb.WriteString(")")
 	if t.Result != nil {
 		sb.WriteString(" -> ")
-		if t.ResultBorrow && !IsArenaView(t.Result) {
+		if t.ResultMut {
+			sb.WriteString("borrow mut ")
+		} else if t.ResultBorrow && !IsArenaView(t.Result) {
 			// borrow Node and Option[borrow Node] say so themselves.
 			sb.WriteString("borrow ")
 		}
@@ -712,7 +717,7 @@ func Identical(a, b Type) bool {
 		return ok && x.Mut == y.Mut && x.Arena == y.Arena && Identical(x.Elem, y.Elem)
 	case *Signature:
 		y, ok := b.(*Signature)
-		if !ok || len(x.Params) != len(y.Params) || x.ResultBorrow != y.ResultBorrow || x.Extern != y.Extern || x.Variadic != y.Variadic {
+		if !ok || len(x.Params) != len(y.Params) || x.ResultBorrow != y.ResultBorrow || x.ResultMut != y.ResultMut || x.Extern != y.Extern || x.Variadic != y.Variadic {
 			return false
 		}
 		for i := range x.Params {
@@ -823,7 +828,7 @@ func Subst(t Type, m map[*TypeParam]Type) Type {
 	case *Ptr:
 		return &Ptr{Mut: x.Mut, Arena: x.Arena, Elem: Subst(x.Elem, m)}
 	case *Signature:
-		s := &Signature{Extern: x.Extern, TypeParams: x.TypeParams, ResultBorrow: x.ResultBorrow, From: x.From, Variadic: x.Variadic, Plain: x.Plain}
+		s := &Signature{Extern: x.Extern, TypeParams: x.TypeParams, ResultBorrow: x.ResultBorrow, ResultMut: x.ResultMut, From: x.From, Variadic: x.Variadic, Plain: x.Plain}
 		if x.Recv != nil {
 			s.Recv = &Param{Name: x.Recv.Name, Mode: x.Recv.Mode, Type: Subst(x.Recv.Type, m)}
 		}

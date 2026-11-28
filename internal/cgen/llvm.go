@@ -1747,7 +1747,15 @@ func (l *llGen) returnStmt(s *ast.ReturnStmt) {
 		return
 	}
 	if s.Value != nil && l.fn.retT != nil && !isUnit(l.fn.retT) {
-		val := l.expr(s.Value, l.fn.retT)
+		var val llVal
+		if l.g.info.PlaceReturns[s.Value] {
+			// index_mut: the address of the place it returns.
+			l.fn.placing++
+			val = llVal{t: l.fn.retT, v: l.place(s.Value)}
+			l.fn.placing--
+		} else {
+			val = l.expr(s.Value, l.fn.retT)
+		}
 		if l.isScalar(l.fn.retT) {
 			v := l.coerce(val, l.fn.retT)
 			if !isTrivial(l.fn.retT) && !l.fn.retBorrow {
@@ -2124,6 +2132,10 @@ func (l *llGen) expr0(e ast.Expr, want types.Type) llVal {
 	case *ast.CallExpr:
 		return l.call(x, want)
 	case *ast.IndexExpr:
+		if l.g.info.IndexMuts[x] != nil {
+			t := l.typeOf(x)
+			return llVal{t: t, v: l.load(t, l.place(x)), place: true}
+		}
 		if call := l.g.info.OpCalls[x]; call != nil {
 			return l.expr(call, want) // m[i, j] on a type with its own index()
 		}
@@ -2409,6 +2421,9 @@ func (l *llGen) place(e ast.Expr) string {
 			}
 		}
 	case *ast.IndexExpr:
+		if call := l.g.info.IndexMuts[x]; call != nil {
+			return l.expr(call, nil).v // the place index_mut returns
+		}
 		if call := l.g.info.OpCalls[x]; call != nil {
 			return l.place(call) // a value in memory, as a call's is
 		}
@@ -2565,6 +2580,9 @@ func (l *llGen) exprBase(e ast.Expr) string {
 	case *ast.Ident:
 		return l.place(x)
 	case *ast.IndexExpr:
+		if l.g.info.IndexMuts[x] != nil {
+			return l.place(x)
+		}
 		if _, ok := x.Index[0].(*ast.RangeExpr); !ok && l.g.info.OpCalls[x] == nil {
 			op := checker.XlOp{Expr: x}
 			if l.fn.reading > 0 && l.g.info.XlTemps[x] && l.fn.xlScope[op] == nil {

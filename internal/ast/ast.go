@@ -136,6 +136,7 @@ type FuncDecl struct {
 	ParamsEnd    token.Pos // the parenthesis that closes the parameters
 	Result       Type      // nil: returns nothing, cannot fail
 	ResultBorrow bool      // `-> borrow T`: the result is a borrow (SPEC §2.9)
+	ResultMut    bool      // `-> borrow mut T`: a mutable borrow, of index_mut's receiver
 	From         string    // parameter the returned borrow derives from
 	Where        []*Constraint
 	Body         *Block

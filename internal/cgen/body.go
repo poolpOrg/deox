@@ -940,7 +940,12 @@ func (g *Gen) genReturn(e ast.Expr) {
 		g.genExprStmt(e)
 		return
 	}
-	val := g.coerce(g.genExpr(e, true), g.typeOf(e), g.fn.retType)
+	var val string
+	if g.info.PlaceReturns[e] {
+		val = "&" + g.genPlace(e) // index_mut: the place's address
+	} else {
+		val = g.coerce(g.genExpr(e, true), g.typeOf(e), g.fn.retType)
+	}
 	tmp := g.tmp("r")
 	g.w("%s %s = %s;", g.cType(g.fn.retType), tmp, val)
 	g.dropTemps(!g.fn.keepTemps)
@@ -1788,6 +1793,9 @@ func (g *Gen) isPlace(e ast.Expr) bool {
 		}
 		return sel != nil && sel.Kind == checker.SelField && sel.Bits == nil && !sel.Raw && sel.Derefs == 0 && g.isPlace(x.X)
 	case *ast.IndexExpr:
+		if g.info.IndexMuts[x] != nil {
+			return true // m[i, j] changed: where index_mut points
+		}
 		if g.info.OpCalls[x] != nil {
 			return false // m[i, j] that is a call of index(): a value
 		}
@@ -1868,6 +1876,9 @@ func (g *Gen) genPlace(e ast.Expr) string {
 		}
 		return fmt.Sprintf("%s.%s", base, selFieldC(x, sel.Field))
 	case *ast.IndexExpr:
+		if call := g.info.IndexMuts[x]; call != nil {
+			return "(*" + g.genExpr(call, false) + ")" // the place index_mut returns
+		}
 		if op := (checker.XlOp{Expr: x}); g.fn.reading > 0 && g.info.XlTemps[x] && g.fn.xlScope[op] == nil {
 			// An element read where it lies, of a collection that
 			// counts a borrow while the index is evaluated: located
@@ -3296,6 +3307,9 @@ func (g *Gen) fieldOfTemp(x *ast.SelectorExpr, sel *checker.Selection) string {
 }
 
 func (g *Gen) genIndex(x *ast.IndexExpr, consume bool) string {
+	if g.info.IndexMuts[x] != nil {
+		return g.genPlace(x) // m[i, j] whose element is changed
+	}
 	if call := g.info.OpCalls[x]; call != nil {
 		return g.genExpr(call, consume) // m[i, j] on a type with its own index()
 	}

@@ -1079,6 +1079,7 @@ func (c *Checker) unary(e *ast.UnaryExpr, want types.Type) *operand {
 		if x.borrowed && !x.viaRef && x.v != nil && !ownedRoot(x.v) {
 			c.errorf(e.At, "cannot borrow %s mutably through a shared borrow", x.v.Name())
 		}
+		c.changeIndex(e.X, "borrowed mutably")
 		if x.v != nil || x.srcs != nil {
 			c.checkMutableOp(x, "borrow mutably", e.At)
 		}
@@ -2297,14 +2298,17 @@ func (c *Checker) indexMethod(t types.Type) (fn *types.Func, sig *types.Signatur
 // a let of it borrows from m. It is read only: an element assigned
 // needs index_mut. It returns false for a type the language indexes.
 func (c *Checker) userIndex(e *ast.IndexExpr, x *operand, before moveState, want types.Type) (*operand, bool) {
-	if _, ok := x.typ.(*types.Named); !ok || c.builtinIndexed(x.typ) {
+	t := x.typ
+	if r, isRef := t.(*types.Ref); isRef {
+		t = r.Elem // h[i, j] through a handle: the object's index
+	}
+	if _, ok := t.(*types.Named); !ok || c.builtinIndexed(t) {
 		return nil, false
 	}
-	fn, sig, ok := c.indexMethod(x.typ)
+	fn, sig, ok := c.indexMethod(t)
 	if fn == nil {
 		return nil, false // cannot index, said by index
 	}
-	t := x.typ
 	written := exprString(e.X) + "[" + strings.Join(exprStrings(e.Index), ", ") + "]"
 	if !ok {
 		c.errorf(e.At, "%s has a method index, declared at %s, that %s cannot call: the method behind m[i, j] is fn (m: %s) index(i: I, j: J) -> borrow E, its receiver and indices borrowed, its result a borrow of m; call this one by name", t, fn.Pos(), written, t)
@@ -2324,17 +2328,164 @@ func (c *Checker) userIndex(e *ast.IndexExpr, x *operand, before moveState, want
 		c.errorf(e.At, "%s: %s's index takes %d %s, %s, not %d", written, t, len(sig.Params), what, indexParams(sig), len(e.Index))
 		return c.invalidOp(e.At), true
 	}
-	if c.targetIndex == e {
-		c.errorf(e.At, "%s has index but no index_mut, so %s is read and not assigned; declare fn (m: mut %s) index_mut%s -> borrow mut %s", t, written, t, indexParams(sig), sig.Result)
-		return c.invalidOp(e.At), true
-	}
 	c.restore(before)
 	call := &ast.CallExpr{At: e.At, Fun: &ast.SelectorExpr{At: e.At, X: e.X, Sel: "index"}, End: e.At}
 	for _, ix := range e.Index {
 		call.Args = append(call.Args, &ast.Arg{At: ix.Pos(), Value: ix})
 	}
 	c.info.OpCalls[e] = call
-	return c.expr(call, want), true
+	op := c.expr(call, want)
+	if r, isRef := x.typ.(*types.Ref); isRef && r.Mut && op.mode == value {
+		// An element of the object behind a ref mut handle is a place
+		// to change, as a field through the handle is.
+		op.place, op.mutable, op.viaRef = true, true, true
+	}
+	return op, true
+}
+
+// changeIndex is told that the place e is about to be changed: what
+// says how, for the message. Where e is reached through m[i, j] on a
+// user type, by fields and built-in indexing, that index changes an
+// element and is the call of index_mut instead of index: it is
+// recorded in IndexMuts, the call typed as the address it returns, and
+// its arguments are the ones the index call was checked with, so
+// nothing is evaluated or moved twice. It reports false, having said
+// why, when the type has no index_mut.
+func (c *Checker) changeIndex(e ast.Expr, what string) bool {
+	for {
+		switch x := e.(type) {
+		case *ast.ParenExpr:
+			e = x.X
+			continue
+		case *ast.SelectorExpr:
+			sel := c.info.Selections[x]
+			if sel == nil || sel.Kind != SelField || sel.Raw {
+				return true
+			}
+			e = x.X
+			continue
+		case *ast.IndexExpr:
+			if call := c.info.OpCalls[x]; call != nil {
+				return c.useIndexMut(x, call, what)
+			}
+			if len(x.Index) != 1 {
+				return true
+			}
+			if _, isRange := x.Index[0].(*ast.RangeExpr); isRange {
+				return true
+			}
+			e = x.X
+			continue
+		}
+		return true
+	}
+}
+
+// useIndexMut makes x, m[i, j] read by the call index of a user type,
+// the call m.index_mut(i, j) because its element is changed.
+func (c *Checker) useIndexMut(x *ast.IndexExpr, read *ast.CallExpr, what string) bool {
+	if c.info.IndexMuts[x] != nil {
+		return true
+	}
+	ci := c.info.Calls[read]
+	rt := c.info.Types[x.X]
+	if ci == nil || ci.Fn == nil || rt == nil {
+		return true
+	}
+	written := exprString(x.X) + "[" + strings.Join(exprStrings(x.Index), ", ") + "]"
+	m := c.lookupMethod(rt, "index_mut")
+	if m == nil || m.fn == nil || m.sig == nil || !m.sig.ResultMut {
+		t := types.Type(rt)
+		if r, ok := t.(*types.Ref); ok {
+			t = r.Elem
+		}
+		is := ci.Sig
+		c.errorf(x.At, "%s has index but no index_mut, so %s is read and not %s; declare fn (m: mut %s) index_mut%s -> borrow mut %s", t, written, what, t, indexParams(is), is.Result)
+		return false
+	}
+	if r, ok := rt.(*types.Ref); ok && !r.Mut {
+		c.errorf(x.At, "cannot change %s through ref %s: index_mut takes its receiver by mut and the object is immutable; use ref mut for a mutable object", written, r.Elem)
+		return false
+	}
+	sig := *m.sig
+	sig.Result = &types.Ptr{Elem: m.sig.Result, Mut: true}
+	sig.ResultBorrow, sig.ResultMut, sig.From = false, false, ""
+	call := &ast.CallExpr{At: x.At, Fun: &ast.SelectorExpr{At: x.At, X: x.X, Sel: "index_mut"}, End: x.At}
+	for _, ix := range x.Index {
+		call.Args = append(call.Args, &ast.Arg{At: ix.Pos(), Value: ix})
+	}
+	mci := *ci
+	mci.Fn, mci.Sig = m.fn, &sig
+	c.info.Calls[call] = &mci
+	c.info.Types[call] = sig.Result
+	c.info.IndexMuts[x] = call
+	return true
+}
+
+// placeReturn checks what an index_mut returns: a place reached from
+// its mut receiver by fields and built-in indexing, or through another
+// type's index_mut, which the backends return as its address. The
+// borrow ends with the statement that indexes, so nothing else (a
+// local, a temporary, another parameter) can be what it points to.
+func (c *Checker) placeReturn(e ast.Expr, op *operand) {
+	recv := ""
+	if c.fn.fn != nil && c.fn.fn.Decl != nil && c.fn.fn.Decl.Receiver != nil {
+		recv = c.fn.fn.Decl.Receiver.Name
+	}
+	if !c.changeIndex(e, "returned") {
+		return
+	}
+	bad := func() {
+		c.errorf(e.Pos(), "index_mut returns a place in its receiver, a field or an element reached from %s, and not a local, a temporary or another parameter: the place is changed where m[i, j] is written, after index_mut has returned", recv)
+	}
+	for x := e; ; {
+		switch y := x.(type) {
+		case *ast.ParenExpr:
+			x = y.X
+			continue
+		case *ast.SelectorExpr:
+			sel := c.info.Selections[y]
+			if sel == nil || sel.Kind != SelField || sel.Raw || sel.Derefs > 0 {
+				bad()
+				return
+			}
+			x = y.X
+			continue
+		case *ast.IndexExpr:
+			if c.info.OpCalls[y] != nil && c.info.IndexMuts[y] == nil {
+				bad()
+				return
+			}
+			if len(y.Index) == 1 {
+				if _, isRange := y.Index[0].(*ast.RangeExpr); isRange {
+					bad()
+					return
+				}
+			}
+			if b, ok := types.Underlying(c.info.Types[y.X]).(*types.Basic); ok && (b.Kind == types.String || b.Kind == types.Bytes) {
+				bad()
+				return
+			}
+			x = y.X
+			continue
+		case *ast.Ident:
+			v, ok := c.info.Uses[y].(*types.Var)
+			if !ok || !v.IsParam || y.Name != recv || recv == "" {
+				bad()
+				return
+			}
+		default:
+			bad()
+			return
+		}
+		break
+	}
+	if !op.place || !op.mutable {
+		bad()
+		return
+	}
+	c.checkMutableOp(op, "return a mutable borrow of", e.Pos())
+	c.info.PlaceReturns[e] = true
 }
 
 // indexParams writes the indices an index method takes, for messages:
@@ -3854,6 +4005,10 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 		return &operand{mode: novalue, typ: types.Unit, pos: e.At, isUnit: true}
 	}
 	res := &operand{mode: value, typ: sig.Result, pos: e.At}
+	if sig.ResultMut {
+		c.errorf(e.At, "index_mut is called by m[i, j] where an element is changed, and its result is a place for that statement alone; write the index, m[i] = x, rather than the call")
+		return c.invalidOp(e.At)
+	}
 	if sig.ResultBorrow {
 		res.borrowed = true
 		src := c.borrowSource(callee, sig, ops)
@@ -4338,6 +4493,9 @@ func (c *Checker) checkReceiver(callee *operand, recv *types.Param) {
 		if x.borrowed && !x.viaRef && !ownedRoot(x.v) {
 			c.errorf(x.pos, "cannot call %s through a shared borrow; the method takes its receiver by mut", mname)
 		}
+		if x.expr != nil {
+			c.changeIndex(x.expr, "changed by "+mname)
+		}
 		if x.v != nil || x.srcs != nil {
 			c.checkMutableOp(x, "call "+mname+" on", x.pos)
 		}
@@ -4618,6 +4776,9 @@ func (c *Checker) mutSubject(e ast.Expr, subj *operand, st types.Type, form stri
 		} else {
 			c.errorf(pos, "%s needs a place to change: a mutable variable, a field or an element of one; to take apart a value that is computed here, match it without mut and own what it binds", form)
 		}
+		return true
+	}
+	if subj.expr != nil && !c.changeIndex(subj.expr, "changed in place") {
 		return true
 	}
 	if !c.checkMutableOp(subj, "change", pos) {
