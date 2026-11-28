@@ -598,8 +598,8 @@ fn make_dist_sym() -> [512]u8 {
     return t
 }
 
-let len_sym: [259]u8 = make_len_sym()
-let dist_sym: [512]u8 = make_dist_sym()
+const len_sym: [259]u8 = make_len_sym()
+const dist_sym: [512]u8 = make_dist_sym()
 
 fn dist_code(distance: size) -> size {
     let v = distance - 1

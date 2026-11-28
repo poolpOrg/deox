@@ -202,7 +202,7 @@ func TestPrograms(t *testing.T) {
 		{
 			// Each line twice: computed by the compiler, then at run time.
 			file:    "evalsame.dx",
-			wantOut: "2 -3 -1 1 4 255 127 -1 -16 52 -128 15 \n2 -3 -1 1 4 255 127 -1 -16 52 -128 15 \n461924429 16 55\n461924429 16 55\n0 75 -4200 3 \n0 75 -4200 3 \n1,-1 11,-2 21,-3 \n1,-1 11,-2 21,-3 \ntrue true true true \ntrue true true true \n907060870 907060870 755167117 755167117\n9 9\n",
+			wantOut: "2 -3 -1 1 4 255 127 -1 -16 52 -128 15 \n2 -3 -1 1 4 255 127 -1 -16 52 -128 15 \n461924429 16 55\n461924429 16 55\n0 75 -4200 3 \n0 75 -4200 3 \n1,-1 11,-2 21,-3 \n1,-1 11,-2 21,-3 \ntrue true true true \ntrue true true true \n907060870 907060870 755167117 755167117\n9 9\nhalt other 128 128\n",
 		},
 		{
 			// What the compiler cannot compute runs at start-up, and
@@ -337,6 +337,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: rescaleWant,
 		},
 		{
+			file:    "unitparams.dx",
+			wantOut: "3 1 3\n5 9 3 1.41421\n3 1.41421 0 3 3\n",
+		},
+		{
 			file:      "rescale.dx",
 			args:      []string{"overflow"},
 			wantExit:  -1,
@@ -349,6 +353,10 @@ func TestPrograms(t *testing.T) {
 		{
 			file:    "half.dx",
 			wantOut: halfWant,
+		},
+		{
+			file:    "floatbits.dx",
+			wantOut: "13835058055282163712 4607182418800017408 3217031168 0\n-2 -1.5\n-123.25\n9223372036854775808 3217031168 1\n",
 		},
 		{
 			file:    "operators.dx",
@@ -1102,7 +1110,13 @@ func TestPrograms(t *testing.T) {
 		},
 		{
 			file:    "numericparam.dx",
-			wantOut: "21 2 43\n0 0 0 0\n3 3\n6 15\n45\n",
+			wantOut: "21 2 43\n0 0 0 0\n3 3\n6 15\n45\n<-3><-3><0.25><4.5><300K>\n",
+		},
+		{
+			file:      "tensorshape.dx",
+			wantOut:   "[2, 2] 7.5\n[[  3   3]\n [7.5 7.5]]\n",
+			wantExit:  -1,
+			wantPanic: "tensor shapes [2, 3] and [3] differ, and + wants one shape; to add a row to every row, write x.add_rows(b) or x + b.expand([2, 3])",
 		},
 		{
 			file:    "unrollnest.dx",
@@ -1487,8 +1501,10 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/units.dx", must: true},
 		{file: "../checker/testdata/ok/rescale.dx", must: true},
 		{file: "../checker/testdata/ok/rescale.dx", args: []string{"overflow"}, must: true},
+		{file: "../checker/testdata/ok/unitparams.dx", must: true},
 		{file: "../checker/testdata/ok/simd.dx", must: true},
 		{file: "../checker/testdata/ok/half.dx", must: true},
+		{file: "../checker/testdata/ok/floatbits.dx", must: true},
 		{file: "../checker/testdata/ok/evalorder2.dx", must: true},
 		{file: "../checker/testdata/ok/mathsame.dx", must: true},
 		{file: "../checker/testdata/ok/evalsame.dx", must: true},

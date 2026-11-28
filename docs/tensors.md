@@ -1,8 +1,8 @@
 # Tensors, autodiff and inference: a design sketch
 
-Status: a sketch, not a decision. Step 1 of "How it would be built"
-is done, and its *Done* paragraph says what was built and how it is
-tested; the rest is not. It is
+Status: a sketch, not a decision. Steps 1 and 2 of "How it would be
+built" are done, and their *Done* paragraphs say what was built and
+how it is tested; the rest is not. It is
 written to find out what deoxlang needs to give a machine-learning
 programmer a first answer: an n-dimensional array that runs at the
 speed of its instructions, gradients of a program over such arrays,
@@ -115,7 +115,7 @@ let x = tensor.from[f32]([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3])
 let w = tensor.full[f32]([3, 2], 0.5)
 let y = x.matmul(w)                     // [2, 2]
 let z = (y + y) * 0.5 - y               // element by element, all zeros
-print(f"{y.shape()} {y.at([1, 0])}")    // [2, 2] 7.5
+print(f"{y.shape_text()} {y.at([1, 0])}")   // [2, 2] 7.5
 ```
 
 - **The element type is in the type.** `Tensor[T: numeric]`: `f32`,
@@ -365,6 +365,32 @@ Each step stands alone, with its own test:
    once over `T`, `to[U]()` and formatting. SPEC §8.2 lists the
    package. Test: std/tensor/tensor_test.dx against values computed by
    hand, and every panic above by its message.
+
+   *Done.* std/tensor is the package, with every name above. What
+   building it settled: `t.data_mut()` is not offered, since only
+   `index_mut` returns a mutable borrow (SPEC §2.9), and
+   `t.into_list()` and `tensor.from_list(xs, shape)` move the buffer
+   out and back instead, which is how a kernel changes a tensor it
+   owns; the reductions along an axis are named `sum_along`,
+   `max_along`, `mean_along` and `argmax_along`, beside `sum()` and the
+   others over every element, since a method has one result type;
+   `transpose` reverses the axes, as NumPy's does; `expand` matches
+   from the last axis and repeats an axis of size 1; `matmul` takes a
+   matrix or a vector on the right; `exp`, `log`, `tanh`, `sqrt` and
+   `softmax` compute in `f64` and round to `T`, until step 4; and
+   `t.shape_text()` is the shape as text, since a slice does not
+   format. A type parameter bounded by `numeric` is now `formattable`
+   too (`formattable` in internal/checker/expr.go and
+   internal/types/reflect.go), so `format()` and the messages need no
+   second bound. The `matmul` hint names `a.matmul(b.transpose())` or
+   `a.transpose().matmul(b)` only when that product would multiply.
+   Tested by std/tensor/tensor_test.dx, values computed by hand for
+   every operation, and the message of each panic, read from the
+   function that makes it; by ok/tensorshape.dx under `TestPrograms`,
+   a program that dies on `x + b` with that message; and by
+   ok/numericparam.dx, which now formats a `T` over `int`, `f32`, a
+   named `f64` and a named `f64` with its own `format()`, under both
+   backends. SPEC §8.2 lists the package, §3.1 says the rule.
 3. **`match type T`.** On a type parameter of the function or its
    receiver, in the checker (exhaustiveness against the bound, `_`
    required when the bound is not a union of the arms) and in the C

@@ -870,10 +870,12 @@ the opposite of C++'s, and what makes generic code mean what it says.</p>
 shareable across tasks are nameable as bounds. A channel of <code>T</code> requires <code>T</code>
 shareable; a function that duplicates its argument requires it copyable.
 Inferred for concrete types, checked for generic ones, declared nowhere.
-<code>numeric</code> implies the three and <code>formattable</code>, since every type that
-meets it is a built-in number or a named one over a number, and a
-<code>numeric</code> parameter is the one type parameter with a default value (§11.2): <code>T()</code> is its
-zero, so <code>let mut acc = T()</code> starts a sum over any number type.</p>
+<code>numeric</code> implies the three, since every type that meets it is a
+built-in number or a named one over a number, and a <code>numeric</code> parameter
+is the one type parameter with a default value (§11.2): <code>T()</code> is its
+zero, so <code>let mut acc = T()</code> starts a sum over any number type. It is
+<code>formattable</code> too, and an f-string formats it as it formats the
+number type, through that type's own <code>format()</code> when it has one.</p>
 <p><strong>A bound can ask about fields.</strong> <code>fields[B]</code> is satisfied by a struct
 each of whose fields, those the bound's package can name, satisfies
 <code>B</code>, and <code>for f in fields[T]</code> walks them: checked once, with the field's
@@ -1225,8 +1227,27 @@ The number is not converted, <code>T</code> and <code>x</code> are one numeric t
 constant <code>x</code> takes <code>T</code>'s. On an integer the ratio is an integer and the
 multiplication traps on overflow (§4.3); a ratio below one, the way
 from cents back to euros, is refused, since it would drop a remainder.
-Unit parameters and <code>std/units/si</code> are the sketch's later steps and
-are refused until built.</p>
+A <strong>unit parameter</strong>, <code>fn mean[U: unit](xs: []f64[U]) -&gt; f64[U]</code>, is
+a compile-time parameter bounded by <code>unit</code>. In the body <code>U</code> is a unit
+of its own, so the body is checked once: <code>sum + x</code> of two <code>f64[U]</code> is
+accepted and <code>x + 1.0 * m</code> is refused, whatever <code>U</code> is. A call infers
+<code>U</code> by matching, not solving: an argument whose type is <code>f64[U**k]</code>
+times known units, against an <code>f64</code> with a unit, binds <code>U</code> to what is
+left once the known units are divided out, each exponent divided by
+<code>k</code>; an exponent that is not a multiple of <code>k</code> is refused, naming the
+unit whose exponent it is. A result wanted, <code>let z: f64[kg] =
+zero()</code>, binds <code>U</code> too. A constant with no unit binds nothing, and a
+<code>U</code> that only such constants were passed for is no unit, so
+<code>math.sqrt(2.0)</code> is the root of an <code>f64</code>. A <code>U</code> that nothing binds is
+refused with the edit, <code>zero[m]()</code>, and is written in brackets as a
+unit expression of names, <code>*</code>, <code>/</code> and <code>1</code>: <code>mean[m / s](vs)</code>.
+Units are erased, so a function generic only in units has one
+instance, compiled as a function not generic; one generic in types as
+well has an instance for each binding of its type parameters alone.
+<code>math.sqrt</code> is <code>fn sqrt[U: unit](x: f64[U**2]) -&gt; f64[U]</code>: the root
+of an <code>f64[m**2]</code> is an <code>f64[m]</code>, and of an <code>f64[m**3]</code> is refused.
+Types generic in units and <code>std/units/si</code> are the sketch's later steps
+and are refused until built.</p>
 <h3 id="34-default-arguments-and-variadic-parameters"><a href="#34-default-arguments-and-variadic-parameters">3.4 Default arguments and variadic parameters</a></h3>
 <p>Two conveniences at the call, both resolved by the compiler from the
 declaration and neither part of a function's type.</p>
@@ -2277,7 +2298,22 @@ function, a package-level <code>mut</code>, a value that is not itself a
 constant, a float, a string, an operator on a secret), a trap, or more than ten million steps
 of evaluation leaves the value to its initialiser, which computes it
 at start-up, and traps there if it traps: the compiler changes when
-the value is computed, never what it is.</li>
+the value is computed, never what it is.
+A <code>const</code> (SYNTAX.md §3) is a <code>let</code> whose value the compiler must
+compute: the same type rules, the same uses, a pattern constant
+among them, and its value is read-only static data. What would leave
+a <code>let</code> to start-up is an error for a <code>const</code>, at its initialiser,
+that says what stopped the evaluation and what to do about it, with
+the chain of calls that led there, innermost last: a spent budget, a
+trap (an overflow, an index out of bounds), something only the
+running program can do (a builtin that reaches the system or the
+process, a foreign function, a package-level <code>let mut</code>), or what the
+evaluator does not compute yet (floats, strings, most builtins). Its
+budget is a hundred million steps, which <code>@steps(n)</code> before it
+replaces (SYNTAX.md §16), so that what a package means depends on its
+sources and on no flag; a <code>let</code> it reads is evaluated on a <code>let</code>'s
+budget. The language server does not evaluate a <code>const</code>; <code>deox
+check</code> and every build do.</li>
 <li><strong>Package-level values</strong> own their data and cannot be moved; copy them.
 Every task can reach one, so its type is held to what may cross a task
 boundary. A package-level <code>let</code> must be shareable (§6.3), as what a
@@ -2349,9 +2385,9 @@ the standard library, resolved from the toolchain installation. <code>io</code>,
 manifest.</p>
 <p>The library is laid out as Go's is: <code>crypto/</code> (every hash, cipher, key
 and protocol, those Go keeps in golang.org/x/crypto included),
-<code>encoding/</code> (<code>base64</code>, <code>hex</code>, <code>binary</code>, <code>csv</code>, <code>json</code>, <code>pem</code>), <code>compress/</code>,
+<code>encoding/</code> (<code>base64</code>, <code>hex</code>, <code>binary</code>, <code>csv</code>, <code>json</code>, <code>pem</code>, <code>protobuf</code>), <code>compress/</code>,
 <code>archive/tar</code> and <code>archive/zip</code>, <code>hash/</code>, <code>math/</code> (<code>bigint</code>, <code>complex</code>, <code>decimal</code>,
-<code>random</code>, <code>rational</code>), <code>time/business</code>, <code>literal</code> (the shapes a type takes a literal in, §4.2),
+<code>random</code>, <code>rational</code>), <code>tensor</code>, <code>time/business</code>, <code>literal</code> (the shapes a type takes a literal in, §4.2),
 <code>net/</code> (<code>http</code>, <code>https</code>, <code>http2</code>, <code>quic</code>, <code>url</code>, <code>websocket</code>, <code>wss</code>),
 <code>os/</code> (<code>process</code>, <code>pty</code>, <code>term</code>), <code>path/winpath</code> and <code>database/</code>, the
 rest at the top. A package is named by the last element of its path, so
@@ -2587,7 +2623,24 @@ io.Reader and written to an io.Writer, strict by default with every
 error naming its line and column, the bytes of a quoted field kept as
 they are so that every record written reads back as itself, and
 records as structs through <code>fields[T]</code>, a column by its csv tag or its
-field's name); <code>flate</code> (DEFLATE in the language itself: inflate with an output
+field's name); <code>protobuf</code> (protocol buffers: a wire Writer and Reader a
+field at a time, and a struct as a message through <code>fields[T]</code>, each
+field numbered by its proto tag, <code>@tag("proto", "3,zigzag")</code>, with
+<code>zigzag</code>, <code>fixed</code> and <code>unpacked</code> saying what the type does not; a
+nested message, a proto enum (a named <code>i32</code>) and the element of an
+<code>Option</code>, a <code>List</code> or a <code>Map</code> are types that say so through the
+<code>Message</code> and <code>Enum</code> interfaces. Encoding writes fields in number
+order whatever the declaration's, leaves out proto3's zero values but
+writes an <code>Option</code> that is <code>Some</code>, packs lists of numbers and writes a
+map's entries by key, so one value has one encoding, the one protoc
+writes; decoding keeps the last of a scalar seen twice, merges a
+message seen twice, takes a list packed and unpacked, skips unknown
+fields and those of the wrong wire type, checks every length before
+taking it, refuses a string that is not UTF-8 and nesting past
+max_depth, and <code>decode_limited</code> a message past a size. A tag that is
+wrong (no number, one out of range or taken twice, a mode the type
+cannot have) panics, naming the field, the first time its struct is
+encoded or decoded; docs/grpc.md is the design); <code>flate</code> (DEFLATE in the language itself: inflate with an output
 limit, 1 GiB by default, and every malformed stream an error value;
 deflate at levels 0 to 9 with hash chains over a 32 KiB window and a
 Huffman code per block; an Inflater and a Deflater fed in pieces, the
@@ -2693,6 +2746,23 @@ written. Its tests compare checksums with Python's <code>decimal</code> module
 on operands both sides draw (<code>scripts/decimal_vectors.py</code>); a Go test
 asks a running <code>python3</code> at random and runs the cases of the General
 Decimal Arithmetic test suite that apply to a fixed scale.
+<code>tensor</code> is the dense n-dimensional array, <code>Tensor[T: numeric]</code>, the
+type every numerical library passes (docs/tensors.md): the element type
+is in the type and the shape is a value, the elements are contiguous
+and row-major in a <code>List[T]</code>, and a tensor is a value that moves, with
+no views (<code>transpose</code>, <code>slice</code> and <code>expand</code> copy, <code>reshape</code> moves the
+buffer, <code>row(i)</code> and <code>data()</code> borrow it, <code>into_list</code> and <code>from_list</code>
+move it out and back). <code>+</code>, <code>-</code>, <code>*</code> and <code>/</code> are element by element and
+want one shape, <code>t * k</code>, <code>k * t</code> and <code>t / k</code> scale by a <code>T</code>, and
+<code>matmul</code> is the product of a matrix by a matrix or a vector; shapes are
+never broadcast, and a mismatch panics with both shapes and the call
+likely meant, <code>x.add_rows(b)</code> or <code>b.expand(...)</code>. The rest is what
+every array library has: <code>at</code> and <code>set</code> with an index per axis,
+<code>concat</code>, <code>stack</code>, the in-place <code>add_from</code>, <code>sub_from</code>, <code>mul_from</code> and
+<code>scale_by</code>, <code>sum</code>, <code>max</code>, <code>mean</code> and <code>argmax</code> over all elements and
+<code>_along</code> an axis, <code>map</code>, <code>exp</code>, <code>log</code>, <code>tanh</code>, <code>sqrt</code> and <code>softmax</code>
+computed in <code>f64</code>, <code>relu</code>, <code>to[U]()</code>, and formatting as NumPy prints.
+Its kernels are scalar, written once over <code>T</code>.
 <code>sql</code> is a small interface to SQL databases, the same over every
 driver, in the spirit of Go's <code>database/sql</code> without a pool: a <code>Conn</code>
 with <code>exec</code>, <code>query</code>, <code>query_row</code> and <code>prepare</code>, their <code>_named</code> forms
@@ -3168,7 +3238,9 @@ Asyncify; it builds a <code>.wasm</code> module whose tests <code>deox test -tar
 wasi/wasm32</code> runs under wasmtime. In a page (<code>deox web</code>), the page's
 event loop is the scheduler's idle, and a fetch (<code>std/web</code>) parks only
 the task that makes it: the others run, and the page goes on, until
-the response is in (docs/web-event-loop.md). Sockets, processes and terminals are
+the response is in. A program that sleeps or fetches has the scheduler
+there even when it has no tasks, and needs nothing of the browser
+beyond WebAssembly (docs/web-event-loop.md). Sockets, processes and terminals are
 not there. <code>none</code> is no system at all: a freestanding
 build for a kernel or firmware, which <code>deox check -target none/amd64</code>
 checks a program for (docs/freestanding.md). There <code>spawn</code>, making a
@@ -3354,8 +3426,21 @@ as written or as the preprocessor expands it, is a number or a string,
 under parentheses or a cast, or a constant expression of numbers and
 the macros bound, as a <code>pub let</code>: an untyped constant, or a <code>u64</code> when
 the number is past <code>int</code>, as <code>SDL_MAX_UINT64</code> is.
-A struct that cannot be laid out here, with a bit-field or an
-anonymous struct member, becomes opaque. One that is packed, under
+A run of bit-fields is written as <code>@bits</code> structs (§3.5), one for each
+unit: the widest integer, no wider than the struct's alignment, that
+lies at a multiple of its own size inside the bytes the run has, and
+holds the bit-fields clang places in it, the bits no field takes
+written as <code>_</code>. The struct holds each unit as a field at the unit's
+offset, named <code>bits0</code>, <code>bits1</code> and so on, of a type named after the
+struct and the field (<code>demo_flags_bits0</code>), and so a bit-field <code>a</code> is
+<code>f.bits0.a</code>. clang applies the target's rules, so bind copies where it
+places each bit and keeps no rules of its own; a probe then asks clang
+whether a struct of those units is laid out as the C struct is, and
+one whose units are less aligned than it carries <code>@align(n)</code>. A bit-field of <code>char</code> or of an enum,
+whose signedness is the compiler's, a signed one of one bit, one that
+no unit can hold, or one in a packed struct, makes the struct opaque.
+A struct that cannot be laid out here otherwise, with an anonymous
+struct member, becomes opaque. One that is packed, under
 <code>#pragma pack</code> or given an alignment is bound as a <code>@c @packed</code> struct
 when clang places every field at the next byte and each field may lie
 at any address, as a plain <code>@c</code> struct when its layout is the natural
@@ -3509,7 +3594,12 @@ lists, maps and the other collections through their C instances,
 ranges, slices, enums and <code>match</code> with nested patterns, <code>if let</code>
 and <code>while let</code> as statements and as values, Option and Result with
 <code>or</code> and <code>?</code> (lifting and boxing the error), f-strings, the numeric
-conversions, globals, closures and their captures, <code>spawn</code>,
+conversions, the 16-bit floats (an <code>i16</code> in IR, each operation
+widened to <code>float</code> and rounded back: through the IR's <code>half</code> on
+arm64, in integer instructions for <code>bf16</code>, through the runtime's
+conversions for <code>f16</code> elsewhere, and from an <code>f64</code> or an integer
+rounded once in the runtime, the same bits as the C unit's),
+globals, closures and their captures, <code>spawn</code>,
 channels, <code>select</code>, <code>defer</code> and <code>errdefer</code>, <code>with</code>, <code>for</code> over
 slices, lists, channels and
 iterators, labelled jumps, interfaces and dynamic dispatch, <code>ref</code>,
@@ -3556,7 +3646,15 @@ the cache and runs the program, whose exit status is its own. It
 runs the cached executable where it lies, which the cache writes only
 by renaming a whole file into place, so that a program that did not
 change is one file from run to run (on macOS the system assesses
-each new executable before its first run, docs/startup.md).
+each new executable before its first run, docs/startup.md). A file
+run on its own whose packages, its own aside, are all the standard
+library's, and that embeds nothing, is recorded under a key of its
+path and bytes, the <code>deox</code> executable's hash, the target, the mode,
+the backend and the environment a build reads (<code>$CC</code>,
+<code>$DEOX_CFLAGS</code>, <code>$DEOX_CLANG</code>, <code>$DEOX_SYSROOT</code>, <code>$DEOX_TCC</code>,
+<code>$DEOX_OPENSSL_DIR</code>, <code>$PATH</code>, and <code>$DEOX_STD</code> with its tree's
+content); a later run with that key execs the cached executable
+without parsing anything.
 <code>deox repl</code> reads a session one input at a time (docs/repl.md):
 declarations join the session's package, statements are the body of
 its <code>fn main() -&gt; Result[(), Error]</code>, and an input whose <code>let</code> names
@@ -3588,8 +3686,8 @@ units' order once all are done, and when several units fail, the
 first of them is the one reported, its C kept at
 <code>deox-last-build.c</code> in the temporary directory, so that a build
 says the same whatever order its compilers finish in.
-<code>deox clean</code> removes the cached objects, executables, debug sources
-and unpacked standard library, and with <code>-modcache</code> the fetched
+<code>deox clean</code> removes the cached objects, executables, script keys,
+debug sources and unpacked standard library, and with <code>-modcache</code> the fetched
 dependencies. <code>deox fmt -l</code> (or <code>-check</code>) lists the files that are
 not in the canonical style and <code>-d</code> prints the change as a unified
 diff, both exiting 1 when there is one; <code>deox fmt -</code> formats
@@ -4201,7 +4299,8 @@ it first, as a branch of an <code>if</code> or every arm of a <code>match</code>
 it where some path has not is an error, at the read, that names the
 path. A variable that is moved from is unassigned again until it is
 assigned, under the same rule (§2.1).</p>
-<p>A package-level <code>let</code> or <code>let mut</code> has a value written or is an <code>@embed</code>;
+<p>A package-level <code>let</code> or <code>let mut</code> has a value written or is an <code>@embed</code>,
+and a <code>const</code> has a value written;
 the order in which those values are computed is §11.17.</p>
 <p>Implementation status: in, but the error for a read of a variable never
 assigned is the one for a moved variable, "x was moved at line N",

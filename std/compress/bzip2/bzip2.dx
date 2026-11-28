@@ -78,7 +78,7 @@ fn crc_table() -> [256]u32 {
     return t
 }
 
-let crc_of: [256]u32 = crc_table()
+const crc_of: [256]u32 = crc_table()
 
 // Bits read from a string, highest bit of each byte first.
 struct Bits {

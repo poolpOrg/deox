@@ -268,10 +268,9 @@ Each step stands alone, with its own test:
    functions. `format` writes the parts as an f-string does, the
    imaginary one's sign standing for the `+`, so `1-0i` keeps a
    negative zero and a NaN is `nan`, as Python's `str(complex)` but
-   with both parts always written and without the parentheses. One
-   checker change: a type parameter bounded by `numeric` is
-   formattable, since every type the bound admits is (SPEC §3.1),
-   tested by `TestNumericFormats` in internal/checker. The negation
+   with both parts always written and without the parentheses. It
+   needs no compiler change: that a type parameter bounded by
+   `numeric` is formattable (SPEC §3.1) came with std/tensor. The negation
    of a `Complex` over an unsigned type traps unless it is zero, as
    unary `-` on the part does. Tested by
    std/math/complex/complex_test.dx: commutativity, associativity,

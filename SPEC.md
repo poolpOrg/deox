@@ -949,10 +949,12 @@ the opposite of C++'s, and what makes generic code mean what it says.
 shareable across tasks are nameable as bounds. A channel of `T` requires `T`
 shareable; a function that duplicates its argument requires it copyable.
 Inferred for concrete types, checked for generic ones, declared nowhere.
-`numeric` implies the three and `formattable`, since every type that
-meets it is a built-in number or a named one over a number, and a
-`numeric` parameter is the one type parameter with a default value (§11.2): `T()` is its
-zero, so `let mut acc = T()` starts a sum over any number type.
+`numeric` implies the three, since every type that meets it is a
+built-in number or a named one over a number, and a `numeric` parameter
+is the one type parameter with a default value (§11.2): `T()` is its
+zero, so `let mut acc = T()` starts a sum over any number type. It is
+`formattable` too, and an f-string formats it as it formats the
+number type, through that type's own `format()` when it has one.
 
 **A bound can ask about fields.** `fields[B]` is satisfied by a struct
 each of whose fields, those the bound's package can name, satisfies
@@ -1324,8 +1326,27 @@ The number is not converted, `T` and `x` are one numeric type, and a
 constant `x` takes `T`'s. On an integer the ratio is an integer and the
 multiplication traps on overflow (§4.3); a ratio below one, the way
 from cents back to euros, is refused, since it would drop a remainder.
-Unit parameters and `std/units/si` are the sketch's later steps and
-are refused until built.
+A **unit parameter**, `fn mean[U: unit](xs: []f64[U]) -> f64[U]`, is
+a compile-time parameter bounded by `unit`. In the body `U` is a unit
+of its own, so the body is checked once: `sum + x` of two `f64[U]` is
+accepted and `x + 1.0 * m` is refused, whatever `U` is. A call infers
+`U` by matching, not solving: an argument whose type is `f64[U**k]`
+times known units, against an `f64` with a unit, binds `U` to what is
+left once the known units are divided out, each exponent divided by
+`k`; an exponent that is not a multiple of `k` is refused, naming the
+unit whose exponent it is. A result wanted, `let z: f64[kg] =
+zero()`, binds `U` too. A constant with no unit binds nothing, and a
+`U` that only such constants were passed for is no unit, so
+`math.sqrt(2.0)` is the root of an `f64`. A `U` that nothing binds is
+refused with the edit, `zero[m]()`, and is written in brackets as a
+unit expression of names, `*`, `/` and `1`: `mean[m / s](vs)`.
+Units are erased, so a function generic only in units has one
+instance, compiled as a function not generic; one generic in types as
+well has an instance for each binding of its type parameters alone.
+`math.sqrt` is `fn sqrt[U: unit](x: f64[U**2]) -> f64[U]`: the root
+of an `f64[m**2]` is an `f64[m]`, and of an `f64[m**3]` is refused.
+Types generic in units and `std/units/si` are the sketch's later steps
+and are refused until built.
 
 ### 3.4 Default arguments and variadic parameters
 
@@ -2469,6 +2490,21 @@ visibility, and import.
   of evaluation leaves the value to its initialiser, which computes it
   at start-up, and traps there if it traps: the compiler changes when
   the value is computed, never what it is.
+  A `const` (SYNTAX.md §3) is a `let` whose value the compiler must
+  compute: the same type rules, the same uses, a pattern constant
+  among them, and its value is read-only static data. What would leave
+  a `let` to start-up is an error for a `const`, at its initialiser,
+  that says what stopped the evaluation and what to do about it, with
+  the chain of calls that led there, innermost last: a spent budget, a
+  trap (an overflow, an index out of bounds), something only the
+  running program can do (a builtin that reaches the system or the
+  process, a foreign function, a package-level `let mut`), or what the
+  evaluator does not compute yet (floats, strings, most builtins). Its
+  budget is a hundred million steps, which `@steps(n)` before it
+  replaces (SYNTAX.md §16), so that what a package means depends on its
+  sources and on no flag; a `let` it reads is evaluated on a `let`'s
+  budget. The language server does not evaluate a `const`; `deox
+  check` and every build do.
 - **Package-level values** own their data and cannot be moved; copy them.
   Every task can reach one, so its type is held to what may cross a task
   boundary. A package-level `let` must be shareable (§6.3), as what a
@@ -2551,9 +2587,9 @@ manifest.
 
 The library is laid out as Go's is: `crypto/` (every hash, cipher, key
 and protocol, those Go keeps in golang.org/x/crypto included),
-`encoding/` (`base64`, `hex`, `binary`, `csv`, `json`, `pem`), `compress/`,
+`encoding/` (`base64`, `hex`, `binary`, `csv`, `json`, `pem`, `protobuf`), `compress/`,
 `archive/tar` and `archive/zip`, `hash/`, `math/` (`bigint`, `complex`, `decimal`,
-`random`, `rational`), `time/business`, `literal` (the shapes a type takes a literal in, §4.2),
+`random`, `rational`), `tensor`, `time/business`, `literal` (the shapes a type takes a literal in, §4.2),
 `net/` (`http`, `https`, `http2`, `quic`, `url`, `websocket`, `wss`),
 `os/` (`process`, `pty`, `term`), `path/winpath` and `database/`, the
 rest at the top. A package is named by the last element of its path, so
@@ -2790,7 +2826,24 @@ io.Reader and written to an io.Writer, strict by default with every
 error naming its line and column, the bytes of a quoted field kept as
 they are so that every record written reads back as itself, and
 records as structs through `fields[T]`, a column by its csv tag or its
-field's name); `flate` (DEFLATE in the language itself: inflate with an output
+field's name); `protobuf` (protocol buffers: a wire Writer and Reader a
+field at a time, and a struct as a message through `fields[T]`, each
+field numbered by its proto tag, `@tag("proto", "3,zigzag")`, with
+`zigzag`, `fixed` and `unpacked` saying what the type does not; a
+nested message, a proto enum (a named `i32`) and the element of an
+`Option`, a `List` or a `Map` are types that say so through the
+`Message` and `Enum` interfaces. Encoding writes fields in number
+order whatever the declaration's, leaves out proto3's zero values but
+writes an `Option` that is `Some`, packs lists of numbers and writes a
+map's entries by key, so one value has one encoding, the one protoc
+writes; decoding keeps the last of a scalar seen twice, merges a
+message seen twice, takes a list packed and unpacked, skips unknown
+fields and those of the wrong wire type, checks every length before
+taking it, refuses a string that is not UTF-8 and nesting past
+max_depth, and `decode_limited` a message past a size. A tag that is
+wrong (no number, one out of range or taken twice, a mode the type
+cannot have) panics, naming the field, the first time its struct is
+encoded or decoded; docs/grpc.md is the design); `flate` (DEFLATE in the language itself: inflate with an output
 limit, 1 GiB by default, and every malformed stream an error value;
 deflate at levels 0 to 9 with hash chains over a 32 KiB window and a
 Huffman code per block; an Inflater and a Deflater fed in pieces, the
@@ -2896,6 +2949,23 @@ written. Its tests compare checksums with Python's `decimal` module
 on operands both sides draw (`scripts/decimal_vectors.py`); a Go test
 asks a running `python3` at random and runs the cases of the General
 Decimal Arithmetic test suite that apply to a fixed scale.
+`tensor` is the dense n-dimensional array, `Tensor[T: numeric]`, the
+type every numerical library passes (docs/tensors.md): the element type
+is in the type and the shape is a value, the elements are contiguous
+and row-major in a `List[T]`, and a tensor is a value that moves, with
+no views (`transpose`, `slice` and `expand` copy, `reshape` moves the
+buffer, `row(i)` and `data()` borrow it, `into_list` and `from_list`
+move it out and back). `+`, `-`, `*` and `/` are element by element and
+want one shape, `t * k`, `k * t` and `t / k` scale by a `T`, and
+`matmul` is the product of a matrix by a matrix or a vector; shapes are
+never broadcast, and a mismatch panics with both shapes and the call
+likely meant, `x.add_rows(b)` or `b.expand(...)`. The rest is what
+every array library has: `at` and `set` with an index per axis,
+`concat`, `stack`, the in-place `add_from`, `sub_from`, `mul_from` and
+`scale_by`, `sum`, `max`, `mean` and `argmax` over all elements and
+`_along` an axis, `map`, `exp`, `log`, `tanh`, `sqrt` and `softmax`
+computed in `f64`, `relu`, `to[U]()`, and formatting as NumPy prints.
+Its kernels are scalar, written once over `T`.
 `sql` is a small interface to SQL databases, the same over every
 driver, in the spirit of Go's `database/sql` without a pool: a `Conn`
 with `exec`, `query`, `query_row` and `prepare`, their `_named` forms
@@ -3395,7 +3465,9 @@ Asyncify; it builds a `.wasm` module whose tests `deox test -target
 wasi/wasm32` runs under wasmtime. In a page (`deox web`), the page's
 event loop is the scheduler's idle, and a fetch (`std/web`) parks only
 the task that makes it: the others run, and the page goes on, until
-the response is in (docs/web-event-loop.md). Sockets, processes and terminals are
+the response is in. A program that sleeps or fetches has the scheduler
+there even when it has no tasks, and needs nothing of the browser
+beyond WebAssembly (docs/web-event-loop.md). Sockets, processes and terminals are
 not there. `none` is no system at all: a freestanding
 build for a kernel or firmware, which `deox check -target none/amd64`
 checks a program for (docs/freestanding.md). There `spawn`, making a
@@ -3597,8 +3669,21 @@ as written or as the preprocessor expands it, is a number or a string,
 under parentheses or a cast, or a constant expression of numbers and
 the macros bound, as a `pub let`: an untyped constant, or a `u64` when
 the number is past `int`, as `SDL_MAX_UINT64` is.
-A struct that cannot be laid out here, with a bit-field or an
-anonymous struct member, becomes opaque. One that is packed, under
+A run of bit-fields is written as `@bits` structs (§3.5), one for each
+unit: the widest integer, no wider than the struct's alignment, that
+lies at a multiple of its own size inside the bytes the run has, and
+holds the bit-fields clang places in it, the bits no field takes
+written as `_`. The struct holds each unit as a field at the unit's
+offset, named `bits0`, `bits1` and so on, of a type named after the
+struct and the field (`demo_flags_bits0`), and so a bit-field `a` is
+`f.bits0.a`. clang applies the target's rules, so bind copies where it
+places each bit and keeps no rules of its own; a probe then asks clang
+whether a struct of those units is laid out as the C struct is, and
+one whose units are less aligned than it carries `@align(n)`. A bit-field of `char` or of an enum,
+whose signedness is the compiler's, a signed one of one bit, one that
+no unit can hold, or one in a packed struct, makes the struct opaque.
+A struct that cannot be laid out here otherwise, with an anonymous
+struct member, becomes opaque. One that is packed, under
 `#pragma pack` or given an alignment is bound as a `@c @packed` struct
 when clang places every field at the next byte and each field may lie
 at any address, as a plain `@c` struct when its layout is the natural
@@ -3758,7 +3843,12 @@ phones are docs/mobile.md's later steps.
   ranges, slices, enums and `match` with nested patterns, `if let`
   and `while let` as statements and as values, Option and Result with
   `or` and `?` (lifting and boxing the error), f-strings, the numeric
-  conversions, globals, closures and their captures, `spawn`,
+  conversions, the 16-bit floats (an `i16` in IR, each operation
+  widened to `float` and rounded back: through the IR's `half` on
+  arm64, in integer instructions for `bf16`, through the runtime's
+  conversions for `f16` elsewhere, and from an `f64` or an integer
+  rounded once in the runtime, the same bits as the C unit's),
+  globals, closures and their captures, `spawn`,
   channels, `select`, `defer` and `errdefer`, `with`, `for` over
   slices, lists, channels and
   iterators, labelled jumps, interfaces and dynamic dispatch, `ref`,
@@ -3805,7 +3895,15 @@ phones are docs/mobile.md's later steps.
   runs the cached executable where it lies, which the cache writes only
   by renaming a whole file into place, so that a program that did not
   change is one file from run to run (on macOS the system assesses
-  each new executable before its first run, docs/startup.md).
+  each new executable before its first run, docs/startup.md). A file
+  run on its own whose packages, its own aside, are all the standard
+  library's, and that embeds nothing, is recorded under a key of its
+  path and bytes, the `deox` executable's hash, the target, the mode,
+  the backend and the environment a build reads (`$CC`,
+  `$DEOX_CFLAGS`, `$DEOX_CLANG`, `$DEOX_SYSROOT`, `$DEOX_TCC`,
+  `$DEOX_OPENSSL_DIR`, `$PATH`, and `$DEOX_STD` with its tree's
+  content); a later run with that key execs the cached executable
+  without parsing anything.
   `deox repl` reads a session one input at a time (docs/repl.md):
   declarations join the session's package, statements are the body of
   its `fn main() -> Result[(), Error]`, and an input whose `let` names
@@ -3837,8 +3935,8 @@ phones are docs/mobile.md's later steps.
   first of them is the one reported, its C kept at
   `deox-last-build.c` in the temporary directory, so that a build
   says the same whatever order its compilers finish in.
-  `deox clean` removes the cached objects, executables, debug sources
-  and unpacked standard library, and with `-modcache` the fetched
+  `deox clean` removes the cached objects, executables, script keys,
+  debug sources and unpacked standard library, and with `-modcache` the fetched
   dependencies. `deox fmt -l` (or `-check`) lists the files that are
   not in the canonical style and `-d` prints the change as a unified
   diff, both exiting 1 when there is one; `deox fmt -` formats
@@ -4452,7 +4550,8 @@ it where some path has not is an error, at the read, that names the
 path. A variable that is moved from is unassigned again until it is
 assigned, under the same rule (§2.1).
 
-A package-level `let` or `let mut` has a value written or is an `@embed`;
+A package-level `let` or `let mut` has a value written or is an `@embed`,
+and a `const` has a value written;
 the order in which those values are computed is §11.17.
 
 Implementation status: in, but the error for a read of a variable never

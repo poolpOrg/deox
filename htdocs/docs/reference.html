@@ -171,7 +171,9 @@ fields <code>x: f64</code>. No arrow means the function returns nothing.</li>
 <li><strong>Generics in square brackets</strong>: <code>List[int]</code>, <code>Map[string, int]</code>,
 <code>fn f[T: ordered](xs: []T)</code>. Never <code>&lt;T&gt;</code>.</li>
 <li>**<code>let</code> is immutable, <code>let mut</code> changes.** There is no <code>var</code> and no
-<code>:=</code>. Package-level <code>let</code> and <code>let mut</code> exist.</li>
+<code>:=</code>. Package-level <code>let</code> and <code>let mut</code> exist, and <code>const</code>, a <code>let</code>
+the compiler computes when the program is built, or refuses saying
+why (docs/consteval.md).</li>
 <li><strong>Methods</strong> are written Go's way, outside the type:
 <code>fn (p: Point) norm2() -&gt; f64</code>, with the receiver's mode, <code>mut</code> to
 change it or <code>own</code> to consume it. <code>fn Point.origin()</code> is a function
@@ -241,7 +243,8 @@ match with <code>_</code>), <code>@embed("file")</code> (a <code>let</code> hold
 <code>@tag("json", "id")</code> (on a field, for reflective code), <code>@c</code>,
 <code>@packed</code>, <code>@align(n)</code>, <code>@size(n)</code>, <code>@offset(n)</code>, <code>@bits(u64)</code> (C and
 bit layouts), <code>@section("name")</code>, <code>@export("name")</code>, <code>@arena</code>,
-<code>@noblock</code>, <code>@noalloc</code>, <code>@nopanic</code>, <code>@realtime</code> (checked effects), and
+<code>@noblock</code>, <code>@noalloc</code>, <code>@nopanic</code>, <code>@realtime</code> (checked effects),
+<code>@steps(n)</code> (a <code>const</code>'s budget of evaluation), and
 <code>@build(os == "linux")</code> at the top of a file. SYNTAX §16.</p>
 <h2 id="2-types-and-ownership"><a href="#2-types-and-ownership">2. Types and ownership</a></h2>
 <pre class="code">int uint            64 bits, the ordinary integers
@@ -714,7 +717,7 @@ fn (m: Mutex[T]) lock(f: fn(mut T))  // Runs f with exclusive access to the valu
 fn (m: Mutex[T]) get[U](f: fn(mut T) -&gt; U) -&gt; U  // Like lock, returning what f returns.</pre>
 <p>&lt;!-- std math: sqrt pow abs floor ceil round fmin fmax imin imax clamp --&gt;</p>
 <pre class="code">package math
-fn sqrt(x: f64) -&gt; f64  // The square root of x; NaN for a negative x.
+fn sqrt[U: unit](x: f64[U**2]) -&gt; f64[U]  // The square root of x; NaN for a negative x.
 fn pow(x: f64, y: f64) -&gt; f64  // x raised to the power y.
 fn abs(x: f64) -&gt; f64  // x without its sign.
 fn floor(x: f64) -&gt; f64  // The largest whole number not above x: floor(-2.7) is -3.
