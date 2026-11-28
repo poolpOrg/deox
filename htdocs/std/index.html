@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Standard library · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../playground.html">Playground</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<main>
+<h1>Standard library</h1>
+<table>
+<tr><td><a href="archive.html">archive</a></td><td>What the archive and compression packages share: telling a format from the first bytes of a file, and the rules under which a name from an archive may become a path on disk.</td></tr>
+<tr><td><a href="archive.tar.html">archive/tar</a></td><td>tar archives, read and written as streams: a Reader over any io.Reader yields each member&#39;s Header and then its bytes, a Writer over any io.Writer takes them, and extract and create move a whole tree between an archive and a directory.</td></tr>
+<tr><td><a href="archive.zip.html">archive/zip</a></td><td>zip archives: read from a file or from a string that holds one, written as a stream through any io.Writer, and extracted under the same rules as tar.</td></tr>
+<tr><td><a href="arena.html">arena</a></td><td>Values made together and released together, with no count and no collector between them (docs/arenas.md).</td></tr>
+<tr><td><a href="atomic.html">atomic</a></td><td>Atomic operations on an integer through a raw pointer, with C11&#39;s memory orders: what lock-free structures, a kernel&#39;s per-CPU data and memory shared with another process are built of.</td></tr>
+<tr><td><a href="bytes.html">bytes</a></td><td>Slices of bytes: to and from strings, comparison and search.</td></tr>
+<tr><td><a href="compress.bzip2.html">compress/bzip2</a></td><td>Decompression of bzip2 files: whole strings, and a Reader over an io.Reader that decodes a block at a time.</td></tr>
+<tr><td><a href="compress.flate.html">compress/flate</a></td><td>DEFLATE (RFC 1951): the compressed format inside gzip, zlib, zip and PNG.</td></tr>
+<tr><td><a href="compress.gzip.html">compress/gzip</a></td><td>The gzip file format (RFC 1952): a header, a DEFLATE stream, and the CRC-32 and length of the original.</td></tr>
+<tr><td><a href="compress.lz4.html">compress/lz4</a></td><td>LZ4: the block format, which is the bare compressed data, and the frame format around it, which is what the lz4 command writes.</td></tr>
+<tr><td><a href="compress.xz.html">compress/xz</a></td><td>Decompression of .xz files and of the older .lzma files: whole strings, and a Reader over an io.Reader that decodes a piece at a time.</td></tr>
+<tr><td><a href="compress.zlib.html">compress/zlib</a></td><td>The zlib format (RFC 1950): two bytes of header, a DEFLATE stream, and the Adler-32 of the original.</td></tr>
+<tr><td><a href="compress.zstd.html">compress/zstd</a></td><td>Zstandard (RFC 8878): compress and decompress on whole strings, a Reader and a Writer that do the same over an io.Reader and an io.Writer a piece at a time, and dictionaries for decompression.</td></tr>
+<tr><td><a href="context.html">context</a></td><td>Cancellation and deadlines for a tree of tasks.</td></tr>
+<tr><td><a href="crypto.aead.html">crypto/aead</a></td><td>The common shape of authenticated encryption with associated data: the errors every AEAD in the library reports, and a value that holds one algorithm, so that a program can pick one at run time.</td></tr>
+<tr><td><a href="crypto.aes.html">crypto/aes</a></td><td>AES (FIPS 197) with keys of 128, 192 and 256 bits, in constant time, and the two unauthenticated modes that existing formats still ask for: CTR and CBC.</td></tr>
+<tr><td><a href="crypto.aesgcm.html">crypto/aesgcm</a></td><td>AES-GCM (NIST SP 800-38D): authenticated encryption with associated data under an AES key of 128, 192 or 256 bits and a 96-bit nonce.</td></tr>
+<tr><td><a href="crypto.argon2.html">crypto/argon2</a></td><td>Argon2 (RFC 9106), version 1.3: the memory-hard function for hashing passwords and deriving keys from them, in its three kinds: Argon2id, Argon2i and Argon2d.</td></tr>
+<tr><td><a href="crypto.bcrypt.html">crypto/bcrypt</a></td><td>bcrypt: the password hash of OpenBSD, in its <code>$2b$</code> form, for the user tables that already hold it.</td></tr>
+<tr><td><a href="crypto.blake2.html">crypto/blake2</a></td><td>BLAKE2 (RFC 7693): the hashes BLAKE2b, with a digest of up to 64 bytes, and BLAKE2s, of up to 32, each with a keyed mode, a salt and a personalisation.</td></tr>
+<tr><td><a href="crypto.blake3.html">crypto/blake3</a></td><td>BLAKE3: a cryptographic hash with a 32-byte digest by default, an output of any length, a keyed mode and a key derivation mode.</td></tr>
+<tr><td><a href="crypto.chacha20.html">crypto/chacha20</a></td><td>ChaCha20 (RFC 8439): a stream cipher under a 256-bit key and a 96-bit nonce, and HChaCha20 with the 192-bit nonce of XChaCha20.</td></tr>
+<tr><td><a href="crypto.chacha20poly1305.html">crypto/chacha20poly1305</a></td><td>ChaCha20-Poly1305 (RFC 8439) and XChaCha20-Poly1305: authenticated encryption with associated data under a 256-bit key.</td></tr>
+<tr><td><a href="crypto.curve25519.html">crypto/curve25519</a></td><td>The arithmetic of curve25519: the field of integers modulo 2^255 - 19, the Montgomery ladder of RFC 7748, the points of the twisted Edwards curve of RFC 8032, and the scalars modulo the order of its base point.</td></tr>
+<tr><td><a href="crypto.ecdh.html">crypto/ecdh</a></td><td>Elliptic-curve Diffie-Hellman on the NIST curves P-256, P-384 and P-521, through the system&#39;s libcrypto: two parties each make a key, exchange public keys and compute the same secret.</td></tr>
+<tr><td><a href="crypto.ecdsa.html">crypto/ecdsa</a></td><td>ECDSA signatures on the NIST curves P-256, P-384 and P-521, through the system&#39;s libcrypto.</td></tr>
+<tr><td><a href="crypto.ed25519.html">crypto/ed25519</a></td><td>Ed25519 (RFC 8032): signatures on curve25519.</td></tr>
+<tr><td><a href="crypto.hkdf.html">crypto/hkdf</a></td><td>HKDF (RFC 5869): keys derived from a secret that is already strong, over any hash.</td></tr>
+<tr><td><a href="crypto.hmac.html">crypto/hmac</a></td><td>HMAC (RFC 2104, FIPS 198-1): a message authentication code from any hash and a secret key.</td></tr>
+<tr><td><a href="crypto.md5.html">crypto/md5</a></td><td>MD5 (RFC 1321), for the formats and protocols that still carry it: a one-shot sum and a streaming Hasher that is also an io.Writer.</td></tr>
+<tr><td><a href="crypto.password.html">crypto/password</a></td><td>Storing and checking the passwords of users: the one package an application should call for it.</td></tr>
+<tr><td><a href="crypto.pbkdf2.html">crypto/pbkdf2</a></td><td>PBKDF2 (RFC 8018, PKCS #5): a key derived from a password by running HMAC many times, over any hash.</td></tr>
+<tr><td><a href="crypto.pkey.html">crypto/pkey</a></td><td>The key handle of the system&#39;s libcrypto (OpenSSL&#39;s EVP_PKEY) and the operations on it, as <code>rsa</code>, <code>ecdsa</code>, <code>ecdh</code> and <code>x509</code> share them: the binding those packages are written over.</td></tr>
+<tr><td><a href="crypto.poly1305.html">crypto/poly1305</a></td><td>Poly1305 (RFC 8439 §2.5): a message authentication code with a 16-byte tag under a 32-byte key that is used for one message only.</td></tr>
+<tr><td><a href="crypto.rand.html">crypto/rand</a></td><td>Cryptographic randomness: bytes and numbers from the operating system&#39;s generator, for keys, nonces, salts, tokens and anything else an attacker must not guess.</td></tr>
+<tr><td><a href="crypto.rsa.html">crypto/rsa</a></td><td>RSA signatures and encryption, through the system&#39;s libcrypto: PSS and PKCS #1 v1.5 signatures, OAEP encryption (RFC 8017).</td></tr>
+<tr><td><a href="crypto.scrypt.html">crypto/scrypt</a></td><td>scrypt (RFC 7914): a memory-hard function for deriving a key from a password.</td></tr>
+<tr><td><a href="crypto.sha1.html">crypto/sha1</a></td><td>SHA-1 (FIPS 180-4), for the protocols that still need it: a one-shot sum and a streaming Hasher that is also an io.Writer.</td></tr>
+<tr><td><a href="crypto.sha256.html">crypto/sha256</a></td><td>SHA-256 and SHA-224 (FIPS 180-4): a one-shot sum and a streaming Hasher that is also an io.Writer, so a Reader can be copied into it.</td></tr>
+<tr><td><a href="crypto.sha3.html">crypto/sha3</a></td><td>SHA-3 (FIPS 202): the four fixed-length hashes SHA3-224, SHA3-256, SHA3-384 and SHA3-512, the two extendable-output functions SHAKE128 and SHAKE256, and from SP 800-185 their customisable form cSHAKE and the MAC built on it, KMAC.</td></tr>
+<tr><td><a href="crypto.sha512.html">crypto/sha512</a></td><td>SHA-512 and the three hashes cut from it, SHA-384, SHA-512/256 and SHA-512/224 (FIPS 180-4): a one-shot sum and a streaming Hasher that is also an io.Writer.</td></tr>
+<tr><td><a href="crypto.subtle.html">crypto/subtle</a></td><td>Operations on secrets that take the same time whatever the secrets are: comparison, selection and xor of byte strings; and the erasing of a secret from memory.</td></tr>
+<tr><td><a href="crypto.tls.html">crypto/tls</a></td><td>TLS over a net.Conn, as a binding to the system&#39;s OpenSSL: the protocol is the library&#39;s, this package is the ownership, the scheduling and the errors around it.</td></tr>
+<tr><td><a href="crypto.x25519.html">crypto/x25519</a></td><td>X25519 (RFC 7748): Diffie-Hellman key agreement on curve25519.</td></tr>
+<tr><td><a href="crypto.x509.html">crypto/x509</a></td><td>X.509 certificates, through the system&#39;s libcrypto: reading one, verifying a chain, and making certificates and signing requests, enough for a private certificate authority.</td></tr>
+<tr><td><a href="database.postgres.html">database/postgres</a></td><td>PostgreSQL, as a driver for <code>sql</code>: the server&#39;s wire protocol, version 3, written here over <code>net</code> and <code>tls</code>.</td></tr>
+<tr><td><a href="database.sql.html">database/sql</a></td><td>A small interface to SQL databases, the same over every driver: queries with parameters, rows with typed columns, prepared statements, transactions that cannot be left open, errors as values.</td></tr>
+<tr><td><a href="database.sqlite.html">database/sqlite</a></td><td>SQLite, as a driver for <code>sql</code>: a binding to the system&#39;s libsqlite3 through the FFI.</td></tr>
+<tr><td><a href="encoding.base64.html">encoding/base64</a></td><td>Base64 text for bytes, the standard alphabet with padding (RFC 4648).</td></tr>
+<tr><td><a href="encoding.binary.html">encoding/binary</a></td><td>Fixed-width integers as bytes, little- and big-endian: appended to a strbuf, read from a string at an offset, read from and written to a slice of bytes.</td></tr>
+<tr><td><a href="encoding.hex.html">encoding/hex</a></td><td>Hexadecimal text for bytes.</td></tr>
+<tr><td><a href="encoding.json.html">encoding/json</a></td><td>JSON: a Value tree, a parser that accepts exactly RFC 8259, and an encoder that writes object keys in sorted order so output is stable.</td></tr>
+<tr><td><a href="encoding.pem.html">encoding/pem</a></td><td>PEM, the textual encoding of keys and certificates (RFC 7468): bytes in base64 between a <code>-----BEGIN label-----</code> and an <code>-----END label-----</code> line.</td></tr>
+<tr><td><a href="ffi.html">ffi</a></td><td>C&#39;s own types under C&#39;s names, and C strings, for declarations of <code>extern &#34;c&#34;</code> functions (SPEC §4.1, §9).</td></tr>
+<tr><td><a href="flag.html">flag</a></td><td>Command-line flags: declare them with a default and a help line, parse the arguments, read them by type, and print a usage text.</td></tr>
+<tr><td><a href="hash.html">hash</a></td><td>Hashing: FNV-1a over bytes, the runtime&#39;s own hash of any value a Map can key on, and the checksums of the compression formats, CRC-32, CRC-64 and Adler-32.</td></tr>
+<tr><td><a href="hash.xxhash.html">hash/xxhash</a></td><td>xxHash: the fast 32-bit and 64-bit checksums of LZ4 and Zstandard frames.</td></tr>
+<tr><td><a href="io.html">io</a></td><td>Reader and Writer, the two interfaces bytes move through, the error of the operating system&#39;s I/O calls, and buffering over either.</td></tr>
+<tr><td><a href="log.html">log</a></td><td>Logging: lines with a level, a time and a prefix, to stderr through the package&#39;s functions or to any io.Writer through a Logger.</td></tr>
+<tr><td><a href="math.html">math</a></td><td>Mathematics: the floating-point functions of the C library on f64, which follow IEEE 754 and answer NaN or an infinity instead of failing, a few integer helpers, and bit counts.</td></tr>
+<tr><td><a href="math.bigint.html">math/bigint</a></td><td>Integers of any size: Int, a sign and as many limbs of 64 bits as the value needs.</td></tr>
+<tr><td><a href="math.decimal.html">math/decimal</a></td><td>Exact decimal arithmetic, for money and measurements: numbers that are what their digits say, where a float is only near.</td></tr>
+<tr><td><a href="math.random.html">math/random</a></td><td>Pseudo-random numbers: a seeded generator (xoshiro256**) that is deterministic from its seed, and entropy from the operating system to seed it when reproducibility is not wanted.</td></tr>
+<tr><td><a href="net.html">net</a></td><td>TCP and UDP sockets.</td></tr>
+<tr><td><a href="net.http.html">net/http</a></td><td>HTTP/1.1 over net: a client that follows redirects and reads Content-Length, chunked and close-delimited bodies, and a server that keeps connections alive and hands each request to a Handler.</td></tr>
+<tr><td><a href="net.http2.html">net/http2</a></td><td>HTTP/2 (RFC 9113) with HPACK (RFC 7541): the same requests, responses and handlers as <code>http</code>, many at a time over one connection.</td></tr>
+<tr><td><a href="net.https.html">net/https</a></td><td>HTTP over TLS: the client and the server of <code>http</code> with <code>tls</code> underneath, in a package of their own so that a program that speaks plain HTTP imports <code>http</code> and links no TLS library.</td></tr>
+<tr><td><a href="net.url.html">net/url</a></td><td>URLs: parsing into parts, assembling, percent-encoding and query strings, after RFC 3986.</td></tr>
+<tr><td><a href="net.websocket.html">net/websocket</a></td><td>WebSocket (RFC 6455): messages in both directions over one connection that starts as an HTTP request.</td></tr>
+<tr><td><a href="net.wss.html">net/wss</a></td><td>WebSocket over TLS: a client for wss:// URLs, which is <code>websocket</code> with <code>tls</code> underneath, in a package of its own so that a program that serves WebSocket or dials ws:// imports <code>websocket</code> and links no TLS library.</td></tr>
+<tr><td><a href="os.html">os</a></td><td>The operating system: files and directories, the arguments and the environment, the standard streams, signals, and ending the process.</td></tr>
+<tr><td><a href="os.process.html">os/process</a></td><td>Child processes: run one to completion with its output captured, or spawn one and talk to it through its standard streams.</td></tr>
+<tr><td><a href="os.pty.html">os/pty</a></td><td>Pseudo-terminals: a pair of ends, a master a program holds and a slave that is a terminal to whatever runs on it.</td></tr>
+<tr><td><a href="os.term.html">os/term</a></td><td>The terminal a program runs in: whether there is one, its size, raw mode, a password read without echo, and the few escape sequences that colour text and move the cursor.</td></tr>
+<tr><td><a href="path.html">path</a></td><td>Slash-separated paths, as strings; nothing here touches the file system.</td></tr>
+<tr><td><a href="path.winpath.html">path/winpath</a></td><td>Windows paths, as strings; nothing here touches the file system, so it works the same on every system and a program on Linux can take a Windows path apart.</td></tr>
+<tr><td><a href="prelude.html">prelude</a></td><td>The prelude is imported into every package without a name.</td></tr>
+<tr><td><a href="regex.html">regex</a></td><td>Regular expressions: a pattern is parsed into a tree, compiled to a small instruction set, and run by a Pike VM, so every thread of the non-deterministic machine advances in lock step over the input and the time is linear in the text times the pattern, with leftmost-first matching and capture groups as in Perl (SPEC §8).</td></tr>
+<tr><td><a href="runtime.html">runtime</a></td><td>A window on the runtime: its memory management, for tests and for programs that want reference cycles collected at a moment they choose, and its profiler and task dump, for a program that wants to look at itself while it runs (SPEC §10).</td></tr>
+<tr><td><a href="slices.html">slices</a></td><td>Whole-slice operations on elements that are plain bytes (<code>trivial</code>: numbers, bools, and structs and arrays of them), done as one memory operation instead of a loop of checked stores.</td></tr>
+<tr><td><a href="strings.html">strings</a></td><td>Strings as bytes and as UTF-8 text: searching, splitting and joining, trimming, case, parsing numbers, and runes.</td></tr>
+<tr><td><a href="sync.html">sync</a></td><td>Shared state between tasks: a lock around a value, an atomic integer, a wait group, and a Once.</td></tr>
+<tr><td><a href="time.html">time</a></td><td>Clocks, durations, sleeping, timers that deliver on channels, and calendar dates with their RFC 3339 text.</td></tr>
+<tr><td><a href="unicode.html">unicode</a></td><td>Unicode character classes and case mappings, for every code point.</td></tr>
+<tr><td><a href="volatile.html">volatile</a></td><td>Volatile access through a raw pointer: the reads and writes of a device register, of memory another agent changes behind the program&#39;s back (a DMA buffer, a page shared with another process, /dev/mem), which the compiler must neither merge, remove nor reorder against each other (docs/freestanding.md).</td></tr>
+<tr><td><a href="web.html">web</a></td><td>What a WebAssembly program has of the web page that runs it (<code>deox web</code>, runtime/deox_host.js): the page&#39;s fetch.</td></tr>
+</table>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

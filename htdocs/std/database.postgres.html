@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>database/postgres · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../playground.html">Playground</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package postgres</h1>
+<p><code>import &quot;database/postgres&quot;</code></p>
+<p>PostgreSQL, as a driver for <code>sql</code>: the server&#39;s wire protocol,
+version 3, written here over <code>net</code> and <code>tls</code>. No C library is
+linked but the OpenSSL that tls binds.</p>
+<pre><code>let db = postgres.open(&#34;postgres://app:secret@db.example.com/shop?sslmode=verify-full&#34;)?
+let row = db.query_row(&#34;select name, price from item where id = $1&#34;, [sql.int(7)])?
+print(f&#34;{row.text(0)?} {row.decimal(1)?}&#34;)</code></pre>
+<p>What <code>open</code> returns is a sql.Conn. Parameters are <code>$1</code>, <code>$2</code>, ...;
+they are sent beside the statement by the extended query protocol,
+never inside its text, and the server decides their types from the
+statement (write <code>$1::text</code> where it cannot). Results come back by
+column type: bool as Bool; int2, int4, int8 and oid as Int; float4
+and float8 as Float; numeric as Decimal when it fits 38 digits;
+bytea as Blob; date, timestamp and timestamptz as Time; text,
+varchar, uuid, json, jsonb and everything else as Text, as the
+server writes it. The session runs in UTC with ISO dates.</p>
+<p>The password is proved with SCRAM-SHA-256, in which it never leaves
+the program and the server proves that it knows it too. The older
+MD5 and cleartext methods are refused unless the Options allow
+them. sslmode is &#34;disable&#34;, &#34;require&#34; (encrypted, the certificate
+not checked) or &#34;verify-full&#34; (the chain and the name checked, as
+tls does); &#34;verify-full&#34; is what a connection over a network wants.</p>
+<p>A statement&#39;s rows are all read before the first is returned, as
+libpq does: a result too large for memory wants a LIMIT or a
+cursor. A _ctx call is stopped by a cancel request sent on a
+connection of its own when the context is done, and fails with an
+error of kind Cancelled. What the server sends is read as hostile:
+a message longer than Options.max_message, or one that ends before
+what it announces, is an error and never a panic.</p>
+<p>Not here yet: LISTEN and NOTIFY, COPY, binary result formats,
+arrays as lists, a pool, SCRAM with channel binding, and passwords
+outside ASCII (SASLprep).</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#options"><code>pub fn options() -&gt; Options</code></a></li>
+<li><a href="#parse_url"><code>pub fn parse_url(dsn: string) -&gt; Result[Options, sql.Error]</code></a></li>
+<li><a href="#open"><code>pub fn open(dsn: string) -&gt; Result[sql.Conn, sql.Error]</code></a></li>
+<li><a href="#open_with"><code>pub fn open_with(o: Options) -&gt; Result[sql.Conn, sql.Error]</code></a></li>
+<li><a href="#Options"><code>pub struct Options { ... }</code></a></li>
+</ul>
+<h2>Functions</h2>
+<h3 id="options"><a href="#options">fn options</a></h3>
+<pre>pub fn options() -&gt; <a href="#Options">Options</a></pre>
+<p>Options for a server on this machine: localhost, port 5432, no
+TLS, SCRAM only.</p>
+<h3 id="parse_url"><a href="#parse_url">fn parse_url</a></h3>
+<pre>pub fn parse_url(dsn: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Options">Options</a>, <a href="database.sql.html#Error">sql.Error</a>]</pre>
+<p>The Options a connection URL names:
+<code>postgres://user:password@host:port/database?sslmode=verify-full&amp;sslrootcert=/path/ca.pem</code>.
+The scheme is postgres or postgresql; the port, the database and
+the query are optional, and a password with special characters is
+percent-encoded.</p>
+<h3 id="open"><a href="#open">fn open</a></h3>
+<pre>pub fn open(dsn: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="database.sql.html#Conn">sql.Conn</a>, <a href="database.sql.html#Error">sql.Error</a>]</pre>
+<p>Connects to the server a URL names (see parse_url).</p>
+<h3 id="open_with"><a href="#open_with">fn open_with</a></h3>
+<pre>pub fn open_with(o: <a href="#Options">Options</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="database.sql.html#Conn">sql.Conn</a>, <a href="database.sql.html#Error">sql.Error</a>]</pre>
+<p>Connects as the options say.</p>
+<h2>Types</h2>
+<h3 id="Options"><a href="#Options">struct Options</a></h3>
+<pre>pub struct Options {
+    /// The server&#39;s host name or address.
+    pub host: string
+    /// Its port; 5432 unless set.
+    pub port: int
+    /// The role to connect as.
+    pub user: string
+    /// Its password.
+    pub password: string
+    /// The database; the user&#39;s name when &#34;&#34;.
+    pub database: string
+    /// &#34;disable&#34;, &#34;require&#34; or &#34;verify-full&#34;.
+    pub sslmode: string
+    /// A PEM file of the authorities to trust for verify-full; the
+    /// system&#39;s when &#34;&#34;.
+    pub sslrootcert: string
+    /// Answer a server that asks for the password hashed with MD5.
+    pub allow_md5: bool
+    /// Answer a server that asks for the password itself. Only over
+    /// TLS that verifies the server, if ever.
+    pub allow_cleartext: bool
+    /// The longest message taken from the server, in bytes: a row, in
+    /// practice. 64 MiB unless set.
+    pub max_message: size
+}</pre>
+<p>How to reach a server and who to be there.</p>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

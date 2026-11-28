@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>compress/flate · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../playground.html">Playground</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package flate</h1>
+<p><code>import &quot;compress/flate&quot;</code></p>
+<p>DEFLATE (RFC 1951): the compressed format inside gzip, zlib, zip and
+PNG. inflate and deflate work on whole strings; Inflater and
+Deflater are the same machines fed a piece at a time, which is what
+gzip&#39;s Reader and Writer are built on.</p>
+<p>A string holds arbitrary bytes, so data is a string throughout.</p>
+<p>Nothing here trusts its input: every malformed stream is an Error
+value, and an output limit keeps a small input from expanding
+without bound.</p>
+<pre><code>let packed = flate.deflate(data, 6)
+let data = flate.inflate(packed)?</code></pre>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#default_max_output"><code>pub let default_max_output: size = 1073741824</code></a></li>
+<li><a href="#default_level"><code>pub let default_level: int = 6</code></a></li>
+<li><a href="#inflater"><code>pub fn inflater() -&gt; Inflater</code></a></li>
+<li><a href="#inflate"><code>pub fn inflate(data: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#inflate_max"><code>pub fn inflate_max(data: string, max: size) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#inflate_into"><code>pub fn inflate_into(out: mut strbuf, data: string, max: size) -&gt; Result[size, Error]</code></a></li>
+<li><a href="#deflater"><code>pub fn deflater(level: int) -&gt; Deflater</code></a></li>
+<li><a href="#deflate"><code>pub fn deflate(data: string, level: int) -&gt; string</code></a></li>
+<li><a href="#Error"><code>pub enum Error { ... }</code></a>
+<ul>
+<li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
+</ul>
+</li>
+<li><a href="#Progress"><code>pub enum Progress { ... }</code></a></li>
+<li><a href="#Inflater"><code>pub struct Inflater { ... }</code></a>
+<ul>
+<li><a href="#Inflater.feed"><code>pub fn (z: mut Inflater) feed(data: string)</code></a></li>
+<li><a href="#Inflater.end_input"><code>pub fn (z: mut Inflater) end_input()</code></a></li>
+<li><a href="#Inflater.done"><code>pub fn (z: Inflater) done() -&gt; bool</code></a></li>
+<li><a href="#Inflater.consumed"><code>pub fn (z: Inflater) consumed() -&gt; size</code></a></li>
+<li><a href="#Inflater.unread"><code>pub fn (z: Inflater) unread() -&gt; string</code></a></li>
+<li><a href="#Inflater.run"><code>pub fn (z: mut Inflater) run(out: mut strbuf, limit: size) -&gt; Result[Progress, Error]</code></a></li>
+</ul>
+</li>
+<li><a href="#Deflater"><code>pub struct Deflater { ... }</code></a>
+<ul>
+<li><a href="#Deflater.reset"><code>pub fn (d: mut Deflater) reset()</code></a></li>
+<li><a href="#Deflater.level"><code>pub fn (d: Deflater) level() -&gt; int</code></a></li>
+<li><a href="#Deflater.add"><code>pub fn (d: mut Deflater) add(out: mut strbuf, data: string, last: bool)</code></a></li>
+<li><a href="#Deflater.sync"><code>pub fn (d: mut Deflater) sync(out: mut strbuf)</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Constants</h2>
+<h3 id="default_max_output"><a href="#default_max_output">let default_max_output</a></h3>
+<pre>pub let default_max_output: size = 1073741824</pre>
+<p>The most output inflate, gzip.decompress and zlib.decompress
+produce before giving up with TooLarge: 1 GiB. The _max forms take
+another limit.</p>
+<h3 id="default_level"><a href="#default_level">let default_level</a></h3>
+<pre>pub let default_level: int = 6</pre>
+<p>The level deflate uses for a level outside 0..9, gzip&#39;s own default.</p>
+<h2>Functions</h2>
+<h3 id="inflater"><a href="#inflater">fn inflater</a></h3>
+<pre>pub fn inflater() -&gt; <a href="#Inflater">Inflater</a></pre>
+<p>A decoder at the start of a stream.</p>
+<h3 id="inflate"><a href="#inflate">fn inflate</a></h3>
+<pre>pub fn inflate(data: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>Decodes one DEFLATE stream, which must be all of data. The output
+is limited to default_max_output bytes.</p>
+<h3 id="inflate_max"><a href="#inflate_max">fn inflate_max</a></h3>
+<pre>pub fn inflate_max(data: string, max: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>inflate with a limit of max bytes of output, past which the result
+is TooLarge.</p>
+<h3 id="inflate_into"><a href="#inflate_into">fn inflate_into</a></h3>
+<pre>pub fn inflate_into(out: mut <a href="prelude.html#strbuf">strbuf</a>, data: string, max: size) -&gt; <a href="prelude.html#Result">Result</a>[size, <a href="#Error">Error</a>]</pre>
+<p>Decodes the DEFLATE stream at the start of data, appending at most
+max bytes to out, and returns how many bytes of data the stream
+took: what a container format needs to find its trailer.</p>
+<h3 id="deflater"><a href="#deflater">fn deflater</a></h3>
+<pre>pub fn deflater(level: int) -&gt; <a href="#Deflater">Deflater</a></pre>
+<p>A compressor at the start of a stream. Level 0 stores, 1 is the
+fastest, 9 the smallest; any other level is default_level.</p>
+<h3 id="deflate"><a href="#deflate">fn deflate</a></h3>
+<pre>pub fn deflate(data: string, level: int) -&gt; string</pre>
+<p>Compresses data into one DEFLATE stream. Level 0 stores it as it
+is; 1 to 9 trade time for size the way gzip&#39;s levels do, with
+matches over a 32 KiB window and a Huffman code chosen per block;
+any other level is default_level.</p>
+<h2>Types</h2>
+<h3 id="Error"><a href="#Error">enum Error</a></h3>
+<pre>pub enum Error {
+    /// The stream breaks the format.
+    Corrupt(why: string)
+    /// The input ends before the stream does: at is how many bytes of
+    /// it there were.
+    Truncated(at: size)
+    /// The output would pass the limit.
+    TooLarge(limit: size)
+}</pre>
+<p>Why a stream could not be decoded.</p>
+<h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
+<p>The error as one line; for Corrupt it says what is wrong with the
+stream, for TooLarge it names the limit.</p>
+</div>
+<h3 id="Progress"><a href="#Progress">enum Progress</a></h3>
+<pre>pub enum Progress {
+    /// The stream is complete.
+    Done
+    /// Everything fed has been used; feed more.
+    NeedInput
+    /// The output reached the limit given; there is more to decode.
+    Full
+}</pre>
+<p>How far a call to Inflater.run got.</p>
+<h3 id="Inflater"><a href="#Inflater">struct Inflater</a></h3>
+<pre>pub struct Inflater {
+    // private fields omitted
+}</pre>
+<p>A decoder fed its input a piece at a time. The output is appended
+to a strbuf the caller holds, whose last 32 KiB the decoder reads
+back as the window.</p>
+<h4 id="Inflater.feed"><a href="#Inflater.feed">fn (Inflater) feed</a></h4>
+<div class="method">
+<pre>pub fn (z: mut <a href="#Inflater">Inflater</a>) feed(data: string)</pre>
+<p>Adds input behind what has not been used yet.</p>
+</div>
+<h4 id="Inflater.end_input"><a href="#Inflater.end_input">fn (Inflater) end_input</a></h4>
+<div class="method">
+<pre>pub fn (z: mut <a href="#Inflater">Inflater</a>) end_input()</pre>
+<p>Says that no more input will come, so a stream that wants more is
+Truncated.</p>
+</div>
+<h4 id="Inflater.done"><a href="#Inflater.done">fn (Inflater) done</a></h4>
+<div class="method">
+<pre>pub fn (z: <a href="#Inflater">Inflater</a>) done() -&gt; bool</pre>
+<p>Whether the end of the stream has been decoded.</p>
+</div>
+<h4 id="Inflater.consumed"><a href="#Inflater.consumed">fn (Inflater) consumed</a></h4>
+<div class="method">
+<pre>pub fn (z: <a href="#Inflater">Inflater</a>) consumed() -&gt; size</pre>
+<p>The bytes fed and used so far. Once the stream is done this is its
+length: it ends on a byte boundary and what follows is not touched.</p>
+</div>
+<h4 id="Inflater.unread"><a href="#Inflater.unread">fn (Inflater) unread</a></h4>
+<div class="method">
+<pre>pub fn (z: <a href="#Inflater">Inflater</a>) unread() -&gt; string</pre>
+<p>What was fed beyond the end of the stream, once it is done.</p>
+</div>
+<h4 id="Inflater.run"><a href="#Inflater.run">fn (Inflater) run</a></h4>
+<div class="method">
+<pre>pub fn (z: mut <a href="#Inflater">Inflater</a>) run(out: mut <a href="prelude.html#strbuf">strbuf</a>, limit: size) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Progress">Progress</a>, <a href="#Error">Error</a>]</pre>
+<p>Decodes into out until the stream ends, the input runs out, or out
+holds limit bytes or a few more. out must keep the last 32 KiB this
+decoder has produced, at its end; what lies before them may be
+anything, or dropped between calls.</p>
+</div>
+<h3 id="Deflater"><a href="#Deflater">struct Deflater</a></h3>
+<pre>pub struct Deflater {
+    // private fields omitted
+}</pre>
+<p>A compressor fed its input a piece at a time. The output is
+appended to a strbuf the caller holds.</p>
+<h4 id="Deflater.reset"><a href="#Deflater.reset">fn (Deflater) reset</a></h4>
+<div class="method">
+<pre>pub fn (d: mut <a href="#Deflater">Deflater</a>) reset()</pre>
+<p>Starts a new stream at the same level: what was added before is
+forgotten, and the tables the compressor has built are kept, so
+that compressing many small inputs with one Deflater costs no
+allocation for each. The Deflater may be reset at any point,
+finished or not.</p>
+</div>
+<h4 id="Deflater.level"><a href="#Deflater.level">fn (Deflater) level</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Deflater">Deflater</a>) level() -&gt; int</pre>
+<p>The level the Deflater compresses at, 0 to 9.</p>
+</div>
+<h4 id="Deflater.add"><a href="#Deflater.add">fn (Deflater) add</a></h4>
+<div class="method">
+<pre>pub fn (d: mut <a href="#Deflater">Deflater</a>) add(out: mut <a href="prelude.html#strbuf">strbuf</a>, data: string, last: bool)</pre>
+<p>Compresses data onto the stream, appending to out the whole bytes
+that are ready. last ends the stream; anything added after that is
+ignored. Matches reach back into earlier calls&#39; data, so cutting
+the input in pieces costs only a block boundary at each cut.</p>
+</div>
+<h4 id="Deflater.sync"><a href="#Deflater.sync">fn (Deflater) sync</a></h4>
+<div class="method">
+<pre>pub fn (d: mut <a href="#Deflater">Deflater</a>) sync(out: mut <a href="prelude.html#strbuf">strbuf</a>)</pre>
+<p>Ends the current block and pads to a byte boundary with an empty
+stored block, so that everything added so far can be decoded from
+the bytes in out. A no-op once the stream has ended.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

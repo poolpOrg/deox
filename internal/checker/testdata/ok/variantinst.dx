@@ -1,0 +1,28 @@
+// A variant named through an instance of its type, Result[int, string].Err,
+// has that type: its arguments are written, not inferred from the payload.
+fn none_of[T]() -> Option[T] {
+    let n = Option[T].None
+    return n
+}
+
+fn main() {
+    match Result[int, string].Err("e") {
+        Err(s) => print(s)
+        _      => { }
+    }
+    let d = Option[int].Some(2)
+    let e: Option[int] = none_of()
+    let f = Result[f64, string].Ok(2)
+    match d {
+        Some(v) => print(f"{v + 1}")
+        None    => { }
+    }
+    match e {
+        Some(_) => { }
+        None    => print("none")
+    }
+    match f {
+        Ok(x) => print(f"{x / 4.0}")
+        _     => { }
+    }
+}

@@ -3,19 +3,9 @@
 // statements, transactions that cannot be left open, errors as values.
 // A driver is another package: `sqlite` binds the system's SQLite,
 // `postgres` speaks PostgreSQL's protocol. Each has an `open` that
-// returns the Conn of this package.
-//
-//   let db = sqlite.open("app.db")?
-//   db.exec("create table if not exists item (id integer primary key, name text, price text)", [])?
-//   db.exec("insert into item (name, price) values (?, ?)", [sql.text(name), sql.decimal(price)])?
-//   mut rows = db.query("select id, name from item where name like ?", [sql.text("a%")])?
-//   while let Some(row) = rows.next()? {
-//       print(f"{row.int(0)?} {row.text(1)?}")
-//   }
-//   db.transaction(fn(tx) {
-//       tx.exec("update item set price = ? where id = ?", [sql.decimal(p), sql.int(id)])?
-//       return Ok
-//   })?
+// returns the Conn of this package. The example of Conn.transaction
+// opens a database, runs statements, commits one transaction and
+// rolls another back, and is run as a test of this package.
 //
 // A value never becomes part of the text of a query. The text is
 // written by the programmer, with `?` (or the driver's `$1`, `:name`)
@@ -770,6 +760,31 @@ pub fn (t: own Tx) rollback() -> Result[(), Error] {
 /// commit fails. An error of f is returned as it is, and what f
 /// works out is the result: `let id = db.transaction(fn(tx) { ...
 /// return Ok(id) })?`.
+///
+/// Example:
+///     let db = sqlite.open_memory() or panic("no database")
+///     discard db.exec("create table item (id integer primary key, name text, price integer)", []) or panic("create")
+///     let id = db.transaction(fn(tx) {
+///         let r = tx.exec("insert into item (name, price) values (?, ?)", [sql.text("apple"), sql.int(120)])?
+///         discard tx.exec("update item set price = ? where id = ?", [sql.int(110), sql.int64(r.last_insert_id)])?
+///         return Ok(r.last_insert_id)
+///     }) or panic("transaction")
+///
+///     // An Err from f rolls back what f did.
+///     let failed: Result[(), sql.Error] = db.transaction(fn(tx) {
+///         discard tx.exec("delete from item", [])?
+///         return Err(sql.error(sql.Kind.Constraint, "changed my mind"))
+///     })
+///     match failed {
+///         Err(e) => assert(e.text == "changed my mind", "the error of f is returned")
+///         Ok(_) => panic("f failed")
+///     }
+///
+///     mut rows = db.query("select name, price from item where id = ?", [sql.int64(id)]) or panic("query")
+///     match rows.next() {
+///         Ok(Some(row)) => assert(row.text(0) == Ok("apple") && row.int(1) == Ok(110), "the update was committed")
+///         _ => panic("the row was rolled back")
+///     }
 pub fn (c: Conn) transaction[T](f: fn(Tx) -> Result[T, Error]) -> Result[T, Error] {
     let tx = c.begin()?
     let out = f(tx)?

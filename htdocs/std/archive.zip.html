@@ -1,0 +1,425 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>archive/zip · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../playground.html">Playground</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package zip</h1>
+<p><code>import &quot;archive/zip&quot;</code></p>
+<p>zip archives: read from a file or from a string that holds one,
+written as a stream through any io.Writer, and extracted under the
+same rules as tar.</p>
+<pre><code>let a = zip.open(&#34;site.zip&#34;)?                    // or zip.read(bytes)
+let data = a.read_entry(a.find(&#34;index.html&#34;) or 0)?
+let report = zip.extract(a, &#34;dest&#34;, zip.options())?
+
+mut w = zip.writer(file)
+w.add(zip.member(&#34;hello.txt&#34;), &#34;hello\n&#34;)?
+w.close()?</code></pre>
+<p>A zip file is read from its end: the central directory there lists
+every member, and a reader needs random access to follow it. Here
+that is an io.ReaderAt: open reads the file at path a piece at a
+time, the directory first and then each member as it is asked for,
+so an archive is never in memory whole; read does the same over a
+string, and read_from over any ReaderAt. Reading
+understands stored and deflated members, ZIP64 sizes and offsets,
+data descriptors, the UTF-8 flag, DOS and extended (Unix)
+timestamps, and Unix modes and symbolic links from the external
+attributes; data in front of the archive, as in a self-extracting
+file, is skipped. Every member&#39;s CRC-32 and length are verified.
+Writing produces deflated or stored members, ZIP64 where a size, an
+offset or the count needs it, and members streamed with a data
+descriptor when their size is not known in advance.</p>
+<p>Encrypted members are not supported, neither the old ZipCrypto nor
+WinZip&#39;s AES: they are listed (Entry.encrypted) and reading one is an
+Unsupported error. Archives split over several disks, and methods
+other than stored and deflate, are Unsupported as well.</p>
+<p>An archive is hostile input. read refuses a directory that lies
+outside the file or announces more members than its bytes could
+describe, a member whose local header disagrees on the name or lies
+outside the file, and members that overlap, which is how a small file
+claims petabytes. Memory is the central directory while it is
+parsed, about 150 bytes for each member listed, and one member&#39;s
+compressed data and content at a time, which the caller caps: read_entry stops at default_max (1 GiB), read_entry_max at the
+cap given, and a member that inflates to more than its directory
+entry says is an error at that point. extract adds a cap on the
+members, on the bytes written in all, and on the ratio of a member&#39;s
+size to its compressed size.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#default_max"><code>pub let default_max: size = 1073741824</code></a></li>
+<li><a href="#stored"><code>pub let stored: int = 0</code></a></li>
+<li><a href="#deflated"><code>pub let deflated: int = 8</code></a></li>
+<li><a href="#read"><code>pub fn read(data: string) -&gt; Result[Archive, Error]</code></a></li>
+<li><a href="#read_from"><code>pub fn read_from[R: io.ReaderAt](r: own R, n: u64) -&gt; Result[Archive, Error]</code></a></li>
+<li><a href="#member"><code>pub fn member(name: string) -&gt; Member</code></a></li>
+<li><a href="#writer"><code>pub fn writer[W: io.Writer](w: own W) -&gt; Writer[W]</code></a></li>
+<li><a href="#options"><code>pub fn options() -&gt; Options</code></a></li>
+<li><a href="#open"><code>pub fn open(path: string) -&gt; Result[Archive, Error]</code></a></li>
+<li><a href="#extract"><code>pub fn extract(a: Archive, dest: string, o: Options) -&gt; Result[Report, Error]</code></a></li>
+<li><a href="#Error"><code>pub enum Error { ... }</code></a>
+<ul>
+<li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
+</ul>
+</li>
+<li><a href="#Entry"><code>pub struct Entry { ... }</code></a></li>
+<li><a href="#Archive"><code>pub struct Archive { ... }</code></a>
+<ul>
+<li><a href="#Archive.find"><code>pub fn (a: Archive) find(name: string) -&gt; Option[size]</code></a></li>
+<li><a href="#Archive.read_entry"><code>pub fn (a: Archive) read_entry(i: size) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#Archive.read_entry_max"><code>pub fn (a: Archive) read_entry_max(i: size, max: size) -&gt; Result[string, Error]</code></a></li>
+</ul>
+</li>
+<li><a href="#Member"><code>pub struct Member { ... }</code></a></li>
+<li><a href="#Writer"><code>pub struct Writer[W: io.Writer] { ... }</code></a>
+<ul>
+<li><a href="#Writer.add"><code>pub fn (w: mut Writer[W]) add(m: Member, data: string) -&gt; Result[(), Error]</code></a></li>
+<li><a href="#Writer.add_dir"><code>pub fn (w: mut Writer[W]) add_dir(m: Member) -&gt; Result[(), Error]</code></a></li>
+<li><a href="#Writer.add_symlink"><code>pub fn (w: mut Writer[W]) add_symlink(m: Member, target: string) -&gt; Result[(), Error]</code></a></li>
+<li><a href="#Writer.begin"><code>pub fn (w: mut Writer[W]) begin(m: Member) -&gt; Result[(), Error]</code></a></li>
+<li><a href="#Writer.write_some"><code>pub fn (w: mut Writer[W]) write_some(data: string) -&gt; Result[(), Error]</code></a></li>
+<li><a href="#Writer.write"><code>pub fn (w: mut Writer[W]) write(data: string) -&gt; Result[(), io.Error]</code></a></li>
+<li><a href="#Writer.failure"><code>pub fn (w: Writer[W]) failure() -&gt; string</code></a></li>
+<li><a href="#Writer.end"><code>pub fn (w: mut Writer[W]) end() -&gt; Result[(), Error]</code></a></li>
+<li><a href="#Writer.sink"><code>pub fn (w: Writer[W]) sink() -&gt; borrow W</code></a></li>
+<li><a href="#Writer.close"><code>pub fn (w: mut Writer[W]) close() -&gt; Result[(), Error]</code></a></li>
+<li><a href="#Writer.drop"><code>pub fn (w: own Writer[W]) drop()</code></a></li>
+</ul>
+</li>
+<li><a href="#Options"><code>pub struct Options { ... }</code></a></li>
+<li><a href="#Failure"><code>pub struct Failure { ... }</code></a></li>
+<li><a href="#Report"><code>pub struct Report { ... }</code></a></li>
+</ul>
+<h2>Constants</h2>
+<h3 id="default_max"><a href="#default_max">let default_max</a></h3>
+<pre>pub let default_max: size = 1073741824</pre>
+<p>The most bytes read_entry gives back for one member: 1 GiB.</p>
+<h3 id="stored"><a href="#stored">let stored</a></h3>
+<pre>pub let stored: int = 0</pre>
+<p>The compression method of a stored member: none.</p>
+<h3 id="deflated"><a href="#deflated">let deflated</a></h3>
+<pre>pub let deflated: int = 8</pre>
+<p>The compression method DEFLATE.</p>
+<h2>Functions</h2>
+<h3 id="read"><a href="#read">fn read</a></h3>
+<pre>pub fn read(data: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Archive">Archive</a>, <a href="#Error">Error</a>]</pre>
+<p>Reads the archive that data holds: finds and checks the central
+directory and every member&#39;s local header, and decompresses
+nothing yet.</p>
+<h3 id="read_from"><a href="#read_from">fn read_from</a></h3>
+<pre>pub fn read_from[R: <a href="io.html#ReaderAt">io.ReaderAt</a>](r: own R, n: u64) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Archive">Archive</a>, <a href="#Error">Error</a>]</pre>
+<p>Reads the archive in the first n bytes of src, which it keeps to
+read the members from: a file, a string, a section of either. The
+directory is read and checked now, with every member&#39;s local
+header; nothing is decompressed yet.</p>
+<h3 id="member"><a href="#member">fn member</a></h3>
+<pre>pub fn member(name: string) -&gt; <a href="#Member">Member</a></pre>
+<p>A member called name: deflated at level 6, mode 0644, no time.</p>
+<h3 id="writer"><a href="#writer">fn writer</a></h3>
+<pre>pub fn writer[W: <a href="io.html#Writer">io.Writer</a>](w: own W) -&gt; <a href="#Writer">Writer</a>[W]</pre>
+<p>Writes a zip archive to w.</p>
+<h3 id="options"><a href="#options">fn options</a></h3>
+<pre>pub fn options() -&gt; <a href="#Options">Options</a></pre>
+<p>The defaults: at most 1 GiB and 1000000 members, no cap on the
+ratio, a umask of 022, no setuid, setgid or sticky bits, times
+restored, owners left alone, files written in place.</p>
+<h3 id="open"><a href="#open">fn open</a></h3>
+<pre>pub fn open(path: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Archive">Archive</a>, <a href="#Error">Error</a>]</pre>
+<p>Opens the archive in the file at path: reads and checks its
+directory, and leaves the members in the file until they are read.</p>
+<h3 id="extract"><a href="#extract">fn extract</a></h3>
+<pre>pub fn extract(a: <a href="#Archive">Archive</a>, dest: string, o: <a href="#Options">Options</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Report">Report</a>, <a href="#Error">Error</a>]</pre>
+<p>Extracts every member below dest, which is made if it is missing.
+Files, directories and symbolic links are written; a link is
+stored as written and never followed. A later member replaces an
+earlier one of the same name, except that a file does not replace
+a directory nor a directory a file. Modes are applied less
+o.umask, directories&#39; modes and times last. Owners are restored
+and files are replaced atomically only when the options ask
+(preserve_owner, atomic).</p>
+<p>Before anything is written the sizes the directory announces are
+added up: an archive of more than o.max_entries members or
+o.max_bytes bytes is refused whole, with Limit. After that a member
+that is refused (the rules are the archive package&#39;s), fails its
+checksum, is encrypted, or fails in the file system is listed in
+the Report with the reason, and the extraction goes on.</p>
+<h2>Types</h2>
+<h3 id="Error"><a href="#Error">enum Error</a></h3>
+<pre>pub enum Error {
+    /// The file system, the source or the sink failed.
+    Io(<a href="io.html#Error">io.Error</a>)
+    /// The file is not a zip archive, or its structure is broken at
+    /// byte `at`.
+    Format(at: size, why: string)
+    /// The archive or the member `name` uses what this package does
+    /// not read: encryption, another compression method, several
+    /// disks.
+    Unsupported(name: string, why: string)
+    /// The compressed data of the member `name` is bad, or is not the
+    /// length the directory says.
+    Corrupt(name: string, why: string)
+    /// The member `name` does not have the CRC-32 the directory
+    /// records.
+    Checksum(name: string)
+    /// A cap was passed.
+    Limit(why: string)
+    /// A member that cannot be written, or a Writer used out of order.
+    Entry(why: string)
+}</pre>
+<p>Why an archive could not be read or written.</p>
+<h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
+<p>The error as one line starting with &#34;zip: &#34;.</p>
+</div>
+<h3 id="Entry"><a href="#Entry">struct Entry</a></h3>
+<pre>pub struct Entry {
+    /// The member&#39;s name; a directory&#39;s ends in a slash.
+    pub name: string
+    /// The member&#39;s comment; empty for none.
+    pub comment: string
+    /// The compression method: stored, deflated, or one this package
+    /// does not read.
+    pub method: int
+    /// The CRC-32 of the content.
+    pub crc32: u32
+    /// The length of the compressed data.
+    pub compressed_size: size
+    /// The length of the content.
+    pub size: size
+    /// Last modification in Unix seconds: the extended timestamp when
+    /// the member has one, otherwise its DOS date and time read as UTC.
+    pub modified: int
+    /// Permission bits, with setuid, setgid and sticky: the member&#39;s
+    /// own when it was written on Unix, otherwise 0755 for a directory,
+    /// 0644 for a file and 0444 for a read-only one.
+    pub mode: int
+    /// Whether the member is a directory.
+    pub is_dir: bool
+    /// Whether the member is a symbolic link, whose content is its
+    /// target.
+    pub is_symlink: bool
+    /// Whether the member is encrypted, and so cannot be read.
+    pub encrypted: bool
+    /// Whether the name and comment are flagged as UTF-8; otherwise
+    /// they are in whatever code page the writer used.
+    pub utf8: bool
+    /// The numeric owner of the member, when the archive records one
+    /// (Info-ZIP&#39;s Unix field); -1 when it does not.
+    pub uid: int
+    /// The numeric group, or -1.
+    pub gid: int
+    // private fields omitted
+}</pre>
+<p>One member as the central directory lists it.</p>
+<h3 id="Archive"><a href="#Archive">struct Archive</a></h3>
+<pre>pub struct Archive {
+    /// The members in the order of the central directory.
+    pub entries: <a href="prelude.html#List">List</a>[<a href="#Entry">Entry</a>]
+    /// The archive&#39;s comment; empty for none.
+    pub comment: string
+    // private fields omitted
+}</pre>
+<p>A zip archive: its directory, and the source its members are read
+from when they are asked for. An archive opened from a path keeps
+the file open until it is dropped.</p>
+<h4 id="Archive.find"><a href="#Archive.find">fn (Archive) find</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Archive">Archive</a>) find(name: string) -&gt; <a href="prelude.html#Option">Option</a>[size]</pre>
+<p>The index in entries of the member called name: the last one, when
+several share it, as that is the one an extraction leaves. None
+when there is none.</p>
+</div>
+<h4 id="Archive.read_entry"><a href="#Archive.read_entry">fn (Archive) read_entry</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Archive">Archive</a>) read_entry(i: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>The content of the member at index i of entries, decompressed and
+checked against its CRC-32 and length; at most default_max bytes.</p>
+</div>
+<h4 id="Archive.read_entry_max"><a href="#Archive.read_entry_max">fn (Archive) read_entry_max</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Archive">Archive</a>) read_entry_max(i: size, max: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>read_entry with a cap of max bytes, past which the result is
+Limit. Nothing is decompressed for a member whose directory entry
+announces more, and a member that inflates past what its entry
+announces is Corrupt.</p>
+</div>
+<h3 id="Member"><a href="#Member">struct Member</a></h3>
+<pre>pub struct Member {
+    /// The name, with forward slashes; a directory&#39;s ends in one.
+    pub name: string
+    /// A comment; empty for none.
+    pub comment: string
+    /// stored or deflated. A deflated member that does not shrink is
+    /// stored instead when its content is given whole.
+    pub method: int
+    /// The DEFLATE level, 1 to 9.
+    pub level: int
+    /// Permission bits.
+    pub mode: int
+    /// Last modification in Unix seconds. 0 writes the earliest date
+    /// the format has, 1980-01-01, and no extended timestamp, so that
+    /// the same content gives the same archive.
+    pub modified: int
+}</pre>
+<p>What a Writer records about a member besides its content.</p>
+<h3 id="Writer"><a href="#Writer">struct Writer</a></h3>
+<pre>pub struct Writer[W: <a href="io.html#Writer">io.Writer</a>] {
+    /// The archive&#39;s comment, written by close().
+    pub comment: string
+    // private fields omitted
+}</pre>
+<p>An archive written through an io.Writer. add writes a member whose
+content is at hand; begin, write and end stream one whose size is
+not known until its end; close() writes the central directory.
+Dropping the Writer closes it too, though a failure then is lost.</p>
+<h4 id="Writer.add"><a href="#Writer.add">fn (Writer) add</a></h4>
+<div class="method">
+<pre>pub fn (w: mut <a href="#Writer">Writer</a>[W]) add(m: <a href="#Member">Member</a>, data: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<p>Writes one member whose content is data.</p>
+</div>
+<h4 id="Writer.add_dir"><a href="#Writer.add_dir">fn (Writer) add_dir</a></h4>
+<div class="method">
+<pre>pub fn (w: mut <a href="#Writer">Writer</a>[W]) add_dir(m: <a href="#Member">Member</a>) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<p>Writes a directory member; a slash is added to the name when it
+has none. m.mode of 0644, the default of member, is written as
+0755.</p>
+</div>
+<h4 id="Writer.add_symlink"><a href="#Writer.add_symlink">fn (Writer) add_symlink</a></h4>
+<div class="method">
+<pre>pub fn (w: mut <a href="#Writer">Writer</a>[W]) add_symlink(m: <a href="#Member">Member</a>, target: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<p>Writes a symbolic link holding target, the way Unix zip tools
+store one: a member whose content is the target.</p>
+</div>
+<h4 id="Writer.begin"><a href="#Writer.begin">fn (Writer) begin</a></h4>
+<div class="method">
+<pre>pub fn (w: mut <a href="#Writer">Writer</a>[W]) begin(m: <a href="#Member">Member</a>) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<p>Starts a member whose content follows through write, in any number
+of pieces, until end(). Its sizes and CRC-32 are written after its
+data, in a data descriptor.</p>
+</div>
+<h4 id="Writer.write_some"><a href="#Writer.write_some">fn (Writer) write_some</a></h4>
+<div class="method">
+<pre>pub fn (w: mut <a href="#Writer">Writer</a>[W]) write_some(data: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<p>Adds data to the member begin started.</p>
+</div>
+<h4 id="Writer.write"><a href="#Writer.write">fn (Writer) write</a></h4>
+<div class="method">
+<pre>pub fn (w: mut <a href="#Writer">Writer</a>[W]) write(data: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
+<p>write_some as the io.Writer interface spells it; a misuse comes
+back as io.Error.Data with the reason, which failure() has as well.</p>
+</div>
+<h4 id="Writer.failure"><a href="#Writer.failure">fn (Writer) failure</a></h4>
+<div class="method">
+<pre>pub fn (w: <a href="#Writer">Writer</a>[W]) failure() -&gt; string</pre>
+<p>Why the last write failed; empty when none has.</p>
+</div>
+<h4 id="Writer.end"><a href="#Writer.end">fn (Writer) end</a></h4>
+<div class="method">
+<pre>pub fn (w: mut <a href="#Writer">Writer</a>[W]) end() -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<p>Ends the member begin started: the rest of its data, then the data
+descriptor.</p>
+</div>
+<h4 id="Writer.sink"><a href="#Writer.sink">fn (Writer) sink</a></h4>
+<div class="method">
+<pre>pub fn (w: <a href="#Writer">Writer</a>[W]) sink() -&gt; borrow W</pre>
+<p>The writer the archive goes to: how a program that built an
+archive in memory reads it back.</p>
+</div>
+<h4 id="Writer.close"><a href="#Writer.close">fn (Writer) close</a></h4>
+<div class="method">
+<pre>pub fn (w: mut <a href="#Writer">Writer</a>[W]) close() -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<p>Ends the archive: a member still open is ended, then the central
+directory is written, with the ZIP64 records when a size, an offset
+or the number of members needs them. Writes after it are refused.</p>
+</div>
+<h4 id="Writer.drop"><a href="#Writer.drop">fn (Writer) drop</a></h4>
+<div class="method">
+<pre>pub fn (w: own <a href="#Writer">Writer</a>[W]) drop()</pre>
+<p>Runs when a Writer goes out of scope: closes it if close() was not
+called, discarding any error.</p>
+</div>
+<h3 id="Options"><a href="#Options">struct Options</a></h3>
+<pre>pub struct Options {
+    /// The most bytes of content the archive may announce in all;
+    /// beyond it nothing is written and the result is Limit.
+    pub max_bytes: size
+    /// The most members the archive may have.
+    pub max_entries: size
+    /// The most a member may expand: its size over its compressed
+    /// size. 0 sets no cap; DEFLATE itself cannot pass 1032.
+    pub max_ratio: size
+    /// Permission bits taken away from every mode, as a umask.
+    pub umask: int
+    /// Whether setuid, setgid and sticky bits are applied; they are
+    /// dropped otherwise.
+    pub keep_special: bool
+    /// Whether modification times are restored.
+    pub set_times: bool
+    /// Whether a member is given to the numeric owner and group the
+    /// archive records for it, when it records them (Entry.uid). Only
+    /// a privileged process may give files away: for any other the
+    /// owner stays the one who extracts, and that is not a failure.
+    pub preserve_owner: bool
+    /// Whether each file is written beside its place, synced and
+    /// renamed into it, so that a file being replaced is at every
+    /// moment the old one or the new one whole (os.write_file_atomic),
+    /// and the directories written to are synced at the end. It costs
+    /// a sync for every file. Otherwise a file is written in place.
+    pub atomic: bool
+}</pre>
+<p>What extract is allowed to do.</p>
+<h3 id="Failure"><a href="#Failure">struct Failure</a></h3>
+<pre>pub struct Failure {
+    /// The member&#39;s name as the archive spells it.
+    pub name: string
+    /// Why it was not written.
+    pub why: string
+}</pre>
+<p>A member extract did not write, and why.</p>
+<h3 id="Report"><a href="#Report">struct Report</a></h3>
+<pre>pub struct Report {
+    /// Members written.
+    pub entries: size
+    /// Bytes of file content written.
+    pub bytes: size
+    /// Members refused or failed, in the archive&#39;s order.
+    pub failed: <a href="prelude.html#List">List</a>[<a href="#Failure">Failure</a>]
+}</pre>
+<p>What an extraction did.</p>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

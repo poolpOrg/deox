@@ -1,0 +1,442 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>archive/tar · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../playground.html">Playground</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package tar</h1>
+<p><code>import &quot;archive/tar&quot;</code></p>
+<p>tar archives, read and written as streams: a Reader over any
+io.Reader yields each member&#39;s Header and then its bytes, a Writer
+over any io.Writer takes them, and extract and create move a whole
+tree between an archive and a directory.</p>
+<pre><code>mut r = tar.reader(file)
+while let Some(h) = r.next()? { let data = io.read_all(&amp;r)? }
+let report = tar.extract(&amp;r, &#34;dest&#34;, tar.options())?
+tar.create(&amp;w, &#34;dir&#34;, tar.create_options())?</code></pre>
+<p>Reading understands the old v7 format, POSIX ustar, PAX extended
+headers (long names, large sizes, times below the second, names in
+UTF-8, and the GNU.sparse keys), and GNU tar&#39;s own long-name and
+long-link members, base-256 numbers and sparse files, old style and
+PAX 0.0, 0.1 and 1.0. A sparse member reads as its logical content,
+holes as zeros. Writing produces ustar, with a PAX header in front of
+any member that ustar cannot describe.</p>
+<p>Compression is not this package&#39;s business: wrap the source in
+gzip.reader, zstd.reader and the like, which archive.detect chooses
+between.</p>
+<p>An archive is hostile input. No field of it sizes an allocation: a
+header is 512 bytes, a PAX or long-name member is refused beyond
+1 MiB (meta_max), and a member&#39;s bytes are handed on in pieces of at
+most what read asks for, so a Reader holds about 1 MiB at the worst
+whatever the archive says. Every malformed archive is an Error value
+that names the byte offset of the header at fault.</p>
+<p>extract writes below its destination and nowhere else, under the
+rules of the archive package: no absolute name, no <code>..</code>, no member
+written through a symbolic link, whether the archive planted the
+link or it was there before. A member that breaks a rule, or that
+the system refuses, is listed in the Report and the rest goes on; a
+broken archive, a failing source, and the caps on entries and on
+bytes written (decompression bombs) end the extraction with an
+Error.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#meta_max"><code>pub let meta_max: size = 1048576</code></a></li>
+<li><a href="#file"><code>pub fn file(name: string, size: size) -&gt; Header</code></a></li>
+<li><a href="#dir"><code>pub fn dir(name: string) -&gt; Header</code></a></li>
+<li><a href="#symlink"><code>pub fn symlink(name: string, target: string) -&gt; Header</code></a></li>
+<li><a href="#hardlink"><code>pub fn hardlink(name: string, target: string) -&gt; Header</code></a></li>
+<li><a href="#reader"><code>pub fn reader[R: io.Reader](r: own R) -&gt; Reader[R]</code></a></li>
+<li><a href="#writer"><code>pub fn writer[W: io.Writer](w: own W) -&gt; Writer[W]</code></a></li>
+<li><a href="#create_options"><code>pub fn create_options() -&gt; CreateOptions</code></a></li>
+<li><a href="#options"><code>pub fn options() -&gt; Options</code></a></li>
+<li><a href="#create"><code>pub fn create[W: io.Writer](w: mut Writer[W], dir: string, o: CreateOptions) -&gt; Result[size, Error]</code></a></li>
+<li><a href="#extract"><code>pub fn extract[R: io.Reader](r: mut Reader[R], dest: string, o: Options) -&gt; Result[Report, Error]</code></a></li>
+<li><a href="#Error"><code>pub enum Error { ... }</code></a>
+<ul>
+<li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
+</ul>
+</li>
+<li><a href="#Kind"><code>pub enum Kind { ... }</code></a></li>
+<li><a href="#Header"><code>pub struct Header { ... }</code></a></li>
+<li><a href="#Reader"><code>pub struct Reader[R: io.Reader] { ... }</code></a>
+<ul>
+<li><a href="#Reader.next"><code>pub fn (r: mut Reader[R]) next() -&gt; Result[Option[Header], Error]</code></a></li>
+<li><a href="#Reader.read_some"><code>pub fn (r: mut Reader[R]) read_some(max: size) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#Reader.read"><code>pub fn (r: mut Reader[R]) read(max: size) -&gt; Result[string, io.Error]</code></a></li>
+<li><a href="#Reader.failure"><code>pub fn (r: Reader[R]) failure() -&gt; string</code></a></li>
+</ul>
+</li>
+<li><a href="#Writer"><code>pub struct Writer[W: io.Writer] { ... }</code></a>
+<ul>
+<li><a href="#Writer.write_header"><code>pub fn (w: mut Writer[W]) write_header(h: Header) -&gt; Result[(), Error]</code></a></li>
+<li><a href="#Writer.write_some"><code>pub fn (w: mut Writer[W]) write_some(data: string) -&gt; Result[(), Error]</code></a></li>
+<li><a href="#Writer.write"><code>pub fn (w: mut Writer[W]) write(data: string) -&gt; Result[(), io.Error]</code></a></li>
+<li><a href="#Writer.failure"><code>pub fn (w: Writer[W]) failure() -&gt; string</code></a></li>
+<li><a href="#Writer.sink"><code>pub fn (w: Writer[W]) sink() -&gt; borrow W</code></a></li>
+<li><a href="#Writer.add"><code>pub fn (w: mut Writer[W]) add(h: Header, data: string) -&gt; Result[(), Error]</code></a></li>
+<li><a href="#Writer.close"><code>pub fn (w: mut Writer[W]) close() -&gt; Result[(), Error]</code></a></li>
+<li><a href="#Writer.into_inner"><code>pub fn (w: own Writer[W]) into_inner() -&gt; Result[W, Error]</code></a></li>
+<li><a href="#Writer.drop"><code>pub fn (w: own Writer[W]) drop()</code></a></li>
+<li><a href="#Writer.add_tree"><code>pub fn (w: mut Writer[W]) add_tree(path: string, name: string, o: CreateOptions) -&gt; Result[size, Error]</code></a></li>
+</ul>
+</li>
+<li><a href="#CreateOptions"><code>pub struct CreateOptions { ... }</code></a></li>
+<li><a href="#Options"><code>pub struct Options { ... }</code></a></li>
+<li><a href="#Failure"><code>pub struct Failure { ... }</code></a></li>
+<li><a href="#Report"><code>pub struct Report { ... }</code></a></li>
+</ul>
+<h2>Constants</h2>
+<h3 id="meta_max"><a href="#meta_max">let meta_max</a></h3>
+<pre>pub let meta_max: size = 1048576</pre>
+<p>The largest PAX header, GNU long name or sparse map a Reader
+accepts, in bytes: 1 MiB.</p>
+<h2>Functions</h2>
+<h3 id="file"><a href="#file">fn file</a></h3>
+<pre>pub fn file(name: string, size: size) -&gt; <a href="#Header">Header</a></pre>
+<p>A header for a regular file of the given size, mode 0644, owned by
+0:0 and last modified at the epoch.</p>
+<h3 id="dir"><a href="#dir">fn dir</a></h3>
+<pre>pub fn dir(name: string) -&gt; <a href="#Header">Header</a></pre>
+<p>A header for a directory, mode 0755.</p>
+<h3 id="symlink"><a href="#symlink">fn symlink</a></h3>
+<pre>pub fn symlink(name: string, target: string) -&gt; <a href="#Header">Header</a></pre>
+<p>A header for a symbolic link holding target, mode 0777.</p>
+<h3 id="hardlink"><a href="#hardlink">fn hardlink</a></h3>
+<pre>pub fn hardlink(name: string, target: string) -&gt; <a href="#Header">Header</a></pre>
+<p>A header for a hard link to the member called target.</p>
+<h3 id="reader"><a href="#reader">fn reader</a></h3>
+<pre>pub fn reader[R: <a href="io.html#Reader">io.Reader</a>](r: own R) -&gt; <a href="#Reader">Reader</a>[R]</pre>
+<p>Reads a tar archive from r.</p>
+<h3 id="writer"><a href="#writer">fn writer</a></h3>
+<pre>pub fn writer[W: <a href="io.html#Writer">io.Writer</a>](w: own W) -&gt; <a href="#Writer">Writer</a>[W]</pre>
+<p>Writes a tar archive to w.</p>
+<h3 id="create_options"><a href="#create_options">fn create_options</a></h3>
+<pre>pub fn create_options() -&gt; <a href="#CreateOptions">CreateOptions</a></pre>
+<p>Options that make the same tree give the same archive, byte for
+byte, on any machine and for any user: a time of 0, ids of 0, no
+names, and hard links recorded. Members are always written in the
+order of their names.</p>
+<h3 id="options"><a href="#options">fn options</a></h3>
+<pre>pub fn options() -&gt; <a href="#Options">Options</a></pre>
+<p>The defaults: at most 1 GiB and 1000000 members, a umask of 022,
+no setuid, setgid or sticky bits, times restored, owners left
+alone, files written in place.</p>
+<h3 id="create"><a href="#create">fn create</a></h3>
+<pre>pub fn create[W: <a href="io.html#Writer">io.Writer</a>](w: mut <a href="#Writer">Writer</a>[W], dir: string, o: <a href="#CreateOptions">CreateOptions</a>) -&gt; <a href="prelude.html#Result">Result</a>[size, <a href="#Error">Error</a>]</pre>
+<p>Archives everything below the directory dir, named relative to it,
+and returns how many members were written. dir itself is not a
+member. The archive is not closed.</p>
+<h3 id="extract"><a href="#extract">fn extract</a></h3>
+<pre>pub fn extract[R: <a href="io.html#Reader">io.Reader</a>](r: mut <a href="#Reader">Reader</a>[R], dest: string, o: <a href="#Options">Options</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Report">Report</a>, <a href="#Error">Error</a>]</pre>
+<p>Extracts the rest of the archive below dest, which is made if it
+is missing. Regular files, directories, symbolic links and hard
+links are written; a symbolic link is stored as written and never
+followed. A later member replaces an earlier one of the same name,
+except that a file does not replace a directory nor a directory a
+file. Modes are applied less o.umask, directories&#39; modes and times
+last so that a read-only directory can be filled. Owners are
+restored and files are replaced atomically only when the options
+ask (preserve_owner, atomic).</p>
+<p>A member that is refused (the rules are the archive package&#39;s), is
+of a kind that is not created (devices, pipes), or fails in the
+file system, is listed in the Report with the reason, and the
+extraction goes on. It ends with an Error when the archive is
+malformed or its source fails, when it holds more than
+o.max_entries members, or when its files pass o.max_bytes; what
+was written before stays.</p>
+<h2>Types</h2>
+<h3 id="Error"><a href="#Error">enum Error</a></h3>
+<pre>pub enum Error {
+    /// The source or the sink failed.
+    Io(<a href="io.html#Error">io.Error</a>)
+    /// The header that starts at byte `at` of the archive is malformed.
+    Header(at: size, why: string)
+    /// The archive ends at byte `at`, inside a header or a member.
+    Truncated(at: size)
+    /// A cap was passed: meta_max, or one of extract&#39;s.
+    Limit(why: string)
+    /// A header that cannot be written, or a Writer used out of order.
+    Entry(why: string)
+}</pre>
+<p>Why an archive could not be read or written.</p>
+<h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
+<p>The error as one line starting with &#34;tar: &#34;.</p>
+</div>
+<h3 id="Kind"><a href="#Kind">enum Kind</a></h3>
+<pre>pub enum Kind {
+    /// A regular file.
+    File
+    /// A directory.
+    Dir
+    /// A symbolic link; Header.link is what it holds.
+    Symlink
+    /// A hard link to the earlier member named by Header.link.
+    Hardlink
+    /// A character device.
+    Char
+    /// A block device.
+    Block
+    /// A named pipe.
+    Fifo
+    /// Anything else; Header.typeflag says what the archive calls it.
+    Other
+}</pre>
+<p>What a member is.</p>
+<h3 id="Header"><a href="#Header">struct Header</a></h3>
+<pre>pub struct Header {
+    /// The member&#39;s name, as the archive spells it; a directory&#39;s
+    /// usually ends in a slash.
+    pub name: string
+    /// The target of a symbolic link, or the name of the member a
+    /// hard link refers to; empty for the rest.
+    pub link: string
+    /// What the member is.
+    pub kind: <a href="#Kind">Kind</a>
+    /// The type byte of the header: &#39;0&#39; a file, &#39;5&#39; a directory and so
+    /// on. A Writer reads it only for Kind.Other.
+    pub typeflag: u8
+    /// Permission bits, with setuid, setgid and sticky.
+    pub mode: int
+    /// The owner&#39;s numeric id.
+    pub uid: int
+    /// The group&#39;s numeric id.
+    pub gid: int
+    /// The owner&#39;s name; empty for none.
+    pub uname: string
+    /// The group&#39;s name; empty for none.
+    pub gname: string
+    /// The length of the member&#39;s bytes; for a sparse member, of its
+    /// logical content.
+    pub size: size
+    /// Last modification, in seconds since the Unix epoch.
+    pub mtime: int
+    /// The nanoseconds beyond mtime, 0 to 999999999.
+    pub mtime_nanos: int
+    /// The major number of a device.
+    pub dev_major: int
+    /// The minor number of a device.
+    pub dev_minor: int
+    /// The PAX records the fields above do not hold, in the archive&#39;s
+    /// order: atime, ctime, SCHILY.xattr.* and whatever else was
+    /// written. A Writer writes them out, sorted by key.
+    pub pax: <a href="prelude.html#List">List</a>[(string, string)]
+}</pre>
+<p>One member as its header describes it.</p>
+<h3 id="Reader"><a href="#Reader">struct Reader</a></h3>
+<pre>pub struct Reader[R: <a href="io.html#Reader">io.Reader</a>] {
+    // private fields omitted
+}</pre>
+<p>An archive read through an io.Reader, one member after another.
+next() moves to the next member and returns its header; until the
+following next(), the Reader is an io.Reader of that member&#39;s
+bytes, ending where the member ends.</p>
+<h4 id="Reader.next"><a href="#Reader.next">fn (Reader) next</a></h4>
+<div class="method">
+<pre>pub fn (r: mut <a href="#Reader">Reader</a>[R]) next() -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#Option">Option</a>[<a href="#Header">Header</a>], <a href="#Error">Error</a>]</pre>
+<p>Moves to the next member, past whatever is unread of the current
+one, and returns its header; None at the end of the archive.</p>
+</div>
+<h4 id="Reader.read_some"><a href="#Reader.read_some">fn (Reader) read_some</a></h4>
+<div class="method">
+<pre>pub fn (r: mut <a href="#Reader">Reader</a>[R]) read_some(max: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>Up to max bytes of the current member, and an empty string at its
+end. A max of 0 reads nothing and returns &#34;&#34; at once (io.Reader).</p>
+</div>
+<h4 id="Reader.read"><a href="#Reader.read">fn (Reader) read</a></h4>
+<div class="method">
+<pre>pub fn (r: mut <a href="#Reader">Reader</a>[R]) read(max: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
+<p>read_some as the io.Reader interface spells it. Data that is not
+what the format allows comes back as io.Error.Data with the reason,
+which failure() has as well.</p>
+</div>
+<h4 id="Reader.failure"><a href="#Reader.failure">fn (Reader) failure</a></h4>
+<div class="method">
+<pre>pub fn (r: <a href="#Reader">Reader</a>[R]) failure() -&gt; string</pre>
+<p>Why the last read failed; empty when none has.</p>
+</div>
+<h3 id="Writer"><a href="#Writer">struct Writer</a></h3>
+<pre>pub struct Writer[W: <a href="io.html#Writer">io.Writer</a>] {
+    // private fields omitted
+}</pre>
+<p>An archive written through an io.Writer: write_header for each
+member, then exactly Header.size bytes through write, and close()
+at the end. It is an io.Writer of the current member&#39;s bytes.
+Dropping it closes it too, though a failure then is lost.</p>
+<h4 id="Writer.write_header"><a href="#Writer.write_header">fn (Writer) write_header</a></h4>
+<div class="method">
+<pre>pub fn (w: mut <a href="#Writer">Writer</a>[W]) write_header(h: <a href="#Header">Header</a>) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<p>Starts a member. Whatever ustar cannot hold goes into a PAX header
+written in front: a name that does not split into 155 and 100
+bytes, a link target over 100, a size of 8 GiB or more, an id over
+2097151, a time before the epoch or with nanoseconds, any of these
+that is not ASCII, and the records in h.pax. Fails when the
+previous member is still short of its bytes, when a name is empty
+or holds a NUL, or a number is negative.</p>
+</div>
+<h4 id="Writer.write_some"><a href="#Writer.write_some">fn (Writer) write_some</a></h4>
+<div class="method">
+<pre>pub fn (w: mut <a href="#Writer">Writer</a>[W]) write_some(data: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<p>Writes bytes of the current member; the padding follows its last
+byte. More than the header announced is an error.</p>
+</div>
+<h4 id="Writer.write"><a href="#Writer.write">fn (Writer) write</a></h4>
+<div class="method">
+<pre>pub fn (w: mut <a href="#Writer">Writer</a>[W]) write(data: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
+<p>write_some as the io.Writer interface spells it; a misuse comes
+back as io.Error.Data with the reason, which failure() has as well.</p>
+</div>
+<h4 id="Writer.failure"><a href="#Writer.failure">fn (Writer) failure</a></h4>
+<div class="method">
+<pre>pub fn (w: <a href="#Writer">Writer</a>[W]) failure() -&gt; string</pre>
+<p>Why the last write failed; empty when none has.</p>
+</div>
+<h4 id="Writer.sink"><a href="#Writer.sink">fn (Writer) sink</a></h4>
+<div class="method">
+<pre>pub fn (w: <a href="#Writer">Writer</a>[W]) sink() -&gt; borrow W</pre>
+<p>The writer the archive goes to: how a program that built an
+archive in memory reads it back.</p>
+</div>
+<h4 id="Writer.add"><a href="#Writer.add">fn (Writer) add</a></h4>
+<div class="method">
+<pre>pub fn (w: mut <a href="#Writer">Writer</a>[W]) add(h: <a href="#Header">Header</a>, data: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<p>Writes one whole member: the header, with its size set to the
+length of data, and data.</p>
+</div>
+<h4 id="Writer.close"><a href="#Writer.close">fn (Writer) close</a></h4>
+<div class="method">
+<pre>pub fn (w: mut <a href="#Writer">Writer</a>[W]) close() -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<p>Ends the archive with its two blocks of zeros. Fails when the last
+member is short of its bytes. Writes after it are refused.</p>
+</div>
+<h4 id="Writer.into_inner"><a href="#Writer.into_inner">fn (Writer) into_inner</a></h4>
+<div class="method">
+<pre>pub fn (w: own <a href="#Writer">Writer</a>[W]) into_inner() -&gt; <a href="prelude.html#Result">Result</a>[W, <a href="#Error">Error</a>]</pre>
+<p>Ends the archive, as close does, and gives back what it was written
+to: a compressor in front of a file, which the caller then closes
+itself and so learns whether its last bytes were written.</p>
+</div>
+<h4 id="Writer.drop"><a href="#Writer.drop">fn (Writer) drop</a></h4>
+<div class="method">
+<pre>pub fn (w: own <a href="#Writer">Writer</a>[W]) drop()</pre>
+<p>Runs when a Writer goes out of scope: closes it if close() was not
+called, discarding any error.</p>
+</div>
+<h4 id="Writer.add_tree"><a href="#Writer.add_tree">fn (Writer) add_tree</a></h4>
+<div class="method">
+<pre>pub fn (w: mut <a href="#Writer">Writer</a>[W]) add_tree(path: string, name: string, o: <a href="#CreateOptions">CreateOptions</a>) -&gt; <a href="prelude.html#Result">Result</a>[size, <a href="#Error">Error</a>]</pre>
+<p>Adds what is at path under the member name <code>name</code>: a file, a
+symbolic link (stored as a link, never followed), or a directory
+with everything below it, each directory&#39;s names in byte order. A
+file that an earlier add_tree or create of this Writer wrote under
+another name is a hard link to that member (CreateOptions).
+Returns how many members were written. Anything else, a device or
+a socket, is an error. A file that shrinks while it is read is an
+error too, and leaves the archive unfinished.</p>
+</div>
+<h3 id="CreateOptions"><a href="#CreateOptions">struct CreateOptions</a></h3>
+<pre>pub struct CreateOptions {
+    /// When set, every member&#39;s modification time, in Unix seconds;
+    /// otherwise each file&#39;s own, to the nanosecond.
+    pub mtime: <a href="prelude.html#Option">Option</a>[int]
+    /// The owner&#39;s id of every member, unless owners is set.
+    pub uid: int
+    /// The group&#39;s id of every member, unless owners is set.
+    pub gid: int
+    /// The owner&#39;s name of every member; empty for none.
+    pub uname: string
+    /// The group&#39;s name of every member; empty for none.
+    pub gname: string
+    /// When set, each member records the numeric owner and group of
+    /// its file, as stat reports them, instead of uid and gid.
+    pub owners: bool
+    /// When set, a file that has several names in the tree is written
+    /// once, under the first of them, and each other name is a hard
+    /// link member that refers to it, as tar does: extracting gives
+    /// one file with those names again. Otherwise each name is a
+    /// member with a copy of the content.
+    pub hard_links: bool
+}</pre>
+<p>What create records besides the tree itself.</p>
+<h3 id="Options"><a href="#Options">struct Options</a></h3>
+<pre>pub struct Options {
+    /// The most bytes of file content written in all before the
+    /// extraction ends with Limit.
+    pub max_bytes: size
+    /// The most members read before it ends with Limit.
+    pub max_entries: size
+    /// Permission bits taken away from every mode, as a umask.
+    pub umask: int
+    /// Whether setuid, setgid and sticky bits are applied; they are
+    /// dropped otherwise.
+    pub keep_special: bool
+    /// Whether modification times are restored.
+    pub set_times: bool
+    /// Whether each member is given to the numeric owner and group
+    /// its header records. Only a privileged process may give files
+    /// away: for any other the owner stays the one who extracts, and
+    /// that is not a failure.
+    pub preserve_owner: bool
+    /// Whether each file is written beside its place, synced and
+    /// renamed into it, so that a file being replaced is at every
+    /// moment the old one or the new one whole (os.write_file_atomic),
+    /// and the directories written to are synced at the end. It costs
+    /// a sync for every file. Otherwise a file is written in place.
+    pub atomic: bool
+}</pre>
+<p>What extract is allowed to do.</p>
+<h3 id="Failure"><a href="#Failure">struct Failure</a></h3>
+<pre>pub struct Failure {
+    /// The member&#39;s name as the archive spells it.
+    pub name: string
+    /// Why it was not written.
+    pub why: string
+}</pre>
+<p>A member extract did not write, and why.</p>
+<h3 id="Report"><a href="#Report">struct Report</a></h3>
+<pre>pub struct Report {
+    /// Members written.
+    pub entries: size
+    /// Bytes of file content written.
+    pub bytes: size
+    /// Members refused or failed, in the archive&#39;s order.
+    pub failed: <a href="prelude.html#List">List</a>[<a href="#Failure">Failure</a>]
+}</pre>
+<p>What an extraction did.</p>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

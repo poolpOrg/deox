@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>docs/tutorial/code/09_modules/textkit/slug/slug.dx · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../../../../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../../../../../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../../../../../../index.html"><img src="../../../../../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../../../../../index.html#features">Features</a>
+    <a href="../../../../../../personas.html">Who for</a>
+    <a href="../../../../../../playground.html">Playground</a>
+    <a href="../../../../../../docs/README.html">Docs</a>
+    <a href="../../../../../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../../../../../index.html">deox</a> › docs › tutorial › code › 09_modules › textkit › slug › <b>slug.dx</b></nav>
+<main>
+<pre class="code source" data-lang="dx">// Slugs: text made safe for a URL path.
+//
+//   slug.make("Hello, World!")   // "hello-world"
+
+/// The longest slug make returns, in bytes.
+pub let max_len: size = 64
+
+/// A lower-case slug of s: runs of anything but ASCII letters and digits
+/// become one hyphen, and none is left at either end.
+pub fn make(s: string) -&gt; string {
+    mut out = strbuf()
+    mut gap = false
+    for i in 0..s.len() {
+        if out.len() &gt;= max_len { break }
+        let c = lower(s[i])
+        if is_word(c) {
+            if gap &amp;&amp; out.len() &gt; 0 { out.push_byte('-') }
+            out.push_byte(c)
+            gap = false
+        } else {
+            gap = true
+        }
+    }
+    return out.into_string()
+}
+
+fn lower(c: u8) -&gt; u8 {
+    if c &gt;= 'A' &amp;&amp; c &lt;= 'Z' { return c + 32 }
+    return c
+}
+
+fn is_word(c: u8) -&gt; bool { return c &gt;= 'a' &amp;&amp; c &lt;= 'z' || c &gt;= '0' &amp;&amp; c &lt;= '9' }
+</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../../../../../main.js" defer></script>
+</body>
+</html>

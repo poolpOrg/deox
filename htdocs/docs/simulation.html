@@ -1,0 +1,393 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deterministic simulation testing: a design sketch · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../playground.html">Playground</a>
+    <a href="../docs/README.html" aria-current="page">Docs</a>
+    <a href="../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>simulation.md</b></nav>
+<main>
+<h1 id="deterministic-simulation-testing-a-design-sketch"><a href="#deterministic-simulation-testing-a-design-sketch">Deterministic simulation testing: a design sketch</a></h1>
+<p>Status: a sketch, not a decision. Nothing of it is implemented. It is
+written to find out whether <code>deox test</code> can run a concurrent program's
+tests so that a failing interleaving of its tasks is found by a seed,
+reproduced from it, and made small, and how much of the runtime that
+asks to replace.</p>
+<h2 id="why"><a href="#why">Why</a></h2>
+<p>A concurrency bug is a schedule. The test that has it passes a
+thousand times and fails on the build machine; the failure prints a
+panic and nothing that would bring the schedule back. Adding prints
+changes the timing, and the bug goes away.</p>
+<p>Today's runtime cannot repeat a run, by design. Tasks are spread over
+<code>DEOX_WORKERS</code> threads that steal from each other (SPEC §6.2). A
+readied task sits in a next slot that another worker takes after ten
+microseconds of real time. A timer thread readies sleepers by the
+monotonic clock, and the same thread is the monitor that hands a
+worker's queues to another when a foreign call lasts a hundred
+microseconds. A poller thread readies tasks as the kernel reports
+descriptors. Each of these depends on real time and on which thread
+runs first.</p>
+<p>The one seed there is does not help. SPEC §6.4 says the runtime's
+random source is seedable; it is <code>dx_rand</code> in <code>runtime/deox.c</code>, a
+xorshift that <code>dx_select</code> draws its starting case from, seeded by
+<code>dx_init</code> from <code>DEOX_SEED</code> (a zero is ignored). The state is one word
+that every worker reads and writes with relaxed atomics, so with more
+than one worker the draws are shared out in whatever order the threads
+reach it, and a seeded run still differs from the next. No test or
+document mentions the variable. The WebAssembly scheduler
+(<code>runtime/deox_tasks.c</code>) is on one thread and its <code>dx_rand</code> starts from
+a constant, so it repeats its select choices, but it cannot be seeded,
+it runs its queue in order, and it sleeps on the real clock.</p>
+<p>FoundationDB ran its whole cluster in one process, on one thread,
+against a simulated network and disk, under a seed; TigerBeetle does
+the same with a virtual clock and storage faults. Both found the bugs
+that matter in a distributed database this way, before users did, at
+the price of putting every source of nondeterminism behind it.</p>
+<p>deoxlang is placed to pay less of that price. Tasks are the runtime's,
+not the operating system's, and they switch only where they park or
+yield (§6.1). Safe code cannot race on shared data (§1 goal 1): what
+two tasks share goes through a channel, a <code>sync.Mutex</code> or a
+<code>sync.AtomicInt</code>, whose operations are sequentially consistent
+(<code>std/sync</code>). So a run on one thread that switches at those points,
+and only there, can produce every outcome a parallel run of safe code
+can. A simulator for C or Go cannot say that: a data race there has
+outcomes no interleaving of whole operations gives.</p>
+<p>This serves the people who write network services, storage engines
+and databases, and the backends between them: a replication protocol,
+a write-ahead log, a pool that must give back what it lent.</p>
+<h2 id="the-idea"><a href="#the-idea">The idea</a></h2>
+<p><code>deox test -sched=seed:N DIR</code> runs each test under the simulator with
+seed <code>N</code>. <code>-sched=seeds:K</code> runs each test under the seeds 1 to <code>K</code>.
+A test that should always be simulated says so:</p>
+<pre class="code">import "runtime/sim"
+import "time"
+
+@test(seeds: 500)
+fn replica_catches_up() -&gt; Result[(), Error] {
+    let net = sim.network()
+    let a = start_node(net, "a:7000")?
+    let b = start_node(net, "b:7000")?
+    a.put("k", "v")?
+    net.partition("a", "b")
+    time.sleep(30 * time.second)            // virtual: returns at once
+    net.heal()
+    eventually(fn() =&gt; b.get("k") == Some("v"), 10 * time.second)?
+    return Ok
+}</pre>
+<p><code>@test</code> gains one optional argument, <code>seeds</code>, written as a call's
+argument by name (SYNTAX.md §5b). The set of attributes is closed
+(SYNTAX.md §16), so this is added there, not invented.</p>
+<p>Under the simulator:</p>
+<ul>
+<li><strong>One thread runs every task.</strong> There are no other workers, no
+poller thread, no timer thread and so no monitor. The program's
+first thread is the only one the runtime starts.</li>
+<li><strong>The seed chooses.</strong> At each point where the real scheduler would
+let threads race, the simulator draws from a generator seeded by <code>N</code>:
+which runnable task runs next, the starting case of a <code>select</code>, and
+whether a task that readies another keeps running.</li>
+<li><strong>Time is virtual.</strong> It moves only when no task can run, and then
+straight to the earliest thing waiting for it.</li>
+<li><strong>The outside is simulated.</strong> Sockets are in-memory, names resolve
+from a table, and files are real but every operation can be made to
+fail, by rates the test sets and draws the seed makes.</li>
+<li><strong>What cannot be simulated is reported.</strong> A foreign call, a child
+process, a callback from a thread of C's own.</li>
+</ul>
+<p>The guarantee: **the same seed, the same test binary and the same
+inputs (arguments, environment, the files read) give the same
+schedule**: the same decisions, the same virtual times, the same
+injected faults and the same output. Foreign code is outside it, and a
+run that called any says so.</p>
+<h2 id="what-is-virtualised"><a href="#what-is-virtualised">What is virtualised</a></h2>
+<h3 id="the-scheduler"><a href="#the-scheduler">The scheduler</a></h3>
+<p>The simulator's scheduler is the WebAssembly one's policy, natively.
+<code>deox_tasks.c</code> already has what one thread needs: a run queue, a
+deadline-ordered list of sleepers, channels, <code>select</code>, wait groups and
+a mutex with locks that are nothing on one thread, and the deadlock
+panic ("every task is waiting, and nothing can wake one"). What it does
+not have natively is the switch, which is Asyncify's there. A native
+build gives it <code>dx_ctx_switch</code>, the hosted runtime's own assembly, and
+the task's stack from the hosted stack pool, so the prologue check and
+the panic trace work as they do in a hosted build.</p>
+<p>Three changes to that policy:</p>
+<ul>
+<li>The next task is drawn from the runnable ones by the seed, not
+taken from the head of the queue.</li>
+<li><code>dx_rand</code> is seeded from <code>N</code>, and draws only for <code>select</code>.</li>
+<li><strong>Yield points.</strong> A lock, an unlock, an <code>AtomicInt</code> operation and a
+<code>spawn</code> may yield, with a probability the seed draws per run. This is
+what makes the claim of the previous section true: two tasks that
+update an atomic between parks interleave there in a parallel run,
+and the simulator must be able to interleave them too.</li>
+</ul>
+<p>The runtime of a simulated test is a separate compile of the hosted
+runtime, with <code>-DDX_SIM</code>, which takes the scheduler, the clock, the
+sockets and the hooks from the simulator. The test runner already
+compiles the runtime once per set of flags (<code>internal/testrun/rtcache.go</code>);
+this is one more set. An ordinary build is not touched and pays
+nothing, not even a branch.</p>
+<h3 id="the-clock"><a href="#the-clock">The clock</a></h3>
+<p>Four functions make up time for the whole runtime: <code>dx_now_ns</code> and
+<code>dx_unix_ns</code>, which <code>time.now</code> and <code>time.unix_nanos</code> read;
+<code>dx_sleep_ns</code>, behind <code>time.sleep</code>; and <code>dx_sleep_or</code>, behind
+<code>time.sleep_or</code>. <code>time</code>'s timers and tickers are tasks that sleep
+(<code>std/time/timers.dx</code>), and <code>std/context</code>'s deadlines are tasks that
+call <code>time.sleep_or</code>, so both become virtual with nothing changed in
+them. Task-scope deadlines (docs/scopes.md) are one timer each and
+follow.</p>
+<p>The virtual clock starts at a fixed instant, the same for every seed.
+When the run queue is empty, the clock jumps to the earliest sleeper,
+timer or network delivery, and readies what is due. A test that sleeps
+for an hour takes as long as its computation.</p>
+<p>Compute does not move the clock. A task that reads <code>time.now()</code> in a
+loop without parking, waiting for it to change, would spin for ever.
+The simulator counts clock reads between parks and, past a bound,
+panics with the instruction: "this task reads the clock 10000 times
+without parking; under simulation time moves only when every task
+waits: sleep, or wait on a channel or a timer".</p>
+<p>A run in which every task waits and nothing is due is a deadlock. A
+hosted run would wait until the test's timeout; the simulator panics
+at once, with <code>runtime.dump_tasks()</code>'s listing of what each task waits
+on, and the seed.</p>
+<h3 id="the-network"><a href="#the-network">The network</a></h3>
+<p>The poller is replaced by a simulated network in the runtime: a
+listener is an entry in a table of addresses, a connection is a pair
+of in-memory queues, and a write is delivered to the other end after a
+latency the seed draws within bounds the test sets. Readiness is a
+delivery, ordered by the virtual clock. <code>net.listen</code>, <code>accept</code>, <code>dial</code>,
+<code>read</code>, <code>write</code>, <code>close_write</code> and the UDP calls keep their signatures;
+what changes is the runtime under <code>dx_rt_accept</code>, <code>dx_rt_dial</code>,
+<code>dx_rt_read</code> and <code>dx_rt_write</code>.</p>
+<p>Name resolution, which a hosted build does on threads of its own
+(<code>dx_dns_main</code>), is a lookup in the simulated network's table. A dial
+to an address nobody listens on is refused, as on a real host; a name
+nobody registered is <code>io.Error.NotFound</code>. Nothing leaves the process.
+Several nodes of a cluster are tasks of one process, each with
+addresses of its own.</p>
+<h3 id="files"><a href="#files">Files</a></h3>
+<p>Files are real, and the runtime's calls on them are synchronous system
+calls, which run on the one thread in program order: they are
+deterministic for the same files. What the simulator adds is failure.</p>
+<h3 id="faults"><a href="#faults">Faults</a></h3>
+<p><code>runtime/sim</code> gives a test the hooks:</p>
+<pre class="code">sim.disk(sim.DiskFaults{ error: 0.001, short_write: 0.001, fsync: 0.0005 })
+let net = sim.network()
+net.latency(1 * time.millisecond, 50 * time.millisecond)
+net.faults(sim.NetFaults{ reset: 0.001, partial_read: 0.05 })
+net.partition("a", "b")
+net.heal()
+if sim.buggify() { return Err(Timeout) }    // false outside the simulator</pre>
+<ul>
+<li>A disk error is <code>io.Error.Other</code> with the system's code (EIO,
+ENOSPC), from the runtime's wrappers of open, read, write, rename and
+<code>sync</code>, so the code under test sees what a failing disk would give.
+A short write writes part and fails.</li>
+<li>A reset ends a connection with ECONNRESET at both ends; a partial
+read returns fewer bytes than were available; a partition holds back
+deliveries between two addresses until <code>heal</code>.</li>
+<li><code>sim.buggify()</code> is FoundationDB's: code under test marks a rare path
+(a timeout, a retry, a cache miss) and the simulator takes it at a
+rate the seed draws. Outside the simulator it is false, and the
+branch is a load of a constant.</li>
+</ul>
+<p>Every fault is a draw from the seed's generator for faults, and a run
+lists the faults it injected when it fails.</p>
+<h3 id="randomness"><a href="#randomness">Randomness</a></h3>
+<p>Every source a test could read gives the seed's numbers: the keys of
+the tables' hashes, which decide the order a <code>Map</code> is walked in (what
+<code>DEOX_HASH_SEED</code> fixes today), <code>random.entropy</code>, and <code>crypto/rand</code>. A
+simulated test is a test build, and nothing in it is a secret.</p>
+<p>Each purpose has a stream of its own, split from the seed: the
+schedule, <code>select</code>, faults, entropy. A test that draws one more random
+number then shifts that stream only, not the schedule, which keeps a
+seed's run recognisable while the test is being edited.</p>
+<p>The runtime must not let an address steer a decision. <code>dx_select</code>
+sorts its channels by address, but only to lock them in order; the
+case is chosen by the draw. That this holds everywhere is a test, not
+an assumption (step 1).</p>
+<h3 id="what-breaks-determinism-and-is-reported"><a href="#what-breaks-determinism-and-is-reported">What breaks determinism, and is reported</a></h3>
+<ul>
+<li><strong>Foreign calls.</strong> C code may start threads, read the clock or the
+network, and keep state between calls. The simulator counts each
+<code>extern "c"</code> function called, and a run that called any ends its
+report with "this run called foreign code (sqlite3_step 41 times):
+the schedule of its tasks repeats, what the C code did need not".
+<code>-sched=strict</code> makes the first foreign call a failure instead. The
+runtime's own system calls (files, <code>print</code>) are not foreign here.</li>
+<li><strong>A blocking foreign call</strong> holds the only thread. There is no
+monitor to hand its work to another, so a call that waits for
+something another task would do deadlocks the run. It is reported as
+a deadlock inside that call.</li>
+<li><strong>A callback from a thread of C's own</strong> panics: "a callback from a
+thread that is not the program's cannot run under simulation".</li>
+<li><strong>Child processes</strong> (<code>std/os/process</code>) run for real, on real time; a
+run that starts one is reported as foreign code is.</li>
+</ul>
+<h2 id="interaction-with-the-rest-of-the-language"><a href="#interaction-with-the-rest-of-the-language">Interaction with the rest of the language</a></h2>
+<ul>
+<li><strong>Ownership and sharing</strong> (§2, §6.3) are unchanged, and are what
+make the yield points enough: what is not behind a channel, a lock or
+an atomic cannot be reached by two tasks.</li>
+<li><strong>Biased counting</strong> marks an object shared when it crosses tasks; on
+one thread every count update is still made, atomically or not as
+the header says, so the simulator runs the code a hosted build runs.</li>
+<li><strong>The cycle collector</strong> runs per task, synchronously, with no thread
+of its own (§2.4). Its threshold adapts to counts, not time, so it
+collects at the same points in every run of a seed.</li>
+<li><strong>Panics</strong> (§7.6) end the process; the runner reports the seed.</li>
+<li><strong>Generics</strong> (§3.1) and the <strong>backends</strong> are untouched: both call
+the runtime, and the simulator is behind it. The test table
+<code>internal/cgen/gen.go</code> writes gains each test's <code>seeds</code>.</li>
+<li><strong>WebAssembly.</strong> The same policy runs under Asyncify; a simulated
+<code>deox test -target wasi/wasm32</code> replaces its queue order and its
+<code>nanosleep</code> the same way.</li>
+</ul>
+<h2 id="deox-test"><a href="#deox-test"><code>deox test</code></a></h2>
+<p><code>internal/testrun</code> already runs each test as a process of its own,
+<code>bin --run NAME</code>, with its environment set by the runner. A simulated
+test is that process with <code>DEOX_SCHED=N</code>, once per seed, the runtime
+compiled with <code>-DDX_SIM</code>. Seeds run in parallel, as packages do under
+<code>-p</code>. The first failure stops that test's seeds and is reported:</p>
+<pre class="code">FAIL replica_catches_up (seed 4127 of 500; 812 switches, 3 faults, 41.2 s virtual)
+     panic: assertion failed: b has the entry a committed
+       at raft.check_log (raft/raft_test.dx:88)
+     rerun: deox test -sched=seed:4127 ./raft
+     shrunk to 37 switches and 1 fault: testdata/sched/replica_catches_up/4127</pre>
+<p>A test's timeout stays real time: a simulated test can still compute
+for ever.</p>
+<h2 id="shrinking"><a href="#shrinking">Shrinking</a></h2>
+<p>A run is a stream of decisions: for each choice, an index among the
+candidates. With <code>DEOX_SCHED_TRACE=FILE</code> the runtime writes the
+stream as it goes, and with <code>DEOX_SCHED_REPLAY=FILE</code> it reads choices
+from the file instead of drawing them, taking the first candidate where
+the file has none or names one out of range, as Hypothesis replays a
+shortened input.</p>
+<p>On a failure the runner shrinks, keeping each change after which the
+test still fails with the same first line:</p>
+<ol>
+<li>each injected fault, removed;</li>
+<li>each switch away from a task that could have gone on, replaced by
+going on, so that the schedule has as few preemptions as it can
+(CHESS bounds its search the same way);</li>
+<li>the decisions after the failure, dropped.</li>
+</ol>
+<p>The result is written to <code>testdata/sched/NAME/SEED</code>, and every later
+run of the tests replays it first, as the fuzz corpus is (SPEC §8.5).
+A trace is tied to the binary it was made with: after a change to the
+code it replays as far as its choices still make sense, which is what
+a fuzz input does too.</p>
+<h2 id="alternatives-not-taken"><a href="#alternatives-not-taken">Alternatives not taken</a></h2>
+<ul>
+<li>**The hosted runtime with <code>DEOX_WORKERS=1</code> and <code>DEOX_SEED</code>.** The
+closest thing today. It still has the timer, poller and monitor
+threads, the real clock, and grace periods measured in real
+nanoseconds, so it does not repeat.</li>
+<li><strong>Record and replay</strong> (rr). It replays one run exactly, threads
+included, but explores nothing, and a recording is the one machine's.
+It stays useful beside this.</li>
+<li><strong>A clock passed as an argument</strong>, an interface for time and one for
+the network, as many simulators in libraries do. It threads a
+parameter through every function and still misses the timers, the
+contexts and every library that reads the clock itself.</li>
+<li><strong>Deterministic multithreading</strong> (Kendo, CoreDet). It keeps the
+parallelism and repeats the order of synchronisation, at a large
+cost in the runtime, and explores nothing either.</li>
+<li><strong>Exhaustive exploration</strong> (loom, CHESS). Complete for small tests,
+and possible later over the same decision stream (Open questions).</li>
+</ul>
+<h2 id="how-it-would-be-built"><a href="#how-it-would-be-built">How it would be built</a></h2>
+<p>Each step stands alone, with its own test:</p>
+<ol>
+<li><strong>A native single-threaded scheduler under a seed.</strong> <code>-DDX_SIM</code> in
+<code>runtime/deox.c</code> takes <code>deox_tasks.c</code>'s queue, sleepers, channels,
+select, wait groups and mutex over <code>dx_ctx_switch</code>, starts no other
+thread, draws the next task and <code>select</code>'s case from <code>DEOX_SCHED</code>.
+Tests that touch the network are refused under it, saying so. Test:
+<code>TestSimRepeats</code> in <code>cmd/deox</code>, a program of fifty tasks over
+channels, select and a mutex, whose printed interleaving is the same
+for one seed run twice, once with address randomisation off and
+once on, and differs between seeds.</li>
+<li><strong>The virtual clock.</strong> <code>dx_now_ns</code>, <code>dx_unix_ns</code>, <code>dx_sleep_ns</code>,
+<code>dx_sleep_or</code>; the deadlock report with the task dump; the bound on
+clock reads. Test: std/time's and std/context's tests pass under
+simulation, an hour of <code>time.tick</code> runs in milliseconds, and a
+deadlock and a clock loop are reported with their messages.</li>
+<li>**<code>deox test -sched</code> and <code>@test(seeds:)</code>.** The flag in
+<code>cmd/deox/flags.go</code>, the seeds in <code>internal/testrun</code>, the attribute's
+argument in the checker and in <code>gen.go</code>'s test table, hash keys and
+entropy from the seed. Test: a test in <code>internal/testrun/testdata</code>
+that loses an update across a park passes without <code>-sched</code>, fails
+under one of the seeds 1 to 200, and fails again under the seed it
+reports.</li>
+<li><strong>The simulated network.</strong> Listeners, connections, latency and
+names in the runtime under <code>dx_rt_*</code>; <code>runtime/sim</code>'s <code>network</code>.
+Test: std/net's and std/net/http's tests pass under a hundred seeds;
+a dial to an outside address is refused with its message.</li>
+<li>**Faults and <code>buggify</code>.** The disk and network faults of
+<code>runtime/sim</code>. Test: a write-ahead log that checks its fsyncs,
+under faults, recovers or reports every injected error as an
+<code>io.Error</code>; the fault list printed on failure.</li>
+<li><strong>Foreign code reported</strong>, and <code>-sched=strict</code>. Test: std/database/sqlite's
+tests report their calls; under <code>strict</code> the first call fails.</li>
+<li><strong>Traces and shrinking.</strong> <code>DEOX_SCHED_TRACE</code>, <code>DEOX_SCHED_REPLAY</code>,
+the three passes, <code>testdata/sched</code>. Test: step 3's test shrinks to
+the two switches that lose the update, and its file replays.</li>
+<li><strong>Yield points</strong> at locks, atomics and spawns, then the same
+simulator under <code>-target wasi/wasm32</code>. Test: a lost update between
+two <code>AtomicInt</code> loads and stores with no park between them, found
+under some seed.</li>
+</ol>
+<h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
+<ul>
+<li><strong>Crashes.</strong> TigerBeetle's storage faults include a crash that loses
+what was written and not synced, and torn writes. That needs the
+simulator to hold unsynced writes itself, a file system in memory,
+which this sketch leaves for after step 5.</li>
+<li><strong>Exhaustive search.</strong> The decision stream is what a depth-first
+search over schedules walks. Bounded by preemptions, as CHESS does,
+it would prove a small test correct for every schedule, not just
+the sampled ones.</li>
+<li><strong>Several processes.</strong> A cluster as tasks of one process covers code
+written for it; a test of a real binary against another needs the
+simulator to run both, which FoundationDB did and this does not.</li>
+<li><strong>Seeds across changes.</strong> Streams per purpose keep a seed's run
+recognisable while a test is edited, but not while the code under
+test is. Whether traces should carry enough to say "this no longer
+replays" is unclear.</li>
+<li>**<code>DEOX_SEED</code>.** Once the simulator exists, the hosted variable says
+less than it seems to. It could be documented as seeding <code>select</code>
+alone, or removed in favour of <code>DEOX_SCHED</code>.</li>
+</ul>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

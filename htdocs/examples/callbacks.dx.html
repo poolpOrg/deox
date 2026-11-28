@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>examples/callbacks.dx · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../playground.html">Playground</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../index.html">deox</a> › examples › <b>callbacks.dx</b></nav>
+<main>
+<p class="actions"><a class="btn btn-primary" href="../playground.html?example=examples/callbacks.dx">Run in the playground</a> <a class="btn" href="callbacks.dx" download>Download</a></p>
+<pre class="code source" data-lang="dx">// C calling back into deoxlang: qsort with a comparator written here.
+// A top-level function whose types all have C's representation converts
+// to an extern "c" fn pointer; C's untyped pointers are cast with
+// ffi.as_ptr and ffi.as_void inside unsafe.
+import "ffi"
+
+mut comparisons = 0
+
+// The callback runs on the task's stack even though qsort called it on
+// the thread's; the call to abs inside it goes back to the thread's.
+fn by_value(a: *ffi.c_void, b: *ffi.c_void) -&gt; ffi.c_int {
+    comparisons += 1
+    unsafe {
+        let x = *ffi.as_ptr[ffi.c_int](a)
+        let y = *ffi.as_ptr[ffi.c_int](b)
+        if abs(x - y) == ffi.c_int(0) { return ffi.c_int(0) }
+        if x &lt; y { return ffi.c_int(-1) }
+        return ffi.c_int(1)
+    }
+}
+
+extern "c" fn abs(x: ffi.c_int) -&gt; ffi.c_int
+extern "c" fn qsort(base: *ffi.c_void, n: size, width: size, cmp: extern "c" fn(*ffi.c_void, *ffi.c_void) -&gt; ffi.c_int)
+
+fn apply(cb: extern "c" fn(*ffi.c_void, *ffi.c_void) -&gt; ffi.c_int, a: *ffi.c_void, b: *ffi.c_void) -&gt; ffi.c_int {
+    unsafe { return cb(a, b) }
+}
+
+fn main() {
+    mut xs: [5]ffi.c_int = [5, 3, 9, 1, 7]
+    unsafe {
+        qsort(ffi.as_void[ffi.c_int](&amp;xs[0]), 5, 4, by_value)
+        let first = ffi.as_void[ffi.c_int](&amp;xs[0])
+        let second = ffi.as_void[ffi.c_int](&amp;xs[1])
+        let order = apply(by_value, first, second)
+        print(f"{xs[0]} {xs[1]} {xs[2]} {xs[3]} {xs[4]} {comparisons &gt; 0} {order}")
+    }
+}
+</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

@@ -20,9 +20,14 @@ link leaves for GitHub for what the repository holds:
                   playground offers.
   install.sh      a copy of the installer.
 
-Every output is rewritten on each run; nothing here is committed
-(.gitignore lists what is). The compiler is $DEOX, else ./deox, else
-`deox` on PATH; only the standard library is read, no C compiler runs.
+Every output is rewritten on each run, and committed with the sources:
+the server pulls the repository and serves htdocs/ as it is, so run
+this before committing a change to the pages, the examples, the
+documentation or the standard library (`scripts/test.sh ci-job prose`
+fails when htdocs/ is not what this writes). The compiler is $DEOX,
+else ./deox, else `deox` on PATH; only the standard library is read, no
+C compiler runs, and the output is the same on every machine: the
+library is documented for linux/amd64 whatever this one is.
 The renderer covers the Markdown these files use: ATX headings with
 GitHub's anchors, paragraphs, fenced and indented code, lists, tables,
 block quotes, and the inline forms.
@@ -512,7 +517,7 @@ def build_std(deox):
     with the site's chrome in place of its own style."""
     out = os.path.join(HTDOCS, "std")
     shutil.rmtree(out, ignore_errors=True)
-    run([deox, "doc", "-html", "-o", out, "std"])
+    run([deox, "doc", "-html", "-target", "linux/amd64", "-o", out, "std"])
     n = 0
     for name in os.listdir(out):
         if not name.endswith(".html"):

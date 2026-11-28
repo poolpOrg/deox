@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>deoxlang for VS Code · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../../index.html"><img src="../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../index.html#features">Features</a>
+    <a href="../../personas.html">Who for</a>
+    <a href="../../playground.html">Playground</a>
+    <a href="../../docs/README.html" aria-current="page">Docs</a>
+    <a href="../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../index.html">deox</a> › editors › vscode › <b>README.md</b></nav>
+<main>
+<h1 id="deoxlang-for-vs-code"><a href="#deoxlang-for-vs-code">deoxlang for VS Code</a></h1>
+<p>Syntax highlighting for <code>.dx</code> files, bracket matching, comment toggling
+and indentation, and a client that starts <code>deox lsp</code>: diagnostics as
+you type, hover, go to definition and to a value's type, references
+across the workspace, rename, the outline and workspace symbols,
+completion, signature help, quick fixes for the compiler's mechanical
+errors, inlay hints, semantic colours, folding, and formatting of a
+file or a selection.</p>
+<p>It is not published to the marketplace. Build the <code>.vsix</code> and install
+it from the file.</p>
+<h2 id="build-and-install"><a href="#build-and-install">Build and install</a></h2>
+<p>Node.js 18 or later and npm are needed to build; nothing from the build
+is kept in the repository.</p>
+<pre class="code">cd editors/vscode
+npm install
+npm run compile
+npx vsce package
+code --install-extension deoxlang-0.1.0.vsix</pre>
+<p><code>deox</code> must be on the <code>PATH</code> that VS Code sees, or set <code>deox.path</code>
+to its full path in the settings. The command "deoxlang: Restart the
+language server" restarts it, for instance after installing a new
+<code>deox</code>.</p>
+<h2 id="settings"><a href="#settings">Settings</a></h2>
+<table>
+<thead>
+<tr><th>Setting</th><th>What it does</th></tr>
+</thead>
+<tbody>
+<tr><td><code>deox.path</code></td><td>the <code>deox</code> to run: a name on the <code>PATH</code>, or a full path</td></tr>
+<tr><td><code>deox.target</code></td><td>the platform packages are checked for, <code>OS/ARCH</code> (<code>windows/amd64</code>): the files another system builds, by name suffix or <code>@build</code>, get diagnostics and navigation. Empty is this machine, or <code>DEOX_OS</code>/<code>DEOX_ARCH</code></td></tr>
+<tr><td><code>deox.inlayHints</code></td><td>inferred <code>let</code> types and parameter names in the text; off sets <code>editor.inlayHints.enabled</code> to <code>off</code> for <code>.dx</code> files</td></tr>
+</tbody>
+</table>
+<p>The server's semantic tokens say what a name is (a parameter, a
+variant, a method, a name of the standard library), which the TextMate
+grammar cannot know. They use the protocol's standard token types, so a
+theme colours them as it does for any language;
+<code>semanticTokenScopes</code> in <code>package.json</code> gives the TextMate scopes a
+theme without semantic rules falls back to. <code>"[deox]":
+{"editor.semanticHighlighting.enabled": false}</code> turns them off.</p>
+<p>"Organize Imports" removes the imports nothing uses; to do it on save:</p>
+<pre class="code">{
+  "[deox]": { "editor.codeActionsOnSave": { "source.organizeImports": "explicit" } }
+}</pre>
+<h2 id="format-on-save"><a href="#format-on-save">Format on save</a></h2>
+<p>On by default for <code>.dx</code> files: the extension sets
+<code>editor.formatOnSave</code> for the language, and formatting is the language
+server's, which is what <code>deox fmt</code> writes. To turn it off:</p>
+<pre class="code">{
+  "[deox]": { "editor.formatOnSave": false }
+}</pre>
+<h2 id="what-is-in-here"><a href="#what-is-in-here">What is in here</a></h2>
+<ul>
+<li><code>package.json</code>: the language id <code>deox</code>, the <code>.dx</code> extension, the
+grammar, the settings.</li>
+<li><code>syntaxes/deox.tmLanguage.json</code>: the TextMate grammar. Reserved
+words are the lexer's (<code>internal/token/token.go</code>). The contextual
+words (<code>with from in link borrow default where</code>, and <code>type struct
+enum interface import</code>, which open a declaration) are keywords in
+one position each and ordinary names elsewhere, so each is matched
+with its surroundings: <code>in</code> after a <code>for</code>, <code>borrow</code> after <code>-&gt;</code>,
+<code>default</code> before a colon at the start of a line, <code>type</code> before the
+name it declares, and so on.
+F-strings are scoped as strings with their interpolations as code,
+nested braces and nested strings included.</li>
+<li><code>language-configuration.json</code>: brackets, comments, indentation.</li>
+<li><code>src/extension.ts</code>: the client: it starts the server, hands it the
+settings, and restarts it when <code>deox.path</code> changes.</li>
+</ul>
+<p>To try a change without packaging, open this directory in VS Code and
+press F5: a second window opens with the extension loaded.</p>
+<p>After changing the grammar, check it against the compiler's lexer as
+described in <a href="../README.html">editors/README.md</a>.</p>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../main.js" defer></script>
+</body>
+</html>

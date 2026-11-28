@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>regex · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../playground.html">Playground</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package regex</h1>
+<p><code>import &quot;regex&quot;</code></p>
+<p>Regular expressions: a pattern is parsed into a tree, compiled to a
+small instruction set, and run by a Pike VM, so every thread of the
+non-deterministic machine advances in lock step over the input and
+the time is linear in the text times the pattern, with leftmost-first
+matching and capture groups as in Perl (SPEC §8).</p>
+<p>Syntax: literals, . [abc] [a-z] [^...] * + ? | (...) ^ $ and the
+escapes \d \w \s \D \W \S plus \ before any other character. Matching
+is over bytes; a UTF-8 sequence in the pattern matches itself.</p>
+<p>A pattern from anywhere can be compiled and run: compile returns an
+error, never a panic, groups and stacked repeats nest at most
+max_nesting deep, and matching does not recurse, so neither a deep
+pattern nor a long one can overflow the stack. Time stays linear in
+the text, but a thread carries its captures, so a pattern with very
+many groups costs time and memory in proportion to their number
+times the pattern&#39;s length: bound the length of a pattern that is
+not your own.</p>
+<pre><code>let re = regex.compile(r&#34;(\w+)@(\w+)\.com&#34;)?
+re.is_match(line)
+if let Some(m) = re.find(line) { print(m.text(line)) }</code></pre>
+<p>Where no thread is in flight, the machine skips to where a match can
+start: the next occurrence of the bytes every match begins with, or
+the next byte one can begin with. A pattern that can match the empty
+string, or begins with an anchor or ., tries every position.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#max_nesting"><code>pub let max_nesting: size = 32</code></a></li>
+<li><a href="#compile"><code>pub fn compile(pat: string) -&gt; Result[Regex, Error]</code></a></li>
+<li><a href="#Error"><code>pub enum Error { ... }</code></a>
+<ul>
+<li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
+</ul>
+</li>
+<li><a href="#Regex"><code>pub struct Regex { ... }</code></a>
+<ul>
+<li><a href="#Regex.is_match"><code>pub fn (re: Regex) is_match(text: string) -&gt; bool</code></a></li>
+<li><a href="#Regex.group_count"><code>pub fn (re: Regex) group_count() -&gt; size</code></a></li>
+<li><a href="#Regex.find"><code>pub fn (re: Regex) find(text: string) -&gt; Option[Match]</code></a></li>
+<li><a href="#Regex.find_from"><code>pub fn (re: Regex) find_from(text: string, from: size) -&gt; Option[Match]</code></a></li>
+<li><a href="#Regex.find_all"><code>pub fn (re: Regex) find_all(text: string) -&gt; List[Match]</code></a></li>
+<li><a href="#Regex.replace"><code>pub fn (re: Regex) replace(text: string, with: string) -&gt; string</code></a></li>
+<li><a href="#Regex.replace_with"><code>pub fn (re: Regex) replace_with(text: string, f: fn(Match) -&gt; string) -&gt; string</code></a></li>
+<li><a href="#Regex.split"><code>pub fn (re: Regex) split(text: string) -&gt; List[string]</code></a></li>
+</ul>
+</li>
+<li><a href="#Match"><code>pub struct Match { ... }</code></a>
+<ul>
+<li><a href="#Match.span"><code>pub fn (m: Match) span() -&gt; (size, size)</code></a></li>
+<li><a href="#Match.text"><code>pub fn (m: Match) text(s: string) -&gt; string</code></a></li>
+<li><a href="#Match.group_count"><code>pub fn (m: Match) group_count() -&gt; size</code></a></li>
+<li><a href="#Match.group"><code>pub fn (m: Match) group(i: size) -&gt; Option[(size, size)]</code></a></li>
+<li><a href="#Match.group_text"><code>pub fn (m: Match) group_text(s: string, i: size) -&gt; Option[string]</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Constants</h2>
+<h3 id="max_nesting"><a href="#max_nesting">let max_nesting</a></h3>
+<pre>pub let max_nesting: size = 32</pre>
+<p>How deep groups may nest in a pattern, a repeat operator applied to
+a repeat counting as a level too: <code>((a)*)*</code> is 2 deep, <code>a*?+</code> 3.
+The parser and the compiler recurse once per level, and this keeps
+them to a fraction of a task&#39;s stack, so compile returns an error
+for any pattern instead of overflowing on a hostile one.</p>
+<h2>Functions</h2>
+<h3 id="compile"><a href="#compile">fn compile</a></h3>
+<pre>pub fn compile(pat: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Regex">Regex</a>, <a href="#Error">Error</a>]</pre>
+<p>Compiles a pattern, or says where it is malformed. Compile once and
+keep the Regex: matching does not compile again. Any pattern gives a
+Regex or an Error, never a panic: one nested deeper than max_nesting
+is TooDeep.</p>
+<h2>Types</h2>
+<h3 id="Error"><a href="#Error">enum Error</a></h3>
+<pre>pub enum Error {
+    /// What is wrong with the pattern and the byte offset in it.
+    Syntax(at: size, msg: string)
+    /// The group opening at byte at, or the repeat operator there, would
+    /// be nested deeper than limit.
+    TooDeep(at: size, limit: size)
+}</pre>
+<p>A pattern that did not parse.</p>
+<h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
+<p>The error as one line: &#34;regex: MSG at offset AT&#34;.</p>
+</div>
+<h3 id="Regex"><a href="#Regex">struct Regex</a></h3>
+<pre>pub struct Regex {
+    // private fields omitted
+}</pre>
+<p>A compiled pattern. It is not changed by matching, so one Regex
+serves any number of texts.</p>
+<h4 id="Regex.is_match"><a href="#Regex.is_match">fn (Regex) is_match</a></h4>
+<div class="method">
+<pre>pub fn (re: <a href="#Regex">Regex</a>) is_match(text: string) -&gt; bool</pre>
+<p>Whether text contains a match: the same machine without captures,
+so a thread is one integer and nothing is copied.</p>
+</div>
+<h4 id="Regex.group_count"><a href="#Regex.group_count">fn (Regex) group_count</a></h4>
+<div class="method">
+<pre>pub fn (re: <a href="#Regex">Regex</a>) group_count() -&gt; size</pre>
+<p>The number of capture groups in the pattern.</p>
+</div>
+<h4 id="Regex.find"><a href="#Regex.find">fn (Regex) find</a></h4>
+<div class="method">
+<pre>pub fn (re: <a href="#Regex">Regex</a>) find(text: string) -&gt; <a href="prelude.html#Option">Option</a>[<a href="#Match">Match</a>]</pre>
+<p>The leftmost match in text, if any.</p>
+</div>
+<h4 id="Regex.find_from"><a href="#Regex.find_from">fn (Regex) find_from</a></h4>
+<div class="method">
+<pre>pub fn (re: <a href="#Regex">Regex</a>) find_from(text: string, from: size) -&gt; <a href="prelude.html#Option">Option</a>[<a href="#Match">Match</a>]</pre>
+<p>The leftmost match starting at or after byte offset from.</p>
+</div>
+<h4 id="Regex.find_all"><a href="#Regex.find_all">fn (Regex) find_all</a></h4>
+<div class="method">
+<pre>pub fn (re: <a href="#Regex">Regex</a>) find_all(text: string) -&gt; <a href="prelude.html#List">List</a>[<a href="#Match">Match</a>]</pre>
+<p>Every non-overlapping match, left to right; an empty match advances
+by one byte.</p>
+</div>
+<h4 id="Regex.replace"><a href="#Regex.replace">fn (Regex) replace</a></h4>
+<div class="method">
+<pre>pub fn (re: <a href="#Regex">Regex</a>) replace(text: string, with: string) -&gt; string</pre>
+<p>text with every match replaced by with.</p>
+</div>
+<h4 id="Regex.replace_with"><a href="#Regex.replace_with">fn (Regex) replace_with</a></h4>
+<div class="method">
+<pre>pub fn (re: <a href="#Regex">Regex</a>) replace_with(text: string, f: fn(<a href="#Match">Match</a>) -&gt; string) -&gt; string</pre>
+<p>text with every match replaced by what f makes of it.</p>
+</div>
+<h4 id="Regex.split"><a href="#Regex.split">fn (Regex) split</a></h4>
+<div class="method">
+<pre>pub fn (re: <a href="#Regex">Regex</a>) split(text: string) -&gt; <a href="prelude.html#List">List</a>[string]</pre>
+<p>The pieces of text between its matches.</p>
+</div>
+<h3 id="Match"><a href="#Match">struct Match</a></h3>
+<pre>pub struct Match {
+    // private fields omitted
+}</pre>
+<p>Where a match and its groups lie in the text: byte offsets.</p>
+<h4 id="Match.span"><a href="#Match.span">fn (Match) span</a></h4>
+<div class="method">
+<pre>pub fn (m: <a href="#Match">Match</a>) span() -&gt; (size, size)</pre>
+<p>The offsets of the whole match.</p>
+</div>
+<h4 id="Match.text"><a href="#Match.text">fn (Match) text</a></h4>
+<div class="method">
+<pre>pub fn (m: <a href="#Match">Match</a>) text(s: string) -&gt; string</pre>
+<p>The matched text.</p>
+</div>
+<h4 id="Match.group_count"><a href="#Match.group_count">fn (Match) group_count</a></h4>
+<div class="method">
+<pre>pub fn (m: <a href="#Match">Match</a>) group_count() -&gt; size</pre>
+<p>The number of capture groups in the pattern.</p>
+</div>
+<h4 id="Match.group"><a href="#Match.group">fn (Match) group</a></h4>
+<div class="method">
+<pre>pub fn (m: <a href="#Match">Match</a>) group(i: size) -&gt; <a href="prelude.html#Option">Option</a>[(size, size)]</pre>
+<p>The offsets of group i, counted from 1; None when it did not take
+part in the match.</p>
+</div>
+<h4 id="Match.group_text"><a href="#Match.group_text">fn (Match) group_text</a></h4>
+<div class="method">
+<pre>pub fn (m: <a href="#Match">Match</a>) group_text(s: string, i: size) -&gt; <a href="prelude.html#Option">Option</a>[string]</pre>
+<p>The text of group i, or None.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

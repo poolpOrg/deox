@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>docs/tutorial/code/04_defaults.dx · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../../../index.html"><img src="../../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../../index.html#features">Features</a>
+    <a href="../../../personas.html">Who for</a>
+    <a href="../../../playground.html">Playground</a>
+    <a href="../../../docs/README.html">Docs</a>
+    <a href="../../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../../index.html">deox</a> › docs › tutorial › code › <b>04_defaults.dx</b></nav>
+<main>
+<pre class="code source" data-lang="dx">import "path"
+
+fn banner(text: string, width: size = 20, fill: string = "-") -&gt; string {
+    mut sb = strbuf()
+    sb.push(text)
+    sb.push(" ")
+    while sb.len() &lt; width { sb.push(fill) }
+    return sb.into_string()
+}
+
+fn longest(first: string, rest: ..string) -&gt; size {
+    mut best = first.len()
+    for s in rest {
+        if s.len() &gt; best { best = s.len() }
+    }
+    return best
+}
+
+fn main() {
+    print(banner("defaults"))
+    print(banner("narrow", 10))
+    print(banner("named", fill: "="))
+
+    let home = "/home/ada"
+    let project = "notes"
+    print(path.join(home, project, "todo.txt"))
+    print(f"{home} and {project} are still here")
+
+    let words = ["a", "list", "spread"]
+    print(f"{longest("one")} {longest("one", "three")} {longest("", ..words)}")
+}
+</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../../main.js" defer></script>
+</body>
+</html>

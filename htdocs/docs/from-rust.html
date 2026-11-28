@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Coming from Rust · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../playground.html">Playground</a>
+    <a href="../docs/README.html" aria-current="page">Docs</a>
+    <a href="../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>from-rust.md</b></nav>
+<main>
+<h1 id="coming-from-rust"><a href="#coming-from-rust">Coming from Rust</a></h1>
+<p>&lt;!-- snippets: tutorial/code/from_rust.dx --&gt;</p>
+<p>The model is the one you know: one owner per value, moves, shared and
+exclusive borrows, <code>Option</code> and <code>Result</code>, enums with payloads, <code>match</code>
+that must be exhaustive, monomorphised generics. What differs is how
+much of it you write down. Every snippet in the right-hand column is a
+line of [<code>tutorial/code/from_rust.dx</code>](tutorial/code/from_rust.dx),
+which the test suite compiles.</p>
+<table>
+<thead>
+<tr><th>In Rust</th><th>Here</th></tr>
+</thead>
+<tbody>
+<tr><td><code>let x = 5;</code></td><td><code>let x = 5</code></td></tr>
+<tr><td><code>let mut count = 0;</code></td><td><code>mut count = 0</code></td></tr>
+<tr><td><code>let ratio: f64 = 0.5;</code></td><td><code>let ratio: f64 = 0.5</code></td></tr>
+<tr><td><code>fn length(s: &amp;str) -&gt; usize</code></td><td><code>fn length(s: string) -&gt; size</code></td></tr>
+<tr><td><code>fn append(buf: &amp;mut String, s: &amp;str)</code></td><td><code>fn append(buf: mut strbuf, s: string)</code></td></tr>
+<tr><td><code>append(&amp;mut buf, &amp;s)</code></td><td><code>append(&amp;buf, s)</code></td></tr>
+<tr><td><code>fn consume(s: String) -&gt; usize</code></td><td><code>fn consume(s: own string) -&gt; size</code></td></tr>
+<tr><td><code>fn first&lt;'a&gt;(xs: &amp;'a [String]) -&gt; &amp;'a str</code></td><td><code>fn first(xs: []string) -&gt; borrow string</code></td></tr>
+<tr><td>a builder or <code>Option&lt;Duration&gt;</code> for an argument most callers leave out</td><td><code>fn dial(addr: string, timeout: int = 30)</code></td></tr>
+<tr><td>a macro, or <code>&amp;[&amp;str]</code>, for any number of arguments</td><td><code>fn join(parts: ..string) -&gt; string</code>, <code>join(a, b)</code>, <code>join(..list)</code></td></tr>
+<tr><td><code>let t = s.clone();</code></td><td><code>let t = s.copy()</code></td></tr>
+<tr><td><code>impl Point { fn norm2(&amp;self) -&gt; f64 }</code></td><td><code>fn (p: Point) norm2() -&gt; f64</code></td></tr>
+<tr><td><code>fn scale(&amp;mut self, k: f64)</code></td><td><code>fn (p: mut Point) scale(k: f64)</code></td></tr>
+<tr><td><code>fn into_tuple(self) -&gt; (f64, f64)</code></td><td><code>fn (p: own Point) into_tuple() -&gt; (f64, f64)</code></td></tr>
+<tr><td><code>enum Shape { Circle { r: f64 }, ... }</code></td><td><code>Circle(r: f64)</code></td></tr>
+<tr><td><code>Shape::Circle { r: 1.0 }</code></td><td><code>Shape.Circle(r: 1.0)</code></td></tr>
+<tr><td><code>Shape::Circle { r } =&gt; ...</code></td><td><code>Circle(r)  =&gt; 3.14159 * r * r</code></td></tr>
+<tr><td><code>trait Area { fn area(&amp;self) -&gt; f64; }</code></td><td><code>interface Area {</code> with <code>fn area() -&gt; f64</code> inside</td></tr>
+<tr><td><code>impl Area for Shape</code></td><td>nothing: having <code>fn (s: Shape) area() -&gt; f64</code> is enough</td></tr>
+<tr><td><code>fn total&lt;T: Area&gt;(xs: &amp;[T]) -&gt; f64</code></td><td><code>fn total[T: Area](xs: []T) -&gt; f64</code></td></tr>
+<tr><td><code>T: PartialOrd + Clone</code></td><td><code>fn largest[T: ordered + copyable](xs: []T) -&gt; Option[T]</code></td></tr>
+<tr><td><code>Result&lt;i32, ParseError&gt;</code></td><td><code>Result[int, ParseError]</code></td></tr>
+<tr><td><code>let x = digits(a)?;</code></td><td><code>let x = digits(a)?</code></td></tr>
+<tr><td><code>digits("42").unwrap_or(0)</code></td><td><code>let n = digits("42") or 0</code></td></tr>
+<tr><td><code>let Ok(m) = digits("4x") else { return };</code></td><td><code>let m = digits("4x") or return</code></td></tr>
+<tr><td><code>digits("7").expect("7 is a number")</code></td><td><code>let big = digits("7") or panic("7 is a number")</code></td></tr>
+<tr><td><code>if let Some(i) = "a=b".find('=') {</code></td><td><code>if let Some(i) = strings.index("a=b", "=") {</code></td></tr>
+<tr><td><code>let mut xs = Vec::new(); xs.push(1);</code></td><td><code>mut xs = List[int]()</code></td></tr>
+<tr><td><code>xs.iter().map(|v| v * 2).collect()</code></td><td><code>let doubled = xs.map(fn(v) =&gt; v * 2)</code></td></tr>
+<tr><td><code>for v in &amp;xs {</code></td><td><code>for v in xs {</code></td></tr>
+<tr><td><code>250u8.wrapping_add(10)</code></td><td><code>u8.wrapping_add(250, 10)</code></td></tr>
+<tr><td><code>x as i32</code> (checked: <code>i32::try_from(x)</code>)</td><td><code>i32(x)</code></td></tr>
+<tr><td><code>Rc::new(Point { .. })</code> / <code>Arc::new</code></td><td><code>let shared = ref Point{ x: 0.0, y: 0.0 }</code></td></tr>
+<tr><td><code>Rc::clone(&amp;shared)</code></td><td><code>let also = shared.copy()</code></td></tr>
+<tr><td><code>Rc&lt;RefCell&lt;Node&gt;&gt;</code></td><td><code>ref mut Node</code></td></tr>
+<tr><td><code>Weak&lt;RefCell&lt;Node&gt;&gt;</code>, <code>Rc::downgrade(&amp;root)</code></td><td><code>Option[weak mut Node]</code>, <code>Some(weak root)</code></td></tr>
+<tr><td><code>child.borrow_mut().value += 1;</code></td><td><code>child.value += 1</code></td></tr>
+<tr><td><code>thread::spawn(move || { tx.send(..) })</code></td><td><code>spawn fn() { ch &lt;- "from a task" }</code></td></tr>
+</tbody>
+</table>
+<h2 id="three-things-that-will-surprise-you"><a href="#three-things-that-will-surprise-you">Three things that will surprise you</a></h2>
+<p><strong>There are no lifetimes, because a borrow cannot escape.</strong> A borrow
+lasts until the end of the block it was made in, not until its last
+use, and it can only be a parameter, a local or a <code>-&gt; borrow T</code> result.
+A struct cannot hold one, and neither can a collection or a channel.
+There is no <code>'a</code> to write and nothing to elide. The price is that a
+type like <code>struct Parser&lt;'a&gt; { input: &amp;'a str }</code> has no direct
+translation: the struct owns its string, which is cheap because a
+<code>string</code> is an immutable counted buffer and a substring shares it, or
+it holds a <code>ref</code>.</p>
+<p><strong>Borrowing is the default and it is unmarked.</strong> <code>f(x)</code> borrows <code>x</code>;
+it moves only when the parameter says <code>own</code>. <code>&amp;x</code> at a call site means
+what <code>&amp;mut x</code> means in Rust. There is no <code>Copy</code> or <code>Clone</code> to derive:
+the compiler works out from a type's fields whether it is <code>copyable</code>,
+<code>equatable</code>, <code>ordered</code>, <code>hashable</code> and <code>shareable</code> (that last one is
+<code>Send</code>), and <code>.copy()</code> is the one explicit copy. There are no traits to
+implement for someone else's type and no <code>impl</code> blocks: an interface is
+satisfied by having its methods.</p>
+<p>**<code>ref mut</code> is <code>Rc&lt;RefCell&lt;T&gt;&gt;</code> in the language, and tasks are green.**
+A <code>ref mut T</code> is a counted handle to a mutable object; fields are read
+and assigned through it with no <code>borrow()</code> or <code>borrow_mut()</code>, and the
+exclusivity check that <code>RefCell</code> makes is made by the runtime, which
+panics on a change made while a borrow through another handle is alive.
+Cycles of <code>ref mut</code> are collected. A <code>ref T</code> is immutable and may cross
+tasks, with atomic counts only once it has. And concurrency has no
+colour: <code>spawn</code> starts a stackful task, every blocking call parks the
+task, and there is no <code>async</code>, no <code>await</code> and no executor to pick.</p>
+<p>Smaller differences: integer overflow panics in every build, not only
+in debug; <code>x[i]</code> on a string is a byte; <code>match x</code> on a variable borrows
+its payloads and <code>match own x</code> moves them; there are no macros, and
+<code>f"..."</code> is the formatting syntax.</p>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

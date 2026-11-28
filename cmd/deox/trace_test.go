@@ -73,10 +73,23 @@ func TestFramePointersAttribute(t *testing.T) {
 	}
 }
 
+// TestFrameRecordsAttribute: on arm64 every definition of an IR unit
+// keeps a frame record unless it is a leaf, as clang's C does; one that
+// says already, and a debug location, are left where they are.
+func TestFrameRecordsAttribute(t *testing.T) {
+	in := "declare void @f(i64)\ndefine i64 @ll_dxf_g(i64 %p_n) {\nentry:\n\tret i64 0\n}\n\ndefine internal void @llu_g(ptr %frame) \"frame-pointer\"=\"all\" {\n}\n\ndefine void @ll_dxf_h() noinline !dbg !7 {\n}\n"
+	want := "declare void @f(i64)\ndefine i64 @ll_dxf_g(i64 %p_n) \"frame-pointer\"=\"non-leaf\" {\nentry:\n\tret i64 0\n}\n\ndefine internal void @llu_g(ptr %frame) \"frame-pointer\"=\"all\" {\n}\n\ndefine void @ll_dxf_h() noinline \"frame-pointer\"=\"non-leaf\" !dbg !7 {\n}\n"
+	if got := cgen.FrameRecords(in); got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
 // TestPanicTraceMusl: a release build against musl, which has no
 // backtrace() and whose compiler wrapper cannot link libgcc's unwinder,
 // still prints the frames of a panic, in the main task and in a spawned
-// one, under both backends.
+// one, under both backends. A release build may inline inner, called
+// once, into outer, as TestPanicTrace allows; outer and what called it
+// are the frames the trace cannot lose.
 func TestPanicTraceMusl(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("musl-gcc is tested on linux/amd64")
@@ -95,11 +108,14 @@ func TestPanicTraceMusl(t *testing.T) {
 			t.Fatalf("%s backend: %v\n%s", backend, err, out)
 		}
 		for mode, frames := range map[string][]string{
-			"main":    {"inner", "outer", "main"},
-			"task":    {"inner", "outer", "worker"},
-			"closure": {"inner", "outer"},
+			"main":    {"outer", "main"},
+			"task":    {"outer", "worker"},
+			"closure": {"outer"},
 		} {
 			got := runPanic(t, bin, nil, mode)
+			if !strings.HasPrefix(got, "panic: boom") {
+				t.Errorf("%s backend, %s: no panic message first in:\n%s", backend, mode, got)
+			}
 			at := 0
 			for _, f := range frames {
 				// The C backend's names carry the package; the LLVM

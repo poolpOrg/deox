@@ -152,6 +152,10 @@ func TestPrograms(t *testing.T) {
 			wantExit: 7,
 		},
 		{
+			file:    "variantinst.dx",
+			wantOut: "e\n3\nnone\n0.5\n",
+		},
+		{
 			file:    "errclosure.dx",
 			wantOut: "3\nno\nx\nexplicit\ninner\nboxed\n1.5\nzero\n9\nempty\n7\n3\n",
 		},

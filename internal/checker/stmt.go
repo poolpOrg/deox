@@ -350,7 +350,7 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 		if bp, ok := s.Pattern.(*ast.BindPat); ok {
 			name = bp.Name
 		}
-		c.reportOpen(s.Value.Pos(), op, "annotate the variable, "+kw+" "+name+": %s = ...")
+		op.typ = c.reportOpen(s.Value.Pos(), op, "annotate the variable, "+kw+" "+name+": %s = ...")
 	}
 	if op.mutRef && !op.rawPtr {
 		c.errorf(op.pos, "& is only used to pass a mutable borrow to a mut parameter; in an unsafe block it makes a raw pointer")
@@ -422,6 +422,8 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 	}
 }
 
+// declarePatternInvalid declares the names a pattern binds as invalid,
+// for a subject that was: what is done with them is not reported again.
 func (c *Checker) declarePatternInvalid(p ast.Pattern) {
 	switch p := p.(type) {
 	case *ast.BindPat:
@@ -432,6 +434,22 @@ func (c *Checker) declarePatternInvalid(p ast.Pattern) {
 		for _, e := range p.Elems {
 			c.declarePatternInvalid(e)
 		}
+	case *ast.VariantPat:
+		for _, e := range p.Args {
+			c.declarePatternInvalid(e)
+		}
+	case *ast.StructPat:
+		for _, f := range p.Fields {
+			c.declarePatternInvalid(f.Pat) // a BindPat for the shorthand { name }
+		}
+	case *ast.OrPat:
+		if len(p.Alts) > 0 {
+			// Every alternative binds the same names.
+			c.declarePatternInvalid(p.Alts[0])
+		}
+	case *ast.AtPat:
+		c.declarePatternInvalid(p.Bind)
+		c.declarePatternInvalid(p.Pat)
 	}
 }
 
@@ -1367,14 +1385,24 @@ func (c *Checker) stmtTerminates(s ast.Stmt) bool {
 // its enum open where nothing in the statement settles it, since no
 // later statement will (SPEC: no inference across statements): let x =
 // Err("e") says the E of Result but not its T. fix says how to give the
-// value a type, %s standing for it.
-func (c *Checker) reportOpen(pos token.Pos, op *operand, fix string) {
+// value a type, %s standing for it. It returns the value's type with
+// what is open made invalid, so that what is bound from the value, the
+// v of a while let Some(v), is not reported again where it is used.
+func (c *Checker) reportOpen(pos token.Pos, op *operand, fix string) types.Type {
 	n := op.typ.(*types.Named)
 	ctor := op.variant.Name
 	if len(op.variant.Fields) > 0 {
 		ctor += "(...)"
 	}
 	c.errorf(pos, "cannot infer the %s of %s here; %s", openParams(n), ctor, fmt.Sprintf(fix, n))
+	args := make([]types.Type, len(n.Args))
+	for i, a := range n.Args {
+		args[i] = a
+		if isOpenArg(n, i) {
+			args[i] = types.Typ[types.Invalid]
+		}
+	}
+	return n.Origin().Instantiate(args)
 }
 
 // bindOpenFix is reportOpen's fix for a value that is not bound to a

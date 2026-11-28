@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>net/https · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../playground.html">Playground</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package https</h1>
+<p><code>import &quot;net/https&quot;</code></p>
+<p>HTTP over TLS: the client and the server of <code>http</code> with <code>tls</code>
+underneath, in a package of their own so that a program that speaks
+plain HTTP imports <code>http</code> and links no TLS library. The messages,
+the handlers and the redirect rules are http&#39;s; this package makes
+the connections.</p>
+<pre><code>let resp = https.get(&#34;https://example.com/&#34;)?
+let c = https.client_with(cfg)?          // other roots, a client certificate
+https.listen_and_serve_fn(&#34;:8443&#34;, tls.server_config(&#34;cert.pem&#34;, &#34;key.pem&#34;), hello)?</code></pre>
+<p>The client fetches http:// URLs too, and follows a redirect from one
+scheme to the other; the scheme is part of the origin, so such a
+redirect goes without the request&#39;s credentials, as one to another
+host does. It verifies the server&#39;s chain and name, and takes the
+end of an HTTP/1.1 body from the peer&#39;s close_notify: a server that
+just hangs up in the middle of a body without a length is an error,
+as it has to be.</p>
+<p>Both ends speak HTTP/2 (<code>http2</code>) when the other does, by ALPN, and
+HTTP/1.1 otherwise; nothing in a handler or a call says which. A
+server gives each HTTP/2 request to the same handler in a task of
+its own. A client keeps one HTTP/2 connection per origin and sends
+its requests over it, any number at a time, from any number of
+tasks; an HTTP/1.1 exchange has a connection to itself, as in http.
+A Config that names its protocols decides instead: alpn of
+&#34;http/1.1&#34; alone keeps either end to HTTP/1.1, and &#34;h2&#34; alone makes
+a client refuse a server that does not speak HTTP/2.</p>
+<p>Everything http bounds is bounded here by the same code: the
+client&#39;s limits and timeout, the server&#39;s limits and its header,
+body and write timeouts, the refusal of a message that can be read
+two ways. A server&#39;s header timeout starts when a connection is
+accepted, so it covers the handshake: a client that connects and
+says nothing, or half of a ClientHello, is closed like one that
+sends half a request line.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#client"><code>pub fn client() -&gt; Result[Client, Error]</code></a></li>
+<li><a href="#client_with"><code>pub fn client_with(config: tls.Config) -&gt; Result[Client, Error]</code></a></li>
+<li><a href="#get"><code>pub fn get(target: string) -&gt; Result[http.Response, Error]</code></a></li>
+<li><a href="#post"><code>pub fn post(target: string, content_type: string, body: string) -&gt; Result[http.Response, Error]</code></a></li>
+<li><a href="#get_ctx"><code>pub fn get_ctx(ctx: context.Context, target: string) -&gt; Result[http.Response, Error]</code></a></li>
+<li><a href="#server"><code>pub fn server() -&gt; Server</code></a></li>
+<li><a href="#listen"><code>pub fn listen(addr: string, config: tls.Config) -&gt; Result[tls.Listener, Error]</code></a></li>
+<li><a href="#serve"><code>pub fn serve[H: http.Handler + shareable + copyable](l: own tls.Listener, h: own H) -&gt; Result[(), Error]</code></a></li>
+<li><a href="#listen_and_serve"><code>pub fn listen_and_serve[H: http.Handler + shareable + copyable](addr: string, config: tls.Config, h: own H) -&gt; Result[(), Error]</code></a></li>
+<li><a href="#serve_ctx"><code>pub fn serve_ctx[H: http.Handler + shareable + copyable](l: own tls.Listener, h: own H, ctx: own context.Context) -&gt; Result[(), Error]</code></a></li>
+<li><a href="#serve_fn"><code>pub fn serve_fn[F: fn(http.Request) -&gt; http.Response + shareable + copyable](l: own tls.Listener, f: own F) -&gt; Result[(), Error]</code></a></li>
+<li><a href="#listen_and_serve_fn"><code>pub fn listen_and_serve_fn[F: fn(http.Request) -&gt; http.Response + shareable + copyable](addr: string, config: tls.Config, f: own F) -&gt; Result[(), Error]</code></a></li>
+<li><a href="#Error"><code>pub enum Error { ... }</code></a>
+<ul>
+<li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
+<li><a href="#Error.is_cancelled"><code>pub fn (e: Error) is_cancelled() -&gt; bool</code></a></li>
+<li><a href="#Error.is_timeout"><code>pub fn (e: Error) is_timeout() -&gt; bool</code></a></li>
+</ul>
+</li>
+<li><a href="#Client"><code>pub struct Client { ... }</code></a>
+<ul>
+<li><a href="#Client.close"><code>pub fn (c: Client) close()</code></a></li>
+<li><a href="#Client.send"><code>pub fn (c: Client) send(req: own http.Request) -&gt; Result[http.Response, Error]</code></a></li>
+<li><a href="#Client.send_ctx"><code>pub fn (c: Client) send_ctx(ctx: context.Context, req: own http.Request) -&gt; Result[http.Response, Error]</code></a></li>
+<li><a href="#Client.send_until"><code>pub fn (c: Client) send_until(req: own http.Request, stop: own chan ()) -&gt; Result[http.Response, Error]</code></a></li>
+<li><a href="#Client.get"><code>pub fn (c: Client) get(target: string) -&gt; Result[http.Response, Error]</code></a></li>
+<li><a href="#Client.get_ctx"><code>pub fn (c: Client) get_ctx(ctx: context.Context, target: string) -&gt; Result[http.Response, Error]</code></a></li>
+<li><a href="#Client.head"><code>pub fn (c: Client) head(target: string) -&gt; Result[http.Response, Error]</code></a></li>
+<li><a href="#Client.post"><code>pub fn (c: Client) post(target: string, content_type: string, body: string) -&gt; Result[http.Response, Error]</code></a></li>
+<li><a href="#Client.post_ctx"><code>pub fn (c: Client) post_ctx(ctx: context.Context, target: string, content_type: string, body: string) -&gt; Result[http.Response, Error]</code></a></li>
+</ul>
+</li>
+<li><a href="#Server"><code>pub struct Server { ... }</code></a>
+<ul>
+<li><a href="#Server.serve"><code>pub fn (s: Server) serve[H: http.Handler + shareable + copyable](l: own tls.Listener, h: own H) -&gt; Result[(), Error]</code></a></li>
+<li><a href="#Server.serve_ctx"><code>pub fn (s: Server) serve_ctx[H: http.Handler + shareable + copyable](l: own tls.Listener, h: own H, ctx: own context.Context) -&gt; Result[(), Error]</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Functions</h2>
+<h3 id="client"><a href="#client">fn client</a></h3>
+<pre>pub fn client() -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Client">Client</a>, <a href="#Error">Error</a>]</pre>
+<p>A client that trusts the system&#39;s roots.</p>
+<h3 id="client_with"><a href="#client_with">fn client_with</a></h3>
+<pre>pub fn client_with(config: <a href="crypto.tls.html#Config">tls.Config</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Client">Client</a>, <a href="#Error">Error</a>]</pre>
+<p>A client with its own Config: other roots, a client certificate. The
+name verified is always the URL&#39;s host. &#34;h2&#34; and &#34;http/1.1&#34; are
+offered, in that order, when the Config names no protocol; one that
+names &#34;http/1.1&#34; alone, or &#34;h2&#34; alone, keeps the client to that
+version.</p>
+<h3 id="get"><a href="#get">fn get</a></h3>
+<pre>pub fn get(target: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="net.http.html#Response">http.Response</a>, <a href="#Error">Error</a>]</pre>
+<p>GET with a client that trusts the system&#39;s roots. The roots are
+loaded and a connection made on every call: for more than a few,
+make a client(), which also keeps its HTTP/2 connections.</p>
+<h3 id="post"><a href="#post">fn post</a></h3>
+<pre>pub fn post(target: string, content_type: string, body: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="net.http.html#Response">http.Response</a>, <a href="#Error">Error</a>]</pre>
+<p>POST with a client that trusts the system&#39;s roots.</p>
+<h3 id="get_ctx"><a href="#get_ctx">fn get_ctx</a></h3>
+<pre>pub fn get_ctx(ctx: <a href="context.html#Context">context.Context</a>, target: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="net.http.html#Response">http.Response</a>, <a href="#Error">Error</a>]</pre>
+<p>GET with a client that trusts the system&#39;s roots, given up once ctx
+is done.</p>
+<h3 id="server"><a href="#server">fn server</a></h3>
+<pre>pub fn server() -&gt; <a href="#Server">Server</a></pre>
+<p>The settings serve uses: those of http.server() and
+http2.limits().</p>
+<h3 id="listen"><a href="#listen">fn listen</a></h3>
+<pre>pub fn listen(addr: string, config: <a href="crypto.tls.html#Config">tls.Config</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="crypto.tls.html#Listener">tls.Listener</a>, <a href="#Error">Error</a>]</pre>
+<p>Listens on &#34;host:port&#34; for HTTPS: tls.listen, with &#34;h2&#34; and
+&#34;http/1.1&#34; as the protocols when the Config names none.</p>
+<h3 id="serve"><a href="#serve">fn serve</a></h3>
+<pre>pub fn serve[H: <a href="net.http.html#Handler">http.Handler</a> + shareable + copyable](l: own <a href="crypto.tls.html#Listener">tls.Listener</a>, h: own H) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<p>Accepts connections until accept fails, with the limits and
+timeouts of server().</p>
+<h3 id="listen_and_serve"><a href="#listen_and_serve">fn listen_and_serve</a></h3>
+<pre>pub fn listen_and_serve[H: <a href="net.http.html#Handler">http.Handler</a> + shareable + copyable](addr: string, config: <a href="crypto.tls.html#Config">tls.Config</a>, h: own H) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<p>Listens on &#34;host:port&#34; with the Config&#39;s certificate and serves.</p>
+<h3 id="serve_ctx"><a href="#serve_ctx">fn serve_ctx</a></h3>
+<pre>pub fn serve_ctx[H: <a href="net.http.html#Handler">http.Handler</a> + shareable + copyable](l: own <a href="crypto.tls.html#Listener">tls.Listener</a>, h: own H, ctx: own <a href="context.html#Context">context.Context</a>) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<p>serve until ctx is done: accept stops, the listener closes, and
+every connection&#39;s next wait ends. Returns Ok then.</p>
+<h3 id="serve_fn"><a href="#serve_fn">fn serve_fn</a></h3>
+<pre>pub fn serve_fn[F: fn(<a href="net.http.html#Request">http.Request</a>) -&gt; <a href="net.http.html#Response">http.Response</a> + shareable + copyable](l: own <a href="crypto.tls.html#Listener">tls.Listener</a>, f: own F) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<p>serve with a function as the handler.</p>
+<h3 id="listen_and_serve_fn"><a href="#listen_and_serve_fn">fn listen_and_serve_fn</a></h3>
+<pre>pub fn listen_and_serve_fn[F: fn(<a href="net.http.html#Request">http.Request</a>) -&gt; <a href="net.http.html#Response">http.Response</a> + shareable + copyable](addr: string, config: <a href="crypto.tls.html#Config">tls.Config</a>, f: own F) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<p>listen_and_serve with a function as the handler.</p>
+<h2>Types</h2>
+<h3 id="Error"><a href="#Error">enum Error</a></h3>
+<pre>pub enum Error {
+    /// What http reports: the connection, the URL, the message.
+    Http(err: <a href="net.http.html#Error">http.Error</a>)
+    /// The handshake or the session failed: a certificate that does not
+    /// verify, a protocol error, a stream cut short.
+    Tls(err: <a href="crypto.tls.html#Error">tls.Error</a>)
+    /// What only HTTP/2 can report: the server reset the request&#39;s
+    /// stream, or ended the connection under it.
+    Http2(err: <a href="net.http2.html#Error">http2.Error</a>)
+}</pre>
+<p>Why an exchange failed: http&#39;s reasons, TLS&#39;s own, and HTTP/2&#39;s.</p>
+<h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
+<p>The error as one line: http&#39;s, tls&#39;s or http2&#39;s message.</p>
+</div>
+<h4 id="Error.is_cancelled"><a href="#Error.is_cancelled">fn (Error) is_cancelled</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#Error">Error</a>) is_cancelled() -&gt; bool</pre>
+<p>Whether the error is a stop channel&#39;s or a context&#39;s doing, not the
+client&#39;s own timeout.</p>
+</div>
+<h4 id="Error.is_timeout"><a href="#Error.is_timeout">fn (Error) is_timeout</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#Error">Error</a>) is_timeout() -&gt; bool</pre>
+<p>Whether the error is the client&#39;s timeout.</p>
+</div>
+<h3 id="Client"><a href="#Client">struct Client</a></h3>
+<pre>pub struct Client {
+    /// The redirect limit, the User-Agent, the timeout and the limits, as
+    /// http&#39;s client has them and with its defaults.
+    pub http: <a href="net.http.html#Client">http.Client</a>
+    // private fields omitted
+}</pre>
+<p>A client for https:// and http:// URLs. It copies and crosses
+tasks; every copy shares the HTTP/2 connections it keeps, one per
+origin.</p>
+<h4 id="Client.close"><a href="#Client.close">fn (Client) close</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Client">Client</a>) close()</pre>
+<p>Ends the HTTP/2 connections the client keeps, each once its
+requests in progress are done. A client that is not closed keeps
+them until they have been idle for a minute and a half.</p>
+</div>
+<h4 id="Client.send"><a href="#Client.send">fn (Client) send</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Client">Client</a>) send(req: own <a href="net.http.html#Request">http.Request</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="net.http.html#Response">http.Response</a>, <a href="#Error">Error</a>]</pre>
+<p>Sends the request and follows redirects by http&#39;s rules, across
+schemes as well: a redirect to another scheme, host or port goes
+without the request&#39;s Authorization, Proxy-Authorization, Cookie
+and Host. The whole call ends with http&#39;s Timeout once the client&#39;s
+timeout has passed.</p>
+</div>
+<h4 id="Client.send_ctx"><a href="#Client.send_ctx">fn (Client) send_ctx</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Client">Client</a>) send_ctx(ctx: <a href="context.html#Context">context.Context</a>, req: own <a href="net.http.html#Request">http.Request</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="net.http.html#Response">http.Response</a>, <a href="#Error">Error</a>]</pre>
+<p>send, given up once ctx is done.</p>
+</div>
+<h4 id="Client.send_until"><a href="#Client.send_until">fn (Client) send_until</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Client">Client</a>) send_until(req: own <a href="net.http.html#Request">http.Request</a>, stop: own chan ()) -&gt; <a href="prelude.html#Result">Result</a>[<a href="net.http.html#Response">http.Response</a>, <a href="#Error">Error</a>]</pre>
+<p>send, given up once stop receives or closes.</p>
+</div>
+<h4 id="Client.get"><a href="#Client.get">fn (Client) get</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Client">Client</a>) get(target: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="net.http.html#Response">http.Response</a>, <a href="#Error">Error</a>]</pre>
+<p>Sends a GET for an absolute URL and follows redirects. Every call
+opens a connection and closes it after the response.</p>
+</div>
+<h4 id="Client.get_ctx"><a href="#Client.get_ctx">fn (Client) get_ctx</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Client">Client</a>) get_ctx(ctx: <a href="context.html#Context">context.Context</a>, target: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="net.http.html#Response">http.Response</a>, <a href="#Error">Error</a>]</pre>
+<p>GET, given up once ctx is done.</p>
+</div>
+<h4 id="Client.head"><a href="#Client.head">fn (Client) head</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Client">Client</a>) head(target: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="net.http.html#Response">http.Response</a>, <a href="#Error">Error</a>]</pre>
+<p>Sends a HEAD and follows redirects.</p>
+</div>
+<h4 id="Client.post"><a href="#Client.post">fn (Client) post</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Client">Client</a>) post(target: string, content_type: string, body: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="net.http.html#Response">http.Response</a>, <a href="#Error">Error</a>]</pre>
+<p>Sends a POST of body under the given Content-Type and follows
+redirects.</p>
+</div>
+<h4 id="Client.post_ctx"><a href="#Client.post_ctx">fn (Client) post_ctx</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Client">Client</a>) post_ctx(ctx: <a href="context.html#Context">context.Context</a>, target: string, content_type: string, body: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="net.http.html#Response">http.Response</a>, <a href="#Error">Error</a>]</pre>
+<p>POST, given up once ctx is done.</p>
+</div>
+<h3 id="Server"><a href="#Server">struct Server</a></h3>
+<pre>pub struct Server {
+    /// The limits and the header, body and write timeouts, as http&#39;s
+    /// server has them and with its defaults. The header timeout is
+    /// also the time the TLS handshake has, and the time an HTTP/2
+    /// connection may be without a request.
+    pub http: <a href="net.http.html#Server">http.Server</a>
+    /// What an HTTP/2 connection may hold, as http2&#39;s server has it and
+    /// with its defaults.
+    pub http2: <a href="net.http2.html#Limits">http2.Limits</a>
+}</pre>
+<p>How a server reads and how long it waits: http&#39;s settings, which
+serve applies to every connection from the moment it is accepted.</p>
+<h4 id="Server.serve"><a href="#Server.serve">fn (Server) serve</a></h4>
+<div class="method">
+<pre>pub fn (s: <a href="#Server">Server</a>) serve[H: <a href="net.http.html#Handler">http.Handler</a> + shareable + copyable](l: own <a href="crypto.tls.html#Listener">tls.Listener</a>, h: own H) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<p>Accepts connections until accept fails for good; each one is a task
+that does the handshake and serves requests with a copy of the
+handler, under these limits and timeouts. A temporary failure is
+logged as a warning and waited out, as http&#39;s serve does. When
+accept fails otherwise, as it does once the listener&#39;s stop channel
+fires, every connection&#39;s next wait ends too.</p>
+</div>
+<h4 id="Server.serve_ctx"><a href="#Server.serve_ctx">fn (Server) serve_ctx</a></h4>
+<div class="method">
+<pre>pub fn (s: <a href="#Server">Server</a>) serve_ctx[H: <a href="net.http.html#Handler">http.Handler</a> + shareable + copyable](l: own <a href="crypto.tls.html#Listener">tls.Listener</a>, h: own H, ctx: own <a href="context.html#Context">context.Context</a>) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<p>serve until ctx is done: accept stops, the listener closes, and
+every connection&#39;s next wait ends. Returns Ok then.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>
