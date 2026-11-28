@@ -1251,6 +1251,10 @@ func isEquatable(t Type, seen map[*Named]bool) bool {
 	case *TypeParam:
 		return hasMarker(x, "equatable") || hasMarker(x, "ordered") || hasMarker(x, "numeric")
 	case *Named:
+		if IsSecret(x) {
+			// Equality stops at the first difference (docs/secrets.md).
+			return false
+		}
 		if seen[x] {
 			return true
 		}
@@ -1308,6 +1312,9 @@ func isHashable(t Type, seen map[*Named]bool) bool {
 		}
 		return true
 	case *Named:
+		if IsSecret(x) {
+			return false
+		}
 		if seen[x] {
 			return true
 		}
@@ -1353,12 +1360,63 @@ func IsOrdered(t Type) bool {
 	case *TypeParam:
 		return hasMarker(x, "ordered") || hasMarker(x, "numeric")
 	case *Named:
+		if IsSecret(x) {
+			return false
+		}
 		if x.Method("compare") != nil {
 			return true
 		}
 		if b, ok := x.Underlying().(*Basic); ok {
 			return b.IsOrdered()
 		}
+	}
+	return false
+}
+
+// SecretElem returns T when t is the prelude's Secret[T], and nil for
+// any other type. A secret has T's representation, as any named type
+// has what it is declared over; the checker keeps its bits out of the
+// program's timing and output (docs/secrets.md).
+func SecretElem(t Type) Type {
+	n, ok := t.(*Named)
+	if !ok || len(n.Args) != 1 || n.Obj == nil || n.Obj.Name() != "Secret" || n.Obj.Pkg == nil || n.Obj.Pkg.Name != "prelude" {
+		return nil
+	}
+	return n.Args[0]
+}
+
+// IsSecret reports whether t is a Secret[T].
+func IsSecret(t Type) bool { return SecretElem(t) != nil }
+
+// HoldsSecret reports whether a value of type t holds a secret by
+// value: a secret, or an array, tuple or struct with one inside.
+func HoldsSecret(t Type) bool { return holdsSecret(t, map[*Named]bool{}) }
+
+func holdsSecret(t Type, seen map[*Named]bool) bool {
+	switch x := t.(type) {
+	case *Array:
+		return holdsSecret(x.Elem, seen)
+	case *Tuple:
+		for _, e := range x.Elems {
+			if holdsSecret(e, seen) {
+				return true
+			}
+		}
+	case *Struct:
+		for _, f := range x.Fields {
+			if holdsSecret(f.Type, seen) {
+				return true
+			}
+		}
+	case *Named:
+		if IsSecret(x) {
+			return true
+		}
+		if seen[x] {
+			return false
+		}
+		seen[x] = true
+		return holdsSecret(x.Underlying(), seen)
 	}
 	return false
 }

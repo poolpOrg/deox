@@ -139,6 +139,7 @@ type Checker struct {
 	patPart         int           // and the number of that match, for the parts of an element (borrow.go)
 	partIDs         map[ast.Expr]int
 	listType        *types.Named // prelude List
+	secretType      *types.Named // prelude Secret
 	mapType         *types.Named // prelude Map
 	errorType       *types.Named // prelude Error interface
 	formattableType *types.Named // prelude Formattable interface
@@ -1099,6 +1100,9 @@ func (c *Checker) resolveTypeDecl(p *pkg, d ast.Decl) {
 		n := p.Scope.LookupLocal(d.Name).(*types.TypeName).Type.(*types.Named)
 		scope := c.typeParamScope(p.Scope, d.TypeParams, n.TypeParams)
 		n.SetUnderlying(c.typeOf(d.Type, scope))
+		if p.Name == "prelude" && d.Name == "Secret" {
+			c.secretType = n
+		}
 	}
 }
 
@@ -1256,6 +1260,9 @@ func (c *Checker) namedTypeOf(t *ast.NamedType, scope *types.Scope) types.Type {
 			args[i] = c.typeOf(a, scope)
 			c.checkTypeArg(typ.TypeParams[i], args[i], a.Pos())
 		}
+		if typ == c.secretType && c.secretType != nil {
+			c.checkSecretArg(args[0], t.Args[0].Pos())
+		}
 		return typ.Instantiate(args)
 	default:
 		if len(t.Args) > 0 {
@@ -1359,6 +1366,9 @@ func hasMarkerBound(tp *types.TypeParam, marker string) bool {
 // whyNotHashable says what keeps a concrete type from being a map key
 // and what to do about it.
 func (c *Checker) whyNotHashable(t types.Type) string {
+	if types.HoldsSecret(t) {
+		return fmt.Sprintf("%s cannot be hashed: it holds secrets, and a table finds a key by comparing it, which shows the secret in the time taken; key by a public value, or declassify where the key is meant to be public", t)
+	}
 	if n, ok := t.(*types.Named); ok && n.Method("equals") != nil && n.Method("hash") == nil {
 		return fmt.Sprintf("%s cannot be hashed: it has an equals() method and no hash(), and values that are equal must hash alike; give it a hash() -> u64 method that agrees with equals", t)
 	}
@@ -1845,7 +1855,8 @@ func (c *Checker) implements(t types.Type, iface *types.Named) (missing string, 
 		case "ordered":
 			sat = types.IsOrdered(t)
 		case "numeric":
-			sat = types.IsNumeric(t)
+			// A secret has no operator a bound could promise.
+			sat = types.IsNumeric(t) && !types.IsSecret(t)
 		case "formattable":
 			sat = c.formattable(t)
 		}

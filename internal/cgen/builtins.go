@@ -273,6 +273,9 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "prelude..swap":
 		// Bits change places: nothing is copied, nothing is dropped.
 		body = fmt.Sprintf("%s t = *p_a; *p_a = *p_b; *p_b = t;", g.cType(sig.Params[0].Type))
+	case "prelude..declassify":
+		// A secret has the representation of what it holds.
+		body = "return p_s;"
 	case "prelude..replace":
 		body = fmt.Sprintf("%s old = *p_place; *p_place = p_v; return old;", g.cType(sig.Params[0].Type))
 	case "prelude.List.swap":

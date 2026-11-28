@@ -1085,4 +1085,28 @@ void dx_arena_reset(dx_arena *a);
 void dx_arena_release(dx_arena *a);
 size_t dx_arena_used(const dx_arena *a);
 
+
+/* Comparisons of secrets (docs/secrets.md). Each gives 1 when the
+ * comparison holds and 0 when it does not, by arithmetic alone: the
+ * backends never spell a comparison of secrets as C's == or <, which a
+ * compiler may turn into a branch. The operands are keys: an unsigned
+ * value zero-extended, a signed one sign-extended with its top bit
+ * flipped, so that one unsigned comparison orders both. The caller
+ * makes a mask of the bit, 0 - bit, in the operands' type. */
+static inline uint64_t dx_ct_eq_u64(uint64_t a, uint64_t b) {
+	uint64_t x = a ^ b;
+	return ((x | (0 - x)) >> 63) ^ 1;
+}
+static inline uint64_t dx_ct_lt_u64(uint64_t a, uint64_t b) {
+	/* Hacker's Delight 2-12: the borrow out of a - b. */
+	return ((~a & b) | ((~a | b) & (a - b))) >> 63;
+}
+static inline unsigned __int128 dx_ct_eq_u128(unsigned __int128 a, unsigned __int128 b) {
+	unsigned __int128 x = a ^ b;
+	return ((x | (0 - x)) >> 127) ^ 1;
+}
+static inline unsigned __int128 dx_ct_lt_u128(unsigned __int128 a, unsigned __int128 b) {
+	return ((~a & b) | ((~a | b) & (a - b))) >> 127;
+}
+
 #endif /* DX_CORE_H */

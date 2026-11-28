@@ -1494,6 +1494,50 @@ a `bool` is a cast in C and a `zext` in the LLVM backend's IR.
 A library concern. Explicit big-endian and little-endian encode and decode
 functions; nothing in the language is endianness-aware.
 
+### 4.6 Secrets
+
+`Secret[T]`, for `T` an integer type, is a prelude type over `T`
+(§3.3) whose bits must not reach the timing of the program, nor its
+output, except through `declassify(s)`, the prelude function that
+gives the `T` inside. Code that handles keys is held by the checker to
+the rules constant-time code is written by (docs/secrets.md):
+
+- `& | ^ ~` on secrets, the wrapping forms of §4.3, and shifts by a
+  public count give secrets. A shift by a secret count is an error.
+- `+ - *` and unary `-` on a secret are errors, whose message gives the
+  wrapping form: the trap is a branch on the operands. So are the
+  checked and saturating forms.
+- `/` and `%` with a secret on either side are errors.
+- `==`, `!=`, `<`, `<=`, `>`, `>=` on secrets give a mask of the
+  operands' type: all ones when the comparison holds, zero when it
+  does not. Both backends compute it by arithmetic, never by a machine
+  comparison.
+- A secret is not a `bool`: `if`, `while`, a guard, `&&`, `||` and `!`
+  on one are errors that say why, and so are a `match` on a secret, a
+  literal or range pattern tested against one, and a range bound that
+  is one.
+- Indexing by a secret is an error; indexing an array of secrets by a
+  public index is not.
+- `==` and `!=` on an array, tuple or struct that holds secrets are
+  errors: the comparison stops at the first difference.
+- `T(s)` of a secret is a secret of `T` when it widens, as is
+  `T.truncate(s)`; a narrowing `T(s)`, `T.saturate(s)` and `U(s)` of
+  the secret's own `U` are errors.
+- A public `T` is taken as a `Secret[T]` where one is wanted, as an
+  operand beside a secret, an argument, a field or a `let`. A secret
+  is never given where a public value is wanted, and is never
+  formatted.
+- `Secret[T]` is `trivial`, `copyable` and `shareable`, and not
+  `equatable`, `ordered`, `hashable`, `numeric` or `formattable`: a
+  `List`, a `chan` or an `Option` holds one, a `Map` key cannot be one,
+  and no generic code can branch on one.
+
+Implementation status: the type, its rules and the masks are in, in
+both backends. The value barriers that stop an optimiser from turning
+a mask back into a branch, the wipe of secret storage, `subtle`'s
+forms over secrets and the timing tests are not yet (docs/secrets.md,
+steps 2 to 8).
+
 ## 5. Strings
 
 The deciding question is whether `string` guarantees valid UTF-8. Rust says
@@ -3720,6 +3764,7 @@ implementation's (§11.20).
 | `*T`, `*mut T` | raw pointers, inside `unsafe` only | one word | none |
 | `extern "c" fn(...) -> R` | a C function pointer | one word | none |
 | `type T = U` | a distinct type over `U` (§3.3) | that of `U` | that of `U` |
+| `Secret[T]` | an integer `T` that only constant-time code may touch (§4.6) | that of `T` | that of `T` |
 
 There is no type of one element in parentheses: `(T)` is `T`. There is
 no anonymous struct, no union, no directional channel type and no
@@ -3738,7 +3783,8 @@ declared (§3.1, §6.3):
   handle; copying a collection copies its elements.
 - `equatable`, `ordered`, `hashable`: §11.6.
 - `shareable`: may cross to another task (§6.3).
-- `numeric`: the built-in number types and types declared over them.
+- `numeric`: the built-in number types and types declared over them,
+  except `Secret[T]` (§4.6).
 - `formattable`: what an f-string interpolates (SYNTAX §19).
 
 ### 11.2 Default values
@@ -3832,7 +3878,8 @@ cases, which are all there are:
    a top-level function with C's representation where an `extern "c"`
    function pointer is (§9);
 7. an expression of type `never`, anywhere;
-8. an ASCII rune literal where a `u8` is wanted (§5.1).
+8. an ASCII rune literal where a `u8` is wanted (§5.1);
+9. a value of an integer type `T` where a `Secret[T]` is wanted (§4.6).
 
 There are no others: no widening, no conversion of a number to a
 float or of a `bool` to a number, no conversion of `T` to `Option[T]`.

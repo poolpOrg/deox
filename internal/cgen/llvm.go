@@ -3195,6 +3195,9 @@ func (l *llGen) binaryExpr(x *ast.BinaryExpr, want types.Type) llVal {
 	}
 	a := l.coerce(l.expr(x.X, opT), opT)
 	b := l.coerce(l.expr(x.Y, opT), opT)
+	if elem := types.SecretElem(rt); elem != nil && isComparison(x.Op) {
+		return l.secretCmp(x.Op, elem, rt, a, b)
+	}
 	if isComparison(x.Op) && userCompares(opT, x.Op) {
 		// A named number with its own equals() or compare(): the method
 		// decides, as in the C backend. The helpers take their operands
@@ -3299,6 +3302,92 @@ func (l *llGen) sizeOffset(op token.Kind, a, b llVal) llVal {
 	}
 	l.check(ov, "integer overflow in "+sym)
 	return llVal{t: types.Typ[types.Size], v: r}
+}
+
+// secretCmp is a comparison of secrets of the integer type elem, a mask
+// of type t, all ones or zero, made by arithmetic as the C backend's
+// dx_ct_ helpers make it: no icmp, which an optimiser may turn into a
+// branch (docs/secrets.md). The operands are widened to keys of 64 or
+// 128 bits, a signed one sign-extended with its top bit flipped.
+func (l *llGen) secretCmp(op token.Kind, elem, t types.Type, a, b llVal) llVal {
+	bt := basicOf(elem)
+	ty := l.scalar(t)
+	bits := intBits(bt)
+	kt, kbits := "i64", 64
+	if bits == 128 {
+		kt, kbits = "i128", 128
+	}
+	top := "-9223372036854775808"
+	if kbits == 128 {
+		top = "-170141183460469231731687303715884105728"
+	}
+	key := func(v string) string {
+		k := v
+		if bits < kbits {
+			k = l.tmp()
+			ext := "zext"
+			if !bt.IsUnsigned() {
+				ext = "sext"
+			}
+			l.emit("%s = %s %s %s to %s", k, ext, ty, v, kt)
+		}
+		if !bt.IsUnsigned() {
+			f := l.tmp()
+			l.emit("%s = xor %s %s, %s", f, kt, k, top)
+			k = f
+		}
+		return k
+	}
+	ka, kb := key(a.v), key(b.v)
+	eq := func(x, y string) string {
+		d, n, o, s, r := l.tmp(), l.tmp(), l.tmp(), l.tmp(), l.tmp()
+		l.emit("%s = xor %s %s, %s", d, kt, x, y)
+		l.emit("%s = sub %s 0, %s", n, kt, d)
+		l.emit("%s = or %s %s, %s", o, kt, d, n)
+		l.emit("%s = lshr %s %s, %d", s, kt, o, kbits-1)
+		l.emit("%s = xor %s %s, 1", r, kt, s)
+		return r
+	}
+	lt := func(x, y string) string {
+		// Hacker's Delight 2-12: the borrow out of x - y.
+		nx, t1, t2, d, t3, t4, r := l.tmp(), l.tmp(), l.tmp(), l.tmp(), l.tmp(), l.tmp(), l.tmp()
+		l.emit("%s = xor %s %s, -1", nx, kt, x)
+		l.emit("%s = and %s %s, %s", t1, kt, nx, y)
+		l.emit("%s = or %s %s, %s", t2, kt, nx, y)
+		l.emit("%s = sub %s %s, %s", d, kt, x, y)
+		l.emit("%s = and %s %s, %s", t3, kt, t2, d)
+		l.emit("%s = or %s %s, %s", t4, kt, t1, t3)
+		l.emit("%s = lshr %s %s, %d", r, kt, t4, kbits-1)
+		return r
+	}
+	not := func(v string) string {
+		r := l.tmp()
+		l.emit("%s = xor %s %s, 1", r, kt, v)
+		return r
+	}
+	var bit string
+	switch op {
+	case token.EQL:
+		bit = eq(ka, kb)
+	case token.NEQ:
+		bit = not(eq(ka, kb))
+	case token.LSS:
+		bit = lt(ka, kb)
+	case token.GTR:
+		bit = lt(kb, ka)
+	case token.LEQ:
+		bit = not(lt(kb, ka))
+	case token.GEQ:
+		bit = not(lt(ka, kb))
+	}
+	m := l.tmp()
+	l.emit("%s = sub %s 0, %s", m, kt, bit)
+	if bits < kbits {
+		r := l.tmp()
+		l.emit("%s = trunc %s %s to %s", r, kt, m, ty)
+		m = r
+	}
+	return llVal{t: t, v: m}
 }
 
 // cmpBridge returns the IR-callable form of the compare() helper of t,
