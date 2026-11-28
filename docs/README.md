@@ -2,7 +2,7 @@
 
 Start here:
 
-- [The tutorial](tutorial/README.md): eleven chapters, from installing
+- [The tutorial](tutorial/README.md): fourteen chapters, from installing
   the compiler to a small complete tool.
 - Coming from another language, a page of equivalents and the three
   things that will surprise you: [Go](from-go.md), [Rust](from-rust.md),
@@ -38,38 +38,27 @@ Tools and project:
   repository, the status of each part, debugging, profiling,
   cross-compiling, modules and the build cache.
 
-Design sketches, for what is not settled:
+Design sketches, for what is not settled. Each says at its top which
+steps of its "How it would be built" are done, and each finished step
+has a *Done* paragraph: what was built and which tests hold it.
 
-- [Freestanding and WebAssembly builds](freestanding.md): a kernel's
-  object, a WASI module, and a page that runs one.
-- [Arenas](arenas.md): a region allocator made safe by the borrow
-  rules, and the one struct that may hold a borrow.
-- [Compile-time reflection](reflection.md): loops over a type's fields,
-  checked where they are written, in place of macros.
-- [Compile-time evaluation](consteval.md): `const` values computed by
-  ordinary pure functions, emitted as read-only data.
-- [Literals for user types](literals.md): exact constants that a
-  decimal, a big integer or a rational takes as written.
-- [Units of measure](units.md): dimensions on numbers, checked at
-  compile time and erased before code is generated.
-- [Operators with a scalar](operators.md): `v * k` from one declared
-  scalar type, indexing and `**`, with no overloading.
-- [Portable SIMD](simd.md): vector types with lane-wise operators,
-  lowered by both backends.
-- [Declarative binary layout](layout.md): bit-field structs, wire
-  formats with a byte order, and register blocks.
-- [Checked effects](effects.md): `@noalloc`, `@nopanic`, `@noblock`
-  and `@realtime`, checked through every call.
-- [Secret types](secrets.md): constant-time code that the checker holds
-  to its promise, and secrets wiped when they end.
-- [Structured concurrency](scopes.md): task scopes that join, cancel,
-  carry deadlines and let tasks borrow from the frame.
-- [Deterministic simulation](simulation.md): tests run on a seeded
-  schedule and a virtual clock, replayed from the seed.
-- [Capabilities per package](capabilities.md): what each dependency may
-  reach, granted in the manifest and checked through imports.
-- [Commands as literals](commands.md): `cmd"..."` split at compile
-  time, so no argument can be re-split, and scripts without `main`.
+| Sketch | Issue | Done | Not built yet |
+|---|---|---|---|
+| [Freestanding and WebAssembly builds](freestanding.md): a kernel's object, a WASI module, and a page that runs one | [#6](https://github.com/poolpOrg/deox/issues/6) | all five steps; WebAssembly 1–4 | stack switching in place of Asyncify |
+| [Arenas](arenas.md): a region allocator made safe by the borrow rules | [#7](https://github.com/poolpOrg/deox/issues/7) | all four steps | |
+| [Compile-time reflection](reflection.md): loops over a type's fields, in place of macros | [#8](https://github.com/poolpOrg/deox/issues/8) | 1–4, 6, 7; 5 begun | 5, constants where required |
+| [Compile-time evaluation](consteval.md): values computed by pure functions, emitted as read-only data | [#9](https://github.com/poolpOrg/deox/issues/9) | 1, for a package-level `let` | 2–7, `const` first |
+| [Literals for user types](literals.md): exact constants a decimal, a big integer or a rational takes as written | [#10](https://github.com/poolpOrg/deox/issues/10) | 1, 2 | 3–6, conversion at build time first |
+| [Units of measure](units.md): dimensions on numbers, checked and erased | [#11](https://github.com/poolpOrg/deox/issues/11) | 1, 2 | 3–6, unit parameters first |
+| [Operators with a scalar](operators.md): `v * k`, indexing and `**`, with no overloading | [#12](https://github.com/poolpOrg/deox/issues/12) | 1, 2 | 3–7, `index_mut` first |
+| [Portable SIMD](simd.md): vector types with lane-wise operators | [#13](https://github.com/poolpOrg/deox/issues/13) | 1–3 | 4–9, reductions and lane functions first |
+| [Declarative binary layout](layout.md): bit-field structs, wire formats, register blocks | [#14](https://github.com/poolpOrg/deox/issues/14) | 1, 2 | 3–6, bind's bit-fields first |
+| [Checked effects](effects.md): `@noalloc`, `@nopanic`, `@noblock`, `@realtime` | [#15](https://github.com/poolpOrg/deox/issues/15) | 1, `@noblock` | 2–9, `@noalloc` first |
+| [Secret types](secrets.md): constant-time code held to its promise, secrets wiped | [#16](https://github.com/poolpOrg/deox/issues/16) | 1–4 | 5–8, `@ct_test` first |
+| [Structured concurrency](scopes.md): task scopes that join, cancel and borrow | [#17](https://github.com/poolpOrg/deox/issues/17) | 1, `std/task` | 2–7, the static checks first |
+| [Deterministic simulation](simulation.md): a seeded schedule and a virtual clock | [#18](https://github.com/poolpOrg/deox/issues/18) | 1, 2, under `-DDX_SIM` | 3–8, `deox test -sched` first |
+| [Capabilities per package](capabilities.md): what each dependency may reach | [#19](https://github.com/poolpOrg/deox/issues/19) | 1, 2: what each function uses | 3–7, `deox audit` first; nothing enforced |
+| [Commands as literals](commands.md): `cmd"..."` split at compile time, and scripts | [#20](https://github.com/poolpOrg/deox/issues/20) | 1, streams and pipelines in `process` | 2–6, the literal first |
 
 Every program, compiler error and output shown in the tutorial and in
 the language pages is checked by `go test ./internal/tutorial`.
