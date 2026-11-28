@@ -1,0 +1,345 @@
+// bench/lisp over arenas: examples/lisp.dx, run on a workload given by
+// its argument. bench/lisp/deox is the same interpreter over counted
+// boxes.
+//
+// A small Lisp: numbers, symbols, lists, define, lambda, if, quote, and a
+// few builtins, all of it in an arena (docs/arenas.md): the code as it is
+// read, the values it computes and the environments, whose bindings are
+// added after they are made. A lambda stored in the environment it
+// closes over is a cycle, and costs nothing: each program's arena is
+// released whole when the program is done, with no count and no
+// collector.
+import "arena"
+import "os"
+import "strings"
+
+@arena enum Value {
+    Num(int)
+    Sym(string)
+    Bool(bool)
+    Nil
+    Pair(borrow Value, borrow Value)
+    Lambda(params: borrow Value, body: borrow Value, env: borrow Env)
+    Builtin(string)
+    Fail(string)
+}
+
+@arena struct Env {
+    mut vars: Option[borrow Binding]
+    parent: Option[borrow Env]
+}
+
+@arena struct Binding {
+    name: string
+    value: borrow Value
+    next: Option[borrow Binding]
+}
+
+fn show(v: borrow Value) -> string {
+    return match v {
+        Num(n)          => f"{n}"
+        Sym(s)          => s.copy()
+        Bool(b)         => if b { "#t" } else { "#f" }
+        Nil             => "()"
+        Pair(_, _)      => {
+            mut parts = List[string]()
+            mut at = v
+            while let Pair(x, rest) = at {
+                parts.push(show(x))
+                at = rest
+            }
+            f"({strings.join(parts, " ")})"
+        }
+        Lambda(_, _, _) => "<lambda>"
+        Builtin(n)      => f"<builtin {n}>"
+        Fail(msg)       => f"error: {msg}"
+    }
+}
+
+// ---- reading
+
+fn tokenize(src: string) -> List[string] {
+    let spaced = strings.replace(strings.replace(src, "(", " ( "), ")", " ) ")
+    mut out = List[string]()
+    mut it = strings.fields(spaced)
+    while let Some(t) = it.next() { out.push(t) }
+    return out
+}
+
+fn parse(a: arena.Arena, tokens: List[string], pos: mut size) -> borrow Value {
+    let tok = match tokens.get(pos) {
+        Some(t) => t.copy()
+        None    => return a.make(Fail("unexpected end of input"))
+    }
+    pos += 1
+    if tok == "(" { return parse_list(a, tokens, &pos) }
+    if tok == ")" { return a.make(Fail("unexpected )")) }
+    if tok == "#t" { return a.make(Bool(true)) }
+    if tok == "#f" { return a.make(Bool(false)) }
+    match strings.parse_int(tok) {
+        Some(n) => return a.make(Num(n))
+        None    => return a.make(Sym(tok))
+    }
+}
+
+// The items up to the closing parenthesis, as a chain of pairs.
+fn parse_list(a: arena.Arena, tokens: List[string], pos: mut size) -> borrow Value {
+    match tokens.get(pos) {
+        Some(t) => { if t == ")" { pos += 1; return a.make(Nil) } }
+        None    => return a.make(Fail("missing )"))
+    }
+    let head = parse(a, tokens, &pos)
+    if let Fail(_) = head { return head }
+    let rest = parse_list(a, tokens, &pos)
+    if let Fail(_) = rest { return rest }
+    return a.make(Pair(head, rest))
+}
+
+// ---- environments
+
+fn lookup(env: borrow Env, name: string) -> Option[borrow Value] {
+    mut b = env.vars
+    while let Some(x) = b {
+        if x.name == name { return Some(x.value) }
+        b = x.next
+    }
+    return match env.parent {
+        Some(p) => lookup(p, name)
+        None    => None
+    }
+}
+
+fn define(a: arena.Arena, env: borrow Env, name: string, v: borrow Value) {
+    env.vars = Some(a.make(Binding{ name: name.copy(), value: v, next: env.vars }))
+}
+
+fn child_env(a: arena.Arena, parent: borrow Env) -> borrow Env {
+    return a.make(Env{ vars: None, parent: Some(parent) })
+}
+
+// ---- evaluation
+
+fn fail(a: arena.Arena, msg: own string) -> borrow Value {
+    return a.make(Fail(msg))
+}
+
+fn nth(v: borrow Value, n: int) -> Option[borrow Value] {
+    mut at = v
+    mut i = 0
+    while let Pair(x, rest) = at {
+        if i == n { return Some(x) }
+        i += 1
+        at = rest
+    }
+    return None
+}
+
+fn length(v: borrow Value) -> int {
+    mut n = 0
+    mut at = v
+    while let Pair(_, rest) = at {
+        n += 1
+        at = rest
+    }
+    return n
+}
+
+fn apply_builtin(a: arena.Arena, name: string, args: borrow Value) -> borrow Value {
+    if name == "+" || name == "*" || name == "-" {
+        mut acc = if name == "*" { 1 } else { 0 }
+        mut first = true
+        mut at = args
+        while let Pair(x, rest) = at {
+            let n = match x {
+                Num(n) => n
+                _      => return fail(a, f"not a number: {show(x)}")
+            }
+            if name == "+" { acc += n }
+            else if name == "*" { acc *= n }
+            else if first { acc = n }
+            else { acc -= n }
+            first = false
+            at = rest
+        }
+        return a.make(Num(acc))
+    }
+    if name == "<" || name == "=" {
+        let x = match nth(args, 0) {
+            Some(v) => v
+            None    => return fail(a, f"{name} needs two numbers")
+        }
+        let y = match nth(args, 1) {
+            Some(v) => v
+            None    => return fail(a, f"{name} needs two numbers")
+        }
+        if let Num(m) = x {
+            if let Num(n) = y {
+                return a.make(Bool(if name == "<" { m < n } else { m == n }))
+            }
+            return fail(a, f"not a number: {show(y)}")
+        }
+        return fail(a, f"not a number: {show(x)}")
+    }
+    if name == "car" || name == "cdr" || name == "null?" {
+        let xs = match nth(args, 0) {
+            Some(v) => v
+            None    => return fail(a, f"{name} needs a list")
+        }
+        match xs {
+            Nil              => {
+                if name == "null?" { return a.make(Bool(true)) }
+                return fail(a, f"{name} of an empty list")
+            }
+            Pair(head, rest) => {
+                if name == "null?" { return a.make(Bool(false)) }
+                if name == "car" { return head }
+                return rest
+            }
+            _                => return fail(a, f"{name} needs a list")
+        }
+    }
+    if name == "cons" {
+        let head = nth(args, 0) or return fail(a, "cons needs two values")
+        let tail = nth(args, 1) or return fail(a, "cons needs two values")
+        match tail {
+            Nil | Pair(_, _) => return a.make(Pair(head, tail))
+            _                => return fail(a, "cons needs a list")
+        }
+    }
+    if name == "list" { return args }
+    return fail(a, f"unknown builtin {name}")
+}
+
+// The values of the items of a list, each evaluated in env, as a list.
+fn eval_list(a: arena.Arena, items: borrow Value, env: borrow Env) -> borrow Value {
+    match items {
+        Pair(x, rest) => {
+            let v = eval(a, x, env)
+            if let Fail(_) = v { return v }
+            let vs = eval_list(a, rest, env)
+            if let Fail(_) = vs { return vs }
+            return a.make(Pair(v, vs))
+        }
+        _             => return a.make(Nil)
+    }
+}
+
+fn eval(a: arena.Arena, expr: borrow Value, env: borrow Env) -> borrow Value {
+    match expr {
+        Sym(name)        => return lookup(env, name) or fail(a, f"unbound symbol {name}")
+        Pair(head, rest) => {
+            if let Sym(form) = head {
+                if form == "quote" { return nth(rest, 0) or a.make(Nil) }
+                if form == "if" {
+                    let test = eval(a, nth(rest, 0) or return fail(a, "if needs a test"), env)
+                    if let Fail(_) = test { return test }
+                    let branch = match test {
+                        Bool(false) => 2
+                        _           => 1
+                    }
+                    return eval(a, nth(rest, branch) or return a.make(Nil), env)
+                }
+                if form == "define" {
+                    let target = nth(rest, 0) or return fail(a, "bad define")
+                    match target {
+                        Sym(name)           => {
+                            let v = eval(a, nth(rest, 1) or return fail(a, "bad define"), env)
+                            if let Fail(_) = v { return v }
+                            define(a, env, name, v)
+                            return target
+                        }
+                        Pair(fname, params) => {
+                            // (define (name params...) body)
+                            let name = match fname {
+                                Sym(n) => n
+                                _      => return fail(a, "define needs a name")
+                            }
+                            let body = nth(rest, 1) or return fail(a, "define needs a body")
+                            define(a, env, name, a.make(Lambda(params: params, body: body, env: env)))
+                            return fname
+                        }
+                        _                   => return fail(a, "bad define")
+                    }
+                }
+                if form == "lambda" {
+                    let params = nth(rest, 0) or return fail(a, "lambda needs a parameter list")
+                    let body = nth(rest, 1) or return fail(a, "lambda needs a body")
+                    return a.make(Lambda(params: params, body: body, env: env))
+                }
+                if form == "begin" {
+                    mut last = a.make(Nil)
+                    mut at = rest
+                    while let Pair(x, more) = at {
+                        last = eval(a, x, env)
+                        if let Fail(_) = last { return last }
+                        at = more
+                    }
+                    return last
+                }
+            }
+            // A call: the operator, then the operands.
+            let op = eval(a, head, env)
+            if let Fail(_) = op { return op }
+            let args = eval_list(a, rest, env)
+            if let Fail(_) = args { return args }
+            match op {
+                Builtin(name) => return apply_builtin(a, name, args)
+                Lambda(params, body, closed) => {
+                    if length(params) != length(args) {
+                        return fail(a, f"expected {length(params)} arguments, got {length(args)}")
+                    }
+                    let frame = child_env(a, closed)
+                    mut p = params
+                    mut v = args
+                    while let Pair(name, more) = p {
+                        if let Pair(x, vs) = v {
+                            if let Sym(s) = name { define(a, frame, s, x) }
+                            v = vs
+                        }
+                        p = more
+                    }
+                    return eval(a, body, frame)
+                }
+                _             => return fail(a, f"not a function: {show(op)}")
+            }
+        }
+        _                => return expr
+    }
+}
+
+fn global_env(a: arena.Arena) -> borrow Env {
+    let env = a.make(Env{ vars: None, parent: None })
+    for name in ["+", "-", "*", "<", "=", "car", "cdr", "cons", "list", "null?"] {
+        define(a, env, name, a.make(Builtin(name.copy())))
+    }
+    return env
+}
+
+// Each program in an arena of its own, released when it is done.
+fn run(src: string) -> string {
+    with a = arena.new() {
+        let env = global_env(a)
+        let tokens = tokenize(src)
+        mut pos: size = 0
+        mut last = ""
+        while pos < tokens.len() {
+            let expr = parse(a, tokens, &pos)
+            if let Fail(_) = expr { return show(expr) }
+            let v = eval(a, expr, env)
+            last = show(v)
+            if let Fail(_) = v { return last }
+        }
+        return last
+    }
+}
+
+fn main() {
+    // lisp N: fib N, and the sum of the squares of a list of 100*N.
+    let args = os.args()
+    let n = strings.parse_int(args.get(1) or "25") or 25
+    let programs = [
+        f"(define (fib n) (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2))))) (fib {n})",
+        f"(define (range a b) (if (< a b) (cons a (range (+ a 1) b)) (quote ()))) (define (map f xs) (if (null? xs) (quote ()) (cons (f (car xs)) (map f (cdr xs))))) (define (sum xs) (if (null? xs) 0 (+ (car xs) (sum (cdr xs))))) (sum (map (lambda (x) (* x x)) (range 0 {n * 100})))",
+    ]
+    for p in programs { print(run(p)) }
+}

@@ -524,10 +524,21 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 			c.expr(s.RHS, nil)
 			return
 		}
+		if lhs.arenaMut != "" {
+			if !lhs.arenaWhole {
+				c.errorf(s.At, "cannot assign to a part of %s, a mut field of what an arena made: an assignment replaces the field whole. Copy it into a variable, change that, and assign it back (docs/arenas.md)", lhs.arenaMut)
+				c.expr(s.RHS, nil)
+				return
+			}
+			c.arenaAssign(s, lhs)
+			return
+		}
 		if !lhs.place {
 			c.errorf(s.At, "cannot assign to this expression; the target must be a variable, field, or element")
 		} else if !lhs.mutable {
-			if lhs.v != nil {
+			if sel := c.arenaSelection(s.LHS); sel != nil {
+				c.errorf(s.At, "cannot assign to %s: a value an arena made is changed only in its mut fields, and %s is not one. Declare it mut %s: %s in %s, if it is a borrow or a plain value (docs/arenas.md)", sel.Field.Name, sel.Field.Name, sel.Field.Name, sel.Field.Type, types.ArenaPtr(sel.Recv).Elem)
+			} else if lhs.v != nil {
 				c.fixf(s.At, c.mutFix(lhs.v), "cannot assign through %s: it is immutable; declare it with mut", lhs.v.Name())
 			} else {
 				c.errorf(s.At, "cannot assign here: the target is immutable")
@@ -539,6 +550,10 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 			// handle, however deep: h.a.name, h.list[1]. It is assigned
 			// as it is passed by &, under the same run-time count.
 			c.errorf(s.At, "cannot assign through a shared borrow")
+		}
+		if c.arenaSelection(s.LHS) != nil {
+			c.expr(s.RHS, nil)
+			return
 		}
 		if lhs.v != nil || lhs.srcs != nil {
 			c.checkMutableOp(lhs, "assign through", s.At)
@@ -678,6 +693,28 @@ func (c *Checker) checkReturnOwnership(op *operand, pos token.Pos) {
 		c.consume(op, "return")
 		return
 	}
+	if arenaView(sig.Result) && sig.From != "" {
+		// What an arena made: every place it views must be among what
+		// the function was given of arenas, which are one arena.
+		places := c.placesOf(op)
+		for _, p := range places {
+			if p.root == nil || regionOf(p.root) != nil {
+				from := "a value made here"
+				if p.root != nil {
+					from = p.root.Name()
+				}
+				fname := "the function"
+				if c.fn.fn != nil {
+					fname = c.fn.fn.Name()
+				}
+				c.errorf(pos, "a borrowed result must derive from what %s was given of arenas, and this derives from %s; an arena made in a function is released when the function ends", fname, from)
+				return
+			}
+		}
+		if len(places) > 0 {
+			return
+		}
+	}
 	if !op.borrowed {
 		if op.v != nil && !op.v.IsParam {
 			c.errorf(pos, "cannot return the local %s as a borrow; it is destroyed when the function ends. Return it owned instead", op.v.Name())
@@ -689,6 +726,10 @@ func (c *Checker) checkReturnOwnership(op *operand, pos token.Pos) {
 	root := borrowRoot(op.v)
 	if sig.From == "" {
 		// The declaration has no source to name, and said so.
+		return
+	}
+	if arenaView(sig.Result) && root != nil && regionOf(root) == nil {
+		// Any of the arena parameters, which are one arena.
 		return
 	}
 	if root == nil || !root.IsParam || root.Name() != sig.From {
@@ -760,6 +801,9 @@ func (c *Checker) ifHeader(s *ast.IfStmt) {
 		mut := s.Mut && c.mutSubject(s.Cond, subj, st, "if let ... = mut")
 		if mut {
 			borrow = false
+		} else if inner, ok := arenaEnum(st); ok {
+			st, borrow = inner, true
+			c.info.MatchArena[s.Cond] = true
 		} else if inner, ok := c.enumBehindHandle(st); ok {
 			c.holdSubject(s.Cond, subj, isMutHandle(st), "this if let")
 			st, borrow = inner, true
@@ -987,6 +1031,9 @@ func (c *Checker) whileStmt(s *ast.WhileStmt) {
 			mut := s.Mut && c.mutSubject(s.Cond, subj, st, "while let ... = mut")
 			if mut {
 				borrow = false
+			} else if inner, ok := arenaEnum(st); ok {
+				st, borrow = inner, true
+				c.info.MatchArena[s.Cond] = true
 			} else if inner, ok := c.enumBehindHandle(st); ok {
 				c.holdSubject(s.Cond, subj, isMutHandle(st), "this while let")
 				st, borrow = inner, true

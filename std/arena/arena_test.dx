@@ -64,3 +64,144 @@ fn tree(a: Arena, depth: int) -> borrow Node {
         a.reset()
     }
 }
+
+// What a node owns, a string and a list, is read through its borrow and
+// dropped by the release or the reset, in every round.
+@arena struct Named {
+    name: string
+    tags: List[int]
+    next: Option[borrow Named]
+}
+
+// The newest first: node n-1, whose next is node n-2, down to node 0.
+fn chain(a: Arena, n: int) -> Option[borrow Named] {
+    if n == 0 { return None }
+    let next = chain(a, n - 1)
+    let i = n - 1
+    return Some(a.make(Named{ name: f"node {i}", tags: List.filled(size(i % 4), i), next: next }))
+}
+
+fn tag_sum(n: Option[borrow Named]) -> int {
+    mut total = 0
+    mut at = n
+    while let Some(x) = at {
+        for t in x.tags { total += t }
+        at = x.next
+    }
+    return total
+}
+
+@test fn owned_fields_are_read_and_dropped() {
+    mut a = new()
+    for round in 0..3 {
+        {
+            let head = chain(a, 1000)
+            let first = head or return
+            assert(first.name == "node 999", f"the newest node is {first.name}")
+            assert(tag_sum(head) == 750500, f"the tags sum to {tag_sum(head)}")
+        }
+        a.reset()
+        assert(a.used() == 0, "the drop list is not counted as handed out")
+    }
+    let last = chain(a, 10)
+    assert(tag_sum(last) == 61, f"after the resets the tags sum to {tag_sum(last)}")
+}
+
+// A graph with cycles and parent links, set after its nodes are made.
+@arena struct Vertex {
+    id: int
+    mut parent: Option[borrow Vertex]
+    mut next: Option[borrow Vertex]
+    mut seen: int
+}
+
+fn root_of(v: borrow Vertex) -> int {
+    match v.parent {
+        Some(p) => return root_of(p)
+        None    => return v.id
+    }
+}
+
+fn visit(v: borrow Vertex) {
+    v.seen += 1
+}
+
+@test fn mut_fields_make_cycles() {
+    with a = new() {
+        let r = a.make(Vertex{ id: 0, parent: None, next: None, seen: 0 })
+        let b = a.make(Vertex{ id: 1, parent: None, next: None, seen: 0 })
+        let c = a.make(Vertex{ id: 2, parent: None, next: None, seen: 0 })
+        b.parent = Some(r)
+        c.parent = Some(b)
+        r.next = Some(b)
+        b.next = Some(c)
+        c.next = Some(r)
+        mut at = r
+        for i in 0..10 {
+            visit(at)
+            at = at.next or r
+        }
+        assert(root_of(c) == 0 && root_of(r) == 0, "the parents lead to the root")
+        assert(r.seen == 4 && b.seen == 3 && c.seen == 3, f"visits {r.seen} {b.seen} {c.seen}")
+        c.parent = None
+        assert(root_of(c) == 2, "a parent link replaced")
+    }
+}
+
+@test fn with_capacity_takes_its_chunk_at_once() {
+    mut a = with_capacity(1 << 20)
+    for round in 0..3 {
+        {
+            let n = tree(a, 14)
+            assert(sum(n) == (1 << 14) + (1 << 15) - 16, f"round {round}: {sum(n)}")
+        }
+        a.reset()
+    }
+}
+
+// A syntax tree as an @arena enum: built bottom up in make, read by
+// match and if let through its borrows, its names dropped at release.
+@arena enum Expr {
+    Lit(int)
+    Var(string)
+    Add(borrow Expr, borrow Expr)
+    Mul(borrow Expr, borrow Expr)
+    Zero
+}
+
+fn value(e: borrow Expr, x: int) -> int {
+    return match e {
+        Lit(n)    => n
+        Var(_)    => x
+        Add(l, r) => value(l, x) + value(r, x)
+        Mul(l, r) => value(l, x) * value(r, x)
+        Zero      => 0
+    }
+}
+
+fn names(e: borrow Expr) -> string {
+    if let Var(name) = e { return name.copy() }
+    if let Add(l, r) = e { return names(l) + names(r) }
+    if let Mul(l, r) = e { return names(l) + names(r) }
+    return ""
+}
+
+// x * (x + n) + n, in a, from one leaf of each kind.
+fn poly(a: Arena, n: int) -> borrow Expr {
+    let x = a.make(Var("x"))
+    let k = a.make(Lit(n))
+    return a.make(Add(a.make(Mul(x, a.make(Add(x, k)))), k))
+}
+
+@test fn an_arena_enum_is_a_syntax_tree() {
+    mut a = new()
+    for n in 0..50 {
+        {
+            let p = poly(a, n)
+            assert(value(p, 3) == 3 * (3 + n) + n, f"poly {n} at 3 is {value(p, 3)}")
+            assert(names(p) == "xx", f"its names are {names(p)}")
+            assert(value(a.make(Zero), 1) == 0, "a variant without a payload")
+        }
+        a.reset()
+    }
+}

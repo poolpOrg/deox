@@ -389,10 +389,28 @@ This is Rust's lifetime elision rule with the lifetimes removed. There are no
 lifetime variables, no generic lifetime parameters, no variance, and no
 struct ever holds a borrow. Those four are where Rust's difficulty lives;
 returning a view into a receiver is not one of them. The one struct
-that holds a borrow is an `@arena` struct (docs/arenas.md), and what it
-holds is `borrow T` of a value its own arena made: to the checker such a
-borrow is a view of the arena, as a slice is of what it slices, and the
-rules above keep it in the arena's scope.
+that holds a borrow is an `@arena` struct or enum (docs/arenas.md), and
+what it holds is `borrow T` or `Option[borrow T]` of a value its own
+arena made: to the checker such a borrow is a view of the arena, as a
+slice is of what it slices, and the rules above keep it in the arena's
+scope.
+
+What arenas a function is given, an `arena.Arena` and borrows of what
+arenas made, are taken to be **one arena**: inside, the function may
+store any of them in another (a node made from a parameter, a `mut`
+field set to one), and return any of them, the elided source of a
+result `-> borrow T` or `-> Option[borrow T]` being the Arena if there
+is one. Each call is checked to give it what one arena made, and such a
+function with two or more of them is not a function value. This is the
+one region a function sees, as a value has the one region of the arena
+that made it.
+
+An `@arena` type may own a string, a list, a map or a `ref`: the arena
+drops them when it is reset or released, the newest first. A type with
+a destructor is refused in it, as is an interface or a closure, which
+may hold one. A field declared `mut` is assigned whole through any
+borrow of the value; it is a borrow, an `Option` of one or a plain
+value, reading it copies it, and nothing borrows into it.
 
 #### Closures
 

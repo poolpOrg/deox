@@ -382,6 +382,8 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "dx_sleep_ns(p_ns);"
 	case "arena..raw_new":
 		body = "return (dx_u64)(uintptr_t)dx_arena_new();"
+	case "arena..raw_with_capacity":
+		body = "return (dx_u64)(uintptr_t)dx_arena_with_capacity((size_t)p_n);"
 	case "arena..raw_release":
 		body = "dx_arena_release((dx_arena *)(uintptr_t)p_raw);"
 	case "arena..raw_reset":
