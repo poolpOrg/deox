@@ -2,6 +2,8 @@
 // htdocs/check.py runs `deox check` on this file.
 import "math/bigint"
 import "math/decimal"
+import "encoding/csv"
+import "time"
 
 fn split(total: decimal.Decimal, count: int) -> Result[decimal.Decimal, Error] {
     // Division cannot be exact, so the scale and the rounding are named.
@@ -30,4 +32,20 @@ fn main() -> Result[(), Error] {
     let price: i64[EUR] = 12
     print(f"{in_cents(price)}")
     return Ok
+}
+
+struct Trade {
+    pub id: string
+    pub amount: decimal.Decimal
+}
+
+// A header, then a record per trade, each read into a Trade.
+fn trades(text: string) -> Result[List[Trade], Error] {
+    return Ok(csv.decode[Trade](text)?)
+}
+
+// A calendar day, with no time and no zone: 31 January plus a month
+// is 28 February.
+fn next_month(d: time.Day) -> time.Day {
+    return d.add_months(1)
 }

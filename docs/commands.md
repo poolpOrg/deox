@@ -1,9 +1,9 @@
 # Commands as literals: a design sketch
 
-Status: a sketch, not a decision. Steps 1 and 2 of "How it would be
-built", streams and pipelines in the library and the literal, are
-done; steps 3 to 6, script mode, the script cache, reaping without
-polling and the lint, are not. It is written to find out whether deoxlang can
+Status: a sketch, not a decision. Steps 1, 2 and 4 of "How it would
+be built", streams and pipelines in the library, the literal and the
+script cache, are done; steps 3, 5 and 6, script mode, reaping
+without polling and the lint, are not. It is written to find out whether deoxlang can
 replace a shell script for the work shell scripts are used for,
 running other programs and wiring them together, with shell injection
 impossible by construction and a failed command an error that `?` can
@@ -458,6 +458,9 @@ Each step stands alone, with its own test:
    exec from the cache. Test: a second run of an unchanged script does
    not run the front end, an edit or another `DEOX_CFLAGS` does; the
    figures of the table, before and after, in bench/RESULTS.md.
+
+   *Done* as step 2 of docs/startup.md, whose *Done* paragraph says
+   what the key holds.
 5. **Reaping without polling.** `dx_rt_wait` polls `waitpid` with a
    backoff up to 10 ms, which a script of many short commands pays at
    each one. A pidfd on Linux and `EVFILT_PROC` on the BSDs and macOS,

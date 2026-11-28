@@ -50,16 +50,19 @@ type LinkDecl struct {
 	Lib string
 }
 
-// ValueDecl is a package-level `let` or `mut`.
+// ValueDecl is a package-level `let`, `let mut` or `const`.
 type ValueDecl struct {
 	At      token.Pos
 	Attrs   []*Attr
 	Pub     bool
 	Mutable bool
-	Kw      token.Pos // the let or mut
-	Name    string
-	Type    Type // may be nil
-	Value   Expr // may be nil for var
+	// Const marks a `const`: a let whose value the compiler must
+	// compute when the program is built (docs/consteval.md).
+	Const bool
+	Kw    token.Pos // the let, mut or const
+	Name  string
+	Type  Type // may be nil
+	Value Expr // may be nil for var
 	// Embedded marks a Value the checker wrote: the contents of the
 	// file an @embed names.
 	Embedded bool

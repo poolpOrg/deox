@@ -1,0 +1,23 @@
+// The calls themselves are tested under node by cmd/deox's TestWeb:
+// here, what the package is outside a page.
+
+@test fn an_error_is_what_was_thrown() {
+    let e = Error{ msg: "TypeError: x is not a function" }
+    assert(e.message() == "TypeError: x is not a function", e.message())
+}
+
+fn fails() -> Result[int, Error] {
+    return Err(Error{ msg: "RangeError: too far" })
+}
+
+fn boxed() -> Result[int, prelude.Error] {
+    let n = fails()?
+    return Ok(n)
+}
+
+@test fn it_converts_to_the_boxed_error() {
+    match boxed() {
+        Ok(_)  => assert(false, "no error")
+        Err(e) => assert(e.message() == "RangeError: too far", e.message())
+    }
+}

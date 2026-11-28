@@ -115,6 +115,7 @@ module.exports = grammar({
       $.import_declaration,
       $.link_declaration,
       $.let_declaration,
+      $.const_declaration,
       $.function_declaration,
       $.struct_declaration,
       $.enum_declaration,
@@ -192,6 +193,17 @@ module.exports = grammar({
       field('pattern', $._pattern),
       optional(seq(':', field('type', $._type))),
       optional(seq('=', field('value', $._expression))),
+    ),
+
+    // const NAME: T = value, computed when the program is built
+    // (docs/consteval.md).
+    const_declaration: $ => seq(
+      optional($.visibility_modifier),
+      'const',
+      field('name', $.identifier),
+      optional(seq(':', field('type', $._type))),
+      '=',
+      field('value', $._expression),
     ),
 
     function_declaration: $ => seq(

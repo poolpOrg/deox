@@ -52,6 +52,8 @@ fn f(a: Secret[u64], b: Secret[u64], p: u64, q: u32, n: size, x: Secret[i32], k:
 		{"trapping add", `let r = a + b`, "a + b traps on overflow, and the trap is a branch on secrets; write u64.wrapping_add(a, b)"},
 		{"trapping sub with public", `let r = a - p`, "a - p traps on overflow, and the trap is a branch on secrets; write u64.wrapping_sub(a, p)"},
 		{"trapping mul", `let r = a * 3`, "a * 3 traps on overflow, and the trap is a branch on secrets; write u64.wrapping_mul(a, 3)"},
+		{"power of a secret", `let r = u64.wrapping_pow(a, 3)`, "u64.wrapping_pow is a loop, a branch on a secret; multiply with u64.wrapping_mul"},
+		{"secret exponent", `let r = u64.wrapping_pow(p, a)`, "u64.wrapping_pow is a loop, a branch on a secret; multiply with u64.wrapping_mul"},
 		{"negation", `let r = -x`, "-x traps on the smallest value, and the trap is a branch on a secret; write i32.wrapping_sub(0, x)"},
 		{"compound add", `let mut m = a
     m += b`, "m += b traps on overflow, and the trap is a branch on secrets; write m = u64.wrapping_add(m, b)"},

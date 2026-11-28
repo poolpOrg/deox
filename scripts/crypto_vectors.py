@@ -31,6 +31,11 @@ reads:
 
     python3 -I scripts/crypto_vectors.py pubkey WYCHEPROOF COMMIT MISC
 
+and those of std/crypto/mlkem, from NIST's ACVP, Wycheproof and CCTV, by
+scripts/pq_vectors.py:
+
+    python3 -I scripts/crypto_vectors.py pq ACVP COMMIT WYCHEPROOF COMMIT CCTV COMMIT
+
 The NIST CAVP response files and the RFC 7539 appendix vectors are read
 from the cryptography_vectors module (pip install cryptography-vectors), which
 packages them unchanged.
@@ -40,9 +45,13 @@ import os
 import re
 import sys
 
-import cryptography_vectors
+try:
+    import cryptography_vectors
 
-VECTORS = os.path.dirname(cryptography_vectors.__file__)
+    VECTORS = os.path.dirname(cryptography_vectors.__file__)
+except ImportError:
+    # Only the tables that read it need it; the pq half does not.
+    VECTORS = None
 
 
 def h(s):
@@ -401,11 +410,12 @@ def main():
 
 
 if __name__ == "__main__":
-    if len(sys.argv) > 1 and sys.argv[1] == "pubkey":
+    if len(sys.argv) > 1 and sys.argv[1] in ("pubkey", "pq"):
         import importlib.util
 
+        half = {"pubkey": "pubkey_vectors", "pq": "pq_vectors"}[sys.argv[1]]
         spec = importlib.util.spec_from_file_location(
-            "pubkey_vectors", os.path.join(os.path.dirname(os.path.abspath(__file__)), "pubkey_vectors.py"))
+            half, os.path.join(os.path.dirname(os.path.abspath(__file__)), half + ".py"))
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
         mod.main(sys.argv[2:], sys.modules[__name__])

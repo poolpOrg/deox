@@ -387,6 +387,8 @@ func (p *printer) decl(d ast.Decl) {
 		kw := "let"
 		if d.Mutable {
 			kw = "let mut"
+		} else if d.Const {
+			kw = "const"
 		}
 		// The comments above the declaration go out before its value is
 		// rendered: a list in the value takes the comments it finds.
@@ -522,15 +524,15 @@ func (p *printer) decl(d ast.Decl) {
 	case *ast.UnitDecl:
 		s := pub(d.Pub) + "unit " + d.Name
 		if d.Expr != nil {
-			s += " = " + unitExpr(d.Expr)
+			s += " = " + UnitExpr(d.Expr)
 		}
 		p.item(d.At.Line, endLine(d), s)
 	}
 }
 
-// unitExpr spells a unit expression as written: names, * and / with a
+// UnitExpr spells a unit expression as written: names, * and / with a
 // space on each side, ** without, and the parentheses the writer put.
-func unitExpr(e ast.UnitExpr) string {
+func UnitExpr(e ast.UnitExpr) string {
 	switch x := e.(type) {
 	case *ast.UnitName:
 		return strings.Join(x.Path, ".")
@@ -539,11 +541,11 @@ func unitExpr(e ast.UnitExpr) string {
 	case *ast.UnitNum:
 		return x.Lit
 	case *ast.UnitOp:
-		return unitExpr(x.X) + " " + x.Op.String() + " " + unitExpr(x.Y)
+		return UnitExpr(x.X) + " " + x.Op.String() + " " + UnitExpr(x.Y)
 	case *ast.UnitPow:
-		return unitExpr(x.X) + "**" + x.Lit
+		return UnitExpr(x.X) + "**" + x.Lit
 	case *ast.UnitParen:
-		return "(" + unitExpr(x.X) + ")"
+		return "(" + UnitExpr(x.X) + ")"
 	}
 	return ""
 }
@@ -699,7 +701,7 @@ func (p *printer) typ(t ast.Type) string {
 			s += "[" + p.typeList(t.Args) + "]"
 		}
 		if t.Unit != nil {
-			s += "[" + unitExpr(t.Unit) + "]"
+			s += "[" + UnitExpr(t.Unit) + "]"
 		}
 		return s
 	case *ast.ArrayType:

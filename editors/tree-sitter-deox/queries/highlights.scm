@@ -180,6 +180,7 @@
 [
   "fn"
   "let"
+  "const"
   "struct"
   "enum"
   "interface"

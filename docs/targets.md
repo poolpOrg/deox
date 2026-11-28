@@ -1,7 +1,7 @@
 # riscv64 and 32-bit targets: a design sketch
 
-Status: a sketch, being built step by step. Step 1 is done; its *Done*
-paragraph says what was built and how it is tested. It is written to find out what it
+Status: a sketch, being built step by step. Steps 1 and 2 are done;
+their *Done* paragraphs say what was built and how it is tested. It is written to find out what it
 takes for deoxlang to run on riscv64 and on 32-bit machines (arm32,
 rv32, i386, wasm32 natively), and whether SPEC §4.1's "`int`, `size`
 and `offset` are 64 bits" survives a target whose pointers are 32.
@@ -269,6 +269,27 @@ Each step stands alone, with its own test:
 2. **The LLVM backend and musl on riscv64.** Frame records in the IR,
    and `linux-musl/riscv64` through zig. Test: step 1's programs with
    `-backend=llvm`, and the musl build, under qemu.
+
+   *Done.* The LLVM backend builds for riscv64, and the refusal of
+   step 1 is gone. What step 1 took for a riscv64 failure was clang
+   16's: given an IR file, it drops the bitcode `-mlink-bitcode-file`
+   names, on every architecture, so the C unit and its `main` never
+   reach the object. Clang 18, CI's, and 19 link it. The IR needed
+   nothing new: riscv64 builds keep frame pointers in release, so
+   `cgen.FramePointers` marks every function `"frame-pointer"="all"`,
+   which is the record the runtime walks at `fp - 16`.
+   `linux-musl/riscv64` needed nothing either: `zig cc -target
+   riscv64-linux-musl` builds it, and musl's `mcontext_t` has the
+   `__gregs` that `DX_UC` reads. Tested by `TestCrossBuildRuns`, now
+   for `linux/riscv64` and `linux-musl/riscv64`: sum's, pipe's and
+   sim's selftests against the native output and debug's panic trace,
+   each under both backends. CI has no zig, so the musl one is an
+   allowed skip there, as linux-musl/arm64's is. By hand, under qemu
+   with clang 19 and with zig 0.14.1: `-g` panic traces under both
+   backends, and a CPU profile of an LLVM build that walks up to
+   `dx_task_entry`, with glibc and with musl. `TestTargetErrors` now
+   names `linux/riscv32` as the unknown architecture, since riscv64 is
+   known.
 3. **`none/riscv64`.** The freestanding runtime's `sqrt`, a boot stub
    for qemu's `virt` machine under OpenSBI. Test: `TestBoot` gains the
    riscv64 kernel; `TestFreestanding`'s program linked into a host

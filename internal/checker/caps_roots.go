@@ -148,6 +148,26 @@ var stdRoots = map[string]map[Cap]string{
 		0: `address as_ptr as_void cstring.ptr from_cstring ptr_at
 			string_data string_from to_cstring`,
 	},
+	"gpu": {
+		// Opening a device names no file and no address: the loader's
+		// drivers are the system's, as tls's default trust store is.
+		0: `memcpy memset size_of vkAllocateCommandBuffers
+			vkAllocateDescriptorSets vkAllocateMemory vkBeginCommandBuffer
+			vkBindBufferMemory vkCmdBindDescriptorSets vkCmdBindPipeline
+			vkCmdDispatch vkCmdPipelineBarrier vkCreateBuffer
+			vkCreateCommandPool vkCreateComputePipelines
+			vkCreateDescriptorPool vkCreateDescriptorSetLayout vkCreateDevice
+			vkCreateFence vkCreateInstance vkCreatePipelineLayout
+			vkCreateShaderModule vkDestroyBuffer vkDestroyCommandPool
+			vkDestroyDescriptorPool vkDestroyDescriptorSetLayout
+			vkDestroyDevice vkDestroyFence vkDestroyInstance vkDestroyPipeline
+			vkDestroyPipelineLayout vkDestroyShaderModule vkEndCommandBuffer
+			vkEnumeratePhysicalDevices vkFreeMemory
+			vkGetBufferMemoryRequirements vkGetDeviceQueue
+			vkGetPhysicalDeviceMemoryProperties vkGetPhysicalDeviceProperties
+			vkGetPhysicalDeviceQueueFamilyProperties vkMapMemory vkQueueSubmit
+			vkUnmapMemory vkUpdateDescriptorSets vkWaitForFences`,
+	},
 	"hash": {
 		0: `fnv64 of`,
 	},
@@ -217,7 +237,10 @@ var stdRoots = map[string]map[Cap]string{
 			Simd.ge Simd.gt Simd.le Simd.lt Simd.mul Simd.ne Simd.neg
 			Simd.saturate Simd.saturating_add Simd.saturating_sub Simd.shl
 			Simd.shr Simd.splat Simd.sub Simd.truncate Simd.wrapping_add
-			Simd.wrapping_mul Simd.wrapping_sub assert close declassify
+			Simd.wrapping_mul Simd.wrapping_sub Simd.abs Simd.ceil
+			Simd.floor Simd.fma Simd.max Simd.min Simd.reduce_max
+			Simd.reduce_min Simd.reduce_sum Simd.reverse Simd.round
+			Simd.sqrt Simd.trunc assert close declassify
 			eprint panic print replace strbuf.as_bytes strbuf.copy_within
 			strbuf.get strbuf.into_string strbuf.len strbuf.push
 			strbuf.push_byte strbuf.push_bytes strbuf.push_repeat
@@ -226,8 +249,9 @@ var stdRoots = map[string]map[Cap]string{
 	},
 	"runtime": {
 		CapFS: `start_cpu_profile write_heap_profile`,
-		0: `collect_cycles dump_tasks live_boxes stack_remaining
-			stop_cpu_profile with_stack with_stack_get`,
+		0: `collect_cycles dump_tasks is_main_thread live_boxes
+			main_thread main_thread_get stack_remaining stop_cpu_profile
+			with_stack with_stack_get`,
 	},
 	"slices": {
 		0: `copy fill`,

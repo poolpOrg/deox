@@ -1,0 +1,52 @@
+// A borrowed result may be read through the ref handles its source
+// holds: the object behind a ref is changed by no handle, and lives
+// while the source holds the handle. Not through a ref mut, whose
+// object another handle may change meanwhile.
+
+struct Buf {
+    values: List[i64]
+}
+
+struct View {
+    buf: ref Buf
+    start: size
+}
+
+struct Shelf {
+    views: List[View]
+}
+
+struct Live {
+    buf: ref mut Buf
+}
+
+fn (v: View) values() -> borrow []i64 {
+    return v.buf.values[v.start..]
+}
+
+fn (s: Shelf) first() -> borrow []i64 {
+    return s.views[0].buf.values[..]
+}
+
+fn (l: Live) values() -> borrow []i64 {
+    return l.buf.values[..]  // ERROR "a borrowed result must derive from parameter l, and this derives from a value made here"
+}
+
+fn other(v: View, w: View) -> borrow []i64 from w {
+    return v.buf.values[..]  // ERROR "a borrowed result must derive from parameter w, and this derives from a value made here"
+}
+
+fn main() {
+    let mut l = List[i64]()
+    l.push(1)
+    l.push(2)
+    let mut v = View{ buf: ref Buf{ values: l }, start: 1 }
+    let xs = v.values()
+    v.start = 0  // ERROR "cannot assign through v.start while xs borrows v"
+    print(f"{xs[0]}")
+    let ys = {
+        let w = View{ buf: v.buf.copy(), start: 0 }
+        w.values()  // ERROR "this value borrows from w, which is destroyed at the end of this block"
+    }
+    print(f"{ys.len()}")
+}

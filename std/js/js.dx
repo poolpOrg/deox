@@ -1,0 +1,27 @@
+// The page's JavaScript, for a program built for wasi/wasm32 and run
+// in a page (deox web, docs/js.md). A program declares a JavaScript
+// function as `extern "js" fn`, implemented in the file beside the
+// declaring one; this package holds what such a declaration names
+// beyond numbers, strings and byte slices: for now the error of one
+// that catches what the function throws.
+//
+//   extern "js" fn parse(s: string) -> Result[f64, js.Error]
+//
+//   match unsafe { parse(text) } {
+//       Ok(x)  => print(f"{x}")
+//       Err(e) => print(e.message())   // "SyntaxError: ..."
+//   }
+//
+// A function whose result is not a Result panics with the exception's
+// message instead.
+
+/// What a JavaScript function threw, as `String(e)` gives it, so that an
+/// Error's name and message: "TypeError: x is not a function".
+pub struct Error {
+    msg: string
+}
+
+/// The exception as text: `String(e)` of what was thrown.
+pub fn (e: Error) message() -> string {
+    return e.msg.copy()
+}

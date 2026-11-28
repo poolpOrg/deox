@@ -51,8 +51,9 @@ func (c *Checker) checkABI(p *pkg, d *ast.FuncDecl, file string) {
 }
 
 // checkJSSignature holds an extern "js" function's signature to what
-// crosses to JavaScript as a number, and nothing else for now (docs/
-// js.md, step 1; strings and byte slices are step 2).
+// crosses to JavaScript (docs/js.md): numbers and bools as they are, a
+// string or a []u8 as a pointer and a length, and a result that may be
+// a Result[T, js.Error], which catches what the function throws.
 func (c *Checker) checkJSSignature(fd *funcDecl) {
 	d, sig := fd.decl, fd.obj.Sig
 	if d.Extern != "js" || sig == nil {
@@ -63,33 +64,79 @@ func (c *Checker) checkJSSignature(fd *funcDecl) {
 		if i < len(d.Params) {
 			at = d.Params[i].At
 		}
-		switch {
-		case p.Mode == ast.Mut:
-			c.errorf(at, "parameter %s of %s is mut, and JavaScript is passed a copy of a number: take it by value and return the new one", p.Name, d.Name)
-		case !crossesToJS(p.Type):
-			c.errorf(at, "parameter %s of %s is %s, which does not cross to JavaScript: an extern \"js\" function takes %s", p.Name, d.Name, p.Type, jsTypes)
+		switch k := JSKind(p.Type); {
+		case k == "":
+			c.errorf(at, "parameter %s of %s is %s, which does not cross to JavaScript: an extern \"js\" function takes %s", p.Name, d.Name, p.Type, jsParamTypes)
+		case p.Mode == ast.Mut && k != "bytes":
+			c.errorf(at, "parameter %s of %s is mut, and JavaScript is passed a copy of the %s: take it by value and return the new one", p.Name, d.Name, p.Type)
+		case p.Mode == ast.Own && (k == "string" || k == "bytes"):
+			c.errorf(at, "parameter %s of %s is own, and JavaScript reads the %s only for the call: drop the own, and the caller keeps it", p.Name, d.Name, p.Type)
 		}
 	}
-	if sig.Result != nil && (!crossesToJS(sig.Result) || sig.ResultBorrow) {
-		c.errorf(d.At, "%s returns %s, which does not cross from JavaScript: an extern \"js\" function returns %s, or nothing", d.Name, sig.Result, jsTypes)
+	if sig.Result == nil {
+		return
+	}
+	r := sig.Result
+	if n, ok := r.(*types.Named); ok && c.resultType != nil && n.Origin() == c.resultType {
+		if !isJSError(n.Args[1]) {
+			c.errorf(d.At, "%s returns %s, and what a JavaScript function throws is a js.Error: return Result[%s, js.Error], with import \"js\"", d.Name, r, n.Args[0])
+			return
+		}
+		if types.Identical(n.Args[0], types.Unit) {
+			return
+		}
+		r = n.Args[0]
+	}
+	if k := JSKind(r); k == "" || k == "bytes" || sig.ResultBorrow {
+		c.errorf(d.At, "%s returns %s, which does not cross from JavaScript: an extern \"js\" function returns %s, a Result[T, js.Error] of one of them, or nothing", d.Name, sig.Result, jsResultTypes)
 	}
 }
 
-const jsTypes = "bool, i8 to i64, u8 to u64, int, uint, f32 or f64"
+const (
+	jsNumbers     = "bool, i8 to i64, u8 to u64, int, uint, f32, f64"
+	jsParamTypes  = jsNumbers + ", string, []u8 or mut []u8"
+	jsResultTypes = jsNumbers + " or string"
+)
 
-// crossesToJS reports whether t is a type an extern "js" function
-// takes and returns: one a WebAssembly import passes as it is, a bool
-// or a number, of a width WebAssembly has. size and offset are
-// wasm32's pointer width and say nothing JavaScript would know.
-func crossesToJS(t types.Type) bool {
+// JSKind is how a value of type t crosses to JavaScript, as the deox.js
+// section of a module names it (internal/cgen/js.go): a number's type
+// ("i32", "u8"), int and uint as "i64" and "u64", "bool", "string", or
+// "bytes" for a []u8. It is "" for a type that does not
+// cross. size and offset are wasm32's pointer width and say nothing
+// JavaScript would know.
+func JSKind(t types.Type) string {
+	if s, ok := t.(*types.Slice); ok {
+		if b, ok := s.Elem.(*types.Basic); ok && b.Kind == types.U8 && b.Unit == nil {
+			return "bytes"
+		}
+		return ""
+	}
 	b, ok := t.(*types.Basic)
 	if !ok || b.Unit != nil {
-		return false
+		return ""
 	}
 	switch b.Kind {
-	case types.Bool, types.Int, types.Uint, types.I8, types.I16, types.I32, types.I64,
-		types.U8, types.U16, types.U32, types.U64, types.F32, types.F64:
-		return true
+	case types.Int:
+		return "i64"
+	case types.Uint:
+		return "u64"
+	case types.Bool, types.I8, types.I16, types.I32, types.I64,
+		types.U8, types.U16, types.U32, types.U64, types.F32, types.F64, types.String:
+		return b.Name
 	}
-	return false
+	return ""
+}
+
+// isJSError reports whether t is std/js's Error, what a JavaScript
+// function throws.
+func isJSError(t types.Type) bool {
+	n, ok := t.(*types.Named)
+	return ok && n.Obj.Name() == "Error" && n.Obj.Pkg != nil && n.Obj.Pkg.Path == "js"
+}
+
+// IsJSResult reports whether t, an extern "js" function's result, is a
+// Result[T, js.Error], whose Err is what the function threw.
+func IsJSResult(t *types.Named) bool {
+	o := t.Origin()
+	return o != nil && o.Obj.Name() == "Result" && o.Obj.Pkg != nil && o.Obj.Pkg.Path == "prelude" && len(t.Args) == 2 && isJSError(t.Args[1])
 }

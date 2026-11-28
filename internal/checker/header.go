@@ -1,7 +1,6 @@
 package checker
 
 import (
-	"bufio"
 	"bytes"
 	"fmt"
 	"os"
@@ -111,14 +110,25 @@ func systemHeader(clang, path string) (string, error) {
 		}
 		return "", fmt.Errorf("no header %s, beside the package or where %s looks: %s", path, clang, msg)
 	}
-	sc := bufio.NewScanner(&stderr)
-	for sc.Scan() {
-		line := sc.Text()
-		if strings.HasPrefix(line, ". ") {
-			return strings.TrimSpace(line[2:]), nil
-		}
+	if found := includedHeader(stderr.String(), path); found != "" {
+		return found, nil
 	}
 	return "", fmt.Errorf("%s includes %s and does not say from where", clang, path)
+}
+
+// includedHeader is the file clang's -H output says #include <path>
+// led to: the first at depth one that is the path, since Xcode's clang
+// reports the SDK's SDKSettings.json before it.
+func includedHeader(out, path string) string {
+	for _, line := range strings.Split(out, "\n") {
+		if found, ok := strings.CutPrefix(line, ". "); ok {
+			found = strings.TrimSpace(found)
+			if slash := filepath.ToSlash(found); slash == path || strings.HasSuffix(slash, "/"+path) {
+				return found
+			}
+		}
+	}
+	return ""
 }
 
 // bound keeps what a header was bound to, for as long as the process

@@ -1,0 +1,138 @@
+/* The host of `deox repl` (docs/repl.md): the runtime and a loop that
+ * loads each input, a shared object, and runs it on the main task.
+ *
+ * The driver writes commands on descriptor 3, one a line: "run PATH"
+ * loads the shared object at PATH and calls its dx_repl_enter, and
+ * "quit", or the end of the descriptor, ends the session. The host
+ * answers on descriptor 4: "show N" and N bytes for each value an input
+ * shows, then "ok" when the input ran, "err" when it failed through an
+ * error, which it has printed, or "load TEXT" when it could not be
+ * loaded.
+ *
+ * An input that runs calls dx_repl_wait at its end, with the addresses
+ * of the values the next input sees, so the next input runs inside it
+ * and its frame keeps its values alive. When the session ends every
+ * dx_repl_wait returns false, and each input returns in turn, the last
+ * first, dropping its values as a block does at its end. */
+
+#include "deox.h"
+
+#include <dlfcn.h>
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
+
+enum { DX_REPL_IN = 3, DX_REPL_OUT = 4 };
+
+static int dx_repl_ending;
+
+static void dx_repl_write(const char *p, size_t n) {
+	while (n > 0) {
+		ssize_t w = write(DX_REPL_OUT, p, n);
+		if (w <= 0) {
+			dx_repl_ending = 1;
+			return;
+		}
+		p += w;
+		n -= (size_t)w;
+	}
+}
+
+static void dx_repl_reply(const char *s) {
+	fflush(stdout);
+	fflush(stderr);
+	dx_repl_write(s, strlen(s));
+}
+
+/* What an input shows: its text, which the driver puts after the type. */
+void dx_repl_show(dx_string s) {
+	char head[32];
+	int n = snprintf(head, sizeof head, "show %zu\n", (size_t)s.len);
+	dx_repl_write(head, (size_t)n);
+	dx_repl_write(dx_str_data(s), (size_t)s.len);
+}
+
+/* A string as the session shows it: quoted, with what would not read
+ * back escaped. */
+void dx_sb_push_quoted(dx_sb *sb, dx_string s) {
+	const unsigned char *p = (const unsigned char *)dx_str_data(s);
+	dx_sb_push_byte(sb, '"');
+	for (dx_size i = 0; i < s.len; i++) {
+		unsigned char c = p[i];
+		switch (c) {
+		case '"': dx_sb_push_cstr(sb, "\\\""); break;
+		case '\\': dx_sb_push_cstr(sb, "\\\\"); break;
+		case '\n': dx_sb_push_cstr(sb, "\\n"); break;
+		case '\t': dx_sb_push_cstr(sb, "\\t"); break;
+		case '\r': dx_sb_push_cstr(sb, "\\r"); break;
+		default:
+			if (c < 0x20 || c == 0x7f) {
+				char e[8];
+				snprintf(e, sizeof e, "\\x%02x", c);
+				dx_sb_push_cstr(sb, e);
+			} else {
+				dx_sb_push_byte(sb, (char)c);
+			}
+		}
+	}
+	dx_sb_push_byte(sb, '"');
+}
+
+/* A command, read on the thread's system stack: the read blocks. */
+struct dx_repl_line {
+	char buf[4096];
+	int ok;
+};
+
+static void dx_repl_read(void *arg) {
+	struct dx_repl_line *l = arg;
+	size_t n = 0;
+	l->ok = 0;
+	while (n + 1 < sizeof l->buf) {
+		char c;
+		ssize_t r = read(DX_REPL_IN, &c, 1);
+		if (r <= 0) return;
+		if (c == '\n') break;
+		l->buf[n++] = c;
+	}
+	l->buf[n] = 0;
+	l->ok = 1;
+}
+
+dx_bool dx_repl_wait(void **slots) {
+	if (slots != NULL) dx_repl_reply("ok\n");
+	struct dx_repl_line line;
+	while (!dx_repl_ending) {
+		dx_foreign_call(dx_repl_read, &line);
+		if (!line.ok || strcmp(line.buf, "quit") == 0) break;
+		if (strncmp(line.buf, "run ", 4) != 0) {
+			dx_repl_reply("load unknown command\n");
+			continue;
+		}
+		void *h = dlopen(line.buf + 4, RTLD_NOW | RTLD_LOCAL);
+		int (*enter)(void **) = h ? (int (*)(void **))dlsym(h, "dx_repl_enter") : NULL;
+		if (enter == NULL) {
+			char msg[1200];
+			snprintf(msg, sizeof msg, "load %s\n", dlerror());
+			dx_repl_reply(msg);
+			continue;
+		}
+		/* The shared object stays loaded: the values it made point at
+		 * its code and its data. */
+		enter(slots);
+		if (dx_repl_ending) break;
+		dx_repl_reply("err\n");
+	}
+	dx_repl_ending = 1;
+	return false;
+}
+
+static void dx_repl_main(void *arg) {
+	(void)arg;
+	dx_repl_wait(NULL);
+}
+
+int main(int argc, char **argv) {
+	dx_init(argc, argv);
+	dx_run(dx_repl_main, NULL);
+}

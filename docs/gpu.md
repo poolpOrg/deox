@@ -1,8 +1,8 @@
 # GPU compute: a design sketch
 
-Status: a sketch, not a decision. Step 1 of "How it would be built"
-is done, and its *Done* paragraph says what was built and how it is
-tested; the rest is not implemented. It is written to find out whether a deoxlang program can use
+Status: a sketch, not a decision. Steps 1 and 2 of "How it would be
+built" are done, and their *Done* paragraphs say what was built and
+how it is tested; the rest is not implemented. It is written to find out whether a deoxlang program can use
 the GPU, first by driving one through the FFI and then by writing its
 kernels in deoxlang, and whether those kernels can keep what SPEC §1
 promises: no undefined behaviour, no data race, checks that cannot be
@@ -310,6 +310,39 @@ Each step stands alone, with its own test:
    missing loader or device. Test: std/gpu's `_test.dx` runs step 1's
    module through the package, a buffer's drop frees it (the device's
    memory budget before and after), and each error.
+
+   *Done.* std/gpu is gpu.dx over vk.dx, which is `deox bind`'s output
+   for vulkan.h trimmed to the 150 declarations gpu.dx reaches and made
+   private, with the command in its comment; it says `link "vulkan"`.
+   `run_spirv` takes the module as a pointer and a count of words,
+   `run_spirv(&code[0], code.len(), "main", groups, xs.binding(), ...)`:
+   the language has no unsafe functions, and a raw pointer is what
+   only unsafe code can make. Its buffers are a variadic part of
+   `Binding`s, the handle and the size of each, which hold no borrow;
+   step 3's `run` is the call the checker types. A buffer is in memory
+   that is host-visible and coherent, the only kind lavapipe has; a
+   discrete GPU's own memory and a staging copy are for when a
+   benchmark asks. The dispatch ends with a barrier from the shader's
+   writes to the host's reads, which step 1's program did without.
+   The memory budget extension is not on Debian's lavapipe, so the
+   device counts what its live buffers hold, `dev.allocated()`, which
+   a drop takes back down. A missing loader cannot be an `Error`: the
+   program does not link, the cost of `link "vulkan"` over `dlopen`.
+   Tested by std/gpu's `_test.dx`, under both backends: step 1's
+   module adds two buffers into a third, a dispatch of fewer groups
+   leaves the rest zero, `f64`s and a `@c` struct round trip, a drop
+   gives its memory back and a buffer outlives the `Device` value it
+   came from, `devices` lists the device `open` took, and the errors,
+   the missing driver among them, by the test running itself again
+   with `VK_DRIVER_FILES` naming no manifest. `TestStdPackages` skips
+   the package where there is no libvulkan to link, which is macOS's
+   case until step 8; the fast, sanitizer and LLVM jobs install the
+   loader and lavapipe. Found on the way: Debian's lavapipe reports
+   `shaderDenormPreserveFloat32` false, so the rule of "Floats" would
+   refuse float kernels on CI's only device, and the last open
+   question has to be settled before step 5. The sketch's `[...] as [4]f32` above is not a
+   conversion the language has: an array literal takes its type from
+   a declaration, `let xs: [4]f32 = [...]`.
 3. **`@kernel` in the checker, and `gpu.cpu()`.** The attribute in
    SYNTAX.md §16, the subset, the race rules and `run`'s typing; no
    SPIR-V yet: `run` on a GPU device refuses a kernel, `gpu.cpu()`

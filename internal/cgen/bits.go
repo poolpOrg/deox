@@ -96,19 +96,25 @@ func (g *Gen) bitsValueC(bl *types.BitsLayout, bf *types.BitField, v string, own
 // genBitsAssign is s.f = v on a field of a @bits struct: the value to
 // the end, then the word located once and its bits replaced.
 func (g *Gen) genBitsAssign(s *ast.AssignStmt, sel *checker.Selection) {
-	bl := g.bitsOfRecv(sel.Recv)
-	bf := sel.Bits
-	rt := g.subst(bf.Type)
+	rt := g.subst(sel.Bits.Type)
 	r := g.tmp("r")
 	g.w("%s %s = %s;", g.cType(rt), r, g.coerce(g.genExpr(s.RHS, true), g.typeOf(s.RHS), rt))
+	g.storeBits(s.LHS, sel, r)
+}
+
+// storeBits writes r, a value of the field's type, to the field of a
+// @bits struct that lhs selects.
+func (g *Gen) storeBits(lhs ast.Expr, sel *checker.Selection, r string) {
+	bl := g.bitsOfRecv(sel.Recv)
+	bf := sel.Bits
 	bits := g.bitsValueC(bl, bf, r, g.bitsOwner(sel.Recv))
 	w := g.cType(bl.Backing)
 	p := g.tmp("p")
 	pt := w
-	if g.packedPlace(s.LHS) {
+	if g.packedPlace(lhs) {
 		pt = g.unalignedC(bl.Backing)
 	}
-	g.w("%s *%s = &%s;", pt, p, g.genPlace(s.LHS))
+	g.w("%s *%s = &%s;", pt, p, g.genPlace(lhs))
 	g.w("*%s = (%s)((*%s & ~(%s << %d)) | (%s << %d));", p, w, p, g.bitsMaskC(bl.Backing, bf.Width), bf.Offset, bits, bf.Offset)
 }
 

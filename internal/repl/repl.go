@@ -46,6 +46,8 @@ type Session struct {
 	// lastLocs is where each line of the file the last check saw came
 	// from, for reading its Info back as inputs.
 	lastLocs []loc
+
+	run *running // nil for a session that checks and does not run
 }
 
 // decl is one declaration of an input.
@@ -129,8 +131,12 @@ func (s *Session) Type(src string) Reply {
 	return Reply{Lines: []string{"()"}}
 }
 
-// Reset forgets every input.
-func (s *Session) Reset() { *s = Session{cfg: s.cfg, path: s.path} }
+// Reset forgets every input, and ends the values of a running session.
+func (s *Session) Reset() {
+	s.Quit()
+	run := s.run
+	*s = Session{cfg: s.cfg, path: s.path, run: run}
+}
 
 // parse reads an input: declarations ([]*decl) or statements (*stmt).
 // more reports that it stopped at the end of the text, which another
@@ -283,6 +289,13 @@ func (s *Session) addDecls(ds []*decl) Reply {
 	}
 	decls = append(decls, ds...)
 	input := ds[0].input
+	for _, d := range replaced {
+		if !strings.HasPrefix(d.sig, "fn ") && !strings.HasPrefix(d.key, "import ") {
+			if vs := s.liveWith(d.key); len(vs) > 0 {
+				return Reply{Errors: []string{fmt.Sprintf("[%d]: %s cannot be redefined while %s holds one: its bytes are laid out for the old %s; choose another name, or :reset", input, d.key, strings.Join(vs, ", "), d.key)}}
+			}
+		}
+	}
 	_, errs := s.checkRedefined(decls, s.stmts, input, replaced)
 	if errs != nil {
 		return Reply{Errors: errs}
@@ -331,6 +344,13 @@ func (s *Session) addStmt(st *stmt) Reply {
 	}
 	if errs != nil {
 		return Reply{Errors: errs}
+	}
+	if s.run != nil {
+		lines, errs, kept := s.runInput(st, info)
+		if kept {
+			s.stmts = append(s.stmts, st)
+		}
+		return Reply{Lines: lines, Errors: errs}
 	}
 	s.stmts = stmts
 	var r Reply

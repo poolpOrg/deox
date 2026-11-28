@@ -1044,7 +1044,8 @@ func (c *Checker) isCollection(t types.Type) bool {
 }
 
 func (c *Checker) formattable(t types.Type) bool {
-	if tp, ok := t.(*types.TypeParam); ok && hasMarkerBound(tp, "formattable") {
+	if tp, ok := t.(*types.TypeParam); ok && (hasMarkerBound(tp, "formattable") || hasMarkerBound(tp, "numeric")) {
+		// Every type that is numeric is a number, which formats.
 		return true
 	}
 	switch x := t.(type) {
@@ -1815,6 +1816,10 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 		if ok && n.AssocFunc(e.Sel) != nil {
 			return c.assocRef(n, n.AssocFunc(e.Sel), e)
 		}
+		if ok && e.Sel == "from_bits" && types.IsSimd(n) {
+			// The float lanes whose encodings a Simd of integers holds.
+			return &operand{mode: convfn, typ: n, conv: "simd_from_bits", pos: e.At}
+		}
 		if ok && e.Sel == "from_bits" && c.bitsOf(n) != nil {
 			return &operand{mode: convfn, typ: n, conv: e.Sel, pos: e.At}
 		}
@@ -1893,6 +1898,11 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 	default:
 		c.describeNonValue(x, "selector")
 		return c.invalidOp(e.At)
+	}
+	if called && types.IsSimd(x.typ) && simdLaneOp(e.Sel) {
+		// A shuffle, or a float's encoding, whose result type the
+		// call's argument or the lane type decides (simd.go).
+		return &operand{mode: convfn, typ: x.typ, conv: "simd_" + e.Sel, recv: x, pos: e.At}
 	}
 	// Field access, through ref or, in unsafe code, through a raw pointer.
 	t := x.typ
@@ -2000,6 +2010,11 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 				// It is rooted at no variable, since it is never moved
 				// and may be assigned through whatever the variable is.
 				op.srcs = fieldPlaces(c.throughOf(x), f.Name)
+				if isMutHandle(x.typ) {
+					for i := range op.srcs {
+						op.srcs[i].mutHop = true
+					}
+				}
 				op.tempRef = x.tempRef || x.mixed || (op.borrowed && op.srcs == nil && !x.borrowed)
 				op.derefs = x.derefs
 				if isMutHandle(x.typ) {
@@ -2765,7 +2780,6 @@ func (c *Checker) instantiateFunc(x *operand, e *ast.IndexExpr) *operand {
 		c.errorf(e.At, "%s is not generic", funcDisplay(x.fn))
 		return c.invalidOp(e.At)
 	}
-	args := c.typeArgs(e)
 	// A function declared on a generic type already has the type's
 	// arguments: List[int].convert[string] gives it its own.
 	m := map[*types.TypeParam]types.Type{}
@@ -2775,6 +2789,19 @@ func (c *Checker) instantiateFunc(x *operand, e *ast.IndexExpr) *operand {
 			m[tp] = b
 		} else {
 			open = append(open, tp)
+		}
+	}
+	// A unit parameter takes a unit, mean[m / s](xs), read as one.
+	var args []types.Type
+	for i, ix := range e.Index {
+		if i < len(open) && open[i].Unit != nil {
+			a := c.unitArg(open[i], ix)
+			if a == nil {
+				return c.invalidOp(e.At)
+			}
+			args = append(args, a)
+		} else {
+			args = append(args, c.typeArg(ix))
 		}
 	}
 	if len(args) != len(open) {
@@ -2847,7 +2874,9 @@ func (c *Checker) call0(e *ast.CallExpr, want types.Type) *operand {
 	case builtinfn:
 		return c.builtinCall(callee, e)
 	case funcref:
-		return c.callSig(callee, e, want)
+		op := c.callSig(callee, e, want)
+		c.scopeCall(callee, e, op)
+		return op
 	case value:
 		sig, ok := types.Underlying(callee.typ).(*types.Signature)
 		if tp, isParam := callee.typ.(*types.TypeParam); isParam && !ok {
@@ -2869,10 +2898,14 @@ func (c *Checker) call0(e *ast.CallExpr, want types.Type) *operand {
 	return c.invalidOp(e.At)
 }
 
-// IntOp splits the name of an integer operation that does not trap,
+// IntOp splits the name of an integer operation named on the type,
 // such as wrapping_add, into its mode (wrapping, saturating or checked)
-// and its operator (add, sub or mul).
+// and its operator (add, sub, mul or pow). pow alone is the power that
+// traps, and its mode is "".
 func IntOp(name string) (mode, op string, ok bool) {
+	if name == "pow" {
+		return "", "pow", true
+	}
 	mode, op, ok = strings.Cut(name, "_")
 	if !ok {
 		return "", "", false
@@ -2883,7 +2916,7 @@ func IntOp(name string) (mode, op string, ok bool) {
 		return "", "", false
 	}
 	switch op {
-	case "add", "sub", "mul":
+	case "add", "sub", "mul", "pow":
 		return mode, op, true
 	}
 	return "", "", false
@@ -2891,9 +2924,10 @@ func IntOp(name string) (mode, op string, ok bool) {
 
 // intOp handles T.wrapping_add(a, b) and its kin: both operands are of
 // type T, and the result is a T, or an Option[T] for the checked ones.
+// The powers, T.pow(x, n) and its kin, take the exponent as a u64.
 func (c *Checker) intOp(callee *operand, e *ast.CallExpr) *operand {
 	t := callee.typ
-	mode, _, _ := IntOp(callee.conv)
+	mode, op, _ := IntOp(callee.conv)
 	if len(e.Args) != 2 || e.Args[0].Name != "" || e.Args[1].Name != "" {
 		c.errorf(e.At, "%s.%s takes two operands", t, callee.conv)
 		for _, a := range e.Args {
@@ -2901,12 +2935,43 @@ func (c *Checker) intOp(callee *operand, e *ast.CallExpr) *operand {
 		}
 		return c.invalidOp(e.At)
 	}
+	if b, ok := types.Underlying(t).(*types.Basic); ok && op == "pow" && len(b.Unit) > 0 {
+		// The power of a number with a unit has another unit.
+		c.errorf(e.At, "%s.%s would keep the unit of its base, which a power changes; multiply, x * x", t, callee.conv)
+		return c.invalidOp(e.At)
+	}
 	args := make([]ast.Expr, 2)
 	secret := false
 	for i, a := range e.Args {
-		x := c.valueExpr(a.Value, t, "operand")
+		want, what := t, "operand"
+		if op == "pow" && i == 1 {
+			want, what = types.Typ[types.U64], "exponent"
+		}
+		x := c.valueExpr(a.Value, want, what)
 		if x.mode == invalid {
 			return x
+		}
+		if op == "pow" && types.IsSecret(x.typ) {
+			// A loop over the exponent's bits, which is no straight-line
+			// code.
+			c.errorf(x.pos, "%s.%s is a loop, a branch on a secret; multiply with %s.wrapping_mul", t, callee.conv, t)
+			return c.invalidOp(e.At)
+		}
+		if op == "pow" && i == 1 {
+			if !types.Identical(x.typ, want) && !x.isUntyped() {
+				n := secretText(a.Value)
+				if _, bin := a.Value.(*ast.BinaryExpr); bin {
+					n = "(" + n + ")"
+				}
+				c.errorf(x.pos, "the exponent of %s.%s is a u64, not %s; convert it, %s as u64, which traps on a negative %s", t, callee.conv, x.typ, n, n)
+				return c.invalidOp(e.At)
+			}
+			c.assignTo(x, want, fmt.Sprintf("exponent of %s.%s", t, callee.conv), x.pos)
+			if x.isUntyped() {
+				c.recordType(x, want)
+			}
+			args[i] = a.Value
+			continue
 		}
 		if types.IsSecret(x.typ) {
 			// Straight-line code, which a secret goes through.
@@ -2951,6 +3016,8 @@ func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) 
 		return c.wordOf(callee, e)
 	case "float_to_bits", "float_from_bits":
 		return c.floatBits(callee, e)
+	case "simd_shuffle", "simd_shuffle_with", "simd_to_bits", "simd_from_bits":
+		return c.simdLaneCall(callee, e)
 	}
 	t := callee.typ
 	if len(e.Args) == 0 && callee.conv == "" {
@@ -3784,6 +3851,7 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 	if generic && want != nil && sig.Result != nil {
 		types.Unify(sig.Result, want, binds)
 	}
+	unmatched := false
 	pass := func(closures bool) {
 		for i, p := range params {
 			_, isClosure := bound[i].(*ast.FuncLit)
@@ -3839,8 +3907,18 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 				} else {
 					ok = c.unifyArg(p, pt, ops[i].typ, binds)
 				}
+				if !ok && bindUnitsOnly(pt, ops[i].typ, binds) {
+					// Another number: the argument check below says
+					// which conversion, as for a function not generic.
+					ok = true
+				}
 				if !ok {
-					c.errorf(ops[i].pos, "cannot use %s as %s for parameter %s of %s", c.describe(ops[i]), pt, p.Name, name)
+					unmatched = true
+					if hint := unitArgHint(exprString(e.Fun), pt, ops[i].typ, binds); hint != "" {
+						c.errorf(ops[i].pos, "%s", hint)
+					} else {
+						c.errorf(ops[i].pos, "cannot use %s as %s for parameter %s of %s", c.describe(ops[i]), pt, p.Name, name)
+					}
 				}
 			}
 		}
@@ -3880,8 +3958,37 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 				delete(binds, tp)
 			}
 		}
+		// A unit parameter only constants with no unit were passed for
+		// is no unit: sqrt(2.0) is the sqrt of an f64.
+		for _, tp := range sig.TypeParams {
+			if _, ok := binds[tp]; ok || tp.Unit == nil {
+				continue
+			}
+			for i, p := range params {
+				if op := ops[i]; op != nil && op.mode != invalid && op.untyped && !types.HasUnit(op.typ) && mentionsUnitParam(p.Type, tp) {
+					binds[tp] = &types.UnitArg{}
+					break
+				}
+			}
+		}
 		for _, tp := range sig.TypeParams {
 			if _, ok := binds[tp]; !ok {
+				if tp.Unit != nil && unmatched {
+					// The argument that should have said is refused.
+					return c.invalidOp(e.At)
+				}
+				if tp.Unit != nil {
+					mentioned := false
+					for _, p := range params {
+						mentioned = mentioned || mentionsUnitParam(p.Type, tp)
+					}
+					if !mentioned {
+						c.errorf(e.At, "cannot infer %s in %s: no argument has it and nothing here wants a unit; write it, %s[m](...)", tp.Name, name, name)
+					} else {
+						c.errorf(e.At, "cannot infer %s in %s: the arguments' units do not say what it is by matching alone; write it, %s[m](...)", tp.Name, name, name)
+					}
+					return c.invalidOp(e.At)
+				}
 				if fn := callee.fn; fn != nil && fn.Recv != nil && fn.Sig != nil && fn.Sig.Recv == nil && tp.Index < len(fn.Recv.TypeParams) {
 					c.errorf(e.At, "cannot infer %s for %s; write the type's arguments, %s[...].%s(...)", tp.Name, name, fn.Recv.Obj.Name(), fn.Name())
 					return c.invalidOp(e.At)
@@ -4434,6 +4541,8 @@ func containsParam(t types.Type) bool {
 	switch x := t.(type) {
 	case *types.TypeParam, *types.AssocRef:
 		return true
+	case *types.Basic:
+		return x.Unit.HasParam()
 	case *types.Named:
 		for _, a := range x.Args {
 			if containsParam(a) {

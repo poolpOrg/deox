@@ -1,10 +1,23 @@
 // Snippets for the "Mathematicians" section of personas.html.
 // htdocs/check.py runs `deox check` on this file.
 import "math/bigint"
+import "math/rational"
 
 fn main() -> Result[(), Error] {
     let p = bigint.parse("57896044618658097711785492504343953926634992332820282019728792003956564819949")?
     print(f"{p.is_prime()}")  // 2^255 - 19
     print(f"{bigint.from_int(42).pow(100)}")
     return Ok
+}
+
+// Exact: + calls Rational's add, and 1/3 + 1/6 is 1/2.
+fn thirds() -> Result[rational.Rational, Error] {
+    return Ok(rational.parse("1/3")? + rational.parse("1/6")?)
+}
+
+// A type parameter bounded by numeric is a number: T() is its zero.
+fn total[T: numeric](xs: []T) -> T {
+    let mut s = T()
+    for x in xs { s += x }
+    return s
 }
