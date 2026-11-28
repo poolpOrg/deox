@@ -10,6 +10,7 @@ Hand-written, and committed:
 - `personas.html`: who deox is for, persona by persona.
 - `security.html`: what safe code cannot do, and how each promise is
   kept.
+- `performance.html`: the benchmarks, and what makes deox fast.
 - `style.css`: the look (frames with a hard shadow, dithering, the pixel
   face for headings), in light and dark.
 - `main.js`: the highlighter for the samples, the tabs, the copy buttons.
@@ -93,4 +94,5 @@ message the page prints. A snippet named `*_wasi.dx` is checked for
 
 The samples on `index.html` and the benchmark figures on both pages are
 copied by hand from `examples/`, `docs/tutorial/` and
-`bench/RESULTS.md`. Update them when those change.
+`bench/RESULTS.md`; so are the figures on `security.html` and
+`performance.html`. Update them when those change.
