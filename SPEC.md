@@ -925,6 +925,10 @@ the opposite of C++'s, and what makes generic code mean what it says.
 shareable across tasks are nameable as bounds. A channel of `T` requires `T`
 shareable; a function that duplicates its argument requires it copyable.
 Inferred for concrete types, checked for generic ones, declared nowhere.
+`numeric` implies the three, since every type that meets it is a
+built-in number or a named one over a number, and a `numeric` parameter
+is the one type parameter with a default value (§11.2): `T()` is its
+zero, so `let mut acc = T()` starts a sum over any number type.
 
 **A bound can ask about fields.** `fields[B]` is satisfied by a struct
 each of whose fields, those the bound's package can name, satisfies
@@ -2270,8 +2274,9 @@ off. On Linux x86-64 with glibc a release build is walked through its
 unwind tables, by the unwinder of libgcc; every other build is walked
 through the frame pointers, inside the task's stack and never past it:
 a debug build, every build on arm64 and macOS, and a release build for
-x86-64 with musl or on a BSD, which the driver compiles with frame
-pointers because no unwinder is sure to be there. Elsewhere than Linux
+x86-64 with musl or on a BSD, or for riscv64, which the driver compiles
+with frame pointers because no unwinder is sure to be there. RISC-V's
+frame pointer is the caller's stack pointer, with the record below it. Elsewhere than Linux
 the names come from the dynamic linker and there are no lines.
 
 ### 7.7 Scope exit
@@ -2491,6 +2496,14 @@ only with it set is wrong. `regex` (compile, is_match, find, find_from, find_all
 replace, replace_with and split over a Pike VM with capture groups;
 nesting is limited to max_nesting and matching does not recurse, so
 no pattern overflows the stack);
+`peg` (compile, a parsing expression grammar in a string checked for
+undefined and duplicate rules, left recursion, repetitions of what
+matches nothing and labels given twice, each refusal naming the fix,
+and compiled to a parsing machine; Grammar.parse, which must consume
+the whole input and runs with an explicit stack, max_depth calls deep
+and max_steps long, into a flat Tree of rule nodes and labelled
+children, or a ParseError at the farthest byte reached with what was
+expected there; docs/parsers.md);
 `io` (Error, the Reader
 and Writer interfaces, BufReader with read_line, read_until, which
 stops at a length, and read_all, BufWriter that flushes when dropped,
@@ -2905,7 +2918,13 @@ that value, as in `hmac.sum(sha256.hash, key, msg)`,
 choice of hash costs no allocation and no indirect call. A length or
 a count out of range is an error value. The hashes are portable
 scalar code, with no assembly and no SIMD; none branches or indexes
-memory on the bytes it is given. The password hashes do index memory
+memory on the bytes it is given. `internal/cpu`, which only the
+library imports, says which of the CPU's instructions for cryptography
+the machine has (`aes`, `clmul`, `sha1`, `sha2`, `sha512`, `sha3`),
+as the runtime reads them once; `DEOX_CPU`, a comma-separated list of
+`-aes` and its kin or `none`, takes features away, never adds one, for
+a run on the portable code on a machine that has them. No package
+uses it yet (docs/hwcrypto.md). The password hashes do index memory
 by the password, by design: Argon2d and Argon2id, scrypt, and bcrypt
 through Blowfish's S-boxes. `subtle.wipe` overwrites an array, a
 struct of numbers, a List's elements, a strbuf or, with `wipe_bytes`,
@@ -3192,8 +3211,9 @@ and what stands before `_test` selects it like any other file:
 `pipe_windows_test.dx` holds tests for Windows alone.
 
 The systems are `darwin`, `linux`, `openbsd`, `freebsd`, `netbsd`,
-`windows`, `none` and `wasi`, the architectures `amd64`, `arm64` and
-`wasm32`, which pairs with `wasi` alone; any other word after an underscore is
+`windows`, `none` and `wasi`, the architectures `amd64`, `arm64`,
+`riscv64`, which pairs with `linux` alone for now, and `wasm32`, which
+pairs with `wasi` alone; any other word after an underscore is
 part of the file's name. `wasi/wasm32` is WebAssembly under a WASI
 runtime: files, clocks, the environment and randomness as WASI gives
 them, and tasks and channels on one thread, switched by binaryen's
@@ -3551,7 +3571,11 @@ freestanding.md); the build mode that writes a library is not.
   leak check cannot follow from a parked task (`ASAN_OPTIONS` turns it
   back on). `runtime.stack_remaining()` is the room a recursion has in
   the build it runs in. `deox run PATH ARGS` builds for this machine into
-  the cache and runs the program, whose exit status is its own.
+  the cache and runs the program, whose exit status is its own. It
+  runs the cached executable where it lies, which the cache writes only
+  by renaming a whole file into place, so that a program that did not
+  change is one file from run to run (on macOS the system assesses
+  each new executable before its first run, docs/startup.md).
   A build is fast or release. A release build compiles the C at `-O2`;
   a fast one at `-O0`, where the C compiler spends a quarter of the
   time (bench/RESULTS.md), and with tcc when `$DEOX_TCC` names one,
@@ -3922,7 +3946,7 @@ freestanding.md); the build mode that writes a library is not.
   from `-sysroot DIR` (`$DEOX_SYSROOT`), passed as `--sysroot`, and
   links with lld when lld is installed and the target's own `ld` is not.
   The triples are `x86_64-linux-gnu`, `aarch64-linux-gnu`,
-  `arm64-apple-macos`, `x86_64-apple-macos`,
+  `riscv64-linux-gnu` (rv64gc, lp64d), `arm64-apple-macos`, `x86_64-apple-macos`,
   `ARCH-unknown-openbsd|freebsd|netbsd` and `ARCH-w64-mingw32`.
   Windows is built with mingw-w64, since the generated C is GNU C and
   Microsoft's compiler does not read it: on Windows `$CC`, else `gcc`,
@@ -3953,7 +3977,7 @@ freestanding.md); the build mode that writes a library is not.
   `deox_os.h`: a context switch, memory for task stacks, a readiness
   poller, random bytes, process spawning, and the frames and names of
   a panic's trace. One file provides it for Linux, macOS and the BSDs
-  (epoll or kqueue, an x86-64 or arm64 switch, an ELF executable or
+  (epoll or kqueue, an x86-64, arm64 or riscv64 switch, an ELF executable or
   `dladdr`); for Windows another does, together with the POSIX calls
   the rest of the runtime is written in, over Win32.
   Status: from Linux amd64, `linux/arm64` is built with clang, lld and
@@ -3975,6 +3999,7 @@ freestanding.md); the build mode that writes a library is not.
   |---|---|---|
   | `linux/amd64` | natively | run in CI: the whole suite |
   | `linux/arm64` | from `linux/amd64` (clang, lld) | cross-built, and run under qemu in CI; a native job runs when the repository is public |
+  | `linux/riscv64` | from `linux/amd64` (clang, lld, or `riscv64-linux-gnu-gcc` as `$CC`) | cross-built, and run under qemu in CI by `TestCrossBuildRuns`: sum's, pipe's and sim's selftests and a panic's trace, under the C backend; the LLVM backend refuses it (docs/targets.md) |
   | `linux-musl/amd64` | natively (`musl-gcc`) | built and run in CI |
   | `darwin/arm64` | natively | run in CI for a push to the `platforms` branch (last run green at commit 533bdca), failing the workflow when it fails: build, check, the tests of every standard package, the examples' selftests; the driver's and the backends' Go suites weekly, reporting without failing the workflow (docs/macos.md) |
   | `freebsd/amd64` | natively, in a virtual machine | run in CI weekly: build, check, hello and a hundred tasks run repeatedly, the standard library's tests; reports without failing the workflow, and has not passed yet (docs/freebsd.md) |
