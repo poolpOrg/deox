@@ -3564,7 +3564,12 @@ lists, maps and the other collections through their C instances,
 ranges, slices, enums and <code>match</code> with nested patterns, <code>if let</code>
 and <code>while let</code> as statements and as values, Option and Result with
 <code>or</code> and <code>?</code> (lifting and boxing the error), f-strings, the numeric
-conversions, globals, closures and their captures, <code>spawn</code>,
+conversions, the 16-bit floats (an <code>i16</code> in IR, each operation
+widened to <code>float</code> and rounded back: through the IR's <code>half</code> on
+arm64, in integer instructions for <code>bf16</code>, through the runtime's
+conversions for <code>f16</code> elsewhere, and from an <code>f64</code> or an integer
+rounded once in the runtime, the same bits as the C unit's),
+globals, closures and their captures, <code>spawn</code>,
 channels, <code>select</code>, <code>defer</code> and <code>errdefer</code>, <code>with</code>, <code>for</code> over
 slices, lists, channels and
 iterators, labelled jumps, interfaces and dynamic dispatch, <code>ref</code>,

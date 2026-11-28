@@ -3813,7 +3813,12 @@ phones are docs/mobile.md's later steps.
   ranges, slices, enums and `match` with nested patterns, `if let`
   and `while let` as statements and as values, Option and Result with
   `or` and `?` (lifting and boxing the error), f-strings, the numeric
-  conversions, globals, closures and their captures, `spawn`,
+  conversions, the 16-bit floats (an `i16` in IR, each operation
+  widened to `float` and rounded back: through the IR's `half` on
+  arm64, in integer instructions for `bf16`, through the runtime's
+  conversions for `f16` elsewhere, and from an `f64` or an integer
+  rounded once in the runtime, the same bits as the C unit's),
+  globals, closures and their captures, `spawn`,
   channels, `select`, `defer` and `errdefer`, `with`, `for` over
   slices, lists, channels and
   iterators, labelled jumps, interfaces and dynamic dispatch, `ref`,
