@@ -53,7 +53,21 @@ func webCommand(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	tgt, backend = target.Target{OS: "wasi", Arch: "wasm32"}, "c"
-	buildWasm(name, filepath.Join(dir, "app.wasm"), src, debug)
+	// The JS files of the program's extern "js" functions, at the path
+	// the module imports each from, under js/ (docs/js.md).
+	for mod, from := range buildWasm(name, filepath.Join(dir, "app.wasm"), src, debug) {
+		data, err := os.ReadFile(from)
+		if err == nil {
+			to := filepath.Join(dir, "js", filepath.FromSlash(mod))
+			if err = os.MkdirAll(filepath.Dir(to), 0o755); err == nil {
+				err = os.WriteFile(to, data, 0o644)
+			}
+		}
+		if err != nil {
+			fmt.Fprintf(stderr, "deox web: %v\n", err)
+			return 1
+		}
+	}
 	abs, _ := filepath.Abs(name)
 	title := strings.TrimSuffix(filepath.Base(abs), ".dx")
 	for file, content := range map[string]string{"deox_host.js": cgen.WebHost(), "index.html": webPage(title)} {
