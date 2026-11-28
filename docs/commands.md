@@ -1,9 +1,9 @@
 # Commands as literals: a design sketch
 
-Status: a sketch, not a decision. Steps 1, 2 and 4 of "How it would
-be built", streams and pipelines in the library, the literal and the
-script cache, are done; steps 3, 5 and 6, script mode, reaping
-without polling and the lint, are not. It is written to find out whether deoxlang can
+Status: a sketch, not a decision. Steps 1 to 4 of "How it would be
+built", streams and pipelines in the library, the literal, script mode
+and the script cache, are done; steps 5 and 6, reaping without polling
+and the lint, are not. It is written to find out whether deoxlang can
 replace a shell script for the work shell scripts are used for,
 running other programs and wiring them together, with shell injection
 impossible by construction and a failed command an error that `?` can
