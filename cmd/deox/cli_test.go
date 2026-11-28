@@ -5,6 +5,7 @@ import (
 	"debug/elf"
 	"go/parser"
 	"go/token"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -372,6 +373,90 @@ fn main() -> Result[(), io.Error] {
 	}
 	if _, errs, code := cli(t, cache, dir, "", "run", "none.dx"); code != 1 || !strings.Contains(errs, "none.dx") {
 		t.Errorf("deox run none.dx: exit %d: %s", code, errs)
+	}
+}
+
+// TestRunInPlace checks that run executes the cached executable where
+// it lies: while an unchanged program runs, run/ holds no copy of it,
+// and the one file in bin/ is not written again. Two runs that build
+// one program side by side both succeed.
+func TestRunInPlace(t *testing.T) {
+	t.Parallel()
+	cache, dir := t.TempDir(), t.TempDir()
+	prog := `import "io"
+import "os"
+
+fn main() -> Result[(), io.Error] {
+    print("ready")
+    let mut in = os.stdin()
+    let text = io.read_all(&in)?
+    print(text)
+    return Ok(())
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "wait.dx"), []byte(prog), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Two at once into an empty cache: each links its own file, and
+	// both rename it into place.
+	type result struct {
+		out, errs string
+		code      int
+	}
+	done := make(chan result, 2)
+	for range 2 {
+		go func() {
+			out, errs, code := cli(t, cache, dir, "x\n", "run", "wait.dx")
+			done <- result{out, errs, code}
+		}()
+	}
+	for range 2 {
+		if r := <-done; r.code != 0 || r.out != "ready\nx\n\n" {
+			t.Fatalf("deox run wait.dx, two at once: exit %d\n%s%s", r.code, r.out, r.errs)
+		}
+	}
+	bins, _ := os.ReadDir(filepath.Join(cache, "bin"))
+	if len(bins) != 1 {
+		t.Fatalf("%d executables in the cache's bin/ after two runs of one program, want 1", len(bins))
+	}
+	before, err := bins[0].Info()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cmd := exec.Command(driver(t), "run", "wait.dx")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "DEOX_CACHE="+cache)
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	ready := make([]byte, len("ready\n"))
+	if _, err := io.ReadFull(stdout, ready); err != nil || string(ready) != "ready\n" {
+		t.Fatalf("the program did not start: %q %v", ready, err)
+	}
+	// The program is running, from the cache.
+	if left, _ := os.ReadDir(filepath.Join(cache, "run")); len(left) != 0 {
+		t.Errorf("while an unchanged program runs, run/ holds %d files, want none: it was copied out of the cache", len(left))
+	}
+	stdin.Close()
+	io.Copy(io.Discard, stdout)
+	if err := cmd.Wait(); err != nil {
+		t.Fatalf("deox run wait.dx: %v", err)
+	}
+	after, err := os.Stat(filepath.Join(cache, "bin", bins[0].Name()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !after.ModTime().Equal(before.ModTime()) || after.Size() != before.Size() {
+		t.Errorf("the cached executable was written again by a run of an unchanged program")
 	}
 }
 

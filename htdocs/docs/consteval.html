@@ -30,9 +30,11 @@
 <h1 id="compile-time-evaluation-a-design-sketch"><a href="#compile-time-evaluation-a-design-sketch">Compile-time evaluation: a design sketch</a></h1>
 <p>Status: a sketch, not a decision; step 1 of "How it would be built" is
 done, and its <em>Done</em> paragraph says what was built and how it is
-tested. What it builds on was in before: a package-level value whose
-initialiser is a constant expression is emitted as static data (below,
-"What exists today"). It is written to find out whether the generated tables
+tested. Steps 2 to 7 are not built: there is no <code>const</code> yet, and the
+evaluator has no floats, strings or lists. What it builds on was in
+before: a package-level value whose initialiser is a constant
+expression is emitted as static data (below, "What exists today"). It
+is written to find out whether the generated tables
 of the standard library can be computed by the compiler from ordinary
 deoxlang functions, with one answer on every target, and what that
 would cost the checker.</p>
@@ -42,14 +44,15 @@ and the rule 3 it rests on. It keeps everything that section says and
 makes three things precise: what pure means, what a declaration does
 to ask for a constant, and what the evaluator does with floats.</p>
 <h2 id="why"><a href="#why">Why</a></h2>
-<p>A table that a program only reads is built in one of three ways today,
-and none of them is right:</p>
+<p>A table that a program only reads was built in one of three ways, and
+none of them is right. Step 1 has since moved the first kind into
+static data, as long as the evaluation succeeds; the other two remain:</p>
 <ul>
 <li><strong>At start-up.</strong> <code>std/hash</code> declares <code>let crc32_of: [256]u32 =
 crc32_table()</code> and <code>let crc32_wide: [2048]u32 = crc32_by8()</code>;
 <code>std/compress/bzip2</code> has its own <code>crc_of</code>, and <code>std/compress/flate</code>
-its <code>len_sym</code> and <code>dist_sym</code>. Each is computed by the package
-initialiser in every process that links the package, and lives in
+its <code>len_sym</code> and <code>dist_sym</code>. Each was computed by the package
+initialiser in every process that links the package, and lived in
 writable memory. In a freestanding build (docs/freestanding.md) that
 is RAM, which firmware has least of, filled at every boot by code
 that also has to be in the image.</li>
@@ -57,10 +60,10 @@ that also has to be in the image.</li>
 writes <code>std/crypto/curve25519/tables.dx</code>, 838 lines of hex, from
 Python's integers. The numbers are right, but they are checked by
 nobody who reads deoxlang, and the script rots apart from the
-package: it still writes <code>std/curve25519/tables.dx</code>, a path the
-package left when it moved under <code>std/crypto</code>.</li>
+package: it wrote <code>std/curve25519/tables.dx</code>, a path the package left
+when it moved under <code>std/crypto</code>, until #24 fixed the path.</li>
 <li><strong>By a Go program.</strong> <code>internal/unicodegen</code> writes
-<code>std/unicode/tables.dx</code>, 5803 lines, from Go's <code>unicode</code> package and
+<code>std/unicode/tables.dx</code>, 6000 lines, from Go's <code>unicode</code> package and
 the Unicode Character Database files pinned in
 <code>internal/unicodegen/ucd</code>. The Unicode version is that of the Go
 toolchain that happens to run it.</li>
@@ -96,9 +99,10 @@ initialised C object, <code>const</code> for a <code>let</code>; a scalar is a <
 const</code> copy in each unit that names it, an immediate in the LLVM
 backend (<code>llGen.scalarConst</code>), whose globals live in its C unit.
 <code>TestStaticData</code> and <code>TestScalarConstants</code> hold it. A call other than
-a conversion or a variant is not a constant and goes to the
-initialiser: that is the line this sketch moves. An array length is
-an integer literal or a constant type parameter
+a conversion or a variant was not a constant and went to the
+initialiser: that is the line this sketch moves, and step 1 moved it
+for a <code>let</code> whose initialiser calls functions with a body. An array
+length is an integer literal or a constant type parameter
 (<code>internal/checker/checker.go</code>), never a package-level value.</p>
 <h2 id="the-idea"><a href="#the-idea">The idea</a></h2>
 <p>A call of a <strong>pure</strong> function is evaluated by the compiler when all of
@@ -111,7 +115,7 @@ is an error that says why and what to write instead.</p>
 // the CRC of the single byte n.
 fn crc32_table() -&gt; [256]u32 {
     let mut table = [256]u32{}
-    for n in 0..size(256) {
+    for n in 0..256 as size {
         let mut c = n as u32
         for _ in 0..8 { c = if c &amp; 1 == 1 { 0xEDB8_8320 ^ (c &gt;&gt; 1) } else { c &gt;&gt; 1 } }
         table[n] = c
@@ -155,7 +159,7 @@ the environment, the arguments;</li>
 <li>calls an inexact function of <code>math</code> (below).</li>
 </ul>
 <p>A builtin is pure only when the evaluator has a Go implementation of
-it. Of the 286 <code>@builtin</code> declarations in the standard library, most
+it. Of the 352 <code>@builtin</code> declarations in the standard library, most
 are strings, builders, lists, <code>binary</code>, <code>bytes</code> and the exact half of
 <code>math</code>, and those come first; a builtin with no implementation yet is
 refused with its own message, not as impure, so that the fix is known
@@ -217,8 +221,10 @@ each width with the trapping, wrapping, saturating and checked forms
 of §4.3, IEEE floats, byte strings, arrays, structs, enums and boxes.
 Moves are copies, since the checker has proven a moved value is not
 read again.</li>
-<li>Results are recorded in <code>Info.Consts</code>, where <code>Gen.constGlobal</code>
-takes them as a literal initialiser: nothing new to emit.</li>
+<li>Results are recorded in <code>Info.Values</code> (step 1 kept them apart from
+<code>Info.Consts</code>, which holds the scalars folded under SPEC §4.2),
+where <code>Gen.constGlobal</code> takes them as a literal initialiser: nothing
+new to emit.</li>
 <li>As docs/reflection.md says, results are part of the unit's hash
 (SPEC §8.7). A unit's hash already covers its sources and the hashes
 of its imports, so a change to an evaluated function anywhere
@@ -227,8 +233,9 @@ rebuilds what used its value, with no new key.</li>
 <p><strong>Limits.</strong> Each evaluation has a budget of steps, one per expression
 evaluated, and of memory in its heap. The starting guess is 10^8 steps
 and the bound <code>@embed</code> uses for a file, 256 MiB (<code>maxEmbed</code>), to be set
-from step 1's measurements. A declaration that needs more says so in
-its source, <code>@steps(1_000_000_000) const ...</code>, so that the build stays
+from step 1's measurements. Step 1 set 10^7 for a <code>let</code>, which only
+asks for an optimization, and leaves 10^8 for <code>const</code>. A declaration
+that needs more says so in its source, <code>@steps(1_000_000_000) const ...</code>, so that the build stays
 a function of the sources and no flag changes what a package means.
 When the budget runs out, the error names the declaration and the call
 chain at that moment, innermost last.</p>

@@ -11,7 +11,7 @@
 //   chacha20poly1305 | xchacha20poly1305 | aesgcm    seal | open
 //   aesctr                                           xor     NONCE is the counter block
 //   aescbc                                           encrypt | decrypt
-//   chacha20                                         xor     AAD is the first block's number
+//   chacha20 | xchacha20                             xor     AAD is the first block's number
 //   poly1305                                         sum
 //
 // Each line of output answers one: `ok` and the result in hex, or
@@ -102,10 +102,11 @@ fn next_step(step: size) -> size {
     return step * 7 % 131 + 1
 }
 
-fn run_chacha20(key: string, nonce: string, counter: string, data: string) -> Result[string, string] {
+fn run_chacha20(x: bool, key: string, nonce: string, counter: string, data: string) -> Result[string, string] {
     let first = strings.parse_int_base(hex.encode(counter), 16) or return Err("the counter is not a number")
     if first < 0 || first > 0xFFFF_FFFF { return Err("the counter is out of range") }
-    let whole = match chacha20.xor(key, nonce, first as u32, data) {
+    let one = if x { chacha20.xor_x(key, nonce, first as u32, data) } else { chacha20.xor(key, nonce, first as u32, data) }
+    let whole = match one {
         Ok(out) => out
         Err(e)  => return Ok(match e {
             KeyLength(_)    => "err key-length"
@@ -113,7 +114,7 @@ fn run_chacha20(key: string, nonce: string, counter: string, data: string) -> Re
             CounterOverflow => "err too-long"
         })
     }
-    let mut c = match chacha20.new(key, nonce, first as u32) {
+    let mut c = match if x { chacha20.new_x(key, nonce, first as u32) } else { chacha20.new(key, nonce, first as u32) } {
         Ok(c)  => c
         Err(_) => return Err("the one-shot form took the key and the streaming form did not")
     }
@@ -169,7 +170,8 @@ fn run(line: string) -> Result[string, string] {
     if alg == "aesctr" && op == "xor" { return Ok(aes_answer(aes.ctr(key, nonce, data))) }
     if alg == "aescbc" && op == "encrypt" { return Ok(aes_answer(aes.cbc_encrypt(key, nonce, data))) }
     if alg == "aescbc" && op == "decrypt" { return Ok(aes_answer(aes.cbc_decrypt(key, nonce, data))) }
-    if alg == "chacha20" && op == "xor" { return run_chacha20(key, nonce, aad, data) }
+    if alg == "chacha20" && op == "xor" { return run_chacha20(false, key, nonce, aad, data) }
+    if alg == "xchacha20" && op == "xor" { return run_chacha20(true, key, nonce, aad, data) }
     if alg == "poly1305" && op == "sum" { return run_poly1305(key, data) }
     return Err(f"unknown operation {alg} {op}")
 }
