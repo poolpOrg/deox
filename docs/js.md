@@ -1,8 +1,8 @@
 # A JavaScript FFI for the browser: a design sketch
 
-Status: a sketch, being built step by step. Step 1 of "How it would
-be built" is done, and its *Done* paragraph says what was built and how
-it is tested; the rest is not decided. It is written to find out how a deoxlang program built for
+Status: a sketch, being built step by step. Steps 1 and 2 of "How it
+would be built" are done, and their *Done* paragraphs say what was built
+and how it is tested; the rest is not decided. It is written to find out how a deoxlang program built for
 WebAssembly can call the page's JavaScript and be called by it, what
 each crossing of the boundary costs, how a JavaScript `Promise` meets
 the runtime's tasks, and how the boundary shows in capabilities
@@ -316,6 +316,37 @@ Each step is one pull request, with its tests:
    `Result[T, js.Error]`. Tests: round trips of strings with every
    UTF-8 length, an empty one, a `mut []u8` filled by
    `crypto.getRandomValues`, a throw as an error and as a panic.
+
+   *Done.* `checkJSSignature` (internal/checker/js.go) takes a
+   borrowed `string` or `[]u8` and a `mut []u8`, a `string` result, and
+   a `Result[T, js.Error]` of any result or of `()`; `js.Error` is the
+   whole of std/js for now, a struct of the thrown text with its
+   `message()`. A `mut` that is not a slice's, an `own` string or
+   slice, another slice, a `[]u8` result and a Result of another error
+   are each an error that `TestExternJS` tests. The C backend
+   (internal/cgen/js.go) passes a string or a slice as its data's
+   address and its length, takes a string result as the address of the
+   data of a buffer the host filled through the export `dx_js_alloc`
+   (deox_core.c), and a Result as the thrown message's address or 0,
+   with the value written through a last parameter; it calls the import
+   directly rather than through `dx_foreign_call`'s thunk, since a
+   module has one stack. Each import's line of the `deox.js` custom
+   section, which inline assembly writes, wasm-ld concatenates across
+   units and binaryen keeps, is its module, its name, its parameters'
+   kinds and its result's, tab-separated (`main/app_wasi.js parse
+   string ?f64`). deox_host.js builds a wrapper from it: a `bool`
+   parameter as a `boolean`, a `u32` and a `u64` unsigned, a string
+   decoded, a `[]u8` a `Uint8Array` over the memory; a result held to
+   its JS type, or a `TypeError`; a throw the Result's error, or the
+   export `dx_js_panic`, which panics with "f threw " and `String(e)`.
+   `TestWeb`'s `js strings` case runs, under node, round trips of the
+   empty string and of each UTF-8 length, a sum over a `[]u8`, a
+   `mut []u8` filled by `crypto.getRandomValues`, the raised
+   parameters, a `SyntaxError`, a `RangeError` and a thrown string as
+   errors, a `bigint` result, a `number` where a `bigint` is declared as
+   a `TypeError`, and a throw as a panic that ends the run; its `js`
+   case now sees a `u64` arrive unsigned. std/js's tests check the
+   error and its conversion to the boxed one.
 3. **`js.Value` and `std/js`.** The slot table, drop and copy; the
    dynamic API. Tests: std/js's own under node, a slot count that
    returns to zero after a loop of a million values.

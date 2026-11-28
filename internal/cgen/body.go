@@ -3839,10 +3839,11 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		}
 		call = fmt.Sprintf("({ %s r_ = %s; dx_xl_end_n(&%s->hdr, %d); r_; })", g.cType(inst.sig.Result), call, xlHandle, g.info.XlHeld[x])
 	}
-	if inst.fn.Extern != "" {
+	if inst.fn.Extern != "" && inst.fn.Extern != "js" {
 		// On the system stack, through the wrapper of the C pointer type
 		// with this signature; the Func carries the ABI, its Signature
-		// does not.
+		// does not. A JavaScript function is called directly: a wasm
+		// module has the one stack (js.go).
 		es := *inst.sig
 		es.Extern = inst.fn.Extern
 		call = fmt.Sprintf("%s_call(%s)", g.ensureType(&es), strings.Join(append([]string{inst.name}, args...), ", "))

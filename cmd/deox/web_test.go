@@ -264,10 +264,10 @@ export function note(x) { console.log("note " + x); }
 		if _, err := os.Stat(filepath.Join(s, "js", "main", "app_wasi.js")); err != nil {
 			t.Fatalf("deox web did not copy the JS: %v", err)
 		}
-		// A u64 crosses as an i64, a bigint whose bits it has; a result
-		// narrower than an i32 is narrowed on the way in.
+		// A u64 crosses as a bigint, raised unsigned by the host's
+		// wrapper; a result narrower than an i32 is narrowed on the way in.
 		got, err := node(s)
-		want := "note -1\n5 2199023255552 1.5 true false 44 -56\n"
+		want := "note 18446744073709551615\n5 2199023255552 1.5 true false 44 -56\n"
 		if err != nil || got != want {
 			t.Errorf("under node: %v\n%s\nwant:\n%s", err, got, want)
 		}
@@ -313,6 +313,130 @@ fn main() {
 			if err != nil || got != want {
 				t.Errorf("under node, %s: %v\n%s\nwant:\n%s", runner, err, got, want)
 			}
+		}
+	})
+	// Strings, byte slices and throws (docs/js.md, step 2): the host's
+	// wrappers, from the module's deox.js section.
+	t.Run("js strings", func(t *testing.T) {
+		pkg := filepath.Join(dir, "jsstrings")
+		if err := os.MkdirAll(pkg, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		src := filepath.Join(pkg, "app_wasi.dx")
+		text := `import "js"
+
+extern "js" fn echo(s: string) -> string
+extern "js" fn units(s: string) -> u32
+extern "js" fn sum(b: []u8) -> u32
+extern "js" fn fill(b: mut []u8)
+extern "js" fn raised(b: bool, u: u32, w: u64) -> string
+extern "js" fn parse(s: string) -> Result[f64, js.Error]
+extern "js" fn named(ok: bool) -> Result[string, js.Error]
+extern "js" fn check(ok: bool) -> Result[(), js.Error]
+extern "js" fn top() -> Result[u64, js.Error]
+extern "js" fn wrong() -> Result[i64, js.Error]
+extern "js" fn boom()
+
+fn num(r: Result[f64, js.Error]) -> string {
+    return match r { Ok(v) => f"ok {v}", Err(e) => f"err {e.message()}" }
+}
+
+fn text(r: Result[string, js.Error]) -> string {
+    return match r { Ok(v) => f"ok {v}", Err(e) => f"err {e.message()}" }
+}
+
+fn big(r: Result[u64, js.Error]) -> string {
+    return match r { Ok(v) => f"ok {v}", Err(e) => f"err {e.message()}" }
+}
+
+fn int64(r: Result[i64, js.Error]) -> string {
+    return match r { Ok(v) => f"ok {v}", Err(e) => f"err {e.message()}" }
+}
+
+fn main() {
+    unsafe {
+        // Every length of a UTF-8 sequence, and nothing at all: each
+        // comes back as it went, and JS sees characters, not bytes.
+        for s in ["", "a", "é", "€", "😀", "a€😀é"] {
+            let back = echo(s)
+            print(f"{back == s} {back.len()} {units(s)}")
+        }
+        let mut buf = List[u8]()
+        for i in 0..32 {
+            buf.push(i as u8)
+        }
+        print(f"{sum(buf[..])}")
+        fill(&buf[..])
+        let mut zeros = 0
+        for b in buf {
+            if b == 0 {
+                zeros += 1
+            }
+        }
+        print(f"filled {zeros < 8}")
+        print(raised(true, 4294967295, 18446744073709551615))
+        print(num(parse("1.5")))
+        print(num(parse("{")))
+        print(text(named(true)))
+        print(text(named(false)))
+        match check(true) {
+            Ok(_)  => print("checked")
+            Err(e) => print(e.message())
+        }
+        match check(false) {
+            Ok(_)  => print("checked")
+            Err(e) => print(e.message())
+        }
+        print(big(top()))
+        print(int64(wrong()))
+        boom()
+    }
+    print("not reached")
+}
+`
+		js := `export function echo(s) { return s; }
+export function units(s) { return s.length; }
+export function sum(b) { return b.reduce((a, x) => a + x, 0); }
+export function fill(b) { crypto.getRandomValues(b); }
+export function raised(b, u, w) { return typeof b + " " + b + " " + u + " " + w; }
+export function parse(s) { return JSON.parse(s); }
+export function named(ok) { if (!ok) throw new RangeError("no name"); return "ada"; }
+export function check(ok) { if (!ok) throw "a string"; }
+export function top() { return 2n ** 64n - 1n; }
+export function wrong() { return 1; }
+export function boom() { throw new Error("kaboom"); }
+`
+		for name, content := range map[string]string{src: text, filepath.Join(pkg, "app_wasi.js"): js} {
+			if err := os.WriteFile(name, []byte(content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		s := site(t, src, "jsstrings")
+		got, err := node(s)
+		want := `true 0 0
+true 1 1
+true 2 1
+true 3 1
+true 4 2
+true 10 5
+496
+filled true
+boolean true 4294967295 18446744073709551615
+ok 1.5
+err SyntaxError: `
+		if err == nil || !strings.HasPrefix(got, want) {
+			t.Fatalf("under node: %v\n%s\nwant a failure, beginning:\n%s", err, got, want)
+		}
+		for _, line := range []string{
+			"\nok ada\nerr RangeError: no name\nchecked\na string\nok 18446744073709551615\nerr TypeError: wrong returned number, and the program declares i64, a bigint\n",
+			"panic: boom threw Error: kaboom",
+		} {
+			if !strings.Contains(got, line) {
+				t.Errorf("under node, want %q in:\n%s", line, got)
+			}
+		}
+		if strings.Contains(got, "not reached") {
+			t.Errorf("the program went on after a throw it does not catch:\n%s", got)
 		}
 	})
 	// A program with no tasks that sleeps and fetches (step 3): deox web
