@@ -29,8 +29,8 @@
 <main>
 <h1 id="declarative-binary-layout-a-design-sketch"><a href="#declarative-binary-layout-a-design-sketch">Declarative binary layout: a design sketch</a></h1>
 <p>Status: a sketch, being built step by step. Steps 1 and 2 of "How it
-would be built" are done, the rest is not decided; the <em>Done</em> paragraphs say
-what was built and how it is tested. What it
+would be built" are done, steps 3 to 6 are not built and not decided;
+the <em>Done</em> paragraphs say what was built and how it is tested. What it
 builds on is: <code>@c @packed</code>, <code>@c @align(n)</code>, <code>@section</code>, <code>@export</code>,
 <code>volatile</code> and <code>atomic</code> are docs/freestanding.md's step 4, and SYNTAX
 §16 and SPEC §2.7 say what they are. It is written to find out how much hand-written shifting, masking
@@ -304,7 +304,7 @@ alignment of its own.</p>
 <ul>
 <li>writes <code>@size(n)</code> on every struct it binds and <code>@offset(n)</code> on every
 field, so a layout deoxlang would get wrong is a compile error, not
-a silent mismatch;</li>
+a silent mismatch (step 1 does this);</li>
 <li>writes each run of bit-fields that clang places in one unit as a
 <code>@bits</code> struct of that unit's width, at the unit's offset: <code>struct
 demo_flags { unsigned a : 1; unsigned b : 3; }</code> becomes <code>@bits(u32)
