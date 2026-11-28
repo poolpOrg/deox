@@ -1037,11 +1037,12 @@ the expected type when there is one, so a constructor assigned to an
 annotated variable needs none. When neither suffices they are written. No
 inference across statements: `let x = Err("e")` and `let y = None` are
 errors, since nothing in the statement says the `T` they leave open; annotate
-the variable, `let x: Result[int, string] = Err("e")`. A closure that only
-returns `Err(e)` says nothing of the T of its Result, so
-`run(fn() { return Err(e) })` is an error that asks for `run[int](...)` or an
-annotated variable; inside a generic function, its own T is a type like any
-other.
+the variable, `let x: Result[int, string] = Err("e")`. A closure without a
+result type takes it from its returns together: `return Err(e)` says the E of
+a Result and a later `return Ok(1.5)` its T. One that only returns `Err(e)`
+says nothing of T, so `run(fn() { return Err(e) })` is an error that asks for
+`run[int](...)`, an annotated variable or a result type on the closure; inside
+a generic function, its own T is a type like any other.
 
 **Deliberately absent:**
 

@@ -1,6 +1,7 @@
 // A closure that only returns Err says nothing of the T of its Result:
-// T comes from the call, an annotation, or the generic function the
-// call is written in, whose own T is a type there like any other.
+// T comes from the call, an annotation, the generic function the call
+// is written in, whose own T is a type there like any other, or a later
+// return of the closure, Err("e") then Ok(1.5).
 fn run[T](f: fn() -> Result[T, string]) -> Result[T, string] { return f() }
 
 fn again[T](n: int, f: fn() -> Result[T, string]) -> Result[T, string] {
@@ -16,6 +17,11 @@ struct Box[T] { v: T }
 
 fn (b: Box[T]) map_err() -> Result[T, string] {
     return run(fn() { return Err("boxed") })
+}
+
+fn parse(s: string) -> Result[int, string] {
+    if s == "" { return Err("empty") }
+    return Ok(7)
 }
 
 fn main() {
@@ -48,5 +54,47 @@ fn main() {
     match f {
         Err(s) => print(s)
         _      => { }
+    }
+    let d = run(fn() {
+        if false { return Err("e") }
+        return Ok(1.5)
+    })
+    match d {
+        Ok(x) => print(f"{x}")
+        _     => { }
+    }
+    let h = fn(n: int) {
+        if n < 0 { return Err("negative") }
+        if n == 0 { return Err("zero") }
+        return Ok(n * 2)
+    }
+    match h(0) {
+        Err(s) => print(s)
+        _      => { }
+    }
+    match h(4) {
+        Ok(v) => print(f"{v + 1}")
+        _     => { }
+    }
+    let q = fn(s: string) {
+        if s == "-" { return Err("dash") }
+        let v = parse(s)?
+        return Ok(v)
+    }
+    match q("") {
+        Err(e) => print(e)
+        _      => { }
+    }
+    match q("a") {
+        Ok(v) => print(f"{v}")
+        _     => { }
+    }
+    let o = fn(n: int) {
+        if n == 0 { return None }
+        return Some(n)
+    }
+    match o(3) {
+        Some(v) => print(f"{v}")
+        None    => { }
     }
 }
