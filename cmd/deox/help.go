@@ -205,14 +205,29 @@ func wantsHelp(cmd string, args []string) bool {
 	return false
 }
 
-// isScript reports whether a command line's first word is a .dx file
-// to run rather than a command.
+// isScript reports whether a command line's first word is a file to
+// run rather than a command: a .dx file, or a file that is not named as
+// a command is and whose first line is #!, so that a script installed
+// as /usr/local/bin/backup runs.
 func isScript(word string) bool {
-	if !strings.HasSuffix(word, ".dx") {
+	st, err := os.Stat(word)
+	if err != nil || st.IsDir() {
 		return false
 	}
-	st, err := os.Stat(word)
-	return err == nil && !st.IsDir()
+	if strings.HasSuffix(word, ".dx") {
+		return true
+	}
+	if commandHelp(word) != "" && !strings.ContainsAny(word, `/\`) {
+		return false
+	}
+	f, err := os.Open(word)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	head := make([]byte, 2)
+	n, _ := io.ReadFull(f, head)
+	return n == 2 && string(head) == "#!"
 }
 
 // dispatch runs the commands that need neither a target nor a PATH, and

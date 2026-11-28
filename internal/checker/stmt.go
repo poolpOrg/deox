@@ -169,6 +169,11 @@ func (c *Checker) blockIn(b *ast.Block, scope *types.Scope) {
 
 func (c *Checker) stmts(ss []ast.Stmt) {
 	for i, s := range ss {
+		if c.fn.terminated && s == ast.Stmt(c.scriptReturn) {
+			// A script that ends in a statement that never falls
+			// through needs no return of its own.
+			break
+		}
 		if c.fn.terminated {
 			c.errorf(s.Pos(), "unreachable code; the statement above never falls through")
 			c.fn.terminated = false
