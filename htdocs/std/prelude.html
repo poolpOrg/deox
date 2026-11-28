@@ -36,6 +36,9 @@ and panicking, the collections, and the iterator adapters.</p>
 xs.push(3)
 let first = xs.get(0) or 0
 print(f&#34;{xs.len()} items, the first is {first}&#34;)</code></pre>
+<p>Portable vectors (docs/simd.md): N lanes of a number, operated on
+together, which both backends lower to the vector instructions the
+target has, and to a loop over the lanes where it has none.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#print"><code>pub fn print(s: string)</code></a></li>
@@ -218,6 +221,59 @@ print(f&#34;{xs.len()} items, the first is {first}&#34;)</code></pre>
 </ul>
 </li>
 <li><a href="#TreeNode"><code>pub struct TreeNode[K: ordered, V] { ... }</code></a></li>
+<li><a href="#Simd"><code>pub struct Simd[T, N: size] { }</code></a>
+<ul>
+<li><a href="#Simd.splat"><code>pub fn Simd[T, N].splat(x: T) -&gt; Simd[T, N]</code></a></li>
+<li><a href="#Simd.load"><code>pub fn Simd[T, N].load(xs: []T, i: size) -&gt; Simd[T, N]</code></a></li>
+<li><a href="#Simd.store"><code>pub fn (v: Simd[T, N]) store(ys: mut []T, i: size)</code></a></li>
+<li><a href="#Simd.add"><code>pub fn (a: Simd[T, N]) add(b: Simd[T, N]) -&gt; Simd[T, N]</code></a></li>
+<li><a href="#Simd.sub"><code>pub fn (a: Simd[T, N]) sub(b: Simd[T, N]) -&gt; Simd[T, N]</code></a></li>
+<li><a href="#Simd.mul"><code>pub fn (a: Simd[T, N]) mul(b: Simd[T, N]) -&gt; Simd[T, N]</code></a></li>
+<li><a href="#Simd.div"><code>pub fn (a: Simd[T, N]) div(b: Simd[T, N]) -&gt; Simd[T, N]</code></a></li>
+<li><a href="#Simd.neg"><code>pub fn (a: Simd[T, N]) neg() -&gt; Simd[T, N]</code></a></li>
+<li><a href="#Simd.bitand"><code>pub fn (a: Simd[T, N]) bitand(b: Simd[T, N]) -&gt; Simd[T, N]</code></a></li>
+<li><a href="#Simd.bitor"><code>pub fn (a: Simd[T, N]) bitor(b: Simd[T, N]) -&gt; Simd[T, N]</code></a></li>
+<li><a href="#Simd.bitxor"><code>pub fn (a: Simd[T, N]) bitxor(b: Simd[T, N]) -&gt; Simd[T, N]</code></a></li>
+<li><a href="#Simd.bitnot"><code>pub fn (a: Simd[T, N]) bitnot() -&gt; Simd[T, N]</code></a></li>
+<li><a href="#Simd.shl"><code>pub fn (a: Simd[T, N]) shl[K](n: K) -&gt; Simd[T, N]</code></a></li>
+<li><a href="#Simd.shr"><code>pub fn (a: Simd[T, N]) shr[K](n: K) -&gt; Simd[T, N]</code></a></li>
+<li><a href="#Simd.equals"><code>pub fn (a: Simd[T, N]) equals(b: Simd[T, N]) -&gt; bool</code></a></li>
+<li><a href="#Simd.eq"><code>pub fn (a: Simd[T, N]) eq(b: Simd[T, N]) -&gt; Mask[T, N]</code></a></li>
+<li><a href="#Simd.ne"><code>pub fn (a: Simd[T, N]) ne(b: Simd[T, N]) -&gt; Mask[T, N]</code></a></li>
+<li><a href="#Simd.lt"><code>pub fn (a: Simd[T, N]) lt(b: Simd[T, N]) -&gt; Mask[T, N]</code></a></li>
+<li><a href="#Simd.le"><code>pub fn (a: Simd[T, N]) le(b: Simd[T, N]) -&gt; Mask[T, N]</code></a></li>
+<li><a href="#Simd.gt"><code>pub fn (a: Simd[T, N]) gt(b: Simd[T, N]) -&gt; Mask[T, N]</code></a></li>
+<li><a href="#Simd.ge"><code>pub fn (a: Simd[T, N]) ge(b: Simd[T, N]) -&gt; Mask[T, N]</code></a></li>
+<li><a href="#Simd.format"><code>pub fn (a: Simd[T, N]) format() -&gt; string</code></a></li>
+<li><a href="#Simd.wrapping_add"><code>pub fn Simd[T, N].wrapping_add(a: Simd[T, N], b: Simd[T, N]) -&gt; Simd[T, N]</code></a></li>
+<li><a href="#Simd.wrapping_sub"><code>pub fn Simd[T, N].wrapping_sub(a: Simd[T, N], b: Simd[T, N]) -&gt; Simd[T, N]</code></a></li>
+<li><a href="#Simd.wrapping_mul"><code>pub fn Simd[T, N].wrapping_mul(a: Simd[T, N], b: Simd[T, N]) -&gt; Simd[T, N]</code></a></li>
+<li><a href="#Simd.saturating_add"><code>pub fn Simd[T, N].saturating_add(a: Simd[T, N], b: Simd[T, N]) -&gt; Simd[T, N]</code></a></li>
+<li><a href="#Simd.saturating_sub"><code>pub fn Simd[T, N].saturating_sub(a: Simd[T, N], b: Simd[T, N]) -&gt; Simd[T, N]</code></a></li>
+<li><a href="#Simd.checked_add"><code>pub fn Simd[T, N].checked_add(a: Simd[T, N], b: Simd[T, N]) -&gt; Option[Simd[T, N]]</code></a></li>
+<li><a href="#Simd.checked_sub"><code>pub fn Simd[T, N].checked_sub(a: Simd[T, N], b: Simd[T, N]) -&gt; Option[Simd[T, N]]</code></a></li>
+<li><a href="#Simd.checked_mul"><code>pub fn Simd[T, N].checked_mul(a: Simd[T, N], b: Simd[T, N]) -&gt; Option[Simd[T, N]]</code></a></li>
+<li><a href="#Simd.truncate"><code>pub fn Simd[T, N].truncate[U](x: Simd[U, N]) -&gt; Simd[T, N]</code></a></li>
+<li><a href="#Simd.saturate"><code>pub fn Simd[T, N].saturate[U](x: Simd[U, N]) -&gt; Simd[T, N]</code></a></li>
+</ul>
+</li>
+<li><a href="#Mask"><code>pub struct Mask[T, N: size] { }</code></a>
+<ul>
+<li><a href="#Mask.splat"><code>pub fn Mask[T, N].splat(x: bool) -&gt; Mask[T, N]</code></a></li>
+<li><a href="#Mask.choose"><code>pub fn (m: Mask[T, N]) choose(a: Simd[T, N], b: Simd[T, N]) -&gt; Simd[T, N]</code></a></li>
+<li><a href="#Mask.any"><code>pub fn (m: Mask[T, N]) any() -&gt; bool</code></a></li>
+<li><a href="#Mask.all"><code>pub fn (m: Mask[T, N]) all() -&gt; bool</code></a></li>
+<li><a href="#Mask.count"><code>pub fn (m: Mask[T, N]) count() -&gt; size</code></a></li>
+<li><a href="#Mask.bits"><code>pub fn (m: Mask[T, N]) bits() -&gt; u64</code></a></li>
+<li><a href="#Mask.first"><code>pub fn (m: Mask[T, N]) first() -&gt; Option[size]</code></a></li>
+<li><a href="#Mask.bitand"><code>pub fn (m: Mask[T, N]) bitand(n: Mask[T, N]) -&gt; Mask[T, N]</code></a></li>
+<li><a href="#Mask.bitor"><code>pub fn (m: Mask[T, N]) bitor(n: Mask[T, N]) -&gt; Mask[T, N]</code></a></li>
+<li><a href="#Mask.bitxor"><code>pub fn (m: Mask[T, N]) bitxor(n: Mask[T, N]) -&gt; Mask[T, N]</code></a></li>
+<li><a href="#Mask.bitnot"><code>pub fn (m: Mask[T, N]) bitnot() -&gt; Mask[T, N]</code></a></li>
+<li><a href="#Mask.equals"><code>pub fn (m: Mask[T, N]) equals(n: Mask[T, N]) -&gt; bool</code></a></li>
+<li><a href="#Mask.format"><code>pub fn (m: Mask[T, N]) format() -&gt; string</code></a></li>
+</ul>
+</li>
 </ul>
 <h2>Functions</h2>
 <h3 id="print"><a href="#print">fn print</a></h3>
@@ -228,15 +284,18 @@ from different tasks do not interleave, and nothing is buffered.</p>
 <pre>pub fn eprint(s: string)</pre>
 <p>Prints a line to standard error.</p>
 <h3 id="assert"><a href="#assert">fn assert</a></h3>
-<pre>pub fn assert(cond: bool, msg: string = &#34;assertion failed&#34;)</pre>
+<pre>@noblock
+pub fn assert(cond: bool, msg: string = &#34;assertion failed&#34;)</pre>
 <p>Panics with msg unless cond holds.</p>
 <h3 id="close"><a href="#close">fn close</a></h3>
-<pre>pub fn close[T](ch: chan T)</pre>
+<pre>@noblock
+pub fn close[T](ch: chan T)</pre>
 <p>Closes a channel. Values already sent can still be received; after
 them a receive gives None at once and a <code>for</code> over the channel
 ends, while a send panics. Closing twice is harmless.</p>
 <h3 id="panic"><a href="#panic">fn panic</a></h3>
-<pre>pub fn panic(msg: string) -&gt; never</pre>
+<pre>@noblock
+pub fn panic(msg: string) -&gt; never</pre>
 <p>Ends the program: writes &#34;panic: &#34; and msg and a stack trace to
 standard error and aborts the whole process, every task with it.
 For bugs; a failure a caller could handle is a Result.</p>
@@ -246,12 +305,14 @@ For bugs; a failure a caller could handle is a Result.</p>
 a secret be seen is a call of this function, which <code>grep -n
 declassify</code> lists, as <code>grep -n unsafe</code> lists unsafe code.</p>
 <h3 id="swap"><a href="#swap">fn swap</a></h3>
-<pre>pub fn swap[T](a: mut T, b: mut T)</pre>
+<pre>@noblock
+pub fn swap[T](a: mut T, b: mut T)</pre>
 <p>Exchanges the values of two places: <code>swap(&amp;a, &amp;b)</code>, two fields,
 <code>swap(&amp;p.left, &amp;p.right)</code>, or two fields of the object behind a
 <code>ref mut</code> handle. Nothing is copied or dropped.</p>
 <h3 id="replace"><a href="#replace">fn replace</a></h3>
-<pre>pub fn replace[T](place: mut T, v: own T) -&gt; T</pre>
+<pre>@noblock
+pub fn replace[T](place: mut T, v: own T) -&gt; T</pre>
 <p>Puts v in a place and returns what was there, which the caller now
 owns: the way to move a value out of a field, or of the object
 behind a <code>ref mut</code> handle, where a plain move would leave nothing.</p>
@@ -343,7 +404,8 @@ moves out of a field without a flag or a copy.</p>
 <p>A value or an error.</p>
 <h4 id="Result.wrap"><a href="#Result.wrap">fn (Result) wrap</a></h4>
 <div class="method">
-<pre>pub fn (r: own <a href="#Result">Result</a>[T, E]) wrap(msg: string) -&gt; <a href="#Result">Result</a>[T, <a href="#Error">Error</a>]</pre>
+<pre>@noblock
+pub fn (r: own <a href="#Result">Result</a>[T, E]) wrap(msg: string) -&gt; <a href="#Result">Result</a>[T, <a href="#Error">Error</a>]</pre>
 <p>Attach context to an error on the way out (SPEC §7.3).</p>
 </div>
 <h3 id="Error"><a href="#Error">interface Error</a></h3>
@@ -377,7 +439,8 @@ pub struct List[T] { }</pre>
 <p>A growable, uniquely owned sequence.</p>
 <h4 id="List.with_capacity"><a href="#List.with_capacity">fn List.with_capacity</a></h4>
 <div class="method">
-<pre>pub fn <a href="#List">List</a>[T].with_capacity(n: size) -&gt; <a href="#List">List</a>[T]</pre>
+<pre>@noblock
+pub fn <a href="#List">List</a>[T].with_capacity(n: size) -&gt; <a href="#List">List</a>[T]</pre>
 <p>An empty list with room for n elements: the first n pushes do not
 allocate. For a list whose size is known before it is filled; one
 that grows by pushes alone doubles its room as it goes, and holds
@@ -386,24 +449,28 @@ the old and the new while it moves.</p>
 </div>
 <h4 id="List.filled"><a href="#List.filled">fn List.filled</a></h4>
 <div class="method">
-<pre>pub fn <a href="#List">List</a>[T].filled(n: size, value: T) -&gt; <a href="#List">List</a>[T] where T: copyable</pre>
+<pre>@noblock
+pub fn <a href="#List">List</a>[T].filled(n: size, value: T) -&gt; <a href="#List">List</a>[T] where T: copyable</pre>
 <p>A list of n copies of value, allocated once and to that size.</p>
 <pre><code>let mut seen = List.filled(n, false)</code></pre>
 </div>
 <h4 id="List.push"><a href="#List.push">fn (List) push</a></h4>
 <div class="method">
-<pre>pub fn (l: mut <a href="#List">List</a>[T]) push(x: own T)</pre>
+<pre>@noblock
+pub fn (l: mut <a href="#List">List</a>[T]) push(x: own T)</pre>
 <p>Appends x, in constant time amortised.</p>
 </div>
 <h4 id="List.get"><a href="#List.get">fn (List) get</a></h4>
 <div class="method">
-<pre>pub fn (l: <a href="#List">List</a>[T]) get(i: size) -&gt; borrow <a href="#Option">Option</a>[T]</pre>
+<pre>@noblock
+pub fn (l: <a href="#List">List</a>[T]) get(i: size) -&gt; borrow <a href="#Option">Option</a>[T]</pre>
 <p>The element at i, borrowed from the list; None when i is len() or
 more.</p>
 </div>
 <h4 id="List.len"><a href="#List.len">fn (List) len</a></h4>
 <div class="method">
-<pre>pub fn (l: <a href="#List">List</a>[T]) len() -&gt; size</pre>
+<pre>@noblock
+pub fn (l: <a href="#List">List</a>[T]) len() -&gt; size</pre>
 <p>The number of elements.</p>
 </div>
 <h4 id="List.sort"><a href="#List.sort">fn (List) sort</a></h4>
@@ -420,38 +487,45 @@ order.</p>
 </div>
 <h4 id="List.pop"><a href="#List.pop">fn (List) pop</a></h4>
 <div class="method">
-<pre>pub fn (l: mut <a href="#List">List</a>[T]) pop() -&gt; <a href="#Option">Option</a>[T]</pre>
+<pre>@noblock
+pub fn (l: mut <a href="#List">List</a>[T]) pop() -&gt; <a href="#Option">Option</a>[T]</pre>
 <p>Removes and returns the last element.</p>
 </div>
 <h4 id="List.remove"><a href="#List.remove">fn (List) remove</a></h4>
 <div class="method">
-<pre>pub fn (l: mut <a href="#List">List</a>[T]) remove(i: size) -&gt; T</pre>
+<pre>@noblock
+pub fn (l: mut <a href="#List">List</a>[T]) remove(i: size) -&gt; T</pre>
 <p>Removes and returns the element at i, shifting the rest down.</p>
 </div>
 <h4 id="List.clear"><a href="#List.clear">fn (List) clear</a></h4>
 <div class="method">
-<pre>pub fn (l: mut <a href="#List">List</a>[T]) clear()</pre>
+<pre>@noblock
+pub fn (l: mut <a href="#List">List</a>[T]) clear()</pre>
 <p>Removes every element, keeping the list&#39;s storage for reuse.</p>
 </div>
 <h4 id="List.swap"><a href="#List.swap">fn (List) swap</a></h4>
 <div class="method">
-<pre>pub fn (l: mut <a href="#List">List</a>[T]) swap(i: size, j: size)</pre>
+<pre>@noblock
+pub fn (l: mut <a href="#List">List</a>[T]) swap(i: size, j: size)</pre>
 <p>Exchanges the elements at i and j.</p>
 </div>
 <h4 id="List.contains"><a href="#List.contains">fn (List) contains</a></h4>
 <div class="method">
-<pre>pub fn (l: <a href="#List">List</a>[T]) contains(x: T) -&gt; bool</pre>
+<pre>@noblock
+pub fn (l: <a href="#List">List</a>[T]) contains(x: T) -&gt; bool</pre>
 <p>Whether some element equals x by <code>==</code>, searching from the front: a
 linear scan.</p>
 </div>
 <h4 id="List.index_of"><a href="#List.index_of">fn (List) index_of</a></h4>
 <div class="method">
-<pre>pub fn (l: <a href="#List">List</a>[T]) index_of(x: T) -&gt; <a href="#Option">Option</a>[size]</pre>
+<pre>@noblock
+pub fn (l: <a href="#List">List</a>[T]) index_of(x: T) -&gt; <a href="#Option">Option</a>[size]</pre>
 <p>The index of the first element equal to x.</p>
 </div>
 <h4 id="List.extend"><a href="#List.extend">fn (List) extend</a></h4>
 <div class="method">
-<pre>pub fn (l: mut <a href="#List">List</a>[T]) extend(other: own <a href="#List">List</a>[T])</pre>
+<pre>@noblock
+pub fn (l: mut <a href="#List">List</a>[T]) extend(other: own <a href="#List">List</a>[T])</pre>
 <p>Moves the elements of other onto the end, in order.</p>
 </div>
 <h4 id="List.first"><a href="#List.first">fn (List) first</a></h4>
@@ -592,50 +666,59 @@ m[k] = v inserts or replaces; get() is the lookup that may find
 nothing.</p>
 <h4 id="Map.insert"><a href="#Map.insert">fn (Map) insert</a></h4>
 <div class="method">
-<pre>pub fn (m: mut <a href="#Map">Map</a>[K, V]) insert(k: own K, v: own V)</pre>
+<pre>@noblock
+pub fn (m: mut <a href="#Map">Map</a>[K, V]) insert(k: own K, v: own V)</pre>
 <p>Sets the value of k to v, replacing the value of a key already
 present.</p>
 </div>
 <h4 id="Map.with_capacity"><a href="#Map.with_capacity">fn Map.with_capacity</a></h4>
 <div class="method">
-<pre>pub fn <a href="#Map">Map</a>[K, V].with_capacity(n: size) -&gt; <a href="#Map">Map</a>[K, V]</pre>
+<pre>@noblock
+pub fn <a href="#Map">Map</a>[K, V].with_capacity(n: size) -&gt; <a href="#Map">Map</a>[K, V]</pre>
 <p>An empty map with room for n entries: the first n inserts do not
 grow the table, which a map that starts empty rehashes several
 times on its way up.</p>
 </div>
 <h4 id="Map.get"><a href="#Map.get">fn (Map) get</a></h4>
 <div class="method">
-<pre>pub fn (m: <a href="#Map">Map</a>[K, V]) get(k: K) -&gt; borrow <a href="#Option">Option</a>[V]</pre>
+<pre>@noblock
+pub fn (m: <a href="#Map">Map</a>[K, V]) get(k: K) -&gt; borrow <a href="#Option">Option</a>[V]</pre>
 <p>The value of k, borrowed from the map, or None when k is not a key.</p>
 </div>
 <h4 id="Map.len"><a href="#Map.len">fn (Map) len</a></h4>
 <div class="method">
-<pre>pub fn (m: <a href="#Map">Map</a>[K, V]) len() -&gt; size</pre>
+<pre>@noblock
+pub fn (m: <a href="#Map">Map</a>[K, V]) len() -&gt; size</pre>
 <p>The number of keys.</p>
 </div>
 <h4 id="Map.contains"><a href="#Map.contains">fn (Map) contains</a></h4>
 <div class="method">
-<pre>pub fn (m: <a href="#Map">Map</a>[K, V]) contains(k: K) -&gt; bool</pre>
+<pre>@noblock
+pub fn (m: <a href="#Map">Map</a>[K, V]) contains(k: K) -&gt; bool</pre>
 <p>Whether k is a key.</p>
 </div>
 <h4 id="Map.remove"><a href="#Map.remove">fn (Map) remove</a></h4>
 <div class="method">
-<pre>pub fn (m: mut <a href="#Map">Map</a>[K, V]) remove(k: K) -&gt; <a href="#Option">Option</a>[V]</pre>
+<pre>@noblock
+pub fn (m: mut <a href="#Map">Map</a>[K, V]) remove(k: K) -&gt; <a href="#Option">Option</a>[V]</pre>
 <p>Removes k and returns its value.</p>
 </div>
 <h4 id="Map.keys"><a href="#Map.keys">fn (Map) keys</a></h4>
 <div class="method">
-<pre>pub fn (m: <a href="#Map">Map</a>[K, V]) keys() -&gt; <a href="#List">List</a>[K]</pre>
+<pre>@noblock
+pub fn (m: <a href="#Map">Map</a>[K, V]) keys() -&gt; <a href="#List">List</a>[K]</pre>
 <p>Copies of the keys, in no particular order.</p>
 </div>
 <h4 id="Map.values"><a href="#Map.values">fn (Map) values</a></h4>
 <div class="method">
-<pre>pub fn (m: <a href="#Map">Map</a>[K, V]) values() -&gt; <a href="#List">List</a>[V]</pre>
+<pre>@noblock
+pub fn (m: <a href="#Map">Map</a>[K, V]) values() -&gt; <a href="#List">List</a>[V]</pre>
 <p>Copies of the values, in no particular order.</p>
 </div>
 <h4 id="Map.clear"><a href="#Map.clear">fn (Map) clear</a></h4>
 <div class="method">
-<pre>pub fn (m: mut <a href="#Map">Map</a>[K, V]) clear()</pre>
+<pre>@noblock
+pub fn (m: mut <a href="#Map">Map</a>[K, V]) clear()</pre>
 <p>Removes every pair.</p>
 </div>
 <h4 id="Map.update"><a href="#Map.update">fn (Map) update</a></h4>
@@ -657,44 +740,52 @@ pub struct strbuf { }</pre>
 <p>A growable string builder (SPEC §5.1).</p>
 <h4 id="strbuf.push"><a href="#strbuf.push">fn (strbuf) push</a></h4>
 <div class="method">
-<pre>pub fn (b: mut <a href="#strbuf">strbuf</a>) push(s: string)</pre>
+<pre>@noblock
+pub fn (b: mut <a href="#strbuf">strbuf</a>) push(s: string)</pre>
 <p>Appends the bytes of s.</p>
 </div>
 <h4 id="strbuf.push_byte"><a href="#strbuf.push_byte">fn (strbuf) push_byte</a></h4>
 <div class="method">
-<pre>pub fn (b: mut <a href="#strbuf">strbuf</a>) push_byte(x: u8)</pre>
+<pre>@noblock
+pub fn (b: mut <a href="#strbuf">strbuf</a>) push_byte(x: u8)</pre>
 <p>Appends one byte.</p>
 </div>
 <h4 id="strbuf.push_rune"><a href="#strbuf.push_rune">fn (strbuf) push_rune</a></h4>
 <div class="method">
-<pre>pub fn (b: mut <a href="#strbuf">strbuf</a>) push_rune(r: rune)</pre>
+<pre>@noblock
+pub fn (b: mut <a href="#strbuf">strbuf</a>) push_rune(r: rune)</pre>
 <p>Appends a rune as UTF-8.</p>
 </div>
 <h4 id="strbuf.len"><a href="#strbuf.len">fn (strbuf) len</a></h4>
 <div class="method">
-<pre>pub fn (b: <a href="#strbuf">strbuf</a>) len() -&gt; size</pre>
+<pre>@noblock
+pub fn (b: <a href="#strbuf">strbuf</a>) len() -&gt; size</pre>
 <p>The bytes so far.</p>
 </div>
 <h4 id="strbuf.get"><a href="#strbuf.get">fn (strbuf) get</a></h4>
 <div class="method">
-<pre>pub fn (b: <a href="#strbuf">strbuf</a>) get(i: size) -&gt; <a href="#Option">Option</a>[u8]</pre>
+<pre>@noblock
+pub fn (b: <a href="#strbuf">strbuf</a>) get(i: size) -&gt; <a href="#Option">Option</a>[u8]</pre>
 <p>The byte at i of what has been pushed so far, or None past the end.</p>
 </div>
 <h4 id="strbuf.into_string"><a href="#strbuf.into_string">fn (strbuf) into_string</a></h4>
 <div class="method">
-<pre>pub fn (b: own <a href="#strbuf">strbuf</a>) into_string() -&gt; string</pre>
+<pre>@noblock
+pub fn (b: own <a href="#strbuf">strbuf</a>) into_string() -&gt; string</pre>
 <p>Everything pushed, as a string. The builder is consumed: start a
 new strbuf() for more.</p>
 </div>
 <h4 id="strbuf.push_bytes"><a href="#strbuf.push_bytes">fn (strbuf) push_bytes</a></h4>
 <div class="method">
-<pre>pub fn (b: mut <a href="#strbuf">strbuf</a>) push_bytes(xs: []u8)</pre>
+<pre>@noblock
+pub fn (b: mut <a href="#strbuf">strbuf</a>) push_bytes(xs: []u8)</pre>
 <p>Appends the bytes of xs, an array, a List or a slice of bytes, in
 one copy.</p>
 </div>
 <h4 id="strbuf.copy_within"><a href="#strbuf.copy_within">fn (strbuf) copy_within</a></h4>
 <div class="method">
-<pre>pub fn (b: mut <a href="#strbuf">strbuf</a>) copy_within(from: size, n: size)</pre>
+<pre>@noblock
+pub fn (b: mut <a href="#strbuf">strbuf</a>) copy_within(from: size, n: size)</pre>
 <p>Appends n bytes read from the builder itself, starting at offset
 <code>from</code>, as if one byte at a time: when from + n passes the end, the
 bytes just appended are read in turn, so the last len() - from
@@ -704,18 +795,21 @@ when n is 0; anything else panics as an index out of range does.</p>
 </div>
 <h4 id="strbuf.push_repeat"><a href="#strbuf.push_repeat">fn (strbuf) push_repeat</a></h4>
 <div class="method">
-<pre>pub fn (b: mut <a href="#strbuf">strbuf</a>) push_repeat(x: u8, n: size)</pre>
+<pre>@noblock
+pub fn (b: mut <a href="#strbuf">strbuf</a>) push_repeat(x: u8, n: size)</pre>
 <p>Appends the byte x, n times.</p>
 </div>
 <h4 id="strbuf.truncate"><a href="#strbuf.truncate">fn (strbuf) truncate</a></h4>
 <div class="method">
-<pre>pub fn (b: mut <a href="#strbuf">strbuf</a>) truncate(n: size)</pre>
+<pre>@noblock
+pub fn (b: mut <a href="#strbuf">strbuf</a>) truncate(n: size)</pre>
 <p>Drops the bytes from offset n on; a builder of n bytes or fewer is
 left alone. The memory is kept for what is pushed next.</p>
 </div>
 <h4 id="strbuf.reserve"><a href="#strbuf.reserve">fn (strbuf) reserve</a></h4>
 <div class="method">
-<pre>pub fn (b: mut <a href="#strbuf">strbuf</a>) reserve(extra: size)</pre>
+<pre>@noblock
+pub fn (b: mut <a href="#strbuf">strbuf</a>) reserve(extra: size)</pre>
 <p>Makes room for <code>extra</code> more bytes now, so that pushing them does
 not allocate.</p>
 </div>
@@ -728,19 +822,22 @@ allocate nothing, and the buffer grows as any other past them.</p>
 </div>
 <h4 id="strbuf.remove_front"><a href="#strbuf.remove_front">fn (strbuf) remove_front</a></h4>
 <div class="method">
-<pre>pub fn (b: mut <a href="#strbuf">strbuf</a>) remove_front(n: size)</pre>
+<pre>@noblock
+pub fn (b: mut <a href="#strbuf">strbuf</a>) remove_front(n: size)</pre>
 <p>Removes the first n bytes and moves the rest down; n above len()
 panics.</p>
 </div>
 <h4 id="strbuf.substring"><a href="#strbuf.substring">fn (strbuf) substring</a></h4>
 <div class="method">
-<pre>pub fn (b: <a href="#strbuf">strbuf</a>) substring(lo: size, hi: size) -&gt; string</pre>
+<pre>@noblock
+pub fn (b: <a href="#strbuf">strbuf</a>) substring(lo: size, hi: size) -&gt; string</pre>
 <p>A copy of the bytes from lo up to hi, as a string; the builder is
 left as it is. Bounds are checked as a slice&#39;s are.</p>
 </div>
 <h4 id="strbuf.as_bytes"><a href="#strbuf.as_bytes">fn (strbuf) as_bytes</a></h4>
 <div class="method">
-<pre>pub fn (b: <a href="#strbuf">strbuf</a>) as_bytes() -&gt; borrow []u8</pre>
+<pre>@noblock
+pub fn (b: <a href="#strbuf">strbuf</a>) as_bytes() -&gt; borrow []u8</pre>
 <p>The bytes so far as a slice, without a copy. The slice borrows the
 builder: nothing can be pushed while it is in use.</p>
 </div>
@@ -921,6 +1018,305 @@ are dropped.</p>
 }</pre>
 <p>A node: its value in a one-element list, so get() can lend it and
 remove() can take it; children and height for balancing.</p>
+<h3 id="Simd"><a href="#Simd">struct Simd</a></h3>
+<pre>@shareable @copyable
+pub struct Simd[T, N: size] { }</pre>
+<p>N lanes of the number type T, operated on together: T is i8 to i64,
+u8 to u64, f32 or f64, and N a power of two with N lanes of at most
+512 bits. Arithmetic is lane by lane through the operators, and an
+integer lane that overflows traps, as a scalar does. A Simd is
+copied as a number is, and aligned as its lane is.</p>
+<pre><code>let a: Simd[f32, 4] = [1.0, 2.0, 3.0, 4.0]
+let c = a * Simd[f32, 4].splat(0.5) + a      // [1.5, 3, 4.5, 6]</code></pre>
+<h4 id="Simd.splat"><a href="#Simd.splat">fn Simd.splat</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn <a href="#Simd">Simd</a>[T, N].splat(x: T) -&gt; <a href="#Simd">Simd</a>[T, N]</pre>
+<p>A vector with every lane x.</p>
+</div>
+<h4 id="Simd.load"><a href="#Simd.load">fn Simd.load</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn <a href="#Simd">Simd</a>[T, N].load(xs: []T, i: size) -&gt; <a href="#Simd">Simd</a>[T, N]</pre>
+<p>The N elements of xs from i, xs[i..i + N], as a vector: one bounds
+check for all of them, <code>i + N &lt;= xs.len()</code>, which goes where the
+source proves it, as for an index. An array is borrowed as a slice.</p>
+</div>
+<h4 id="Simd.store"><a href="#Simd.store">fn (Simd) store</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn (v: <a href="#Simd">Simd</a>[T, N]) store(ys: mut []T, i: size)</pre>
+<p>Writes the lanes to ys[i..i + N], with one bounds check, as load
+reads them: <code>v.store(&amp;ys, i)</code>, or <code>v.store(&amp;arr[..], i)</code> for an
+array or a List.</p>
+</div>
+<h4 id="Simd.add"><a href="#Simd.add">fn (Simd) add</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn (a: <a href="#Simd">Simd</a>[T, N]) add(b: <a href="#Simd">Simd</a>[T, N]) -&gt; <a href="#Simd">Simd</a>[T, N]</pre>
+<p>Lane by lane a + b: what <code>a + b</code> calls. An integer lane that
+overflows traps.</p>
+</div>
+<h4 id="Simd.sub"><a href="#Simd.sub">fn (Simd) sub</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn (a: <a href="#Simd">Simd</a>[T, N]) sub(b: <a href="#Simd">Simd</a>[T, N]) -&gt; <a href="#Simd">Simd</a>[T, N]</pre>
+<p>Lane by lane a - b: what <code>a - b</code> calls.</p>
+</div>
+<h4 id="Simd.mul"><a href="#Simd.mul">fn (Simd) mul</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn (a: <a href="#Simd">Simd</a>[T, N]) mul(b: <a href="#Simd">Simd</a>[T, N]) -&gt; <a href="#Simd">Simd</a>[T, N]</pre>
+<p>Lane by lane a * b: what <code>a * b</code> calls.</p>
+</div>
+<h4 id="Simd.div"><a href="#Simd.div">fn (Simd) div</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn (a: <a href="#Simd">Simd</a>[T, N]) div(b: <a href="#Simd">Simd</a>[T, N]) -&gt; <a href="#Simd">Simd</a>[T, N]</pre>
+<p>Lane by lane a / b, on float lanes: what <code>a / b</code> calls. No target
+divides integer lanes.</p>
+</div>
+<h4 id="Simd.neg"><a href="#Simd.neg">fn (Simd) neg</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn (a: <a href="#Simd">Simd</a>[T, N]) neg() -&gt; <a href="#Simd">Simd</a>[T, N]</pre>
+<p>Every lane negated: what <code>-a</code> calls. A signed lane at its minimum
+traps.</p>
+</div>
+<h4 id="Simd.bitand"><a href="#Simd.bitand">fn (Simd) bitand</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn (a: <a href="#Simd">Simd</a>[T, N]) bitand(b: <a href="#Simd">Simd</a>[T, N]) -&gt; <a href="#Simd">Simd</a>[T, N]</pre>
+<p>Lane by lane a &amp; b, on integer lanes: what <code>a &amp; b</code> calls.</p>
+</div>
+<h4 id="Simd.bitor"><a href="#Simd.bitor">fn (Simd) bitor</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn (a: <a href="#Simd">Simd</a>[T, N]) bitor(b: <a href="#Simd">Simd</a>[T, N]) -&gt; <a href="#Simd">Simd</a>[T, N]</pre>
+<p>Lane by lane a | b: what <code>a | b</code> calls.</p>
+</div>
+<h4 id="Simd.bitxor"><a href="#Simd.bitxor">fn (Simd) bitxor</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn (a: <a href="#Simd">Simd</a>[T, N]) bitxor(b: <a href="#Simd">Simd</a>[T, N]) -&gt; <a href="#Simd">Simd</a>[T, N]</pre>
+<p>Lane by lane a ^ b: what <code>a ^ b</code> calls.</p>
+</div>
+<h4 id="Simd.bitnot"><a href="#Simd.bitnot">fn (Simd) bitnot</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn (a: <a href="#Simd">Simd</a>[T, N]) bitnot() -&gt; <a href="#Simd">Simd</a>[T, N]</pre>
+<p>Every lane&#39;s bits flipped: what <code>~a</code> calls.</p>
+</div>
+<h4 id="Simd.shl"><a href="#Simd.shl">fn (Simd) shl</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn (a: <a href="#Simd">Simd</a>[T, N]) shl[K](n: K) -&gt; <a href="#Simd">Simd</a>[T, N]</pre>
+<p>Every lane shifted left by n, the same for each: what <code>a &lt;&lt; n</code>
+calls. A count at or past the lane&#39;s width traps.</p>
+</div>
+<h4 id="Simd.shr"><a href="#Simd.shr">fn (Simd) shr</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn (a: <a href="#Simd">Simd</a>[T, N]) shr[K](n: K) -&gt; <a href="#Simd">Simd</a>[T, N]</pre>
+<p>Every lane shifted right by n, arithmetically on signed lanes: what
+<code>a &gt;&gt; n</code> calls.</p>
+</div>
+<h4 id="Simd.equals"><a href="#Simd.equals">fn (Simd) equals</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn (a: <a href="#Simd">Simd</a>[T, N]) equals(b: <a href="#Simd">Simd</a>[T, N]) -&gt; bool</pre>
+<p>Whether every lane equals b&#39;s: what <code>a == b</code> calls. A NaN lane is
+equal to nothing, as a NaN is.</p>
+</div>
+<h4 id="Simd.eq"><a href="#Simd.eq">fn (Simd) eq</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn (a: <a href="#Simd">Simd</a>[T, N]) eq(b: <a href="#Simd">Simd</a>[T, N]) -&gt; <a href="#Mask">Mask</a>[T, N]</pre>
+<p>The lanes equal to b&#39;s.</p>
+</div>
+<h4 id="Simd.ne"><a href="#Simd.ne">fn (Simd) ne</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn (a: <a href="#Simd">Simd</a>[T, N]) ne(b: <a href="#Simd">Simd</a>[T, N]) -&gt; <a href="#Mask">Mask</a>[T, N]</pre>
+<p>The lanes not equal to b&#39;s.</p>
+</div>
+<h4 id="Simd.lt"><a href="#Simd.lt">fn (Simd) lt</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn (a: <a href="#Simd">Simd</a>[T, N]) lt(b: <a href="#Simd">Simd</a>[T, N]) -&gt; <a href="#Mask">Mask</a>[T, N]</pre>
+<p>The lanes less than b&#39;s.</p>
+</div>
+<h4 id="Simd.le"><a href="#Simd.le">fn (Simd) le</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn (a: <a href="#Simd">Simd</a>[T, N]) le(b: <a href="#Simd">Simd</a>[T, N]) -&gt; <a href="#Mask">Mask</a>[T, N]</pre>
+<p>The lanes less than or equal to b&#39;s.</p>
+</div>
+<h4 id="Simd.gt"><a href="#Simd.gt">fn (Simd) gt</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn (a: <a href="#Simd">Simd</a>[T, N]) gt(b: <a href="#Simd">Simd</a>[T, N]) -&gt; <a href="#Mask">Mask</a>[T, N]</pre>
+<p>The lanes greater than b&#39;s.</p>
+</div>
+<h4 id="Simd.ge"><a href="#Simd.ge">fn (Simd) ge</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn (a: <a href="#Simd">Simd</a>[T, N]) ge(b: <a href="#Simd">Simd</a>[T, N]) -&gt; <a href="#Mask">Mask</a>[T, N]</pre>
+<p>The lanes greater than or equal to b&#39;s.</p>
+</div>
+<h4 id="Simd.format"><a href="#Simd.format">fn (Simd) format</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Simd">Simd</a>[T, N]) format() -&gt; string</pre>
+<p>The lanes in brackets, each as a number prints: <code>[1.5, 3, 4.5, 6]</code>.</p>
+</div>
+<h4 id="Simd.wrapping_add"><a href="#Simd.wrapping_add">fn Simd.wrapping_add</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn <a href="#Simd">Simd</a>[T, N].wrapping_add(a: <a href="#Simd">Simd</a>[T, N], b: <a href="#Simd">Simd</a>[T, N]) -&gt; <a href="#Simd">Simd</a>[T, N]</pre>
+<p>Lane by lane a + b modulo 2^n, on integer lanes: never traps.</p>
+</div>
+<h4 id="Simd.wrapping_sub"><a href="#Simd.wrapping_sub">fn Simd.wrapping_sub</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn <a href="#Simd">Simd</a>[T, N].wrapping_sub(a: <a href="#Simd">Simd</a>[T, N], b: <a href="#Simd">Simd</a>[T, N]) -&gt; <a href="#Simd">Simd</a>[T, N]</pre>
+<p>Lane by lane a - b modulo 2^n, on integer lanes.</p>
+</div>
+<h4 id="Simd.wrapping_mul"><a href="#Simd.wrapping_mul">fn Simd.wrapping_mul</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn <a href="#Simd">Simd</a>[T, N].wrapping_mul(a: <a href="#Simd">Simd</a>[T, N], b: <a href="#Simd">Simd</a>[T, N]) -&gt; <a href="#Simd">Simd</a>[T, N]</pre>
+<p>Lane by lane a * b modulo 2^n, on integer lanes.</p>
+</div>
+<h4 id="Simd.saturating_add"><a href="#Simd.saturating_add">fn Simd.saturating_add</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn <a href="#Simd">Simd</a>[T, N].saturating_add(a: <a href="#Simd">Simd</a>[T, N], b: <a href="#Simd">Simd</a>[T, N]) -&gt; <a href="#Simd">Simd</a>[T, N]</pre>
+<p>Lane by lane a + b clamped to the lane&#39;s range, on integer lanes.</p>
+</div>
+<h4 id="Simd.saturating_sub"><a href="#Simd.saturating_sub">fn Simd.saturating_sub</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn <a href="#Simd">Simd</a>[T, N].saturating_sub(a: <a href="#Simd">Simd</a>[T, N], b: <a href="#Simd">Simd</a>[T, N]) -&gt; <a href="#Simd">Simd</a>[T, N]</pre>
+<p>Lane by lane a - b clamped to the lane&#39;s range, on integer lanes.</p>
+</div>
+<h4 id="Simd.checked_add"><a href="#Simd.checked_add">fn Simd.checked_add</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn <a href="#Simd">Simd</a>[T, N].checked_add(a: <a href="#Simd">Simd</a>[T, N], b: <a href="#Simd">Simd</a>[T, N]) -&gt; <a href="#Option">Option</a>[<a href="#Simd">Simd</a>[T, N]]</pre>
+<p>Lane by lane a + b, or None when any lane overflows, on integer
+lanes.</p>
+</div>
+<h4 id="Simd.checked_sub"><a href="#Simd.checked_sub">fn Simd.checked_sub</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn <a href="#Simd">Simd</a>[T, N].checked_sub(a: <a href="#Simd">Simd</a>[T, N], b: <a href="#Simd">Simd</a>[T, N]) -&gt; <a href="#Option">Option</a>[<a href="#Simd">Simd</a>[T, N]]</pre>
+<p>Lane by lane a - b, or None when any lane overflows.</p>
+</div>
+<h4 id="Simd.checked_mul"><a href="#Simd.checked_mul">fn Simd.checked_mul</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn <a href="#Simd">Simd</a>[T, N].checked_mul(a: <a href="#Simd">Simd</a>[T, N], b: <a href="#Simd">Simd</a>[T, N]) -&gt; <a href="#Option">Option</a>[<a href="#Simd">Simd</a>[T, N]]</pre>
+<p>Lane by lane a * b, or None when any lane overflows.</p>
+</div>
+<h4 id="Simd.truncate"><a href="#Simd.truncate">fn Simd.truncate</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn <a href="#Simd">Simd</a>[T, N].truncate[U](x: <a href="#Simd">Simd</a>[U, N]) -&gt; <a href="#Simd">Simd</a>[T, N]</pre>
+<p>Each lane of x converted to T keeping its low bits, on integer
+lanes, as T.truncate(x) does for one number.</p>
+</div>
+<h4 id="Simd.saturate"><a href="#Simd.saturate">fn Simd.saturate</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn <a href="#Simd">Simd</a>[T, N].saturate[U](x: <a href="#Simd">Simd</a>[U, N]) -&gt; <a href="#Simd">Simd</a>[T, N]</pre>
+<p>Each lane of x converted to T clamped to its range, as
+T.saturate(x) does for one number: T is an integer, x&#39;s lanes any
+number, and a NaN lane is zero.</p>
+</div>
+<h3 id="Mask"><a href="#Mask">struct Mask</a></h3>
+<pre>@shareable @copyable
+pub struct Mask[T, N: size] { }</pre>
+<p>One bool per lane of a Simd[T, N], what a lane comparison gives and
+what choose takes: <code>a.lt(b).choose(a, b)</code> is the lesser of each pair.</p>
+<h4 id="Mask.splat"><a href="#Mask.splat">fn Mask.splat</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn <a href="#Mask">Mask</a>[T, N].splat(x: bool) -&gt; <a href="#Mask">Mask</a>[T, N]</pre>
+<p>A mask with every lane x.</p>
+</div>
+<h4 id="Mask.choose"><a href="#Mask.choose">fn (Mask) choose</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn (m: <a href="#Mask">Mask</a>[T, N]) choose(a: <a href="#Simd">Simd</a>[T, N], b: <a href="#Simd">Simd</a>[T, N]) -&gt; <a href="#Simd">Simd</a>[T, N]</pre>
+<p>Each lane from a where the mask is set and from b where it is not:
+the select of docs/simd.md, named as std/crypto/subtle names it,
+since select is a keyword.</p>
+</div>
+<h4 id="Mask.any"><a href="#Mask.any">fn (Mask) any</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn (m: <a href="#Mask">Mask</a>[T, N]) any() -&gt; bool</pre>
+<p>Whether any lane is set.</p>
+</div>
+<h4 id="Mask.all"><a href="#Mask.all">fn (Mask) all</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn (m: <a href="#Mask">Mask</a>[T, N]) all() -&gt; bool</pre>
+<p>Whether every lane is set.</p>
+</div>
+<h4 id="Mask.count"><a href="#Mask.count">fn (Mask) count</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn (m: <a href="#Mask">Mask</a>[T, N]) count() -&gt; size</pre>
+<p>The number of lanes set.</p>
+</div>
+<h4 id="Mask.bits"><a href="#Mask.bits">fn (Mask) bits</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn (m: <a href="#Mask">Mask</a>[T, N]) bits() -&gt; u64</pre>
+<p>A bit per lane, lane 0 the lowest.</p>
+</div>
+<h4 id="Mask.first"><a href="#Mask.first">fn (Mask) first</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn (m: <a href="#Mask">Mask</a>[T, N]) first() -&gt; <a href="#Option">Option</a>[size]</pre>
+<p>The lowest lane set, or None.</p>
+</div>
+<h4 id="Mask.bitand"><a href="#Mask.bitand">fn (Mask) bitand</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn (m: <a href="#Mask">Mask</a>[T, N]) bitand(n: <a href="#Mask">Mask</a>[T, N]) -&gt; <a href="#Mask">Mask</a>[T, N]</pre>
+<p>Lane by lane m &amp; n: what <code>m &amp; n</code> calls.</p>
+</div>
+<h4 id="Mask.bitor"><a href="#Mask.bitor">fn (Mask) bitor</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn (m: <a href="#Mask">Mask</a>[T, N]) bitor(n: <a href="#Mask">Mask</a>[T, N]) -&gt; <a href="#Mask">Mask</a>[T, N]</pre>
+<p>Lane by lane m | n: what <code>m | n</code> calls.</p>
+</div>
+<h4 id="Mask.bitxor"><a href="#Mask.bitxor">fn (Mask) bitxor</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn (m: <a href="#Mask">Mask</a>[T, N]) bitxor(n: <a href="#Mask">Mask</a>[T, N]) -&gt; <a href="#Mask">Mask</a>[T, N]</pre>
+<p>Lane by lane m ^ n: what <code>m ^ n</code> calls.</p>
+</div>
+<h4 id="Mask.bitnot"><a href="#Mask.bitnot">fn (Mask) bitnot</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn (m: <a href="#Mask">Mask</a>[T, N]) bitnot() -&gt; <a href="#Mask">Mask</a>[T, N]</pre>
+<p>Every lane flipped: what <code>!m</code> calls.</p>
+</div>
+<h4 id="Mask.equals"><a href="#Mask.equals">fn (Mask) equals</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn (m: <a href="#Mask">Mask</a>[T, N]) equals(n: <a href="#Mask">Mask</a>[T, N]) -&gt; bool</pre>
+<p>Whether every lane is the same as n&#39;s: what <code>m == n</code> calls.</p>
+</div>
+<h4 id="Mask.format"><a href="#Mask.format">fn (Mask) format</a></h4>
+<div class="method">
+<pre>pub fn (m: <a href="#Mask">Mask</a>[T, N]) format() -&gt; string</pre>
+<p>The lanes in brackets, as bools: <code>[true, false, true, true]</code>.</p>
+</div>
 </main>
 
 </div>

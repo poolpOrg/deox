@@ -44,10 +44,24 @@ choice, which is a 1 or a 0 as <code>eq_u64</code> computes one, and
 <code>choose_u64</code> one of two numbers; <code>xor</code> combines two strings byte by
 byte. The lengths of the strings are not hidden: a length is taken
 to be public, and a mismatch is reported at once.</p>
-<p>What this is not: a promise about the machine. The functions are
-written without a branch or an index that depends on a secret, and
-the code the compiler makes of them today has none either, but
-nothing in the language holds a compiler to that.</p>
+<p>What this is not, for strings and plain numbers: a promise about the
+machine. Those functions are written without a branch or an index
+that depends on a secret, and the code the compiler makes of them
+today has none either, but nothing in the language holds a compiler
+to that.</p>
+<p>For values of type Secret[T] (docs/secrets.md) the checker holds
+the code to it, and these forms work on them: <code>choose_secret</code> picks by a
+mask, <code>equal_secrets</code> compares two arrays of secrets and gives a
+mask, <code>lookup</code> reads every row of a table and keeps one, and
+<code>barrier</code> and <code>mask_of</code> are what the three are made of. A mask is a
+secret that is all ones or zero, as a comparison of secrets gives:</p>
+<pre><code>let m = a &lt; b                                  // a Secret[u64] mask
+let lo = subtle.choose_secret(m, a, b)
+let ok = subtle.equal_secrets(tag, want)       // a mask of the elements&#39; type
+if declassify(ok) == 0 { return Err(Forged) }
+subtle.lookup(table, 5, index, &amp;point)         // row index of five limbs</code></pre>
+<p>The mask each takes passes a value barrier, so that no compiler can
+see that it is all ones or zero and make a branch of it.</p>
 <p><code>wipe</code> erases a secret a program is done with: it overwrites an
 array, a struct of numbers, the elements of a List or the bytes of a
 strbuf with zeros, through the runtime, which makes the store one no
@@ -64,6 +78,11 @@ value passed or returned by value, a register, a strbuf or List
 that grew and left its smaller buffer behind. It narrows the window
 in which a memory dump or a later bug shows the secret; it does not
 close it.</p>
+<p>Storage typed as holding a <code>Secret[T]</code> (docs/secrets.md) is wiped
+without a call: a local array or struct of secrets at the end of its
+scope, by every path out of it; a <code>List[Secret[T]]</code> when it grows,
+the buffer it leaves, and when it is dropped, its whole capacity; and
+the slot of a channel of secrets once its value is received.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#equal"><code>pub fn equal(a: string, b: string) -&gt; bool</code></a></li>
@@ -72,6 +91,11 @@ close it.</p>
 <li><a href="#choose_u64"><code>pub fn choose_u64(pick: u64, a: u64, b: u64) -&gt; u64</code></a></li>
 <li><a href="#choose"><code>pub fn choose(pick: u64, a: string, b: string) -&gt; Option[string]</code></a></li>
 <li><a href="#xor"><code>pub fn xor(a: string, b: string) -&gt; Option[string]</code></a></li>
+<li><a href="#barrier"><code>pub fn barrier[T](x: Secret[T]) -&gt; Secret[T]</code></a></li>
+<li><a href="#mask_of"><code>pub fn mask_of[T](m: Secret[size]) -&gt; Secret[T]</code></a></li>
+<li><a href="#choose_secret"><code>pub fn choose_secret[T](m: Secret[T], a: Secret[T], b: Secret[T]) -&gt; Secret[T]</code></a></li>
+<li><a href="#equal_secrets"><code>pub fn equal_secrets[T](a: []Secret[T], b: []Secret[T]) -&gt; Secret[T]</code></a></li>
+<li><a href="#lookup"><code>pub fn lookup[T](table: []Secret[T], width: size, i: Secret[size], out: mut []Secret[T])</code></a></li>
 <li><a href="#wipe"><code>pub fn wipe[T: trivial](x: mut T)</code></a></li>
 <li><a href="#wipe_list"><code>pub fn wipe_list[T: trivial](xs: mut List[T])</code></a></li>
 <li><a href="#wipe_bytes"><code>pub fn wipe_bytes(buf: mut []u8)</code></a></li>
@@ -106,6 +130,43 @@ two differ in length.</p>
 <pre>pub fn xor(a: string, b: string) -&gt; <a href="prelude.html#Option">Option</a>[string]</pre>
 <p>The bytes of a xored with those of b. None when the two differ in
 length.</p>
+<h3 id="barrier"><a href="#barrier">fn barrier</a></h3>
+<pre>pub fn barrier[T](x: <a href="prelude.html#Secret">Secret</a>[T]) -&gt; <a href="prelude.html#Secret">Secret</a>[T]</pre>
+<p>x itself, through a value barrier: an empty assembly statement that
+no compiler sees through, so that what it knows of x, that it is a
+mask of all ones or zero, it no longer knows, and cannot turn the
+arithmetic on x into a branch or a conditional move. It costs no
+instruction; both backends write it in place of a call.</p>
+<h3 id="mask_of"><a href="#mask_of">fn mask_of</a></h3>
+<pre>pub fn mask_of[T](m: <a href="prelude.html#Secret">Secret</a>[size]) -&gt; <a href="prelude.html#Secret">Secret</a>[T]</pre>
+<p>The mask m, all ones or zero, carried to a secret of another width,
+through a barrier: narrowed it keeps its low bits, widened to 128
+bits it is all ones or zero still. m is what a comparison of
+secrets of size gives, <code>i == j</code> on an index; another value is
+carried as its sign-extended low bits.</p>
+<h3 id="choose_secret"><a href="#choose_secret">fn choose_secret</a></h3>
+<pre>pub fn choose_secret[T](m: <a href="prelude.html#Secret">Secret</a>[T], a: <a href="prelude.html#Secret">Secret</a>[T], b: <a href="prelude.html#Secret">Secret</a>[T]) -&gt; <a href="prelude.html#Secret">Secret</a>[T]</pre>
+<p>a where the mask m is all ones and b where it is zero, without a
+branch: (m &amp; a) | (~m &amp; b), with m through a barrier. A bit of m
+that is set takes a&#39;s bit, one that is clear b&#39;s.</p>
+<h3 id="equal_secrets"><a href="#equal_secrets">fn equal_secrets</a></h3>
+<pre>pub fn equal_secrets[T](a: []<a href="prelude.html#Secret">Secret</a>[T], b: []<a href="prelude.html#Secret">Secret</a>[T]) -&gt; <a href="prelude.html#Secret">Secret</a>[T]</pre>
+<p>A mask, all ones when a and b hold the same secrets and zero when
+they do not, read whatever they hold: every element of both is read
+and nothing stops at the first difference. Of different lengths
+they are unequal, and that answer is immediate: a length is public.
+The mask is declassified where the answer is meant to be known:
+<code>declassify(subtle.equal_secrets(tag, want)) != 0</code>.</p>
+<h3 id="lookup"><a href="#lookup">fn lookup</a></h3>
+<pre>pub fn lookup[T](table: []<a href="prelude.html#Secret">Secret</a>[T], width: size, i: <a href="prelude.html#Secret">Secret</a>[size], out: mut []<a href="prelude.html#Secret">Secret</a>[T])</pre>
+<p>Copies row i of table into out without showing i: table is rows of
+width secrets each, one after another, and every row is read, each
+kept or dropped by a mask, so that which one was wanted shows
+neither in the time taken nor in the cache. out has width elements;
+it holds zeros when i is past the last row. The table&#39;s length and
+the width are public, and panic when the table is not whole rows.</p>
+<pre><code>let mut p: [15]Secret[u64] = [15]Secret[u64]{}
+subtle.lookup(base_table[..], 15, i, &amp;p[..])</code></pre>
 <h3 id="wipe"><a href="#wipe">fn wipe</a></h3>
 <pre>pub fn wipe[T: trivial](x: mut T)</pre>
 <p>Overwrites x with zeros, in a way the compiler may not drop even
@@ -119,7 +180,9 @@ of such, and is left holding zeros. A string cannot be wiped.</p>
 length is unchanged. An element that was popped or truncated away
 is not reached, nor are the smaller buffers a List left behind as
 it grew: wipe before shrinking, and fill a List that will hold a
-secret to its full size before the secret goes in.</p>
+secret to its full size before the secret goes in. A List of
+<code>Secret[T]</code> wipes the buffers it leaves as it grows, and its whole
+capacity when it is dropped, by itself.</p>
 <h3 id="wipe_bytes"><a href="#wipe_bytes">fn wipe_bytes</a></h3>
 <pre>pub fn wipe_bytes(buf: mut []u8)</pre>
 <p>Overwrites the bytes buf views with zeros, as wipe does: part of an
