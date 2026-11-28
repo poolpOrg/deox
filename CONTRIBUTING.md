@@ -101,11 +101,17 @@ go test ./cmd/deox -run 'TestPanicTrace/debug'
 Many tests compare the library with a reference tool and skip, saying
 why, when the tool is missing: clang, gdb, valgrind, qemu, musl-gcc,
 the mingw-w64 cross compiler, OpenSSL, python3 with `cryptography`,
-`pynacl` and `blake3`, `b3sum`. `go test -v` shows the skips. In CI a
-job installs the tools and fails on a skip that `scripts/test.sh` does
-not allow it, so that a missing tool cannot hide a test. On a desk
-`scripts/test.sh ci-job NAME` lists the skips and allows them;
-`TEST_STRICT=1` holds it to CI's list.
+`pynacl` and `blake3`, `b3sum`. The tests of published vectors skip
+without the files: the Wycheproof tests read `$DEOX_WYCHEPROOF`
+(`testvectors_v1` of github.com/C2SP/wycheproof), and `TestACVP` reads
+`$DEOX_ACVP` (`gen-val/json-files` of github.com/usnistgov/ACVP-Server),
+which CI fetches at the commits .github/workflows/ci.yml pins; set
+`DEOX_ACVP_LDT=all` for every one of ACVP's large data tests, 150 GiB
+of hashing, rather than the smallest of each hash. `go test -v` shows
+the skips. In CI a job installs the tools and fails on a skip that
+`scripts/test.sh` does not allow it, so that a missing tool cannot hide
+a test. On a desk `scripts/test.sh ci-job NAME` lists the skips and
+allows them; `TEST_STRICT=1` holds it to CI's list.
 
 ### Writing a test that stays fast, and does not flake
 

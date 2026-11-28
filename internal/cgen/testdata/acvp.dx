@@ -1,0 +1,416 @@
+// acvp: the hashes, the block cipher modes and Ed25519 of the standard
+// library behind standard input, for the test that runs NIST's ACVP
+// files over them. The MACs and key derivations are macs.dx's, and
+// AES-CTR and AES-GCM crypt.dx's.
+//
+// Each line of input is one operation, fields separated by spaces, in
+// hex with - for an empty one, and numbers in decimal:
+//
+//   hash HASH MSG                       the digest, at once and in pieces
+//   mct HASH SEED standard | alternate  the Monte Carlo test of SHA-1 and SHA-2
+//   mct HASH SEED sha3                  the Monte Carlo test of SHA-3
+//   ldt HASH CONTENT SIZE               the digest of CONTENT repeated to SIZE bytes
+//   shake128 | shake256 MSG SIZE        SIZE bytes of output
+//   shake128-mct | shake256-mct SEED MIN MAX   the Monte Carlo test, MIN and MAX in bytes
+//   ecb-encrypt | ecb-decrypt KEY DATA
+//   cbc-encrypt | cbc-decrypt KEY IV DATA      without padding
+//   ecb-mct-encrypt | ecb-mct-decrypt KEY DATA
+//   cbc-mct-encrypt | cbc-mct-decrypt KEY IV DATA
+//   ed25519-keygen SEED
+//   ed25519-sign SEED MSG CONTEXT pure | ctx | ph
+//   ed25519-verify PUBLIC MSG SIG CONTEXT pure | ctx | ph
+//
+//   HASH  sha224 sha256 sha384 sha512 sha512-224 sha512-256
+//         sha3-224 sha3-256 sha3-384 sha3-512
+//
+// Each line of output answers one: `ok` and the result in hex, the
+// hundred results of a Monte Carlo test joined by commas, or `err` and
+// the kind of error. The Monte Carlo tests are the loops of NIST's ACVP
+// specifications, a thousand calls each feeding the next, a hundred
+// times over.
+import "crypto/aes"
+import "crypto/ed25519"
+import "crypto/sha256"
+import "crypto/sha3"
+import "crypto/sha512"
+import "crypto/subtle"
+import "encoding/hex"
+import "hash"
+import "os"
+import "strings"
+
+fn field(s: string) -> Result[string, string] {
+    if s == "-" { return Ok("") }
+    return match hex.decode(s) {
+        Some(b) => Ok(b)
+        None    => Err("a field is not hex")
+    }
+}
+
+fn number(s: string) -> Result[size, string] {
+    let n = strings.parse_int(s) or return Err(f"{s} is not a number")
+    if n < 0 { return Err(f"{s} is negative") }
+    return Ok(n as size)
+}
+
+fn digest[H: hash.Hash + copyable](h: H, msg: string) -> string {
+    let mut x = h.copy()
+    x.update(msg)
+    return x.sum()
+}
+
+fn hash_answer[H: hash.Hash + copyable](h: H, msg: string) -> Result[string, string] {
+    let md = digest(h, msg)
+    let mut pieces = h.copy()
+    let mut at: size = 0
+    let mut step: size = 1
+    while at < msg.len() {
+        let end = if at + step > msg.len() { msg.len() } else { at + step }
+        pieces.update(msg[at..end])
+        at = end
+        step = step * 7 % 131 + 1
+    }
+    if pieces.sum() != md { return Err("hashing in pieces gave another digest") }
+    return Ok(f"ok {hex.encode(md)}")
+}
+
+// The Monte Carlo test of SHA-1 and SHA-2: each message the last three
+// digests, which the alternate version cuts or pads with zeros to the
+// length of the first seed.
+fn mct_sha2[H: hash.Hash + copyable](h: H, seed: own string, alternate: bool) -> string {
+    let n = seed.len()
+    let mut out = List[string]()
+    let mut s = seed
+    for _ in 0..100 {
+        let mut a = s.copy()
+        let mut b = s.copy()
+        let mut c = s.copy()
+        for _ in 0..1000 {
+            let mut m = strbuf()
+            m.push(a)
+            m.push(b)
+            m.push(c)
+            if alternate {
+                while m.len() < n { m.push_byte(0) }
+            }
+            let mut msg = m.into_string()
+            if alternate && msg.len() > n { msg = msg[..n].copy() }
+            let md = digest(h, msg)
+            a = b
+            b = c
+            c = md
+        }
+        out.push(hex.encode(c))
+        s = c
+    }
+    return strings.join(out, ",")
+}
+
+// The Monte Carlo test of SHA-3: each message the digest before it.
+fn mct_sha3[H: hash.Hash + copyable](h: H, seed: own string) -> string {
+    let mut out = List[string]()
+    let mut md = seed
+    for _ in 0..100 {
+        for _ in 0..1000 { md = digest(h, md) }
+        out.push(hex.encode(md))
+    }
+    return strings.join(out, ",")
+}
+
+// The large data test: CONTENT repeated to `total` bytes, fed a mebibyte
+// at a time.
+fn ldt[H: hash.Hash + copyable](h: H, content: string, total: size) -> Result[string, string] {
+    if content.len() == 0 || (1 << 20) % content.len() != 0 { return Err("the content does not divide a mebibyte") }
+    let chunk = strings.repeat(content, (1 << 20) / content.len())
+    let mut x = h.copy()
+    let mut left = total
+    while left >= chunk.len() {
+        x.update(chunk)
+        left -= chunk.len()
+    }
+    x.update(chunk[..left])
+    return Ok(f"ok {hex.encode(x.sum())}")
+}
+
+fn run_hash[H: hash.Hash + copyable](h: H, f: List[string]) -> Result[string, string] {
+    let op = f.get(0) or ""
+    if op == "hash" {
+        if f.len() != 3 { return Err("hash takes three fields") }
+        return hash_answer(h, field(f.get(2) or "")?)
+    }
+    if op == "mct" {
+        if f.len() != 4 { return Err("mct takes four fields") }
+        let seed = field(f.get(2) or "")?
+        let version = f.get(3) or ""
+        if version == "sha3" { return Ok(f"ok {mct_sha3(h, seed)}") }
+        return Ok(f"ok {mct_sha2(h, seed, version == "alternate")}")
+    }
+    if op == "ldt" {
+        if f.len() != 4 { return Err("ldt takes four fields") }
+        return ldt(h, field(f.get(2) or "")?, number(f.get(3) or "")?)
+    }
+    return Err(f"unknown operation {op}")
+}
+
+fn new_shake(op: string) -> sha3.Shake {
+    return if strings.starts_with(op, "shake128") { sha3.new_shake128() } else { sha3.new_shake256() }
+}
+
+fn shake_sum(op: string, msg: string, n: size) -> string {
+    let mut x = new_shake(op)
+    x.update(msg)
+    return x.sum_len(n)
+}
+
+// The Monte Carlo test of SHAKE: each message the first 16 bytes of the
+// output before it, padded with zeros, and each output's length taken
+// from the last two bytes of the one before, between MIN and MAX.
+fn mct_shake(op: string, seed: own string, min: size, max: size) -> string {
+    let range = max - min + 1
+    let mut n = max
+    let mut out = List[string]()
+    let mut md = seed
+    for _ in 0..100 {
+        for _ in 0..1000 {
+            let mut m = strbuf()
+            m.push(if md.len() > 16 { md[..16] } else { md })
+            while m.len() < 16 { m.push_byte(0) }
+            md = shake_sum(op, m.into_string(), n)
+            let last = (md[md.len() - 2] as size << 8) | md[md.len() - 1] as size
+            n = min + last % range
+        }
+        out.push(hex.encode(md))
+    }
+    return strings.join(out, ",")
+}
+
+fn aes_error(e: aes.Error) -> string {
+    return match e {
+        KeyLength(_)   => "key-length"
+        IvLength(_)    => "iv-length"
+        BlockLength(_) => "block-length"
+        Padding        => "padding"
+    }
+}
+
+// CBC without padding, which is what ACVP tests: cbc_encrypt's padding
+// is a block of its own and is cut off, and cbc_decrypt is given the
+// ciphertext of a padding block after the data.
+fn cbc_encrypt(c: aes.Cipher, iv: string, data: string) -> Result[string, aes.Error] {
+    if data.len() % aes.block_size != 0 { return Err(BlockLength(got: data.len())) }
+    let ct = c.cbc_encrypt(iv, data)?
+    return Ok(ct[..data.len()].copy())
+}
+
+fn cbc_decrypt(c: aes.Cipher, iv: string, data: string) -> Result[string, aes.Error] {
+    if data.len() % aes.block_size != 0 { return Err(BlockLength(got: data.len())) }
+    let last = if data.len() == 0 { iv } else { data[data.len() - aes.block_size..] }
+    let pad = strings.repeat("\x10", aes.block_size)
+    let extra = c.encrypt_block(subtle.xor(pad, last) or "")?
+    let mut ct = strbuf()
+    ct.push(data)
+    ct.push(extra)
+    return c.cbc_decrypt(iv, ct.into_string())
+}
+
+fn ecb(c: aes.Cipher, encrypting: bool, data: string) -> Result[string, aes.Error] {
+    if data.len() % aes.block_size != 0 { return Err(BlockLength(got: data.len())) }
+    let mut out = strbuf()
+    let mut at: size = 0
+    while at < data.len() {
+        let block = data[at..at + aes.block_size]
+        out.push(if encrypting { c.encrypt_block(block)? } else { c.decrypt_block(block)? })
+        at += aes.block_size
+    }
+    return Ok(out.into_string())
+}
+
+// The key of the next round of an AES Monte Carlo test: the key XORed
+// with as many of the last output bytes as it is long.
+fn next_key(key: string, before: string, last: string) -> string {
+    let mut tail = strbuf()
+    tail.push(before)
+    tail.push(last)
+    let t = tail.into_string()
+    return subtle.xor(key, t[t.len() - key.len()..]) or ""
+}
+
+// The Monte Carlo tests of AES-ECB and AES-CBC. For CBC, block j + 1's
+// input is the IV after block 0 and block j - 1's output after that,
+// and the chaining carries on through the thousand blocks as one
+// message would; the next round starts from the last two outputs.
+fn aes_mct(mode: string, encrypting: bool, key: own string, iv: own string, data: own string) -> Result[string, aes.Error] {
+    let mut out = List[string]()
+    let mut k = key
+    let mut v = iv
+    let mut input = data
+    for _ in 0..100 {
+        let c = aes.new(k)?
+        let mut before = ""
+        let mut last = ""
+        let mut chain = v.copy()
+        for j in 0..1000 {
+            let result = if mode == "ecb" {
+                ecb(c, encrypting, input)?
+            } else if encrypting {
+                cbc_encrypt(c, chain, input)?
+            } else {
+                cbc_decrypt(c, chain, input)?
+            }
+            let next = if mode == "ecb" { result.copy() } else if j == 0 { v.copy() } else { last.copy() }
+            chain = if encrypting { result.copy() } else { input }
+            before = last
+            last = result
+            input = next
+        }
+        out.push(hex.encode(last))
+        k = next_key(k, before, last)
+        v = last.copy()
+        input = if mode == "ecb" { last } else { before }
+    }
+    return Ok(strings.join(out, ","))
+}
+
+fn run_aes(f: List[string]) -> Result[string, string] {
+    let op = f.get(0) or ""
+    let encrypting = strings.ends_with(op, "encrypt")
+    let mode = if strings.starts_with(op, "ecb") { "ecb" } else { "cbc" }
+    let mct = strings.contains(op, "-mct-")
+    let want: size = if mode == "ecb" { 3 } else { 4 }
+    if f.len() != want { return Err(f"{op} takes {want} fields") }
+    let key = field(f.get(1) or "")?
+    let iv = if mode == "ecb" { "" } else { field(f.get(2) or "")? }
+    let data = field(f.get(want - 1) or "")?
+    let result = if mct {
+        match aes_mct(mode, encrypting, key, iv, data) {
+            Ok(list) => return Ok(f"ok {list}")
+            Err(e)   => return Ok(f"err {aes_error(e)}")
+        }
+    } else {
+        let c = match aes.new(key) {
+            Ok(c)  => c
+            Err(e) => return Ok(f"err {aes_error(e)}")
+        }
+        if mode == "ecb" { ecb(c, encrypting, data) } else if encrypting { cbc_encrypt(c, iv, data) } else { cbc_decrypt(c, iv, data) }
+    }
+    return match result {
+        Ok(out) => Ok(f"ok {hex.encode(out)}")
+        Err(e)  => Ok(f"err {aes_error(e)}")
+    }
+}
+
+fn ed_error(e: ed25519.Error) -> string {
+    return f"err {e.message()}"
+}
+
+fn run_ed25519(f: List[string]) -> Result[string, string] {
+    let op = f.get(0) or ""
+    if op == "ed25519-keygen" {
+        if f.len() != 2 { return Err("ed25519-keygen takes two fields") }
+        let private = match ed25519.private_key(field(f.get(1) or "")?) {
+            Ok(p)  => p
+            Err(e) => return Ok(ed_error(e))
+        }
+        return match ed25519.public_key(private) {
+            Ok(public) => Ok(f"ok {hex.encode(public)}")
+            Err(e)     => Ok(ed_error(e))
+        }
+    }
+    if op == "ed25519-sign" {
+        if f.len() != 5 { return Err("ed25519-sign takes five fields") }
+        let private = match ed25519.private_key(field(f.get(1) or "")?) {
+            Ok(p)  => p
+            Err(e) => return Ok(ed_error(e))
+        }
+        let msg = field(f.get(2) or "")?
+        let context = field(f.get(3) or "")?
+        let kind = f.get(4) or ""
+        let sig = if kind == "ph" {
+            ed25519.sign_ph(private, msg, context)
+        } else if kind == "ctx" {
+            ed25519.sign_ctx(private, msg, context)
+        } else {
+            ed25519.sign(private, msg)
+        }
+        return match sig {
+            Ok(s)  => Ok(f"ok {hex.encode(s)}")
+            Err(e) => Ok(ed_error(e))
+        }
+    }
+    if op == "ed25519-verify" {
+        if f.len() != 6 { return Err("ed25519-verify takes six fields") }
+        let public = field(f.get(1) or "")?
+        let msg = field(f.get(2) or "")?
+        let sig = field(f.get(3) or "")?
+        let context = field(f.get(4) or "")?
+        let kind = f.get(5) or ""
+        let good = if kind == "ph" {
+            ed25519.verify_ph(public, msg, sig, context)
+        } else if kind == "ctx" {
+            ed25519.verify_ctx(public, msg, sig, context)
+        } else {
+            ed25519.verify(public, msg, sig)
+        }
+        return Ok(if good { "ok true" } else { "ok false" })
+    }
+    return Err(f"unknown operation {op}")
+}
+
+fn run(line: string) -> Result[string, string] {
+    let f = strings.split(line, " ")
+    let op = f.get(0) or ""
+    if op == "shake128" || op == "shake256" {
+        if f.len() != 3 { return Err(f"{op} takes three fields") }
+        return Ok(f"ok {hex.encode(shake_sum(op, field(f.get(1) or "")?, number(f.get(2) or "")?))}")
+    }
+    if op == "shake128-mct" || op == "shake256-mct" {
+        if f.len() != 4 { return Err(f"{op} takes four fields") }
+        let seed = field(f.get(1) or "")?
+        return Ok(f"ok {mct_shake(op, seed, number(f.get(2) or "")?, number(f.get(3) or "")?)}")
+    }
+    if strings.starts_with(op, "ecb-") || strings.starts_with(op, "cbc-") { return run_aes(f) }
+    if strings.starts_with(op, "ed25519-") { return run_ed25519(f) }
+    let name = f.get(1) or ""
+    if name == "sha224" { return run_hash(sha256.hash224, f) }
+    if name == "sha256" { return run_hash(sha256.hash, f) }
+    if name == "sha384" { return run_hash(sha512.hash384, f) }
+    if name == "sha512" { return run_hash(sha512.hash, f) }
+    if name == "sha512-224" { return run_hash(sha512.hash512_224, f) }
+    if name == "sha512-256" { return run_hash(sha512.hash512_256, f) }
+    if name == "sha3-224" { return run_hash(sha3.hash224, f) }
+    if name == "sha3-256" { return run_hash(sha3.hash, f) }
+    if name == "sha3-384" { return run_hash(sha3.hash384, f) }
+    if name == "sha3-512" { return run_hash(sha3.hash512, f) }
+    return Err(f"unknown hash {name}")
+}
+
+fn main() {
+    let input = match os.stdin().read_all() {
+        Ok(text) => text
+        Err(e)   => {
+            eprint(f"acvp: {e.message()}")
+            os.exit(1)
+        }
+    }
+    let mut out = strbuf()
+    for line in strings.split(input, "\n") {
+        if line == "" { continue }
+        match run(line) {
+            Ok(a)    => {
+                out.push(a)
+                out.push("\n")
+            }
+            Err(why) => {
+                eprint(f"acvp: {why}")
+                os.exit(1)
+            }
+        }
+    }
+    match os.stdout().write(out.into_string()) {
+        Ok(_)  => { }
+        Err(e) => {
+            eprint(f"acvp: {e.message()}")
+            os.exit(1)
+        }
+    }
+}

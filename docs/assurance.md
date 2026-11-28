@@ -1,8 +1,7 @@
 # Cryptographic assurance: a design sketch
 
-Status: a sketch, not a decision. Step 1 of "How it would be built"
-is done; the rest is not built. It is
-written to find out what the standard library's cryptography can show
+Status: a sketch, not a decision. Steps 1 and 2 of "How it would be
+built" are done; the rest is not built. It is written to find out what the standard library's cryptography can show
 an auditor before one is hired: which published vectors run over
 which primitive, what is measured of time and what is checked of the
 machine code, what is fuzzed and against what, and what the code
@@ -333,6 +332,38 @@ Each step is one pull request, with its tests:
    CONTRIBUTING.md's list of what tests skip without. Test: every
    group of the files named above, MCT and LDT included; a count of
    cases per file logged, as `TestWycheproofPublicKey` logs its.
+
+   *Done.* internal/cgen/acvp_test.go. `TestACVP` reads the
+   `internalProjection.json` of 48 directories of ACVP-Server, pinned
+   at 975de31e and fetched sparsely in CI: SHA-2 (six), SHA-3 (four),
+   SHAKE (four), HMAC over each of eleven hashes in both revisions,
+   KMAC, AES-ECB, CBC, CTR and GCM, the two KDA HKDF files, PBKDF and
+   the three EdDSA files. ACVP has no file for SHA-1 itself, only for
+   HMAC over it. Of 35,043 cases, 24,181 run, every one with the
+   file's answer; each file logs its count and why the rest are not
+   run: a length in bits that is not a whole number of bytes (10,720,
+   most of SHA-3's, SHAKE's and KMAC's, which std's byte API cannot
+   express), Ed448 (97), a GCM tag of 4 bytes for `aesgcm.open`
+   (15), and the large data tests past the smallest of each hash
+   (30). Those take 3 to 6 seconds of CPU a GiB here, and a file's four
+   are 15 GiB, 150 GiB for all; the 1 GiB one, past what a 32-bit
+   count of bits holds, runs, and `DEOX_ACVP_LDT=all` runs the others,
+   which passed for SHA-256 and SHA3-256 before the pull request. The
+   Monte Carlo tests run in testdata/acvp.dx, the new driver, a
+   thousand calls each feeding the next, a hundred times: SHA-2's
+   standard and alternate forms, SHA-3's, SHAKE's with its varying
+   output length, and AES-ECB's and CBC's, where CBC is chained block by
+   block through `cbc_encrypt` and `cbc_decrypt` with the padding cut
+   off and given back. The validation cases (KDA's, KMAC's) must match
+   exactly when the file says the answer is right; the forged GCM tags
+   and Ed25519 signatures must be refused. The HMAC, HKDF, PBKDF2 and
+   KMAC cases go through testdata/macs.dx, which gained KMAC's
+   customisation and KMACXOF, and `hkdf-multi`, one extract and an
+   expand for each of KDA's multi-expansion cases; the test builds
+   KDA's fixed info (`uPartyInfo||vPartyInfo||l`, the one pattern the
+   files use) and fails on one it does not know, as on a test type it
+   does not know. AES-CTR and GCM go through testdata/crypt.dx. Nothing
+   in std changed.
 3. **Fuzz functions that need no reference.** The parsers and the
    properties of piece 4, with their corpora. Test: the corpora run
    with the tests; each function fuzzed for a minute on a desk before
