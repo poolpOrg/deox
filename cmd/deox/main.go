@@ -122,6 +122,9 @@ func generate(name string, src []byte) (string, []string) {
 var (
 	tgt     = target.Host()
 	sysroot string
+	// inPlace is set by deox run: build returns the cached executable
+	// to run instead of writing a copy of it.
+	inPlace bool
 )
 
 // backend is the code generator: "c" (one C unit per package) or
@@ -184,14 +187,19 @@ func buildMode(cmd, flag string) (string, error) {
 // build compiles the C units at target.FastLevel, with tcc when there
 // is one that can (fastCompiler); the LLVM backend's are compiled as
 // they always are.
-func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFlags) {
+//
+// With inPlace set, as `deox run` sets it, out is only where the link
+// writes: build returns the file to run, which is the cached executable
+// itself, so that a program that did not change is the same file from
+// one run to the next. Otherwise build writes out and returns it.
+func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFlags) string {
 	if tgt.IsWasm() {
 		if cov != nil || profile {
 			fmt.Fprintf(os.Stderr, "deox build -target %s: -cover and -profile need the hosted runtime\n", tgt)
 			os.Exit(2)
 		}
 		buildWasm(name, out, src, debug)
-		return
+		return out
 	}
 	if tgt.IsFreestanding() {
 		if cov != nil || profile {
@@ -199,7 +207,7 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 			os.Exit(2)
 		}
 		buildFreestanding(name, out, src, debug)
-		return
+		return out
 	}
 	if backend == "llvm" && tgt.Resolve().OS == "windows" {
 		fmt.Fprintln(os.Stderr, "the LLVM backend does not build for Windows: its IR passes arguments as the System V convention does; build with the C backend (drop -backend=llvm)")
@@ -586,11 +594,17 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 		libFlags = target.HostLibraryFlags(libs)
 	}
 	// The executable itself is cached by its objects and libraries.
-	cached := filepath.Join(cache, "bin", objectKey(tc.target, cc, append(append([]string{}, cflags...), tc.link...), strings.Join(objects, " "), strings.Join(append(append([]string{}, libFlags...), libs...), " ")))
+	// Named as the system runs a program by, since deox run runs it
+	// where it lies: .exe on Windows.
+	cached := filepath.Join(cache, "bin", objectKey(tc.target, cc, append(append([]string{}, cflags...), tc.link...), strings.Join(objects, " "), strings.Join(append(append([]string{}, libFlags...), libs...), " "))+tc.target.ExeSuffix())
 	os.MkdirAll(filepath.Join(cache, "bin"), 0o755)
-	if data, err := os.ReadFile(cached); err == nil && os.WriteFile(out, data, 0o755) == nil {
+	if inPlace {
+		if _, err := os.Stat(cached); err == nil {
+			return cached
+		}
+	} else if data, err := os.ReadFile(cached); err == nil && os.WriteFile(out, data, 0o755) == nil {
 		debugBundle(tc, out, cache, debug)
-		return
+		return out
 	}
 	// On macOS the link has a place and a form of its own (machlink.go).
 	lk := newMachLink(tc, out, cache, debug && trimPath)
@@ -623,12 +637,22 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 		os.Exit(1)
 	}
 	debugBundle(tc, out, cache, debug)
+	if inPlace {
+		// out is in the cache's directory, so this is a rename. It
+		// fails on Windows while another run executes the cached file,
+		// and that run's file stays: this one runs its own.
+		if os.Rename(out, cached) == nil {
+			return cached
+		}
+		return out
+	}
 	if data, err := os.ReadFile(out); err == nil {
 		tmp := fmt.Sprintf("%s.%d", cached, os.Getpid())
 		if os.WriteFile(tmp, data, 0o755) == nil {
 			os.Rename(tmp, cached)
 		}
 	}
+	return out
 }
 
 // debugBundle gives a debug build on macOS its .dSYM bundle. The linker
