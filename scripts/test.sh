@@ -34,7 +34,7 @@ if [ -z "$strict" ]; then
 	if [ -n "${CI:-}" ]; then strict=1; else strict=0; fi
 fi
 
-jobs="lint fast driver windows-cross cgen-c cgen-llvm"
+jobs="lint fast driver windows-cross cgen-c cgen-llvm sdl"
 other_jobs="prose native sanitizer"
 
 # The tests that need the mingw-w64 cross compiler run in the
@@ -61,14 +61,15 @@ skips_driver='^TestGDBCore: (the kernel does not write a core file|the panic lef
 # windows/arm64 is refused by the driver, which has no context switch
 # for it. There is no Windows build of OpenSSL or SQLite on the runner,
 # so the examples and the std packages that bind them are compiled for
-# Windows and not linked.
-skips_cross='^TestCrossObjects/windows_arm64: clang has no usable C library headers|^TestWindowsExamples/[A-Za-z0-9_/]+: links .* no Windows build of|^TestWindowsStdTests/[A-Za-z0-9_/]+: compiled; not linked: '
+# Windows and not linked. examples/grid imports SDL3's headers, which
+# no Windows toolchain there has.
+skips_cross='^TestCrossObjects/windows_arm64: clang has no usable C library headers|^TestWindowsExamples/grid: imports a C header there is none of here|^TestWindowsExamples/[A-Za-z0-9_/]+: links .* no Windows build of|^TestWindowsStdTests/[A-Za-z0-9_/]+: compiled; not linked: '
 # SDL3 is not packaged for the runner's Ubuntu; docs/games.md's step 4
 # builds it in a job of its own, which allows no skip. Ubuntu 24.04's
 # OpenSSL is 3.0, and ML-KEM came with 3.5: the test that compares
 # std/crypto/mlkem with the openssl command runs on macOS, whose OpenSSL
 # is Homebrew's.
-skips_cgen='^TestSDLMainThread: no SDL3|^TestMLKEMOpenSSL: this openssl has no ML-KEM'
+skips_cgen='^(TestSDLMainThread|TestGrid): no SDL3|^TestMLKEMOpenSSL: this openssl has no ML-KEM'
 
 usage() {
 	sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//' >&2
@@ -151,19 +152,32 @@ check_paths() {
 
 # What a push of prose or editor support alone is checked by
 # (prose.yml): the guards over the tree, the pages of docs/ against the
-# programs they show, the grammar, the formatter over every file, and
-# the website against the tree it is built from.
+# programs they show, the grammar, and the formatter over every file.
+# The website is not checked here for now: site.yml builds it from main
+# and publishes it, and `scripts/test.sh check-htdocs` runs the check
+# by hand.
 job_prose() {
 	job_lint
 	run_tests prose "$skips_fast" . ./editors ./internal/tutorial ./internal/doc ./internal/format
-	check_htdocs
 }
 
 # The website builds from the tree: htdocs/build.py must run without an
 # error, and must touch none of the hand-written pages it is given. What
 # it writes is ignored by git and published from main by site.yml.
 check_htdocs() {
-	local driver
+	local driver tracked
+	# Only the hand-written pages are committed: a generated one that a
+	# merge kept tracked would be rewritten by every build.
+	# An if, not `&&`: under set -e the loop must not end on the status
+	# of a file that is not ignored.
+	tracked=$(git ls-files -- htdocs | while read -r f; do
+		if git check-ignore -q --no-index -- "$f"; then echo "$f"; fi
+	done)
+	if [ -n "$tracked" ]; then
+		echo "htdocs/: generated pages are committed; remove them with git rm --cached:" >&2
+		echo "$tracked" >&2
+		return 1
+	fi
 	driver=$(build_driver)
 	DEOX=$driver python3 -I htdocs/build.py > /dev/null
 	if [ -n "$(git status --porcelain -- htdocs)" ]; then
@@ -251,6 +265,13 @@ job_cgen_llvm() {
 	scripts/backends.sh "$driver"
 }
 
+# SDL3, built by scripts/ci-sdl3.sh where the system has none: the
+# main thread under it and docs/games.md's game played headless, the
+# tests the other cgen jobs skip without SDL3. None may skip here.
+job_sdl() {
+	run_tests sdl '' ./internal/cgen -timeout 20m -run '^(TestSDLMainThread|TestGrid)$'
+}
+
 # The standard library's tests under the address and undefined
 # behaviour sanitizers.
 job_sanitizer() {
@@ -292,6 +313,7 @@ run_job() {
 	windows-cross) job_windows_cross ;;
 	cgen-c) job_cgen_c ;;
 	cgen-llvm) job_cgen_llvm ;;
+	sdl) job_sdl ;;
 	sanitizer) job_sanitizer ;;
 	native) job_native ;;
 	*)
@@ -337,6 +359,9 @@ full)
 ci-job)
 	[ "$#" -eq 2 ] || usage
 	run_job "$2"
+	;;
+check-htdocs)
+	check_htdocs
 	;;
 list)
 	for j in $jobs $other_jobs; do echo "$j"; done

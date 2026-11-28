@@ -149,3 +149,51 @@ fn g() { /* inline */ }
     (parameters)
     (block
       (comment))))
+
+====================
+cmd literals
+====================
+
+let a = cmd"tar -czf {out} {..files} 2>&1 | tee {log}"
+let b = cmd"awk '{print $1}' {file} --n={n:03} \"q\" {{x}}"
+let cmd = 1
+
+---
+
+(source_file
+  (let_declaration
+    pattern: (binding_pattern)
+    value: (cmd_literal
+      (string_content)
+      (interpolation
+        expression: (identifier))
+      (string_content)
+      (interpolation
+        (spread)
+        expression: (identifier))
+      (string_content)
+      (interpolation
+        expression: (identifier))))
+  (let_declaration
+    pattern: (binding_pattern)
+    value: (cmd_literal
+      (string_content)
+      (string_content)
+      (string_content)
+      (interpolation
+        expression: (identifier))
+      (string_content)
+      (interpolation
+        expression: (identifier)
+        (format_spec))
+      (string_content)
+      (escape_sequence)
+      (string_content)
+      (escape_sequence)
+      (string_content)
+      (escape_sequence)
+      (string_content)
+      (escape_sequence)))
+  (let_declaration
+    pattern: (binding_pattern)
+    value: (integer_literal)))

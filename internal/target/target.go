@@ -15,7 +15,7 @@ import (
 // optional C library. An empty OS or Arch stands for the host's.
 type Target struct {
 	OS   string // darwin, linux, openbsd, freebsd, netbsd, windows, wasi, or none
-	Arch string // amd64, arm64, riscv64 (with linux alone), or wasm32 (with wasi alone)
+	Arch string // amd64, arm64, riscv64 (with linux, the BSDs and none), or wasm32 (with wasi alone)
 	// Libc is "" for the system's usual C library (glibc on Linux) or
 	// "musl". It chooses the C toolchain's triple and separates the
 	// object cache; file selection and @build do not see it, because no
@@ -29,10 +29,11 @@ var knownArch = map[string]bool{"amd64": true, "arm64": true, "riscv64": true, "
 
 // Pairs says whether an OS and an architecture make a target: WASI is
 // WebAssembly's, and WebAssembly has no other system here; riscv64 is
-// Linux's alone so far (docs/targets.md).
+// Linux's, the BSDs' and freestanding's, not macOS's or Windows', which
+// have no port to it (docs/targets.md).
 func Pairs(os, arch string) bool {
 	if arch == "riscv64" {
-		return os == "linux"
+		return os == "linux" || os == "freebsd" || os == "openbsd" || os == "netbsd" || os == "none"
 	}
 	return (os == "wasi") == (arch == "wasm32")
 }
@@ -141,7 +142,7 @@ func Parse(s string) (Target, error) {
 	}
 	if !Pairs(osName, arch) {
 		if arch == "riscv64" {
-			return Target{}, fmt.Errorf("target %q: riscv64 is built for linux only (linux/riscv64)", s)
+			return Target{}, fmt.Errorf("target %q: riscv64 is built for linux, freebsd, openbsd, netbsd and none only (as in linux/riscv64)", s)
 		}
 		return Target{}, fmt.Errorf("target %q: %s does not run on %s (WebAssembly is wasi/wasm32)", s, osName, arch)
 	}

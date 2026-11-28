@@ -1084,3 +1084,42 @@ func firstLines(s string, n int) string {
 	}
 	return strings.Join(lines, "\n")
 }
+
+// TestDefinitionOfPatternParam goes from a use of E, in an arm
+// List[E: Show] => of a match type, to the E the arm names, not to the
+// start of the arm.
+func TestDefinitionOfPatternParam(t *testing.T) {
+	src := `interface Show { fn show() -> string }
+struct Tag { name: string }
+fn (t: Tag) show() -> string { return t.name.copy() }
+fn count[T: fields[List[E: Show]]](v: T) -> int {
+    let mut n = 0
+    for f in fields[T] {
+        n += match type f.type {
+            List[E: Show] => {
+                let xs = List[E]()
+                xs.len() as int
+            }
+        }
+    }
+    return n
+}
+struct Good { tags: List[Tag] }
+fn main() { discard count(Good{ tags: List[Tag]() }) }
+`
+	path := filepath.Join(write(t, map[string]string{"main.dx": src}), "main.dx")
+	c := start(t, stdRoot(t))
+	c.initialize()
+	c.open(path, src)
+	if ds := c.diagnostics(path); len(ds) != 0 {
+		t.Fatalf("the test program does not check: %+v", ds)
+	}
+	var loc *Location
+	c.must("textDocument/definition", where(path, at(t, src, "E]()", 0, 0)), &loc)
+	start := at(t, src, "E: Show] =>", 0, 0)
+	want := Location{URI: uriOf(path), Range: Range{Start: start, End: Position{Line: start.Line, Character: start.Character + 1}}}
+	if loc == nil || *loc != want {
+		t.Errorf("definition of E: %+v, want %+v", loc, want)
+	}
+	c.finish()
+}

@@ -1,0 +1,31 @@
+fn show(l: List[int]) -> string {
+    let mut b = strbuf()
+    for x in l { b.push(f"{x} ") }
+    return b.into_string()
+}
+
+@test fn inserts() {
+    let mut t = Tree.new()
+    assert(t.len() == 0 && t.height() == 0 && t.min().is_none(), "empty")
+    for k in [5, 3, 8, 1, 4, 7, 9] { assert(t.insert(k), f"{k} is new") }
+    assert(!t.insert(4), "4 again")
+    assert(t.len() == 7, f"{t.len()}")
+    assert(t.height() == 3, f"height {t.height()}")
+    assert(show(t.in_order()) == "1 3 4 5 7 8 9 ", show(t.in_order()))
+    assert((t.min() or 0) == 1, "min")
+    assert(t.contains(7) && !t.contains(6), "contains")
+}
+
+@test fn degenerate() {
+    let mut t = Tree.new()
+    for k in 0..200 { discard t.insert(k) }
+    assert(t.height() == 200, f"a chain: {t.height()}")
+    assert(t.len() == 200, "len")
+    assert(t.contains(199) && !t.contains(200), "contains")
+}
+
+@test fn single() {
+    let mut t = Tree.new()
+    discard t.insert(-3)
+    assert(t.height() == 1 && (t.min() or 0) == -3, "one node")
+}

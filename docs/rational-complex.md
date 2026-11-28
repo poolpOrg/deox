@@ -1,6 +1,6 @@
 # Rational and complex numbers: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 and 2 of "How it
+Status: a sketch, being built step by step. Steps 1 to 3 of "How it
 would be built" are done, the rest is not; each *Done* paragraph says
 what was built and how it is tested. It is written to find out what a mathematician
 needs from deoxlang's numbers beyond the built-in ones and the two
@@ -288,6 +288,34 @@ Each step stands alone, with its own test:
    zero and the infinities and NaNs of Annex G; the test compares each
    within 2 ulps for `f64`, and to the correctly rounded `f32` within
    one, and exactly where Annex G gives an exact value.
+
+   *Done.* `float` is a marker beside `numeric` (SPEC §11.1): f16,
+   bf16, f32, f64 and the types declared over them, without a unit.
+   It implies `numeric`, and an integer is refused with the conversion
+   to write; internal/checker/float_test.go tests both. `/` is `div` by
+   the textbook formula. The checker has no float-only branch in a
+   generic body (`match type` takes a field handle only), so over the
+   floats `/` overflows once a part of `b` is beyond about 1e154, as
+   its comment says, and a zero divisor gives NaN parts. std/math
+   gained `log1p`, `expm1`, `asinh`, `acosh`, `atanh` and `copysign`,
+   which the algorithms need. The functions are CPython's
+   cmathmodule.c ported over f64, with its Annex G tables. A generic
+   one widens to f64 and rounds the result once to `T`. The port has
+   two differences. The sum near the unit circle in `log` is an
+   explicit `fma`, as the C compilers CPython is built with contract
+   it. The imaginary part of `exp`, `cosh` and `sinh` of a real number
+   past overflow is a signed zero, Annex G's value, where CPython
+   raises OverflowError. `pow` is the general formula of Python's
+   `z ** w`; a zero base with an exponent whose real part is not
+   positive, or which has an imaginary part, gives NaN parts where
+   Python raises. Tested by std/math/complex/cmath_test.dx against
+   std/math/complex/testdata/cmath.txt, which scripts/cmath_vectors.py
+   writes: 3267 cases, the inputs of CPython's cmath_testcases.txt and
+   a grid, with Python's outputs, and the file's Annex G value where
+   Python raises. Each is within 2 ulps in f64, and exact at a zero,
+   an infinity or a NaN. The 1718 cases exact in f32 are within one
+   ulp of Python's value rounded to f32. Division and `pow` are within
+   4ε of the result's size. f16 and bf16 have spot checks.
 4. **Literals.** With docs/literals.md's steps 3 to 5: `let x: Rational
    = 1/3`, `r * 2`, `r == 0`, and `Complex.from_literal` taking a real
    constant. Test: the literals of std/math/rational's doc examples, and

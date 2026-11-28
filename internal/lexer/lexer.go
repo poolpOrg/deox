@@ -107,7 +107,7 @@ func (l *Lexer) emit(kind token.Kind, lit string, pos token.Pos) token.Token {
 func (l *Lexer) needsNewline() bool {
 	switch l.last {
 	case token.IDENT, token.INT, token.FLOAT, token.STRING, token.RAWSTRING,
-		token.FSTRING, token.RUNE, token.RETURN, token.BREAK, token.CONTINUE,
+		token.FSTRING, token.CMDSTRING, token.RUNE, token.RETURN, token.BREAK, token.CONTINUE,
 		token.NIL, token.TRUE, token.FALSE, token.RPAREN, token.RBRACK,
 		token.RBRACE, token.QUESTION:
 		return true
@@ -187,6 +187,12 @@ func (l *Lexer) Next() token.Token {
 				return l.scanFString(pos)
 			}
 			return l.scanRawString(pos)
+		}
+		// A command literal, cmd"...": the prefix only directly
+		// before the quote, so cmd stays a name elsewhere.
+		if c == 'c' && l.peekByte(1) == 'm' && l.peekByte(2) == 'd' && l.peekByte(3) == '"' && (l.off == 0 || !isIdentByte(l.src[l.off-1])) {
+			l.advance(3)
+			return l.scanCmdString(pos)
 		}
 
 		switch {
@@ -387,20 +393,49 @@ func (l *Lexer) scanRawString(pos token.Pos) token.Token {
 // contain string literals; the literal text between the quotes is kept
 // verbatim for the parser to split (SYNTAX.md §19).
 func (l *Lexer) scanFString(pos token.Pos) token.Token {
+	return l.scanInterpolated(pos, token.FSTRING)
+}
+
+// scanCmdString scans a command literal (docs/commands.md). It is an
+// f-string's body, except that outside the braces a single-quoted
+// part is text, braces included, in which \" is the quote and any other
+// backslash is itself; and that \' is an apostrophe.
+func (l *Lexer) scanCmdString(pos token.Pos) token.Token {
+	return l.scanInterpolated(pos, token.CMDSTRING)
+}
+
+func (l *Lexer) scanInterpolated(pos token.Pos, kind token.Kind) token.Token {
 	l.advance(1) // opening quote
 	start := l.off
 	depth := 0
+	quoted := false
 	for {
 		if l.off >= len(l.src) || (depth == 0 && l.src[l.off] == '\n') {
-			l.errorf(pos, "unterminated f-string literal")
-			return l.emit(token.FSTRING, string(l.src[start:l.off]), pos)
+			if kind == token.CMDSTRING {
+				l.errorf(pos, "unterminated cmd literal")
+			} else {
+				l.errorf(pos, "unterminated f-string literal")
+			}
+			return l.emit(kind, string(l.src[start:l.off]), pos)
 		}
 		c := l.src[l.off]
 		switch {
+		case quoted && c == '\\' && l.peekByte(1) == '"':
+			l.advance(2)
+		case quoted && c == '\'':
+			quoted = false
+			l.advance(1)
+		case quoted && c != '"':
+			l.advance(1)
+		case kind == token.CMDSTRING && depth == 0 && c == '\'':
+			quoted = true
+			l.advance(1)
+		case kind == token.CMDSTRING && depth == 0 && c == '\\' && l.peekByte(1) == '\'':
+			l.advance(2)
 		case depth == 0 && c == '"':
 			lit := string(l.src[start:l.off])
 			l.advance(1)
-			return l.emit(token.FSTRING, lit, pos)
+			return l.emit(kind, lit, pos)
 		case depth == 0 && c == '\\':
 			l.scanEscape(pos, '"')
 		case c == '{':
@@ -416,7 +451,11 @@ func (l *Lexer) scanFString(pos token.Pos) token.Token {
 					l.advance(2)
 					continue
 				}
-				l.errorf(pos, "unmatched '}' in f-string; write '}}' for a literal brace")
+				what := "f-string"
+				if kind == token.CMDSTRING {
+					what = "cmd literal"
+				}
+				l.errorf(pos, "unmatched '}' in %s; write '}}' for a literal brace", what)
 				l.advance(1)
 				continue
 			}

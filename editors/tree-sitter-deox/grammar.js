@@ -94,17 +94,40 @@ module.exports = grammar({
     // A line break after an if block ends the statement, or precedes
     // the else that begins the next line.
     [$.if_expression],
+    // At a script's top level `fn (` opens a method, or a closure that
+    // is a statement of its own.
+    [$.parameter, $.closure_parameter],
   ],
 
   rules: {
+    // A script, whose first line is #!, has statements at the top level
+    // too (SPEC §11.15); the compiler refuses them in any other file.
     source_file: $ => seq(
       optional($.shebang),
       repeat(choice(
         $.attribute,
-        seq($._declaration, $._terminator),
+        seq(choice($._declaration, $._top_statement), $._terminator),
         $._terminator,
       )),
-      optional($._declaration),
+      optional(choice($._declaration, $._top_statement)),
+    ),
+
+    // The statements but the let, a declaration there, and fill.
+    _top_statement: $ => choice(
+      $.expression_statement,
+      $.assignment_statement,
+      $.send_statement,
+      $.for_statement,
+      $.while_statement,
+      $.loop_statement,
+      $.labeled_statement,
+      $.defer_statement,
+      $.discard_statement,
+      $.spawn_statement,
+      $.unsafe_block,
+      $.asm_statement,
+      $.select_statement,
+      $.with_statement,
     ),
 
     _terminator: _ => choice('\n', ';'),
@@ -586,6 +609,7 @@ module.exports = grammar({
       $.string_literal,
       $.raw_string_literal,
       $.fstring_literal,
+      $.cmd_literal,
       $.rune_literal,
       $.boolean_literal,
       $.nil_literal,
@@ -731,13 +755,15 @@ module.exports = grammar({
     match_guard: $ => seq('if', $._expression),
 
     // match type f.type { int | f64 => ..., Encode => ..., _ => ... }:
-    // the arm of a fields loop's round, chosen when the program is built.
+    // the arm of a fields loop's round, chosen when the program is built;
+    // match type T { f32 => ..., _ => ... }, the arm of an instance.
     match_type_expression: $ => seq(
       'match',
       'type',
-      field('handle', $.identifier),
-      '.',
-      'type',
+      choice(
+        seq(field('handle', $.identifier), '.', 'type'),
+        field('param', alias($.identifier, $.type_identifier)),
+      ),
       field('body', alias($.type_match_block, $.match_block)),
     ),
 
@@ -1000,6 +1026,29 @@ module.exports = grammar({
     ),
 
     format_spec: _ => token.immediate(/[^{}"\n]+/),
+
+    // cmd"tar -czf {out} {..files}": a command literal (SYNTAX.md
+    // §19b). A single-quoted part is text, braces included.
+    cmd_literal: $ => seq(
+      'cmd"',
+      repeat(choice(
+        alias(token.immediate(prec(1, /[^"\\{}'\n]+/)), $.string_content),
+        alias(token.immediate(/'([^'"\n]|\\")*'/), $.string_content),
+        $.escape_sequence,
+        alias(token.immediate(choice('{{', '}}')), $.escape_sequence),
+        alias($.cmd_interpolation, $.interpolation),
+      )),
+      token.immediate('"'),
+    ),
+
+    // {x}, one argument, or {..xs}, as many as xs has elements.
+    cmd_interpolation: $ => seq(
+      token.immediate('{'),
+      optional(alias(token.immediate(prec(1, '..')), $.spread)),
+      field('expression', $._expression),
+      optional(seq(':', optional($.format_spec))),
+      '}',
+    ),
 
     // `//` to the end of the line, and `/* */`. A doc comment is a line
     // comment of exactly three slashes; the queries tell them apart.

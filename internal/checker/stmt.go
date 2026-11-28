@@ -169,6 +169,11 @@ func (c *Checker) blockIn(b *ast.Block, scope *types.Scope) {
 
 func (c *Checker) stmts(ss []ast.Stmt) {
 	for i, s := range ss {
+		if c.fn.terminated && s == ast.Stmt(c.scriptReturn) {
+			// A script that ends in a statement that never falls
+			// through needs no return of its own.
+			break
+		}
 		if c.fn.terminated {
 			c.errorf(s.Pos(), "unreachable code; the statement above never falls through")
 			c.fn.terminated = false
@@ -1039,6 +1044,11 @@ func (c *Checker) forStmt(s *ast.ForStmt) {
 	c.openXl(s)
 	iter := c.valueExpr(s.Iter, nil, "for")
 	c.closeXl()
+	if text, ok := c.cmdSpreads[s.Iter]; ok && iter.mode != invalid && !c.isCollection(iter.typ) {
+		// {..xs} in a command literal, lowered to this loop.
+		c.errorf(s.Iter.Pos(), "{..%s} spreads a list, an array or a slice into arguments, and %s is a %s; write {%s} for one argument", text, text, iter.typ, text)
+		iter = c.invalidOp(s.Iter.Pos())
+	}
 	loop := c.enterLoop(s.Label)
 	c.pushScope()
 	if iter.mode != invalid {

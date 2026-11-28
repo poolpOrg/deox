@@ -1,0 +1,54 @@
+pub enum Kind { Number, Ident, Op, LParen, RParen }
+
+pub struct Token {
+    pub kind: Kind
+    pub text: string
+    pub at: size
+}
+
+struct Unexpected {
+    c: u8
+    at: size
+}
+
+fn (u: Unexpected) message() -> string {
+    let mut b = strbuf()
+    b.push_byte(u.c)
+    return f"unexpected '{b.into_string()}' at {u.at}"
+}
+
+fn is_digit(c: u8) -> bool { return c >= '0' && c <= '9' }
+fn is_alpha(c: u8) -> bool { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' }
+
+pub fn tokenize(src: string) -> Result[List[Token], Error] {
+    let mut out = List[Token]()
+    let mut i: size = 0
+    while i < src.len() {
+        let c = src[i]
+        let start = i
+        if c == ' ' || c == '\t' || c == '\n' || c == '\r' {
+            i += 1
+            continue
+        }
+        let mut kind = Kind.Op
+        if is_digit(c) {
+            while i < src.len() && is_digit(src[i]) { i += 1 }
+            kind = Number
+        } else if is_alpha(c) {
+            while i < src.len() && (is_alpha(src[i]) || is_digit(src[i])) { i += 1 }
+            kind = Ident
+        } else if c == '(' {
+            i += 1
+            kind = LParen
+        } else if c == ')' {
+            i += 1
+            kind = RParen
+        } else if c == '+' || c == '-' || c == '*' || c == '/' || c == '%' {
+            i += 1
+        } else {
+            return Err(Unexpected{ c: c, at: i })
+        }
+        out.push(Token{ kind: kind, text: src[start..i].copy(), at: start })
+    }
+    return Ok(out)
+}
