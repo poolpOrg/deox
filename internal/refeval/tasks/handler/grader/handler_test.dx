@@ -1,0 +1,39 @@
+import "net/http"
+
+fn call(method: string, target: string, body: string) -> Result[http.Response, Error] {
+    let req = http.request(method, f"http://localhost{target}", body)?
+    return Ok(handle(req))
+}
+
+@test fn hello() -> Result[(), Error] {
+    let a = call("GET", "/hello?name=ada", "")?
+    assert(a.status == 200 && a.body == "hello, ada", f"{a.status} {a.body}")
+    let w = call("GET", "/hello", "")?
+    assert(w.status == 200 && w.body == "hello, world", f"{w.status} {w.body}")
+    let p = call("GET", "/hello?x=1&name=bob%20b", "")?
+    assert(p.body == "hello, bob b", p.body)
+    return Ok
+}
+
+@test fn echo() -> Result[(), Error] {
+    let e = call("POST", "/echo", "some text")?
+    assert(e.status == 200 && e.body == "some text", f"{e.status} {e.body}")
+    assert((e.headers.get("Content-Type") or "") == "text/plain", "content type")
+    return Ok
+}
+
+@test fn wrong_method() -> Result[(), Error] {
+    let a = call("POST", "/hello", "")?
+    assert(a.status == 405 && a.body == "method not allowed", f"{a.status} {a.body}")
+    let b = call("GET", "/echo", "")?
+    assert(b.status == 405, f"{b.status}")
+    return Ok
+}
+
+@test fn missing() -> Result[(), Error] {
+    let a = call("GET", "/nope", "")?
+    assert(a.status == 404 && a.body == "not found", f"{a.status} {a.body}")
+    let b = call("GET", "/", "")?
+    assert(b.status == 404, f"{b.status}")
+    return Ok
+}

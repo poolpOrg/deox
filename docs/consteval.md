@@ -471,6 +471,43 @@ In order, each step shipping on its own:
    `TestFreestandingMath` compares the evaluator's `fmin`, `fmax`,
    `fmod` and `sqrt` with the runtime's on its random doubles; a
    `const` that calls `math.sin` fails with the message above.
+
+   *Done.* The evaluator holds `f32` and `f64` (`internal/checker/evalfloat.go`):
+   a float is the bits of the double equal to it, literals and
+   folded constants are rounded once to their type, and `+ - * /`,
+   negation, the compound assignments, the comparisons (a NaN
+   unordered), the defaults and every conversion between floats and
+   integers are computed as the backends compute them. An `f32` is
+   rounded to `float32` after each operation, which a double's 53
+   bits make the `f32` result; each operation is a Go statement of its
+   own, which Go never fuses. A conversion to an integer traps unless
+   the value lies in `[min, max + 1)`, as the backends test it, and
+   `saturate` gives zero for a NaN and the bounds past them. Of `math`,
+   `sqrt`, `floor`, `ceil`, `trunc`, `round`, `abs`, `fmin`, `fmax`
+   (as `deox_free.c`: a NaN gives way, -0 is the smaller zero), `fmod`,
+   `fma`, `nan` and `inf` are computed, `checker.EvalMath`; the
+   inexact ones are refused with the message above, an `EvalImpure`
+   whose fix is `let`. Every NaN computed becomes the one quiet NaN,
+   so no host's NaN reaches a result, and `Gen.constValue` spells it
+   `NAN` and the infinities `INFINITY`, which both backends read. The
+   16-bit floats, `to_bits` and `from_bits` and formatting a float are
+   left for later and say so; a `let` that reaches them is computed at
+   start-up as before.
+
+   Tests: `mathsame.dx` computes `exact`, 28 results of every exact
+   operation, the `f32` forms, the conversions and the comparisons, in
+   ten `const`s over awkward arguments (signed zeros, a subnormal, an
+   overflow, the infinities, a NaN, the pair where a fused
+   multiply-add would differ) and compares each with the same call at
+   run time, bit for bit, under both backends (`TestPrograms`,
+   `TestLLVMBackend`), with a `math.sqrt` and an `f32` division as
+   scalar `const`s. `TestStaticData` checks that they are static data,
+   with the NaN and the infinity spelled. `TestFreestandingMath` has
+   the runtime dump `sqrt`, `floor`, `ceil`, `trunc`, `round`, `fabs`,
+   `fmin`, `fmax`, `fmod` and `fma` over its random doubles and holds
+   `EvalMath` to every result. `testdata/err/consteval.dx` refuses a
+   table of `math.sin`, a conversion that does not fit, from a value
+   and from a NaN, and an `f16` operation, each with its chain.
 4. **The proof: curve25519's tables.** `std/crypto/curve25519/tables.dx`
    becomes a page of `const` declarations computed by the package's
    own field and group arithmetic, with compile-time checks of the

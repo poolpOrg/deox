@@ -1,0 +1,31 @@
+fn err(text: string) -> string {
+    return match decode(text) {
+        Ok(_)  => "ok"
+        Err(e) => e.message()
+    }
+}
+
+@test fn encodes() {
+    assert(encode("") == "", "empty")
+    assert(encode("hi") == "6869", encode("hi"))
+    assert(encode("\u{0}\n\u{7f}") == "000a7f", encode("\u{0}\n\u{7f}"))
+    assert(encode("é") == "c3a9", encode("é"))
+}
+
+@test fn decodes() -> Result[(), Error] {
+    assert(decode("6869")? == "hi", "hi")
+    assert(decode("C3A9")? == "é", "upper case")
+    assert(decode("")? == "", "empty")
+    let mut all = strbuf()
+    for i in 0..256 { all.push_byte(i as u8) }
+    let s = all.into_string()
+    assert(decode(encode(s))? == s, "every byte")
+    return Ok
+}
+
+@test fn errors() {
+    assert(err("abc") == "odd length", err("abc"))
+    assert(err("zz") == "invalid digit 'z' at 0", err("zz"))
+    assert(err("12g4") == "invalid digit 'g' at 2", err("12g4"))
+    assert(err("0 ") == "invalid digit ' ' at 1", err("0 "))
+}
