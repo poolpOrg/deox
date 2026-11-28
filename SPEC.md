@@ -3235,6 +3235,30 @@ produces, and it refuses the keys of small order that OpenSSL and Go
 take. Keys of both read and write as PKCS #8 and SubjectPublicKeyInfo
 (RFC 8410), DER or PEM.
 
+`mlkem` is ML-KEM (FIPS 203), the post-quantum key encapsulation, at
+ML-KEM-512, 768 and 1024, written in the language as these are and
+for the same reason (docs/postquantum.md): a key type pair for each
+set over one implementation generic over the module's rank. A
+decapsulation key is its 64-byte seed `d || z` (`seed()`,
+`decapsulation_key768(seed)`), and reads and writes the expanded form
+of FIPS 203 §7.1 too, checking the hash it holds (§7.3); a key read
+that way has no seed. An encapsulation key is checked as it is read,
+every coefficient below q (§7.2), and a key that fails is the error
+`Modulus`, not a panic. Decapsulation of a ciphertext of the right
+length always gives 32 bytes: one that was tampered with gives the
+implicit rejection secret, picked by a mask; only a wrong length is an
+error. Randomness is `rand`'s, and the deterministic forms that
+NIST's tests need are private. The arithmetic is over `Secret[u16]`
+and `Secret[u32]` (§4.6), so the checker holds it to constant time:
+compression divides by q with Barrett's multiplication and a shift,
+and decapsulation compares the re-encryption with
+`subtle.equal_secrets` and chooses with `subtle.choose_secret`. The
+shared secret and the keys' bytes leave as strings, declassified, as
+`x25519`'s do. It is tested against every case of NIST's ACVP files
+for the three sets, Wycheproof's, CCTV's for the modulus check and
+for a comparison that stops at a zero byte, Go's `crypto/mlkem` over
+ten thousand rounds, and the openssl command both ways.
+
 `rsa` (PSS and PKCS #1 v1.5 signatures, OAEP encryption), `ecdsa` and
 `ecdh` (P-256, P-384, P-521) and `x509` are for interoperability, and
 go through the system's libcrypto by way of `pkey`, the binding they

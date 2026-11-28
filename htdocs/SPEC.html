@@ -3028,6 +3028,29 @@ cases of ed25519-speccheck; it refuses nothing an honest signer
 produces, and it refuses the keys of small order that OpenSSL and Go
 take. Keys of both read and write as PKCS #8 and SubjectPublicKeyInfo
 (RFC 8410), DER or PEM.</p>
+<p><code>mlkem</code> is ML-KEM (FIPS 203), the post-quantum key encapsulation, at
+ML-KEM-512, 768 and 1024, written in the language as these are and
+for the same reason (docs/postquantum.md): a key type pair for each
+set over one implementation generic over the module's rank. A
+decapsulation key is its 64-byte seed <code>d || z</code> (<code>seed()</code>,
+<code>decapsulation_key768(seed)</code>), and reads and writes the expanded form
+of FIPS 203 §7.1 too, checking the hash it holds (§7.3); a key read
+that way has no seed. An encapsulation key is checked as it is read,
+every coefficient below q (§7.2), and a key that fails is the error
+<code>Modulus</code>, not a panic. Decapsulation of a ciphertext of the right
+length always gives 32 bytes: one that was tampered with gives the
+implicit rejection secret, picked by a mask; only a wrong length is an
+error. Randomness is <code>rand</code>'s, and the deterministic forms that
+NIST's tests need are private. The arithmetic is over <code>Secret[u16]</code>
+and <code>Secret[u32]</code> (§4.6), so the checker holds it to constant time:
+compression divides by q with Barrett's multiplication and a shift,
+and decapsulation compares the re-encryption with
+<code>subtle.equal_secrets</code> and chooses with <code>subtle.choose_secret</code>. The
+shared secret and the keys' bytes leave as strings, declassified, as
+<code>x25519</code>'s do. It is tested against every case of NIST's ACVP files
+for the three sets, Wycheproof's, CCTV's for the modulus check and
+for a comparison that stops at a zero byte, Go's <code>crypto/mlkem</code> over
+ten thousand rounds, and the openssl command both ways.</p>
 <p><code>rsa</code> (PSS and PKCS #1 v1.5 signatures, OAEP encryption), <code>ecdsa</code> and
 <code>ecdh</code> (P-256, P-384, P-521) and <code>x509</code> are for interoperability, and
 go through the system's libcrypto by way of <code>pkey</code>, the binding they

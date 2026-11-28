@@ -1,0 +1,74 @@
+// mlkem: std/crypto/mlkem behind standard input, for the test that
+// checks it against the openssl command (TestMLKEMOpenSSL).
+//
+// Each line of input is one operation, its fields separated by spaces
+// and bytes in hex; SET is 512, 768 or 1024:
+//
+//   keys SET SEED       ok EK DK: the keys of a 64-byte seed, DK expanded
+//   encap SET EK        ok SECRET CT: a fresh encapsulation against EK
+//   decap SET SEED CT   ok SECRET: the decapsulation of CT
+//
+// Each line of output answers one: `ok` and the results, or `err` and
+// what was wrong.
+import "encoding/hex"
+import "crypto/mlkem"
+import "os"
+import "strings"
+
+fn field(s: string) -> Result[string, mlkem.Error] {
+    return Ok(hex.decode(s) or panic(f"not hex: {s}"))
+}
+
+fn run(f: List[string]) -> Result[string, mlkem.Error] {
+    let op = f[0]
+    let set = f[1]
+    let a = field(f[2])?
+    if op == "keys" {
+        return match set {
+            "512" => {
+                let dk = mlkem.decapsulation_key512(a)?
+                Ok(f"{hex.encode(dk.encapsulation_key().bytes())} {hex.encode(dk.bytes())}")
+            }
+            "768" => {
+                let dk = mlkem.decapsulation_key768(a)?
+                Ok(f"{hex.encode(dk.encapsulation_key().bytes())} {hex.encode(dk.bytes())}")
+            }
+            _     => {
+                let dk = mlkem.decapsulation_key1024(a)?
+                Ok(f"{hex.encode(dk.encapsulation_key().bytes())} {hex.encode(dk.bytes())}")
+            }
+        }
+    }
+    if op == "encap" {
+        let (k, c) = match set {
+            "512" => mlkem.encapsulation_key512(a)?.encapsulate()
+            "768" => mlkem.encapsulation_key768(a)?.encapsulate()
+            _     => mlkem.encapsulation_key1024(a)?.encapsulate()
+        }
+        return Ok(f"{hex.encode(k)} {hex.encode(c)}")
+    }
+    let c = field(f[3])?
+    let k = match set {
+        "512" => mlkem.decapsulation_key512(a)?.decapsulate(c)?
+        "768" => mlkem.decapsulation_key768(a)?.decapsulate(c)?
+        _     => mlkem.decapsulation_key1024(a)?.decapsulate(c)?
+    }
+    return Ok(hex.encode(k))
+}
+
+fn main() {
+    let input = match os.stdin().read_all() {
+        Ok(text) => text
+        Err(e)   => {
+            eprint(f"mlkem: {e.message()}")
+            os.exit(1)
+        }
+    }
+    for line in strings.split(input, "\n") {
+        if line == "" { continue }
+        match run(strings.split(line, " ")) {
+            Ok(a)  => print(f"ok {a}")
+            Err(e) => print(f"err {e.message()}")
+        }
+    }
+}
