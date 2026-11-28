@@ -28,7 +28,7 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>assurance.md</b></nav>
 <main>
 <h1 id="cryptographic-assurance-a-design-sketch"><a href="#cryptographic-assurance-a-design-sketch">Cryptographic assurance: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. Steps 1 and 2 of "How it would be
+<p>Status: a sketch, not a decision. Steps 1 to 3 of "How it would be
 built" are done; the rest is not built. It is written to find out what the standard library's cryptography can show
 an auditor before one is hired: which published vectors run over
 which primitive, what is measured of time and what is checked of the
@@ -372,10 +372,44 @@ files use) and fails on one it does not know, as on a test type it
 does not know. AES-CTR and GCM go through testdata/crypt.dx. Nothing
 in std changed.</p>
 </li>
-<li><strong>Fuzz functions that need no reference.</strong> The parsers and the
+<li>
+<p><strong>Fuzz functions that need no reference.</strong> The parsers and the
 properties of piece 4, with their corpora. Test: the corpora run
 with the tests; each function fuzzed for a minute on a desk before
-the pull request, and what it found fixed in the same one.</li>
+the pull request, and what it found fixed in the same one.</p>
+<p><em>Done.</em> 22 fuzz functions in the <code>fuzz_test.dx</code> of thirteen
+packages, each with a corpus of seeds under <code>testdata/fuzz</code>: real
+certificates, requests, keys, points and DER signatures for the
+parsers, and for the properties inputs whose lengths sit around the
+blocks. The parsers: <code>x509.parse</code>, <code>parse_pem_all</code>,
+<code>parse_request</code> and <code>parse_request_pem</code>, where a certificate read
+reads again with the same fingerprint; <code>pkey</code>'s <code>tlv</code>, which stays
+inside its input, <code>spki</code>, the DER and PEM key readers, points and
+scalars on the three curves, and <code>signature_to_raw</code> and
+<code>signature_to_der</code>, each of which gives back what the other
+accepts, so that no second encoding of a signature is read;
+<code>password.verify_within</code> and <code>needs_rehash</code> on any stored string,
+under limits small enough that one input costs milliseconds; and
+<code>bcrypt.cost_of</code>, then <code>verify</code> at cost 4. The properties: seal then
+open, a flipped bit of the sealed message or of the associated data
+refused, and bytes never sealed refused, for ChaCha20-Poly1305,
+XChaCha20-Poly1305 and AES-128- and 256-GCM; SHA-2 (six), SHA-3
+(four), SHAKE, KMAC, BLAKE2b, keyed BLAKE2b, BLAKE2s, BLAKE3 and its
+<code>derive_key</code> fed in pieces cut where the input says, equal to the
+hash in one, and the output of SHAKE and BLAKE3 taken in the same
+pieces equal to it taken in one; Ed25519, Ed25519ctx and Ed25519ph
+signatures that verify, and fail on a flipped bit of the signature
+or the message, or under another context; X25519 agreeing both ways;
+a password and a bcrypt hash verifying and another password not;
+<code>verify</code> and the key readers of Ed25519 and X25519 on any bytes. Each
+was fuzzed for a minute on a desk, 10,000 to 60,000 runs (Ed25519's
+signing, which signs three times an input, 1,536; bcrypt's
+hash, 512). Nothing in std failed. The one failure was in a test:
+Ed25519ctx takes a context of 1 to 255 bytes, and the test had
+given it an empty one. <code>tls</code> has no reader of its own to fuzz,
+since libssl reads its records and handshakes, and the PHC strings
+of Argon2 are read by <code>password</code>, not by <code>argon2</code>.</p>
+</li>
 <li><strong>The Valgrind run.</strong> <code>poison</code> and <code>unpoison</code>, the drivers
 of steps 1 and 2 marking their inputs, <code>TestCtValgrind</code>. Test: the
 run over every driver; a fixture with a branch on a poisoned byte

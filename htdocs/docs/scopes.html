@@ -28,9 +28,9 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>scopes.md</b></nav>
 <main>
 <h1 id="structured-concurrency-a-design-sketch"><a href="#structured-concurrency-a-design-sketch">Structured concurrency: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. Steps 1 and 2 of "How it would be
+<p>Status: a sketch, not a decision. Steps 1 to 3 of "How it would be
 built" are done, and their <em>Done</em> paragraphs say what was built and
-how it is tested; steps 3 to 7 are not implemented. The scope's spawn, first
+how it is tested; steps 4 to 7 are not implemented. The scope's spawn, first
 sketched as <code>s.spawn(f)</code>, is built as <code>s.start(f)</code>, since <code>spawn</code> is a
 keyword; the text below uses the built name. The sketch was written to
 find out whether a task can be given a lexical lifetime in deoxlang,
@@ -430,12 +430,61 @@ the borrowed parameter, the field, an error with and without a
 std/task's test of leaving without wait leaves only by <code>continue</code>
 and <code>break</code>, since falling off is now refused.</p>
 </li>
-<li><strong>Cancellation at park points.</strong> The task's context in <code>dx_task</code>,
+<li>
+<p><strong>Cancellation at park points.</strong> The task's context in <code>dx_task</code>,
 <code>dx_park</code> and the I/O calls' stop, receive, send, sleep and select
 as listed. Touches <code>runtime/deox.c</code> and <code>runtime/deox_tasks.c</code>.
 Test: a child parked in each of receive, send, select, sleep,
 accept and read is woken by a sibling's error; <code>pipe</code>'s benchmark
-outside any scope is unchanged, and inside one is measured.</li>
+outside any scope is unchanged, and inside one is measured.</p>
+<p><em>Done.</em> A scope's shared part holds a stop channel beside its flag,
+and the task that sets the flag, a failing child or the destructor,
+closes it. <code>launch</code> hands it to <code>dx_spawn_scoped</code>, and the task
+carries it (<code>dx_task.stop</code>, in <code>deox.c</code> and <code>deox_tasks.c</code>) and
+drops it when its closure has returned. No <code>dx_scope</code> struct and no
+list of parked children were needed: a closed channel already
+readies every task waiting on it, so each park site that finds its
+task's <code>stop</code> set waits on it too, as <code>time.sleep_or</code> waits on its
+channel beside the timer. <code>dx_select_in</code> is the select with one more
+receive, judged after every case so that what is ready still wins;
+a receive or a send that would park goes through it with its one
+case, a stop yielding <code>None</code> or dropping the sent value with the
+channel's own drop; <code>dx_select</code> adds the stop unless a case receives
+from it (<code>task.done()</code>, a new builtin returning the task's stop, or
+outside a scope a channel never closed), and when the stop fires
+takes the first receive, or with only sends the first send, whose
+value it drops: the checker holds that a <code>select</code> without <code>default</code>
+takes an arm, so one always does. A <code>select</code> with no case still
+waits for ever. <code>dx_sleep_ns</code> in a scope and <code>dx_sleep_or</code> wait on
+the timer and up to two channels (<code>dx_sleep_on</code>); on WebAssembly
+they poll both every millisecond, as <code>sleep_or</code> did. The I/O waits
+(<code>dx_wait_fd_or</code>, <code>dx_stop_fired</code>, the name lookup, and UDP's
+<code>send_to</code> and <code>recv_from</code>, which had no stop at all) take the task's
+stop when the call has none of its own, so they return <code>ECANCELED</code>,
+which is <code>io.Error.Cancelled</code>; a stop set by <code>set_stop</code> or
+<code>dial_until</code> replaces the scope's rather than joining it. The name
+lookup and the select helper the runtime itself uses go through
+<code>dx_select_in</code>, so the runtime's own waits are not cut short by a
+scope they did not ask for. Outside a scope the cost is the load of
+<code>stop</code> at a receive, a send, a select or a sleep that parks, and at
+an I/O wait without a stop. Tested by std/task's
+<code>a_failing_task_wakes_its_parked_siblings</code> (seven children parked in
+a receive, a send of a string, a select's first receive, a select's
+<code>task.done()</code> arm, a select of one send, <code>time.sleep</code> and
+<code>time.sleep_or</code> for a minute each, all back within milliseconds of a
+sibling's error, the dropped strings clean under AddressSanitizer),
+under both backends and the simulated scheduler; <code>outside_a_scope_nothing_is_cancelled</code>
+now also holds that <code>task.done()</code> is open and a sleep runs its time;
+and std/net's <code>a_scope_stops_accept_and_read</code> (an accept and a read
+on a connection, neither with a stop channel, cancelled by a
+sibling). There is no <code>pipe</code> benchmark in the tree; the channel
+ping-pong of <code>bench/tasks</code> (200,000 round trips, one worker) is the
+measure. On a machine under a load average near two hundred, its
+CPU time outside a scope was the same before and after within the
+noise, and the same ping-pong between two children of a scope took
+0.05 s of CPU against 0.03 s: every park there locks the stop
+channel too and waits on two queues.</p>
+</li>
 <li><strong>Deadlines and nesting.</strong> <code>within</code>, the inherited deadline, the
 scope tree, <code>task.context()</code> and <code>within_context</code>. Test: nested
 scopes cancelled from the root, a deadline ending an <code>sql</code> query

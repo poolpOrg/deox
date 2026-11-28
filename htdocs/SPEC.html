@@ -2011,15 +2011,28 @@ run time when its child failed or has not ended. And
 <code>task.Scope[E].new()</code> needs <code>task.Error</code> to lift into <code>E</code> (§7.2): <code>E</code>
 is <code>Error</code>, or an enum with a variant whose one payload is
 <code>task.Error</code>, so that a cancellation has somewhere to go.
-Cancellation is seen by asking: <code>task.check()</code> returns
-<code>Err(task.Error.Cancelled)</code> in a task of a cancelled scope and
-<code>task.cancelled()</code> says so as a bool, both false outside a scope; no
-parking operation observes it yet. A child's result and error need not
+A task of a cancelled scope does not wait: each operation that would
+park completes at once, in a way its type already has. A receive
+yields <code>None</code>, as from a closed channel; a send drops its value and
+returns; a <code>select</code> takes its <code>case &lt;-task.done():</code> arm, else its first
+receive with <code>None</code>, else, with only sends, its first send, whose value
+is dropped; <code>time.sleep</code> returns early and <code>time.sleep_or</code> returns
+false; and a read, a write, an accept, a dial or a name lookup that has
+no stop channel of its own (<code>set_stop</code>, <code>dial_until</code>) returns
+<code>io.Error.Cancelled</code>. A <code>select</code> with a <code>default</code> or no case at all,
+<code>sync.WaitGroup.wait</code> and <code>Mutex.lock</code> are unchanged. What is ready is
+still taken: only the wait is cut short. <code>task.done()</code> is a channel
+closed when the task's scope is cancelled, one that never closes
+outside a scope. For a loop that computes without parking,
+<code>task.check()</code> returns <code>Err(task.Error.Cancelled)</code> in a task of a
+cancelled scope and <code>task.cancelled()</code> says so as a bool, both false
+outside a scope. A task started by plain <code>spawn</code>, the main task
+included, is never cancelled, and its parks are unchanged. A child's result and error need not
 be shareable: a child is taken off its scope's count only once it has
 returned, collected its cycles and dropped its closure, so when <code>wait</code>
 returns nothing of the child refers to what it handed over. Not built
-yet: cancellation at park points, deadlines and nesting, and borrowing
-from the enclosing frame (docs/scopes.md, steps 3 to 7).</p>
+yet: deadlines and nesting, and borrowing from the enclosing frame
+(docs/scopes.md, steps 4 to 7).</p>
 <p>**<code>@noblock</code> is a checked promise that a function never parks.** A
 function declared <code>@noblock</code> (SYNTAX.md §16) may reach nothing that
 parks the task or waits for another thread: a send, a receive, a
@@ -2792,7 +2805,7 @@ Response's trailers are read after a chunked body, a <code>Body</code>'s by its
 HTTP/1.0); <code>sync</code> (Mutex, AtomicInt, WaitGroup, and Once: a function run once
 however many tasks ask; AtomicInt is built on <code>atomic</code>);
 <code>task</code> (task scopes, §6.1: Scope bound by <code>with</code>, start, wait, a
-Handle's take, and check and cancelled for the task that asks);
+Handle's take, and check, cancelled and done for the task that asks);
 <code>atomic</code> (load, store, swap, compare_swap and fetch_add on an integer
 through a raw pointer, and fence, each with a memory order written at
 the call, §2.7) and <code>volatile</code> (read and write of a number through a
