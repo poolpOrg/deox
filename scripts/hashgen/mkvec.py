@@ -134,12 +134,12 @@ def xof_vectors(big):
         (256, None, b"", b"Email Signature", 64),
         (128, 0, b"", b"x", 32),
         (128, 200, b"", b"Email Signature", 32),
-        (128, 167, b"aljuna", b"", 41),
-        (128, 168, b"aljuna", b"test", 168),
+        (128, 167, b"cshake", b"", 41),
+        (128, 168, b"cshake", b"test", 168),
         (128, 169, b"", b"c" * 200, 169),
         (256, 0, b"fn", b"", 32),
         (256, 135, b"", b"another customisation string", 64),
-        (256, 136, b"aljuna", b"test", 137),
+        (256, 136, b"cshake", b"test", 137),
         (256, 500, b"n" * 150, b"c" * 150, 300),
     ]
     lines.append("struct Custom {")
