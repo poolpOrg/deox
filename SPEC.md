@@ -2939,7 +2939,9 @@ days both cover; adjust moves a day by a Roll, Unadjusted, Following,
 ModifiedFollowing, Preceding or ModifiedPreceding, add_business_days
 is the nth business day after a day, the day itself not counted, and
 business_days_between counts as NumPy's busday_count, the first day
-counted and the last not); `time/daycount` (the day count conventions
+counted and the last not; easter, nth_weekday, last_weekday and
+observed, with an Observance, are the rules a program writes its
+calendar files from); `time/daycount` (the day count conventions
 of ISDA 2006 §4.16, a Convention, ACT/360, ACT/365 (Fixed), ACT/ACT
 (ISDA) and the three 30/360, and act_act_icma, whose year fraction is a
 Fraction, an exact numerator and denominator in lowest terms, with of

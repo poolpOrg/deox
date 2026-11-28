@@ -1,12 +1,11 @@
 # Business days: a design sketch
 
-Status: a sketch, not a decision. Steps 1 to 4 of "How it would be
-built" are done, and their *Done* paragraphs say what was built and
-how it is tested; the rest is not. It is written to find out what a program
-that settles trades, accrues interest or counts days to a deadline
+Status: done. Every step of "How it would be built" has shipped, and
+its *Done* paragraph says what was built and how it is tested. It was
+written to find out what a program that settles trades, accrues interest or counts days to a deadline
 needs from std/time, what belongs in std and what does not, and how
 holiday calendars can be data a program loads rather than tables the
-toolchain carries.
+toolchain carries. The open questions at the end are still open.
 
 ## Why
 
@@ -365,6 +364,24 @@ Each step stands alone, with its own test:
    writes TARGET's file for a range of years from its six rules. Test:
    `easter` against a published table of 1900 to 2100, and the example's
    output in `TestPrograms`.
+
+   *Done.* std/time/business/business.dx has `easter(year)`,
+   `nth_weekday`, `last_weekday`, and `observed(d, rule)` with
+   `Observance`: `NextMonday`, `NearestWeekday` and `SundayToMonday`,
+   the British, American and Japanese rules. `easter` panics before
+   1583, the first year of the Gregorian calendar; `nth_weekday` and
+   `last_weekday` are `None` for a month, a weekday or an `n` out of
+   range, and for a fifth weekday the month does not have. `observed`
+   moves one holiday; two that land on one day, a Christmas and a
+   Boxing Day on a weekend, are the program's to part, and its doc
+   comment shows how. examples/target.dx prints TARGET's file for a
+   range of years from its six days and reads it back with `parse`
+   before printing it. Tested by std/time/business/business_test.dx:
+   `easter` against the US Census Bureau's table of Easter from 1600
+   to 2099 (std/time/business/easter_test.dx, which has no 2100), the
+   nth and last weekday of every month of four years against each
+   other, and each observance on a Saturday, a Sunday and a Monday;
+   and by the example's output for 2026 and 2027 in `TestPrograms`.
 
 ## Open questions
 
