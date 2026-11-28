@@ -202,7 +202,7 @@ func TestPrograms(t *testing.T) {
 		{
 			// Each line twice: computed by the compiler, then at run time.
 			file:    "evalsame.dx",
-			wantOut: "2 -3 -1 1 4 255 127 -1 -16 52 -128 15 \n2 -3 -1 1 4 255 127 -1 -16 52 -128 15 \n461924429 16 55\n461924429 16 55\n0 75 -4200 3 \n0 75 -4200 3 \n1,-1 11,-2 21,-3 \n1,-1 11,-2 21,-3 \ntrue true true true \ntrue true true true \n907060870 907060870 755167117 755167117\n9 9\n",
+			wantOut: "2 -3 -1 1 4 255 127 -1 -16 52 -128 15 \n2 -3 -1 1 4 255 127 -1 -16 52 -128 15 \n461924429 16 55\n461924429 16 55\n0 75 -4200 3 \n0 75 -4200 3 \n1,-1 11,-2 21,-3 \n1,-1 11,-2 21,-3 \ntrue true true true \ntrue true true true \n907060870 907060870 755167117 755167117\n9 9\nhalt other 128 128\n",
 		},
 		{
 			// What the compiler cannot compute runs at start-up, and

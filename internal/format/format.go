@@ -387,6 +387,8 @@ func (p *printer) decl(d ast.Decl) {
 		kw := "let"
 		if d.Mutable {
 			kw = "let mut"
+		} else if d.Const {
+			kw = "const"
 		}
 		// The comments above the declaration go out before its value is
 		// rendered: a list in the value takes the comments it finds.

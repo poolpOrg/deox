@@ -8,6 +8,7 @@ package checker
 
 import (
 	"fmt"
+	"math/big"
 	"os"
 	"path/filepath"
 	"sort"
@@ -829,13 +830,17 @@ func (c *Checker) collectFile(p *pkg, f *ast.File) {
 			c.file = f.Name
 			c.collectUnit(p, d)
 		case *ast.ValueDecl:
-			c.checkAttrs(d.Attrs, "a package-level value")
+			c.file = f.Name
+			c.checkValueAttrs(d)
 			v := types.NewVar(d.Name, d.At, nil)
 			v.Mutable = d.Mutable
 			v.Pub = d.Pub
 			v.Pkg = p.Package
-			if !d.Mutable && d.Kw.IsValid() {
-				c.file = f.Name
+			switch {
+			case d.Const && d.Kw.IsValid():
+				c.noteLet(v, d.Kw)
+				c.letAt[v] = token.Edit{File: c.file, Off: d.Kw.Offset, End: d.Kw.Offset + len("const"), New: "let mut"}
+			case !d.Mutable && d.Kw.IsValid():
 				c.noteLet(v, d.Kw)
 			}
 			c.declare(p.Scope, d.Name, v, d.At)
@@ -907,6 +912,7 @@ var attrKinds = map[string]string{
 	"nopanic":       "a function",
 	"noblock":       "a function",
 	"realtime":      "a function",
+	"steps":         "a const",
 }
 
 // Attributes returns the name of every attribute, sorted: those of
@@ -929,7 +935,7 @@ func (c *Checker) checkAttrs(attrs []*ast.Attr, what string) {
 		kind, ok := attrKinds[a.Name]
 		switch {
 		case !ok:
-			c.errorf(a.At, "unknown attribute @%s; the attributes are @inline, @noinline, @cold, @deprecated, @test, @bench, @fuzz, @c, @packed, @align, @section, @export, @arena, @nonexhaustive, @embed, @tag, @size, @offset, @bits, @noalloc, @nopanic, @noblock, @realtime and @build", a.Name)
+			c.errorf(a.At, "unknown attribute @%s; the attributes are @inline, @noinline, @cold, @deprecated, @test, @bench, @fuzz, @c, @packed, @align, @section, @export, @arena, @nonexhaustive, @embed, @tag, @size, @offset, @bits, @noalloc, @nopanic, @noblock, @realtime, @steps and @build", a.Name)
 		case kind != "" && kind != what && !strings.Contains(kind, " or "+what) && !strings.HasPrefix(kind, what+" or "):
 			c.errorf(a.At, "@%s belongs before %s, not before %s; remove it", a.Name, kind, what)
 		case seen[a.Name] && a.Name != "tag":
@@ -943,6 +949,48 @@ func (c *Checker) checkAttrs(attrs []*ast.Attr, what string) {
 	if seen["inline"] && seen["cold"] {
 		c.errorf(attrs[0].At, "@inline and @cold ask for opposite things: a cold function is kept out of line; keep one")
 	}
+}
+
+// checkValueAttrs checks the attributes of a package-level value: a
+// const takes those of a let, and @steps, its evaluation's budget.
+func (c *Checker) checkValueAttrs(d *ast.ValueDecl) {
+	var others []*ast.Attr
+	seen := false
+	for _, a := range d.Attrs {
+		switch {
+		case a.Name != "steps":
+			others = append(others, a)
+		case !d.Const && d.Mutable:
+			c.errorf(a.At, "@steps is the budget of a const's evaluation, and %s is a let mut, computed at start-up; remove @steps", d.Name)
+		case !d.Const:
+			c.fixf(a.At, c.edit("Declare "+d.Name+" with const", d.Kw.Offset, d.Kw.Offset+len("let"), "const"),
+				"@steps is the budget of a const's evaluation, and a let is evaluated with a budget of its own; declare %s with const, or remove @steps", d.Name)
+		case seen:
+			c.errorf(a.At, "@steps is written twice; remove one")
+		default:
+			seen = true
+			if _, ok := stepsBudget(a); !ok {
+				c.errorf(a.At, "@steps takes one integer literal, the most steps %s's evaluation may take: @steps(1_000_000_000)", d.Name)
+			}
+		}
+	}
+	c.checkAttrs(others, "a package-level value")
+}
+
+// stepsBudget reads @steps(n): a positive integer literal.
+func stepsBudget(a *ast.Attr) (int64, bool) {
+	if len(a.Args) != 1 {
+		return 0, false
+	}
+	lit, ok := a.Args[0].(*ast.BasicLit)
+	if !ok || lit.Kind != token.INT {
+		return 0, false
+	}
+	n, ok := new(big.Int).SetString(strings.ReplaceAll(lit.Lit, "_", ""), 0)
+	if !ok || n.Sign() <= 0 || !n.IsInt64() {
+		return 0, false
+	}
+	return n.Int64(), true
 }
 
 func hasAttr(attrs []*ast.Attr, name string) bool {
@@ -2116,6 +2164,11 @@ func (c *Checker) checkValueDecl(p *pkg, vd *valueDecl) {
 		vd.obj.Type = types.Typ[types.Invalid]
 		return
 	}
+	if d.Value == nil && d.Const {
+		c.errorf(d.At, "const %s needs a value, which the compiler computes when the program is built: const %s = ...", d.Name, d.Name)
+		vd.obj.Type = types.Typ[types.Invalid]
+		return
+	}
 	if d.Value == nil {
 		if want == nil {
 			c.errorf(d.At, "%s needs a type or an initial value", d.Name)
@@ -2184,6 +2237,11 @@ func (c *Checker) embed(vd *valueDecl, want types.Type) bool {
 		return true
 	}
 	c.file = vd.file
+	if d.Const {
+		c.fixf(d.Kw, c.edit("Declare "+d.Name+" with let", d.Kw.Offset, d.Kw.Offset+len("const"), "let"),
+			"@embed gives %s its value, the contents of the file, which is already fixed when the program is built; declare it with let", d.Name)
+		return false
+	}
 	if d.Value != nil && !d.Embedded {
 		c.errorf(d.Value.Pos(), "@embed gives %s its value, the contents of the file; write let %s: string with no = ...", d.Name, d.Name)
 		return false
