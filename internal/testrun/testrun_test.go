@@ -177,6 +177,45 @@ func TestBench(t *testing.T) {
 	}
 }
 
+// TestCtTest checks the @ct_test functions of testdata/timing: run as
+// tests, once on each class of input, both pass; timed with CT, at the
+// release level, a comparison by subtle.equal_secrets passes and a loop
+// that stops at the first difference fails, under both backends. The
+// leak is some fifty times the bound and shows within the first round;
+// the pass takes the two seconds given it.
+func TestCtTest(t *testing.T) {
+	if _, err := exec.LookPath(hostCC()); err != nil {
+		t.Skip("no C compiler")
+	}
+	var out strings.Builder
+	res, err := Run(Options{StdRoot: "../../std", Timeout: 30 * time.Second}, "testdata/timing", &out)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+	if res.Passed != 2 || res.Failed != 0 || strings.Contains(out.String(), " ct ") {
+		t.Errorf("as tests: want 2 passed and nothing timed; got %d, %d:\n%s", res.Passed, res.Failed, out.String())
+	}
+	backends := []string{"c"}
+	if _, err := exec.LookPath("clang"); err == nil {
+		backends = append(backends, "llvm")
+	}
+	for _, backend := range backends {
+		out.Reset()
+		res, err := Run(Options{StdRoot: "../../std", Timeout: 30 * time.Second, Backend: backend, CT: true, CTTime: 2 * time.Second}, "testdata/timing", &out)
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", backend, err, out.String())
+		}
+		if res.Passed != 3 || res.Failed != 1 {
+			t.Errorf("%s: want 3 passed, 1 failed; got %d, %d:\n%s", backend, res.Passed, res.Failed, out.String())
+		}
+		for _, want := range []string{"ok   ct compares_in_constant_time (|t| = ", "FAIL ct stops_at_the_first_difference (|t| = "} {
+			if !strings.Contains(out.String(), want) {
+				t.Errorf("%s: output lacks %q:\n%s", backend, want, out.String())
+			}
+		}
+	}
+}
+
 // ccWrapper is a C compiler that appends its arguments, on one line, to
 // the file $DEOX_TEST_CC_LOG names and then runs $DEOX_TEST_CC with
 // them.

@@ -1673,8 +1673,9 @@ on amd64 and arm64 to it. std/crypto/subtle has the forms over
 secrets: <code>choose_secret</code> by a mask, <code>equal_secrets</code> giving one, <code>lookup</code>
 of a row of a table, and the <code>barrier</code> and <code>mask_of</code> they are made of,
 which both backends write in place of a call. The wipe of secret
-storage is in, in both backends. The timing tests are not yet
-(docs/secrets.md, steps 5 to 8).</p>
+storage is in, in both backends, and so is the statistical test of
+time, <code>@ct_test</code> (§8.5); the library's constant-time packages are not
+yet written over secrets (docs/secrets.md, steps 6 to 8).</p>
 <h2 id="5-strings"><a href="#5-strings">5. Strings</a></h2>
 <p>The deciding question is whether <code>string</code> guarantees valid UTF-8. Rust says
 yes and pays with <code>OsStr</code>, <code>Path</code>, <code>CStr</code>, and the conversions between them,
@@ -3168,6 +3169,23 @@ them. An input that makes the function fail is written to
 ends in, so the tests run it from then on. <code>-fuzztime=D</code> stops after
 D; without it, fuzzing goes on until an input fails. Fuzzing is not yet
 available on Windows, where the corpus still runs with the tests.</p>
+<p>A timing test is a <code>@ct_test(N)</code> function, N an integer literal from 1
+to 2^20, with one <code>string</code> parameter, the input, and a result as a
+<code>@test</code> has. The tests run it twice, on N zero bytes and on N random
+ones. <code>deox test -ct DIR</code> then times each in a process of its own, as
+the benchmarks are, built as <code>deox build</code> builds: on inputs of the two
+classes, the class of each call chosen at random and the inputs of a
+round of calls made before the first is timed, it reads the processor's
+cycle counter around each call (<code>rdtsc</code> on amd64, <code>cntvct_el0</code> on
+arm64, the monotonic clock elsewhere), drops the times above the
+slowest tenth of the first ten thousand calls, and compares the classes
+by Welch's t-test. The test fails when |t| exceeds 10, as dudect takes
+a leak to show, and passes when <code>-cttime=D</code> (ten seconds by default)
+runs out first; an error the function returns fails it too. A pass is
+evidence about this machine, not a proof, and a busy machine fails what
+a quiet one passes, which is why the timing is asked for. It is the
+check of time behind the rules of secrets (§4.6); the targets without
+the hosted runtime run no timing tests.</p>
 <p>A package may carry data files: <code>@embed("PATH")</code> before a package-level
 <code>let NAME: string</code> makes the contents of the file at PATH its value
 (SYNTAX §16). PATH is below the directory of the declaring file, so a

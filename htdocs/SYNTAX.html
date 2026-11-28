@@ -1000,6 +1000,7 @@ A file-level attribute is the first non-comment line of the file.</p>
 @test fn parses_empty() { }            // part of the test build
 @bench fn hash_1k(n: int) { }          // runs n iterations under deox test -bench
 @fuzz fn parse_never_panics(data: string) { }  // fed inputs by deox test -fuzz
+@ct_test(32) fn sum_time(key: string) { }  // timed on 32 zero and 32 random bytes by deox test -ct
 @embed("data/words.txt") let words: string   // the file's contents, read at build time
 @align(4096) let mut pml4: [512]u64 = [512]u64{}  // at a multiple of 4096 bytes
 @section(".text.boot") fn early() { }        // in that section of the object

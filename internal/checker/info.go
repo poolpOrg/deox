@@ -95,6 +95,10 @@ type Info struct {
 	// Benches its @bench functions.
 	Tests   []*types.Func
 	Benches []*types.Func
+	// CtTests are its @ct_test functions, timing tests (docs/secrets.md):
+	// each runs as a test once per class of input, and deox test -ct
+	// times it on both classes and compares them.
+	CtTests []CtTest
 	// FuncRefs records a function name used as a C function pointer.
 	FuncRefs map[ast.Expr]*types.Func
 	// InBounds marks the indices the source proves within their
@@ -424,4 +428,10 @@ func newInfo() *Info {
 		Caps:          &Caps{Funcs: map[*types.Func]*FuncCaps{}, Packages: map[*types.Package]*FuncCaps{}},
 		Erased:        map[ast.Expr]ast.Expr{},
 	}
+}
+
+// CtTest is a @ct_test(N) function: N is the length of its inputs.
+type CtTest struct {
+	Func *types.Func
+	N    int64
 }
