@@ -769,7 +769,9 @@ atomic.fence(atomic.Order.SeqCst)                   // no pointer: no unsafe</pr
 page's JavaScript the same way, <code>extern "js" fn now_ms() -&gt; f64</code>, and
 implements it in the file beside the declaring one, <code>app_wasi.js</code> for
 <code>app_wasi.dx</code>, as <code>export function now_ms() { return performance.now(); }</code>;
-the parameters and result are bools and numbers (SPEC §9, docs/js.md).</p>
+the parameters and result are bools, numbers, strings and <code>[]u8</code>, and
+a result <code>Result[T, js.Error]</code> catches a throw, <code>extern "js" fn
+parse(s: string) -&gt; Result[f64, js.Error]</code> (SPEC §9, docs/js.md).</p>
 <p>Inline assembly is an <code>asm</code> statement, in <code>unsafe</code>, with a block per
 architecture, <code>amd64</code>, <code>arm64</code> or <code>riscv64</code> (docs/asm.md). A block is
 its template, one or more strings joined by newlines and written

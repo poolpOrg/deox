@@ -2717,7 +2717,9 @@ Handle's take, and check and cancelled for the task that asks);
 through a raw pointer, and fence, each with a memory order written at
 the call, §2.7) and `volatile` (read and write of a number through a
 raw pointer, as one access the compiler keeps), both in `unsafe` and
-both built for every target, `none` included;
+both built for every target, `none` included; `js` (what a page's
+JavaScript functions, §9, name beyond numbers, strings and byte
+slices: `js.Error`, what one threw, by `String(e)`);
 `random` (a seeded generator: integers, floats, gaussian, bytes,
 shuffle and pick, not for secrets; and `uuid()` and `entropy_bytes(n)`,
 which take no generator and every byte from the system's); `rand`
@@ -3565,13 +3567,24 @@ declarations (docs/js.md). Each is a WebAssembly import from the module
 named by the package's path and the JS file beside the declaring one,
 `app/app_wasi.js` for `app_wasi.dx`, whose export of the same name is
 the implementation; `deox web` copies the file under `js/` and the host
-refuses to start a program whose file lacks one. A parameter and the
-result are a `bool`, a fixed-width integer of up to 64 bits, `int`,
-`uint`, `f32` or `f64`, passed as the WebAssembly JS API passes them (a
-64-bit integer is a `bigint`); a result narrower than 32 bits is
-narrowed as it comes back. The call is foreign, in `unsafe`, and
-charged `ffi` (docs/capabilities.md). A declaration is refused for any
-other target, and a file for the page goes under the `_wasi` suffix.
+refuses to start a program whose file lacks one. A parameter is a
+`bool`, a fixed-width integer of up to 64 bits, `int`, `uint`, `f32`,
+`f64`, a `string` or a `[]u8`, borrowed, or a `mut []u8`; the result
+is one of them but the slice, nothing, or a `Result[T, js.Error]` of
+one (std/js). A `bool` crosses as a `boolean`, a 64-bit integer as a
+`bigint`, any other number as a `number`, unsigned ones raised as
+unsigned; a `string` as a JS string, decoded from UTF-8 and encoded
+back, a copy each way; a `[]u8` as a `Uint8Array` viewing the slice's
+elements, so that what JS writes into a `mut []u8` is in the slice,
+valid for the call only. A result of another JS type than the one
+declared (a `number` where a `bigint` is, a `string` where a
+`number` is) is a `TypeError`. Whatever the function throws, that
+`TypeError` included, is the error of a `Result[T, js.Error]`, whose
+`message()` is `String(e)`; with any other result it is a panic,
+"f threw " and that text. A result narrower than 32 bits is narrowed as
+it comes back. The call is foreign, in `unsafe`, and charged `ffi`
+(docs/capabilities.md). A declaration is refused for any other
+target, and a file for the page goes under the `_wasi` suffix.
 
 ### 9.1 Other languages
 

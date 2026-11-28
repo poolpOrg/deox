@@ -920,7 +920,9 @@ Built for `wasi/wasm32` and run in a page, a program declares the
 page's JavaScript the same way, `extern "js" fn now_ms() -> f64`, and
 implements it in the file beside the declaring one, `app_wasi.js` for
 `app_wasi.dx`, as `export function now_ms() { return performance.now(); }`;
-the parameters and result are bools and numbers (SPEC §9, docs/js.md).
+the parameters and result are bools, numbers, strings and `[]u8`, and
+a result `Result[T, js.Error]` catches a throw, `extern "js" fn
+parse(s: string) -> Result[f64, js.Error]` (SPEC §9, docs/js.md).
 
 Inline assembly is an `asm` statement, in `unsafe`, with a block per
 architecture, `amd64`, `arm64` or `riscv64` (docs/asm.md). A block is

@@ -85,7 +85,7 @@ export async function run(wasm, opts = {}) {
   fds.set(3, { node: root, path: "/", pos: 0n, preopen: "/" });
   let nextFd = 4;
 
-  let memory;
+  let memory, exports;
   const view = () => new DataView(memory.buffer);
   const u8 = () => new Uint8Array(memory.buffer);
   const str = (ptr, len) => new TextDecoder().decode(u8().subarray(ptr, ptr + len));
@@ -580,6 +580,72 @@ export async function run(wasm, opts = {}) {
     },
   };
 
+  // An extern "js" function's wrapper (docs/js.md): it raises what
+  // the program lowered to numbers, a string or a []u8 being an address
+  // and a length, holds the result to the declared type, and gives it
+  // back lowered, a string as the address of the data of a buffer from
+  // dx_js_alloc. A throw, the TypeError of a result of the wrong type
+  // included, is the error of a Result, whose value is then written to
+  // the address the last parameter gives, or a panic.
+  const jsString = (s) => {
+    const b = encoder.encode(s);
+    const p = exports.dx_js_alloc(b.length);
+    u8().set(b, p);
+    return p;
+  };
+  const jsIn = (kind, v) => {
+    switch (kind) {
+      case "bool": return v !== 0;
+      case "u32": return v >>> 0;
+      case "u64": return BigInt.asUintN(64, v);
+    }
+    return v;
+  };
+  const jsOut = (name, kind, r) => {
+    const want = kind === "string" ? "string" : kind === "bool" ? "boolean" : kind === "i64" || kind === "u64" ? "bigint" : "number";
+    if (typeof r !== want) throw new TypeError(`${name} returned ${r === null ? "null" : typeof r}, and the program declares ${kind}, a ${want}`);
+    if (kind === "string") return jsString(r);
+    return kind === "bool" ? (r ? 1 : 0) : r;
+  };
+  const jsStore = (kind, p, v) => {
+    const d = view();
+    switch (kind) {
+      case "bool": case "u8": d.setUint8(p, v); break;
+      case "i8": d.setInt8(p, v); break;
+      case "i16": case "u16": d.setInt16(p, v, true); break;
+      case "i32": case "u32": case "string": d.setInt32(p, v, true); break;
+      case "i64": d.setBigInt64(p, v, true); break;
+      case "u64": d.setBigUint64(p, v, true); break;
+      case "f32": d.setFloat32(p, v, true); break;
+      case "f64": d.setFloat64(p, v, true); break;
+    }
+  };
+  const jsWrap = (name, f, sig) => {
+    const caught = sig.result.startsWith("?");
+    const result = caught ? sig.result.slice(1) : sig.result;
+    return (...raw) => {
+      const args = [];
+      let i = 0;
+      for (const kind of sig.params) {
+        if (kind === "string") args.push(str(raw[i], raw[i + 1]));
+        else if (kind === "bytes") args.push(new Uint8Array(memory.buffer, raw[i], raw[i + 1]));
+        else args.push(jsIn(kind, raw[i]));
+        i += kind === "string" || kind === "bytes" ? 2 : 1;
+      }
+      let r;
+      try {
+        r = f(...args);
+        if (result !== "-") r = jsOut(name, result, r);
+      } catch (e) {
+        if (caught) return jsString(String(e));
+        exports.dx_js_panic(jsString(`${name} threw ${String(e)}`));
+      }
+      if (!caught) return result === "-" ? undefined : r;
+      if (result !== "-") jsStore(result, raw[i], r);
+      return 0;
+    };
+  };
+
   // Every import the module names: WASI's, the browser's, the
   // program's own JS (extern "js", from the files under js/ or the js
   // option), and ENOSYS for what this host does not have. A program's
@@ -597,6 +663,17 @@ export async function run(wasm, opts = {}) {
     }
     return loaded.get(name);
   };
+  // Each extern "js" function's signature, a line of the module's
+  // deox.js section (internal/cgen/js.go): the module, the name, the
+  // parameters' kinds and the result's, "-" for none, "?" before the
+  // value of a Result that catches a throw.
+  const sigs = new Map();
+  for (const sec of WebAssembly.Module.customSections(module, "deox.js")) {
+    for (const line of new TextDecoder().decode(sec).split("\n")) {
+      const [mod, name, params, result] = line.split("\t");
+      if (result !== undefined) sigs.set(mod + "\t" + name, { params: params ? params.split(",") : [], result });
+    }
+  }
   for (const imp of WebAssembly.Module.imports(module)) {
     if (imp.kind !== "function") continue;
     let have;
@@ -606,11 +683,14 @@ export async function run(wasm, opts = {}) {
       const m = await jsModule(imp.module);
       have = m[imp.name];
       if (typeof have !== "function") throw new Error(`${imp.module} has no exported function ${imp.name}, which the program declares extern "js"`);
+      const sig = sigs.get(imp.module + "\t" + imp.name);
+      if (sig) have = jsWrap(imp.name, have, sig);
     }
     (imports[imp.module] ??= {})[imp.name] = have ?? (() => ERR.NOSYS);
   }
   const instance = await WebAssembly.instantiate(module, imports);
   memory = instance.exports.memory;
+  exports = instance.exports;
   const enter = (f) => (jspi ? WebAssembly.promising(f) : f);
   const ex = instance.exports;
   let code = 0;

@@ -94,6 +94,22 @@ dx_string dx_str_from(const char *data, dx_size len) {
 	return (dx_string){b, 0, len};
 }
 
+#if defined(__wasm__)
+/* A page's JavaScript (docs/js.md): the host writes a string it hands
+ * the program, a result or what a function threw, into a buffer of n
+ * bytes from here, and the program takes the buffer by the address of
+ * its data. dx_js_panic is a throw from a function whose result does
+ * not catch it, its message written so. */
+char *dx_js_alloc(int32_t n) __attribute__((export_name("dx_js_alloc")));
+char *dx_js_alloc(int32_t n) { return dx_strbuf_alloc((dx_size)n)->data; }
+
+__attribute__((noreturn)) void dx_js_panic(char *msg) __attribute__((export_name("dx_js_panic")));
+__attribute__((noreturn)) void dx_js_panic(char *msg) {
+	dx_strbuf *b = (dx_strbuf *)(msg - __builtin_offsetof(dx_strbuf, data));
+	dx_panic((dx_string){ b, 0, b->len });
+}
+#endif
+
 dx_string dx_str_concat(dx_string a, dx_string b) {
 	dx_strbuf *r = dx_strbuf_alloc(a.len + b.len);
 	__builtin_memcpy(r->data, dx_str_data(a), a.len);

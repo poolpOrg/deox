@@ -4,45 +4,129 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/poolpOrg/deox/internal/ast"
 	"github.com/poolpOrg/deox/internal/checker"
 	"github.com/poolpOrg/deox/internal/types"
 )
 
 // jsImport declares an extern "js" function (docs/js.md) as a
 // WebAssembly import from the module of its JS file, and a function
-// of the program's around it, which the calls name. An import's
-// result narrower than an i32 is taken as an i32 and narrowed, so a
-// u8 holds a u8 and a bool 0 or 1 whatever the JS returned.
+// of the program's around it, which the calls name. What does not
+// cross as a number is lowered here and raised by the host's wrapper,
+// which the function's line in the module's deox.js section drives:
+//
+//   - a string or a []u8 parameter is its data's address and length;
+//   - a string result is the address of the data of a buffer the host
+//     filled through dx_js_alloc, whose length is in the buffer;
+//   - a Result[T, js.Error] result is the address of the thrown
+//     message's data, or 0, with the value written through a last
+//     parameter, the address of a T;
+//   - a result narrower than an i32 is taken as an i32 and narrowed, so
+//     a u8 holds a u8 and a bool 0 or 1 whatever the JS returned.
 func (g *Gen) jsImport(inst *fnInst) {
 	fn, sig := inst.fn, inst.sig
 	imp := g.info.JS[fn]
 	inst.name = g.uniqueName("dxj_" + sanitize(fn.Name()))
-	var params, args []string
+	if !g.jsHelpers {
+		g.jsHelpers = true
+		g.protos.WriteString("static inline dx_string dx_js_string(char *p) { dx_strbuf *b = (dx_strbuf *)(p - __builtin_offsetof(dx_strbuf, data)); return (dx_string){ b, 0, b->len }; }\n")
+	}
+	var params, iparams, args, kinds []string
 	for i, p := range sig.Params {
-		params = append(params, fmt.Sprintf("%s a%d", g.cType(p.Type), i))
-		args = append(args, fmt.Sprintf("a%d", i))
+		a := fmt.Sprintf("a%d", i)
+		params = append(params, g.paramCType(p)+" "+a)
+		k := checker.JSKind(p.Type)
+		kinds = append(kinds, k)
+		switch k {
+		case "string":
+			iparams = append(iparams, "const char *", "int32_t")
+			args = append(args, "dx_str_data("+a+")", "(int32_t)"+a+".len")
+		case "bytes":
+			s := a + "."
+			if p.Mode == ast.Mut {
+				s = a + "->"
+			}
+			iparams = append(iparams, "void *", "int32_t")
+			args = append(args, s+"ptr", "(int32_t)"+s+"len")
+		default:
+			iparams = append(iparams, g.cType(p.Type))
+			args = append(args, a)
+		}
+	}
+	rt, wide, body := g.resultCType(sig), g.resultCType(sig), ""
+	call := func() string { return inst.name + "_import(" + strings.Join(args, ", ") + ")" }
+	res := "-"
+	if r, ok := sig.Result.(*types.Named); ok && checker.IsJSResult(r) {
+		// The thrown message, or 0; the value through the last parameter.
+		val, errT := r.Args[0], r.Args[1]
+		wide, res = "char *", "?-"
+		thrown := fmt.Sprintf("if (e != NULL) return (%s){ .tag = 1, .u.v_Err = { ._0 = (%s){ .%s = dx_js_string(e) } } };\n\t", rt, g.cType(errT), fieldC("msg"))
+		if types.Identical(val, types.Unit) {
+			body = fmt.Sprintf("char *e = %s;\n\t%sreturn (%s){ .tag = 0 };", call(), thrown, rt)
+		} else {
+			res = "?" + checker.JSKind(val)
+			vt, ok := g.cType(val), "v"
+			if res == "?string" {
+				vt, ok = "char *", "dx_js_string(v)"
+			}
+			iparams = append(iparams, "void *")
+			args = append(args, "&v")
+			body = fmt.Sprintf("%s v; char *e = %s;\n\t%sreturn (%s){ .tag = 0, .u.v_Ok = { ._0 = %s } };", vt, call(), thrown, rt, ok)
+		}
+	} else if sig.Result != nil {
+		res = checker.JSKind(sig.Result)
+		ret := "return "
+		switch res {
+		case "string":
+			wide, ret = "char *", "return dx_js_string("
+		case "bool":
+			wide, ret = "int32_t", "return 0 != "
+		case "i8", "i16":
+			wide, ret = "int32_t", "return ("+rt+")"
+		case "u8", "u16":
+			wide, ret = "uint32_t", "return ("+rt+")"
+		}
+		body = ret + call()
+		if res == "string" {
+			body += ")"
+		}
+		body += ";"
+	} else {
+		body = call() + ";"
 	}
 	if len(params) == 0 {
 		params = []string{"void"}
 	}
-	rt, wide, ret := g.resultCType(sig), g.resultCType(sig), "return "
-	if b, ok := sig.Result.(*types.Basic); ok {
-		switch b.Kind {
-		case types.Bool:
-			wide, ret = "int32_t", "return 0 != "
-		case types.I8, types.I16:
-			wide, ret = "int32_t", "return ("+rt+")"
-		case types.U8, types.U16:
-			wide, ret = "uint32_t", "return ("+rt+")"
-		}
-	}
-	if sig.Result == nil {
-		ret = ""
+	if len(iparams) == 0 {
+		iparams = []string{"void"}
 	}
 	fmt.Fprintf(&g.protos, "__attribute__((import_module(%s), import_name(%s))) %s %s_import(%s);\n",
-		cString(imp.Module), cString(fn.Name()), wide, inst.name, strings.Join(params, ", "))
-	fmt.Fprintf(&g.protos, "static inline %s %s(%s) { %s%s_import(%s); }\n",
-		rt, inst.name, strings.Join(params, ", "), ret, inst.name, strings.Join(args, ", "))
+		cString(imp.Module), cString(fn.Name()), wide, inst.name, strings.Join(iparams, ", "))
+	fmt.Fprintf(&g.protos, "static inline %s %s(%s) {\n\t%s\n}\n", rt, inst.name, strings.Join(params, ", "), body)
+	// The line of the deox.js section the host builds the wrapper from:
+	// the module, the name, the parameters' kinds and the result's, "-"
+	// for none and "?" before a Result's value (docs/js.md).
+	line := strings.Join([]string{imp.Module, fn.Name(), strings.Join(kinds, ","), res}, "\t") + "\n"
+	fmt.Fprintf(&g.protos, "__asm__(\".section .custom_section.deox.js,\\\"\\\",@\\n.ascii \" %s \"\\n.text\\n\");\n", cString(asmString(line)))
+}
+
+// asmString is s as an assembler's string literal, quoted.
+func asmString(s string) string {
+	var b strings.Builder
+	b.WriteByte('"')
+	for _, c := range []byte(s) {
+		switch {
+		case c == '"' || c == '\\':
+			b.WriteByte('\\')
+			b.WriteByte(c)
+		case c < ' ' || c > '~':
+			fmt.Fprintf(&b, "\\%03o", c)
+		default:
+			b.WriteByte(c)
+		}
+	}
+	b.WriteByte('"')
+	return b.String()
 }
 
 // JSFiles returns the JS files a program's extern "js" functions are

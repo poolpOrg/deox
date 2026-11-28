@@ -2514,7 +2514,9 @@ Handle's take, and check and cancelled for the task that asks);
 through a raw pointer, and fence, each with a memory order written at
 the call, §2.7) and <code>volatile</code> (read and write of a number through a
 raw pointer, as one access the compiler keeps), both in <code>unsafe</code> and
-both built for every target, <code>none</code> included;
+both built for every target, <code>none</code> included; <code>js</code> (what a page's
+JavaScript functions, §9, name beyond numbers, strings and byte
+slices: <code>js.Error</code>, what one threw, by <code>String(e)</code>);
 <code>random</code> (a seeded generator: integers, floats, gaussian, bytes,
 shuffle and pick, not for secrets; and <code>uuid()</code> and <code>entropy_bytes(n)</code>,
 which take no generator and every byte from the system's); <code>rand</code>
@@ -3321,13 +3323,24 @@ declarations (docs/js.md). Each is a WebAssembly import from the module
 named by the package's path and the JS file beside the declaring one,
 <code>app/app_wasi.js</code> for <code>app_wasi.dx</code>, whose export of the same name is
 the implementation; <code>deox web</code> copies the file under <code>js/</code> and the host
-refuses to start a program whose file lacks one. A parameter and the
-result are a <code>bool</code>, a fixed-width integer of up to 64 bits, <code>int</code>,
-<code>uint</code>, <code>f32</code> or <code>f64</code>, passed as the WebAssembly JS API passes them (a
-64-bit integer is a <code>bigint</code>); a result narrower than 32 bits is
-narrowed as it comes back. The call is foreign, in <code>unsafe</code>, and
-charged <code>ffi</code> (docs/capabilities.md). A declaration is refused for any
-other target, and a file for the page goes under the <code>_wasi</code> suffix.</p>
+refuses to start a program whose file lacks one. A parameter is a
+<code>bool</code>, a fixed-width integer of up to 64 bits, <code>int</code>, <code>uint</code>, <code>f32</code>,
+<code>f64</code>, a <code>string</code> or a <code>[]u8</code>, borrowed, or a <code>mut []u8</code>; the result
+is one of them but the slice, nothing, or a <code>Result[T, js.Error]</code> of
+one (std/js). A <code>bool</code> crosses as a <code>boolean</code>, a 64-bit integer as a
+<code>bigint</code>, any other number as a <code>number</code>, unsigned ones raised as
+unsigned; a <code>string</code> as a JS string, decoded from UTF-8 and encoded
+back, a copy each way; a <code>[]u8</code> as a <code>Uint8Array</code> viewing the slice's
+elements, so that what JS writes into a <code>mut []u8</code> is in the slice,
+valid for the call only. A result of another JS type than the one
+declared (a <code>number</code> where a <code>bigint</code> is, a <code>string</code> where a
+<code>number</code> is) is a <code>TypeError</code>. Whatever the function throws, that
+<code>TypeError</code> included, is the error of a <code>Result[T, js.Error]</code>, whose
+<code>message()</code> is <code>String(e)</code>; with any other result it is a panic,
+"f threw " and that text. A result narrower than 32 bits is narrowed as
+it comes back. The call is foreign, in <code>unsafe</code>, and charged <code>ffi</code>
+(docs/capabilities.md). A declaration is refused for any other
+target, and a file for the page goes under the <code>_wasi</code> suffix.</p>
 <h3 id="91-other-languages"><a href="#91-other-languages">9.1 Other languages</a></h3>
 <p>The goal is to tap into existing libraries wherever they are written. The
 route is always the C ABI, because every language that matters can speak it:</p>
