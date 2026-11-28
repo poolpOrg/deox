@@ -360,7 +360,7 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 		if bp, ok := s.Pattern.(*ast.BindPat); ok {
 			name = bp.Name
 		}
-		c.requireClosed(op, t, "give the variable a type, as in "+kw+" "+name+": %s = ...")
+		t = c.requireClosed(op, t, "give the variable a type, as in "+kw+" "+name+": %s = ...")
 	}
 	c.keepBoxed(op, want, "the value of this let")
 	if op.borrowed && op.tempRef && !op.mixed {
@@ -423,12 +423,21 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 // requireClosed reports a value whose type t still names a type
 // parameter nothing fixed, Err("e") or None where no type says the rest:
 // no later statement will, there being no inference across statements.
-// fix says how to give it one, %s the type.
-func (c *Checker) requireClosed(op *operand, t types.Type, fix string) {
+// fix says how to give it one, %s the type. It returns t with what
+// is open made invalid, so that what is bound from the value, the v of
+// a while let Some(v), is not reported again where it is used.
+func (c *Checker) requireClosed(op *operand, t types.Type, fix string) types.Type {
 	if op.v != nil || !c.hasFreeParam(t) {
 		// A variable that is open was said so where it was declared.
-		return
+		return t
 	}
+	free := map[*types.TypeParam]types.Type{}
+	mentionsParam(t, func(p *types.TypeParam) bool {
+		if c.hasFreeParam(p) {
+			free[p] = types.Typ[types.Invalid]
+		}
+		return false
+	})
 	what := "the type of this value"
 	if n, ok := t.(*types.Named); ok && isOpenType(n) {
 		what = "the " + openParams(n) + " of this value"
@@ -437,8 +446,11 @@ func (c *Checker) requireClosed(op *operand, t types.Type, fix string) {
 		}
 	}
 	c.errorf(op.pos, "cannot infer %s, and nothing here says it; %s", what, fmt.Sprintf(fix, t))
+	return types.Subst(t, free)
 }
 
+// declarePatternInvalid declares the names a pattern binds as invalid,
+// for a subject that was: what is done with them is not reported again.
 func (c *Checker) declarePatternInvalid(p ast.Pattern) {
 	switch p := p.(type) {
 	case *ast.BindPat:
@@ -449,6 +461,22 @@ func (c *Checker) declarePatternInvalid(p ast.Pattern) {
 		for _, e := range p.Elems {
 			c.declarePatternInvalid(e)
 		}
+	case *ast.VariantPat:
+		for _, e := range p.Args {
+			c.declarePatternInvalid(e)
+		}
+	case *ast.StructPat:
+		for _, f := range p.Fields {
+			c.declarePatternInvalid(f.Pat) // a BindPat for the shorthand { name }
+		}
+	case *ast.OrPat:
+		if len(p.Alts) > 0 {
+			// Every alternative binds the same names.
+			c.declarePatternInvalid(p.Alts[0])
+		}
+	case *ast.AtPat:
+		c.declarePatternInvalid(p.Bind)
+		c.declarePatternInvalid(p.Pat)
 	}
 }
 

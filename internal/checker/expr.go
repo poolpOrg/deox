@@ -871,6 +871,10 @@ func (c *Checker) ident(e *ast.Ident, want types.Type) *operand {
 			c.errorf(e.At, "%s is used before its declaration is complete", e.Name)
 			return c.invalidOp(e.At)
 		}
+		if o.Type == types.Typ[types.Invalid] {
+			// What made it invalid was reported where it was declared.
+			return c.invalidOp(e.At)
+		}
 		if _, ok := o.Type.(*types.FieldHandle); ok {
 			c.errorf(e.At, "%s is a field handle, not a value: use %s.name, %s.index or %s.get(v)", e.Name, e.Name, e.Name, e.Name)
 			return c.invalidOp(e.At)
@@ -3935,7 +3939,7 @@ func (c *Checker) subjectExpr(e ast.Expr, own bool, what string) *operand {
 		c.subjectTuple = t
 	}
 	op := c.valueExpr(e, nil, what)
-	c.requireClosed(op, op.typ, "bind it to a variable with a type first, let x: %s = ...")
+	op.typ = c.requireClosed(op, op.typ, "bind it to a variable with a type first, let x: %s = ...")
 	c.subjectTuple = nil
 	return op
 }
@@ -4519,7 +4523,13 @@ func (c *Checker) matchExpr(e *ast.MatchExpr, want types.Type) *operand {
 	c.closeXl()
 	if subj.mode == invalid {
 		for _, arm := range e.Arms {
+			c.pushScope()
+			c.declarePatternInvalid(arm.Pattern)
+			if arm.Guard != nil {
+				c.expr(arm.Guard, nil)
+			}
 			c.expr(arm.Body, nil)
+			c.popScope()
 		}
 		return subj
 	}
