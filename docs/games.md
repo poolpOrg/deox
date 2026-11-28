@@ -1,9 +1,10 @@
 # A game framework through the FFI: a design sketch
 
-Status: a sketch, nothing of it built. It is written to find out
-whether a C game framework can be used from deoxlang as it is written,
-through `import "SDL3/SDL.h"`, by a small game that CI plays without
-a screen, and to fix what that finds wrong with the FFI. It is issue
+Status: a sketch, nothing of it built. The main thread is
+docs/gui.md's (#85). It is written to find out whether a C
+game framework can be used from deoxlang as it is written, through
+`import "SDL3/SDL.h"`, by a small game that CI plays without a screen,
+and to fix what that finds wrong with the FFI. It is issue
 #80, from the website's persona page: "not yet a fit if you need
 bindings to a game engine".
 
@@ -166,39 +167,34 @@ outside std (below).
 
 ### The main thread
 
-Two guarantees, one for `main` and one for any task:
+This sketch takes the design of docs/gui.md (#85), which meets the
+same rule for windows, and adds nothing of its own: two mechanisms for
+one rule would be one too many. `runtime.main_thread(f)` runs `f` on
+the process's first thread, which stops being a worker and hosts
+whichever task asks for it, until `f` returns; the task may park inside
+and is run there again when woken.
 
-- **The main task starts on the process's first thread.** `dx_run`
-  puts it in the first worker's next slot instead of the global queue,
-  before the other workers start, so nothing can take it first. This
-  costs nothing and makes a C program's "call it first thing in `main`"
-  true of deoxlang.
-- **`runtime.lock_thread()` keeps a task on its thread.** It returns a
-  `ThreadLock`, owned, not `Send`, whose drop lets the task go, Go's
-  `LockOSThread` with deterministic cleanup:
+```dx fragment
+fn main() {
+    runtime.main_thread(fn() {
+        unsafe { discard SDL.SDL_Init(SDL.SDL_INIT_VIDEO as u32) }
+        game.run()        // every frame on the first thread
+    })
+}
+```
 
-  ```dx fragment
-  fn main() {
-      let _thread = runtime.lock_thread()   // the first thread, until main returns
-      unsafe { SDL.SDL_Init(SDL.SDL_INIT_VIDEO) }
-      ...
-  }
-  ```
+A game wants nothing more. Its loop is on the first thread for as
+long as it runs; a task that computes the next level or loads a file
+runs anywhere and hands its result over a channel, which the loop
+reads between frames with `select` and `default`. A GL or Metal
+context, per thread, is made and used inside `f`, so it is the first
+thread's. SDL's callbacks, an event watch or `SDL_AppIterate`, run on
+the thread SDL calls them on, which is the first one when SDL is
+driven from `f`.
 
-  While the lock is held the task runs on that thread only. When it
-  parks, its thread gives its queues to another, as a thread in a long
-  foreign call does (SPEC §6.2), and waits; readying the task wakes that
-  thread and nothing else. When a long foreign call returns and finds
-  its queues gone, a locked task runs on without queues, as a callback
-  does: a task it spawns or wakes goes to the global queue. Nothing
-  else on the thread runs while the lock is held, so state C keeps per
-  thread, a GL context or `errno`, is the task's for as long as it
-  holds it. Locks nest, counted, as Go's do. The simulated scheduler
-  has one thread and takes the lock as a no-op.
-
-  It is a library function and not an attribute on `main` because a GL
-  context wants it in any task, and a server that talks to a C library
-  with thread-local state wants it in a pool of tasks.
+What the game would add to gui.md is a test: the headless run of step 4
+on macOS-15, where the window is a real Cocoa one and a call off the
+first thread aborts.
 
 ### The game, played headless
 
@@ -231,10 +227,8 @@ for a shared-library build mode (SPEC §9.1) first.
 
 ## What the checker says
 
-Nothing new until the open questions are settled. A `ThreadLock` sent
-to another task is the error every non-`Send` value gives. If the
-first open question below is answered with an attribute, its errors
-are written then, each with its fix and its test.
+Nothing new: the bindings are declarations the checker already reads,
+and the main thread is a library function.
 
 ## Alternatives not taken
 
@@ -244,11 +238,14 @@ are written then, each with its fix and its test.
   union type is a language feature to want once a program needs member
   access by name, which a pointer cast covers until then.
 - **Every call on the main thread through a channel**, as Go's
-  `mainthread` does. It is a library over `lock_thread`, not instead of
-  it, and puts a channel round trip on every draw call.
-- **`main` always locked.** It would cost a program that spawns
-  nothing nothing, but a server's `main` that accepts and hands off would
-  pin a worker's thread to a task that sleeps; asking is one line.
+  `mainthread` does. It puts a channel round trip on every draw call;
+  `main_thread` puts the whole loop there instead.
+- **`runtime.lock_thread()`**, Go's `LockOSThread` with a guard that
+  unlocks on drop, which this sketch proposed first. It keeps a task on
+  whatever thread it is on, which is the first one only if the task is
+  `main` and nothing has moved it yet; gui.md's function names the
+  thread that matters. A library with thread-local state on another
+  thread is a case for it, and none has come up.
 - **raylib**, for its smaller and flatter API. Above: it would test less
   of the FFI and needs a GL context in CI.
 
@@ -266,14 +263,10 @@ Each step is one pull request with its tests.
    checks, imported as a header by a program that declares the union,
    passes it to C and reads a member, in `TestPrograms` and
    `TestLLVMBackend`; demo.h's expectations change for its union.
-2. **The main thread.** The main task in the first worker's slot, and
-   `runtime.lock_thread()` in runtime/deox.c and std/runtime. Test: a
-   program that compares its thread with the process's first
-   (`pthread_main_np` on macOS and the BSDs, `gettid() == getpid()` on
-   Linux) at the start of `main`, and again after a receive, a sleep and
-   a C call of a millisecond while other tasks run, with and without the
-   lock, under both backends; a locked task in a spawned task keeps its
-   thread across the same; a `ThreadLock` moved to `spawn` is refused.
+2. **The main thread** is docs/gui.md's step 1 (#85), built there.
+   This step waits for it and adds what a game needs of it: a program
+   that calls `SDL_Init` and makes a window inside `main_thread`, run
+   on macOS-15 in step 4's job. It is not built twice.
 3. **Small float structs by value.** A C file of the test's that takes
    and returns `struct { float x, y; }` and `{ float r, g, b, a; }`,
    both ways across a callback too. Test: in `TestPrograms` and
@@ -286,30 +279,30 @@ Each step is one pull request with its tests.
    is a real Cocoa one and the main-thread rule bites; its skip
    allowed nowhere else. The bindings' remaining gaps found by writing
    it are fixed here or listed in this sketch.
-5. **The SPEC.** §9 for unions, directories and macros, §6.2 for the
-   main task and `lock_thread`, §11.20 for the union's layout, and the
+5. **The SPEC.** §9 for what step 3 and 4 settle, §11.20 for the
+   union's layout, and the
    persona page's line, which the website's owner changes.
 
 ## Open questions
 
-- **A thread lock as a value or as an attribute.** `runtime.lock_thread()`
-  above, or `@main_thread` on an `extern "c"` declaration, which would
-  make the runtime check, at the call, that it runs on the first thread
-  and panic otherwise (one comparison a call), so a binding could say
-  which of its functions need it. The two do not exclude each other;
-  the attribute is what a safe binding would want to write once. This
-  decides step 2.
+- **Which main-thread design.** This sketch first proposed
+  `runtime.lock_thread()` and now takes gui.md's `main_thread(f)`; the
+  choice between them is asked on #85 and decides step 2. If a binding
+  should also say which of its functions need the first thread,
+  `@main_thread` on an `extern "c"` declaration could make the runtime
+  check it at the call (`is_main_thread`, one comparison) and panic
+  rather than let Cocoa abort.
 - **User data in callbacks.** A callback reaches the program's state
   through the `void *` C gives back. Today that is `ffi.as_void(&x)`
-  in `unsafe`, with nothing keeping `x` alive. A `cgo.Handle`, a table
-  of owned values named by integers, makes the round trip safe at the
-  cost of a lookup; a borrow that C holds for the length of one call
-  (`SDL_qsort_r`) needs nothing more than today. The game does not need
-  either.
+  in `unsafe`, with nothing keeping `x` alive. gui.md's step 4,
+  `ffi.Handle[T]` after `cgo.Handle`, a table of owned values named by
+  integers, makes the round trip safe at the cost of a lookup; a borrow
+  that C holds for the length of one call (`SDL_qsort_r`) needs nothing
+  more than today. The game needs neither.
 - **Union members by name.** Whether a bound union should carry a method
   per member (`ev.as_key() -> *SDL_KeyboardEvent`), written by the
   binding, so that a program does not spell the cast.
 - **SDL's own `main`.** `SDL_main.h` renames `main` on some platforms
   (iOS, Android, the GDK). A desktop game never includes it; the mobile
-  targets of #84 will, and should meet this sketch's main thread rather
+  targets of #84 will, and should meet the same `main_thread` rather
   than another.
