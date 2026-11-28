@@ -28,8 +28,8 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>targets.md</b></nav>
 <main>
 <h1 id="riscv64-and-32-bit-targets-a-design-sketch"><a href="#riscv64-and-32-bit-targets-a-design-sketch">riscv64 and 32-bit targets: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Step 1 is done; its <em>Done</em>
-paragraph says what was built and how it is tested. It is written to find out what it
+<p>Status: a sketch, being built step by step. Steps 1 and 2 are done;
+their <em>Done</em> paragraphs say what was built and how it is tested. It is written to find out what it
 takes for deoxlang to run on riscv64 and on 32-bit machines (arm32,
 rv32, i386, wasm32 natively), and whether SPEC §4.1's "<code>int</code>, <code>size</code>
 and <code>offset</code> are 64 bits" survives a target whose pointers are 32.
@@ -278,9 +278,31 @@ ok/basics, generics, tasks and collections as the native build
 prints them, release and <code>-g</code>, wordcount, and a CPU profile of
 pingpong.</p>
 </li>
-<li><strong>The LLVM backend and musl on riscv64.</strong> Frame records in the IR,
+<li>
+<p><strong>The LLVM backend and musl on riscv64.</strong> Frame records in the IR,
 and <code>linux-musl/riscv64</code> through zig. Test: step 1's programs with
-<code>-backend=llvm</code>, and the musl build, under qemu.</li>
+<code>-backend=llvm</code>, and the musl build, under qemu.</p>
+<p><em>Done.</em> The LLVM backend builds for riscv64, and the refusal of
+step 1 is gone. What step 1 took for a riscv64 failure was clang
+16's: given an IR file, it drops the bitcode <code>-mlink-bitcode-file</code>
+names, on every architecture, so the C unit and its <code>main</code> never
+reach the object. Clang 18, CI's, and 19 link it. The IR needed
+nothing new: riscv64 builds keep frame pointers in release, so
+<code>cgen.FramePointers</code> marks every function <code>"frame-pointer"="all"</code>,
+which is the record the runtime walks at <code>fp - 16</code>.
+<code>linux-musl/riscv64</code> needed nothing either: <code>zig cc -target
+riscv64-linux-musl</code> builds it, and musl's <code>mcontext_t</code> has the
+<code>__gregs</code> that <code>DX_UC</code> reads. Tested by <code>TestCrossBuildRuns</code>, now
+for <code>linux/riscv64</code> and <code>linux-musl/riscv64</code>: sum's, pipe's and
+sim's selftests against the native output and debug's panic trace,
+each under both backends. CI has no zig, so the musl one is an
+allowed skip there, as linux-musl/arm64's is. By hand, under qemu
+with clang 19 and with zig 0.14.1: <code>-g</code> panic traces under both
+backends, and a CPU profile of an LLVM build that walks up to
+<code>dx_task_entry</code>, with glibc and with musl. <code>TestTargetErrors</code> now
+names <code>linux/riscv32</code> as the unknown architecture, since riscv64 is
+known.</p>
+</li>
 <li>**<code>none/riscv64</code>.** The freestanding runtime's <code>sqrt</code>, a boot stub
 for qemu's <code>virt</code> machine under OpenSBI. Test: <code>TestBoot</code> gains the
 riscv64 kernel; <code>TestFreestanding</code>'s program linked into a host
