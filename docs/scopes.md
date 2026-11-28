@@ -1,0 +1,400 @@
+# Structured concurrency: a design sketch
+
+Status: a sketch, not a decision. Nothing of it is implemented. It is
+written to find out whether a task can be given a lexical lifetime in
+deoxlang, so that the tasks a function starts end before it returns,
+and what that buys: results without channels, errors that cancel,
+cancellation without a `ctx` argument, and tasks that borrow.
+
+## Why
+
+`spawn` starts a task and forgets it (SPEC §6.1, SYNTAX.md §11). The
+runtime makes a task (`dx_spawn` in `runtime/deox.c`), puts it on a
+queue, and keeps nothing that would let the spawner wait for it. When
+the main task returns, `dx_schedule` begins the end of the process
+(`dx_stop_begin`) and every other task stops where it is, its
+destructors not run. A program that wants to wait builds it:
+
+- a `sync.WaitGroup`, `add` before each spawn and `done` at each end,
+  as `std/crypto/argon2` does for its lanes;
+- a channel of results, sized by hand, as `examples/wordcount.dx`
+  does, with the errors carried in the values;
+- a `context.Context` passed to every function that may wait, and a
+  `select` on `ctx.done()` at every place it waits.
+
+The checker sees none of it: a forgotten `done` hangs the program, an
+error does not stop the siblings, a context is dropped by the first
+function that forgets to pass it on. And since a
+spawned task may outlive the frame that spawned it, it may borrow
+nothing (§2.9, Closures): `spawn f(args)` takes every non-trivial
+argument by `own`, a spawned closure captures by move, and the checker
+refuses the rest ("the task may outlive it"). A task that reads a
+large table copies it, or the table lives behind a `sync.mutex`, as
+argon2's blocks do.
+
+This serves programs that fan out: a backend handler that needs three
+services' answers or none, an agent that runs its tool calls at once
+and gives up on all of them at its deadline, a sysadmin tool that
+checks a hundred hosts, a server that stops its connections.
+
+Trio's nurseries and Kotlin's `coroutineScope` wait for every child
+and cancel the rest on the first failure, with cancellation an
+exception raised at each suspension point. Go's `errgroup` is the same
+as a library, the context threaded by hand. Swift's task groups carry
+cancellation implicitly. Rust's `thread::scope` lets threads borrow
+from the frame, because the scope joins before the frame ends.
+
+deoxlang is placed to have all of it at once. Borrows are lexical
+(§2.2) and the checker already records which places each borrow
+derives from (§2.9), so a scope that ends at a brace is a borrow the
+checker understands. Shareability is inferred (§6.3), so what may be
+read from two tasks at once is known without a `Sync`. And errors are
+values with `?` (§7.4), so the first error of a child can come back
+through the parent's `?` without an exception.
+
+## The idea
+
+A **task scope** is a value of the builtin type `task.Scope[E]`,
+bound by `with`. Tasks started through it are its children:
+
+```
+import "task"
+
+fn profile(id: int) -> Result[Page, Error] {
+    with s = task.scope() {
+        let user = s.spawn(fn() { return users.get(id) })
+        let feed = s.spawn(fn() { return posts.recent(id, 20) })
+        s.wait()?
+        return Ok(render(user.take(), feed.take()))
+    }
+}
+```
+
+- `s.spawn(f)` starts `f` as a task and returns a `task.Handle[T]`,
+  where `f` is a `fn() -> Result[T, E]`. The closure's result type is
+  inferred as for any closure (SYNTAX.md §15), and `?` in it lifts into
+  `E` as anywhere (§7.2).
+- `s.wait()` takes the scope by `own`, parks until every child has
+  ended, and returns `Result[(), E]`: `Ok` when all succeeded, else the
+  first error. It is the guard pattern of §2.8, as `tx.commit()` is in
+  SYNTAX.md §10.
+- The first child to return `Err` cancels the others (below). Errors
+  after the first are dropped.
+- `h.take()` takes the handle by `own` and returns the child's `T`. It
+  is allowed only after `s.wait()?`: by then every child has succeeded,
+  so `take` has no failure to report.
+- When the block is left without `wait`, by a `?`, a `return` or a
+  `break`, the scope's destructor cancels the children, waits for them,
+  and drops what they returned. That is the one join that reports
+  nothing: the block is already leaving with a reason of its own.
+
+`task.scope()` is `task.Scope[Error].new()`, the boxed error every
+error lifts into. A scope with a typed error is written
+`task.Scope[FetchError].new()`, a function on a generic type as in
+SYNTAX.md §6.
+
+### `with`, not a keyword
+
+A keyword (`scope s { ... }`) was weighed: the block could be a value,
+and the grammar would name the join. But `scope` is a name programs
+use, and the keyword says nothing `with` does not: a `with` block owns
+its binding and drops it at every exit, unwinding included (SYNTAX.md
+§10), and a `Scope`'s drop is the join. Both backends already lower
+`with` to a block with a cleanup (`genWith` in
+`internal/cgen/body.go`). The checker knows `Scope` as a builtin type,
+as it knows `sync.Mutex`; binding one anywhere but in a `with` is an
+error, so the join is always at a brace.
+
+## Borrowing from the enclosing frame
+
+A child cannot outlive its scope, and its scope cannot outlive the
+`with`. So a child may borrow what outlives the `with`. This is the
+rule, in terms the checker already has:
+
+- A capture of a variable **declared before the `with`** is a borrow
+  of that variable, held until the `with` ends.
+- A capture of a borrow local is allowed when every place it derives
+  from (§2.9) is rooted before the `with`. A loop variable over a
+  parameter's list borrows the list, which qualifies.
+- A capture of a variable **declared inside the `with` body** is a
+  move, as for `spawn` today: the body's locals are dropped before the
+  scope's cleanup runs, so they could not be borrowed.
+- The scope itself may be captured, so a child can start siblings.
+
+What is captured by borrow must be shareable (§6.3) or trivially
+copyable: it is read from other threads. A shared borrow never touches a count (§2.9), but a child
+may `.copy()` a `string` it reads, and the object is owned by the
+parent's task under biased counting. So at the spawn, the captured
+place goes through the same share walk a move into a task makes today
+(`shareFn` in `internal/cgen/gen.go`), once per place per scope. A
+`List[int]` walks nothing; a `List[string]` marks each string shared.
+
+```
+fn checksum(data: []u8) -> Result[u64, Error] {
+    let mid = data.len() / 2
+    mut left: u64 = 0
+    mut right: u64 = 0
+    with s = task.scope() {
+        s.spawn(fn() { left = fold(data[..mid]); return Ok })
+        s.spawn(fn() { right = fold(data[mid..]); return Ok })
+        s.wait()?
+    }
+    return Ok(left ^ right)
+}
+```
+
+Exclusivity (§2.9) extends across the children by the place rule, with
+each child's captures recorded as a borrow that lives from its spawn:
+
+- A place a child **changes** (assigns, passes by `&`, calls a `mut`
+  method on) is held by that child alone. No other child may capture a
+  conflicting place, and the parent may not use it, until `s.wait()`
+  on that path. `left` and `right` above are distinct variables, so the
+  two children are allowed; `stats.a` and `stats.b` would be too.
+- A place a child **reads** is frozen: the parent and every child may
+  read it, nobody may change or move it, until `s.wait()`.
+- After `s.wait()` returns nothing is held, even inside the block.
+- A child that changes a captured place may not be spawned in a loop,
+  or from inside another child: there would be several.
+- When the scope has waited, what a child stored into a changed place
+  was made by the child's task. The join runs the share walk over each
+  such place, so the parent's later copies are counted atomically.
+
+Indices end a static path (§2.9), so two children cannot each change a
+part of one list. The idiom is the one above: borrow the input, give
+each child its own output, assemble after `wait`. Generic code checks
+once, at the declaration (§3.1): a `T` captured by borrow needs
+`T: shareable` in its bound, and a function value needs
+`F: fn(T) -> U + shareable`, since calling a closure from two tasks at
+once would share its environment.
+
+## Cancellation and deadlines, carried by the task
+
+Every task has a **context**: the scope it is a child of, or none. The
+main task and a task from plain `spawn` have none. The runtime keeps it
+in `dx_task`, beside `pads` and the cycle roots, set by `s.spawn`. A
+scope is cancelled when a child fails, when its deadline passes, when
+the scope it was made in is cancelled, or when the block is left
+without `wait`. Cancelling a scope cancels its children's scopes, so a
+tree of nested scopes is cancelled from the root down, through a list
+the runtime keeps, with no task to propagate it. (`std/context` spawns
+a task per `with_cancel` child and per deadline to do the same.)
+
+`s.within(d)` gives a scope a deadline, which a nested scope inherits
+or shortens. The deadline is one entry in the runtime's timer heap,
+whatever the number of children.
+
+A task in a cancelled scope does not wait. Each parking operation
+completes at once, in the way its type already allows:
+
+- I/O returns `io.Error.Cancelled`. The runtime's calls already take a
+  stop channel (`dx_rt_read`, `dx_rt_accept`, `dx_rt_dial`,
+  `dx_wait_fd_or`) for `set_stop` and `dial_until`; when none is set,
+  the stop is the task's scope.
+- A receive yields `None`, as from a closed channel, so a loop of
+  `let j = <-jobs or break` ends.
+- A send that would wait drops its value and returns.
+- `time.sleep` returns early; `time.sleep_or` returns false.
+- A `select` that would wait takes its `case <-task.done():` arm, else
+  its `default:`, else its first receive arm with `None`.
+- `WaitGroup.wait` and `Mutex.lock` still wait: they guard state the
+  task may be in the middle of changing.
+
+None of this can make a wrong result look right. A cancelled child's
+`Ok` is never read: the scope's `wait` returns the error that
+cancelled it, and `take` is only reachable after an `Ok` wait. For a
+loop that computes without parking, `task.check()?` returns
+`Err(task.Error.Cancelled)` or `Err(DeadlineExceeded)`, and
+`task.cancelled()` says the same as a bool.
+
+A deadline or a parent's cancellation must reach the scope's error
+type, so `task.Scope[E].new()` asks that `task.Error` lift into `E`:
+`E` is `Error`, or has a variant whose payload is `task.Error`.
+
+For libraries that take a `context.Context` (`sql.exec_ctx`,
+`http2.serve_ctx`), `task.context()` returns one that is done when the
+current task's scope is. The other way, `s.within_context(ctx)` makes a
+scope that is cancelled when `ctx` is done. Code that threads contexts
+keeps working.
+
+```
+fn serve(l: own net.Listener, h: Handler) -> Result[(), Error] {
+    with s = task.scope() {
+        loop {
+            let conn = l.accept()?   // Cancelled when this task's own scope is
+            s.spawn(fn() { return h.serve_conn(conn) })
+        }
+    }
+}
+```
+
+Here `conn`, declared in the body, moves into the child; `h`, a
+parameter, is borrowed and must be shareable. When the task running
+`serve` is cancelled, as a child of a scope of its own, `accept`
+fails, the `?` leaves the block, and the scope's destructor cancels
+every connection and waits for them: a server's shutdown. A handle that is not
+kept is dropped, and the child's result is dropped when it ends, so a
+scope that runs for days does not grow. A handler that should not take
+the server down returns `Ok` after logging its error (see Open
+questions).
+
+## Errors, defer, panics
+
+- `s.wait()?` that propagates is an exit through an error (§7.7): the
+  block's `errdefer`s run. A child's own `defer`s and `errdefer`s run
+  in the child, as in any function.
+- A `defer` in the `with` body runs before the scope's join; what a
+  child borrows is frozen, so it cannot be touched there.
+- A panic in a child aborts the process (§7.6); the scope does not
+  catch it.
+- A panic in the parent unwinds its frames innermost first (`dx_unwind`):
+  the body's locals, then the scope's cleanup, which cancels and waits,
+  then the frames that own what the children borrowed. The order is the
+  one `with` already gives. So no destructor runs on a place a live
+  child can read, which is what the borrow rule needs. The cost: a
+  panic waits for children that do not park before the process ends.
+
+## Both backends and the runtime
+
+- **Runtime.** `dx_scope`: a count of live children, the first error's
+  slot, a cancelled flag, the deadline's timer, the child scopes, and
+  the parked parent. `dx_scope_spawn` is `dx_spawn` with the task's
+  context set and the count raised; a child's end lowers it and readies
+  the parent at zero. A cancel readies the parked children, and each
+  park site, finding its task's scope cancelled, completes as listed;
+  the I/O calls take the scope as their stop. `deox_tasks.c`
+  (WebAssembly) runs the same code on one thread.
+- **C backend.** `s.spawn` lowers through `emitThunk`, with an
+  environment that holds a pointer for each borrowed capture and a
+  value for each moved one, plus the handle's slot. `genWith` is
+  unchanged: the scope's cleanup is its drop.
+- **LLVM backend.** `spawnStmt` in `internal/cgen/llvm2.go` gains the
+  same environment layout; the runtime calls are the C backend's.
+- **`none`** refuses `task` as it refuses `spawn` (docs/freestanding.md).
+
+## Cost
+
+Outside any scope, one load of the task's context at each park, which
+is null. In a
+scope: one allocation for the scope, an atomic increment and decrement
+per child, one park for the parent, and a share walk per borrowed
+place. A park inside a scope waits on one more source, the scope, as
+`time.sleep_or` waits on a channel beside its timer; that is the
+figure step 3 must measure. Nothing is paid per task for cancellation
+that never comes, beyond that.
+
+## What the checker says
+
+Each error says what to write:
+
+```
+error: the scope s is not waited for when the block ends here
+  --> app/feed.dx:14:5
+   |
+14 |     }
+   |     ^ end the block with s.wait()?, which returns the first error of its tasks
+```
+
+- "user.take() reads the result of a task that may still be running;
+  call s.wait()? before it"
+- "two tasks of the scope s change total; give each task a variable of
+  its own, or return each part through its handle and add them after
+  s.wait()?"
+- "total is changed by a task of the scope s, so it cannot be read
+  here; read it after s.wait()?"
+- "this task changes total and is started in a loop, so several would
+  change it at once; collect the parts through handles instead"
+- "the task borrows cache, of type ref mut Cache, which is not
+  shareable (SPEC §6.3): tasks run on other threads at once. Put it in
+  a sync.mutex, or move it into one task"
+- "the task borrows line, which derives from buf, declared inside this
+  with block and dropped before the scope waits; declare buf before
+  the with, or capture an owned copy: let line = line.copy()"
+- "task.Scope[FetchError] needs FetchError to hold a cancellation: add
+  a variant Cancelled(task.Error), or use task.scope(), whose errors
+  are boxed"
+- "a task.Scope is bound by with, so that its tasks end at a brace:
+  write with s = task.scope() { ... }"
+
+Existing code is unchanged: `spawn` stays fire-and-forget, with no
+context, the process still ends when `main` returns, and a task
+outside a scope is never cancelled, so its receives, sends and sleeps
+behave as before. `sync` and `std/context` do not change.
+
+## Alternatives not taken
+
+- **A library over `WaitGroup` and `context`.** Possible today. It
+  cannot borrow, the checker cannot see the join, and every function
+  that waits takes a `ctx`.
+- **Cancellation by unwinding the child**, as Trio and Kotlin raise.
+  deoxlang has no exceptions and a panic is for bugs (§7.6); this
+  would be a second kind of early exit for every destructor to expect.
+- **Joining every spawn at the end of its function.** It breaks every
+  server that spawns its connections.
+- **A `Result` from every channel operation.** Exact, but it changes
+  every receive and send in existing code; the completions above use
+  what the types already say.
+- **async/await.** Rejected by §6.1.
+
+## How it would be built
+
+Each step stands alone, with its own test:
+
+1. **`std/task` and `dx_scope`, with moved captures only.** `Scope`,
+   `spawn`, `wait`, `Handle.take`, the destructor's cancel and join;
+   cancellation seen only through `task.check()` and
+   `task.cancelled()`. Touches `std/task/task.dx` (new, `@builtin`),
+   `internal/checker` (the builtin type and its methods, beside
+   `spawn.go`), `internal/cgen/body.go` (`emitThunk`), and
+   `runtime/deox.c`. Test: `TestTaskScopes` in the checker, std/task's
+   tests (first error wins, siblings end, results in order of take),
+   and `examples/wordcount.dx` rewritten without its channel.
+2. **The static checks:** `wait` on every path that falls off the
+   block, `take` after `wait`, a `Scope` only in a `with`, the lift of
+   `task.Error` into `E`. Touches `internal/checker/stmt.go`
+   (`withStmt`) and the move tracking it already does per path. Test:
+   each message above, and its fix accepted.
+3. **Cancellation at park points.** The task's context in `dx_task`,
+   `dx_park` and the I/O calls' stop, receive, send, sleep and select
+   as listed. Touches `runtime/deox.c` and `runtime/deox_tasks.c`.
+   Test: a child parked in each of receive, send, select, sleep,
+   accept and read is woken by a sibling's error; `pipe`'s benchmark
+   outside any scope is unchanged, and inside one is measured.
+4. **Deadlines and nesting.** `within`, the inherited deadline, the
+   scope tree, `task.context()` and `within_context`. Test: nested
+   scopes cancelled from the root, a deadline ending an `sql` query
+   through `task.context()`, no task left behind
+   (`TestTimeoutsLeaveNothing` in `cmd/deox/sched_test.go` is the
+   model).
+5. **Borrowing.** The capture rule, the cross-child exclusivity, the
+   share walk at spawn and at join, pointers in the environment in both
+   backends (`emitThunk`, `llvm2.go`'s `spawnStmt`). Test:
+   `TestScopedBorrows` in `internal/checker` for every accepted and
+   refused case above; `checksum` and a parallel map over a borrowed
+   slice under `DEOX_CFLAGS=-fsanitize=thread` and under both backends.
+6. **Unwinding through a scope.** The parent's panic joins before the
+   outer frames' destructors. Test: a parent that panics while children
+   read a borrowed list, under AddressSanitizer, finding no use after
+   free.
+7. **Users.** argon2's lanes, `std/context`'s propagation and
+   `http`'s per-connection tasks moved onto scopes, measured.
+
+## Open questions
+
+- **Supervision.** A server wants a scope whose children's errors do
+  not cancel each other, as Erlang's supervisors and Trio's
+  `start_soon` with handlers. A `s.on_error(f)` that keeps the scope
+  running may be enough; whether it belongs in the first version is
+  unclear.
+- **Splitting a list among children.** Disjoint `mut` slices of one
+  list cannot be proven disjoint by the place rule. A `chunks_mut` that
+  the checker knows, as it knows `swap`, would cover parallel loops.
+- **Plain `spawn` inside a child.** It stays detached and without
+  context. Inheriting the scope's cancellation would be convenient and
+  would change what existing library code does when called from a
+  scope.
+- **`select` without a `task.done()` arm.** The completion above is
+  defined but arbitrary. A warning for such a select in a function only
+  called from scopes cannot be computed locally.
+- **Limiting concurrency.** `s.limit(n)`, parking a spawn while `n`
+  children run, is what a hundred hosts need; `spawn` becomes a park.

@@ -1,0 +1,399 @@
+# Compile-time evaluation: a design sketch
+
+Status: a sketch, not a decision. Nothing of it is implemented. Part
+of what it builds on is in: a package-level value whose initialiser is
+a constant expression is already emitted as static data (below, "What
+exists today"). It is written to find out whether the generated tables
+of the standard library can be computed by the compiler from ordinary
+deoxlang functions, with one answer on every target, and what that
+would cost the checker.
+
+This is step 5 of docs/reflection.md, "constant evaluation of pure
+calls, as an optimization first, then where constants are required",
+and the rule 3 it rests on. It keeps everything that section says and
+makes three things precise: what pure means, what a declaration does
+to ask for a constant, and what the evaluator does with floats.
+
+## Why
+
+A table that a program only reads is built in one of three ways today,
+and none of them is right:
+
+- **At start-up.** `std/hash` declares `let crc32_of: [256]u32 =
+  crc32_table()` and `let crc32_wide: [2048]u32 = crc32_by8()`;
+  `std/compress/bzip2` has its own `crc_of`, and `std/compress/flate`
+  its `len_sym` and `dist_sym`. Each is computed by the package
+  initialiser in every process that links the package, and lives in
+  writable memory. In a freestanding build (docs/freestanding.md) that
+  is RAM, which firmware has least of, filled at every boot by code
+  that also has to be in the image.
+- **By a script in another language.** `scripts/curve25519_tables.py`
+  writes `std/crypto/curve25519/tables.dx`, 838 lines of hex, from
+  Python's integers. The numbers are right, but they are checked by
+  nobody who reads deoxlang, and the script rots apart from the
+  package: it still writes `std/curve25519/tables.dx`, a path the
+  package left when it moved under `std/crypto`.
+- **By a Go program.** `internal/unicodegen` writes
+  `std/unicode/tables.dx`, 5803 lines, from Go's `unicode` package and
+  the Unicode Character Database files pinned in
+  `internal/unicodegen/ucd`. The Unicode version is that of the Go
+  toolchain that happens to run it.
+
+This serves the people who write tables: the authors of hashes,
+ciphers, compressors and codecs, of parsers with lookup tables, and of
+firmware, where a table in ROM is free and a table in RAM is not.
+
+Zig's `comptime` and D's CTFE run nearly anything. C++'s `constexpr`
+and Rust's `const fn` ask that each function be marked, so a library
+decides in advance what may run at build time, and marking one later
+changes its API. All four evaluate floats on the build machine, which
+is where cross-compilation and SPEC §4.3 part ways.
+
+deoxlang is placed to do better for three reasons. Integers are 64
+bits on every target, `size` included, also on wasm32
+(docs/freestanding.md), so the host and the target agree on every
+integer result without the evaluator modelling a target. Safe code
+cannot observe the target's byte order or pointer width, since those
+are reached only through `unsafe` and `ffi`, which a pure function does
+not use. And the checker already knows each ingredient of purity:
+where `unsafe` is, which calls are foreign, what spawns, what reads a
+package-level `mut`. Nothing has to be marked.
+
+## What exists today
+
+There is no `const` keyword. A package-level `let` is immutable, must
+be shareable (SYNTAX.md §3), and is initialised in import order. A
+literal takes its type from context (SPEC §4.2), and the checker
+replaces `T.max`, `T.min` and `T.epsilon` with the literal each stands
+for (`SelConst`, `internal/checker/expr.go`).
+
+`internal/cgen/static.go` evaluates the initialiser of a package-level
+value when it is a constant expression: literals, integer arithmetic
+that provably does not trap, conversions, variants, tuple, array and
+struct literals, and other package-level constants. An aggregate is an
+initialised C object, `const` for a `let`; a scalar is a `static
+const` copy in each unit that names it, an immediate in the LLVM
+backend (`llGen.scalarConst`), whose globals live in its C unit.
+`TestStaticData` and `TestScalarConstants` hold it. A call other than
+a conversion or a variant is not a constant and goes to the
+initialiser: that is the line this sketch moves. An array length is
+an integer literal or a constant type parameter
+(`internal/checker/checker.go`), never a package-level value.
+
+## The idea
+
+A call of a **pure** function is evaluated by the compiler when all of
+its arguments are constants, and replaced by its value. Where the value
+is only an optimization, a call that cannot be evaluated is left for
+run time and nothing changes. Where the program asks for a constant, it
+is an error that says why and what to write instead.
+
+The program asks with a declaration:
+
+```dx fragment
+// The CRC-32 table for the reflected polynomial 0xEDB88320: entry n is
+// the CRC of the single byte n.
+fn crc32_table() -> [256]u32 {
+    mut table = [256]u32{}
+    for n in 0..size(256) {
+        mut c = u32(n)
+        for _ in 0..8 { c = if c & 1 == 1 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 } }
+        table[n] = c
+    }
+    return table
+}
+
+const crc32_of: [256]u32 = crc32_table()
+```
+
+`crc32_table` is `std/hash`'s function, unchanged; the `const` is new.
+
+- `const` opens a package-level declaration, as `let` does, with or
+  without `pub`. It is a contextual keyword, like `type` (SYNTAX.md
+  §2), and stays a name everywhere else.
+- A `const` is a `let` whose value the compiler must find. It has the
+  same type rules (shareable, an optional type), may be used wherever a
+  `let` may, including as a pattern constant (SYNTAX.md §20), and is
+  emitted as static data: read-only memory, ROM in a freestanding
+  build.
+- A package-level `let` with a pure initialiser is evaluated the same
+  way, as an optimization. If the evaluation fails for any reason, the
+  `let` is initialised at start-up as it is today, and traps there if
+  it traps. So no existing program changes meaning.
+
+Why a keyword and not only the inference: a table that silently goes
+back to the initialiser after a change to a function it calls is the
+failure that matters, and only a declaration can make it an error. The
+keyword is the one C, C++, Go, Rust, Zig and Swift readers expect.
+
+## What pure means
+
+Purity is inferred over the call graph, never declared. A function is
+pure when nothing it can reach, through calls, methods, closures it is
+given and destructors that run:
+
+- performs I/O, or calls a builtin that only the hosted runtime
+  defines (`print`, `os`, `net`, `time`'s clock);
+- calls a foreign function, or contains an `unsafe` block;
+- starts a task, or makes, sends on or receives from a channel;
+- reads or assigns a package-level `mut`, or reads a package-level
+  `let` that is not itself a constant;
+- reads process state: the hash key (`hash.of`, SPEC §8.2), randomness,
+  the environment, the arguments;
+- calls an inexact function of `math` (below).
+
+A builtin is pure only when the evaluator has a Go implementation of
+it. Of the 286 `@builtin` declarations in the standard library, most
+are strings, builders, lists, `binary`, `bytes` and the exact half of
+`math`, and those come first; a builtin with no implementation yet is
+refused with its own message, not as impure, so that the fix is known
+to be the compiler's.
+
+Allocation is allowed. Strings, builders, lists, maps, boxes and
+`ref mut` handles made during an evaluation live in a compile-time
+heap that the evaluator owns, and whatever is not in the result is
+discarded with it. The checks of §2.6 and §2.9 run as they would at
+run time: an index out of bounds, an overflow, a borrow through a
+`ref mut` handle that the exclusivity flag refuses. Destructors run
+where §2.8 says, since a pure destructor may still write through a
+handle that the result can see.
+
+`assert` and `panic` are pure. A panic during an evaluation is a
+compile error for a `const` and leaves a `let` to run time. That makes
+a table its own test:
+
+```dx fragment
+fn make_sqrt_m1() -> [5]u64 {
+    let r = fe_pow_p14(Fe{ v: [2, 0, 0, 0, 0] })   // 2^((p - 1)/4), a helper to write
+    assert(fe_eq(fe_sq(r), fe_neg(fe_one())) == 1, "sqrt(-1) squared is not -1")
+    return r.v
+}
+
+const const_sqrt_m1: [5]u64 = make_sqrt_m1()
+```
+
+## What the result may be
+
+The result is frozen into static data, so its type must be one that
+static data can hold without code running at start-up:
+
+- numbers, `bool`, `rune`, and arrays, tuples, structs and payload
+  enums of them, which `static.go` lays out today, but for a 128-bit
+  number, which it leaves to the initialiser and which is emitted from
+  its two halves, since C has no literal for one;
+- strings, emitted as a string literal's buffer is (`DX_IMMORTAL`, so
+  `dx_inc`, `dx_dec` and `dx_share` never write to its header) and
+  `const` as well, so that it lands in read-only data;
+- `List[T]` and `ref T` of those, frozen the same way: an immortal
+  object in read-only data whose items are static. This comes after
+  the rest (step 5).
+
+A `Map` or a `Set` may be used during the evaluation but is refused in
+the result: its layout depends on the hash key, which is new in every
+process (SPEC §8.2), so it cannot be written out once. For the same
+reason iterating over one during an evaluation is refused, since its
+order is not fixed (SYNTAX.md §8). The fix in the message is the one
+`std/unicode` already uses: a sorted array and a binary search.
+
+## The evaluator
+
+The evaluator is an interpreter over the checked program: the AST with
+the checker's `Info` (types, calls, selections, variants, iterations),
+walked as the C generator walks it.
+
+- It lives in the checker (`internal/checker/eval.go` and the files
+  beside it): `const` needs it to report errors and, later, array
+  lengths need it to type a declaration. A package of its own would
+  import the checker for `Info` and be imported by it.
+- A generic function is evaluated with its type arguments bound, as a
+  C instance is generated: each frame carries the bindings, so
+  `T.max`, a `fields[T]` loop and a `match type` resolve as they do in
+  `internal/cgen/unroll.go`.
+- Values are Go values that carry their deoxlang type: integers of
+  each width with the trapping, wrapping, saturating and checked forms
+  of §4.3, IEEE floats, byte strings, arrays, structs, enums and boxes.
+  Moves are copies, since the checker has proven a moved value is not
+  read again.
+- Results are recorded in `Info.Consts`, where `Gen.constGlobal`
+  takes them as a literal initialiser: nothing new to emit.
+- As docs/reflection.md says, results are part of the unit's hash
+  (SPEC §8.7). A unit's hash already covers its sources and the hashes
+  of its imports, so a change to an evaluated function anywhere
+  rebuilds what used its value, with no new key.
+
+**Limits.** Each evaluation has a budget of steps, one per expression
+evaluated, and of memory in its heap. The starting guess is 10^8 steps
+and the bound `@embed` uses for a file, 256 MiB (`maxEmbed`), to be set
+from step 1's measurements. A declaration that needs more says so in
+its source, `@steps(1_000_000_000) const ...`, so that the build stays
+a function of the sources and no flag changes what a package means.
+When the budget runs out, the error names the declaration and the call
+chain at that moment, innermost last.
+
+## Floats
+
+SPEC §4.3 divides `math` in two, and the evaluator follows the line:
+
+- **Exact, evaluated.** `+ - * /`, the conversions and `math.sqrt` are
+  correctly rounded, and `floor`, `ceil`, `trunc`, `round`, `abs`,
+  `fmin`, `fmax` and `fmod` are exact. Go gives the same bits for each
+  on every host, provided the evaluator rounds after every operation:
+  Go may fuse `x*y + z` into one multiply-add, and an explicit
+  `float64(...)` around each product is what forbids it. `f32` is
+  rounded to `float32` after each operation, as both targets' float
+  units do. `fmin` and `fmax` follow
+  `runtime/deox_free.c`, where -0 is the smaller zero.
+- **Inexact, refused.** `sin`, `cos`, `tan`, their inverses and
+  hyperbolic forms, `exp`, `exp2`, `log`, `log2`, `log10`, `pow`,
+  `cbrt` and `hypot` are the target's C library, and §4.3 requires
+  that one call have one result on a target, whether its argument is
+  a constant or not. The compiler never evaluates one, as it never
+  lets the C compiler fold one (`target.MathFlags`). A `let` that
+  calls one stays a start-up computation; a `const` that calls one is
+  an error.
+- **Text.** A float formatted at build time (`f"{x}"`, `{x:.3e}`) must
+  be the text the program would print. The freestanding runtime
+  already reproduces the C library's formatting exactly
+  (`deox_float.c`, held by `TestFreestandingMath`); the evaluator does
+  the same in Go and joins that test. Until it does, formatting a
+  float is refused at build time.
+
+**Across host and target**, then, an evaluation gives one value, with
+one exception that is the program's choice: a function in a file
+selected by `@build` or by its name (SPEC §8.5) is the one checked for
+the target, so `-target none/arm64` evaluates the `_none` file. What
+would differ otherwise (pointer width, byte order, the C library) is
+outside what a pure function reaches.
+
+## Errors
+
+Each error names the declaration, what stopped the evaluation, the
+chain of calls that led there, and the fix. For a `let` none of these
+is printed; the value is computed at start-up as before. As
+proposed:
+
+```
+std/crypto/curve25519/tables.dx:41:31: base_table is not a constant: evaluating make_base_table() took more than 100000000 steps; write @steps(N) before the const with a larger N, or compute less at build time
+    in fe_sq at std/crypto/curve25519/curve25519.dx:176:5
+    in fe_invert at std/crypto/curve25519/curve25519.dx:242:13
+    in put_niels at std/crypto/curve25519/tables.dx:58:14
+    in make_base_table at std/crypto/curve25519/tables.dx:47:13
+```
+
+```
+app/words.dx:3:23: words is not a constant: load_words() reaches os.read_file, which reads a file when the program runs; give the file to the build with @embed("words.txt") let text: string, and compute words from text
+    os.read_file is called in load_words at app/words.dx:9:16
+```
+
+```
+synth/wave.dx:4:27: sine is not a constant: math.sin is computed by the target's C library and never at build time, so that one call has one result on a target (SPEC §4.3); declare sine with let to compute it at start-up
+    math.sin is called in make_sine at synth/wave.dx:12:22
+```
+
+A `Map` in a result, a builtin with no compile-time implementation and
+a panic are reported the same way, the panic with its message, as a
+trace is at run time.
+
+## Alternatives not taken
+
+- **Marking pure functions** (`const fn`, `constexpr`). It makes the
+  set of build-time functions an API decision, taken before anyone
+  needs it, and every library pays for it. The checker can find the
+  answer, so it does.
+- **Running anything at build time** (Zig, D). A build that reads
+  files, the clock or the network is not a function of its sources,
+  and the cache of §8.7 would be wrong. `@embed` is the one way a file
+  reaches the build, and it is already in the hash.
+- **Compiling the function for the host and running it.** Fast, but
+  it computes the host's answer, needs a host C compiler in a cross
+  build, and runs a dependency's native code during the build.
+- **Folding inexact math with correct rounding.** It would give a
+  better answer at build time than the library gives at run time, and
+  `cbrt(27.0)` would differ between a constant and a value read from a
+  file. That is the bug §4.3 records and the flags exist to prevent.
+- **A `deox generate` command.** It keeps generated text in the tree,
+  reviewed by nobody, and a second language in the build.
+
+## How it would be built
+
+In order, each step shipping on its own:
+
+1. **The evaluator, integers only, as an optimization.** Integers of
+   every width with §4.3's traps and named forms, `bool`, `rune`,
+   arrays, tuples, structs and enums, loops, `match`, calls and
+   generic instances; purity inferred over the call graph; the step
+   budget; results in `Info.Consts`, read by `Gen.constGlobal`.
+   Files: `internal/checker/eval.go` (new), `internal/checker/info.go`,
+   `internal/cgen/static.go`. Test: `TestStaticData` grows a case per
+   table of the standard library that becomes static data
+   (`std/hash`'s four, `bzip2`'s `crc_of`, `flate`'s `len_sym` and
+   `dist_sym`), each absent from the package initialiser and the same
+   bytes when built for `linux/amd64`, `none/arm64` and `wasi/wasm32`;
+   an impure initialiser, one that traps and one that runs out of
+   steps, each left in the initialiser and behaving as before.
+2. **`const`.** The declaration in `internal/parser` and
+   `internal/ast` (`ValueDecl` gains `Const`), the errors above, and
+   `@steps(n)` in the attribute set of `internal/checker/checker.go`
+   and SYNTAX.md §16. `std/hash`, `bzip2` and `flate` change their
+   tables to `const`. Test: `internal/checker/testdata` cases for
+   each error, with the call chain; a `const` used as a pattern
+   constant; `deox fmt` on the new declaration.
+3. **Floats.** The exact operations, rounded per operation, and the
+   refusal of the inexact ones. Test: `mathsame.dx` extended so that
+   each exact operation computed by a `const` equals the same
+   operation at run time, bit for bit, under both backends;
+   `TestFreestandingMath` compares the evaluator's `fmin`, `fmax`,
+   `fmod` and `sqrt` with the runtime's on its random doubles; a
+   `const` that calls `math.sin` fails with the message above.
+4. **The proof: curve25519's tables.** `std/crypto/curve25519/tables.dx`
+   becomes a page of `const` declarations computed by the package's
+   own field and group arithmetic, with compile-time checks of the
+   kind shown above (sqrt(-1) squared is -1, L times the base point is the
+   identity). `scripts/curve25519_tables.py` is deleted; the curve
+   model that `scripts/pubkey_vectors.py` imports from it (`P`, `L`,
+   `D`, `B`, `add`, `mul`, `recover_x`) moves into that script. Test:
+   before the deletion, the new constants equal the old file's,
+   compared value for value; after it, the package's vectors and the
+   RFC 8032 tests of `ed25519` pass unchanged under both backends and
+   wasmtime; the build time of the package, measured.
+5. **The compile-time heap, and frozen strings and lists.** Strings,
+   builders, lists, maps and boxes during an evaluation; strings,
+   `List[T]` and `ref T` in a result, as immortal read-only objects.
+   Files: `internal/checker/eval.go`, `internal/cgen/static.go`,
+   `internal/cgen/body.go` (the literal's emission, shared). Test: a
+   `const` list read, copied and iterated at run time under the leak
+   checker; a `Map` in a result refused; a map iterated during an
+   evaluation refused.
+6. **Constants where they are required.** An array length may name a
+   `const` of an integer type, `[block_size]u8`, which means
+   evaluating while declarations are typed and refusing a cycle with a
+   message that lists it. `deox expand PATH NAME` prints a `const`'s
+   value as a literal that `deox check` accepts. Files:
+   `internal/checker/checker.go`, `cmd/deox/expandcmd.go`. Test: a
+   length from a `const`, a cycle refused, `deox expand` on
+   `crc32_of`.
+7. **Unicode tables.** `std/unicode` computes its tables at build time
+   from the pinned UCD files, moved beside it, read with `@embed` and
+   gunzipped by `std/compress/gzip`; it needs step 5, and UCD files for
+   what Go's `unicode` supplies today. `internal/unicodegen` goes. Test:
+   `ucd_test.dx` and `unicode_test.dx` unchanged; the build time.
+
+## Open questions
+
+- **Speed.** A tree-walking interpreter in Go may run a few tens of
+  millions of steps a second. curve25519's table is about 520 group
+  operations and 264 inversions, a few million steps; UnicodeData is
+  2 MB of text to inflate and parse, which may be a few hundred
+  million. Whether that needs a compiled form of the checked program
+  (closures over the AST, or a small IR) is step 1's measurement.
+- **The language server.** A `const` is checked when it is evaluated:
+  on every edit, or only on save, and with which cache.
+- **Local and generic constants.** Folding a pure call on constants
+  inside a function is what reflection's per-field constants need, and
+  the same evaluator does it. Whether a `const` inside a function, or
+  one per instance of a type parameter, earns a declaration is unclear.
+- **The trust question.** A table computed by the code that uses it
+  is wrong in the same way as that code when it is wrong. curve25519
+  keeps an independent model in `scripts/pubkey_vectors.py`, and
+  that is what tests the arithmetic; whether each table should keep
+  one is a policy for the library, not for the compiler.

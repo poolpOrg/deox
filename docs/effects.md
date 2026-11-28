@@ -1,0 +1,400 @@
+# Checked effects: a design sketch
+
+Status: a sketch, not a decision. Nothing of it is implemented. It is
+written to find out whether a function can promise not to allocate,
+not to panic, not to block, or all three and more, and have the
+checker hold it to that through every call it makes, including the
+calls the compiler makes on its behalf.
+
+## Why
+
+Some code has a deadline or a context that forbids most of what a
+program does. An interrupt handler runs with interrupts off, on
+whatever stack it found. An audio callback has a few milliseconds to
+fill a buffer, on a thread the host owns, and a lock or a page fault
+taken there is a glitch the listener hears. A game loop has sixteen
+milliseconds a frame. Safety-critical code is reviewed for the
+absence of run-time errors, line by line. Embedded firmware has a heap
+of a few kilobytes, or none.
+
+What these have in common is a rule about everything a function
+reaches: no allocation below this point, no panic, no wait. In C the
+rule is kept by reading the code, and by tools that look at the
+machine code afterwards. In deoxlang it is harder to keep by reading,
+because the compiler inserts operations the source does not spell out:
+
+- a box for `ref T{ ... }` and for an interface value that is kept
+  (SYNTAX.md §7); the growth of a list in `push` (`dx_list_grow`), of
+  a map, of an f-string's builder; the error boxed by `?`; the buffer
+  `List.sort` asks `malloc` for (`dx_sort` in `deox_core.c`);
+- a count moved where a value is duplicated (SPEC §2.3), atomic once
+  the object has crossed a task (§6.3), and a release that may free,
+  or put a box in the cycle collector's root buffer and collect (§2.4);
+- the overflow, bounds, division and shift checks (§2.6, §4.3), the
+  run-time count of a borrow through a `ref mut` handle (§2.9) and the
+  prologue's stack check (§6.1), each of which panics.
+
+Other languages answer in parts. Clang checks `nonblocking` and
+`nonallocating` attributes over C++ call graphs, with a sanitizer for
+the rest at run time. Swift has experimental `@_noAllocation` and
+`@_noLocks`. Rust has no checked form: `no_std` removes the
+allocator, and crates detect a panic by failing to link. Zig makes
+allocation visible by passing the allocator, and says nothing of
+panics or waits. SPARK proves the absence of run-time errors, with a
+separate prover and annotated loops.
+
+deoxlang is placed to do better for one reason: everything on the
+list above is inserted by its own compiler, from facts the checker
+already has. It knows which counts are elided (§2.9), which types are
+cycle candidates (§2.4) and which shareable (§6.3), which indices are
+proven (`internal/checker/bounds.go`), which calls of the runtime can
+allocate, park or unwind (the leaf rule of §6.1,
+`internal/cgen/leaf.go`), and SPEC §1 already promises "no hidden
+allocation". An effect is a name for a set of those facts, required
+of a function and of everything it reaches.
+
+## The idea
+
+Four attributes on a function:
+
+- `@noalloc`: nothing it reaches allocates or releases heap memory.
+- `@nopanic`: nothing it reaches can panic. It implies `@noalloc`,
+  since out of memory is a panic.
+- `@noblock`: nothing it reaches parks the task or waits for another
+  thread.
+- `@realtime`: all three, and nothing it reaches moves a count, takes
+  a lock or makes a system call.
+
+```
+struct Biquad { b0: f32, b1: f32, b2: f32, a1: f32, a2: f32, z1: f32, z2: f32 }
+
+@realtime
+fn (f: mut Biquad) run(buf: mut []f32) {
+    for i in 0..buf.len() {
+        let x = buf[i]
+        let y = f.b0 * x + f.z1
+        f.z1 = f.b1 * x - f.a1 * y + f.z2
+        f.z2 = f.b2 * x - f.a2 * y
+        buf[i] = y
+    }
+}
+```
+
+Floats never trap (§4.3), nothing is allocated or counted, and the
+index is a range loop's variable over the slice's length. That last
+is not proven today: `bounds.go` has no facts about a `mut` parameter
+(`stable`), so `buf[i]` keeps its check, which `@nopanic` refuses. A
+`mut` slice never assigned whole cannot change length; step 3 adds
+the fact.
+
+An effect is a property, not a colour. A function without one calls
+one with one freely; only a function that carries an effect is
+restricted, in what it may reach. §6.1's "no coloured functions"
+stands.
+
+## What each effect refuses
+
+`@noalloc` refuses, wherever it is reached: a `ref` or `ref mut` made;
+an interface value made by moving a value into it; a closure that
+outlives the call it is passed to, whose environment is boxed (§2.9,
+"Closures"); `List.push`, `insert`, `extend`, `Map` and `Set`
+insertion, `strbuf` pushes; an f-string; a string concatenation; a
+`?` that boxes its error; `spawn`; `chan`; an arena's `make`, which
+may take a chunk; the drop of an owned value that holds heap storage;
+the release of a count that may reach zero; the release of a cycle
+candidate, which may run the collector.
+
+It allows arithmetic, fixed arrays and structs, borrows of anything
+(they move no count, §2.9), indexing, the methods that only read, and
+a closure passed by borrow, whose environment is on the caller's
+stack. A `push` onto a list given its capacity beforehand is still
+refused: the check that it fits is not a proof. Such code calls
+`push_within(x) -> Result[(), T]`, which hands the value back when the
+list is full (step 2).
+
+`@nopanic` refuses every trap of §2.6 and §4.3 not proven
+unreachable, `panic`, a borrow through a `ref mut` handle (its count
+panics on a conflict), a map index by key, recursion, an unknown
+callee ("Stacks", below), and all that `@noalloc` refuses.
+
+`@noblock` refuses a send, a receive, a `select` without a `default`
+arm, `Mutex.lock`, `WaitGroup.wait`, `time.sleep`, the reads and
+writes of files, pipes and terminals (`print` among them), and a
+foreign call that is not declared `@noblock`. A `select` with
+`default` keeps it: it never parks, though it holds each channel's
+lock for a moment (`dx_chan` holds a `pthread_mutex_t`).
+
+`@realtime` refuses, beyond the three, every count increment and
+decrement on a value of a shareable type, because whether it is
+atomic is decided at run time by the object's shared bit (`dx_inc`,
+`dx_dec` in `deox_core.h`); every lock, a `select` with `default`
+included; every system call, even one that does not wait. It allows
+explicit atomics (`AtomicInt`, and the orders of docs/freestanding.md),
+which a lock-free queue between the audio thread and the rest is
+built on.
+
+## @nopanic and the checks that cannot be disabled
+
+SPEC §2.6 is not weakened. No check is turned off, and no build flag
+appears. `@nopanic` asks instead that every check in its reach be one
+the source proves, which §2.6 already leaves out, or be written in a
+form that has no trap.
+
+- **Indices** are proven by the facts of `bounds.go`: a constant, a
+  mask or a remainder by a constant on a fixed array, a range loop's
+  variable, a test that guards the code. An index the pass cannot
+  prove is an error that says how to prove it.
+- **Overflow** has no proof beyond constants. `+`, `-` and `*` on
+  integers are refused unless both sides are constants; the error
+  names `u64.wrapping_add` or `i32.checked_sub`, the forms of §4.3
+  that never trap. Range facts are an open question.
+- **Division and remainder** by a constant other than zero (and other
+  than -1 for a signed type) are fine; by a variable, they need a
+  fact, `if d == 0 { return }` before the division, which the bounds
+  pass records as it records `v >= xs.len()`.
+- **Shifts** by a constant below the width are fine; by a variable,
+  they need `n < 64` as a fact, or a mask, `x >> (n & 63)`.
+- **Narrowing conversions** are written `T.truncate(x)` or
+  `T.saturate(x)`; the plain conversion traps.
+- **Forced unwraps and `or panic`** are refused. Code that knows a
+  value is there writes `if let` and says what happens otherwise.
+
+Code generation does not change for any of these: a proven index is
+already emitted without its check (`Info.InBounds`).
+
+## Stacks
+
+The prologue check of §6.1 panics, so a `@nopanic` function may not
+recurse, and may call only what the checker can see: no function
+value without a bound, no interface method without a declared effect.
+Its calls form a tree whose frames have a bound, computed as `leaf.go`
+bounds an unchecked function's: twice every parameter and local, four
+times every aggregate an expression makes, 32 bytes an expression.
+
+The check moves to the caller. A function without the effect checks,
+before it calls a `@nopanic` one, that the bound fits below the stack
+pointer, and panics if not; the callee and everything it calls go
+unchecked. A `@nopanic` caller adds the callee's bound to its own.
+When C calls one directly, as an interrupt does, the stack is the
+host's to give (docs/freestanding.md), and `deox build` reports each
+exported function's bound.
+
+Nothing below a `@nopanic` function can unwind, so one that owns
+values registers no handler on the pad stack (§7.6): a push and a pop
+saved on every call, in both backends.
+
+## Inference and annotation
+
+Annotate at boundaries, infer within a package.
+
+- **Within a package**, effects are inferred over the call graph, by
+  strongly connected components: mutually recursive functions keep
+  `@noalloc` or `@noblock` when all of them do, and never `@nopanic`.
+- **Across packages**, only what is written counts, whatever the body
+  does today. The annotation is part of the API, as a parameter's mode
+  is: a change that breaks it is an error in the package that changed,
+  not in its users a release later.
+- **Builtins and foreign functions** are declared, never inferred.
+
+On a private function an annotation is an assertion. `deox fix
+-effects` writes on `pub` functions the attributes inference finds.
+
+## Generics, function values and interfaces
+
+A generic function is checked once, where it is written (§3.1), and
+an effect is no exception. What its body does with a `T` it can only
+do through bounds, so the bounds say what effects those operations
+keep:
+
+- A method of an interface bound keeps an effect when the interface
+  declares it on the method: `interface Filter { @realtime fn
+  run(mut, buf: mut []f32) }`. A type satisfies the interface only if
+  its method keeps it, checked where the type is converted to the
+  interface or claims it (`struct Biquad : Filter`).
+- An effect is also a marker bound: `T: copyable + noalloc` says that
+  copying, dropping, and the equality, order, hash and formatting the
+  other markers give keep `@noalloc` for `T`. `int` satisfies every
+  effect; `string` satisfies none, since dropping one may free it.
+- A function value is a type parameter bounded by a `fn` type with
+  the effect, as with `shareable` today (`gain` below).
+
+A parameter of plain `fn` type, borrowed, is transparent, as Swift's
+`rethrows` is: the function's effects are inferred as if the argument
+kept them, and each call is checked with its argument. It is sound
+because a borrowed function value cannot be stored (§2.2), so it runs
+only during the call. `xs.sort(less)` therefore keeps whatever both
+`dx_sort` and `less` keep, which is not `@noalloc`. A function value
+stored in a field or a list keeps no effect when called; the fix is a
+struct generic over `F`.
+
+```
+@realtime
+fn gain[F: fn(f32) -> f32 + realtime](buf: mut []f32, curve: F) {
+    for i in 0..buf.len() { buf[i] = curve(buf[i]) }
+}
+```
+
+A type parameter bounded by a `fn` type is instantiated with that
+type, so the call is indirect (`p_f.fn(p_f.env, ...)` in the C); the
+bound, checked at the instantiation, is what the checker trusts.
+
+## Tasks
+
+`spawn` and `chan` allocate, and a send, a receive and a `select`
+without `default` may park, so code that carries an effect talks to
+other tasks only through what does not wait: a `select` with
+`default` under `@noblock`, an atomic under `@realtime`. A task's own
+entry function may carry an effect, and the task then runs under it.
+The scheduler does not preempt (§6.2: "nothing else interrupts a task
+that does not park"), so a `@noblock` function, once entered, runs to
+its end on its thread.
+
+## Foreign functions and builtins
+
+A foreign function keeps no effect unless it is declared with it, and
+the declaration is trusted as its signature is (§9):
+
+```
+@noalloc @nopanic @noblock
+extern "c" fn memchr(s: *ffi.c_void, c: ffi.c_int, n: size) -> *ffi.c_void
+```
+
+A header imported as a package (`import "zlib.h"`) gives no effects;
+`deox bind` writes declarations to edit instead. The switch to the
+system stack around a foreign call (§6.1) makes no system call and
+keeps every effect. A callback C calls is checked as any function is.
+
+The standard library's 286 `@builtin` declarations are the runtime's
+foreign functions, annotated the same way by hand: `@noalloc @nopanic
+@builtin pub fn (l: List[T]) len() -> size`. A wrong one is a bug in
+the runtime, which the sanitizer mode (below) is there to catch.
+
+## Both backends
+
+Effects are the checker's. They change the code of either backend in
+one place: a `@nopanic` function is emitted without its stack check
+and its frame registration, and its caller checks the bound. Both ask
+one predicate, as both ask `uncheckedLeaf` today.
+
+The sanitizer mode is the cross-check. Under `deox test -effects` the
+runtime keeps a per-thread depth of annotated calls, which both
+backends raise and lower around each such call, and its allocator
+(`dx_malloc` and the box cache), its park, its atomic count path and
+its system calls abort with the effect's name when the depth is not
+zero. A test that passes under it shows that no builtin's declaration
+lied, on the paths the test ran.
+
+## Errors, and asking why
+
+An error is at the call or the operation that breaks the effect, and
+names the chain that leads there from the annotated function, since
+that function is where the promise was made:
+
+```
+app/mix.dx:14:5: mix.render is @noalloc, but it calls mix.voice (line 31), which calls List.push on out, and a push may grow the list; use out.push_within(v), which never grows it, or remove @noalloc
+app/mix.dx:22:17: a + b may overflow, and mix.step is @nopanic; write i32.wrapping_add(a, b), or i32.checked_add(a, b) and say what happens on None
+app/mix.dx:40:9: mix.voice is @nopanic and calls itself; recursion needs a stack check, which can panic: write the recursion as a loop, or remove @nopanic
+```
+
+A mechanical fix, a wrapping form for an operator, is carried for
+`deox fix`. `deox check -why noalloc PATH NAME` prints the whole tree
+instead of the first chain: every operation in NAME's reach that
+breaks the effect, under the calls that reach it.
+
+```
+$ deox check -why noalloc app render
+mix.render  app/mix.dx:12
+  mix.voice  app/mix.dx:14
+    List.push  app/mix.dx:31      may grow out
+  strings.join  app/mix.dx:18     not declared @noalloc (package strings)
+```
+
+## Freestanding builds
+
+A kernel's interrupt handler (docs/freestanding.md), called from
+assembly with C's representation, wants `@nopanic @noblock`: a panic
+there is a crash, and the context cannot park. The host learns from
+the source which functions it may call there and with how much stack.
+
+## Alternatives not taken
+
+- **A run-time sanitizer only.** Clang's realtime sanitizer finds a
+  violation on the path a test took. Kept, as the cross-check of step
+  5, not as the rule: the promise should hold on every path.
+- **An effect system with variables** (Koka): effects in every
+  function type, polymorphic in effect variables. It expresses more,
+  and it is the vocabulary SPEC §1 goal 4 rules out. Bounds and
+  transparent borrowed function values cover the cases above.
+- **Inferring across packages.** Nothing to write, and a body change
+  in a dependency silently breaks its users.
+- **Turning the checks off in `@nopanic` code.** It would make the
+  effect a way to buy undefined behaviour, which §2.6 refuses.
+- **An allocator-free build** (Rust's `no_std`). Too coarse: an audio
+  plugin allocates freely outside its callback.
+
+## How it would be built
+
+Each step stands alone, with its own test:
+
+1. **The attributes, and inference of `@noblock`.** The four join
+   `attrKinds` (`internal/checker/checker.go`); `parseInterface`
+   (`internal/parser/parser.go`) reads attributes on interface
+   methods; SYNTAX.md §16 lists them. A new pass,
+   `internal/checker/effects.go`, builds the package's call graph from
+   `Info.Calls` and infers `@noblock`, the effect with the fewest
+   sources. Test: `TestEffects` in internal/checker: a chain of three
+   functions where the last parks, the error naming the chain; mutual
+   recursion; an unannotated function of another package refused.
+2. **`@noalloc`, with the builtins declared.** The implicit
+   allocations above, read from `Info`; `List.push_within` in
+   std/prelude; the `@builtin` declarations of std/prelude,
+   std/strings, std/encoding/binary and std/math annotated. Test:
+   `TestEffects` for each source; std/prelude's tests for
+   `push_within`.
+3. **`@nopanic`.** The bounds pass gains facts about divisors, shift
+   counts and `mut` slice parameters never assigned whole; unproven
+   traps, recursion and unknown callees are refused; both backends
+   move the stack check to the caller and skip the frame
+   registration. Test: `TestEffects` for each trap; `TestNopanicStack`
+   in internal/cgen/cgen_test.go reads the C and the IR for the
+   caller's check and the callee's missing prologue, and runs a deep
+   chain to see the caller's check fire.
+4. **`@realtime`.** Count traffic on shareable types, locks, system
+   calls. Test: `TestEffects`; `Biquad` above accepted, and refused
+   once it copies a string.
+5. **The sanitizer mode.** `deox test -effects`, in internal/testrun,
+   the runtime and both backends. Test: the standard library's tests
+   pass under it in both; a builtin wrongly declared `@noalloc` in a
+   fixture aborts with its name.
+6. **Generics, function values and interfaces.** Effects as marker
+   bounds, `fn(...) + realtime` bounds, interface methods with
+   effects checked at conversion, transparent borrowed `fn`
+   parameters. Test: `TestEffects` for `gain` above; `sort` refused
+   under `@noalloc` because of `dx_sort`'s buffer.
+7. **Foreign functions.** Attributes on `extern "c"` declarations, and
+   `deox bind -effects` leaving a place for them. Test: `TestEffects`,
+   a declared `memchr` accepted and an undeclared one refused.
+8. **`deox check -why` and `deox fix -effects`.** In cmd/deox. Test:
+   cmd/deox's CLI tests print the tree for a fixture and write the
+   attributes a package's `pub` functions could carry.
+9. **The standard library annotated.** The computation packages
+   (`sha256`, `chacha20`, `poly1305`, `curve25519`, `binary`,
+   `zstd`'s decoder core) carry the effects they keep, and a
+   freestanding interrupt handler uses them. Test: `TestFreestanding`
+   (cmd/deox) gains a handler marked `@nopanic @noblock`, called from
+   the host's C, with its reported stack bound.
+
+## Open questions
+
+- **Overflow proofs.** Wrapping forms everywhere in `@nopanic` code
+  are honest and tiring. Range facts (a `u8` widened, a counter below
+  a constant) would admit most arithmetic; how far the bounds pass
+  should go before it is a prover is not clear.
+- **Bounded time.** `@realtime` says nothing of loops. Whether it
+  should refuse a `while`, or leave time to measurement, is open.
+- **Per-instance inference.** Inferring a generic function per
+  instance, as the C generator instantiates it, accepts more, and
+  bends the rule of §3.1.
+- **Frees under `@noalloc`.** Refusing a drop that frees is what audio
+  code wants and more than an embedded heap needs; `@nofree` as a
+  fifth effect is possible.
