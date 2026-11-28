@@ -1,6 +1,8 @@
 # QUIC and HTTP/3: a design sketch
 
-Status: a sketch, not a decision. Nothing of it is built. It is
+Status: a sketch, being built step by step. Step 1 of "How it would
+be built" is done, and its *Done* paragraph says what was built and
+how it is tested; the rest is not decided. It is
 written to decide how deoxlang should get QUIC (RFC 9000, 9001, 9002)
 and HTTP/3 (RFC 9114, with QPACK, RFC 9204): written in the language
 or bound from C, how its streams meet tasks and `io`, and how its loss
@@ -274,6 +276,52 @@ Each step stands alone, with its own test:
    No connection yet. Test: RFC 9000's examples of §16 and Appendix
    A.1, a round trip of every frame type and of the transport
    parameters, and each malformed case refused with its code.
+
+   *Done.* `std/net/quic` is the wire format of version 1 and nothing
+   that sends it. `read_varint`, `put_varint` and `varint_len` are the
+   integers of §16; a value is read in any of its lengths, and only a
+   frame's type must be written in its fewest bytes (§12.4), or the
+   payload is refused with PROTOCOL_VIOLATION. `parse_header` reads a
+   packet's header as far as can be read before header protection is
+   removed: the type, the version, the connection IDs, an Initial's
+   token and the Length, and where the packet number starts and the
+   packet ends, so that coalesced packets are read one after another
+   and the first byte's protected bits are kept as they came. A long
+   header of another version is read as RFC 8999's invariants have it,
+   with IDs up to 255 bytes, as `Unsupported`, for a server to answer
+   with a Version Negotiation. A header that does not parse is an
+   Error with PROTOCOL_VIOLATION whose only use is to say why the
+   datagram was dropped. `long_header`, `short_header`,
+   `retry_packet` and `version_negotiation` write them; a long
+   header's Length is in two bytes, as RFC 9001's examples write it,
+   so that a sender can fill it in last. `Frame` is an enum of every
+   frame of §19 but DATAGRAM (RFC 9221), with `encode`, `kind` and
+   `is_ack_eliciting`; `parse_frames` takes a run of PADDING as one
+   `Padding(n)`, and refuses with FRAME_ENCODING_ERROR, with the frame
+   type in the Error, an unknown type, a frame cut short, an ACK whose
+   ranges go below packet 0 or count more ranges than it has bytes,
+   STREAM or CRYPTO data that ends past 2^62 - 1, an empty NEW_TOKEN,
+   MAX_STREAMS or STREAMS_BLOCKED past 2^60, and a NEW_CONNECTION_ID
+   whose ID is not 1 to 20 bytes or that retires past itself. Which
+   frames a packet type may carry is the connection's to check, at
+   step 4. `Params`, `encode_params` and `decode_params` are §18's
+   transport parameters with their defaults; the encoder leaves out a
+   parameter at its default, and the decoder passes over the ones it
+   does not know and refuses with TRANSPORT_PARAMETER_ERROR one given
+   twice, one out of §18.2's range, a value that is not exactly one
+   integer, and a server's parameter from a client. An encoder panics
+   on a value the wire cannot carry, as a program's own mistake.
+   Tested by `std/net/quic/quic_test.dx`: the four integers of §16 and
+   the edges of each length; the headers of RFC 9001's Appendix A
+   (the client's and the server's Initial, the Retry, the short header
+   of A.5) written byte for byte from their fields and read back; A.2's
+   payload, a CRYPTO frame then PADDING, read; coalesced packets, an
+   unsupported version and a Version Negotiation; every frame type
+   through an encoding and a parse, together and alone; the parameters
+   with every field set through an encoding and a parse, a client's on
+   the wire, and an unknown and a reserved parameter passed over; and
+   twelve malformed headers, twenty-two malformed payloads and
+   nineteen malformed parameter lists, each refused with its code.
 2. **Packet protection.** The initial secrets from the destination
    connection ID (RFC 9001 §5.2), AES-128-GCM, AES-256-GCM and
    ChaCha20-Poly1305 for payloads, AES and ChaCha20 header protection
