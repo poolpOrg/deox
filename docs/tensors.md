@@ -1,0 +1,427 @@
+# Tensors, autodiff and inference: a design sketch
+
+Status: a sketch, not a decision. Step 1 of "How it would be built"
+is done, and its *Done* paragraph says what was built and how it is
+tested; the rest is not. It is
+written to find out what deoxlang needs to give a machine-learning
+programmer a first answer: an n-dimensional array that runs at the
+speed of its instructions, gradients of a program over such arrays,
+and a small language model run from its weights file. Training at
+scale and the GPU (#78) come later, and this sketch leaves room for
+them without designing them.
+
+## Why
+
+The website's list of personas says of machine learning: not covered
+yet. What is missing, concretely:
+
+- **No array of more than one dimension.** A matrix is a `List[f64]`
+  and an index computed by hand, `data[i * cols + j]`, in every
+  program that has one. docs/operators.md gives a user type `m[i, j]`
+  and `v * k`, and its example is that `Matrix`; nothing in std is
+  one.
+- **No kernel a program can count on.** A product of matrices is three
+  nested loops. `Simd[f32, 8]` and `a.fma(b, c)` are in (docs/simd.md,
+  steps 1 to 3), and nothing uses them for a dot product, a matrix
+  product or a softmax.
+- **No gradients.** Training anything, a linear regression included,
+  means deriving the backward pass by hand.
+- **No half-precision numbers.** Weights ship as f16 and bf16, or as
+  blocks of 4- and 8-bit integers with an f16 scale. #79 adds the
+  types.
+- **No model.** Nothing reads a weights file or runs a transformer.
+
+Writing this found two gaps in the language, both small. A type
+parameter bounded by `numeric` cannot be copied, though every type
+that meets the bound is a number: `fn full[T: numeric](n: size, x: T)`
+cannot push `x` twice ("T cannot be copied; it owns a unique
+resource"), so a numeric parameter is written `T: numeric + trivial`
+everywhere. And it has no zero: `T()` is "T has no default value",
+though §11.2 gives every number the default 0, and `0 as T` is
+"untyped int constant cannot be converted to T". Step 1 fixes both.
+
+## How others do it
+
+- **NumPy and PyTorch.** One array type whose element type is a value
+  at run time (`dtype`), strided views that share a buffer,
+  broadcasting of shapes by rule, and kernels in C, C++ and CUDA.
+  PyTorch's autograd records each operation on a tape as it runs and
+  walks it backwards (`loss.backward()`). Shapes and element types are
+  both checked at run time, and a broadcast that should have been an
+  error is a wrong answer, not a message.
+- **JAX.** Functions of arrays are traced into a graph and
+  transformed (`grad`, `jit`, `vmap`) as wholes. Powerful, and it rests
+  on a Python front end and XLA behind it.
+- **Julia.** `Array{T, N}` is in the language, with the element type
+  and the rank in the type and the shape at run time; generic code is
+  compiled per element type. Gradients come from libraries: Zygote
+  transforms the source, Enzyme differentiates LLVM IR after
+  optimisation.
+- **Swift for TensorFlow** put differentiation in the compiler
+  (`@differentiable`, derivatives synthesised from function bodies). It
+  was archived in 2021; the part that survived upstream is a large
+  piece of the Swift compiler.
+- **Rust.** `ndarray` is a library array generic over the element and
+  the dimension. `candle` (Hugging Face) is dynamic like PyTorch, with
+  a tape for gradients and a separate `QTensor` for quantized weights,
+  and reads GGUF and safetensors. `burn` is generic over a backend.
+- **Go.** `gonum` for dense linear algebra, `gorgonia` for graphs and
+  gradients; neither in the standard library.
+- **C.** `llama.cpp` runs most open models through `ggml`, a library of
+  contiguous tensors whose element type is a value, a graph built and
+  then computed, and hand-written SIMD kernels for a dozen quantized
+  formats. `llama2.c` runs a small Llama in some 700 lines of plain C
+  over `float` arrays, which is the size of what a first inference
+  needs.
+- **Mojo** has its tensors and kernels in its own libraries over MLIR.
+
+Two choices come out of this. The element type is either in the type
+(Julia, `ndarray`) or a value (NumPy, PyTorch, candle, ggml). Gradients
+are either a tape built at run time (PyTorch, candle, micrograd) or a
+transformation of the program (JAX, Zygote, Enzyme, Swift).
+
+## The design, in three layers
+
+**The language** gets only what a library cannot do: the vector types
+of docs/simd.md, f16 and bf16 (#79), `m[i, j]` (docs/operators.md,
+done), the two fixes above, and one more step, `match type` on a type
+parameter (below), so that a generic kernel can take a vector path for
+`f32`.
+
+**The standard library** gets `std/tensor`, a dense array, and
+`std/tensor/grad`, gradients over it. They are in std rather than in a
+module for the reason `image` is in Go's: the array is the type that
+every other library passes. Dataframes (#75) want a column of `f64`, a
+model library wants a weight, an audio filter wants a buffer of
+samples; if each module brings its own, none of them can hand the
+others anything. The semantics have been stable for twenty years, the
+package is small, and SPEC §1's non-goals leave no ecosystem to put it
+in.
+
+**Models stay out of std.** The weights formats and the quantized
+block layouts move monthly (llama.cpp has added a dozen block types
+since 2023), and a model's architecture is a program, not a library.
+The inference of step 7 is `examples/llama`, a program in the
+repository that the suite builds and checks, as `examples/` already
+holds programs that are also tests. A program that needs every model
+llama.cpp runs binds it (step 8).
+
+## The array
+
+```
+import "tensor"
+
+let x = tensor.from[f32]([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3])
+let w = tensor.full[f32]([3, 2], 0.5)
+let y = x.matmul(w)                     // [2, 2]
+let z = (y + y) * 0.5 - y               // element by element, all zeros
+print(f"{y.shape()} {y.at([1, 0])}")    // [2, 2] 7.5
+```
+
+- **The element type is in the type.** `Tensor[T: numeric]`: `f32`,
+  `f64`, the integers, and `f16` and `bf16` once #79 is in. `x + y` on
+  a `Tensor[f32]` and a `Tensor[f64]` is a compile error, with the
+  conversion to write, `y.to[f32]()`. A dynamic `dtype` would move that
+  error to run time for no gain: a weights file's tensors have their
+  types in the file, and the loader, which reads them, is the one
+  place that converts.
+- **The shape is a value.** `t.shape()` is a `[]size`, its length the
+  rank. Shapes come from files and from arguments, so a shape in the
+  type would only move the check to a conversion (Julia's rank in the
+  type buys dispatch, which deoxlang does not have). A mismatch panics,
+  as an index out of range does (§2.6), with both shapes and the call
+  to write in the message.
+- **Contiguous and row-major, always.** The elements are a `List[T]`
+  in C's order. There are no strided views: `t.transpose()` and
+  `t.slice(...)` copy, and `t.reshape([...])` takes the tensor by `own`
+  and moves its buffer, so it is free. ggml and llama2.c work this way,
+  the kernels are simpler for it, and a view is what the borrow rules
+  already have: `t.row(i)` is a `borrow []T` over the last axis, and
+  `t.data()` and `t.data_mut()` the whole buffer, so a kernel is
+  written over slices with the bounds proofs of §2.6.
+- **No broadcasting by rule.** `a + b` wants two equal shapes. A bias
+  added to every row is `x + b.expand(x.shape())`, which copies, or the
+  fused `x.add_rows(b)`, which does not. NumPy's rule makes
+  `[3] + [3, 1]` a `[3, 3]` with no word; here it is a panic that says
+  which call was meant.
+- **A tensor is a value** in the ownership sense: it moves, it is
+  copied by `t.copy()` only, and dropping it frees its buffer. It is
+  shareable, so a task scope (docs/scopes.md) can hand rows of one to
+  its tasks.
+
+Operators come from the methods of docs/operators.md, with the shapes
+it fixes: `+`, `-`, `*` and `/` element by element (`*` is the
+element-wise product, as in NumPy), unary `-`, `t * k`, `k * t` and
+`t / k` by a `T`. The product of matrices is `a.matmul(b)`: deoxlang
+has no `@` operator, `@` begins an attribute, and one more fixed method
+shape for one operator is not worth the token. Each operator allocates
+its result, as any method returning a new value does, and the in-place
+forms are named, `a.add_from(b)`, `a.scale_by(k)`, for a loop that
+must not allocate (and for `@noalloc`, docs/effects.md).
+
+Element access is `t.at([i, j, k])` and `t.set([i, j, k], x)`, an index
+per axis passed as a slice. `t[i, j]` is not offered: `index` has one
+arity per type (docs/operators.md), and a tensor's rank is a value.
+Element access is rare in tensor code; the kernels walk slices.
+
+The rest is the vocabulary every array library has, each a method:
+`sum`, `max`, `mean` over all elements or along one axis, `argmax`,
+`map(f)` with a closure, `exp`, `log`, `tanh`, `sqrt`, `relu` and
+`softmax(axis)`, `concat`, `stack`, `to[U]()` between element types,
+and `f"{t}"`, which prints as NumPy prints.
+
+## Kernels
+
+A generic function is compiled once per element type (§3.1), so the
+reference kernels are written once, scalar, over `T`. `f32` and `f64`
+then need vector paths, and a generic body cannot write
+`Simd[T, 8]`: a lane is a fixed-width number, and `T` may be any
+numeric. What lets the generic `matmul` call its `f32` kernel is a
+`match` on the type parameter itself:
+
+```
+pub fn (a: Tensor[T]) matmul(b: Tensor[T]) -> Tensor[T] {
+    check_matmul(a.shape(), b.shape())
+    match type T {
+        f32 => return matmul_f32(a, b)
+        f64 => return matmul_f64(a, b)
+        _   => return matmul_any(a, b)
+    }
+}
+```
+
+`match type f.type` exists for a field's type (docs/reflection.md);
+step 3 allows it on a type parameter of the function or its receiver,
+with each arm checked with `T` narrowed to its type and only the arm
+that matches compiled per instance. The `_` arm is required when the
+bound is not a union of the arms, which is how it is checked once, at
+the declaration.
+
+The vector kernels follow docs/simd.md's rules, and so mean the same
+on every target: a dot product sums eight lanes with `fma` in a fixed
+order and reduces them as a tree, and each output element of a
+`matmul` is that dot product. Rows are split across the tasks of a
+task scope when the product is large enough, which changes which core
+computes an element and never the order of its sum. A test can then
+hold the vector kernel to a scalar loop written in the same order, bit
+for bit, rather than to a tolerance.
+
+There is no BLAS. A program that wants OpenBLAS or Accelerate calls it
+through `import "cblas.h"` (§9) over `t.data()`.
+
+## Gradients
+
+Reverse mode, on a tape, as a library: `std/tensor/grad`.
+
+```
+import "tensor"
+import "tensor/grad"
+
+let mut g = grad.Tape[f32].new()
+let w = g.param(tensor.randn[f32]([2, 8], &rng))
+let b = g.param(tensor.zeros[f32]([8]))
+let start = g.mark()
+for _ in 0..1000 {
+    g.rewind(start)                           // drop last step's nodes
+    let x = g.input(xs.copy())
+    let h = g.relu(g.add_rows(g.matmul(x, w), b))
+    let loss = g.mse(h, g.input(ys.copy()))
+    g.backward(loss)
+    g.step_sgd(0.1)                           // every param -= 0.1 * grad
+}
+```
+
+- **The tape owns everything.** A node holds its value, the operation
+  that made it and the indices of its inputs, and after `backward` its
+  gradient. A `Var` is a node's index and the tape's identity: a
+  trivial value, so it is passed and kept freely, with no borrow and
+  no count. A `Var` of another tape, or of a node `rewind` dropped,
+  panics with what happened.
+- **Parameters come first.** `param` nodes are placed before `mark()`,
+  and `rewind(mark)` drops the nodes after it and the gradients, so a
+  training step reuses the tape's storage and the weights stay where
+  they are. `g.value(w)` and `g.grad(w)` are borrows of the tensors.
+- **Each operation is a method of the tape**, `g.matmul(x, w)`, and
+  not `x * w` on `Var`s. An operator method takes two values and
+  returns one (§3.1), and a `Var` cannot reach its tape without either
+  a global, which tasks would share, or a `ref` handle in every `Var`,
+  which costs a count and an exclusivity check per operation.
+- **The set of operations is closed** and each has its backward rule
+  beside it: the element-wise operations, `matmul`, `add_rows`,
+  `sum` and `mean`, `relu`, `tanh`, `exp`, `log`, `softmax`,
+  `cross_entropy`, `mse`, `reshape`, `transpose`, `concat`. A program
+  adds an operation by giving `g.custom(inputs, forward, backward)` two
+  closures.
+
+A transformation of the program, Zygote's or Enzyme's, is not taken.
+Reflection reads a type's fields and never a function's body
+(docs/reflection.md, rule 1), the C backend is the one every program
+goes through and Enzyme works on LLVM IR, and Swift's experience is
+that the compiler side is larger than the rest of this sketch
+together. The tape is ordinary code, checked by the ownership rules
+like any other, and it is what PyTorch, candle and micrograd use.
+
+Forward mode comes for free once docs/operators.md's `ring` is in: a
+`Dual` number with `add`, `mul`, `zero` and `one` makes any function
+`fn f[T: ring](x: T) -> T` give its derivative. It needs nothing from
+this sketch.
+
+## Inference
+
+`examples/llama` runs a Llama-architecture model from a GGUF file:
+RMSNorm, rotary positions, attention with a cache of keys and values,
+SwiGLU, and greedy or seeded sampling, over `Tensor[f32]` with the
+kernels above. A first version reads F32, F16 and Q8_0 tensors; Q8_0
+weights stay quantized, and their matrix-vector product is a kernel of
+its own that the example declares, not one std promises. f16 is decoded
+from its bits with `f32.from_bits` arithmetic until #79 gives the type.
+The tokenizer is the byte-level BPE the file carries.
+
+GGUF is the format because a GGUF file is a header, a table of typed
+keys and values, a table of tensors and the aligned data, all little
+endian (`std/encoding/binary`), and it is what llama.cpp's users
+already have. ONNX is a protocol-buffer graph of some two hundred
+operators, which wants a runtime of its own. safetensors, a JSON header
+and raw data, is a page of code once GGUF's loader exists, and is left
+to the example's second version.
+
+## Errors
+
+The checker's, each with the edit that fixes it:
+
+```
+error: match type T has no arm for every type T may be: T is any
+       numeric; add a last arm _ => ...
+error: an arm of match type T names string, which T: numeric never is;
+       remove the arm
+error: cannot add Tensor[f32] and Tensor[f64]; convert one side,
+       b.to[f32]()
+```
+
+And the library's panics, each saying what call was meant:
+
+```
+panic: tensor shapes [2, 3] and [3] differ, and + wants one shape; to
+       add a row to every row, write x.add_rows(b) or b.expand([2, 3])
+panic: matmul of [2, 3] by [2, 3]: the inner sizes 3 and 2 differ;
+       did you mean a.matmul(b.transpose())?
+panic: reshape of [2, 3] (6 elements) to [4, 2] (8 elements)
+panic: at([1, 2]) on a tensor of rank 3: give an index per axis
+panic: a Var of another tape, or of a node rewind(mark) dropped
+```
+
+## Alternatives not taken
+
+- **A dynamic element type**, as in PyTorch, candle and ggml: one type
+  for every tensor of a weights file, and every mismatch of types a
+  panic. Static types cost one conversion in the loader.
+- **The rank in the type**, `Tensor[T, 2]`: it buys `t[i, j]` for
+  matrices and costs a conversion every time a shape comes from a
+  file, and an index still has one arity per type.
+- **Strided views** sharing a buffer: a transpose and a slice that copy
+  nothing, at the cost of every kernel taking strides and of a buffer
+  shared by values that may be changed.
+- **Broadcasting**, NumPy's rule: shorter code and wrong answers that
+  look right.
+- **Differentiation in the compiler**: above.
+- **Binding ggml** as `std/tensor`: it would make every array a foreign
+  object and every operation `unsafe` beneath, and its graph-then-compute
+  model would be the only one std had.
+
+## How it would be built
+
+Each step stands alone, with its own test:
+
+1. **A numeric type parameter is a number.** `numeric` implies
+   `trivial`, and so `copyable` (`isTrivial` and `isCopyable` in
+   internal/types/types.go), and `shareable`, since every type that
+   meets it is a built-in number or a named one over a number; and
+   `T()` on a `numeric` parameter is its zero (`hasDefault` in
+   internal/checker/expr.go), which the C generator already emits per
+   instance as zeroed memory. SPEC §3.1 says so. Test:
+   internal/checker/testdata/ok with a generic `full` and `sum` over
+   `T: numeric` that copy `T` and start from `T()`, run under both
+   backends; err cases for `T()` on an unbounded parameter and on
+   `T: equatable`, refused with a message that names the bound to add.
+
+   *Done.* A type parameter bounded by `numeric` is trivial, copyable
+   and shareable (`isTrivial`, `isCopyable` and `isShareable` in
+   internal/types/types.go), and `T()` on it is its zero (`hasDefault`
+   in internal/checker/expr.go); the C generator compiles each instance
+   with the concrete number, whose default it already emits. `T()` on
+   any other type parameter is refused with a message of its own, which
+   names the bound to add, rather than the struct message ("construct
+   it with its fields") it had. Tested by ok/numericparam.dx, which
+   copies a `T`, starts sums from `T()` over `int`, `f32`, a named
+   `f64` and an empty `List[u16]`, keeps `T` in a generic struct and
+   sends one through a channel to another task, under `TestPrograms`
+   and `TestLLVMBackend`; and by err/numericparam.dx, `T()` on an
+   unbounded and on an `equatable` parameter. SPEC §3.1 says the rule.
+2. **`std/tensor`, the array.** `Tensor[T: numeric]` with `from`,
+   `full`, `zeros`, `ones` (through a literal at the call), `shape`,
+   `at`, `set`, `row`, `data`, `reshape`, `transpose`, `slice`,
+   `concat`, `expand`, `add_rows`, the operators, the in-place forms,
+   the reductions and the element functions above, `matmul` written
+   once over `T`, `to[U]()` and formatting. SPEC §8.2 lists the
+   package. Test: std/tensor/tensor_test.dx against values computed by
+   hand, and every panic above by its message.
+3. **`match type T`.** On a type parameter of the function or its
+   receiver, in the checker (exhaustiveness against the bound, `_`
+   required when the bound is not a union of the arms) and in the C
+   generator, which compiles one arm per instance. Test: an ok program
+   whose arms print, run for `f32`, `i64` and a named number; both
+   errors above in internal/checker/testdata/err.
+4. **The `f32` and `f64` kernels.** Dot products, `matmul` and its
+   matrix-vector case in `Simd[f32, 8]` and `Simd[f64, 4]` with `fma`,
+   blocked for the cache, rows across a task scope above a size; sum,
+   max and softmax over lanes. Test: each kernel held bit for bit to a
+   scalar loop in the same order, for sizes that are and are not
+   multiples of the width, under both backends, under arm64's qemu and
+   in the portable form of `TestSimdLowerings`; a benchmark in bench/
+   against the step 2 loop and against C at `-O2`.
+5. **`std/tensor/grad`.** The tape, `param`, `input`, `mark`,
+   `rewind`, the operations above with their backward rules, `custom`,
+   `backward`, `grad` and `step_sgd`. Test: every operation's gradient
+   against central differences in `f64`; a two-layer network that
+   learns XOR from a fixed seed (`std/math/random`) in a set number of
+   steps; a stale `Var` and one of another tape panic.
+6. **`f16` and `bf16` elements**, after #79: `Tensor[f16]` and
+   `Tensor[bf16]` as storage, `to[f32]()` and back, and the kernels
+   converting a block of lanes at a time. Test: round trips over every
+   bit pattern of `f16`; `matmul` of f16 inputs equal to the `f32`
+   product of their conversions.
+7. **`examples/llama`.** The GGUF reader, the model, the tokenizer and
+   the sampler, with an expected output in internal/cgen/cgen_test.go.
+   Test: a GGUF of a tiny model with weights from a fixed seed, written
+   by the test, run by the example and by a reference in Python with no
+   dependencies (tests already compare with python), the logits within
+   1e-4 of each other since Python's floats are `f64`, and the greedy
+   tokens equal; the same model with Q8_0 weights, its tokens equal to
+   llama.cpp's when `llama-cli` is installed and skipped, saying so,
+   when it is not.
+8. **Binding llama.cpp.** `examples/llamacpp`, `import "llama.h"`
+   (§9) with `link "llama"`, an owned model and context whose `drop`
+   frees them, and generation of a few tokens. Test: skipped, saying
+   so, when the header is not found; otherwise the greedy tokens of
+   step 7's model equal the example's. What `deox bind` cannot bind in
+   `llama.h` is listed here when it is done.
+
+## Open questions
+
+- **`+=` that reuses the buffer.** `a += b` is written out as
+  `a = a + b` (§3.1), which allocates a third tensor and drops the
+  first. An `add_assign` shape, `fn (a: mut T) add_assign(b: T)`, would
+  let `+=` be the in-place form; it belongs to docs/operators.md.
+- **Memory-mapped weights.** std has no `mmap`; step 7 reads the file.
+  A seven-billion-parameter model wants the file mapped and its
+  tensors borrowed from the mapping, a borrow of something that is not
+  a value, which the arenas sketch is the nearest design to.
+- **`t[i, j]` for every rank** would need an `index` that takes a
+  variadic list of indices (§3.4).
+- **Training at scale**: optimisers beyond SGD (Adam is a page),
+  checkpoints, data loaders, and data-parallel training across tasks.
+  None is needed to answer the persona; each is a library.
+- **The GPU** (#78): a backend for `Tensor` whose buffer lives in
+  device memory. Nothing here closes it off, since the kernels are
+  behind methods and the buffer is reached through `data()`; how a
+  device tensor moves and drops is #78's to design.
