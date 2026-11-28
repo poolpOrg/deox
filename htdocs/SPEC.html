@@ -1835,10 +1835,17 @@ A lock is taken, or the task waits its turn and is handed the lock by
 the unlock, as on one thread there is nothing to barge. The same seed,
 binary and inputs give the same interleaving for a program that uses
 channels, <code>select</code>, locks and wait groups, whatever the addresses the
-process was laid out at. Sleeps are still on the real clock, the
-network is not simulated and a socket is refused with a panic saying
-so, and a run in which every task waits panics as a deadlock, with the
-seed; what each of these becomes is the sketch's.</p>
+process was laid out at. Time is virtual: <code>time.now</code> and
+<code>time.unix_nanos</code> read one clock that starts at 2025-01-01T00:00:00Z in
+every run and moves only when no task can run, straight to the first
+sleeper's deadline, so a sleep, a timer, a ticker or a context's
+deadline takes no real time and compute takes no virtual time. A task
+that reads the clock ten thousand times with no task parking meanwhile
+panics, saying to sleep or wait instead. A run in which every task
+waits and none sleeps is a deadlock: it prints the task dump of
+<code>runtime.dump_tasks()</code> and panics, with the seed. The network is not
+simulated, and a socket is refused with a panic saying so; what it
+becomes is the sketch's.</p>
 <p>Threads are made as they are needed and kept: there are never more
 than the workers plus the calls that were taken from at one time, and
 never more than <code>DEOX_MAX_THREADS</code> (256) besides the poller's and the
@@ -2276,7 +2283,16 @@ gap and the overlap of a clock change told apart); <code>net</code> (TCP and UDP
 that wakes a blocked accept, read or write; an address is <code>host:port</code>
 with an IPv6 address in brackets, <code>[::1]:8080</code>, read and printed that
 way, and split_host_port and join_host_port for its parts);
-<code>process</code> (run, start, Child, run_timeout, run_ctx, run_until);
+<code>process</code> (run, start, Child, run_timeout, run_ctx, run_until; a
+Command's three streams, each a Stream: a pipe, this program's own, the
+null device, a file read, written or appended to, or for standard error
+standard output; a Pipeline of commands, each one's standard output the
+next one's input, run with run, output, lines, status or capture, that
+fails as under pipefail with the first stage that failed, a stage
+before the last that SIGPIPE ended not counted, as an Error: NotFound,
+Io, or Exit with the status and the last 4 KiB of the stage's standard
+error, which is copied to the program's own as it arrives; an argument
+holding a NUL is refused; docs/commands.md);
 <code>context</code> (a tree of cancellation: background, with_cancel,
 with_deadline, with_timeout, done as a select arm, cancel, err,
 remaining; a context copies and crosses tasks; one with a deadline that
