@@ -372,8 +372,8 @@ Each step stands alone, with its own test:
    ok/asm.dx, every operand kind, a float in each float class, a
    pointer, a `@bits` struct, a C integer, numeric labels, secrets in
    and out, and a `noreturn` function, checked by `TestAsmTargets` for
-   `linux/amd64`, `linux/arm64`, `none/amd64` and `darwin/arm64`,
-   which also checks the errors for a target with no block and for
+   `linux/amd64`, `linux/arm64`, `none/amd64`, `darwin/arm64` and
+   `linux/riscv64`, which also checks the errors for a target with no block and for
    `wasi/wasm32`; by `TestAsmIsASite`; by `TestAsm` in
    internal/parser; by the golden pair asm.input and asm.dx of
    internal/format and its round trip over the tree; by the

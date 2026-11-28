@@ -15,7 +15,7 @@ func TestAsmTargets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, tg := range []target.Target{{OS: "linux", Arch: "amd64"}, {OS: "linux", Arch: "arm64"}, {OS: "none", Arch: "amd64"}, {OS: "darwin", Arch: "arm64"}} {
+	for _, tg := range []target.Target{{OS: "linux", Arch: "amd64"}, {OS: "linux", Arch: "arm64"}, {OS: "none", Arch: "amd64"}, {OS: "darwin", Arch: "arm64"}, {OS: "linux", Arch: "riscv64"}} {
 		if _, errs := Check(Config{StdRoot: stdRoot, Target: tg}, "asm.dx", src); len(errs) != 0 {
 			t.Errorf("%s: %v", tg, errs)
 		}

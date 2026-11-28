@@ -1,5 +1,5 @@
 // Inline assembly (docs/asm.md): forms the checker accepts. Every
-// statement has a block for amd64 and for arm64, and most for riscv64.
+// statement has a block for amd64, arm64 and riscv64.
 
 import "ffi"
 
@@ -134,6 +134,15 @@ fn store(p: *mut u64, v: u64, f: Flags, n: ffi.c_int) {
                 n = in(reg) n
                 options(nostack, preserves_flags)
             }
+            riscv64 {
+                "sd {v}, 0({p})"
+                "# {f} {n}"
+                p = in(reg) p
+                v = in(reg) v
+                f = in(reg) f
+                n = in(reg) n
+                options(nostack, preserves_flags)
+            }
         }
     }
 }
@@ -155,6 +164,11 @@ fn spin(n: u64) {
                 c = inout(reg) count
                 options(nomem, nostack)
             }
+            riscv64 {
+                "1: addi {c}, {c}, -1; bnez {c}, 1b"
+                c = inout(reg) count
+                options(nomem, nostack)
+            }
         }
     }
 }
@@ -172,6 +186,11 @@ fn mask(k: Secret[u64]) -> Secret[u64] {
             }
             arm64 {
                 "mov {m}, {k}"
+                k = in(reg) k
+                m = out(reg) m
+            }
+            riscv64 {
+                "mv {m}, {k}"
                 k = in(reg) k
                 m = out(reg) m
             }
