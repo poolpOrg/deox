@@ -3106,7 +3106,10 @@ part of the file's name. <code>wasi/wasm32</code> is WebAssembly under a WASI
 runtime: files, clocks, the environment and randomness as WASI gives
 them, and tasks and channels on one thread, switched by binaryen's
 Asyncify; it builds a <code>.wasm</code> module whose tests <code>deox test -target
-wasi/wasm32</code> runs under wasmtime. Sockets, processes and terminals are
+wasi/wasm32</code> runs under wasmtime. In a page (<code>deox web</code>), the page's
+event loop is the scheduler's idle, and a fetch (<code>std/web</code>) parks only
+the task that makes it: the others run, and the page goes on, until
+the response is in (docs/web-event-loop.md). Sockets, processes and terminals are
 not there. <code>none</code> is no system at all: a freestanding
 build for a kernel or firmware, which <code>deox check -target none/amd64</code>
 checks a program for (docs/freestanding.md). There <code>spawn</code>, making a
