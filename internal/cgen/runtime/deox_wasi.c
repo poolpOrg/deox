@@ -835,21 +835,40 @@ typedef struct dx_web_wait {
 
 static dx_web_wait *dx_web_waits;
 
-int dx_rt_web_fetch(dx_string method, dx_string url, dx_string content_type, dx_string body, dx_int *status, dx_string *out) {
-	if (!dx_wasm_in_page) return ENOTSUP;
-	int32_t id = dx_web_fetch_import(dx_str_data(method), (int32_t)method.len, dx_str_data(url), (int32_t)url.len,
-		dx_str_data(content_type), (int32_t)content_type.len, dx_str_data(body), (int32_t)body.len);
-	if (id < 0) return -id;
+/* Parks the task until the page settles id, and returns what
+ * dx_web_settle was given. */
+static int32_t dx_web_park(int32_t id) {
 	dx_web_wait w = { id, 0, dx_wasm_cur, dx_web_waits };
 	dx_web_waits = &w;
 	dx_wasm_on_page++;
 	dx_wasm_park();
 	/* Settled: dx_web_settle took w off the list. */
-	if (w.len < 0) return -w.len;
-	char *buf = malloc(w.len > 0 ? (size_t)w.len : 1);
+	return w.len;
+}
+
+/* std/js's wait (docs/js.md): a promise is numbered as a fetch is, and
+ * settled the same way; one that has settled already is not waited
+ * for, since its settling went by when no task waited on it. */
+__attribute__((import_module("deox_js"), import_name("settled")))
+int32_t dx_js_settled(int32_t id);
+
+int dx_rt_js_wait(int32_t id) {
+	if (!dx_wasm_in_page) return ENOTSUP;
+	if (!dx_js_settled(id)) (void)dx_web_park(id);
+	return 0;
+}
+
+int dx_rt_web_fetch(dx_string method, dx_string url, dx_string content_type, dx_string body, dx_int *status, dx_string *out) {
+	if (!dx_wasm_in_page) return ENOTSUP;
+	int32_t id = dx_web_fetch_import(dx_str_data(method), (int32_t)method.len, dx_str_data(url), (int32_t)url.len,
+		dx_str_data(content_type), (int32_t)content_type.len, dx_str_data(body), (int32_t)body.len);
+	if (id < 0) return -id;
+	int32_t len = dx_web_park(id);
+	if (len < 0) return -len;
+	char *buf = malloc(len > 0 ? (size_t)len : 1);
 	if (buf == NULL) return ENOMEM;
 	*status = dx_web_take(id, buf);
-	*out = dx_str_from(buf, (dx_size)w.len);
+	*out = dx_str_from(buf, (dx_size)len);
 	free(buf);
 	return 0;
 }

@@ -7374,6 +7374,11 @@ static struct {
 /* __gregs is x0 to x31 with the pc in x0's place: 1 is ra, 2 sp, 8 s0. */
 #define DX_UC(uc, pc, sp, fp) (pc = (uintptr_t)(uc)->uc_mcontext.__gregs[0], sp = (uintptr_t)(uc)->uc_mcontext.__gregs[2], fp = (uintptr_t)(uc)->uc_mcontext.__gregs[8])
 #define DX_UC_LR(uc) ((uintptr_t)(uc)->uc_mcontext.__gregs[1])
+#elif defined(__FreeBSD__) && defined(__riscv)
+#include <ucontext.h>
+/* FreeBSD names the registers: the pc is sepc, s0 the first of gp_s. */
+#define DX_UC(uc, pc, sp, fp) (pc = (uintptr_t)(uc)->uc_mcontext.mc_gpregs.gp_sepc, sp = (uintptr_t)(uc)->uc_mcontext.mc_gpregs.gp_sp, fp = (uintptr_t)(uc)->uc_mcontext.mc_gpregs.gp_s[0])
+#define DX_UC_LR(uc) ((uintptr_t)(uc)->uc_mcontext.mc_gpregs.gp_ra)
 #elif defined(__APPLE__) && defined(__x86_64__)
 #include <sys/ucontext.h>
 #define DX_UC(uc, pc, sp, fp) (pc = (uintptr_t)(uc)->uc_mcontext->__ss.__rip, sp = (uintptr_t)(uc)->uc_mcontext->__ss.__rsp, fp = (uintptr_t)(uc)->uc_mcontext->__ss.__rbp)
@@ -7573,6 +7578,10 @@ static void dx_prof_handler(int sig, siginfo_t *si, void *ucv) {
 	bool tick = true;
 #if defined(SI_TKILL)
 	if (si != NULL && si->si_code == SI_TKILL) tick = false;
+#endif
+#if defined(SI_LWP)
+	/* FreeBSD's pthread_kill, the dump's, as SI_TKILL is Linux's. */
+	if (si != NULL && si->si_code == SI_LWP) tick = false;
 #endif
 	if (si != NULL && si->si_code == SI_USER) tick = false;
 	if (pt == NULL) {

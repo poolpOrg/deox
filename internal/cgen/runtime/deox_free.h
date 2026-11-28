@@ -191,7 +191,7 @@ __attribute__((noreturn)) void dx_exit(int code);
 #endif
 
 /* std/math. What IEEE 754 defines exactly, the runtime has (weakly):
- * sqrt, the roundings, fabs, fmin, fmax, fmod and fma. The rest, sin, exp,
+ * sqrt, the roundings, fabs, copysign, fmin, fmax, fmod and fma. The rest, sin, exp,
  * log, pow and the others, is the host's, which links a C math
  * library or defines them: they are left undefined in the object, as
  * the hooks are, so that a program's results are those of the library
@@ -202,6 +202,7 @@ double ceil(double x);
 double trunc(double x);
 double round(double x);
 double fabs(double x);
+double copysign(double x, double y);
 double fmin(double a, double b);
 double fmax(double a, double b);
 double fmod(double a, double b);
@@ -224,5 +225,10 @@ double log10(double x);
 double pow(double x, double y);
 double cbrt(double x);
 double hypot(double x, double y);
+double log1p(double x);
+double expm1(double x);
+double asinh(double x);
+double acosh(double x);
+double atanh(double x);
 
 #endif /* DX_H */
