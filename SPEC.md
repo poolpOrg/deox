@@ -3507,8 +3507,21 @@ named after the struct and the field. A macro is bound when its value,
 as written or as the preprocessor expands it, is a number or a string,
 under parentheses or a cast, or a constant expression of numbers and
 the macros bound, as a `pub let`.
-A struct that cannot be laid out here, with a bit-field or an
-anonymous struct member, becomes opaque. One that is packed, under
+A run of bit-fields is written as `@bits` structs (§3.5), one for each
+unit: the widest integer, no wider than the struct's alignment, that
+lies at a multiple of its own size inside the bytes the run has, and
+holds the bit-fields clang places in it, the bits no field takes
+written as `_`. The struct holds each unit as a field at the unit's
+offset, named `bits0`, `bits1` and so on, of a type named after the
+struct and the field (`demo_flags_bits0`), and so a bit-field `a` is
+`f.bits0.a`. clang applies the target's rules, so bind copies where it
+places each bit and keeps no rules of its own; a probe then asks clang
+whether a struct of those units is laid out as the C struct is, and
+one whose units are less aligned than it carries `@align(n)`. A bit-field of `char` or of an enum,
+whose signedness is the compiler's, a signed one of one bit, one that
+no unit can hold, or one in a packed struct, makes the struct opaque.
+A struct that cannot be laid out here otherwise, with an anonymous
+struct member, becomes opaque. One that is packed, under
 `#pragma pack` or given an alignment is bound as a `@c @packed` struct
 when clang places every field at the next byte and each field may lie
 at any address, as a plain `@c` struct when its layout is the natural

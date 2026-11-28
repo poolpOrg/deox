@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -52,7 +53,7 @@ func TestBind(t *testing.T) {
 		"extern \"c\" fn demo_center(pts: *demo_point, n: u32) -> demo_point",
 		"extern \"c\" fn demo_measure(h: *demo_holder, v: *mut demo_value, f: *mut demo_flags) -> ffi.c_ulong",
 		"// A union of C's: read a member through a pointer to it.\n@c @align(8) @size(8) struct demo_value {\n    @offset(0) bytes: [8]u8\n}",
-		"// Opaque here: it has bit-fields. Use it through pointers.\n@c struct demo_flags { }",
+		"@bits(u32) struct demo_flags_bits0 {\n    a: u1\n    b: u3\n    _: u28\n}\n\n@c @size(4) struct demo_flags {\n    @offset(0) bits0: demo_flags_bits0\n}",
 		"// demo_precise is not bound: C's long double has no deoxlang type",
 		"extern \"c\" fn demo_type_names(type: ffi.c_int, fn_: ffi.c_int, a2: *mut ffi.c_char) -> ffi.c_int",
 		"@c @size(16) struct demo_holder {\n    @offset(0) v: demo_value\n    @offset(8) n: ffi.c_int\n}",
@@ -164,6 +165,53 @@ func TestBindPacked(t *testing.T) {
 	}
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "packed.dx"), out.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	std, _ := filepath.Abs("../../std")
+	if _, errs := checker.CheckDir(checker.Config{StdRoot: std}, dir); len(errs) > 0 {
+		t.Errorf("the bindings do not check: %v\n%s", errs, text)
+	}
+}
+
+// TestBindBits binds testdata/bits.h: each run of bit-fields clang
+// places in one unit is a @bits struct of that unit's width at its
+// offset, between other fields, with signed widths, a bool, unnamed
+// padding and a zero width ending a unit; a struct whose units are less
+// aligned than C's is raised with @align; what a @bits struct cannot
+// hold is opaque with its reason; and the bindings check.
+func TestBindBits(t *testing.T) {
+	var out bytes.Buffer
+	if err := bind.Bind(bind.Options{Header: "testdata/bits.h", Clang: clang(t)}, &out); err != nil {
+		t.Fatal(err)
+	}
+	text := out.String()
+	wants := []string{
+		"@bits(u32) struct bf_word_bits0 {\n    a: u1\n    b: u3\n    _: u4\n    c: u24\n}\n\n@c @size(4) struct bf_word {\n    @offset(0) bits0: bf_word_bits0\n}",
+		"@bits(u16) struct bf_short_bits0 {\n    kind: u4\n    len: u12\n}\n\n@c @size(4) struct bf_short {\n    @offset(0) bits0: bf_short_bits0\n    @offset(2) t: u8\n}",
+		"// Opaque here: field neg is a signed bit-field of one bit, which a @bits struct cannot hold (i2 is the narrowest). Use it through pointers.\n@c struct bf_one { }",
+		"// Opaque here: field k is a bit-field of char, which is signed or not as the target says. Use it through pointers.\n@c struct bf_char { }",
+		"// Opaque here: it is packed, and has bit-fields, which a @packed struct does not hold. Use it through pointers.\n@c struct bf_packed { }",
+	}
+	// Where clang puts the rest is the ABI's: these are the System V
+	// and AAPCS64 layouts, which put a bit-field in the bytes after a
+	// char and MSVC does not.
+	if !strings.Contains(runtime.GOOS, "windows") {
+		wants = append(wants,
+			"@bits(u8) struct bf_mixed_bits2 {\n    s: i5\n    on: bool\n    _: u2\n}",
+			"@bits(u32) struct bf_mixed_bits3 {\n    z: u2\n    _: u30\n}",
+			"@bits(u64) struct bf_mixed_bits4 {\n    big: u40\n    _: u24\n}",
+			"@c @size(24) struct bf_mixed {\n    @offset(0) tag: ffi.c_char\n    @offset(1) bits0: bf_mixed_bits0\n    @offset(4) bits1: bf_mixed_bits1\n    @offset(8) x: u8\n    @offset(9) bits2: bf_mixed_bits2\n    @offset(12) bits3: bf_mixed_bits3\n    @offset(16) bits4: bf_mixed_bits4\n}",
+			"@bits(u8) struct bf_raise_bits0 {\n    f: u3\n    _: u5\n}\n\n@c @align(4) @size(4) struct bf_raise {\n    @offset(0) bits0: bf_raise_bits0\n    @offset(1) c: ffi.c_char\n}",
+			"// Opaque here: its bit-field a lies across bytes that no @bits unit can hold at a multiple of its own size. Use it through pointers.\n@c struct bf_across { }",
+		)
+	}
+	for _, want := range wants {
+		if !strings.Contains(text, want) {
+			t.Errorf("no %q in:\n%s", want, text)
+		}
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "bits.dx"), out.Bytes(), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	std, _ := filepath.Abs("../../std")

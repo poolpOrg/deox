@@ -1263,7 +1263,8 @@ two variants, another `@bits` struct, or a width written as a type,
 `u1` to `u127` or `i2` to `i127`, which is a type nowhere else. Gaps are
 fields named `_`. `T.from_bits(raw)` and `v.bits()` convert from and to
 the integer. `@size(n)` may state a `@bits` struct's size, and
-`@offset(n)`, a byte offset, is refused on its fields.
+`@offset(n)`, a byte offset, is refused on its fields. `deox bind` writes
+each run of a C struct's bit-fields as `@bits` structs (SPEC §9).
 
 `@noblock`, `@noalloc`, `@nopanic` and `@realtime` are the checked
 effects of docs/effects.md: each promises something of the function
