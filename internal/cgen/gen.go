@@ -1506,7 +1506,13 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 		case *types.Opaque:
 			switch x.Obj.Name() {
 			case "List":
-				fmt.Fprintf(sb, "\tfor (dx_size i = 0; i < %s.len; i++) { %s }\n\tfree(%s.items);\n", path, g.dropStmt(x.Args[0], path+".items[i]"), path)
+				fmt.Fprintf(sb, "\tfor (dx_size i = 0; i < %s.len; i++) { %s }\n", path, g.dropStmt(x.Args[0], path+".items[i]"))
+				if types.HoldsSecret(x.Args[0]) {
+					// Its whole capacity: what pop and truncate left
+					// past the length held secrets too.
+					fmt.Fprintf(sb, "\tdx_rt_wipe(%s.items, %s.cap * sizeof(%s));\n", path, path, g.cType(x.Args[0]))
+				}
+				fmt.Fprintf(sb, "\tfree(%s.items);\n", path)
 			case "Map":
 				fmt.Fprintf(sb, "\tfor (dx_size i = 0; i < %s.cap; i++) { if (%s.used[i]) { %s %s } }\n\tfree(%s.ents); free(%s.used);\n",
 					path, path, g.dropStmt(x.Args[0], path+".ents[i].key"), g.dropStmt(x.Args[1], path+".ents[i].val"), path, path)

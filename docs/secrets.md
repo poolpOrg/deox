@@ -1,6 +1,6 @@
 # Secret types: a design sketch
 
-Status: a sketch, not a decision. The first three steps are built
+Status: a sketch, not a decision. The first four steps are built
 (below, "How it would be built"); the rest is not implemented. It is
 written to find out whether the checker can hold code that handles
 keys to the rules constant-time code is written by today, so that a
@@ -433,6 +433,46 @@ Each step stands alone, with its own test:
    the wipe on every exit of a scope, `return`, `?` and `break`
    included; internal/cgen/core_test.go checks the grown list's old
    buffer is zero before it is freed, through a test allocator.
+
+   *Done.* The wipe is a cleanup of the scope, as a drop is, so that
+   every path out of a scope that drops what it owns wipes what it
+   holds: the end of the block, `return`, `?`, `break` and
+   `continue`. It is registered in the scope alone and not with the
+   panic handler, so a function that holds only secrets keeps the
+   frame it had (no pad, no handler). It is made for a `let` whose
+   type holds a secret, is not one, and has nothing to drop
+   (`wipesLocal`): an array, a struct or a tuple of numbers. The C
+   backend writes `dx_rt_wipe(&x, sizeof x)` (`addWipe` in body.go),
+   the LLVM backend a call of `@dx_rt_wipe` on the variable's slot,
+   before the slot is reused (`llVar.wipe`); a returned local is
+   copied out before the wipe, as a returned value always was before
+   the drops. A `List` whose elements hold secrets grows by
+   `dx_list_grow_wipe` in deox_core.c, which copies to a new buffer
+   and wipes the old one, its whole capacity, before freeing it, in
+   place of `realloc`, which would leave it to the allocator as it
+   was; `push` in both backends, `extend` and `map` use it
+   (`listGrowFn`), and the list's drop wipes its capacity before the
+   free, as does `extend` the buffer of the list it empties.
+   `dx_rt_wipe` became a hook of the core, which both runtimes
+   define. A channel of secrets is made through `dx_chan_wiping`,
+   which marks it: each slot is wiped once its value is taken, and
+   the buffer when the channel is freed, in both of the runtime's
+   channels (deox.c and deox_tasks.c). Not wiped: a scalar secret, a parameter,
+   the pieces of a destructuring `let`, a `strbuf`, and an aggregate
+   that also owns something to drop, whose drop would read the zeros.
+   Tests: `TestSecretWipe` (internal/cgen/secret_test.go, beside the
+   other tests of secrets rather than in cgen_test.go) reads the C and
+   the IR of functions left by the end of a block, a return and an
+   early one, a `?`, a `break`, a `continue` and the end of a round,
+   and of a local declared without a value, for one wipe on each exit
+   of each scope, and none for a scalar secret, a parameter or a
+   public array; it finds the wiping growth and drop of a `List` and
+   the wiping channel in the code, and runs the program under both
+   backends against the values it should print, a returned local
+   among them. `TestListGrowWipes` in core_test.go grows a list of
+   1000 elements over the core alone, with an allocator behind its
+   hooks that counts the bytes still set in each buffer it frees:
+   seven buffers, none with a byte set, and every element kept.
 5. **`@ct_test`.** The attribute in `attrKinds`, its collection in
    `Info` beside `Benches`, the runner in internal/testrun with
    `--list-ct` and `--ct NAME` in the test binary, and the cycle

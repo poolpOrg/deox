@@ -411,3 +411,200 @@ func TestSecretNoBranch(t *testing.T) {
 		}
 	}
 }
+
+// secretWipeSource holds functions whose locals hold secrets, left by
+// each way out of a scope: the end of a block, a return, an early
+// return, a ? that returns the error, a break and a continue.
+const secretWipeSource = `struct Fe { v: [5]Secret[u64] }
+
+fn fail(n: int) -> Result[int, string] {
+    if n < 0 { return Err("negative") }
+    return Ok(n)
+}
+
+// The end of a block: one wipe.
+fn block(x: u64) -> u64 {
+    let mut out: u64 = 0
+    {
+        let k: [4]Secret[u64] = [x, x, x, x]
+        out = declassify(k[2])
+    }
+    return out
+}
+
+// A return, and an early one: a wipe on each.
+fn returns(x: u64) -> u64 {
+    let f = Fe{ v: [x, x, x, x, x] }
+    if x == 0 { return 1 }
+    return declassify(f.v[3])
+}
+
+// A ? that returns the error, and the return after it.
+fn try_(n: int) -> int {
+    let r = tried(n) or -1
+    return r
+}
+fn tried(n: int) -> Result[int, string] {
+    let k: [2]Secret[u8] = [1, 2]
+    let v = fail(n)?
+    return Ok(v + declassify(k[0]) as int)
+}
+
+// A break, a continue and the end of each round.
+fn loop_(n: int) -> u64 {
+    let mut total: u64 = 0
+    for i in 0..n {
+        let t: [3]Secret[u64] = [i as u64, 1, 2]
+        if i == 1 { continue }
+        if i == 3 { break }
+        total = total + declassify(t[0])
+    }
+    return total
+}
+
+// A declared local, assigned later.
+fn later(x: u8) -> u8 {
+    let mut k: [2]Secret[u8]
+    k = [x, x]
+    return declassify(k[1])
+}
+
+// Nothing to wipe: a scalar secret, a parameter, a public array.
+fn none(p: [4]Secret[u8], x: u64) -> u64 {
+    let s: Secret[u64] = x
+    let pub_: [2]u64 = [x, x]
+    return declassify(s ^ p[0] as u64) ^ pub_[1]
+}
+
+// A List of secrets grows by dx_list_grow_wipe and is wiped when
+// dropped; a channel of them wipes the slot a value is received from.
+fn lists() -> u32 {
+    let mut l = List[Secret[u32]]()
+    for i in 0..20 { l.push(i as u32) }
+    return declassify(l[19])
+}
+fn chans() -> u8 {
+    let c = chan [2]Secret[u8](2)
+    c <- [1, 2]
+    let zero: [2]Secret[u8] = [0, 0]
+    let got = <-c or zero
+    return declassify(got[1])
+}
+
+fn main() {
+    print(f"{block(5)} {returns(6)} {returns(0)} {try_(3)} {try_(-3)} {loop_(5)} {later(8)} {none([1, 2, 3, 4], 9)} {lists()} {chans()}")
+}
+`
+
+// funcText cuts the definition of the function whose header contains
+// name out of a C or IR unit: from the header to the next line that is
+// a lone closing brace.
+func funcText(unit, name string) string {
+	at := -1
+	for i := 0; ; {
+		j := strings.Index(unit[i:], name+"(")
+		if j < 0 {
+			break
+		}
+		j += i
+		lineStart := strings.LastIndex(unit[:j], "\n") + 1
+		lineEnd := strings.Index(unit[j:], "\n") + j
+		if strings.HasSuffix(strings.TrimSpace(unit[lineStart:lineEnd]), "{") {
+			at = lineStart
+			break
+		}
+		i = j + len(name)
+	}
+	if at < 0 {
+		return ""
+	}
+	end := strings.Index(unit[at:], "\n}\n")
+	if end < 0 {
+		return unit[at:]
+	}
+	return unit[at : at+end+3]
+}
+
+// TestSecretWipe holds both backends to the wipe of docs/secrets.md
+// (step 4): a local array or struct that holds secrets is overwritten
+// with zeros through dx_rt_wipe on every path out of its scope, the end
+// of a block, a return, a ? and a break and a continue included, and
+// nothing else is: not a scalar secret, not a parameter, not a public
+// array. The C and the IR are read for the calls, a wipe for each exit
+// of each scope, and for the wiping growth and drop of a List of
+// secrets and the wiping channel; and the program is run under both
+// backends, to show
+// that a returned value is computed before the local it came from is
+// wiped.
+func TestSecretWipe(t *testing.T) {
+	needCC(t)
+	t.Parallel()
+	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "wipe.dx", []byte(secretWipeSource))
+	if len(errs) > 0 {
+		t.Fatalf("check: %v", errs[0])
+	}
+	// Each function, and the wipes the exits of its scopes make.
+	want := []struct {
+		fn    string
+		wipes int
+	}{
+		{"block", 1}, {"returns", 2}, {"tried", 2}, {"loop_", 3}, {"later", 1}, {"none", 0},
+	}
+	const out = "5 6 1 4 -1 2 8 1 19 2\n"
+	count := func(t *testing.T, unit, prefix, call string) {
+		for _, w := range want {
+			text := funcText(unit, prefix+w.fn)
+			if text == "" {
+				t.Errorf("%s%s is not in the code made", prefix, w.fn)
+				continue
+			}
+			if n := strings.Count(text, call); n != w.wipes {
+				t.Errorf("%s wipes %d times, want %d:\n%s", w.fn, n, w.wipes, text)
+			}
+		}
+	}
+	run := func(t *testing.T, bin string) {
+		got, err := exec.Command(bin).CombinedOutput()
+		if err != nil {
+			t.Fatalf("run: %v\n%s", err, got)
+		}
+		if string(got) != out {
+			t.Errorf("got %q, want %q", got, out)
+		}
+	}
+	// The C of either backend: the list's drop and the channel's
+	// making, and the C backend's push; the LLVM backend's is IR.
+	containers := func(t *testing.T, c string, more ...string) {
+		for _, s := range append([]string{".cap * sizeof(dxt_Secret_u32));", "dx_chan_wiping(dx_chan_new("}, more...) {
+			if !strings.Contains(c, s) {
+				t.Errorf("the C has no %s", s)
+			}
+		}
+	}
+	t.Run("c", func(t *testing.T) {
+		t.Parallel()
+		c, err := Generate(info)
+		if err != nil {
+			t.Fatal(err)
+		}
+		count(t, c, "dxe_main_f_", "dx_rt_wipe(&")
+		containers(t, c, "dx_list_grow_wipe((dx_list_raw *)")
+		run(t, compileC(t, c, Links(info)...))
+	})
+	t.Run("llvm", func(t *testing.T) {
+		t.Parallel()
+		if _, err := exec.LookPath(clangPath()); err != nil {
+			t.Skip("no clang")
+		}
+		bc, ll, err := GenerateLLVM(info)
+		if err != nil {
+			t.Fatal(err)
+		}
+		count(t, ll, "@ll_dxe_main_f_", "call void @dx_rt_wipe(")
+		containers(t, bc)
+		if !strings.Contains(ll, "call void @dx_list_grow_wipe(") {
+			t.Errorf("the IR's push does not grow by dx_list_grow_wipe")
+		}
+		run(t, compileLLVM(t, bc, ll))
+	})
+}

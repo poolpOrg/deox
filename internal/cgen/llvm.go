@@ -689,6 +689,7 @@ type llVar struct {
 	owned    bool
 	live     string // an i8 alloca: 1 while the variable holds a value to drop
 	ownsSlot bool   // ptr is an alloca of its own, recycled when the scope ends
+	wipe     bool   // a local holding secrets, overwritten with zeros when its scope ends (wipesLocal)
 }
 
 type llScope struct {
@@ -1566,7 +1567,7 @@ func (l *llGen) letStmt(s *ast.LetStmt) {
 // until assigned, which its flag says.
 func (l *llGen) declareVar(v *types.Var) {
 	t := l.g.subst(v.Type)
-	lv := &llVar{t: t, ptr: l.allocaVar(t, v, sanitize(v.Name())), ownsSlot: true}
+	lv := &llVar{t: t, ptr: l.allocaVar(t, v, sanitize(v.Name())), ownsSlot: true, wipe: wipesLocal(t)}
 	if !isTrivial(t) && !v.Borrowed {
 		lv.owned = true
 		lv.live = l.alloca("i8", 1, sanitize(v.Name())+".live")
@@ -1579,7 +1580,7 @@ func (l *llGen) declareVar(v *types.Var) {
 
 // bindLet declares a variable holding val.
 func (l *llGen) bindLet(v *types.Var, want types.Type, val llVal, value ast.Expr) {
-	lv := &llVar{t: want}
+	lv := &llVar{t: want, wipe: wipesLocal(want)}
 	val = l.coerceTo(val, want, value)
 	switch {
 	case l.isScalar(want):
@@ -4105,8 +4106,9 @@ func (l *llGen) listPush(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	grow, done := l.label("grow"), l.label("push")
 	l.emit("br i1 %s, label %%%s, label %%%s", full, grow, done)
 	l.block(grow)
-	l.declare("dx_list_grow", "declare void @dx_list_grow(ptr, i64)")
-	l.emit("call void @dx_list_grow(ptr %s, i64 %d)", self, el.size)
+	grower := listGrowFn(et)
+	l.declare(grower, fmt.Sprintf("declare void @%s(ptr, i64)", grower))
+	l.emit("call void @%s(ptr %s, i64 %d)", grower, self, el.size)
 	l.emit("br label %%%s", done)
 	l.block(done)
 	items := l.tmp()
