@@ -156,7 +156,7 @@ fn matmul_f32(a: []f32, b: []f32, m: size, k: size, n: size, vector: bool) -> Li
             hs.push(s.start(fn() { return Ok(rows_f32(o.a[..], o.bt[..], k, n, lo, hi)) }))
         }
         match s.wait() {
-            Ok(_) => {}
+            Ok(_)  => { }
             Err(e) => panic(f"matmul: a task of the product failed: {e}")
         }
     }
@@ -333,7 +333,7 @@ fn matmul_f64(a: []f64, b: []f64, m: size, k: size, n: size, vector: bool) -> Li
             hs.push(s.start(fn() { return Ok(rows_f64(o.a[..], o.bt[..], k, n, lo, hi)) }))
         }
         match s.wait() {
-            Ok(_) => {}
+            Ok(_)  => { }
             Err(e) => panic(f"matmul: a task of the product failed: {e}")
         }
     }

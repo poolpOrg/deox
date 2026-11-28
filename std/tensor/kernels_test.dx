@@ -117,7 +117,16 @@ fn same_f32(got: f32, want: f32, what: string) {
 // b; shapes with columns past a block, rows not a multiple of four, a
 // vector on the right, and one large enough to be split across tasks.
 @test fn matmul_f32_in_order() {
-    for shape in [[1 as size, 1, 1], [3, 5, 7], [4, 8, 8], [5, 17, 9], [2, 8 + 1, 130], [7, 3, 0], [0, 4, 3], [64, 256, 128]] {
+    for shape in [
+        [1 as size, 1, 1],
+        [3, 5, 7],
+        [4, 8, 8],
+        [5, 17, 9],
+        [2, 8 + 1, 130],
+        [7, 3, 0],
+        [0, 4, 3],
+        [64, 256, 128],
+    ] {
         let (m, k, n) = (shape[0], shape[1], shape[2])
         let a = from(noise_f32(m * k, 11)[..], [m, k])
         let b = from(noise_f32(k * n, 12)[..], [k, n])
@@ -254,7 +263,16 @@ fn same_f64(got: f64, want: f64, what: string) {
 // b; shapes with columns past a block, rows not a multiple of four, a
 // vector on the right, and one large enough to be split across tasks.
 @test fn matmul_f64_in_order() {
-    for shape in [[1 as size, 1, 1], [3, 5, 7], [4, 8, 8], [5, 17, 9], [2, 4 + 1, 130], [7, 3, 0], [0, 4, 3], [64, 256, 128]] {
+    for shape in [
+        [1 as size, 1, 1],
+        [3, 5, 7],
+        [4, 8, 8],
+        [5, 17, 9],
+        [2, 4 + 1, 130],
+        [7, 3, 0],
+        [0, 4, 3],
+        [64, 256, 128],
+    ] {
         let (m, k, n) = (shape[0], shape[1], shape[2])
         let a = from(noise_f64(m * k, 11)[..], [m, k])
         let b = from(noise_f64(k * n, 12)[..], [k, n])

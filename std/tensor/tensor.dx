@@ -466,7 +466,7 @@ pub fn (t: Tensor[T]) sum() -> T {
     match type T {
         f32 => return sum_f32(t.elems[..])
         f64 => return sum_f64(t.elems[..])
-        _   => {}
+        _   => { }
     }
     let mut s = T()
     for x in t.elems { s = s + x }
@@ -481,7 +481,7 @@ pub fn (t: Tensor[T]) max() -> T {
         match type T {
             f32 => return max_f32(t.elems[..])
             f64 => return max_f64(t.elems[..])
-            _   => {}
+            _   => { }
         }
     }
     return t.elems[t.argmax()]
@@ -624,7 +624,7 @@ pub fn (t: Tensor[T]) softmax(axis: size) -> Tensor[T] {
         match type T {
             f32 => return Tensor[T]{ dims: t.dims.copy(), elems: softmax_f32(t.elems[..], n) }
             f64 => return Tensor[T]{ dims: t.dims.copy(), elems: softmax_f64(t.elems[..], n) }
-            _   => {}
+            _   => { }
         }
     }
     let mut elems = List[T].with_capacity(t.elems.len())
