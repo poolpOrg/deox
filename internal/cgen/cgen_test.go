@@ -1388,6 +1388,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/swapreplace.dx", must: true},
 		{file: "../checker/testdata/ok/names.dx", must: true},
 		{file: "../checker/testdata/ok/backendsagree.dx", must: true},
+		{file: "../checker/testdata/ok/matchtempnull.dx", must: true},
 		{file: "../checker/testdata/ok/spawnvalue.dx", must: true},
 		{file: "../checker/testdata/ok/mutslice.dx", must: true},
 		{file: "../checker/testdata/ok/arrayloop.dx", must: true},
