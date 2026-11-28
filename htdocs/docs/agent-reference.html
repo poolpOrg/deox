@@ -28,7 +28,8 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>agent-reference.md</b></nav>
 <main>
 <h1 id="a-reference-for-agents-a-design-sketch"><a href="#a-reference-for-agents-a-design-sketch">A reference for agents: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Steps 1 to 3 are done;
+<p>Status: a sketch, being built step by step. Steps 1 to 3 are done, and
+step 4 but for its first baseline;
 their <em>Done</em> paragraphs say what was built and how it is tested. It is
 written to find out whether deoxlang can keep one of the promises of
 SPEC §1, goal 5, "a single reference document that fits in a context
@@ -304,12 +305,43 @@ step 6: a <code>Result</code> has no <code>is_err</code>; <code>x or 0 == 3</cod
 so a borrowed one needs <code>.copy()</code>; and an <code>OrderedMap</code> is not walked
 with <code>for</code>, though the page offers it as the map to walk in order.</p>
 </li>
-<li><strong>The runner.</strong> <code>go run ./internal/refeval</code> in both modes, the JSON
+<li>
+<p><strong>The runner.</strong> <code>go run ./internal/refeval</code> in both modes, the JSON
 report, the comparison with the baseline, and the first baseline
 from a run by hand. Test: the runner against a fake API server in
 <code>go test</code> (a canned conversation that writes a solution, one that
 writes nonsense, a tool call to <code>deox check</code>), so the loop and the
-grading are tested without a key.</li>
+grading are tested without a key.</p>
+<p><em>Built, but for the first baseline.</em> <code>go run ./internal/refeval
+-model M</code> runs every task in both modes, three tries each and four
+at once, writes <code>refeval-report.json</code>, prints a line per task, the
+totals and the ten errors met most, and compares the run with
+internal/refeval/baseline.json when there is one, exiting 1 on a
+drop. Without <code>$ANTHROPIC_API_KEY</code> it says so and exits 0;
+<code>$ANTHROPIC_BASE_URL</code> names another server, and <code>-solutions</code> grades
+the hand-written solutions as a bare run did before. The model is
+given the page as its system prompt, under a paragraph that says it
+is all there is, and the task's <code>task.md</code> as the first message. Its
+tools are <code>write_file</code> in both modes, and <code>check</code>, <code>test</code> and <code>fmt</code>
+with the compiler, run in the process (checker.CheckDir,
+testrun.Run, format.Source) over the package being written; a
+<code>_test.dx</code> file it writes runs under <code>test</code> and is left out of its
+answer. A try ends when the model answers without a tool call, or
+after 20 calls. The checker's errors have no codes, so the errors
+met are counted by message, numbers written N. The page's tokens
+are counted by the API's <code>count_tokens</code> at each run. The client
+retries a 429 or a 5xx five times, waiting what <code>retry-after</code> says.
+Tests, in internal/refeval/runner_test.go against an httptest server:
+a conversation that writes the solution and passes, its tokens
+summed; one that writes nonsense and a file outside the package; one
+that calls <code>check</code>, reads the error, writes again and passes, with
+<code>fmt</code> and <code>test</code> on a test of its own; a try cut at its turns, and a
+tool of the other mode refused; the retries; the comparison's
+margins; and the whole command over a task, its report, and a
+baseline it drops below. There is no baseline yet: it is a run by
+hand with a key, of a model the open question below leaves to the
+author, and the runner has never talked to the real API.</p>
+</li>
 <li><strong>The run in CI.</strong> A job in a weekly workflow, as platforms.yml is,
 and on request, with the key as a secret; it uploads the report and
 fails on a drop. scripts/test.sh names the job.</li>

@@ -28,7 +28,7 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>queries.md</b></nav>
 <main>
 <h1 id="database-access-past-rows-a-design-sketch"><a href="#database-access-past-rows-a-design-sketch">Database access past rows: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. Steps 1 to 3 of "How it would be
+<p>Status: a sketch, not a decision. Steps 1 to 4 of "How it would be
 built" are done, and their <em>Done</em> paragraphs say what was built and how it is
 tested; the rest is not implemented. The sketch was written to answer the backend
 persona's "not yet a fit if you want an ORM" (htdocs/personas.html):
@@ -350,11 +350,34 @@ backends. The PostgreSQL half, its <code>split</code> and the server test, is
 until it is merged, deox-postgres does not build against this std,
 since its connection lacks <code>split</code>.</p>
 </li>
-<li>**<code>sql.Query[P, R]</code> and its check.** Tests: each form against
+<li>
+<p>**<code>sql.Query[P, R]</code> and its check.** Tests: each form against
 SQLite; <code>check</code> passing, and failing on a missing column, a
 parameter no field gives and a duplicated column name, each
 message tested; <code>check_all</code> reporting all of them; the same in
-deox-postgres's server test.</li>
+deox-postgres's server test.</p>
+<p><em>Done</em> in deox, std/database/sql/query.dx. <code>Query[P, R]</code> holds its
+text, and <code>one</code>, <code>optional</code>, <code>all</code>, <code>rows</code> and <code>exec</code> take a <code>Db</code>,
+an interface whose one method, <code>statement(text)</code>, gives the
+connection's kept statement for a text, and which <code>Conn</code> and <code>Tx</code>
+implement: generic bounds have no union of types outside
+<code>fields[...]</code>, so an interface is what takes either. <code>checker()</code>
+reads the names out of <code>P</code> and <code>R</code> where the types are known and
+returns a <code>Checker</code> that is not generic, which is what lets
+<code>check_all</code> take a slice of them. A duplicated column is reported
+only when a field of <code>R</code> reads its name: a join may return two <code>id</code>s
+that the row does not read. A query that does not prepare, a missing
+table, is a failure too, its text the database's. The messages
+cannot name the struct (<code>T.name</code> is not built) nor the parameter
+(<code>DriverStmt</code> cannot ask a parameter's name), as in step 1. Tested in
+std/database/sqlite by <code>queries_run_bound_to_their_types</code> (each form,
+<code>NoParams</code>, <code>NoRow</code>, through a <code>Conn</code> and a <code>Tx</code>) and
+<code>a_check_finds_what_does_not_fit</code> (a missing column, a parameter no
+field gives, a duplicated column, a missing table, each message, and
+<code>check_all</code> reporting all four), under both backends. The server
+test half is
+<a href="https://github.com/poolpOrg/deox-postgres/pull/3">poolpOrg/deox-postgres#3</a>.</p>
+</li>
 <li><strong>The website and the docs.</strong> The backend persona's "not yet a
 fit" line, which still names JSON into structs (done by #8), says
 what this is and is not, and SPEC's <code>sql</code> paragraph gains steps 1,

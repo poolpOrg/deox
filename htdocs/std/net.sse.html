@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>net/sse · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package sse</h1>
+<p><code>import &quot;net/sse&quot;</code></p>
+<p>Server-sent events (text/event-stream), read from any io.Reader and
+written to any io.Writer: an http response&#39;s Body as it arrives, a
+streaming response&#39;s pieces, a string in a test. The parser is the
+one of the WHATWG HTML standard, §9.2.6.</p>
+<pre><code>let resp = http.client().open(req)?
+let mut events = sse.reader(resp.into_body())
+while let Some(e) = events.next()? {
+    if e.data == &#34;[DONE]&#34; { break }
+    print(e.data)
+}</code></pre>
+<p>Lines end in CR, LF or CRLF, and a leading BOM is dropped. A line
+that starts with a colon is a comment; a field without a colon has
+an empty value, and one space after the colon is dropped. An empty
+line dispatches the event, and one with no data is not dispatched;
+what the stream ends in the middle of is dropped. An id that holds
+NUL and a retry that is not digits are ignored, as are fields of
+other names.</p>
+<p>What a stream may make the reader hold is bounded by Limits: a line
+longer than max_line, or the data of one event past max_event, fails
+with TooLarge rather than be held. Reconnecting is the caller&#39;s:
+last_id() is what to send as Last-Event-ID, and retry() how long the
+server asked to wait.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#limits"><code>pub fn limits() -&gt; Limits</code></a></li>
+<li><a href="#event"><code>pub fn event(data: string) -&gt; Event</code></a></li>
+<li><a href="#reader"><code>pub fn reader[R: io.Reader](r: own R) -&gt; Reader[R]</code></a></li>
+<li><a href="#reader_with"><code>pub fn reader_with[R: io.Reader](r: own R, lim: Limits) -&gt; Reader[R]</code></a></li>
+<li><a href="#format"><code>pub fn format(e: Event) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#write"><code>pub fn write[W: io.Writer](w: mut W, e: Event) -&gt; Result[(), Error]</code></a></li>
+<li><a href="#format_comment"><code>pub fn format_comment(text: string) -&gt; string</code></a></li>
+<li><a href="#comment"><code>pub fn comment[W: io.Writer](w: mut W, text: string) -&gt; Result[(), Error]</code></a></li>
+<li><a href="#Error"><code>pub enum Error { ... }</code></a>
+<ul>
+<li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
+</ul>
+</li>
+<li><a href="#Limits"><code>pub struct Limits { ... }</code></a></li>
+<li><a href="#Event"><code>pub struct Event { ... }</code></a></li>
+<li><a href="#Reader"><code>pub struct Reader[R: io.Reader] { ... }</code></a>
+<ul>
+<li><a href="#Reader.next"><code>pub fn (r: mut Reader[R]) next() -&gt; Result[Option[Event], Error]</code></a></li>
+<li><a href="#Reader.last_id"><code>pub fn (r: Reader[R]) last_id() -&gt; string</code></a></li>
+<li><a href="#Reader.retry"><code>pub fn (r: Reader[R]) retry() -&gt; Option[time.Duration]</code></a></li>
+<li><a href="#Reader.into_source"><code>pub fn (r: own Reader[R]) into_source() -&gt; R</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Functions</h2>
+<h3 id="limits"><a href="#limits">fn limits</a></h3>
+<pre>pub fn limits() -&gt; <a href="#Limits">Limits</a></pre>
+<p>The limits reader uses: lines of 64 KiB and events of 1 MiB.</p>
+<h3 id="event"><a href="#event">fn event</a></h3>
+<pre>pub fn event(data: string) -&gt; <a href="#Event">Event</a></pre>
+<p>A &#34;message&#34; event of data, with no id and no retry.</p>
+<h3 id="reader"><a href="#reader">fn reader</a></h3>
+<pre>pub fn reader[R: <a href="io.html#Reader">io.Reader</a>](r: own R) -&gt; <a href="#Reader">Reader</a>[R]</pre>
+<p>A reader of the events of r under limits().</p>
+<h3 id="reader_with"><a href="#reader_with">fn reader_with</a></h3>
+<pre>pub fn reader_with[R: <a href="io.html#Reader">io.Reader</a>](r: own R, lim: <a href="#Limits">Limits</a>) -&gt; <a href="#Reader">Reader</a>[R]</pre>
+<p>A reader of the events of r under lim.</p>
+<h3 id="format"><a href="#format">fn format</a></h3>
+<pre>pub fn format(e: <a href="#Event">Event</a>) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>The event as the stream carries it: its data split on its line
+breaks into data lines, and the empty line that dispatches it. A
+&#34;message&#34; event goes without an event line. A line break in the
+event or the id, or NUL in the id, is refused with Invalid, since
+it would be read as another field or ignored.</p>
+<h3 id="write"><a href="#write">fn write</a></h3>
+<pre>pub fn write[W: <a href="io.html#Writer">io.Writer</a>](w: mut W, e: <a href="#Event">Event</a>) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<p>Writes format(e) to w, in one write.</p>
+<h3 id="format_comment"><a href="#format_comment">fn format_comment</a></h3>
+<pre>pub fn format_comment(text: string) -&gt; string</pre>
+<p>A comment as the stream carries it, a line of its own for each of
+the lines of text: what a server sends to keep a quiet stream open.</p>
+<h3 id="comment"><a href="#comment">fn comment</a></h3>
+<pre>pub fn comment[W: <a href="io.html#Writer">io.Writer</a>](w: mut W, text: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<p>Writes format_comment(text) to w, in one write.</p>
+<h2>Types</h2>
+<h3 id="Error"><a href="#Error">enum Error</a></h3>
+<pre>pub enum Error {
+    /// The stream underneath failed.
+    Io(err: <a href="io.html#Error">io.Error</a>)
+    /// A line, or the data of an event, is longer than limit bytes;
+    /// what says which. The stream cannot be read further.
+    TooLarge(what: string, limit: size)
+    /// The event to write holds what would be read as another event:
+    /// a line break in its event or id, or NUL in its id.
+    Invalid(what: string)
+}</pre>
+<p>Why a stream could not be read or an event written.</p>
+<h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
+<p>The error as one line starting with &#34;sse: &#34;.</p>
+</div>
+<h3 id="Limits"><a href="#Limits">struct Limits</a></h3>
+<pre>pub struct Limits {
+    /// The longest line, without its end.
+    pub max_line: size
+    /// The most data of one event, its lines joined.
+    pub max_event: size
+}</pre>
+<p>How much of a stream a reader holds.</p>
+<h3 id="Event"><a href="#Event">struct Event</a></h3>
+<pre>pub struct Event {
+    /// Its type: &#34;message&#34; when the stream names none.
+    pub event: string
+    /// Its data lines joined by &#34;\n&#34;.
+    pub data: string
+    /// The id the event set, if it set one; last_id() keeps the last
+    /// one across events.
+    pub id: <a href="prelude.html#Option">Option</a>[string]
+    /// The reconnection time the event set, if it set one.
+    pub retry: <a href="prelude.html#Option">Option</a>[<a href="time.html#Duration">time.Duration</a>]
+}</pre>
+<p>One event.</p>
+<h3 id="Reader"><a href="#Reader">struct Reader</a></h3>
+<pre>pub struct Reader[R: <a href="io.html#Reader">io.Reader</a>] {
+    // private fields omitted
+}</pre>
+<p>Reads events from a stream.</p>
+<h4 id="Reader.next"><a href="#Reader.next">fn (Reader) next</a></h4>
+<div class="method">
+<pre>pub fn (r: mut <a href="#Reader">Reader</a>[R]) next() -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#Option">Option</a>[<a href="#Event">Event</a>], <a href="#Error">Error</a>]</pre>
+<p>The next event, or None at the end of the stream.</p>
+</div>
+<h4 id="Reader.last_id"><a href="#Reader.last_id">fn (Reader) last_id</a></h4>
+<div class="method">
+<pre>pub fn (r: <a href="#Reader">Reader</a>[R]) last_id() -&gt; string</pre>
+<p>The last id the stream set, &#34;&#34; if none: what a client that
+reconnects sends as Last-Event-ID.</p>
+</div>
+<h4 id="Reader.retry"><a href="#Reader.retry">fn (Reader) retry</a></h4>
+<div class="method">
+<pre>pub fn (r: <a href="#Reader">Reader</a>[R]) retry() -&gt; <a href="prelude.html#Option">Option</a>[<a href="time.html#Duration">time.Duration</a>]</pre>
+<p>The last reconnection time the stream set, if it set one.</p>
+</div>
+<h4 id="Reader.into_source"><a href="#Reader.into_source">fn (Reader) into_source</a></h4>
+<div class="method">
+<pre>pub fn (r: own <a href="#Reader">Reader</a>[R]) into_source() -&gt; R</pre>
+<p>Gives the stream back, without what the reader holds unread.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

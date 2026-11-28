@@ -28,7 +28,7 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>streaming.md</b></nav>
 <main>
 <h1 id="streaming-http-bodies-and-server-sent-events-a-design-sketch"><a href="#streaming-http-bodies-and-server-sent-events-a-design-sketch">Streaming HTTP bodies and server-sent events: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. Steps 1 to 3 of "How it would be
+<p>Status: a sketch, not a decision. Steps 1 to 4 of "How it would be
 built" are done, and their <em>Done</em> paragraphs say what was built and
 how it is tested; the rest is not implemented. It is
 written to find out what <code>std/net/http</code> needs so that a program reads a
@@ -200,8 +200,10 @@ string:</p>
 pub fn reader[R: io.Reader](r: own R) -&gt; Reader[R]
 pub fn (r: mut Reader[R]) next() -&gt; Result[Option[Event], Error]
 pub fn (r: Reader[R]) last_id() -&gt; string
-pub fn write[W: io.Writer](w: mut W, e: Event) -&gt; Result[(), io.Error]
-pub fn comment[W: io.Writer](w: mut W, text: string) -&gt; Result[(), io.Error]</pre>
+pub fn format(e: Event) -&gt; Result[string, Error]
+pub fn write[W: io.Writer](w: mut W, e: Event) -&gt; Result[(), Error]
+pub fn format_comment(text: string) -&gt; string
+pub fn comment[W: io.Writer](w: mut W, text: string) -&gt; Result[(), Error]</pre>
 <p>The parser is the one of the WHATWG HTML standard, §9.2.6: lines end
 in CR, LF or CRLF, a leading BOM is dropped, a line that starts with a
 colon is a comment, a field without a colon has an empty value, one
@@ -349,13 +351,34 @@ with fewer than 64 made and none after; a failing producer read as
 <code>std/net/http2/core_test.dx</code> gets its 500. The tests of http,
 http2, https, websocket and wss pass.</p>
 </li>
-<li>**<code>net/sse</code>.** The reader, the writer, <code>Limits</code>. Touches
+<li>
+<p>**<code>net/sse</code>.** The reader, the writer, <code>Limits</code>. Touches
 <code>std/net/sse/</code> (new) and the package list of SPEC §8.2. Test: the
 examples of the WHATWG standard, line endings mixed, a BOM, a field
 without a colon, an event without data, <code>id</code> with NUL, <code>retry</code> not
 digits, a line past the limit, and a round trip through <code>write</code>;
 end to end, a server of step 3 streaming events to a client of step
-2.</li>
+2.</p>
+<p><em>Done.</em> The reader reads its source a chunk at a time and finds the
+line ends itself, since <code>read_until</code> knows one delimiter and a line
+may end in CR alone: a CR ends its line at once, without waiting to
+see whether an LF follows, and an LF at the start of the next read
+is then dropped. <code>Event.id</code> is the id the event set, and <code>last_id()</code>
+the one the standard keeps across events; <code>retry()</code> keeps the last
+retry likewise, since one sent in a block without data would
+otherwise be lost. The writer's errors are the package's own
+(<code>Invalid</code> for a line break in <code>event</code> or <code>id</code>, or NUL in <code>id</code>), and
+<code>format</code> and <code>format_comment</code> give the text, so that a <code>Producer</code>
+returns an event as one piece. Tested by <code>std/net/sse/sse_test.dx</code>:
+the standard's examples, each read whole and a byte at a time; CR,
+LF and CRLF mixed; a BOM at the start and not later; an event
+without data, an <code>id</code> with NUL, <code>retry</code> of digits and not; a line
+and an event past their limits; a round trip through <code>write</code> and
+<code>comment</code> of every field, data with each line break, empty data and
+a leading space; and the three refusals. <code>std/net/sse/http_test.dx</code>
+streams events from <code>http.streaming</code> to <code>Client.open</code>, each made
+once the one before is read.</p>
+</li>
 <li><strong>https.</strong> <code>https.Client.open</code> over HTTP/1.1, and over h2 a body
 that reads one stream's DATA frames, its window updated as the
 caller reads, so that h2's flow control is the back-pressure.

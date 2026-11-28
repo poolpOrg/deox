@@ -81,6 +81,25 @@ sql.migrate(db, &amp;[
 ])?</code></pre>
 <p>The list is written by hand, in order: there is no directory scan.
 There are no down migrations: a rollback is a new migration forward.</p>
+<p>Queries bound to their types: the SQL text with the struct that
+gives its parameters and the struct each row fills, so a call cannot
+pass the wrong ones, and a test can check all three against a
+database the migrations built (docs/queries.md).</p>
+<pre><code>struct ByEmail { pub email: string }
+
+let user_by_email = sql.query[ByEmail, User](&#34;select user_id, name, email from users where email = :email&#34;)
+
+let u = user_by_email.one(db, ByEmail{ email: &#34;ada@example.com&#34; })?
+
+@test fn queries_fit_the_schema() -&gt; Result[(), sql.Error] {
+    let db = sqlite.open_memory()?
+    sql.migrate(db, &amp;schema)?
+    sql.check_all(db, &amp;[user_by_email.checker(), insert_user.checker()])?
+    return Ok
+}</code></pre>
+<p>The check reads names, not types: each parameter of the statement
+is given by a field of P, each field of R reads a column the
+statement returns, and no two of those columns have one name.</p>
 <p>Rows as structs: a row read into a T, each field from the column its
 sql tag or its own name names, by code the compiler unrolls for each
 struct (docs/reflection.md).</p>
@@ -121,6 +140,8 @@ a struct with any other is refused where scan is called.</p>
 <li><a href="#connect"><code>pub fn connect(driver: own DriverConn) -&gt; Conn</code></a></li>
 <li><a href="#migration"><code>pub fn migration(version: int, name: string, text: string) -&gt; Migration</code></a></li>
 <li><a href="#migrate"><code>pub fn migrate(db: Conn, list: []Migration) -&gt; Result[(), Error]</code></a></li>
+<li><a href="#query"><code>pub fn query[P: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]], R: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]](text: string) -&gt; Query[P, R]</code></a></li>
+<li><a href="#check_all"><code>pub fn check_all(db: Db, checks: []Checker) -&gt; Result[(), Error]</code></a></li>
 <li><a href="#Value"><code>pub enum Value { ... }</code></a></li>
 <li><a href="#Named"><code>pub struct Named { ... }</code></a></li>
 <li><a href="#Kind"><code>pub enum Kind { ... }</code></a>
@@ -153,6 +174,7 @@ a struct with any other is refused where scan is called.</p>
 <li><a href="#Conn.transaction"><code>pub fn (c: Conn) transaction[T](f: fn(Tx) -&gt; Result[T, Error]) -&gt; Result[T, Error]</code></a></li>
 <li><a href="#Conn.exec_struct"><code>pub fn (c: Conn) exec_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]](query: string, v: T) -&gt; Result[ExecResult, Error]</code></a></li>
 <li><a href="#Conn.query_struct"><code>pub fn (c: Conn) query_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]](query: string, v: T) -&gt; Result[Rows, Error]</code></a></li>
+<li><a href="#Conn.statement"><code>pub fn (c: Conn) statement(query: string) -&gt; Result[Stmt, Error]</code></a></li>
 </ul>
 </li>
 <li><a href="#Stmt"><code>pub struct Stmt { ... }</code></a>
@@ -214,9 +236,30 @@ a struct with any other is refused where scan is called.</p>
 <li><a href="#Tx.query_row"><code>pub fn (t: Tx) query_row(query: string, args: []Value) -&gt; Result[Row, Error]</code></a></li>
 <li><a href="#Tx.exec_struct"><code>pub fn (t: Tx) exec_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]](query: string, v: T) -&gt; Result[ExecResult, Error]</code></a></li>
 <li><a href="#Tx.query_struct"><code>pub fn (t: Tx) query_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]](query: string, v: T) -&gt; Result[Rows, Error]</code></a></li>
+<li><a href="#Tx.statement"><code>pub fn (t: Tx) statement(query: string) -&gt; Result[Stmt, Error]</code></a></li>
 </ul>
 </li>
 <li><a href="#Migration"><code>pub struct Migration { ... }</code></a></li>
+<li><a href="#Db"><code>pub interface Db { ... }</code></a></li>
+<li><a href="#NoParams"><code>pub struct NoParams { }</code></a></li>
+<li><a href="#NoRow"><code>pub struct NoRow { }</code></a></li>
+<li><a href="#Query"><code>pub struct Query[P: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]], R: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]] { ... }</code></a>
+<ul>
+<li><a href="#Query.text"><code>pub fn (q: Query[P, R]) text() -&gt; string</code></a></li>
+<li><a href="#Query.one"><code>pub fn (q: Query[P, R]) one(db: Db, p: P) -&gt; Result[R, Error]</code></a></li>
+<li><a href="#Query.optional"><code>pub fn (q: Query[P, R]) optional(db: Db, p: P) -&gt; Result[Option[R], Error]</code></a></li>
+<li><a href="#Query.all"><code>pub fn (q: Query[P, R]) all(db: Db, p: P) -&gt; Result[List[R], Error]</code></a></li>
+<li><a href="#Query.rows"><code>pub fn (q: Query[P, R]) rows(db: Db, p: P) -&gt; Result[Rows, Error]</code></a></li>
+<li><a href="#Query.exec"><code>pub fn (q: Query[P, R]) exec(db: Db, p: P) -&gt; Result[ExecResult, Error]</code></a></li>
+<li><a href="#Query.checker"><code>pub fn (q: Query[P, R]) checker() -&gt; Checker</code></a></li>
+<li><a href="#Query.check"><code>pub fn (q: Query[P, R]) check(db: Db) -&gt; Result[(), Error]</code></a></li>
+</ul>
+</li>
+<li><a href="#Checker"><code>pub struct Checker { ... }</code></a>
+<ul>
+<li><a href="#Checker.run"><code>pub fn (c: Checker) run(db: Db) -&gt; Result[(), Error]</code></a></li>
+</ul>
+</li>
 </ul>
 <h2>Functions</h2>
 <h3 id="null"><a href="#null">fn null</a></h3>
@@ -275,6 +318,15 @@ stay applied, and the error names it. A migration whose text has
 changed since it was applied, and a database at a version the list
 does not have, are errors of kind Arguments, before anything is
 applied.</p>
+<h3 id="query"><a href="#query">fn query</a></h3>
+<pre>pub fn query[P: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string]], R: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string]]](text: string) -&gt; <a href="#Query">Query</a>[P, R]</pre>
+<p>The query of this text, its parameters given by the fields of P,
+<code>:name</code> taking the field whose sql tag or own name is name, and its
+rows read into R.</p>
+<h3 id="check_all"><a href="#check_all">fn check_all</a></h3>
+<pre>pub fn check_all(db: <a href="#Db">Db</a>, checks: []<a href="#Checker">Checker</a>) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<p>Runs every check on db and reports every failure, in one error: for
+the one test a program has for its queries.</p>
 <h2>Types</h2>
 <h3 id="Value"><a href="#Value">enum Value</a></h3>
 <pre>pub enum Value {
@@ -511,6 +563,12 @@ text takes the field whose sql tag or own name is name.</p>
 <div class="method">
 <pre>pub fn (c: <a href="#Conn">Conn</a>) query_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string]]](query: string, v: T) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Rows">Rows</a>, <a href="#Error">Error</a>]</pre>
 <p>query with the parameters given by the fields of v.</p>
+</div>
+<h4 id="Conn.statement"><a href="#Conn.statement">fn (Conn) statement</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Conn">Conn</a>) statement(query: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Stmt">Stmt</a>, <a href="#Error">Error</a>]</pre>
+<p>The statement for this text, prepared once and kept by the
+connection, as exec and query keep theirs.</p>
 </div>
 <h3 id="Stmt"><a href="#Stmt">struct Stmt</a></h3>
 <pre>pub struct Stmt {
@@ -771,6 +829,11 @@ around it goes on either way. What f works out is the result.</p>
 <pre>pub fn (t: <a href="#Tx">Tx</a>) query_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string]]](query: string, v: T) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Rows">Rows</a>, <a href="#Error">Error</a>]</pre>
 <p>query_struct, inside the transaction.</p>
 </div>
+<h4 id="Tx.statement"><a href="#Tx.statement">fn (Tx) statement</a></h4>
+<div class="method">
+<pre>pub fn (t: <a href="#Tx">Tx</a>) statement(query: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Stmt">Stmt</a>, <a href="#Error">Error</a>]</pre>
+<p>statement, inside the transaction.</p>
+</div>
 <h3 id="Migration"><a href="#Migration">struct Migration</a></h3>
 <pre>pub struct Migration {
     /// Its number, greater than the one before it in the list.
@@ -782,6 +845,79 @@ around it goes on either way. What f works out is the result.</p>
 }</pre>
 <p>One version of a schema: the SQL text that brings the database to
 it from the version before.</p>
+<h3 id="Db"><a href="#Db">interface Db</a></h3>
+<pre>pub interface Db {
+    /// The statement for this text, prepared once and kept by the
+    /// connection.
+    fn statement(query: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Stmt">Stmt</a>, <a href="#Error">Error</a>]
+}</pre>
+<p>What a Query runs on: a Conn, or a Tx.</p>
+<h3 id="NoParams"><a href="#NoParams">struct NoParams</a></h3>
+<pre>pub struct NoParams { }</pre>
+<p>The parameters of a query that has none.</p>
+<h3 id="NoRow"><a href="#NoRow">struct NoRow</a></h3>
+<pre>pub struct NoRow { }</pre>
+<p>The row of a query that returns none.</p>
+<h3 id="Query"><a href="#Query">struct Query</a></h3>
+<pre>pub struct Query[P: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string]], R: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string]]] {
+    // private fields omitted
+}</pre>
+<p>A query whose parameters are the fields of P and whose rows are
+R. It holds its text and nothing else.</p>
+<h4 id="Query.text"><a href="#Query.text">fn (Query) text</a></h4>
+<div class="method">
+<pre>pub fn (q: <a href="#Query">Query</a>[P, R]) text() -&gt; string</pre>
+<p>The text of the query.</p>
+</div>
+<h4 id="Query.one"><a href="#Query.one">fn (Query) one</a></h4>
+<div class="method">
+<pre>pub fn (q: <a href="#Query">Query</a>[P, R]) one(db: <a href="#Db">Db</a>, p: P) -&gt; <a href="prelude.html#Result">Result</a>[R, <a href="#Error">Error</a>]</pre>
+<p>The first row; an error of kind NoRows when there is none.</p>
+</div>
+<h4 id="Query.optional"><a href="#Query.optional">fn (Query) optional</a></h4>
+<div class="method">
+<pre>pub fn (q: <a href="#Query">Query</a>[P, R]) optional(db: <a href="#Db">Db</a>, p: P) -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#Option">Option</a>[R], <a href="#Error">Error</a>]</pre>
+<p>The first row, or None when there is none.</p>
+</div>
+<h4 id="Query.all"><a href="#Query.all">fn (Query) all</a></h4>
+<div class="method">
+<pre>pub fn (q: <a href="#Query">Query</a>[P, R]) all(db: <a href="#Db">Db</a>, p: P) -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#List">List</a>[R], <a href="#Error">Error</a>]</pre>
+<p>Every row.</p>
+</div>
+<h4 id="Query.rows"><a href="#Query.rows">fn (Query) rows</a></h4>
+<div class="method">
+<pre>pub fn (q: <a href="#Query">Query</a>[P, R]) rows(db: <a href="#Db">Db</a>, p: P) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Rows">Rows</a>, <a href="#Error">Error</a>]</pre>
+<p>The rows, to be read one at a time with scan[R].</p>
+</div>
+<h4 id="Query.exec"><a href="#Query.exec">fn (Query) exec</a></h4>
+<div class="method">
+<pre>pub fn (q: <a href="#Query">Query</a>[P, R]) exec(db: <a href="#Db">Db</a>, p: P) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#ExecResult">ExecResult</a>, <a href="#Error">Error</a>]</pre>
+<p>Runs the query for its effect.</p>
+</div>
+<h4 id="Query.checker"><a href="#Query.checker">fn (Query) checker</a></h4>
+<div class="method">
+<pre>pub fn (q: <a href="#Query">Query</a>[P, R]) checker() -&gt; <a href="#Checker">Checker</a></pre>
+<p>The check of the query, to run with others by check_all.</p>
+</div>
+<h4 id="Query.check"><a href="#Query.check">fn (Query) check</a></h4>
+<div class="method">
+<pre>pub fn (q: <a href="#Query">Query</a>[P, R]) check(db: <a href="#Db">Db</a>) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<p>Prepares the query on db and compares it with its types: each
+parameter is given by a field of P, each field of R reads a column
+it returns, and no two of those columns have one name. Every
+mismatch is a line of the error, which says what to change.</p>
+</div>
+<h3 id="Checker"><a href="#Checker">struct Checker</a></h3>
+<pre>pub struct Checker {
+    // private fields omitted
+}</pre>
+<p>What check compares, without the types: the text, the names the
+fields of P give and the columns the fields of R read.</p>
+<h4 id="Checker.run"><a href="#Checker.run">fn (Checker) run</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Checker">Checker</a>) run(db: <a href="#Db">Db</a>) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<p>Runs the check on db.</p>
+</div>
 </main>
 
 </div>

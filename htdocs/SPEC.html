@@ -2926,7 +2926,11 @@ connection an http handler takes over, or one dialed: accept and
 upgrade with an Origin check and subprotocols, dial, a Conn that
 reads messages while any number of tasks write through its Sender,
 pings answered, the closing handshake, limits on message and frame
-size, permessage-deflate) and <code>wss</code> (its dial over tls).
+size, permessage-deflate), <code>wss</code> (its dial over tls) and <code>sse</code>
+(server-sent events after the WHATWG standard, read from any Reader
+under limits on a line and an event, with the last id and retry kept,
+and written to any Writer, a line break that would make two fields of
+one refused).
 <code>bigint</code> is integers of any size: an <code>Int</code> is a sign and limbs of 64
 bits, a value that every operation returns anew, made from any integer
 type, from text in any base from 2 to 36 and from bytes of either
@@ -3013,7 +3017,17 @@ record, each in its own transaction with its row, so a failure leaves
 the database at the migration before it; an applied migration whose
 text's SHA-256 has changed, a database at a version the list does not
 have and a list out of order are errors of kind <code>Arguments</code>, before
-anything is applied. There are no down migrations. A Conn keeps the
+anything is applied. There are no down migrations. <code>query[P, R](text)</code> is a <code>Query[P, R]</code>,
+the text bound to the struct whose fields give its parameters and the
+struct each row fills; <code>one</code> (an error of kind <code>NoRows</code> when there is
+no row), <code>optional</code>, <code>all</code>, <code>rows</code> and <code>exec</code> run it on a <code>Db</code>, which
+a <code>Conn</code> and a <code>Tx</code> are, and <code>NoParams</code> and <code>NoRow</code> stand for none.
+<code>check</code> prepares it on a database and compares names, not types: each
+parameter is given by a field of <code>P</code>, each field of <code>R</code> reads a column
+the statement returns, and no two of those columns share a name, each
+mismatch a line of the error with the edit that fixes it;
+<code>check_all</code> runs the <code>checker()</code> of every query and reports every
+failure in one error. A Conn keeps the
 statements it has prepared, by their
 text. A driver is a package that implements the <code>DriverConn</code> and
 <code>DriverStmt</code> interfaces and returns <code>sql.connect</code> of the first;
