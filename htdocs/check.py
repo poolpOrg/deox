@@ -24,7 +24,7 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PAGES = ["htdocs/index.html", "htdocs/personas.html"]
+PAGES = ["htdocs/index.html", "htdocs/personas.html", "htdocs/security.html"]
 PRE = re.compile(r'<pre([^>]*)\bdata-from="([^"]+)"([^>]*)>(.*?)</pre>', re.S)
 
 
