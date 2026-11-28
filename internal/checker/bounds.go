@@ -35,7 +35,13 @@ import (
 // that takes xs by anything but a borrow, `match mut`. A variable that
 // a closure changes, a package-level one, a `mut` parameter or a
 // `match mut` binding has no facts: something else could change it.
+// A `mut` slice parameter's length is the exception: only the
+// function's own assignment of the whole slice, or &xs, changes it.
 // Indices are unsigned, so v >= 0 needs no proof.
+//
+// The same tests say what @nopanic asks of a divisor and a shift count
+// (Info.SafeOps): d != 0, from `if d == 0 { return }` and its kin, or
+// for a signed d at least 1; n below the width of what is shifted.
 //
 // The same facts, the other way round, prove an index out of range:
 // v >= xs.len() or v >= c where it is used. So does a loop whose
@@ -57,6 +63,7 @@ type boundKind int
 const (
 	below   boundKind = iota // v < the bound
 	atLeast                  // v >= the bound
+	nonZero                  // v != 0
 )
 
 // ixBound is one fact about an index variable: compared with a constant
@@ -252,6 +259,10 @@ func (p *boundsPass) stmt(s ast.Stmt, f facts) {
 	case *ast.DeferStmt:
 		// It runs when the function leaves, after whatever comes next.
 		p.stmt(s.Stmt, facts{})
+	case *ast.AssignStmt:
+		op := map[token.Kind]token.Kind{token.QUO_ASSIGN: token.QUO, token.REM_ASSIGN: token.REM, token.SHL_ASSIGN: token.SHL, token.SHR_ASSIGN: token.SHR}[s.Op]
+		p.safeOp(s, op, s.LHS, s.RHS, f)
+		p.children(s, f)
 	default:
 		p.children(s, f)
 	}
@@ -288,6 +299,7 @@ func (p *boundsPass) expr(e ast.Expr, f facts) {
 			p.expr(i, f)
 		}
 	case *ast.BinaryExpr:
+		p.safeOp(x, x.Op, x.X, x.Y, f)
 		p.expr(x.X, f)
 		switch x.Op {
 		case token.LAND:
@@ -387,7 +399,63 @@ func (p *boundsPass) cond(e ast.Expr, truth bool, f facts) facts {
 			}
 		case token.LSS, token.LEQ, token.GTR, token.GEQ:
 			return p.compare(x, truth, f)
+		case token.EQL, token.NEQ:
+			// v != 0, or v == 0 being false: a divisor that is not zero.
+			if (x.Op == token.NEQ) != truth {
+				return f
+			}
+			for _, pair := range [][2]ast.Expr{{x.X, x.Y}, {x.Y, x.X}} {
+				if v := p.numVar(pair[0]); v != nil && !p.touches(x, v) {
+					if c, ok := p.constInt(pair[1]); ok && c == 0 {
+						return f.with(v, ixBound{kind: nonZero, at: x.At})
+					}
+				}
+			}
 		}
+	}
+	return f
+}
+
+// numVar is the variable e names, when facts may be about it, of any
+// integer type: what is known of a signed one is only that it is at
+// least a constant, or not zero, which a divisor needs.
+func (p *boundsPass) numVar(e ast.Expr) *types.Var {
+	id, ok := unparenExpr(e).(*ast.Ident)
+	if !ok {
+		return nil
+	}
+	v, _ := p.c.info.Uses[id].(*types.Var)
+	if v == nil || !p.stable(v) || !types.IsInteger(v.Type) {
+		return nil
+	}
+	return v
+}
+
+// compareSigned reads v > c or v >= c, or c < v and c <= v, for a
+// variable v of a signed type: a lower bound, which says a divisor is
+// neither zero nor -1.
+func (p *boundsPass) compareSigned(x *ast.BinaryExpr, truth bool, f facts) facts {
+	op := x.Op
+	v, other := p.numVar(x.X), x.Y
+	if v == nil {
+		v, other = p.numVar(x.Y), x.X
+		op = map[token.Kind]token.Kind{token.LSS: token.GTR, token.LEQ: token.GEQ, token.GTR: token.LSS, token.GEQ: token.LEQ}[op]
+	}
+	if v == nil || p.touches(x, v) {
+		return f
+	}
+	if !truth {
+		op = map[token.Kind]token.Kind{token.LSS: token.GEQ, token.LEQ: token.GTR, token.GTR: token.LEQ, token.GEQ: token.LSS}[op]
+	}
+	c, ok := p.constInt(other)
+	if !ok {
+		return f
+	}
+	switch {
+	case op == token.GEQ:
+		return f.with(v, ixBound{kind: atLeast, c: c, at: x.At})
+	case op == token.GTR && c < math.MaxInt64:
+		return f.with(v, ixBound{kind: atLeast, c: c + 1, at: x.At})
 	}
 	return f
 }
@@ -402,7 +470,10 @@ func (p *boundsPass) compare(x *ast.BinaryExpr, truth bool, f facts) facts {
 		other = x.X
 		op = map[token.Kind]token.Kind{token.LSS: token.GTR, token.LEQ: token.GEQ, token.GTR: token.LSS, token.GEQ: token.LEQ}[op]
 	}
-	if v == nil || p.touches(x, v) {
+	if v == nil {
+		return p.compareSigned(x, truth, f)
+	}
+	if p.touches(x, v) {
 		return f
 	}
 	if !truth {
@@ -776,6 +847,107 @@ func (p *boundsPass) index(x *ast.IndexExpr, f facts) {
 	}
 }
 
+// safeOp records in Info.SafeOps a division, a remainder or a shift of
+// x by y, at n, that cannot trap: a divisor that is a constant other
+// than zero, and other than -1 for a signed /, or a variable known not
+// to be zero, or for a signed / to be at least 1; a shift count that is
+// a constant below the width, an unsigned variable known below it, or
+// one masked by a constant below it, n & 63.
+func (p *boundsPass) safeOp(n ast.Node, op token.Kind, x, y ast.Expr, f facts) {
+	b := intBasic(p.c.placeType(x))
+	if b == nil {
+		return
+	}
+	safe := false
+	switch op {
+	case token.QUO, token.REM:
+		strict := op == token.QUO && !b.IsUnsigned() // T.min / -1 traps
+		if c, ok := p.constVal(y); ok {
+			safe = c != 0 && !(strict && c == -1)
+			break
+		}
+		v := p.numVar(y)
+		if v == nil {
+			break
+		}
+		for _, fb := range f[v] {
+			switch {
+			case fb.kind == atLeast && fb.of == nil && fb.c >= 1:
+				safe = true
+			case fb.kind == nonZero && !strict:
+				safe = true
+			}
+		}
+	case token.SHL, token.SHR:
+		width := intWidth(b)
+		if c, ok := p.constVal(y); ok {
+			safe = c >= 0 && c < width
+			break
+		}
+		if m, ok := unparenExpr(y).(*ast.BinaryExpr); ok && m.Op == token.AND {
+			for _, side := range []ast.Expr{m.X, m.Y} {
+				if c, ok := p.constVal(side); ok && c >= 0 && c < width {
+					safe = true
+				}
+			}
+			break
+		}
+		if v := p.indexVar(y); v != nil {
+			for _, fb := range f[v] {
+				if fb.kind == below && fb.of == nil && fb.off == 0 && fb.c <= width {
+					safe = true
+				}
+			}
+		}
+	}
+	if safe {
+		p.c.info.SafeOps[n] = true
+	}
+}
+
+// constVal is the value of an integer constant e: a literal, or what
+// the checker folded.
+func (p *boundsPass) constVal(e ast.Expr) (int64, bool) {
+	if c, ok := p.constInt(e); ok {
+		return c, true
+	}
+	if k := p.c.info.Consts[e]; k != nil && !k.IsFloat && k.Int != nil && k.Int.IsInt64() {
+		return k.Int.Int64(), true
+	}
+	return 0, false
+}
+
+// intBasic is the integer type of t, or of its lanes for a Simd; nil
+// for any other.
+func intBasic(t types.Type) *types.Basic {
+	if t == nil {
+		return nil
+	}
+	if lane, _, ok := types.SimdShape(t); ok {
+		t = lane
+	}
+	b, ok := types.Underlying(t).(*types.Basic)
+	if !ok || !b.IsInteger() || b.IsUntyped() {
+		return nil
+	}
+	return b
+}
+
+// intWidth is the width of an integer type in bits.
+func intWidth(b *types.Basic) int64 {
+	switch b.Kind {
+	case types.I8, types.U8:
+		return 8
+	case types.I16, types.U16:
+		return 16
+	case types.I32, types.U32, types.Rune:
+		return 32
+	case types.I128, types.U128:
+		return 128
+	}
+	return 64
+}
+
 // lanesCall is "load" or "store" when ci calls one of a Simd's, which
 // reach N elements of a slice at once.
 func lanesCall(ci *CallInfo) string {
@@ -1003,7 +1175,7 @@ func (p *boundsPass) stable(v *types.Var) bool {
 }
 
 func (p *boundsPass) stableCollection(v *types.Var) bool {
-	if !p.stable(v) {
+	if !p.stable(v) && !p.fixedSlice(v) {
 		return false
 	}
 	switch u := types.Underlying(v.Type).(type) {
@@ -1015,6 +1187,18 @@ func (p *boundsPass) stableCollection(v *types.Var) bool {
 		return u.Name == "List"
 	}
 	return false
+}
+
+// fixedSlice reports whether v is a mut slice parameter: its elements
+// may change, and its length only by what this function does to it, an
+// assignment of the whole slice or a &v, which touches sees. Nothing
+// else reaches the caller's slice during the call (SPEC §2.9).
+func (p *boundsPass) fixedSlice(v *types.Var) bool {
+	if !v.IsParam || v.Mode != ast.Mut || p.unstable[v] {
+		return false
+	}
+	_, ok := types.Underlying(v.Type).(*types.Slice)
+	return ok
 }
 
 // lenOf is xs when e is xs.len() of a collection facts may be about.

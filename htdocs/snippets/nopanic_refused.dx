@@ -1,0 +1,10 @@
+// A promise the checker refuses. htdocs/check.py expects this file to
+// FAIL `deox check` with the message shown on security.html.
+@nopanic
+fn add(a: u32, b: u32) -> u32 {
+    return a + b
+}
+
+fn main() {
+    print(f"{add(1, 2)}")
+}

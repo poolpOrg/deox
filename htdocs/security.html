@@ -33,7 +33,7 @@
   <p class="kicker">Security</p>
   <h1 class="h1">What safe code cannot do</h1>
   <p class="lede">Safe deox code cannot read freed memory, overrun a buffer, dereference null, or race on shared data. Here is how each promise is kept, and where it stops, with the source of every claim.</p>
-  <p class="status"><b>Status:</b> deox is young, and nothing in it has been audited. The checks below are in the compiler and the runtime now; the hardening of the binaries is a design, not yet built.</p>
+  <p class="status"><b>Status:</b> deox is young, and nothing in it has been audited. The checks below are in the compiler and the runtime now. Stack canaries, PIE and full RELRO are on by default; the rest of the hardening is a design, not yet built.</p>
   <p class="legend"><span class="tag strong">Today</span> is in the compiler, the standard library or the tools now. <span class="tag road">On the roadmap</span> is a design sketch or an open issue, not a promise.</p>
   <ul class="road">
     <li><a href="#memory">Memory safety without lifetimes</a></li>
@@ -44,7 +44,7 @@
     <li><a href="#vectors">The cryptography and its test vectors</a></li>
     <li><a href="#audit">What each dependency reaches</a></li>
     <li><a href="#effects">Promises a function can make</a></li>
-    <li><a href="#roadmap">Hardened builds, and the rest of the roadmap</a></li>
+    <li><a href="#roadmap">Hardened builds, and the roadmap</a></li>
   </ul>
 </section>
 
@@ -142,31 +142,42 @@ example.com/fetch ../fetch
   <h2 class="h2"><span>08</span> Promises a function can make</h2>
   <span class="tag strong">Today</span>
   <ul class="claims">
-<li class="claim"><h4>@noalloc and @noblock, checked through every call.</h4><p>A function marked <code>@noalloc</code> may not allocate, nor call anything that does, including the allocations the compiler makes on its behalf: a boxed closure, an f-string, a <code>?</code> that boxes its error. <code>@noblock</code> refuses anything that parks: a send, a receive, a lock, a sleep, a read of a file.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/noalloc_refused.dx">@noalloc
+<li class="claim"><h4>@noalloc, @nopanic and @noblock, checked through every call.</h4><p>A function marked <code>@noalloc</code> may not allocate, nor call anything that does, including the allocations the compiler makes on its behalf: a boxed closure, an f-string, a <code>?</code> that boxes its error. <code>@noblock</code> refuses anything that parks: a send, a receive, a lock, a sleep, a read of a file.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/noalloc_refused.dx">@noalloc
 fn record(log: mut List[int], n: int) {
     log.push(n)
 }</pre><p class="out-label">deox check says:</p><pre class="out" data-from="htdocs/snippets/noalloc_refused.dx">record is @noalloc, but it calls List.push, and a push may grow the list; use push_within, which never grows it, or remove @noalloc</pre><p class="src">Source: <a href="docs/effects.html">docs/effects.md, steps 1 and 2</a></p></li>
-<li class="claim"><span class="tag road">On the roadmap</span><h4>@nopanic and @realtime.</h4><p><code>@nopanic</code> will ask that every check in a function's reach be one the source proves, or be written in a form that cannot trap: no check is turned off for it. The compiler refuses it today with the step that will check it.</p><p class="src">Source: <a href="docs/effects.html">docs/effects.md, @nopanic</a> · <a href="https://github.com/poolpOrg/deox/issues/15">#15</a></p></li>
+<li class="claim"><h4>@nopanic turns no check off.</h4><p><code>@nopanic</code> implies <code>@noalloc</code>, and asks that every check in a function's reach be one the source proves, or be written in a form that cannot trap: <code>wrapping_add</code> rather than <code>+</code>, an index the loop proves, a divisor tested for zero. Recursion is refused, so the compiler knows how much stack the function needs and checks it once, at the call.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/security.dx">@nopanic
+fn checksum(xs: []u8) -&gt; u32 {
+    let mut h: u32 = 2166136261
+    for x in xs {
+        h = u32.wrapping_mul(h ^ x as u32, 16777619)
+    }
+    return h
+}</pre><pre class="code" data-lang="dx" data-from="htdocs/snippets/nopanic_refused.dx">@nopanic
+fn add(a: u32, b: u32) -&gt; u32 {
+    return a + b
+}</pre><p class="out-label">deox check says:</p><pre class="out" data-from="htdocs/snippets/nopanic_refused.dx">add is @nopanic, but it computes a + b, which may overflow; write u32.wrapping_add(a, b), or u32.checked_add(a, b) and say what happens on None, or remove @nopanic</pre><p class="src">Source: <a href="docs/effects.html">docs/effects.md, step 3</a></p></li>
+<li class="claim"><span class="tag road">On the roadmap</span><h4>@realtime.</h4><p>Beyond the three: no count of a shared value, no lock, no system call, for the code an audio thread runs. The compiler refuses it today with the step that will check it.</p><p class="src">Source: <a href="docs/effects.html">docs/effects.md</a> · <a href="https://github.com/poolpOrg/deox/issues/15">#15</a></p></li>
   </ul>
 </section>
 
 <section class="persona" id="roadmap">
-  <h2 class="h2"><span>09</span> Hardened builds, and the rest of the roadmap</h2>
-  <span class="tag road">On the roadmap</span>
+  <h2 class="h2"><span>09</span> Hardened builds, and the roadmap</h2>
   <h3 class="ph">Hardened builds</h3>
-  <p class="problem">Today the C backend passes the C compiler no hardening flag of its own, and a program gets whatever the compiler on the machine defaults to. <a href="docs/hardening.html">docs/hardening.md</a> goes through the mitigations OpenBSD built into its compiler, linker and loader, and decides for each:</p>
+  <p class="problem">The C under a deox program, its runtime, the C libraries it links and its <code>unsafe</code> blocks, is where an attack would start. <a href="docs/hardening.html">docs/hardening.md</a> goes through the mitigations OpenBSD built into its compiler, linker and loader, and decides for each.</p>
   <ul class="road">
-<li><b>On by default:</b> PIE; <code>-z relro -z now</code> and <code>-z noexecstack</code> on ELF; <code>-fstack-protector-strong</code> but on Windows; <code>_FORTIFY_SOURCE=2</code> with glibc and OpenBSD; stack clash protection on Linux and FreeBSD; and branch protection, <code>-fcf-protection=branch</code> and <code>-mbranch-protection=standard</code>, once the runtime's assembly has its landing pads.</li>
-<li><b>Behind a flag:</b> <code>pledge</code> derived from what <code>deox audit</code> computes, on OpenBSD, and Landlock on Linux; <code>unveil</code> as a library call.</li>
+<li><span class="tag strong">Today</span> <b>On by default</b>, whatever the C compiler's own defaults: stack canaries (the runtime's strong ones, the program's for arrays) but on Windows; on Linux and the BSDs, PIE with <code>-z relro -z now</code> and a stack that is not executable; on Linux, <code>_FORTIFY_SOURCE=2</code>, and stack clash probes on amd64 and arm64; on Windows, ASLR and DEP. <code>-hardening=off</code> builds without them.</li>
+<li><b>Measured:</b> every program of <code>bench/</code> within 2% of <code>-hardening=off</code>, on Linux arm64 in Docker on the M4 Pro, under load, best of ten runs each.</li>
+<li><span class="tag road">On the roadmap</span> Branch protection, <code>-fcf-protection=branch</code> and <code>-mbranch-protection=standard</code>, once the runtime's assembly has its landing pads; <code>pledge</code> derived from what <code>deox audit</code> computes, on OpenBSD, and Landlock on Linux, behind a flag; <code>unveil</code> as a library call.</li>
 <li><b>Not taken:</b> seccomp, random relinking, and shadow stacks for now, which the runtime's stack switch would have to switch.</li>
-<li><b>Measured so far:</b> on the M4 Pro of <a href="bench/RESULTS.html">bench/RESULTS.md</a>, under load, stack canaries left every benchmark within the noise but binarytrees, 11% slower.</li>
   </ul>
   <p class="notfit"><b>A bug until then:</b> on OpenBSD with IBT or BTI hardware, a program built with <code>-backend=llvm</code> that calls a function value or an interface method dies with <code>SIGILL</code>; its link needs <code>-z nobtcfi</code> (<a href="docs/hardening.html#what-the-deox-toolchain-does-with-flags">docs/hardening.md</a>, <a href="https://github.com/poolpOrg/deox/issues/146">#146</a>).</p>
+  <p class="src">Source: <a href="docs/hardening.html#the-default-flags">docs/hardening.md, the default flags</a> · <a href="bench/RESULTS.html#2026-11-28-hardened-builds-by-default">bench/RESULTS.md, hardened builds by default</a></p>
   <h3 class="ph">And the rest</h3>
   <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/146">#146</a> Hardened builds, above.</li>
+<li><a href="https://github.com/poolpOrg/deox/issues/146">#146</a> Hardened builds: landing pads, <code>pledge</code> and <code>unveil</code>, Landlock.</li>
 <li><a href="https://github.com/poolpOrg/deox/issues/19">#19</a> Capabilities per package granted in <code>deox.mod</code>, and a build refused when a dependency reaches more.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/15">#15</a> <code>@nopanic</code> and <code>@realtime</code>.</li>
+<li><a href="https://github.com/poolpOrg/deox/issues/15">#15</a> <code>@realtime</code>, and the stack each <code>@nopanic</code> function needs, reported by the build.</li>
 <li><a href="https://github.com/poolpOrg/deox/issues/16">#16</a> <code>@ct_test</code>, and the constant-time packages moved onto <code>Secret[T]</code>.</li>
 <li><a href="https://github.com/poolpOrg/deox/issues/73">#73</a> Fuzzing the crypto parsers, a threat model, and a path to an audit.</li>
   </ul>

@@ -23,8 +23,9 @@ fn sum(xs: []u64) -> Option[u64] {
     return Some(t)
 }
 
-// Checked through every call it makes: nothing it reaches allocates.
-@noalloc
+// Checked through every call it makes: nothing it reaches allocates or
+// panics, so it has no trap to take.
+@nopanic
 fn checksum(xs: []u8) -> u32 {
     let mut h: u32 = 2166136261
     for x in xs {

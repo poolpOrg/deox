@@ -41,6 +41,10 @@ extern uintptr_t dx_stack_limit;
 _Static_assert(DX_STACK_MARGIN >= 8 * 1024, "DX_STACK_MARGIN is below the 8 KiB an unchecked leaf may use");
 __attribute__((noreturn)) void dx_stack_overflow(void);
 #define DX_STACK_CHECK() do { if (__builtin_expect((uintptr_t)__builtin_frame_address(0) < dx_stack_limit + DX_STACK_MARGIN, 0)) dx_stack_overflow(); } while (0)
+/* The check before entering what a @nopanic function reaches, which
+ * has none of its own (docs/effects.md): need bytes, with the margin
+ * under them. */
+#define DX_STACK_NEED(need) do { if (__builtin_expect((uintptr_t)__builtin_frame_address(0) < dx_stack_limit + DX_STACK_MARGIN + (need), 0)) dx_stack_overflow(); } while (0)
 
 #if defined(__clang__)
 #define DX_UNROLL_FULL _Pragma("clang loop unroll(full)")
