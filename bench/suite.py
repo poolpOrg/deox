@@ -41,8 +41,10 @@ BENCHES = {
     "dispatch": (["1000000"], True),
     "tasks": ([], False),  # prints its own timings
 }
-LANGS = ["c", "rust", "go", "zig", "v", "deox", "llvm"]
-LABEL = {"c": "C (cc -O2)", "rust": "Rust (rustc -O)", "go": "Go (go build)", "zig": "Zig (ReleaseFast)", "v": "V (-prod)", "deox": "deoxlang (C backend)", "llvm": "deoxlang (LLVM backend)"}
+# arena is a deoxlang version written over arenas (docs/arenas.md), in
+# bench/<name>/arena/ where there is one, built by the C backend.
+LANGS = ["c", "rust", "go", "zig", "v", "deox", "llvm", "arena"]
+LABEL = {"c": "C (cc -O2)", "rust": "Rust (rustc -O)", "go": "Go (go build)", "zig": "Zig (ReleaseFast)", "v": "V (-prod)", "deox": "deoxlang (C backend)", "llvm": "deoxlang (LLVM backend)", "arena": "deoxlang, arenas (C backend)"}
 # The compilers of the languages that are not on every machine: $ZIG and
 # $V, else on PATH. A language whose compiler is missing is left out.
 TOOL = {"rust": "rustc", "zig": os.environ.get("ZIG", "zig"), "v": os.environ.get("V", "v")}
@@ -196,7 +198,7 @@ def main():
                 lines.append("```\n" + out.strip() + "\n```")
         summary.append((name, times))
     shutil.rmtree(gocache, ignore_errors=True)
-    head = ["| benchmark | C | Rust | Go | Zig | V | deoxlang C backend | deoxlang LLVM backend | C backend / C | LLVM backend / C | LLVM / C backend |", "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
+    head = ["| benchmark | C | Rust | Go | Zig | V | deoxlang C backend | deoxlang LLVM backend | deoxlang arenas | C backend / C | LLVM backend / C | LLVM / C backend |", "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
     for name, times in summary:
         row = f"| {name} |"
         for lang in LANGS:

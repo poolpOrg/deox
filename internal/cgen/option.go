@@ -6,7 +6,8 @@ import (
 	"github.com/poolpOrg/deox/internal/types"
 )
 
-// Option[T] over a handle type (ref, ref mut, weak, chan) is a nullable
+// Option[T] over a handle type (ref, ref mut, weak, chan) or a borrow of
+// an arena's value (borrow T, never NULL) is a nullable
 // pointer: the handle itself for Some and NULL for None, so an optional
 // handle costs one word rather than a tag plus padding plus the pointer.
 // Every place that builds, tests or opens an Option goes through these
@@ -22,6 +23,10 @@ func (g *Gen) optNiche(t types.Type) (types.Type, bool) {
 	switch n.Args[0].(type) {
 	case *types.Ref, *types.Weak, *types.Chan:
 		return n.Args[0], true
+	case *types.Ptr:
+		if types.ArenaPtr(n.Args[0]) != nil {
+			return n.Args[0], true
+		}
 	}
 	return nil, false
 }

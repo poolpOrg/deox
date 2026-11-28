@@ -49,3 +49,18 @@ fn tree(a: Arena, depth: int) -> borrow Node {
     let again = tree(a, 3)
     assert(sum(again) == 19, f"a tree after the reset sums to {sum(again)}")
 }
+
+// A reset keeps its chunks, and the rounds after it take them back:
+// small rounds and large, each as right as the first.
+@test fn rounds_reuse_the_chunks() {
+    mut a = new()
+    for depth in [16, 2, 16, 12, 17, 0, 16] {
+        {
+            let n = tree(a, depth)
+            let want = (1 << depth) + (1 << (depth + 1)) - depth - 2
+            assert(sum(n) == want, f"round of depth {depth}: {sum(n)}, not {want}")
+            assert(leftmost(n).value == 1 && (depth == 0 || n.value == depth), "and its nodes where they were made")
+        }
+        a.reset()
+    }
+}

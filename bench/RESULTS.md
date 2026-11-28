@@ -13,6 +13,42 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-11-28, binarytrees over arenas
+
+`bench/binarytrees/arena` is the benchmark's deoxlang program written
+over arenas (docs/arenas.md): `@arena struct Node` with
+`Option[borrow Node]` links, each tree made in an arena that is reset
+after it is checked, and the long-lived tree in an arena of its own.
+The suite has a column for it, "deoxlang arenas", where a benchmark has
+such a version. Three changes to the arena made it pay:
+
+- a reset kept only the first chunk and freed the others, so every
+  large tree had its memory from the system again, page by page; it
+  now keeps them all for the rounds after it;
+- the bump is inline where `make` is called, and the zeroing goes
+  since the value is written whole right after;
+- `Option[borrow T]` is a pointer that is null for `None`, as
+  `Option[ref T]` is, where it was a tag beside the pointer: a node is
+  16 bytes, as in C.
+
+`python3 bench/suite.py --only binarytrees`, same machine and method:
+
+| language | compile (s) | stripped (KiB) | run (ms, best of 5) | peak RSS (MiB) |
+|---|---:|---:|---:|---:|
+| C (cc -O2) | 0.13 | 18 | 701.2 | 34 |
+| Rust (rustc -O) | 0.08 | 333 | 1102.4 | 33 |
+| Go (go build) | 1.58 | 1496 | 712.1 | 47 |
+| Zig (ReleaseFast) | 11.89 | 563 | 904.8 | 16 |
+| V (-prod) | 2.04 | 139 | 1094.1 | 183 |
+| deoxlang (C backend) | 0.17 | 87 | 395.0 | 66 |
+| deoxlang (LLVM backend) | 0.14 | 87 | 442.1 | 66 |
+| deoxlang, arenas (C backend) | 0.04 | 87 | 172.8 | 20 |
+
+Over arenas the program runs in a quarter of C's time and in 20 MiB, a
+little over Zig's 16, where its counted boxes take 66: no header, no
+count and no free per node, and a tree released by one reset. Before
+the three changes the same program ran in 674 ms and 36 MiB.
+
 ## 2026-11-28, a cache of boxes for each thread
 
 A box of up to 128 bytes, `ref T`, now comes from a cache of the thread

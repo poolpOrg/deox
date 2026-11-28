@@ -247,7 +247,11 @@ Each step stands alone, with its own test:
    runtime is a bump allocator in the freestanding core
    (`dx_arena_*`), so every target has it: chunks of 64 KiB doubling to
    16 MiB, a value larger than half a chunk in a chunk of its own,
-   memory zeroed. `TestArenas` (the checker) and std/arena's tests,
+   memory zeroed, the bump inline where `make` is called. A reset
+   keeps every chunk and the rounds after it take them back, so an
+   arena that serves a loop asks for memory in its first round only.
+   `Option[borrow T]` is a pointer that is null for `None`, as an
+   `Option[ref T]` is. `TestArenas` (the checker) and std/arena's tests,
    under wasmtime too, hold it. Not in it: `with_capacity`, the `-g`
    poisoning of released chunks, and the `examples/` measurement.
 2. **Owned fields, and the drop list.** Test: strings and lists in
@@ -259,6 +263,11 @@ Each step stands alone, with its own test:
    `examples/md`'s tree, measured against counted boxes: allocations,
    time, peak memory, and the cycle collector's work, which should be
    zero.
+
+   A first measure is `bench/binarytrees/arena`, the benchmark's
+   program over arenas, one reset a tree: 173 ms and 20 MiB, against
+   395 ms and 66 MiB for counted boxes and 701 ms and 34 MiB for C's
+   malloc (bench/RESULTS.md).
 
 ## Open questions
 

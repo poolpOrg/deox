@@ -1013,9 +1013,39 @@ dx_u64 dx_rt_splitmix(dx_u64 *state);
  * from, released together. dx_arena_alloc returns zeroed memory aligned
  * to align, a power of two; a request larger than half a chunk gets a
  * chunk of its own. reset keeps the first chunk and releases the rest. */
-typedef struct dx_arena dx_arena;
+typedef struct dx_chunk {
+	struct dx_chunk *next;
+	size_t size; /* bytes after the header */
+	size_t used;
+} dx_chunk;
+
+typedef struct dx_arena {
+	dx_chunk *chunks; /* in use, the newest first */
+	dx_chunk *spare;  /* kept by a reset, to be used again */
+	size_t next;      /* the size of the next chunk */
+	size_t used;      /* bytes handed out since the last reset */
+} dx_arena;
+
 dx_arena *dx_arena_new(void);
-void *dx_arena_alloc(dx_arena *a, size_t size, size_t align);
+void *dx_arena_alloc_slow(dx_arena *a, size_t size, size_t align);
+/* A value of size bytes, zeroed: a bump in the newest chunk, inline,
+ * since size and align are constants where make is called and the
+ * zeroing goes when the value is written whole right after. */
+static inline void *dx_arena_alloc(dx_arena *a, size_t size, size_t align) {
+	if (align < sizeof(void *)) align = sizeof(void *);
+	dx_chunk *c = a->chunks;
+	if (__builtin_expect(c != NULL, 1)) {
+		size_t at = (c->used + align - 1) & ~(align - 1);
+		if (__builtin_expect(at + size <= c->size, 1)) {
+			c->used = at + size;
+			a->used += size;
+			char *p = (char *)(c + 1) + at;
+			__builtin_memset(p, 0, size);
+			return p;
+		}
+	}
+	return dx_arena_alloc_slow(a, size, align);
+}
 void dx_arena_reset(dx_arena *a);
 void dx_arena_release(dx_arena *a);
 size_t dx_arena_used(const dx_arena *a);

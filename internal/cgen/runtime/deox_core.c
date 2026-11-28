@@ -621,22 +621,11 @@ dx_u64 dx_rt_splitmix(dx_u64 *state) {
 
 /* ---- arenas ---------------------------------------------------------- */
 
-typedef struct dx_chunk {
-	struct dx_chunk *next;
-	size_t size; /* bytes after the header */
-	size_t used;
-} dx_chunk;
-
-struct dx_arena {
-	dx_chunk *chunks; /* the newest first */
-	size_t next;      /* the size of the next chunk */
-	size_t used;      /* bytes handed out since the last reset */
-};
-
 enum { DX_ARENA_FIRST = 64 * 1024, DX_ARENA_CAP = 16 * 1024 * 1024 };
 
 static dx_chunk *dx_arena_chunk(size_t size) {
 	dx_chunk *c = dx_malloc(sizeof(dx_chunk) + size);
+	if (c == NULL) dx_panic_cstr("out of memory");
 	c->next = NULL;
 	c->size = size;
 	c->used = 0;
@@ -645,31 +634,37 @@ static dx_chunk *dx_arena_chunk(size_t size) {
 
 dx_arena *dx_arena_new(void) {
 	dx_arena *a = dx_malloc(sizeof *a);
+	if (a == NULL) dx_panic_cstr("out of memory");
 	a->chunks = NULL;
+	a->spare = NULL;
 	a->next = DX_ARENA_FIRST;
 	a->used = 0;
 	return a;
 }
 
-void *dx_arena_alloc(dx_arena *a, size_t size, size_t align) {
-	if (align < sizeof(void *)) align = sizeof(void *);
-	dx_chunk *c = a->chunks;
-	if (c != NULL) {
-		size_t at = (c->used + align - 1) & ~(align - 1);
-		if (at + size <= c->size) {
-			c->used = at + size;
-			a->used += size;
-			char *p = (char *)(c + 1) + at;
-			__builtin_memset(p, 0, size);
-			return p;
+/* A chunk of at least size bytes: a spare one a reset kept, or a new
+ * one. */
+static dx_chunk *dx_arena_take(dx_arena *a, size_t size) {
+	for (dx_chunk **p = &a->spare; *p != NULL; p = &(*p)->next) {
+		dx_chunk *c = *p;
+		if (c->size >= size) {
+			*p = c->next;
+			c->next = NULL;
+			c->used = 0;
+			return c;
 		}
 	}
+	return dx_arena_chunk(size);
+}
+
+void *dx_arena_alloc_slow(dx_arena *a, size_t size, size_t align) {
+	dx_chunk *c = a->chunks;
 	size_t want = size + align;
 	dx_chunk *n;
 	if (want > a->next / 2) {
 		/* A large value gets a chunk of its own, behind the current one,
 		 * which keeps its room for the small ones. */
-		n = dx_arena_chunk(want);
+		n = dx_arena_take(a, want);
 		if (c != NULL) {
 			n->next = c->next;
 			c->next = n;
@@ -677,7 +672,7 @@ void *dx_arena_alloc(dx_arena *a, size_t size, size_t align) {
 			a->chunks = n;
 		}
 	} else {
-		n = dx_arena_chunk(a->next);
+		n = dx_arena_take(a, a->next);
 		if (a->next < DX_ARENA_CAP) a->next *= 2;
 		n->next = a->chunks;
 		a->chunks = n;
@@ -690,29 +685,35 @@ void *dx_arena_alloc(dx_arena *a, size_t size, size_t align) {
 	return p;
 }
 
+/* A reset keeps every chunk, for what the arena makes next: an arena
+ * that serves a loop asks the allocator for memory, and the system for
+ * pages, in its first round only. The chunks are taken back in the
+ * order they were made, the smallest first, as the sizes grow again. */
 void dx_arena_reset(dx_arena *a) {
-	dx_chunk *keep = NULL;
+	dx_chunk *spare = a->spare;
 	for (dx_chunk *c = a->chunks; c != NULL;) {
 		dx_chunk *next = c->next;
-		if (keep == NULL && c->next == NULL) {
-			keep = c; /* the first chunk made, the smallest */
-		} else {
-			dx_free(c);
-		}
+		c->next = spare;
+		spare = c;
 		c = next;
 	}
-	if (keep != NULL) keep->used = 0;
-	a->chunks = keep;
-	a->next = DX_ARENA_FIRST * 2;
+	a->chunks = NULL;
+	a->spare = spare;
+	a->next = DX_ARENA_FIRST;
 	a->used = 0;
 }
 
-void dx_arena_release(dx_arena *a) {
-	for (dx_chunk *c = a->chunks; c != NULL;) {
+static void dx_chunks_free(dx_chunk *c) {
+	while (c != NULL) {
 		dx_chunk *next = c->next;
 		dx_free(c);
 		c = next;
 	}
+}
+
+void dx_arena_release(dx_arena *a) {
+	dx_chunks_free(a->chunks);
+	dx_chunks_free(a->spare);
 	dx_free(a);
 }
 
