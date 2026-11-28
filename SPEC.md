@@ -1380,8 +1380,16 @@ instance, compiled as a function not generic; one generic in types as
 well has an instance for each binding of its type parameters alone.
 `math.sqrt` is `fn sqrt[U: unit](x: f64[U**2]) -> f64[U]`: the root
 of an `f64[m**2]` is an `f64[m]`, and of an `f64[m**3]` is refused.
-Types generic in units and `std/units/si` are the sketch's later steps
-and are refused until built.
+A struct, an enum or a named type may have unit parameters,
+`struct Vec3[U: unit] { x: f64[U], y: f64[U], z: f64[U] }`. Its
+argument is a unit expression, `Vec3[m / s]`, and `Vec3[m]` and
+`Vec3[s]` are two types: one is refused where the other is wanted,
+and a call infers `U` from a `Vec3[m]` as from an `f64[m]`. A receiver
+`Vec3[U]` makes `U` a unit of the method, whose body is checked once
+and may return `f64[U**2]` or `Vec3[U / s]`. Units are erased, so
+every `Vec3[...]` has the layout of a `Vec3` without units and a
+method of a type generic only in units has one instance.
+`std/units/si` is the sketch's last step.
 
 ### 3.4 Default arguments and variadic parameters
 
@@ -3131,7 +3139,11 @@ connection an http handler takes over, or one dialed: accept and
 upgrade with an Origin check and subprotocols, dial, a Conn that
 reads messages while any number of tasks write through its Sender,
 pings answered, the closing handshake, limits on message and frame
-size, permessage-deflate) and `wss` (its dial over tls).
+size, permessage-deflate), `wss` (its dial over tls) and `sse`
+(server-sent events after the WHATWG standard, read from any Reader
+under limits on a line and an event, with the last id and retry kept,
+and written to any Writer, a line break that would make two fields of
+one refused).
 `bigint` is integers of any size: an `Int` is a sign and limbs of 64
 bits, a value that every operation returns anew, made from any integer
 type, from text in any base from 2 to 36 and from bytes of either
@@ -3218,7 +3230,17 @@ record, each in its own transaction with its row, so a failure leaves
 the database at the migration before it; an applied migration whose
 text's SHA-256 has changed, a database at a version the list does not
 have and a list out of order are errors of kind `Arguments`, before
-anything is applied. There are no down migrations. A Conn keeps the
+anything is applied. There are no down migrations. `query[P, R](text)` is a `Query[P, R]`,
+the text bound to the struct whose fields give its parameters and the
+struct each row fills; `one` (an error of kind `NoRows` when there is
+no row), `optional`, `all`, `rows` and `exec` run it on a `Db`, which
+a `Conn` and a `Tx` are, and `NoParams` and `NoRow` stand for none.
+`check` prepares it on a database and compares names, not types: each
+parameter is given by a field of `P`, each field of `R` reads a column
+the statement returns, and no two of those columns share a name, each
+mismatch a line of the error with the edit that fixes it;
+`check_all` runs the `checker()` of every query and reports every
+failure in one error. A Conn keeps the
 statements it has prepared, by their
 text. A driver is a package that implements the `DriverConn` and
 `DriverStmt` interfaces and returns `sql.connect` of the first;
