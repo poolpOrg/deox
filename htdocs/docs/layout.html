@@ -28,8 +28,8 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>layout.md</b></nav>
 <main>
 <h1 id="declarative-binary-layout-a-design-sketch"><a href="#declarative-binary-layout-a-design-sketch">Declarative binary layout: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Steps 1 to 4 of "How it
-would be built" are done, steps 5 and 6 are not built and not decided;
+<p>Status: a sketch, being built step by step. Steps 1 to 5 of "How it
+would be built" are done, step 6 is not built and not decided;
 the <em>Done</em> paragraphs say what was built and how it is tested. What it
 builds on is: <code>@c @packed</code>, <code>@c @align(n)</code>, <code>@section</code>, <code>@export</code>,
 <code>volatile</code> and <code>atomic</code> are docs/freestanding.md's step 4, and SYNTAX
@@ -471,12 +471,36 @@ ok/wire.dx in internal/checker/testdata, the latter, every kind of
 field in both orders and with a field's own, run under both
 backends by <code>TestPrograms</code> and <code>TestLLVMBackend</code>.</p>
 </li>
-<li>**<code>std/archive/zip</code> rewritten over it.** The local header, the
+<li>
+<p>**<code>std/archive/zip</code> rewritten over it.** The local header, the
 central directory entry and the end records as <code>@wire(le)</code> structs
 with their sizes; <code>std/archive/tar</code>'s header as a <code>@wire @size(512)</code>
 struct of text fields, its octal parsing unchanged. Test: the
 packages' tests unchanged, under wasmtime too, and their benchmarks
-against the hand-written reads.</li>
+against the hand-written reads.</p>
+<p><em>Done.</em> std/archive/zip reads and writes its end record, the ZIP64
+locator and end record, each central directory header, each local
+header and the ZIP64 data descriptor as <code>@wire(le)</code> structs with
+their <code>@size</code>, <code>EndRecord.read(data, e) or return bad(...)</code> in
+place of the checks and offsets before each field; the extra
+fields, whose layout depends on their id, stay <code>binary</code> calls.
+std/archive/tar reads a header block as <code>Ustar</code>, a <code>@wire @size(512)</code>
+struct of text fields, and GNU's use of the prefix bytes and its
+sparse continuation blocks as two more views of 512 bytes
+(<code>GnuTail</code>, <code>SparseBlock</code>); <code>number</code> and <code>text</code> read a field's
+bytes, their parsing unchanged, and the writer fills a <code>Ustar</code> and
+puts it to sum the checksum. The packages' tests are unchanged and
+pass, as do the archive interop tests of internal/cgen (Info-ZIP,
+Python's zipfile, GNU tar and bsdtar archives, both backends).
+zip_test.dx's benchmarks walk a directory of a thousand headers both
+ways: <code>central_headers</code> with <code>CentralHeader.read</code>,
+<code>central_headers_by_hand</code> with the fourteen <code>binary</code> reads parse
+made before, each checked; on a busy machine the C backend gives
+54 and 55 µs, the LLVM backend 102 and 151 µs, which calls the
+generated C for the first and checks every read of the second.
+The wasmtime run is CI's: this machine's clang has no wasm32
+builtins.</p>
+</li>
 <li>**<code>@mmio</code> and <code>volatile.Regs</code>.** Needs <code>volatile</code> from
 freestanding.md's step 4. Files: <code>internal/checker/layout.go</code>,
 <code>std/volatile</code>, both backends. Test: checker cases for each mode

@@ -826,7 +826,7 @@ reference/code/mistakes/angle.dx:2:19: int is a type, not a value
 impl P {
     fn get(self) -&gt; int { return self.x }
 }</pre>
-<pre class="code">reference/code/mistakes/impl.dx:3:1: expected declaration, found identifier "impl"
+<pre class="code">reference/code/mistakes/impl.dx:3:1: a statement stands in a function: put this one in fn main, or make the file a script, whose statements at the top level are its main, with a first line #!/usr/bin/env deox
 reference/code/mistakes/impl.dx:4:16: expected ':', found )
 reference/code/mistakes/impl.dx:5:1: expected declaration, found }
 3 error(s)</pre>
