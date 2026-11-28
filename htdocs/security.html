@@ -106,8 +106,14 @@ spawn fn() { hits.n += 1 }</pre><p class="out-label">deox check says:</p><pre cl
     return subtle.choose_secret(a &lt; b, a, b)
 }</pre><p class="figure"><code>TestSecretNoBranch</code> reads the assembly gcc and clang make, for amd64 and arm64 through both backends, and fails on any conditional branch or move.</p><p class="src">Source: <a href="SPEC.html#46-secrets">SPEC §4.6</a> · <a href="docs/secrets.html">docs/secrets.md, steps 1 to 3</a> · <a href="std/crypto.subtle.html">std/crypto/subtle</a></p></li>
 <li class="claim"><h4>Secrets wiped where they end.</h4><p>A local array, struct or tuple that holds secrets is overwritten with zeros on every way out of its scope, by a wipe no optimiser may drop. So is the buffer a <code>List</code> of secrets outgrows and the one it frees, and each slot of a channel of secrets once it is read. A scalar secret, a parameter and what a panic leaves behind are not wiped.</p><p class="src">Source: <a href="SPEC.html#46-secrets">SPEC §4.6</a> · <a href="docs/secrets.html">docs/secrets.md, step 4</a></p></li>
+<li class="claim"><h4>Time, measured.</h4><p>A <code>@ct_test(N)</code> function is a timing test in the manner of dudect. <code>deox test -ct</code> calls it on N zero bytes and on N random ones, chosen at random call by call, reads the cycle counter around each call, and fails when Welch's t-test between the two classes passes 10. A pass is evidence about one machine, not a proof, so it runs only when asked for.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/security.dx">@ct_test(32)
+fn verify_time(tag: string) {
+    discard verify(&quot;a key&quot;, &quot;a message&quot;, tag)
+}</pre><pre class="code sh"><span class="p">$</span> deox test -ct -cttime=3s .
+ok   verify_time (114ms)
+ok   ct verify_time (|t| = 0.6 over 32498 calls, 3.267s)</pre><p class="src">Source: <a href="SPEC.html#85-platform-and-test-files">SPEC §8.5</a> · <a href="docs/secrets.html">docs/secrets.md, step 5</a></p></li>
   </ul>
-  <p class="notfit"><b>Not yet:</b> timing measured statistically, <code>@ct_test</code>, and the standard library's constant-time packages moved onto <code>Secret[T]</code>; until then, outside <code>subtle</code> and <code>mlkem</code>, their promise is the code's own discipline (<a href="https://github.com/poolpOrg/deox/issues/16">#16</a>).</p>
+  <p class="notfit"><b>Not yet:</b> the standard library's constant-time packages moved onto <code>Secret[T]</code>; until then, outside <code>subtle</code> and <code>mlkem</code>, their promise is the code's own discipline (<a href="https://github.com/poolpOrg/deox/issues/16">#16</a>).</p>
 </section>
 
 <section class="persona" id="vectors">
@@ -177,7 +183,7 @@ fn add(a: u32, b: u32) -&gt; u32 {
 <li><a href="https://github.com/poolpOrg/deox/issues/146">#146</a> Hardened builds: landing pads, <code>pledge</code> and <code>unveil</code>, Landlock.</li>
 <li><a href="https://github.com/poolpOrg/deox/issues/19">#19</a> Capabilities per package granted in <code>deox.mod</code>, and a build refused when a dependency reaches more.</li>
 <li><a href="https://github.com/poolpOrg/deox/issues/15">#15</a> <code>@realtime</code>, and the stack each <code>@nopanic</code> function needs, reported by the build.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/16">#16</a> <code>@ct_test</code>, and the constant-time packages moved onto <code>Secret[T]</code>.</li>
+<li><a href="https://github.com/poolpOrg/deox/issues/16">#16</a> The constant-time packages moved onto <code>Secret[T]</code>, with a <code>@ct_test</code> each.</li>
 <li><a href="https://github.com/poolpOrg/deox/issues/73">#73</a> Fuzzing the crypto parsers, a threat model, and a path to an audit.</li>
   </ul>
   <p class="back"><a href="#top">↑ Top</a></p>
