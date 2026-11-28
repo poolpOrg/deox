@@ -196,8 +196,7 @@ func (g *Gen) unalignedC(t types.Type) string {
 // and one that reaches into a @packed struct, whose fields may lie at
 // any address: the IR's loads and stores assume their type's
 // alignment, and the C compiler knows better. The struct's layout is
-// the same in both units, which the C unit asserts. A function with
-// inline assembly stays in C until docs/asm.md's step 3.
+// the same in both units, which the C unit asserts.
 func (g *Gen) llKeepsInC(fn *types.Func) bool {
 	if fnAttr(fn, "section") || fnAttr(fn, "export") {
 		return true
@@ -208,7 +207,7 @@ func (g *Gen) llKeepsInC(fn *types.Func) bool {
 	if v, ok := g.packedFns[fn.Decl]; ok {
 		return v
 	}
-	found := fn.Decl.Body != nil && hasAsm(fn.Decl)
+	found := false
 	walkExprs(reflect.ValueOf(fn.Decl), func(e ast.Expr) {
 		if t := g.info.Types[e]; !found && (packedIn(t) || vecIn(t)) {
 			found = true

@@ -1601,6 +1601,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/rescale.dx", args: []string{"overflow"}, must: true},
 		{file: "../checker/testdata/ok/unitparams.dx", must: true},
 		{file: "../checker/testdata/ok/simd.dx", must: true},
+		{file: "testdata/inlineasm.dx", must: true},
 		{file: "../checker/testdata/ok/half.dx", must: true},
 		{file: "../checker/testdata/ok/floatbits.dx", must: true},
 		{file: "../checker/testdata/ok/evalorder2.dx", must: true},
