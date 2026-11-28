@@ -91,7 +91,7 @@
   <div class="tbl text"><table>
 <thead><tr><th>language</th><th>generics</th><th>at compile time</th><th>calling C</th></tr></thead>
 <tbody>
-<tr><td><b>deox</b></td><td>Type parameters bounded by structural interfaces, monomorphised</td><td>Ordinary functions on integers run by the compiler, <code>const</code>, loops over a struct's fields; no macros. Floats, strings and lists <span class="tag road">Planned</span> (<a href="https://github.com/poolpOrg/deox/issues/9">#9</a>)</td><td><code>import "zlib.h"</code> reads the header at build time; calls in <code>unsafe</code>; callbacks; <code>deox bind</code></td></tr>
+<tr><td><b>deox</b></td><td>Type parameters bounded by structural interfaces, monomorphised</td><td>Ordinary functions on integers and floats run by the compiler, <code>const</code>, loops over a struct's fields; no macros. Strings and lists <span class="tag road">Planned</span> (<a href="https://github.com/poolpOrg/deox/issues/9">#9</a>)</td><td><code>import "zlib.h"</code> reads the header at build time; calls in <code>unsafe</code>; callbacks; <code>deox bind</code></td></tr>
 <tr><td>C</td><td><code>_Generic</code> and macros</td><td>The preprocessor; constant expressions</td><td>Native</td></tr>
 <tr><td>C++</td><td>Templates; concepts since C++20</td><td><code>constexpr</code> and <code>consteval</code> functions, templates</td><td>Includes C headers</td></tr>
 <tr><td>Rust</td><td>Traits, monomorphised</td><td><code>const fn</code>; declarative and procedural macros</td><td><code>extern</code> blocks; bindgen, a crate, reads headers</td></tr>
@@ -153,7 +153,7 @@
   <ul class="road">
 <li><a href="https://github.com/poolpOrg/deox/issues/63">#63</a> 32-bit targets, and riscv64 beyond Linux.</li>
 <li><a href="https://github.com/poolpOrg/deox/issues/84">#84</a> iOS and Android targets.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/9">#9</a> Floats, strings and lists computed at build time.</li>
+<li><a href="https://github.com/poolpOrg/deox/issues/9">#9</a> Strings and lists computed at build time.</li>
 <li><a href="https://github.com/poolpOrg/deox/issues/19">#19</a> The rest of capabilities: a dependency's grant in <code>deox.mod</code> is checked today; the clock and randomness are next.</li>
 <li><a href="https://github.com/poolpOrg/deox/issues/72">#72</a> Cryptography on the CPU's instructions.</li>
 <li><a href="https://github.com/poolpOrg/deox/issues/67">#67</a> Promises across the boundary with JavaScript, exports, and <code>std/dom</code>; <code>js.Value</code> and its dynamic API are in.</li>
