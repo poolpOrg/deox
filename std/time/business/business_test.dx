@@ -243,7 +243,18 @@ fn walked(weekend: []int) -> Walked {
     let last = day("2029-12-31")
     let mut hs = List[time.Day]()
     for y in 2024..2030 {
-        for (m, d) in [(1, 1), (5, 1), (5, 8), (7, 14), (12, 24), (12, 25), (12, 26), (12, 27), (12, 28), (12, 31)] {
+        for (m, d) in [
+            (1, 1),
+            (5, 1),
+            (5, 8),
+            (7, 14),
+            (12, 24),
+            (12, 25),
+            (12, 26),
+            (12, 27),
+            (12, 28),
+            (12, 31),
+        ] {
             hs.push(time.day(y, m, d) or panic("a day"))
         }
     }
@@ -261,7 +272,7 @@ fn walked(weekend: []int) -> Walked {
 }
 
 @test fn arithmetic_against_a_walk() {
-        // Saturday and Sunday, and all but Monday and Friday, as bits of
+    // Saturday and Sunday, and all but Monday and Friday, as bits of
     // the weekdays.
     for mask in [65, 93] {
         let mut weekend = List[int]()
