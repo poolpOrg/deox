@@ -483,7 +483,7 @@ is the field's type, on which a function its bound asks for is called:</p>
         for f in fields[T] {
             let v = raw.get(f.tag("json") or f.name) or return Err(missing(f.name))
             f: match type f.type {
-                int    =&gt; int(v.as_number() or return Err(wrong(f.name)))
+                int    =&gt; (v.as_number() or return Err(wrong(f.name))) as int
                 string =&gt; v.as_string() or return Err(wrong(f.name))
                 Decode =&gt; f.type.decode(v)?
             }
@@ -498,7 +498,7 @@ the bounds, named <code>E</code> in the arm:</p>
     for f in fields[T] {
         n += match type f.type {
             int           =&gt; 1
-            List[E: Show] =&gt; int(f.get(v).len())
+            List[E: Show] =&gt; f.get(v).len() as int
         }
     }
     return n
@@ -691,6 +691,16 @@ select {
 }</pre>
 <p><code>select</code> is not a loop: <code>break</code> and <code>continue</code> inside a case refer to the
 enclosing loop.</p>
+<p>A task scope (<code>import "task"</code>, SPEC §6.1) is a value bound by <code>with</code>
+whose tasks end at its brace. <code>s.start</code> is its spawn, since <code>spawn</code> is
+a keyword; each closure returns a <code>Result</code>, and its value comes back
+through the handle <code>start</code> returns:</p>
+<pre class="code">with s = task.scope() {
+    let a = s.start(fn() { return fetch(u1) })
+    let b = s.start(fn() { return fetch(u2) })
+    s.wait()?                           // the first error, if any
+    use(a.take(), b.take())
+}                                       // left early: cancelled and joined</pre>
 <h2 id="12-unsafe-and-foreign-code"><a href="#12-unsafe-and-foreign-code">12. Unsafe and foreign code</a></h2>
 <pre class="code">link "ssl"
 
@@ -748,7 +758,7 @@ let UART: size = 0x0900_0000
 unsafe {
     let fr = ffi.ptr_at[u32](UART + 0x18)
     while (volatile.read(fr) &amp; 0x20) != 0 { }       // the FIFO is full
-    volatile.write(ffi.ptr_at[u32](UART), u32(b))
+    volatile.write(ffi.ptr_at[u32](UART), b as u32)
 
     atomic.store(&amp;ready, 1, atomic.Order.Release)
     let old = atomic.fetch_add(&amp;count, 1, atomic.Order.Relaxed)
@@ -769,6 +779,7 @@ unsafe { print(f"{zlib.crc32(0, nil, 0)} {c.abs(-1 as ffi.c_int)}") }</pre>
 <pre class="code">import "os"
 import "io"
 import "strings"
+import "task"
 
 enum CountError {
     Io(io.Error)
@@ -794,21 +805,23 @@ fn count_words(path: string) -&gt; Result[size, CountError] {
 
 fn main() -&gt; Result[(), Error] {
     let args = os.args()
-    let paths = args[1..]
-    let results = chan (string, Result[size, CountError])(paths.len())
-
-    for p in paths {
-        let path = p.copy()
-        let out = results.copy()
-        spawn fn() {
-            let n = count_words(path)
-            out &lt;- (path, n)
+    let mut counts = List[task.Handle[(string, Result[size, CountError])]]()
+    with s = task.scope() {
+        for p in args[1..] {
+            let path = p.copy()
+            // A file that cannot be counted is a line of the report,
+            // not a failure of the scope: its Result is the task's value.
+            counts.push(s.start(fn() {
+                let n = count_words(path)
+                return Ok((path.copy(), n))
+            }))
         }
+        s.wait()?
     }
 
     let mut total: size = 0
-    for _ in 0..paths.len() {
-        let (path, r) = &lt;-results or break
+    for h in counts.into_iter() {
+        let (path, r) = h.take()
         match r {
             Ok(n)  =&gt; { total += n; print(f"{path}: {n}") }
             Err(e) =&gt; print(f"{path}: {e}")
@@ -1087,7 +1100,7 @@ in declaration order (SPEC §3.2): an integer conversion reads one,
     Jump
 }
 
-let code = u8(Op.Jump)                    // 2
+let code = Op.Jump as u8                  // 2
 let op = Op.from_ordinal(code)            // Option[Op]: None when out of range
 for i in 0..Op.count() { ... }            // 3 variants</pre>
 <p>A value is compared with a variant that carries nothing whatever its

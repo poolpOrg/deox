@@ -794,6 +794,8 @@ static inline void dx_cpu_relax(void) {
 	__asm__ volatile("pause");
 #elif defined(__aarch64__)
 	__asm__ volatile("yield");
+#elif defined(__riscv)
+	__asm__ volatile(".insn i 0x0F, 0, x0, x0, 0x010"); /* Zihintpause's pause, a fence that orders nothing on older cores */
 #endif
 }
 
@@ -2034,6 +2036,16 @@ void dx_run(void (*fn)(void *), void *arg) {
 
 #define DX_BT_MAX 64
 
+/* Where a frame pointer leads: a record of the caller's frame pointer
+ * and then the return address, at it on x86-64 and arm64, and just
+ * below it on RISC-V, whose frame pointer is the caller's stack
+ * pointer. */
+#if defined(__riscv)
+#define DX_FP_RECORD(fp) ((uintptr_t)(fp) - 2 * sizeof(uintptr_t))
+#else
+#define DX_FP_RECORD(fp) ((uintptr_t)(fp))
+#endif
+
 /* Frames are found through the frame-pointer chain where the compiler
  * keeps one: a build with -g (which says so with DX_FRAME_POINTERS),
  * arm64 and macOS. A release build on x86-64 with glibc omits frame
@@ -2088,7 +2100,7 @@ static __attribute__((noinline)) int dx_bt_capture(void **pcs, int max) {
 	dx_worker *w = dx_worker_now();
 	dx_task *t = w == NULL ? NULL : w->current;
 	if (t == NULL) return 0;
-	uintptr_t *fp = __builtin_frame_address(0);
+	uintptr_t *fp = (uintptr_t *)DX_FP_RECORD(__builtin_frame_address(0));
 	uintptr_t lo = (uintptr_t)fp;
 	uintptr_t hi = (uintptr_t)t->stack + t->stack_size;
 	if (lo < (uintptr_t)t->stack || lo >= hi) return 0;
@@ -2098,8 +2110,8 @@ static __attribute__((noinline)) int dx_bt_capture(void **pcs, int max) {
 		uintptr_t next = fp[0], pc = fp[1];
 		if (pc == 0) break;
 		pcs[n++] = (void *)pc;
-		if (next <= a) break;
-		fp = (uintptr_t *)next;
+		if (DX_FP_RECORD(next) <= a) break;
+		fp = (uintptr_t *)DX_FP_RECORD(next);
 	}
 #elif defined(DX_BT_UNWIND)
 	dx_worker *w = dx_worker_now();
@@ -5944,6 +5956,11 @@ static struct {
 #include <ucontext.h>
 #define DX_UC(uc, pc, sp, fp) (pc = (uintptr_t)(uc)->uc_mcontext.pc, sp = (uintptr_t)(uc)->uc_mcontext.sp, fp = (uintptr_t)(uc)->uc_mcontext.regs[29])
 #define DX_UC_LR(uc) ((uintptr_t)(uc)->uc_mcontext.regs[30])
+#elif defined(__linux__) && defined(__riscv)
+#include <ucontext.h>
+/* __gregs is x0 to x31 with the pc in x0's place: 1 is ra, 2 sp, 8 s0. */
+#define DX_UC(uc, pc, sp, fp) (pc = (uintptr_t)(uc)->uc_mcontext.__gregs[0], sp = (uintptr_t)(uc)->uc_mcontext.__gregs[2], fp = (uintptr_t)(uc)->uc_mcontext.__gregs[8])
+#define DX_UC_LR(uc) ((uintptr_t)(uc)->uc_mcontext.__gregs[1])
 #elif defined(__APPLE__) && defined(__x86_64__)
 #include <sys/ucontext.h>
 #define DX_UC(uc, pc, sp, fp) (pc = (uintptr_t)(uc)->uc_mcontext->__ss.__rip, sp = (uintptr_t)(uc)->uc_mcontext->__ss.__rsp, fp = (uintptr_t)(uc)->uc_mcontext->__ss.__rbp)
@@ -6007,6 +6024,7 @@ static const char *dx_prof_asm(uintptr_t pc) {
  * yields an address that names nothing. Async-signal-safe. */
 static int dx_prof_chain(uintptr_t fp, uintptr_t lo, uintptr_t hi, uintptr_t *pcs, int n, int max) {
 	if (hi < 2 * sizeof(uintptr_t)) return n;
+	fp = DX_FP_RECORD(fp);
 	while (n < max) {
 		if (fp < lo || fp > hi - 2 * sizeof(uintptr_t) || (fp & (sizeof(uintptr_t) - 1)) != 0) break;
 		uintptr_t next = ((const uintptr_t *)fp)[0], ret = ((const uintptr_t *)fp)[1];
@@ -6014,9 +6032,9 @@ static int dx_prof_chain(uintptr_t fp, uintptr_t lo, uintptr_t hi, uintptr_t *pc
 		 * holds as one is the address the task was started at. */
 		if (ret < 4096 || ret == (uintptr_t)dx_task_entry) break;
 		pcs[n++] = ret - 1;
-		if (next <= fp) break;
+		if (DX_FP_RECORD(next) <= fp) break;
 		lo = fp + 2 * sizeof(uintptr_t);
-		fp = next;
+		fp = DX_FP_RECORD(next);
 	}
 	return n;
 }
@@ -6067,7 +6085,7 @@ static int dx_prof_walk(dx_prof_thread *pt, uintptr_t pc, uintptr_t sp, uintptr_
 		/* In C, or in a callback from it: the C frames in between are on
 		 * the thread's stack and keep no frame pointers; the task's own
 		 * resume at the frame of the foreign call. */
-		uintptr_t tfp = t->task_fp;
+		uintptr_t tfp = DX_FP_RECORD(t->task_fp);
 		if (tfp >= lo && tfp <= hi - 2 * sizeof(uintptr_t) && (tfp & (sizeof(uintptr_t) - 1)) == 0 && (!on_task || tfp > sp)) {
 			/* Unless the walk above already came through it (the task is
 			 * between entering the call and leaving its stack). */
@@ -6077,7 +6095,7 @@ static int dx_prof_walk(dx_prof_thread *pt, uintptr_t pc, uintptr_t sp, uintptr_
 				if (pcs[i] == ret - 1) seen = true;
 			if (!seen) {
 				pcs[n++] = DX_SYN_FOREIGN;
-				n = dx_prof_chain(tfp, lo, hi, pcs, n, max);
+				n = dx_prof_chain(t->task_fp, lo, hi, pcs, n, max);
 			}
 		} else if (!on_task) {
 			pcs[n++] = DX_SYN_FOREIGN;
@@ -7277,6 +7295,9 @@ static void dx_dump_parked(dx_task *t, dx_dump_task *d) {
 #if defined(__aarch64__)
 	ret = (uintptr_t)t->ctx.x30;
 	fp = (uintptr_t)t->ctx.x29;
+#elif defined(__riscv)
+	ret = (uintptr_t)t->ctx.ra;
+	fp = (uintptr_t)t->ctx.s0_s11[0];
 #else
 	ret = *(const uintptr_t *)sp;
 	fp = (uintptr_t)t->ctx.rbp;

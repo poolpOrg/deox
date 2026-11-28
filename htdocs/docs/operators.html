@@ -29,8 +29,8 @@
 <main>
 <h1 id="operators-with-a-scalar-a-design-sketch"><a href="#operators-with-a-scalar-a-design-sketch">Operators with a scalar: a design sketch</a></h1>
 <p>Status: a sketch, being built step by step. Steps 1 to 3 of "How it
-would be built" are done, the rest is not decided; the <em>Done</em> paragraphs say
-what was built and how it is tested. It is written to find out how far
+would be built" are done, steps 4 to 7 are not built and not decided;
+the <em>Done</em> paragraphs say what was built and how it is tested. It is written to find out how far
 the arithmetic operators of user types can reach, for vectors, matrices
 and exact numbers, while a reader still knows what <code>*</code> means from one
 declaration and the language still has no overloading.</p>
@@ -45,15 +45,15 @@ a scaling in the next.</p>
 write most often:</p>
 <ul>
 <li><strong>Games and physics</strong> scale vectors by numbers on every line:
-<code>p.vel += p.acc * dt</code>. Today that is <code>p.vel += p.acc.scale(dt)</code>, and
-<code>p.acc * dt</code> is refused with <code>mismatched types Vec3 and f32;
-there are no implicit conversions, convert one side explicitly</code>,
-advice that cannot be followed.</li>
+<code>p.vel += p.acc * dt</code>. Before step 1 that was <code>p.vel +=
+p.acc.scale(dt)</code>, and <code>p.acc * dt</code> was refused with <code>mismatched types
+Vec3 and f32; there are no implicit conversions, convert one side
+explicitly</code>, advice that cannot be followed.</li>
 <li><strong>ML and numerical code</strong> index matrices and tensors, <code>m[i, j]</code>.
-<code>m[i]</code> on a user type is <code>cannot index M; use its get() method if it
-has one</code>: indexing stays built in because a method cannot return a
-mutable borrow (§3.1, §8.2), and that is also why <code>OrderedMap</code> has no
-<code>m[k]</code>.</li>
+Before step 2, <code>m[i]</code> on a user type was <code>cannot index M; use its
+get() method if it has one</code>: indexing stayed built in because a
+method cannot return a mutable borrow (§3.1, §8.2), and that is also
+why <code>OrderedMap</code> has no <code>m[k]</code>.</li>
 <li><strong>Mathematicians</strong> write powers, and there is no exponent operator:
 <code>2 ** 3</code> parses today as <code>2 * *3</code>, a dereference.</li>
 <li><strong>Generic algorithms</strong> over exact numbers: a polynomial evaluated, a
@@ -127,8 +127,9 @@ no operator, and <code>p * 2.0</code> on its type says so.</li>
 <code>equals</code> or the derived equality, <code>v == k</code> is refused, and there is no
 unary <code>+</code>.</li>
 </ul>
-<p>The hint the checker prints today already tells users to write
-<code>v.scale(k)</code>. Code that followed it gets the operator without a change.</p>
+<p>The hint the checker printed before step 1 already told users to
+write <code>v.scale(k)</code>. Code that followed it gets the operator without a
+change.</p>
 <h2 id="powers"><a href="#powers">Powers</a></h2>
 <p><code>a ** b</code> is the exponent, for the three cases that have one meaning:</p>
 <ul>
@@ -266,12 +267,12 @@ type, as it binds a field's type for each round of a fields loop
 <pre class="code">error: Vec3 has no scale(k: f32), which v * k calls; a method
        fn (v: Vec3) scale(k: f32) -&gt; Vec3 defines v * k and k * v on it
 error: Vec3 is scaled by f32, its scale's parameter, not f64; convert
-       the number: v * f32(k)
+       the number: v * k as f32
 error: k / v: unscale divides a Vec3 by a number, v / k, and nothing
        divides a number by a Vec3; call the method k / v stands for
 error: -x ** 2 reads two ways; write -(x ** 2) or (-x) ** 2
 error: a ** b ** c reads two ways; write a ** (b ** c) or (a ** b) ** c
-error: the exponent of ** on i64 is a u64; convert it, x ** u64(n),
+error: the exponent of ** on i64 is a u64; convert it, x ** n as u64,
        which traps on a negative n
 error: a**p is now a power; for a product with a dereference write a * *p
 error: cannot index Matrix; a method fn (m: Matrix) index(i: size) -&gt;
