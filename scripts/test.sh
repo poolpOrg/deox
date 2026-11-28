@@ -54,10 +54,10 @@ skips_fast=': the tables are Unicode '
 # finds a target's C library headers only for glibc on arm64 and
 # riscv64 there (libc6-dev-arm64-cross, libc6-dev-riscv64-cross): macOS and the BSDs have none, and musl's are
 # found by musl-gcc, not by clang (for wasm32 as for the others).
-# Ubuntu has no musl toolchain for arm64, so TestCrossBuildRuns cannot
-# build linux-musl/arm64. The wasi/wasm32 tests run: the job installs
+# Ubuntu has no musl toolchain for arm64 or riscv64, so TestCrossBuildRuns
+# cannot build linux-musl/arm64 or linux-musl/riscv64. The wasi/wasm32 tests run: the job installs
 # wasmtime, a WASI sysroot, binaryen and node.
-skips_driver='^TestGDBCore: (the kernel does not write a core file|the panic left no core file)|^TestCrossObjects/(darwin|openbsd|freebsd|netbsd|linux-musl)_(amd64|arm64|riscv64|wasm32): clang has no usable C library headers|^TestCrossBuildRuns/linux-musl/arm64: no cross toolchain for linux-musl/arm64'
+skips_driver='^TestGDBCore: (the kernel does not write a core file|the panic left no core file)|^TestCrossObjects/(darwin|openbsd|freebsd|netbsd|linux-musl)_(amd64|arm64|riscv64|wasm32): clang has no usable C library headers|^TestCrossBuildRuns/linux-musl/(arm64|riscv64): no cross toolchain for linux-musl/(arm64|riscv64)'
 # windows/arm64 is refused by the driver, which has no context switch
 # for it. There is no Windows build of OpenSSL or SQLite on the runner,
 # so the examples and the std packages that bind them are compiled for
