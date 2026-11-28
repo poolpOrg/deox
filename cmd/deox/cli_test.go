@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"debug/elf"
+	"errors"
 	"go/parser"
 	"go/token"
 	"io"
@@ -457,6 +458,125 @@ fn main() -> Result[(), io.Error] {
 	}
 	if !after.ModTime().Equal(before.ModTime()) || after.Size() != before.Size() {
 		t.Errorf("the cached executable was written again by a run of an unchanged program")
+	}
+}
+
+// TestScriptCache checks that run finds a lone file's executable by
+// the file's own key, before anything is parsed: once the unpacked
+// standard library no longer parses, an unchanged script still runs,
+// and an edit, another $DEOX_CFLAGS, -backend, -O or $DEOX_STD tree
+// reaches the front end and fails there. A file that imports a package
+// of its own is never recorded.
+func TestScriptCache(t *testing.T) {
+	t.Parallel()
+	cache, dir := t.TempDir(), t.TempDir()
+	var base []string
+	for _, e := range os.Environ() {
+		if k, _, _ := strings.Cut(e, "="); k != "DEOX_STD" && k != "DEOX_CFLAGS" && k != "DEOX_MODE" && k != "DEOX_CACHE" {
+			base = append(base, e)
+		}
+	}
+	base = append(base, "DEOX_CACHE="+cache)
+	run := func(env []string, args ...string) (string, string, int) {
+		t.Helper()
+		cmd := exec.Command(driver(t), append([]string{"run"}, args...)...)
+		cmd.Dir = dir
+		cmd.Env = append(append([]string{}, base...), env...)
+		var out, errs bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &out, &errs
+		err := cmd.Run()
+		var ee *exec.ExitError
+		if err != nil && !errors.As(err, &ee) {
+			t.Fatalf("deox run %s: %v", strings.Join(args, " "), err)
+		}
+		return out.String(), errs.String(), cmd.ProcessState.ExitCode()
+	}
+	write := func(name, text string) {
+		t.Helper()
+		path := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keys := func() int {
+		t.Helper()
+		entries, _ := os.ReadDir(filepath.Join(cache, "script"))
+		n := 0
+		for _, e := range entries {
+			if !strings.HasPrefix(e.Name(), "self-") {
+				n++
+			}
+		}
+		return n
+	}
+	write("s.dx", "fn main() {\n    print(\"hi\")\n}\n")
+	write("own/deox.mod", "module example.com/own\n")
+	write("own/lib/lib.dx", "pub fn word() -> string {\n    return \"own\"\n}\n")
+	write("own/main.dx", "import \"example.com/own/lib\"\n\nfn main() {\n    print(lib.word())\n}\n")
+	for range 2 {
+		if out, errs, code := run(nil, "s.dx"); code != 0 || out != "hi\n" {
+			t.Fatalf("deox run s.dx: exit %d\n%s%s", code, out, errs)
+		}
+	}
+	if out, errs, code := run(nil, "own/main.dx"); code != 0 || out != "own\n" {
+		t.Fatalf("deox run own/main.dx: exit %d\n%s%s", code, out, errs)
+	}
+	if n := keys(); n != 1 {
+		t.Fatalf("%d keys in the cache's script/ after running a lone script and a file that imports its own package, want 1", n)
+	}
+
+	// The front end now fails wherever it runs.
+	preludes, _ := filepath.Glob(filepath.Join(cache, "std", "*", "prelude", "*.dx"))
+	if len(preludes) == 0 {
+		t.Fatal("no unpacked prelude in the cache")
+	}
+	for _, p := range preludes {
+		if err := os.WriteFile(p, []byte("this is not deoxlang\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if out, errs, code := run(nil, "s.dx"); code != 0 || out != "hi\n" {
+		t.Fatalf("deox run s.dx, unchanged: exit %d, want the cached program run without the front end\n%s%s", code, out, errs)
+	}
+	for _, c := range []struct {
+		what string
+		env  []string
+		args []string
+	}{
+		{"another $DEOX_CFLAGS", []string{"DEOX_CFLAGS=-DDX_SCRIPT_TEST"}, []string{"s.dx"}},
+		{"-backend=llvm", nil, []string{"-backend=llvm", "s.dx"}},
+		{"-O", nil, []string{"-O", "s.dx"}},
+		{"a file that imports a package of its own", nil, []string{"own/main.dx"}},
+	} {
+		if out, errs, code := run(c.env, c.args...); code == 0 || !strings.Contains(errs, "prelude") {
+			t.Errorf("deox run with %s: exit %d, want the front end to run and fail on the prelude\n%s%s", c.what, code, out, errs)
+		}
+	}
+	write("s.dx", "fn main() {\n    print(\"hi again\")\n}\n")
+	if out, errs, code := run(nil, "s.dx"); code == 0 || !strings.Contains(errs, "prelude") {
+		t.Errorf("deox run s.dx, edited: exit %d, want the front end to run and fail on the prelude\n%s%s", code, out, errs)
+	}
+
+	// A $DEOX_STD tree is in the key by its content.
+	std := t.TempDir()
+	if err := os.CopyFS(std, os.DirFS(filepath.Join("..", "..", "std"))); err != nil {
+		t.Fatal(err)
+	}
+	write("s.dx", "fn main() {\n    print(\"hi\")\n}\n")
+	env := []string{"DEOX_STD=" + std}
+	for range 2 {
+		if out, errs, code := run(env, "s.dx"); code != 0 || out != "hi\n" {
+			t.Fatalf("deox run s.dx with $DEOX_STD: exit %d\n%s%s", code, out, errs)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(std, "prelude", "prelude.dx"), []byte("this is not deoxlang\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, errs, code := run(env, "s.dx"); code == 0 || !strings.Contains(errs, "prelude") {
+		t.Errorf("deox run s.dx, $DEOX_STD edited: exit %d, want the front end to run and fail on the prelude\n%s%s", code, out, errs)
 	}
 }
 

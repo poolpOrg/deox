@@ -717,7 +717,7 @@ fn (m: Mutex[T]) lock(f: fn(mut T))  // Runs f with exclusive access to the valu
 fn (m: Mutex[T]) get[U](f: fn(mut T) -&gt; U) -&gt; U  // Like lock, returning what f returns.</pre>
 <p>&lt;!-- std math: sqrt pow abs floor ceil round fmin fmax imin imax clamp --&gt;</p>
 <pre class="code">package math
-fn sqrt(x: f64) -&gt; f64  // The square root of x; NaN for a negative x.
+fn sqrt[U: unit](x: f64[U**2]) -&gt; f64[U]  // The square root of x; NaN for a negative x.
 fn pow(x: f64, y: f64) -&gt; f64  // x raised to the power y.
 fn abs(x: f64) -&gt; f64  // x without its sign.
 fn floor(x: f64) -&gt; f64  // The largest whole number not above x: floor(-2.7) is -3.
