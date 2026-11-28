@@ -606,6 +606,8 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = fmt.Sprintf("return (%s)(uintptr_t)p_addr;", g.cType(sig.Result))
 	case "ffi..address":
 		body = "return (dx_size)(uintptr_t)p_p;"
+	case "gpu..size_of":
+		body = "(void)p_p; return (dx_size)sizeof(*p_p);"
 	case "ffi..to_cstring":
 		body = fmt.Sprintf("%s c; c.p = malloc(p_s.len + 1); memcpy(c.p, dx_str_data(p_s), p_s.len); c.p[p_s.len] = 0; return c;", g.cType(sig.Result))
 	case "ffi..from_cstring":

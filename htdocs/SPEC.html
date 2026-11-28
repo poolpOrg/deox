@@ -2801,6 +2801,29 @@ it returns; a <code>_ctx</code> call is stopped by the library's progress
 handler, which asks the context as the statement runs, so that it
 needs no other task to run. Not in: user-defined functions, the
 backup API, a pool.
+<code>gpu</code> is GPU compute through Vulkan (docs/gpu.md): a binding to the
+loader, libvulkan, linked only into programs that import it, whose
+declarations were written by <code>deox bind</code> and are kept in the package,
+so that checking it needs no Vulkan headers. <code>open</code> takes the first
+discrete GPU, then the first integrated one, then any device with a
+compute queue; <code>open_named</code> the one <code>devices</code> lists by that name. A
+<code>Device</code> holds the instance, the logical device and one compute queue.
+A <code>Buffer[T]</code>, of a trivially copyable <code>T</code>, is <code>n</code> elements in memory
+the host and the device both see, made by <code>upload</code> (a copy of a slice)
+or <code>zeroed</code>, read by <code>read</code> and written by <code>write</code> (a slice of its
+length), never mapped into the program; its drop frees the memory,
+and it holds a counted handle on its device, which is destroyed after
+its last buffer. <code>run_spirv(code, words, entry, groups, buffers...)</code>
+runs a SPIR-V module over <code>groups</code> workgroups, buffer <code>k</code> bound as
+storage buffer <code>k</code> of set 0, and waits on a fence, a foreign call
+during which the scheduler gives the worker to other tasks (§6.2). It
+takes the module as a raw pointer, so it is called in <code>unsafe</code>: nothing
+checks what the module does with the buffers. A loader with no driver,
+no device that computes, no device of the name asked for, a buffer of
+no elements and a write of the wrong length are each an <code>Error</code> that
+says so; a machine with no loader does not link the program.
+<code>@kernel</code> functions, written in deoxlang and checked, are the
+sketch's later steps.
 <code>term</code> is the terminal a program runs in: <code>is_terminal</code>, <code>size</code> and
 <code>set_size</code>, <code>window_changes</code> (a channel fed by SIGWINCH), <code>make_raw</code>,
 which returns a guard that owns the file, reads keys through it and
