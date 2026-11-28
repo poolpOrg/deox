@@ -2240,8 +2240,19 @@ bound, or call a generic function, and what it reaches has no stack
 check of its own: it is entered through a check that the stack its
 whole chain may use, bounded from the source, is there, which a
 `@nopanic` caller does not repeat. The builtins that cannot panic are
-declared `@nopanic`. `@realtime` is reserved for the same treatment
-(docs/effects.md) and is refused until checked.
+declared `@nopanic`.
+
+**`@realtime` is a checked promise for code with a deadline.** It
+implies the three others, and refuses, beyond them, what makes the
+time a call takes depend on another thread or the system: a `copy()`
+of a value that holds a count, which moves it atomically once the
+object has crossed a task (§6.3); a lock, a `select` with a `default`
+arm among them; and every builtin, C function or function of another
+package not declared `@realtime`, which is how a system call is
+refused. Explicit atomics are declared `@realtime`, `sync.AtomicInt`'s
+methods and std/atomic's operations, so that a callback shares data
+with the rest of the program through them. It says nothing yet of how
+long a loop runs (docs/effects.md, open questions).
 
 ### 6.2 Scheduler
 
