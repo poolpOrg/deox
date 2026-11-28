@@ -80,6 +80,9 @@ module.exports = grammar({
   inline: $ => [$._type_name, $._path],
 
   conflicts: $ => [
+    // `T[3]` is a type argument, or a unit that starts with a factor;
+    // the checker allows a factor in a unit declaration only.
+    [$.unit_factor, $.type_arguments],
     // `if x {`: x{...} is a struct literal or x is the condition and the
     // brace opens the block. Both are tried; the one that parses stays.
     [$._expression, $._struct_type],
@@ -128,11 +131,13 @@ module.exports = grammar({
       optional(seq('=', field('value', $._unit_expression))),
     ),
 
-    // A unit expression: names, * and /, ** with an integer, 1 and
-    // parentheses.
+    // A unit expression: names, * and /, ** with an integer, 1,
+    // numbers and parentheses. A number other than 1 is a scaled
+    // unit's factor: unit km = 1000 * m.
     _unit_expression: $ => choice(
       $.unit_name,
       $.unit_one,
+      $.unit_factor,
       $.unit_binary_expression,
       $.unit_power_expression,
       $.unit_parenthesized_expression,
@@ -141,6 +146,8 @@ module.exports = grammar({
     unit_name: $ => prec.right(seq(optional(seq(field('package', $.identifier), '.')), field('name', $.identifier))),
 
     unit_one: _ => '1',
+
+    unit_factor: $ => choice($.integer_literal, $.float_literal),
 
     unit_binary_expression: $ => prec.left(1, seq(
       field('left', $._unit_expression),

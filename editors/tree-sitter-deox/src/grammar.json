@@ -182,6 +182,10 @@
         },
         {
           "type": "SYMBOL",
+          "name": "unit_factor"
+        },
+        {
+          "type": "SYMBOL",
           "name": "unit_binary_expression"
         },
         {
@@ -239,6 +243,19 @@
     "unit_one": {
       "type": "STRING",
       "value": "1"
+    },
+    "unit_factor": {
+      "type": "CHOICE",
+      "members": [
+        {
+          "type": "SYMBOL",
+          "name": "integer_literal"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "float_literal"
+        }
+      ]
     },
     "unit_binary_expression": {
       "type": "PREC_LEFT",
@@ -6831,6 +6848,10 @@
     }
   ],
   "conflicts": [
+    [
+      "unit_factor",
+      "type_arguments"
+    ],
     [
       "_expression",
       "_struct_type"

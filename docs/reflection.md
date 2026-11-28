@@ -1,9 +1,12 @@
 # Compile-time reflection: a design sketch
 
-Status: a sketch, not a decision, whose first step is in (below, "How
-it would be built"). It is written to find out how much of what macros
-are used for in other languages deoxlang can offer without macros, and
-without weakening anything in SPEC §2.
+Status: a sketch, not a decision, whose steps 1 to 4, 6 and 7 are in
+(below, "How it would be built"). Step 5 is begun: docs/consteval.md's
+evaluator computes a package-level `let` at build time, as an
+optimization, and nothing yet asks for a constant. It is written to
+find out how much of what macros are used for in other languages
+deoxlang can offer without macros, and without weakening anything in
+SPEC §2.
 
 Type arguments are written in brackets in deoxlang, so the bound is
 `fields[B]` and the loop `for f in fields[T]`, as `List[T]` and
@@ -13,11 +16,11 @@ Type arguments are written in brackets in deoxlang, so the bound is
 
 A program that wants to turn a struct into JSON, compare two values
 field by field, print one for debugging or map a database row onto
-one writes it out by hand, for every type. `std/encoding/json` has a dynamic
-`Value` and nothing typed; `std/database/sql` hands back columns one at a time.
-The compiler derives equality and hashing for structs (§3.1), and that
-is the only code written for each field that a user does not write
-themselves.
+one writes it out by hand, for every type. `std/encoding/json` had a
+dynamic `Value` and nothing typed; `std/database/sql` handed back
+columns one at a time (step 7 gave both a typed form). The compiler
+derives equality and hashing for structs (§3.1), and that is the only
+code written for each field that a user does not write themselves.
 
 Other languages fill this gap in one of three ways:
 
@@ -116,11 +119,7 @@ checked like the bounds that exist today: inside the function, a use of
 is checked against it, and a failure names the field:
 
 ```
-error: Session does not satisfy fields[Format], which describe asks of T
-  --> app/session.dx:4:5
-   |
- 4 |     conn: net.Conn
-   |     ^^^^ this field's type, net.Conn, is not Format
+app/main.dx:12:19: Session does not satisfy fields[Format], which T asks of it: its field conn is net.Conn, and it has no method format
 ```
 
 That is rule 2: the error is at the use only because the use is where
@@ -136,10 +135,10 @@ are declared in their type's package. A bound can be a union, and a
 
 ```
 pub interface Encode {
-    fn encode(out: mut strings.Builder)
+    fn encode(out: mut strbuf)
 }
 
-pub fn encode[T: fields[int | f64 | bool | string | Encode]](v: T, out: mut strings.Builder) {
+pub fn encode[T: fields[int | f64 | bool | string | Encode]](v: T, out: mut strbuf) {
     out.push("{")
     for f in fields[T] {
         if f.index > 0 { out.push(",") }
@@ -200,7 +199,7 @@ pub fn decode[T: fields[int | string | Decode]](obj: json.Value) -> Result[T, Er
         for f in fields[T] {
             let raw = obj.get(f.tag("json") or f.name) or return Err(missing(f.name))
             f: match type f.type {
-                int    => raw.as_number()?.to_int()?
+                int    => int_of(raw) or return Err(wrong(f.name, "an integer"))
                 string => raw.as_string() or return Err(wrong(f.name, "a string"))
                 Decode => f.type.decode(raw)?
             }
@@ -272,17 +271,26 @@ shows only the arm it took:
 
 ```
 $ deox expand app describe[Point]
-fn describe_Point(v: Point) -> string {
+pub fn describe_Point(v: Point) -> string {
     let mut parts = List[string]()
     // field x
-    parts.push(f"x: {v.x}")
+    {
+        parts.push(f"x: {v.x}")
+    }
     // field y
-    parts.push(f"y: {v.y}")
+    {
+        parts.push(f"y: {v.y}")
+    }
     // field label
-    parts.push(f"label: {v.label}")
+    {
+        parts.push(f"label: {v.label}")
+    }
     return f"Point{{{strings.join(parts, ", ")}}}"
 }
 ```
+
+As built, each round is a block of its own, or a loop of one round
+when the body breaks or continues.
 
 The mapping from expanded lines back to source lines is the one the
 doc examples already use (`internal/checker/examples.go`): every
@@ -424,6 +432,15 @@ Each step stands alone, with its own test:
 5. **Constant evaluation of pure calls,** as an optimization first,
    then where constants are required. Test: the same values on every
    target; the step budget; an impure call named in the error.
+
+   *Begun,* as docs/consteval.md, whose step 1 is the optimization for
+   a package-level `let`: an initialiser that calls functions with a
+   body is evaluated at build time and emitted as static data, the same
+   for every target, or left to start-up when it cannot be. Not yet:
+   calls on constants inside a function body, such as a round's
+   `quote(f.tag("json") or f.name)`; floats and strings; and any place
+   that requires a constant, which waits for that sketch's `const`
+   (its step 2).
 6. **`variants[T]`.**
 
    *Done.* `variants[B]` is a `FieldsBound` marked `Enum`: an enum each

@@ -3251,6 +3251,10 @@
             "named": true
           },
           {
+            "type": "unit_factor",
+            "named": true
+          },
+          {
             "type": "unit_name",
             "named": true
           },
@@ -3288,6 +3292,10 @@
         "types": [
           {
             "type": "unit_binary_expression",
+            "named": true
+          },
+          {
+            "type": "unit_factor",
             "named": true
           },
           {
@@ -3333,6 +3341,10 @@
             "named": true
           },
           {
+            "type": "unit_factor",
+            "named": true
+          },
+          {
             "type": "unit_name",
             "named": true
           },
@@ -3366,6 +3378,25 @@
     "type": "unit_expression",
     "named": true,
     "fields": {}
+  },
+  {
+    "type": "unit_factor",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": false,
+      "required": true,
+      "types": [
+        {
+          "type": "float_literal",
+          "named": true
+        },
+        {
+          "type": "integer_literal",
+          "named": true
+        }
+      ]
+    }
   },
   {
     "type": "unit_name",
@@ -3406,6 +3437,10 @@
           "named": true
         },
         {
+          "type": "unit_factor",
+          "named": true
+        },
+        {
           "type": "unit_name",
           "named": true
         },
@@ -3434,6 +3469,10 @@
         "types": [
           {
             "type": "unit_binary_expression",
+            "named": true
+          },
+          {
+            "type": "unit_factor",
             "named": true
           },
           {
@@ -3486,6 +3525,10 @@
         "types": [
           {
             "type": "unit_binary_expression",
+            "named": true
+          },
+          {
+            "type": "unit_factor",
             "named": true
           },
           {
