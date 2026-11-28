@@ -1,8 +1,8 @@
 # Units of measure: a design sketch
 
 Status: a sketch, being built step by step. Steps 1 and 2 of "How it
-would be built" are done, the rest is not decided; the *Done* paragraphs say
-what was built and how it is tested. It is
+would be built" are done, steps 3 to 6 are not built and not decided;
+the *Done* paragraphs say what was built and how it is tested. It is
 written to find out whether dimensions can be checked at compile time
 on deoxlang's numbers, metres apart from seconds and euros apart from
 dollars, at no cost at run time and at a bounded cost to the checker.
@@ -157,8 +157,10 @@ decides what it becomes:
 A unit's name, in an expression, is the untyped constant one of that
 unit, so a value can be written as a product: `9.81 * m / s**2` is an
 untyped float constant with a unit, and takes `f32` or `f64` from its
-context. `x * m`, for an `x: f64`, attaches the unit to a value; the
-multiplication by one is not compiled.
+context. Until docs/operators.md's `**` is built, a power in an
+expression is written out, `9.81 * m / s / s`; in a type, `s**2` is
+read already. `x * m`, for an `x: f64`, attaches the unit to a value;
+the multiplication by one is not compiled.
 
 That `d + 1.0` means one metre is the price of §4.2's rule; F#
 refuses it and makes every literal carry its unit. Here the unit is on
@@ -312,15 +314,19 @@ package (SYNTAX.md §12) has none; a binding that wants them wraps it.
 Each refusal says which units differ and how, and the edit:
 
 ```
-orbit.dx:14:17: cannot add f64[m] and f64[s]: the units differ by m/s; a sum needs one unit on both sides
-orbit.dx:20:12: cannot add f64[m] and f64[km]: km is 1000 m; rescale one side, f64[m].rescale(x)
+orbit.dx:14:17: cannot add f64[m] and f64[s]: the units differ by m/s; + needs one unit on both sides
+orbit.dx:20:12: cannot add f64[m] and f64[km]: 1 km is 1000 m; rescale one side, f64[m].rescale(x)
 orbit.dx:31:12: kinetic returns f64[J] and this is f64[kg*m/s]: the units differ by m/s; multiply by a velocity, or change the result type
-orbit.dx:40:21: math.sqrt of f64[m**3] has no unit: the exponent of m is odd; take the root of a quantity whose exponents are even, or strip the unit with f64(x)
+orbit.dx:40:21: math.sqrt of f64[m**3] has no unit: the exponent of m is odd; take the root of a quantity whose exponents are even, or strip the unit with x as f64
 orbit.dx:52:15: cannot infer U in zero: no argument has it and nothing here wants a unit; write it, zero[m]()
 ```
 
 The difference of the two vectors, "differ by m/s", is what finds
 the bug: it is what a missing multiplication by a time looks like.
+Steps 1 and 2 give it for the operators, `as` and `rescale`; a
+`return` or a `let` of another dimension is still the general `cannot
+use a value of type f64[kg*m/s] as f64[kg*m**2/s**2] in return`,
+without it.
 
 ## What it costs the checker
 
@@ -384,7 +390,7 @@ Each step stands alone, with its own test:
    1, and `x * m` is recorded in `Info.Erased` so that the backends
    compile `x` alone; `x as T` attaches or strips a unit and refuses one
    unit for another; a number with a unit does not satisfy the
-   `numeric` marker; a shift count may carry none. A scaled unit is
+   `numeric` marker; a shift count may carry none. A scaled unit was
    refused at the parser until step 2. The tree-sitter grammar reads
    `unit` declarations and `f64[m/s]`. Tested by `TestUnits` in
    internal/cgen, which generates the C and the IR of a program with
@@ -421,8 +427,8 @@ Each step stands alone, with its own test:
    `TestPrograms` and `TestLLVMBackend` (km to m, km/h to m/s, deg to
    rad, mm to m on an `f32`, EUR to eur_cent on an `i64`, and the
    overflow trap with the argument `overflow`), and by err/rescale.dx
-   for the refusals. The tree-sitter grammar does not read a factor
-   yet.
+   for the refusals. The tree-sitter grammar reads a factor since
+   #113.
 3. **Unit parameters and `math.sqrt`.** `[U: unit]`, inference by
    matching, one instance per function whatever its units; `sqrt` in
    std/math/math.dx generic in `U`. Test: `mean` over metres and
