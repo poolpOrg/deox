@@ -1,0 +1,332 @@
+# A JavaScript FFI for the browser: a design sketch
+
+Status: a sketch, not a decision. Nothing of "How it would be built"
+is done. It is written to find out how a deoxlang program built for
+WebAssembly can call the page's JavaScript and be called by it, what
+each crossing of the boundary costs, how a JavaScript `Promise` meets
+the runtime's tasks, and how the boundary shows in capabilities
+(docs/capabilities.md).
+
+## Why
+
+`deox web` (cmd/deox/webcmd.go) builds a program for `wasi/wasm32` and
+writes it beside a host, runtime/deox_host.js, that gives the module
+WASI over what a page has: memory files, the clocks, randomness, the
+standard streams. One thing of the page's own is there: `std/web`'s
+fetch, an import (`deox_web.fetch`) the runtime declares with clang's
+`import_module` and `import_name` and the host fills. That is the whole
+of what a program reaches of the browser. It cannot touch the
+document, listen to a click, draw on a canvas, read `localStorage`, or
+call a library the page already loaded; and nothing in the page can
+call into it once `_start` has begun.
+
+And the one crossing there is shows what the general one must not do.
+A fetch suspends the **whole module** (JavaScript Promise Integration,
+`WebAssembly.Suspending`): the program's other tasks wait with it,
+though the runtime has a scheduler of its own (runtime/deox_tasks.c,
+tasks switched by binaryen's Asyncify) that could run them.
+
+The ways other languages offer this:
+
+- **Go** (`syscall/js`): one dynamic type, `js.Value`, with `Get`,
+  `Set`, `Call`, `New`, and `js.FuncOf` for callbacks. Nothing is
+  typed; every number is a float64; a callback that blocks deadlocks
+  the program, and a promise is waited for by hand with a channel.
+- **Rust** (`wasm-bindgen`): typed imports, `#[wasm_bindgen] extern
+  "C" { fn alert(s: &str); }`, a code generator that writes the JS
+  glue, `JsValue` handles, `wasm-bindgen-futures` to turn a `Promise`
+  into a `Future`. Precise and fast, and a second tool in the build.
+- **Emscripten**: `EM_JS` and `EM_ASM` put JS text in the C source;
+  `embind` for classes; Asyncify or JSPI to wait.
+- **Zig, C with clang**: `extern` with an import module and name, and
+  the page writes all the glue by hand, numbers only.
+- **AssemblyScript, Kotlin/Wasm**: typed imports and the GC proposal's
+  references; strings converted at the boundary.
+
+deoxlang is placed between Rust's typed imports and Go's dynamic value,
+without a generator. The checker already holds foreign declarations
+(`extern "c" fn`, SPEC §9) to a set of representable types; the
+runtime already has tasks that park and a scheduler that knows what
+each waits for; and the effects checker (docs/effects.md) already
+proves `@noblock`, which is exactly what a call from JavaScript must
+keep.
+
+## The idea
+
+A JavaScript function is declared as a C one is, with the ABI `"js"`:
+
+```
+// app_wasi.dx
+extern "js" fn set_title(s: string)
+extern "js" fn now_ms() -> f64
+```
+
+and implemented in a JavaScript module **beside the file that declares
+it**, with the same name and `.js` for `.dx`:
+
+```
+// app_wasi.js
+export function set_title(s) { document.title = s; }
+export function now_ms() { return performance.now(); }
+```
+
+- The declaration is a WebAssembly import whose module is the JS
+  file's path relative to the program's root (`app/app_wasi.js`, or
+  `std/dom/dom_wasi.js`) and whose name is the function's.
+  `deox web` copies each such file into the output, under `js/`, at
+  that path; the host imports every module the wasm module names and
+  fills the imports from its exports. An export missing, or a file
+  missing, stops the module before it starts, naming the function and
+  the file, where today a missing import is filled with `ENOSYS`.
+- `run(wasm, { js: { "app/app_wasi.js": {...} } })` gives the host the
+  implementations directly, for a page that bundles its own.
+- A call is foreign, so it is in `unsafe` as a C call is: the JS
+  module has the whole of the module's memory. A package wraps its
+  JS in safe functions, as std wraps C.
+- An `extern "js"` is a declaration for `wasi/wasm32` alone: it goes in
+  a file with the `_wasi` suffix or under `@build(os == "wasi")`. Under
+  a WASI runtime that is not a page (wasmtime) a program that declares
+  one does not start, as a program that fetches does not today.
+
+### What crosses, and what it costs
+
+A WebAssembly import takes numbers. Everything else is lowered to
+numbers by the generated code on the deox side and raised again by a
+small wrapper the host builds from the signature, which the compiler
+writes into a custom section of the module (`deox.js`), one entry per
+import and export. No glue is generated as JavaScript source and no
+second tool runs.
+
+| deoxlang | JavaScript | Cost |
+| --- | --- | --- |
+| `bool` | `boolean` | none |
+| `i8`…`i32`, `u8`…`u32`, `f32`, `f64` | `number` | none |
+| `i64`, `u64`, `int`, `uint` | `bigint` | none: the JS API maps wasm's i64 to BigInt |
+| `string` | `string` | a copy and a UTF-8 decode, O(n), each way |
+| `[]u8` | `Uint8Array` | none: a view of the slice in the module's memory |
+| `mut []u8` | `Uint8Array` | none; what JS writes into it is in the slice |
+| `js.Value` | any value | a slot in the host's table, held until dropped |
+| `js.Promise[T]` | a `Promise` | a slot, and the result's conversion when it settles |
+| `Result[T, js.Error]` | `T`, or a throw | a `try` around the call |
+
+- A number that JS gives where a `bigint` is declared, or the other
+  way, is a `TypeError` thrown by the host's wrapper, which is a panic
+  unless the result is a `Result`. `f64` is the type of a JS number.
+- A slice's view is valid for the call only: it is detached if the
+  memory grows, which can happen when JS calls back into the module, so
+  a view must not be kept. That is what a `[]u8` parameter says anyway
+  (a borrow for the call, SPEC §2.9).
+- A `string` result is encoded by the host into memory the runtime
+  allocates (an export, `dx_js_alloc`) and handed over as an owned
+  string: one copy, no second one.
+- A `js.Value` is an owned handle (`std/js`), an index into a table of
+  the host's; its drop releases the slot, `v.copy()` takes a second
+  one. It is not shareable: it belongs to the one thread there is, and
+  that is all there is.
+- An `extern "js"` whose result is not a `Result` turns a throw into a
+  panic with the exception's message. With `Result[T, js.Error]` the
+  throw is the error, its `message()` the exception's `String(e)`.
+
+What else a signature names is an error that lists the table above.
+
+### Promises park the task, not the module
+
+`js.Promise[T]` is the result of an import whose JS returns a promise.
+`p.wait()` takes it by `own` and returns `Result[T, js.Error]`; it
+**parks the calling task**, and the scheduler runs the others:
+
+```
+extern "js" fn fetch_text(url: string) -> js.Promise[string]
+
+fn load(urls: []string) -> Result[List[string], Error] {
+    with s = task.scope() {
+        let hs = urls.map(fn(u) { return s.start(fn() { return unsafe { fetch_text(u) }.wait() }) })
+        s.wait()?
+        return Ok(hs.map(fn(h) { return h.take() }))
+    }
+}
+```
+
+The host keeps the promise in its table and attaches a `then` that
+records the settlement in a queue. The waiting task is parked on the
+slot (`DX_WAIT_JS`). When the scheduler finds nothing ready, it no
+longer panics with a deadlock while a task waits on JavaScript: it
+calls one suspending import, `dx_js.idle(deadline)`, which returns when
+a promise settles or the next sleeper's time comes, and readies the
+tasks whose promises settled. So the module as a whole waits only when
+every task waits, and the page runs meanwhile. `time.sleep` goes
+through the same idle instead of `poll_oneoff`, and `std/web`'s fetch
+becomes a promise its task waits for.
+
+Idling needs JSPI, as sleeping and fetching do today. Without it a
+`wait` is an error that says so, as fetch is; WebAssembly without JSPI
+is #83, which would lift this along with the rest.
+
+### Calls from JavaScript
+
+`@export("name")` (SPEC §9) on a top-level function whose signature
+uses the types above makes a WebAssembly export, wrapped by the host
+on the instance it returns:
+
+```
+@export("greet") fn greet(name: string) -> string {
+    return f"hello, {name}"
+}
+```
+
+```
+const app = await start(wasm, opts);   // _start has run main
+app.exports.greet("ada");              // "hello, ada"
+```
+
+- An exported function runs on the caller's stack, in a borrowed task
+  context, as a C callback does (SPEC §9), so it **cannot park**: JS
+  has a frame below it that no unwind can save. The checker holds it to
+  `@noblock`, as if written, and says so: an export that may park is an
+  error whose fix is to return a promise instead.
+- `js.promise(f)` starts `f`, a `fn() -> Result[T, E]`, as a task and
+  returns a `js.Promise[T]` that settles with its result: the async
+  export.
+
+  ```
+  @export("load") fn load_export(url: string) -> js.Promise[string] {
+      return js.promise(fn() { return unsafe { fetch_text(url) }.wait() })
+  }
+  ```
+- `js.func(f)` makes a JS function of a deox closure, for an API that
+  takes a callback (`requestAnimationFrame`, `addEventListener`). It is
+  `@noblock`, as an export is, and lives until its `js.Func` is
+  dropped.
+- **Events as channels.** `js.events(target, "click", cap)` returns a
+  receiver that the host feeds, `cap` deep, dropping the oldest when
+  full. A task that loops on it may park and fetch and sleep:
+
+  ```
+  for ev in dom.by_id("go").events("click", 16) {
+      let r = fetch_json(url).wait()?
+      ...
+  }
+  ```
+  A task receiving from one counts as waiting on JavaScript, so the
+  scheduler idles rather than finding a deadlock.
+
+### The life of a page program
+
+The main task's end is the program's, as everywhere (SPEC §11.15).
+A program that serves the page's events keeps its main task alive by
+waiting on them, as the loop above does, or on a scope of tasks that
+do. When main returns, `_start` returns, the host releases every slot
+and every `js.Func`, and a later call to an export throws "the program
+has ended".
+
+`start(wasm, opts)` beside `run` returns as soon as `_start` is
+suspended or done, with the instance's exports; `run` stays what it
+is, the whole run.
+
+### `std/js` and `std/dom`
+
+`std/js` holds the types above and the dynamic value, over a handful
+of imports of its own (`std/js/js_wasi.js`):
+
+- `js.global() -> js.Value`, `v.get(name)`, `v.set(name, x)`,
+  `v.call(name, args)`, `v.new(args)`, `v.index(i)`,
+  `js.Value.from(x)` for a number, string, bool or byte slice, and
+  `v.as_f64()`, `v.as_string()`, `v.as_bool()`, `v.bytes()`, each an
+  `Option` when the kind differs; `v.kind()` is JS's `typeof`, with
+  `null` and arrays told apart.
+- `js.Error`, `js.Promise[T]`, `js.Func`, `js.promise`, `js.func`,
+  `js.events`.
+
+`std/dom` is a small typed layer for the essentials, so that a page
+program needs no JS of its own: `dom.by_id`, `dom.query`,
+`Element.text`/`set_text`, `set_attr`, `append`, `remove`, `create`,
+`events`, `dom.location()`, `dom.storage()` (`localStorage`), and
+`dom.frame()`, a promise of the next animation frame.
+
+### Capabilities
+
+An `extern "js"` outside the standard library is charged `ffi`, as an
+`extern "c"` is (`caps.go`), and its call `unsafe`. `std/js`'s roots
+are `ffi` too: `js.global()` reaches everything the page can, the
+network and storage included. `deox audit` lists each JS import with
+its file, as it lists foreign calls. Whether `std/dom` can be charged
+something narrower is an open question below.
+
+## Alternatives not taken
+
+- **JS text in the deox source**, as Emscripten's `EM_JS`: the
+  language would hold a second language in strings, unchecked,
+  unformatted, and the grammar would grow. A file beside the
+  declaration is checked by the page's own tools.
+- **Generating JS glue**, as wasm-bindgen does: the glue is written
+  once, generically, in deox_host.js, driven by the signatures in a
+  custom section. A build stays one tool.
+- **`externref`**: the reference-types proposal would let a handle be
+  a real reference, but clang's `__externref_t` cannot be stored in
+  memory, so it cannot be a field of a struct or an element of a list.
+  A table index can. The host may still use a `WebAssembly.Table` for
+  the slots.
+- **Every import may return a promise, decided when it runs**: every
+  JS call would then be a possible park, and nothing could be
+  `@noblock`. The promise is in the declared type.
+- **Callbacks that park**: they would need a stack switch through a JS
+  frame, which neither Asyncify nor JSPI gives. A callback that must
+  wait starts a task, through `js.promise` or a channel.
+
+## How it would be built
+
+Each step is one pull request, with its tests:
+
+1. **`extern "js"` with numbers.** The ABI `"js"` in the checker: the
+   signature's types limited to `bool`, the fixed-width integers,
+   `int`, `uint` and the floats; the declaration only in a file built
+   for `wasi`; the call in `unsafe`; charged `ffi`. The C backend
+   emits it as an import with `import_module` set to the paired file's
+   path. `deox web` copies the paired `.js` files under `js/`, and the
+   host imports them and refuses to start when a file or an export is
+   missing. Tests: each error in internal/checker/testdata/err;
+   `TestWeb` runs a program that adds through JS, takes a `bigint`
+   back and reads a `bool`, and one whose JS lacks an export; a caps
+   test that an `extern "js"` is charged `ffi`.
+2. **Strings, byte slices and throws.** The `deox.js` custom section
+   with each import's signature; the host's wrappers; `dx_js_alloc`;
+   `Result[T, js.Error]`. Tests: round trips of strings with every
+   UTF-8 length, an empty one, a `mut []u8` filled by
+   `crypto.getRandomValues`, a throw as an error and as a panic.
+3. **`js.Value` and `std/js`.** The slot table, drop and copy; the
+   dynamic API. Tests: std/js's own under node, a slot count that
+   returns to zero after a loop of a million values.
+4. **Promises and the idle.** `js.Promise[T]`, `wait`, `DX_WAIT_JS`,
+   `dx_js.idle`; sleeping through it; `std/web` over it, so that a
+   fetch parks its task alone. Tests: two tasks, one waiting on a
+   promise the JS settles later while the other prints; a rejection as
+   an error; a fetch beside a task that keeps counting.
+5. **Exports.** `@export` with JS types, held to `@noblock`, the
+   `start` entry of the host; `js.promise`, `js.func`, `js.events`.
+   Tests: the error for an export that parks; JS calling an export
+   while a task waits; an async export awaited from JS; events fed
+   faster than read.
+6. **`std/dom`, an example page and a browser in CI.** `std/dom`, an
+   example under `examples/web/` (a counter that fetches), and a test
+   that serves it and drives a headless Chromium
+   (`--headless --dump-dom --virtual-time-budget`), with a CI job that
+   installs it; `deox audit` lists JS imports. Tests: the page's final
+   DOM against the expected one; audit's golden output.
+
+## Open questions
+
+- **A target of its own.** A page and wasmtime both build
+  `wasi/wasm32` today, and a program that imports JS does not start in
+  wasmtime. `os == "web"` (Go has `js` beside `wasip1`) would let a
+  package hold a page's file and a WASI one apart, at the price of a
+  target to test. The steps above work without it.
+- **A narrower capability for the page.** `std/dom` edits a document,
+  which is not a file or a socket; but setting an `img`'s `src` sends
+  a request. Charging all of it `ffi`, as above, is safe and coarse;
+  a `web` capability would need its own roots.
+- **Which browser in CI.** Chromium headless is in the runners'
+  images; Firefox, which has JSPI since 2025, would test a second
+  engine at the cost of a second job.
+- **Typed records across.** A `@c` struct could cross as a JS object
+  with its fields, read from memory by the wrapper; worth it when a
+  user needs it, not before.
