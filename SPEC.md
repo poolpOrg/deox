@@ -2587,7 +2587,7 @@ manifest.
 
 The library is laid out as Go's is: `crypto/` (every hash, cipher, key
 and protocol, those Go keeps in golang.org/x/crypto included),
-`encoding/` (`base64`, `hex`, `binary`, `csv`, `json`, `pem`), `compress/`,
+`encoding/` (`base64`, `hex`, `binary`, `csv`, `json`, `pem`, `protobuf`), `compress/`,
 `archive/tar` and `archive/zip`, `hash/`, `math/` (`bigint`, `decimal`,
 `random`), `tensor`, `time/business`, `literal` (the shapes a type takes a literal in, §4.2),
 `net/` (`http`, `https`, `http2`, `quic`, `url`, `websocket`, `wss`),
@@ -2826,7 +2826,24 @@ io.Reader and written to an io.Writer, strict by default with every
 error naming its line and column, the bytes of a quoted field kept as
 they are so that every record written reads back as itself, and
 records as structs through `fields[T]`, a column by its csv tag or its
-field's name); `flate` (DEFLATE in the language itself: inflate with an output
+field's name); `protobuf` (protocol buffers: a wire Writer and Reader a
+field at a time, and a struct as a message through `fields[T]`, each
+field numbered by its proto tag, `@tag("proto", "3,zigzag")`, with
+`zigzag`, `fixed` and `unpacked` saying what the type does not; a
+nested message, a proto enum (a named `i32`) and the element of an
+`Option`, a `List` or a `Map` are types that say so through the
+`Message` and `Enum` interfaces. Encoding writes fields in number
+order whatever the declaration's, leaves out proto3's zero values but
+writes an `Option` that is `Some`, packs lists of numbers and writes a
+map's entries by key, so one value has one encoding, the one protoc
+writes; decoding keeps the last of a scalar seen twice, merges a
+message seen twice, takes a list packed and unpacked, skips unknown
+fields and those of the wrong wire type, checks every length before
+taking it, refuses a string that is not UTF-8 and nesting past
+max_depth, and `decode_limited` a message past a size. A tag that is
+wrong (no number, one out of range or taken twice, a mode the type
+cannot have) panics, naming the field, the first time its struct is
+encoded or decoded; docs/grpc.md is the design); `flate` (DEFLATE in the language itself: inflate with an output
 limit, 1 GiB by default, and every malformed stream an error value;
 deflate at levels 0 to 9 with hash chains over a 32 KiB window and a
 Huffman code per block; an Inflater and a Deflater fed in pieces, the

@@ -1,0 +1,1251 @@
+// Protocol buffers: the wire format, and a struct written as a message
+// and read back from one, field by field, by code the compiler unrolls
+// for each struct (docs/reflection.md), as json's typed codec is.
+// docs/grpc.md is the design.
+//
+//   struct HelloRequest {
+//       @tag("proto", "1")
+//       name: string
+//       @tag("proto", "2")
+//       lang: Option[string]
+//       @tag("proto", "3,zigzag")
+//       offset: i64
+//       @tag("proto", "4")
+//       tags: List[string]
+//   }
+//
+//   let wire = protobuf.encode(req)
+//   let back = protobuf.decode[HelloRequest](wire)?
+//
+// decode builds the struct from this package, so a struct it decodes
+// has pub fields, as json's does.
+//
+// Every field carries @tag("proto", "N"), N its field number, 1 to
+// 2^29 - 1: the numbers are the wire's names, so a field without one
+// panics rather than be numbered by where it is declared. After the
+// number, a comma and what the wire needs that the type does not say:
+// "zigzag" for sint32 and sint64, "fixed" for fixed32, fixed64,
+// sfixed32 and sfixed64, "unpacked" for a repeated number written one
+// element a field. A tag that is wrong (no number, one out of range,
+// zigzag on a u32, two fields with one number) panics, naming the
+// field, the first time the struct is encoded or decoded.
+//
+// The types, as proto3 names them: int32, int64, uint32, uint64 are
+// i32, i64, u32, u64; float and double are f32 and f64; bool, string
+// and bytes are themselves. optional T is Option[T], repeated T is
+// List[T], packed for numbers, and map<K, V> is Map[K, V]. A message
+// is a struct that says so with a line each,
+//
+//   fn (p: Point) encode_proto(w: mut protobuf.Writer) { protobuf.encode_to(p, &w) }
+//   fn Point.decode_proto(data: string, depth: int) -> Result[Point, protobuf.Error] { return protobuf.decode_at(data, depth) }
+//
+// and is a field as itself, an Option or a List. An enum is a named
+// i32 with a constant per value, type Color = i32, which says so in
+// the same way (Enum): proto3's enums are open, and a number this side
+// has no name for comes back unchanged. A map is keyed by a string,
+// with any of the values above, or by an i32, i64, u32 or u64, with a
+// string or a message; any other map is, on the wire, a List of a
+// message whose field 1 is the key and field 2 the value.
+//
+// Encoding writes the fields in number order, leaves out a scalar
+// that is zero, an empty string or list and a message whose encoding
+// is empty, as proto3 does, writes an Option that is Some even when
+// what it holds is zero, and writes a map's entries in key order, so
+// that one value has one encoding.
+//
+// Decoding follows proto3: a field that is absent is zero, empty or
+// None; a scalar seen twice keeps the last; a message seen twice is
+// the two merged; a list takes its elements packed and unpacked alike;
+// a field of the wrong wire type, and a field the struct has no number
+// for, is skipped. Every length is checked against what is left before
+// anything is taken, a varint has at most ten bytes, and messages
+// nest at most max_depth deep. A string field must be UTF-8.
+
+import "strings"
+
+/// A struct that is written as a message inside another: fn (p: Point)
+/// encode_proto(w: mut protobuf.Writer) { protobuf.encode_to(p, &w) }.
+pub interface Message {
+    /// Writes the value's fields into w.
+    fn encode_proto(w: mut Writer)
+    /// The value data encodes, data being a message nested depth deep;
+    /// decode_at(data, depth) for a struct.
+    fn Self.decode_proto(data: string, depth: int) -> Result[Self, Error]
+}
+
+/// A proto enum, a named i32: fn (c: Color) proto_number() -> i32 {
+/// return c as i32 } and fn Color.from_proto(n: i32) -> Color { return
+/// n as Color }.
+pub interface Enum {
+    /// The number the value is on the wire.
+    fn proto_number() -> i32
+    /// The value whose number is n, a number without a name included.
+    fn Self.from_proto(n: i32) -> Self
+}
+
+/// How deep messages nest inside the one decode is given, at most.
+pub let max_depth: int = 100
+
+/// The message for v: its fields in number order, each as its tag says.
+pub fn encode[T: fields[i32 | i64 | u32 | u64 | f32 | f64 | bool | string | bytes | Message | Enum | Option[i32] | Option[i64] | Option[u32] | Option[u64] | Option[f32] | Option[f64] | Option[bool] | Option[string] | Option[bytes] | Option[E: Message] | Option[E: Enum] | List[i32] | List[i64] | List[u32] | List[u64] | List[f32] | List[f64] | List[bool] | List[string] | List[bytes] | List[E: Message] | List[E: Enum] | Map[string, i32] | Map[string, i64] | Map[string, u32] | Map[string, u64] | Map[string, f32] | Map[string, f64] | Map[string, bool] | Map[string, string] | Map[string, bytes] | Map[string, E: Message] | Map[string, E: Enum] | Map[i32, string] | Map[i32, E: Message] | Map[i64, string] | Map[i64, E: Message] | Map[u32, string] | Map[u32, E: Message] | Map[u64, string] | Map[u64, E: Message]]](v: T) -> string {
+    let mut w = writer()
+    encode_to(v, &w)
+    return w.into_string()
+}
+
+/// encode, written into w after what it holds.
+pub fn encode_to[T: fields[i32 | i64 | u32 | u64 | f32 | f64 | bool | string | bytes | Message | Enum | Option[i32] | Option[i64] | Option[u32] | Option[u64] | Option[f32] | Option[f64] | Option[bool] | Option[string] | Option[bytes] | Option[E: Message] | Option[E: Enum] | List[i32] | List[i64] | List[u32] | List[u64] | List[f32] | List[f64] | List[bool] | List[string] | List[bytes] | List[E: Message] | List[E: Enum] | Map[string, i32] | Map[string, i64] | Map[string, u32] | Map[string, u64] | Map[string, f32] | Map[string, f64] | Map[string, bool] | Map[string, string] | Map[string, bytes] | Map[string, E: Message] | Map[string, E: Enum] | Map[i32, string] | Map[i32, E: Message] | Map[i64, string] | Map[i64, E: Message] | Map[u32, string] | Map[u32, E: Message] | Map[u64, string] | Map[u64, E: Message]]](v: T, w: mut Writer) {
+    // A struct declared in number order, as the generator writes one,
+    // is written as it is walked; otherwise each field's span is
+    // noted and the spans are put in order at the end.
+    let ordered = layout[T]()
+    let start = w.len()
+    let mut spans = List[Span]()
+    for f in fields[T] {
+        let s = spec(f.tag("proto"), f.name)
+        let from = w.len()
+        match type f.type {
+            i32                     => put_i32(&w, s, f.get(v), false)
+            i64                     => put_i64(&w, s, f.get(v), false)
+            u32                     => put_u32(&w, s, f.get(v), false)
+            u64                     => put_u64(&w, s, f.get(v), false)
+            f32                     => put_f32(&w, s, f.get(v), false)
+            f64                     => put_f64(&w, s, f.get(v), false)
+            bool                    => put_bool(&w, s, f.get(v), false)
+            string                  => put_string(&w, s, f.get(v), false)
+            bytes                   => put_string(&w, s, strings.from_bytes(f.get(v)), false)
+            Message                 => {
+                let mut inner = writer()
+                f.get(v).encode_proto(&inner)
+                if inner.len() > 0 { put_len(&w, s, inner) }
+            }
+            Enum                    => put_enum(&w, s, f.get(v).proto_number(), false)
+            Option[i32]             => match f.get(v) {
+                Some(x) => put_i32(&w, s, x, true)
+                None    => { }
+            }
+            Option[i64]             => match f.get(v) {
+                Some(x) => put_i64(&w, s, x, true)
+                None    => { }
+            }
+            Option[u32]             => match f.get(v) {
+                Some(x) => put_u32(&w, s, x, true)
+                None    => { }
+            }
+            Option[u64]             => match f.get(v) {
+                Some(x) => put_u64(&w, s, x, true)
+                None    => { }
+            }
+            Option[f32]             => match f.get(v) {
+                Some(x) => put_f32(&w, s, x, true)
+                None    => { }
+            }
+            Option[f64]             => match f.get(v) {
+                Some(x) => put_f64(&w, s, x, true)
+                None    => { }
+            }
+            Option[bool]            => match f.get(v) {
+                Some(x) => put_bool(&w, s, x, true)
+                None    => { }
+            }
+            Option[string]          => match f.get(v) {
+                Some(x) => put_string(&w, s, x, true)
+                None    => { }
+            }
+            Option[bytes]           => match f.get(v) {
+                Some(x) => put_string(&w, s, strings.from_bytes(x), true)
+                None    => { }
+            }
+            Option[E: Message]      => match f.get(v) {
+                Some(x) => {
+                    let mut inner = writer()
+                    x.encode_proto(&inner)
+                    put_len(&w, s, inner)
+                }
+                None    => { }
+            }
+            Option[E: Enum]         => match f.get(v) {
+                Some(x) => put_enum(&w, s, x.proto_number(), true)
+                None    => { }
+            }
+            List[i32]               => {
+                if s.unpacked {
+                    for x in f.get(v) { put_i32(&w, s, x, true) }
+                } else {
+                    let mut p = writer()
+                    for x in f.get(v) { v_i32(&p, s, x) }
+                    packed(&w, s, p)
+                }
+            }
+            List[i64]               => {
+                if s.unpacked {
+                    for x in f.get(v) { put_i64(&w, s, x, true) }
+                } else {
+                    let mut p = writer()
+                    for x in f.get(v) { v_i64(&p, s, x) }
+                    packed(&w, s, p)
+                }
+            }
+            List[u32]               => {
+                if s.unpacked {
+                    for x in f.get(v) { put_u32(&w, s, x, true) }
+                } else {
+                    let mut p = writer()
+                    for x in f.get(v) { v_u32(&p, s, x) }
+                    packed(&w, s, p)
+                }
+            }
+            List[u64]               => {
+                if s.unpacked {
+                    for x in f.get(v) { put_u64(&w, s, x, true) }
+                } else {
+                    let mut p = writer()
+                    for x in f.get(v) { v_u64(&p, s, x) }
+                    packed(&w, s, p)
+                }
+            }
+            List[f32]               => {
+                if s.unpacked {
+                    for x in f.get(v) { put_f32(&w, s, x, true) }
+                } else {
+                    let mut p = writer()
+                    for x in f.get(v) { v_f32(&p, s, x) }
+                    packed(&w, s, p)
+                }
+            }
+            List[f64]               => {
+                if s.unpacked {
+                    for x in f.get(v) { put_f64(&w, s, x, true) }
+                } else {
+                    let mut p = writer()
+                    for x in f.get(v) { v_f64(&p, s, x) }
+                    packed(&w, s, p)
+                }
+            }
+            List[bool]              => {
+                if s.unpacked {
+                    for x in f.get(v) { put_bool(&w, s, x, true) }
+                } else {
+                    let mut p = writer()
+                    for x in f.get(v) { v_bool(&p, s, x) }
+                    packed(&w, s, p)
+                }
+            }
+            List[string]            => {
+                for x in f.get(v) { put_string(&w, s, x, true) }
+            }
+            List[bytes]             => {
+                for x in f.get(v) { put_string(&w, s, strings.from_bytes(x), true) }
+            }
+            List[E: Message]        => {
+                for x in f.get(v) {
+                    let mut inner = writer()
+                    x.encode_proto(&inner)
+                    put_len(&w, s, inner)
+                }
+            }
+            List[E: Enum]           => {
+                if s.unpacked {
+                    for x in f.get(v) { put_enum(&w, s, x.proto_number(), true) }
+                } else {
+                    let mut p = writer()
+                    for x in f.get(v) { v_enum(&p, s, x.proto_number()) }
+                    packed(&w, s, p)
+                }
+            }
+            Map[string, i32]        => {
+                for k in sorted(f.get(v).keys()) {
+                    let mut e = writer()
+                    put_string(&e, key(s), k, true)
+                    put_i32(&e, value(s), f.get(v).get(k) or 0, true)
+                    put_len(&w, s, e)
+                }
+            }
+            Map[string, i64]        => {
+                for k in sorted(f.get(v).keys()) {
+                    let mut e = writer()
+                    put_string(&e, key(s), k, true)
+                    put_i64(&e, value(s), f.get(v).get(k) or 0, true)
+                    put_len(&w, s, e)
+                }
+            }
+            Map[string, u32]        => {
+                for k in sorted(f.get(v).keys()) {
+                    let mut e = writer()
+                    put_string(&e, key(s), k, true)
+                    put_u32(&e, value(s), f.get(v).get(k) or 0, true)
+                    put_len(&w, s, e)
+                }
+            }
+            Map[string, u64]        => {
+                for k in sorted(f.get(v).keys()) {
+                    let mut e = writer()
+                    put_string(&e, key(s), k, true)
+                    put_u64(&e, value(s), f.get(v).get(k) or 0, true)
+                    put_len(&w, s, e)
+                }
+            }
+            Map[string, f32]        => {
+                for k in sorted(f.get(v).keys()) {
+                    let mut e = writer()
+                    put_string(&e, key(s), k, true)
+                    put_f32(&e, value(s), f.get(v).get(k) or 0.0, true)
+                    put_len(&w, s, e)
+                }
+            }
+            Map[string, f64]        => {
+                for k in sorted(f.get(v).keys()) {
+                    let mut e = writer()
+                    put_string(&e, key(s), k, true)
+                    put_f64(&e, value(s), f.get(v).get(k) or 0.0, true)
+                    put_len(&w, s, e)
+                }
+            }
+            Map[string, bool]       => {
+                for k in sorted(f.get(v).keys()) {
+                    let mut e = writer()
+                    put_string(&e, key(s), k, true)
+                    put_bool(&e, value(s), f.get(v).get(k) or false, true)
+                    put_len(&w, s, e)
+                }
+            }
+            Map[string, string]     => {
+                for k in sorted(f.get(v).keys()) {
+                    let mut e = writer()
+                    put_string(&e, key(s), k, true)
+                    match f.get(v).get(k) {
+                        Some(x) => put_string(&e, value(s), x, true)
+                        None    => { }
+                    }
+                    put_len(&w, s, e)
+                }
+            }
+            Map[string, bytes]      => {
+                for k in sorted(f.get(v).keys()) {
+                    let mut e = writer()
+                    put_string(&e, key(s), k, true)
+                    match f.get(v).get(k) {
+                        Some(x) => put_string(&e, value(s), strings.from_bytes(x), true)
+                        None    => { }
+                    }
+                    put_len(&w, s, e)
+                }
+            }
+            Map[string, E: Message] => {
+                for k in sorted(f.get(v).keys()) {
+                    let mut e = writer()
+                    put_string(&e, key(s), k, true)
+                    match f.get(v).get(k) {
+                        Some(x) => {
+                            let mut inner = writer()
+                            x.encode_proto(&inner)
+                            put_len(&e, value(s), inner)
+                        }
+                        None    => { }
+                    }
+                    put_len(&w, s, e)
+                }
+            }
+            Map[string, E: Enum]    => {
+                for k in sorted(f.get(v).keys()) {
+                    let mut e = writer()
+                    put_string(&e, key(s), k, true)
+                    match f.get(v).get(k) {
+                        Some(x) => put_enum(&e, value(s), x.proto_number(), true)
+                        None    => { }
+                    }
+                    put_len(&w, s, e)
+                }
+            }
+            Map[i32, string]        => {
+                for k in sorted(f.get(v).keys()) {
+                    let mut e = writer()
+                    put_i32(&e, key(s), k, true)
+                    match f.get(v).get(k) {
+                        Some(x) => put_string(&e, value(s), x, true)
+                        None    => { }
+                    }
+                    put_len(&w, s, e)
+                }
+            }
+            Map[i32, E: Message]    => {
+                for k in sorted(f.get(v).keys()) {
+                    let mut e = writer()
+                    put_i32(&e, key(s), k, true)
+                    match f.get(v).get(k) {
+                        Some(x) => {
+                            let mut inner = writer()
+                            x.encode_proto(&inner)
+                            put_len(&e, value(s), inner)
+                        }
+                        None    => { }
+                    }
+                    put_len(&w, s, e)
+                }
+            }
+            Map[i64, string]        => {
+                for k in sorted(f.get(v).keys()) {
+                    let mut e = writer()
+                    put_i64(&e, key(s), k, true)
+                    match f.get(v).get(k) {
+                        Some(x) => put_string(&e, value(s), x, true)
+                        None    => { }
+                    }
+                    put_len(&w, s, e)
+                }
+            }
+            Map[i64, E: Message]    => {
+                for k in sorted(f.get(v).keys()) {
+                    let mut e = writer()
+                    put_i64(&e, key(s), k, true)
+                    match f.get(v).get(k) {
+                        Some(x) => {
+                            let mut inner = writer()
+                            x.encode_proto(&inner)
+                            put_len(&e, value(s), inner)
+                        }
+                        None    => { }
+                    }
+                    put_len(&w, s, e)
+                }
+            }
+            Map[u32, string]        => {
+                for k in sorted(f.get(v).keys()) {
+                    let mut e = writer()
+                    put_u32(&e, key(s), k, true)
+                    match f.get(v).get(k) {
+                        Some(x) => put_string(&e, value(s), x, true)
+                        None    => { }
+                    }
+                    put_len(&w, s, e)
+                }
+            }
+            Map[u32, E: Message]    => {
+                for k in sorted(f.get(v).keys()) {
+                    let mut e = writer()
+                    put_u32(&e, key(s), k, true)
+                    match f.get(v).get(k) {
+                        Some(x) => {
+                            let mut inner = writer()
+                            x.encode_proto(&inner)
+                            put_len(&e, value(s), inner)
+                        }
+                        None    => { }
+                    }
+                    put_len(&w, s, e)
+                }
+            }
+            Map[u64, string]        => {
+                for k in sorted(f.get(v).keys()) {
+                    let mut e = writer()
+                    put_u64(&e, key(s), k, true)
+                    match f.get(v).get(k) {
+                        Some(x) => put_string(&e, value(s), x, true)
+                        None    => { }
+                    }
+                    put_len(&w, s, e)
+                }
+            }
+            Map[u64, E: Message]    => {
+                for k in sorted(f.get(v).keys()) {
+                    let mut e = writer()
+                    put_u64(&e, key(s), k, true)
+                    match f.get(v).get(k) {
+                        Some(x) => {
+                            let mut inner = writer()
+                            x.encode_proto(&inner)
+                            put_len(&e, value(s), inner)
+                        }
+                        None    => { }
+                    }
+                    put_len(&w, s, e)
+                }
+            }
+        }
+        if !ordered { spans.push(Span{ num: s.num, from: from - start, to: w.len() - start }) }
+    }
+    if !ordered { reorder(&w, start, &spans) }
+}
+
+/// The T that the message wire encodes: decode_at(wire, 0).
+pub fn decode[T: fields[i32 | i64 | u32 | u64 | f32 | f64 | bool | string | bytes | Message | Enum | Option[i32] | Option[i64] | Option[u32] | Option[u64] | Option[f32] | Option[f64] | Option[bool] | Option[string] | Option[bytes] | Option[E: Message] | Option[E: Enum] | List[i32] | List[i64] | List[u32] | List[u64] | List[f32] | List[f64] | List[bool] | List[string] | List[bytes] | List[E: Message] | List[E: Enum] | Map[string, i32] | Map[string, i64] | Map[string, u32] | Map[string, u64] | Map[string, f32] | Map[string, f64] | Map[string, bool] | Map[string, string] | Map[string, bytes] | Map[string, E: Message] | Map[string, E: Enum] | Map[i32, string] | Map[i32, E: Message] | Map[i64, string] | Map[i64, E: Message] | Map[u32, string] | Map[u32, E: Message] | Map[u64, string] | Map[u64, E: Message]]](wire: string) -> Result[T, Error] {
+    return decode_at(wire, 0)
+}
+
+/// decode, refusing a message longer than limit bytes as TooLarge
+/// before reading any of it.
+pub fn decode_limited[T: fields[i32 | i64 | u32 | u64 | f32 | f64 | bool | string | bytes | Message | Enum | Option[i32] | Option[i64] | Option[u32] | Option[u64] | Option[f32] | Option[f64] | Option[bool] | Option[string] | Option[bytes] | Option[E: Message] | Option[E: Enum] | List[i32] | List[i64] | List[u32] | List[u64] | List[f32] | List[f64] | List[bool] | List[string] | List[bytes] | List[E: Message] | List[E: Enum] | Map[string, i32] | Map[string, i64] | Map[string, u32] | Map[string, u64] | Map[string, f32] | Map[string, f64] | Map[string, bool] | Map[string, string] | Map[string, bytes] | Map[string, E: Message] | Map[string, E: Enum] | Map[i32, string] | Map[i32, E: Message] | Map[i64, string] | Map[i64, E: Message] | Map[u32, string] | Map[u32, E: Message] | Map[u64, string] | Map[u64, E: Message]]](wire: string, limit: size) -> Result[T, Error] {
+    if wire.len() > limit { return Err(TooLarge(len: wire.len(), limit: limit)) }
+    return decode_at(wire, 0)
+}
+
+/// The T that wire encodes, wire being a message nested depth deep: the
+/// body of a Message's decode_proto. Deeper than max_depth is TooDeep.
+pub fn decode_at[T: fields[i32 | i64 | u32 | u64 | f32 | f64 | bool | string | bytes | Message | Enum | Option[i32] | Option[i64] | Option[u32] | Option[u64] | Option[f32] | Option[f64] | Option[bool] | Option[string] | Option[bytes] | Option[E: Message] | Option[E: Enum] | List[i32] | List[i64] | List[u32] | List[u64] | List[f32] | List[f64] | List[bool] | List[string] | List[bytes] | List[E: Message] | List[E: Enum] | Map[string, i32] | Map[string, i64] | Map[string, u32] | Map[string, u64] | Map[string, f32] | Map[string, f64] | Map[string, bool] | Map[string, string] | Map[string, bytes] | Map[string, E: Message] | Map[string, E: Enum] | Map[i32, string] | Map[i32, E: Message] | Map[i64, string] | Map[i64, E: Message] | Map[u32, string] | Map[u32, E: Message] | Map[u64, string] | Map[u64, E: Message]]](wire: string, depth: int) -> Result[T, Error] {
+    if depth > max_depth { return Err(TooDeep(limit: max_depth)) }
+    discard layout[T]()
+    let items = index(wire)?
+    return Ok(T{
+        for f in fields[T] {
+            let s = spec(f.tag("proto"), f.name)
+            f: match type f.type {
+                i32                     => as_i32(s, raw(items, s.num, w32(s)))
+                i64                     => as_i64(s, raw(items, s.num, w64(s)))
+                u32                     => as_u32(s, raw(items, s.num, w32(s)))
+                u64                     => as_u64(s, raw(items, s.num, w64(s)))
+                f32                     => as_f32(s, raw(items, s.num, Wire.Fixed32))
+                f64                     => as_f64(s, raw(items, s.num, Wire.Fixed64))
+                bool                    => as_bool(s, raw(items, s.num, Wire.Varint))
+                string                  => text(wire, s, last(items, s.num, Wire.Len))?
+                bytes                   => strings.to_bytes(payload(wire, last(items, s.num, Wire.Len)))
+                Message                 => match f.type.decode_proto(joined(wire, items, s.num), depth + 1) {
+                    Ok(x)  => x
+                    Err(e) => return Err(within(f.name, e))
+                }
+                Enum                    => f.type.from_proto(as_enum(s, raw(items, s.num, Wire.Varint)))
+                Option[i32]             => match last(items, s.num, w32(s)) {
+                    Some(it) => Some(as_i32(s, it.v))
+                    None     => None
+                }
+                Option[i64]             => match last(items, s.num, w64(s)) {
+                    Some(it) => Some(as_i64(s, it.v))
+                    None     => None
+                }
+                Option[u32]             => match last(items, s.num, w32(s)) {
+                    Some(it) => Some(as_u32(s, it.v))
+                    None     => None
+                }
+                Option[u64]             => match last(items, s.num, w64(s)) {
+                    Some(it) => Some(as_u64(s, it.v))
+                    None     => None
+                }
+                Option[f32]             => match last(items, s.num, Wire.Fixed32) {
+                    Some(it) => Some(as_f32(s, it.v))
+                    None     => None
+                }
+                Option[f64]             => match last(items, s.num, Wire.Fixed64) {
+                    Some(it) => Some(as_f64(s, it.v))
+                    None     => None
+                }
+                Option[bool]            => match last(items, s.num, Wire.Varint) {
+                    Some(it) => Some(as_bool(s, it.v))
+                    None     => None
+                }
+                Option[string]          => match last(items, s.num, Wire.Len) {
+                    Some(it) => Some(text(wire, s, Some(it))?)
+                    None     => None
+                }
+                Option[bytes]           => match last(items, s.num, Wire.Len) {
+                    Some(it) => Some(strings.to_bytes(payload(wire, Some(it))))
+                    None     => None
+                }
+                Option[E: Message]      => match last(items, s.num, Wire.Len) {
+                    Some(_) => match E.decode_proto(joined(wire, items, s.num), depth + 1) {
+                        Ok(x)  => Some(x)
+                        Err(e) => return Err(within(f.name, e))
+                    }
+                    None    => None
+                }
+                Option[E: Enum]         => match last(items, s.num, Wire.Varint) {
+                    Some(it) => Some(E.from_proto(as_enum(s, it.v)))
+                    None     => None
+                }
+                List[i32]               => {
+                    let mut out = List[i32]()
+                    for x in raws(wire, items, s, w32(s))? { out.push(as_i32(s, x)) }
+                    out
+                }
+                List[i64]               => {
+                    let mut out = List[i64]()
+                    for x in raws(wire, items, s, w64(s))? { out.push(as_i64(s, x)) }
+                    out
+                }
+                List[u32]               => {
+                    let mut out = List[u32]()
+                    for x in raws(wire, items, s, w32(s))? { out.push(as_u32(s, x)) }
+                    out
+                }
+                List[u64]               => {
+                    let mut out = List[u64]()
+                    for x in raws(wire, items, s, w64(s))? { out.push(as_u64(s, x)) }
+                    out
+                }
+                List[f32]               => {
+                    let mut out = List[f32]()
+                    for x in raws(wire, items, s, Wire.Fixed32)? { out.push(as_f32(s, x)) }
+                    out
+                }
+                List[f64]               => {
+                    let mut out = List[f64]()
+                    for x in raws(wire, items, s, Wire.Fixed64)? { out.push(as_f64(s, x)) }
+                    out
+                }
+                List[bool]              => {
+                    let mut out = List[bool]()
+                    for x in raws(wire, items, s, Wire.Varint)? { out.push(as_bool(s, x)) }
+                    out
+                }
+                List[string]            => {
+                    let mut out = List[string]()
+                    for it in items {
+                        if it.num == s.num && it.t == Wire.Len { out.push(text(wire, s, Some(it))?) }
+                    }
+                    out
+                }
+                List[bytes]             => {
+                    let mut out = List[bytes]()
+                    for it in items {
+                        if it.num == s.num && it.t == Wire.Len { out.push(strings.to_bytes(payload(wire, Some(it)))) }
+                    }
+                    out
+                }
+                List[E: Message]        => {
+                    let mut out = List[E]()
+                    for it in items {
+                        if it.num == s.num && it.t == Wire.Len {
+                            match E.decode_proto(payload(wire, Some(it)), depth + 1) {
+                                Ok(x)  => out.push(x)
+                                Err(e) => return Err(within(f"{f.name}[{out.len()}]", e))
+                            }
+                        }
+                    }
+                    out
+                }
+                List[E: Enum]           => {
+                    let mut out = List[E]()
+                    for x in raws(wire, items, s, Wire.Varint)? { out.push(E.from_proto(as_enum(s, x))) }
+                    out
+                }
+                Map[string, i32]        => {
+                    let mut out = Map[string, i32]()
+                    for e in entries(wire, items, s)? { out.insert(text(e.data, key(s), e.key)?, as_i32(value(s), val(e.value, w32(value(s))))) }
+                    out
+                }
+                Map[string, i64]        => {
+                    let mut out = Map[string, i64]()
+                    for e in entries(wire, items, s)? { out.insert(text(e.data, key(s), e.key)?, as_i64(value(s), val(e.value, w64(value(s))))) }
+                    out
+                }
+                Map[string, u32]        => {
+                    let mut out = Map[string, u32]()
+                    for e in entries(wire, items, s)? { out.insert(text(e.data, key(s), e.key)?, as_u32(value(s), val(e.value, w32(value(s))))) }
+                    out
+                }
+                Map[string, u64]        => {
+                    let mut out = Map[string, u64]()
+                    for e in entries(wire, items, s)? { out.insert(text(e.data, key(s), e.key)?, as_u64(value(s), val(e.value, w64(value(s))))) }
+                    out
+                }
+                Map[string, f32]        => {
+                    let mut out = Map[string, f32]()
+                    for e in entries(wire, items, s)? { out.insert(text(e.data, key(s), e.key)?, as_f32(value(s), val(e.value, Wire.Fixed32))) }
+                    out
+                }
+                Map[string, f64]        => {
+                    let mut out = Map[string, f64]()
+                    for e in entries(wire, items, s)? { out.insert(text(e.data, key(s), e.key)?, as_f64(value(s), val(e.value, Wire.Fixed64))) }
+                    out
+                }
+                Map[string, bool]       => {
+                    let mut out = Map[string, bool]()
+                    for e in entries(wire, items, s)? { out.insert(text(e.data, key(s), e.key)?, as_bool(value(s), val(e.value, Wire.Varint))) }
+                    out
+                }
+                Map[string, string]     => {
+                    let mut out = Map[string, string]()
+                    for e in entries(wire, items, s)? { out.insert(text(e.data, key(s), e.key)?, text(e.data, value(s), e.value)?) }
+                    out
+                }
+                Map[string, bytes]      => {
+                    let mut out = Map[string, bytes]()
+                    for e in entries(wire, items, s)? { out.insert(text(e.data, key(s), e.key)?, strings.to_bytes(payload(e.data, e.value))) }
+                    out
+                }
+                Map[string, E: Message] => {
+                    let mut out = Map[string, E]()
+                    for e in entries(wire, items, s)? {
+                        let k = text(e.data, key(s), e.key)?
+                        match E.decode_proto(payload(e.data, e.value), depth + 1) {
+                            Ok(x)    => out.insert(k, x)
+                            Err(err) => return Err(within(f"{f.name}[{k}]", err))
+                        }
+                    }
+                    out
+                }
+                Map[string, E: Enum]    => {
+                    let mut out = Map[string, E]()
+                    for e in entries(wire, items, s)? { out.insert(text(e.data, key(s), e.key)?, E.from_proto(as_enum(value(s), val(e.value, Wire.Varint)))) }
+                    out
+                }
+                Map[i32, string]        => {
+                    let mut out = Map[i32, string]()
+                    for e in entries(wire, items, s)? { out.insert(as_i32(key(s), val(e.key, Wire.Varint)), text(e.data, value(s), e.value)?) }
+                    out
+                }
+                Map[i32, E: Message]    => {
+                    let mut out = Map[i32, E]()
+                    for e in entries(wire, items, s)? {
+                        let k = as_i32(key(s), val(e.key, Wire.Varint))
+                        match E.decode_proto(payload(e.data, e.value), depth + 1) {
+                            Ok(x)    => out.insert(k, x)
+                            Err(err) => return Err(within(f"{f.name}[{k}]", err))
+                        }
+                    }
+                    out
+                }
+                Map[i64, string]        => {
+                    let mut out = Map[i64, string]()
+                    for e in entries(wire, items, s)? { out.insert(as_i64(key(s), val(e.key, Wire.Varint)), text(e.data, value(s), e.value)?) }
+                    out
+                }
+                Map[i64, E: Message]    => {
+                    let mut out = Map[i64, E]()
+                    for e in entries(wire, items, s)? {
+                        let k = as_i64(key(s), val(e.key, Wire.Varint))
+                        match E.decode_proto(payload(e.data, e.value), depth + 1) {
+                            Ok(x)    => out.insert(k, x)
+                            Err(err) => return Err(within(f"{f.name}[{k}]", err))
+                        }
+                    }
+                    out
+                }
+                Map[u32, string]        => {
+                    let mut out = Map[u32, string]()
+                    for e in entries(wire, items, s)? { out.insert(as_u32(key(s), val(e.key, Wire.Varint)), text(e.data, value(s), e.value)?) }
+                    out
+                }
+                Map[u32, E: Message]    => {
+                    let mut out = Map[u32, E]()
+                    for e in entries(wire, items, s)? {
+                        let k = as_u32(key(s), val(e.key, Wire.Varint))
+                        match E.decode_proto(payload(e.data, e.value), depth + 1) {
+                            Ok(x)    => out.insert(k, x)
+                            Err(err) => return Err(within(f"{f.name}[{k}]", err))
+                        }
+                    }
+                    out
+                }
+                Map[u64, string]        => {
+                    let mut out = Map[u64, string]()
+                    for e in entries(wire, items, s)? { out.insert(as_u64(key(s), val(e.key, Wire.Varint)), text(e.data, value(s), e.value)?) }
+                    out
+                }
+                Map[u64, E: Message]    => {
+                    let mut out = Map[u64, E]()
+                    for e in entries(wire, items, s)? {
+                        let k = as_u64(key(s), val(e.key, Wire.Varint))
+                        match E.decode_proto(payload(e.data, e.value), depth + 1) {
+                            Ok(x)    => out.insert(k, x)
+                            Err(err) => return Err(within(f"{f.name}[{k}]", err))
+                        }
+                    }
+                    out
+                }
+            }
+        }
+    })
+}
+
+// What a field's tag says: its name for messages, its number, and how
+// its numbers are written.
+struct Spec {
+    name: string
+    num: u32
+    zigzag: bool
+    fixed: bool
+    unpacked: bool
+}
+
+// The Spec of the field name from its proto tag. A tag that is missing
+// or malformed panics: it is a mistake in the program, not the input.
+fn spec(tag: Option[string], name: string) -> Spec {
+    let t = match tag {
+        Some(x) => x
+        None    => panic(f"protobuf: field {name} has no field number: give it one, @tag(\"proto\", \"1\")")
+    }
+    let mut s = Spec{ name: name.copy(), num: 0, zigzag: false, fixed: false, unpacked: false }
+    let mut i: size = 0
+    let mut n: u64 = 0
+    while i < t.len() && t[i] != ',' {
+        let c = t[i]
+        if c < '0' || c > '9' || n > max_field as u64 { panic(f"protobuf: field {name}: the tag \"{t}\" does not start with a field number") }
+        n = n * 10 + (c - '0') as u64
+        i += 1
+    }
+    if i == 0 || n == 0 || n > max_field as u64 { panic(f"protobuf: field {name}: the field number in \"{t}\" is not 1 to {max_field}") }
+    s.num = n as u32
+    while i < t.len() {
+        i += 1
+        let from = i
+        while i < t.len() && t[i] != ',' { i += 1 }
+        let opt = t[from..i]
+        if opt == "zigzag" {
+            s.zigzag = true
+        } else if opt == "fixed" {
+            s.fixed = true
+        } else if opt == "unpacked" {
+            s.unpacked = true
+        } else {
+            panic(f"protobuf: field {name}: \"{opt}\" in \"{t}\" is not zigzag, fixed or unpacked")
+        }
+    }
+    if s.zigzag && s.fixed { panic(f"protobuf: field {name}: a number is zigzag or fixed, not both") }
+    return s
+}
+
+// The Spec of a map entry's key, field 1, written plainly.
+fn key(s: Spec) -> Spec {
+    return Spec{ name: f"{s.name}'s key", num: 1, zigzag: false, fixed: false, unpacked: false }
+}
+
+// The Spec of a map entry's value, field 2, written as the map's tag says.
+fn value(s: Spec) -> Spec {
+    return Spec{ name: f"{s.name}'s value", num: 2, zigzag: s.zigzag, fixed: s.fixed, unpacked: s.unpacked }
+}
+
+// Checks the tags of T's fields, panicking at the first mistake, and
+// says whether the fields are declared in number order. It looks at
+// nothing but the tags and the types, so a mistake is found the first
+// time a struct is encoded or decoded, whatever its value.
+fn layout[T: fields[i32 | i64 | u32 | u64 | f32 | f64 | bool | string | bytes | Message | Enum | Option[i32] | Option[i64] | Option[u32] | Option[u64] | Option[f32] | Option[f64] | Option[bool] | Option[string] | Option[bytes] | Option[E: Message] | Option[E: Enum] | List[i32] | List[i64] | List[u32] | List[u64] | List[f32] | List[f64] | List[bool] | List[string] | List[bytes] | List[E: Message] | List[E: Enum] | Map[string, i32] | Map[string, i64] | Map[string, u32] | Map[string, u64] | Map[string, f32] | Map[string, f64] | Map[string, bool] | Map[string, string] | Map[string, bytes] | Map[string, E: Message] | Map[string, E: Enum] | Map[i32, string] | Map[i32, E: Message] | Map[i64, string] | Map[i64, E: Message] | Map[u32, string] | Map[u32, E: Message] | Map[u64, string] | Map[u64, E: Message]]]() -> bool {
+    let mut ordered = true
+    let mut last: u32 = 0
+    let mut seen = List[u32]()
+    for f in fields[T] {
+        let s = spec(f.tag("proto"), f.name)
+        match type f.type {
+            i32                     => allow(s, "i32", true, true, false)
+            i64                     => allow(s, "i64", true, true, false)
+            u32                     => allow(s, "u32", false, true, false)
+            u64                     => allow(s, "u64", false, true, false)
+            f32                     => allow(s, "f32", false, false, false)
+            f64                     => allow(s, "f64", false, false, false)
+            bool                    => allow(s, "bool", false, false, false)
+            string                  => allow(s, "a string", false, false, false)
+            bytes                   => allow(s, "bytes", false, false, false)
+            Message                 => allow(s, "a message", false, false, false)
+            Enum                    => allow(s, "an enum", false, false, false)
+            Option[i32]             => allow(s, "i32", true, true, false)
+            Option[i64]             => allow(s, "i64", true, true, false)
+            Option[u32]             => allow(s, "u32", false, true, false)
+            Option[u64]             => allow(s, "u64", false, true, false)
+            Option[f32]             => allow(s, "f32", false, false, false)
+            Option[f64]             => allow(s, "f64", false, false, false)
+            Option[bool]            => allow(s, "bool", false, false, false)
+            Option[string]          => allow(s, "a string", false, false, false)
+            Option[bytes]           => allow(s, "bytes", false, false, false)
+            Option[E: Message]      => allow(s, "a message", false, false, false)
+            Option[E: Enum]         => allow(s, "an enum", false, false, false)
+            List[i32]               => allow(s, "a list of i32", true, true, true)
+            List[i64]               => allow(s, "a list of i64", true, true, true)
+            List[u32]               => allow(s, "a list of u32", false, true, true)
+            List[u64]               => allow(s, "a list of u64", false, true, true)
+            List[f32]               => allow(s, "a list of f32", false, false, true)
+            List[f64]               => allow(s, "a list of f64", false, false, true)
+            List[bool]              => allow(s, "a list of bool", false, false, true)
+            List[string]            => allow(s, "a list of strings", false, false, false)
+            List[bytes]             => allow(s, "a list of bytes", false, false, false)
+            List[E: Message]        => allow(s, "a list of messages", false, false, false)
+            List[E: Enum]           => allow(s, "a list of enums", false, false, true)
+            Map[string, i32]        => allow(value(s), "i32", true, true, false)
+            Map[string, i64]        => allow(value(s), "i64", true, true, false)
+            Map[string, u32]        => allow(value(s), "u32", false, true, false)
+            Map[string, u64]        => allow(value(s), "u64", false, true, false)
+            Map[string, f32]        => allow(value(s), "f32", false, false, false)
+            Map[string, f64]        => allow(value(s), "f64", false, false, false)
+            Map[string, bool]       => allow(value(s), "bool", false, false, false)
+            Map[string, string]     => allow(value(s), "a string", false, false, false)
+            Map[string, bytes]      => allow(value(s), "bytes", false, false, false)
+            Map[string, E: Message] => allow(value(s), "a message", false, false, false)
+            Map[string, E: Enum]    => allow(value(s), "an enum", false, false, false)
+            Map[i32, string]        => allow(value(s), "a string", false, false, false)
+            Map[i32, E: Message]    => allow(value(s), "a message", false, false, false)
+            Map[i64, string]        => allow(value(s), "a string", false, false, false)
+            Map[i64, E: Message]    => allow(value(s), "a message", false, false, false)
+            Map[u32, string]        => allow(value(s), "a string", false, false, false)
+            Map[u32, E: Message]    => allow(value(s), "a message", false, false, false)
+            Map[u64, string]        => allow(value(s), "a string", false, false, false)
+            Map[u64, E: Message]    => allow(value(s), "a message", false, false, false)
+        }
+        for n in seen {
+            if n == s.num { panic(f"protobuf: field {f.name} has the number {s.num} of a field before it") }
+        }
+        seen.push(s.num)
+        if s.num < last { ordered = false }
+        last = s.num
+    }
+    return ordered
+}
+
+// Panics unless s asks only for what a field of type ty can be.
+fn allow(s: Spec, ty: string, zigzag: bool, fixed: bool, unpacked: bool) {
+    if s.zigzag && !zigzag { panic(f"protobuf: field {s.name}: zigzag is for i32 and i64, and this is {ty}") }
+    if s.fixed && !fixed { panic(f"protobuf: field {s.name}: fixed is for i32, i64, u32 and u64, and this is {ty}") }
+    if s.unpacked && !unpacked { panic(f"protobuf: field {s.name}: unpacked is for a list of numbers, and this is {ty}") }
+}
+
+fn w32(s: Spec) -> Wire {
+    return if s.fixed { Wire.Fixed32 } else { Wire.Varint }
+}
+
+fn w64(s: Spec) -> Wire {
+    return if s.fixed { Wire.Fixed64 } else { Wire.Varint }
+}
+
+// Each number is written by a v_ function, its value alone, which a
+// packed list writes one after another, and by a put_ function, its
+// tag and value, left out when it is zero unless always.
+
+fn put_i32(w: mut Writer, s: Spec, x: i32, always: bool) {
+    if x == 0 && !always { return }
+    w.tag(s.num, w32(s))
+    v_i32(&w, s, x)
+}
+
+fn v_i32(w: mut Writer, s: Spec, x: i32) {
+    // An int32 is sign-extended to ten bytes; a sint32's zigzag form is
+    // that of the 32-bit number, which is the same.
+    if s.fixed { w.fixed32(u32.truncate(x)) } else if s.zigzag { w.varint(zigzag(x as i64)) } else { w.varint(u64.truncate(x)) }
+}
+
+fn put_i64(w: mut Writer, s: Spec, x: i64, always: bool) {
+    if x == 0 && !always { return }
+    w.tag(s.num, w64(s))
+    v_i64(&w, s, x)
+}
+
+fn v_i64(w: mut Writer, s: Spec, x: i64) {
+    if s.fixed { w.fixed64(u64.truncate(x)) } else if s.zigzag { w.varint(zigzag(x)) } else { w.varint(u64.truncate(x)) }
+}
+
+fn put_u32(w: mut Writer, s: Spec, x: u32, always: bool) {
+    if x == 0 && !always { return }
+    w.tag(s.num, w32(s))
+    v_u32(&w, s, x)
+}
+
+fn v_u32(w: mut Writer, s: Spec, x: u32) {
+    if s.fixed { w.fixed32(x) } else { w.varint(x as u64) }
+}
+
+fn put_u64(w: mut Writer, s: Spec, x: u64, always: bool) {
+    if x == 0 && !always { return }
+    w.tag(s.num, w64(s))
+    v_u64(&w, s, x)
+}
+
+fn v_u64(w: mut Writer, s: Spec, x: u64) {
+    if s.fixed { w.fixed64(x) } else { w.varint(x) }
+}
+
+// A float is zero, and left out, when its bits are: -0.0 is written.
+fn put_f32(w: mut Writer, s: Spec, x: f32, always: bool) {
+    if f32.to_bits(x) == 0 && !always { return }
+    w.tag(s.num, Wire.Fixed32)
+    v_f32(&w, s, x)
+}
+
+fn v_f32(w: mut Writer, s: Spec, x: f32) {
+    w.fixed32(f32.to_bits(x))
+}
+
+fn put_f64(w: mut Writer, s: Spec, x: f64, always: bool) {
+    if f64.to_bits(x) == 0 && !always { return }
+    w.tag(s.num, Wire.Fixed64)
+    v_f64(&w, s, x)
+}
+
+fn v_f64(w: mut Writer, s: Spec, x: f64) {
+    w.fixed64(f64.to_bits(x))
+}
+
+fn put_bool(w: mut Writer, s: Spec, x: bool, always: bool) {
+    if !x && !always { return }
+    w.tag(s.num, Wire.Varint)
+    v_bool(&w, s, x)
+}
+
+fn v_bool(w: mut Writer, s: Spec, x: bool) {
+    w.varint(x as u64)
+}
+
+fn put_enum(w: mut Writer, s: Spec, n: i32, always: bool) {
+    if n == 0 && !always { return }
+    w.tag(s.num, Wire.Varint)
+    v_enum(&w, s, n)
+}
+
+fn v_enum(w: mut Writer, s: Spec, n: i32) {
+    w.varint(u64.truncate(n))
+}
+
+fn put_string(w: mut Writer, s: Spec, x: string, always: bool) {
+    if x.len() == 0 && !always { return }
+    w.tag(s.num, Wire.Len)
+    w.bytes(x)
+}
+
+// Writes inner, an encoded message or map entry, as field s.num.
+fn put_len(w: mut Writer, s: Spec, inner: own Writer) {
+    w.tag(s.num, Wire.Len)
+    w.bytes(inner.into_string())
+}
+
+// A packed list, its elements' values one after another in p: one
+// Len field, or nothing for an empty list.
+fn packed(w: mut Writer, s: Spec, p: own Writer) {
+    if p.len() == 0 { return }
+    w.tag(s.num, Wire.Len)
+    w.bytes(p.into_string())
+}
+
+// Where a field went in a struct written out of number order: its
+// bytes, from and to, past where the message started.
+struct Span {
+    num: u32
+    from: size
+    to: size
+}
+
+// Puts the fields written after start into number order.
+fn reorder(w: mut Writer, start: size, spans: mut List[Span]) {
+    spans.sort(fn(a: Span, b: Span) -> bool { return a.num < b.num })
+    let all = replace(&w.buf, strbuf()).into_string()
+    w.buf.push(all[0..start])
+    let body = all[start..all.len()]
+    for sp in spans { w.buf.push(body[sp.from..sp.to]) }
+}
+
+fn sorted[K: ordered](keys: own List[K]) -> List[K] {
+    let mut ks = keys
+    ks.sort(fn(a: K, b: K) -> bool { return a < b })
+    return ks
+}
+
+// A field of a message as decode finds it: its number and wire type,
+// and its value, for a Len the bytes of data from at, len of them.
+struct Item {
+    num: u32
+    t: Wire
+    v: u64
+    at: size
+    len: size
+}
+
+// Every field of the message data, in order, groups skipped. The
+// whole message is checked here, so a field nobody reads is checked
+// too.
+fn index(data: string) -> Result[List[Item], Error] {
+    let mut out = List[Item]()
+    let mut r = reader(data)
+    while !r.done() {
+        let (num, t) = r.tag()?
+        match t {
+            Varint     => out.push(Item{ num: num, t: t, v: r.varint()?, at: 0, len: 0 })
+            Fixed64    => out.push(Item{ num: num, t: t, v: r.fixed64()?, at: 0, len: 0 })
+            Fixed32    => out.push(Item{ num: num, t: t, v: r.fixed32()? as u64, at: 0, len: 0 })
+            Len        => {
+                let n = r.bytes()?.len()
+                out.push(Item{ num: num, t: t, v: 0, at: r.offset() - n, len: n })
+            }
+            StartGroup => r.skip(t)?
+            EndGroup   => return Err(Malformed(at: r.offset(), msg: "the end of a group that was not open"))
+        }
+    }
+    return Ok(out)
+}
+
+// The last field num of wire type t, which proto3 says wins.
+fn last(items: List[Item], num: u32, t: Wire) -> Option[Item] {
+    let mut i = items.len()
+    while i > 0 {
+        i -= 1
+        let it = items.get(i) or panic("protobuf: last")
+        if it.num == num && it.t == t { return Some(it) }
+    }
+    return None
+}
+
+// The value of the last field num of wire type t, or 0.
+fn raw(items: List[Item], num: u32, t: Wire) -> u64 {
+    return match last(items, num, t) {
+        Some(it) => it.v
+        None     => 0
+    }
+}
+
+fn val(it: Option[Item], t: Wire) -> u64 {
+    return match it {
+        Some(x) => if x.t == t { x.v } else { 0 }
+        None    => 0
+    }
+}
+
+// The bytes of a Len item, or "" for none.
+fn payload(data: string, it: Option[Item]) -> string {
+    return match it {
+        Some(x) => if x.t == Wire.Len { data[x.at..x.at + x.len].copy() } else { "" }
+        None    => ""
+    }
+}
+
+// A string field's text, which must be UTF-8.
+fn text(data: string, s: Spec, it: Option[Item]) -> Result[string, Error] {
+    let t = payload(data, it)
+    if !utf8(t) { return Err(Mismatch(path: s.name.copy(), msg: "is not UTF-8")) }
+    return Ok(t)
+}
+
+// Every Len field num, one after another: a message seen more than
+// once is the two merged, and the encoding of that is their bytes
+// together.
+fn joined(data: string, items: List[Item], num: u32) -> string {
+    let mut n = 0
+    let mut one = ""
+    let mut sb = strbuf()
+    for it in items {
+        if it.num == num && it.t == Wire.Len {
+            n += 1
+            let p = data[it.at..it.at + it.len]
+            if n == 1 { one = p.copy() } else if n == 2 { sb.push(one); sb.push(p) } else { sb.push(p) }
+        }
+    }
+    return if n < 2 { one } else { sb.into_string() }
+}
+
+// Every element of a list of numbers of wire type t: those written
+// one a field and those packed in a Len, in the order they come.
+fn raws(data: string, items: List[Item], s: Spec, t: Wire) -> Result[List[u64], Error] {
+    let mut out = List[u64]()
+    for it in items {
+        if it.num != s.num { continue }
+        if it.t == t {
+            out.push(it.v)
+        } else if it.t == Wire.Len {
+            let mut r = reader(data[it.at..it.at + it.len])
+            while !r.done() {
+                let x = match t {
+                    Varint  => r.varint()
+                    Fixed32 => match r.fixed32() {
+                        Ok(v)  => Ok(v as u64)
+                        Err(e) => Err(e)
+                    }
+                    _       => r.fixed64()
+                }
+                match own x {
+                    Ok(v)  => out.push(v)
+                    Err(e) => return Err(within(s.name, e))
+                }
+            }
+        }
+    }
+    return Ok(out)
+}
+
+// A map entry: the message it is, and its key and value fields.
+struct Entry {
+    data: string
+    key: Option[Item]
+    value: Option[Item]
+}
+
+fn entries(data: string, items: List[Item], s: Spec) -> Result[List[Entry], Error] {
+    let mut out = List[Entry]()
+    for it in items {
+        if it.num != s.num || it.t != Wire.Len { continue }
+        let p = data[it.at..it.at + it.len]
+        let fs = match index(p) {
+            Ok(x)  => x
+            Err(e) => return Err(within(s.name, e))
+        }
+        let mut k: Option[Item] = None
+        let mut v: Option[Item] = None
+        for x in fs {
+            if x.num == 1 { k = Some(x) } else if x.num == 2 { v = Some(x) }
+        }
+        out.push(Entry{ data: p.copy(), key: k, value: v })
+    }
+    return Ok(out)
+}
+
+fn as_i32(s: Spec, x: u64) -> i32 {
+    if s.zigzag { return i32.truncate(unzigzag(x)) }
+    return i32.truncate(x)
+}
+
+fn as_i64(s: Spec, x: u64) -> i64 {
+    if s.zigzag { return unzigzag(x) }
+    return i64.truncate(x)
+}
+
+fn as_u32(s: Spec, x: u64) -> u32 {
+    return u32.truncate(x)
+}
+
+fn as_u64(s: Spec, x: u64) -> u64 {
+    return x
+}
+
+fn as_f32(s: Spec, x: u64) -> f32 {
+    return f32.from_bits(u32.truncate(x))
+}
+
+fn as_f64(s: Spec, x: u64) -> f64 {
+    return f64.from_bits(x)
+}
+
+fn as_bool(s: Spec, x: u64) -> bool {
+    return x != 0
+}
+
+fn as_enum(s: Spec, x: u64) -> i32 {
+    return i32.truncate(x)
+}
+
+// The error e, met inside the field at path.
+fn within(path: string, e: own Error) -> Error {
+    return match own e {
+        Mismatch(inner, msg) => Mismatch(path: if strings.starts_with(inner, "[") { path + inner } else { path + "." + inner }, msg: msg)
+        Malformed(at, msg)   => Mismatch(path: path.copy(), msg: f"is malformed: {msg} at byte {at} of it")
+        other                => other
+    }
+}
+
+// Whether s is UTF-8: no stray continuation byte, no overlong form, no
+// surrogate, nothing past U+10FFFF.
+fn utf8(s: string) -> bool {
+    let n = s.len()
+    let mut i: size = 0
+    while i < n {
+        let c = s[i]
+        if c < 0x80 {
+            i += 1
+            continue
+        }
+        let mut need: size = 0
+        let mut lo: u8 = 0x80
+        let mut hi: u8 = 0xBF
+        if c >= 0xC2 && c <= 0xDF {
+            need = 1
+        } else if c >= 0xE0 && c <= 0xEF {
+            need = 2
+            if c == 0xE0 { lo = 0xA0 }
+            if c == 0xED { hi = 0x9F }
+        } else if c >= 0xF0 && c <= 0xF4 {
+            need = 3
+            if c == 0xF0 { lo = 0x90 }
+            if c == 0xF4 { hi = 0x8F }
+        } else {
+            return false
+        }
+        if n - i <= need { return false }
+        let b = s[i + 1]
+        if b < lo || b > hi { return false }
+        for k in 2..need + 1 {
+            let d = s[i + k]
+            if d < 0x80 || d > 0xBF { return false }
+        }
+        i += need + 1
+    }
+    return true
+}
