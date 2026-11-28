@@ -170,7 +170,7 @@ it, and `deox doc -html -o site std` builds a site of all of it.
   `task` (task scopes),
   and `atomic` and `volatile` for unsafe code.
 - **Network:** TCP and UDP, HTTP/1.1, HTTP/2, TLS (through OpenSSL 3),
-  WebSocket.
+  WebSocket, and QUIC's wire format.
 - **Data:** `strings`, `unicode`, `regex`, `bytes`, `slices`, and JSON,
   hex, base64 and binary encodings.
 - **Databases:** `database/sql`, with a driver for SQLite; PostgreSQL's is a module of its own, [deox-postgres](https://github.com/poolpOrg/deox-postgres).

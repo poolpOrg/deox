@@ -1,0 +1,222 @@
+// Packet headers (RFC 9000 §17), up to the packet number. Header
+// protection (RFC 9001 §5.4) hides the low bits of the first byte and
+// the packet number itself, so a header is parsed as far as can be
+// read before the keys are applied, and where the rest begins is kept.
+
+@build(os != "none" && os != "wasi")
+
+import "encoding/binary"
+
+/// What a packet is, by its header.
+pub enum PacketType {
+    /// The client's first flight and the server's answer, under keys
+    /// from the client's first destination connection ID.
+    Initial
+    /// Early data from a client resuming a session.
+    ZeroRtt
+    /// The rest of the handshake.
+    Handshake
+    /// A server's request that the client prove its address.
+    Retry
+    /// A server's list of the versions it speaks, version 0.
+    VersionNegotiation
+    /// A long header of a version this package does not speak: only
+    /// the connection IDs are read, to answer with VersionNegotiation.
+    Unsupported
+    /// A short header, under the 1-RTT keys.
+    OneRtt
+}
+
+/// A packet's header as parse_header reads it. Fields a type does not
+/// have are empty.
+pub struct Header {
+    /// What the packet is.
+    pub kind: PacketType
+    /// The first byte as it came: its low bits are protected.
+    pub first: u8
+    /// The version of a long header, 0 for VersionNegotiation and for a
+    /// short header.
+    pub version: u32
+    /// The destination connection ID.
+    pub dcid: string
+    /// The source connection ID; a short header's is empty.
+    pub scid: string
+    /// An Initial's token, or a Retry's.
+    pub token: string
+    /// The versions a VersionNegotiation lists.
+    pub versions: List[u32]
+    /// A Retry's integrity tag, 16 bytes.
+    pub tag: string
+    /// Where the packet number begins, from the start of the datagram;
+    /// the end of the packet for a Retry or a VersionNegotiation.
+    pub pn_offset: size
+    /// Where the packet ends: the next one of a datagram of coalesced
+    /// packets starts here (§12.2). A short header's packet ends the
+    /// datagram.
+    pub end: size
+}
+
+fn header(kind: PacketType, first: u8) -> Header {
+    return Header{ kind: kind, first: first, version: 0, dcid: "", scid: "", token: "", versions: List[u32](), tag: "", pn_offset: 0, end: 0 }
+}
+
+fn type_bits(kind: PacketType) -> u8 {
+    return match kind {
+        Initial   => 0
+        ZeroRtt   => 1
+        Handshake => 2
+        Retry     => 3
+        _         => panic("quic: only Initial, 0-RTT, Handshake and Retry have a long header's type")
+    }
+}
+
+/// The header of the packet at datagram[at]. A short header does not
+/// say how long its destination connection ID is: short_cid_len is
+/// the length of the IDs this endpoint issued. Every Error is a reason
+/// to drop the datagram from at on, not to answer it.
+pub fn parse_header(datagram: string, at: size, short_cid_len: size) -> Result[Header, Error] {
+    let mut c = cursor(datagram, protocol_violation)
+    c.at = at
+    let first = c.byte("the first byte")?
+    if first & 0x80 == 0 {
+        if first & 0x40 == 0 { return Err(c.fail("a short header whose fixed bit is 0")) }
+        let mut h = header(OneRtt, first)
+        h.dcid = c.bytes(short_cid_len as u64, "the destination connection ID")?
+        h.pn_offset = c.at
+        h.end = c.end
+        if h.end == h.pn_offset { return Err(c.fail("a short header without a packet number")) }
+        return Ok(h)
+    }
+    let version = c.u32("the version")?
+    let mut h = header(Unsupported, first)
+    h.version = version
+    // The connection IDs of a version this package does not know may be
+    // as long as 255 bytes (RFC 8999 §5.1).
+    let limit = if version == version1 { max_cid_len } else { 255 }
+    let dn = c.byte("the destination connection ID's length")?
+    if dn as size > limit { return Err(c.fail(f"a destination connection ID of {dn} bytes, past 20")) }
+    h.dcid = c.bytes(dn as u64, "the destination connection ID")?
+    let sn = c.byte("the source connection ID's length")?
+    if sn as size > limit { return Err(c.fail(f"a source connection ID of {sn} bytes, past 20")) }
+    h.scid = c.bytes(sn as u64, "the source connection ID")?
+    if version == 0 {
+        h.kind = VersionNegotiation
+        if c.left() == 0 || c.left() % 4 != 0 { return Err(c.fail(f"a version list of {c.left()} bytes, not a multiple of 4")) }
+        while c.left() > 0 { h.versions.push(c.u32("a version")?) }
+        h.pn_offset = c.at
+        h.end = c.at
+        return Ok(h)
+    }
+    if version != version1 {
+        h.pn_offset = c.at
+        h.end = c.end
+        return Ok(h)
+    }
+    if first & 0x40 == 0 { return Err(c.fail("a long header whose fixed bit is 0")) }
+    let t = (first >> 4) & 0x3
+    if t == 3 {
+        h.kind = Retry
+        if c.left() < 16 { return Err(c.fail("a Retry shorter than its integrity tag")) }
+        if c.left() == 16 { return Err(c.fail("a Retry with an empty token")) }
+        h.token = c.bytes((c.left() - 16) as u64, "the token")?
+        h.tag = c.bytes(16, "the integrity tag")?
+        h.pn_offset = c.at
+        h.end = c.at
+        return Ok(h)
+    }
+    h.kind = if t == 0 { Initial } else if t == 1 { ZeroRtt } else { Handshake }
+    if t == 0 {
+        let n = c.varint("the token's length")?
+        h.token = c.bytes(n, "the token")?
+    }
+    let length = c.varint("the length")?
+    if length == 0 { return Err(c.fail("a packet without a packet number")) }
+    if length > c.left() as u64 { return Err(c.fail(f"a length of {length} with {c.left()} bytes left")) }
+    h.pn_offset = c.at
+    h.end = c.at + length as size
+    return Ok(h)
+}
+
+fn put_cid(sb: mut strbuf, cid: string) {
+    if cid.len() > max_cid_len { panic(f"quic: a connection ID of {cid.len()} bytes, past 20") }
+    sb.push_byte(cid.len() as u8)
+    sb.push(cid)
+}
+
+// The low n bytes of a packet number, 1 to 4 of them.
+fn put_pn(sb: mut strbuf, pn: u64, n: size) {
+    if n < 1 || n > 4 { panic(f"quic: a packet number of {n} bytes, not 1 to 4") }
+    let mut i = n
+    while i > 0 {
+        i -= 1
+        sb.push_byte(u8.truncate(pn >> (8 * i) as u64))
+    }
+}
+
+/// An Initial, 0-RTT or Handshake header with its packet number in
+/// pn_len bytes, unprotected, for payload_len bytes of protected
+/// payload to follow. The reserved bits are 0, and the Length is in
+/// two bytes, or four past 16383, as RFC 9001's examples write it.
+/// token is for an Initial and "" for the others.
+pub fn long_header(kind: PacketType, version: u32, dcid: string, scid: string, token: string, pn: u64, pn_len: size, payload_len: size) -> string {
+    let t = type_bits(kind)
+    if t == 3 { panic("quic: a Retry is made by retry_packet") }
+    if t != 0 && token.len() > 0 { panic("quic: only an Initial carries a token") }
+    let mut sb = strbuf()
+    sb.push_byte(0xc0 | (t << 4) | u8.truncate(pn_len - 1))
+    binary.push_u32_be(&sb, version)
+    put_cid(&sb, dcid)
+    put_cid(&sb, scid)
+    if t == 0 {
+        put_varint(&sb, token.len() as u64)
+        sb.push(token)
+    }
+    let length = (pn_len + payload_len) as u64
+    put_varint_in(&sb, length, if length < 0x4000 { 2 } else { varint_len(length) })
+    put_pn(&sb, pn, pn_len)
+    return sb.into_string()
+}
+
+/// A short header with its packet number in pn_len bytes, unprotected,
+/// and the reserved bits 0.
+pub fn short_header(dcid: string, spin: bool, key_phase: bool, pn: u64, pn_len: size) -> string {
+    if dcid.len() > max_cid_len { panic(f"quic: a connection ID of {dcid.len()} bytes, past 20") }
+    let mut sb = strbuf()
+    sb.push_byte(0x40 | (if spin { 0x20 } else { 0 }) | (if key_phase { 0x04 } else { 0 }) | u8.truncate(pn_len - 1))
+    sb.push(dcid)
+    put_pn(&sb, pn, pn_len)
+    return sb.into_string()
+}
+
+/// A Retry packet, whole: unused is its first byte's low four bits,
+/// which the sender draws at random, and tag the integrity tag of RFC
+/// 9001 §5.8.
+pub fn retry_packet(version: u32, dcid: string, scid: string, token: string, tag: string, unused: u8) -> string {
+    if token.len() == 0 { panic("quic: a Retry with an empty token") }
+    if tag.len() != 16 { panic(f"quic: a Retry integrity tag of {tag.len()} bytes, not 16") }
+    let mut sb = strbuf()
+    sb.push_byte(0xf0 | (unused & 0x0f))
+    binary.push_u32_be(&sb, version)
+    put_cid(&sb, dcid)
+    put_cid(&sb, scid)
+    sb.push(token)
+    sb.push(tag)
+    return sb.into_string()
+}
+
+/// A Version Negotiation packet, whole (§17.2.1): unused is its first
+/// byte's low seven bits, drawn at random; dcid and scid are the
+/// client's source and destination IDs, in that order.
+pub fn version_negotiation(dcid: string, scid: string, versions: List[u32], unused: u8) -> string {
+    if versions.len() == 0 { panic("quic: a Version Negotiation without versions") }
+    if dcid.len() > 255 || scid.len() > 255 { panic("quic: a connection ID past 255 bytes") }
+    let mut sb = strbuf()
+    sb.push_byte(0x80 | (unused & 0x7f))
+    binary.push_u32_be(&sb, 0)
+    sb.push_byte(u8.truncate(dcid.len()))
+    sb.push(dcid)
+    sb.push_byte(u8.truncate(scid.len()))
+    sb.push(scid)
+    for v in versions { binary.push_u32_be(&sb, v) }
+    return sb.into_string()
+}

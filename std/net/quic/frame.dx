@@ -1,0 +1,382 @@
+// Frames (RFC 9000 §19): what a packet's payload is made of, once
+// its protection is removed.
+
+@build(os != "none" && os != "wasi")
+
+// The largest count of streams of one kind, 2^60 (§4.6).
+let max_streams: u64 = 0x1000000000000000
+
+// The bits in the type of a STREAM frame (§19.8).
+let stream_off: u64 = 0x04
+let stream_len: u64 = 0x02
+let stream_fin: u64 = 0x01
+
+/// A range of an ACK frame after the first, counted down from the
+/// smallest packet number of the range before it (§19.3.1): gap
+/// numbers not acknowledged, less one, then len more acknowledged
+/// than the one the range starts at, so len + 1 in all.
+pub struct AckRange {
+    /// How many packet numbers are not acknowledged, less one.
+    pub gap: u64
+    /// How many are, less one.
+    pub len: u64
+}
+
+/// The ECN counts of an ACK frame of type 0x03 (§19.3.2).
+pub struct Ecn {
+    /// Packets received with the ECT(0) codepoint.
+    pub ect0: u64
+    /// Packets received with the ECT(1) codepoint.
+    pub ect1: u64
+    /// Packets received with the CE codepoint.
+    pub ce: u64
+}
+
+/// One frame. Numbers are as the wire carries them: an ACK's delay is
+/// not yet scaled by the peer's ack_delay_exponent, and a STREAM
+/// frame's id holds its two type bits (§2.1).
+pub enum Frame {
+    /// PADDING: n bytes of 0x00, taken together.
+    Padding(n: size)
+    /// PING: an ack-eliciting frame that says nothing else.
+    Ping
+    /// ACK: the largest packet number acknowledged, the delay before
+    /// this was sent, how many below largest the first range covers,
+    /// the ranges below it, and the ECN counts of a type 0x03.
+    Ack(largest: u64, delay: u64, first_range: u64, ranges: List[AckRange], ecn: Option[Ecn])
+    /// RESET_STREAM: the sender abandons a stream, at its final size.
+    ResetStream(id: u64, code: u64, final_size: u64)
+    /// STOP_SENDING: the receiver wants no more of a stream.
+    StopSending(id: u64, code: u64)
+    /// CRYPTO: handshake bytes at an offset in their level's stream.
+    Crypto(offset: u64, data: string)
+    /// NEW_TOKEN: a token a client may send in a later Initial.
+    NewToken(token: string)
+    /// STREAM: bytes of a stream at an offset, and whether they end it.
+    Stream(id: u64, offset: u64, data: string, fin: bool)
+    /// MAX_DATA: the connection's new limit, in bytes.
+    MaxData(max: u64)
+    /// MAX_STREAM_DATA: a stream's new limit, in bytes.
+    MaxStreamData(id: u64, max: u64)
+    /// MAX_STREAMS: how many streams of a kind the peer may open in all.
+    MaxStreams(bidi: bool, max: u64)
+    /// DATA_BLOCKED: the sender has data and the connection's limit.
+    DataBlocked(limit: u64)
+    /// STREAM_DATA_BLOCKED: the sender has data and a stream's limit.
+    StreamDataBlocked(id: u64, limit: u64)
+    /// STREAMS_BLOCKED: the sender would open a stream past its limit.
+    StreamsBlocked(bidi: bool, limit: u64)
+    /// NEW_CONNECTION_ID: another ID for the peer to send to, its
+    /// sequence number, the ones before retire_prior_to to retire,
+    /// and its stateless reset token of 16 bytes.
+    NewConnectionId(seq: u64, retire_prior_to: u64, cid: string, reset_token: string)
+    /// RETIRE_CONNECTION_ID: an ID the sender will not use again.
+    RetireConnectionId(seq: u64)
+    /// PATH_CHALLENGE: 8 bytes to echo.
+    PathChallenge(data: string)
+    /// PATH_RESPONSE: the 8 bytes of a challenge, echoed.
+    PathResponse(data: string)
+    /// CONNECTION_CLOSE of type 0x1c: the transport's error, the type of
+    /// the frame that caused it (0 for none), and a reason.
+    ConnectionClose(code: u64, frame_type: u64, reason: string)
+    /// CONNECTION_CLOSE of type 0x1d: the application's error.
+    ApplicationClose(code: u64, reason: string)
+    /// HANDSHAKE_DONE: a server's word that the handshake is confirmed.
+    HandshakeDone
+}
+
+/// The frame's type on the wire, as encode writes it: a STREAM frame's
+/// carries its LEN bit, and its OFF and FIN bits as they apply.
+pub fn (f: Frame) kind() -> u64 {
+    return match f {
+        Padding(_)                  => 0x00
+        Ping                        => 0x01
+        Ack(_, _, _, _, ecn)        => if ecn.is_some() { 0x03 } else { 0x02 }
+        ResetStream(_, _, _)        => 0x04
+        StopSending(_, _)           => 0x05
+        Crypto(_, _)                => 0x06
+        NewToken(_)                 => 0x07
+        Stream(_, offset, _, fin)   => 0x08 | stream_len | (if offset > 0 { stream_off } else { 0 }) | (if fin { stream_fin } else { 0 })
+        MaxData(_)                  => 0x10
+        MaxStreamData(_, _)         => 0x11
+        MaxStreams(bidi, _)         => if bidi { 0x12 } else { 0x13 }
+        DataBlocked(_)              => 0x14
+        StreamDataBlocked(_, _)     => 0x15
+        StreamsBlocked(bidi, _)     => if bidi { 0x16 } else { 0x17 }
+        NewConnectionId(_, _, _, _) => 0x18
+        RetireConnectionId(_)       => 0x19
+        PathChallenge(_)            => 0x1a
+        PathResponse(_)             => 0x1b
+        ConnectionClose(_, _, _)    => 0x1c
+        ApplicationClose(_, _)      => 0x1d
+        HandshakeDone               => 0x1e
+    }
+}
+
+/// Whether receiving the frame obliges the receiver to acknowledge its
+/// packet (§13.2): every frame but ACK, PADDING and CONNECTION_CLOSE.
+pub fn (f: Frame) is_ack_eliciting() -> bool {
+    return match f {
+        Padding(_)               => false
+        Ack(_, _, _, _, _)       => false
+        ConnectionClose(_, _, _) => false
+        ApplicationClose(_, _)   => false
+        _                        => true
+    }
+}
+
+fn put_bytes8(sb: mut strbuf, data: string, what: string) {
+    if data.len() != 8 { panic(f"quic: {what} is {data.len()} bytes, not 8") }
+    sb.push(data)
+}
+
+/// Appends the frame. A STREAM frame is written with its length, so
+/// that another frame may follow it. Panics on what the wire cannot
+/// carry: a number past max_varint, a token or connection ID of the
+/// wrong size, an empty NEW_TOKEN.
+pub fn (f: Frame) encode(sb: mut strbuf) {
+    let t = f.kind()
+    match f {
+        Padding(n) => {
+            for _ in 0..n { sb.push_byte(0) }
+            return
+        }
+        _          => { }
+    }
+    put_varint(&sb, t)
+    match f {
+        Padding(_)                   => { }
+        Ping                         => { }
+        Ack(largest, delay, first_range, ranges, ecn) => {
+            put_varint(&sb, largest)
+            put_varint(&sb, delay)
+            put_varint(&sb, ranges.len() as u64)
+            put_varint(&sb, first_range)
+            for r in ranges {
+                put_varint(&sb, r.gap)
+                put_varint(&sb, r.len)
+            }
+            match ecn {
+                Some(e) => {
+                    put_varint(&sb, e.ect0)
+                    put_varint(&sb, e.ect1)
+                    put_varint(&sb, e.ce)
+                }
+                None    => { }
+            }
+        }
+        ResetStream(id, code, final_size)             => {
+            put_varint(&sb, id)
+            put_varint(&sb, code)
+            put_varint(&sb, final_size)
+        }
+        StopSending(id, code)        => {
+            put_varint(&sb, id)
+            put_varint(&sb, code)
+        }
+        Crypto(offset, data)         => {
+            put_varint(&sb, offset)
+            put_varint(&sb, data.len() as u64)
+            sb.push(data)
+        }
+        NewToken(token)              => {
+            if token.len() == 0 { panic("quic: a NEW_TOKEN frame with an empty token") }
+            put_varint(&sb, token.len() as u64)
+            sb.push(token)
+        }
+        Stream(id, offset, data, _)  => {
+            put_varint(&sb, id)
+            if offset > 0 { put_varint(&sb, offset) }
+            put_varint(&sb, data.len() as u64)
+            sb.push(data)
+        }
+        MaxData(max)                 => put_varint(&sb, max)
+        MaxStreamData(id, max)       => {
+            put_varint(&sb, id)
+            put_varint(&sb, max)
+        }
+        MaxStreams(_, max)           => put_varint(&sb, max)
+        DataBlocked(limit)           => put_varint(&sb, limit)
+        StreamDataBlocked(id, limit) => {
+            put_varint(&sb, id)
+            put_varint(&sb, limit)
+        }
+        StreamsBlocked(_, limit)     => put_varint(&sb, limit)
+        NewConnectionId(seq, retire_prior_to, cid, reset_token) => {
+            if cid.len() < 1 || cid.len() > max_cid_len { panic(f"quic: a NEW_CONNECTION_ID of {cid.len()} bytes, not 1 to 20") }
+            if reset_token.len() != 16 { panic(f"quic: a stateless reset token of {reset_token.len()} bytes, not 16") }
+            put_varint(&sb, seq)
+            put_varint(&sb, retire_prior_to)
+            sb.push_byte(cid.len() as u8)
+            sb.push(cid)
+            sb.push(reset_token)
+        }
+        RetireConnectionId(seq)      => put_varint(&sb, seq)
+        PathChallenge(data)          => put_bytes8(&sb, data, "a PATH_CHALLENGE")
+        PathResponse(data)           => put_bytes8(&sb, data, "a PATH_RESPONSE")
+        ConnectionClose(code, frame_type, reason)     => {
+            put_varint(&sb, code)
+            put_varint(&sb, frame_type)
+            put_varint(&sb, reason.len() as u64)
+            sb.push(reason)
+        }
+        ApplicationClose(code, reason)                => {
+            put_varint(&sb, code)
+            put_varint(&sb, reason.len() as u64)
+            sb.push(reason)
+        }
+        HandshakeDone                => { }
+    }
+}
+
+/// The frames, one after the other, as a payload.
+pub fn encode_frames(frames: List[Frame]) -> string {
+    let mut sb = strbuf()
+    for f in frames { f.encode(&sb) }
+    return sb.into_string()
+}
+
+/// The frames of a payload, in order, with a run of PADDING as one
+/// Padding. A payload that holds none is refused with
+/// PROTOCOL_VIOLATION (§12.4), a frame type that is not written in its
+/// fewest bytes the same, an unknown type and a malformed frame with
+/// FRAME_ENCODING_ERROR. Whether each frame may come in the packet it
+/// came in is the connection's to check.
+pub fn parse_frames(payload: string) -> Result[List[Frame], Error] {
+    let mut c = cursor(payload, frame_encoding_error)
+    let mut out = List[Frame]()
+    if c.left() == 0 { return Err(fail(protocol_violation, 0, "a packet without frames")) }
+    while c.left() > 0 {
+        if c.buf[c.at] == 0 {
+            let start = c.at
+            while c.at < c.end && c.buf[c.at] == 0 { c.at += 1 }
+            out.push(Padding(c.at - start))
+            continue
+        }
+        let start = c.at
+        c.frame_type = 0
+        let t = c.varint("a frame's type")?
+        c.frame_type = t
+        if c.at - start != varint_len(t) {
+            return Err(fail(protocol_violation, t, f"frame type 0x{t:x} is written in {c.at - start} bytes, not the fewest"))
+        }
+        out.push(parse_frame(&c, t)?)
+    }
+    return Ok(out)
+}
+
+fn parse_frame(c: mut Cursor, t: u64) -> Result[Frame, Error] {
+    if t == 0x01 { return Ok(Ping) }
+    if t == 0x02 || t == 0x03 { return parse_ack(&c, t == 0x03) }
+    if t == 0x04 {
+        let id = c.varint("the stream ID")?
+        let code = c.varint("the error code")?
+        let final_size = c.varint("the final size")?
+        return Ok(ResetStream(id, code, final_size))
+    }
+    if t == 0x05 {
+        let id = c.varint("the stream ID")?
+        let code = c.varint("the error code")?
+        return Ok(StopSending(id, code))
+    }
+    if t == 0x06 {
+        let offset = c.varint("the offset")?
+        let n = c.varint("the length")?
+        let data = c.bytes(n, "the data")?
+        if offset + n > max_varint { return Err(c.fail("the data ends past 2^62 - 1")) }
+        return Ok(Crypto(offset, data))
+    }
+    if t == 0x07 {
+        let n = c.varint("the token's length")?
+        if n == 0 { return Err(c.fail("an empty token")) }
+        return Ok(NewToken(c.bytes(n, "the token")?))
+    }
+    if t >= 0x08 && t <= 0x0f {
+        let id = c.varint("the stream ID")?
+        let offset = if t & stream_off != 0 { c.varint("the offset")? } else { 0 }
+        let n = if t & stream_len != 0 { c.varint("the length")? } else { c.left() as u64 }
+        let data = c.bytes(n, "the data")?
+        if offset + n > max_varint { return Err(c.fail("the data ends past 2^62 - 1")) }
+        return Ok(Stream(id, offset, data, t & stream_fin != 0))
+    }
+    if t == 0x10 { return Ok(MaxData(c.varint("the maximum")?)) }
+    if t == 0x11 {
+        let id = c.varint("the stream ID")?
+        let max = c.varint("the maximum")?
+        return Ok(MaxStreamData(id, max))
+    }
+    if t == 0x12 || t == 0x13 {
+        let max = c.varint("the maximum")?
+        if max > max_streams { return Err(c.fail(f"{max} streams, past 2^60")) }
+        return Ok(MaxStreams(t == 0x12, max))
+    }
+    if t == 0x14 { return Ok(DataBlocked(c.varint("the limit")?)) }
+    if t == 0x15 {
+        let id = c.varint("the stream ID")?
+        let limit = c.varint("the limit")?
+        return Ok(StreamDataBlocked(id, limit))
+    }
+    if t == 0x16 || t == 0x17 {
+        let limit = c.varint("the limit")?
+        if limit > max_streams { return Err(c.fail(f"{limit} streams, past 2^60")) }
+        return Ok(StreamsBlocked(t == 0x16, limit))
+    }
+    if t == 0x18 {
+        let seq = c.varint("the sequence number")?
+        let retire = c.varint("retire prior to")?
+        if retire > seq { return Err(c.fail(f"retire prior to {retire} is past the sequence number {seq}")) }
+        let n = c.byte("the connection ID's length")?
+        if n < 1 || n as size > max_cid_len { return Err(c.fail(f"a connection ID of {n} bytes, not 1 to 20")) }
+        let cid = c.bytes(n as u64, "the connection ID")?
+        let token = c.bytes(16, "the stateless reset token")?
+        return Ok(NewConnectionId(seq, retire, cid, token))
+    }
+    if t == 0x19 { return Ok(RetireConnectionId(c.varint("the sequence number")?)) }
+    if t == 0x1a { return Ok(PathChallenge(c.bytes(8, "the challenge")?)) }
+    if t == 0x1b { return Ok(PathResponse(c.bytes(8, "the response")?)) }
+    if t == 0x1c {
+        let code = c.varint("the error code")?
+        let frame_type = c.varint("the frame type")?
+        let n = c.varint("the reason's length")?
+        return Ok(ConnectionClose(code, frame_type, c.bytes(n, "the reason")?))
+    }
+    if t == 0x1d {
+        let code = c.varint("the error code")?
+        let n = c.varint("the reason's length")?
+        return Ok(ApplicationClose(code, c.bytes(n, "the reason")?))
+    }
+    if t == 0x1e { return Ok(HandshakeDone) }
+    return Err(c.fail(f"unknown frame type 0x{t:x}"))
+}
+
+// An ACK frame, whose ranges must not count below packet number 0
+// (§19.3.1).
+fn parse_ack(c: mut Cursor, with_ecn: bool) -> Result[Frame, Error] {
+    let largest = c.varint("the largest acknowledged")?
+    let delay = c.varint("the delay")?
+    let count = c.varint("the range count")?
+    let first = c.varint("the first range")?
+    if first > largest { return Err(c.fail(f"the first range of {first} goes below packet 0 from {largest}")) }
+    let mut smallest = largest - first
+    // Each range takes two bytes at least: a count past that is a lie
+    // that would only make the list large.
+    if count > c.left() as u64 / 2 { return Err(c.fail(f"{count} ranges in {c.left()} bytes")) }
+    let mut ranges = List[AckRange]()
+    for _ in 0..count {
+        let gap = c.varint("a gap")?
+        let len = c.varint("a range")?
+        if smallest < gap + 2 { return Err(c.fail("a gap that goes below packet 0")) }
+        let top = smallest - gap - 2
+        if len > top { return Err(c.fail("a range that goes below packet 0")) }
+        smallest = top - len
+        ranges.push(AckRange{ gap: gap, len: len })
+    }
+    let mut ecn: Option[Ecn] = None
+    if with_ecn {
+        let ect0 = c.varint("the ECT(0) count")?
+        let ect1 = c.varint("the ECT(1) count")?
+        let ce = c.varint("the ECN-CE count")?
+        ecn = Some(Ecn{ ect0: ect0, ect1: ect1, ce: ce })
+    }
+    return Ok(Ack(largest, delay, first, ranges, ecn))
+}
