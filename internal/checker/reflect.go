@@ -265,7 +265,7 @@ func (c *Checker) sameGeneric(name string, alts [][]types.Type) types.Type {
 // commonMarkers are the markers every alternative gives.
 func (c *Checker) commonMarkers(alts [][]types.Type) []types.Type {
 	var out []types.Type
-	for _, marker := range []string{"copyable", "shareable", "trivial", "equatable", "hashable", "ordered", "numeric", "formattable"} {
+	for _, marker := range []string{"copyable", "shareable", "trivial", "equatable", "hashable", "ordered", "numeric", "float", "formattable"} {
 		m, ok := c.universe.Lookup(marker).(*types.TypeName)
 		if !ok {
 			continue

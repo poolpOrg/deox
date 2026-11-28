@@ -1820,6 +1820,9 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 			// The float lanes whose encodings a Simd of integers holds.
 			return &operand{mode: convfn, typ: n, conv: "simd_from_bits", pos: e.At}
 		}
+		if ok && e.Sel == "wire_size" && c.wireOf(n) != nil {
+			return c.wireSize(n, e)
+		}
 		if ok && e.Sel == "from_bits" && c.bitsOf(n) != nil {
 			return &operand{mode: convfn, typ: n, conv: e.Sel, pos: e.At}
 		}
