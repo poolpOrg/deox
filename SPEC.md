@@ -3506,7 +3506,11 @@ throughout converts to an `extern "c" fn` pointer to a trampoline that
 moves back onto the task's stack and runs the generated function there,
 in the task's context, so a panic inside a callback unwinds the frames
 above it and aborts as usual; a callback cannot park (§6.1), and a
-yield inside one, `time.sleep` of nothing, returns at once. Foreign
+yield inside one, `time.sleep` of nothing, returns at once. A call
+from a thread of C's own, outside any task, runs on that thread as a
+guest: on a task-sized stack and in a task context the thread keeps
+for its next call, so that what the call owns is released and a panic
+unwinds as on a worker; it cannot park either. Foreign
 calls run on the thread's system stack as §6.1 asks, through a wrapper
 per C pointer type that carries the arguments across the switch.
 Variadic C functions are in: a trailing `...` in an `extern "c"`
@@ -3612,9 +3616,17 @@ each on a thread of its own, the packages' initialisers run as a task
 and waited for, and nothing ends the process when no task is left. A
 call from a thread the runtime did not start becomes a task, and the
 calling thread waits for it, so what it calls may park, spawn and wait
-on sockets as any task does; a call from a task that is in a foreign
-call is a callback, as above. A panic in a library aborts the process,
-as in a program. A shared library (`c-shared`) and the targets of
+on sockets as any task does, unless the exported function is
+`@noblock`, written or inferred (§6.1): nothing it reaches
+parks, so it runs on the calling thread as a guest, as above, for the
+cost of a stack switch instead of a hand-off to a worker and back. A
+call from a task that is in a foreign call is a callback, as above. A
+panic in a library aborts the process, as in a program. A library
+leaves the process's signals to its host: it does not ignore
+`SIGPIPE` as a program does, and a write to a closed pipe or socket on
+its threads, which block the signal (and on Darwin, where a socket's
+`SIGPIPE` is the process's, with `SO_NOSIGPIPE` on each connection),
+fails with an error without the host's handler seeing it. A shared library (`c-shared`) and the targets of
 phones are docs/mobile.md's later steps.
 
 ## 10. Compiler and toolchain
