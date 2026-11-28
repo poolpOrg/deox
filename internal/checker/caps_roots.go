@@ -242,6 +242,10 @@ var stdRoots = map[string]map[Cap]string{
 		0: `AtomicInt.cell Mutex.get Mutex.lock Mutex.swap WaitGroup.add
 			WaitGroup.done WaitGroup.wait atomic mutex wait_group`,
 	},
+	"task": {
+		// Starting a task in a scope is free, as spawn is.
+		0: `cancelled cell launch`,
+	},
 	"time": {
 		// clock and random, step 6 of docs/capabilities.md: none until then.
 		capLater: `local_offset unix_nanos`,

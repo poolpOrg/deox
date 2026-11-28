@@ -1,12 +1,14 @@
 # Checked effects: a design sketch
 
 Status: a sketch, being built step by step. Step 1 of "How it would be
-built" is done, the rest is not decided; the *Done* paragraphs say
-what was built and how it is tested. It is
-written to find out whether a function can promise not to allocate,
-not to panic, not to block, or all three and more, and have the
-checker hold it to that through every call it makes, including the
-calls the compiler makes on its behalf.
+built", the attributes and the inference of `@noblock`, is done, and
+its *Done* paragraph says what was built and how it is tested; steps 2
+to 9 are not built, and `@noalloc`, `@nopanic` and `@realtime` are
+refused with the step that will check them. It is written to find
+out whether a function can promise not to allocate, not to panic, not
+to block, or all three and more, and have the checker hold it to that
+through every call it makes, including the calls the compiler makes on
+its behalf.
 
 ## Why
 
@@ -266,7 +268,7 @@ A header imported as a package (`import "zlib.h"`) gives no effects;
 system stack around a foreign call (§6.1) makes no system call and
 keeps every effect. A callback C calls is checked as any function is.
 
-The standard library's 286 `@builtin` declarations are the runtime's
+The standard library's 352 `@builtin` declarations are the runtime's
 foreign functions, annotated the same way by hand: `@noalloc @nopanic
 @builtin pub fn (l: List[T]) len() -> size`. A wrong one is a bug in
 the runtime, which the sanitizer mode (below) is there to catch.
