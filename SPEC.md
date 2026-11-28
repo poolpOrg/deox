@@ -1821,6 +1821,27 @@ from as well: a task that makes one short call after another without
 parking, a loop of writes, gives way there to what waits, since
 nothing else interrupts a task that does not park.
 
+**The simulated scheduler.** The same runtime compiled with `-DDX_SIM`
+(docs/simulation.md; for now through `DEOX_CFLAGS=-DDX_SIM deox
+build`) runs every task on the program's first thread and starts no
+other: no second worker, no poller, no timer thread and so no monitor.
+A task is what it is in a hosted build, on a stack from the same pool
+with the same prologue check and panic trace, and runs until it parks,
+yields or ends; the next task to run is then drawn from the runnable
+ones, kept in the order they were readied, by a generator seeded from
+`DEOX_SCHED` (a number; a zero is a seed, and the value when the
+variable is unset), one draw wherever there is a choice, so a task
+readied by the one running is no likelier to run next than any other.
+`select`'s starting case comes from a second stream of the same seed.
+A lock is taken, or the task waits its turn and is handed the lock by
+the unlock, as on one thread there is nothing to barge. The same seed,
+binary and inputs give the same interleaving for a program that uses
+channels, `select`, locks and wait groups, whatever the addresses the
+process was laid out at. Sleeps are still on the real clock, the
+network is not simulated and a socket is refused with a panic saying
+so, and a run in which every task waits panics as a deadlock, with the
+seed; what each of these becomes is the sketch's.
+
 Threads are made as they are needed and kept: there are never more
 than the workers plus the calls that were taken from at one time, and
 never more than `DEOX_MAX_THREADS` (256) besides the poller's and the
@@ -1895,7 +1916,11 @@ non-blocking form that falls through when nothing is ready. First-ready in
 source order is deterministic and starves whatever is written last under
 load; starvation bugs are worse than nondeterminism. The runtime's random
 source is seedable, so a test that needs reproducible select behaviour can
-have it.
+have it: `DEOX_SEED` (a nonzero number) seeds the hosted runtime's
+draws, which repeat only with one worker, since the workers share the
+generator and reach it in whatever order they run; under the simulated
+scheduler (§6.2) `DEOX_SCHED` seeds `select`'s draws and the schedule
+together, and the whole run repeats.
 
 Closing is done by the sending side. Receiving from a closed channel yields
 an absence rather than a value. Sending on a closed channel panics.
