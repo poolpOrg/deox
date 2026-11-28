@@ -98,7 +98,7 @@ var commands = []command{
 		long: "usage: deox env [NAME...]\n\nPrints NAME=value lines, each a setting as this run resolves it from the environment; with names,\nthe values alone, one a line."},
 	{name: "clean", lines: []string{"empty the build cache; -modcache also removes the fetched dependencies"},
 		flags: []string{"-modcache", "-n"},
-		long:  "usage: deox clean [-n] [-modcache]\n\nRemoves the compiled objects, the executables, the debug sources and the unpacked standard\nlibrary from the cache directory (`deox env DEOX_CACHE`); all of it is rebuilt on demand.\n-modcache also removes the dependencies `deox get` fetched, which need the network to come back.\n-n prints what would be removed and removes nothing."},
+		long:  "usage: deox clean [-n] [-modcache]\n\nRemoves the compiled objects, the executables, the script keys, the debug sources and the unpacked standard\nlibrary from the cache directory (`deox env DEOX_CACHE`); all of it is rebuilt on demand.\n-modcache also removes the dependencies `deox get` fetched, which need the network to come back.\n-n prints what would be removed and removes nothing."},
 	{name: "completion", args: "SHELL", lines: []string{"print a completion script for bash, zsh or fish"},
 		flags: []string{"bash", "zsh", "fish"},
 		long:  "usage: deox completion (bash|zsh|fish)\n\n  bash:  eval \"$(deox completion bash)\"            in ~/.bashrc\n  zsh:   deox completion zsh > ~/.zfunc/_deox      with ~/.zfunc in $fpath\n  fish:  deox completion fish > ~/.config/fish/completions/deox.fish"},

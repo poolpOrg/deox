@@ -226,6 +226,7 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 		os.Exit(2)
 	}
 	info := check(name, src)
+	lastInfo = info
 	if library {
 		if err := libraryProgram(name, info); err != nil {
 			fmt.Fprintln(os.Stderr, err)

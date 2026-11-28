@@ -1,8 +1,8 @@
 # Start-up, and builds without a system C compiler: a design sketch
 
-Status: a sketch, being built step by step. Step 1 of "How it would
-be built" is done; its *Done* paragraph says what was built. It is
-written for issue #77, from the website's "Not yet a fit" line for
+Status: a sketch, being built step by step. Steps 1 and 2 of "How it
+would be built" are done; their *Done* paragraphs say what was built.
+It is written for issue #77, from the website's "Not yet a fit" line for
 sysadmins: every machine that builds a script needs a C compiler, and
 start-up is slower than sh or Python. It asks where the time of a
 `deox run` goes, for a script that did not change and for one that
@@ -307,6 +307,29 @@ Each step is one pull request, with its own test.
    another `DEOX_CFLAGS`, another `-backend`, `-O`, or another
    `$DEOX_STD` tree does; a file that imports a package of its own
    never takes this path.
+
+   *Done.* `deox run FILE` (cmd/deox/runcmd.go, scriptcache.go) makes
+   the key before it parses: the hash of the `deox` executable, the
+   target, the mode, the backend, `$CC`, `$DEOX_CFLAGS`, `$DEOX_CLANG`,
+   `$DEOX_SYSROOT`, `$DEOX_TCC`, `$DEOX_OPENSSL_DIR`, `$PATH` (which
+   decides the cc, tcc and clang found), `$DEOX_STD` and the hash of
+   its tree, the file's absolute path (a panic names it) and its
+   bytes. `script/KEY` in the cache names the executable in `bin/`;
+   when both are there the run execs it, and otherwise builds as
+   before and writes `script/KEY` if the program's packages, its own
+   aside, are all under the standard library's root and it has no
+   `@embed`. So a header import, a package of its module or a
+   dependency keeps the front end. The compiler is the hash of the
+   executable's bytes, the open question of this sketch settled as its
+   design proposed, kept in `script/self-*` by the executable's path,
+   size and time. `deox clean` removes
+   `script/`. `TestScriptCache` (cmd/deox/cli_test.go) runs a script
+   twice, then overwrites the unpacked prelude in the cache: the
+   unchanged script still runs, and another `$DEOX_CFLAGS`,
+   `-backend=llvm`, `-O`, an edit, and a file that imports a package of
+   its own module each fail on the prelude; and with `$DEOX_STD` set to
+   a copy of std, an edit of that copy reaches the front end.
+   bench/RESULTS.md has the figures.
 3. **zig for this machine when there is no cc**, and the error above
    when there is neither. In `selectToolchain` (cmd/deox/target.go)
    and `target.HostCC`. Test: `selectToolchain` with a `toolEnv` that
@@ -327,10 +350,6 @@ Each step is one pull request, with its own test.
 - **The website's line.** With steps 1 to 3 the sysadmin's "not yet
   a fit" would read: a build needs cc or zig, or a machine to build
   on. Whether that is a fit is the author's to say.
-- **The compiler's hash** for step 2: the bytes of the `deox`
-  executable, or the version a release carries and, for a build from
-  the tree, its commit and whether the tree was clean. The bytes are
-  always right and cost a read of some 20 MB per install.
 - **Remembering the glibc probe** (bench/RESULTS.md, 5 ms of every
   build on glibc) stays useful for directories and modules, which do
   not take step 2's path.
