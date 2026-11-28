@@ -1,0 +1,52 @@
+// A closure that only returns Err says nothing of the T of its Result:
+// T comes from the call, an annotation, or the generic function the
+// call is written in, whose own T is a type there like any other.
+fn run[T](f: fn() -> Result[T, string]) -> Result[T, string] { return f() }
+
+fn again[T](n: int, f: fn() -> Result[T, string]) -> Result[T, string] {
+    if n == 0 { return f() }
+    return again(n - 1, f)
+}
+
+fn fails[T]() -> Result[T, string] {
+    return run(fn() { return Err("inner") })
+}
+
+struct Box[T] { v: T }
+
+fn (b: Box[T]) map_err() -> Result[T, string] {
+    return run(fn() { return Err("boxed") })
+}
+
+fn main() {
+    let a = run(fn() { return Ok(3) })
+    let b: Result[(), string] = run(fn() { return Err("no") })
+    let g = run[bool](fn() { return Err("explicit") })
+    let c = again(2, fn() { return Ok("x") })
+    let e: Result[int, string] = fails()
+    let f = Box[int]{ v: 1 }.map_err()
+    match a {
+        Ok(n) => print(f"{n}")
+        _     => { }
+    }
+    match b {
+        Err(s) => print(s)
+        _      => { }
+    }
+    match c {
+        Ok(s) => print(s)
+        _     => { }
+    }
+    match g {
+        Err(s) => print(s)
+        _      => { }
+    }
+    match e {
+        Err(s) => print(s)
+        _      => { }
+    }
+    match f {
+        Err(s) => print(s)
+        _      => { }
+    }
+}
