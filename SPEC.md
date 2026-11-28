@@ -3648,6 +3648,15 @@ appends a line for each dependency that no line covers, with what its
 packages use on every hosted target, tests included: the lines record
 the present, and a later version that reaches for more is refused.
 
+A grant of `ffi` or `unsafe` is a trust boundary: C and a raw pointer
+can do anything, and the line says that a person read that code and
+what it does. A function of a package so granted, that uses what the
+line grants of the two, charges its callers in other packages the
+line's other capabilities in their place, so a safe wrapper over C
+granted `ffi unsafe` needs no grant from its callers, and one granted
+`ffi unsafe fs` charges them `fs`. What a line does not grant of the
+two is charged as any capability is.
+
 `deox audit DIR` reports them. It checks the package in DIR for every
 hosted target of §8.5, all but `none`, and prints for each module of
 the build, the root first: each place where its code names a function

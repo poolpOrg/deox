@@ -74,8 +74,9 @@ func TestAudit(t *testing.T) {
 
 // TestAuditGrants runs deox audit over a copy of testdata/audit whose
 // manifest grants fast what it uses and fetch nothing: each module is
-// shown with its grant, the root as not checked, and fetch's dial is
-// refused on standard error with an exit status of 1.
+// shown with its grant, the root as not checked and not charged what
+// fast is trusted with, and fetch's dial is refused on standard error
+// with an exit status of 1.
 func TestAuditGrants(t *testing.T) {
 	t.Parallel()
 	std, err := filepath.Abs("../../std")
@@ -102,6 +103,10 @@ func TestAuditGrants(t *testing.T) {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("the report has no %q:\n%s", want, out.String())
 		}
+	}
+	// fast is trusted with C and unsafe, so the root is not charged them.
+	if strings.Contains(out.String(), "fast.sum (") || strings.Contains(out.String(), "ffi     main.dx") {
+		t.Errorf("the root is charged what fast is trusted with:\n%s", out.String())
 	}
 	for _, want := range []string{"example.com/fetch reaches the network, and deox.mod allows it nothing: no allow line names it", "1 grant(s) of deox.mod exceeded"} {
 		if !strings.Contains(errs.String(), want) {

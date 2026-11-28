@@ -263,7 +263,7 @@ func auditTarget(info *checker.Info, mod *checker.Module, std, tgt string, uses 
 				continue
 			}
 			for c := checker.CapFS; c <= checker.CapUnsafe; c <<= 1 {
-				if callee.Set&c != 0 {
+				if callee.Charged()&c != 0 {
 					add(m, c.String(), n.File, n.Pos.Line, n.Pos.Col, auditFuncName(n.Fn))
 				}
 			}
