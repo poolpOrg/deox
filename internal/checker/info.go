@@ -146,6 +146,13 @@ type Info struct {
 	// inferred over its package's call graph for a function with a
 	// body, declared for a builtin or a C function.
 	Effects map[*types.Func]Effect
+	// Caps records what each function and each package uses of the
+	// world outside the program (docs/capabilities.md, caps.go).
+	Caps *Caps
+	// Boxes are the values of a concrete type taken where an interface
+	// is wanted, with the interface: the conversion names the methods
+	// of the type that the interface has.
+	Boxes map[ast.Expr]*types.Named
 	// Erased maps x * m and x / s, a number and a unit's name, to the
 	// number: the unit is attached or stripped by the checker, and the
 	// backends compile the operand alone (docs/units.md).
@@ -364,6 +371,8 @@ func newInfo() *Info {
 		XlHeld:        map[ast.Expr]int{},
 		MapStores:     map[*ast.IndexExpr]*types.Named{},
 		Effects:       map[*types.Func]Effect{},
+		Boxes:         map[ast.Expr]*types.Named{},
+		Caps:          &Caps{Funcs: map[*types.Func]*FuncCaps{}, Packages: map[*types.Package]*FuncCaps{}},
 		Erased:        map[ast.Expr]ast.Expr{},
 	}
 }

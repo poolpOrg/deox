@@ -685,6 +685,11 @@ func (c *Checker) assignable(op *operand, want types.Type) bool {
 	if wn, ok := want.(*types.Named); ok {
 		if it, isIface := wn.Underlying().(*types.Interface); isIface && len(it.Statics) == 0 {
 			if _, ok := c.implements(op.typ, wn); ok {
+				if _, isIf := types.IsInterface(op.typ); op.expr != nil && !isIf {
+					if _, tp := op.typ.(*types.TypeParam); !tp {
+						c.info.Boxes[op.expr] = wn
+					}
+				}
 				return true
 			}
 		}

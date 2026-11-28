@@ -2978,6 +2978,30 @@ ecosystem and confusing in a small one, and under monomorphisation it also
 duplicates every generic instantiation. The rule most likely to loosen
 later; strict first.
 
+**Capabilities.** The checker computes, for every function, what its
+code can do to the world outside the program (docs/capabilities.md):
+`fs`, naming a file or a directory; `net`, opening a connection or a
+listener by address; `process`, starting a process, sending a signal,
+installing a signal handler or reading the environment; `ffi`, a C
+declaration, a header import or a `link` line; `unsafe`, an `unsafe`
+block. A capability is acquired by name: the standard library's
+roots, listed in one table of the checker, are the functions that make
+a handle from a name (`os.open`, `net.dial`, `os.env`,
+`Command.start`), and using a handle once held (`File.read`,
+`Conn.write`) is none. A function uses what it names, transitively: the
+functions it calls or names as values, the defaults of its parameters,
+the closures written in its body, the methods of a value it converts to
+an interface that the interface has, and the methods that the bounds of
+a generic it instantiates ask of the type arguments it chooses. A call
+through an interface, a function value or a bound names nothing: the
+code that made the value named what it runs. A generic body's
+capabilities are its own package's wherever it is compiled. A table
+entry stops the walk (`sqlite.open` is `fs`, `sqlite.open_memory`
+none), and the standard library's own `unsafe` and C are never charged
+to a caller. A package uses the union over its functions and its
+package-level initialisers. The sets are recorded and not yet enforced;
+`deox audit` and the grants of deox.mod are the sketch's later steps.
+
 ### 8.4 Package names and internal packages
 
 A package's **name is its directory name**. There is no package clause in
