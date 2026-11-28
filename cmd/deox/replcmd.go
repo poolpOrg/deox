@@ -23,8 +23,23 @@ func replCommand(args []string, in *os.File, out, errs io.Writer) int {
 		fmt.Fprintf(errs, "deox repl: %v\n", err)
 		return 1
 	}
-	fmt.Fprintln(errs, repl.Banner)
 	s := repl.New(checker.Config{StdRoot: stdRoot(), Target: tgt}, dir)
+	cc, why := repl.HostCompiler(cacheDir())
+	if why == nil && !tgt.IsHost() {
+		why = fmt.Errorf("the session runs on this machine, and -target names %s", tgt)
+	}
+	if why == nil {
+		// The host's output is the terminal's, or the file's, as a
+		// program's is.
+		stdout, ok1 := out.(*os.File)
+		stderr, ok2 := errs.(*os.File)
+		if ok1 && ok2 {
+			s.Start(cc, stdout, stderr)
+		} else {
+			why = fmt.Errorf("the output is not a file")
+		}
+	}
+	fmt.Fprintln(errs, repl.Banner(why))
 	repl.Run(s, in, out, errs, isTerminal(in))
 	return 0
 }
