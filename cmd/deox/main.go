@@ -1276,12 +1276,16 @@ func main() {
 		usage()
 	}
 	name := rest[0]
+	if flags.sched != "" && flags.fuzz != "" {
+		fmt.Fprintln(os.Stderr, "deox test: -fuzz and -sched do not go together: -sched runs the tests under the simulator, -fuzz runs one @fuzz function under the fuzzer; give one")
+		os.Exit(2)
+	}
 	if root, tree := treePattern(name); cmd == "test" && tree {
 		if flags.fuzz != "" {
 			fmt.Fprintln(os.Stderr, "deox test: -fuzz fuzzes one function of one package; name its directory, not a tree")
 			os.Exit(2)
 		}
-		os.Exit(testTree(root, pkgJobs, verbose, bench, mode, cov, os.Stdout, os.Stderr))
+		os.Exit(testTree(root, pkgJobs, verbose, bench, mode, flags.sched, cov, os.Stdout, os.Stderr))
 	}
 	var st os.FileInfo
 	st, err = os.Stat(name)
@@ -1314,7 +1318,7 @@ func main() {
 		}
 		opts := testrun.Options{StdRoot: stdRootFor(name), CC: os.Getenv("CC"), CFlags: strings.Fields(os.Getenv("DEOX_CFLAGS")), Verbose: verbose, Bench: bench,
 			Backend: backend, Clang: os.Getenv("DEOX_CLANG"), Mode: mode,
-			Fuzz: flags.fuzz, FuzzTime: flags.fuzzTime, FuzzCache: filepath.Join(cacheDir(), "fuzz")}
+			Fuzz: flags.fuzz, FuzzTime: flags.fuzzTime, FuzzCache: filepath.Join(cacheDir(), "fuzz"), Sched: flags.schedSeeds}
 		if tgt.IsWasm() {
 			opts.Target, opts.Sysroot = tgt, sysroot
 		}

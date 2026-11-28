@@ -1208,6 +1208,7 @@ A file-level attribute is the first non-comment line of the file.
 @cold fn unlikely() { }
 @deprecated("use open2") fn open() { }
 @test fn parses_empty() { }            // part of the test build
+@test(seeds: 500) fn replicates() { }  // run under the simulator with the seeds 1 to 500 (SPEC §8.5)
 @bench fn hash_1k(n: int) { }          // runs n iterations under deox test -bench
 @fuzz fn parse_never_panics(data: string) { }  // fed inputs by deox test -fuzz
 @embed("data/words.txt") let words: string   // the file's contents, read at build time
@@ -1237,6 +1238,12 @@ in a profile and a panic trace, and a benchmark measures the call it
 is about. `@cold` says the function is rarely called: it is kept out
 of line and its callers are laid out for the path that does not call
 it. `@inline` beside `@noinline` or `@cold` is an error.
+
+`@test` takes one optional argument, by name as a call's is (§5b):
+`@test(seeds: N)`, N an integer literal of 1 or more, runs the test
+under the simulated scheduler with each of the seeds 1 to N (SPEC §6.2,
+§8.5). It is the only argument by name an attribute takes; another
+attribute's arguments are written alone.
 
 `@embed("PATH")` before a package-level `let NAME: string`, written
 with no value, gives it the contents of the file at PATH when the

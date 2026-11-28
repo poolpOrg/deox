@@ -1,9 +1,10 @@
 # Deterministic simulation testing: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 and 2 of "How it
-would be built", the scheduler and the virtual clock, are done, and
-their *Done* paragraphs say what was built and how it is tested; steps
-3 to 8 are not built, so there is no `deox test -sched` yet. It is
+Status: a sketch, being built step by step. Steps 1 to 3 of "How it
+would be built", the scheduler, the virtual clock and `deox test
+-sched`, are done, and their *Done* paragraphs say what was built and
+how it is tested; steps 4 to 8 are not built, so the network is not
+simulated, nothing injects faults and a failure is not shrunk yet. It is
 written to find out whether `deox test` can run a concurrent
 program's tests so that a failing interleaving of its tasks is found
 by a seed, reproduced from it, and made small, and how much of the
@@ -454,6 +455,53 @@ Each step stands alone, with its own test:
    that loses an update across a park passes without `-sched`, fails
    under one of the seeds 1 to 200, and fails again under the seed it
    reports.
+
+   *Done.* `deox test -sched=seed:N DIR` runs every test under the
+   seed N, and `-sched=seeds:K` under the seeds 1 to K; a tree,
+   `DIR/...`, passes the flag to each package's run. `@test(seeds: K)`
+   runs a test under the seeds 1 to K without the flag, whose seeds
+   replace its own. An attribute's argument may now be written by
+   name, as a call's is: the parser keeps the names beside the
+   arguments (`ast.Attr.ArgNames`), the formatter and the tree-sitter
+   grammar write and read them, and the checker takes one only for
+   `@test`, whose one argument is `seeds`, an integer literal of 1 or
+   more; `@test(50)` is refused with the fix that names it, and a wrong
+   name, a zero, a second argument or a name on another attribute each
+   with what to write. The checker records the seeds
+   (`Info.TestSeeds`), and the test table that `gen.go` writes has them
+   beside the names, which the binary prints with `--list-seeds`. The
+   runner (`internal/testrun/sim.go`) links a second binary when a
+   test is simulated, the same program over the runtime compiled with
+   `-DDX_SIM`, cached apart by its flags, and runs the test once per
+   seed, each a process with `DEOX_SCHED` set, as many at a time as
+   there are processors. It reports the smallest seed that fails,
+   whatever run ended first: a seed above one that failed is not
+   started, and those below it all finish. The report is that seed and
+   how many there were, the run's output, and the command that reruns
+   it, `rerun: deox test -sched=seed:N DIR`; the counts of switches and
+   faults and the virtual time the sketch shows wait for steps 5 and 7.
+   Under `DX_SIM` the keys of the tables' hashes and every random byte
+   (`random.entropy`, `os.entropy`, `crypto/rand`) come from two more
+   streams of the seed, after the schedule's and `select`'s, so a
+   `Map` is walked in the seed's order; `DEOX_HASH_SEED` is not read.
+   Benchmarks are not simulated, and `-sched` is refused with
+   `-target wasi/wasm32` (step 8) and beside `-fuzz`. Tested by
+   `TestSimLostUpdate` in internal/testrun (`sim_test.go`), over
+   `testdata/lostupdate`: two deposits read a balance, hand an auditor
+   what they read, which parks them, and write it back plus one. On one
+   worker of the hosted scheduler they take turns and the test passes;
+   the test pins `DEOX_WORKERS=1`, since on several workers the two
+   can run at once and the race is lost about one run in five, which
+   is the bug, found by chance. Under the seeds 1 to 200 it fails,
+   naming a seed, and under that seed alone fails again with the same
+   panic. `TestSimSeedsAttr` runs `testdata/seeded`, where the same
+   deposit under `@test(seeds: 50)` fails without the flag, one that
+   updates under the lock passes its fifty seeds, and a plain test runs
+   once; `TestParseSched` holds the flag's errors to their words;
+   `TestSimRandomness` in cmd/deox holds the hash order,
+   `random.entropy` and `rand.bytes` to the seed, the same with
+   `DEOX_HASH_SEED` set or not and different between two seeds; and
+   `testseeds.dx` holds the checker's errors.
 4. **The simulated network.** Listeners, connections, latency and
    names in the runtime under `dx_rt_*`; `runtime/sim`'s `network`.
    Test: std/net's and std/net/http's tests pass under a hundred seeds;
