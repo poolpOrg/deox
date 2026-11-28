@@ -619,7 +619,7 @@ func (g *Gen) genStmt0(s ast.Stmt) {
 	case *ast.UnsafeStmt:
 		g.genStmt0(s.Body)
 	case *ast.AsmStmt:
-		g.errorf("%s: inline assembly is checked but not compiled yet (docs/asm.md, step 2)", s.Pos())
+		g.genAsm(s)
 	case *ast.SelectStmt:
 		g.genSelect(s)
 	default:

@@ -177,7 +177,9 @@ static inline __attribute__((always_inline)) int dx_stack_strip_call(void) {
 	 * written, and a function inlined into a loop keeps its check out
 	 * of the loop only if the mask is known to survive this. */
 	int over;
-	__asm__ volatile("leaq -128(%%rsp), %%rsp\n\tcall dx_stack_strip\n\tleaq 128(%%rsp), %%rsp" : "=a"(over) : : "cc");
+	/* In either dialect: a unit with inline assembly is compiled with
+	 * -masm=intel (cgen.AsmFlags). */
+	__asm__ volatile("{leaq -128(%%rsp), %%rsp|lea rsp, [rsp - 128]}\n\tcall dx_stack_strip\n\t{leaq 128(%%rsp), %%rsp|lea rsp, [rsp + 128]}" : "=a"(over) : : "cc");
 	return over;
 }
 #define DX_STACK_STRIP() dx_stack_strip_call()

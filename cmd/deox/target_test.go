@@ -579,6 +579,8 @@ func crossRunner(tg target.Target) string {
 // zig cc builds with the musl it carries (statically linked, so qemu
 // needs no sysroot to run it), and for linux/riscv64 and
 // linux-musl/riscv64 (docs/targets.md), under both backends.
+// The inline assembly of docs/asm.md runs here for the other
+// architecture, as TestPrograms runs it for this one.
 func TestCrossBuildRuns(t *testing.T) {
 	slow(t, "cross-builds for the other architecture and runs the result under qemu")
 	if target.Host().OS != "linux" {
@@ -628,10 +630,17 @@ func crossBuildRuns(t *testing.T, tg target.Target) {
 		t.Errorf("sum selftest for %s under %s: %v\n%s", tg, filepath.Base(runner), err, got)
 	}
 	// The same programs, built for this machine, say what the output must be.
-	for _, ex := range []string{"sum", "pipe", "sim", "debug"} {
+	for _, ex := range []string{"sum", "pipe", "sim", "debug", "inlineasm"} {
 		src := "../../examples/" + ex + ".dx"
-		if ex == "debug" {
+		switch ex {
+		case "debug":
 			src = "testdata/debug.dx"
+		case "inlineasm":
+			// docs/asm.md: the other architecture's blocks.
+			if tg.Arch == "riscv64" {
+				continue
+			}
+			src = "../../internal/cgen/testdata/inlineasm.dx"
 		}
 		native, cross := filepath.Join(dir, ex+"-native"), filepath.Join(dir, ex+"-cross")
 		if out, err := deox(t, cache, nil, "build", "-o", native, src); err != nil {
