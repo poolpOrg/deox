@@ -905,6 +905,23 @@ void dx_sort(void *items, dx_size n, dx_size elem_size,
 extern uint64_t dx_hash_k0, dx_hash_k1;
 extern uint64_t dx_hash_a0, dx_hash_a1, dx_hash_b0, dx_hash_b1;
 
+/* The full 128-bit product of two words, its halves XORed together.
+ * Without __int128 (DX_NO_INT128, or a 32-bit target's compiler), from
+ * the four 32-bit partial products: the same bits either way. */
+static inline uint64_t dx_mul_fold(uint64_t a, uint64_t b) {
+#if defined(__SIZEOF_INT128__) && !defined(DX_NO_INT128)
+	unsigned __int128 m = (unsigned __int128)a * b;
+	return (uint64_t)m ^ (uint64_t)(m >> 64);
+#else
+	uint64_t al = (uint32_t)a, ah = a >> 32, bl = (uint32_t)b, bh = b >> 32;
+	uint64_t ll = al * bl, lh = al * bh, hl = ah * bl, hh = ah * bh;
+	uint64_t mid = (ll >> 32) + (uint32_t)lh + (uint32_t)hl;
+	uint64_t lo = (mid << 32) | (uint32_t)ll;
+	uint64_t hi = hh + (lh >> 32) + (hl >> 32) + (mid >> 32);
+	return lo ^ hi;
+#endif
+}
+
 static inline uint64_t dx_hash_u64(uint64_t x) {
 	/* Two folded multiplications: each is the full 128-bit product of
 	 * the word, offset by a secret, and an odd secret, its halves XORed
@@ -913,10 +930,8 @@ static inline uint64_t dx_hash_u64(uint64_t x) {
 	 * step lands the keys in runs of slots: measured, 20 to 70 times
 	 * the cost of an insertion. The fold breaks the line, and the
 	 * second round leaves no word that a single product maps to zero. */
-	unsigned __int128 m = (unsigned __int128)(x ^ dx_hash_b0) * (dx_hash_a0 | 1);
-	uint64_t y = (uint64_t)m ^ (uint64_t)(m >> 64);
-	m = (unsigned __int128)(y ^ dx_hash_b1) * (dx_hash_a1 | 1);
-	return (uint64_t)m ^ (uint64_t)(m >> 64);
+	uint64_t y = dx_mul_fold(x ^ dx_hash_b0, dx_hash_a0 | 1);
+	return dx_mul_fold(y ^ dx_hash_b1, dx_hash_a1 | 1);
 }
 
 /* The bits a float is hashed by. Keys that compare equal must hash

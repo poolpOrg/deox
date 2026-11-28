@@ -1,0 +1,7 @@
+#!/usr/bin/env deox
+// A script's statements are its main, so it has no fn main besides.
+print("top")
+
+fn main() { // ERROR "a script's statements at the top level are its main, so it has no fn main besides"
+    print("main")
+}

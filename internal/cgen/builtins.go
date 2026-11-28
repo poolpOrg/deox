@@ -542,7 +542,11 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "return &self.p->v;"
 	case "task..launch":
 		// The closure moves into the task, which drops it when it ends.
-		body = "dx_spawn_scoped((dx_task_closure){ p_f.env, p_f.fn, p_f.drop }, p_running.p, p_cancel.p);"
+		body = "dx_spawn_scoped((dx_task_closure){ p_f.env, p_f.fn, p_f.drop }, p_running.p, p_cancel.p, p_stop);"
+	case "task..done":
+		// Outside a scope, a channel nobody closes.
+		elem := types.Underlying(sig.Result).(*types.Chan).Elem
+		body = fmt.Sprintf("dx_chan *c = dx_task_stop();\n\treturn c != NULL ? dx_chan_copy(c) : dx_chan_new(sizeof(%s), 0, NULL);", g.cType(elem))
 	case "task..cancelled":
 		body = "dx_atomic *a = dx_task_scope();\n\treturn a != NULL && __atomic_load_n(&a->v, __ATOMIC_SEQ_CST) != 0;"
 	case "sync..wait_group":
