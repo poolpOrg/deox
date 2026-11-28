@@ -1,0 +1,349 @@
+// The wire format against RFC 9000's examples and RFC 9001's packets,
+// round trips of every frame and of the transport parameters, and
+// each malformed case refused with its code.
+import "encoding/hex"
+
+fn hx(s: string) -> string {
+    return hex.decode(s) or "not hex"
+}
+
+fn varint_bytes(v: u64) -> string {
+    let mut sb = strbuf()
+    put_varint(&sb, v)
+    return sb.into_string()
+}
+
+fn zeros(n: size) -> string {
+    let mut sb = strbuf()
+    for _ in 0..n { sb.push_byte(0) }
+    return sb.into_string()
+}
+
+@test fn varints_are_rfc_9000s_examples() {
+    // §16 and Appendix A.1: each length, and 37 in two bytes.
+    let cases = [
+        ("c2197c5eff14e88c", 151288809941952652 as u64),
+        ("9d7f3e7d", 494878333 as u64),
+        ("7bbd", 15293 as u64),
+        ("25", 37 as u64),
+    ]
+    for (text, v) in cases {
+        let b = hx(text)
+        assert(read_varint(b, 0) == Some((v, b.len())), f"{text} reads as {v}")
+        assert(varint_bytes(v) == b, f"{v} writes as {text}")
+        assert(varint_len(v) == b.len(), f"{v} takes {b.len()} bytes")
+    }
+    assert(read_varint(hx("4025"), 0) == Some((37 as u64, 2 as size)), "37 in two bytes")
+    assert(read_varint(hx("9d7f3e"), 0) == None, "a varint cut short")
+    assert(read_varint("", 0) == None, "nothing")
+    assert(varint_bytes(max_varint) == hx("ffffffffffffffff"), "the largest")
+    assert(varint_bytes(63) == hx("3f") && varint_bytes(64) == hx("4040") && varint_bytes(16383) == hx("7fff") && varint_bytes(16384) == hx("80004000"), "the edges of each length")
+}
+
+@test fn rfc_9001s_initial_headers_are_written_and_read() {
+    // Appendix A.2: the client's Initial, unprotected, with its packet
+    // number 2 in four bytes and 1182 bytes of Length.
+    let client = long_header(PacketType.Initial, version1, hx("8394c8f03e515708"), "", "", 2, 4, 1178)
+    assert(client == hx("c300000001088394c8f03e5157080000449e00000002"), "the client's header")
+    let datagram = client + zeros(1178)
+    assert(datagram.len() == 1200, "a client's Initial fills 1200 bytes")
+    match parse_header(datagram, 0, 8) {
+        Ok(h)  => {
+            assert(h.kind == PacketType.Initial && h.version == version1 && h.first == 0xc3, "an Initial of version 1")
+            assert(h.dcid == hx("8394c8f03e515708") && h.scid == "" && h.token == "", "its IDs and its empty token")
+            assert(h.pn_offset == 18 && h.end == 1200, f"its packet number at {h.pn_offset}, its end at {h.end}")
+        }
+        Err(e) => assert(false, e.message())
+    }
+    // Appendix A.3: the server's, with packet number 1 in two bytes.
+    let server = long_header(PacketType.Initial, version1, "", hx("f067a5502a4262b5"), "", 1, 2, 115)
+    assert(server == hx("c1000000010008f067a5502a4262b50040750001"), "the server's header")
+    match parse_header(server + zeros(115), 0, 0) {
+        Ok(h)  => assert(h.kind == PacketType.Initial && h.scid == hx("f067a5502a4262b5") && h.pn_offset == 18 && h.end == 18 + 117, "the server's, read back")
+        Err(e) => assert(false, e.message())
+    }
+}
+
+@test fn rfc_9001s_retry_and_short_header_are_written_and_read() {
+    // Appendix A.4: a Retry with the token "token".
+    let tag = hx("04a265ba2eff4d829058fb3f0f2496ba")
+    let retry = retry_packet(version1, "", hx("f067a5502a4262b5"), "token", tag, 0x0f)
+    assert(retry == hx("ff000000010008f067a5502a4262b5746f6b656e04a265ba2eff4d829058fb3f0f2496ba"), "the Retry")
+    match parse_header(retry, 0, 0) {
+        Ok(h)  => assert(h.kind == PacketType.Retry && h.token == "token" && h.tag == tag && h.end == retry.len(), "the Retry, read back")
+        Err(e) => assert(false, e.message())
+    }
+    // Appendix A.5: a short header with packet number 654360564 in
+    // three bytes and an empty connection ID.
+    let short = short_header("", false, false, 654360564, 3)
+    assert(short == hx("4200bff4"), "the short header")
+    match parse_header(short + "payload", 0, 0) {
+        Ok(h)  => assert(h.kind == PacketType.OneRtt && h.dcid == "" && h.pn_offset == 1 && h.end == 11, "the short header, read back")
+        Err(e) => assert(false, e.message())
+    }
+    assert(short_header(hx("0102"), true, true, 7, 1) == hx("64010207"), "spin and key phase")
+}
+
+@test fn coalesced_packets_and_other_versions() {
+    let a = long_header(PacketType.Initial, version1, hx("01020304"), hx("05"), "tok", 0, 1, 3) + "abc"
+    let b = long_header(PacketType.Handshake, version1, hx("01020304"), hx("05"), "", 1, 1, 2) + "de"
+    let d = a + b
+    match parse_header(d, 0, 4) {
+        Ok(h)  => {
+            assert(h.token == "tok" && h.end == a.len(), "the first ends where the second starts")
+            match parse_header(d, h.end, 4) {
+                Ok(h2) => assert(h2.kind == PacketType.Handshake && h2.end == d.len(), "the second")
+                Err(e) => assert(false, e.message())
+            }
+        }
+        Err(e) => assert(false, e.message())
+    }
+    // A version this package does not speak: IDs up to 255 bytes, read
+    // so that a server can answer with the versions it has.
+    let mut other = strbuf()
+    other.push(hx("c01a2a3a4a"))
+    other.push_byte(30)
+    other.push(zeros(30))
+    other.push_byte(0)
+    other.push("whatever follows")
+    match parse_header(other.into_string(), 0, 8) {
+        Ok(h)  => assert(h.kind == PacketType.Unsupported && h.version == 0x1a2a3a4a && h.dcid.len() == 30, "an unsupported version")
+        Err(e) => assert(false, e.message())
+    }
+    let vn = version_negotiation(hx("aa"), hx("bbcc"), two_versions(), 0x55)
+    assert(vn == hx("d50000000001aa02bbcc000000016b3343cf"), "a Version Negotiation")
+    match parse_header(vn, 0, 0) {
+        Ok(h)  => assert(h.kind == PacketType.VersionNegotiation && h.versions == two_versions() && h.dcid == hx("aa") && h.scid == hx("bbcc"), "read back")
+        Err(e) => assert(false, e.message())
+    }
+}
+
+fn two_versions() -> List[u32] {
+    let mut vs = List[u32]()
+    vs.push(version1)
+    vs.push(0x6b3343cf)
+    return vs
+}
+
+fn header_refused(d: string, why: string) {
+    match parse_header(d, 0, 4) {
+        Ok(_)  => assert(false, f"{why}: taken")
+        Err(e) => assert(e.code == protocol_violation, f"{why}: {e.message()}")
+    }
+}
+
+@test fn malformed_headers_are_refused() {
+    header_refused("", "nothing")
+    header_refused(hx("0001020304"), "a short header with its fixed bit 0")
+    header_refused(hx("40010203"), "a short header cut inside its ID")
+    header_refused(hx("4001020304"), "a short header without a packet number")
+    header_refused(hx("8000000001000000"), "a long header with its fixed bit 0")
+    header_refused(hx("c00000000115"), "a destination ID of 21 bytes")
+    header_refused(long_header(PacketType.Handshake, version1, "", "", "", 0, 1, 10) + "short", "a Length past the datagram")
+    header_refused(hx("e00000000100000000"), "a Length of 0")
+    header_refused(hx("f0000000010000") + zeros(16), "a Retry with an empty token")
+    header_refused(hx("f0000000010000") + zeros(15), "a Retry shorter than its tag")
+    header_refused(hx("80000000000000000001"), "a version list cut short")
+    header_refused(hx("c0000000"), "a version cut short")
+}
+
+fn every_frame() -> List[Frame] {
+    let mut fs = List[Frame]()
+    fs.push(Ping)
+    let mut ranges = List[AckRange]()
+    ranges.push(AckRange{ gap: 0, len: 5 })
+    ranges.push(AckRange{ gap: 900, len: 80 })
+    let no_ecn: Option[Ecn] = None
+    fs.push(Ack(1000, 25, 3, ranges, no_ecn))
+    fs.push(Ack(7, 0, 7, List[AckRange](), Some(Ecn{ ect0: 1, ect1: 2, ce: 3 })))
+    fs.push(ResetStream(4, 0x10c, 70000))
+    fs.push(StopSending(8, 0))
+    fs.push(Crypto(0, "client hello"))
+    fs.push(Crypto(1 << 20, "more"))
+    fs.push(NewToken("a token"))
+    fs.push(Stream(0, 0, "hello", false))
+    fs.push(Stream(4, 300, "", true))
+    fs.push(Stream(max_varint - 3, 1 << 40, "abc", true))
+    fs.push(MaxData(1 << 30))
+    fs.push(MaxStreamData(2, 65536))
+    fs.push(MaxStreams(true, 100))
+    fs.push(MaxStreams(false, max_streams))
+    fs.push(DataBlocked(10))
+    fs.push(StreamDataBlocked(6, 11))
+    fs.push(StreamsBlocked(true, 3))
+    fs.push(StreamsBlocked(false, 0))
+    fs.push(NewConnectionId(3, 1, hx("0102030405060708"), zeros(16)))
+    fs.push(RetireConnectionId(1))
+    fs.push(PathChallenge("12345678"))
+    fs.push(PathResponse("87654321"))
+    fs.push(ConnectionClose(frame_encoding_error, 0x08, "bad stream"))
+    fs.push(ApplicationClose(0x101, ""))
+    fs.push(HandshakeDone)
+    fs.push(Padding(5))
+    return fs
+}
+
+@test fn every_frame_round_trips() {
+    let fs = every_frame()
+    let wire = encode_frames(fs)
+    match parse_frames(wire) {
+        Ok(back) => {
+            assert(back.len() == fs.len(), f"{back.len()} frames back of {fs.len()}")
+            for i in 0..fs.len() {
+                assert(back[i] == fs[i], f"frame {i}, of type 0x{fs[i].kind():x}")
+            }
+        }
+        Err(e)   => assert(false, e.message())
+    }
+    // Each alone, so that one frame's length cannot hide in another's.
+    for f in fs {
+        let mut sb = strbuf()
+        f.encode(&sb)
+        let one = sb.into_string()
+        match parse_frames(one) {
+            Ok(back) => assert(back.len() == 1 && back[0] == f, f"type 0x{f.kind():x} alone")
+            Err(e)   => assert(false, f"type 0x{f.kind():x} alone: {e.message()}")
+        }
+    }
+}
+
+@test fn frames_as_rfc_9001_writes_them() {
+    // Appendix A.2's payload: a CRYPTO frame of 241 bytes at offset 0,
+    // then PADDING to fill the packet.
+    let hello = zeros(240) + "x"
+    let payload = hx("060040f1") + hello + zeros(917)
+    match parse_frames(payload) {
+        Ok(fs) => {
+            assert(fs.len() == 2, f"{fs.len()} frames")
+            assert(fs[0] == Frame.Crypto(0, hello), "the CRYPTO frame")
+            assert(fs[1] == Frame.Padding(917), "the padding")
+        }
+        Err(e) => assert(false, e.message())
+    }
+    // A STREAM frame without LEN runs to the end of the packet, and one
+    // with OFF and FIN keeps both.
+    match parse_frames(hx("0d0405") + "rest") {
+        Ok(fs) => assert(fs.len() == 1 && fs[0] == Frame.Stream(4, 5, "rest", true), "OFF, FIN and no LEN")
+        Err(e) => assert(false, e.message())
+    }
+    assert(Frame.Stream(0, 0, "", false).kind() == 0x0a && Frame.Stream(0, 1, "", true).kind() == 0x0f, "STREAM types")
+    let no_ecn: Option[Ecn] = None
+    assert(Frame.Ping.is_ack_eliciting() && !Frame.Padding(1).is_ack_eliciting() && !Frame.Ack(0, 0, 0, List[AckRange](), no_ecn).is_ack_eliciting(), "ack-eliciting")
+}
+
+fn frame_refused(payload: string, code: u64, frame_type: u64, why: string) {
+    match parse_frames(payload) {
+        Ok(_)  => assert(false, f"{why}: taken")
+        Err(e) => assert(e.code == code && e.frame_type == frame_type, f"{why}: {e.message()}, of frame type 0x{e.frame_type:x}")
+    }
+}
+
+@test fn malformed_frames_are_refused_with_their_codes() {
+    frame_refused("", protocol_violation, 0, "a payload without frames")
+    frame_refused(hx("4001"), protocol_violation, 0x01, "PING in two bytes")
+    frame_refused(hx("21"), frame_encoding_error, 0x21, "an unknown type")
+    frame_refused(hx("40"), frame_encoding_error, 0, "a type cut short")
+    frame_refused(hx("0a0005") + "ab", frame_encoding_error, 0x0a, "STREAM data past the packet")
+    frame_refused(hx("0e00ffffffffffffffff01") + "a", frame_encoding_error, 0x0e, "STREAM data past 2^62 - 1")
+    frame_refused(hx("02050000") + "", frame_encoding_error, 0x02, "an ACK cut short")
+    frame_refused(hx("0205000006"), frame_encoding_error, 0x02, "an ACK's first range below 0")
+    frame_refused(hx("02050001000400"), frame_encoding_error, 0x02, "an ACK's gap below 0")
+    frame_refused(hx("02050001000206"), frame_encoding_error, 0x02, "an ACK's range below 0")
+    frame_refused(hx("0205003f00"), frame_encoding_error, 0x02, "an ACK with more ranges than bytes")
+    frame_refused(hx("0305000000"), frame_encoding_error, 0x03, "an ACK without its ECN counts")
+    frame_refused(hx("0700"), frame_encoding_error, 0x07, "an empty NEW_TOKEN")
+    frame_refused(hx("12d000000000000001"), frame_encoding_error, 0x12, "MAX_STREAMS past 2^60")
+    frame_refused(hx("17d000000000000001"), frame_encoding_error, 0x17, "STREAMS_BLOCKED past 2^60")
+    frame_refused(hx("18010208") + zeros(8 + 16), frame_encoding_error, 0x18, "retire prior to past the sequence number")
+    frame_refused(hx("18020115") + zeros(21 + 16), frame_encoding_error, 0x18, "a connection ID of 21 bytes")
+    frame_refused(hx("18020100") + zeros(16), frame_encoding_error, 0x18, "a connection ID of 0 bytes")
+    frame_refused(hx("18020108") + zeros(8 + 15), frame_encoding_error, 0x18, "a reset token cut short")
+    frame_refused(hx("1a0102"), frame_encoding_error, 0x1a, "a PATH_CHALLENGE cut short")
+    frame_refused(hx("1c070805") + "bad", frame_encoding_error, 0x1c, "a reason cut short")
+    frame_refused(hx("01") + hx("1e") + hx("ff"), frame_encoding_error, 0, "a type cut short after good frames")
+}
+
+fn full_params() -> Params {
+    let mut p = params()
+    p.original_dcid = Some(hx("8394c8f03e515708"))
+    p.max_idle_timeout = 30000
+    p.stateless_reset_token = Some(zeros(15) + "z")
+    p.max_udp_payload_size = 1472
+    p.initial_max_data = 1 << 20
+    p.initial_max_stream_data_bidi_local = 1 << 18
+    p.initial_max_stream_data_bidi_remote = 1 << 17
+    p.initial_max_stream_data_uni = 1 << 16
+    p.initial_max_streams_bidi = 100
+    p.initial_max_streams_uni = 3
+    p.ack_delay_exponent = 8
+    p.max_ack_delay = 100
+    p.disable_active_migration = true
+    p.preferred_address = Some(PreferredAddress{ ipv4: hx("7f000001"), ipv4_port: 4433, ipv6: zeros(15) + hx("01"), ipv6_port: 4434, cid: hx("aabbccdd"), reset_token: zeros(16) })
+    p.active_connection_id_limit = 8
+    p.initial_scid = Some("")
+    p.retry_scid = Some(hx("0102"))
+    return p
+}
+
+@test fn transport_parameters_round_trip() {
+    let p = full_params()
+    match decode_params(encode_params(p), true) {
+        Ok(back) => assert(back == p, "every parameter, from a server")
+        Err(e)   => assert(false, e.message())
+    }
+    assert(encode_params(params()) == "", "the defaults are not written")
+    match decode_params("", false) {
+        Ok(back) => assert(back == params(), "nothing is the defaults")
+        Err(e)   => assert(false, e.message())
+    }
+    // A client's: initial_scid and limits, nothing of a server's.
+    let mut c = params()
+    c.initial_scid = Some(hx("01020304"))
+    c.initial_max_data = 4096
+    assert(encode_params(c) == hx("04025000") + hx("0f0401020304"), "a client's, on the wire")
+    // A parameter this package does not know, a reserved one (31 * N +
+    // 27) among them, is passed over.
+    match decode_params(hx("1b0161") + hx("404000") + hx("010125"), false) {
+        Ok(back) => assert(back.max_idle_timeout == 37, "unknown parameters passed over")
+        Err(e)   => assert(false, e.message())
+    }
+}
+
+fn params_refused(ext: string, from_server: bool, why: string) {
+    match decode_params(ext, from_server) {
+        Ok(_)  => assert(false, f"{why}: taken")
+        Err(e) => assert(e.code == transport_parameter_error && e.frame_type == 0, f"{why}: {e.message()}")
+    }
+}
+
+@test fn malformed_transport_parameters_are_refused() {
+    params_refused(hx("010105010105"), true, "a parameter given twice")
+    params_refused(hx("1b00") + hx("1b00"), true, "an unknown parameter given twice")
+    params_refused(hx("0000"), false, "original_destination_connection_id from a client")
+    params_refused(hx("02") + hx("10") + zeros(16), false, "a stateless reset token from a client")
+    params_refused(hx("1000"), false, "retry_source_connection_id from a client")
+    params_refused(hx("02") + hx("0f") + zeros(15), true, "a reset token of 15 bytes")
+    params_refused(hx("030244af"), true, "max_udp_payload_size 1199")
+    params_refused(hx("0a0115"), true, "ack_delay_exponent 21")
+    params_refused(hx("0b0480004000"), true, "max_ack_delay 2^14")
+    params_refused(hx("0e0101"), true, "active_connection_id_limit 1")
+    params_refused(hx("08") + hx("08") + hx("d000000000000001"), true, "initial_max_streams_bidi past 2^60")
+    params_refused(hx("01020500"), true, "an integer with a byte after it")
+    params_refused(hx("0100"), true, "an integer of no bytes")
+    params_refused(hx("0c0100"), true, "disable_active_migration with a value")
+    params_refused(hx("0f15") + zeros(21), true, "a connection ID of 21 bytes")
+    params_refused(hx("010501"), true, "a value cut short")
+    params_refused(hx("40"), true, "an ID cut short")
+    params_refused(hx("0d") + hx("29") + zeros(24) + hx("00") + zeros(16), true, "a preferred address with an empty connection ID")
+    params_refused(hx("0d") + hx("10") + zeros(16), true, "a preferred address cut short")
+}
+
+@test fn errors_say_their_codes() {
+    assert(code_name(frame_encoding_error) == "FRAME_ENCODING_ERROR" && code_name(protocol_violation) == "PROTOCOL_VIOLATION", "names")
+    assert(code_name(0x128) == "CRYPTO_ERROR(40)", "a TLS alert")
+    assert(code_name(0x99) == "error 0x99", "an unknown code")
+    match parse_frames(hx("21")) {
+        Ok(_)  => assert(false, "taken")
+        Err(e) => assert(e.message() == "quic: FRAME_ENCODING_ERROR: unknown frame type 0x21", e.message())
+    }
+}

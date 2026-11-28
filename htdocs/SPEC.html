@@ -2271,7 +2271,7 @@ and protocol, those Go keeps in golang.org/x/crypto included),
 <code>encoding/</code> (<code>base64</code>, <code>hex</code>, <code>binary</code>, <code>json</code>, <code>pem</code>), <code>compress/</code>,
 <code>archive/tar</code> and <code>archive/zip</code>, <code>hash/</code>, <code>math/</code> (<code>bigint</code>, <code>decimal</code>,
 <code>random</code>), <code>literal</code> (the shapes a type takes a literal in, §4.2),
-<code>net/</code> (<code>http</code>, <code>https</code>, <code>http2</code>, <code>url</code>, <code>websocket</code>, <code>wss</code>),
+<code>net/</code> (<code>http</code>, <code>https</code>, <code>http2</code>, <code>quic</code>, <code>url</code>, <code>websocket</code>, <code>wss</code>),
 <code>os/</code> (<code>process</code>, <code>pty</code>, <code>term</code>), <code>path/winpath</code> and <code>database/</code>, the
 rest at the top. A package is named by the last element of its path, so
 <code>import "crypto/sha256"</code> is used as <code>sha256</code>; where Go's name differs
@@ -2524,7 +2524,11 @@ one connection per origin, and HTTP/1.1 otherwise); <code>http2</code> (RFC 9113
 with HPACK: what https speaks, a cleartext server for clients that
 start with it, and a ClientConn that many tasks send requests over;
 header blocks, streams, resets, control frames and windows are
-bounded, and server push is refused); <code>websocket</code> (RFC 6455 over a
+bounded, and server push is refused); <code>quic</code> (RFC 9000's wire
+format so far, docs/quic.md: variable-length integers, packet headers
+up to the packet number, every frame and the transport parameters,
+each encoded and parsed, a malformed one refused with the code a
+connection closes with); <code>websocket</code> (RFC 6455 over a
 connection an http handler takes over, or one dialed: accept and
 upgrade with an Origin check and subprotocols, dial, a Conn that
 reads messages while any number of tasks write through its Sender,
