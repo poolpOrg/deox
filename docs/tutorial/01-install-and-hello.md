@@ -125,4 +125,4 @@ package, and `deox doc strings.split` that of one function.
 Your editor can run the compiler as you type: see
 [editors/](../../editors/README.md).
 
-Next: [values, types and control flow](02-values-and-control-flow.md).
+Next: [the basics](02-the-basics.md).

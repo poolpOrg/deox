@@ -10,9 +10,9 @@ let COM1: u16 = 0x3f8
 /// The line status register's bit for an empty transmit register.
 let THRE: u8 = 0x20
 
-@align(4096) @export("boot_pml4") mut boot_pml4: [512]u64 = [512]u64{}
-@align(4096) @export("boot_pdpt") mut boot_pdpt: [512]u64 = [512]u64{}
-@align(4096) @export("boot_pd") mut boot_pd: [512]u64 = [512]u64{}
+@align(4096) @export("boot_pml4") let mut boot_pml4: [512]u64 = [512]u64{}
+@align(4096) @export("boot_pdpt") let mut boot_pdpt: [512]u64 = [512]u64{}
+@align(4096) @export("boot_pd") let mut boot_pd: [512]u64 = [512]u64{}
 
 /// 115200 baud, 8N1, FIFOs on. Called once, by the host, before
 /// anything prints.

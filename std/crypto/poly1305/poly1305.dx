@@ -13,7 +13,7 @@
 //   let tag = poly1305.sum(key, msg)?
 //   if poly1305.verify(key, msg, given)? { ... }
 //
-//   mut m = poly1305.new(key)?
+//   let mut m = poly1305.new(key)?
 //   m.update(head)
 //   m.update(tail)
 //   let tag = m.sum()
@@ -123,21 +123,21 @@ fn absorb(h: mut [3]u64, r: [3]u64, t0: u64, t1: u64, high: u64) {
         u128.wrapping_add(u128.wrapping_mul(u128(h0), u128(r0)), u128.wrapping_mul(u128(h1), u128(s2))),
         u128.wrapping_mul(u128(h2), u128(s1)),
     )
-    mut d1 = u128.wrapping_add(
+    let mut d1 = u128.wrapping_add(
         u128.wrapping_add(u128.wrapping_mul(u128(h0), u128(r1)), u128.wrapping_mul(u128(h1), u128(r0))),
         u128.wrapping_mul(u128(h2), u128(s2)),
     )
-    mut d2 = u128.wrapping_add(
+    let mut d2 = u128.wrapping_add(
         u128.wrapping_add(u128.wrapping_mul(u128(h0), u128(r2)), u128.wrapping_mul(u128(h1), u128(r1))),
         u128.wrapping_mul(u128(h2), u128(r0)),
     )
     // A partial reduction: carries up the limbs, and what leaves the
     // top comes back at the bottom five times over.
-    mut c = u64.truncate(d0 >> 44)
-    mut n0 = u64.truncate(d0) & mask44
+    let mut c = u64.truncate(d0 >> 44)
+    let mut n0 = u64.truncate(d0) & mask44
     d1 = u128.wrapping_add(d1, u128(c))
     c = u64.truncate(d1 >> 44)
-    mut n1 = u64.truncate(d1) & mask44
+    let mut n1 = u64.truncate(d1) & mask44
     d2 = u128.wrapping_add(d2, u128(c))
     c = u64.truncate(d2 >> 42)
     let n2 = u64.truncate(d2) & mask42
@@ -153,7 +153,7 @@ fn absorb(h: mut [3]u64, r: [3]u64, t0: u64, t1: u64, high: u64) {
 /// Feeds data to the authenticator.
 pub fn (m: mut Mac) update(data: string) {
     let n = data.len()
-    mut at: size = 0
+    let mut at: size = 0
     if m.held > 0 {
         while m.held < 16 && at < n {
             m.buf[m.held] = data[at]
@@ -192,20 +192,20 @@ pub fn (m: mut Mac) write(data: string) -> Result[(), io.Error] {
 /// authenticator is unchanged, but a key authenticates one message:
 /// the tags of two different messages under one key give the key away.
 pub fn (m: Mac) sum() -> string {
-    mut h = m.h
+    let mut h = m.h
     if m.held > 0 {
         // The last block: its bytes, a one, and zeros.
-        mut last = [16]u8{}
+        let mut last = [16]u8{}
         for i in 0..m.held { last[i] = m.buf[i] }
         last[m.held] = 1
         absorb(&h, m.r, buf_word(last, 0), buf_word(last, 8), 0)
     }
-    mut h0 = h[0]
-    mut h1 = h[1]
-    mut h2 = h[2]
+    let mut h0 = h[0]
+    let mut h1 = h[1]
+    let mut h2 = h[2]
     // Carry all the way round, twice: the limbs end up in 44, 44 and
     // 42 bits, and h below 2^130.
-    mut c = h1 >> 44
+    let mut c = h1 >> 44
     h1 = h1 & mask44
     h2 = u64.wrapping_add(h2, c)
     c = h2 >> 42
@@ -227,13 +227,13 @@ pub fn (m: Mac) sum() -> string {
     // 2^130 is h reduced when that is so, and negative when it is not:
     // the borrow out of its top limb says which, and becomes a mask
     // that picks one of the two without a branch.
-    mut g0 = u64.wrapping_add(h0, 5)
+    let mut g0 = u64.wrapping_add(h0, 5)
     c = g0 >> 44
     g0 = g0 & mask44
-    mut g1 = u64.wrapping_add(h1, c)
+    let mut g1 = u64.wrapping_add(h1, c)
     c = g1 >> 44
     g1 = g1 & mask44
-    mut g2 = u64.wrapping_sub(u64.wrapping_add(h2, c), 1 << 42)
+    let mut g2 = u64.wrapping_sub(u64.wrapping_add(h2, c), 1 << 42)
     // All ones when g is not negative, zero when it is.
     let keep_g = u64.wrapping_sub(g2 >> 63, 1)
     let keep_h = ~keep_g
@@ -254,7 +254,7 @@ pub fn (m: Mac) sum() -> string {
     // The 128 bits, out of the limbs.
     let lo = h0 | (h1 << 44)
     let hi = (h1 >> 20) | (h2 << 24)
-    mut out = strbuf()
+    let mut out = strbuf()
     binary.push_u64_le(&out, lo)
     binary.push_u64_le(&out, hi)
     return out.into_string()
@@ -263,7 +263,7 @@ pub fn (m: Mac) sum() -> string {
 /// The tag of msg under a 32-byte key, as 16 raw bytes. The key must
 /// be used for this one message only.
 pub fn sum(key: string, msg: string) -> Result[string, Error] {
-    mut m = new(key)?
+    let mut m = new(key)?
     m.update(msg)
     return Ok(m.sum())
 }

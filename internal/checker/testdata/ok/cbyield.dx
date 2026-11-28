@@ -7,14 +7,14 @@ import "ffi"
 import "sync"
 import "time"
 
-mut ran: int = 0
-mut inside: int = 0
+let mut ran: int = 0
+let mut inside: int = 0
 
 fn cmp(a: *ffi.c_void, b: *ffi.c_void) -> ffi.c_int {
     time.sleep(0 * time.millisecond)
     inside += ran
-    mut x: ffi.c_int = 0
-    mut y: ffi.c_int = 0
+    let mut x: ffi.c_int = 0
+    let mut y: ffi.c_int = 0
     unsafe {
         x = *ffi.as_ptr[ffi.c_int](a)
         y = *ffi.as_ptr[ffi.c_int](b)
@@ -35,7 +35,7 @@ fn main() {
     let done = sync.wait_group()
     done.add(1)
     spawn mark(done.copy())
-    mut xs: [8]ffi.c_int = [3, 1, 2, 8, 5, 7, 4, 6]
+    let mut xs: [8]ffi.c_int = [3, 1, 2, 8, 5, 7, 4, 6]
     unsafe { qsort(ffi.as_void[ffi.c_int](&xs[0]), 8, 4, cmp) }
     print(f"inside the callbacks: {inside}")
     done.wait()

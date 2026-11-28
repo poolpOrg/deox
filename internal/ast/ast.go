@@ -143,11 +143,12 @@ type FuncDecl struct {
 
 // Field is a struct field or an enum variant payload field.
 type Field struct {
-	At   token.Pos
-	Pub  bool
-	Mut  bool   // `mut name: T`, a field of an @arena struct assigned through a borrow
-	Name string // may be empty in an enum variant payload
-	Type Type
+	At    token.Pos
+	Attrs []*Attr // @tag(...), before a struct's field (docs/reflection.md)
+	Pub   bool
+	Mut   bool   // `mut name: T`, a field of an @arena struct assigned through a borrow
+	Name  string // may be empty in an enum variant payload
+	Type  Type
 }
 
 // StructDecl is `struct Name[...] : Iface { fields }`.
@@ -308,6 +309,7 @@ func (t *PtrType) Pos() token.Pos   { return t.At }
 
 func (*NamedType) typeNode()  {}
 func (*BoundSet) typeNode()   {}
+func (*BoundParam) typeNode() {}
 func (*BorrowType) typeNode() {}
 func (*ArrayType) typeNode()  {}
 func (*SliceType) typeNode()  {}
@@ -338,7 +340,7 @@ type Block struct {
 // ExprStmt is an expression used as a statement.
 type ExprStmt struct{ X Expr }
 
-// LetStmt is `let pat = v` or `mut name: T = v`.
+// LetStmt is `let pat = v` or `let mut name: T = v`.
 type LetStmt struct {
 	At      token.Pos
 	Mutable bool
@@ -365,6 +367,14 @@ type SendStmt struct {
 // ReturnStmt is `return` or `return v`.
 type ReturnStmt struct {
 	At    token.Pos
+	Value Expr
+}
+
+// FillStmt is `f: value` in the body of a loop that fills a struct
+// literal: the value of the field f is about in this round.
+type FillStmt struct {
+	At    token.Pos
+	Name  string
 	Value Expr
 }
 
@@ -501,6 +511,7 @@ func (s *SpawnStmt) Pos() token.Pos    { return s.At }
 func (s *WithStmt) Pos() token.Pos     { return s.At }
 func (s *UnsafeStmt) Pos() token.Pos   { return s.At }
 func (s *SelectStmt) Pos() token.Pos   { return s.At }
+func (s *FillStmt) Pos() token.Pos     { return s.At }
 
 func (*Block) stmtNode()        {}
 func (*ExprStmt) stmtNode()     {}
@@ -509,6 +520,7 @@ func (*AssignStmt) stmtNode()   {}
 func (*SendStmt) stmtNode()     {}
 func (*ReturnStmt) stmtNode()   {}
 func (*BreakStmt) stmtNode()    {}
+func (*FillStmt) stmtNode()     {}
 func (*ContinueStmt) stmtNode() {}
 func (*IfStmt) stmtNode()       {}
 func (*ForStmt) stmtNode()      {}
@@ -630,7 +642,11 @@ type StructLit struct {
 	At     token.Pos
 	Type   Expr
 	Fields []*FieldInit
-	End    token.Pos // the closing brace
+	// Fill is T{ for f in fields[T] { ...; f: value } }: the literal's
+	// fields given by a loop over them, each in its round by a FillStmt
+	// (docs/reflection.md). Fields is empty then.
+	Fill *ForStmt
+	End  token.Pos // the closing brace
 }
 
 // TupleLit is `(a, b)`; `()` is the unit value.
@@ -828,6 +844,15 @@ type BoundSet struct {
 	Alts [][]Type
 }
 
+// BoundParam is `E: Codec` as a type argument, in an alternative of a
+// fields[...] or variants[...] bound or in an arm of a match type: any
+// type that meets the bounds, which the arm names E.
+type BoundParam struct {
+	At     token.Pos
+	Name   string
+	Bounds []Type
+}
+
 // BindPat binds a name.
 type BindPat struct {
 	At   token.Pos
@@ -901,6 +926,7 @@ func (p *AtPat) Pos() token.Pos       { return p.Bind.At }
 func (p *WildcardPat) Pos() token.Pos { return p.At }
 func (p *TypePat) Pos() token.Pos     { return p.At }
 func (t *BoundSet) Pos() token.Pos    { return t.At }
+func (t *BoundParam) Pos() token.Pos  { return t.At }
 func (t *BorrowType) Pos() token.Pos  { return t.At }
 func (p *BindPat) Pos() token.Pos     { return p.At }
 func (p *LitPat) Pos() token.Pos      { return p.At }

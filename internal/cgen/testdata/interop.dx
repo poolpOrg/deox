@@ -30,7 +30,7 @@ struct Pieces {
 
 fn (p: mut Pieces) read(max: size) -> Result[string, io.Error] {
     if p.pos >= p.data.len() { return Ok("") }
-    mut n = if max < p.step { max } else { p.step }
+    let mut n = if max < p.step { max } else { p.step }
     if p.pos + n > p.data.len() { n = p.data.len() - p.pos }
     let out = p.data[p.pos..p.pos + n].copy()
     p.pos += n
@@ -38,8 +38,8 @@ fn (p: mut Pieces) read(max: size) -> Result[string, io.Error] {
 }
 
 fn streamed(file: string, step: size) -> Result[string, gzip.Error] {
-    mut r = gzip.reader(Pieces{ data: file.copy(), pos: 0, step: step })
-    mut sb = strbuf()
+    let mut r = gzip.reader(Pieces{ data: file.copy(), pos: 0, step: step })
+    let mut sb = strbuf()
     loop {
         let piece = r.read_some(50000)?
         if piece.len() == 0 { break }
@@ -74,15 +74,15 @@ fn unpack(format: string, file: string) -> Result[string, Error] {
 // damaged) and through raw inflate.
 fn fuzz(seed: u64, count: size, file: string) -> Result[(), Error] {
     let original = gzip.decompress(file)?
-    mut state = seed
-    mut rejected: size = 0
-    mut unchanged: size = 0
-    mut raw_rejected: size = 0
+    let mut state = seed
+    let mut rejected: size = 0
+    let mut unchanged: size = 0
+    let mut raw_rejected: size = 0
     for _ in 0..count {
         state = u64.wrapping_add(u64.wrapping_mul(state, 6364136223846793005), 1442695040888963407)
         let at = size(state >> 33) % file.len()
         let byte = u8.truncate(state >> 24)
-        mut sb = strbuf()
+        let mut sb = strbuf()
         sb.push(file[..at])
         match (state >> 16) % 4 {
             0 => {

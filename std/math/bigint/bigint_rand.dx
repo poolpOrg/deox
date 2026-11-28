@@ -10,7 +10,7 @@ import "crypto/rand"
 pub fn random_bits(bits: size) -> Int {
     let n = (bits + 7) / 8
     let raw = rand.bytes(n)
-    mut m = List[u64].filled((n + 7) / 8, 0)
+    let mut m = List[u64].filled((n + 7) / 8, 0)
     for i in 0..n { m[i / 8] = m[i / 8] | (u64(raw[i]) << u64(8 * (i % 8))) }
     if bits % 64 != 0 && m.len() > 0 {
         let top = m.len() - 1
@@ -58,7 +58,7 @@ pub fn (x: Int) is_probable_prime(rounds: int) -> bool {
     let s = n1.trailing_zeros() or 0
     let d = n1.shr(s)
     let mont = new_mont(x.mag)
-    mut two = List[u64]()
+    let mut two = List[u64]()
     two.push(2)
     if !mont.strong_probable_prime(two, d.mag, s, n1.mag) { return false }
     let three = from_u64(3)

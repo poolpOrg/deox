@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>1. Install and hello · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../../index.html"><img src="../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../index.html#features">Features</a>
+    <a href="../../personas.html">Who for</a>
+    <a href="../../docs/README.html" aria-current="page">Docs</a>
+    <a href="../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../index.html">deox</a> › docs › tutorial › <b>01-install-and-hello.md</b></nav>
+<main>
+<h1 id="1-install-and-hello"><a href="#1-install-and-hello">1. Install and hello</a></h1>
+<h2 id="what-you-need"><a href="#what-you-need">What you need</a></h2>
+<p>The compiler is one program, <code>deox</code>. It translates your source to C
+and calls the system's C compiler, so the machine that builds needs one:
+<code>cc</code> on the <code>PATH</code>, gcc or clang. Nothing else is required. The standard
+library is inside the <code>deox</code> binary.</p>
+<p>Linux on amd64 and arm64 and macOS on arm64 are the platforms the
+project is tested on.</p>
+<h2 id="install"><a href="#install">Install</a></h2>
+<p>From a release, with the script at the root of the repository. (At
+the time of writing no release has been tagged yet; until one is, build
+from source as shown below.)</p>
+<pre class="code">curl -fsSLO https://raw.githubusercontent.com/poolpOrg/deox/main/install.sh
+sh install.sh</pre>
+<p>It downloads the archive for your machine, checks its SHA-256 against
+the release's checksum file, and installs <code>deox</code> into <code>~/.local/bin</code>
+(<code>sh install.sh --prefix /usr/local</code> for <code>/usr/local/bin</code>). It refuses
+to install anything it could not verify.</p>
+<p>From source, with Go 1.26 or later:</p>
+<pre class="code">git clone https://github.com/poolpOrg/deox
+cd deox
+go build -o deox ./cmd/deox</pre>
+<p>Put the resulting <code>deox</code> somewhere on your <code>PATH</code>.</p>
+<h2 id="hello"><a href="#hello">Hello</a></h2>
+<p>A program is a file with a <code>main</code> function. Save this as <code>hello.dx</code>:</p>
+<pre class="code" data-lang="dx">fn main() {
+    print("hello, world")
+}</pre>
+<p>Build it and run it:</p>
+<pre class="code">deox build -o hello hello.dx
+./hello</pre>
+<pre class="code">hello, world</pre>
+<p><code>deox build</code> writes a native executable. The first build takes a few
+seconds, because the runtime and the standard packages you import are
+compiled once and cached under <code>~/.cache/deox</code>; after that a small
+program builds in well under a second.</p>
+<p><code>deox check hello.dx</code> type-checks without building. It is fast, and
+it is what you will run most. It prints <code>ok</code> or the errors.</p>
+<h2 id="a-second-program"><a href="#a-second-program">A second program</a></h2>
+<pre class="code" data-lang="dx">import "os"
+
+fn main() {
+    let args = os.args()
+    let name = args.get(1) or "world"
+    print(f"hello, {name}")
+}</pre>
+<p>Three things to notice. <code>import "os"</code> brings in a standard package, and
+its functions are reached through its name. <code>let</code> declares a name that
+is never reassigned. <code>args.get(1)</code> returns an <code>Option[string]</code>, because
+there may be no second argument, and <code>or</code> supplies the value to use
+when there is none.</p>
+<pre class="code">deox build -o greet greet.dx
+./greet
+./greet Ada</pre>
+<pre class="code">hello, world</pre>
+<pre class="code">hello, Ada</pre>
+<p><code>f"..."</code> is an interpolated string: <code>{name}</code> is replaced by the value.</p>
+<p>A file can also be a script. Give it a first line that runs deox and
+make it executable:</p>
+<pre class="code">#!/usr/bin/env deox</pre>
+<pre class="code">chmod +x greet.dx
+./greet.dx Ada</pre>
+<p>The first run compiles it into the cache; later runs of the same text
+start at once. <code>deox greet.dx Ada</code> does the same without the <code>#!</code> line.</p>
+<h2 id="the-formatter-and-the-documentation"><a href="#the-formatter-and-the-documentation">The formatter and the documentation</a></h2>
+<p><code>deox fmt hello.dx</code> rewrites a file in the one canonical style. There
+are no options. <code>deox fmt -l DIR</code> lists the files it would change.</p>
+<p><code>deox doc strings</code> prints the documentation of the standard <code>strings</code>
+package, and <code>deox doc strings.split</code> that of one function.</p>
+<p>Your editor can run the compiler as you type: see
+<a href="../../editors/README.html">editors/</a>.</p>
+<p>Next: <a href="02-values-and-control-flow.html">values, types and control flow</a>.</p>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../main.js" defer></script>
+</body>
+</html>

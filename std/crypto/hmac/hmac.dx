@@ -6,7 +6,7 @@
 //   let tag = hmac.sum(sha256.hash, key, msg)
 //   if hmac.verify(sha256.hash, key, msg, given) { ... }
 //
-//   mut m = hmac.new(sha512.hash384, key)
+//   let mut m = hmac.new(sha512.hash384, key)
 //   m.update(header)
 //   m.update(body)
 //   if !m.verify(given) { return Err(BadTag) }
@@ -68,22 +68,22 @@ pub fn new[H: hash.Hash + copyable](h: H, key: string) -> Mac[H] {
     assert(block <= hash.max_block_size && h.digest_size() <= block, "hmac: the hash's sizes are out of range")
     // The key as one block: itself, or its digest when it is longer
     // than a block, then zeros.
-    mut k = [256]u8{}
+    let mut k = [256]u8{}
     if key.len() > block {
-        mut kh = h.copy()
+        let mut kh = h.copy()
         kh.update(key)
-        mut d = [64]u8{}
+        let mut d = [64]u8{}
         kh.sum_into(&d)
         for i in 0..h.digest_size() { k[i] = d[i] }
         subtle.wipe(&d)
     } else {
         for i in 0..key.len() { k[i] = key[i] }
     }
-    mut pad = [256]u8{}
-    mut inner = h.copy()
+    let mut pad = [256]u8{}
+    let mut inner = h.copy()
     for i in 0..block { pad[i] = k[i] ^ 0x36 }
     inner.update_bytes(pad[..block])
-    mut outer = h.copy()
+    let mut outer = h.copy()
     for i in 0..block { pad[i] = k[i] ^ 0x5c }
     outer.update_bytes(pad[..block])
     subtle.wipe(&k)
@@ -110,9 +110,9 @@ pub fn (m: mut Mac[H]) write(data: string) -> Result[(), io.Error] {
 /// The tag of everything fed so far, as raw bytes, as long as the
 /// digest of the hash. The Mac is unchanged and can take more.
 pub fn (m: Mac[H]) sum() -> string {
-    mut d = [64]u8{}
+    let mut d = [64]u8{}
     m.sum_into(&d)
-    mut out = strbuf()
+    let mut out = strbuf()
     for i in 0..m.outer.digest_size() { out.push_byte(d[i]) }
     return out.into_string()
 }
@@ -121,9 +121,9 @@ pub fn (m: Mac[H]) sum() -> string {
 /// leaves the rest of out as it was, allocating nothing. The Mac is
 /// unchanged.
 pub fn (m: Mac[H]) sum_into(out: mut [64]u8) {
-    mut d = [64]u8{}
+    let mut d = [64]u8{}
     m.inner.sum_into(&d)
-    mut outer = m.outer.copy()
+    let mut outer = m.outer.copy()
     outer.update_bytes(d[..outer.digest_size()])
     outer.sum_into(&out)
 }
@@ -154,7 +154,7 @@ pub fn (m: Mac[H]) block_size() -> size {
 /// The HMAC of msg under key over the hash h, as raw bytes:
 /// `hmac.sum(sha256.hash, key, msg)`.
 pub fn sum[H: hash.Hash + copyable](h: H, key: string, msg: string) -> string {
-    mut m = new(h, key)
+    let mut m = new(h, key)
     m.update(msg)
     return m.sum()
 }

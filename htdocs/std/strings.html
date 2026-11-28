@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>strings · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package strings</h1>
+<p><code>import &quot;strings&quot;</code></p>
+<p>Strings as bytes and as UTF-8 text: searching, splitting and
+joining, trimming, case, parsing numbers, and runes. Offsets and
+lengths count bytes unless a function says runes.</p>
+<p>The empty string occurs at every byte offset of a string, its end
+included, and every function here agrees on it: index finds it at 0
+and last_index at the length, count is the length plus one, replace
+inserts at each of those places, and split and split_n cut a string
+into its bytes. Bytes, not runes: runes are decoded on request.</p>
+<pre><code>strings.split(line, &#34;,&#34;)
+strings.trim_space(s)
+strings.parse_int(&#34;42&#34;)        // Some(42)</code></pre>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#fields"><code>pub fn fields(s: string) -&gt; Fields</code></a></li>
+<li><a href="#index"><code>pub fn index(s: string, sub: string) -&gt; Option[size]</code></a></li>
+<li><a href="#contains"><code>pub fn contains(s: string, sub: string) -&gt; bool</code></a></li>
+<li><a href="#last_index"><code>pub fn last_index(s: string, sub: string) -&gt; Option[size]</code></a></li>
+<li><a href="#common_prefix"><code>pub fn common_prefix(a: string, b: string) -&gt; size</code></a></li>
+<li><a href="#starts_with"><code>pub fn starts_with(s: string, prefix: string) -&gt; bool</code></a></li>
+<li><a href="#ends_with"><code>pub fn ends_with(s: string, suffix: string) -&gt; bool</code></a></li>
+<li><a href="#split"><code>pub fn split(s: string, sep: string) -&gt; List[string]</code></a></li>
+<li><a href="#join"><code>pub fn join(parts: List[string], sep: string) -&gt; string</code></a></li>
+<li><a href="#trim_space"><code>pub fn trim_space(s: string) -&gt; string</code></a></li>
+<li><a href="#replace"><code>pub fn replace(s: string, old: string, new: string) -&gt; string</code></a></li>
+<li><a href="#repeat"><code>pub fn repeat(s: string, n: size) -&gt; string</code></a></li>
+<li><a href="#parse_int"><code>pub fn parse_int(s: string) -&gt; Option[int]</code></a></li>
+<li><a href="#parse_int_base"><code>pub fn parse_int_base(s: string, base: int) -&gt; Option[int]</code></a></li>
+<li><a href="#parse_float"><code>pub fn parse_float(s: string) -&gt; Option[f64]</code></a></li>
+<li><a href="#to_bytes"><code>pub fn to_bytes(s: string) -&gt; bytes</code></a></li>
+<li><a href="#from_bytes"><code>pub fn from_bytes(b: bytes) -&gt; string</code></a></li>
+<li><a href="#decode_rune"><code>pub fn decode_rune(s: string, i: size) -&gt; (rune, size)</code></a></li>
+<li><a href="#runes"><code>pub fn runes(s: string) -&gt; Runes</code></a></li>
+<li><a href="#rune_count"><code>pub fn rune_count(s: string) -&gt; size</code></a></li>
+<li><a href="#rune_len"><code>pub fn rune_len(r: rune) -&gt; size</code></a></li>
+<li><a href="#from_runes"><code>pub fn from_runes(rs: List[rune]) -&gt; string</code></a></li>
+<li><a href="#to_upper"><code>pub fn to_upper(s: string) -&gt; string</code></a></li>
+<li><a href="#to_lower"><code>pub fn to_lower(s: string) -&gt; string</code></a></li>
+<li><a href="#is_space"><code>pub fn is_space(r: rune) -&gt; bool</code></a></li>
+<li><a href="#is_digit"><code>pub fn is_digit(r: rune) -&gt; bool</code></a></li>
+<li><a href="#is_upper"><code>pub fn is_upper(r: rune) -&gt; bool</code></a></li>
+<li><a href="#is_lower"><code>pub fn is_lower(r: rune) -&gt; bool</code></a></li>
+<li><a href="#is_alpha"><code>pub fn is_alpha(r: rune) -&gt; bool</code></a></li>
+<li><a href="#is_alnum"><code>pub fn is_alnum(r: rune) -&gt; bool</code></a></li>
+<li><a href="#is_punct"><code>pub fn is_punct(r: rune) -&gt; bool</code></a></li>
+<li><a href="#rune_upper"><code>pub fn rune_upper(r: rune) -&gt; rune</code></a></li>
+<li><a href="#rune_lower"><code>pub fn rune_lower(r: rune) -&gt; rune</code></a></li>
+<li><a href="#trim"><code>pub fn trim(s: string, cutset: string) -&gt; string</code></a></li>
+<li><a href="#trim_left"><code>pub fn trim_left(s: string, cutset: string) -&gt; string</code></a></li>
+<li><a href="#trim_right"><code>pub fn trim_right(s: string, cutset: string) -&gt; string</code></a></li>
+<li><a href="#trim_prefix"><code>pub fn trim_prefix(s: string, prefix: string) -&gt; string</code></a></li>
+<li><a href="#trim_suffix"><code>pub fn trim_suffix(s: string, suffix: string) -&gt; string</code></a></li>
+<li><a href="#lines"><code>pub fn lines(s: string) -&gt; List[string]</code></a></li>
+<li><a href="#count"><code>pub fn count(s: string, sub: string) -&gt; size</code></a></li>
+<li><a href="#split_n"><code>pub fn split_n(s: string, sep: string, n: size) -&gt; List[string]</code></a></li>
+<li><a href="#pad_left"><code>pub fn pad_left(s: string, width: size, pad: string) -&gt; string</code></a></li>
+<li><a href="#pad_right"><code>pub fn pad_right(s: string, width: size, pad: string) -&gt; string</code></a></li>
+<li><a href="#reverse"><code>pub fn reverse(s: string) -&gt; string</code></a></li>
+<li><a href="#Fields"><code>pub struct Fields { }</code></a>
+<ul>
+<li><a href="#Fields.next"><code>pub fn (it: mut Fields) next() -&gt; Option[string]</code></a></li>
+<li><a href="#Fields.count"><code>pub fn (it: mut Fields) count() -&gt; size</code></a></li>
+</ul>
+</li>
+<li><a href="#Runes"><code>pub struct Runes { ... }</code></a>
+<ul>
+<li><a href="#Runes.next"><code>pub fn (it: mut Runes) next() -&gt; Option[rune]</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Functions</h2>
+<h3 id="fields"><a href="#fields">fn fields</a></h3>
+<pre>pub fn fields(s: string) -&gt; <a href="#Fields">Fields</a></pre>
+<p>An iterator over the pieces of s between runs of ASCII white space,
+without empty pieces: none at all for an empty or all-blank s.</p>
+<h3 id="index"><a href="#index">fn index</a></h3>
+<pre>pub fn index(s: string, sub: string) -&gt; <a href="prelude.html#Option">Option</a>[size]</pre>
+<p>The byte offset of the first occurrence of sub in s; 0 for an empty
+sub.</p>
+<h3 id="contains"><a href="#contains">fn contains</a></h3>
+<pre>pub fn contains(s: string, sub: string) -&gt; bool</pre>
+<p>Whether sub occurs in s; an empty sub occurs in every string.</p>
+<h3 id="last_index"><a href="#last_index">fn last_index</a></h3>
+<pre>pub fn last_index(s: string, sub: string) -&gt; <a href="prelude.html#Option">Option</a>[size]</pre>
+<p>The byte offset of the last occurrence of sub in s; the length of s
+for an empty sub.</p>
+<h3 id="common_prefix"><a href="#common_prefix">fn common_prefix</a></h3>
+<pre>pub fn common_prefix(a: string, b: string) -&gt; size</pre>
+<p>How many bytes a and b have in common from their start, compared
+eight at a time: the length of a match, for a compressor. Never
+more than the shorter of the two.</p>
+<h3 id="starts_with"><a href="#starts_with">fn starts_with</a></h3>
+<pre>pub fn starts_with(s: string, prefix: string) -&gt; bool</pre>
+<p>Whether s begins with the bytes of prefix; true for an empty prefix.</p>
+<h3 id="ends_with"><a href="#ends_with">fn ends_with</a></h3>
+<pre>pub fn ends_with(s: string, suffix: string) -&gt; bool</pre>
+<p>Whether s ends with the bytes of suffix; true for an empty suffix.</p>
+<h3 id="split"><a href="#split">fn split</a></h3>
+<pre>pub fn split(s: string, sep: string) -&gt; <a href="prelude.html#List">List</a>[string]</pre>
+<p>The pieces of s between occurrences of sep: one more than there are
+occurrences, so an empty s gives one empty piece. An empty sep splits
+s into its bytes, one to a piece, and an empty s into no pieces.</p>
+<h3 id="join"><a href="#join">fn join</a></h3>
+<pre>pub fn join(parts: <a href="prelude.html#List">List</a>[string], sep: string) -&gt; string</pre>
+<p>parts joined with sep between them.</p>
+<h3 id="trim_space"><a href="#trim_space">fn trim_space</a></h3>
+<pre>pub fn trim_space(s: string) -&gt; string</pre>
+<p>s without leading and trailing ASCII whitespace.</p>
+<h3 id="replace"><a href="#replace">fn replace</a></h3>
+<pre>pub fn replace(s: string, old: string, new: string) -&gt; string</pre>
+<p>s with every occurrence of old replaced by new. An empty old puts
+new before every byte of s and at its end.</p>
+<h3 id="repeat"><a href="#repeat">fn repeat</a></h3>
+<pre>pub fn repeat(s: string, n: size) -&gt; string</pre>
+<p>s repeated n times.</p>
+<h3 id="parse_int"><a href="#parse_int">fn parse_int</a></h3>
+<pre>pub fn parse_int(s: string) -&gt; <a href="prelude.html#Option">Option</a>[int]</pre>
+<p>A decimal integer with an optional sign, or None.</p>
+<h3 id="parse_int_base"><a href="#parse_int_base">fn parse_int_base</a></h3>
+<pre>pub fn parse_int_base(s: string, base: int) -&gt; <a href="prelude.html#Option">Option</a>[int]</pre>
+<p>An integer in a base from 2 to 36, with an optional sign and
+underscores between digits; base 0 reads a 0x, 0o or 0b prefix and
+is otherwise 10.</p>
+<h3 id="parse_float"><a href="#parse_float">fn parse_float</a></h3>
+<pre>pub fn parse_float(s: string) -&gt; <a href="prelude.html#Option">Option</a>[f64]</pre>
+<p>A float in the usual syntax, including exponents, inf and nan; the
+whole string must be the number.</p>
+<h3 id="to_bytes"><a href="#to_bytes">fn to_bytes</a></h3>
+<pre>pub fn to_bytes(s: string) -&gt; bytes</pre>
+<p>The bytes of s as bytes: the same representation, so the result
+shares the buffer of s and nothing is copied (SPEC §5.2).</p>
+<h3 id="from_bytes"><a href="#from_bytes">fn from_bytes</a></h3>
+<pre>pub fn from_bytes(b: bytes) -&gt; string</pre>
+<p>The bytes of b as a string, sharing its buffer. Nothing checks that
+they are UTF-8.</p>
+<h3 id="decode_rune"><a href="#decode_rune">fn decode_rune</a></h3>
+<pre>pub fn decode_rune(s: string, i: size) -&gt; (rune, size)</pre>
+<p>The rune at byte offset i of s and its length in bytes; an invalid
+or truncated sequence is U+FFFD taking one byte (SPEC §5.2).</p>
+<h3 id="runes"><a href="#runes">fn runes</a></h3>
+<pre>pub fn runes(s: string) -&gt; <a href="#Runes">Runes</a></pre>
+<p>An iterator over the runes of s, as decode_rune reads them: each
+invalid byte comes out as U+FFFD.</p>
+<h3 id="rune_count"><a href="#rune_count">fn rune_count</a></h3>
+<pre>pub fn rune_count(s: string) -&gt; size</pre>
+<p>The number of runes in s.</p>
+<h3 id="rune_len"><a href="#rune_len">fn rune_len</a></h3>
+<pre>pub fn rune_len(r: rune) -&gt; size</pre>
+<p>The length of r in UTF-8.</p>
+<h3 id="from_runes"><a href="#from_runes">fn from_runes</a></h3>
+<pre>pub fn from_runes(rs: <a href="prelude.html#List">List</a>[rune]) -&gt; string</pre>
+<p>The runes joined into a string.</p>
+<h3 id="to_upper"><a href="#to_upper">fn to_upper</a></h3>
+<pre>pub fn to_upper(s: string) -&gt; string</pre>
+<p>s in upper case. ASCII text takes a fast path; anything else goes
+through unicode.to_upper, which maps every script and writes a
+sharp s as &#34;SS&#34;.</p>
+<h3 id="to_lower"><a href="#to_lower">fn to_lower</a></h3>
+<pre>pub fn to_lower(s: string) -&gt; string</pre>
+<p>s in lower case, by unicode.to_lower when it is not all ASCII.</p>
+<h3 id="is_space"><a href="#is_space">fn is_space</a></h3>
+<pre>pub fn is_space(r: rune) -&gt; bool</pre>
+<p>Whether r is white space (Unicode White_Space).</p>
+<h3 id="is_digit"><a href="#is_digit">fn is_digit</a></h3>
+<pre>pub fn is_digit(r: rune) -&gt; bool</pre>
+<p>Whether r is a decimal digit, in any script.</p>
+<h3 id="is_upper"><a href="#is_upper">fn is_upper</a></h3>
+<pre>pub fn is_upper(r: rune) -&gt; bool</pre>
+<p>Whether r is an upper-case letter.</p>
+<h3 id="is_lower"><a href="#is_lower">fn is_lower</a></h3>
+<pre>pub fn is_lower(r: rune) -&gt; bool</pre>
+<p>Whether r is a lower-case letter.</p>
+<h3 id="is_alpha"><a href="#is_alpha">fn is_alpha</a></h3>
+<pre>pub fn is_alpha(r: rune) -&gt; bool</pre>
+<p>Whether r is a letter, with or without case.</p>
+<h3 id="is_alnum"><a href="#is_alnum">fn is_alnum</a></h3>
+<pre>pub fn is_alnum(r: rune) -&gt; bool</pre>
+<p>Whether r is a letter or a decimal digit.</p>
+<h3 id="is_punct"><a href="#is_punct">fn is_punct</a></h3>
+<pre>pub fn is_punct(r: rune) -&gt; bool</pre>
+<p>Whether r is punctuation or a symbol: in ASCII, every printing
+character that is not a letter, a digit or the space.</p>
+<h3 id="rune_upper"><a href="#rune_upper">fn rune_upper</a></h3>
+<pre>pub fn rune_upper(r: rune) -&gt; rune</pre>
+<p>The upper-case form of r, or r when it has none.</p>
+<h3 id="rune_lower"><a href="#rune_lower">fn rune_lower</a></h3>
+<pre>pub fn rune_lower(r: rune) -&gt; rune</pre>
+<p>The lower-case form of r, or r when it has none.</p>
+<h3 id="trim"><a href="#trim">fn trim</a></h3>
+<pre>pub fn trim(s: string, cutset: string) -&gt; string</pre>
+<p>s without leading and trailing bytes from cutset.</p>
+<p>Example:</p>
+<pre><code>assert(strings.trim(&#34;  padded \n&#34;, &#34; \n&#34;) == &#34;padded&#34;, &#34;both ends&#34;)
+assert(strings.trim(&#34;xxyx&#34;, &#34;xy&#34;) == &#34;&#34;, &#34;every byte is in the set&#34;)</code></pre>
+<h3 id="trim_left"><a href="#trim_left">fn trim_left</a></h3>
+<pre>pub fn trim_left(s: string, cutset: string) -&gt; string</pre>
+<p>s without leading bytes from cutset. cutset is a set of bytes, not
+a prefix: for that, trim_prefix.</p>
+<h3 id="trim_right"><a href="#trim_right">fn trim_right</a></h3>
+<pre>pub fn trim_right(s: string, cutset: string) -&gt; string</pre>
+<p>s without trailing bytes from cutset. cutset is a set of bytes, not
+a suffix: for that, trim_suffix.</p>
+<h3 id="trim_prefix"><a href="#trim_prefix">fn trim_prefix</a></h3>
+<pre>pub fn trim_prefix(s: string, prefix: string) -&gt; string</pre>
+<p>s without prefix at its start, or s; an empty prefix removes
+nothing.</p>
+<h3 id="trim_suffix"><a href="#trim_suffix">fn trim_suffix</a></h3>
+<pre>pub fn trim_suffix(s: string, suffix: string) -&gt; string</pre>
+<p>s without suffix at its end, or s; an empty suffix removes nothing.</p>
+<h3 id="lines"><a href="#lines">fn lines</a></h3>
+<pre>pub fn lines(s: string) -&gt; <a href="prelude.html#List">List</a>[string]</pre>
+<p>The lines of s, split on newlines, each without its newline and a
+carriage return before it; a final newline ends the last line
+rather than starting an empty one.</p>
+<p>Example:</p>
+<pre><code>let ls = strings.lines(&#34;one\r\ntwo\n&#34;)
+assert(ls.len() == 2 &amp;&amp; ls[0] == &#34;one&#34; &amp;&amp; ls[1] == &#34;two&#34;, f&#34;{ls.len()} lines&#34;)</code></pre>
+<h3 id="count"><a href="#count">fn count</a></h3>
+<pre>pub fn count(s: string, sub: string) -&gt; size</pre>
+<p>The number of non-overlapping occurrences of sub in s; the length
+of s plus one for an empty sub.</p>
+<h3 id="split_n"><a href="#split_n">fn split_n</a></h3>
+<pre>pub fn split_n(s: string, sep: string, n: size) -&gt; <a href="prelude.html#List">List</a>[string]</pre>
+<p>At most n pieces of s split on sep, the last holding the rest; no
+pieces when n is 0. As split does, an empty sep cuts off one byte
+at a time, and gives no pieces for an empty s.</p>
+<p>Example:</p>
+<pre><code>let kv = strings.split_n(&#34;key=a=b&#34;, &#34;=&#34;, 2)
+assert(kv.len() == 2 &amp;&amp; kv[0] == &#34;key&#34; &amp;&amp; kv[1] == &#34;a=b&#34;, &#34;the rest in the last piece&#34;)</code></pre>
+<h3 id="pad_left"><a href="#pad_left">fn pad_left</a></h3>
+<pre>pub fn pad_left(s: string, width: size, pad: string) -&gt; string</pre>
+<p>s padded on the left with pad to width runes.</p>
+<p>Example:</p>
+<pre><code>assert(strings.pad_left(&#34;7&#34;, 3, &#34;0&#34;) == &#34;007&#34;, &#34;zeros in front&#34;)
+assert(strings.pad_left(&#34;long&#34;, 2, &#34;0&#34;) == &#34;long&#34;, &#34;never cut&#34;)</code></pre>
+<h3 id="pad_right"><a href="#pad_right">fn pad_right</a></h3>
+<pre>pub fn pad_right(s: string, width: size, pad: string) -&gt; string</pre>
+<p>s padded on the right with pad to width runes.</p>
+<h3 id="reverse"><a href="#reverse">fn reverse</a></h3>
+<pre>pub fn reverse(s: string) -&gt; string</pre>
+<p>The runes of s in reverse order.</p>
+<h2>Types</h2>
+<h3 id="Fields"><a href="#Fields">struct Fields</a></h3>
+<pre>@shareable @copyable
+pub struct Fields { }</pre>
+<p>Lazily iterates the whitespace-separated fields of a string. Each field
+is a substring sharing the original buffer (SPEC §5.2): no field is
+allocated or copied, and a field that is kept keeps the whole string
+it came from alive.</p>
+<h4 id="Fields.next"><a href="#Fields.next">fn (Fields) next</a></h4>
+<div class="method">
+<pre>pub fn (it: mut <a href="#Fields">Fields</a>) next() -&gt; <a href="prelude.html#Option">Option</a>[string]</pre>
+<p>The next field, sharing the buffer of the string iterated, or None
+after the last.</p>
+</div>
+<h4 id="Fields.count"><a href="#Fields.count">fn (Fields) count</a></h4>
+<div class="method">
+<pre>pub fn (it: mut <a href="#Fields">Fields</a>) count() -&gt; size</pre>
+<p>How many fields are left, which it then has none of: the fields are
+counted where they start, a byte that is not white space after one
+that is, with no branch per field, several times as fast as a loop
+over next() on text with short words.</p>
+<p>Example:
+assert(strings.fields(&#34;  one two\tthree\n&#34;).count() == 3)</p>
+</div>
+<h3 id="Runes"><a href="#Runes">struct Runes</a></h3>
+<pre>pub struct Runes {
+    // private fields omitted
+}</pre>
+<p>The runes of a string in order, decoded from UTF-8.</p>
+<h4 id="Runes.next"><a href="#Runes.next">fn (Runes) next</a></h4>
+<div class="method">
+<pre>pub fn (it: mut <a href="#Runes">Runes</a>) next() -&gt; <a href="prelude.html#Option">Option</a>[rune]</pre>
+<p>The next rune, or None at the end of the string.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

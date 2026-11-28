@@ -1,0 +1,916 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>prelude · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package prelude</h1>
+<p><code>import &quot;prelude&quot;</code></p>
+<p>The prelude is imported into every package without a name. Everything
+exported here is reachable unqualified: Option and Result, printing
+and panicking, the collections, and the iterator adapters.</p>
+<pre><code>mut xs = List[int]()
+xs.push(3)
+let first = xs.get(0) or 0
+print(f&#34;{xs.len()} items, the first is {first}&#34;)</code></pre>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#print"><code>pub fn print(s: string)</code></a></li>
+<li><a href="#eprint"><code>pub fn eprint(s: string)</code></a></li>
+<li><a href="#assert"><code>pub fn assert(cond: bool, msg: string = &#34;assertion failed&#34;)</code></a></li>
+<li><a href="#close"><code>pub fn close[T](ch: chan T)</code></a></li>
+<li><a href="#panic"><code>pub fn panic(msg: string) -&gt; never</code></a></li>
+<li><a href="#swap"><code>pub fn swap[T](a: mut T, b: mut T)</code></a></li>
+<li><a href="#replace"><code>pub fn replace[T](place: mut T, v: own T) -&gt; T</code></a></li>
+<li><a href="#range"><code>pub fn range(lo: int, hi: int) -&gt; RangeIter</code></a></li>
+<li><a href="#map"><code>pub fn map[I: Iterator, U](it: own I, f: own fn(I.Item) -&gt; U) -&gt; Mapped[I, U]</code></a></li>
+<li><a href="#filter"><code>pub fn filter[I: Iterator](it: own I, keep: own fn(I.Item) -&gt; bool) -&gt; Filtered[I]</code></a></li>
+<li><a href="#take"><code>pub fn take[I: Iterator](it: own I, n: size) -&gt; Taken[I]</code></a></li>
+<li><a href="#enumerate"><code>pub fn enumerate[I: Iterator](it: own I) -&gt; Enumerated[I]</code></a></li>
+<li><a href="#zip"><code>pub fn zip[A: Iterator, B: Iterator](a: own A, b: own B) -&gt; Zipped[A, B]</code></a></li>
+<li><a href="#fold"><code>pub fn fold[I: Iterator, A](it: own I, init: own A, f: fn(A, I.Item) -&gt; A) -&gt; A</code></a></li>
+<li><a href="#count"><code>pub fn count[I: Iterator](it: own I) -&gt; size</code></a></li>
+<li><a href="#collect"><code>pub fn collect[I, T](it: own I) -&gt; List[T] where I: Iterator, I.Item == T</code></a></li>
+<li><a href="#any"><code>pub fn any[I: Iterator](it: own I, pred: fn(I.Item) -&gt; bool) -&gt; bool</code></a></li>
+<li><a href="#all"><code>pub fn all[I: Iterator](it: own I, pred: fn(I.Item) -&gt; bool) -&gt; bool</code></a></li>
+<li><a href="#heap"><code>pub fn heap[T](less: own fn(T, T) -&gt; bool) -&gt; Heap[T]</code></a></li>
+<li><a href="#ordered_map"><code>pub fn ordered_map[K: ordered, V]() -&gt; OrderedMap[K, V]</code></a></li>
+<li><a href="#Option"><code>pub enum Option[T] { ... }</code></a>
+<ul>
+<li><a href="#Option.is_some"><code>pub fn (o: Option[T]) is_some() -&gt; bool</code></a></li>
+<li><a href="#Option.is_none"><code>pub fn (o: Option[T]) is_none() -&gt; bool</code></a></li>
+<li><a href="#Option.take"><code>pub fn (o: mut Option[T]) take() -&gt; Option[T]</code></a></li>
+<li><a href="#Option.replace"><code>pub fn (o: mut Option[T]) replace(v: own T) -&gt; Option[T]</code></a></li>
+</ul>
+</li>
+<li><a href="#Result"><code>pub enum Result[T, E] { ... }</code></a>
+<ul>
+<li><a href="#Result.wrap"><code>pub fn (r: own Result[T, E]) wrap(msg: string) -&gt; Result[T, Error]</code></a></li>
+</ul>
+</li>
+<li><a href="#Error"><code>pub interface Error { ... }</code></a></li>
+<li><a href="#Formattable"><code>pub interface Formattable { ... }</code></a></li>
+<li><a href="#List"><code>pub struct List[T] { }</code></a>
+<ul>
+<li><a href="#List.with_capacity"><code>pub fn List[T].with_capacity(n: size) -&gt; List[T]</code></a></li>
+<li><a href="#List.filled"><code>pub fn List[T].filled(n: size, value: T) -&gt; List[T] where T: copyable</code></a></li>
+<li><a href="#List.push"><code>pub fn (l: mut List[T]) push(x: own T)</code></a></li>
+<li><a href="#List.get"><code>pub fn (l: List[T]) get(i: size) -&gt; borrow Option[T]</code></a></li>
+<li><a href="#List.len"><code>pub fn (l: List[T]) len() -&gt; size</code></a></li>
+<li><a href="#List.sort"><code>pub fn (l: mut List[T]) sort(less: fn(T, T) -&gt; bool)</code></a></li>
+<li><a href="#List.map"><code>pub fn (l: List[T]) map[U](f: fn(T) -&gt; U) -&gt; List[U]</code></a></li>
+<li><a href="#List.pop"><code>pub fn (l: mut List[T]) pop() -&gt; Option[T]</code></a></li>
+<li><a href="#List.remove"><code>pub fn (l: mut List[T]) remove(i: size) -&gt; T</code></a></li>
+<li><a href="#List.clear"><code>pub fn (l: mut List[T]) clear()</code></a></li>
+<li><a href="#List.swap"><code>pub fn (l: mut List[T]) swap(i: size, j: size)</code></a></li>
+<li><a href="#List.contains"><code>pub fn (l: List[T]) contains(x: T) -&gt; bool</code></a></li>
+<li><a href="#List.index_of"><code>pub fn (l: List[T]) index_of(x: T) -&gt; Option[size]</code></a></li>
+<li><a href="#List.extend"><code>pub fn (l: mut List[T]) extend(other: own List[T])</code></a></li>
+<li><a href="#List.first"><code>pub fn (l: List[T]) first() -&gt; borrow Option[T]</code></a></li>
+<li><a href="#List.last"><code>pub fn (l: List[T]) last() -&gt; borrow Option[T]</code></a></li>
+<li><a href="#List.reverse"><code>pub fn (l: mut List[T]) reverse()</code></a></li>
+<li><a href="#List.truncate"><code>pub fn (l: mut List[T]) truncate(n: size)</code></a></li>
+<li><a href="#List.insert"><code>pub fn (l: mut List[T]) insert(i: size, x: own T)</code></a></li>
+<li><a href="#List.binary_search"><code>pub fn (l: List[T]) binary_search(x: T, less: fn(T, T) -&gt; bool) -&gt; Option[size]</code></a></li>
+<li><a href="#List.insert_sorted"><code>pub fn (l: mut List[T]) insert_sorted(x: own T, less: fn(T, T) -&gt; bool)</code></a></li>
+<li><a href="#List.dedup"><code>pub fn (l: mut List[T]) dedup(eq: fn(T, T) -&gt; bool)</code></a></li>
+<li><a href="#List.into_iter"><code>pub fn (l: own List[T]) into_iter() -&gt; ListIter[T]</code></a></li>
+</ul>
+</li>
+<li><a href="#ListIter"><code>pub struct ListIter[T] { ... }</code></a>
+<ul>
+<li><a href="#ListIter.next"><code>pub fn (it: mut ListIter[T]) next() -&gt; Option[T]</code></a></li>
+</ul>
+</li>
+<li><a href="#Iterator"><code>pub interface Iterator { ... }</code></a></li>
+<li><a href="#RangeIter"><code>pub struct RangeIter { ... }</code></a>
+<ul>
+<li><a href="#RangeIter.next"><code>pub fn (r: mut RangeIter) next() -&gt; Option[int]</code></a></li>
+</ul>
+</li>
+<li><a href="#Mapped"><code>pub struct Mapped[I: Iterator, U] { ... }</code></a>
+<ul>
+<li><a href="#Mapped.next"><code>pub fn (m: mut Mapped[I, U]) next() -&gt; Option[U]</code></a></li>
+</ul>
+</li>
+<li><a href="#Filtered"><code>pub struct Filtered[I: Iterator] { ... }</code></a>
+<ul>
+<li><a href="#Filtered.next"><code>pub fn (f: mut Filtered[I]) next() -&gt; Option[I.Item]</code></a></li>
+</ul>
+</li>
+<li><a href="#Taken"><code>pub struct Taken[I: Iterator] { ... }</code></a>
+<ul>
+<li><a href="#Taken.next"><code>pub fn (t: mut Taken[I]) next() -&gt; Option[I.Item]</code></a></li>
+</ul>
+</li>
+<li><a href="#Enumerated"><code>pub struct Enumerated[I: Iterator] { ... }</code></a>
+<ul>
+<li><a href="#Enumerated.next"><code>pub fn (e: mut Enumerated[I]) next() -&gt; Option[(size, I.Item)]</code></a></li>
+</ul>
+</li>
+<li><a href="#Zipped"><code>pub struct Zipped[A: Iterator, B: Iterator] { ... }</code></a>
+<ul>
+<li><a href="#Zipped.next"><code>pub fn (z: mut Zipped[A, B]) next() -&gt; Option[(A.Item, B.Item)]</code></a></li>
+</ul>
+</li>
+<li><a href="#Map"><code>pub struct Map[K: hashable + equatable, V] { }</code></a>
+<ul>
+<li><a href="#Map.insert"><code>pub fn (m: mut Map[K, V]) insert(k: own K, v: own V)</code></a></li>
+<li><a href="#Map.with_capacity"><code>pub fn Map[K, V].with_capacity(n: size) -&gt; Map[K, V]</code></a></li>
+<li><a href="#Map.get"><code>pub fn (m: Map[K, V]) get(k: K) -&gt; borrow Option[V]</code></a></li>
+<li><a href="#Map.len"><code>pub fn (m: Map[K, V]) len() -&gt; size</code></a></li>
+<li><a href="#Map.contains"><code>pub fn (m: Map[K, V]) contains(k: K) -&gt; bool</code></a></li>
+<li><a href="#Map.remove"><code>pub fn (m: mut Map[K, V]) remove(k: K) -&gt; Option[V]</code></a></li>
+<li><a href="#Map.keys"><code>pub fn (m: Map[K, V]) keys() -&gt; List[K]</code></a></li>
+<li><a href="#Map.values"><code>pub fn (m: Map[K, V]) values() -&gt; List[V]</code></a></li>
+<li><a href="#Map.clear"><code>pub fn (m: mut Map[K, V]) clear()</code></a></li>
+<li><a href="#Map.update"><code>pub fn (m: mut Map[K, V]) update(k: K, f: fn(mut V)) -&gt; bool</code></a></li>
+<li><a href="#Map.upsert"><code>pub fn (m: mut Map[K, V]) upsert(k: own K, init: own V, f: fn(mut V))</code></a></li>
+</ul>
+</li>
+<li><a href="#strbuf"><code>pub struct strbuf { }</code></a>
+<ul>
+<li><a href="#strbuf.push"><code>pub fn (b: mut strbuf) push(s: string)</code></a></li>
+<li><a href="#strbuf.push_byte"><code>pub fn (b: mut strbuf) push_byte(x: u8)</code></a></li>
+<li><a href="#strbuf.push_rune"><code>pub fn (b: mut strbuf) push_rune(r: rune)</code></a></li>
+<li><a href="#strbuf.len"><code>pub fn (b: strbuf) len() -&gt; size</code></a></li>
+<li><a href="#strbuf.get"><code>pub fn (b: strbuf) get(i: size) -&gt; Option[u8]</code></a></li>
+<li><a href="#strbuf.into_string"><code>pub fn (b: own strbuf) into_string() -&gt; string</code></a></li>
+<li><a href="#strbuf.push_bytes"><code>pub fn (b: mut strbuf) push_bytes(xs: []u8)</code></a></li>
+<li><a href="#strbuf.copy_within"><code>pub fn (b: mut strbuf) copy_within(from: size, n: size)</code></a></li>
+<li><a href="#strbuf.push_repeat"><code>pub fn (b: mut strbuf) push_repeat(x: u8, n: size)</code></a></li>
+<li><a href="#strbuf.truncate"><code>pub fn (b: mut strbuf) truncate(n: size)</code></a></li>
+<li><a href="#strbuf.reserve"><code>pub fn (b: mut strbuf) reserve(extra: size)</code></a></li>
+<li><a href="#strbuf.with_capacity"><code>pub fn strbuf.with_capacity(n: size) -&gt; strbuf</code></a></li>
+<li><a href="#strbuf.remove_front"><code>pub fn (b: mut strbuf) remove_front(n: size)</code></a></li>
+<li><a href="#strbuf.substring"><code>pub fn (b: strbuf) substring(lo: size, hi: size) -&gt; string</code></a></li>
+<li><a href="#strbuf.as_bytes"><code>pub fn (b: strbuf) as_bytes() -&gt; borrow []u8</code></a></li>
+</ul>
+</li>
+<li><a href="#Set"><code>pub struct Set[T: hashable + equatable] { ... }</code></a>
+<ul>
+<li><a href="#Set.insert"><code>pub fn (s: mut Set[T]) insert(x: own T) -&gt; bool</code></a></li>
+<li><a href="#Set.contains"><code>pub fn (s: Set[T]) contains(x: T) -&gt; bool</code></a></li>
+<li><a href="#Set.remove"><code>pub fn (s: mut Set[T]) remove(x: T) -&gt; bool</code></a></li>
+<li><a href="#Set.len"><code>pub fn (s: Set[T]) len() -&gt; size</code></a></li>
+<li><a href="#Set.items"><code>pub fn (s: Set[T]) items() -&gt; List[T]</code></a></li>
+</ul>
+</li>
+<li><a href="#Deque"><code>pub struct Deque[T] { ... }</code></a>
+<ul>
+<li><a href="#Deque.push_back"><code>pub fn (d: mut Deque[T]) push_back(x: own T)</code></a></li>
+<li><a href="#Deque.push_front"><code>pub fn (d: mut Deque[T]) push_front(x: own T)</code></a></li>
+<li><a href="#Deque.pop_front"><code>pub fn (d: mut Deque[T]) pop_front() -&gt; Option[T]</code></a></li>
+<li><a href="#Deque.pop_back"><code>pub fn (d: mut Deque[T]) pop_back() -&gt; Option[T]</code></a></li>
+<li><a href="#Deque.len"><code>pub fn (d: Deque[T]) len() -&gt; size</code></a></li>
+<li><a href="#Deque.get"><code>pub fn (d: Deque[T]) get(i: size) -&gt; borrow Option[T]</code></a></li>
+<li><a href="#Deque.front"><code>pub fn (d: Deque[T]) front() -&gt; borrow Option[T]</code></a></li>
+<li><a href="#Deque.back"><code>pub fn (d: Deque[T]) back() -&gt; borrow Option[T]</code></a></li>
+</ul>
+</li>
+<li><a href="#Heap"><code>pub struct Heap[T] { ... }</code></a>
+<ul>
+<li><a href="#Heap.push"><code>pub fn (h: mut Heap[T]) push(x: own T)</code></a></li>
+<li><a href="#Heap.pop"><code>pub fn (h: mut Heap[T]) pop() -&gt; Option[T]</code></a></li>
+<li><a href="#Heap.peek"><code>pub fn (h: Heap[T]) peek() -&gt; borrow Option[T]</code></a></li>
+<li><a href="#Heap.len"><code>pub fn (h: Heap[T]) len() -&gt; size</code></a></li>
+</ul>
+</li>
+<li><a href="#OrderedMap"><code>pub struct OrderedMap[K: ordered, V] { ... }</code></a>
+<ul>
+<li><a href="#OrderedMap.len"><code>pub fn (m: OrderedMap[K, V]) len() -&gt; size</code></a></li>
+<li><a href="#OrderedMap.clear"><code>pub fn (m: mut OrderedMap[K, V]) clear()</code></a></li>
+<li><a href="#OrderedMap.get"><code>pub fn (m: OrderedMap[K, V]) get(k: K) -&gt; borrow Option[V]</code></a></li>
+<li><a href="#OrderedMap.contains"><code>pub fn (m: OrderedMap[K, V]) contains(k: K) -&gt; bool</code></a></li>
+<li><a href="#OrderedMap.update"><code>pub fn (m: mut OrderedMap[K, V]) update(k: K, f: fn(mut V)) -&gt; bool</code></a></li>
+<li><a href="#OrderedMap.upsert"><code>pub fn (m: mut OrderedMap[K, V]) upsert(k: own K, init: own V, f: fn(mut V))</code></a></li>
+<li><a href="#OrderedMap.insert"><code>pub fn (m: mut OrderedMap[K, V]) insert(k: own K, v: own V)</code></a></li>
+<li><a href="#OrderedMap.remove"><code>pub fn (m: mut OrderedMap[K, V]) remove(k: K) -&gt; Option[V]</code></a></li>
+<li><a href="#OrderedMap.first"><code>pub fn (m: OrderedMap[K, V]) first() -&gt; borrow Option[V]</code></a></li>
+<li><a href="#OrderedMap.last"><code>pub fn (m: OrderedMap[K, V]) last() -&gt; borrow Option[V]</code></a></li>
+<li><a href="#OrderedMap.each"><code>pub fn (m: OrderedMap[K, V]) each(f: fn(K, V))</code></a></li>
+<li><a href="#OrderedMap.each_range"><code>pub fn (m: OrderedMap[K, V]) each_range(lo: K, hi: K, f: fn(K, V))</code></a></li>
+</ul>
+</li>
+<li><a href="#TreeNode"><code>pub struct TreeNode[K: ordered, V] { ... }</code></a></li>
+</ul>
+<h2>Functions</h2>
+<h3 id="print"><a href="#print">fn print</a></h3>
+<pre>pub fn print(s: string)</pre>
+<p>Writes s and a newline to standard output, at once and whole: lines
+from different tasks do not interleave, and nothing is buffered.</p>
+<h3 id="eprint"><a href="#eprint">fn eprint</a></h3>
+<pre>pub fn eprint(s: string)</pre>
+<p>Prints a line to standard error.</p>
+<h3 id="assert"><a href="#assert">fn assert</a></h3>
+<pre>pub fn assert(cond: bool, msg: string = &#34;assertion failed&#34;)</pre>
+<p>Panics with msg unless cond holds.</p>
+<h3 id="close"><a href="#close">fn close</a></h3>
+<pre>pub fn close[T](ch: chan T)</pre>
+<p>Closes a channel. Values already sent can still be received; after
+them a receive gives None at once and a <code>for</code> over the channel
+ends, while a send panics. Closing twice is harmless.</p>
+<h3 id="panic"><a href="#panic">fn panic</a></h3>
+<pre>pub fn panic(msg: string) -&gt; never</pre>
+<p>Ends the program: writes &#34;panic: &#34; and msg and a stack trace to
+standard error and aborts the whole process, every task with it.
+For bugs; a failure a caller could handle is a Result.</p>
+<h3 id="swap"><a href="#swap">fn swap</a></h3>
+<pre>pub fn swap[T](a: mut T, b: mut T)</pre>
+<p>Exchanges the values of two places: <code>swap(&amp;a, &amp;b)</code>, two fields,
+<code>swap(&amp;p.left, &amp;p.right)</code>, or two fields of the object behind a
+<code>ref mut</code> handle. Nothing is copied or dropped.</p>
+<h3 id="replace"><a href="#replace">fn replace</a></h3>
+<pre>pub fn replace[T](place: mut T, v: own T) -&gt; T</pre>
+<p>Puts v in a place and returns what was there, which the caller now
+owns: the way to move a value out of a field, or of the object
+behind a <code>ref mut</code> handle, where a plain move would leave nothing.</p>
+<pre><code>let old = replace(&amp;conn.buffer, strbuf())</code></pre>
+<h3 id="range"><a href="#range">fn range</a></h3>
+<pre>pub fn range(lo: int, hi: int) -&gt; <a href="#RangeIter">RangeIter</a></pre>
+<p>An iterator over lo, lo + 1, and so on up to hi - 1; none at all
+when hi is not above lo. A <code>for</code> loop writes the same as <code>lo..hi</code>.</p>
+<h3 id="map"><a href="#map">fn map</a></h3>
+<pre>pub fn map[I: <a href="#Iterator">Iterator</a>, U](it: own I, f: own fn(I.Item) -&gt; U) -&gt; <a href="#Mapped">Mapped</a>[I, U]</pre>
+<p>An iterator over f applied to each element of it. Nothing is
+computed until the result is driven, and then one element at a time.</p>
+<h3 id="filter"><a href="#filter">fn filter</a></h3>
+<pre>pub fn filter[I: <a href="#Iterator">Iterator</a>](it: own I, keep: own fn(I.Item) -&gt; bool) -&gt; <a href="#Filtered">Filtered</a>[I]</pre>
+<p>An iterator over the elements of it for which keep returns true, in
+order.</p>
+<h3 id="take"><a href="#take">fn take</a></h3>
+<pre>pub fn take[I: <a href="#Iterator">Iterator</a>](it: own I, n: size) -&gt; <a href="#Taken">Taken</a>[I]</pre>
+<p>An iterator over the first n elements of it, or all of them when it
+has fewer. It asks it for no more than n.</p>
+<h3 id="enumerate"><a href="#enumerate">fn enumerate</a></h3>
+<pre>pub fn enumerate[I: <a href="#Iterator">Iterator</a>](it: own I) -&gt; <a href="#Enumerated">Enumerated</a>[I]</pre>
+<p>An iterator over (index, element) pairs, the index counting from 0.</p>
+<h3 id="zip"><a href="#zip">fn zip</a></h3>
+<pre>pub fn zip[A: <a href="#Iterator">Iterator</a>, B: <a href="#Iterator">Iterator</a>](a: own A, b: own B) -&gt; <a href="#Zipped">Zipped</a>[A, B]</pre>
+<p>An iterator over pairs of the elements of a and b, ending when
+either one ends.</p>
+<h3 id="fold"><a href="#fold">fn fold</a></h3>
+<pre>pub fn fold[I: <a href="#Iterator">Iterator</a>, A](it: own I, init: own A, f: fn(A, I.Item) -&gt; A) -&gt; A</pre>
+<p>fold(it, init, f): f over the elements, from init.</p>
+<h3 id="count"><a href="#count">fn count</a></h3>
+<pre>pub fn count[I: <a href="#Iterator">Iterator</a>](it: own I) -&gt; size</pre>
+<p>The number of elements.</p>
+<h3 id="collect"><a href="#collect">fn collect</a></h3>
+<pre>pub fn collect[I, T](it: own I) -&gt; <a href="#List">List</a>[T] where I: <a href="#Iterator">Iterator</a>, I.Item == T</pre>
+<p>The elements, in a list.</p>
+<h3 id="any"><a href="#any">fn any</a></h3>
+<pre>pub fn any[I: <a href="#Iterator">Iterator</a>](it: own I, pred: fn(I.Item) -&gt; bool) -&gt; bool</pre>
+<p>Whether some element satisfies pred.</p>
+<h3 id="all"><a href="#all">fn all</a></h3>
+<pre>pub fn all[I: <a href="#Iterator">Iterator</a>](it: own I, pred: fn(I.Item) -&gt; bool) -&gt; bool</pre>
+<p>Whether every element satisfies pred.</p>
+<h3 id="heap"><a href="#heap">fn heap</a></h3>
+<pre>pub fn heap[T](less: own fn(T, T) -&gt; bool) -&gt; <a href="#Heap">Heap</a>[T]</pre>
+<p>An empty heap ordered by less, which says whether its first
+argument comes out before its second.</p>
+<h3 id="ordered_map"><a href="#ordered_map">fn ordered_map</a></h3>
+<pre>pub fn ordered_map[K: ordered, V]() -&gt; <a href="#OrderedMap">OrderedMap</a>[K, V]</pre>
+<p>An empty OrderedMap.</p>
+<h2>Types</h2>
+<h3 id="Option"><a href="#Option">enum Option</a></h3>
+<pre>pub enum Option[T] {
+    /// A value is there.
+    Some(T)
+    /// No value.
+    None
+}</pre>
+<p>An optional value.</p>
+<h4 id="Option.is_some"><a href="#Option.is_some">fn (Option) is_some</a></h4>
+<div class="method">
+<pre>pub fn (o: <a href="#Option">Option</a>[T]) is_some() -&gt; bool</pre>
+<p>Whether a value is there. It asks nothing of T: <code>o != None</code> is the
+same question, for an Option of anything.</p>
+</div>
+<h4 id="Option.is_none"><a href="#Option.is_none">fn (Option) is_none</a></h4>
+<div class="method">
+<pre>pub fn (o: <a href="#Option">Option</a>[T]) is_none() -&gt; bool</pre>
+<p>Whether no value is there: <code>o == None</code>.</p>
+</div>
+<h4 id="Option.take"><a href="#Option.take">fn (Option) take</a></h4>
+<div class="method">
+<pre>pub fn (o: mut <a href="#Option">Option</a>[T]) take() -&gt; <a href="#Option">Option</a>[T]</pre>
+<p>Leaves None in the option and returns what it held: the payload
+moves out of a field without a flag or a copy.</p>
+<pre><code>if let Some(job) = own worker.current.take() { job.run() }</code></pre>
+</div>
+<h4 id="Option.replace"><a href="#Option.replace">fn (Option) replace</a></h4>
+<div class="method">
+<pre>pub fn (o: mut <a href="#Option">Option</a>[T]) replace(v: own T) -&gt; <a href="#Option">Option</a>[T]</pre>
+<p>Puts Some(v) in the option and returns what it held.</p>
+</div>
+<h3 id="Result"><a href="#Result">enum Result</a></h3>
+<pre>pub enum Result[T, E] {
+    /// Success, with its value.
+    Ok(T)
+    /// Failure, with what went wrong.
+    Err(E)
+}</pre>
+<p>A value or an error.</p>
+<h4 id="Result.wrap"><a href="#Result.wrap">fn (Result) wrap</a></h4>
+<div class="method">
+<pre>pub fn (r: own <a href="#Result">Result</a>[T, E]) wrap(msg: string) -&gt; <a href="#Result">Result</a>[T, <a href="#Error">Error</a>]</pre>
+<p>Attach context to an error on the way out (SPEC §7.3).</p>
+</div>
+<h3 id="Error"><a href="#Error">interface Error</a></h3>
+<pre>pub interface Error {
+    /// The error as text for a person, without a trailing newline.
+    fn message() -&gt; string
+}</pre>
+<p>The boxed error interface (SPEC §7.1). Any type with a message()
+method converts into it through ? and or.</p>
+<h3 id="Formattable"><a href="#Formattable">interface Formattable</a></h3>
+<pre>pub interface Formattable {
+    /// The text an f-string puts in place of `{x}`.
+    fn format() -&gt; string
+}</pre>
+<p>What an f-string can interpolate, beyond the built-in types.</p>
+<h3 id="List"><a href="#List">struct List</a></h3>
+<pre>@shareable @copyable
+pub struct List[T] { }</pre>
+<p>A growable, uniquely owned sequence.</p>
+<h4 id="List.with_capacity"><a href="#List.with_capacity">fn List.with_capacity</a></h4>
+<div class="method">
+<pre>pub fn <a href="#List">List</a>[T].with_capacity(n: size) -&gt; <a href="#List">List</a>[T]</pre>
+<p>An empty list with room for n elements: the first n pushes do not
+allocate. For a list whose size is known before it is filled; one
+that grows by pushes alone doubles its room as it goes, and holds
+the old and the new while it moves.</p>
+<pre><code>mut out = List[u8].with_capacity(input.len())</code></pre>
+</div>
+<h4 id="List.filled"><a href="#List.filled">fn List.filled</a></h4>
+<div class="method">
+<pre>pub fn <a href="#List">List</a>[T].filled(n: size, value: T) -&gt; <a href="#List">List</a>[T] where T: copyable</pre>
+<p>A list of n copies of value, allocated once and to that size.</p>
+<pre><code>mut seen = List.filled(n, false)</code></pre>
+</div>
+<h4 id="List.push"><a href="#List.push">fn (List) push</a></h4>
+<div class="method">
+<pre>pub fn (l: mut <a href="#List">List</a>[T]) push(x: own T)</pre>
+<p>Appends x, in constant time amortised.</p>
+</div>
+<h4 id="List.get"><a href="#List.get">fn (List) get</a></h4>
+<div class="method">
+<pre>pub fn (l: <a href="#List">List</a>[T]) get(i: size) -&gt; borrow <a href="#Option">Option</a>[T]</pre>
+<p>The element at i, borrowed from the list; None when i is len() or
+more.</p>
+</div>
+<h4 id="List.len"><a href="#List.len">fn (List) len</a></h4>
+<div class="method">
+<pre>pub fn (l: <a href="#List">List</a>[T]) len() -&gt; size</pre>
+<p>The number of elements.</p>
+</div>
+<h4 id="List.sort"><a href="#List.sort">fn (List) sort</a></h4>
+<div class="method">
+<pre>pub fn (l: mut <a href="#List">List</a>[T]) sort(less: fn(T, T) -&gt; bool)</pre>
+<p>Sorts the list in place so that less(b, a) holds for no a before b.
+The sort is stable: elements neither less than the other keep their
+order.</p>
+</div>
+<h4 id="List.map"><a href="#List.map">fn (List) map</a></h4>
+<div class="method">
+<pre>pub fn (l: <a href="#List">List</a>[T]) map[U](f: fn(T) -&gt; U) -&gt; <a href="#List">List</a>[U]</pre>
+<p>A new list of f applied to every element, in order.</p>
+</div>
+<h4 id="List.pop"><a href="#List.pop">fn (List) pop</a></h4>
+<div class="method">
+<pre>pub fn (l: mut <a href="#List">List</a>[T]) pop() -&gt; <a href="#Option">Option</a>[T]</pre>
+<p>Removes and returns the last element.</p>
+</div>
+<h4 id="List.remove"><a href="#List.remove">fn (List) remove</a></h4>
+<div class="method">
+<pre>pub fn (l: mut <a href="#List">List</a>[T]) remove(i: size) -&gt; T</pre>
+<p>Removes and returns the element at i, shifting the rest down.</p>
+</div>
+<h4 id="List.clear"><a href="#List.clear">fn (List) clear</a></h4>
+<div class="method">
+<pre>pub fn (l: mut <a href="#List">List</a>[T]) clear()</pre>
+<p>Removes every element, keeping the list&#39;s storage for reuse.</p>
+</div>
+<h4 id="List.swap"><a href="#List.swap">fn (List) swap</a></h4>
+<div class="method">
+<pre>pub fn (l: mut <a href="#List">List</a>[T]) swap(i: size, j: size)</pre>
+<p>Exchanges the elements at i and j.</p>
+</div>
+<h4 id="List.contains"><a href="#List.contains">fn (List) contains</a></h4>
+<div class="method">
+<pre>pub fn (l: <a href="#List">List</a>[T]) contains(x: T) -&gt; bool</pre>
+<p>Whether some element equals x by <code>==</code>, searching from the front: a
+linear scan.</p>
+</div>
+<h4 id="List.index_of"><a href="#List.index_of">fn (List) index_of</a></h4>
+<div class="method">
+<pre>pub fn (l: <a href="#List">List</a>[T]) index_of(x: T) -&gt; <a href="#Option">Option</a>[size]</pre>
+<p>The index of the first element equal to x.</p>
+</div>
+<h4 id="List.extend"><a href="#List.extend">fn (List) extend</a></h4>
+<div class="method">
+<pre>pub fn (l: mut <a href="#List">List</a>[T]) extend(other: own <a href="#List">List</a>[T])</pre>
+<p>Moves the elements of other onto the end, in order.</p>
+</div>
+<h4 id="List.first"><a href="#List.first">fn (List) first</a></h4>
+<div class="method">
+<pre>pub fn (l: <a href="#List">List</a>[T]) first() -&gt; borrow <a href="#Option">Option</a>[T]</pre>
+<p>The first element.</p>
+</div>
+<h4 id="List.last"><a href="#List.last">fn (List) last</a></h4>
+<div class="method">
+<pre>pub fn (l: <a href="#List">List</a>[T]) last() -&gt; borrow <a href="#Option">Option</a>[T]</pre>
+<p>The last element.</p>
+</div>
+<h4 id="List.reverse"><a href="#List.reverse">fn (List) reverse</a></h4>
+<div class="method">
+<pre>pub fn (l: mut <a href="#List">List</a>[T]) reverse()</pre>
+<p>Reverses the order of the elements, in place.</p>
+</div>
+<h4 id="List.truncate"><a href="#List.truncate">fn (List) truncate</a></h4>
+<div class="method">
+<pre>pub fn (l: mut <a href="#List">List</a>[T]) truncate(n: size)</pre>
+<p>Drops the elements from index n on; a list of n or fewer is left alone.</p>
+</div>
+<h4 id="List.insert"><a href="#List.insert">fn (List) insert</a></h4>
+<div class="method">
+<pre>pub fn (l: mut <a href="#List">List</a>[T]) insert(i: size, x: own T)</pre>
+<p>Inserts x at i, shifting the rest up; i may be len().</p>
+</div>
+<h4 id="List.binary_search"><a href="#List.binary_search">fn (List) binary_search</a></h4>
+<div class="method">
+<pre>pub fn (l: <a href="#List">List</a>[T]) binary_search(x: T, less: fn(T, T) -&gt; bool) -&gt; <a href="#Option">Option</a>[size]</pre>
+<p>The index of x in a list sorted by less, or None.</p>
+</div>
+<h4 id="List.insert_sorted"><a href="#List.insert_sorted">fn (List) insert_sorted</a></h4>
+<div class="method">
+<pre>pub fn (l: mut <a href="#List">List</a>[T]) insert_sorted(x: own T, less: fn(T, T) -&gt; bool)</pre>
+<p>Inserts x where it keeps a list sorted by less, after equal elements.</p>
+</div>
+<h4 id="List.dedup"><a href="#List.dedup">fn (List) dedup</a></h4>
+<div class="method">
+<pre>pub fn (l: mut <a href="#List">List</a>[T]) dedup(eq: fn(T, T) -&gt; bool)</pre>
+<p>Removes every element equal to the one before it, by eq.</p>
+</div>
+<h4 id="List.into_iter"><a href="#List.into_iter">fn (List) into_iter</a></h4>
+<div class="method">
+<pre>pub fn (l: own <a href="#List">List</a>[T]) into_iter() -&gt; <a href="#ListIter">ListIter</a>[T]</pre>
+<p>Consumes the list into an iterator over its elements, in order.</p>
+</div>
+<h3 id="ListIter"><a href="#ListIter">struct ListIter</a></h3>
+<pre>pub struct ListIter[T] {
+    // private fields omitted
+}</pre>
+<p>The elements of a list, popped from the reversed list.</p>
+<h4 id="ListIter.next"><a href="#ListIter.next">fn (ListIter) next</a></h4>
+<div class="method">
+<pre>pub fn (it: mut <a href="#ListIter">ListIter</a>[T]) next() -&gt; <a href="#Option">Option</a>[T]</pre>
+<p>The next element of the list, moved out of the iterator, or None
+after the last.</p>
+</div>
+<h3 id="Iterator"><a href="#Iterator">interface Iterator</a></h3>
+<pre>pub interface Iterator {
+    type Item
+    /// The next element, or None when there are no more.
+    fn next(mut) -&gt; <a href="#Option">Option</a>[Item]
+}</pre>
+<p>What a for loop and the adapters below drive: next() yields the
+elements until None (SPEC §3.1). Lists, maps, sets, ranges and
+channels are iterated directly; into_iter() and range() give
+iterators the adapters can wrap.</p>
+<h3 id="RangeIter"><a href="#RangeIter">struct RangeIter</a></h3>
+<pre>pub struct RangeIter {
+    // private fields omitted
+}</pre>
+<p>The integers from lo up to hi, excluded.</p>
+<h4 id="RangeIter.next"><a href="#RangeIter.next">fn (RangeIter) next</a></h4>
+<div class="method">
+<pre>pub fn (r: mut <a href="#RangeIter">RangeIter</a>) next() -&gt; <a href="#Option">Option</a>[int]</pre>
+<p>The next integer, or None once hi is reached.</p>
+</div>
+<h3 id="Mapped"><a href="#Mapped">struct Mapped</a></h3>
+<pre>pub struct Mapped[I: <a href="#Iterator">Iterator</a>, U] {
+    // private fields omitted
+}</pre>
+<p>map(it, f): f applied to every element.</p>
+<h4 id="Mapped.next"><a href="#Mapped.next">fn (Mapped) next</a></h4>
+<div class="method">
+<pre>pub fn (m: mut <a href="#Mapped">Mapped</a>[I, U]) next() -&gt; <a href="#Option">Option</a>[U]</pre>
+<p>f applied to the next element of the iterator underneath, or None
+at its end.</p>
+</div>
+<h3 id="Filtered"><a href="#Filtered">struct Filtered</a></h3>
+<pre>pub struct Filtered[I: <a href="#Iterator">Iterator</a>] {
+    // private fields omitted
+}</pre>
+<p>filter(it, keep): the elements keep accepts.</p>
+<h4 id="Filtered.next"><a href="#Filtered.next">fn (Filtered) next</a></h4>
+<div class="method">
+<pre>pub fn (f: mut <a href="#Filtered">Filtered</a>[I]) next() -&gt; <a href="#Option">Option</a>[I.Item]</pre>
+<p>The next element keep accepts, skipping those it refuses, or None
+at the end.</p>
+</div>
+<h3 id="Taken"><a href="#Taken">struct Taken</a></h3>
+<pre>pub struct Taken[I: <a href="#Iterator">Iterator</a>] {
+    // private fields omitted
+}</pre>
+<p>take(it, n): at most the first n elements.</p>
+<h4 id="Taken.next"><a href="#Taken.next">fn (Taken) next</a></h4>
+<div class="method">
+<pre>pub fn (t: mut <a href="#Taken">Taken</a>[I]) next() -&gt; <a href="#Option">Option</a>[I.Item]</pre>
+<p>The next element while fewer than n have been given; None after.</p>
+</div>
+<h3 id="Enumerated"><a href="#Enumerated">struct Enumerated</a></h3>
+<pre>pub struct Enumerated[I: <a href="#Iterator">Iterator</a>] {
+    // private fields omitted
+}</pre>
+<p>enumerate(it): (index, element) pairs.</p>
+<h4 id="Enumerated.next"><a href="#Enumerated.next">fn (Enumerated) next</a></h4>
+<div class="method">
+<pre>pub fn (e: mut <a href="#Enumerated">Enumerated</a>[I]) next() -&gt; <a href="#Option">Option</a>[(size, I.Item)]</pre>
+<p>The next element with its index, or None at the end.</p>
+</div>
+<h3 id="Zipped"><a href="#Zipped">struct Zipped</a></h3>
+<pre>pub struct Zipped[A: <a href="#Iterator">Iterator</a>, B: <a href="#Iterator">Iterator</a>] {
+    // private fields omitted
+}</pre>
+<p>zip(a, b): pairs until either runs out.</p>
+<h4 id="Zipped.next"><a href="#Zipped.next">fn (Zipped) next</a></h4>
+<div class="method">
+<pre>pub fn (z: mut <a href="#Zipped">Zipped</a>[A, B]) next() -&gt; <a href="#Option">Option</a>[(A.Item, B.Item)]</pre>
+<p>The next pair, or None once either iterator has ended.</p>
+</div>
+<h3 id="Map"><a href="#Map">struct Map</a></h3>
+<pre>@shareable @copyable
+pub struct Map[K: hashable + equatable, V] { }</pre>
+<p>A hash map. A key is hashed and then compared, so its type is
+hashable and equatable. m[k] is the value of a key that is there, to
+read or to change in place, and panics on a key that is not;
+m[k] = v inserts or replaces; get() is the lookup that may find
+nothing.</p>
+<h4 id="Map.insert"><a href="#Map.insert">fn (Map) insert</a></h4>
+<div class="method">
+<pre>pub fn (m: mut <a href="#Map">Map</a>[K, V]) insert(k: own K, v: own V)</pre>
+<p>Sets the value of k to v, replacing the value of a key already
+present.</p>
+</div>
+<h4 id="Map.with_capacity"><a href="#Map.with_capacity">fn Map.with_capacity</a></h4>
+<div class="method">
+<pre>pub fn <a href="#Map">Map</a>[K, V].with_capacity(n: size) -&gt; <a href="#Map">Map</a>[K, V]</pre>
+<p>An empty map with room for n entries: the first n inserts do not
+grow the table, which a map that starts empty rehashes several
+times on its way up.</p>
+</div>
+<h4 id="Map.get"><a href="#Map.get">fn (Map) get</a></h4>
+<div class="method">
+<pre>pub fn (m: <a href="#Map">Map</a>[K, V]) get(k: K) -&gt; borrow <a href="#Option">Option</a>[V]</pre>
+<p>The value of k, borrowed from the map, or None when k is not a key.</p>
+</div>
+<h4 id="Map.len"><a href="#Map.len">fn (Map) len</a></h4>
+<div class="method">
+<pre>pub fn (m: <a href="#Map">Map</a>[K, V]) len() -&gt; size</pre>
+<p>The number of keys.</p>
+</div>
+<h4 id="Map.contains"><a href="#Map.contains">fn (Map) contains</a></h4>
+<div class="method">
+<pre>pub fn (m: <a href="#Map">Map</a>[K, V]) contains(k: K) -&gt; bool</pre>
+<p>Whether k is a key.</p>
+</div>
+<h4 id="Map.remove"><a href="#Map.remove">fn (Map) remove</a></h4>
+<div class="method">
+<pre>pub fn (m: mut <a href="#Map">Map</a>[K, V]) remove(k: K) -&gt; <a href="#Option">Option</a>[V]</pre>
+<p>Removes k and returns its value.</p>
+</div>
+<h4 id="Map.keys"><a href="#Map.keys">fn (Map) keys</a></h4>
+<div class="method">
+<pre>pub fn (m: <a href="#Map">Map</a>[K, V]) keys() -&gt; <a href="#List">List</a>[K]</pre>
+<p>Copies of the keys, in no particular order.</p>
+</div>
+<h4 id="Map.values"><a href="#Map.values">fn (Map) values</a></h4>
+<div class="method">
+<pre>pub fn (m: <a href="#Map">Map</a>[K, V]) values() -&gt; <a href="#List">List</a>[V]</pre>
+<p>Copies of the values, in no particular order.</p>
+</div>
+<h4 id="Map.clear"><a href="#Map.clear">fn (Map) clear</a></h4>
+<div class="method">
+<pre>pub fn (m: mut <a href="#Map">Map</a>[K, V]) clear()</pre>
+<p>Removes every pair.</p>
+</div>
+<h4 id="Map.update"><a href="#Map.update">fn (Map) update</a></h4>
+<div class="method">
+<pre>pub fn (m: mut <a href="#Map">Map</a>[K, V]) update(k: K, f: fn(mut V)) -&gt; bool</pre>
+<p>Runs f on the value of k, in place; false when k is absent. f
+cannot reach the map: the call holds it.</p>
+</div>
+<h4 id="Map.upsert"><a href="#Map.upsert">fn (Map) upsert</a></h4>
+<div class="method">
+<pre>pub fn (m: mut <a href="#Map">Map</a>[K, V]) upsert(k: own K, init: own V, f: fn(mut V))</pre>
+<p>Inserts init under k when k is absent, then runs f on the value of
+k, in place. A key that is there keeps its value, and k and init
+are dropped.</p>
+</div>
+<h3 id="strbuf"><a href="#strbuf">struct strbuf</a></h3>
+<pre>@shareable @copyable
+pub struct strbuf { }</pre>
+<p>A growable string builder (SPEC §5.1).</p>
+<h4 id="strbuf.push"><a href="#strbuf.push">fn (strbuf) push</a></h4>
+<div class="method">
+<pre>pub fn (b: mut <a href="#strbuf">strbuf</a>) push(s: string)</pre>
+<p>Appends the bytes of s.</p>
+</div>
+<h4 id="strbuf.push_byte"><a href="#strbuf.push_byte">fn (strbuf) push_byte</a></h4>
+<div class="method">
+<pre>pub fn (b: mut <a href="#strbuf">strbuf</a>) push_byte(x: u8)</pre>
+<p>Appends one byte.</p>
+</div>
+<h4 id="strbuf.push_rune"><a href="#strbuf.push_rune">fn (strbuf) push_rune</a></h4>
+<div class="method">
+<pre>pub fn (b: mut <a href="#strbuf">strbuf</a>) push_rune(r: rune)</pre>
+<p>Appends a rune as UTF-8.</p>
+</div>
+<h4 id="strbuf.len"><a href="#strbuf.len">fn (strbuf) len</a></h4>
+<div class="method">
+<pre>pub fn (b: <a href="#strbuf">strbuf</a>) len() -&gt; size</pre>
+<p>The bytes so far.</p>
+</div>
+<h4 id="strbuf.get"><a href="#strbuf.get">fn (strbuf) get</a></h4>
+<div class="method">
+<pre>pub fn (b: <a href="#strbuf">strbuf</a>) get(i: size) -&gt; <a href="#Option">Option</a>[u8]</pre>
+<p>The byte at i of what has been pushed so far, or None past the end.</p>
+</div>
+<h4 id="strbuf.into_string"><a href="#strbuf.into_string">fn (strbuf) into_string</a></h4>
+<div class="method">
+<pre>pub fn (b: own <a href="#strbuf">strbuf</a>) into_string() -&gt; string</pre>
+<p>Everything pushed, as a string. The builder is consumed: start a
+new strbuf() for more.</p>
+</div>
+<h4 id="strbuf.push_bytes"><a href="#strbuf.push_bytes">fn (strbuf) push_bytes</a></h4>
+<div class="method">
+<pre>pub fn (b: mut <a href="#strbuf">strbuf</a>) push_bytes(xs: []u8)</pre>
+<p>Appends the bytes of xs, an array, a List or a slice of bytes, in
+one copy.</p>
+</div>
+<h4 id="strbuf.copy_within"><a href="#strbuf.copy_within">fn (strbuf) copy_within</a></h4>
+<div class="method">
+<pre>pub fn (b: mut <a href="#strbuf">strbuf</a>) copy_within(from: size, n: size)</pre>
+<p>Appends n bytes read from the builder itself, starting at offset
+<code>from</code>, as if one byte at a time: when from + n passes the end, the
+bytes just appended are read in turn, so the last len() - from
+bytes repeat. This is the match copy of an LZ77 decoder, at the
+cost of a memory copy. <code>from</code> must be below len(), or equal to it
+when n is 0; anything else panics as an index out of range does.</p>
+</div>
+<h4 id="strbuf.push_repeat"><a href="#strbuf.push_repeat">fn (strbuf) push_repeat</a></h4>
+<div class="method">
+<pre>pub fn (b: mut <a href="#strbuf">strbuf</a>) push_repeat(x: u8, n: size)</pre>
+<p>Appends the byte x, n times.</p>
+</div>
+<h4 id="strbuf.truncate"><a href="#strbuf.truncate">fn (strbuf) truncate</a></h4>
+<div class="method">
+<pre>pub fn (b: mut <a href="#strbuf">strbuf</a>) truncate(n: size)</pre>
+<p>Drops the bytes from offset n on; a builder of n bytes or fewer is
+left alone. The memory is kept for what is pushed next.</p>
+</div>
+<h4 id="strbuf.reserve"><a href="#strbuf.reserve">fn (strbuf) reserve</a></h4>
+<div class="method">
+<pre>pub fn (b: mut <a href="#strbuf">strbuf</a>) reserve(extra: size)</pre>
+<p>Makes room for <code>extra</code> more bytes now, so that pushing them does
+not allocate.</p>
+</div>
+<h4 id="strbuf.with_capacity"><a href="#strbuf.with_capacity">fn strbuf.with_capacity</a></h4>
+<div class="method">
+<pre>pub fn <a href="#strbuf">strbuf</a>.with_capacity(n: size) -&gt; <a href="#strbuf">strbuf</a></pre>
+<p>An empty buffer with room for n bytes: the pushes that fit in them
+allocate nothing, and the buffer grows as any other past them.</p>
+<pre><code>mut out = strbuf.with_capacity(input.len())</code></pre>
+</div>
+<h4 id="strbuf.remove_front"><a href="#strbuf.remove_front">fn (strbuf) remove_front</a></h4>
+<div class="method">
+<pre>pub fn (b: mut <a href="#strbuf">strbuf</a>) remove_front(n: size)</pre>
+<p>Removes the first n bytes and moves the rest down; n above len()
+panics.</p>
+</div>
+<h4 id="strbuf.substring"><a href="#strbuf.substring">fn (strbuf) substring</a></h4>
+<div class="method">
+<pre>pub fn (b: <a href="#strbuf">strbuf</a>) substring(lo: size, hi: size) -&gt; string</pre>
+<p>A copy of the bytes from lo up to hi, as a string; the builder is
+left as it is. Bounds are checked as a slice&#39;s are.</p>
+</div>
+<h4 id="strbuf.as_bytes"><a href="#strbuf.as_bytes">fn (strbuf) as_bytes</a></h4>
+<div class="method">
+<pre>pub fn (b: <a href="#strbuf">strbuf</a>) as_bytes() -&gt; borrow []u8</pre>
+<p>The bytes so far as a slice, without a copy. The slice borrows the
+builder: nothing can be pushed while it is in use.</p>
+</div>
+<h3 id="Set"><a href="#Set">struct Set</a></h3>
+<pre>pub struct Set[T: hashable + equatable] {
+    // private fields omitted
+}</pre>
+<p>A set of values, kept in a Map with unit values.</p>
+<h4 id="Set.insert"><a href="#Set.insert">fn (Set) insert</a></h4>
+<div class="method">
+<pre>pub fn (s: mut <a href="#Set">Set</a>[T]) insert(x: own T) -&gt; bool</pre>
+<p>Adds x; false when it was already there.</p>
+</div>
+<h4 id="Set.contains"><a href="#Set.contains">fn (Set) contains</a></h4>
+<div class="method">
+<pre>pub fn (s: <a href="#Set">Set</a>[T]) contains(x: T) -&gt; bool</pre>
+<p>Whether x is a member.</p>
+</div>
+<h4 id="Set.remove"><a href="#Set.remove">fn (Set) remove</a></h4>
+<div class="method">
+<pre>pub fn (s: mut <a href="#Set">Set</a>[T]) remove(x: T) -&gt; bool</pre>
+<p>Removes x; false when it was not there.</p>
+</div>
+<h4 id="Set.len"><a href="#Set.len">fn (Set) len</a></h4>
+<div class="method">
+<pre>pub fn (s: <a href="#Set">Set</a>[T]) len() -&gt; size</pre>
+<p>The number of members.</p>
+</div>
+<h4 id="Set.items"><a href="#Set.items">fn (Set) items</a></h4>
+<div class="method">
+<pre>pub fn (s: <a href="#Set">Set</a>[T]) items() -&gt; <a href="#List">List</a>[T]</pre>
+<p>The members, copied, in no particular order.</p>
+</div>
+<h3 id="Deque"><a href="#Deque">struct Deque</a></h3>
+<pre>pub struct Deque[T] {
+    // private fields omitted
+}</pre>
+<p>A double-ended queue: two lists meeting in the middle, so a push or
+a pop at either end is constant time amortised.</p>
+<h4 id="Deque.push_back"><a href="#Deque.push_back">fn (Deque) push_back</a></h4>
+<div class="method">
+<pre>pub fn (d: mut <a href="#Deque">Deque</a>[T]) push_back(x: own T)</pre>
+<p>Adds x at the back.</p>
+</div>
+<h4 id="Deque.push_front"><a href="#Deque.push_front">fn (Deque) push_front</a></h4>
+<div class="method">
+<pre>pub fn (d: mut <a href="#Deque">Deque</a>[T]) push_front(x: own T)</pre>
+<p>Adds x at the front.</p>
+</div>
+<h4 id="Deque.pop_front"><a href="#Deque.pop_front">fn (Deque) pop_front</a></h4>
+<div class="method">
+<pre>pub fn (d: mut <a href="#Deque">Deque</a>[T]) pop_front() -&gt; <a href="#Option">Option</a>[T]</pre>
+<p>Removes and returns the front element; None when the deque is
+empty.</p>
+</div>
+<h4 id="Deque.pop_back"><a href="#Deque.pop_back">fn (Deque) pop_back</a></h4>
+<div class="method">
+<pre>pub fn (d: mut <a href="#Deque">Deque</a>[T]) pop_back() -&gt; <a href="#Option">Option</a>[T]</pre>
+<p>Removes and returns the back element; None when the deque is empty.</p>
+</div>
+<h4 id="Deque.len"><a href="#Deque.len">fn (Deque) len</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Deque">Deque</a>[T]) len() -&gt; size</pre>
+<p>The number of elements.</p>
+</div>
+<h4 id="Deque.get"><a href="#Deque.get">fn (Deque) get</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Deque">Deque</a>[T]) get(i: size) -&gt; borrow <a href="#Option">Option</a>[T]</pre>
+<p>The element at i from the front.</p>
+</div>
+<h4 id="Deque.front"><a href="#Deque.front">fn (Deque) front</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Deque">Deque</a>[T]) front() -&gt; borrow <a href="#Option">Option</a>[T]</pre>
+<p>The front element, borrowed; None when the deque is empty.</p>
+</div>
+<h4 id="Deque.back"><a href="#Deque.back">fn (Deque) back</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Deque">Deque</a>[T]) back() -&gt; borrow <a href="#Option">Option</a>[T]</pre>
+<p>The back element, borrowed; None when the deque is empty.</p>
+</div>
+<h3 id="Heap"><a href="#Heap">struct Heap</a></h3>
+<pre>pub struct Heap[T] {
+    // private fields omitted
+}</pre>
+<p>A binary heap ordered by less: pop() yields the least element first.</p>
+<h4 id="Heap.push"><a href="#Heap.push">fn (Heap) push</a></h4>
+<div class="method">
+<pre>pub fn (h: mut <a href="#Heap">Heap</a>[T]) push(x: own T)</pre>
+<p>Adds x, in time logarithmic in the heap&#39;s size.</p>
+</div>
+<h4 id="Heap.pop"><a href="#Heap.pop">fn (Heap) pop</a></h4>
+<div class="method">
+<pre>pub fn (h: mut <a href="#Heap">Heap</a>[T]) pop() -&gt; <a href="#Option">Option</a>[T]</pre>
+<p>Removes and returns the least element.</p>
+</div>
+<h4 id="Heap.peek"><a href="#Heap.peek">fn (Heap) peek</a></h4>
+<div class="method">
+<pre>pub fn (h: <a href="#Heap">Heap</a>[T]) peek() -&gt; borrow <a href="#Option">Option</a>[T]</pre>
+<p>The least element, without removing it.</p>
+</div>
+<h4 id="Heap.len"><a href="#Heap.len">fn (Heap) len</a></h4>
+<div class="method">
+<pre>pub fn (h: <a href="#Heap">Heap</a>[T]) len() -&gt; size</pre>
+<p>The number of elements.</p>
+</div>
+<h3 id="OrderedMap"><a href="#OrderedMap">struct OrderedMap</a></h3>
+<pre>pub struct OrderedMap[K: ordered, V] {
+    // private fields omitted
+}</pre>
+<p>A map whose keys stay sorted: an AVL tree over index-linked nodes
+in a list, so no handles and no pointers. Lookups, inserts and
+removals are logarithmic; each() walks the pairs in key order.</p>
+<h4 id="OrderedMap.len"><a href="#OrderedMap.len">fn (OrderedMap) len</a></h4>
+<div class="method">
+<pre>pub fn (m: <a href="#OrderedMap">OrderedMap</a>[K, V]) len() -&gt; size</pre>
+<p>The number of keys.</p>
+</div>
+<h4 id="OrderedMap.clear"><a href="#OrderedMap.clear">fn (OrderedMap) clear</a></h4>
+<div class="method">
+<pre>pub fn (m: mut <a href="#OrderedMap">OrderedMap</a>[K, V]) clear()</pre>
+<p>Removes every key.</p>
+</div>
+<h4 id="OrderedMap.get"><a href="#OrderedMap.get">fn (OrderedMap) get</a></h4>
+<div class="method">
+<pre>pub fn (m: <a href="#OrderedMap">OrderedMap</a>[K, V]) get(k: K) -&gt; borrow <a href="#Option">Option</a>[V]</pre>
+<p>The value of k, borrowed from the map, or None when k is not a key.</p>
+</div>
+<h4 id="OrderedMap.contains"><a href="#OrderedMap.contains">fn (OrderedMap) contains</a></h4>
+<div class="method">
+<pre>pub fn (m: <a href="#OrderedMap">OrderedMap</a>[K, V]) contains(k: K) -&gt; bool</pre>
+<p>Whether k is a key.</p>
+</div>
+<h4 id="OrderedMap.update"><a href="#OrderedMap.update">fn (OrderedMap) update</a></h4>
+<div class="method">
+<pre>pub fn (m: mut <a href="#OrderedMap">OrderedMap</a>[K, V]) update(k: K, f: fn(mut V)) -&gt; bool</pre>
+<p>Runs f on the value of k, in place; false when k is absent.</p>
+</div>
+<h4 id="OrderedMap.upsert"><a href="#OrderedMap.upsert">fn (OrderedMap) upsert</a></h4>
+<div class="method">
+<pre>pub fn (m: mut <a href="#OrderedMap">OrderedMap</a>[K, V]) upsert(k: own K, init: own V, f: fn(mut V))</pre>
+<p>Inserts init under k when k is absent, then runs f on the value of
+k, in place. A key that is there keeps its value, and k and init
+are dropped.</p>
+</div>
+<h4 id="OrderedMap.insert"><a href="#OrderedMap.insert">fn (OrderedMap) insert</a></h4>
+<div class="method">
+<pre>pub fn (m: mut <a href="#OrderedMap">OrderedMap</a>[K, V]) insert(k: own K, v: own V)</pre>
+<p>Inserts k with v, replacing the value of a key already present.</p>
+</div>
+<h4 id="OrderedMap.remove"><a href="#OrderedMap.remove">fn (OrderedMap) remove</a></h4>
+<div class="method">
+<pre>pub fn (m: mut <a href="#OrderedMap">OrderedMap</a>[K, V]) remove(k: K) -&gt; <a href="#Option">Option</a>[V]</pre>
+<p>Removes k, returning its value.</p>
+</div>
+<h4 id="OrderedMap.first"><a href="#OrderedMap.first">fn (OrderedMap) first</a></h4>
+<div class="method">
+<pre>pub fn (m: <a href="#OrderedMap">OrderedMap</a>[K, V]) first() -&gt; borrow <a href="#Option">Option</a>[V]</pre>
+<p>The value of the smallest key.</p>
+</div>
+<h4 id="OrderedMap.last"><a href="#OrderedMap.last">fn (OrderedMap) last</a></h4>
+<div class="method">
+<pre>pub fn (m: <a href="#OrderedMap">OrderedMap</a>[K, V]) last() -&gt; borrow <a href="#Option">Option</a>[V]</pre>
+<p>The value of the largest key.</p>
+</div>
+<h4 id="OrderedMap.each"><a href="#OrderedMap.each">fn (OrderedMap) each</a></h4>
+<div class="method">
+<pre>pub fn (m: <a href="#OrderedMap">OrderedMap</a>[K, V]) each(f: fn(K, V))</pre>
+<p>Calls f on every pair in key order.</p>
+</div>
+<h4 id="OrderedMap.each_range"><a href="#OrderedMap.each_range">fn (OrderedMap) each_range</a></h4>
+<div class="method">
+<pre>pub fn (m: <a href="#OrderedMap">OrderedMap</a>[K, V]) each_range(lo: K, hi: K, f: fn(K, V))</pre>
+<p>Calls f on every pair whose key is in [lo, hi), in key order.</p>
+</div>
+<h3 id="TreeNode"><a href="#TreeNode">struct TreeNode</a></h3>
+<pre>pub struct TreeNode[K: ordered, V] {
+    // private fields omitted
+}</pre>
+<p>A node: its value in a one-element list, so get() can lend it and
+remove() can take it; children and height for balancing.</p>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

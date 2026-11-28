@@ -246,6 +246,10 @@
         "named": true
       },
       {
+        "type": "fill_statement",
+        "named": true
+      },
+      {
         "type": "for_statement",
         "named": true
       },
@@ -747,6 +751,32 @@
     }
   },
   {
+    "type": "bound_param",
+    "named": true,
+    "fields": {
+      "bounds": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "bounds",
+            "named": true
+          }
+        ]
+      },
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "type_identifier",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "bound_set",
     "named": true,
     "fields": {},
@@ -1189,9 +1219,13 @@
       }
     },
     "children": {
-      "multiple": false,
+      "multiple": true,
       "required": false,
       "types": [
+        {
+          "type": "attribute",
+          "named": true
+        },
         {
           "type": "visibility_modifier",
           "named": true
@@ -1209,6 +1243,21 @@
       "types": [
         {
           "type": "field_declaration",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "field_fill",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": false,
+      "required": true,
+      "types": [
+        {
+          "type": "for_statement",
           "named": true
         }
       ]
@@ -1275,6 +1324,32 @@
         "types": [
           {
             "type": "_pattern",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "fill_statement",
+    "named": true,
+    "fields": {
+      "field": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "field_identifier",
+            "named": true
+          }
+        ]
+      },
+      "value": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "_expression",
             "named": true
           }
         ]
@@ -2690,6 +2765,10 @@
         "required": true,
         "types": [
           {
+            "type": "field_fill",
+            "named": true
+          },
+          {
             "type": "field_initializer_list",
             "named": true
           }
@@ -2820,6 +2899,10 @@
       "types": [
         {
           "type": "_type",
+          "named": true
+        },
+        {
+          "type": "bound_param",
           "named": true
         },
         {

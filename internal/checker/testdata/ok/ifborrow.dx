@@ -6,7 +6,7 @@ enum Node {
     If(then: List[Node], otherwise: List[Node])
 }
 fn count(nodes: List[Node]) -> size {
-    mut n: size = 0
+    let mut n: size = 0
     for node in nodes {
         match node {
             Text(_)             => { n += 1 }
@@ -16,9 +16,9 @@ fn count(nodes: List[Node]) -> size {
     return n
 }
 fn main() {
-    mut then = List[Node]()
+    let mut then = List[Node]()
     then.push(Node.Text("yes"))
-    mut tree = List[Node]()
+    let mut tree = List[Node]()
     tree.push(Node.If(then: then, otherwise: List[Node]()))
     print(f"{count(tree)}")
     print(f"{count(tree)}")

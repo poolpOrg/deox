@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2. Values, types and control flow · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../../index.html"><img src="../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../index.html#features">Features</a>
+    <a href="../../personas.html">Who for</a>
+    <a href="../../docs/README.html" aria-current="page">Docs</a>
+    <a href="../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../index.html">deox</a> › docs › tutorial › <b>02-values-and-control-flow.md</b></nav>
+<main>
+<h1 id="2-values-types-and-control-flow"><a href="#2-values-types-and-control-flow">2. Values, types and control flow</a></h1>
+<p>One program shows most of it:</p>
+<pre class="code" data-lang="dx">fn classify(n: int) -&gt; string {
+    if n == 0 {
+        return "zero"
+    }
+    return match n {
+        x if x &lt; 0 =&gt; "negative"
+        1 | 2 | 3  =&gt; "small"
+        4..=99     =&gt; "medium"
+        _          =&gt; "large"
+    }
+}
+
+fn main() {
+    let limit = 5  // immutable, inferred int
+    mut total = 0  // mutable
+    for i in 0..limit {
+        total += i * i
+    }
+    print(f"sum of squares below {limit}: {total}")
+
+    let ratio = 2.0 / 3.0  // f64
+    let small: u8 = 200
+    let wide = int(small) + 100  // a conversion is a call
+    let wrapped = u8.wrapping_add(small, 100)
+    print(f"{ratio:.3f} {wide} {wrapped} {255:08b} {0xff_ff}")
+
+    let pair = (3, "three")  // a tuple
+    let (n, word) = pair
+    print(f"{n} is spelled {word}")
+
+    mut x = 27
+    mut steps = 0
+    while x != 1 {
+        x = if x % 2 == 0 { x / 2 } else { 3 * x + 1 }
+        steps += 1
+    }
+    print(f"27 reaches 1 in {steps} steps")
+
+    for v in [-4, 0, 2, 50, 1000] {
+        print(f"{v} is {classify(v)}")
+    }
+
+    mut countdown = 3
+    loop {
+        if countdown == 0 { break }
+        countdown -= 1
+    }
+}</pre>
+<pre class="code">sum of squares below 5: 30
+0.667 300 44 11111111 65535
+3 is spelled three
+27 reaches 1 in 111 steps
+-4 is negative
+0 is zero
+2 is small
+50 is medium
+1000 is large</pre>
+<h2 id="bindings"><a href="#bindings">Bindings</a></h2>
+<p><code>let</code> binds a name once. <code>mut</code> binds one that may be assigned again.
+The type is inferred from the value, or written after a colon:
+<code>let small: u8 = 200</code>. Types always follow names, in parameters too:
+<code>fn classify(n: int) -&gt; string</code>.</p>
+<h2 id="numbers"><a href="#numbers">Numbers</a></h2>
+<p><code>int</code> is 64 bits and signed. <code>size</code> is the unsigned type of lengths and
+indices, and <code>offset</code> its signed twin. The sized types are <code>i8</code> to
+<code>i128</code>, <code>u8</code> to <code>u128</code>, <code>f32</code> and <code>f64</code>. A literal takes its type from
+where it is used; <code>0xff</code>, <code>0o755</code>, <code>0b1010</code> and <code>1_000_000</code> are all
+integers.</p>
+<p>Nothing converts by itself. Mixing two integer types is an error:</p>
+<pre class="code" data-lang="dx">fn main() {
+    let count: size = 3
+    let total: int = 10
+    print(f"{total / count}")
+}</pre>
+<pre class="code">code/02_convert.dx:4:20: mismatched types int and size; there are no implicit conversions, convert one side explicitly
+1 error(s)</pre>
+<p>A conversion is a call on the type. <code>int(count)</code> converts and panics if
+the value does not fit. <code>u8.truncate(x)</code> keeps the low bits and
+<code>u8.saturate(x)</code> clamps.</p>
+<p>Arithmetic that overflows is not silent either. This program compiles:</p>
+<pre class="code" data-lang="dx">fn main() {
+    mut x: u8 = 250
+    for _ in 0..10 {
+        x += 1
+    }
+    print(f"{x}")
+}</pre>
+<p>and stops when <code>x</code> passes 255:</p>
+<pre class="code">panic: integer overflow in +
+  at main.main</pre>
+<p>When wrapping is what you want, ask for it:
+<code>u8.wrapping_add(small, 100)</code> above gave 44. There are <code>wrapping_</code>,
+<code>saturating_</code> and <code>checked_</code> forms of <code>add</code>, <code>sub</code> and <code>mul</code>.</p>
+<h2 id="control-flow"><a href="#control-flow">Control flow</a></h2>
+<p><code>if</code>, <code>while</code> and <code>for</code> take no parentheses and always take braces.
+<code>loop</code> repeats until a <code>break</code>. <code>for i in 0..n</code> counts from 0 to <code>n - 1</code>;
+<code>0..=n</code> includes <code>n</code>. <code>for x in xs</code> walks a collection.</p>
+<p><code>if</code> and <code>match</code> are expressions when they are used as values:
+<code>x = if x % 2 == 0 { x / 2 } else { 3 * x + 1 }</code>. There is no ternary
+operator, and no <code>++</code>.</p>
+<p><code>match</code> compares a value against patterns, top to bottom. <code>1 | 2 | 3</code>
+is an alternative, <code>4..=99</code> a range, <code>_</code> anything, and a name binds the
+value. An arm may add a condition after its pattern, <code>x if x &lt; 0</code>: the
+arm is taken when the pattern matches and the condition holds, and the
+arms below are tried when it does not. A <code>match</code> must cover every case,
+and an arm with a condition covers none, so on a number it ends with
+<code>_</code> or a name.</p>
+<p>A function body is not a value position: <code>return</code> is always written.</p>
+<h2 id="strings-and-tuples-briefly"><a href="#strings-and-tuples-briefly">Strings and tuples, briefly</a></h2>
+<p>A string literal is <code>"..."</code>. <code>f"..."</code> interpolates any expression in
+braces and takes a format after a colon: <code>{ratio:.3f}</code>, <code>{255:08b}</code>.
+<code>{{</code> is a literal brace.</p>
+<p>A tuple groups values without naming them. <code>let (n, word) = pair</code>
+takes one apart, and <code>pair.0</code> is its first element.</p>
+<p>Next: <a href="03-structs-enums-errors.html">structs, enums, match and errors</a>.</p>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../main.js" defer></script>
+</body>
+</html>

@@ -11,7 +11,7 @@
 //
 //   let ct = chacha20.xor(key, nonce, 1, plaintext)?    // and back with the same call
 //
-//   mut c = chacha20.new(key, nonce, 0)?
+//   let mut c = chacha20.new(key, nonce, 0)?
 //   let first = c.xor(head)?
 //   let rest = c.xor(tail)?                             // the same as xor(head + tail)
 //   c.seek(1000)                                        // the keystream from block 1000 on
@@ -82,22 +82,22 @@ fn word(s: string, at: size) -> u32 {
 // The state is held in locals and the quarter-round is written out,
 // since this is where all of the time goes.
 fn rounds(s: mut [16]u32) {
-    mut x0 = s[0]
-    mut x1 = s[1]
-    mut x2 = s[2]
-    mut x3 = s[3]
-    mut x4 = s[4]
-    mut x5 = s[5]
-    mut x6 = s[6]
-    mut x7 = s[7]
-    mut x8 = s[8]
-    mut x9 = s[9]
-    mut x10 = s[10]
-    mut x11 = s[11]
-    mut x12 = s[12]
-    mut x13 = s[13]
-    mut x14 = s[14]
-    mut x15 = s[15]
+    let mut x0 = s[0]
+    let mut x1 = s[1]
+    let mut x2 = s[2]
+    let mut x3 = s[3]
+    let mut x4 = s[4]
+    let mut x5 = s[5]
+    let mut x6 = s[6]
+    let mut x7 = s[7]
+    let mut x8 = s[8]
+    let mut x9 = s[9]
+    let mut x10 = s[10]
+    let mut x11 = s[11]
+    let mut x12 = s[12]
+    let mut x13 = s[13]
+    let mut x14 = s[14]
+    let mut x15 = s[15]
     for _ in 0..10 {
         // The columns.
         x0 = u32.wrapping_add(x0, x4)
@@ -220,7 +220,7 @@ fn rounds(s: mut [16]u32) {
 // little-endian words. The state after the rounds is added to the
 // state before them, which is what makes the function one-way.
 fn block_words(s: [16]u32, out: mut [16]u32) {
-    mut x = s
+    let mut x = s
     rounds(&x)
     for i in 0..size(16) { out[i] = u32.wrapping_add(x[i], s[i]) }
 }
@@ -275,7 +275,7 @@ pub fn new_x(key: string, nonce: string, counter: u32) -> Result[Cipher, Error] 
     let subkey = hchacha20(key, nonce[..16])?
     // The nonce of the inner cipher is four zero bytes and the last
     // eight bytes of the long one.
-    mut st = state(subkey, 0, nonce, 12)
+    let mut st = state(subkey, 0, nonce, 12)
     st[13] = 0
     return Ok(Cipher{ st: st, next: u64(counter), ks: [16]u32{}, used: block_size })
 }
@@ -284,20 +284,20 @@ pub fn new_x(key: string, nonce: string, counter: u32) -> Result[Cipher, Error] 
 /// 32-byte key and a 12-byte nonce: the ciphertext of a plaintext, and
 /// the plaintext of a ciphertext. The result is as long as data.
 pub fn xor(key: string, nonce: string, counter: u32, data: string) -> Result[string, Error] {
-    mut c = new(key, nonce, counter)?
+    let mut c = new(key, nonce, counter)?
     return c.xor(data)
 }
 
 /// `xor` for XChaCha20, with a 24-byte nonce.
 pub fn xor_x(key: string, nonce: string, counter: u32, data: string) -> Result[string, Error] {
-    mut c = new_x(key, nonce, counter)?
+    let mut c = new_x(key, nonce, counter)?
     return c.xor(data)
 }
 
 /// One 64-byte block of the keystream: the ChaCha20 block function of
 /// RFC 8439 §2.3.
 pub fn block(key: string, nonce: string, counter: u32) -> Result[string, Error] {
-    mut c = new(key, nonce, counter)?
+    let mut c = new(key, nonce, counter)?
     return c.keystream(block_size)
 }
 
@@ -307,10 +307,10 @@ pub fn block(key: string, nonce: string, counter: u32) -> Result[string, Error] 
 pub fn hchacha20(key: string, nonce: string) -> Result[string, Error] {
     if key.len() != key_size { return Err(KeyLength(got: key.len())) }
     if nonce.len() != 16 { return Err(NonceLength(got: nonce.len())) }
-    mut s = state(key, word(nonce, 0), nonce, 4)
+    let mut s = state(key, word(nonce, 0), nonce, 4)
     rounds(&s)
     // The first and the last row, without the addition of the state.
-    mut out = strbuf()
+    let mut out = strbuf()
     for i in 0..size(4) { push_word(&out, s[i]) }
     for i in 12..size(16) { push_word(&out, s[i]) }
     return Ok(out.into_string())
@@ -324,7 +324,7 @@ fn (c: Cipher) left() -> u64 {
 // Generates the next block into c.ks. The caller has checked that
 // there is one.
 fn (c: mut Cipher) refill() {
-    mut s = c.st
+    let mut s = c.st
     s[12] = u32.truncate(c.next)
     block_words(s, &c.ks)
     c.next += 1
@@ -338,8 +338,8 @@ fn (c: mut Cipher) refill() {
 pub fn (c: mut Cipher) xor(data: string) -> Result[string, Error] {
     let n = data.len()
     if u64(n) > c.left() { return Err(CounterOverflow) }
-    mut out = strbuf()
-    mut at: size = 0
+    let mut out = strbuf()
+    let mut at: size = 0
     // What is left of the block in hand.
     while c.used < block_size && at < n {
         out.push_byte(data[at] ^ u8.truncate(c.ks[c.used / 4] >> u32(8 * (c.used % 4))))
@@ -347,11 +347,11 @@ pub fn (c: mut Cipher) xor(data: string) -> Result[string, Error] {
         at += 1
     }
     // Whole blocks, straight from data.
-    mut s = c.st
-    mut ks = [16]u32{}
+    let mut s = c.st
+    let mut ks = [16]u32{}
     // A block of output is put together as sixteen word stores and
     // appended in one piece.
-    mut blk = [64]u8{}
+    let mut blk = [64]u8{}
     out.reserve(n - at)
     while n - at >= block_size {
         s[12] = u32.truncate(c.next)

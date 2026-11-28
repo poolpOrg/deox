@@ -1,0 +1,488 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>io · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package io</h1>
+<p><code>import &quot;io&quot;</code></p>
+<p>Reader and Writer, the two interfaces bytes move through, the error
+of the operating system&#39;s I/O calls, and buffering over either.
+Files, connections, hashers and compressors implement them.</p>
+<pre><code>mut r = io.buffered(file)
+while let Some(line) = r.read_line()? { ... }
+let n = io.copy(&amp;dst, &amp;src)?</code></pre>
+<p>Beside them: ReaderAt and Seeker for sources that are read at an
+offset, StringReader and SectionReader that are such sources, and
+the adapters limit, tee, multi_reader, copy_n and discard_writer.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#describe"><code>pub fn describe(code: int) -&gt; string</code></a></li>
+<li><a href="#read_all"><code>pub fn read_all[R: Reader](r: mut R) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#copy"><code>pub fn copy[W: Writer, R: Reader](dst: mut W, src: mut R) -&gt; Result[size, Error]</code></a></li>
+<li><a href="#string_reader"><code>pub fn string_reader(s: string) -&gt; StringReader</code></a></li>
+<li><a href="#section"><code>pub fn section[R: ReaderAt](r: own R, offset: u64, n: u64) -&gt; SectionReader[R]</code></a></li>
+<li><a href="#copy_n"><code>pub fn copy_n[W: Writer, R: Reader](dst: mut W, src: mut R, n: u64) -&gt; Result[u64, Error]</code></a></li>
+<li><a href="#limit"><code>pub fn limit[R: Reader](r: own R, n: u64) -&gt; LimitReader[R]</code></a></li>
+<li><a href="#tee"><code>pub fn tee[R: Reader, W: Writer](r: own R, w: own W) -&gt; TeeReader[R, W]</code></a></li>
+<li><a href="#multi_reader"><code>pub fn multi_reader[R: Reader](rs: own List[R]) -&gt; MultiReader[R]</code></a></li>
+<li><a href="#discard_writer"><code>pub fn discard_writer() -&gt; Discard</code></a></li>
+<li><a href="#buffered"><code>pub fn buffered[R: Reader](r: own R) -&gt; BufReader[R]</code></a></li>
+<li><a href="#write_source"><code>pub fn write_source[R: Reader + Writer](b: mut BufReader[R], data: string) -&gt; Result[(), Error]</code></a></li>
+<li><a href="#buffered_writer"><code>pub fn buffered_writer[W: Writer](w: own W) -&gt; BufWriter[W]</code></a></li>
+<li><a href="#Error"><code>pub enum Error { ... }</code></a>
+<ul>
+<li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
+<li><a href="#Error.data"><code>pub fn Error.data(why: string) -&gt; Error</code></a></li>
+<li><a href="#Error.is_temporary"><code>pub fn (e: Error) is_temporary() -&gt; bool</code></a></li>
+</ul>
+</li>
+<li><a href="#Reader"><code>pub interface Reader { ... }</code></a></li>
+<li><a href="#Writer"><code>pub interface Writer { ... }</code></a></li>
+<li><a href="#Whence"><code>pub enum Whence { ... }</code></a></li>
+<li><a href="#Seeker"><code>pub interface Seeker { ... }</code></a></li>
+<li><a href="#ReaderAt"><code>pub interface ReaderAt { ... }</code></a></li>
+<li><a href="#StringReader"><code>pub struct StringReader { ... }</code></a>
+<ul>
+<li><a href="#StringReader.read"><code>pub fn (r: mut StringReader) read(max: size) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#StringReader.read_at"><code>pub fn (r: StringReader) read_at(max: size, offset: u64) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#StringReader.seek"><code>pub fn (r: mut StringReader) seek(offset: int, whence: Whence) -&gt; Result[u64, Error]</code></a></li>
+<li><a href="#StringReader.size"><code>pub fn (r: StringReader) size() -&gt; u64</code></a></li>
+</ul>
+</li>
+<li><a href="#SectionReader"><code>pub struct SectionReader[R: ReaderAt] { ... }</code></a>
+<ul>
+<li><a href="#SectionReader.read"><code>pub fn (s: mut SectionReader[R]) read(max: size) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#SectionReader.read_at"><code>pub fn (s: SectionReader[R]) read_at(max: size, offset: u64) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#SectionReader.seek"><code>pub fn (s: mut SectionReader[R]) seek(offset: int, whence: Whence) -&gt; Result[u64, Error]</code></a></li>
+<li><a href="#SectionReader.size"><code>pub fn (s: SectionReader[R]) size() -&gt; u64</code></a></li>
+<li><a href="#SectionReader.into_source"><code>pub fn (s: own SectionReader[R]) into_source() -&gt; R</code></a></li>
+</ul>
+</li>
+<li><a href="#LimitReader"><code>pub struct LimitReader[R: Reader] { ... }</code></a>
+<ul>
+<li><a href="#LimitReader.read"><code>pub fn (l: mut LimitReader[R]) read(max: size) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#LimitReader.remaining"><code>pub fn (l: LimitReader[R]) remaining() -&gt; u64</code></a></li>
+<li><a href="#LimitReader.into_source"><code>pub fn (l: own LimitReader[R]) into_source() -&gt; R</code></a></li>
+</ul>
+</li>
+<li><a href="#TeeReader"><code>pub struct TeeReader[R: Reader, W: Writer] { ... }</code></a>
+<ul>
+<li><a href="#TeeReader.read"><code>pub fn (t: mut TeeReader[R, W]) read(max: size) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#TeeReader.sink"><code>pub fn (t: TeeReader[R, W]) sink() -&gt; borrow W</code></a></li>
+<li><a href="#TeeReader.into_parts"><code>pub fn (t: own TeeReader[R, W]) into_parts() -&gt; (R, W)</code></a></li>
+</ul>
+</li>
+<li><a href="#MultiReader"><code>pub struct MultiReader[R: Reader] { ... }</code></a>
+<ul>
+<li><a href="#MultiReader.read"><code>pub fn (m: mut MultiReader[R]) read(max: size) -&gt; Result[string, Error]</code></a></li>
+</ul>
+</li>
+<li><a href="#Discard"><code>pub struct Discard { ... }</code></a>
+<ul>
+<li><a href="#Discard.write"><code>pub fn (d: mut Discard) write(data: string) -&gt; Result[(), Error]</code></a></li>
+</ul>
+</li>
+<li><a href="#BufReader"><code>pub struct BufReader[R: Reader] { ... }</code></a>
+<ul>
+<li><a href="#BufReader.read_line"><code>pub fn (b: mut BufReader[R]) read_line() -&gt; Result[Option[string], Error]</code></a></li>
+<li><a href="#BufReader.read_until"><code>pub fn (b: mut BufReader[R]) read_until(delim: u8, max: size) -&gt; Result[(string, bool), Error]</code></a></li>
+<li><a href="#BufReader.source"><code>pub fn (b: BufReader[R]) source() -&gt; borrow R</code></a></li>
+<li><a href="#BufReader.buffered"><code>pub fn (b: BufReader[R]) buffered() -&gt; string</code></a></li>
+<li><a href="#BufReader.into_source"><code>pub fn (b: own BufReader[R]) into_source() -&gt; R</code></a></li>
+<li><a href="#BufReader.read"><code>pub fn (b: mut BufReader[R]) read(max: size) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#BufReader.read_all"><code>pub fn (b: mut BufReader[R]) read_all() -&gt; Result[string, Error]</code></a></li>
+</ul>
+</li>
+<li><a href="#BufWriter"><code>pub struct BufWriter[W: Writer] { ... }</code></a>
+<ul>
+<li><a href="#BufWriter.write"><code>pub fn (b: mut BufWriter[W]) write(data: string) -&gt; Result[(), Error]</code></a></li>
+<li><a href="#BufWriter.flush"><code>pub fn (b: mut BufWriter[W]) flush() -&gt; Result[(), Error]</code></a></li>
+<li><a href="#BufWriter.drop"><code>pub fn (b: own BufWriter[W]) drop()</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Functions</h2>
+<h3 id="describe"><a href="#describe">fn describe</a></h3>
+<pre>pub fn describe(code: int) -&gt; string</pre>
+<p>The system&#39;s text for an error code, such as &#34;Connection refused&#34;.</p>
+<h3 id="read_all"><a href="#read_all">fn read_all</a></h3>
+<pre>pub fn read_all[R: <a href="#Reader">Reader</a>](r: mut R) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>Reads a Reader to its end.</p>
+<h3 id="copy"><a href="#copy">fn copy</a></h3>
+<pre>pub fn copy[W: <a href="#Writer">Writer</a>, R: <a href="#Reader">Reader</a>](dst: mut W, src: mut R) -&gt; <a href="prelude.html#Result">Result</a>[size, <a href="#Error">Error</a>]</pre>
+<p>Copies src to dst until src ends; returns the byte count.</p>
+<h3 id="string_reader"><a href="#string_reader">fn string_reader</a></h3>
+<pre>pub fn string_reader(s: string) -&gt; <a href="#StringReader">StringReader</a></pre>
+<p>Reads from s.</p>
+<h3 id="section"><a href="#section">fn section</a></h3>
+<pre>pub fn section[R: <a href="#ReaderAt">ReaderAt</a>](r: own R, offset: u64, n: u64) -&gt; <a href="#SectionReader">SectionReader</a>[R]</pre>
+<p>The n bytes of r from offset on, as a source. It owns r;
+into_source gives it back.</p>
+<h3 id="copy_n"><a href="#copy_n">fn copy_n</a></h3>
+<pre>pub fn copy_n[W: <a href="#Writer">Writer</a>, R: <a href="#Reader">Reader</a>](dst: mut W, src: mut R, n: u64) -&gt; <a href="prelude.html#Result">Result</a>[u64, <a href="#Error">Error</a>]</pre>
+<p>Copies up to n bytes from src to dst and returns how many were
+copied: fewer than n only when src ended first. Nothing past the
+n bytes is read from src.</p>
+<h3 id="limit"><a href="#limit">fn limit</a></h3>
+<pre>pub fn limit[R: <a href="#Reader">Reader</a>](r: own R, n: u64) -&gt; <a href="#LimitReader">LimitReader</a>[R]</pre>
+<p>Reads at most n bytes from r, then reports the end. It owns r;
+into_source gives it back.</p>
+<h3 id="tee"><a href="#tee">fn tee</a></h3>
+<pre>pub fn tee[R: <a href="#Reader">Reader</a>, W: <a href="#Writer">Writer</a>](r: own R, w: own W) -&gt; <a href="#TeeReader">TeeReader</a>[R, W]</pre>
+<p>Reads from r, writing what is read to w. It owns both; into_parts
+gives them back.</p>
+<h3 id="multi_reader"><a href="#multi_reader">fn multi_reader</a></h3>
+<pre>pub fn multi_reader[R: <a href="#Reader">Reader</a>](rs: own <a href="prelude.html#List">List</a>[R]) -&gt; <a href="#MultiReader">MultiReader</a>[R]</pre>
+<p>Reads rs one after another.</p>
+<h3 id="discard_writer"><a href="#discard_writer">fn discard_writer</a></h3>
+<pre>pub fn discard_writer() -&gt; <a href="#Discard">Discard</a></pre>
+<p>A Writer that throws away what it is given.</p>
+<h3 id="buffered"><a href="#buffered">fn buffered</a></h3>
+<pre>pub fn buffered[R: <a href="#Reader">Reader</a>](r: own R) -&gt; <a href="#BufReader">BufReader</a>[R]</pre>
+<p>Wraps a Reader for buffered and line-wise reading.</p>
+<h3 id="write_source"><a href="#write_source">fn write_source</a></h3>
+<pre>pub fn write_source[R: <a href="#Reader">Reader</a> + <a href="#Writer">Writer</a>](b: mut <a href="#BufReader">BufReader</a>[R], data: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<p>Writes data to the reader behind the buffer, for one that is a
+Writer as well: the answer on a connection that is read by line.</p>
+<h3 id="buffered_writer"><a href="#buffered_writer">fn buffered_writer</a></h3>
+<pre>pub fn buffered_writer[W: <a href="#Writer">Writer</a>](w: own W) -&gt; <a href="#BufWriter">BufWriter</a>[W]</pre>
+<p>Wraps a Writer, which it owns from then on, behind a buffer of
+65536 bytes.</p>
+<h2>Types</h2>
+<h3 id="Error"><a href="#Error">enum Error</a></h3>
+<pre>@nonexhaustive
+pub enum Error {
+    /// No such file or directory; from net, a host name that does not
+    /// resolve.
+    NotFound
+    /// The system refused for lack of permission (EACCES or EPERM).
+    Permission
+    /// The call was stopped by its stop channel (set_stop) before the
+    /// descriptor was ready.
+    Cancelled
+    /// Any other failure: code is the system&#39;s errno, and message() its
+    /// text.
+    Other(code: int)
+    /// The bytes are not what was expected of them: a stream that ends
+    /// early, a checksum that does not match, a field out of range.
+    /// why says what and where, as a reader that decodes a format
+    /// words it: &#34;zstd: the input ends inside block 3, at byte 1042&#34;.
+    Data(why: string)
+}</pre>
+<p>Errors from the operating system&#39;s I/O calls, and from what reads
+and writes through them. A match on it outside this package ends
+in a wildcard arm: the set of variants is open.</p>
+<h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
+<p>The error as lowercase text for NotFound, Permission and Cancelled,
+and as the system words it for the rest: describe(code).</p>
+</div>
+<h4 id="Error.data"><a href="#Error.data">fn Error.data</a></h4>
+<div class="method">
+<pre>pub fn <a href="#Error">Error</a>.data(why: string) -&gt; <a href="#Error">Error</a></pre>
+<p>An error that carries its reason: Error.Data with a copy of why.</p>
+</div>
+<h4 id="Error.is_temporary"><a href="#Error.is_temporary">fn (Error) is_temporary</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#Error">Error</a>) is_temporary() -&gt; bool</pre>
+<p>Whether the failure is one of resources that may be back in a
+moment, so that the same call can succeed if it is made again after
+a pause: the process or the system is out of file descriptors, of
+buffers or of memory, or the call was interrupted. A loop that
+accepts connections pauses and goes on when this is true, and ends
+when it is not. The codes differ between systems, which is why the
+question is asked here and not answered by comparing code.</p>
+</div>
+<h3 id="Reader"><a href="#Reader">interface Reader</a></h3>
+<pre>pub interface Reader {
+    /// Up to max bytes, waiting until at least one is there; an empty
+    /// string only at the end of the input, or when max is 0.
+    fn read(mut, max: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]
+}</pre>
+<p>A source of bytes. read returns up to max bytes, and an empty
+string at the end.</p>
+<p>A max of 0 asks for nothing: read returns &#34;&#34; at once, without
+waiting and without touching the source, whether or not the input
+has ended. So an empty result means the end only when max was not
+0, and a loop that reads until &#34;&#34; must never ask for 0 bytes. Every
+Reader in the standard library keeps to this.</p>
+<h3 id="Writer"><a href="#Writer">interface Writer</a></h3>
+<pre>pub interface Writer {
+    /// Writes all of data, or fails having written an unknown part of it.
+    fn write(mut, data: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]
+}</pre>
+<p>A sink of bytes. write writes all of data or fails.</p>
+<h3 id="Whence"><a href="#Whence">enum Whence</a></h3>
+<pre>pub enum Whence {
+    /// From the first byte.
+    Start
+    /// From the current position.
+    Current
+    /// From the end: an offset of 0 is the position after the last
+    /// byte, a negative one lies before it.
+    End
+}</pre>
+<p>Where a seek counts its offset from.</p>
+<h3 id="Seeker"><a href="#Seeker">interface Seeker</a></h3>
+<pre>pub interface Seeker {
+    /// Moves the position to offset bytes from where whence says, and
+    /// returns it counted from the start.
+    fn seek(mut, offset: int, whence: <a href="#Whence">Whence</a>) -&gt; <a href="prelude.html#Result">Result</a>[u64, <a href="#Error">Error</a>]
+}</pre>
+<p>Something with a position that can be moved: a file, a string
+being read.</p>
+<h3 id="ReaderAt"><a href="#ReaderAt">interface ReaderAt</a></h3>
+<pre>pub interface ReaderAt {
+    /// Up to max bytes at offset. Shorter than max only when the
+    /// source ends there; &#34;&#34; at its end and beyond it.
+    fn read_at(max: size, offset: u64) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]
+}</pre>
+<p>A source that can be read at any offset, in any order, without a
+position of its own: a file (pread), a string. Reads at different
+offsets do not disturb one another.</p>
+<h3 id="StringReader"><a href="#StringReader">struct StringReader</a></h3>
+<pre>pub struct StringReader {
+    // private fields omitted
+}</pre>
+<p>A string as a source: a Reader, a ReaderAt and a Seeker over its
+bytes, none of which are copied.</p>
+<h4 id="StringReader.read"><a href="#StringReader.read">fn (StringReader) read</a></h4>
+<div class="method">
+<pre>pub fn (r: mut <a href="#StringReader">StringReader</a>) read(max: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>Up to max bytes from the position, which moves past them; &#34;&#34; at
+the end.</p>
+</div>
+<h4 id="StringReader.read_at"><a href="#StringReader.read_at">fn (StringReader) read_at</a></h4>
+<div class="method">
+<pre>pub fn (r: <a href="#StringReader">StringReader</a>) read_at(max: size, offset: u64) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>Up to max bytes at offset; the position does not move.</p>
+</div>
+<h4 id="StringReader.seek"><a href="#StringReader.seek">fn (StringReader) seek</a></h4>
+<div class="method">
+<pre>pub fn (r: mut <a href="#StringReader">StringReader</a>) seek(offset: int, whence: <a href="#Whence">Whence</a>) -&gt; <a href="prelude.html#Result">Result</a>[u64, <a href="#Error">Error</a>]</pre>
+<p>Moves the position. One before the start is an error, Other(22);
+one past the end reads as the end.</p>
+</div>
+<h4 id="StringReader.size"><a href="#StringReader.size">fn (StringReader) size</a></h4>
+<div class="method">
+<pre>pub fn (r: <a href="#StringReader">StringReader</a>) size() -&gt; u64</pre>
+<p>The length of the string in bytes.</p>
+</div>
+<h3 id="SectionReader"><a href="#SectionReader">struct SectionReader</a></h3>
+<pre>pub struct SectionReader[R: <a href="#ReaderAt">ReaderAt</a>] {
+    // private fields omitted
+}</pre>
+<p>A window of n bytes at an offset of a ReaderAt, read as a source
+of its own: a Reader, a ReaderAt and a Seeker whose byte 0 is the
+window&#39;s first. One member of an archive, one record of a file.</p>
+<h4 id="SectionReader.read"><a href="#SectionReader.read">fn (SectionReader) read</a></h4>
+<div class="method">
+<pre>pub fn (s: mut <a href="#SectionReader">SectionReader</a>[R]) read(max: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>Up to max bytes from the position; &#34;&#34; at the end of the window.</p>
+</div>
+<h4 id="SectionReader.read_at"><a href="#SectionReader.read_at">fn (SectionReader) read_at</a></h4>
+<div class="method">
+<pre>pub fn (s: <a href="#SectionReader">SectionReader</a>[R]) read_at(max: size, offset: u64) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>Up to max bytes at offset of the window; the position does not
+move, and nothing outside the window is read.</p>
+</div>
+<h4 id="SectionReader.seek"><a href="#SectionReader.seek">fn (SectionReader) seek</a></h4>
+<div class="method">
+<pre>pub fn (s: mut <a href="#SectionReader">SectionReader</a>[R]) seek(offset: int, whence: <a href="#Whence">Whence</a>) -&gt; <a href="prelude.html#Result">Result</a>[u64, <a href="#Error">Error</a>]</pre>
+<p>Moves the position within the window; one before its start is an
+error, Other(22).</p>
+</div>
+<h4 id="SectionReader.size"><a href="#SectionReader.size">fn (SectionReader) size</a></h4>
+<div class="method">
+<pre>pub fn (s: <a href="#SectionReader">SectionReader</a>[R]) size() -&gt; u64</pre>
+<p>The length of the window.</p>
+</div>
+<h4 id="SectionReader.into_source"><a href="#SectionReader.into_source">fn (SectionReader) into_source</a></h4>
+<div class="method">
+<pre>pub fn (s: own <a href="#SectionReader">SectionReader</a>[R]) into_source() -&gt; R</pre>
+<p>Gives the source behind the window back.</p>
+</div>
+<h3 id="LimitReader"><a href="#LimitReader">struct LimitReader</a></h3>
+<pre>pub struct LimitReader[R: <a href="#Reader">Reader</a>] {
+    // private fields omitted
+}</pre>
+<p>A Reader that ends after n bytes of the one behind it, however
+much that one has: a bound on what input someone else chose the
+length of.</p>
+<h4 id="LimitReader.read"><a href="#LimitReader.read">fn (LimitReader) read</a></h4>
+<div class="method">
+<pre>pub fn (l: mut <a href="#LimitReader">LimitReader</a>[R]) read(max: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>Up to max bytes, and never past the limit; &#34;&#34; once the limit is
+reached or the source ends.</p>
+</div>
+<h4 id="LimitReader.remaining"><a href="#LimitReader.remaining">fn (LimitReader) remaining</a></h4>
+<div class="method">
+<pre>pub fn (l: <a href="#LimitReader">LimitReader</a>[R]) remaining() -&gt; u64</pre>
+<p>How many more bytes the limit allows.</p>
+</div>
+<h4 id="LimitReader.into_source"><a href="#LimitReader.into_source">fn (LimitReader) into_source</a></h4>
+<div class="method">
+<pre>pub fn (l: own <a href="#LimitReader">LimitReader</a>[R]) into_source() -&gt; R</pre>
+<p>Gives the source back, at the position reading left it.</p>
+</div>
+<h3 id="TeeReader"><a href="#TeeReader">struct TeeReader</a></h3>
+<pre>pub struct TeeReader[R: <a href="#Reader">Reader</a>, W: <a href="#Writer">Writer</a>] {
+    // private fields omitted
+}</pre>
+<p>A Reader that writes everything read through it to a Writer as
+well: a checksum or a log of what went by.</p>
+<h4 id="TeeReader.read"><a href="#TeeReader.read">fn (TeeReader) read</a></h4>
+<div class="method">
+<pre>pub fn (t: mut <a href="#TeeReader">TeeReader</a>[R, W]) read(max: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>Up to max bytes from the source, written to the Writer before
+they are returned; a write that fails is the read&#39;s error.</p>
+</div>
+<h4 id="TeeReader.sink"><a href="#TeeReader.sink">fn (TeeReader) sink</a></h4>
+<div class="method">
+<pre>pub fn (t: <a href="#TeeReader">TeeReader</a>[R, W]) sink() -&gt; borrow W</pre>
+<p>The Writer, to look at what it gathered.</p>
+</div>
+<h4 id="TeeReader.into_parts"><a href="#TeeReader.into_parts">fn (TeeReader) into_parts</a></h4>
+<div class="method">
+<pre>pub fn (t: own <a href="#TeeReader">TeeReader</a>[R, W]) into_parts() -&gt; (R, W)</pre>
+<p>Gives the source and the Writer back.</p>
+</div>
+<h3 id="MultiReader"><a href="#MultiReader">struct MultiReader</a></h3>
+<pre>pub struct MultiReader[R: <a href="#Reader">Reader</a>] {
+    // private fields omitted
+}</pre>
+<p>Several Readers of one type read as one: each to its end, in
+order.</p>
+<h4 id="MultiReader.read"><a href="#MultiReader.read">fn (MultiReader) read</a></h4>
+<div class="method">
+<pre>pub fn (m: mut <a href="#MultiReader">MultiReader</a>[R]) read(max: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>Up to max bytes from the Reader in turn; &#34;&#34; when the last has
+ended.</p>
+</div>
+<h3 id="Discard"><a href="#Discard">struct Discard</a></h3>
+<pre>pub struct Discard {
+    /// How many bytes have been written to it.
+    pub written: u64
+}</pre>
+<p>A Writer that takes everything and keeps nothing: for reading a
+source to its end, or for counting.</p>
+<h4 id="Discard.write"><a href="#Discard.write">fn (Discard) write</a></h4>
+<div class="method">
+<pre>pub fn (d: mut <a href="#Discard">Discard</a>) write(data: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<p>Counts data and drops it.</p>
+</div>
+<h3 id="BufReader"><a href="#BufReader">struct BufReader</a></h3>
+<pre>pub struct BufReader[R: <a href="#Reader">Reader</a>] {
+    // private fields omitted
+}</pre>
+<p>A Reader with a buffer in front of it, for reading by line.</p>
+<h4 id="BufReader.read_line"><a href="#BufReader.read_line">fn (BufReader) read_line</a></h4>
+<div class="method">
+<pre>pub fn (b: mut <a href="#BufReader">BufReader</a>[R]) read_line() -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#Option">Option</a>[string], <a href="#Error">Error</a>]</pre>
+<p>The next line without its newline, or None at the end. A last line
+without a newline is returned as it is. A line is read whole
+however long it is: read_until bounds it.</p>
+</div>
+<h4 id="BufReader.read_until"><a href="#BufReader.read_until">fn (BufReader) read_until</a></h4>
+<div class="method">
+<pre>pub fn (b: mut <a href="#BufReader">BufReader</a>[R]) read_until(delim: u8, max: size) -&gt; <a href="prelude.html#Result">Result</a>[(string, bool), <a href="#Error">Error</a>]</pre>
+<p>Reads up to the next byte equal to delim, within max bytes: the
+bytes before it and true, the delimiter consumed and left out. When
+max bytes go by without one, or the input ends first, the result is
+what was read and false. Unlike read_line it never holds more than
+max bytes of a line, so it is the one to use on input that someone
+else chose the length of.</p>
+</div>
+<h4 id="BufReader.source"><a href="#BufReader.source">fn (BufReader) source</a></h4>
+<div class="method">
+<pre>pub fn (b: <a href="#BufReader">BufReader</a>[R]) source() -&gt; borrow R</pre>
+<p>The reader behind the buffer, for a peer that is written to as
+well, such as a connection.</p>
+</div>
+<h4 id="BufReader.buffered"><a href="#BufReader.buffered">fn (BufReader) buffered</a></h4>
+<div class="method">
+<pre>pub fn (b: <a href="#BufReader">BufReader</a>[R]) buffered() -&gt; string</pre>
+<p>What the buffer holds unread: bytes that were read from the source
+with what was asked for and not handed out yet. into_source loses
+them, so a caller that goes on with the source takes them first.</p>
+</div>
+<h4 id="BufReader.into_source"><a href="#BufReader.into_source">fn (BufReader) into_source</a></h4>
+<div class="method">
+<pre>pub fn (b: own <a href="#BufReader">BufReader</a>[R]) into_source() -&gt; R</pre>
+<p>Gives the reader behind the buffer back. What the buffer holds
+unread is lost.</p>
+</div>
+<h4 id="BufReader.read"><a href="#BufReader.read">fn (BufReader) read</a></h4>
+<div class="method">
+<pre>pub fn (b: mut <a href="#BufReader">BufReader</a>[R]) read(max: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>Reads up to max bytes, from the buffer first, and from the source
+only when the buffer is empty; &#34;&#34; at the end, and at once for a max
+of 0.</p>
+</div>
+<h4 id="BufReader.read_all"><a href="#BufReader.read_all">fn (BufReader) read_all</a></h4>
+<div class="method">
+<pre>pub fn (b: mut <a href="#BufReader">BufReader</a>[R]) read_all() -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>The rest of the input.</p>
+</div>
+<h3 id="BufWriter"><a href="#BufWriter">struct BufWriter</a></h3>
+<pre>pub struct BufWriter[W: <a href="#Writer">Writer</a>] {
+    // private fields omitted
+}</pre>
+<p>A Writer with a buffer in front of it: writes gather until the
+buffer fills or flush() is called; dropping it flushes, though a
+failure then is lost, so flush() first when it matters.</p>
+<h4 id="BufWriter.write"><a href="#BufWriter.write">fn (BufWriter) write</a></h4>
+<div class="method">
+<pre>pub fn (b: mut <a href="#BufWriter">BufWriter</a>[W]) write(data: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<p>Adds data to the buffer, writing the buffer out when it is full. A
+piece of 65536 bytes or more goes straight through, after what was
+buffered before it.</p>
+</div>
+<h4 id="BufWriter.flush"><a href="#BufWriter.flush">fn (BufWriter) flush</a></h4>
+<div class="method">
+<pre>pub fn (b: mut <a href="#BufWriter">BufWriter</a>[W]) flush() -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<p>Writes what the buffer holds.</p>
+</div>
+<h4 id="BufWriter.drop"><a href="#BufWriter.drop">fn (BufWriter) drop</a></h4>
+<div class="method">
+<pre>pub fn (b: own <a href="#BufWriter">BufWriter</a>[W]) drop()</pre>
+<p>Runs when a BufWriter goes out of scope: flushes, discarding any
+error.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

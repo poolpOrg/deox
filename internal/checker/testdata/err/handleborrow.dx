@@ -12,7 +12,7 @@ fn (n: Noisy) label() -> borrow string { return n.name }
 fn (n: mut Noisy) rename(s: own string) { n.name = s }
 
 fn mk(n: int) -> ref mut Noisy {
-    mut items = List[string]()
+    let mut items = List[string]()
     items.push(f"item-{n}")
     return ref mut Noisy{ name: f"noisy-{n}", items: items }
 }
@@ -55,14 +55,14 @@ fn (n: Noisy) poke(k: ref mut Noisy) -> size {
 }
 
 fn assign_handle() {
-    mut h = mk(1)
+    let mut h = mk(1)
     let a = h.name
     h = mk(2)  // ERROR "cannot assign to h while a borrows h.name"
     print(a)
 }
 
 fn assign_immutable_handle() {
-    mut h = imk(1)
+    let mut h = imk(1)
     let a = h.name
     h = imk(2)  // ERROR "cannot assign to h while a borrows h.name"
     print(a)
@@ -86,7 +86,7 @@ fn move_into_block() {
 }
 
 fn in_loop() {
-    mut h = mk(1)
+    let mut h = mk(1)
     for it in h.items {
         h = mk(2)  // ERROR "cannot assign to h while it borrows h.items"
         print(it)
@@ -94,7 +94,7 @@ fn in_loop() {
 }
 
 fn walk() -> string {
-    mut cur = node(1, Some(node(2, None)))
+    let mut cur = node(1, Some(node(2, None)))
     while let Some(n) = cur.next {
         cur = n.copy()  // ERROR "cannot assign to cur while n borrows cur.next"
     }
@@ -119,7 +119,7 @@ fn leaves_block() {
 }
 
 fn stored_in_a_struct() {
-    mut s = Holder{ h: mk(1), i: imk(2) }
+    let mut s = Holder{ h: mk(1), i: imk(2) }
     let a = s.h.name
     let b = s.i.name
     s.h = mk(3)                        // ERROR "cannot assign through s.h while a borrows s.h.name"
@@ -129,11 +129,11 @@ fn stored_in_a_struct() {
 }
 
 fn stored_in_a_collection() {
-    mut xs = List[ref mut Noisy]()
+    let mut xs = List[ref mut Noisy]()
     xs.push(mk(1))
     let a = xs[0].name
     xs.clear()  // ERROR "cannot call clear on xs while a borrows from it"
-    mut m = Map[string, ref mut Noisy]()
+    let mut m = Map[string, ref mut Noisy]()
     m.insert("k", mk(2))
     let b = m["k"].name
     discard m.remove("k")  // ERROR "cannot call remove on m while b borrows from it"
@@ -164,7 +164,7 @@ fn parameter(h: mut ref mut Noisy) {
 }
 
 fn closure() {
-    mut h = mk(1)
+    let mut h = mk(1)
     let a = h.name
     let f = fn() { h = mk(2) }  // ERROR "cannot assign to h while a borrows h.name" // ERROR "cannot move h while a borrows h.name"
     f()
@@ -172,7 +172,7 @@ fn closure() {
 }
 
 fn one_call() {
-    mut h = mk(1)
+    let mut h = mk(1)
     print(f"{swap_in(&h, h.name)}")  // ERROR "h is borrowed mutably and used again in the same call"
     print(f"{use_both(h.name, h)}")  // ERROR "the call is also given that ref mut handle"
     print(f"{h.poke(h)}")            // ERROR "the call is also given that ref mut handle"
@@ -191,7 +191,7 @@ fn main() {
     stored_in_a_collection()
     stored_in_an_object()
     same_handle()
-    mut h = mk(9)
+    let mut h = mk(9)
     parameter(&h)
     closure()
     one_call()

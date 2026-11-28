@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>deoxlang for Vim and Neovim · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../../index.html"><img src="../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../index.html#features">Features</a>
+    <a href="../../personas.html">Who for</a>
+    <a href="../../docs/README.html" aria-current="page">Docs</a>
+    <a href="../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../index.html">deox</a> › editors › vim › <b>README.md</b></nav>
+<main>
+<h1 id="deoxlang-for-vim-and-neovim"><a href="#deoxlang-for-vim-and-neovim">deoxlang for Vim and Neovim</a></h1>
+<p>Filetype detection for <code>.dx</code>, syntax highlighting, indentation and the
+buffer settings that match <code>deox fmt</code> (four spaces, <code>//</code> comments).
+The files work in Vim 8 and later and in Neovim.</p>
+<h2 id="install"><a href="#install">Install</a></h2>
+<p>With Vim's packages, link or copy this directory:</p>
+<pre class="code">mkdir -p ~/.vim/pack/deox/start
+ln -s /path/to/deox/editors/vim ~/.vim/pack/deox/start/deox</pre>
+<p>For Neovim the directory is <code>~/.local/share/nvim/site/pack/deox/start</code>.
+A plugin manager that takes a subdirectory of a repository works too.
+<code>filetype plugin indent on</code> and <code>syntax on</code> must be set, as they are by
+default in Neovim.</p>
+<h2 id="language-server-neovim"><a href="#language-server-neovim">Language server (Neovim)</a></h2>
+<p>Neovim has a client built in. In <code>init.lua</code>:</p>
+<pre class="code">vim.api.nvim_create_autocmd('FileType', {
+  pattern = 'deox',
+  callback = function(args)
+    vim.lsp.start({
+      name = 'deox',
+      cmd = { 'deox', 'lsp' },
+      root_dir = vim.fs.root(args.buf, { 'deox.mod', '.git' }),
+    })
+  end,
+})</pre>
+<p><code>vim.fs.root</code> needs Neovim 0.10 or later. Diagnostics, hover (<code>K</code>), go
+to definition (<code>gd</code> with the usual mapping to
+<code>vim.lsp.buf.definition</code>), references, completion through <code>omnifunc</code>
+and formatting all come from the server. So do the rest, each through
+Neovim's own function:</p>
+<table>
+<thead>
+<tr><th>Feature</th><th>In Neovim</th></tr>
+</thead>
+<tbody>
+<tr><td>rename</td><td><code>vim.lsp.buf.rename()</code> (<code>grn</code> from 0.11)</td></tr>
+<tr><td>code actions</td><td><code>vim.lsp.buf.code_action()</code> (<code>gra</code>)</td></tr>
+<tr><td>references, type definition</td><td><code>vim.lsp.buf.references()</code> (<code>grr</code>), <code>vim.lsp.buf.type_definition()</code></td></tr>
+<tr><td>signature help</td><td><code>vim.lsp.buf.signature_help()</code> (<code>&lt;C-s&gt;</code> in insert mode)</td></tr>
+<tr><td>workspace symbols</td><td><code>vim.lsp.buf.workspace_symbol()</code></td></tr>
+<tr><td>inlay hints</td><td><code>vim.lsp.inlay_hint.enable(true)</code></td></tr>
+<tr><td>semantic tokens</td><td>on by default: the <code>@lsp.type.*</code> highlight groups</td></tr>
+<tr><td>folding</td><td><code>vim.o.foldmethod = 'expr'</code>, <code>vim.o.foldexpr = 'v:lua.vim.lsp.foldexpr()'</code> (0.11)</td></tr>
+<tr><td>range formatting</td><td><code>gq</code> over a selection, with <code>formatexpr</code> set to <code>v:lua.vim.lsp.formatexpr()</code></td></tr>
+</tbody>
+</table>
+<p>To check for another platform, so that <code>name_windows.dx</code> or a file
+under <code>@build(os == "windows")</code> has diagnostics while edited here, give
+the server its one setting:</p>
+<pre class="code">vim.lsp.start({
+  name = 'deox',
+  cmd = { 'deox', 'lsp' },
+  root_dir = vim.fs.root(args.buf, { 'deox.mod', '.git' }),
+  init_options = { target = 'windows/amd64' },
+})</pre>
+<p>or start Neovim with <code>DEOX_OS=windows</code> in its environment.</p>
+<p>Vim itself has no client; a plugin such as vim-lsp or ALE can be told
+to run <code>deox lsp</code> for the <code>deox</code> filetype.</p>
+<h2 id="format-on-save"><a href="#format-on-save">Format on save</a></h2>
+<p>With the language server, in Neovim:</p>
+<pre class="code">vim.api.nvim_create_autocmd('BufWritePre', {
+  pattern = '*.dx',
+  callback = function() vim.lsp.buf.format({ async = false }) end,
+})</pre>
+<p>Without it, in Vim or Neovim, run the formatter on the file after it is
+written and reload the buffer:</p>
+<pre class="code">augroup deox_fmt
+  autocmd!
+  autocmd BufWritePost *.dx call system('deox fmt ' . shellescape(expand('%:p'))) | edit
+augroup END</pre>
+<p><code>deox fmt</code> leaves a file that does not parse as it is.</p>
+<h2 id="what-is-in-here"><a href="#what-is-in-here">What is in here</a></h2>
+<ul>
+<li><code>ftdetect/deox.vim</code>: <code>*.dx</code> is the filetype <code>deox</code>.</li>
+<li><code>ftplugin/deox.vim</code>: <code>shiftwidth=4</code>, <code>expandtab</code>, comment settings.</li>
+<li><code>syntax/deox.vim</code>: keywords, the contextual keywords each in its
+place, types, numbers, strings, raw strings, f-strings with their
+interpolations highlighted as code, runes, attributes, comments and
+<code>///</code> doc comments.</li>
+<li><code>indent/deox.vim</code>: indentation by brackets, with a select case's
+body one level below its case. A line broken after a binary operator
+is not indented further; <code>deox fmt</code> is the authority on layout.</li>
+</ul>
+<p>Neovim's tree-sitter highlighting uses the grammar in
+[<code>../tree-sitter-deox</code>](../tree-sitter-deox): <a href="../README.html#neovim-with-tree-sitter">the editors
+page</a> says how to install it.
+Without it the regex syntax file above is what highlights.</p>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../main.js" defer></script>
+</body>
+</html>

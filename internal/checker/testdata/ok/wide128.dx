@@ -44,12 +44,12 @@ fn fold(h: u64, x: u128) -> u64 { return mix(mix(h, u64.truncate(x)), u64.trunca
 fn ifold(h: u64, x: i128) -> u64 { return fold(h, u128.truncate(x)) }
 
 fn unsigned() {
-    mut w = [offset, offset, offset]
-    mut s = [offset, offset, offset]
-    mut c = [offset, offset, offset]
-    mut p = [offset, offset, offset]
-    mut d = offset
-    mut m = offset
+    let mut w = [offset, offset, offset]
+    let mut s = [offset, offset, offset]
+    let mut c = [offset, offset, offset]
+    let mut p = [offset, offset, offset]
+    let mut d = offset
+    let mut m = offset
     for a in u_edges {
         for b in u_edges {
             w[0] = fold(w[0], u128.wrapping_add(a, b))
@@ -85,8 +85,8 @@ fn unsigned() {
             }
         }
     }
-    mut l = offset
-    mut r = offset
+    let mut l = offset
+    let mut r = offset
     for a in u_edges {
         for n in shifts {
             l = fold(l, a << n)
@@ -96,7 +96,7 @@ fn unsigned() {
     print(f"u128 add {w[0]:016x} {s[0]:016x} {c[0]:016x} {p[0]:016x}")
     print(f"u128 sub {w[1]:016x} {s[1]:016x} {c[1]:016x} {p[1]:016x}")
     print(f"u128 mul {w[2]:016x} {s[2]:016x} {c[2]:016x} {p[2]:016x}")
-    mut v = offset
+    let mut v = offset
     for a in u_edges {
         if a <= u_edges[5] { v = ifold(v, i128(a)) }
     }
@@ -107,12 +107,12 @@ fn unsigned() {
 
 fn signed() {
     let min = i_edges[12 - 1]
-    mut w = [offset, offset, offset]
-    mut s = [offset, offset, offset]
-    mut c = [offset, offset, offset]
-    mut p = [offset, offset, offset]
-    mut d = offset
-    mut m = offset
+    let mut w = [offset, offset, offset]
+    let mut s = [offset, offset, offset]
+    let mut c = [offset, offset, offset]
+    let mut p = [offset, offset, offset]
+    let mut d = offset
+    let mut m = offset
     for a in i_edges {
         for b in i_edges {
             w[0] = ifold(w[0], i128.wrapping_add(a, b))
@@ -148,9 +148,9 @@ fn signed() {
             }
         }
     }
-    mut l = offset
-    mut r = offset
-    mut n = offset
+    let mut l = offset
+    let mut r = offset
+    let mut n = offset
     for a in i_edges {
         for k in shifts {
             l = ifold(l, a << k)
@@ -162,7 +162,7 @@ fn signed() {
     print(f"i128 sub {w[1]:016x} {s[1]:016x} {c[1]:016x} {p[1]:016x}")
     print(f"i128 mul {w[2]:016x} {s[2]:016x} {c[2]:016x} {p[2]:016x}")
     print(f"i128 div {d:016x} {m:016x}")
-    mut v = offset
+    let mut v = offset
     for a in i_edges {
         if a >= 0 { v = fold(v, u128(a)) }
     }

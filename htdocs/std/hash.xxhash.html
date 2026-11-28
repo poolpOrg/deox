@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>hash/xxhash · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package xxhash</h1>
+<p><code>import &quot;hash/xxhash&quot;</code></p>
+<p>xxHash: the fast 32-bit and 64-bit checksums of LZ4 and Zstandard
+frames. They detect accidental damage and nothing else: anyone can
+make two inputs with the same sum, so they are not for secrets or
+for input an adversary shapes.</p>
+<pre><code>xxhash.sum64(data, 0)
+xxhash.sum32(data, 0)
+mut h = xxhash.new64(0)
+h.update(piece)
+let sum = h.sum()</code></pre>
+<p>A sum takes a seed; the frame formats use 0. A Hasher holds less
+than one stripe of input, 32 bytes for the 64-bit sum and 16 for
+the 32-bit one, whatever is fed to it.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#new64"><code>pub fn new64(seed: u64) -&gt; Hasher64</code></a></li>
+<li><a href="#sum64"><code>pub fn sum64(data: string, seed: u64) -&gt; u64</code></a></li>
+<li><a href="#new32"><code>pub fn new32(seed: u32) -&gt; Hasher32</code></a></li>
+<li><a href="#sum32"><code>pub fn sum32(data: string, seed: u32) -&gt; u32</code></a></li>
+<li><a href="#Hasher64"><code>pub struct Hasher64 { ... }</code></a>
+<ul>
+<li><a href="#Hasher64.update"><code>pub fn (h: mut Hasher64) update(data: string)</code></a></li>
+<li><a href="#Hasher64.sum"><code>pub fn (h: Hasher64) sum() -&gt; u64</code></a></li>
+</ul>
+</li>
+<li><a href="#Hasher32"><code>pub struct Hasher32 { ... }</code></a>
+<ul>
+<li><a href="#Hasher32.update"><code>pub fn (h: mut Hasher32) update(data: string)</code></a></li>
+<li><a href="#Hasher32.sum"><code>pub fn (h: Hasher32) sum() -&gt; u32</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Functions</h2>
+<h3 id="new64"><a href="#new64">fn new64</a></h3>
+<pre>pub fn new64(seed: u64) -&gt; <a href="#Hasher64">Hasher64</a></pre>
+<p>A 64-bit sum of nothing yet, with the given seed.</p>
+<h3 id="sum64"><a href="#sum64">fn sum64</a></h3>
+<pre>pub fn sum64(data: string, seed: u64) -&gt; u64</pre>
+<p>The 64-bit xxHash (XXH64) of data with the given seed.</p>
+<h3 id="new32"><a href="#new32">fn new32</a></h3>
+<pre>pub fn new32(seed: u32) -&gt; <a href="#Hasher32">Hasher32</a></pre>
+<p>A 32-bit sum of nothing yet, with the given seed.</p>
+<h3 id="sum32"><a href="#sum32">fn sum32</a></h3>
+<pre>pub fn sum32(data: string, seed: u32) -&gt; u32</pre>
+<p>The 32-bit xxHash (XXH32) of data with the given seed.</p>
+<h2>Types</h2>
+<h3 id="Hasher64"><a href="#Hasher64">struct Hasher64</a></h3>
+<pre>pub struct Hasher64 {
+    // private fields omitted
+}</pre>
+<p>A 64-bit sum in progress.</p>
+<h4 id="Hasher64.update"><a href="#Hasher64.update">fn (Hasher64) update</a></h4>
+<div class="method">
+<pre>pub fn (h: mut <a href="#Hasher64">Hasher64</a>) update(data: string)</pre>
+<p>Feeds data to the sum.</p>
+</div>
+<h4 id="Hasher64.sum"><a href="#Hasher64.sum">fn (Hasher64) sum</a></h4>
+<div class="method">
+<pre>pub fn (h: <a href="#Hasher64">Hasher64</a>) sum() -&gt; u64</pre>
+<p>The sum of everything fed so far. The Hasher is unchanged and can
+take more.</p>
+</div>
+<h3 id="Hasher32"><a href="#Hasher32">struct Hasher32</a></h3>
+<pre>pub struct Hasher32 {
+    // private fields omitted
+}</pre>
+<p>A 32-bit sum in progress.</p>
+<h4 id="Hasher32.update"><a href="#Hasher32.update">fn (Hasher32) update</a></h4>
+<div class="method">
+<pre>pub fn (h: mut <a href="#Hasher32">Hasher32</a>) update(data: string)</pre>
+<p>Feeds data to the sum.</p>
+</div>
+<h4 id="Hasher32.sum"><a href="#Hasher32.sum">fn (Hasher32) sum</a></h4>
+<div class="method">
+<pre>pub fn (h: <a href="#Hasher32">Hasher32</a>) sum() -&gt; u32</pre>
+<p>The sum of everything fed so far. The Hasher is unchanged and can
+take more.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

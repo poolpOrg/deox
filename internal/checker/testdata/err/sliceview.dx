@@ -15,10 +15,10 @@ enum Either {
     Nothing
 }
 
-mut kept: []int  // ERROR "cannot be kept in a package-level value"
+let mut kept: []int  // ERROR "cannot be kept in a package-level value"
 
 fn ints(n: int) -> List[int] {
-    mut xs = List[int]()
+    let mut xs = List[int]()
     for i in 0..n { xs.push(i) }
     return xs
 }
@@ -45,7 +45,7 @@ fn of_a_local(n: int) -> borrow []int {  // ERROR "has no borrowed parameter to 
 
 fn not_from_it(a: []int) -> borrow []int {
     let ys = ints(3)
-    mut s = a
+    let mut s = a
     s = ys[..]
     return s  // ERROR "a borrowed result must derive from parameter a"
 }
@@ -55,7 +55,7 @@ fn repoint(s: mut []int, other: []int) {
 }
 
 fn in_a_local() {
-    mut xs = ints(2)
+    let mut xs = ints(2)
     let s = xs[0..2]
     xs.push(3)    // ERROR "cannot call push on xs while s borrows from it"
     grow(&xs)     // ERROR "cannot borrow mutably xs while s borrows from it"
@@ -65,7 +65,7 @@ fn in_a_local() {
 }
 
 fn of_a_field() {
-    mut b = Box{ items: ints(2), n: 0 }
+    let mut b = Box{ items: ints(2), n: 0 }
     let s = b.items[..]
     let t = b.view()
     b.items.push(3)                  // ERROR "cannot call push on b.items while"
@@ -74,7 +74,7 @@ fn of_a_field() {
 }
 
 fn of_a_slice() {
-    mut xs = ints(4)
+    let mut xs = ints(4)
     let s = xs[..]
     let t = tail(s)
     let u = t[1..]
@@ -83,27 +83,27 @@ fn of_a_slice() {
 }
 
 fn reassigned() {
-    mut xs = ints(4)
-    mut ys = ints(4)
-    mut s = xs[..]
+    let mut xs = ints(4)
+    let mut ys = ints(4)
+    let mut s = xs[..]
     s = ys[..]
     ys.push(1)  // ERROR "cannot call push on ys while s borrows from it"
     xs.push(1)  // ERROR "cannot call push on xs while s borrows from it"
-    mut late: []int
+    let mut late: []int
     late = xs[1..]
     xs.clear()  // ERROR "cannot call clear on xs while"
     print(f"{s[0]} {late.len()}")
 }
 
 fn outlived() {
-    mut xs = ints(4)
-    mut s = xs[..]
+    let mut xs = ints(4)
+    let mut s = xs[..]
     {
-        mut ys = ints(3)
+        let mut ys = ints(3)
         s = ys[..]  // ERROR "ys is declared in a block that ends before s does"
     }
     for k in 0..3 {
-        mut zs = ints(k)
+        let mut zs = ints(k)
         s = zs[..]  // ERROR "cannot make s view zs inside a loop"
     }
     s = ints(9)[..]      // ERROR "this borrows a temporary"
@@ -116,8 +116,8 @@ fn outlived() {
 }
 
 fn joined() {
-    mut xs = ints(4)
-    mut ys = ints(4)
+    let mut xs = ints(4)
+    let mut ys = ints(4)
     let s = if xs.len() > 2 { xs[..2] } else { ys[..] }
     ys.push(1)  // ERROR "cannot call push on ys while s borrows from it"
     for x in s {
@@ -126,12 +126,12 @@ fn joined() {
 }
 
 fn stored() {
-    mut xs = ints(4)
+    let mut xs = ints(4)
     let o = Some(xs[..])           // ERROR "cannot be kept in an enum value"
     let t = (xs[..], 1)            // ERROR "cannot be kept in a tuple"
     let a = [xs[..]]               // ERROR "cannot be kept in an array"
     let r = ref xs[..]             // ERROR "cannot be kept in a counted object"
-    mut all = List[[]int]()        // ERROR "cannot be kept in a generic type"
+    let mut all = List[[]int]()    // ERROR "cannot be kept in a generic type"
     let ch = chan []int(1)         // ERROR "cannot be kept in a channel"
     let p = pick(xs[..], xs[1..])  // ERROR "cannot be kept in a generic type"
 }
@@ -165,8 +165,8 @@ fn main() {
     stored()
     from_closure()
     spawned()
-    mut xs = ints(3)
-    mut s = xs[..]
+    let mut xs = ints(3)
+    let mut s = xs[..]
     let zs = ints(2)
     repoint(&s, zs[..])
     print(f"{owned().len()} {of_a_local(2).len()} {not_from_it(xs).len()} {captured()()}")

@@ -1,0 +1,559 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>time · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package time</h1>
+<p><code>import &quot;time&quot;</code></p>
+<p>Clocks, durations, sleeping, timers that deliver on channels, and
+calendar dates with their RFC 3339 text. A target with no system
+(none/ARCH) has the durations, the dates and the zones, and no clock:
+clock.dx is the part that asks the system.</p>
+<pre><code>let start = time.now()
+time.sleep(time.milliseconds(250))
+print(f&#34;took {time.since(start)}&#34;)
+print(time.now_utc().format())     // 2026-11-18T12:34:56.789012345Z</code></pre>
+<p>Named time zones from the IANA database, read from the system&#39;s
+compiled TZif files (RFC 8536). A zone is a table of the instants
+at which its offset changed, the local time type in force after
+each, and a POSIX TZ rule for every instant after the last of them.
+Leap-second records are read past and not applied: instants are
+Unix time, as everywhere else in this package.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#nanosecond"><code>pub let nanosecond: Duration = Duration(1)</code></a></li>
+<li><a href="#microsecond"><code>pub let microsecond: Duration = Duration(1000)</code></a></li>
+<li><a href="#millisecond"><code>pub let millisecond: Duration = Duration(1000000)</code></a></li>
+<li><a href="#second"><code>pub let second: Duration = Duration(1000000000)</code></a></li>
+<li><a href="#minute"><code>pub let minute: Duration = Duration(60000000000)</code></a></li>
+<li><a href="#hour"><code>pub let hour: Duration = Duration(3600000000000)</code></a></li>
+<li><a href="#millis"><code>pub fn millis(ns: int) -&gt; int</code></a></li>
+<li><a href="#hours"><code>pub fn hours(n: int) -&gt; Duration</code></a></li>
+<li><a href="#minutes"><code>pub fn minutes(n: int) -&gt; Duration</code></a></li>
+<li><a href="#seconds"><code>pub fn seconds(n: int) -&gt; Duration</code></a></li>
+<li><a href="#milliseconds"><code>pub fn milliseconds(n: int) -&gt; Duration</code></a></li>
+<li><a href="#microseconds"><code>pub fn microseconds(n: int) -&gt; Duration</code></a></li>
+<li><a href="#nanoseconds"><code>pub fn nanoseconds(n: int) -&gt; Duration</code></a></li>
+<li><a href="#parse_duration"><code>pub fn parse_duration(s: string) -&gt; Option[Duration]</code></a></li>
+<li><a href="#is_leap"><code>pub fn is_leap(year: int) -&gt; bool</code></a></li>
+<li><a href="#days_in_month"><code>pub fn days_in_month(year: int, month: int) -&gt; int</code></a></li>
+<li><a href="#at"><code>pub fn at(secs: int, offset: int) -&gt; Date</code></a></li>
+<li><a href="#from_unix"><code>pub fn from_unix(secs: int) -&gt; Date</code></a></li>
+<li><a href="#from_unix_nanos"><code>pub fn from_unix_nanos(ns: int) -&gt; Date</code></a></li>
+<li><a href="#date"><code>pub fn date(year: int, month: int, day: int) -&gt; Date</code></a></li>
+<li><a href="#datetime"><code>pub fn datetime(year: int, month: int, day: int, hour: int, minute: int, second: int) -&gt; Date</code></a></li>
+<li><a href="#parse"><code>pub fn parse(s: string) -&gt; Option[Date]</code></a></li>
+<li><a href="#now"><code>pub fn now() -&gt; int</code></a></li>
+<li><a href="#unix_nanos"><code>pub fn unix_nanos() -&gt; int</code></a></li>
+<li><a href="#since"><code>pub fn since(start: int) -&gt; Duration</code></a></li>
+<li><a href="#unix"><code>pub fn unix() -&gt; int</code></a></li>
+<li><a href="#sleep"><code>pub fn sleep(d: Duration)</code></a></li>
+<li><a href="#local"><code>pub fn local(secs: int) -&gt; Date</code></a></li>
+<li><a href="#now_utc"><code>pub fn now_utc() -&gt; Date</code></a></li>
+<li><a href="#now_local"><code>pub fn now_local() -&gt; Date</code></a></li>
+<li><a href="#sleep_or"><code>pub fn sleep_or(d: Duration, stop: chan ()) -&gt; bool</code></a></li>
+<li><a href="#after"><code>pub fn after(d: Duration) -&gt; chan ()</code></a></li>
+<li><a href="#timer"><code>pub fn timer(d: Duration) -&gt; Timer</code></a></li>
+<li><a href="#tick"><code>pub fn tick(d: Duration) -&gt; Ticker</code></a></li>
+<li><a href="#fixed_zone"><code>pub fn fixed_zone(name: string, offset: int) -&gt; Zone</code></a></li>
+<li><a href="#utc_zone"><code>pub fn utc_zone() -&gt; Zone</code></a></li>
+<li><a href="#posix_zone"><code>pub fn posix_zone(tz: string) -&gt; Result[Zone, ZoneError]</code></a></li>
+<li><a href="#parse_tzif"><code>pub fn parse_tzif(name: string, data: string) -&gt; Result[Zone, ZoneError]</code></a></li>
+<li><a href="#in_zone"><code>pub fn in_zone(secs: int, zone: Zone) -&gt; Date</code></a></li>
+<li><a href="#zoned"><code>pub fn zoned(wall: Date, zone: Zone) -&gt; Date</code></a></li>
+<li><a href="#zoned_pick"><code>pub fn zoned_pick(wall: Date, zone: Zone, pick: Pick) -&gt; Date</code></a></li>
+<li><a href="#load_zone"><code>pub fn load_zone(name: string) -&gt; Result[Zone, ZoneError]</code></a></li>
+<li><a href="#Duration"><code>pub type Duration = int</code></a>
+<ul>
+<li><a href="#Duration.nanos"><code>pub fn (d: Duration) nanos() -&gt; int</code></a></li>
+<li><a href="#Duration.minutes"><code>pub fn (d: Duration) minutes() -&gt; f64</code></a></li>
+<li><a href="#Duration.hours"><code>pub fn (d: Duration) hours() -&gt; f64</code></a></li>
+<li><a href="#Duration.millis"><code>pub fn (d: Duration) millis() -&gt; int</code></a></li>
+<li><a href="#Duration.seconds"><code>pub fn (d: Duration) seconds() -&gt; f64</code></a></li>
+<li><a href="#Duration.format"><code>pub fn (d: Duration) format() -&gt; string</code></a></li>
+</ul>
+</li>
+<li><a href="#Date"><code>pub struct Date { ... }</code></a>
+<ul>
+<li><a href="#Date.unix"><code>pub fn (d: Date) unix() -&gt; int</code></a></li>
+<li><a href="#Date.unix_nanos"><code>pub fn (d: Date) unix_nanos() -&gt; int</code></a></li>
+<li><a href="#Date.in_offset"><code>pub fn (d: Date) in_offset(offset: int) -&gt; Date</code></a></li>
+<li><a href="#Date.utc"><code>pub fn (d: Date) utc() -&gt; Date</code></a></li>
+<li><a href="#Date.weekday"><code>pub fn (d: Date) weekday() -&gt; int</code></a></li>
+<li><a href="#Date.yearday"><code>pub fn (d: Date) yearday() -&gt; int</code></a></li>
+<li><a href="#Date.add"><code>pub fn (d: Date) add(span: Duration) -&gt; Date</code></a></li>
+<li><a href="#Date.since"><code>pub fn (d: Date) since(other: Date) -&gt; Duration</code></a></li>
+<li><a href="#Date.equals"><code>pub fn (d: Date) equals(other: Date) -&gt; bool</code></a></li>
+<li><a href="#Date.format"><code>pub fn (d: Date) format() -&gt; string</code></a></li>
+<li><a href="#Date.format_date"><code>pub fn (d: Date) format_date() -&gt; string</code></a></li>
+<li><a href="#Date.in_zone"><code>pub fn (d: Date) in_zone(zone: Zone) -&gt; Date</code></a></li>
+<li><a href="#Date.format_zone"><code>pub fn (d: Date) format_zone(zone: Zone) -&gt; string</code></a></li>
+</ul>
+</li>
+<li><a href="#Timer"><code>pub struct Timer { ... }</code></a>
+<ul>
+<li><a href="#Timer.stop"><code>pub fn (t: Timer) stop()</code></a></li>
+</ul>
+</li>
+<li><a href="#Ticker"><code>pub struct Ticker { ... }</code></a>
+<ul>
+<li><a href="#Ticker.stop"><code>pub fn (t: Ticker) stop()</code></a></li>
+</ul>
+</li>
+<li><a href="#ZoneError"><code>pub enum ZoneError { ... }</code></a>
+<ul>
+<li><a href="#ZoneError.message"><code>pub fn (e: ZoneError) message() -&gt; string</code></a></li>
+</ul>
+</li>
+<li><a href="#Zone"><code>pub struct Zone { ... }</code></a>
+<ul>
+<li><a href="#Zone.name"><code>pub fn (z: Zone) name() -&gt; string</code></a></li>
+<li><a href="#Zone.offset_at"><code>pub fn (z: Zone) offset_at(secs: int) -&gt; int</code></a></li>
+<li><a href="#Zone.abbrev_at"><code>pub fn (z: Zone) abbrev_at(secs: int) -&gt; string</code></a></li>
+<li><a href="#Zone.is_dst_at"><code>pub fn (z: Zone) is_dst_at(secs: int) -&gt; bool</code></a></li>
+<li><a href="#Zone.resolve"><code>pub fn (z: Zone) resolve(wall: Date) -&gt; Resolved</code></a></li>
+</ul>
+</li>
+<li><a href="#Resolved"><code>pub enum Resolved { ... }</code></a></li>
+<li><a href="#Pick"><code>pub enum Pick { ... }</code></a></li>
+</ul>
+<h2>Constants</h2>
+<h3 id="nanosecond"><a href="#nanosecond">let nanosecond</a></h3>
+<pre>pub let nanosecond: <a href="#Duration">Duration</a> = Duration(1)</pre>
+<p>One nanosecond, the unit a Duration counts.</p>
+<h3 id="microsecond"><a href="#microsecond">let microsecond</a></h3>
+<pre>pub let microsecond: <a href="#Duration">Duration</a> = Duration(1000)</pre>
+<p>One microsecond: 1000 nanoseconds.</p>
+<h3 id="millisecond"><a href="#millisecond">let millisecond</a></h3>
+<pre>pub let millisecond: <a href="#Duration">Duration</a> = Duration(1000000)</pre>
+<p>One millisecond: a million nanoseconds.</p>
+<h3 id="second"><a href="#second">let second</a></h3>
+<pre>pub let second: <a href="#Duration">Duration</a> = Duration(1000000000)</pre>
+<p>One second: 10^9 nanoseconds.</p>
+<h3 id="minute"><a href="#minute">let minute</a></h3>
+<pre>pub let minute: <a href="#Duration">Duration</a> = Duration(60000000000)</pre>
+<p>One minute.</p>
+<h3 id="hour"><a href="#hour">let hour</a></h3>
+<pre>pub let hour: <a href="#Duration">Duration</a> = Duration(3600000000000)</pre>
+<p>One hour.</p>
+<h2>Functions</h2>
+<h3 id="millis"><a href="#millis">fn millis</a></h3>
+<pre>pub fn millis(ns: int) -&gt; int</pre>
+<p>A count of nanoseconds as whole milliseconds, rounded toward zero:
+for the difference of two readings of now().</p>
+<h3 id="hours"><a href="#hours">fn hours</a></h3>
+<pre>pub fn hours(n: int) -&gt; <a href="#Duration">Duration</a></pre>
+<p>A Duration of n hours; traps when it overflows 64 bits.</p>
+<h3 id="minutes"><a href="#minutes">fn minutes</a></h3>
+<pre>pub fn minutes(n: int) -&gt; <a href="#Duration">Duration</a></pre>
+<p>A Duration of n minutes.</p>
+<h3 id="seconds"><a href="#seconds">fn seconds</a></h3>
+<pre>pub fn seconds(n: int) -&gt; <a href="#Duration">Duration</a></pre>
+<p>A Duration of n seconds.</p>
+<h3 id="milliseconds"><a href="#milliseconds">fn milliseconds</a></h3>
+<pre>pub fn milliseconds(n: int) -&gt; <a href="#Duration">Duration</a></pre>
+<p>A Duration of n milliseconds.</p>
+<h3 id="microseconds"><a href="#microseconds">fn microseconds</a></h3>
+<pre>pub fn microseconds(n: int) -&gt; <a href="#Duration">Duration</a></pre>
+<p>A Duration of n microseconds.</p>
+<h3 id="nanoseconds"><a href="#nanoseconds">fn nanoseconds</a></h3>
+<pre>pub fn nanoseconds(n: int) -&gt; <a href="#Duration">Duration</a></pre>
+<p>A Duration of n nanoseconds.</p>
+<h3 id="parse_duration"><a href="#parse_duration">fn parse_duration</a></h3>
+<pre>pub fn parse_duration(s: string) -&gt; <a href="prelude.html#Option">Option</a>[<a href="#Duration">Duration</a>]</pre>
+<p>A duration written as a signed sequence of numbers with units,
+such as 1h30m, 250ms, 1.5s or -2m; the units are h, m, s, ms, us
+and ns. None for anything else.</p>
+<h3 id="is_leap"><a href="#is_leap">fn is_leap</a></h3>
+<pre>pub fn is_leap(year: int) -&gt; bool</pre>
+<p>Whether year has a 29th of February in the Gregorian calendar.</p>
+<h3 id="days_in_month"><a href="#days_in_month">fn days_in_month</a></h3>
+<pre>pub fn days_in_month(year: int, month: int) -&gt; int</pre>
+<p>The number of days in a month, 1 to 12, of a year. A month outside
+that range is not checked and answers 31.</p>
+<h3 id="at"><a href="#at">fn at</a></h3>
+<pre>pub fn at(secs: int, offset: int) -&gt; <a href="#Date">Date</a></pre>
+<p>The date at Unix time secs, in the zone offset seconds east of UTC.</p>
+<h3 id="from_unix"><a href="#from_unix">fn from_unix</a></h3>
+<pre>pub fn from_unix(secs: int) -&gt; <a href="#Date">Date</a></pre>
+<p>The date at Unix time secs, in UTC.</p>
+<h3 id="from_unix_nanos"><a href="#from_unix_nanos">fn from_unix_nanos</a></h3>
+<pre>pub fn from_unix_nanos(ns: int) -&gt; <a href="#Date">Date</a></pre>
+<p>The date at Unix nanoseconds ns, in UTC.</p>
+<h3 id="date"><a href="#date">fn date</a></h3>
+<pre>pub fn date(year: int, month: int, day: int) -&gt; <a href="#Date">Date</a></pre>
+<p>A date at midnight UTC. The fields are stored as given: nothing
+checks that the day exists, and unix() counts an impossible one
+onward, so the 31st of February is the 3rd of March.</p>
+<h3 id="datetime"><a href="#datetime">fn datetime</a></h3>
+<pre>pub fn datetime(year: int, month: int, day: int, hour: int, minute: int, second: int) -&gt; <a href="#Date">Date</a></pre>
+<p>A date and time in UTC, the fields stored as given, unchecked.</p>
+<h3 id="parse"><a href="#parse">fn parse</a></h3>
+<pre>pub fn parse(s: string) -&gt; <a href="prelude.html#Option">Option</a>[<a href="#Date">Date</a>]</pre>
+<p>A date (2026-11-18) or a date and time as RFC 3339 writes them
+(2026-11-18T12:34:56Z: an optional fraction, then Z or an offset such
+as +01:00, which is required: a time with no zone names no instant);
+None for anything else or an impossible date.</p>
+<h3 id="now"><a href="#now">fn now</a></h3>
+<pre>pub fn now() -&gt; int</pre>
+<p>Monotonic nanoseconds since an arbitrary start; subtract two readings.</p>
+<h3 id="unix_nanos"><a href="#unix_nanos">fn unix_nanos</a></h3>
+<pre>pub fn unix_nanos() -&gt; int</pre>
+<p>Nanoseconds since the Unix epoch, from the wall clock.</p>
+<h3 id="since"><a href="#since">fn since</a></h3>
+<pre>pub fn since(start: int) -&gt; <a href="#Duration">Duration</a></pre>
+<p>The time since a reading of now().</p>
+<h3 id="unix"><a href="#unix">fn unix</a></h3>
+<pre>pub fn unix() -&gt; int</pre>
+<p>Seconds since the Unix epoch.</p>
+<h3 id="sleep"><a href="#sleep">fn sleep</a></h3>
+<pre>pub fn sleep(d: <a href="#Duration">Duration</a>)</pre>
+<p>Parks the task for d; other tasks keep running.</p>
+<h3 id="local"><a href="#local">fn local</a></h3>
+<pre>pub fn local(secs: int) -&gt; <a href="#Date">Date</a></pre>
+<p>The date at Unix time secs in the local zone.</p>
+<h3 id="now_utc"><a href="#now_utc">fn now_utc</a></h3>
+<pre>pub fn now_utc() -&gt; <a href="#Date">Date</a></pre>
+<p>The current date and time in UTC, to the nanosecond.</p>
+<h3 id="now_local"><a href="#now_local">fn now_local</a></h3>
+<pre>pub fn now_local() -&gt; <a href="#Date">Date</a></pre>
+<p>The current date and time in the system&#39;s local zone, with that
+zone&#39;s offset at this moment.</p>
+<h3 id="sleep_or"><a href="#sleep_or">fn sleep_or</a></h3>
+<pre>pub fn sleep_or(d: <a href="#Duration">Duration</a>, stop: chan ()) -&gt; bool</pre>
+<p>Parks the task for d, or until stop is closed or has a value, which
+is taken: true when d passed, false when stop ended the sleep. A
+sleep that is cut short leaves nothing behind, so this is how a task
+waits for a deadline that may be called off: the done channel of a
+context, the stop channel of a server.</p>
+<h3 id="after"><a href="#after">fn after</a></h3>
+<pre>pub fn after(d: <a href="#Duration">Duration</a>) -&gt; chan ()</pre>
+<p>A channel that receives once, after d: a timeout arm for select.
+The task behind it sleeps for all of d whether or not anyone still
+listens; a timeout that is usually not reached is better a Timer,
+stopped when it is no longer wanted.</p>
+<h3 id="timer"><a href="#timer">fn timer</a></h3>
+<pre>pub fn timer(d: <a href="#Duration">Duration</a>) -&gt; <a href="#Timer">Timer</a></pre>
+<p>A Timer whose channel receives after d.</p>
+<h3 id="tick"><a href="#tick">fn tick</a></h3>
+<pre>pub fn tick(d: <a href="#Duration">Duration</a>) -&gt; <a href="#Ticker">Ticker</a></pre>
+<p>A Ticker whose channel receives every d, the first time after d.
+The task behind it runs until stop() is called, even when the
+Ticker is dropped.</p>
+<h3 id="fixed_zone"><a href="#fixed_zone">fn fixed_zone</a></h3>
+<pre>pub fn fixed_zone(name: string, offset: int) -&gt; <a href="#Zone">Zone</a></pre>
+<p>A zone that is always offset seconds east of UTC and calls itself
+name.</p>
+<h3 id="utc_zone"><a href="#utc_zone">fn utc_zone</a></h3>
+<pre>pub fn utc_zone() -&gt; <a href="#Zone">Zone</a></pre>
+<p>UTC.</p>
+<h3 id="posix_zone"><a href="#posix_zone">fn posix_zone</a></h3>
+<pre>pub fn posix_zone(tz: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Zone">Zone</a>, <a href="#ZoneError">ZoneError</a>]</pre>
+<p>The zone a POSIX TZ string describes, such as
+<code>EST5EDT,M3.2.0,M11.1.0</code> or <code>&lt;+0530&gt;-5:30</code>, with the extension
+of TZif version 3 that lets a change fall from -167 to 167 hours
+from midnight. A dst with no rule changes as tzcode has it:
+<code>M3.2.0,M11.1.0</code>.</p>
+<h3 id="parse_tzif"><a href="#parse_tzif">fn parse_tzif</a></h3>
+<pre>pub fn parse_tzif(name: string, data: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Zone">Zone</a>, <a href="#ZoneError">ZoneError</a>]</pre>
+<p>The zone in the bytes of a TZif file, version 1, 2 or 3 (and
+later versions read as 3), to be known as name. Version 1 is read
+from its 32-bit block; later versions from the 64-bit block and the
+TZ string after it. Anything the format forbids is Malformed:
+short data, counts that do not fit, transitions out of order, a
+type or abbreviation index out of range, an offset no zone has.</p>
+<h3 id="in_zone"><a href="#in_zone">fn in_zone</a></h3>
+<pre>pub fn in_zone(secs: int, zone: <a href="#Zone">Zone</a>) -&gt; <a href="#Date">Date</a></pre>
+<p>The date at Unix time secs as the clocks of zone show it.</p>
+<h3 id="zoned"><a href="#zoned">fn zoned</a></h3>
+<pre>pub fn zoned(wall: <a href="#Date">Date</a>, zone: <a href="#Zone">Zone</a>) -&gt; <a href="#Date">Date</a></pre>
+<p>The date whose calendar fields are those of wall on the clocks of
+zone; the offset of wall is not looked at. A time the clocks showed
+twice is the first of the two, and a time they jumped over is moved
+forward by the length of the jump: Pick.Compatible.</p>
+<h3 id="zoned_pick"><a href="#zoned_pick">fn zoned_pick</a></h3>
+<pre>pub fn zoned_pick(wall: <a href="#Date">Date</a>, zone: <a href="#Zone">Zone</a>, pick: <a href="#Pick">Pick</a>) -&gt; <a href="#Date">Date</a></pre>
+<p>As zoned, choosing between the two instants of an overlap or a gap.</p>
+<h3 id="load_zone"><a href="#load_zone">fn load_zone</a></h3>
+<pre>pub fn load_zone(name: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Zone">Zone</a>, <a href="#ZoneError">ZoneError</a>]</pre>
+<p>The zone the IANA database calls name, such as <code>Europe/Paris</code>,
+from the first of these directories that has it:
+<code>$DEOX_ZONEINFO</code>, <code>$ZONEINFO</code>, <code>/usr/share/zoneinfo</code>,
+<code>/usr/lib/zoneinfo</code>, <code>/usr/share/lib/zoneinfo</code>, <code>/etc/zoneinfo</code>.
+Windows keeps no such database, so there one of the two variables
+has to name a directory of TZif files (the <code>zoneinfo</code> of a tzdata
+package, or of MSYS2). <code>UTC</code> needs no file. A
+name that is absolute or has <code>..</code> in it is refused before any file
+is looked for, and a file that is found and is not a valid TZif
+file is an error, not a reason to look further.</p>
+<h2>Types</h2>
+<h3 id="Duration"><a href="#Duration">type Duration</a></h3>
+<pre>pub type Duration = int</pre>
+<p>A span of time in nanoseconds. A distinct type, so a count of
+milliseconds cannot be passed where a Duration is wanted.</p>
+<h4 id="Duration.nanos"><a href="#Duration.nanos">fn (Duration) nanos</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Duration">Duration</a>) nanos() -&gt; int</pre>
+<p>The duration as a count of nanoseconds.</p>
+</div>
+<h4 id="Duration.minutes"><a href="#Duration.minutes">fn (Duration) minutes</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Duration">Duration</a>) minutes() -&gt; f64</pre>
+<p>The duration in minutes, with its fraction: 1.5 for 90 seconds.</p>
+</div>
+<h4 id="Duration.hours"><a href="#Duration.hours">fn (Duration) hours</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Duration">Duration</a>) hours() -&gt; f64</pre>
+<p>The duration in hours, with its fraction.</p>
+</div>
+<h4 id="Duration.millis"><a href="#Duration.millis">fn (Duration) millis</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Duration">Duration</a>) millis() -&gt; int</pre>
+<p>The duration in whole milliseconds, rounded toward zero.</p>
+</div>
+<h4 id="Duration.seconds"><a href="#Duration.seconds">fn (Duration) seconds</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Duration">Duration</a>) seconds() -&gt; f64</pre>
+<p>The duration in seconds, with its fraction: 1.5 for 1500ms.</p>
+</div>
+<h4 id="Duration.format"><a href="#Duration.format">fn (Duration) format</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Duration">Duration</a>) format() -&gt; string</pre>
+<p>1h30m, 2m5s, 1.5s, 20ms, 300us or 7ns: hours, minutes and whole
+seconds from a minute up, three significant digits below; what an
+f-string shows for a Duration.</p>
+</div>
+<h3 id="Date"><a href="#Date">struct Date</a></h3>
+<pre>pub struct Date {
+    /// The year; 0 is 1 BC and negative years lie before it.
+    pub year: int
+    /// The month, 1 to 12.
+    pub month: int
+    /// The day of the month, from 1.
+    pub day: int
+    /// The hour, 0 to 23.
+    pub hour: int
+    /// The minute, 0 to 59.
+    pub minute: int
+    /// The second, 0 to 59: there are no leap seconds.
+    pub second: int
+    /// The fraction of the second, in nanoseconds.
+    pub nanos: int
+    /// The zone the other fields are shown in, in seconds east of UTC:
+    /// 3600 for +01:00, 0 for UTC.
+    pub offset: int
+}</pre>
+<p>An instant on the proleptic Gregorian calendar, shown in a zone
+given by its offset east of UTC in seconds. Months and days count
+from 1, hours from 0; weekday() counts Sunday as 0.</p>
+<h4 id="Date.unix"><a href="#Date.unix">fn (Date) unix</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Date">Date</a>) unix() -&gt; int</pre>
+<p>The Unix time of the date in seconds, the offset taken into
+account and the fraction of a second left out.</p>
+</div>
+<h4 id="Date.unix_nanos"><a href="#Date.unix_nanos">fn (Date) unix_nanos</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Date">Date</a>) unix_nanos() -&gt; int</pre>
+<p>The Unix time of the date in nanoseconds.</p>
+</div>
+<h4 id="Date.in_offset"><a href="#Date.in_offset">fn (Date) in_offset</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Date">Date</a>) in_offset(offset: int) -&gt; <a href="#Date">Date</a></pre>
+<p>The same instant shown in another zone.</p>
+</div>
+<h4 id="Date.utc"><a href="#Date.utc">fn (Date) utc</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Date">Date</a>) utc() -&gt; <a href="#Date">Date</a></pre>
+<p>The same instant shown in UTC.</p>
+</div>
+<h4 id="Date.weekday"><a href="#Date.weekday">fn (Date) weekday</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Date">Date</a>) weekday() -&gt; int</pre>
+<p>The day of the week, Sunday being 0 and Saturday 6.</p>
+</div>
+<h4 id="Date.yearday"><a href="#Date.yearday">fn (Date) yearday</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Date">Date</a>) yearday() -&gt; int</pre>
+<p>The day of the year, the 1st of January being 1.</p>
+</div>
+<h4 id="Date.add"><a href="#Date.add">fn (Date) add</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Date">Date</a>) add(span: <a href="#Duration">Duration</a>) -&gt; <a href="#Date">Date</a></pre>
+<p>The date a duration later, in the same zone.</p>
+</div>
+<h4 id="Date.since"><a href="#Date.since">fn (Date) since</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Date">Date</a>) since(other: <a href="#Date">Date</a>) -&gt; <a href="#Duration">Duration</a></pre>
+<p>The time from other to d.</p>
+</div>
+<h4 id="Date.equals"><a href="#Date.equals">fn (Date) equals</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Date">Date</a>) equals(other: <a href="#Date">Date</a>) -&gt; bool</pre>
+<p>Whether the two name the same instant.</p>
+</div>
+<h4 id="Date.format"><a href="#Date.format">fn (Date) format</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Date">Date</a>) format() -&gt; string</pre>
+<p>RFC 3339: 2026-11-18T12:34:56Z, with the offset as +01:00 when it
+is not zero and the fraction of a second when there is one; what an
+f-string shows for a Date.</p>
+</div>
+<h4 id="Date.format_date"><a href="#Date.format_date">fn (Date) format_date</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Date">Date</a>) format_date() -&gt; string</pre>
+<p>The date only: 2026-11-18.</p>
+</div>
+<h4 id="Date.in_zone"><a href="#Date.in_zone">fn (Date) in_zone</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Date">Date</a>) in_zone(zone: <a href="#Zone">Zone</a>) -&gt; <a href="#Date">Date</a></pre>
+<p>The same instant as the clocks of zone show it.</p>
+</div>
+<h4 id="Date.format_zone"><a href="#Date.format_zone">fn (Date) format_zone</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Date">Date</a>) format_zone(zone: <a href="#Zone">Zone</a>) -&gt; string</pre>
+<p>The instant as the clocks of zone show it, in RFC 3339 with the
+offset always numeric, then the zone&#39;s abbreviation:
+<code>2026-07-01T14:00:00+02:00 CEST</code>, <code>2026-01-01T12:00:00+00:00 UTC</code>.
+An offset that is not whole minutes shows its seconds, as the
+local mean times do: <code>1900-01-01T00:09:21+00:09:21 LMT</code>.</p>
+</div>
+<h3 id="Timer"><a href="#Timer">struct Timer</a></h3>
+<pre>pub struct Timer {
+    /// Receives a unit when the time has passed.
+    pub c: chan ()
+    // private fields omitted
+}</pre>
+<p>A channel that receives once, after d, unless stop() is called
+first.</p>
+<h4 id="Timer.stop"><a href="#Timer.stop">fn (Timer) stop</a></h4>
+<div class="method">
+<pre>pub fn (t: <a href="#Timer">Timer</a>) stop()</pre>
+<p>Calls the timer off: the task behind it ends at once and what it
+held is freed, and nothing is sent if nothing was yet. Once only.</p>
+</div>
+<h3 id="Ticker"><a href="#Ticker">struct Ticker</a></h3>
+<pre>pub struct Ticker {
+    /// Receives a unit at each tick.
+    pub c: chan ()
+    // private fields omitted
+}</pre>
+<p>A channel that receives every d until stop() is called. A tick the
+receiver has not collected yet is skipped rather than queued.</p>
+<h4 id="Ticker.stop"><a href="#Ticker.stop">fn (Ticker) stop</a></h4>
+<div class="method">
+<pre>pub fn (t: <a href="#Ticker">Ticker</a>) stop()</pre>
+<p>Ends the ticks; the task behind them exits at once.</p>
+</div>
+<h3 id="ZoneError"><a href="#ZoneError">enum ZoneError</a></h3>
+<pre>pub enum ZoneError {
+    /// The name is not one a zone can have: empty, absolute, with a
+    /// `..` in it, or with a byte outside letters, digits and `_+-./`.
+    BadName(name: string)
+    /// No directory searched holds a file of that name.
+    NotFound(name: string)
+    /// The file is there and could not be read.
+    Io(path: string, err: <a href="io.html#Error">io.Error</a>)
+    /// The data is not a TZif file, or the text not a POSIX TZ string.
+    Malformed(why: string)
+}</pre>
+<p>Why a zone could not be had.</p>
+<h4 id="ZoneError.message"><a href="#ZoneError.message">fn (ZoneError) message</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#ZoneError">ZoneError</a>) message() -&gt; string</pre>
+<p>The error in words, with the name, path or reason it carries.</p>
+</div>
+<h3 id="Zone"><a href="#Zone">struct Zone</a></h3>
+<pre>pub struct Zone {
+    // private fields omitted
+}</pre>
+<p>A time zone: what the clocks of a place show at any instant.</p>
+<h4 id="Zone.name"><a href="#Zone.name">fn (Zone) name</a></h4>
+<div class="method">
+<pre>pub fn (z: <a href="#Zone">Zone</a>) name() -&gt; string</pre>
+<p>The name the zone was loaded or made under.</p>
+</div>
+<h4 id="Zone.offset_at"><a href="#Zone.offset_at">fn (Zone) offset_at</a></h4>
+<div class="method">
+<pre>pub fn (z: <a href="#Zone">Zone</a>) offset_at(secs: int) -&gt; int</pre>
+<p>Seconds east of UTC in the zone at the Unix time secs.</p>
+</div>
+<h4 id="Zone.abbrev_at"><a href="#Zone.abbrev_at">fn (Zone) abbrev_at</a></h4>
+<div class="method">
+<pre>pub fn (z: <a href="#Zone">Zone</a>) abbrev_at(secs: int) -&gt; string</pre>
+<p>What the zone calls its time at the Unix time secs: <code>CET</code>, <code>CEST</code>,
+<code>+0545</code>.</p>
+</div>
+<h4 id="Zone.is_dst_at"><a href="#Zone.is_dst_at">fn (Zone) is_dst_at</a></h4>
+<div class="method">
+<pre>pub fn (z: <a href="#Zone">Zone</a>) is_dst_at(secs: int) -&gt; bool</pre>
+<p>Whether daylight saving time is in force in the zone at the Unix
+time secs.</p>
+</div>
+<h4 id="Zone.resolve"><a href="#Zone.resolve">fn (Zone) resolve</a></h4>
+<div class="method">
+<pre>pub fn (z: <a href="#Zone">Zone</a>) resolve(wall: <a href="#Date">Date</a>) -&gt; <a href="#Resolved">Resolved</a></pre>
+<p>The instants at which the clocks of the zone show the calendar
+date and time of wall, whose own offset is not looked at.</p>
+</div>
+<h3 id="Resolved"><a href="#Resolved">enum Resolved</a></h3>
+<pre>pub enum Resolved {
+    /// The usual case: one instant, at Unix time secs.
+    One(secs: int)
+    /// The clocks jumped over this time (spring forward) and never
+    /// showed it. later reads it with the offset from before the jump,
+    /// and so falls after it by as much as the time was into the gap;
+    /// earlier reads it with the offset after, and falls before.
+    Gap(earlier: int, later: int)
+    /// The clocks were set back (fall back) and showed this time
+    /// twice: at earlier before the change, and at later after it.
+    Overlap(earlier: int, later: int)
+}</pre>
+<p>The instants at which the clocks of a zone show a wall-clock time.</p>
+<h3 id="Pick"><a href="#Pick">enum Pick</a></h3>
+<pre>pub enum Pick {
+    /// The earlier in an overlap and the later in a gap: time moves
+    /// forward by what was asked, as java.time and RFC 5545 do it.
+    Compatible
+    /// The earlier of the two instants, in an overlap or a gap.
+    Earlier
+    /// The later of the two.
+    Later
+}</pre>
+<p>Which instant to take when a wall-clock time has none or two.</p>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

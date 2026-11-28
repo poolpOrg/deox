@@ -7,15 +7,15 @@ struct Grid {
 
 // dirty leaves non-zero bytes where the next call's frame will be.
 fn dirty(n: u8) -> int {
-    mut junk = [256]u8{}
+    let mut junk = [256]u8{}
     for i in 0..size(256) { junk[i] = n }
-    mut total = 0
+    let mut total = 0
     for i in 0..size(256) { total += int(junk[i]) }
     return total
 }
 
 fn build(w: size) -> Grid {
-    mut x: u64 = 1 << 62
+    let mut x: u64 = 1 << 62
     x = x * u64(w)
     return Grid{ w: size(x), cells: List[u8]() }
 }
@@ -30,7 +30,7 @@ fn solve(w: size) {
         Some((path, taken)) => print(f"{path.len()} {taken}")
         None                => print("no way")
     }
-    mut names = List[string]()
+    let mut names = List[string]()
     names.push("never reached")
 }
 

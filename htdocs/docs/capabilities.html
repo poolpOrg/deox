@@ -1,0 +1,398 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Capabilities per package: a design sketch · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../docs/README.html" aria-current="page">Docs</a>
+    <a href="../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>capabilities.md</b></nav>
+<main>
+<h1 id="capabilities-per-package-a-design-sketch"><a href="#capabilities-per-package-a-design-sketch">Capabilities per package: a design sketch</a></h1>
+<p>Status: a sketch, not a decision. Nothing of it is implemented. It is
+written to find out whether the checker can tell, from the source
+alone, what each dependency of a program can do to the world outside
+it, and refuse a build where a dependency can do more than its
+manifest allows.</p>
+<h2 id="why"><a href="#why">Why</a></h2>
+<p>A dependency runs with all the authority of the program that imports
+it. A JSON library can read <code>~/.ssh</code>, a logging package can open a
+socket, a date library can start a process, and nothing in a build
+says so. SPEC §8.3 makes a build reproducible and its sources
+verifiable: <code>deox.sum</code> proves that the code is what was pinned. It
+says nothing about what that code does.</p>
+<p>Three kinds of reader want that answer:</p>
+<ul>
+<li><strong>Security auditors</strong>, who review a dependency once and want to know
+when a new version reaches for more than the one they read.</li>
+<li><strong>DevOps</strong>, who want the build to refuse a dependency that starts
+reading the environment on a host that holds credentials.</li>
+<li><strong>Agent builders</strong>, who run tool code a model wrote: a fetcher should
+reach the network and nothing else, without anyone reading it.</li>
+</ul>
+<p>What other languages do:</p>
+<ul>
+<li><strong>Deno</strong> grants permissions to the process at run time
+(<code>--allow-net</code>): a program that needs the network gives it to every
+dependency.</li>
+<li><strong>Java's SecurityManager</strong> granted permissions per code source and
+checked them at run time by inspecting the stack. It was deprecated
+in Java 17 and disabled in Java 24: policies were hard to write, so
+few were; <code>doPrivileged</code> made each check depend on who was on the
+stack; reflection reached around it; and every check cost time.</li>
+<li><strong>cargo-vet</strong> records who audited a crate at a version, not what it
+does. <strong>cackle</strong> is closer: it reads from the compiled objects which
+APIs each crate references and checks them against a per-crate
+policy, and must sandbox build scripts and procedural macros.</li>
+<li><strong>Go's capslock</strong> builds a call graph and reports the capabilities
+each package reaches (files, network, exec, unsafe pointers, cgo,
+reflection). It reports and does not enforce, and <code>reflect</code> and
+<code>unsafe</code> make its graph approximate.</li>
+<li><strong>The WebAssembly component model</strong> isolates components in separate
+memories, each with only the handles it imports: the strongest of
+these, and the costliest, since every boundary copies.</li>
+</ul>
+<p>deoxlang is placed to do this statically and exactly, for reasons it
+already has:</p>
+<ul>
+<li>Nothing runs at build time: no build scripts, no procedural macros,
+and <code>@embed</code> reads only below its package (SYNTAX.md §16).</li>
+<li>There is no reflection at run time; docs/reflection.md unrolls into
+ordinary code, which the checker sees.</li>
+<li>Every unsafe region and every foreign declaration is marked in the
+source (SPEC §2.7, §9).</li>
+<li>What touches the operating system is a short list: the <code>@builtin</code>
+functions of the standard library and the <code>extern "c"</code> functions a
+package declares. The checker resolves every call to one.</li>
+</ul>
+<h2 id="the-idea"><a href="#the-idea">The idea</a></h2>
+<p>A <strong>capability</strong> is a kind of authority over the world outside the
+program:</p>
+<ul>
+<li><code>fs</code>: naming a file or directory, to open, change or list it.</li>
+<li><code>net</code>: opening a connection or a listener by address.</li>
+<li><code>process</code>: starting a process, sending a signal, installing a
+signal handler, reading the environment.</li>
+<li><code>ffi</code>: declaring a C function, importing a header, linking a library.</li>
+<li><code>unsafe</code>: an <code>unsafe</code> block.</li>
+<li><code>clock</code> and <code>random</code>: the wall clock and the system's entropy, which
+harm nothing but make output depend on more than input. Step 6.</li>
+</ul>
+<p>The checker computes, for every function, the capabilities its code
+can exercise, and for every package the union over its functions. The
+root manifest says what each dependency may use. A build in which a
+dependency uses more is refused.</p>
+<p>The rule that makes this cheap: **a capability is acquired by name,
+and a handle once held is not one**. <code>os.open(path)</code> uses <code>fs</code>;
+<code>f.read_all()</code> on an <code>os.File</code> that the caller was handed uses
+nothing. <code>net.dial(addr)</code> uses <code>net</code>; <code>c.write(data)</code> on a <code>Conn</code> does
+not. A library that reads from an <code>io.Reader</code>, parses a tar stream or
+speaks HTTP over a connection it is given needs no grant at all, which
+is most of them. This is the object-capability discipline: authority
+moves by passing values, and only the function that makes a handle
+from a name is a root.</p>
+<h2 id="the-manifest"><a href="#the-manifest">The manifest</a></h2>
+<pre class="code">module example.com/app
+require example.com/lib ../lib
+require example.com/net https://host/net.git v1.2.0
+require example.com/zstd https://host/zstd.git v0.3.1
+
+allow example.com/lib fs
+allow example.com/net net clock
+allow example.com/zstd ffi unsafe
+allow example.com/app/tools net</pre>
+<p><code>allow PREFIX CAP...</code> grants the packages under PREFIX the
+capabilities listed, and <code>allow PREFIX none</code> grants nothing. A package
+takes the line with the longest prefix that matches its path, the
+rule by which imports already resolve (SPEC §8.1, <code>resolveImport</code> in
+internal/checker/module.go), so a line may name a module or one of
+its packages.</p>
+<ul>
+<li>A manifest with no <code>allow</code> line checks nothing, as today. Once it
+has one, every dependency is checked, and one that no line names is
+granted nothing.</li>
+<li>The root module's packages are checked only where a line names
+them. A line such as <code>example.com/app/tools</code> is how a program
+confines the code it did not write by hand.</li>
+<li>Only the root manifest's lines count, as only the root resolves
+versions (§8.3).</li>
+</ul>
+<p><code>deox mod allow DIR</code> writes a line for each dependency that has none,
+with what it uses today. That is how an existing module adopts this:
+the lines record the present, and a later version that reaches for
+more is refused.</p>
+<h2 id="the-roots-in-the-standard-library"><a href="#the-roots-in-the-standard-library">The roots, in the standard library</a></h2>
+<p>The standard library is where every capability starts. Its roots are
+listed in one table in the checker, by package and function, and a
+test fails when a <code>@builtin</code> or an <code>extern "c"</code> of the library is
+missing from it. From the library as it is:</p>
+<table>
+<thead>
+<tr><th>capability</th><th>roots</th></tr>
+</thead>
+<tbody>
+<tr><td><code>fs</code></td><td><code>os</code>: <code>open</code>, <code>open_with</code>, <code>create</code>, <code>append</code>, <code>read_file</code>, <code>write_file</code>, <code>remove</code>, <code>stat</code>, <code>lstat</code>, <code>list_dir</code>, <code>read_dir</code>, <code>mkdir</code>, <code>rmdir</code>, <code>rename</code>, <code>chmod</code>, <code>chown</code>, <code>lchown</code>, <code>symlink</code>, <code>read_link</code>, <code>hard_link</code>, <code>truncate</code>, <code>set_modified</code>, <code>mkfifo</code>, <code>sync_dir</code>, <code>cwd</code>, <code>chdir</code>; <code>database/sqlite</code>: <code>open</code>, <code>open_with</code>; <code>runtime</code>: <code>start_cpu_profile</code>, <code>write_heap_profile</code></td></tr>
+<tr><td><code>net</code></td><td><code>net</code>: <code>listen</code>, <code>dial</code>, <code>dial_until</code>, <code>bind_udp</code>; <code>web</code>: <code>request</code></td></tr>
+<tr><td><code>process</code></td><td><code>os/process</code>: <code>Command.start</code>; <code>os/pty</code>: its spawn; <code>os</code>: <code>env</code>, <code>kill</code>, <code>notify</code>; <code>os/term</code>: <code>window_changes</code></td></tr>
+<tr><td><code>clock</code></td><td><code>time</code>: <code>unix_nanos</code> and the local offset</td></tr>
+<tr><td><code>random</code></td><td><code>crypto/rand</code>: <code>bytes</code>; <code>math/random</code>: <code>entropy</code></td></tr>
+</tbody>
+</table>
+<p>Everything else in the library is computed from these: <code>os.walk</code>,
+<code>os.glob</code>, <code>os.copy_file</code> and <code>time.load_zone</code> use <code>fs</code> because they
+call <code>list_dir</code> and <code>open</code>; <code>net/http.get</code> and <code>database/postgres.open</code> use <code>net</code> because
+they dial; the disk halves of <code>archive</code>, <code>tar</code> and <code>zip</code>
+(<code>archive_disk.dx</code>, <code>tar_disk.dx</code>, <code>zip_disk.dx</code>) use <code>fs</code>, and their
+readers and writers over a stream use nothing. The unit is the
+function, not the package: <code>tar.reader</code> needs no grant and
+<code>Writer.add_tree</code> needs <code>fs</code>, in one package.</p>
+<p>Not capabilities: <code>print</code>, the standard streams a process is given,
+<code>os.args()</code>, <code>os.exit</code>, <code>os.pid</code>, the monotonic <code>time.now</code>,
+<code>time.sleep</code>, <code>spawn</code> and channels.</p>
+<p>A table entry stops the walk. <code>sqlite.open</code> and <code>sqlite.open_memory</code>
+both call C's <code>sqlite3_open_v2</code>; the table says that the first uses
+<code>fs</code> and the second nothing. The library's own <code>unsafe</code> and <code>extern
+"c"</code> (in <code>crypto/pkey</code>, <code>crypto/tls</code>, <code>crypto/x509</code>, <code>database/sqlite</code>
+and <code>ffi</code>) are never charged to a caller as <code>ffi</code> or <code>unsafe</code>.</p>
+<h2 id="what-a-function-uses"><a href="#what-a-function-uses">What a function uses</a></h2>
+<p>A function uses the capabilities of what it <strong>names</strong>, transitively:</p>
+<ul>
+<li>a function it calls, or names as a value;</li>
+<li>the methods of a type it converts to an interface, those the
+interface has;</li>
+<li>the methods a bound requires of a type argument it chooses, at a
+call or an instantiation of a generic;</li>
+<li>the closures written in its body, which are its code;</li>
+<li>its own <code>unsafe</code> blocks, <code>extern "c"</code> declarations, header imports
+and <code>link</code> lines, for <code>unsafe</code> and <code>ffi</code>.</li>
+</ul>
+<p>A call through an interface, a function value or a bound names
+nothing: the code that runs was named by whoever made the value.</p>
+<p>Package-level initialisers and default arguments are code of the
+package that declares them: a default is evaluated at each call but
+written in the callee's scope (SYNTAX.md §5b), and charged there.</p>
+<h2 id="the-capability-travels-with-the-code-that-is-defined"><a href="#the-capability-travels-with-the-code-that-is-defined">The capability travels with the code that is defined</a></h2>
+<p>The question in every case below is the same: whose code names the
+root?</p>
+<p><strong>Generics.</strong> A generic function is compiled where it is used, into
+the importing package's unit (§8.1, §8.7). Its capabilities are still
+those of the package that wrote it:</p>
+<pre class="code" data-lang="dx">// example.com/cache
+pub interface Store {
+    fn save(key: string, value: string) -&gt; Result[(), io.Error]
+}
+
+pub fn remember[S: Store](s: mut S, key: string, value: string) -&gt; Result[(), io.Error] {
+    return s.save(key, value)
+}
+
+// example.com/app
+struct DiskStore { dir: string }
+
+fn (d: mut DiskStore) save(key: string, value: string) -&gt; Result[(), io.Error] {
+    return os.write_file(f"{d.dir}/{key}", value)
+}
+
+cache.remember(&amp;store, "k", "v")?</pre>
+<p><code>remember</code> calls <code>save</code> through its bound, which names nothing, so
+<code>example.com/cache</code> uses nothing and can be granted nothing. The call
+in the app chooses <code>DiskStore</code> for <code>S</code>, which names <code>DiskStore.save</code>,
+which calls <code>os.write_file</code>: the app uses <code>fs</code>. Had <code>remember</code> called
+<code>os.write_file</code> itself, <code>cache</code> would use <code>fs</code>, whoever instantiated
+it.</p>
+<p><strong>Function values and interfaces.</strong> A retry helper that calls a
+closure it was given uses nothing. The closure is written in its
+caller, and its body is the caller's code. An <code>io.Reader</code> handed to a
+parser is the same: the parser calls <code>read</code> through the interface,
+and the conversion of an <code>os.File</code> to <code>io.Reader</code> names only methods
+of a handle, which use nothing.</p>
+<p><strong>Why this is sound.</strong> A root runs only when it is called. A call is
+direct, and then its target is a name in some package's source; or it
+goes through a value, and the value was made from a name or a
+function literal that is also in some package's source. Following
+every name, and charging each to the package where it is written,
+reaches every root that any run of the program can reach, with no run
+of the program. The caller of a dynamic call is not charged: it can
+run only what it was given, and whoever gave it was. A package's set
+depends on its own source and its imports' sets, the order the checker
+already works in (<code>Info.Packages</code>).</p>
+<p>The exceptions are <code>unsafe</code> and <code>ffi</code>: a raw pointer can be made into
+anything, and C can do anything. A grant of either says that a person
+read that code, and what it is trusted to do: callers of a package
+granted <code>ffi</code> or <code>unsafe</code> are charged the other capabilities on its
+line and no more. <code>allow example.com/zstd ffi unsafe</code> says zstd calls
+C and touches nothing else, so its callers need no grant. That is the
+standard library's status, and §9's advice to wrap a foreign resource
+in a safe package keeps its meaning: the wrapper is what is reviewed.</p>
+<h2 id="platform-files"><a href="#platform-files">Platform files</a></h2>
+<p>A file excluded by its suffix or by <code>@build</code> (SPEC §8.5) is not in the
+build, and nothing in it runs, so a build checks the files its target
+selects. A grant has no target: a dependency that dials only on
+OpenBSD builds on Linux and is refused on OpenBSD, where it dials.
+<code>deox audit</code> checks every hosted target of §8.5, so that a use in a
+<code>_windows.dx</code> file is seen from Linux; <code>deox check</code> of <code>examples/mk</code>
+takes 35 ms (bench/RESULTS.md), so that is cheap.</p>
+<h2 id="the-error"><a href="#the-error">The error</a></h2>
+<p>The error names the package that is over its grant, the chain from it
+to the root, and the edit to the manifest:</p>
+<pre class="code">lib/remote/remote.dx:22:12: example.com/lib reaches the network, and deox.mod allows it fs only
+    remote.fetch calls http.get                (lib/remote/remote.dx:22:12)
+    http.get is in example.com/util            (util/http/client.dx:41:9: it calls net.dial)
+  if example.com/lib may use the network, change line 6 of deox.mod to
+    allow example.com/lib fs net
+  else use a version of example.com/lib that does not, or remove the import</pre>
+<p>The chain is the shortest, found as <code>deox mod why</code> finds one
+(internal/modget/more.go). If <code>example.com/util</code> is not allowed <code>net</code>
+either, it gets an error of its own. The first site in each package is
+reported; <code>deox audit</code> lists the rest.</p>
+<h2 id="deox-audit"><a href="#deox-audit">deox audit</a></h2>
+<p><code>deox audit DIR</code> prints, for each module of the build, what it uses
+and where, every <code>unsafe</code> region and every foreign declaration and
+call, and the grant it has:</p>
+<pre class="code">$ deox audit .
+example.com/app (the root, not checked)
+  fs      app/main.dx:14:15        os.read_file
+  net     app/serve.dx:9:15        net.listen
+
+example.com/lib v1.4.0 (allowed: fs)
+  fs      lib/cache/store.dx:40:12 os.write_file_atomic
+
+example.com/zstd v0.3.1 (allowed: ffi unsafe)
+  ffi     zstd/zstd.dx:3:1         link "zstd"
+          zstd/zstd.dx:9:1         extern "c" fn ZSTD_compress
+  unsafe  zstd/zstd.dx:51:5        in compress, 12 lines
+          zstd/zstd.dx:77:5        in decompress, 9 lines (linux, openbsd)
+  calls   zstd/zstd.dx:52:19       ZSTD_compress</pre>
+<p>SPEC §2.7 makes <code>unsafe</code> something to grep for; grep cannot say which
+regions are in the build for a target, in which module and function.
+<code>-json</code> writes one object per use, for a CI job to compare with the
+last release, and the audit exits 1 when a grant is exceeded.</p>
+<h2 id="what-this-does-not-do"><a href="#what-this-does-not-do">What this does not do</a></h2>
+<ul>
+<li>It is a check of the source, not a sandbox. A granted <code>net</code> is all of
+the network. Grants by host, path or command (<code>net api.example.com</code>)
+would need checks at run time, which this sketch avoids; OpenBSD's
+<code>pledge</code> and <code>unveil</code>, or a container, remain the way to bound the
+process as a whole, and compose with this.</li>
+<li>It trusts the standard library and the compiler, whose roots table
+is reviewed with them.</li>
+<li>It says nothing about what a dependency computes. A <code>none</code> package
+can still return a wrong answer, panic, or loop.</li>
+</ul>
+<h2 id="alternatives-not-taken"><a href="#alternatives-not-taken">Alternatives not taken</a></h2>
+<ul>
+<li><strong>Permissions at run time</strong>, Deno's or Java's. Deno's are per
+process, so they cannot tell a program from its dependencies. Java's
+were per code source, and failed on their cost, their stack
+inspection and the reflection around them. A check at build time
+costs nothing when the program runs.</li>
+<li><strong>Effects in signatures</strong> (<code>fn fetch() uses net</code>), as in Koka, or
+declared as docs/effects.md declares <code>@noalloc</code>. Every signature that
+calls through would carry them, the burden SPEC §1 goal 4 rules out,
+and here it is the root, not the author, who decides what is allowed.</li>
+<li>**Reachability from <code>main</code> only**, as capslock reports it. More
+precise, but a grant would then describe today's program, not the
+dependency's code, which is what an auditor reviews.</li>
+<li><strong>Charging packages by import alone.</strong> Simple, and wrong: <code>os</code> holds
+<code>args</code> as well as <code>remove</code>.</li>
+</ul>
+<h2 id="how-it-would-be-built"><a href="#how-it-would-be-built">How it would be built</a></h2>
+<p>Each step stands alone, with its own test:</p>
+<ol>
+<li>**<code>@builtin</code> for the standard library alone.** Today any package
+may declare a <code>@builtin</code> function, and the generator binds it to
+the runtime by package name and function name (<code>emitBuiltin</code>,
+internal/cgen/builtins.go): a package of a module whose directory
+is named <code>os</code> and that declares <code>@builtin pub fn env(name: string)
+-&gt; Option[string]</code> reads the environment, unseen. <code>@builtin</code>
+outside the standard library becomes an error (<code>checkAttrs</code> and
+<code>inStd</code>, internal/checker), saying to import the standard package
+instead. Test: a module package that declares one is refused, and
+std still builds. Worth shipping even if nothing else follows.</li>
+<li><strong>The roots table and what each function names.</strong> A new
+internal/checker/caps.go: the table above; a record, per function,
+of what it names (from <code>Info.Calls</code>, <code>Info.Uses</code>, <code>Info.FuncRefs</code>,
+the instantiations' <code>Binds</code>, and the conversions to an interface,
+which the checker does not record today and the generator finds by
+type in <code>boxInto</code> and <code>lendInto</code>, internal/cgen/body.go); and the
+sets, computed in dependency order into <code>Info.Caps</code>. Tests:
+<code>TestStdRootsClassified</code>, which fails on a <code>@builtin</code> or <code>extern
+"c"</code> of std that the table neither lists nor marks as none;
+<code>TestStdCaps</code>, a golden list of the public functions of std with
+their sets (<code>sqlite.open</code> fs, <code>sqlite.open_memory</code> none,
+<code>time.load_zone</code> fs, <code>http.get</code> net, <code>tar.reader</code> none); and
+<code>TestCapsTravelWithCode</code>, over the generic, closure, interface and
+default-argument cases above across two packages.</li>
+<li>**<code>deox audit</code>.** cmd/deox/auditcmd.go and its entry in
+cmd/deox/help.go: the report above, every hosted target, <code>-json</code>.
+Test: <code>TestAudit</code> in cmd/deox over a module in testdata with a
+local dependency that has an unsafe block in a <code>_linux.dx</code> file and
+one that dials, compared with a golden report.</li>
+<li>**<code>allow</code> and the refusal.** <code>ParseManifest</code> in
+internal/checker/module.go reads <code>allow</code> lines; the checker compares
+each package's set with its line and reports the chain; <code>deox mod
+allow</code> in internal/modget writes the lines of today. Tests, in
+internal/checker/module_test.go: a dependency over its grant
+refused with the chain and the line; a narrower line for one
+package; a root package confined by a line; a manifest with no line
+unchanged; <code>deox mod allow</code> followed by a build that passes.</li>
+<li>**Grants of <code>ffi</code> and <code>unsafe</code> as trust boundaries.** Their callers
+charged only the other capabilities of the line. Test: a safe
+wrapper over a C library granted <code>ffi unsafe</code>, used by a package
+granted none; the same wrapper granted <code>ffi unsafe fs</code> charging its
+callers <code>fs</code>.</li>
+<li>**<code>clock</code> and <code>random</code>.** Their roots, and the decision below on
+whether they are granted unless denied. Test: <code>log</code> with timestamps
+charged <code>clock</code>; <code>math/random.seed</code> charged nothing.</li>
+<li>**The sets in <code>deox doc</code> and the language server.** Each public
+function's documentation says what it uses, so that an agent
+choosing a function sees it. Test: a golden <code>deox doc</code> page of
+<code>os</code>.</li>
+</ol>
+<h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
+<ul>
+<li><strong>The environment.</strong> It is under <code>process</code> here, as Unix puts it.
+It is also where credentials live, and Deno gives it a permission of
+its own. <code>os.temp_dir</code> reads <code>TMPDIR</code>, which would charge every
+temporary file with <code>process</code>; the table can classify it as <code>fs</code>
+instead, but whether <code>env</code> should be a capability apart is open.</li>
+<li>**Whether <code>clock</code> and <code>random</code> are granted by default.** <code>log</code>,
+<code>context</code>'s deadlines and every TLS handshake use one or the other,
+so a strict default makes most network grants three words long.</li>
+<li><strong>Monotonic time.</strong> <code>time.now</code> is left out; it is also a timer.</li>
+<li><strong>A dependency's own declaration</strong> of what it uses, for the root to
+accept wholesale. That moves the review to the author.</li>
+<li><strong>Caching.</strong> The sets are computed on every check. They belong with
+the checked package, in the front-end cache that bench/RESULTS.md
+weighs.</li>
+</ul>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

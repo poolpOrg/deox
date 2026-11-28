@@ -203,7 +203,7 @@ too (drivers over `/dev/mem`, shared memory, lock-free structures):
   architecture, written as assembly or C in the host and called as
   foreign functions, which are already zero-cost. Inline assembly is a
   large feature, with constraint strings, clobbers and per-backend
-  lowering, for a small gain. It stays an open question (§11), not part
+  lowering, for a small gain. It stays an open question (§12), not part
   of this.
 - **No interrupt calling convention.** The entry stub is assembly that
   saves the frame and calls a deoxlang function with C's

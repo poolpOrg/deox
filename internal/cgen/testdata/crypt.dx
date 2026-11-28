@@ -113,13 +113,13 @@ fn run_chacha20(key: string, nonce: string, counter: string, data: string) -> Re
             CounterOverflow => "err too-long"
         })
     }
-    mut c = match chacha20.new(key, nonce, u32(first)) {
+    let mut c = match chacha20.new(key, nonce, u32(first)) {
         Ok(c)  => c
         Err(_) => return Err("the one-shot form took the key and the streaming form did not")
     }
-    mut pieces = strbuf()
-    mut at: size = 0
-    mut step: size = 1
+    let mut pieces = strbuf()
+    let mut at: size = 0
+    let mut step: size = 1
     while at < data.len() {
         let end = if at + step > data.len() { data.len() } else { at + step }
         match c.xor(data[at..end]) {
@@ -138,12 +138,12 @@ fn run_poly1305(key: string, data: string) -> Result[string, string] {
         Ok(tag) => tag
         Err(_)  => return Ok("err key-length")
     }
-    mut m = match poly1305.new(key) {
+    let mut m = match poly1305.new(key) {
         Ok(m)  => m
         Err(_) => return Err("the one-shot form took the key and the streaming form did not")
     }
-    mut at: size = 0
-    mut step: size = 1
+    let mut at: size = 0
+    let mut step: size = 1
     while at < data.len() {
         let end = if at + step > data.len() { data.len() } else { at + step }
         m.update(data[at..end])
@@ -182,7 +182,7 @@ fn main() {
             os.exit(1)
         }
     }
-    mut out = strbuf()
+    let mut out = strbuf()
     for line in strings.split(input, "\n") {
         if line == "" { continue }
         match run(line) {

@@ -27,14 +27,14 @@ fn (w: mut Writer) flush() {
 fn (w: own Writer) drop() {
     if w.closed { return }
     print(f"drop writer {w.label}")
-    mut last = w
+    let mut last = w
     last.closed = true
     last.flush()
 }
 
 /// Flushes, and gives the sink back: the writer's destructor does not run.
 fn (w: own Writer) into_inner() -> Sink {
-    mut last = w
+    let mut last = w
     last.flush()
     let Writer{ sink, pending: _, label: _, closed: _ } = last
     return sink
@@ -52,18 +52,18 @@ fn peek(w: Writer) -> size {
 }
 
 fn main() {
-    mut w = writer(Sink{ name: "a", lines: List() }, "first")
+    let mut w = writer(Sink{ name: "a", lines: List() }, "first")
     w.write("one")
     print(f"{peek(w)}")
     let sink = w.into_inner()
     print(f"got {sink.name} with {sink.lines.len()}")
-    mut again = writer(sink, "second")
+    let mut again = writer(sink, "second")
     again.write("two")
     if true {
-        mut dropped = writer(Sink{ name: "b", lines: List() }, "third")
+        let mut dropped = writer(Sink{ name: "b", lines: List() }, "third")
         dropped.write("x")
     }
-    mut p = writer(Sink{ name: "c", lines: List() }, "fourth")
+    let mut p = writer(Sink{ name: "c", lines: List() }, "fourth")
     p.write("12345")
     let (label, n) = p.parts()
     print(f"{label} {n}")

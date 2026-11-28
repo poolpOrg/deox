@@ -39,7 +39,7 @@ fn held(xs: []string) -> borrow []string {
 }
 
 fn held_other(xs: []string, ys: List[string]) -> borrow []string from xs {
-    mut rest = xs[1..]
+    let mut rest = xs[1..]
     rest = ys[..]
     return rest  // ERROR "a borrowed result must derive from parameter xs, and this derives from what rest borrows, which is not that parameter alone"
 }
@@ -49,7 +49,7 @@ fn fresh() -> List[string] {
 }
 
 fn main() {
-    mut list = List[string]()
+    let mut list = List[string]()
     list.push("x")
     let f = first(list)
     list.push("y")  // ERROR "cannot call push on list while f borrows from it"

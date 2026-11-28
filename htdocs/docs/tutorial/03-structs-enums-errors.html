@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3. Structs, enums, match and errors · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../../index.html"><img src="../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../index.html#features">Features</a>
+    <a href="../../personas.html">Who for</a>
+    <a href="../../docs/README.html" aria-current="page">Docs</a>
+    <a href="../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../index.html">deox</a> › docs › tutorial › <b>03-structs-enums-errors.md</b></nav>
+<main>
+<h1 id="3-structs-enums-match-and-errors"><a href="#3-structs-enums-match-and-errors">3. Structs, enums, match and errors</a></h1>
+<p>A small bank account, driven by text commands. The whole program first;
+the sections below walk through it.</p>
+<pre class="code" data-lang="dx">import "strings"
+
+struct Account {
+    owner: string
+    balance: int
+}
+
+enum Command {
+    Deposit(amount: int)
+    Withdraw(amount: int)
+    Rename(to: string)
+    Close
+}
+
+enum BankError {
+    Insufficient(needed: int, available: int)
+    BadAmount(text: string)
+    UnknownCommand(word: string)
+    Closed
+}
+
+fn (e: BankError) message() -&gt; string {
+    return match e {
+        Insufficient(needed, available) =&gt; f"need {needed}, have {available}"
+        BadAmount(text)      =&gt; f"{text} is not an amount"
+        UnknownCommand(word) =&gt; f"unknown command {word}"
+        Closed               =&gt; "the account is closed"
+    }
+}
+
+fn (a: Account) describe() -&gt; string { return f"{a.owner}: {a.balance}" }
+
+fn (a: mut Account) apply(c: Command) -&gt; Result[(), BankError] {
+    match c {
+        Deposit(amount)  =&gt; a.balance += amount
+        Withdraw(amount) =&gt; {
+            if amount &gt; a.balance {
+                return Err(Insufficient(needed: amount, available: a.balance))
+            }
+            a.balance -= amount
+        }
+        Rename(to)       =&gt; a.owner = to.copy()
+        Close            =&gt; return Err(Closed)
+    }
+    return Ok
+}
+
+fn amount(text: string) -&gt; Result[int, BankError] {
+    let n = strings.parse_int(text) or return Err(BadAmount(text: text.copy()))
+    if n &lt;= 0 { return Err(BadAmount(text: text.copy())) }
+    return Ok(n)
+}
+
+fn Command.parse(line: string) -&gt; Result[Command, BankError] {
+    let words = strings.split(line, " ")
+    let verb = words.get(0) or ""
+    let arg = words.get(1) or ""
+    return match verb {
+        "deposit"  =&gt; Ok(Deposit(amount: amount(arg)?))
+        "withdraw" =&gt; Ok(Withdraw(amount: amount(arg)?))
+        "rename"   =&gt; Ok(Rename(to: arg.copy()))
+        "close"    =&gt; Ok(Close)
+        other      =&gt; Err(UnknownCommand(word: other.copy()))
+    }
+}
+
+fn run(a: mut Account, line: string) -&gt; Result[(), BankError] {
+    let c = Command.parse(line)?
+    a.apply(c)?
+    return Ok
+}
+
+fn main() {
+    mut acct = Account{ owner: "ada", balance: 100 }
+    for line in ["deposit 50", "withdraw 500", "withdraw ten", "rename grace", "audit", "close"] {
+        match run(&amp;acct, line) {
+            Ok(_)  =&gt; print(f"{line}: ok, {acct.describe()}")
+            Err(e) =&gt; print(f"{line}: {e.message()}")
+        }
+    }
+
+    let missing: Option[int] = None
+    let n = missing or 7
+    if let Some(v) = strings.parse_int("42") {
+        print(f"parsed {v}, default {n}")
+    }
+}</pre>
+<pre class="code">deposit 50: ok, ada: 150
+withdraw 500: need 500, have 150
+withdraw ten: ten is not an amount
+rename grace: ok, grace: 150
+audit: unknown command audit
+close: the account is closed
+parsed 42, default 7</pre>
+<h2 id="structs-and-methods"><a href="#structs-and-methods">Structs and methods</a></h2>
+<p>A <code>struct</code> has named fields. A value is built by naming them:
+<code>Account{ owner: "ada", balance: 100 }</code>.</p>
+<p>A method is a function with a receiver in front of its name, as in Go.
+<code>fn (a: Account) describe()</code> reads the account. <code>fn (a: mut Account)
+apply(...)</code> changes it; <code>mut</code> is explained in the next chapter.</p>
+<p>A function that belongs with a type and has no value of it to be called
+on, most often one that makes a value, is declared on the type: <code>fn
+Command.parse(line: string)</code> is called as <code>Command.parse(line)</code>. It is
+an ordinary function under the type's name. The library's types have
+them too: <code>List[int].with_capacity(64)</code> is an empty list with room for
+64 elements, and <code>List.filled(64, 0)</code> is 64 zeros.</p>
+<h2 id="enums-carry-data"><a href="#enums-carry-data">Enums carry data</a></h2>
+<p>An <code>enum</code> is one of several variants, and a variant may carry fields.
+<code>Command.Deposit(amount: 50)</code> builds one. This is a C tagged union
+whose tag the compiler keeps for you, Rust's <code>enum</code>, and what Python
+spells with a union of dataclasses; Go has nothing like it.</p>
+<p>Where the type wanted is already the enum, the variant is written
+alone: a function that returns <code>Result[Command, BankError]</code> writes
+<code>Ok(Deposit(amount: n))</code> and <code>Err(Closed)</code>. Where nothing says which
+enum, as in <code>let c = Command.Close</code>, name it.</p>
+<p><code>match</code> takes an enum apart. The patterns name the variants and bind
+their fields:</p>
+<pre class="code" data-lang="dx">fn (e: BankError) message() -&gt; string {
+    return match e {
+        Insufficient(needed, available) =&gt; f"need {needed}, have {available}"
+        BadAmount(text)      =&gt; f"{text} is not an amount"
+        UnknownCommand(word) =&gt; f"unknown command {word}"
+        Closed               =&gt; "the account is closed"
+    }
+}</pre>
+<p>Leave a variant out and the program does not compile; the error names
+the missing case. Add a variant later and the compiler points at every
+<code>match</code> that must learn about it.</p>
+<h2 id="more-of-match-and-operators-of-your-own"><a href="#more-of-match-and-operators-of-your-own">More of match, and operators of your own</a></h2>
+<pre class="code" data-lang="dx">struct Money {
+    cents: i64
+}
+
+fn (a: Money) add(b: Money) -&gt; Money { return Money{ cents: a.cents + b.cents } }
+
+fn (a: Money) neg() -&gt; Money { return Money{ cents: -a.cents } }
+
+fn (m: Money) format() -&gt; string { return f"{m.cents / 100}.{m.cents % 100:02}" }
+
+enum Order {
+    Open(items: int, total: Money)
+    Paid(total: Money)
+    Cancelled
+}
+
+fn describe(code: int) -&gt; string {
+    return match code {
+        200               =&gt; "ok"
+        n @ 300..=399     =&gt; f"redirect {n}"
+        n if n % 100 == 0 =&gt; f"round {n}"
+        _                 =&gt; "other"
+    }
+}
+
+fn add_item(o: mut Order, price: Money) {
+    match mut o {
+        Open(items, total) =&gt; {
+            items += 1
+            total += price
+        }
+        Paid(_)            =&gt; { }
+        Cancelled          =&gt; o = Open(items: 1, total: price.copy())
+    }
+}
+
+fn main() {
+    print(f"{describe(200)}, {describe(302)}, {describe(500)}, {describe(418)}")
+
+    let coffee = Money{ cents: 350 }
+    let tip = Money{ cents: 50 }
+    print(f"{coffee + tip} and back: {coffee + tip + -tip}")
+
+    mut order = Order.Cancelled
+    add_item(&amp;order, coffee)
+    add_item(&amp;order, tip)
+    if let Open(items, total) = order {
+        print(f"{items} items, {total}")
+    }
+    print(f"an i8 holds {i8.min} to {i8.max}")
+}</pre>
+<pre class="code">ok, redirect 302, round 500, other
+4.00 and back: 3.50
+2 items, 4.00
+an i8 holds -128 to 127</pre>
+<p>An arm may carry a guard, <code>n if n % 100 == 0</code>: it is taken when the
+pattern matches and the condition holds, and the arms below are tried
+when it does not. An arm with a guard covers nothing as far as the
+compiler is concerned, so the match still ends in a <code>_</code>. <code>n @ 300..=399</code>
+gives a name to what a pattern matched.</p>
+<p><code>match order</code> only reads. <code>match mut o</code> changes the value where it
+lies: <code>items</code> and <code>total</code> are the fields of <code>o</code> itself, so <code>items += 1</code>
+is all it takes, and the arm that binds nothing may replace <code>o</code> whole.
+<code>if let Open(items, total) = mut order</code> does the same for one case.</p>
+<p><code>coffee + tip</code> is <code>coffee.add(tip)</code>. A type has an operator when it has
+the method of that name in the one shape the operator needs: both sides
+of the type, borrowed, and a new value of it returned. <code>-tip</code> is
+<code>neg</code>, and <code>total += price</code> is <code>total = total + price</code>. Arithmetic
+that can fail, a method that returns a <code>Result</code>, stays a method call.</p>
+<p>Every numeric type has its limits as constants: <code>i8.min</code>, <code>u32.max</code>,
+<code>f64.epsilon</code>.</p>
+<h2 id="there-is-no-null"><a href="#there-is-no-null">There is no null</a></h2>
+<p>A value that may be absent is an <code>Option[T]</code>: <code>Some(value)</code> or <code>None</code>.
+<code>strings.parse_int</code> returns an <code>Option[int]</code>, and <code>words.get(0)</code> an
+<code>Option[string]</code>. You cannot use the value without saying what happens
+when it is missing. The short ways to say it:</p>
+<ul>
+<li><code>x or default</code> is the value, or the default.</li>
+<li><code>x or return ...</code>, <code>x or break</code>, <code>x or continue</code> leave instead.</li>
+<li><code>x or panic("...")</code> when absence would be a bug.</li>
+<li><code>if let Some(v) = x { ... }</code> runs the block when there is a value.</li>
+</ul>
+<h2 id="errors-are-values"><a href="#errors-are-values">Errors are values</a></h2>
+<p>A function that can fail returns <code>Result[T, E]</code>: <code>Ok(value)</code> or
+<code>Err(error)</code>. The error type is yours, usually an enum with one variant
+per way to fail, and a <code>message()</code> method for people.</p>
+<p><code>?</code> after a call propagates: if the result is an <code>Err</code>, the function
+returns it at once; otherwise the expression is the value.</p>
+<pre class="code" data-lang="dx">fn run(a: mut Account, line: string) -&gt; Result[(), BankError] {
+    let c = Command.parse(line)?
+    a.apply(c)?
+    return Ok
+}</pre>
+<p><code>()</code> is the unit type, for a function that succeeds with nothing to
+return, and a bare <code>Ok</code> is <code>Ok(())</code>, its success. <code>or</code> works on a <code>Result</code> as it does on an <code>Option</code>.</p>
+<p>A <code>Result</code> cannot be dropped on the floor. Calling a fallible function
+and ignoring what it returns is a compile error, shown in the next
+chapter; <code>discard f()</code> says that you mean it.</p>
+<p>When a function calls things that fail in different ways, the usual
+shape is an enum with a variant per source: <code>Io(io.Error)</code>,
+<code>Parse(ParseError)</code>. <code>?</code> lifts an <code>io.Error</code> into the variant whose
+payload is that type, so no conversion is written. And when the caller
+does not care which error it was, the function returns
+<code>Result[T, Error]</code>: <code>Error</code> is the boxed interface that anything with a
+<code>message()</code> satisfies, and <code>.wrap("while loading")</code> adds context on the
+way out. <code>fn main() -&gt; Result[(), Error]</code> prints the error and exits
+with a non-zero status. The last chapter uses all of this;
+[<code>examples/errors.dx</code>](../../examples/errors.dx) is a tour of it.</p>
+<p>Next: <a href="04-ownership.html">ownership</a>.</p>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../main.js" defer></script>
+</body>
+</html>

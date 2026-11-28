@@ -12,7 +12,7 @@ fn steps() -> Result[(), E] {
     step(1)?
     let r: Result[(), E] = Ok
     discard r
-    mut list = List[Result[(), E]]()
+    let mut list = List[Result[(), E]]()
     list.push(Ok)
     let x = step(2) or return Ok
     discard x

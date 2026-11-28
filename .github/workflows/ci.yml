@@ -18,6 +18,7 @@ on:
     paths-ignore:
       - 'docs/**/*.md'
       - 'editors/**'
+      - 'htdocs/**'
       - 'CONTRIBUTING.md'
       - 'SYNTAX.md'
       - 'LICENSE'
@@ -28,6 +29,7 @@ on:
     paths-ignore:
       - 'docs/**/*.md'
       - 'editors/**'
+      - 'htdocs/**'
       - 'CONTRIBUTING.md'
       - 'SYNTAX.md'
       - 'LICENSE'

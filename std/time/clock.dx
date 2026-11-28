@@ -43,7 +43,7 @@ pub fn now_utc() -> Date {
 pub fn now_local() -> Date {
     let ns = unix_nanos()
     let secs = floor_div(ns, 1000000000)
-    mut d = at(secs, local_offset(secs))
+    let mut d = at(secs, local_offset(secs))
     d.nanos = floor_mod(ns, 1000000000)
     return d
 }

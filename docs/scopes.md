@@ -132,8 +132,8 @@ place goes through the same share walk a move into a task makes today
 ```
 fn checksum(data: []u8) -> Result[u64, Error] {
     let mid = data.len() / 2
-    mut left: u64 = 0
-    mut right: u64 = 0
+    let mut left: u64 = 0
+    let mut right: u64 = 0
     with s = task.scope() {
         s.spawn(fn() { left = fold(data[..mid]); return Ok })
         s.spawn(fn() { right = fold(data[mid..]); return Ok })

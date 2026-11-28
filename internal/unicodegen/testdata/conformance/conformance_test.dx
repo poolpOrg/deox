@@ -16,8 +16,8 @@ fn data(name: string) -> string {
 
 // The string of the code points written in hex in s.
 fn text_of(s: string) -> string {
-    mut sb = strbuf()
-    mut it = strings.fields(s)
+    let mut sb = strbuf()
+    let mut it = strings.fields(s)
     while let Some(w) = it.next() {
         let c = strings.parse_int_base(w, 16) or panic(f"bad code point {w}")
         sb.push_rune(rune(u32(c)))
@@ -26,8 +26,8 @@ fn text_of(s: string) -> string {
 }
 
 fn hex_of(s: string) -> string {
-    mut sb = strbuf()
-    mut i: size = 0
+    let mut sb = strbuf()
+    let mut i: size = 0
     while i < s.len() {
         let (r, n) = unicode.decode_rune(s, i)
         sb.push(f"{u32(r):04X} ")
@@ -52,7 +52,7 @@ fn form(i: size) -> unicode.Form {
 // Checks normalize, is_normalized and a Normalizer fed one byte at a
 // time against the wanted form of x. Returns the number of failures.
 fn expect(line: size, x: string, f: unicode.Form, want: string) -> size {
-    mut bad: size = 0
+    let mut bad: size = 0
     let got = unicode.normalize(x, f)
     if got != want {
         print(f"line {line}: {form_name(f)}({hex_of(x)}) is {hex_of(got)}, want {hex_of(want)}")
@@ -62,8 +62,8 @@ fn expect(line: size, x: string, f: unicode.Form, want: string) -> size {
         print(f"line {line}: is_normalized({hex_of(x)}, {form_name(f)}) is wrong")
         bad += 1
     }
-    mut z = unicode.normalizer(f)
-    mut sb = strbuf()
+    let mut z = unicode.normalizer(f)
+    let mut sb = strbuf()
     for i in 0..x.len() { sb.push(z.write(x[i..i + 1])) }
     sb.push(z.finish())
     if sb.into_string() != want {
@@ -75,13 +75,13 @@ fn expect(line: size, x: string, f: unicode.Form, want: string) -> size {
 
 @test fn normalization_test() {
     let file = data("NormalizationTest.txt")
-    mut lines: size = 0
-    mut bad: size = 0
-    mut part1 = false
+    let mut lines: size = 0
+    let mut bad: size = 0
+    let mut part1 = false
     // The code points Part 1 lists; every other one is its own normal
     // form in all four.
-    mut listed = Set[u32]()
-    mut number: size = 0
+    let mut listed = Set[u32]()
+    let mut number: size = 0
     for raw in strings.lines(file) {
         number += 1
         if strings.starts_with(raw, "@Part") {
@@ -93,7 +93,7 @@ fn expect(line: size, x: string, f: unicode.Form, want: string) -> size {
         if strings.trim_space(line).len() == 0 { continue }
         let cols = strings.split(line, ";")
         assert(cols.len() >= 5, f"line {number}: fewer than five columns")
-        mut c = List[string]()
+        let mut c = List[string]()
         for k in 0..5 { c.push(text_of(cols[size(k)])) }
         if part1 {
             let (r, _) = unicode.decode_rune(c[0], 0)
@@ -113,12 +113,12 @@ fn expect(line: size, x: string, f: unicode.Form, want: string) -> size {
         lines += 1
         if bad > 20 { panic("too many failures") }
     }
-    mut others: size = 0
+    let mut others: size = 0
     for x in 0..0x110000 {
         let cp = u32(x)
         if cp >= 0xD800 && cp <= 0xDFFF { continue }
         if listed.contains(cp) { continue }
-        mut sb = strbuf()
+        let mut sb = strbuf()
         sb.push_rune(rune(cp))
         let s = sb.into_string()
         for k in 0..4 {
@@ -137,18 +137,18 @@ fn expect(line: size, x: string, f: unicode.Form, want: string) -> size {
 
 @test fn grapheme_break_test() {
     let file = data("GraphemeBreakTest.txt")
-    mut lines: size = 0
-    mut bad: size = 0
-    mut number: size = 0
+    let mut lines: size = 0
+    let mut bad: size = 0
+    let mut number: size = 0
     for raw in strings.lines(file) {
         number += 1
         let halves = strings.split(raw, "#")
         let line = halves[0]
         if strings.trim_space(line).len() == 0 { continue }
-        mut sb = strbuf()
-        mut want = List[string]()
-        mut cluster = strbuf()
-        mut it = strings.fields(line)
+        let mut sb = strbuf()
+        let mut want = List[string]()
+        let mut cluster = strbuf()
+        let mut it = strings.fields(line)
         while let Some(w) = it.next() {
             if w == "÷" {
                 if cluster.len() > 0 {
@@ -163,7 +163,7 @@ fn expect(line: size, x: string, f: unicode.Form, want: string) -> size {
         }
         let s = sb.into_string()
         let got = unicode.graphemes(s)
-        mut same = got.len() == want.len() && unicode.grapheme_count(s) == want.len()
+        let mut same = got.len() == want.len() && unicode.grapheme_count(s) == want.len()
         if same {
             for k in 0..got.len() {
                 if got[k] != want[k] { same = false }
@@ -180,7 +180,7 @@ fn expect(line: size, x: string, f: unicode.Form, want: string) -> size {
 }
 
 fn sum(h: u64, s: string) -> u64 {
-    mut x = h
+    let mut x = h
     for i in 0..s.len() { x = u64.wrapping_mul(x ^ u64(s[i]), 0x100000001b3) }
     // A separator, so that "a" "bc" and "ab" "c" differ.
     return u64.wrapping_mul(x ^ 0xFF, 0x100000001b3)
@@ -189,12 +189,12 @@ fn sum(h: u64, s: string) -> u64 {
 let basis: u64 = 0xcbf29ce484222325
 
 @test fn every_code_point() {
-    mut block: u32 = 0
+    let mut block: u32 = 0
     while block < 0x110000 {
-        mut sums = List[u64].filled(7, basis)
+        let mut sums = List[u64].filled(7, basis)
         for c in block..block + 256 {
             if c >= 0xD800 && c <= 0xDFFF { continue }
-            mut sb = strbuf()
+            let mut sb = strbuf()
             sb.push_rune(rune(c))
             let s = sb.into_string()
             for k in 0..4 { sums[size(k)] = sum(sums[size(k)], unicode.normalize(s, form(size(k)))) }
@@ -209,11 +209,11 @@ let basis: u64 = 0xcbf29ce484222325
 
 @test fn random_strings() {
     let file = data("random.txt")
-    mut number: size = 0
+    let mut number: size = 0
     for line in strings.lines(file) {
         if line.len() == 0 { continue }
         let s = text_of(line)
-        mut sums = List[u64].filled(5, basis)
+        let mut sums = List[u64].filled(5, basis)
         for k in 0..4 {
             let f = form(size(k))
             let n = unicode.normalize(s, f)

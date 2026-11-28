@@ -22,7 +22,7 @@ fn first_long(xs: List[string]) -> string {
 }
 
 fn find(xs: List[string], want: string) -> Option[size] {
-    mut i: size = 0
+    let mut i: size = 0
     while (pick(xs, i) or "").len() > 0 {
         if label(int(i)) + "!" == want + "!" { return Some(i) }
         match pick(xs, i) {
@@ -35,7 +35,7 @@ fn find(xs: List[string], want: string) -> Option[size] {
 }
 
 fn parse_all(xs: List[string]) -> Option[int] {
-    mut sum = 0
+    let mut sum = 0
     for x in xs {
         if (x + "").len() > 0 {
             let n = strings.parse_int(strings.trim_space(x + " "))?
@@ -46,14 +46,14 @@ fn parse_all(xs: List[string]) -> Option[int] {
 }
 
 fn main() {
-    mut xs = List[string]()
+    let mut xs = List[string]()
     for w in ["ab", "cd", "stop", "longer", "x"] { xs.push(w.copy()) }
     print(first_long(xs))
-    mut ys = List[string]()
+    let mut ys = List[string]()
     for w in ["ab", "STOP", "longer"] { ys.push(w.copy()) }
     print(first_long(ys))
     print(f"{find(xs, "item-2") or 99} {find(xs, "stop?") or 99} {find(xs, "zzz") or 99}")
-    mut ns = List[string]()
+    let mut ns = List[string]()
     for w in ["1", "2", "", "39"] { ns.push(w.copy()) }
     print(f"{parse_all(ns) or -1}")
     ns.push("x")

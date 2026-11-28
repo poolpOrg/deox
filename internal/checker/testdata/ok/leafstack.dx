@@ -12,7 +12,7 @@ struct Block {
 fn mix(a: u64, b: u64) -> u64 { return rotr(u64.wrapping_add(a, b), 7) ^ b }
 
 fn round(b: Block, k: u64) -> Block {
-    mut out = b
+    let mut out = b
     for i in 0..size(16) {
         out.w[i] = mix(b.w[i], u64.wrapping_add(k, u64(i)))
     }
@@ -20,13 +20,13 @@ fn round(b: Block, k: u64) -> Block {
 }
 
 fn fold(b: Block) -> u64 {
-    mut acc: u64 = 0
+    let mut acc: u64 = 0
     for i in 0..size(16) { acc = mix(acc, b.w[i]) }
     return acc
 }
 
 fn chain(seed: u64) -> u64 {
-    mut b = Block{ w: [16]u64{} }
+    let mut b = Block{ w: [16]u64{} }
     for i in 0..size(16) { b.w[i] = u64.wrapping_mul(seed, u64(i) + 1) }
     let r1 = round(b, 1)
     let r2 = round(r1, 2)
@@ -37,7 +37,7 @@ fn chain(seed: u64) -> u64 {
 
 fn deep(n: int, acc: u64) -> u64 {
     // A frame of some size, then the leaves, then one level deeper.
-    mut pad = [32]u64{}
+    let mut pad = [32]u64{}
     pad[size(n % 32)] = acc
     let h = chain(acc + u64(n))
     return deep(n + 1, h ^ pad[size(n % 32)]) + 1

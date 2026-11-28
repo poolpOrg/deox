@@ -101,7 +101,7 @@ fn main() -> Result[(), io.Error] {
             tx <- i
         }
     }
-    mut order = 0
+    let mut order = 0
     for _ in 0..3 { order = order * 10 + (<-c or 9) }
     print(f"woke in order {order}")
     print(f"given: {strings.trim_space(os.read_file("/data/in.txt")?)}")

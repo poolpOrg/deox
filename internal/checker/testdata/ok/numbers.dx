@@ -15,7 +15,7 @@ fn main() {
     let p = time.parse("2026-11-18T13:34:56.25+01:00") or panic("parse")
     print(f"{p} {p.utc()} {p.add(time.hours(36))} {p.since(t).hours():.1f} {p.format_date()}")
     print(f"{time.date(2024, 2, 29).yearday()} {time.is_leap(1900)} {time.days_in_month(2023, 2)} {time.from_unix(-86400)}")
-    mut r = random.seed(7)
+    let mut r = random.seed(7)
     let g = r.gaussian()
     let b = r.bytes(4)
     let u = r.uuid()

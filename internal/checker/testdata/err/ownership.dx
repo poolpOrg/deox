@@ -34,7 +34,7 @@ fn main() {
     let view = args[1..]
     let stored: List[string] = List()
     let tmp = os.args()[1..]                        // ERROR "borrows a temporary"
-    mut buf = strbuf()
+    let mut buf = strbuf()
     grow(buf)                                       // ERROR "pass it as &buf"
     let fixed = strbuf()
     grow(&fixed)                                    // ERROR "it is immutable"
@@ -81,14 +81,14 @@ fn if_let_own_of_a_borrow(b: Box2) {
 }
 
 fn while_let_own_needs_a_new_value() {
-    mut b = Box2.Some2("x")
+    let mut b = Box2.Some2("x")
     while let Some2(s) = own b {                    // ERROR "assign it a new value on every path"
         print(s)
     }
 }
 
 fn while_let_own_moves() {
-    mut b = Box2.Some2("x")
+    let mut b = Box2.Some2("x")
     while let Some2(s) = own b {
         b = Box2.Nothing
     }
@@ -107,8 +107,8 @@ fn if_condition_moves() {
 }
 
 fn loop_move_reassigned_on_one_path(n: int) {
-    mut s = "x".copy()
-    mut i = 0
+    let mut s = "x".copy()
+    let mut i = 0
     while i < n {
         long(s)                                     // ERROR "moved inside a loop"
         if i == 1 { s = "y".copy() }
@@ -117,8 +117,8 @@ fn loop_move_reassigned_on_one_path(n: int) {
 }
 
 fn loop_move_reaches_continue(n: int) {
-    mut s = "x".copy()
-    mut i = 0
+    let mut s = "x".copy()
+    let mut i = 0
     while i < n {
         i += 1
         long(s)                                     // ERROR "moved inside a loop"
@@ -129,7 +129,7 @@ fn loop_move_reaches_continue(n: int) {
 
 fn loop_move_reaches_break(n: int) {
     let s = "x".copy()
-    mut i = 0
+    let mut i = 0
     while i < n {
         i += 1
         if i == 2 {
@@ -141,9 +141,9 @@ fn loop_move_reaches_break(n: int) {
 }
 
 fn loop_may_not_run(n: int) {
-    mut s = "x".copy()
+    let mut s = "x".copy()
     long(s)
-    mut i = 0
+    let mut i = 0
     while i < n {
         s = "y".copy()
         i += 1
@@ -152,7 +152,7 @@ fn loop_may_not_run(n: int) {
 }
 
 fn while_let_own_on_one_path(n: int) {
-    mut b = Box2.Some2("x")
+    let mut b = Box2.Some2("x")
     while let Some2(s) = own b {                    // ERROR "on every path"
         if n > 0 { b = Box2.Nothing }
     }

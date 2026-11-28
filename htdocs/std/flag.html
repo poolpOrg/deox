@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>flag · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package flag</h1>
+<p><code>import &quot;flag&quot;</code></p>
+<p>Command-line flags: declare them with a default and a help line,
+parse the arguments, read them by type, and print a usage text.</p>
+<pre><code>mut f = flag.set(&#34;tool&#34;, &#34;does a thing&#34;)
+f.bool(&#34;verbose&#34;, &#34;v&#34;, &#34;say more&#34;)
+f.int(&#34;jobs&#34;, &#34;j&#34;, 4, &#34;parallel jobs&#34;)
+f.parse_or_exit(os.args())
+if f.get_bool(&#34;verbose&#34;) { ... }
+for path in f.rest() { ... }</code></pre>
+<p>A flag is --name value, --name=value or -s value with its short
+name; a bool flag is --name alone, or --name=false. -- ends the
+flags; what follows, and anything that is not a flag, is positional.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#set"><code>pub fn set(program: string, about: string) -&gt; Flags</code></a></li>
+<li><a href="#Error"><code>pub enum Error { ... }</code></a>
+<ul>
+<li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
+</ul>
+</li>
+<li><a href="#Flags"><code>pub struct Flags { ... }</code></a>
+<ul>
+<li><a href="#Flags.bool"><code>pub fn (f: mut Flags) bool(name: string, short: string, help: string)</code></a></li>
+<li><a href="#Flags.int"><code>pub fn (f: mut Flags) int(name: string, short: string, default_: int, help: string)</code></a></li>
+<li><a href="#Flags.float"><code>pub fn (f: mut Flags) float(name: string, short: string, default_: f64, help: string)</code></a></li>
+<li><a href="#Flags.string"><code>pub fn (f: mut Flags) string(name: string, short: string, default_: string, help: string)</code></a></li>
+<li><a href="#Flags.duration"><code>pub fn (f: mut Flags) duration(name: string, short: string, default_: time.Duration, help: string)</code></a></li>
+<li><a href="#Flags.parse"><code>pub fn (f: mut Flags) parse(args: List[string]) -&gt; Result[(), Error]</code></a></li>
+<li><a href="#Flags.parse_or_exit"><code>pub fn (f: mut Flags) parse_or_exit(args: List[string])</code></a></li>
+<li><a href="#Flags.get_bool"><code>pub fn (f: Flags) get_bool(name: string) -&gt; bool</code></a></li>
+<li><a href="#Flags.get_int"><code>pub fn (f: Flags) get_int(name: string) -&gt; int</code></a></li>
+<li><a href="#Flags.get_float"><code>pub fn (f: Flags) get_float(name: string) -&gt; f64</code></a></li>
+<li><a href="#Flags.get_string"><code>pub fn (f: Flags) get_string(name: string) -&gt; string</code></a></li>
+<li><a href="#Flags.get_duration"><code>pub fn (f: Flags) get_duration(name: string) -&gt; time.Duration</code></a></li>
+<li><a href="#Flags.rest"><code>pub fn (f: Flags) rest() -&gt; List[string]</code></a></li>
+<li><a href="#Flags.usage"><code>pub fn (f: Flags) usage() -&gt; string</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Functions</h2>
+<h3 id="set"><a href="#set">fn set</a></h3>
+<pre>pub fn set(program: string, about: string) -&gt; <a href="#Flags">Flags</a></pre>
+<p>A set of flags for a program, with a line about it for the usage.</p>
+<h2>Types</h2>
+<h3 id="Error"><a href="#Error">enum Error</a></h3>
+<pre>pub enum Error {
+    /// An argument looked like a flag and names none that was declared;
+    /// name is the argument as written.
+    Unknown(name: string)
+    /// The last argument is a flag that takes a value, and none follows.
+    Missing(name: string)
+    /// The value does not parse as the flag&#39;s type.
+    Bad(name: string, value: string)
+    /// `--help` or `-h` was among the flags.
+    Help
+}</pre>
+<p>Why the arguments did not parse; Help when --help or -h was given.</p>
+<h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
+<p>The error as one line for the user, without the program&#39;s name.</p>
+</div>
+<h3 id="Flags"><a href="#Flags">struct Flags</a></h3>
+<pre>pub struct Flags {
+    // private fields omitted
+}</pre>
+<p>The flags a program declares and, after parse, their values and the
+positional arguments.</p>
+<h4 id="Flags.bool"><a href="#Flags.bool">fn (Flags) bool</a></h4>
+<div class="method">
+<pre>pub fn (f: mut <a href="#Flags">Flags</a>) bool(name: string, short: string, help: string)</pre>
+<p>A flag that is false unless given; short may be &#34;&#34;.</p>
+</div>
+<h4 id="Flags.int"><a href="#Flags.int">fn (Flags) int</a></h4>
+<div class="method">
+<pre>pub fn (f: mut <a href="#Flags">Flags</a>) int(name: string, short: string, default_: int, help: string)</pre>
+<p>A flag holding a decimal integer; short may be &#34;&#34;.</p>
+</div>
+<h4 id="Flags.float"><a href="#Flags.float">fn (Flags) float</a></h4>
+<div class="method">
+<pre>pub fn (f: mut <a href="#Flags">Flags</a>) float(name: string, short: string, default_: f64, help: string)</pre>
+<p>A flag holding a number as strings.parse_float reads it; short may
+be &#34;&#34;.</p>
+</div>
+<h4 id="Flags.string"><a href="#Flags.string">fn (Flags) string</a></h4>
+<div class="method">
+<pre>pub fn (f: mut <a href="#Flags">Flags</a>) string(name: string, short: string, default_: string, help: string)</pre>
+<p>A flag holding any text; short may be &#34;&#34;.</p>
+</div>
+<h4 id="Flags.duration"><a href="#Flags.duration">fn (Flags) duration</a></h4>
+<div class="method">
+<pre>pub fn (f: mut <a href="#Flags">Flags</a>) duration(name: string, short: string, default_: <a href="time.html#Duration">time.Duration</a>, help: string)</pre>
+<p>A flag holding a duration written as 1h30m, 250ms or 1.5s.</p>
+</div>
+<h4 id="Flags.parse"><a href="#Flags.parse">fn (Flags) parse</a></h4>
+<div class="method">
+<pre>pub fn (f: mut <a href="#Flags">Flags</a>) parse(args: <a href="prelude.html#List">List</a>[string]) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<p>Parses the arguments, the program&#39;s name first as os.args() gives
+them. Flags may come in any order among the positional arguments.</p>
+</div>
+<h4 id="Flags.parse_or_exit"><a href="#Flags.parse_or_exit">fn (Flags) parse_or_exit</a></h4>
+<div class="method">
+<pre>pub fn (f: mut <a href="#Flags">Flags</a>) parse_or_exit(args: <a href="prelude.html#List">List</a>[string])</pre>
+<p>Parses, or prints the usage and exits: with 0 after --help, with 2
+after an error.</p>
+</div>
+<h4 id="Flags.get_bool"><a href="#Flags.get_bool">fn (Flags) get_bool</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#Flags">Flags</a>) get_bool(name: string) -&gt; bool</pre>
+<p>The value of the bool flag declared under the full name <code>name</code>:
+what the arguments gave, else false. Panics on a name that was not
+declared.</p>
+</div>
+<h4 id="Flags.get_int"><a href="#Flags.get_int">fn (Flags) get_int</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#Flags">Flags</a>) get_int(name: string) -&gt; int</pre>
+<p>The value of an int flag by its full name: what the arguments gave,
+else its default. Panics on a name that was not declared or whose
+value is not an integer.</p>
+</div>
+<h4 id="Flags.get_float"><a href="#Flags.get_float">fn (Flags) get_float</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#Flags">Flags</a>) get_float(name: string) -&gt; f64</pre>
+<p>The value of a float flag by its full name, else its default.
+Panics on a name that was not declared or that holds no number.</p>
+</div>
+<h4 id="Flags.get_string"><a href="#Flags.get_string">fn (Flags) get_string</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#Flags">Flags</a>) get_string(name: string) -&gt; string</pre>
+<p>The value of a flag by its full name as text, whatever its type:
+what the arguments gave, else its default. Panics on a name that was
+not declared.</p>
+</div>
+<h4 id="Flags.get_duration"><a href="#Flags.get_duration">fn (Flags) get_duration</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#Flags">Flags</a>) get_duration(name: string) -&gt; <a href="time.html#Duration">time.Duration</a></pre>
+<p>The value of a duration flag by its full name, else its default.
+Panics on a name that was not declared or that holds no duration.</p>
+</div>
+<h4 id="Flags.rest"><a href="#Flags.rest">fn (Flags) rest</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#Flags">Flags</a>) rest() -&gt; <a href="prelude.html#List">List</a>[string]</pre>
+<p>The arguments that were not flags, in order.</p>
+</div>
+<h4 id="Flags.usage"><a href="#Flags.usage">fn (Flags) usage</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#Flags">Flags</a>) usage() -&gt; string</pre>
+<p>The usage text: the program, its line, and every flag with its
+default.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

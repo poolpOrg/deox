@@ -11,7 +11,7 @@ fn read_bounded(path: string) -> Result[string, ZoneError] {
         Err(e) => return Err(Io(path.copy(), e))
     }
     defer f.close()
-    mut sb = strbuf()
+    let mut sb = strbuf()
     loop {
         let chunk = match f.read(65536) {
             Ok(c)  => c
@@ -37,7 +37,7 @@ fn read_bounded(path: string) -> Result[string, ZoneError] {
 pub fn load_zone(name: string) -> Result[Zone, ZoneError] {
     if !zone_name_ok(name) { return Err(BadName(name.copy())) }
     if name == "UTC" { return Ok(utc_zone()) }
-    mut dirs = List[string]()
+    let mut dirs = List[string]()
     if let Some(dir) = os.env("DEOX_ZONEINFO") {
         if dir.len() > 0 { dirs.push(dir.copy()) }
     }

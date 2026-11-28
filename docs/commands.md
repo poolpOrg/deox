@@ -20,7 +20,7 @@ In deoxlang today it is safe and long: `std/os/process` takes the
 arguments as a `List`, and no literal makes one (SPEC §4.2):
 
 ```dx fragment
-mut args = List[string]()
+let mut args = List[string]()
 args.push("-czf")
 args.push(out.copy())
 for f in files { args.push(f.copy()) }
@@ -256,7 +256,7 @@ os.remove(out)?
   That is what a `main` returning a `Result` does today (§7.4):
   `error: reading config: not found`, status 1. `os.exit(n)` gives
   another status.
-- A top-level `let` or `mut` is a local of that `main`, so it may hold
+- A top-level `let` or `let mut` is a local of that `main`, so it may hold
   any type and use `?`. Package-level values are initialised before
   `main` and must be shareable (§8), which is not what a script's
   values are. A function of the script does not see them, and the

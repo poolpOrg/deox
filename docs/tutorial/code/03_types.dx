@@ -1,87 +1,70 @@
 import "strings"
 
-struct Account {
-    owner: string
-    balance: int
-}
+type Celsius = f64  // a type of its own, stored as an f64
 
-enum Command {
-    Deposit(amount: int)
-    Withdraw(amount: int)
-    Rename(to: string)
-    Close
-}
+fn twice(f: fn(int) -> int, x: int) -> int { return f(f(x)) }
 
-enum BankError {
-    Insufficient(needed: int, available: int)
-    BadAmount(text: string)
-    UnknownCommand(word: string)
-    Closed
-}
-
-fn (e: BankError) message() -> string {
-    return match e {
-        Insufficient(needed, available) => f"need {needed}, have {available}"
-        BadAmount(text)      => f"{text} is not an amount"
-        UnknownCommand(word) => f"unknown command {word}"
-        Closed               => "the account is closed"
-    }
-}
-
-fn (a: Account) describe() -> string { return f"{a.owner}: {a.balance}" }
-
-fn (a: mut Account) apply(c: Command) -> Result[(), BankError] {
-    match c {
-        Deposit(amount)  => a.balance += amount
-        Withdraw(amount) => {
-            if amount > a.balance {
-                return Err(Insufficient(needed: amount, available: a.balance))
-            }
-            a.balance -= amount
-        }
-        Rename(to)       => a.owner = to.copy()
-        Close            => return Err(Closed)
-    }
-    return Ok
-}
-
-fn amount(text: string) -> Result[int, BankError] {
-    let n = strings.parse_int(text) or return Err(BadAmount(text: text.copy()))
-    if n <= 0 { return Err(BadAmount(text: text.copy())) }
-    return Ok(n)
-}
-
-fn Command.parse(line: string) -> Result[Command, BankError] {
-    let words = strings.split(line, " ")
-    let verb = words.get(0) or ""
-    let arg = words.get(1) or ""
-    return match verb {
-        "deposit"  => Ok(Deposit(amount: amount(arg)?))
-        "withdraw" => Ok(Withdraw(amount: amount(arg)?))
-        "rename"   => Ok(Rename(to: arg.copy()))
-        "close"    => Ok(Close)
-        other      => Err(UnknownCommand(word: other.copy()))
-    }
-}
-
-fn run(a: mut Account, line: string) -> Result[(), BankError] {
-    let c = Command.parse(line)?
-    a.apply(c)?
-    return Ok
-}
+fn inc(x: int) -> int { return x + 1 }
 
 fn main() {
-    mut acct = Account{ owner: "ada", balance: 100 }
-    for line in ["deposit 50", "withdraw 500", "withdraw ten", "rename grace", "audit", "close"] {
-        match run(&acct, line) {
-            Ok(_)  => print(f"{line}: ok, {acct.describe()}")
-            Err(e) => print(f"{line}: {e.message()}")
-        }
-    }
+    // Integers: sized ones, and four for everyday use.
+    let a: i8 = -128
+    let b: u16 = 65535
+    let c: int = 1 << 40
+    let n: size = 3
+    let d: offset = -1
+    print(f"{a} {b} {c} {n} {d}")
+    print(f"a u8 holds {u8.min} to {u8.max}; i64.max is {i64.max}")
 
-    let missing: Option[int] = None
-    let n = missing or 7
-    if let Some(v) = strings.parse_int("42") {
-        print(f"parsed {v}, default {n}")
-    }
+    // Floats, booleans and runes.
+    let pi: f64 = 3.14159
+    let half: f32 = 0.5
+    let yes = true
+    let r = 'é'
+    print(f"{pi:.2f} {half} {yes && !false} {r} is U+{u32(r):04X}")
+
+    // Text: string is immutable bytes, strbuf builds one, bytes is not text.
+    let s = "héllo"
+    let mut sb = strbuf()
+    sb.push(s)
+    sb.push_rune('!')
+    let raw = strings.to_bytes(s)
+    print(f"{s.len()} bytes, {sb.into_string()}, the first is {raw[0]}")
+
+    // Arrays, slices and tuples.
+    let grid: [3]int = [1, 2, 3]
+    let middle: []int = grid[1..3]
+    let pair: (string, int) = ("age", 36)
+    print(f"{grid.len()} {middle.len()} {middle[0]} {pair.0}={pair.1}")
+
+    // Absence and failure are types.
+    let maybe: Option[int] = None
+    let parsed: Result[int, string] = Ok(7)
+    print(f"{maybe or -1} {parsed or 0}")
+
+    // Collections from the prelude.
+    let mut ages = Map[string, int]()
+    ages["ada"] = 36
+    let mut tags = Set[string]()
+    discard tags.insert("math")
+    let squares = List.filled(4, 0)
+    print(f"{ages["ada"]} {tags.contains("math")} {squares.len()}")
+
+    // A counted handle: two owners of one list.
+    let shared = ref List.filled(3, 1)
+    let other = shared.copy()
+    print(f"{other.len()} elements, seen through two handles")
+
+    // Functions are values.
+    print(f"{twice(inc, 5)} {twice(fn(x) => x * 3, 2)}")
+
+    // A named type converts both ways, and only on request.
+    let t: Celsius = 21.5
+    print(f"{f64(t) + 0.5}")
+
+    // Default values are asked for.
+    let zero = int()
+    let blank = [4]u8{}
+    let nobody = List[string]()
+    print(f"{zero} {blank[3]} {nobody.len()}")
 }

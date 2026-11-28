@@ -356,7 +356,7 @@ func TestCodeActions(t *testing.T) {
 		name, src, marker, title, want string
 	}{
 		{"a mut argument",
-			"fn bump(n: mut int) {\n    n += 1\n}\n\nfn main() {\n    mut x = 1\n    bump(x)\n    print(f\"{x}\")\n}\n",
+			"fn bump(n: mut int) {\n    n += 1\n}\n\nfn main() {\n    let mut x = 1\n    bump(x)\n    print(f\"{x}\")\n}\n",
 			"bump(x)", "add &", "bump(&x)"},
 		{"a borrow that must be owned",
 			"struct Box {\n    name: string\n}\n\nfn keep(b: Box) -> string {\n    return b.name\n}\n\nfn main() {\n    print(keep(Box{ name: \"a\" }))\n}\n",
@@ -372,10 +372,10 @@ func TestCodeActions(t *testing.T) {
 			"import \"strings\"", "unused import \"strings\"", "import \"encoding/hex\"\n\nfn main()"},
 		{"var for mut",
 			"fn main() {\n    var x = 1\n    x += 1\n    print(f\"{x}\")\n}\n",
-			"var x", "mut for var", "    mut x = 1\n"},
+			"var x", "mut for var", "    let mut x = 1\n"},
 		{"a let that is changed",
 			"fn main() {\n    let x = 1\n    x = 2\n    print(f\"{x}\")\n}\n",
-			"x = 2", "Declare x with mut", "    mut x = 1\n    x = 2\n"},
+			"x = 2", "Declare x with let mut", "    let mut x = 1\n    x = 2\n"},
 		{"a spawned call of a closure",
 			"fn main() {\n    spawn fn() { print(\"a\") }()\n}\n",
 			"spawn", "remove the ()", "    spawn fn() { print(\"a\") }\n"},
@@ -443,7 +443,7 @@ func TestOrganizeImports(t *testing.T) {
 }
 
 func TestInlayHints(t *testing.T) {
-	src := "struct P {\n    x: int\n}\n\nfn mix(first: int, second: string) -> string {\n    return second.copy()\n}\n\nfn main() {\n    let a = mix(1, \"s\")\n    let b: string = mix(first: 2, second: \"t\")\n    let second = \"u\"\n    mut c = mix(3, second)\n    let p = P{ x: 1 }\n    let n = 7\n    print(f\"{a}{b}{c}{p.x}{n}\")\n}\n"
+	src := "struct P {\n    x: int\n}\n\nfn mix(first: int, second: string) -> string {\n    return second.copy()\n}\n\nfn main() {\n    let a = mix(1, \"s\")\n    let b: string = mix(first: 2, second: \"t\")\n    let second = \"u\"\n    let mut c = mix(3, second)\n    let p = P{ x: 1 }\n    let n = 7\n    print(f\"{a}{b}{c}{p.x}{n}\")\n}\n"
 	path := filepath.Join(write(t, map[string]string{"main.dx": src}), "main.dx")
 	c := start(t, stdRoot(t))
 	c.initialize()
@@ -507,7 +507,7 @@ func TestInlayHints(t *testing.T) {
 }
 
 func TestSemanticTokens(t *testing.T) {
-	src := "import \"strings\"\n\nenum Light {\n    Red\n    Green\n}\n\nstruct Lamp {\n    light: Light\n}\n\nfn (l: Lamp) show(times: int) -> string {\n    mut out = strings.to_upper(\"x\")\n    return match l.light {\n        Red   => out\n        Green => out\n    }\n}\n"
+	src := "import \"strings\"\n\nenum Light {\n    Red\n    Green\n}\n\nstruct Lamp {\n    light: Light\n}\n\nfn (l: Lamp) show(times: int) -> string {\n    let mut out = strings.to_upper(\"x\")\n    return match l.light {\n        Red   => out\n        Green => out\n    }\n}\n"
 	path := filepath.Join(write(t, map[string]string{"lamp.dx": src}), "lamp.dx")
 	c := start(t, stdRoot(t))
 	caps := c.initialize()

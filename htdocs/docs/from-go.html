@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Coming from Go · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../docs/README.html" aria-current="page">Docs</a>
+    <a href="../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>from-go.md</b></nav>
+<main>
+<h1 id="coming-from-go"><a href="#coming-from-go">Coming from Go</a></h1>
+<p>&lt;!-- snippets: tutorial/code/from_go.dx --&gt;</p>
+<p>Much will feel familiar: packages are directories, methods have
+receivers, interfaces are satisfied by having the methods, tasks and
+channels work as goroutines and channels do, and there is one formatter.
+Every snippet in the right-hand column is a line of
+[<code>tutorial/code/from_go.dx</code>](tutorial/code/from_go.dx), which the test
+suite compiles.</p>
+<table>
+<thead>
+<tr><th>In Go</th><th>Here</th></tr>
+</thead>
+<tbody>
+<tr><td><code>x := 1</code></td><td><code>let x = 1</code></td></tr>
+<tr><td><code>count := 0</code>, reassigned later</td><td><code>mut count = 0</code></td></tr>
+<tr><td><code>var name string = "ada"</code></td><td><code>let name: string = "ada"</code></td></tr>
+<tr><td><code>func add(a, b int) int</code></td><td><code>fn add(a: int, b: int) -&gt; int</code></td></tr>
+<tr><td><code>func (p Point) Name() string</code></td><td><code>fn (p: Point) name() -&gt; string</code></td></tr>
+<tr><td><code>func (p *Point) Scale(k int)</code></td><td><code>fn (p: mut Point) scale(k: int)</code></td></tr>
+<tr><td><code>func Area(...)</code> (capital exports)</td><td><code>pub fn area(s: Shape) -&gt; int</code></td></tr>
+<tr><td><code>type Named interface { Name() string }</code></td><td><code>interface Named {</code> with <code>fn name() -&gt; string</code> inside</td></tr>
+<tr><td>an interface and a type switch, for a closed set</td><td><code>enum Shape {</code> and <code>match s {</code></td></tr>
+<tr><td><code>func First[T any](xs []T)</code></td><td><code>fn first[T: copyable](xs: []T) -&gt; Option[T]</code></td></tr>
+<tr><td><code>func Join(parts ...string) string</code>, <code>Join(xs...)</code></td><td><code>fn join(parts: ..string) -&gt; string</code>, <code>join(..xs)</code></td></tr>
+<tr><td>a second function or an options struct for one option</td><td><code>fn dial(addr: string, timeout: int = 30)</code></td></tr>
+<tr><td><code>xs := []int{}</code></td><td><code>mut xs = List[int]()</code></td></tr>
+<tr><td><code>xs = append(xs, 4)</code></td><td><code>xs.push(4)</code></td></tr>
+<tr><td><code>m := map[string]int{}</code></td><td><code>mut m = Map[string, int]()</code></td></tr>
+<tr><td><code>m["k"] = x</code></td><td><code>m["k"] = x</code></td></tr>
+<tr><td><code>v, ok := m["k"]</code></td><td><code>let v = m.get("k") or 0</code></td></tr>
+<tr><td><code>for i := 0; i &lt; 10; i++ {</code></td><td><code>for i in 0..10 {</code></td></tr>
+<tr><td><code>for _, x := range xs {</code></td><td><code>for x in xs {</code></td></tr>
+<tr><td><code>for k, v := range m {</code></td><td><code>for (k, v) in m {</code></td></tr>
+<tr><td><code>for count &gt; 40 {</code></td><td><code>while count &gt; 40 {</code></td></tr>
+<tr><td><code>for {</code></td><td><code>loop {</code></td></tr>
+<tr><td><code>(int, error)</code></td><td><code>Result[int, MathError]</code></td></tr>
+<tr><td><code>q, err := divide(7, 2); if err != nil { return err }</code></td><td><code>let q = divide(7, 2)?</code></td></tr>
+<tr><td><code>fmt.Errorf("reading the host name: %w", err)</code></td><td><code>.wrap("reading the host name")</code></td></tr>
+<tr><td><code>r, err := divide(1, 0); if err != nil { r = -1 }</code></td><td><code>let r = divide(1, 0) or -1</code></td></tr>
+<tr><td><code>_, _ = divide(1, 1)</code></td><td><code>discard divide(1, 1)</code></td></tr>
+<tr><td>a <code>*Point</code> that may be nil</td><td><code>Option[Point]</code> and <code>if let Some(hit) = found {</code></td></tr>
+<tr><td><code>fmt.Sprintf("%s has %d", name, count)</code></td><td><code>f"{name} has {count}"</code></td></tr>
+<tr><td><code>int(b)</code></td><td><code>int(b)</code></td></tr>
+<tr><td><code>func(x int) int { return x * 2 }</code></td><td><code>fn(x) =&gt; x * 2</code></td></tr>
+<tr><td><code>ch := make(chan int, 1)</code></td><td><code>let ch = chan int(1)</code></td></tr>
+<tr><td><code>go worker(ch)</code></td><td><code>spawn worker(ch.copy())</code></td></tr>
+<tr><td><code>v, ok := &lt;-ch</code></td><td><code>let got = &lt;-ch or 0</code></td></tr>
+<tr><td><code>case n := &lt;-ch:</code></td><td><code>case n := &lt;-ch:</code></td></tr>
+<tr><td><code>defer fmt.Println("done")</code></td><td><code>defer print("done")</code></td></tr>
+</tbody>
+</table>
+<p>Tests are <code>@test fn</code> functions in <code>_test.dx</code> files, run by <code>deox
+test DIR</code>; <code>deox.mod</code> and <code>deox.sum</code> play the parts of <code>go.mod</code> and
+<code>go.sum</code>, with the dependency's URL written in full.</p>
+<h2 id="three-things-that-will-surprise-you"><a href="#three-things-that-will-surprise-you">Three things that will surprise you</a></h2>
+<p><strong>There is no garbage collector, and values move.</strong> <code>b := a</code> on a slice
+gives Go two names for one array. Here <code>let b = a</code> moves the value: <code>a</code>
+is gone, and the compiler says so if you use it. Parameters borrow by
+default, so most calls look the same as in Go; a function that changes
+its argument says <code>mut</code> and the call says <code>&amp;x</code>; a function that keeps
+its argument says <code>own</code>. A copy is always written, <code>x.copy()</code>. When
+something really has several owners, there are counted handles, <code>ref</code>
+and <code>ref mut</code>. <a href="tutorial/04-ownership.html">Chapter 4</a> is the compiler's
+side of this.</p>
+<p><strong>There is no nil.</strong> A value that may be
+absent is an <code>Option</code>, a call that may fail returns a <code>Result</code>, and the
+compiler refuses code that ignores either. A receive from a channel is
+an <code>Option</code> too: <code>None</code> is what Go's <code>ok == false</code> is. <code>?</code> replaces
+<code>if err != nil { return err }</code>, and an unused error is a compile error,
+not a lint.</p>
+<p><strong>A task owns what it uses.</strong> A spawned function or closure takes its
+arguments and captures by move, and only types that are safe to share
+may cross. Two tasks appending to one list is not a race detected at
+run time; it does not compile. Share through a channel, or wrap the
+value in a <code>sync.Mutex</code>.</p>
+<p>Smaller differences: integer overflow panics instead of wrapping,
+<code>int</code> and <code>size</code> do not mix without a conversion, a string index gives
+a <code>u8</code> as in Go but there is no <code>rune</code> loop without asking
+(<code>strings.runes(s)</code>), and <code>match</code> must cover every case.</p>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

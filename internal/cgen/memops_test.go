@@ -30,10 +30,10 @@ import "volatile"
 }
 
 fn main() {
-    mut r: u32 = 0
-    mut s: u8 = 0
-    mut n: i64 = 0
-    mut h: u16 = 0
+    let mut r: u32 = 0
+    let mut s: u8 = 0
+    let mut n: i64 = 0
+    let mut h: u16 = 0
     unsafe {
         twice(&r)
         let x = poll(&s)

@@ -893,3 +893,37 @@ func stdDirs(t *testing.T, root string) []string {
 	}
 	return dirs
 }
+
+// TestFieldOrder checks that a struct whose fields carry tags is printed
+// with them, and is said to have its field order as part of its API:
+// code that walks the fields, json.encode, sees them in that order
+// (docs/reflection.md, step 7). A struct without tags says nothing.
+func TestFieldOrder(t *testing.T) {
+	dir := t.TempDir()
+	src := `/// A user.
+pub struct User {
+    @tag("json", "user_id")
+    pub id: int
+    pub name: string
+}
+
+/// A point.
+pub struct Point {
+    pub x: int
+    pub y: int
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "users.dx"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	p := mustBuild(t, filepath.Join(dir, "users.dx"), Options{})
+	user := items(t, p, p.Find("User"))
+	for _, want := range []string{`@tag("json", "user_id")`, "in the order they are declared: reordering them changes what that code writes"} {
+		if !strings.Contains(user, want) {
+			t.Errorf("User is printed without %q:\n%s", want, user)
+		}
+	}
+	if point := items(t, p, p.Find("Point")); strings.Contains(point, "reordering") {
+		t.Errorf("Point has no tags, and is said to have its order as API:\n%s", point)
+	}
+}

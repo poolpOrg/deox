@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>docs/tutorial/code/05_collections.dx · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../../../index.html"><img src="../../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../../index.html#features">Features</a>
+    <a href="../../../personas.html">Who for</a>
+    <a href="../../../docs/README.html">Docs</a>
+    <a href="../../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../../index.html">deox</a> › docs › tutorial › code › <b>05_collections.dx</b></nav>
+<main>
+<p class="actions"><a class="btn" href="05_collections.dx" download>Download</a></p>
+<pre class="code source" data-lang="dx">import "strings"
+
+fn sum(xs: []int) -&gt; int {
+    mut total = 0
+    for x in xs { total += x }
+    return total
+}
+
+fn main() {
+    // A fixed array has its length in its type; a slice borrows part of one.
+    let primes: [5]int = [2, 3, 5, 7, 11]
+    print(f"{sum(primes[1..4])} {sum(primes)} {primes.len()}")
+
+    // A List grows.
+    mut names = List[string]()
+    for n in ["grace", "ada", "edsger"] { names.push(n.copy()) }
+    names.sort(fn(a, b) { return a &lt; b })
+    print(strings.join(names, ", "))
+    let lengths = names.map(fn(n) =&gt; n.len())
+    print(f"{lengths[0]} {lengths.get(7) or 0} {names.contains("ada")}")
+
+    // A Map is indexed by key; m[k] is a place once the key is there.
+    mut count = Map[string, int]()
+    for w in strings.fields("the cat and the hat and the bat") {
+        if count.contains(w) { count[w] += 1 } else { count[w] = 1 }
+    }
+    mut words = count.keys()
+    words.sort(fn(a, b) { return a &lt; b })
+    for w in words { print(f"{w}: {count[w]}") }
+    print(f"{count.get("dog") or 0} dogs")
+
+    mut seen = Set[int]()
+    for x in [3, 1, 3, 2, 1] { discard seen.insert(x) }
+    print(f"{seen.len()} distinct")
+
+    // A string is bytes. Indexing gives a u8, slicing a substring.
+    let s = "naïve café"
+    print(f"{s.len()} bytes, {strings.rune_count(s)} runes, starts with {s[0..2]}")
+    if s[0] == 'n' { print("s[0] is the byte 'n'") }
+    mut upper = strbuf()
+    for r in strings.runes(s) { upper.push_rune(strings.rune_upper(r)) }
+    print(upper.into_string())
+
+    // Iterator adapters are lazy; collect makes a List.
+    let squares: List[int] = collect(map(filter(range(1, 10), fn(x) =&gt; x % 2 == 1), fn(x) =&gt; x * x))
+    print(f"{squares.len()} odd squares, the last is {squares.last() or 0}")
+}
+</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../../main.js" defer></script>
+</body>
+</html>

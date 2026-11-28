@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>bytes · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package bytes</h1>
+<p><code>import &quot;bytes&quot;</code></p>
+<p>Slices of bytes: to and from strings, comparison and search. Every
+function takes a slice, so an array, a List[u8] or a view of one
+passes as it is, and each checks its bounds once and then works on
+memory, a word at a time where that helps.</p>
+<pre><code>mut block: [64]u8 = [64]u8{}
+bytes.from_string(&amp;block[0..5], &#34;hello&#34;)
+let s = bytes.to_string(block[0..5])
+let n = bytes.common_prefix(block[0..32], block[32..64])</code></pre>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#to_string"><code>pub fn to_string(xs: []u8) -&gt; string</code></a></li>
+<li><a href="#from_string"><code>pub fn from_string(dst: mut []u8, s: string)</code></a></li>
+<li><a href="#equal"><code>pub fn equal(a: []u8, b: []u8) -&gt; bool</code></a></li>
+<li><a href="#index_of"><code>pub fn index_of(hay: []u8, needle: []u8) -&gt; Option[size]</code></a></li>
+<li><a href="#common_prefix"><code>pub fn common_prefix(a: []u8, b: []u8) -&gt; size</code></a></li>
+</ul>
+<h2>Functions</h2>
+<h3 id="to_string"><a href="#to_string">fn to_string</a></h3>
+<pre>pub fn to_string(xs: []u8) -&gt; string</pre>
+<p>A new string holding the bytes of xs.</p>
+<h3 id="from_string"><a href="#from_string">fn from_string</a></h3>
+<pre>pub fn from_string(dst: mut []u8, s: string)</pre>
+<p>Copies the bytes of s to the start of dst. A dst shorter than s
+panics, as an index out of range does, and nothing is written.</p>
+<h3 id="equal"><a href="#equal">fn equal</a></h3>
+<pre>pub fn equal(a: []u8, b: []u8) -&gt; bool</pre>
+<p>Whether a and b hold the same bytes.</p>
+<h3 id="index_of"><a href="#index_of">fn index_of</a></h3>
+<pre>pub fn index_of(hay: []u8, needle: []u8) -&gt; <a href="prelude.html#Option">Option</a>[size]</pre>
+<p>The offset of the first occurrence of needle in hay; an empty
+needle is found at 0.</p>
+<h3 id="common_prefix"><a href="#common_prefix">fn common_prefix</a></h3>
+<pre>pub fn common_prefix(a: []u8, b: []u8) -&gt; size</pre>
+<p>How many bytes a and b have in common from their start: the length
+of a match, for a compressor. Never more than the shorter of the
+two, and no byte past either is read.</p>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

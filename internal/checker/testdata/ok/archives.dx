@@ -36,7 +36,7 @@ struct Src {
 }
 
 fn (s: mut Src) read(max: size) -> Result[string, io.Error] {
-    mut n = s.data.len() - s.pos
+    let mut n = s.data.len() - s.pos
     if n > max { n = max }
     let out = s.data[s.pos..s.pos + n].copy()
     s.pos += n
@@ -48,7 +48,7 @@ fn digest(data: string) -> string {
 }
 
 fn list_tar(data: string) -> Result[(), Error] {
-    mut r = tar.reader(Src{ data: data.copy(), pos: 0 })
+    let mut r = tar.reader(Src{ data: data.copy(), pos: 0 })
     while let Some(h) = r.next().wrap("reading the archive")? {
         let name = strings.trim_right(h.name, "/")
         match h.kind {
@@ -88,14 +88,14 @@ fn main() -> Result[(), Error] {
 
     // The same members written here and read back: the listings are
     // the ones above, so they are not printed twice, only compared.
-    mut tw = tar.writer(Mem{ sb: strbuf() })
-    mut zw = zip.writer(Mem{ sb: strbuf() })
-    mut tr = tar.reader(Src{ data: tarball.copy(), pos: 0 })
-    mut files = 0
+    let mut tw = tar.writer(Mem{ sb: strbuf() })
+    let mut zw = zip.writer(Mem{ sb: strbuf() })
+    let mut tr = tar.reader(Src{ data: tarball.copy(), pos: 0 })
+    let mut files = 0
     while let Some(h) = tr.next().wrap("reading the archive")? {
         let content = io.read_all(&tr).wrap("reading a member")?
         tw.add(h, content).wrap("writing tar")?
-        mut m = zip.member(h.name)
+        let mut m = zip.member(h.name)
         m.mode = h.mode
         m.modified = h.mtime
         match h.kind {
@@ -110,8 +110,8 @@ fn main() -> Result[(), Error] {
     tw.close().wrap("closing tar")?
     zw.close().wrap("closing zip")?
     let again = tw.sink().sb.copy().into_string()
-    mut names = strbuf()
-    mut back = tar.reader(Src{ data: again.copy(), pos: 0 })
+    let mut names = strbuf()
+    let mut back = tar.reader(Src{ data: again.copy(), pos: 0 })
     while let Some(h) = back.next().wrap("reading what was written")? { names.push(f"{h.name} ") }
     let rezipped = zip.read(zw.sink().sb.copy().into_string()).wrap("reading what was written")?
     print(f"written and read back: {files} files; tar {again.len()} bytes in whole blocks: {again.len() % 512 == 0}; zip members: {rezipped.entries.len()}")

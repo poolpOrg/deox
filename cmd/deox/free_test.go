@@ -409,7 +409,7 @@ fn main() {
         for i in 0..5 { tx <- i * i }
         close(tx)
     }
-    mut sum = 0
+    let mut sum = 0
     loop {
         let v = <-c or break
         sum += v
@@ -438,7 +438,7 @@ fn main() {
     // A select with a timer.
     let quiet = chan int()
     let timeout = time.after(time.milliseconds(20))
-    mut timed_out = false
+    let mut timed_out = false
     select {
         case v := <-quiet: { discard v }
         case <-timeout:    timed_out = true

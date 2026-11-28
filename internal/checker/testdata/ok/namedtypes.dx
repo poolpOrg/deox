@@ -27,7 +27,7 @@ fn (p: Pair) describe() -> string {
 }
 
 fn (q: Quad) total() -> int {
-    mut t = 0
+    let mut t = 0
     for b in q { t += int(b) }
     return t
 }
@@ -74,7 +74,7 @@ fn apply(f: Step, x: int) -> int {
 }
 
 fn longest(names: Names) -> size {
-    mut best: size = 0
+    let mut best: size = 0
     for n in List[string](names.copy()) {
         if n.len() > best { best = n.len() }
     }
@@ -106,7 +106,7 @@ fn main() {
     let on: Flag = true
     print(f"{t.shout()} {string(t2)} {t == "hi"} {bool(on)} {t.len()}")
 
-    mut names = List[string]()
+    let mut names = List[string]()
     names.push("ada")
     names.push("grace")
     let wrapped = Names(names)
@@ -119,11 +119,11 @@ fn main() {
     let h = Holder{ pair: (7, "seven"), quad: [9, 9, 9, 9], label: "held" }
     let g: Grid = [[1, 1, 1, 1], [2, 2, 2, 2]]
     let e: Entry = ("k", (4, "four"))
-    mut slots = List[Slot]()
+    let mut slots = List[Slot]()
     slots.push(Slot.Full((5, "five")))
     slots.push(Slot.Full(make(6, "six")))
     slots.push(Slot.Empty)
-    mut seen = Map[Pair, int]()
+    let mut seen = Map[Pair, int]()
     for slot in slots {
         match slot {
             Full(p) => {
@@ -140,7 +140,7 @@ fn main() {
     let opt: Option[Pair] = Some((8, "eight"))
     if let Some((m, w)) = opt { print(f"{m} {w}") }
     let x: Sized = "abc"
-    mut by_len = Map[Sized, int]()
+    let mut by_len = Map[Sized, int]()
     by_len.insert("abc", 1)
     print(f"{x == "xyz"} {x != "abcd"} {by_len.get("xyz") or 0} {by_len.get("wxyz") or 0}")
     let copied = a.copy()

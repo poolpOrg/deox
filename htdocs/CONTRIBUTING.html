@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Contributing · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="index.html"><img src="assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="index.html#features">Features</a>
+    <a href="personas.html">Who for</a>
+    <a href="docs/README.html" aria-current="page">Docs</a>
+    <a href="std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="index.html">deox</a> › <b>CONTRIBUTING.md</b></nav>
+<main>
+<h1 id="contributing"><a href="#contributing">Contributing</a></h1>
+<h2 id="build"><a href="#build">Build</a></h2>
+<p>The compiler is one Go module with no dependencies. Go 1.26 or later
+and a C compiler (<code>cc</code>) are all it takes.</p>
+<pre class="code">go build -o deox ./cmd/deox
+./deox check examples/hello/hello.dx
+./deox build -o hello examples/hello/hello.dx &amp;&amp; ./hello</pre>
+<p>The binary is ignored by git. The standard library is embedded in it at
+build time and unpacked into <code>~/.cache/deox</code> on first use, so after
+editing a file under <code>std/</code> either rebuild the driver or point it at
+the tree: <code>DEOX_STD=$PWD/std ./deox test std/encoding/json</code>. The Go tests
+always read <code>std/</code> from the tree.</p>
+<h2 id="where-things-live"><a href="#where-things-live">Where things live</a></h2>
+<table>
+<thead>
+<tr><th>Path</th><th>What</th></tr>
+</thead>
+<tbody>
+<tr><td><code>cmd/deox</code></td><td>the driver: every command, the build cache, cross-compilation</td></tr>
+<tr><td><code>internal/token</code>, <code>lexer</code>, <code>ast</code>, <code>parser</code></td><td>the front end</td></tr>
+<tr><td><code>internal/types</code>, <code>checker</code></td><td>types, and the type and ownership checker</td></tr>
+<tr><td><code>internal/cgen</code></td><td>the C backend (<code>gen.go</code>, <code>body.go</code>, <code>builtins.go</code>), the LLVM backend (<code>llvm*.go</code>), and the C runtime under <code>runtime/</code></td></tr>
+<tr><td><code>internal/format</code>, <code>doc</code>, <code>lsp</code>, <code>testrun</code>, <code>cover</code>, <code>prof</code>, <code>modget</code>, <code>bind</code></td><td><code>deox fmt</code>, <code>doc</code>, <code>lsp</code>, <code>test</code>, <code>cover</code>, <code>prof</code>, <code>get</code>, <code>bind</code></td></tr>
+<tr><td><code>internal/debugger</code></td><td>the gdb and lldb scripts for <code>-g</code> builds, in Python; <code>deox gdb-script</code>, <code>lldb-script</code></td></tr>
+<tr><td><code>std/</code></td><td>the standard library, in deoxlang; each package's <code>_test.dx</code> files are its tests</td></tr>
+<tr><td><code>examples/</code></td><td>programs that are also test inputs: each has an expected output in <code>internal/cgen/cgen_test.go</code></td></tr>
+<tr><td><code>docs/</code></td><td>the tutorial and the pages for readers of other languages, checked by <code>internal/tutorial</code></td></tr>
+<tr><td><code>editors/</code></td><td>editor support; <code>tree-sitter-deox/</code> is the tree-sitter grammar, which <code>go test ./editors</code> checks against the tree when <code>tree-sitter</code> is installed</td></tr>
+<tr><td><code>SPEC.md</code>, <code>SYNTAX.md</code></td><td>the language: semantics, and how they are spelled</td></tr>
+<tr><td><code>scripts/</code></td><td><code>test.sh</code> (one way into the tests, on a desk and in CI), <code>ci-test.sh</code> (<code>go test -v</code>, failing on unexpected skips), <code>selftests.sh</code> (the examples' own), <code>backends.sh</code> (every example under both backends), <code>ci-apt.sh</code> and <code>ci-changes.sh</code> (CI's), <code>release.sh</code>, <code>linux-test.sh</code> (the suite in Docker)</td></tr>
+</tbody>
+</table>
+<h2 id="tests"><a href="#tests">Tests</a></h2>
+<pre class="code">scripts/test.sh quick           # gofmt, vet, go test -short ./...
+scripts/test.sh full            # every Linux job of CI, one after another
+scripts/test.sh ci-job driver   # one job, as CI runs it; `scripts/test.sh list` names them
+go test ./...                   # everything, package beside package</pre>
+<p><code>quick</code> is what to run while working: every package, and in each the
+quick part. <code>-short</code> leaves out, saying so in each skip, the groups
+that are slow and seldom the ones a change breaks: what is built and
+linked for other targets, valgrind, qemu, the tests that compare the
+library with OpenSSL, python and the system's archivers, the
+profiler's sampling, and fourteen slow programs of the backends'
+tables. CI never passes <code>-short</code>.</p>
+<p>What each costs, on a four-core machine that was busy with other work
+(load average 3 to 12) while it was measured; an idle one is faster.
+"Before" is before the runtime was compiled once a run and the tables
+ran in parallel, for what a regression would look like:</p>
+<table>
+<thead>
+<tr><th>Command</th><th>Time</th><th>Before</th><th>What it runs</th></tr>
+</thead>
+<tbody>
+<tr><td><code>go test . ./internal/doc ./internal/format</code></td><td>4 s</td><td></td><td>gofmt over the tree; the doc guards over <code>std/</code>; the formatter's round trip over every <code>.dx</code> file</td></tr>
+<tr><td><code>go test ./internal/checker</code></td><td>40 s</td><td></td><td>the checker's accept and reject cases</td></tr>
+<tr><td><code>go test ./internal/lsp</code></td><td>25 s</td><td></td><td>the language server over the repository</td></tr>
+<tr><td><code>go test ./internal/tutorial</code></td><td>7 s, 30 s with a cold cache</td><td></td><td>every block of <code>docs/</code></td></tr>
+<tr><td><code>go test ./internal/testrun</code></td><td>1.5 to 2 min</td><td></td><td>every std package's <code>@test</code> functions</td></tr>
+<tr><td><code>go test ./internal/cgen</code></td><td>3.5 to 4.5 min</td><td>21 min</td><td>every example and test program under both backends, and the interop tests</td></tr>
+<tr><td><code>go test ./internal/cgen -run 'TestPrograms$'</code></td><td>35 s</td><td>5.6 min</td><td>the C backend's table</td></tr>
+<tr><td><code>go test ./internal/cgen -run TestLLVMBackend</code></td><td>45 s after TestPrograms, which builds the C side of nearly every program; 1.5 min alone</td><td>10.7 min</td><td>the LLVM backend's, each program against the C backend's build</td></tr>
+<tr><td><code>go test ./cmd/deox</code></td><td>5 to 7 min</td><td>9.6 min</td><td>the driver end to end: gdb, valgrind, profiles, coverage, cross builds</td></tr>
+<tr><td><code>go test -short ./...</code></td><td>5 min; 7 min with <code>-p 1 -parallel 2</code> on two processors</td><td></td><td></td></tr>
+<tr><td><code>scripts/test.sh full</code></td><td>17 min on two processors of an idle machine: driver 3.6, windows-cross 3.1, cgen-c 3.2, cgen-llvm 3.8, fast 3.2</td><td></td><td></td></tr>
+</tbody>
+</table>
+<p>Where the time goes inside the two long packages is the C compiler:
+a unit of a program at <code>-O1</code> is a third of a second, the runtime a
+second and a half. So the runtime is compiled once per compiler and
+flags for a run, and a program is built once however many tests run
+it. To see it again, put a <code>cc</code> that logs its runs first on the PATH.</p>
+<p><code>go test ./...</code> runs four packages at a time, and each of the long ones
+four tests at a time, each a C compiler. That is some nineteen minutes
+of processor time in all, seven of them <code>cmd/deox</code>'s, which shares
+the machine with the others for most of its run: on four cores with
+nothing else to do every package ends well inside Go's ten minutes a
+package, and on a machine that is busy <code>cmd/deox</code> has passed them
+(the tests that build for Windows alone are three minutes of mingw-w64).
+<code>scripts/test.sh full</code> runs one package after another with the
+timeouts CI gives them, and is what to run on a busy machine or one
+short of memory; so is <code>go test -timeout 30m ./...</code>.</p>
+<p>While working, run one subtest:</p>
+<pre class="code">go test ./internal/cgen -run 'TestPrograms/lisp|TestLLVMBackend/lisp'
+go test ./internal/testrun -run 'TestStdPackages/json$'
+./deox test std/encoding/json                     # the same tests, through the driver
+./deox test -bench std/crypto/sha256            # and its benchmarks
+go test ./internal/checker -run TestErrors
+go test ./cmd/deox -run 'TestPanicTrace/debug'</pre>
+<p>Many tests compare the library with a reference tool and skip, saying
+why, when the tool is missing: clang, gdb, valgrind, qemu, musl-gcc,
+the mingw-w64 cross compiler, OpenSSL, python3 with <code>cryptography</code>,
+<code>pynacl</code> and <code>blake3</code>, <code>b3sum</code>. <code>go test -v</code> shows the skips. In CI a
+job installs the tools and fails on a skip that <code>scripts/test.sh</code> does
+not allow it, so that a missing tool cannot hide a test. On a desk
+<code>scripts/test.sh ci-job NAME</code> lists the skips and allows them;
+<code>TEST_STRICT=1</code> holds it to CI's list.</p>
+<h3 id="writing-a-test-that-stays-fast-and-does-not-flake"><a href="#writing-a-test-that-stays-fast-and-does-not-flake">Writing a test that stays fast, and does not flake</a></h3>
+<ul>
+<li>In <code>internal/cgen</code>, build through <code>compile</code>, <code>compileC</code> or
+<code>compileLLVM</code>: they link the runtime of the run and build a text
+once. In <code>cmd/deox</code>, pass <code>sharedCache(t)</code> as the driver's cache
+unless the test looks at the cache itself.</li>
+<li>A new entry of <code>TestPrograms</code> or <code>TestLLVMBackend</code> runs beside the
+others, in a directory of its own: it must not listen on a port it
+chose, write outside its directory, or depend on the time.</li>
+<li>A test that only builds and compares calls <code>t.Parallel()</code>. A test
+that measures time or processor shares, sends signals, starts a
+server on a port found a moment earlier, or runs under valgrind, gdb
+or qemu does not: go test runs those first, one at a time.</li>
+<li>A bound on time is a statement about the machine as much as about
+the code. Prefer the processor time of the child
+(<code>cmd.ProcessState.UserTime()</code>) to the clock, a ratio to a duration,
+and a margin of ten times to a margin of two; where only the clock
+will do, say in the comment what the regression costs, so the next
+reader can tell a slow runner from a real failure.</li>
+<li>Something slow that a quick run can do without calls
+<code>slow(t, "what it does")</code>, which skips it under <code>-short</code>.</li>
+</ul>
+<h2 id="the-documentation-is-tested"><a href="#the-documentation-is-tested">The documentation is tested</a></h2>
+<p>Every fenced block under <code>docs/</code> that shows a program, an error or an
+output is tied to a file under a <code>code/</code> directory, and
+<code>go test ./internal/tutorial</code> compiles, runs and compares them; its
+package comment (<code>internal/tutorial/doc.go</code>) lists the markers. To
+change an example, edit the <code>.dx</code> file, run <code>./deox fmt</code> on it, then</p>
+<pre class="code">go test ./internal/tutorial -update</pre>
+<p>which copies the files into the pages and rewrites the shown errors and
+outputs from what the toolchain says now. Read the diff: a changed
+error message is a change to the tutorial's prose as well.</p>
+<h2 id="adding-a-standard-package"><a href="#adding-a-standard-package">Adding a standard package</a></h2>
+<ol>
+<li>Create <code>std/NAME/NAME.dx</code>. Open the file with a <code>//</code> comment: that
+is the package's overview, which <code>deox doc NAME</code> prints first.
+Every exported declaration (<code>pub</code>) carries a <code>///</code> comment directly
+above it.</li>
+<li>Create <code>std/NAME/NAME_test.dx</code> with <code>@test fn</code> functions that test
+behaviour: known answers, round trips, a comparison with a system
+tool.</li>
+<li>Run <code>./deox fmt</code> on the files you added, and only on those.</li>
+<li><code>go test ./internal/doc ./internal/testrun ./internal/format</code>. The
+first fails for a package without an overview or an exported name
+without a comment (<code>TestStd</code>); the second for a package without a
+test file or with a failing test; the third if the formatter's
+output for a file does not parse back to the same tree.</li>
+<li>List the package in SPEC.md §8.2 and in the README, in a sentence.</li>
+</ol>
+<p>Nothing registers a package: <code>stdlib.go</code> embeds the whole <code>std/</code> tree,
+and an import path without a dot in its first element resolves there.</p>
+<h2 id="adding-a-builtin"><a href="#adding-a-builtin">Adding a builtin</a></h2>
+<p>Most of the library is written in the language. A function that must
+be implemented in C is declared in its package with no body:</p>
+<pre class="code">/// What it does.
+@builtin pub fn name(s: string) -&gt; size</pre>
+<p>Its body is written by <code>emitBuiltin</code> in <code>internal/cgen/builtins.go</code>:
+add a <code>case "PACKAGE.RECEIVER.NAME":</code> (the receiver is empty for a
+plain function, as in <code>"strings..index"</code>) that sets <code>body</code> to C. In it
+a parameter <code>x</code> is <code>p_x</code> and the receiver is <code>self</code>. Anything longer
+than a few lines belongs in a function of the runtime,
+<code>internal/cgen/runtime/deox.c</code>, declared in <code>deox.h</code>, that the body calls.
+The LLVM backend reaches builtins through their C instances, so there
+is usually nothing to add there; <code>TestLLVMBackend</code> tells you when there
+is. Then test it from the package's <code>_test.dx</code>.</p>
+<p>A new attribute, keyword or piece of syntax is a change to SYNTAX.md
+first: the set of attributes is closed.</p>
+<h2 id="go-code"><a href="#go-code">Go code</a></h2>
+<p><code>gofmt</code>, <code>go vet</code>. Errors are wrapped with <code>%w</code> and context. No <code>panic</code>
+outside <code>main</code>. No unbounded read of input the program did not produce.
+Exported identifiers are documented. Comments say why, briefly. The
+module has no dependencies and should keep none.</p>
+<h2 id="commits"><a href="#commits">Commits</a></h2>
+<p>One commit per change that stands on its own, with its tests and its
+documentation. The subject is an area, a colon, and what is now true,
+in lower case, under 72 characters, with no full stop:</p>
+<pre class="code">checker: a slice variable borrows what it views
+runtime: a keyed hash for Map and Set
+http, net: a server outlives a temporary accept error
+std: hkdf and pbkdf2, over any hash</pre>
+<p>The area is the package or the part of the tree (<code>checker</code>, <code>cgen</code>,
+<code>runtime</code>, <code>parser</code>, <code>lsp</code>, <code>std</code>, <code>std/crypto/aes</code>, <code>docs</code>, <code>ci</code>); two areas
+are joined with a comma. The body says what the change does and why, in
+plain sentences, and what was found on the way. Read <code>git log</code> for the
+tone.</p>
+<h2 id="the-runtimes-core"><a href="#the-runtimes-core">The runtime's core</a></h2>
+<p><code>internal/cgen/runtime/deox_core.h</code> and <code>deox_core.c</code> are the part of
+the runtime that needs no operating system: strings, builders, lists,
+counted headers and the checks. They include only <code>stddef.h</code>,
+<code>stdint.h</code> and <code>stdbool.h</code>, call <code>__builtin_memcpy</code> and the like rather
+than the C library's, and reach the rest of the runtime only through
+the hooks the header declares (allocation, <code>dx_panic_cstr</code>).
+<code>TestCoreIsFreestanding</code> in <code>internal/cgen</code> compiles them alone with
+<code>-ffreestanding -nostdinc</code> and fails on any other symbol. A change that
+needs more belongs in <code>deox.h</code>/<code>deox.c</code>, or adds a hook.</p>
+<h2 id="changing-the-runtime-for-windows"><a href="#changing-the-runtime-for-windows">Changing the runtime for Windows</a></h2>
+<p>The runtime is written against POSIX, and what a system does its own
+way is behind <code>internal/cgen/runtime/deox_os.h</code>: <code>deox_os_posix.c</code> for
+Linux, macOS and the BSDs, <code>deox_os_windows.h</code> and <code>deox_os_windows.c</code>
+for Windows. <code>deox.c</code> never names a system; a POSIX call it starts
+making needs a counterpart in <code>deox_os_windows.h</code> (the list of names
+there, and the same list undone at the top of <code>deox_os_windows.c</code>).</p>
+<p>Without a Windows machine a change can be compiled, linked and, where
+it is text, tested:</p>
+<pre class="code">sudo apt install gcc-mingw-w64-x86-64
+./deox build -target windows/amd64 -o hello.exe examples/hello/hello.dx
+go test ./cmd/deox -run 'TestWindows|TestCrossObjects'   # every example and every std package's tests, compiled and linked
+go test ./internal/cgen -run TestWindows                   # command-line quoting and UTF-16, on this machine
+./deox test std/path/winpath                                  # Windows path rules, on this machine</pre>
+<p>The runtime's Windows files are kept free of warnings under <code>-Wall
+-Wextra</code> with both <code>x86_64-w64-mingw32-gcc</code> and <code>clang
+--target=x86_64-w64-mingw32</code>. Running is the Windows job's part in
+CI: it builds natively under MSYS2, runs the standard library's tests
+and the examples' selftests, and runs what the Linux job cross-built;
+read its log, every step of it runs whatever the one before did.
+docs/windows.md describes what users see.</p>
+<h2 id="continuous-integration-and-releases"><a href="#continuous-integration-and-releases">Continuous integration and releases</a></h2>
+<p>GitHub Actions does not run on a push to <code>main</code> for now (its minutes
+are billed and the repository is private): <code>scripts/test.sh full</code> on
+your own machine is the check before a push. <code>.github/workflows/ci.yml</code>
+runs its Linux jobs for a push to the branch <code>ci</code> (<code>git push origin
+main:ci</code>), and its macOS and Windows jobs, with <code>platforms.yml</code>, for a
+push to the branch <code>platforms</code>. A job installs what its tests use and runs
+<code>scripts/test.sh ci-job NAME</code>; which packages and tests that is, with
+which timeout and which skips allowed, is written in <code>scripts/test.sh</code>
+and nowhere else.</p>
+<table>
+<thead>
+<tr><th>Job</th><th><code>ci-job</code></th><th>What</th></tr>
+</thead>
+<tbody>
+<tr><td>gofmt, vet, shellcheck</td><td><code>lint</code></td><td>and that the workflows' path lists agree with <code>scripts/ci-changes.sh</code></td></tr>
+<tr><td>test (all but the driver and the backends)</td><td><code>fast</code></td><td>every package but <code>cmd/deox</code> and <code>internal/cgen</code></td></tr>
+<tr><td>test ./cmd/deox</td><td><code>driver</code></td><td>the driver's tests, less those that build for Windows</td></tr>
+<tr><td>test ./internal/cgen (c), (llvm)</td><td><code>cgen-c</code>, <code>cgen-llvm</code></td><td>the backends' suite in two halves; the LLVM half then runs the library's tests built by the LLVM backend, and <code>scripts/backends.sh</code></td></tr>
+<tr><td>Windows, cross-built on Linux</td><td><code>windows-cross</code></td><td>the tests that build for Windows with mingw-w64 (<code>TestWindows*</code>, of both packages), then the examples, built for the Windows job to run</td></tr>
+<tr><td>Windows, macOS</td><td></td><td>native: build, check, hello, <code>go test ./internal/testrun</code>, <code>scripts/selftests.sh</code></td></tr>
+</tbody>
+</table>
+<p>The repository is private, so minutes are billed: a Linux minute as
+one, a Windows minute as two, a macOS minute as ten, each job rounded
+up. That is why the macOS job is short and the long suites on macOS
+are weekly, and why two jobs are not split into four.</p>
+<p>A push that changes only prose or editor support (<code>docs/**/*.md</code>,
+<code>editors/</code>, <code>SYNTAX.md</code>, this file; the list is in
+<code>scripts/ci-changes.sh</code>) does not start <code>ci.yml</code>; <code>prose.yml</code> runs for
+it instead: lint, and the packages that check the pages, the grammar
+and the tree (<code>scripts/test.sh ci-job prose</code>). <code>README.md</code>, <code>SPEC.md</code>
+and the programs under <code>docs/</code> are read by the long suites and are not
+on that list.</p>
+<p>Packages are installed by <code>scripts/ci-apt.sh</code>, from <code>.deb</code> files a job
+keeps in its cache: a job's time was once thirty minutes of <code>apt-get</code>
+waiting on a mirror and five of tests.</p>
+<p><code>.github/workflows/platforms.yml</code> runs once a week and on request
+(Actions, "platforms", Run workflow, or <code>git push origin
+main:platforms</code>): the driver's and the backends' suites on macOS and on
+Windows, FreeBSD in a virtual machine, and the library's tests under
+the address and undefined-behaviour sanitizers
+(<code>scripts/test.sh ci-job sanitizer</code>).
+<code>.github/workflows/release.yml</code> runs on a tag <code>v*</code>:
+<code>scripts/release.sh</code> builds the driver for linux and darwin on amd64
+and arm64, and the archives and their <code>SHA256SUMS</code> are attested and
+published. <code>install.sh</code> at the root installs from a release.</p>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="main.js" defer></script>
+</body>
+</html>

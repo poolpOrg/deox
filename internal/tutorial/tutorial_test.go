@@ -473,7 +473,7 @@ func TestGitRequire(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("no git")
 	}
-	const page = docsRoot + "/tutorial/09-modules-and-tools.md"
+	const page = docsRoot + "/tutorial/12-modules-and-tools.md"
 	const pageURL = "https://git.example.com/textkit.git"
 	shown := map[string]string{}
 	at := map[string]block{}
@@ -492,7 +492,7 @@ func TestGitRequire(t *testing.T) {
 	}
 
 	tmp := t.TempDir()
-	code, err := filepath.Abs(docsRoot + "/tutorial/code/09_modules")
+	code, err := filepath.Abs(docsRoot + "/tutorial/code/12_modules")
 	if err != nil {
 		t.Fatal(err)
 	}

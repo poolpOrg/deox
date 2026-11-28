@@ -13,7 +13,7 @@ suite compiles.
 | In C | Here |
 | --- | --- |
 | `const long x = 5;` | `let x: int = 5` |
-| `long y = 7;` | `mut y = 7` |
+| `long y = 7;` | `let mut y = 7` |
 | `uint64_t big = 1ULL << 40;` | `let big: u64 = 1 << 40` |
 | `unsigned char c = 'A';` | `let c: u8 = 'A'` |
 | `(double)x / 2.0` | `f64(x) / 2.0` |
@@ -25,12 +25,12 @@ suite compiles.
 | `long sum(int n, ...)` with `va_arg` | `fn sum_all(xs: ..int) -> int`: a checked slice, `xs.len()` elements |
 | `swap(&grid[0], &y);` | `swap(&grid[0], &y)` |
 | `long sum(const long *xs, size_t n)` | `fn sum(xs: []int) -> int` |
-| `long grid[4] = {0};` | `mut grid: [4]int = [4]int{}` |
+| `long grid[4] = {0};` | `let mut grid: [4]int = [4]int{}` |
 | `sum(grid + 1, 2)` | `sum(grid[1..3])` |
 | `for (size_t i = 0; i < n; i++)` | `for i in 0..xs.len() {` |
 | returning `-1` or an index | `fn find(xs: []int, want: int) -> Option[size]` |
 | `struct point { int32_t x, y; };` | `struct Point {` |
-| `struct point p = { .x = 1, .y = 2 };` | `mut p = Point{ x: 1, y: 2 }` |
+| `struct point p = { .x = 1, .y = 2 };` | `let mut p = Point{ x: 1, y: 2 }` |
 | `struct point q = p;` | `let q = p.copy()` |
 | `enum op { HALT, ADD, JUMP };` | `enum Op {` |
 | `(uint8_t)JUMP` | `u8(Op.Jump)` |

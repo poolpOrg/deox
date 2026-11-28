@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>crypto/aead · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package aead</h1>
+<p><code>import &quot;crypto/aead&quot;</code></p>
+<p>The common shape of authenticated encryption with associated data:
+the errors every AEAD in the library reports, and a value that holds
+one algorithm, so that a program can pick one at run time.</p>
+<pre><code>let a = if fast_aes { aesgcm.algorithm() } else { chacha20poly1305.algorithm() }
+let sealed = a.seal(key, nonce, plaintext, header)?
+let plaintext = a.open(key, nonce, sealed, header)?</code></pre>
+<p>An AEAD encrypts a plaintext and authenticates it together with
+associated data that travels in the clear, a header for instance.
+<code>seal</code> returns the ciphertext followed by a tag, <code>overhead</code> bytes
+longer than the plaintext; <code>open</code> returns the plaintext only when
+the key, the nonce, the ciphertext, the tag and the associated data
+are all the ones <code>seal</code> had, and otherwise the error
+<code>Authentication</code> and nothing else.</p>
+<p>The algorithms themselves are in their own packages, each with the
+same <code>seal</code> and <code>open</code> as functions and with a constructor for this
+value: <code>chacha20poly1305.algorithm()</code>, <code>chacha20poly1305.algorithm_x()</code> for
+XChaCha20-Poly1305, <code>aesgcm.algorithm()</code> and <code>aesgcm.algorithm128()</code>. Which to
+use, and what each asks of its nonces, is said there. In short: a
+nonce must never be used twice under one key, and XChaCha20-Poly1305
+is the one whose nonces are long enough to be drawn at random.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#new"><code>pub fn new(name: string, key_size: size, nonce_size: size, overhead: size, seal: own fn(string, string, string, string) -&gt; Result[string, Error], open: own fn(string, string, string, string) -&gt; Result[string, Error]) -&gt; Aead</code></a></li>
+<li><a href="#Error"><code>pub enum Error { ... }</code></a>
+<ul>
+<li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
+</ul>
+</li>
+<li><a href="#Aead"><code>pub struct Aead { ... }</code></a>
+<ul>
+<li><a href="#Aead.seal"><code>pub fn (a: Aead) seal(key: string, nonce: string, plaintext: string, aad: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#Aead.open"><code>pub fn (a: Aead) open(key: string, nonce: string, sealed: string, aad: string) -&gt; Result[string, Error]</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Functions</h2>
+<h3 id="new"><a href="#new">fn new</a></h3>
+<pre>pub fn new(name: string, key_size: size, nonce_size: size, overhead: size, seal: own fn(string, string, string, string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>], open: own fn(string, string, string, string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]) -&gt; <a href="#Aead">Aead</a></pre>
+<p>An Aead from its parts, for the package that implements one: <code>seal</code>
+and <code>open</code> take the key, the nonce, the text and the associated
+data, in that order.</p>
+<h2>Types</h2>
+<h3 id="Error"><a href="#Error">enum Error</a></h3>
+<pre>pub enum Error {
+    /// The key does not have the length the algorithm takes; `got` is
+    /// its length.
+    KeyLength(got: size)
+    /// The nonce does not have the length the algorithm takes; `got`
+    /// is its length.
+    NonceLength(got: size)
+    /// What was given to `open` is shorter than a tag, so it is not
+    /// something `seal` returned; `got` is its length.
+    TooShort(got: size)
+    /// The message is longer than the algorithm can encrypt under one
+    /// key and nonce.
+    TooLong
+    /// The message is not authentic: the key, the nonce, the
+    /// ciphertext, the tag or the associated data is not what it was
+    /// when the message was sealed. No plaintext is returned.
+    Authentication
+}</pre>
+<p>Why a message could not be sealed or opened.</p>
+<h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
+<p>The error as one line.</p>
+</div>
+<h3 id="Aead"><a href="#Aead">struct Aead</a></h3>
+<pre>pub struct Aead {
+    /// The name of the algorithm, such as &#34;ChaCha20-Poly1305&#34;.
+    pub name: string
+    /// The size of a key in bytes.
+    pub key_size: size
+    /// The size of a nonce in bytes.
+    pub nonce_size: size
+    /// How many bytes longer than the plaintext a sealed message is:
+    /// the size of the tag.
+    pub overhead: size
+    // private fields omitted
+}</pre>
+<p>One AEAD algorithm: its sizes and its two operations.</p>
+<h4 id="Aead.seal"><a href="#Aead.seal">fn (Aead) seal</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Aead">Aead</a>) seal(key: string, nonce: string, plaintext: string, aad: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>The ciphertext of plaintext followed by the tag, which authenticates
+both the plaintext and aad. The nonce must never be used for
+another message under the same key.</p>
+</div>
+<h4 id="Aead.open"><a href="#Aead.open">fn (Aead) open</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Aead">Aead</a>) open(key: string, nonce: string, sealed: string, aad: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>The plaintext of what <code>seal</code> returned, given the same key, nonce
+and aad; <code>Authentication</code> when anything is not as it was.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

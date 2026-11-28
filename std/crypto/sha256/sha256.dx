@@ -2,7 +2,7 @@
 // Hasher that is also an io.Writer, so a Reader can be copied into it.
 //
 //   sha256.hex_sum("abc")
-//   mut h = sha256.new()
+//   let mut h = sha256.new()
 //   h.update(chunk)
 //   let digest = h.sum()
 //
@@ -87,7 +87,7 @@ pub let hash224: Hasher = new224()
 
 /// The SHA-256 digest of s, as 32 raw bytes.
 pub fn sum(s: string) -> string {
-    mut h = new()
+    let mut h = new()
     h.update(s)
     return h.sum()
 }
@@ -99,7 +99,7 @@ pub fn hex_sum(s: string) -> string {
 
 /// The SHA-224 digest of s, as 28 raw bytes.
 pub fn sum224(s: string) -> string {
-    mut h = new224()
+    let mut h = new224()
     h.update(s)
     return h.sum()
 }
@@ -116,30 +116,30 @@ pub fn hex_sum224(s: string) -> string {
 // and the roles turn by one, so nothing is moved between rounds. The
 // schedule is extended in place, word t over word t - 16.
 fn compress(st: mut [8]u32, m: [16]u32) {
-    mut x0 = st[0]
-    mut x1 = st[1]
-    mut x2 = st[2]
-    mut x3 = st[3]
-    mut x4 = st[4]
-    mut x5 = st[5]
-    mut x6 = st[6]
-    mut x7 = st[7]
-    mut w0 = m[0]
-    mut w1 = m[1]
-    mut w2 = m[2]
-    mut w3 = m[3]
-    mut w4 = m[4]
-    mut w5 = m[5]
-    mut w6 = m[6]
-    mut w7 = m[7]
-    mut w8 = m[8]
-    mut w9 = m[9]
-    mut w10 = m[10]
-    mut w11 = m[11]
-    mut w12 = m[12]
-    mut w13 = m[13]
-    mut w14 = m[14]
-    mut w15 = m[15]
+    let mut x0 = st[0]
+    let mut x1 = st[1]
+    let mut x2 = st[2]
+    let mut x3 = st[3]
+    let mut x4 = st[4]
+    let mut x5 = st[5]
+    let mut x6 = st[6]
+    let mut x7 = st[7]
+    let mut w0 = m[0]
+    let mut w1 = m[1]
+    let mut w2 = m[2]
+    let mut w3 = m[3]
+    let mut w4 = m[4]
+    let mut w5 = m[5]
+    let mut w6 = m[6]
+    let mut w7 = m[7]
+    let mut w8 = m[8]
+    let mut w9 = m[9]
+    let mut w10 = m[10]
+    let mut w11 = m[11]
+    let mut w12 = m[12]
+    let mut w13 = m[13]
+    let mut w14 = m[14]
+    let mut w15 = m[15]
     x7 = u32.wrapping_add(u32.wrapping_add(u32.wrapping_add(u32.wrapping_add(x7, ((x4 >> 6) | (x4 << 26)) ^ ((x4 >> 11) | (x4 << 21)) ^ ((x4 >> 25) | (x4 << 7))), x6 ^ (x4 & (x5 ^ x6))), 0x428a2f98), w0)
     x3 = u32.wrapping_add(x3, x7)
     x7 = u32.wrapping_add(u32.wrapping_add(x7, ((x0 >> 2) | (x0 << 30)) ^ ((x0 >> 13) | (x0 << 19)) ^ ((x0 >> 22) | (x0 << 10))), (x0 & x1) | (x2 & (x0 | x1)))
@@ -392,7 +392,7 @@ fn compress(st: mut [8]u32, m: [16]u32) {
 
 // The sixteen big-endian words of a buffered block.
 fn words(b: [64]u8) -> [16]u32 {
-    mut m = [16]u32{}
+    let mut m = [16]u32{}
     for i in 0..size(16) {
         let j = 4 * i
         m[i] = (u32(b[j]) << 24) | (u32(b[j + 1]) << 16) | (u32(b[j + 2]) << 8) | u32(b[j + 3])
@@ -404,7 +404,7 @@ fn words(b: [64]u8) -> [16]u32 {
 pub fn (h: mut Hasher) update(data: string) {
     let n = data.len()
     h.total = u64.wrapping_add(h.total, u64(n))
-    mut at: size = 0
+    let mut at: size = 0
     if h.held > 0 {
         while h.held < 64 && at < n {
             h.buf[h.held] = data[at]
@@ -468,9 +468,9 @@ pub fn (h: mut Hasher) write(data: string) -> Result[(), io.Error] {
 /// The digest of everything fed so far, as raw bytes: 32, or 28 from
 /// a SHA-224 hasher. The hasher is unchanged and can take more.
 pub fn (h: Hasher) sum() -> string {
-    mut d = [64]u8{}
+    let mut d = [64]u8{}
     h.sum_into(&d)
-    mut out = strbuf()
+    let mut out = strbuf()
     for i in 0..h.out { out.push_byte(d[i]) }
     return out.into_string()
 }
@@ -482,8 +482,8 @@ pub fn (h: Hasher) sum_into(out: mut [64]u8) {
     // The padding: a 1 bit, zeros, and the length in bits as 64 bits
     // at the end of a block, which is the next block when fewer than
     // eight bytes are left in this one.
-    mut st = h.h
-    mut block = h.buf
+    let mut st = h.h
+    let mut block = h.buf
     block[h.held] = 0x80
     for i in h.held + 1..size(64) { block[i] = 0 }
     if h.held >= 56 {

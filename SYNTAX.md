@@ -1,7 +1,7 @@
 # deoxlang — syntax
 
 Status: draft. Semantics are in SPEC.md; this document only decides how they
-are spelled. Last updated: 2026-11-27.
+are spelled. Last updated: 2026-11-28.
 
 ## 1. Principles
 
@@ -24,8 +24,28 @@ are spelled. Last updated: 2026-11-27.
 
 ## 2. Lexical
 
-- Identifiers: letters, digits, underscore; cannot start with a digit.
-- Comments: `//` to end of line, `/* */` block, `///` doc comment attached
+- Source: a file is UTF-8. A byte-order mark is an error, as is
+  invalid UTF-8 outside a string, rune or comment; inside a string
+  literal the bytes are kept as written.
+- Identifiers: a letter or `_`, then letters, digits and `_`, where a
+  letter is any Unicode letter and a digit any Unicode decimal digit.
+  Names are compared as written, with no normalisation, so `café`
+  spelled with a combining accent is another name. There are no raw
+  identifiers: a C name that is a keyword is reached through `deox
+  bind`'s renaming.
+- Line ends: a newline ends a statement when the token before it is an
+  identifier, a literal, `return`, `break`, `continue`, `nil`, `true`,
+  `false`, `)`, `]`, `}` or `?`, and is ignored otherwise. So a line
+  that continues an expression ends with an operator or a comma, and a
+  line may not begin with `.` or a binary operator: `xs\n.len()` is
+  two statements and an error. Newlines are also ignored between the
+  elements of a bracketed list, after `(`, `[` or `{` of a literal, an
+  argument list or a parameter list, before its closing bracket, and
+  before `else`. `;` separates two statements on one line.
+- A `{` after an expression in the header of an `if`, `while`, `for`,
+  `match` or `select` opens the block, never a struct literal: a struct
+  literal there is written in parentheses, `if p == (Point{ x: 0, y: 0 }) {`.
+- Comments: `//` to end of line, `/* */` block (they do not nest), `///` doc comment attached
   to the following declaration. In a doc comment, a line that is
   `Example:` and nothing else opens an example: the lines under it
   indented further, blank comment lines among them, are code run as a
@@ -34,18 +54,41 @@ are spelled. Last updated: 2026-11-27.
   and is executable is a script, and `deox FILE.dx ARG...` is `deox run
   FILE.dx ARG...`.
 - Integer literals: `42`, `0xff`, `0o755`, `0b1010`, with `_` separators.
-  Untyped until context types them (SPEC §4.2).
+  Untyped until context types them (SPEC §4.2). Grammar:
+
+  ```
+  int_lit   = decimal | "0x" hex { ["_"] hex } | "0o" oct { ["_"] oct }
+            | "0b" bin { ["_"] bin }
+  decimal   = "0" | nonzero { ["_"] digit }
+  float_lit = digits "." digits [ exponent ] | digits exponent
+  digits    = digit { ["_"] digit }
+  exponent  = ("e" | "E") ["+" | "-"] digits
+  ```
+
+  The prefixes are lower case; hex digits are either case. `_` stands
+  only between two digits. A decimal integer does not start with `0`
+  unless it is `0`: `0755` is an error that says to write `0o755`. A
+  float has digits on both sides of the point, so `1.` and `.5` are not
+  floats, and `1e5` is one. There are no hex floats and no suffixes: a
+  literal's type comes from where it stands.
 - Float literals: `1.0`, `2.5e-3`.
+- Escapes, in rune and string literals alike: `\n` newline, `\t` tab,
+  `\r` carriage return, `\\` backslash, `\0` NUL, the enclosing quote
+  (`\'` in a rune, `\"` in a string), `\xHH` one byte (in a string; in a
+  rune, below `\x80` only), and `\u{H...}` with one to six hex digits,
+  a Unicode scalar value: a surrogate or a value above `10FFFF` is an
+  error. No other escape exists.
 - Rune literals: `'a'`, `'\n'`, `'\u{1F600}'`. One below 128 is a `u8`
   where a byte is wanted: `s[i] == '*'`, `let b: u8 = 'x'`, a `'0'..='9'`
   arm over a byte.
-- String literals: `"..."` with escapes; `r"..."` raw; `f"..."` with
-  `{expr}` interpolation.
+- String literals: `"..."` with escapes, on one line; `r"..."` raw: no
+  escapes, may span lines, cannot hold a `"`; `f"..."` with `{expr}`
+  interpolation (§19).
 - Keywords (reserved): `fn let mut pub if else for while loop match
   return break continue spawn select case chan defer errdefer unsafe
   extern own ref weak discard or true false nil`. Using one
   as a name is an error that says so. `var` is reserved too, so that a
-  `var x = ...` is told it is written `mut x = ...`.
+  `var x = ...` is told it is written `let mut x = ...`.
 - Contextual keywords: `with from in link borrow default where`, and
   the words that open a declaration, `type struct enum interface
   import`. Each is a keyword in the one place the grammar expects it,
@@ -105,7 +148,7 @@ import "net/http"
 import json "encoding/json"       // alias
 
 let limit = 10                    // immutable binding, inferred int
-mut count: size = 0               // mutable binding, explicit type
+let mut count: size = 0           // mutable binding, explicit type
 
 pub fn add(a: int, b: int) -> int {
     return a + b
@@ -118,12 +161,12 @@ fn log(msg: string) {             // no arrow: returns nothing, cannot fail
 pub type Port = u16               // distinct named type, not an alias
 ```
 
-A binding that changes is declared `mut`, one that does not `let`:
+A binding is declared with `let`, and one that changes with `let mut`:
 `mut` is the word for a place that changes in `ref mut T`, `weak mut
-T` and `*mut T` as well. The two are never written together, `let mut
-x` is an error that says which to keep.
+T` and `*mut T` as well. A bare `mut x = ...` is an error that says to
+write `let mut`, and `deox fix` writes it.
 
-Package-level `let` and `mut` are allowed and initialised in import order
+Package-level `let` and `let mut` are allowed and initialised in import order
 (SPEC §8). Every task can reach them: a `let` must be shareable, so not a
 `ref mut` nor anything that holds one, and a `mut` trivially copyable. Names share one namespace and an inner declaration hides an
 outer one, except where a type is written: there a name means the
@@ -152,6 +195,7 @@ let q = [4]u8(Quad([1, 2, 3, 4]))
 int  uint  size  offset
 i8 i16 i32 i64 i128  u8 u16 u32 u64 u128  f32 f64
 bool  rune  string  bytes  strbuf
+never            // no value: the type of return, break, continue, panic(...)
 
 [4]u8            // fixed array, length is part of the type
 []u8             // slice: a borrow of contiguous elements; a[..] borrows all of a,
@@ -188,7 +232,7 @@ special lexing.
 
 A parameter is borrowed, the default, unmarked; `mut`, lent to be
 changed, exclusively; or `own`, moved in. `mut` is the keyword of
-`mut x = ...`, `ref mut T` and `*mut T` as well, and means the same in
+`let mut x = ...`, `ref mut T` and `*mut T` as well, and means the same in
 each: this may change. After the colon of a parameter, or after `match`
 and the `=` of `if let` and `while let`, it is the mode; a type never
 starts with it. A mutable borrow is also visible at the call site. (The
@@ -407,6 +451,23 @@ adopt(cat)                             // cat moves into the interface value
 let n: Named = Cat{ name: "tom" }      // so does a value stored as one: a let, a field, an element, Some(c), a return
 ```
 
+An interface may ask a type for a function declared on it, `fn
+Self.name(...)`, with `Self` the type in its signature. A type
+satisfies it with `fn T.name(...)`, and generic code calls it on the
+type parameter. Nothing is dispatched: each instance calls its type's
+own. Such an interface bounds type parameters and is not the type of a
+value, which could not carry it:
+
+```
+interface Parse {
+    fn Self.parse(s: string) -> Option[Self]
+}
+
+fn Port.parse(s: string) -> Option[Port] { ... }
+
+fn read[T: Parse](s: string) -> Option[T] { return T.parse(s) }
+```
+
 Marker bounds use the inferred property names: `T: copyable`,
 `T: shareable`, `T: trivial`, `T: equatable`, `T: hashable`, `T: ordered`,
 `T: numeric`, and `T: formattable`, what an f-string can interpolate: the
@@ -430,7 +491,7 @@ struct's own package, the `pub` ones elsewhere.
 
 ```
 fn describe[T: fields[formattable]](v: T) -> string {
-    mut parts = List[string]()
+    let mut parts = List[string]()
     for f in fields[T] { parts.push(f"{f.name}: {f.get(v)}") }
     return strings.join(parts, ", ")
 }
@@ -452,6 +513,85 @@ fn encode[T: fields[int | f64 | bool | string | Encode]](v: T, out: mut strbuf) 
             Encode           => f.get(v).encode(&out)
         }
     }
+}
+```
+
+A field may carry tags, `@tag(KEY, VALUE)`, data that only the library
+reading `KEY` understands. `f.tag("json")` is the round's field's tag,
+an `Option[string]` the build fixes; the key is a string literal:
+
+```
+struct User {
+    @tag("json", "id") @tag("sql", "user_id")
+    id: int
+    @tag("json", "-")
+    password_hash: string
+}
+
+let key = f.tag("json") or f.name      // in a fields loop
+```
+
+A literal of `T` may be filled by a loop over its fields. The body
+gives the round's field its value with `f: value`, once, as a statement
+of the body itself, and neither breaks nor continues the loop. `f.type`
+is the field's type, on which a function its bound asks for is called:
+
+```
+fn decode[T: fields[int | string | Decode]](raw: json.Value) -> Result[T, Error] {
+    return Ok(T{
+        for f in fields[T] {
+            let v = raw.get(f.tag("json") or f.name) or return Err(missing(f.name))
+            f: match type f.type {
+                int    => int(v.as_number() or return Err(wrong(f.name)))
+                string => v.as_string() or return Err(wrong(f.name))
+                Decode => f.type.decode(v)?
+            }
+        }
+    })
+}
+```
+
+An alternative of a bound, and the type of an arm, may name the element
+of a generic type, `List[E: Encode]`: any `List` whose element meets
+the bounds, named `E` in the arm:
+
+```
+fn count[T: fields[int | List[E: Show]]](v: T) -> int {
+    let mut n = 0
+    for f in fields[T] {
+        n += match type f.type {
+            int           => 1
+            List[E: Show] => int(f.get(v).len())
+        }
+    }
+    return n
+}
+```
+
+In such a literal, an arm of `match type f.type` gives a value of the
+type it narrows the field to. Every field of the struct must be one the
+literal's package can name. A failure part way drops the fields already
+made.
+
+`variants[B]` is the bound for an enum: each field of each variant's
+payload satisfies `B`. `for v in variants[T]` walks the variants, in
+declaration order. `v.name` is the variant's name, `v.index` its
+position, `v.is(x)` whether `x` is that variant. `for p in fields[v]`
+walks its payload, the fields named as declared or `_0`, `_1` by
+position. `p.get(x)` borrows that field of `x`, and panics when `x` is
+another variant. `v{ for p in fields[v] { p: value } }` makes the
+variant, as a literal a loop fills makes a struct:
+
+```
+fn describe[T: variants[formattable]](x: T) -> string {
+    for v in variants[T] {
+        if v.is(x) {
+            let mut parts = List[string]()
+            for p in fields[v] { parts.push(f"{p.name}={p.get(x)}") }
+            return f"{v.name}({strings.join(parts, ", ")})"
+        }
+    }
+    return ""
 }
 ```
 
@@ -491,6 +631,34 @@ held. So a guard moves nothing, and it does not leave the function or
 a loop (`?`, `return`, `break`, `continue`). `name @ pattern` binds the
 whole value that the pattern matched; when that value is owned, the
 pattern beside it binds nothing more.
+
+The patterns, in full:
+
+```
+pattern  = alt { "|" alt }
+alt      = [ name "@" ] simple
+simple   = "_"                              // matches anything, binds nothing
+         | name                             // binds, or names a variant or a constant (below)
+         | path "(" [ pattern { "," pattern } ] ")"   // a variant's payload, by position
+         | path "{" field { "," field } "}" // a struct, every field named
+         | "(" pattern "," pattern { "," pattern } ")" // a tuple
+         | literal                          // int, float, rune, string, raw string, bool; a leading - on numbers
+         | literal ".." literal | literal "..=" literal  // a range of integers or runes
+field    = name [ ":" pattern ]
+path     = name { "." name }
+```
+
+- A bare name is, in this order: a variant of the subject's enum
+  without payload; a package-level `let` of a number, rune, bool or
+  string of the subject's type, compared (§20); otherwise a binding.
+- A variant's payload is matched by position, `Deposit(n)`, even where
+  it is built by name, `Deposit(amount: n)`.
+- Alternatives joined by `|` bind no names: `A(x) | B(x)` is refused.
+- A range pattern takes integers and runes, with literal bounds. One
+  that matches nothing, `5..3`, is an error.
+- A `let` pattern must be irrefutable: a binding, `_`, a tuple or
+  struct of irrefutable patterns, or the variant of an enum that has
+  only one.
 
 Blocks are expressions where it matters: `match` arms, `if` used as a
 value. `return` is explicit everywhere else. `return`, `break`, and
@@ -753,7 +921,7 @@ fn count_words(path: string) -> Result[size, CountError] {
     defer f.close()
     let text = f.read_all()?
     if text.len() == 0 { return Err(Empty(path.copy())) }
-    mut n: size = 0
+    let mut n: size = 0
     for _ in strings.fields(text) { n += 1 }
     return Ok(n)
 }
@@ -772,7 +940,7 @@ fn main() -> Result[(), Error] {
         }
     }
 
-    mut total: size = 0
+    let mut total: size = 0
     for _ in 0..paths.len() {
         let (path, r) = <-results or break
         match r {
@@ -793,7 +961,8 @@ left.
 
 ```
 postfix   x.f   t.0   x[i]   f(x)   x?
-unary     -x   !x   ~x   &x   *p        (& only at a call site; * only in unsafe)
+unary     -x   !x   ~x   &x   *p   <-ch   ref x   ref mut x   weak h
+                                        (& only at a call site; * only in unsafe)
 mul       *   /   %   <<   >>   &
 add       +   -   |   ^
 compare   ==   !=   <   <=   >   >=
@@ -804,7 +973,10 @@ fallback  or
 ```
 
 - `!` is logical not, `~` is bitwise not, `^` is binary xor. There is no
-  `&^`.
+  `&^` and no unary `+`. Postfix binds tighter than unary, so `-x?` is
+  `-(x?)` and `<-ch or break` receives, then falls back. Comparisons
+  associate left like the rest, so `a < b == c` compares a `bool`; a
+  range is not an operand of another range.
 - `x[i]` indexes an array, a slice, a list and a string by position,
   and a `Map` by key: `m[k]` is the value of a key that is there, to
   read or to change in place (`m[k] += 1`, `m[k].items.push(x)`), and a
@@ -917,6 +1089,7 @@ A file-level attribute is the first non-comment line of the file.
 @align(4096) mut pml4: [512]u64 = [512]u64{}  // at a multiple of 4096 bytes
 @section(".text.boot") fn early() { }        // in that section of the object
 @export("kernel_main") fn kmain() { }        // a C symbol of that name, which C calls
+struct User { @tag("json", "id") id: int }    // data on a field, for reflective code (§7)
 
 @build(os == "openbsd" || arch == "arm64")   // file-level build condition, above the first declaration
 ```
@@ -939,6 +1112,11 @@ is relative to the directory of the file that declares it, written
 with slashes, and stays below it: no `..`, no absolute path. The file
 is part of what the build depends on, so a change to it alone rebuilds.
 A `mut`, another type, or a value written as well is an error.
+
+`@tag(KEY, VALUE)` goes before a struct's field, on its line or on one
+of its own, and nowhere else: two string literals, the key not empty, a
+key once per field. The compiler does not read tags; a fields loop does,
+with `f.tag(KEY)` (§7). A tag no code reads is not an error.
 
 `@packed` and `@align(n)` lay out a `@c` struct (docs/freestanding.md):
 `@packed` puts every field at the next byte and the struct at any
@@ -1005,6 +1183,17 @@ left, and the type is `x`, `X`, `o`, or `b` for integers in another base,
 length for strings. `{255:08x}` is `000000ff`, `{3.14159:.2f}` is `3.14`,
 `{"ab":-4}` is `ab  `. An interpolated value must be a number, a string,
 or satisfy `Formattable`; the compiler reports the type that does not.
+
+Without a spec: an integer is decimal; a `bool` is `true` or `false`; a
+`rune` is its character in UTF-8; a string is its bytes; a type with
+`format()` is what it returns. A float is the shortest decimal that
+reads back as the same value, as Go's `strconv` and Rust's `Display`
+print it, in plain notation when its exponent is between -4 and 20 and
+with `e` otherwise; `NaN`, `+Inf` and `-Inf` are spelled so. With
+`.prec`, rounding is to nearest, ties to even. (Implementation status:
+not yet. A float prints as C's `%g`, six significant digits, so
+`{1.0 / 3.0}` is `0.333333` and does not read back; NaN and the
+infinities are spelled as the C library spells them.)
 
 ## 20. Enum variants
 
@@ -1077,7 +1266,7 @@ does not run: that is how a method gives back what the value wrapped
 
 ```
 pub fn (w: own Writer) into_inner() -> File {
-    mut last = w
+    let mut last = w
     last.flush()
     let Writer{ file, buf: _ } = last     // file moves out; drop() does not run
     return file
@@ -1143,7 +1332,7 @@ if let Text(s) = own msg {
     send(s)                               // s is owned
 }
 
-mut next = Some(first)
+let mut next = Some(first)
 while let Some(job) = own next {
     next = job.run()                      // run takes the job, returns what follows
 }

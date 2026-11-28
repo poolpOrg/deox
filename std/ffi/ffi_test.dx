@@ -22,8 +22,8 @@ extern "c" fn memcpy(dst: *c_void, src: *c_void, n: size) -> *c_void
 }
 
 @test fn pointer_casts() {
-    mut src = [4]c_int{ 1, 2, 3, 4 }
-    mut dst = [4]c_int{}
+    let mut src = [4]c_int{ 1, 2, 3, 4 }
+    let mut dst = [4]c_int{}
     unsafe {
         discard memcpy(as_void[c_int](&dst[0]), as_void[c_int](&src[0]), 16)
         let p = as_ptr[c_int](as_void[c_int](&dst[0]))
@@ -34,7 +34,7 @@ extern "c" fn memcpy(dst: *c_void, src: *c_void, n: size) -> *c_void
 
 @test fn buffers_cross_without_a_nul() {
     let s = "ab\x00cd"
-    mut dst = [8]c_uchar{}
+    let mut dst = [8]c_uchar{}
     unsafe {
         discard memcpy(as_void[c_uchar](&dst[0]), string_data(s), s.len())
         assert(string_from(as_void[c_uchar](&dst[0]), 5) == s, "five bytes back, the NUL among them")
@@ -45,7 +45,7 @@ extern "c" fn memcpy(dst: *c_void, src: *c_void, n: size) -> *c_void
 }
 
 @test fn addresses_and_back() {
-    mut xs = [4]u32{}
+    let mut xs = [4]u32{}
     xs[2] = 7
     unsafe {
         let a = address[u32](&xs[0])

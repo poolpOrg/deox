@@ -17,9 +17,9 @@ fn generic[T: numeric](p: *mut T) -> T {
 }
 
 fn main() {
-    mut n: int = 0
-    mut f: f64 = 1.0
-    mut w: u128 = 1
+    let mut n: int = 0
+    let mut f: f64 = 1.0
+    let mut w: u128 = 1
     let o = atomic.Order.SeqCst
     unsafe {
         let a = atomic.load(&n, atomic.Order.Release)     // ERROR "a load cannot be Release"

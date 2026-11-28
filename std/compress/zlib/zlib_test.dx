@@ -6,8 +6,8 @@ fn unhex(s: string) -> string {
 }
 
 fn noise(seed: u64, n: size) -> string {
-    mut state = seed
-    mut sb = strbuf()
+    let mut state = seed
+    let mut sb = strbuf()
     for _ in 0..n {
         state = u64.wrapping_add(u64.wrapping_mul(state, 6364136223846793005), 1442695040888963407)
         sb.push_byte(u8.truncate(state >> 56))
@@ -39,9 +39,9 @@ fn refused(data: string) -> string {
 }
 
 @test fn round_trips() -> Result[(), Error] {
-    mut every = strbuf()
+    let mut every = strbuf()
     for b in 0..256 { every.push_byte(u8(b)) }
-    mut inputs = List[string]()
+    let mut inputs = List[string]()
     inputs.push("")
     inputs.push("x")
     inputs.push(strings.repeat("zlib ", 40000))
@@ -70,9 +70,9 @@ fn refused(data: string) -> string {
     for cut in 0..n {
         if let Ok(_) = decompress(good[..cut]) { assert(false, f"a prefix of {cut} bytes was accepted") }
     }
-    mut at: size = 2
+    let mut at: size = 2
     while at < n {
-        mut sb = strbuf()
+        let mut sb = strbuf()
         sb.push(good[..at])
         sb.push_byte(good[at] ^ 0x04)
         sb.push(good[at + 1..])

@@ -14,12 +14,12 @@ fn send(r: Regs, b: u8) {
 }
 
 fn main() {
-    mut status: u32 = 0x20
-    mut tx: u8 = 0
-    mut x: f64 = 0.5
-    mut small: i8 = 0
-    mut count: u64 = 0
-    mut owner: int = 0
+    let mut status: u32 = 0x20
+    let mut tx: u8 = 0
+    let mut x: f64 = 0.5
+    let mut small: i8 = 0
+    let mut count: u64 = 0
+    let mut owner: int = 0
     unsafe {
         send(Regs{ status: &status, tx: &tx }, 65)
         volatile.write(&x, volatile.read(&x) * 2.0)

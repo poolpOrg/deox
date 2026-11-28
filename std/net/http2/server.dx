@@ -78,8 +78,8 @@ fn wind_down(w: own http.Watch, gone: own chan ()) {
 /// connection that agreed on "h2"; serve does for one that opens with
 /// the preface.
 pub fn (cfg: Server) serve_conn[S: http.Stream, H: http.Handler + shareable + copyable](stream: own S, h: H, w: own http.Watch, first: string) {
-    mut s = stream
-    mut c = new_core(true, cfg)
+    let mut s = stream
+    let mut c = new_core(true, cfg)
     let results = chan (u32, http.Response)(16)
     let gone = chan ()(1)
     let wake = w.reading()
@@ -89,9 +89,9 @@ pub fn (cfg: Server) serve_conn[S: http.Stream, H: http.Handler + shareable + co
     // How many handlers run; whether the Watch is over, by a deadline
     // or the server's stop, after which it keeps no deadline; and
     // whether the task that keeps time from then on has been started.
-    mut running: size = 0
-    mut winding_down = false
-    mut ticking = false
+    let mut running: size = 0
+    let mut winding_down = false
+    let mut ticking = false
     loop {
         c.now = time.now()
         // Whether the Watch is over is a look, not a wait.
@@ -207,12 +207,12 @@ fn (r: own Replay[S]) close() {
 // One cleartext connection: HTTP/2 when it opens with the preface,
 // HTTP/1.1 otherwise.
 fn cleartext[H: http.Handler + shareable + copyable](conn: own net.Conn, h: own H, cfg: own Server, w: own http.Watch) {
-    mut c = conn
+    let mut c = conn
     c.set_stop(w.stop())
     // Enough of the first bytes to tell, within the time a request's
     // head has.
-    mut first = ""
-    mut is_h2 = true
+    let mut first = ""
+    let mut is_h2 = true
     if !w.arm(cfg.http.header_timeout) { return }
     while first.len() < preface.len() {
         let piece = c.read(preface.len() - first.len()) or ""
@@ -241,7 +241,7 @@ fn cleartext[H: http.Handler + shareable + copyable](conn: own net.Conn, h: own 
 /// failure of accept is logged and waited out, as http's serve does.
 pub fn (cfg: Server) serve[H: http.Handler + shareable + copyable](l: own net.Listener, h: own H) -> Result[(), http.Error] {
     let keeper = cfg.http.keeper()
-    mut pause = time.Duration(0)
+    let mut pause = time.Duration(0)
     loop {
         let conn = match l.accept() {
             Ok(c)  => c
@@ -265,7 +265,7 @@ pub fn (cfg: Server) serve[H: http.Handler + shareable + copyable](l: own net.Li
 /// that the server is going away, and its requests in progress have
 /// the time of a write to end. Returns Ok then.
 pub fn (cfg: Server) serve_ctx[H: http.Handler + shareable + copyable](l: own net.Listener, h: own H, ctx: own context.Context) -> Result[(), http.Error] {
-    mut stopping = l
+    let mut stopping = l
     stopping.set_stop(ctx.done())
     return match cfg.serve(stopping, h) {
         Ok(_)  => Ok

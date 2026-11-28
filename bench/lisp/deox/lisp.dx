@@ -34,8 +34,8 @@ fn show(v: ref Value) -> string {
         Bool(b)         => if b { "#t" } else { "#f" }
         Nil             => "()"
         Pair(_, _)      => {
-            mut parts = List[string]()
-            mut at = v.copy()
+            let mut parts = List[string]()
+            let mut at = v.copy()
             loop {
                 let next = match at {
                     Pair(x, rest) => { parts.push(show(x.copy())); rest.copy() }
@@ -55,8 +55,8 @@ fn show(v: ref Value) -> string {
 
 fn tokenize(src: string) -> List[string] {
     let spaced = strings.replace(strings.replace(src, "(", " ( "), ")", " ) ")
-    mut out = List[string]()
-    mut it = strings.fields(spaced)
+    let mut out = List[string]()
+    let mut it = strings.fields(spaced)
     while let Some(t) = it.next() { out.push(t) }
     return out
 }
@@ -93,7 +93,7 @@ fn parse_list(tokens: List[string], pos: mut size) -> ref Value {
 // ---- environments
 
 fn lookup(env: ref mut Env, name: string) -> Option[ref Value] {
-    mut b = env.vars.copy()
+    let mut b = env.vars.copy()
     loop {
         let next = match b {
             Some(x) => {
@@ -125,8 +125,8 @@ fn fail(msg: own string) -> ref Value {
 }
 
 fn nth(v: ref Value, n: int) -> Option[ref Value] {
-    mut at = v.copy()
-    mut i = 0
+    let mut at = v.copy()
+    let mut i = 0
     loop {
         let next = match at {
             Pair(x, rest) => {
@@ -142,8 +142,8 @@ fn nth(v: ref Value, n: int) -> Option[ref Value] {
 }
 
 fn length(v: ref Value) -> int {
-    mut n = 0
-    mut at = v.copy()
+    let mut n = 0
+    let mut at = v.copy()
     loop {
         let next = match at {
             Pair(_, rest) => rest.copy()
@@ -157,9 +157,9 @@ fn length(v: ref Value) -> int {
 
 fn apply_builtin(name: string, args: ref Value) -> ref Value {
     if name == "+" || name == "*" || name == "-" {
-        mut acc = if name == "*" { 1 } else { 0 }
-        mut first = true
-        mut at = args.copy()
+        let mut acc = if name == "*" { 1 } else { 0 }
+        let mut first = true
+        let mut at = args.copy()
         loop {
             let (n, next) = match at {
                 Pair(x, rest) => match x {
@@ -281,8 +281,8 @@ fn eval(expr: ref Value, env: ref mut Env) -> ref Value {
                     return ref Value.Lambda(params: params, body: body, env: env.copy())
                 }
                 if form == "begin" {
-                    mut last = ref Value.Nil
-                    mut at = rest.copy()
+                    let mut last = ref Value.Nil
+                    let mut at = rest.copy()
                     loop {
                         let next = match at {
                             Pair(x, more) => {
@@ -309,8 +309,8 @@ fn eval(expr: ref Value, env: ref mut Env) -> ref Value {
                         return fail(f"expected {length(params.copy())} arguments, got {length(args.copy())}")
                     }
                     let frame = child_env(closed.copy())
-                    mut p = params.copy()
-                    mut v = args.copy()
+                    let mut p = params.copy()
+                    let mut v = args.copy()
                     loop {
                         let (np, nv) = match p {
                             Pair(name, more) => match v {
@@ -346,8 +346,8 @@ fn global_env() -> ref mut Env {
 fn run(src: string) -> string {
     let env = global_env()
     let tokens = tokenize(src)
-    mut pos: size = 0
-    mut last = ""
+    let mut pos: size = 0
+    let mut last = ""
     while pos < tokens.len() {
         let expr = parse(tokens, &pos)
         if let Fail(_) = expr { return show(expr) }

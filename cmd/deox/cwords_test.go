@@ -72,7 +72,7 @@ func cWordsProgram() (src, want string) {
 	for i, n := range names {
 		w("        %s: %d,", n, i+1)
 	}
-	w("    }\n    mut sum = 0")
+	w("    }\n    let mut sum = 0")
 	for _, n := range names {
 		w("    sum += f.%s", n)
 	}
@@ -84,7 +84,7 @@ func cWordsProgram() (src, want string) {
 	for i, n := range names {
 		w("        %s => %d", n, i+1)
 	}
-	w("    }\n}\n\nfn variants() -> int {\n    mut sum = 0")
+	w("    }\n}\n\nfn variants() -> int {\n    let mut sum = 0")
 	for _, n := range names {
 		w("    sum += variant(Variants.%s)", n)
 	}
@@ -96,7 +96,7 @@ func cWordsProgram() (src, want string) {
 	for _, n := range names {
 		w("        P_%s(x) => x", n)
 	}
-	w("    }\n}\n\nfn payloads() -> int {\n    mut sum = 0")
+	w("    }\n}\n\nfn payloads() -> int {\n    let mut sum = 0")
 	for i, n := range names {
 		w("    sum += payload(Payloads.P_%s(%s: %d))", n, n, i+1)
 	}
@@ -104,21 +104,21 @@ func cWordsProgram() (src, want string) {
 	for _, n := range names {
 		w("fn param_%s(%s: int) -> int { return %s }", n, n, n)
 	}
-	w("\nfn params() -> int {\n    mut sum = 0")
+	w("\nfn params() -> int {\n    let mut sum = 0")
 	for i, n := range names {
 		w("    sum += param_%s(%d)", n, i+1)
 	}
-	w("    return sum\n}\n\nfn locals() -> int {\n    mut sum = 0")
+	w("    return sum\n}\n\nfn locals() -> int {\n    let mut sum = 0")
 	for i, n := range names {
 		w("    {\n        let %s = %d\n        sum += %s\n    }", n, i+1, n)
 	}
-	w("    return sum\n}\n\nfn owned_locals() -> int {\n    mut sum: size = 0")
+	w("    return sum\n}\n\nfn owned_locals() -> int {\n    let mut sum: size = 0")
 	for i, n := range names {
 		w("    {\n        let %s = f\"{sum}\"\n        sum += %s.len() - %s.len() + %d\n    }", n, n, n, i+1)
 	}
 	// The bounds are a parameter: gcc warns of the unrolling it is
 	// asked for on a loop of a constant few turns that never turns twice.
-	w("    return int(sum)\n}\n\nfn labels(n: int) -> int {\n    mut sum = 0")
+	w("    return int(sum)\n}\n\nfn labels(n: int) -> int {\n    let mut sum = 0")
 	for i, n := range names {
 		w("    %s:\n    for i in 0..n {\n        for _ in 0..n {\n            if i == 1 { break %s }\n            continue %s\n        }\n    }\n    sum += %d", n, n, n, i+1)
 	}
@@ -126,7 +126,7 @@ func cWordsProgram() (src, want string) {
 	for i, n := range funcs {
 		w("fn %s() -> int { return %d }", n, i+1)
 	}
-	w("\nfn functions() -> int {\n    mut sum = 0")
+	w("\nfn functions() -> int {\n    let mut sum = 0")
 	for _, n := range funcs {
 		w("    sum += %s()", n)
 	}
@@ -134,7 +134,7 @@ func cWordsProgram() (src, want string) {
 	for i, n := range names {
 		w("fn (m: Methods) %s() -> int { return m.k + %d }", n, i+1)
 	}
-	w("\nfn methods() -> int {\n    let m = Methods{ k: 0 }\n    mut sum = 0")
+	w("\nfn methods() -> int {\n    let m = Methods{ k: 0 }\n    let mut sum = 0")
 	for _, n := range names {
 		w("    sum += m.%s()", n)
 	}
@@ -146,7 +146,7 @@ func cWordsProgram() (src, want string) {
 	for i, n := range names {
 		w("fn (b: Boxed) %s() -> int { return b.k + %d }", n, i+1)
 	}
-	w("\nfn slots(s: Slots) -> int {\n    mut sum = 0")
+	w("\nfn slots(s: Slots) -> int {\n    let mut sum = 0")
 	for _, n := range names {
 		w("    sum += s.%s()", n)
 	}

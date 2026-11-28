@@ -4,8 +4,8 @@ import "regex"
 import "strings"
 
 fn main() {
-    mut it = strings.runes("aé😀!")
-    mut line = ""
+    let mut it = strings.runes("aé😀!")
+    let mut line = ""
     while let Some(r) = it.next() { line = line + f"{u32(r)} " }
     print(f"{line}| {strings.rune_count("aé😀")} {strings.reverse("abé")} {strings.rune_upper('é')} {strings.is_alpha('Q')} {strings.is_space('\t')}")
     print(f"{strings.trim("xxhixx", "x")} {strings.trim_prefix("pre-body", "pre-")} {strings.lines("a\r\nb\n").len()} {strings.count("banana", "an")} {strings.pad_left("7", 3, "0")} {strings.split_n("a,b,c", ",", 2).len()}")

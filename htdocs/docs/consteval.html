@@ -1,0 +1,397 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Compile-time evaluation: a design sketch · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../docs/README.html" aria-current="page">Docs</a>
+    <a href="../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>consteval.md</b></nav>
+<main>
+<h1 id="compile-time-evaluation-a-design-sketch"><a href="#compile-time-evaluation-a-design-sketch">Compile-time evaluation: a design sketch</a></h1>
+<p>Status: a sketch, not a decision. Nothing of it is implemented. Part
+of what it builds on is in: a package-level value whose initialiser is
+a constant expression is already emitted as static data (below, "What
+exists today"). It is written to find out whether the generated tables
+of the standard library can be computed by the compiler from ordinary
+deoxlang functions, with one answer on every target, and what that
+would cost the checker.</p>
+<p>This is step 5 of docs/reflection.md, "constant evaluation of pure
+calls, as an optimization first, then where constants are required",
+and the rule 3 it rests on. It keeps everything that section says and
+makes three things precise: what pure means, what a declaration does
+to ask for a constant, and what the evaluator does with floats.</p>
+<h2 id="why"><a href="#why">Why</a></h2>
+<p>A table that a program only reads is built in one of three ways today,
+and none of them is right:</p>
+<ul>
+<li><strong>At start-up.</strong> <code>std/hash</code> declares <code>let crc32_of: [256]u32 =
+crc32_table()</code> and <code>let crc32_wide: [2048]u32 = crc32_by8()</code>;
+<code>std/compress/bzip2</code> has its own <code>crc_of</code>, and <code>std/compress/flate</code>
+its <code>len_sym</code> and <code>dist_sym</code>. Each is computed by the package
+initialiser in every process that links the package, and lives in
+writable memory. In a freestanding build (docs/freestanding.md) that
+is RAM, which firmware has least of, filled at every boot by code
+that also has to be in the image.</li>
+<li><strong>By a script in another language.</strong> <code>scripts/curve25519_tables.py</code>
+writes <code>std/crypto/curve25519/tables.dx</code>, 838 lines of hex, from
+Python's integers. The numbers are right, but they are checked by
+nobody who reads deoxlang, and the script rots apart from the
+package: it still writes <code>std/curve25519/tables.dx</code>, a path the
+package left when it moved under <code>std/crypto</code>.</li>
+<li><strong>By a Go program.</strong> <code>internal/unicodegen</code> writes
+<code>std/unicode/tables.dx</code>, 5803 lines, from Go's <code>unicode</code> package and
+the Unicode Character Database files pinned in
+<code>internal/unicodegen/ucd</code>. The Unicode version is that of the Go
+toolchain that happens to run it.</li>
+</ul>
+<p>This serves the people who write tables: the authors of hashes,
+ciphers, compressors and codecs, of parsers with lookup tables, and of
+firmware, where a table in ROM is free and a table in RAM is not.</p>
+<p>Zig's <code>comptime</code> and D's CTFE run nearly anything. C++'s <code>constexpr</code>
+and Rust's <code>const fn</code> ask that each function be marked, so a library
+decides in advance what may run at build time, and marking one later
+changes its API. All four evaluate floats on the build machine, which
+is where cross-compilation and SPEC §4.3 part ways.</p>
+<p>deoxlang is placed to do better for three reasons. Integers are 64
+bits on every target, <code>size</code> included, also on wasm32
+(docs/freestanding.md), so the host and the target agree on every
+integer result without the evaluator modelling a target. Safe code
+cannot observe the target's byte order or pointer width, since those
+are reached only through <code>unsafe</code> and <code>ffi</code>, which a pure function does
+not use. And the checker already knows each ingredient of purity:
+where <code>unsafe</code> is, which calls are foreign, what spawns, what reads a
+package-level <code>mut</code>. Nothing has to be marked.</p>
+<h2 id="what-exists-today"><a href="#what-exists-today">What exists today</a></h2>
+<p>There is no <code>const</code> keyword. A package-level <code>let</code> is immutable, must
+be shareable (SYNTAX.md §3), and is initialised in import order. A
+literal takes its type from context (SPEC §4.2), and the checker
+replaces <code>T.max</code>, <code>T.min</code> and <code>T.epsilon</code> with the literal each stands
+for (<code>SelConst</code>, <code>internal/checker/expr.go</code>).</p>
+<p><code>internal/cgen/static.go</code> evaluates the initialiser of a package-level
+value when it is a constant expression: literals, integer arithmetic
+that provably does not trap, conversions, variants, tuple, array and
+struct literals, and other package-level constants. An aggregate is an
+initialised C object, <code>const</code> for a <code>let</code>; a scalar is a <code>static
+const</code> copy in each unit that names it, an immediate in the LLVM
+backend (<code>llGen.scalarConst</code>), whose globals live in its C unit.
+<code>TestStaticData</code> and <code>TestScalarConstants</code> hold it. A call other than
+a conversion or a variant is not a constant and goes to the
+initialiser: that is the line this sketch moves. An array length is
+an integer literal or a constant type parameter
+(<code>internal/checker/checker.go</code>), never a package-level value.</p>
+<h2 id="the-idea"><a href="#the-idea">The idea</a></h2>
+<p>A call of a <strong>pure</strong> function is evaluated by the compiler when all of
+its arguments are constants, and replaced by its value. Where the value
+is only an optimization, a call that cannot be evaluated is left for
+run time and nothing changes. Where the program asks for a constant, it
+is an error that says why and what to write instead.</p>
+<p>The program asks with a declaration:</p>
+<pre class="code" data-lang="dx">// The CRC-32 table for the reflected polynomial 0xEDB88320: entry n is
+// the CRC of the single byte n.
+fn crc32_table() -&gt; [256]u32 {
+    mut table = [256]u32{}
+    for n in 0..size(256) {
+        mut c = u32(n)
+        for _ in 0..8 { c = if c &amp; 1 == 1 { 0xEDB8_8320 ^ (c &gt;&gt; 1) } else { c &gt;&gt; 1 } }
+        table[n] = c
+    }
+    return table
+}
+
+const crc32_of: [256]u32 = crc32_table()</pre>
+<p><code>crc32_table</code> is <code>std/hash</code>'s function, unchanged; the <code>const</code> is new.</p>
+<ul>
+<li><code>const</code> opens a package-level declaration, as <code>let</code> does, with or
+without <code>pub</code>. It is a contextual keyword, like <code>type</code> (SYNTAX.md
+§2), and stays a name everywhere else.</li>
+<li>A <code>const</code> is a <code>let</code> whose value the compiler must find. It has the
+same type rules (shareable, an optional type), may be used wherever a
+<code>let</code> may, including as a pattern constant (SYNTAX.md §20), and is
+emitted as static data: read-only memory, ROM in a freestanding
+build.</li>
+<li>A package-level <code>let</code> with a pure initialiser is evaluated the same
+way, as an optimization. If the evaluation fails for any reason, the
+<code>let</code> is initialised at start-up as it is today, and traps there if
+it traps. So no existing program changes meaning.</li>
+</ul>
+<p>Why a keyword and not only the inference: a table that silently goes
+back to the initialiser after a change to a function it calls is the
+failure that matters, and only a declaration can make it an error. The
+keyword is the one C, C++, Go, Rust, Zig and Swift readers expect.</p>
+<h2 id="what-pure-means"><a href="#what-pure-means">What pure means</a></h2>
+<p>Purity is inferred over the call graph, never declared. A function is
+pure when nothing it can reach, through calls, methods, closures it is
+given and destructors that run:</p>
+<ul>
+<li>performs I/O, or calls a builtin that only the hosted runtime
+defines (<code>print</code>, <code>os</code>, <code>net</code>, <code>time</code>'s clock);</li>
+<li>calls a foreign function, or contains an <code>unsafe</code> block;</li>
+<li>starts a task, or makes, sends on or receives from a channel;</li>
+<li>reads or assigns a package-level <code>mut</code>, or reads a package-level
+<code>let</code> that is not itself a constant;</li>
+<li>reads process state: the hash key (<code>hash.of</code>, SPEC §8.2), randomness,
+the environment, the arguments;</li>
+<li>calls an inexact function of <code>math</code> (below).</li>
+</ul>
+<p>A builtin is pure only when the evaluator has a Go implementation of
+it. Of the 286 <code>@builtin</code> declarations in the standard library, most
+are strings, builders, lists, <code>binary</code>, <code>bytes</code> and the exact half of
+<code>math</code>, and those come first; a builtin with no implementation yet is
+refused with its own message, not as impure, so that the fix is known
+to be the compiler's.</p>
+<p>Allocation is allowed. Strings, builders, lists, maps, boxes and
+<code>ref mut</code> handles made during an evaluation live in a compile-time
+heap that the evaluator owns, and whatever is not in the result is
+discarded with it. The checks of §2.6 and §2.9 run as they would at
+run time: an index out of bounds, an overflow, a borrow through a
+<code>ref mut</code> handle that the exclusivity flag refuses. Destructors run
+where §2.8 says, since a pure destructor may still write through a
+handle that the result can see.</p>
+<p><code>assert</code> and <code>panic</code> are pure. A panic during an evaluation is a
+compile error for a <code>const</code> and leaves a <code>let</code> to run time. That makes
+a table its own test:</p>
+<pre class="code" data-lang="dx">fn make_sqrt_m1() -&gt; [5]u64 {
+    let r = fe_pow_p14(Fe{ v: [2, 0, 0, 0, 0] })   // 2^((p - 1)/4), a helper to write
+    assert(fe_eq(fe_sq(r), fe_neg(fe_one())) == 1, "sqrt(-1) squared is not -1")
+    return r.v
+}
+
+const const_sqrt_m1: [5]u64 = make_sqrt_m1()</pre>
+<h2 id="what-the-result-may-be"><a href="#what-the-result-may-be">What the result may be</a></h2>
+<p>The result is frozen into static data, so its type must be one that
+static data can hold without code running at start-up:</p>
+<ul>
+<li>numbers, <code>bool</code>, <code>rune</code>, and arrays, tuples, structs and payload
+enums of them, which <code>static.go</code> lays out today, but for a 128-bit
+number, which it leaves to the initialiser and which is emitted from
+its two halves, since C has no literal for one;</li>
+<li>strings, emitted as a string literal's buffer is (<code>DX_IMMORTAL</code>, so
+<code>dx_inc</code>, <code>dx_dec</code> and <code>dx_share</code> never write to its header) and
+<code>const</code> as well, so that it lands in read-only data;</li>
+<li><code>List[T]</code> and <code>ref T</code> of those, frozen the same way: an immortal
+object in read-only data whose items are static. This comes after
+the rest (step 5).</li>
+</ul>
+<p>A <code>Map</code> or a <code>Set</code> may be used during the evaluation but is refused in
+the result: its layout depends on the hash key, which is new in every
+process (SPEC §8.2), so it cannot be written out once. For the same
+reason iterating over one during an evaluation is refused, since its
+order is not fixed (SYNTAX.md §8). The fix in the message is the one
+<code>std/unicode</code> already uses: a sorted array and a binary search.</p>
+<h2 id="the-evaluator"><a href="#the-evaluator">The evaluator</a></h2>
+<p>The evaluator is an interpreter over the checked program: the AST with
+the checker's <code>Info</code> (types, calls, selections, variants, iterations),
+walked as the C generator walks it.</p>
+<ul>
+<li>It lives in the checker (<code>internal/checker/eval.go</code> and the files
+beside it): <code>const</code> needs it to report errors and, later, array
+lengths need it to type a declaration. A package of its own would
+import the checker for <code>Info</code> and be imported by it.</li>
+<li>A generic function is evaluated with its type arguments bound, as a
+C instance is generated: each frame carries the bindings, so
+<code>T.max</code>, a <code>fields[T]</code> loop and a <code>match type</code> resolve as they do in
+<code>internal/cgen/unroll.go</code>.</li>
+<li>Values are Go values that carry their deoxlang type: integers of
+each width with the trapping, wrapping, saturating and checked forms
+of §4.3, IEEE floats, byte strings, arrays, structs, enums and boxes.
+Moves are copies, since the checker has proven a moved value is not
+read again.</li>
+<li>Results are recorded in <code>Info.Consts</code>, where <code>Gen.constGlobal</code>
+takes them as a literal initialiser: nothing new to emit.</li>
+<li>As docs/reflection.md says, results are part of the unit's hash
+(SPEC §8.7). A unit's hash already covers its sources and the hashes
+of its imports, so a change to an evaluated function anywhere
+rebuilds what used its value, with no new key.</li>
+</ul>
+<p><strong>Limits.</strong> Each evaluation has a budget of steps, one per expression
+evaluated, and of memory in its heap. The starting guess is 10^8 steps
+and the bound <code>@embed</code> uses for a file, 256 MiB (<code>maxEmbed</code>), to be set
+from step 1's measurements. A declaration that needs more says so in
+its source, <code>@steps(1_000_000_000) const ...</code>, so that the build stays
+a function of the sources and no flag changes what a package means.
+When the budget runs out, the error names the declaration and the call
+chain at that moment, innermost last.</p>
+<h2 id="floats"><a href="#floats">Floats</a></h2>
+<p>SPEC §4.3 divides <code>math</code> in two, and the evaluator follows the line:</p>
+<ul>
+<li><strong>Exact, evaluated.</strong> <code>+ - * /</code>, the conversions and <code>math.sqrt</code> are
+correctly rounded, and <code>floor</code>, <code>ceil</code>, <code>trunc</code>, <code>round</code>, <code>abs</code>,
+<code>fmin</code>, <code>fmax</code> and <code>fmod</code> are exact. Go gives the same bits for each
+on every host, provided the evaluator rounds after every operation:
+Go may fuse <code>x*y + z</code> into one multiply-add, and an explicit
+<code>float64(...)</code> around each product is what forbids it. <code>f32</code> is
+rounded to <code>float32</code> after each operation, as both targets' float
+units do. <code>fmin</code> and <code>fmax</code> follow
+<code>runtime/deox_free.c</code>, where -0 is the smaller zero.</li>
+<li><strong>Inexact, refused.</strong> <code>sin</code>, <code>cos</code>, <code>tan</code>, their inverses and
+hyperbolic forms, <code>exp</code>, <code>exp2</code>, <code>log</code>, <code>log2</code>, <code>log10</code>, <code>pow</code>,
+<code>cbrt</code> and <code>hypot</code> are the target's C library, and §4.3 requires
+that one call have one result on a target, whether its argument is
+a constant or not. The compiler never evaluates one, as it never
+lets the C compiler fold one (<code>target.MathFlags</code>). A <code>let</code> that
+calls one stays a start-up computation; a <code>const</code> that calls one is
+an error.</li>
+<li><strong>Text.</strong> A float formatted at build time (<code>f"{x}"</code>, <code>{x:.3e}</code>) must
+be the text the program would print. The freestanding runtime
+already reproduces the C library's formatting exactly
+(<code>deox_float.c</code>, held by <code>TestFreestandingMath</code>); the evaluator does
+the same in Go and joins that test. Until it does, formatting a
+float is refused at build time.</li>
+</ul>
+<p><strong>Across host and target</strong>, then, an evaluation gives one value, with
+one exception that is the program's choice: a function in a file
+selected by <code>@build</code> or by its name (SPEC §8.5) is the one checked for
+the target, so <code>-target none/arm64</code> evaluates the <code>_none</code> file. What
+would differ otherwise (pointer width, byte order, the C library) is
+outside what a pure function reaches.</p>
+<h2 id="errors"><a href="#errors">Errors</a></h2>
+<p>Each error names the declaration, what stopped the evaluation, the
+chain of calls that led there, and the fix. For a <code>let</code> none of these
+is printed; the value is computed at start-up as before. As
+proposed:</p>
+<pre class="code">std/crypto/curve25519/tables.dx:41:31: base_table is not a constant: evaluating make_base_table() took more than 100000000 steps; write @steps(N) before the const with a larger N, or compute less at build time
+    in fe_sq at std/crypto/curve25519/curve25519.dx:176:5
+    in fe_invert at std/crypto/curve25519/curve25519.dx:242:13
+    in put_niels at std/crypto/curve25519/tables.dx:58:14
+    in make_base_table at std/crypto/curve25519/tables.dx:47:13</pre>
+<pre class="code">app/words.dx:3:23: words is not a constant: load_words() reaches os.read_file, which reads a file when the program runs; give the file to the build with @embed("words.txt") let text: string, and compute words from text
+    os.read_file is called in load_words at app/words.dx:9:16</pre>
+<pre class="code">synth/wave.dx:4:27: sine is not a constant: math.sin is computed by the target's C library and never at build time, so that one call has one result on a target (SPEC §4.3); declare sine with let to compute it at start-up
+    math.sin is called in make_sine at synth/wave.dx:12:22</pre>
+<p>A <code>Map</code> in a result, a builtin with no compile-time implementation and
+a panic are reported the same way, the panic with its message, as a
+trace is at run time.</p>
+<h2 id="alternatives-not-taken"><a href="#alternatives-not-taken">Alternatives not taken</a></h2>
+<ul>
+<li><strong>Marking pure functions</strong> (<code>const fn</code>, <code>constexpr</code>). It makes the
+set of build-time functions an API decision, taken before anyone
+needs it, and every library pays for it. The checker can find the
+answer, so it does.</li>
+<li><strong>Running anything at build time</strong> (Zig, D). A build that reads
+files, the clock or the network is not a function of its sources,
+and the cache of §8.7 would be wrong. <code>@embed</code> is the one way a file
+reaches the build, and it is already in the hash.</li>
+<li><strong>Compiling the function for the host and running it.</strong> Fast, but
+it computes the host's answer, needs a host C compiler in a cross
+build, and runs a dependency's native code during the build.</li>
+<li><strong>Folding inexact math with correct rounding.</strong> It would give a
+better answer at build time than the library gives at run time, and
+<code>cbrt(27.0)</code> would differ between a constant and a value read from a
+file. That is the bug §4.3 records and the flags exist to prevent.</li>
+<li>**A <code>deox generate</code> command.** It keeps generated text in the tree,
+reviewed by nobody, and a second language in the build.</li>
+</ul>
+<h2 id="how-it-would-be-built"><a href="#how-it-would-be-built">How it would be built</a></h2>
+<p>In order, each step shipping on its own:</p>
+<ol>
+<li><strong>The evaluator, integers only, as an optimization.</strong> Integers of
+every width with §4.3's traps and named forms, <code>bool</code>, <code>rune</code>,
+arrays, tuples, structs and enums, loops, <code>match</code>, calls and
+generic instances; purity inferred over the call graph; the step
+budget; results in <code>Info.Consts</code>, read by <code>Gen.constGlobal</code>.
+Files: <code>internal/checker/eval.go</code> (new), <code>internal/checker/info.go</code>,
+<code>internal/cgen/static.go</code>. Test: <code>TestStaticData</code> grows a case per
+table of the standard library that becomes static data
+(<code>std/hash</code>'s four, <code>bzip2</code>'s <code>crc_of</code>, <code>flate</code>'s <code>len_sym</code> and
+<code>dist_sym</code>), each absent from the package initialiser and the same
+bytes when built for <code>linux/amd64</code>, <code>none/arm64</code> and <code>wasi/wasm32</code>;
+an impure initialiser, one that traps and one that runs out of
+steps, each left in the initialiser and behaving as before.</li>
+<li>**<code>const</code>.** The declaration in <code>internal/parser</code> and
+<code>internal/ast</code> (<code>ValueDecl</code> gains <code>Const</code>), the errors above, and
+<code>@steps(n)</code> in the attribute set of <code>internal/checker/checker.go</code>
+and SYNTAX.md §16. <code>std/hash</code>, <code>bzip2</code> and <code>flate</code> change their
+tables to <code>const</code>. Test: <code>internal/checker/testdata</code> cases for
+each error, with the call chain; a <code>const</code> used as a pattern
+constant; <code>deox fmt</code> on the new declaration.</li>
+<li><strong>Floats.</strong> The exact operations, rounded per operation, and the
+refusal of the inexact ones. Test: <code>mathsame.dx</code> extended so that
+each exact operation computed by a <code>const</code> equals the same
+operation at run time, bit for bit, under both backends;
+<code>TestFreestandingMath</code> compares the evaluator's <code>fmin</code>, <code>fmax</code>,
+<code>fmod</code> and <code>sqrt</code> with the runtime's on its random doubles; a
+<code>const</code> that calls <code>math.sin</code> fails with the message above.</li>
+<li><strong>The proof: curve25519's tables.</strong> <code>std/crypto/curve25519/tables.dx</code>
+becomes a page of <code>const</code> declarations computed by the package's
+own field and group arithmetic, with compile-time checks of the
+kind shown above (sqrt(-1) squared is -1, L times the base point is the
+identity). <code>scripts/curve25519_tables.py</code> is deleted; the curve
+model that <code>scripts/pubkey_vectors.py</code> imports from it (<code>P</code>, <code>L</code>,
+<code>D</code>, <code>B</code>, <code>add</code>, <code>mul</code>, <code>recover_x</code>) moves into that script. Test:
+before the deletion, the new constants equal the old file's,
+compared value for value; after it, the package's vectors and the
+RFC 8032 tests of <code>ed25519</code> pass unchanged under both backends and
+wasmtime; the build time of the package, measured.</li>
+<li><strong>The compile-time heap, and frozen strings and lists.</strong> Strings,
+builders, lists, maps and boxes during an evaluation; strings,
+<code>List[T]</code> and <code>ref T</code> in a result, as immortal read-only objects.
+Files: <code>internal/checker/eval.go</code>, <code>internal/cgen/static.go</code>,
+<code>internal/cgen/body.go</code> (the literal's emission, shared). Test: a
+<code>const</code> list read, copied and iterated at run time under the leak
+checker; a <code>Map</code> in a result refused; a map iterated during an
+evaluation refused.</li>
+<li><strong>Constants where they are required.</strong> An array length may name a
+<code>const</code> of an integer type, <code>[block_size]u8</code>, which means
+evaluating while declarations are typed and refusing a cycle with a
+message that lists it. <code>deox expand PATH NAME</code> prints a <code>const</code>'s
+value as a literal that <code>deox check</code> accepts. Files:
+<code>internal/checker/checker.go</code>, <code>cmd/deox/expandcmd.go</code>. Test: a
+length from a <code>const</code>, a cycle refused, <code>deox expand</code> on
+<code>crc32_of</code>.</li>
+<li><strong>Unicode tables.</strong> <code>std/unicode</code> computes its tables at build time
+from the pinned UCD files, moved beside it, read with <code>@embed</code> and
+gunzipped by <code>std/compress/gzip</code>; it needs step 5, and UCD files for
+what Go's <code>unicode</code> supplies today. <code>internal/unicodegen</code> goes. Test:
+<code>ucd_test.dx</code> and <code>unicode_test.dx</code> unchanged; the build time.</li>
+</ol>
+<h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
+<ul>
+<li><strong>Speed.</strong> A tree-walking interpreter in Go may run a few tens of
+millions of steps a second. curve25519's table is about 520 group
+operations and 264 inversions, a few million steps; UnicodeData is
+2 MB of text to inflate and parse, which may be a few hundred
+million. Whether that needs a compiled form of the checked program
+(closures over the AST, or a small IR) is step 1's measurement.</li>
+<li><strong>The language server.</strong> A <code>const</code> is checked when it is evaluated:
+on every edit, or only on save, and with which cache.</li>
+<li><strong>Local and generic constants.</strong> Folding a pure call on constants
+inside a function is what reflection's per-field constants need, and
+the same evaluator does it. Whether a <code>const</code> inside a function, or
+one per instance of a type parameter, earns a declaration is unclear.</li>
+<li><strong>The trust question.</strong> A table computed by the code that uses it
+is wrong in the same way as that code when it is wrong. curve25519
+keeps an independent model in <code>scripts/pubkey_vectors.py</code>, and
+that is what tests the arithmetic; whether each table should keep
+one is a policy for the library, not for the compiler.</li>
+</ul>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>docs/tutorial/code/08_tasks.dx · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../../../index.html"><img src="../../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../../index.html#features">Features</a>
+    <a href="../../../personas.html">Who for</a>
+    <a href="../../../docs/README.html">Docs</a>
+    <a href="../../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../../index.html">deox</a> › docs › tutorial › code › <b>08_tasks.dx</b></nav>
+<main>
+<p class="actions"><a class="btn" href="08_tasks.dx" download>Download</a></p>
+<pre class="code source" data-lang="dx">import "context"
+import "sync"
+import "time"
+
+struct Job {
+    id: int
+    n: int
+}
+
+fn fib(n: int) -&gt; int {
+    if n &lt; 2 { return n }
+    return fib(n - 1) + fib(n - 2)
+}
+
+// A worker receives jobs until the channel is closed.
+fn worker(jobs: own chan Job, results: own chan (int, int), wg: own sync.WaitGroup) {
+    for job in jobs {
+        results &lt;- (job.id, fib(job.n))
+    }
+    wg.done()
+}
+
+// A ticker that stops when its context is done.
+fn heartbeat(ctx: own context.Context, beats: own chan int) {
+    mut n = 0
+    loop {
+        select {
+            case &lt;-ctx.done():
+                close(beats)
+                return
+            case &lt;-time.after(time.milliseconds(10)):
+                n += 1
+                beats &lt;- n
+        }
+    }
+}
+
+fn main() {
+    let jobs = chan Job(8)  // buffered
+    let results = chan (int, int)(8)
+    let wg = sync.wait_group()
+    for _ in 0..3 {
+        wg.add(1)
+        spawn worker(jobs.copy(), results.copy(), wg.copy())
+    }
+    for id in 0..8 {
+        jobs &lt;- Job{ id: id, n: 20 + id }
+    }
+    close(jobs)
+    wg.wait()
+    close(results)
+
+    mut answers: [8]int = [8]int{}
+    for r in results {
+        let (id, value) = r
+        answers[size(id)] = value
+    }
+    for id in 0..8 { print(f"fib({20 + id}) = {answers[size(id)]}") }
+
+    // Cancellation: the task selects on ctx.done().
+    let ctx = context.with_timeout(context.background(), time.seconds(5))
+    let beats = chan int()
+    spawn heartbeat(ctx.copy(), beats.copy())
+    mut seen = 0
+    while let Some(n) = &lt;-beats {
+        seen = n
+        if n == 3 { ctx.cancel() }
+    }
+    print(f"stopped after beat {seen}: {ctx.is_done()}")
+}
+</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../../main.js" defer></script>
+</body>
+</html>

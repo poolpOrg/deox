@@ -196,13 +196,13 @@ overflows, so the fact is sound.
 ```
 /// The dot product of xs and ys over their common length.
 fn dot(xs: []f32, ys: []f32) -> f32 {
-    mut acc = Simd[f32, 8].splat(0.0)
-    mut i: size = 0
+    let mut acc = Simd[f32, 8].splat(0.0)
+    let mut i: size = 0
     while i + 8 <= xs.len() && i + 8 <= ys.len() {
         acc = Simd[f32, 8].load(xs, i).fma(Simd[f32, 8].load(ys, i), acc)   // no check
         i += 8
     }
-    mut total = acc.reduce_sum()
+    let mut total = acc.reduce_sum()
     while i < xs.len() && i < ys.len() {
         total += xs[i] * ys[i]
         i += 1
@@ -225,10 +225,10 @@ fn escape4(cr: Simd[f64, 4], ci: Simd[f64, 4]) -> Simd[i64, 4] {
     let four = Simd[f64, 4].splat(4.0)
     let one = Simd[i64, 4].splat(1)
     let zero = Simd[i64, 4].splat(0)
-    mut zr = Simd[f64, 4].splat(0.0)
-    mut zi = Simd[f64, 4].splat(0.0)
-    mut n = zero
-    mut live = Mask[f64, 4].splat(true)
+    let mut zr = Simd[f64, 4].splat(0.0)
+    let mut zi = Simd[f64, 4].splat(0.0)
+    let mut n = zero
+    let mut live = Mask[f64, 4].splat(true)
     for _ in 0..50 {
         live = live & (zr * zr + zi * zi).le(four)
         if !live.any() { break }

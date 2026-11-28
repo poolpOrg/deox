@@ -11,7 +11,7 @@ struct Taker : Handler { }
 
 fn (t: Taker) handle(req: Request) -> Response {
     if req.path() != "/take" { return response(200, "plain") }
-    mut resp = response(101, "")
+    let mut resp = response(101, "")
     resp.headers.set("Upgrade", "shout")
     resp.headers.set("Connection", "Upgrade")
     spawn shout(resp.take_over())
@@ -31,7 +31,7 @@ fn shout(t: own Taking) {
 
 // Reads until the stream holds n bytes more, or ends.
 fn read_n(c: net.Conn, n: size) -> string {
-    mut got = ""
+    let mut got = ""
     while got.len() < n {
         let piece = c.read(n - got.len()) or break
         if piece.len() == 0 { break }
@@ -82,7 +82,7 @@ fn serve_then_tell(l: own net.Listener, ctx: own context.Context, over: own chan
 @test fn a_stream_that_cannot_be_taken_answers_500() {
     let srv = server()
     let keeper = srv.keeper()
-    mut resp = response(101, "")
+    let mut resp = response(101, "")
     let taking = resp.take_over()
     assert(resp.wants_take_over(), "asked")
     assert(resp.refuse_take_over() && !resp.wants_take_over() && !resp.refuse_take_over(), "refused once")
@@ -150,7 +150,7 @@ fn send_many(r: own Raw, word: own string, wg: own sync.WaitGroup) {
         let word = strings.repeat(f"{i}", 1000)
         spawn send_many(near.copy(), word, wg.copy())
     }
-    mut seen = strbuf()
+    let mut seen = strbuf()
     while seen.len() < 80000 {
         let piece = peer.read(65536)?
         assert(piece.len() > 0, "the stream ended early")
@@ -199,8 +199,8 @@ fn send_many(r: own Raw, word: own string, wg: own sync.WaitGroup) {
     c.write("GET /take HTTP/1.1\r\nHost: h\r\n\r\nx")?
     let switched = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: shout\r\nConnection: Upgrade\r\n\r\n"
     assert(read_n(c, switched.len() + 1) == switched + "X", "the takeover")
-    mut prompt = 0
-    mut slowest = time.Duration(0)
+    let mut prompt = 0
+    let mut slowest = time.Duration(0)
     for _ in 0..5 {
         time.sleep(400 * time.millisecond)
         let before = time.now()

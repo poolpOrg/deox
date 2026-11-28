@@ -1,0 +1,362 @@
+// Command deox-play is the compile service behind the website's
+// playground: the page posts a deoxlang program, the service runs
+// `deox web` on it and answers with the WebAssembly module the page
+// then runs in the browser with the host that /api/host.js serves. It
+// shells out to the deox binary rather than importing the compiler, so
+// the compiler on PATH is the one the playground shows, and a crash in
+// it is a 4xx and not a dead service.
+//
+// From the repository's root, with a deox on PATH that can build for
+// wasi/wasm32:
+//
+//	go run ./cmd/deox-play -htdocs htdocs
+//
+// serves the site's static files and the API from one process, which
+// is enough to preview the playground. Without -htdocs only the API is
+// served, for a site hosted elsewhere: every /api/ response allows any
+// origin.
+//
+// The toolchain is `deox web`'s (internal/wasmbuild): clang with a
+// WebAssembly target and wasm-ld, a wasi-libc sysroot named by
+// $WASI_SYSROOT (or where wasmbuild looks for one), and binaryen's
+// wasm-opt, wasm-as and wasm-merge for programs with tasks. The service
+// inherits its environment and passes it on as is.
+//
+// It compiles untrusted source with clang on the machine. In production
+// it should run as an unprivileged user in a container, with the
+// timeout, the source size and the job count kept on, and the
+// container's own limits on memory and processes.
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/poolpOrg/deox/internal/cgen"
+)
+
+// options is what main reads from the flags and newServer builds from,
+// so a test can build a server around a fake compiler.
+type options struct {
+	Deox      string        // the compiler binary
+	Htdocs    string        // static files to serve at /, none when empty
+	Timeout   time.Duration // wall clock per compile
+	MaxSource int64         // the largest source accepted, in bytes
+	Jobs      int           // compiles at once
+	Cache     int           // compiled programs kept in memory
+	Log       *log.Logger   // one line per API request; log.Default when nil
+}
+
+// slotWait bounds how long a compile waits for one of the -jobs slots
+// before it is refused: long enough to ride out a burst, short enough
+// that the page's spinner means something.
+const slotWait = 10 * time.Second
+
+func main() {
+	var o options
+	addr := flag.String("addr", ":8484", "listen address")
+	flag.StringVar(&o.Deox, "deox", "deox", "the deox compiler binary")
+	flag.StringVar(&o.Htdocs, "htdocs", "", "serve this directory's static files at /")
+	flag.DurationVar(&o.Timeout, "timeout", 30*time.Second, "wall clock per compile")
+	flag.Int64Var(&o.MaxSource, "max-source", 65536, "largest source accepted, in bytes")
+	flag.IntVar(&o.Jobs, "jobs", 2, "compiles at once")
+	flag.IntVar(&o.Cache, "cache", 128, "compiled programs kept in memory")
+	flag.Parse()
+	o.Log = log.New(os.Stderr, "", log.LstdFlags)
+	// The write timeout covers a compile that waits for a slot and then
+	// runs to its timeout; the header timeout is what keeps an idle
+	// client from holding a connection open for nothing.
+	srv := &http.Server{
+		Addr:              *addr,
+		Handler:           newServer(o),
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      o.Timeout + slotWait + 15*time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+	o.Log.Printf("deox-play: listening on %s, compiling with %s", *addr, o.Deox)
+	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		o.Log.Fatal(err)
+	}
+}
+
+// server is the API's state: the compile slots, the cache, and the
+// options they were built from.
+type server struct {
+	opts  options
+	slots chan struct{}
+	cache *wasmCache
+	log   *log.Logger
+}
+
+// newServer returns the handler for the API, and for the static files
+// when options name a directory.
+func newServer(o options) http.Handler {
+	if o.Jobs < 1 {
+		o.Jobs = 1
+	}
+	if o.Log == nil {
+		o.Log = log.Default()
+	}
+	s := &server{opts: o, slots: make(chan struct{}, o.Jobs), cache: newWasmCache(o.Cache), log: o.Log}
+	mux := http.NewServeMux()
+	mux.Handle("/api/compile", s.api(s.compile))
+	mux.Handle("/api/fmt", s.api(s.format))
+	mux.Handle("/api/host.js", s.api(s.hostJS))
+	mux.Handle("/api/health", s.api(s.health))
+	mux.Handle("/api/", s.api(http.NotFound))
+	if o.Htdocs != "" {
+		mux.Handle("/", http.FileServer(http.Dir(o.Htdocs)))
+	}
+	return mux
+}
+
+// api wraps an API handler with what every route shares: the CORS
+// headers, since the site may be served from another origin than the
+// service, the preflight answer, and the log line.
+func (s *server) api(h http.HandlerFunc) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		if r.Method == http.MethodOptions {
+			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+			w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+			w.Header().Set("Access-Control-Max-Age", "86400")
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		start := time.Now()
+		lw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
+		h(lw, r)
+		line := fmt.Sprintf("%s %s %d %s", r.Method, r.URL.Path, lw.status, time.Since(start).Round(time.Millisecond))
+		if c := w.Header().Get("X-Cache"); c != "" {
+			line += " cache=" + c
+		}
+		s.log.Print(line)
+	})
+}
+
+// statusWriter remembers the status a handler wrote, for the log line.
+type statusWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *statusWriter) WriteHeader(status int) {
+	w.status = status
+	w.ResponseWriter.WriteHeader(status)
+}
+
+// readSource reads a request's body as a program, refusing one past the
+// size limit before anything is spent on it. It answers the request
+// itself when it fails and says so.
+func (s *server) readSource(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST, OPTIONS")
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return nil, false
+	}
+	src, err := io.ReadAll(io.LimitReader(r.Body, s.opts.MaxSource+1))
+	if err != nil {
+		http.Error(w, "reading the request: "+err.Error(), http.StatusBadRequest)
+		return nil, false
+	}
+	if int64(len(src)) > s.opts.MaxSource {
+		http.Error(w, fmt.Sprintf("the program is larger than %d bytes", s.opts.MaxSource), http.StatusRequestEntityTooLarge)
+		return nil, false
+	}
+	return src, true
+}
+
+// compile is POST /api/compile: the body's program, built by `deox web`
+// in a temporary directory, as the module it produced.
+func (s *server) compile(w http.ResponseWriter, r *http.Request) {
+	src, ok := s.readSource(w, r)
+	if !ok {
+		return
+	}
+	key := sha256.Sum256(src)
+	if wasm, ok := s.cache.get(key); ok {
+		w.Header().Set("X-Cache", "hit")
+		w.Header().Set("Content-Type", "application/wasm")
+		w.Write(wasm)
+		return
+	}
+	w.Header().Set("X-Cache", "miss")
+	// The slots bound how many clangs run at once; a request that cannot
+	// get one soon is told so rather than queued without end.
+	select {
+	case s.slots <- struct{}{}:
+		defer func() { <-s.slots }()
+	case <-time.After(slotWait):
+		http.Error(w, "the service is busy, try again in a moment", http.StatusTooManyRequests)
+		return
+	case <-r.Context().Done():
+		return
+	}
+	wasm, out, err := s.build(r.Context(), src)
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		http.Error(w, fmt.Sprintf("the compile took longer than %s and was stopped", s.opts.Timeout), http.StatusGatewayTimeout)
+	case err != nil:
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			w.Write(out)
+			return
+		}
+		s.log.Printf("compile: %v", err)
+		http.Error(w, "the compiler could not be run", http.StatusInternalServerError)
+	default:
+		s.cache.put(key, wasm)
+		w.Header().Set("Content-Type", "application/wasm")
+		w.Write(wasm)
+	}
+}
+
+// build runs `deox web` on the source in a fresh directory, with the
+// program named main.dx and the working directory set to it, so the
+// compiler's diagnostics name main.dx and not a temporary path. It
+// returns the module, or the compiler's output with its error.
+func (s *server) build(ctx context.Context, src []byte) (wasm, out []byte, err error) {
+	tmp, err := os.MkdirTemp("", "deox-play-")
+	if err != nil {
+		return nil, nil, err
+	}
+	defer os.RemoveAll(tmp)
+	if err := os.WriteFile(filepath.Join(tmp, "main.dx"), src, 0o644); err != nil {
+		return nil, nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, s.opts.Timeout)
+	defer cancel()
+	cmd := s.command(ctx, "web", "-o", "out", "main.dx")
+	cmd.Dir = tmp
+	out, err = cmd.CombinedOutput()
+	if ctx.Err() != nil {
+		return nil, out, ctx.Err()
+	}
+	if err != nil {
+		return nil, out, err
+	}
+	wasm, err = os.ReadFile(filepath.Join(tmp, "out", "app.wasm"))
+	if err != nil {
+		return nil, out, fmt.Errorf("the compiler succeeded without a module: %w", err)
+	}
+	return wasm, out, nil
+}
+
+// command is the compiler as a command whose whole process group dies
+// when the context does: clang, and the binaryen tools after it, are
+// the compiler's children, and killing only the parent would leave
+// them running against the timeout the parent was given.
+func (s *server) command(ctx context.Context, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, s.opts.Deox, args...)
+	setProcessGroup(cmd)
+	// After the kill, the pipes are given a moment to drain and then
+	// closed, so a grandchild that survived cannot hold Wait forever.
+	cmd.WaitDelay = 2 * time.Second
+	return cmd
+}
+
+// format is POST /api/fmt: the body's program through `deox fmt -`.
+func (s *server) format(w http.ResponseWriter, r *http.Request) {
+	src, ok := s.readSource(w, r)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), s.opts.Timeout)
+	defer cancel()
+	cmd := s.command(ctx, "fmt", "-")
+	cmd.Stdin = bytes.NewReader(src)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	err := cmd.Run()
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	switch {
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		http.Error(w, "formatting took too long and was stopped", http.StatusGatewayTimeout)
+	case err != nil:
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) {
+			s.log.Printf("fmt: %v", err)
+			http.Error(w, "the formatter could not be run", http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		io.Copy(w, io.MultiReader(&stdout, &stderr))
+	default:
+		io.Copy(w, &stdout)
+	}
+}
+
+// hostJS is GET /api/host.js: the JavaScript host a page needs to run a
+// module. It changes with the compiler, which is rare, so a client may
+// keep it for a day.
+func (s *server) hostJS(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.Header().Set("Allow", "GET, HEAD, OPTIONS")
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+	w.Header().Set("Cache-Control", "public, max-age=86400")
+	io.Copy(w, strings.NewReader(cgen.WebHost()))
+}
+
+// health is GET /api/health, for whatever watches the service.
+func (s *server) health(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	io.WriteString(w, "ok\n")
+}
+
+// wasmCache keeps the modules of the last programs compiled, by the
+// hash of their source, so an example run again as the page left it
+// costs no clang. The order slice says which entry is the oldest, and
+// goes when the cache is full.
+type wasmCache struct {
+	mu    sync.Mutex
+	max   int
+	m     map[[sha256.Size]byte][]byte
+	order [][sha256.Size]byte
+}
+
+func newWasmCache(max int) *wasmCache {
+	return &wasmCache{max: max, m: make(map[[sha256.Size]byte][]byte)}
+}
+
+func (c *wasmCache) get(key [sha256.Size]byte) ([]byte, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	wasm, ok := c.m[key]
+	return wasm, ok
+}
+
+func (c *wasmCache) put(key [sha256.Size]byte, wasm []byte) {
+	if c.max <= 0 {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, ok := c.m[key]; ok {
+		return
+	}
+	for len(c.order) >= c.max {
+		delete(c.m, c.order[0])
+		c.order = c.order[1:]
+	}
+	c.m[key] = wasm
+	c.order = append(c.order, key)
+}

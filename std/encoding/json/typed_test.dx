@@ -1,0 +1,91 @@
+struct Point {
+    x: int
+    y: int
+}
+
+fn (p: Point) encode_json(out: mut strbuf) { encode_to(p, &out) }
+fn Point.decode_json(v: Value) -> Result[Point, Error] { return from_value(v) }
+
+struct Shape {
+    @tag("json", "label")
+    name: string
+    corners: List[Point]
+    centre: Option[Point]
+    sides: i64
+    area: f64
+    filled: bool
+    tags: List[string]
+    note: Option[string]
+    @tag("json", "-")
+    cache: Option[int]
+    raw: Value
+}
+
+fn square() -> Shape {
+    let mut corners = List[Point]()
+    corners.push(Point{ x: 0, y: 0 })
+    corners.push(Point{ x: 2, y: 2 })
+    let mut tags = List[string]()
+    tags.push("red")
+    tags.push("say \"hi\"")
+    return Shape{
+        name: "square", corners: corners, centre: Some(Point{ x: 1, y: 1 }), sides: 4, area: 4.5, filled: true,
+        tags: tags, note: None, cache: Some(7), raw: parse("[1,true]") or Value.Null,
+    }
+}
+
+fn mismatch(text: string) -> string {
+    return match decode[Shape](text) {
+        Ok(_)  => "no error"
+        Err(e) => e.message()
+    }
+}
+
+@test fn a_struct_is_an_object_in_declaration_order() {
+    let want = "{\"label\":\"square\",\"corners\":[{\"x\":0,\"y\":0},{\"x\":2,\"y\":2}],\"centre\":{\"x\":1,\"y\":1},\"sides\":4,\"area\":4.5,\"filled\":true,\"tags\":[\"red\",\"say \\\"hi\\\"\"],\"note\":null,\"raw\":[1,true]}"
+    let got = encode(square())
+    assert(got == want, got)
+}
+
+@test fn what_is_encoded_decodes_to_the_same() -> Result[(), Error] {
+    let s = square()
+    let back = decode[Shape](encode(s))?
+    assert(back.name == "square" && back.sides == 4 && back.area == 4.5 && back.filled, "the scalars")
+    assert(back.corners.len() == 2 && back.tags.len() == 2, "the lists")
+    match back.centre {
+        Some(c) => assert(c.x == 1 && c.y == 1, "the nested struct")
+        None    => panic("no centre")
+    }
+    assert(back.note == None, "null is None")
+    assert(back.cache == None, "a field the tag leaves out is None")
+    assert(encode(back) == encode(s), "the same text again")
+    return Ok(())
+}
+
+@test fn a_member_may_be_absent_only_for_an_option() -> Result[(), Error] {
+    let s = decode[Shape]("{\"label\": \"x\", \"corners\": [], \"sides\": 3, \"area\": 1, \"filled\": false, \"tags\": [], \"raw\": null, \"other\": 1}")?
+    assert(s.centre == None && s.note == None, "absent Options")
+    assert(s.raw == Value.Null, "a Value that is null")
+    let missing = mismatch("{\"corners\": [], \"sides\": 3, \"area\": 1, \"filled\": false, \"tags\": [], \"raw\": 1}")
+    assert(missing == "json: label is missing", missing)
+    let raw = mismatch("{\"label\": \"x\", \"corners\": [], \"sides\": 3, \"area\": 1, \"filled\": false, \"tags\": []}")
+    assert(raw == "json: raw is missing", raw)
+    return Ok(())
+}
+
+@test fn a_mismatch_says_where() {
+    let cases = [
+        ("[1]", "json: the value is an array where an object was wanted"),
+        ("{\"label\": 3}", "json: label is a number where a string was wanted"),
+        ("{\"label\": \"x\", \"corners\": [{\"x\": 1, \"y\": 2}, {\"x\": 1}]}", "json: corners[1].y is missing"),
+        ("{\"label\": \"x\", \"corners\": [], \"centre\": {\"x\": 0.5, \"y\": 0}}", "json: centre.x is 0.5, which is not an integer an i64 holds"),
+        ("{\"label\": \"x\", \"corners\": [], \"sides\": 1e19}", "json: sides is 1e+19, which is not an integer an i64 holds"),
+        ("{\"label\": \"x\", \"corners\": [], \"sides\": 1, \"area\": 1, \"filled\": false, \"tags\": [\"a\", 2]}", "json: tags[1] is a number where a string was wanted"),
+        ("{\"label\": \"x\", \"corners\": {}}", "json: corners is an object where an array was wanted"),
+        ("{\"label\": ", "json: unexpected end at byte 10"),
+    ]
+    for (text, want) in cases {
+        let got = mismatch(text)
+        assert(got == want, f"{text}: {got}")
+    }
+}
