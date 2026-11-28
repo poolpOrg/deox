@@ -10,7 +10,7 @@
 //   chip8 selftest       run a program assembled here and print the
 //                        display and the registers
 import "os"
-import "random"
+import "math/random"
 import "strings"
 
 struct Chip8 {

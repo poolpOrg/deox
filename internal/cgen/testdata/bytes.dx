@@ -1,4 +1,4 @@
-import "binary"
+import "encoding/binary"
 import "bytes"
 import "os"
 import "slices"

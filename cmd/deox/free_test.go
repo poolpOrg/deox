@@ -278,7 +278,7 @@ func TestWasmSystem(t *testing.T) {
 	cache, dir := t.TempDir(), t.TempDir()
 	src := filepath.Join(dir, "sys.dx")
 	text := `import "os"
-import "rand"
+import "crypto/rand"
 import "time"
 
 fn main() {

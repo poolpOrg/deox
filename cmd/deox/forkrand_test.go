@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// TestRandAcrossFork: std/rand serves small requests from a page of
+// TestRandAcrossFork: std/crypto/rand serves small requests from a page of
 // the kernel's bytes kept by each thread, and a child of fork must not
 // find its parent's bytes there: the two would draw the same keys. The
 // kernel empties the page in the child (MADV_WIPEONFORK).

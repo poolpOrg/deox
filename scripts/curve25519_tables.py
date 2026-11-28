@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes std/curve25519/tables.dx: the constants of the field and of
+"""Writes std/crypto/curve25519/tables.dx: the constants of the field and of
 the group of scalars, and the multiples of the base point that signing
 and verification look up.
 

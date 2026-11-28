@@ -18,10 +18,10 @@
 //                  and run it three times, the last one interrupted
 import "hash"
 import "io"
-import "json"
+import "encoding/json"
 import "os"
 import "path"
-import "process"
+import "os/process"
 import "strings"
 import "sync"
 import "time"

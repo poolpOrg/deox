@@ -41,7 +41,7 @@ ssize_t dx_test_getrandom(void *buf, size_t n, unsigned int flags) {
 }
 `
 
-// TestRandSource builds a program over std/rand against the operating
+// TestRandSource builds a program over std/crypto/rand against the operating
 // system's generator and against stand-ins for getrandom(2): one that
 // is missing, where /dev/urandom must serve; one that is interrupted
 // and returns a few bytes at a time, which must be retried until every

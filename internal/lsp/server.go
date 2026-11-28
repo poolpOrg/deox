@@ -675,9 +675,22 @@ func sameDiagnostics(a, b []Diagnostic) bool {
 // against: the tree it sits in when it is itself a standard package
 // under development, as `deox test` does, else the configured one.
 func (s *Server) stdRootFor(dir string) string {
-	parent := filepath.Dir(dir)
-	if _, err := os.Stat(filepath.Join(parent, "prelude", "prelude.dx")); err == nil {
-		return parent
+	if root, ok := stdTreeOf(dir); ok {
+		return root
 	}
 	return s.opts.StdRoot
+}
+
+// stdTreeOf returns the standard library source tree dir is inside: the
+// nearest ancestor that holds prelude/prelude.dx, as crypto/sha256 is two
+// levels below it.
+func stdTreeOf(dir string) (string, bool) {
+	for d := filepath.Dir(dir); ; d = filepath.Dir(d) {
+		if _, err := os.Stat(filepath.Join(d, "prelude", "prelude.dx")); err == nil {
+			return d, true
+		}
+		if filepath.Dir(d) == d {
+			return "", false
+		}
+	}
 }

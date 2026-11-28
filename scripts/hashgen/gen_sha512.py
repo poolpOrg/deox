@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes std/sha512/sha512.dx: constants and rounds are generated, the rest is a template."""
+"""Writes std/crypto/sha512/sha512.dx: constants and rounds are generated, the rest is a template."""
 import hashlib
 import math
 import sys

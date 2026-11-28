@@ -1,10 +1,10 @@
 // The tooling corner: digests, authentication tags and a logger over a
 // Writer of our own.
-import "hmac"
+import "crypto/hmac"
 import "io"
 import "log"
-import "sha1"
-import "sha256"
+import "crypto/sha1"
+import "crypto/sha256"
 import "strings"
 
 struct Sink { lines: List[string] }

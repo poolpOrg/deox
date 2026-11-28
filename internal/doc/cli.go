@@ -123,8 +123,10 @@ func (c *cli) resolve(arg string) ([]target, error) {
 			// A package inside a standard library source tree is named
 			// as the compiler names it there.
 			if abs, err := filepath.Abs(arg); err == nil {
-				if _, err := os.Stat(filepath.Join(filepath.Dir(abs), "prelude", "prelude.dx")); err == nil {
-					t.importPath = filepath.Base(abs)
+				if root, ok := stdTreeOf(abs); ok {
+					if rel, err := filepath.Rel(root, abs); err == nil {
+						t.importPath = filepath.ToSlash(rel)
+					}
 				}
 			}
 		}
@@ -275,4 +277,18 @@ func (c *cli) html(dir string, args []string, stdout io.Writer) error {
 	}
 	_, err := fmt.Fprintln(stdout, filepath.Join(dir, "index.html"))
 	return err
+}
+
+// stdTreeOf returns the standard library source tree dir is inside: the
+// nearest ancestor that holds prelude/prelude.dx, as crypto/sha256 is two
+// levels below it.
+func stdTreeOf(dir string) (string, bool) {
+	for d := filepath.Dir(dir); ; d = filepath.Dir(d) {
+		if _, err := os.Stat(filepath.Join(d, "prelude", "prelude.dx")); err == nil {
+			return d, true
+		}
+		if filepath.Dir(d) == d {
+			return "", false
+		}
+	}
 }

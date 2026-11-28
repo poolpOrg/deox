@@ -97,9 +97,9 @@ func TestWhy(t *testing.T) {
 		t.Errorf("why of the module's own package: %q", got)
 	}
 	// A test file's import counts for the module being built.
-	write(t, filepath.Join(root, "cmd", "app", "main_test.dx"), "import \"hex\"\n@test fn t() { assert(hex.encode(\"a\") == \"61\", \"hex\") }\n")
-	if got, want := why("hex"), "# hex\nexample.com/app/cmd/app\nhex\n"; got != want {
-		t.Errorf("why hex:\n%swant:\n%s", got, want)
+	write(t, filepath.Join(root, "cmd", "app", "main_test.dx"), "import \"encoding/hex\"\n@test fn t() { assert(hex.encode(\"a\") == \"61\", \"hex\") }\n")
+	if got, want := why("encoding/hex"), "# encoding/hex\nexample.com/app/cmd/app\nencoding/hex\n"; got != want {
+		t.Errorf("why encoding/hex:\n%swant:\n%s", got, want)
 	}
 }
 

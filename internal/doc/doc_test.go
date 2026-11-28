@@ -536,16 +536,7 @@ func TestHTMLFixtures(t *testing.T) {
 // stdPackages returns the directories under std that hold source.
 func stdPackages(t *testing.T) []string {
 	t.Helper()
-	entries, err := os.ReadDir(stdDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var dirs []string
-	for _, e := range entries {
-		if e.IsDir() {
-			dirs = append(dirs, e.Name())
-		}
-	}
+	dirs := stdDirs(t, stdDir)
 	if len(dirs) < 20 {
 		t.Fatalf("only %d packages under %s", len(dirs), stdDir)
 	}
@@ -762,8 +753,8 @@ func TestStd(t *testing.T) {
 	for _, p := range pkgs {
 		names, _ := exported(t, filepath.Join(stdDir, p.ImportPath))
 		for _, want := range names {
-			if !ids[p.ImportPath+".html"][want] {
-				t.Errorf("%s.html has no anchor for %s", p.ImportPath, want)
+			if !ids[pageName(p.ImportPath)][want] {
+				t.Errorf("%s has no anchor for %s", pageName(p.ImportPath), want)
 			}
 		}
 	}
@@ -811,11 +802,11 @@ func TestCommand(t *testing.T) {
 	ok("pub fn (l: mut List[T]) push(x: own T)\n", "prelude", "List.push")
 	// The summaries start in one column, past the longest name, so
 	// the gap after a name moves when a package is added.
-	if list := ok("", "std"); !strings.Contains(strings.Join(strings.Fields(list), " "), " hex Hexadecimal text for bytes. ") {
-		t.Errorf("deox doc std lacks hex and its summary:\n%s", list)
+	if list := ok("", "std"); !strings.Contains(strings.Join(strings.Fields(list), " "), " encoding/hex Hexadecimal text for bytes. ") {
+		t.Errorf("deox doc std lacks encoding/hex and its summary:\n%s", list)
 	}
 	// A package inside a std tree, by path, is named as an import names it.
-	ok("package hex\n", filepath.Join(stdDir, "hex"))
+	ok("package hex // import \"encoding/hex\"\n", filepath.Join(stdDir, "encoding", "hex"))
 	// -all.
 	ok("fn helper() -> int\n", "-all", "testdata/shapes", "helper")
 
@@ -829,7 +820,7 @@ func TestCommand(t *testing.T) {
 	fail(1, "helper is not exported from package example.com/docs/shapes; -all shows it", "testdata/shapes", "helper")
 	fail(1, "declares no nothing", "testdata/shapes", "nothing")
 	fail(1, "is not a file, a directory or a standard library package", "no/such/thing")
-	fail(1, "is not a file, a directory or a standard library package", "../../std/hex/../../../etc")
+	fail(1, "is not a file, a directory or a standard library package", "../../std/encoding/hex/../../../etc")
 	// A standard library import path does not leave the library.
 	fail(1, "is not a file, a directory or a standard library package", "../internal/doc")
 	fail(2, "usage: deox doc", "-html", "testdata/shapes")
@@ -840,7 +831,7 @@ func TestCommand(t *testing.T) {
 
 func TestCommandHTML(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "site")
-	out, errs, status := run(t, "-html", "-o", dir, "std", "testdata/shapes", "testdata/use", "hex")
+	out, errs, status := run(t, "-html", "-o", dir, "std", "testdata/shapes", "testdata/use", "encoding/hex")
 	if status != 0 || errs != "" {
 		t.Fatalf("status %d, stderr %q", status, errs)
 	}
@@ -873,4 +864,32 @@ func TestCommandHTML(t *testing.T) {
 	if !strings.Contains(files["example.com.docs.shapes.html"], `<a href="prelude.html#Option">Option</a>`) {
 		t.Errorf("shapes does not link Option to the prelude")
 	}
+}
+
+// stdDirs returns the packages under root, as paths relative to it
+// written with slashes, crypto/sha256: the directories that hold .dx
+// files, but testdata.
+func stdDirs(t *testing.T, root string) []string {
+	t.Helper()
+	var dirs []string
+	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() && d.Name() == "testdata" {
+			return filepath.SkipDir
+		}
+		if !d.IsDir() || path == root {
+			return nil
+		}
+		if dx, _ := filepath.Glob(filepath.Join(path, "*.dx")); len(dx) > 0 {
+			rel, _ := filepath.Rel(root, path)
+			dirs = append(dirs, filepath.ToSlash(rel))
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("reading the standard library: %v", err)
+	}
+	return dirs
 }

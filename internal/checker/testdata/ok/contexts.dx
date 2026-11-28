@@ -1,7 +1,7 @@
 // Contexts across tasks: workers that stop when cancelled or when a
 // deadline passes, a tree of them, and a child process under one.
 import "context"
-import "process"
+import "os/process"
 import "time"
 
 fn worker(name: own string, ctx: own context.Context, out: own chan string) {

@@ -256,7 +256,7 @@ func TestPackageLines(t *testing.T) {
 	src := func(name string) ([]byte, error) {
 		return []byte("fn one() -> int {\n    return 1\n}\n\nfn two() -> int {\n    return 2\n}\n"), nil
 	}
-	p := mustParse(t, "mode: set\na/x.dx:2.5,2.13 1 1\na/x.dx:6.5,6.13 1 0\na/y.dx:2.5,2.13 1 1\nb/c/z.dx:2.5,2.13 1 0\nb/c/z.dx:6.5,6.13 1 0\n/std/hex/hex.dx:2.5,2.13 3 1\n")
+	p := mustParse(t, "mode: set\na/x.dx:2.5,2.13 1 1\na/x.dx:6.5,6.13 1 0\na/y.dx:2.5,2.13 1 1\nb/c/z.dx:2.5,2.13 1 0\nb/c/z.dx:6.5,6.13 1 0\n/std/encoding/hex/hex.dx:2.5,2.13 3 1\n")
 	var report strings.Builder
 	if err := WriteFuncs(&report, p, src); err != nil {
 		t.Fatal(err)
@@ -267,8 +267,8 @@ func TestPackageLines(t *testing.T) {
 	}
 	// A profile is kept in the order of its files' names.
 	want := []string{
-		"/std/hex/hex.dx:1: one 100.0%",
-		"/std/hex: (package) 100.0%",
+		"/std/encoding/hex/hex.dx:1: one 100.0%",
+		"/std/encoding/hex: (package) 100.0%",
 		"a/x.dx:1: one 100.0%",
 		"a/x.dx:5: two 0.0%",
 		"a/y.dx:1: one 100.0%",
@@ -282,7 +282,7 @@ func TestPackageLines(t *testing.T) {
 		t.Errorf("the function report reads\n%s\nwant\n%s", strings.Join(lines, "\n"), strings.Join(want, "\n"))
 	}
 	names, covered, total := p.Packages()
-	if strings.Join(names, " ") != "/std/hex a b/c" || covered["a"] != 2 || total["a"] != 3 || covered["b/c"] != 0 || total["/std/hex"] != 3 {
+	if strings.Join(names, " ") != "/std/encoding/hex a b/c" || covered["a"] != 2 || total["a"] != 3 || covered["b/c"] != 0 || total["/std/encoding/hex"] != 3 {
 		t.Errorf("Packages: %v %v %v", names, covered, total)
 	}
 }

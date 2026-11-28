@@ -486,7 +486,7 @@ pub fn Point.origin() -> Point {
 }
 `
 
-const prog = `import "hex"
+const prog = `import "encoding/hex"
 
 fn main() {
     let p = Point{ x: 1.0, y: 2.0 }
@@ -545,7 +545,7 @@ func TestHover(t *testing.T) {
 		{"x:", 0, 0, []string{"Point.x: f64"}},
 		{"Circle(r:", 0, 0, []string{"Shape.Circle(r: f64)"}},
 		{"encode", 0, 0, []string{"pub fn encode(s: string) -> string", "Two lowercase hex digits per byte."}},
-		{"hex.", 0, 0, []string{`import "hex"`}},
+		{"hex.", 0, 0, []string{`import "encoding/hex"`}},
 		{"21", 0, 0, []string{"21: int"}},
 		{"r) =>", 0, 0, []string{"let r: f64"}},
 		{"pair.1", 0, 5, []string{"(int, string).1: string"}},                              // a tuple's element, by position
@@ -582,7 +582,7 @@ func TestDefinition(t *testing.T) {
 		t.Fatal(err)
 	}
 	c, mainPath, shapesPath := session(t, std)
-	hexPath := filepath.Join(std, "hex", "hex.dx")
+	hexPath := filepath.Join(std, "encoding", "hex", "hex.dx")
 	hexSrc, err := os.ReadFile(hexPath)
 	if err != nil {
 		t.Fatalf("the standard library was not unpacked to a real file: %v", err)

@@ -1,9 +1,9 @@
-// rnd: std/rand behind a command line, for the test that swaps the
+// rnd: std/crypto/rand behind a command line, for the test that swaps the
 // operating system's random source for ones that misbehave. It prints
 // what must hold whatever the source: the lengths asked for, two draws
 // that differ, a megabyte in which every byte value turns up, and a
 // bounded number that is in range.
-import "rand"
+import "crypto/rand"
 
 fn main() {
     let a = rand.bytes(32)

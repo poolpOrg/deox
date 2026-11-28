@@ -1,4 +1,4 @@
-// pty: std/pty and std/term, for the test that runs it under both
+// pty: std/os/pty and std/os/term, for the test that runs it under both
 // backends (pty_test.go). Without arguments it runs itself twice, each
 // time on a pseudo-terminal of its own, and reports what it saw:
 //
@@ -7,10 +7,10 @@
 //                   and panics
 import "io"
 import "os"
-import "process"
-import "pty"
+import "os/process"
+import "os/pty"
 import "strings"
-import "term"
+import "os/term"
 
 fn password() -> Result[(), io.Error] {
     let secret = term.read_password("Password: ")?

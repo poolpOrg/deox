@@ -15,8 +15,8 @@ the child panicked: true; line mode true
 status 134
 `
 
-// TestPtyProgram builds testdata/pty.dx, which uses std/pty and
-// std/term, with both backends. The program runs itself on
+// TestPtyProgram builds testdata/pty.dx, which uses std/os/pty and
+// std/os/term, with both backends. The program runs itself on
 // pseudo-terminals: once to read a password, which must not be echoed,
 // and once to enter raw mode and panic, after which the terminal must
 // be back in the mode it was in. The settings are read by stty(1),

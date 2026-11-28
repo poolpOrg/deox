@@ -22,7 +22,7 @@ tables of std/{curve25519,x25519,ed25519,rsa,ecdsa,ecdh}/vectors_test.dx.
 
 RFC 7748 §5.2 and the test vectors of the Ed25519 paper (sign.input)
 are read from the cryptography_vectors module. The tables of
-std/curve25519 are not published answers: they are computed here with
+std/crypto/curve25519 are not published answers: they are computed here with
 Python's integers, on fixed edge cases and on random inputs from a
 seeded generator, and the package's limb arithmetic must agree.
 """

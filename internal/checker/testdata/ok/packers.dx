@@ -4,15 +4,15 @@
 // output; and the checksums the formats use are computed. The lengths
 // and SHA-256 are what each tool's own -d gives through sha256sum, and
 // the checksums are the reference implementations' published values.
-import "bzip2"
+import "compress/bzip2"
 import "hash"
-import "hex"
+import "encoding/hex"
 import "io"
-import "lz4"
-import "sha256"
-import "xxhash"
-import "xz"
-import "zstd"
+import "compress/lz4"
+import "crypto/sha256"
+import "hash/xxhash"
+import "compress/xz"
+import "compress/zstd"
 
 // 2003 bytes of words, by `zstd -19`, `lz4 -9 -BD`, `xz -6`,
 // `xz --format=lzma -6` and `bzip2 -9`.

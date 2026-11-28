@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes std/hkdf/vectors_test.dx and std/pbkdf2/vectors_test.dx.
+"""Writes std/crypto/hkdf/vectors_test.dx and std/crypto/pbkdf2/vectors_test.dx.
 
 HKDF: the cases of RFC 5869 are read from cryptography_vectors; every
 output here is computed by a few lines of Python over the standard hmac

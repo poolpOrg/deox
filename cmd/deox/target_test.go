@@ -410,9 +410,9 @@ func TestTargetErrors(t *testing.T) {
 		{args: []string{"build", "-target", "linux/riscv64", "testdata/debug.dx"}, want: []string{`unknown architecture "riscv64"`, "arm64"}},
 		{args: []string{"build", "-target", "linux", "testdata/debug.dx"}, want: []string{"is not OS/ARCH", "linux/arm64"}},
 		{args: []string{"check", "testdata/debug.dx"}, env: []string{"DEOX_ARCH=mips"}, want: []string{"DEOX_ARCH", `unknown architecture "mips"`}},
-		{args: []string{"test", "-target", f, "../../std/hex"}, want: []string{"deox test builds the tests and runs them", f, target.Host().String(), "deox check -target " + f}},
-		{args: []string{"test", "-v", "-target=" + f, "../../std/hex"}, want: []string{"deox test builds the tests and runs them"}},
-		{args: []string{"test", "../../std/hex"}, env: []string{"DEOX_OS=openbsd"}, want: []string{"deox test builds the tests and runs them", "openbsd/"}},
+		{args: []string{"test", "-target", f, "../../std/encoding/hex"}, want: []string{"deox test builds the tests and runs them", f, target.Host().String(), "deox check -target " + f}},
+		{args: []string{"test", "-v", "-target=" + f, "../../std/encoding/hex"}, want: []string{"deox test builds the tests and runs them"}},
+		{args: []string{"test", "../../std/encoding/hex"}, env: []string{"DEOX_OS=openbsd"}, want: []string{"deox test builds the tests and runs them", "openbsd/"}},
 	}
 	for _, c := range cases {
 		out, err := deox(t, cache, c.env, c.args...)
@@ -427,7 +427,7 @@ func TestTargetErrors(t *testing.T) {
 		}
 	}
 	// The host as the target of test is a plain test run.
-	if out, err := deox(t, cache, nil, "test", "-target", target.Host().String(), "../../std/hex"); err != nil {
+	if out, err := deox(t, cache, nil, "test", "-target", target.Host().String(), "../../std/encoding/hex"); err != nil {
 		t.Errorf("test -target host: %v\n%s", err, out)
 	}
 }

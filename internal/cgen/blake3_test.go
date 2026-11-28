@@ -26,7 +26,7 @@ else:
 print(h.hexdigest(n))
 `
 
-// TestBlake3Interop checks std/blake3 against b3sum and against the
+// TestBlake3Interop checks std/crypto/blake3 against b3sum and against the
 // Rust library through Python's blake3 module, whichever is installed:
 // files of the sizes where the tree changes shape and a few megabytes of
 // noise, in the three modes, with the default output and a long one.

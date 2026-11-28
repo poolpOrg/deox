@@ -8,7 +8,7 @@
 // that says no more. Under a WASI runtime that is not a page, such as
 // wasmtime, a module that fetches does not start: there is no fetch to
 // import. Built for anything else, a request is an error that says
-// there is no page; std/http and std/https are the clients there.
+// there is no page; std/net/http and std/net/https are the clients there.
 
 import "io"
 

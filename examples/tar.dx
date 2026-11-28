@@ -1,4 +1,4 @@
-// tar: an archiver over std/tar.
+// tar: an archiver over std/archive/tar.
 //
 //   tar c ARCHIVE PATH...   write the paths, walking directories
 //   tar t ARCHIVE           list the archive: mode, size, name
@@ -16,15 +16,15 @@
 // plain. On reading, the first bytes decide, whatever the name:
 // gzip, Zstandard, xz and bzip2 are recognised by archive.detect.
 import "archive"
-import "bzip2"
-import "gzip"
+import "compress/bzip2"
+import "compress/gzip"
 import "io"
 import "os"
 import "path"
 import "strings"
-import "tar"
-import "xz"
-import "zstd"
+import "archive/tar"
+import "compress/xz"
+import "compress/zstd"
 
 enum TarError {
     Io(io.Error)

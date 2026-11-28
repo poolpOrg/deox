@@ -1,5 +1,5 @@
 // The snippets of docs/from-python.md, in one program that compiles.
-import "json"
+import "encoding/json"
 import "os"
 import "strings"
 

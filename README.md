@@ -201,9 +201,9 @@ go build -o deox ./cmd/deox
 ./wordcount examples/*.dx
 ./deox build -o app internal/checker/testdata/modules/app/cmd/app   # a package in a module
 ./deox test std/strings                                            # a package's @test functions
-./deox test -bench std/sha256                                      # its tests, then its @bench functions
+./deox test -bench std/crypto/sha256                                      # its tests, then its @bench functions
 ./deox test -fuzz=NAME -fuzztime=1m DIR                            # feed a @fuzz function inputs; a failing one is kept
-./deox test -cover -coverprofile=cover.out std/json                # and the share of its statements they ran
+./deox test -cover -coverprofile=cover.out std/encoding/json                # and the share of its statements they ran
 ./deox test -cover std/...                                         # every package below a directory, a line each
 ./deox cover -func=cover.out                                       # per function; -html=cover.out -o cover.html for a page
 ./deox bind -l z -o zlib.dx /usr/include/zlib.h                    # the declarations of a C header, read by clang
@@ -397,6 +397,6 @@ key when a run has to be repeated exactly (SPEC §8.2).
 
 ## Licence
 
-ISC; see [LICENSE](LICENSE). `std/aes` and `std/aesgcm` follow BearSSL's
+ISC; see [LICENSE](LICENSE). `std/crypto/aes` and `std/crypto/aesgcm` follow BearSSL's
 constant-time code and carry its MIT notice; the runtime holds an
 excerpt of Valgrind's client-request header under its BSD-style notice.

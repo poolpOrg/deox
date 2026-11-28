@@ -1,8 +1,8 @@
-// What the types of std/tls allow: a session has one owner, and can be
+// What the types of std/crypto/tls allow: a session has one owner, and can be
 // handed to a task but not duplicated; a context is shared by copying
 // it; neither opens a way to the C objects inside.
 import "net"
-import "tls"
+import "crypto/tls"
 
 fn serve(c: own tls.Conn) {
     c.close()

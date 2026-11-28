@@ -15,7 +15,7 @@
 //   (three u32, little-endian)  256 code lengths  the bit stream
 //
 // A string holds arbitrary bytes, so data is a string throughout.
-import "binary"
+import "encoding/binary"
 import "os"
 import "strings"
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes std/scrypt/vectors_test.dx: known answers for scrypt.
+"""Writes std/crypto/scrypt/vectors_test.dx: known answers for scrypt.
 
 The four test vectors of RFC 7914 section 12 are read from
 cryptography_vectors. Every key is hashlib.scrypt's (OpenSSL's libcrypto

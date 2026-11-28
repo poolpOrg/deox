@@ -3,12 +3,12 @@
 // WebSocket upgrade on /ws, and HTTP/2 to a client that starts with
 // it.
 import "context"
-import "http"
-import "http2"
+import "net/http"
+import "net/http2"
 import "net"
 import "strings"
 import "sync"
-import "websocket"
+import "net/websocket"
 
 fn shout(conn: own websocket.Conn) {
     mut c = conn

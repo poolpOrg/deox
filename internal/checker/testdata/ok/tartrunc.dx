@@ -1,9 +1,9 @@
-import "flate"
-import "gzip"
+import "compress/flate"
+import "compress/gzip"
 import "io"
 import "strings"
-import "tar"
-import "zstd"
+import "archive/tar"
+import "compress/zstd"
 
 struct Mem { sb: strbuf }
 

@@ -19,7 +19,7 @@ import (
 )
 
 // archiveTool compiles testdata/archive.dx, the command the tests below
-// drive: std/tar, std/zip, std/zstd, std/lz4, std/xz and std/bzip2 from
+// drive: std/archive/tar, std/archive/zip, std/compress/zstd, std/compress/lz4, std/compress/xz and std/compress/bzip2 from
 // the command line.
 func archiveTool(t *testing.T) string {
 	t.Helper()
@@ -118,10 +118,10 @@ func packers() []packer {
 	return all
 }
 
-// TestArchiveCompression checks std/zstd, std/lz4, std/xz and std/bzip2
+// TestArchiveCompression checks std/compress/zstd, std/compress/lz4, std/compress/xz and std/compress/bzip2
 // against the system's tools in both directions: what each tool writes,
 // at several levels and with the options that change the format, is read
-// here in one call and through the Reader; what std/zstd and std/lz4
+// here in one call and through the Reader; what std/compress/zstd and std/compress/lz4
 // write, in one call and through the Writer, is read by the tool. Each
 // tool's half is skipped when the tool is absent.
 func TestArchiveCompression(t *testing.T) {
@@ -429,7 +429,7 @@ func zipListing(path string) string {
 
 // TestArchiveSuite reads the archives under testdata/archives, which are
 // Go's own test archives for archive/tar and archive/zip (see the README
-// there), and requires the listing std/tar and std/zip give of each to
+// there), and requires the listing std/archive/tar and std/archive/zip give of each to
 // be the one Go's packages give: every member, its fields and the CRC-32
 // of its content, or an error at the same place.
 func TestArchiveSuite(t *testing.T) {
@@ -587,7 +587,7 @@ with tarfile.open(sys.argv[1]) as t:
     t.extractall(sys.argv[2], filter="fully_trusted")
 `
 
-// TestArchiveTar checks std/tar against GNU tar, bsdtar, Python's
+// TestArchiveTar checks std/archive/tar against GNU tar, bsdtar, Python's
 // tarfile and Go's archive/tar: an archive each of them writes of the
 // same tree, in every format it has, is listed here as Go lists it and
 // extracted here to the same tree; and the archive tar.create writes is
@@ -764,7 +764,7 @@ func TestArchiveTar(t *testing.T) {
 		}
 	}
 	if len(archives) == 0 && len(readers) == 0 {
-		t.Log("no tar tool is installed: std/tar was checked against Go's archive/tar only")
+		t.Log("no tar tool is installed: std/archive/tar was checked against Go's archive/tar only")
 	}
 }
 
@@ -798,7 +798,7 @@ with zipfile.ZipFile(sys.argv[1]) as z:
     z.extractall(sys.argv[2])
 `
 
-// TestArchiveZip checks std/zip against Info-ZIP's zip and unzip,
+// TestArchiveZip checks std/archive/zip against Info-ZIP's zip and unzip,
 // Python's zipfile, bsdtar and Go's archive/zip: archives they write of
 // the same tree, stored and deflated, with ZIP64 forced, streamed from
 // standard input with a data descriptor, are listed here as Go lists
@@ -1027,7 +1027,7 @@ func namesAndSizes(tree string, dropLinks bool) string {
 	return strings.Join(out, "\n") + "\n"
 }
 
-// rawTar is a tar archive of members whose names std/tar's own Writer
+// rawTar is a tar archive of members whose names std/archive/tar's own Writer
 // and Go's would refuse or rewrite: a header block written by hand.
 func rawTar(members [][3]string) []byte {
 	var out bytes.Buffer

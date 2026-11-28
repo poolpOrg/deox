@@ -1,13 +1,13 @@
 // The ciphers of the standard library: ChaCha20, Poly1305 and AES on
 // their own, the AEADs built from them, and one picked at run time
 // through the common shape.
-import "aead"
-import "aes"
-import "aesgcm"
-import "chacha20"
-import "chacha20poly1305"
-import "hex"
-import "poly1305"
+import "crypto/aead"
+import "crypto/aes"
+import "crypto/aesgcm"
+import "crypto/chacha20"
+import "crypto/chacha20poly1305"
+import "encoding/hex"
+import "crypto/poly1305"
 
 // The bytes from..from+n-1.
 fn count(from: int, n: int) -> string {

@@ -1,4 +1,4 @@
-// b3: std/blake3 behind a command line, for the test that checks it
+// b3: std/crypto/blake3 behind a command line, for the test that checks it
 // against b3sum(1) and the Rust library's Python binding.
 //
 //   b3 hash LEN FILE              LEN bytes of output, in hex
@@ -8,8 +8,8 @@
 // The file is hashed twice, at once and in pieces of uneven sizes, and
 // the output read twice, at once and in pieces; b3 fails unless all of
 // it agrees.
-import "blake3"
-import "hex"
+import "crypto/blake3"
+import "encoding/hex"
 import "os"
 import "strings"
 

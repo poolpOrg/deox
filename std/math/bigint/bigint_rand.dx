@@ -1,0 +1,78 @@
+@build(os != "none")
+
+// What takes its randomness from the system (std/crypto/rand), which a target
+// with no system does not have: there, pass the random bytes in.
+
+import "crypto/rand"
+
+/// A uniformly random Int from 0 up to 2^bits, from the operating
+/// system's generator.
+pub fn random_bits(bits: size) -> Int {
+    let n = (bits + 7) / 8
+    let raw = rand.bytes(n)
+    mut m = List[u64].filled((n + 7) / 8, 0)
+    for i in 0..n { m[i / 8] = m[i / 8] | (u64(raw[i]) << u64(8 * (i % 8))) }
+    if bits % 64 != 0 && m.len() > 0 {
+        let top = m.len() - 1
+        m[top] = m[top] & ((u64(1) << u64(bits % 64)) - 1)
+    }
+    trim(&m)
+    return Int{ neg: false, mag: m }
+}
+
+/// A uniformly random Int from 0 up to n, n excluded, from the
+/// operating system's generator, without bias. None when n is not
+/// above zero.
+pub fn random_below(n: Int) -> Option[Int] {
+    if n.sign() <= 0 { return None }
+    let bits = n.bit_len()
+    // Each draw is below n more than half the time.
+    loop {
+        let r = random_bits(bits)
+        if cmp_mag(r.mag, n.mag) < 0 { return Some(r) }
+    }
+}
+
+/// A uniformly random Int from lo up to hi, hi excluded. None when the
+/// range is empty.
+pub fn random_range(lo: Int, hi: Int) -> Option[Int] {
+    let r = random_below(hi.sub(lo))?
+    return Some(lo.add(r))
+}
+
+/// Whether x is prime. Exact below 2^64, by Miller-Rabin with the
+/// bases that are known to suffice there. Above, after division by the
+/// small primes, Miller-Rabin with base 2 and then `rounds` bases
+/// drawn at random by the operating system's generator: a composite
+/// passes with probability under 4^-rounds whoever chose it, since the
+/// bases cannot be foreseen. Negative numbers, 0 and 1 are not prime.
+pub fn (x: Int) is_probable_prime(rounds: int) -> bool {
+    if x.neg || x.mag.len() == 0 { return false }
+    if x.mag.len() == 1 { return is_prime64(x.mag[0]) }
+    if x.mag[0] & 1 == 0 { return false }
+    for i in 0..small_primes.len() {
+        let (_, r) = divrem_small(x.mag, small_primes[i])
+        if r == 0 { return false }
+    }
+    let n1 = x.sub(one())
+    let s = n1.trailing_zeros() or 0
+    let d = n1.shr(s)
+    let mont = new_mont(x.mag)
+    mut two = List[u64]()
+    two.push(2)
+    if !mont.strong_probable_prime(two, d.mag, s, n1.mag) { return false }
+    let three = from_u64(3)
+    for _ in 0..rounds {
+        // A base from 2 to n - 2.
+        let a = random_below(x.sub(three)) or return false
+        if !mont.strong_probable_prime(a.add(from_u64(2)).mag, d.mag, s, n1.mag) { return false }
+    }
+    return true
+}
+
+/// Whether x is prime: exact below 2^64, and above it
+/// `is_probable_prime(32)`, wrong for a composite with probability
+/// under 2^-64.
+pub fn (x: Int) is_prime() -> bool {
+    return x.is_probable_prime(32)
+}

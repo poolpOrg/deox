@@ -11,18 +11,18 @@
 //
 // Each line of output answers one: `ok` and the results, or `err` and
 // what was wrong.
-import "ecdh"
-import "ecdsa"
-import "ed25519"
-import "hex"
+import "crypto/ecdh"
+import "crypto/ecdsa"
+import "crypto/ed25519"
+import "encoding/hex"
 import "os"
-import "pem"
-import "pkey"
-import "rsa"
+import "encoding/pem"
+import "crypto/pkey"
+import "crypto/rsa"
 import "strings"
 import "time"
-import "x25519"
-import "x509"
+import "crypto/x25519"
+import "crypto/x509"
 
 fn bytes(s: string) -> Result[string, string] {
     if s == "-" { return Ok("") }

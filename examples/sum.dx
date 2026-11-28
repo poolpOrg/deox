@@ -11,12 +11,12 @@
 // files in chunks and hash them; the main task collects the results and
 // sorts them, so the output does not depend on which worker finished
 // first.
-import "blake3"
+import "crypto/blake3"
 import "flag"
 import "io"
 import "os"
 import "path"
-import "sha256"
+import "crypto/sha256"
 import "strings"
 
 enum Outcome {

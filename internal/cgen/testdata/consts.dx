@@ -1,5 +1,5 @@
 import "math"
-import "xxhash"
+import "hash/xxhash"
 
 // Package-level `let` numbers, bools and runes are constants of the
 // program: each use below must compile to the value itself.

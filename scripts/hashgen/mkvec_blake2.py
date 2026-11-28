@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes std/blake2/vectors_test.dx: known answers for BLAKE2b and BLAKE2s.
+"""Writes std/crypto/blake2/vectors_test.dx: known answers for BLAKE2b and BLAKE2s.
 
 Every digest is hashlib's. The digests of the full sizes with no key,
 which is all openssl(1) computes, must also be what `openssl dgst

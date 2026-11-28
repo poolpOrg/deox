@@ -5,8 +5,8 @@
 //   urlcheck selftest
 import "context"
 import "flag"
-import "http"
-import "json"
+import "net/http"
+import "encoding/json"
 import "net"
 import "os"
 import "strings"

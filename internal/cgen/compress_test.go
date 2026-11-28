@@ -59,7 +59,7 @@ func compressInputs(t *testing.T) map[string][]byte {
 	}
 }
 
-// TestCompressionInterop checks std/flate, std/gzip and std/zlib against
+// TestCompressionInterop checks std/compress/flate, std/compress/gzip and std/compress/zlib against
 // the system's gzip and Python's zlib, in both directions: what they
 // write must be read here, and what is written here must be read by
 // them. Each tool's half is skipped when the tool is absent.

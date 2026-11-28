@@ -2,7 +2,7 @@
 // integer and bit helpers, durations, calendar dates, and the seeded
 // generator's new distributions.
 import "math"
-import "random"
+import "math/random"
 import "time"
 
 fn main() {

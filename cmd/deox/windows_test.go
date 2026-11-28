@@ -264,10 +264,7 @@ func TestWindowsStdTests(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	entries, err := os.ReadDir(std)
-	if err != nil {
-		t.Fatal(err)
-	}
+	pkgs := stdDirs(t, std)
 	// The runtime once, for all of them.
 	rtDir := t.TempDir()
 	h, rt := cgen.Runtime()
@@ -287,14 +284,10 @@ func TestWindowsStdTests(t *testing.T) {
 			t.Errorf("only %d packages' tests were linked for %s", n, windows)
 		}
 	})
-	for _, e := range entries {
-		if !e.IsDir() {
-			continue
-		}
-		pkg := e.Name()
+	for _, pkg := range pkgs {
 		t.Run(pkg, func(t *testing.T) {
 			t.Parallel()
-			info, errs := checker.CheckDir(checker.Config{StdRoot: std, Test: true, Target: windows}, filepath.Join(std, pkg))
+			info, errs := checker.CheckDir(checker.Config{StdRoot: std, Test: true, Target: windows}, filepath.Join(std, filepath.FromSlash(pkg)))
 			if len(errs) > 0 {
 				t.Fatalf("std/%s does not check for %s: %v", pkg, windows, errs[0])
 			}
@@ -469,4 +462,32 @@ func TestWindowsExecutableIsRead(t *testing.T) {
 		t.Errorf("only %d functions compared with nm", checked)
 	}
 	t.Logf("%d functions at nm's addresses; line table of %d bytes, DWARF %d", checked, lineSize, version)
+}
+
+// stdDirs returns the packages under root, as paths relative to it
+// written with slashes, crypto/sha256: the directories that hold .dx
+// files, but testdata.
+func stdDirs(t *testing.T, root string) []string {
+	t.Helper()
+	var dirs []string
+	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() && d.Name() == "testdata" {
+			return filepath.SkipDir
+		}
+		if !d.IsDir() || path == root {
+			return nil
+		}
+		if dx, _ := filepath.Glob(filepath.Join(path, "*.dx")); len(dx) > 0 {
+			rel, _ := filepath.Rel(root, path)
+			dirs = append(dirs, filepath.ToSlash(rel))
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("reading the standard library: %v", err)
+	}
+	return dirs
 }

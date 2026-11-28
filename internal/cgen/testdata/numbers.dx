@@ -1,4 +1,4 @@
-// numbers: std/bigint and std/decimal driven by a file of requests, for
+// numbers: std/math/bigint and std/math/decimal driven by a file of requests, for
 // the tests that check them against Python's integers, Go's math/big,
 // Python's decimal module and the General Decimal Arithmetic test
 // suite.
@@ -11,8 +11,8 @@
 // the result, two results separated by a space for a division, `none`
 // where a bigint has none and `error: ` with a word where a decimal
 // has none.
-import "bigint"
-import "decimal"
+import "math/bigint"
+import "math/decimal"
 import "os"
 import "strings"
 

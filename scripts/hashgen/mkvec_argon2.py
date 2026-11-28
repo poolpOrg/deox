@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes std/argon2/vectors_test.dx: known answers for Argon2.
+"""Writes std/crypto/argon2/vectors_test.dx: known answers for Argon2.
 
 Every tag is computed by the reference implementation in C, through the
 argon2-cffi package (pip install argon2-cffi): by its full context, which

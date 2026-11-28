@@ -262,7 +262,7 @@ func passwordRequests(rng *rand.Rand) []string {
 	return reqs
 }
 
-// TestPasswordsInterop checks std/blake2, argon2, scrypt, bcrypt and
+// TestPasswordsInterop checks std/crypto/blake2, argon2, scrypt, bcrypt and
 // password against Python's hashlib, argon2-cffi (the reference
 // implementation of Argon2), bcrypt and passlib, and against openssl(1)
 // where it computes the same thing: every algorithm on awkward inputs,

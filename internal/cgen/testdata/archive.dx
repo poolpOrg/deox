@@ -19,16 +19,16 @@
 // plus 100 for block checksums. A failure is one line on standard
 // error starting with "archive: " and exit status 1.
 import "archive"
-import "bzip2"
+import "compress/bzip2"
 import "hash"
 import "io"
-import "lz4"
+import "compress/lz4"
 import "os"
 import "strings"
-import "tar"
-import "xz"
-import "zip"
-import "zstd"
+import "archive/tar"
+import "compress/xz"
+import "archive/zip"
+import "compress/zstd"
 
 fn fail(msg: string) -> never {
     eprint(f"archive: {msg}")

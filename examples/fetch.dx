@@ -15,7 +15,7 @@
 // it does not depend on which task finished first.
 import "context"
 import "flag"
-import "http"
+import "net/http"
 import "net"
 import "os"
 import "strings"

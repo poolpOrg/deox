@@ -66,22 +66,15 @@ func hostCC() string { return target.HostCC(target.OnPath) }
 // least one _test.dx file and those with none.
 func stdPackages(t *testing.T, root string) (tested, untested []string) {
 	t.Helper()
-	entries, err := os.ReadDir(root)
-	if err != nil {
-		t.Fatalf("reading the standard library: %v", err)
-	}
-	for _, e := range entries {
-		if !e.IsDir() {
-			continue
-		}
-		tests, err := filepath.Glob(filepath.Join(root, e.Name(), "*_test.dx"))
+	for _, name := range stdDirs(t, root) {
+		tests, err := filepath.Glob(filepath.Join(root, filepath.FromSlash(name), "*_test.dx"))
 		if err != nil {
 			t.Fatal(err)
 		}
 		if len(tests) > 0 {
-			tested = append(tested, e.Name())
+			tested = append(tested, name)
 		} else {
-			untested = append(untested, e.Name())
+			untested = append(untested, name)
 		}
 	}
 	return tested, untested
@@ -260,4 +253,32 @@ func TestBenchOptLevel(t *testing.T) {
 			t.Errorf("bench=%v mode=%s: the C compiler was run with %q; want %s and no %s", tc.bench, tc.mode, strings.TrimSpace(string(args)), tc.want, tc.not)
 		}
 	}
+}
+
+// stdDirs returns the packages under root, as paths relative to it
+// written with slashes, crypto/sha256: the directories that hold .dx
+// files, but testdata.
+func stdDirs(t *testing.T, root string) []string {
+	t.Helper()
+	var dirs []string
+	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() && d.Name() == "testdata" {
+			return filepath.SkipDir
+		}
+		if !d.IsDir() || path == root {
+			return nil
+		}
+		if dx, _ := filepath.Glob(filepath.Join(path, "*.dx")); len(dx) > 0 {
+			rel, _ := filepath.Rel(root, path)
+			dirs = append(dirs, filepath.ToSlash(rel))
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("reading the standard library: %v", err)
+	}
+	return dirs
 }

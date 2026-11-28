@@ -13,8 +13,10 @@ import (
 // hostedStd are the standard packages a target with no system cannot
 // have at all: what they are is the system's (docs/freestanding.md).
 var hostedStd = []string{
-	"context", "ecdh", "ecdsa", "flag", "http", "http2", "https", "log", "net", "os", "pkey", "postgres", "process", "pty",
-	"rand", "rsa", "runtime", "sql", "sqlite", "sync", "term", "tls", "websocket", "wss", "x509",
+	"context", "crypto/ecdh", "crypto/ecdsa", "crypto/pkey", "crypto/rand", "crypto/rsa",
+	"crypto/tls", "crypto/x509", "database/postgres", "database/sql", "database/sqlite", "flag",
+	"log", "net", "net/http", "net/http2", "net/https", "net/websocket", "net/wss", "os",
+	"os/process", "os/pty", "os/term", "runtime", "sync",
 }
 
 // TestStdSortsForNone checks every standard package for none/amd64,
@@ -22,16 +24,13 @@ var hostedStd = []string{
 // refused as a whole, and the refused ones are those of hostedStd:
 // nothing in between, no package that half builds.
 func TestStdSortsForNone(t *testing.T) {
-	entries, err := os.ReadDir(stdRoot)
-	if err != nil {
-		t.Fatal(err)
-	}
+	pkgs := stdDirs(t, stdRoot)
 	// WASI has files, clocks, randomness and tasks on one thread, so the
 	// system's packages that need no more than those build there.
 	wasiStd := []string{}
 	for _, p := range hostedStd {
 		switch p {
-		case "context", "flag", "log", "os", "rand", "sync":
+		case "context", "flag", "log", "os", "crypto/rand", "sync":
 		default:
 			wasiStd = append(wasiStd, p)
 		}
@@ -42,18 +41,18 @@ func TestStdSortsForNone(t *testing.T) {
 			hosted = wasiStd
 		}
 		var refused []string
-		for _, e := range entries {
-			if !e.IsDir() || e.Name() == "prelude" {
+		for _, name := range pkgs {
+			if name == "prelude" {
 				continue
 			}
-			dir := filepath.Join(stdRoot, e.Name())
+			dir := filepath.Join(stdRoot, filepath.FromSlash(name))
 			_, errs := CheckDir(Config{StdRoot: stdRoot, Target: tg}, dir)
 			switch {
 			case len(errs) == 0:
 			case len(errs) == 1 && strings.Contains(errs[0].Msg, "no .dx files in") && strings.HasSuffix(errs[0].Msg, "for "+tg.String()):
-				refused = append(refused, e.Name())
+				refused = append(refused, name)
 			default:
-				t.Errorf("%s: %s half builds: %v", tg, e.Name(), errs[0])
+				t.Errorf("%s: %s half builds: %v", tg, name, errs[0])
 			}
 		}
 		sort.Strings(refused)
@@ -98,4 +97,32 @@ fn main() {
 	if _, errs := Check(Config{StdRoot: stdRoot, Target: target.Target{OS: "linux", Arch: "amd64"}}, "m.dx", src); len(errs) != 0 {
 		t.Errorf("on linux: %v", errs)
 	}
+}
+
+// stdDirs returns the packages under root, as paths relative to it
+// written with slashes, crypto/sha256: the directories that hold .dx
+// files, but testdata.
+func stdDirs(t *testing.T, root string) []string {
+	t.Helper()
+	var dirs []string
+	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() && d.Name() == "testdata" {
+			return filepath.SkipDir
+		}
+		if !d.IsDir() || path == root {
+			return nil
+		}
+		if dx, _ := filepath.Glob(filepath.Join(path, "*.dx")); len(dx) > 0 {
+			rel, _ := filepath.Rel(root, path)
+			dirs = append(dirs, filepath.ToSlash(rel))
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("reading the standard library: %v", err)
+	}
+	return dirs
 }

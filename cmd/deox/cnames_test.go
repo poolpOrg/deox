@@ -9,7 +9,7 @@ import (
 )
 
 // TestStreamNamedFields builds a program whose structs have fields
-// named stdin, stdout and stderr, and uses std/process, which has two:
+// named stdin, stdout and stderr, and uses std/os/process, which has two:
 // the names are macros in every C library but glibc, so this is run
 // against musl as well where musl-gcc is installed, which also makes it
 // the test of a cross build through $CC that is run.

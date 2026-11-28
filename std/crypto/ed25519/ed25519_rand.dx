@@ -1,0 +1,13 @@
+@build(os != "none")
+
+// What takes its randomness from the system (std/crypto/rand), which a target
+// with no system does not have: there, pass the random bytes in.
+
+import "crypto/rand"
+
+/// A fresh seed from `rand` and its public key, in that order.
+pub fn generate() -> (string, string) {
+    let seed = rand.bytes(seed_size)
+    let public = text32(expand(seed).public)
+    return (seed, public)
+}

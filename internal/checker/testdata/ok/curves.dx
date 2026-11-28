@@ -1,9 +1,9 @@
 // Curve25519 in the standard library: key agreement with x25519,
 // signatures with ed25519, and their keys as files carry them.
-import "ed25519"
-import "hex"
-import "pem"
-import "x25519"
+import "crypto/ed25519"
+import "encoding/hex"
+import "encoding/pem"
+import "crypto/x25519"
 
 fn raw(h: string) -> string {
     return hex.decode(h) or panic("hex")

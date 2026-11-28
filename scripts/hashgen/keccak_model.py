@@ -1,7 +1,7 @@
 """A plain Python model of Keccak-f[1600], SHA-3, SHAKE, cSHAKE and KMAC
 (FIPS 202, SP 800-185), with its constants computed from their definitions.
 
-It exists to derive the constants of std/sha3 and the cSHAKE answers that
+It exists to derive the constants of std/crypto/sha3 and the cSHAKE answers that
 hashlib cannot give. check() proves it against hashlib and openssl first.
 """
 import hashlib

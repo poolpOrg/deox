@@ -16,7 +16,7 @@ const bytesWant = "bcdefghfghfghfghabc..xyzABABCD0123456 defg 37\n" +
 	"0\n"
 
 // TestBytePrimitives: the bulk operations on strbuf, the word loads and
-// stores of std/binary, std/bytes and std/slices under both backends.
+// stores of std/encoding/binary, std/bytes and std/slices under both backends.
 // copy_within is held against a byte-at-a-time model over every start
 // and length of short builders and over long random ones (the last
 // line counts the differences), and each operation given a range that
@@ -68,7 +68,7 @@ func TestBytePrimitives(t *testing.T) {
 	run("LLVM", compileLLVM(t, bc, ll))
 }
 
-// TestLZDecoders: std/lz4 and std/zstd decode onto one buffer with
+// TestLZDecoders: std/compress/lz4 and std/compress/zstd decode onto one buffer with
 // copy_within, push and word loads. Data with literals, runs and
 // matches near and far goes through each, in one call and through a
 // Reader fed a few bytes at a time, under both backends: the first

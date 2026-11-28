@@ -1,4 +1,4 @@
-// sqlite: std/sql over std/sqlite, for the test that runs it under
+// sqlite: std/database/sql over std/database/sqlite, for the test that runs it under
 // both backends and under valgrind (sqlite_test.go).
 //
 //   sqlite demo PATH     a session whose output the test knows
@@ -6,10 +6,10 @@
 //   sqlite exit PATH     leaves the process inside a transaction
 //   sqlite count PATH    how many rows the two above left
 import "context"
-import "decimal"
+import "math/decimal"
 import "os"
-import "sql"
-import "sqlite"
+import "database/sql"
+import "database/sqlite"
 import "time"
 
 fn say[T](what: string, r: Result[T, sql.Error]) {

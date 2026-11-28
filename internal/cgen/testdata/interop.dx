@@ -7,12 +7,12 @@
 //
 // unpack reads gzip through a gzip.Reader in odd-sized pieces as well,
 // and fails unless both ways agree.
-import "flate"
-import "gzip"
+import "compress/flate"
+import "compress/gzip"
 import "io"
 import "os"
 import "strings"
-import "zlib"
+import "compress/zlib"
 
 struct Problem {
     why: string

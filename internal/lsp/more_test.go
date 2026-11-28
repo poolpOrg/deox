@@ -324,7 +324,7 @@ func TestCompletionOfWords(t *testing.T) {
 	// In an import's string: the standard packages and the module's own.
 	src = "import \"\"\n\nfn main() {\n}\n"
 	items = complete(src, "\"", 1)
-	for _, want := range []string{"strings", "hex", "example.com/app/util"} {
+	for _, want := range []string{"strings", "encoding/hex", "example.com/app/util"} {
 		if it, ok := items[want]; !ok || it.TextEdit == nil || it.TextEdit.NewText != want {
 			t.Errorf("in an import: %q is missing or has no edit; got %d items", want, len(items))
 		}
@@ -368,8 +368,8 @@ func TestCodeActions(t *testing.T) {
 			"/// Doc.\nfn main() {\n    print(strings.to_upper(\"a\"))\n}\n",
 			"strings", "Import \"strings\"", "import \"strings\"\n\n/// Doc.\nfn main()"},
 		{"an import nothing uses",
-			"import \"strings\"\nimport \"hex\"\n\nfn main() {\n    print(hex.encode(\"a\"))\n}\n",
-			"import \"strings\"", "unused import \"strings\"", "import \"hex\"\n\nfn main()"},
+			"import \"strings\"\nimport \"encoding/hex\"\n\nfn main() {\n    print(hex.encode(\"a\"))\n}\n",
+			"import \"strings\"", "unused import \"strings\"", "import \"encoding/hex\"\n\nfn main()"},
 		{"var for mut",
 			"fn main() {\n    var x = 1\n    x += 1\n    print(f\"{x}\")\n}\n",
 			"var x", "mut for var", "    mut x = 1\n"},
@@ -422,7 +422,7 @@ func TestCodeActions(t *testing.T) {
 
 // TestOrganizeImports removes every unused import as one source action.
 func TestOrganizeImports(t *testing.T) {
-	src := "import \"strings\"\nimport \"hex\"\nimport \"os\"\n\nfn main() {\n    print(hex.encode(\"a\"))\n}\n"
+	src := "import \"strings\"\nimport \"encoding/hex\"\nimport \"os\"\n\nfn main() {\n    print(hex.encode(\"a\"))\n}\n"
 	path := filepath.Join(write(t, map[string]string{"main.dx": src}), "main.dx")
 	c := start(t, stdRoot(t))
 	c.initialize()
@@ -436,7 +436,7 @@ func TestOrganizeImports(t *testing.T) {
 	if len(actions) != 1 || actions[0].Kind != "source.organizeImports" {
 		t.Fatalf("actions %+v, want the one source action", actions)
 	}
-	if got := applyAll(t, src, actions[0].Edit.Changes[uriOf(path)]); got != "import \"hex\"\n\nfn main() {\n    print(hex.encode(\"a\"))\n}\n" {
+	if got := applyAll(t, src, actions[0].Edit.Changes[uriOf(path)]); got != "import \"encoding/hex\"\n\nfn main() {\n    print(hex.encode(\"a\"))\n}\n" {
 		t.Errorf("after organising imports:\n%s", got)
 	}
 	c.finish()
@@ -582,7 +582,7 @@ func TestSemanticTokens(t *testing.T) {
 }
 
 func TestFoldingRanges(t *testing.T) {
-	src := "// An overview\n// of two lines.\n\nimport \"hex\"\nimport \"strings\"\n\nfn main() {\n    let xs = [\n        1,\n        2,\n    ]\n    /* a block\n       comment */\n    if true { print(\"one line\") }\n}\n"
+	src := "// An overview\n// of two lines.\n\nimport \"encoding/hex\"\nimport \"strings\"\n\nfn main() {\n    let xs = [\n        1,\n        2,\n    ]\n    /* a block\n       comment */\n    if true { print(\"one line\") }\n}\n"
 	path := filepath.Join(write(t, map[string]string{"main.dx": src}), "main.dx")
 	c := start(t, stdRoot(t))
 	c.initialize()
@@ -861,7 +861,7 @@ func everyRequest(t *testing.T, c *client, path string, pos Position, budget tim
 // bounded time.
 func TestRandomEdits(t *testing.T) {
 	std := stdRoot(t)
-	files := []string{"hex/hex.dx", "strings/strings_test.dx", "json/json.dx", "path/path.dx"}
+	files := []string{"encoding/hex/hex.dx", "strings/strings_test.dx", "encoding/json/json.dx", "path/path.dx"}
 	rounds, seed := 40, int64(20261119)
 	if testing.Short() {
 		files, rounds = files[:2], 8

@@ -9,15 +9,15 @@
 // a gzip.Writer or a gzip.Reader, so a file larger than memory is
 // fine. OUT can be read back by gzip(1), and IN can come from it. A
 // file that turns out to be damaged leaves no OUT behind.
-import "flate"
-import "gzip"
+import "compress/flate"
+import "compress/gzip"
 import "hash"
-import "hex"
+import "encoding/hex"
 import "io"
 import "os"
 import "path"
 import "strings"
-import "zlib"
+import "compress/zlib"
 
 fn pack(src: string, dst: string) -> Result[(), gzip.Error] {
     mut input = os.open(src)?

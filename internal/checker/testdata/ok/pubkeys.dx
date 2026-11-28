@@ -2,13 +2,13 @@
 // and signatures on the NIST curves, RSA, and a certificate authority
 // of two certificates. Everything printed is fixed: the keys are, and
 // what is random, an ECDSA or a PSS signature, is only verified.
-import "ecdh"
-import "ecdsa"
-import "hex"
-import "pkey"
-import "rsa"
+import "crypto/ecdh"
+import "crypto/ecdsa"
+import "encoding/hex"
+import "crypto/pkey"
+import "crypto/rsa"
 import "time"
-import "x509"
+import "crypto/x509"
 
 // A test key, made with `openssl genpkey`: not a secret.
 let rsa_key = "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQCxgivDqiX8YhBI\n315ldbODhanAaBBSSjcw+wj4vp+fCt74OTDhEtFlITqOuyBtbjXVHgFkcTzojIIs\nK3BpNQD67B5kt/sA81U7anOm+Ju8Sm1brsyMdjLDr8okogxA6F5+2C4IVtD2vEBx\nULE0ozHUMu3y0JJKXQr/2yXayxD/A2ppi3v3SF/3KhsmhMzvE+r0IIpjXSOCGMRz\nreKMJWZN0I6wqRExoBs6p99IIJSrI0k0nBVWzPU6LMXATBM6gk1a+egc1VyGZhX6\nUYWp9wsvtFuHRfcZH51ljfQ96Dm94eecPl6n/P5nHRQvfo2twLhUojrzsRFErtEd\nfc4oUKqTAgMBAAECggEABNBe7M4vJt+8nqf6y2Lxx14B8zHfShwGeybpC2CVZklz\n2o99KogeyFCqYeHj8z516fMHs/hONTr6R3Bg0A7xQ9zQxjJ8dX4j5ZnxdlRvr3Tl\nRQNB5jKeaygtTJOzJAopOzoUUC2VOoZzHkpDRAYuUm7p0m1Nn66o9F9hG28+ZWwK\nuhxk24uoJdipFOWdKXwxwOs1sr+CReJnA3I8kbi7c+RN1aii20cAGngHd2M2BYSP\nzuVV/Z+3103ds60oiHvuIQaSndRZKHzp3bG2O2oounOngEN+ZejuTL2Oz8KBCAfj\njv/y0PDgpBWg9QJ5IUqOOUYzneLr4ky3CBHTpEEkQQKBgQDZt5XfKoc+cIntA9+Y\n6RzDdT1kkez8C41UkVqd9QpuFX2/GUTK6nGjgKeimW1Hi9MNYPcsOb7C5ffM9BlA\nVYObgmODl7aRMq3P/SYuYuaSkR8z/otpP+0VYxcCmKTRnh/e0efvejWvFdvRwEWP\noA+luC+7fzhgMlLy6Fvj6MrmSwKBgQDQuJ2cbKgET2Q5Pel3wQRSvPjbNqpjwewZ\nlI7M80sBKAjQ2FUHTHvCmw/l9fLbtYHIe+fOwr0iJUsawpF5Kd+XNKtgnwD7BstU\nyP44Yz0yoEGGOb/uoWh3cd97ic2RPcblCZepPcM9s9UtsoWA30LoMWpNs6x7UH8D\nWhL6FJU/2QKBgEduQk/L5j+IMNiAktXadcNzLcdXUUeIisAaSH7WrKtdhbozEiz5\nKnuYdGeWqxH0QDR9gdsSvxG23cxyse43oExfRUMhfZa55+j7h5FkhX3E+1XVx+uq\nO6Dut9f0OO9FT/ONLumVURO2uj5hNPFgdIHMomyD2v1ExY5Iyg1GjXttAoGAXfN8\nHrlaN/Z0qr+Po/QiOgwOCL7mm9jiqfERBnhNPswCi9+VBqAK5WJfGahIFVXygYgk\npBFMiV44HGeQi/WpS6rNqcRo8JXyWMvQgxlIps00MXM1TfkhyQJdEoLJIaOpL9fN\niMTgaZnVT6iYJ5ZXy6TSsP87mJZ3Vc7p0+AH/qECgYEAtYdqPAethwl5/ln5awAG\nosGgRsQuW73GmGOINq7gvImmc3lHLce+H7N7jbSk4jm41LWM7SeF0SssqKDsucxs\nZ7plBz8u9ArXChNfB7+ssHsiyckbLUz2zMr8ETQ07aMjaqqNJU7irjyTc5DaX5vz\nCFKfLx2Yd248OzyPT0I4I58=\n-----END PRIVATE KEY-----\n"

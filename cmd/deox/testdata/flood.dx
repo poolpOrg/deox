@@ -8,7 +8,7 @@
 // are the progressions a hash that keeps the structure of its input
 // sends to one run of slots.
 
-import "json"
+import "encoding/json"
 import "os"
 import "time"
 

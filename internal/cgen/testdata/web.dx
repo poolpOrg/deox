@@ -8,15 +8,15 @@
 //   web ws URL            a WebSocket client against an echo server
 //   web h2 HOST:PORT      an HTTP/2 client, by prior knowledge, against
 //                         a server of small.txt and big.bin
-import "http"
-import "http2"
+import "net/http"
+import "net/http2"
 import "net"
 import "os"
-import "rand"
-import "sha256"
+import "crypto/rand"
+import "crypto/sha256"
 import "strings"
 import "sync"
-import "websocket"
+import "net/websocket"
 
 fn echo(conn: own websocket.Conn) {
     mut c = conn

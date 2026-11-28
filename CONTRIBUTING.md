@@ -14,7 +14,7 @@ go build -o deox ./cmd/deox
 The binary is ignored by git. The standard library is embedded in it at
 build time and unpacked into `~/.cache/deox` on first use, so after
 editing a file under `std/` either rebuild the driver or point it at
-the tree: `DEOX_STD=$PWD/std ./deox test std/json`. The Go tests
+the tree: `DEOX_STD=$PWD/std ./deox test std/encoding/json`. The Go tests
 always read `std/` from the tree.
 
 ## Where things live
@@ -92,8 +92,8 @@ While working, run one subtest:
 ```
 go test ./internal/cgen -run 'TestPrograms/lisp|TestLLVMBackend/lisp'
 go test ./internal/testrun -run 'TestStdPackages/json$'
-./deox test std/json                     # the same tests, through the driver
-./deox test -bench std/sha256            # and its benchmarks
+./deox test std/encoding/json                     # the same tests, through the driver
+./deox test -bench std/crypto/sha256            # and its benchmarks
 go test ./internal/checker -run TestErrors
 go test ./cmd/deox -run 'TestPanicTrace/debug'
 ```
@@ -209,7 +209,7 @@ std: hkdf and pbkdf2, over any hash
 ```
 
 The area is the package or the part of the tree (`checker`, `cgen`,
-`runtime`, `parser`, `lsp`, `std`, `std/aes`, `docs`, `ci`); two areas
+`runtime`, `parser`, `lsp`, `std`, `std/crypto/aes`, `docs`, `ci`); two areas
 are joined with a comma. The body says what the change does and why, in
 plain sentences, and what was found on the way. Read `git log` for the
 tone.
@@ -243,7 +243,7 @@ sudo apt install gcc-mingw-w64-x86-64
 ./deox build -target windows/amd64 -o hello.exe examples/hello/hello.dx
 go test ./cmd/deox -run 'TestWindows|TestCrossObjects'   # every example and every std package's tests, compiled and linked
 go test ./internal/cgen -run TestWindows                   # command-line quoting and UTF-16, on this machine
-./deox test std/winpath                                  # Windows path rules, on this machine
+./deox test std/path/winpath                                  # Windows path rules, on this machine
 ```
 
 The runtime's Windows files are kept free of warnings under `-Wall

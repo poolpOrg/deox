@@ -8,13 +8,13 @@ unchanged; those Go keeps in base64 (`gnu-sparse-big.tar`,
 `go-no-datadesc-sig.zip`) are decoded. They are real archives from many
 writers, and archives built to be wrong in one particular way.
 
-`TestArchiveSuite` in `../../archive_test.go` lists each with `std/tar`
-or `std/zip` and with Go's own package, and requires the two listings
+`TestArchiveSuite` in `../../archive_test.go` lists each with `std/archive/tar`
+or `std/archive/zip` and with Go's own package, and requires the two listings
 to be the same: every member with its fields and the CRC-32 of its
 content, or an error at the same place.
 
 Only archives under 24 KB are here. Three of Go's are left out because
-`std/tar` reads them differently on purpose: `hdr-only.tar` (a
+`std/archive/tar` reads them differently on purpose: `hdr-only.tar` (a
 directory or pipe whose header claims a size has size 0 here),
 `pax-global-records.tar` (global PAX headers are checked and skipped
 here, not returned as members) and `pax-path-hdr.tar` (a PAX header

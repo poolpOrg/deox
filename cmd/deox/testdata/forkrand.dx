@@ -1,7 +1,7 @@
 // A process forks with random bytes waiting in its thread's page
-// (std/rand), and parent and child each draw sixteen more.
+// (std/crypto/rand), and parent and child each draw sixteen more.
 import "ffi"
-import "rand"
+import "crypto/rand"
 
 extern "c" fn fork() -> ffi.c_int
 extern "c" fn _exit(code: ffi.c_int)

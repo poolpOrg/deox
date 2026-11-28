@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes std/password/vectors_test.dx: stored hash strings made by other
+"""Writes std/crypto/password/vectors_test.dx: stored hash strings made by other
 libraries, for password.verify to read.
 
 Each string is made by one library and checked by another before it is

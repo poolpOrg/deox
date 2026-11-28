@@ -9,7 +9,7 @@
 // context instead and expects it to return.
 
 import "context"
-import "http"
+import "net/http"
 import "net"
 import "os"
 import "time"

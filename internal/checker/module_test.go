@@ -125,14 +125,14 @@ func TestStdInternal(t *testing.T) {
 		t.Fatal(err)
 	}
 	probe := filepath.Join(std, "internal", "probe", "probe.dx")
-	user := filepath.Join(std, "hex", "zz_uses_internal.dx")
+	user := filepath.Join(std, "encoding", "hex", "zz_uses_internal.dx")
 	overlay := map[string][]byte{
 		probe: []byte("pub fn one() -> int {\n    return 1\n}\n"),
 		user:  []byte("import \"internal/probe\"\n\npub fn probed() -> int {\n    return probe.one()\n}\n"),
 	}
 	root := t.TempDir()
 	main := filepath.Join(root, "main.dx")
-	overlay[main] = []byte("import \"hex\"\n\nfn main() {\n    print(f\"{hex.probed()}\")\n}\n")
+	overlay[main] = []byte("import \"encoding/hex\"\n\nfn main() {\n    print(f\"{hex.probed()}\")\n}\n")
 	if _, errs := CheckDir(Config{StdRoot: std, Overlay: overlay}, root); len(errs) != 0 {
 		t.Fatalf("a std package importing internal/probe: %v, want no errors", errs)
 	}

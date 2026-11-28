@@ -3,7 +3,7 @@
 // exact half of math, a destructor that a panic runs, and an overflow
 // that the host is told about.
 
-import "json"
+import "encoding/json"
 import "math"
 import "strings"
 

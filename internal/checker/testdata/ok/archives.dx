@@ -5,13 +5,13 @@
 // what Python's tarfile, zipfile and hashlib say of the same two
 // archives, not this library's word for it.
 import "archive"
-import "gzip"
-import "hex"
+import "compress/gzip"
+import "encoding/hex"
 import "io"
-import "sha256"
+import "crypto/sha256"
 import "strings"
-import "tar"
-import "zip"
+import "archive/tar"
+import "archive/zip"
 
 // t/ as `tar --format=pax --sort=name` wrote it, gzipped: a directory
 // tree with a link and a name of 120 bytes; and the same tree by

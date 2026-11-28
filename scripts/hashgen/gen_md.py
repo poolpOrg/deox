@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes std/sha1/sha1.dx and std/md5/md5.dx: the rounds are generated.
+"""Writes std/crypto/sha1/sha1.dx and std/crypto/md5/md5.dx: the rounds are generated.
 
   gen_md.py sha1|md5 OUT
 """
@@ -153,7 +153,7 @@ MD5 = dict(
 )
 
 TEMPLATE = '''@@OVERVIEW@@
-import "hex"
+import "encoding/hex"
 import "io"
 
 /// The size of a digest in bytes.

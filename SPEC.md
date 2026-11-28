@@ -1306,7 +1306,7 @@ language pleasant to write.
 Implementation status: in, for every integer type, the 128-bit ones
 included, in both backends. The wrapping forms are straight-line code
 with no trap in them, which is what arithmetic on secrets is written in
-(`std/poly1305`); the operators trap, and a trap is a branch on the
+(`std/crypto/poly1305`); the operators trap, and a trap is a branch on the
 operands. The C compiler is told that it knows nothing of the library's
 inexact functions (`-fno-builtin-cbrt` and its kin, `target.MathFlags`),
 since it would otherwise fold a call on constants with correct rounding
@@ -1923,6 +1923,16 @@ the standard library, resolved from the toolchain installation. `io`, `net`,
 `os` are standard; anything from a domain is not. It needs no entry in any
 manifest.
 
+The library is laid out as Go's is: `crypto/` (every hash, cipher, key
+and protocol, those Go keeps in golang.org/x/crypto included),
+`encoding/` (`base64`, `hex`, `binary`, `json`, `pem`), `compress/`,
+`archive/tar` and `archive/zip`, `hash/`, `math/` (`bigint`, `decimal`,
+`random`), `net/` (`http`, `https`, `http2`, `url`, `websocket`, `wss`),
+`os/` (`process`, `pty`, `term`), `path/winpath` and `database/`, the
+rest at the top. A package is named by the last element of its path, so
+`import "crypto/sha256"` is used as `sha256`; where Go's name differs
+(`math/big`, `regexp`, `os/exec`, `math/rand`) the deoxlang one is kept.
+
 Implementation status: the library is small and written in deoxlang
 where it can be, with `@builtin` bodies in the C runtime where it must
 be. What is in: `prelude` (Option, Result, Error, List with
@@ -2511,7 +2521,7 @@ every function used but one, `SSL_get1_peer_certificate`, which is
 `SSL_get_peer_certificate` there; LibreSSL needs that same name, has
 `SSL_CTX_set_options` only as a macro over `SSL_CTX_ctrl`, and may
 lack `OPENSSL_sk_num` and `OPENSSL_sk_value` under those names. Each
-is marked where it is declared in `std/tls/tls.dx`; a platform file
+is marked where it is declared in `std/crypto/tls/tls.dx`; a platform file
 with the other spelling is what a port takes. Not in: session
 resumption on the client, choosing a certificate by SNI on the server,
 certificates and keys from memory rather than from PEM files,

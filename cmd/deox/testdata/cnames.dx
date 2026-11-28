@@ -1,7 +1,7 @@
 // Fields named as the standard streams, which are macros in the C
-// library of musl, macOS and the BSDs, and std/process, whose Output has
+// library of musl, macOS and the BSDs, and std/os/process, whose Output has
 // two of them.
-import "process"
+import "os/process"
 
 struct Out {
     stdin: string

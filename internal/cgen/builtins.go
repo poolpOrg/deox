@@ -218,7 +218,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 			signo = "((const int[]){ SIGINT, SIGTERM, SIGHUP, SIGUSR1, SIGUSR2 })[p_sig.tag]"
 		}
 		body = fmt.Sprintf("int e = dx_rt_kill(self.pid, %s);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", signo, g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
-	// BEGIN pty and terminal (std/pty, std/term): the runtime's side is
+	// BEGIN pty and terminal (std/os/pty, std/os/term): the runtime's side is
 	// the block of the same name in deox.c.
 	case "term..fd":
 		body = "return (dx_int)p_f.fd;"

@@ -878,7 +878,7 @@ func TestPublicKeyOpenSSL(t *testing.T) {
 }
 
 // TestSystemRootsParse reads every certificate of the system's trust
-// store, /etc/ssl/certs, with std/x509 and with the openssl command,
+// store, /etc/ssl/certs, with std/crypto/x509 and with the openssl command,
 // and compares what the two say of each: subject, issuer, serial
 // number, validity and SHA-256 fingerprint.
 func TestSystemRootsParse(t *testing.T) {

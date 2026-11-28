@@ -8,7 +8,7 @@ import "testing"
 func TestTestFileImportsInSignatures(t *testing.T) {
 	dir := writePkg(t, map[string]string{
 		"p.dx": "pub fn one() -> int { return 1 }\n",
-		"p_test.dx": "import \"process\"\nimport \"io\"\n\n" +
+		"p_test.dx": "import \"os/process\"\nimport \"io\"\n\n" +
 			"struct Run {\n\tchild: Option[process.Child]\n\tout: process.Output\n}\n\n" +
 			"fn code_of(c: own process.Child) -> Result[int, io.Error] {\n\treturn c.wait()\n}\n\n" +
 			"fn (r: Run) status() -> int {\n\treturn r.out.status\n}\n\n" +

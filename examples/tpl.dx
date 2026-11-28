@@ -12,7 +12,7 @@
 // whole line. The template is cut into pieces, the pieces are parsed
 // into a tree, and the tree is rendered against the data.
 import "io"
-import "json"
+import "encoding/json"
 import "os"
 import "strings"
 

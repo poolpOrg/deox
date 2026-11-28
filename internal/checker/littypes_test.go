@@ -11,7 +11,7 @@ import (
 // recorded type, which hover in the language server reads: also one in
 // a pattern, a range pattern, and an array length.
 func TestLiteralTypes(t *testing.T) {
-	for _, dir := range []string{"../../std/sha256", "../../std/flate", "../../std/time"} {
+	for _, dir := range []string{"../../std/crypto/sha256", "../../std/compress/flate", "../../std/time"} {
 		info, errs := CheckDir(Config{StdRoot: stdRoot}, dir)
 		if len(errs) > 0 {
 			t.Fatalf("%s: %v", dir, errs[0])

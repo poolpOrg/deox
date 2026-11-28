@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes std/hmac/vectors_test.dx.
+"""Writes std/crypto/hmac/vectors_test.dx.
 
 The RFC cases are read from the files of the cryptography_vectors package
 (RFC 4231 and RFC 2202, verbatim), and each tag in them is recomputed with

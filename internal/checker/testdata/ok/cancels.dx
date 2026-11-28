@@ -2,7 +2,7 @@
 // data, a slow HTTP request, and a whole server.
 import "context"
 import "io"
-import "http"
+import "net/http"
 import "net"
 import "time"
 

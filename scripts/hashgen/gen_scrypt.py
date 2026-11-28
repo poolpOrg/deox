@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes the generated parts of std/scrypt/scrypt.dx and std/bcrypt/bcrypt.dx.
+"""Writes the generated parts of std/crypto/scrypt/scrypt.dx and std/crypto/bcrypt/bcrypt.dx.
 
 For scrypt, the eight rounds of the Salsa20 core over sixteen locals.
 For bcrypt, the tables Blowfish starts from, which are the hexadecimal

@@ -168,7 +168,7 @@ func wyCases(raw []byte) (cases []wyCase, skip string, err error) {
 				wc.line = fmt.Sprintf("rsa decrypt-oaep %s %s %s %s %s", hash, mgf, str(g, "privateKeyPkcs8"), f("label"), f("ct"))
 				wc.want = "ok " + hexField(str(c, "msg"))
 			case "RsaesPkcs1Decrypt":
-				return nil, "PKCS #1 v1.5 encryption is left out of std/rsa on purpose", nil
+				return nil, "PKCS #1 v1.5 encryption is left out of std/crypto/rsa on purpose", nil
 			case "EcdsaVerify":
 				wc.line, wc.want = fmt.Sprintf("ecdsa verify %s %s %s %s", hash, str(g, "publicKeyDer"), f("msg"), f("sig")), "ok true"
 			case "EcdsaP1363Verify":
@@ -361,10 +361,10 @@ func TestLibcryptoLinkedOnlyWhenImported(t *testing.T) {
 		}
 		return Links(info)
 	}
-	if libs := links("x25519", "ed25519", "curve25519", "pem"); slices.Contains(libs, "crypto") || slices.Contains(libs, "ssl") {
+	if libs := links("crypto/x25519", "crypto/ed25519", "crypto/curve25519", "encoding/pem"); slices.Contains(libs, "crypto") || slices.Contains(libs, "ssl") {
 		t.Errorf("a program that imports x25519, ed25519 and pem links %v", libs)
 	}
-	for _, name := range []string{"rsa", "ecdsa", "ecdh", "x509", "pkey"} {
+	for _, name := range []string{"crypto/rsa", "crypto/ecdsa", "crypto/ecdh", "crypto/x509", "crypto/pkey"} {
 		libs := links(name)
 		if !slices.Contains(libs, "crypto") {
 			t.Errorf("a program that imports %s links %v, without libcrypto", name, libs)

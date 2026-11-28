@@ -11,13 +11,13 @@ import (
 	"github.com/poolpOrg/deox/internal/checker"
 )
 
-// TestTLSLinkedOnlyWhenImported checks the promise std/tls is in the
+// TestTLSLinkedOnlyWhenImported checks the promise std/crypto/tls is in the
 // standard library under: its `link "ssl"` reaches a program that
 // imports tls or https and no other, so the library and plain-HTTP
 // programs build and run on a machine without OpenSSL.
 func TestTLSLinkedOnlyWhenImported(t *testing.T) {
 	needCC(t)
-	plain := []byte(`import "http"
+	plain := []byte(`import "net/http"
 import "net"
 
 fn hello(req: http.Request) -> http.Response {
@@ -81,7 +81,7 @@ fn main() -> Result[(), http.Error] {
 
 	// The other direction, checked without linking, so that it holds on
 	// a machine without the library too.
-	secure := []byte(`import "https"
+	secure := []byte(`import "net/https"
 
 fn main() {
     match https.get("https://localhost/") {

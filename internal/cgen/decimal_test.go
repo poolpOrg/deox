@@ -80,7 +80,7 @@ func randomDecimal(rng *rand.Rand) string {
 	return b.String()
 }
 
-// TestDecimalInterop compares std/decimal with Python's decimal
+// TestDecimalInterop compares std/math/decimal with Python's decimal
 // module, through the model of the library's rules in
 // scripts/decimal_vectors.py, on operations drawn at random: every
 // rounding mode and scale, operands of up to 38 digits written plainly
@@ -91,7 +91,7 @@ func TestDecimalInterop(t *testing.T) {
 	needCC(t)
 	py, err := exec.LookPath("python3")
 	if err != nil {
-		t.Skip("python3 is not installed: std/decimal is compared here with the decTest files alone")
+		t.Skip("python3 is not installed: std/math/decimal is compared here with the decTest files alone")
 	}
 	run := runNumbers(t)
 	rng := rand.New(rand.NewSource(38))
@@ -283,7 +283,7 @@ func decTestFields(line string) []string {
 
 // TestDecimalDecTest runs the General Decimal Arithmetic test suite
 // (the .decTest files of Mike Cowlishaw's decNumber, taken from
-// CPython's Lib/test/decimaltestdata) over std/decimal, for the cases
+// CPython's Lib/test/decimaltestdata) over std/math/decimal, for the cases
 // that apply to a decimal of 38 digits and a scale: finite operands
 // the library can hold, a rounding mode it has, and a result whose
 // digits end at or after the point. A case rounded to the context's

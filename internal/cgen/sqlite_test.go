@@ -43,8 +43,8 @@ after close, a Rows in hand still reads: lamp
 
 var sqliteValgrindSummary = regexp.MustCompile(`ERROR SUMMARY: (\d+) errors`)
 
-// TestSqliteProgram builds testdata/sqlite.dx, which uses std/sql
-// over std/sqlite, with both backends and checks what it prints: the
+// TestSqliteProgram builds testdata/sqlite.dx, which uses std/database/sql
+// over std/database/sqlite, with both backends and checks what it prints: the
 // types both ways, the errors with SQLite's codes, transactions and
 // savepoints, a statement stopped at its deadline, a Rows read after
 // its connection was closed. Then that a panic inside a transaction
@@ -54,7 +54,7 @@ var sqliteValgrindSummary = regexp.MustCompile(`ERROR SUMMARY: (\d+) errors`)
 func TestSqliteProgram(t *testing.T) {
 	needCC(t)
 	if !haveLibrary(t, "sqlite3") {
-		t.Skip("std/sqlite binds SQLite and this machine has no libsqlite3 to link (apt-get install libsqlite3-dev)")
+		t.Skip("std/database/sqlite binds SQLite and this machine has no libsqlite3 to link (apt-get install libsqlite3-dev)")
 	}
 	src, err := os.ReadFile("testdata/sqlite.dx")
 	if err != nil {

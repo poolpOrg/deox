@@ -81,7 +81,7 @@ func TestBrokenManifest(t *testing.T) {
 // within it.
 func TestStdPackage(t *testing.T) {
 	std := stdRoot(t)
-	path := filepath.Join(std, "hex", "hex_test.dx")
+	path := filepath.Join(std, "encoding", "hex", "hex_test.dx")
 	src, ok := readFile(path)
 	if !ok {
 		t.Fatalf("cannot read %s", path)
@@ -94,7 +94,7 @@ func TestStdPackage(t *testing.T) {
 	}
 	var loc *Location
 	c.must("textDocument/definition", where(path, at(t, string(src), "encode(", 0, 0)), &loc)
-	if loc == nil || loc.URI != uriOf(filepath.Join(std, "hex", "hex.dx")) {
+	if loc == nil || loc.URI != uriOf(filepath.Join(std, "encoding", "hex", "hex.dx")) {
 		t.Errorf("definition of encode from the package's test file: %+v", loc)
 	}
 	c.finish()

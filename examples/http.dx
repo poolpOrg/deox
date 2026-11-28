@@ -2,7 +2,7 @@
 // each request to a copy of the handler, so the hit counter lives in a
 // task of its own that answers over channels: that is how shared state
 // crosses tasks here.
-import "http"
+import "net/http"
 import "net"
 import "strings"
 

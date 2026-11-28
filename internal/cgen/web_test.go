@@ -160,7 +160,7 @@ func startLine(t *testing.T, cmd *exec.Cmd, prefix string) string {
 	return ""
 }
 
-// TestWebInterop checks std/websocket and std/http2 against other
+// TestWebInterop checks std/net/websocket and std/net/http2 against other
 // implementations, in both directions: the Python `websockets` and
 // `h2` libraries, curl, and nghttp2's client and server. One cleartext
 // port of testdata/web.dx serves HTTP/1.1, WebSocket and HTTP/2; each

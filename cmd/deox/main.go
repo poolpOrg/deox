@@ -935,9 +935,8 @@ func stdRootFor(dir string) string {
 		if abs, err := filepath.Abs(dir); err == nil {
 			dir = abs
 		}
-		parent := filepath.Dir(dir)
-		if _, err := os.Stat(filepath.Join(parent, "prelude", "prelude.dx")); err == nil {
-			return parent
+		if root, ok := stdTreeOf(dir); ok {
+			return root
 		}
 	}
 	return stdRoot()
@@ -1238,5 +1237,19 @@ func main() {
 		build(name, out, src, debug, profile, mode == "fast", cov)
 	default:
 		usage()
+	}
+}
+
+// stdTreeOf returns the standard library source tree dir is inside: the
+// nearest ancestor that holds prelude/prelude.dx, as crypto/sha256 is two
+// levels below it.
+func stdTreeOf(dir string) (string, bool) {
+	for d := filepath.Dir(dir); ; d = filepath.Dir(d) {
+		if _, err := os.Stat(filepath.Join(d, "prelude", "prelude.dx")); err == nil {
+			return d, true
+		}
+		if filepath.Dir(d) == d {
+			return "", false
+		}
 	}
 }

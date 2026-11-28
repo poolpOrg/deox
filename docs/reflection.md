@@ -13,8 +13,8 @@ Type arguments are written in brackets in deoxlang, so the bound is
 
 A program that wants to turn a struct into JSON, compare two values
 field by field, print one for debugging or map a database row onto
-one writes it out by hand, for every type. `std/json` has a dynamic
-`Value` and nothing typed; `std/sql` hands back columns one at a time.
+one writes it out by hand, for every type. `std/encoding/json` has a dynamic
+`Value` and nothing typed; `std/database/sql` hands back columns one at a time.
 The compiler derives equality and hashing for structs (§3.1), and that
 is the only code written for each field that a user does not write
 themselves.
@@ -130,7 +130,7 @@ written.
 ## Built-in types: a match on a type
 
 A serializer has to deal with the field types it cannot give methods
-to: an `int` gets no `encode` method from `std/json`, because methods
+to: an `int` gets no `encode` method from `std/encoding/json`, because methods
 are declared in their type's package. A bound can be a union, and a
 `match` on a type picks the arm:
 

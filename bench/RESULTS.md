@@ -460,7 +460,7 @@ that; in the LLVM backend it moved by -4% to +7% as the loop passes
 chose differently.
 
 Whether the plain form now costs what the hand-tuned one does was
-measured on the SHA-256 that `std/sha256` was before its rounds were
+measured on the SHA-256 that `std/crypto/sha256` was before its rounds were
 written out (`c290dbb^`), with its `add` and `rotr` helpers, against
 the same file with every call of them expanded by hand, 64 KiB per
 operation:

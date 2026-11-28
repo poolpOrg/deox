@@ -1,14 +1,14 @@
-// postgres: std/sql over std/postgres against a real server, for the
+// postgres: std/database/sql over std/database/postgres against a real server, for the
 // test that starts one (postgres_test.go).
 //
 //   postgres session URL    a session whose output the test knows
 //   postgres connect URL    connects, asks who it is, says how it went
 //   postgres md5 URL        the same, answering an MD5 challenge
 import "context"
-import "decimal"
+import "math/decimal"
 import "os"
-import "postgres"
-import "sql"
+import "database/postgres"
+import "database/sql"
 import "time"
 
 fn say[T](what: string, r: Result[T, sql.Error]) {

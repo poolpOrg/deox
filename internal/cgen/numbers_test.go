@@ -136,7 +136,7 @@ func randomBig(rng *rand.Rand, maxLimbs int) *big.Int {
 	return x
 }
 
-// TestBigintInterop compares std/bigint with Python's integers on
+// TestBigintInterop compares std/math/bigint with Python's integers on
 // operations drawn at random, operands up to 5000 bits with the shapes
 // that carry, and its primality test with Go's math/big.
 func TestBigintInterop(t *testing.T) {
@@ -175,7 +175,7 @@ func TestBigintInterop(t *testing.T) {
 	t.Run("python", func(t *testing.T) {
 		py, err := exec.LookPath("python3")
 		if err != nil {
-			t.Skip("python3 is not installed: std/bigint is compared here with nothing but Go's primality test")
+			t.Skip("python3 is not installed: std/math/bigint is compared here with nothing but Go's primality test")
 		}
 		rng := rand.New(rand.NewSource(2026))
 		ops := []string{"add", "sub", "mul", "cmp", "gcd", "and", "or", "xor", "not", "shl", "shr", "pow",

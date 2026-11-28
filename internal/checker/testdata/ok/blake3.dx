@@ -1,7 +1,7 @@
 // BLAKE3 in its three modes, streamed and at once, with a long output
 // read from the start and from far into the stream.
-import "blake3"
-import "hex"
+import "crypto/blake3"
+import "encoding/hex"
 import "io"
 
 fn input(n: size) -> string {

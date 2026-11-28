@@ -65,7 +65,7 @@ func startPostgres(t *testing.T) (port int, rootCert string) {
 	t.Helper()
 	bin := postgresBin()
 	if bin == "" {
-		t.Skip("no PostgreSQL server here (apt-get install postgresql): std/postgres is tested against a real one")
+		t.Skip("no PostgreSQL server here (apt-get install postgresql): std/database/postgres is tested against a real one")
 	}
 	dir, err := os.MkdirTemp("", "deox-pg-")
 	if err != nil {
@@ -195,7 +195,7 @@ func TestPostgresProgram(t *testing.T) {
 	slow(t, "starts a PostgreSQL server")
 	needCC(t)
 	if !haveLibrary(t, "ssl") || !haveLibrary(t, "crypto") {
-		t.Skip("std/postgres imports std/tls, which binds OpenSSL, and this machine has none to link")
+		t.Skip("std/database/postgres imports std/crypto/tls, which binds OpenSSL, and this machine has none to link")
 	}
 	port, rootCert := startPostgres(t)
 	src, err := os.ReadFile("testdata/postgres.dx")

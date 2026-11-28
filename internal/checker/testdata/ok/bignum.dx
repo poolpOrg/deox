@@ -1,7 +1,7 @@
 // Integers of any size, exact decimals and Unicode text together: the
 // expected output is Python's (cgen_test.go says how).
-import "bigint"
-import "decimal"
+import "math/bigint"
+import "math/decimal"
 import "unicode"
 
 fn hex_of(s: string) -> string {
