@@ -952,7 +952,9 @@ Inferred for concrete types, checked for generic ones, declared nowhere.
 `numeric` implies the three, since every type that meets it is a
 built-in number or a named one over a number, and a `numeric` parameter
 is the one type parameter with a default value (§11.2): `T()` is its
-zero, so `let mut acc = T()` starts a sum over any number type.
+zero, so `let mut acc = T()` starts a sum over any number type. It is
+`formattable` too, and an f-string formats it as it formats the
+number type, through that type's own `format()` when it has one.
 
 **A bound can ask about fields.** `fields[B]` is satisfied by a struct
 each of whose fields, those the bound's package can name, satisfies
@@ -2572,7 +2574,7 @@ The library is laid out as Go's is: `crypto/` (every hash, cipher, key
 and protocol, those Go keeps in golang.org/x/crypto included),
 `encoding/` (`base64`, `hex`, `binary`, `csv`, `json`, `pem`), `compress/`,
 `archive/tar` and `archive/zip`, `hash/`, `math/` (`bigint`, `decimal`,
-`random`), `time/business`, `literal` (the shapes a type takes a literal in, §4.2),
+`random`), `tensor`, `time/business`, `literal` (the shapes a type takes a literal in, §4.2),
 `net/` (`http`, `https`, `http2`, `quic`, `url`, `websocket`, `wss`),
 `os/` (`process`, `pty`, `term`), `path/winpath` and `database/`, the
 rest at the top. A package is named by the last element of its path, so
@@ -2915,6 +2917,23 @@ written. Its tests compare checksums with Python's `decimal` module
 on operands both sides draw (`scripts/decimal_vectors.py`); a Go test
 asks a running `python3` at random and runs the cases of the General
 Decimal Arithmetic test suite that apply to a fixed scale.
+`tensor` is the dense n-dimensional array, `Tensor[T: numeric]`, the
+type every numerical library passes (docs/tensors.md): the element type
+is in the type and the shape is a value, the elements are contiguous
+and row-major in a `List[T]`, and a tensor is a value that moves, with
+no views (`transpose`, `slice` and `expand` copy, `reshape` moves the
+buffer, `row(i)` and `data()` borrow it, `into_list` and `from_list`
+move it out and back). `+`, `-`, `*` and `/` are element by element and
+want one shape, `t * k`, `k * t` and `t / k` scale by a `T`, and
+`matmul` is the product of a matrix by a matrix or a vector; shapes are
+never broadcast, and a mismatch panics with both shapes and the call
+likely meant, `x.add_rows(b)` or `b.expand(...)`. The rest is what
+every array library has: `at` and `set` with an index per axis,
+`concat`, `stack`, the in-place `add_from`, `sub_from`, `mul_from` and
+`scale_by`, `sum`, `max`, `mean` and `argmax` over all elements and
+`_along` an axis, `map`, `exp`, `log`, `tanh`, `sqrt` and `softmax`
+computed in `f64`, `relu`, `to[U]()`, and formatting as NumPy prints.
+Its kernels are scalar, written once over `T`.
 `sql` is a small interface to SQL databases, the same over every
 driver, in the spirit of Go's `database/sql` without a pool: a `Conn`
 with `exec`, `query`, `query_row` and `prepare`, their `_named` forms

@@ -873,7 +873,9 @@ Inferred for concrete types, checked for generic ones, declared nowhere.
 <code>numeric</code> implies the three, since every type that meets it is a
 built-in number or a named one over a number, and a <code>numeric</code> parameter
 is the one type parameter with a default value (§11.2): <code>T()</code> is its
-zero, so <code>let mut acc = T()</code> starts a sum over any number type.</p>
+zero, so <code>let mut acc = T()</code> starts a sum over any number type. It is
+<code>formattable</code> too, and an f-string formats it as it formats the
+number type, through that type's own <code>format()</code> when it has one.</p>
 <p><strong>A bound can ask about fields.</strong> <code>fields[B]</code> is satisfied by a struct
 each of whose fields, those the bound's package can name, satisfies
 <code>B</code>, and <code>for f in fields[T]</code> walks them: checked once, with the field's
@@ -2370,7 +2372,7 @@ manifest.</p>
 and protocol, those Go keeps in golang.org/x/crypto included),
 <code>encoding/</code> (<code>base64</code>, <code>hex</code>, <code>binary</code>, <code>csv</code>, <code>json</code>, <code>pem</code>), <code>compress/</code>,
 <code>archive/tar</code> and <code>archive/zip</code>, <code>hash/</code>, <code>math/</code> (<code>bigint</code>, <code>decimal</code>,
-<code>random</code>), <code>time/business</code>, <code>literal</code> (the shapes a type takes a literal in, §4.2),
+<code>random</code>), <code>tensor</code>, <code>time/business</code>, <code>literal</code> (the shapes a type takes a literal in, §4.2),
 <code>net/</code> (<code>http</code>, <code>https</code>, <code>http2</code>, <code>quic</code>, <code>url</code>, <code>websocket</code>, <code>wss</code>),
 <code>os/</code> (<code>process</code>, <code>pty</code>, <code>term</code>), <code>path/winpath</code> and <code>database/</code>, the
 rest at the top. A package is named by the last element of its path, so
@@ -2712,6 +2714,23 @@ written. Its tests compare checksums with Python's <code>decimal</code> module
 on operands both sides draw (<code>scripts/decimal_vectors.py</code>); a Go test
 asks a running <code>python3</code> at random and runs the cases of the General
 Decimal Arithmetic test suite that apply to a fixed scale.
+<code>tensor</code> is the dense n-dimensional array, <code>Tensor[T: numeric]</code>, the
+type every numerical library passes (docs/tensors.md): the element type
+is in the type and the shape is a value, the elements are contiguous
+and row-major in a <code>List[T]</code>, and a tensor is a value that moves, with
+no views (<code>transpose</code>, <code>slice</code> and <code>expand</code> copy, <code>reshape</code> moves the
+buffer, <code>row(i)</code> and <code>data()</code> borrow it, <code>into_list</code> and <code>from_list</code>
+move it out and back). <code>+</code>, <code>-</code>, <code>*</code> and <code>/</code> are element by element and
+want one shape, <code>t * k</code>, <code>k * t</code> and <code>t / k</code> scale by a <code>T</code>, and
+<code>matmul</code> is the product of a matrix by a matrix or a vector; shapes are
+never broadcast, and a mismatch panics with both shapes and the call
+likely meant, <code>x.add_rows(b)</code> or <code>b.expand(...)</code>. The rest is what
+every array library has: <code>at</code> and <code>set</code> with an index per axis,
+<code>concat</code>, <code>stack</code>, the in-place <code>add_from</code>, <code>sub_from</code>, <code>mul_from</code> and
+<code>scale_by</code>, <code>sum</code>, <code>max</code>, <code>mean</code> and <code>argmax</code> over all elements and
+<code>_along</code> an axis, <code>map</code>, <code>exp</code>, <code>log</code>, <code>tanh</code>, <code>sqrt</code> and <code>softmax</code>
+computed in <code>f64</code>, <code>relu</code>, <code>to[U]()</code>, and formatting as NumPy prints.
+Its kernels are scalar, written once over <code>T</code>.
 <code>sql</code> is a small interface to SQL databases, the same over every
 driver, in the spirit of Go's <code>database/sql</code> without a pool: a <code>Conn</code>
 with <code>exec</code>, <code>query</code>, <code>query_row</code> and <code>prepare</code>, their <code>_named</code> forms
