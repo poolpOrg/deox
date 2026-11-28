@@ -1,8 +1,8 @@
 # iOS and Android libraries: a design sketch
 
-Status: a sketch, not a decision. Step 1 of "How it would be built" is
-done, and its *Done* paragraph says what was built and how it is
-tested; the rest is not implemented. It was
+Status: a sketch, not a decision. Steps 1 and 2 of "How it would be
+built" are done, and their *Done* paragraphs say what was built and
+how it is tested; the rest is not implemented. It was
 written to find out what it takes for a deoxlang library to run inside
 an iOS or an Android app, called from Swift or Kotlin through the C
 ABI, and how much of that is a new build mode rather than new targets.
@@ -165,7 +165,7 @@ The rule:
   thread's until the task has finished and stored its result. Parking,
   `spawn`, channels, sockets and timers all work in it, since it is a
   task like any other. It costs a wake-up of a worker and of the
-  caller, a few microseconds.
+  caller, which step 2 measured at 100 µs and more on macOS.
 
 A program that calls a parking export in a tight loop from Swift pays
 that every time; one that wants better calls a function that does the
@@ -362,6 +362,45 @@ Each step stands alone, with its own test:
    each ran; a benchmark of the call against the hand-off; a library
    that writes to a closed socket leaves the host's `SIGPIPE` handler
    as it was.
+
+   *Done.* An export the checker infers `@noblock` has a C face that
+   enters through `dx_callback_noblock` in a library
+   (`exportFunc`, `internal/cgen/placement.go`), and every other
+   through `dx_callback_call` as before; both are
+   `dx_callback_enter` in `runtime/deox.c`. "As today" turned out not
+   to be enough: the borrowed stack had no task, so the first function
+   with a cleanup frame, or a cycle root, read a worker that was not
+   there. A thread of C's own now runs such a call as a guest
+   (`dx_guest_call`): a worker and a task of the thread's own, made at
+   its first call and kept, known to no scheduler, holding no proc,
+   with `callback` at 1 so that a park panics as in any callback and
+   what it spawns goes to the global queue. This holds in a program
+   too, where a thread of C's own calling an export crashed on the
+   same read. Under the guest's foreign call, a call into an export
+   that may park is handed off as from any thread of the host's. In a
+   library `dx_os_init` no longer ignores `SIGPIPE`; `dx_lib_start`
+   blocks it on the calling thread while it makes the runtime's
+   threads, which inherit the mask (`dx_os_lib_threads`), so on Linux a
+   write on one of them gets `EPIPE` and the signal stays pending
+   there. That was not enough on Darwin, where a socket's `SIGPIPE` is
+   sent to the process and reached the host's handler on its main
+   thread: every connection the runtime makes or accepts sets
+   `SO_NOSIGPIPE` (`dx_conn_opts`), in a program as well. Tested by
+   `TestCArchive` in `cmd/deox/carchive_test.go`, under both
+   backends: the host of step 1 installs a `SIGPIPE` handler, calls
+   `greet_where`, which owns a list and returns the thread it ran on,
+   a million times over four threads and checks each answer against
+   `pthread_self`, checks that `greet_where_task`, which passes a
+   value through a channel, did not run on the caller's thread, and
+   has `greet_closed_write` write to a connection whose peer closed
+   until the write fails, with the handler still the host's and never
+   run. `BenchmarkCArchiveCall` has the host time both calls: on an
+   Apple M5 a call on the calling thread is 47 ns, and one handed to
+   the scheduler 100 to 130 µs, the wake-up of a worker parked on a
+   condition variable and then of the caller (see "Running a parking
+   call on the calling thread"). Not done: chaining to a host's handler
+   for a signal the program subscribed to (`os/signal`), which no test
+   of this step needed.
 3. **`-buildmode=c-shared`.** Position-independent objects, the runtime
    included, under a cache key of their own; the shared library and its
    header. Test: a C host that `dlopen`s `libgreet.so` (`.dylib` on
@@ -396,9 +435,13 @@ Each step stands alone, with its own test:
 - **Running a parking call on the calling thread.** A task bound to a
   thread, whose park waits on the thread's semaphore and whose waker
   signals it, would remove the hand-off, as Go's `needm` does, at the
-  cost of a second kind of task in the scheduler. Whether the
-  hand-off's microseconds ever matter on a phone is what step 2's
-  benchmark should say.
+  cost of a second kind of task in the scheduler. Step 2's benchmark
+  measured a hand-off at 100 to 130 µs on macOS, against 47 ns for a
+  call on the calling thread: far more than the few microseconds
+  guessed above, and enough to matter for a parking call made per
+  frame or per item. Spinning a worker briefly for a host's call, or a
+  thread-bound task, would each cut it; which is a question for
+  whoever first needs it.
 - **Passing more than numbers.** Strings, byte buffers and owned values
   across the boundary need a convention: a pointer and a length in, a
   value C frees with a generated `greet_free` out. Settling it is the
