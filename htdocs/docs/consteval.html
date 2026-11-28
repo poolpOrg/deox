@@ -449,13 +449,50 @@ bytes for the three targets. The parser's <code>TestConstDecl</code>, the
 formatter's golden <code>const.dx</code>, and a tree-sitter corpus case hold
 the declaration's spelling.</p>
 </li>
-<li><strong>Floats.</strong> The exact operations, rounded per operation, and the
+<li>
+<p><strong>Floats.</strong> The exact operations, rounded per operation, and the
 refusal of the inexact ones. Test: <code>mathsame.dx</code> extended so that
 each exact operation computed by a <code>const</code> equals the same
 operation at run time, bit for bit, under both backends;
 <code>TestFreestandingMath</code> compares the evaluator's <code>fmin</code>, <code>fmax</code>,
 <code>fmod</code> and <code>sqrt</code> with the runtime's on its random doubles; a
-<code>const</code> that calls <code>math.sin</code> fails with the message above.</li>
+<code>const</code> that calls <code>math.sin</code> fails with the message above.</p>
+<p><em>Done.</em> The evaluator holds <code>f32</code> and <code>f64</code> (<code>internal/checker/evalfloat.go</code>):
+a float is the bits of the double equal to it, literals and
+folded constants are rounded once to their type, and <code>+ - * /</code>,
+negation, the compound assignments, the comparisons (a NaN
+unordered), the defaults and every conversion between floats and
+integers are computed as the backends compute them. An <code>f32</code> is
+rounded to <code>float32</code> after each operation, which a double's 53
+bits make the <code>f32</code> result; each operation is a Go statement of its
+own, which Go never fuses. A conversion to an integer traps unless
+the value lies in <code>[min, max + 1)</code>, as the backends test it, and
+<code>saturate</code> gives zero for a NaN and the bounds past them. Of <code>math</code>,
+<code>sqrt</code>, <code>floor</code>, <code>ceil</code>, <code>trunc</code>, <code>round</code>, <code>abs</code>, <code>fmin</code>, <code>fmax</code>
+(as <code>deox_free.c</code>: a NaN gives way, -0 is the smaller zero), <code>fmod</code>,
+<code>fma</code>, <code>nan</code> and <code>inf</code> are computed, <code>checker.EvalMath</code>; the
+inexact ones are refused with the message above, an <code>EvalImpure</code>
+whose fix is <code>let</code>. Every NaN computed becomes the one quiet NaN,
+so no host's NaN reaches a result, and <code>Gen.constValue</code> spells it
+<code>NAN</code> and the infinities <code>INFINITY</code>, which both backends read. The
+16-bit floats, <code>to_bits</code> and <code>from_bits</code> and formatting a float are
+left for later and say so; a <code>let</code> that reaches them is computed at
+start-up as before.</p>
+<p>Tests: <code>mathsame.dx</code> computes <code>exact</code>, 28 results of every exact
+operation, the <code>f32</code> forms, the conversions and the comparisons, in
+ten <code>const</code>s over awkward arguments (signed zeros, a subnormal, an
+overflow, the infinities, a NaN, the pair where a fused
+multiply-add would differ) and compares each with the same call at
+run time, bit for bit, under both backends (<code>TestPrograms</code>,
+<code>TestLLVMBackend</code>), with a <code>math.sqrt</code> and an <code>f32</code> division as
+scalar <code>const</code>s. <code>TestStaticData</code> checks that they are static data,
+with the NaN and the infinity spelled. <code>TestFreestandingMath</code> has
+the runtime dump <code>sqrt</code>, <code>floor</code>, <code>ceil</code>, <code>trunc</code>, <code>round</code>, <code>fabs</code>,
+<code>fmin</code>, <code>fmax</code>, <code>fmod</code> and <code>fma</code> over its random doubles and holds
+<code>EvalMath</code> to every result. <code>testdata/err/consteval.dx</code> refuses a
+table of <code>math.sin</code>, a conversion that does not fit, from a value
+and from a NaN, and an <code>f16</code> operation, each with its chain.</p>
+</li>
 <li><strong>The proof: curve25519's tables.</strong> <code>std/crypto/curve25519/tables.dx</code>
 becomes a page of <code>const</code> declarations computed by the package's
 own field and group arithmetic, with compile-time checks of the

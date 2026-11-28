@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>runtime/sim · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package sim</h1>
+<p><code>import &quot;runtime/sim&quot;</code></p>
+<p>What a test sees of the simulator (docs/simulation.md): the network
+that deox test -sched runs it against.</p>
+<pre><code>let net = sim.network()
+net.latency(1 * time.millisecond, 50 * time.millisecond)</code></pre>
+<p>Under the simulator every socket is in memory and nothing leaves the
+process: a listener is an address in the network&#39;s table, and what
+one end of a connection writes reaches the other after a latency the
+seed draws, on the virtual clock. A name resolves once something
+listens or binds on it (&#34;a:7000&#34;), localhost is 127.0.0.1 and then
+::1, a dial to an address nobody listens on is refused, and a name
+nobody bound is io.Error.NotFound. Outside the simulator the network
+is the host&#39;s, and these calls change nothing, so that a test that
+sets them runs either way.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#network"><code>pub fn network() -&gt; Network</code></a></li>
+<li><a href="#Network"><code>pub struct Network { }</code></a>
+<ul>
+<li><a href="#Network.latency"><code>pub fn (n: Network) latency(min: time.Duration, max: time.Duration)</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Functions</h2>
+<h3 id="network"><a href="#network">fn network</a></h3>
+<pre>pub fn network() -&gt; <a href="#Network">Network</a></pre>
+<p>The network the test runs against.</p>
+<h2>Types</h2>
+<h3 id="Network"><a href="#Network">struct Network</a></h3>
+<pre>@copyable
+pub struct Network { }</pre>
+<p>The simulated network of this run; there is one.</p>
+<h4 id="Network.latency"><a href="#Network.latency">fn (Network) latency</a></h4>
+<div class="method">
+<pre>pub fn (n: <a href="#Network">Network</a>) latency(min: <a href="time.html#Duration">time.Duration</a>, max: <a href="time.html#Duration">time.Duration</a>)</pre>
+<p>Every delivery from here on, a connection&#39;s, a write&#39;s or a
+datagram&#39;s, takes a latency the seed draws between min and max,
+both included. A connection&#39;s bytes still arrive in the order they
+were written; two datagrams may not. Until this is called, the
+bounds are 10 microseconds and a millisecond.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

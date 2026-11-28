@@ -28,7 +28,7 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>agent-reference.md</b></nav>
 <main>
 <h1 id="a-reference-for-agents-a-design-sketch"><a href="#a-reference-for-agents-a-design-sketch">A reference for agents: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Steps 1 and 2 are done;
+<p>Status: a sketch, being built step by step. Steps 1 to 3 are done;
 their <em>Done</em> paragraphs say what was built and how it is tested. It is
 written to find out whether deoxlang can keep one of the promises of
 SPEC §1, goal 5, "a single reference document that fits in a context
@@ -268,10 +268,42 @@ regenerates every block and fails on a stale one or a removed name,
 <code>-update</code> writing them, and <code>TestReferenceLibraryFails</code> shows it
 catching both on a page made for it.</p>
 </li>
-<li><strong>The tasks, the graders and the solutions.</strong> internal/refeval with
+<li>
+<p><strong>The tasks, the graders and the solutions.</strong> internal/refeval with
 its first thirty tasks and <code>TestSolutions</code>, which grades every
 solution with no model. Test: <code>TestSolutions</code>, and a task whose
-solution is broken on purpose to show the grader fails it.</li>
+solution is broken on purpose to show the grader fails it.</p>
+<p><em>Done.</em> internal/refeval holds thirty tasks, each a <code>task.md</code> that
+gives the signatures to write and the file to write them in, a
+<code>solution/</code> and a <code>grader/</code> of <code>_test.dx</code> files: a generic stack, an
+enum of shapes, a JSON record, a configuration file whose errors are
+an enum, a tokenizer and a calculator, a worker pool on channels, a
+task scope, a race against a deadline, a counter under a mutex, an
+HTTP handler, a command with flags, an LRU cache, a tree of <code>ref
+mut</code> nodes, an iterator of one's own, operators on a vector type,
+units as distinct types, and others over strings, collections,
+<code>path</code>, <code>os</code> and the heap and deque. A grader is always a set of
+tests, so a command is graded through a <code>run</code> function its <code>main</code>
+calls; cases of input and output were not needed. A solution is
+graded by putting its files and the grader's in one package and
+running <code>deox test</code>'s runner over it: it passes when it checks and
+every test passes. The package is a command, for step 4 to grow;
+run bare, it grades the hand-written solutions. Tests:
+<code>TestSolutions</code> grades every solution with no model, <code>TestTasks</code>
+checks each task's shape (the prompt names every file of the
+solution, which holds no test), and <code>TestGraderFails</code> grades a
+solution that is wrong, one that does not check, and files that
+are not a package's, under testdata/, and wants each to fail. The
+tasks are formatted, <code>go test ./internal/format</code> holding them to
+it. Writing the solutions met what the page does not say yet, for
+step 6: a <code>Result</code> has no <code>is_err</code>; <code>x or 0 == 3</code> is <code>x or (0 ==
+3)</code>, as the table of operators has it, a trap worth a mistake; a generic type's function is <code>fn Stack[T].new()</code>, called
+<code>Stack[int].new()</code>; a <code>Duration</code> from a variable is
+<code>time.milliseconds(n)</code>; <code>v * k</code> with a scalar calls <code>scale</code>, not
+<code>mul</code>; an array literal is not a <code>List</code>; <code>m[k] = v</code> stores its key,
+so a borrowed one needs <code>.copy()</code>; and an <code>OrderedMap</code> is not walked
+with <code>for</code>, though the page offers it as the map to walk in order.</p>
+</li>
 <li><strong>The runner.</strong> <code>go run ./internal/refeval</code> in both modes, the JSON
 report, the comparison with the baseline, and the first baseline
 from a run by hand. Test: the runner against a fake API server in
