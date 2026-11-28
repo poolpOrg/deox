@@ -2141,6 +2141,14 @@ func (l *llGen) expr0(e ast.Expr, want types.Type) llVal {
 		l.fn.placing, l.fn.reading = 0, 0
 		defer func() { l.fn.placing, l.fn.reading = p, r }()
 	}
+	if f := l.g.info.Consts[e]; f != nil {
+		// Folded by the checker in the type it took (SPEC §4.2).
+		t := l.g.typeOf(e)
+		if f.IsFloat {
+			return llVal{t: t, v: floatLitOf(t, f.Float)}
+		}
+		return llVal{t: t, v: f.Int.String()}
+	}
 	switch x := e.(type) {
 	case *ast.ParenExpr:
 		return l.expr(x.X, want)

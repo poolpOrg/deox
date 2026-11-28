@@ -2212,6 +2212,9 @@ func (g *Gen) genExpr(e ast.Expr, consume bool) string {
 
 func (g *Gen) genExpr0(e ast.Expr, consume bool) string {
 	g.coverExpr(e)
+	if f := g.info.Consts[e]; f != nil {
+		return g.foldedConst(f, g.typeOf(e))
+	}
 	if op := g.info.FieldOps[e]; op != nil {
 		return g.genFieldOp(op)
 	}
@@ -2614,6 +2617,48 @@ func (g *Gen) genLitTyped(x *ast.BasicLit, hint types.Type) string {
 		return "NULL"
 	}
 	return "0"
+}
+
+// foldedConst renders a constant expression the checker folded (SPEC
+// §4.2): its value in the type it took, not its arithmetic, which could
+// trap on a step the exact value does not take.
+func (g *Gen) foldedConst(f *checker.Folded, t types.Type) string {
+	ct := g.cType(t)
+	if f.IsFloat {
+		return fmt.Sprintf("((%s)%s)", ct, cFloat(f.Float))
+	}
+	return fmt.Sprintf("((%s)%s)", ct, cInt(f.Int))
+}
+
+// cInt spells an integer of up to 128 bits as a C expression.
+func cInt(n *big.Int) string {
+	switch {
+	case n.IsInt64():
+		if n.Int64() == math.MinInt64 {
+			return "(-9223372036854775807LL - 1)"
+		}
+		return n.String() + "LL"
+	case n.IsUint64():
+		return n.String() + "ULL"
+	}
+	// Wider than C's literals: assembled from two halves, in two's
+	// complement for a negative value.
+	m := new(big.Int).Set(n)
+	if m.Sign() < 0 {
+		m.Add(m, new(big.Int).Lsh(big.NewInt(1), 128))
+	}
+	lo := new(big.Int).And(m, new(big.Int).SetUint64(^uint64(0)))
+	hi := new(big.Int).Rsh(m, 64)
+	return fmt.Sprintf("(((unsigned __int128)%sULL << 64) | %sULL)", hi, lo)
+}
+
+// cFloat spells a double exactly, as C reads it back.
+func cFloat(f float64) string {
+	s := strconv.FormatFloat(f, 'g', -1, 64)
+	if !strings.ContainsAny(s, ".eEn") {
+		s += ".0"
+	}
+	return s
 }
 
 // stringLit returns an expression for an immortal string literal.

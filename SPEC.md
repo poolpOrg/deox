@@ -1293,6 +1293,24 @@ allocate nothing; `Map[K, V].with_capacity(n)` is a table that n
 inserts do not rehash, and `strbuf.with_capacity(n)` a builder that n
 bytes do not grow.
 
+**A constant expression is exact.** An expression of untyped constants
+is evaluated by the compiler, without rounding or overflow, in the
+arithmetic of the type it takes: an integer type divides as integers
+and a float type as rationals, so `7 / 2` is 3 as an `int` and 3.5 as
+an `f64`, and `0.1 + 0.2` as an `f64` is the double nearest 0.3. `%`,
+the shifts and the bitwise operators take integers whatever the result
+becomes, and `~` flips the bits of the type it lands in, so `~0` is 255
+as a `u8`. Only the final value must fit: `(1 << 70) >> 68` is the
+`int` 4, `200 + 100 - 100` is a `u8`, and `let a: u8 = 200 + 100` is
+the error that names 300 and the range of `u8`. A conversion is a
+context like any other: `u8(300)` is the same error, and
+`u8.truncate(300)` is how 44 is written. An integer constant holds at
+most 512 bits, so `1 << 100000000` is refused, as is an integer
+division by zero. Floats never trap (§4.3), so a float constant that
+exact arithmetic cannot give, `0.0 / 0.0` or `1.0e308 * 10.0`, is left
+to run time, where it is a NaN or an infinity. The program is compiled
+with the folded value, not the arithmetic.
+
 This is the one piece of flexibility that keeps a no-implicit-conversion
 language pleasant to write.
 
