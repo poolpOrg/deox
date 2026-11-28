@@ -28,7 +28,7 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>js.md</b></nav>
 <main>
 <h1 id="a-javascript-ffi-for-the-browser-a-design-sketch"><a href="#a-javascript-ffi-for-the-browser-a-design-sketch">A JavaScript FFI for the browser: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Steps 1 and 2 of "How it
+<p>Status: a sketch, being built step by step. Steps 1 to 3 of "How it
 would be built" are done, and their <em>Done</em> paragraphs say what was built
 and how it is tested; the rest is not decided. It is written to find out how a deoxlang program built for
 WebAssembly can call the page's JavaScript and be called by it, what
@@ -342,9 +342,34 @@ a <code>TypeError</code>, and a throw as a panic that ends the run; its <code>js
 case now sees a <code>u64</code> arrive unsigned. std/js's tests check the
 error and its conversion to the boxed one.</p>
 </li>
-<li>**<code>js.Value</code> and <code>std/js</code>.** The slot table, drop and copy; the
+<li>
+<p>**<code>js.Value</code> and <code>std/js</code>.** The slot table, drop and copy; the
 dynamic API. Tests: std/js's own under node, a slot count that
-returns to zero after a loop of a million values.</li>
+returns to zero after a loop of a million values.</p>
+<p><em>Done.</em> <code>js.Value</code> (std/js/js_wasi.dx) is a struct of a slot, an
+<code>i32</code>, whose drop releases it and whose <code>copy()</code> takes a second one
+through two builtins, <code>release</code> and <code>dup</code>, that call the host's
+<code>deox_js</code> imports (deox_core.h); <code>js.live_values()</code> is the count of
+slots held. deox_host.js keeps the table, slot 0 never given and a
+released slot given again. <code>checkJSSignature</code> takes a borrowed
+<code>js.Value</code> parameter and a <code>js.Value</code> result, or a Result of one;
+one that is <code>own</code> or <code>mut</code> is an error, each tested by
+<code>TestExternJS</code>. The C backend passes the slot, and the host's
+wrapper gives the function the value it holds and holds what it
+returns in a new slot (kind <code>value</code> in the <code>deox.js</code> section). The
+dynamic API is std/js's own extern "js" functions, in
+std/js/js_wasi.js: <code>global</code>, <code>null</code>, <code>undefined</code>, <code>array</code>,
+<code>Value.from_f64</code>, <code>from_string</code>, <code>from_bool</code>, <code>from_bytes</code> (a copy),
+<code>get</code>, <code>set</code>, <code>index</code>, <code>push</code>, <code>call</code> and <code>new</code>, whose Result holds
+what they throw, <code>kind</code>, and <code>as_f64</code>, <code>as_string</code>, <code>as_bool</code> and
+<code>bytes</code>, each <code>None</code> when the kind differs. A <code>js.Value.from(x)</code> of
+any of those kinds would need an overload, which deoxlang does not
+have, hence one constructor per kind. <code>js_global</code> is charged <code>ffi</code>
+in caps_roots.go; a value handed over is used for free. <code>TestWeb</code>'s
+<code>js values</code> case runs the API under node, values across both ways,
+a throw as a call's error, and a million values made, copied, pushed
+and popped that leave the table as it was.</p>
+</li>
 <li><strong>Promises and the idle.</strong> <code>js.Promise[T]</code>, <code>wait</code>, <code>DX_WAIT_JS</code>,
 <code>dx_js.idle</code>; sleeping through it; <code>std/web</code> over it, so that a
 fetch parks its task alone. Tests: two tasks, one waiting on a

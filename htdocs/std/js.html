@@ -33,8 +33,9 @@
 in a page (deox web, docs/js.md). A program declares a JavaScript
 function as <code>extern &#34;js&#34; fn</code>, implemented in the file beside the
 declaring one; this package holds what such a declaration names
-beyond numbers, strings and byte slices: for now the error of one
-that catches what the function throws.</p>
+beyond numbers, strings and byte slices: the error of one that
+catches what the function throws and, built for wasi, Value, any
+JavaScript value (js_wasi.dx).</p>
 <pre><code>extern &#34;js&#34; fn parse(s: string) -&gt; Result[f64, js.Error]
 
 match unsafe { parse(text) } {

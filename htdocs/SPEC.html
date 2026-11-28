@@ -2689,7 +2689,10 @@ the call, §2.7) and <code>volatile</code> (read and write of a number through a
 raw pointer, as one access the compiler keeps), both in <code>unsafe</code> and
 both built for every target, <code>none</code> included; <code>js</code> (what a page's
 JavaScript functions, §9, name beyond numbers, strings and byte
-slices: <code>js.Error</code>, what one threw, by <code>String(e)</code>);
+slices: <code>js.Error</code>, what one threw, by <code>String(e)</code>; and, built for
+<code>wasi</code>, <code>js.Value</code>, any JavaScript value held in a slot of the host's,
+released by its drop, with <code>global()</code>, <code>get</code>, <code>set</code>, <code>index</code>, <code>call</code>,
+<code>new</code>, <code>kind</code> and the <code>as_</code> conversions);
 <code>random</code> (a seeded generator: integers, floats, gaussian, bytes,
 shuffle and pick, not for secrets; and <code>uuid()</code> and <code>entropy_bytes(n)</code>,
 which take no generator and every byte from the system's); <code>rand</code>
@@ -3662,14 +3665,16 @@ named by the package's path and the JS file beside the declaring one,
 the implementation; <code>deox web</code> copies the file under <code>js/</code> and the host
 refuses to start a program whose file lacks one. A parameter is a
 <code>bool</code>, a fixed-width integer of up to 64 bits, <code>int</code>, <code>uint</code>, <code>f32</code>,
-<code>f64</code>, a <code>string</code> or a <code>[]u8</code>, borrowed, or a <code>mut []u8</code>; the result
-is one of them but the slice, nothing, or a <code>Result[T, js.Error]</code> of
-one (std/js). A <code>bool</code> crosses as a <code>boolean</code>, a 64-bit integer as a
+<code>f64</code>, a <code>string</code>, a <code>[]u8</code> or a <code>js.Value</code>, borrowed, or a
+<code>mut []u8</code>; the result is one of them but the slice, nothing, or a
+<code>Result[T, js.Error]</code> of one (std/js). A <code>bool</code> crosses as a <code>boolean</code>, a 64-bit integer as a
 <code>bigint</code>, any other number as a <code>number</code>, unsigned ones raised as
 unsigned; a <code>string</code> as a JS string, decoded from UTF-8 and encoded
 back, a copy each way; a <code>[]u8</code> as a <code>Uint8Array</code> viewing the slice's
 elements, so that what JS writes into a <code>mut []u8</code> is in the slice,
-valid for the call only. A result of another JS type than the one
+valid for the call only; a <code>js.Value</code> as the value its slot holds,
+and a <code>js.Value</code> result as any value at all, in a new slot that the
+result owns. A result of another JS type than the one
 declared (a <code>number</code> where a <code>bigint</code> is, a <code>string</code> where a
 <code>number</code> is) is a <code>TypeError</code>. Whatever the function throws, that
 <code>TypeError</code> included, is the error of a <code>Result[T, js.Error]</code>, whose
@@ -3885,11 +3890,17 @@ shown with their type and their text: through <code>message()</code> or
 them, strings quoted, lists, arrays, tuples, structs and enums item
 by item to a depth of four and twenty items, and anything else as
 <code>&lt;T&gt;</code>. A type cannot be redefined while a value of the session has
-it. Implementation status: a panic ends the host and the session's
-values, and keeps its declarations; <code>^C</code> ends both; a redefined
+it. A panic, or a signal, ends the host and the session's values:
+the session restarts, names the values that are gone, and keeps its
+declarations and the inputs that made the values, which <code>:replay</code>
+runs again in order and nothing runs by itself; a later input that
+names a gone value is told so and which input made it. At a terminal
+<code>^C</code> at the prompt drops the input being typed. Implementation
+status: <code>^C</code> while an input runs ends the host, which is an open
+question of docs/repl.md; a redefined
 function is not reached by the values that hold the old one; an
 imported package's <code>let mut</code> values are each input's own; on
-Windows inputs are checked and not run (docs/repl.md, steps 3 to 7).
+Windows inputs are checked and not run (docs/repl.md, steps 4 to 7).
 A build is fast or release. A release build compiles the C at <code>-O2</code>;
 a fast one at <code>-O0</code>, where the C compiler spends a quarter of the
 time (bench/RESULTS.md), and with tcc when <code>$DEOX_TCC</code> names one,
