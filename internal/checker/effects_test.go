@@ -68,6 +68,9 @@ func TestEffects(t *testing.T) {
 		}
 		seen[f.Name()] = true
 		for _, ce := range checked {
+			if ce.eff == NoPanic {
+				continue // nopanic.dx's, below
+			}
 			if got := info.Effects[f]&ce.eff != 0; got != (w&ce.eff != 0) {
 				t.Errorf("%s: inferred @%s = %v, want %v", f.Name(), ce.attr, got, !got)
 			}
@@ -94,9 +97,72 @@ func TestEffects(t *testing.T) {
 			}
 		}
 	}
-	for n, w := range map[string]Effect{"len": both, "print": 0, "push": NoBlock, "push_within": both} {
+	for n, w := range map[string]Effect{"len": allChecked, "print": 0, "push": NoBlock, "push_within": allChecked} {
 		if builtins[n] != w {
 			t.Errorf("prelude builtin %s: effects %b, want %b", n, builtins[n], w)
+		}
+	}
+}
+
+// TestEffectsNoPanic reads what @nopanic inference finds in nopanic.dx:
+// the functions that keep it, the ones that do not, and the reach the
+// backends emit without a stack check.
+func TestEffectsNoPanic(t *testing.T) {
+	name := "testdata/err/nopanic.dx"
+	src, err := os.ReadFile(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, _ := Check(Config{StdRoot: stdRoot}, name, src)
+	keeps := map[string]bool{
+		"Biquad.run": true, "fine": true, "helper": true, "guarded": true,
+		"adds": false, "counts": false, "negates": false, "divides": false, "signed": false,
+		"shifts": false, "narrows": false, "floors": false, "picks": false, "slices": false,
+		"looks": false, "gives_up": false, "insists": false, "down": false, "tick": false,
+		"tock": false, "through": false, "finds": false, "generic": false, "boxes": false,
+		"pushes": false, "handle": false, "sends": false,
+	}
+	// The reach of the @nopanic functions that keep it: helper is
+	// there because fine calls it.
+	reach := map[string]bool{"Biquad.run": true, "fine": true, "helper": true, "guarded": true}
+	seen := map[string]bool{}
+	for d, f := range info.Funcs {
+		if f.Pkg == nil || !f.Pkg.IsMain {
+			continue
+		}
+		n := f.Name()
+		if d.Receiver != nil && f.Recv != nil {
+			n = f.Recv.Obj.Name() + "." + n
+		}
+		w, ok := keeps[n]
+		if !ok {
+			continue
+		}
+		seen[n] = true
+		if got := info.Effects[f]&NoPanic != 0; got != w {
+			t.Errorf("%s: inferred @nopanic = %v, want %v", n, got, w)
+		}
+		if _, got := info.NoPanicCalls[f]; got != reach[n] {
+			t.Errorf("%s: in NoPanicCalls = %v, want %v", n, got, reach[n])
+		}
+		if n == "fine" {
+			var names []string
+			for _, c := range info.NoPanicCalls[f] {
+				names = append(names, c.Name())
+			}
+			if len(names) != 1 || names[0] != "helper" {
+				t.Errorf("fine calls %v, want [helper]", names)
+			}
+		}
+	}
+	for n := range keeps {
+		if !seen[n] {
+			t.Errorf("%s: not found in the entry package", n)
+		}
+	}
+	for _, f := range info.Funcs {
+		if f.Builtin && f.Pkg != nil && f.Pkg.Name == "math" && f.Name() == "sqrt" && info.Effects[f]&NoPanic == 0 {
+			t.Errorf("math.sqrt is not @nopanic")
 		}
 	}
 }

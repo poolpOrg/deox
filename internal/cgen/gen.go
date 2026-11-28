@@ -76,6 +76,7 @@ type Gen struct {
 	// leaves says, per function, whether it goes without a stack check
 	// (leaf.go).
 	leaves  map[*types.Func]*leafInfo
+	npNeeds map[*types.Func]int // the stack bounds of nopanic.go
 	fnQueue []*fnInst
 	fnDone  map[string]bool
 
@@ -2094,8 +2095,9 @@ func (g *Gen) emitFunc(inst *fnInst) {
 	}
 	fs := newFnState(inst)
 	fs.ptrParams = true
-	fs.noCheck = g.uncheckedLeaf(inst)
-	if fs.noCheck && leafSink != nil {
+	fs.noPanic = len(inst.binds) == 0 && g.noPanicFn(inst.fn)
+	fs.noCheck = fs.noPanic || g.uncheckedLeaf(inst)
+	if fs.noCheck && !fs.noPanic && leafSink != nil {
 		need, _ := g.leafNeed(inst.fn)
 		leafSink(inst.name, need)
 	}
@@ -2139,6 +2141,14 @@ func (g *Gen) emitFunc(inst *fnInst) {
 		g.endOfValueFn(sig)
 	}
 	g.fn = nil
+	if fs.noPanic {
+		header := g.signatureC(inst)
+		body := noPanicBody(header, inst)
+		fmt.Fprintf(&g.protos, "%s;\n", body)
+		g.funcs.WriteString(g.assemble(body, fs, inst.name))
+		g.funcs.WriteString(g.noPanicEntryC(inst, header))
+		return
+	}
 	g.funcs.WriteString(g.assemble(g.signatureC(inst), fs, inst.name))
 }
 
