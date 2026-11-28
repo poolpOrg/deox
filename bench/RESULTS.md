@@ -13,6 +13,63 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-11-28, a cache of boxes for each thread
+
+A box of up to 128 bytes, `ref T`, now comes from a cache of the thread
+it is made on (`dx_box_new`, internal/cgen/runtime/deox.c): a free list
+for each size in steps of 16 bytes, filled from chunks of 64 KiB, and a
+freed box goes on the list of the thread that frees it. The C library
+took a lock on every malloc and free once the scheduler's workers had
+started, and kept too few freed blocks of a size for a tree's worth to
+come back; that was 67% of `binarytrees`, with an atomic count of live
+boxes on every allocation and free besides. The count is now each
+thread's own. Under the address sanitizer, and while the memory profiler
+records, a box is still the C library's.
+
+Same machine, toolchains and method as the section below, one run of
+`python3 bench/suite.py --runs 5`.
+
+### Summary (run time, ms)
+
+| benchmark | C | Rust | Go | Zig | V | deoxlang C backend | deoxlang LLVM backend | C backend / C | LLVM backend / C | LLVM / C backend |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| wordcount | 60.5 | 49.4 | 95.5 | 46.8 | 2452.7 | 36.9 | 49.3 | 0.61× | 0.82× | 1.33× |
+| binarytrees | 684.3 | 1083.8 | 652.4 | 900.1 | 1093.1 | 382.6 | 436.7 | 0.56× | 0.64× | 1.14× |
+| nbody | 197.2 | 140.8 | 271.5 | 128.1 | 205.6 | 196.0 | 151.9 | 0.99× | 0.77× | 0.77× |
+| mandelbrot | 164.5 | 162.3 | 159.0 | 159.5 | 162.4 | 163.1 | 161.5 | 0.99× | 0.98× | 0.99× |
+| sieve | 111.1 | 132.9 | 139.8 | 120.4 | 278.1 | 128.4 | 148.5 | 1.16× | 1.34× | 1.16× |
+| hashmap | 177.6 | 313.0 | 316.4 | 162.8 | 227.3 | 196.5 | 238.3 | 1.11× | 1.34× | 1.21× |
+| strings | 230.2 | 82.7 | 226.0 | 523.0 | >120 s | 251.0 | 326.6 | 1.09× | 1.42× | 1.30× |
+| dispatch | 149.4 | 66.0 | 155.8 | 83.4 | 165.2 | 134.5 | 195.1 | 0.90× | 1.31× | 1.45× |
+| tasks | 1667.4 | 1340.7 | 96.3 | 517.6 | >120 s (see below) | 309.9 | 280.5 | 0.19× | 0.17× | 0.90× |
+
+- **binarytrees** went from 2319.7 ms to 382.6 ms (C backend) and from
+  2348.6 ms to 436.7 ms (LLVM backend): from 3.3× C to 0.56×, the
+  fastest of the seven. C, Rust and Zig each call malloc for every
+  node. Peak RSS went from 98 MiB to 66 MiB, still twice C's: each node
+  carries a 16-byte counted header beside its two pointers. No arena is
+  used; `docs/arenas.md` is still the answer to that last factor.
+- The other benchmarks are within noise of the section below.
+  `dispatch` on the LLVM backend read 195.1 ms in this run, against
+  164.5 ms before; best of 10, the build of this commit and of the one
+  before it both run in 166 ms, so it is noise, and `dispatch` makes no
+  `ref` box.
+- **V's `tasks`** was stopped at 120 s in this run; run again three
+  times on its own it takes 8.8 to 10.0 s, as in the section below. One
+  run of 100,000 OS threads stalled.
+
+### binarytrees
+
+| language | compile (s) | stripped (KiB) | run (ms, best of 5) | peak RSS (MiB) |
+|---|---:|---:|---:|---:|
+| C (cc -O2) | 0.09 | 18 | 684.3 | 34 |
+| Rust (rustc -O) | 0.07 | 333 | 1083.8 | 33 |
+| Go (go build) | 0.08 | 1496 | 652.4 | 43 |
+| Zig (ReleaseFast) | 11.37 | 563 | 900.1 | 16 |
+| V (-prod) | 1.99 | 139 | 1093.1 | 191 |
+| deoxlang (C backend) | 0.05 | 87 | 382.6 | 66 |
+| deoxlang (LLVM backend) | 0.04 | 87 | 436.7 | 66 |
+
 ## 2026-11-28, seven compilers: C, Rust, Go, Zig, V and both deoxlang backends
 
 Every benchmark in `bench/` now has a Zig and a V version beside the C,

@@ -372,18 +372,20 @@ void dx_sb_push_fmt_str(dx_sb *sb, dx_string v, const char *spec, dx_size specle
 /* ------------------------------------------------------------------ */
 /* Boxes and the cycle collector                                       */
 
+#ifndef DX_BOX_CACHE
 dx_size dx_live_boxes;
+#endif
 
 void dx_box_dead(dx_hdr *h) {
-	__atomic_fetch_sub(&dx_live_boxes, 1, __ATOMIC_RELAXED);
+	dx_box_live_dec();
 	if (!(h->flags & (DX_SHARED | DX_BUFFERED)) && h->weak == 0) {
 		/* Owned by this task and never weakly referenced: nobody else
 		 * can be looking at the header, so no atomics on the way out. */
-		free(h);
+		dx_box_free(h);
 		return;
 	}
 	__atomic_fetch_or(&h->flags, DX_DEAD, __ATOMIC_SEQ_CST);
-	if (__atomic_load_n(&h->weak, __ATOMIC_SEQ_CST) == 0 && !(h->flags & DX_BUFFERED)) free(h);
+	if (__atomic_load_n(&h->weak, __ATOMIC_SEQ_CST) == 0 && !(h->flags & DX_BUFFERED)) dx_box_free(h);
 }
 
 void dx_weak_inc(dx_hdr *h) { __atomic_fetch_add(&h->weak, 1, __ATOMIC_RELAXED); }
@@ -391,7 +393,7 @@ void dx_weak_inc(dx_hdr *h) { __atomic_fetch_add(&h->weak, 1, __ATOMIC_RELAXED);
 void dx_weak_drop(dx_hdr *h) {
 	if (__atomic_sub_fetch(&h->weak, 1, __ATOMIC_SEQ_CST) == 0) {
 		uint32_t f = __atomic_load_n(&h->flags, __ATOMIC_SEQ_CST);
-		if ((f & DX_DEAD) && !(f & DX_BUFFERED)) free(h);
+		if ((f & DX_DEAD) && !(f & DX_BUFFERED)) dx_box_free(h);
 	}
 }
 
@@ -503,7 +505,7 @@ void dx_collect_cycles(void) {
 		dx_hdr *h = t->roots[i];
 		if ((h->flags & DX_DEAD) || h->count <= 0) {
 			h->flags &= ~DX_BUFFERED;
-			if ((h->flags & DX_DEAD) && h->weak == 0) free(h);
+			if ((h->flags & DX_DEAD) && h->weak == 0) dx_box_free(h);
 			continue;
 		}
 		t->roots[k++] = h;

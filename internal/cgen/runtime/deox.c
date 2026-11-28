@@ -319,6 +319,102 @@ static void dx_print_fd(int fd, dx_string s) {
 void dx_print(dx_string s) { dx_print_fd(1, s); }
 void dx_eprint(dx_string s) { dx_print_fd(2, s); }
 
+/* The memory of boxes (deox_core.h, dx_box_new). A box of up to 128
+ * bytes comes from a cache of the thread: a free list for each size, in
+ * steps of 16 bytes, filled from chunks of 64 KiB, and a freed box goes
+ * on the list of the thread that frees it. This is what a counted tree
+ * costs most: once the scheduler has started its workers, the C library
+ * takes a lock on every malloc and free, and keeps few freed blocks of a
+ * size for the thread to take back. The chunks are never given back; the
+ * blocks in them serve boxes of their size again.
+ *
+ * The live count is the sum of each thread's, which only that thread
+ * changes. A task may resume on another thread after it parks, so the
+ * thread's cache is read inside these functions, which never park, and
+ * not in generated code. The address sanitizer sees every box: under it,
+ * and while the memory profiler runs, a box is the C library's. */
+#define DX_BOX_STEPS 8
+#define DX_BOX_CHUNK 65536
+
+typedef struct dx_box_cache {
+	void *free[DX_BOX_STEPS];
+	char *bump, *end;
+	int64_t live;
+	struct dx_box_cache *next;
+} dx_box_cache;
+
+static __thread dx_box_cache *dx_bcache;
+static dx_box_cache *dx_bcaches; /* every thread's, for dx_box_live */
+
+static __attribute__((noinline)) dx_box_cache *dx_bcache_make(void) {
+	dx_box_cache *c = calloc(1, sizeof *c);
+	if (c == NULL) dx_panic_cstr("out of memory");
+	c->next = __atomic_load_n(&dx_bcaches, __ATOMIC_ACQUIRE);
+	while (!__atomic_compare_exchange_n(&dx_bcaches, &c->next, c, true, __ATOMIC_RELEASE, __ATOMIC_ACQUIRE)) {
+	}
+	dx_bcache = c;
+	return c;
+}
+
+static inline dx_box_cache *dx_bcache_get(void) {
+	dx_box_cache *c = dx_bcache;
+	return __builtin_expect(c != NULL, 1) ? c : dx_bcache_make();
+}
+
+dx_hdr *dx_box_new(size_t n) {
+	dx_box_cache *c = dx_bcache_get();
+	__atomic_store_n(&c->live, c->live + 1, __ATOMIC_RELAXED);
+	dx_hdr *h;
+#ifndef DX_ASAN
+	if (__builtin_expect(n <= 16 * DX_BOX_STEPS && !dx_memprof_on, 1)) {
+		unsigned k = (unsigned)((n + 15) >> 4);
+		h = c->free[k - 1];
+		if (h != NULL) {
+			c->free[k - 1] = *(void **)h;
+		} else {
+			size_t size = (size_t)k << 4;
+			if ((size_t)(c->end - c->bump) < size) {
+				c->bump = malloc(DX_BOX_CHUNK);
+				if (c->bump == NULL) dx_panic_cstr("out of memory");
+				c->end = c->bump + DX_BOX_CHUNK;
+			}
+			h = (dx_hdr *)c->bump;
+			c->bump += size;
+		}
+		dx_hdr_init(h);
+		h->flags = (uint16_t)(k << DX_CLASS_SHIFT);
+		return h;
+	}
+#endif
+	h = malloc(n);
+	if (h == NULL) dx_panic_cstr("out of memory");
+	dx_hdr_init(h);
+	return h;
+}
+
+void dx_box_free(dx_hdr *h) {
+	unsigned k = (h->flags & DX_CLASS_MASK) >> DX_CLASS_SHIFT;
+	if (k == 0) {
+		free(h);
+		return;
+	}
+	dx_box_cache *c = dx_bcache_get();
+	*(void **)h = c->free[k - 1];
+	c->free[k - 1] = h;
+}
+
+void dx_box_live_dec(void) {
+	dx_box_cache *c = dx_bcache_get();
+	__atomic_store_n(&c->live, c->live - 1, __ATOMIC_RELAXED);
+}
+
+dx_size dx_box_live(void) {
+	int64_t n = 0;
+	for (dx_box_cache *c = __atomic_load_n(&dx_bcaches, __ATOMIC_ACQUIRE); c != NULL; c = c->next)
+		n += __atomic_load_n(&c->live, __ATOMIC_RELAXED);
+	return n < 0 ? 0 : (dx_size)n;
+}
+
 #include "deox_core.c"
 
 /* Floats are formatted by the C library, which the core has none of. */

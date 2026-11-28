@@ -183,9 +183,32 @@ typedef struct dx_cbox {
 	const dx_box_desc *desc;
 } dx_cbox;
 
+/* The memory of a box: dx_box_new returns n bytes with an initialised
+ * header, counted among the live boxes, and dx_box_free gives back the
+ * memory of one that dx_box_dead has counted out. A hosted build keeps a
+ * cache of small blocks per thread (deox.c), and marks a block of it
+ * with its size class in the header's flags; a box of the C library has
+ * none. Elsewhere both are malloc and free. */
+#define DX_CLASS_SHIFT 8
+#define DX_CLASS_MASK (15u << DX_CLASS_SHIFT)
+#ifdef DX_BOX_CACHE
+dx_hdr *dx_box_new(size_t n);
+void dx_box_free(dx_hdr *h);
+void dx_box_live_dec(void);
+dx_size dx_box_live(void);
+#else
 extern dx_size dx_live_boxes; /* boxes allocated and not yet dead */
-
-static inline void dx_box_alloc_note(void) { __atomic_fetch_add(&dx_live_boxes, 1, __ATOMIC_RELAXED); }
+static inline dx_hdr *dx_box_new(size_t n) {
+	dx_hdr *h = malloc(n);
+	if (h == NULL) dx_panic_cstr("out of memory");
+	dx_hdr_init(h);
+	__atomic_fetch_add(&dx_live_boxes, 1, __ATOMIC_RELAXED);
+	return h;
+}
+static inline void dx_box_free(dx_hdr *h) { free(h); }
+static inline void dx_box_live_dec(void) { __atomic_fetch_sub(&dx_live_boxes, 1, __ATOMIC_RELAXED); }
+static inline dx_size dx_box_live(void) { return __atomic_load_n(&dx_live_boxes, __ATOMIC_RELAXED); }
+#endif
 /* Called once the strong count of a box has hit zero and its value has
  * been dropped: frees the memory, or keeps it for weak handles. */
 void dx_box_dead(dx_hdr *h);

@@ -532,7 +532,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		fmt.Fprintf(&g.funcs, "struct %s_args { %s *f; %s r; };\nstatic void %s(void *p) { struct %s_args *a = p; a->r = a->f->fn(a->f->env); }\n", tramp, fnT, rt, tramp, tramp)
 		body = fmt.Sprintf("struct %s_args a = { .f = &p_f };\n\tdx_with_stack(p_bytes, %s, &a);\n\treturn a.r;", tramp, tramp)
 	case "runtime..live_boxes":
-		body = "return __atomic_load_n(&dx_live_boxes, __ATOMIC_RELAXED);"
+		body = "return dx_box_live();"
 	case "runtime..start_cpu_profile", "runtime..write_heap_profile":
 		rt := sig.Result.(*types.Named)
 		cfn := map[string]string{"start_cpu_profile": "dx_prof_cpu_start", "write_heap_profile": "dx_prof_heap_write"}[fn.Name()]

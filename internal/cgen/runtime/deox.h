@@ -83,6 +83,8 @@ static inline void dx_free(void *p) {
 	free(p);
 }
 #define DX_ALLOC_DEFINED 1
+/* Boxes come from a cache of each thread (deox.c, dx_box_new). */
+#define DX_BOX_CACHE 1
 
 /* The same for code that is not C: the LLVM backend's IR. */
 void *dx_malloc_ext(size_t n);

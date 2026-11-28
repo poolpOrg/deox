@@ -2311,7 +2311,7 @@ func (g *Gen) genExpr0(e ast.Expr, consume bool) string {
 		box := g.boxName(rt.Elem)
 		val := g.genExpr(x.X, true)
 		b := g.tmp("bx")
-		g.w("%s *%s = malloc(sizeof *%s); dx_hdr_init(&%s->hdr); dx_box_alloc_note();", box, b, b, b)
+		g.w("%s *%s = (%s *)dx_box_new(sizeof *%s);", box, b, box, b)
 		if types.CanCycle(rt.Elem) {
 			g.w("%s->desc = &%s;", b, g.boxDesc(rt.Elem))
 		}
