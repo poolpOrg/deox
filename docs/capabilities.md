@@ -1,9 +1,9 @@
 # Capabilities per package: a design sketch
 
-Status: a sketch, not a decision. Steps 1 and 2 are done: `@builtin`
-is the standard library's alone, and the checker records what each
-function uses. Steps 3 to 7 are not built: there is no `deox audit`,
-no `allow` line, and nothing is enforced yet. It is
+Status: a sketch, not a decision. Steps 1 to 3 are done: `@builtin`
+is the standard library's alone, the checker records what each
+function uses, and `deox audit` reports it. Steps 4 to 7 are not
+built: there is no `allow` line, and nothing is enforced yet. It is
 written to find out whether the checker can tell, from the source
 alone, what each dependency of a program can do to the world outside
 it, and refuse a build where a dependency can do more than its
@@ -414,6 +414,31 @@ Each step stands alone, with its own test:
    Test: `TestAudit` in cmd/deox over a module in testdata with a
    local dependency that has an unsafe block in a `_linux.dx` file and
    one that dials, compared with a golden report.
+
+   *Done.* cmd/deox/auditcmd.go checks the package in DIR once for each
+   target of `target.All` but `none` and merges what each build's
+   `Info.Caps` says, per module. A module's lines are the places where
+   its code names a function outside the module that uses something,
+   under each capability of that function's set, so that a use inside
+   a module is shown once, where it leaves it; its own sites, `unsafe`
+   blocks with their function and length (`CapSite.End`, new) and C
+   declarations, `link` lines and header imports; and, as `calls`, the
+   places it names its own `extern "c"` functions. A line not found for
+   every target that builds ends with those it is found for, an OS for
+   all its architectures (`(linux)`), and the targets the package does
+   not build for are named last; an error for the host fails the audit.
+   The heading is the module with its directory or its locked version.
+   `-json` writes the lines as objects, one a line. `TestAudit` runs it
+   over cmd/deox/testdata/audit/app, whose dependency `fast` calls
+   `strlen` and has an `unsafe` block in `sum_linux.dx`, and `fetch`
+   dials, against `audit.golden` and `audit.json.golden`
+   (`-update-audit` rewrites them); the dial makes the program not
+   build for wasi/wasm32, which the report says. SPEC §8.3 has it.
+
+   Until steps 4 and 5 there are no grants to show or exceed, so the
+   heading has no `allowed:` and the audit exits 0 when it checks; and
+   a module that calls into one with `ffi` or `unsafe` is charged them,
+   as the root is for `fast.sum` in the golden.
 4. **`allow` and the refusal.** `ParseManifest` in
    internal/checker/module.go reads `allow` lines; the checker compares
    each package's set with its line and reports the chain; `deox mod

@@ -79,6 +79,9 @@ var commands = []command{
 		"mod download fetches what deox.lock pins, mod vendor copies it under vendor/, mod graph and mod why PKG explain it"},
 		flags: []string{"tidy", "verify", "download", "vendor", "graph", "why"},
 		long:  "usage: deox mod (tidy|verify|download|vendor|graph) [DIR]\n       deox mod why PKG [DIR]\n\ntidy      drop the requirements nothing imports, then fetch (deox get)\nverify    hash the dependencies again, in vendor/ or in the module cache, and compare with deox.sum\ndownload  fetch into the module cache what deox.lock pins, check it against deox.sum, build nothing\nvendor    copy the dependencies under vendor/, from which the module is then built, offline\ngraph     print the requirement graph: MODULE REQUIRED WHERE, an edge a line\nwhy PKG   print the shortest chain of imports from the module to the package or module PKG"},
+	{name: "audit", args: "DIR", lines: []string{"list what each module of the build of the package at DIR uses: files, network, processes, C, unsafe; -json"},
+		flags: []string{"-json"},
+		long:  "usage: deox audit [-json] DIR\n\nChecks the package at DIR for every hosted target and prints, for each module of its build, the\ncapabilities its code uses (fs, net, process, ffi, unsafe) at each place it names something of\nanother module or of the standard library that uses them, its unsafe blocks with the function\nand the lines they span, its extern \"c\" declarations, link lines and header imports, and its\ncalls to them (docs/capabilities.md). A line that only some targets build is followed by them.\n-json writes one object a line instead, for a CI job to compare with the last release's."},
 	{name: "doc", args: "PATH", lines: []string{"print the documentation of the package at PATH, or of one NAME in it; -html -o DIR writes a site"},
 		flags: []string{"-all", "-html", "-o", "-target"},
 		long:  "usage: deox doc [-all] [-target OS/ARCH] PATH [NAME]\n       deox doc [-all] [-target OS/ARCH] -html -o DIR PATH...\n\n-all includes what is not exported. A standard package is named by its import path, and std is\nthe whole standard library. -target documents the files another platform builds (default: this\nmachine, or $DEOX_OS/$DEOX_ARCH)."},
@@ -257,6 +260,8 @@ func dispatch(args []string) (int, bool) {
 		return expandCommand(rest, os.Stdout, os.Stderr), true
 	case "env":
 		return envCommand(rest, os.Stdout, os.Stderr), true
+	case "audit":
+		return auditCommand(rest, os.Stdout, os.Stderr), true
 	case "clean":
 		return cleanCommand(rest, os.Stdout, os.Stderr), true
 	case "completion":

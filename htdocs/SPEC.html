@@ -3055,7 +3055,21 @@ entry stops the walk (<code>sqlite.open</code> is <code>fs</code>, <code>sqlite.
 none), and the standard library's own <code>unsafe</code> and C are never charged
 to a caller. A package uses the union over its functions and its
 package-level initialisers. The sets are recorded and not yet enforced;
-<code>deox audit</code> and the grants of deox.mod are the sketch's later steps.</p>
+the grants of deox.mod are the sketch's later steps.</p>
+<p><code>deox audit DIR</code> reports them. It checks the package in DIR for every
+hosted target of §8.5, all but <code>none</code>, and prints for each module of
+the build, the root first: each place where its code names a function
+of another module or of the standard library, under every capability
+that function uses; its <code>unsafe</code> blocks, with the function they are in
+and the lines they span; its <code>extern "c"</code> declarations, <code>link</code> lines
+and header imports; and its calls to its own C functions. A line found
+for only some of the targets that build ends with them, an operating
+system standing for all of its architectures, and the targets the
+package does not build for are named at the end; one that does not
+build for this machine is an error. A local dependency is shown with
+its directory, a git one with the version the lockfile pins. <code>-json</code>
+writes one object a line, a field for each column, for a CI job to
+compare with the last release's.</p>
 <h3 id="84-package-names-and-internal-packages"><a href="#84-package-names-and-internal-packages">8.4 Package names and internal packages</a></h3>
 <p>A package's <strong>name is its directory name</strong>. There is no package clause in
 source files; a file belongs to the package of the directory it sits in. An
