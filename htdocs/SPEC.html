@@ -1398,6 +1398,47 @@ passes it as it passes the integer.</p>
 <code>struct { uintN_t m_bits; }</code>; a read is a shift and a mask of the
 member, a write a mask, a shift and an or, never C's bit-fields, whose
 order is the ABI's.</p>
+<h3 id="36-wire-structs"><a href="#36-wire-structs">3.6 Wire structs</a></h3>
+<p><code>@wire(be) struct T { ... }</code>, <code>@wire(le)</code> or <code>@wire</code> gives a struct a
+byte form (docs/layout.md): its fields one after the other in the order
+written, with no padding, each its own size. A word wider than a byte
+is in the struct's order, big-endian or little-endian, or in the one
+<code>@be</code> or <code>@le</code> before its field says; <code>@wire</code> alone is for a struct none
+of whose words is wider than a byte, and a word whose order nothing
+says is refused with both ways to say it. A field is a fixed-width
+integer of 8 to 64 bits, <code>f32</code> or <code>f64</code> as its IEEE bits, a <code>@bits</code>
+struct as its integer (§3.5), another <code>@wire</code> struct, in the order that
+struct says, or an array of these. Not <code>int</code>, <code>uint</code>, <code>size</code> or
+<code>offset</code>, which are ordinary numbers and never a format's field; not
+<code>bool</code>, whose byte could be neither 0 nor 1; not a 128-bit word; and
+nothing that owns memory. Every field is named: bytes a format
+reserves are a field such as <code>reserved: [2]u8</code>.</p>
+<p>In memory a <code>@wire</code> struct is an ordinary struct, laid out as the
+compiler likes, trivially copyable, compared and hashed by its fields.
+<code>@size(n)</code> states the size of its byte form and <code>@offset(n)</code> a field's
+offset in it, with the real figures in the error when they disagree. It
+takes neither <code>@c</code>, <code>@packed</code>, <code>@align</code>, <code>@arena</code> nor type parameters.</p>
+<p>The compiler derives, for a <code>@wire</code> struct <code>T</code>:</p>
+<ul>
+<li><code>T.wire_size</code>, the size of the byte form, a <code>size</code> constant;</li>
+<li><code>T.get(xs: []u8, at: size) -&gt; Option[T]</code> and <code>T.read(s: string, at:
+size) -&gt; Option[T]</code>, <code>None</code> when fewer than <code>T.wire_size</code> bytes follow
+<code>at</code>: a message too short for its header is input, not a bug;</li>
+<li><code>v.put(xs: mut []u8, at: size)</code>, which writes the byte form and,
+out of range, panics and writes nothing, and <code>v.push(sb: mut
+strbuf)</code>, which appends it.</li>
+</ul>
+<p>A function or a method of the same name declared on <code>T</code> is refused.
+Each checks its length once, and every load and store after it is
+unchecked; a read copies out of the bytes, so nothing keeps a borrow
+of them, and <code>put</code> of what <code>get</code> read gives back the same bytes.
+<code>get</code> and <code>read</code> are <code>@noalloc @noblock @nopanic</code>, <code>put</code> <code>@noalloc
+@noblock</code> and <code>push</code> <code>@noblock</code> (docs/effects.md).</p>
+<p>Implementation status: in, without the <code>T: wire</code> bound of
+docs/layout.md. Both backends call the four functions as C the C
+generator writes beside the derived equality: an unaligned load or
+store of the runtime for each word, swapped where the order is not the
+target's.</p>
 <h2 id="4-numerics"><a href="#4-numerics">4. Numerics</a></h2>
 <p>The type names are settled (SYNTAX §4); §11.10 to §11.12 give the
 operators, conversions and constants in full.</p>
@@ -1695,8 +1736,11 @@ the infinities the bounds. Both exist for every integer <code>T</code> and nothi
 else, and both are plain C once the checker has sized them. <code>b as T</code> of
 a <code>bool</code> is a cast in C and a <code>zext</code> in the LLVM backend's IR.</p>
 <h3 id="45-byte-order"><a href="#45-byte-order">4.5 Byte order</a></h3>
-<p>A library concern. Explicit big-endian and little-endian encode and decode
-functions; nothing in the language is endianness-aware.</p>
+<p>Explicit big-endian and little-endian encode and decode functions
+(<code>std/encoding/binary</code>), and the byte form of a <code>@wire</code> struct (§3.6),
+whose declaration says the order of each word. Byte order is part of a
+declaration and never of a type, and the target's own order cannot be
+observed by safe code.</p>
 <h3 id="46-secrets"><a href="#46-secrets">4.6 Secrets</a></h3>
 <p><code>Secret[T]</code>, for <code>T</code> an integer type, is a prelude type over <code>T</code>
 (§3.3) whose bits must not reach the timing of the program, nor its
