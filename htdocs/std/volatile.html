@@ -37,7 +37,7 @@ against each other (docs/freestanding.md).</p>
 <pre><code>const UART: size = 0x0900_0000
 unsafe {
     let tx = ffi.as_ptr[u32](...)          // the register&#39;s address
-    volatile.write(tx, b as u32)
+    volatile.write(tx, u32(b))
     while volatile.read(status) &amp; 0x20 == 0 { }
 }</code></pre>
 <p>Each call is one access of the pointee&#39;s width, as C&#39;s volatile

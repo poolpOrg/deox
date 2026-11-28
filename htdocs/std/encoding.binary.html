@@ -65,105 +65,81 @@ binary.put_u64_le(&amp;block[8..16], 0, counter)</code></pre>
 </ul>
 <h2>Functions</h2>
 <h3 id="push_u16_le"><a href="#push_u16_le">fn push_u16_le</a></h3>
-<pre>@noblock
-pub fn push_u16_le(sb: mut <a href="prelude.html#strbuf">strbuf</a>, v: u16)</pre>
+<pre>pub fn push_u16_le(sb: mut <a href="prelude.html#strbuf">strbuf</a>, v: u16)</pre>
 <p>Appends v to sb as two bytes, least significant first.</p>
 <h3 id="push_u16_be"><a href="#push_u16_be">fn push_u16_be</a></h3>
-<pre>@noblock
-pub fn push_u16_be(sb: mut <a href="prelude.html#strbuf">strbuf</a>, v: u16)</pre>
+<pre>pub fn push_u16_be(sb: mut <a href="prelude.html#strbuf">strbuf</a>, v: u16)</pre>
 <p>Appends v to sb as two bytes, most significant first.</p>
 <h3 id="push_u32_le"><a href="#push_u32_le">fn push_u32_le</a></h3>
-<pre>@noblock
-pub fn push_u32_le(sb: mut <a href="prelude.html#strbuf">strbuf</a>, v: u32)</pre>
+<pre>pub fn push_u32_le(sb: mut <a href="prelude.html#strbuf">strbuf</a>, v: u32)</pre>
 <p>Appends v to sb as four bytes, least significant first.</p>
 <h3 id="push_u32_be"><a href="#push_u32_be">fn push_u32_be</a></h3>
-<pre>@noblock
-pub fn push_u32_be(sb: mut <a href="prelude.html#strbuf">strbuf</a>, v: u32)</pre>
+<pre>pub fn push_u32_be(sb: mut <a href="prelude.html#strbuf">strbuf</a>, v: u32)</pre>
 <p>Appends v to sb as four bytes, most significant first.</p>
 <h3 id="push_u64_le"><a href="#push_u64_le">fn push_u64_le</a></h3>
-<pre>@noblock
-pub fn push_u64_le(sb: mut <a href="prelude.html#strbuf">strbuf</a>, v: u64)</pre>
+<pre>pub fn push_u64_le(sb: mut <a href="prelude.html#strbuf">strbuf</a>, v: u64)</pre>
 <p>Appends v to sb as eight bytes, least significant first.</p>
 <h3 id="push_u64_be"><a href="#push_u64_be">fn push_u64_be</a></h3>
-<pre>@noblock
-pub fn push_u64_be(sb: mut <a href="prelude.html#strbuf">strbuf</a>, v: u64)</pre>
+<pre>pub fn push_u64_be(sb: mut <a href="prelude.html#strbuf">strbuf</a>, v: u64)</pre>
 <p>Appends v to sb as eight bytes, most significant first.</p>
 <h3 id="u16_le"><a href="#u16_le">fn u16_le</a></h3>
-<pre>@noblock
-pub fn u16_le(s: string, at: size) -&gt; u16</pre>
+<pre>pub fn u16_le(s: string, at: size) -&gt; u16</pre>
 <p>The two bytes at <code>at</code>, little-endian; out of range panics.</p>
 <h3 id="u16_be"><a href="#u16_be">fn u16_be</a></h3>
-<pre>@noblock
-pub fn u16_be(s: string, at: size) -&gt; u16</pre>
+<pre>pub fn u16_be(s: string, at: size) -&gt; u16</pre>
 <p>The two bytes at <code>at</code>, big-endian; out of range panics.</p>
 <h3 id="u32_le"><a href="#u32_le">fn u32_le</a></h3>
-<pre>@noblock
-pub fn u32_le(s: string, at: size) -&gt; u32</pre>
+<pre>pub fn u32_le(s: string, at: size) -&gt; u32</pre>
 <p>The four bytes at <code>at</code>, little-endian; out of range panics.</p>
 <h3 id="u32_be"><a href="#u32_be">fn u32_be</a></h3>
-<pre>@noblock
-pub fn u32_be(s: string, at: size) -&gt; u32</pre>
+<pre>pub fn u32_be(s: string, at: size) -&gt; u32</pre>
 <p>The four bytes at <code>at</code>, big-endian; out of range panics.</p>
 <h3 id="u64_le"><a href="#u64_le">fn u64_le</a></h3>
-<pre>@noblock
-pub fn u64_le(s: string, at: size) -&gt; u64</pre>
+<pre>pub fn u64_le(s: string, at: size) -&gt; u64</pre>
 <p>The eight bytes at <code>at</code>, little-endian; out of range panics.</p>
 <h3 id="u64_be"><a href="#u64_be">fn u64_be</a></h3>
-<pre>@noblock
-pub fn u64_be(s: string, at: size) -&gt; u64</pre>
+<pre>pub fn u64_be(s: string, at: size) -&gt; u64</pre>
 <p>The eight bytes at <code>at</code>, big-endian; out of range panics.</p>
 <h3 id="get_u16_le"><a href="#get_u16_le">fn get_u16_le</a></h3>
-<pre>@noblock
-pub fn get_u16_le(xs: []u8, at: size) -&gt; u16</pre>
+<pre>pub fn get_u16_le(xs: []u8, at: size) -&gt; u16</pre>
 <p>The two bytes at <code>at</code> of xs, little-endian; out of range panics.</p>
 <h3 id="get_u16_be"><a href="#get_u16_be">fn get_u16_be</a></h3>
-<pre>@noblock
-pub fn get_u16_be(xs: []u8, at: size) -&gt; u16</pre>
+<pre>pub fn get_u16_be(xs: []u8, at: size) -&gt; u16</pre>
 <p>The two bytes at <code>at</code> of xs, big-endian; out of range panics.</p>
 <h3 id="get_u32_le"><a href="#get_u32_le">fn get_u32_le</a></h3>
-<pre>@noblock
-pub fn get_u32_le(xs: []u8, at: size) -&gt; u32</pre>
+<pre>pub fn get_u32_le(xs: []u8, at: size) -&gt; u32</pre>
 <p>The four bytes at <code>at</code> of xs, little-endian; out of range panics.</p>
 <h3 id="get_u32_be"><a href="#get_u32_be">fn get_u32_be</a></h3>
-<pre>@noblock
-pub fn get_u32_be(xs: []u8, at: size) -&gt; u32</pre>
+<pre>pub fn get_u32_be(xs: []u8, at: size) -&gt; u32</pre>
 <p>The four bytes at <code>at</code> of xs, big-endian; out of range panics.</p>
 <h3 id="get_u64_le"><a href="#get_u64_le">fn get_u64_le</a></h3>
-<pre>@noblock
-pub fn get_u64_le(xs: []u8, at: size) -&gt; u64</pre>
+<pre>pub fn get_u64_le(xs: []u8, at: size) -&gt; u64</pre>
 <p>The eight bytes at <code>at</code> of xs, little-endian; out of range panics.</p>
 <h3 id="get_u64_be"><a href="#get_u64_be">fn get_u64_be</a></h3>
-<pre>@noblock
-pub fn get_u64_be(xs: []u8, at: size) -&gt; u64</pre>
+<pre>pub fn get_u64_be(xs: []u8, at: size) -&gt; u64</pre>
 <p>The eight bytes at <code>at</code> of xs, big-endian; out of range panics.</p>
 <h3 id="put_u16_le"><a href="#put_u16_le">fn put_u16_le</a></h3>
-<pre>@noblock
-pub fn put_u16_le(xs: mut []u8, at: size, v: u16)</pre>
+<pre>pub fn put_u16_le(xs: mut []u8, at: size, v: u16)</pre>
 <p>Writes v at <code>at</code> of xs as two bytes, least significant first; out
 of range panics and writes nothing.</p>
 <h3 id="put_u16_be"><a href="#put_u16_be">fn put_u16_be</a></h3>
-<pre>@noblock
-pub fn put_u16_be(xs: mut []u8, at: size, v: u16)</pre>
+<pre>pub fn put_u16_be(xs: mut []u8, at: size, v: u16)</pre>
 <p>Writes v at <code>at</code> of xs as two bytes, most significant first; out
 of range panics and writes nothing.</p>
 <h3 id="put_u32_le"><a href="#put_u32_le">fn put_u32_le</a></h3>
-<pre>@noblock
-pub fn put_u32_le(xs: mut []u8, at: size, v: u32)</pre>
+<pre>pub fn put_u32_le(xs: mut []u8, at: size, v: u32)</pre>
 <p>Writes v at <code>at</code> of xs as four bytes, least significant first; out
 of range panics and writes nothing.</p>
 <h3 id="put_u32_be"><a href="#put_u32_be">fn put_u32_be</a></h3>
-<pre>@noblock
-pub fn put_u32_be(xs: mut []u8, at: size, v: u32)</pre>
+<pre>pub fn put_u32_be(xs: mut []u8, at: size, v: u32)</pre>
 <p>Writes v at <code>at</code> of xs as four bytes, most significant first; out
 of range panics and writes nothing.</p>
 <h3 id="put_u64_le"><a href="#put_u64_le">fn put_u64_le</a></h3>
-<pre>@noblock
-pub fn put_u64_le(xs: mut []u8, at: size, v: u64)</pre>
+<pre>pub fn put_u64_le(xs: mut []u8, at: size, v: u64)</pre>
 <p>Writes v at <code>at</code> of xs as eight bytes, least significant first;
 out of range panics and writes nothing.</p>
 <h3 id="put_u64_be"><a href="#put_u64_be">fn put_u64_be</a></h3>
-<pre>@noblock
-pub fn put_u64_be(xs: mut []u8, at: size, v: u64)</pre>
+<pre>pub fn put_u64_be(xs: mut []u8, at: size, v: u64)</pre>
 <p>Writes v at <code>at</code> of xs as eight bytes, most significant first; out
 of range panics and writes nothing.</p>
 </main>

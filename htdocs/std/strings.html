@@ -100,84 +100,67 @@ strings.parse_int(&#34;42&#34;)        // Some(42)</code></pre>
 </ul>
 <h2>Functions</h2>
 <h3 id="fields"><a href="#fields">fn fields</a></h3>
-<pre>@noblock
-pub fn fields(s: string) -&gt; <a href="#Fields">Fields</a></pre>
+<pre>pub fn fields(s: string) -&gt; <a href="#Fields">Fields</a></pre>
 <p>An iterator over the pieces of s between runs of ASCII white space,
 without empty pieces: none at all for an empty or all-blank s.</p>
 <h3 id="index"><a href="#index">fn index</a></h3>
-<pre>@noblock
-pub fn index(s: string, sub: string) -&gt; <a href="prelude.html#Option">Option</a>[size]</pre>
+<pre>pub fn index(s: string, sub: string) -&gt; <a href="prelude.html#Option">Option</a>[size]</pre>
 <p>The byte offset of the first occurrence of sub in s; 0 for an empty
 sub.</p>
 <h3 id="contains"><a href="#contains">fn contains</a></h3>
-<pre>@noblock
-pub fn contains(s: string, sub: string) -&gt; bool</pre>
+<pre>pub fn contains(s: string, sub: string) -&gt; bool</pre>
 <p>Whether sub occurs in s; an empty sub occurs in every string.</p>
 <h3 id="last_index"><a href="#last_index">fn last_index</a></h3>
-<pre>@noblock
-pub fn last_index(s: string, sub: string) -&gt; <a href="prelude.html#Option">Option</a>[size]</pre>
+<pre>pub fn last_index(s: string, sub: string) -&gt; <a href="prelude.html#Option">Option</a>[size]</pre>
 <p>The byte offset of the last occurrence of sub in s; the length of s
 for an empty sub.</p>
 <h3 id="common_prefix"><a href="#common_prefix">fn common_prefix</a></h3>
-<pre>@noblock
-pub fn common_prefix(a: string, b: string) -&gt; size</pre>
+<pre>pub fn common_prefix(a: string, b: string) -&gt; size</pre>
 <p>How many bytes a and b have in common from their start, compared
 eight at a time: the length of a match, for a compressor. Never
 more than the shorter of the two.</p>
 <h3 id="starts_with"><a href="#starts_with">fn starts_with</a></h3>
-<pre>@noblock
-pub fn starts_with(s: string, prefix: string) -&gt; bool</pre>
+<pre>pub fn starts_with(s: string, prefix: string) -&gt; bool</pre>
 <p>Whether s begins with the bytes of prefix; true for an empty prefix.</p>
 <h3 id="ends_with"><a href="#ends_with">fn ends_with</a></h3>
-<pre>@noblock
-pub fn ends_with(s: string, suffix: string) -&gt; bool</pre>
+<pre>pub fn ends_with(s: string, suffix: string) -&gt; bool</pre>
 <p>Whether s ends with the bytes of suffix; true for an empty suffix.</p>
 <h3 id="split"><a href="#split">fn split</a></h3>
-<pre>@noblock
-pub fn split(s: string, sep: string) -&gt; <a href="prelude.html#List">List</a>[string]</pre>
+<pre>pub fn split(s: string, sep: string) -&gt; <a href="prelude.html#List">List</a>[string]</pre>
 <p>The pieces of s between occurrences of sep: one more than there are
 occurrences, so an empty s gives one empty piece. An empty sep splits
 s into its bytes, one to a piece, and an empty s into no pieces.</p>
 <h3 id="join"><a href="#join">fn join</a></h3>
-<pre>@noblock
-pub fn join(parts: <a href="prelude.html#List">List</a>[string], sep: string) -&gt; string</pre>
+<pre>pub fn join(parts: <a href="prelude.html#List">List</a>[string], sep: string) -&gt; string</pre>
 <p>parts joined with sep between them.</p>
 <h3 id="trim_space"><a href="#trim_space">fn trim_space</a></h3>
-<pre>@noblock
-pub fn trim_space(s: string) -&gt; string</pre>
+<pre>pub fn trim_space(s: string) -&gt; string</pre>
 <p>s without leading and trailing ASCII whitespace.</p>
 <h3 id="replace"><a href="#replace">fn replace</a></h3>
-<pre>@noblock
-pub fn replace(s: string, old: string, new: string) -&gt; string</pre>
+<pre>pub fn replace(s: string, old: string, new: string) -&gt; string</pre>
 <p>s with every occurrence of old replaced by new. An empty old puts
 new before every byte of s and at its end.</p>
 <h3 id="repeat"><a href="#repeat">fn repeat</a></h3>
-<pre>@noblock
-pub fn repeat(s: string, n: size) -&gt; string</pre>
+<pre>pub fn repeat(s: string, n: size) -&gt; string</pre>
 <p>s repeated n times.</p>
 <h3 id="parse_int"><a href="#parse_int">fn parse_int</a></h3>
-<pre>@noblock
-pub fn parse_int(s: string) -&gt; <a href="prelude.html#Option">Option</a>[int]</pre>
+<pre>pub fn parse_int(s: string) -&gt; <a href="prelude.html#Option">Option</a>[int]</pre>
 <p>A decimal integer with an optional sign, or None.</p>
 <h3 id="parse_int_base"><a href="#parse_int_base">fn parse_int_base</a></h3>
-<pre>@noblock
-pub fn parse_int_base(s: string, base: int) -&gt; <a href="prelude.html#Option">Option</a>[int]</pre>
+<pre>pub fn parse_int_base(s: string, base: int) -&gt; <a href="prelude.html#Option">Option</a>[int]</pre>
 <p>An integer in a base from 2 to 36, with an optional sign and
 underscores between digits; base 0 reads a 0x, 0o or 0b prefix and
 is otherwise 10.</p>
 <h3 id="parse_float"><a href="#parse_float">fn parse_float</a></h3>
-<pre>@noblock
-pub fn parse_float(s: string) -&gt; <a href="prelude.html#Option">Option</a>[f64]</pre>
+<pre>pub fn parse_float(s: string) -&gt; <a href="prelude.html#Option">Option</a>[f64]</pre>
 <p>A float in the usual syntax, including exponents, inf and nan; the
 whole string must be the number.</p>
 <h3 id="to_bytes"><a href="#to_bytes">fn to_bytes</a></h3>
-<pre>@noblock
-pub fn to_bytes(s: string) -&gt; bytes</pre>
+<pre>pub fn to_bytes(s: string) -&gt; bytes</pre>
 <p>The bytes of s as bytes: the same representation, so the result
 shares the buffer of s and nothing is copied (SPEC §5.2).</p>
 <h3 id="from_bytes"><a href="#from_bytes">fn from_bytes</a></h3>
-<pre>@noblock
-pub fn from_bytes(b: bytes) -&gt; string</pre>
+<pre>pub fn from_bytes(b: bytes) -&gt; string</pre>
 <p>The bytes of b as a string, sharing its buffer. Nothing checks that
 they are UTF-8.</p>
 <h3 id="decode_rune"><a href="#decode_rune">fn decode_rune</a></h3>
@@ -296,15 +279,13 @@ allocated or copied, and a field that is kept keeps the whole string
 it came from alive.</p>
 <h4 id="Fields.next"><a href="#Fields.next">fn (Fields) next</a></h4>
 <div class="method">
-<pre>@noblock
-pub fn (it: mut <a href="#Fields">Fields</a>) next() -&gt; <a href="prelude.html#Option">Option</a>[string]</pre>
+<pre>pub fn (it: mut <a href="#Fields">Fields</a>) next() -&gt; <a href="prelude.html#Option">Option</a>[string]</pre>
 <p>The next field, sharing the buffer of the string iterated, or None
 after the last.</p>
 </div>
 <h4 id="Fields.count"><a href="#Fields.count">fn (Fields) count</a></h4>
 <div class="method">
-<pre>@noblock
-pub fn (it: mut <a href="#Fields">Fields</a>) count() -&gt; size</pre>
+<pre>pub fn (it: mut <a href="#Fields">Fields</a>) count() -&gt; size</pre>
 <p>How many fields are left, which it then has none of: the fields are
 counted where they start, a byte that is not white space after one
 that is, with no branch per field, several times as fast as a loop

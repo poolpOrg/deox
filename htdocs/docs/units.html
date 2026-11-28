@@ -29,8 +29,8 @@
 <main>
 <h1 id="units-of-measure-a-design-sketch"><a href="#units-of-measure-a-design-sketch">Units of measure: a design sketch</a></h1>
 <p>Status: a sketch, being built step by step. Steps 1 and 2 of "How it
-would be built" are done, the rest is not decided; the <em>Done</em> paragraphs say
-what was built and how it is tested. It is
+would be built" are done, steps 3 to 6 are not built and not decided;
+the <em>Done</em> paragraphs say what was built and how it is tested. It is
 written to find out whether dimensions can be checked at compile time
 on deoxlang's numbers, metres apart from seconds and euros apart from
 dollars, at no cost at run time and at a bounded cost to the checker.</p>
@@ -161,8 +161,10 @@ f64[m/s**2] = 9.81</code>.</li>
 <p>A unit's name, in an expression, is the untyped constant one of that
 unit, so a value can be written as a product: <code>9.81 * m / s**2</code> is an
 untyped float constant with a unit, and takes <code>f32</code> or <code>f64</code> from its
-context. <code>x * m</code>, for an <code>x: f64</code>, attaches the unit to a value; the
-multiplication by one is not compiled.</p>
+context. Until docs/operators.md's <code>**</code> is built, a power in an
+expression is written out, <code>9.81 * m / s / s</code>; in a type, <code>s**2</code> is
+read already. <code>x * m</code>, for an <code>x: f64</code>, attaches the unit to a value;
+the multiplication by one is not compiled.</p>
 <p>That <code>d + 1.0</code> means one metre is the price of §4.2's rule; F#
 refuses it and makes every literal carry its unit. Here the unit is on
 the same line, and the literal adapts as <code>port + 1</code> already does.</p>
@@ -285,13 +287,17 @@ argument x of fabs</code>), and the fix is <code>x as f64</code>. A header impor
 package (SYNTAX.md §12) has none; a binding that wants them wraps it.</p>
 <h2 id="errors"><a href="#errors">Errors</a></h2>
 <p>Each refusal says which units differ and how, and the edit:</p>
-<pre class="code">orbit.dx:14:17: cannot add f64[m] and f64[s]: the units differ by m/s; a sum needs one unit on both sides
-orbit.dx:20:12: cannot add f64[m] and f64[km]: km is 1000 m; rescale one side, f64[m].rescale(x)
+<pre class="code">orbit.dx:14:17: cannot add f64[m] and f64[s]: the units differ by m/s; + needs one unit on both sides
+orbit.dx:20:12: cannot add f64[m] and f64[km]: 1 km is 1000 m; rescale one side, f64[m].rescale(x)
 orbit.dx:31:12: kinetic returns f64[J] and this is f64[kg*m/s]: the units differ by m/s; multiply by a velocity, or change the result type
-orbit.dx:40:21: math.sqrt of f64[m**3] has no unit: the exponent of m is odd; take the root of a quantity whose exponents are even, or strip the unit with f64(x)
+orbit.dx:40:21: math.sqrt of f64[m**3] has no unit: the exponent of m is odd; take the root of a quantity whose exponents are even, or strip the unit with x as f64
 orbit.dx:52:15: cannot infer U in zero: no argument has it and nothing here wants a unit; write it, zero[m]()</pre>
 <p>The difference of the two vectors, "differ by m/s", is what finds
-the bug: it is what a missing multiplication by a time looks like.</p>
+the bug: it is what a missing multiplication by a time looks like.
+Steps 1 and 2 give it for the operators, <code>as</code> and <code>rescale</code>; a
+<code>return</code> or a <code>let</code> of another dimension is still the general <code>cannot
+use a value of type f64[kg*m/s] as f64[kg*m**2/s**2] in return</code>,
+without it.</p>
 <h2 id="what-it-costs-the-checker"><a href="#what-it-costs-the-checker">What it costs the checker</a></h2>
 <ul>
 <li>A unit symbol is an index into the program's declarations. A unit is
@@ -353,7 +359,7 @@ an expression is the untyped constant one of that unit, folded as
 1, and <code>x * m</code> is recorded in <code>Info.Erased</code> so that the backends
 compile <code>x</code> alone; <code>x as T</code> attaches or strips a unit and refuses one
 unit for another; a number with a unit does not satisfy the
-<code>numeric</code> marker; a shift count may carry none. A scaled unit is
+<code>numeric</code> marker; a shift count may carry none. A scaled unit was
 refused at the parser until step 2. The tree-sitter grammar reads
 <code>unit</code> declarations and <code>f64[m/s]</code>. Tested by <code>TestUnits</code> in
 internal/cgen, which generates the C and the IR of a program with
@@ -391,8 +397,8 @@ name the rescale. Tested by ok/rescale.dx under both backends in
 <code>TestPrograms</code> and <code>TestLLVMBackend</code> (km to m, km/h to m/s, deg to
 rad, mm to m on an <code>f32</code>, EUR to eur_cent on an <code>i64</code>, and the
 overflow trap with the argument <code>overflow</code>), and by err/rescale.dx
-for the refusals. The tree-sitter grammar does not read a factor
-yet.</p>
+for the refusals. The tree-sitter grammar reads a factor since
+#113.</p>
 </li>
 <li>**Unit parameters and <code>math.sqrt</code>.** <code>[U: unit]</code>, inference by
 matching, one instance per function whatever its units; <code>sqrt</code> in
