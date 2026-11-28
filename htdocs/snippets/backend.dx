@@ -2,7 +2,6 @@
 // htdocs/check.py runs `deox check` on this file.
 import "database/sql"
 import "database/sqlite"
-import "database/postgres"
 import "encoding/json"
 import "math/decimal"
 import "net/http"
@@ -35,6 +34,5 @@ fn misc(body: string) -> Result[(), Error] {
 fn main() -> Result[(), Error] {
     let mut lite = sqlite.open("app.db")?
     rename(&lite, 1, "widget")?
-    let pg = postgres.open("postgres://app:secret@host/db?sslmode=verify-full")?
     return Ok
 }

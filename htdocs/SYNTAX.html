@@ -837,7 +837,10 @@ range is not an operand of another range.</li>
 and a <code>Map</code> by key: <code>m[k]</code> is the value of a key that is there, to
 read or to change in place (<code>m[k] += 1</code>, <code>m[k].items.push(x)</code>), and a
 panic on a key that is not; <code>m[k] = v</code> inserts or replaces
-(SPEC §8.2).</li>
+(SPEC §8.2). On a type of the program's own, <code>m[i]</code> and <code>m[i, j]</code>
+call its method <code>fn (m: Matrix) index(i: size, j: size) -&gt; borrow
+f64</code>, with as many indices as it takes; the result is a borrow of
+<code>m</code>, read and not assigned (SPEC §3.1).</li>
 <li><code>t.0</code>, <code>t.1</code> select a tuple's elements by position, counted from
 zero: places to read, to assign through a mutable tuple (<code>t.0 = 1</code>),
 and to borrow, each on its own (<code>f(&amp;t.0, &amp;t.1)</code>). They nest, <code>t.1.0</code>,

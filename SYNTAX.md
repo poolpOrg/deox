@@ -993,7 +993,10 @@ fallback  or
   and a `Map` by key: `m[k]` is the value of a key that is there, to
   read or to change in place (`m[k] += 1`, `m[k].items.push(x)`), and a
   panic on a key that is not; `m[k] = v` inserts or replaces
-  (SPEC §8.2).
+  (SPEC §8.2). On a type of the program's own, `m[i]` and `m[i, j]`
+  call its method `fn (m: Matrix) index(i: size, j: size) -> borrow
+  f64`, with as many indices as it takes; the result is a borrow of
+  `m`, read and not assigned (SPEC §3.1).
 - `t.0`, `t.1` select a tuple's elements by position, counted from
   zero: places to read, to assign through a mutable tuple (`t.0 = 1`),
   and to borrow, each on its own (`f(&t.0, &t.1)`). They nest, `t.1.0`,

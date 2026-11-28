@@ -325,7 +325,7 @@ func TestPrograms(t *testing.T) {
 		},
 		{
 			file:    "operators.dx",
-			wantOut: "2 -1 0 -2 3\n-1 -6 0\n1000 1999 998001 15511210043330985984000000\ndrop balance\ndrop deposit\n123 1.5\n200 255 255\nscalars\n2 4 2 4 0.5 1\n  k\n  v\n  v\n  k\n  v\n  k\n3 6 0.5\n3 6\n2997 2997 5994\nend\ndrop y\ndrop x\n",
+			wantOut: "2 -1 0 -2 3\n-1 -6 0\n1000 1999 998001 15511210043330985984000000\ndrop balance\ndrop deposit\n123 1.5\n200 255 255\nscalars\n2 4 2 4 0.5 1\n  k\n  v\n  v\n  k\n  v\n  k\n3 6 0.5\n3 6\n2997 2997 5994\nindexing\n  i\n  j\n15.5 3 8\n  r\n2 3 6 2\ngrace 3 true\nend\ndrop y\ndrop x\n",
 		},
 		{
 			file:    "opborrows.dx",

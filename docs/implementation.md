@@ -82,7 +82,7 @@ the [README](../README.md) and the [tutorial](tutorial/README.md).
   (`tar`, `zip`, and `archive`, which tells formats apart and holds the
   rules of safe extraction), `runtime`, `arena` (values made and released
   together, docs/arenas.md),
-  `ffi`, `tls`, `https`, `http2`, `websocket`, `wss`, `bigint`, `decimal`, `sql`, `sqlite`, `term`, `pty`, `postgres`. Written in
+  `ffi`, `tls`, `https`, `http2`, `websocket`, `wss`, `bigint`, `decimal`, `sql`, `sqlite`, `term`, `pty`. Written in
   deoxlang where it can be, with `@builtin` bodies in the C runtime
   where it must be (SPEC §8.2); each package's `_test.dx` files are its
   tests. `time` has named time zones, read from the system's IANA
@@ -108,9 +108,9 @@ the [README](../README.md) and the [tutorial](tutorial/README.md).
   restores it, a password without echo, colours that respect
   NO_COLOR), and `pty` runs a child on a pseudo-terminal
   (`pty.start(process.command("sh", args), term.Size{ rows: 24, cols: 80 })?`).
-  `postgres` is its driver for PostgreSQL, the wire protocol written
-  in the language, with SCRAM-SHA-256 and TLS
-  (`postgres.open("postgres://app:secret@host/db?sslmode=verify-full")?`).
+  The driver for PostgreSQL is a module of its own,
+  [deox-postgres](https://github.com/poolpOrg/deox-postgres): the wire protocol written in
+  the language, with SCRAM-SHA-256 and TLS.
   `websocket` is RFC 6455 with permessage-deflate, a server inside an
   `http` handler (`websocket.upgrade(req, opts, f)`) and a client
   (`websocket.dial("ws://...")`); `wss` dials it over `tls`.

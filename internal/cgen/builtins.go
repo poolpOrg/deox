@@ -203,10 +203,20 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "os..kill":
 		rt := sig.Result.(*types.Named)
 		body = fmt.Sprintf("int e = dx_rt_kill((int)p_pid, ((const int[]){ SIGINT, SIGTERM, SIGHUP, SIGUSR1, SIGUSR2 })[p_sig.tag]);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
-	case "process.Command.start":
+	case "process..rt_spawn":
+		// The streams are the codes of process.stream_code, which are
+		// the runtime's DX_STREAM_* and descriptors (deox_sys.h).
 		rt := sig.Result.(*types.Named)
-		body = fmt.Sprintf("int pid, in_fd, out_fd, err_fd; int e = dx_rt_spawn(self.m_cmd, (dx_list_raw *)&self.m_args, self.m_dir, (dx_list_raw *)&self.m_env, &pid, &in_fd, &out_fd, &err_fd);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = (%s){ pid, in_fd, out_fd, err_fd } } };",
+		body = fmt.Sprintf("int streams[3] = { (int)p_in_code, (int)p_out_code, (int)p_err_code }, fds[3], pid;\n\tint e = dx_rt_spawn(p_c.m_cmd, (dx_list_raw *)&p_c.m_args, p_c.m_dir, (dx_list_raw *)&p_c.m_env, streams, &pid, fds);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = (%s){ pid, fds[0], fds[1], fds[2] } } };",
 			g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.cType(rt.Args[0]))
+	case "process..rt_pipe":
+		rt := sig.Result.(*types.Named)
+		body = fmt.Sprintf("int fds[2]; int e = dx_rt_pipe(fds);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = ((dx_int)fds[0] << 32) | (dx_int)(uint32_t)fds[1] } };",
+			g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+	case "process..rt_file":
+		body = fmt.Sprintf("return (%s){ (int)p_fd };", g.cType(sig.Result))
+	case "process..rt_fd":
+		body = "return (dx_int)p_f.fd;"
 	case "process.Child.pid":
 		body = "return self.pid;"
 	case "process.Child.stdin", "process.Child.stdout", "process.Child.stderr":
@@ -278,6 +288,11 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "prelude..swap":
 		// Bits change places: nothing is copied, nothing is dropped.
 		body = fmt.Sprintf("%s t = *p_a; *p_a = *p_b; *p_b = t;", g.cType(sig.Params[0].Type))
+	case "subtle..barrier":
+		// A call is open-coded (ctops.go); this instance serves a path that is not.
+		body = "return " + g.ctBarrierC(sig.Result, "p_x") + ";"
+	case "subtle..mask_of":
+		body = "return " + g.ctMaskOfC(sig.Result, "p_m") + ";"
 	case "prelude..declassify":
 		// A secret has the representation of what it holds.
 		body = "return p_s;"

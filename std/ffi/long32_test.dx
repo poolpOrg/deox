@@ -4,7 +4,7 @@ extern "c" fn labs(x: c_long) -> c_long
 
 @test fn c_long_is_32_bits() {
     unsafe {
-        assert(labs(c_long(-2147483647)) == c_long(2147483647), "a c_long crosses the call")
+        assert(labs(-2147483647 as c_long) == 2147483647 as c_long, "a c_long crosses the call")
     }
-    assert(c_ulong(4294967295) as int == 4294967295, "unsigned long holds 32 bits")
+    assert((4294967295 as c_ulong) as int == 4294967295, "unsigned long holds 32 bits")
 }

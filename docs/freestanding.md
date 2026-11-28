@@ -244,10 +244,10 @@ In order, each step shipping on its own:
 
    *Done in the checker.* `none` is a system: files and `@build` select
    for it, `spawn`, channels made, sends, receives and `select` are
-   refused, and twenty-five standard packages are the system's, or bind
+   refused, and twenty-four standard packages are the system's, or bind
    a C library (OpenSSL's, for pkey and what is built on it), and have
    no file for it (context, ecdh, ecdsa, flag, http, http2, https, log,
-   net, os, pkey, postgres, process, pty, rand, rsa, runtime, sql,
+   net, os, pkey, process, pty, rand, rsa, runtime, sql,
    sqlite, sync, term, tls, websocket, wss, x509). Others had a corner that asks the system, now in
    a file of its own: time's clock and local zone, the random half of
    bcrypt, bigint, ed25519, x25519, random and password, argon2's lanes as tasks, the disk half of

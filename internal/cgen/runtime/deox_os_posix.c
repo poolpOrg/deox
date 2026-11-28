@@ -403,8 +403,6 @@ static int dx_os_poll_wait(dx_os_pollev *out, int max) {
 
 extern char **environ;
 
-/* Starts cmd, found on PATH, with pipes on its three standard streams;
- * the parent's ends are non-blocking so reads and writes park. */
 /* The child's environment: the given KEY=VALUE entries, then the
  * parent's entries whose keys they do not override. */
 static char **dx_child_env(dx_list_raw *env) {
@@ -436,33 +434,81 @@ static int dx_spawn_addchdir(posix_spawn_file_actions_t *fa, const char *dir) {
 #endif
 }
 
-int dx_rt_spawn(dx_string cmd, dx_list_raw *args, dx_string dir, dx_list_raw *env, int *pid, int *in_fd, int *out_fd, int *err_fd) {
+/* Whether s holds a NUL byte, which no argument, name, directory or
+ * environment entry of a child can carry: the system would end the
+ * string there, and the child would see less than was given. */
+static bool dx_has_nul(dx_string s) {
+	return s.len > 0 && memchr(dx_str_data(s), 0, s.len) != NULL;
+}
+
+static bool dx_spawn_has_nul(dx_string cmd, dx_list_raw *args, dx_string dir, dx_list_raw *env) {
+	if (dx_has_nul(cmd) || dx_has_nul(dir)) return true;
+	dx_string *a = args->items, *v = env->items;
+	for (dx_size i = 0; i < args->len; i++)
+		if (dx_has_nul(a[i])) return true;
+	for (dx_size i = 0; i < env->len; i++)
+		if (dx_has_nul(v[i])) return true;
+	return false;
+}
+
+/* Starts cmd, found on PATH unless it holds a slash. streams says what
+ * each of the child's standard streams is (DX_STREAM_*, deox_sys.h): a
+ * pipe, whose end is the parent's and given back in fds, non-blocking
+ * so reads and writes park; this process's own; the null device; the
+ * descriptor given, which stays the caller's; or, for standard error,
+ * where standard output goes. fds[i] is -1 for a stream not a pipe. */
+int dx_rt_spawn(dx_string cmd, dx_list_raw *args, dx_string dir, dx_list_raw *env, const int streams[3], int *pid, int fds[3]) {
+	if (dx_spawn_has_nul(cmd, args, dir, env)) return EINVAL;
 	dx_string *items = args->items;
 	char **argv = calloc(args->len + 2, sizeof(char *));
 	argv[0] = dx_cstr(cmd);
 	for (dx_size i = 0; i < args->len; i++) argv[i + 1] = dx_cstr(items[i]);
 	char **envp = env->len > 0 ? dx_child_env(env) : environ;
 	char *cdir = dir.len > 0 ? dx_cstr(dir) : NULL;
-	int in[2] = {-1, -1}, out[2] = {-1, -1}, err[2] = {-1, -1};
+	/* p[i] is the pipe of stream i: [0] reads, [1] writes. */
+	int p[3][2] = {{-1, -1}, {-1, -1}, {-1, -1}};
+	int nul = -1;
 	int e = 0;
-	if (pipe(in) != 0 || pipe(out) != 0 || pipe(err) != 0) e = errno;
-	if (e == 0) {
-		int fds[6] = {in[0], in[1], out[0], out[1], err[0], err[1]};
-		for (int i = 0; i < 6; i++) dx_cloexec(fds[i]);
+	for (int i = 0; i < 3 && e == 0; i++) {
+		if (streams[i] == DX_STREAM_PIPE) {
+			if (pipe(p[i]) != 0) e = errno;
+			else dx_cloexec(p[i][0]), dx_cloexec(p[i][1]);
+		} else if (streams[i] == DX_STREAM_NULL && nul < 0) {
+			nul = open("/dev/null", O_RDWR | O_CLOEXEC);
+			if (nul < 0) e = errno;
+		}
 	}
 	posix_spawn_file_actions_t fa;
 	posix_spawn_file_actions_init(&fa);
+	/* The child gets SIGPIPE back, which this process ignores and a
+	 * child would otherwise inherit ignored: `yes | head -1` ends yes
+	 * with the signal, as under a shell, rather than with an error of
+	 * its own. */
+	posix_spawnattr_t at;
+	posix_spawnattr_init(&at);
+	sigset_t def, none;
+	sigemptyset(&def);
+	sigaddset(&def, SIGPIPE);
+	sigemptyset(&none);
+	posix_spawnattr_setsigdefault(&at, &def);
+	posix_spawnattr_setsigmask(&at, &none);
+	posix_spawnattr_setflags(&at, POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK);
 	if (e == 0) {
-		posix_spawn_file_actions_adddup2(&fa, in[0], 0);
-		posix_spawn_file_actions_adddup2(&fa, out[1], 1);
-		posix_spawn_file_actions_adddup2(&fa, err[1], 2);
-		int fds[6] = {in[0], in[1], out[0], out[1], err[0], err[1]};
-		for (int i = 0; i < 6; i++) posix_spawn_file_actions_addclose(&fa, fds[i]);
+		/* Each stream in order, so that standard error may follow
+		 * standard output to wherever that was sent. */
+		for (int i = 0; i < 3; i++) {
+			int s = streams[i];
+			if (s == DX_STREAM_PIPE) posix_spawn_file_actions_adddup2(&fa, i == 0 ? p[i][0] : p[i][1], i);
+			else if (s == DX_STREAM_NULL) posix_spawn_file_actions_adddup2(&fa, nul, i);
+			else if (s == DX_STREAM_STDOUT && i == 2) posix_spawn_file_actions_adddup2(&fa, 1, 2);
+			else if (s >= 0) posix_spawn_file_actions_adddup2(&fa, s, i);
+		}
 		if (cdir != NULL) dx_spawn_addchdir(&fa, cdir);
-		pid_t p;
-		e = posix_spawnp(&p, argv[0], &fa, NULL, argv, envp);
-		if (e == 0) *pid = (int)p;
+		pid_t child;
+		e = posix_spawnp(&child, argv[0], &fa, &at, argv, envp);
+		if (e == 0) *pid = (int)child;
 	}
+	posix_spawnattr_destroy(&at);
 	posix_spawn_file_actions_destroy(&fa);
 	for (dx_size i = 0; i < args->len + 1; i++) free(argv[i]);
 	free(argv);
@@ -471,21 +517,32 @@ int dx_rt_spawn(dx_string cmd, dx_list_raw *args, dx_string dir, dx_list_raw *en
 		for (char **q = envp; *q != NULL; q++) free(*q);
 		free(envp);
 	}
-	if (in[0] >= 0) close(in[0]);
-	if (out[1] >= 0) close(out[1]);
-	if (err[1] >= 0) close(err[1]);
-	if (e != 0) {
-		if (in[1] >= 0) close(in[1]);
-		if (out[0] >= 0) close(out[0]);
-		if (err[0] >= 0) close(err[0]);
-		return e;
+	if (nul >= 0) close(nul);
+	/* The child's ends, which it now holds for itself. */
+	for (int i = 0; i < 3; i++) {
+		int child_end = i == 0 ? 0 : 1;
+		if (p[i][child_end] >= 0) close(p[i][child_end]);
+		p[i][child_end] = -1;
 	}
-	dx_set_nonblock(in[1]);
-	dx_set_nonblock(out[0]);
-	dx_set_nonblock(err[0]);
-	*in_fd = in[1];
-	*out_fd = out[0];
-	*err_fd = err[0];
+	for (int i = 0; i < 3; i++) {
+		int mine = p[i][i == 0 ? 1 : 0];
+		if (e != 0 && mine >= 0) close(mine), mine = -1;
+		if (mine >= 0) dx_set_nonblock(mine);
+		fds[i] = mine;
+	}
+	return e;
+}
+
+/* A pipe for two children to share, as `a | b` gives them: both ends
+ * blocking, since the children are the ones who use them, and closed
+ * on exec, so that only the child given an end holds it. */
+int dx_rt_pipe(int fds[2]) {
+	int p[2];
+	if (pipe(p) != 0) return errno;
+	dx_cloexec(p[0]);
+	dx_cloexec(p[1]);
+	fds[0] = p[0];
+	fds[1] = p[1];
 	return 0;
 }
 

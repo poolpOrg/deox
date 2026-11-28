@@ -213,6 +213,9 @@ func (g *Gen) leafCall(x *ast.CallExpr) (int, bool) {
 	case checker.CallBuiltin:
 		return 0, ci.Builtin == "len"
 	case checker.CallFunc, checker.CallMethod:
+		if ci.Kind == checker.CallFunc && checker.CtOp(ci.Fn) != "" {
+			return 0, true // a value barrier, open-coded (ctops.go)
+		}
 		if ci.Fn == nil || ci.Dynamic || ci.Derefs > 0 || len(ci.Binds) > 0 || !plainFunc(ci.Fn) {
 			return 0, false
 		}

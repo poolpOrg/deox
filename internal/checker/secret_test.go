@@ -59,33 +59,33 @@ fn f(a: Secret[u64], b: Secret[u64], p: u64, q: u32, n: size, x: Secret[i32], k:
 		{"remainder", `let r = p % a`, "p % a divides a secret, and a division takes a time that depends on its operands on most processors, which is how KyberSlash read keys; a division by a constant power of two is a shift and its remainder a mask, and anything else is computed by multiplication"},
 		{"compound division", `let mut m = a
     m %= 2`, "m %= 2 divides a secret, and a division takes a time that depends on its operands on most processors; a division by a constant power of two is a shift and its remainder a mask"},
-		{"shift by secret", `let r = p << a`, "p << a shifts by a secret count, and the check of the count is a branch on it; shift by a public count, or select between the shifts by a mask"},
-		{"if", `if a == b { }`, "if takes a bool, and a == b is a Secret[u64]: a branch on a secret shows in the time taken. Keep both results and pick one by a mask, (m & a) | (~m & b), where m is the comparison itself; or declassify(a == b) != 0, where the outcome is public"},
-		{"while", `while a < b { }`, "while takes a bool, and a < b is a Secret[u64]: a branch on a secret shows in the time taken. Keep both results and pick one by a mask, (m & a) | (~m & b), where m is the comparison itself; or declassify(a < b) != 0, where the outcome is public"},
-		{"and", `let r = a == b && true`, "&& takes a bool, and a == b is a Secret[u64]: a branch on a secret shows in the time taken. Keep both results and pick one by a mask, (m & a) | (~m & b), where m is the comparison itself; or declassify(a == b) != 0, where the outcome is public"},
-		{"not", `let r = !a`, "! takes a bool, and a is a Secret[u64]: a branch on a secret shows in the time taken. Keep both results and pick one by a mask, (m & a) | (~m & b), where m is the comparison itself; or declassify(a) != 0, where the outcome is public"},
+		{"shift by secret", `let r = p << a`, "p << a shifts by a secret count, and the check of the count is a branch on it; shift by a public count, or compute the shifts and choose with subtle.choose_secret"},
+		{"if", `if a == b { }`, "if takes a bool, and a == b is a Secret[u64]: a branch on a secret shows in the time taken. Keep both results and pick one with subtle.choose_secret(m, a, b), where m is the comparison itself; or declassify(a == b) != 0, where the outcome is public"},
+		{"while", `while a < b { }`, "while takes a bool, and a < b is a Secret[u64]: a branch on a secret shows in the time taken. Keep both results and pick one with subtle.choose_secret(m, a, b), where m is the comparison itself; or declassify(a < b) != 0, where the outcome is public"},
+		{"and", `let r = a == b && true`, "&& takes a bool, and a == b is a Secret[u64]: a branch on a secret shows in the time taken. Keep both results and pick one with subtle.choose_secret(m, a, b), where m is the comparison itself; or declassify(a == b) != 0, where the outcome is public"},
+		{"not", `let r = !a`, "! takes a bool, and a is a Secret[u64]: a branch on a secret shows in the time taken. Keep both results and pick one with subtle.choose_secret(m, a, b), where m is the comparison itself; or declassify(a) != 0, where the outcome is public"},
 		{"guard", `match p {
         v if a == v => {}
         _ => {}
-    }`, "a guard takes a bool, and a == v is a Secret[u64]: a branch on a secret shows in the time taken. Keep both results and pick one by a mask, (m & a) | (~m & b), where m is the comparison itself; or declassify(a == v) != 0, where the outcome is public"},
+    }`, "a guard takes a bool, and a == v is a Secret[u64]: a branch on a secret shows in the time taken. Keep both results and pick one with subtle.choose_secret(m, a, b), where m is the comparison itself; or declassify(a == v) != 0, where the outcome is public"},
 		{"match", `match a {
         0 => {}
         _ => {}
-    }`, "match on a, a Secret[u64], is a branch on a secret, and which arm runs shows in the time taken; compute each result and pick by a mask"},
+    }`, "match on a, a Secret[u64], is a branch on a secret, and which arm runs shows in the time taken; compute each result and pick with subtle.choose_secret"},
 		{"pattern", `match (p, a) {
         (_, 0) => {}
         _ => {}
-    }`, "this pattern compares a Secret[u64], and which arm runs shows in the time taken; compute a mask with == and pick by it, or match on declassify(...) where the outcome is public"},
-		{"for bound", `for i in 0..n as Secret[size] { }`, "a range bound of Secret[size] is a branch on a secret at every step, which shows in the time taken; loop to a public bound and keep what each step gives by a mask"},
-		{"index by secret", `let r = tab[n as Secret[size]]`, "tab[n as Secret[size]] is indexed by a secret, and which entry is read shows in the cache; read every entry and keep one with a mask: (m & e) | (~m & acc), where m is the comparison i == k"},
-		{"array equality", `let r = k == j`, "k == j compares secrets and stops at the first difference, which shows in the time taken; fold the difference over the elements, d = d | (a[i] ^ b[i]), and compare d with 0 as a mask"},
-		{"struct equality", `let r = fe != ge`, "fe != ge compares secrets and stops at the first difference, which shows in the time taken; fold the difference over the elements, d = d | (a[i] ^ b[i]), and compare d with 0 as a mask"},
+    }`, "this pattern compares a Secret[u64], and which arm runs shows in the time taken; compute a mask with == and pick with subtle.choose_secret, or match on declassify(...) where the outcome is public"},
+		{"for bound", `for i in 0..n as Secret[size] { }`, "a range bound of Secret[size] is a branch on a secret at every step, which shows in the time taken; loop to a public bound and keep what each step gives with subtle.choose_secret"},
+		{"index by secret", `let r = tab[n as Secret[size]]`, "tab[n as Secret[size]] is indexed by a secret, and which entry is read shows in the cache; read every entry and keep one with a mask, as subtle.lookup(table, width, i, &out) does"},
+		{"array equality", `let r = k == j`, "k == j compares secrets and stops at the first difference, which shows in the time taken; write subtle.equal_secrets(a, b), a mask, and declassify it where the answer is meant to be known"},
+		{"struct equality", `let r = fe != ge`, "fe != ge compares secrets and stops at the first difference, which shows in the time taken; write subtle.equal_secrets(a, b), a mask, and declassify it where the answer is meant to be known"},
 		{"to public", `let r: u64 = a`, "a is a Secret[u64], and a secret is not given where a public u64 is wanted (let); declassify(a) lets it out, where that is meant"},
 		{"to public argument", `assert(a)`, "cannot use a, which holds secrets, as bool in argument cond of assert; a secret becomes public only through declassify"},
 		{"conversion to public", `let r = a as u64`, "a as u64 would make a public u64 of a secret; declassify(a) lets a secret out, where that is meant"},
 		{"narrowing", `let r = a as u32`, "a as u32 traps when the value does not fit, and the trap is a branch on a secret; write u32.truncate(a), which keeps the low bits"},
 		{"signed to unsigned", `let r = x as u64`, "x as u64 traps when the value does not fit, and the trap is a branch on a secret; write u64.truncate(x), which keeps the low bits"},
-		{"saturation", `let r = u8.saturate(a)`, "u8.saturate(a) clamps by comparing, a branch on a secret; write u8.truncate(a), or pick by a mask"},
+		{"saturation", `let r = u8.saturate(a)`, "u8.saturate(a) clamps by comparing, a branch on a secret; write u8.truncate(a), or pick with subtle.choose_secret"},
 		{"to float", `let r = a as f64`, "cannot convert Secret[u64] to f64; a secret converts to the integer types only, and stays secret"},
 		{"checked form", `let r = u64.checked_add(a, 1)`, "u64.checked_add tests the result, a branch on a secret; write u64.wrapping_add"},
 		{"wrapping form of another width", `let r = u32.wrapping_add(a, q)`, "cannot use Secret[u64] as an operand of u32.wrapping_add: both operands are u32, or Secret[u32]"},

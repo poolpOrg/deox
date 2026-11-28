@@ -542,20 +542,21 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 		}
 		c.checkNotMoved(v, id.At)
 	} else {
+		target := s.LHS
+		for {
+			p, ok := target.(*ast.ParenExpr)
+			if !ok {
+				break
+			}
+			target = p.X
+		}
+		c.targetIndex, _ = target.(*ast.IndexExpr)
 		if s.Op == token.ASSIGN {
 			// m[k] = v on a Map inserts: mapIndex is told it is the target.
-			target := s.LHS
-			for {
-				p, ok := target.(*ast.ParenExpr)
-				if !ok {
-					break
-				}
-				target = p.X
-			}
-			c.storeIndex, _ = target.(*ast.IndexExpr)
+			c.storeIndex = c.targetIndex
 		}
 		lhs = c.valueExpr(s.LHS, nil, "assignment target")
-		c.storeIndex = nil
+		c.storeIndex, c.targetIndex = nil, nil
 		if lhs.mode == invalid {
 			c.expr(s.RHS, nil)
 			return

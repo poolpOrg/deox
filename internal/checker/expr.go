@@ -657,6 +657,9 @@ func (c *Checker) assignable(op *operand, want types.Type) bool {
 			return true
 		}
 		if b.IsUntyped() {
+			if types.IsSecret(want) {
+				return c.secretConstFits(op, want)
+			}
 			if tp, ok := want.(*types.TypeParam); ok {
 				return types.IsNumeric(tp) && b.Kind != types.UntypedNil && b.Kind != types.UntypedRune
 			}
@@ -2109,6 +2112,7 @@ func indexedLiteralWant(e *ast.IndexExpr, want types.Type) types.Type {
 func (c *Checker) index(e *ast.IndexExpr, want types.Type) *operand {
 	// The collection is located, then the index is evaluated: a borrow
 	// read through a ref mut handle may have to count itself meanwhile.
+	before := c.snapshot()
 	c.openXl(XlOp{Expr: e})
 	defer c.closeXl()
 	x := c.expr(e.X, indexedLiteralWant(e, want))
@@ -2123,6 +2127,9 @@ func (c *Checker) index(e *ast.IndexExpr, want types.Type) *operand {
 	default:
 		c.describeNonValue(x, "index")
 		return c.invalidOp(e.At)
+	}
+	if op, done := c.userIndex(e, x, before, want); done {
+		return op
 	}
 	if len(e.Index) != 1 {
 		c.errorf(e.At, "indexing takes one index")
@@ -2171,7 +2178,15 @@ func (c *Checker) index(e *ast.IndexExpr, want types.Type) *operand {
 			c.errorf(e.At, "cannot index %s; read with get(k), and change a value in place with update(k, fn(v) { ... })", x.typ)
 			return c.invalidOp(e.At)
 		}
-		c.errorf(e.At, "cannot index %s; use its get() method if it has one", x.typ)
+		if _, ok := x.typ.(*types.Named); ok {
+			it := ix.typ
+			if b, ok := it.(*types.Basic); ok && b.IsUntyped() {
+				it = types.Typ[types.Size]
+			}
+			c.errorf(e.At, "cannot index %s; a method fn (m: %s) index(i: %s) -> borrow E defines m[i] on it", x.typ, x.typ, it)
+			return c.invalidOp(e.At)
+		}
+		c.errorf(e.At, "cannot index %s", x.typ)
 		return c.invalidOp(e.At)
 	}
 	if r, ok := ix.typ.(*types.Range); ok {
@@ -2196,6 +2211,103 @@ func (c *Checker) index(e *ast.IndexExpr, want types.Type) *operand {
 	// Two indices cannot be told apart: an element is all of x.
 	op.endPath(x)
 	return op
+}
+
+// builtinIndexed reports whether t is indexed by the language itself:
+// an array, a slice, a string, a List, a Map or a Simd, whose elements
+// are places. Any other named type is indexed by its index method.
+func (c *Checker) builtinIndexed(t types.Type) bool {
+	switch u := types.Underlying(t).(type) {
+	case *types.Array, *types.Slice:
+		return true
+	case *types.Basic:
+		return u.Kind == types.String || u.Kind == types.Bytes
+	}
+	return c.isList(t) || c.isMap(t) || vecIndexElem(t) != nil
+}
+
+// indexMethod finds index on t, and says whether it has the shape of
+// the method behind m[i, j] (docs/operators.md): the receiver and the
+// indices borrowed, no type parameter, at least one index, and a
+// borrow returned, derived from the receiver as a returned borrow is
+// (SPEC §2.9).
+func (c *Checker) indexMethod(t types.Type) (fn *types.Func, sig *types.Signature, ok bool) {
+	n, isNamed := t.(*types.Named)
+	if !isNamed {
+		return nil, nil, false
+	}
+	m := c.lookupMethod(n, "index")
+	if m == nil || m.fn == nil || m.dynamic || m.sig == nil {
+		return nil, nil, false
+	}
+	sig = m.sig
+	if sig.Recv == nil || sig.Recv.Mode != ast.Borrow || len(sig.TypeParams) != 0 || len(sig.Params) == 0 ||
+		sig.Result == nil || !sig.ResultBorrow {
+		return m.fn, sig, false
+	}
+	for _, p := range sig.Params {
+		if p.Mode != ast.Borrow {
+			return m.fn, sig, false
+		}
+	}
+	return m.fn, sig, true
+}
+
+// userIndex checks m[i, j] on a named type that the language does not
+// index, as the call m.index(i, j) of the type's index method, as
+// userOperator does for a + b: the call is recorded in OpCalls and the
+// backends compile it. The result is the method's returned borrow, so
+// a let of it borrows from m. It is read only: an element assigned
+// needs index_mut. It returns false for a type the language indexes.
+func (c *Checker) userIndex(e *ast.IndexExpr, x *operand, before moveState, want types.Type) (*operand, bool) {
+	if _, ok := x.typ.(*types.Named); !ok || c.builtinIndexed(x.typ) {
+		return nil, false
+	}
+	fn, sig, ok := c.indexMethod(x.typ)
+	if fn == nil {
+		return nil, false // cannot index, said by index
+	}
+	t := x.typ
+	written := exprString(e.X) + "[" + strings.Join(exprStrings(e.Index), ", ") + "]"
+	if !ok {
+		c.errorf(e.At, "%s has a method index, declared at %s, that %s cannot call: the method behind m[i, j] is fn (m: %s) index(i: I, j: J) -> borrow E, its receiver and indices borrowed, its result a borrow of m; call this one by name", t, fn.Pos(), written, t)
+		return c.invalidOp(e.At), true
+	}
+	for _, ix := range e.Index {
+		if _, isRange := ix.(*ast.RangeExpr); isRange {
+			c.errorf(ix.Pos(), "a range slices an array, a slice, a string or a List, and %s's index takes %s; call a method of %s for a part of it", t, indexParams(sig), t)
+			return c.invalidOp(e.At), true
+		}
+	}
+	if len(e.Index) != len(sig.Params) {
+		what := "indices"
+		if len(sig.Params) == 1 {
+			what = "index"
+		}
+		c.errorf(e.At, "%s: %s's index takes %d %s, %s, not %d", written, t, len(sig.Params), what, indexParams(sig), len(e.Index))
+		return c.invalidOp(e.At), true
+	}
+	if c.targetIndex == e {
+		c.errorf(e.At, "%s has index but no index_mut, so %s is read and not assigned; declare fn (m: mut %s) index_mut%s -> borrow mut %s", t, written, t, indexParams(sig), sig.Result)
+		return c.invalidOp(e.At), true
+	}
+	c.restore(before)
+	call := &ast.CallExpr{At: e.At, Fun: &ast.SelectorExpr{At: e.At, X: e.X, Sel: "index"}, End: e.At}
+	for _, ix := range e.Index {
+		call.Args = append(call.Args, &ast.Arg{At: ix.Pos(), Value: ix})
+	}
+	c.info.OpCalls[e] = call
+	return c.expr(call, want), true
+}
+
+// indexParams writes the indices an index method takes, for messages:
+// (i: size, j: size).
+func indexParams(sig *types.Signature) string {
+	params := make([]string, len(sig.Params))
+	for i, p := range sig.Params {
+		params[i] = fmt.Sprintf("%s: %s", p.Name, p.Type)
+	}
+	return "(" + strings.Join(params, ", ") + ")"
 }
 
 // isTemp reports whether what is reached inside x dies with the

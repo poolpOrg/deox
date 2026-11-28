@@ -7,8 +7,9 @@
 
 import "os"
 import "strings"
+import "time"
 
-@test fn directory_and_environment() -> Result[(), Error] {
+@test fn directory_and_environment() -> Result[(), prelude.Error] {
     let mut args = List[string]()
     args.push("-c")
     args.push("pwd; echo $DEOX_TEST_VAR; echo $HOME")
@@ -26,7 +27,7 @@ import "strings"
     return Ok
 }
 
-@test fn signals_arrive_on_the_channel() -> Result[(), Error] {
+@test fn signals_arrive_on_the_channel() -> Result[(), prelude.Error] {
     let ch = os.notify(os.Signal.User1)
     let mut args = List[string]()
     args.push("-USR1")
@@ -35,5 +36,172 @@ import "strings"
     assert(out.status == 0, "kill succeeded")
     let got = <-ch or panic("the channel closed")
     assert(got == os.Signal.User1, "the signal arrived")
+    return Ok
+}
+
+fn sh(script: string) -> Command {
+    let mut args = List[string]()
+    args.push("-c")
+    args.push(script.copy())
+    return command("sh", args)
+}
+
+fn cmd1(name: string, arg: string) -> Command {
+    let mut args = List[string]()
+    args.push(arg.copy())
+    return command(name, args)
+}
+
+fn scratch(name: string) -> string {
+    return os.temp_dir() + f"/deox_process_{os.pid()}_{name}"
+}
+
+@test fn sigpipe_in_an_early_stage_is_not_a_failure() -> Result[(), prelude.Error] {
+    // yes writes until head has gone; SIGPIPE ends it, as under a shell.
+    let mut stages = List[Command]()
+    stages.push(command("yes", List[string]()))
+    stages.push(cmd1("head", "-1"))
+    let out = pipeline(stages).output()?
+    assert(out == "y", f"yes | head -1 gave {out}")
+    return Ok
+}
+
+@test fn a_failing_middle_stage_fails_the_pipeline() -> Result[(), prelude.Error] {
+    let mut stages = List[Command]()
+    stages.push(cmd1("echo", "a"))
+    stages.push(sh("cat >/dev/null; echo broken >&2; exit 3"))
+    stages.push(command("cat", List[string]()))
+    match pipeline(stages).run() {
+        Ok(_)  => panic("a stage failed and the pipeline succeeded")
+        Err(Exit(program, status, stderr)) => {
+            assert(program == "sh" && status == 3 && stderr == "broken\n", f"{program} {status} {stderr}")
+        }
+        Err(e) => panic(e.message())
+    }
+    let mut again = List[Command]()
+    again.push(sh("echo broken >&2; exit 3"))
+    let e = pipeline(again).run().wrap("archiving logs")
+    match e {
+        Ok(_)    => panic("succeeded")
+        Err(err) => assert(err.message() == "archiving logs: sh exited with status 3: broken", err.message())
+    }
+    // The first stage in order that failed is the one named.
+    let mut two = List[Command]()
+    two.push(sh("exit 2"))
+    two.push(sh("cat >/dev/null; exit 5"))
+    match pipeline(two).status() {
+        Ok(st) => assert(st == 2, f"status {st}")
+        Err(e) => panic(e.message())
+    }
+    return Ok
+}
+
+@test fn redirections_reach_their_files() -> Result[(), prelude.Error] {
+    let both = scratch("both")
+    let mut c = sh("echo out; echo err >&2")
+    c.stdout = File(path: both.copy())
+    c.stderr = Stdout
+    let mut one = List[Command]()
+    one.push(c)
+    pipeline(one).run()?
+    assert(os.read_file(both)? == "out\nerr\n", "> f 2>&1 sends both streams to the file")
+    let log = scratch("log")
+    for i in 0..2 {
+        let mut a = sh(f"echo line {i} >&2")
+        a.stderr = Append(path: log.copy())
+        let mut st = List[Command]()
+        st.push(a)
+        pipeline(st).run()?
+    }
+    assert(os.read_file(log)? == "line 0\nline 1\n", "2>> f appends")
+    let mut r = command("cat", List[string]())
+    r.stdin = File(path: both.copy())
+    let mut rs = List[Command]()
+    rs.push(r)
+    assert(pipeline(rs).output()? == "out\nerr", "< f reads the file")
+    let mut quiet = sh("echo gone; echo gone >&2")
+    quiet.stdout = File(path: "/dev/null")
+    quiet.stderr = Null
+    let mut qs = List[Command]()
+    qs.push(quiet)
+    assert(pipeline(qs).output()? == "", "/dev/null takes it all")
+    os.remove(both)?
+    os.remove(log)?
+    return Ok
+}
+
+@test fn input_dir_env_and_lines() -> Result[(), prelude.Error] {
+    let mut stages = List[Command]()
+    stages.push(cmd1("sort", "-r"))
+    let ls = pipeline(stages).input("a\nc\nb\n").lines()?
+    assert(ls.len() == 3 && ls[0] == "c" && ls[2] == "a", f"{ls.len()} lines")
+    let mut where = List[Command]()
+    where.push(sh("pwd; echo $DEOX_PIPE"))
+    let out = pipeline(where).dir("/").env("DEOX_PIPE", "piped").output()?
+    assert(out == "/\npiped", out)
+    return Ok
+}
+
+@test fn status_and_capture_are_not_errors() -> Result[(), prelude.Error] {
+    let mut found = List[Command]()
+    found.push(cmd1("echo", "needle"))
+    let mut grep = List[string]()
+    grep.push("-q")
+    grep.push("needle")
+    found.push(command("grep", grep.copy()))
+    assert(pipeline(found).status()? == 0, "grep -q found it")
+    let mut missing = List[Command]()
+    missing.push(cmd1("echo", "hay"))
+    missing.push(command("grep", grep))
+    assert(pipeline(missing).status()? == 1, "grep -q found nothing")
+    let mut both = List[Command]()
+    both.push(sh("echo one >&2; echo out; exit 4"))
+    both.push(sh("cat; echo two >&2"))
+    let o = pipeline(both).capture()?
+    assert(o.status == 4 && o.stdout == "out\n" && o.stderr == "one\ntwo\n", f"{o.status} {o.stdout} {o.stderr}")
+    return Ok
+}
+
+@test fn what_cannot_start_is_an_error() -> Result[(), prelude.Error] {
+    let mut missing = List[Command]()
+    missing.push(command("deox-surely-missing-command", List[string]()))
+    match pipeline(missing).run() {
+        Err(NotFound(program)) => assert(program == "deox-surely-missing-command", program)
+        Ok(_)                  => panic("a missing command ran")
+        Err(e)                 => panic(e.message())
+    }
+    // A NUL cannot be in an argument: the child would see less.
+    let mut nul = List[Command]()
+    nul.push(cmd1("echo", "before\0after"))
+    match pipeline(nul).run() {
+        Err(Io(program, _)) => assert(program == "echo", program)
+        Ok(_)               => panic("an argument with a NUL was passed")
+        Err(e)              => panic(e.message())
+    }
+    match cmd1("echo", "a\0b").start() {
+        Ok(_)  => panic("Command.start passed a NUL")
+        Err(_) => { }
+    }
+    let mut lost = command("true", List[string]())
+    lost.dir = "/deox/surely/missing"
+    let mut ls = List[Command]()
+    ls.push(lost)
+    match pipeline(ls).run() {
+        Err(Io(_, err)) => assert(err.message() == "no directory /deox/surely/missing", err.message())
+        Ok(_)           => panic("ran in a missing directory")
+        Err(e)          => panic(e.message())
+    }
+    return Ok
+}
+
+@test fn a_timeout_ends_every_stage() -> Result[(), prelude.Error] {
+    let mut slow = List[Command]()
+    slow.push(cmd1("sleep", "5"))
+    slow.push(cmd1("sleep", "5"))
+    match pipeline(slow).timeout(100 * time.millisecond).run() {
+        Err(Exit(_, status, _)) => assert(status == 128 + 15, f"status {status}")
+        Ok(_)                   => panic("a pipeline past its time succeeded")
+        Err(e)                  => panic(e.message())
+    }
     return Ok
 }
