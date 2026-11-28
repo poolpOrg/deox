@@ -940,6 +940,7 @@ A file-level attribute is the first non-comment line of the file.</p>
 @export("kernel_main") fn kmain() { }        // a C symbol of that name, which C calls
 struct User { @tag("json", "id") id: int }    // data on a field, for reflective code (§7)
 @c @size(24) struct point { @offset(8) weight: f64 }  // C's layout, asserted: an error with the real figures when it differs
+@bits(u64) struct Pte { present: bool, _: u11, frame: u40, _: u12 }  // one integer, its fields bits from bit 0 up
 @noblock fn poll(q: Queue) -&gt; Option[Job] { } // nothing it reaches parks the task (docs/effects.md)
 @noalloc fn fill(buf: mut []f32) { }          // nothing it reaches allocates; not checked yet
 @nopanic fn step(x: f32) -&gt; f32 { }           // nothing it reaches can panic; not checked yet
@@ -991,6 +992,15 @@ real size and every field's offset in the message, so a struct written
 to match a format, a device or a C header is checked where it is
 declared. <code>deox bind</code> writes them on every struct it binds, from the
 layout clang reports. On a struct without <code>@c</code> they are refused.</p>
+<p><code>@bits(uN)</code> before a struct, N one of 8, 16, 32, 64 and 128, makes it
+one integer whose fields are bit ranges, placed from bit 0 up in the
+order written and filling the integer exactly (SPEC §3.5). A field's
+type is <code>bool</code>, a fixed-width integer, a payload-free enum of a power of
+two variants, another <code>@bits</code> struct, or a width written as a type,
+<code>u1</code> to <code>u127</code> or <code>i2</code> to <code>i127</code>, which is a type nowhere else. Gaps are
+fields named <code>_</code>. <code>T.from_bits(raw)</code> and <code>v.bits()</code> convert from and to
+the integer. <code>@size(n)</code> may state a <code>@bits</code> struct's size, and
+<code>@offset(n)</code>, a byte offset, is refused on its fields.</p>
 <p><code>@noblock</code>, <code>@noalloc</code>, <code>@nopanic</code> and <code>@realtime</code> are the checked
 effects of docs/effects.md: each promises something of the function
 and of everything it reaches, and the checker holds it to the promise

@@ -560,6 +560,10 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 			c.expr(s.RHS, nil)
 			return
 		}
+		if c.bitsPartAssign(s) {
+			c.expr(s.RHS, nil)
+			return
+		}
 		if lhs.arenaMut != "" {
 			if !lhs.arenaWhole {
 				c.errorf(s.At, "cannot assign to a part of %s, a mut field of what an arena made: an assignment replaces the field whole. Copy it into a variable, change that, and assign it back (docs/arenas.md)", lhs.arenaMut)
@@ -606,7 +610,7 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 		return
 	}
 	if s.Op != token.ASSIGN {
-		if simdCompound(lhs.typ, s.Op) {
+		if simdCompound(lhs.typ, s.Op) || c.bitsSelection(s.LHS) != nil {
 			// v += w on a vector: v = v + w, whose operator is checked
 			// as a vector's (simd.go).
 			left := clonePlace(s.LHS)
@@ -661,6 +665,9 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 		return
 	}
 	c.assignTo(rhs, lhs.typ, "assignment", rhs.pos)
+	if sel := c.bitsSelection(s.LHS); sel != nil {
+		c.checkBitsConst(s.RHS, sel.Bits, sel.Recv)
+	}
 	if rhs.borrowed && !types.IsTrivial(lhs.typ) {
 		c.errorf(rhs.pos, "cannot store a borrow; call .copy() for an owned value")
 	}

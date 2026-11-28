@@ -225,6 +225,19 @@ func (c *Checker) checkSizeOffset(d *ast.StructDecl, n *types.Named) {
 	if size == nil && len(offsets) == 0 {
 		return
 	}
+	if bl := n.Bits; bl != nil {
+		// A @bits struct is its integer.
+		for _, a := range offsets {
+			c.errorf(a.At, "@offset states a byte offset, and a field of a @bits struct is placed at a bit, after the fields before it; remove it")
+		}
+		bytes := int64(types.BitsBacking(bl.Backing) / 8)
+		if want, ok := attrInt(size); size != nil && !ok {
+			c.errorf(size.At, "@size takes a size in bytes, an integer literal: @size(%d)", bytes)
+		} else if size != nil && want != bytes {
+			c.errorf(size.At, "%s is %d bytes, its @bits(%s), and @size(%d) says %d; correct @size, or @bits", d.Name, bytes, bl.Backing, want, want)
+		}
+		return
+	}
 	if !hasAttr(d.Attrs, "c") {
 		a := size
 		if a == nil {

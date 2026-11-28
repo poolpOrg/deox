@@ -1026,6 +1026,9 @@ func (c *Checker) unary(e *ast.UnaryExpr, want types.Type) *operand {
 			return x
 		}
 		c.checkPackedAddr(e.X, e.At)
+		if c.bitsAddrError(e.X, e.At) {
+			return c.invalidOp(e.At)
+		}
 		if x.arenaMut != "" {
 			c.errorf(e.At, "cannot borrow into %s, a mut field of what an arena made: it is replaced whole by assignment, and reading it copies it. Copy it into a variable, change that, and assign it back (docs/arenas.md)", x.arenaMut)
 			return c.invalidOp(e.At)
@@ -1751,6 +1754,9 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 		if ok && n.AssocFunc(e.Sel) != nil {
 			return c.assocRef(n, n.AssocFunc(e.Sel), e)
 		}
+		if ok && e.Sel == "from_bits" && c.bitsOf(n) != nil {
+			return &operand{mode: convfn, typ: n, conv: e.Sel, pos: e.At}
+		}
 		if ok {
 			if en, ok := n.Underlying().(*types.Enum); ok {
 				v := en.Lookup(e.Sel)
@@ -1854,15 +1860,36 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 	if called && !isTuplePos(e.Sel) && (c.lookupMethod(x.typ, e.Sel) != nil || c.builtinMethod(x.typ, e.Sel) != "") {
 		fields = nil
 	}
-	{
+	// A field of a @bits struct is read from the struct's word, which
+	// is what the selection selects; v.bits() is the word (bits.go).
+	var bitf *types.BitField
+	wordCall := false
+	if bl := c.bitsOf(t); bl != nil {
+		word := fields
+		fields = nil
+		method := c.lookupMethod(x.typ, e.Sel) != nil
+		if bf := bl.Field(e.Sel); bf != nil && !(called && method) {
+			bitf, fields = bf, word
+		} else if e.Sel == types.BitsWord && !method {
+			if !called {
+				c.errorf(e.At, "bits is a method of a @bits struct; call it: %s.bits()", exprString(e.X))
+				return c.invalidOp(e.At)
+			}
+			wordCall, fields = true, word
+		} else if e.Sel == "_" {
+			c.errorf(e.At, "_ is a gap in %s: its bits are kept and never named; read %s.bits() for every bit", t, exprString(e.X))
+			return c.invalidOp(e.At)
+		}
+	}
+	if op := func() *operand {
 		for fi, f := range fields {
-			if f == nil || (f.Name != e.Sel && !isTuplePos(e.Sel)) {
+			if f == nil || (bitf == nil && f.Name != e.Sel && !isTuplePos(e.Sel)) {
 				continue
 			}
-			if !f.Pub && !c.sameOwner(t) {
+			if !f.Pub && !(bitf != nil && bitf.Pub) && !wordCall && !c.sameOwner(t) {
 				c.errorf(e.At, "field %s of %s is not exported; it can be read only inside its package", e.Sel, t)
 			}
-			c.info.Selections[e] = &Selection{Kind: SelField, Recv: x.typ, Index: fi, Field: f, Derefs: boolToInt(viaRef || viaPtr || viaArena), Raw: viaPtr || viaArena}
+			c.info.Selections[e] = &Selection{Kind: SelField, Recv: x.typ, Index: fi, Field: f, Derefs: boolToInt(viaRef || viaPtr || viaArena), Raw: viaPtr || viaArena, Bits: bitf}
 			if viaArena {
 				op := *x
 				op.typ = f.Type
@@ -1929,6 +1956,15 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 			}
 			return op
 		}
+		return nil
+	}(); op != nil {
+		if wordCall {
+			return &operand{mode: convfn, typ: t, conv: "bits()", pos: e.At}
+		}
+		if bitf != nil {
+			op.typ = bitf.Type
+		}
+		return op
 	}
 	// Methods: declared, builtin, or through an interface.
 	if m := c.lookupMethod(x.typ, e.Sel); m != nil {
@@ -2571,6 +2607,12 @@ func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) 
 	}
 	if EnumOp(callee.conv) {
 		return c.enumOp(callee, e)
+	}
+	switch callee.conv {
+	case "from_bits":
+		return c.fromBits(callee, e)
+	case "bits()":
+		return c.wordOf(callee, e)
 	}
 	t := callee.typ
 	if len(e.Args) == 0 && callee.conv == "" {
@@ -3237,6 +3279,9 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 	recvChg := [2]int{c.xlMark(), c.xlMark()}
 	if callee.recv != nil && sig.Recv != nil {
 		c.checkReceiver(callee, sig.Recv)
+		if sig.Recv.Mode == ast.Mut && callee.recv.expr != nil {
+			c.bitsAddrError(callee.recv.expr, e.At)
+		}
 		if x := callee.recv; sig.Recv.Mode == ast.Mut && x.mode == value {
 			if callee.method != nil && callee.method.derefs > 0 && isMutHandle(x.typ) {
 				c.logChange(c.handleKey(x), handleBox(x.typ), e)
@@ -4166,6 +4211,9 @@ func (c *Checker) structLit(e *ast.StructLit, want types.Type) *operand {
 	if st == nil {
 		c.errorf(e.At, "%s is not a struct", tx.typ)
 		return c.invalidOp(e.At)
+	}
+	if bl := c.bitsOf(n); bl != nil {
+		return c.bitsLit(e, n, bl)
 	}
 	if types.IsArenaType(n) && c.arenaLit != ast.Expr(e) {
 		c.errorf(e.At, "%s is an @arena struct, which an arena makes: write the literal in a.make(%s{ ... }), for an arena a", n, n)
@@ -5591,6 +5639,10 @@ func (c *Checker) structOfPattern(p *ast.StructPat, t types.Type) (*types.Named,
 	}
 	if st == nil || n.Obj == nil || n.Obj.Name() != name {
 		c.errorf(p.At, "pattern %s{...} does not match a value of type %s", strings.Join(p.Path, "."), t)
+		return nil, nil
+	}
+	if n.Origin().Bits != nil {
+		c.errorf(p.At, "%s is a @bits struct, whose fields are bits of one integer and have no pattern: read them, v.%s, or match on v.bits()", n, firstBitsName(n.Origin().Bits))
 		return nil, nil
 	}
 	if n.Method("drop") != nil && n.Obj.Pkg != c.currentPkg() {

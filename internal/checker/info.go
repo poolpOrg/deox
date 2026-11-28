@@ -205,6 +205,9 @@ type Selection struct {
 	Builtin  string
 	Obj      types.Object // package member
 	Variant  *VariantInfo
+	// Bits is the field of a @bits struct a SelField reads: Field is
+	// then the struct's word, which the bits are a part of (bits.go).
+	Bits *types.BitField
 }
 
 // CallKind classifies a call.
@@ -224,6 +227,10 @@ const (
 	// and "count" are E.from_ordinal(n) and E.count() on the enum
 	// ConvType.
 	CallEnumOp
+	// CallBitsOp is T.from_bits(raw), Conv "from_bits" with ConvType
+	// the @bits struct, or v.bits(), Conv "bits" with ConvType the
+	// struct's integer; Args holds raw or v (docs/layout.md).
+	CallBitsOp
 )
 
 // CallInfo is a resolved call.

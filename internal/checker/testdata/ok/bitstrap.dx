@@ -1,0 +1,30 @@
+// A write to a field of a @bits struct is a narrowing conversion: a
+// value its width does not hold traps, and leaves the word as it was;
+// the largest and the smallest values it holds do not.
+import "os"
+
+@bits(u16) struct Fields {
+    small: u3
+    signed: i5
+    byte: u8
+}
+
+fn main() {
+    let args = os.args()
+    let what = if args.len() > 1 { args[1].copy() } else { "" }
+    let n = args.len() as u8  // 2 when an argument is given
+    let mut f = Fields.from_bits(0)
+    f.small = 7
+    f.signed = -16
+    f.signed += 31
+    f.byte = 255
+    print(f"{f.small} {f.signed} {f.byte} {f.bits()}")
+    if what == "unsigned" { f.small = n * 4 }
+    if what == "above" { f.signed = (n * 8) as i8 }
+    if what == "below" { f.signed = -((n * 8) as i8) - 1 }
+    if what == "literal" {
+        let g = Fields{ small: n * 4, signed: 0, byte: 0 }
+        print(f"{g.bits()}")
+    }
+    print(f"{f.bits()}")
+}

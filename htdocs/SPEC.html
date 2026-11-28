@@ -1229,6 +1229,47 @@ of functions differed by one trailing option: <code>assert(cond)</code> has a
 default message, <code>gzip.decompress</code> and <code>zlib.decompress</code> a default
 output limit, and <code>path.join</code> and <code>winpath.join</code> take any number of
 elements.</p>
+<h3 id="35-bit-field-structs"><a href="#35-bit-field-structs">3.5 Bit-field structs</a></h3>
+<p><code>@bits(uN) struct T { ... }</code>, with N one of 8, 16, 32, 64 and 128, is
+one integer whose fields are bit ranges (docs/layout.md): placed from
+the least significant bit up, in the order written, their widths adding
+up to N exactly, which the checker holds them to and, when they do not,
+says by how many bits and which field to add or narrow. A field is a
+<code>bool</code> (one bit); a width, <code>u1</code> to <code>u127</code> or <code>i2</code> to <code>i127</code>; a
+fixed-width integer, <code>u8</code> to <code>u128</code> or <code>i8</code> to <code>i128</code>, at its own width;
+a payload-free enum of a power of two variants, at the width of its
+ordinal (§3.2), so that every pattern of its bits is a variant; or
+another <code>@bits</code> struct, at the width of its integer. A gap is a field
+named <code>_</code>, as many as needed, which is never read, written or named in
+a literal.</p>
+<p>A width is not a type: <code>u40</code> is written only as the type of a field of
+a <code>@bits</code> struct, and anywhere else is refused with the standard type
+to write. The field reads as the smallest standard integer that holds
+it, <code>u40</code> as a <code>u64</code> and <code>i12</code> as an <code>i16</code>, sign-extended. A write is a
+narrowing conversion (§4.4): a value the width does not hold traps,
+leaving the integer as it was, and a constant that it does not hold is
+a compile error; keeping the low bits is written out, <code>x &amp; 0xFF</code>. A
+compound assignment, <code>e.avail += 1</code>, is the assignment <code>e.avail =
+e.avail + 1</code>, and is refused where its target is an element, which it
+would locate twice. <code>T.from_bits(raw)</code> makes a value of the integer,
+<code>v.bits()</code> gives it back, <code>_</code> bits included; every pattern is a value,
+so neither can fail. A literal names every field but the <code>_</code> ones, which
+are zero; every other write keeps them, so a reserved bit that hardware
+set is written back as it was.</p>
+<p>A field of a <code>@bits</code> struct is bits of an integer and has no address:
+<code>&amp;v.f</code> is refused, and a field of a <code>@bits</code> field is changed by
+assigning the field whole, which the error says how to write. A <code>@bits</code>
+struct has no pattern, no reflected fields and no type parameters, and
+takes neither <code>@c</code>, <code>@packed</code>, <code>@align</code> nor <code>@arena</code>. It is its
+integer: trivially copyable, equal when the integers are, <code>_</code> bits
+included, <code>@size(n)</code> states its size, the integer's, and it has C's
+representation of a struct of that integer, so it may be a field of a
+<code>@c</code> struct and cross a foreign call (§9), where every supported ABI
+passes it as it passes the integer.</p>
+<p>Implementation status: in. Both backends lay the struct out as C's
+<code>struct { uintN_t m_bits; }</code>; a read is a shift and a mask of the
+member, a write a mask, a shift and an or, never C's bit-fields, whose
+order is the ABI's.</p>
 <h2 id="4-numerics"><a href="#4-numerics">4. Numerics</a></h2>
 <p>The type names are settled (SYNTAX §4); §11.10 to §11.12 give the
 operators, conversions and constants in full.</p>
@@ -4165,8 +4206,9 @@ appear in an <code>@c</code> struct, as a parameter or result of an <code>extern
 function, or behind a raw pointer passed to C: the integer and float
 types (as the C types of the same width), <code>bool</code> (as C's <code>_Bool</code>),
 <code>rune</code> (as <code>uint32_t</code>), the types of <code>ffi</code>, raw pointers, <code>extern "c"</code>
-function pointers, <code>@c</code> structs, and fixed arrays of these, which C
-receives as a pointer. An <code>@c</code> struct is laid out as C lays out the
+function pointers, <code>@c</code> structs, <code>@bits</code> structs (as a struct of their
+integer, §3.5), and fixed arrays of these, which C receives as a
+pointer. An <code>@c</code> struct is laid out as C lays out the
 struct with the same members in the same order. Everything else,
 strings, collections, handles, enums, tuples, plain structs, has a
 layout of the implementation's choosing, which a program cannot
