@@ -1,0 +1,19 @@
+example.com/app (the root)
+  fs      main.dx:8:34   os.read_file
+  net     main.dx:14:24  fetch.ping
+  ffi     main.dx:12:22  fast.sum
+          main.dx:13:23  fast.clen
+  unsafe  main.dx:12:22  fast.sum
+          main.dx:13:23  fast.clen
+
+example.com/fast ../fast
+  ffi     fast.dx:4:1        extern "c" fn strlen
+  unsafe  fast.dx:8:5        in fast.clen, 4 lines
+          sum_linux.dx:3:5   in fast.sum, 4 lines (linux)
+  calls   fast.dx:10:22      fast.strlen
+          sum_linux.dx:5:22  fast.strlen (linux)
+
+example.com/fetch ../fetch
+  net     fetch.dx:6:26  net.dial
+
+not audited for wasi/wasm32, for which it does not build

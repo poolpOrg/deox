@@ -1,12 +1,15 @@
 package tutorial
 
 import (
+	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/poolpOrg/deox/internal/checker"
+	"github.com/poolpOrg/deox/internal/doc"
 	"github.com/poolpOrg/deox/internal/token"
 )
 
@@ -97,5 +100,78 @@ func TestReferencePointers(t *testing.T) {
 	}
 	if n == 0 {
 		t.Errorf("%s points at no section of SPEC or SYNTAX: the pattern no longer matches", referencePage)
+	}
+}
+
+// libraryBlock is a marker naming declarations of a standard package and
+// the block under it, which `deox doc -brief PKG NAME...` writes.
+var libraryBlock = regexp.MustCompile("(?s)<!-- std ([^ :]+): ([^>]*?) -->\n```text\n(.*?)```\n")
+
+// regenerateLibrary returns the page with every library block as
+// `deox doc -brief` writes it, the packages whose blocks differed, and
+// what went wrong: a package or a name the library does not have.
+func regenerateLibrary(page string) (out string, markers int, stale, problems []string) {
+	out = libraryBlock.ReplaceAllStringFunc(page, func(m string) string {
+		markers++
+		sub := libraryBlock.FindStringSubmatch(m)
+		pkg, names, shown := sub[1], strings.Fields(sub[2]), sub[3]
+		p, err := doc.Build(filepath.Join("../../std", filepath.FromSlash(pkg)), doc.Options{ImportPath: pkg})
+		if err != nil {
+			problems = append(problems, fmt.Sprintf("std %s: %v", pkg, err))
+			return m
+		}
+		var sb strings.Builder
+		if err := doc.WriteBrief(&sb, p, names); err != nil {
+			problems = append(problems, err.Error()+": take the name out of the marker, or name what replaced it")
+			return m
+		}
+		if sb.String() == shown {
+			return m
+		}
+		stale = append(stale, pkg)
+		return strings.Replace(m, "```text\n"+shown, "```text\n"+sb.String(), 1)
+	})
+	return out, markers, stale, problems
+}
+
+// TestReferenceLibrary regenerates every block of the library section
+// from the standard library and fails on a difference, or on a name the
+// library no longer declares; -update writes the blocks.
+func TestReferenceLibrary(t *testing.T) {
+	out, markers, stale, problems := regenerateLibrary(readReference(t))
+	for _, p := range problems {
+		t.Errorf("%s: %s", referencePage, p)
+	}
+	if markers == 0 {
+		t.Errorf("%s has no <!-- std PKG: NAME... --> marker: the pattern no longer matches", referencePage)
+	}
+	if len(stale) == 0 {
+		return
+	}
+	if *update {
+		if err := os.WriteFile(referencePage, []byte(out), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	for _, pkg := range stale {
+		t.Errorf("%s: the block under <!-- std %s: ... --> is not what deox doc -brief prints; go test ./internal/tutorial -run TestReferenceLibrary -update rewrites it", referencePage, pkg)
+	}
+}
+
+// TestReferenceLibraryFails shows the check catching a stale block and
+// a name the library does not declare.
+func TestReferenceLibraryFails(t *testing.T) {
+	page := "<!-- std path: base -->\n```text\npackage path\nfn base(p: string) -> string\n```\n" +
+		"<!-- std path: base no_such_name -->\n```text\n```\n"
+	out, markers, stale, problems := regenerateLibrary(page)
+	if markers != 2 {
+		t.Errorf("%d markers, want 2", markers)
+	}
+	if len(stale) != 1 || stale[0] != "path" || !strings.Contains(out, "fn base(p: string) -> string  // ") {
+		t.Errorf("a block without its doc sentence is not stale: %q\n%s", stale, out)
+	}
+	if len(problems) != 1 || !strings.Contains(problems[0], "declares no no_such_name") {
+		t.Errorf("a removed name is not reported: %q", problems)
 	}
 }

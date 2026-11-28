@@ -2539,7 +2539,7 @@ The library is laid out as Go's is: `crypto/` (every hash, cipher, key
 and protocol, those Go keeps in golang.org/x/crypto included),
 `encoding/` (`base64`, `hex`, `binary`, `csv`, `json`, `pem`), `compress/`,
 `archive/tar` and `archive/zip`, `hash/`, `math/` (`bigint`, `decimal`,
-`random`), `literal` (the shapes a type takes a literal in, §4.2),
+`random`), `time/business`, `literal` (the shapes a type takes a literal in, §4.2),
 `net/` (`http`, `https`, `http2`, `quic`, `url`, `websocket`, `wss`),
 `os/` (`process`, `pty`, `term`), `path/winpath` and `database/`, the
 rest at the top. A package is named by the last element of its path, so
@@ -2599,7 +2599,16 @@ and compiled to a parsing machine; Grammar.parse, which must consume
 the whole input and runs with an explicit stack, max_depth calls deep
 and max_steps long, into a flat Tree of rule nodes and labelled
 children, or a ParseError at the farthest byte reached with what was
-expected there; docs/parsers.md);
+expected there; decode[T] and from_node[T], a struct from a node, each
+field from the children labelled with its peg tag or its name, a
+string as the one child's text, a bool as whether there is one, an
+Option or a List of them, or a type with a Decode function;
+from_choice[T], an enum from a node, the variant named by the label of
+its first child that names one, a named payload field from that
+child's labelled children and an unnamed one from the child itself;
+an Error.Mismatch with the path from the node, "rest[1].op", when a
+child is missing or given more times than the field takes;
+docs/parsers.md);
 `io` (Error, the Reader
 and Writer interfaces, BufReader with read_line, read_until, which
 stops at a length, and read_all, BufWriter that flushes when dropped,
@@ -2673,7 +2682,15 @@ since 1970-01-01, equal, ordered and hashed by it: day, which refuses a
 day that does not exist, its fields, add_days, days_since, add_months
 and add_years, which clamp to the end of a shorter month, ISO 8601's
 2026-11-28 by format and parse_day, and at and Date.to_day between a
-day and an instant); `net` (TCP and UDP, with a stop channel on a listener or connection
+day and an instant); `time/business` (Calendar, a business-day
+calendar made from data, with no holiday data of its own: parse reads
+a text of a name, a weekend and the range the holidays are known for,
+then a holiday a line; calendar makes the same from values and
+weekends a calendar of a weekend alone, which covers every day;
+is_business, is_holiday and holidays answer about a day, and every
+question about a day outside the range is OutOfRange, an error
+rather than a guess; join is closed when either calendar is, over the
+days both cover); `net` (TCP and UDP, with a stop channel on a listener or connection
 that wakes a blocked accept, read or write; an address is `host:port`
 with an IPv6 address in brackets, `[::1]:8080`, read and printed that
 way, and split_host_port and join_host_port for its parts);
@@ -2706,7 +2723,12 @@ one to send that holds a line break, and a redirect to another origin
 goes without the request's credentials; `read_response_head` stops at
 the end of the headers and gives the body as a `Body`, an `io.Reader`
 that reads it as it arrives, framed as the headers say and refused as
-a whole body is, in constant memory and without `max_body`; a
+a whole body is, in constant memory and without `max_body`;
+`Client.open`, with `open_ctx` and `open_until`, is `send` that
+returns an `Incoming` at the end of the last head, its timeout
+covering the connections, the redirects and the head and not the
+body, whose waits end with the caller's stop or context, and whose
+drop ends the call; a
 Response's trailers are read after a chunked body, a `Body`'s by its
 `trailers`, and sent after one when a handler sets them, except to
 HTTP/1.0); `sync` (Mutex, AtomicInt, WaitGroup, and Once: a function run once
@@ -2915,7 +2937,12 @@ and `setsid` for the child, `ioctl` for sizes, termios); a system
 without POSIX terminals gets the calls with ENOSYS behind them.
 The driver for PostgreSQL is not in the library: it is the module
 `github.com/poolpOrg/deox-postgres`, written in the language over `net`
-and `tls`, which a program requires as it does any other (§8.3).
+and `tls`, which a program requires as it does any other (§8.3). It
+takes `:name` parameters as well as PostgreSQL's own `$1`, and
+numbers them itself before the server sees the text, outside strings,
+quoted identifiers, dollar quotes, comments and `::` casts, so that
+`exec_named` and `exec_struct` work there as over SQLite; a text with
+both kinds is refused.
 Each package's `_test.dx` files are its tests.
 
 A value stored in a `Map` is changed where it is. `m[k]` is a place
@@ -3296,7 +3323,22 @@ entry stops the walk (`sqlite.open` is `fs`, `sqlite.open_memory`
 none), and the standard library's own `unsafe` and C are never charged
 to a caller. A package uses the union over its functions and its
 package-level initialisers. The sets are recorded and not yet enforced;
-`deox audit` and the grants of deox.mod are the sketch's later steps.
+the grants of deox.mod are the sketch's later steps.
+
+`deox audit DIR` reports them. It checks the package in DIR for every
+hosted target of §8.5, all but `none`, and prints for each module of
+the build, the root first: each place where its code names a function
+of another module or of the standard library, under every capability
+that function uses; its `unsafe` blocks, with the function they are in
+and the lines they span; its `extern "c"` declarations, `link` lines
+and header imports; and its calls to its own C functions. A line found
+for only some of the targets that build ends with them, an operating
+system standing for all of its architectures, and the targets the
+package does not build for are named at the end; one that does not
+build for this machine is an error. A local dependency is shown with
+its directory, a git one with the version the lockfile pins. `-json`
+writes one object a line, a field for each column, for a CI job to
+compare with the last release's.
 
 ### 8.4 Package names and internal packages
 
@@ -3783,7 +3825,12 @@ phones are docs/mobile.md's later steps.
 - **Documentation** (`internal/doc`, `deox doc`) is generated from
   source: the `///` comments and the package overview of SYNTAX §2, and
   every exported declaration printed as source. `deox doc PATH` prints
-  a package as text, `deox doc PATH NAME` one declaration in full, and
+  a package as text, `deox doc PATH NAME` one declaration in full,
+  `deox doc -brief PATH NAME...` the declarations named one a line
+  (the signature without `pub` and its attributes, then the first
+  sentence of its doc comment as a `//` comment; a type is followed by
+  its methods, a name the package lacks is an error naming it, and
+  nothing is printed), and
   `deox doc -html -o DIR PATH...` writes a static site, a page per
   package with links between the types they name; `std` as a path is
   the whole standard library, and a standard package is named by its
