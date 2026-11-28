@@ -1,6 +1,6 @@
 # A JavaScript FFI for the browser: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 to 3 of "How it
+Status: a sketch, being built step by step. Steps 1 to 4 of "How it
 would be built" are done, and their *Done* paragraphs say what was built
 and how it is tested; the rest is not decided. It is written to find out how a deoxlang program built for
 WebAssembly can call the page's JavaScript and be called by it, what
@@ -148,20 +148,14 @@ fn load(urls: []string) -> Result[List[string], Error] {
 }
 ```
 
-The host keeps the promise in its table and attaches a `then` that
-records the settlement in a queue. The waiting task is parked on the
-slot (`DX_WAIT_JS`). When the scheduler finds nothing ready, it no
-longer panics with a deadlock while a task waits on JavaScript: it
-calls one suspending import, `dx_js.idle(deadline)`, which returns when
-a promise settles or the next sleeper's time comes, and readies the
-tasks whose promises settled. So the module as a whole waits only when
-every task waits, and the page runs meanwhile. `time.sleep` goes
-through the same idle instead of `poll_oneoff`, and `std/web`'s fetch
-becomes a promise its task waits for.
-
-Idling needs JSPI, as sleeping and fetching do today. Without it a
-`wait` is an error that says so, as fetch is; WebAssembly without JSPI
-is #83, which would lift this along with the rest.
+The host numbers the promise as it numbers a fetch and attaches a
+`then` that records the settlement. The waiting task parks on the
+number, as a fetch's does (docs/web-event-loop.md): when no task is
+ready the scheduler returns to the page, which settles the number
+between two of its runs and readies the task. So the module waits only
+when every task waits, the page runs meanwhile, and no JSPI is needed.
+(This was first sketched as a suspending import, `dx_js.idle`; #83 made
+the scheduler return to the page instead, and promises park on that.)
 
 ### Calls from JavaScript
 
@@ -379,6 +373,31 @@ Each step is one pull request, with its tests:
    fetch parks its task alone. Tests: two tasks, one waiting on a
    promise the JS settles later while the other prints; a rejection as
    an error; a fetch beside a task that keeps counting.
+
+   *Done.* `js.Promise[T]` (std/js/js_wasi.dx) is a struct of a
+   number, the result of an `extern "js"` function whose T crosses back
+   as a result does, or is `()`; `checkJSSignature` refuses one of
+   another T and one as a parameter, each tested by `TestExternJS`.
+   The host numbers what the function returns, resolved by
+   `Promise.resolve`, from the counter of fetches, and settles it as a
+   fetch through `dx_web_settle`. `p.wait()` takes it by `own` and calls
+   the builtin `take[T]`, whose body (internal/cgen/js.go) parks the
+   task on the number through `dx_rt_js_wait` (deox_wasi.c), which
+   factors the fetch's park out as `dx_web_park` and does not park on a
+   promise that has settled already, and then calls an import
+   `deox_js.take_` and T's key, whose wrapper is built from its line in
+   the `deox.js` section as an `extern "js"` function's: the value held
+   to T, or the rejection, or a value of another type's `TypeError`, as
+   the Result's error. Only the runtime with tasks defines
+   `dx_rt_js_wait`, so a program that waits is linked with the
+   scheduler. Dropping a promise lets the host forget it. Sleeping is
+   the scheduler's return to the page and std/web's fetch already parks
+   its task alone (#83, `TestWeb`'s `page` case), so this step adds no
+   idle of its own. `TestWeb`'s `js promises` case runs, under node, a
+   task waiting on a promise that another task resolves through JS, a
+   rejection, a `number` where a `bigint` is declared, a promise that
+   settled before its wait, one of `()`, one of a `js.Value` and one
+   dropped unwaited, with no value left held.
 5. **Exports.** `@export` with JS types, held to `@noblock`, the
    `start` entry of the host; `js.promise`, `js.func`, `js.events`.
    Tests: the error for an export that parks; JS calling an export

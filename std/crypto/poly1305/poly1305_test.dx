@@ -191,3 +191,17 @@ fn feed[W: io.Writer](w: mut W, data: string) -> Result[(), io.Error] {
     let data = strings.repeat("x", 64)
     for _ in 0..n { discard sum(key, data) }
 }
+
+// The time of a tag does not depend on the key (deox test -ct).
+@ct_test(32)
+fn sum_takes_the_same_time(key: string) -> Result[(), Error] {
+    discard sum(key, "a message of public bytes, longer than a block")?
+    return Ok
+}
+
+// Nor does that of a check, which a forged tag fails.
+@ct_test(32)
+fn verify_takes_the_same_time(key: string) -> Result[(), Error] {
+    discard verify(key, "a message of public bytes, longer than a block", "sixteen bytes!!!")?
+    return Ok
+}

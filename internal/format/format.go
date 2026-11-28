@@ -705,6 +705,8 @@ func (p *printer) typ(t ast.Type) string {
 		return strings.Join(alts, " | ")
 	case *ast.ConstType:
 		return t.Lit
+	case *ast.UnitArgType:
+		return UnitExpr(t.Unit)
 	case *ast.NamedType:
 		s := strings.Join(t.Path, ".")
 		if len(t.Args) > 0 {
@@ -1476,7 +1478,7 @@ func (p *printer) matchExpr(e *ast.MatchExpr) string {
 		head += "mut "
 	}
 	head += p.expr(e.Subject)
-	if e.Type {
+	if e.Type && !e.Param {
 		head += ".type"
 	}
 	head += " {"

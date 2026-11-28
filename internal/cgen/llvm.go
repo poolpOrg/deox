@@ -1552,9 +1552,7 @@ func (l *llGen) stmt0(s ast.Stmt) {
 	case *ast.UnsafeStmt:
 		l.blockStmt(s.Body)
 	case *ast.AsmStmt:
-		// llKeepsInC keeps a function with asm in the C unit until
-		// docs/asm.md's step 3.
-		l.errorf("%s: internal: inline assembly reached the llvm backend", s.Pos())
+		l.asmStmt(s)
 	default:
 		l.errorf("%s: the llvm backend does not support this statement yet", s.Pos())
 	}

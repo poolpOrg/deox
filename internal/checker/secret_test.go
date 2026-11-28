@@ -1,6 +1,8 @@
 package checker
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -114,6 +116,51 @@ fn f(a: Secret[u64], b: Secret[u64], p: u64, q: u32, n: size, x: Secret[i32], k:
 			}
 			if len(msgs) != 1 || msgs[0] != tc.want {
 				t.Errorf("want the one error\n%s\ngot:\n%s", tc.want, strings.Join(msgs, "\n"))
+			}
+		})
+	}
+}
+
+// TestSecretsPoly1305 holds std/crypto/poly1305 to the rules: the
+// package checks clean, and a copy whose last reduction picks its
+// result with an if, as it would be written without secrets, is
+// refused there with the one error, which names the fix.
+func TestSecretsPoly1305(t *testing.T) {
+	src, err := os.ReadFile(filepath.Join(stdRoot, "crypto", "poly1305", "poly1305.dx"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const pick = `    let keep_g = u64.wrapping_sub(g2 >> 63, 1)
+    h0 = subtle.choose_secret(keep_g, g0, h0)
+    h1 = subtle.choose_secret(keep_g, g1, h1)
+    h2 = subtle.choose_secret(keep_g, g2, h2)
+`
+	const branch = `    if g2 >> 63 == 0 {
+        h0 = g0
+        h1 = g1
+        h2 = g2
+    }
+`
+	if !strings.Contains(string(src), pick) {
+		t.Fatalf("poly1305.dx no longer picks with subtle.choose_secret as this test expects:\n%s", pick)
+	}
+	for _, tc := range []struct{ name, text, want string }{
+		{"as it is", string(src), ""},
+		{"with an if", strings.Replace(string(src), pick, branch, 1),
+			"if takes a bool, and g2 >> 63 == 0 is a Secret[u64]: a branch on a secret shows in the time taken. Keep both results and pick one with subtle.choose_secret(m, a, b), where m is the comparison itself; or declassify(g2 >> 63 == 0) != 0, where the outcome is public"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "poly1305.dx"), []byte(tc.text), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			_, errs := CheckDir(Config{StdRoot: stdRoot}, dir)
+			var msgs []string
+			for _, e := range errs {
+				msgs = append(msgs, e.Msg)
+			}
+			if tc.want == "" && len(msgs) > 0 || tc.want != "" && (len(msgs) != 1 || msgs[0] != tc.want) {
+				t.Errorf("want %q, got:\n%s", tc.want, strings.Join(msgs, "\n"))
 			}
 		})
 	}

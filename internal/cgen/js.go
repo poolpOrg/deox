@@ -26,9 +26,14 @@ import (
 //   - a result narrower than an i32 is taken as an i32 and narrowed, so
 //     a u8 holds a u8 and a bool 0 or 1 whatever the JS returned.
 func (g *Gen) jsImport(inst *fnInst) {
-	fn, sig := inst.fn, inst.sig
-	imp := g.info.JS[fn]
-	inst.name = g.uniqueName("dxj_" + sanitize(fn.Name()))
+	inst.name = g.uniqueName("dxj_" + sanitize(inst.fn.Name()))
+	g.jsDecl(inst.name, g.info.JS[inst.fn].Module, inst.fn.Name(), inst.sig)
+}
+
+// jsDecl declares the import name of module, of signature sig, and the
+// function cname around it, as jsImport describes.
+func (g *Gen) jsDecl(cname, module, name string, sig *types.Signature) {
+	inst := &fnInst{name: cname}
 	if !g.jsHelpers {
 		g.jsHelpers = true
 		g.protos.WriteString("static inline dx_string dx_js_string(char *p) { dx_strbuf *b = (dx_strbuf *)(p - __builtin_offsetof(dx_strbuf, data)); return (dx_string){ b, 0, b->len }; }\n")
@@ -53,6 +58,9 @@ func (g *Gen) jsImport(inst *fnInst) {
 		case "value":
 			iparams = append(iparams, "int32_t")
 			args = append(args, a+"."+fieldC("slot"))
+		case "promise":
+			iparams = append(iparams, "int32_t")
+			args = append(args, a+"."+fieldC("id"))
 		default:
 			iparams = append(iparams, g.cType(p.Type))
 			args = append(args, a)
@@ -74,7 +82,7 @@ func (g *Gen) jsImport(inst *fnInst) {
 			switch res {
 			case "?string":
 				vt, ok = "char *", "dx_js_string(v)"
-			case "?value":
+			case "?value", "?promise":
 				vt, ok = "int32_t", g.jsValue(val, "v")
 			}
 			iparams = append(iparams, "void *")
@@ -93,14 +101,14 @@ func (g *Gen) jsImport(inst *fnInst) {
 			wide, ret = "int32_t", "return ("+rt+")"
 		case "u8", "u16":
 			wide, ret = "uint32_t", "return ("+rt+")"
-		case "value":
+		case "value", "promise":
 			wide = "int32_t"
 		}
 		body = ret + call()
 		switch res {
 		case "string":
 			body += ")"
-		case "value":
+		case "value", "promise":
 			body = "return " + g.jsValue(sig.Result, call())
 		}
 		body += ";"
@@ -114,18 +122,45 @@ func (g *Gen) jsImport(inst *fnInst) {
 		iparams = []string{"void"}
 	}
 	fmt.Fprintf(&g.protos, "__attribute__((import_module(%s), import_name(%s))) %s %s_import(%s);\n",
-		cString(imp.Module), cString(fn.Name()), wide, inst.name, strings.Join(iparams, ", "))
+		cString(module), cString(name), wide, inst.name, strings.Join(iparams, ", "))
 	fmt.Fprintf(&g.protos, "static inline %s %s(%s) {\n\t%s\n}\n", rt, inst.name, strings.Join(params, ", "), body)
 	// The line of the deox.js section the host builds the wrapper from:
 	// the module, the name, the parameters' kinds and the result's, "-"
 	// for none and "?" before a Result's value (docs/js.md).
-	line := strings.Join([]string{imp.Module, fn.Name(), strings.Join(kinds, ","), res}, "\t") + "\n"
+	line := strings.Join([]string{module, name, strings.Join(kinds, ","), res}, "\t") + "\n"
 	fmt.Fprintf(&g.protos, "__asm__(\".section .custom_section.deox.js,\\\"\\\",@\\n.ascii \" %s \"\\n.text\\n\");\n", cString(asmString(line)))
 }
 
-// jsValue is the C of the js.Value of type t that holds slot.
+// jsValue is the C of the js.Value of type t that holds slot, or of
+// the js.Promise whose number it is.
 func (g *Gen) jsValue(t types.Type, slot string) string {
-	return fmt.Sprintf("(%s){ .%s = %s }", g.cType(t), fieldC("slot"), slot)
+	f := "slot"
+	if checker.JSKind(t) == "promise" {
+		f = "id"
+	}
+	return fmt.Sprintf("(%s){ .%s = %s }", g.cType(t), fieldC(f), slot)
+}
+
+// jsTake is the body of std/js's take[T], the value of the settled
+// promise id as a Result[T, js.Error], rt: the task parks until the
+// promise settles, and an import of the host's, take_ and T's key,
+// whose wrapper is driven by its line in the deox.js section as an
+// extern "js" function's, throws the rejection or gives the value.
+func (g *Gen) jsTake(rt *types.Named) string {
+	key := g.typeKey(rt.Args[0])
+	if g.jsTakes == nil {
+		g.jsTakes = map[string]string{}
+	}
+	cname, ok := g.jsTakes[key]
+	if !ok {
+		cname = g.uniqueName("dxj_take")
+		g.jsTakes[key] = cname
+		sig := &types.Signature{Params: []*types.Param{{Name: "id", Type: types.Typ[types.I32]}}, Result: rt}
+		g.jsDecl(cname, "deox_js", "take_"+sanitize(key), sig)
+	}
+	errT := rt.Args[1]
+	return fmt.Sprintf("if (dx_rt_js_wait(p_id) != 0) {\n\t\tstatic const char m[] = \"a promise is waited for in a page, which runs the program through dx_web_start: build it with deox web\";\n\t\treturn (%s){ .tag = 1, .u.v_Err = { ._0 = (%s){ .%s = dx_str_from(m, sizeof m - 1) } } };\n\t}\n\treturn %s(p_id);",
+		g.cType(rt), g.cType(errT), fieldC("msg"), cname)
 }
 
 // asmString is s as an assembler's string literal, quoted.

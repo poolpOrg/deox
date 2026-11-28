@@ -1,0 +1,82 @@
+// @wire structs (docs/layout.md): every kind of field, in both byte
+// orders and with a field's own, read from bytes and from a string,
+// written with put and push, and read back the same.
+@bits(u16) struct Mode {
+    perm: u9
+    kind: u7
+}
+
+type Port = u16
+
+@wire(le) @size(4) struct Pair {
+    a: u16
+    @be b: u16
+}
+
+@wire(le) struct Record {
+    tag: u8
+    n: i16
+    @be seq: u32
+    big: u64
+    neg: i64
+    port: Port
+    f: f32
+    d: f64
+    mode: Mode
+    @be modes: [2]Mode
+    words: [3]u16
+    grid: [2][2]i8
+    pair: Pair
+    @offset(57) pairs: [2]Pair
+}
+
+@wire @size(3) struct Bytes {
+    a: u8
+    b: i8
+    c: [1]u8
+}
+
+fn hex(xs: []u8) -> string {
+    let digits = "0123456789abcdef"
+    let mut sb = strbuf()
+    for i in 0..xs.len() {
+        sb.push_byte(digits[(xs[i] >> 4) as size])
+        sb.push_byte(digits[(xs[i] & 15) as size])
+    }
+    return sb.into_string()
+}
+
+fn run() -> Option[()] {
+    let r = Record{
+        tag: 0xAB, n: -2, seq: 0x01020304, big: 0x1122334455667788, neg: -1, port: 8080,
+        f: 1.5, d: -0.25, mode: Mode{ perm: 0o755, kind: 4 }, modes: [
+            Mode{ perm: 1, kind: 0 },
+            Mode{ perm: 0, kind: 127 },
+        ],
+        words: [1, 0x0203, 0xFFFF], grid: [[-1, 2], [3, -128]],
+        pair: Pair{ a: 0x0102, b: 0x0304 }, pairs: [Pair{ a: 5, b: 6 }, Pair{ a: 7, b: 8 }],
+    }
+    let mut sb = strbuf()
+    r.push(&sb)
+    print(f"{Record.wire_size} {sb.len()}")
+    print(hex(sb.as_bytes()))
+    let back = Record.get(sb.as_bytes(), 0)?
+    print(f"{back == r} {back.n} {back.neg} {back.port} {back.f} {back.d} {back.mode.perm} {back.modes[1].kind} {back.grid[1][1]} {back.pairs[1].b}")
+
+    let mut buf = [72]u8{}
+    r.put(&buf[..], 6)
+    let s = sb.into_string()
+    let again = Record.read(s, 0)?
+    let shifted = Record.get(buf[..], 6)?
+    print(f"{again == r} {shifted == r} {Record.get(buf[..], 8).is_none()} {Record.read(s, 1).is_none()}")
+
+    let b = Bytes.get(buf[..], 0)?
+    let mut out = [3]u8{}
+    Bytes{ a: 255, b: -1, c: [7] }.put(&out[..], 0)
+    print(f"{Bytes.wire_size} {b.a} {out[0]} {out[1]} {out[2]}")
+    return Some(())
+}
+
+fn main() {
+    if run().is_none() { print("none") }
+}

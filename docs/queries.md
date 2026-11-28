@@ -1,6 +1,6 @@
 # Database access past rows: a design sketch
 
-Status: a sketch, not a decision. Steps 1 to 3 of "How it would be
+Status: a sketch, not a decision. Steps 1 to 4 of "How it would be
 built" are done, and their *Done* paragraphs say what was built and how it is
 tested; the rest is not implemented. The sketch was written to answer the backend
 persona's "not yet a fit if you want an ORM" (htdocs/personas.html):
@@ -353,6 +353,28 @@ Each step is one pull request, with its own tests:
    parameter no field gives and a duplicated column name, each
    message tested; `check_all` reporting all of them; the same in
    deox-postgres's server test.
+
+   *Done* in deox, std/database/sql/query.dx. `Query[P, R]` holds its
+   text, and `one`, `optional`, `all`, `rows` and `exec` take a `Db`,
+   an interface whose one method, `statement(text)`, gives the
+   connection's kept statement for a text, and which `Conn` and `Tx`
+   implement: generic bounds have no union of types outside
+   `fields[...]`, so an interface is what takes either. `checker()`
+   reads the names out of `P` and `R` where the types are known and
+   returns a `Checker` that is not generic, which is what lets
+   `check_all` take a slice of them. A duplicated column is reported
+   only when a field of `R` reads its name: a join may return two `id`s
+   that the row does not read. A query that does not prepare, a missing
+   table, is a failure too, its text the database's. The messages
+   cannot name the struct (`T.name` is not built) nor the parameter
+   (`DriverStmt` cannot ask a parameter's name), as in step 1. Tested in
+   std/database/sqlite by `queries_run_bound_to_their_types` (each form,
+   `NoParams`, `NoRow`, through a `Conn` and a `Tx`) and
+   `a_check_finds_what_does_not_fit` (a missing column, a parameter no
+   field gives, a duplicated column, a missing table, each message, and
+   `check_all` reporting all four), under both backends. The server
+   test half is
+   [poolpOrg/deox-postgres#3](https://github.com/poolpOrg/deox-postgres/pull/3).
 5. **The website and the docs.** The backend persona's "not yet a
    fit" line, which still names JSON into structs (done by #8), says
    what this is and is not, and SPEC's `sql` paragraph gains steps 1,

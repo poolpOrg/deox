@@ -129,7 +129,7 @@ var stdRoots = map[string]map[Cap]string{
 			sqlite3_bind_parameter_index sqlite3_bind_text
 			sqlite3_bind_zeroblob sqlite3_busy_timeout sqlite3_changes
 			sqlite3_clear_bindings sqlite3_close_v2 sqlite3_column_blob
-			sqlite3_column_bytes sqlite3_column_count sqlite3_column_double
+			sqlite3_column_bytes sqlite3_column_count sqlite3_column_double sqlite3_complete
 			sqlite3_column_int64 sqlite3_column_name sqlite3_column_text
 			sqlite3_column_type sqlite3_errmsg sqlite3_errstr
 			sqlite3_extended_errcode sqlite3_extended_result_codes
@@ -183,12 +183,14 @@ var stdRoots = map[string]map[Cap]string{
 		CapFFI: `js_global`,
 		0: `dup js_array js_bool js_byte_len js_bytes js_call js_copy_bytes
 			js_f64 js_get js_index js_kind js_new js_null js_number js_push
-			js_set js_string js_text js_truth js_undefined live_values release`,
+			js_set js_string js_text js_truth js_undefined live_values release
+			forget take`,
 	},
 	"math": {
-		0: `abs acos asin atan atan2 cbrt ceil cos cosh exp exp2 floor fma
-			fmax fmin fmod hypot inf leading_zeros log log10 log2 nan
-			popcount pow round sin sinh sqrt tan tanh trailing_zeros trunc`,
+		0: `abs acos acosh asin asinh atan atan2 atanh cbrt ceil copysign
+			cos cosh exp exp2 expm1 floor fma fmax fmin fmod hypot inf
+			leading_zeros log log10 log1p log2 nan popcount pow round sin
+			sinh sqrt tan tanh trailing_zeros trunc`,
 	},
 	"math/random": {
 		// clock and random, step 6 of docs/capabilities.md: none until then.
@@ -260,6 +262,9 @@ var stdRoots = map[string]map[Cap]string{
 		0: `collect_cycles dump_tasks is_main_thread live_boxes
 			main_thread main_thread_get stack_remaining stop_cpu_profile
 			with_stack with_stack_get`,
+	},
+	"runtime/sim": {
+		0: `set_latency`,
 	},
 	"slices": {
 		0: `copy fill`,

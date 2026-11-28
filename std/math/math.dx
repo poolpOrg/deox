@@ -73,6 +73,21 @@
 @noalloc @nopanic @noblock @builtin pub fn log10(x: f64) -> f64
 /// 2 raised to the power x.
 @noalloc @nopanic @noblock @builtin pub fn exp2(x: f64) -> f64
+/// The natural logarithm of 1 + x, accurate for an x near 0, where
+/// log(1.0 + x) loses the digits of x.
+@noalloc @nopanic @noblock @builtin pub fn log1p(x: f64) -> f64
+/// e raised to the power x, less 1, accurate for an x near 0.
+@noalloc @nopanic @noblock @builtin pub fn expm1(x: f64) -> f64
+/// The inverse hyperbolic sine of x.
+@noalloc @nopanic @noblock @builtin pub fn asinh(x: f64) -> f64
+/// The inverse hyperbolic cosine of x, at least 0; NaN for x below 1.
+@noalloc @nopanic @noblock @builtin pub fn acosh(x: f64) -> f64
+/// The inverse hyperbolic tangent of x; an infinity for -1 and 1, NaN
+/// for x outside -1..=1.
+@noalloc @nopanic @noblock @builtin pub fn atanh(x: f64) -> f64
+/// x with the sign of y: copysign(2.0, -0.0) is -2. It reads the sign
+/// bit, so it tells -0.0 from 0.0 and works on a NaN.
+@noalloc @nopanic @noblock @builtin pub fn copysign(x: f64, y: f64) -> f64
 /// A not-a-number value. It is unequal to everything, itself included:
 /// test for one with is_nan.
 @noalloc @nopanic @noblock @builtin pub fn nan() -> f64

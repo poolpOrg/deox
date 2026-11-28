@@ -43,12 +43,13 @@ a scheduler.
 
 Non-goals, for the first version: tasks and channels in a freestanding
 build, a kernel written entirely in deoxlang (boot code and interrupt
-entry stay in assembly), and any target other than x86-64 and arm64.
+entry stay in assembly), and any target other than x86-64, arm64 and riscv64 (docs/targets.md).
 
 ## The target
 
 A freestanding build is a target, as `windows/amd64` is: `-target
-none/amd64` and `-target none/arm64`. `none` joins the systems of §8.5,
+none/amd64`, `-target none/arm64` and `-target none/riscv64`
+(docs/targets.md, step 3). `none` joins the systems of §8.5,
 so that a file can be selected by its name (`page_none_amd64.dx`) or by
 `@build(os == "none")`, and every tool reads a package the same way for
 it.
@@ -209,7 +210,8 @@ too (drivers over `/dev/mem`, shared memory, lock-free structures):
   foreign functions, which are already zero-cost. Inline assembly is a
   large feature, with constraint strings, clobbers and per-backend
   lowering, for a small gain. It stays an open question (§12), not part
-  of this.
+  of this. docs/asm.md has since added it, and the boot test below
+  uses it.
 - **No interrupt calling convention.** The entry stub is assembly that
   saves the frame and calls a deoxlang function with C's
   representation (§9's callbacks already require that representation).
@@ -386,14 +388,14 @@ In order, each step shipping on its own:
    which is what qemu's `-kernel` loads (and only as a 32-bit ELF, so
    the 64-bit link is copied into one); its 32-bit entry identity-maps
    the first GiB and enters long mode. The arm64 one starts at EL1 on
-   `virt` and turns the MMU on, without which RAM is device memory and
-   an unaligned access faults. Both map memory over tables the
+   `virt` and calls the deoxlang half's `mmu_on`, which turns the MMU
+   on with inline assembly (docs/asm.md), without which RAM is device
+   memory and an unaligned access faults. Both map memory over tables the
    deoxlang half declares with `@align(4096) @export`, and the
    deoxlang half drives the serial port: arm64's PL011 through
    `volatile.read` and `volatile.write` at its address from
-   `ffi.ptr_at`, x86-64's 16550 through two functions of the host's
-   assembly, since `in` and `out` are port I/O, which no load or store
-   reaches. Its `uart_init` is `@section(".text.boot")`, and the test
+   `ffi.ptr_at`, x86-64's 16550 through `in` and `out` in inline
+   assembly, since port I/O is what no load or store reaches. Its `uart_init` is `@section(".text.boot")`, and the test
    reads the linked kernel for it there, for the tables on a page, and
    for the exported symbols. The host is under a hundred lines of C:
    the hooks over a bump allocator, the initrd found where the boot
