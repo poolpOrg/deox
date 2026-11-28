@@ -12,8 +12,8 @@ import (
 // LibraryHeader is the C header of a library build (docs/mobile.md):
 // each @export function and value of the program, declared with C's
 // standard types and the @c structs they name, and nothing of the
-// runtime's. guard is the include guard; links are the -l flags a host
-// links with, written in a comment.
+// runtime's. guard is the include guard; links are the flags a host
+// links with, -lz or -framework Cocoa, written in a comment.
 func LibraryHeader(info *checker.Info, guard string, links []string) (string, error) {
 	h := &header{done: map[*types.Named]bool{}}
 	var decls []string
@@ -68,7 +68,7 @@ func LibraryHeader(info *checker.Info, guard string, links []string) (string, er
 	if len(links) > 0 {
 		b.WriteString("/* link with:")
 		for _, l := range links {
-			b.WriteString(" -l" + l)
+			b.WriteString(" " + l)
 		}
 		b.WriteString(" */\n")
 	}

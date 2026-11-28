@@ -240,10 +240,15 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 		args = append(args, "-I", tmp, "-lm")
 		libs := cgen.Links(info)
 		args = append(args, target.HostLibraryFlags(libs)...)
-		for _, l := range libs {
+		pkgCFlags, linkArgs, err := target.LinkFlags(libs)
+		if err != nil {
+			return "", err
+		}
+		args = append(args, pkgCFlags...)
+		for _, a := range linkArgs {
 			// Named already, for the runtime.
-			if l != "m" {
-				args = append(args, "-l"+l)
+			if a != "-lm" {
+				args = append(args, a)
 			}
 		}
 		args = append(args, host.LDFlags()...)
@@ -679,9 +684,13 @@ func fuzz(opts Options, dir string, info *checker.Info, out io.Writer) (*Result,
 	args = append(append(args, objs...), "-lm")
 	libs := cgen.Links(info)
 	args = append(args, target.HostLibraryFlags(libs)...)
-	for _, l := range libs {
-		if l != "m" {
-			args = append(args, "-l"+l)
+	_, linkArgs, err := target.LinkFlags(libs)
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range linkArgs {
+		if a != "-lm" {
+			args = append(args, a)
 		}
 	}
 	args = append(args, host.LDFlags()...)

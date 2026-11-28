@@ -886,7 +886,9 @@ receives, and `ffi.from_cstring(p)` copies back. For bytes that are not
 text, `ffi.string_data(s)` is a pointer to the bytes of `s` themselves,
 to pass with `s.len()`, and `ffi.string_from(p, n)` copies `n` bytes at
 `p` into a string. A `link "m"` anywhere in the program adds `-lm` to
-the link.
+the link; `link "pkg-config:gtk4"` adds what pkg-config says of gtk4,
+and `link "framework:Cocoa"`, in a `_darwin.dx` file, `-framework
+Cocoa` (SPEC §8.6).
 
 A trailing `...` makes a C function variadic: `extern "c" fn printf(fmt:
 *ffi.c_char, ...) -> ffi.c_int`. The extra arguments are values with C's

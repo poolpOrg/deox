@@ -836,7 +836,8 @@ func (c *Checker) collectFile(p *pkg, f *ast.File) {
 			}
 			c.importInto(p, f, d)
 		case *ast.LinkDecl:
-			// Linking is a backend concern.
+			c.file = f.Name
+			c.checkLink(d)
 		case *ast.UnitDecl:
 			c.file = f.Name
 			c.collectUnit(p, d)
