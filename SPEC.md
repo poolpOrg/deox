@@ -1533,10 +1533,12 @@ the rules constant-time code is written by (docs/secrets.md):
   and no generic code can branch on one.
 
 Implementation status: the type, its rules and the masks are in, in
-both backends. The value barriers that stop an optimiser from turning
-a mask back into a branch, the wipe of secret storage, `subtle`'s
-forms over secrets and the timing tests are not yet (docs/secrets.md,
-steps 2 to 8).
+both backends, and every mask a comparison makes passes a value
+barrier, so that neither gcc, clang nor LLVM can turn it back into a
+conditional move or a branch; `TestSecretNoBranch` holds the code made
+on amd64 and arm64 to it. The wipe of secret storage, `subtle`'s forms
+over secrets, whose `select` will put a barrier on the mask it takes,
+and the timing tests are not yet (docs/secrets.md, steps 3 to 8).
 
 ## 5. Strings
 

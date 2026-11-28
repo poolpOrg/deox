@@ -4993,7 +4993,8 @@ func isNicheOption(g *Gen, t types.Type) bool {
 // secretCmp is a comparison of secrets of the integer type elem, which
 // is a mask of type t: all ones when it holds, zero when it does not,
 // computed by the arithmetic of deox_core.h's dx_ct_ helpers and never
-// by C's comparison operators (docs/secrets.md).
+// by C's comparison operators, and passed through a value barrier
+// (docs/secrets.md).
 func (g *Gen) secretCmp(op token.Kind, elem, t types.Type, a, b string) string {
 	bt := basicOf(elem)
 	wide := bt.Kind == types.I128 || bt.Kind == types.U128
@@ -5026,5 +5027,7 @@ func (g *Gen) secretCmp(op token.Kind, elem, t types.Type, a, b string) string {
 	case token.GEQ:
 		bit = fmt.Sprintf("(dx_ct_lt_%s(%s, %s) ^ 1)", w, ka, kb)
 	}
-	return fmt.Sprintf("((%s)((%s)0 - %s))", g.cType(t), ut, bit)
+	// The mask passes a value barrier: what the optimiser cannot know to
+	// be all ones or zero it cannot turn back into a branch.
+	return fmt.Sprintf("((%s)dx_ct_barrier_%s((%s)0 - %s))", g.cType(t), w, ut, bit)
 }

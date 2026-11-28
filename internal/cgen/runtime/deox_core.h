@@ -1086,13 +1086,34 @@ void dx_arena_release(dx_arena *a);
 size_t dx_arena_used(const dx_arena *a);
 
 
+/* A value barrier (docs/secrets.md): an assembly statement that
+ * produces x from x, which no compiler sees through. A mask that has
+ * passed one is to the optimiser any 64 bits, not all ones or zero,
+ * so it has nothing to turn into a conditional move or a branch: the
+ * mask-and-select stays arithmetic. It costs no instruction. A
+ * WebAssembly engine makes no promise about time, so wasm has none;
+ * DX_CT_NO_BARRIER takes them out, for the test that shows they are
+ * needed. */
+static inline uint64_t dx_ct_barrier_u64(uint64_t x) {
+#if !defined(DX_CT_NO_BARRIER) && !defined(__wasm__)
+	__asm__("" : "+r"(x));
+#endif
+	return x;
+}
+static inline unsigned __int128 dx_ct_barrier_u128(unsigned __int128 x) {
+	/* A register holds 64 bits: each half passes a barrier. */
+	uint64_t lo = dx_ct_barrier_u64((uint64_t)x), hi = dx_ct_barrier_u64((uint64_t)(x >> 64));
+	return ((unsigned __int128)hi << 64) | lo;
+}
+
 /* Comparisons of secrets (docs/secrets.md). Each gives 1 when the
  * comparison holds and 0 when it does not, by arithmetic alone: the
  * backends never spell a comparison of secrets as C's == or <, which a
  * compiler may turn into a branch. The operands are keys: an unsigned
  * value zero-extended, a signed one sign-extended with its top bit
  * flipped, so that one unsigned comparison orders both. The caller
- * makes a mask of the bit, 0 - bit, in the operands' type. */
+ * makes a mask of the bit, 0 - bit, through a barrier, in the
+ * operands' type. */
 static inline uint64_t dx_ct_eq_u64(uint64_t a, uint64_t b) {
 	uint64_t x = a ^ b;
 	return ((x | (0 - x)) >> 63) ^ 1;
