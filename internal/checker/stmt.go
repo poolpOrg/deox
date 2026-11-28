@@ -1039,6 +1039,11 @@ func (c *Checker) forStmt(s *ast.ForStmt) {
 	c.openXl(s)
 	iter := c.valueExpr(s.Iter, nil, "for")
 	c.closeXl()
+	if text, ok := c.cmdSpreads[s.Iter]; ok && iter.mode != invalid && !c.isCollection(iter.typ) {
+		// {..xs} in a command literal, lowered to this loop.
+		c.errorf(s.Iter.Pos(), "{..%s} spreads a list, an array or a slice into arguments, and %s is a %s; write {%s} for one argument", text, text, iter.typ, text)
+		iter = c.invalidOp(s.Iter.Pos())
+	}
 	loop := c.enterLoop(s.Label)
 	c.pushScope()
 	if iter.mode != invalid {

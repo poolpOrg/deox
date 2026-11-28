@@ -2208,6 +2208,8 @@ func (l *llGen) expr0(e ast.Expr, want types.Type) llVal {
 		return l.arrayLit(x, want)
 	case *ast.FString:
 		return l.fstring(x)
+	case *ast.CmdLit:
+		return l.expr(l.g.info.Erased[x], want) // the block that builds its Pipeline
 	case *ast.OrExpr:
 		return l.orExpr(x, want)
 	case *ast.TupleLit:
