@@ -213,7 +213,7 @@ func TestStdCaps(t *testing.T) {
 		"net.Conn.write":           0,
 		"net.dial":                 CapNet,
 		"os.env":                   CapProcess,
-		"os/process.Command.start": CapProcess,
+		"os/process.Command.start": CapFS | CapProcess,
 		"encoding/json.parse":      0,
 	} {
 		got, ok := sets[name]

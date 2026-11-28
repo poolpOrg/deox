@@ -404,6 +404,9 @@ Each step stands alone, with its own test:
    `tls.dial`, `https.get` and `wss.dial` are `fs net` where
    `http.get` is `net`. Splitting `build` so that a context with no
    files names none would make them `net` again.
+   `Command.start` is written over the builtin `rt_spawn`, which is the
+   root; a stream of a `Command` or a `Pipeline` may name a file, so
+   starting one is `fs process`, the same shape as TLS.
 3. **`deox audit`.** cmd/deox/auditcmd.go and its entry in
    cmd/deox/help.go: the report above, every hosted target, `-json`.
    Test: `TestAudit` in cmd/deox over a module in testdata with a
