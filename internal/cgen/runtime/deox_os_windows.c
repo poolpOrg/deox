@@ -2570,19 +2570,65 @@ static wchar_t *dx_w_env_block(dx_list_raw *env) {
 	return block;
 }
 
-/* Starts cmd, found on PATH, with pipes on its three standard streams;
- * the parent's ends are non-blocking so reads and writes park.
+static bool dx_w_has_nul(dx_string s) {
+	return s.len > 0 && memchr(dx_str_data(s), 0, s.len) != NULL;
+}
+
+/* An inheritable copy of what descriptor fd holds, for a child; NULL
+ * with errno set. */
+static HANDLE dx_w_inheritable_fd(int fd) {
+	dx_w_fd e;
+	if (!dx_w_fd_get(fd, &e)) return NULL;
+	if (e.kind == DX_W_NUL) {
+		errno = EBADF;
+		return NULL;
+	}
+	HANDLE src = e.kind == DX_W_SOCKET ? (HANDLE)e.s : e.h, dst;
+	HANDLE self = GetCurrentProcess();
+	if (!DuplicateHandle(self, src, self, &dst, 0, TRUE, DUPLICATE_SAME_ACCESS)) {
+		errno = dx_w_errno(GetLastError());
+		return NULL;
+	}
+	return dst;
+}
+
+/* An inheritable copy of this process's standard stream which; NULL
+ * when it has none, which the child then has none of either. */
+static HANDLE dx_w_inheritable_std(DWORD which) {
+	HANDLE h = GetStdHandle(which), dst;
+	if (h == NULL || h == INVALID_HANDLE_VALUE) return NULL;
+	HANDLE self = GetCurrentProcess();
+	if (!DuplicateHandle(self, h, self, &dst, 0, TRUE, DUPLICATE_SAME_ACCESS)) return NULL;
+	return dst;
+}
+
+/* Starts cmd, found on PATH. streams says what each of the child's
+ * standard streams is (DX_STREAM_*, deox_sys.h): a pipe, whose end is
+ * the parent's and given back in fds, non-blocking so reads and writes
+ * park; this process's own; the null device, NUL; the descriptor given,
+ * which stays the caller's; or, for standard error, where standard
+ * output goes. fds[i] is -1 for a stream not a pipe.
  *
  * A batch file (.bat, .cmd) is refused, with ENOEXEC: cmd.exe would run
  * it, and cmd.exe reads its command line by rules no quoting of
  * arguments is safe under. Run cmd.exe itself, with /c, to say that
  * this is what is meant. */
-int dx_rt_spawn(dx_string cmd, dx_list_raw *args, dx_string dir, dx_list_raw *env, int *pid, int *in_fd, int *out_fd, int *err_fd) {
+int dx_rt_spawn(dx_string cmd, dx_list_raw *args, dx_string dir, dx_list_raw *env, const int streams[3], int *pid, int fds[3]) {
 	dx_string *items = args->items;
 	int e = 0;
 	wchar_t *wcmd = NULL, *prog = NULL, *wline = NULL, *wdir = NULL, *block = NULL;
-	HANDLE in[2] = { NULL, NULL }, out[2] = { NULL, NULL }, err[2] = { NULL, NULL };
+	/* mine[i] is the parent's end of stream i's pipe; child[i] the
+	 * handle the child is given, closed here once it holds its own. */
+	HANDLE mine[3] = { NULL, NULL, NULL }, child[3] = { NULL, NULL, NULL };
 	dx_wt_buf line = { NULL, 0, 0, false };
+	for (int i = 0; i < 3; i++) fds[i] = -1;
+	/* No argument, name, directory or entry of the environment can
+	 * carry a NUL: the system would end the string there. */
+	if (dx_w_has_nul(cmd) || dx_w_has_nul(dir)) return EINVAL;
+	for (dx_size i = 0; i < args->len; i++)
+		if (dx_w_has_nul(items[i])) return EINVAL;
+	for (dx_size i = 0; i < env->len; i++)
+		if (dx_w_has_nul(((dx_string *)env->items)[i])) return EINVAL;
 	if (!dx_wt_quote_program(&line, dx_str_data(cmd), cmd.len)) return EINVAL;
 	for (dx_size i = 0; i < args->len; i++) {
 		dx_wt_putc(&line, ' ');
@@ -2624,32 +2670,58 @@ int dx_rt_spawn(dx_string cmd, dx_list_raw *args, dx_string dir, dx_list_raw *en
 	}
 	pthread_mutex_lock(&dx_w_spawn_mu);
 	SECURITY_ATTRIBUTES sa = { sizeof sa, NULL, TRUE };
-	if (!CreatePipe(&in[0], &in[1], &sa, 65536) || !CreatePipe(&out[0], &out[1], &sa, 65536) || !CreatePipe(&err[0], &err[1], &sa, 65536)) {
-		e = dx_w_errno(GetLastError());
-	} else {
-		/* The parent's ends stay here. */
-		SetHandleInformation(in[1], HANDLE_FLAG_INHERIT, 0);
-		SetHandleInformation(out[0], HANDLE_FLAG_INHERIT, 0);
-		SetHandleInformation(err[0], HANDLE_FLAG_INHERIT, 0);
-		/* The child is given these three handles and no other, though
-		 * this process may hold more that could be inherited: its own
+	static const DWORD std_ids[3] = { STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE };
+	for (int i = 0; i < 3 && e == 0; i++) {
+		int s = streams[i];
+		if (s == DX_STREAM_PIPE) {
+			HANDLE r, w;
+			if (!CreatePipe(&r, &w, &sa, 65536)) {
+				e = dx_w_errno(GetLastError());
+				break;
+			}
+			mine[i] = i == 0 ? w : r;
+			child[i] = i == 0 ? r : w;
+			/* The parent's end stays here. */
+			SetHandleInformation(mine[i], HANDLE_FLAG_INHERIT, 0);
+		} else if (s == DX_STREAM_NULL) {
+			child[i] = CreateFileW(L"NUL", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, NULL);
+			if (child[i] == INVALID_HANDLE_VALUE) {
+				child[i] = NULL;
+				e = dx_w_errno(GetLastError());
+			}
+		} else if (s == DX_STREAM_STDOUT && i == 2) {
+			/* The same handle as standard output, filled in below. */
+		} else if (s >= 0) {
+			if ((child[i] = dx_w_inheritable_fd(s)) == NULL) e = errno;
+		} else {
+			child[i] = dx_w_inheritable_std(std_ids[i]);
+		}
+	}
+	if (e == 0) {
+		bool err_is_out = streams[2] == DX_STREAM_STDOUT;
+		/* The child is given these handles and no other, though this
+		 * process may hold more that could be inherited: its own
 		 * standard streams usually can, and a child that kept them
-		 * would hold this program's output open after it ended. */
-		HANDLE give[3] = { in[0], out[1], err[1] };
+		 * would hold this program's output open after it ended. A
+		 * handle is listed once. */
+		HANDLE give[3];
+		int ngive = 0;
+		for (int i = 0; i < 3; i++)
+			if (child[i] != NULL) give[ngive++] = child[i];
 		STARTUPINFOEXW si;
 		PROCESS_INFORMATION pi;
 		memset(&si, 0, sizeof si);
 		si.StartupInfo.cb = sizeof si;
 		si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
-		si.StartupInfo.hStdInput = in[0];
-		si.StartupInfo.hStdOutput = out[1];
-		si.StartupInfo.hStdError = err[1];
+		si.StartupInfo.hStdInput = child[0];
+		si.StartupInfo.hStdOutput = child[1];
+		si.StartupInfo.hStdError = err_is_out ? child[1] : child[2];
 		SIZE_T asize = 0;
 		InitializeProcThreadAttributeList(NULL, 1, 0, &asize);
 		si.lpAttributeList = malloc(asize);
 		BOOL listed = si.lpAttributeList != NULL && InitializeProcThreadAttributeList(si.lpAttributeList, 1, 0, &asize);
-		BOOL started = listed && UpdateProcThreadAttribute(si.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, give, sizeof give, NULL, NULL) &&
-			CreateProcessW(prog, wline, NULL, NULL, TRUE, CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT, block, wdir, &si.StartupInfo, &pi);
+		BOOL started = listed && (ngive == 0 || UpdateProcThreadAttribute(si.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, give, (SIZE_T)ngive * sizeof(HANDLE), NULL, NULL)) &&
+			CreateProcessW(prog, wline, NULL, NULL, ngive > 0, CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT, block, wdir, &si.StartupInfo, &pi);
 		DWORD werr = GetLastError();
 		if (listed) DeleteProcThreadAttributeList(si.lpAttributeList);
 		free(si.lpAttributeList);
@@ -2678,22 +2750,20 @@ int dx_rt_spawn(dx_string cmd, dx_list_raw *args, dx_string dir, dx_list_raw *en
 			*pid = (int)pi.dwProcessId;
 		}
 	}
-	/* The child's ends, which it now holds for itself. */
-	if (in[0] != NULL) CloseHandle(in[0]);
-	if (out[1] != NULL) CloseHandle(out[1]);
-	if (err[1] != NULL) CloseHandle(err[1]);
+	/* The child's handles, which it now holds for itself. */
+	for (int i = 0; i < 3; i++)
+		if (child[i] != NULL) CloseHandle(child[i]);
 	pthread_mutex_unlock(&dx_w_spawn_mu);
-	if (e == 0) {
-		int fds[3] = { dx_w_fd_handle(in[1], DX_W_PIPE), dx_w_fd_handle(out[0], DX_W_PIPE), dx_w_fd_handle(err[0], DX_W_PIPE) };
-		if (fds[0] < 0 || fds[1] < 0 || fds[2] < 0) dx_panic_cstr("out of memory");
-		for (int i = 0; i < 3; i++) dx_w_fcntl(fds[i], F_SETFL, O_NONBLOCK);
-		*in_fd = fds[0];
-		*out_fd = fds[1];
-		*err_fd = fds[2];
-	} else {
-		if (in[1] != NULL) CloseHandle(in[1]);
-		if (out[0] != NULL) CloseHandle(out[0]);
-		if (err[0] != NULL) CloseHandle(err[0]);
+	for (int i = 0; i < 3; i++) {
+		if (mine[i] == NULL) continue;
+		if (e != 0) {
+			CloseHandle(mine[i]);
+			continue;
+		}
+		int fd = dx_w_fd_handle(mine[i], DX_W_PIPE);
+		if (fd < 0) dx_panic_cstr("out of memory");
+		dx_w_fcntl(fd, F_SETFL, O_NONBLOCK);
+		fds[i] = fd;
 	}
 done:
 	free(line.p);
@@ -2703,6 +2773,18 @@ done:
 	free(block);
 	free(prog);
 	return e;
+}
+
+/* A pipe for two children to share, as `a | b` gives them: both ends
+ * blocking, since the children are the ones who use them, and not
+ * inheritable, so that only the child given an end holds a copy. */
+int dx_rt_pipe(int fds[2]) {
+	HANDLE r, w;
+	if (!CreatePipe(&r, &w, NULL, 65536)) return dx_w_errno(GetLastError());
+	fds[0] = dx_w_fd_handle(r, DX_W_PIPE);
+	fds[1] = dx_w_fd_handle(w, DX_W_PIPE);
+	if (fds[0] < 0 || fds[1] < 0) dx_panic_cstr("out of memory");
+	return 0;
 }
 
 /* Takes the child's handle off the list, or returns NULL. */

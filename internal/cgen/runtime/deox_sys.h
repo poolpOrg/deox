@@ -31,7 +31,16 @@ int dx_rt_bind_udp(dx_string addr, int *fd_out);
 int dx_rt_send_to(int fd, dx_string data, dx_string addr);
 int dx_rt_recv_from(int fd, dx_size max, dx_string *out, dx_string *from);
 dx_u64 dx_rt_fnv64(dx_string s);
-int dx_rt_spawn(dx_string cmd, dx_list_raw *args, dx_string dir, dx_list_raw *env, int *pid, int *in_fd, int *out_fd, int *err_fd);
+/* What dx_rt_spawn makes of a child's standard stream, besides a
+ * descriptor of this process (>= 0), which the child is given a copy
+ * of. DX_STREAM_STDOUT is for standard error only: where standard
+ * output goes, as `2>&1`. */
+#define DX_STREAM_PIPE (-1)
+#define DX_STREAM_INHERIT (-2)
+#define DX_STREAM_NULL (-3)
+#define DX_STREAM_STDOUT (-4)
+int dx_rt_spawn(dx_string cmd, dx_list_raw *args, dx_string dir, dx_list_raw *env, const int streams[3], int *pid, int fds[3]);
+int dx_rt_pipe(int fds[2]);
 int dx_rt_wait(int pid, dx_int *status);
 int dx_rt_kill(int pid, int signo);
 void dx_rt_signal_notify(int signo, dx_chan *c, uint32_t tag);
