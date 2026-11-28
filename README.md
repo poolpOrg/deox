@@ -35,7 +35,7 @@ fn count_words(path: string) -> Result[size, CountError] {
     defer f.close()
     let text = f.read_all()?
     if text.len() == 0 { return Err(Empty(path.copy())) }
-    mut n: size = 0
+    let mut n: size = 0
     for _ in strings.fields(text) { n += 1 }
     return Ok(n)
 }
@@ -54,7 +54,7 @@ fn main() -> Result[(), Error] {
         }
     }
 
-    mut total: size = 0
+    let mut total: size = 0
     for _ in 0..paths.len() {
         let (path, r) = <-results or break
         match r {

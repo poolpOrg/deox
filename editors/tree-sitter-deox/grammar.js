@@ -240,7 +240,10 @@ module.exports = grammar({
 
     field_declaration_list: $ => members($, $.field_declaration),
 
+    // A field's attributes, @tag(...), before it on its line or on
+    // lines of their own.
     field_declaration: $ => seq(
+      repeat(seq($.attribute, optional('\n'))),
       optional($.visibility_modifier),
       optional('mut'),
       field('name', alias($.identifier, $.field_identifier)),
@@ -323,7 +326,15 @@ module.exports = grammar({
       field('arguments', $.type_arguments),
     )),
 
-    type_arguments: $ => seq('[', commaSep1(choice($._type, $.bound_set)), ']'),
+    type_arguments: $ => seq('[', commaSep1(choice($._type, $.bound_set, $.bound_param)), ']'),
+
+    // List[E: Codec], in a fields[...] alternative or a match type arm:
+    // an element the bounds say what it is.
+    bound_param: $ => seq(
+      field('name', alias($.identifier, $.type_identifier)),
+      ':',
+      field('bounds', $.bounds),
+    ),
 
     // The argument of a fields[...] bound: int | string | equatable + Encode.
     bound_set: $ => prec.left(seq($._type, repeat1(seq(choice('|', '+'), $._type)))),
@@ -378,6 +389,14 @@ module.exports = grammar({
       $.unsafe_block,
       $.select_statement,
       $.with_statement,
+      $.fill_statement,
+    ),
+
+    // f: value, in the loop of a literal it fills.
+    fill_statement: $ => seq(
+      field('field', alias($.identifier, $.field_identifier)),
+      ':',
+      field('value', $._expression),
     ),
 
     expression_statement: $ => $._expression,
@@ -532,8 +551,23 @@ module.exports = grammar({
 
     struct_literal: $ => prec.dynamic(-1, seq(
       field('type', $._struct_type),
-      field('body', $.field_initializer_list),
+      field('body', choice($.field_initializer_list, $.field_fill)),
     )),
+
+    // T{ for f in fields[T] { ...; f: value } }
+    // The loop walks fields[X], which a struct literal could not follow:
+    // fields[T] { f: 1 } is the loop's head and body.
+    field_fill: $ => seq('{', alias($._fill_loop, $.for_statement), '}'),
+
+    _fill_loop: $ => seq(
+      'for',
+      field('pattern', $._pattern),
+      'in',
+      field('iterator', alias($._fill_fields, $.index_expression)),
+      field('body', $.block),
+    ),
+
+    _fill_fields: $ => seq(field('operand', $.identifier), '[', $.identifier, ']'),
 
     _struct_type: $ => choice($.identifier, $.selector_expression, $.index_expression),
 

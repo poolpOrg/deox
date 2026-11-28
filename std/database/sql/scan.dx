@@ -1,0 +1,74 @@
+// Rows as structs: a row read into a T, each field from the column its
+// sql tag or its own name names, by code the compiler unrolls for each
+// struct (docs/reflection.md).
+//
+//   struct User {
+//       @tag("sql", "user_id")
+//       pub id: int
+//       pub name: string
+//       pub email: Option[string]
+//   }
+//
+//   let mut rows = db.query("SELECT user_id, name, email FROM users", &[])?
+//   while let Some(u) = rows.scan[User]()? { print(u.name) }
+//   let all = db.query("SELECT * FROM users", &[])?.scan_all[User]()?
+//
+// A column is found by name, compared without regard to ASCII case as
+// SQL compares names, so the order of the columns does not matter and
+// columns the struct has no field for are ignored. A field is int, i64,
+// f64, bool, string, a Decimal or a Date, read as Row.int, Row.float
+// and the others read them, or an Option of one of the first five, None
+// for NULL. A column a field names that the row does not have is an
+// error of kind Column, and so is NULL for a field that is not an
+// Option. The fields are those this package can name, the pub ones, and
+// a struct with any other is refused where scan is called.
+
+@build(os != "none" && os != "wasi")
+
+/// The row as a T: each field from the column its sql tag or its own
+/// name names.
+pub fn (r: Row) scan[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]]() -> Result[T, Error] {
+    return Ok(T{
+        for f in fields[T] {
+            let name = f.tag("sql") or f.name
+            let i = r.index(name) or return Err(error(Column, f"the row has no column {name}, which field {f.name} reads"))
+            f: match type f.type {
+                int            => narrow(r.int(i)?)
+                i64            => r.int(i)?
+                f64            => r.float(i)?
+                bool           => r.bool(i)?
+                string         => r.text(i)?
+                dec.Decimal    => r.decimal(i)?
+                clock.Date     => r.time(i)?
+                Option[int]    => match r.opt_int(i)? {
+                    Some(n) => Some(narrow(n))
+                    None    => None
+                }
+                Option[i64]    => r.opt_int(i)?
+                Option[f64]    => r.opt_float(i)?
+                Option[bool]   => if r.is_null(i) { None } else { Some(r.bool(i)?) }
+                Option[string] => r.opt_text(i)?
+            }
+        }
+    })
+}
+
+/// The next row as a T, or None after the last.
+pub fn (r: mut Rows) scan[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]]() -> Result[Option[T], Error] {
+    return match r.next()? {
+        Some(row) => Ok(Some(row.scan[T]()?))
+        None      => Ok(None)
+    }
+}
+
+/// Every row that is left, each as a T.
+pub fn (r: mut Rows) scan_all[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]]() -> Result[List[T], Error] {
+    let mut out = List[T]()
+    while let Some(row) = r.next()? { out.push(row.scan[T]()?) }
+    return Ok(out)
+}
+
+// n as an int, which is 64 bits wide as i64 is; int is this package's
+// constructor of a Value, and the conversion is reached through a
+// type, where the name is the type's.
+fn narrow[N: numeric](n: i64) -> N { return N(n) }

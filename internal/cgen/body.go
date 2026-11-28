@@ -103,7 +103,11 @@ type cvar struct {
 	ptr        bool   // a mut parameter: accessed through *name
 	inFrame    bool   // lives in the frame struct as f_.name
 	structural bool   // the receiver of its own drop method: drop fields only
-	cond       string // a temporary dropped only when this flag is set
+	// made, for a struct a loop fills, is the C lvalue of how many of
+	// its fields are made, the first ones in declaration order: only
+	// they are dropped.
+	made string
+	cond string // a temporary dropped only when this flag is set
 }
 
 type scope struct {
@@ -200,6 +204,9 @@ func (g *Gen) emitCleanup(c cleanup) {
 	drop := g.dropStmt(c.v.typ, c.v.name)
 	if c.v.structural {
 		drop = g.structuralDropStmt(c.v.typ, c.v.name)
+	}
+	if c.v.made != "" {
+		drop = fmt.Sprintf("%s(&%s, %s);", g.dropMadeFn(c.v.typ.(*types.Named)), c.v.name, c.v.made)
 	}
 	g.w("if (%s) { %s %s = 0; }", c.v.live, drop, c.v.live)
 }
@@ -534,6 +541,8 @@ func (g *Gen) genStmt(s ast.Stmt) {
 
 func (g *Gen) genStmt0(s ast.Stmt) {
 	switch s := s.(type) {
+	case *ast.FillStmt:
+		g.genFillStmt(s)
 	case *ast.ExprStmt:
 		g.genExprStmt(s.X)
 	case *ast.LetStmt:
@@ -1145,6 +1154,10 @@ func (g *Gen) genFor(s *ast.ForStmt) {
 	ii := g.info.Iters[s]
 	if ii == nil {
 		g.unsupported("this for loop")
+		return
+	}
+	if ii.Kind == checker.IterVariants {
+		g.genVariantsFor(s, ii)
 		return
 	}
 	if ii.Kind == checker.IterFields {
@@ -2232,6 +2245,9 @@ func (g *Gen) genExpr0(e ast.Expr, consume bool) string {
 	if op := g.info.FieldOps[e]; op != nil {
 		return g.genFieldOp(op)
 	}
+	if op := g.info.VariantOps[e]; op != nil {
+		return g.genVariantOp(op)
+	}
 	if c, ok := e.(*ast.CallExpr); ok {
 		if am := g.info.ArenaMakes[c]; am != nil {
 			return g.genArenaMake(c, am)
@@ -2265,6 +2281,9 @@ func (g *Gen) genExpr0(e ast.Expr, consume bool) string {
 	case *ast.TryExpr:
 		return g.genTry(x, consume)
 	case *ast.OrExpr:
+		if v, ok := g.tagOr(x, consume); ok {
+			return v
+		}
 		return g.genOr(x, consume)
 	case *ast.MatchExpr:
 		return g.genMatch(x, consume)
@@ -3266,6 +3285,9 @@ func (g *Gen) genIndex(x *ast.IndexExpr, consume bool) string {
 }
 
 func (g *Gen) genStructLit(x *ast.StructLit, consume bool) string {
+	if x.Fill != nil {
+		return g.genFill(x, consume)
+	}
 	n := g.subst(g.info.StructLits[x]).(*types.Named)
 	st := n.Underlying().(*types.Struct)
 	// The fields are evaluated in the order they are written.
@@ -3560,7 +3582,7 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 	var xlHandle string  // a ref mut receiver held exclusively for the call
 	var xlField ast.Expr // the handle a field receiver is reached through
 	if ci.Kind == checker.CallMethod {
-		sel := x.Fun.(*ast.SelectorExpr)
+		sel := methodSel(x)
 		recvT := g.typeOf(ci.Recv)
 		if ci.Dynamic {
 			if n, ok := recvT.(*types.Named); ok {
@@ -3612,6 +3634,12 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 			}
 		}
 		args = append(args, recv)
+	} else if ci.Static != nil {
+		fn, binds := g.staticFunc(ci.Static)
+		if fn == nil {
+			return "0"
+		}
+		inst = g.instance(fn, binds)
 	} else {
 		inst = g.instance(ci.Fn, ci.Binds)
 	}

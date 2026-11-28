@@ -8,11 +8,6 @@ Hand-written, and committed:
 
 - `index.html`: the home page.
 - `personas.html`: who deox is for, persona by persona.
-- `playground.html`, `playground.js`: write a program, run it in the
-  page (see Playground below). `presets.json`: what each example runs
-  with there, its arguments, files and standard input; an example not
-  in it runs with `selftest` when it has one. `data.json` is what the
-  web snippet fetches from the page.
 - `style.css`: the look (frames with a hard shadow, dithering, the pixel
   face for headings), in light and dark.
 - `main.js`: the highlighter for the samples, the tabs, the copy buttons.
@@ -36,9 +31,7 @@ fails when `htdocs/` is not what the script writes from the tree.
   or as a listing. A page's address is its repository path with `.html`
   for `.md`, or appended (`examples/maze.dx.html`); its anchors are
   GitHub's, so a link written for GitHub lands on the same heading.
-- `examples/`: each example's page and its source as it is, and
-  `index.json`, the list the playground offers with whether each
-  program builds for the browser.
+- `examples/`: each example's page, and its source as it is.
 - `install.sh`: a copy of the installer.
 
 Nothing on the site links to GitHub for what the repository holds;
@@ -51,55 +44,35 @@ From the repository's root:
 
     go build -o deox ./cmd/deox
     python3 htdocs/build.py
-    go run ./cmd/deox-play -htdocs htdocs
+    python3 -m http.server -d htdocs
 
-then open http://localhost:8484. `deox-play` serves the pages and
-answers the playground; `python3 -m http.server -d htdocs` serves the
-pages alone, with the playground unable to compile. `build.py --clean`
-removes what a build wrote.
+then open http://localhost:8000. `build.py --clean` removes what a
+build wrote.
 
 Build again whenever the repository changes, and commit the result:
 the pages under `std/`, `docs/` and `examples/` are only as current as
 the last run.
 
-## Playground
+## The playground, for later
 
-`playground.html` sends the program to `api/compile`, served by
-[`cmd/deox-play`](../cmd/deox-play/main.go): a small Go service that
-runs `deox web` on it and answers with the WebAssembly module, or with
-the compiler's errors; `api/fmt` runs `deox fmt`, `api/host.js` is the
-host that runs a module in the page (`internal/cgen/runtime/deox_host.js`).
-The module then runs in the browser, with files in memory and no
-network, as `deox web` describes.
-
-The service needs what `deox web` needs: a `deox`, clang with the wasm32
-target and `wasm-ld`, a wasi-libc sysroot (`$WASI_SYSROOT`), and
-binaryen for programs with tasks. It compiles what anyone sends it, with
-clang, so run it as an unprivileged user in a container, with its
-timeout and limits on (`-timeout`, `-max-source`, `-jobs`). Flags:
-
-    deox-play -addr :8484 -deox deox -timeout 30s -max-source 65536 -jobs 2 -cache 128
-
-In production the static site is served by nginx and `/api/` is
-proxied to the service:
-
-    location /api/ {
-        proxy_pass http://127.0.0.1:8484;
-        proxy_read_timeout 60s;
-        client_max_body_size 1m;
-    }
-
-Without the service the pages work and the playground says it cannot
-compile.
+The site had a page that compiled a program through
+[`cmd/deox-play`](../cmd/deox-play/main.go), a small Go service that
+runs `deox web` on what it is sent and answers with the WebAssembly
+module or the compiler's errors, and ran the module in the page. The
+page is gone until the server has what `deox web` needs: clang with
+the wasm32 target and `wasm-ld`, a wasi-libc sysroot (`$WASI_SYSROOT`),
+and binaryen for programs with tasks. The service stays, tested; the
+page, its script and the examples' presets are in the history (the
+commit "htdocs: a playground, the standard library and the docs on the
+site"), to bring back with a `location /api/` proxied to the service.
 
 ## Publishing
 
 The server pulls the repository on a timer and serves `htdocs/` as it
 is: a push to `main` with a fresh build publishes it. GitHub Pages is
 off for the repository, and no workflow deploys it; `CNAME` names
-deox.cc. `build.py`, `check.py`, `presets.json` and this file are in
-the directory but are not pages. The playground needs `deox-play`
-running on the server, behind `/api/` (above).
+deox.cc. `build.py`, `check.py` and this file are in the directory but
+are not pages.
 
 ## Keeping the code honest
 

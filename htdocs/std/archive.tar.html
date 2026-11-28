@@ -18,7 +18,6 @@
   <nav aria-label="Main">
     <a href="../index.html#features">Features</a>
     <a href="../personas.html">Who for</a>
-    <a href="../playground.html">Playground</a>
     <a href="../docs/README.html">Docs</a>
     <a href="../std/index.html" aria-current="page">Std</a>
     <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
@@ -37,7 +36,7 @@ tree between an archive and a directory.</p>
 <pre><code>mut r = tar.reader(file)
 while let Some(h) = r.next()? { let data = io.read_all(&amp;r)? }
 let report = tar.extract(&amp;r, &#34;dest&#34;, tar.options())?
-tar.create(&amp;w, &#34;dir&#34;, tar.create_options())?</code></pre>
+let written = tar.create(&amp;w, &#34;dir&#34;, tar.create_options())?</code></pre>
 <p>Reading understands the old v7 format, POSIX ustar, PAX extended
 headers (long names, large sizes, times below the second, names in
 UTF-8, and the GNU.sparse keys), and GNU tar&#39;s own long-name and

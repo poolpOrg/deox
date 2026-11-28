@@ -314,3 +314,50 @@ fn tick_until(stop: own sync.AtomicInt, ticks: own chan int) {
     assert(n >= 20, f"the ticker ran beside the statement ({n} ticks in {took} ms)")
     return Ok
 }
+
+struct Account {
+    @tag("sql", "account_id")
+    pub id: int
+    pub name: string
+    pub email: Option[string]
+    pub balance: f64
+    pub open: bool
+    pub visits: Option[i64]
+}
+
+@test fn rows_scan_into_structs_by_column_name() -> Result[(), sql.Error] {
+    let db = open_memory()?
+    discard db.exec("create table accounts (account_id integer, name text, email text, balance real, open integer, visits integer)", [])?
+    discard db.exec("insert into accounts values (1, 'ann', 'ann@example.com', 2.5, 1, 7), (2, 'bob', null, 0, 0, null)", [])?
+    // The columns in another order than the fields, and one more.
+    let mut rows = db.query("select visits, open, balance, email, name, account_id, 'x' as other from accounts order by account_id", [])?
+    let a = rows.scan[Account]()? or panic("a first row")
+    assert(a.id == 1 && a.name == "ann" && a.balance == 2.5 && a.open && a.visits == Some(7), "the first row")
+    assert((a.email.copy() or "") == "ann@example.com", "an Option that is there")
+    let b = rows.scan[Account]()? or panic("a second row")
+    assert(b.id == 2 && b.email == None && b.visits == None && !b.open, "NULL is None")
+    assert(rows.scan[Account]()? == None, "no third row")
+    let mut all = db.query("select * from accounts", [])?
+    assert(all.scan_all[Account]()?.len() == 2, "every row")
+    return Ok(())
+}
+
+@test fn a_row_that_does_not_fit_is_an_error_of_kind_column() -> Result[(), sql.Error] {
+    let db = open_memory()?
+    discard db.exec("create table accounts (account_id integer, name text, email text, balance real, open integer, visits integer)", [])?
+    discard db.exec("insert into accounts values (1, 'ann', null, 0, 0, null)", [])?
+    for (query, want) in [
+        ("select account_id, name from accounts", "the row has no column email, which field email reads"),
+        ("select account_id, null as name, email, balance, open, visits from accounts", "column 1 (name) is NULL, not text"),
+    ] {
+        let mut rows = db.query(query, [])?
+        match rows.scan[Account]() {
+            Ok(_)  => panic(f"{query}: no error")
+            Err(e) => {
+                assert(e.kind.format() == "column", f"{query}: {e.message()}")
+                assert(strings.contains(e.message(), want), e.message())
+            }
+        }
+    }
+    return Ok(())
+}

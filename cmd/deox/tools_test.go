@@ -431,6 +431,359 @@ fn main() {
 	}
 }
 
+// TestTags builds and runs a function that reads its fields' tags
+// (docs/reflection.md, step 3): a tag that is there and one that is not,
+// under both backends, and deox expand, which writes each as what it
+// is for the field.
+func TestTags(t *testing.T) {
+	cache, dir := t.TempDir(), t.TempDir()
+	src := `import "strings"
+
+struct User {
+    @tag("json", "id") @tag("sql", "user_id")
+    id: int
+    @tag("json", "-")
+    password_hash: string
+    name: string
+}
+
+fn keys[T: fields[formattable]](v: T, key: string) -> string {
+    let mut parts = List[string]()
+    for f in fields[T] {
+        let k = f.tag("json") or f.name
+        if k == "-" { continue }
+        let col = match f.tag("sql") {
+            Some(c) => c
+            None    => "-"
+        }
+        parts.push(f"{k}/{col}={f.get(v)}")
+    }
+    return strings.join(parts, key)
+}
+
+fn main() {
+    print(keys(User{ id: 7, password_hash: "x", name: "bob" }, ","))
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "main.dx"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	const want = "id/user_id=7,name/-=bob\n"
+	runs := [][]string{{"run", "main.dx"}, {"run", "-O", "main.dx"}}
+	if _, err := exec.LookPath("clang"); err == nil {
+		runs = append(runs, []string{"run", "-backend=llvm", "main.dx"})
+	}
+	for _, args := range runs {
+		if out, errs, code := cli(t, cache, dir, "", args...); code != 0 || out != want {
+			t.Errorf("deox %s: exit %d\n%s\nwant:\n%s%s", strings.Join(args, " "), code, out, want, errs)
+		}
+	}
+	out, errs, code := cli(t, cache, dir, "", "expand", "main.dx", "keys[User]")
+	for _, line := range []string{`let k = Some("id") or "id"`, `let k = "name"`, `match Some("user_id") {`} {
+		if code != 0 || !strings.Contains(out, line) {
+			t.Errorf("deox expand keys[User]: exit %d, no %q\n%s%s", code, line, out, errs)
+		}
+	}
+}
+
+// TestBuildValues builds and runs a decoder that makes a struct field
+// by field (docs/reflection.md, step 4): T{ for f in fields[T] { ... } },
+// a nested struct through fn Self.decode, and failures part way, which
+// drop the fields already made. Under both backends, under
+// AddressSanitizer's leak checker, and through deox expand, which
+// writes the literal out with a block a field.
+func TestBuildValues(t *testing.T) {
+	cache, dir := t.TempDir(), t.TempDir()
+	src := `import "encoding/json"
+
+interface Decode {
+    fn Self.decode(raw: json.Value) -> Result[Self, string]
+}
+
+fn decode[T: fields[int | string | Decode]](raw: json.Value) -> Result[T, string] {
+    return Ok(T{
+        for f in fields[T] {
+            let key = f.tag("json") or f.name
+            let v = raw.get(key) or return Err(f"missing {key}")
+            f: match type f.type {
+                int    => int(v.as_number() or return Err(f"{key}: not a number"))
+                string => v.as_string() or return Err(f"{key}: not a string")
+                Decode => f.type.decode(v)?
+            }
+        }
+    })
+}
+
+struct Point {
+    x: int
+    y: int
+}
+
+fn Point.decode(raw: json.Value) -> Result[Point, string] { return decode(raw) }
+
+struct Place {
+    @tag("json", "title")
+    name: string
+    at: Point
+    visits: int
+}
+
+fn show(text: string) {
+    let raw = json.parse(text) or panic("bad json")
+    match decode[Place](raw) {
+        Ok(p)  => print(f"{p.name} ({p.at.x}, {p.at.y}) {p.visits}")
+        Err(e) => print(f"error: {e}")
+    }
+}
+
+fn main() {
+    show("{\"title\": \"home\", \"at\": {\"x\": 1, \"y\": -2}, \"visits\": 3}")
+    show("{\"title\": \"home\", \"at\": {\"x\": 1}, \"visits\": 3}")
+    show("{\"title\": \"home\", \"at\": {\"x\": 1, \"y\": 2}, \"visits\": \"x\"}")
+    show("{\"title\": \"a name long enough to be on the heap\", \"at\": {\"x\": 1, \"y\": 2}, \"visits\": true}")
+    show("{\"at\": {\"x\": 1, \"y\": 2}, \"visits\": 3}")
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "main.dx"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	const want = "home (1, -2) 3\nerror: missing y\nerror: visits: not a number\nerror: visits: not a number\nerror: missing title\n"
+	runs := [][]string{{"run", "main.dx"}, {"run", "-O", "main.dx"}}
+	if _, err := exec.LookPath("clang"); err == nil {
+		runs = append(runs, []string{"run", "-backend=llvm", "main.dx"})
+	}
+	for _, args := range runs {
+		if out, errs, code := cli(t, cache, dir, "", args...); code != 0 || out != want {
+			t.Errorf("deox %s: exit %d\n%s\nwant:\n%s%s", strings.Join(args, " "), code, out, want, errs)
+		}
+	}
+	out, errs, code := cli(t, cache, dir, "", "expand", "main.dx", "decode[Place]")
+	for _, line := range []string{"return Ok(Place{", "// field at", "at: {", "Point.decode(v)?", "int(v.as_number() or return Err("} {
+		if code != 0 || !strings.Contains(out, line) || strings.Contains(out, "fields[") {
+			t.Errorf("deox expand decode[Place]: exit %d, no %q\n%s%s", code, line, out, errs)
+		}
+	}
+	if testing.Short() {
+		t.Skip("builds the runtime under a sanitizer")
+	}
+	bin := filepath.Join(dir, "prog")
+	std, err := filepath.Abs("../../std")
+	if err != nil {
+		t.Fatal(err)
+	}
+	build := exec.Command(driver(t), "build", "-o", bin, "main.dx")
+	build.Dir = dir
+	build.Env = append(os.Environ(), "DEOX_CACHE="+t.TempDir(), "DEOX_STD="+std, "DEOX_CFLAGS=-fsanitize=address")
+	if bout, err := build.CombinedOutput(); err != nil {
+		if strings.Contains(string(bout), "asan") || strings.Contains(string(bout), "sanitize") {
+			t.Skipf("this C compiler has no AddressSanitizer to link:\n%s", bout)
+		}
+		t.Fatalf("build under AddressSanitizer: %v\n%s", err, bout)
+	}
+	run := exec.Command(bin)
+	run.Env = append(os.Environ(), "ASAN_OPTIONS=detect_leaks=1")
+	if rout, err := run.CombinedOutput(); err != nil || string(rout) != want {
+		t.Errorf("under AddressSanitizer: %v\n%s", err, rout)
+	}
+}
+
+// TestVariantsLoops builds and runs functions that walk an enum's
+// variants (docs/reflection.md, step 6): one that describes a value,
+// payloads by name and by position, and one that makes a variant from
+// its name, under both backends; a payload read from another variant,
+// which panics; and deox expand of both.
+func TestVariantsLoops(t *testing.T) {
+	cache, dir := t.TempDir(), t.TempDir()
+	src := `import "strings"
+
+enum Shape {
+    Circle(r: int)
+    Rect(w: int, h: int)
+    Label(string)
+    Empty
+}
+
+fn describe[T: variants[formattable]](x: T) -> string {
+    for v in variants[T] {
+        if v.is(x) {
+            let mut parts = List[string]()
+            for p in fields[v] { parts.push(f"{p.name}={p.get(x)}") }
+            return f"{v.name}#{v.index}({strings.join(parts, ", ")})"
+        }
+    }
+    return "?"
+}
+
+fn make[T: variants[int | string]](name: string, n: int) -> Option[T] {
+    for v in variants[T] {
+        if v.name == name {
+            return Some(v{
+                for p in fields[v] {
+                    p: match type p.type {
+                        int    => n + int(p.index)
+                        string => f"{name}-{n}"
+                    }
+                }
+            })
+        }
+    }
+    return None
+}
+
+fn main() {
+    print(describe(Shape.Circle(r: 2)))
+    print(describe(Shape.Rect(w: 3, h: 4)))
+    print(describe(Shape.Label("hi")))
+    print(describe(Shape.Empty))
+    for name in ["Circle", "Rect", "Label", "Empty", "Nope"] {
+        match make[Shape](name, 10) {
+            Some(s) => print(describe(s))
+            None    => print("none")
+        }
+    }
+    print(describe(Some(3)))
+}
+`
+	wrong := `enum Shape {
+    Circle(r: int)
+    Rect(w: int, h: int)
+}
+fn sum[T: variants[int]](x: T) -> int {
+    let mut n = 0
+    for v in variants[T] {
+        for p in fields[v] { n += p.get(x) }
+    }
+    return n
+}
+fn main() { print(f"{sum(Shape.Circle(r: 2))}") }
+`
+	for name, text := range map[string]string{"main.dx": src, "wrong.dx": wrong} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const want = "Circle#0(r=2)\nRect#1(w=3, h=4)\nLabel#2(_0=hi)\nEmpty#3()\nCircle#0(r=10)\nRect#1(w=10, h=11)\nLabel#2(_0=Label-10)\nEmpty#3()\nnone\nSome#0(_0=3)\n"
+	runs := [][]string{{"run", "main.dx"}, {"run", "-O", "main.dx"}}
+	if _, err := exec.LookPath("clang"); err == nil {
+		runs = append(runs, []string{"run", "-backend=llvm", "main.dx"})
+	}
+	for _, args := range runs {
+		if out, errs, code := cli(t, cache, dir, "", args...); code != 0 || out != want {
+			t.Errorf("deox %s: exit %d\n%s\nwant:\n%s%s", strings.Join(args, " "), code, out, want, errs)
+		}
+	}
+	if _, errs, code := cli(t, cache, dir, "", "run", "wrong.dx"); code == 0 || !strings.Contains(errs, "panic: field w of variant Rect read from another variant of Shape") {
+		t.Errorf("deox run wrong.dx: exit %d\n%s", code, errs)
+	}
+	for call, line := range map[string]string{
+		"describe[Shape]": "if (match x { Rect(_, _) => true, _ => false }) {",
+		"make[Shape]":     "return Some(Shape.Empty)",
+	} {
+		out, errs, code := cli(t, cache, dir, "", "expand", "main.dx", call)
+		if code != 0 || !strings.Contains(out, line) || strings.Contains(out, "variants[") {
+			t.Errorf("deox expand %s: exit %d, no %q\n%s%s", call, code, line, out, errs)
+		}
+	}
+}
+
+// TestTypedJSON builds and runs a program that encodes a struct with
+// json.encode and decodes it back with json.decode (docs/reflection.md,
+// step 7), from a package of its own, whose pub fields json walks: tags,
+// a nested struct, Lists and Options of structs and of strings, a raw
+// Value, and mismatches that name where they are. Under both backends,
+// and under AddressSanitizer's leak checker, since every mismatch is a
+// failure part way through a struct.
+func TestTypedJSON(t *testing.T) {
+	cache, dir := t.TempDir(), t.TempDir()
+	src := `import "encoding/json"
+
+struct Point {
+    pub x: int
+    pub y: int
+}
+
+fn (p: Point) encode_json(out: mut strbuf) { json.encode_to(p, &out) }
+fn Point.decode_json(v: json.Value) -> Result[Point, json.Error] { return json.from_value(v) }
+
+struct Place {
+    @tag("json", "title")
+    pub name: string
+    pub at: Point
+    pub path: List[Point]
+    pub home: Option[Point]
+    pub visits: int
+    pub rating: f64
+    pub open: bool
+    pub note: Option[string]
+    pub tags: List[string]
+    @tag("json", "-")
+    pub secret: Option[string]
+    pub extra: json.Value
+}
+
+fn show(text: string) {
+    match json.decode[Place](text) {
+        Ok(p)  => print(json.encode(p))
+        Err(e) => print(e.message())
+    }
+}
+
+fn main() {
+    let mut path = List[Point]()
+    path.push(Point{ x: 1, y: 2 })
+    path.push(Point{ x: 3, y: 4 })
+    let mut tags = List[string]()
+    tags.push("a\"b")
+    let p = Place{ name: "home", at: Point{ x: 1, y: -2 }, path: path, home: None, visits: 3, rating: 4.5, open: true,
+        note: Some("hi"), tags: tags, secret: Some("pw"), extra: json.Value.Null }
+    let text = json.encode(p)
+    print(text)
+    show(text)
+    show("{\"title\": \"x\", \"at\": {\"x\": 1, \"y\": 2}, \"path\": [{\"x\": 1, \"y\": 2}, {\"x\": 1}], \"visits\": 1, \"rating\": 1, \"open\": false, \"tags\": [], \"extra\": [1]}")
+    show("{\"title\": \"x\", \"at\": {\"x\": 1.5, \"y\": 2}, \"path\": [], \"visits\": 1, \"rating\": 1, \"open\": false, \"tags\": [], \"extra\": 1}")
+    show("{\"title\": \"x\", \"at\": {\"x\": 1, \"y\": 2}, \"path\": [], \"visits\": 1, \"rating\": 1, \"open\": false, \"tags\": [3], \"extra\": 1}")
+    show("{\"title\": \"x\", \"at\": {\"x\": 1, \"y\": 2}, \"path\": [], \"home\": {\"x\": 5, \"y\": 6}, \"visits\": 1, \"rating\": 1, \"open\": false, \"tags\": [], \"extra\": {\"k\": true}}")
+    show("[1]")
+    show("{\"title\": 3}")
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "main.dx"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	const want = "{\"title\":\"home\",\"at\":{\"x\":1,\"y\":-2},\"path\":[{\"x\":1,\"y\":2},{\"x\":3,\"y\":4}],\"home\":null,\"visits\":3,\"rating\":4.5,\"open\":true,\"note\":\"hi\",\"tags\":[\"a\\\"b\"],\"extra\":null}\n{\"title\":\"home\",\"at\":{\"x\":1,\"y\":-2},\"path\":[{\"x\":1,\"y\":2},{\"x\":3,\"y\":4}],\"home\":null,\"visits\":3,\"rating\":4.5,\"open\":true,\"note\":\"hi\",\"tags\":[\"a\\\"b\"],\"extra\":null}\njson: path[1].y is missing\njson: at.x is 1.5, which is not an integer an i64 holds\njson: tags[0] is a number where a string was wanted\n{\"title\":\"x\",\"at\":{\"x\":1,\"y\":2},\"path\":[],\"home\":{\"x\":5,\"y\":6},\"visits\":1,\"rating\":1,\"open\":false,\"note\":null,\"tags\":[],\"extra\":{\"k\":true}}\njson: the value is an array where an object was wanted\njson: title is a number where a string was wanted\n"
+	runs := [][]string{{"run", "main.dx"}, {"run", "-O", "main.dx"}}
+	if _, err := exec.LookPath("clang"); err == nil {
+		runs = append(runs, []string{"run", "-backend=llvm", "main.dx"})
+	}
+	for _, args := range runs {
+		if out, errs, code := cli(t, cache, dir, "", args...); code != 0 || out != want {
+			t.Errorf("deox %s: exit %d\n%s\nwant:\n%s%s", strings.Join(args, " "), code, out, want, errs)
+		}
+	}
+	if testing.Short() {
+		t.Skip("builds the runtime under a sanitizer")
+	}
+	bin := filepath.Join(dir, "prog")
+	std, err := filepath.Abs("../../std")
+	if err != nil {
+		t.Fatal(err)
+	}
+	build := exec.Command(driver(t), "build", "-o", bin, "main.dx")
+	build.Dir = dir
+	build.Env = append(os.Environ(), "DEOX_CACHE="+t.TempDir(), "DEOX_STD="+std, "DEOX_CFLAGS=-fsanitize=address")
+	if bout, err := build.CombinedOutput(); err != nil {
+		if strings.Contains(string(bout), "asan") || strings.Contains(string(bout), "sanitize") {
+			t.Skipf("this C compiler has no AddressSanitizer to link:\n%s", bout)
+		}
+		t.Fatalf("build under AddressSanitizer: %v\n%s", err, bout)
+	}
+	run := exec.Command(bin)
+	run.Env = append(os.Environ(), "ASAN_OPTIONS=detect_leaks=1")
+	if rout, err := run.CombinedOutput(); err != nil || string(rout) != want {
+		t.Errorf("under AddressSanitizer: %v\n%s", err, rout)
+	}
+}
+
 // TestHeaderImport builds and runs a program that imports C headers as
 // packages (SPEC §9), the system's: stdlib.h and math.h under aliases,
 // math.h with the macros glibc defines more than once, and zlib.h with

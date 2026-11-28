@@ -1,0 +1,18 @@
+// A variant without a payload, named on a generic enum with its
+// arguments written, is of that type: Option[string].None is an
+// Option[string], and its fallback a string, with nothing to infer.
+enum Maybe[T] {
+    Yes(T)
+    No
+}
+
+fn main() {
+    let k = Option[string].None
+    let s: string = k or "x"
+    let m = Maybe[string].No
+    let t: string = match m {
+        Yes(c) => c
+        No     => "-"
+    }
+    print(s + t)
+}

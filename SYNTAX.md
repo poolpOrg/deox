@@ -451,6 +451,23 @@ adopt(cat)                             // cat moves into the interface value
 let n: Named = Cat{ name: "tom" }      // so does a value stored as one: a let, a field, an element, Some(c), a return
 ```
 
+An interface may ask a type for a function declared on it, `fn
+Self.name(...)`, with `Self` the type in its signature. A type
+satisfies it with `fn T.name(...)`, and generic code calls it on the
+type parameter. Nothing is dispatched: each instance calls its type's
+own. Such an interface bounds type parameters and is not the type of a
+value, which could not carry it:
+
+```
+interface Parse {
+    fn Self.parse(s: string) -> Option[Self]
+}
+
+fn Port.parse(s: string) -> Option[Port] { ... }
+
+fn read[T: Parse](s: string) -> Option[T] { return T.parse(s) }
+```
+
 Marker bounds use the inferred property names: `T: copyable`,
 `T: shareable`, `T: trivial`, `T: equatable`, `T: hashable`, `T: ordered`,
 `T: numeric`, and `T: formattable`, what an f-string can interpolate: the
@@ -496,6 +513,85 @@ fn encode[T: fields[int | f64 | bool | string | Encode]](v: T, out: mut strbuf) 
             Encode           => f.get(v).encode(&out)
         }
     }
+}
+```
+
+A field may carry tags, `@tag(KEY, VALUE)`, data that only the library
+reading `KEY` understands. `f.tag("json")` is the round's field's tag,
+an `Option[string]` the build fixes; the key is a string literal:
+
+```
+struct User {
+    @tag("json", "id") @tag("sql", "user_id")
+    id: int
+    @tag("json", "-")
+    password_hash: string
+}
+
+let key = f.tag("json") or f.name      // in a fields loop
+```
+
+A literal of `T` may be filled by a loop over its fields. The body
+gives the round's field its value with `f: value`, once, as a statement
+of the body itself, and neither breaks nor continues the loop. `f.type`
+is the field's type, on which a function its bound asks for is called:
+
+```
+fn decode[T: fields[int | string | Decode]](raw: json.Value) -> Result[T, Error] {
+    return Ok(T{
+        for f in fields[T] {
+            let v = raw.get(f.tag("json") or f.name) or return Err(missing(f.name))
+            f: match type f.type {
+                int    => int(v.as_number() or return Err(wrong(f.name)))
+                string => v.as_string() or return Err(wrong(f.name))
+                Decode => f.type.decode(v)?
+            }
+        }
+    })
+}
+```
+
+An alternative of a bound, and the type of an arm, may name the element
+of a generic type, `List[E: Encode]`: any `List` whose element meets
+the bounds, named `E` in the arm:
+
+```
+fn count[T: fields[int | List[E: Show]]](v: T) -> int {
+    let mut n = 0
+    for f in fields[T] {
+        n += match type f.type {
+            int           => 1
+            List[E: Show] => int(f.get(v).len())
+        }
+    }
+    return n
+}
+```
+
+In such a literal, an arm of `match type f.type` gives a value of the
+type it narrows the field to. Every field of the struct must be one the
+literal's package can name. A failure part way drops the fields already
+made.
+
+`variants[B]` is the bound for an enum: each field of each variant's
+payload satisfies `B`. `for v in variants[T]` walks the variants, in
+declaration order. `v.name` is the variant's name, `v.index` its
+position, `v.is(x)` whether `x` is that variant. `for p in fields[v]`
+walks its payload, the fields named as declared or `_0`, `_1` by
+position. `p.get(x)` borrows that field of `x`, and panics when `x` is
+another variant. `v{ for p in fields[v] { p: value } }` makes the
+variant, as a literal a loop fills makes a struct:
+
+```
+fn describe[T: variants[formattable]](x: T) -> string {
+    for v in variants[T] {
+        if v.is(x) {
+            let mut parts = List[string]()
+            for p in fields[v] { parts.push(f"{p.name}={p.get(x)}") }
+            return f"{v.name}({strings.join(parts, ", ")})"
+        }
+    }
+    return ""
 }
 ```
 
@@ -993,6 +1089,7 @@ A file-level attribute is the first non-comment line of the file.
 @align(4096) mut pml4: [512]u64 = [512]u64{}  // at a multiple of 4096 bytes
 @section(".text.boot") fn early() { }        // in that section of the object
 @export("kernel_main") fn kmain() { }        // a C symbol of that name, which C calls
+struct User { @tag("json", "id") id: int }    // data on a field, for reflective code (§7)
 
 @build(os == "openbsd" || arch == "arm64")   // file-level build condition, above the first declaration
 ```
@@ -1015,6 +1112,11 @@ is relative to the directory of the file that declares it, written
 with slashes, and stays below it: no `..`, no absolute path. The file
 is part of what the build depends on, so a change to it alone rebuilds.
 A `mut`, another type, or a value written as well is an error.
+
+`@tag(KEY, VALUE)` goes before a struct's field, on its line or on one
+of its own, and nowhere else: two string literals, the key not empty, a
+key once per field. The compiler does not read tags; a fields loop does,
+with `f.tag(KEY)` (§7). A tag no code reads is not an error.
 
 `@packed` and `@align(n)` lay out a `@c` struct (docs/freestanding.md):
 `@packed` puts every field at the next byte and the struct at any

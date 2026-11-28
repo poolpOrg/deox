@@ -18,7 +18,6 @@
   <nav aria-label="Main">
     <a href="../index.html#features">Features</a>
     <a href="../personas.html">Who for</a>
-    <a href="../playground.html">Playground</a>
     <a href="../docs/README.html">Docs</a>
     <a href="../std/index.html" aria-current="page">Std</a>
     <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
@@ -61,11 +60,46 @@ collide. The size of the text is still the caller&#39;s to bound before
 parsing.</p>
 <p>encode writes valid JSON for any Value: NaN and the infinities
 become null, and bytes of a String that are not UTF-8 become U+FFFD.</p>
+<p>Typed JSON: a struct written as an object and read back from one,
+field by field, by code the compiler unrolls for each struct
+(docs/reflection.md). Nothing is looked up when it runs: encode and
+decode for a struct compile to what would be written by hand.</p>
+<pre><code>struct User {
+    @tag(&#34;json&#34;, &#34;user_id&#34;)
+    id: int
+    name: string
+    email: Option[string]
+    @tag(&#34;json&#34;, &#34;-&#34;)
+    password_hash: string
+}
+
+let text = json.encode(user)          // {&#34;user_id&#34;:7,&#34;name&#34;:&#34;ann&#34;,&#34;email&#34;:null}
+let back = json.decode[User](text)?</code></pre>
+<p>A field is a member named by its json tag, @tag(&#34;json&#34;, &#34;name&#34;), or
+by the field&#39;s own name; a tag of &#34;-&#34; leaves it out. The members are
+written in the order the fields are declared, so reordering the
+fields of a struct that is encoded changes its output.</p>
+<p>A field&#39;s type is int, i64, f64, bool, string or Value, an Option or
+a List of one of them, or a type that encodes or decodes itself: a
+nested struct says so with a line each,</p>
+<pre><code>fn (p: Point) encode_json(out: mut strbuf) { json.encode_to(p, &amp;out) }
+fn Point.decode_json(v: json.Value) -&gt; Result[Point, json.Error] { return json.from_value(v) }</code></pre>
+<p>and an Option or a List of such a type is taken as well. Decoding
+takes an Option field from a member that is null or absent, as None;
+every other field&#39;s member must be there, of its type. A number for
+an int or an i64 must be an integer that fits. Members the struct has
+no field for are ignored. A field the tag leaves out is decoded as
+None or as an empty List, and a field of any other type cannot be
+left out of a struct that is decoded: decoding it is an error.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#max_depth"><code>pub let max_depth: size = 128</code></a></li>
 <li><a href="#parse"><code>pub fn parse(s: string) -&gt; Result[Value, Error]</code></a></li>
 <li><a href="#parse_depth"><code>pub fn parse_depth(s: string, limit: size) -&gt; Result[Value, Error]</code></a></li>
+<li><a href="#encode"><code>pub fn encode[T: fields[int | i64 | f64 | bool | string | Value | Encode | Option[E: Encode] | List[E: Encode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](v: T) -&gt; string</code></a></li>
+<li><a href="#encode_to"><code>pub fn encode_to[T: fields[int | i64 | f64 | bool | string | Value | Encode | Option[E: Encode] | List[E: Encode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](v: T, out: mut strbuf)</code></a></li>
+<li><a href="#decode"><code>pub fn decode[T: fields[int | i64 | f64 | bool | string | Value | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](text: string) -&gt; Result[T, Error]</code></a></li>
+<li><a href="#from_value"><code>pub fn from_value[T: fields[int | i64 | f64 | bool | string | Value | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](v: Value) -&gt; Result[T, Error]</code></a></li>
 <li><a href="#Value"><code>pub enum Value { ... }</code></a>
 <ul>
 <li><a href="#Value.get"><code>pub fn (v: Value) get(key: string) -&gt; borrow Option[Value]</code></a></li>
@@ -83,6 +117,8 @@ become null, and bytes of a String that are not UTF-8 become U+FFFD.</p>
 <li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
 </ul>
 </li>
+<li><a href="#Encode"><code>pub interface Encode { ... }</code></a></li>
+<li><a href="#Decode"><code>pub interface Decode { ... }</code></a></li>
 </ul>
 <h2>Constants</h2>
 <h3 id="max_depth"><a href="#max_depth">let max_depth</a></h3>
@@ -105,6 +141,22 @@ a limit, but the Value has: every level is a frame on the stack of
 whoever drops, copies or encodes it, and a task&#39;s stack holds a few
 hundred of encode&#39;s, so raise the limit only for a Value handled on
 a stack known to be large enough.</p>
+<h3 id="encode"><a href="#encode">fn encode</a></h3>
+<pre>pub fn encode[T: fields[int | i64 | f64 | bool | string | <a href="#Value">Value</a> | <a href="#Encode">Encode</a> | <a href="prelude.html#Option">Option</a>[E: <a href="#Encode">Encode</a>] | <a href="prelude.html#List">List</a>[E: <a href="#Encode">Encode</a>] | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#List">List</a>[int] | <a href="prelude.html#List">List</a>[i64] | <a href="prelude.html#List">List</a>[f64] | <a href="prelude.html#List">List</a>[bool] | <a href="prelude.html#List">List</a>[string]]](v: T) -&gt; string</pre>
+<p>The JSON object for v: its fields as members, in declaration order,
+each named by its json tag or its own name, a tag of &#34;-&#34; leaving it
+out.</p>
+<h3 id="encode_to"><a href="#encode_to">fn encode_to</a></h3>
+<pre>pub fn encode_to[T: fields[int | i64 | f64 | bool | string | <a href="#Value">Value</a> | <a href="#Encode">Encode</a> | <a href="prelude.html#Option">Option</a>[E: <a href="#Encode">Encode</a>] | <a href="prelude.html#List">List</a>[E: <a href="#Encode">Encode</a>] | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#List">List</a>[int] | <a href="prelude.html#List">List</a>[i64] | <a href="prelude.html#List">List</a>[f64] | <a href="prelude.html#List">List</a>[bool] | <a href="prelude.html#List">List</a>[string]]](v: T, out: mut <a href="prelude.html#strbuf">strbuf</a>)</pre>
+<p>encode, written into out.</p>
+<h3 id="decode"><a href="#decode">fn decode</a></h3>
+<pre>pub fn decode[T: fields[int | i64 | f64 | bool | string | <a href="#Value">Value</a> | <a href="#Decode">Decode</a> | <a href="prelude.html#Option">Option</a>[E: <a href="#Decode">Decode</a>] | <a href="prelude.html#List">List</a>[E: <a href="#Decode">Decode</a>] | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#List">List</a>[int] | <a href="prelude.html#List">List</a>[i64] | <a href="prelude.html#List">List</a>[f64] | <a href="prelude.html#List">List</a>[bool] | <a href="prelude.html#List">List</a>[string]]](text: string) -&gt; <a href="prelude.html#Result">Result</a>[T, <a href="#Error">Error</a>]</pre>
+<p>The T that the JSON object text describes: parse, then from_value.</p>
+<h3 id="from_value"><a href="#from_value">fn from_value</a></h3>
+<pre>pub fn from_value[T: fields[int | i64 | f64 | bool | string | <a href="#Value">Value</a> | <a href="#Decode">Decode</a> | <a href="prelude.html#Option">Option</a>[E: <a href="#Decode">Decode</a>] | <a href="prelude.html#List">List</a>[E: <a href="#Decode">Decode</a>] | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#List">List</a>[int] | <a href="prelude.html#List">List</a>[i64] | <a href="prelude.html#List">List</a>[f64] | <a href="prelude.html#List">List</a>[bool] | <a href="prelude.html#List">List</a>[string]]](v: <a href="#Value">Value</a>) -&gt; <a href="prelude.html#Result">Result</a>[T, <a href="#Error">Error</a>]</pre>
+<p>The T that an object describes, each field from the member its json
+tag or its own name names. A member that is missing or of another
+type is a Mismatch that names it, as a path from v: &#34;at.y&#34;.</p>
 <h2>Types</h2>
 <h3 id="Value"><a href="#Value">enum Value</a></h3>
 <pre>pub enum Value {
@@ -179,6 +231,10 @@ which a Value from parse keeps within max_depth.</p>
     /// The array or object opening at byte at would be nested deeper than
     /// limit, counting the outermost as 1.
     TooDeep(at: size, limit: size)
+    /// The text is JSON, and not of the type decode was asked for: what
+    /// is wrong with the member at path, &#34;at.y&#34;, &#34;tags[2]&#34;, or &#34;&#34; for
+    /// the value itself.
+    Mismatch(path: string, msg: string)
 }</pre>
 <p>Why a text is not JSON, or not JSON this parser will take.</p>
 <h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
@@ -186,6 +242,20 @@ which a Value from parse keeps within max_depth.</p>
 <pre>pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
 <p>The error as one line: &#34;json: MSG at byte AT&#34;.</p>
 </div>
+<h3 id="Encode"><a href="#Encode">interface Encode</a></h3>
+<pre>pub interface Encode {
+    /// Writes the value as JSON into out.
+    fn encode_json(out: mut <a href="prelude.html#strbuf">strbuf</a>)
+}</pre>
+<p>A type that writes itself as JSON, which encode then takes as a
+field: fn (p: Point) encode_json(out: mut strbuf) { json.encode_to(p, &amp;out) }.</p>
+<h3 id="Decode"><a href="#Decode">interface Decode</a></h3>
+<pre>pub interface Decode {
+    /// The value v describes, or a Mismatch whose path is from v.
+    fn Self.decode_json(v: <a href="#Value">Value</a>) -&gt; <a href="prelude.html#Result">Result</a>[Self, <a href="#Error">Error</a>]
+}</pre>
+<p>A type that reads itself from a Value, which decode then takes as a
+field: fn Point.decode_json(v: json.Value) -&gt; Result[Point, json.Error] { return json.from_value(v) }.</p>
 </main>
 
 </div>

@@ -61,13 +61,18 @@ pub enum Error {
     /// The array or object opening at byte at would be nested deeper than
     /// limit, counting the outermost as 1.
     TooDeep(at: size, limit: size)
+    /// The text is JSON, and not of the type decode was asked for: what
+    /// is wrong with the member at path, "at.y", "tags[2]", or "" for
+    /// the value itself.
+    Mismatch(path: string, msg: string)
 }
 
 /// The error as one line: "json: MSG at byte AT".
 pub fn (e: Error) message() -> string {
     return match e {
-        Syntax(at, msg)    => f"json: {msg} at byte {at}"
-        TooDeep(at, limit) => f"json: nested deeper than {limit} at byte {at}"
+        Syntax(at, msg)     => f"json: {msg} at byte {at}"
+        TooDeep(at, limit)  => f"json: nested deeper than {limit} at byte {at}"
+        Mismatch(path, msg) => if path == "" { f"json: the value {msg}" } else { f"json: {path} {msg}" }
     }
 }
 
