@@ -53,6 +53,22 @@ return or a panic included.</p>
 context: when it is cancelled or its deadline passes, the driver
 stops the statement and the call returns an error of kind
 Cancelled.</p>
+<p>Structs as parameters: each parameter a statement names, <code>:name</code>,
+bound from the field of a T whose sql tag or own name it is, by code
+the compiler unrolls for each struct (docs/queries.md), as scan reads
+a row into one.</p>
+<pre><code>struct NewUser {
+    pub name: string
+    pub email: Option[string]
+}
+
+let r = db.exec_struct(&#34;insert into users (name, email) values (:name, :email)&#34;, NewUser{ name: &#34;ada&#34;, email: None })?</code></pre>
+<p>Every parameter of the statement must be given by a field, or it is
+an error of kind Arguments. A field the statement does not name is
+not bound, so one struct serves an insert that leaves out the id and
+an update that names it. A field is of the types scan reads, None
+binding NULL. There is no positional form: the order of the fields
+is not the order of the parameters.</p>
 <p>Rows as structs: a row read into a T, each field from the column its
 sql tag or its own name names, by code the compiler unrolls for each
 struct (docs/reflection.md).</p>
@@ -121,6 +137,8 @@ a struct with any other is refused where scan is called.</p>
 <li><a href="#Conn.close"><code>pub fn (c: own Conn) close()</code></a></li>
 <li><a href="#Conn.begin"><code>pub fn (c: Conn) begin() -&gt; Result[Tx, Error]</code></a></li>
 <li><a href="#Conn.transaction"><code>pub fn (c: Conn) transaction[T](f: fn(Tx) -&gt; Result[T, Error]) -&gt; Result[T, Error]</code></a></li>
+<li><a href="#Conn.exec_struct"><code>pub fn (c: Conn) exec_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]](query: string, v: T) -&gt; Result[ExecResult, Error]</code></a></li>
+<li><a href="#Conn.query_struct"><code>pub fn (c: Conn) query_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]](query: string, v: T) -&gt; Result[Rows, Error]</code></a></li>
 </ul>
 </li>
 <li><a href="#Stmt"><code>pub struct Stmt { ... }</code></a>
@@ -129,6 +147,8 @@ a struct with any other is refused where scan is called.</p>
 <li><a href="#Stmt.exec_named"><code>pub fn (s: Stmt) exec_named(args: []Named) -&gt; Result[ExecResult, Error]</code></a></li>
 <li><a href="#Stmt.query"><code>pub fn (s: Stmt) query(args: []Value) -&gt; Result[Rows, Error]</code></a></li>
 <li><a href="#Stmt.param_count"><code>pub fn (s: Stmt) param_count() -&gt; size</code></a></li>
+<li><a href="#Stmt.exec_struct"><code>pub fn (s: Stmt) exec_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]](v: T) -&gt; Result[ExecResult, Error]</code></a></li>
+<li><a href="#Stmt.query_struct"><code>pub fn (s: Stmt) query_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]](v: T) -&gt; Result[Rows, Error]</code></a></li>
 </ul>
 </li>
 <li><a href="#Rows"><code>pub struct Rows { ... }</code></a>
@@ -178,6 +198,8 @@ a struct with any other is refused where scan is called.</p>
 <li><a href="#Tx.query"><code>pub fn (t: Tx) query(query: string, args: []Value) -&gt; Result[Rows, Error]</code></a></li>
 <li><a href="#Tx.query_named"><code>pub fn (t: Tx) query_named(query: string, args: []Named) -&gt; Result[Rows, Error]</code></a></li>
 <li><a href="#Tx.query_row"><code>pub fn (t: Tx) query_row(query: string, args: []Value) -&gt; Result[Row, Error]</code></a></li>
+<li><a href="#Tx.exec_struct"><code>pub fn (t: Tx) exec_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]](query: string, v: T) -&gt; Result[ExecResult, Error]</code></a></li>
+<li><a href="#Tx.query_struct"><code>pub fn (t: Tx) query_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]](query: string, v: T) -&gt; Result[Rows, Error]</code></a></li>
 </ul>
 </li>
 </ul>
@@ -447,6 +469,17 @@ match rows.next() {
     _ =&gt; panic(&#34;the row was rolled back&#34;)
 }</code></pre>
 </div>
+<h4 id="Conn.exec_struct"><a href="#Conn.exec_struct">fn (Conn) exec_struct</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Conn">Conn</a>) exec_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string]]](query: string, v: T) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#ExecResult">ExecResult</a>, <a href="#Error">Error</a>]</pre>
+<p>exec with the parameters given by the fields of v: <code>:name</code> in the
+text takes the field whose sql tag or own name is name.</p>
+</div>
+<h4 id="Conn.query_struct"><a href="#Conn.query_struct">fn (Conn) query_struct</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Conn">Conn</a>) query_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string]]](query: string, v: T) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Rows">Rows</a>, <a href="#Error">Error</a>]</pre>
+<p>query with the parameters given by the fields of v.</p>
+</div>
 <h3 id="Stmt"><a href="#Stmt">struct Stmt</a></h3>
 <pre>pub struct Stmt {
     // private fields omitted
@@ -473,6 +506,18 @@ statement is busy until it is read to the end or dropped.</p>
 <div class="method">
 <pre>pub fn (s: <a href="#Stmt">Stmt</a>) param_count() -&gt; size</pre>
 <p>How many parameters the statement takes.</p>
+</div>
+<h4 id="Stmt.exec_struct"><a href="#Stmt.exec_struct">fn (Stmt) exec_struct</a></h4>
+<div class="method">
+<pre>pub fn (s: <a href="#Stmt">Stmt</a>) exec_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string]]](v: T) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#ExecResult">ExecResult</a>, <a href="#Error">Error</a>]</pre>
+<p>Runs the statement for its effect, its parameters given by the
+fields of v.</p>
+</div>
+<h4 id="Stmt.query_struct"><a href="#Stmt.query_struct">fn (Stmt) query_struct</a></h4>
+<div class="method">
+<pre>pub fn (s: <a href="#Stmt">Stmt</a>) query_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string]]](v: T) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Rows">Rows</a>, <a href="#Error">Error</a>]</pre>
+<p>Runs the statement and returns its rows, its parameters given by
+the fields of v.</p>
 </div>
 <h3 id="Rows"><a href="#Rows">struct Rows</a></h3>
 <pre>pub struct Rows {
@@ -683,6 +728,16 @@ around it goes on either way. What f works out is the result.</p>
 <div class="method">
 <pre>pub fn (t: <a href="#Tx">Tx</a>) query_row(query: string, args: []<a href="#Value">Value</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Row">Row</a>, <a href="#Error">Error</a>]</pre>
 <p>query_row, inside the transaction.</p>
+</div>
+<h4 id="Tx.exec_struct"><a href="#Tx.exec_struct">fn (Tx) exec_struct</a></h4>
+<div class="method">
+<pre>pub fn (t: <a href="#Tx">Tx</a>) exec_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string]]](query: string, v: T) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#ExecResult">ExecResult</a>, <a href="#Error">Error</a>]</pre>
+<p>exec_struct, inside the transaction.</p>
+</div>
+<h4 id="Tx.query_struct"><a href="#Tx.query_struct">fn (Tx) query_struct</a></h4>
+<div class="method">
+<pre>pub fn (t: <a href="#Tx">Tx</a>) query_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string]]](query: string, v: T) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Rows">Rows</a>, <a href="#Error">Error</a>]</pre>
+<p>query_struct, inside the transaction.</p>
 </div>
 </main>
 
