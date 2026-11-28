@@ -2070,15 +2070,28 @@ run time when its child failed or has not ended. And
 `task.Scope[E].new()` needs `task.Error` to lift into `E` (§7.2): `E`
 is `Error`, or an enum with a variant whose one payload is
 `task.Error`, so that a cancellation has somewhere to go.
-Cancellation is seen by asking: `task.check()` returns
-`Err(task.Error.Cancelled)` in a task of a cancelled scope and
-`task.cancelled()` says so as a bool, both false outside a scope; no
-parking operation observes it yet. A child's result and error need not
+A task of a cancelled scope does not wait: each operation that would
+park completes at once, in a way its type already has. A receive
+yields `None`, as from a closed channel; a send drops its value and
+returns; a `select` takes its `case <-task.done():` arm, else its first
+receive with `None`, else, with only sends, its first send, whose value
+is dropped; `time.sleep` returns early and `time.sleep_or` returns
+false; and a read, a write, an accept, a dial or a name lookup that has
+no stop channel of its own (`set_stop`, `dial_until`) returns
+`io.Error.Cancelled`. A `select` with a `default` or no case at all,
+`sync.WaitGroup.wait` and `Mutex.lock` are unchanged. What is ready is
+still taken: only the wait is cut short. `task.done()` is a channel
+closed when the task's scope is cancelled, one that never closes
+outside a scope. For a loop that computes without parking,
+`task.check()` returns `Err(task.Error.Cancelled)` in a task of a
+cancelled scope and `task.cancelled()` says so as a bool, both false
+outside a scope. A task started by plain `spawn`, the main task
+included, is never cancelled, and its parks are unchanged. A child's result and error need not
 be shareable: a child is taken off its scope's count only once it has
 returned, collected its cycles and dropped its closure, so when `wait`
 returns nothing of the child refers to what it handed over. Not built
-yet: cancellation at park points, deadlines and nesting, and borrowing
-from the enclosing frame (docs/scopes.md, steps 3 to 7).
+yet: deadlines and nesting, and borrowing from the enclosing frame
+(docs/scopes.md, steps 4 to 7).
 
 **`@noblock` is a checked promise that a function never parks.** A
 function declared `@noblock` (SYNTAX.md §16) may reach nothing that
@@ -2861,7 +2874,7 @@ Response's trailers are read after a chunked body, a `Body`'s by its
 HTTP/1.0); `sync` (Mutex, AtomicInt, WaitGroup, and Once: a function run once
 however many tasks ask; AtomicInt is built on `atomic`);
 `task` (task scopes, §6.1: Scope bound by `with`, start, wait, a
-Handle's take, and check and cancelled for the task that asks);
+Handle's take, and check, cancelled and done for the task that asks);
 `atomic` (load, store, swap, compare_swap and fetch_add on an integer
 through a raw pointer, and fence, each with a memory order written at
 the call, §2.7) and `volatile` (read and write of a number through a

@@ -268,7 +268,7 @@ var stdRoots = map[string]map[Cap]string{
 	},
 	"task": {
 		// Starting a task in a scope is free, as spawn is.
-		0: `cancelled cell launch`,
+		0: `cancelled cell done launch`,
 	},
 	"time": {
 		// clock and random, step 6 of docs/capabilities.md: none until then.
