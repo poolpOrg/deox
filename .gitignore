@@ -11,3 +11,4 @@
 /cross/
 /test-*.log
 /selftests.log
+__pycache__/
