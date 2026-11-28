@@ -14,7 +14,7 @@ import (
 // have at all: what they are is the system's (docs/freestanding.md).
 var hostedStd = []string{
 	"context", "crypto/ecdh", "crypto/ecdsa", "crypto/pkey", "crypto/rand", "crypto/rsa",
-	"crypto/tls", "crypto/x509", "database/sql", "database/sqlite", "flag",
+	"crypto/tls", "crypto/x509", "database/sql", "database/sqlite", "flag", "gpu",
 	"log", "net", "net/http", "net/http2", "net/https", "net/websocket", "net/wss", "os",
 	"os/process", "os/pty", "os/term", "runtime", "sync", "task",
 }
