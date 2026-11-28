@@ -1,0 +1,93 @@
+import "math/decimal"
+import "time"
+
+struct Row {
+    pub id: int
+    @tag("csv", "qty")
+    pub quantity: i64
+    pub rate: f64
+    pub active: bool
+    pub name: string
+    pub price: decimal.Decimal
+    pub day: time.Date
+    pub n: Option[int]
+    pub big: Option[i64]
+    pub x: Option[f64]
+    pub flag: Option[bool]
+    pub note: Option[string]
+    pub fee: Option[decimal.Decimal]
+    pub at: Option[time.Date]
+    @tag("csv", "-")
+    pub skipped: Option[string]
+}
+
+fn row_text() -> string {
+    return "note,id,qty,rate,active,name,price,day,n,big,x,flag,fee,at,extra\nhi,1,-9000000000,2.5,TRUE,\"Smith, J.\",19.990,2026-11-28,,,,,,,z\n,2,0,-0.125,false,Doe,0,2026-11-28T12:34:56+01:00,7,8,1e3,true,0.50,2026-01-02,\n"
+}
+
+@test fn decode_every_field_type() -> Result[(), Error] {
+    let rows = decode[Row](row_text())?
+    assert(rows.len() == 2, f"{rows.len()} rows")
+    let a = rows[0]
+    assert(a.id == 1 && a.quantity == -9000000000 && a.rate == 2.5 && a.active, "the numbers of row 1")
+    assert(a.name == "Smith, J." && a.price.format() == "19.990" && a.day.format() == "2026-11-28T00:00:00Z", f"{a.name} {a.price} {a.day}")
+    assert(a.n.is_none() && a.big.is_none() && a.x.is_none() && a.flag.is_none() && a.fee.is_none() && a.at.is_none(), "empty fields as None")
+    assert((a.note or "") == "hi" && a.skipped.is_none(), "note and skipped")
+    let b = rows[1]
+    assert(!b.active && b.rate == -0.125 && b.note.is_none(), "row 2")
+    assert((b.n or 0) == 7 && (b.big or 0) == 8 && (b.x or 0.0) == 1000.0 && (b.flag or false), "the options of row 2")
+    match b.fee {
+        Some(f) => assert(f.format() == "0.50", f"{f}")
+        None    => panic("no fee")
+    }
+    assert(b.day.offset == 3600 && b.day.hour == 12, f"{b.day}")
+    return Ok(())
+}
+
+@test fn encode_then_decode() -> Result[(), Error] {
+    let rows = decode[Row](row_text())?
+    let text = encode[Row](rows)
+    assert(text == "id,qty,rate,active,name,price,day,n,big,x,flag,note,fee,at\n1,-9000000000,2.5,true,\"Smith, J.\",19.990,2026-11-28,,,,,hi,,\n2,0,-0.125,false,Doe,0,2026-11-28T12:34:56+01:00,7,8,1000,true,,0.50,2026-01-02\n", text)
+    let back = decode[Row](text)?
+    assert(encode[Row](back) == text, encode[Row](back))
+    return Ok(())
+}
+
+struct Pair {
+    pub a: int
+    pub b: Option[string]
+}
+
+fn refused(text: string, want: string) {
+    match decode[Pair](text) {
+        Ok(_)  => panic(f"decoded, wanted {want}: {text}")
+        Err(e) => assert(kind(e) == want, f"{kind(e)}, wanted {want}: {text}")
+    }
+}
+
+@test fn typed_errors() {
+    refused("b\nx\n", "missing a a")
+    refused("a,b\n1,x\nseven,y\n", "field 3 a: \"seven\" is not an integer")
+    refused("a,b\n,x\n", "field 2 a: \"\" is not an integer")
+    refused("a,b\n1,x\n2\n", "field count 3 2 1")
+    match decode[Pair]("a\n5\n") {
+        Ok(rows) => assert(rows.len() == 1 && rows[0].a == 5 && rows[0].b.is_none(), "a column the header lacks is None")
+        Err(e)   => panic(e.message())
+    }
+    match decode[Pair]("") {
+        Ok(rows) => assert(rows.len() == 0, "rows from nothing")
+        Err(e)   => panic(e.message())
+    }
+}
+
+@test fn header_and_streaming() -> Result[(), Error] {
+    let mut r = reader(io.string_reader("a,b\n1,x\n2,y\n"))
+    let h = r.header()?
+    assert(h.len() == 2 && h[0] == "a" && h[1] == "b", "the header")
+    let first = r.decode[Pair]()? or panic("no first row")
+    assert(first.a == 1 && r.line() == 2, f"{first.a} at {r.line()}")
+    let rest = r.decode_all[Pair]()?
+    assert(rest.len() == 1 && (rest[0].b or "") == "y", "the rest")
+    assert(r.decode[Pair]()?.is_none(), "past the end")
+    return Ok(())
+}

@@ -2287,7 +2287,7 @@ the standard library, resolved from the toolchain installation. <code>io</code>,
 manifest.</p>
 <p>The library is laid out as Go's is: <code>crypto/</code> (every hash, cipher, key
 and protocol, those Go keeps in golang.org/x/crypto included),
-<code>encoding/</code> (<code>base64</code>, <code>hex</code>, <code>binary</code>, <code>json</code>, <code>pem</code>), <code>compress/</code>,
+<code>encoding/</code> (<code>base64</code>, <code>hex</code>, <code>binary</code>, <code>csv</code>, <code>json</code>, <code>pem</code>), <code>compress/</code>,
 <code>archive/tar</code> and <code>archive/zip</code>, <code>hash/</code>, <code>math/</code> (<code>bigint</code>, <code>decimal</code>,
 <code>random</code>), <code>literal</code> (the shapes a type takes a literal in, §4.2),
 <code>net/</code> (<code>http</code>, <code>https</code>, <code>http2</code>, <code>quic</code>, <code>url</code>, <code>websocket</code>, <code>wss</code>),
@@ -2495,7 +2495,12 @@ copy over elements that are plain bytes, as one memory operation);
 <code>json</code> (a Value tree, an encoder, and a parser for untrusted text: it
 does not recurse, refuses nesting past max_depth, numbers no f64
 holds, invalid UTF-8 and lone surrogates, and returns an error for
-anything that is not RFC 8259); <code>flate</code> (DEFLATE in the language itself: inflate with an output
+anything that is not RFC 8259); <code>csv</code> (RFC 4180 records read from an
+io.Reader and written to an io.Writer, strict by default with every
+error naming its line and column, the bytes of a quoted field kept as
+they are so that every record written reads back as itself, and
+records as structs through <code>fields[T]</code>, a column by its csv tag or its
+field's name); <code>flate</code> (DEFLATE in the language itself: inflate with an output
 limit, 1 GiB by default, and every malformed stream an error value;
 deflate at levels 0 to 9 with hash chains over a 32 KiB window and a
 Huffman code per block; an Inflater and a Deflater fed in pieces, the
