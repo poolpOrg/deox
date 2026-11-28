@@ -202,7 +202,17 @@ fail, which changes nothing a program can observe. The proofs are:
   `v < xs.len() - k` says `v + k < xs.len()`, as
   `for v in 0..xs.len() - k` does, since the subtraction traps when
   `xs` is shorter than `k`; `v <= xs.len() - k` and `..=` say one
-  less. `let w = v` and `w = v` give `w` what is known of `v` there.
+  less, and `v + k <= xs.len()` for `k` of at least 1 says
+  `v + k - 1 < xs.len()`. `let w = v` and `w = v` give `w` what is
+  known of `v` there.
+- **A load or a store of `N` lanes** (`Simd[T, N].load(xs, v)`,
+  `x.store(&xs, v)`, below) is the `N` indices `v` to `v + N - 1` at
+  once, under the same facts: proven by `v + k < xs.len()` with `k` of
+  at least `N - 1`, which is what `v + N <= xs.len()` says, or by
+  `v + k < c` with `c + N - 1 - k` no greater than the length of a fixed
+  array, or by a constant `v` of at most that length less `N`. The
+  slice is `xs`, `&xs`, or a whole view of one, `xs[..]` or `&xs[..]`;
+  a store's `&xs` changes `xs`'s elements and not its length.
 
 What a test says holds from the test to the first statement that could
 change `v` or the length of `xs`: an assignment to either, `&v` or
@@ -216,7 +226,8 @@ another variable, a test on another collection: each keeps its check.
 An index the source proves out of range is an error, not a check that
 will trap: a constant index or slice past the end of a fixed array; an
 index under a test that puts it past the end, `xs[i]` under
-`if i >= xs.len()`; the variable of a loop that goes past the end on a
+`if i >= xs.len()`; a load or a store at a constant offset whose lanes
+go past the end of a fixed array; the variable of a loop that goes past the end on a
 round the body cannot skip, `for i in 0..=xs.len() { xs[i] }` or
 `for i in 0..5 { a[i] }` on a `[3]T`, when the index is evaluated on
 every round and nothing in the body leaves the loop early.
@@ -1029,8 +1040,20 @@ a `?` after every `+` is the method call with less to read it by. The
 marker `numeric` stays what it was, the built-in numbers: generic code
 bounded by it uses literals and conversions that no method gives. A
 type parameter has no operators of a user type's, as it has no methods
-but those of its bounds. Indexing stays built in (§8.2): `x[i]` on a
-user type would need a method that returns a mutable borrow.
+but those of its bounds. **Indexing a user type** reads through a
+method of one fixed shape too: `fn (m: T) index(i: I, j: J) -> borrow
+E`, the receiver and the indices borrowed, no type parameter, at least
+one index and a returned borrow (§2.9), makes `m[i, j]` the call
+`m.index(i, j)`, with as many indices as the method takes. Its result
+is that borrow, so `let e = m[i, j]` borrows from `m` as `let v =
+xs[i]` borrows from a list, and `index` may return any borrow, a row
+`-> borrow []f64` among them, so that `m[i][j]` indexes the row. A
+range is refused there, since the method takes indices, and so is an
+assignment to `m[i, j]`: a method returns no mutable borrow, so a user
+type's element is read and not assigned, and the refusal names the
+method that would be needed. The checks are the method's: §2.6's
+proofs leave out the built-in collections' checks only. A named type
+over an array, a slice or a string keeps the built-in indexing.
 
 One comparison asks nothing of what a value holds: `x == V` and `x != V`
 with a variant `V` that carries nothing test which variant `x` is, so
@@ -1511,7 +1534,10 @@ language pleasant to write.
   which has `& | ^ !`, `any`, `all`, `count`, `bits`, `first` and
   `m.choose(a, b)`, each lane from `a` where the mask is set. A mask is
   not a `bool`. `v[i]` is a lane, to read or to assign, with its index
-  checked. `arr as Simd[T, N]` converts from `[N]T` and `v as [N]T`
+  checked. `Simd[T, N].load(xs, i)` reads `xs[i..i + N]` from a slice of
+  `T` and `v.store(&ys, i)` writes it, each with one check,
+  `i + N <= len`, which traps as an index does and goes where the
+  source proves it (§2.6). `arr as Simd[T, N]` converts from `[N]T` and `v as [N]T`
   back; `v as Simd[U, N]` converts each lane under §4.4, trapping where one
   does not fit, and `truncate` and `saturate` are named on the type. A
   number beside a vector is refused with the splat to write, `v *
@@ -1650,9 +1676,12 @@ Implementation status: the type, its rules and the masks are in, in
 both backends, and every mask a comparison makes passes a value
 barrier, so that neither gcc, clang nor LLVM can turn it back into a
 conditional move or a branch; `TestSecretNoBranch` holds the code made
-on amd64 and arm64 to it. The wipe of secret storage, `subtle`'s forms
-over secrets, whose `select` will put a barrier on the mask it takes,
-and the timing tests are not yet (docs/secrets.md, steps 3 to 8).
+on amd64 and arm64 to it. std/crypto/subtle has the forms over
+secrets: `choose_secret` by a mask, `equal_secrets` giving one, `lookup`
+of a row of a table, and the `barrier` and `mask_of` they are made of,
+which both backends write in place of a call. The wipe of secret
+storage and the timing tests are not yet (docs/secrets.md, steps 4 to
+8).
 
 ## 5. Strings
 
@@ -1918,10 +1947,17 @@ A lock is taken, or the task waits its turn and is handed the lock by
 the unlock, as on one thread there is nothing to barge. The same seed,
 binary and inputs give the same interleaving for a program that uses
 channels, `select`, locks and wait groups, whatever the addresses the
-process was laid out at. Sleeps are still on the real clock, the
-network is not simulated and a socket is refused with a panic saying
-so, and a run in which every task waits panics as a deadlock, with the
-seed; what each of these becomes is the sketch's.
+process was laid out at. Time is virtual: `time.now` and
+`time.unix_nanos` read one clock that starts at 2025-01-01T00:00:00Z in
+every run and moves only when no task can run, straight to the first
+sleeper's deadline, so a sleep, a timer, a ticker or a context's
+deadline takes no real time and compute takes no virtual time. A task
+that reads the clock ten thousand times with no task parking meanwhile
+panics, saying to sleep or wait instead. A run in which every task
+waits and none sleeps is a deadlock: it prints the task dump of
+`runtime.dump_tasks()` and panics, with the seed. The network is not
+simulated, and a socket is refused with a panic saying so; what it
+becomes is the sketch's.
 
 Threads are made as they are needed and kept: there are never more
 than the workers plus the calls that were taken from at one time, and
@@ -2412,7 +2448,16 @@ gap and the overlap of a clock change told apart); `net` (TCP and UDP, with a st
 that wakes a blocked accept, read or write; an address is `host:port`
 with an IPv6 address in brackets, `[::1]:8080`, read and printed that
 way, and split_host_port and join_host_port for its parts);
-`process` (run, start, Child, run_timeout, run_ctx, run_until);
+`process` (run, start, Child, run_timeout, run_ctx, run_until; a
+Command's three streams, each a Stream: a pipe, this program's own, the
+null device, a file read, written or appended to, or for standard error
+standard output; a Pipeline of commands, each one's standard output the
+next one's input, run with run, output, lines, status or capture, that
+fails as under pipefail with the first stage that failed, a stage
+before the last that SIGPIPE ended not counted, as an Error: NotFound,
+Io, or Exit with the status and the last 4 KiB of the stage's standard
+error, which is copied to the program's own as it arrives; an argument
+holding a NUL is refused; docs/commands.md);
 `context` (a tree of cancellation: background, with_cancel,
 with_deadline, with_timeout, done as a select arm, cancel, err,
 remaining; a context copies and crosses tasks; one with a deadline that
@@ -2616,22 +2661,9 @@ empty read, on Linux too, where the system reports it as an error.
 Both sit on one marked block of the runtime (`posix_openpt`, `fork`
 and `setsid` for the child, `ioctl` for sizes, termios); a system
 without POSIX terminals gets the calls with ENOSYS behind them.
-`postgres` is the driver for PostgreSQL: the wire protocol, version
-3, written in the language over `net` and `tls`, with no client
-library. `open` takes a URL and `open_with` an `Options`; the password
-is proved by SCRAM-SHA-256 (`hmac`, `sha256`, `pbkdf2`, `rand`), with
-the server's own proof checked, and the MD5 and cleartext methods are
-refused unless the Options allow them; `sslmode` is `disable`,
-`require` or `verify-full`. Statements go by the extended query
-protocol, their parameters beside the text, and results come back by
-column type: bool, the integers, the floats, numeric as `decimal`,
-bytea, date and timestamps as `time`, and uuid, json and the rest as
-text. A server's error carries its SQLSTATE; a `_ctx` call is stopped
-by a cancel request on a connection of its own. What the server sends
-is read as hostile: lengths are bounded and checked against what
-arrived. A statement's rows are read whole before the first is
-returned. Not in: LISTEN and NOTIFY, COPY, binary formats, arrays as
-lists, a pool, channel binding, SASLprep for passwords outside ASCII.
+The driver for PostgreSQL is not in the library: it is the module
+`github.com/poolpOrg/deox-postgres`, written in the language over `net`
+and `tls`, which a program requires as it does any other (§8.3).
 Each package's `_test.dx` files are its tests.
 
 A value stored in a `Map` is changed where it is. `m[k]` is a place
@@ -2651,9 +2683,9 @@ counter is `if !m.update(w, fn(n) { n += 1 }) { m[w.copy()] = 1 }`,
 which copies the key only the first time. There is no `add(k, delta)`:
 a method cannot bound its receiver's `V` by `numeric`. Indexing is
 built in for arrays, slices, lists, strings and `Map`; a type written
-in the language, `OrderedMap` among them, cannot offer it, because a
-method cannot return a mutable borrow, so `OrderedMap` has `update`
-and `upsert` only. Through a `ref mut` handle, `h.m[k]` reads, and
+in the language reads `m[i]` through its `index` method (§3.1), but
+cannot be assigned through it, because a method cannot return a
+mutable borrow, so `OrderedMap` has `update` and `upsert` only. Through a `ref mut` handle, `h.m[k]` reads, and
 changes a number in place; anything else there goes through the
 methods, which take the exclusivity flag. `values()` asks for values
 that can be copied, and so do `keys()` of its keys and a `Set`'s
@@ -2717,7 +2749,8 @@ SHAKE256 with an output read as a stream, cSHAKE and KMAC), `blake3`,
 key, a salt and a personalisation), and `sha1` and `md5`, which are
 broken for collision resistance and kept for the protocols that name
 them; `hmac` (RFC 2104), `hkdf` (RFC 5869) and `pbkdf2` (RFC 8018);
-`subtle` (comparison, selection and xor in constant time, and `wipe`);
+`subtle` (comparison, selection and xor in constant time, the same over
+`Secret[T]` with a table lookup, and `wipe`);
 `rand`. For the passwords of users there is `password`, the one
 package an application calls: `password.hash(pw)` returns an Argon2id
 string in the PHC format with the second recommended parameters of

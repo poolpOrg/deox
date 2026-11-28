@@ -192,9 +192,21 @@ func secretSelectSource(export bool) (string, []string) {
 	}
 	swap.WriteString("    return a[0] ^ b[1] ^ a[2] ^ b[3] ^ a[4]\n")
 	fn("swap", "f: [5]Secret[u64], g: [5]Secret[u64], s: Secret[u64]", "Secret[u64]", swap.String())
+	// A mask made by arithmetic, which no comparison's barrier covers,
+	// through subtle.barrier: the body of subtle.choose_secret written
+	// out, since a call of that generic function is no leaf, and the
+	// stack check it carries is a branch, on the frame's address. Both
+	// backends open-code the barrier.
+	fn("barriered", "c: Secret[u64], x: Secret[u64], y: Secret[u64]", "Secret[u64]",
+		"    let k = subtle.barrier(u64.wrapping_sub(0, c & 1))\n    return (k & x) | (~k & y)\n")
 	b.WriteString("fn main() { }\n")
-	return b.String(), names
+	return "import \"crypto/subtle\"\n" + b.String(), names
 }
+
+// secretSelectProbe is C that every compiler at -O2 makes a select or a
+// branch of: the control of a build whose compiler keeps the arithmetic
+// of a mask even without the barriers.
+const secretSelectProbe = "unsigned long dx_probe_select(unsigned long a, unsigned long b, unsigned long x, unsigned long y) { return a == b ? x : y; }\n"
 
 // selectLike reports whether an instruction is a conditional branch or
 // a conditional move or select, on amd64 or arm64: what a compiler
@@ -261,7 +273,9 @@ func selectsIn(asm string, names []string) (map[string][]string, map[string]bool
 // conditional branch, conditional move or select. The same functions
 // built without the value barriers are the control: there the
 // compilers see that a mask is all ones or zero and make selects and
-// branches of it, which shows the test can fail. The C is that of a
+// branches of it, which shows the test can fail. A C compiler that keeps
+// the arithmetic even then, as gcc 13 does, is held to a plain ?:
+// instead, which it makes a select of. The C is that of a
 // freestanding build (-target none/ARCH), which needs no C library's
 // headers, so clang builds it for either architecture on any machine.
 func TestSecretNoBranch(t *testing.T) {
@@ -376,7 +390,22 @@ func TestSecretNoBranch(t *testing.T) {
 					control = compile(b.text, "-DDX_CT_NO_BARRIER")
 				}
 				if bare, _ := selectsIn(control, b.funcs); len(bare) == 0 {
-					t.Errorf("without the barriers too the code has no select or branch: the control does not show that this test can fail")
+					if b.name == "llvm" {
+						t.Errorf("without the barriers too the code has no select or branch: the control does not show that this test can fail")
+						return
+					}
+					// Some compilers keep the arithmetic of these masks
+					// even without the barriers, gcc 13 at -O2 among them:
+					// they never see that it is a comparison. A plain ?:
+					// is a select to any of them, and the test must see
+					// it there, built by the same compiler with the same
+					// flags.
+					probe, _ := selectsIn(compile(secretSelectProbe), []string{"dx_probe_select"})
+					if len(probe) == 0 {
+						t.Errorf("without the barriers too the code has no select or branch, and a plain ?: has none either: the control does not show that this test can fail")
+						return
+					}
+					t.Logf("%s makes no select of these masks even without the barriers; its select of a plain ?: (%s) shows the test sees one", b.name, strings.Join(probe["dx_probe_select"], " "))
 				}
 			})
 		}

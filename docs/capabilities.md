@@ -142,8 +142,8 @@ missing from it. From the library as it is:
 
 Everything else in the library is computed from these: `os.walk`,
 `os.glob`, `os.copy_file` and `time.load_zone` use `fs` because they
-call `list_dir` and `open`; `net/http.get` and `database/postgres.open` use `net` because
-they dial; the disk halves of `archive`, `tar` and `zip`
+call `list_dir` and `open`; `net/http.get` uses `net` because
+it dials; the disk halves of `archive`, `tar` and `zip`
 (`archive_disk.dx`, `tar_disk.dx`, `zip_disk.dx`) use `fs`, and their
 readers and writers over a stream use nothing. The unit is the
 function, not the package: `tar.reader` needs no grant and

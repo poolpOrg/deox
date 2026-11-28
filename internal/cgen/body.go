@@ -220,6 +220,9 @@ func (g *Gen) mutHandleOf(e ast.Expr) (ast.Expr, bool) {
 		case *ast.ParenExpr:
 			e = x.X
 		case *ast.IndexExpr:
+			if g.info.OpCalls[x] != nil {
+				return nil, false // m[i, j] that is a call of index()
+			}
 			e = x.X
 		case *ast.SelectorExpr:
 			sel := g.info.Selections[x]
@@ -1753,6 +1756,9 @@ func (g *Gen) isPlace(e ast.Expr) bool {
 		}
 		return sel != nil && sel.Kind == checker.SelField && !sel.Raw && sel.Derefs == 0 && g.isPlace(x.X)
 	case *ast.IndexExpr:
+		if g.info.OpCalls[x] != nil {
+			return false // m[i, j] that is a call of index(): a value
+		}
 		if _, ok := x.Index[0].(*ast.RangeExpr); ok {
 			return false
 		}
@@ -1902,6 +1908,9 @@ func (g *Gen) throughHandle(e ast.Expr) bool {
 		case *ast.ParenExpr:
 			e = x.X
 		case *ast.IndexExpr:
+			if g.info.OpCalls[x] != nil {
+				return false
+			}
 			if _, ok := x.Index[0].(*ast.RangeExpr); ok {
 				return false
 			}
@@ -3247,6 +3256,9 @@ func (g *Gen) fieldOfTemp(x *ast.SelectorExpr, sel *checker.Selection) string {
 }
 
 func (g *Gen) genIndex(x *ast.IndexExpr, consume bool) string {
+	if call := g.info.OpCalls[x]; call != nil {
+		return g.genExpr(call, consume) // m[i, j] on a type with its own index()
+	}
 	xt := g.typeOf(x.X)
 	var bt string
 	if g.fn.mutSlice > 0 && (g.isPlace(x.X) || g.throughHandle(x.X)) {
@@ -3611,6 +3623,9 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 			return ""
 		}
 	}
+	if v, ok := g.genCtOpCall(x, ci); ok {
+		return v
+	}
 	if v, ok := g.genMemOpCall(x, ci); ok {
 		return v
 	}
@@ -3701,6 +3716,13 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		args[0] = rp
 	}
 	call := fmt.Sprintf("%s(%s)", inst.name, strings.Join(args, ", "))
+	if g.info.LanesInBounds[x] {
+		// A load or a store the source proves within its slice: the
+		// copy alone, with no check (simd.go).
+		if c, ok := g.simdLanesProven(inst, args); ok {
+			call = c
+		}
+	}
 	if xlHandle != "" {
 		// The exclusive access ends with the call; its result survives it.
 		if inst.sig.Result == nil || isNever(inst.sig.Result) {

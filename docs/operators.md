@@ -1,7 +1,7 @@
 # Operators with a scalar: a design sketch
 
-Status: a sketch, being built step by step. Step 1 of "How it would be
-built" is done, the rest is not decided; the *Done* paragraphs say
+Status: a sketch, being built step by step. Steps 1 and 2 of "How it
+would be built" are done, the rest is not decided; the *Done* paragraphs say
 what was built and how it is tested. It is written to find out how far
 the arithmetic operators of user types can reach, for vectors, matrices
 and exact numbers, while a reader still knows what `*` means from one
@@ -350,6 +350,27 @@ Each step stands alone, with its own test:
    index expression (`ast.IndexExpr.Index` is already a list) and both
    backends, as calls. Test: `trace` above; `m[i]` as a row slice; a
    borrow of `m[i, j]` held while `m` is moved, refused.
+
+   *Done.* `userIndex` in internal/checker/expr.go reads `m[i, j]`,
+   with `m` of a named type that the language does not index (no
+   array, slice, string, `List`, `Map` or `Simd` beneath it), as the
+   call `m.index(i, j)` of a method in the shape above, found by
+   `indexMethod`: the receiver and the indices borrowed, no type
+   parameter, and a returned borrow. The call is recorded in `OpCalls`
+   as `add`'s is, and both backends compile it where they meet the
+   index (`genIndex` in internal/cgen/body.go, which also keeps it out
+   of the places and the handle paths; `expr`, `place` and `exprBase`
+   in internal/cgen/llvm.go). A range among the indices, a count that
+   differs from the method's, an `index` of another shape, and an
+   assignment to `m[i, j]` (the index_mut message above, which the
+   checker knows from the assignment's target) are each refused, and
+   `cannot index` on a type with no `index` names the method to
+   declare. Tested by ok/operators.dx under both backends, with
+   `trace`, a `Grid` whose `index` returns a row `-> borrow []f64`
+   indexed again, an element that owns its bytes, and indices that
+   print to show the order; and by err/operators.dx, where a borrow of
+   `names[0]` held while `names` is moved is refused. SPEC §3.1 and
+   §8.2 and SYNTAX.md §14 say the rule.
 3. **`index_mut` and the returned mutable borrow.** `-> borrow mut E`
    on a `mut` receiver, in the checker (borrow.go and the returned
    borrows of §2.9), a pointer in both backends. Test: assignment,

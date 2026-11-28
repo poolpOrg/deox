@@ -1,7 +1,7 @@
 # Deterministic simulation testing: a design sketch
 
-Status: a sketch, being built step by step. Step 1 of "How it would be
-built" is done, the rest is not decided; the *Done* paragraphs say
+Status: a sketch, being built step by step. Steps 1 and 2 of "How it
+would be built" are done, the rest is not decided; the *Done* paragraphs say
 what was built and how it is tested. It is written to find out whether
 `deox test` can run a concurrent program's tests so that a failing
 interleaving of its tasks is found by a seed, reproduced from it, and
@@ -379,7 +379,7 @@ Each step stands alone, with its own test:
    `DEOX_SEED` is not read. The sleepers are the hosted timer heap
    without its thread, still on the real clock: the scheduler readies
    those that are due before each draw and sleeps the thread until the
-   first when nothing can run, which step 2 replaces. A socket
+   first when nothing can run, which step 2 replaced. A socket
    (`listen`, `dial`, `bind`) and a wait on a descriptor are refused
    with a panic that says the network is not simulated yet and to run
    the test without `-DDX_SIM`; with nothing runnable and nothing
@@ -403,6 +403,44 @@ Each step stands alone, with its own test:
    clock reads. Test: std/time's and std/context's tests pass under
    simulation, an hour of `time.tick` runs in milliseconds, and a
    deadlock and a clock loop are reported with their messages.
+
+   *Done.* Under `DX_SIM`, `dx_now_ns` and `dx_unix_ns` read one
+   virtual clock, which starts at 2025-01-01T00:00:00Z in every run,
+   the monotonic reading and the wall clock's alike, so that
+   `time.now`, `time.unix_nanos` and what is built on them give the
+   same numbers for the same seed. `dx_sleep_ns` and `dx_sleep_or` are
+   the hosted code: a sleeper is a deadline in the timer heap, read off
+   the virtual clock, and the scheduler readies those that are due
+   before each draw. When nothing is runnable the clock is set to the
+   first deadline, at once, where step 1 slept the thread until it;
+   nothing in the runtime of a simulated build waits on real time any
+   more. `time`'s timers and tickers and `std/context`'s deadlines are
+   tasks that sleep, and needed no change. The clock moves only there,
+   so compute takes no time and a task that waits for the clock to
+   change without parking would spin: the reads by tasks are counted,
+   the runtime's own (a sleep's deadline, the scheduler's) are not, the
+   count starts again whenever a task parks or ends (a yield does not
+   let the clock move, and does not), and the ten thousand and first
+   read panics with the instruction to sleep or wait, and the seed.
+   With nothing runnable and nothing asleep, the deadlock's panic is
+   now preceded by the task dump of `runtime.dump_tasks()`, every task
+   and what it waits on, with its stack; the dump is taken by the
+   scheduler between two tasks, where every stack can be walked and
+   nobody needs stopping, and `runtime.dump_tasks()` itself works so
+   too, at a yield (it waited for the poller thread before, which a
+   simulated build does not have). The addresses of channels in the
+   dump are the process's, and differ from one run to the next. An
+   ordinary build is still untouched, its preprocessed runtime byte for
+   byte what it was. Tested in cmd/deox (`sim_test.go`):
+   `TestSimClock` takes 3600 ticks of a second from `time.tick`, which
+   print an hour of virtual time from the fixed start, in well under a
+   second of processor time; `TestSimReports` holds the deadlock's
+   dump and panic, the clock loop's panic, a loop that reads the clock
+   a hundred times between sleeps for a virtual hour without one, and
+   `runtime.dump_tasks()` to their output; `TestSimStdTime` runs
+   std/time's and std/context's tests under the seeds 1 to 3, all of
+   which pass unchanged. Benchmarks under simulation are meaningless,
+   since their loop's clock does not move; nothing refuses them yet.
 3. **`deox test -sched` and `@test(seeds:)`.** The flag in
    `cmd/deox/flags.go`, the seeds in `internal/testrun`, the attribute's
    argument in the checker and in `gen.go`'s test table, hash keys and

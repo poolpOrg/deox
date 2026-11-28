@@ -43,8 +43,14 @@ import (
 // when the index is evaluated on every round and nothing in the body
 // leaves the loop early.
 //
-// Info.InBounds holds the indices that need no check; both backends
-// read it.
+// A load or store of a Simd's N lanes at v, `Simd[T, N].load(xs, v)` or
+// `x.store(&xs, v)`, is the N indices v to v + N - 1 at once: proven by a
+// fact v + k < xs.len() with k at least N - 1, which is what
+// `v + N <= xs.len()` says, or by a constant v on a fixed array, and
+// refused when a constant v puts a lane past the array's end.
+//
+// Info.InBounds holds the indices that need no check, and
+// Info.LanesInBounds the loads and stores; both backends read them.
 
 type boundKind int
 
@@ -83,6 +89,9 @@ type boundsPass struct {
 	// unstable are the variables no fact may be about: changed by a
 	// closure, which may run anywhere.
 	unstable map[*types.Var]bool
+	// storeArgs are the &ys a Simd's store writes through: they change
+	// ys's elements and never its length.
+	storeArgs map[ast.Expr]bool
 }
 
 // checkBounds runs over a function body once it has been checked.
@@ -90,8 +99,13 @@ func (c *Checker) checkBounds(body *ast.Block) {
 	if body == nil {
 		return
 	}
-	p := &boundsPass{c: c, unstable: map[*types.Var]bool{}}
+	p := &boundsPass{c: c, unstable: map[*types.Var]bool{}, storeArgs: map[ast.Expr]bool{}}
 	walkAST(reflect.ValueOf(body), func(n any) {
+		if call, ok := n.(*ast.CallExpr); ok {
+			if ci := c.info.Calls[call]; lanesCall(ci) == "store" && len(ci.Args) == 2 {
+				p.storeArgs[unparenExpr(ci.Args[0])] = true
+			}
+		}
 		if fl, ok := n.(*ast.FuncLit); ok {
 			if ci := c.info.Closures[fl]; ci != nil {
 				for v := range ci.mutated {
@@ -283,6 +297,9 @@ func (p *boundsPass) expr(e ast.Expr, f facts) {
 		default:
 			p.expr(x.Y, f)
 		}
+	case *ast.CallExpr:
+		p.lanes(x, f)
+		p.children(x, f)
 	case *ast.IfExpr:
 		p.ifStmt(x.If, f)
 	case *ast.BlockExpr:
@@ -418,6 +435,12 @@ func (p *boundsPass) compare(x *ast.BinaryExpr, truth bool, f facts) facts {
 		switch op {
 		case token.LSS:
 			return f.with(v, ixBound{kind: below, of: xs, off: off, at: at})
+		case token.LEQ:
+			// v + k <= xs.len() for k >= 1 is v + k - 1 < xs.len(): the
+			// test before a load of k lanes at v.
+			if off >= 1 {
+				return f.with(v, ixBound{kind: below, of: xs, off: off - 1, at: at})
+			}
 		case token.GEQ, token.GTR:
 			if off == 0 {
 				return f.with(v, ixBound{kind: atLeast, of: xs, at: at})
@@ -753,6 +776,104 @@ func (p *boundsPass) index(x *ast.IndexExpr, f facts) {
 	}
 }
 
+// lanesCall is "load" or "store" when ci calls one of a Simd's, which
+// reach N elements of a slice at once.
+func lanesCall(ci *CallInfo) string {
+	if ci == nil || ci.Fn == nil || !ci.Fn.Builtin || ci.Fn.Recv == nil || ci.Fn.Pkg == nil ||
+		ci.Fn.Pkg.Name != "prelude" || ci.Fn.Recv.Obj.Name() != "Simd" || ci.Sig == nil {
+		return ""
+	}
+	switch name := ci.Fn.Name(); name {
+	case "load", "store":
+		return name
+	}
+	return ""
+}
+
+// lanes decides whether a load or a store of a Simd needs its check, and
+// whether it certainly fails: the N indices from its offset, as index
+// does for one.
+func (p *boundsPass) lanes(x *ast.CallExpr, f facts) {
+	ci := p.c.info.Calls[x]
+	kind := lanesCall(ci)
+	if kind == "" || len(ci.Args) != 2 {
+		return
+	}
+	vt := ci.Sig.Result
+	if kind == "store" {
+		vt = ci.Sig.Recv.Type
+	}
+	_, n, ok := types.SimdShape(vt)
+	if !ok {
+		return
+	}
+	// The collection: xs, &xs, or a whole view of one, xs[..] or &xs[..].
+	src := unparenExpr(ci.Args[0])
+	if u, isAddr := src.(*ast.UnaryExpr); isAddr && u.Op == token.AND {
+		src = unparenExpr(u.X)
+	}
+	if ix, isIndex := src.(*ast.IndexExpr); isIndex && len(ix.Index) == 1 {
+		r, isRange := unparenExpr(ix.Index[0]).(*ast.RangeExpr)
+		if !isRange || r.Lo != nil || r.Hi != nil {
+			return
+		}
+		src = unparenExpr(ix.X)
+	}
+	id, isIdent := src.(*ast.Ident)
+	if !isIdent {
+		return
+	}
+	var base *types.Var
+	if v, _ := p.c.info.Uses[id].(*types.Var); v != nil && p.stableCollection(v) {
+		base = v
+	}
+	arrLen, isArray := int64(0), false
+	if a, isArr := types.Underlying(p.c.info.Types[src]).(*types.Array); isArr && a.LenParam == nil {
+		arrLen, isArray = a.Len, true
+	}
+	prove := func() {
+		if p.c.info.LanesInBounds == nil {
+			p.c.info.LanesInBounds = map[*ast.CallExpr]bool{}
+		}
+		p.c.info.LanesInBounds[x] = true
+	}
+	at := unparenExpr(ci.Args[1])
+	if c, isConst := p.constInt(at); isConst {
+		if isArray {
+			if c >= 0 && c <= arrLen-n {
+				prove()
+			} else if arrLen < n {
+				p.c.errorf(at.Pos(), "%s at %d is out of range: %s has %d elements, fewer than the %d lanes", kind, c, id.Name, arrLen, n)
+			} else {
+				p.c.errorf(at.Pos(), "%s at %d is out of range: its %d lanes are %s[%d..%d], and %s has %d elements; the last %d start at %d",
+					kind, c, n, id.Name, c, c+n, id.Name, arrLen, n, arrLen-n)
+			}
+		}
+		return
+	}
+	v, j := p.indexVarOff(at)
+	if v == nil || j > math.MaxInt64-(n-1) {
+		return
+	}
+	last := j + n - 1 // the offset from v of the last lane
+	for _, b := range f[v] {
+		if b.kind != below {
+			continue
+		}
+		// v + b.off < c on an array: the last lane, v + last, is below
+		// c + last - b.off, which must be within it. A length is not a
+		// constant to add to, so there the fact must cover the lane.
+		if b.of == nil && isArray && b.c <= arrLen-(last-b.off) {
+			prove()
+			return
+		}
+		if b.of != nil && b.of == base && last <= b.off {
+			prove()
+			return
+		}
+	}
+}
+
 // slice reports a constant slice of a fixed array that is out of range.
 func (p *boundsPass) slice(x *ast.IndexExpr, r *ast.RangeExpr) {
 	n, isArray := p.arrayLen(x)
@@ -957,7 +1078,7 @@ func (p *boundsPass) touches(n any, v *types.Var) bool {
 		case *ast.AssignStmt:
 			found = is(x.LHS)
 		case *ast.UnaryExpr:
-			found = x.Op == token.AND && is(x.X)
+			found = x.Op == token.AND && is(x.X) && !p.storeArgs[x]
 		case *ast.CallExpr:
 			ci := p.c.info.Calls[x]
 			if ci != nil && ci.Recv != nil && is(ci.Recv) && !readsOnly(ci) {

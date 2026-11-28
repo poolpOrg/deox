@@ -1,9 +1,9 @@
 // A small interface to SQL databases, the same over every driver:
 // queries with parameters, rows with typed columns, prepared
 // statements, transactions that cannot be left open, errors as values.
-// A driver is another package: `sqlite` binds the system's SQLite,
-// `postgres` speaks PostgreSQL's protocol. Each has an `open` that
-// returns the Conn of this package. The example of Conn.transaction
+// A driver is another package: `sqlite` binds the system's SQLite, and
+// PostgreSQL's is the module github.com/poolpOrg/deox-postgres. Each
+// has an `open` that returns the Conn of this package. The example of Conn.transaction
 // opens a database, runs statements, commits one transaction and
 // rolls another back, and is run as a test of this package.
 //
