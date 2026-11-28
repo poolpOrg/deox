@@ -11,7 +11,7 @@ import (
 	"github.com/poolpOrg/deox/internal/target"
 )
 
-// asmWant is what testdata/inlineasm.dx prints on amd64 and on arm64.
+// asmWant is what testdata/inlineasm.dx prints on each architecture.
 const asmWant = `swap64 578437695752307201
 swap32 67305985
 clz 63 56 0
@@ -32,8 +32,8 @@ machine true
 // architecture.
 func TestAsmCompilers(t *testing.T) {
 	needCC(t)
-	if a := target.Host().Arch; a != "amd64" && a != "arm64" {
-		t.Skipf("inline assembly is compiled for amd64 and arm64, not %s", a)
+	if a := target.Host().Arch; a != "amd64" && a != "arm64" && a != "riscv64" {
+		t.Skipf("inline assembly is compiled for amd64, arm64 and riscv64, not %s", a)
 	}
 	src, err := os.ReadFile("testdata/inlineasm.dx")
 	if err != nil {
@@ -109,6 +109,14 @@ func TestAsmLowering(t *testing.T) {
                 y = lateout(reg) y
                 options(nomem, preserves_flags)
             }
+            riscv64 {
+                "op {a} a1 {x} {y} {f} {{}} 1%"
+                a = in(reg) a
+                in("a1") b
+                x = out(reg) x
+                y = lateout(reg) y
+                f = out(freg) _
+            }
         }
     }
     return x + y
@@ -129,6 +137,11 @@ fn main() { discard f(1, 2) }
 			`"op %w[o_a] x9 %w[o_x] %x[o_y] {} 1%%"`,
 			`register dx_u64 a`, `__asm__("x9") = ai`,
 			`, "r"(a`, `) : );`,
+		}},
+		{"riscv64", []string{
+			`"op %[o_a] a1 %[o_x] %[o_y] %[o_f] {} 1%%"`,
+			`register dx_u64 a`, `__asm__("a1") = ai`, `[o_f] "=&f"(`,
+			`: "memory", "cc");`,
 		}},
 	} {
 		t.Run(tc.arch, func(t *testing.T) {
@@ -166,7 +179,7 @@ func TestAsmInIR(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, arch := range []string{"amd64", "arm64"} {
+	for _, arch := range []string{"amd64", "arm64", "riscv64"} {
 		t.Run(arch, func(t *testing.T) {
 			cfg := checker.Config{StdRoot: "../../std", Target: target.Target{OS: "linux", Arch: arch}}
 			info, errs := checker.Check(cfg, "inlineasm.dx", src)
@@ -226,6 +239,15 @@ func TestAsmLLVMLowering(t *testing.T) {
                 z = inout(reg) z
                 options(nomem, preserves_flags)
             }
+            riscv64 {
+                "op {a} a1 {x} {y} {z} {{}} $1"
+                a = in(reg) a
+                in("a1") b
+                x = out(reg) x
+                y = lateout(reg) y
+                z = inout(reg) z
+                in("f10") 1.5 as f64
+            }
         }
         asm {
             amd64 {
@@ -235,6 +257,10 @@ func TestAsmLLVMLowering(t *testing.T) {
             arm64 {
                 "nop"
                 options(readonly, nostack)
+            }
+            riscv64 {
+                "nop"
+                options(readonly)
             }
         }
     }
@@ -255,6 +281,10 @@ fn main() { discard f(1, 2) }
 			`asm sideeffect "op ${3:w} x9 ${0:w} ${1:x} ${2:x} {} $$1", "=&r,=r,=r,r,{x9},2"(i32 `,
 			`) nounwind memory(none)`,
 			`asm sideeffect "nop", "~{cc}"() nounwind memory(read)`,
+		}},
+		{"riscv64", []string{
+			`asm sideeffect "op ${3} a1 ${0} ${1} ${2} {} $$1", "=&r,=r,=r,r,{a1},{f10},2,~{memory}"(i32 `,
+			`asm sideeffect "nop", ""() nounwind memory(read)`,
 		}},
 	} {
 		t.Run(tc.arch, func(t *testing.T) {

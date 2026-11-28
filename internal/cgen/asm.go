@@ -70,10 +70,9 @@ func (g *Gen) asmPlan(s *ast.AsmStmt) (*asmPlan, string) {
 			b = x
 		}
 	}
-	if b == nil || (p.arch != "amd64" && p.arch != "arm64") {
-		// The checker refuses a target with no block; riscv64 is
-		// docs/asm.md's step 5.
-		return nil, fmt.Sprintf("%s: inline assembly for %s is not compiled yet (docs/asm.md, step 5)", s.Pos(), p.arch)
+	if b == nil {
+		// The checker refuses a target with no block.
+		return nil, fmt.Sprintf("%s: internal: this asm has no block for %s", s.Pos(), p.arch)
 	}
 	for _, it := range b.Items {
 		switch it.Kind {
@@ -233,7 +232,14 @@ func (g *Gen) asmOperand(it *ast.AsmItem, arch string) *asmOp {
 	}
 	if it.Reg != nil {
 		r := unescape(it.Reg.Lit)
-		op.float = strings.HasPrefix(r, "xmm") || (arch == "arm64" && strings.HasPrefix(r, "v"))
+		switch arch {
+		case "amd64":
+			op.float = strings.HasPrefix(r, "xmm")
+		case "arm64":
+			op.float = strings.HasPrefix(r, "v")
+		case "riscv64":
+			op.float = strings.HasPrefix(r, "f")
+		}
 	} else {
 		op.float = it.Class.Name != "reg"
 	}
@@ -256,6 +262,8 @@ func asmClass(op *asmOp, arch string) string {
 		return "r"
 	case arch == "amd64":
 		return "x"
+	case arch == "riscv64":
+		return "f"
 	}
 	return "w"
 }
