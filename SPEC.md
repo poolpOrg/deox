@@ -3369,11 +3369,20 @@ each call site gets its own carrier across the stack switch.
 `deox bind HEADER` writes the declarations of a C header from what clang
 reads of it (`-ast-dump=json`, and `-E -dD` for the macros). It binds
 what the header declares, the headers under a directory named after it,
-and what those declarations use from elsewhere. A C typedef is an alias
+those under `-dir DIR`, and what those declarations use from elsewhere.
+A C typedef is an alias
 of its type, so it is written out as that type, and only a struct keeps
 a name. A C enum is an int: its constants become `ffi.c_int` constants.
-A struct that cannot be laid out here, with a union, a bit-field or an
-anonymous member, becomes opaque. One that is packed, under
+A union is its bytes: an `@c @align(a) @size(n)` struct holding
+`bytes: [n]u8`, at the size and alignment clang gives it, which can be
+made, passed and held by value, and whose members are read through a
+pointer to it; a named field of an anonymous union type has a union
+named after the struct and the field. A macro is bound when its value,
+as written or as the preprocessor expands it, is a number or a string,
+under parentheses or a cast, or a constant expression of numbers and
+the macros bound, as a `pub let`.
+A struct that cannot be laid out here, with a bit-field or an
+anonymous struct member, becomes opaque. One that is packed, under
 `#pragma pack` or given an alignment is bound as a `@c @packed` struct
 when clang places every field at the next byte and each field may lie
 at any address, as a plain `@c` struct when its layout is the natural
@@ -3390,7 +3399,9 @@ what it declares as a package named after it, `zlib`, or the import's
 alias; every name in it is public. The path ends in `.h`, which no
 package path does. The header is looked for beside the importing
 package first, then where the C compiler finds `#include <zlib.h>`;
-the importing package's directory is on the include path. A call into
+the importing package's directory is on the include path. A path with
+a directory part, `import "SDL3/SDL.h"`, binds the headers of that
+directory with it, since an umbrella header declares little itself. A call into
 it is a foreign call, in `unsafe`, and the library is linked with
 `link "z"` as for declarations written by hand. A binding is kept for as
 long as the process runs, by the header's path, size and time, so a

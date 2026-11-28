@@ -212,3 +212,55 @@ func (b *binder) checkLayouts(clang string) {
 		}
 	}
 }
+
+var unionProbe = regexp.MustCompile(`"name":\s*"deox_(size|align)_(\d+)"[^{}]*?"type":\s*\{\s*"qualType":\s*"char\[(\d+)\]"`)
+
+// unionLayouts asks clang for the size and alignment of every union,
+// which is bound as that many bytes at that alignment: arrays of
+// sizeof and _Alignof chars, whose types the AST dump spells. This
+// reads an anonymous union too, which -fdump-record-layouts names by
+// its place in the file.
+func (b *binder) unionLayouts(clang string) {
+	var probed []*record
+	var probe strings.Builder
+	fmt.Fprintf(&probe, "#include %q\n", b.header)
+	for _, r := range sortedRecords(b.records) {
+		if r.tag != "union" || !r.complete || r.why != "" {
+			continue
+		}
+		fmt.Fprintf(&probe, "char deox_size_%d[sizeof(%s)];\nchar deox_align_%d[_Alignof(%s)];\n", len(probed), r.spell, len(probed), r.spell)
+		probed = append(probed, r)
+	}
+	if len(probed) == 0 {
+		return
+	}
+	dir, err := os.MkdirTemp("", "deox-bind-")
+	if err != nil {
+		return
+	}
+	defer os.RemoveAll(dir)
+	path := filepath.Join(dir, "union.c")
+	if err := os.WriteFile(path, []byte(probe.String()), 0o644); err != nil {
+		return
+	}
+	args := append(append([]string{}, b.opts.Flags...), "-x", "c", "-fsyntax-only", "-w", "-Xclang", "-ast-dump=json", "-Xclang", "-ast-dump-filter=deox_", path)
+	out, err := exec.Command(clang, args...).Output()
+	if err != nil {
+		return
+	}
+	size, align := map[int]int64{}, map[int]int64{}
+	for _, m := range unionProbe.FindAllStringSubmatch(string(out), -1) {
+		i, _ := strconv.Atoi(m[2])
+		n, _ := strconv.ParseInt(m[3], 10, 64)
+		if m[1] == "size" {
+			size[i] = n
+		} else {
+			align[i] = n
+		}
+	}
+	for i, r := range probed {
+		if size[i] > 0 && align[i] > 0 {
+			r.size, r.align, r.known = size[i], align[i], true
+		}
+	}
+}

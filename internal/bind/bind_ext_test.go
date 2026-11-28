@@ -51,11 +51,11 @@ func TestBind(t *testing.T) {
 		"extern \"c\" fn demo_each(c: *mut demo_ctx, cb: extern \"c\" fn(*mut ffi.c_void, *ffi.c_char) -> ffi.c_int, user: *mut ffi.c_void)",
 		"extern \"c\" fn demo_center(pts: *demo_point, n: u32) -> demo_point",
 		"extern \"c\" fn demo_measure(h: *demo_holder, v: *mut demo_value, f: *mut demo_flags) -> ffi.c_ulong",
-		"// Opaque here: a union has no layout deoxlang can write. Use it through pointers.\n@c struct demo_value { }",
+		"// A union of C's: read a member through a pointer to it.\n@c @align(8) @size(8) struct demo_value {\n    @offset(0) bytes: [8]u8\n}",
 		"// Opaque here: it has bit-fields. Use it through pointers.\n@c struct demo_flags { }",
 		"// demo_precise is not bound: C's long double has no deoxlang type",
 		"extern \"c\" fn demo_type_names(type: ffi.c_int, fn_: ffi.c_int, a2: *mut ffi.c_char) -> ffi.c_int",
-		"// Opaque here: field v: union demo_value cannot be bound by value: a union has no layout deoxlang can write. Use it through pointers.\n@c struct demo_holder { }",
+		"@c @size(16) struct demo_holder {\n    @offset(0) v: demo_value\n    @offset(8) n: ffi.c_int\n}",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("no %q in:\n%s", want, text)
@@ -68,6 +68,63 @@ func TestBind(t *testing.T) {
 	}
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "demo.dx"), []byte(strings.Replace(text, `link "demo"`, "", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "main.dx"), []byte("fn main() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	std, _ := filepath.Abs("../../std")
+	if _, errs := checker.CheckDir(checker.Config{StdRoot: std}, dir); len(errs) > 0 {
+		t.Errorf("the bindings do not check: %v\n%s", errs, text)
+	}
+}
+
+// TestBindUmbrella binds testdata/umbrella/game/game.h, laid out as
+// SDL3's headers are: an umbrella that declares nothing, whose
+// directory is bound with it; an event that is a union, held by value
+// in a struct, and an anonymous union member, each bound as its bytes;
+// flags under a function-like macro, a cast and |, read as the
+// preprocessor expands them or as a constant expression; and that the
+// whole checks.
+func TestBindUmbrella(t *testing.T) {
+	alone := func(opts bind.Options) string {
+		var out bytes.Buffer
+		opts.Header, opts.Clang = "testdata/umbrella/game/game.h", clang(t)
+		if err := bind.Bind(opts, &out); err != nil {
+			t.Fatal(err)
+		}
+		return out.String()
+	}
+	// Without the directory, the umbrella binds what it declares itself:
+	// nothing, and not what its siblings declare.
+	if text := alone(bind.Options{}); strings.Contains(text, "Game_") {
+		t.Errorf("the umbrella alone binds its siblings:\n%s", text)
+	}
+	text := alone(bind.Options{Dir: "testdata/umbrella/game"})
+	for _, want := range []string{
+		"pub let GAME_INIT_VIDEO = 0x00000020",
+		"pub let GAME_INIT_AUDIO = 0x10",
+		"pub let GAME_INIT_ALL = (GAME_INIT_VIDEO | GAME_INIT_AUDIO)",
+		"pub let GAME_WINDOW_RESIZABLE = 0x0000000000000020",
+		"pub let GAME_WINDOW_HIGH = (1 << 40)",
+		"pub let GAME_EVENT_KEY = 0x300",
+		"// A union of C's: read a member through a pointer to it.\n@c @align(8) @size(64) struct Game_Event {\n    @offset(0) bytes: [64]u8\n}",
+		"@c @size(72) struct Game_Queued {\n    @offset(0) n: ffi.c_int\n    @offset(8) ev: Game_Event\n}",
+		"@c @size(12) struct Game_Binding {\n    @offset(0) kind: ffi.c_int\n    @offset(4) input: Game_Binding_input\n}",
+		"@c @align(4) @size(8) struct Game_Binding_input {\n    @offset(0) bytes: [8]u8\n}",
+		"@c @size(24) struct Game_KeyEvent {",
+		"extern \"c\" fn Game_PollEvent(ev: *mut Game_Event) -> ffi.c_int",
+		"extern \"c\" fn Game_Echo(ev: Game_Event) -> Game_Event",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("no %q in:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "GAME_NOT_A_NUMBER") || strings.Contains(text, "GAME_UINT64_C") {
+		t.Errorf("a macro that is not a constant is bound:\n%s", text)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "game.dx"), []byte(text), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "main.dx"), []byte("fn main() {}\n"), 0o644); err != nil {

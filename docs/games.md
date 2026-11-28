@@ -1,7 +1,8 @@
 # A game framework through the FFI: a design sketch
 
-Status: a sketch, nothing of it built. The main thread is
-docs/gui.md's (#85). It is written to find out whether a C
+Status: a sketch, being built step by step. Step 1 is done; its
+*Done* paragraph says what was built and how it is tested. The main
+thread is docs/gui.md's (#85). It is written to find out whether a C
 game framework can be used from deoxlang as it is written, through
 `import "SDL3/SDL.h"`, by a small game that CI plays without a screen,
 and to fix what that finds wrong with the FFI. It is issue
@@ -263,6 +264,35 @@ Each step is one pull request with its tests.
    checks, imported as a header by a program that declares the union,
    passes it to C and reads a member, in `TestPrograms` and
    `TestLLVMBackend`; demo.h's expectations change for its union.
+
+   *Done.* `bind.Options.Dir` (`deox bind -dir DIR`) makes the headers
+   under a directory the binding's own, and a header imported by a
+   path with a directory part, `import "SDL3/SDL.h"`, binds its
+   directory (internal/checker/header.go). Writing it found that a
+   declaration in a header the bound one includes was taken for the
+   includer's, since clang's `includedFrom` names a file too: `files`
+   skips it now, so an umbrella binds nothing without its directory. A
+   union is an `@c @align(a) @size(n)` struct of `bytes: [n]u8`, its
+   size and alignment read by `unionLayouts` (internal/bind/layout.go)
+   from `char[sizeof]` and `char[_Alignof]` probes, which reach an
+   anonymous union through `__typeof__` of its field; a named field of
+   an anonymous union type is a union named after the struct and the
+   field, `Game_Binding_input`. An anonymous struct member is opaque,
+   as before. A macro not read as written is read as the preprocessor
+   expands it (`expandMacros`), with parentheses and a cast around a
+   literal taken off, and then as a constant expression of integers and
+   the macros read, joined by `| & << >> + - *`, over its definition or
+   its expansion. A macro is a `pub let` of `int`, so a flag is
+   converted where a `u32` is wanted: `GAME_EVENT_MOVE as u32`. Tested
+   by `TestBindUmbrella` (internal/bind), which binds
+   testdata/umbrella/game/ with and without its directory and checks
+   the result, by `TestBind`'s union and the struct that holds it, and
+   by `TestUmbrellaHeader` (internal/cgen), which imports the header
+   from a program that fills the union in C, reads two of its members
+   through pointers, passes and returns it by value, writes through an
+   anonymous union member and prints the flags, under both backends;
+   a test of its own rather than an entry of the tables, since it links
+   the C that implements the header.
 2. **The main thread** is docs/gui.md's step 1 (#85), built there.
    This step waits for it and adds what a game needs of it: a program
    that calls `SDL_Init` and makes a window inside `main_thread`, run

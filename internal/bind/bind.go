@@ -16,6 +16,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -38,6 +39,10 @@ type Options struct {
 	// fields, for a package that is the header: `import "zlib.h"`
 	// binds it when the program is built (SPEC §9).
 	Export bool
+	// Dir, when set, is a directory whose headers are the binding's
+	// own as the header's are: SDL3/ for SDL3/SDL.h, which declares
+	// nothing itself and includes its siblings.
+	Dir string
 }
 
 // node is a JSON object with its keys in the order clang wrote them,
@@ -129,6 +134,10 @@ func files(root *node) map[*node]string {
 		switch v := v.(type) {
 		case *node:
 			for i, k := range v.keys {
+				if k == "includedFrom" {
+					// The file that included this one, not where it is.
+					continue
+				}
 				if k == "file" {
 					if s, ok := v.vals[i].(string); ok {
 						cur = s
@@ -169,8 +178,13 @@ type record struct {
 	// field at the next byte (checkLayouts).
 	asPacked bool
 	byName   bool // anonymous, spelled by the typedef that names it
-	file     string
-	order    int
+	// spell is the type in C: "struct x", a typedef's name, or the
+	// __typeof__ of the field an anonymous union is the type of.
+	spell string
+	// align is a union's alignment, which its bytes are given.
+	align int64
+	file  string
+	order int
 	// size and offsets are the struct's layout as clang reports it
 	// (readLayouts), written as @size and @offset so that the checker
 	// holds the binding to it; known says they were read.
@@ -217,6 +231,7 @@ type function struct {
 type binder struct {
 	opts     Options
 	header   string
+	dir      string             // opts.Dir, absolute and ending in a separator
 	records  map[string]*record // by tag name: "struct x" and "union x"
 	enums    map[string]*enum   // by tag name, or the typedef's for an anonymous one
 	typedefs map[string]*typedef
@@ -232,6 +247,8 @@ type binder struct {
 
 type macro struct {
 	name, value string
+	def         string // as written, when value is not
+	exp         string // as the preprocessor expands it, when value is not
 	order       int
 }
 
@@ -263,9 +280,17 @@ func Bind(opts Options, w io.Writer) error {
 	}
 	b := &binder{opts: opts, header: header, records: map[string]*record{}, enums: map[string]*enum{},
 		typedefs: map[string]*typedef{}, want: map[string]bool{}}
+	if opts.Dir != "" {
+		dir, err := filepath.Abs(opts.Dir)
+		if err != nil {
+			return err
+		}
+		b.dir = dir + string(filepath.Separator)
+	}
 	b.collect(root)
 	b.checkLayouts(clang)
 	b.readLayouts(clang)
+	b.unionLayouts(clang)
 	if err := b.readMacros(clang, header); err != nil {
 		return err
 	}
@@ -273,8 +298,8 @@ func Bind(opts Options, w io.Writer) error {
 }
 
 // ours says whether a file is one whose declarations are bound: the
-// header, and the headers under a directory named after it, foo/ for
-// foo.h, where a library keeps the rest.
+// header, the headers under a directory named after it, foo/ for
+// foo.h, where a library keeps the rest, and those under opts.Dir.
 func (b *binder) ours(file string) bool {
 	if b.opts.All {
 		return true
@@ -286,7 +311,7 @@ func (b *binder) ours(file string) bool {
 		return true
 	}
 	sub := strings.TrimSuffix(b.header, filepath.Ext(b.header)) + string(filepath.Separator)
-	return strings.HasPrefix(file, sub)
+	return strings.HasPrefix(file, sub) || b.dir != "" && strings.HasPrefix(file, b.dir)
 }
 
 func (b *binder) named(name string) bool {
@@ -406,13 +431,23 @@ var defineLine = regexp.MustCompile(`^#define ([A-Za-z_][A-Za-z0-9_]*) (.+)$`)
 var lineMarker = regexp.MustCompile(`^# \d+ "([^"]*)"`)
 
 // record registers a struct or union, and the named ones declared
-// inside it, which C puts in the file's scope.
+// inside it, which C puts in the file's scope. A union's members are
+// not its layout: it is bound as its bytes (unionLayouts).
 func (b *binder) record(d *node, anon map[string]string, file string, order int) {
 	name := d.str("name")
 	if name == "" {
 		name = anon[d.str("id")]
 	}
 	r := &record{name: name, tag: d.str("tagUsed"), complete: d.get("completeDefinition") == true, file: file, order: order, byName: d.str("name") == ""}
+	r.spell = r.tag + " " + name
+	if r.byName {
+		r.spell = name
+	}
+	if s, ok := anon["spell:"+d.str("id")]; ok {
+		r.spell = s
+	}
+	isUnion := r.tag == "union"
+	var unnamed *node // an anonymous record, which the next field may be of
 	for _, f := range d.inner() {
 		switch f.str("kind") {
 		case "PackedAttr":
@@ -436,6 +471,9 @@ func (b *binder) record(d *node, anon map[string]string, file string, order int)
 					}
 				}
 			}
+			if isUnion {
+				continue
+			}
 			if f.get("isBitfield") == true {
 				r.why = "it has bit-fields"
 				continue
@@ -445,16 +483,27 @@ func (b *binder) record(d *node, anon map[string]string, file string, order int)
 				r.why = err.Error()
 				continue
 			}
+			if t.kind == cTag && t.tag == "union" && strings.HasPrefix(t.name, "(") && unnamed != nil && name != "" && f.str("name") != "" {
+				// union { ... } input: a union of its own, named after
+				// the struct and the field.
+				gen := name + "_" + f.str("name")
+				anon[unnamed.str("id")] = gen
+				anon["spell:"+unnamed.str("id")] = fmt.Sprintf("__typeof__(((%s *)0)->%s)", r.spell, f.str("name"))
+				b.record(unnamed, anon, file, order)
+				t = &cType{kind: cTag, tag: "union", name: gen, isConst: t.isConst}
+			}
+			unnamed = nil
 			r.fields = append(r.fields, field{name: f.str("name"), typ: t})
 		case "RecordDecl":
+			if f.str("name") == "" && !isUnion {
+				unnamed = f
+				continue
+			}
 			b.record(f, anon, file, order)
 		}
 	}
 	if name == "" {
 		return
-	}
-	if r.tag == "union" {
-		r.why = "a union has no layout deoxlang can write"
 	}
 	key := r.tag + " " + name
 	if prev := b.records[key]; prev == nil || r.complete && !prev.complete {
@@ -466,7 +515,9 @@ func (b *binder) record(d *node, anon map[string]string, file string, order int)
 }
 
 // readMacros finds the object-like macros the header's files define
-// whose value is a number or a string.
+// whose value is a number or a string: as written, or as the
+// preprocessor expands it (expandMacros), or as a constant expression
+// over the others.
 func (b *binder) readMacros(clang, header string) error {
 	args := append(append([]string{}, b.opts.Flags...), "-x", "c", "-E", "-dD", header)
 	out, err := exec.Command(clang, args...).Output()
@@ -489,30 +540,181 @@ func (b *binder) readMacros(clang, header string) error {
 			// A name that starts with __ is the C implementation's own.
 			continue
 		}
-		if v, ok := macroValue(m[2]); ok {
-			// A macro defined again, as glibc's math.h does between
-			// #undefs, is what it was defined to last.
-			kept := false
-			for j := range b.macros {
-				if b.macros[j].name == m[1] {
-					b.macros[j].value, kept = v, true
-				}
+		v, ok := macroValue(m[2])
+		if !ok {
+			// Kept for the second look, with its definition.
+			v = ""
+		}
+		// A macro defined again, as glibc's math.h does between
+		// #undefs, is what it was defined to last.
+		kept := false
+		for j := range b.macros {
+			if b.macros[j].name == m[1] {
+				b.macros[j].value, b.macros[j].def, kept = v, m[2], true
 			}
-			if !kept {
-				b.macros = append(b.macros, macro{name: m[1], value: v, order: i})
+		}
+		if !kept {
+			b.macros = append(b.macros, macro{name: m[1], value: v, def: m[2], order: i})
+		}
+	}
+	b.expandMacros(clang)
+	// A constant expression of the others, A | B, until none is added.
+	for more := true; more; {
+		more = false
+		known := map[string]bool{}
+		for _, m := range b.macros {
+			if m.value != "" {
+				known[m.name] = true
+			}
+		}
+		for j := range b.macros {
+			if b.macros[j].value != "" {
+				continue
+			}
+			for _, text := range []string{b.macros[j].def, b.macros[j].exp} {
+				if v, ok := constExpr(text, known); ok && b.macros[j].value == "" {
+					b.macros[j].value, more = v, true
+				}
 			}
 		}
 	}
+	kept := b.macros[:0]
+	for _, m := range b.macros {
+		if m.value != "" {
+			kept = append(kept, m)
+		}
+	}
+	b.macros = kept
 	return nil
 }
 
+// expandMacros gives each macro not yet read the value of its
+// expansion: SDL_UINT64_C(0x20) is read as the 0x20ULL it becomes.
+func (b *binder) expandMacros(clang string) {
+	var probe strings.Builder
+	fmt.Fprintf(&probe, "#include %q\n", b.header)
+	n := 0
+	for j, m := range b.macros {
+		if m.value == "" {
+			fmt.Fprintf(&probe, "deox_macro_%d %s\n", j, m.name)
+			n++
+		}
+	}
+	if n == 0 {
+		return
+	}
+	dir, err := os.MkdirTemp("", "deox-bind-")
+	if err != nil {
+		return
+	}
+	defer os.RemoveAll(dir)
+	path := filepath.Join(dir, "macros.c")
+	if err := os.WriteFile(path, []byte(probe.String()), 0o644); err != nil {
+		return
+	}
+	args := append(append([]string{}, b.opts.Flags...), "-x", "c", "-E", "-P", path)
+	out, err := exec.Command(clang, args...).Output()
+	if err != nil {
+		return
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		m := expandedLine.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		j, _ := strconv.Atoi(m[1])
+		if j < len(b.macros) && b.macros[j].value == "" {
+			if v, ok := macroValue(m[2]); ok {
+				b.macros[j].value = v
+			} else {
+				b.macros[j].exp = m[2]
+			}
+		}
+	}
+}
+
+var expandedLine = regexp.MustCompile(`^deox_macro_(\d+) (.+)$`)
+
+var exprToken = regexp.MustCompile(`^\s*(0[xX][0-9a-fA-F]+[uUlL]*|[0-9]+[uUlL]*|[A-Za-z_][A-Za-z0-9_]*|<<|>>|[|&()+*-])`)
+
+// constExpr is a macro's definition or expansion as a deoxlang
+// constant expression, when it is integers and the names of macros
+// already read, joined by
+// | & << >> + - * and parentheses, which mean the same on untyped
+// constants in both languages.
+func constExpr(def string, known map[string]bool) (string, bool) {
+	var out []string
+	for rest := strings.TrimSpace(def); rest != ""; rest = strings.TrimSpace(rest) {
+		m := exprToken.FindStringSubmatch(rest)
+		if m == nil {
+			return "", false
+		}
+		rest = rest[len(m[0]):]
+		tok := m[1]
+		switch c := tok[0]; {
+		case c >= '0' && c <= '9':
+			v, ok := macroValue(tok)
+			if !ok {
+				return "", false
+			}
+			tok = v
+		case c == '_' || c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z':
+			if !known[tok] {
+				return "", false
+			}
+			tok = safeName(tok)
+		}
+		out = append(out, tok)
+	}
+	if len(out) == 0 {
+		return "", false
+	}
+	var w strings.Builder
+	for i, tok := range out {
+		if i > 0 && tok != ")" && out[i-1] != "(" {
+			w.WriteByte(' ')
+		}
+		w.WriteString(tok)
+	}
+	return w.String(), true
+}
+
 var intLit = regexp.MustCompile(`^\(?\s*(-?)\s*(0[xX][0-9a-fA-F]+|0[0-7]*|[1-9][0-9]*)[uUlL]*\s*\)?$`)
+var castLit = regexp.MustCompile(`^\(\s*[A-Za-z_][A-Za-z0-9_ ]*\)\s*(\(.*\)|-?\s*[0-9][0-9a-fA-FxXuUlL]*)$`)
+
+// wraps says whether the parenthesis v opens is the one it ends with.
+func wraps(v string) bool {
+	depth := 0
+	for i, c := range v {
+		switch c {
+		case '(':
+			depth++
+		case ')':
+			depth--
+			if depth == 0 && i != len(v)-1 {
+				return false
+			}
+		}
+	}
+	return depth == 0
+}
+
 var strLit = regexp.MustCompile(`^"(?:[^"\\]|\\.)*"$`)
 
 // macroValue is a macro's value as a deoxlang literal, when it is a
 // plain integer or string.
 func macroValue(v string) (string, bool) {
 	v = strings.TrimSpace(v)
+	for {
+		// ((Uint32)0x1u): a literal in parentheses, or under a cast.
+		if m := castLit.FindStringSubmatch(v); m != nil {
+			v = strings.TrimSpace(m[1])
+		} else if len(v) > 1 && v[0] == '(' && v[len(v)-1] == ')' && wraps(v) {
+			v = strings.TrimSpace(v[1 : len(v)-1])
+		} else {
+			break
+		}
+	}
 	if m := intLit.FindStringSubmatch(v); m != nil {
 		n := m[2]
 		if len(n) > 1 && n[0] == '0' && n[1] != 'x' && n[1] != 'X' {
@@ -852,6 +1054,13 @@ func (b *binder) layout(r *record) error {
 	if r.checking || r.laidOut {
 		return nil
 	}
+	if r.tag == "union" {
+		if !r.known {
+			return fmt.Errorf("clang did not report its size")
+		}
+		r.laidOut = true
+		return nil
+	}
 	r.checking = true
 	defer func() { r.checking = false }()
 	for _, f := range r.fields {
@@ -938,6 +1147,15 @@ func (b *binder) definition(key string) (string, int, error) {
 				why = fmt.Sprintf("// Opaque here: %s. Use it through pointers.\n", r.why)
 			}
 			return fmt.Sprintf("%s@c %sstruct %s { }", why, b.pub(), name), r.order, nil
+		}
+		if r.tag == "union" {
+			// Its bytes, at its alignment: it can be declared, passed and
+			// held, and a member is read through a pointer to it.
+			align := ""
+			if r.align > 1 {
+				align = fmt.Sprintf("@align(%d) ", r.align)
+			}
+			return fmt.Sprintf("// A union of C's: read a member through a pointer to it.\n@c %s@size(%d) %sstruct %s {\n    @offset(0) %sbytes: [%d]u8\n}", align, r.size, b.pub(), name, b.pub(), r.size), r.order, nil
 		}
 		var fs []string
 		for i, f := range r.fields {

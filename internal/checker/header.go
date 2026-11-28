@@ -71,7 +71,13 @@ func (c *Checker) loadHeader(path, importer string) (*pkg, error) {
 	if near != "" {
 		flags = append(flags, "-I", near)
 	}
-	text, err := boundHeader(header, clang, flags)
+	// A header in a directory, SDL3/SDL.h, binds the directory with it:
+	// an umbrella header declares little itself.
+	dir := ""
+	if strings.Contains(path, "/") {
+		dir = filepath.Dir(header)
+	}
+	text, err := boundHeader(header, dir, clang, flags)
 	if err != nil {
 		return nil, err
 	}
@@ -121,17 +127,17 @@ func systemHeader(clang, path string) (string, error) {
 // a header that changes is bound again.
 var bound sync.Map
 
-func boundHeader(header, clang string, flags []string) ([]byte, error) {
+func boundHeader(header, dir, clang string, flags []string) ([]byte, error) {
 	st, err := os.Stat(header)
 	if err != nil {
 		return nil, err
 	}
-	key := fmt.Sprintf("%s\x00%d\x00%d\x00%s\x00%s", header, st.Size(), st.ModTime().UnixNano(), clang, strings.Join(flags, "\x00"))
+	key := fmt.Sprintf("%s\x00%s\x00%d\x00%d\x00%s\x00%s", header, dir, st.Size(), st.ModTime().UnixNano(), clang, strings.Join(flags, "\x00"))
 	if text, ok := bound.Load(key); ok {
 		return text.([]byte), nil
 	}
 	var src bytes.Buffer
-	if err := bind.Bind(bind.Options{Header: header, Clang: clang, Flags: flags, Export: true}, &src); err != nil {
+	if err := bind.Bind(bind.Options{Header: header, Dir: dir, Clang: clang, Flags: flags, Export: true}, &src); err != nil {
 		return nil, err
 	}
 	bound.Store(key, src.Bytes())
