@@ -28,8 +28,11 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>scopes.md</b></nav>
 <main>
 <h1 id="structured-concurrency-a-design-sketch"><a href="#structured-concurrency-a-design-sketch">Structured concurrency: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. Nothing of it is implemented. It is
-written to find out whether a task can be given a lexical lifetime in
+<p>Status: a sketch, not a decision. Step 1 of "How it would be built"
+is done, and its <em>Done</em> paragraph says what was built and how it is
+tested; the rest is not implemented. The scope's spawn is spelled
+<code>s.start(f)</code>, since <code>spawn</code> is a keyword: read <code>s.spawn</code> below as
+that. The sketch was written to find out whether a task can be given a lexical lifetime in
 deoxlang, so that the tasks a function starts end before it returns,
 and what that buys: results without channels, errors that cancel,
 cancellation without a <code>ctx</code> argument, and tasks that borrow.</p>
@@ -331,7 +334,8 @@ what the types already say.</li>
 <h2 id="how-it-would-be-built"><a href="#how-it-would-be-built">How it would be built</a></h2>
 <p>Each step stands alone, with its own test:</p>
 <ol>
-<li>**<code>std/task</code> and <code>dx_scope</code>, with moved captures only.** <code>Scope</code>,
+<li>
+<p>**<code>std/task</code> and <code>dx_scope</code>, with moved captures only.** <code>Scope</code>,
 <code>spawn</code>, <code>wait</code>, <code>Handle.take</code>, the destructor's cancel and join;
 cancellation seen only through <code>task.check()</code> and
 <code>task.cancelled()</code>. Touches <code>std/task/task.dx</code> (new, <code>@builtin</code>),
@@ -339,7 +343,54 @@ cancellation seen only through <code>task.check()</code> and
 <code>spawn.go</code>), <code>internal/cgen/body.go</code> (<code>emitThunk</code>), and
 <code>runtime/deox.c</code>. Test: <code>TestTaskScopes</code> in the checker, std/task's
 tests (first error wins, siblings end, results in order of take),
-and <code>examples/wordcount.dx</code> rewritten without its channel.</li>
+and <code>examples/wordcount.dx</code> rewritten without its channel.</p>
+<p><em>Done.</em> <code>std/task</code> is written in deoxlang over <code>sync</code>: a <code>Scope[E]</code>
+holds a wait group of its running children, an atomic cancellation
+flag and a cell for the first error; <code>task.scope()</code> is
+<code>Scope[Error]</code>, and <code>Scope[E].new()</code> takes any <code>E</code>. <code>s.start(f)</code> is
+the spawn (<code>spawn</code> is a keyword, and a selector that may be one would
+be new grammar, in the tree-sitter parser as well): <code>f</code> is a
+<code>fn() -&gt; Result[T, E]</code>, its result goes into the <code>Handle[T]</code>'s cell,
+and its error, when its task is the one that sets the flag, into the
+scope's. <code>wait</code> takes the scope apart with a pattern, so its
+destructor does not run, waits on the group and returns the stored
+error; the destructor sets the flag and waits. <code>take</code> panics on an
+empty cell, the case step 2 makes a compile error.
+Three things are not deoxlang. The checker treats a closure
+passed to <code>Scope.start</code> as a spawned one (<code>isTaskSpawn</code> in
+<code>spawn.go</code>): captures by move, each shareable, and a function value
+with an environment is refused with the edit that fixes it. The
+closure is a closure value, whose environment drops its captures,
+so unlike a spawned one its body may not move a capture out: it
+returns <code>path.copy()</code>, as wordcount does. The closure is marked
+<code>Task</code>, and both backends' closure builders
+(<code>genClosure</code>, <code>closureValue</code>) run the share walk over its captures,
+as <code>emitThunk</code> does for a spawn. Two private builtins of std/task's:
+<code>launch</code>, which hands the closure to <code>dx_spawn_scoped</code> in the
+runtime, and <code>cell</code>, <code>sync.mutex</code> without its <code>shareable</code> bound.
+And the runtime's task carries the flag (<code>dx_task.scope</code>, in
+<code>deox.c</code> and in <code>deox_tasks.c</code> for WebAssembly), which
+<code>task.cancelled()</code> reads; a scoped task holds a count on the flag
+and on the wait group, and once its closure has returned it collects
+its cycles, forgets the flag and drops the closure, and only then
+leaves the group. So when <code>wait</code> returns nothing of a child refers
+to what it handed over, and neither <code>T</code> nor <code>E</code> needs to be
+shareable: the boxed <code>Error</code>, an interface, never is. No <code>dx_scope</code>
+struct was needed yet; it comes with nesting and deadlines (step 4).
+Tested by <code>TestTaskScopes</code> (<code>internal/checker/scopes_test.go</code>: the
+boxed and typed scopes, <code>check()?</code> lifting into both, a named
+function, a capture that moves, and a capture consumed in the body,
+the borrow, the <code>ref mut</code> and the closure value refused, each
+message whole); std/task's tests,
+under both backends and the simulated scheduler (results taken in
+reverse order of start, the first error winning over the siblings'
+<code>Cancelled</code> and every sibling ended, <code>break</code>, <code>continue</code> and
+<code>return</code> out of the block joining, a boxed error and a list crossing,
+nothing cancelled outside a scope), clean under AddressSanitizer;
+and <code>examples/wordcount.dx</code>,
+whose tasks return each file's <code>Result</code> as their value and whose
+report now comes in the order of its arguments.</p>
+</li>
 <li><strong>The static checks:</strong> <code>wait</code> on every path that falls off the
 block, <code>take</code> after <code>wait</code>, a <code>Scope</code> only in a <code>with</code>, the lift of
 <code>task.Error</code> into <code>E</code>. Touches <code>internal/checker/stmt.go</code>
