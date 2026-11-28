@@ -227,8 +227,16 @@ static void dx_chan_put(dx_chan *c, const void *elem) {
 	c->len++;
 }
 
+/* Marks c as carrying secrets: each slot is wiped once its value is
+ * taken, and the buffer when the channel is freed (docs/secrets.md). */
+dx_chan *dx_chan_wiping(dx_chan *c) {
+	c->wipe = true;
+	return c;
+}
+
 static void dx_chan_take(dx_chan *c, void *out) {
 	memcpy(out, c->buf + c->head * c->elem, c->elem);
+	if (c->wipe) dx_rt_wipe(c->buf + c->head * c->elem, c->elem);
 	c->head = (c->head + 1) % c->cap;
 	c->len--;
 }
@@ -346,6 +354,7 @@ void dx_chan_drop(dx_chan *c) {
 		}
 	}
 	dx_lock_nop(&c->mu);
+	if (c->wipe && c->buf != NULL) dx_rt_wipe(c->buf, c->elem * c->cap);
 	free(c->buf);
 	free(c);
 }

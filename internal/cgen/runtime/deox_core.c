@@ -233,6 +233,23 @@ void dx_list_grow(dx_list_raw *l, dx_size elem_size) {
 	l->cap = cap;
 }
 
+/* The growth of a list that holds secrets (docs/secrets.md): realloc
+ * would leave the old buffer to the allocator as it was, so the
+ * elements are copied to a new one and the old one is wiped, its
+ * whole capacity, before it is freed. */
+void dx_list_grow_wipe(dx_list_raw *l, dx_size elem_size) {
+	dx_size cap = l->cap ? l->cap * 2 : 8;
+	void *items = malloc(cap * elem_size);
+	if (items == NULL) dx_panic_cstr("out of memory");
+	if (l->len) __builtin_memcpy(items, l->items, l->len * elem_size);
+	if (l->items != NULL) {
+		dx_rt_wipe(l->items, l->cap * elem_size);
+		free(l->items);
+	}
+	l->items = items;
+	l->cap = cap;
+}
+
 void dx_sort(void *items, dx_size n, dx_size elem_size,
 	bool (*less)(void *ctx, const void *a, const void *b), void *ctx) {
 	if (n < 2) return;

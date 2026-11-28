@@ -78,6 +78,11 @@ value passed or returned by value, a register, a strbuf or List
 that grew and left its smaller buffer behind. It narrows the window
 in which a memory dump or a later bug shows the secret; it does not
 close it.</p>
+<p>Storage typed as holding a <code>Secret[T]</code> (docs/secrets.md) is wiped
+without a call: a local array or struct of secrets at the end of its
+scope, by every path out of it; a <code>List[Secret[T]]</code> when it grows,
+the buffer it leaves, and when it is dropped, its whole capacity; and
+the slot of a channel of secrets once its value is received.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#equal"><code>pub fn equal(a: string, b: string) -&gt; bool</code></a></li>
@@ -175,7 +180,9 @@ of such, and is left holding zeros. A string cannot be wiped.</p>
 length is unchanged. An element that was popped or truncated away
 is not reached, nor are the smaller buffers a List left behind as
 it grew: wipe before shrinking, and fill a List that will hold a
-secret to its full size before the secret goes in.</p>
+secret to its full size before the secret goes in. A List of
+<code>Secret[T]</code> wipes the buffers it leaves as it grows, and its whole
+capacity when it is dropped, by itself.</p>
 <h3 id="wipe_bytes"><a href="#wipe_bytes">fn wipe_bytes</a></h3>
 <pre>pub fn wipe_bytes(buf: mut []u8)</pre>
 <p>Overwrites the bytes buf views with zeros, as wipe does: part of an

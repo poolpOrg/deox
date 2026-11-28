@@ -37,8 +37,8 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "prelude..close":
 		body = "dx_chan_close(p_ch);"
 	case "prelude.List.push":
-		et := g.cType(sig.Recv.Type.(*types.Named).Args[0])
-		body = fmt.Sprintf("if (self->len == self->cap) dx_list_grow((dx_list_raw *)self, sizeof(%s));\n\tself->items[self->len++] = p_x;", et)
+		elem := sig.Recv.Type.(*types.Named).Args[0]
+		body = fmt.Sprintf("if (self->len == self->cap) %s((dx_list_raw *)self, sizeof(%s));\n\tself->items[self->len++] = p_x;", listGrowFn(elem), g.cType(elem))
 	case "prelude.List.get":
 		rt := g.cType(sig.Result)
 		body = fmt.Sprintf("if (p_i >= self.len) return %s;\n\treturn %s;", g.optNone(sig.Result), g.optSome(sig.Result, "self.items[p_i]"))
@@ -65,8 +65,12 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = fmt.Sprintf("for (dx_size i = 0; i < self.len; i++) if (%s(&self.items[i], &p_x)) return %s;\n\treturn %s;", g.eqFn(et), g.optSome(sig.Result, "i"), g.optNone(sig.Result))
 	case "prelude.List.extend":
 		// The elements move; only the other list's buffer is freed.
-		et := g.cType(sig.Recv.Type.(*types.Named).Args[0])
-		body = fmt.Sprintf("for (dx_size i = 0; i < p_other.len; i++) {\n\t\tif (self->len == self->cap) dx_list_grow((dx_list_raw *)self, sizeof(%s));\n\t\tself->items[self->len++] = p_other.items[i];\n\t}\n\tfree(p_other.items);", et)
+		elem := sig.Recv.Type.(*types.Named).Args[0]
+		free := "free(p_other.items);"
+		if types.HoldsSecret(elem) {
+			free = fmt.Sprintf("dx_rt_wipe(p_other.items, p_other.cap * sizeof(%s));\n\tfree(p_other.items);", g.cType(elem))
+		}
+		body = fmt.Sprintf("for (dx_size i = 0; i < p_other.len; i++) {\n\t\tif (self->len == self->cap) %s((dx_list_raw *)self, sizeof(%s));\n\t\tself->items[self->len++] = p_other.items[i];\n\t}\n\t%s", listGrowFn(elem), g.cType(elem), free)
 	case "prelude.Map.values":
 		mapT := sig.Recv.Type.(*types.Named)
 		rt := g.cType(sig.Result)
@@ -106,8 +110,9 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = fmt.Sprintf("%s(self->items, self->len, %s, &p_less);\n\t%s", sorter, tramp, g.dropLocal(sig.Params[0], "p_less"))
 	case "prelude.List.map":
 		rt := g.cType(sig.Result)
-		ut := g.cType(sig.Result.(*types.Named).Args[0])
-		body = fmt.Sprintf("%s out = { NULL, 0, 0 };\n\tfor (dx_size i = 0; i < self.len; i++) {\n\t\tif (out.len == out.cap) dx_list_grow((dx_list_raw *)&out, sizeof(%s));\n\t\tout.items[out.len++] = p_f.fn(p_f.env, self.items[i]);\n\t}\n\t%s\n\treturn out;", rt, ut, g.dropLocal(sig.Params[0], "p_f"))
+		uelem := sig.Result.(*types.Named).Args[0]
+		ut := g.cType(uelem)
+		body = fmt.Sprintf("%s out = { NULL, 0, 0 };\n\tfor (dx_size i = 0; i < self.len; i++) {\n\t\tif (out.len == out.cap) "+listGrowFn(uelem)+"((dx_list_raw *)&out, sizeof(%s));\n\t\tout.items[out.len++] = p_f.fn(p_f.env, self.items[i]);\n\t}\n\t%s\n\treturn out;", rt, ut, g.dropLocal(sig.Params[0], "p_f"))
 	case "prelude.Map.insert":
 		body = g.mapInsertBody(inst)
 	case "prelude.Map.get":
@@ -943,4 +948,24 @@ func (g *Gen) ioErrorExpr(t types.Type, errnoVar string) string {
 	ct := g.cType(n)
 	return fmt.Sprintf("(%s == ENOENT ? (%s){ .tag = %d } : (%s == EACCES || %s == EPERM) ? (%s){ .tag = %d } : %s == ECANCELED ? (%s){ .tag = %d } : (%s){ .tag = %d, .u.v_Other = { .m_code = (dx_int)%s } })",
 		errnoVar, ct, notFound, errnoVar, errnoVar, ct, perm, errnoVar, ct, cancelled, ct, other, errnoVar)
+}
+
+// listGrowFn is the runtime's growth of a List of elem: one that wipes
+// the buffer it leaves when the elements hold secrets
+// (docs/secrets.md), plain realloc otherwise.
+func listGrowFn(elem types.Type) string {
+	if types.HoldsSecret(elem) {
+		return "dx_list_grow_wipe"
+	}
+	return "dx_list_grow"
+}
+
+// wipingChan is the C that makes a channel of elem by mk, marked to
+// wipe each slot once its value is received when the elements hold
+// secrets (docs/secrets.md).
+func wipingChan(elem types.Type, mk string) string {
+	if types.HoldsSecret(elem) {
+		return "dx_chan_wiping(" + mk + ")"
+	}
+	return mk
 }

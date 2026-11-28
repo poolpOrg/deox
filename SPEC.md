@@ -1734,6 +1734,16 @@ the rules constant-time code is written by (docs/secrets.md):
   `equatable`, `ordered`, `hashable`, `numeric` or `formattable`: a
   `List`, a `chan` or an `Option` holds one, a `Map` key cannot be one,
   and no generic code can branch on one.
+- Storage that holds secrets is overwritten with zeros where it ends,
+  through the runtime's wipe, which no optimiser may drop: a local
+  array, struct or tuple with a secret in it and nothing to drop, at
+  the end of its scope by every path out of it (the end of the block,
+  `return`, `?`, `break`, `continue`); the buffer a `List` of such
+  elements leaves when it grows, and its whole capacity when it is
+  dropped; and the slot of a channel of them once its value is
+  received, and its buffer when it is freed. A scalar secret, a
+  parameter and a value a panic leaves behind are not wiped: a panic
+  ends the process (§7.6), and the wipes are not the panic handler's.
 
 Implementation status: the type, its rules and the masks are in, in
 both backends, and every mask a comparison makes passes a value
@@ -1743,8 +1753,8 @@ on amd64 and arm64 to it. std/crypto/subtle has the forms over
 secrets: `choose_secret` by a mask, `equal_secrets` giving one, `lookup`
 of a row of a table, and the `barrier` and `mask_of` they are made of,
 which both backends write in place of a call. The wipe of secret
-storage and the timing tests are not yet (docs/secrets.md, steps 4 to
-8).
+storage is in, in both backends. The timing tests are not yet
+(docs/secrets.md, steps 5 to 8).
 
 ## 5. Strings
 

@@ -28,7 +28,7 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>simd.md</b></nav>
 <main>
 <h1 id="portable-simd-a-design-sketch"><a href="#portable-simd-a-design-sketch">Portable SIMD: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Steps 1 and 2 of "How it
+<p>Status: a sketch, being built step by step. Steps 1 to 3 of "How it
 would be built" are done, the rest is not decided; the <em>Done</em>
 paragraphs say what was built and how it is tested. One name differs
 from the text below: a mask's select is <code>m.choose(a, b)</code>, as
@@ -326,12 +326,25 @@ blocks are not what it finds.</li>
 <h2 id="how-it-would-be-built"><a href="#how-it-would-be-built">How it would be built</a></h2>
 <p>Each step stands alone, with its own test:</p>
 <ol>
-<li>**No contraction, and <code>math.fma</code>.** Remove <code>contract</code> from the LLVM
+<li>
+<p>**No contraction, and <code>math.fma</code>.** Remove <code>contract</code> from the LLVM
 backend's scalar float operations (internal/cgen/llvm.go), and add
 <code>math.fma</code> as a builtin over C's <code>fma</code> (std/math/math.dx, both
 backends, and an exact one in <code>deox_float.c</code> for the freestanding
 runtime). Test: <code>mathsame.dx</code> gains products whose fused and
-unfused results differ, under both backends and arm64's qemu.</li>
+unfused results differ, under both backends and arm64's qemu.</p>
+<p><em>Done</em> with #2, before this sketch was merged. The LLVM backend's
+<code>fadd</code>, <code>fsub</code> and <code>fmul</code> carry no <code>contract</code> (<code>binary</code> in
+internal/cgen/llvm.go), and the comment on <code>target.MathFlags</code> says
+why they must not. <code>math.fma(x, y, z)</code> is a builtin over C's <code>fma</code>
+(std/math/math.dx), with an exact one on 128-bit integers in
+deox_free.c for the freestanding runtime. Tested by
+<code>TestNoFPContract</code>, which reads the IR for the flag and builds that
+IR for arm64, which must have no fused instruction; by mathsame.dx,
+whose fused and unfused cases differ, under both backends; and by
+<code>TestFreestandingMath</code>, which holds the freestanding <code>fma</code> bit for
+bit to the C library's.</p>
+</li>
 <li>
 <p>**<code>Simd[T, N]</code> and <code>Mask[T, N]</code>** in the prelude, the checker
 (lanes, widths, operators, trapping and named integer forms,
@@ -372,10 +385,38 @@ portable form and holds every build to the same output; by
 <code>TestSimdTraps</code> for overflow, negation, shift counts and lane
 indices in both forms; and by err/simd.dx.</p>
 </li>
-<li><strong>Loads and stores, and the bounds proof.</strong> The new shape in
+<li>
+<p><strong>Loads and stores, and the bounds proof.</strong> The new shape in
 internal/checker/bounds.go. Test: bounds_test cases for the shape
 and its failures; the generated C of <code>dot</code> has no <code>dx_bounds</code> in
-its loop.</li>
+its loop.</p>
+<p><em>Done.</em> <code>Simd[T, N].load(xs, i)</code> takes a <code>[]T</code> and
+<code>v.store(&amp;ys, i)</code> a <code>mut []T</code> (std/prelude/simd.dx), and each is
+one check, <code>i &lt;= len &amp;&amp; len - i &gt;= N</code>, which cannot wrap, with an
+index's message, <code>index out of range</code>. The bounds pass
+(<code>lanes</code> in internal/checker/bounds.go) reads a load or store as the
+indices <code>i</code> to <code>i + N - 1</code>: proven by a fact <code>i + k &lt; xs.len()</code> with
+<code>k &gt;= N - 1</code>, by <code>i + k &lt; c</code> on a fixed array with room for the
+last lane, or by a constant <code>i</code>, and an error when a constant puts a
+lane past a fixed array's end. <code>i + k &lt;= xs.len()</code> is now a fact,
+<code>i + k - 1 &lt; xs.len()</code>, which is the test a loop of loads writes,
+and a store's <code>&amp;ys</code> no longer drops what is known of <code>ys</code>'s length,
+since a store changes elements only. The slice may be <code>xs</code>, <code>&amp;xs</code>,
+<code>xs[..]</code> or <code>&amp;xs[..]</code>. A proven call is in <code>Info.LanesInBounds</code>,
+and the C backend writes it as the copy inline,
+<code>__builtin_memcpy</code>, rather than call the checked builtin
+(<code>simdLanesProven</code>); the LLVM backend compiles a function with
+vectors in C until step 5. A <code>mut</code> slice parameter keeps its checks,
+as it does for an index, since §2.6 gives it no facts. Tested by
+<code>TestLanesProofs</code>, the proven and checked shapes and their
+failures; by err/simd.dx for the constant errors; by ok/simd.dx,
+whose <code>dot</code> is the sketch's with <code>+</code> for <code>fma</code> against the same sum
+one element at a time, and whose stores go through an array and a
+slice variable, in every lowering of <code>TestSimdLowerings</code>; by
+<code>TestSimdLoadsProven</code>, which finds neither <code>dx_bounds</code> nor a call of
+the load in <code>dot</code>'s C; and by <code>TestSimdTraps</code> for a load past the
+end, one at an offset where <code>i + N</code> would wrap, and a store.</p>
+</li>
 <li><strong>Shuffles, reductions and the lane functions.</strong> Test: step 2's
 comparison extended, NaN lanes and the tree order of a sum included.</li>
 <li><strong>The LLVM backend,</strong> in internal/cgen/llvm*.go. Test: the programs

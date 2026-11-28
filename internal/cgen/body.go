@@ -142,6 +142,7 @@ type cleanup struct {
 	onErr  bool   // an errdefer: runs only on an exit through an error
 	xl     string // a handle whose exclusivity borrow is released, with xlLive its flag
 	xlLive string
+	wipe   string // a local holding secrets, overwritten with zeros (docs/secrets.md)
 }
 
 func (g *Gen) w(format string, args ...any) {
@@ -171,6 +172,27 @@ func (g *Gen) popScope() {
 	g.fn.scopes = g.fn.scopes[:len(g.fn.scopes)-1]
 }
 
+// addWipe has the local cv overwritten with zeros where its scope
+// ends, by every path out of it, when it is an array or a struct that
+// holds secrets (docs/secrets.md). A panic ends the process, so the
+// wipe is the scope's alone and not the panic handler's, and a
+// function that holds only secrets keeps the frame it had.
+func (g *Gen) addWipe(cv *cvar) {
+	if !wipesLocal(cv.typ) {
+		return
+	}
+	s := g.fn.scopes[len(g.fn.scopes)-1]
+	s.cleanups = append(s.cleanups, cleanup{wipe: cv.name})
+}
+
+// wipesLocal reports whether a local of type t is wiped at the end of
+// its scope: an array, struct or tuple with a secret in it, with
+// nothing to drop. A scalar secret lives in a register, or in a slot
+// the next frame reuses, and wiping it would force it into memory.
+func wipesLocal(t types.Type) bool {
+	return types.HoldsSecret(t) && !types.IsSecret(t) && isTrivial(t)
+}
+
 func (g *Gen) addCleanup(c cleanup) {
 	s := g.fn.scopes[len(g.fn.scopes)-1]
 	s.cleanups = append(s.cleanups, c)
@@ -185,6 +207,10 @@ func (g *Gen) emitScopeCleanups(s *scope) {
 }
 
 func (g *Gen) emitCleanup(c cleanup) {
+	if c.wipe != "" {
+		g.w("dx_rt_wipe(&%s, sizeof %s);", c.wipe, c.wipe)
+		return
+	}
 	if c.defer_ != nil {
 		if c.onErr && !g.fn.errExit {
 			return
@@ -621,10 +647,12 @@ func (g *Gen) genLet(s *ast.LetStmt) {
 		cv := g.newLocal(v, t)
 		if s.Value == nil {
 			g.declLocal(cv, "")
+			g.addWipe(cv)
 			return
 		}
 		val := g.coerce(g.genExprHint(s.Value, t, true), g.typeOf(s.Value), t)
 		g.declLocal(cv, val)
+		g.addWipe(cv)
 		if cv.owned {
 			g.w("%s = 1;", cv.live)
 			g.addCleanup(cleanup{v: cv})
@@ -2364,7 +2392,7 @@ func (g *Gen) genExpr0(e ast.Expr, consume bool) string {
 		if drop != "" {
 			dropArg = "(void (*)(void *))" + drop
 		}
-		return g.ownedTemp(ct, fmt.Sprintf("dx_chan_new(sizeof(%s), %s, %s)", g.cType(ct.Elem), cp, dropArg), consume)
+		return g.ownedTemp(ct, wipingChan(ct.Elem, fmt.Sprintf("dx_chan_new(sizeof(%s), %s, %s)", g.cType(ct.Elem), cp, dropArg)), consume)
 	case *ast.ControlExpr:
 		switch x.Kind {
 		case token.RETURN:
