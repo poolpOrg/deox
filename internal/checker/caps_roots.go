@@ -151,6 +151,9 @@ var stdRoots = map[string]map[Cap]string{
 	"hash": {
 		0: `fnv64 of`,
 	},
+	"internal/cpu": {
+		0: `aes clmul sha1 sha2 sha3 sha512`,
+	},
 	"io": {
 		0: `describe temporary`,
 	},
@@ -238,6 +241,10 @@ var stdRoots = map[string]map[Cap]string{
 	"sync": {
 		0: `AtomicInt.cell Mutex.get Mutex.lock Mutex.swap WaitGroup.add
 			WaitGroup.done WaitGroup.wait atomic mutex wait_group`,
+	},
+	"task": {
+		// Starting a task in a scope is free, as spawn is.
+		0: `cancelled cell launch`,
 	},
 	"time": {
 		// clock and random, step 6 of docs/capabilities.md: none until then.
