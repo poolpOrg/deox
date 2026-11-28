@@ -28,8 +28,8 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>games.md</b></nav>
 <main>
 <h1 id="a-game-framework-through-the-ffi-a-design-sketch"><a href="#a-game-framework-through-the-ffi-a-design-sketch">A game framework through the FFI: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Steps 1 to 4 are done;
-their <em>Done</em> paragraphs say what was built and how it is tested. The main
+<p>Status: done. Every step of "How it would be built" has shipped, and
+its <em>Done</em> paragraph says what was built and how it is tested. The main
 thread is docs/gui.md's (#85). It is written to find out whether a C
 game framework can be used from deoxlang as it is written, through
 <code>import "SDL3/SDL.h"</code>, by a small game that CI plays without a screen,
@@ -376,15 +376,27 @@ driver makes a window for GL unless the render driver is named
 first, so the game sets <code>SDL_HINT_RENDER_DRIVER</code> to <code>software</code>
 before it makes one.</p>
 </li>
-<li><strong>The SPEC.</strong> §9 for what step 3 and 4 settle, §11.20 for the
+<li>
+<p><strong>The SPEC.</strong> §9 for what step 3 and 4 settle, §11.20 for the
 union's layout, and the
-persona page's line, which the website's owner changes.</li>
+persona page's line, which the website's owner changes.</p>
+<p><em>Done.</em> §9 says that a struct of floats is passed as C passes it
+(with step 3), that an enum's constants are bound at clang's
+values, and that a library bound to the first thread is called
+inside <code>runtime.main_thread</code>, with examples/grid as the program
+that does; §11.20 gives a C union's layout as the <code>@c</code> struct of its
+bytes. The persona page's line on game engines is the website
+owner's to change, now that a game on a C framework is tested. What
+is left open is below: user data in callbacks (gui.md's
+<code>ffi.Handle[T]</code>), union members by name, a check of which C
+functions need the first thread, and SDL's own <code>main</code> on the mobile
+targets.</p>
+</li>
 </ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>
-<li><strong>Which main-thread design.</strong> This sketch first proposed
-<code>runtime.lock_thread()</code> and now takes gui.md's <code>main_thread(f)</code>; the
-choice between them is asked on #85 and decides step 2. If a binding
+<li><strong>Which functions need the first thread.</strong> The design is settled:
+gui.md's <code>main_thread(f)</code> landed and step 2 took it. If a binding
 should also say which of its functions need the first thread,
 <code>@main_thread</code> on an <code>extern "c"</code> declaration could make the runtime
 check it at the call (<code>is_main_thread</code>, one comparison) and panic
