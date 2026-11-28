@@ -49,25 +49,32 @@ import "arena"
 
 @arena struct Node {
     name: string
-    kids: List[borrow Node]
+    first: Option[borrow Node]       // the first child
+    next: Option[borrow Node]        // the next sibling
 }
 
 fn leaves(n: borrow Node) -> int {
-    if n.kids.len() == 0 { return 1 }
+    let mut k = n.first or return 1
     let mut total = 0
-    for k in n.kids { total += leaves(k) }
-    return total
+    loop {
+        total += leaves(k)
+        k = k.next or return total
+    }
 }
 
 fn main() {
     with a = arena.new() {
-        let x = a.make(Node{ name: "x", kids: [] })
-        let y = a.make(Node{ name: "y", kids: [] })
-        let root = a.make(Node{ name: "root", kids: [x, y] })
+        let y = a.make(Node{ name: "y", first: None, next: None })
+        let x = a.make(Node{ name: "x", first: None, next: Some(y) })
+        let root = a.make(Node{ name: "root", first: Some(x), next: None })
         print(f"{leaves(root)}")         // 2
     }                                    // released: one call, no counts
 }
 ```
+
+The sketch first wrote the children as `kids: List[borrow Node]`; a
+`List` holds no borrow as built (below, "A list of borrows"), so they
+are a first child and a next sibling.
 
 `make` is an ordinary method of the arena: it takes the arena by
 borrow and returns a borrow of it, the elided case of §2.9. The
@@ -84,7 +91,8 @@ list of scalars, not a tree. So this sketch makes one exception:
 
 - A type marked `@arena` may have fields of type `borrow T`, where `T`
   is itself an `@arena` type. They may also appear inside `Option`,
-  `List` and `Map`: `Option[borrow Node]`, `List[borrow Node]`.
+  `List` and `Map`: `Option[borrow Node]`, `List[borrow Node]`. As
+  built, only `Option` may hold one.
 - A value of an `@arena` type exists only in an arena. Its literal may
   appear only as the argument of `make`; anywhere else, it is an error
   that says so.
@@ -145,8 +153,8 @@ task, so two assignments cannot race.
 ```
 @arena struct Node {
     name: string
-    let mut parent: Option[borrow Node]
-    let mut visits: int
+    mut parent: Option[borrow Node]
+    mut visits: int
 }
 
 let root = a.make(Node{ name: "root", parent: None, visits: 0 })
@@ -169,7 +177,7 @@ checker.
 ```
 with a = arena.new() {
     for req in requests {
-        handle(a, req)?                // builds in a, returns an owned answer
+        answers.push(handle(a, req)?)  // builds in a, returns an owned answer
         a.reset()                      // nothing from the last round is live
     }
 }
@@ -357,8 +365,8 @@ Each step stands alone, with its own test:
 
 ## Open questions
 
-- **Strings and lists in the arena itself.** In step 3 a node's
-  `string` still lives on the general heap. Allocating it in the arena
+- **Strings and lists in the arena itself.** As step 2 built it,
+  a node's `string` lives on the general heap. Allocating it in the arena
   too (`a.string(...)`, `a.list[T]()`) would mean containers with an
   allocator, which the standard library does not have. Worth it only
   if measurements say the general heap is still where the time goes:
@@ -374,10 +382,11 @@ Each step stands alone, with its own test:
   borrows of the arena, as its fields are (`MatchArena`, which both
   backends compile as a read through the pointer). `TestArenaEnums`
   and std/arena's `an_arena_enum_is_a_syntax_tree` hold it.
-- **A list of borrows.** The first example above writes
+- **A list of borrows.** The first example above was written with
   `kids: List[borrow Node]`; a `List` still holds no borrow, only
   `Option` does. A tree with any number of children is written as
-  pairs, a first child and a next sibling, as the Lisp's lists are.
+  pairs, a first child and a next sibling, as the example now is and
+  as the Lisp's lists are.
 - **Generic code over arena types.** `fn walk[T: arena](n: borrow T)`
   needs an `arena` bound so that `make` can be written generically.
   Whether anything beyond `make` needs one is unclear.
