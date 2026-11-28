@@ -42,8 +42,8 @@
 //
 // The target is this machine unless -target OS/ARCH says otherwise
 // ($DEOX_OS and $DEOX_ARCH set the default): linux, darwin, openbsd,
-// freebsd, netbsd or windows on amd64 or arm64, and linux-musl for Linux
-// with musl. It selects the platform files and @build conditions (SPEC
+// freebsd, netbsd or windows on amd64 or arm64, linux on riscv64, and
+// linux-musl for Linux with musl. It selects the platform files and @build conditions (SPEC
 // §8.5) and the C toolchain (SPEC §10): for another target, $CC when
 // set, else the mingw-w64 gcc for Windows, else `zig cc` when zig is
 // installed, else `clang --target=TRIPLE`, with -sysroot DIR or
@@ -213,6 +213,10 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 		fmt.Fprintln(os.Stderr, "the LLVM backend does not build for Windows: its IR passes arguments as the System V convention does; build with the C backend (drop -backend=llvm)")
 		os.Exit(2)
 	}
+	if backend == "llvm" && tgt.Resolve().Arch == "riscv64" {
+		fmt.Fprintln(os.Stderr, "the LLVM backend does not build for riscv64 yet (docs/targets.md, step 2); build with the C backend (drop -backend=llvm)")
+		os.Exit(2)
+	}
 	info := check(name, src)
 	var units []cgen.Unit
 	ll := ""
@@ -348,7 +352,14 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 		// object is never linked into a release build or the reverse.
 		cflags = append([]string{"-std=gnu11"}, append(debugFlags, cflags[2:]...)...)
 	} else if profile {
-		cflags = append(cflags, profileFlags...)
+		for _, f := range profileFlags {
+			// GCC for RISC-V does not know the leaf flag (12 does not), so
+			// a leaf there keeps no record and a sample in it is
+			// attributed to its caller's caller.
+			if f != "-mno-omit-leaf-frame-pointer" || tc.target.Arch != "riscv64" {
+				cflags = append(cflags, f)
+			}
+		}
 	}
 	// A release build leaves out what the program does not reach: its
 	// objects are cut in sections and the link drops the unused ones.
