@@ -2598,8 +2598,8 @@ manifest.
 The library is laid out as Go's is: `crypto/` (every hash, cipher, key
 and protocol, those Go keeps in golang.org/x/crypto included),
 `encoding/` (`base64`, `hex`, `binary`, `csv`, `json`, `pem`, `protobuf`), `compress/`,
-`archive/tar` and `archive/zip`, `hash/`, `math/` (`bigint`, `decimal`,
-`random`), `tensor`, `time/business`, `literal` (the shapes a type takes a literal in, §4.2),
+`archive/tar` and `archive/zip`, `hash/`, `math/` (`bigint`, `complex`, `decimal`,
+`random`, `rational`), `tensor`, `time/business`, `literal` (the shapes a type takes a literal in, §4.2),
 `net/` (`http`, `https`, `http2`, `quic`, `url`, `websocket`, `wss`),
 `os/` (`process`, `pty`, `term`), `path/winpath` and `database/`, the
 rest at the top. A package is named by the last element of its path, so
@@ -3234,6 +3234,30 @@ cases of ed25519-speccheck; it refuses nothing an honest signer
 produces, and it refuses the keys of small order that OpenSSL and Go
 take. Keys of both read and write as PKCS #8 and SubjectPublicKeyInfo
 (RFC 8410), DER or PEM.
+
+`mlkem` is ML-KEM (FIPS 203), the post-quantum key encapsulation, at
+ML-KEM-512, 768 and 1024, written in the language as these are and
+for the same reason (docs/postquantum.md): a key type pair for each
+set over one implementation generic over the module's rank. A
+decapsulation key is its 64-byte seed `d || z` (`seed()`,
+`decapsulation_key768(seed)`), and reads and writes the expanded form
+of FIPS 203 §7.1 too, checking the hash it holds (§7.3); a key read
+that way has no seed. An encapsulation key is checked as it is read,
+every coefficient below q (§7.2), and a key that fails is the error
+`Modulus`, not a panic. Decapsulation of a ciphertext of the right
+length always gives 32 bytes: one that was tampered with gives the
+implicit rejection secret, picked by a mask; only a wrong length is an
+error. Randomness is `rand`'s, and the deterministic forms that
+NIST's tests need are private. The arithmetic is over `Secret[u16]`
+and `Secret[u32]` (§4.6), so the checker holds it to constant time:
+compression divides by q with Barrett's multiplication and a shift,
+and decapsulation compares the re-encryption with
+`subtle.equal_secrets` and chooses with `subtle.choose_secret`. The
+shared secret and the keys' bytes leave as strings, declassified, as
+`x25519`'s do. It is tested against every case of NIST's ACVP files
+for the three sets, Wycheproof's, CCTV's for the modulus check and
+for a comparison that stops at a zero byte, Go's `crypto/mlkem` over
+ten thousand rounds, and the openssl command both ways.
 
 `rsa` (PSS and PKCS #1 v1.5 signatures, OAEP encryption), `ecdsa` and
 `ecdh` (P-256, P-384, P-521) and `x509` are for interoperability, and
@@ -3946,7 +3970,28 @@ phones are docs/mobile.md's later steps.
   not move it. An input with an error leaves the session as it was; a
   declaration replaces the earlier one of its name when the session
   still checks with it. Errors are at the input's line and column,
-  `[n]:L:C`. Implementation status: inputs are checked, not yet run.
+  `[n]:L:C`. On Linux, macOS and the BSDs the inputs are run, in a
+  host process that holds the session's values: each input of
+  statements is a function whose parameters are the values of earlier
+  inputs that it sees, `let mut` ones as `mut` and the others
+  borrowed, compiled at `-O0` into a shared object the host loads; it
+  ends by handing the host the values the next input sees, which then
+  runs inside it, so that an input's values live until the session
+  ends, and are dropped then, the last input's first, as nested blocks
+  end (§11.14). A value an input moves is not passed on, and a later
+  input does not move an earlier one's. An input that ends through an
+  error prints `error:` and the message, drops its own values and is
+  forgotten. A shown expression and each name a `let` declares are
+  shown with their type and their text: through `message()` or
+  `format()` when the type has one, numbers as an f-string writes
+  them, strings quoted, lists, arrays, tuples, structs and enums item
+  by item to a depth of four and twenty items, and anything else as
+  `<T>`. A type cannot be redefined while a value of the session has
+  it. Implementation status: a panic ends the host and the session's
+  values, and keeps its declarations; `^C` ends both; a redefined
+  function is not reached by the values that hold the old one; an
+  imported package's `let mut` values are each input's own; on
+  Windows inputs are checked and not run (docs/repl.md, steps 3 to 7).
   A build is fast or release. A release build compiles the C at `-O2`;
   a fast one at `-O0`, where the C compiler spends a quarter of the
   time (bench/RESULTS.md), and with tcc when `$DEOX_TCC` names one,

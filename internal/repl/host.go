@@ -1,0 +1,256 @@
+package repl
+
+import (
+	"bufio"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync/atomic"
+
+	"github.com/poolpOrg/deox/internal/cgen"
+	"github.com/poolpOrg/deox/internal/target"
+)
+
+// Compiler builds the host of a session and the shared object of each
+// input, into a directory of the build cache, each under the hash of
+// what it is made of.
+type Compiler struct {
+	CC    []string // the C compiler and the arguments it starts with
+	Flags []string // what every compile is given
+	Dir   string   // where what is built is kept
+	os    string
+}
+
+// HostCompiler is the Compiler for this machine, keeping what it builds
+// under cache, or an error saying why a session cannot run its inputs
+// here: Linux, macOS and the BSDs load shared objects; Windows is step 7
+// of docs/repl.md.
+func HostCompiler(cache string) (*Compiler, error) {
+	t := target.Host()
+	if t.OS == "windows" {
+		return nil, fmt.Errorf("inputs are not run on Windows yet (docs/repl.md, step 7)")
+	}
+	cc := os.Getenv("CC")
+	if cc == "" {
+		cc = target.HostCC(target.OnPath)
+	}
+	if _, err := exec.LookPath(cc); err != nil {
+		return nil, fmt.Errorf("inputs are run through a C compiler, and %s is not on PATH", cc)
+	}
+	flags := append(append([]string{"-std=gnu11", target.FastLevel}, t.ThreadFlags()...), "-Wno-unused", "-Wno-parentheses-equality", "-fPIC")
+	flags = append(flags, t.CFlags()...)
+	return &Compiler{CC: []string{cc}, Flags: flags, Dir: filepath.Join(cache, "repl"), os: t.OS}, nil
+}
+
+func (c *Compiler) key(parts ...string) string {
+	sum := sha256.Sum256([]byte(strings.Join(append(append(append([]string{}, c.CC...), c.Flags...), parts...), "\x00")))
+	return hex.EncodeToString(sum[:12])
+}
+
+// include is the directory of the runtime's header.
+func (c *Compiler) include() (string, error) {
+	h, _ := cgen.Runtime()
+	dir := filepath.Join(c.Dir, "inc-"+c.key(h))
+	if _, err := os.Stat(filepath.Join(dir, "deox.h")); err == nil {
+		return dir, nil
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	return dir, writeAtomic(filepath.Join(dir, "deox.h"), []byte(h))
+}
+
+// build runs the compiler on sources to make out, unless out is made.
+func (c *Compiler) build(out string, args []string) error {
+	if _, err := os.Stat(out); err == nil {
+		return nil
+	}
+	tmp := tmpName(out)
+	argv := append(append(append(append([]string{}, c.CC[1:]...), c.Flags...), "-o", tmp), args...)
+	if msg, err := exec.Command(c.CC[0], argv...).CombinedOutput(); err != nil {
+		os.Remove(tmp)
+		return fmt.Errorf("%s: %v\n%s", c.CC[0], err, msg)
+	}
+	return os.Rename(tmp, out)
+}
+
+// Host builds the host executable: the runtime and the loop of
+// runtime/deox_repl.c, its symbols exported to what it loads.
+func (c *Compiler) Host() (string, error) {
+	h, rt := cgen.Runtime()
+	loop := cgen.REPLHost()
+	exe := filepath.Join(c.Dir, "host-"+c.key(h, rt, loop))
+	if _, err := os.Stat(exe); err == nil {
+		return exe, nil
+	}
+	inc, err := c.include()
+	if err != nil {
+		return "", err
+	}
+	src, err := os.MkdirTemp(c.Dir, "host-")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(src)
+	for name, text := range map[string]string{"deox.c": rt, "deox_repl.c": loop} {
+		if err := os.WriteFile(filepath.Join(src, name), []byte(text), 0o644); err != nil {
+			return "", err
+		}
+	}
+	args := []string{"-I", inc, filepath.Join(src, "deox.c"), filepath.Join(src, "deox_repl.c"), "-lm"}
+	if c.os == "darwin" {
+		args = append(args, target.Host().LDFlags()...)
+	} else {
+		args = append(args, "-rdynamic", "-ldl")
+	}
+	if err := c.build(exe, args); err != nil {
+		return "", fmt.Errorf("building the session's host: %w", err)
+	}
+	return exe, nil
+}
+
+// Input builds the shared object of an input's C unit, linked against
+// libs, whose symbols of the runtime the host gives it when it loads.
+func (c *Compiler) Input(unit string, libs []string) (string, error) {
+	h, _ := cgen.Runtime()
+	so := filepath.Join(c.Dir, "in-"+c.key(append([]string{h, unit}, libs...)...)+".so")
+	if _, err := os.Stat(so); err == nil {
+		return so, nil
+	}
+	inc, err := c.include()
+	if err != nil {
+		return "", err
+	}
+	src := tmpName(strings.TrimSuffix(so, ".so")) + ".c"
+	if err := os.WriteFile(src, []byte(unit), 0o644); err != nil {
+		return "", err
+	}
+	defer os.Remove(src)
+	args := []string{"-I", inc, src}
+	if c.os == "darwin" {
+		args = append(args, "-bundle", "-undefined", "dynamic_lookup")
+	} else {
+		args = append(args, "-shared")
+	}
+	for _, l := range libs {
+		args = append(args, "-l"+l)
+	}
+	if err := c.build(so, args); err != nil {
+		return "", fmt.Errorf("building the input: %w", err)
+	}
+	return so, nil
+}
+
+// tmpName is where path is made before it is renamed into place: other
+// sessions, and other processes, may be making the same.
+func tmpName(path string) string {
+	return fmt.Sprintf("%s.%d.%d.tmp", path, os.Getpid(), tmpN.Add(1))
+}
+
+var tmpN atomic.Int64
+
+func writeAtomic(path string, data []byte) error {
+	tmp := tmpName(path)
+	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+// host is the process that holds a session's values and runs its inputs
+// (runtime/deox_repl.c), with the pipes it reads its commands from and
+// writes its replies to.
+type host struct {
+	cmd *exec.Cmd
+	w   *os.File
+	r   *bufio.Reader
+	rf  *os.File
+}
+
+// startHost starts the host at exe, its standard output and error those
+// given.
+func startHost(exe string, stdout, stderr *os.File) (*host, error) {
+	cr, cw, err := os.Pipe()
+	if err != nil {
+		return nil, err
+	}
+	rr, rw, err := os.Pipe()
+	if err != nil {
+		cr.Close()
+		cw.Close()
+		return nil, err
+	}
+	cmd := exec.Command(exe)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, stdout, stderr
+	cmd.ExtraFiles = []*os.File{cr, rw}
+	err = cmd.Start()
+	cr.Close()
+	rw.Close()
+	if err != nil {
+		cw.Close()
+		rr.Close()
+		return nil, fmt.Errorf("starting the session's host: %w", err)
+	}
+	return &host{cmd: cmd, w: cw, r: bufio.NewReader(rr), rf: rr}, nil
+}
+
+// outcome is what running an input came to.
+type outcome int
+
+const (
+	ran    outcome = iota // the input ran
+	failed                // it returned an error, which the host printed
+	ended                 // the host ended: a panic, or a signal
+)
+
+// run loads and runs the shared object at so, and returns the texts it
+// showed.
+func (h *host) run(so string) ([]string, outcome, error) {
+	if _, err := fmt.Fprintf(h.w, "run %s\n", so); err != nil {
+		return nil, ended, nil
+	}
+	var shown []string
+	for {
+		line, err := h.r.ReadString('\n')
+		if err != nil {
+			return shown, ended, nil
+		}
+		line = strings.TrimSuffix(line, "\n")
+		switch {
+		case line == "ok":
+			return shown, ran, nil
+		case line == "err":
+			return shown, failed, nil
+		case strings.HasPrefix(line, "load "):
+			return shown, failed, fmt.Errorf("loading the input: %s", strings.TrimPrefix(line, "load "))
+		case strings.HasPrefix(line, "show "):
+			n, err := strconv.Atoi(strings.TrimPrefix(line, "show "))
+			if err != nil || n < 0 || n > 64<<20 {
+				return shown, ended, fmt.Errorf("the host's reply %q", line)
+			}
+			buf := make([]byte, n)
+			if _, err := io.ReadFull(h.r, buf); err != nil {
+				return shown, ended, nil
+			}
+			shown = append(shown, string(buf))
+		default:
+			return shown, ended, fmt.Errorf("the host's reply %q", line)
+		}
+	}
+}
+
+// quit ends the session: every input returns, the last first, dropping
+// its values, and the host exits.
+func (h *host) quit() error {
+	fmt.Fprintln(h.w, "quit")
+	h.w.Close()
+	err := h.cmd.Wait()
+	h.rf.Close()
+	return err
+}

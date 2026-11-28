@@ -268,6 +268,8 @@ func (p *printer) typ(t ast.Type) {
 	case *ast.SliceType:
 		p.text("[]")
 		p.typ(t.Elem)
+	case *ast.ConstType:
+		p.text(t.Lit)
 	case *ast.TupleType:
 		p.text("(")
 		p.typeList(t.Elems, ", ")

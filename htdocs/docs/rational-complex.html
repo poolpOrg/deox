@@ -28,8 +28,8 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>rational-complex.md</b></nav>
 <main>
 <h1 id="rational-and-complex-numbers-a-design-sketch"><a href="#rational-and-complex-numbers-a-design-sketch">Rational and complex numbers: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Step 1 of "How it would
-be built" is done, the rest is not decided; the <em>Done</em> paragraph says
+<p>Status: a sketch, being built step by step. Steps 1 and 2 of "How it
+would be built" are done, the rest is not; each <em>Done</em> paragraph says
 what was built and how it is tested. It is written to find out what a mathematician
 needs from deoxlang's numbers beyond the built-in ones and the two
 exact types std already has, <code>bigint.Int</code> and <code>decimal.Decimal</code>, and
@@ -184,14 +184,19 @@ through docs/operators.md's step 1.</li>
 inverses, <code>is_nan</code>, <code>is_inf</code>, <code>is_finite</code>, with Annex G's values at
 the infinities and on the branch cuts, the sign of a zero deciding the
 side. <code>format()</code> writes <code>1+2i</code>, and <code>-0</code> and <code>nan</code> as Python does.</p>
-<p>Which bound makes "over the floats" expressible is the first open
-question below: SPEC §11.8 allows no method for one instantiation, and
-a method cannot bound its receiver's <code>T</code> more than the struct does.
-The proposal is a <code>float</code> marker, the built-in float types and the
-types declared over them, beside <code>numeric</code> (§11.1), and the elementary
-functions as package functions over <code>Complex[T: float]</code>:
-<code>complex.exp(z)</code>, as Go's <code>cmplx.Exp(z)</code>. <code>/</code> is then the one
-operation in question, since it is a method.</p>
+<p>How "over the floats" is expressed was the first open question, and
+is settled (on issue #81): <code>Complex</code> is bounded by <code>numeric</code>, so
+Gaussian integers and <code>Complex[Rational]</code> stay in; the elementary
+functions are package functions over <code>Complex[T: float]</code>, a new
+marker beside <code>numeric</code> (§11.1), <code>complex.exp(z)</code> as Go's
+<code>cmplx.Exp(z)</code>; and <code>/</code>, a method, is on <code>Complex[T]</code> for every <code>T</code>,
+by the textbook <code>a * conj(b) / norm(b)</code>: exact for rationals,
+truncating for Gaussian integers, and over the floats scaled as
+Python's is where the checker lets a <code>float</code>-only branch be written
+in the generic body, else the textbook formula with its overflow
+beyond <code>|b|</code> of 1e154 said in its comment. SPEC §11.8 allows no
+method for one instantiation, which is why <code>/</code> cannot be for floats
+only.</p>
 <p><code>f32</code> has no functions in std/math, which is all <code>f64</code>. A <code>float</code>
 generic body computes in <code>f64</code> and converts the result back, <code>math.exp(x
 as f64) as T</code>, which is how many C libraries compute <code>expf</code> and is
@@ -255,16 +260,32 @@ a tie below it among them) and 2000 drawn cases, checked by block
 against std/math/rational/vectors_test.dx, which
 scripts/fractions_vectors.py writes from <code>fractions</code>.</p>
 </li>
-<li>**<code>complex.Complex[T]</code>, the ring.** The struct, <code>of</code>, <code>add</code>, <code>sub</code>,
+<li>
+<p>**<code>complex.Complex[T]</code>, the ring.** The struct, <code>of</code>, <code>add</code>, <code>sub</code>,
 <code>mul</code>, <code>neg</code>, <code>conj</code>, <code>norm</code>, <code>scale</code>, <code>unscale</code>, <code>zero</code>, <code>one</code>,
 <code>format</code>, over <code>numeric</code>. Test: the ring laws on <code>Complex[int]</code>,
-<code>Complex[f32]</code> and <code>Complex[f64]</code>, <code>z * 2.0</code> through <code>scale</code>. Waits
-for the first open question only in that the bound must be chosen;
-division is the next step's.</li>
+<code>Complex[f32]</code> and <code>Complex[f64]</code>, <code>z * 2.0</code> through <code>scale</code>.
+Division is the next step's.</p>
+<p><em>Done.</em> std/math/complex holds <code>Complex[T: numeric]</code> with those
+functions. <code>format</code> writes the parts as an f-string does, the
+imaginary one's sign standing for the <code>+</code>, so <code>1-0i</code> keeps a
+negative zero and a NaN is <code>nan</code>, as Python's <code>str(complex)</code> but
+with both parts always written and without the parentheses. It
+needs no compiler change: that a type parameter bounded by
+<code>numeric</code> is formattable (SPEC §3.1) came with std/tensor. The negation
+of a <code>Complex</code> over an unsigned type traps unless it is zero, as
+unary <code>-</code> on the part does. Tested by
+std/math/complex/complex_test.dx: commutativity, associativity,
+distributivity, the identities, negation, conjugation and the
+norm's multiplicativity over 500 drawn triples in each of
+<code>Complex[int]</code>, <code>Complex[f32]</code> and <code>Complex[f64]</code>, with parts small
+enough that every float result is exact; <code>z * 2.0</code>, <code>2.0 * z</code>, <code>z /
+2.0</code> and the compound assignments; and the text.</p>
+</li>
 <li><strong>The float functions and division.</strong> <code>/</code>, <code>abs</code>, <code>arg</code>, <code>polar</code>,
-<code>rect</code>, and the elementary functions over the float bound decided by
-the first open question (which may add the <code>float</code> marker in
-internal/types and the checker, with a test of its own). Test:
+<code>rect</code>, and the elementary functions over <code>Complex[T: float]</code>, which
+adds the <code>float</code> marker to internal/types and the checker, with a
+test of its own. Test:
 <code>scripts/cmath_vectors.py</code> writes the values <code>cmath</code> gives over a
 grid of finite points, the axes, the branch cuts with both signs of
 zero and the infinities and NaNs of Annex G; the test compares each
@@ -284,17 +305,6 @@ solutions drawn by <code>fractions_vectors.py</code>. Waits for those steps.</li
 </ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>
-<li><strong>The bound of the complex functions.</strong> A <code>float</code> marker (f32, f64,
-the f16 of issue #79 when it lands, and types declared over them) lets
-<code>Complex[T: float]</code> functions be written once, at the price of a
-seventh marker. Without it, they are written for <code>Complex[f64]</code> and
-<code>Complex[f32]</code> by name, twice. And <code>/</code>, a method, cannot be on
-<code>Complex[T]</code> for floats only: either it is there for every <code>T</code>, by
-the textbook formula <code>a * conj(b) / norm(b)</code> (exact for rationals,
-componentwise truncating for Gaussian integers, overflowing for
-floats where <code>|b|</code> exceeds 1e154 and Python's scaled algorithm does
-not), or <code>Complex</code> itself is bounded by <code>float</code> and Gaussian integers
-and <code>Complex[Rational]</code> are left out. Blocks steps 2 and 3.</li>
 <li><strong>The imaginary unit in a literal.</strong> With no suffix, <code>3 + 4i</code> is
 written <code>complex.of(3.0, 4.0)</code>. A <code>complex.i[T]()</code> would let <code>3.0 +
 4.0 * i</code> read like the maths once literals adapt beside values.</li>

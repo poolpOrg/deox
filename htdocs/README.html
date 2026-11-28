@@ -183,12 +183,13 @@ CSV, protocol buffers, hex, base64 and binary encodings; <code>peg</code>,
 parsers from parsing expression grammars, decoded into typed trees.</li>
 <li><strong>Databases:</strong> <code>database/sql</code>, with a driver for SQLite; PostgreSQL's is a module of its own, <a href="https://github.com/poolpOrg/deox-postgres">deox-postgres</a>.</li>
 <li><strong>Cryptography:</strong> hashes, MACs, key derivation, password hashing,
-AEADs, X25519 and Ed25519, all written in deox in constant time. RSA,
+AEADs, X25519 and Ed25519, and the post-quantum ML-KEM, all written
+in deox in constant time. RSA,
 ECDSA, ECDH and X.509 use the system's libcrypto.</li>
 <li><strong>Compression and archives:</strong> gzip, zlib, zstd and lz4 both ways; xz
 and bzip2 to decompress; tar and zip.</li>
 <li><strong>Numbers:</strong> <code>math</code>, <code>math/bigint</code>, <code>math/decimal</code> for money,
-<code>math/random</code>, <code>tensor</code>, n-dimensional arrays of numbers, and
+<code>math/rational</code>, <code>math/complex</code>, <code>math/random</code>, <code>tensor</code>, n-dimensional arrays of numbers, and
 <code>literal</code>, the shapes a type takes a literal in.</li>
 <li><strong>GPU:</strong> <code>gpu</code>, a Vulkan device, buffers of device memory, and a
 SPIR-V module run over them (docs/gpu.md).</li>
