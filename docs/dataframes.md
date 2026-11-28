@@ -70,7 +70,10 @@ written before std grew `database/sqlite`, `compress/xz`, `net/http2`
 and `math/decimal`, and the reason it grew holds here: there is no
 ecosystem, by the same §1, no registry (§8.3: a dependency is always
 written with its URL), and a module that nobody can find is not an
-answer to "not yet a fit". Three things tie the frame to std besides:
+answer to "not yet a fit". PostgreSQL's driver is a module,
+deox-postgres, and rightly: it is a binding to one server, which
+belongs with that server. A frame is bound to nothing outside the
+program. Three things tie the frame to std besides:
 its column types are std's (`math/decimal`'s `Decimal`, `time`'s
 `Date`), its kernels are written against the prelude's `Simd` and the
 bounds proof (docs/simd.md), which std is where those are exercised,
