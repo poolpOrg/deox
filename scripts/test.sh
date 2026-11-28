@@ -63,7 +63,10 @@ skips_driver='^TestGDBCore: (the kernel does not write a core file|the panic lef
 # so the examples and the std packages that bind them are compiled for
 # Windows and not linked.
 skips_cross='^TestCrossObjects/windows_arm64: clang has no usable C library headers|^TestWindowsExamples/[A-Za-z0-9_/]+: links .* no Windows build of|^TestWindowsStdTests/[A-Za-z0-9_/]+: compiled; not linked: '
-skips_cgen=''
+# Ubuntu 24.04's OpenSSL is 3.0, and ML-KEM came with 3.5: the test that
+# compares std/crypto/mlkem with the openssl command runs on macOS, whose
+# OpenSSL is Homebrew's.
+skips_cgen='^TestMLKEMOpenSSL: this openssl has no ML-KEM'
 
 usage() {
 	sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//' >&2

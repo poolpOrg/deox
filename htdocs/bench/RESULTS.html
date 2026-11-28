@@ -38,6 +38,31 @@ Machine: Apple M4 Pro, 64 GiB, macOS (Darwin 25.6). Toolchains: Apple clang
 <p>Compile time is a cold build (fresh <code>GOCACHE</code> for Go, single <code>rustc -O</code>
 invocation, <code>cc -O2</code>). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from <code>/usr/bin/time -l</code>.</p>
+<h2 id="2026-11-28-ml-kem-768-against-openssl-and-go"><a href="#2026-11-28-ml-kem-768-against-openssl-and-go">2026-11-28, ML-KEM-768 against OpenSSL and Go</a></h2>
+<p>std/crypto/mlkem (docs/postquantum.md, step 2) is portable deoxlang
+over <code>Secret[u16]</code> with no SIMD. Each figure is one run of <code>deox test
+-bench std/crypto/mlkem</code>, of <code>openssl speed -seconds 2 -kem-algorithms
+ML-KEM-768</code> (OpenSSL 4.1, with its NEON code) and of <code>go test -bench
+'KeyGen|Encaps|Decaps' -benchtime 2000x crypto/mlkem</code> (Go 1.26.10,
+portable), one after the other on the M4 Pro above while some thirty
+other builds and test runs shared it (load average 90 to 140), so
+read the ratios and not the figures:</p>
+<table>
+<thead>
+<tr><th>ML-KEM-768, µs per operation</th><th style="text-align:right">deoxlang</th><th style="text-align:right">OpenSSL</th><th style="text-align:right">Go</th></tr>
+</thead>
+<tbody>
+<tr><td>key generation</td><td style="text-align:right">237</td><td style="text-align:right">76</td><td style="text-align:right">187</td></tr>
+<tr><td>encapsulation</td><td style="text-align:right">135</td><td style="text-align:right">49</td><td style="text-align:right">591</td></tr>
+<tr><td>decapsulation</td><td style="text-align:right">283</td><td style="text-align:right">77</td><td style="text-align:right">653</td></tr>
+</tbody>
+</table>
+<p>Go's encapsulation benchmark also reads the key each round, and so
+expands its matrix; its decapsulation does not, and came out slower
+than its key generation, which it is not on a quiet machine: the load
+shows most there. The sketch's aim, within a factor of two of Go's
+portable code, holds in this run; a quiet machine is needed to say by
+how much.</p>
 <h2 id="2026-11-28-deox-run-executes-the-cached-executable-in-place"><a href="#2026-11-28-deox-run-executes-the-cached-executable-in-place">2026-11-28, deox run executes the cached executable in place</a></h2>
 <p>docs/startup.md (#77) timed the stages of <code>deox run</code> for a script that
 runs <code>true</code> and did not change: on the M4 Pro above, 160 ms, of which

@@ -209,6 +209,7 @@ fn load(body: string, db: sql.Conn) -&gt; Result[List[User], Error] {
   <h3 class="ph">On the roadmap</h3>
   <ul class="road">
 <li><a href="https://github.com/poolpOrg/deox/issues/17">#17</a> Task scopes with deadlines, for request-scoped tasks; <code>std/task</code> joins and cancels today.</li>
+<li><a href="https://github.com/poolpOrg/deox/issues/71">#71</a> Post-quantum cryptography: <code>mlkem</code>, ML-KEM at its three parameter sets over <code>Secret[T]</code>, is in; ML-DSA and the hybrid groups of <code>tls</code> come next.</li>
 <li><a href="https://github.com/poolpOrg/deox/issues/19">#19</a> Capabilities per package, granted in <code>deox.mod</code>, and <code>deox audit</code>.</li>
   </ul>
   
@@ -251,7 +252,7 @@ import &quot;crypto/subtle&quot;</pre><p class="src">Source: <a href="docs/imple
 <li><a href="https://github.com/poolpOrg/deox/issues/19">#19</a> <code>deox audit</code> and what each dependency may reach, granted in <code>deox.mod</code>. The checker already computes, for every function, whether it reaches the file system, the network or other processes; nothing refuses a build on it yet.</li>
   </ul>
   
-  <p class="notfit"><b>Not yet a fit if</b> you need audited implementations, post-quantum algorithms or assembly-level speed: SHA-256, for one, is portable scalar code, several times slower than libraries that use the CPU's SHA instructions.</p>
+  <p class="notfit"><b>Not yet a fit if</b> you need audited implementations, post-quantum signatures or assembly-level speed: SHA-256, for one, is portable scalar code, several times slower than libraries that use the CPU's SHA instructions.</p>
   <p class="starthere"><b>Start here:</b> <a href="examples/sum.dx.html">examples/sum.dx: SHA-256 or BLAKE3 over a tree of files, hashed by a pool of tasks</a></p>
   <p class="back"><a href="#who">↑ All personas</a></p>
 </section>
