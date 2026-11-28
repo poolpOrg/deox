@@ -2436,7 +2436,7 @@ manifest.
 
 The library is laid out as Go's is: `crypto/` (every hash, cipher, key
 and protocol, those Go keeps in golang.org/x/crypto included),
-`encoding/` (`base64`, `hex`, `binary`, `json`, `pem`), `compress/`,
+`encoding/` (`base64`, `hex`, `binary`, `csv`, `json`, `pem`), `compress/`,
 `archive/tar` and `archive/zip`, `hash/`, `math/` (`bigint`, `decimal`,
 `random`), `literal` (the shapes a type takes a literal in, §4.2),
 `net/` (`http`, `https`, `http2`, `url`, `websocket`, `wss`),
@@ -2628,7 +2628,12 @@ copy over elements that are plain bytes, as one memory operation);
 `json` (a Value tree, an encoder, and a parser for untrusted text: it
 does not recurse, refuses nesting past max_depth, numbers no f64
 holds, invalid UTF-8 and lone surrogates, and returns an error for
-anything that is not RFC 8259); `flate` (DEFLATE in the language itself: inflate with an output
+anything that is not RFC 8259); `csv` (RFC 4180 records read from an
+io.Reader and written to an io.Writer, strict by default with every
+error naming its line and column, the bytes of a quoted field kept as
+they are so that every record written reads back as itself, and
+records as structs through `fields[T]`, a column by its csv tag or its
+field's name); `flate` (DEFLATE in the language itself: inflate with an output
 limit, 1 GiB by default, and every malformed stream an error value;
 deflate at levels 0 to 9 with hash chains over a 32 KiB window and a
 Huffman code per block; an Inflater and a Deflater fed in pieces, the

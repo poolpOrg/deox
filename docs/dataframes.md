@@ -1,7 +1,8 @@
 # Dataframes: a design sketch
 
-Status: a sketch, not a decision. Nothing of "How it would be built"
-is done. It is written to find out whether deoxlang can offer columnar
+Status: a sketch, not a decision. Step 1 of "How it would be built"
+is done; its *Done* paragraph says what was built and how it is
+tested. It is written to find out whether deoxlang can offer columnar
 tables, in the spirit of Polars rather than pandas, whose columns are
 typed, whose Decimal arithmetic is as exact as `math/decimal`'s, whose
 kernels run at the speed of loops written by hand, and whose edges are
@@ -387,6 +388,31 @@ Each step stands alone, with its own test:
    comments, a wrong field count), each error's line and column, a
    round trip of every record a fuzz test makes, and the typed decoder
    against a struct of every field type.
+
+   *Done.* `std/encoding/csv` is written in deoxlang. `Reader[R]` has
+   its options as pub fields (`delimiter`, `comment`, `fields`,
+   `trim_leading_space`, `lazy_quotes`), reads a chunk of 64 KiB at a
+   time, pushes each run of plain bytes at once, and skips a byte
+   order mark. It differs from Go's reader in one way: the bytes of a
+   quoted field are kept as they are, a `\r\n` inside one included, as
+   Python's reader keeps them, so that every record the writer writes
+   reads back as itself. Errors are an enum, `BareQuote`, `Quote`,
+   `Unterminated` (at the quote that opens the field), `FieldCount`,
+   `Options`, `Missing`, `Field` and `Io`, each with a message that
+   says the fix. `Writer[W]` quotes a field that holds the delimiter,
+   a quote or a line end, that begins with a space or a tab, or that
+   is `\.`, and writes a record of one empty field as `""`, since an
+   empty line is skipped. `parse` and `format` work on text. The typed
+   face is `decode`, `decode_all` and `header` on a reader, and
+   `write_header` and `encode` on a writer, through `fields[T]` with
+   the field types of `sql.scan` and `Option`s of `Decimal` and `Date`
+   besides; the free `decode[T]` and `encode[T]` work on text. Tested
+   by csv_test.dx, where every case of Go's reader and writer tables
+   runs on the whole text and on a reader that hands out one byte a
+   call, so that every chunk boundary falls inside it; by
+   typed_test.dx, a struct of every field type decoded, encoded and
+   decoded again, and each typed error; and by two fuzz targets,
+   `parse_never_panics` and `format_round_trips`. Under both backends.
 2. **`frame`: columns and frames.** The column types, `Frame`,
    `from_rows`, `rows`, `schema`, `values`, `select` of names, `head`,
    `slice`, `rename`, `drop`, `concat` and `format`. Test: a round trip
