@@ -9,7 +9,8 @@ repository's root), comparing each line without its indentation. Every
 .dx file under htdocs/snippets must pass `deox check`, except those
 named *_refused.dx, which must fail with the message the page shows in
 its <pre class="out" data-from="..."> block. web.dx is checked for
-wasi/wasm32 as well.
+wasi/wasm32 as well, and every snippet that checks must already be in
+the style of `deox fmt`.
 
 The compiler is $DEOX, else ./deox, else `deox` on PATH.
 """
@@ -83,6 +84,10 @@ def main():
                 failures.append(f"{rel}: no page shows its message")
         elif r.returncode != 0:
             failures.append(f"{rel} {' '.join(flags)}: deox check failed:\n  {out.strip()}")
+        elif rel.startswith("htdocs/") and not flags:
+            r = subprocess.run([deox, "fmt", "-l", f], cwd=ROOT, capture_output=True, text=True)
+            if r.returncode != 0 or r.stdout.strip():
+                failures.append(f"{rel}: not in the style of deox fmt; run deox fmt {rel}")
 
     for f in failures:
         print("FAIL", f)

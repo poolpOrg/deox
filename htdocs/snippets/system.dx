@@ -9,8 +9,8 @@ fn zlib_version() -> string {
 }
 
 fn add_ten(a: u8) -> (u8, u8) {
-    let wrapped = u8.wrapping_add(a, 10)   // 250 gives 4: asked for by name
-    let checked = a + 10                   // 250 traps: integer overflow
+    let wrapped = u8.wrapping_add(a, 10)  // 250 gives 4: asked for by name
+    let checked = a + 10                  // 250 traps: integer overflow
     return (wrapped, checked)
 }
 

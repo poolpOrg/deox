@@ -11,6 +11,6 @@ fn (a: Vec) neg() -> Vec { return Vec{ x: -a.x, y: -a.y } }
 fn main() {
     let a = Vec{ x: 1.0, y: 2.0 }
     let b = Vec{ x: 0.5, y: 0.5 }
-    let c = a + -b              // a.add(b.neg())
+    let c = a + -b  // a.add(b.neg())
     print(f"{c.x}")
 }

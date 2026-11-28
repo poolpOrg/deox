@@ -8,7 +8,7 @@ import "math/decimal"
 import "net/http"
 import "time"
 
-struct Api : http.Handler {}
+struct Api : http.Handler { }
 
 fn (a: Api) handle(req: http.Request) -> http.Response {
     if req.path() == "/health" { return http.response(200, "ok") }

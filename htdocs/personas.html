@@ -65,8 +65,8 @@
     let retries = cfg.retries or 3
     return Ok(f&quot;{cfg.host}:{cfg.port}, {retries} retries&quot;)
 }</pre><p class="src">Source: <a href="https://github.com/poolpOrg/deox/blob/main/SPEC.md#28-deterministic-cleanup">SPEC §2.8</a> · <a href="https://github.com/poolpOrg/deox/blob/main/examples/errors.dx">examples/errors.dx</a></p></li>
-<li class="claim"><h4>Checks that cannot be turned off.</h4><p>Integer overflow, out-of-bounds indexes and an empty <code>Option</code> trap in every build, and no flag removes them. Wrapping is a function you call by name.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/system.dx">let wrapped = u8.wrapping_add(a, 10)   // 250 gives 4: asked for by name
-let checked = a + 10                   // 250 traps: integer overflow</pre><p class="src">Source: <a href="https://github.com/poolpOrg/deox/blob/main/SPEC.md#26-runtime-checks-that-cannot-be-disabled">SPEC §2.6</a> · <a href="https://github.com/poolpOrg/deox/blob/main/SPEC.md#43-arithmetic">§4.3</a></p></li>
+<li class="claim"><h4>Checks that cannot be turned off.</h4><p>Integer overflow, out-of-bounds indexes and an empty <code>Option</code> trap in every build, and no flag removes them. Wrapping is a function you call by name.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/system.dx">let wrapped = u8.wrapping_add(a, 10)  // 250 gives 4: asked for by name
+let checked = a + 10                  // 250 traps: integer overflow</pre><p class="src">Source: <a href="https://github.com/poolpOrg/deox/blob/main/SPEC.md#26-runtime-checks-that-cannot-be-disabled">SPEC §2.6</a> · <a href="https://github.com/poolpOrg/deox/blob/main/SPEC.md#43-arithmetic">§4.3</a></p></li>
 <li class="claim"><h4>A C header is a package.</h4><p><code>import "zlib.h"</code> reads the header when the program is checked. Foreign calls sit in <code>unsafe</code> blocks that grep finds, callbacks and variadic C functions work, and <code>deox bind</code> writes bindings to edit when a header needs help.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/system.dx">import &quot;zlib.h&quot;
 link &quot;z&quot;
 
@@ -141,7 +141,7 @@ spawn fn() { hits.n += 1 }</pre><p class="out-label">deox check says:</p><pre cl
   <p class="problem">A service spends its life between HTTP and a database. It should start fast, stay small in memory and fail loudly, without a VM or a collector to tune.</p>
   <h3 class="ph">Today</h3>
   <ul class="claims">
-<li class="claim"><h4>HTTP servers and clients.</h4><p><code>net/http</code> serves and calls HTTP/1.1; <code>net/https</code> is the same over TLS and speaks HTTP/2 to clients that ask for it.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/backend.dx">struct Api : http.Handler {}
+<li class="claim"><h4>HTTP servers and clients.</h4><p><code>net/http</code> serves and calls HTTP/1.1; <code>net/https</code> is the same over TLS and speaks HTTP/2 to clients that ask for it.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/backend.dx">struct Api : http.Handler { }
 
 fn (a: Api) handle(req: http.Request) -&gt; http.Response {
     if req.path() == &quot;/health&quot; { return http.response(200, &quot;ok&quot;) }
@@ -179,7 +179,7 @@ let price = decimal.parse(&quot;19.99&quot;)?</pre><p class="src">Source: <a hre
   <ul class="claims">
 <li class="claim"><h4>Written in deox, branch-free on secrets.</h4><p>SHA-2, SHA-3, BLAKE2, BLAKE3, HMAC, HKDF, PBKDF2, Argon2, scrypt, bcrypt, ChaCha20-Poly1305, AES-GCM, X25519 and Ed25519 are written in the language, with no C, and without a branch or a table index that depends on a secret.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/crypto.dx">fn verify(key: string, msg: string, tag: string) -&gt; bool {
     let expected = hmac.sum(sha256.hash, key, msg)
-    return subtle.equal(tag, expected)   // reads every byte, whatever it finds
+    return subtle.equal(tag, expected)  // reads every byte, whatever it finds
 }</pre><p class="src">Source: <a href="https://github.com/poolpOrg/deox/blob/main/README.md?plain=1#L83">README, cryptography</a> · <a href="https://github.com/poolpOrg/deox/tree/main/std/crypto">std/crypto</a></p></li>
 <li class="claim"><h4>Arithmetic says what it does.</h4><p>The operators trap on overflow, and a trap is a branch on the operands; code on secrets uses the wrapping forms, which are straight-line. <code>crypto/subtle</code> compares, selects and wipes.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/crypto.dx">// Arithmetic on secrets wraps by name: no overflow check, so no branch.
 fn mix(a: u32, b: u32) -&gt; u32 {
@@ -215,7 +215,7 @@ import &quot;crypto/subtle&quot;</pre><p class="src">Source: <a href="https://gi
     return Ok(total.div(decimal.from_int(count), 2, decimal.Rounding.HalfEven)?)
 }</pre><p class="src">Source: <a href="https://github.com/poolpOrg/deox/tree/main/std/math/decimal">std/math/decimal</a> · <a href="https://github.com/poolpOrg/deox/blob/main/README.md?plain=1#L106">README, decimal</a></p></li>
 <li class="claim"><h4>Overflow traps, in every build.</h4><p>There is no release mode that wraps. The checked forms give <code>None</code> where the true result does not fit.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/fintech.dx">fn cents(balance: i64, fee: i64) -&gt; Option[i64] {
-    return i64.checked_sub(balance, fee)   // None instead of a wrong number
+    return i64.checked_sub(balance, fee)  // None instead of a wrong number
 }</pre><p class="src">Source: <a href="https://github.com/poolpOrg/deox/blob/main/SPEC.md#43-arithmetic">SPEC §4.3</a></p></li>
 <li class="claim"><h4>Integers of any size.</h4><p><code>math/bigint</code>, checked against Python's integers.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/fintech.dx">let big = bigint.parse(&quot;123456789012345678901234567890&quot;)?.pow(3)</pre><p class="src">Source: <a href="https://github.com/poolpOrg/deox/tree/main/std/math/bigint">std/math/bigint</a> · <a href="https://github.com/poolpOrg/deox/blob/main/README.md?plain=1#L103">README, bigint</a></p></li>
   </ul>
@@ -255,7 +255,7 @@ fn eval(e: ref Expr) -&gt; int {
     let leaf = a.make(Node{ value: 1, left: None, right: None })
     let root = a.make(Node{ value: 2, left: Some(leaf), right: None })
     print(f&quot;{sum(root)}&quot;)
-}   // the whole tree is released here, in one go</pre><p class="figure"><b>binarytrees over arenas</b>: 172.8 ms and 20 MiB, against 701.2 ms and 34 MiB for C at <code>-O2</code>. 2026-11-28, AMD Ryzen AI MAX+ 395, Arch Linux. <a href="https://github.com/poolpOrg/deox/blob/main/bench/RESULTS.md">bench/RESULTS.md</a></p><p class="src">Source: <a href="https://github.com/poolpOrg/deox/tree/main/std/arena">std/arena</a> · <a href="https://github.com/poolpOrg/deox/blob/main/docs/arenas.md">docs/arenas.md</a></p></li>
+}  // the whole tree is released here, in one go</pre><p class="figure"><b>binarytrees over arenas</b>: 172.8 ms and 20 MiB, against 701.2 ms and 34 MiB for C at <code>-O2</code>. 2026-11-28, AMD Ryzen AI MAX+ 395, Arch Linux. <a href="https://github.com/poolpOrg/deox/blob/main/bench/RESULTS.md">bench/RESULTS.md</a></p><p class="src">Source: <a href="https://github.com/poolpOrg/deox/tree/main/std/arena">std/arena</a> · <a href="https://github.com/poolpOrg/deox/blob/main/docs/arenas.md">docs/arenas.md</a></p></li>
 <li class="claim"><h4>Worked examples to read.</h4><p>A Lisp with closures, a Pratt calculator, an assembler and its virtual machine, regular expressions on a Pike VM, and a CHIP-8 emulator.</p><pre class="code sh"><span class="p">$</span> deox run examples/lisp.dx</pre><p class="src">Source: <a href="https://github.com/poolpOrg/deox/blob/main/examples/lisp.dx">lisp.dx</a> · <a href="https://github.com/poolpOrg/deox/blob/main/examples/calc.dx">calc.dx</a> · <a href="https://github.com/poolpOrg/deox/blob/main/examples/asm.dx">asm.dx</a> · <a href="https://github.com/poolpOrg/deox/blob/main/examples/rx.dx">rx.dx</a> · <a href="https://github.com/poolpOrg/deox/blob/main/examples/chip8.dx">chip8.dx</a></p></li>
 <li class="claim"><h4>Material to teach from.</h4><p>A tutorial and four pages of equivalents, for readers of Go, Rust, Python and C.</p><p class="figure"><b>11</b> tutorial chapters, <b>4</b> from-X pages.</p><p class="src">Source: <a href="https://github.com/poolpOrg/deox/tree/main/docs/tutorial">docs/tutorial</a> · <a href="https://github.com/poolpOrg/deox/blob/main/docs/from-go.md">Go</a> · <a href="https://github.com/poolpOrg/deox/blob/main/docs/from-rust.md">Rust</a> · <a href="https://github.com/poolpOrg/deox/blob/main/docs/from-python.md">Python</a> · <a href="https://github.com/poolpOrg/deox/blob/main/docs/from-c.md">C</a></p></li>
   </ul>
@@ -310,14 +310,14 @@ fn eval(e: ref Expr) -&gt; int {
     args.push(&quot;rev-parse&quot;)
     args.push(&quot;--short&quot;)
     args.push(&quot;HEAD&quot;)
-    let out = process.run(&quot;git&quot;, args)?   // no shell: each argument is one argument
+    let out = process.run(&quot;git&quot;, args)?  // no shell: each argument is one argument
     if out.status != 0 { eprint(out.stderr) }
     return Ok(out.stdout.copy())
 }</pre><p class="src">Source: <a href="https://github.com/poolpOrg/deox/tree/main/std/os/process">std/os/process</a></p></li>
 <li class="claim"><h4>Archives and compression.</h4><p>tar, zip, gzip, zstd and lz4 are read and written; xz and bzip2 are read. Extraction refuses entries that would land outside the target directory.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/sysadmin.dx">fn unpack(path: string) -&gt; Result[(), Error] {
     let f = os.open(path)?
     mut r = tar.reader(f)
-    discard tar.extract(&amp;r, &quot;dest&quot;, tar.options())?   // refuses ../ and absolute names
+    discard tar.extract(&amp;r, &quot;dest&quot;, tar.options())?  // refuses ../ and absolute names
     return Ok
 }</pre><p class="src">Source: <a href="https://github.com/poolpOrg/deox/blob/main/README.md?plain=1#L88">README, compression and archives</a> · <a href="https://github.com/poolpOrg/deox/tree/main/std/archive">std/archive</a></p></li>
   </ul>
@@ -370,7 +370,7 @@ fn (a: Vec) neg() -&gt; Vec { return Vec{ x: -a.x, y: -a.y } }
 fn main() {
     let a = Vec{ x: 1.0, y: 2.0 }
     let b = Vec{ x: 0.5, y: 0.5 }
-    let c = a + -b              // a.add(b.neg())</pre><p class="src">Source: <a href="https://github.com/poolpOrg/deox/blob/main/SYNTAX.md">SYNTAX.md, operators</a></p></li>
+    let c = a + -b  // a.add(b.neg())</pre><p class="src">Source: <a href="https://github.com/poolpOrg/deox/blob/main/SYNTAX.md">SYNTAX.md, operators</a></p></li>
   </ul>
   <h3 class="ph">On the roadmap</h3>
   <ul class="road">
@@ -391,7 +391,7 @@ fn main() {
   <h3 class="ph">Today</h3>
   <ul class="claims">
 <li class="claim"><h4>Integers of any size.</h4><p><code>math/bigint</code> has the arithmetic, modular powers and a primality test.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/maths.dx">let p = bigint.parse(&quot;57896044618658097711785492504343953926634992332820282019728792003956564819949&quot;)?
-print(f&quot;{p.is_prime()}&quot;)                       // 2^255 - 19</pre><p class="src">Source: <a href="https://github.com/poolpOrg/deox/tree/main/std/math/bigint">std/math/bigint</a></p></li>
+print(f&quot;{p.is_prime()}&quot;)  // 2^255 - 19</pre><p class="src">Source: <a href="https://github.com/poolpOrg/deox/tree/main/std/math/bigint">std/math/bigint</a></p></li>
   </ul>
   <h3 class="ph">On the roadmap</h3>
   <ul class="road">
@@ -411,7 +411,7 @@ print(f&quot;{p.is_prime()}&quot;)                       // 2^255 - 19</pre><p c
   <h3 class="ph">Today</h3>
   <ul class="claims">
 <li class="claim"><h4>A page that runs your program.</h4><p><code>deox web</code> builds a <code>wasi/wasm32</code> module and writes the page that runs it.</p><pre class="code sh"><span class="p">$</span> deox web -o site examples/maze.dx</pre><p class="src">Source: <a href="https://github.com/poolpOrg/deox/blob/main/README.md?plain=1#L242">README, deox web</a> · <a href="https://github.com/poolpOrg/deox/blob/main/docs/freestanding.md">docs/freestanding.md</a></p></li>
-<li class="claim"><h4>The page's fetch.</h4><p><code>web</code> gives the module the page's <code>fetch</code>. Fetching and sleeping need the browser's JavaScript Promise Integration (JSPI); without it a sleep spins and a fetch fails.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/web.dx">let r = web.get(&quot;/data.json&quot;)?   // the page&#x27;s fetch; the module waits for it</pre><p class="src">Source: <a href="https://github.com/poolpOrg/deox/tree/main/std/web">std/web</a></p></li>
+<li class="claim"><h4>The page's fetch.</h4><p><code>web</code> gives the module the page's <code>fetch</code>. Fetching and sleeping need the browser's JavaScript Promise Integration (JSPI); without it a sleep spins and a fetch fails.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/web.dx">let r = web.get(&quot;/data.json&quot;)?  // the page&#x27;s fetch; the module waits for it</pre><p class="src">Source: <a href="https://github.com/poolpOrg/deox/tree/main/std/web">std/web</a></p></li>
   </ul>
   <h3 class="ph">On the roadmap</h3>
   <ul class="road">

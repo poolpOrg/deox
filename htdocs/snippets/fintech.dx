@@ -9,12 +9,12 @@ fn split(total: decimal.Decimal, count: int) -> Result[decimal.Decimal, Error] {
 }
 
 fn cents(balance: i64, fee: i64) -> Option[i64] {
-    return i64.checked_sub(balance, fee)   // None instead of a wrong number
+    return i64.checked_sub(balance, fee)  // None instead of a wrong number
 }
 
 fn main() -> Result[(), Error] {
     let total = decimal.parse("100.00")?
-    print(f"{split(total, 3)?}")                       // 33.33
+    print(f"{split(total, 3)?}")  // 33.33
     print(f"{cents(5, 7) or 0}")
     let big = bigint.parse("123456789012345678901234567890")?.pow(3)
     print(f"{big}")

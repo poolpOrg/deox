@@ -4,7 +4,7 @@
 import "web"
 
 fn main() -> Result[(), Error] {
-    let r = web.get("/data.json")?   // the page's fetch; the module waits for it
+    let r = web.get("/data.json")?  // the page's fetch; the module waits for it
     print(r.body)
     return Ok
 }

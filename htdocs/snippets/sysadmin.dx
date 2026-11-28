@@ -9,7 +9,7 @@ fn head() -> Result[string, Error] {
     args.push("rev-parse")
     args.push("--short")
     args.push("HEAD")
-    let out = process.run("git", args)?   // no shell: each argument is one argument
+    let out = process.run("git", args)?  // no shell: each argument is one argument
     if out.status != 0 { eprint(out.stderr) }
     return Ok(out.stdout.copy())
 }
@@ -17,7 +17,7 @@ fn head() -> Result[string, Error] {
 fn unpack(path: string) -> Result[(), Error] {
     let f = os.open(path)?
     mut r = tar.reader(f)
-    discard tar.extract(&r, "dest", tar.options())?   // refuses ../ and absolute names
+    discard tar.extract(&r, "dest", tar.options())?  // refuses ../ and absolute names
     return Ok
 }
 

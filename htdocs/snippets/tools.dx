@@ -36,5 +36,5 @@ fn main() {
         let leaf = a.make(Node{ value: 1, left: None, right: None })
         let root = a.make(Node{ value: 2, left: Some(leaf), right: None })
         print(f"{sum(root)}")
-    }   // the whole tree is released here, in one go
+    }  // the whole tree is released here, in one go
 }
