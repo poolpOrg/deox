@@ -762,6 +762,11 @@ unsafe {
     if atomic.compare_swap(&amp;owner, 0, me, atomic.Order.AcqRel) { ... }
 }
 atomic.fence(atomic.Order.SeqCst)                   // no pointer: no unsafe</pre>
+<p>Built for <code>wasi/wasm32</code> and run in a page, a program declares the
+page's JavaScript the same way, <code>extern "js" fn now_ms() -&gt; f64</code>, and
+implements it in the file beside the declaring one, <code>app_wasi.js</code> for
+<code>app_wasi.dx</code>, as <code>export function now_ms() { return performance.now(); }</code>;
+the parameters and result are bools and numbers (SPEC §9, docs/js.md).</p>
 <p>A C header is imported as a package: its path ends in <code>.h</code>, and what it
 declares is read by clang when the program is built (SPEC §9), so no
 declaration is written by hand.</p>

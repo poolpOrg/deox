@@ -755,6 +755,7 @@ func (c *Checker) resolveDecls(p *pkg, late bool) {
 		if c.deferredFile(p, fd.file) == late {
 			c.file = fd.file
 			c.checkFuncPlacement(fd)
+			c.checkJSSignature(fd)
 		}
 	}
 }
@@ -846,7 +847,7 @@ func (c *Checker) collectFile(p *pkg, f *ast.File) {
 			fo.Pkg = p.Package
 			fo.Pub = d.Pub
 			fo.Extern = d.Extern
-			if d.Extern != "" && c.cfg.Target.IsWasm() {
+			if d.Extern == "c" && c.cfg.Target.IsWasm() {
 				// ffi's C types are the 64-bit systems' (c_size_t is size),
 				// and wasm32's C is 32-bit: a call would pass the wrong
 				// widths.
@@ -859,6 +860,8 @@ func (c *Checker) collectFile(p *pkg, f *ast.File) {
 			}
 			c.info.Funcs[d] = fo
 			p.funcs = append(p.funcs, &funcDecl{obj: fo, decl: d, file: f.Name})
+			c.file = f.Name
+			c.checkABI(p, d, f.Name)
 		case *ast.StructDecl:
 			c.checkAttrs(d.Attrs, "a struct")
 			c.collectType(p, d, d.Name, d.Pub, d.TypeParams, d.Attrs)
@@ -904,6 +907,17 @@ var attrKinds = map[string]string{
 	"nopanic":       "a function",
 	"noblock":       "a function",
 	"realtime":      "a function",
+}
+
+// Attributes returns the name of every attribute, sorted: those of
+// attrKinds and build, which the parser reads for a file.
+func Attributes() []string {
+	out := []string{"build"}
+	for name := range attrKinds {
+		out = append(out, name)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // checkAttrs refuses an attribute that does not exist, one written

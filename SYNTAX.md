@@ -909,6 +909,12 @@ unsafe {
 atomic.fence(atomic.Order.SeqCst)                   // no pointer: no unsafe
 ```
 
+Built for `wasi/wasm32` and run in a page, a program declares the
+page's JavaScript the same way, `extern "js" fn now_ms() -> f64`, and
+implements it in the file beside the declaring one, `app_wasi.js` for
+`app_wasi.dx`, as `export function now_ms() { return performance.now(); }`;
+the parameters and result are bools and numbers (SPEC §9, docs/js.md).
+
 A C header is imported as a package: its path ends in `.h`, and what it
 declares is read by clang when the program is built (SPEC §9), so no
 declaration is written by hand.
