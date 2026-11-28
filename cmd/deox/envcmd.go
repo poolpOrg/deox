@@ -43,6 +43,7 @@ func envSettings() ([]envSetting, error) {
 		{"DEOX_SYSROOT", sysroot},
 		{"DEOX_CFLAGS", os.Getenv("DEOX_CFLAGS")},
 		{"DEOX_CLANG", clang},
+		{"DEOX_WASM_CLANG", os.Getenv("DEOX_WASM_CLANG")},
 		{"TARGET", t.String()},
 		{"TRIPLE", t.Resolve().Triple()},
 		{"CC", strings.Join(tc.cc, " ")},

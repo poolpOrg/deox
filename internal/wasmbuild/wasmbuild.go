@@ -20,7 +20,7 @@ import (
 type Options struct {
 	C       string   // the program's unit, from cgen
 	Out     string   // the module to write
-	Clang   string   // the compiler; clang when empty
+	Clang   string   // the compiler, after $DEOX_WASM_CLANG; clang when both are empty
 	Sysroot string   // wasi-libc's; Sysroot() when empty
 	CFlags  []string // more flags for every unit ($DEOX_CFLAGS)
 	Debug   bool     // -O0 -g rather than -O2
@@ -44,7 +44,14 @@ func Sysroot() string {
 // Build writes the module.
 func Build(o Options) error {
 	t := target.Target{OS: "wasi", Arch: "wasm32"}
-	clang := o.Clang
+	// $DEOX_WASM_CLANG names the compiler for this target alone: the
+	// sysroot is built for one LLVM, whose wasm-ld it may need (a newer
+	// wasi-libc links symbols only a newer wasm-ld defines), and that
+	// need not be the clang the LLVM backend uses.
+	clang := os.Getenv("DEOX_WASM_CLANG")
+	if clang == "" {
+		clang = o.Clang
+	}
 	if clang == "" {
 		clang = "clang"
 	}

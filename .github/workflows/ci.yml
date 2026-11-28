@@ -131,12 +131,13 @@ jobs:
             gcc clang lld gdb lldb valgrind musl-tools
             gcc-aarch64-linux-gnu libc6-dev-arm64-cross libgcc-13-dev-arm64-cross
             qemu-user-static qemu-system-x86 qemu-system-arm file libssl-dev
-            libclang-rt-18-dev-wasm32
-      # The wasi/wasm32 tests: wasmtime runs the modules, the wasi-sdk's
-      # sysroot is wasi-libc for wasm32-wasip1 (Ubuntu's predates it),
+            clang-20 lld-20 libclang-rt-20-dev-wasm32
+      # The wasi/wasm32 tests: wasmtime runs the modules; the wasi-sdk
+      # 26 sysroot is wasi-libc for wasm32-wasip1 (Ubuntu's predates
+      # it), built with LLVM 20, so clang-20 and its wasm-ld build for
+      # wasm ($DEOX_WASM_CLANG) while clang 18 stays the LLVM backend's;
       # binaryen's wasm-opt and wasm-merge build a module with tasks
-      # (Ubuntu's has no wasm-merge that takes them), and libclang-rt's
-      # wasm32 builtins above are what clang links in. Each release is
+      # (Ubuntu's has no wasm-merge that takes them). Each release is
       # pinned and checked against its digest. node with JavaScript
       # Promise Integration runs TestWeb.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -152,8 +153,8 @@ jobs:
           cd "$RUNNER_TEMP"
           fetch https://github.com/bytecodealliance/wasmtime/releases/download/v51.0.0/wasmtime-v51.0.0-x86_64-linux.tar.xz \
             a18020674fac4107f329bc9ed720ea9c88e4b30a61e8a527787bcce051123d32 wasmtime.tar.xz
-          fetch https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-34/wasi-sysroot-34.0.tar.gz \
-            9d813544eeebe38b7b8f2244ed591de46b6db812c6dd1a257ff9f0d2a905a2be wasi-sysroot.tar.gz
+          fetch https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-26/wasi-sysroot-26.0.tar.gz \
+            194c8f985942d083420bed1a0af3e3a2eeb3bd41bdd0b504c73322e31c08ba41 wasi-sysroot.tar.gz
           fetch https://github.com/WebAssembly/binaryen/releases/download/version_130/binaryen-version_130-x86_64-linux.tar.gz \
             0a18362361ad05465118cd8eeb72edaeec89de6894bc283576ef4e07aa3babcc binaryen.tar.gz
           mkdir -p wasm
@@ -162,12 +163,18 @@ jobs:
           tar -C wasm -xf binaryen.tar.gz
           echo "$RUNNER_TEMP/wasm/wasmtime-v51.0.0-x86_64-linux" >> "$GITHUB_PATH"
           echo "$RUNNER_TEMP/wasm/binaryen-version_130/bin" >> "$GITHUB_PATH"
-          echo "WASI_SYSROOT=$RUNNER_TEMP/wasm/wasi-sysroot-34.0" >> "$GITHUB_ENV"
-          # libclang-rt-18-dev-wasm32 has the builtins for wasm32-wasi,
-          # and clang 18 looks for wasm32-wasip1's under lib/wasip1.
-          rt="$(clang -print-resource-dir)/lib"
-          sudo mkdir -p "$rt/wasip1"
-          sudo ln -sf "$rt/wasi/libclang_rt.builtins-wasm32.a" "$rt/wasip1/libclang_rt.builtins-wasm32.a"
+          echo "WASI_SYSROOT=$RUNNER_TEMP/wasm/wasi-sysroot-26.0" >> "$GITHUB_ENV"
+          echo "DEOX_WASM_CLANG=clang-20" >> "$GITHUB_ENV"
+          # libclang-rt-20-dev-wasm32 has the builtins for wasm32-wasi,
+          # and clang may look for wasm32-wasip1's elsewhere: they are
+          # linked as the file it asks for.
+          want=$(clang-20 --target=wasm32-wasip1 -print-libgcc-file-name)
+          if [ ! -e "$want" ]; then
+            have=$(find "$(clang-20 -print-resource-dir)/lib" -name 'libclang_rt.builtins*.a' -path '*wasi*' | head -1)
+            sudo mkdir -p "$(dirname "$want")"
+            sudo ln -sf "$have" "$want"
+          fi
+          ls -l "$want"
       - name: What is installed
         run: |
           for tool in cc gcc clang ld.lld wasm-ld gdb lldb valgrind musl-gcc qemu-aarch64-static qemu-system-x86_64 qemu-system-aarch64 aarch64-linux-gnu-gcc file wasmtime wasm-opt wasm-merge node; do
@@ -177,8 +184,8 @@ jobs:
           wasmtime --version
           wasm-opt --version
           node --version
+          clang-20 --version
           ls "$WASI_SYSROOT/lib"
-          find /usr/lib/llvm-18/lib/clang -name 'libclang_rt.builtins-wasm32*'
       - run: scripts/test.sh ci-job driver
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
