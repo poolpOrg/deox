@@ -146,6 +146,10 @@ type Info struct {
 	// inferred over its package's call graph for a function with a
 	// body, declared for a builtin or a C function.
 	Effects map[*types.Func]Effect
+	// IfaceBoxes marks each value used where an interface is wanted:
+	// boxed into an interface value, which allocates the box unless
+	// the value is lent to a borrowed parameter (effects.go).
+	IfaceBoxes map[ast.Expr]*types.Named
 	// Erased maps x * m and x / s, a number and a unit's name, to the
 	// number: the unit is attached or stripped by the checker, and the
 	// backends compile the operand alone (docs/units.md).
@@ -364,6 +368,7 @@ func newInfo() *Info {
 		XlHeld:        map[ast.Expr]int{},
 		MapStores:     map[*ast.IndexExpr]*types.Named{},
 		Effects:       map[*types.Func]Effect{},
+		IfaceBoxes:    map[ast.Expr]*types.Named{},
 		Erased:        map[ast.Expr]ast.Expr{},
 	}
 }

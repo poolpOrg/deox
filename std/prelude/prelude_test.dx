@@ -505,3 +505,31 @@ fn pattern(len: size, salt: u64) -> string {
         }
     }
 }
+
+// push_within fills a list up to the room it was given and hands back
+// what does not fit, without growing it; an element that owns storage
+// comes back whole.
+@noalloc
+fn fill(xs: mut List[int], n: int) -> int {
+    let mut refused = 0
+    for i in 0..n {
+        if let Err(v) = xs.push_within(i) { refused += v }
+    }
+    return refused
+}
+
+@test fn push_within() {
+    let mut xs = List[int].with_capacity(3)
+    assert(fill(&xs, 5) == 3 + 4, "the two that do not fit come back")
+    assert(xs.len() == 3 && (xs.get(2) or 0) == 2, "the three that fit are pushed")
+    let _ = xs.pop()
+    assert(fill(&xs, 1) == 0 && xs.len() == 3, "a pop makes room for one")
+    let mut empty = List[int]()
+    assert(fill(&empty, 2) == 1 && empty.len() == 0, "a list with no room takes nothing")
+    let mut names = List[string].with_capacity(1)
+    assert(names.push_within("a") == Ok(()), "room for one")
+    match names.push_within("b") {
+        Ok(_) => assert(false, "full"),
+        Err(s) => assert(s == "b", "the string comes back"),
+    }
+}

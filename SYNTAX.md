@@ -1117,7 +1117,7 @@ A file-level attribute is the first non-comment line of the file.
 struct User { @tag("json", "id") id: int }    // data on a field, for reflective code (§7)
 @c @size(24) struct point { @offset(8) weight: f64 }  // C's layout, asserted: an error with the real figures when it differs
 @noblock fn poll(q: Queue) -> Option[Job] { } // nothing it reaches parks the task (docs/effects.md)
-@noalloc fn fill(buf: mut []f32) { }          // nothing it reaches allocates; not checked yet
+@noalloc fn fill(buf: mut []f32) { }          // nothing it reaches allocates or frees (docs/effects.md)
 @nopanic fn step(x: f32) -> f32 { }           // nothing it reaches can panic; not checked yet
 @realtime fn render(buf: mut []f32) { }       // all three, and no count, lock or system call; not checked yet
 interface Filter { @noblock fn run(mut, buf: mut []f32) }  // promised on the interface, for every type that claims it
@@ -1180,12 +1180,12 @@ and of everything it reaches, and the checker holds it to the promise
 through every call, the ones the compiler inserts included. They go
 before a function, a method, a builtin or C declaration, which is
 trusted, or a method of an interface, which every type that claims the
-interface must keep. `@noblock` is checked today (SPEC §6.1): within a
-package the effect is inferred over the call graph, so a function
-without the attribute may be called by one with it when its own reach
-keeps it; across packages only what is written counts. The other three
-are reserved and refused with the step of the sketch that will check
-them.
+interface must keep. `@noblock` and `@noalloc` are checked today (SPEC
+§6.1): within a package each effect is inferred over the call graph,
+so a function without the attribute may be called by one with it when
+its own reach keeps it; across packages only what is written counts.
+`@nopanic` and `@realtime` are reserved and refused with the step of
+the sketch that will check them.
 
 The set is closed: unknown attributes are errors, and new ones are added
 to this document, not invented in code. An attribute before a

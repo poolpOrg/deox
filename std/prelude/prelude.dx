@@ -45,15 +45,15 @@ pub interface Formattable {
 /// Prints a line to standard error.
 @builtin pub fn eprint(s: string)
 /// Panics with msg unless cond holds.
-@noblock @builtin pub fn assert(cond: bool, msg: string = "assertion failed")
+@noalloc @noblock @builtin pub fn assert(cond: bool, msg: string = "assertion failed")
 /// Closes a channel. Values already sent can still be received; after
 /// them a receive gives None at once and a `for` over the channel
 /// ends, while a send panics. Closing twice is harmless.
-@noblock @builtin pub fn close[T](ch: chan T)
+@noalloc @noblock @builtin pub fn close[T](ch: chan T)
 /// Ends the program: writes "panic: " and msg and a stack trace to
 /// standard error and aborts the whole process, every task with it.
 /// For bugs; a failure a caller could handle is a Result.
-@noblock @builtin pub fn panic(msg: string) -> never
+@noalloc @noblock @builtin pub fn panic(msg: string) -> never
 
 /// A value whose bits must not reach the timing of the program, nor its
 /// output: a key, a limb of a field element, a tag before it is sent.
@@ -75,14 +75,14 @@ pub type Secret[T] = T
 /// Exchanges the values of two places: `swap(&a, &b)`, two fields,
 /// `swap(&p.left, &p.right)`, or two fields of the object behind a
 /// `ref mut` handle. Nothing is copied or dropped.
-@noblock @builtin pub fn swap[T](a: mut T, b: mut T)
+@noalloc @noblock @builtin pub fn swap[T](a: mut T, b: mut T)
 
 /// Puts v in a place and returns what was there, which the caller now
 /// owns: the way to move a value out of a field, or of the object
 /// behind a `ref mut` handle, where a plain move would leave nothing.
 ///
 ///   let old = replace(&conn.buffer, strbuf())
-@noblock @builtin pub fn replace[T](place: mut T, v: own T) -> T
+@noalloc @noblock @builtin pub fn replace[T](place: mut T, v: own T) -> T
 
 /// Whether a value is there. It asks nothing of T: `o != None` is the
 /// same question, for an Option of anything.
@@ -126,11 +126,18 @@ pub struct List[T] { }
 
 /// Appends x, in constant time amortised.
 @noblock @builtin pub fn (l: mut List[T]) push(x: own T)
+/// Appends x when the list has room for it, and hands it back as
+/// Err(x) when it is full: a push that never grows the list, and never
+/// allocates, for code that is @noalloc. The room is what
+/// List.with_capacity gave and what the pops since have freed.
+///
+///   if let Err(_) = out.push_within(v) { dropped += 1 }
+@noalloc @noblock @builtin pub fn (l: mut List[T]) push_within(x: own T) -> Result[(), T]
 /// The element at i, borrowed from the list; None when i is len() or
 /// more.
-@noblock @builtin pub fn (l: List[T]) get(i: size) -> borrow Option[T]
+@noalloc @noblock @builtin pub fn (l: List[T]) get(i: size) -> borrow Option[T]
 /// The number of elements.
-@noblock @builtin pub fn (l: List[T]) len() -> size
+@noalloc @noblock @builtin pub fn (l: List[T]) len() -> size
 /// Sorts the list in place so that less(b, a) holds for no a before b.
 /// The sort is stable: elements neither less than the other keep their
 /// order.
@@ -138,13 +145,13 @@ pub struct List[T] { }
 /// A new list of f applied to every element, in order.
 @builtin pub fn (l: List[T]) map[U](f: fn(T) -> U) -> List[U]
 /// Removes and returns the last element.
-@noblock @builtin pub fn (l: mut List[T]) pop() -> Option[T]
+@noalloc @noblock @builtin pub fn (l: mut List[T]) pop() -> Option[T]
 /// Removes and returns the element at i, shifting the rest down.
-@noblock @builtin pub fn (l: mut List[T]) remove(i: size) -> T
+@noalloc @noblock @builtin pub fn (l: mut List[T]) remove(i: size) -> T
 /// Removes every element, keeping the list's storage for reuse.
 @noblock @builtin pub fn (l: mut List[T]) clear()
 /// Exchanges the elements at i and j.
-@noblock @builtin pub fn (l: mut List[T]) swap(i: size, j: size)
+@noalloc @noblock @builtin pub fn (l: mut List[T]) swap(i: size, j: size)
 /// Whether some element equals x by `==`, searching from the front: a
 /// linear scan.
 @noblock @builtin pub fn (l: List[T]) contains(x: T) -> bool
@@ -441,7 +448,7 @@ pub struct Map[K: hashable + equatable, V] { }
 /// The value of k, borrowed from the map, or None when k is not a key.
 @noblock @builtin pub fn (m: Map[K, V]) get(k: K) -> borrow Option[V]
 /// The number of keys.
-@noblock @builtin pub fn (m: Map[K, V]) len() -> size
+@noalloc @noblock @builtin pub fn (m: Map[K, V]) len() -> size
 /// Whether k is a key.
 @noblock @builtin pub fn (m: Map[K, V]) contains(k: K) -> bool
 /// Removes k and returns its value.
@@ -471,9 +478,9 @@ pub struct strbuf { }
 /// Appends a rune as UTF-8.
 @noblock @builtin pub fn (b: mut strbuf) push_rune(r: rune)
 /// The bytes so far.
-@noblock @builtin pub fn (b: strbuf) len() -> size
+@noalloc @noblock @builtin pub fn (b: strbuf) len() -> size
 /// The byte at i of what has been pushed so far, or None past the end.
-@noblock @builtin pub fn (b: strbuf) get(i: size) -> Option[u8]
+@noalloc @noblock @builtin pub fn (b: strbuf) get(i: size) -> Option[u8]
 /// Everything pushed, as a string. The builder is consumed: start a
 /// new strbuf() for more.
 @noblock @builtin pub fn (b: own strbuf) into_string() -> string
@@ -491,7 +498,7 @@ pub struct strbuf { }
 @noblock @builtin pub fn (b: mut strbuf) push_repeat(x: u8, n: size)
 /// Drops the bytes from offset n on; a builder of n bytes or fewer is
 /// left alone. The memory is kept for what is pushed next.
-@noblock @builtin pub fn (b: mut strbuf) truncate(n: size)
+@noalloc @noblock @builtin pub fn (b: mut strbuf) truncate(n: size)
 /// Makes room for `extra` more bytes now, so that pushing them does
 /// not allocate.
 @noblock @builtin pub fn (b: mut strbuf) reserve(extra: size)
@@ -512,7 +519,7 @@ pub fn strbuf.with_capacity(n: size) -> strbuf {
 @noblock @builtin pub fn (b: strbuf) substring(lo: size, hi: size) -> string
 /// The bytes so far as a slice, without a copy. The slice borrows the
 /// builder: nothing can be pushed while it is in use.
-@noblock @builtin pub fn (b: strbuf) as_bytes() -> borrow []u8
+@noalloc @noblock @builtin pub fn (b: strbuf) as_bytes() -> borrow []u8
 
 /// A set of values, kept in a Map with unit values.
 pub struct Set[T: hashable + equatable] {

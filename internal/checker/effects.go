@@ -11,11 +11,13 @@ import (
 
 // Checked effects (docs/effects.md): a promise, written as an attribute
 // on a function, that holds for the function and for everything it
-// reaches. @noblock is the one checked so far: nothing reached parks
-// the task. Within a package the effect is inferred over the call
-// graph, so that only the functions that promise it are held to it;
-// across packages only what is written counts, and a builtin or a C
-// function keeps the effect only when its declaration says so.
+// reaches. Two are checked so far: @noblock, nothing reached parks the
+// task, and @noalloc, nothing reached allocates or releases heap
+// memory, the compiler's own allocations included. Within a package
+// each effect is inferred over the call graph, so that only the
+// functions that promise it are held to it; across packages only what
+// is written counts, and a builtin or a C function keeps an effect only
+// when its declaration says so.
 
 // Effect is a set of effects a function keeps.
 type Effect uint8
@@ -23,23 +25,55 @@ type Effect uint8
 const (
 	// NoBlock says that nothing the function reaches parks the task.
 	NoBlock Effect = 1 << iota
+	// NoAlloc says that nothing the function reaches allocates or
+	// releases heap memory.
+	NoAlloc
 )
+
+// checked are the effects the pass checks, with their attributes, in
+// the order an error reports them.
+var checked = []struct {
+	eff  Effect
+	attr string
+}{
+	{NoBlock, "noblock"},
+	{NoAlloc, "noalloc"},
+}
+
+// allChecked is every effect of checked.
+const allChecked = NoBlock | NoAlloc
 
 // effectAttrs are the attributes of docs/effects.md, with the step of
 // the sketch that checks each; 0 for one checked now.
 var effectAttrs = map[string]int{
 	"noblock":  0,
-	"noalloc":  2,
+	"noalloc":  0,
 	"nopanic":  3,
 	"realtime": 4,
 }
 
+// declaredEffects is what a declaration's attributes promise.
+func declaredEffects(attrs []*ast.Attr) Effect {
+	var e Effect
+	for _, ce := range checked {
+		if hasAttr(attrs, ce.attr) {
+			e |= ce.eff
+		}
+	}
+	return e
+}
+
 // effectSource is one operation that breaks an effect, where it is
-// written: what it does, and what to write instead.
+// written: which effects it breaks, what it does, and what to write
+// instead.
 type effectSource struct {
-	pos  token.Pos
-	what string
-	fix  string
+	pos    token.Pos
+	breaks Effect
+	what   string
+	fix    string
+	// release marks the release of a value the function owns, which
+	// an error names only when nothing allocates on the way.
+	release bool
 }
 
 // effectEdge is a call of another function of the package, with the
@@ -56,7 +90,7 @@ type effectFunc struct {
 	fd      *funcDecl
 	edges   []effectEdge
 	sources []effectSource
-	noblock bool
+	keeps   Effect
 }
 
 type effectsPass struct {
@@ -68,7 +102,7 @@ type effectsPass struct {
 
 // checkEffects infers the effects of the package's functions once their
 // bodies are checked, records them in Info.Effects, and refuses each
-// function whose attribute promises what its reach does not keep.
+// function whose attributes promise what its reach does not keep.
 func (c *Checker) checkEffects(p *pkg) {
 	e := &effectsPass{c: c, p: p, funcs: map[*types.Func]*effectFunc{}, drops: map[types.Type][]*types.Func{}}
 	var order []*effectFunc
@@ -80,45 +114,41 @@ func (c *Checker) checkEffects(p *pkg) {
 		c.checkEffectAttrs(fd.decl.Attrs)
 		if fd.decl.Body == nil {
 			// A builtin, a C function: its declaration is trusted.
-			if hasAttr(fd.decl.Attrs, "noblock") {
-				c.info.Effects[fd.obj] |= NoBlock
-			}
+			c.info.Effects[fd.obj] |= declaredEffects(fd.decl.Attrs)
 			continue
 		}
-		ef := &effectFunc{fd: fd, noblock: true}
+		ef := &effectFunc{fd: fd, keeps: allChecked}
 		e.funcs[fd.obj] = ef
 		order = append(order, ef)
 		e.collect(ef)
 	}
-	// The greatest fixed point: every function keeps the effect until
+	// The greatest fixed point: every function keeps every effect until
 	// one of its own operations or one of its callees shows it does
 	// not, so that functions that call each other keep it together.
 	for changed := true; changed; {
 		changed = false
 		for _, ef := range order {
-			if !ef.noblock {
-				continue
-			}
-			if len(ef.sources) > 0 {
-				ef.noblock = false
-				changed = true
-				continue
+			keeps := ef.keeps
+			for _, src := range ef.sources {
+				keeps &^= src.breaks
 			}
 			for _, edge := range ef.edges {
-				if callee := e.funcs[edge.fn]; callee != nil && !callee.noblock {
-					ef.noblock = false
-					changed = true
-					break
+				if callee := e.funcs[edge.fn]; callee != nil {
+					keeps &= callee.keeps
 				}
+			}
+			if keeps != ef.keeps {
+				ef.keeps = keeps
+				changed = true
 			}
 		}
 	}
 	for _, ef := range order {
-		if ef.noblock {
-			c.info.Effects[ef.fd.obj] |= NoBlock
-		}
-		if hasAttr(ef.fd.decl.Attrs, "noblock") && !ef.noblock {
-			e.report(ef)
+		c.info.Effects[ef.fd.obj] |= ef.keeps
+		for _, ce := range checked {
+			if hasAttr(ef.fd.decl.Attrs, ce.attr) && ef.keeps&ce.eff == 0 {
+				e.report(ef, ce.eff, ce.attr)
+			}
 		}
 	}
 }
@@ -141,45 +171,169 @@ func (c *Checker) checkEffectAttrs(attrs []*ast.Attr) {
 	}
 }
 
-// collect walks a function's body for the calls it makes and the
-// operations that park. A closure written in the body is part of its
-// reach, whether or not the body calls it; what a spawn starts runs on
-// another task and is not.
+// add records an operation that breaks the effects in breaks.
+func (ef *effectFunc) add(pos token.Pos, breaks Effect, what, fix string) {
+	ef.sources = append(ef.sources, effectSource{pos: pos, breaks: breaks, what: what, fix: fix})
+}
+
+// release records the release of a value that may free heap memory,
+// which breaks @noalloc.
+func (ef *effectFunc) release(pos token.Pos, what, fix string) {
+	ef.sources = append(ef.sources, effectSource{pos: pos, breaks: NoAlloc, what: what, fix: fix, release: true})
+}
+
+// collect walks a function's body for the calls it makes, the
+// operations that park and the ones that allocate or free. A closure
+// written in the body is part of its reach, whether or not the body
+// calls it; what a spawn starts runs on another task and is not.
 func (e *effectsPass) collect(ef *effectFunc) {
 	c := e.c
 	spawned := map[ast.Expr]bool{}
+	// placed are the values the function moves somewhere, which it
+	// does not drop: a temporary there is not one it releases. lent
+	// are the arguments to borrowed parameters, which an interface
+	// value borrows without a box.
+	placed := map[ast.Expr]bool{}
+	lent := map[ast.Expr]bool{}
+	walkChildren(ef.fd.decl.Body, func(n any) bool {
+		switch x := n.(type) {
+		case *ast.LetStmt:
+			placed[unparenExpr(x.Value)] = true
+		case *ast.ReturnStmt:
+			placed[unparenExpr(x.Value)] = true
+		case *ast.AssignStmt:
+			placed[unparenExpr(x.RHS)] = true
+		case *ast.SendStmt:
+			placed[unparenExpr(x.Value)] = true
+		case *ast.FieldInit:
+			placed[unparenExpr(x.Value)] = true
+		case *ast.TryExpr:
+			placed[unparenExpr(x.X)] = true
+		case *ast.OrExpr:
+			placed[unparenExpr(x.X)] = true
+			placed[unparenExpr(x.Fallback)] = true
+		case *ast.TupleLit:
+			for _, el := range x.Elems {
+				placed[unparenExpr(el)] = true
+			}
+		case *ast.ArrayLit:
+			for _, el := range x.Elems {
+				placed[unparenExpr(el)] = true
+			}
+		case *ast.MatchExpr:
+			placed[unparenExpr(x.Subject)] = true
+		case *ast.FuncLit:
+			placed[unparenExpr(x.Expr)] = true
+		case *ast.CallExpr:
+			if ci := c.info.Calls[x]; ci != nil {
+				for i, a := range ci.Args {
+					if a == nil {
+						continue
+					}
+					switch {
+					case ci.Kind == CallVariant || ci.Sig == nil || i >= len(ci.Sig.Params):
+						placed[unparenExpr(a)] = true
+					case ci.Sig.Params[i].Mode == ast.Own:
+						placed[unparenExpr(a)] = true
+					case ci.Sig.Params[i].Mode == ast.Borrow:
+						lent[unparenExpr(a)] = true
+					}
+				}
+			}
+		}
+		return true
+	})
+	if sig := ef.fd.obj.Sig; sig != nil {
+		for i, prm := range sig.Params {
+			if prm.Mode == ast.Own && mayFree(prm.Type) && i < len(ef.fd.decl.Params) {
+				ef.release(ef.fd.decl.Params[i].At, fmt.Sprintf("owns a %s in %s, and dropping it may free it", prm.Type, prm.Name), "borrow it instead")
+			}
+		}
+	}
 	walkChildren(ef.fd.decl.Body, func(n any) bool {
 		switch x := n.(type) {
 		case *ast.SpawnStmt:
 			spawned[unparenExpr(x.Call)] = true
+			ef.add(x.At, NoAlloc, "spawns a task, which allocates the task and its stack", "spawn it from a function that is not @noalloc")
 		case *ast.CallExpr:
-			if spawned[x] {
-				return true
+			if !spawned[x] {
+				e.call(ef, x)
 			}
-			e.call(ef, x)
+			if am := c.info.ArenaMakes[x]; am != nil {
+				ef.add(x.At, NoAlloc, "makes a value in an arena, which may take a new chunk", "make it before the call and pass it in")
+			}
+			if t := c.info.Types[x]; t != nil && !placed[x] && !c.info.Borrowed[x] && !spawned[x] && mayFree(t) {
+				ef.release(x.At, fmt.Sprintf("drops the %s the call returns, and releasing it may free it", t), "keep the result, return it, or call what borrows instead")
+			}
 		case *ast.UnaryExpr:
 			if x.Op == token.LARROW {
-				ef.sources = append(ef.sources, effectSource{x.At, "receives from a channel, and a receive may park the task", "receive in a select with a default arm"})
+				ef.add(x.At, NoBlock, "receives from a channel, and a receive may park the task", "receive in a select with a default arm")
+			}
+			e.opCall(ef, x)
+		case *ast.BinaryExpr:
+			if !e.opCall(ef, x) && x.Op == token.ADD && isStringType(c.info.Types[x]) && c.info.Consts[x] == nil {
+				ef.add(x.At, NoAlloc, "concatenates strings, which allocates the result", "write into a buffer the caller gives, with copy_within or binary's put functions")
+			}
+		case *ast.AssignStmt:
+			if repl := c.info.OpAssigns[x]; repl != nil {
+				e.opCall(ef, repl.RHS)
+			}
+			t := c.info.Types[x.LHS]
+			ix, isIndex := unparenExpr(x.LHS).(*ast.IndexExpr)
+			switch {
+			case isIndex && c.info.MapStores[ix] != nil:
+				ef.add(x.At, NoAlloc, "inserts into a map, which may grow its table", "insert outside the function")
+			case t == nil:
+			case x.Op == token.ADD_ASSIGN && isStringType(t):
+				ef.add(x.At, NoAlloc, "concatenates strings with +=, which allocates the result", "write into a buffer the caller gives")
+			case x.Op == token.ASSIGN && mayFree(t):
+				ef.release(x.At, fmt.Sprintf("replaces a %s, and releasing the old one may free it", t), "change it in place, or swap it out to the caller")
 			}
 		case *ast.SendStmt:
-			ef.sources = append(ef.sources, effectSource{x.At, "sends on a channel, and a send may park the task", "send in a select with a default arm"})
+			ef.add(x.At, NoBlock, "sends on a channel, and a send may park the task", "send in a select with a default arm")
 		case *ast.SelectStmt:
 			hasDefault := false
 			for _, cs := range x.Cases {
 				hasDefault = hasDefault || cs.Default
 			}
 			if !hasDefault {
-				ef.sources = append(ef.sources, effectSource{x.At, "selects with no default arm, which parks the task until a case is ready", "add a default arm"})
+				ef.add(x.At, NoBlock, "selects with no default arm, which parks the task until a case is ready", "add a default arm")
 			}
 		case *ast.ForStmt:
 			if it := c.info.Iters[x]; it != nil {
 				switch {
 				case it.Kind == IterChan:
-					ef.sources = append(ef.sources, effectSource{x.At, "ranges over a channel, and each receive may park the task", "receive in a select with a default arm"})
+					ef.add(x.At, NoBlock, "ranges over a channel, and each receive may park the task", "receive in a select with a default arm")
 				case it.Kind == IterNext && it.NextFn != nil:
 					e.callee(ef, x.Iter.Pos(), it.NextFn, "calls %s for each round")
 				}
 			}
+		case *ast.RefExpr:
+			ef.add(x.At, NoAlloc, "makes a ref, which allocates its box", "make it before the call and pass it in")
+		case *ast.ChanExpr:
+			ef.add(x.At, NoAlloc, "makes a channel, which allocates it", "make it before the call and pass it in")
+		case *ast.FString:
+			for _, part := range x.Parts {
+				if part.X != nil {
+					ef.add(x.At, NoAlloc, "formats an f-string, which allocates the string", "format outside the function")
+					break
+				}
+			}
+		case *ast.TryExpr:
+			if cv := c.info.Conversions[x]; cv != nil && cv.Kind == ConvBox {
+				ef.add(x.At, NoAlloc, fmt.Sprintf("boxes the %s into an Error on ?, which allocates the box", cv.From), "return an error enum, which ? lifts without a box")
+			}
+		case *ast.OrExpr:
+			if cv := c.info.Conversions[x]; cv != nil && cv.Kind == ConvBox {
+				ef.add(x.At, NoAlloc, fmt.Sprintf("boxes the %s into an Error, which allocates the box", cv.From), "return an error enum, which is lifted without a box")
+			}
+		case *ast.FuncLit:
+			if ci := c.info.Closures[x]; ci != nil && ci.Escapes && len(ci.Captures) > 0 {
+				ef.add(x.At, NoAlloc, "makes a closure that outlives the call, whose captures are boxed", "pass it to a parameter that only calls it, or capture nothing")
+			}
+		}
+		if x, ok := n.(ast.Expr); ok && c.info.IfaceBoxes[x] != nil && !lent[unparenExpr(x)] {
+			ef.add(x.Pos(), NoAlloc, fmt.Sprintf("moves a %s into %s, which boxes it", c.info.Types[x], c.info.IfaceBoxes[x]), "pass it to a borrowed parameter, which lends it without a box")
 		}
 		// A value the function owns is dropped at the end of its scope,
 		// and its type's drop is a call the source does not show: a
@@ -196,6 +350,9 @@ func (e *effectsPass) collect(ef *effectFunc) {
 		if node, ok := n.(ast.Node); ok {
 			if v := c.info.Defs[node]; v != nil && (!v.IsParam || v.Mode == ast.Own) {
 				owned, at = v.Type, v.Pos()
+				if !v.Borrowed && mayFree(v.Type) {
+					ef.release(at, fmt.Sprintf("owns a %s in %s, and dropping it may free it", v.Type, v.Name()), "borrow it instead")
+				}
 			}
 		}
 		if owned != nil {
@@ -205,6 +362,66 @@ func (e *effectsPass) collect(ef *effectFunc) {
 		}
 		return true
 	})
+}
+
+// opCall adds the call an operator on a user type stands for (Info.OpCalls)
+// and reports whether there was one.
+func (e *effectsPass) opCall(ef *effectFunc, x ast.Expr) bool {
+	call := e.c.info.OpCalls[x]
+	if call == nil {
+		return false
+	}
+	e.call(ef, call)
+	return true
+}
+
+// isStringType reports whether t is string or bytes.
+func isStringType(t types.Type) bool {
+	b, ok := t.(*types.Basic)
+	return ok && (b.Kind == types.String || b.Kind == types.Bytes)
+}
+
+// mayFree reports whether releasing a value of t may free heap memory:
+// it holds a string, a handle, a list, a map, a channel, an interface
+// value or a closure's environment. A type's own drop method is a call,
+// which the pass follows; it does not make the type free anything.
+func mayFree(t types.Type) bool { return mayFree1(t, map[*types.Named]bool{}) }
+
+func mayFree1(t types.Type, seen map[*types.Named]bool) bool {
+	switch x := t.(type) {
+	case *types.Named:
+		if seen[x] {
+			return false
+		}
+		seen[x] = true
+		return mayFree1(x.Underlying(), seen)
+	case *types.Struct:
+		for _, f := range x.Fields {
+			if mayFree1(f.Type, seen) {
+				return true
+			}
+		}
+		return false
+	case *types.Enum:
+		for _, v := range x.Variants {
+			for _, f := range v.Fields {
+				if mayFree1(f.Type, seen) {
+					return true
+				}
+			}
+		}
+		return false
+	case *types.Array:
+		return mayFree1(x.Elem, seen)
+	case *types.Tuple:
+		for _, el := range x.Elems {
+			if mayFree1(el, seen) {
+				return true
+			}
+		}
+		return false
+	}
+	return !types.IsTrivial(t)
 }
 
 // call adds what a call reaches: an edge to a function of the package,
@@ -217,7 +434,14 @@ func (e *effectsPass) call(ef *effectFunc, x *ast.CallExpr) {
 	}
 	switch ci.Kind {
 	case CallValue:
-		ef.sources = append(ef.sources, effectSource{x.At, "calls a function value, whose effects are not known", "call a named function (a function value with a declared effect is docs/effects.md step 6)"})
+		ef.add(x.At, allChecked, "calls a function value, whose effects are not known", "call a named function (a function value with a declared effect is docs/effects.md step 6)")
+		return
+	case CallBuiltin:
+		if ci.Builtin == "copy" && ci.Recv != nil {
+			if t := e.c.info.Types[ci.Recv]; t != nil && mayFree(t) {
+				ef.add(x.At, NoAlloc, fmt.Sprintf("copies a %s, which may allocate", t), "borrow it instead")
+			}
+		}
 		return
 	case CallFunc, CallMethod:
 	default:
@@ -232,13 +456,13 @@ func (e *effectsPass) call(ef *effectFunc, x *ast.CallExpr) {
 	}
 	switch {
 	case ci.Static != nil:
-		ef.sources = append(ef.sources, effectSource{x.At, fmt.Sprintf("calls %s.%s on a type parameter, whose effects are not declared", ci.Static.Of, ci.Static.Name), "call a named function (effects on bounds are docs/effects.md step 6)"})
+		ef.add(x.At, allChecked, fmt.Sprintf("calls %s.%s on a type parameter, whose effects are not declared", ci.Static.Of, ci.Static.Name), "call a named function (effects on bounds are docs/effects.md step 6)")
 	case ci.Dynamic:
 		name := "a method"
 		if sel, ok := x.Fun.(*ast.SelectorExpr); ok {
 			name = sel.Sel
 		}
-		ef.sources = append(ef.sources, effectSource{x.At, fmt.Sprintf("calls %s through an interface or a bound, whose effects are not declared", name), "call a named function (effects on interface methods are docs/effects.md step 6)"})
+		ef.add(x.At, allChecked, fmt.Sprintf("calls %s through an interface or a bound, whose effects are not declared", name), "call a named function (effects on interface methods are docs/effects.md step 6)")
 	case ci.Fn != nil:
 		e.callee(ef, x.At, ci.Fn, "calls %s")
 	}
@@ -246,8 +470,8 @@ func (e *effectsPass) call(ef *effectFunc, x *ast.CallExpr) {
 
 // callee adds a call of fn: an edge when fn is a function of this
 // package with a body, whose effects are inferred; otherwise a source
-// unless fn's declaration keeps the effect. verb says how the call
-// comes about, with %s for the callee's name.
+// for each effect fn's declaration does not keep. verb says how the
+// call comes about, with %s for the callee's name.
 func (e *effectsPass) callee(ef *effectFunc, pos token.Pos, fn *types.Func, verb string) {
 	if fn.Decl == nil {
 		return
@@ -257,27 +481,33 @@ func (e *effectsPass) callee(ef *effectFunc, pos token.Pos, fn *types.Func, verb
 		ef.edges = append(ef.edges, effectEdge{pos, fn, verb})
 		return
 	}
-	if hasAttr(fn.Decl.Attrs, "noblock") {
-		return
-	}
+	declared := declaredEffects(fn.Decl.Attrs)
 	called := fmt.Sprintf(verb, name)
-	var what, fix string
-	switch {
-	case fn.Builtin:
-		what = fmt.Sprintf("%s, a builtin that is not declared @noblock", called)
-		fix = "use what the runtime declares @noblock"
-	case fn.Extern != "":
-		what = fmt.Sprintf("%s, a C function that is not declared @noblock", called)
-		fix = "declare it @noblock if it never waits (docs/effects.md step 7)"
-	default:
-		pkg := "this package"
-		if fn.Pkg != nil {
-			pkg = "package " + fn.Pkg.Name
+	for _, ce := range checked {
+		if declared&ce.eff != 0 {
+			continue
 		}
-		what = fmt.Sprintf("%s, which is not declared @noblock (%s)", called, pkg)
-		fix = "declare it there"
+		var what, fix string
+		switch {
+		case ce.eff == NoAlloc && fn.Builtin && fn.Recv != nil && fn.Recv.Obj.Name() == "List" && fn.Name() == "push" && fn.Pkg != nil && fn.Pkg.Name == "prelude":
+			what = fmt.Sprintf("%s, and a push may grow the list", called)
+			fix = "use push_within, which never grows it"
+		case fn.Builtin:
+			what = fmt.Sprintf("%s, a builtin that is not declared @%s", called, ce.attr)
+			fix = fmt.Sprintf("use what the runtime declares @%s", ce.attr)
+		case fn.Extern != "":
+			what = fmt.Sprintf("%s, a C function that is not declared @%s", called, ce.attr)
+			fix = fmt.Sprintf("declare it @%s if it keeps the promise (docs/effects.md step 7)", ce.attr)
+		default:
+			pkg := "this package"
+			if fn.Pkg != nil {
+				pkg = "package " + fn.Pkg.Name
+			}
+			what = fmt.Sprintf("%s, which is not declared @%s (%s)", called, ce.attr, pkg)
+			fix = "declare it there"
+		}
+		ef.add(pos, ce.eff, what, fix)
 	}
-	ef.sources = append(ef.sources, effectSource{pos, what, fix})
 }
 
 // name is a function as an error names it: qualified by its package
@@ -345,49 +575,55 @@ func (e *effectsPass) dropsOf(t types.Type) []*types.Func {
 	return out
 }
 
-// report says why an annotated function does not keep the effect: the
-// shortest chain of calls from it to an operation that breaks it, at
-// that operation, with the fix.
-func (e *effectsPass) report(ef *effectFunc) {
+// report says why an annotated function does not keep the effect eff,
+// written @attr: the shortest chain of calls from it to an operation
+// that breaks it, at that operation, with the fix.
+func (e *effectsPass) report(ef *effectFunc, eff Effect, attr string) {
 	type step struct {
 		ef   *effectFunc
 		from *step
 		pos  token.Pos // the call that reached ef
 		verb string    // how it did
 	}
-	start := &step{ef: ef}
-	queue := []*step{start}
-	visited := map[*effectFunc]bool{ef: true}
-	for len(queue) > 0 {
-		s := queue[0]
-		queue = queue[1:]
-		if len(s.ef.sources) > 0 {
-			src := s.ef.sources[0]
-			var chain []string
-			for t := s; t.from != nil; t = t.from {
-				chain = append([]string{fmt.Sprintf(t.verb, e.name(t.ef.fd.obj)) + fmt.Sprintf(" (line %d)", t.pos.Line)}, chain...)
+	// An operation that allocates is named before the release of a
+	// value, which often follows from it, anywhere in the reach.
+	for _, release := range []bool{false, true} {
+		start := &step{ef: ef}
+		queue := []*step{start}
+		visited := map[*effectFunc]bool{ef: true}
+		for len(queue) > 0 {
+			s := queue[0]
+			queue = queue[1:]
+			for _, src := range s.ef.sources {
+				if src.breaks&eff == 0 || src.release != release {
+					continue
+				}
+				var chain []string
+				for t := s; t.from != nil; t = t.from {
+					chain = append([]string{fmt.Sprintf(t.verb, e.name(t.ef.fd.obj)) + fmt.Sprintf(" (line %d)", t.pos.Line)}, chain...)
+				}
+				var sb strings.Builder
+				fmt.Fprintf(&sb, "%s is @%s, but it ", e.name(ef.fd.obj), attr)
+				for _, link := range chain {
+					sb.WriteString(link + ", which ")
+				}
+				fmt.Fprintf(&sb, "%s; %s, or remove @%s", src.what, src.fix, attr)
+				e.c.file = s.ef.fd.file
+				e.c.errorf(src.pos, "%s", sb.String())
+				return
 			}
-			var sb strings.Builder
-			fmt.Fprintf(&sb, "%s is @noblock, but it ", e.name(ef.fd.obj))
-			for _, link := range chain {
-				sb.WriteString(link + ", which ")
+			for _, edge := range s.ef.edges {
+				callee := e.funcs[edge.fn]
+				if callee == nil || callee.keeps&eff != 0 || visited[callee] {
+					continue
+				}
+				visited[callee] = true
+				queue = append(queue, &step{ef: callee, from: s, pos: edge.pos, verb: edge.verb})
 			}
-			fmt.Fprintf(&sb, "%s; %s, or remove @noblock", src.what, src.fix)
-			e.c.file = s.ef.fd.file
-			e.c.errorf(src.pos, "%s", sb.String())
-			return
-		}
-		for _, edge := range s.ef.edges {
-			callee := e.funcs[edge.fn]
-			if callee == nil || callee.noblock || visited[callee] {
-				continue
-			}
-			visited[callee] = true
-			queue = append(queue, &step{ef: callee, from: s, pos: edge.pos, verb: edge.verb})
 		}
 	}
 	// Not reached: a function that keeps nothing has a source somewhere
 	// below it. Say so plainly rather than nothing at all.
 	e.c.file = ef.fd.file
-	e.c.errorf(ef.fd.decl.At, "%s is @noblock, but something it reaches may park the task", e.name(ef.fd.obj))
+	e.c.errorf(ef.fd.decl.At, "%s is @%s, but something it reaches breaks it", e.name(ef.fd.obj), attr)
 }

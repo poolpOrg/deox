@@ -447,6 +447,9 @@ func (c *Checker) assignTo(op *operand, want types.Type, what string, pos token.
 		if op.isUntyped() {
 			c.recordType(op, want)
 		}
+		if op.expr != nil && boxesInto(op.typ, want) {
+			c.info.IfaceBoxes[op.expr] = want.(*types.Named)
+		}
 		return want
 	}
 	if literalAdapts(op, want) {
@@ -647,6 +650,25 @@ func (c *Checker) keepBoxed(op *operand, want types.Type, what string) bool {
 	op.v, op.field, op.place, op.mutable = nil, false, false, false
 	op.path, op.closed, op.srcs = nil, false, nil
 	return false
+}
+
+// boxesInto reports whether a value of type from used as want is boxed
+// into an interface value, as the backends' coerce does.
+func boxesInto(from, want types.Type) bool {
+	wn, ok := want.(*types.Named)
+	if !ok {
+		return false
+	}
+	if _, isIface := wn.Underlying().(*types.Interface); !isIface {
+		return false
+	}
+	if fn, ok := from.(*types.Named); ok && fn.Origin() == wn.Origin() {
+		return false
+	}
+	if b, ok := from.(*types.Basic); ok && b.Kind == types.Never {
+		return false
+	}
+	return true
 }
 
 // assignable reports whether op may be used as type want, converting
