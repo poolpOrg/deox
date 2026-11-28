@@ -71,24 +71,30 @@ lifetimes.</p>
 
 @arena struct Node {
     name: string
-    kids: List[borrow Node]
+    first: Option[borrow Node]       // the first child
+    next: Option[borrow Node]        // the next sibling
 }
 
 fn leaves(n: borrow Node) -&gt; int {
-    if n.kids.len() == 0 { return 1 }
+    let mut k = n.first or return 1
     let mut total = 0
-    for k in n.kids { total += leaves(k) }
-    return total
+    loop {
+        total += leaves(k)
+        k = k.next or return total
+    }
 }
 
 fn main() {
     with a = arena.new() {
-        let x = a.make(Node{ name: "x", kids: [] })
-        let y = a.make(Node{ name: "y", kids: [] })
-        let root = a.make(Node{ name: "root", kids: [x, y] })
+        let y = a.make(Node{ name: "y", first: None, next: None })
+        let x = a.make(Node{ name: "x", first: None, next: Some(y) })
+        let root = a.make(Node{ name: "root", first: Some(x), next: None })
         print(f"{leaves(root)}")         // 2
     }                                    // released: one call, no counts
 }</pre>
+<p>The sketch first wrote the children as <code>kids: List[borrow Node]</code>; a
+<code>List</code> holds no borrow as built (below, "A list of borrows"), so they
+are a first child and a next sibling.</p>
 <p><code>make</code> is an ordinary method of the arena: it takes the arena by
 borrow and returns a borrow of it, the elided case of §2.9. The
 <code>with</code> block is not what makes this safe; the borrow rules are, and a
@@ -102,7 +108,8 @@ list of scalars, not a tree. So this sketch makes one exception:</p>
 <ul>
 <li>A type marked <code>@arena</code> may have fields of type <code>borrow T</code>, where <code>T</code>
 is itself an <code>@arena</code> type. They may also appear inside <code>Option</code>,
-<code>List</code> and <code>Map</code>: <code>Option[borrow Node]</code>, <code>List[borrow Node]</code>.</li>
+<code>List</code> and <code>Map</code>: <code>Option[borrow Node]</code>, <code>List[borrow Node]</code>. As
+built, only <code>Option</code> may hold one.</li>
 <li>A value of an <code>@arena</code> type exists only in an arena. Its literal may
 appear only as the argument of <code>make</code>; anywhere else, it is an error
 that says so.</li>
@@ -156,8 +163,8 @@ while a borrow of it might still live. And an arena belongs to one
 task, so two assignments cannot race.</p>
 <pre class="code">@arena struct Node {
     name: string
-    let mut parent: Option[borrow Node]
-    let mut visits: int
+    mut parent: Option[borrow Node]
+    mut visits: int
 }
 
 let root = a.make(Node{ name: "root", parent: None, visits: 0 })
@@ -174,7 +181,7 @@ lives. That is exactly the rule a reset needs, and it is already in the
 checker.</p>
 <pre class="code">with a = arena.new() {
     for req in requests {
-        handle(a, req)?                // builds in a, returns an owned answer
+        answers.push(handle(a, req)?)  // builds in a, returns an owned answer
         a.reset()                      // nothing from the last round is live
     }
 }</pre>
@@ -359,8 +366,8 @@ made in the function, through <code>or</code> or an <code>if</code>, is refused.
 </ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>
-<li><strong>Strings and lists in the arena itself.</strong> In step 3 a node's
-<code>string</code> still lives on the general heap. Allocating it in the arena
+<li><strong>Strings and lists in the arena itself.</strong> As step 2 built it,
+a node's <code>string</code> lives on the general heap. Allocating it in the arena
 too (<code>a.string(...)</code>, <code>a.list[T]()</code>) would mean containers with an
 allocator, which the standard library does not have. Worth it only
 if measurements say the general heap is still where the time goes:
@@ -376,10 +383,11 @@ and <code>while let</code> read it through its borrow, and the bindings are
 borrows of the arena, as its fields are (<code>MatchArena</code>, which both
 backends compile as a read through the pointer). <code>TestArenaEnums</code>
 and std/arena's <code>an_arena_enum_is_a_syntax_tree</code> hold it.</li>
-<li><strong>A list of borrows.</strong> The first example above writes
+<li><strong>A list of borrows.</strong> The first example above was written with
 <code>kids: List[borrow Node]</code>; a <code>List</code> still holds no borrow, only
 <code>Option</code> does. A tree with any number of children is written as
-pairs, a first child and a next sibling, as the Lisp's lists are.</li>
+pairs, a first child and a next sibling, as the example now is and
+as the Lisp's lists are.</li>
 <li><strong>Generic code over arena types.</strong> <code>fn walk[T: arena](n: borrow T)</code>
 needs an <code>arena</code> bound so that <code>make</code> can be written generically.
 Whether anything beyond <code>make</code> needs one is unclear.</li>
