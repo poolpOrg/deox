@@ -619,9 +619,26 @@ func (c *Checker) checkReturn(e ast.Expr, pos token.Pos) {
 		if op.mode == value && !op.isUnit {
 			if c.fn.inferResult {
 				c.fixOpenFrom(op, c.fn.resultHint)
-				sig.Result = c.assignTo(op, nil, "return", op.pos)
-				c.fn.inferResult = false
 				c.checkReturnOwnership(op, pos)
+				if isOpen(op) {
+					if merged := mergeOpen(c.fn.openResult, op.typ.(*types.Named)); merged != nil {
+						c.fn.openReturns = append(c.fn.openReturns, op)
+						c.fn.openResult = merged
+						if !isOpenType(merged) {
+							c.settleResult(merged)
+						}
+						return
+					}
+				}
+				if c.fn.openResult != nil {
+					// A return that says what the open ones left out.
+					if n, ok := op.typ.(*types.Named); ok {
+						if merged := mergeOpen(c.fn.openResult, n); merged != nil {
+							c.fixOpenFrom(op, merged)
+						}
+					}
+				}
+				c.settleResult(c.assignTo(op, nil, "return", op.pos))
 				return
 			}
 			c.errorf(pos, "this function returns nothing; remove the value or declare a result type")

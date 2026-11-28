@@ -41,6 +41,13 @@ type funcState struct {
 	// says outright (the error of a Result[T, Fail]) settles what the
 	// first return leaves open.
 	resultHint types.Type
+	// openReturns are the returns of a closure being inferred that said
+	// only part of its result, a bare Err("no") with no T, and
+	// openResult what they say together: the first return that says
+	// the rest fixes the result, Err("no") then Ok(1.5) a
+	// Result[f64, string], and the open ones are then checked against it.
+	openReturns []*operand
+	openResult  *types.Named
 	// runOnce marks a spawned closure, which may move its captures.
 	runOnce bool
 	// borrows are the live borrow locals, innermost scope last;
@@ -3483,6 +3490,79 @@ func (c *Checker) hasFreeParam(t types.Type) bool {
 	})
 }
 
+// settleResult fixes the result of the closure being inferred, and
+// checks against it the returns that left part of it open.
+func (c *Checker) settleResult(t types.Type) {
+	fs := c.fn
+	fs.sig.Result = t
+	fs.inferResult = false
+	for _, op := range fs.openReturns {
+		c.fixOpenFrom(op, t)
+		c.assignTo(op, t, "return", op.pos)
+	}
+	fs.openReturns, fs.openResult = nil, nil
+}
+
+// mergeOpen is what two returns of an open variant say together, each
+// argument the one of them that is not left open; nil when they are of
+// different types or say different things. A nil a is b.
+func mergeOpen(a, b *types.Named) *types.Named {
+	if a == nil {
+		return b
+	}
+	if a.Origin() != b.Origin() || len(a.Args) != len(b.Args) {
+		return nil
+	}
+	params := a.Origin().TypeParams
+	args := make([]types.Type, len(a.Args))
+	for i := range a.Args {
+		openA := a.Args[i] == types.Type(params[i])
+		openB := b.Args[i] == types.Type(params[i])
+		switch {
+		case openA:
+			args[i] = b.Args[i]
+		case openB || types.Identical(a.Args[i], b.Args[i]):
+			args[i] = a.Args[i]
+		default:
+			return nil
+		}
+	}
+	return a.Origin().Instantiate(args)
+}
+
+// isOpenType reports whether an instance of a generic type leaves one of
+// its own parameters open, as the Result of a bare Err does.
+func isOpenType(n *types.Named) bool {
+	params := n.Origin().TypeParams
+	if len(params) != len(n.Args) {
+		return false
+	}
+	for i, a := range n.Args {
+		if a == types.Type(params[i]) {
+			return true
+		}
+	}
+	return false
+}
+
+// openParams names the parameters n leaves open, "T" or "T and E".
+func openParams(n *types.Named) string {
+	var names []string
+	for i := range n.Args {
+		if isOpenArg(n, i) {
+			names = append(names, n.Origin().TypeParams[i].Name)
+		}
+	}
+	return strings.Join(names, " and ")
+}
+
+// isOpenArg reports whether argument i of n is the type's own parameter,
+// left open.
+func isOpenArg(n *types.Named, i int) bool {
+	params := n.Origin().TypeParams
+	return i < len(n.Args) && i < len(params) && n.Args[i] == types.Type(params[i])
+}
+
 // mentionsParam reports whether t names a type parameter for which in
 // holds, itself or through an associated type of it.
 func mentionsParam(t types.Type, in func(*types.TypeParam) bool) bool {
@@ -4102,6 +4182,9 @@ func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 			c.fixOpenFrom(op, fs.resultHint)
 		}
 		if sig.Result == nil && op.mode == value && !op.isUnit {
+			if fs.resultHint == nil && isOpen(op) {
+				c.errorf(op.pos, "cannot infer the %s of this closure's result; write the result type, fn(...) -> %s", openParams(op.typ.(*types.Named)), op.typ)
+			}
 			sig.Result = c.assignTo(op, nil, "closure body", op.pos)
 		} else if sig.Result != nil {
 			c.assignTo(op, sig.Result, "closure result", op.pos)
@@ -4110,6 +4193,15 @@ func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 		c.checkReturnOwnership(op, e.Expr.Pos())
 	} else {
 		c.block(e.Body, scope)
+		if sig.Result == nil && fs.openResult != nil {
+			// Every return left part of the result open: it is what
+			// they say, and the call infers the rest or says it cannot.
+			// With no call to say it, nothing will.
+			if fs.resultHint == nil {
+				c.errorf(fs.openReturns[0].pos, "cannot infer the %s of this closure's result; write the result type, fn(...) -> %s", openParams(fs.openResult), fs.openResult)
+			}
+			c.settleResult(fs.openResult)
+		}
 		if sig.Result != nil && !c.terminates(e.Body) {
 			c.errorf(e.Body.End, "closure must return a %s on every path; add a return", sig.Result)
 		}
@@ -4619,6 +4711,13 @@ func (c *Checker) tryExpr(e *ast.TryExpr) *operand {
 		// error is known though T is not yet.
 		if hn, ok := c.fn.resultHint.(*types.Named); ok && hn.Origin() == n.Origin() && (hn.Origin() == c.optionType || !c.hasFreeParam(hn.Args[1])) {
 			fnRes = hn
+		}
+	}
+	if fnRes == nil && c.fn.inferResult && c.fn.openResult != nil {
+		// After a return that said only part of the result, Err("no")
+		// before a ?: the error it says is the one the ? converts into.
+		if pr := c.fn.openResult; pr.Origin() == n.Origin() && (pr.Origin() == c.optionType || !isOpenArg(pr, 1)) {
+			fnRes = pr
 		}
 	}
 	fr, _ := fnRes.(*types.Named)
