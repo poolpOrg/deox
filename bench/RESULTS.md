@@ -70,6 +70,29 @@ times the portable AES-GCM. Neither backend is ahead of the other
 outside the noise. A quiet run, and amd64's, belong to step 4, which
 is the first step to move a number.
 
+## 2026-11-28, ML-KEM-768 against OpenSSL and Go
+
+std/crypto/mlkem (docs/postquantum.md, step 2) is portable deoxlang
+over `Secret[u16]` with no SIMD. Each figure is one run of `deox test
+-bench std/crypto/mlkem`, of `openssl speed -seconds 2 -kem-algorithms
+ML-KEM-768` (OpenSSL 4.1, with its NEON code) and of `go test -bench
+'KeyGen|Encaps|Decaps' -benchtime 2000x crypto/mlkem` (Go 1.26.10,
+portable), one after the other on the M4 Pro above while some thirty
+other builds and test runs shared it (load average 90 to 140), so
+read the ratios and not the figures:
+
+| ML-KEM-768, µs per operation | deoxlang | OpenSSL | Go |
+|---|---:|---:|---:|
+| key generation | 237 | 76 | 187 |
+| encapsulation | 135 | 49 | 591 |
+| decapsulation | 283 | 77 | 653 |
+
+Go's encapsulation benchmark also reads the key each round, and so
+expands its matrix; its decapsulation does not, and came out slower
+than its key generation, which it is not on a quiet machine: the load
+shows most there. The sketch's aim, within a factor of two of Go's
+portable code, holds in this run; a quiet machine is needed to say by
+how much.
 
 ## 2026-11-28, deox run executes the cached executable in place
 

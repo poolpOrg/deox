@@ -574,6 +574,12 @@ pub fn (x: mut Shake) update(data: string) {
     x.s.absorb(data)
 }
 
+/// Feeds the bytes of an array or of a slice to the function, as
+/// update feeds those of a string.
+pub fn (x: mut Shake) update_bytes(data: []u8) {
+    x.s.absorb_bytes(data)
+}
+
 /// Feeds secret bytes to the function, as update does public ones;
 /// the two may be mixed in any order.
 pub fn (x: mut Shake) update_secret(data: []Secret[u8]) {

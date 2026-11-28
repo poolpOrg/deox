@@ -64,8 +64,11 @@ skips_driver='^TestGDBCore: (the kernel does not write a core file|the panic lef
 # Windows and not linked.
 skips_cross='^TestCrossObjects/windows_arm64: clang has no usable C library headers|^TestWindowsExamples/[A-Za-z0-9_/]+: links .* no Windows build of|^TestWindowsStdTests/[A-Za-z0-9_/]+: compiled; not linked: '
 # SDL3 is not packaged for the runner's Ubuntu; docs/games.md's step 4
-# builds it in a job of its own, which allows no skip.
-skips_cgen='^TestSDLMainThread: no SDL3'
+# builds it in a job of its own, which allows no skip. Ubuntu 24.04's
+# OpenSSL is 3.0, and ML-KEM came with 3.5: the test that compares
+# std/crypto/mlkem with the openssl command runs on macOS, whose OpenSSL
+# is Homebrew's.
+skips_cgen='^TestSDLMainThread: no SDL3|^TestMLKEMOpenSSL: this openssl has no ML-KEM'
 
 usage() {
 	sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//' >&2
@@ -156,16 +159,15 @@ job_prose() {
 	check_htdocs
 }
 
-# The website is committed as htdocs/build.py writes it from the tree,
-# because the server pulls the repository and serves htdocs/ as it is:
-# a commit that changes a page's source, an example or a package's
-# documentation without running the build would publish stale pages.
+# The website builds from the tree: htdocs/build.py must run without an
+# error, and must touch none of the hand-written pages it is given. What
+# it writes is ignored by git and published from main by site.yml.
 check_htdocs() {
 	local driver
 	driver=$(build_driver)
 	DEOX=$driver python3 -I htdocs/build.py > /dev/null
 	if [ -n "$(git status --porcelain -- htdocs)" ]; then
-		echo "htdocs/ is not what htdocs/build.py writes from this tree; run it and commit what changed:" >&2
+		echo "htdocs/build.py changed files it should leave alone, or wrote files .gitignore does not cover:" >&2
 		git status --short -- htdocs >&2
 		return 1
 	fi

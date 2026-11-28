@@ -178,12 +178,13 @@ it, and `deox doc -html -o site std` builds a site of all of it.
   parsers from parsing expression grammars, decoded into typed trees.
 - **Databases:** `database/sql`, with a driver for SQLite; PostgreSQL's is a module of its own, [deox-postgres](https://github.com/poolpOrg/deox-postgres).
 - **Cryptography:** hashes, MACs, key derivation, password hashing,
-  AEADs, X25519 and Ed25519, all written in deox in constant time. RSA,
+  AEADs, X25519 and Ed25519, and the post-quantum ML-KEM, all written
+  in deox in constant time. RSA,
   ECDSA, ECDH and X.509 use the system's libcrypto.
 - **Compression and archives:** gzip, zlib, zstd and lz4 both ways; xz
   and bzip2 to decompress; tar and zip.
 - **Numbers:** `math`, `math/bigint`, `math/decimal` for money,
-  `math/random`, `tensor`, n-dimensional arrays of numbers, and
+  `math/rational`, `math/complex`, `math/random`, `tensor`, n-dimensional arrays of numbers, and
   `literal`, the shapes a type takes a literal in.
 - **GPU:** `gpu`, a Vulkan device, buffers of device memory, and a
   SPIR-V module run over them (docs/gpu.md).

@@ -1,9 +1,0 @@
-@test fn counts_repeats() {
-    let m = words("the cat The hat")
-    assert(m["the"] == 2, f"the: {m["the"]}")
-    assert(m.len() == 3, "three distinct words")
-}
-
-@test fn empty_text() {
-    assert(words("").len() == 0, "no words")
-}

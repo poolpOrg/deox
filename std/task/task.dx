@@ -130,8 +130,9 @@ fn (s: own Scope[E]) drop() {
 }
 
 /// The task's result. Call it after the scope's wait()? has returned:
-/// every task has then succeeded. A handle of a task that failed, or
-/// that has not ended, panics.
+/// every task has then succeeded. The checker refuses a take before
+/// the wait where it sees which scope the handle is of; a handle of a
+/// task that failed, or that has not ended, panics.
 pub fn (h: own Handle[T]) take() -> T {
     return h.slot.swap(None) or panic("take of a task that has not ended or returned an error: take a handle after s.wait()?, which waits for every task and returns the first error")
 }

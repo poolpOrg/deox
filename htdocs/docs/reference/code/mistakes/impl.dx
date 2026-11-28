@@ -1,5 +1,0 @@
-struct P { x: int }
-
-impl P {
-    fn get(self) -> int { return self.x }
-}

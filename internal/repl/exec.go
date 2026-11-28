@@ -1,0 +1,393 @@
+package repl
+
+import (
+	"fmt"
+	"os"
+	"regexp"
+	"sort"
+	"strings"
+
+	"github.com/poolpOrg/deox/internal/ast"
+	"github.com/poolpOrg/deox/internal/cgen"
+	"github.com/poolpOrg/deox/internal/checker"
+	"github.com/poolpOrg/deox/internal/types"
+)
+
+// The functions of an input's program that the generator writes
+// (cgen.REPL).
+const (
+	inputFunc = "__repl_input"
+	nextFunc  = "__repl_next"
+)
+
+// value is a value of the session that later inputs see: a parameter of
+// their functions, passed by the host from the frame that holds it.
+type value struct {
+	name string
+	typ  types.Type
+	mut  bool // a let mut, passed as mut; any other is borrowed
+}
+
+func (v value) param() string {
+	if v.mut {
+		return v.name + ": mut " + v.typ.String()
+	}
+	return v.name + ": " + v.typ.String()
+}
+
+func (v value) arg() string {
+	if v.mut {
+		return "&" + v.name
+	}
+	return v.name
+}
+
+// running is what a session that runs its inputs holds.
+type running struct {
+	cc             *Compiler
+	stdout, stderr *os.File
+	host           *host
+	live           []value // what the next input sees, in the order it is passed
+}
+
+// Start makes the session run its inputs as well as check them: each
+// input of statements is compiled into a shared object that a host
+// process loads and runs, the program's output going to stdout and
+// stderr. The host starts at the first input that runs.
+func (s *Session) Start(cc *Compiler, stdout, stderr *os.File) {
+	s.run = &running{cc: cc, stdout: stdout, stderr: stderr}
+}
+
+// Running reports whether the session runs its inputs.
+func (s *Session) Running() bool { return s.run != nil }
+
+// Quit ends a running session: its host returns from every input, the
+// last first, so that their values are dropped in the order nested
+// blocks end, and exits.
+func (s *Session) Quit() {
+	if s.run == nil || s.run.host == nil {
+		return
+	}
+	s.run.host.quit()
+	s.run.host, s.run.live = nil, nil
+}
+
+// program is an input's program: the session's declarations, and the
+// input as a function whose parameters are the values it sees.
+type program struct {
+	f      *file
+	params []value
+	next   []value
+	shows  []string // the names whose values are shown after the input's statements, by line
+	nextAt int      // the line of the call of next, from 1
+	showAt []int    // the line of each show of shows
+}
+
+// assembleInput writes the program of input st.
+func assembleInput(decls []*decl, st *stmt, p *program) {
+	f := &file{}
+	for _, d := range decls {
+		f.text(d.input, d.line, d.col, d.text)
+	}
+	imported := map[string]bool{}
+	for _, d := range decls {
+		if path, ok := strings.CutPrefix(d.key, "import "); ok {
+			imported[path[strings.IndexByte(path, ' ')+1:]] = true
+		}
+	}
+	// A type of a value from a package the session does not import is
+	// named through an import of its own.
+	pkgs := map[string]bool{}
+	for _, v := range append(append([]value{}, p.params...), p.next...) {
+		typePackages(v.typ, pkgs)
+	}
+	var paths []string
+	for path := range pkgs {
+		if !imported[path] {
+			paths = append(paths, path)
+		}
+	}
+	sort.Strings(paths)
+	for _, path := range paths {
+		f.synth(fmt.Sprintf("import %q", path))
+	}
+	f.synth("fn " + showFunc + "[T](v: T) {}")
+	list := func(vs []value, each func(value) string) string {
+		var out []string
+		for _, v := range vs {
+			out = append(out, each(v))
+		}
+		return strings.Join(out, ", ")
+	}
+	f.synth("fn " + nextFunc + "(" + list(p.next, value.param) + ") -> bool { return false }")
+	// A parameter the input declares again goes by another name, and the
+	// input reads it through a borrow of that name, in a block outside
+	// the input's own: a parameter cannot be hidden in its function.
+	params := append([]value{}, p.params...)
+	var aliases []string
+	for i, v := range params {
+		if st.declares(v.name) {
+			params[i].name = "__repl_old_" + v.name
+			aliases = append(aliases, "let "+v.name+" = "+params[i].name)
+		}
+	}
+	f.synth("fn " + inputFunc + "(" + list(params, value.param) + ") -> Result[(), Error] {")
+	for _, a := range aliases {
+		f.synth(a)
+	}
+	f.synth("{")
+	if st.show {
+		f.synth(showFunc + "(")
+		f.text(st.input, 1, 1, st.text)
+		f.synth(")")
+	} else {
+		f.text(st.input, 1, 1, st.text)
+	}
+	p.showAt = p.showAt[:0]
+	for _, name := range p.shows {
+		f.synth(showFunc + "(" + name + ")")
+		p.showAt = append(p.showAt, len(f.locs))
+	}
+	f.synth("while " + nextFunc + "(" + list(p.next, value.arg) + ") {}")
+	p.nextAt = len(f.locs)
+	f.synth("}")
+	f.synth("return Ok")
+	f.synth("}")
+	f.synth("fn main() {}")
+	p.f = f
+}
+
+// declares reports whether st's lets declare name.
+func (st *stmt) declares(name string) bool {
+	for _, n := range st.names {
+		if n == name {
+			return true
+		}
+	}
+	return false
+}
+
+// typePackages adds the paths of the packages whose named types t names.
+func typePackages(t types.Type, pkgs map[string]bool) {
+	switch u := t.(type) {
+	case *types.Named:
+		if p := u.Obj.Pkg; p != nil && !p.IsMain && p.Name != "prelude" {
+			pkgs[p.Path] = true
+		}
+		for _, a := range u.Args {
+			typePackages(a, pkgs)
+		}
+	case *types.Tuple:
+		for _, e := range u.Elems {
+			typePackages(e, pkgs)
+		}
+	case *types.Array:
+		typePackages(u.Elem, pkgs)
+	case *types.Slice:
+		typePackages(u.Elem, pkgs)
+	case *types.Ref:
+		typePackages(u.Elem, pkgs)
+	}
+}
+
+// word matches a name in a message.
+func word(name string) *regexp.Regexp {
+	return regexp.MustCompile(`\b` + regexp.QuoteMeta(name) + `\b`)
+}
+
+// checkInput checks the program of st. What the session check accepted
+// can still be refused here where the input's function is not the
+// session's main: a value the input moved is not passed on, a value
+// still borrowed is passed borrowed, and a value moved is not shown, so
+// each such error drops what it names and the program is checked again.
+func (s *Session) checkInput(st *stmt, p *program) (*checker.Info, []string) {
+	for try := 0; ; try++ {
+		assembleInput(s.decls, st, p)
+		info, cerrs := checker.Check(s.cfg, s.path, []byte(p.f.b.String()))
+		if len(cerrs) == 0 {
+			return info, nil
+		}
+		changed := false
+		for _, e := range cerrs {
+			if e.File != s.path {
+				continue
+			}
+			if e.Pos.Line == p.nextAt {
+				for i := 0; i < len(p.next); i++ {
+					v := &p.next[i]
+					if !word(v.name).MatchString(e.Msg) {
+						continue
+					}
+					changed = true
+					if v.mut {
+						v.mut = false
+					} else {
+						p.next = append(p.next[:i], p.next[i+1:]...)
+						i--
+					}
+				}
+			}
+			for i, at := range p.showAt {
+				if e.Pos.Line == at {
+					p.shows = append(p.shows[:i], p.shows[i+1:]...)
+					changed = true
+					break
+				}
+			}
+		}
+		if !changed || try > 2*len(p.next)+len(p.shows)+2 {
+			var errs []string
+			for _, e := range cerrs {
+				l := loc{input: st.input}
+				if i := e.Pos.Line - 1; e.File == s.path && i >= 0 && i < len(p.f.locs) && p.f.locs[i].input != 0 {
+					l = p.f.locs[i]
+				}
+				if e.File != s.path {
+					errs = append(errs, fmt.Sprintf("[%d]: this input cannot be run yet: %s", st.input, e.Error()))
+				} else if l.line == 0 {
+					errs = append(errs, fmt.Sprintf("[%d]: this input cannot be run yet: %s", l.input, e.Msg))
+				} else {
+					errs = append(errs, fmt.Sprintf("[%d]:%d:%d: this input cannot be run yet: %s", l.input, l.line, e.Pos.Col+l.col, e.Msg))
+				}
+			}
+			return nil, errs
+		}
+	}
+}
+
+// runInput runs st, which the session check has accepted, with info that
+// check's. It returns the lines to show, and whether the input stays in
+// the session: it does not when it failed or the host ended.
+func (s *Session) runInput(st *stmt, info *checker.Info) (lines, errs []string, kept bool) {
+	r := s.run
+	p := &program{params: append([]value{}, r.live...)}
+	var shown []types.Type
+	// What the input declares hides what earlier inputs did.
+	own := s.letValues(info, st.input)
+	hidden := map[string]bool{}
+	for _, v := range own {
+		hidden[v.name] = true
+	}
+	for _, v := range r.live {
+		if !hidden[v.name] {
+			p.next = append(p.next, v)
+		}
+	}
+	p.next = append(p.next, own...)
+	if st.show {
+		shown = append(shown, shownType(info, st.input, s))
+	} else {
+		for _, v := range own {
+			p.shows = append(p.shows, v.name)
+		}
+	}
+	pinfo, errs := s.checkInput(st, p)
+	if errs != nil {
+		return nil, errs, false
+	}
+	fns := map[string]*types.Func{}
+	for fd, fn := range pinfo.Funcs {
+		if fn != nil && fn.Pkg != nil && fn.Pkg.IsMain && fd.Receiver == nil && fd.Owner == nil {
+			fns[fd.Name] = fn
+		}
+	}
+	unit, err := cgen.GenerateInput(pinfo, cgen.REPL{Input: fns[inputFunc], Next: fns[nextFunc], Show: fns[showFunc]})
+	if err != nil {
+		return nil, []string{fmt.Sprintf("[%d]: this input cannot be run yet: %v", st.input, err)}, false
+	}
+	so, err := r.cc.Input(unit, cgen.Links(pinfo))
+	if err != nil {
+		return nil, []string{fmt.Sprintf("[%d]: %v", st.input, err)}, false
+	}
+	if r.host == nil {
+		exe, err := r.cc.Host()
+		if err == nil {
+			r.host, err = startHost(exe, r.stdout, r.stderr)
+		}
+		if err != nil {
+			return nil, []string{err.Error()}, false
+		}
+	}
+	texts, out, err := r.host.run(so)
+	if err != nil {
+		errs = append(errs, fmt.Sprintf("[%d]: %v", st.input, err))
+	}
+	switch out {
+	case ended:
+		r.host.quit()
+		r.host, r.live = nil, nil
+		s.stmts = nil
+		errs = append(errs, "the session's process ended, and its values with it; its declarations are kept (docs/repl.md, step 3)")
+		return nil, errs, false
+	case failed:
+		return nil, errs, false
+	}
+	r.live = p.next
+	if st.show {
+		t := shown[0]
+		if t == nil {
+			return nil, errs, true
+		}
+		line := t.String()
+		if len(texts) > 0 {
+			line += " = " + texts[0]
+		}
+		return []string{line}, errs, true
+	}
+	byName := map[string]string{}
+	for i, name := range p.shows {
+		if i < len(texts) {
+			byName[name] = texts[i]
+		}
+	}
+	for _, v := range own {
+		line := v.name + ": " + v.typ.String()
+		if t, ok := byName[v.name]; ok {
+			line += " = " + t
+		}
+		lines = append(lines, line)
+	}
+	return lines, errs, true
+}
+
+// letValues is what input's lets declare, in the order they do, a name
+// declared twice taken where it is declared last.
+func (s *Session) letValues(info *checker.Info, input int) []value {
+	var vs []value
+	walkInput(info, s, input, func(x ast.Stmt) {
+		l, ok := x.(*ast.LetStmt)
+		if !ok {
+			return
+		}
+		for _, p := range bindPats(l.Pattern) {
+			v := info.Defs[p]
+			if v == nil || p.Name == "_" {
+				continue
+			}
+			for i := range vs {
+				if vs[i].name == p.Name {
+					vs = append(vs[:i], vs[i+1:]...)
+					break
+				}
+			}
+			vs = append(vs, value{name: p.Name, typ: v.Type, mut: v.Mutable})
+		}
+	})
+	return vs
+}
+
+// liveWith names the values of the session whose types name the type
+// called name.
+func (s *Session) liveWith(name string) []string {
+	if s.run == nil {
+		return nil
+	}
+	var names []string
+	w := word(name)
+	for _, v := range s.run.live {
+		if w.MatchString(v.typ.String()) {
+			names = append(names, v.name)
+		}
+	}
+	return names
+}
