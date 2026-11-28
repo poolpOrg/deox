@@ -2816,7 +2816,10 @@ slices: <code>js.Error</code>, what one threw, by <code>String(e)</code>; and, b
 <code>wasi</code>, <code>js.Value</code>, any JavaScript value held in a slot of the host's,
 released by its drop, with <code>global()</code>, <code>get</code>, <code>set</code>, <code>index</code>, <code>call</code>,
 <code>new</code>, <code>kind</code> and the <code>as_</code> conversions, and <code>js.Promise[T]</code>, whose
-<code>wait</code> parks the calling task alone until the promise settles);
+<code>wait</code> parks the calling task alone until the promise settles;
+<code>js.promise(f)</code>, a promise that f, run as a task, settles; <code>js.func(f)</code>,
+a JavaScript function of a closure; and <code>js.events</code>, the events of an
+<code>EventTarget</code> a for loop receives);
 <code>random</code> (a seeded generator: integers, floats, gaussian, bytes,
 shuffle and pick, not for secrets; and <code>uuid()</code> and <code>entropy_bytes(n)</code>,
 which take no generator and every byte from the system's); <code>rand</code>
@@ -3873,7 +3876,13 @@ refuses to start a program whose file lacks one. A parameter is a
 <code>js.Promise[T]</code> of one of them or of <code>()</code>, nothing, or a
 <code>Result[T, js.Error]</code> of one (std/js). A promise's <code>wait()</code> is the
 value it resolves with, held to <code>T</code> as a result is, or what it rejects
-with as the error. A <code>bool</code> crosses as a <code>boolean</code>, a 64-bit integer as a
+with as the error. In such a build, an <code>@export("name")</code> whose
+parameters and result are all of these is an export to JavaScript,
+which deox_host.js's <code>start</code> gives the page: its parameters are
+borrowed for the call, its result crosses as an <code>extern "js"</code>
+function's parameter does, and since JavaScript is below it on the
+stack it is held to <code>@noblock</code>, as if written; an export that waits
+returns a <code>js.Promise[T]</code> of <code>js.promise(f)</code>. A <code>bool</code> crosses as a <code>boolean</code>, a 64-bit integer as a
 <code>bigint</code>, any other number as a <code>number</code>, unsigned ones raised as
 unsigned; a <code>string</code> as a JS string, decoded from UTF-8 and encoded
 back, a copy each way; a <code>[]u8</code> as a <code>Uint8Array</code> viewing the slice's
