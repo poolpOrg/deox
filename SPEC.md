@@ -2940,7 +2940,8 @@ JavaScript functions, §9, name beyond numbers, strings and byte
 slices: `js.Error`, what one threw, by `String(e)`; and, built for
 `wasi`, `js.Value`, any JavaScript value held in a slot of the host's,
 released by its drop, with `global()`, `get`, `set`, `index`, `call`,
-`new`, `kind` and the `as_` conversions);
+`new`, `kind` and the `as_` conversions, and `js.Promise[T]`, whose
+`wait` parks the calling task alone until the promise settles);
 `random` (a seeded generator: integers, floats, gaussian, bytes,
 shuffle and pick, not for secrets; and `uuid()` and `entropy_bytes(n)`,
 which take no generator and every byte from the system's); `rand`
@@ -4005,8 +4006,11 @@ the implementation; `deox web` copies the file under `js/` and the host
 refuses to start a program whose file lacks one. A parameter is a
 `bool`, a fixed-width integer of up to 64 bits, `int`, `uint`, `f32`,
 `f64`, a `string`, a `[]u8` or a `js.Value`, borrowed, or a
-`mut []u8`; the result is one of them but the slice, nothing, or a
-`Result[T, js.Error]` of one (std/js). A `bool` crosses as a `boolean`, a 64-bit integer as a
+`mut []u8`; the result is one of them but the slice, a
+`js.Promise[T]` of one of them or of `()`, nothing, or a
+`Result[T, js.Error]` of one (std/js). A promise's `wait()` is the
+value it resolves with, held to `T` as a result is, or what it rejects
+with as the error. A `bool` crosses as a `boolean`, a 64-bit integer as a
 `bigint`, any other number as a `number`, unsigned ones raised as
 unsigned; a `string` as a JS string, decoded from UTF-8 and encoded
 back, a copy each way; a `[]u8` as a `Uint8Array` viewing the slice's

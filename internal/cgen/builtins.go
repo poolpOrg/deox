@@ -464,6 +464,10 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "return dx_js_dup(p_slot);"
 	case "js..live_values":
 		body = "return dx_js_live();"
+	case "js..take":
+		body = g.jsTake(sig.Result.(*types.Named))
+	case "js..forget":
+		body = "dx_js_forget(p_id);"
 	case "web..request":
 		// The page's fetch, which suspends the module until it settles.
 		rt := sig.Result.(*types.Named)

@@ -183,7 +183,8 @@ var stdRoots = map[string]map[Cap]string{
 		CapFFI: `js_global`,
 		0: `dup js_array js_bool js_byte_len js_bytes js_call js_copy_bytes
 			js_f64 js_get js_index js_kind js_new js_null js_number js_push
-			js_set js_string js_text js_truth js_undefined live_values release`,
+			js_set js_string js_text js_truth js_undefined live_values release
+			forget take`,
 	},
 	"math": {
 		0: `abs acos asin atan atan2 cbrt ceil cos cosh exp exp2 floor fma
