@@ -3715,6 +3715,9 @@ func minLit(bits int) string {
 // Calls
 
 func (l *llGen) call(x *ast.CallExpr, want types.Type) llVal {
+	if inner := l.g.info.Erased[x]; inner != nil {
+		return l.expr(inner, want) // T.rescale(x): x times a factor
+	}
 	ci := l.g.info.Calls[x]
 	if ci == nil {
 		l.errorf("%s: the llvm backend cannot resolve this call", x.At)

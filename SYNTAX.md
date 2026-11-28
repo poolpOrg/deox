@@ -163,6 +163,8 @@ pub type Port = u16               // distinct named type, not an alias
 pub unit m                        // a base unit: a dimension of its own (docs/units.md)
 pub unit N = kg * m / s**2        // an alias of a unit expression
 unit rad = 1                      // an alias of no unit at all
+unit km = 1000 * m                // a scaled unit: a symbol of its own, 1000 m
+unit deg = (math.pi / 180.0) * rad // a factor: literals and lets of constants
 ```
 
 A binding is declared with `let`, and one that changes with `let mut`:
@@ -1045,6 +1047,9 @@ fallback  or
   `+ - %` and a comparison and none beside `*` and `/`, and a unit's
   name is the constant one of that unit: `x * m` attaches a unit,
   `(d / m) as f64` and `d as f64` strip one, `x as f64[m]` attaches one.
+  A change of scale is named on the type it goes to:
+  `f64[m].rescale(trip)` of an `f64[km]` multiplies by 1000, and
+  `i64[eur_cent].rescale(price)` of an `i64[EUR]` by 100.
 - Arithmetic that does not trap is a call on the type (SPEC §4.3):
   `u64.wrapping_mul(a, b)`, `u8.saturating_add(a, b)`,
   `i32.checked_sub(a, b)`, each for `add`, `sub` and `mul`.
