@@ -83,7 +83,8 @@ are spelled. Last updated: 2026-11-28.
   arm over a byte.
 - String literals: `"..."` with escapes, on one line; `r"..."` raw: no
   escapes, may span lines, cannot hold a `"`; `f"..."` with `{expr}`
-  interpolation (§19).
+  interpolation (§19); `cmd"..."`, a command (§19b). The prefix is one
+  only directly before the quote: `cmd` is an ordinary name elsewhere.
 - Keywords (reserved): `fn let mut pub if else for while loop match
   return break continue spawn select case chan defer errdefer unsafe
   asm extern own ref weak discard or true false nil`. Using one
@@ -1338,6 +1339,45 @@ with `e` otherwise; `NaN`, `+Inf` and `-Inf` are spelled so. With
 not yet. A float prints as C's `%g`, six significant digits, so
 `{1.0 / 3.0}` is `0.333333` and does not read back; NaN and the
 infinities are spelled as the C library spells them.)
+
+## 19b. Command literals
+
+`cmd"..."` is a command to run, a `process.Pipeline` (SPEC §5.4). Its
+text is split into words when the program is compiled, and nothing
+interpolated is split again:
+
+```
+cmd"tar -czf {out} -C {dir} {..files}".run()?
+let head = cmd"git rev-parse --short HEAD".output()?
+cmd"journalctl -u app --since today | grep -c ERROR".output()?
+cmd"pg_dump {db} > {path} 2>> {log}".run()?
+cmd"LC_ALL=C sort -u {file}".run()?
+cmd"awk '{print $1}' {file}".run()?
+```
+
+- Spaces and tabs separate words. Text and interpolations written
+  together are one word: `--out={path}`, `{host}:/srv/backup/`.
+- `{x}` is one argument, formatted as in an f-string, a spec
+  included: `{mode:o}`. `{..xs}` is one argument for each element of
+  a list, an array or a slice, none for an empty one, and is a word
+  of its own.
+- `'...'` is text as it is, braces and operators included, and no
+  escape but `\"`, which is the quote: `'{print $1}'`, `'*.log'`,
+  `''` (an empty argument). Outside it the escapes of a string literal
+  apply, `\'` is an apostrophe, and `{{` and `}}` are braces.
+- Words of the form `NAME=value` before the program set that variable
+  for the command. The program is the first other word.
+- `|` joins two commands, standard output to standard input. `< p`,
+  `> p`, `>> p`, `2> p`, `2>> p` redirect a stream to or from the
+  file at the next word, which may be interpolated and need not be
+  spaced: `2>/dev/null`. `2>&1` sends standard error where standard
+  output goes, and is written after a redirection of standard output.
+- What sh would read otherwise is an error that says what to write:
+  `*`, `?` and `[` (globs), `$`, `` ` ``, `;`, `&`, `&&`, `||`, `(`,
+  `)`, `<<`, `|&`, `>&`, and `~` or `#` at the start of a word. Quoted,
+  each is text.
+
+A command literal is one line, as a string is.
 
 ## 20. Enum variants
 

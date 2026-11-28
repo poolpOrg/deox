@@ -98,6 +98,12 @@ type Checker struct {
 
 	fn *funcState // current function, nil at package level
 
+	// cmdArgs are the interpolations of command literals that are one
+	// argument each, and cmdSpreads the {..xs}, with their text, for
+	// the errors their checks give (cmdlit.go).
+	cmdArgs    map[ast.Expr]string
+	cmdSpreads map[ast.Expr]string
+
 	// exampleOf gives, for each file made of a file's examples, that
 	// file: an error in an example is reported there.
 	exampleOf map[string]string

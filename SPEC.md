@@ -1872,6 +1872,27 @@ detail the type does not expose.
   differ: `unicode.normalize` makes them the same when the program
   asks, and `unicode.graphemes` counts what the reader counts.
 
+### 5.4 Command literals
+
+A command literal, `cmd"..."` (SYNTAX §19b), is a value of type
+`process.Pipeline` and needs `import "os/process"`; building it runs
+nothing, and its methods run it (§8.2, docs/commands.md). Its text is
+split into stages, words and redirections when the program is
+compiled, from the text alone: a value interpolated is one argument
+(`{x}`) or one per element (`{..xs}`), and is never split, expanded,
+or read as an operator, and no shell runs. So no value can become an
+option it was not written as, a second command or a redirection. An
+interpolation takes what an f-string takes; a list, an array or a
+slice written `{x}` is refused with `{..x}` as the fix. The
+interpolations are evaluated left to right when the literal is
+reached, each formatted as an f-string formats it; an empty value is
+an empty argument, and one that holds a NUL fails when the pipeline
+starts. The program is found as `process.Command` finds it, on PATH
+unless the word holds a slash. A literal is lowered to calls of
+`process.command` and `process.pipeline`, so it may stand wherever
+their results may, a package-level `let` included, and it is a use of
+the `process` capability where its pipeline is run.
+
 ## 6. Concurrency
 
 ### 6.1 Tasks
@@ -2664,7 +2685,9 @@ fails as under pipefail with the first stage that failed, a stage
 before the last that SIGPIPE ended not counted, as an Error: NotFound,
 Io, or Exit with the status and the last 4 KiB of the stage's standard
 error, which is copied to the program's own as it arrives; an argument
-holding a NUL is refused; docs/commands.md);
+holding a NUL is refused; a stage that cannot open a file of its
+streams is Io, naming the file; a Pipeline is written as a command
+literal, cmd"a {x} | b > {f}", §5.4; docs/commands.md);
 `context` (a tree of cancellation: background, with_cancel,
 with_deadline, with_timeout, done as a select arm, cancel, err,
 remaining; a context copies and crosses tasks; one with a deadline that

@@ -18,6 +18,7 @@ const (
 	STRING
 	RAWSTRING
 	FSTRING
+	CMDSTRING
 	RUNE
 
 	// Operators and punctuation.
@@ -126,7 +127,7 @@ const (
 var names = [...]string{
 	EOF: "EOF", NEWLINE: "newline", ILLEGAL: "ILLEGAL",
 	IDENT: "identifier", INT: "integer", FLOAT: "float", STRING: "string",
-	RAWSTRING: "raw string", FSTRING: "f-string", RUNE: "rune",
+	RAWSTRING: "raw string", FSTRING: "f-string", CMDSTRING: "cmd literal", RUNE: "rune",
 
 	ADD: "+", SUB: "-", MUL: "*", QUO: "/", REM: "%", SHL: "<<", SHR: ">>",
 	AND: "&", OR: "|", XOR: "^", TILDE: "~", NOT: "!", LAND: "&&", LOR: "||",

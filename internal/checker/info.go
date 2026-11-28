@@ -187,7 +187,8 @@ type Info struct {
 	// number: the unit is attached or stripped by the checker, and the
 	// backends compile the operand alone (docs/units.md). It maps
 	// T.rescale(x) to x times the factor, a multiplication the checker
-	// builds, or to x when the factor is one.
+	// builds, or to x when the factor is one. It maps a command literal
+	// to the block that builds its Pipeline (cmdlit.go).
 	Erased map[ast.Expr]ast.Expr
 }
 

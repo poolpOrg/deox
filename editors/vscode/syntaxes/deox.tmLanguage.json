@@ -154,6 +154,40 @@
           ]
         },
         {
+          "name": "string.interpolated.command.deox",
+          "begin": "\\b(cmd)(\")",
+          "end": "\"",
+          "beginCaptures": {
+            "1": {
+              "name": "storage.type.string.deox"
+            },
+            "2": {
+              "name": "punctuation.definition.string.begin.deox"
+            }
+          },
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.end.deox"
+            }
+          },
+          "patterns": [
+            {
+              "name": "string.quoted.single.deox",
+              "match": "'([^'\"]|\\\\\")*'"
+            },
+            {
+              "name": "constant.character.escape.brace.deox",
+              "match": "\\{\\{|\\}\\}"
+            },
+            {
+              "include": "#escapes"
+            },
+            {
+              "include": "#interpolation"
+            }
+          ]
+        },
+        {
           "name": "string.quoted.double.deox",
           "begin": "\"",
           "end": "\"",

@@ -1736,6 +1736,25 @@ a reader cannot tell apart may differ in bytes, and then they
 differ: <code>unicode.normalize</code> makes them the same when the program
 asks, and <code>unicode.graphemes</code> counts what the reader counts.</li>
 </ul>
+<h3 id="54-command-literals"><a href="#54-command-literals">5.4 Command literals</a></h3>
+<p>A command literal, <code>cmd"..."</code> (SYNTAX §19b), is a value of type
+<code>process.Pipeline</code> and needs <code>import "os/process"</code>; building it runs
+nothing, and its methods run it (§8.2, docs/commands.md). Its text is
+split into stages, words and redirections when the program is
+compiled, from the text alone: a value interpolated is one argument
+(<code>{x}</code>) or one per element (<code>{..xs}</code>), and is never split, expanded,
+or read as an operator, and no shell runs. So no value can become an
+option it was not written as, a second command or a redirection. An
+interpolation takes what an f-string takes; a list, an array or a
+slice written <code>{x}</code> is refused with <code>{..x}</code> as the fix. The
+interpolations are evaluated left to right when the literal is
+reached, each formatted as an f-string formats it; an empty value is
+an empty argument, and one that holds a NUL fails when the pipeline
+starts. The program is found as <code>process.Command</code> finds it, on PATH
+unless the word holds a slash. A literal is lowered to calls of
+<code>process.command</code> and <code>process.pipeline</code>, so it may stand wherever
+their results may, a package-level <code>let</code> included, and it is a use of
+the <code>process</code> capability where its pipeline is run.</p>
 <h2 id="6-concurrency"><a href="#6-concurrency">6. Concurrency</a></h2>
 <h3 id="61-tasks"><a href="#61-tasks">6.1 Tasks</a></h3>
 <p>Lightweight tasks in the goroutine sense: cheap to spawn, multiplexed over OS
@@ -2462,7 +2481,9 @@ fails as under pipefail with the first stage that failed, a stage
 before the last that SIGPIPE ended not counted, as an Error: NotFound,
 Io, or Exit with the status and the last 4 KiB of the stage's standard
 error, which is copied to the program's own as it arrives; an argument
-holding a NUL is refused; docs/commands.md);
+holding a NUL is refused; a stage that cannot open a file of its
+streams is Io, naming the file; a Pipeline is written as a command
+literal, cmd"a {x} | b &gt; {f}", §5.4; docs/commands.md);
 <code>context</code> (a tree of cancellation: background, with_cancel,
 with_deadline, with_timeout, done as a select arm, cancel, err,
 remaining; a context copies and crosses tasks; one with a deadline that

@@ -57,6 +57,9 @@ syn match deoxEscape contained "\\\%([ntr\\0\"']\|x\x\{2}\|u{\x\{1,6}}\)"
 syn region deoxString start=+"+ skip=+\\\\\|\\"+ end=+"+ contains=deoxEscapeError,deoxEscape,@Spell
 syn region deoxRawString start=+\<r"+ end=+"+
 syn region deoxFString start=+\<f"+ skip=+\\\\\|\\"+ end=+"+ contains=deoxEscapeError,deoxEscape,deoxInterpolation,deoxBraceEscape
+" A command literal: an f-string whose single-quoted parts are text.
+syn region deoxCmdString start=+\<cmd"+ skip=+\\\\\|\\"+ end=+"+ contains=deoxEscapeError,deoxEscape,deoxInterpolation,deoxBraceEscape,deoxCmdQuoted
+syn region deoxCmdQuoted start=+'+ skip=+\\"+ end=+'+ contained
 " An interpolation holds any expression, strings and braces included.
 syn region deoxInterpolation matchgroup=deoxInterpolationDelimiter start=+{+ end=+}+ contained contains=ALLBUT,deoxInterpolation,deoxEscape,deoxEscapeError,deoxBraceEscape,deoxTodo
 syn region deoxInnerBraces start=+{+ end=+}+ contained transparent contains=ALLBUT,deoxInterpolation,deoxFormatSpec,deoxEscape,deoxEscapeError,deoxBraceEscape,deoxTodo
@@ -94,6 +97,8 @@ hi def link deoxFloat Float
 hi def link deoxString String
 hi def link deoxRawString String
 hi def link deoxFString String
+hi def link deoxCmdString String
+hi def link deoxCmdQuoted String
 hi def link deoxRune Character
 hi def link deoxEscape SpecialChar
 hi def link deoxBraceEscape SpecialChar

@@ -709,6 +709,26 @@ type FString struct {
 	Parts []*FStringPart
 }
 
+// CmdPart is one segment of a command literal: Text as written, its
+// escapes, quotes and operators not yet read, or an interpolated X,
+// several arguments when Spread ({..xs}), with an optional format
+// Spec. Off is where it starts in the literal's text.
+type CmdPart struct {
+	Off    int
+	Text   string
+	X      Expr
+	Spread bool
+	Spec   string
+}
+
+// CmdLit is `cmd"..."`, a process.Pipeline (docs/commands.md). Raw is
+// the text between the quotes, as written.
+type CmdLit struct {
+	At    token.Pos
+	Raw   string
+	Parts []*CmdPart
+}
+
 // UnaryExpr is `op x`: - ! ~ & * <-.
 type UnaryExpr struct {
 	At token.Pos
@@ -911,6 +931,7 @@ type TypeExpr struct{ T Type }
 func (e *Ident) Pos() token.Pos        { return e.At }
 func (e *BasicLit) Pos() token.Pos     { return e.At }
 func (e *FString) Pos() token.Pos      { return e.At }
+func (e *CmdLit) Pos() token.Pos       { return e.At }
 func (e *UnaryExpr) Pos() token.Pos    { return e.At }
 func (e *BinaryExpr) Pos() token.Pos   { return e.At }
 func (e *RangeExpr) Pos() token.Pos    { return e.At }
@@ -934,6 +955,7 @@ func (e *TypeExpr) Pos() token.Pos     { return e.T.Pos() }
 func (*Ident) exprNode()        {}
 func (*BasicLit) exprNode()     {}
 func (*FString) exprNode()      {}
+func (*CmdLit) exprNode()       {}
 func (*UnaryExpr) exprNode()    {}
 func (*BinaryExpr) exprNode()   {}
 func (*RangeExpr) exprNode()    {}

@@ -319,6 +319,8 @@ func (e *effectsPass) collect(ef *effectFunc) {
 					break
 				}
 			}
+		case *ast.CmdLit:
+			ef.add(x.At, NoAlloc, "builds a cmd literal's Pipeline, which allocates its lists", "build it outside the function")
 		case *ast.TryExpr:
 			if cv := c.info.Conversions[x]; cv != nil && cv.Kind == ConvBox {
 				ef.add(x.At, NoAlloc, fmt.Sprintf("boxes the %s into an Error on ?, which allocates the box", cv.From), "return an error enum, which ? lifts without a box")
