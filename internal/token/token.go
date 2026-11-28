@@ -85,6 +85,7 @@ const (
 	INTERFACE
 	TYPE
 	UNIT
+	CONST
 	IMPORT
 	IF
 	ELSE
@@ -140,7 +141,7 @@ var names = [...]string{
 	LARROW: "<-", QUESTION: "?", DOTDOT: "..", DOTDOTEQ: "..=", ELLIPSIS: "...", AT: "@",
 
 	FN: "fn", LET: "let", VAR: "var", PUB: "pub", STRUCT: "struct", ENUM: "enum",
-	INTERFACE: "interface", TYPE: "type", UNIT: "unit", IMPORT: "import", IF: "if", ELSE: "else",
+	INTERFACE: "interface", TYPE: "type", UNIT: "unit", CONST: "const", IMPORT: "import", IF: "if", ELSE: "else",
 	FOR: "for", WHILE: "while", LOOP: "loop", MATCH: "match", RETURN: "return",
 	BREAK: "break", CONTINUE: "continue", SPAWN: "spawn", SELECT: "select",
 	CASE: "case", DEFAULT: "default", CHAN: "chan", WITH: "with",
@@ -169,11 +170,12 @@ func init() {
 			// Each is wanted in one position only, and no name can
 			// stand there (SYNTAX §2).
 			continue
-		case TYPE, STRUCT, ENUM, INTERFACE, IMPORT, UNIT:
+		case TYPE, STRUCT, ENUM, INTERFACE, IMPORT, UNIT, CONST:
 			// Contextual as well: each only opens a declaration, at
 			// package level (and `type` in an interface), where
 			// nothing begins with a name. So a field, a method or a
-			// parameter may be called `type`, and a unit `unit`.
+			// parameter may be called `type`, a unit `unit`, and
+			// a local `const`.
 			continue
 		}
 		keywords[names[k]] = k

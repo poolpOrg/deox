@@ -1,0 +1,697 @@
+// ML-KEM (FIPS 203): the key encapsulation mechanism over module
+// lattices that NIST standardised from Kyber, at its three parameter
+// sets, ML-KEM-512, ML-KEM-768 and ML-KEM-1024. The receiver makes a
+// key pair and sends the encapsulation key; the sender encapsulates
+// against it, which gives a shared secret and a ciphertext to send
+// back; the receiver decapsulates the ciphertext into the same secret.
+//
+//   let dk = mlkem.generate768()                       // the receiver
+//   send(dk.encapsulation_key().bytes())               // 1184 bytes
+//
+//   let ek = mlkem.encapsulation_key768(received)?     // the sender
+//   let (shared, ct) = ek.encapsulate()                // 32 bytes, 1088 bytes
+//   send(ct)
+//
+//   let shared = dk.decapsulate(ct)?                   // the receiver: the same 32 bytes
+//
+// ML-KEM-768 is the one to use unless a protocol names another: it is
+// what TLS's X25519MLKEM768 carries, and is at NIST's category 3.
+// ML-KEM-1024 is category 5; ML-KEM-512, category 1, is here because
+// ACVP tests it and some protocols name it. The shared secret is 32
+// uniformly random bytes and may be used as a key, unlike an X25519
+// secret; a hybrid with `x25519` hashes the two together, through
+// `hkdf` or `sha3`. Nothing here authenticates either side.
+//
+// A decapsulation key is its 64-byte seed, `d || z` (FIPS 203 §7.1),
+// which `seed()` gives and `decapsulation_key768` takes back; this is
+// the form the IETF's key formats prefer. `bytes()` gives the expanded
+// form of FIPS 203 (2400 bytes for ML-KEM-768) for the protocols that
+// want it, and `decapsulation_key768_expanded` reads it, with the
+// check of §7.3: the hash of the encapsulation key inside it. A key
+// read from that form has no seed. An encapsulation key is checked
+// when it is read (§7.2): every coefficient must decode below q.
+// Decapsulation never fails on a ciphertext of the right length: one
+// that was tampered with gives the implicit rejection secret of §6.3,
+// which the sender cannot compute, and the protocol fails later where
+// the keys differ.
+//
+// What is promised about time: key generation, encapsulation and
+// decapsulation take the same time whatever the secrets hold. The
+// arithmetic is over `Secret[u16]` and `Secret[u32]` (docs/secrets.md),
+// so the checker refuses a branch, an index or a division on a secret
+// in this package: compression is Barrett's multiplication and a
+// shift rather than a division by q, and decapsulation picks its
+// result with `subtle.choose_secret` on the mask that
+// `subtle.equal_secrets` gives for the two ciphertexts. The matrix and
+// the encapsulation key are public, and sampling the matrix from its
+// seed rejects candidates by branches on public bytes. A secret is
+// made public at three places, the package's only `declassify` calls:
+// in `keygen`, of ρ, and in `public_poly`, of t̂, the two halves of the
+// public key that key generation computes; and in `reveal`, of the
+// ciphertext, the shared secret and the keys' bytes where they leave
+// as strings. A decapsulation key is wiped where its
+// scope ends, as every aggregate of secrets is; the strings it leaves
+// as are not.
+//
+// This is portable code with no SIMD; the field elements are u16 in
+// [0, q), as in Go's crypto/mlkem.
+import "crypto/sha3"
+import "crypto/subtle"
+
+/// The size in bytes of a decapsulation key's seed, `d || z`.
+pub let seed_size: size = 64
+
+/// The size in bytes of a shared secret.
+pub let shared_size: size = 32
+
+/// What can be wrong with a key or a ciphertext.
+pub enum Error {
+    /// A key or a seed is not the length its parameter set wants; `want`
+    /// is that length and `got` the one given.
+    KeyLength(want: size, got: size)
+    /// A ciphertext is not the length its parameter set wants.
+    CiphertextLength(want: size, got: size)
+    /// A coefficient of the encapsulation key decodes to q or more
+    /// (FIPS 203 §7.2): the bytes are not an encapsulation key.
+    Modulus
+    /// The hash of the encapsulation key in an expanded decapsulation
+    /// key is not the hash of that key (FIPS 203 §7.3).
+    KeyHash
+}
+
+/// The error as one line starting with "mlkem: ".
+pub fn (e: Error) message() -> string {
+    return match e {
+        KeyLength(want, got)        => f"mlkem: a key of this parameter set is {want} bytes, not {got}"
+        CiphertextLength(want, got) => f"mlkem: a ciphertext of this parameter set is {want} bytes, not {got}"
+        Modulus                     => "mlkem: a coefficient of the encapsulation key is not reduced modulo q"
+        KeyHash                     => "mlkem: the decapsulation key holds a hash that is not its encapsulation key's"
+    }
+}
+
+// --- The field: integers modulo q -----------------------------------
+
+let q: u16 = 3329
+
+// a - q where a is q or more, for a below 2q.
+fn reduce_once(a: Secret[u16]) -> Secret[u16] {
+    let x = u16.wrapping_sub(a, q)
+    // The top bit of x is set when a was below q, and then q goes back.
+    return u16.wrapping_add(x, u16.wrapping_mul(x >> 15, q))
+}
+
+fn field_add(a: Secret[u16], b: Secret[u16]) -> Secret[u16] {
+    return reduce_once(u16.wrapping_add(a, b))
+}
+
+fn field_sub(a: Secret[u16], b: Secret[u16]) -> Secret[u16] {
+    return reduce_once(u16.wrapping_add(u16.wrapping_sub(a, b), q))
+}
+
+// floor(2^24 / q), for Barrett reduction.
+let barrett_multiplier: u64 = 5039
+
+// a mod q for a below 2q², by Barrett reduction: the quotient is
+// estimated by a multiplication and a shift, without a division, and
+// the remainder is then below 2q.
+fn reduce(a: Secret[u32]) -> Secret[u16] {
+    let quotient = u32.truncate(u64.wrapping_mul(a as u64, barrett_multiplier) >> 24)
+    return reduce_once(u16.truncate(u32.wrapping_sub(a, u32.wrapping_mul(quotient, q as u32))))
+}
+
+fn field_mul(a: Secret[u16], b: Secret[u16]) -> Secret[u16] {
+    return reduce(u32.wrapping_mul(a as u32, b as u32))
+}
+
+// a * (b - c).
+fn field_mul_sub(a: Secret[u16], b: Secret[u16], c: Secret[u16]) -> Secret[u16] {
+    return reduce(u32.wrapping_mul(a as u32, u32.wrapping_add(u32.wrapping_sub(b as u32, c as u32), q as u32)))
+}
+
+// a * b + c * d.
+fn field_add_mul(a: Secret[u16], b: Secret[u16], c: Secret[u16], d: Secret[u16]) -> Secret[u16] {
+    return reduce(u32.wrapping_add(u32.wrapping_mul(a as u32, b as u32), u32.wrapping_mul(c as u32, d as u32)))
+}
+
+// Compress_d of FIPS 203 §4.2.1: round(2^d * x / q) mod 2^d, rounding
+// a half up. The division by q is Barrett's estimate, whose remainder
+// is below 2q: it rounds to 0 below q/2, to 1 below q + q/2 and to 2
+// above, and each step up is the top bit of a subtraction that went
+// negative.
+fn compress(x: Secret[u16], d: size) -> Secret[u16] {
+    let dividend = x as u32 << d as u32
+    let mut quotient = u32.truncate(u64.wrapping_mul(dividend as u64, barrett_multiplier) >> 24)
+    let remainder = u32.wrapping_sub(dividend, u32.wrapping_mul(quotient, q as u32))
+    quotient = u32.wrapping_add(quotient, (u32.wrapping_sub(1664, remainder) >> 31) & 1)
+    quotient = u32.wrapping_add(quotient, (u32.wrapping_sub(4993, remainder) >> 31) & 1)
+    return u16.truncate(quotient & ((1 << d as u32) - 1))
+}
+
+// Decompress_d: round(q * y / 2^d), a half rounding up, which is the
+// bit below the quotient's.
+fn decompress(y: Secret[u16], d: size) -> Secret[u16] {
+    let dividend = u32.wrapping_mul(y as u32, q as u32)
+    let quotient = u32.wrapping_add(dividend >> d as u32, (dividend >> (d - 1) as u32) & 1)
+    return u16.truncate(quotient)
+}
+
+// --- Polynomials and the NTT ----------------------------------------
+
+// A polynomial of the ring, or its NTT form, that may be secret: 256
+// coefficients below q.
+struct Poly {
+    c: [256]Secret[u16]
+}
+
+fn zero() -> Poly {
+    return Poly{ c: [256]Secret[u16]{} }
+}
+
+// 17^BitRev7(i) mod q, the twiddle factors of the NTT (FIPS 203 §4.3).
+let zetas: [128]u16 = [
+    1,    1729, 2580, 3289, 2642, 630,  1897, 848,  1062, 1919, 193,  797,  2786, 3260, 569,  1746,
+    296,  2447, 1339, 1476, 3046, 56,   2240, 1333, 1426, 2094, 535,  2882, 2393, 2879, 1974, 821,
+    289,  331,  3253, 1756, 1197, 2304, 2277, 2055, 650,  1977, 2513, 632,  2865, 33,   1320, 1915,
+    2319, 1435, 807,  452,  1438, 2868, 1534, 2402, 2647, 2617, 1481, 648,  2474, 3110, 1227, 910,
+    17,   2761, 583,  2649, 1637, 723,  2288, 1100, 1409, 2662, 3281, 233,  756,  2156, 3015, 3050,
+    1703, 1651, 2789, 1789, 1847, 952,  1461, 2687, 939,  2308, 2437, 2388, 733,  2337, 268,  641,
+    1584, 2298, 2037, 3220, 375,  2549, 2090, 1645, 1063, 319,  2773, 757,  2099, 561,  2466, 2594,
+    2804, 1092, 403,  1026, 1143, 2150, 2775, 886,  1722, 1212, 1874, 1029, 2110, 2935, 885,  2154,
+]
+
+// 17^(2 BitRev7(i) + 1) mod q, the roots of the degree-two factors that
+// the NTT form multiplies in (FIPS 203 §4.3.1).
+let gammas: [128]u16 = [
+    17,   3312, 2761, 568,  583,  2746, 2649, 680,  1637, 1692, 723,  2606, 2288, 1041, 1100, 2229,
+    1409, 1920, 2662, 667,  3281, 48,   233,  3096, 756,  2573, 2156, 1173, 3015, 314,  3050, 279,
+    1703, 1626, 1651, 1678, 2789, 540,  1789, 1540, 1847, 1482, 952,  2377, 1461, 1868, 2687, 642,
+    939,  2390, 2308, 1021, 2437, 892,  2388, 941,  733,  2596, 2337, 992,  268,  3061, 641,  2688,
+    1584, 1745, 2298, 1031, 2037, 1292, 3220, 109,  375,  2954, 2549, 780,  2090, 1239, 1645, 1684,
+    1063, 2266, 319,  3010, 2773, 556,  757,  2572, 2099, 1230, 561,  2768, 2466, 863,  2594, 735,
+    2804, 525,  1092, 2237, 403,  2926, 1026, 2303, 1143, 2186, 2150, 1179, 2775, 554,  886,  2443,
+    1722, 1607, 1212, 2117, 1874, 1455, 1029, 2300, 2110, 1219, 2935, 394,  885,  2444, 2154, 1175,
+]
+
+// Algorithm 9, NTT, in place.
+fn ntt(f: mut Poly) {
+    let mut k: size = 1
+    let mut len: size = 128
+    while len >= 2 {
+        let mut start: size = 0
+        while start < 256 {
+            let zeta = zetas[k]
+            k += 1
+            for j in start..start + len {
+                let t = field_mul(zeta, f.c[j + len])
+                f.c[j + len] = field_sub(f.c[j], t)
+                f.c[j] = field_add(f.c[j], t)
+            }
+            start += 2 * len
+        }
+        len /= 2
+    }
+}
+
+// Algorithm 10, NTT^-1, in place.
+fn inverse_ntt(f: mut Poly) {
+    let mut k: size = 127
+    let mut len: size = 2
+    while len <= 128 {
+        let mut start: size = 0
+        while start < 256 {
+            let zeta = zetas[k]
+            k -= 1
+            for j in start..start + len {
+                let t = f.c[j]
+                f.c[j] = field_add(t, f.c[j + len])
+                f.c[j + len] = field_mul_sub(zeta, f.c[j + len], t)
+            }
+            start += 2 * len
+        }
+        len *= 2
+    }
+    // 3303 is 128^-1 mod q.
+    for i in 0..256 as size { f.c[i] = field_mul(f.c[i], 3303) }
+}
+
+// acc + a × b in the NTT form (Algorithm 11), where a is public.
+fn mul_acc_public(acc: mut Poly, a: [256]u16, b: Poly) {
+    for i in 0..128 as size {
+        let a0 = a[2 * i]
+        let a1 = a[2 * i + 1]
+        let b0 = b.c[2 * i]
+        let b1 = b.c[2 * i + 1]
+        acc.c[2 * i] = field_add(acc.c[2 * i], field_add_mul(a0, b0, field_mul(a1, b1), gammas[i]))
+        acc.c[2 * i + 1] = field_add(acc.c[2 * i + 1], field_add_mul(a0, b1, a1, b0))
+    }
+}
+
+// acc + a × b in the NTT form, both secret.
+fn mul_acc(acc: mut Poly, a: Poly, b: Poly) {
+    for i in 0..128 as size {
+        let a0 = a.c[2 * i]
+        let a1 = a.c[2 * i + 1]
+        let b0 = b.c[2 * i]
+        let b1 = b.c[2 * i + 1]
+        acc.c[2 * i] = field_add(acc.c[2 * i], field_add_mul(a0, b0, field_mul(a1, b1), gammas[i]))
+        acc.c[2 * i + 1] = field_add(acc.c[2 * i + 1], field_add_mul(a0, b1, a1, b0))
+    }
+}
+
+fn add_to(acc: mut Poly, b: Poly) {
+    for i in 0..256 as size { acc.c[i] = field_add(acc.c[i], b.c[i]) }
+}
+
+// --- Sampling --------------------------------------------------------
+
+// Algorithm 7, SampleNTT: a polynomial in the NTT form, uniform, from
+// SHAKE128 of the public seed and two indices, by rejecting the 12-bit
+// candidates of q or more. The seed is public, and so is every branch.
+fn sample_ntt(rho: [32]u8, j: u8, i: u8) -> [256]u16 {
+    let mut x = sha3.new_shake128()
+    x.update_bytes(rho[..])
+    let idx: [2]u8 = [j, i]
+    x.update_bytes(idx[..])
+    let mut o = x.xof()
+    let mut f = [256]u16{}
+    let mut n: size = 0
+    while n < 256 {
+        let b = o.take(168)
+        let mut k: size = 0
+        while k < 168 && n < 256 {
+            let d1 = b[k] as u16 | ((b[k + 1] as u16 & 15) << 8)
+            let d2 = (b[k + 1] as u16 >> 4) | (b[k + 2] as u16 << 4)
+            if d1 < q {
+                f[n] = d1
+                n += 1
+            }
+            if d2 < q && n < 256 {
+                f[n] = d2
+                n += 1
+            }
+            k += 3
+        }
+    }
+    return f
+}
+
+// Algorithm 8 over PRF_eta (§4.1): a polynomial with small coefficients,
+// from SHAKE256 of a secret seed and a counter. Each coefficient is the
+// count of eta bits less the count of the next eta, by arithmetic.
+fn sample_cbd(seed: [32]Secret[u8], n: u8, eta: size) -> Poly {
+    let mut x = sha3.new_shake256()
+    x.update_secret(seed[..])
+    let nb: [1]u8 = [n]
+    x.update_bytes(nb[..])
+    let mut o = x.xof()
+    let mut buf = [192]Secret[u8]{}
+    o.read_secret(&buf[0..64 * eta])
+    let mut f = zero()
+    let mut bit: size = 0
+    for i in 0..256 as size {
+        let mut a: Secret[u16] = 0
+        let mut b: Secret[u16] = 0
+        for _ in 0..eta {
+            a = u16.wrapping_add(a, (buf[bit / 8] >> (bit % 8) as u8) as u16 & 1)
+            bit += 1
+        }
+        for _ in 0..eta {
+            b = u16.wrapping_add(b, (buf[bit / 8] >> (bit % 8) as u8) as u16 & 1)
+            bit += 1
+        }
+        f.c[i] = field_sub(a, b)
+    }
+    return f
+}
+
+// --- Encodings -------------------------------------------------------
+
+// ByteEncode_d (Algorithm 5) of a polynomial whose coefficients are
+// below 2^d, appended to out: 32 d bytes, little-endian bit order.
+fn encode(f: Poly, d: size, out: mut List[Secret[u8]]) {
+    let mut acc: Secret[u32] = 0
+    let mut held: size = 0
+    for i in 0..256 as size {
+        acc = acc | (f.c[i] as u32 << held as u32)
+        held += d
+        while held >= 8 {
+            out.push(u8.truncate(acc))
+            acc = acc >> 8
+            held -= 8
+        }
+    }
+}
+
+// ByteEncode_12 of a public polynomial, appended to sb.
+fn encode_public(f: [256]u16, sb: mut strbuf) {
+    for i in 0..128 as size {
+        let a = f[2 * i]
+        let b = f[2 * i + 1]
+        sb.push_byte(u8.truncate(a))
+        sb.push_byte(u8.truncate(a >> 8) | u8.truncate(b << 4))
+        sb.push_byte(u8.truncate(b >> 4))
+    }
+}
+
+// ByteDecode_d (Algorithm 6) of the 32 d public bytes of b from at,
+// for d below 12.
+fn decode(b: string, at: size, d: size) -> [256]u16 {
+    let mut f = [256]u16{}
+    let mut acc: u32 = 0
+    let mut held: size = 0
+    let mut k = at
+    let m: u32 = (1 << d as u32) - 1
+    for i in 0..256 as size {
+        while held < d {
+            acc = acc | (b[k] as u32 << held as u32)
+            k += 1
+            held += 8
+        }
+        f[i] = u16.truncate(acc & m)
+        acc = acc >> d as u32
+        held -= d
+    }
+    return f
+}
+
+// ByteDecode_12 of public bytes, with the modulus check of §7.2: None
+// when a coefficient is q or more.
+fn decode12(b: string, at: size) -> Option[[256]u16] {
+    let mut f = [256]u16{}
+    for i in 0..128 as size {
+        let x = b[at + 3 * i] as u16
+        let y = b[at + 3 * i + 1] as u16
+        let z = b[at + 3 * i + 2] as u16
+        f[2 * i] = x | ((y & 15) << 8)
+        f[2 * i + 1] = (y >> 4) | (z << 4)
+        if f[2 * i] >= q || f[2 * i + 1] >= q { return None }
+    }
+    return Some(f)
+}
+
+// ByteDecode_12 of secret bytes, reduced modulo q as the standard's
+// decoding is.
+fn decode12_secret(b: []Secret[u8]) -> Poly {
+    let mut f = zero()
+    for i in 0..128 as size {
+        let x = b[3 * i] as u16
+        let y = b[3 * i + 1] as u16
+        let z = b[3 * i + 2] as u16
+        f.c[2 * i] = reduce_once(x | ((y & 15) << 8))
+        f.c[2 * i + 1] = reduce_once((y >> 4) | (z << 4))
+    }
+    return f
+}
+
+// The public key that key generation computed as secrets: the
+// polynomial t̂, which is public by definition.
+fn public_poly(f: Poly) -> [256]u16 {
+    let mut out = [256]u16{}
+    for i in 0..256 as size { out[i] = declassify(f.c[i]) }
+    return out
+}
+
+// Secret bytes as a string, where they leave the package: the
+// ciphertext, the shared secret, a key's bytes.
+fn reveal(b: []Secret[u8]) -> string {
+    let mut sb = strbuf()
+    sb.reserve(b.len())
+    for i in 0..b.len() { sb.push_byte(declassify(b[i])) }
+    return sb.into_string()
+}
+
+fn secret_bytes(s: string, at: size, n: size) -> List[Secret[u8]] {
+    let mut out = List[Secret[u8]]()
+    for i in at..at + n { out.push(s[i]) }
+    return out
+}
+
+fn secret32(s: string, at: size) -> [32]Secret[u8] {
+    let mut out = [32]Secret[u8]{}
+    for i in 0..32 as size { out[i] = s[at + i] }
+    return out
+}
+
+// --- The parameter sets ----------------------------------------------
+
+// The parameters of the set of rank k (FIPS 203 §8): eta1 is 3 for
+// ML-KEM-512 and 2 otherwise, eta2 always 2, and the compression of the
+// ciphertext 10 and 4 bits but for ML-KEM-1024's 11 and 5.
+fn eta1(k: size) -> size {
+    if k == 2 { return 3 }
+    return 2
+}
+
+fn du(k: size) -> size {
+    if k == 4 { return 11 }
+    return 10
+}
+
+fn dv(k: size) -> size {
+    if k == 4 { return 5 }
+    return 4
+}
+
+fn ek_size(k: size) -> size {
+    return 384 * k + 32
+}
+
+fn dk_size(k: size) -> size {
+    return 768 * k + 96
+}
+
+fn ct_size(k: size) -> size {
+    return 32 * (du(k) * k + dv(k))
+}
+
+// --- K-PKE and ML-KEM, over the rank K -------------------------------
+
+// An encapsulation key: t̂ and ρ, its hash H(ek), and the matrix Â
+// that ρ expands to, kept so that each encapsulation need not sample
+// it again. All of it is public.
+struct Ek[K: size] {
+    t: [K][256]u16
+    rho: [32]u8
+    h: [32]u8
+    a: [K][K][256]u16
+}
+
+// A decapsulation key: ŝ, the encapsulation key, the rejection seed z,
+// and d when the key was made from its seed.
+struct Dk[K: size] {
+    s: [K]Poly
+    ek: Ek[K]
+    z: [32]Secret[u8]
+    d: [32]Secret[u8]
+    seeded: bool
+}
+
+fn expand[K: size](rho: [32]u8) -> [K][K][256]u16 {
+    let mut a = [K][K][256]u16{}
+    for i in 0..K {
+        for j in 0..K { a[i][j] = sample_ntt(rho, u8.truncate(j), u8.truncate(i)) }
+    }
+    return a
+}
+
+fn (ek: Ek[K]) bytes() -> string {
+    let mut sb = strbuf()
+    sb.reserve(ek_size(K))
+    for i in 0..K { encode_public(ek.t[i], &sb) }
+    sb.push_bytes(ek.rho[..])
+    return sb.into_string()
+}
+
+fn hash_of(ek: string) -> [32]u8 {
+    let mut h = sha3.new()
+    h.update(ek)
+    let mut d = [64]u8{}
+    h.sum_into(&d)
+    let mut out = [32]u8{}
+    for i in 0..32 as size { out[i] = d[i] }
+    return out
+}
+
+// The encapsulation key of the bytes b from at, checked (§7.2).
+fn parse_ek[K: size](b: string, at: size) -> Result[Ek[K], Error] {
+    let mut t = [K][256]u16{}
+    for i in 0..K { t[i] = decode12(b, at + 384 * i) or return Err(Modulus) }
+    let mut rho = [32]u8{}
+    for i in 0..32 as size { rho[i] = b[at + 384 * K + i] }
+    let whole = b[at..at + ek_size(K)]
+    return Ok(Ek[K]{ t: t, rho: rho, h: hash_of(whole), a: expand[K](rho) })
+}
+
+// Algorithms 13 and 16, ML-KEM.KeyGen_internal over K-PKE.KeyGen.
+fn keygen[K: size](d: [32]Secret[u8], z: [32]Secret[u8]) -> Dk[K] {
+    let mut g = sha3.new512()
+    g.update_secret(d[..])
+    let kb: [1]u8 = [u8.truncate(K)]
+    g.update_bytes(kb[..])
+    let mut rs = [64]Secret[u8]{}
+    g.sum_secret_into(&rs)
+    // ρ is public: it is the last 32 bytes of the encapsulation key.
+    let mut rho = [32]u8{}
+    for i in 0..32 as size { rho[i] = declassify(rs[i]) }
+    let mut sigma = [32]Secret[u8]{}
+    for i in 0..32 as size { sigma[i] = rs[32 + i] }
+    let a = expand[K](rho)
+    let mut s = [K]Poly{}
+    for i in 0..K {
+        s[i] = sample_cbd(sigma, u8.truncate(i), eta1(K))
+        ntt(&s[i])
+    }
+    let mut t = [K][256]u16{}
+    for i in 0..K {
+        let mut acc = sample_cbd(sigma, u8.truncate(K + i), eta1(K))
+        ntt(&acc)
+        for j in 0..K { mul_acc_public(&acc, a[i][j], s[j]) }
+        t[i] = public_poly(acc)
+    }
+    let mut ek = Ek[K]{ t: t, rho: rho, h: [32]u8{}, a: a }
+    ek.h = hash_of(ek.bytes())
+    return Dk[K]{ s: s, ek: ek, z: z, d: d, seeded: true }
+}
+
+// Algorithm 14, K-PKE.Encrypt, appending the ciphertext to out as
+// secrets: in decapsulation it is computed from a secret message and
+// must stay secret until it is compared.
+fn (ek: Ek[K]) encrypt(m: [32]Secret[u8], r: [32]Secret[u8], out: mut List[Secret[u8]]) {
+    let mut y = [K]Poly{}
+    for i in 0..K {
+        y[i] = sample_cbd(r, u8.truncate(i), eta1(K))
+        ntt(&y[i])
+    }
+    for i in 0..K {
+        let mut u = zero()
+        for j in 0..K { mul_acc_public(&u, ek.a[j][i], y[j]) }
+        inverse_ntt(&u)
+        add_to(&u, sample_cbd(r, u8.truncate(K + i), 2))
+        for c in 0..256 as size { u.c[c] = compress(u.c[c], du(K)) }
+        encode(u, du(K), &out)
+    }
+    let mut v = zero()
+    for i in 0..K { mul_acc_public(&v, ek.t[i], y[i]) }
+    inverse_ntt(&v)
+    add_to(&v, sample_cbd(r, u8.truncate(2 * K), 2))
+    for c in 0..256 as size {
+        let bit = (m[c / 8] >> (c % 8) as u8) as u16 & 1
+        v.c[c] = compress(field_add(v.c[c], decompress(bit, 1)), dv(K))
+    }
+    encode(v, dv(K), &out)
+}
+
+// Algorithm 15, K-PKE.Decrypt, of a ciphertext of the right length.
+fn (dk: Dk[K]) decrypt(c: string) -> [32]Secret[u8] {
+    let mut w = zero()
+    for i in 0..K {
+        let packed = decode(c, 32 * du(K) * i, du(K))
+        let mut u = zero()
+        for j in 0..256 as size { u.c[j] = decompress(packed[j], du(K)) }
+        ntt(&u)
+        mul_acc(&w, dk.s[i], u)
+    }
+    inverse_ntt(&w)
+    let packed = decode(c, 32 * du(K) * K, dv(K))
+    let mut m = [32]Secret[u8]{}
+    for j in 0..256 as size {
+        let bit = compress(field_sub(decompress(packed[j], dv(K)), w.c[j]), 1)
+        m[j / 8] = m[j / 8] | (u8.truncate(bit) << (j % 8) as u8)
+    }
+    return m
+}
+
+// Algorithm 17, ML-KEM.Encaps_internal: the shared secret and the
+// ciphertext for the message m.
+fn (ek: Ek[K]) encaps(m: [32]Secret[u8]) -> ([32]Secret[u8], string) {
+    let mut g = sha3.new512()
+    g.update_secret(m[..])
+    g.update_bytes(ek.h[..])
+    let mut kr = [64]Secret[u8]{}
+    g.sum_secret_into(&kr)
+    let mut k = [32]Secret[u8]{}
+    let mut r = [32]Secret[u8]{}
+    for i in 0..32 as size {
+        k[i] = kr[i]
+        r[i] = kr[32 + i]
+    }
+    let mut c = List[Secret[u8]]()
+    ek.encrypt(m, r, &c)
+    return (k, reveal(c[..]))
+}
+
+// Algorithm 18, ML-KEM.Decaps_internal, of a ciphertext of the right
+// length: the shared secret when the ciphertext re-encrypts to itself,
+// and J(z || c) when it does not, picked by a mask.
+fn (dk: Dk[K]) decaps(c: string) -> [32]Secret[u8] {
+    let m = dk.decrypt(c)
+    let mut g = sha3.new512()
+    g.update_secret(m[..])
+    g.update_bytes(dk.ek.h[..])
+    let mut kr = [64]Secret[u8]{}
+    g.sum_secret_into(&kr)
+    let mut r = [32]Secret[u8]{}
+    for i in 0..32 as size { r[i] = kr[32 + i] }
+    let mut j = sha3.new_shake256()
+    j.update_secret(dk.z[..])
+    j.update(c)
+    let mut o = j.xof()
+    let mut rejected = [32]Secret[u8]{}
+    o.read_secret(&rejected[..])
+    let mut again = List[Secret[u8]]()
+    dk.ek.encrypt(m, r, &again)
+    let received = secret_bytes(c, 0, c.len())
+    let same = subtle.equal_secrets(received[..], again[..])
+    let mut out = [32]Secret[u8]{}
+    for i in 0..32 as size { out[i] = subtle.choose_secret(same, kr[i], rejected[i]) }
+    return out
+}
+
+fn from_seed[K: size](seed: string) -> Result[Dk[K], Error] {
+    if seed.len() != seed_size { return Err(KeyLength(want: seed_size, got: seed.len())) }
+    return Ok(keygen[K](secret32(seed, 0), secret32(seed, 32)))
+}
+
+// The expanded form of §7.1, checked as §7.3 says.
+fn from_expanded[K: size](b: string) -> Result[Dk[K], Error] {
+    if b.len() != dk_size(K) { return Err(KeyLength(want: dk_size(K), got: b.len())) }
+    let mut s = [K]Poly{}
+    let all = secret_bytes(b, 0, 384 * K)
+    for i in 0..K { s[i] = decode12_secret(all[384 * i..384 * (i + 1)]) }
+    let ek = parse_ek[K](b, 384 * K)?
+    let at = 768 * K + 32
+    for i in 0..32 as size {
+        if b[at + i] != ek.h[i] { return Err(KeyHash) }
+    }
+    return Ok(Dk[K]{ s: s, ek: ek, z: secret32(b, at + 32), d: [32]Secret[u8]{}, seeded: false })
+}
+
+fn (dk: Dk[K]) seed() -> Option[string] {
+    if !dk.seeded { return None }
+    let mut b = List[Secret[u8]]()
+    for i in 0..32 as size { b.push(dk.d[i]) }
+    for i in 0..32 as size { b.push(dk.z[i]) }
+    return Some(reveal(b[..]))
+}
+
+fn (dk: Dk[K]) expanded() -> string {
+    let mut b = List[Secret[u8]]()
+    for i in 0..K { encode(dk.s[i], 12, &b) }
+    let mut sb = strbuf()
+    sb.push(reveal(b[..]))
+    sb.push(dk.ek.bytes())
+    sb.push_bytes(dk.ek.h[..])
+    sb.push(reveal(dk.z[..]))
+    return sb.into_string()
+}
+
+fn (dk: Dk[K]) decapsulate(c: string) -> Result[string, Error] {
+    if c.len() != ct_size(K) { return Err(CiphertextLength(want: ct_size(K), got: c.len())) }
+    let k = dk.decaps(c)
+    return Ok(reveal(k[..]))
+}
+
+fn parse_ek_whole[K: size](b: string) -> Result[Ek[K], Error] {
+    if b.len() != ek_size(K) { return Err(KeyLength(want: ek_size(K), got: b.len())) }
+    return parse_ek[K](b, 0)
+}

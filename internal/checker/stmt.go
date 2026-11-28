@@ -48,6 +48,7 @@ func (c *Checker) checkBody(p *pkg, fd *funcDecl) {
 		v.Borrowed = isView(prm.Type)
 		c.declare(scope, prm.Name, v, d.Params[i].At)
 		c.info.Defs[d.Params[i]] = v
+		c.scopeParam(p, prm, d.Params[i].At)
 	}
 	c.blockIn(d.Body, scope)
 	c.checkBounds(d.Body)
@@ -376,6 +377,7 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 		// moves it.
 		if !op.borrowed {
 			c.consume(op, "bind to "+bp.Name)
+			c.scopeLet(s, bp.Name, t)
 		}
 		v := types.NewVar(bp.Name, bp.At, t)
 		v.Mutable = s.Mutable
@@ -401,6 +403,7 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 		c.declare(c.fn.scope, bp.Name, v, bp.At)
 		c.fn.varLoop[v] = c.fn.loopDepth
 		c.info.Defs[bp] = v
+		c.scopeHandle(v, s.Value)
 		c.recordBorrow(v, op, bp.At)
 		if v.Borrowed {
 			c.keepXl(s, v, op)
@@ -1313,6 +1316,7 @@ func (c *Checker) spawnStmt(s *ast.SpawnStmt) {
 
 func (c *Checker) withStmt(s *ast.WithStmt) {
 	c.pushScope()
+	var bound []*types.Var
 	for _, b := range s.Bindings {
 		c.escaping = true
 		op := c.valueExpr(b.Value, nil, "with")
@@ -1332,8 +1336,13 @@ func (c *Checker) withStmt(s *ast.WithStmt) {
 		c.declare(c.fn.scope, b.Name, v, b.At)
 		c.fn.varLoop[v] = c.fn.loopDepth
 		c.info.Defs[b] = v
+		c.scopeBind(v, b.At)
+		bound = append(bound, v)
 	}
 	c.block(s.Body, c.fn.scope)
+	for _, v := range bound {
+		c.scopeEnd(v, s.Body.End)
+	}
 	c.popScope()
 }
 

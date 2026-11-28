@@ -52,6 +52,13 @@ var wyMacFiles = []struct{ name, op, hash string }{
 // the block counter, which TestWycheproofChaCha20Counter runs.
 const wyCounterFile = "chacha20_counter_test.json"
 
+// wyByTable are the Wycheproof files, by the start of their names,
+// that a std package's tests run from a table a script wrote from
+// them, rather than a test of this package from the directory.
+var wyByTable = []struct{ prefix, table string }{
+	{"mlkem_", "std/crypto/mlkem/vectors_test.dx, by scripts/crypto_vectors.py pq"},
+}
+
 // wyNotRun are the Wycheproof files no test runs, by the start of
 // their names, and why. A file of testvectors_v1 that no test runs
 // and no entry names fails TestWycheproofLedger, and so does an entry
@@ -79,7 +86,7 @@ var wyNotRun = []struct {
 	{[]string{"ed448_", "x448"}, "Ed448 and X448: no package"},
 	{[]string{"hpke_"}, "HPKE: no package"},
 	{[]string{"json_web_"}, "JOSE: no package"},
-	{[]string{"mldsa_", "mlkem_"}, "ML-DSA and ML-KEM: no package yet (#71)"},
+	{[]string{"mldsa_"}, "ML-DSA: no package yet (#71)"},
 	{[]string{"morus"}, "MORUS: no package"},
 	{[]string{"pbes2_"}, "PBES2 (PKCS #5 encryption): std has PBKDF2 and AES-CBC, not the scheme"},
 	{[]string{"primality_"}, "a primality test: math/bigint's is_prime, not yet run"},
@@ -120,6 +127,12 @@ func wyLedger(names []string) (run, notRun int, problems []string) {
 				break
 			}
 		}
+		for _, b := range wyByTable {
+			if !matched && strings.HasPrefix(name, b.prefix) {
+				used[b.prefix] = true
+				matched = true
+			}
+		}
 		if matched {
 			run++
 			continue
@@ -150,6 +163,11 @@ func wyLedger(names []string) (run, notRun int, problems []string) {
 	for _, p := range wyPublicKeyPatterns {
 		if !used[p] {
 			problems = append(problems, fmt.Sprintf("%stest.json: TestWycheproofPublicKey reads it and the directory has no such file", p))
+		}
+	}
+	for _, b := range wyByTable {
+		if !used[b.prefix] {
+			problems = append(problems, fmt.Sprintf("%s*: %s is written from them and the directory has none", b.prefix, b.table))
 		}
 	}
 	for _, e := range wyNotRun {
@@ -202,6 +220,9 @@ func TestWycheproofLedgerRefuses(t *testing.T) {
 			all = append(all, p+"x_test.json")
 		}
 	}
+	for _, b := range wyByTable {
+		all = append(all, b.prefix+"x_test.json")
+	}
 	if _, _, problems := wyLedger(all); len(problems) != 0 {
 		t.Fatalf("a directory of exactly the files the lists name: %q", problems)
 	}
@@ -222,6 +243,7 @@ func TestWycheproofLedgerRefuses(t *testing.T) {
 		{without("hmac_sha256_test.json"), "hmac_sha256_test.json: a test runs it by name"},
 		{without("x25519_test.json"), "x25519_*test.json: TestWycheproofPublicKey reads it"},
 		{without("dsa_x_test.json"), "dsa_*: wyNotRun gives a reason for files the directory does not have"},
+		{without("mlkem_x_test.json"), "mlkem_*: std/crypto/mlkem/vectors_test.dx"},
 	} {
 		_, _, problems := wyLedger(c.names)
 		if len(problems) != 1 || !strings.HasPrefix(problems[0], c.want) {

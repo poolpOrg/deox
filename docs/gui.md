@@ -1,7 +1,8 @@
 # Desktop GUIs: a design sketch
 
-Status: a sketch, not a decision. Nothing of "How it would be built"
-is done. It was written to find out what a desktop program with
+Status: a sketch, not a decision. Step 1 of "How it would be built"
+is done, and its *Done* paragraph says what was built and how it is
+tested; the rest is not. It was written to find out what a desktop program with
 windows, buttons and text fields needs from deoxlang, which of it
 belongs in the language, the runtime and the driver, and which in a
 library outside std, and to pick the first toolkit to bind.
@@ -290,6 +291,30 @@ Each step stands alone, with its own test:
    (`pthread_main_np` on darwin, `gettid() == getpid()` on linux,
    `GetCurrentThreadId` against the id `main` saw on windows); and a
    program in both backends' tables.
+
+   *Done.* The first thread runs `dx_host_loop` once the workers are
+   started, each on a thread of its own (thread 0 in `dx_stop.threads`
+   is the first thread, the workers 1 to n, then the poller and the
+   timer). A task that asks is queued in `dx_host` and parks; the
+   first thread runs it with no proc, and `dx_ready` of a task whose
+   `host` count is set wakes the first thread instead of a queue. A
+   yield there offers nothing, a foreign call that left no proc loses
+   none, and the release switches back so that the task is pushed to
+   the global queue once it is off the first thread's stack. Under
+   `DX_SIM` the turns are kept by a queue of its own (`dx_sim_host`).
+   A library built with `-buildmode=c-archive` (#84) has no host
+   thread, and `main_thread` there panics, saying the program that
+   links it runs its own loop.
+   The task dump says "waiting for the main thread"; the debugger
+   scripts' table is unchanged and they say "parked". Tests: std/
+   runtime's `main_thread_test.dx` (inside and outside, across a
+   receive, a sleep, a lock and a nested call, `main_thread_get`, six
+   tasks taking turns, another task running while the first thread
+   spins), and `main_thread_darwin_test.dx` and `main_thread_linux_test.dx`
+   against `pthread_main_np` and `gettid() == getpid()`, also after a
+   long foreign call. Not done: the Windows check against the system,
+   and a program in the backends' tables, which std/runtime's tests
+   under `-backend=llvm` stand in for.
 2. **`link "pkg-config:NAME"` and `link "framework:NAME"`.** In
    `cmd/deox` (the flags, the cache key), `internal/bind` and the
    header import (the include path), the checker (the target check and

@@ -502,3 +502,21 @@ fn cuts(n: size, rate: size) -> List[size] {
     let data = strings.repeat("x", 32)
     for _ in 0..n { discard shake256(data, 65536) }
 }
+
+// A Shake fed bytes from an array gives what it gives fed them as a
+// string, in one piece or split at a block's end.
+@test fn shake_takes_bytes() {
+    let msg = input(400)
+    let mut b = [400]u8{}
+    for i in 0..400 as size { b[i] = msg[i] }
+    for cut in [0 as size, 1, 135, 136, 168, 169, 400] {
+        let mut x = new_shake128()
+        x.update_bytes(b[0..cut])
+        x.update(msg[cut..])
+        assert(x.sum_len(64) == shake128(msg, 64), f"SHAKE128 cut at {cut}")
+        let mut y = new_shake256()
+        y.update(msg[..cut])
+        y.update_bytes(b[cut..])
+        assert(y.sum_len(64) == shake256(msg, 64), f"SHAKE256 cut at {cut}")
+    }
+}

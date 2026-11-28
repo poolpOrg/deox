@@ -11,3 +11,8 @@ fn main() {
     ch <- 1
     print(f"{next(ch)}")
 }
+
+@noalloc
+fn record(log: mut List[int], n: int) {
+    log.push(n)
+}

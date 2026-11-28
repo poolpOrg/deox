@@ -65,26 +65,63 @@ const (
 // spend it sooner.
 var evalMaxSteps int64 = 10_000_000
 
+// evalConstSteps bounds the evaluation of a const, which asks for its
+// value rather than for an optimization: ten seconds or so, before
+// @steps(n) on the declaration says it needs more.
+var evalConstSteps int64 = 100_000_000
+
 // EvalError is why an evaluation stopped: what stopped it, where, and
 // the chain of calls that led there, innermost last.
 type EvalError struct {
 	Pos   token.Pos
 	Msg   string
+	Kind  EvalKind
 	Chain []EvalCall
 }
 
+// EvalKind is what kind of thing stopped an evaluation, which decides
+// what a const's error tells its author to do.
+type EvalKind int
+
+const (
+	// EvalNotYet is what the evaluator does not do yet: the compiler's
+	// part to fix (docs/consteval.md, steps 3 and 5).
+	EvalNotYet EvalKind = iota
+	// EvalImpure is what only the running program can do: a builtin
+	// that reaches the system, a foreign function, a package-level
+	// let mut.
+	EvalImpure
+	// EvalTrap is a trap the program would hit at start-up.
+	EvalTrap
+	// EvalSteps is a spent step budget.
+	EvalSteps
+	// EvalLimit is the memory or the depth of calls spent.
+	EvalLimit
+)
+
 // EvalCall is one call on the chain of an EvalError: the function
-// called, and where it was when the evaluation stopped.
+// called, the file it is in, and where it was when the evaluation
+// stopped.
 type EvalCall struct {
 	Func string
+	File string
 	Pos  token.Pos
 }
 
 func (e *EvalError) Error() string {
+	return fmt.Sprintf("%s: %s%s", e.Pos, e.Msg, e.chain())
+}
+
+// chain is the calls that led to the error, innermost last, a line
+// each.
+func (e *EvalError) chain() string {
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "%s: %s", e.Pos, e.Msg)
 	for i := len(e.Chain) - 1; i >= 0; i-- {
-		fmt.Fprintf(&sb, "\n    in %s at %s", e.Chain[i].Func, e.Chain[i].Pos)
+		at := e.Chain[i].Pos.String()
+		if e.Chain[i].File != "" {
+			at = e.Chain[i].File + ":" + at
+		}
+		fmt.Fprintf(&sb, "\n    in %s at %s", e.Chain[i].Func, at)
 	}
 	return sb.String()
 }
@@ -116,6 +153,7 @@ type evalGlobal struct {
 type evaluator struct {
 	info    *Info
 	decls   map[*types.Var]*ast.ValueDecl
+	files   map[*ast.FuncDecl]string // where each function is, for the chain
 	globals map[*types.Var]*evalGlobal
 	lits    map[*ast.BasicLit]*big.Int // integer literals, parsed once
 
@@ -129,32 +167,62 @@ type evaluator struct {
 }
 
 func newEvaluator(info *Info) *evaluator {
-	ev := &evaluator{info: info, decls: map[*types.Var]*ast.ValueDecl{}, globals: map[*types.Var]*evalGlobal{}, lits: map[*ast.BasicLit]*big.Int{}, maxSteps: evalMaxSteps}
+	ev := &evaluator{info: info, decls: map[*types.Var]*ast.ValueDecl{}, files: map[*ast.FuncDecl]string{}, globals: map[*types.Var]*evalGlobal{}, lits: map[*ast.BasicLit]*big.Int{}, maxSteps: evalMaxSteps}
 	for _, p := range info.Packages {
 		for _, d := range info.Decls[p] {
 			if vd, ok := d.Decl.(*ast.ValueDecl); ok && d.Var != nil {
 				ev.decls[d.Var] = vd
+			}
+			if fd, ok := d.Decl.(*ast.FuncDecl); ok {
+				ev.files[fd] = d.File
 			}
 		}
 	}
 	return ev
 }
 
-// evalGlobals evaluates the package-level values whose initialiser
-// calls a function, and records those it could compute.
+// evalGlobals evaluates every const, and the package-level values
+// whose initialiser calls a function, and records those it could
+// compute. A const it could not compute is an error.
 func (c *Checker) evalGlobals() {
 	ev := newEvaluator(c.info)
 	for _, p := range c.info.Packages {
 		for _, d := range c.info.Decls[p] {
 			vd, ok := d.Decl.(*ast.ValueDecl)
-			if !ok || d.Var == nil || vd.Value == nil || vd.Mutable || d.Var.Mutable || !callsFunc(c.info, vd.Value) {
+			if !ok || d.Var == nil || vd.Value == nil || vd.Mutable || d.Var.Mutable || !vd.Const && !callsFunc(c.info, vd.Value) {
 				continue
 			}
-			if v, _ := ev.global(d.Var); v != nil {
+			v, err := ev.global(d.Var)
+			if v != nil {
 				c.info.Values[vd.Value] = v
+			} else if vd.Const && err != nil {
+				c.file = d.File
+				c.constError(vd, err)
 			}
 		}
 	}
+}
+
+// constError reports the const vd that could not be computed: what
+// stopped the evaluation, what to do about it, and the calls that led
+// there.
+func (c *Checker) constError(vd *ast.ValueDecl, err *EvalError) {
+	name := vd.Name
+	toLet := c.edit("Declare "+name+" with let", vd.Kw.Offset, vd.Kw.Offset+len("const"), "let")
+	var msg string
+	switch err.Kind {
+	case EvalSteps:
+		toLet = nil
+		msg = fmt.Sprintf("%s; write @steps(N) before the const with a larger N, or compute less at build time", err.Msg)
+	case EvalTrap:
+		toLet = nil
+		msg = fmt.Sprintf("its evaluation traps: %s; a const that traps would stop the program at every start, so correct the computation", err.Msg)
+	case EvalLimit:
+		msg = fmt.Sprintf("%s; compute less at build time, or declare %s with let to compute it at start-up", err.Msg, name)
+	default:
+		msg = fmt.Sprintf("%s; declare %s with let to compute it at start-up", err.Msg, name)
+	}
+	c.fixf(vd.Value.Pos(), toLet, "%s is not a constant: %s%s", name, msg, err.chain())
 }
 
 // callsFunc reports whether e may call a function or a method declared
@@ -225,6 +293,15 @@ func (ev *evaluator) global(v *types.Var) (*Value, *EvalError) {
 	g := &evalGlobal{busy: true}
 	ev.globals[v] = g
 	saved := *ev
+	ev.maxSteps = evalMaxSteps
+	if vd.Const {
+		ev.maxSteps = evalConstSteps
+		for _, a := range vd.Attrs {
+			if n, ok := stepsBudget(a); ok && a.Name == "steps" {
+				ev.maxSteps = n
+			}
+		}
+	}
 	ev.steps, ev.mem, ev.err, ev.ctl, ev.ret, ev.frames = 0, 0, nil, ctlNone, nil, []*evalFrame{{vars: map[*types.Var]*Value{}, at: vd.Value.Pos()}}
 	val := ev.expr(vd.Value, v.Type)
 	if ev.err == nil && ev.ctl != ctlNone {
@@ -241,6 +318,52 @@ func (ev *evaluator) global(v *types.Var) (*Value, *EvalError) {
 	return g.val, g.err
 }
 
+// callsAny reports whether e is a call of a function or a method, with
+// a body or not.
+func (ev *evaluator) callsAny(e ast.Expr) bool {
+	for {
+		p, ok := e.(*ast.ParenExpr)
+		if !ok {
+			break
+		}
+		e = p.X
+	}
+	x, ok := e.(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+	ci := ev.info.Calls[x]
+	return ci != nil && (ci.Kind == CallFunc || ci.Kind == CallMethod)
+}
+
+// hostedBuiltin reports whether the builtin fn reads or changes what
+// only the running program has: the system, the clock, the tasks, the
+// memory, the hash key. Any other builtin is a pure function the
+// evaluator has no Go implementation of yet.
+func hostedBuiltin(fn *types.Func) bool {
+	if fn.Pkg == nil {
+		return false
+	}
+	switch fn.Pkg.Path {
+	case "os", "io", "net", "time", "task", "sync", "atomic", "arena", "runtime", "volatile", "ffi", "web",
+		"math/random", "crypto/rand", "internal/cpu", "hash":
+		return true
+	case "prelude":
+		return fn.Recv == nil && (fn.Name() == "print" || fn.Name() == "eprint" || fn.Name() == "close")
+	}
+	return strings.HasPrefix(fn.Pkg.Path, "os/")
+}
+
+// evalFuncName is how an error names fn: with its package, os.read_file,
+// unless it is the prelude's.
+func evalFuncName(fn *types.Func) string {
+	name := funcDisplay(fn)
+	if fn.Recv == nil && fn.Pkg != nil && fn.Pkg.Path != "prelude" && !fn.Pkg.IsMain {
+		name = fn.Pkg.Name + "." + name
+	}
+	return name
+}
+
 // fail stops the evaluation at n, with the chain of calls that led there.
 func (ev *evaluator) fail(n ast.Node, format string, args ...any) *Value {
 	if ev.err != nil {
@@ -251,9 +374,18 @@ func (ev *evaluator) fail(n ast.Node, format string, args ...any) *Value {
 		e.Pos = n.Pos()
 	}
 	for _, f := range ev.frames[1:] {
-		e.Chain = append(e.Chain, EvalCall{Func: f.fn.Name(), Pos: f.at})
+		e.Chain = append(e.Chain, EvalCall{Func: f.fn.Name(), File: ev.files[f.fn.Decl], Pos: f.at})
 	}
 	ev.err = e
+	return nil
+}
+
+// failAs is fail, for a reason of the kind k.
+func (ev *evaluator) failAs(k EvalKind, n ast.Node, format string, args ...any) *Value {
+	if ev.err == nil {
+		ev.fail(n, format, args...)
+		ev.err.Kind = k
+	}
 	return nil
 }
 
@@ -266,7 +398,7 @@ func (ev *evaluator) frame() *evalFrame { return ev.frames[len(ev.frames)-1] }
 func (ev *evaluator) step(n ast.Node) bool {
 	ev.steps++
 	if ev.steps > ev.maxSteps {
-		ev.fail(n, "the evaluation took more than %d steps", ev.maxSteps)
+		ev.failAs(EvalSteps, n, "the evaluation took more than %d steps", ev.maxSteps)
 		return false
 	}
 	ev.frame().at = n.Pos()
@@ -277,7 +409,7 @@ func (ev *evaluator) step(n ast.Node) bool {
 func (ev *evaluator) alloc(n ast.Node, elems int) []*Value {
 	ev.mem += int64(elems) * 32
 	if ev.mem > evalMaxMem {
-		ev.fail(n, "the evaluation used more than %d bytes", evalMaxMem)
+		ev.failAs(EvalLimit, n, "the evaluation used more than %d bytes", evalMaxMem)
 		return nil
 	}
 	return make([]*Value, elems)
@@ -744,9 +876,12 @@ func (ev *evaluator) varValue(n ast.Node, v *types.Var) *Value {
 	if _, ok := ev.decls[v]; !ok {
 		return ev.fail(n, "%s is not a value the evaluator holds", v.Name())
 	}
+	if vd := ev.decls[v]; vd.Mutable || v.Mutable {
+		return ev.failAs(EvalImpure, n, "it reads %s, a package-level let mut, which may change while the program runs", v.Name())
+	}
 	x, err := ev.global(v)
 	if err != nil {
-		return ev.fail(n, "%s is not a constant: %s", v.Name(), err.Msg)
+		return ev.failAs(err.Kind, n, "%s is not a constant: %s", v.Name(), err.Msg)
 	}
 	return x
 }
@@ -820,7 +955,7 @@ func (ev *evaluator) place(e ast.Expr) *Value {
 			return nil
 		}
 		if cmpInt(i.Bits, k.signed, 0, false) < 0 || cmpInt(i.Bits, k.signed, uint64(len(base.Elems)), false) >= 0 {
-			return ev.fail(x, "an index out of bounds")
+			return ev.failAs(EvalTrap, x, "an index out of bounds")
 		}
 		return base.Elems[i.Bits]
 	}
@@ -868,7 +1003,7 @@ func (ev *evaluator) unary(x *ast.UnaryExpr, want types.Type) *Value {
 		}
 		r, trap := k.arith(token.SUB, 0, v.Bits)
 		if trap != "" {
-			return ev.fail(x, "a negation overflows")
+			return ev.failAs(EvalTrap, x, "a negation overflows")
 		}
 		return &Value{Bits: r}
 	}
@@ -912,7 +1047,7 @@ func (ev *evaluator) binary(x *ast.BinaryExpr, want types.Type) *Value {
 		}
 		r, trap := sizeOffset(x.Op, a.Bits, b.Bits)
 		if trap != "" {
-			return ev.fail(x, "%s", trap)
+			return ev.failAs(EvalTrap, x, "%s", trap)
 		}
 		return &Value{Bits: r}
 	}
@@ -944,7 +1079,7 @@ func (ev *evaluator) binary(x *ast.BinaryExpr, want types.Type) *Value {
 		}
 		r, trap := k.shift(x.Op, a.Bits, c.Bits, ck.signed)
 		if trap != "" {
-			return ev.fail(x, "%s", trap)
+			return ev.failAs(EvalTrap, x, "%s", trap)
 		}
 		return &Value{Bits: r}
 	}
@@ -954,7 +1089,7 @@ func (ev *evaluator) binary(x *ast.BinaryExpr, want types.Type) *Value {
 	}
 	r, trap := k.arith(x.Op, a.Bits, b.Bits)
 	if trap != "" {
-		return ev.fail(x, "%s", trap)
+		return ev.failAs(EvalTrap, x, "%s", trap)
 	}
 	return &Value{Bits: r}
 }
@@ -1162,6 +1297,11 @@ func (ev *evaluator) call(x *ast.CallExpr, want types.Type) *Value {
 	case CallFunc, CallMethod:
 		return ev.callFunc(x, ci)
 	case CallBuiltin:
+		// The receiver first, as the program evaluates it: os.args().len()
+		// is impure before it is a builtin.
+		if ci.Recv != nil && ev.expr(ci.Recv, nil) == nil {
+			return nil
+		}
 		return ev.fail(x, "%s is a builtin, which is not evaluated at build time yet", ci.Builtin)
 	}
 	return ev.fail(x, "this call is not evaluated at build time")
@@ -1223,7 +1363,7 @@ func (ev *evaluator) conversion(x *ast.CallExpr, ci *CallInfo) *Value {
 		}
 		return &Value{Bits: k.norm(math.MaxUint64)}
 	}
-	return ev.fail(x, "a conversion to %s does not fit", t)
+	return ev.failAs(EvalTrap, x, "a conversion to %s does not fit", t)
 }
 
 func (ev *evaluator) intOpCall(x *ast.CallExpr, ci *CallInfo) *Value {
@@ -1275,17 +1415,29 @@ func (ev *evaluator) callFunc(x *ast.CallExpr, ci *CallInfo) *Value {
 		return ev.fail(x, "a call dispatched by type is not evaluated at build time yet")
 	}
 	if fn.Builtin || fn.Extern != "" || fn.Decl == nil || fn.Decl.Body == nil {
-		what := "a builtin"
-		if fn.Extern != "" {
-			what = "a foreign function"
+		// What the arguments call runs first, as in the program, so
+		// that os.args().len() is refused for os.args.
+		if ci.Recv != nil && ev.callsAny(ci.Recv) && ev.expr(ci.Recv, nil) == nil {
+			return nil
 		}
-		return ev.fail(x, "%s is %s, which is not evaluated at build time", fn.Name(), what)
+		for _, a := range x.Args {
+			if ev.callsAny(a.Value) && ev.expr(a.Value, nil) == nil {
+				return nil
+			}
+		}
+		switch {
+		case fn.Extern != "":
+			return ev.failAs(EvalImpure, x, "it calls %s, a foreign function, which only the running program can call", funcDisplay(fn))
+		case fn.Builtin && hostedBuiltin(fn):
+			return ev.failAs(EvalImpure, x, "it calls %s, which asks the running program's system or process", evalFuncName(fn))
+		}
+		return ev.fail(x, "%s is a builtin, which is not evaluated at build time yet", evalFuncName(fn))
 	}
 	if hasAttr(fn.Decl.Attrs, "naked") || fn.Sig == nil || fn.Sig.Variadic {
 		return ev.fail(x, "%s cannot be evaluated at build time", fn.Name())
 	}
 	if len(ev.frames) > evalMaxDepth {
-		return ev.fail(x, "calls nest more than %d deep", evalMaxDepth)
+		return ev.failAs(EvalLimit, x, "calls nest more than %d deep", evalMaxDepth)
 	}
 	binds := map[*types.TypeParam]types.Type{}
 	for tp, t := range ci.Binds {
@@ -1571,7 +1723,7 @@ func (ev *evaluator) assign(s *ast.AssignStmt) {
 		}
 		r, trap := sizeOffset(op, dst.Bits, o.Bits)
 		if trap != "" {
-			ev.fail(s, "%s", trap)
+			ev.failAs(EvalTrap, s, "%s", trap)
 			return
 		}
 		dst.Bits = r
@@ -1611,7 +1763,7 @@ func (ev *evaluator) assign(s *ast.AssignStmt) {
 		r, trap = k.arith(op, dst.Bits, v.Bits)
 	}
 	if trap != "" {
-		ev.fail(s, "%s", trap)
+		ev.failAs(EvalTrap, s, "%s", trap)
 		return
 	}
 	dst.Bits = r

@@ -2,10 +2,30 @@
  * (deox_os.h). Included by deox.c; not a unit of its own. */
 
 /* A write to a closed pipe or socket reports EPIPE instead of ending
- * the process. */
+ * the process. A library leaves the signal to its host, which may have
+ * a handler of its own (dx_os_lib_threads). */
 static void dx_os_init(void) {
+#ifndef DX_LIB
 	signal(SIGPIPE, SIG_IGN);
+#endif
 }
+
+#if defined(DX_LIB) && !defined(DX_SIM)
+/* SIGPIPE blocked on the calling thread while it makes the runtime's
+ * threads, which inherit the mask: a write on one of them raises the
+ * signal at that thread, where it stays pending, and returns EPIPE. */
+static void dx_os_lib_threads(bool begin) {
+	static sigset_t old;
+	if (begin) {
+		sigset_t pipe;
+		sigemptyset(&pipe);
+		sigaddset(&pipe, SIGPIPE);
+		pthread_sigmask(SIG_BLOCK, &pipe, &old);
+	} else {
+		pthread_sigmask(SIG_SETMASK, &old, NULL);
+	}
+}
+#endif
 
 static int dx_os_ncpu(void) {
 	return (int)sysconf(_SC_NPROCESSORS_ONLN);

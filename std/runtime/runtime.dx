@@ -52,6 +52,29 @@ import "io"
 /// for a named function of type `fn()`.
 @builtin pub fn with_stack_get[T](bytes: size, f: fn() -> T) -> T
 
+/// Runs f on the program's first thread, the one the system started
+/// the process on, and returns when f does. A GUI toolkit wants it:
+/// AppKit makes windows nowhere else, and GTK and Win32 keep their
+/// objects on the thread that made them. Until f returns this task
+/// runs there and nowhere else, and nothing else runs there: f may
+/// wait on a channel, sleep or take a lock, and comes back to the same
+/// thread; every foreign call it makes, and every callback C makes
+/// into it, is on that thread. A second task that asks while one holds
+/// the thread waits its turn; a call inside f runs at once. f borrows
+/// what it captures. Not from a callback that C made on a thread of
+/// its own.
+///
+/// `runtime.main_thread(fn() { app.run() })`
+@builtin pub fn main_thread(f: fn())
+
+/// Like main_thread, returning what f returns.
+@builtin pub fn main_thread_get[T](f: fn() -> T) -> T
+
+/// Whether this task is running inside runtime.main_thread, on the
+/// program's first thread: what a binding checks before it calls a
+/// toolkit that must be called there.
+@builtin pub fn is_main_thread() -> bool
+
 /// Starts sampling where the program spends its CPU time, into the
 /// file at path, which is created at once. A timer interrupts each
 /// thread a hundred times a second of the CPU time it uses

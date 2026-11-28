@@ -1,7 +1,7 @@
 # Database access past rows: a design sketch
 
-Status: a sketch, not a decision. Step 1 of "How it would be built"
-is done, and its *Done* paragraph says what was built and how it is
+Status: a sketch, not a decision. Steps 1 and 2 of "How it would be
+built" are done, and their *Done* paragraphs say what was built and how it is
 tested; the rest is not implemented. The sketch was written to answer the backend
 persona's "not yet a fit if you want an ORM" (htdocs/personas.html):
 what deoxlang offers past the typed rows of docs/reflection.md step 7,
@@ -293,6 +293,27 @@ Each step is one pull request, with its own tests:
    `E''` strings, quoted identifiers, dollar quotes, comments and `::`
    among them; `scripts/server-test.sh` running step 1's struct
    through a real server.
+
+   *Done,* in deox-postgres
+   ([poolpOrg/deox-postgres#1](https://github.com/poolpOrg/deox-postgres/pull/1)).
+   `prepare` sends `rewrite`'s text, in which each `:name` is `$n`, and
+   the `Statement` keeps the names for `param_index`. A text written
+   with `$1` keeps the old rule: `"1"` names `$1`. A text that mixes
+   the two is an error of kind `Arguments`, `the query has both :a and
+   numbered parameters such as $1: write them all as :name, or all as
+   $1, $2, ...`. The `E` of an `E''` string counts only where it starts
+   a word, and a `$` inside an identifier (`a$1`) starts nothing, as in
+   PostgreSQL's lexer. One case is left as sqlx leaves it: an array
+   slice written `a[lo:hi]` reads `:hi` as a name, so it is written
+   `a[lo : hi]`. Tested by `named_parameters_become_numbered`,
+   `names_in_strings_and_comments_are_left_alone` and
+   `names_and_numbers_together_are_refused` on the lexer, and by
+   `a_struct_binds_names_through_the_driver`, which runs a
+   `query_struct` against the test's own server and reads the text and
+   values it was sent, under both backends. `cmd/pgtest` adds step 1's
+   structs in and out and both errors to the session that
+   `scripts/server-test.sh` compares. That script was not run where
+   this was written, which has no PostgreSQL server.
 3. **Migrations.** `sql.migrate` and `sql.migration`, and a
    `DriverConn.split` for texts of several statements, in sqlite and
    deox-postgres. Tests against SQLite and, in deox-postgres's server

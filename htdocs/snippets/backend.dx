@@ -53,3 +53,14 @@ fn main() -> Result[(), Error] {
     rename(&lite, 1, "widget")?
     return Ok
 }
+
+struct Item {
+    pub id: int
+    pub name: string
+}
+
+// :name and :id are the struct's fields, each bound by its type.
+fn save(db: sql.Conn, it: Item) -> Result[(), Error] {
+    discard db.exec_struct("update item set name = :name where id = :id", it)?
+    return Ok
+}
