@@ -237,6 +237,10 @@ type CallInfo struct {
 	// interface bound asks it to declare: Fn is nil, and code generation
 	// finds the function on the type T is bound to.
 	Static *StaticRef
+	// ArgsFirst says the arguments are written before the receiver:
+	// k * v is the call v.scale(k), and operands are evaluated as
+	// written (SYNTAX §14), so the backends evaluate k before v.
+	ArgsFirst bool
 }
 
 // StaticRef is T.name on a type parameter T.

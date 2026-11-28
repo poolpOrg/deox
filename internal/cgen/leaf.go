@@ -169,6 +169,9 @@ func (g *Gen) leafScan(fn *types.Func) (int, bool) {
 				ok = false // -a that is a call of neg()
 			}
 		case *ast.BinaryExpr:
+			if g.info.OpCalls[x] != nil {
+				ok = false // a call of add(), of scale() for k * v, and their kin
+			}
 			if t := g.info.Types[x.X]; t != nil {
 				if b, basic := types.Underlying(t).(*types.Basic); !basic || b.Kind == types.String || b.Kind == types.Bytes {
 					ok = false // equals(), compare() or a concatenation

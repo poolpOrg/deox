@@ -4010,14 +4010,24 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 			return l.scalar(pt) + " " + v.v
 		}
 	}
+	vals := make([]string, len(sig.Params))
+	genArgs := func() {
+		for _, i := range writtenOrder(ci.Args[:len(sig.Params)]) {
+			vals[i] = arg(sig.Params[i], ci.Args[i])
+		}
+	}
+	if ci.ArgsFirst {
+		// k * v is v.scale(k) with k written first: evaluated before
+		// the receiver (SYNTAX §14).
+		genArgs()
+	}
 	if sig.Recv != nil && recvArg != "" {
 		args = append(args, recvArg)
 	} else if sig.Recv != nil && xlField == nil {
 		args = append(args, arg(sig.Recv, ci.Recv))
 	}
-	vals := make([]string, len(sig.Params))
-	for _, i := range writtenOrder(ci.Args[:len(sig.Params)]) {
-		vals[i] = arg(sig.Params[i], ci.Args[i])
+	if !ci.ArgsFirst {
+		genArgs()
 	}
 	args = append(args, vals...)
 	l.xlExclBegin(x)

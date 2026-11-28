@@ -1000,9 +1000,25 @@ what a reader assumes: `a * b` has the type of `a` and of `b`. The
 language has no overloading, so a type has one `mul`; were it free to
 take an `f64`, `*` would mean a product of two matrices in one library
 and a scaling in the next, and the left operand's type would have to
-be known to read either. A mixed operation is a method with a name of
-its own, `v.scale(k)`. A method named `add` of another shape (a set's
-`add(x)`) is no operator, and using `+` on its type says so.
+be known to read either. **A number beside the type** is the one
+exception, and it has one meaning too: a type's single method `fn (v:
+T) scale(k: S) -> T`, where `S` is a number type, makes `S` its
+*scalar*, and `v * k` and `k * v` are `v.scale(k)`; `v / k` is
+`v.unscale(k)` when the type also declares `fn (v: T) unscale(k: S) ->
+T`, with the same `S`; `v *= k` and `v /= k` are the assignments
+written out. Because there is no overloading there is one `scale` and
+so one scalar, and a reader of `v * k` finds what `*` means in that
+one declaration: the operand that is no number is the type, and its
+`scale` is the operation. `k * v` is read as `v.scale(k)` because a
+number commutes with what it scales (vectors, matrices, polynomials);
+its operands are still evaluated as written, `k` first. `k / v` and `v
+% k` are refused, since neither has one meaning. A value of another
+number type is refused with the conversion to write, `v * f32(k)`; a
+literal takes the scalar's type as it takes any type wanted of it
+(§4.2). A `scale` of another shape, `fn (p: mut Point) scale(k: f64)`,
+is a method and no operator, and `p * 2.0` on its type says so. A
+method named `add` of another shape (a set's `add(x)`) is no
+operator, and using `+` on its type says so.
 Arithmetic that can fail is the case that matters: `decimal.Decimal`
 has a fixed precision, its `add` returns a `Result[Decimal, Error]`,
 and `a + b` on it is refused with a message that names that result,

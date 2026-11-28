@@ -3602,6 +3602,12 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 			g.errorf("internal: method %s on %s at %s has no receiver (fn=%v dynamic=%v)", sel.Sel, recvT, x.At, ci.Fn != nil, ci.Dynamic)
 			return "0"
 		}
+		var pre []string
+		if ci.ArgsFirst {
+			// k * v is v.scale(k) with k written first: evaluated into
+			// temporaries now, before the receiver (SYNTAX §14).
+			pre = g.callArgs(ci, inst, true)
+		}
 		var recv string
 		switch {
 		case recvParam.Mode == ast.Mut:
@@ -3639,6 +3645,7 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 			}
 		}
 		args = append(args, recv)
+		args = append(args, pre...)
 	} else if ci.Static != nil {
 		fn, binds := g.staticFunc(ci.Static)
 		if fn == nil {
@@ -3648,31 +3655,9 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 	} else {
 		inst = g.instance(ci.Fn, ci.Binds)
 	}
-	args = append(args, g.inOrder(ci.Args[:len(inst.sig.Params)], func(i int) string {
-		p := inst.sig.Params[i]
-		var a, ct string
-		switch p.Mode {
-		case ast.Mut:
-			a, ct = g.genExpr(ci.Args[i], false), g.cType(p.Type)+" *" // &place
-		case ast.Own:
-			a, ct = g.coerce(g.genExpr(ci.Args[i], true), g.typeOf(ci.Args[i]), p.Type), g.cType(p.Type)
-		default:
-			if g.byPtr(inst, p) {
-				coerced := !types.Identical(g.subst(g.typeOf(ci.Args[i])), g.subst(p.Type))
-				a, ct = g.addrArg(ci.Args[i], p.Type, coerced), g.cType(p.Type)+" *"
-				break
-			}
-			a, ct = g.lend(g.genExpr(ci.Args[i], false), g.typeOf(ci.Args[i]), p.Type), g.cType(p.Type)
-		}
-		if xlField != nil {
-			// Evaluated to the end before the object is held, so an
-			// argument may still go through the handle.
-			t := g.tmp("a")
-			g.w("%s %s = %s;", ct, t, a)
-			a = t
-		}
-		return a
-	})...)
+	if !ci.ArgsFirst {
+		args = append(args, g.callArgs(ci, inst, xlField != nil)...)
+	}
 	g.xlExclBegin(x, args)
 	if xlField != nil {
 		xlHandle = g.tmp("hx")
@@ -3715,6 +3700,39 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		return call
 	}
 	return g.ownedTemp(inst.sig.Result, call, consume)
+}
+
+// callArgs generates the arguments of a call of inst, in the order they
+// are written. With temps each is evaluated into a temporary where it
+// is generated, for a call whose receiver is located after them: one
+// through a handle held for the call, or one written after them, as
+// the v of k * v is.
+func (g *Gen) callArgs(ci *checker.CallInfo, inst *fnInst, temps bool) []string {
+	return g.inOrder(ci.Args[:len(inst.sig.Params)], func(i int) string {
+		p := inst.sig.Params[i]
+		var a, ct string
+		switch p.Mode {
+		case ast.Mut:
+			a, ct = g.genExpr(ci.Args[i], false), g.cType(p.Type)+" *" // &place
+		case ast.Own:
+			a, ct = g.coerce(g.genExpr(ci.Args[i], true), g.typeOf(ci.Args[i]), p.Type), g.cType(p.Type)
+		default:
+			if g.byPtr(inst, p) {
+				coerced := !types.Identical(g.subst(g.typeOf(ci.Args[i])), g.subst(p.Type))
+				a, ct = g.addrArg(ci.Args[i], p.Type, coerced), g.cType(p.Type)+" *"
+				break
+			}
+			a, ct = g.lend(g.genExpr(ci.Args[i], false), g.typeOf(ci.Args[i]), p.Type), g.cType(p.Type)
+		}
+		if temps {
+			// Evaluated to the end before the object is held, so an
+			// argument may still go through the handle.
+			t := g.tmp("a")
+			g.w("%s %s = %s;", ct, t, a)
+			a = t
+		}
+		return a
+	})
 }
 
 func (g *Gen) genIfaceCall(x *ast.CallExpr, ci *checker.CallInfo, iface *types.Named, consume bool) string {

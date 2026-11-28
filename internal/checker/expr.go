@@ -1144,6 +1144,13 @@ func (c *Checker) binary(e *ast.BinaryExpr, want types.Type) *operand {
 			return op
 		}
 	}
+	if e.Op == token.MUL || e.Op == token.QUO || e.Op == token.REM {
+		// v * k, k * v and v / k on a type with a scalar: a call of its
+		// scale or unscale method.
+		if op, done := c.scalarOperator(e, x, y, before, want); done {
+			return op
+		}
+	}
 	c.checkHeldAcross(x, "the left operand", e.Y)
 	// None, Ok(x) or Err(e) beside a value takes its type from it:
 	// opt == None compares two Option[T] of the left side's T.
@@ -1315,6 +1322,132 @@ func (c *Checker) userOperator(node, recv ast.Expr, args []ast.Expr, t types.Typ
 	}
 	c.info.OpCalls[node] = call
 	return c.expr(call, want)
+}
+
+// scaledType reports whether t is a type that may have a scalar: a
+// named type that is no number, so that v * k beside a number k is
+// read as its scale (SPEC §3.1). A number has the built-in *.
+func scaledType(t types.Type) bool {
+	_, named := t.(*types.Named)
+	return named && !types.IsNumeric(t)
+}
+
+// numberOperand reports whether o is a number: a value of a numeric
+// type, or an integer or float constant, which takes the scalar's type.
+func numberOperand(o *operand) bool {
+	if b, ok := o.typ.(*types.Basic); ok && b.IsUntyped() {
+		return b.Kind == types.UntypedInt || b.Kind == types.UntypedFloat
+	}
+	return types.IsNumeric(o.typ)
+}
+
+// scalarMethod finds scale or unscale on t, and says whether it has the
+// shape of the method behind v * k: the receiver and k borrowed, k a
+// number, no type parameter, and a new value of t returned. The scalar
+// is k's type.
+func (c *Checker) scalarMethod(t types.Type, name string) (fn *types.Func, scalar types.Type, ok bool) {
+	n, isNamed := t.(*types.Named)
+	if !isNamed {
+		return nil, nil, false
+	}
+	m := c.lookupMethod(n, name)
+	if m == nil || m.fn == nil || m.dynamic || m.sig == nil {
+		return nil, nil, false
+	}
+	sig := m.sig
+	if sig.Recv == nil || sig.Recv.Mode != ast.Borrow || len(sig.TypeParams) != 0 || len(sig.Params) != 1 ||
+		sig.Result == nil || sig.ResultBorrow || !types.Identical(sig.Result, t) {
+		return m.fn, nil, false
+	}
+	p := sig.Params[0]
+	if p.Mode != ast.Borrow || !types.IsNumeric(p.Type) {
+		return m.fn, nil, false
+	}
+	return m.fn, p.Type, true
+}
+
+// scalarOperator checks v * k, k * v and v / k, where v has a type that
+// is no number and k is a number: the type's one scale(k) method makes
+// k's type its scalar and defines the products, and unscale(k) the
+// quotient (SPEC §3.1). The operator is checked and compiled as that
+// call, as userOperator does for a + b; k * v is v.scale(k) with k
+// evaluated first, which the call's ArgsFirst records for the backends.
+// It returns false when neither operand is such a type beside a number,
+// and the caller goes on as for any operator.
+func (c *Checker) scalarOperator(e *ast.BinaryExpr, x, y *operand, before moveState, want types.Type) (*operand, bool) {
+	var v, k *operand
+	var vExpr, kExpr ast.Expr
+	switch {
+	case scaledType(x.typ) && numberOperand(y):
+		v, k, vExpr, kExpr = x, y, e.X, e.Y
+	case scaledType(y.typ) && numberOperand(x):
+		v, k, vExpr, kExpr = y, x, e.Y, e.X
+	default:
+		return nil, false
+	}
+	t := v.typ
+	kFirst := k == x
+	// The number's type, for the messages: a constant's default type.
+	var kt types.Type = k.typ
+	if kb, ok := k.typ.(*types.Basic); ok && kb.IsUntyped() {
+		kt = types.Typ[types.Int]
+		if kb.Kind == types.UntypedFloat {
+			kt = types.Typ[types.F64]
+		}
+	}
+	written := fmt.Sprintf("%s %s %s", exprString(e.X), e.Op, exprString(e.Y))
+	switch {
+	case e.Op == token.REM:
+		c.errorf(e.At, "%s: a number scales a %s with * and divides it with /, and %% has no one meaning between them; call a method for the remainder you mean", written, t)
+		return c.invalidOp(e.At), true
+	case e.Op == token.QUO && kFirst:
+		c.errorf(e.At, "%s: unscale divides a %s by a number, %s / %s, and nothing divides a number by a %s; call the method %s stands for", written, t, exprString(vExpr), exprString(kExpr), t, written)
+		return c.invalidOp(e.At), true
+	}
+	fn, scalar, ok := c.scalarMethod(t, "scale")
+	if fn == nil {
+		c.errorf(e.At, "%s has no scale(k: %s), which %s calls; a method fn (v: %s) scale(k: %s) -> %s defines v * k and k * v on it", t, kt, written, t, kt, t)
+		return c.invalidOp(e.At), true
+	}
+	if !ok {
+		c.errorf(e.At, "%s has a method scale, declared at %s, that %s cannot call: the method behind v * k is fn (v: %s) scale(k: %s) -> %s, its receiver and k borrowed, k a number, its result a new value; call this one by name", t, fn.Pos(), written, t, kt, t)
+		return c.invalidOp(e.At), true
+	}
+	name := "scale"
+	if e.Op == token.QUO {
+		name = "unscale"
+		ufn, uscalar, uok := c.scalarMethod(t, "unscale")
+		switch {
+		case ufn == nil:
+			c.errorf(e.At, "%s has scale but no unscale, so %s is not defined on it; a method fn (v: %s) unscale(k: %s) -> %s defines v / k, a division in each part", t, written, t, scalar, t)
+			return c.invalidOp(e.At), true
+		case !uok || !types.Identical(uscalar, scalar):
+			c.errorf(e.At, "%s has a method unscale, declared at %s, that %s cannot call: the method behind v / k is fn (v: %s) unscale(k: %s) -> %s, with the parameter of scale; call this one by name", t, ufn.Pos(), written, t, scalar, t)
+			return c.invalidOp(e.At), true
+		}
+	}
+	if kb, ok := k.typ.(*types.Basic); ok && kb.IsUntyped() {
+		if !types.Representable(kb, scalar) {
+			c.errorf(k.pos, "%s constant cannot be used as %s, which scales %s", kb, scalar, t)
+			return c.invalidOp(e.At), true
+		}
+	} else if !types.Identical(k.typ, scalar) {
+		conv := fmt.Sprintf("%s %s %s(%s)", exprString(vExpr), e.Op, scalar, exprString(kExpr))
+		if kFirst {
+			conv = fmt.Sprintf("%s(%s) %s %s", scalar, exprString(kExpr), e.Op, exprString(vExpr))
+		}
+		c.errorf(k.pos, "%s is scaled by %s, its scale's parameter, not %s; convert the number: %s", t, scalar, k.typ, conv)
+		return c.invalidOp(e.At), true
+	}
+	c.restore(before)
+	call := &ast.CallExpr{At: e.At, Fun: &ast.SelectorExpr{At: e.At, X: vExpr, Sel: name}, End: e.At}
+	call.Args = append(call.Args, &ast.Arg{At: kExpr.Pos(), Value: kExpr})
+	c.info.OpCalls[e] = call
+	op := c.expr(call, want)
+	if ci := c.info.Calls[call]; ci != nil && kFirst {
+		ci.ArgsFirst = true
+	}
+	return op, true
 }
 
 // fallibleOperator reports the result type of fn when fn has the shape
@@ -3838,6 +3971,8 @@ func exprString(e ast.Expr) string {
 		if x.Op == token.AND {
 			return exprString(x.X)
 		}
+	case *ast.BasicLit:
+		return x.Lit
 	}
 	return "value"
 }

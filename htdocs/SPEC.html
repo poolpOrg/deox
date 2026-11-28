@@ -915,9 +915,25 @@ what a reader assumes: <code>a * b</code> has the type of <code>a</code> and of 
 language has no overloading, so a type has one <code>mul</code>; were it free to
 take an <code>f64</code>, <code>*</code> would mean a product of two matrices in one library
 and a scaling in the next, and the left operand's type would have to
-be known to read either. A mixed operation is a method with a name of
-its own, <code>v.scale(k)</code>. A method named <code>add</code> of another shape (a set's
-<code>add(x)</code>) is no operator, and using <code>+</code> on its type says so.
+be known to read either. <strong>A number beside the type</strong> is the one
+exception, and it has one meaning too: a type's single method <code>fn (v:
+T) scale(k: S) -&gt; T</code>, where <code>S</code> is a number type, makes <code>S</code> its
+<em>scalar</em>, and <code>v * k</code> and <code>k * v</code> are <code>v.scale(k)</code>; <code>v / k</code> is
+<code>v.unscale(k)</code> when the type also declares <code>fn (v: T) unscale(k: S) -&gt;
+T</code>, with the same <code>S</code>; <code>v *= k</code> and <code>v /= k</code> are the assignments
+written out. Because there is no overloading there is one <code>scale</code> and
+so one scalar, and a reader of <code>v * k</code> finds what <code>*</code> means in that
+one declaration: the operand that is no number is the type, and its
+<code>scale</code> is the operation. <code>k * v</code> is read as <code>v.scale(k)</code> because a
+number commutes with what it scales (vectors, matrices, polynomials);
+its operands are still evaluated as written, <code>k</code> first. <code>k / v</code> and <code>v
+% k</code> are refused, since neither has one meaning. A value of another
+number type is refused with the conversion to write, <code>v * f32(k)</code>; a
+literal takes the scalar's type as it takes any type wanted of it
+(§4.2). A <code>scale</code> of another shape, <code>fn (p: mut Point) scale(k: f64)</code>,
+is a method and no operator, and <code>p * 2.0</code> on its type says so. A
+method named <code>add</code> of another shape (a set's <code>add(x)</code>) is no
+operator, and using <code>+</code> on its type says so.
 Arithmetic that can fail is the case that matters: <code>decimal.Decimal</code>
 has a fixed precision, its <code>add</code> returns a <code>Result[Decimal, Error]</code>,
 and <code>a + b</code> on it is refused with a message that names that result,

@@ -1,10 +1,11 @@
 # Operators with a scalar: a design sketch
 
-Status: a sketch, not a decision. Nothing of it is implemented. It is
-written to find out how far the arithmetic operators of user types can
-reach, for vectors, matrices and exact numbers, while a reader still
-knows what `*` means from one declaration and the language still has
-no overloading.
+Status: a sketch, being built step by step. Step 1 of "How it would be
+built" is done, the rest is not decided; the *Done* paragraphs say
+what was built and how it is tested. It is written to find out how far
+the arithmetic operators of user types can reach, for vectors, matrices
+and exact numbers, while a reader still knows what `*` means from one
+declaration and the language still has no overloading.
 
 ## Why
 
@@ -329,6 +330,22 @@ Each step stands alone, with its own test:
    §14 rewritten. Test: internal/checker/testdata/ok/operators.dx with
    a `k` whose evaluation prints, run in `TestPrograms` and
    `TestLLVMBackend`; every error above in err/operators.dx.
+
+   *Done.* `scalarOperator` in internal/checker/expr.go reads `v * k`,
+   `k * v` and `v / k`, with `v` of a named type that is no number and
+   `k` a number or a constant, as the call of the type's `scale` or
+   `unscale`, found by `scalarMethod` in the shape above; the call is
+   recorded in `OpCalls` as `add`'s is, and for `k * v` its `CallInfo`
+   carries `ArgsFirst`, which both backends read to evaluate `k`
+   before `v` (`callArgs` in internal/cgen/body.go, the call in
+   internal/cgen/llvm.go). `v *= k` and `v /= k` go through the
+   compound assignment's rewrite in stmt.go. `k / v`, `v % k`, a
+   number of another type, a `scale` of another shape and an
+   `unscale` whose parameter differs from `scale`'s are each refused
+   with the message above. Tested by ok/operators.dx, run under both
+   backends by `TestPrograms` and `TestLLVMBackend`, where a `k` and a
+   `v` that print show the order, and by err/operators.dx. SPEC §3.1
+   and SYNTAX.md §14 say the rule.
 2. **`index` for reading, with any number of indices.** The checker's
    index expression (`ast.IndexExpr.Index` is already a list) and both
    backends, as calls. Test: `trace` above; `m[i]` as a row slice; a

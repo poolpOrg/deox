@@ -783,11 +783,17 @@ fn (a: Vec) neg() -&gt; Vec { return Vec{ x: -a.x, y: -a.y } }
 
 let c = a + b - -a          // a.add(b).sub(a.neg())
 total += c                  // total = total + c</pre>
-<p>One method per operator and no conversion of an operand: <code>v * 2.0</code>
-is not <code>v.mul(...)</code>, and a product by a number is a method with a
-name, <code>v.scale(2.0)</code>. A compound assignment is the assignment written
-out, so its target is a variable or a field. Nothing traps unless
-the method does (SPEC §3.1).</p>
+<p>One method per operator and no conversion of an operand. A product
+by a number goes through one more method of a fixed shape: <code>fn (v:
+Vec) scale(k: f32) -&gt; Vec</code> makes <code>f32</code> the type's scalar, and <code>v *
+k</code>, <code>k * v</code> and <code>v *= k</code> are <code>v.scale(k)</code>; with <code>fn (v: Vec)
+unscale(k: f32) -&gt; Vec</code> beside it, <code>v / k</code> and <code>v /= k</code> are
+<code>v.unscale(k)</code>. The operands are still evaluated as written, <code>k</code>
+before <code>v</code> in <code>k * v</code>. <code>k / v</code> and <code>v % k</code> are refused, and so is a
+number of another type, <code>v * f64(x)</code> says which to write; a literal
+takes the scalar's type. A compound assignment is the assignment
+written out, so its target is a variable or a field. Nothing traps
+unless the method does (SPEC §3.1).</p>
 </li>
 <li>Arithmetic that does not trap is a call on the type (SPEC §4.3):
 <code>u64.wrapping_mul(a, b)</code>, <code>u8.saturating_add(a, b)</code>,

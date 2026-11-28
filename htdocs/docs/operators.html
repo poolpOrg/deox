@@ -28,11 +28,12 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>operators.md</b></nav>
 <main>
 <h1 id="operators-with-a-scalar-a-design-sketch"><a href="#operators-with-a-scalar-a-design-sketch">Operators with a scalar: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. Nothing of it is implemented. It is
-written to find out how far the arithmetic operators of user types can
-reach, for vectors, matrices and exact numbers, while a reader still
-knows what <code>*</code> means from one declaration and the language still has
-no overloading.</p>
+<p>Status: a sketch, being built step by step. Step 1 of "How it would be
+built" is done, the rest is not decided; the <em>Done</em> paragraphs say
+what was built and how it is tested. It is written to find out how far
+the arithmetic operators of user types can reach, for vectors, matrices
+and exact numbers, while a reader still knows what <code>*</code> means from one
+declaration and the language still has no overloading.</p>
 <h2 id="why"><a href="#why">Why</a></h2>
 <p>SPEC §3.1 gives a user type its operators through methods of one shape:
 <code>a + b</code> is <code>a.add(b)</code> when the type declares <code>fn (a: T) add(b: T) -&gt;
@@ -306,7 +307,8 @@ everywhere else it is a constant.</li>
 <h2 id="how-it-would-be-built"><a href="#how-it-would-be-built">How it would be built</a></h2>
 <p>Each step stands alone, with its own test:</p>
 <ol>
-<li>**<code>scale</code> and <code>unscale</code> as operators.** <code>v * k</code>, <code>k * v</code>, <code>v / k</code>,
+<li>
+<p>**<code>scale</code> and <code>unscale</code> as operators.** <code>v * k</code>, <code>k * v</code>, <code>v / k</code>,
 <code>*=</code> and <code>/=</code>, in the checker (<code>operatorMethod</code> and <code>userOperator</code> in
 internal/checker/expr.go, where <code>mismatched types</code> is reported
 today; compound assignment in stmt.go), with the order of <code>k * v</code>
@@ -314,7 +316,23 @@ recorded beside its call in <code>OpCalls</code> (info.go) and read by both
 backends (internal/cgen/body.go, llvm.go). SPEC §3.1 and SYNTAX.md
 §14 rewritten. Test: internal/checker/testdata/ok/operators.dx with
 a <code>k</code> whose evaluation prints, run in <code>TestPrograms</code> and
-<code>TestLLVMBackend</code>; every error above in err/operators.dx.</li>
+<code>TestLLVMBackend</code>; every error above in err/operators.dx.</p>
+<p><em>Done.</em> <code>scalarOperator</code> in internal/checker/expr.go reads <code>v * k</code>,
+<code>k * v</code> and <code>v / k</code>, with <code>v</code> of a named type that is no number and
+<code>k</code> a number or a constant, as the call of the type's <code>scale</code> or
+<code>unscale</code>, found by <code>scalarMethod</code> in the shape above; the call is
+recorded in <code>OpCalls</code> as <code>add</code>'s is, and for <code>k * v</code> its <code>CallInfo</code>
+carries <code>ArgsFirst</code>, which both backends read to evaluate <code>k</code>
+before <code>v</code> (<code>callArgs</code> in internal/cgen/body.go, the call in
+internal/cgen/llvm.go). <code>v *= k</code> and <code>v /= k</code> go through the
+compound assignment's rewrite in stmt.go. <code>k / v</code>, <code>v % k</code>, a
+number of another type, a <code>scale</code> of another shape and an
+<code>unscale</code> whose parameter differs from <code>scale</code>'s are each refused
+with the message above. Tested by ok/operators.dx, run under both
+backends by <code>TestPrograms</code> and <code>TestLLVMBackend</code>, where a <code>k</code> and a
+<code>v</code> that print show the order, and by err/operators.dx. SPEC §3.1
+and SYNTAX.md §14 say the rule.</p>
+</li>
 <li>**<code>index</code> for reading, with any number of indices.** The checker's
 index expression (<code>ast.IndexExpr.Index</code> is already a list) and both
 backends, as calls. Test: <code>trace</code> above; <code>m[i]</code> as a row slice; a

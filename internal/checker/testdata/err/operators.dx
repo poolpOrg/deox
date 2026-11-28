@@ -83,3 +83,59 @@ fn fallible(a: Money, b: Money) {
     discard -a                                      // ERROR "Money.neg returns Result[Money, string]"
     discard a.add(b) or a.copy()
 }
+
+// A number beside a type: one scale method, of one shape, with one
+// scalar; unscale for the quotient; nothing for a number divided by
+// the type, or a remainder.
+struct Sc {
+    x: f32
+}
+
+fn (v: Sc) scale(k: f32) -> Sc {
+    return Sc{ x: v.x * k }
+}
+
+struct Od {
+    x: f32
+}
+
+fn (v: Od) scale(k: f32) -> Od {
+    return Od{ x: v.x * k }
+}
+
+fn (v: Od) unscale(k: f64) -> Od {
+    return Od{ x: v.x / f32(k) }
+}
+
+struct Pt {
+    n: int
+}
+
+fn (p: mut Pt) scale(k: f64) {
+    p.n += 1
+}
+
+struct Cnt {
+    n: int
+}
+
+fn (c: Cnt) scale(k: int) -> Cnt {
+    return Cnt{ n: c.n * k }
+}
+
+fn scalars(v: Sc, k: f64, p: Pt, a: Vec, o: Od, c: Cnt) {
+    discard v * k                                   // ERROR "Sc is scaled by f32, its scale's parameter, not f64; convert the number: v * f32(k)"
+    discard k * v                                   // ERROR "Sc is scaled by f32, its scale's parameter, not f64; convert the number: f32(k) * v"
+    discard k / v                                   // ERROR "k / v: unscale divides a Sc by a number, v / k, and nothing divides a number by a Sc; call the method k / v stands for"
+    discard v / 2.0                                 // ERROR "Sc has scale but no unscale, so v / 2.0 is not defined on it; a method fn (v: Sc) unscale(k: f32) -> Sc defines v / k, a division in each part"
+    discard v % 2.0                                 // ERROR "v % 2.0: a number scales a Sc with * and divides it with /, and % has no one meaning between them; call a method for the remainder you mean"
+    discard c * 1.5                                 // ERROR "untyped float constant cannot be used as int, which scales Cnt"
+    discard p * 2.0                                 // ERROR "Pt has a method scale, declared at 114:1, that p * 2.0 cannot call: the method behind v * k is fn (v: Pt) scale(k: f64) -> Pt, its receiver and k borrowed, k a number, its result a new value; call this one by name"
+    discard a * k                                   // ERROR "Vec has no scale(k: f64), which a * k calls; a method fn (v: Vec) scale(k: f64) -> Vec defines v * k and k * v on it"
+    discard 2 * a                                   // ERROR "Vec has no scale(k: int), which 2 * a calls"
+    discard o / 2.0                                 // ERROR "Od has a method unscale, declared at 106:1, that o / 2.0 cannot call: the method behind v / k is fn (v: Od) unscale(k: f32) -> Od, with the parameter of scale; call this one by name"
+    discard (v * 2) * 0.5
+    discard 2.0 * v
+    discard o * 3.0
+    discard c * 2
+}

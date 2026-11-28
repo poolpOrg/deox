@@ -23,8 +23,25 @@ fn (a: Vec) neg() -> Vec {
     return Vec{ x: -a.x, y: -a.y }
 }
 
+// A number beside the type: scale's parameter is the type's scalar, so
+// v * k and k * v are v.scale(k), and v / k is v.unscale(k). The
+// operands are still evaluated as written, k before v in k * v.
 fn (a: Vec) scale(k: f64) -> Vec {
     return Vec{ x: a.x * k, y: a.y * k }
+}
+
+fn (a: Vec) unscale(k: f64) -> Vec {
+    return Vec{ x: a.x / k, y: a.y / k }
+}
+
+fn num(name: string, k: f64) -> f64 {
+    print(f"  {name}")
+    return k
+}
+
+fn vec(name: string, v: Vec) -> Vec {
+    print(f"  {name}")
+    return v
 }
 
 // A number that owns its digits: the operands are read where they lie
@@ -80,6 +97,11 @@ fn (a: Big) mul(b: Big) -> Big {
     return Big{ digits: out, tag: "" }
 }
 
+// A scalar of any number type: a literal beside a Big is a u64.
+fn (a: Big) scale(k: u64) -> Big {
+    return a * Big.of(k, "")
+}
+
 fn (a: Big) format() -> string {
     if a.digits.len() == 0 {
         return "0"
@@ -112,7 +134,7 @@ struct Account {
 fn factorial(n: u64) -> Big {
     let mut acc = Big.of(1, "")
     for i in 1..=n {
-        acc *= Big.of(i, "")
+        acc *= i
     }
     return acc
 }
@@ -146,5 +168,21 @@ fn main() {
     let grey: Rgb = [100, 150, 200]
     let lit = grey + grey
     print(f"{lit[0]} {lit[1]} {lit[2]}")
+    print("scalars")
+    let s1 = a * 2.0
+    let s2 = 2 * a
+    let s3 = a / 2.0
+    print(f"{s1.x} {s1.y} {s2.x} {s2.y} {s3.x} {s3.y}")
+    let s4 = num("k", 3.0) * vec("v", a)
+    let s5 = vec("v", a) * num("k", 3.0)
+    let s6 = vec("v", a) / num("k", 2.0)
+    print(f"{s4.x} {s5.y} {s6.x}")
+    let mut s7 = a
+    s7 *= 0.5
+    s7 /= 0.25
+    let half = 0.5
+    s7 = half * (s7 + a) * 2.0
+    print(f"{s7.x} {s7.y}")
+    print(f"{x * 3} {3 * x} {x * 3 * 2}")
     print("end")
 }

@@ -1013,11 +1013,17 @@ fallback  or
   total += c                  // total = total + c
   ```
 
-  One method per operator and no conversion of an operand: `v * 2.0`
-  is not `v.mul(...)`, and a product by a number is a method with a
-  name, `v.scale(2.0)`. A compound assignment is the assignment written
-  out, so its target is a variable or a field. Nothing traps unless
-  the method does (SPEC §3.1).
+  One method per operator and no conversion of an operand. A product
+  by a number goes through one more method of a fixed shape: `fn (v:
+  Vec) scale(k: f32) -> Vec` makes `f32` the type's scalar, and `v *
+  k`, `k * v` and `v *= k` are `v.scale(k)`; with `fn (v: Vec)
+  unscale(k: f32) -> Vec` beside it, `v / k` and `v /= k` are
+  `v.unscale(k)`. The operands are still evaluated as written, `k`
+  before `v` in `k * v`. `k / v` and `v % k` are refused, and so is a
+  number of another type, `v * f64(x)` says which to write; a literal
+  takes the scalar's type. A compound assignment is the assignment
+  written out, so its target is a variable or a field. Nothing traps
+  unless the method does (SPEC §3.1).
 - Arithmetic that does not trap is a call on the type (SPEC §4.3):
   `u64.wrapping_mul(a, b)`, `u8.saturating_add(a, b)`,
   `i32.checked_sub(a, b)`, each for `add`, `sub` and `mul`.
