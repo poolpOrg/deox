@@ -139,3 +139,40 @@ fn scalars(v: Sc, k: f64, p: Pt, a: Vec, o: Od, c: Cnt) {
     discard o * 3.0
     discard c * 2
 }
+
+// m[i, j] on a type of the program's own is its index method's call,
+// read only, with as many indices as the method takes.
+struct Names {
+    items: List[string]
+}
+
+fn (n: Names) index(i: size) -> borrow string {
+    return n.items[i]
+}
+
+struct Owned {
+    items: List[string]
+}
+
+fn (o: Owned) index(i: size) -> string {
+    return o.items[i].copy()
+}
+
+fn take(n: own Names) {
+    discard n
+}
+
+fn indexing() {
+    let names = Names{ items: List[string]() }
+    let who = names[0]
+    take(names)                                     // ERROR "cannot move names while who borrows from it"
+    print(who)
+    let again = Names{ items: List[string]() }
+    again[0] = "x"                                  // ERROR "Names has index but no index_mut, so again[0] is read and not assigned; declare fn (m: mut Names) index_mut(i: size) -> borrow mut string"
+    discard again[0, 1]                             // ERROR "again[0, 1]: Names's index takes 1 index, (i: size), not 2"
+    discard again[0..1]                             // ERROR "a range slices an array, a slice, a string or a List"
+    let p = Plain{ n: 1 }
+    discard p[0]                                    // ERROR "cannot index Plain; a method fn (m: Plain) index(i: size) -> borrow E defines m[i] on it"
+    let o = Owned{ items: List[string]() }
+    discard o[0]                                    // ERROR "Owned has a method index, declared at"
+}

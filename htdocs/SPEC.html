@@ -945,8 +945,20 @@ a <code>?</code> after every <code>+</code> is the method call with less to read
 marker <code>numeric</code> stays what it was, the built-in numbers: generic code
 bounded by it uses literals and conversions that no method gives. A
 type parameter has no operators of a user type's, as it has no methods
-but those of its bounds. Indexing stays built in (§8.2): <code>x[i]</code> on a
-user type would need a method that returns a mutable borrow.</p>
+but those of its bounds. <strong>Indexing a user type</strong> reads through a
+method of one fixed shape too: <code>fn (m: T) index(i: I, j: J) -&gt; borrow
+E</code>, the receiver and the indices borrowed, no type parameter, at least
+one index and a returned borrow (§2.9), makes <code>m[i, j]</code> the call
+<code>m.index(i, j)</code>, with as many indices as the method takes. Its result
+is that borrow, so <code>let e = m[i, j]</code> borrows from <code>m</code> as <code>let v =
+xs[i]</code> borrows from a list, and <code>index</code> may return any borrow, a row
+<code>-&gt; borrow []f64</code> among them, so that <code>m[i][j]</code> indexes the row. A
+range is refused there, since the method takes indices, and so is an
+assignment to <code>m[i, j]</code>: a method returns no mutable borrow, so a user
+type's element is read and not assigned, and the refusal names the
+method that would be needed. The checks are the method's: §2.6's
+proofs leave out the built-in collections' checks only. A named type
+over an array, a slice or a string keeps the built-in indexing.</p>
 <p>One comparison asks nothing of what a value holds: <code>x == V</code> and <code>x != V</code>
 with a variant <code>V</code> that carries nothing test which variant <code>x</code> is, so
 <code>opt == None</code> is written for an <code>Option</code> of anything, a handle, a
@@ -2458,9 +2470,9 @@ counter is <code>if !m.update(w, fn(n) { n += 1 }) { m[w.copy()] = 1 }</code>,
 which copies the key only the first time. There is no <code>add(k, delta)</code>:
 a method cannot bound its receiver's <code>V</code> by <code>numeric</code>. Indexing is
 built in for arrays, slices, lists, strings and <code>Map</code>; a type written
-in the language, <code>OrderedMap</code> among them, cannot offer it, because a
-method cannot return a mutable borrow, so <code>OrderedMap</code> has <code>update</code>
-and <code>upsert</code> only. Through a <code>ref mut</code> handle, <code>h.m[k]</code> reads, and
+in the language reads <code>m[i]</code> through its <code>index</code> method (§3.1), but
+cannot be assigned through it, because a method cannot return a
+mutable borrow, so <code>OrderedMap</code> has <code>update</code> and <code>upsert</code> only. Through a <code>ref mut</code> handle, <code>h.m[k]</code> reads, and
 changes a number in place; anything else there goes through the
 methods, which take the exclusivity flag. <code>values()</code> asks for values
 that can be copied, and so do <code>keys()</code> of its keys and a <code>Set</code>'s

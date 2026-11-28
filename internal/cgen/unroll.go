@@ -106,6 +106,10 @@ func (g *Gen) unrollCost(v reflect.Value, depth int) int64 {
 			if call := g.info.OpCalls[x]; call != nil {
 				cost = g.callCost(call, depth)
 			}
+		case *ast.IndexExpr:
+			if call := g.info.OpCalls[x]; call != nil {
+				cost = g.callCost(call, depth) // m[i, j] that is a call of index()
+			}
 		case *ast.FString:
 			cost = 4 * int64(len(x.Parts))
 		case *ast.FuncLit:
