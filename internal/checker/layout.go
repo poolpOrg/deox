@@ -349,7 +349,7 @@ func (c *Checker) checkFuncPlacement(fd *funcDecl) {
 	case f.Extern != "" || f.Builtin:
 		c.errorf(a.At, "@export names a function written here, and %s is not: remove it", d.Name)
 		return
-	case hasAttr(d.Attrs, "test") || hasAttr(d.Attrs, "bench") || hasAttr(d.Attrs, "fuzz"):
+	case hasAttr(d.Attrs, "test") || hasAttr(d.Attrs, "bench") || hasAttr(d.Attrs, "fuzz") || hasAttr(d.Attrs, "ct_test"):
 		c.errorf(a.At, "@export names a function for C, and a test is the test runner's: remove it")
 		return
 	}

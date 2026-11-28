@@ -1212,6 +1212,7 @@ A file-level attribute is the first non-comment line of the file.
 @test(seeds: 500) fn replicates() { }  // run under the simulator with the seeds 1 to 500 (SPEC §8.5)
 @bench fn hash_1k(n: int) { }          // runs n iterations under deox test -bench
 @fuzz fn parse_never_panics(data: string) { }  // fed inputs by deox test -fuzz
+@ct_test(32) fn sum_time(key: string) { }  // timed on 32 zero and 32 random bytes by deox test -ct
 @embed("data/words.txt") let words: string   // the file's contents, read at build time
 @steps(1_000_000_000) const big: [4096]u64 = make()  // the most steps its evaluation may take
 @align(4096) let mut pml4: [512]u64 = [512]u64{}  // at a multiple of 4096 bytes

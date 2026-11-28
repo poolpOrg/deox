@@ -1873,8 +1873,9 @@ on amd64 and arm64 to it. std/crypto/subtle has the forms over
 secrets: `choose_secret` by a mask, `equal_secrets` giving one, `lookup`
 of a row of a table, and the `barrier` and `mask_of` they are made of,
 which both backends write in place of a call. The wipe of secret
-storage is in, in both backends. The timing tests are not yet
-(docs/secrets.md, steps 5 to 8).
+storage is in, in both backends, and so is the statistical test of
+time, `@ct_test` (§8.5); the library's constant-time packages are not
+yet written over secrets (docs/secrets.md, steps 6 to 8).
 
 ## 5. Strings
 
@@ -3711,6 +3712,24 @@ them. An input that makes the function fail is written to
 ends in, so the tests run it from then on. `-fuzztime=D` stops after
 D; without it, fuzzing goes on until an input fails. Fuzzing is not yet
 available on Windows, where the corpus still runs with the tests.
+
+A timing test is a `@ct_test(N)` function, N an integer literal from 1
+to 2^20, with one `string` parameter, the input, and a result as a
+`@test` has. The tests run it twice, on N zero bytes and on N random
+ones. `deox test -ct DIR` then times each in a process of its own, as
+the benchmarks are, built as `deox build` builds: on inputs of the two
+classes, the class of each call chosen at random and the inputs of a
+round of calls made before the first is timed, it reads the processor's
+cycle counter around each call (`rdtsc` on amd64, `cntvct_el0` on
+arm64, the monotonic clock elsewhere), drops the times above the
+slowest tenth of the first ten thousand calls, and compares the classes
+by Welch's t-test. The test fails when |t| exceeds 10, as dudect takes
+a leak to show, and passes when `-cttime=D` (ten seconds by default)
+runs out first; an error the function returns fails it too. A pass is
+evidence about this machine, not a proof, and a busy machine fails what
+a quiet one passes, which is why the timing is asked for. It is the
+check of time behind the rules of secrets (§4.6); the targets without
+the hosted runtime run no timing tests.
 
 A test may run under the simulated scheduler (§6.2), once per seed.
 `deox test -sched=seed:N DIR` runs every test under the seed `N`, and

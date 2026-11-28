@@ -325,11 +325,19 @@ func (c *Checker) checkEntry(dir string, files []*ast.File) {
 
 // collectTests gathers the entry package's @test functions: no
 // parameters, no receiver, and either no result or a Result[(), E];
-// and its @bench functions: one int parameter, the iteration count,
-// and no result.
+// its @bench functions: one int parameter, the iteration count, and no
+// result; and its @ct_test(N) functions: one string parameter, the
+// input of N bytes, and a result as a @test's.
 func (c *Checker) collectTests(p *pkg) {
 	for _, fd := range p.funcs {
 		d := fd.decl
+		if a := attrOf(d.Attrs, "ct_test"); a != nil {
+			c.file = fd.file
+			if ct, ok := c.ctTest(fd, a); ok {
+				c.info.CtTests = append(c.info.CtTests, ct)
+			}
+			continue
+		}
 		if hasAttr(d.Attrs, "bench") {
 			c.file = fd.file
 			sig := fd.obj.Sig
@@ -385,6 +393,43 @@ func (c *Checker) collectTests(p *pkg) {
 			c.info.TestSeeds[fd.obj] = n
 		}
 	}
+}
+
+// maxCtLen is the longest input a @ct_test may ask for: a timing test
+// makes one for each call it times.
+const maxCtLen = 1 << 20
+
+// ctTest checks a @ct_test(N) function: N an integer literal from 1 to
+// maxCtLen, one string parameter, and no result or a Result[(), E].
+func (c *Checker) ctTest(fd *funcDecl, a *ast.Attr) (CtTest, bool) {
+	d := fd.decl
+	n := int64(0)
+	if len(a.Args) == 1 {
+		if lit, ok := a.Args[0].(*ast.BasicLit); ok && lit.Kind == token.INT {
+			n, _ = strconv.ParseInt(stripUnderscores(lit.Lit), 0, 64)
+		}
+	}
+	if n < 1 || n > maxCtLen {
+		c.errorf(a.At, "@ct_test takes the length of the inputs in bytes, an integer literal from 1 to %d: @ct_test(32)", maxCtLen)
+		return CtTest{}, false
+	}
+	if hasAttr(d.Attrs, "test") || hasAttr(d.Attrs, "bench") || hasAttr(d.Attrs, "fuzz") {
+		c.errorf(d.At, "a @ct_test function is not also a @test, a @bench or a @fuzz: it runs as a test already; remove the other")
+		return CtTest{}, false
+	}
+	sig := fd.obj.Sig
+	if d.Receiver != nil || sig == nil || len(sig.Params) != 1 || sig.Params[0].Mode != ast.Borrow || !types.Identical(sig.Params[0].Type, types.Typ[types.String]) {
+		c.errorf(d.At, "a @ct_test function takes one string parameter, the input, and has no receiver")
+		return CtTest{}, false
+	}
+	if sig.Result != nil {
+		rn, ok := sig.Result.(*types.Named)
+		if !ok || rn.Origin() != c.resultType || !types.Identical(rn.Args[0], types.Unit) {
+			c.errorf(d.At, "a @ct_test function returns nothing or a Result[(), E], not %s", sig.Result)
+			return CtTest{}, false
+		}
+	}
+	return CtTest{Func: fd.obj, N: n}, true
 }
 
 func (c *Checker) sortedErrors() []*Error {
@@ -909,6 +954,7 @@ var attrKinds = map[string]string{
 	"test":          "a function",
 	"bench":         "a function",
 	"fuzz":          "a function",
+	"ct_test":       "a function",
 	"c":             "a struct",
 	"arena":         "a struct or an enum",
 	"nonexhaustive": "an enum",
@@ -952,7 +998,7 @@ func (c *Checker) checkAttrs(attrs []*ast.Attr, what string) {
 		kind, ok := attrKinds[a.Name]
 		switch {
 		case !ok:
-			c.errorf(a.At, "unknown attribute @%s; the attributes are @inline, @noinline, @cold, @deprecated, @test, @bench, @fuzz, @c, @packed, @align, @section, @export, @arena, @nonexhaustive, @embed, @tag, @size, @offset, @bits, @noalloc, @nopanic, @noblock, @realtime, @steps and @build", a.Name)
+			c.errorf(a.At, "unknown attribute @%s; the attributes are @inline, @noinline, @cold, @deprecated, @test, @bench, @fuzz, @ct_test, @c, @packed, @align, @section, @export, @arena, @nonexhaustive, @embed, @tag, @size, @offset, @bits, @noalloc, @nopanic, @noblock, @realtime, @steps and @build", a.Name)
 		case kind != "" && kind != what && !strings.Contains(kind, " or "+what) && !strings.HasPrefix(kind, what+" or "):
 			c.errorf(a.At, "@%s belongs before %s, not before %s; remove it", a.Name, kind, what)
 		case seen[a.Name] && a.Name != "tag":

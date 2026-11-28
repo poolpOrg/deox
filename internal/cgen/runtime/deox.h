@@ -237,6 +237,13 @@ void dx_sleep_ns(int64_t ns);
 int64_t dx_now_ns(void);  /* monotonic */
 int64_t dx_unix_ns(void); /* wall clock */
 
+/* Timing tests (@ct_test, docs/secrets.md): dx_ct_plain calls f once on
+ * zeros and once on random bytes, n of each, and dx_ct_time compares
+ * the cycles f takes on the two by Welch's t-test for up to seconds,
+ * printing "NAME T KEPT". Each returns 1 when f fails or leaks. */
+int dx_ct_plain(int (*f)(dx_string), dx_size n);
+int dx_ct_time(const char *name, int (*f)(dx_string), dx_size n, double seconds);
+
 /* ------------------------------------------------------------------ */
 /* Channels (SPEC §6.4)                                                */
 

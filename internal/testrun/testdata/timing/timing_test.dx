@@ -1,0 +1,27 @@
+import "crypto/subtle"
+
+// Both functions compare their input with a key of zeros: the fixed
+// class matches it, and the random class differs from its first byte.
+
+@ct_test(256)
+fn compares_in_constant_time(input: string) -> Result[(), string] {
+    let mut a = [256]Secret[u8]{}
+    for i in 0..256 as size { a[i] = input[i] }
+    let key = [256]Secret[u8]{}
+    let m = declassify(subtle.equal_secrets(a[..], key[..]))
+    // The mask is all ones or zero, which this says without a branch
+    // on which.
+    if (m ^ (m >> 1)) & 0x7f != 0 {
+        return Err("not a mask")
+    }
+    return Ok
+}
+
+@ct_test(256)
+fn stops_at_the_first_difference(input: string) {
+    let mut i: size = 0
+    while i < 256 && input[i] == 0 { i += 1 }
+    // Keeps the loop: it decides this, which a random input could
+    // reach.
+    assert(!(i == 255 && input[255] == 1), "a difference in the last byte alone")
+}
