@@ -28,10 +28,11 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>simulation.md</b></nav>
 <main>
 <h1 id="deterministic-simulation-testing-a-design-sketch"><a href="#deterministic-simulation-testing-a-design-sketch">Deterministic simulation testing: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Steps 1 and 2 of "How it
-would be built", the scheduler and the virtual clock, are done, and
-their <em>Done</em> paragraphs say what was built and how it is tested; steps
-3 to 8 are not built, so there is no <code>deox test -sched</code> yet. It is
+<p>Status: a sketch, being built step by step. Steps 1 to 3 of "How it
+would be built", the scheduler, the virtual clock and <code>deox test
+-sched</code>, are done, and their <em>Done</em> paragraphs say what was built and
+how it is tested; steps 4 to 8 are not built, so the network is not
+simulated, nothing injects faults and a failure is not shrunk yet. It is
 written to find out whether <code>deox test</code> can run a concurrent
 program's tests so that a failing interleaving of its tasks is found
 by a seed, reproduced from it, and made small, and how much of the
@@ -429,13 +430,61 @@ std/time's and std/context's tests under the seeds 1 to 3, all of
 which pass unchanged. Benchmarks under simulation are meaningless,
 since their loop's clock does not move; nothing refuses them yet.</p>
 </li>
-<li>**<code>deox test -sched</code> and <code>@test(seeds:)</code>.** The flag in
+<li>
+<p>**<code>deox test -sched</code> and <code>@test(seeds:)</code>.** The flag in
 <code>cmd/deox/flags.go</code>, the seeds in <code>internal/testrun</code>, the attribute's
 argument in the checker and in <code>gen.go</code>'s test table, hash keys and
 entropy from the seed. Test: a test in <code>internal/testrun/testdata</code>
 that loses an update across a park passes without <code>-sched</code>, fails
 under one of the seeds 1 to 200, and fails again under the seed it
-reports.</li>
+reports.</p>
+<p><em>Done.</em> <code>deox test -sched=seed:N DIR</code> runs every test under the
+seed N, and <code>-sched=seeds:K</code> under the seeds 1 to K; a tree,
+<code>DIR/...</code>, passes the flag to each package's run. <code>@test(seeds: K)</code>
+runs a test under the seeds 1 to K without the flag, whose seeds
+replace its own. An attribute's argument may now be written by
+name, as a call's is: the parser keeps the names beside the
+arguments (<code>ast.Attr.ArgNames</code>), the formatter and the tree-sitter
+grammar write and read them, and the checker takes one only for
+<code>@test</code>, whose one argument is <code>seeds</code>, an integer literal of 1 or
+more; <code>@test(50)</code> is refused with the fix that names it, and a wrong
+name, a zero, a second argument or a name on another attribute each
+with what to write. The checker records the seeds
+(<code>Info.TestSeeds</code>), and the test table that <code>gen.go</code> writes has them
+beside the names, which the binary prints with <code>--list-seeds</code>. The
+runner (<code>internal/testrun/sim.go</code>) links a second binary when a
+test is simulated, the same program over the runtime compiled with
+<code>-DDX_SIM</code>, cached apart by its flags, and runs the test once per
+seed, each a process with <code>DEOX_SCHED</code> set, as many at a time as
+there are processors. It reports the smallest seed that fails,
+whatever run ended first: a seed above one that failed is not
+started, and those below it all finish. The report is that seed and
+how many there were, the run's output, and the command that reruns
+it, <code>rerun: deox test -sched=seed:N DIR</code>; the counts of switches and
+faults and the virtual time the sketch shows wait for steps 5 and 7.
+Under <code>DX_SIM</code> the keys of the tables' hashes and every random byte
+(<code>random.entropy</code>, <code>os.entropy</code>, <code>crypto/rand</code>) come from two more
+streams of the seed, after the schedule's and <code>select</code>'s, so a
+<code>Map</code> is walked in the seed's order; <code>DEOX_HASH_SEED</code> is not read.
+Benchmarks are not simulated, and <code>-sched</code> is refused with
+<code>-target wasi/wasm32</code> (step 8) and beside <code>-fuzz</code>. Tested by
+<code>TestSimLostUpdate</code> in internal/testrun (<code>sim_test.go</code>), over
+<code>testdata/lostupdate</code>: two deposits read a balance, hand an auditor
+what they read, which parks them, and write it back plus one. On one
+worker of the hosted scheduler they take turns and the test passes;
+the test pins <code>DEOX_WORKERS=1</code>, since on several workers the two
+can run at once and the race is lost about one run in five, which
+is the bug, found by chance. Under the seeds 1 to 200 it fails,
+naming a seed, and under that seed alone fails again with the same
+panic. <code>TestSimSeedsAttr</code> runs <code>testdata/seeded</code>, where the same
+deposit under <code>@test(seeds: 50)</code> fails without the flag, one that
+updates under the lock passes its fifty seeds, and a plain test runs
+once; <code>TestParseSched</code> holds the flag's errors to their words;
+<code>TestSimRandomness</code> in cmd/deox holds the hash order,
+<code>random.entropy</code> and <code>rand.bytes</code> to the seed, the same with
+<code>DEOX_HASH_SEED</code> set or not and different between two seeds; and
+<code>testseeds.dx</code> holds the checker's errors.</p>
+</li>
 <li><strong>The simulated network.</strong> Listeners, connections, latency and
 names in the runtime under <code>dx_rt_*</code>; <code>runtime/sim</code>'s <code>network</code>.
 Test: std/net's and std/net/http's tests pass under a hundred seeds;

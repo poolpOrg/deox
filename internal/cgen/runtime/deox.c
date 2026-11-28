@@ -199,6 +199,7 @@ static struct {
 	uint64_t seed;
 	uint64_t sched;  /* the schedule's generator, a splitmix state */
 	uint64_t choice; /* select's */
+	uint64_t entropy; /* random.entropy's, os.entropy's and rand.bytes' */
 	dx_task **runq;
 	int n, cap;
 	int64_t now; /* the virtual clock, in nanoseconds since the Unix epoch */
@@ -228,6 +229,7 @@ static bool dx_random_seeding;
  * DEOX_HASH_SEED, a number, fixes them, and nothing is asked of the
  * system: for a run that must be repeated exactly, for the tests of
  * the hashes themselves, and for a system with no random source. */
+#ifndef DX_SIM
 static void dx_hash_seed(void) {
 	uint64_t *keys[6] = { &dx_hash_k0, &dx_hash_k1, &dx_hash_a0, &dx_hash_a1, &dx_hash_b0, &dx_hash_b1 };
 	const char *env = getenv("DEOX_HASH_SEED");
@@ -240,6 +242,7 @@ static void dx_hash_seed(void) {
 	for (int i = 0; i < 6; i++) *keys[i] = dx_rt_entropy();
 	dx_random_seeding = false;
 }
+#endif
 
 /* The CPU's features as the hardware or the system gives them, less
  * those DEOX_CPU takes away: a comma-separated list of names, each with
@@ -285,27 +288,40 @@ uint64_t dx_cpu_probe(void) {
 	return w;
 }
 
-void dx_init(int argc, char **argv) {
-	dx_argc = argc;
-	dx_argv = argv;
-	dx_hash_seed();
-	dx_os_init();
-	/* Read now when it is set, so that a word it does not know is said
-	 * at the start and not at the first question. */
-	if (getenv("DEOX_CPU") != NULL) dx_cpu_word();
 #ifdef DX_SIM
-	/* DEOX_SCHED is the seed, a zero included; unset, it is zero. Two
-	 * streams are split from it, the schedule's and select's, so that
-	 * a program that selects once more shifts select's draws and not
-	 * the schedule. DEOX_SEED is not read: select's draws are the
-	 * seed's. */
+/* DEOX_SCHED is the seed, a zero included; unset, it is zero. A stream
+ * is split from it for each purpose, the schedule's, select's, the
+ * hash keys' and the entropy's, so that a program that selects or
+ * draws once more shifts that stream's draws and not the schedule.
+ * DEOX_SEED and DEOX_HASH_SEED are not read. */
+static void dx_sim_seed(void) {
 	const char *seed = getenv("DEOX_SCHED");
 	dx_sim.seed = seed != NULL ? (uint64_t)strtoull(seed, NULL, 0) : 0;
 	uint64_t state = dx_sim.seed;
 	dx_sim.sched = dx_rt_splitmix(&state);
 	dx_sim.choice = dx_rt_splitmix(&state);
+	uint64_t hash = dx_rt_splitmix(&state);
+	dx_sim.entropy = dx_rt_splitmix(&state);
+	uint64_t *keys[6] = { &dx_hash_k0, &dx_hash_k1, &dx_hash_a0, &dx_hash_a1, &dx_hash_b0, &dx_hash_b1 };
+	for (int i = 0; i < 6; i++) *keys[i] = dx_rt_splitmix(&hash);
 	dx_sim.now = DX_SIM_EPOCH_NS;
+}
+#endif
+
+void dx_init(int argc, char **argv) {
+	dx_argc = argc;
+	dx_argv = argv;
+#ifdef DX_SIM
+	/* The hash keys are the seed's too. */
+	dx_sim_seed();
 #else
+	dx_hash_seed();
+#endif
+	dx_os_init();
+	/* Read now when it is set, so that a word it does not know is said
+	 * at the start and not at the first question. */
+	if (getenv("DEOX_CPU") != NULL) dx_cpu_word();
+#ifndef DX_SIM
 	const char *seed = getenv("DEOX_SEED");
 	if (seed != NULL) {
 		uint32_t v = (uint32_t)strtoul(seed, NULL, 10);
@@ -5252,7 +5268,14 @@ static void dx_random_urandom(unsigned char *buf, size_t n) {
 #endif
 
 static void dx_random_fill(unsigned char *buf, size_t n) {
-#if defined(__linux__)
+#if defined(DX_SIM)
+	/* Under simulation every random byte is the seed's: a simulated
+	 * test is a test build, and nothing in it is a secret. */
+	for (size_t i = 0; i < n; i += 8) {
+		uint64_t w = dx_rt_splitmix(&dx_sim.entropy);
+		memcpy(buf + i, &w, n - i < 8 ? n - i : 8);
+	}
+#elif defined(__linux__)
 	size_t done = 0;
 	while (done < n) {
 		/* No flags: block until the pool is initialised, once per boot,

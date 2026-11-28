@@ -1961,8 +1961,9 @@ from as well: a task that makes one short call after another without
 parking, a loop of writes, gives way there to what waits, since
 nothing else interrupts a task that does not park.</p>
 <p><strong>The simulated scheduler.</strong> The same runtime compiled with <code>-DDX_SIM</code>
-(docs/simulation.md; for now through <code>DEOX_CFLAGS=-DDX_SIM deox
-build</code>) runs every task on the program's first thread and starts no
+(docs/simulation.md; <code>deox test -sched</code> and <code>@test(seeds: N)</code> run tests
+under it, §8.5, and <code>DEOX_CFLAGS=-DDX_SIM deox build</code> builds a program
+with it) runs every task on the program's first thread and starts no
 other: no second worker, no poller, no timer thread and so no monitor.
 A task is what it is in a hosted build, on a stack from the same pool
 with the same prologue check and panic trace, and runs until it parks,
@@ -1971,7 +1972,12 @@ ones, kept in the order they were readied, by a generator seeded from
 <code>DEOX_SCHED</code> (a number; a zero is a seed, and the value when the
 variable is unset), one draw wherever there is a choice, so a task
 readied by the one running is no likelier to run next than any other.
-<code>select</code>'s starting case comes from a second stream of the same seed.
+<code>select</code>'s starting case comes from a second stream of the same seed,
+and the keys of the tables' hashes (so the order a <code>Map</code> is walked in)
+and every random byte, <code>random.entropy</code>, <code>os.entropy</code> and
+<code>crypto/rand</code>'s, from two more: a simulated program is a test, and
+nothing in it is a secret. <code>DEOX_SEED</code> and <code>DEOX_HASH_SEED</code> are not
+read.
 A lock is taken, or the task waits its turn and is handed the lock by
 the unlock, as on one thread there is nothing to barge. The same seed,
 binary and inputs give the same interleaving for a program that uses
@@ -2054,8 +2060,8 @@ source is seedable, so a test that needs reproducible select behaviour can
 have it: <code>DEOX_SEED</code> (a nonzero number) seeds the hosted runtime's
 draws, which repeat only with one worker, since the workers share the
 generator and reach it in whatever order they run; under the simulated
-scheduler (§6.2) <code>DEOX_SCHED</code> seeds <code>select</code>'s draws and the schedule
-together, and the whole run repeats.</p>
+scheduler (§6.2) <code>DEOX_SCHED</code> seeds <code>select</code>'s draws, the schedule, the
+hash keys and the random bytes together, and the whole run repeats.</p>
 <p>Closing is done by the sending side. Receiving from a closed channel yields
 an absence rather than a value. Sending on a closed channel panics.</p>
 <h2 id="7-errors-and-failure"><a href="#7-errors-and-failure">7. Errors and failure</a></h2>
@@ -3168,6 +3174,21 @@ them. An input that makes the function fail is written to
 ends in, so the tests run it from then on. <code>-fuzztime=D</code> stops after
 D; without it, fuzzing goes on until an input fails. Fuzzing is not yet
 available on Windows, where the corpus still runs with the tests.</p>
+<p>A test may run under the simulated scheduler (§6.2), once per seed.
+<code>deox test -sched=seed:N DIR</code> runs every test under the seed <code>N</code>, and
+<code>-sched=seeds:K</code> under each of the seeds 1 to <code>K</code>. A test written
+<code>@test(seeds: K)</code> (SYNTAX §16) runs under the seeds 1 to <code>K</code> without the
+flag, and the flag's seeds replace its own. Each seed is a process of
+its own, the test binary linked with the runtime compiled with
+<code>-DDX_SIM</code> and run with <code>DEOX_SCHED</code> set to the seed, as many at a time
+as there are processors. A test that fails under a seed is reported
+under the smallest seed that fails, which does not depend on which run
+ended first, with that run's output and the command that reruns it,
+<code>deox test -sched=seed:N DIR</code>; a seed above one that failed is not
+run. The same seed, test binary and inputs give the same run, so the
+command gives the same failure. A test's timeout is real time, a
+seed's run each. Benchmarks are not simulated, and neither are the
+tests of <code>-target wasi/wasm32</code> yet, where <code>-sched</code> is refused.</p>
 <p>A package may carry data files: <code>@embed("PATH")</code> before a package-level
 <code>let NAME: string</code> makes the contents of the file at PATH its value
 (SYNTAX §16). PATH is below the directory of the declaring file, so a

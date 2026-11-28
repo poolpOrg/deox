@@ -172,7 +172,7 @@ module.exports = grammar({
       optional(field('arguments', $.attribute_arguments)),
     )),
 
-    attribute_arguments: $ => seq(token.immediate('('), commaSep($._expression), ')'),
+    attribute_arguments: $ => seq(token.immediate('('), commaSep(choice($._expression, $.named_argument)), ')'),
 
     visibility_modifier: _ => 'pub',
 

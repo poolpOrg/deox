@@ -27,6 +27,10 @@ type Attr struct {
 	At   token.Pos
 	Name string
 	Args []Expr
+	// ArgNames, when not nil, holds the name each argument was written
+	// with, as `@test(seeds: 500)` writes it, or "" for one written
+	// alone; it is as long as Args.
+	ArgNames []string
 }
 
 func (a *Attr) Pos() token.Pos { return a.At }
