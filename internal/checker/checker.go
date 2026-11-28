@@ -643,6 +643,8 @@ func (c *Checker) checkPackage(p *pkg) {
 	}
 	// Pass 6: effects, over the package's call graph (effects.go).
 	c.checkEffects(p)
+	// Pass 7: what the package's code reaches (caps.go).
+	c.checkCaps(p)
 	p.loading = false
 	c.info.Packages = append(c.info.Packages, p.Package)
 	for _, f := range p.files {
