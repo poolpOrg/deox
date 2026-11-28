@@ -12,13 +12,13 @@ import (
 // needAsmHost skips where the host's architecture has no inline
 // assembly compiled yet (docs/asm.md).
 func needAsmHost(t *testing.T) {
-	if runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64" {
-		t.Skipf("inline assembly is compiled for amd64 and arm64, not %s", runtime.GOARCH)
+	if runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64" && runtime.GOARCH != "riscv64" {
+		t.Skipf("inline assembly is compiled for amd64, arm64 and riscv64, not %s", runtime.GOARCH)
 	}
 }
 
 // TestAsmTrap: a block with options(noreturn) that traps ends the
-// program by the signal of its instruction, ud2 or brk, after what came
+// program by the signal of its instruction, ud2, brk or ebreak, after what came
 // before it and before anything after, with either backend.
 func TestAsmTrap(t *testing.T) {
 	needAsmHost(t)

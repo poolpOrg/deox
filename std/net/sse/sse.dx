@@ -1,0 +1,299 @@
+// Server-sent events (text/event-stream), read from any io.Reader and
+// written to any io.Writer: an http response's Body as it arrives, a
+// streaming response's pieces, a string in a test. The parser is the
+// one of the WHATWG HTML standard, §9.2.6.
+//
+//   let resp = http.client().open(req)?
+//   let mut events = sse.reader(resp.into_body())
+//   while let Some(e) = events.next()? {
+//       if e.data == "[DONE]" { break }
+//       print(e.data)
+//   }
+//
+// Lines end in CR, LF or CRLF, and a leading BOM is dropped. A line
+// that starts with a colon is a comment; a field without a colon has
+// an empty value, and one space after the colon is dropped. An empty
+// line dispatches the event, and one with no data is not dispatched;
+// what the stream ends in the middle of is dropped. An id that holds
+// NUL and a retry that is not digits are ignored, as are fields of
+// other names.
+//
+// What a stream may make the reader hold is bounded by Limits: a line
+// longer than max_line, or the data of one event past max_event, fails
+// with TooLarge rather than be held. Reconnecting is the caller's:
+// last_id() is what to send as Last-Event-ID, and retry() how long the
+// server asked to wait.
+
+import "io"
+import "strings"
+import "time"
+
+/// Why a stream could not be read or an event written.
+pub enum Error {
+    /// The stream underneath failed.
+    Io(err: io.Error)
+    /// A line, or the data of an event, is longer than limit bytes;
+    /// what says which. The stream cannot be read further.
+    TooLarge(what: string, limit: size)
+    /// The event to write holds what would be read as another event:
+    /// a line break in its event or id, or NUL in its id.
+    Invalid(what: string)
+}
+
+/// The error as one line starting with "sse: ".
+pub fn (e: Error) message() -> string {
+    return match e {
+        Io(err)               => f"sse: {err.message()}"
+        TooLarge(what, limit) => f"sse: {what} longer than {limit} bytes"
+        Invalid(what)         => f"sse: invalid {what}"
+    }
+}
+
+/// How much of a stream a reader holds.
+pub struct Limits {
+    /// The longest line, without its end.
+    pub max_line: size
+    /// The most data of one event, its lines joined.
+    pub max_event: size
+}
+
+/// The limits reader uses: lines of 64 KiB and events of 1 MiB.
+pub fn limits() -> Limits {
+    return Limits{ max_line: 65536, max_event: 1 << 20 }
+}
+
+/// One event.
+pub struct Event {
+    /// Its type: "message" when the stream names none.
+    pub event: string
+    /// Its data lines joined by "\n".
+    pub data: string
+    /// The id the event set, if it set one; last_id() keeps the last
+    /// one across events.
+    pub id: Option[string]
+    /// The reconnection time the event set, if it set one.
+    pub retry: Option[time.Duration]
+}
+
+/// A "message" event of data, with no id and no retry.
+pub fn event(data: string) -> Event {
+    return Event{ event: "message", data: data.copy(), id: None, retry: None }
+}
+
+/// Reads events from a stream.
+pub struct Reader[R: io.Reader] {
+    src: R
+    buf: string
+    pos: size
+    eof: bool
+    lim: Limits
+    // The last line ended in CR: an LF that comes next ends it too.
+    after_cr: bool
+    // A first line was read, and its BOM dropped.
+    started: bool
+    last: string
+    wait: Option[time.Duration]
+}
+
+/// A reader of the events of r under limits().
+pub fn reader[R: io.Reader](r: own R) -> Reader[R] {
+    return reader_with(r, limits())
+}
+
+/// A reader of the events of r under lim.
+pub fn reader_with[R: io.Reader](r: own R, lim: Limits) -> Reader[R] {
+    return Reader[R]{ src: r, buf: "", pos: 0, eof: false, lim: lim, after_cr: false, started: false, last: "", wait: None }
+}
+
+// The next line without its end, or None at the end of the stream; a
+// last line without an end is dropped, as the event it is part of
+// would be.
+fn (r: mut Reader[R]) line() -> Result[Option[string], Error] {
+    let mut sb = strbuf()
+    loop {
+        if r.pos >= r.buf.len() {
+            if r.eof { return Ok(None) }
+            let chunk = r.src.read(65536)?
+            if chunk.len() == 0 {
+                r.eof = true
+                return Ok(None)
+            }
+            r.buf = chunk
+            r.pos = 0
+        }
+        if r.after_cr {
+            r.after_cr = false
+            if r.buf[r.pos] == '\n' {
+                r.pos += 1
+                continue
+            }
+        }
+        let n = r.buf.len()
+        let mut i = r.pos
+        while i < n && r.buf[i] != '\n' && r.buf[i] != '\r' { i += 1 }
+        if sb.len() + (i - r.pos) > r.lim.max_line { return Err(TooLarge(what: "line", limit: r.lim.max_line)) }
+        sb.push(r.buf[r.pos..i])
+        if i < n {
+            r.after_cr = r.buf[i] == '\r'
+            r.pos = i + 1
+            return Ok(Some(sb.into_string()))
+        }
+        r.pos = n
+    }
+}
+
+// The milliseconds of a retry field, or None when it is not digits or
+// too long to hold.
+fn parse_retry(s: string) -> Option[time.Duration] {
+    if s.len() == 0 || s.len() > 15 { return None }
+    let mut n = 0
+    for i in 0..s.len() {
+        if s[i] < '0' || s[i] > '9' { return None }
+        n = n * 10 + (s[i] - '0') as int
+    }
+    return Some(time.milliseconds(n))
+}
+
+/// The next event, or None at the end of the stream.
+pub fn (r: mut Reader[R]) next() -> Result[Option[Event], Error] {
+    let mut data = strbuf()
+    let mut any = false
+    let mut kind = ""
+    let mut id: Option[string] = None
+    let mut retry: Option[time.Duration] = None
+    loop {
+        let mut line = r.line()? or return Ok(None)
+        if !r.started {
+            r.started = true
+            if strings.starts_with(line, "\xEF\xBB\xBF") { line = line[3..].copy() }
+        }
+        if line.len() == 0 {
+            if !any {
+                kind = ""
+                id = None
+                retry = None
+                continue
+            }
+            let text = data.into_string()
+            return Ok(Some(Event{
+                event: if kind.len() == 0 { "message" } else { kind },
+                data: text[..text.len() - 1].copy(),
+                id: id,
+                retry: retry,
+            }))
+        }
+        if line[0] == ':' { continue }
+        let (field, value) = match strings.index(line, ":") {
+            Some(i) => {
+                let rest = line[i + 1..]
+                (line[..i].copy(), if strings.starts_with(rest, " ") { rest[1..].copy() } else { rest.copy() })
+            }
+            None    => (line.copy(), "")
+        }
+        match field {
+            "event" => kind = value
+            "data"  => {
+                if data.len() + value.len() + 1 > r.lim.max_event + 1 { return Err(TooLarge(what: "event", limit: r.lim.max_event)) }
+                data.push(value)
+                data.push("\n")
+                any = true
+            }
+            "id"    => {
+                if !strings.contains(value, "\x00") {
+                    r.last = value.copy()
+                    id = Some(value)
+                }
+            }
+            "retry" => {
+                if let Some(d) = parse_retry(value) {
+                    r.wait = Some(d)
+                    retry = Some(d)
+                }
+            }
+            _       => { }
+        }
+    }
+}
+
+/// The last id the stream set, "" if none: what a client that
+/// reconnects sends as Last-Event-ID.
+pub fn (r: Reader[R]) last_id() -> string {
+    return r.last.copy()
+}
+
+/// The last reconnection time the stream set, if it set one.
+pub fn (r: Reader[R]) retry() -> Option[time.Duration] {
+    return r.wait
+}
+
+/// Gives the stream back, without what the reader holds unread.
+pub fn (r: own Reader[R]) into_source() -> R {
+    let Reader{ src, buf: _, pos: _, eof: _, lim: _, after_cr: _, started: _, last: _, wait: _ } = r
+    return src
+}
+
+fn has_break(s: string) -> bool {
+    return strings.contains(s, "\n") || strings.contains(s, "\r")
+}
+
+// The lines of s, split on CR, LF and CRLF; one empty line for "".
+fn split_breaks(s: string) -> List[string] {
+    let mut out = List[string]()
+    let n = s.len()
+    let mut start: size = 0
+    let mut i: size = 0
+    while i < n {
+        if s[i] == '\n' || s[i] == '\r' {
+            out.push(s[start..i].copy())
+            if s[i] == '\r' && i + 1 < n && s[i + 1] == '\n' { i += 1 }
+            start = i + 1
+        }
+        i += 1
+    }
+    out.push(s[start..].copy())
+    return out
+}
+
+/// The event as the stream carries it: its data split on its line
+/// breaks into data lines, and the empty line that dispatches it. A
+/// "message" event goes without an event line. A line break in the
+/// event or the id, or NUL in the id, is refused with Invalid, since
+/// it would be read as another field or ignored.
+pub fn format(e: Event) -> Result[string, Error] {
+    if has_break(e.event) { return Err(Invalid(what: "event: a line break")) }
+    let mut sb = strbuf()
+    if e.event.len() > 0 && e.event != "message" { sb.push(f"event: {e.event}\n") }
+    if let Some(id) = e.id {
+        if has_break(id) { return Err(Invalid(what: "id: a line break")) }
+        if strings.contains(id, "\x00") { return Err(Invalid(what: "id: NUL")) }
+        sb.push(f"id: {id}\n")
+    }
+    if let Some(d) = e.retry { sb.push(f"retry: {d.millis()}\n") }
+    for line in split_breaks(e.data) { sb.push(f"data: {line}\n") }
+    sb.push("\n")
+    return Ok(sb.into_string())
+}
+
+/// Writes format(e) to w, in one write.
+pub fn write[W: io.Writer](w: mut W, e: Event) -> Result[(), Error] {
+    w.write(format(e)?)?
+    return Ok
+}
+
+/// A comment as the stream carries it, a line of its own for each of
+/// the lines of text: what a server sends to keep a quiet stream open.
+pub fn format_comment(text: string) -> string {
+    let mut sb = strbuf()
+    for line in split_breaks(text) {
+        sb.push(":")
+        if line.len() > 0 { sb.push(f" {line}") }
+        sb.push("\n")
+    }
+    return sb.into_string()
+}
+
+/// Writes format_comment(text) to w, in one write.
+pub fn comment[W: io.Writer](w: mut W, text: string) -> Result[(), Error] {
+    w.write(format_comment(text))?
+    return Ok
+}

@@ -74,9 +74,11 @@ func (l *llGen) asmStmt(s *ast.AsmStmt) {
 		cons = append(cons, "~{memory}")
 	}
 	if !p.opts["preserves_flags"] {
-		if p.arch == "amd64" {
+		// RISC-V has no flags.
+		switch p.arch {
+		case "amd64":
 			cons = append(cons, "~{dirflag}", "~{fpsr}", "~{flags}")
-		} else {
+		case "arm64":
 			cons = append(cons, "~{cc}")
 		}
 	}

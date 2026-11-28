@@ -1,7 +1,7 @@
 # A game framework through the FFI: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 to 3 are done;
-their *Done* paragraphs say what was built and how it is tested. The main
+Status: done. Every step of "How it would be built" has shipped, and
+its *Done* paragraph says what was built and how it is tested. The main
 thread is docs/gui.md's (#85). It is written to find out whether a C
 game framework can be used from deoxlang as it is written, through
 `import "SDL3/SDL.h"`, by a small game that CI plays without a screen,
@@ -340,15 +340,60 @@ Each step is one pull request with its tests.
    is a real Cocoa one and the main-thread rule bites; its skip
    allowed nowhere else. The bindings' remaining gaps found by writing
    it are fixed here or listed in this sketch.
+
+   *Done.* examples/grid/ is a module of two packages: `game`, the
+   rules, a snake on a 16 by 12 grid with its own generator for the
+   food, tested by `deox test examples/grid/game` without SDL; and the
+   program, which imports `SDL3/SDL.h`, runs inside `main_thread`,
+   draws with `SDL_RenderFillRect` and reads the arrow keys. With
+   `-script=FILE` it pushes each line's input as an
+   `SDL_EVENT_KEY_DOWN`, reads it back through `SDL_PollEvent` as the
+   keyboard's, draws into a hidden window with the software renderer,
+   and prints the score and the SHA-256 of the last frame, read back
+   with `SDL_RenderReadPixels`. `TestGrid` (internal/cgen) plays
+   testdata/grid/game.script under both backends and compares both
+   lines; Cocoa, SDL's offscreen driver and its dummy one give the same
+   frame. scripts/ci-sdl3.sh builds SDL 3.4.20, checked by its SHA-256,
+   without X11 or Wayland (`SDL_UNIX_CONSOLE_BUILD`), into a directory
+   the `sdl` job of ci.yml caches by the script's hash, and that job
+   runs `TestSDLMainThread` and `TestGrid` with no skip allowed; the
+   macOS job runs the same against Homebrew's SDL3, in Cocoa windows.
+   Elsewhere the two skip without SDL3, and `TestWindowsExamples`
+   skips the game, whose header no Windows toolchain there has.
+
+   Writing it found one bug, fixed here: an enum with no negative
+   values is unsigned to clang, which wraps each initializer in a
+   conversion, and `deox bind` read past it and numbered the constants
+   from zero, so `SDL_PIXELFORMAT_ARGB8888` was bound as 29 and not
+   `0x16362004`. The value is now read under the conversions
+   (`enumValue`), tested by demo.h's `demo_format`. Two frictions are
+   left as they are: a bound `float` field is `ffi.c_float`, distinct
+   from `f32`, so a rectangle is written with `as ffi.c_float`; and
+   `&x` passed for a `*T` parameter, `SDL_RenderFillRect`'s `const
+   SDL_FRect *`, still asks for `let mut x`. SDL's own: its offscreen
+   driver makes a window for GL unless the render driver is named
+   first, so the game sets `SDL_HINT_RENDER_DRIVER` to `software`
+   before it makes one.
 5. **The SPEC.** §9 for what step 3 and 4 settle, §11.20 for the
    union's layout, and the
    persona page's line, which the website's owner changes.
 
+   *Done.* §9 says that a struct of floats is passed as C passes it
+   (with step 3), that an enum's constants are bound at clang's
+   values, and that a library bound to the first thread is called
+   inside `runtime.main_thread`, with examples/grid as the program
+   that does; §11.20 gives a C union's layout as the `@c` struct of its
+   bytes. The persona page's line on game engines is the website
+   owner's to change, now that a game on a C framework is tested. What
+   is left open is below: user data in callbacks (gui.md's
+   `ffi.Handle[T]`), union members by name, a check of which C
+   functions need the first thread, and SDL's own `main` on the mobile
+   targets.
+
 ## Open questions
 
-- **Which main-thread design.** This sketch first proposed
-  `runtime.lock_thread()` and now takes gui.md's `main_thread(f)`; the
-  choice between them is asked on #85 and decides step 2. If a binding
+- **Which functions need the first thread.** The design is settled:
+  gui.md's `main_thread(f)` landed and step 2 took it. If a binding
   should also say which of its functions need the first thread,
   `@main_thread` on an `extern "c"` declaration could make the runtime
   check it at the call (`is_main_thread`, one comparison) and panic

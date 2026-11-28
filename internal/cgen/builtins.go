@@ -472,6 +472,25 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = g.jsTake(sig.Result.(*types.Named))
 	case "js..forget":
 		body = "dx_js_forget(p_id);"
+	case "js..promise_new":
+		body = "return dx_js_promise_new();"
+	case "js..resolve":
+		body = g.jsResolve(sig.Params[1].Type)
+	case "js..reject":
+		body = g.jsHostCall("reject", &types.Signature{Params: sig.Params}) + "(p_id, p_msg);"
+	case "js..run":
+		// The closure moves into the task, which drops it when it ends.
+		if !g.jsRun {
+			g.jsRun = true
+			g.protos.WriteString("static void dxj_run(void *p) {\n\tstruct { void *env; void (*fn)(void *); void (*drop)(void *); } c;\n\t__builtin_memcpy(&c, p, sizeof c);\n\tfree(p);\n\tc.fn(c.env);\n\tif (c.drop != NULL) c.drop(c.env);\n}\n")
+		}
+		body = fmt.Sprintf("%s *c = malloc(sizeof *c);\n\tif (c == NULL) dx_panic_cstr(\"out of memory\");\n\t*c = p_f;\n\tdx_spawn(dxj_run, c);", g.cType(sig.Params[0].Type))
+	case "js..func_new":
+		body = g.jsFuncNew(sig.Params[0].Type)
+	case "js..func_value":
+		body = "return dx_js_func_new((void *)(uintptr_t)p_closure);"
+	case "js..func_free":
+		body = "struct { void *env; void *fn; void (*drop)(void *); } *c = (void *)(uintptr_t)p_closure;\n\tdx_js_func_drop(c);\n\tif (c->drop != NULL) c->drop(c->env);\n\tfree(c);"
 	case "web..request":
 		// The page's fetch, which suspends the module until it settles.
 		rt := sig.Result.(*types.Named)
@@ -542,7 +561,11 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "return &self.p->v;"
 	case "task..launch":
 		// The closure moves into the task, which drops it when it ends.
-		body = "dx_spawn_scoped((dx_task_closure){ p_f.env, p_f.fn, p_f.drop }, p_running.p, p_cancel.p);"
+		body = "dx_spawn_scoped((dx_task_closure){ p_f.env, p_f.fn, p_f.drop }, p_running.p, p_cancel.p, p_stop);"
+	case "task..done":
+		// Outside a scope, a channel nobody closes.
+		elem := types.Underlying(sig.Result).(*types.Chan).Elem
+		body = fmt.Sprintf("dx_chan *c = dx_task_stop();\n\treturn c != NULL ? dx_chan_copy(c) : dx_chan_new(sizeof(%s), 0, NULL);", g.cType(elem))
 	case "task..cancelled":
 		body = "dx_atomic *a = dx_task_scope();\n\treturn a != NULL && __atomic_load_n(&a->v, __ATOMIC_SEQ_CST) != 0;"
 	case "sync..wait_group":

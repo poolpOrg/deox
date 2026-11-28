@@ -341,6 +341,17 @@ Each step stands alone, with its own test:
    halves. Test: mixedints.dx, offsettrap.dx and the 128-bit programs
    of `TestPrograms` built on the host with `-DDX_NO_INT128`, the same
    output and the same traps.
+
+   *First half.* Mixed comparisons, checked conversions, saturation and
+   the bounds the non-trapping operations clamp to are computed in
+   64-bit arithmetic when neither side is a 128-bit type, with the sign
+   test for a signed side against `u64`, `uint` or `size`; and the
+   hash's product is `dx_mul_fold`, whose `DX_NO_INT128` form multiplies
+   32-bit halves into the same bits. Tested by `TestNarrowNeedsNo128`,
+   a program of those operations whose generated C names no 128-bit
+   type and which prints what SPEC §4.3 and §4.4 say, and by
+   `TestMulFold` against Go's `bits.Mul64`, with and without
+   `__int128`. The two-word `i128` and `u128` are the second half.
 6. **Layout by pointer width,** once the open question is answered.
    `types.LayoutOf` takes the target's `PointerBits`; `newGen`'s
    refusal becomes the LLVM backend's alone until it learns 32-bit

@@ -280,8 +280,8 @@ func TestAllowLines(t *testing.T) {
 		want  string
 	}{
 		{"allow example.com/lib fs net\nallow example.com/x/ none\n", ""},
-		{"allow example.com/lib\n", "allow takes an import prefix and the capabilities it grants: fs, net, process, ffi, unsafe, or none"},
-		{"allow example.com/lib disk\n", `unknown capability "disk"; allow takes fs, net, process, ffi, unsafe, or none`},
+		{"allow example.com/lib\n", "allow takes an import prefix and the capabilities it grants: fs, net, env, process, clock, random, ffi, unsafe, or none"},
+		{"allow example.com/lib disk\n", `unknown capability "disk"; allow takes fs, net, env, process, clock, random, ffi, unsafe, or none`},
 		{"allow example.com/lib fs none\n", "none grants nothing and stands alone"},
 		{"allow example.com/lib fs fs\n", "fs is listed twice"},
 		{"allow example.com/lib fs\nallow example.com/lib net\n", "deox.mod:3: example.com/lib is allowed twice, here and on line 2"},

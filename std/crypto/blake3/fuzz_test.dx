@@ -1,0 +1,34 @@
+// The input cut where its own bytes say: each piece is as long as its
+// first byte, plus one, and an empty piece is fed before each piece
+// whose first byte is even.
+fn pieces_of(data: string) -> List[string] {
+    let mut out = List[string]()
+    let mut at: size = 0
+    while at < data.len() {
+        if data[at] % 2 == 0 { out.push("") }
+        let end = if at + data[at] as size + 1 < data.len() { at + data[at] as size + 1 } else { data.len() }
+        out.push(data[at..end].copy())
+        at = end
+    }
+    return out
+}
+
+@fuzz fn pieces_hash_as_one(data: string) {
+    let mut h = new()
+    let mut d = new_derive_key("fuzz")
+    let ps = pieces_of(data)
+    for p in ps {
+        h.update(p)
+        d.update(p)
+    }
+    assert(h.sum() == sum(data), "BLAKE3 in pieces is BLAKE3 in one")
+    assert(d.sum() == derive_key("fuzz", data), "BLAKE3's derive_key in pieces is in one")
+    let n = data.len() + 100
+    let whole = h.sum_len(n)
+    assert(whole[..32] == h.sum(), "the first 32 bytes of the output are the hash")
+    let mut out = h.xof()
+    let mut read = strbuf()
+    for p in ps { read.push(out.take(p.len())) }
+    read.push(out.take(100))
+    assert(read.into_string() == whole, "BLAKE3's output taken in pieces is its output in one")
+}
