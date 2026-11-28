@@ -3004,6 +3004,29 @@ it returns; a `_ctx` call is stopped by the library's progress
 handler, which asks the context as the statement runs, so that it
 needs no other task to run. Not in: user-defined functions, the
 backup API, a pool.
+`gpu` is GPU compute through Vulkan (docs/gpu.md): a binding to the
+loader, libvulkan, linked only into programs that import it, whose
+declarations were written by `deox bind` and are kept in the package,
+so that checking it needs no Vulkan headers. `open` takes the first
+discrete GPU, then the first integrated one, then any device with a
+compute queue; `open_named` the one `devices` lists by that name. A
+`Device` holds the instance, the logical device and one compute queue.
+A `Buffer[T]`, of a trivially copyable `T`, is `n` elements in memory
+the host and the device both see, made by `upload` (a copy of a slice)
+or `zeroed`, read by `read` and written by `write` (a slice of its
+length), never mapped into the program; its drop frees the memory,
+and it holds a counted handle on its device, which is destroyed after
+its last buffer. `run_spirv(code, words, entry, groups, buffers...)`
+runs a SPIR-V module over `groups` workgroups, buffer `k` bound as
+storage buffer `k` of set 0, and waits on a fence, a foreign call
+during which the scheduler gives the worker to other tasks (§6.2). It
+takes the module as a raw pointer, so it is called in `unsafe`: nothing
+checks what the module does with the buffers. A loader with no driver,
+no device that computes, no device of the name asked for, a buffer of
+no elements and a write of the wrong length are each an `Error` that
+says so; a machine with no loader does not link the program.
+`@kernel` functions, written in deoxlang and checked, are the
+sketch's later steps.
 `term` is the terminal a program runs in: `is_terminal`, `size` and
 `set_size`, `window_changes` (a channel fed by SIGWINCH), `make_raw`,
 which returns a guard that owns the file, reads keys through it and
@@ -3669,8 +3692,21 @@ as written or as the preprocessor expands it, is a number or a string,
 under parentheses or a cast, or a constant expression of numbers and
 the macros bound, as a `pub let`: an untyped constant, or a `u64` when
 the number is past `int`, as `SDL_MAX_UINT64` is.
-A struct that cannot be laid out here, with a bit-field or an
-anonymous struct member, becomes opaque. One that is packed, under
+A run of bit-fields is written as `@bits` structs (§3.5), one for each
+unit: the widest integer, no wider than the struct's alignment, that
+lies at a multiple of its own size inside the bytes the run has, and
+holds the bit-fields clang places in it, the bits no field takes
+written as `_`. The struct holds each unit as a field at the unit's
+offset, named `bits0`, `bits1` and so on, of a type named after the
+struct and the field (`demo_flags_bits0`), and so a bit-field `a` is
+`f.bits0.a`. clang applies the target's rules, so bind copies where it
+places each bit and keeps no rules of its own; a probe then asks clang
+whether a struct of those units is laid out as the C struct is, and
+one whose units are less aligned than it carries `@align(n)`. A bit-field of `char` or of an enum,
+whose signedness is the compiler's, a signed one of one bit, one that
+no unit can hold, or one in a packed struct, makes the struct opaque.
+A struct that cannot be laid out here otherwise, with an anonymous
+struct member, becomes opaque. One that is packed, under
 `#pragma pack` or given an alignment is bound as a `@c @packed` struct
 when clang places every field at the next byte and each field may lie
 at any address, as a plain `@c` struct when its layout is the natural
