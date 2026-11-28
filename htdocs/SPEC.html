@@ -1225,8 +1225,27 @@ The number is not converted, <code>T</code> and <code>x</code> are one numeric t
 constant <code>x</code> takes <code>T</code>'s. On an integer the ratio is an integer and the
 multiplication traps on overflow (§4.3); a ratio below one, the way
 from cents back to euros, is refused, since it would drop a remainder.
-Unit parameters and <code>std/units/si</code> are the sketch's later steps and
-are refused until built.</p>
+A <strong>unit parameter</strong>, <code>fn mean[U: unit](xs: []f64[U]) -&gt; f64[U]</code>, is
+a compile-time parameter bounded by <code>unit</code>. In the body <code>U</code> is a unit
+of its own, so the body is checked once: <code>sum + x</code> of two <code>f64[U]</code> is
+accepted and <code>x + 1.0 * m</code> is refused, whatever <code>U</code> is. A call infers
+<code>U</code> by matching, not solving: an argument whose type is <code>f64[U**k]</code>
+times known units, against an <code>f64</code> with a unit, binds <code>U</code> to what is
+left once the known units are divided out, each exponent divided by
+<code>k</code>; an exponent that is not a multiple of <code>k</code> is refused, naming the
+unit whose exponent it is. A result wanted, <code>let z: f64[kg] =
+zero()</code>, binds <code>U</code> too. A constant with no unit binds nothing, and a
+<code>U</code> that only such constants were passed for is no unit, so
+<code>math.sqrt(2.0)</code> is the root of an <code>f64</code>. A <code>U</code> that nothing binds is
+refused with the edit, <code>zero[m]()</code>, and is written in brackets as a
+unit expression of names, <code>*</code>, <code>/</code> and <code>1</code>: <code>mean[m / s](vs)</code>.
+Units are erased, so a function generic only in units has one
+instance, compiled as a function not generic; one generic in types as
+well has an instance for each binding of its type parameters alone.
+<code>math.sqrt</code> is <code>fn sqrt[U: unit](x: f64[U**2]) -&gt; f64[U]</code>: the root
+of an <code>f64[m**2]</code> is an <code>f64[m]</code>, and of an <code>f64[m**3]</code> is refused.
+Types generic in units and <code>std/units/si</code> are the sketch's later steps
+and are refused until built.</p>
 <h3 id="34-default-arguments-and-variadic-parameters"><a href="#34-default-arguments-and-variadic-parameters">3.4 Default arguments and variadic parameters</a></h3>
 <p>Two conveniences at the call, both resolved by the compiler from the
 declaration and neither part of a function's type.</p>

@@ -1,7 +1,7 @@
 # Units of measure: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 and 2 of "How it
-would be built" are done, steps 3 to 6 are not built and not decided;
+Status: a sketch, being built step by step. Steps 1 to 3 of "How it
+would be built" are done, steps 4 to 6 are not built and not decided;
 the *Done* paragraphs say what was built and how it is tested. It is
 written to find out whether dimensions can be checked at compile time
 on deoxlang's numbers, metres apart from seconds and euros apart from
@@ -317,16 +317,16 @@ Each refusal says which units differ and how, and the edit:
 orbit.dx:14:17: cannot add f64[m] and f64[s]: the units differ by m/s; + needs one unit on both sides
 orbit.dx:20:12: cannot add f64[m] and f64[km]: 1 km is 1000 m; rescale one side, f64[m].rescale(x)
 orbit.dx:31:12: kinetic returns f64[J] and this is f64[kg*m/s]: the units differ by m/s; multiply by a velocity, or change the result type
-orbit.dx:40:21: math.sqrt of f64[m**3] has no unit: the exponent of m is odd; take the root of a quantity whose exponents are even, or strip the unit with x as f64
-orbit.dx:52:15: cannot infer U in zero: no argument has it and nothing here wants a unit; write it, zero[m]()
+orbit.dx:40:21: math.sqrt of f64[m**3] has no unit that fits f64[U**2]: the exponent of m is odd; pass a quantity whose exponents are, or strip the unit with x as f64
+orbit.dx:52:15: cannot infer U in zero: no argument has it and nothing here wants a unit; write it, zero[m](...)
 ```
 
 The difference of the two vectors, "differ by m/s", is what finds
 the bug: it is what a missing multiplication by a time looks like.
-Steps 1 and 2 give it for the operators, `as` and `rescale`; a
-`return` or a `let` of another dimension is still the general `cannot
-use a value of type f64[kg*m/s] as f64[kg*m**2/s**2] in return`,
-without it.
+Steps 1 to 3 give it for the operators, `as`, `rescale` and unit
+parameters; a `return` or a `let` of another dimension is still the
+general `cannot use a value of type f64[kg*m/s] as f64[kg*m**2/s**2]
+in return`, without it.
 
 ## What it costs the checker
 
@@ -434,6 +434,41 @@ Each step stands alone, with its own test:
    std/math/math.dx generic in `U`. Test: `mean` over metres and
    seconds compiled once; `sqrt` of `m**2`; an odd exponent refused;
    a `U` that cannot be inferred asked for.
+
+   *Done.* A type parameter bounded by the word `unit` is a unit
+   parameter: `types.TypeParam.Unit` is a `types.UnitSym` with
+   `Param` set, declared in the function's scope as a unit, so that
+   `f64[U]` and `f64[U**2]` are numbers whose vectors hold it and the
+   body is checked once with `U` a dimension of its own. A call binds
+   it to a `types.UnitArg`: `types.MatchUnit`, from `types.Unify`,
+   divides the known units of a parameter's type out of the
+   argument's and divides each exponent left by `U`'s, refusing one
+   that is not a multiple (`unitArgHint` in
+   internal/checker/units.go names it, `the exponent of m is odd`); a
+   result wanted binds it as well; a constant with no unit binds
+   nothing, and a `U` only such constants were passed for is bound to
+   no unit, so `math.sqrt(2.0)` is unchanged; a `U` nothing binds is
+   asked for, `cannot infer U in zero: ... write it, zero[m](...)`,
+   and is written as a unit expression in brackets, `mean[m / s](vs)`
+   (`Checker.unitArg`). `types.Subst` replaces a bound `U` in a
+   number's vector. In internal/cgen the bindings of unit parameters
+   are dropped before an instance is keyed or named (`eraseUnits`), a
+   function generic only in units is plain to both backends
+   (`generic`), and a type's key leaves units out (`types.KeyString`),
+   so `[]f64[m]` and `[]f64[U]` are one C type. `math.sqrt` in
+   std/math/math.dx is `fn sqrt[U: unit](x: f64[U**2]) -> f64[U]`. A
+   type generic in units is refused until step 4. `deox doc` prints
+   a number's unit as written, so sqrt's page shows `f64[U**2]`. Tested by
+   `TestUnitParams` in internal/cgen, which generates the C and the IR
+   of a program calling `mean` over metres and seconds and `math.sqrt`
+   of an area and of an `f64`, and of the same program with plain
+   functions, and holds them equal byte for byte with one definition
+   of `mean`; by ok/unitparams.dx under both backends in
+   `TestPrograms` and `TestLLVMBackend`; and by err/unitparams.dx for
+   the refusals: `U` plus a known unit in a body, two units for one
+   `U`, the odd exponent of `math.sqrt` and a cube root of a square,
+   a `U` no argument says, a type given for a unit, and a struct
+   generic in units.
 4. **Types generic in units.** `Vec3[m/s]`, methods with `U**2`.
    Test: the vector type of a simulation; `Vec3[m]` and `Vec3[s]`
    refused together.

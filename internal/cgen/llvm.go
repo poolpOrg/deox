@@ -109,7 +109,7 @@ func (g *Gen) llEligible(fn *types.Func) bool {
 			return false
 		}
 	}
-	if len(fn.Sig.TypeParams) > 0 || (fn.Recv != nil && len(fn.Recv.TypeParams) > 0) {
+	if generic(fn) {
 		return false
 	}
 	for _, am := range g.info.ArenaMakes {

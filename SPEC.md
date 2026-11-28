@@ -1324,8 +1324,27 @@ The number is not converted, `T` and `x` are one numeric type, and a
 constant `x` takes `T`'s. On an integer the ratio is an integer and the
 multiplication traps on overflow (§4.3); a ratio below one, the way
 from cents back to euros, is refused, since it would drop a remainder.
-Unit parameters and `std/units/si` are the sketch's later steps and
-are refused until built.
+A **unit parameter**, `fn mean[U: unit](xs: []f64[U]) -> f64[U]`, is
+a compile-time parameter bounded by `unit`. In the body `U` is a unit
+of its own, so the body is checked once: `sum + x` of two `f64[U]` is
+accepted and `x + 1.0 * m` is refused, whatever `U` is. A call infers
+`U` by matching, not solving: an argument whose type is `f64[U**k]`
+times known units, against an `f64` with a unit, binds `U` to what is
+left once the known units are divided out, each exponent divided by
+`k`; an exponent that is not a multiple of `k` is refused, naming the
+unit whose exponent it is. A result wanted, `let z: f64[kg] =
+zero()`, binds `U` too. A constant with no unit binds nothing, and a
+`U` that only such constants were passed for is no unit, so
+`math.sqrt(2.0)` is the root of an `f64`. A `U` that nothing binds is
+refused with the edit, `zero[m]()`, and is written in brackets as a
+unit expression of names, `*`, `/` and `1`: `mean[m / s](vs)`.
+Units are erased, so a function generic only in units has one
+instance, compiled as a function not generic; one generic in types as
+well has an instance for each binding of its type parameters alone.
+`math.sqrt` is `fn sqrt[U: unit](x: f64[U**2]) -> f64[U]`: the root
+of an `f64[m**2]` is an `f64[m]`, and of an `f64[m**3]` is refused.
+Types generic in units and `std/units/si` are the sketch's later steps
+and are refused until built.
 
 ### 3.4 Default arguments and variadic parameters
 
