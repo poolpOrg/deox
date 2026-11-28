@@ -21,6 +21,11 @@ jobs:
     steps:
       - name: Enable auto-merge
         env:
-          GH_TOKEN: ${{ github.token }}
+          # The merge that auto-merge makes is pushed as whoever enabled
+          # it, and a push made with the workflow's own token starts no
+          # workflow: prupdate.yml would not hear of it. The secret is a
+          # fine-grained token of the repository's owner; without it the
+          # workflow's token still enables auto-merge.
+          GH_TOKEN: ${{ secrets.PR_UPDATE_TOKEN || github.token }}
           PR: ${{ github.event.pull_request.html_url }}
         run: gh pr merge --auto --merge "$PR"
