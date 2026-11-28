@@ -203,16 +203,22 @@ func TestStdCaps(t *testing.T) {
 	for name, want := range map[string]Cap{
 		"database/sqlite.open":        CapFS,
 		"database/sqlite.open_memory": 0,
-		// It reads $ZONEINFO, and the environment is process (an open
-		// question of docs/capabilities.md).
-		"time.load_zone":           CapFS | CapProcess,
+		// It reads $ZONEINFO.
+		"time.load_zone":           CapFS | CapEnv,
 		"archive/tar.reader":       0,
 		"os.walk":                  CapFS,
 		"os.args":                  0,
 		"os.File.read_all":         0,
 		"net.Conn.write":           0,
 		"net.dial":                 CapNet,
-		"os.env":                   CapProcess,
+		"os.env":                   CapEnv,
+		"log.format":               CapClock,
+		"log.info":                 CapClock,
+		"math/random.seed":         0,
+		"math/random.new":          CapRandom,
+		"crypto/rand.bytes":        CapRandom,
+		"time.now":                 0,
+		"time.now_utc":             CapClock,
 		"os/process.Command.start": CapFS | CapProcess,
 		"encoding/json.parse":      0,
 	} {
@@ -473,7 +479,7 @@ fn main() {
 		"example.com/app/lib.Cache.put":        0,
 		"example.com/app/lib.retry":            0,
 		"example.com/app/lib.first":            0,
-		"example.com/app/lib.greet":            CapProcess,
+		"example.com/app/lib.greet":            CapEnv,
 		main + ".Disk.save":                    CapFS,
 		main + ".on_disk":                      CapFS,
 		main + ".in_memory":                    0,
@@ -483,8 +489,8 @@ fn main() {
 		main + ".retried_plain":                0,
 		main + ".boxed":                        CapFS,
 		main + ".boxed_plain":                  0,
-		main + ".greeted":                      CapProcess,
-		main + ".greeted_by_name":              CapProcess,
+		main + ".greeted":                      CapEnv,
+		main + ".greeted_by_name":              CapEnv,
 	} {
 		got, ok := sets[name]
 		if !ok {
@@ -495,7 +501,7 @@ fn main() {
 			t.Errorf("%s uses %s, want %s", name, got, want)
 		}
 	}
-	if got := pkgs["example.com/app/lib"]; got != CapFS|CapProcess {
-		t.Errorf("example.com/app/lib uses %s, want fs process", got)
+	if got := pkgs["example.com/app/lib"]; got != CapFS|CapEnv {
+		t.Errorf("example.com/app/lib uses %s, want fs env", got)
 	}
 }

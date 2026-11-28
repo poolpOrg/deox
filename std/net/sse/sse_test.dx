@@ -1,0 +1,180 @@
+import "io"
+import "time"
+
+// A Reader that hands out at most step bytes a read, so that line
+// ends, a CRLF among them, straddle the reads of the source.
+struct Trickle {
+    data: string
+    pos: size
+    step: size
+}
+
+fn (t: mut Trickle) read(max: size) -> Result[string, io.Error] {
+    if t.pos >= t.data.len() { return Ok("") }
+    let mut n = if t.step < max { t.step } else { max }
+    if t.pos + n > t.data.len() { n = t.data.len() - t.pos }
+    let out = t.data[t.pos..t.pos + n].copy()
+    t.pos += n
+    return Ok(out)
+}
+
+// A Writer that keeps what it is given.
+struct Kept {
+    text: string
+}
+
+fn (k: mut Kept) write(data: string) -> Result[(), io.Error] {
+    k.text = k.text + data
+    return Ok
+}
+
+// The events of stream, read in pieces of one byte and whole, which
+// must agree, each shown as type, data and id.
+fn events(stream: string) -> Result[List[string], Error] {
+    let mut out = List[string]()
+    let mut whole = reader(io.string_reader(stream))
+    while let Some(e) = whole.next()? {
+        let id = match e.id {
+            Some(i) => i
+            None    => "-"
+        }
+        out.push(f"{e.event}|{e.data}|{id}")
+    }
+    let mut bytes = reader(Trickle{ data: stream.copy(), pos: 0, step: 1 })
+    let mut i: size = 0
+    while let Some(e) = bytes.next()? {
+        let id = match e.id {
+            Some(i) => i
+            None    => "-"
+        }
+        assert(i < out.len() && out[i] == f"{e.event}|{e.data}|{id}", f"a byte at a time, event {i} differs")
+        i += 1
+    }
+    assert(i == out.len(), "a byte at a time, as many events")
+    return Ok(out)
+}
+
+fn same(got: List[string], want: []string) {
+    assert(got.len() == want.len(), f"{got.len()} events, not {want.len()}")
+    for i in 0..got.len() { assert(got[i] == want[i], f"[{got[i]}], not [{want[i]}]") }
+}
+
+@test fn the_standards_examples_read_as_it_says() -> Result[(), Error] {
+    // Data lines joined by line feeds.
+    same(events("data: YHOO\ndata: +2\ndata: 10\n\n")?, ["message|YHOO\n+2\n10|-"])
+    // A comment, ids that set and reset the last one, one space dropped
+    // after the colon and not two.
+    let stream = ": test stream\n\ndata: first event\nid: 1\n\ndata:second event\nid\n\ndata:  third event\n\n"
+    same(events(stream)?, [
+        "message|first event|1",
+        "message|second event|",
+        "message| third event|-",
+    ])
+    let mut r = reader(io.string_reader(stream))
+    discard r.next()?
+    assert(r.last_id() == "1", r.last_id())
+    discard r.next()?
+    assert(r.last_id() == "", "an empty id resets the last one")
+    // Fields without a colon, an event of empty data, one of a line
+    // feed, and what the stream ends in the middle of dropped.
+    same(events("data\n\ndata\ndata\n\ndata:")?, ["message||-", "message|\n|-"])
+    same(events("data:test\n\ndata: test\n\n")?, ["message|test|-", "message|test|-"])
+    return Ok
+}
+
+@test fn lines_end_three_ways() -> Result[(), Error] {
+    same(events("data: a\r\ndata: b\rdata: c\n\r\nevent: x\rdata: d\r\r")?, [
+        "message|a\nb\nc|-",
+        "x|d|-",
+    ])
+    // A CR at the end of what has come dispatches at once, without
+    // waiting to see whether an LF follows.
+    same(events("data: e\r\r\ndata: f\n\n")?, ["message|e|-", "message|f|-"])
+    return Ok
+}
+
+@test fn fields_are_read_as_the_standard_says() -> Result[(), Error] {
+    // A BOM is dropped at the start, and only there.
+    same(events("\xEF\xBB\xBFdata: x\n\n\xEF\xBB\xBFdata: y\n\ndata: z\n\n")?, [
+        "message|x|-",
+        "message|z|-",
+    ])
+    // An event without data is not dispatched, and its type goes with it.
+    same(events("event: ping\n\ndata: x\n\nevent\ndata: y\n\n")?, ["message|x|-", "message|y|-"])
+    // An id with NUL is ignored; unknown fields are.
+    same(events("id: 7\n\nid: a\x00b\nfoo: bar\ndata: x\n\n")?, ["message|x|-"])
+    let mut r = reader(io.string_reader("id: 7\n\nid: a\x00b\ndata: x\n\n"))
+    discard r.next()?
+    assert(r.last_id() == "7", r.last_id())
+    // A retry of digits is kept; others are not.
+    let mut t = reader(io.string_reader("retry: 1500\ndata: x\n\nretry: 15s\ndata: y\n\nretry\ndata: z\n\n"))
+    let x = t.next()? or panic("x")
+    assert(x.retry == Some(time.milliseconds(1500)), "retry: 1500")
+    let y = t.next()? or panic("y")
+    assert(y.retry.is_none() && t.retry() == Some(time.milliseconds(1500)), "retry: 15s is ignored")
+    let z = t.next()? or panic("z")
+    assert(z.retry.is_none(), "retry without a value is ignored")
+    return Ok
+}
+
+@test fn a_stream_is_held_to_its_limits() -> Result[(), Error] {
+    let lim = Limits{ max_line: 10, max_event: 4 }
+    let mut long = reader_with(io.string_reader("data: 1234\ndata: 12345\n\n"), lim)
+    match long.next() {
+        Ok(_)  => panic("read a line past max_line")
+        Err(e) => assert(e.message() == "sse: line longer than 10 bytes", e.message())
+    }
+    let mut big = reader_with(io.string_reader("data: abc\ndata: de\n\n"), lim)
+    match big.next() {
+        Ok(_)  => panic("read an event past max_event")
+        Err(e) => assert(e.message() == "sse: event longer than 4 bytes", e.message())
+    }
+    let mut fits = reader_with(io.string_reader("data: ab\ndata: c\n\n"), lim)
+    assert((fits.next()? or panic("fits")).data == "ab\nc", "an event of max_event")
+    return Ok
+}
+
+@test fn what_is_written_reads_back() -> Result[(), Error] {
+    let mut sent = List[Event]()
+    sent.push(event("one"))
+    sent.push(Event{ event: "update", data: "a\r\nb\rc\nd", id: Some("42"), retry: Some(time.milliseconds(3000)) })
+    sent.push(event(""))
+    sent.push(event(" leading space\n\n"))
+    sent.push(Event{ event: "message", data: "x", id: Some(""), retry: None })
+    let mut out = Kept{ text: "" }
+    for e in sent { write(&out, e)? }
+    comment(&out, "keep\nalive")?
+    write(&out, event("last"))?
+    assert(format(event("a\nb"))? == "data: a\ndata: b\n\n", "data lines")
+    assert(format_comment("keep\nalive") == ": keep\n: alive\n", format_comment("keep\nalive"))
+    let mut r = reader(io.string_reader(out.text))
+    let want = [
+        "message|one",
+        "update|a\nb\nc\nd",
+        "message|",
+        "message| leading space\n\n",
+        "message|x",
+        "message|last",
+    ]
+    for w in want {
+        let e = r.next()? or panic(f"no event for [{w}]")
+        assert(f"{e.event}|{e.data}" == w, f"[{e.event}|{e.data}], not [{w}]")
+        if e.event == "update" {
+            assert(e.id == Some("42") && e.retry == Some(time.milliseconds(3000)), "id and retry")
+        }
+    }
+    assert((r.next()?).is_none(), "the end")
+    assert(r.last_id() == "", "the last id set was empty")
+    // What would be read as another field is refused.
+    for (e, want) in [
+        (Event{ event: "a\nb", data: "", id: None, retry: None }, "sse: invalid event: a line break"),
+        (Event{ event: "message", data: "", id: Some("a\rb"), retry: None }, "sse: invalid id: a line break"),
+        (Event{ event: "message", data: "", id: Some("a\x00b"), retry: None }, "sse: invalid id: NUL"),
+    ] {
+        match format(e) {
+            Ok(s)   => panic(f"formatted [{s}]")
+            Err(er) => assert(er.message() == want, er.message())
+        }
+    }
+    return Ok
+}

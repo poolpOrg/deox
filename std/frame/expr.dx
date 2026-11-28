@@ -732,71 +732,66 @@ fn binary(op: Op, a: Column, b: Column, kind: Type, name: string, n: size) -> Re
     }
     if op.order() {
         let common = unify(a.kind, b.kind) or return Err(mistyped("operands of no common type"))
+        let (valid, nulls) = both_valid(a, b, n)
+        let fast = match common {
+            I64 | Time | F64 => true
+            _                => false
+        }
+        if fast {
+            let mut buf = empty_buf()
+            buf.bits = match common {
+                F64 => floats_compare(op, a.floats_view(), b.floats_view(), n)
+                _   => ints_compare(op, a.ints_view(), b.ints_view(), n)
+            }
+            zero_nulls_bits(&buf.bits, valid)
+            return Ok(column_of(name, kind, buf, valid, n, nulls))
+        }
         for i in 0..n {
             let ok = !a.null(i) && !b.null(i)
             let x = ok && match common {
-                I64 | Time => {
-                    let (x, y) = (a.ival(i), b.ival(i))
-                    ordered(op, three_way(x < y, x == y))
-                }
-                F64        => floats(op, a.fval(i), b.fval(i))
-                Bool       => ordered(op, if a.bval(i) == b.bval(i) { 0 } else { 1 })
-                Str        => {
+                Bool   => ordered(op, if a.bval(i) == b.bval(i) { 0 } else { 1 })
+                Str    => {
                     let x = a.str_at(i)
                     let y = b.str_at(i)
                     ordered(op, three_way(x < y, x == y))
                 }
-                Dec(_)     => ordered(op, a.dec_at(i, name)?.compare(b.dec_at(i, name)?))
+                Dec(_) => ordered(op, a.dec_at(i, name)?.compare(b.dec_at(i, name)?))
+                _      => false
             }
             out.boolean(x, ok)
         }
         return Ok(out.finish(name, kind))
     }
+    let (valid, nulls) = both_valid(a, b, n)
+    let mut buf = empty_buf()
     match kind {
         I64    => {
-            for i in 0..n {
-                let ok = !a.null(i) && !b.null(i)
-                let x = if !ok { 0 as i64 } else { int_op(op, a.ival(i), b.ival(i), name, i)? }
-                out.int(x, ok)
+            match op {
+                Div => {
+                    for i in 0..n {
+                        let ok = valid_at(valid, i)
+                        buf.ints.push(if !ok { 0 as i64 } else { int_op(op, a.ival(i), b.ival(i), name, i)? })
+                    }
+                }
+                _   => {
+                    buf.ints = List.filled(n, 0 as i64)
+                    if let Some(row) = ints_kernel(op, a.ints_view(), b.ints_view(), valid, &buf.ints[..]) { return Err(Overflow(column: name.copy(), row: row)) }
+                    zero_nulls_i64(&buf.ints, valid)
+                }
             }
         }
         F64    => {
-            for i in 0..n {
-                let ok = !a.null(i) && !b.null(i)
-                let (x, y) = (a.fval(i), b.fval(i))
-                let r = if !ok { 0.0 } else {
-                    match op {
-                        Add => x + y
-                        Sub => x - y
-                        Mul => x * y
-                        _   => x / y
-                    }
-                }
-                out.float(r, ok)
-            }
+            buf.floats = List.filled(n, 0.0)
+            floats_kernel(op, a.floats_view(), b.floats_view(), &buf.floats[..])
+            zero_nulls_f64(&buf.floats, valid)
         }
         Dec(s) => {
-            for i in 0..n {
-                let ok = !a.null(i) && !b.null(i)
-                if !ok {
-                    out.coeff(0, false)
-                } else {
-                    let x = a.dec_at(i, name)?
-                    let y = b.dec_at(i, name)?
-                    let r = match op {
-                        Add => x.add(y)
-                        Sub => x.sub(y)
-                        _   => x.mul(y)
-                    }
-                    let d = r or return Err(Overflow(column: name.copy(), row: i))
-                    let q = d.quantize(s, decimal.Rounding.HalfEven) or return Err(Overflow(column: name.copy(), row: i))
-                    out.coeff(q.coefficient(), true)
-                }
-            }
+            buf.coeffs = List[i128].with_capacity(n)
+            if let Some(row) = decs_kernel(op, a, b, s, valid, &buf.coeffs) { return Err(Overflow(column: name.copy(), row: row)) }
         }
         _      => { }
     }
-    return Ok(out.finish(name, kind))
+    return Ok(column_of(name, kind, buf, valid, n, nulls))
 }
 
 fn int_op(op: Op, x: i64, y: i64, name: string, row: size) -> Result[i64, Error] {
@@ -938,10 +933,6 @@ pub fn (f: Frame) filter(mask: Expr) -> Result[Frame, Error] {
     }
     if keep.len() == f.height { return Ok(f.copy()) }
     let mut cols = List[Column]()
-    for c in f.cols {
-        let mut b = builder()
-        for i in keep { b.push_row(c, i) }
-        cols.push(b.finish(c.name, c.kind))
-    }
+    for c in f.cols { cols.push(c.gather(keep)) }
     return Ok(Frame{ cols: cols, height: keep.len() })
 }

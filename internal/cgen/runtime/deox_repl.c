@@ -19,6 +19,7 @@
 
 #include <dlfcn.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -76,6 +77,30 @@ void dx_sb_push_quoted(dx_sb *sb, dx_string s) {
 		}
 	}
 	dx_sb_push_byte(sb, '"');
+}
+
+/* The slots of the session's functions, by key: each holds the newest
+ * loaded definition, which the copies of earlier inputs call (step 4 of
+ * docs/repl.md). A slot is never freed: the units stay loaded. */
+struct dx_repl_slot {
+	struct dx_repl_slot *next;
+	void *fn;
+	char key[];
+};
+
+static struct dx_repl_slot *dx_repl_slots;
+
+void **dx_repl_slot(const char *key) {
+	for (struct dx_repl_slot *s = dx_repl_slots; s != NULL; s = s->next)
+		if (strcmp(s->key, key) == 0) return &s->fn;
+	size_t n = strlen(key) + 1;
+	struct dx_repl_slot *s = malloc(sizeof *s + n);
+	if (s == NULL) abort();
+	memcpy(s->key, key, n);
+	s->fn = NULL;
+	s->next = dx_repl_slots;
+	dx_repl_slots = s;
+	return &s->fn;
 }
 
 /* A command, read on the thread's system stack: the read blocks. */
