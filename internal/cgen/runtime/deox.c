@@ -526,6 +526,7 @@ struct dx_task {
 	void *wait_on;
 	uintptr_t task_fp;
 	volatile bool swapping;
+	dx_atomic *scope; /* the task scope's cancellation flag (dx_spawn_scoped), or NULL */
 #ifdef DX_ASAN
 	void *asan_fake; /* the sanitizer's fake frames of this task while it is off a thread */
 #endif
@@ -1281,6 +1282,44 @@ static dx_task *dx_task_new(void (*fn)(void *), void *arg, dx_size stack_size) {
 
 void dx_spawn(void (*fn)(void *), void *ctx) {
 	dx_ready(dx_task_new(fn, ctx, dx_sched.stack_size));
+}
+
+typedef struct {
+	dx_task_closure f;
+	dx_wg *running;
+} dx_scoped;
+
+static void dx_task_closure_run(void *p) {
+	dx_scoped s = *(dx_scoped *)p;
+	free(p);
+	s.f.fn(s.f.env);
+	dx_task *t = dx_current();
+	if (t->gc.nroots > 0) dx_collect_cycles();
+	dx_atomic *flag = t->scope;
+	t->scope = NULL;
+	if (s.f.drop) s.f.drop(s.f.env);
+	dx_wg_add(s.running, -1);
+	if (dx_dec(&s.running->hdr)) dx_wg_free(s.running);
+	if (dx_dec(&flag->hdr)) free(flag);
+}
+
+void dx_spawn_scoped(dx_task_closure f, dx_wg *running, dx_atomic *scope) {
+	dx_scoped *p = malloc(sizeof *p);
+	if (p == NULL) dx_panic_cstr("out of memory");
+	p->f = f;
+	p->running = running;
+	dx_share(&running->hdr);
+	dx_inc(&running->hdr);
+	dx_share(&scope->hdr);
+	dx_inc(&scope->hdr);
+	dx_task *t = dx_task_new(dx_task_closure_run, p, dx_sched.stack_size);
+	t->scope = scope;
+	dx_ready(t);
+}
+
+dx_atomic *dx_task_scope(void) {
+	dx_worker *w = dx_worker_now();
+	return w == NULL || w->current == NULL ? NULL : w->current->scope;
 }
 
 /* The task's stack and its size name the stack it is running on, which

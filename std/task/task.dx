@@ -1,0 +1,149 @@
+// Task scopes: tasks that end before the block that started them
+// (docs/scopes.md). A Scope is bound by with, and every task it starts
+// is its child. wait() parks until all of them have ended and returns
+// the first error, each child's result comes back through its Handle,
+// and the first child to fail cancels the others.
+//
+//   with s = task.scope() {
+//       let a = s.start(fn() { return fetch(u1) })
+//       let b = s.start(fn() { return fetch(u2) })
+//       s.wait()?
+//       use(a.take(), b.take())
+//   }
+//
+// A block left without wait(), by a ?, a return or a break, cancels the
+// children and waits for them in the scope's destructor, dropping what
+// they returned. s.start is the scope's spawn, which is a keyword. A
+// child's closure captures what it uses by move, as a spawned closure
+// does, so what it captures must be shareable (SPEC §6.3). What it
+// returns need not be: a task hands its result and its error over once
+// it has ended and dropped everything else it held.
+//
+// Cancellation is seen by asking: check()? in a child ends it with
+// Cancelled once a sibling has failed, and cancelled() says the same as
+// a bool. Parking operations do not observe it yet.
+
+@build(os != "none")
+import "sync"
+import "prelude"
+
+/// Why a task of a scope was told to stop.
+pub enum Error {
+    /// A sibling failed, or the block was left without wait().
+    Cancelled
+    /// The scope's deadline passed.
+    DeadlineExceeded
+}
+
+/// The reason as text: "task cancelled" or "task deadline exceeded".
+pub fn (e: Error) message() -> string {
+    return match e {
+        Cancelled        => "task cancelled"
+        DeadlineExceeded => "task deadline exceeded"
+    }
+}
+
+// What a scope's children share with it: the count of those still
+// running, the flag that cancels them, and the first error. The task
+// that sets the flag first stores its error; the others drop theirs.
+struct Shared[E] {
+    running: sync.WaitGroup
+    cancel: sync.AtomicInt
+    first: sync.Mutex[Option[E]]
+}
+
+/// A set of tasks that ends at a brace. Bind one with with:
+/// with s = task.scope() { ... }.
+pub struct Scope[E] {
+    sh: Shared[E]
+}
+
+/// The result of one task of a scope, read by take() once the scope
+/// has waited.
+pub struct Handle[T] {
+    slot: sync.Mutex[Option[T]]
+}
+
+/// A scope whose tasks return any error, boxed: Scope[Error].new().
+pub fn scope() -> Scope[prelude.Error] {
+    return Scope[prelude.Error].new()
+}
+
+/// A scope whose tasks return Result[T, E] for any T.
+pub fn Scope[E].new() -> Scope[E] {
+    return Scope{ sh: Shared[E]{ running: sync.wait_group(), cancel: sync.atomic(0), first: cell[Option[E]](None) } }
+}
+
+// cell is sync.mutex without its bound: what it holds is put there by a
+// task that has ended by the time the parent reads it (launch).
+@builtin fn cell[T](v: own T) -> sync.Mutex[T]
+
+// launch runs f as a new task of the scope whose wait group is running
+// and whose flag is cancel. The task counts itself in running until it
+// has dropped f, so that once running is zero nothing of the task
+// refers to what it stored (deox.h, dx_spawn_scoped).
+@builtin fn launch(running: sync.WaitGroup, cancel: sync.AtomicInt, f: own fn())
+
+/// Starts f as a task of the scope and returns the handle its result
+/// comes back through. f is a closure, which captures what it uses by
+/// move. When f returns an error, the scope's other tasks are
+/// cancelled and wait() returns it, unless another task failed first.
+pub fn (s: Scope[E]) start[T](f: own fn() -> Result[T, E]) -> Handle[T] {
+    let slot = cell[Option[T]](None)
+    let out = slot.copy()
+    let cancel = s.sh.cancel.copy()
+    let first = s.sh.first.copy()
+    s.sh.running.add(1)
+    launch(s.sh.running, s.sh.cancel, fn() {
+        match f() {
+            Ok(v)  => {
+                out.swap(Some(v))
+            }
+            Err(e) => {
+                if cancel.compare_swap(0, 1) { first.swap(Some(e)) }
+            }
+        }
+    })
+    return Handle{ slot: slot }
+}
+
+/// Parks until every task of the scope has ended, and returns the
+/// first error one of them returned, or Ok when none did. It consumes
+/// the scope: after it, the handles' results may be taken.
+pub fn (s: own Scope[E]) wait() -> Result[(), E] {
+    let Scope{ sh } = s
+    sh.running.wait()
+    let err = sh.first.swap(None) or return Ok
+    return Err(err)
+}
+
+/// Whether the scope has been cancelled: one of its tasks failed.
+pub fn (s: Scope[E]) is_cancelled() -> bool {
+    return s.sh.cancel.load() != 0
+}
+
+/// Cancels the tasks still running and waits for them: the end of a
+/// block left without wait(). Their results and errors are dropped.
+fn (s: own Scope[E]) drop() {
+    s.sh.cancel.store(1)
+    s.sh.running.wait()
+}
+
+/// The task's result. Call it after the scope's wait()? has returned:
+/// every task has then succeeded. A handle of a task that failed, or
+/// that has not ended, panics.
+pub fn (h: own Handle[T]) take() -> T {
+    return h.slot.swap(None) or panic("take of a task that has not ended or returned an error: take a handle after s.wait()?, which waits for every task and returns the first error")
+}
+
+/// Whether the scope the current task belongs to has been cancelled;
+/// false outside a scope.
+@builtin pub fn cancelled() -> bool
+
+/// Err(Cancelled) when the scope the current task belongs to has been
+/// cancelled, for a loop that computes without parking:
+/// task.check()? ends the task there.
+pub fn check() -> Result[(), Error] {
+    if cancelled() { return Err(Cancelled) }
+    return Ok
+}

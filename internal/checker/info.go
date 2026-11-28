@@ -274,6 +274,10 @@ type ClosureInfo struct {
 	Sig      *types.Signature
 	Captures []*types.Var // outer variables used, in first-use order
 	Escapes  bool
+	// Task is set on a closure that is the body of a task: spawned, or
+	// passed to a task scope's spawn. What it captures crosses to the
+	// task, so the closure's builder marks it shared.
+	Task bool
 	// mutated are the captures the body assigns, mutates or moves.
 	mutated map[*types.Var]bool
 }

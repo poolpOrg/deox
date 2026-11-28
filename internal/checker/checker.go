@@ -115,6 +115,10 @@ type Checker struct {
 	// spawning marks the expression under a spawn, which adds the
 	// shareability requirement on captures and moved arguments.
 	spawning bool
+	// startingTask marks a closure passed to a task scope's start: it
+	// is held to spawn's rules but is a closure value, whose environment
+	// drops its captures, so its body may not consume them.
+	startingTask bool
 	// calleeSel is the selector being checked as the callee of a call:
 	// there a method is looked for before a field of the same name.
 	calleeSel *ast.SelectorExpr

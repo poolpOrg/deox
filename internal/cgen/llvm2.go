@@ -1207,6 +1207,14 @@ func (l *llGen) closureValue(lit *ast.FuncLit) llVal {
 		env = l.alloca(fmt.Sprintf("[%d x i8]", lo.size), lo.align, "env")
 	}
 	l.fillEnv(env, lo, caps, ci.Escapes, !ci.Escapes)
+	if ci.Task && ci.Escapes {
+		// The body of a task of a scope: what it captures crosses.
+		for i, c := range caps {
+			if fn := l.g.shareFn(c.t); fn != "" && !c.v.Borrowed {
+				l.emit("call void @%s(ptr %s)", l.shareBridge(c.t, fn), l.gep(env, lo.fields[i].off))
+			}
+		}
+	}
 	dropName := "null"
 	if ci.Escapes && len(caps) > 0 {
 		dropName = envName + "_drop"
