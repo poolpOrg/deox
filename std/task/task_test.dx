@@ -73,7 +73,10 @@ fn spin() -> Result[int, Fail] {
 
 @test fn leaving_without_wait_cancels_and_joins() {
     let ended = sync.atomic(0)
-    for round in 0..3 {
+    for round in 0..2 {
+        // The last round's scope, left by continue, cancelled its three
+        // and waited.
+        assert(ended.load() == 3 * round, f"round {round}: {ended.load()} ended")
         with s = Scope[Fail].new() {
             for _ in 0..3 {
                 let n = ended.copy()
@@ -83,12 +86,12 @@ fn spin() -> Result[int, Fail] {
                     return r
                 })
             }
-            if round == 1 { break }
-            if round == 2 { continue }
+            if round == 0 { continue }
+            break
         }
-        // The scope's destructor cancelled the three and waited.
-        assert(ended.load() == 3 * (round + 1), f"round {round}: {ended.load()} ended")
     }
+    // And the one left by break.
+    assert(ended.load() == 6, f"{ended.load()} ended")
 }
 
 fn leave_early(ended: sync.AtomicInt) -> Result[(), Fail] {

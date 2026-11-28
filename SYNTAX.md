@@ -838,6 +838,12 @@ with s = task.scope() {
 }                                       // left early: cancelled and joined
 ```
 
+The block either waits on every path that falls off its end or leaves
+by `?`, `return`, `break` or `continue`, which cancel and join; `take`
+comes after the `wait`. A scope is not bound by `let` nor kept in a
+field, and a function that starts tasks in its caller's scope takes it
+by borrow: `fn fan(s: task.Scope[Error])`.
+
 ## 12. Unsafe and foreign code
 
 ```

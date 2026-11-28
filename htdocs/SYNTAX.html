@@ -701,6 +701,11 @@ through the handle <code>start</code> returns:</p>
     s.wait()?                           // the first error, if any
     use(a.take(), b.take())
 }                                       // left early: cancelled and joined</pre>
+<p>The block either waits on every path that falls off its end or leaves
+by <code>?</code>, <code>return</code>, <code>break</code> or <code>continue</code>, which cancel and join; <code>take</code>
+comes after the <code>wait</code>. A scope is not bound by <code>let</code> nor kept in a
+field, and a function that starts tasks in its caller's scope takes it
+by borrow: <code>fn fan(s: task.Scope[Error])</code>.</p>
 <h2 id="12-unsafe-and-foreign-code"><a href="#12-unsafe-and-foreign-code">12. Unsafe and foreign code</a></h2>
 <pre class="code">link "ssl"
 

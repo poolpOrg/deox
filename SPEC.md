@@ -1984,10 +1984,22 @@ returns a copy. `s.wait()` takes the scope by own, parks until
 every child has ended, and returns `Ok` or the first error a child
 returned; the first child to fail cancels its siblings, and the errors
 after it are dropped. `h.take()` takes the handle by own and returns the
-child's value; it panics when the child failed or has not ended, so it
-is called after `s.wait()?`. A block left without `wait`, by `?`,
-`return`, `break` or `continue`, runs the scope's destructor, which
-cancels the children, waits for them and drops what they returned.
+child's value, and is called after `s.wait()?`. A block left without
+`wait`, by `?`, `return`, `break` or `continue`, runs the scope's
+destructor, which cancels the children, waits for them and drops what
+they returned. The checker holds a scope to four rules, each refusal
+saying what to write. A `Scope` is bound only by `with`: not by `let`,
+not by an `own` parameter, not in a field; a function that starts
+tasks in its caller's scope takes the scope by borrow. Every path that
+falls off the end of the `with` body has called `s.wait()`; the paths
+that leave by `?`, `return`, `break`, `continue` or a panic need not.
+`h.take()` of a handle bound from `s.start`, or called on the `start`
+itself, is refused where some path to it has not waited; a handle the
+checker does not trace to its scope, one kept in a list, panics at
+run time when its child failed or has not ended. And
+`task.Scope[E].new()` needs `task.Error` to lift into `E` (§7.2): `E`
+is `Error`, or an enum with a variant whose one payload is
+`task.Error`, so that a cancellation has somewhere to go.
 Cancellation is seen by asking: `task.check()` returns
 `Err(task.Error.Cancelled)` in a task of a cancelled scope and
 `task.cancelled()` says so as a bool, both false outside a scope; no
@@ -1995,9 +2007,8 @@ parking operation observes it yet. A child's result and error need not
 be shareable: a child is taken off its scope's count only once it has
 returned, collected its cycles and dropped its closure, so when `wait`
 returns nothing of the child refers to what it handed over. Not built
-yet: the static checks on `wait` and `take`, cancellation at park
-points, deadlines and nesting, and borrowing from the enclosing frame
-(docs/scopes.md, steps 2 to 7).
+yet: cancellation at park points, deadlines and nesting, and borrowing
+from the enclosing frame (docs/scopes.md, steps 3 to 7).
 
 **`@noblock` is a checked promise that a function never parks.** A
 function declared `@noblock` (SYNTAX.md §16) may reach nothing that
