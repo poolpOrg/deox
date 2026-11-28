@@ -32,6 +32,8 @@ func flagSample(t *testing.T, name string) []string {
 		return []string{"-fuzz=parse_never_panics"}
 	case "-fuzztime=":
 		return []string{"-fuzztime=30s"}
+	case "-cttime=":
+		return []string{"-cttime=10s"}
 	case "-sched=":
 		return []string{"-sched=seeds:20"}
 	}

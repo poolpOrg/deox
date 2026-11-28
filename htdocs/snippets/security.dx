@@ -1,5 +1,8 @@
 // Snippets for security.html. htdocs/check.py runs `deox check` on this
 // file.
+import "crypto/hmac"
+import "crypto/sha256"
+import "crypto/subtle"
 import "ffi"
 import "zlib.h"
 link "z"
@@ -37,6 +40,18 @@ fn checksum(xs: []u8) -> u32 {
 // The one place this file reaches C, and the one grep finds.
 fn zlib_version() -> string {
     unsafe { return ffi.from_cstring(zlib.zlibVersion()) }
+}
+
+fn verify(key: string, msg: string, tag: string) -> bool {
+    let expected = hmac.sum(sha256.hash, key, msg)
+    return subtle.equal(tag, expected)
+}
+
+// Timed by deox test -ct: tags of zeros against random ones, compared by
+// Welch's t-test.
+@ct_test(32)
+fn verify_time(tag: string) {
+    discard verify("a key", "a message", tag)
 }
 
 fn main() {
