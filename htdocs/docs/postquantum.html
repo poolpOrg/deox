@@ -28,7 +28,8 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>postquantum.md</b></nav>
 <main>
 <h1 id="post-quantum-cryptography-a-design-sketch"><a href="#post-quantum-cryptography-a-design-sketch">Post-quantum cryptography: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. Nothing below is built. It is
+<p>Status: a sketch, not a decision. Steps 1 and 2 of "How it would be
+built" are done, and their <em>Done</em> paragraphs say what was built. It is
 written to find out whether ML-KEM (FIPS 203) and ML-DSA (FIPS 204)
 can be written in deoxlang under <code>Secret[T]</code> (docs/secrets.md), so that
 the checker holds them to constant time, and checked against NIST's
@@ -322,12 +323,65 @@ averages of 150 to 240); a release build hashing 64 KiB, run six
 times each way, interleaved, gave medians of 190 µs before and
 after.</p>
 </li>
-<li><strong>ML-KEM.</strong> <code>std/crypto/mlkem</code>, all three parameter sets, as above,
+<li>
+<p><strong>ML-KEM.</strong> <code>std/crypto/mlkem</code>, all three parameter sets, as above,
 with <code>scripts/crypto_vectors.py pq</code> writing
 <code>vectors_test.dx</code> from ACVP, CCTV and Wycheproof. Test: every
 vector; <code>Compress</code> and <code>Decompress</code> against exact rationals for
 every input; the OpenSSL interop test; <code>TestSecrets</code> refusing the
-two broken copies; the benchmarks.</li>
+two broken copies; the benchmarks.</p>
+<p><em>Done.</em> <code>std/crypto/mlkem</code> holds the three sets as
+<code>DecapsulationKey512</code>, <code>768</code> and <code>1024</code> and their
+<code>EncapsulationKey</code>s (sets.dx), over <code>Ek[K]</code> and <code>Dk[K]</code>, generic over
+the rank, in mlkem.dx; what takes randomness is in mlkem_rand.dx, as
+<code>x25519</code> keeps its own. The field follows Go's crypto/mlkem rather
+than the reference's Montgomery form: coefficients are <code>Secret[u16]</code>
+in [0, q), reduced by a conditional subtraction made of the top bit
+of a wrapped difference, and by Barrett's multiplication by 5039
+and a shift by 24, which is also how <code>compress</code> divides by q. The
+public parts, t̂ and the matrix Â, are <code>[256]u16</code>, and an
+encapsulation key keeps Â expanded so that each encapsulation does
+not sample it again; a decapsulation key is wiped where its scope
+ends, since it holds nothing to drop. <code>seed()</code> is an <code>Option</code>: a
+key read from its expanded form has none. Reading the expanded form
+checks the encapsulation key inside it for the modulus too, which
+§7.3 does not ask and nothing valid fails. The package declassifies
+at three places: ρ and t̂ in key generation, the public key, and
+<code>reveal</code>, for what leaves as a string. <code>sha3.Shake</code> gained <code>update_bytes</code>, which <code>Hasher</code> had.
+<code>scripts/crypto_vectors.py pq</code> (scripts/pq_vectors.py) writes the
+tables, 1.5 MB though the files are ten: an output is kept as its
+SHA3-256, and an input that another case computes (a seed's key, a
+key with coefficients raised by q, a message's ciphertext, one with
+a byte changed) as what it is computed from. Every case of ACVP's
+keyGen and encapDecap files passes for the three sets, every case of
+Wycheproof's <code>mlkem_*</code> files (key generation, encapsulation with its
+malformed keys, decapsulation with its malformed ciphertexts and
+seeds, and expanded keys), and CCTV's modulus and strcmp vectors.
+CCTV's unlucky and accumulated vectors were made for the draft of
+FIPS 203, whose key generation hashed d without the rank, and are
+not used; Go's accumulated vectors stand in: a hundred rounds in
+mlkem_test.dx for ML-KEM-768, against the hash Go's test publishes,
+and for 1024 against Go's own run, and ten thousand of each in
+<code>TestMLKEMAccumulated</code> (internal/testrun), against Go's crypto/mlkem
+computed beside it. Wycheproof's seeds whose matrix needs many
+rejections take the place of the unlucky ones. Tests besides:
+<code>compression_is_exact</code> holds <code>Compress_d</code> and <code>Decompress_d</code> to
+exact rationals for every input and every d; the field against the
+integers; the NTT's tables, its round trip and its product against
+schoolbook multiplication in the ring; the public API and its
+messages. <code>TestMLKEMOpenSSL</code> (internal/cgen) checks the keys of
+openssl's seed, decapsulates openssl's ciphertext, hands openssl our
+seed as PKCS #8 and has it decapsulate ours, at each set; it needs
+OpenSSL 3.5, and CI's Ubuntu has 3.0, so the cgen job allows its
+skip and it runs on macOS's Homebrew OpenSSL. <code>TestSecretsMLKEM</code>
+(internal/checker) checks the package clean, and a copy with
+compression as a division by q and a copy that picks the result
+with an <code>if</code> each refused with the one error. The benchmarks are in
+bench/RESULTS.md: on a machine at a load of 90 to 140, ML-KEM-768
+took 237, 135 and 283 µs to make a key, encapsulate and
+decapsulate, against OpenSSL's 76, 49 and 77 and Go's 187, 591 and
+653.</p>
+</li>
 <li><strong>ML-DSA.</strong> <code>std/crypto/mldsa</code>, all three parameter sets, pure,
 hedged and deterministic, with contexts. Test: every ACVP vector of
 the pure interface; Wycheproof's; the OpenSSL interop test both
