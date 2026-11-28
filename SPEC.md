@@ -287,10 +287,8 @@ compilers write memory back before the block and read it again after;
 without `preserves_flags` the flags are lost; without `nostack` an
 amd64 block runs below the red zone. A block is never removed, nor
 moved across another, a `volatile` access or an atomic.
-Implementation status: the C backend compiles the amd64 and arm64
-blocks, and under `-backend=llvm` a function with `asm` is compiled
-in the C unit (docs/asm.md, step 3); riscv64's are checked and not
-compiled (step 5).
+Implementation status: both backends compile the amd64 and arm64
+blocks; riscv64's are checked and not compiled (docs/asm.md, step 5).
 
 ### 2.8 Deterministic cleanup
 
