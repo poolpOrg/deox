@@ -66,7 +66,8 @@ the [README](../README.md) and the [tutorial](tutorial/README.md).
   `runtime/deox_core.c`).
 - `std/` — the standard library: `prelude`, `io`, `os`, `path`, `flag`,
   `strings`, `unicode`, `regex`, `math`, `time`, `net`, `url`, `http`, `process`,
-  `context`, `sync`, `random`, `log`, `hash`, the cryptography
+  `context`, `sync`, `atomic` and `volatile` (memory orders and device
+  registers, in unsafe code), `random`, `log`, `hash`, the cryptography
   (`sha256`, `sha512`, `sha3`, `blake3`, `blake2`, `sha1`, `md5`, `hmac`, `hkdf`,
   `pbkdf2`, `subtle`, `password` for the passwords of users, over `argon2`,
   `scrypt` and `bcrypt`, the ciphers `chacha20`, `poly1305`,

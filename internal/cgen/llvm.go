@@ -95,7 +95,7 @@ func (g *Gen) llEligible(fn *types.Func) bool {
 			return false
 		}
 	}
-	return true
+	return !g.llKeepsInC(fn)
 }
 
 type llGen struct {
@@ -457,6 +457,22 @@ func (l *llGen) layoutOf(t types.Type) *llLayout {
 				fs = append(fs, nf{fieldC(f.Name), f.Type})
 			}
 			record(fs)
+			if o := x.Origin(); o.Attrs["packed"] {
+				// Every field at the next byte, and the struct at any.
+				var off int64
+				for i, f := range fs {
+					lo.fields[i].off = off
+					off += l.layoutOf(f.t).size
+				}
+				if len(fs) == 0 {
+					off = 1
+				}
+				lo.size, lo.align = off, 1
+			}
+			if a := x.Origin().Align; a > lo.align {
+				lo.align = a
+				lo.size = roundUp(lo.size, a)
+			}
 		case *types.Enum:
 			var maxSize, maxAlign int64 = 0, 1
 			lo.variants = map[string][]llField{}
@@ -3683,6 +3699,9 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 			l.fstringInto(fs, l.place(stripAnd(ci.Recv)))
 			return llVal{t: types.Unit, v: "undef"}
 		}
+	}
+	if op := checker.MemOp(fn); op != "" && ci.Kind == checker.CallFunc {
+		return l.memOp(op, ci)
 	}
 	if fn.Builtin && fn.Pkg != nil && fn.Pkg.Name == "math" && fn.Name() == "sqrt" {
 		l.declare("llvm.sqrt.f64", "declare double @llvm.sqrt.f64(double)")

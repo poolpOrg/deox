@@ -552,6 +552,8 @@ func (c *Checker) funcValue(op *operand, want types.Type) bool {
 		c.errorf(op.pos, "%s takes what one arena made in two or more parameters, which each call is checked to give it; it cannot be a function value. Wrap the call in a closure", op.fn.Name())
 	case len(op.fn.Sig.TypeParams) > 0:
 		c.errorf(op.pos, "%s is generic; wrap it in a closure to pass it", op.fn.Name())
+	case MemOp(op.fn) != "":
+		c.errorf(op.pos, "%s is compiled at each call, with the order written there, and is not a value: call it where it is needed", MemOp(op.fn))
 	case op.fn.Extern != "":
 		c.errorf(op.pos, "%s is a C function; declare the parameter with an extern \"c\" fn type to pass it", op.fn.Name())
 	case want != nil && !types.Identical(op.sig, ws):
@@ -951,6 +953,7 @@ func (c *Checker) unary(e *ast.UnaryExpr, want types.Type) *operand {
 		if x.mode == invalid {
 			return x
 		}
+		c.checkPackedAddr(e.X, e.At)
 		if x.arenaMut != "" {
 			c.errorf(e.At, "cannot borrow into %s, a mut field of what an arena made: it is replaced whole by assignment, and reading it copies it. Copy it into a variable, change that, and assign it back (docs/arenas.md)", x.arenaMut)
 			return c.invalidOp(e.At)
@@ -2990,6 +2993,9 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 				ok := false
 				if isOpen(ops[i]) {
 					ok = unifyOpen(pt, ops[i], binds)
+				} else if ptr, isPtr := pt.(*types.Ptr); isPtr && ops[i].rawPtr {
+					// &x in unsafe code is a pointer to x's type.
+					ok = types.Unify(ptr.Elem, ops[i].typ, binds)
 				} else {
 					ok = c.unifyArg(p, pt, ops[i].typ, binds)
 				}
@@ -3143,6 +3149,9 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 	}
 	if callee.fn != nil && callee.recv != nil && callee.fn.Pkg != nil && callee.fn.Pkg.Name == "prelude" {
 		c.checkBuiltinNeeds(callee.recv.typ, name, e.At)
+	}
+	if op := MemOp(callee.fn); op != "" {
+		c.checkMemOp(op, callee.fn, binds, bound, e.At)
 	}
 	c.checkCallConflicts(callee, asig, ops, bound)
 	c.holdCall(e, callee, asig, ops, bound, recvChg, opChg)

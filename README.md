@@ -161,7 +161,8 @@ Written in deox wherever it can be. `deox doc PACKAGE` documents any of
 it, and `deox doc -html -o site std` builds a site of all of it.
 
 - **System:** `os`, `os/process`, `os/term`, `os/pty`, `io`, `path`,
-  `flag`, `log`, `time` (with IANA time zones), `context`, `sync`.
+  `flag`, `log`, `time` (with IANA time zones), `context`, `sync`,
+  and `atomic` and `volatile` for unsafe code.
 - **Network:** TCP and UDP, HTTP/1.1, HTTP/2, TLS (through OpenSSL 3),
   WebSocket.
 - **Data:** `strings`, `unicode`, `regex`, `bytes`, `slices`, and JSON,

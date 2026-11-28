@@ -43,3 +43,17 @@ extern "c" fn memcpy(dst: *c_void, src: *c_void, n: size) -> *c_void
     }
     assert(dst[2] == c_uchar(0) && dst[4] == c_uchar(100), "memcpy read the string's bytes")
 }
+
+@test fn addresses_and_back() {
+    mut xs = [4]u32{}
+    xs[2] = 7
+    unsafe {
+        let a = address[u32](&xs[0])
+        let b = address[u32](&xs[2])
+        assert(b - a == 8, "two u32 apart")
+        let p = ptr_at[u32](b)
+        assert(*p == 7, "the element at the address")
+        *p = 9
+    }
+    assert(xs[2] == 9, "written through the pointer made of the address")
+}

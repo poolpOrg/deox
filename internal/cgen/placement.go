@@ -1,0 +1,265 @@
+package cgen
+
+import (
+	"fmt"
+	"reflect"
+	"strings"
+
+	"github.com/poolpOrg/deox/internal/ast"
+	"github.com/poolpOrg/deox/internal/checker"
+	"github.com/poolpOrg/deox/internal/types"
+)
+
+// Placement (docs/freestanding.md, step 4): @section puts a function or
+// a package-level value in the named section, @align(n) aligns a
+// value, and @export gives a function or a value a C symbol of the
+// host's choosing. The checker has made sure of the arguments and of C's
+// representation. Under the LLVM backend these functions stay in the C
+// unit (llKeepsInC), and the values are the C unit's as every value is.
+
+// sectionAttrC is a function's or a value's @section as C spells it,
+// with `used`: what is placed in a section is there for something
+// outside the program (a link script, a boot loader) even when nothing
+// in the program calls or reads it.
+func sectionAttrC(attrs []*ast.Attr) string {
+	s, ok := checker.AttrString(attrs, "section")
+	if !ok || !hasAttrNamed(attrs, "section") {
+		return ""
+	}
+	return fmt.Sprintf("__attribute__((section(%q), used)) ", s)
+}
+
+// varAttrC is what @align and @section ask of a package-level value's
+// definition, after its name.
+func varAttrC(vd *ast.ValueDecl) string {
+	if vd == nil {
+		return ""
+	}
+	var attrs []string
+	if n := checker.AttrAlign(vd.Attrs); n > 0 && hasAttrNamed(vd.Attrs, "align") {
+		attrs = append(attrs, fmt.Sprintf("aligned(%d)", n))
+	}
+	if s, ok := checker.AttrString(vd.Attrs, "section"); ok && hasAttrNamed(vd.Attrs, "section") {
+		attrs = append(attrs, fmt.Sprintf("section(%q)", s), "used")
+	} else if exportName(vd.Attrs) != "" {
+		// C reads it, and the program may not.
+		attrs = append(attrs, "used")
+	}
+	if len(attrs) == 0 {
+		return ""
+	}
+	return " __attribute__((" + strings.Join(attrs, ", ") + "))"
+}
+
+func hasAttrNamed(attrs []*ast.Attr, name string) bool {
+	for _, a := range attrs {
+		if a.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+// exportName is the C symbol @export gives a declaration, or "".
+func exportName(attrs []*ast.Attr) string {
+	if !hasAttrNamed(attrs, "export") {
+		return ""
+	}
+	s, _ := checker.AttrString(attrs, "export")
+	return s
+}
+
+// varExport is the symbol of an exported package-level value, or "".
+func (g *Gen) varExport(v *types.Var) string {
+	if vd := g.valueDecl(v); vd != nil {
+		return exportName(vd.Attrs)
+	}
+	return ""
+}
+
+// seedExports queues every exported function of the packages this unit
+// defines, which nothing in the program may call, and writes the C
+// function under the exported name that calls each.
+func (g *Gen) seedExports() {
+	for _, p := range g.info.Packages {
+		if g.pkg != nil && p != g.pkg {
+			continue
+		}
+		for _, d := range g.info.Decls[p] {
+			fd, ok := d.Decl.(*ast.FuncDecl)
+			if !ok || d.Func == nil || d.Func.Sig == nil {
+				continue
+			}
+			if name := exportName(fd.Attrs); name != "" {
+				g.exportFunc(g.instance(d.Func, nil), name, fd.Attrs)
+			}
+		}
+	}
+}
+
+// exportFunc writes the C face of an exported function: a function of
+// external linkage under the exported name, with C's signature, that
+// runs the generated one as a callback runs (SPEC §9): on the task's
+// stack when C called from a task, on one of its own when C called
+// from a thread of its own, and directly in a freestanding build,
+// which has the one stack its host gave it.
+func (g *Gen) exportFunc(inst *fnInst, name string, attrs []*ast.Attr) {
+	sig := inst.sig
+	var fields, params, args, inits []string
+	for i, p := range sig.Params {
+		ct := g.cType(p.Type)
+		fields = append(fields, fmt.Sprintf("%s a%d; ", ct, i))
+		params = append(params, fmt.Sprintf("%s a%d", ct, i))
+		args = append(args, fmt.Sprintf("a->a%d", i))
+		inits = append(inits, fmt.Sprintf("a%d", i))
+	}
+	rt := g.resultCType(sig)
+	assign, ret := "", ""
+	if sig.Result != nil && rt != "void" {
+		fields = append(fields, fmt.Sprintf("%s r; ", rt))
+		assign, ret = "a->r = ", " return a.r;"
+	}
+	if len(fields) == 0 {
+		fields = []string{"char _; "}
+	}
+	if len(params) == 0 {
+		params = []string{"void"}
+	}
+	// `used`: C calls it, and the program may not; the compiler keeps
+	// it however little the program says about it.
+	sec := sectionAttrC(attrs)
+	if sec == "" {
+		sec = "__attribute__((used)) "
+	}
+	if len(inits) == 0 {
+		inits = []string{"0"}
+	}
+	tag := g.uniqueName("dxx_" + sanitize(name))
+	fmt.Fprintf(&g.protos, "%s%s %s(%s);\n", sec, rt, name, strings.Join(params, ", "))
+	fmt.Fprintf(&g.funcs, "struct %s_args { %s};\n", tag, strings.Join(fields, ""))
+	fmt.Fprintf(&g.funcs, "static void %s_thunk(void *p) { struct %s_args *a = p; %s%s(%s); }\n", tag, tag, assign, g.entryV(inst), strings.Join(args, ", "))
+	fmt.Fprintf(&g.funcs, "%s%s %s(%s) { struct %s_args a = { %s }; dx_callback_call(%s_thunk, &a);%s }\n",
+		sec, rt, name, strings.Join(params, ", "), tag, strings.Join(inits, ", "), tag, ret)
+}
+
+// packedPlace reports whether a place is a field of a @packed struct,
+// which may lie at any address.
+func (g *Gen) packedPlace(e ast.Expr) bool {
+	sel, ok := unparen(e).(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+	s := g.info.Selections[sel]
+	if s == nil || s.Kind != checker.SelField {
+		return false
+	}
+	rt := s.Recv
+	for {
+		switch x := rt.(type) {
+		case *types.Ref:
+			rt = x.Elem
+			continue
+		case *types.Ptr:
+			rt = x.Elem
+			continue
+		}
+		break
+	}
+	n, ok := g.subst(rt).(*types.Named)
+	return ok && n.Origin().Attrs["packed"]
+}
+
+// unalignedC is the C type of t at an alignment of one byte, for a
+// pointer to a field of a packed struct: a typedef is the one place C
+// lets an attribute lower an alignment.
+func (g *Gen) unalignedC(t types.Type) string {
+	ct := g.cType(t)
+	key := "unaligned:" + ct
+	if name, ok := g.helpers[key]; ok {
+		return name
+	}
+	name := g.uniqueName("dxu1_" + sanitize(ct))
+	g.helpers[key] = name
+	fmt.Fprintf(&g.typeDefs, "typedef %s %s __attribute__((aligned(1)));\n", ct, name)
+	return name
+}
+
+// llKeepsInC reports whether a function stays in the C unit under the
+// LLVM backend for what it says about layout and placement: a function
+// with @section or @export, whose attributes the C compiler applies,
+// and one that reaches into a @packed struct, whose fields may lie at
+// any address: the IR's loads and stores assume their type's
+// alignment, and the C compiler knows better. The struct's layout is
+// the same in both units, which the C unit asserts.
+func (g *Gen) llKeepsInC(fn *types.Func) bool {
+	if fnAttr(fn, "section") || fnAttr(fn, "export") {
+		return true
+	}
+	if g.packedFns == nil {
+		g.packedFns = map[*ast.FuncDecl]bool{}
+	}
+	if v, ok := g.packedFns[fn.Decl]; ok {
+		return v
+	}
+	found := false
+	walkExprs(reflect.ValueOf(fn.Decl), func(e ast.Expr) {
+		if !found && packedIn(g.info.Types[e]) {
+			found = true
+		}
+	})
+	g.packedFns[fn.Decl] = found
+	return found
+}
+
+// packedIn reports whether t is a @packed struct, or a pointer, a ref
+// or an array of one.
+func packedIn(t types.Type) bool {
+	for t != nil {
+		switch x := t.(type) {
+		case *types.Named:
+			return x.Origin().Attrs["packed"]
+		case *types.Ptr:
+			t = x.Elem
+		case *types.Ref:
+			t = x.Elem
+		case *types.Array:
+			t = x.Elem
+		default:
+			return false
+		}
+	}
+	return false
+}
+
+var exprType = reflect.TypeOf((*ast.Expr)(nil)).Elem()
+
+// walkExprs calls f on every expression under v, an AST node or any
+// value holding them.
+func walkExprs(v reflect.Value, f func(ast.Expr)) {
+	switch v.Kind() {
+	case reflect.Interface, reflect.Pointer:
+		if v.IsNil() {
+			return
+		}
+		if v.Type().Implements(exprType) {
+			if e, ok := v.Interface().(ast.Expr); ok {
+				f(e)
+			}
+		}
+		walkExprs(v.Elem(), f)
+	case reflect.Struct:
+		for i := 0; i < v.NumField(); i++ {
+			if v.Type().Field(i).IsExported() {
+				walkExprs(v.Field(i), f)
+			}
+		}
+	case reflect.Slice, reflect.Array:
+		for i := 0; i < v.Len(); i++ {
+			walkExprs(v.Index(i), f)
+		}
+	case reflect.Map:
+		for it := v.MapRange(); it.Next(); {
+			walkExprs(it.Value(), f)
+		}
+	}
+}

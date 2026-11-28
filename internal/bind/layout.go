@@ -12,16 +12,17 @@ import (
 	"strings"
 )
 
-var layoutMark = regexp.MustCompile(`deox-layout-(\d+)`)
+var layoutMark = regexp.MustCompile(`deox-(layout|packed)-(\d+)`)
 
-// checkLayouts makes opaque each struct whose layout C was asked to
-// change (packed, under #pragma pack, or aligned) and does change: a
-// @c struct is laid out as C lays out a struct naturally (SPEC §9), and
-// binding one with another layout would read the wrong bytes. clang
-// says which: a probe compares each such struct with a copy of its
-// fields declared naturally, by size, alignment and every offset. When
-// the probe cannot say, every such struct is opaque; nothing is
-// guessed.
+// checkLayouts decides each struct whose layout C was asked to change
+// (packed, under #pragma pack, or aligned): a @c struct is laid out as
+// C lays out a struct naturally (SPEC §9), and a @c @packed one with
+// every field at the next byte; binding a struct with any other layout
+// would read the wrong bytes, so it is opaque. clang says which: a
+// probe compares each such struct with a copy of its fields declared
+// naturally, and with one declared packed, by size, alignment and
+// every offset. When the probe cannot say, every such struct is
+// opaque; nothing is guessed.
 func (b *binder) checkLayouts(clang string) {
 	var asked []*record
 	for _, r := range b.records {
@@ -65,6 +66,15 @@ func (b *binder) checkLayouts(clang string) {
 			fmt.Fprintf(&probe, "\n\t&& offsetof(%s, %s) == offsetof(struct deox_natural_%d, %s)", spell, f.name, i, f.name)
 		}
 		fmt.Fprintf(&probe, ", \"deox-layout-%d\");\n", i)
+		fmt.Fprintf(&probe, "struct deox_packed_%d {\n", i)
+		for _, f := range r.fields {
+			fmt.Fprintf(&probe, "\t__typeof__(((%s *)0)->%s) %s;\n", spell, f.name, f.name)
+		}
+		fmt.Fprintf(&probe, "} __attribute__((packed));\n_Static_assert(sizeof(%s) == sizeof(struct deox_packed_%d) && _Alignof(%s) == 1", spell, i, spell)
+		for _, f := range r.fields {
+			fmt.Fprintf(&probe, "\n\t&& offsetof(%s, %s) == offsetof(struct deox_packed_%d, %s)", spell, f.name, i, f.name)
+		}
+		fmt.Fprintf(&probe, ", \"deox-packed-%d\");\n", i)
 	}
 	if len(probed) == 0 {
 		return
@@ -85,22 +95,35 @@ func (b *binder) checkLayouts(clang string) {
 		failed()
 		return
 	}
-	args := append(append([]string{}, b.opts.Flags...), "-x", "c", "-fsyntax-only", "-w", path)
+	args := append(append([]string{}, b.opts.Flags...), "-x", "c", "-fsyntax-only", "-w", "-ferror-limit=0", path)
 	cmd := exec.Command(clang, args...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	if err := cmd.Run(); err == nil {
-		return
-	}
+	_ = cmd.Run()
+	// Every struct fails one of its two asserts, natural or packed,
+	// unless it is both (all bytes): no mark at all is another failure.
 	marks := layoutMark.FindAllStringSubmatch(stderr.String(), -1)
 	if len(marks) == 0 {
-		// It failed for another reason: say nothing is known.
 		failed()
 		return
 	}
+	notNatural, notPacked := map[int]bool{}, map[int]bool{}
 	for _, m := range marks {
-		if i, err := strconv.Atoi(m[1]); err == nil && i < len(probed) {
-			differs(probed[i])
+		if i, err := strconv.Atoi(m[2]); err == nil && i < len(probed) {
+			if m[1] == "layout" {
+				notNatural[i] = true
+			} else {
+				notPacked[i] = true
+			}
+		}
+	}
+	for i, r := range probed {
+		switch {
+		case !notNatural[i]:
+		case !notPacked[i]:
+			r.asPacked = true
+		default:
+			differs(r)
 		}
 	}
 }

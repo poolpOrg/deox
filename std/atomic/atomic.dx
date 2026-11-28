@@ -1,0 +1,65 @@
+// Atomic operations on an integer through a raw pointer, with C11's
+// memory orders: what lock-free structures, a kernel's per-CPU data
+// and memory shared with another process are built of. sync.AtomicInt
+// is built on them (docs/freestanding.md).
+//
+//   unsafe {
+//       atomic.store(&ready, 1, atomic.Order.Release)
+//       while atomic.load(&ready, atomic.Order.Acquire) == 0 { }
+//       let old = atomic.fetch_add(&count, 1, atomic.Order.Relaxed)
+//       if atomic.compare_swap(&owner, 0, me, atomic.Order.AcqRel) { ... }
+//       atomic.fence(atomic.Order.SeqCst)
+//   }
+//
+// The order is written as a variant at the call, never computed: it
+// decides the instruction. A load may not be Release or AcqRel, nor a
+// store Acquire or AcqRel, as in C, and the checker says which order
+// to write instead. compare_swap takes one order for a success and
+// derives the one for a failure, which reads only: Release fails as
+// Relaxed, AcqRel as Acquire.
+//
+// The pointee is an integer of 8 to 64 bits, or a type declared over
+// one. Arithmetic wraps, as the instruction does: fetch_add on the
+// largest value gives the smallest, with no panic, since another
+// processor may already have seen the sum.
+//
+// Every function but fence takes a raw pointer and is called in
+// unsafe; fence touches no memory of its own and is called anywhere.
+
+/// How an atomic operation is ordered against the memory operations
+/// around it (C11's memory_order).
+pub enum Order {
+    /// Atomic, and ordered against nothing else.
+    Relaxed
+    /// No read or write after it moves before it: a load that sees a
+    /// Release store sees what was written before that store.
+    Acquire
+    /// No read or write before it moves after it.
+    Release
+    /// Both Acquire and Release, for a read-modify-write.
+    AcqRel
+    /// AcqRel, and one total order of every SeqCst operation that
+    /// every processor agrees on.
+    SeqCst
+}
+
+/// The integer at p.
+@builtin pub fn load[T: numeric](p: *T, order: Order) -> T
+
+/// Writes v to p.
+@builtin pub fn store[T: numeric](p: *mut T, v: T, order: Order)
+
+/// Writes v to p and returns what it replaced.
+@builtin pub fn swap[T: numeric](p: *mut T, v: T, order: Order) -> T
+
+/// Writes desired to p if p holds expected, in one step; whether it
+/// did.
+@builtin pub fn compare_swap[T: numeric](p: *mut T, expected: T, desired: T, order: Order) -> bool
+
+/// Adds d to the integer at p, wrapping, and returns what it was
+/// before.
+@builtin pub fn fetch_add[T: numeric](p: *mut T, d: T, order: Order) -> T
+
+/// Orders the memory operations before it against those after it, as
+/// the order says, with no memory operation of its own.
+@builtin pub fn fence(order: Order)

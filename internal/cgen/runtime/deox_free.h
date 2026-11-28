@@ -50,6 +50,13 @@ __attribute__((noreturn)) void dx_stack_overflow(void);
 #define DX_UNROLL_FULL
 #endif
 
+/* A call into C and a call back from it. A hosted build switches
+ * stacks for both (SPEC §6.1, §9); here there is one stack, the
+ * host's, which the prologue check bounds by dx_stack_limit, so both
+ * are plain calls. */
+static inline void dx_foreign_call(void (*fn)(void *), void *arg) { fn(arg); }
+static inline void dx_callback_call(void (*fn)(void *), void *arg) { fn(arg); }
+
 /* Binds a declaration to a C symbol under another name. */
 #define DX_ASM_NAME(sym) __asm__(#sym)
 

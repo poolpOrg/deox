@@ -1,0 +1,63 @@
+// @packed and @align lay out a @c struct; @align, @section and
+// @export place a package-level value or a function, which then has
+// C's representation (docs/freestanding.md, step 4).
+import "ffi"
+
+@packed struct NotC { a: u8 }                       // ERROR "@packed lays out a C struct: write @c @packed struct NotC"
+@align(8) struct NotC2 { a: u8 }                    // ERROR "@align lays out a C struct: write @c @align struct NotC2"
+
+@c @packed struct Bad {
+    a: u8
+    s: string                                       // ERROR "field s of the @packed struct Bad is string, which may lie at any address"
+    w: [2]u32                                       // ERROR "field w of the @packed struct Bad is [2]u32"
+}
+
+@c @packed struct Gdt {
+    limit: u16
+    base: u64
+    tag: [4]u8
+}
+
+@c @align(3) struct Odd { a: u8 }                   // ERROR "@align(3) is not an alignment: write a power of two from 1 to 65536"
+@c @align(2) struct Low { a: u64 }                  // ERROR "@align(2) is below the 8 bytes Low needs"
+@c @align("x") struct Str { a: u8 }                 // ERROR "@align takes an alignment in bytes, an integer literal"
+@c @packed @align(2) struct PackedLow { a: u64 }
+
+@packed fn f() { }                                  // ERROR "@packed belongs before a struct, not before a function"
+@align(16) fn g() { }                               // ERROR "@align belongs before a struct or a package-level value, not before a function"
+@section(".text.boot") struct S { a: u8 }           // ERROR "@section belongs before a function or a package-level value, not before a struct"
+
+@section("bad name") fn h() { }                     // ERROR "is not a section name: write letters, digits"
+@section fn h2() { }                                // ERROR "@section takes a name, as a string literal"
+@export("2go") fn i() { }                           // ERROR "is not a C name: write letters, digits and _"
+@export("dx_start") fn j() { }                      // ERROR "would take a name the runtime defines"
+@export("main") fn j2() { }                         // ERROR "would take a name the runtime defines"
+
+@export("twice") fn k() { }
+@export("twice") fn l() { }                         // ERROR "is also written at 36:1: a C symbol names one thing"
+
+@export("gen") fn m[T](x: T) { }                    // ERROR "@export names one function for C, and m is generic"
+@export("strs") fn n(s: string) { }                 // ERROR "@export: parameter s of n is string, which C cannot hold"
+@export("muts") fn o(x: mut ffi.c_int) { }          // ERROR "@export: parameter x of o is mut, and C passes by value"
+@export("res") fn q() -> string { return "" }       // ERROR "@export: q returns string, which C cannot hold"
+
+struct T { n: int }
+@export("meth") fn (t: T) get() -> int { return t.n } // ERROR "@export names a top-level function for C, and get is a method"
+
+@export("name") let name: string = "x"              // ERROR "@export places name in the object as C sees it, and string has no C representation"
+@align(4096) let words: List[int] = List[int]()              // ERROR "@align places words in the object as C sees it"
+@align(4096) mut table: [512]u64 = [512]u64{}
+
+fn main() {
+    mut gd = Gdt{ limit: 1, base: 2, tag: [4]u8{} }
+    gd.base += 1
+    let lim = gd.limit
+    unsafe {
+        let t = &gd.tag
+        let p = &gd.base                            // ERROR "gd.base is a field of the @packed struct Gdt and may lie at any address"
+    }
+    bump(&gd.limit)                                 // ERROR "gd.limit is a field of the @packed struct Gdt"
+    print(f"{lim}")
+}
+
+fn bump(x: mut u16) { x += 1 }
