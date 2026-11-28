@@ -28,10 +28,10 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>capabilities.md</b></nav>
 <main>
 <h1 id="capabilities-per-package-a-design-sketch"><a href="#capabilities-per-package-a-design-sketch">Capabilities per package: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. Steps 1 and 2 are done: <code>@builtin</code>
-is the standard library's alone, and the checker records what each
-function uses. Steps 3 to 7 are not built: there is no <code>deox audit</code>,
-no <code>allow</code> line, and nothing is enforced yet. It is
+<p>Status: a sketch, not a decision. Steps 1 to 3 are done: <code>@builtin</code>
+is the standard library's alone, the checker records what each
+function uses, and <code>deox audit</code> reports it. Steps 4 to 7 are not
+built: there is no <code>allow</code> line, and nothing is enforced yet. It is
 written to find out whether the checker can tell, from the source
 alone, what each dependency of a program can do to the world outside
 it, and refuse a build where a dependency can do more than its
@@ -398,11 +398,36 @@ files names none would make them <code>net</code> again.
 root; a stream of a <code>Command</code> or a <code>Pipeline</code> may name a file, so
 starting one is <code>fs process</code>, the same shape as TLS.</p>
 </li>
-<li>**<code>deox audit</code>.** cmd/deox/auditcmd.go and its entry in
+<li>
+<p>**<code>deox audit</code>.** cmd/deox/auditcmd.go and its entry in
 cmd/deox/help.go: the report above, every hosted target, <code>-json</code>.
 Test: <code>TestAudit</code> in cmd/deox over a module in testdata with a
 local dependency that has an unsafe block in a <code>_linux.dx</code> file and
-one that dials, compared with a golden report.</li>
+one that dials, compared with a golden report.</p>
+<p><em>Done.</em> cmd/deox/auditcmd.go checks the package in DIR once for each
+target of <code>target.All</code> but <code>none</code> and merges what each build's
+<code>Info.Caps</code> says, per module. A module's lines are the places where
+its code names a function outside the module that uses something,
+under each capability of that function's set, so that a use inside
+a module is shown once, where it leaves it; its own sites, <code>unsafe</code>
+blocks with their function and length (<code>CapSite.End</code>, new) and C
+declarations, <code>link</code> lines and header imports; and, as <code>calls</code>, the
+places it names its own <code>extern "c"</code> functions. A line not found for
+every target that builds ends with those it is found for, an OS for
+all its architectures (<code>(linux)</code>), and the targets the package does
+not build for are named last; an error for the host fails the audit.
+The heading is the module with its directory or its locked version.
+<code>-json</code> writes the lines as objects, one a line. <code>TestAudit</code> runs it
+over cmd/deox/testdata/audit/app, whose dependency <code>fast</code> calls
+<code>strlen</code> and has an <code>unsafe</code> block in <code>sum_linux.dx</code>, and <code>fetch</code>
+dials, against <code>audit.golden</code> and <code>audit.json.golden</code>
+(<code>-update-audit</code> rewrites them); the dial makes the program not
+build for wasi/wasm32, which the report says. SPEC §8.3 has it.</p>
+<p>Until steps 4 and 5 there are no grants to show or exceed, so the
+heading has no <code>allowed:</code> and the audit exits 0 when it checks; and
+a module that calls into one with <code>ffi</code> or <code>unsafe</code> is charged them,
+as the root is for <code>fast.sum</code> in the golden.</p>
+</li>
 <li>**<code>allow</code> and the refusal.** <code>ParseManifest</code> in
 internal/checker/module.go reads <code>allow</code> lines; the checker compares
 each package's set with its line and reports the chain; <code>deox mod

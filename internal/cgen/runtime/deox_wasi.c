@@ -809,29 +809,67 @@ static void dx_wasm_main_task(void *arg) {
 	else dx_start();
 }
 
-/* std/web: the page's fetch, through deox_host.js. The import suspends
- * the whole module (JavaScript Promise Integration) until the response
- * is in, its length returned, or a negative errno; the body is then
- * copied out. A module only imports it when its program fetches. */
+#if !defined(DX_WASM_NO_TASKS)
+/* std/web: the page's fetch, through deox_host.js. The import starts
+ * the request and returns a number for it, or a negative errno; the
+ * task parks on that number, and the others run meanwhile. When the
+ * response is in the page calls dx_web_settle with its length, or a
+ * negative errno, which readies the task; it then copies the body out,
+ * and take gives the status. A fetch is the page's, so a program that
+ * fetches is linked with the scheduler, to be entered through
+ * dx_web_start, which is the page's way in: entered through _start
+ * instead, it is refused. A module only imports fetch when its program
+ * fetches. */
 __attribute__((import_module("deox_web"), import_name("fetch")))
 int32_t dx_web_fetch_import(const char *method, int32_t mlen, const char *url, int32_t ulen,
-	const char *ctype, int32_t clen, const char *body, int32_t blen, int32_t *status);
+	const char *ctype, int32_t clen, const char *body, int32_t blen);
 __attribute__((import_module("deox_web"), import_name("take")))
-void dx_web_take(char *dst);
+int32_t dx_web_take(int32_t id, char *dst);
+
+/* A task parked on a fetch, on its own stack while it waits. */
+typedef struct dx_web_wait {
+	int32_t id, len;
+	dx_task *task;
+	struct dx_web_wait *next;
+} dx_web_wait;
+
+static dx_web_wait *dx_web_waits;
 
 int dx_rt_web_fetch(dx_string method, dx_string url, dx_string content_type, dx_string body, dx_int *status, dx_string *out) {
-	int32_t st = 0;
-	int32_t n = dx_web_fetch_import(dx_str_data(method), (int32_t)method.len, dx_str_data(url), (int32_t)url.len,
-		dx_str_data(content_type), (int32_t)content_type.len, dx_str_data(body), (int32_t)body.len, &st);
-	if (n < 0) return -n;
-	char *buf = malloc(n > 0 ? (size_t)n : 1);
+	if (!dx_wasm_in_page) return ENOTSUP;
+	int32_t id = dx_web_fetch_import(dx_str_data(method), (int32_t)method.len, dx_str_data(url), (int32_t)url.len,
+		dx_str_data(content_type), (int32_t)content_type.len, dx_str_data(body), (int32_t)body.len);
+	if (id < 0) return -id;
+	dx_web_wait w = { id, 0, dx_wasm_cur, dx_web_waits };
+	dx_web_waits = &w;
+	dx_wasm_on_page++;
+	dx_wasm_park();
+	/* Settled: dx_web_settle took w off the list. */
+	if (w.len < 0) return -w.len;
+	char *buf = malloc(w.len > 0 ? (size_t)w.len : 1);
 	if (buf == NULL) return ENOMEM;
-	dx_web_take(buf);
-	*out = dx_str_from(buf, (dx_size)n);
+	*status = dx_web_take(id, buf);
+	*out = dx_str_from(buf, (dx_size)w.len);
 	free(buf);
-	*status = st;
 	return 0;
 }
+
+/* The page's word that fetch id is in, len bytes of it, or failed with
+ * the errno -len: its task is ready, and runs when the page next
+ * resumes the scheduler. A number no task waits on is let go. */
+void dx_web_settle(int32_t id, int32_t len) __attribute__((export_name("dx_web_settle")));
+void dx_web_settle(int32_t id, int32_t len) {
+	for (dx_web_wait **p = &dx_web_waits; *p; p = &(*p)->next) {
+		dx_web_wait *w = *p;
+		if (w->id != id) continue;
+		*p = w->next;
+		w->len = len;
+		dx_wasm_on_page--;
+		dx_ready(w->task);
+		return;
+	}
+}
+#endif
 
 /* What main does before the program: the arguments, the stack's limit
  * and the tables' hash keys. Nonzero when the program cannot start. */
@@ -876,15 +914,17 @@ int main(int argc, char **argv) {
 /* A page's way in (docs/web-event-loop.md), in place of _start: the
  * page's event loop is the scheduler's idle. dx_web_start runs the
  * program until no task is ready, and returns the nanoseconds until the
- * first sleeper's deadline; the page calls dx_web_resume when they have
- * passed, which runs it again until the next. When the main task ends
- * the program exits, as from main, through proc_exit. Between two calls
- * the module is off the stack and the page goes on. */
+ * first sleeper's deadline, or -1 when none sleeps and tasks wait on the
+ * page alone (a fetch); the page calls dx_web_resume when the time has
+ * passed or a fetch has settled, which runs it again until the next.
+ * When the main task ends the program exits, as from main, through
+ * proc_exit. Between two calls the module is off the stack and the page
+ * goes on. */
 int64_t dx_web_resume(void) __attribute__((export_name("dx_web_resume")));
 int64_t dx_web_resume(void) {
 	int64_t d = dx_wasm_schedule();
-	if (d < 0) exit(dx_wasm_status);
-	return d;
+	if (d == DX_WASM_ENDED) exit(dx_wasm_status);
+	return d == DX_WASM_PAGE ? -1 : d;
 }
 
 int64_t dx_web_start(void) __attribute__((export_name("dx_web_start")));

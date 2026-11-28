@@ -28,8 +28,8 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>games.md</b></nav>
 <main>
 <h1 id="a-game-framework-through-the-ffi-a-design-sketch"><a href="#a-game-framework-through-the-ffi-a-design-sketch">A game framework through the FFI: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Step 1 is done; its
-<em>Done</em> paragraph says what was built and how it is tested. The main
+<p>Status: a sketch, being built step by step. Steps 1 and 2 are done;
+their <em>Done</em> paragraphs say what was built and how it is tested. The main
 thread is docs/gui.md's (#85). It is written to find out whether a C
 game framework can be used from deoxlang as it is written, through
 <code>import "SDL3/SDL.h"</code>, by a small game that CI plays without a screen,
@@ -293,10 +293,29 @@ anonymous union member and prints the flags, under both backends;
 a test of its own rather than an entry of the tables, since it links
 the C that implements the header.</p>
 </li>
-<li><strong>The main thread</strong> is docs/gui.md's step 1 (#85), built there.
+<li>
+<p><strong>The main thread</strong> is docs/gui.md's step 1 (#85), built there.
 This step waits for it and adds what a game needs of it: a program
 that calls <code>SDL_Init</code> and makes a window inside <code>main_thread</code>, run
-on macOS-15 in step 4's job. It is not built twice.</li>
+on macOS-15 in step 4's job. It is not built twice.</p>
+<p><em>Done.</em> #85's step 1 landed <code>runtime.main_thread</code> (PR #138), and
+<code>TestSDLMainThread</code> (internal/cgen) imports SDL3's own
+<code>SDL3/SDL.h</code>, calls <code>SDL_Init</code> and makes a hidden window inside
+<code>main_thread</code>, polls its events and prints the video driver, under
+both backends: Cocoa on macOS, offscreen elsewhere. On macOS the
+same <code>SDL_Init</code> outside it, on a worker, is refused by SDL ("No
+available video device"), which shows the rule biting and that
+<code>main</code> is never on the first thread by luck. It skips where clang
+does not find SDL3, through <code>$CPATH</code> and <code>$LIBRARY_PATH</code> or
+Homebrew's prefix on macOS; step 4's job installs it. Importing the
+real header found two gaps, fixed here: Xcode's clang reports the
+SDK's <code>SDKSettings.json</code> before the header under <code>-H</code>, so the
+header import took it for the header and failed for every system
+header (the import now takes the first file at depth one that is the
+path); and <code>SDL_MAX_UINT64</code> and <code>SDL_SIZE_MAX</code> do not fit <code>int</code>, so
+a macro past it is bound as a <code>u64</code>. The umbrella test data has
+both macros.</p>
+</li>
 <li><strong>Small float structs by value.</strong> A C file of the test's that takes
 and returns <code>struct { float x, y; }</code> and <code>{ float r, g, b, a; }</code>,
 both ways across a callback too. Test: in <code>TestPrograms</code> and
