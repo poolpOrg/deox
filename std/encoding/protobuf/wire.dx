@@ -1,0 +1,272 @@
+// The wire format, a field at a time: what encode and decode are
+// written over, and what a message they cannot describe is written
+// with by hand.
+
+import "encoding/binary"
+
+/// How a field's value is laid out on the wire: the low three bits of
+/// its tag.
+pub enum Wire {
+    /// A varint: int32, int64, uint32, uint64, sint32, sint64, bool, an
+    /// enum.
+    Varint
+    /// Eight bytes, little-endian: fixed64, sfixed64, double.
+    Fixed64
+    /// A varint length and as many bytes: string, bytes, a message, a
+    /// packed repeated field.
+    Len
+    /// The start of a group, which proto2 had and proto3 does not.
+    StartGroup
+    /// The end of a group.
+    EndGroup
+    /// Four bytes, little-endian: fixed32, sfixed32, float.
+    Fixed32
+}
+
+/// The number of w on the wire, 0 to 5.
+pub fn (w: Wire) number() -> u64 {
+    return match w {
+        Varint     => 0
+        Fixed64    => 1
+        Len        => 2
+        StartGroup => 3
+        EndGroup   => 4
+        Fixed32    => 5
+    }
+}
+
+/// What went wrong decoding a message.
+pub enum Error {
+    /// The bytes are not a protobuf message: what was wrong, and the
+    /// byte offset in the message where it was noticed.
+    Malformed(at: size, msg: string)
+    /// Messages within messages deeper than limit, counting the
+    /// outermost as 0.
+    TooDeep(limit: int)
+    /// The message is len bytes, past the limit the call gave.
+    TooLarge(len: size, limit: size)
+    /// The bytes are a message, and not of the type decode was asked
+    /// for: what is wrong with the field at path, "at.y", "tags[2]".
+    Mismatch(path: string, msg: string)
+}
+
+/// The error as a sentence, starting "protobuf: ".
+pub fn (e: Error) message() -> string {
+    return match e {
+        Malformed(at, msg)   => f"protobuf: {msg} at byte {at}"
+        TooDeep(limit)       => f"protobuf: messages nested deeper than {limit}"
+        TooLarge(len, limit) => f"protobuf: a message of {len} bytes is past the limit of {limit}"
+        Mismatch(path, msg)  => f"protobuf: {path} {msg}"
+    }
+}
+
+/// The largest field number, 2^29 - 1.
+pub let max_field: u32 = 536870911
+
+/// A message being written: fields appended one at a time, each a tag
+/// and a value. Nothing is checked but the field number: a Writer
+/// writes what it is told, in the order it is told.
+///
+///   let mut w = protobuf.writer()
+///   w.tag(1, Wire.Len)
+///   w.bytes("ann")
+///   w.tag(2, Wire.Varint)
+///   w.varint(7)
+///   let wire = w.into_string()
+pub struct Writer {
+    buf: strbuf
+}
+
+/// An empty Writer.
+pub fn writer() -> Writer {
+    return Writer{ buf: strbuf() }
+}
+
+/// The bytes written so far.
+pub fn (w: Writer) len() -> size {
+    return w.buf.len()
+}
+
+/// Everything written, as a string of bytes.
+pub fn (w: own Writer) into_string() -> string {
+    let Writer{ buf } = w
+    return buf.into_string()
+}
+
+/// Writes the tag of field num with wire type t. A num of 0 or past
+/// max_field panics: no reader would take it.
+pub fn (w: mut Writer) tag(num: u32, t: Wire) {
+    if num == 0 || num > max_field {
+        panic(f"protobuf: field number {num} is outside 1 to {max_field}")
+    }
+    w.varint((num as u64) << 3 | t.number())
+}
+
+/// Writes v as a varint: seven bits a byte, least significant first,
+/// the top bit set on every byte but the last.
+pub fn (w: mut Writer) varint(v: u64) {
+    let mut x = v
+    while x >= 0x80 {
+        w.buf.push_byte(u8.truncate(x) | 0x80)
+        x = x >> 7
+    }
+    w.buf.push_byte(u8.truncate(x))
+}
+
+/// Writes v as four bytes, least significant first.
+pub fn (w: mut Writer) fixed32(v: u32) {
+    binary.push_u32_le(&w.buf, v)
+}
+
+/// Writes v as eight bytes, least significant first.
+pub fn (w: mut Writer) fixed64(v: u64) {
+    binary.push_u64_le(&w.buf, v)
+}
+
+/// Writes s as its length, a varint, and its bytes: a string, a bytes
+/// field, an encoded message or a packed list.
+pub fn (w: mut Writer) bytes(s: string) {
+    w.varint(s.len() as u64)
+    w.buf.push(s)
+}
+
+/// The zigzag form of a signed number, which sint32 and sint64 write
+/// as a varint so that a small negative number is short: 0, -1, 1, -2
+/// are 0, 1, 2, 3.
+pub fn zigzag(n: i64) -> u64 {
+    return u64.truncate(n) << 1 ^ u64.truncate(n >> 63)
+}
+
+/// The signed number whose zigzag form is u.
+pub fn unzigzag(u: u64) -> i64 {
+    return i64.truncate(u >> 1) ^ -i64.truncate(u & 1)
+}
+
+/// A message being read, a field at a time: tag, then the value its
+/// wire type says, or skip. Every length is checked against what is
+/// left before anything is taken.
+///
+///   let mut r = protobuf.reader(wire)
+///   while !r.done() {
+///       let (num, t) = r.tag()?
+///       match num {
+///           1 => name = r.bytes()?
+///           _ => r.skip(t)?
+///       }
+///   }
+pub struct Reader {
+    data: string
+    at: size
+}
+
+/// A Reader at the start of data.
+pub fn reader(data: string) -> Reader {
+    return Reader{ data: data.copy(), at: 0 }
+}
+
+/// Whether everything has been read.
+pub fn (r: Reader) done() -> bool {
+    return r.at >= r.data.len()
+}
+
+/// The offset of the next byte to be read.
+pub fn (r: Reader) offset() -> size {
+    return r.at
+}
+
+fn (r: Reader) malformed(at: size, msg: string) -> Error {
+    return Malformed(at: at, msg: msg.copy())
+}
+
+/// The next field's number and wire type. A number of 0, a tag past 32
+/// bits and the wire types 6 and 7 are Malformed.
+pub fn (r: mut Reader) tag() -> Result[(u32, Wire), Error] {
+    let start = r.at
+    let v = r.varint()?
+    if v > 0xFFFFFFFF { return Err(r.malformed(start, "a tag past 32 bits")) }
+    let num = u32.truncate(v >> 3)
+    if num == 0 { return Err(r.malformed(start, "field number 0")) }
+    let t = match v & 7 {
+        0 => Wire.Varint
+        1 => Wire.Fixed64
+        2 => Wire.Len
+        3 => Wire.StartGroup
+        4 => Wire.EndGroup
+        5 => Wire.Fixed32
+        _ => return Err(r.malformed(start, f"wire type {v & 7}"))
+    }
+    return Ok((num, t))
+}
+
+/// The next varint. One of more than ten bytes, or whose tenth byte
+/// carries bits past 64, is Malformed.
+pub fn (r: mut Reader) varint() -> Result[u64, Error] {
+    let start = r.at
+    let mut v: u64 = 0
+    let mut shift: u64 = 0
+    while true {
+        if r.at >= r.data.len() { return Err(r.malformed(start, "a varint cut short")) }
+        let b = r.data[r.at]
+        r.at += 1
+        if shift == 63 && b > 1 { return Err(r.malformed(start, "a varint past 64 bits")) }
+        v = v | (b & 0x7F) as u64 << shift
+        if b < 0x80 { break }
+        shift += 7
+    }
+    return Ok(v)
+}
+
+/// The next four bytes, little-endian.
+pub fn (r: mut Reader) fixed32() -> Result[u32, Error] {
+    if r.data.len() - r.at < 4 { return Err(r.malformed(r.at, "a fixed32 cut short")) }
+    let v = binary.u32_le(r.data, r.at)
+    r.at += 4
+    return Ok(v)
+}
+
+/// The next eight bytes, little-endian.
+pub fn (r: mut Reader) fixed64() -> Result[u64, Error] {
+    if r.data.len() - r.at < 8 { return Err(r.malformed(r.at, "a fixed64 cut short")) }
+    let v = binary.u64_le(r.data, r.at)
+    r.at += 8
+    return Ok(v)
+}
+
+/// The next length and the bytes it counts. A length past what is
+/// left is Malformed, before anything is copied.
+pub fn (r: mut Reader) bytes() -> Result[string, Error] {
+    let start = r.at
+    let n = r.varint()?
+    if n > (r.data.len() - r.at) as u64 { return Err(r.malformed(start, f"a length of {n} past the end")) }
+    let from = r.at
+    r.at += n as size
+    return Ok(r.data[from..r.at].copy())
+}
+
+/// Skips a value of wire type t, the one the tag just read gave. A
+/// group is skipped to its end, with the groups inside it, at most 100
+/// deep; an EndGroup with no group open is Malformed.
+pub fn (r: mut Reader) skip(t: Wire) -> Result[(), Error] {
+    let mut open = 0
+    let mut next = t
+    while true {
+        match next {
+            Varint     => { discard r.varint()? }
+            Fixed64    => { discard r.fixed64()? }
+            Len        => { discard r.bytes()? }
+            Fixed32    => { discard r.fixed32()? }
+            StartGroup => {
+                open += 1
+                if open > max_depth { return Err(TooDeep(limit: max_depth)) }
+            }
+            EndGroup   => {
+                if open == 0 { return Err(r.malformed(r.at, "the end of a group that was not open")) }
+                open -= 1
+            }
+        }
+        if open == 0 { break }
+        let (_, t2) = r.tag()?
+        next = t2
+    }
+    return Ok(())
+}

@@ -79,6 +79,8 @@ func (p *printer) value(d *ast.ValueDecl) {
 	kw := "let "
 	if d.Mutable {
 		kw = "mut "
+	} else if d.Const {
+		kw = "const "
 	}
 	p.text(pub(d.Pub) + kw + d.Name)
 	if d.Type != nil {
@@ -253,6 +255,9 @@ func (p *printer) typ(t ast.Type) {
 			p.typeList(t.Args, ", ")
 			p.text("]")
 		}
+		if t.Unit != nil {
+			p.text("[" + format.UnitExpr(t.Unit) + "]")
+		}
 	case *ast.ArrayType:
 		text, ok := exprText(t.Len)
 		if !ok {
@@ -263,6 +268,8 @@ func (p *printer) typ(t ast.Type) {
 	case *ast.SliceType:
 		p.text("[]")
 		p.typ(t.Elem)
+	case *ast.ConstType:
+		p.text(t.Lit)
 	case *ast.TupleType:
 		p.text("(")
 		p.typeList(t.Elems, ", ")

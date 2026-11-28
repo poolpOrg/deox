@@ -1026,7 +1026,8 @@ func (c *Checker) fstring(e *ast.FString) *operand {
 }
 
 func (c *Checker) formattable(t types.Type) bool {
-	if tp, ok := t.(*types.TypeParam); ok && hasMarkerBound(tp, "formattable") {
+	if tp, ok := t.(*types.TypeParam); ok && (hasMarkerBound(tp, "formattable") || hasMarkerBound(tp, "numeric")) {
+		// Every type that is numeric is a number, which formats.
 		return true
 	}
 	switch x := t.(type) {
@@ -1797,6 +1798,10 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 		if ok && n.AssocFunc(e.Sel) != nil {
 			return c.assocRef(n, n.AssocFunc(e.Sel), e)
 		}
+		if ok && e.Sel == "from_bits" && types.IsSimd(n) {
+			// The float lanes whose encodings a Simd of integers holds.
+			return &operand{mode: convfn, typ: n, conv: "simd_from_bits", pos: e.At}
+		}
 		if ok && e.Sel == "from_bits" && c.bitsOf(n) != nil {
 			return &operand{mode: convfn, typ: n, conv: e.Sel, pos: e.At}
 		}
@@ -1875,6 +1880,11 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 	default:
 		c.describeNonValue(x, "selector")
 		return c.invalidOp(e.At)
+	}
+	if called && types.IsSimd(x.typ) && simdLaneOp(e.Sel) {
+		// A shuffle, or a float's encoding, whose result type the
+		// call's argument or the lane type decides (simd.go).
+		return &operand{mode: convfn, typ: x.typ, conv: "simd_" + e.Sel, recv: x, pos: e.At}
 	}
 	// Field access, through ref or, in unsafe code, through a raw pointer.
 	t := x.typ
@@ -2747,7 +2757,6 @@ func (c *Checker) instantiateFunc(x *operand, e *ast.IndexExpr) *operand {
 		c.errorf(e.At, "%s is not generic", funcDisplay(x.fn))
 		return c.invalidOp(e.At)
 	}
-	args := c.typeArgs(e)
 	// A function declared on a generic type already has the type's
 	// arguments: List[int].convert[string] gives it its own.
 	m := map[*types.TypeParam]types.Type{}
@@ -2757,6 +2766,19 @@ func (c *Checker) instantiateFunc(x *operand, e *ast.IndexExpr) *operand {
 			m[tp] = b
 		} else {
 			open = append(open, tp)
+		}
+	}
+	// A unit parameter takes a unit, mean[m / s](xs), read as one.
+	var args []types.Type
+	for i, ix := range e.Index {
+		if i < len(open) && open[i].Unit != nil {
+			a := c.unitArg(open[i], ix)
+			if a == nil {
+				return c.invalidOp(e.At)
+			}
+			args = append(args, a)
+		} else {
+			args = append(args, c.typeArg(ix))
 		}
 	}
 	if len(args) != len(open) {
@@ -2829,7 +2851,9 @@ func (c *Checker) call0(e *ast.CallExpr, want types.Type) *operand {
 	case builtinfn:
 		return c.builtinCall(callee, e)
 	case funcref:
-		return c.callSig(callee, e, want)
+		op := c.callSig(callee, e, want)
+		c.scopeCall(callee, e, op)
+		return op
 	case value:
 		sig, ok := types.Underlying(callee.typ).(*types.Signature)
 		if tp, isParam := callee.typ.(*types.TypeParam); isParam && !ok {
@@ -2969,6 +2993,8 @@ func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) 
 		return c.wordOf(callee, e)
 	case "float_to_bits", "float_from_bits":
 		return c.floatBits(callee, e)
+	case "simd_shuffle", "simd_shuffle_with", "simd_to_bits", "simd_from_bits":
+		return c.simdLaneCall(callee, e)
 	}
 	t := callee.typ
 	if len(e.Args) == 0 && callee.conv == "" {
@@ -3802,6 +3828,7 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 	if generic && want != nil && sig.Result != nil {
 		types.Unify(sig.Result, want, binds)
 	}
+	unmatched := false
 	pass := func(closures bool) {
 		for i, p := range params {
 			_, isClosure := bound[i].(*ast.FuncLit)
@@ -3857,8 +3884,18 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 				} else {
 					ok = c.unifyArg(p, pt, ops[i].typ, binds)
 				}
+				if !ok && bindUnitsOnly(pt, ops[i].typ, binds) {
+					// Another number: the argument check below says
+					// which conversion, as for a function not generic.
+					ok = true
+				}
 				if !ok {
-					c.errorf(ops[i].pos, "cannot use %s as %s for parameter %s of %s", c.describe(ops[i]), pt, p.Name, name)
+					unmatched = true
+					if hint := unitArgHint(exprString(e.Fun), pt, ops[i].typ, binds); hint != "" {
+						c.errorf(ops[i].pos, "%s", hint)
+					} else {
+						c.errorf(ops[i].pos, "cannot use %s as %s for parameter %s of %s", c.describe(ops[i]), pt, p.Name, name)
+					}
 				}
 			}
 		}
@@ -3898,8 +3935,37 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 				delete(binds, tp)
 			}
 		}
+		// A unit parameter only constants with no unit were passed for
+		// is no unit: sqrt(2.0) is the sqrt of an f64.
+		for _, tp := range sig.TypeParams {
+			if _, ok := binds[tp]; ok || tp.Unit == nil {
+				continue
+			}
+			for i, p := range params {
+				if op := ops[i]; op != nil && op.mode != invalid && op.untyped && !types.HasUnit(op.typ) && mentionsUnitParam(p.Type, tp) {
+					binds[tp] = &types.UnitArg{}
+					break
+				}
+			}
+		}
 		for _, tp := range sig.TypeParams {
 			if _, ok := binds[tp]; !ok {
+				if tp.Unit != nil && unmatched {
+					// The argument that should have said is refused.
+					return c.invalidOp(e.At)
+				}
+				if tp.Unit != nil {
+					mentioned := false
+					for _, p := range params {
+						mentioned = mentioned || mentionsUnitParam(p.Type, tp)
+					}
+					if !mentioned {
+						c.errorf(e.At, "cannot infer %s in %s: no argument has it and nothing here wants a unit; write it, %s[m](...)", tp.Name, name, name)
+					} else {
+						c.errorf(e.At, "cannot infer %s in %s: the arguments' units do not say what it is by matching alone; write it, %s[m](...)", tp.Name, name, name)
+					}
+					return c.invalidOp(e.At)
+				}
 				if fn := callee.fn; fn != nil && fn.Recv != nil && fn.Sig != nil && fn.Sig.Recv == nil && tp.Index < len(fn.Recv.TypeParams) {
 					c.errorf(e.At, "cannot infer %s for %s; write the type's arguments, %s[...].%s(...)", tp.Name, name, fn.Recv.Obj.Name(), fn.Name())
 					return c.invalidOp(e.At)
@@ -4452,6 +4518,8 @@ func containsParam(t types.Type) bool {
 	switch x := t.(type) {
 	case *types.TypeParam, *types.AssocRef:
 		return true
+	case *types.Basic:
+		return x.Unit.HasParam()
 	case *types.Named:
 		for _, a := range x.Args {
 			if containsParam(a) {

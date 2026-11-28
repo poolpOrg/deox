@@ -166,25 +166,30 @@ Written in deox wherever it can be. `deox doc PACKAGE` documents any of
 it, and `deox doc -html -o site std` builds a site of all of it.
 
 - **System:** `os`, `os/process`, `os/term`, `os/pty`, `io`, `path`,
-  `flag`, `log`, `time` (with IANA time zones), `context`, `sync`,
+  `flag`, `log`, `time` (with IANA time zones and calendar days),
+  `time/business` (holiday calendars, from data), `context`, `sync`,
   `task` (task scopes),
   and `atomic` and `volatile` for unsafe code.
 - **Network:** TCP and UDP, HTTP/1.1, HTTP/2, TLS (through OpenSSL 3),
   WebSocket, and QUIC's wire format.
 - **Data:** `strings`, `unicode`, `regex`, `bytes`, `slices`, and JSON,
-  CSV, hex, base64 and binary encodings; `peg`, parsers from parsing
-  expression grammars.
+  CSV, protocol buffers, hex, base64 and binary encodings; `peg`,
+  parsers from parsing expression grammars, decoded into typed trees.
 - **Databases:** `database/sql`, with a driver for SQLite; PostgreSQL's is a module of its own, [deox-postgres](https://github.com/poolpOrg/deox-postgres).
 - **Cryptography:** hashes, MACs, key derivation, password hashing,
-  AEADs, X25519 and Ed25519, all written in deox in constant time. RSA,
+  AEADs, X25519 and Ed25519, and the post-quantum ML-KEM, all written
+  in deox in constant time. RSA,
   ECDSA, ECDH and X.509 use the system's libcrypto.
 - **Compression and archives:** gzip, zlib, zstd and lz4 both ways; xz
   and bzip2 to decompress; tar and zip.
 - **Numbers:** `math`, `math/bigint`, `math/decimal` for money,
-  `math/random`, and `literal`, the shapes a type takes a literal in.
+  `math/rational`, `math/complex`, `math/random`, `tensor`, n-dimensional arrays of numbers, and
+  `literal`, the shapes a type takes a literal in.
+- **GPU:** `gpu`, a Vulkan device, buffers of device memory, and a
+  SPIR-V module run over them (docs/gpu.md).
 
-A program links OpenSSL or libcrypto only if it imports a package that
-needs them.
+A program links OpenSSL, libcrypto or the Vulkan loader only if it
+imports a package that needs them.
 
 ## Commands
 
@@ -213,6 +218,7 @@ deox web PATH                    build the program for wasi/wasm32 into a direct
 deox get DIR                     fetch the git dependencies of the module above DIR and write deox.lock and deox.sum
 deox mod tidy DIR                drop the requirements nothing imports, then fetch; mod verify DIR checks deox.sum;
                                  mod download fetches what deox.lock pins, mod vendor copies it under vendor/, mod graph and mod why PKG explain it
+deox audit DIR                   list what each module of the build of the package at DIR uses: files, network, processes, C, unsafe; -json
 deox doc PATH                    print the documentation of the package at PATH, or of one NAME in it; -html -o DIR writes a site
 deox prof FILE                   print a profile the program wrote (DEOX_CPUPROFILE, DEOX_MEMPROFILE): -tree, -collapsed, -html OUT
 deox lsp                         serve the Language Server Protocol on standard input and output

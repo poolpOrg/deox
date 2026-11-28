@@ -410,7 +410,7 @@ func TestTargetErrors(t *testing.T) {
 		want []string
 	}{
 		{args: []string{"check", "-target", "plan9/amd64", "testdata/debug.dx"}, want: []string{`unknown operating system "plan9"`, "linux"}},
-		{args: []string{"build", "-target", "linux/riscv64", "testdata/debug.dx"}, want: []string{`unknown architecture "riscv64"`, "arm64"}},
+		{args: []string{"build", "-target", "linux/riscv32", "testdata/debug.dx"}, want: []string{`unknown architecture "riscv32"`, "riscv64"}},
 		{args: []string{"build", "-target", "linux", "testdata/debug.dx"}, want: []string{"is not OS/ARCH", "linux/arm64"}},
 		{args: []string{"check", "testdata/debug.dx"}, env: []string{"DEOX_ARCH=mips"}, want: []string{"DEOX_ARCH", `unknown architecture "mips"`}},
 		{args: []string{"test", "-target", f, "../../std/encoding/hex"}, want: []string{"deox test builds the tests and runs them", f, target.Host().String(), "deox check -target " + f}},
@@ -577,7 +577,10 @@ func crossRunner(tg target.Target) string {
 //
 // The same for the other architecture's musl, linux-musl/ARCH, which
 // zig cc builds with the musl it carries (statically linked, so qemu
-// needs no sysroot to run it), and for linux/riscv64 (docs/targets.md).
+// needs no sysroot to run it), and for linux/riscv64 and
+// linux-musl/riscv64 (docs/targets.md), under both backends.
+// The inline assembly of docs/asm.md runs here for the other
+// architecture, as TestPrograms runs it for this one.
 func TestCrossBuildRuns(t *testing.T) {
 	slow(t, "cross-builds for the other architecture and runs the result under qemu")
 	if target.Host().OS != "linux" {
@@ -587,7 +590,9 @@ func TestCrossBuildRuns(t *testing.T) {
 	musl := glibc
 	musl.Libc = "musl"
 	riscv := target.Target{OS: "linux", Arch: "riscv64"}
-	for _, tg := range []target.Target{glibc, musl, riscv} {
+	riscvMusl := riscv
+	riscvMusl.Libc = "musl"
+	for _, tg := range []target.Target{glibc, musl, riscv, riscvMusl} {
 		t.Run(tg.String(), func(t *testing.T) { crossBuildRuns(t, tg) })
 	}
 }
@@ -625,24 +630,23 @@ func crossBuildRuns(t *testing.T, tg target.Target) {
 		t.Errorf("sum selftest for %s under %s: %v\n%s", tg, filepath.Base(runner), err, got)
 	}
 	// The same programs, built for this machine, say what the output must be.
-	for _, ex := range []string{"pipe", "sim", "debug"} {
+	for _, ex := range []string{"sum", "pipe", "sim", "debug", "inlineasm"} {
 		src := "../../examples/" + ex + ".dx"
-		if ex == "debug" {
+		switch ex {
+		case "debug":
 			src = "testdata/debug.dx"
+		case "inlineasm":
+			// docs/asm.md: the other architecture's blocks.
+			if tg.Arch == "riscv64" {
+				continue
+			}
+			src = "../../internal/cgen/testdata/inlineasm.dx"
 		}
 		native, cross := filepath.Join(dir, ex+"-native"), filepath.Join(dir, ex+"-cross")
 		if out, err := deox(t, cache, nil, "build", "-o", native, src); err != nil {
 			t.Fatalf("%s: %v\n%s", ex, err, out)
 		}
 		for _, backend := range []string{"c", "llvm"} {
-			if backend == "llvm" && tg.Arch == "riscv64" {
-				// Refused until docs/targets.md's step 2.
-				out, err := deox(t, cache, nil, "build", "-backend=llvm", "-target", tg.String(), "-o", cross, src)
-				if err == nil || !strings.Contains(out, "drop -backend=llvm") {
-					t.Errorf("%s for %s (llvm backend): want the refusal, got %v\n%s", ex, tg, err, out)
-				}
-				continue
-			}
 			if out, err := deox(t, cache, nil, "build", "-backend="+backend, "-target", tg.String(), "-o", cross, src); err != nil {
 				t.Errorf("%s for %s (%s backend): %v\n%s", ex, tg, backend, err, out)
 				continue
@@ -663,6 +667,31 @@ func crossBuildRuns(t *testing.T, tg target.Target) {
 			if (err == nil) != (werr == nil) || got != string(wantOut) {
 				t.Errorf("%s for %s (%s backend) under %s: %v\n%s\nnative (%v):\n%s", ex, tg, backend, filepath.Base(runner), err, got, werr, wantOut)
 			}
+		}
+	}
+	// The 16-bit floats (docs/f16.md): the other architecture's
+	// conversions, its instructions or the runtime's, give this one's
+	// bits under both backends.
+	half := "../../internal/checker/testdata/ok/half.dx"
+	native := filepath.Join(dir, "half-native")
+	if out, err := deox(t, cache, nil, "build", "-o", native, half); err != nil {
+		t.Fatalf("half: %v\n%s", err, out)
+	}
+	wantOut, werr := exec.Command(native).CombinedOutput()
+	if werr != nil {
+		t.Fatalf("half, built for this machine: %v\n%s", werr, wantOut)
+	}
+	for _, backend := range []string{"c", "llvm"} {
+		if backend == "llvm" && tg.Arch == "riscv64" {
+			continue
+		}
+		cross := filepath.Join(dir, "half-"+backend)
+		if out, err := deox(t, cache, nil, "build", "-backend="+backend, "-target", tg.String(), "-o", cross, half); err != nil {
+			t.Errorf("half for %s (%s backend): %v\n%s", tg, backend, err, out)
+			continue
+		}
+		if got, err := run(cross); err != nil || got != string(wantOut) {
+			t.Errorf("half for %s (%s backend) under %s: %v\n%s\nnative:\n%s", tg, backend, filepath.Base(runner), err, got, wantOut)
 		}
 	}
 }

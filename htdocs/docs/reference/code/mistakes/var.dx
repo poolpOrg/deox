@@ -1,4 +1,0 @@
-fn main() {
-    var x = 1
-    print(f"{x}")
-}

@@ -112,7 +112,7 @@ func cleanCommand(args []string, stdout, stderr io.Writer) int {
 	}
 	cache := cacheDir()
 	var dirs []string
-	for _, d := range []string{"obj", "bin", "rt", "debug", "run", "std"} {
+	for _, d := range []string{"obj", "bin", "rt", "debug", "run", "script", "std"} {
 		dirs = append(dirs, filepath.Join(cache, d))
 	}
 	if mods {

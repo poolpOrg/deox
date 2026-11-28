@@ -1,0 +1,22 @@
+// What a const declaration refuses before it is evaluated
+// (docs/consteval.md, step 2).
+
+fn one() -> u32 {
+    return 1
+}
+
+const missing: u32  // ERROR "const missing needs a value"
+
+@steps(1000) let budgeted: u32 = one()  // ERROR "@steps is the budget of a const's evaluation"
+
+@steps(100) let mut changing: u32 = 0  // ERROR "changing is a let mut, computed at start-up"
+
+@steps(1000) @steps(2000) const twice: u32 = one()  // ERROR "@steps is written twice"
+
+@steps("many") const words: u32 = one()  // ERROR "@steps takes one integer literal"
+
+@steps(0) const none: u32 = one()  // ERROR "@steps takes one integer literal"
+
+@steps(1000) fn helper() { }  // ERROR "@steps belongs before a const, not before a function"
+
+@embed("constdecl.dx") const text: string  // ERROR "@embed gives text its value"

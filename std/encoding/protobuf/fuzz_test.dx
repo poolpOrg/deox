@@ -1,0 +1,3 @@
+@fuzz fn decode_never_panics(data: string) {
+    discard decode[Every](data)
+}

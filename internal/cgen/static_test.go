@@ -148,7 +148,7 @@ func staticInit(c, name string) string {
 func testComputedData(t *testing.T) {
 	c := generateFile(t, "../checker/testdata/ok/evalsame.dx", "", nil)
 	body := initBody(t, c, "dxg_init")
-	for _, name := range []string{"table", "int_results", "loop_results", "shape_table", "point_table", "mixed_results", "hello", "norm"} {
+	for _, name := range []string{"table", "int_results", "loop_results", "shape_table", "point_table", "mixed_results", "hello", "norm", "halt", "halt_pair"} {
 		if staticInit(c, name) == "" {
 			t.Errorf("%s is not read-only static data", name)
 		}

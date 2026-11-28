@@ -49,6 +49,7 @@ type Gen struct {
 	variadicN   int                    // wrappers emitted by genVariadicCall
 	info        *checker.Info
 	main        *types.Package
+	repl        *REPL // an input of deox repl: the functions whose bodies are the session's (repl.go)
 
 	pre      strings.Builder // forward declarations
 	vars     strings.Builder // package-level variables, after the types are complete
@@ -264,10 +265,22 @@ func plainFunc(fn *types.Func) bool {
 	if fn.Pkg == nil || fn.Builtin || fn.Extern != "" || fn.Decl == nil || fn.Decl.Body == nil {
 		return false
 	}
-	if len(fn.Sig.TypeParams) > 0 || (fn.Recv != nil && len(fn.Recv.TypeParams) > 0) {
+	if generic(fn) {
 		return false
 	}
 	return true
+}
+
+// generic reports whether fn has instances: it or its receiver's type
+// has a type parameter that is not a unit's. Units are erased, so a
+// function generic only in units is plain to both backends.
+func generic(fn *types.Func) bool {
+	for _, tp := range fn.Sig.TypeParams {
+		if tp.Unit == nil {
+			return true
+		}
+	}
+	return fn.Recv != nil && len(fn.Recv.TypeParams) > 0
 }
 
 // externalName is the symbol of an external function, the same in every
@@ -340,7 +353,7 @@ func generate(info *checker.Info, tests bool, cov *coverPlan) (string, error) {
 		if d.Func == nil || d.Func.Sig == nil {
 			continue
 		}
-		if len(d.Func.Sig.TypeParams) > 0 || (d.Func.Recv != nil && len(d.Func.Recv.TypeParams) > 0) {
+		if generic(d.Func) {
 			continue
 		}
 		inst := g.instance(d.Func, nil)
@@ -1796,7 +1809,30 @@ func (g *Gen) ensureChanHelpers(c *types.Chan) {
 // ---------------------------------------------------------------------------
 // Function instances
 
+// eraseUnits drops the bindings of unit parameters: units are erased,
+// so a function generic only in units has one instance, under the name
+// it would have if it were not generic (docs/units.md).
+func eraseUnits(binds map[*types.TypeParam]types.Type) map[*types.TypeParam]types.Type {
+	n := 0
+	for tp := range binds {
+		if tp.Unit != nil {
+			n++
+		}
+	}
+	if n == 0 {
+		return binds
+	}
+	out := make(map[*types.TypeParam]types.Type, len(binds)-n)
+	for tp, t := range binds {
+		if tp.Unit == nil {
+			out[tp] = t
+		}
+	}
+	return out
+}
+
 func (g *Gen) instKey(fn *types.Func, binds map[*types.TypeParam]types.Type) string {
+	binds = eraseUnits(binds)
 	key := fmt.Sprintf("%p", fn)
 	if len(binds) > 0 {
 		var parts []string
@@ -1811,6 +1847,7 @@ func (g *Gen) instKey(fn *types.Func, binds map[*types.TypeParam]types.Type) str
 
 // instance returns the instance of fn under binds, queueing its emission.
 func (g *Gen) instance(fn *types.Func, binds map[*types.TypeParam]types.Type) *fnInst {
+	binds = eraseUnits(binds)
 	// Substitute the current function's bindings into the new ones so an
 	// instance inside a generic body is fully concrete.
 	if g.fn != nil && len(g.fn.inst.binds) > 0 {
@@ -2033,7 +2070,7 @@ func (g *Gen) isProgramMain(f *types.Func) bool {
 
 // emitFunc generates the body of an instance.
 func (g *Gen) emitFunc(inst *fnInst) {
-	if inst.fn.Extern != "" {
+	if inst.fn.Extern != "" || g.emitREPLFunc(inst) {
 		return
 	}
 	if g.bridge && g.llEligible(inst.fn) {

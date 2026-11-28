@@ -1,0 +1,260 @@
+// protobuf: messages of std/encoding/protobuf, for the test that
+// compares them with protoc's (TestProtobufInterop), whose .proto
+// declares the same message M.
+//
+//   protobuf NAME          the hex of case NAME, encoded
+//   protobuf decode HEX    the hex of the M that HEX encodes, encoded again
+//   protobuf tag N         encodes a struct whose tag N is a mistake, which panics
+import "encoding/hex"
+import "encoding/protobuf"
+import "os"
+import "strings"
+
+struct Inner {
+    @tag("proto", "1")
+    pub a: i32
+    @tag("proto", "2")
+    pub s: string
+}
+
+fn (x: Inner) encode_proto(w: mut protobuf.Writer) { protobuf.encode_to(x, &w) }
+fn Inner.decode_proto(data: string, depth: int) -> Result[Inner, protobuf.Error] { return protobuf.decode_at(data, depth) }
+
+type Color = i32
+
+fn (c: Color) proto_number() -> i32 { return c as i32 }
+fn Color.from_proto(n: i32) -> Color { return n as Color }
+
+struct M {
+    @tag("proto", "1")
+    pub i32v: i32
+    @tag("proto", "2")
+    pub i64v: i64
+    @tag("proto", "3")
+    pub u32v: u32
+    @tag("proto", "4")
+    pub u64v: u64
+    @tag("proto", "5,zigzag")
+    pub s32: i32
+    @tag("proto", "6,zigzag")
+    pub s64: i64
+    @tag("proto", "7,fixed")
+    pub f32v: u32
+    @tag("proto", "8,fixed")
+    pub f64v: u64
+    @tag("proto", "9,fixed")
+    pub sf32: i32
+    @tag("proto", "10,fixed")
+    pub sf64: i64
+    @tag("proto", "11")
+    pub fl: f32
+    @tag("proto", "12")
+    pub db: f64
+    @tag("proto", "13")
+    pub flag: bool
+    @tag("proto", "14")
+    pub name: string
+    @tag("proto", "15")
+    pub blob: bytes
+    @tag("proto", "16")
+    pub color: Color
+    @tag("proto", "17")
+    pub child: Inner
+    @tag("proto", "18")
+    pub maybe: Option[i64]
+    @tag("proto", "19")
+    pub label: Option[string]
+    @tag("proto", "20")
+    pub sub: Option[Inner]
+    @tag("proto", "21")
+    pub shade: Option[Color]
+    @tag("proto", "22")
+    pub nums: List[i32]
+    @tag("proto", "23,zigzag")
+    pub deltas: List[i64]
+    @tag("proto", "24,fixed")
+    pub words: List[u32]
+    @tag("proto", "25")
+    pub reals: List[f64]
+    @tag("proto", "26")
+    pub names: List[string]
+    @tag("proto", "27")
+    pub kids: List[Inner]
+    @tag("proto", "28")
+    pub colors: List[Color]
+    @tag("proto", "29,unpacked")
+    pub loose: List[u64]
+    @tag("proto", "30")
+    pub attrs: Map[string, string]
+    @tag("proto", "31")
+    pub counts: Map[string, i64]
+    @tag("proto", "32")
+    pub byid: Map[i32, Inner]
+    @tag("proto", "33")
+    pub names_by: Map[u64, string]
+    @tag("proto", "34")
+    pub bits: List[bool]
+    @tag("proto", "35")
+    pub floats: List[f32]
+    @tag("proto", "36,zigzag")
+    pub zz: Map[string, i32]
+}
+
+fn empty() -> M {
+    return M{
+        i32v: 0, i64v: 0, u32v: 0, u64v: 0, s32: 0, s64: 0, f32v: 0, f64v: 0, sf32: 0, sf64: 0,
+        fl: 0.0, db: 0.0, flag: false, name: "", blob: strings.to_bytes(""), color: 0 as Color,
+        child: Inner{ a: 0, s: "" }, maybe: None, label: None, sub: None, shade: None,
+        nums: List[i32](), deltas: List[i64](), words: List[u32](), reals: List[f64](), names: List[string](),
+        kids: List[Inner](), colors: List[Color](), loose: List[u64](), attrs: Map[string, string](),
+        counts: Map[string, i64](), byid: Map[i32, Inner](), names_by: Map[u64, string](), bits: List[bool](),
+        floats: List[f32](), zz: Map[string, i32](),
+    }
+}
+
+// The scalars at their extremes, and one of everything else.
+fn scalars() -> M {
+    let mut m = empty()
+    m.i32v = -2147483648
+    m.i64v = -9223372036854775808
+    m.u32v = 4294967295
+    m.u64v = 18446744073709551615
+    m.s32 = -2147483648
+    m.s64 = 9223372036854775807
+    m.f32v = 0xDEADBEEF
+    m.f64v = 18446744073709551615
+    m.sf32 = -7
+    m.sf64 = -9223372036854775808
+    m.fl = 1.5
+    m.db = -2.25
+    m.flag = true
+    m.name = "héllo, wörld"
+    m.blob = strings.to_bytes("\x00\x01\xfe\xff")
+    m.color = 2 as Color
+    m.child = Inner{ a: 150, s: "in" }
+    return m
+}
+
+// Options set to zero, lists and single-entry maps: what protoc writes
+// in one order only.
+fn containers() -> M {
+    let mut m = empty()
+    m.maybe = Some(0)
+    m.label = Some("")
+    m.sub = Some(Inner{ a: 0, s: "" })
+    m.shade = Some(0 as Color)
+    m.nums.push(1)
+    m.nums.push(-1)
+    m.nums.push(300)
+    m.deltas.push(-1)
+    m.deltas.push(-9223372036854775808)
+    m.words.push(1)
+    m.words.push(4294967295)
+    m.reals.push(0.5)
+    m.reals.push(-0.0)
+    m.names.push("a")
+    m.names.push("")
+    m.kids.push(Inner{ a: 1, s: "" })
+    m.kids.push(Inner{ a: 0, s: "" })
+    m.colors.push(1 as Color)
+    m.colors.push(9 as Color)
+    m.loose.push(5)
+    m.loose.push(0)
+    m.attrs.insert("k", "v")
+    m.counts.insert("n", -3)
+    m.byid.insert(-1, Inner{ a: 2, s: "x" })
+    m.names_by.insert(18446744073709551615, "max")
+    m.bits.push(true)
+    m.bits.push(false)
+    m.floats.push(-1.0)
+    m.zz.insert("z", -2)
+    return m
+}
+
+// Maps of many entries, which protoc writes in an order of its own.
+fn maps() -> M {
+    let mut m = empty()
+    for i in 0..20 {
+        m.attrs.insert(f"key{i}", f"value{i}")
+        m.counts.insert(f"c{i}", (i as i64) * -1000)
+        m.byid.insert((i as i32) - 10, Inner{ a: i as i32, s: "" })
+        m.names_by.insert((i as u64) * 1000000007, f"n{i}")
+    }
+    return m
+}
+
+struct NoTag {
+    pub a: i32
+}
+
+struct ZigzagU32 {
+    @tag("proto", "1,zigzag")
+    pub a: u32
+}
+
+struct Twice {
+    @tag("proto", "2")
+    pub a: i32
+    @tag("proto", "1")
+    pub b: i32
+    @tag("proto", "2")
+    pub c: string
+}
+
+struct Zero {
+    @tag("proto", "0")
+    pub a: i32
+}
+
+struct TooLarge {
+    @tag("proto", "536870912")
+    pub a: i32
+}
+
+struct Unknown {
+    @tag("proto", "1,packed")
+    pub a: List[i32]
+}
+
+struct UnpackedString {
+    @tag("proto", "1,unpacked")
+    pub a: List[string]
+}
+
+fn mistake(n: string) {
+    match n {
+        "notag"    => { discard protobuf.encode(NoTag{ a: 1 }) }
+        "zigzag"   => { discard protobuf.encode(ZigzagU32{ a: 1 }) }
+        "twice"    => { discard protobuf.encode(Twice{ a: 1, b: 2, c: "" }) }
+        "twicedec" => { discard protobuf.decode[Twice]("") }
+        "zero"     => { discard protobuf.encode(Zero{ a: 1 }) }
+        "large"    => { discard protobuf.encode(TooLarge{ a: 1 }) }
+        "unknown"  => { discard protobuf.encode(Unknown{ a: List[i32]() }) }
+        "unpacked" => { discard protobuf.decode[UnpackedString]("") }
+        _          => panic(f"no mistake {n}")
+    }
+}
+
+fn main() {
+    let args = os.args()
+    let what = args.get(1) or ""
+    let m = match what {
+        "empty"      => empty()
+        "scalars"    => scalars()
+        "containers" => containers()
+        "maps"       => maps()
+        "decode"     => {
+            let wire = hex.decode(args.get(2) or "") or panic("not hex")
+            match protobuf.decode[M](wire) {
+                Ok(x)  => x
+                Err(e) => panic(e.message())
+            }
+        }
+        "tag"        => {
+            mistake(args.get(2) or "")
+            panic("no panic")
+        }
+        _            => panic(f"usage: protobuf NAME | decode HEX | tag N, not {what}")
+    }
+    print(hex.encode(protobuf.encode(m)))
+}

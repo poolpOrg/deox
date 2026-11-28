@@ -1,0 +1,326 @@
+// Business-day calendars: which days of the week are not business
+// days, which holidays a market or a country closes on, and the range
+// of days those holidays are known for.
+//
+//   @embed("calendars/target.txt")
+//   let target_text: string
+//
+//   let target = business.parse(target_text)?
+//   if target.is_business(trade)? { settle(trade) }
+//   let both = target.join(business.parse(london_text)?)?    // TARGET+GBLO
+//
+// The package carries no holiday data: a program loads its calendars,
+// from a file it reads or one it embeds, in the form parse reads:
+//
+//   # TARGET, the ECB's settlement calendar
+//   calendar TARGET
+//   weekend sat sun
+//   covers 2000-01-01 2030-12-31
+//   2026-01-01 New Year's Day
+//   2026-04-03 Good Friday
+//
+// A day is a business day when it is not a weekend day and not a
+// holiday. Asking about a day outside the range the calendar covers is
+// an error, OutOfRange, rather than a guess: a schedule that runs past
+// the data says so instead of treating a holiday nobody listed yet as
+// a business day. weekends makes a calendar with no holidays, which
+// covers every day.
+
+import "strings"
+import "time"
+
+/// Why a calendar cannot be made, or cannot answer about a day.
+pub enum CalendarError {
+    /// day is outside first..last, the days the holidays of the
+    /// calendar named calendar are known for.
+    OutOfRange(calendar: string, day: time.Day, first: time.Day, last: time.Day)
+    /// Line line of the text parse was given is wrong: why says how.
+    Syntax(line: int, why: string)
+    /// The values calendar or join were given make no calendar: why
+    /// says why.
+    Invalid(why: string)
+}
+
+/// The message for an error, which says what to do about it.
+pub fn (e: CalendarError) message() -> string {
+    return match e {
+        OutOfRange(calendar, day, first, last) => out_of_range(calendar, day, first, last)
+        Syntax(line, why) => f"business: line {line}: {why}"
+        Invalid(why)      => f"business: {why}"
+    }
+}
+
+fn out_of_range(name: string, d: time.Day, first: time.Day, last: time.Day) -> string {
+    if d < first {
+        return f"business: {d} is before the data of calendar {name}, which starts {first}; load a calendar that covers {d.year()}"
+    }
+    return f"business: {d} is past the data of calendar {name}, which ends {last}; load a calendar that covers {d.year()}"
+}
+
+/// A holiday calendar: a name, the days of the week that are never
+/// business days, the holidays in order, and the first and last day
+/// the holidays are known for.
+pub struct Calendar {
+    name: string
+    // Bit w is set when weekday w, Sunday being 0, is not a business day.
+    weekend: int
+    // Sorted, each once, all within first..last.
+    holidays: List[time.Day]
+    first: time.Day
+    last: time.Day
+}
+
+fn day_name(w: int) -> string {
+    return match w { 0 => "sun", 1 => "mon", 2 => "tue", 3 => "wed", 4 => "thu", 5 => "fri", _ => "sat" }
+}
+
+// The first and last day of a calendar that covers every day: far
+// enough that no arithmetic on a Day reaches them, near enough that
+// their distance fits an int.
+let all_first: int = -1000000000000
+let all_last: int = 1000000000000
+
+/// A calendar named name, whose weekend is the weekdays listed (Sunday
+/// being 0 and Saturday 6, as Day.weekday() counts), closed on the
+/// holidays, which may come in any order, and covering first to last,
+/// both included. An error when a weekday is not 0 to 6, a holiday is
+/// listed twice or lies outside first..last, or last is before first.
+pub fn calendar(name: string, weekend: []int, holidays: []time.Day, first: time.Day, last: time.Day) -> Result[Calendar, CalendarError] {
+    let mask = weekend_mask(weekend)?
+    if last < first {
+        return Err(Invalid(why: f"calendar {name} ends {last}, before it starts {first}"))
+    }
+    let mut hs = List[time.Day]()
+    for h in holidays {
+        if h < first || h > last {
+            return Err(Invalid(why: f"holiday {h} of calendar {name} is outside the days it covers, {first} to {last}"))
+        }
+        hs.push(h)
+    }
+    hs.sort(fn(a, b) => a < b)
+    for i in 1..hs.len() {
+        if hs[i] == hs[i - 1] { return Err(Invalid(why: f"holiday {hs[i]} of calendar {name} is listed twice")) }
+    }
+    return Ok(Calendar{ name: name.copy(), weekend: mask, holidays: hs, first: first, last: last })
+}
+
+fn weekend_mask(weekend: []int) -> Result[int, CalendarError] {
+    let mut mask = 0
+    for w in weekend {
+        if w < 0 || w > 6 {
+            return Err(Invalid(why: f"a weekend day is a weekday from 0, Sunday, to 6, Saturday: got {w}"))
+        }
+        mask = mask | (1 << w)
+    }
+    return Ok(mask)
+}
+
+/// A calendar with no holidays, whose weekend is the weekdays listed
+/// (Sunday being 0), covering every day: weekends([6, 0]) is closed on
+/// Saturdays and Sundays and on nothing else. It is named by its
+/// weekend days, "sat sun". Panics when a weekday is not 0 to 6.
+pub fn weekends(weekend: []int) -> Calendar {
+    let mask = weekend_mask(weekend) or panic("business: a weekend day is a weekday from 0, Sunday, to 6, Saturday")
+    return Calendar{ name: mask_names(mask), weekend: mask, holidays: List[time.Day](), first: time.day_from_days(all_first), last: time.day_from_days(all_last) }
+}
+
+// The days of a weekend, Monday first: "sat sun".
+fn mask_names(mask: int) -> string {
+    let mut sb = strbuf()
+    for i in 1..8 {
+        let w = i % 7
+        if mask & (1 << w) == 0 { continue }
+        if sb.len() > 0 { sb.push(" ") }
+        sb.push(day_name(w))
+    }
+    return sb.into_string()
+}
+
+/// The calendar that text describes, in the form the package comment
+/// shows. A line is one of:
+///
+///   calendar NAME              the calendar's name, once, before the holidays
+///   weekend DAY...             the days of the week closed, mon to sun, once; none for an empty weekend
+///   covers FIRST LAST          the days the holidays are known for, once, before the holidays
+///   YYYY-MM-DD [NAME]          a holiday, its name optional
+///
+/// A `#` starts a comment to the end of the line, and a line with
+/// nothing else is skipped. The holidays may come in any order, each
+/// once, and each within covers; a weekend day listed as a holiday is
+/// taken. The names of the holidays are for the reader and are not
+/// kept. The error names the line, counted from 1.
+pub fn parse(text: string) -> Result[Calendar, CalendarError] {
+    let mut name: Option[string] = None
+    let mut mask: Option[int] = None
+    let mut first = time.day_from_days(0)
+    let mut last = time.day_from_days(0)
+    let mut covered = false
+    let mut hs = List[time.Day]()
+    let mut lines = List[int]()
+    let mut n = 0
+    for raw in strings.lines(text) {
+        n += 1
+        let line = strings.trim_space(strip_comment(raw))
+        if line.len() == 0 { continue }
+        let words = strings.split_n(line, " ", 2)
+        let head = words[0].copy()
+        let rest = if words.len() > 1 { strings.trim_space(words[1]) } else { "" }
+        if head == "calendar" {
+            if name != None { return Err(Syntax(line: n, why: "the calendar is named twice; write one calendar line")) }
+            if rest.len() == 0 || strings.contains(rest, " ") {
+                return Err(Syntax(line: n, why: f"calendar takes one name with no space: got \"{rest}\""))
+            }
+            name = Some(rest.copy())
+        } else if head == "weekend" {
+            if mask != None { return Err(Syntax(line: n, why: "the weekend is given twice; write one weekend line")) }
+            mask = Some(parse_weekend(rest, n)?)
+        } else if head == "covers" {
+            if covered { return Err(Syntax(line: n, why: "the range is given twice; write one covers line")) }
+            let mut ends = List[string]()
+            for w in strings.fields(rest) { ends.push(w.copy()) }
+            if ends.len() != 2 {
+                return Err(Syntax(line: n, why: f"covers takes the first and the last day, covers 2000-01-01 2030-12-31: got \"{rest}\""))
+            }
+            first = parse_one(ends[0], n)?
+            last = parse_one(ends[1], n)?
+            if last < first { return Err(Syntax(line: n, why: f"the range ends {last}, before it starts {first}")) }
+            covered = true
+        } else {
+            let d = parse_one(head, n)?
+            if name == None || !covered {
+                return Err(Syntax(line: n, why: f"holiday {d} comes before the calendar and covers lines; write them first"))
+            }
+            if d < first || d > last {
+                return Err(Syntax(line: n, why: f"{d} is outside the days the calendar covers, {first} to {last}"))
+            }
+            hs.push(d)
+            lines.push(n)
+        }
+    }
+    let nm = name or return Err(Syntax(line: n, why: "the text names no calendar; write calendar NAME"))
+    if !covered { return Err(Syntax(line: n, why: "the text gives no range; write covers FIRST LAST")) }
+    let wk = mask or return Err(Syntax(line: n, why: "the text gives no weekend; write weekend sat sun, or weekend alone for none"))
+    check_twice(hs, lines)?
+    hs.sort(fn(a, b) => a < b)
+    return Ok(Calendar{ name: nm, weekend: wk, holidays: hs, first: first, last: last })
+}
+
+fn strip_comment(s: string) -> string {
+    let i = strings.index(s, "#") or return s.copy()
+    return s[0..i].copy()
+}
+
+fn parse_one(word: string, line: int) -> Result[time.Day, CalendarError] {
+    let d = time.parse_day(word) or return Err(Syntax(line: line, why: f"{word} is not a day; write it as 2026-12-25"))
+    return Ok(d)
+}
+
+fn parse_weekend(rest: string, line: int) -> Result[int, CalendarError] {
+    let mut mask = 0
+    for w in strings.fields(rest) {
+        let mut i = 0
+        while i < 7 && day_name(i) != w { i += 1 }
+        if i == 7 { return Err(Syntax(line: line, why: f"weekend takes day names, mon to sun: got \"{w}\"")) }
+        mask = mask | (1 << i)
+    }
+    return Ok(mask)
+}
+
+// The first holiday listed twice, named by the line of its second
+// listing.
+fn check_twice(hs: []time.Day, lines: []int) -> Result[(), CalendarError] {
+    let mut seen = Map[time.Day, int]()
+    for i in 0..hs.len() {
+        if seen.contains(hs[i]) {
+            return Err(Syntax(line: lines[i], why: f"{hs[i]} is listed twice, first at line {seen[hs[i]]}"))
+        }
+        seen.insert(hs[i], lines[i])
+    }
+    return Ok(())
+}
+
+/// The calendar's name.
+pub fn (c: Calendar) name() -> string {
+    return c.name.copy()
+}
+
+/// The weekdays that are not business days, Sunday being 0, in order.
+pub fn (c: Calendar) weekend() -> List[int] {
+    let mut ws = List[int]()
+    for w in 0..7 {
+        if c.weekend & (1 << w) != 0 { ws.push(w) }
+    }
+    return ws
+}
+
+/// The first day the calendar covers.
+pub fn (c: Calendar) first() -> time.Day {
+    return c.first
+}
+
+/// The last day the calendar covers.
+pub fn (c: Calendar) last() -> time.Day {
+    return c.last
+}
+
+/// Whether the calendar knows the holidays of d: whether d is within
+/// first()..last(), both included.
+pub fn (c: Calendar) covers(d: time.Day) -> bool {
+    return d >= c.first && d <= c.last
+}
+
+/// Whether d is a business day: not a weekend day and not a holiday.
+/// OutOfRange when the calendar does not cover d.
+pub fn (c: Calendar) is_business(d: time.Day) -> Result[bool, CalendarError] {
+    c.check(d)?
+    if c.weekend & (1 << d.weekday()) != 0 { return Ok(false) }
+    return Ok(c.holidays.binary_search(d, fn(a, b) => a < b) == None)
+}
+
+/// Whether d is a holiday of the calendar, whatever its weekday.
+/// OutOfRange when the calendar does not cover d.
+pub fn (c: Calendar) is_holiday(d: time.Day) -> Result[bool, CalendarError] {
+    c.check(d)?
+    return Ok(c.holidays.binary_search(d, fn(a, b) => a < b) != None)
+}
+
+/// The holidays from..to, both included, in order; those of every
+/// day the calendar covers are holidays(c.first(), c.last()). OutOfRange
+/// when the calendar does not cover from or to.
+pub fn (c: Calendar) holidays(from: time.Day, to: time.Day) -> Result[List[time.Day], CalendarError] {
+    c.check(from)?
+    c.check(to)?
+    let mut out = List[time.Day]()
+    for h in c.holidays {
+        if h >= from && h <= to { out.push(h) }
+    }
+    return Ok(out)
+}
+
+fn (c: Calendar) check(d: time.Day) -> Result[(), CalendarError] {
+    if c.covers(d) { return Ok(()) }
+    return Err(OutOfRange(calendar: c.name.copy(), day: d, first: c.first, last: c.last))
+}
+
+/// The calendar closed when either c or other is, over the days both
+/// cover: the calendar of a payment between accounts in two markets.
+/// It is named c's name, a plus and other's: TARGET+GBLO. Invalid when
+/// the two cover no day in common.
+pub fn (c: Calendar) join(other: Calendar) -> Result[Calendar, CalendarError] {
+    let first = if c.first > other.first { c.first } else { other.first }
+    let last = if c.last < other.last { c.last } else { other.last }
+    let name = f"{c.name}+{other.name}"
+    if last < first {
+        return Err(Invalid(why: f"calendars {c.name}, {c.first} to {c.last}, and {other.name}, {other.first} to {other.last}, cover no day in common"))
+    }
+    let mut hs = List[time.Day]()
+    for h in c.holidays {
+        if h >= first && h <= last { hs.push(h) }
+    }
+    for h in other.holidays {
+        if h >= first && h <= last { hs.push(h) }
+    }
+    hs.sort(fn(a, b) => a < b)
+    hs.dedup(fn(a, b) => a == b)
+    return Ok(Calendar{ name: name, weekend: c.weekend | other.weekend, holidays: hs, first: first, last: last })
+}
