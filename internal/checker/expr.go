@@ -447,6 +447,9 @@ func (c *Checker) assignTo(op *operand, want types.Type, what string, pos token.
 		if op.isUntyped() {
 			c.recordType(op, want)
 		}
+		if op.expr != nil && boxesInto(op.typ, want) {
+			c.info.IfaceBoxes[op.expr] = want.(*types.Named)
+		}
 		return want
 	}
 	if literalAdapts(op, want) {
@@ -464,6 +467,8 @@ func (c *Checker) assignTo(op *operand, want types.Type, what string, pos token.
 		if sh := scaleHint(want, op.typ); sh != "" {
 			// f64[km] where f64[m] is wanted (docs/units.md).
 			hint = ": " + sh
+		} else {
+			hint = floatHint(op, want)
 		}
 	}
 	c.errorf(pos, "cannot use %s as %s in %s%s%s%s", c.describe(op), want, what, c.sliceHint(op, want), staticsHint(want), hint)
@@ -653,6 +658,25 @@ func (c *Checker) keepBoxed(op *operand, want types.Type, what string) bool {
 	op.v, op.field, op.place, op.mutable = nil, false, false, false
 	op.path, op.closed, op.srcs = nil, false, nil
 	return false
+}
+
+// boxesInto reports whether a value of type from used as want is boxed
+// into an interface value, as the backends' coerce does.
+func boxesInto(from, want types.Type) bool {
+	wn, ok := want.(*types.Named)
+	if !ok {
+		return false
+	}
+	if _, isIface := wn.Underlying().(*types.Interface); !isIface {
+		return false
+	}
+	if fn, ok := from.(*types.Named); ok && fn.Origin() == wn.Origin() {
+		return false
+	}
+	if b, ok := from.(*types.Basic); ok && b.Kind == types.Never {
+		return false
+	}
+	return true
 }
 
 // assignable reports whether op may be used as type want, converting
@@ -1057,6 +1081,7 @@ func (c *Checker) unary(e *ast.UnaryExpr, want types.Type) *operand {
 		if x.borrowed && !x.viaRef && x.v != nil && !ownedRoot(x.v) {
 			c.errorf(e.At, "cannot borrow %s mutably through a shared borrow", x.v.Name())
 		}
+		c.changeIndex(e.X, "borrowed mutably")
 		if x.v != nil || x.srcs != nil {
 			c.checkMutableOp(x, "borrow mutably", e.At)
 		}
@@ -1288,7 +1313,7 @@ func (c *Checker) binary(e *ast.BinaryExpr, want types.Type) *operand {
 		if !types.IsNumeric(t) {
 			c.errorf(e.At, "cannot apply %s to values of type %s%s", e.Op, t, c.operatorHint(t, OperatorMethod(e.Op), e.Op.String()))
 		} else if e.Op == token.REM && !types.IsInteger(t) {
-			c.errorf(e.At, "%% needs integers, not %s", t)
+			c.errorf(e.At, "%% needs integers, not %s%s", t, fmodHint(t))
 		}
 	case token.AND, token.OR, token.XOR:
 		if !types.IsInteger(t) {
@@ -1670,6 +1695,10 @@ func (c *Checker) sameType(x, y *operand, e *ast.BinaryExpr) (types.Type, bool) 
 		if c.literalTakes(x, y.typ) {
 			return y.typ, true
 		}
+		if hint := floatPairHint(x, y, e.Op); hint != "" {
+			c.errorf(e.At, "mismatched types %s and %s; there are no implicit conversions: %s", x.typ, y.typ, hint)
+			return nil, false
+		}
 		c.errorf(e.At, "mismatched types %s and %s; there are no implicit conversions, convert one side explicitly", x.typ, y.typ)
 		return nil, false
 	}
@@ -1803,6 +1832,11 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 		if e.Sel == "rescale" {
 			// A change of scale between units (docs/units.md).
 			return &operand{mode: convfn, typ: x.typ, conv: e.Sel, pos: e.At}
+		}
+		if b, ok := x.typ.(*types.Basic); ok && b.IsFloat() && !b.IsUntyped() && len(b.Unit) == 0 && (e.Sel == "to_bits" || e.Sel == "from_bits") {
+			// A float's encoding, as the unsigned integer of its
+			// width (SPEC §4.4).
+			return &operand{mode: convfn, typ: x.typ, conv: "float_" + e.Sel, pos: e.At}
 		}
 		if e.Sel == "truncate" || e.Sel == "saturate" {
 			// The non-trapping narrowing conversions (SPEC §4.4).
@@ -2275,14 +2309,17 @@ func (c *Checker) indexMethod(t types.Type) (fn *types.Func, sig *types.Signatur
 // a let of it borrows from m. It is read only: an element assigned
 // needs index_mut. It returns false for a type the language indexes.
 func (c *Checker) userIndex(e *ast.IndexExpr, x *operand, before moveState, want types.Type) (*operand, bool) {
-	if _, ok := x.typ.(*types.Named); !ok || c.builtinIndexed(x.typ) {
+	t := x.typ
+	if r, isRef := t.(*types.Ref); isRef {
+		t = r.Elem // h[i, j] through a handle: the object's index
+	}
+	if _, ok := t.(*types.Named); !ok || c.builtinIndexed(t) {
 		return nil, false
 	}
-	fn, sig, ok := c.indexMethod(x.typ)
+	fn, sig, ok := c.indexMethod(t)
 	if fn == nil {
 		return nil, false // cannot index, said by index
 	}
-	t := x.typ
 	written := exprString(e.X) + "[" + strings.Join(exprStrings(e.Index), ", ") + "]"
 	if !ok {
 		c.errorf(e.At, "%s has a method index, declared at %s, that %s cannot call: the method behind m[i, j] is fn (m: %s) index(i: I, j: J) -> borrow E, its receiver and indices borrowed, its result a borrow of m; call this one by name", t, fn.Pos(), written, t)
@@ -2302,17 +2339,164 @@ func (c *Checker) userIndex(e *ast.IndexExpr, x *operand, before moveState, want
 		c.errorf(e.At, "%s: %s's index takes %d %s, %s, not %d", written, t, len(sig.Params), what, indexParams(sig), len(e.Index))
 		return c.invalidOp(e.At), true
 	}
-	if c.targetIndex == e {
-		c.errorf(e.At, "%s has index but no index_mut, so %s is read and not assigned; declare fn (m: mut %s) index_mut%s -> borrow mut %s", t, written, t, indexParams(sig), sig.Result)
-		return c.invalidOp(e.At), true
-	}
 	c.restore(before)
 	call := &ast.CallExpr{At: e.At, Fun: &ast.SelectorExpr{At: e.At, X: e.X, Sel: "index"}, End: e.At}
 	for _, ix := range e.Index {
 		call.Args = append(call.Args, &ast.Arg{At: ix.Pos(), Value: ix})
 	}
 	c.info.OpCalls[e] = call
-	return c.expr(call, want), true
+	op := c.expr(call, want)
+	if r, isRef := x.typ.(*types.Ref); isRef && r.Mut && op.mode == value {
+		// An element of the object behind a ref mut handle is a place
+		// to change, as a field through the handle is.
+		op.place, op.mutable, op.viaRef = true, true, true
+	}
+	return op, true
+}
+
+// changeIndex is told that the place e is about to be changed: what
+// says how, for the message. Where e is reached through m[i, j] on a
+// user type, by fields and built-in indexing, that index changes an
+// element and is the call of index_mut instead of index: it is
+// recorded in IndexMuts, the call typed as the address it returns, and
+// its arguments are the ones the index call was checked with, so
+// nothing is evaluated or moved twice. It reports false, having said
+// why, when the type has no index_mut.
+func (c *Checker) changeIndex(e ast.Expr, what string) bool {
+	for {
+		switch x := e.(type) {
+		case *ast.ParenExpr:
+			e = x.X
+			continue
+		case *ast.SelectorExpr:
+			sel := c.info.Selections[x]
+			if sel == nil || sel.Kind != SelField || sel.Raw {
+				return true
+			}
+			e = x.X
+			continue
+		case *ast.IndexExpr:
+			if call := c.info.OpCalls[x]; call != nil {
+				return c.useIndexMut(x, call, what)
+			}
+			if len(x.Index) != 1 {
+				return true
+			}
+			if _, isRange := x.Index[0].(*ast.RangeExpr); isRange {
+				return true
+			}
+			e = x.X
+			continue
+		}
+		return true
+	}
+}
+
+// useIndexMut makes x, m[i, j] read by the call index of a user type,
+// the call m.index_mut(i, j) because its element is changed.
+func (c *Checker) useIndexMut(x *ast.IndexExpr, read *ast.CallExpr, what string) bool {
+	if c.info.IndexMuts[x] != nil {
+		return true
+	}
+	ci := c.info.Calls[read]
+	rt := c.info.Types[x.X]
+	if ci == nil || ci.Fn == nil || rt == nil {
+		return true
+	}
+	written := exprString(x.X) + "[" + strings.Join(exprStrings(x.Index), ", ") + "]"
+	m := c.lookupMethod(rt, "index_mut")
+	if m == nil || m.fn == nil || m.sig == nil || !m.sig.ResultMut {
+		t := types.Type(rt)
+		if r, ok := t.(*types.Ref); ok {
+			t = r.Elem
+		}
+		is := ci.Sig
+		c.errorf(x.At, "%s has index but no index_mut, so %s is read and not %s; declare fn (m: mut %s) index_mut%s -> borrow mut %s", t, written, what, t, indexParams(is), is.Result)
+		return false
+	}
+	if r, ok := rt.(*types.Ref); ok && !r.Mut {
+		c.errorf(x.At, "cannot change %s through ref %s: index_mut takes its receiver by mut and the object is immutable; use ref mut for a mutable object", written, r.Elem)
+		return false
+	}
+	sig := *m.sig
+	sig.Result = &types.Ptr{Elem: m.sig.Result, Mut: true}
+	sig.ResultBorrow, sig.ResultMut, sig.From = false, false, ""
+	call := &ast.CallExpr{At: x.At, Fun: &ast.SelectorExpr{At: x.At, X: x.X, Sel: "index_mut"}, End: x.At}
+	for _, ix := range x.Index {
+		call.Args = append(call.Args, &ast.Arg{At: ix.Pos(), Value: ix})
+	}
+	mci := *ci
+	mci.Fn, mci.Sig = m.fn, &sig
+	c.info.Calls[call] = &mci
+	c.info.Types[call] = sig.Result
+	c.info.IndexMuts[x] = call
+	return true
+}
+
+// placeReturn checks what an index_mut returns: a place reached from
+// its mut receiver by fields and built-in indexing, or through another
+// type's index_mut, which the backends return as its address. The
+// borrow ends with the statement that indexes, so nothing else (a
+// local, a temporary, another parameter) can be what it points to.
+func (c *Checker) placeReturn(e ast.Expr, op *operand) {
+	recv := ""
+	if c.fn.fn != nil && c.fn.fn.Decl != nil && c.fn.fn.Decl.Receiver != nil {
+		recv = c.fn.fn.Decl.Receiver.Name
+	}
+	if !c.changeIndex(e, "returned") {
+		return
+	}
+	bad := func() {
+		c.errorf(e.Pos(), "index_mut returns a place in its receiver, a field or an element reached from %s, and not a local, a temporary or another parameter: the place is changed where m[i, j] is written, after index_mut has returned", recv)
+	}
+	for x := e; ; {
+		switch y := x.(type) {
+		case *ast.ParenExpr:
+			x = y.X
+			continue
+		case *ast.SelectorExpr:
+			sel := c.info.Selections[y]
+			if sel == nil || sel.Kind != SelField || sel.Raw || sel.Derefs > 0 {
+				bad()
+				return
+			}
+			x = y.X
+			continue
+		case *ast.IndexExpr:
+			if c.info.OpCalls[y] != nil && c.info.IndexMuts[y] == nil {
+				bad()
+				return
+			}
+			if len(y.Index) == 1 {
+				if _, isRange := y.Index[0].(*ast.RangeExpr); isRange {
+					bad()
+					return
+				}
+			}
+			if b, ok := types.Underlying(c.info.Types[y.X]).(*types.Basic); ok && (b.Kind == types.String || b.Kind == types.Bytes) {
+				bad()
+				return
+			}
+			x = y.X
+			continue
+		case *ast.Ident:
+			v, ok := c.info.Uses[y].(*types.Var)
+			if !ok || !v.IsParam || y.Name != recv || recv == "" {
+				bad()
+				return
+			}
+		default:
+			bad()
+			return
+		}
+		break
+	}
+	if !op.place || !op.mutable {
+		bad()
+		return
+	}
+	c.checkMutableOp(op, "return a mutable borrow of", e.Pos())
+	c.info.PlaceReturns[e] = true
 }
 
 // indexParams writes the indices an index method takes, for messages:
@@ -2463,6 +2647,10 @@ func (c *Checker) typeLimit(t types.Type, e *ast.SelectorExpr) *operand {
 		kind = token.FLOAT
 		wide := b.Kind == types.F64
 		switch {
+		case b.IsHalf() && e.Sel == "epsilon":
+			text = strconv.FormatFloat(types.HalfEpsilon(b.Kind), 'g', -1, 64)
+		case b.IsHalf():
+			text = strconv.FormatFloat(types.HalfMax(b.Kind), 'g', -1, 64)
 		case e.Sel == "epsilon" && wide:
 			text = "2.220446049250313e-16"
 		case e.Sel == "epsilon":
@@ -2743,6 +2931,8 @@ func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) 
 		return c.fromBits(callee, e)
 	case "bits()":
 		return c.wordOf(callee, e)
+	case "float_to_bits", "float_from_bits":
+		return c.floatBits(callee, e)
 	}
 	t := callee.typ
 	if len(e.Args) == 0 && callee.conv == "" {
@@ -3433,7 +3623,11 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 		recvChg[1] = c.xlMark()
 	}
 	if callee.fn != nil && callee.fn.Extern != "" && c.fn.unsafe == 0 {
-		c.errorf(e.At, "calling the C function %s needs an unsafe block (SPEC §9)", name)
+		if callee.fn.Extern == "js" {
+			c.errorf(e.At, "calling the JavaScript function %s needs an unsafe block: its JS can reach the whole of the program's memory (docs/js.md)", name)
+		} else {
+			c.errorf(e.At, "calling the C function %s needs an unsafe block (SPEC §9)", name)
+		}
 	}
 	if callee.fn == nil && sig.Extern != "" && c.fn.unsafe == 0 {
 		c.errorf(e.At, "calling through a C function pointer needs an unsafe block (SPEC §9)")
@@ -3828,6 +4022,10 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 		return &operand{mode: novalue, typ: types.Unit, pos: e.At, isUnit: true}
 	}
 	res := &operand{mode: value, typ: sig.Result, pos: e.At}
+	if sig.ResultMut {
+		c.errorf(e.At, "index_mut is called by m[i, j] where an element is changed, and its result is a place for that statement alone; write the index, m[i] = x, rather than the call")
+		return c.invalidOp(e.At)
+	}
 	if sig.ResultBorrow {
 		res.borrowed = true
 		src := c.borrowSource(callee, sig, ops)
@@ -4312,6 +4510,9 @@ func (c *Checker) checkReceiver(callee *operand, recv *types.Param) {
 		if x.borrowed && !x.viaRef && !ownedRoot(x.v) {
 			c.errorf(x.pos, "cannot call %s through a shared borrow; the method takes its receiver by mut", mname)
 		}
+		if x.expr != nil {
+			c.changeIndex(x.expr, "changed by "+mname)
+		}
 		if x.v != nil || x.srcs != nil {
 			c.checkMutableOp(x, "call "+mname+" on", x.pos)
 		}
@@ -4592,6 +4793,9 @@ func (c *Checker) mutSubject(e ast.Expr, subj *operand, st types.Type, form stri
 		} else {
 			c.errorf(pos, "%s needs a place to change: a mutable variable, a field or an element of one; to take apart a value that is computed here, match it without mut and own what it binds", form)
 		}
+		return true
+	}
+	if subj.expr != nil && !c.changeIndex(subj.expr, "changed in place") {
 		return true
 	}
 	if !c.checkMutableOp(subj, "change", pos) {
@@ -5926,4 +6130,92 @@ func (c *Checker) emptyFix(e *ast.ArrayLit, text string) *token.Fix {
 		return nil
 	}
 	return c.edit("Write "+text, e.At.Offset, e.End.Offset+1, text)
+}
+
+// floatBits checks T.to_bits(x), the encoding of the float x as the
+// unsigned integer of its width, and T.from_bits(u), the float whose
+// encoding u is. Neither changes a bit.
+func (c *Checker) floatBits(callee *operand, e *ast.CallExpr) *operand {
+	t := callee.typ.(*types.Basic)
+	word := types.Typ[types.U64]
+	switch {
+	case t.IsHalf():
+		word = types.Typ[types.U16]
+	case t.Kind == types.F32:
+		word = types.Typ[types.U32]
+	}
+	name := strings.TrimPrefix(callee.conv, "float_")
+	from, to := types.Type(t), types.Type(word)
+	if name == "from_bits" {
+		from, to = word, t
+	}
+	if len(e.Args) != 1 || e.Args[0].Name != "" {
+		c.errorf(e.At, "%s.%s takes one %s", t, name, from)
+		return c.invalidOp(e.At)
+	}
+	x := c.expr(e.Args[0].Value, from)
+	if x.mode == invalid {
+		return x
+	}
+	c.assignTo(x, from, t.String()+"."+name, x.pos)
+	c.info.Calls[e] = &CallInfo{Kind: CallConversion, ConvType: to, Args: []ast.Expr{e.Args[0].Value}, Conv: callee.conv}
+	return &operand{mode: value, typ: to, pos: e.At}
+}
+
+// floatWidth is the width of a float type, 0 for anything else.
+func floatWidth(t types.Type) int {
+	b, ok := t.(*types.Basic)
+	if !ok || !b.IsFloat() || b.IsUntyped() || len(b.Unit) > 0 {
+		return 0
+	}
+	switch {
+	case b.IsHalf():
+		return 16
+	case b.Kind == types.F32:
+		return 32
+	}
+	return 64
+}
+
+// floatHint is the conversion that makes a float of one type a float
+// of another, where one is wanted: math.sqrt(h) with h an f16.
+func floatHint(op *operand, want types.Type) string {
+	from, to := floatWidth(op.typ), floatWidth(want)
+	if from == 0 || to == 0 || op.expr == nil {
+		return ""
+	}
+	x := exprString(op.expr)
+	if from < to {
+		return fmt.Sprintf("; write %s as %s, which is exact, and convert the result back with as %s where one is wanted", x, want, op.typ)
+	}
+	return fmt.Sprintf("; write %s as %s, which rounds it to the nearest", x, want)
+}
+
+// floatPairHint is the conversion that gives two floats of different
+// types, the operands of op, one type.
+func floatPairHint(x, y *operand, op token.Kind) string {
+	wx, wy := floatWidth(x.typ), floatWidth(y.typ)
+	if wx == 0 || wy == 0 || x.expr == nil || y.expr == nil {
+		return ""
+	}
+	narrow, wide := x, y
+	if wx > wy || (wx == wy && x.typ.(*types.Basic).Kind == types.BF16) {
+		narrow, wide = y, x
+	}
+	nx, wn := exprString(narrow.expr), exprString(wide.expr)
+	if narrow == x {
+		return fmt.Sprintf("write %s as %s %s %s to compute in %s, exactly, or %s %s %s as %s to round %s first", nx, wide.typ, op, wn, wide.typ, nx, op, wn, narrow.typ, wn)
+	}
+	return fmt.Sprintf("write %s %s %s as %s to compute in %s, exactly, or %s as %s %s %s to round %s first", wn, op, nx, wide.typ, wide.typ, wn, narrow.typ, op, nx, wn)
+}
+
+// fmodHint is the remainder of two floats of type t, which % is not.
+func fmodHint(t types.Type) string {
+	switch floatWidth(t) {
+	case 64:
+		return "; the remainder of two floats is math.fmod(a, b)"
+	case 0:
+		return ""
+	}
+	return fmt.Sprintf("; the remainder of two floats is math.fmod(a as f64, b as f64) as %s, which is exact", t)
 }

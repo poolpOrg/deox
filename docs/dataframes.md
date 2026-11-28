@@ -1,0 +1,473 @@
+# Dataframes: a design sketch
+
+Status: a sketch, not a decision. Step 1 of "How it would be built"
+is done; its *Done* paragraph says what was built and how it is
+tested. It is written to find out whether deoxlang can offer columnar
+tables, in the spirit of Polars rather than pandas, whose columns are
+typed, whose Decimal arithmetic is as exact as `math/decimal`'s, whose
+kernels run at the speed of loops written by hand, and whose edges are
+the program's own structs, without macros and without a second
+language for expressions.
+
+## Why
+
+The website's fintech persona (htdocs/personas.html) is "not yet a fit"
+for someone who needs dataframes. What that person does all day is a
+handful of operations over tables of a few thousand to a few hundred
+million rows: read a CSV export or a Parquet file, keep the rows that
+match, add a column computed from others, group by an account and sum,
+join with another table, write the result. Today each is a loop over a
+`List` of structs, written again for every report, with a `Map` for the
+group-by and another for the join, and a CSV reader written by hand
+since std has none.
+
+The ways other languages offer this:
+
+- **pandas** (Python): a frame of columns over NumPy arrays, with a row
+  index that every operation aligns on. Dynamic types, a `NaN` that is
+  also the null of a float column, an `object` column for anything
+  else, copies that are hard to predict. Fast where NumPy is, slow in
+  any row-wise `apply`.
+- **Polars** (Rust, with a Python face): columns in Apache Arrow's
+  layout (a buffer of values, a validity bitmap, strings as bytes and
+  offsets), no row index, an expression language (`col("a") * 2 >
+  col("b")`) evaluated column at a time by typed kernels, an eager API
+  and a lazy one whose plan is optimised before it runs. Columns are
+  shared by reference count, so a projection copies nothing. Types are
+  checked when the expression meets the schema, at run time, with
+  errors that name the column.
+- **R's data.frame and data.table, Julia's DataFrames.jl**: the same
+  columnar model; Julia's columns are typed vectors, and a kernel over
+  one is compiled for its type.
+- **Go**: nothing in the standard library but `encoding/csv`;
+  gota and others are outside it, and none is used much.
+- **Rust**: Polars and DataFusion are crates. The standard library has
+  neither CSV nor Parquet.
+- **SQL**: the model all of these approximate, with a planner.
+
+Polars is the right model for deoxlang. It has no index to align on,
+its columns are typed buffers the program can borrow as slices, its
+expressions are values that an ordinary library can build, its nulls
+are a bitmap and not a float, and its sharing by count is what §2.3
+already gives every value.
+
+## Where it lives
+
+In std, as four packages:
+
+- `encoding/csv`: RFC 4180 records, read and written, and records as
+  structs through reflection, as `encoding/json` and `database/sql`
+  have. Useful without any frame: Go has it in its library for that
+  reason.
+- `compress/snappy`: Parquet's most common codec; std has `flate`,
+  `zstd` and `lz4` already.
+- `encoding/parquet`: the file format, flat schemas, read and written.
+- `frame`: the columnar table, its expressions and its operations.
+
+The case for a module outside std is real. SPEC §1 lists "a standard
+library beyond what the compiler and the runtime need" as a non-goal,
+and a frame is far from what the compiler needs. But that line was
+written before std grew `database/sqlite`, `compress/xz`, `net/http2`
+and `math/decimal`, and the reason it grew holds here: there is no
+ecosystem, by the same §1, no registry (§8.3: a dependency is always
+written with its URL), and a module that nobody can find is not an
+answer to "not yet a fit". PostgreSQL's driver is a module,
+deox-postgres, and rightly: it is a binding to one server, which
+belongs with that server. A frame is bound to nothing outside the
+program. Three things tie the frame to std besides:
+its column types are std's (`math/decimal`'s `Decimal`, `time`'s
+`Date`), its kernels are written against the prelude's `Simd` and the
+bounds proof (docs/simd.md), which std is where those are exercised,
+and its edges are reflection (docs/reflection.md), whose other users,
+typed JSON and `sql` rows, are std's. A frame in std is held to std's
+tests: under both backends, under the simulated scheduler where it
+matters, and against a reference (Python's csv module and pyarrow,
+skipped under `-short` like the OpenSSL comparisons).
+
+`frame` is a short name for the package, as `regex` is: `frame.Frame`,
+`frame.col("price")`. "Dataframe" is what people search for, so the
+overview says it in its first line.
+
+## The idea
+
+A `Frame` is an ordered list of named columns of one length. A
+`Column` is a type tag and a buffer: values, and a validity bitmap
+when some are null. A `Frame` is a value that is not changed in place;
+every operation returns a new one, and columns that an operation does
+not touch are shared by count, not copied (§2.3).
+
+```
+import "encoding/csv"
+import "frame"
+import "math/decimal"
+
+struct Trade {
+    pub account: string
+    pub symbol: string
+    pub qty: i64
+    pub price: decimal.Decimal
+}
+
+let trades = frame.read_csv(os.open("trades.csv")?, frame.schema[Trade]())?
+let big = trades
+    .with_column("notional", frame.col("qty") * frame.col("price"))?
+    .filter(frame.col("notional").gt(frame.lit_dec("10000.00")?))?
+let by_account = big
+    .group_by(["account"])
+    .agg([frame.col("notional").sum().alias("total"), frame.col("symbol").n_unique()])?
+    .sort(["total"], descending: true)?
+print(f"{by_account.head(10)}")
+```
+
+## Column types
+
+| Type tag | Buffer | From and to a field of type |
+| --- | --- | --- |
+| `I64` | `List[i64]` | `int`, `i64`, and `i32`, `i16`, `i8`, widened |
+| `F64` | `List[f64]` | `f64`, and `f32`, widened |
+| `Bool` | a bitmap | `bool` |
+| `Str` | one byte buffer and `List[u32]` offsets | `string` |
+| `Dec(scale)` | `List[i128]` coefficients, one scale for the column | `decimal.Decimal` |
+| `Time` | `List[i64]`, nanoseconds since 1970 in UTC | `time.Date` |
+
+Each also from an `Option` of the type, `None` a null.
+
+- **No narrow integers in a column, for now.** A Parquet `INT32` is
+  read into an `I64`. Eight bytes a value where four would do is the
+  cost; a type tag for each width multiplies every kernel by four, and
+  can come later without changing the API (an open question below).
+- **A decimal column has one scale**, as SQL's `DECIMAL(38, s)` and
+  Arrow's `decimal128(p, s)` have, so its values are a slice of
+  integers that the kernels add and compare as integers. A column built
+  from `Decimal`s of different scales takes the largest, which is
+  exact: `1.5` becomes `1.50`, as `Decimal.add` does to the smaller
+  scale. The printed form of a value in such a column is at the
+  column's scale.
+- **Strings are bytes and offsets**, Arrow's layout, so a column of a
+  million strings is two allocations and not a million, a filter
+  copies bytes in runs, and CSV and Parquet fill it without making a
+  `string` per value. `u32` offsets limit a column to 4 GiB of text; a
+  frame larger than that is split by rows (an open question).
+
+## Typed edges
+
+A program's own structs are the way in and out, through `fields[T]`
+(docs/reflection.md), in the bounds `sql`'s `scan` uses:
+
+```
+let f = frame.from_rows[Trade](trades)?        // a []Trade, column by field
+let back = f.rows[Trade]()?                    // List[Trade], checked first
+let s = frame.schema[Trade]()                  // names and type tags
+let qty: []i64 = f.values[i64]("qty")?          // the buffer, borrowed
+```
+
+- `from_rows` and `rows` are unrolled for each struct, as typed JSON is,
+  and map a field to the column its `@tag("frame", "name")` or its own
+  name names.
+- `rows[T]` checks the whole schema before it builds the first row, and
+  its error lists every mismatch, not the first: `column "price" is
+  F64 where Trade.price is a Decimal; cast it with
+  frame.col("price").cast_dec(2, decimal.Rounding.HalfEven)`.
+- `values[T]` is the way to a kernel the library does not have: a
+  borrowed slice of a column's buffer (§2.9, returned borrows), for
+  `I64`, `F64`, `Dec` (as `[]i128`) and `Time`, with `validity()` the
+  bitmap beside it. A loop over it is a loop over a slice, with the
+  bounds proof and `Simd` loads of docs/simd.md.
+
+A frame typed by its row, `Frame[Trade]`, is not offered: see
+"Alternatives not taken".
+
+## Expressions
+
+An `Expr` is a value: a tree of column references, literals and
+operations, built by the program and evaluated by the frame. The
+arithmetic operators are its operator methods (SPEC §11.9), since they
+have the shape `fn (a: Expr) add(b: Expr) -> Expr`:
+
+```
+frame.col("qty") * frame.col("price") - frame.col("fee")
+```
+
+The comparisons cannot be operators: `<` is `compare`, which returns
+an `int` for one ordering of two values, not an `Expr`. They are
+methods, as a `Simd`'s are (docs/simd.md): `e.eq(x)`, `ne`, `lt`, `le`,
+`gt`, `ge`, and `and`, `or`, `not` on the masks they give. `==` on two
+`Expr`s keeps its meaning, whether the trees are the same. Literals
+are `frame.lit(10)`, `frame.lit(1.5)`, `frame.lit("EUR")` and
+`frame.lit_dec("10000.00")?` (or, once docs/literals.md is in,
+`frame.lit(10000.00 as decimal.Decimal)`).
+
+Others: `is_null`, `fill_null(x)`, `cast_i64`, `cast_f64`,
+`cast_dec(scale, rounding)`, `cast_str`, `abs`, `round_dec(scale,
+rounding)`, `when(mask).then(a).otherwise(b)`, `alias(name)`, and the
+aggregates below, which are expressions too.
+
+An expression is evaluated eagerly, one column at a time: `filter`,
+`with_column` and `select` take one, check it against the frame's
+schema before computing anything (every name exists, every operand
+type fits), and then run a kernel per node over whole buffers. The
+interpretation is per column, so its cost is per call and not per row.
+
+Typing is Polars's, with what deoxlang already says about numbers:
+
+- An operation takes operands of one type, as everywhere (§3.1). `I64
+  + F64` is an error that says to `cast_f64` one side; there are no
+  implicit conversions in a frame either. `I64` and `Dec` are the one
+  exception: an integer is a decimal of scale 0, exactly, so `qty *
+  price` above is a `Dec`, as `Decimal.mul` would make it.
+- **Integer overflow is an error**, `Overflow`, naming the column and
+  the first row. It is not a wrap and not a panic: a frame's numbers
+  come from outside the program, so the result of a kernel is a
+  `Result`, as `Decimal.add` is.
+- **Decimals round only when told to.** `+ - *` are exact, scales as
+  on paper; a result past 38 digits is `Overflow`. `/` is refused on
+  `Dec` with the edit that fixes it: `e.div_dec(other, scale,
+  rounding)`. `mean` of a `Dec` column is `mean_dec(scale, rounding)`.
+- **Floats** are IEEE as §4.3 makes them, with no contraction. A float
+  sum's order is part of its result, so it is fixed: lanes of four,
+  summed as `Simd[f64, 4]`, then the four reduced as a tree, then the
+  tail in order. Every target and both backends give the same bits;
+  a test holds them to it.
+- **Nulls** propagate through arithmetic and comparisons: a null in
+  either operand is a null. `filter` keeps a row whose mask is true,
+  not one whose mask is null, as SQL's `WHERE`.
+
+## Operations
+
+- `select(exprs)`, `with_column(name, expr)`, `drop(names)`,
+  `rename(from, to)`: projections. A column that is only referenced is
+  shared.
+- `filter(mask)`: the rows where the mask is true. Each column is
+  copied once, in runs.
+- `head(n)`, `slice(start, n)`: views that share the buffers.
+- `sort(keys, descending:, nulls_last:)`: stable, by one or more
+  columns. Floats sort in IEEE 754's total order, `NaN` after `+inf`;
+  nulls last unless told otherwise.
+- `group_by(keys).agg(exprs)`: a hash group-by on the key columns. The
+  aggregates are `count`, `sum`, `min`, `max`, `mean` (and `mean_dec`),
+  `first`, `last` and `n_unique`. Nulls are skipped, as SQL's are; the
+  sum of nothing is null. **The groups come out in the order of their
+  first row**, whatever the hash: a `Map` is walked in a different
+  order on each run (§8.2), and a report that changes order between two
+  runs on the same file is a bug.
+- `join(other, on:, how:)`: a hash join on key columns of the same
+  types; `how` is `Inner`, `Left`, `Semi` or `Anti`. The table built is
+  `other`'s; the rows come out in this frame's order, and for each in
+  `other`'s. A name in both that is not a key gets `_right`, as in
+  Polars. A key of `I64` against one of `F64` is an error with the
+  cast that fixes it.
+- `concat(frames)`: rows of frames of the same schema.
+- `format()`: the table as text, which `print(f"{f}")` reaches: a
+  header, the first and last rows, and the shape, aligned as Polars
+  prints.
+
+Every operation returns a `Result[Frame, frame.Error]`. An error is a
+kind and a message that, like a checker error (SPEC §1, goal 5), says
+the edit that fixes it: `no column "amout"; the columns are account,
+amount, symbol`.
+
+## Kernels
+
+A kernel is a function from typed buffers to a typed buffer, written
+in deoxlang over slices: `add_i64(a: []i64, b: []i64, out: mut
+List[i64]) -> Result[(), Error]`. The ones that carry the work, the
+arithmetic and comparisons on `I64`, `F64` and `Dec`, the sums and
+the filter's gather, are written with `Simd` loads (docs/simd.md,
+step 3) over a loop the bounds pass proves, with the tail in scalar
+code. Integer overflow is checked lane by lane as `Simd`'s trapping
+forms do, but reported as an error: the kernel tests a whole vector
+for overflow with one branch, and only then finds the row.
+
+A null bitmap is combined with `&` a word at a time, and a column
+whose bitmap is all ones carries none, so the common case of no nulls
+costs nothing.
+
+The hash group-by and join hash the key columns into one `u64` per
+row, with std's keyed hash (§8.2), and then compare the keys for
+equality only within a bucket.
+
+## CSV
+
+`encoding/csv` reads and writes records, as Go's package does: RFC
+4180, a configurable delimiter, comments, `"` doubled inside a quoted
+field, and line ends of `\n` or `\r\n`. An error names its line and
+column. Its typed face is `decode[T]` and `encode[T]`, a header row
+mapped to fields by `@tag("csv", "name")` or the field's name.
+
+`frame.read_csv(r, schema)` reads into columns directly, without
+records, and `frame.read_csv_infer(r, rows: 1000)` guesses the schema
+from the first rows: an integer is `I64`, a number with a point and no
+exponent is a `Dec` of the largest scale seen, one with an exponent,
+`inf` or `nan` is `F64`, `true` and `false` are `Bool`, an empty field
+is a null, and anything else is a `Str`. A decimal point is a `Dec`
+and not an `F64` on purpose: `19.99` in a money file is not a float,
+and the reader that guesses wrongly here is the one this persona
+leaves. `write_csv` writes a frame.
+
+## Parquet
+
+`encoding/parquet` reads and writes the files that Spark, pyarrow,
+DuckDB and Polars write:
+
+- **Schemas:** flat only, every column of repetition `REQUIRED` or
+  `OPTIONAL`. A `REPEATED` field or a group is refused, naming the
+  column, until a frame has a list type.
+- **Types:** `BOOLEAN`, `INT32`, `INT64`, `FLOAT`, `DOUBLE`,
+  `BYTE_ARRAY` and `FIXED_LEN_BYTE_ARRAY`; the logical types `STRING`,
+  `DECIMAL` (on `INT32`, `INT64` and fixed bytes), `DATE` and
+  `TIMESTAMP`. `INT96` timestamps, old Spark's, are read.
+- **Encodings:** `PLAIN`, `RLE_DICTIONARY` and `PLAIN_DICTIONARY`, RLE
+  and bit-packing for levels, data pages v1 and v2.
+- **Codecs:** none, `SNAPPY`, `GZIP`, `ZSTD` and `LZ4_RAW`.
+- **Reading** is from an `io.ReaderAt`: the footer first, then only
+  the column chunks asked for, `parquet.read(r, columns: ["a", "b"])`.
+- **The footer** is Thrift's compact protocol, decoded by a reader
+  private to the package and bounded, as `regex` is, so no file can
+  make it recurse or allocate past its size.
+- **Writing:** `PLAIN`, a dictionary for strings, `SNAPPY` or `ZSTD`,
+  a row group per million rows.
+
+## Errors
+
+Checker errors are few, since a frame's schema is known at run time.
+Those that are the checker's, each with a test:
+
+- A field type `from_rows`, `rows` or `schema` cannot hold: the bound's
+  message, as `sql.scan`'s, naming the field and the types it may be.
+- `values[T]` for a `T` that is no column's buffer: the same.
+The rest are `frame.Error` values, since the type of a column is not
+known to the checker: `/` on a `Dec` is one, found when the expression
+meets the schema and before any row is computed. Their messages are
+listed in each step's tests.
+
+## Cost
+
+- **Memory**: a column of `n` values is `8n` bytes (16 for `Dec`), and
+  `n/8` more for nulls when there are any. A string column is its
+  bytes and `4n`.
+- **Time**: a kernel over `I64` or `F64` runs within a factor of 1.5 of
+  the loop written by hand over a slice; a benchmark in `bench/` holds
+  it there. A group-by and a join are a hash per row.
+- **Code**: each kernel is instantiated once per column type, not per
+  program struct; `from_rows` and `rows` are unrolled per struct.
+
+## Alternatives not taken
+
+- **A frame typed by its row, `Frame[T]`**, where `T` is a struct and
+  each column a field. It reads well for the input, and stops at the
+  first `group_by`: the output of an aggregation is a struct the
+  program has not declared, and reflection reads types, it does not
+  make them (docs/reflection.md). The program would have to declare a
+  struct for every intermediate result. The typed edges give the
+  checking where the program already has a struct.
+- **A row index, as pandas has.** Alignment on an index is the source of
+  most of pandas's surprises and copies. Polars dropped it.
+- **Row-wise closures**, `f.filter(|r| r.qty > 0)`. A closure over a
+  row makes a row a value per row, which is the cost the columnar
+  layout exists to avoid, and a closure cannot be checked against a
+  schema before it runs. `values[T]` and a loop is the escape hatch.
+- **A lazy API with a planner**, now. Polars's lazy frames push
+  filters below joins and read only the columns used. Eager evaluation
+  is where Polars started and is simpler to make exact; an `Expr` tree
+  is already a plan, so a lazy layer can come later on the same values
+  (an open question).
+- **SQL in a string.** A second language, checked by nobody until it
+  runs. `database/sqlite` is there for that.
+
+## How it would be built
+
+Each step stands alone, with its own test:
+
+1. **`encoding/csv`.** `Reader` over an `io.Reader` and `Writer` over
+   an `io.Writer`, records as `List[string]`, the options above, errors
+   with line and column; `decode[T]` and `encode[T]` through
+   `fields[T]` and `@tag("csv", ...)`, for the field types of
+   `sql.scan`. Touches `std/encoding/csv` only, and SPEC §8.2. Test:
+   the cases of RFC 4180 and of Go's reader test table (bare quotes,
+   quotes in unquoted fields, `\r\n`, trailing comma, empty lines,
+   comments, a wrong field count), each error's line and column, a
+   round trip of every record a fuzz test makes, and the typed decoder
+   against a struct of every field type.
+
+   *Done.* `std/encoding/csv` is written in deoxlang. `Reader[R]` has
+   its options as pub fields (`delimiter`, `comment`, `fields`,
+   `trim_leading_space`, `lazy_quotes`), reads a chunk of 64 KiB at a
+   time, pushes each run of plain bytes at once, and skips a byte
+   order mark. It differs from Go's reader in one way: the bytes of a
+   quoted field are kept as they are, a `\r\n` inside one included, as
+   Python's reader keeps them, so that every record the writer writes
+   reads back as itself. Errors are an enum, `BareQuote`, `Quote`,
+   `Unterminated` (at the quote that opens the field), `FieldCount`,
+   `Options`, `Missing`, `Field` and `Io`, each with a message that
+   says the fix. `Writer[W]` quotes a field that holds the delimiter,
+   a quote or a line end, that begins with a space or a tab, or that
+   is `\.`, and writes a record of one empty field as `""`, since an
+   empty line is skipped. `parse` and `format` work on text. The typed
+   face is `decode`, `decode_all` and `header` on a reader, and
+   `write_header` and `encode` on a writer, through `fields[T]` with
+   the field types of `sql.scan` and `Option`s of `Decimal` and `Date`
+   besides; the free `decode[T]` and `encode[T]` work on text. Tested
+   by csv_test.dx, where every case of Go's reader and writer tables
+   runs on the whole text and on a reader that hands out one byte a
+   call, so that every chunk boundary falls inside it; by
+   typed_test.dx, a struct of every field type decoded, encoded and
+   decoded again, and each typed error; and by two fuzz targets,
+   `parse_never_panics` and `format_round_trips`. Under both backends.
+2. **`frame`: columns and frames.** The column types, `Frame`,
+   `from_rows`, `rows`, `schema`, `values`, `select` of names, `head`,
+   `slice`, `rename`, `drop`, `concat` and `format`. Test: a round trip
+   of a struct of every field type with and without nulls; `rows`
+   refusing a schema with every mismatch listed; `values` borrowed
+   while the frame is alive and refused past it, in the checker's
+   tests; `format` against Polars's layout.
+3. **Expressions, `filter` and `with_column`,** with the scalar
+   kernels. Test: each operation on each type against a loop over
+   `rows`, nulls in either operand, overflow and decimal scales, every
+   error message.
+4. **The kernels over `Simd`.** Test: the same results as step 3's,
+   bit for bit for float sums, under both backends and the portable
+   form; a benchmark against the loop by hand.
+5. **`sort`, `group_by` and the aggregates.** Test: against a `Map`
+   and a sort over `rows`; the order of groups the same under every
+   `DEOX_HASH_SEED`; `mean_dec` rounding.
+6. **`join`.** Test: each `how` against nested loops over `rows`,
+   duplicate keys on both sides, null keys (which match nothing, as in
+   SQL), the `_right` suffix.
+7. **CSV and frames:** `read_csv`, `read_csv_infer`, `write_csv`.
+   Test: inference on each kind of column, a decimal column never read
+   as `F64`, a file of a million rows read without a `string` per
+   value (counted by the allocator's statistics).
+8. **`compress/snappy`.** Test: the format's own test vectors, a
+   round trip under fuzzing, and against Python's `snappy` where
+   present.
+9. **`encoding/parquet`, reading,** and `frame.read_parquet`. Test:
+   files written by pyarrow for every type, encoding and codec above,
+   kept in testdata with the script that made them; a nested schema
+   refused by name; a fuzzed footer that ends in an error, never a
+   panic.
+10. **Parquet writing** and `frame.write_parquet`. Test: a round trip,
+    and pyarrow reading what was written, skipped under `-short`.
+
+## Open questions
+
+- **Narrow column types.** `I32`, `F32`, `U8` and the rest halve memory
+  and double SIMD width, and multiply the kernels. Whether they earn
+  that before someone asks is unclear; nothing in the API above stops
+  them later.
+- **Categorical strings.** A dictionary-encoded `Str`, as Parquet
+  stores it and Polars's `Categorical`, makes a group-by on a symbol a
+  group-by on integers. It could be how a `Str` column is held when
+  read from a dictionary page, invisibly.
+- **Lazy frames.** Whether the planner is worth its size once the eager
+  API is used, and whether `read_parquet` should take a filter to skip
+  row groups by their statistics before that.
+- **Larger than 4 GiB of text in a column**: `u64` offsets, Arrow's
+  `LargeUtf8`, or chunked columns, as Polars holds a column as a list of
+  Arrow arrays. Chunks also make `concat` free, at the cost of every
+  kernel looping over them.
+- **Parallel kernels.** A group-by over a hundred million rows wants
+  cores. Task scopes (docs/scopes.md) with borrowed slices are what it
+  needs, and they are not in yet.
+- **Expression literals** for exact decimals depend on
+  docs/literals.md; until then `lit_dec` parses a string, and its
+  error is the program's to handle.

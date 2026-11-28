@@ -125,8 +125,9 @@ jobs:
       # qemu-user-static to build for linux/arm64 and linux/riscv64 and
       # run them; qemu-system-x86 and
       # qemu-system-arm to boot TestBoot's kernels; file(1) to look at
-      # what was built. What is built for Windows is the windows-cross
-      # job's.
+      # what was built; the Vulkan loader, Mesa's lavapipe and
+      # SPIRV-Tools for TestVulkan. What is built for Windows is the
+      # windows-cross job's.
       - uses: ./.github/actions/apt
         with:
           name: driver
@@ -136,6 +137,7 @@ jobs:
             gcc-riscv64-linux-gnu libc6-dev-riscv64-cross libgcc-13-dev-riscv64-cross
             qemu-user-static qemu-system-x86 qemu-system-arm file libssl-dev
             clang-20 lld-20 libclang-rt-20-dev-wasm32
+            libvulkan-dev mesa-vulkan-drivers spirv-tools
       # The wasi/wasm32 tests: wasmtime runs the modules; the wasi-sdk
       # 26 sysroot is wasi-libc for wasm32-wasip1 (Ubuntu's predates
       # it), built with LLVM 20, so clang-20 and its wasm-ld build for
@@ -609,3 +611,22 @@ jobs:
           name: test-linux-arm64-log
           path: test-*.log
           retention-days: 7
+
+  # The one check main's ruleset requires, so that auto-merge waits for
+  # this run whichever of its jobs a push runs or skips. prose.yml has a
+  # job of the same name for the pushes this workflow does not run for.
+  all:
+    name: all checks
+    if: ${{ always() }}
+    needs: [lint, fast, driver, backends, macos, windows-cross, windows, linux-arm64]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed or was skipped
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for r in $RESULTS; do
+            case "$r" in success|skipped) ;; *) exit 1 ;; esac
+          done

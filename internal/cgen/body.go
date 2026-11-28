@@ -942,7 +942,12 @@ func (g *Gen) genReturn(e ast.Expr) {
 		g.genExprStmt(e)
 		return
 	}
-	val := g.coerce(g.genExpr(e, true), g.typeOf(e), g.fn.retType)
+	var val string
+	if g.info.PlaceReturns[e] {
+		val = "&" + g.genPlace(e) // index_mut: the place's address
+	} else {
+		val = g.coerce(g.genExpr(e, true), g.typeOf(e), g.fn.retType)
+	}
 	tmp := g.tmp("r")
 	g.w("%s %s = %s;", g.cType(g.fn.retType), tmp, val)
 	g.dropTemps(!g.fn.keepTemps)
@@ -1790,6 +1795,9 @@ func (g *Gen) isPlace(e ast.Expr) bool {
 		}
 		return sel != nil && sel.Kind == checker.SelField && sel.Bits == nil && !sel.Raw && sel.Derefs == 0 && g.isPlace(x.X)
 	case *ast.IndexExpr:
+		if g.info.IndexMuts[x] != nil {
+			return true // m[i, j] changed: where index_mut points
+		}
 		if g.info.OpCalls[x] != nil {
 			return false // m[i, j] that is a call of index(): a value
 		}
@@ -1870,6 +1878,9 @@ func (g *Gen) genPlace(e ast.Expr) string {
 		}
 		return fmt.Sprintf("%s.%s", base, selFieldC(x, sel.Field))
 	case *ast.IndexExpr:
+		if call := g.info.IndexMuts[x]; call != nil {
+			return "(*" + g.genExpr(call, false) + ")" // the place index_mut returns
+		}
 		if op := (checker.XlOp{Expr: x}); g.fn.reading > 0 && g.info.XlTemps[x] && g.fn.xlScope[op] == nil {
 			// An element read where it lies, of a collection that
 			// counts a borrow while the index is evaluated: located
@@ -2698,6 +2709,12 @@ func (g *Gen) genLitTyped(x *ast.BasicLit, hint types.Type) string {
 		}
 		return fmt.Sprintf("((%s)%sLL)", litType(), lit)
 	case token.FLOAT:
+		if b := basicOf(g.typeOf(x)); b != nil && b.IsHalf() {
+			// Not folded (an exponent past the folder's bound): the
+			// nearest double, which is an infinity or a zero there.
+			f, _ := strconv.ParseFloat(strings.ReplaceAll(x.Lit, "_", ""), 64)
+			return halfLit(b, types.RoundHalfFloat64(b.Kind, f))
+		}
 		return fmt.Sprintf("((%s)%s)", litType(), strings.ReplaceAll(x.Lit, "_", ""))
 	case token.STRING:
 		return g.stringLit(unescape(x.Lit))
@@ -2724,6 +2741,9 @@ func (g *Gen) genLitTyped(x *ast.BasicLit, hint types.Type) string {
 // trap on a step the exact value does not take.
 func (g *Gen) foldedConst(f *checker.Folded, t types.Type) string {
 	ct := g.cType(t)
+	if b, ok := types.Underlying(t).(*types.Basic); ok && b.IsHalf() && f.IsFloat {
+		return halfLit(b, f.Float)
+	}
 	if f.IsFloat {
 		return fmt.Sprintf("((%s)%s)", ct, cFloat(f.Float))
 	}
@@ -2750,6 +2770,20 @@ func cInt(n *big.Int) string {
 	lo := new(big.Int).And(m, new(big.Int).SetUint64(^uint64(0)))
 	hi := new(big.Int).Rsh(m, 64)
 	return fmt.Sprintf("(((unsigned __int128)%sULL << 64) | %sULL)", hi, lo)
+}
+
+// halfLit spells a value of a 16-bit float as its bits.
+func halfLit(b *types.Basic, x float64) string {
+	return fmt.Sprintf("((dx_%s){ 0x%04x })", b.Name, types.HalfBits(b.Kind, x))
+}
+
+// toF64 is v, a float of type b, as a C double: a 16-bit float through
+// its exact f32.
+func toF64(b *types.Basic, v string) string {
+	if b.IsHalf() {
+		return fmt.Sprintf("((dx_f64)dx_%s_to_f32(%s))", b.Name, v)
+	}
+	return fmt.Sprintf("((dx_f64)(%s))", v)
 }
 
 // cFloat spells a double exactly, as C reads it back.
@@ -2843,7 +2877,7 @@ func (g *Gen) pushWithSpec(sb string, t types.Type, val, spec string, pos token.
 		case u.Kind == types.String || u.Kind == types.Bytes:
 			g.w("dx_sb_push_fmt_str(&%s, %s, dx_str_data(%s), %d);", sb, val, lit, len(spec))
 		case u.IsFloat():
-			g.w("dx_sb_push_fmt_f64(&%s, (dx_f64)%s, dx_str_data(%s), %d);", sb, val, lit, len(spec))
+			g.w("dx_sb_push_fmt_f64(&%s, %s, dx_str_data(%s), %d);", sb, toF64(u, val), lit, len(spec))
 		case u.IsUnsigned():
 			g.w("dx_sb_push_fmt_uint(&%s, (dx_uint)%s, dx_str_data(%s), %d);", sb, val, lit, len(spec))
 		case u.IsInteger():
@@ -2877,7 +2911,7 @@ func (g *Gen) pushFormatted(sb string, t types.Type, val string) {
 		case u.Kind == types.Rune:
 			g.w("dx_sb_push_rune(&%s, %s);", sb, val)
 		case u.IsFloat():
-			g.w("dx_sb_push_f64(&%s, (dx_f64)%s);", sb, val)
+			g.w("dx_sb_push_f64(&%s, %s);", sb, toF64(u, val))
 		case u.Kind == types.U128:
 			g.w("dx_sb_push_u128(&%s, %s);", sb, val)
 		case u.Kind == types.I128:
@@ -2980,6 +3014,9 @@ func (g *Gen) genUnary(x *ast.UnaryExpr, consume bool) string {
 			// subtraction from zero does.
 			return g.arith(token.SUB, t, fmt.Sprintf("((%s)0)", g.cType(t)), v)
 		}
+		if b != nil && b.IsHalf() {
+			return fmt.Sprintf("dx_%s_neg(%s)", b.Name, v)
+		}
 		return fmt.Sprintf("(-(%s))", v)
 	case token.NOT:
 		return fmt.Sprintf("(!(%s))", v)
@@ -2994,6 +3031,14 @@ func (g *Gen) genUnary(x *ast.UnaryExpr, consume bool) string {
 // arith returns the C expression for an arithmetic operation with the
 // overflow checks of SPEC §4.3.
 func (g *Gen) arith(op token.Kind, t types.Type, a, b string) string {
+	if bt, ok := types.Underlying(t).(*types.Basic); ok && bt.IsHalf() {
+		// Through f32, rounded back (docs/f16.md).
+		fn := map[token.Kind]string{token.ADD: "add", token.SUB: "sub", token.MUL: "mul", token.QUO: "div"}[op]
+		if fn == "" {
+			fn = map[token.Kind]string{token.ADD_ASSIGN: "add", token.SUB_ASSIGN: "sub", token.MUL_ASSIGN: "mul", token.QUO_ASSIGN: "div"}[op]
+		}
+		return fmt.Sprintf("dx_%s_%s(%s, %s)", bt.Name, fn, a, b)
+	}
 	if bt, ok := types.Underlying(t).(*types.Basic); ok && bt.IsInteger() {
 		kind := bt.Name
 		switch op {
@@ -3154,6 +3199,9 @@ func (g *Gen) genBinary(x *ast.BinaryExpr, consume bool) string {
 			}
 			return eq
 		}
+		if bt, ok := types.Underlying(ot).(*types.Basic); ok && bt.IsHalf() {
+			return fmt.Sprintf("(dx_%s_to_f32(%s) %s dx_%s_to_f32(%s))", bt.Name, a, x.Op, bt.Name, b)
+		}
 		return fmt.Sprintf("(%s %s %s)", a, x.Op, b)
 	case token.AND, token.OR, token.XOR:
 		return fmt.Sprintf("(%s %s %s)", a, x.Op, b)
@@ -3298,6 +3346,9 @@ func (g *Gen) fieldOfTemp(x *ast.SelectorExpr, sel *checker.Selection) string {
 }
 
 func (g *Gen) genIndex(x *ast.IndexExpr, consume bool) string {
+	if g.info.IndexMuts[x] != nil {
+		return g.genPlace(x) // m[i, j] whose element is changed
+	}
 	if call := g.info.OpCalls[x]; call != nil {
 		return g.genExpr(call, consume) // m[i, j] on a type with its own index()
 	}
@@ -3580,6 +3631,9 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		if ci.Conv == "bits" || ci.Conv == "lanes" {
 			// To or from a vector (simd.go).
 			return g.simdConvert(t, g.subst(g.typeOf(ci.Args[0])), g.genExpr(ci.Args[0], false), ci.Conv)
+		}
+		if ci.Conv == "float_to_bits" || ci.Conv == "float_from_bits" {
+			return g.floatBits(t, g.typeOf(ci.Args[0]), g.genExpr(ci.Args[0], false), ci.Conv)
 		}
 		if ci.Conv == "rename" {
 			// Between a named type and what it is declared over: the
@@ -3916,6 +3970,9 @@ func (g *Gen) zeroValue(t types.Type) string {
 	case *types.Basic:
 		if u.Kind == types.String || u.Kind == types.Bytes {
 			return g.stringLit("")
+		}
+		if u.IsHalf() {
+			return fmt.Sprintf("((dx_%s){ 0 })", u.Name)
 		}
 		return "0"
 	case *types.Enum:
@@ -4995,6 +5052,13 @@ func (g *Gen) convExprMode(from, to types.Type, v string, mode string) string {
 	if !ok1 || !ok2 || fb.IsUntyped() {
 		return fmt.Sprintf("((%s)(%s))", ct, v)
 	}
+	if tb.IsHalf() || fb.IsHalf() {
+		if r, ok := halfConv(fb, tb, v); ok {
+			return r
+		}
+		v = toF64(fb, v) // a 16-bit float to an integer: its exact double
+		fb = types.Typ[types.F64]
+	}
 	tbits, tsigned, tInt := intLimits(tb)
 	if !tInt {
 		return fmt.Sprintf("((%s)(%s))", ct, v) // to a float
@@ -5053,6 +5117,31 @@ func (g *Gen) convExprMode(from, to types.Type, v string, mode string) string {
 	return fmt.Sprintf("({ %s v_ = (%s); if (%s) dx_panic(%s); (%s)v_; })", g.cType(from), v, strings.Join(conds, " || "), msg, ct)
 }
 
+// halfConv converts v from fb to tb where either is a 16-bit float and
+// the target is not an integer, each rounding once (docs/f16.md).
+func halfConv(fb, tb *types.Basic, v string) (string, bool) {
+	switch {
+	case fb.IsHalf() && tb.IsHalf() && fb.Kind == tb.Kind:
+		return v, true
+	case fb.IsHalf() && tb.IsHalf():
+		// Neither holds the other; the source is exact in an f32.
+		return fmt.Sprintf("dx_%s_from_f32(dx_%s_to_f32(%s))", tb.Name, fb.Name, v), true
+	case fb.IsHalf() && tb.IsFloat():
+		return fmt.Sprintf("((dx_%s)dx_%s_to_f32(%s))", tb.Name, fb.Name, v), true
+	case fb.IsHalf():
+		return "", false
+	case fb.Kind == types.F32:
+		return fmt.Sprintf("dx_%s_from_f32(%s)", tb.Name, v), true
+	case fb.IsFloat():
+		return fmt.Sprintf("dx_%s_from_f64(%s)", tb.Name, v), true
+	case fb.IsUnsigned():
+		return fmt.Sprintf("dx_%s_from_u128((dx_u128)(%s))", tb.Name, v), true
+	case fb.IsInteger():
+		return fmt.Sprintf("dx_%s_from_i128((dx_i128)(%s))", tb.Name, v), true
+	}
+	return "", false
+}
+
 // saturate is the clamping conversion: a float source maps NaN to zero
 // and either infinity to the nearest bound; an integer source clamps.
 func (g *Gen) saturate(fb, tb *types.Basic, ct, v string) string {
@@ -5065,7 +5154,7 @@ func (g *Gen) saturate(fb, tb *types.Basic, ct, v string) string {
 		} else {
 			flo, fhi = "0.0", pow2(tbits)
 		}
-		return fmt.Sprintf("({ dx_f64 v_ = (dx_f64)(%s); v_ != v_ ? (%s)0 : v_ <= %s ? (%s)%s : v_ >= %s ? (%s)%s : (%s)v_; })", v, ct, flo, ct, lo, fhi, ct, hi, ct)
+		return fmt.Sprintf("({ dx_f64 v_ = %s; v_ != v_ ? (%s)0 : v_ <= %s ? (%s)%s : v_ >= %s ? (%s)%s : (%s)v_; })", toF64(fb, v), ct, flo, ct, lo, fhi, ct, hi, ct)
 	}
 	fbits, fsigned, _ := intLimits(fb)
 	fits := (tsigned && fsigned && fbits <= tbits) || (tsigned && !fsigned && fbits < tbits) || (!tsigned && !fsigned && fbits <= tbits)
@@ -5157,4 +5246,17 @@ func (g *Gen) secretCmp(op token.Kind, elem, t types.Type, a, b string) string {
 	// The mask passes a value barrier: what the optimiser cannot know to
 	// be all ones or zero it cannot turn back into a branch.
 	return fmt.Sprintf("((%s)dx_ct_barrier_%s((%s)0 - %s))", g.cType(t), w, ut, bit)
+}
+
+// floatBits is T.to_bits(v) or T.from_bits(v): the same bits, read as
+// the other type.
+func (g *Gen) floatBits(to, from types.Type, v, conv string) string {
+	if conv == "float_from_bits" {
+		if b := basicOf(to); b.IsHalf() {
+			return fmt.Sprintf("((dx_%s){ (uint16_t)(%s) })", b.Name, v)
+		}
+	} else if b := basicOf(from); b.IsHalf() {
+		return fmt.Sprintf("((dx_u16)(%s).bits)", v)
+	}
+	return fmt.Sprintf("({ %s f_ = (%s); %s u_; __builtin_memcpy(&u_, &f_, sizeof u_); u_; })", g.cType(from), v, g.cType(to))
 }

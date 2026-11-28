@@ -44,7 +44,10 @@ func (c *Checker) checkSimdShape(t types.Type, pos token.Pos) bool {
 		return true
 	}
 	name := n.Obj.Name()
-	if lt, ok := n.Args[0].(*types.Basic); ok && !types.IsLaneType(lt) {
+	if lt, ok := n.Args[0].(*types.Basic); ok && lt.IsHalf() {
+		c.errorf(pos, "%s is not a lane type yet (docs/f16.md, step 3): write %s[f32, %s] and convert each lane, x as f32", lt, name, n.Args[1])
+		return false
+	} else if ok && !types.IsLaneType(lt) {
 		c.errorf(pos, "%s is not a lane type: a lane is i8 to i64, u8 to u64, f32 or f64; write %s[%s, %s]", lt, name, laneInstead(lt), n.Args[1])
 		return false
 	} else if !ok {

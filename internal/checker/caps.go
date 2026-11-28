@@ -133,7 +133,7 @@ func (c *Checker) checkCaps(p *pkg) {
 		case fd.decl.Body != nil:
 			cp.collect(fc, fd.file, fd.decl)
 		case fd.decl.Extern != "" && !cp.std:
-			fc.Own = append(fc.Own, CapSite{fd.file, fd.decl.At, CapFFI, "extern \"c\" fn " + fd.decl.Name})
+			fc.Own = append(fc.Own, CapSite{fd.file, fd.decl.At, CapFFI, "extern \"" + fd.decl.Extern + "\" fn " + fd.decl.Name})
 		}
 		for _, s := range fc.Own {
 			fc.Set |= s.Cap

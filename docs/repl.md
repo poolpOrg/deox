@@ -1,0 +1,429 @@
+# A REPL: a design sketch
+
+Status: a sketch, not a decision; step 1 of "How it would be built"
+is done, and its *Done* paragraph says what was built and how it is
+tested. It is
+written to find out whether a compiled language with ownership can
+offer `deox repl`: evaluate declarations, statements and expressions
+one input at a time, keep what they define, and show each value with
+its type, with the semantics of a compiled program and not those of a
+second implementation of the language.
+
+## Why
+
+The website's page for mathematicians (htdocs/personas.html) says
+deoxlang is not yet a fit for anyone who needs a REPL. Exploring a
+formula, checking a library's answer on a few inputs, or learning the
+language a line at a time all want a loop that answers in well under
+a second, keeps what was defined, and says what type each thing is.
+
+Today the nearest thing is a file and `deox run`: about 0.24 s for a
+script that was edited (docs/commands.md, "Startup"), but each run
+starts from nothing, so a value that took a minute to compute or a
+file that took a minute to load is computed or loaded again, and the
+type of an expression is something to look up rather than to ask.
+
+## How other languages do it
+
+- **Interpreters** (Python, Ruby, JavaScript, Lua): the language runs
+  one statement at a time already, and the REPL is a loop around it.
+- **A second implementation** (Go's yaegi, the Rust interpreters):
+  an interpreter of the language written beside the compiler. It is
+  quick to answer, and differs from the compiler wherever it is
+  incomplete: yaegi runs no cgo and no `unsafe`, and behaves as Go
+  does only where its authors have made it.
+- **Replay** (Go's gore): each input is appended to a program that is
+  rebuilt and run from the start, and the output of the earlier
+  inputs is hidden. Every side effect runs again, every input costs
+  as much as all the earlier ones, and reading a file or the network
+  in one input repeats it in every later one.
+- **Incremental compilation into a live process**: Rust's evcxr
+  compiles each input into a shared library and loads it into a child
+  process that holds the variables; a panic ends the child and the
+  variables with it. Cling and clang-repl do it for C++ with a JIT,
+  Kotlin's REPL with a class per input, Swift's REPL inside LLDB,
+  which catches a crash and keeps the session.
+- **A bytecode for the session, native code for libraries**: GHCi and
+  the OCaml toplevel. Each input's bindings hide the earlier ones of
+  the same name, `let x = x + 1` included.
+- **A JIT with redefinition** (Julia): a function redefined is
+  recompiled, and its callers reach the new one; a type redefined is
+  refused while anything uses the old one ("invalid redefinition of
+  constant").
+- **Notebooks**: Jupyter talks to a kernel over ZeroMQ. evcxr and
+  Julia ship a kernel beside their REPL; it is the REPL's loop with
+  another front.
+
+## The choice: compile each input, keep one process
+
+The issue asks whether the REPL interprets the checked AST, as the
+compile-time evaluator of docs/consteval.md does
+(`internal/checker/eval.go`), or compiles each input through the build
+cache. It compiles, for four reasons:
+
+- **One semantics.** The evaluator runs the pure part of the language
+  by design: no builtin with an effect, no foreign call, no task, no
+  `unsafe`, and none of the inexact functions of `math`. A REPL needs
+  all of them: `print`, files, `std/net`, tasks, and the C library's
+  `sin`. Growing the evaluator to cover them is a second
+  implementation of the runtime, ARC and drops and the scheduler
+  included, which would differ from the compiled program wherever it
+  falls behind. A compiled input is what `deox run` would run.
+- **SPEC §4.3.** `math.sin` is the target's C library, and one call
+  has one result on a target whether it is computed at run time or
+  not. An interpreter in Go, a module with no dependencies and no cgo,
+  cannot call that library; a compiled input does.
+- **Speed.** The evaluator runs some ten million steps a second; the
+  numerical work a mathematician tries in a REPL is the work compiled
+  code is for. A C unit at `-O0` is about a third of a second, and a
+  small input is less (CONTRIBUTING.md, "Tests").
+- **What is built already.** Checking, code generation, the cache and
+  the runtime are the compiler's; the new parts are the session (what
+  an input means), the split of the session's body into one unit per
+  input, and a host process that loads them.
+
+The evaluator is reused where it is the better answer (below, "The
+fast path"): an input it can compute is answered without a C compiler.
+
+## What an input means
+
+A session is a script typed one input at a time. docs/commands.md
+proposes that a file starting with `#!` may have statements at the top
+level, the body of a `main` the compiler writes; a session is that
+body, grown by an input at a time, and checked as a whole after each.
+`:save FILE` writes it out as a program that `deox check` accepts.
+
+```text
+deox> import "math"
+deox> fn area(r: f64) -> f64 { return math.pi * r * r }
+fn area(r: f64) -> f64
+deox> let a = area(2.0)
+a: f64 = 12.566370614359172
+deox> a / 4.0
+f64 = 3.141592653589793
+deox> let mut xs = List[int]()
+xs: List[int] = []
+deox> for i in 0..5 { xs.push(i * i) }
+deox> xs
+List[int] = [0, 1, 4, 9, 16]
+```
+
+- **Kinds of input.** An input is one or more lines that parse as a
+  whole: declarations (`import`, `fn`, `type`, `struct`, `enum`,
+  `interface`), or statements, which `;` separates on one line. A
+  `let` is always a statement, a value of the session. An input whose
+  parse stops at its end, an unclosed brace or a trailing operator,
+  continues on the next line under a `...` prompt; an empty line ends
+  it whatever its state.
+- **Declarations** join the session's package, as if written in a
+  file of it, and are visible to every later input. What is shown is
+  the signature, as `deox doc` prints it.
+- **Statements** are the body of `main`. Each input is a block nested
+  in the one before, so that a `let` of an input hides a name of an
+  earlier input, as an inner block does (SPEC §11.4), and two
+  declarations of one name in one input are refused, as in one block.
+  `let x = x + 1` in a later input is allowed. A hidden value lives
+  until the session ends, as a hidden local lives until its block
+  ends.
+- **`main`** is `fn main() -> Result[(), Error]`, as a script's, so
+  `?` works on any error. An input that ends through an error prints
+  `error:` and the message, as a `main` would (SPEC §11.15), and is
+  dropped from the session: its block exits through an error, so its
+  own values are dropped and its `errdefer`s run (§7.7). What it moved
+  out of an earlier input's values stays moved.
+- **A session value is a local**, as in a script: any type, `?`
+  allowed, and not visible to a function, which is told to take it as
+  a parameter. A session declares no package-level value; once
+  docs/consteval.md's `const` is in, a `const` is the declaration for
+  a value that functions read.
+- **An expression** whose value is not `()` or `never` is shown, not
+  refused as an unused value (§11.22), and then dropped. It is shown
+  through a borrow, so typing a name to see it does not move it.
+- **Shown values.** Every shown value is its type and, when the type
+  has a text, the text: through `format()` or `message()` as
+  `assert_eq`'s messages are (`pushErrorText`,
+  `internal/cgen/gen.go`), numbers as `f"{x}"` writes them, and
+  lists, arrays, tuples, structs and enums item by item, field by
+  field and variant by variant, to a depth and a length past which
+  `...` stands for the rest. A type with none of these is shown as
+  `<T>`.
+- **Commands** start with `:`, which no input of the language starts
+  with: `:type EXPR` (its type, nothing evaluated), `:list` (the
+  session as source), `:save FILE`, `:reset` (a new session), `:help`
+  and `:quit`. End of input is `:quit`.
+- **Errors** are the checker's, with the position in the input: the
+  input's number and its line and column, `[3]:1:9: ...`, and the fix,
+  as every error is (SPEC §1, goal 5). An input with an error leaves
+  the session as it was.
+- **Redefinition.** A declaration whose name the session already
+  declares replaces the earlier one when the whole session still
+  checks with it: a function fixed while exploring is the common case.
+  When it does not, the error names the inputs that use the old one
+  and says to choose another name or to `:reset`. A type that a
+  session value has, or that a declaration a session value depends on
+  uses, cannot be redefined while the value lives, since its bytes are
+  laid out for the old one: the error names the values, as Julia's
+  does.
+
+## The session process
+
+`deox repl` is a driver and a host. The driver reads inputs, keeps the
+session's source, checks it and compiles each input; the host is a
+process that holds the values and runs the inputs, so that a value
+computed once stays computed.
+
+- **The host** is an executable built once per compiler, target and
+  flags, into the cache: the runtime, the prelude and a loop that
+  waits on a pipe for the next unit to load and run. Its `main` task
+  runs the inputs, so tasks, scopes and channels work as in a program.
+  It exports its symbols to what it loads (`-rdynamic` on Linux and
+  the BSDs, `-undefined dynamic_lookup` for what it loads on macOS).
+- **One shared object per input**, compiled by the C backend in fast
+  mode with `-fPIC` and loaded with `RTLD_GLOBAL`, so that each later
+  input sees the earlier ones' symbols. Its cache key is the key of any
+  unit with these flags added, so a session shares nothing with a
+  build it should not.
+- **Imports.** The first input that imports a package loads that
+  package's own shared object, built from the cached objects of the
+  same flags, then runs its initialiser and its imports' in the order
+  SPEC §11.17 gives. A package is loaded once a session.
+- **Splitting `main`.** The checker sees one `main`; the generator
+  emits it an input at a time. The locals of the session, with their
+  drop flags, live in storage of the input that declares them, a C
+  global of its shared object, which later inputs name as `extern`.
+  Input n is a function `dx_repl_n` that runs the input's statements
+  and returns, its locals left alive; `dx_repl_drop_n` drops them.
+  At `:quit` and at the end of input, the host calls the drops from
+  the last input to the first, which is the order in which nested
+  blocks end (§11.14).
+- **Functions of the session** are called through a slot, a pointer
+  per function in the shared object that declares it, so that a
+  redefinition loads the new body and sets the slot, and every caller,
+  earlier inputs' functions included, reaches the new one. Fast mode
+  is `-O0`, where the slot costs nothing that matters.
+- **What is shown** is formatted by the input's own code into a string
+  written to the pipe, apart from the program's standard output, so a
+  `print` and a shown value never mix.
+- **The terminal** belongs to the input while it runs: the host has
+  the driver's standard input, output and error, and the driver reads
+  nothing until the input is done.
+
+An input then costs the check of the session (some 0.07 s for a
+script, docs/commands.md), the generation of one unit and a C compile
+at `-O0` of that unit alone; step 2 measures it.
+
+## Panics and interrupts
+
+A panic aborts the process (SPEC §7.6), and the session's values with
+it. The driver then prints the panic and its trace as a program would,
+starts a new host, loads the session's declarations again, and says
+which values are gone:
+
+```text
+deox> xs[10]
+panic: index out of range
+  at main.main ([7]:1)
+the session restarted: xs and a are gone; its declarations are kept
+deox>
+```
+
+The session keeps its declarations and drops the inputs that held
+values, so a later input that names one is told it no longer exists
+and which input defined it. Nothing is run again by itself: an input
+may have written a file or sent a request, and repeating it is the
+user's choice. `:replay` runs the dropped inputs again, in order, for
+a session where that is safe.
+
+An interrupt while an input runs (`^C`) goes to the host. What it does
+there is an open question (below); at the prompt it clears the input
+being typed, as a shell does.
+
+## The fast path
+
+The compile-time evaluator answers some inputs without a C compiler:
+`2 + 3 * 4`, `crc32_table()[7]`, `u64.max / 3`, any expression or `let`
+that is pure in docs/consteval.md's sense and reads only constants and
+session values it computed itself. Such an input is shown in the time
+of a check.
+
+- A session `let` that the evaluator computes is also given to the
+  host, so the host's value and the evaluator's are one value. Only an
+  immutable `let` keeps its evaluator value: a `let mut` may be changed
+  by a later compiled input, which the evaluator does not see.
+- The evaluator gets a smaller budget than a declaration's, 10^6 steps
+  (a tenth of a second), and an input that runs out is compiled
+  instead, so the fast path never makes an input slower by more than
+  that.
+- The text shown must be the compiled path's text. Every type the
+  evaluator holds is formatted by one Go function, and a test runs
+  each fast-path case through both paths and compares them, as
+  `evalsame.dx` does for consteval.
+- What the evaluator holds grows with docs/consteval.md: floats at its
+  step 3, strings and lists at its step 5. Until then a float input is
+  compiled.
+
+## Notebooks
+
+A Jupyter kernel is the same loop with another front. The driver gets
+a machine mode, `deox repl -json`: one JSON object per line on
+standard input (an input, a command, an interrupt), one per line back
+(the shown value, the program's output in order, an error with its
+position, the end of the input). The kernel is a wrapper kernel in
+Python, under `editors/jupyter/`, beside the other editor support: it
+speaks ZeroMQ through `ipykernel` and runs `deox repl -json`, so the
+compiler stays a Go module with no dependency.
+
+## Errors
+
+New errors, each with the fix:
+
+```text
+[4]:1:1: fn main cannot be declared in a session: the session is main's body; enter its statements as inputs, or :save the session and add main to the file
+[6]:1:13: ys is gone: it was a value of input 2, lost when the session restarted after a panic; compute it again, or :replay
+[8]:1:1: Point cannot be redefined while p holds one (input 5): its fields would change under the value; choose another name, or :reset
+[9]: area cannot be redefined so, since an earlier input no longer checks with it: [3]:1:14: cannot use untyped float constant as int in argument r of area; keep what the earlier inputs use, choose another name, or :reset
+[2]:1:34: rate is a value of the session (input 1), which a function cannot see; take it as a parameter
+```
+
+The last is script mode's (docs/commands.md); the REPL and the script
+share it.
+
+## Alternatives not taken
+
+- **An interpreter over the checked AST.** For the four reasons above.
+  The evaluator stays the fast path for what it computes exactly.
+- **Replay.** Every input repeats every side effect before it, and
+  costs as much as the whole session.
+- **An LLVM JIT.** The LLVM backend emits text that clang compiles; a
+  JIT is a dependency the module does not have, and the C backend's
+  shared objects are what the cache already builds.
+- **A fork before each input**, so that a panic falls back to the
+  state before the input. The runtime's scheduler runs threads, and
+  only the thread that forks survives in the child; open files and
+  sockets would be shared by the two. Not taken, but kept as an open
+  question for single-threaded sessions.
+- **Session values as package-level values.** A package-level `let`
+  must be shareable and cannot use `?`; a session's values are a
+  script's, of any type.
+
+## How it would be built
+
+In order, each step shipping on its own:
+
+1. **The session, checked.** `internal/repl` (new): the session, the
+   kinds of input, the assembly of its package and its `main` with
+   one nested block per input, the map from the assembled file's
+   lines back to inputs, continuation lines, and redefinition by
+   re-checking; `cmd/deox/replcmd.go`: `deox repl` reading inputs from
+   standard input, with `:type`, `:list`, `:save`, `:reset`, `:help`
+   and `:quit`. Each accepted input is shown as its signature or its
+   type, with no value: this step checks and does not run, and says so
+   when it starts. Test: a table in `internal/repl` of sessions and
+   what each input prints or the error it gets, at its input's
+   position: hiding across inputs and refusal within one, an
+   expression shown by borrow and not moved, an input with an error
+   leaving the session unchanged, a redefinition accepted and one
+   refused, a continued input, `fn main` refused and a session value
+   used in a function refused; `:save` writing a file that `deox
+   check` accepts and `deox fmt` leaves alone; a `cmd/deox` test
+   running `deox repl` on a script given on standard input.
+
+   *Done.* `internal/repl` holds the session: the declarations, a
+   piece each, keyed by name (`Type.method` for a method, the path for
+   an import), and the inputs of statements. After each input it
+   assembles one file, the declarations, then `fn main() ->
+   Result[(), Error]` with the statements in input order, opening a
+   block only for an input whose `let` names a name the current block
+   already has, and checks it with `checker.Check` as a file of the
+   current directory. An input is read both as a file of declarations
+   and as the body of a function: the reading that parses wins, a
+   `let` going to the statements; when neither does, the first word
+   says which errors to report, and an error at the end of the text
+   asks for another line (`...` under a terminal) unless the line was
+   empty. An input that is one expression is checked as the argument
+   of a generic function that borrows it, so naming a value moves
+   nothing and its type is the argument's; one with no value, a call
+   of `print`, is checked again as a plain statement. Every error is
+   given at its input's line and column, `[n]:L:C`, the places a
+   message names (`at 12:5`, `line 22`) rewritten the same way, and an
+   error on a line the session wrote is the newest input's. Inputs are
+   numbered as they are finished, accepted or not. A declaration
+   replaces the earlier one of its key when the session still checks;
+   when an earlier input no longer does, the error quotes it. An
+   `undefined:` error inside a declaration that names a session value
+   says to take it as a parameter, the message docs/commands.md's
+   script mode will share. `:save` and `:list` write the assembled file
+   with each shown expression as a comment, through `internal/format`.
+   `cmd/deox/replcmd.go` is `deox repl`: a banner on standard error
+   saying that inputs are checked and not run, prompts only when
+   standard input is a terminal, `:type`, `:list`, `:save`, `:reset`,
+   `:help` and `:quit`. A check reloads the prelude and the imports
+   each time, about a third of a second an input on a busy machine;
+   whether the checker keeps them between inputs is for step 2's
+   measurements.
+
+   Tests: `TestSessions` in `internal/repl`, sixteen sessions with what
+   each input prints and the errors at their positions: values,
+   tuples, structs and enums with their types, hiding across inputs
+   and refusal within one, an expression shown twice and then moved,
+   an input with an error leaving the session unchanged, a continued
+   input and one an empty line ends, a redefinition accepted and one
+   refused, `fn main`, a session value read by a function, an input
+   that mixes declarations and statements, `:type` and unknown
+   commands; `TestSave`, a session saved, checked, formatted and
+   listed; `TestReset`; `TestRepl` in `cmd/deox`, `deox repl` on
+   standard input and with an argument it refuses.
+2. **The host, and running inputs.** The host executable, shared
+   objects per input and per imported package, `main` split into
+   `dx_repl_n` and `dx_repl_drop_n`, the pipe, shown values formatted
+   by the input's code. Linux and macOS. Files: `internal/repl`,
+   `internal/cgen` (the split, the session's storage, `-fPIC`),
+   `internal/cgen/runtime` (the host's loop), `cmd/deox`. Test: a
+   session that keeps a value across inputs; a list built over three
+   inputs; destructors that print, run in reverse order at `:quit`; an
+   input that fails through `?` and leaves the session as it was, its
+   own values dropped; `import "math"` in the middle of a session; a
+   task scope in an input; the shown text of each kind of value; a
+   session under the leak checker of `TestPrograms`; the time an input
+   takes, measured.
+3. **Panics and interrupts.** A host that dies is restarted, its
+   declarations loaded again, the gone values named; `:replay`; `^C`
+   as the open question below settles it. Test: a panic in the middle
+   of a session, the message for a gone value, `:replay` of a session
+   that prints.
+4. **Redefinition while running.** Function slots, the new body loaded
+   and the slot set; a type with a live value refused. Test: a
+   function fixed after an earlier function that calls it was defined,
+   the caller reaching the new body; `Point` refused while `p` lives,
+   and accepted after `:reset`.
+5. **The fast path.** The evaluator on inputs it can compute, its
+   values handed to the host, the Go formatter of its values. Test:
+   every fast-path case of the table compared with its compiled text;
+   an input that runs out of the budget compiled and shown the same; a
+   `let mut` never read from the evaluator.
+6. **`deox repl -json` and the Jupyter kernel.** Test: the protocol in
+   `internal/repl`; the kernel driven by `jupyter_client` when it is
+   installed, a skip saying so otherwise, and CI installing it.
+7. **Windows.** A DLL cannot leave symbols undefined: the host exports
+   an import library that each input links against. Test: the step 2
+   sessions under the Windows job.
+
+## Open questions
+
+- **Interrupting an input.** `^C` while an input loops forever: end
+  the host (the session's values are lost, as after a panic), or
+  cancel the input's task (docs/scopes.md), which only a task that
+  checks its context notices. A second `^C` could end the host.
+- **Line editing.** History and editing want a terminal in raw mode;
+  the module has no dependency, and `rlwrap deox repl` works today.
+  Whether the driver grows its own line editor, and completion from
+  the language server's (`internal/lsp`), is left until step 2 is in
+  use.
+- **Keeping results.** IPython keeps each output as `_3`. Here a shown
+  value is dropped, and `let` keeps one. Keeping it would hold memory
+  and an owner for every value ever looked at.
+- **A fork per input** to survive panics, for a session that never
+  starts a thread (no task beyond `main` and no foreign library).
+- **Notebook output.** Whether a kernel shows more than text: a table
+  for a list of structs, an image for a type that says how to draw
+  itself.

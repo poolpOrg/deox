@@ -1,0 +1,15 @@
+@fuzz fn parse_never_panics(data: string) {
+    discard parse(data)
+}
+
+// Whatever parses writes back to a text that parses to the same
+// records.
+@fuzz fn format_round_trips(data: string) {
+    match parse(data) {
+        Ok(recs) => match parse(format(recs)) {
+            Ok(back) => assert(show(back) == show(recs), f"{show(back)} from {show(recs)}")
+            Err(e)   => panic(f"{e.message()}: {format(recs)}")
+        }
+        Err(_)   => { }
+    }
+}

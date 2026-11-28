@@ -1,0 +1,4 @@
+@export("pair")
+fn pair(p: (int, int)) -> int {
+    return p.0 + p.1
+}

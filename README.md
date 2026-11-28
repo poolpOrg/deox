@@ -170,9 +170,9 @@ it, and `deox doc -html -o site std` builds a site of all of it.
   `task` (task scopes),
   and `atomic` and `volatile` for unsafe code.
 - **Network:** TCP and UDP, HTTP/1.1, HTTP/2, TLS (through OpenSSL 3),
-  WebSocket.
+  WebSocket, and QUIC's wire format.
 - **Data:** `strings`, `unicode`, `regex`, `bytes`, `slices`, and JSON,
-  hex, base64 and binary encodings; `peg`, parsers from parsing
+  CSV, hex, base64 and binary encodings; `peg`, parsers from parsing
   expression grammars.
 - **Databases:** `database/sql`, with a driver for SQLite; PostgreSQL's is a module of its own, [deox-postgres](https://github.com/poolpOrg/deox-postgres).
 - **Cryptography:** hashes, MACs, key derivation, password hashing,
@@ -198,6 +198,7 @@ deox emit PATH                   print the generated C
 deox build PATH                  compile the package at PATH to an executable (-o NAME; -g for a debugger; -profile for exact profiles)
                                  check, emit and build take -target OS/ARCH to work for another platform
 deox run PATH [ARG...]           build the package at PATH into the cache and run it with the arguments
+deox repl                        read declarations, statements and expressions one input at a time, check each and show its type
 deox test DIR                    build the test binary of the package at DIR and run its @test functions; DIR/... for every package below DIR
                                  -cover reports the share of the package's statements the tests ran,
                                  -coverprofile=FILE writes the profile, -coverpkg=PATH,... instruments other packages

@@ -161,7 +161,7 @@ func numberName(name string) bool {
 // list a program indexes, so those take a unit in a type only.
 func unitCallName(name string) bool {
 	switch name {
-	case "i8", "i16", "i32", "i64", "i128", "u8", "u16", "u32", "u64", "u128", "f32", "f64":
+	case "i8", "i16", "i32", "i64", "i128", "u8", "u16", "u32", "u64", "u128", "f32", "f64", "f16", "bf16":
 		return true
 	}
 	return false
@@ -587,6 +587,11 @@ func (p *Parser) parseFunc(pos token.Pos, attrs []*ast.Attr, pub bool, inInterfa
 		if p.isWord("borrow") && startsType(p.peek(1).Kind) {
 			p.next()
 			d.ResultBorrow = true
+		} else if p.isWord("borrow") && p.peek(1).Kind == token.MUT && startsType(p.peek(2).Kind) {
+			// -> borrow mut E: index_mut's place in its receiver.
+			p.next()
+			p.next()
+			d.ResultBorrow, d.ResultMut = true, true
 		}
 		d.Result = p.parseType()
 	}

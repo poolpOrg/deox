@@ -127,10 +127,6 @@ type Checker struct {
 	// storeIndex is the index expression that is the whole target of
 	// the plain assignment being checked: on a Map it inserts.
 	storeIndex *ast.IndexExpr
-	// targetIndex is the index expression that is the whole target of
-	// the assignment being checked, plain or compound: on a type with
-	// an index method it says why that is not enough.
-	targetIndex *ast.IndexExpr
 	// xlOpen are the bindings whose value is being checked, innermost
 	// last: a read through a ref mut handle made meanwhile may be one
 	// they keep (xl.go).
@@ -722,6 +718,10 @@ func (c *Checker) resolveDecls(p *pkg, late bool) {
 			c.file = fd.file
 			c.checkHashMethod(fd)
 		}
+		if c.deferredFile(p, fd.file) == late && fd.decl.Receiver != nil && fd.decl.Name == "index_mut" {
+			c.file = fd.file
+			c.checkIndexMutMethod(fd)
+		}
 	}
 	// Pass 3b: interface claims on structs, now that methods exist.
 	for _, f := range p.files {
@@ -755,6 +755,7 @@ func (c *Checker) resolveDecls(p *pkg, late bool) {
 		if c.deferredFile(p, fd.file) == late {
 			c.file = fd.file
 			c.checkFuncPlacement(fd)
+			c.checkJSSignature(fd)
 		}
 	}
 }
@@ -846,7 +847,7 @@ func (c *Checker) collectFile(p *pkg, f *ast.File) {
 			fo.Pkg = p.Package
 			fo.Pub = d.Pub
 			fo.Extern = d.Extern
-			if d.Extern != "" && c.cfg.Target.IsWasm() {
+			if d.Extern == "c" && c.cfg.Target.IsWasm() {
 				// ffi's C types are the 64-bit systems' (c_size_t is size),
 				// and wasm32's C is 32-bit: a call would pass the wrong
 				// widths.
@@ -859,6 +860,8 @@ func (c *Checker) collectFile(p *pkg, f *ast.File) {
 			}
 			c.info.Funcs[d] = fo
 			p.funcs = append(p.funcs, &funcDecl{obj: fo, decl: d, file: f.Name})
+			c.file = f.Name
+			c.checkABI(p, d, f.Name)
 		case *ast.StructDecl:
 			c.checkAttrs(d.Attrs, "a struct")
 			c.collectType(p, d, d.Name, d.Pub, d.TypeParams, d.Attrs)
@@ -904,6 +907,17 @@ var attrKinds = map[string]string{
 	"nopanic":       "a function",
 	"noblock":       "a function",
 	"realtime":      "a function",
+}
+
+// Attributes returns the name of every attribute, sorted: those of
+// attrKinds and build, which the parser reads for a file.
+func Attributes() []string {
+	out := []string{"build"}
+	for name := range attrKinds {
+		out = append(out, name)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // checkAttrs refuses an attribute that does not exist, one written
@@ -1452,6 +1466,42 @@ func (c *Checker) whyNotHashable(t types.Type) string {
 	return fmt.Sprintf("%s cannot be hashed, so it cannot be a key of a Map or a member of a Set: it holds something that has no hash (a function, a list, a channel or a handle); give it a hash() -> u64 method and an equals(), or key by something else", t)
 }
 
+// checkIndexMutMethod checks an index_mut method where it is declared:
+// it has the shape m[i, j] calls to change an element, and an index
+// beside it with the same indices and the same element, since every
+// m[i, j] that only reads calls index (docs/operators.md).
+func (c *Checker) checkIndexMutMethod(fd *funcDecl) {
+	d, sig, n := fd.decl, fd.obj.Sig, fd.obj.Recv
+	if sig == nil || n == nil {
+		return
+	}
+	name := n.Obj.Name()
+	if d.Receiver.Mode != ast.Mut || len(sig.TypeParams) != 0 || len(sig.Params) == 0 || sig.Result == nil || !sig.ResultMut {
+		c.errorf(d.At, "index_mut is what m[i, j] calls to change an element of %s: declare it as fn (m: mut %s) index_mut(i: I) -> borrow mut E, with the indices of its index method", name, name)
+		return
+	}
+	for _, p := range sig.Params {
+		if p.Mode != ast.Borrow {
+			c.errorf(d.At, "the indices of index_mut are borrowed, as m[i, j] passes them: parameter %s is %s", p.Name, p.Mode)
+			return
+		}
+	}
+	params := indexParams(sig)
+	ix := n.Method("index")
+	if ix == nil {
+		c.errorf(d.At, "%s has index_mut but no index, and every m[i, j] that only reads calls index; declare fn (m: %s) index%s -> borrow %s beside it", name, name, params, sig.Result)
+		return
+	}
+	is := ix.Sig
+	same := is != nil && is.ResultBorrow && !is.ResultMut && is.Result != nil && types.Identical(is.Result, sig.Result) && len(is.Params) == len(sig.Params)
+	for i := 0; same && i < len(sig.Params); i++ {
+		same = types.Identical(is.Params[i].Type, sig.Params[i].Type)
+	}
+	if !same {
+		c.errorf(d.At, "index_mut and index of %s disagree: m[i, j] reads with one and changes with the other, so they take the same indices and give the same element; declare fn (m: %s) index%s -> borrow %s", name, name, params, sig.Result)
+	}
+}
+
 // checkHashMethod checks a hash() method where it is declared: it has
 // the shape the Map calls, and its type can be compared, since a key
 // that hashes is also tested for equality.
@@ -1481,7 +1531,7 @@ func (c *Checker) checkHashMethod(fd *funcDecl) {
 // Signatures
 
 func (c *Checker) signatureOf(d *ast.FuncDecl, scope *types.Scope, tps []*types.TypeParam) *types.Signature {
-	sig := &types.Signature{TypeParams: tps, ResultBorrow: d.ResultBorrow, From: d.From, Variadic: d.Variadic}
+	sig := &types.Signature{TypeParams: tps, ResultBorrow: d.ResultBorrow, ResultMut: d.ResultMut, From: d.From, Variadic: d.Variadic}
 	if d.Variadic && d.Extern == "" {
 		c.errorf(d.At, "only an extern \"c\" function can be variadic")
 	} else if d.Variadic && len(d.Params) == 0 {
@@ -1500,8 +1550,16 @@ func (c *Checker) signatureOf(d *ast.FuncDecl, scope *types.Scope, tps []*types.
 			c.errorf(prm.At, "parameter %s is a slice, which is a borrow; it cannot be passed by own", prm.Name)
 		}
 	}
+	if d.Extern != "" {
+		for i, p := range sig.Params {
+			c.refuseHalfInC(d.Params[i].At, p.Type, "parameter "+p.Name)
+		}
+	}
 	if d.Result != nil {
 		sig.Result = c.typeOf(d.Result, scope)
+		if d.Extern != "" {
+			c.refuseHalfInC(d.Result.Pos(), sig.Result, "the result")
+		}
 		if sig.ResultBorrow && types.IsArenaType(sig.Result) {
 			// -> borrow Node: what an arena made, from a parameter.
 			sig.Result = &types.Ptr{Elem: sig.Result, Arena: true}
@@ -1807,6 +1865,17 @@ func ownedByType(tp *types.TypeParam, scope *types.Scope) bool {
 // checkBorrowResult validates `-> borrow T from p`.
 func (c *Checker) checkBorrowResult(d *ast.FuncDecl, sig *types.Signature) {
 	if !sig.ResultBorrow {
+		return
+	}
+	if sig.ResultMut {
+		// A mutable borrow returned is index_mut's only: a place in its
+		// mut receiver, used where m[i, j] names a place and gone with
+		// the statement (docs/operators.md).
+		if d.Name != "index_mut" || d.Receiver == nil || d.Receiver.Mode != ast.Mut || d.From != "" {
+			c.errorf(d.At, "-> borrow mut is the result of index_mut only, a place in its mut receiver that m[i, j] assigns: fn (m: mut T) index_mut(i: I) -> borrow mut E; return a borrow, -> borrow %s, or take a fn(mut %s) to change it in place", sig.Result, sig.Result)
+			return
+		}
+		sig.From = d.Receiver.Name
 		return
 	}
 	var borrowed []string
@@ -2182,5 +2251,15 @@ func (c *Checker) embed(vd *valueDecl, want types.Type) bool {
 func (c *Checker) hosted(pos token.Pos, what string) {
 	if c.cfg.Target.NoTasks() {
 		c.errorf(pos, "%s needs tasks, and %s has none: a freestanding program is called by its host, which does its own scheduling", what, c.cfg.Target)
+	}
+}
+
+// refuseHalfInC refuses a 16-bit float passed to or from C by value:
+// C's ABIs pass a _Float16 in a vector register, and the declaration
+// that says so comes with step 4 of docs/f16.md. Through a pointer, or
+// as a field, one is its two bytes on both sides.
+func (c *Checker) refuseHalfInC(pos token.Pos, t types.Type, what string) {
+	if b, ok := types.Underlying(t).(*types.Basic); ok && b.IsHalf() {
+		c.errorf(pos, "%s of a C function is %s by value, which crosses into C from step 4 of docs/f16.md: pass %s.to_bits(x), a u16, and take a uint16_t in C", what, map[types.BasicKind]string{types.F16: "an f16", types.BF16: "a bf16"}[b.Kind], b)
 	}
 }

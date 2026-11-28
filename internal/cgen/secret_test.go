@@ -608,3 +608,83 @@ func TestSecretWipe(t *testing.T) {
 		run(t, compileLLVM(t, bc, ll))
 	})
 }
+
+// secretHasherSource hashes with a local Hasher and Shake of sha3,
+// whose state is secret lanes (docs/postquantum.md, step 1).
+const secretHasherSource = `import "crypto/sha3"
+import "encoding/hex"
+
+fn digest(s: string) -> string {
+    let mut h = sha3.new()
+    h.update(s)
+    return hex.encode(h.sum())
+}
+
+fn squeezed(s: string) -> string {
+    let mut x = sha3.new_shake128()
+    x.update(s)
+    return hex.encode(x.sum_len(8))
+}
+
+fn main() {
+    let d = sha3.hash
+    print(f"{digest("abc")} {squeezed("")} {d.digest_size()}")
+}
+`
+
+// TestSecretHasher holds sha3 to what its secret state promises: a
+// local Hasher or Shake is wiped where its scope ends, under both
+// backends; the package's descriptors, Hashers built by functions,
+// are still static data; and the digests are SHA3-256 and SHAKE128's.
+func TestSecretHasher(t *testing.T) {
+	needCC(t)
+	t.Parallel()
+	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "hasher.dx", []byte(secretHasherSource))
+	if len(errs) > 0 {
+		t.Fatalf("check: %v", errs[0])
+	}
+	const out = "3a985da74fe225b2045c172d6bd390bd855f086e3e9d525b46bfe24511431532 7f9c2ba4e88f827d 32\n"
+	run := func(t *testing.T, bin string) {
+		got, err := exec.Command(bin).CombinedOutput()
+		if err != nil {
+			t.Fatalf("run: %v\n%s", err, got)
+		}
+		if string(got) != out {
+			t.Errorf("got %q, want %q", got, out)
+		}
+	}
+	wiped := func(t *testing.T, unit, prefix, call string) {
+		for _, fn := range []string{"digest", "squeezed"} {
+			text := funcText(unit, prefix+fn)
+			if text == "" {
+				t.Errorf("%s%s is not in the code made", prefix, fn)
+			} else if !strings.Contains(text, call) {
+				t.Errorf("%s does not wipe its hasher:\n%s", fn, text)
+			}
+		}
+	}
+	t.Run("c", func(t *testing.T) {
+		t.Parallel()
+		c, err := Generate(info)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wiped(t, c, "dxe_main_f_", "dx_rt_wipe(&")
+		if !strings.Contains(c, "static const dxt_crypto_sha3_Hasher dxg_hash = {") {
+			t.Errorf("sha3.hash is not static data")
+		}
+		run(t, compileC(t, c, Links(info)...))
+	})
+	t.Run("llvm", func(t *testing.T) {
+		t.Parallel()
+		if _, err := exec.LookPath(clangPath()); err != nil {
+			t.Skip("no clang")
+		}
+		bc, ll, err := GenerateLLVM(info)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wiped(t, ll, "@ll_dxe_main_f_", "call void @dx_rt_wipe(")
+		run(t, compileLLVM(t, bc, ll))
+	})
+}

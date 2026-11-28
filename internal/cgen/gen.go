@@ -201,7 +201,7 @@ func generatePackages(info *checker.Info, tests, debug, exact bool, cov *coverPl
 			for _, f := range info.Fuzzes {
 				g.instance(f, nil)
 			}
-		} else if p.IsMain && mainFn == nil {
+		} else if p.IsMain && mainFn == nil && !info.Library {
 			return nil, &Error{"no main function"}
 		}
 		g.seedExports()
@@ -365,7 +365,7 @@ func generate(info *checker.Info, tests bool, cov *coverPlan) (string, error) {
 		for _, f := range info.Fuzzes {
 			g.instance(f, nil)
 		}
-	} else if mainFn == nil {
+	} else if mainFn == nil && !info.Library {
 		return "", &Error{"no main function"}
 	}
 	g.seedExports()
@@ -1851,6 +1851,14 @@ func (g *Gen) instance(fn *types.Func, binds map[*types.TypeParam]types.Type) *f
 	}
 	inst := &fnInst{fn: fn, binds: binds, name: g.uniqueName(base)}
 	inst.sig = types.Subst(fn.Sig, binds).(*types.Signature)
+	if inst.sig.ResultMut {
+		// index_mut's -> borrow mut E is the address of the place it
+		// returns, a raw pointer to both backends (docs/operators.md).
+		s := *inst.sig
+		s.Result = &types.Ptr{Elem: s.Result, Mut: true}
+		s.ResultBorrow, s.ResultMut, s.From = false, false, ""
+		inst.sig = &s
+	}
 	g.fnInsts[key] = inst
 	if g.isExternal(fn) {
 		inst.name = externalName(fn)
@@ -1867,6 +1875,10 @@ func (g *Gen) instance(fn *types.Func, binds map[*types.TypeParam]types.Type) *f
 		// compilation, so that a panic trace and a profile read
 		// package.function whichever way it was built.
 		inst.name = externalName(fn)
+	}
+	if fn.Extern == "js" {
+		g.jsImport(inst)
+		return inst
 	}
 	if fn.Extern != "" {
 		// A C function: declared from its deoxlang signature under a
@@ -2147,9 +2159,23 @@ func (g *Gen) declareParam(v *types.Var, cname string, p *types.Param) *cvar {
 	return cv
 }
 
+// emitLibEntry writes a library's entry in place of main
+// (docs/mobile.md): dx_lib_inits, which the runtime runs as a task on
+// the first call into the library, before the call itself.
+func (g *Gen) emitLibEntry(out *strings.Builder) {
+	g.emitInits(out)
+	out.WriteString("\nvoid dx_lib_inits(void) {\n")
+	g.callInits(out)
+	out.WriteString("}\n")
+}
+
 // emitMain writes the C entry point: the main function runs as the first
 // task of the scheduler, and its Result decides the exit code.
 func (g *Gen) emitMain(out *strings.Builder, mainFn *types.Func) {
+	if g.info.Library {
+		g.emitLibEntry(out)
+		return
+	}
 	inst := g.fnInsts[g.instKey(mainFn, nil)]
 	g.emitInits(out)
 	if g.info.Target.FreeRuntime() {
@@ -2243,6 +2269,9 @@ func (g *Gen) eqExpr(t types.Type, a, b string) string {
 		if x.Kind == types.String || x.Kind == types.Bytes {
 			return fmt.Sprintf("dx_str_eq(%s, %s)", a, b)
 		}
+		if x.IsHalf() {
+			return fmt.Sprintf("(dx_%s_to_f32(%s) == dx_%s_to_f32(%s))", x.Name, a, x.Name, b)
+		}
 		return fmt.Sprintf("(%s == %s)", a, b)
 	case *types.Ptr:
 		return fmt.Sprintf("(%s == %s)", a, b)
@@ -2325,7 +2354,8 @@ func (g *Gen) hashFn(t types.Type) string {
 		sb.WriteString("\treturn dx_hash_u64((uint64_t)(*v));\n}\n\n")
 	case hashFloat:
 		// By its canonical bits: 0.0 and -0.0 are one key (dx_float_bits).
-		sb.WriteString("\treturn dx_hash_u64(dx_float_bits((double)(*v)));\n}\n\n")
+		fb, _ := types.Underlying(t).(*types.Basic)
+		fmt.Fprintf(&sb, "\treturn dx_hash_u64(dx_float_bits(%s));\n}\n\n", toF64(fb, "(*v)"))
 	case hashString:
 		sb.WriteString("\treturn dx_hash_str(dx_str_data(*v), (*v).len);\n}\n\n")
 	default:
@@ -2386,7 +2416,7 @@ func (g *Gen) hashBody(sb *strings.Builder, t types.Type, path string) {
 		case x.Kind == types.String || x.Kind == types.Bytes:
 			fmt.Fprintf(sb, "\tdx_hash_bytes(&h, dx_str_data(%s), %s.len);\n", path, path)
 		case x.IsFloat():
-			fmt.Fprintf(sb, "\tdx_hash_word(&h, dx_float_bits((double)%s));\n", path)
+			fmt.Fprintf(sb, "\tdx_hash_word(&h, dx_float_bits(%s));\n", toF64(x, path))
 		case x.Kind == types.I128 || x.Kind == types.U128:
 			// Both halves: one word would make every pair of keys that
 			// differ above bit 63 collide.

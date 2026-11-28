@@ -94,9 +94,10 @@ func generateLLVMWith(info *checker.Info, tests bool, cov *coverPlan, debugFile 
 		for _, f := range info.Fuzzes {
 			g.instance(f, nil)
 		}
-	} else if mainFn == nil {
+	} else if mainFn == nil && !info.Library {
 		return "", "", &Error{"no main function"}
 	}
+	g.seedExports()
 	g.seeded = true
 	g.emitGlobals()
 	g.drain()

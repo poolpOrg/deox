@@ -1,0 +1,10 @@
+import "ffi"
+
+@export("one")
+fn one() -> ffi.c_int {
+    return 1
+}
+
+fn main() {
+    print("never run")
+}

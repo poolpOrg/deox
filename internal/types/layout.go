@@ -91,7 +91,7 @@ func scalarSize(t Type) int64 {
 	switch b.Kind {
 	case Bool, I8, U8:
 		return 1
-	case I16, U16:
+	case I16, U16, F16, BF16:
 		return 2
 	case I32, U32, Rune, F32:
 		return 4

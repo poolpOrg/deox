@@ -1043,8 +1043,25 @@
       "type": "PREC",
       "value": 1,
       "content": {
-        "type": "STRING",
-        "value": "borrow"
+        "type": "SEQ",
+        "members": [
+          {
+            "type": "STRING",
+            "value": "borrow"
+          },
+          {
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "STRING",
+                "value": "mut"
+              },
+              {
+                "type": "BLANK"
+              }
+            ]
+          }
+        ]
       }
     },
     "from_clause": {
