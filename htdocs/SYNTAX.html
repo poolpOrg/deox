@@ -29,7 +29,7 @@
 <main>
 <h1 id="deoxlang--syntax"><a href="#deoxlang--syntax">deoxlang — syntax</a></h1>
 <p>Status: draft. Semantics are in SPEC.md; this document only decides how they
-are spelled. Last updated: 2026-11-27.</p>
+are spelled. Last updated: 2026-11-28.</p>
 <h2 id="1-principles"><a href="#1-principles">1. Principles</a></h2>
 <ol>
 <li><strong>Braces and newlines, no semicolons.</strong> C family, Go's lexer rules for
@@ -51,8 +51,28 @@ context-free grammar. These are design constraints, not follow-ups.</li>
 </ol>
 <h2 id="2-lexical"><a href="#2-lexical">2. Lexical</a></h2>
 <ul>
-<li>Identifiers: letters, digits, underscore; cannot start with a digit.</li>
-<li>Comments: <code>//</code> to end of line, <code>/* */</code> block, <code>///</code> doc comment attached
+<li>Source: a file is UTF-8. A byte-order mark is an error, as is
+invalid UTF-8 outside a string, rune or comment; inside a string
+literal the bytes are kept as written.</li>
+<li>Identifiers: a letter or <code>_</code>, then letters, digits and <code>_</code>, where a
+letter is any Unicode letter and a digit any Unicode decimal digit.
+Names are compared as written, with no normalisation, so <code>café</code>
+spelled with a combining accent is another name. There are no raw
+identifiers: a C name that is a keyword is reached through <code>deox
+bind</code>'s renaming.</li>
+<li>Line ends: a newline ends a statement when the token before it is an
+identifier, a literal, <code>return</code>, <code>break</code>, <code>continue</code>, <code>nil</code>, <code>true</code>,
+<code>false</code>, <code>)</code>, <code>]</code>, <code>}</code> or <code>?</code>, and is ignored otherwise. So a line
+that continues an expression ends with an operator or a comma, and a
+line may not begin with <code>.</code> or a binary operator: <code>xs\n.len()</code> is
+two statements and an error. Newlines are also ignored between the
+elements of a bracketed list, after <code>(</code>, <code>[</code> or <code>{</code> of a literal, an
+argument list or a parameter list, before its closing bracket, and
+before <code>else</code>. <code>;</code> separates two statements on one line.</li>
+<li>A <code>{</code> after an expression in the header of an <code>if</code>, <code>while</code>, <code>for</code>,
+<code>match</code> or <code>select</code> opens the block, never a struct literal: a struct
+literal there is written in parentheses, <code>if p == (Point{ x: 0, y: 0 }) {</code>.</li>
+<li>Comments: <code>//</code> to end of line, <code>/* */</code> block (they do not nest), <code>///</code> doc comment attached
 to the following declaration. In a doc comment, a line that is
 <code>Example:</code> and nothing else opens an example: the lines under it
 indented further, blank comment lines among them, are code run as a
@@ -60,19 +80,40 @@ test of the package (SPEC §8.5). The first line of a file may be a <code>#!</co
 line, <code>#!/usr/bin/env deox</code>, which is a comment: a file that has one
 and is executable is a script, and <code>deox FILE.dx ARG...</code> is <code>deox run
 FILE.dx ARG...</code>.</li>
-<li>Integer literals: <code>42</code>, <code>0xff</code>, <code>0o755</code>, <code>0b1010</code>, with <code>_</code> separators.
-Untyped until context types them (SPEC §4.2).</li>
+<li>
+<p>Integer literals: <code>42</code>, <code>0xff</code>, <code>0o755</code>, <code>0b1010</code>, with <code>_</code> separators.
+Untyped until context types them (SPEC §4.2). Grammar:</p>
+<pre class="code">int_lit   = decimal | "0x" hex { ["_"] hex } | "0o" oct { ["_"] oct }
+          | "0b" bin { ["_"] bin }
+decimal   = "0" | nonzero { ["_"] digit }
+float_lit = digits "." digits [ exponent ] | digits exponent
+digits    = digit { ["_"] digit }
+exponent  = ("e" | "E") ["+" | "-"] digits</pre>
+<p>The prefixes are lower case; hex digits are either case. <code>_</code> stands
+only between two digits. A decimal integer does not start with <code>0</code>
+unless it is <code>0</code>: <code>0755</code> is an error that says to write <code>0o755</code>. A
+float has digits on both sides of the point, so <code>1.</code> and <code>.5</code> are not
+floats, and <code>1e5</code> is one. There are no hex floats and no suffixes: a
+literal's type comes from where it stands.</p>
+</li>
 <li>Float literals: <code>1.0</code>, <code>2.5e-3</code>.</li>
+<li>Escapes, in rune and string literals alike: <code>\n</code> newline, <code>\t</code> tab,
+<code>\r</code> carriage return, <code>\\</code> backslash, <code>\0</code> NUL, the enclosing quote
+(<code>\'</code> in a rune, <code>\"</code> in a string), <code>\xHH</code> one byte (in a string; in a
+rune, below <code>\x80</code> only), and <code>\u{H...}</code> with one to six hex digits,
+a Unicode scalar value: a surrogate or a value above <code>10FFFF</code> is an
+error. No other escape exists.</li>
 <li>Rune literals: <code>'a'</code>, <code>'\n'</code>, <code>'\u{1F600}'</code>. One below 128 is a <code>u8</code>
 where a byte is wanted: <code>s[i] == '*'</code>, <code>let b: u8 = 'x'</code>, a <code>'0'..='9'</code>
 arm over a byte.</li>
-<li>String literals: <code>"..."</code> with escapes; <code>r"..."</code> raw; <code>f"..."</code> with
-<code>{expr}</code> interpolation.</li>
+<li>String literals: <code>"..."</code> with escapes, on one line; <code>r"..."</code> raw: no
+escapes, may span lines, cannot hold a <code>"</code>; <code>f"..."</code> with <code>{expr}</code>
+interpolation (§19).</li>
 <li>Keywords (reserved): <code>fn let mut pub if else for while loop match
 return break continue spawn select case chan defer errdefer unsafe
 extern own ref weak discard or true false nil</code>. Using one
 as a name is an error that says so. <code>var</code> is reserved too, so that a
-<code>var x = ...</code> is told it is written <code>mut x = ...</code>.</li>
+<code>var x = ...</code> is told it is written <code>let mut x = ...</code>.</li>
 <li>Contextual keywords: <code>with from in link borrow default where</code>, and
 the words that open a declaration, <code>type struct enum interface
 import</code>. Each is a keyword in the one place the grammar expects it,
@@ -124,7 +165,7 @@ pub fn decode(s: string) -&gt; Option[string]</pre>
 import json "encoding/json"       // alias
 
 let limit = 10                    // immutable binding, inferred int
-mut count: size = 0               // mutable binding, explicit type
+let mut count: size = 0           // mutable binding, explicit type
 
 pub fn add(a: int, b: int) -&gt; int {
     return a + b
@@ -135,11 +176,11 @@ fn log(msg: string) {             // no arrow: returns nothing, cannot fail
 }
 
 pub type Port = u16               // distinct named type, not an alias</pre>
-<p>A binding that changes is declared <code>mut</code>, one that does not <code>let</code>:
+<p>A binding is declared with <code>let</code>, and one that changes with <code>let mut</code>:
 <code>mut</code> is the word for a place that changes in <code>ref mut T</code>, <code>weak mut
-T</code> and <code>*mut T</code> as well. The two are never written together, <code>let mut
-x</code> is an error that says which to keep.</p>
-<p>Package-level <code>let</code> and <code>mut</code> are allowed and initialised in import order
+T</code> and <code>*mut T</code> as well. A bare <code>mut x = ...</code> is an error that says to
+write <code>let mut</code>, and <code>deox fix</code> writes it.</p>
+<p>Package-level <code>let</code> and <code>let mut</code> are allowed and initialised in import order
 (SPEC §8). Every task can reach them: a <code>let</code> must be shareable, so not a
 <code>ref mut</code> nor anything that holds one, and a <code>mut</code> trivially copyable. Names share one namespace and an inner declaration hides an
 outer one, except where a type is written: there a name means the
@@ -161,6 +202,7 @@ let q = [4]u8(Quad([1, 2, 3, 4]))</pre>
 <pre class="code">int  uint  size  offset
 i8 i16 i32 i64 i128  u8 u16 u32 u64 u128  f32 f64
 bool  rune  string  bytes  strbuf
+never            // no value: the type of return, break, continue, panic(...)
 
 [4]u8            // fixed array, length is part of the type
 []u8             // slice: a borrow of contiguous elements; a[..] borrows all of a,
@@ -193,7 +235,7 @@ special lexing.</p>
 <h2 id="5-parameter-modes"><a href="#5-parameter-modes">5. Parameter modes</a></h2>
 <p>A parameter is borrowed, the default, unmarked; <code>mut</code>, lent to be
 changed, exclusively; or <code>own</code>, moved in. <code>mut</code> is the keyword of
-<code>mut x = ...</code>, <code>ref mut T</code> and <code>*mut T</code> as well, and means the same in
+<code>let mut x = ...</code>, <code>ref mut T</code> and <code>*mut T</code> as well, and means the same in
 each: this may change. After the colon of a parameter, or after <code>match</code>
 and the <code>=</code> of <code>if let</code> and <code>while let</code>, it is the mode; a type never
 starts with it. A mutable borrow is also visible at the call site. (The
@@ -386,7 +428,7 @@ name, <code>f.index</code> its position, <code>f.get(v)</code> a borrow of that 
 The fields are the ones the loop's package can name: all of them in the
 struct's own package, the <code>pub</code> ones elsewhere.</p>
 <pre class="code">fn describe[T: fields[formattable]](v: T) -&gt; string {
-    mut parts = List[string]()
+    let mut parts = List[string]()
     for f in fields[T] { parts.push(f"{f.name}: {f.get(v)}") }
     return strings.join(parts, ", ")
 }
@@ -436,7 +478,7 @@ is the field's type, on which a function its bound asks for is called:</p>
 of a generic type, <code>List[E: Encode]</code>: any <code>List</code> whose element meets
 the bounds, named <code>E</code> in the arm:</p>
 <pre class="code">fn count[T: fields[int | List[E: Show]]](v: T) -&gt; int {
-    mut n = 0
+    let mut n = 0
     for f in fields[T] {
         n += match type f.type {
             int           =&gt; 1
@@ -460,7 +502,7 @@ variant, as a literal a loop fills makes a struct:</p>
 <pre class="code">fn describe[T: variants[formattable]](x: T) -&gt; string {
     for v in variants[T] {
         if v.is(x) {
-            mut parts = List[string]()
+            let mut parts = List[string]()
             for p in fields[v] { parts.push(f"{p.name}={p.get(x)}") }
             return f"{v.name}({strings.join(parts, ", ")})"
         }
@@ -498,6 +540,31 @@ held. So a guard moves nothing, and it does not leave the function or
 a loop (<code>?</code>, <code>return</code>, <code>break</code>, <code>continue</code>). <code>name @ pattern</code> binds the
 whole value that the pattern matched; when that value is owned, the
 pattern beside it binds nothing more.</p>
+<p>The patterns, in full:</p>
+<pre class="code">pattern  = alt { "|" alt }
+alt      = [ name "@" ] simple
+simple   = "_"                              // matches anything, binds nothing
+         | name                             // binds, or names a variant or a constant (below)
+         | path "(" [ pattern { "," pattern } ] ")"   // a variant's payload, by position
+         | path "{" field { "," field } "}" // a struct, every field named
+         | "(" pattern "," pattern { "," pattern } ")" // a tuple
+         | literal                          // int, float, rune, string, raw string, bool; a leading - on numbers
+         | literal ".." literal | literal "..=" literal  // a range of integers or runes
+field    = name [ ":" pattern ]
+path     = name { "." name }</pre>
+<ul>
+<li>A bare name is, in this order: a variant of the subject's enum
+without payload; a package-level <code>let</code> of a number, rune, bool or
+string of the subject's type, compared (§20); otherwise a binding.</li>
+<li>A variant's payload is matched by position, <code>Deposit(n)</code>, even where
+it is built by name, <code>Deposit(amount: n)</code>.</li>
+<li>Alternatives joined by <code>|</code> bind no names: <code>A(x) | B(x)</code> is refused.</li>
+<li>A range pattern takes integers and runes, with literal bounds. One
+that matches nothing, <code>5..3</code>, is an error.</li>
+<li>A <code>let</code> pattern must be irrefutable: a binding, <code>_</code>, a tuple or
+struct of irrefutable patterns, or the variant of an enum that has
+only one.</li>
+</ul>
 <p>Blocks are expressions where it matters: <code>match</code> arms, <code>if</code> used as a
 value. <code>return</code> is explicit everywhere else. <code>return</code>, <code>break</code>, and
 <code>continue</code> are also expressions of type <code>never</code>, so a match arm or an <code>or</code>
@@ -704,7 +771,7 @@ fn count_words(path: string) -&gt; Result[size, CountError] {
     defer f.close()
     let text = f.read_all()?
     if text.len() == 0 { return Err(Empty(path.copy())) }
-    mut n: size = 0
+    let mut n: size = 0
     for _ in strings.fields(text) { n += 1 }
     return Ok(n)
 }
@@ -723,7 +790,7 @@ fn main() -&gt; Result[(), Error] {
         }
     }
 
-    mut total: size = 0
+    let mut total: size = 0
     for _ in 0..paths.len() {
         let (path, r) = &lt;-results or break
         match r {
@@ -739,7 +806,8 @@ fn main() -&gt; Result[(), Error] {
 bottom. Highest first; operators on one line bind equally and associate
 left.</p>
 <pre class="code">postfix   x.f   t.0   x[i]   f(x)   x?
-unary     -x   !x   ~x   &amp;x   *p        (&amp; only at a call site; * only in unsafe)
+unary     -x   !x   ~x   &amp;x   *p   &lt;-ch   ref x   ref mut x   weak h
+                                        (&amp; only at a call site; * only in unsafe)
 mul       *   /   %   &lt;&lt;   &gt;&gt;   &amp;
 add       +   -   |   ^
 compare   ==   !=   &lt;   &lt;=   &gt;   &gt;=
@@ -749,7 +817,10 @@ range     ..   ..=
 fallback  or</pre>
 <ul>
 <li><code>!</code> is logical not, <code>~</code> is bitwise not, <code>^</code> is binary xor. There is no
-<code>&amp;^</code>.</li>
+<code>&amp;^</code> and no unary <code>+</code>. Postfix binds tighter than unary, so <code>-x?</code> is
+<code>-(x?)</code> and <code>&lt;-ch or break</code> receives, then falls back. Comparisons
+associate left like the rest, so <code>a &lt; b == c</code> compares a <code>bool</code>; a
+range is not an operand of another range.</li>
 <li><code>x[i]</code> indexes an array, a slice, a list and a string by position,
 and a <code>Map</code> by key: <code>m[k]</code> is the value of a key that is there, to
 read or to change in place (<code>m[k] += 1</code>, <code>m[k].items.push(x)</code>), and a
@@ -845,7 +916,7 @@ A file-level attribute is the first non-comment line of the file.</p>
 @bench fn hash_1k(n: int) { }          // runs n iterations under deox test -bench
 @fuzz fn parse_never_panics(data: string) { }  // fed inputs by deox test -fuzz
 @embed("data/words.txt") let words: string   // the file's contents, read at build time
-@align(4096) mut pml4: [512]u64 = [512]u64{}  // at a multiple of 4096 bytes
+@align(4096) let mut pml4: [512]u64 = [512]u64{}  // at a multiple of 4096 bytes
 @section(".text.boot") fn early() { }        // in that section of the object
 @export("kernel_main") fn kmain() { }        // a C symbol of that name, which C calls
 struct User { @tag("json", "id") id: int }    // data on a field, for reflective code (§7)
@@ -950,6 +1021,16 @@ left, and the type is <code>x</code>, <code>X</code>, <code>o</code>, or <code>b
 length for strings. <code>{255:08x}</code> is <code>000000ff</code>, <code>{3.14159:.2f}</code> is <code>3.14</code>,
 <code>{"ab":-4}</code> is <code>ab  </code>. An interpolated value must be a number, a string,
 or satisfy <code>Formattable</code>; the compiler reports the type that does not.</p>
+<p>Without a spec: an integer is decimal; a <code>bool</code> is <code>true</code> or <code>false</code>; a
+<code>rune</code> is its character in UTF-8; a string is its bytes; a type with
+<code>format()</code> is what it returns. A float is the shortest decimal that
+reads back as the same value, as Go's <code>strconv</code> and Rust's <code>Display</code>
+print it, in plain notation when its exponent is between -4 and 20 and
+with <code>e</code> otherwise; <code>NaN</code>, <code>+Inf</code> and <code>-Inf</code> are spelled so. With
+<code>.prec</code>, rounding is to nearest, ties to even. (Implementation status:
+not yet. A float prints as C's <code>%g</code>, six significant digits, so
+<code>{1.0 / 3.0}</code> is <code>0.333333</code> and does not read back; NaN and the
+infinities are spelled as the C library spells them.)</p>
 <h2 id="20-enum-variants"><a href="#20-enum-variants">20. Enum variants</a></h2>
 <p>Variants are exported with their enum; there is no per-variant visibility.
 Hiding a variant would make exhaustive matching impossible for callers.
@@ -1003,7 +1084,7 @@ apart only in the package that declares it, and its destructor then
 does not run: that is how a method gives back what the value wrapped
 (SPEC §2.8).</p>
 <pre class="code">pub fn (w: own Writer) into_inner() -&gt; File {
-    mut last = w
+    let mut last = w
     last.flush()
     let Writer{ file, buf: _ } = last     // file moves out; drop() does not run
     return file
@@ -1052,7 +1133,7 @@ body must assign <code>x</code> a new value, and <code>x</code> is gone after th
     send(s)                               // s is owned
 }
 
-mut next = Some(first)
+let mut next = Some(first)
 while let Some(job) = own next {
     next = job.run()                      // run takes the job, returns what follows
 }</pre>

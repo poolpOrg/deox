@@ -188,7 +188,7 @@ pub fn (m: mut Matrix) index_mut(i: size, j: size) -&gt; borrow mut f64 {
 }
 
 fn trace(m: Matrix) -&gt; f64 {
-    mut t = 0.0
+    let mut t = 0.0
     for i in 0..m.rows { t += m[i, i] }
     return t
 }
@@ -237,7 +237,7 @@ answers over <code>int</code> without a word. A user type is a ring when it has
 ring-bounded one. A ring-bounded body uses no literals, since no method
 gives a user type one: <code>T.zero()</code> is written where <code>0</code> would be.</p>
 <pre class="code">fn horner[T: ring](coeffs: []T, x: T) -&gt; T {
-    mut acc = T.zero()
+    let mut acc = T.zero()
     for c in coeffs { acc = acc * x + c }
     return acc
 }

@@ -34,7 +34,7 @@ Reader and a Writer that do the same over an io.Reader and an
 io.Writer a piece at a time, and dictionaries for decompression.</p>
 <pre><code>let packed = zstd.compress(data, 3)
 let data = zstd.decompress(packed)?
-mut r = zstd.reader(file)</code></pre>
+let mut r = zstd.reader(file)</code></pre>
 <p>Decompression reads every valid frame: raw, RLE and compressed
 blocks, Huffman-coded literals in one stream or four, the three
 sequence codes in each of their modes, repeat offsets, content

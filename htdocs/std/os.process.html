@@ -33,7 +33,7 @@
 spawn one and talk to it through its standard streams.</p>
 <pre><code>let out = process.run(&#34;git&#34;, args)?
 if out.status != 0 { eprint(out.stderr) }
-mut child = process.start(&#34;cat&#34;, List[string]())?</code></pre>
+let mut child = process.start(&#34;cat&#34;, List[string]())?</code></pre>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#command"><code>pub fn command(cmd: string, args: own List[string]) -&gt; Command</code></a></li>

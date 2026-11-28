@@ -42,12 +42,12 @@ the test suite compiles.</p>
 </thead>
 <tbody>
 <tr><td><code>x = 42</code> (never reassigned)</td><td><code>let x = 42</code></td></tr>
-<tr><td><code>total = 0</code> (reassigned later)</td><td><code>mut total = 0</code></td></tr>
+<tr><td><code>total = 0</code> (reassigned later)</td><td><code>let mut total = 0</code></td></tr>
 <tr><td><code>ok = True and not False</code></td><td><code>let ok = true &amp;&amp; !false</code></td></tr>
 <tr><td><code>def square(x: int) -&gt; int:</code></td><td><code>fn square(x: int) -&gt; int { return x * x }</code></td></tr>
 <tr><td><code>def dial(addr, timeout=30):</code>, <code>dial(a, timeout=5)</code></td><td><code>fn dial(addr: string, timeout: int = 30)</code>, <code>dial(a, timeout: 5)</code></td></tr>
 <tr><td><code>def total(*xs):</code>, <code>total(*numbers)</code></td><td><code>fn total(xs: ..int) -&gt; int</code>, <code>total(..numbers)</code></td></tr>
-<tr><td><code>xs = []</code></td><td><code>mut xs = List[int]()</code></td></tr>
+<tr><td><code>xs = []</code></td><td><code>let mut xs = List[int]()</code></td></tr>
 <tr><td><code>xs.append(3)</code></td><td><code>xs.push(3)</code></td></tr>
 <tr><td><code>n = len(xs)</code></td><td><code>let n = xs.len()</code></td></tr>
 <tr><td><code>last = xs[-1]</code></td><td><code>let last = xs[n - 1]</code></td></tr>
@@ -55,12 +55,12 @@ the test suite compiles.</p>
 <tr><td><code>xs.sort()</code></td><td><code>xs.sort(fn(a, b) { return a &lt; b })</code></td></tr>
 <tr><td><code>squares = [v * v for v in xs]</code></td><td><code>let squares = xs.map(fn(v) =&gt; v * v)</code></td></tr>
 <tr><td><code>evens = [v for v in range(10) if v % 2 == 0]</code></td><td><code>collect(filter(range(0, 10), fn(v) =&gt; v % 2 == 0))</code></td></tr>
-<tr><td><code>ages = {}</code></td><td><code>mut ages = Map[string, int]()</code></td></tr>
+<tr><td><code>ages = {}</code></td><td><code>let mut ages = Map[string, int]()</code></td></tr>
 <tr><td><code>ages["ada"] = 36</code></td><td><code>ages["ada"] = 36</code></td></tr>
 <tr><td><code>age = ages.get("bob", 0)</code></td><td><code>let age = ages.get("bob") or 0</code></td></tr>
 <tr><td><code>if "ada" in ages:</code></td><td><code>if ages.contains("ada") {</code></td></tr>
 <tr><td><code>for k, v in ages.items():</code></td><td><code>for (k, v) in ages {</code></td></tr>
-<tr><td><code>seen = set()</code></td><td><code>mut seen = Set[string]()</code></td></tr>
+<tr><td><code>seen = set()</code></td><td><code>let mut seen = Set[string]()</code></td></tr>
 <tr><td><code>for i in range(5):</code></td><td><code>for i in 0..5 {</code></td></tr>
 <tr><td><code>for v in xs:</code></td><td><code>for v in xs {</code></td></tr>
 <tr><td><code>for i, v in enumerate(xs):</code></td><td><code>for (i, v) in enumerate(xs.copy().into_iter()) {</code></td></tr>
@@ -71,7 +71,7 @@ the test suite compiles.</p>
 <tr><td><code>@dataclass class User:</code></td><td><code>struct User {</code></td></tr>
 <tr><td><code>def greeting(self) -&gt; str:</code></td><td><code>fn (u: User) greeting() -&gt; string</code></td></tr>
 <tr><td>a method that changes <code>self</code></td><td><code>fn (u: mut User) birthday()</code></td></tr>
-<tr><td><code>u = User(name="ada", age=36)</code></td><td><code>mut u = User{ name: "ada", age: 36 }</code></td></tr>
+<tr><td><code>u = User(name="ada", age=36)</code></td><td><code>let mut u = User{ name: "ada", age: 36 }</code></td></tr>
 <tr><td><code>class Colour(Enum):</code></td><td><code>enum Colour {</code></td></tr>
 <tr><td><code>raise LookupError(name)</code></td><td><code>return Err(NoSuchUser(name: name.copy()))</code></td></tr>
 <tr><td><code>found = lookup(users, "ada")</code> (may raise)</td><td><code>let found = lookup(users, "ada")?</code></td></tr>
@@ -99,7 +99,7 @@ afterwards is a compile error that tells you to write <code>a.copy()</code> if y
 want two lists. Passing a value to a function lends it for the call and
 you keep it, unless the function's parameter says <code>own</code>. Nothing is
 freed late and nothing is collected: a value is released when its owner
-goes out of scope. <a href="tutorial/04-ownership.html">Chapter 4</a> walks through
+goes out of scope. <a href="tutorial/07-ownership.html">Chapter 7</a> walks through
 the compiler's messages.</p>
 <p><strong>There is no None and there are no exceptions.</strong> A value that may be
 missing has the type <code>Option[T]</code> and a function that may fail returns a

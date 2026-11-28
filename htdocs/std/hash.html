@@ -45,7 +45,7 @@ sha3, blake3, and sha1 and md5 for old protocols. What this package
 holds for them is Hash, the interface their hashers share, which is
 how hmac, hkdf and pbkdf2 take any of them:</p>
 <pre><code>fn fingerprint[H: hash.Hash + copyable](h: H, parts: List[string]) -&gt; string {
-    mut state = h.copy()
+    let mut state = h.copy()
     for p in parts { state.update(p) }
     return state.sum()
 }

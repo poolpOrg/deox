@@ -67,8 +67,8 @@ enum Algo {
 fn hash_file(name: string, algo: Algo) -&gt; Result[string, io.Error] {
     let f = os.open(name)?
     defer f.close()
-    mut s = sha256.new()
-    mut b = blake3.new()
+    let mut s = sha256.new()
+    let mut b = blake3.new()
     loop {
         let chunk = f.read(65536)?
         if chunk.len() == 0 { break }
@@ -95,7 +95,7 @@ fn worker(jobs: own chan string, results: own chan Done, algo: Algo) {
 
 // expand turns the paths into files, walking the directories.
 fn expand(paths: List[string]) -&gt; Result[List[string], io.Error] {
-    mut files = List[string]()
+    let mut files = List[string]()
     for p in paths {
         if os.is_dir(p) {
             for f in os.walk(p)? {
@@ -119,7 +119,7 @@ fn hash_all(files: own List[string], workers: int, algo: Algo) -&gt; List[Done] 
         for f in files { jobs &lt;- f.copy() }
         close(jobs)
     }
-    mut out = List[Done]()
+    let mut out = List[Done]()
     for _ in 0..n {
         let d = &lt;-results or break
         out.push(d)
@@ -129,7 +129,7 @@ fn hash_all(files: own List[string], workers: int, algo: Algo) -&gt; List[Done] 
 }
 
 fn report(done: List[Done]) -&gt; bool {
-    mut ok = true
+    let mut ok = true
     for d in done {
         match d.outcome {
             Digest(hex) =&gt; print(f"{hex}  {d.name}")
@@ -145,8 +145,8 @@ fn report(done: List[Done]) -&gt; bool {
 // check reads `digest  name` lines and hashes each name again. It
 // prints a verdict per file, or only the bad ones when quiet.
 fn check(list: string, workers: int, quiet: bool, algo: Algo) -&gt; Result[bool, io.Error] {
-    mut want = Map[string, string]()
-    mut files = List[string]()
+    let mut want = Map[string, string]()
+    let mut files = List[string]()
     for line in os.read_lines(list)? {
         let parts = strings.split_n(line, "  ", 2)
         if parts.len() != 2 { continue }
@@ -154,7 +154,7 @@ fn check(list: string, workers: int, quiet: bool, algo: Algo) -&gt; Result[bool,
         want.insert(name.copy(), (parts.get(0) or "").copy())
         files.push(name)
     }
-    mut ok = true
+    let mut ok = true
     for d in hash_all(files, workers, algo) {
         let verdict = match d.outcome {
             Digest(hex) =&gt; if hex == (want.get(d.name) or "") { "OK" } else { "DIFFERS" }
@@ -177,13 +177,13 @@ fn selftest() -&gt; Result[(), io.Error] {
     for i in 0..40 {
         os.write_file(f"sub/deep/f{i:02}", strings.repeat(f"line {i}\n", size(i * 100)))?
     }
-    mut roots = List[string]()
+    let mut roots = List[string]()
     roots.push("abc")
     roots.push("empty")
     roots.push("sub")
     let done = hash_all(expand(roots)?, 8, Sha256)
     print(f"{done.len()} files")
-    mut lines = List[string]()
+    let mut lines = List[string]()
     for d in done {
         match d.outcome {
             Digest(hex) =&gt; {
@@ -195,7 +195,7 @@ fn selftest() -&gt; Result[(), io.Error] {
     }
     // One worker must find what eight did.
     let again = hash_all(expand(roots)?, 1, Sha256)
-    mut same = again.len() == done.len()
+    let mut same = again.len() == done.len()
     for i in 0..again.len() {
         let a = again.get(i) or break
         let b = done.get(i) or break
@@ -228,7 +228,7 @@ fn main() -&gt; Result[(), Error] {
         selftest()?
         return Ok
     }
-    mut flags = flag.set("sum", "SHA-256 or BLAKE3 of files, hashed in parallel")
+    let mut flags = flag.set("sum", "SHA-256 or BLAKE3 of files, hashed in parallel")
     flags.int("jobs", "j", 4, "number of hashing tasks")
     flags.string("algorithm", "a", "sha256", "sha256 or blake3")
     flags.string("check", "c", "", "check the files named in this list")
@@ -239,7 +239,7 @@ fn main() -&gt; Result[(), Error] {
         os.exit(2)
     }
     let name = flags.get_string("algorithm")
-    mut algo = Algo.Sha256
+    let mut algo = Algo.Sha256
     if name == "blake3" {
         algo = Blake3
     } else if name != "sha256" {

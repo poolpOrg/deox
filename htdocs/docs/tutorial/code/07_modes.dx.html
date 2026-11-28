@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>docs/tutorial/code/07_modes.dx · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../../../index.html"><img src="../../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../../index.html#features">Features</a>
+    <a href="../../../personas.html">Who for</a>
+    <a href="../../../docs/README.html">Docs</a>
+    <a href="../../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../../index.html">deox</a> › docs › tutorial › code › <b>07_modes.dx</b></nav>
+<main>
+<p class="actions"><a class="btn" href="07_modes.dx" download>Download</a></p>
+<pre class="code source" data-lang="dx">struct Conn {
+    name: string
+    sent: int
+}
+
+// Borrow, the default: the function reads and the caller keeps the value.
+fn label(c: Conn) -&gt; string { return f"{c.name} ({c.sent} sent)" }
+
+// mut: the function changes the caller's value. The call says so with &amp;.
+fn send(c: mut Conn, msg: string) {
+    c.sent += int(msg.len())
+}
+
+// own: the function takes the value. The caller cannot use it afterwards.
+fn finish(c: own Conn) {
+    print(f"closing {c.name}")
+}
+
+// A result that is a borrow says so; it borrows from the one parameter.
+fn longest(words: List[string]) -&gt; borrow string {
+    let mut best: size = 0
+    for i in 0..words.len() {
+        if words[i].len() &gt; words[best].len() { best = i }
+    }
+    return words[best]
+}
+
+fn main() {
+    let mut c = Conn{ name: "db", sent: 0 }
+    send(&amp;c, "hello")
+    print(label(c))
+
+    let spare = c.copy()  // an explicit copy: two values now
+    finish(c)             // c is gone
+    print(label(spare))   // spare is not
+
+    let mut words = List[string]()
+    words.push("borrow")
+    words.push("own")
+    {
+        let w = longest(words)  // a borrow of words, until the block ends
+        print(w)
+    }
+    let kept = longest(words).copy()  // an owned string
+    words.push("mut")                 // fine: nothing borrows words any more
+    print(f"{kept} is still here; {words.len()} words")
+}
+</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../../main.js" defer></script>
+</body>
+</html>

@@ -35,7 +35,7 @@ strings in both directions, and a Reader and a Writer that work over
 an io.Reader and an io.Writer a piece at a time.</p>
 <pre><code>let packed = lz4.compress(data)
 let data = lz4.decompress(packed)?
-mut r = lz4.reader(file)</code></pre>
+let mut r = lz4.reader(file)</code></pre>
 <p>Frames are read with every option they can carry: blocks that depend
 on the ones before them or stand alone, block sizes from 64 KiB to
 4 MiB, checksums of the header, of each block and of the content

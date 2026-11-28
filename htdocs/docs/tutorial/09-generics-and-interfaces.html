@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>9. Generics and interfaces · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../../index.html"><img src="../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../index.html#features">Features</a>
+    <a href="../../personas.html">Who for</a>
+    <a href="../../docs/README.html" aria-current="page">Docs</a>
+    <a href="../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../index.html">deox</a> › docs › tutorial › <b>09-generics-and-interfaces.md</b></nav>
+<main>
+<h1 id="9-generics-and-interfaces"><a href="#9-generics-and-interfaces">9. Generics and interfaces</a></h1>
+<pre class="code" data-lang="dx">interface Scored {
+    fn score() -&gt; int
+    fn name() -&gt; string
+}
+
+struct Player : Scored {
+    nick: string
+    points: int
+}
+
+fn (p: Player) score() -&gt; int { return p.points }
+fn (p: Player) name() -&gt; string { return p.nick.copy() }
+
+struct Team {
+    members: List[Player]
+}
+
+// Team never claims Scored. It has the methods, so it satisfies it.
+fn (t: Team) score() -&gt; int {
+    let mut total = 0
+    for m in t.members { total += m.points }
+    return total
+}
+
+fn (t: Team) name() -&gt; string { return f"team of {t.members.len()}" }
+
+// Generic over any Scored type; compiled once per type it is used with.
+// Keeping one of the elements copies it, so the bound says copyable.
+fn best[T: Scored + copyable](xs: []T) -&gt; Option[T] {
+    let mut top: Option[T] = None
+    for x in xs {
+        let better = match top {
+            Some(t) =&gt; x.score() &gt; t.score()
+            None    =&gt; true
+        }
+        if better { top = Some(x.copy()) }
+    }
+    return top
+}
+
+// A generic type: a stack of anything.
+struct Stack[T] {
+    items: List[T]
+}
+
+fn (s: mut Stack[T]) push(x: own T) { s.items.push(x) }
+fn (s: mut Stack[T]) pop() -&gt; Option[T] { return s.items.pop() }
+
+// Comparing a T needs the bound that says it can be compared.
+fn largest[T: ordered + copyable](xs: []T) -&gt; Option[T] {
+    if xs.len() == 0 { return None }
+    let mut m = xs[0].copy()
+    for x in xs {
+        if x &gt; m { m = x.copy() }
+    }
+    return Some(m)
+}
+
+fn main() {
+    let players = [Player{ nick: "ada", points: 31 }, Player{ nick: "grace", points: 47 }]
+    if let Some(p) = best(players) { print(f"best player: {p.name()}") }
+
+    print(f"{largest([3, 9, 4]) or 0} {largest(["pear", "apple"]) or ""}")
+
+    let mut s = Stack[string]{ items: List() }
+    s.push("first")
+    s.push("second")
+    print(s.pop() or "empty")
+
+    // An interface is also a type: different types behind it, dispatch at run time.
+    let mut all = List[Scored]()
+    all.push(Player{ nick: "edsger", points: 12 })
+    all.push(Team{ members: List() })
+    for x in all { print(f"{x.name()}: {x.score()}") }
+}</pre>
+<pre class="code">best player: grace
+9 pear
+second
+edsger: 12
+team of 0: 0</pre>
+<h2 id="interfaces"><a href="#interfaces">Interfaces</a></h2>
+<p>An <code>interface</code> is a set of methods. A type satisfies it by having them:
+<code>Team</code> never mentions <code>Scored</code> and still is one, as in Go. A struct may
+also claim an interface, <code>struct Player : Scored</code>, and then the compiler
+checks the claim where the struct is declared rather than at its first
+use.</p>
+<h2 id="generic-functions-and-types"><a href="#generic-functions-and-types">Generic functions and types</a></h2>
+<p>Type parameters go in square brackets: <code>fn best[T: Scored](...)</code>,
+<code>struct Stack[T]</code>, <code>List[int]</code>. The bound after the colon is what the
+function may do with a <code>T</code>. A generic function is compiled once for
+each type it is used with, so there is no run-time cost, and the type
+arguments are inferred at the call: <code>best(players)</code>.</p>
+<p>A bare <code>T</code> can only be moved. Anything more is asked for in the bound.</p>
+<pre class="code" data-lang="dx">fn is_sorted[T](xs: []T) -&gt; bool {
+    for i in 1..xs.len() {
+        if xs[i - 1] &gt; xs[i] { return false }
+    }
+    return true
+}
+
+fn main() {
+    print(f"{is_sorted([3, 9, 4])}")
+}</pre>
+<pre class="code">code/09_bound.dx:3:22: cannot order values of type T with &gt;; bound it: [T: ordered]
+1 error(s)</pre>
+<p>The built-in bounds are <code>copyable</code>, <code>equatable</code>, <code>ordered</code>, <code>hashable</code>,
+<code>numeric</code>, <code>shareable</code> (may cross to another task) and <code>trivial</code> (plain
+bits). Bounds join with <code>+</code>: <code>[T: Scored + copyable]</code>. A <code>Map</code> key is
+<code>hashable + equatable</code>.</p>
+<p>The compiler works out which of these a struct or an enum has from its
+fields. There is nothing to derive or implement by hand.</p>
+<h2 id="an-interface-as-a-type"><a href="#an-interface-as-a-type">An interface as a type</a></h2>
+<p><code>List[Scored]</code> holds values of different types behind the interface,
+and the method is found at run time. This is a Go interface value or a
+Rust <code>Box&lt;dyn Trait&gt;</code>. Use a generic function when the type is known at
+the call, and an interface value when a collection has to mix types.</p>
+<h2 id="closures"><a href="#closures">Closures</a></h2>
+<p>A function value has a type such as <code>fn(int) -&gt; bool</code>. A named function
+can be passed wherever one is wanted: <code>names.sort(by_length)</code>. A closure
+captures the variables it uses; whether it borrows or takes them follows
+from how it is used. One passed to a call that returns before the
+closure could escape borrows. One that is stored or spawned as a task
+moves what it captures, which chapter 11 comes back to.</p>
+<p>Next: <a href="10-handles.html">handles</a>.</p>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../main.js" defer></script>
+</body>
+</html>

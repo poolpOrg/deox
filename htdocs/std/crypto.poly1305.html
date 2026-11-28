@@ -42,7 +42,7 @@ constructions that are specified over Poly1305 itself.</p>
 <pre><code>let tag = poly1305.sum(key, msg)?
 if poly1305.verify(key, msg, given)? { ... }
 
-mut m = poly1305.new(key)?
+let mut m = poly1305.new(key)?
 m.update(head)
 m.update(tail)
 let tag = m.sum()</code></pre>

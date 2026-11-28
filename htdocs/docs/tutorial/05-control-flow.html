@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>5. Control flow · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../../index.html"><img src="../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../index.html#features">Features</a>
+    <a href="../../personas.html">Who for</a>
+    <a href="../../docs/README.html" aria-current="page">Docs</a>
+    <a href="../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../index.html">deox</a> › docs › tutorial › <b>05-control-flow.md</b></nav>
+<main>
+<h1 id="5-control-flow"><a href="#5-control-flow">5. Control flow</a></h1>
+<pre class="code" data-lang="dx">fn classify(n: int) -&gt; string {
+    if n == 0 {
+        return "zero"
+    }
+    return match n {
+        x if x &lt; 0 =&gt; "negative"
+        1 | 2 | 3  =&gt; "small"
+        4..=99     =&gt; "medium"
+        _          =&gt; "large"
+    }
+}
+
+fn report() {
+    defer print("3. deferred: runs as report returns")
+    print("1. first")
+    {
+        defer print("2. deferred: runs as the inner block ends")
+    }
+}
+
+fn main() {
+    // if and else, as a statement and as a value.
+    let t = 31
+    if t &gt; 30 {
+        print("hot")
+    } else if t &lt; 10 {
+        print("cold")
+    } else {
+        print("mild")
+    }
+    let sign = if t &lt; 0 { "-" } else { "+" }
+
+    // for over a range: 0..5 stops before 5, 1..=5 includes it.
+    let mut total = 0
+    for i in 0..5 { total += i * i }
+    let mut fact = 1
+    for i in 1..=5 { fact *= i }
+    print(f"{sign} {total} {fact}")
+
+    // for over a collection.
+    for v in [-4, 0, 2, 50, 1000] { print(f"{v} is {classify(v)}") }
+    let mut stock = Map[string, int]()
+    stock["pear"] = 3
+    stock["fig"] = 0
+    let mut out = 0
+    for (_, count) in stock {
+        if count == 0 { out += 1 }
+    }
+    print(f"{out} out of stock")
+
+    // while, loop, break and continue.
+    let mut x = 27
+    let mut steps = 0
+    while x != 1 {
+        x = if x % 2 == 0 { x / 2 } else { 3 * x + 1 }
+        steps += 1
+    }
+    let mut odd = 0
+    for i in 0..10 {
+        if i % 2 == 0 { continue }
+        odd += i
+    }
+    let mut countdown = 3
+    loop {
+        if countdown == 0 { break }
+        countdown -= 1
+    }
+    print(f"27 reaches 1 in {steps} steps; odd sum {odd}; countdown {countdown}")
+
+    // A label lets break and continue reach an outer loop.
+    let mut found = (0, 0)
+    search:
+    for i in 2..10 {
+        for j in 2..10 {
+            if i * j == 42 {
+                found = (i, j)
+                break search
+            }
+        }
+    }
+    print(f"{found.0} * {found.1} = 42")
+
+    // if let and while let take an Option apart.
+    let mut stack = List[int]()
+    for v in [1, 2, 3] { stack.push(v) }
+    if let Some(top) = stack.last() { print(f"top is {top}") }
+    let mut popped = 0
+    while let Some(v) = stack.pop() { popped += v }
+    print(f"popped {popped}, {stack.len()} left")
+
+    report()
+}</pre>
+<pre class="code">hot
++ 30 120
+-4 is negative
+0 is zero
+2 is small
+50 is medium
+1000 is large
+1 out of stock
+27 reaches 1 in 111 steps; odd sum 25; countdown 0
+6 * 7 = 42
+top is 3
+popped 6, 0 left
+1. first
+2. deferred: runs as the inner block ends
+3. deferred: runs as report returns</pre>
+<h2 id="if"><a href="#if">if</a></h2>
+<p><code>if</code>, <code>while</code> and <code>for</code> take no parentheses around the condition and
+always take braces. The condition is a <code>bool</code>. An <code>else</code> may follow,
+and <code>else if</code> chains.</p>
+<p>Used where a value is wanted, <code>if</code> is an expression and must have an
+<code>else</code>: <code>let sign = if t &lt; 0 { "-" } else { "+" }</code>. Each branch yields
+the value of its last expression. A function body is not such a place,
+so <code>return</code> is always written.</p>
+<h2 id="for"><a href="#for">for</a></h2>
+<p><code>for</code> walks something:</p>
+<ul>
+<li><code>0..5</code> counts 0 to 4 and <code>1..=5</code> 1 to 5. A range whose end is below
+its start runs no rounds. The variable has the type of the bounds, so
+<code>for i in 0..xs.len()</code> gives a <code>size</code>.</li>
+<li>An array, a slice or a <code>List</code> gives each element, borrowed.</li>
+<li>A <code>Map</code> gives <code>(key, value)</code> pairs and a <code>Set</code> its members, in no
+fixed order; <code>_</code> skips what is not needed.</li>
+<li>A channel gives each value received until it is closed (chapter 11).</li>
+<li>Anything with a <code>next()</code> method that returns an <code>Option</code> gives what
+<code>next</code> returns, until <code>None</code> (chapter 8).</li>
+</ul>
+<p>The loop variable is new in each round and cannot be assigned. While
+the loop runs, what it walks is read-only (chapter 7 says why).</p>
+<h2 id="while-and-loop"><a href="#while-and-loop">while and loop</a></h2>
+<p><code>while cond { }</code> runs as long as the condition holds, and <code>loop { }</code>
+until a <code>break</code>. <code>break</code> leaves the innermost loop and <code>continue</code> starts
+its next round. A loop is not a value, and <code>break</code> carries none.</p>
+<p>A label names a loop, on the line above it, so that <code>break</code> and
+<code>continue</code> can reach past the inner one: <code>break search</code> above leaves
+both loops at once.</p>
+<h2 id="match"><a href="#match">match</a></h2>
+<p><code>match</code> compares a value with patterns, top to bottom, and runs the arm
+of the first that fits:</p>
+<ul>
+<li><code>1 | 2 | 3</code> is any of them, <code>4..=99</code> a range, and <code>_</code> anything;</li>
+<li>a name matches anything and binds the value to it;</li>
+<li><code>x if x &lt; 0</code> adds a guard: the arm is taken when the pattern matches
+and the condition holds, and the arms below are tried when it does
+not.</li>
+</ul>
+<p>A <code>match</code> must cover every value, which the compiler checks. An arm
+with a guard covers nothing, since its guard may be false, so a match
+on a number ends with <code>_</code> or a name. Like <code>if</code>, a <code>match</code> is a value
+where one is wanted. Chapter 6 uses it to take enums apart, which is
+what it is mostly for.</p>
+<h2 id="if-let-and-while-let"><a href="#if-let-and-while-let">if let and while let</a></h2>
+<p><code>if let Some(top) = stack.last() { }</code> runs the block when the pattern
+matches, with <code>top</code> bound; an <code>else</code> may follow. <code>while let</code> goes round
+for as long as it matches, which makes <code>while let Some(v) =
+stack.pop()</code> drain a list.</p>
+<h2 id="defer"><a href="#defer">defer</a></h2>
+<p><code>defer</code> runs a statement when the block it is written in ends, however
+it ends: falling off the end, <code>return</code>, <code>break</code>, <code>?</code>, or a panic. Two
+in one block run in the reverse of the order they were written, which
+is the order to undo things in. The statement is run as written at
+that moment, so it sees the values of its variables then, not when the
+<code>defer</code> was reached. <code>errdefer</code> runs only when the block ends through
+an error (chapter 6).</p>
+<pre class="code" data-lang="dx">let f = os.open(path)?
+defer f.close()</pre>
+<p>Next: <a href="06-structs-enums-errors.html">structs, enums, match and errors</a>.</p>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../main.js" defer></script>
+</body>
+</html>

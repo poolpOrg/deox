@@ -35,14 +35,14 @@ and SHAKE256, and from SP 800-185 their customisable form cSHAKE and
 the MAC built on it, KMAC.</p>
 <pre><code>sha3.hex_sum(&#34;abc&#34;)                      // SHA3-256
 sha3.sum512(data)
-mut h = sha3.new384()
+let mut h = sha3.new384()
 h.update(chunk)
 let digest = h.sum()
 
 let okm = sha3.shake256(seed, 64)        // 64 bytes of output
-mut x = sha3.new_shake128()
+let mut x = sha3.new_shake128()
 x.update(seed)
-mut out = x.xof()
+let mut out = x.xof()
 let first = out.take(16)                 // and more, for as long as wanted
 
 let tag = sha3.kmac256(key, msg, 32, &#34;app v1 session&#34;)</code></pre>

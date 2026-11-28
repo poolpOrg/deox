@@ -32,7 +32,7 @@
 <p>Whole-slice operations on elements that are plain bytes (<code>trivial</code>:
 numbers, bools, and structs and arrays of them), done as one memory
 operation instead of a loop of checked stores.</p>
-<pre><code>mut table: [1024]u32 = [1024]u32{}
+<pre><code>let mut table: [1024]u32 = [1024]u32{}
 slices.fill(&amp;table[..], 0xFFFF_FFFF)
 slices.copy(&amp;table[0..16], table[512..528])</code></pre>
 <h2>Index</h2>

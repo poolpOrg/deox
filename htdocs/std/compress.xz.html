@@ -33,7 +33,7 @@
 strings, and a Reader over an io.Reader that decodes a piece at a
 time. There is no compression here.</p>
 <pre><code>let data = xz.decompress(packed)?
-mut r = xz.reader(file)
+let mut r = xz.reader(file)
 let old = xz.decompress_lzma(packed)?</code></pre>
 <p>An .xz file is read with everything xz itself writes: LZMA2, blocks
 with and without their sizes, the CRC32, CRC64 and SHA-256 checks,

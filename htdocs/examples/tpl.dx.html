@@ -94,10 +94,10 @@ fn is_blank(c: u8) -&gt; bool {
 // alone says the tag at src[open..close] has its line to itself, and
 // returns where that line starts and where the next one does.
 fn alone(src: string, open: size, close: size) -&gt; Option[(size, size)] {
-    mut a = open
+    let mut a = open
     while a &gt; 0 &amp;&amp; is_blank(src[a - 1]) { a -= 1 }
     if a &gt; 0 &amp;&amp; src[a - 1] != '\n' { return None }
-    mut b = close
+    let mut b = close
     while b &lt; src.len() &amp;&amp; is_blank(src[b]) { b += 1 }
     if b == src.len() { return Some((a, b)) }
     if src[b] != '\n' { return None }
@@ -105,10 +105,10 @@ fn alone(src: string, open: size, close: size) -&gt; Option[(size, size)] {
 }
 
 fn pieces(src: string) -&gt; Result[List[Piece], TplError] {
-    mut out = List[Piece]()
-    mut line: size = 1
-    mut from: size = 0
-    mut i: size = 0
+    let mut out = List[Piece]()
+    let mut line: size = 1
+    let mut from: size = 0
+    let mut i: size = 0
     while i + 1 &lt; src.len() {
         if src[i] != '{' || (src[i + 1] != '{' &amp;&amp; src[i + 1] != '%') {
             if src[i] == '\n' { line += 1 }
@@ -119,8 +119,8 @@ fn pieces(src: string) -&gt; Result[List[Piece], TplError] {
         let close = if tag { "%}" } else { "}}" }
         let end = i + 2 + (strings.index(src[i + 2..], close) or return Err(Unclosed(line: line, open: src[i..i + 2].copy())))
         let inner = strings.trim_space(src[i + 2..end])
-        mut before = i
-        mut after = end + 2
+        let mut before = i
+        let mut after = end + 2
         if tag {
             if let Some((a, b)) = alone(src, i, after) {
                 before = a
@@ -156,22 +156,22 @@ fn path_of(s: string) -&gt; List[string] {
 }
 
 fn (p: mut Parser) nodes() -&gt; Result[(List[Node], Stop), TplError] {
-    mut out = List[Node]()
+    let mut out = List[Node]()
     loop {
         let piece = (p.pieces.get(p.at) or return Ok((out, Eof))).copy()
         p.at += 1
         match own piece {
             Text(s)         =&gt; out.push(Text(s))
             Expr(src, line) =&gt; {
-                mut parts = strings.split(src, "|")
+                let mut parts = strings.split(src, "|")
                 let path = path_of(parts.remove(0))
-                mut filters = List[string]()
+                let mut filters = List[string]()
                 for f in parts { filters.push(strings.trim_space(f)) }
                 out.push(Print(path: path, filters: filters, line: line))
             }
             Tag(src, line)  =&gt; {
-                mut words = List[string]()
-                mut it = strings.fields(src)
+                let mut words = List[string]()
+                let mut it = strings.fields(src)
                 while let Some(w) = it.next() { words.push(w) }
                 let word = (words.get(0) or "").copy()
                 if word == "else" &amp;&amp; words.len() == 1 { return Ok((out, Else(line))) }
@@ -206,7 +206,7 @@ fn (p: mut Parser) rest(line: size, tag: string) -&gt; Result[List[Node], TplErr
 }
 
 fn parse(src: string) -&gt; Result[List[Node], TplError] {
-    mut p = Parser{ pieces: pieces(src)?, at: 0 }
+    let mut p = Parser{ pieces: pieces(src)?, at: 0 }
     let (tree, stop) = p.nodes()?
     match stop {
         Eof      =&gt; return Ok(tree)
@@ -227,7 +227,7 @@ struct Scope {
 // named finds what a name stands for: a loop variable before a member
 // of the document.
 fn (s: Scope) named(name: string) -&gt; Option[json.Value] {
-    mut i = s.names.len()
+    let mut i = s.names.len()
     while i &gt; 0 {
         i -= 1
         if (s.names.get(i) or "") == name { return Some((s.values.get(i) or return None).copy()) }
@@ -245,7 +245,7 @@ fn member(v: json.Value, key: string) -&gt; Option[json.Value] {
 }
 
 fn (s: Scope) lookup(path: List[string]) -&gt; Option[json.Value] {
-    mut v = s.named(path.get(0) or "") or return None
+    let mut v = s.named(path.get(0) or "") or return None
     for i in 1..path.len() { v = member(v, path.get(i) or "") or return None }
     return Some(v)
 }
@@ -286,7 +286,7 @@ fn render(nodes: List[Node], s: mut Scope, out: mut strbuf) -&gt; Result[(), Tpl
         match node {
             Text(t)                     =&gt; out.push(t)
             Print(path, filters, line)  =&gt; {
-                mut v = s.lookup(path) or return Err(Missing(line: line, path: strings.join(path, ".")))
+                let mut v = s.lookup(path) or return Err(Missing(line: line, path: strings.join(path, ".")))
                 for f in filters { v = apply(f, v, line)? }
                 out.push(text_of(v))
             }
@@ -318,8 +318,8 @@ fn render(nodes: List[Node], s: mut Scope, out: mut strbuf) -&gt; Result[(), Tpl
 
 fn expand(template: string, data: string) -&gt; Result[string, TplError] {
     let tree = parse(template)?
-    mut scope = Scope{ root: json.parse(data)?, names: List[string](), values: List[json.Value]() }
-    mut out = strbuf()
+    let mut scope = Scope{ root: json.parse(data)?, names: List[string](), values: List[json.Value]() }
+    let mut out = strbuf()
     render(tree, &amp;scope, &amp;out)?
     return Ok(out.into_string())
 }

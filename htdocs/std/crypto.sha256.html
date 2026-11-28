@@ -32,7 +32,7 @@
 <p>SHA-256 and SHA-224 (FIPS 180-4): a one-shot sum and a streaming
 Hasher that is also an io.Writer, so a Reader can be copied into it.</p>
 <pre><code>sha256.hex_sum(&#34;abc&#34;)
-mut h = sha256.new()
+let mut h = sha256.new()
 h.update(chunk)
 let digest = h.sum()
 

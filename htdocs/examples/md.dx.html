@@ -61,7 +61,7 @@ fn escape_into(out: mut strbuf, c: u8) {
 }
 
 fn escape(s: string) -&gt; string {
-    mut out = strbuf()
+    let mut out = strbuf()
     for i in 0..s.len() { escape_into(&amp;out, s[i]) }
     return out.into_string()
 }
@@ -75,8 +75,8 @@ fn find(s: string, mark: string, from: size) -&gt; Option[size] {
 
 // inline renders the markup inside a line of text.
 fn inline(s: string) -&gt; string {
-    mut out = strbuf()
-    mut i: size = 0
+    let mut out = strbuf()
+    let mut i: size = 0
     while i &lt; s.len() {
         let c = s[i]
         if c == '\\' &amp;&amp; i + 1 &lt; s.len() {
@@ -128,7 +128,7 @@ fn item(line: string) -&gt; Option[(bool, string)] {
     if strings.starts_with(line, "- ") || strings.starts_with(line, "* ") {
         return Some((false, strings.trim_space(line[2..])))
     }
-    mut i: size = 0
+    let mut i: size = 0
     while i &lt; line.len() &amp;&amp; line[i] &gt;= '0' &amp;&amp; line[i] &lt;= '9' { i += 1 }
     if i &gt; 0 &amp;&amp; i + 1 &lt; line.len() &amp;&amp; line[i] == '.' &amp;&amp; line[i + 1] == ' ' {
         return Some((true, strings.trim_space(line[i + 2..])))
@@ -137,7 +137,7 @@ fn item(line: string) -&gt; Option[(bool, string)] {
 }
 
 fn heading(line: string) -&gt; Option[Block] {
-    mut level: size = 0
+    let mut level: size = 0
     while level &lt; line.len() &amp;&amp; line[level] == '#' { level += 1 }
     if level == 0 || level &gt; 6 || level &gt;= line.len() || line[level] != ' ' { return None }
     return Some(Heading(level: level, text: strings.trim_space(line[level..])))
@@ -155,8 +155,8 @@ fn starts_block(line: string) -&gt; bool {
 
 fn parse(text: string) -&gt; List[Block] {
     let lines = strings.lines(text)
-    mut out = List[Block]()
-    mut i: size = 0
+    let mut out = List[Block]()
+    let mut i: size = 0
     while i &lt; lines.len() {
         let raw = lines.get(i) or break
         let line = strings.trim_right(raw, " \t\r")
@@ -165,7 +165,7 @@ fn parse(text: string) -&gt; List[Block] {
             continue
         }
         if strings.starts_with(line, "```") {
-            mut body = strbuf()
+            let mut body = strbuf()
             i += 1
             while i &lt; lines.len() {
                 let l = lines.get(i) or break
@@ -188,7 +188,7 @@ fn parse(text: string) -&gt; List[Block] {
             continue
         }
         if let Some((ordered, first)) = item(line) {
-            mut items = List[string]()
+            let mut items = List[string]()
             items.push(first)
             i += 1
             while i &lt; lines.len() {
@@ -203,7 +203,7 @@ fn parse(text: string) -&gt; List[Block] {
         // A quote or a paragraph runs until a line that starts
         // something else.
         let quoted = strings.starts_with(line, "&gt;")
-        mut parts = List[string]()
+        let mut parts = List[string]()
         while i &lt; lines.len() {
             let l = strings.trim_right(lines.get(i) or "", " \t\r")
             if quoted {
@@ -222,8 +222,8 @@ fn parse(text: string) -&gt; List[Block] {
 }
 
 fn render(blocks: own List[Block]) -&gt; string {
-    mut out = strbuf()
-    mut it = blocks.into_iter()
+    let mut out = strbuf()
+    let mut it = blocks.into_iter()
     while let Some(b) = it.next() {
         match own b {
             Heading(level, text)  =&gt; out.push(f"&lt;h{level}&gt;{inline(text)}&lt;/h{level}&gt;\n")
@@ -266,7 +266,7 @@ fn main() -&gt; Result[(), Error] {
     let text = if args.len() == 2 {
         os.read_file(args.get(1) or "").wrap("reading the document")?
     } else {
-        mut input = os.stdin()
+        let mut input = os.stdin()
         io.read_all(&amp;input).wrap("reading standard input")?
     }
     os.stdout().write(render(parse(text)))?

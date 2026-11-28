@@ -33,7 +33,7 @@
 io.Reader that decodes a block at a time. There is no compression
 here.</p>
 <pre><code>let data = bzip2.decompress(packed)?
-mut r = bzip2.reader(file)
+let mut r = bzip2.reader(file)
 let text = io.read_all(&amp;r)?</code></pre>
 <p>Every block size is read, 100 KB to 900 KB, and files of several
 streams one after another, as <code>cat a.bz2 b.bz2</code> and pbzip2 make,

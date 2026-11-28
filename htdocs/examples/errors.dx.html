@@ -76,7 +76,7 @@ struct Config {
 
 fn number(s: string) -&gt; Result[int, NumError] {
     if s.len() == 0 { return Err(Empty) }
-    mut n = 0
+    let mut n = 0
     for i in 0..s.len() {
         if s[i] &lt; '0' || s[i] &gt; '9' { return Err(BadDigit(text: s.copy())) }
         n = n * 10 + int(s[i] - '0')
@@ -86,10 +86,10 @@ fn number(s: string) -&gt; Result[int, NumError] {
 }
 
 fn load(text: string) -&gt; Result[Config, LoadError] {
-    mut host: Option[string] = None
-    mut port: Option[int] = None
-    mut retries: Option[int] = None
-    mut n = 0
+    let mut host: Option[string] = None
+    let mut port: Option[int] = None
+    let mut retries: Option[int] = None
+    let mut n = 0
     for line in strings.split(text, "\n") {
         n += 1
         if line.len() == 0 { continue }
@@ -163,7 +163,7 @@ fn main() -&gt; Result[(), Error] {
 
     // The first row with a bad cell ends the search for both loops.
     let rows = ["1 2 3", "4 x 6", "7 8 9"]
-    mut sum = 0
+    let mut sum = 0
 
     outer:
     for row in rows {

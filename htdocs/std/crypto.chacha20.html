@@ -40,7 +40,7 @@ built from, and is here for the formats and protocols that name
 ChaCha20 itself.</p>
 <pre><code>let ct = chacha20.xor(key, nonce, 1, plaintext)?    // and back with the same call
 
-mut c = chacha20.new(key, nonce, 0)?
+let mut c = chacha20.new(key, nonce, 0)?
 let first = c.xor(head)?
 let rest = c.xor(tail)?                             // the same as xor(head + tail)
 c.seek(1000)                                        // the keystream from block 1000 on</code></pre>

@@ -35,7 +35,7 @@ make two inputs with the same sum, so they are not for secrets or
 for input an adversary shapes.</p>
 <pre><code>xxhash.sum64(data, 0)
 xxhash.sum32(data, 0)
-mut h = xxhash.new64(0)
+let mut h = xxhash.new64(0)
 h.update(piece)
 let sum = h.sum()</code></pre>
 <p>A sum takes a seed; the frame formats use 0. A Hasher holds less

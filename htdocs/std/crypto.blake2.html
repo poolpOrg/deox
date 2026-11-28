@@ -37,15 +37,15 @@ also io.Writers.</p>
 blake2.sum_b256(data)                        // BLAKE2b with 32 bytes of digest
 blake2.sum_s(data)                           // BLAKE2s-256
 
-mut h = blake2.new_b(48)?                    // any length from 1 to 64
+let mut h = blake2.new_b(48)?                // any length from 1 to 64
 h.update(chunk)
 let digest = h.sum()
 
 let tag = blake2.keyed_b(key, msg, 32)?      // a MAC
 
-mut p = blake2.params(32)
+let mut p = blake2.params(32)
 p.person = &#34;my app v1&#34;
-mut h = blake2.new_b_with(p)?</code></pre>
+let mut h = blake2.new_b_with(p)?</code></pre>
 <p>BLAKE2b is the one for 64-bit machines and BLAKE2s the one for small
 ones; they are different functions, not two lengths of one. The
 digest length is part of what is hashed: a 32-byte BLAKE2b digest is

@@ -34,7 +34,7 @@
 // ffi.as_ptr and ffi.as_void inside unsafe.
 import "ffi"
 
-mut comparisons = 0
+let mut comparisons = 0
 
 // The callback runs on the task's stack even though qsort called it on
 // the thread's; the call to abs inside it goes back to the thread's.
@@ -57,7 +57,7 @@ fn apply(cb: extern "c" fn(*ffi.c_void, *ffi.c_void) -&gt; ffi.c_int, a: *ffi.c_
 }
 
 fn main() {
-    mut xs: [5]ffi.c_int = [5, 3, 9, 1, 7]
+    let mut xs: [5]ffi.c_int = [5, 3, 9, 1, 7]
     unsafe {
         qsort(ffi.as_void[ffi.c_int](&amp;xs[0]), 5, 4, by_value)
         let first = ffi.as_void[ffi.c_int](&amp;xs[0])

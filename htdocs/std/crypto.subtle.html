@@ -52,7 +52,7 @@ nothing in the language holds a compiler to that.</p>
 array, a struct of numbers, the elements of a List or the bytes of a
 strbuf with zeros, through the runtime, which makes the store one no
 compiler may drop even when the buffer is never read again.</p>
-<pre><code>mut key = [32]u8{}
+<pre><code>let mut key = [32]u8{}
 derive(&amp;key)
 use(key)
 subtle.wipe(&amp;key)</code></pre>

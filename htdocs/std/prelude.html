@@ -32,7 +32,7 @@
 <p>The prelude is imported into every package without a name. Everything
 exported here is reachable unqualified: Option and Result, printing
 and panicking, the collections, and the iterator adapters.</p>
-<pre><code>mut xs = List[int]()
+<pre><code>let mut xs = List[int]()
 xs.push(3)
 let first = xs.get(0) or 0
 print(f&#34;{xs.len()} items, the first is {first}&#34;)</code></pre>
@@ -43,6 +43,7 @@ print(f&#34;{xs.len()} items, the first is {first}&#34;)</code></pre>
 <li><a href="#assert"><code>pub fn assert(cond: bool, msg: string = &#34;assertion failed&#34;)</code></a></li>
 <li><a href="#close"><code>pub fn close[T](ch: chan T)</code></a></li>
 <li><a href="#panic"><code>pub fn panic(msg: string) -&gt; never</code></a></li>
+<li><a href="#declassify"><code>pub fn declassify[T](s: Secret[T]) -&gt; T</code></a></li>
 <li><a href="#swap"><code>pub fn swap[T](a: mut T, b: mut T)</code></a></li>
 <li><a href="#replace"><code>pub fn replace[T](place: mut T, v: own T) -&gt; T</code></a></li>
 <li><a href="#range"><code>pub fn range(lo: int, hi: int) -&gt; RangeIter</code></a></li>
@@ -73,6 +74,7 @@ print(f&#34;{xs.len()} items, the first is {first}&#34;)</code></pre>
 </li>
 <li><a href="#Error"><code>pub interface Error { ... }</code></a></li>
 <li><a href="#Formattable"><code>pub interface Formattable { ... }</code></a></li>
+<li><a href="#Secret"><code>pub type Secret[T] = T</code></a></li>
 <li><a href="#List"><code>pub struct List[T] { }</code></a>
 <ul>
 <li><a href="#List.with_capacity"><code>pub fn List[T].with_capacity(n: size) -&gt; List[T]</code></a></li>
@@ -241,6 +243,11 @@ pub fn panic(msg: string) -&gt; never</pre>
 <p>Ends the program: writes &#34;panic: &#34; and msg and a stack trace to
 standard error and aborts the whole process, every task with it.
 For bugs; a failure a caller could handle is a Result.</p>
+<h3 id="declassify"><a href="#declassify">fn declassify</a></h3>
+<pre>pub fn declassify[T](s: <a href="#Secret">Secret</a>[T]) -&gt; T</pre>
+<p>The value inside a secret, made public. Every place a package lets
+a secret be seen is a call of this function, which <code>grep -n
+declassify</code> lists, as <code>grep -n unsafe</code> lists unsafe code.</p>
 <h3 id="swap"><a href="#swap">fn swap</a></h3>
 <pre>@noblock
 pub fn swap[T](a: mut T, b: mut T)</pre>
@@ -358,6 +365,18 @@ method converts into it through ? and or.</p>
     fn format() -&gt; string
 }</pre>
 <p>What an f-string can interpolate, beyond the built-in types.</p>
+<h3 id="Secret"><a href="#Secret">type Secret</a></h3>
+<pre>pub type Secret[T] = T</pre>
+<p>A value whose bits must not reach the timing of the program, nor its
+output: a key, a limb of a field element, a tag before it is sent.
+<code>T</code> is an integer type, and a <code>Secret[T]</code> has its representation.
+The checker allows the operations that take the same time whatever
+the bits are (<code>&amp; | ^ ~</code>, the wrapping forms, shifts by a public
+count) and refuses the others: the trapping <code>+ - *</code>, division,
+branching, indexing, formatting, and conversion to a public type.
+<code>a == b</code> and <code>a &lt; b</code> on secrets are masks, all ones when true and
+zero when false. A public <code>T</code> is taken as secret where a secret is
+wanted; the way back is <code>declassify</code> (docs/secrets.md).</p>
 <h3 id="List"><a href="#List">struct List</a></h3>
 <pre>@shareable @copyable
 pub struct List[T] { }</pre>
@@ -370,14 +389,14 @@ pub fn <a href="#List">List</a>[T].with_capacity(n: size) -&gt; <a href="#List">
 allocate. For a list whose size is known before it is filled; one
 that grows by pushes alone doubles its room as it goes, and holds
 the old and the new while it moves.</p>
-<pre><code>mut out = List[u8].with_capacity(input.len())</code></pre>
+<pre><code>let mut out = List[u8].with_capacity(input.len())</code></pre>
 </div>
 <h4 id="List.filled"><a href="#List.filled">fn List.filled</a></h4>
 <div class="method">
 <pre>@noblock
 pub fn <a href="#List">List</a>[T].filled(n: size, value: T) -&gt; <a href="#List">List</a>[T] where T: copyable</pre>
 <p>A list of n copies of value, allocated once and to that size.</p>
-<pre><code>mut seen = List.filled(n, false)</code></pre>
+<pre><code>let mut seen = List.filled(n, false)</code></pre>
 </div>
 <h4 id="List.push"><a href="#List.push">fn (List) push</a></h4>
 <div class="method">
@@ -743,7 +762,7 @@ not allocate.</p>
 <pre>pub fn <a href="#strbuf">strbuf</a>.with_capacity(n: size) -&gt; <a href="#strbuf">strbuf</a></pre>
 <p>An empty buffer with room for n bytes: the pushes that fit in them
 allocate nothing, and the buffer grows as any other past them.</p>
-<pre><code>mut out = strbuf.with_capacity(input.len())</code></pre>
+<pre><code>let mut out = strbuf.with_capacity(input.len())</code></pre>
 </div>
 <h4 id="strbuf.remove_front"><a href="#strbuf.remove_front">fn (strbuf) remove_front</a></h4>
 <div class="method">

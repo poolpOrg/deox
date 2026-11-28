@@ -80,7 +80,7 @@ cannot observe the target's byte order or pointer width, since those
 are reached only through <code>unsafe</code> and <code>ffi</code>, which a pure function does
 not use. And the checker already knows each ingredient of purity:
 where <code>unsafe</code> is, which calls are foreign, what spawns, what reads a
-package-level <code>mut</code>. Nothing has to be marked.</p>
+package-level <code>let mut</code>. Nothing has to be marked.</p>
 <h2 id="what-exists-today"><a href="#what-exists-today">What exists today</a></h2>
 <p>There is no <code>const</code> keyword. A package-level <code>let</code> is immutable, must
 be shareable (SYNTAX.md §3), and is initialised in import order. A
@@ -109,9 +109,9 @@ is an error that says why and what to write instead.</p>
 <pre class="code" data-lang="dx">// The CRC-32 table for the reflected polynomial 0xEDB88320: entry n is
 // the CRC of the single byte n.
 fn crc32_table() -&gt; [256]u32 {
-    mut table = [256]u32{}
+    let mut table = [256]u32{}
     for n in 0..size(256) {
-        mut c = u32(n)
+        let mut c = u32(n)
         for _ in 0..8 { c = if c &amp; 1 == 1 { 0xEDB8_8320 ^ (c &gt;&gt; 1) } else { c &gt;&gt; 1 } }
         table[n] = c
     }
@@ -147,7 +147,7 @@ given and destructors that run:</p>
 defines (<code>print</code>, <code>os</code>, <code>net</code>, <code>time</code>'s clock);</li>
 <li>calls a foreign function, or contains an <code>unsafe</code> block;</li>
 <li>starts a task, or makes, sends on or receives from a channel;</li>
-<li>reads or assigns a package-level <code>mut</code>, or reads a package-level
+<li>reads or assigns a package-level <code>let mut</code>, or reads a package-level
 <code>let</code> that is not itself a constant;</li>
 <li>reads process state: the hash key (<code>hash.of</code>, SPEC §8.2), randomness,
 the environment, the arguments;</li>

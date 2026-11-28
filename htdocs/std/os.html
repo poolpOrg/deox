@@ -39,7 +39,7 @@ for arg in os.args() { ... }</code></pre>
 <p>A File reads and writes at its position, or at an offset that
 leaves the position alone (read_at, write_at), and can be measured,
 cut, locked and made durable:</p>
-<pre><code>mut o = os.open_options()
+<pre><code>let mut o = os.open_options()
 o.read = true
 o.write = true
 o.create = true
@@ -114,7 +114,7 @@ nothing yet parks the task instead.</p>
 <li><a href="#File.read_all"><code>pub fn (f: File) read_all() -&gt; Result[string, io.Error]</code></a></li>
 <li><a href="#File.read"><code>pub fn (f: File) read(max: size) -&gt; Result[string, io.Error]</code></a></li>
 <li><a href="#File.close"><code>pub fn (f: own File) close()</code></a></li>
-<li><a href="#File.seek"><code>pub fn (f: File) seek(offset: int, whence: io.Whence) -&gt; Result[u64, io.Error]</code></a></li>
+<li><a href="#File.seek"><code>pub fn (f: File) seek(off: offset, whence: io.Whence) -&gt; Result[u64, io.Error]</code></a></li>
 <li><a href="#File.tell"><code>pub fn (f: File) tell() -&gt; Result[u64, io.Error]</code></a></li>
 <li><a href="#File.read_at"><code>pub fn (f: File) read_at(max: size, offset: u64) -&gt; Result[string, io.Error]</code></a></li>
 <li><a href="#File.write_at"><code>pub fn (f: File) write_at(data: string, offset: u64) -&gt; Result[(), io.Error]</code></a></li>
@@ -408,8 +408,8 @@ end or not (io.Reader).</p>
 </div>
 <h4 id="File.seek"><a href="#File.seek">fn (File) seek</a></h4>
 <div class="method">
-<pre>pub fn (f: <a href="#File">File</a>) seek(offset: int, whence: <a href="io.html#Whence">io.Whence</a>) -&gt; <a href="prelude.html#Result">Result</a>[u64, <a href="io.html#Error">io.Error</a>]</pre>
-<p>Moves the file&#39;s position: offset bytes from its start, from where
+<pre>pub fn (f: <a href="#File">File</a>) seek(off: offset, whence: <a href="io.html#Whence">io.Whence</a>) -&gt; <a href="prelude.html#Result">Result</a>[u64, <a href="io.html#Error">io.Error</a>]</pre>
+<p>Moves the file&#39;s position: off bytes from its start, from where
 it is, or from its end (io.Whence), and returns the new position
 counted from the start. A position past the end is allowed: a
 write there leaves a hole that reads as zeros. A pipe or a socket

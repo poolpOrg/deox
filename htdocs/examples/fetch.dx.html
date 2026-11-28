@@ -131,8 +131,8 @@ fn attempt(url: string, timeout: time.Duration) -&gt; Verdict {
 // check fetches one URL, trying again after a doubling backoff while
 // the verdict is one that may change.
 fn check(url: string, opts: Options) -&gt; Row {
-    mut wait = opts.backoff
-    mut tries = 1
+    let mut wait = opts.backoff
+    let mut tries = 1
     loop {
         let verdict = attempt(url, opts.timeout)
         if !verdict.retryable() || tries &gt;= opts.tries { return Row{ url: url.copy(), verdict: verdict, tries: tries } }
@@ -159,7 +159,7 @@ fn check_all(urls: List[string], opts: Options) -&gt; (List[Row], int) {
     let rows = chan Row(urls.len())
     let gauge = Gauge{ now: sync.atomic(0), peak: sync.atomic(0) }
     for u in urls { spawn checker(u.copy(), opts.copy(), slots.copy(), gauge.copy(), rows.copy()) }
-    mut out = List[Row]()
+    let mut out = List[Row]()
     for _ in 0..urls.len() {
         let row = &lt;-rows or break
         out.push(row)
@@ -170,16 +170,16 @@ fn check_all(urls: List[string], opts: Options) -&gt; (List[Row], int) {
 
 // table renders the rows in columns as wide as their widest cell.
 fn table(rows: List[Row]) -&gt; List[string] {
-    mut w_url: size = 3
-    mut w_result: size = 6
+    let mut w_url: size = 3
+    let mut w_result: size = 6
     for r in rows {
         if r.url.len() &gt; w_url { w_url = r.url.len() }
         let result = r.verdict.format()
         if result.len() &gt; w_result { w_result = result.len() }
     }
-    mut out = List[string]()
+    let mut out = List[string]()
     out.push(f"{strings.pad_right("URL", w_url, " ")}  {strings.pad_right("RESULT", w_result, " ")}  TRIES")
-    mut good = 0
+    let mut good = 0
     for r in rows {
         if r.verdict.ok() { good += 1 }
         out.push(f"{strings.pad_right(r.url, w_url, " ")}  {strings.pad_right(r.verdict.format(), w_result, " ")}  {r.tries}")
@@ -225,14 +225,14 @@ fn selftest() -&gt; Result[(), Error] {
     let base = "http://" + l.addr()
     spawn http.serve_ctx(l, site.copy(), ctx.copy())
 
-    mut urls = List[string]()
+    let mut urls = List[string]()
     for path in ["/slow", "/fast/c", "/missing", "/flaky", "/fast/a", "/fast/b", "/fast/d"] { urls.push(base + path) }
     urls.push("ftp://files.invalid/readme")
     urls.push("http://")
     let opts = Options{ jobs: 3, timeout: 80 * time.millisecond, tries: 3, backoff: 10 * time.millisecond }
     let (rows, peak) = check_all(urls, opts)
     // The port differs from run to run; the table is printed without it.
-    mut shown = List[Row]()
+    let mut shown = List[Row]()
     for r in rows { shown.push(Row{ url: strings.replace(r.url, base, "http://site"), verdict: r.verdict.copy(), tries: r.tries }) }
     for line in table(shown) { print(line) }
     print(f"all ok: {all_ok(rows)}")
@@ -241,7 +241,7 @@ fn selftest() -&gt; Result[(), Error] {
     // One at a time must find the same, and never overlap.
     site.flaky.store(0)
     let (again, alone) = check_all(urls, Options{ jobs: 1, timeout: opts.timeout, tries: opts.tries, backoff: opts.backoff })
-    mut same = again.len() == rows.len()
+    let mut same = again.len() == rows.len()
     for i in 0..again.len() {
         let a = again.get(i) or break
         let b = rows.get(i) or break
@@ -252,7 +252,7 @@ fn selftest() -&gt; Result[(), Error] {
 
     // Two tries are not enough for /flaky, and nothing is retried when one is all there is.
     site.flaky.store(0)
-    mut one = List[string]()
+    let mut one = List[string]()
     one.push(base + "/flaky")
     let (short, _) = check_all(one, Options{ jobs: 1, timeout: opts.timeout, tries: 2, backoff: opts.backoff })
     for r in short { print(f"/flaky with 2 tries: {r.verdict.format()} after {r.tries}") }
@@ -263,7 +263,7 @@ fn selftest() -&gt; Result[(), Error] {
 fn main() -&gt; Result[(), Error] {
     let args = os.args()
     if args.len() == 2 &amp;&amp; (args.get(1) or "") == "selftest" { return selftest() }
-    mut flags = flag.set("fetch", "check URLs over HTTP, several at a time")
+    let mut flags = flag.set("fetch", "check URLs over HTTP, several at a time")
     flags.int("jobs", "j", 4, "how many fetches may be in flight")
     flags.duration("timeout", "t", time.seconds(5), "how long one attempt may take")
     flags.int("tries", "", 3, "attempts per URL")

@@ -41,7 +41,7 @@ suite compiles.</p>
 </thead>
 <tbody>
 <tr><td><code>x := 1</code></td><td><code>let x = 1</code></td></tr>
-<tr><td><code>count := 0</code>, reassigned later</td><td><code>mut count = 0</code></td></tr>
+<tr><td><code>count := 0</code>, reassigned later</td><td><code>let mut count = 0</code></td></tr>
 <tr><td><code>var name string = "ada"</code></td><td><code>let name: string = "ada"</code></td></tr>
 <tr><td><code>func add(a, b int) int</code></td><td><code>fn add(a: int, b: int) -&gt; int</code></td></tr>
 <tr><td><code>func (p Point) Name() string</code></td><td><code>fn (p: Point) name() -&gt; string</code></td></tr>
@@ -52,9 +52,9 @@ suite compiles.</p>
 <tr><td><code>func First[T any](xs []T)</code></td><td><code>fn first[T: copyable](xs: []T) -&gt; Option[T]</code></td></tr>
 <tr><td><code>func Join(parts ...string) string</code>, <code>Join(xs...)</code></td><td><code>fn join(parts: ..string) -&gt; string</code>, <code>join(..xs)</code></td></tr>
 <tr><td>a second function or an options struct for one option</td><td><code>fn dial(addr: string, timeout: int = 30)</code></td></tr>
-<tr><td><code>xs := []int{}</code></td><td><code>mut xs = List[int]()</code></td></tr>
+<tr><td><code>xs := []int{}</code></td><td><code>let mut xs = List[int]()</code></td></tr>
 <tr><td><code>xs = append(xs, 4)</code></td><td><code>xs.push(4)</code></td></tr>
-<tr><td><code>m := map[string]int{}</code></td><td><code>mut m = Map[string, int]()</code></td></tr>
+<tr><td><code>m := map[string]int{}</code></td><td><code>let mut m = Map[string, int]()</code></td></tr>
 <tr><td><code>m["k"] = x</code></td><td><code>m["k"] = x</code></td></tr>
 <tr><td><code>v, ok := m["k"]</code></td><td><code>let v = m.get("k") or 0</code></td></tr>
 <tr><td><code>for i := 0; i &lt; 10; i++ {</code></td><td><code>for i in 0..10 {</code></td></tr>
@@ -89,7 +89,7 @@ default, so most calls look the same as in Go; a function that changes
 its argument says <code>mut</code> and the call says <code>&amp;x</code>; a function that keeps
 its argument says <code>own</code>. A copy is always written, <code>x.copy()</code>. When
 something really has several owners, there are counted handles, <code>ref</code>
-and <code>ref mut</code>. <a href="tutorial/04-ownership.html">Chapter 4</a> is the compiler's
+and <code>ref mut</code>. <a href="tutorial/07-ownership.html">Chapter 7</a> is the compiler's
 side of this.</p>
 <p><strong>There is no nil.</strong> A value that may be
 absent is an <code>Option</code>, a call that may fail returns a <code>Result</code>, and the

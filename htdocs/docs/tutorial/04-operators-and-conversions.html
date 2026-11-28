@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>4. Operators and conversions · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../../index.html"><img src="../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../index.html#features">Features</a>
+    <a href="../../personas.html">Who for</a>
+    <a href="../../docs/README.html" aria-current="page">Docs</a>
+    <a href="../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../index.html">deox</a> › docs › tutorial › <b>04-operators-and-conversions.md</b></nav>
+<main>
+<h1 id="4-operators-and-conversions"><a href="#4-operators-and-conversions">4. Operators and conversions</a></h1>
+<pre class="code" data-lang="dx">fn main() {
+    // Integer division truncates toward zero; % keeps the dividend's sign.
+    let a = -7
+    let b = 2
+    print(f"{a / b} {a % b} {7 / b} {7 % b}")
+
+    // Bits.
+    let m = 0b1100
+    print(f"{m &amp; 0b1010:04b} {m | 0b1010:04b} {m ^ 0b1010:04b} {~m} {1 &lt;&lt; 4} {-16 &gt;&gt; 2}")
+
+    // Comparison and logic give a bool.
+    print(f"{3 &lt; 5 &amp;&amp; !(2 == 3)} {false || 1 &gt;= 1}")
+
+    // Floats never trap.
+    let one = 1.0
+    let zero = 0.0
+    let nan = zero / zero
+    print(f"{one / zero} {-one / zero} {nan == nan}")
+
+    // Conversions are calls on the target type.
+    let small: u8 = 200
+    let big = 300
+    let price = 2.9
+    print(f"{int(small) + 100} {u8.truncate(big)} {u8.saturate(big)} {u8.saturate(-5)}")
+    print(f"{int(price)} {f64(big) / 7.0:.3f} {int(true)} {u64(a &lt; b)}")
+
+    // Arithmetic that does not trap is asked for by name.
+    let sum = u8.checked_add(small, 100)
+    print(f"{u8.wrapping_add(small, 100)} {u8.saturating_add(small, 100)} {sum == None}")
+
+    // Constants are exact until they land in a type.
+    let k: u8 = 200 + 100 - 100
+    let w: int = (1 &lt;&lt; 70) &gt;&gt; 68
+    print(f"{k} {w}")
+}</pre>
+<pre class="code">-3 -1 3 1
+1000 1110 0110 -13 16 -4
+true true
+inf -inf false
+300 44 255 0
+2 42.857 1 1
+44 255 true
+200 4</pre>
+<h2 id="the-operators"><a href="#the-operators">The operators</a></h2>
+<p>From the tightest to the loosest, as in Go with <code>or</code> and the ranges
+added at the bottom:</p>
+<table>
+<thead>
+<tr><th>Kind</th><th>Operators</th></tr>
+</thead>
+<tbody>
+<tr><td>postfix</td><td><code>x.f</code> <code>t.0</code> <code>x[i]</code> <code>f(x)</code> <code>x?</code></td></tr>
+<tr><td>unary</td><td><code>-x</code> <code>!x</code> <code>~x</code> <code>&lt;-ch</code> <code>ref x</code> <code>weak h</code></td></tr>
+<tr><td>multiplicative</td><td><code>*</code> <code>/</code> <code>%</code> <code>&lt;&lt;</code> <code>&gt;&gt;</code> <code>&amp;</code></td></tr>
+<tr><td>additive</td><td><code>+</code> <code>-</code> <code>|</code> <code>^</code></td></tr>
+<tr><td>comparison</td><td><code>==</code> <code>!=</code> <code>&lt;</code> <code>&lt;=</code> <code>&gt;</code> <code>&gt;=</code></td></tr>
+<tr><td>and</td><td><code>&amp;&amp;</code></td></tr>
+<tr><td>or</td><td><code>||</code></td></tr>
+<tr><td>range</td><td><code>..</code> <code>..=</code></td></tr>
+<tr><td>fallback</td><td><code>or</code></td></tr>
+</tbody>
+</table>
+<p>Operators on one line bind equally and group from the left, and
+operands are evaluated left to right. <code>&amp;&amp;</code> and <code>||</code> evaluate their
+right side only when the left does not decide. There is no <code>++</code>, no
+ternary <code>?:</code>, and an assignment, <code>+=</code> included, is a statement, not a
+value.</p>
+<p>Both operands of an arithmetic or a bitwise operator have the same
+type, and so does the result. The count of a shift is the one
+exception: it may be any integer type.</p>
+<h2 id="integers"><a href="#integers">Integers</a></h2>
+<ul>
+<li><code>/</code> truncates toward zero, and <code>%</code> is what is left over, with the
+sign of the left operand: <code>-7 / 2</code> is -3 and <code>-7 % 2</code> is -1.</li>
+<li><code>&amp;</code>, <code>|</code>, <code>^</code> and <code>~</code> work on the bits; <code>~</code> is the bitwise not and
+<code>!</code> the logical one.</li>
+<li><code>&lt;&lt;</code> shifts left and drops the bits that fall off. <code>&gt;&gt;</code> keeps the
+sign of a signed number, so <code>-16 &gt;&gt; 2</code> is -4.</li>
+<li>Unary <code>-</code> on an unsigned number is an error.</li>
+</ul>
+<p>A result that does not fit traps. The program stops with a message
+rather than carrying on with a wrong number:</p>
+<pre class="code" data-lang="dx">fn main() {
+    let mut x: u8 = 250
+    for _ in 0..10 {
+        x += 1
+    }
+    print(f"{x}")
+}</pre>
+<pre class="code">panic: integer overflow in +
+  at main.main</pre>
+<p>So do division by zero, <code>int.min / -1</code>, and a shift by a negative count
+or by the width of the type or more. When wrapping is what you want,
+say so: <code>u8.wrapping_add(a, b)</code>. <code>saturating_</code> clamps to the range,
+and <code>checked_</code> returns an <code>Option</code> that is <code>None</code> where the others
+would have had to change the answer. Each comes in <code>add</code>, <code>sub</code> and
+<code>mul</code>.</p>
+<h2 id="floats"><a href="#floats">Floats</a></h2>
+<p><code>f32</code> and <code>f64</code> follow IEEE 754 and never trap: dividing by zero gives
+an infinity, <code>0.0 / 0.0</code> is NaN, and a NaN is not equal to anything,
+itself included, which is how <code>nan != nan</code> tests for one. There is no
+<code>%</code> on floats; <code>math.fmod</code> is the remainder. <code>math</code> has the rest:
+<code>sqrt</code>, <code>floor</code>, <code>round</code>, <code>sin</code>, <code>pow</code>, and so on.</p>
+<h2 id="conversions"><a href="#conversions">Conversions</a></h2>
+<p>Nothing converts by itself, not even a <code>size</code> to an <code>int</code>:</p>
+<pre class="code" data-lang="dx">fn main() {
+    let count: size = 3
+    let total: int = 10
+    print(f"{total / count}")
+}</pre>
+<pre class="code">code/04_convert.dx:4:20: mismatched types int and size; there are no implicit conversions, convert one side explicitly
+1 error(s)</pre>
+<p>Two exceptions need no conversion, because nothing is converted in
+them. A comparison takes any two integer types and compares the
+numbers: <code>i &lt; xs.len()</code> works for an <code>int</code> or an <code>offset</code> <code>i</code>, and is
+true when <code>i</code> is negative. And <code>offset</code>, the signed partner of <code>size</code>,
+indexes and slices as a <code>size</code> does (a negative one is out of range)
+and moves one: <code>pos + delta</code> is a <code>size</code>, and traps if it would go
+below zero.</p>
+<p>A conversion is a call on the type you want:</p>
+<ul>
+<li><code>int(x)</code> converts any number, and traps if the value does not fit.
+From a float it truncates toward zero, so <code>int(2.9)</code> is 2.</li>
+<li><code>u8.truncate(x)</code> keeps the low bits of an integer, and
+<code>u8.saturate(x)</code> clamps to the range. Every integer type has both.</li>
+<li><code>f64(x)</code> turns an integer into a float, rounding if it must.</li>
+<li><code>int(b)</code> of a <code>bool</code> is 0 or 1. The way back is a comparison, <code>n != 0</code>.</li>
+<li><code>u32(r)</code> is a rune's code point and <code>rune(n)</code> the rune of one.</li>
+<li>A named type converts to what it is declared over and back:
+<code>f64(t)</code>, <code>Celsius(x)</code>.</li>
+</ul>
+<p>Text is not a conversion: <code>f"{n}"</code> makes a string of a number, and
+<code>strings.parse_int(s)</code> reads one back, as an <code>Option</code>.</p>
+<h2 id="constants"><a href="#constants">Constants</a></h2>
+<p>An expression made only of literals is computed by the compiler,
+exactly, and only its final value has to fit: <code>200 + 100 - 100</code> is a
+<code>u8</code>, and <code>(1 &lt;&lt; 70) &gt;&gt; 68</code> an <code>int</code>, though <code>1 &lt;&lt; 70</code> alone fits in
+neither. An integer constant divides as integers where an integer is
+wanted and as a fraction where a float is. A package-level <code>let</code> of a
+number is a named constant, compiled to the value itself wherever it is
+used.</p>
+<p>Next: <a href="05-control-flow.html">control flow</a>.</p>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../main.js" defer></script>
+</body>
+</html>

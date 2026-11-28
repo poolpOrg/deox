@@ -42,7 +42,7 @@ enum Msg {
 }
 
 fn stats(inbox: own chan Msg) {
-    mut hits = 0
+    let mut hits = 0
     loop {
         let m = &lt;-inbox or break
         match m {

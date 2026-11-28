@@ -39,7 +39,7 @@ return websocket.upgrade(req, websocket.options(), chat)
 fn chat(conn: own websocket.Conn) { ... }
 
 // client
-mut conn = websocket.dial(&#34;ws://127.0.0.1:8080/chat&#34;, websocket.options())?
+let mut conn = websocket.dial(&#34;ws://127.0.0.1:8080/chat&#34;, websocket.options())?
 conn.write_text(&#34;hello&#34;)?
 match conn.read()? {
     Text(s)   =&gt; print(s)

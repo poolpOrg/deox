@@ -37,7 +37,7 @@ let token = rand.hex(16)             // 32 hex digits
 let n = rand.below(6)                // 0 to 5, each as likely
 let id = rand.uint64()
 
-mut salt = [16]u8{}
+let mut salt = [16]u8{}
 rand.fill(&amp;salt)</code></pre>
 <p>Every byte is the kernel&#39;s: getrandom(2) on Linux, with /dev/urandom
 for a kernel too old to have it, and arc4random_buf on macOS and the

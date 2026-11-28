@@ -69,12 +69,12 @@ fn lookup(users: List[User], name: string) -&gt; Result[User, LookupError] {
 
 fn main() -&gt; Result[(), Error] {
     let x = 42
-    mut total = 0
+    let mut total = 0
     let pi = 3.14159
     let ok = true &amp;&amp; !false
     let name = "ada"
 
-    mut xs = List[int]()
+    let mut xs = List[int]()
     xs.push(3)
     xs.push(1)
     let n = xs.len()
@@ -84,12 +84,12 @@ fn main() -&gt; Result[(), Error] {
     let squares = xs.map(fn(v) =&gt; v * v)
     let evens: List[int] = collect(filter(range(0, 10), fn(v) =&gt; v % 2 == 0))
 
-    mut ages = Map[string, int]()
+    let mut ages = Map[string, int]()
     ages["ada"] = 36
     let age = ages.get("bob") or 0
     if ages.contains("ada") { ages["ada"] += 1 }
     for (k, v) in ages { print(f"{k} is {v}") }
-    mut seen = Set[string]()
+    let mut seen = Set[string]()
     discard seen.insert("ada")
 
     for i in 0..5 { total += i }
@@ -107,9 +107,9 @@ fn main() -&gt; Result[(), Error] {
     }
     let size_word = if n &gt; 1 { "several" } else { "one" }
 
-    mut u = User{ name: "ada", age: 36 }
+    let mut u = User{ name: "ada", age: 36 }
     u.birthday()
-    mut users = List[User]()
+    let mut users = List[User]()
     users.push(u.copy())
     let found = lookup(users, "ada")?
     match lookup(users, "bob") {
@@ -143,7 +143,7 @@ fn dial(addr: string, timeout: int = 30) -&gt; int {
 }
 
 fn total(xs: ..int) -&gt; int {
-    mut sum = 0
+    let mut sum = 0
     for x in xs { sum += x }
     return sum
 }

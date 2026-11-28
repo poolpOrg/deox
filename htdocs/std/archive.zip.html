@@ -36,7 +36,7 @@ same rules as tar.</p>
 let data = a.read_entry(a.find(&#34;index.html&#34;) or 0)?
 let report = zip.extract(a, &#34;dest&#34;, zip.options())?
 
-mut w = zip.writer(file)
+let mut w = zip.writer(file)
 w.add(zip.member(&#34;hello.txt&#34;), &#34;hello\n&#34;)?
 w.close()?</code></pre>
 <p>A zip file is read from its end: the central directory there lists

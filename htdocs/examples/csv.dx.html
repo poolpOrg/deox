@@ -81,14 +81,14 @@ struct Table {
 
 // records cuts the text into records of fields.
 fn records(text: string) -&gt; Result[List[List[string]], CsvError] {
-    mut out = List[List[string]]()
-    mut row = List[string]()
-    mut field = strbuf()
-    mut quoted = false
-    mut closed = false
-    mut line: size = 1
-    mut opened: size = 0
-    mut i: size = 0
+    let mut out = List[List[string]]()
+    let mut row = List[string]()
+    let mut field = strbuf()
+    let mut quoted = false
+    let mut closed = false
+    let mut line: size = 1
+    let mut opened: size = 0
+    let mut i: size = 0
     while i &lt; text.len() {
         let c = text[i]
         i += 1
@@ -143,7 +143,7 @@ fn records(text: string) -&gt; Result[List[List[string]], CsvError] {
 }
 
 fn parse(text: string) -&gt; Result[Table, CsvError] {
-    mut all = records(text)?
+    let mut all = records(text)?
     if all.len() == 0 { return Err(Empty) }
     let header = all.remove(0)
     for i in 0..all.len() {
@@ -171,7 +171,7 @@ fn cell(row: List[string], col: size) -&gt; borrow string {
 // numeric says every cell of the column that is not empty is a number,
 // and that there is one.
 fn (t: Table) numeric(col: size) -&gt; bool {
-    mut seen = false
+    let mut seen = false
     for row in t.rows {
         let s = cell(row, col)
         if s.len() == 0 { continue }
@@ -201,7 +201,7 @@ fn filter(t: mut Table, cond: string) -&gt; Result[(), CsvError] {
     let col = t.column(parts.get(0) or "")?
     let want = parts.get(1) or ""
     let numeric = t.numeric(col)
-    mut rows = List[List[string]]()
+    let mut rows = List[List[string]]()
     for row in t.rows {
         if same(cell(row, col), want, numeric) { rows.push(row.copy()) }
     }
@@ -213,8 +213,8 @@ fn filter(t: mut Table, cond: string) -&gt; Result[(), CsvError] {
 // of first appearance, with the number of rows holding each.
 fn count_by(t: Table, name: string) -&gt; Result[Table, CsvError] {
     let col = t.column(name)?
-    mut counts = Map[string, int]()
-    mut order = List[string]()
+    let mut counts = Map[string, int]()
+    let mut order = List[string]()
     for row in t.rows {
         let key = cell(row, col)
         if !counts.update(key, fn(n) { n += 1 }) {
@@ -222,14 +222,14 @@ fn count_by(t: Table, name: string) -&gt; Result[Table, CsvError] {
             counts[key.copy()] = 1
         }
     }
-    mut rows = List[List[string]]()
+    let mut rows = List[List[string]]()
     for key in order {
-        mut row = List[string]()
+        let mut row = List[string]()
         row.push(key.copy())
         row.push(f"{counts.get(key) or 0}")
         rows.push(row)
     }
-    mut header = List[string]()
+    let mut header = List[string]()
     header.push(name.copy())
     header.push("count")
     return Ok(Table{ header: header, rows: rows })
@@ -240,7 +240,7 @@ fn count_by(t: Table, name: string) -&gt; Result[Table, CsvError] {
 fn sort(t: mut Table, name: string, desc: bool) -&gt; Result[(), CsvError] {
     let col = t.column(name)?
     let numeric = t.numeric(col)
-    mut order = List[size]()
+    let mut order = List[size]()
     for i in 0..t.rows.len() { order.push(i) }
     order.sort(fn(i, j) {
         let a = cell(t.rows.get(i) or panic("csv: row index"), col)
@@ -248,22 +248,22 @@ fn sort(t: mut Table, name: string, desc: bool) -&gt; Result[(), CsvError] {
         if same(a, b, numeric) { return i &lt; j }
         return before(a, b, numeric) != desc
     })
-    mut rows = List[List[string]]()
+    let mut rows = List[List[string]]()
     for i in order { rows.push((t.rows.get(i) or panic("csv: row index")).copy()) }
     t.rows = rows
     return Ok
 }
 
 fn pick(t: Table, names: string) -&gt; Result[Table, CsvError] {
-    mut cols = List[size]()
-    mut header = List[string]()
+    let mut cols = List[size]()
+    let mut header = List[string]()
     for name in strings.split(names, ",") {
         cols.push(t.column(strings.trim_space(name))?)
         header.push(strings.trim_space(name))
     }
-    mut rows = List[List[string]]()
+    let mut rows = List[List[string]]()
     for row in t.rows {
-        mut picked = List[string]()
+        let mut picked = List[string]()
         for c in cols { picked.push(cell(row, c).copy()) }
         rows.push(picked)
     }
@@ -278,10 +278,10 @@ fn shown(s: string) -&gt; string {
 }
 
 fn render(t: Table) -&gt; string {
-    mut widths = List[size]()
-    mut right = List[bool]()
+    let mut widths = List[size]()
+    let mut right = List[bool]()
     for c in 0..t.header.len() {
-        mut w = strings.rune_count(t.header.get(c) or "")
+        let mut w = strings.rune_count(t.header.get(c) or "")
         for row in t.rows {
             let n = strings.rune_count(shown(cell(row, c)))
             if n &gt; w { w = n }
@@ -289,8 +289,8 @@ fn render(t: Table) -&gt; string {
         widths.push(w)
         right.push(t.numeric(c))
     }
-    mut out = strbuf()
-    mut rule = List[string]()
+    let mut out = strbuf()
+    let mut rule = List[string]()
     for w in widths { rule.push(strings.repeat("-", w)) }
     render_row(&amp;out, t.header, widths, right)
     render_row(&amp;out, rule, widths, right)
@@ -300,7 +300,7 @@ fn render(t: Table) -&gt; string {
 }
 
 fn render_row(out: mut strbuf, row: List[string], widths: List[size], right: List[bool]) {
-    mut parts = List[string]()
+    let mut parts = List[string]()
     for c in 0..row.len() {
         let w = widths.get(c) or 0
         let s = shown(cell(row, c))
@@ -314,7 +314,7 @@ fn render_row(out: mut strbuf, row: List[string], widths: List[size], right: Lis
 // ---- the command line
 
 fn declare() -&gt; flag.Flags {
-    mut f = flag.set("csv", "query a CSV file: csv FILE [flags]")
+    let mut f = flag.set("csv", "query a CSV file: csv FILE [flags]")
     f.string("select", "s", "", "columns to print, separated by commas")
     f.string("where", "w", "", "keep the rows where col=value")
     f.string("sort", "o", "", "order the rows by this column")
@@ -325,7 +325,7 @@ fn declare() -&gt; flag.Flags {
 
 // query runs the steps the flags ask for over the text of a file.
 fn query(f: flag.Flags, text: string) -&gt; Result[string, CsvError] {
-    mut t = parse(text)?
+    let mut t = parse(text)?
     if f.get_string("where").len() &gt; 0 { filter(&amp;t, f.get_string("where"))? }
     if f.get_string("count-by").len() &gt; 0 { t = count_by(t, f.get_string("count-by"))? }
     if f.get_string("sort").len() &gt; 0 { sort(&amp;t, f.get_string("sort"), f.get_bool("desc"))? }
@@ -334,7 +334,7 @@ fn query(f: flag.Flags, text: string) -&gt; Result[string, CsvError] {
 }
 
 fn try_line(line: string, text: string) -&gt; Result[string, CsvError] {
-    mut f = declare()
+    let mut f = declare()
     f.parse(strings.split(line, " "))?
     return query(f, text)
 }
@@ -382,7 +382,7 @@ fn selftest() {
 }
 
 fn run(args: List[string]) -&gt; Result[string, CsvError] {
-    mut f = declare()
+    let mut f = declare()
     f.parse(args)?
     if f.rest().len() != 1 { return Err(Usage(flag.Error.Help)) }
     return query(f, os.read_file(f.rest().get(0) or "")?)

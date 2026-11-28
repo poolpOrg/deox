@@ -32,7 +32,7 @@
 <p>Reader and Writer, the two interfaces bytes move through, the error
 of the operating system&#39;s I/O calls, and buffering over either.
 Files, connections, hashers and compressors implement them.</p>
-<pre><code>mut r = io.buffered(file)
+<pre><code>let mut r = io.buffered(file)
 while let Some(line) = r.read_line()? { ... }
 let n = io.copy(&amp;dst, &amp;src)?</code></pre>
 <p>Beside them: ReaderAt and Seeker for sources that are read at an
@@ -69,7 +69,7 @@ the adapters limit, tee, multi_reader, copy_n and discard_writer.</p>
 <ul>
 <li><a href="#StringReader.read"><code>pub fn (r: mut StringReader) read(max: size) -&gt; Result[string, Error]</code></a></li>
 <li><a href="#StringReader.read_at"><code>pub fn (r: StringReader) read_at(max: size, offset: u64) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#StringReader.seek"><code>pub fn (r: mut StringReader) seek(offset: int, whence: Whence) -&gt; Result[u64, Error]</code></a></li>
+<li><a href="#StringReader.seek"><code>pub fn (r: mut StringReader) seek(off: offset, whence: Whence) -&gt; Result[u64, Error]</code></a></li>
 <li><a href="#StringReader.size"><code>pub fn (r: StringReader) size() -&gt; u64</code></a></li>
 </ul>
 </li>
@@ -77,7 +77,7 @@ the adapters limit, tee, multi_reader, copy_n and discard_writer.</p>
 <ul>
 <li><a href="#SectionReader.read"><code>pub fn (s: mut SectionReader[R]) read(max: size) -&gt; Result[string, Error]</code></a></li>
 <li><a href="#SectionReader.read_at"><code>pub fn (s: SectionReader[R]) read_at(max: size, offset: u64) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#SectionReader.seek"><code>pub fn (s: mut SectionReader[R]) seek(offset: int, whence: Whence) -&gt; Result[u64, Error]</code></a></li>
+<li><a href="#SectionReader.seek"><code>pub fn (s: mut SectionReader[R]) seek(off: offset, whence: Whence) -&gt; Result[u64, Error]</code></a></li>
 <li><a href="#SectionReader.size"><code>pub fn (s: SectionReader[R]) size() -&gt; u64</code></a></li>
 <li><a href="#SectionReader.into_source"><code>pub fn (s: own SectionReader[R]) into_source() -&gt; R</code></a></li>
 </ul>
@@ -250,9 +250,9 @@ Reader in the standard library keeps to this.</p>
 <p>Where a seek counts its offset from.</p>
 <h3 id="Seeker"><a href="#Seeker">interface Seeker</a></h3>
 <pre>pub interface Seeker {
-    /// Moves the position to offset bytes from where whence says, and
+    /// Moves the position to off bytes from where whence says, and
     /// returns it counted from the start.
-    fn seek(mut, offset: int, whence: <a href="#Whence">Whence</a>) -&gt; <a href="prelude.html#Result">Result</a>[u64, <a href="#Error">Error</a>]
+    fn seek(mut, off: offset, whence: <a href="#Whence">Whence</a>) -&gt; <a href="prelude.html#Result">Result</a>[u64, <a href="#Error">Error</a>]
 }</pre>
 <p>Something with a position that can be moved: a file, a string
 being read.</p>
@@ -284,7 +284,7 @@ the end.</p>
 </div>
 <h4 id="StringReader.seek"><a href="#StringReader.seek">fn (StringReader) seek</a></h4>
 <div class="method">
-<pre>pub fn (r: mut <a href="#StringReader">StringReader</a>) seek(offset: int, whence: <a href="#Whence">Whence</a>) -&gt; <a href="prelude.html#Result">Result</a>[u64, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (r: mut <a href="#StringReader">StringReader</a>) seek(off: offset, whence: <a href="#Whence">Whence</a>) -&gt; <a href="prelude.html#Result">Result</a>[u64, <a href="#Error">Error</a>]</pre>
 <p>Moves the position. One before the start is an error, Other(22);
 one past the end reads as the end.</p>
 </div>
@@ -313,7 +313,7 @@ move, and nothing outside the window is read.</p>
 </div>
 <h4 id="SectionReader.seek"><a href="#SectionReader.seek">fn (SectionReader) seek</a></h4>
 <div class="method">
-<pre>pub fn (s: mut <a href="#SectionReader">SectionReader</a>[R]) seek(offset: int, whence: <a href="#Whence">Whence</a>) -&gt; <a href="prelude.html#Result">Result</a>[u64, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (s: mut <a href="#SectionReader">SectionReader</a>[R]) seek(off: offset, whence: <a href="#Whence">Whence</a>) -&gt; <a href="prelude.html#Result">Result</a>[u64, <a href="#Error">Error</a>]</pre>
 <p>Moves the position within the window; one before its start is an
 error, Other(22).</p>
 </div>

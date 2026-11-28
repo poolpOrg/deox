@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>10. Handles: ref, ref mut and weak · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../../index.html"><img src="../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../index.html#features">Features</a>
+    <a href="../../personas.html">Who for</a>
+    <a href="../../docs/README.html" aria-current="page">Docs</a>
+    <a href="../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../index.html">deox</a> › docs › tutorial › <b>10-handles.md</b></nav>
+<main>
+<h1 id="10-handles-ref-ref-mut-and-weak"><a href="#10-handles-ref-ref-mut-and-weak">10. Handles: ref, ref mut and weak</a></h1>
+<p>One owner per value covers most programs. It does not cover a tree
+whose nodes are shared, a graph, or a child that points back at its
+parent. For those there are counted handles.</p>
+<ul>
+<li><code>ref x</code> moves <code>x</code> into a counted box and gives a <code>ref T</code>: a handle to
+an object that will not change. Copying the handle is cheap and makes
+one more owner. The object is freed when the last handle goes.</li>
+<li><code>ref mut x</code> gives a <code>ref mut T</code>: the same, for an object that can be
+changed through any of its handles.</li>
+<li><code>weak h</code> gives a handle that does not keep the object alive.
+<code>w.upgrade()</code> returns an <code>Option</code>: the object if it is still there,
+<code>None</code> once it is gone.</li>
+</ul>
+<p>Fields and methods are reached through a handle directly, with no
+dereference to write.</p>
+<pre class="code" data-lang="dx">// An expression tree: each node is shared, never changed. That is a ref.
+enum Expr {
+    Num(value: int)
+    Add(left: ref Expr, right: ref Expr)
+    Mul(left: ref Expr, right: ref Expr)
+}
+
+fn eval(e: ref Expr) -&gt; int {
+    return match e {
+        Num(value)       =&gt; value
+        Add(left, right) =&gt; eval(left) + eval(right)
+        Mul(left, right) =&gt; eval(left) * eval(right)
+    }
+}
+
+// A tree of folders: a parent owns its children and a child points back.
+// The way down is ref mut, the way back is weak, so nothing keeps itself alive.
+struct Folder {
+    name: string
+    parent: Option[weak mut Folder]
+    children: List[ref mut Folder]
+}
+
+fn add_child(parent: ref mut Folder, name: string) -&gt; ref mut Folder {
+    let child = ref mut Folder{ name: name.copy(), parent: Some(weak parent), children: List() }
+    parent.children.push(child.copy())
+    return child
+}
+
+fn path(f: ref mut Folder) -&gt; string {
+    let up = match f.parent {
+        Some(w) =&gt; w.upgrade()
+        None    =&gt; None
+    }
+    return match up {
+        Some(p) =&gt; f"{path(p)}/{f.name}"
+        None    =&gt; f.name.copy()
+    }
+}
+
+fn main() {
+    let two = ref Expr.Num(value: 2)
+    let sum = ref Expr.Add(left: two.copy(), right: ref Num(value: 3))
+    let product = ref Expr.Mul(left: sum, right: two)  // two is shared by both nodes
+    print(f"(2 + 3) * 2 = {eval(product)}")
+
+    let root = ref mut Folder{ name: "root", parent: None, children: List() }
+    let src = add_child(root, "src")
+    let std = add_child(src, "std")
+    std.name = "lib"  // assignment through a ref mut
+    print(path(std))
+    print(f"{root.children.len()} child, {src.children.len()} grandchild")
+
+    let back = weak std
+    print(if let Some(_) = back.upgrade() { "still there" } else { "gone" })
+}</pre>
+<pre class="code">(2 + 3) * 2 = 10
+root/src/lib
+1 child, 1 grandchild
+still there</pre>
+<h2 id="reading-the-example"><a href="#reading-the-example">Reading the example</a></h2>
+<p><code>Expr</code> is recursive, so its children must be behind a handle: an enum
+cannot contain itself by value. <code>two</code> is shared by two nodes, which
+plain ownership could not express; <code>two.copy()</code> copies the handle, not
+the number. <code>match e</code> on a <code>ref Expr</code> looks through the handle.</p>
+<p><code>Folder</code> is the classic parent and child shape. The way down is strong
+and the way up is weak. If both were strong the two objects would keep
+each other alive. For <code>ref mut</code> the runtime does find and free such
+cycles, but a weak back-pointer says what you mean and costs nothing.</p>
+<p><code>std.name = "lib"</code> assigns through a <code>ref mut</code>. Two handles to the same
+object can both do this, so the exclusivity the compiler proves for
+plain values is checked while the program runs: changing an object
+through one handle while a borrow taken through another is still alive
+panics. Keep borrows through handles short, or copy what you read
+(<code>h.name.copy()</code>).</p>
+<h2 id="when-to-reach-for-one"><a href="#when-to-reach-for-one">When to reach for one</a></h2>
+<p>Start without. A struct that owns its fields, passed by borrow or
+<code>mut</code>, needs no handle and has no count to maintain.</p>
+<p>Use <code>ref</code> when several places must hold the same immutable thing: a
+configuration, a parsed tree, a large table shared between tasks.</p>
+<p>Use <code>ref mut</code> when a thing is changed from several places in one task:
+nodes of a graph, an environment shared by closures, a cache entry on
+two lists at once.</p>
+<p>Use <code>weak</code> for the pointer that goes against ownership: to the parent,
+to the previous node, to an observer.</p>
+<p>Between tasks, prefer a channel (next chapter). A <code>ref</code> to shareable
+data may cross tasks; mutable state shared between tasks goes in a
+<code>sync.Mutex</code>, which is itself a handle.</p>
+<p>Next: <a href="11-tasks.html">tasks, channels, select and context</a>.</p>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../main.js" defer></script>
+</body>
+</html>

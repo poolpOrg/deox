@@ -63,7 +63,7 @@ fn main() {
         discard memset(p, ffi.c_int(0), 16)
         free(p)
         let back = ffi.from_cstring(cs.ptr())
-        mut tv = Timeval{ sec: ffi.c_long(0), usec: ffi.c_suseconds_t(0) }
+        let mut tv = Timeval{ sec: ffi.c_long(0), usec: ffi.c_suseconds_t(0) }
         let rc = gettimeofday(&amp;tv, nil)
         let recent = tv.sec &gt; ffi.c_long(1700000000)
         // The variadic part takes values with C's representation, each

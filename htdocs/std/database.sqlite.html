@@ -34,7 +34,7 @@ through the FFI. A program that imports it links libsqlite3; one
 that does not, does not.</p>
 <pre><code>let db = sqlite.open(&#34;app.db&#34;)?            // created when missing
 let mem = sqlite.open_memory()?
-mut o = sqlite.options()
+let mut o = sqlite.options()
 o.read_only = true
 let ro = sqlite.open_with(&#34;app.db&#34;, o)?
 sqlite.enable_wal(db)?</code></pre>

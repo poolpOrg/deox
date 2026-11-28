@@ -200,7 +200,7 @@ barriers beyond the fences: these are a handful of instructions per
 architecture, written as assembly or C in the host and called as
 foreign functions, which are already zero-cost. Inline assembly is a
 large feature, with constraint strings, clobbers and per-backend
-lowering, for a small gain. It stays an open question (§11), not part
+lowering, for a small gain. It stays an open question (§12), not part
 of this.</li>
 <li><strong>No interrupt calling convention.</strong> The entry stub is assembly that
 saves the frame and calls a deoxlang function with C's
@@ -451,9 +451,10 @@ the system's packages have no file), and on a host of its own,
 <code>runtime/deox_wasi.c</code>: the five hooks over wasi-libc, hash keys from
 WASI's entropy, the stack's limit from wasm-ld's <code>__stack_low</code>, and
 <code>main</code>. <code>deox build -target wasi/wasm32</code> writes a <code>.wasm</code> module
-(<code>internal/wasmbuild</code>: clang for <code>wasm32-wasip1</code> against the sysroot
-of <code>-sysroot</code>, <code>$WASI_SYSROOT</code>, a system's wasi-libc package or the
-wasi-sdk), with an 8 MiB stack below the data. <code>deox test -target
+(<code>internal/wasmbuild</code>: clang for <code>wasm32-wasip1</code>, <code>$DEOX_WASM_CLANG</code>
+when a sysroot wants another than the LLVM backend's, against the
+sysroot of <code>-sysroot</code>, <code>$WASI_SYSROOT</code>, a system's wasi-libc package
+or the wasi-sdk), with an 8 MiB stack below the data. <code>deox test -target
 wasi/wasm32</code> runs each test in a wasmtime of its own (<code>$DEOX_WASMTIME</code>
 else wasmtime): over the standard library, 42 packages run 371 tests
 and pass, 25 are the system's and have no file there, and 15 build

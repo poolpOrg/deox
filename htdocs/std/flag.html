@@ -31,7 +31,7 @@
 <p><code>import &quot;flag&quot;</code></p>
 <p>Command-line flags: declare them with a default and a help line,
 parse the arguments, read them by type, and print a usage text.</p>
-<pre><code>mut f = flag.set(&#34;tool&#34;, &#34;does a thing&#34;)
+<pre><code>let mut f = flag.set(&#34;tool&#34;, &#34;does a thing&#34;)
 f.bool(&#34;verbose&#34;, &#34;v&#34;, &#34;say more&#34;)
 f.int(&#34;jobs&#34;, &#34;j&#34;, 4, &#34;parallel jobs&#34;)
 f.parse_or_exit(os.args())

@@ -33,7 +33,7 @@
 io.Reader yields each member&#39;s Header and then its bytes, a Writer
 over any io.Writer takes them, and extract and create move a whole
 tree between an archive and a directory.</p>
-<pre><code>mut r = tar.reader(file)
+<pre><code>let mut r = tar.reader(file)
 while let Some(h) = r.next()? { let data = io.read_all(&amp;r)? }
 let report = tar.extract(&amp;r, &#34;dest&#34;, tar.options())?
 let written = tar.create(&amp;w, &#34;dir&#34;, tar.create_options())?</code></pre>

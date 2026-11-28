@@ -94,7 +94,7 @@ arbitrary code at build time.</p>
 
 /// What a value of T looks like, for a debugger or a log.
 pub fn describe[T: fields[formattable]](v: T) -&gt; string {
-    mut parts = List[string]()
+    let mut parts = List[string]()
     for f in fields[T] {
         parts.push(f"{f.name}: {f.get(v)}")
     }
@@ -223,7 +223,7 @@ evaluates it at build time:</p>
 <li>A call whose arguments are all constants, of a function that is
 <strong>pure</strong>, is evaluated by the compiler and replaced by its value.
 Pure means that what it reaches does no I/O, uses no <code>unsafe</code>, calls
-nothing foreign, starts no task, and reads no package-level <code>mut</code>.
+nothing foreign, starts no task, and reads no package-level <code>let mut</code>.
 This is inferred, not declared: the checker already knows each of
 these.</li>
 <li>Where a constant is only an optimization, a call that is not pure or
@@ -257,7 +257,7 @@ iteration starts with a <code>// field NAME</code> line, and each <code>match ty
 shows only the arm it took:</p>
 <pre class="code">$ deox expand app describe[Point]
 fn describe_Point(v: Point) -&gt; string {
-    mut parts = List[string]()
+    let mut parts = List[string]()
     // field x
     parts.push(f"x: {v.x}")
     // field y

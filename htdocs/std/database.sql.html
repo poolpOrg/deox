@@ -63,7 +63,7 @@ struct (docs/reflection.md).</p>
     pub email: Option[string]
 }
 
-mut rows = db.query(&#34;SELECT user_id, name, email FROM users&#34;, &amp;[])?
+let mut rows = db.query(&#34;SELECT user_id, name, email FROM users&#34;, &amp;[])?
 while let Some(u) = rows.scan[User]()? { print(u.name) }
 let all = db.query(&#34;SELECT * FROM users&#34;, &amp;[])?.scan_all[User]()?</code></pre>
 <p>A column is found by name, compared without regard to ASCII case as
@@ -441,7 +441,7 @@ match failed {
     Ok(_) =&gt; panic(&#34;f failed&#34;)
 }
 
-mut rows = db.query(&#34;select name, price from item where id = ?&#34;, [sql.int64(id)]) or panic(&#34;query&#34;)
+let mut rows = db.query(&#34;select name, price from item where id = ?&#34;, [sql.int64(id)]) or panic(&#34;query&#34;)
 match rows.next() {
     Ok(Some(row)) =&gt; assert(row.text(0) == Ok(&#34;apple&#34;) &amp;&amp; row.int(1) == Ok(110), &#34;the update was committed&#34;)
     _ =&gt; panic(&#34;the row was rolled back&#34;)

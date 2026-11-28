@@ -37,7 +37,7 @@ and an io.Writer, a piece at a time.</p>
 b.gz</code> makes; reading gives their contents joined.</p>
 <pre><code>let packed = gzip.compress(data, 6)
 let data = gzip.decompress(packed)?
-mut r = gzip.reader(file)</code></pre>
+let mut r = gzip.reader(file)</code></pre>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#header"><code>pub fn header() -&gt; Header</code></a></li>

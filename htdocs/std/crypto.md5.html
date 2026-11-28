@@ -32,7 +32,7 @@
 <p>MD5 (RFC 1321), for the formats and protocols that still carry it:
 a one-shot sum and a streaming Hasher that is also an io.Writer.</p>
 <pre><code>md5.hex_sum(&#34;abc&#34;)
-mut h = md5.new()
+let mut h = md5.new()
 h.update(chunk)
 let digest = h.sum()</code></pre>
 <p>MD5 is broken for collision resistance, and cheaply: two different

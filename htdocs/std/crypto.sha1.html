@@ -32,7 +32,7 @@
 <p>SHA-1 (FIPS 180-4), for the protocols that still need it: a one-shot
 sum and a streaming Hasher that is also an io.Writer.</p>
 <pre><code>sha1.hex_sum(&#34;abc&#34;)
-mut h = sha1.new()
+let mut h = sha1.new()
 h.update(chunk)
 let digest = h.sum()</code></pre>
 <p>SHA-1 is broken for collision resistance: two different inputs with

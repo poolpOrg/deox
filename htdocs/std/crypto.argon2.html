@@ -35,7 +35,7 @@ Argon2id, Argon2i and Argon2d.</p>
 <pre><code>let salt = rand.bytes(16)
 let key = argon2.id(password, salt, 3, 65536, 4, 32)?   // 3 passes over 64 MiB, 4 lanes
 
-mut p = argon2.params(argon2.Kind.Id, 3, 65536, 4)
+let mut p = argon2.params(argon2.Kind.Id, 3, 65536, 4)
 p.secret = pepper
 let tag = argon2.derive(p, password, salt, 32)?</code></pre>
 <p>To store and check the passwords of users, use <code>password</code>, which

@@ -33,7 +33,7 @@
 output of any length, a keyed mode and a key derivation mode. A
 one-shot sum, and a streaming Hasher that is also an io.Writer.</p>
 <pre><code>blake3.hex_sum(&#34;abc&#34;)
-mut h = blake3.new()
+let mut h = blake3.new()
 h.update(chunk)
 let digest = h.sum()
 

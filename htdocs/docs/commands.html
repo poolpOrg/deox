@@ -43,7 +43,7 @@ pipeline is ignored unless <code>set -euo pipefail</code> is remembered and its
 exceptions are known.</p>
 <p>In deoxlang today it is safe and long: <code>std/os/process</code> takes the
 arguments as a <code>List</code>, and no literal makes one (SPEC §4.2):</p>
-<pre class="code" data-lang="dx">mut args = List[string]()
+<pre class="code" data-lang="dx">let mut args = List[string]()
 args.push("-czf")
 args.push(out.copy())
 for f in files { args.push(f.copy()) }
@@ -244,7 +244,7 @@ an error that reaches the top is printed and the script exits 1.
 That is what a <code>main</code> returning a <code>Result</code> does today (§7.4):
 <code>error: reading config: not found</code>, status 1. <code>os.exit(n)</code> gives
 another status.</li>
-<li>A top-level <code>let</code> or <code>mut</code> is a local of that <code>main</code>, so it may hold
+<li>A top-level <code>let</code> or <code>let mut</code> is a local of that <code>main</code>, so it may hold
 any type and use <code>?</code>. Package-level values are initialised before
 <code>main</code> and must be shareable (§8), which is not what a script's
 values are. A function of the script does not see them, and the

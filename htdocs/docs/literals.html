@@ -224,7 +224,7 @@ evaluator of docs/consteval.md (introduced by docs/reflection.md,
 "Constant evaluation"): pure, interpreted, with a step budget, the
 same answer for every target, cached with the unit's hash. A
 <code>from_literal</code> it cannot run, one that reaches I/O, <code>unsafe</code>, a
-foreign call or a package-level <code>mut</code>, is an error at its declaration,
+foreign call or a package-level <code>let mut</code>, is an error at its declaration,
 which is checked once, where it is written.</p>
 <p>The result is a value the evaluator holds. The backends emit it as
 they emit any constant:</p>

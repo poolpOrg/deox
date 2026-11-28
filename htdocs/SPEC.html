@@ -29,7 +29,7 @@
 <main>
 <h1 id="deoxlang--design-specification"><a href="#deoxlang--design-specification">deoxlang — design specification</a></h1>
 <p>Status: draft. Inner workings here; syntax in SYNTAX.md.
-Author: Gilles Chehade. Last updated: 2026-11-19.</p>
+Author: Gilles Chehade. Last updated: 2026-11-28.</p>
 <h2 id="1-goals"><a href="#1-goals">1. Goals</a></h2>
 <p>deoxlang is a compiled, statically typed, general-purpose language meant to
 cover the whole range from low-level system code to high-level programs such
@@ -165,7 +165,7 @@ by construction and never traced. There is no background collector thread,
 no idle trigger, and no stop-the-world anywhere in the runtime; that is a
 rule, not an optimisation.</p>
 <h3 id="25-nullability"><a href="#25-nullability">2.5 Nullability</a></h3>
-<p>There is no null. A value that may be absent has type <code>Option&lt;T&gt;</code> and must be
+<p>There is no null. A value that may be absent has type <code>Option[T]</code> and must be
 unwrapped, through pattern matching or an explicit operator. Forced unwrap
 exists, traps on absence, and is the programmer saying "trust me".</p>
 <p>Implementation status: in. An <code>Option</code> over a handle (<code>ref</code>, <code>ref mut</code>,
@@ -179,7 +179,8 @@ language forbids is exactly what the representation uses; every other
 <li>Array and slice indexing is bounds-checked and traps on violation.
 Indexing a map by a key it does not hold traps the same way.</li>
 <li>Integer arithmetic traps on overflow. Wrapping and saturating arithmetic
-exist as explicit operations.</li>
+exist as explicit operations. A left shift is a bit operation and
+drops what it shifts out; its count is checked (§11.10).</li>
 <li>Forced unwrap of an empty <code>Option</code> traps.</li>
 </ul>
 <p>A check is left out only where the source alone proves that it cannot
@@ -467,7 +468,7 @@ that object is only known to live while the handle stays at <code>p</code>. So a
 borrow taken through a handle <strong>holds the place of the handle</strong>: while
 it lives the handle cannot be assigned, moved or passed by <code>&amp;</code>, and
 neither can anything it is stored in.</p>
-<pre class="code">mut h = ref mut Noisy{ name: f"n{1}" }
+<pre class="code">let mut h = ref mut Noisy{ name: f"n{1}" }
 let a = h.name
 h = other            // refused: a borrows h.name, and this drops the object</pre>
 <p>This holds for <code>ref</code> as for <code>ref mut</code>, for a handle in a field
@@ -501,7 +502,7 @@ declaration to the end of its scope, like any borrow local:
 <code>let s = xs[0..2]</code> makes <code>xs</code> read-only while <code>s</code> lives, and so does a
 slice of a field (<code>b.items[..]</code> holds <code>b.items</code>), of another slice, of a
 borrowed result, or one joined from two branches. Unlike other borrow
-locals it may be declared with <code>mut</code> and assigned again, and then it
+locals it may be declared with <code>let mut</code> and assigned again, and then it
 holds <strong>everything it was ever assigned</strong>: after <code>s = ys[..]</code> both <code>xs</code>
 and <code>ys</code> are read-only until <code>s</code> goes out of scope, because which
 assignment ran last is not known where <code>s</code> is used next. Narrowing,
@@ -962,7 +963,7 @@ borrow plus a table and follows every rule of §2.9.</p>
 type has the methods, and the place that wants it decides what happens
 to the value, as for any value. Where the interface value is kept, the
 value moves into a box that is dropped once, with the interface value:
-an <code>own</code> parameter, a <code>let</code> or <code>mut</code> of the interface type and an
+an <code>own</code> parameter, a <code>let</code> or <code>let mut</code> of the interface type and an
 assignment to one, a field, an element of a tuple, an array, a <code>List</code>
 or a <code>Map</code>, the payload of a variant (<code>Some(c)</code> for an
 <code>Option[Named]</code>), a <code>return</code>, the value of an <code>if</code> or a <code>match</code> whose
@@ -1190,8 +1191,8 @@ default message, <code>gzip.decompress</code> and <code>zlib.decompress</code> a
 output limit, and <code>path.join</code> and <code>winpath.join</code> take any number of
 elements.</p>
 <h2 id="4-numerics"><a href="#4-numerics">4. Numerics</a></h2>
-<p>Type names below are placeholders; syntax is still open. The semantics are
-not.</p>
+<p>The type names are settled (SYNTAX §4); §11.10 to §11.12 give the
+operators, conversions and constants in full.</p>
 <h3 id="41-types"><a href="#41-types">4.1 Types</a></h3>
 <ul>
 <li>Fixed-width integers: <code>i8 i16 i32 i64 i128</code> and <code>u8 u16 u32 u64 u128</code>.
@@ -1206,7 +1207,10 @@ to model. <code>int</code> is a distinct type, not an alias of <code>i64</code>,
 index, and allocation size. Equivalent of <code>size_t</code>.</li>
 <li>**<code>offset</code>**: signed 64-bit, distinct. File offsets, seek positions,
 pointer differences, anything relative that may be negative. Equivalent of
-<code>off_t</code> and <code>ptrdiff_t</code>, both 64-bit on all targets.</li>
+<code>off_t</code> and <code>ptrdiff_t</code>, both 64-bit on all targets. It is the signed
+partner of <code>size</code>: it compares with one, indexes and slices as one
+does (a negative offset is out of range), and moves one,
+<code>pos + delta</code> being a <code>size</code> (§4.3).</li>
 <li>**<code>bool</code>** is not an integer: no arithmetic, and no conversion but the
 explicit one to an integer type (§4.4).</li>
 <li><strong>Limits are constants of the type.</strong> <code>T.max</code> and <code>T.min</code> are the
@@ -1297,8 +1301,10 @@ language pleasant to write.</p>
 <h3 id="43-arithmetic"><a href="#43-arithmetic">4.3 Arithmetic</a></h3>
 <ul>
 <li>Integer overflow <strong>traps</strong>, in every build mode, as do division by zero,
-the minimum value divided by minus one, and a shift by the type's width or
-more.</li>
+the minimum value divided by minus one, and a shift by a negative count
+or by the type's width or more. A left shift by a count in range drops
+the bits shifted out, as in C, Rust and Go. Division truncates toward
+zero and the remainder takes the sign of the dividend (§11.10).</li>
 <li>Addition, subtraction and multiplication have explicit <strong>wrapping</strong>,
 <strong>saturating</strong>, and <strong>checked</strong> variants, named on the type as the
 conversions are: <code>u64.wrapping_mul(a, b)</code> keeps the low bits,
@@ -1307,6 +1313,20 @@ conversions are: <code>u64.wrapping_mul(a, b)</code> keeps the low bits,
 would differ from the true result. Both operands have the type named.</li>
 <li>Negating the smallest value of a signed type traps, as subtracting it
 from zero does; <code>-128</code> written as an <code>i8</code> is a constant, not a negation.</li>
+<li><strong>Integers of different types compare by value.</strong> <code>==</code>, <code>!=</code>, <code>&lt;</code>,
+<code>&lt;=</code>, <code>&gt;</code> and <code>&gt;=</code> take any two of the predeclared integer types and
+give the answer the numbers give: <code>o &lt; xs.len()</code> with <code>o: offset</code> is
+true for <code>o == -1</code>, and <code>small == big</code> with an <code>i8</code> and a <code>u64</code> asks
+whether they are the same number. Nothing is converted, so C's
+<code>-1 &gt; 0u</code> cannot happen. A type declared over an integer (<code>type Port
+= u16</code>) compares only with itself, and an untyped constant still
+takes the other side's type, so <code>-1 &lt; xs.len()</code> is the error that
+-1 is not a size.</li>
+<li><strong>A size moves by an offset.</strong> <code>s + o</code> and <code>s - o</code>, with <code>s: size</code>
+and <code>o: offset</code>, and <code>s += o</code> and <code>s -= o</code>, are a <code>size</code>, and trap
+where the true result is below zero or above <code>size.max</code>. The size
+is written first; <code>o + s</code> is refused with the spelling that
+replaces it. No other operator mixes the two.</li>
 <li>Floats never trap: NaN propagates, division by zero yields infinity.</li>
 <li><strong>Which float results are exact.</strong> <code>+ - * /</code> on floats, the
 conversions, and <code>math.sqrt</code> are correctly rounded, as IEEE 754
@@ -1341,11 +1361,20 @@ where the library, at run time, is a bit off: <code>cbrt(27.0)</code> was 3 in a
 release build of the C backend and 3.0000000000000004 under <code>-g</code>, under
 the LLVM backend, and for an argument that was not a constant.
 <code>mathsame.dx</code> holds both backends to it. A signed 128-bit multiply is checked on the magnitudes of its
-operands, so that no build asks its C library for a helper.</p>
+operands, so that no build asks its C library for a helper.
+A comparison of two integer types widens both to a 128-bit type that
+holds each, signed, or unsigned when one is a <code>u128</code> and the other
+unsigned; a <code>u128</code> against a signed value is decided by the sign
+first. <code>size ± offset</code> is one <code>__builtin_add_overflow</code> in C, which
+checks an operation on mixed types against the type of its result,
+and in the IR a wrapping add or subtract with one unsigned comparison,
+chosen by the offset's sign. <code>mixedints.dx</code> and <code>offsettrap.dx</code> hold
+both backends to the results and the traps.</p>
 <h3 id="44-conversions"><a href="#44-conversions">4.4 Conversions</a></h3>
 <ul>
 <li>No implicit conversions between any two numeric types, including between
-widths of the same signedness and between integers and floats.</li>
+widths of the same signedness and between integers and floats. A
+comparison of two integer types converts neither (§4.3).</li>
 <li><strong>Widening</strong> is a plain explicit conversion.</li>
 <li><strong>Narrowing traps</strong> if the value does not fit. A separate <strong>truncating</strong>
 conversion chops bits and says so in its name.</li>
@@ -1374,6 +1403,50 @@ a <code>bool</code> is a cast in C and a <code>zext</code> in the LLVM backend's
 <h3 id="45-byte-order"><a href="#45-byte-order">4.5 Byte order</a></h3>
 <p>A library concern. Explicit big-endian and little-endian encode and decode
 functions; nothing in the language is endianness-aware.</p>
+<h3 id="46-secrets"><a href="#46-secrets">4.6 Secrets</a></h3>
+<p><code>Secret[T]</code>, for <code>T</code> an integer type, is a prelude type over <code>T</code>
+(§3.3) whose bits must not reach the timing of the program, nor its
+output, except through <code>declassify(s)</code>, the prelude function that
+gives the <code>T</code> inside. Code that handles keys is held by the checker to
+the rules constant-time code is written by (docs/secrets.md):</p>
+<ul>
+<li><code>&amp; | ^ ~</code> on secrets, the wrapping forms of §4.3, and shifts by a
+public count give secrets. A shift by a secret count is an error.</li>
+<li><code>+ - *</code> and unary <code>-</code> on a secret are errors, whose message gives the
+wrapping form: the trap is a branch on the operands. So are the
+checked and saturating forms.</li>
+<li><code>/</code> and <code>%</code> with a secret on either side are errors.</li>
+<li><code>==</code>, <code>!=</code>, <code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code>, <code>&gt;=</code> on secrets give a mask of the
+operands' type: all ones when the comparison holds, zero when it
+does not. Both backends compute it by arithmetic, never by a machine
+comparison.</li>
+<li>A secret is not a <code>bool</code>: <code>if</code>, <code>while</code>, a guard, <code>&amp;&amp;</code>, <code>||</code> and <code>!</code>
+on one are errors that say why, and so are a <code>match</code> on a secret, a
+literal or range pattern tested against one, and a range bound that
+is one.</li>
+<li>Indexing by a secret is an error; indexing an array of secrets by a
+public index is not.</li>
+<li><code>==</code> and <code>!=</code> on an array, tuple or struct that holds secrets are
+errors: the comparison stops at the first difference.</li>
+<li><code>T(s)</code> of a secret is a secret of <code>T</code> when it widens, as is
+<code>T.truncate(s)</code>; a narrowing <code>T(s)</code>, <code>T.saturate(s)</code> and <code>U(s)</code> of
+the secret's own <code>U</code> are errors.</li>
+<li>A public <code>T</code> is taken as a <code>Secret[T]</code> where one is wanted, as an
+operand beside a secret, an argument, a field or a <code>let</code>. A secret
+is never given where a public value is wanted, and is never
+formatted.</li>
+<li><code>Secret[T]</code> is <code>trivial</code>, <code>copyable</code> and <code>shareable</code>, and not
+<code>equatable</code>, <code>ordered</code>, <code>hashable</code>, <code>numeric</code> or <code>formattable</code>: a
+<code>List</code>, a <code>chan</code> or an <code>Option</code> holds one, a <code>Map</code> key cannot be one,
+and no generic code can branch on one.</li>
+</ul>
+<p>Implementation status: the type, its rules and the masks are in, in
+both backends, and every mask a comparison makes passes a value
+barrier, so that neither gcc, clang nor LLVM can turn it back into a
+conditional move or a branch; <code>TestSecretNoBranch</code> holds the code made
+on amd64 and arm64 to it. The wipe of secret storage, <code>subtle</code>'s forms
+over secrets, whose <code>select</code> will put a barrier on the mask it takes,
+and the timing tests are not yet (docs/secrets.md, steps 3 to 8).</p>
 <h2 id="5-strings"><a href="#5-strings">5. Strings</a></h2>
 <p>The deciding question is whether <code>string</code> guarantees valid UTF-8. Rust says
 yes and pays with <code>OsStr</code>, <code>Path</code>, <code>CStr</code>, and the conversions between them,
@@ -1386,7 +1459,9 @@ correction for strong typing.</p>
 enforced.</li>
 <li>**<code>bytes</code>**: an immutable sequence of bytes with no textual pretension.</li>
 <li>Same representation, distinct types, explicit and free conversion between
-them. The distinction is intent, which is what the type checker is for.</li>
+them, written <code>strings.to_bytes(s)</code> and <code>strings.from_bytes(b)</code>; there
+is no <code>bytes(s)</code> or <code>string(b)</code>. The distinction is intent, which is
+what the type checker is for.</li>
 <li>**<code>rune</code>**: a distinct 32-bit type holding a Unicode scalar value.
 Character literals are runes; one below 128 is also a <code>u8</code> where a
 byte is wanted, so <code>s[i] == '*'</code> compares a byte of a string, and one
@@ -1409,7 +1484,7 @@ detail the type does not expose.</p>
 <h3 id="53-operations"><a href="#53-operations">5.3 Operations</a></h3>
 <ul>
 <li><strong>Indexing yields bytes.</strong> Length is byte length (a <code>size</code>), indexing by
-<code>size</code> yields a <code>u8</code>, slicing is by byte offset. There is no O(n) character
+a <code>size</code> or an <code>offset</code> yields a <code>u8</code>, slicing is by byte offset. There is no O(n) character
 indexing hiding behind an integer subscript.</li>
 <li><strong>Decoding is explicit</strong>: an iteration that yields runes and substitutes
 the replacement character for invalid sequences.</li>
@@ -1676,13 +1751,14 @@ an absence rather than a value. Sending on a closed channel panics.</p>
 first; panics are §7.6.</p>
 <h3 id="71-what-an-error-is"><a href="#71-what-an-error-is">7.1 What an error is</a></h3>
 <p>Any value can be an error. There is no base class, no required allocation,
-no required string. A function that can fail returns <code>Result&lt;T, E&gt;</code> and
+no required string. A function that can fail returns <code>Result[T, E]</code> and
 chooses <code>E</code>. For low-level code <code>E</code> is a small sum type that lives on the
 stack and costs nothing. An <code>errno</code> from a syscall becomes a typed variant
 in the FFI package, not an integer the caller must remember to check.</p>
-<p>One standard **structural interface, <code>Error</code>**, has a message method and an
-optional cause method for chaining. Any type with those methods satisfies
-it. It exists so that code which does not care about the specific error has
+<p>One standard **structural interface, <code>Error</code>**, has a message method,
+<code>message() -&gt; string</code>. Any type with it satisfies it. (A cause method for
+chaining was planned and is not built: the chain is kept inside the
+boxed value that <code>wrap</code> makes, §7.3.) It exists so that code which does not care about the specific error has
 a single type to name.</p>
 <h3 id="72-composition"><a href="#72-composition">7.2 Composition</a></h3>
 <p>Rust gives every function a precise error type and makes the programmer
@@ -1698,19 +1774,24 @@ declared conversion. Write the enum that lists what can go wrong, and
 propagation just works.</li>
 <li><strong>Explicit conversions</strong> for everything else: a type may declare how to
 build itself from another error type, and the operator uses it. This
-covers a parse error that should pick up a line number on the way out.</li>
+covers a parse error that should pick up a line number on the way out.
+Not built: today <code>?</code> passes an error of the same type, lifts it, or
+boxes it, and nothing else. When two variants carry the callee's error
+type the lift is ambiguous and is an error that names both (not
+yet: today the first such variant is taken).</li>
 <li>**Boxing into <code>Error</code>, always.** Any error converts into the <code>Error</code>
 interface through the operator with no declaration. The boxed form is a
 counted handle: one allocation, cheap to pass around.</li>
 </ul>
 <p>A library defines its error enum and gets a precise signature. An
-application calling five libraries returns <code>Result&lt;T, Error&gt;</code> and the
+application calling five libraries returns <code>Result[T, Error]</code> and the
 operator boxes everything. No glue, and the library's callers still see
 exactly what it can fail with.</p>
 <p>Conversion only goes <strong>upward</strong>. A typed error becomes boxed through the
 operator; a boxed one never silently becomes typed. Recovering a concrete
 error from the interface is an explicit downcast through the cause chain,
-the equivalent of Go's <code>errors.As</code>.</p>
+the equivalent of Go's <code>errors.As</code>. Not built yet: a boxed <code>Error</code>
+answers <code>message()</code> and nothing else.</p>
 <h3 id="73-context"><a href="#73-context">7.3 Context</a></h3>
 <p>An error crossing a layer usually needs a sentence attached, and experience
 shows people only attach one when it costs a single call. The boxed <code>Error</code>
@@ -1731,7 +1812,7 @@ not compile. Discarding is a deliberate, visible operation.</p>
 <p>Operations the syntax must provide, as a checklist: propagate; match on the
 variants exhaustively; unwrap with a default; unwrap or return a different
 error; unwrap or panic, for when failure is a bug; wrap with context;
-downcast through the chain.</p>
+downcast through the chain (not built, §7.2).</p>
 <h3 id="76-panics"><a href="#76-panics">7.6 Panics</a></h3>
 <p>Panics are for bugs: a failed bounds check, an overflow, a forced unwrap of
 nothing, an explicit assertion. A panic unwinds the stack running
@@ -1772,8 +1853,9 @@ pointers because no unwinder is sure to be there. Elsewhere than Linux
 the names come from the dynamic linker and there are no lines.</p>
 <h3 id="77-scope-exit"><a href="#77-scope-exit">7.7 Scope exit</a></h3>
 <p>Destructors cover cleanup that belongs to a type (§2.8). For ad-hoc cleanup
-at a call site there is a <strong>scope-exit statement</strong>, Go's <code>defer</code> scoped to
-the enclosing block rather than the function, and a variant that runs only
+at a call site there is a <strong>scope-exit statement</strong>, <code>defer</code>, after Go's
+but scoped to the enclosing block rather than the function and reading
+its operands when it runs rather than when it is reached (§11.14), and a variant that runs only
 when the block exits through an error, after Zig's <code>errdefer</code>. A block
 exits through an error when a <code>?</code> in it propagates, or when a <code>return</code>
 leaves the function with a Result that is <code>Err</code>; the variant is tested at
@@ -1822,6 +1904,7 @@ function; <code>(x.run)(a)</code> calls such a field when a method has its name.
 compilation and incremental builds straightforward.</li>
 <li><strong>Initialisation order</strong> follows the import graph: a package's
 package-level values are initialised after those of everything it imports.
+Inside a package the order is that of §11.17.
 An array, tuple or struct whose initialiser is a compile-time constant
 (literals, integer arithmetic that cannot trap, aggregates and enum
 values of them, and constants declared before it) is not initialised at
@@ -1842,13 +1925,13 @@ handle, an interface value or a closure with captures is one task's
 object, and at package level it would be in every task's hands, with
 counts and an exclusivity flag that are not atomic: the compiler
 refuses it and says to put it behind a <code>sync.Mutex</code> or to make it a
-local that is passed down. A package-level <code>mut</code> is unsynchronised
+local that is passed down. A package-level <code>let mut</code> is unsynchronised
 state visible to every task, so it may only hold a trivially copyable
 type: a write by one task and a read by another are not ordered, and
 of a value wider than a machine word a reader may see half, which is
 wrong and never unsafe, since such a value holds nothing that is
-owned. State that tasks must agree on goes through <code>sync.AtomicInt</code>, a
-channel or a synchronised type (§6.3).</li>
+owned (§11.18 says how that is kept true). State that tasks must agree
+on goes through <code>sync.AtomicInt</code>, a channel or a synchronised type (§6.3).</li>
 <li>A <strong>program</strong> is a package with an entry-point function; a <strong>library</strong> is
 a package without one. Both compile the same way. A module may contain
 several programs.</li>
@@ -2852,7 +2935,7 @@ declares them <code>restrict</code>; the LLVM backend, which passes every
 aggregate by address, marks a borrowed one <code>noalias readonly</code>. Where
 an argument has no storage of the caller's own that stays unchanged,
 the result of a call, a value reached through a handle, a
-package-level <code>mut</code> (which the callee may assign by name), a
+package-level <code>let mut</code> (which the callee may assign by name), a
 temporary holds it for the call. In the C backend the pointer form
 is the function itself, and whatever reaches a function without
 seeing its declaration goes through a by-value entry that the C
@@ -3468,7 +3551,555 @@ Linux. What remains is to run it there, raise or lower the default
 stack size against the data-size limit, and watch the storm's
 mappings against the per-process limit.</li>
 </ul>
-<h2 id="11-open-questions"><a href="#11-open-questions">11. Open questions</a></h2>
+<h2 id="11-semantics-reference"><a href="#11-semantics-reference">11. Semantics reference</a></h2>
+<p>The sections above give the design and the reasons for it. This one
+states, in one place and without the reasons, the rules a second
+implementation needs and that the design leaves implicit: the ones C,
+Rust and Go each write down and that deox had only in its compiler.
+Where the compiler does not yet do what a rule says, the rule says so
+and docs/spec-audit.md has the program that shows it.</p>
+<h3 id="111-the-types"><a href="#111-the-types">11.1 The types</a></h3>
+<p>Every type of the language, by kind. Size and alignment are given where
+the language fixes them; everywhere else the layout is the
+implementation's (§11.20).</p>
+<table>
+<thead>
+<tr><th>Type</th><th>What it is</th><th>Size</th><th>Default (§11.2)</th></tr>
+</thead>
+<tbody>
+<tr><td><code>bool</code></td><td><code>false</code> or <code>true</code>, not a number</td><td>1</td><td><code>false</code></td></tr>
+<tr><td><code>i8 i16 i32 i64 i128</code></td><td>two's complement signed integers</td><td>1, 2, 4, 8, 16</td><td><code>0</code></td></tr>
+<tr><td><code>u8 u16 u32 u64 u128</code></td><td>unsigned integers</td><td>1, 2, 4, 8, 16</td><td><code>0</code></td></tr>
+<tr><td><code>int</code></td><td>signed, 64 bits, distinct from <code>i64</code></td><td>8</td><td><code>0</code></td></tr>
+<tr><td><code>uint</code></td><td>unsigned, 64 bits, distinct from <code>u64</code></td><td>8</td><td><code>0</code></td></tr>
+<tr><td><code>size</code></td><td>unsigned, 64 bits: lengths, indices, capacities</td><td>8</td><td><code>0</code></td></tr>
+<tr><td><code>offset</code></td><td>signed, 64 bits: differences, file offsets</td><td>8</td><td><code>0</code></td></tr>
+<tr><td><code>f32 f64</code></td><td>IEEE 754 binary32 and binary64</td><td>4, 8</td><td><code>0.0</code></td></tr>
+<tr><td><code>rune</code></td><td>a Unicode scalar value, 0 to 0x10FFFF less 0xD800 to 0xDFFF</td><td>4</td><td><code>'\0'</code></td></tr>
+<tr><td><code>string</code></td><td>immutable bytes, UTF-8 by convention (§5)</td><td>—</td><td><code>""</code></td></tr>
+<tr><td><code>bytes</code></td><td>immutable bytes that are not text (§5)</td><td>—</td><td>empty</td></tr>
+<tr><td><code>strbuf</code></td><td>a growable builder of text, one owner</td><td>—</td><td>empty</td></tr>
+<tr><td><code>()</code></td><td>the unit type, one value, <code>()</code></td><td>0</td><td><code>()</code></td></tr>
+<tr><td><code>never</code></td><td>no value: the type of <code>return</code>, <code>break</code>, <code>continue</code>, <code>panic(...)</code></td><td>—</td><td>none</td></tr>
+<tr><td><code>[N]T</code></td><td>N elements of <code>T</code> in place; N a literal or a constant parameter</td><td>N × size of <code>T</code></td><td>each element's</td></tr>
+<tr><td><code>[]T</code></td><td>a borrowed view of consecutive elements (§2.2)</td><td>—</td><td>none</td></tr>
+<tr><td><code>(T, U, ...)</code></td><td>a tuple of two or more elements</td><td>—</td><td>each element's</td></tr>
+<tr><td><code>struct</code></td><td>named fields, declared</td><td>—</td><td>each field's, when every field has one</td></tr>
+<tr><td><code>enum</code></td><td>one of its variants, each with or without fields</td><td>—</td><td>none, except <code>Option</code></td></tr>
+<tr><td><code>Option[T]</code></td><td><code>Some(T)</code> or <code>None</code> (prelude enum)</td><td>—</td><td><code>None</code></td></tr>
+<tr><td><code>Result[T, E]</code></td><td><code>Ok(T)</code> or <code>Err(E)</code> (prelude enum)</td><td>—</td><td>none</td></tr>
+<tr><td><code>List[T]</code>, <code>Map[K, V]</code>, <code>Set[T]</code>, <code>OrderedMap</code>, <code>Deque</code>, <code>Heap</code></td><td>prelude collections, owned</td><td>—</td><td>empty</td></tr>
+<tr><td><code>ref T</code>, <code>ref mut T</code></td><td>counted handles (§2.3)</td><td>one word</td><td>none</td></tr>
+<tr><td><code>weak T</code>, <code>weak mut T</code></td><td>non-owning handles</td><td>one word</td><td>none</td></tr>
+<tr><td><code>chan T</code></td><td>a channel handle (§6.4)</td><td>one word</td><td>none</td></tr>
+<tr><td><code>fn(A, ...) -&gt; R</code></td><td>a function value, a named function or a closure</td><td>—</td><td>none</td></tr>
+<tr><td>an <code>interface</code></td><td>a value of any type with the methods (§3.1)</td><td>—</td><td>none</td></tr>
+<tr><td><code>*T</code>, <code>*mut T</code></td><td>raw pointers, inside <code>unsafe</code> only</td><td>one word</td><td>none</td></tr>
+<tr><td><code>extern "c" fn(...) -&gt; R</code></td><td>a C function pointer</td><td>one word</td><td>none</td></tr>
+<tr><td><code>type T = U</code></td><td>a distinct type over <code>U</code> (§3.3)</td><td>that of <code>U</code></td><td>that of <code>U</code></td></tr>
+<tr><td><code>Secret[T]</code></td><td>an integer <code>T</code> that only constant-time code may touch (§4.6)</td><td>that of <code>T</code></td><td>that of <code>T</code></td></tr>
+</tbody>
+</table>
+<p>There is no type of one element in parentheses: <code>(T)</code> is <code>T</code>. There is
+no anonymous struct, no union, no directional channel type and no
+pointer to a borrow. C's types are in the <code>ffi</code> package (§9).</p>
+<p>The <strong>markers</strong> are properties computed from what a type holds, never
+declared (§3.1, §6.3):</p>
+<ul>
+<li><code>trivial</code>: plain bits, copied by assignment and by passing, with no
+<code>.copy()</code> written: the numbers, <code>bool</code>, <code>rune</code>, <code>()</code>, raw and C
+function pointers, and arrays, tuples, structs and enums made only of
+trivial types and declaring no <code>drop</code>. Everything else moves. A slice
+is copied like a trivial value but stays a borrow.</li>
+<li><code>copyable</code>: has <code>.copy()</code>. Every type is, except one with a <code>drop</code>
+and one that holds a non-copyable type. Copying a handle copies the
+handle; copying a collection copies its elements.</li>
+<li><code>equatable</code>, <code>ordered</code>, <code>hashable</code>: §11.6.</li>
+<li><code>shareable</code>: may cross to another task (§6.3).</li>
+<li><code>numeric</code>: the built-in number types and types declared over them,
+except <code>Secret[T]</code> (§4.6).</li>
+<li><code>formattable</code>: what an f-string interpolates (SYNTAX §19).</li>
+</ul>
+<h3 id="112-default-values"><a href="#112-default-values">11.2 Default values</a></h3>
+<p>There are no zero values in the sense of Go: a variable is given a
+value when it is declared (§11.3), and a struct literal names every
+field. A default value is asked for, by <code>T()</code> or by an array literal
+with fewer elements than its length, <code>[4]u8{}</code> and <code>[4]u8{1, 2}</code>, the
+missing ones taking the default. A type has a default when the last
+column of §11.1 gives one: the numbers are zero, <code>bool</code> is false, a
+<code>rune</code> is U+0000, a string, a <code>bytes</code>, a builder and a collection are
+empty, <code>Option[T]</code> is <code>None</code> whatever <code>T</code> is, and an array, a tuple or
+a struct has one when each of its elements or fields has one, made of
+theirs. Asking for the default of any other type is an error that
+names the element without one. A default is a valid value of its type
+in every respect: dropping it, copying it and matching on it behave as
+for any other value.</p>
+<p>Implementation status: not yet. The default is emitted as zeroed
+memory, which is right for the scalars and wrong elsewhere: a zeroed
+<code>Option</code> reads as <code>Some(0)</code>, since <code>Some</code> is variant 0, and a zeroed
+string inside a struct, a tuple or an array is not a valid string.</p>
+<h3 id="113-declarations-and-definite-assignment"><a href="#113-declarations-and-definite-assignment">11.3 Declarations and definite assignment</a></h3>
+<p><code>let name = e</code> and <code>let name: T = e</code> bind a value that is never
+assigned again. A <code>let</code> has a value, always.</p>
+<p><code>let mut name = e</code> and <code>let mut name: T = e</code> bind a variable. <code>let mut name: T</code>,
+with the type and no value, declares a variable that is not yet
+assigned: every path from the declaration to a read of it must assign
+it first, as a branch of an <code>if</code> or every arm of a <code>match</code> may. Reading
+it where some path has not is an error, at the read, that names the
+path. A variable that is moved from is unassigned again until it is
+assigned, under the same rule (§2.1).</p>
+<p>A package-level <code>let</code> or <code>let mut</code> has a value written or is an <code>@embed</code>;
+the order in which those values are computed is §11.17.</p>
+<p>Implementation status: in, but the error for a read of a variable never
+assigned is the one for a moved variable, "x was moved at line N",
+which names the declaration as the move.</p>
+<h3 id="114-scope"><a href="#114-scope">11.4 Scope</a></h3>
+<p>Scopes nest, from the outside in:</p>
+<ol>
+<li>the universe: the built-in types, <code>true</code>, <code>false</code>, <code>nil</code>;</li>
+<li>the prelude's exports (§8);</li>
+<li>the package: every package-level declaration of every file of the
+package, and every import of every file. An import is visible in all
+the package's files, not only the one that writes it, unlike Go;</li>
+<li>a function: its type parameters, its receiver and its parameters,
+which share one scope with the top level of the body;</li>
+<li>each block, each arm of a <code>match</code> or <code>select</code> with its bindings,
+the body of a <code>for</code> with its variable, the branch of an <code>if let</code> or
+a <code>while let</code> with its bindings.</li>
+</ol>
+<p>A name declared in an inner scope hides the same name outside it. Two
+declarations of one name in one scope are an error, so <code>let x = 1</code> and
+then <code>let x = x + 1</code> in the same block is refused, as is a local of a
+function's body named like one of its parameters. Inside a package,
+package-level names may be used before the line that declares them,
+except in the initialisers of package-level values (§11.17). Where a
+type is written, a name means the nearest type of that name (§8). An
+unused local or import is not an error; an unused value is (§11.22).</p>
+<h3 id="115-type-identity-and-implicit-conversions"><a href="#115-type-identity-and-implicit-conversions">11.5 Type identity and implicit conversions</a></h3>
+<p>Two types are identical when they are the same named type with
+identical type arguments, or the same built-in constructor with
+identical parts: arrays of the same length, slices, tuples of the same
+arity, handles, channels, raw pointers, and function types with
+identical parameter types and modes, result, <code>borrow</code> result,
+<code>extern</code> and variadic part. A named type is never identical to what it
+is declared over (§3.3). Type parameters are invariant.</p>
+<p>A value of one type is used where another is wanted only in these
+cases, which are all there are:</p>
+<ol>
+<li>an untyped constant, where its value fits the type wanted (§4.2,
+§11.12);</li>
+<li>a literal, array, tuple, string, closure or variant written where a
+named type over its type is wanted (§3.3);</li>
+<li>a variant written bare where its enum, or an <code>Option</code> or <code>Result</code>
+of it, is wanted (SYNTAX §6);</li>
+<li>an array or a <code>List</code> passed to a borrowed <code>[]T</code> parameter (§3);</li>
+<li>a value whose type has an interface's methods, where the interface
+is wanted (§3.1);</li>
+<li>a named function where a function type is wanted (SYNTAX §15), and
+a top-level function with C's representation where an <code>extern "c"</code>
+function pointer is (§9);</li>
+<li>an expression of type <code>never</code>, anywhere;</li>
+<li>an ASCII rune literal where a <code>u8</code> is wanted (§5.1);</li>
+<li>a value of an integer type <code>T</code> where a <code>Secret[T]</code> is wanted (§4.6).</li>
+</ol>
+<p>There are no others: no widening, no conversion of a number to a
+float or of a <code>bool</code> to a number, no conversion of <code>T</code> to <code>Option[T]</code>.
+Every other change of type is a conversion written as a call (§11.11).</p>
+<p>A closure captures by borrow when it is passed to a borrowed
+parameter and by move everywhere else, a <code>let</code> included (§2.9). What
+it captures by move is its own: an assignment to a captured variable
+changes the closure's copy, not the variable it was taken from.</p>
+<p>Implementation status: in, except that an assignment to a variable
+captured by move is accepted silently; it should be an error that says
+the variable outside will not change.</p>
+<h3 id="116-equality-ordering-and-hashing"><a href="#116-equality-ordering-and-hashing">11.6 Equality, ordering and hashing</a></h3>
+<table>
+<thead>
+<tr><th>Type</th><th><code>==</code> <code>!=</code></th><th><code>&lt;</code> <code>&lt;=</code> <code>&gt;</code> <code>&gt;=</code></th><th>hashable</th></tr>
+</thead>
+<tbody>
+<tr><td>numbers, <code>bool</code>, <code>rune</code></td><td>yes; floats by IEEE 754</td><td>numbers and <code>rune</code>; not <code>bool</code></td><td>yes; floats as §8.2 hashes them</td></tr>
+<tr><td><code>string</code>, <code>bytes</code></td><td>bytewise</td><td>bytewise</td><td>yes</td></tr>
+<tr><td><code>()</code></td><td>yes</td><td>no</td><td>yes</td></tr>
+<tr><td>arrays, tuples</td><td>element by element, when the elements have it</td><td>no</td><td>when the elements are</td></tr>
+<tr><td><code>List[T]</code></td><td>element by element</td><td>no</td><td>no</td></tr>
+<tr><td><code>Option</code>, <code>Result</code>, user enums</td><td>variant, then payload, when the payloads have it</td><td>no</td><td>when the payloads are</td></tr>
+<tr><td>structs</td><td>field by field, when every field has it, or <code>equals()</code></td><td>only with <code>compare()</code></td><td>when every field is, or with <code>hash()</code></td></tr>
+<tr><td><code>Map</code>, <code>Set</code>, handles, channels, function values, interfaces</td><td>no (<code>equals()</code> on an interface's type does not give the interface <code>==</code>)</td><td>no</td><td>no</td></tr>
+</tbody>
+</table>
+<p>Comparing a value with a variant that carries nothing tests the
+variant alone, whatever the rest holds (§3.1). Equality on floats is
+IEEE's: <code>NaN</code> is not equal to itself, and an aggregate holding one is
+not equal to itself either. <code>&lt;</code> and its kin take two operands of the
+same type and give a <code>bool</code>; they associate left, so <code>a &lt; b == c</code>
+compares a <code>bool</code> with <code>c</code>. There is no comparison of handles by
+identity; a program that needs one compares a field it gives each
+object.</p>
+<h3 id="117-recursive-types"><a href="#117-recursive-types">11.7 Recursive types</a></h3>
+<p>A type may not contain itself by value, directly or through other
+types held by value: a field, a tuple or array element, a variant's
+payload, an <code>Option</code> of it. It may contain itself behind anything that
+is a handle or a heap allocation: <code>ref</code>, <code>ref mut</code>, <code>weak</code>, <code>List</code>,
+<code>Map</code>, <code>Set</code>, a channel, an interface. <code>struct Node { next:
+Option[Node] }</code> is an error that says to write <code>Option[ref Node]</code>.</p>
+<p>Implementation status: not yet. The checker accepts such a type and the
+C compiler then refuses it.</p>
+<h3 id="118-method-calls-and-interfaces"><a href="#118-method-calls-and-interfaces">11.8 Method calls and interfaces</a></h3>
+<p>A method is declared in the package of its receiver's type, with a
+receiver mode: borrowed, <code>mut</code> or <code>own</code>. At a call <code>x.m(...)</code>:</p>
+<ul>
+<li>a borrowed receiver borrows <code>x</code>, whatever <code>x</code> is;</li>
+<li>a <code>mut</code> receiver needs <code>x</code> to be a place the caller may change: a
+<code>let mut</code> variable, a <code>mut</code> parameter, a field or an element of one, or
+a temporary; the call writes no <code>&amp;</code>. Through a <code>ref mut</code> handle it
+changes the object; through a <code>ref</code> it is refused;</li>
+<li>an <code>own</code> receiver moves <code>x</code>, or copies it when it is trivial;</li>
+<li>a method is found through a handle with nothing written: <code>h.m()</code> on
+a <code>ref T</code> is <code>T</code>'s <code>m</code>.</li>
+</ul>
+<p>A call looks for a method of that name first, then for a field that
+holds a function (SYNTAX §6). On a generic type the receiver's brackets
+declare the type's parameters under new names: <code>fn (b: Box[T]) m()</code>.
+There are no methods for one instantiation, <code>fn (b: Box[int]) m()</code>
+declaring a parameter named <code>int</code>.</p>
+<p>A type satisfies an interface when it has each of the interface's
+methods with the same name, parameter types and modes, and result, and
+a receiver that fits the mode the interface asks for: a borrowed
+receiver fits <code>fn m()</code> and <code>fn m(mut)</code>, a <code>mut</code> receiver fits only
+<code>fn m(mut)</code>, and an <code>own</code> receiver fits only <code>fn m(own)</code>. A method that
+is not <code>pub</code> belongs to its package: it satisfies interfaces declared
+in that package and no other, so that a private method cannot be
+called from outside through an interface.</p>
+<p>Implementation status: in, except the last rule: an unexported method
+satisfies an interface declared in another package today.</p>
+<p>An exported function may name an unexported type in its signature;
+callers outside use values of it and its <code>pub</code> methods and fields but
+cannot name it. Struct fields are private unless <code>pub</code>, and a struct
+literal outside its package needs every field visible.</p>
+<h3 id="119-the-methods-behind-operators"><a href="#119-the-methods-behind-operators">11.9 The methods behind operators</a></h3>
+<table>
+<thead>
+<tr><th>Operator</th><th>Method</th><th>Signature on a type <code>T</code></th></tr>
+</thead>
+<tbody>
+<tr><td><code>==</code>, <code>!=</code></td><td><code>equals</code></td><td><code>fn (a: T) equals(b: T) -&gt; bool</code></td></tr>
+<tr><td><code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code>, <code>&gt;=</code></td><td><code>compare</code></td><td><code>fn (a: T) compare(b: T) -&gt; int</code>: negative, zero or positive as <code>a</code> is below, equal to or above <code>b</code></td></tr>
+<tr><td>a <code>Map</code> or <code>Set</code> key</td><td><code>hash</code></td><td><code>fn (a: T) hash() -&gt; u64</code>, with <code>a.equals(b)</code> implying <code>a.hash() == b.hash()</code></td></tr>
+<tr><td><code>+ - * / %</code></td><td><code>add sub mul div rem</code></td><td><code>fn (a: T) add(b: T) -&gt; T</code> (§3.1)</td></tr>
+<tr><td>unary <code>-</code></td><td><code>neg</code></td><td><code>fn (a: T) neg() -&gt; T</code></td></tr>
+<tr><td><code>{x}</code></td><td><code>format</code></td><td><code>fn (a: T) format() -&gt; string</code></td></tr>
+</tbody>
+</table>
+<p>A method with one of these names and another signature is not an
+operator method, and using the operator says which signature it needs.</p>
+<p>Implementation status: in, except that the checker only tests that
+<code>equals</code> and <code>compare</code> exist; another signature reaches the C compiler.</p>
+<h3 id="1110-arithmetic"><a href="#1110-arithmetic">11.10 Arithmetic</a></h3>
+<p>The operands of a binary arithmetic or bitwise operator have one type,
+the result's, except the count of a shift (below). On integers:</p>
+<ul>
+<li><code>+</code>, <code>-</code>, <code>*</code> trap when the true result does not fit (§4.3).</li>
+<li><code>/</code> truncates toward zero: <code>-7 / 2</code> is -3. <code>%</code> is the remainder of
+that division, so <code>(a / b) * b + a % b == a</code> and the remainder takes
+the sign of the dividend: <code>-7 % 2</code> is -1, <code>7 % -2</code> is 1. A divisor
+of zero traps for both. <code>T.min / -1</code> traps; <code>T.min % -1</code> is 0.</li>
+<li><code>&amp;</code>, <code>|</code>, <code>^</code> and <code>~</code> operate on the two's complement bits.</li>
+<li><code>x &lt;&lt; n</code> and <code>x &gt;&gt; n</code> take a count of any integer type. A count that
+is negative, or not below the width of <code>x</code>'s type, traps. <code>&lt;&lt;</code> drops
+the bits shifted out and never traps otherwise, as in C, Rust and
+Go: it is a bit operation, and <code>u64.checked_mul(x, 1 &lt;&lt; n)</code> is the
+arithmetic form. <code>&gt;&gt;</code> is arithmetic on a signed type, filling with
+the sign, and logical on an unsigned one.</li>
+<li>Unary <code>-</code> on an unsigned type is an error; there is no unary <code>+</code>.</li>
+</ul>
+<p>On floats, <code>+ - * /</code> are IEEE 754 operations in round-to-nearest-even,
+never contracted (§4.3), and never trap: a division by zero is an
+infinity or a NaN, NaN propagates, and the sign of zero is kept. <code>%</code>
+is not defined on floats; <code>math.fmod</code> is. There is no access to the
+floating-point environment: rounding mode and exception flags are
+always the defaults.</p>
+<p><code>&amp;&amp;</code> and <code>||</code> take <code>bool</code> operands and evaluate the right one only
+when the left does not decide (SYNTAX §14). <code>!</code> is on <code>bool</code> only.</p>
+<h3 id="1111-conversions"><a href="#1111-conversions">11.11 Conversions</a></h3>
+<p>Every conversion is written. <code>T(x)</code> converts to <code>T</code>:</p>
+<table>
+<thead>
+<tr><th>From → to</th><th>Rule</th></tr>
+</thead>
+<tbody>
+<tr><td>integer → integer</td><td>exact; traps when the value does not fit</td></tr>
+<tr><td>integer → float</td><td>rounds to nearest even; a value beyond the float's range is an infinity; never traps</td></tr>
+<tr><td>float → integer</td><td>truncates toward zero, then traps when the truncated value does not fit or the source is NaN: <code>u8(255.9)</code> is 255 and <code>u8(-0.9)</code> is 0</td></tr>
+<tr><td><code>f64</code> → <code>f32</code></td><td>rounds to nearest even; a finite value beyond <code>f32.max</code> becomes an infinity, NaN stays NaN</td></tr>
+<tr><td><code>f32</code> → <code>f64</code></td><td>exact</td></tr>
+<tr><td><code>bool</code> → integer</td><td>0 or 1 (§4.4)</td></tr>
+<tr><td>integer → <code>rune</code></td><td>traps outside the scalar values (§11.1)</td></tr>
+<tr><td><code>rune</code> → integer</td><td>the code point, checked like any integer conversion</td></tr>
+<tr><td>fieldless enum → integer</td><td>the ordinal (§3.2)</td></tr>
+<tr><td><code>U</code> ↔ <code>type T = U</code></td><td>a move (§3.3)</td></tr>
+<tr><td><code>string</code> ↔ <code>bytes</code></td><td><code>strings.to_bytes(s)</code> and <code>strings.from_bytes(b)</code>, not <code>T(x)</code> (§5.1)</td></tr>
+</tbody>
+</table>
+<p>Anything else, <code>bool(x)</code>, <code>string(n)</code>, <code>string(r)</code>, a pointer to an
+integer, is an error; text is made with f-strings or <code>strings</code>. The
+non-trapping forms are <code>T.truncate(x)</code> for integers, <code>T.saturate(x)</code>
+for integers and floats (NaN to zero), and <code>T.from_ordinal(n)</code> for
+enums (§3.2, §4.4).</p>
+<p>A constant converted is checked when the program is compiled: an
+untyped float constant never becomes an integer, <code>int(2.0)</code> and <code>let
+n: int = 1e3</code> included, and an integer constant becoming a float is
+rounded to the nearest, <code>let f: f64 = 9007199254740993</code> being
+9007199254740992.</p>
+<p>Implementation status: in, except that the float to integer bound is
+checked before the truncation (<code>u8(-0.9)</code> traps) and that integer to
+<code>rune</code> accepts any value.</p>
+<h3 id="1112-constant-expressions"><a href="#1112-constant-expressions">11.12 Constant expressions</a></h3>
+<p>A <strong>constant expression</strong> is made of untyped literals (integer, float,
+rune), the names of package-level <code>let</code>s whose initialiser is one, the
+limits <code>T.max</code>, <code>T.min</code> and <code>T.epsilon</code>, parentheses, unary <code>-</code> and
+<code>~</code>, the binary arithmetic, bitwise and shift operators, and the
+comparisons between them. It is evaluated when the program is compiled
+with the exact arithmetic of §4.2, in every context the expression
+stands in, a <code>bool</code> one included, and an error in it (a division by
+zero, a shift count out of range, a value that does not fit where it
+lands) is a compile error, never a trap.</p>
+<p>An untyped constant takes its type from where it is used; with nothing
+to say, an integer constant is an <code>int</code>, a float constant an <code>f64</code>, a
+rune constant a <code>rune</code>. A named constant, <code>let K = 1 &lt;&lt; 20</code>, has the
+type it was given or took, and is no longer untyped; <code>let M: u8 = 200</code>
+makes <code>M + 100</code> an addition of <code>u8</code>s, which does not fit. A rune
+constant is one character: there is no arithmetic on runes, so <code>'a' +
+1</code> is refused and the way is <code>rune(u32('a') + 1)</code>. A rune constant
+outside the scalar values is an error.</p>
+<p>Implementation status: not yet in full. Constants are folded only where
+they land in a number: in a <code>bool</code> context, <code>1 &lt;&lt; 70 &gt; 0</code> is computed at
+run time and traps. A named constant does not take part in the exact
+arithmetic, and a rune constant is not range-checked.</p>
+<h3 id="1113-ranges-and-for"><a href="#1113-ranges-and-for">11.13 Ranges and <code>for</code></a></h3>
+<p><code>lo..hi</code> and <code>lo..=hi</code> are written in three places only: as what a
+<code>for</code> walks, as the index of a slice expression (<code>xs[1..n]</code>, <code>xs[..]</code>,
+<code>xs[k..]</code>), and as a pattern (SYNTAX §8). A range is not a
+value: it is not bound to a name, passed or returned. Its type is the
+type of its bounds, which have one type, <code>size</code> when either is a
+length.</p>
+<p><code>for v in lo..hi</code> runs <code>hi - lo</code> rounds, none when <code>lo &gt;= hi</code>;
+<code>lo..=hi</code> runs <code>hi - lo + 1</code>, none when <code>lo &gt; hi</code>, and ends after
+<code>hi</code> without computing <code>hi + 1</code>, so <code>0..=u8.max</code> is 256 rounds.</p>
+<p><code>for</code> walks: a range; an array, a slice or a <code>List</code>, each element
+borrowed; a <code>Map</code> or <code>OrderedMap</code>, <code>(key, value)</code> pairs borrowed; a
+<code>Set</code>, members borrowed; a channel, values received and owned until it
+is closed and empty; <code>fields[T]</code> (§3.1); any value with a method
+<code>next(mut) -&gt; Option[T]</code>, each <code>T</code> owned. A string is not iterable:
+<code>strings.runes(s)</code> and indices are. The loop variable is fresh in each
+round and cannot be assigned. What the loop walks is borrowed for the
+loop (§2.9).</p>
+<p>Implementation status: not yet. <code>..=</code> up to <code>T.max</code> never ends, and the
+checker accepts a range bound to a name, which code generation then
+fails on.</p>
+<h3 id="1114-drop-order-and-defer"><a href="#1114-drop-order-and-defer">11.14 Drop order and <code>defer</code></a></h3>
+<p>When a scope ends, what it owns is dropped, and its <code>defer</code>s run, in
+the reverse of the order they were declared, interleaved: a <code>defer</code>
+written after <code>let a</code> and before <code>let b</code> runs after <code>b</code> is dropped and
+before <code>a</code> is. This is true on every exit: falling off the end,
+<code>return</code>, <code>break</code>, <code>continue</code>, <code>?</code>, and a panic's unwinding (§7.6).</p>
+<ul>
+<li>A struct drops its fields in declaration order, after its own <code>drop</code>
+has run; a tuple and an array drop their elements first to last; a
+<code>List</code> its elements first to last; an enum the fields of the variant
+it holds, in order.</li>
+<li>An assignment drops the value it replaces when the assignment
+happens, after the right side is evaluated.</li>
+<li><code>let _ = e</code> and a <code>_</code> in a destructuring pattern drop what they match
+at once.</li>
+<li>A temporary is dropped at the end of its statement (§2.9).</li>
+<li>A value moved out is not dropped where it was.</li>
+</ul>
+<p>A <code>defer</code> or <code>errdefer</code> statement is run as it is written when the
+scope exits: its operands are read then, not when the <code>defer</code> is
+reached, so <code>let mut x = 1; defer print(f"{x}"); x = 2</code> prints 2. This is
+where deox departs from Go. What a pending <code>defer</code> names is borrowed by
+it until it runs: such a variable may be assigned but not moved from.</p>
+<p>A panic while unwinding, in a destructor or a <code>defer</code>, prints its own
+message and aborts the process at once. <code>os.exit(n)</code> ends the process
+without running a <code>defer</code> or a destructor.</p>
+<p>Implementation status: in, except the rule on moves: a variable named
+by a pending <code>defer</code> can be moved, and the <code>defer</code> then reads what was
+dropped.</p>
+<h3 id="1115-program-execution"><a href="#1115-program-execution">11.15 Program execution</a></h3>
+<p>A program is a package with a function <code>main</code>, which takes no
+parameters and returns nothing or <code>Result[(), E]</code>. Before <code>main</code> runs,
+every package-level value of the program is initialised (§8, §11.17).
+The process ends:</p>
+<ul>
+<li>with status 0 when <code>main</code> returns, or returns <code>Ok</code>;</li>
+<li>with status 1 when <code>main</code> returns <code>Err(e)</code>, after printing <code>error:</code>
+and <code>e.message()</code> on standard error, through the whole context of a
+boxed <code>Error</code> (§7.3);</li>
+<li>by <code>SIGABRT</code>, after the panic's message and trace (§7.6), when any
+task panics;</li>
+<li>with status <code>n % 256</code> when a task calls <code>os.exit(n)</code>.</li>
+</ul>
+<p>When <code>main</code> returns, the process ends whatever the other tasks are
+doing: they are not waited for, and nothing of theirs is dropped. A
+program that must wait for its tasks waits for them, with a channel or
+a <code>sync.WaitGroup</code>.</p>
+<p>Implementation status: in, except that an <code>E</code> other than <code>Error</code> prints
+<code>error</code> alone, without its <code>message()</code>.</p>
+<h3 id="1116-runtime-panics"><a href="#1116-runtime-panics">11.16 Runtime panics</a></h3>
+<p>These are all the conditions that panic in safe code, with the message
+that opens the report (§7.6):</p>
+<table>
+<thead>
+<tr><th>Condition</th><th>Message</th></tr>
+</thead>
+<tbody>
+<tr><td>index outside an array, a slice, a <code>List</code> or a string</td><td><code>index out of range</code></td></tr>
+<tr><td>slice bounds outside, or reversed</td><td><code>slice bounds out of range</code></td></tr>
+<tr><td><code>m[k]</code> read on a key that is not there</td><td><code>key not found</code></td></tr>
+<tr><td><code>+ - *</code> or negation that does not fit</td><td><code>integer overflow in OP</code></td></tr>
+<tr><td>integer division or remainder by zero</td><td><code>division by zero</code></td></tr>
+<tr><td><code>T.min / -1</code></td><td><code>integer overflow in /</code></td></tr>
+<tr><td>shift count negative or too large</td><td><code>shift count out of range</code></td></tr>
+<tr><td><code>T(x)</code> that does not fit, NaN to an integer</td><td><code>value does not fit in conversion</code></td></tr>
+<tr><td>send on a closed channel</td><td><code>send on closed channel</code></td></tr>
+<tr><td>closing a closed channel</td><td><code>close of closed channel</code> (not yet: see below)</td></tr>
+<tr><td>every task waiting and nothing able to wake one</td><td><code>every task is waiting, and nothing can wake one: a deadlock</code></td></tr>
+<tr><td>a change through one handle while a borrow through another lives (§2.9)</td><td><code>exclusivity violation: ...</code></td></tr>
+<tr><td><code>copy()</code> of a lent interface value whose type cannot be copied (§3.1)</td><td><code>copy of an interface value that borrows a value whose type cannot be copied: ...</code></td></tr>
+<tr><td>a <code>sync.WaitGroup</code> count below zero</td><td><code>wait group count went negative</code></td></tr>
+<tr><td>a C callback that would wait</td><td><code>a callback from C cannot wait: ...</code></td></tr>
+<tr><td>no memory for a new task's stack</td><td><code>cannot allocate a task stack</code></td></tr>
+<tr><td>stack exhausted</td><td><code>stack overflow</code></td></tr>
+<tr><td>memory exhausted</td><td><code>out of memory</code></td></tr>
+<tr><td><code>panic(msg)</code>, <code>x or panic(msg)</code>, <code>assert(c, msg)</code></td><td>the message given</td></tr>
+</tbody>
+</table>
+<p>Implementation status: in, except two: closing a closed channel does
+nothing, and a program whose only task is <code>main</code>, waiting on a channel
+no one else holds, hangs instead of reporting the deadlock. A frame
+larger than the stack's guard margin (64 KiB) is not probed, so it
+overflows the stack without the <code>stack overflow</code> panic.</p>
+<h3 id="1117-initialisation-inside-a-package"><a href="#1117-initialisation-inside-a-package">11.17 Initialisation inside a package</a></h3>
+<p>§8 orders packages: a package is initialised after everything it
+imports, and two packages that do not import each other in any order.
+Inside a package, the package-level values are initialised in the
+order of their files' names, bytewise, and in each file in the order
+they are declared. A value that is static data or a constant (§8) is
+there before any initialiser runs.</p>
+<p>An initialiser may read only values initialised before it: one
+declared above it in its file, or in a file whose name sorts before.
+It may call functions, and what those functions read, through any
+chain of calls, is held to the same rule. A read of a value not yet
+initialised is a compile error that names the value and the chain of
+calls that reaches it. There is no <code>init</code> function; a value whose
+initialiser has to do work calls a function.</p>
+<p>Implementation status: not yet. Only a read written in the initialiser
+itself is refused; one through a function reads memory that is not yet
+a value of its type.</p>
+<h3 id="1118-memory-model"><a href="#1118-memory-model">11.18 Memory model</a></h3>
+<p>A task sees its own operations in the order written. Between tasks,
+an operation is ordered before another, and so is seen by it, only
+through one of these edges:</p>
+<ul>
+<li><code>spawn</code> is before the start of the task it spawns;</li>
+<li>a send on a channel is before the receive that takes that value
+completes;</li>
+<li><code>close</code> of a channel is before a receive that yields <code>None</code> because
+of it;</li>
+<li>a receive from an unbuffered channel is before the send it pairs
+with completes;</li>
+<li><code>sync.Mutex</code>: the end of one <code>lock</code> call's closure is before the
+start of the next one's;</li>
+<li><code>WaitGroup.done()</code> is before the return of the <code>wait()</code> it releases;</li>
+<li><code>sync.Once</code>: the call that runs is before every call's return;</li>
+<li><code>sync.atomic</code> operations are sequentially consistent with each
+other.</li>
+</ul>
+<p>Safe code cannot race on owned data: a value is in one task at a time
+(§6.3). The one place two tasks reach the same memory without one of
+these edges is a package-level <code>let mut</code> of a trivially copyable type
+(§8). Each machine word of it is read and written atomically, with no
+ordering, so a reader sees for each word some value that was written to
+it, and a value of several words may mix two writes; nothing is
+undefined, and a program that needs more uses a channel, a lock or an
+atomic.</p>
+<p>Implementation status: not yet. A package-level <code>let mut</code> is an ordinary C
+global, and a race on it is undefined behaviour for the C compiler,
+which hoists a load out of a loop that waits on another task's store.</p>
+<h3 id="1119-unsafe-code"><a href="#1119-unsafe-code">11.19 Unsafe code</a></h3>
+<p>Inside <code>unsafe</code>, and only there, a program may: dereference a raw
+pointer <code>*p</code>, read and write a field through one, <code>p.f</code>; take <code>&amp;x</code> as a
+raw pointer; write <code>nil</code> and compare a pointer with it; call an
+<code>extern</code> function or a C function pointer; and convert pointer types
+with <code>ffi.as_ptr</code> and <code>ffi.as_void</code>. There is no pointer arithmetic, no
+indexing of a pointer and no conversion between a pointer and an
+integer: an array is passed as a pointer to its first element and a
+length, and a C helper does what more is needed.</p>
+<p>The behaviour is undefined, and the language promises nothing about
+the rest of the program, when unsafe code: dereferences a pointer that
+is <code>nil</code>, dangling, misaligned or out of its object; writes through a
+pointer to something reached by a live borrow; races with another task
+on memory one of them writes; or makes a value its type does not
+allow, a <code>bool</code> other than 0 or 1, a <code>rune</code> that is not a scalar
+value, an enum tag that names no variant, a handle or string not made
+by the runtime. A C function called is held to what its own
+documentation allows.</p>
+<p>The generated C is compiled with <code>-fno-strict-aliasing</code>, so that a
+pointer converted with <code>ffi.as_ptr</code> may read what another type wrote.</p>
+<p>Implementation status: in, except the last paragraph: the flag is not
+passed today. There is no way yet to ask a type's size, alignment or a
+field's offset, which FFI code needs; until there is, it is spelled as
+a number (SYNTAX §12).</p>
+<h3 id="1120-layout-and-foreign-types"><a href="#1120-layout-and-foreign-types">11.20 Layout and foreign types</a></h3>
+<p>Only these types have a layout the language fixes, and only they may
+appear in an <code>@c</code> struct, as a parameter or result of an <code>extern "c"</code>
+function, or behind a raw pointer passed to C: the integer and float
+types (as the C types of the same width), <code>bool</code> (as C's <code>_Bool</code>),
+<code>rune</code> (as <code>uint32_t</code>), the types of <code>ffi</code>, raw pointers, <code>extern "c"</code>
+function pointers, <code>@c</code> structs, and fixed arrays of these, which C
+receives as a pointer. An <code>@c</code> struct is laid out as C lays out the
+struct with the same members in the same order. Everything else,
+strings, collections, handles, enums, tuples, plain structs, has a
+layout of the implementation's choosing, which a program cannot
+observe in safe code and may not depend on in unsafe code.</p>
+<p>Implementation status: not yet. The checker accepts any type in an <code>@c</code>
+struct and in an <code>extern "c"</code> signature. A package cannot yet be built
+as a library with a C interface (§9.1).</p>
+<h3 id="1121-implementation-limits"><a href="#1121-implementation-limits">11.21 Implementation limits</a></h3>
+<p>A conforming implementation accepts at least the following, and
+reports an error, never a crash or a hang, beyond what it accepts:</p>
+<table>
+<thead>
+<tr><th>Limit</th><th>At least</th></tr>
+</thead>
+<tbody>
+<tr><td>bits of an untyped constant during evaluation</td><td>512</td></tr>
+<tr><td>decimal exponent of a float literal</td><td>±10000</td></tr>
+<tr><td>frames printed by a panic</td><td>64</td></tr>
+<tr><td>frame of one function</td><td>any; a frame larger than the stack's guard margin is probed</td></tr>
+</tbody>
+</table>
+<p>The depth to which generic instantiations may nest is limited, and an
+implementation says what its limit is; going past it is an error at
+the call that does.</p>
+<p>Implementation status: not yet in full. Polymorphic recursion, <code>fn
+f[T](x: own T) { f((x, 1)) }</code>, instantiates without end instead of
+reporting the depth.</p>
+<h3 id="1122-what-the-language-does-not-have"><a href="#1122-what-the-language-does-not-have">11.22 What the language does not have</a></h3>
+<p>So that no implementation adds them by accident: <code>goto</code>; <code>fallthrough</code>
+between <code>match</code> arms; a switch on the type of an interface value
+(an interface value is not taken apart; a function that needs the
+concrete type takes it); <code>loop</code> or a block with a label as a value, and
+<code>break</code> with a value; labels on anything but a loop; <code>++</code> and <code>--</code>;
+assignment as an expression; the ternary operator; implicit numeric
+conversions; null outside <code>unsafe</code>; exceptions and catching a panic;
+inheritance; function overloading; default method bodies in
+interfaces; methods on another package's types; macros.</p>
+<p>Every value computed must be used: an expression statement whose
+value is not <code>()</code> or <code>never</code> is an error, a <code>Result</code> among them (§7.5),
+and <code>discard e</code> says that it is meant.</p>
+<h2 id="12-open-questions"><a href="#12-open-questions">12. Open questions</a></h2>
 <p>Every inner-workings question raised so far is settled. Four real
 programs, the word counter, the HTTP server, the Lisp interpreter and
 the key-value server in <code>examples/</code>, have been written against the

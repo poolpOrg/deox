@@ -36,7 +36,7 @@ whatever differs.</p>
 <pre><code>let tag = hmac.sum(sha256.hash, key, msg)
 if hmac.verify(sha256.hash, key, msg, given) { ... }
 
-mut m = hmac.new(sha512.hash384, key)
+let mut m = hmac.new(sha512.hash384, key)
 m.update(header)
 m.update(body)
 if !m.verify(given) { return Err(BadTag) }

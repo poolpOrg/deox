@@ -34,7 +34,7 @@ SHA-512/224 (FIPS 180-4): a one-shot sum and a streaming Hasher that
 is also an io.Writer.</p>
 <pre><code>sha512.hex_sum(&#34;abc&#34;)
 sha512.sum384(data)
-mut h = sha512.new512_256()
+let mut h = sha512.new512_256()
 h.update(chunk)
 let digest = h.sum()
 

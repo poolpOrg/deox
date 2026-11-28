@@ -109,7 +109,7 @@ fn (b: Broker) in_room(id: int, room: string) -&gt; bool {
 
 // rooms_of lists a member's rooms, sorted: the map's order must not show.
 fn (b: Broker) rooms_of(id: int) -&gt; List[string] {
-    mut out = List[string]()
+    let mut out = List[string]()
     for room in b.rooms.keys() {
         if b.in_room(id, room) { out.push(room.copy()) }
     }
@@ -119,8 +119,8 @@ fn (b: Broker) rooms_of(id: int) -&gt; List[string] {
 
 // leave takes a member out of a room; an empty room is forgotten.
 fn (b: mut Broker) leave(id: int, room: string) {
-    mut members = b.rooms.remove(room) or return
-    mut kept = List[int]()
+    let mut members = b.rooms.remove(room) or return
+    let mut kept = List[int]()
     for m in members {
         if m != id { kept.push(m) }
     }
@@ -160,7 +160,7 @@ fn (b: mut Broker) rename(id: int, name: string) -&gt; string {
     let old = m.nick.copy()
     b.members.insert(id, Member{ nick: name.copy(), out: m.out.copy(), ctx: m.ctx.copy() })
     // Everyone who shares a room hears of it, once.
-    mut told = List[int]()
+    let mut told = List[int]()
     for room in b.rooms_of(id) {
         for other in (b.rooms.get(room) or continue).copy() {
             if !told.contains(other) { told.push(other) }
@@ -181,7 +181,7 @@ fn (b: mut Broker) run(id: int, line: string) -&gt; string {
         "JOIN"  =&gt; {
             if !valid_name(arg) { return "ERR JOIN needs a room name" }
             if b.in_room(id, arg) { return f"ERR already in {arg}" }
-            mut members = b.rooms.remove(arg) or List[int]()
+            let mut members = b.rooms.remove(arg) or List[int]()
             members.push(id)
             b.rooms.insert(arg.copy(), members)
             b.broadcast(arg, f"JOIN {arg} {b.nick(id)}")
@@ -225,7 +225,7 @@ fn (b: mut Broker) apply(cmd: own Cmd) {
 }
 
 fn broker(cmds: own chan Cmd, ctx: own context.Context, wg: own sync.WaitGroup) {
-    mut b = Broker{ members: Map[int, Member](), rooms: Map[string, List[int]](), slow: List[int]() }
+    let mut b = Broker{ members: Map[int, Member](), rooms: Map[string, List[int]](), slow: List[int]() }
     loop {
         select {
             case c := &lt;-cmds:
@@ -239,7 +239,7 @@ fn broker(cmds: own chan Cmd, ctx: own context.Context, wg: own sync.WaitGroup) 
 
 // post hands the broker a command unless the context is done first.
 fn post(cmds: chan Cmd, cmd: own Cmd, ctx: context.Context) -&gt; bool {
-    mut sent = false
+    let mut sent = false
     select {
         case cmds &lt;- cmd:
             sent = true
@@ -252,7 +252,7 @@ fn post(cmds: chan Cmd, cmd: own Cmd, ctx: context.Context) -&gt; bool {
 // reader turns the bytes of one connection into command lines. A line
 // longer than max_line ends the connection rather than being buffered.
 fn reader(id: int, conn: own ref net.Conn, cmds: own chan Cmd, ctx: own context.Context, wg: own sync.WaitGroup) {
-    mut pending = ""
+    let mut pending = ""
 
     more:
     loop {
@@ -275,7 +275,7 @@ fn reader(id: int, conn: own ref net.Conn, cmds: own chan Cmd, ctx: own context.
 // context is done it cancels the context, which stops the reader too.
 fn writer(conn: own ref net.Conn, out: own chan string, ctx: own context.Context, wg: own sync.WaitGroup) {
     loop {
-        mut batch = ""
+        let mut batch = ""
         select {
             case line := &lt;-out:
                 batch = (line or break) + "\n"
@@ -298,9 +298,9 @@ fn writer(conn: own ref net.Conn, out: own chan string, ctx: own context.Context
 }
 
 fn accept_loop(l: own net.Listener, cmds: own chan Cmd, ctx: own context.Context, wg: own sync.WaitGroup) {
-    mut id = 0
+    let mut id = 0
     loop {
-        mut conn = l.accept_retry() or break
+        let mut conn = l.accept_retry() or break
         id += 1
         let mine = context.with_cancel(ctx)
         conn.set_stop(mine.done())
@@ -319,7 +319,7 @@ fn accept_loop(l: own net.Listener, cmds: own chan Cmd, ctx: own context.Context
 fn start(l: own net.Listener, ctx: context.Context) -&gt; (chan Cmd, sync.WaitGroup) {
     let cmds = chan Cmd(64)
     let wg = sync.wait_group()
-    mut stopping = l
+    let mut stopping = l
     stopping.set_stop(ctx.done())
     wg.add(2)
     spawn broker(cmds.copy(), ctx.copy(), wg.copy())
@@ -353,7 +353,7 @@ fn (c: mut Client) call(line: string) -&gt; Result[(), io.Error] {
 }
 
 fn connect(addr: string, name: string) -&gt; Result[Client, io.Error] {
-    mut c = Client{ name: name.copy(), conn: io.buffered(net.dial(addr)?), got: List[string]() }
+    let mut c = Client{ name: name.copy(), conn: io.buffered(net.dial(addr)?), got: List[string]() }
     c.listen()
     c.call(f"NICK {name}")?
     return Ok(c)
@@ -362,7 +362,7 @@ fn connect(addr: string, name: string) -&gt; Result[Client, io.Error] {
 // play runs a script: each step is a client's number and its command.
 fn play[N: size](clients: mut List[Client], script: [N](int, string)) -&gt; Result[(), io.Error] {
     for (who, line) in script {
-        mut c = clients.remove(size(who))
+        let mut c = clients.remove(size(who))
         c.call(line)?
         clients.insert(size(who), c)
     }
@@ -374,7 +374,7 @@ fn selftest() -&gt; Result[(), Error] {
     let l = net.listen("127.0.0.1:0")?
     let addr = l.addr()
     let (cmds, wg) = start(l, ctx)
-    mut clients = List[Client]()
+    let mut clients = List[Client]()
     for name in ["bob", "alice", "carol"] { clients.push(connect(addr, name)?) }
     // Nobody reads for this member: the fifth line due overflows its queue.
     let mute_ctx = context.with_cancel(ctx)
@@ -409,7 +409,7 @@ fn selftest() -&gt; Result[(), Error] {
     play(&amp;clients, [(1, "QUIT"), (2, "LEAVE dev"), (0, "QUIT")])?
     ctx.cancel()
     wg.wait()
-    mut carol = clients.remove(2)
+    let mut carol = clients.remove(2)
     carol.listen()
     clients.push(carol)
     clients.sort(fn(a, b) =&gt; a.name &lt; b.name)
@@ -417,7 +417,7 @@ fn selftest() -&gt; Result[(), Error] {
         print(f"== {c.name}")
         for line in c.got { print(f"  {line}") }
     }
-    mut queued = 0
+    let mut queued = 0
     while let Some(_) = &lt;-mute { queued += 1 }
     print(f"slow member: {queued} lines queued, then dropped: {mute_ctx.is_done()}")
     print("after shutdown: every task stopped")

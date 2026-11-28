@@ -33,7 +33,7 @@
 slave that is a terminal to whatever runs on it. A child started on
 one believes a person is typing: a shell shows its prompt, a program
 colours its output and asks for a password.</p>
-<pre><code>mut s = pty.start(process.command(&#34;sh&#34;, args), term.Size{ rows: 24, cols: 80 })?
+<pre><code>let mut s = pty.start(process.command(&#34;sh&#34;, args), term.Size{ rows: 24, cols: 80 })?
 s.write(&#34;echo hello\n&#34;)?
 let text = s.read(4096)?            // what the child wrote; &#34;&#34; once it is gone
 s.resize(term.Size{ rows: 40, cols: 120 })?
