@@ -159,6 +159,14 @@ void dx_wg_wait(dx_wg *w);
 void dx_wg_free(dx_wg *w);
 void dx_spawn(void (*fn)(void *), void *ctx);
 void dx_yield(void);
+/* A task of a task scope, as deox.h has it. */
+typedef struct dx_task_closure {
+	void *env;
+	void (*fn)(void *);
+	void (*drop)(void *);
+} dx_task_closure;
+void dx_spawn_scoped(dx_task_closure f, dx_wg *running, dx_atomic *scope);
+dx_atomic *dx_task_scope(void);
 #else
 /* A channel, in a signature only: a target with no tasks makes none, so
  * one is never there to copy or drop, and making one panics. */
