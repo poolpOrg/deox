@@ -253,6 +253,77 @@ fn verdict(pairs: string) -> string {
     assert(feed_and_serve(&r, post(&r, 5, "3") + data(5, "abc", false) + pseudo) == "RST(5,PROTOCOL_ERROR)", "a pseudo-field in trailers")
 }
 
+// A response whose trailers are given as pairs_of does.
+fn with_trailers(status: int, body: string, pairs: string) -> http.Response {
+    let mut resp = http.response(status, body)
+    for f in pairs_of(pairs) { resp.trailers.add(f.name, f.value) }
+    return resp
+}
+
+@test fn a_handler_sends_trailers() {
+    let mut r = rig()
+    r.c.feed(get(&r, 1, "/"))
+    discard said(&r)
+    serve_ready(&r, fn(req) { return with_trailers(200, "abc", "grpc-status=0|Grpc-Message=fine") })
+    let got = said(&r)
+    assert(got == "HEADERS(1)[:status=200,content-length=3,content-type=text/plain; charset=utf-8]|DATA(1,3)|HEADERS(1)[grpc-status=0,grpc-message=fine]+END", got)
+    // No body: the head, and then the trailers end the stream.
+    r.c.feed(get(&r, 3, "/"))
+    discard said(&r)
+    serve_ready(&r, fn(req) { return with_trailers(200, "", "grpc-status=5") })
+    let empty = said(&r)
+    assert(empty == "HEADERS(3)[:status=200,content-length=0]|HEADERS(3)[grpc-status=5]+END", empty)
+    // A HEAD and a 204 have no body for trailers to follow.
+    r.c.feed(head(&r, 5, ":method=HEAD|:scheme=https|:path=/|:authority=example.com", true))
+    discard said(&r)
+    serve_ready(&r, fn(req) { return with_trailers(200, "abc", "x-t=1") })
+    let headed = said(&r)
+    assert(headed == "HEADERS(5)[:status=200,content-length=3,content-type=text/plain; charset=utf-8]+END", headed)
+    r.c.feed(get(&r, 7, "/"))
+    discard said(&r)
+    serve_ready(&r, fn(req) { return with_trailers(204, "", "x-t=1") })
+    assert(said(&r) == "HEADERS(7)[:status=204]+END", "204")
+    // A field that frames the message is not a trailer.
+    r.c.feed(get(&r, 9, "/"))
+    discard said(&r)
+    serve_ready(&r, fn(req) { return with_trailers(200, "abc", "content-length=3") })
+    let refused = said(&r)
+    assert(strings.starts_with(refused, "HEADERS(9)[:status=500,"), refused)
+}
+
+@test fn trailers_wait_for_the_body() {
+    let mut r = rig()
+    r.c.feed(setting(setting_initial_window_size, 10))
+    discard said(&r)
+    r.c.feed(get(&r, 1, "/"))
+    serve_ready(&r, fn(req) { return with_trailers(200, strings.repeat("a", 25), "grpc-status=0") })
+    let first = said(&r)
+    assert(first == "HEADERS(1)[:status=200,content-length=25,content-type=text/plain; charset=utf-8]|DATA(1,10)", first)
+    r.c.feed(frame(frame_window_update, 0, 1, u32_payload(100)))
+    let rest = said(&r)
+    assert(rest == "DATA(1,15)|HEADERS(1)[grpc-status=0]+END", rest)
+    assert(r.c.streams.len() == 0, "the stream is done")
+}
+
+@test fn a_client_keeps_the_trailers() {
+    let mut r = client_rig()
+    let id = r.c.request(http.request("GET", "https://example.com/", "") or panic("request")) or panic("no stream")
+    discard said(&r)
+    r.c.feed(answer(&r, id, ":status=200|content-length=3", false) + data(id, "abc", false))
+    r.c.feed(frame(frame_headers, flag_end_headers | flag_end_stream, id, r.enc.encode(pairs_of("grpc-status=0|grpc-message=fine"))))
+    let (_, result) = r.c.done.pop_front() or panic("no response")
+    let resp = result or panic("the response failed")
+    assert(resp.body == "abc", resp.body)
+    assert((resp.trailers.get("grpc-status") or "-") == "0" && (resp.trailers.get("grpc-message") or "-") == "fine", "the trailers")
+    assert(resp.trailers.len() == 2 && !resp.headers.contains("grpc-status"), "only there")
+    // Without trailers, none.
+    let plain = r.c.request(http.request("GET", "https://example.com/", "") or panic("request")) or panic("no stream")
+    discard said(&r)
+    r.c.feed(answer(&r, plain, ":status=200|content-length=1", false) + data(plain, "x", true))
+    let (_, second) = r.c.done.pop_front() or panic("no response")
+    assert((second or panic("failed")).trailers.len() == 0, "no trailers")
+}
+
 @test fn responses_wait_for_the_peers_window() {
     let mut r = rig()
     // A stream window of 10 bytes, by the client's SETTINGS.

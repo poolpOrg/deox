@@ -335,7 +335,8 @@ pub fn (r: Request) query(key: string) -> Option[string] {
     return r.url.query_get(key)
 }
 
-/// A response: the status, its reason phrase, headers and the body.
+/// A response: the status, its reason phrase, headers, the body and
+/// its trailers.
 pub struct Response {
     /// The status code: 200, 404.
     pub status: int
@@ -345,6 +346,12 @@ pub struct Response {
     pub headers: Headers
     /// The body, whole and decoded from chunks; "" for none.
     pub body: string
+    /// The fields that follow the body: what a client read after a
+    /// chunked body or in HTTP/2's last header block, and what a server
+    /// sends there. A response with trailers goes out chunked over
+    /// HTTP/1.1, and without them to an HTTP/1.0 client or for a HEAD,
+    /// a 204 or a 304, which have no body to follow.
+    pub trailers: Headers
     // Who waits for the connection once this response is written:
     // take_over sets it.
     taker: Option[chan Raw]
@@ -352,7 +359,7 @@ pub struct Response {
 
 /// A response with the standard reason phrase for the status.
 pub fn response(status: int, body: string) -> Response {
-    return Response{ status: status, reason: reason(status), headers: headers(), body: body.copy(), taker: None }
+    return Response{ status: status, reason: reason(status), headers: headers(), body: body.copy(), trailers: headers(), taker: None }
 }
 
 /// A response carrying a Content-Type.
@@ -472,7 +479,7 @@ fn read_exact[R: io.Reader](r: mut io.BufReader[R], n: size) -> Result[string, E
     return Ok(sb.into_string())
 }
 
-fn read_chunked[R: io.Reader](r: mut io.BufReader[R], lim: Limits) -> Result[string, Error] {
+fn read_chunked[R: io.Reader](r: mut io.BufReader[R], lim: Limits, trailers: mut Headers) -> Result[string, Error] {
     let mut sb = strbuf()
     loop {
         let line = read_line(&r, lim.max_line, "chunk size")? or return Err(Malformed(what: "chunked body ended early"))
@@ -497,10 +504,10 @@ fn read_chunked[R: io.Reader](r: mut io.BufReader[R], lim: Limits) -> Result[str
         if end != "\r\n" { return Err(Malformed(what: "chunk without its CRLF")) }
     }
     // Trailers, up to the empty line that ends the message: read under
-    // the limits of headers, checked as headers are, and dropped.
-    discard match read_headers(&r, lim) {
-        Ok(trailers) => trailers
-        Err(e)       => return Err(match e {
+    // the limits of headers and checked as headers are.
+    trailers = match read_headers(&r, lim) {
+        Ok(got) => got
+        Err(e)  => return Err(match e {
             Malformed(what) => if what == "headers: unexpected end" { Malformed(what: "chunked body ended early") } else { Malformed(what: what.copy()) }
             _               => e
         })
@@ -550,11 +557,12 @@ fn framing(h: Headers, lim: Limits, to_close: bool) -> Result[Framing, Error] {
     return Ok(if to_close { ToClose } else { Empty })
 }
 
-fn read_framed[R: io.Reader](r: mut io.BufReader[R], f: Framing, lim: Limits) -> Result[string, Error] {
+// The body, and into trailers those of a chunked one.
+fn read_framed[R: io.Reader](r: mut io.BufReader[R], f: Framing, lim: Limits, trailers: mut Headers) -> Result[string, Error] {
     return match f {
         Empty     => Ok("")
         Length(n) => read_exact(&r, n)
-        Chunked   => read_chunked(&r, lim)
+        Chunked   => read_chunked(&r, lim, &trailers)
         ToClose   => read_to_close(&r, lim)
     }
 }
@@ -620,7 +628,9 @@ pub fn read_request[R: io.Reader](r: mut io.BufReader[R]) -> Result[Option[Reque
 pub fn read_request_with[R: io.Reader](r: mut io.BufReader[R], lim: Limits) -> Result[Option[Request], Error] {
     let (head, f) = read_request_head(&r, lim)? or return Ok(None)
     let mut req = head
-    req.body = read_framed(&r, f, lim)?
+    // A request's trailers are read and dropped.
+    let mut dropped = headers()
+    req.body = read_framed(&r, f, lim, &dropped)?
     return Ok(Some(req))
 }
 
@@ -644,10 +654,11 @@ pub fn read_response_with[R: io.Reader](r: mut io.BufReader[R], head: bool, lim:
     let phrase = (words.get(2) or "").copy()
     let h = read_headers(&r, lim)?
     let mut body = ""
+    let mut trailers = headers()
     if !head && status != 204 && status != 304 && !(status >= 100 && status < 200) {
-        body = read_framed(&r, framing(h, lim, true)?, lim)?
+        body = read_framed(&r, framing(h, lim, true)?, lim, &trailers)?
     }
-    return Ok(Response{ status: status, reason: phrase, headers: h, body: body, taker: None })
+    return Ok(Response{ status: status, reason: phrase, headers: h, body: body, trailers: trailers, taker: None })
 }
 
 // ---------------------------------------------------------------------------
@@ -719,32 +730,77 @@ pub fn write_request[W: io.Writer](w: mut W, req: Request) -> Result[(), Error] 
 /// text/plain Content-Type when there is a body and no type; head
 /// leaves the body out, as a HEAD request wants. A status that has no
 /// body, 204, 304 or one below 200, goes without a length and without
-/// the body. It writes what it is given: check_response says whether
-/// that is fit to send.
+/// the body. A response with trailers goes chunked instead, without a
+/// length, the body in one chunk and the trailers after the last,
+/// unless head or the status leave no body for them to follow. It
+/// writes what it is given: check_response says whether that is fit
+/// to send.
 pub fn format_response(resp: Response, head: bool) -> string {
     let mut sb = strbuf()
     sb.push(f"HTTP/1.1 {resp.status} {resp.reason}\r\n")
-    resp.headers.write_to(&sb)
     let bodiless = resp.status == 204 || resp.status == 304 || resp.status < 200
-    if !resp.headers.contains("Content-Length") && !bodiless {
-        sb.push(f"Content-Length: {resp.body.len()}\r\n")
+    let chunked = resp.trailers.len() > 0 && !head && !bodiless
+    if chunked {
+        resp.headers.each(fn(name, value) {
+            if !same(name, "Content-Length") { sb.push(f"{name}: {value}\r\n") }
+        })
+        sb.push("Transfer-Encoding: chunked\r\n")
+    } else {
+        resp.headers.write_to(&sb)
+        if !resp.headers.contains("Content-Length") && !bodiless {
+            sb.push(f"Content-Length: {resp.body.len()}\r\n")
+        }
     }
     if resp.body.len() > 0 && !resp.headers.contains("Content-Type") {
         sb.push("Content-Type: text/plain; charset=utf-8\r\n")
     }
     sb.push("\r\n")
-    if !head && !bodiless { sb.push(resp.body) }
+    if chunked {
+        if resp.body.len() > 0 { sb.push(f"{resp.body.len():x}\r\n{resp.body}\r\n") }
+        sb.push("0\r\n")
+        resp.trailers.write_to(&sb)
+        sb.push("\r\n")
+    } else if !head && !bodiless {
+        sb.push(resp.body)
+    }
     return sb.into_string()
+}
+
+// Whether a field may not be a trailer, because it frames, routes or
+// describes the message and must be known before the body (RFC 9110
+// §6.5.1).
+fn framing_field(name: string) -> bool {
+    for f in [
+        "Content-Length",
+        "Transfer-Encoding",
+        "Host",
+        "Content-Type",
+        "Content-Encoding",
+        "Content-Range",
+        "Trailer",
+        "Connection",
+        "TE",
+    ] {
+        if same(name, f) { return true }
+    }
+    return false
 }
 
 /// Whether a response can be sent as one response and nothing else: a
 /// status of three digits, no control character in the reason or in a
-/// header, names that are tokens, no Transfer-Encoding, and a
-/// Content-Length, if the handler set one, that is a number.
+/// header, names that are tokens, no Transfer-Encoding, a
+/// Content-Length, if the handler set one, that is a number, and
+/// trailers held to the rules of headers, none of them a field that
+/// frames the message (Content-Length, Transfer-Encoding, Host,
+/// Content-Type and their kin).
 pub fn check_response(resp: Response) -> Result[(), Error] {
     if resp.status < 100 || resp.status > 999 { return Err(Malformed(what: f"status {resp.status}")) }
     if !is_text(resp.reason) { return Err(Malformed(what: "reason phrase: control character")) }
     check_headers(resp.headers)?
+    check_headers(resp.trailers)?
+    for name in resp.trailers.names {
+        if framing_field(name) { return Err(Unsupported(what: f"{name} as a trailer")) }
+    }
     if resp.headers.contains("Transfer-Encoding") { return Err(Unsupported(what: "Transfer-Encoding on a response to send")) }
     let lengths = resp.headers.get_all("Content-Length")
     if lengths.len() > 1 { return Err(Malformed(what: "more than one Content-Length")) }
@@ -1285,7 +1341,8 @@ fn serve_one[S: io.Reader + io.Writer, H: Handler](r: mut io.BufReader[S], h: H,
     if !in_time { return refuse(&r, if w.state.load() == -2 { 408 } else { 0 }) }
     // The body, within its own.
     if !w.arm(cfg.body_timeout) { return Done }
-    let body = read_framed(&r, f, cfg.limits)
+    let mut dropped = headers()
+    let body = read_framed(&r, f, cfg.limits, &dropped)
     let body_in_time = w.disarm()
     let mut req = first
     match own body {
@@ -1295,7 +1352,10 @@ fn serve_one[S: io.Reader + io.Writer, H: Handler](r: mut io.BufReader[S], h: H,
     if !body_in_time { return refuse(&r, if w.state.load() == -2 { 408 } else { 0 }) }
     let mut close = wants_close(req)
     let head_only = req.method == "HEAD"
+    let old = req.proto == "HTTP/1.0"
     let mut resp = h.handle(req)
+    // HTTP/1.0 has no chunks to carry trailers in.
+    if old { resp.trailers = headers() }
     // A handler that put a line break in a header, perhaps from the
     // request, does not get to write two responses; and one that asks
     // for a connection that cannot be given does not get half of what

@@ -1,7 +1,8 @@
 # gRPC and protobuf: a design sketch
 
-Status: a sketch, not a decision. Nothing of "How it would be built" is
-done yet. It is written to find out what deoxlang needs for gRPC
+Status: a sketch, not a decision. Step 1 of "How it would be built" is
+done, and its *Done* paragraph says what was built and how it is
+tested. It is written to find out what deoxlang needs for gRPC
 clients and servers that work with grpc-go, and where each piece
 belongs: in std or in a module of its own, as the PostgreSQL driver
 went (SPEC §8.2). QUIC and HTTP/3 are #66; a streaming HTTP body is
@@ -297,6 +298,34 @@ Each step is one pull request with its own tests.
    back, a refused field; in `http`'s, the chunked form written and
    read back, and a response without trailers unchanged byte for byte;
    in `https`'s h2 test, trailers across TLS.
+
+   *Done.* `http.Response` has `trailers`, which `http.response` makes
+   empty. `format_response` writes a response with trailers chunked:
+   the handler's Content-Length left out, `Transfer-Encoding: chunked`,
+   the body as one chunk, the last chunk and the trailers; a HEAD, a
+   204, a 304 and a status below 200 go as before, without them, and
+   `serve_one` empties them for an HTTP/1.0 request.
+   `check_response` holds trailers to the rules of headers and refuses
+   Content-Length, Transfer-Encoding, Host, Content-Type,
+   Content-Encoding, Content-Range, Trailer, Connection and TE among
+   them. A client reads a chunked body's trailers into the response
+   (`read_chunked` takes where to put them); a request's are still read
+   and dropped. In `http2` a stream keeps the trailers to send
+   (`out_trailers`): `answer` sends them in a HEADERS frame with
+   END_STREAM, right after the head when there is no body, and
+   otherwise `pump` sends them after the last DATA, which then goes
+   without END_STREAM, so they wait for the peer's window as the body
+   does. A client's stream keeps the trailers it reads, and
+   `message_end` puts them in the response. No `Trailer` header
+   announces them: RFC 9110 makes it optional and grpc-go does not
+   need it. Tested by `a_handler_sends_trailers`,
+   `trailers_wait_for_the_body` and `a_client_keeps_the_trailers` in
+   http2's core tests, `trailers_go_chunked` in http's (the wire form
+   byte for byte, read back, HEAD and 204, a response without trailers
+   unchanged, the refused fields, and a server answering HTTP/1.1 and
+   HTTP/1.0 on one connection), and `http2_is_spoken_when_both_ends_can`
+   in https's, which reads a handler's trailers over HTTP/2 and over
+   HTTP/1.1 across TLS.
 2. **`std/encoding/protobuf`.** The wire `Reader` and `Writer`, and
    `encode[T]` and `decode[T]` over tagged structs: scalars, zigzag and
    fixed, strings and bytes, packed and unpacked `List`, nested
