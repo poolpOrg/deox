@@ -2894,6 +2894,29 @@ it returns; a `_ctx` call is stopped by the library's progress
 handler, which asks the context as the statement runs, so that it
 needs no other task to run. Not in: user-defined functions, the
 backup API, a pool.
+`gpu` is GPU compute through Vulkan (docs/gpu.md): a binding to the
+loader, libvulkan, linked only into programs that import it, whose
+declarations were written by `deox bind` and are kept in the package,
+so that checking it needs no Vulkan headers. `open` takes the first
+discrete GPU, then the first integrated one, then any device with a
+compute queue; `open_named` the one `devices` lists by that name. A
+`Device` holds the instance, the logical device and one compute queue.
+A `Buffer[T]`, of a trivially copyable `T`, is `n` elements in memory
+the host and the device both see, made by `upload` (a copy of a slice)
+or `zeroed`, read by `read` and written by `write` (a slice of its
+length), never mapped into the program; its drop frees the memory,
+and it holds a counted handle on its device, which is destroyed after
+its last buffer. `run_spirv(code, words, entry, groups, buffers...)`
+runs a SPIR-V module over `groups` workgroups, buffer `k` bound as
+storage buffer `k` of set 0, and waits on a fence, a foreign call
+during which the scheduler gives the worker to other tasks (§6.2). It
+takes the module as a raw pointer, so it is called in `unsafe`: nothing
+checks what the module does with the buffers. A loader with no driver,
+no device that computes, no device of the name asked for, a buffer of
+no elements and a write of the wrong length are each an `Error` that
+says so; a machine with no loader does not link the program.
+`@kernel` functions, written in deoxlang and checked, are the
+sketch's later steps.
 `term` is the terminal a program runs in: `is_terminal`, `size` and
 `set_size`, `window_changes` (a channel fed by SIGWINCH), `make_raw`,
 which returns a guard that owns the file, reads keys through it and

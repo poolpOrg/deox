@@ -188,9 +188,11 @@ ECDSA, ECDH and X.509 use the system's libcrypto.</li>
 and bzip2 to decompress; tar and zip.</li>
 <li><strong>Numbers:</strong> <code>math</code>, <code>math/bigint</code>, <code>math/decimal</code> for money,
 <code>math/random</code>, and <code>literal</code>, the shapes a type takes a literal in.</li>
+<li><strong>GPU:</strong> <code>gpu</code>, a Vulkan device, buffers of device memory, and a
+SPIR-V module run over them (docs/gpu.md).</li>
 </ul>
-<p>A program links OpenSSL or libcrypto only if it imports a package that
-needs them.</p>
+<p>A program links OpenSSL, libcrypto or the Vulkan loader only if it
+imports a package that needs them.</p>
 <h2 id="commands"><a href="#commands">Commands</a></h2>
 <p>As <code>deox help</code> lists them; <code>deox help COMMAND</code> prints the flags of one:</p>
 <pre class="code">deox tokens FILE                 print the token stream
