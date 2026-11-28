@@ -11,10 +11,11 @@ import (
 
 // Checked effects (docs/effects.md): a promise, written as an attribute
 // on a function, that holds for the function and for everything it
-// reaches. Three are checked so far: @noblock, nothing reached parks
-// the task; @noalloc, nothing reached allocates or releases heap
-// memory, the compiler's own allocations included; and @nopanic,
-// nothing reached can panic (nopanic.go). Within a package
+// reaches. Four are checked: @noblock, nothing reached parks the task;
+// @noalloc, nothing reached allocates or releases heap memory, the
+// compiler's own allocations included; @nopanic, nothing reached can
+// panic (nopanic.go); and @realtime, all three, with no count moved,
+// no lock taken and no system call made, atomics allowed. Within a package
 // each effect is inferred over the call graph, so that only the
 // functions that promise it are held to it; across packages only what
 // is written counts, and a builtin or a C function keeps an effect only
@@ -33,6 +34,12 @@ const (
 	// check in its reach is proven, it recurses nowhere, and it keeps
 	// NoAlloc, since running out of memory is a panic.
 	NoPanic
+	// Realtime says that the function keeps the three others, and that
+	// nothing it reaches moves a count (a copy() of a counted value; a
+	// release is refused by NoAlloc), takes a lock (a select with a
+	// default arm; Mutex's builtins are not declared @realtime) or makes
+	// a system call (no builtin is declared @realtime that makes one).
+	Realtime
 )
 
 // checked are the effects the pass checks, with their attributes, in
@@ -44,10 +51,11 @@ var checked = []struct {
 	{NoBlock, "noblock"},
 	{NoAlloc, "noalloc"},
 	{NoPanic, "nopanic"},
+	{Realtime, "realtime"},
 }
 
 // allChecked is every effect of checked.
-const allChecked = NoBlock | NoAlloc | NoPanic
+const allChecked = NoBlock | NoAlloc | NoPanic | Realtime
 
 // effectAttrs are the attributes of docs/effects.md, with the step of
 // the sketch that checks each; 0 for one checked now.
@@ -55,17 +63,20 @@ var effectAttrs = map[string]int{
 	"noblock":  0,
 	"noalloc":  0,
 	"nopanic":  0,
-	"realtime": 4,
+	"realtime": 0,
 }
 
 // declaredEffects is what a declaration's attributes promise:
-// @nopanic promises @noalloc too.
+// @nopanic promises @noalloc too, and @realtime all three.
 func declaredEffects(attrs []*ast.Attr) Effect {
 	var e Effect
 	for _, ce := range checked {
 		if hasAttr(attrs, ce.attr) {
 			e |= ce.eff
 		}
+	}
+	if e&Realtime != 0 {
+		e |= NoBlock | NoPanic
 	}
 	if e&NoPanic != 0 {
 		e |= NoAlloc
@@ -187,18 +198,22 @@ func (c *Checker) checkEffectAttrs(attrs []*ast.Attr) {
 }
 
 // add records an operation that breaks the effects in breaks; what
-// breaks @noalloc breaks @nopanic too.
+// breaks @noalloc breaks @nopanic too, and what breaks any breaks
+// @realtime.
 func (ef *effectFunc) add(pos token.Pos, breaks Effect, what, fix string) {
 	if breaks&NoAlloc != 0 {
 		breaks |= NoPanic
+	}
+	if breaks != 0 {
+		breaks |= Realtime
 	}
 	ef.sources = append(ef.sources, effectSource{pos: pos, breaks: breaks, what: what, fix: fix})
 }
 
 // release records the release of a value that may free heap memory,
-// which breaks @noalloc and @nopanic.
+// which breaks @noalloc, @nopanic and @realtime.
 func (ef *effectFunc) release(pos token.Pos, what, fix string) {
-	ef.sources = append(ef.sources, effectSource{pos: pos, breaks: NoAlloc | NoPanic, what: what, fix: fix, release: true})
+	ef.sources = append(ef.sources, effectSource{pos: pos, breaks: NoAlloc | NoPanic | Realtime, what: what, fix: fix, release: true})
 }
 
 // collect walks a function's body for the calls it makes, the
@@ -317,6 +332,9 @@ func (e *effectsPass) collect(ef *effectFunc) {
 			}
 			if !hasDefault {
 				ef.add(x.At, NoBlock, "selects with no default arm, which parks the task until a case is ready", "add a default arm")
+			} else {
+				ef.sources = append(ef.sources, effectSource{pos: x.At, breaks: Realtime,
+					what: "selects on channels, which takes each one's lock", fix: "share the data through an atomic"})
 			}
 		case *ast.ForStmt:
 			if it := c.info.Iters[x]; it != nil {
@@ -458,6 +476,8 @@ func (e *effectsPass) call(ef *effectFunc, x *ast.CallExpr) {
 	case CallBuiltin:
 		if ci.Builtin == "copy" && ci.Recv != nil {
 			if t := e.c.info.Types[ci.Recv]; t != nil && mayFree(t) {
+				ef.sources = append(ef.sources, effectSource{pos: x.At, breaks: Realtime,
+					what: fmt.Sprintf("copies a %s, which moves a count", t), fix: "borrow it instead"})
 				ef.add(x.At, NoAlloc, fmt.Sprintf("copies a %s, which may allocate", t), "borrow it instead")
 			}
 		}
