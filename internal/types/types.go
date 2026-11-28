@@ -43,6 +43,8 @@ const (
 	U128
 	F32
 	F64
+	F16  // IEEE 754 binary16
+	BF16 // bfloat16: an f32's sign, exponent and top 7 bits of fraction
 	Rune
 	String
 	Bytes
@@ -82,7 +84,7 @@ var basicNames = []struct {
 	{Invalid, "invalid"}, {Bool, "bool"}, {Int, "int"}, {Uint, "uint"}, {Size, "size"}, {Offset, "offset"},
 	{I8, "i8"}, {I16, "i16"}, {I32, "i32"}, {I64, "i64"}, {I128, "i128"},
 	{U8, "u8"}, {U16, "u16"}, {U32, "u32"}, {U64, "u64"}, {U128, "u128"},
-	{F32, "f32"}, {F64, "f64"}, {Rune, "rune"}, {String, "string"}, {Bytes, "bytes"},
+	{F32, "f32"}, {F64, "f64"}, {F16, "f16"}, {BF16, "bf16"}, {Rune, "rune"}, {String, "string"}, {Bytes, "bytes"},
 	{Never, "never"},
 	{UntypedInt, "untyped int"}, {UntypedFloat, "untyped float"}, {UntypedNil, "untyped nil"},
 	{UntypedRune, "rune"},
@@ -101,7 +103,13 @@ func (b *Basic) IsInteger() bool {
 func (b *Basic) IsUnsigned() bool {
 	return b.Kind == Uint || b.Kind == Size || (b.Kind >= U8 && b.Kind <= U128)
 }
-func (b *Basic) IsFloat() bool   { return b.Kind == F32 || b.Kind == F64 || b.Kind == UntypedFloat }
+func (b *Basic) IsFloat() bool {
+	return b.Kind == F32 || b.Kind == F64 || b.Kind == F16 || b.Kind == BF16 || b.Kind == UntypedFloat
+}
+
+// IsHalf reports whether b is one of the 16-bit floats, which both
+// backends hold as their bits and compute through f32 (docs/f16.md).
+func (b *Basic) IsHalf() bool    { return b.Kind == F16 || b.Kind == BF16 }
 func (b *Basic) IsNumeric() bool { return b.IsInteger() || b.IsFloat() }
 func (b *Basic) IsOrdered() bool {
 	return b.IsNumeric() || b.Kind == String || b.Kind == Bytes || b.Kind == Rune || b.Kind == UntypedRune

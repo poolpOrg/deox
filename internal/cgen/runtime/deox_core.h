@@ -50,6 +50,12 @@ typedef uint64_t dx_size;
 typedef int64_t dx_offset;
 typedef float dx_f32;
 typedef double dx_f64;
+/* The 16-bit floats are their bits (docs/f16.md), in a struct so that
+ * C's own operators, which would compute on the integer, do not apply.
+ * Every operation goes through f32 and is rounded back, which is the
+ * correctly rounded 16-bit result. */
+typedef struct { uint16_t bits; } dx_f16;
+typedef struct { uint16_t bits; } dx_bf16;
 typedef bool dx_bool;
 typedef uint32_t dx_rune;
 typedef int8_t dx_i8;
@@ -890,6 +896,149 @@ static inline uint64_t dx_float_bits(double f) {
 	__builtin_memcpy(&b, &f, 8);
 	return b;
 }
+
+/* The conversions between the 16-bit floats and f32, each rounding
+ * once to nearest even. Where the processor converts (arm64, x86-64
+ * with F16C) the f16 ones are its instruction, through _Float16;
+ * elsewhere, and under -DDX_HALF_PORTABLE, they are integer code with
+ * the same results, which the tests compare. Only the conversions go
+ * through _Float16: C keeps excess precision in an expression of them. */
+#if !defined(DX_HALF_PORTABLE) && !defined(__TINYC__) && defined(__FLT16_MANT_DIG__) && (defined(__aarch64__) || defined(__F16C__))
+#define DX_HALF_HW 1
+#else
+#define DX_HALF_HW 0
+#endif
+
+static inline uint32_t dx_f32_bits_(dx_f32 f) {
+	uint32_t u;
+	__builtin_memcpy(&u, &f, 4);
+	return u;
+}
+
+static inline dx_f32 dx_f32_of_bits_(uint32_t u) {
+	dx_f32 f;
+	__builtin_memcpy(&f, &u, 4);
+	return f;
+}
+
+static inline dx_f32 dx_f16_to_f32(dx_f16 h) {
+#if DX_HALF_HW
+	_Float16 x;
+	__builtin_memcpy(&x, &h.bits, 2);
+	return (dx_f32)x;
+#else
+	uint32_t s = (uint32_t)(h.bits & 0x8000) << 16;
+	uint32_t e = (h.bits >> 10) & 0x1f, m = h.bits & 0x3ff;
+	if (e == 0x1f) /* an infinity, or a NaN made quiet as the instruction does */
+		return dx_f32_of_bits_(s | 0x7f800000 | m << 13 | (m ? 0x400000 : 0));
+	if (e != 0)
+		return dx_f32_of_bits_(s | (e + 112) << 23 | m << 13);
+	if (m == 0)
+		return dx_f32_of_bits_(s);
+	/* A subnormal: shift its top bit to the implicit one's place. */
+	uint32_t sh = 0;
+	while (!(m & 0x400)) {
+		m <<= 1;
+		sh++;
+	}
+	return dx_f32_of_bits_(s | (113 - sh) << 23 | (m & 0x3ff) << 13);
+#endif
+}
+
+static inline dx_f16 dx_f16_from_f32(dx_f32 f) {
+#if DX_HALF_HW
+	_Float16 x = (_Float16)f;
+	dx_f16 h;
+	__builtin_memcpy(&h.bits, &x, 2);
+	return h;
+#else
+	uint32_t u = dx_f32_bits_(f), a = u & 0x7fffffff;
+	uint16_t s = (uint16_t)((u >> 16) & 0x8000);
+	if (a > 0x7f800000) /* NaN: quiet, the top of the payload kept */
+		return (dx_f16){ (uint16_t)(s | 0x7e00 | ((a >> 13) & 0x3ff)) };
+	if (a >= 0x477ff000) /* 65520 and above round to an infinity */
+		return (dx_f16){ (uint16_t)(s | 0x7c00) };
+	if (a >= 0x38800000) { /* normal: rebias, then round on bit 13 */
+		uint32_t r = a - 0x38000000;
+		r += 0xfff + ((r >> 13) & 1);
+		return (dx_f16){ (uint16_t)(s | r >> 13) };
+	}
+	uint32_t e = a >> 23;
+	if (e < 102) /* below 2^-25, which rounds to zero too */
+		return (dx_f16){ s };
+	/* A subnormal: the significand in units of 2^-24, rounded. */
+	uint32_t m = (a & 0x7fffff) | 0x800000;
+	uint32_t sh = 126 - e, q = m >> sh, rem = m & ((1u << sh) - 1), half = 1u << (sh - 1);
+	if (rem > half || (rem == half && (q & 1)))
+		q++;
+	return (dx_f16){ (uint16_t)(s | q) };
+#endif
+}
+
+static inline dx_f32 dx_bf16_to_f32(dx_bf16 h) {
+	return dx_f32_of_bits_((uint32_t)h.bits << 16);
+}
+
+static inline dx_bf16 dx_bf16_from_f32(dx_f32 f) {
+	uint32_t u = dx_f32_bits_(f);
+	if ((u & 0x7fffffff) > 0x7f800000)
+		return (dx_bf16){ (uint16_t)((u >> 16) | 0x40) };
+	return (dx_bf16){ (uint16_t)((u + 0x7fff + ((u >> 16) & 1)) >> 16) };
+}
+
+/* An f64 or a wide integer rounded to f32 toward zero, with the last
+ * bit set when that dropped anything: rounding to odd. Rounding that to
+ * a 16-bit float, which has at most 22 bits fewer, is rounding the
+ * source once (Boldo and Melquiond, 2008); rounding it to nearest
+ * first would round twice. */
+static inline dx_f32 dx_f32_odd_f64_(dx_f64 d) {
+	dx_f32 f = (dx_f32)d;
+	if ((dx_f64)f != d && d == d) {
+		uint32_t u = dx_f32_bits_(f);
+		dx_f64 af = f < 0 ? -(dx_f64)f : (dx_f64)f, ad = d < 0 ? -d : d;
+		if (af > ad)
+			u--; /* rounded away from zero: one step back */
+		f = dx_f32_of_bits_(u | 1);
+	}
+	return f;
+}
+
+static inline dx_f32 dx_f32_odd_u128_(unsigned __int128 m, bool neg) {
+	uint32_t s = neg ? 0x80000000u : 0;
+	if (m < ((unsigned __int128)1 << 24)) {
+		dx_f32 f = (dx_f32)(uint32_t)m;
+		return neg ? -f : f;
+	}
+	int k = 127;
+	while (!(m >> k))
+		k--;
+	uint32_t t = (uint32_t)(m >> (k - 23));
+	if (m & ((((unsigned __int128)1) << (k - 23)) - 1))
+		t |= 1;
+	return dx_f32_of_bits_(s | (uint32_t)(k + 127) << 23 | (t & 0x7fffff));
+}
+
+static inline dx_f32 dx_f32_odd_i128_(__int128 n) {
+	return n < 0 ? dx_f32_odd_u128_(-(unsigned __int128)n, true) : dx_f32_odd_u128_((unsigned __int128)n, false);
+}
+
+static inline dx_f16 dx_f16_from_f64(dx_f64 d) { return dx_f16_from_f32(dx_f32_odd_f64_(d)); }
+static inline dx_bf16 dx_bf16_from_f64(dx_f64 d) { return dx_bf16_from_f32(dx_f32_odd_f64_(d)); }
+static inline dx_f16 dx_f16_from_i128(__int128 n) { return dx_f16_from_f32(dx_f32_odd_i128_(n)); }
+static inline dx_bf16 dx_bf16_from_i128(__int128 n) { return dx_bf16_from_f32(dx_f32_odd_i128_(n)); }
+static inline dx_f16 dx_f16_from_u128(unsigned __int128 n) { return dx_f16_from_f32(dx_f32_odd_u128_(n, false)); }
+static inline dx_bf16 dx_bf16_from_u128(unsigned __int128 n) { return dx_bf16_from_f32(dx_f32_odd_u128_(n, false)); }
+
+/* The arithmetic, each operation rounded into its type. */
+#define DX_HALF_OPS(T)                                                                          \
+	static inline T T##_add(T a, T b) { return T##_from_f32(T##_to_f32(a) + T##_to_f32(b)); } \
+	static inline T T##_sub(T a, T b) { return T##_from_f32(T##_to_f32(a) - T##_to_f32(b)); } \
+	static inline T T##_mul(T a, T b) { return T##_from_f32(T##_to_f32(a) * T##_to_f32(b)); } \
+	static inline T T##_div(T a, T b) { return T##_from_f32(T##_to_f32(a) / T##_to_f32(b)); } \
+	static inline T T##_neg(T a) { return (T){ (uint16_t)(a.bits ^ 0x8000) }; }
+DX_HALF_OPS(dx_f16)
+DX_HALF_OPS(dx_bf16)
+#undef DX_HALF_OPS
 
 typedef struct dx_hasher {
 	uint64_t v0, v1, v2, v3;

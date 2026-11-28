@@ -1340,7 +1340,15 @@ operators, conversions and constants in full.</p>
 <li>Fixed-width integers: <code>i8 i16 i32 i64 i128</code> and <code>u8 u16 u32 u64 u128</code>.
 The 128-bit types are cheap in both backends and useful for hashes,
 timestamps and the double-width products of 64-bit limbs.</li>
-<li>Floats: <code>f32</code> and <code>f64</code>, IEEE 754. No <code>f16</code> for now.</li>
+<li>Floats: <code>f32</code> and <code>f64</code>, IEEE 754, and the 16-bit <code>f16</code> (IEEE 754
+binary16: 11 bits of precision, up to 65504) and <code>bf16</code> (bfloat16:
+an <code>f32</code>'s range with 8 bits of precision), with every rule of a
+float (docs/f16.md). Each operation on a 16-bit float is correctly
+rounded in its own type, whatever the processor has: it is computed
+in <code>f32</code> and rounded back, which gives the same bits, and <code>a + b + c</code>
+is two roundings, as for any float. A 16-bit float is two bytes,
+aligned at two. It is not yet a <code>Simd</code> lane, nor passed to or from C
+by value: <code>f16.to_bits(x)</code> is.</li>
 <li>**<code>int</code>** and **<code>uint</code>**: the default arithmetic integers, always 64 bits.
 All supported targets are 64-bit, so there is no platform-sized ambiguity
 to model. <code>int</code> is a distinct type, not an alias of <code>i64</code>, so that it means
@@ -1358,7 +1366,8 @@ explicit one to an integer type (§4.4).</li>
 <li><strong>Limits are constants of the type.</strong> <code>T.max</code> and <code>T.min</code> are the
 largest and the smallest value of an integer type; of a float type
 they are the largest finite value and its negation, and <code>T.epsilon</code>
-is the gap between 1 and the next value. Each is the literal it
+is the gap between 1 and the next value (2^-10 for <code>f16</code>, 2^-7 for
+<code>bf16</code>). Each is the literal it
 stands for, typed, so <code>u8.max - b</code> is a <code>u8</code> and a table of them is
 static data. A type declared over a number has them too
 (<code>Port.max</code>).</li>
@@ -1572,6 +1581,10 @@ conversion chops bits and says so in its name.</li>
 wanted at that point.</li>
 <li>Float to integer traps on NaN or out of range; a saturating variant
 exists.</li>
+<li><strong>A float's bits.</strong> <code>T.to_bits(x)</code> is the encoding of a float <code>x</code> of
+type <code>T</code> as the unsigned integer of its width, <code>u16</code>, <code>u32</code> or <code>u64</code>,
+and <code>T.from_bits(u)</code> the float whose encoding <code>u</code> is; neither
+changes a bit.</li>
 <li>A <code>bool</code> converts to any integer type: <code>b as T</code> is 0 for <code>false</code> and 1
 for <code>true</code>. It is a widening of one bit, with no branch in it, so a
 comparison becomes a number and from there a mask:
@@ -3960,6 +3973,7 @@ implementation's (§11.20).</p>
 <tr><td><code>size</code></td><td>unsigned, 64 bits: lengths, indices, capacities</td><td>8</td><td><code>0</code></td></tr>
 <tr><td><code>offset</code></td><td>signed, 64 bits: differences, file offsets</td><td>8</td><td><code>0</code></td></tr>
 <tr><td><code>f32 f64</code></td><td>IEEE 754 binary32 and binary64</td><td>4, 8</td><td><code>0.0</code></td></tr>
+<tr><td><code>f16 bf16</code></td><td>IEEE 754 binary16, and bfloat16 (docs/f16.md)</td><td>2, 2</td><td><code>0.0</code></td></tr>
 <tr><td><code>rune</code></td><td>a Unicode scalar value, 0 to 0x10FFFF less 0xD800 to 0xDFFF</td><td>4</td><td><code>'\0'</code></td></tr>
 <tr><td><code>string</code></td><td>immutable bytes, UTF-8 by convention (§5)</td><td>—</td><td><code>""</code></td></tr>
 <tr><td><code>bytes</code></td><td>immutable bytes that are not text (§5)</td><td>—</td><td>empty</td></tr>
@@ -4218,6 +4232,8 @@ when the left does not decide (SYNTAX §14). <code>!</code> is on <code>bool</co
 <tr><td>float → integer</td><td>truncates toward zero, then traps when the truncated value does not fit or the source is NaN: <code>255.9 as u8</code> is 255 and <code>-0.9 as u8</code> is 0</td></tr>
 <tr><td><code>f64</code> → <code>f32</code></td><td>rounds to nearest even; a finite value beyond <code>f32.max</code> becomes an infinity, NaN stays NaN</td></tr>
 <tr><td><code>f32</code> → <code>f64</code></td><td>exact</td></tr>
+<tr><td><code>f16</code>, <code>bf16</code> → <code>f32</code>, <code>f64</code></td><td>exact</td></tr>
+<tr><td>float or integer → <code>f16</code>, <code>bf16</code>; <code>f16</code> ↔ <code>bf16</code></td><td>rounds once, to nearest even, from the source's exact value (not through <code>f32</code> first, which would round twice); a finite value beyond the range is an infinity</td></tr>
 <tr><td><code>bool</code> → integer</td><td>0 or 1 (§4.4)</td></tr>
 <tr><td>integer → <code>rune</code></td><td>traps outside the scalar values (§11.1)</td></tr>
 <tr><td><code>rune</code> → integer</td><td>the code point, checked like any integer conversion</td></tr>

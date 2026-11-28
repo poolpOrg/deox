@@ -467,6 +467,8 @@ func (c *Checker) assignTo(op *operand, want types.Type, what string, pos token.
 		if sh := scaleHint(want, op.typ); sh != "" {
 			// f64[km] where f64[m] is wanted (docs/units.md).
 			hint = ": " + sh
+		} else {
+			hint = floatHint(op, want)
 		}
 	}
 	c.errorf(pos, "cannot use %s as %s in %s%s%s%s", c.describe(op), want, what, c.sliceHint(op, want), staticsHint(want), hint)
@@ -1311,7 +1313,7 @@ func (c *Checker) binary(e *ast.BinaryExpr, want types.Type) *operand {
 		if !types.IsNumeric(t) {
 			c.errorf(e.At, "cannot apply %s to values of type %s%s", e.Op, t, c.operatorHint(t, OperatorMethod(e.Op), e.Op.String()))
 		} else if e.Op == token.REM && !types.IsInteger(t) {
-			c.errorf(e.At, "%% needs integers, not %s", t)
+			c.errorf(e.At, "%% needs integers, not %s%s", t, fmodHint(t))
 		}
 	case token.AND, token.OR, token.XOR:
 		if !types.IsInteger(t) {
@@ -1693,6 +1695,10 @@ func (c *Checker) sameType(x, y *operand, e *ast.BinaryExpr) (types.Type, bool) 
 		if c.literalTakes(x, y.typ) {
 			return y.typ, true
 		}
+		if hint := floatPairHint(x, y, e.Op); hint != "" {
+			c.errorf(e.At, "mismatched types %s and %s; there are no implicit conversions: %s", x.typ, y.typ, hint)
+			return nil, false
+		}
 		c.errorf(e.At, "mismatched types %s and %s; there are no implicit conversions, convert one side explicitly", x.typ, y.typ)
 		return nil, false
 	}
@@ -1826,6 +1832,11 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 		if e.Sel == "rescale" {
 			// A change of scale between units (docs/units.md).
 			return &operand{mode: convfn, typ: x.typ, conv: e.Sel, pos: e.At}
+		}
+		if b, ok := x.typ.(*types.Basic); ok && b.IsFloat() && !b.IsUntyped() && len(b.Unit) == 0 && (e.Sel == "to_bits" || e.Sel == "from_bits") {
+			// A float's encoding, as the unsigned integer of its
+			// width (SPEC §4.4).
+			return &operand{mode: convfn, typ: x.typ, conv: "float_" + e.Sel, pos: e.At}
 		}
 		if e.Sel == "truncate" || e.Sel == "saturate" {
 			// The non-trapping narrowing conversions (SPEC §4.4).
@@ -2636,6 +2647,10 @@ func (c *Checker) typeLimit(t types.Type, e *ast.SelectorExpr) *operand {
 		kind = token.FLOAT
 		wide := b.Kind == types.F64
 		switch {
+		case b.IsHalf() && e.Sel == "epsilon":
+			text = strconv.FormatFloat(types.HalfEpsilon(b.Kind), 'g', -1, 64)
+		case b.IsHalf():
+			text = strconv.FormatFloat(types.HalfMax(b.Kind), 'g', -1, 64)
 		case e.Sel == "epsilon" && wide:
 			text = "2.220446049250313e-16"
 		case e.Sel == "epsilon":
@@ -2916,6 +2931,8 @@ func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) 
 		return c.fromBits(callee, e)
 	case "bits()":
 		return c.wordOf(callee, e)
+	case "float_to_bits", "float_from_bits":
+		return c.floatBits(callee, e)
 	}
 	t := callee.typ
 	if len(e.Args) == 0 && callee.conv == "" {
@@ -6113,4 +6130,92 @@ func (c *Checker) emptyFix(e *ast.ArrayLit, text string) *token.Fix {
 		return nil
 	}
 	return c.edit("Write "+text, e.At.Offset, e.End.Offset+1, text)
+}
+
+// floatBits checks T.to_bits(x), the encoding of the float x as the
+// unsigned integer of its width, and T.from_bits(u), the float whose
+// encoding u is. Neither changes a bit.
+func (c *Checker) floatBits(callee *operand, e *ast.CallExpr) *operand {
+	t := callee.typ.(*types.Basic)
+	word := types.Typ[types.U64]
+	switch {
+	case t.IsHalf():
+		word = types.Typ[types.U16]
+	case t.Kind == types.F32:
+		word = types.Typ[types.U32]
+	}
+	name := strings.TrimPrefix(callee.conv, "float_")
+	from, to := types.Type(t), types.Type(word)
+	if name == "from_bits" {
+		from, to = word, t
+	}
+	if len(e.Args) != 1 || e.Args[0].Name != "" {
+		c.errorf(e.At, "%s.%s takes one %s", t, name, from)
+		return c.invalidOp(e.At)
+	}
+	x := c.expr(e.Args[0].Value, from)
+	if x.mode == invalid {
+		return x
+	}
+	c.assignTo(x, from, t.String()+"."+name, x.pos)
+	c.info.Calls[e] = &CallInfo{Kind: CallConversion, ConvType: to, Args: []ast.Expr{e.Args[0].Value}, Conv: callee.conv}
+	return &operand{mode: value, typ: to, pos: e.At}
+}
+
+// floatWidth is the width of a float type, 0 for anything else.
+func floatWidth(t types.Type) int {
+	b, ok := t.(*types.Basic)
+	if !ok || !b.IsFloat() || b.IsUntyped() || len(b.Unit) > 0 {
+		return 0
+	}
+	switch {
+	case b.IsHalf():
+		return 16
+	case b.Kind == types.F32:
+		return 32
+	}
+	return 64
+}
+
+// floatHint is the conversion that makes a float of one type a float
+// of another, where one is wanted: math.sqrt(h) with h an f16.
+func floatHint(op *operand, want types.Type) string {
+	from, to := floatWidth(op.typ), floatWidth(want)
+	if from == 0 || to == 0 || op.expr == nil {
+		return ""
+	}
+	x := exprString(op.expr)
+	if from < to {
+		return fmt.Sprintf("; write %s as %s, which is exact, and convert the result back with as %s where one is wanted", x, want, op.typ)
+	}
+	return fmt.Sprintf("; write %s as %s, which rounds it to the nearest", x, want)
+}
+
+// floatPairHint is the conversion that gives two floats of different
+// types, the operands of op, one type.
+func floatPairHint(x, y *operand, op token.Kind) string {
+	wx, wy := floatWidth(x.typ), floatWidth(y.typ)
+	if wx == 0 || wy == 0 || x.expr == nil || y.expr == nil {
+		return ""
+	}
+	narrow, wide := x, y
+	if wx > wy || (wx == wy && x.typ.(*types.Basic).Kind == types.BF16) {
+		narrow, wide = y, x
+	}
+	nx, wn := exprString(narrow.expr), exprString(wide.expr)
+	if narrow == x {
+		return fmt.Sprintf("write %s as %s %s %s to compute in %s, exactly, or %s %s %s as %s to round %s first", nx, wide.typ, op, wn, wide.typ, nx, op, wn, narrow.typ, wn)
+	}
+	return fmt.Sprintf("write %s %s %s as %s to compute in %s, exactly, or %s as %s %s %s to round %s first", wn, op, nx, wide.typ, wide.typ, wn, narrow.typ, op, nx, wn)
+}
+
+// fmodHint is the remainder of two floats of type t, which % is not.
+func fmodHint(t types.Type) string {
+	switch floatWidth(t) {
+	case 64:
+		return "; the remainder of two floats is math.fmod(a, b)"
+	case 0:
+		return ""
+	}
+	return fmt.Sprintf("; the remainder of two floats is math.fmod(a as f64, b as f64) as %s, which is exact", t)
 }
