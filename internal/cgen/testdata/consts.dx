@@ -18,7 +18,8 @@ let half: f64 = 0.5
 let third: f32 = -0.25
 let halt: u8 = 3
 
-// Not constants: a `mut`, and a `let` whose value is computed.
+// Not a constant: a `mut`. A `let` computed by a pure function is
+// one, the compiler having computed it (docs/consteval.md).
 let mut counter: int = 40
 let computed: int = twice(21)
 

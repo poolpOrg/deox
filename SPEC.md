@@ -2204,6 +2204,18 @@ visibility, and import.
   constant costs what the literal would.
   A `mut` is laid out this way only while no initialiser of its package
   has run, so a store made by one is never kept past the variable's own.
+  A `let` whose initialiser calls functions is computed by the compiler
+  when what it reaches is pure and it is given constants
+  (docs/consteval.md): integer arithmetic of up to 64 bits with the
+  traps of §4.3 and its named forms, `bool`, `rune`, and arrays, tuples,
+  structs and enums of them, through loops, matches, methods and generic
+  functions. Its value is static data as above, the same on every
+  target. Anything else the evaluation reaches (a builtin, a foreign
+  function, a package-level `mut`, a value that is not itself a
+  constant, a float, a string), a trap, or more than ten million steps
+  of evaluation leaves the value to its initialiser, which computes it
+  at start-up, and traps there if it traps: the compiler changes when
+  the value is computed, never what it is.
 - **Package-level values** own their data and cannot be moved; copy them.
   Every task can reach one, so its type is held to what may cross a task
   boundary. A package-level `let` must be shareable (§6.3), as what a

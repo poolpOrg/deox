@@ -300,6 +300,9 @@ func (c *Checker) checkEntry(dir string, files []*ast.File) {
 	if c.cfg.Test {
 		c.collectTests(p)
 	}
+	if len(c.errors) == 0 && !c.cfg.Partial {
+		c.evalGlobals()
+	}
 }
 
 // collectTests gathers the entry package's @test functions: no
