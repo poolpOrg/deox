@@ -1,8 +1,8 @@
 # Parser generators, and the macros question: a design sketch
 
-Status: a sketch, not a decision. Step 1 of "How it would be built"
-is done, and its *Done* paragraph says what was built and how it is
-tested; the rest is not implemented. It is written to find out how a deoxlang program turns a grammar
+Status: a sketch, not a decision. Steps 1 and 2 of "How it would be
+built" are done, and their *Done* paragraphs say what was built and
+how it is tested; the rest is not implemented. It is written to find out how a deoxlang program turns a grammar
 into a parser without a second language in the build and without
 macros, and to say once, with the cases, what deoxlang offers in
 macros' place.
@@ -282,6 +282,12 @@ a `ParseError`, never a panic. That is `std/regex`'s promise, kept.
 Labels are what a decoder needs. Reflection (#8) reads them as it reads
 JSON members:
 
+```
+Sum  <- _ first:Num (rest:Term)*
+Term <- op:('+' / '-') _ num:Num
+Num  <- digits:[0-9]+ _
+```
+
 ```dx fragment
 import "peg"
 
@@ -292,10 +298,13 @@ struct Sum {
 
 struct Term {
     op: string                // the text of the child labelled op
-    rest: Num                 // a field's tag or name is the label: @tag("peg", "rest")
+    num: Num                  // a field's tag or name is the label: @tag("peg", "num")
 }
 
 struct Num { digits: string }
+
+fn Term.decode_peg(t: peg.Tree, n: size, input: string) -> Result[Term, peg.Error] { return peg.from_node(t, n, input) }
+fn Num.decode_peg(t: peg.Tree, n: size, input: string) -> Result[Num, peg.Error] { return peg.from_node(t, n, input) }
 
 let sum: Sum = peg.decode[Sum](tree, input)?
 ```
@@ -307,8 +316,8 @@ let sum: Sum = peg.decode[Sum](tree, input)?
   whether there is one.
 - A **nested type** joins in with `peg.Decode`, which asks for
   `fn Self.decode_peg(t: Tree, n: size, input: string) -> Result[Self, Error]`,
-  written as one line that calls `peg.decode[Self]`, as
-  `json.Decode` is.
+  written as one line that calls `peg.from_node` (a struct) or
+  `peg.from_choice` (an enum), as `json.Decode` calls `from_value`.
 - An **enum** is decoded from a node whose rule is a choice of labelled
   alternatives, `Stmt <- Let:LetStmt / Return:ReturnStmt`: the label of
   the child is the variant's name, and its payload is decoded from that
@@ -447,6 +456,39 @@ Each step is one pull request.
    choices, `Mismatch` with its path. Files: `std/peg/typed.dx` and
    its test. Test: a small language's AST decoded from its grammar;
    every field kind; each mismatch named; under both backends.
+
+   *Done.* `std/peg/typed.dx` has `decode[T]` (the root), `from_node[T]`
+   (a struct from any node) and `from_choice[T]` (an enum), over one
+   bound, `string | bool | Decode | Option[string] | List[string] |
+   Option[E: Decode] | List[E: Decode]`, and the `Decode` interface. A
+   field reads the children labelled with `f.tag("peg") or f.name`; a
+   tag of `"-"` gives it none, so only an Option, a List or a bool can
+   be left out. An enum's variant is the first child whose label is a
+   variant's name. Its named payload fields read that child's labelled
+   children, and an unnamed one, `Let(LetStmt)`, the child itself, so
+   that a choice of rules decodes into the rules' own types; a variant
+   with no payload needs the label alone. `Error` gained
+   `Mismatch(path, msg)`, printed `peg: PATH MSG`, with three messages:
+   a missing child ("label one in the grammar, c:..., or make the field
+   an Option"), a child given more times than an Option or a single
+   field takes ("make it a List"), and a node with none of an enum's
+   labels, which lists them as the alternatives to write. The path runs
+   through list indices and variants, `body[1].Let.name`.
+
+   Two things the sketch did not say. A label on a repetition or an
+   option labels that expression, one node even when it matched
+   nothing (step 1's tree), so a list is written `(rest:Term)*` and a
+   flag `(mutable:'mut')?`; the module comment says so. And the tree
+   does not hold the grammar, so a node whose rule is not the one a
+   type wants is found only through the labels it lacks: checking the
+   types against the grammar itself is `peg.check[T]`, step 3.
+
+   The tests are in `std/peg/typed_test.dx`: a language of `let`,
+   `print` and `skip` with sums, negation and groups, whose AST uses
+   every field kind and every payload form, decoded and written back;
+   absent children as empty Options, Lists and `false`; and each
+   mismatch, word for word, at the root, in a list and in a variant.
+   They pass under `deox test` and `deox test -backend=llvm`.
 3. **Grammars at build time.** `peg.must`, `peg.check[T]`, and the
    gaps the evaluator shows when it runs `compile` (it needs #9 steps
    2 and 5, `const` and the compile-time heap). Test: a grammar

@@ -1,0 +1,63 @@
+// SHA-256 and AES-GCM seal over the portable code of std/crypto, for
+// bench/crypto/run.py. `crypto check` prints what each computes, for
+// the harness to compare with OpenSSL's; `crypto bench MS` times each
+// for about MS milliseconds and prints its bytes a second.
+import "crypto/aesgcm"
+import "crypto/sha256"
+import "encoding/hex"
+import "os"
+import "strings"
+import "time"
+
+let sizes = [64, 1024, 16384, 1048576]
+
+fn bytes(n: int, mul: int, add: int) -> string {
+    let mut sb = strbuf()
+    for i in 0..n { sb.push_byte(u8.truncate(i * mul + add)) }
+    return sb.into_string()
+}
+
+fn cipher(key_len: int) -> aesgcm.Cipher {
+    return aesgcm.new(bytes(key_len, 1, 0)) or panic("aesgcm.new")
+}
+
+fn seal(c: aesgcm.Cipher, nonce: string, data: string) -> string {
+    return c.seal(nonce, data, "") or panic("seal")
+}
+
+// One run of name over data: the digest, or the sealed message.
+fn once(name: string, c128: aesgcm.Cipher, c256: aesgcm.Cipher, nonce: string, data: string) -> string {
+    if name == "sha256" { return sha256.sum(data) }
+    if name == "aes128gcm" { return seal(c128, nonce, data) }
+    return seal(c256, nonce, data)
+}
+
+fn main() {
+    let args = os.args()
+    let mode = args.get(1) or "check"
+    let budget = (strings.parse_int(args.get(2) or "250") or 250) * 1000000
+    let c128 = cipher(16)
+    let c256 = cipher(32)
+    let nonce = bytes(12, 1, 128)
+    for name in ["sha256", "aes128gcm", "aes256gcm"] {
+        for n in sizes {
+            let data = bytes(n, 7, 1)
+            let out = once(name, c128, c256, nonce, data)
+            if mode == "check" {
+                // The digest itself, or the digest of what was sealed.
+                let line = if name == "sha256" { out } else { sha256.sum(out) }
+                print(f"{name} {n} {hex.encode(line)}")
+                continue
+            }
+            let mut iters = 0
+            let t0 = time.now()
+            while time.now() - t0 < budget {
+                discard once(name, c128, c256, nonce, data)
+                iters += 1
+            }
+            let ns = time.now() - t0
+            let rate = (iters * n) as f64 * 1000000000.0 / ns as f64
+            print(f"{name} {n} {rate as int}")
+        }
+    }
+}

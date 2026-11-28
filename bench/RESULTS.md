@@ -34,6 +34,43 @@ Before, an unchanged run was the front end, some 50 ms idle; after, it
 is `deox` starting, a hash of the file and a stat, and the program.
 An edited script, a directory or a module builds as before.
 
+## 2026-11-28, crypto: the portable code against OpenSSL
+
+The baseline of docs/hwcrypto.md (#72, step 2): SHA-256, AES-128-GCM
+and AES-256-GCM seal over std/crypto's portable code, against OpenSSL
+3.6.4 over EVP, which uses the ARMv8 cryptographic extensions on this
+machine. `bench/crypto/run.py` builds `bench/crypto/c/crypto.c` and
+`bench/crypto/deox/crypto.dx` with both backends, checks that the
+three compute the same digests and sealed messages, and then times
+each case for 500 ms. Apple M5, macOS (Darwin 25.6), Apple clang 21.0,
+with some thirty builds and test runs sharing the machine (load
+average 13):
+
+| algorithm | size | OpenSSL (MB/s) | deoxlang C backend (MB/s) | deoxlang LLVM backend (MB/s) | OpenSSL / C backend |
+|---|---:|---:|---:|---:|---:|
+| SHA-256 | 64 B | 472.0 | 67.2 | 32.2 | 7.0× |
+| SHA-256 | 1 KiB | 2,415.3 | 199.4 | 120.7 | 12.1× |
+| SHA-256 | 16 KiB | 2,258.6 | 140.0 | 82.9 | 16.1× |
+| SHA-256 | 1 MiB | 664.3 | 137.8 | 74.8 | 4.8× |
+| AES-128-GCM seal | 64 B | 468.5 | 38.8 | 21.9 | 12.1× |
+| AES-128-GCM seal | 1 KiB | 2,467.6 | 95.7 | 16.6 | 25.8× |
+| AES-128-GCM seal | 16 KiB | 2,625.3 | 143.4 | 28.4 | 18.3× |
+| AES-128-GCM seal | 1 MiB | 4,130.6 | 193.8 | 49.0 | 21.3× |
+| AES-256-GCM seal | 64 B | 477.9 | 60.6 | 17.5 | 7.9× |
+| AES-256-GCM seal | 1 KiB | 3,211.4 | 138.8 | 78.6 | 23.1× |
+| AES-256-GCM seal | 16 KiB | 4,861.3 | 60.8 | 68.4 | 79.9× |
+| AES-256-GCM seal | 1 MiB | 5,234.0 | 57.6 | 31.1 | 90.9× |
+
+The figures are not steady: `openssl speed` gives 8.7 GB/s for
+AES-128-GCM at 16 KiB when the machine is quieter, and two later runs
+as the load rose to 60 (best of 10 runs of 100 and 200 ms) halved
+every column. What held in every run is the ratio: OpenSSL is five to
+twenty times the portable SHA-256 from 1 KiB up, and twenty to ninety
+times the portable AES-GCM. Neither backend is ahead of the other
+outside the noise. A quiet run, and amd64's, belong to step 4, which
+is the first step to move a number.
+
+
 ## 2026-11-28, deox run executes the cached executable in place
 
 docs/startup.md (#77) timed the stages of `deox run` for a script that
@@ -1734,6 +1771,7 @@ python3 bench/suite.py            # all nine, best of 5, report in bench/out/rep
 python3 bench/suite.py --only nbody,strings --runs 3
 python3 bench/suite.py --only micro   # the library micro-benchmarks, ns/op
 cd bench && ./run.sh              # the word-count table alone
+python3 bench/crypto/run.py       # SHA-256 and AES-GCM against OpenSSL, MB/s
 ```
 
 The corpus is generated on first run into `bench/data/` (ignored by git).

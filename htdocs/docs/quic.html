@@ -28,9 +28,9 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>quic.md</b></nav>
 <main>
 <h1 id="quic-and-http3-a-design-sketch"><a href="#quic-and-http3-a-design-sketch">QUIC and HTTP/3: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Step 1 of "How it would
-be built" is done, and its <em>Done</em> paragraph says what was built and
-how it is tested; the rest is not decided. It is
+<p>Status: a sketch, being built step by step. Steps 1 and 2 of "How it
+would be built" are done, and their <em>Done</em> paragraphs say what was
+built and how it is tested; the rest is not decided. It is
 written to decide how deoxlang should get QUIC (RFC 9000, 9001, 9002)
 and HTTP/3 (RFC 9114, with QPACK, RFC 9204): written in the language
 or bound from C, how its streams meet tasks and <code>io</code>, and how its loss
@@ -332,13 +332,53 @@ the wire, and an unknown and a reserved parameter passed over; and
 twelve malformed headers, twenty-two malformed payloads and
 nineteen malformed parameter lists, each refused with its code.</p>
 </li>
-<li><strong>Packet protection.</strong> The initial secrets from the destination
+<li>
+<p><strong>Packet protection.</strong> The initial secrets from the destination
 connection ID (RFC 9001 §5.2), AES-128-GCM, AES-256-GCM and
 ChaCha20-Poly1305 for payloads, AES and ChaCha20 header protection
 (§5.4), packet number encoding and recovery (RFC 9000 §17.1,
 Appendix A.2 and A.3), the Retry integrity tag (§5.8) and key update
 (§6). Test: RFC 9001's Appendix A, every packet of it protected and
-unprotected byte for byte, and RFC 9000's Appendix A.2 and A.3.</li>
+unprotected byte for byte, and RFC 9000's Appendix A.2 and A.3.</p>
+<p><em>Done.</em> <code>std/net/quic/protect.dx</code>, over the library's <code>hkdf</code>,
+<code>aesgcm</code>, <code>chacha20poly1305</code>, <code>aes</code> and <code>chacha20</code>, with no C and
+no <code>@build</code>. A <code>Suite</code> is one of TLS 1.3's three that QUIC uses,
+<code>suite_of</code> takes TLS's code for it, and <code>expand_label</code> is RFC
+8446's HKDF-Expand-Label over its hash, SHA-384 for AES-256-GCM.
+<code>initial_secrets</code> and <code>initial_keys</code> are §5.2's from the client's
+first destination connection ID; <code>keys</code> makes a <code>Keys</code>, one
+direction at one level, from a secret: "quic key", "quic iv" and
+"quic hp", with the AES and GHASH schedules made once. <code>protect</code>
+takes a header as <code>long_header</code> or <code>short_header</code> writes it, ending
+in its packet number, the full number and the payload, and returns
+the packet sealed and masked; a payload too short to sample panics,
+since padding it is the sender's. <code>unprotect</code> takes a datagram and
+a <code>Header</code> from <code>parse_header</code>, which now keeps where the packet
+starts, and the largest packet number of the space, and returns a
+<code>Packet</code>: the first byte unmasked, the full number, the header as
+it was sealed, and the payload. One too short to sample, or that
+does not open, is an Error whose only use is to say why it was
+dropped (§5.5). A packet whose reserved bits are set opens, and
+<code>reserved()</code> says so: closing with PROTOCOL_VIOLATION is the
+connection's, at step 4, as is which keys to try for a key phase
+bit. <code>pn_len</code> and <code>decode_pn</code> are RFC 9000's Appendix A.2 and A.3,
+<code>retry_tag</code> and <code>retry_valid</code> the integrity tag of §5.8, and
+<code>Keys.next</code> the keys of the next phase: a secret from "quic ku",
+its key and IV, and the same header protection key. The AEAD
+limits of §6.6 are counted by the connection, at step 4. Tested
+by <code>std/net/quic/protect_test.dx</code>: A.1's secrets and keys; A.2's
+client Initial and A.3's server Initial protected byte for byte
+from their payloads and headers, their samples' masks, and opened
+back; A.4's Retry tag, and a Retry for another Initial or with its
+token changed refused; A.5's ChaCha20-Poly1305 short header, its
+key, IV, hp, ku, nonce and mask, protected and opened; a key update
+under ChaCha20-Poly1305 and under AES-256-GCM, whose packets the
+old keys do not open; a packet under the other direction's keys,
+with its tag, its header or its payload changed, and one too short
+to sample, each dropped; and RFC 9000's examples of packet number
+lengths and recovery, the window's edges, and what <code>pn_len</code> chose
+decoded back.</p>
+</li>
 <li><strong>The TLS 1.3 handshake for QUIC</strong>, as the first open question
 settles. Test: a handshake between two ends in one process, by
 level, with the secrets each derives equal; a certificate that does

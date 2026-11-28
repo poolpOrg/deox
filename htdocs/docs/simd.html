@@ -28,8 +28,8 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>simd.md</b></nav>
 <main>
 <h1 id="portable-simd-a-design-sketch"><a href="#portable-simd-a-design-sketch">Portable SIMD: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Steps 1 to 3 of "How it
-would be built" are done, steps 4 to 9 are not built and not decided;
+<p>Status: a sketch, being built step by step. Steps 1 to 4 of "How it
+would be built" are done, steps 5 to 9 are not built and not decided;
 the <em>Done</em> paragraphs say what was built and how it is tested. It is
 written to find out whether deoxlang can offer fixed-width vectors that
 mean the same on every target and in both backends, keep every check of
@@ -421,8 +421,37 @@ slice variable, in every lowering of <code>TestSimdLowerings</code>; by
 the load in <code>dot</code>'s C; and by <code>TestSimdTraps</code> for a load past the
 end, one at an offset where <code>i + N</code> would wrap, and a store.</p>
 </li>
-<li><strong>Shuffles, reductions and the lane functions.</strong> Test: step 2's
-comparison extended, NaN lanes and the tree order of a sum included.</li>
+<li>
+<p><strong>Shuffles, reductions and the lane functions.</strong> Test: step 2's
+comparison extended, NaN lanes and the tree order of a sum included.</p>
+<p><em>Done.</em> <code>reverse</code>, the reductions and the lane functions are
+builtin methods of std/prelude/simd.dx; <code>shuffle</code>, <code>shuffle_with</code>,
+<code>to_bits</code> and <code>from_bits</code>, whose result type no signature can say,
+are typed by the checker (<code>simdLaneCall</code> in
+internal/checker/simd.go) and recorded as conversions of their
+operands, a shuffle's lanes in <code>CallInfo.Lanes</code>. A shuffle's lanes
+are an array literal of integer literals, any count that makes a
+<code>Simd</code>, each checked against the lanes there are; the C backend
+builds the result from the operands' lanes (<code>simdShuffle</code>), which
+the C compiler makes one shuffle. A float <code>reduce_sum</code> adds a tree
+of adjacent pairs; an integer one adds in 128 bits and traps when
+the sum does not fit the lane, so its order does not matter.
+<code>min</code> and <code>max</code> on floats are <code>math.fmin</code>'s and <code>math.fmax</code>'s with
+<code>-0.0</code> below <code>0.0</code>, so that they and <code>reduce_min</code> and <code>reduce_max</code>
+depend on neither the target nor the order. <code>sqrt</code> and the roundings
+go through <code>double</code>, which is exact for an <code>f32</code> lane; <code>fma</code> is
+<code>__builtin_fma</code> or <code>__builtin_fmaf</code> per lane. These bodies are loops
+over the lanes in both forms, left to the C compiler to vectorise;
+step 5 gives the IR its intrinsics, and step 6 an <code>fmaf</code> to the
+freestanding runtime. Tested by ok/simd.dx's <code>lane_functions</code>, each
+against its scalar code bit for bit: shuffles against indexing, a
+sum whose tree and sequential orders differ, NaN lanes in <code>min</code>,
+<code>max</code>, the reductions and <code>fma</code> against <code>math</code>, signed zeros, a
+product that only <code>fma</code> keeps, and the encodings against
+<code>f32.to_bits</code>, in <code>TestPrograms</code>, <code>TestLLVMBackend</code> and every
+lowering of <code>TestSimdLowerings</code>; by <code>TestSimdTraps</code> for an <code>abs</code> of
+the minimum and sums that do not fit; and by err/simd.dx.</p>
+</li>
 <li><strong>The LLVM backend,</strong> in internal/cgen/llvm*.go. Test: the programs
 of steps 2 to 4 in <code>TestLLVMBackend</code>, the same bits as the C backend.</li>
 <li><strong>Targets.</strong> <code>-msimd128</code> for wasi/wasm32, the <code>-cpu</code> levels in

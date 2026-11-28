@@ -35,6 +35,10 @@ type UnitSym struct {
 	// scaled. Factor is nil for any other unit.
 	Factor *big.Rat
 	Def    UnitVec
+	// Param is set for the symbol of a unit parameter, [U: unit]: a
+	// dimension of its own inside the generic body, which a call binds
+	// to a UnitArg.
+	Param *TypeParam
 }
 
 // NewUnitSym creates a unit object; its vector is set when it is resolved.
@@ -73,7 +77,10 @@ func unitLess(a, b *UnitSym) bool {
 	if pa != pb {
 		return pa < pb
 	}
-	return a.name < b.name
+	if a.name != b.name {
+		return a.name < b.name
+	}
+	return a.pos.Offset < b.pos.Offset
 }
 
 // normalize sorts the terms and drops the zero exponents.
@@ -230,3 +237,96 @@ func UnitOf(t Type) UnitVec {
 
 // HasUnit reports whether t is a number with a unit.
 func HasUnit(t Type) bool { return len(UnitOf(t)) > 0 }
+
+// UnitArg is the binding of a unit parameter: the unit a call gives U.
+type UnitArg struct{ Vec UnitVec }
+
+func (u *UnitArg) String() string { return u.Vec.String() }
+
+// NewUnitParam makes tp a unit parameter, [U: unit], with the symbol
+// that stands for it in unit expressions.
+func NewUnitParam(tp *TypeParam, pos token.Pos) *UnitSym {
+	u := &UnitSym{name: tp.Name, pos: pos, Param: tp, Base: true}
+	u.Vec = UnitVec{{Base: u, Exp: 1}}
+	tp.Unit = u
+	return u
+}
+
+// HasParam reports whether the unit names a unit parameter.
+func (v UnitVec) HasParam() bool {
+	for _, t := range v {
+		if t.Base.Param != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// SubstUnit replaces the unit parameters of v bound in m by their
+// units. It reports whether anything was replaced.
+func SubstUnit(v UnitVec, m map[*TypeParam]Type) (UnitVec, bool) {
+	if !v.HasParam() || len(m) == 0 {
+		return v, false
+	}
+	var out UnitVec
+	changed := false
+	for _, t := range v {
+		if t.Base.Param != nil {
+			switch r := m[t.Base.Param].(type) {
+			case *UnitArg:
+				out = out.Mul(r.Vec.Pow(t.Exp))
+				changed = true
+				continue
+			case *TypeParam:
+				if r.Unit != nil {
+					out = out.Mul(UnitVec{{Base: r.Unit, Exp: t.Exp}})
+					changed = true
+					continue
+				}
+			}
+		}
+		out = out.Mul(UnitVec{t})
+	}
+	return out, changed
+}
+
+// MatchUnit matches a unit with parameters in it, f64[U**2], against a
+// unit, binding the one parameter not yet bound: U**k is what the
+// actual unit leaves once the rest of the pattern is divided out, and
+// each of its exponents must be a multiple of k. A pattern with two
+// parameters unbound binds neither, for the call to ask for them. When
+// the match fails on an exponent, odd is the unit whose exponent is not
+// a multiple of k.
+func MatchUnit(pattern, actual UnitVec, binds map[*TypeParam]Type) (odd *UnitSym, k int, ok bool) {
+	pattern, _ = SubstUnit(pattern, binds)
+	var free *UnitSym
+	var known UnitVec
+	for _, t := range pattern {
+		if t.Base.Param == nil {
+			known = known.Mul(UnitVec{t})
+			continue
+		}
+		if _, bound := binds[t.Base.Param]; bound {
+			// Bound to itself, passed on from an enclosing body.
+			known = known.Mul(UnitVec{t})
+			continue
+		}
+		if free != nil {
+			return nil, 0, true
+		}
+		free, k = t.Base, t.Exp
+	}
+	if free == nil {
+		return nil, 0, pattern.Equal(actual)
+	}
+	rest := actual.Div(known)
+	var v UnitVec
+	for _, t := range rest {
+		if t.Exp%k != 0 {
+			return t.Base, k, false
+		}
+		v = append(v, UnitTerm{t.Base, t.Exp / k})
+	}
+	binds[free.Param] = &UnitArg{Vec: v.normalize()}
+	return nil, k, true
+}

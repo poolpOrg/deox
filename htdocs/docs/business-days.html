@@ -28,9 +28,9 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>business-days.md</b></nav>
 <main>
 <h1 id="business-days-a-design-sketch"><a href="#business-days-a-design-sketch">Business days: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. Step 1 of "How it would be built"
-is done, and its <em>Done</em> paragraph says what was built and how it is
-tested; the rest is not. It is written to find out what a program
+<p>Status: a sketch, not a decision. Steps 1 and 2 of "How it would be
+built" are done, and their <em>Done</em> paragraphs say what was built and
+how it is tested; the rest is not. It is written to find out what a program
 that settles trades, accrues interest or counts days to a deadline
 needs from std/time, what belongs in std and what does not, and how
 holiday calendars can be data a program loads rather than tables the
@@ -262,11 +262,35 @@ common year, <code>add_months</code> from every month end by -14 to 14 months,
 the leap day under <code>add_years</code>, a list of refused texts, <code>at</code> and
 <code>to_day</code> at offsets either side of midnight, and days as set keys.</p>
 </li>
-<li><strong>Calendars</strong> in std/time/business: <code>Calendar</code>, <code>calendar</code>,
+<li>
+<p><strong>Calendars</strong> in std/time/business: <code>Calendar</code>, <code>calendar</code>,
 <code>weekends</code>, <code>parse</code>, <code>join</code>, <code>covers</code>, <code>is_business</code>, <code>holidays</code>, and
 <code>CalendarError</code> with the messages above. Test: each error of
 <code>parse</code>, a joined calendar's range and days, <code>OutOfRange</code> at both
-ends.</li>
+ends.</p>
+<p><em>Done.</em> std/time/business/business.dx has <code>Calendar</code> with the API
+above and four more: <code>name()</code>, <code>weekend()</code>, <code>first()</code> and <code>last()</code>,
+and <code>is_holiday(d)</code>, a holiday whatever its weekday. <code>holidays</code>
+takes a range, <code>holidays(from, to)</code>, both included, and is
+<code>OutOfRange</code> past the data like every other question. Three things
+the sketch left open were settled this way. <code>parse</code> needs its
+<code>calendar</code>, <code>weekend</code> and <code>covers</code> lines, each once and before the
+holidays, and <code>weekend</code> alone is an empty weekend; the holidays'
+names are for the reader and are not kept. <code>join</code> is a <code>Result</code>,
+<code>Invalid</code> when the two calendars share no day, rather than a
+calendar that covers nothing. <code>weekends(weekend)</code> is named by its
+days, <code>sat sun</code>, and covers every day by a range far past any day
+arithmetic reaches. <code>CalendarError</code> is <code>OutOfRange(calendar, day,
+first, last)</code>, <code>Syntax(line, why)</code> and <code>Invalid(why)</code>, and every
+message says what to write instead. Tested by
+std/time/business/business_test.dx: a calendar read with comments,
+carriage returns and holidays out of order, each of seventeen
+errors of <code>parse</code> by its message, the four of <code>calendar</code>,
+<code>OutOfRange</code> at both ends of <code>is_business</code>, <code>is_holiday</code> and
+<code>holidays</code>, a joined calendar's range, weekend and holidays, a
+join with a calendar of weekends alone, and a join of calendars
+that share no day.</p>
+</li>
 <li><strong>Rolls and business-day arithmetic</strong>: <code>Roll</code>, <code>adjust</code>,
 <code>add_business_days</code>, <code>business_days_between</code>. Test: each roll at a
 month end and over a holiday; <code>add_business_days</code> and
