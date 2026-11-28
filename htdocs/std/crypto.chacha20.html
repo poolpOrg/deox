@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>crypto/chacha20 · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../playground.html">Playground</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package chacha20</h1>
+<p><code>import &quot;crypto/chacha20&quot;</code></p>
+<p>ChaCha20 (RFC 8439): a stream cipher under a 256-bit key and a 96-bit
+nonce, and HChaCha20 with the 192-bit nonce of XChaCha20.</p>
+<p>Most programs do not want this package. ChaCha20 alone keeps data
+secret and does nothing to keep it intact: anyone who can reach the
+ciphertext can flip any bit of the plaintext without being noticed.
+To encrypt messages or files, use <code>chacha20poly1305</code>, which adds the
+authentication that this lacks. This package is what that one is
+built from, and is here for the formats and protocols that name
+ChaCha20 itself.</p>
+<pre><code>let ct = chacha20.xor(key, nonce, 1, plaintext)?    // and back with the same call
+
+mut c = chacha20.new(key, nonce, 0)?
+let first = c.xor(head)?
+let rest = c.xor(tail)?                             // the same as xor(head + tail)
+c.seek(1000)                                        // the keystream from block 1000 on</code></pre>
+<p>The cipher is a keystream that is XORed into the data, so encrypting
+and decrypting are one operation. The keystream comes in blocks of
+64 bytes numbered by a 32-bit counter: one key and nonce cover at
+most 2^32 blocks, 256 GiB, and going past the last block is the
+error <code>CounterOverflow</code>, never a silent wrap back to block zero.</p>
+<p>A nonce must never be used twice under one key: two messages
+encrypted with the same key and nonce are XORed with the same
+keystream, and whoever sees both ciphertexts learns the XOR of the
+plaintexts. The nonce is not secret. With 96 bits it is too short
+to be drawn at random for many messages, so it is a counter, or the
+192-bit nonce of <code>new_x</code> is used, which is long enough for random
+nonces. This package does not make nonces: they are parameters, and
+random ones come from the operating system&#39;s generator in <code>rand</code>.</p>
+<p>The algorithm is additions, rotations and XORs of 32-bit words, so
+its control flow and memory access depend on the lengths of its
+inputs and never on the key or the data. The key and the keystream
+are not wiped from memory afterwards.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#key_size"><code>pub let key_size: size = 32</code></a></li>
+<li><a href="#nonce_size"><code>pub let nonce_size: size = 12</code></a></li>
+<li><a href="#nonce_size_x"><code>pub let nonce_size_x: size = 24</code></a></li>
+<li><a href="#block_size"><code>pub let block_size: size = 64</code></a></li>
+<li><a href="#new"><code>pub fn new(key: string, nonce: string, counter: u32) -&gt; Result[Cipher, Error]</code></a></li>
+<li><a href="#new_x"><code>pub fn new_x(key: string, nonce: string, counter: u32) -&gt; Result[Cipher, Error]</code></a></li>
+<li><a href="#xor"><code>pub fn xor(key: string, nonce: string, counter: u32, data: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#xor_x"><code>pub fn xor_x(key: string, nonce: string, counter: u32, data: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#block"><code>pub fn block(key: string, nonce: string, counter: u32) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#hchacha20"><code>pub fn hchacha20(key: string, nonce: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#Error"><code>pub enum Error { ... }</code></a>
+<ul>
+<li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
+</ul>
+</li>
+<li><a href="#Cipher"><code>pub struct Cipher { ... }</code></a>
+<ul>
+<li><a href="#Cipher.xor"><code>pub fn (c: mut Cipher) xor(data: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#Cipher.keystream"><code>pub fn (c: mut Cipher) keystream(n: size) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#Cipher.seek"><code>pub fn (c: mut Cipher) seek(counter: u32)</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Constants</h2>
+<h3 id="key_size"><a href="#key_size">let key_size</a></h3>
+<pre>pub let key_size: size = 32</pre>
+<p>The size of a key in bytes.</p>
+<h3 id="nonce_size"><a href="#nonce_size">let nonce_size</a></h3>
+<pre>pub let nonce_size: size = 12</pre>
+<p>The size of a nonce in bytes.</p>
+<h3 id="nonce_size_x"><a href="#nonce_size_x">let nonce_size_x</a></h3>
+<pre>pub let nonce_size_x: size = 24</pre>
+<p>The size in bytes of the longer nonce of XChaCha20, that <code>new_x</code> and
+<code>xor_x</code> take.</p>
+<h3 id="block_size"><a href="#block_size">let block_size</a></h3>
+<pre>pub let block_size: size = 64</pre>
+<p>The size in bytes of a block of the keystream.</p>
+<h2>Functions</h2>
+<h3 id="new"><a href="#new">fn new</a></h3>
+<pre>pub fn new(key: string, nonce: string, counter: u32) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Cipher">Cipher</a>, <a href="#Error">Error</a>]</pre>
+<p>A cipher under a 32-byte key and a 12-byte nonce, whose keystream
+starts at the block <code>counter</code>. The nonce must be used once under
+the key. RFC 8439&#39;s AEAD starts at block 1 and keeps block 0 for
+the authenticator&#39;s key; a format that has only ChaCha20 usually
+starts at 0.</p>
+<h3 id="new_x"><a href="#new_x">fn new_x</a></h3>
+<pre>pub fn new_x(key: string, nonce: string, counter: u32) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Cipher">Cipher</a>, <a href="#Error">Error</a>]</pre>
+<p>A cipher for XChaCha20: a 32-byte key and a 24-byte nonce, which is
+long enough to be drawn at random for every message. The first 16
+bytes of the nonce and the key give a subkey through HChaCha20, and
+the rest is ChaCha20 under that subkey.</p>
+<h3 id="xor"><a href="#xor">fn xor</a></h3>
+<pre>pub fn xor(key: string, nonce: string, counter: u32, data: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>data XORed with the keystream from the block <code>counter</code> on, under a
+32-byte key and a 12-byte nonce: the ciphertext of a plaintext, and
+the plaintext of a ciphertext. The result is as long as data.</p>
+<h3 id="xor_x"><a href="#xor_x">fn xor_x</a></h3>
+<pre>pub fn xor_x(key: string, nonce: string, counter: u32, data: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p><code>xor</code> for XChaCha20, with a 24-byte nonce.</p>
+<h3 id="block"><a href="#block">fn block</a></h3>
+<pre>pub fn block(key: string, nonce: string, counter: u32) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>One 64-byte block of the keystream: the ChaCha20 block function of
+RFC 8439 §2.3.</p>
+<h3 id="hchacha20"><a href="#hchacha20">fn hchacha20</a></h3>
+<pre>pub fn hchacha20(key: string, nonce: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>HChaCha20: a 32-byte subkey from a 32-byte key and a 16-byte nonce.
+It is the step that turns the 24-byte nonce of XChaCha20 into a key
+and a 12-byte nonce; <code>new_x</code> applies it.</p>
+<h2>Types</h2>
+<h3 id="Error"><a href="#Error">enum Error</a></h3>
+<pre>pub enum Error {
+    /// The key is not 32 bytes long; `got` is its length.
+    KeyLength(got: size)
+    /// The nonce does not have the length the function takes; `got` is
+    /// its length.
+    NonceLength(got: size)
+    /// The data would pass the last of the 2^32 blocks of keystream
+    /// that one key and nonce give.
+    CounterOverflow
+}</pre>
+<p>What can be wrong with a call.</p>
+<h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
+<p>The error as one line.</p>
+</div>
+<h3 id="Cipher"><a href="#Cipher">struct Cipher</a></h3>
+<pre>pub struct Cipher {
+    // private fields omitted
+}</pre>
+<p>A keystream in progress: what <code>new</code> returns, to encrypt or decrypt
+data that arrives in pieces, or from a block in the middle.</p>
+<h4 id="Cipher.xor"><a href="#Cipher.xor">fn (Cipher) xor</a></h4>
+<div class="method">
+<pre>pub fn (c: mut <a href="#Cipher">Cipher</a>) xor(data: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>data XORed with the next bytes of the keystream. Pieces may be of
+any length: the result for a message is the same however it is cut
+up. When data would pass the last block the result is
+<code>CounterOverflow</code> and the cipher is unchanged.</p>
+</div>
+<h4 id="Cipher.keystream"><a href="#Cipher.keystream">fn (Cipher) keystream</a></h4>
+<div class="method">
+<pre>pub fn (c: mut <a href="#Cipher">Cipher</a>) keystream(n: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>The next n bytes of the keystream themselves, which is <code>xor</code> of n
+zero bytes.</p>
+</div>
+<h4 id="Cipher.seek"><a href="#Cipher.seek">fn (Cipher) seek</a></h4>
+<div class="method">
+<pre>pub fn (c: mut <a href="#Cipher">Cipher</a>) seek(counter: u32)</pre>
+<p>Moves to the start of the block <code>counter</code>, so that the next byte
+of keystream is its first. Any block costs the same.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

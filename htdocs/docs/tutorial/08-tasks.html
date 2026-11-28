@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>8. Tasks, channels, select and context · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../../index.html"><img src="../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../index.html#features">Features</a>
+    <a href="../../personas.html">Who for</a>
+    <a href="../../playground.html">Playground</a>
+    <a href="../../docs/README.html" aria-current="page">Docs</a>
+    <a href="../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../index.html">deox</a> › docs › tutorial › <b>08-tasks.md</b></nav>
+<main>
+<h1 id="8-tasks-channels-select-and-context"><a href="#8-tasks-channels-select-and-context">8. Tasks, channels, select and context</a></h1>
+<p>Concurrency is Go's: <code>spawn</code> starts a task, tasks talk over channels,
+and <code>select</code> waits on several at once. A task is cheap (a small stack,
+no thread of its own), and a task that waits on a channel, a timer or
+a socket costs nothing while it waits.</p>
+<pre class="code" data-lang="dx">import "context"
+import "sync"
+import "time"
+
+struct Job {
+    id: int
+    n: int
+}
+
+fn fib(n: int) -&gt; int {
+    if n &lt; 2 { return n }
+    return fib(n - 1) + fib(n - 2)
+}
+
+// A worker receives jobs until the channel is closed.
+fn worker(jobs: own chan Job, results: own chan (int, int), wg: own sync.WaitGroup) {
+    for job in jobs {
+        results &lt;- (job.id, fib(job.n))
+    }
+    wg.done()
+}
+
+// A ticker that stops when its context is done.
+fn heartbeat(ctx: own context.Context, beats: own chan int) {
+    mut n = 0
+    loop {
+        select {
+            case &lt;-ctx.done():
+                close(beats)
+                return
+            case &lt;-time.after(time.milliseconds(10)):
+                n += 1
+                beats &lt;- n
+        }
+    }
+}
+
+fn main() {
+    let jobs = chan Job(8)  // buffered
+    let results = chan (int, int)(8)
+    let wg = sync.wait_group()
+    for _ in 0..3 {
+        wg.add(1)
+        spawn worker(jobs.copy(), results.copy(), wg.copy())
+    }
+    for id in 0..8 {
+        jobs &lt;- Job{ id: id, n: 20 + id }
+    }
+    close(jobs)
+    wg.wait()
+    close(results)
+
+    mut answers: [8]int = [8]int{}
+    for r in results {
+        let (id, value) = r
+        answers[size(id)] = value
+    }
+    for id in 0..8 { print(f"fib({20 + id}) = {answers[size(id)]}") }
+
+    // Cancellation: the task selects on ctx.done().
+    let ctx = context.with_timeout(context.background(), time.seconds(5))
+    let beats = chan int()
+    spawn heartbeat(ctx.copy(), beats.copy())
+    mut seen = 0
+    while let Some(n) = &lt;-beats {
+        seen = n
+        if n == 3 { ctx.cancel() }
+    }
+    print(f"stopped after beat {seen}: {ctx.is_done()}")
+}</pre>
+<pre class="code">fib(20) = 6765
+fib(21) = 10946
+fib(22) = 17711
+fib(23) = 28657
+fib(24) = 46368
+fib(25) = 75025
+fib(26) = 121393
+fib(27) = 196418
+stopped after beat 3: true</pre>
+<h2 id="channels"><a href="#channels">Channels</a></h2>
+<p><code>chan Job(8)</code> makes a channel of <code>Job</code> with room for eight. <code>chan int()</code>
+has no buffer: a send waits for its receiver. <code>ch &lt;- v</code> sends and moves
+<code>v</code> into the channel. <code>&lt;-ch</code> receives an <code>Option</code>: <code>Some(v)</code>, or <code>None</code>
+once the channel is closed and empty, so <code>while let Some(n) = &lt;-beats</code>
+and <code>for job in jobs</code> both end when the sender calls <code>close</code>.</p>
+<p>A channel is a handle. <code>jobs.copy()</code> is another end of the same
+channel, and that is how several tasks share one.</p>
+<h2 id="a-task-owns-what-it-uses"><a href="#a-task-owns-what-it-uses">A task owns what it uses</a></h2>
+<p>A task may outlive the function that started it, so it cannot borrow
+from that function. The compiler refuses a borrowing parameter:</p>
+<pre class="code" data-lang="dx">fn worker(jobs: chan int) {
+    for job in jobs {
+        print(f"job {job}")
+    }
+}
+
+fn main() {
+    let jobs = chan int(4)
+    spawn worker(jobs)
+    jobs &lt;- 1
+    close(jobs)
+}</pre>
+<pre class="code">code/08_borrow.dx:9:18: spawn passes jobs to worker by borrow, but the task may outlive it; declare the parameter 'own jobs' and pass an owned value
+1 error(s)</pre>
+<p>Declare the parameter <code>own</code> and pass <code>jobs.copy()</code> if the spawner still
+needs its end, as the program above does.</p>
+<p>A closure that is spawned captures by move for the same reason. Here
+the task takes <code>log</code> and <code>done</code>, and the function that started it no
+longer has them:</p>
+<pre class="code" data-lang="dx">fn main() {
+    mut log = List[string]()
+    let done = chan ()()
+    spawn fn() {
+        log.push("from the task")
+        done &lt;- ()
+    }
+    discard &lt;-done
+    print(f"{log.len()}")
+}</pre>
+<pre class="code">code/08_capture.dx:8:15: done was moved at line 6 and cannot be used again; call done.copy() at line 6 if both uses are needed
+code/08_capture.dx:9:14: log was moved at line 5 and cannot be used again; call log.copy() at line 5 if both uses are needed
+2 error(s)</pre>
+<p>For <code>done</code> the fix is the one in the message, a copy of the handle made
+before the <code>spawn</code>. For <code>log</code> there is nothing to copy that would help:
+two tasks cannot both own one list. Send the lines over a channel, or
+put the list in a <code>sync.Mutex</code>.</p>
+<p>This is the rule that makes data races a compile error: a value is in
+one task at a time, unless its type is built to be shared.</p>
+<h2 id="select"><a href="#select">select</a></h2>
+<p><code>select</code> waits until one of its cases can proceed. In <code>heartbeat</code> it
+waits for the context to be done or for ten milliseconds to pass,
+whichever comes first. <code>time.after(d)</code> is a channel that delivers once.
+A <code>default:</code> case makes a <code>select</code> that does not wait.</p>
+<h2 id="context"><a href="#context">Context</a></h2>
+<p><code>context</code> carries cancellation and deadlines down a tree of tasks, as
+in Go. <code>ctx.done()</code> is a channel that closes when the context is
+cancelled or its deadline passes. Standard functions that wait take
+one: <code>http.get_ctx(ctx, url)</code>, <code>net.dial_ctx(addr, ctx)</code>.</p>
+<h2 id="shared-state"><a href="#shared-state">Shared state</a></h2>
+<p><code>sync.wait_group()</code> waits for a set of tasks. <code>sync.mutex(v)</code> wraps a
+value in a lock: <code>m.lock(fn(v) { v += 1 })</code> runs the closure with the
+value. <code>sync.atomic(0)</code> is an atomic integer. <code>deox doc sync</code> has the
+details. Reach for a channel first.</p>
+<p>When a program hangs, send it <code>SIGQUIT</code> (Ctrl-&#92; in a terminal). It
+prints every task, what each one waits on, and its stack, and carries
+on.</p>
+<p>Next: <a href="09-modules-and-tools.html">modules, packages and the tools</a>.</p>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../main.js" defer></script>
+</body>
+</html>

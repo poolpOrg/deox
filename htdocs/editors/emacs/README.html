@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>deoxlang for Emacs · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../../index.html"><img src="../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../index.html#features">Features</a>
+    <a href="../../personas.html">Who for</a>
+    <a href="../../playground.html">Playground</a>
+    <a href="../../docs/README.html" aria-current="page">Docs</a>
+    <a href="../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../index.html">deox</a> › editors › emacs › <b>README.md</b></nav>
+<main>
+<h1 id="deoxlang-for-emacs"><a href="#deoxlang-for-emacs">deoxlang for Emacs</a></h1>
+<p><code>deox-mode.el</code> is a major mode for <code>.dx</code> files: font-lock,
+indentation by brackets as <code>deox fmt</code> writes it, the comment
+commands, and the registration of <code>deox lsp</code> with Eglot. It needs
+Emacs 27.1 or later; Eglot is part of Emacs from 29 and a package
+before that.</p>
+<h2 id="install"><a href="#install">Install</a></h2>
+<pre class="code">(add-to-list 'load-path "/path/to/deox/editors/emacs")
+(require 'deox-mode)</pre>
+<p>Files ending in <code>.dx</code> then open in <code>deox-mode</code>.</p>
+<h2 id="language-server"><a href="#language-server">Language server</a></h2>
+<p>The mode tells Eglot which program serves it, so starting it is one
+line:</p>
+<pre class="code">(add-hook 'deox-mode-hook #'eglot-ensure)</pre>
+<p>or <code>M-x eglot</code> in a buffer. Diagnostics come through Flymake, hover
+and signatures through ElDoc, <code>M-.</code> goes to a definition, <code>M-?</code> finds
+references across the workspace, and completion works through
+<code>completion-at-point</code>. <code>M-x eglot-rename</code> renames, <code>M-x
+eglot-code-actions</code> offers the compiler's fixes (<code>eglot-code-action-organize-imports</code>
+removes unused imports), <code>M-x eglot-find-typeDefinition</code> goes to a
+value's type, <code>M-x eglot-inlay-hints-mode</code> shows inferred types and
+parameter names, and <code>eglot-format</code> formats the region when one is
+active. Set <code>deox-command</code> before the mode is loaded if <code>deox</code> is
+not on <code>exec-path</code>.</p>
+<p>To check for another platform, so that <code>name_windows.dx</code> or a file
+under <code>@build(os == "windows")</code> has diagnostics while edited here:</p>
+<pre class="code">(setq-default eglot-workspace-configuration
+              '(:deox (:target "windows/amd64")))</pre>
+<p>or, for one project, the same in its <code>.dir-locals.el</code>.</p>
+<h2 id="format-on-save"><a href="#format-on-save">Format on save</a></h2>
+<p>Either let the mode run <code>deox fmt</code> on the file after each save and
+reload it:</p>
+<pre class="code">(setq deox-format-on-save t)</pre>
+<p>or format through the language server before the save:</p>
+<pre class="code">(add-hook 'deox-mode-hook
+          (lambda () (add-hook 'before-save-hook #'eglot-format-buffer nil t)))</pre>
+<p><code>M-x deox-format-buffer</code> formats a saved buffer on demand.</p>
+<h2 id="limits"><a href="#limits">Limits</a></h2>
+<p>The inside of an f-string interpolation is shown as string text. A line
+broken after a binary operator is indented as its bracket depth says,
+not one level further; <code>deox fmt</code> fixes the layout on save.</p>
+<p>To byte-compile: <code>emacs --batch -f batch-byte-compile deox-mode.el</code>.
+The <code>.elc</code> is not kept in the repository.</p>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../main.js" defer></script>
+</body>
+</html>

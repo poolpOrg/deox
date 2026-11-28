@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>editors/zed/src/lib.rs · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../../../index.html"><img src="../../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../../index.html#features">Features</a>
+    <a href="../../../personas.html">Who for</a>
+    <a href="../../../playground.html">Playground</a>
+    <a href="../../../docs/README.html">Docs</a>
+    <a href="../../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../../index.html">deox</a> › editors › zed › src › <b>lib.rs</b></nav>
+<main>
+<pre class="code source">//! The Zed extension for deoxlang. All it has to say is how the
+//! language server is started: `deox lsp`, with the `deox` found on
+//! the PATH of the worktree's shell, or the one named in the settings:
+//!
+//!   "lsp": { "deox": { "binary": { "path": "/path/to/deox" } } }
+
+use zed_extension_api::{self as zed, settings::LspSettings, LanguageServerId, Result};
+
+struct Deox;
+
+impl zed::Extension for Deox {
+    fn new() -&gt; Self {
+        Deox
+    }
+
+    fn language_server_command(
+        &amp;mut self,
+        id: &amp;LanguageServerId,
+        worktree: &amp;zed::Worktree,
+    ) -&gt; Result&lt;zed::Command&gt; {
+        let configured = LspSettings::for_worktree(id.as_ref(), worktree)
+            .ok()
+            .and_then(|s| s.binary)
+            .and_then(|b| b.path);
+        let command = match configured.or_else(|| worktree.which("deox")) {
+            Some(path) =&gt; path,
+            None =&gt; {
+                return Err(
+                    "deox is not on the PATH: install it, or set lsp.deox.binary.path".into(),
+                )
+            }
+        };
+        Ok(zed::Command {
+            command,
+            args: vec!["lsp".into()],
+            env: worktree.shell_env(),
+        })
+    }
+
+    fn language_server_workspace_configuration(
+        &amp;mut self,
+        id: &amp;LanguageServerId,
+        worktree: &amp;zed::Worktree,
+    ) -&gt; Result&lt;Option&lt;zed::serde_json::Value&gt;&gt; {
+        // What the user wrote under lsp.deox.settings goes to the
+        // server as it is: {"target": "windows/amd64"}, for instance.
+        Ok(LspSettings::for_worktree(id.as_ref(), worktree)
+            .ok()
+            .and_then(|s| s.settings))
+    }
+}
+
+zed::register_extension!(Deox);
+</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../../main.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,522 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>crypto/x509 · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../playground.html">Playground</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package x509</h1>
+<p><code>import &quot;crypto/x509&quot;</code></p>
+<p>X.509 certificates, through the system&#39;s libcrypto: reading one,
+verifying a chain, and making certificates and signing requests,
+enough for a private certificate authority.</p>
+<pre><code>let cert = x509.parse_pem(text)?
+cert.verify(x509.verify_options(x509.system_roots(), &#34;example.com&#34;))?
+let own = x509.self_signed(x509.server_template(&#34;localhost&#34;, 30), key.pkey())?</code></pre>
+<p>Reading. <code>parse</code> takes DER and <code>parse_pem</code> the first CERTIFICATE
+block of a text (<code>parse_pem_all</code> every one, a chain or a bundle). A
+Certificate is plain data: names, as RFC 4514 strings (&#34;CN=host,O=org&#34;,
+most specific first) and as lists of attributes in the order of the
+certificate; the serial number in hex; the validity as <code>time.Date</code>
+values in UTC; the names of the subjectAltName extension; key usage,
+extended key usage and the basic constraints; the name of the
+signature algorithm; and the public key, which <code>public_key</code> hands
+over as an <code>rsa</code>, <code>ecdsa</code> or <code>ed25519</code> key. <code>fingerprint</code> is the
+SHA-256 of the DER.</p>
+<p>Verifying. <code>verify</code> builds a chain from the certificate through the
+intermediates given to a root of the Pool and checks every signature
+and validity period on the way, the basic constraints and key usage
+of each issuer, the intended usage, and that the certificate is for
+the name asked. The roots are the system&#39;s store (<code>system_roots</code>)
+or certificates given explicitly (<code>pool</code> and <code>add</code>), and a
+certificate in the Pool is trusted whether it is self-signed or not.
+Each way to fail is its own error: <code>Expired</code>, <code>NotYetValid</code>,
+<code>UnknownIssuer</code>, <code>NameMismatch</code>, <code>BadSignature</code>, <code>WrongUsage</code>, and
+<code>Verification</code> with the library&#39;s code and text for the rest. A
+name is matched against the subjectAltName only, never the common
+name, and a wildcard covers one whole label. What is not checked:
+revocation. No CRL is read and no OCSP responder asked; a program
+that needs it must do it.</p>
+<p>Making. A Template says what goes into a certificate; <code>template</code>,
+<code>server_template</code> and <code>ca_template</code> fill one with sound defaults.
+<code>self_signed</code> signs it with its own key, <code>sign</code> with an issuer&#39;s
+certificate and key, and <code>request</code> makes a signing request (PKCS #10)
+that <code>sign_request</code> turns into a certificate after <code>parse_request</code>
+has checked its signature. Keys are <code>pkey.Key</code> values: <code>pkey()</code> of an
+<code>rsa</code> or <code>ecdsa</code> private key, or <code>ed25519_key(seed)</code>. The signature
+hash follows the key: SHA-256 for RSA and P-256, SHA-384 for P-384,
+SHA-512 for P-521, and none to choose for Ed25519. Serial numbers
+are 16 random bytes unless the template gives one.</p>
+<p>With <code>tls</code>: write <code>cert.pem()</code> and the key&#39;s PEM to files and name
+them in <code>tls.server_config</code>; <code>tls</code> takes paths, not values.</p>
+<p>The parsing, the path building and the signature checks are
+OpenSSL&#39;s, which is the point: this is the code attackers aim at,
+and it is not rewritten here. Written against OpenSSL 3.x; the few
+places where 1.1.1 or LibreSSL differ are marked where the C
+functions are declared. Errors carry the library&#39;s own reason.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#attribute"><code>pub fn attribute(kind: string, value: string) -&gt; Attribute</code></a></li>
+<li><a href="#ip_bytes"><code>pub fn ip_bytes(text: string) -&gt; Option[string]</code></a></li>
+<li><a href="#parse"><code>pub fn parse(der: string) -&gt; Result[Certificate, Error]</code></a></li>
+<li><a href="#parse_pem_all"><code>pub fn parse_pem_all(text: string) -&gt; Result[List[Certificate], Error]</code></a></li>
+<li><a href="#parse_pem"><code>pub fn parse_pem(text: string) -&gt; Result[Certificate, Error]</code></a></li>
+<li><a href="#system_roots"><code>pub fn system_roots() -&gt; Pool</code></a></li>
+<li><a href="#pool"><code>pub fn pool() -&gt; Pool</code></a></li>
+<li><a href="#verify_options"><code>pub fn verify_options(roots: own Pool, name: string) -&gt; VerifyOptions</code></a></li>
+<li><a href="#template_at"><code>pub fn template_at(common_name: string, days: int, now: int) -&gt; Template</code></a></li>
+<li><a href="#ed25519_key"><code>pub fn ed25519_key(seed: string) -&gt; Result[pkey.Key, Error]</code></a></li>
+<li><a href="#self_signed"><code>pub fn self_signed(t: Template, key: pkey.Key) -&gt; Result[Certificate, Error]</code></a></li>
+<li><a href="#sign"><code>pub fn sign(t: Template, public: pkey.Key, issuer: Certificate, issuer_key: pkey.Key) -&gt; Result[Certificate, Error]</code></a></li>
+<li><a href="#parse_request"><code>pub fn parse_request(der: string) -&gt; Result[Request, Error]</code></a></li>
+<li><a href="#parse_request_pem"><code>pub fn parse_request_pem(text: string) -&gt; Result[Request, Error]</code></a></li>
+<li><a href="#request"><code>pub fn request(t: Template, key: pkey.Key) -&gt; Result[Request, Error]</code></a></li>
+<li><a href="#template"><code>pub fn template(common_name: string, days: int) -&gt; Template</code></a></li>
+<li><a href="#server_template"><code>pub fn server_template(name: string, days: int) -&gt; Template</code></a></li>
+<li><a href="#ca_template"><code>pub fn ca_template(common_name: string, days: int) -&gt; Template</code></a></li>
+<li><a href="#sign_request"><code>pub fn sign_request(r: Request, t: Template, issuer: Certificate, issuer_key: pkey.Key) -&gt; Result[Certificate, Error]</code></a></li>
+<li><a href="#Error"><code>pub enum Error { ... }</code></a>
+<ul>
+<li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
+</ul>
+</li>
+<li><a href="#Attribute"><code>pub struct Attribute { ... }</code></a></li>
+<li><a href="#PublicKey"><code>pub enum PublicKey { ... }</code></a></li>
+<li><a href="#Certificate"><code>pub struct Certificate { ... }</code></a>
+<ul>
+<li><a href="#Certificate.der"><code>pub fn (c: Certificate) der() -&gt; string</code></a></li>
+<li><a href="#Certificate.pem"><code>pub fn (c: Certificate) pem() -&gt; string</code></a></li>
+<li><a href="#Certificate.fingerprint"><code>pub fn (c: Certificate) fingerprint() -&gt; string</code></a></li>
+<li><a href="#Certificate.fingerprint_hex"><code>pub fn (c: Certificate) fingerprint_hex() -&gt; string</code></a></li>
+<li><a href="#Certificate.public_key_der"><code>pub fn (c: Certificate) public_key_der() -&gt; string</code></a></li>
+<li><a href="#Certificate.public_key"><code>pub fn (c: Certificate) public_key() -&gt; Result[PublicKey, Error]</code></a></li>
+<li><a href="#Certificate.matches"><code>pub fn (c: Certificate) matches(name: string) -&gt; bool</code></a></li>
+<li><a href="#Certificate.verify"><code>pub fn (c: Certificate) verify(options: VerifyOptions) -&gt; Result[(), Error]</code></a></li>
+</ul>
+</li>
+<li><a href="#Pool"><code>pub struct Pool { ... }</code></a>
+<ul>
+<li><a href="#Pool.add"><code>pub fn (p: mut Pool) add(cert: Certificate)</code></a></li>
+<li><a href="#Pool.add_pem"><code>pub fn (p: mut Pool) add_pem(text: string) -&gt; Result[size, Error]</code></a></li>
+</ul>
+</li>
+<li><a href="#Usage"><code>pub enum Usage { ... }</code></a></li>
+<li><a href="#VerifyOptions"><code>pub struct VerifyOptions { ... }</code></a></li>
+<li><a href="#Template"><code>pub struct Template { ... }</code></a></li>
+<li><a href="#Request"><code>pub struct Request { ... }</code></a>
+<ul>
+<li><a href="#Request.der"><code>pub fn (r: Request) der() -&gt; string</code></a></li>
+<li><a href="#Request.pem"><code>pub fn (r: Request) pem() -&gt; string</code></a></li>
+<li><a href="#Request.public_key"><code>pub fn (r: Request) public_key() -&gt; Result[PublicKey, Error]</code></a></li>
+<li><a href="#Request.public_key_der"><code>pub fn (r: Request) public_key_der() -&gt; string</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Functions</h2>
+<h3 id="attribute"><a href="#attribute">fn attribute</a></h3>
+<pre>pub fn attribute(kind: string, value: string) -&gt; <a href="#Attribute">Attribute</a></pre>
+<p>An attribute, for a Template: <code>x509.attribute(&#34;O&#34;, &#34;Example Ltd&#34;)</code>.</p>
+<h3 id="ip_bytes"><a href="#ip_bytes">fn ip_bytes</a></h3>
+<pre>pub fn ip_bytes(text: string) -&gt; <a href="prelude.html#Option">Option</a>[string]</pre>
+<p>The bytes of an IP address from its text: 4 for &#34;192.0.2.1&#34;, 16
+for &#34;2001:db8::1&#34;. None when the text is not an address.</p>
+<h3 id="parse"><a href="#parse">fn parse</a></h3>
+<pre>pub fn parse(der: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Certificate">Certificate</a>, <a href="#Error">Error</a>]</pre>
+<p>The certificate of DER: exactly one certificate, with nothing
+after it.</p>
+<h3 id="parse_pem_all"><a href="#parse_pem_all">fn parse_pem_all</a></h3>
+<pre>pub fn parse_pem_all(text: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#List">List</a>[<a href="#Certificate">Certificate</a>], <a href="#Error">Error</a>]</pre>
+<p>Every certificate of a PEM text, in order: its CERTIFICATE blocks.
+Blocks of other kinds, a key for instance, are passed over; a text
+without a certificate is an error.</p>
+<h3 id="parse_pem"><a href="#parse_pem">fn parse_pem</a></h3>
+<pre>pub fn parse_pem(text: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Certificate">Certificate</a>, <a href="#Error">Error</a>]</pre>
+<p>The first certificate of a PEM text.</p>
+<h3 id="system_roots"><a href="#system_roots">fn system_roots</a></h3>
+<pre>pub fn system_roots() -&gt; <a href="#Pool">Pool</a></pre>
+<p>The roots the system trusts: the library&#39;s default store, which
+SSL_CERT_FILE and SSL_CERT_DIR move, and on Windows the system&#39;s
+own store of root certificates as well. More can be added to it.</p>
+<h3 id="pool"><a href="#pool">fn pool</a></h3>
+<pre>pub fn pool() -&gt; <a href="#Pool">Pool</a></pre>
+<p>An empty Pool, for roots given explicitly.</p>
+<h3 id="verify_options"><a href="#verify_options">fn verify_options</a></h3>
+<pre>pub fn verify_options(roots: own <a href="#Pool">Pool</a>, name: string) -&gt; <a href="#VerifyOptions">VerifyOptions</a></pre>
+<p>Options that verify a server&#39;s certificate for a name, now, against
+the roots. The fields may be changed afterwards.</p>
+<h3 id="template_at"><a href="#template_at">fn template_at</a></h3>
+<pre>pub fn template_at(common_name: string, days: int, now: int) -&gt; <a href="#Template">Template</a></pre>
+<p>template as of the Unix time now rather than the system&#39;s clock:
+for a target with no system (none/ARCH), and for a certificate that
+must come out the same every time.</p>
+<h3 id="ed25519_key"><a href="#ed25519_key">fn ed25519_key</a></h3>
+<pre>pub fn ed25519_key(seed: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="crypto.pkey.html#Key">pkey.Key</a>, <a href="#Error">Error</a>]</pre>
+<p>The key of an Ed25519 seed, to sign certificates with.</p>
+<h3 id="self_signed"><a href="#self_signed">fn self_signed</a></h3>
+<pre>pub fn self_signed(t: <a href="#Template">Template</a>, key: <a href="crypto.pkey.html#Key">pkey.Key</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Certificate">Certificate</a>, <a href="#Error">Error</a>]</pre>
+<p>A certificate for the template, signed with its own key: a root of
+a private authority when the template says CA, a certificate to pin
+or to test with otherwise.</p>
+<h3 id="sign"><a href="#sign">fn sign</a></h3>
+<pre>pub fn sign(t: <a href="#Template">Template</a>, public: <a href="crypto.pkey.html#Key">pkey.Key</a>, issuer: <a href="#Certificate">Certificate</a>, issuer_key: <a href="crypto.pkey.html#Key">pkey.Key</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Certificate">Certificate</a>, <a href="#Error">Error</a>]</pre>
+<p>A certificate for the template and the subject&#39;s public key, signed
+by an issuer: its certificate, which must be an authority&#39;s, and
+the private key that goes with it.</p>
+<h3 id="parse_request"><a href="#parse_request">fn parse_request</a></h3>
+<pre>pub fn parse_request(der: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Request">Request</a>, <a href="#Error">Error</a>]</pre>
+<p>The request of DER. Its signature is checked against the key it
+carries; a request that fails is <code>BadSignature</code>.</p>
+<h3 id="parse_request_pem"><a href="#parse_request_pem">fn parse_request_pem</a></h3>
+<pre>pub fn parse_request_pem(text: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Request">Request</a>, <a href="#Error">Error</a>]</pre>
+<p>The request of a PEM text: its first &#34;CERTIFICATE REQUEST&#34; block.</p>
+<h3 id="request"><a href="#request">fn request</a></h3>
+<pre>pub fn request(t: <a href="#Template">Template</a>, key: <a href="crypto.pkey.html#Key">pkey.Key</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Request">Request</a>, <a href="#Error">Error</a>]</pre>
+<p>A request for the subject and the names of the template, carrying
+the public half of the key and signed with it. The other fields of
+the template are for whoever signs.</p>
+<h3 id="template"><a href="#template">fn template</a></h3>
+<pre>pub fn template(common_name: string, days: int) -&gt; <a href="#Template">Template</a></pre>
+<p>A Template for a subject with this common name, valid from five
+minutes ago, for clocks that disagree, to <code>days</code> days from now, and
+allowed to sign.</p>
+<h3 id="server_template"><a href="#server_template">fn server_template</a></h3>
+<pre>pub fn server_template(name: string, days: int) -&gt; <a href="#Template">Template</a></pre>
+<p>A Template for a TLS server reached under <code>name</code>, a DNS name or an
+IP address: it is the common name and the subjectAltName, and the
+usages are a server&#39;s.</p>
+<h3 id="ca_template"><a href="#ca_template">fn ca_template</a></h3>
+<pre>pub fn ca_template(common_name: string, days: int) -&gt; <a href="#Template">Template</a></pre>
+<p>A Template for a certificate authority: it may sign certificates
+and revocation lists, and nothing else.</p>
+<h3 id="sign_request"><a href="#sign_request">fn sign_request</a></h3>
+<pre>pub fn sign_request(r: <a href="#Request">Request</a>, t: <a href="#Template">Template</a>, issuer: <a href="#Certificate">Certificate</a>, issuer_key: pkey.Key) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Certificate">Certificate</a>, <a href="#Error">Error</a>]</pre>
+<p>A certificate for a request, signed by an issuer. The subject, the
+names and the public key are the request&#39;s, exactly; the validity,
+the serial number, the usages and whether it is an authority are
+the template&#39;s, whose own subject and names are not looked at. It
+is the caller&#39;s to decide that the requester may have those names:
+nothing here checks it.</p>
+<h2>Types</h2>
+<h3 id="Error"><a href="#Error">enum Error</a></h3>
+<pre>pub enum Error {
+    /// The bytes are not a certificate or a request; `detail` is the
+    /// library&#39;s reason, such as &#34;error:068000A8:asn1 encoding
+    /// routines::wrong tag&#34;.
+    Encoding(what: string, detail: string)
+    /// The text is not PEM, or holds no block of the kind wanted.
+    Pem(err: <a href="encoding.pem.html#Error">pem.Error</a>)
+    /// A key could not be used; the error is that of the key packages.
+    Key(err: <a href="crypto.pkey.html#Error">pkey.Error</a>)
+    /// The library refused; `what` says what was being done and
+    /// `detail` is its error queue.
+    Library(what: string, detail: string)
+    /// Something asked for cannot go into a certificate; `what` says
+    /// what: a name that is not one, a usage nobody knows.
+    Input(what: string)
+    /// A certificate of the chain is past its notAfter at the time
+    /// asked.
+    Expired(reason: string)
+    /// A certificate of the chain is before its notBefore at the time
+    /// asked.
+    NotYetValid(reason: string)
+    /// No chain leads to a certificate of the pool: the issuer is not
+    /// among the roots or the intermediates, or the certificate is
+    /// self-signed and not trusted.
+    UnknownIssuer(reason: string)
+    /// The certificate is not for the name or address asked.
+    NameMismatch(reason: string)
+    /// A signature in the chain does not verify under its issuer&#39;s
+    /// key, or a request&#39;s does not under its own.
+    BadSignature(reason: string)
+    /// A certificate may not be used this way: an issuer that is not
+    /// a CA or may not sign certificates, a chain longer than a path
+    /// length allows, a certificate not meant for the usage asked.
+    WrongUsage(reason: string)
+    /// Any other failure of the verification, with the library&#39;s code
+    /// (X509_V_ERR_*) and text.
+    Verification(code: int, reason: string)
+}</pre>
+<p>Why a certificate could not be read, verified or made.</p>
+<h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
+<p>The error as one line starting with &#34;x509: &#34;.</p>
+</div>
+<h3 id="Attribute"><a href="#Attribute">struct Attribute</a></h3>
+<pre>pub struct Attribute {
+    /// The type by its short name, &#34;CN&#34;, &#34;O&#34;, &#34;OU&#34;, &#34;C&#34;, &#34;L&#34;, &#34;ST&#34;,
+    /// &#34;emailAddress&#34;, &#34;DC&#34;, or as a dotted object identifier when the
+    /// library has no name for it.
+    pub kind: string
+    /// The value, as UTF-8.
+    pub value: string
+}</pre>
+<p>One attribute of a name: its type and its value.</p>
+<h3 id="PublicKey"><a href="#PublicKey">enum PublicKey</a></h3>
+<pre>pub enum PublicKey {
+    /// An RSA key.
+    Rsa(key: <a href="crypto.rsa.html#PublicKey">rsa.PublicKey</a>)
+    /// An EC key on P-256, P-384 or P-521.
+    Ecdsa(key: <a href="crypto.ecdsa.html#PublicKey">ecdsa.PublicKey</a>)
+    /// An Ed25519 key: its 32 bytes, as `ed25519.verify` takes them.
+    Ed25519(key: string)
+}</pre>
+<p>The public key of a certificate or a request.</p>
+<h3 id="Certificate"><a href="#Certificate">struct Certificate</a></h3>
+<pre>pub struct Certificate {
+    /// The version: 3 for anything current.
+    pub version: int
+    /// The serial number in lowercase hex, two digits a byte, as the
+    /// certificate holds it; &#34;-&#34; in front of a negative one.
+    pub serial: string
+    /// The subject&#39;s name as RFC 4514 writes it: &#34;CN=localhost,O=Test&#34;,
+    /// most specific first.
+    pub subject: string
+    /// The issuer&#39;s name, in the same form.
+    pub issuer: string
+    /// The subject&#39;s attributes, in the order of the certificate: most
+    /// general first.
+    pub subject_attributes: <a href="prelude.html#List">List</a>[<a href="#Attribute">Attribute</a>]
+    /// The issuer&#39;s attributes, in the order of the certificate.
+    pub issuer_attributes: <a href="prelude.html#List">List</a>[<a href="#Attribute">Attribute</a>]
+    /// The start of the validity, UTC.
+    pub not_before: <a href="time.html#Date">time.Date</a>
+    /// The end of the validity, UTC.
+    pub not_after: <a href="time.html#Date">time.Date</a>
+    /// The DNS names of the subjectAltName extension.
+    pub dns_names: <a href="prelude.html#List">List</a>[string]
+    /// Its IP addresses: IPv4 dotted, IPv6 as eight groups of hex
+    /// digits with none left out.
+    pub ip_addresses: <a href="prelude.html#List">List</a>[string]
+    /// Its e-mail addresses.
+    pub email_addresses: <a href="prelude.html#List">List</a>[string]
+    /// Its URIs.
+    pub uris: <a href="prelude.html#List">List</a>[string]
+    /// Whether the certificate has a basicConstraints extension.
+    pub has_basic_constraints: bool
+    /// Whether it says the subject is a certificate authority.
+    pub is_ca: bool
+    /// How many intermediate authorities may follow this one, or -1
+    /// when the certificate sets no limit.
+    pub path_length: int
+    /// The key usages the certificate allows, by the names of RFC
+    /// 5280: &#34;digitalSignature&#34;, &#34;keyCertSign&#34;, &#34;cRLSign&#34; and so on.
+    /// Empty when the certificate has no keyUsage extension, which
+    /// allows all.
+    pub key_usage: <a href="prelude.html#List">List</a>[string]
+    /// The extended key usages the library knows by name:
+    /// &#34;serverAuth&#34;, &#34;clientAuth&#34;, &#34;codeSigning&#34;, &#34;emailProtection&#34;,
+    /// &#34;timeStamping&#34;, &#34;OCSPSigning&#34;, &#34;anyExtendedKeyUsage&#34;. Empty
+    /// when the certificate has no such extension.
+    pub ext_key_usage: <a href="prelude.html#List">List</a>[string]
+    /// The algorithm of the certificate&#39;s signature, by the library&#39;s
+    /// name for it: &#34;sha256WithRSAEncryption&#34;, &#34;ecdsa-with-SHA256&#34;,
+    /// &#34;ED25519&#34;.
+    pub signature_algorithm: string
+    /// The subjectKeyIdentifier in lowercase hex, or &#34;&#34;.
+    pub subject_key_id: string
+    /// The key identifier of the authorityKeyIdentifier in lowercase
+    /// hex, or &#34;&#34;.
+    pub authority_key_id: string
+    // private fields omitted
+}</pre>
+<p>What a certificate says.</p>
+<h4 id="Certificate.der"><a href="#Certificate.der">fn (Certificate) der</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Certificate">Certificate</a>) der() -&gt; string</pre>
+<p>The certificate as DER, byte for byte as it was read or made.</p>
+</div>
+<h4 id="Certificate.pem"><a href="#Certificate.pem">fn (Certificate) pem</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Certificate">Certificate</a>) pem() -&gt; string</pre>
+<p>The certificate as PEM: a CERTIFICATE block.</p>
+</div>
+<h4 id="Certificate.fingerprint"><a href="#Certificate.fingerprint">fn (Certificate) fingerprint</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Certificate">Certificate</a>) fingerprint() -&gt; string</pre>
+<p>The SHA-256 of the certificate&#39;s DER, as 32 bytes: what a pin or a
+&#34;fingerprint&#34; names.</p>
+</div>
+<h4 id="Certificate.fingerprint_hex"><a href="#Certificate.fingerprint_hex">fn (Certificate) fingerprint_hex</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Certificate">Certificate</a>) fingerprint_hex() -&gt; string</pre>
+<p>The fingerprint in lowercase hex.</p>
+</div>
+<h4 id="Certificate.public_key_der"><a href="#Certificate.public_key_der">fn (Certificate) public_key_der</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Certificate">Certificate</a>) public_key_der() -&gt; string</pre>
+<p>The public key as DER: the SubjectPublicKeyInfo of the certificate.</p>
+</div>
+<h4 id="Certificate.public_key"><a href="#Certificate.public_key">fn (Certificate) public_key</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Certificate">Certificate</a>) public_key() -&gt; <a href="prelude.html#Result">Result</a>[<a href="#PublicKey">PublicKey</a>, <a href="#Error">Error</a>]</pre>
+<p>The public key, as a key of the package of its algorithm. A key of
+another algorithm is the error <code>Key</code>; <code>public_key_der</code> still has
+its bytes.</p>
+</div>
+<h4 id="Certificate.matches"><a href="#Certificate.matches">fn (Certificate) matches</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Certificate">Certificate</a>) matches(name: string) -&gt; bool</pre>
+<p>Whether the certificate is for the DNS name, by its subjectAltName
+alone: a wildcard stands for one whole label, the leftmost. The
+comparison ignores case. <code>verify</code> does this, and the library&#39;s own
+matching, when given a name; this is for a look without a chain.</p>
+</div>
+<h4 id="Certificate.verify"><a href="#Certificate.verify">fn (Certificate) verify</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Certificate">Certificate</a>) verify(options: <a href="#VerifyOptions">VerifyOptions</a>) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<p>Verifies the certificate: a chain of valid signatures from it,
+through the intermediates, to a certificate of the roots, every
+certificate within its validity at the time asked, every issuer
+allowed to issue, the usage allowed, and the name matched. Ok when
+all of it holds; otherwise the error says which part did not.
+Revocation is not checked.</p>
+</div>
+<h3 id="Pool"><a href="#Pool">struct Pool</a></h3>
+<pre>pub struct Pool {
+    // private fields omitted
+}</pre>
+<p>A set of trusted certificates.</p>
+<h4 id="Pool.add"><a href="#Pool.add">fn (Pool) add</a></h4>
+<div class="method">
+<pre>pub fn (p: mut <a href="#Pool">Pool</a>) add(cert: <a href="#Certificate">Certificate</a>)</pre>
+<p>Adds a certificate to the trusted ones.</p>
+</div>
+<h4 id="Pool.add_pem"><a href="#Pool.add_pem">fn (Pool) add_pem</a></h4>
+<div class="method">
+<pre>pub fn (p: mut <a href="#Pool">Pool</a>) add_pem(text: string) -&gt; <a href="prelude.html#Result">Result</a>[size, <a href="#Error">Error</a>]</pre>
+<p>Adds every certificate of a PEM text, and says how many there
+were.</p>
+</div>
+<h3 id="Usage"><a href="#Usage">enum Usage</a></h3>
+<pre>pub enum Usage {
+    /// A TLS server&#39;s certificate.
+    ServerAuth
+    /// A TLS client&#39;s certificate.
+    ClientAuth
+    /// No particular usage: the extended key usage is not looked at.
+    Any
+}</pre>
+<p>What a certificate is to be used for.</p>
+<h3 id="VerifyOptions"><a href="#VerifyOptions">struct VerifyOptions</a></h3>
+<pre>pub struct VerifyOptions {
+    /// The trusted certificates.
+    pub roots: <a href="#Pool">Pool</a>
+    /// Certificates that may stand between the one verified and a
+    /// root: the rest of the chain a peer sent. They are not trusted.
+    pub intermediates: <a href="prelude.html#List">List</a>[<a href="#Certificate">Certificate</a>]
+    /// The DNS name or the IP address the certificate must be for, or
+    /// &#34;&#34; to check none.
+    pub name: string
+    /// The time to verify at, in Unix seconds, or 0 for now.
+    pub at: int
+    /// The usage the certificate must allow.
+    pub usage: <a href="#Usage">Usage</a>
+}</pre>
+<p>What to verify a certificate against.</p>
+<h3 id="Template"><a href="#Template">struct Template</a></h3>
+<pre>pub struct Template {
+    /// The subject&#39;s name, most general attribute first: C, O, then
+    /// CN. `attribute` makes one.
+    pub subject: <a href="prelude.html#List">List</a>[<a href="#Attribute">Attribute</a>]
+    /// The serial number as big-endian bytes, at most 20, or &#34;&#34; for 16
+    /// random ones.
+    pub serial: string
+    /// The start of the validity.
+    pub not_before: <a href="time.html#Date">time.Date</a>
+    /// The end of the validity.
+    pub not_after: <a href="time.html#Date">time.Date</a>
+    /// The DNS names of the subjectAltName.
+    pub dns_names: <a href="prelude.html#List">List</a>[string]
+    /// Its IP addresses, as text: &#34;192.0.2.1&#34;, &#34;2001:db8::1&#34;.
+    pub ip_addresses: <a href="prelude.html#List">List</a>[string]
+    /// Its e-mail addresses.
+    pub email_addresses: <a href="prelude.html#List">List</a>[string]
+    /// Its URIs.
+    pub uris: <a href="prelude.html#List">List</a>[string]
+    /// Whether the subject is a certificate authority.
+    pub is_ca: bool
+    /// For an authority, how many intermediate authorities may follow
+    /// it, or -1 for no limit.
+    pub path_length: int
+    /// The key usages, by the names of RFC 5280; none leaves the
+    /// extension out.
+    pub key_usage: <a href="prelude.html#List">List</a>[string]
+    /// The extended key usages, by name: &#34;serverAuth&#34;, &#34;clientAuth&#34;,
+    /// &#34;codeSigning&#34;, &#34;emailProtection&#34;, &#34;timeStamping&#34;, &#34;OCSPSigning&#34;.
+    pub ext_key_usage: <a href="prelude.html#List">List</a>[string]
+}</pre>
+<p>What goes into a certificate that is made here.</p>
+<h3 id="Request"><a href="#Request">struct Request</a></h3>
+<pre>pub struct Request {
+    /// The subject&#39;s name as RFC 4514 writes it.
+    pub subject: string
+    /// The subject&#39;s attributes, in the order of the request.
+    pub subject_attributes: <a href="prelude.html#List">List</a>[<a href="#Attribute">Attribute</a>]
+    /// The DNS names asked for in a subjectAltName.
+    pub dns_names: <a href="prelude.html#List">List</a>[string]
+    /// The IP addresses asked for.
+    pub ip_addresses: <a href="prelude.html#List">List</a>[string]
+    /// The e-mail addresses asked for.
+    pub email_addresses: <a href="prelude.html#List">List</a>[string]
+    /// The URIs asked for.
+    pub uris: <a href="prelude.html#List">List</a>[string]
+    // private fields omitted
+}</pre>
+<p>A certificate signing request: a subject, names and a public key,
+signed with the private key to show that the requester holds it.</p>
+<h4 id="Request.der"><a href="#Request.der">fn (Request) der</a></h4>
+<div class="method">
+<pre>pub fn (r: <a href="#Request">Request</a>) der() -&gt; string</pre>
+<p>The request as DER.</p>
+</div>
+<h4 id="Request.pem"><a href="#Request.pem">fn (Request) pem</a></h4>
+<div class="method">
+<pre>pub fn (r: <a href="#Request">Request</a>) pem() -&gt; string</pre>
+<p>The request as PEM: a &#34;CERTIFICATE REQUEST&#34; block.</p>
+</div>
+<h4 id="Request.public_key"><a href="#Request.public_key">fn (Request) public_key</a></h4>
+<div class="method">
+<pre>pub fn (r: <a href="#Request">Request</a>) public_key() -&gt; <a href="prelude.html#Result">Result</a>[<a href="#PublicKey">PublicKey</a>, <a href="#Error">Error</a>]</pre>
+<p>The public key the request asks a certificate for.</p>
+</div>
+<h4 id="Request.public_key_der"><a href="#Request.public_key_der">fn (Request) public_key_der</a></h4>
+<div class="method">
+<pre>pub fn (r: <a href="#Request">Request</a>) public_key_der() -&gt; string</pre>
+<p>The public key as DER: SubjectPublicKeyInfo.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

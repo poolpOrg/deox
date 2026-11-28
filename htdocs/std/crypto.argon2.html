@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>crypto/argon2 · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../playground.html">Playground</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package argon2</h1>
+<p><code>import &quot;crypto/argon2&quot;</code></p>
+<p>Argon2 (RFC 9106), version 1.3: the memory-hard function for
+hashing passwords and deriving keys from them, in its three kinds:
+Argon2id, Argon2i and Argon2d.</p>
+<pre><code>let salt = rand.bytes(16)
+let key = argon2.id(password, salt, 3, 65536, 4, 32)?   // 3 passes over 64 MiB, 4 lanes
+
+mut p = argon2.params(argon2.Kind.Id, 3, 65536, 4)
+p.secret = pepper
+let tag = argon2.derive(p, password, salt, 32)?</code></pre>
+<p>To store and check the passwords of users, use <code>password</code>, which
+picks the parameters, makes the salt, writes the encoded string that
+carries them and compares in constant time. This package is the
+function underneath, for a key derived from a passphrase or for a
+protocol that names Argon2 and its parameters.</p>
+<p>The cost is three numbers. <code>memory_kib</code> is the memory filled, in
+KiB, and is what makes a guess expensive for an attacker with
+graphics cards or custom chips: it is the number to raise first.
+<code>time</code> is the number of passes over that memory. <code>parallelism</code> is
+the number of lanes the memory is split into; it changes the result
+and is part of the parameters, like the others. Use Argon2id unless
+something names another: Argon2d reads memory at addresses that
+depend on the password from the first block, which resists
+time-memory trade-offs best and leaks through cache timing;
+Argon2i never does, and is weaker against trade-offs; Argon2id runs
+the first half of the first pass as Argon2i and the rest as Argon2d.</p>
+<p>The lanes of a slice are independent, and with a parallelism above
+one they are computed by as many tasks, on as many threads as the
+runtime has; the result is the same as computing them in turn, and
+<code>Params.tasks</code> set to false does that. What the tasks share is not
+one buffer: the language gives a mutable buffer to one task at a
+time, so the memory is held as one piece per lane and slice, each
+in a <code>sync.Mutex</code>. A task takes its own piece out for the time it
+fills it and copies each block it refers to out of another piece
+under that piece&#39;s lock, which is held for the copy of a kilobyte
+and seldom found taken. That costs a few percent over the lanes in
+turn and is repaid by the lanes running side by side.</p>
+<p>The memory is allocated once, as 8-byte words with nothing per
+block, and a call uses <code>memory_kib</code> KiB and little more; with tasks,
+a few KiB of stack per lane. Nothing here caps it: a request for
+4 GiB allocates 4 GiB. <code>password</code> caps what an encoded string read
+from elsewhere may ask for.</p>
+<p>A parameter outside the ranges of the RFC is an error value: at
+least one pass, 1 to 2^24 - 1 lanes, at least 8 KiB of memory per
+lane, a tag of at least 4 bytes, and no input longer than 2^32 - 1
+bytes. The RFC recommends a salt of 16 bytes and this takes any,
+though the reference implementation refuses fewer than 8.</p>
+<p>Timing: Argon2d, and Argon2id after its first half pass, index
+memory by values derived from the password; that is the design, and
+the reason Argon2id starts as Argon2i. Nothing else branches or
+indexes on secret bytes. What is wiped before a call returns: the
+whole memory, the first hash H0 and every working block. What is
+not: the password, the salt, the secret and the tag, which are
+strings and immutable, and the BLAKE2b states that absorbed them,
+which are copies on the stack.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#version"><code>pub let version: size = 0x13</code></a></li>
+<li><a href="#params"><code>pub fn params(kind: Kind, time: size, memory_kib: size, parallelism: size) -&gt; Params</code></a></li>
+<li><a href="#id"><code>pub fn id(password: string, salt: string, time: size, memory_kib: size, parallelism: size, n: size) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#i"><code>pub fn i(password: string, salt: string, time: size, memory_kib: size, parallelism: size, n: size) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#d"><code>pub fn d(password: string, salt: string, time: size, memory_kib: size, parallelism: size, n: size) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#check"><code>pub fn check(p: Params, n: size) -&gt; Result[(), Error]</code></a></li>
+<li><a href="#derive"><code>pub fn derive(p: Params, password: string, salt: string, n: size) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#Kind"><code>pub enum Kind { ... }</code></a>
+<ul>
+<li><a href="#Kind.name"><code>pub fn (k: Kind) name() -&gt; string</code></a></li>
+</ul>
+</li>
+<li><a href="#Error"><code>pub enum Error { ... }</code></a>
+<ul>
+<li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
+</ul>
+</li>
+<li><a href="#Params"><code>pub struct Params { ... }</code></a></li>
+</ul>
+<h2>Constants</h2>
+<h3 id="version"><a href="#version">let version</a></h3>
+<pre>pub let version: size = 0x13</pre>
+<p>The version of Argon2 this computes: 0x13, which is 1.3.</p>
+<h2>Functions</h2>
+<h3 id="params"><a href="#params">fn params</a></h3>
+<pre>pub fn params(kind: <a href="#Kind">Kind</a>, time: size, memory_kib: size, parallelism: size) -&gt; <a href="#Params">Params</a></pre>
+<p>Parameters with no secret and no associated data, and the lanes
+computed by tasks.</p>
+<h3 id="id"><a href="#id">fn id</a></h3>
+<pre>pub fn id(password: string, salt: string, time: size, memory_kib: size, parallelism: size, n: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>n bytes of Argon2id from password and salt, by <code>time</code> passes over
+<code>memory_kib</code> KiB in <code>parallelism</code> lanes: <code>argon2.id(password, salt,
+3, 65536, 4, 32)</code>. A parameter out of range is an error.</p>
+<h3 id="i"><a href="#i">fn i</a></h3>
+<pre>pub fn i(password: string, salt: string, time: size, memory_kib: size, parallelism: size, n: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>n bytes of Argon2i, whose memory accesses never depend on the
+password. Use <code>id</code> unless something names this one.</p>
+<h3 id="d"><a href="#d">fn d</a></h3>
+<pre>pub fn d(password: string, salt: string, time: size, memory_kib: size, parallelism: size, n: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>n bytes of Argon2d, whose memory accesses depend on the password
+throughout. Use <code>id</code> unless something names this one.</p>
+<h3 id="check"><a href="#check">fn check</a></h3>
+<pre>pub fn check(p: <a href="#Params">Params</a>, n: size) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<p>Whether p and a tag of n bytes are within the ranges of the RFC,
+without computing anything: what <code>derive</code> checks first.</p>
+<h3 id="derive"><a href="#derive">fn derive</a></h3>
+<pre>pub fn derive(p: <a href="#Params">Params</a>, password: string, salt: string, n: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>n bytes of Argon2 from password and salt under the parameters p:
+the tag, as raw bytes. A parameter out of the ranges of the RFC is
+an error, and nothing is computed. The call fills <code>p.memory_kib</code>
+KiB of memory and wipes it before it returns.</p>
+<h2>Types</h2>
+<h3 id="Kind"><a href="#Kind">enum Kind</a></h3>
+<pre>pub enum Kind {
+    /// Argon2d: addresses depend on the password throughout.
+    D
+    /// Argon2i: addresses never depend on the password.
+    I
+    /// Argon2id: Argon2i for the first half of the first pass, then
+    /// Argon2d. The one to use.
+    Id
+}</pre>
+<p>The three kinds of Argon2. The ordinal of each is the type number
+of the RFC.</p>
+<h4 id="Kind.name"><a href="#Kind.name">fn (Kind) name</a></h4>
+<div class="method">
+<pre>pub fn (k: <a href="#Kind">Kind</a>) name() -&gt; string</pre>
+<p>The name of a kind as encoded strings spell it: &#34;argon2id&#34;.</p>
+</div>
+<h3 id="Error"><a href="#Error">enum Error</a></h3>
+<pre>pub enum Error {
+    /// A pass count of zero, or above 2^32 - 1.
+    Time(got: size)
+    /// Fewer than 8 KiB of memory per lane, or more than 2^32 - 1 KiB:
+    /// `got` was asked for with `lanes` lanes.
+    Memory(got: size, lanes: size)
+    /// No lanes, or more than 2^24 - 1.
+    Parallelism(got: size)
+    /// A tag shorter than 4 bytes or longer than 2^32 - 1.
+    TagLength(got: size)
+    /// A password, salt, secret or associated data longer than
+    /// 2^32 - 1 bytes; `what` names it.
+    InputTooLong(what: string, got: size)
+}</pre>
+<p>What can be wrong with a request.</p>
+<h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
+<p>The error as one line.</p>
+</div>
+<h3 id="Params"><a href="#Params">struct Params</a></h3>
+<pre>pub struct Params {
+    /// Which Argon2.
+    pub kind: <a href="#Kind">Kind</a>
+    /// The number of passes over the memory, at least 1.
+    pub time: size
+    /// The memory to fill, in KiB: at least 8 per lane. It is rounded
+    /// down to a multiple of four blocks per lane.
+    pub memory_kib: size
+    /// The number of lanes, at least 1.
+    pub parallelism: size
+    /// A secret key mixed in, a pepper kept apart from the stored
+    /// hashes; empty for none.
+    pub secret: string
+    /// Associated data mixed in; empty for none.
+    pub data: string
+    /// Whether the lanes are computed by tasks when there are several.
+    /// The result is the same either way.
+    pub tasks: bool
+}</pre>
+<p>Everything a call takes besides the password, the salt and the
+length of the tag.</p>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

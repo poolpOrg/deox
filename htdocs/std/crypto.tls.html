@@ -1,0 +1,428 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>crypto/tls · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../playground.html">Playground</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package tls</h1>
+<p><code>import &quot;crypto/tls&quot;</code></p>
+<p>TLS over a net.Conn, as a binding to the system&#39;s OpenSSL: the
+protocol is the library&#39;s, this package is the ownership, the
+scheduling and the errors around it. A program that imports it links
+libssl and libcrypto; one that does not, does not.</p>
+<pre><code>let conn = tls.dial(&#34;example.com:443&#34;, tls.config())?
+let l = tls.listen(&#34;:8443&#34;, tls.server_config(&#34;cert.pem&#34;, &#34;key.pem&#34;))?
+let c = tls.client(net.dial(addr)?, cfg, &#34;example.com&#34;)?</code></pre>
+<p>A client verifies the server&#39;s chain against the roots and its name
+against the certificate, always, unless the Config says
+insecure_skip_verify. A Conn is an io.Reader and an io.Writer; the
+end of the stream is the peer&#39;s close_notify, and a connection that
+ends without one is an error, not an end. The library never touches
+the socket: it reads and writes memory, and the bytes move through
+net.Conn, so a task waiting for the peer parks like any other and
+the connection&#39;s stop channel cancels a handshake or a read.</p>
+<p>Written against OpenSSL 3.x. The few places where 1.1.1 or LibreSSL
+differ are marked where the C functions are declared.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#config"><code>pub fn config() -&gt; Config</code></a></li>
+<li><a href="#server_config"><code>pub fn server_config(cert_file: string, key_file: string) -&gt; Config</code></a></li>
+<li><a href="#client_context"><code>pub fn client_context(config: Config) -&gt; Result[Context, Error]</code></a></li>
+<li><a href="#server_context"><code>pub fn server_context(config: Config) -&gt; Result[Context, Error]</code></a></li>
+<li><a href="#client"><code>pub fn client(conn: own net.Conn, config: Config, server_name: string) -&gt; Result[Conn, Error]</code></a></li>
+<li><a href="#server"><code>pub fn server(conn: own net.Conn, config: Config) -&gt; Result[Conn, Error]</code></a></li>
+<li><a href="#dial"><code>pub fn dial(addr: string, config: Config) -&gt; Result[Conn, Error]</code></a></li>
+<li><a href="#dial_until"><code>pub fn dial_until(addr: string, config: Config, stop: chan ()) -&gt; Result[Conn, Error]</code></a></li>
+<li><a href="#dial_ctx"><code>pub fn dial_ctx(addr: string, config: Config, ctx: context.Context) -&gt; Result[Conn, Error]</code></a></li>
+<li><a href="#listen"><code>pub fn listen(addr: string, config: Config) -&gt; Result[Listener, Error]</code></a></li>
+<li><a href="#Error"><code>pub enum Error { ... }</code></a>
+<ul>
+<li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
+<li><a href="#Error.is_cancelled"><code>pub fn (e: Error) is_cancelled() -&gt; bool</code></a></li>
+<li><a href="#Error.is_temporary"><code>pub fn (e: Error) is_temporary() -&gt; bool</code></a></li>
+</ul>
+</li>
+<li><a href="#Version"><code>pub enum Version { ... }</code></a></li>
+<li><a href="#Config"><code>pub struct Config { ... }</code></a></li>
+<li><a href="#Context"><code>pub struct Context { ... }</code></a>
+<ul>
+<li><a href="#Context.client"><code>pub fn (ctx: Context) client(conn: own net.Conn, server_name: string) -&gt; Result[Conn, Error]</code></a></li>
+<li><a href="#Context.server"><code>pub fn (ctx: Context) server(conn: own net.Conn) -&gt; Result[Conn, Error]</code></a></li>
+<li><a href="#Context.accepted"><code>pub fn (ctx: Context) accepted(conn: own net.Conn) -&gt; Result[Conn, Error]</code></a></li>
+<li><a href="#Context.listener"><code>pub fn (ctx: Context) listener(l: own net.Listener) -&gt; Listener</code></a></li>
+</ul>
+</li>
+<li><a href="#Conn"><code>pub struct Conn { ... }</code></a>
+<ul>
+<li><a href="#Conn.handshake"><code>pub fn (c: mut Conn) handshake() -&gt; Result[(), Error]</code></a></li>
+<li><a href="#Conn.recv"><code>pub fn (c: mut Conn) recv(max: size) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#Conn.send"><code>pub fn (c: mut Conn) send(data: string) -&gt; Result[(), Error]</code></a></li>
+<li><a href="#Conn.read"><code>pub fn (c: mut Conn) read(max: size) -&gt; Result[string, io.Error]</code></a></li>
+<li><a href="#Conn.write"><code>pub fn (c: mut Conn) write(data: string) -&gt; Result[(), io.Error]</code></a></li>
+<li><a href="#Conn.last_error"><code>pub fn (c: Conn) last_error() -&gt; Option[Error]</code></a></li>
+<li><a href="#Conn.set_stop"><code>pub fn (c: mut Conn) set_stop(stop: chan ())</code></a></li>
+<li><a href="#Conn.key_update"><code>pub fn (c: mut Conn) key_update() -&gt; Result[(), Error]</code></a></li>
+<li><a href="#Conn.close_write"><code>pub fn (c: mut Conn) close_write()</code></a></li>
+<li><a href="#Conn.close"><code>pub fn (c: own Conn) close()</code></a></li>
+<li><a href="#Conn.version"><code>pub fn (c: Conn) version() -&gt; string</code></a></li>
+<li><a href="#Conn.cipher"><code>pub fn (c: Conn) cipher() -&gt; string</code></a></li>
+<li><a href="#Conn.alpn"><code>pub fn (c: Conn) alpn() -&gt; Option[string]</code></a></li>
+<li><a href="#Conn.peer_certificate"><code>pub fn (c: Conn) peer_certificate() -&gt; Option[Certificate]</code></a></li>
+</ul>
+</li>
+<li><a href="#Certificate"><code>pub struct Certificate { ... }</code></a></li>
+<li><a href="#Listener"><code>pub struct Listener { ... }</code></a>
+<ul>
+<li><a href="#Listener.accept"><code>pub fn (l: Listener) accept() -&gt; Result[Conn, Error]</code></a></li>
+<li><a href="#Listener.addr"><code>pub fn (l: Listener) addr() -&gt; string</code></a></li>
+<li><a href="#Listener.set_stop"><code>pub fn (l: mut Listener) set_stop(stop: chan ())</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Functions</h2>
+<h3 id="config"><a href="#config">fn config</a></h3>
+<pre>pub fn config() -&gt; <a href="#Config">Config</a></pre>
+<p>A client&#39;s defaults: the system&#39;s roots, TLS 1.2 or later,
+verification on.</p>
+<h3 id="server_config"><a href="#server_config">fn server_config</a></h3>
+<pre>pub fn server_config(cert_file: string, key_file: string) -&gt; <a href="#Config">Config</a></pre>
+<p>A server&#39;s defaults with its certificate chain and key, both PEM
+files.</p>
+<h3 id="client_context"><a href="#client_context">fn client_context</a></h3>
+<pre>pub fn client_context(config: <a href="#Config">Config</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Context">Context</a>, <a href="#Error">Error</a>]</pre>
+<p>A Config made ready for clients.</p>
+<h3 id="server_context"><a href="#server_context">fn server_context</a></h3>
+<pre>pub fn server_context(config: <a href="#Config">Config</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Context">Context</a>, <a href="#Error">Error</a>]</pre>
+<p>A Config made ready for a server: it must name a certificate and
+its key.</p>
+<h3 id="client"><a href="#client">fn client</a></h3>
+<pre>pub fn client(conn: own <a href="net.html#Conn">net.Conn</a>, config: <a href="#Config">Config</a>, server_name: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Conn">Conn</a>, <a href="#Error">Error</a>]</pre>
+<p>A client&#39;s session over conn: client_context(config), then its
+client(). For many connections make the context once.</p>
+<h3 id="server"><a href="#server">fn server</a></h3>
+<pre>pub fn server(conn: own <a href="net.html#Conn">net.Conn</a>, config: <a href="#Config">Config</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Conn">Conn</a>, <a href="#Error">Error</a>]</pre>
+<p>A server&#39;s session over an accepted conn: server_context(config),
+then its server(). For many connections make the context once, or
+listen().</p>
+<h3 id="dial"><a href="#dial">fn dial</a></h3>
+<pre>pub fn dial(addr: string, config: <a href="#Config">Config</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Conn">Conn</a>, <a href="#Error">Error</a>]</pre>
+<p>Connects to &#34;host:port&#34; and does a client&#39;s handshake, verifying
+the certificate against config.server_name, or against the host
+when that is empty.</p>
+<h3 id="dial_until"><a href="#dial_until">fn dial_until</a></h3>
+<pre>pub fn dial_until(addr: string, config: <a href="#Config">Config</a>, stop: chan ()) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Conn">Conn</a>, <a href="#Error">Error</a>]</pre>
+<p>dial, given up with Cancelled once stop receives or closes; the
+connection keeps watching stop.</p>
+<h3 id="dial_ctx"><a href="#dial_ctx">fn dial_ctx</a></h3>
+<pre>pub fn dial_ctx(addr: string, config: <a href="#Config">Config</a>, ctx: <a href="context.html#Context">context.Context</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Conn">Conn</a>, <a href="#Error">Error</a>]</pre>
+<p>dial_until with a context&#39;s done channel.</p>
+<h3 id="listen"><a href="#listen">fn listen</a></h3>
+<pre>pub fn listen(addr: string, config: <a href="#Config">Config</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Listener">Listener</a>, <a href="#Error">Error</a>]</pre>
+<p>Listens on &#34;host:port&#34; for TLS clients; config names the server&#39;s
+certificate and key.</p>
+<h2>Types</h2>
+<h3 id="Error"><a href="#Error">enum Error</a></h3>
+<pre>pub enum Error {
+    /// The socket under the connection failed, or its stop channel ended
+    /// a wait (io.Error.Cancelled).
+    Io(err: <a href="io.html#Error">io.Error</a>)
+    /// The peer ended the session cleanly, with a close_notify, where
+    /// more was required: in the middle of a handshake.
+    Closed
+    /// The connection ended without a close_notify, or was reset: the
+    /// peer went away, or someone cut the stream. What was read before
+    /// it may be incomplete.
+    Truncated
+    /// The peer&#39;s certificate was refused: reason is the library&#39;s text,
+    /// &#34;certificate has expired&#34;, &#34;hostname mismatch&#34;, &#34;self-signed
+    /// certificate&#34;, &#34;unable to get local issuer certificate&#34;.
+    Certificate(reason: string)
+    /// The handshake or the record layer failed: detail is the library&#39;s
+    /// error queue, oldest first, such as &#34;error:0A00010B:SSL
+    /// routines::wrong version number&#34;.
+    Protocol(detail: string)
+    /// The Config cannot be used: a file that does not load, a key that
+    /// does not match its certificate, no name to verify. detail says
+    /// which, with the library&#39;s text when it has one.
+    Config(detail: string)
+}</pre>
+<p>Why a TLS operation failed.</p>
+<h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
+<p>The error as one line starting with &#34;tls: &#34;.</p>
+</div>
+<h4 id="Error.is_cancelled"><a href="#Error.is_cancelled">fn (Error) is_cancelled</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#Error">Error</a>) is_cancelled() -&gt; bool</pre>
+<p>Whether the error is a stop channel&#39;s doing.</p>
+</div>
+<h4 id="Error.is_temporary"><a href="#Error.is_temporary">fn (Error) is_temporary</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#Error">Error</a>) is_temporary() -&gt; bool</pre>
+<p>Whether the error is the socket&#39;s and temporary, as
+io.Error.is_temporary says: a loop that accepts pauses and goes on.</p>
+</div>
+<h3 id="Version"><a href="#Version">enum Version</a></h3>
+<pre>pub enum Version {
+    /// TLS 1.0. The system&#39;s library may refuse it whatever is asked.
+    Tls10
+    /// TLS 1.1. The system&#39;s library may refuse it whatever is asked.
+    Tls11
+    /// TLS 1.2.
+    Tls12
+    /// TLS 1.3.
+    Tls13
+}</pre>
+<p>A protocol version.</p>
+<h3 id="Config"><a href="#Config">struct Config</a></h3>
+<pre>pub struct Config {
+    /// A PEM file of the certificate authorities to trust; &#34;&#34; for none.
+    pub roots_file: string
+    /// A directory of them, hashed as `openssl rehash` leaves it; &#34;&#34; for
+    /// none. With neither a file nor a directory the system&#39;s default
+    /// store is used; with either, only what they hold.
+    pub roots_dir: string
+    /// A PEM file with this side&#39;s certificate, then the chain above it;
+    /// &#34;&#34; for none, which only a client may say.
+    pub cert_file: string
+    /// The PEM file with the private key of cert_file.
+    pub key_file: string
+    /// The lowest protocol version accepted; Tls12 by default.
+    pub min_version: <a href="#Version">Version</a>
+    /// The application protocols, most wanted first: a client offers
+    /// them, a server picks the first of its own that the client offers
+    /// and refuses a client that offers none of them. Empty for no ALPN.
+    pub alpn: <a href="prelude.html#List">List</a>[string]
+    /// The name a client verifies and sends, when the call names none:
+    /// dial takes it from here before the address.
+    pub server_name: string
+    /// A server asks for a client certificate and refuses a client
+    /// without one that the roots vouch for.
+    pub require_client_cert: bool
+    /// DO NOT set outside tests. The peer&#39;s certificate is not verified
+    /// at all: not its chain, not its name, not its dates. Anyone on the
+    /// path can be the peer.
+    pub insecure_skip_verify: bool
+}</pre>
+<p>What a client or a server needs to know before a handshake. config()
+and server_config() give the defaults; set fields from there.</p>
+<h3 id="Context"><a href="#Context">struct Context</a></h3>
+<pre>pub struct Context {
+    // private fields omitted
+}</pre>
+<p>A Config made ready: the roots, the certificate and the key loaded
+once, for any number of connections. A Context copies and crosses
+tasks; every copy is the same context.</p>
+<h4 id="Context.client"><a href="#Context.client">fn (Context) client</a></h4>
+<div class="method">
+<pre>pub fn (ctx: <a href="#Context">Context</a>) client(conn: own <a href="net.html#Conn">net.Conn</a>, server_name: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Conn">Conn</a>, <a href="#Error">Error</a>]</pre>
+<p>A client&#39;s session over conn, the handshake done: the server&#39;s
+chain is verified against the context&#39;s roots and server_name
+against its certificate, and server_name is sent so the server can
+pick one (an IP address is verified and not sent; an IPv6 one may
+be in brackets, &#34;[::1]&#34;, or not). conn&#39;s stop
+channel, if it has one, ends the handshake.</p>
+</div>
+<h4 id="Context.server"><a href="#Context.server">fn (Context) server</a></h4>
+<div class="method">
+<pre>pub fn (ctx: <a href="#Context">Context</a>) server(conn: own <a href="net.html#Conn">net.Conn</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Conn">Conn</a>, <a href="#Error">Error</a>]</pre>
+<p>A server&#39;s session over an accepted conn, the handshake done.</p>
+</div>
+<h4 id="Context.accepted"><a href="#Context.accepted">fn (Context) accepted</a></h4>
+<div class="method">
+<pre>pub fn (ctx: <a href="#Context">Context</a>) accepted(conn: own <a href="net.html#Conn">net.Conn</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Conn">Conn</a>, <a href="#Error">Error</a>]</pre>
+<p>A server&#39;s session over an accepted conn, the handshake left for
+handshake() or the first read or write: for a loop that accepts and
+hands the connection to a task, which a slow client must not hold
+up.</p>
+</div>
+<h4 id="Context.listener"><a href="#Context.listener">fn (Context) listener</a></h4>
+<div class="method">
+<pre>pub fn (ctx: <a href="#Context">Context</a>) listener(l: own <a href="net.html#Listener">net.Listener</a>) -&gt; <a href="#Listener">Listener</a></pre>
+<p>A net.Listener as a TLS one.</p>
+</div>
+<h3 id="Conn"><a href="#Conn">struct Conn</a></h3>
+<pre>pub struct Conn {
+    // private fields omitted
+}</pre>
+<p>A TLS session over a TCP connection; both end when it is dropped.
+Dropping does not say goodbye: the peer sees a truncated stream
+unless close() ran. One task uses a Conn at a time; it may be moved
+to another.</p>
+<h4 id="Conn.handshake"><a href="#Conn.handshake">fn (Conn) handshake</a></h4>
+<div class="method">
+<pre>pub fn (c: mut <a href="#Conn">Conn</a>) handshake() -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<p>Does the handshake if it is not done yet; read and write do it
+themselves. A client&#39;s fails with Certificate when the server&#39;s
+chain or name does not verify.</p>
+</div>
+<h4 id="Conn.recv"><a href="#Conn.recv">fn (Conn) recv</a></h4>
+<div class="method">
+<pre>pub fn (c: mut <a href="#Conn">Conn</a>) recv(max: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>Up to max bytes of what the peer sent, waiting until at least one
+is there. An empty string is the end of the stream, said by the
+peer&#39;s close_notify; a connection that just ends is Truncated. A
+read ended by the stop channel fails with Io(Cancelled) and may be
+made again. A max of 0 reads nothing: &#34;&#34; at once, whatever state
+the session is in, without a handshake and without touching the
+connection.</p>
+</div>
+<h4 id="Conn.send"><a href="#Conn.send">fn (Conn) send</a></h4>
+<div class="method">
+<pre>pub fn (c: mut <a href="#Conn">Conn</a>) send(data: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<p>Sends all of data, parking the task while the peer is slow to take
+it.</p>
+</div>
+<h4 id="Conn.read"><a href="#Conn.read">fn (Conn) read</a></h4>
+<div class="method">
+<pre>pub fn (c: mut <a href="#Conn">Conn</a>) read(max: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
+<p>recv, with the error as io.Reader carries it: a truncated stream is
+the system&#39;s &#34;connection reset&#34;, any other failure of TLS its
+&#34;protocol error&#34;, and last_error() has the whole of it. As for
+every Reader, a max of 0 is &#34;&#34; at once.</p>
+</div>
+<h4 id="Conn.write"><a href="#Conn.write">fn (Conn) write</a></h4>
+<div class="method">
+<pre>pub fn (c: mut <a href="#Conn">Conn</a>) write(data: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
+<p>send, with the error as io.Writer carries it; see read.</p>
+</div>
+<h4 id="Conn.last_error"><a href="#Conn.last_error">fn (Conn) last_error</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Conn">Conn</a>) last_error() -&gt; <a href="prelude.html#Option">Option</a>[<a href="#Error">Error</a>]</pre>
+<p>The error that ended the session, or its sending side, if one did:
+what read and write could only report as an io.Error.</p>
+</div>
+<h4 id="Conn.set_stop"><a href="#Conn.set_stop">fn (Conn) set_stop</a></h4>
+<div class="method">
+<pre>pub fn (c: mut <a href="#Conn">Conn</a>) set_stop(stop: chan ())</pre>
+<p>From now on a handshake, read or write that would wait fails with
+Io(Cancelled) once stop receives or closes.</p>
+</div>
+<h4 id="Conn.key_update"><a href="#Conn.key_update">fn (Conn) key_update</a></h4>
+<div class="method">
+<pre>pub fn (c: mut <a href="#Conn">Conn</a>) key_update() -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<p>Changes this side&#39;s traffic keys and asks the peer to change its
+own, which TLS 1.3 does without a new handshake. Fails with
+Protocol on an older version, and leaves the session as it was.</p>
+</div>
+<h4 id="Conn.close_write"><a href="#Conn.close_write">fn (Conn) close_write</a></h4>
+<div class="method">
+<pre>pub fn (c: mut <a href="#Conn">Conn</a>) close_write()</pre>
+<p>Ends this side&#39;s sending: close_notify goes out, so the peer reads
+a clean end, and the connection&#39;s sending half is closed
+(net.Conn&#39;s close_write). What the peer still sends arrives; TLS
+1.3 lets it be read, an older version does not, and either way
+close() takes it off the socket.</p>
+</div>
+<h4 id="Conn.close"><a href="#Conn.close">fn (Conn) close</a></h4>
+<div class="method">
+<pre>pub fn (c: own <a href="#Conn">Conn</a>) close()</pre>
+<p>Ends the session: sends close_notify, so the peer reads a clean
+end, and closes the connection. It does not wait for the peer&#39;s
+answer, nor for a peer that has stopped reading. Like any TCP
+connection, one closed while the peer is still sending may lose the
+end of what it sent itself: when both sides talk, the side that
+reads last closes last.</p>
+</div>
+<h4 id="Conn.version"><a href="#Conn.version">fn (Conn) version</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Conn">Conn</a>) version() -&gt; string</pre>
+<p>The protocol version in use, as the library names it: &#34;TLSv1.3&#34;.</p>
+</div>
+<h4 id="Conn.cipher"><a href="#Conn.cipher">fn (Conn) cipher</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Conn">Conn</a>) cipher() -&gt; string</pre>
+<p>The cipher suite in use, as the library names it:
+&#34;TLS_AES_256_GCM_SHA384&#34;; &#34;&#34; before the handshake.</p>
+</div>
+<h4 id="Conn.alpn"><a href="#Conn.alpn">fn (Conn) alpn</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Conn">Conn</a>) alpn() -&gt; <a href="prelude.html#Option">Option</a>[string]</pre>
+<p>The application protocol the handshake agreed on, or None when ALPN
+was not used.</p>
+</div>
+<h4 id="Conn.peer_certificate"><a href="#Conn.peer_certificate">fn (Conn) peer_certificate</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Conn">Conn</a>) peer_certificate() -&gt; <a href="prelude.html#Option">Option</a>[<a href="#Certificate">Certificate</a>]</pre>
+<p>The certificate the peer presented, or None when it sent none: a
+client that was not asked for one, or a session before its
+handshake. Verified, unless the Config said not to.</p>
+</div>
+<h3 id="Certificate"><a href="#Certificate">struct Certificate</a></h3>
+<pre>pub struct Certificate {
+    /// The subject&#39;s name as RFC 2253 writes it: &#34;CN=localhost,O=Test&#34;.
+    pub subject: string
+    /// The issuer&#39;s name, in the same form.
+    pub issuer: string
+    /// The start of the validity, UTC, as RFC 3339: &#34;2026-01-31T00:00:00Z&#34;.
+    pub not_before: string
+    /// The end of the validity, in the same form.
+    pub not_after: string
+    /// The DNS names of the subjectAltName extension.
+    pub dns_names: <a href="prelude.html#List">List</a>[string]
+    /// Its IP addresses: IPv4 dotted, IPv6 as eight groups of hex digits
+    /// with none left out.
+    pub ip_addresses: <a href="prelude.html#List">List</a>[string]
+}</pre>
+<p>What a peer&#39;s certificate says about itself.</p>
+<h3 id="Listener"><a href="#Listener">struct Listener</a></h3>
+<pre>pub struct Listener {
+    // private fields omitted
+}</pre>
+<p>A listening socket whose connections are TLS sessions.</p>
+<h4 id="Listener.accept"><a href="#Listener.accept">fn (Listener) accept</a></h4>
+<div class="method">
+<pre>pub fn (l: <a href="#Listener">Listener</a>) accept() -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Conn">Conn</a>, <a href="#Error">Error</a>]</pre>
+<p>Waits for a connection. The handshake is not done here but by the
+connection&#39;s handshake(), or its first read or write, so that the
+task that accepts is not held up by a slow client: an Err from
+accept is the listener&#39;s, never one client&#39;s.</p>
+</div>
+<h4 id="Listener.addr"><a href="#Listener.addr">fn (Listener) addr</a></h4>
+<div class="method">
+<pre>pub fn (l: <a href="#Listener">Listener</a>) addr() -&gt; string</pre>
+<p>The address the listener is bound to, as net&#39;s addr().</p>
+</div>
+<h4 id="Listener.set_stop"><a href="#Listener.set_stop">fn (Listener) set_stop</a></h4>
+<div class="method">
+<pre>pub fn (l: mut <a href="#Listener">Listener</a>) set_stop(stop: chan ())</pre>
+<p>From now on accept() fails with Io(Cancelled) once stop receives or
+closes; accepted connections watch it too.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

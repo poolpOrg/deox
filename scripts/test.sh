@@ -143,10 +143,27 @@ check_paths() {
 
 # What a push of prose or editor support alone is checked by
 # (prose.yml): the guards over the tree, the pages of docs/ against the
-# programs they show, the grammar, the formatter over every file.
+# programs they show, the grammar, the formatter over every file, and
+# the website against the tree it is built from.
 job_prose() {
 	job_lint
 	run_tests prose "$skips_fast" . ./editors ./internal/tutorial ./internal/doc ./internal/format
+	check_htdocs
+}
+
+# The website is committed as htdocs/build.py writes it from the tree,
+# because the server pulls the repository and serves htdocs/ as it is:
+# a commit that changes a page's source, an example or a package's
+# documentation without running the build would publish stale pages.
+check_htdocs() {
+	local driver
+	driver=$(build_driver)
+	DEOX=$driver python3 -I htdocs/build.py > /dev/null
+	if [ -n "$(git status --porcelain -- htdocs)" ]; then
+		echo "htdocs/ is not what htdocs/build.py writes from this tree; run it and commit what changed:" >&2
+		git status --short -- htdocs >&2
+		return 1
+	fi
 }
 
 # Everything but the driver and the backends.

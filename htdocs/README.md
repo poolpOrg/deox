@@ -21,8 +21,11 @@ Hand-written, and committed:
 - `build.py`: writes the rest (below). `check.py` checks the code on the
   pages. `404.html`, `CNAME`.
 
-Written by `build.py`, and not committed (`.gitignore` keeps only the
-list above):
+Written by `build.py`, and committed with the rest, because the server
+pulls the repository and serves `htdocs/` as it is. Run `build.py`
+before committing a change to the pages, the examples, the
+documentation or the standard library; `scripts/test.sh ci-job prose`
+fails when `htdocs/` is not what the script writes from the tree.
 
 - `std/`: the reference of every package of the standard library,
   `deox doc -html`, dressed as the site.
@@ -55,8 +58,9 @@ answers the playground; `python3 -m http.server -d htdocs` serves the
 pages alone, with the playground unable to compile. `build.py --clean`
 removes what a build wrote.
 
-Build again whenever the repository changes: the pages under `std/`,
-`docs/` and `examples/` are only as current as the last run.
+Build again whenever the repository changes, and commit the result:
+the pages under `std/`, `docs/` and `examples/` are only as current as
+the last run.
 
 ## Playground
 
@@ -90,11 +94,12 @@ compile.
 
 ## Publishing
 
-Nothing publishes this directory for now: GitHub Pages is off for the
-repository, and no workflow deploys it. `CNAME` names deox.cc for the
-day it is served again; `build.py`, `check.py` and this file are not
-part of the site. To publish by hand: build, then copy `htdocs/` to the
-server, and run `deox-play` there.
+The server pulls the repository on a timer and serves `htdocs/` as it
+is: a push to `main` with a fresh build publishes it. GitHub Pages is
+off for the repository, and no workflow deploys it; `CNAME` names
+deox.cc. `build.py`, `check.py`, `presets.json` and this file are in
+the directory but are not pages. The playground needs `deox-play`
+running on the server, behind `/api/` (above).
 
 ## Keeping the code honest
 

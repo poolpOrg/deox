@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Coming from Python · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../playground.html">Playground</a>
+    <a href="../docs/README.html" aria-current="page">Docs</a>
+    <a href="../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>from-python.md</b></nav>
+<main>
+<h1 id="coming-from-python"><a href="#coming-from-python">Coming from Python</a></h1>
+<p>&lt;!-- snippets: tutorial/code/from_python.dx --&gt;</p>
+<p>The program is compiled before it runs, and every value has a type the
+compiler knows. In exchange you get a native executable, errors found
+before the first run, and tasks that use every core. The syntax is
+braces rather than indentation, and <code>deox fmt</code> does the layout. Every
+snippet in the right-hand column is a line of
+[<code>tutorial/code/from_python.dx</code>](tutorial/code/from_python.dx), which
+the test suite compiles.</p>
+<table>
+<thead>
+<tr><th>In Python</th><th>Here</th></tr>
+</thead>
+<tbody>
+<tr><td><code>x = 42</code> (never reassigned)</td><td><code>let x = 42</code></td></tr>
+<tr><td><code>total = 0</code> (reassigned later)</td><td><code>mut total = 0</code></td></tr>
+<tr><td><code>ok = True and not False</code></td><td><code>let ok = true &amp;&amp; !false</code></td></tr>
+<tr><td><code>def square(x: int) -&gt; int:</code></td><td><code>fn square(x: int) -&gt; int { return x * x }</code></td></tr>
+<tr><td><code>def dial(addr, timeout=30):</code>, <code>dial(a, timeout=5)</code></td><td><code>fn dial(addr: string, timeout: int = 30)</code>, <code>dial(a, timeout: 5)</code></td></tr>
+<tr><td><code>def total(*xs):</code>, <code>total(*numbers)</code></td><td><code>fn total(xs: ..int) -&gt; int</code>, <code>total(..numbers)</code></td></tr>
+<tr><td><code>xs = []</code></td><td><code>mut xs = List[int]()</code></td></tr>
+<tr><td><code>xs.append(3)</code></td><td><code>xs.push(3)</code></td></tr>
+<tr><td><code>n = len(xs)</code></td><td><code>let n = xs.len()</code></td></tr>
+<tr><td><code>last = xs[-1]</code></td><td><code>let last = xs[n - 1]</code></td></tr>
+<tr><td><code>xs[10] if len(xs) &gt; 10 else 0</code></td><td><code>let maybe = xs.get(10) or 0</code></td></tr>
+<tr><td><code>xs.sort()</code></td><td><code>xs.sort(fn(a, b) { return a &lt; b })</code></td></tr>
+<tr><td><code>squares = [v * v for v in xs]</code></td><td><code>let squares = xs.map(fn(v) =&gt; v * v)</code></td></tr>
+<tr><td><code>evens = [v for v in range(10) if v % 2 == 0]</code></td><td><code>collect(filter(range(0, 10), fn(v) =&gt; v % 2 == 0))</code></td></tr>
+<tr><td><code>ages = {}</code></td><td><code>mut ages = Map[string, int]()</code></td></tr>
+<tr><td><code>ages["ada"] = 36</code></td><td><code>ages["ada"] = 36</code></td></tr>
+<tr><td><code>age = ages.get("bob", 0)</code></td><td><code>let age = ages.get("bob") or 0</code></td></tr>
+<tr><td><code>if "ada" in ages:</code></td><td><code>if ages.contains("ada") {</code></td></tr>
+<tr><td><code>for k, v in ages.items():</code></td><td><code>for (k, v) in ages {</code></td></tr>
+<tr><td><code>seen = set()</code></td><td><code>mut seen = Set[string]()</code></td></tr>
+<tr><td><code>for i in range(5):</code></td><td><code>for i in 0..5 {</code></td></tr>
+<tr><td><code>for v in xs:</code></td><td><code>for v in xs {</code></td></tr>
+<tr><td><code>for i, v in enumerate(xs):</code></td><td><code>for (i, v) in enumerate(xs.copy().into_iter()) {</code></td></tr>
+<tr><td><code>while total &gt; 100:</code></td><td><code>while total &gt; 100 {</code></td></tr>
+<tr><td><code>num, word = pair</code></td><td><code>let (num, word) = pair</code></td></tr>
+<tr><td><code>"several" if n &gt; 1 else "one"</code></td><td><code>if n &gt; 1 { "several" } else { "one" }</code></td></tr>
+<tr><td><code>match colour:</code> with <code>case Colour.RED:</code></td><td><code>let label = match colour {</code> with <code>Red   =&gt; "stop"</code></td></tr>
+<tr><td><code>@dataclass class User:</code></td><td><code>struct User {</code></td></tr>
+<tr><td><code>def greeting(self) -&gt; str:</code></td><td><code>fn (u: User) greeting() -&gt; string</code></td></tr>
+<tr><td>a method that changes <code>self</code></td><td><code>fn (u: mut User) birthday()</code></td></tr>
+<tr><td><code>u = User(name="ada", age=36)</code></td><td><code>mut u = User{ name: "ada", age: 36 }</code></td></tr>
+<tr><td><code>class Colour(Enum):</code></td><td><code>enum Colour {</code></td></tr>
+<tr><td><code>raise LookupError(name)</code></td><td><code>return Err(NoSuchUser(name: name.copy()))</code></td></tr>
+<tr><td><code>found = lookup(users, "ada")</code> (may raise)</td><td><code>let found = lookup(users, "ada")?</code></td></tr>
+<tr><td><code>try: ... except LookupError as e:</code></td><td><code>match lookup(users, "bob") {</code> with <code>Err(e)    =&gt; print(e.message())</code></td></tr>
+<tr><td><code>f"{name} is {age}, pi is {pi:.2f}"</code></td><td><code>f"{name} is {found.age}, pi is {pi:.2f}"</code></td></tr>
+<tr><td><code>"a,b,c".split(",")</code></td><td><code>strings.split("a,b,c", ",")</code></td></tr>
+<tr><td><code>"-".join(parts)</code></td><td><code>strings.join(parts, "-")</code></td></tr>
+<tr><td><code>name.upper()</code></td><td><code>strings.to_upper(name)</code></td></tr>
+<tr><td><code>int("12")</code></td><td><code>strings.parse_int("12") or 0</code></td></tr>
+<tr><td><code>"  hi  ".strip()</code></td><td><code>strings.trim_space("  hi  ")</code></td></tr>
+<tr><td><code>"d" in name</code></td><td><code>strings.contains(name, "d")</code></td></tr>
+<tr><td><code>name[0:2]</code></td><td><code>name[0..2]</code></td></tr>
+<tr><td><code>open(path).read()</code></td><td><code>os.read_file("/etc/hostname")</code></td></tr>
+<tr><td><code>with open(path) as f:</code></td><td><code>with f = os.open("/etc/hostname")? {</code></td></tr>
+<tr><td><code>json.loads(text)</code></td><td><code>json.parse("{\"n\": 1}")?</code></td></tr>
+<tr><td><code>assert square(4) == 16, "square"</code></td><td><code>assert(square(4) == 16, "square")</code></td></tr>
+<tr><td><code>sys.argv</code></td><td><code>os.args()</code></td></tr>
+</tbody>
+</table>
+<h2 id="three-things-that-will-surprise-you"><a href="#three-things-that-will-surprise-you">Three things that will surprise you</a></h2>
+<p><strong>Assignment moves; it does not alias.</strong> In Python <code>b = a</code> gives one
+list two names, and a change through <code>b</code> shows through <code>a</code>. Here a
+value has one owner. <code>let b = a</code> moves the list to <code>b</code>, and using <code>a</code>
+afterwards is a compile error that tells you to write <code>a.copy()</code> if you
+want two lists. Passing a value to a function lends it for the call and
+you keep it, unless the function's parameter says <code>own</code>. Nothing is
+freed late and nothing is collected: a value is released when its owner
+goes out of scope. <a href="tutorial/04-ownership.html">Chapter 4</a> walks through
+the compiler's messages.</p>
+<p><strong>There is no None and there are no exceptions.</strong> A value that may be
+missing has the type <code>Option[T]</code> and a function that may fail returns a
+<code>Result[T, E]</code>. You cannot reach the value without saying what happens
+otherwise: <code>or</code> gives a default, <code>?</code> passes the error to the caller,
+<code>match</code> handles each case. Forgetting is a compile error, so the
+failure you did not think about is found before the program runs
+rather than in production. A <code>panic</code> exists, for bugs; it ends the
+program and is not caught.</p>
+<p><strong>Numbers and strings are what the machine has.</strong> An <code>int</code> is 64 bits
+and panics when arithmetic overflows; it does not grow. There are
+several integer types and they do not mix: <code>size(i)</code> and <code>int(n)</code>
+convert, and <code>/</code> on two integers is an integer. A <code>string</code> is UTF-8
+bytes: <code>s.len()</code> counts bytes and <code>s[0]</code> is a byte, so <code>"é".len()</code> is 2.
+<code>strings.runes(s)</code> walks the characters when that is what you want.</p>
+<p>Smaller differences: a default is evaluated at each call that needs it,
+not once when the function is defined, so <code>items: List[int] = List()</code>
+is a new list every time; there are no keyword-only arguments and no
+<code>**kwargs</code>; there is no inheritance, an <code>interface</code> and an <code>enum</code> cover
+its uses; a <code>Map</code> is walked in no fixed order; and a test is a function
+marked <code>@test</code> in a <code>_test.dx</code> file, run by <code>deox test DIR</code>.</p>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

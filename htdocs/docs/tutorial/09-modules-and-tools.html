@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>9. Modules, packages and the tools · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../../index.html"><img src="../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../index.html#features">Features</a>
+    <a href="../../personas.html">Who for</a>
+    <a href="../../playground.html">Playground</a>
+    <a href="../../docs/README.html" aria-current="page">Docs</a>
+    <a href="../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../index.html">deox</a> › docs › tutorial › <b>09-modules-and-tools.md</b></nav>
+<main>
+<h1 id="9-modules-packages-and-the-tools"><a href="#9-modules-packages-and-the-tools">9. Modules, packages and the tools</a></h1>
+<h2 id="packages"><a href="#packages">Packages</a></h2>
+<p>A package is a directory. Every <code>.dx</code> file in it belongs to it, and
+there is no package line: the package's name is the directory's name.
+<code>pub</code> exports a declaration; everything else is private to the package.</p>
+<p>Here is a package <code>slug</code>, in a directory <code>textkit/slug</code>:</p>
+<pre class="code" data-lang="dx">// Slugs: text made safe for a URL path.
+//
+//   slug.make("Hello, World!")   // "hello-world"
+
+/// The longest slug make returns, in bytes.
+pub let max_len: size = 64
+
+/// A lower-case slug of s: runs of anything but ASCII letters and digits
+/// become one hyphen, and none is left at either end.
+pub fn make(s: string) -&gt; string {
+    mut out = strbuf()
+    mut gap = false
+    for i in 0..s.len() {
+        if out.len() &gt;= max_len { break }
+        let c = lower(s[i])
+        if is_word(c) {
+            if gap &amp;&amp; out.len() &gt; 0 { out.push_byte('-') }
+            out.push_byte(c)
+            gap = false
+        } else {
+            gap = true
+        }
+    }
+    return out.into_string()
+}
+
+fn lower(c: u8) -&gt; u8 {
+    if c &gt;= 'A' &amp;&amp; c &lt;= 'Z' { return c + 32 }
+    return c
+}
+
+fn is_word(c: u8) -&gt; bool { return c &gt;= 'a' &amp;&amp; c &lt;= 'z' || c &gt;= '0' &amp;&amp; c &lt;= '9' }</pre>
+<p>The <code>//</code> comment that opens the file is the package's overview, and a
+<code>///</code> comment documents the declaration below it. <code>deox doc</code> prints
+both:</p>
+<pre class="code">deox doc slug          # in textkit/: the package
+deox doc slug make     # one declaration in full
+deox doc -html -o site slug</pre>
+<h2 id="modules"><a href="#modules">Modules</a></h2>
+<p>A module is a directory tree with an <code>deox.mod</code> at its root. The file
+gives the module its import prefix:</p>
+<pre class="code">module example.com/textkit</pre>
+<p>A package is imported by the module's prefix followed by its directory:
+<code>import "example.com/textkit/slug"</code>. A path whose first element has no
+dot, like <code>strings</code> or <code>os</code>, is the standard library and needs no
+manifest.</p>
+<p>A second module, <code>app</code>, uses the first. Its manifest names the
+dependency and where to find it, here a directory next to it:</p>
+<pre class="code">module example.com/app
+require example.com/textkit ../textkit</pre>
+<pre class="code" data-lang="dx">import "example.com/textkit/slug"
+import "os"
+
+fn main() {
+    let args = os.args()
+    if args.len() &lt; 2 {
+        eprint("usage: slugify TEXT...")
+        os.exit(2)
+    }
+    for i in 1..args.len() {
+        print(slug.make(args[i]))
+    }
+}</pre>
+<pre class="code">cd app
+deox build -o slugify cmd/slugify
+./slugify "Hello, World!" "Ten Chapters"</pre>
+<pre class="code">hello-world
+ten-chapters</pre>
+<p>A module may hold several programs; each is a package with a <code>main</code>.
+A package under a directory named <code>internal</code> can only be imported from
+the tree that contains that directory.</p>
+<h2 id="dependencies-from-git"><a href="#dependencies-from-git">Dependencies from git</a></h2>
+<p>A dependency that lives elsewhere is written with the URL it is fetched
+from, in full, and a version: a tag, a branch or a commit. There is no
+registry and no short form.</p>
+<pre class="code">module example.com/app
+require example.com/textkit https://git.example.com/textkit.git v0.1.0</pre>
+<p>The compiler never touches the network. Building now stops with:</p>
+<pre class="code">cmd/slugify:0:0: example.com/app requires example.com/textkit from git, but there is no deox.lock: run deox get</pre>
+<p><code>deox get .</code> fetches each git dependency into the module cache and
+writes two files next to the manifest. <code>deox.lock</code> pins every module
+of the build to a commit:</p>
+<pre class="code">// Written by deox get: every git dependency of the build, direct or not, pinned to a commit.
+example.com/textkit https://git.example.com/textkit.git v0.1.0 f3bc507e96b87255840ace1d573e072c37819ff6</pre>
+<p>and <code>deox.sum</code> records the hash of what was fetched, the tree and its
+manifest, as <code>go.sum</code> does:</p>
+<pre class="code">example.com/textkit f3bc507e96b87255840ace1d573e072c37819ff6 h1:4ab68c5c679d8225ab863068ed8aab82df11c5fa5d0cd6d05a224c6f401c39cb
+example.com/textkit f3bc507e96b87255840ace1d573e072c37819ff6/deox.mod h1:ed5a08cc33413c46bbef708ef235918fd70a6b58d9f583de6af22d50989a879c</pre>
+<p>Commit both. From then on the build uses exactly those commits, and
+<code>deox get</code> stops if a repository serves something else for one of
+them.</p>
+<p><code>deox mod tidy</code> removes the requires that nothing imports and brings
+both files up to date. <code>deox mod verify</code> hashes the cache again and
+compares it with <code>deox.sum</code>:</p>
+<pre class="code">example.com/textkit at 90276db58a0a: ok</pre>
+<h2 id="tests"><a href="#tests">Tests</a></h2>
+<p>A test is a function marked <code>@test</code> in a file whose name ends in
+<code>_test.dx</code>. It fails by panicking, which is what <code>assert</code> does, or by
+returning an <code>Err</code>. Test files are part of the package, so they see its
+private names.</p>
+<pre class="code" data-lang="dx">import "strings"
+
+@test fn plain_words() {
+    assert(make("Hello, World!") == "hello-world", make("Hello, World!"))
+    assert(make("  a  b  ") == "a-b", "spaces at the ends")
+    assert(make("") == "", "empty")
+}
+
+@test fn is_bounded() {
+    let long = strings.repeat("ab ", 100)
+    assert(make(long).len() &lt;= max_len, "longer than max_len")
+}
+
+@bench fn make_short(n: int) {
+    for _ in 0..n { discard make("The Quick Brown Fox") }
+}</pre>
+<pre class="code">deox test slug</pre>
+<pre class="code">ok   plain_words (1ms)
+ok   is_bounded (1ms)
+ok: 2 passed</pre>
+<p>Each test runs in a process of its own, so one that crashes does not
+take the others with it.</p>
+<p>A doc comment can carry an example. Write a line that says <code>Example:</code>
+and nothing else, then the code, indented further:</p>
+<pre class="code" data-lang="dx">/// The slug of s.
+///
+/// Example:
+///
+///     assert(slug.make("Hello, World!") == "hello-world", "the slug")
+pub fn make(s: string) -&gt; string {</pre>
+<p>The example is written as code that imports the package would be,
+with <code>slug.make</code>. <code>deox test</code> runs it as a test of its own,
+<code>example_make</code>, so an example that no longer works fails the build of
+the tests. <code>deox doc</code> shows it as it is written.</p>
+<h2 id="benchmarks-and-coverage"><a href="#benchmarks-and-coverage">Benchmarks and coverage</a></h2>
+<p>A <code>@bench</code> function takes an iteration count and runs its body that
+many times. <code>deox test -bench slug</code> runs the tests, then each
+benchmark, and reports the time per iteration:</p>
+<pre class="code">bench make_short                              114 ns/op  (6400000 iterations)</pre>
+<p><code>deox test -cover slug</code> adds the share of the package's statements
+the tests ran to the last line, <code>ok: 2 passed, coverage: 100.0% of
+statements</code>. To see which ones, keep the profile:</p>
+<pre class="code">deox test -cover -coverprofile=cover.out slug
+deox cover -func=cover.out
+deox cover -html=cover.out -o cover.html</pre>
+<pre class="code">slug/slug.dx:10:	make		100.0%
+slug/slug.dx:27:	lower		100.0%
+slug/slug.dx:32:	is_word		100.0%
+total:			(statements)	100.0%</pre>
+<p>Run <code>deox cover</code> from the module's root: the profile names files by
+their path from there.</p>
+<h2 id="fuzzing"><a href="#fuzzing">Fuzzing</a></h2>
+<p>A <code>@fuzz</code> function takes an input and fails by panicking. Put one in a
+test file to say that something must hold for every input, such as a
+parser that never panics:</p>
+<pre class="code" data-lang="dx">@fuzz fn make_is_bounded(text: string) {
+    assert(make(text).len() &lt;= max_len, "longer than max_len")
+}</pre>
+<p><code>deox test</code> runs it on the empty input and on each file of
+<code>testdata/fuzz/make_is_bounded</code>, its corpus. <code>deox test
+-fuzz=make_is_bounded -fuzztime=1m slug</code> makes inputs for a minute,
+guided by which code each one reaches. When one makes the function
+fail, it is written into the corpus and the run stops; from then on
+<code>deox test</code> fails on that input until the bug is fixed, so the file
+belongs in the repository.</p>
+<h2 id="profiling"><a href="#profiling">Profiling</a></h2>
+<p>Any program writes a CPU profile when <code>DEOX_CPUPROFILE</code> names a file,
+and <code>deox prof</code> reads it. Build with <code>-profile</code> to get whole call
+stacks. Take a program that is slow on purpose:</p>
+<pre class="code" data-lang="dx">fn is_prime(n: int) -&gt; bool {
+    if n &lt; 2 { return false }
+    mut d = 2
+    while d * d &lt;= n {
+        if n % d == 0 { return false }
+        d += 1
+    }
+    return true
+}
+
+fn count_primes(limit: int) -&gt; int {
+    mut count = 0
+    for n in 0..limit {
+        if is_prime(n) { count += 1 }
+    }
+    return count
+}
+
+fn main() {
+    print(f"{count_primes(3000000)} primes below 3000000")
+}</pre>
+<pre class="code">deox build -profile -o primes primes.dx
+DEOX_CPUPROFILE=cpu.prof ./primes
+deox prof cpu.prof</pre>
+<pre class="code">216816 primes below 3000000
+Type: cpu (nanoseconds)
+Duration: 1.39s, sampled 1.13s (81.37%)
+Total: 1.13s in 6 stacks
+      flat    flat%     sum%        cum     cum%  function
+     1.13s  100.00%  100.00%      1.13s  100.00%  main.is_prime
+       0ns    0.00%  100.00%      1.13s  100.00%  dx_task_entry
+       0ns    0.00%  100.00%      1.13s  100.00%  main.count_primes
+       0ns    0.00%  100.00%      1.13s  100.00%  main.main</pre>
+<p>The times are from one run on one machine; yours will differ.
+<code>deox prof -tree</code> prints the call tree and <code>-html OUT</code> writes a flame
+graph. <code>DEOX_MEMPROFILE=FILE</code> does the same for allocations. The file
+is in pprof's format, so <code>go tool pprof</code> reads it too.</p>
+<h2 id="debugging"><a href="#debugging">Debugging</a></h2>
+<p><code>deox build -g</code> makes a build that gdb and lldb follow in the <code>.dx</code>
+source: breakpoints by file and line or by function, stepping by
+statement, and values, backtraces and tasks shown as the source reads.
+The build carries a script that teaches gdb all of this; gdb loads it
+once you have told it to trust the directory, with a line in
+<code>~/.config/gdb/gdbinit</code>:</p>
+<pre class="code">add-auto-load-safe-path /home/me/src</pre>
+<pre class="code">deox build -g -o primes primes.dx
+gdb ./primes</pre>
+<pre class="code">(gdb) break primes.dx:14
+(gdb) run
+Thread 4 "primes" hit Breakpoint 1, dxe_main_f_count_primes (p_limit=3000000) at primes.dx:14
+14	        if is_prime(n) { count += 1 }
+(gdb) bt
+#0  main.count_primes (limit=3000000) at primes.dx:14
+#1  0x000055555557041c in main.main () at primes.dx:20
+(gdb) deox-locals
+limit = 3000000
+count = 0
+n = 0
+(gdb) break main.is_prime
+(gdb) continue
+(gdb) bt
+#0  main.is_prime (n=0) at primes.dx:2
+#1  0x0000555555570330 in main.count_primes (limit=3000000) at primes.dx:14
+#2  0x000055555557041c in main.main () at primes.dx:20
+(gdb) info tasks
+  Id   State                          Where
+* 1    running on worker 1 (thread 4) main.is_prime at primes.dx:2</pre>
+<p><code>deox-locals</code> lists a frame's variables under their own names; a
+string, a list, an enum or a struct prints as you would write it.
+<code>info tasks</code> lists every task and what it waits on, and <code>task N</code> shows
+the stack of one that is parked. Under gdb's own commands, <code>print</code> and
+<code>info locals</code>, a variable goes by the name of the generated C: a local
+is its name and a number, <code>count_1</code>, a parameter <code>limit</code> is <code>p_limit</code>,
+and the function is <code>dxe_main_f_count_primes</code>, which is also what gdb
+calls it on the line it prints when the program stops.
+<a href="../debugging.html">Debugging</a> has the rest: lldb, core files after a
+panic, and what <code>step</code> does.</p>
+<p>A panic prints the stack of the task that panicked. In a <code>-g</code> build the
+frames carry files and lines.</p>
+<h2 id="the-rest-of-the-driver"><a href="#the-rest-of-the-driver">The rest of the driver</a></h2>
+<p><code>deox run PATH ARG...</code> builds a program into the cache and runs it
+with the arguments, which is the quick way to try a file. <code>deox
+version</code> says which compiler this is and which C compiler it will use.
+<code>deox fmt -</code> formats standard input to standard output, for an editor
+that formats a buffer.</p>
+<p><code>deox fix PATH</code> makes the changes the compiler's errors spell out when
+there is one change to make: <code>mut</code> for <code>var</code>, <code>mut</code> on a <code>let</code> that is
+assigned, <code>&amp;</code> on an argument to a mut parameter, an import nothing
+uses removed. It checks again after each round and prints a line for
+each fix; <code>deox fix -n</code> lists them and writes nothing. Your editor
+offers the same fixes, and the arms a match lacks, as quick fixes.</p>
+<p><code>deox test DIR/...</code> tests every package below <code>DIR</code>, a line each, and
+with <code>-cover</code> reports the coverage of them all. A command's flags come
+before its path, in any order: <code>deox test -p 2 -cover -backend=llvm
+std/...</code>.</p>
+<p><code>deox build -target linux/arm64</code> cross-compiles when a C compiler for
+the target is installed. <code>deox build -backend=llvm</code> emits LLVM IR for
+your functions and needs clang 15 or later; tests and coverage work
+under either backend, and the two give the same profile. <code>deox mod
+vendor</code> copies a module's dependencies under <code>vendor/</code>, from which it
+is then built without the network. <code>deox lsp</code> is the language
+server your editor talks to.</p>
+<p>Next: <a href="10-calling-c.html">calling C</a>.</p>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../main.js" defer></script>
+</body>
+</html>
