@@ -1,0 +1,120 @@
+// Checked effects, step 1 (docs/effects.md): @noblock promises that a
+// function and everything it reaches never parks the task. Within the
+// package the effect is inferred, so only the functions that promise it
+// are reported, at the operation that parks, with the chain of calls
+// that leads there. Across packages only what is written counts.
+import "time"
+import "strings"
+
+fn leaf(ch: chan int) -> int {
+    return <-ch or 0                                // ERROR "top is @noblock, but it calls middle (line 19), which calls leaf (line 14), which receives from a channel, and a receive may park the task; receive in a select with a default arm, or remove @noblock"
+}
+
+fn middle(ch: chan int) -> int {
+    return leaf(ch) + 1
+}
+
+@noblock
+fn top(ch: chan int) -> int {
+    return middle(ch)
+}
+
+// Functions that call each other keep the effect together, and lose it
+// together: each annotated one names its own chain.
+@noblock
+fn even(n: int) -> bool {
+    if n == 0 { return true }
+    return odd(n - 1)
+}
+
+@noblock
+fn odd(n: int) -> bool {
+    if n == 0 { return false }
+    return even(n - 1)
+}
+
+@noblock
+fn ping(ch: chan int, n: int) {
+    if n > 0 { pong(ch, n - 1) }
+}
+
+@noblock
+fn pong(ch: chan int, n: int) {
+    ch <- n                                         // ERROR "ping is @noblock, but it calls pong (line 38), which sends on a channel, and a send may park the task; send in a select with a default arm, or remove @noblock" // ERROR "pong is @noblock, but it sends on a channel"
+    ping(ch, n)
+}
+
+// Another package's function keeps the effect only when its declaration
+// says so; a builtin likewise.
+@noblock
+fn nap() {
+    time.sleep(time.millisecond)                    // ERROR "nap is @noblock, but it calls time.sleep, which is not declared @noblock (package time); declare it there, or remove @noblock"
+}
+
+@noblock
+fn say(s: string) {
+    print(s)                                        // ERROR "say is @noblock, but it calls print, a builtin that is not declared @noblock; use what the runtime declares @noblock, or remove @noblock"
+}
+
+fn work() { }
+
+// What never parks: arithmetic, the collections' builtins that are
+// declared @noblock, a select with a default arm, a spawn.
+@noblock
+fn fine(xs: mut List[int], ch: chan int) -> size {
+    let mut n = xs.len()
+    xs.push(1)
+    n += strings.index("abc", "c") or 0
+    select {
+        case v := <-ch: n += 1
+        default: n += 2
+    }
+    spawn work()
+    return n
+}
+
+// A function value's effects are not known, and so are not kept.
+@noblock
+fn through(f: fn() -> int) -> int {
+    return f()                                      // ERROR "through is @noblock, but it calls a function value, whose effects are not known; call a named function (a function value with a declared effect is docs/effects.md step 6), or remove @noblock"
+}
+
+fn apply(f: fn() -> int) -> int {
+    return f()
+}
+
+// A closure written in the body is part of its reach.
+@noblock
+fn closes(ch: chan int) -> int {
+    return apply(fn() -> int { return <-ch or 0 })   // ERROR "closes is @noblock, but it receives from a channel"
+}
+
+// The drop of a value the function owns is a call too.
+struct Waiter {
+    ch: chan int
+}
+
+fn (w: own Waiter) drop() {
+    w.ch <- 1                                       // ERROR "waits is @noblock, but it drops a Waiter, which calls Waiter.drop (line 103), which sends on a channel"
+}
+
+@noblock
+fn waits(ch: own chan int) {
+    let w = Waiter{ ch: ch }
+}
+
+interface Filter {
+    @noblock fn run(mut, buf: mut []f32)
+    @nopanic fn reset(mut)                          // ERROR "@nopanic is not checked yet (docs/effects.md, step 3): remove it until it is"
+}
+
+@noalloc                                            // ERROR "@noalloc is not checked yet (docs/effects.md, step 2): remove it until it is"
+fn quiet() { }
+
+@realtime                                           // ERROR "@realtime is not checked yet (docs/effects.md, step 4): remove it until it is"
+fn tick() { }
+
+@noblock struct Reg { }                             // ERROR "@noblock belongs before a function, not before a struct; remove it"
+
+@noblock(1)                                         // ERROR "@noblock takes nothing: remove the parentheses"
+fn args() { }

@@ -728,12 +728,18 @@ func (p *Parser) parseInterface(pos token.Pos, attrs []*ast.Attr, pub bool) *ast
 	p.expect(token.LBRACE)
 	p.skipNewlines()
 	for !p.is(token.RBRACE) && !p.is(token.EOF) {
+		// A method may carry attributes, as a function does: the
+		// effects of docs/effects.md are promised on the interface.
+		attrs := p.parseAttrs()
 		switch declKind(p.tok) {
 		case token.TYPE:
+			if len(attrs) > 0 {
+				p.errorf(attrs[0].At, "an attribute goes before a method of the interface, not before a type")
+			}
 			p.next()
 			d.AssocTypes = append(d.AssocTypes, p.expectIdent())
 		case token.FN:
-			m := p.parseFunc(p.tok.Pos, nil, true, true)
+			m := p.parseFunc(p.tok.Pos, attrs, true, true)
 			d.Methods = append(d.Methods, m)
 		default:
 			p.errorExpected("'fn' or 'type' in interface")

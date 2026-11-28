@@ -138,6 +138,30 @@ func TestInterfaceReceiverMode(t *testing.T) {
 	}
 }
 
+// TestInterfaceMethodAttrs reads an attribute before an interface
+// method, on its line or on the one above, as before a function: an
+// effect of docs/effects.md is promised on the interface.
+func TestInterfaceMethodAttrs(t *testing.T) {
+	f := parseOK(t, "interface Filter {\n @noblock fn run(mut, buf: mut []f32)\n @nopanic\n fn reset(mut)\n fn name() -> string\n}")
+	d := f.Decls[0].(*ast.InterfaceDecl)
+	if len(d.Methods) != 3 {
+		t.Fatalf("methods: %d", len(d.Methods))
+	}
+	for i, want := range []string{"noblock", "nopanic", ""} {
+		m := d.Methods[i]
+		got := ""
+		if len(m.Attrs) == 1 {
+			got = m.Attrs[0].Name
+		}
+		if got != want || len(m.Attrs) > 1 {
+			t.Errorf("method %s: attributes %s, want %q", m.Name, ast.Sprint(m), want)
+		}
+	}
+	if _, err := ParseFile("t.dx", []byte("interface It {\n @noblock type Item\n}")); err == nil {
+		t.Error("an attribute before an associated type was accepted")
+	}
+}
+
 func TestErrorsAndRecovery(t *testing.T) {
 	_, err := ParseFile("t.dx", []byte("fn f( {\n}\nfn g() { let }\nfn h() { }"))
 	if err == nil {

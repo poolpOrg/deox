@@ -1096,6 +1096,11 @@ A file-level attribute is the first non-comment line of the file.
 @section(".text.boot") fn early() { }        // in that section of the object
 @export("kernel_main") fn kmain() { }        // a C symbol of that name, which C calls
 struct User { @tag("json", "id") id: int }    // data on a field, for reflective code (§7)
+@noblock fn poll(q: Queue) -> Option[Job] { } // nothing it reaches parks the task (docs/effects.md)
+@noalloc fn fill(buf: mut []f32) { }          // nothing it reaches allocates; not checked yet
+@nopanic fn step(x: f32) -> f32 { }           // nothing it reaches can panic; not checked yet
+@realtime fn render(buf: mut []f32) { }       // all three, and no count, lock or system call; not checked yet
+interface Filter { @noblock fn run(mut, buf: mut []f32) }  // promised on the interface, for every type that claims it
 
 @build(os == "openbsd" || arch == "arm64")   // file-level build condition, above the first declaration
 ```
@@ -1139,6 +1144,19 @@ it calls a callback (SPEC §9), and reads and writes the value. A value
 placed or exported is in the object with its value, which is a
 constant. An exported name is a C identifier, not starting with `dx`
 and not `main`, and is exported once in a program.
+
+`@noblock`, `@noalloc`, `@nopanic` and `@realtime` are the checked
+effects of docs/effects.md: each promises something of the function
+and of everything it reaches, and the checker holds it to the promise
+through every call, the ones the compiler inserts included. They go
+before a function, a method, a builtin or C declaration, which is
+trusted, or a method of an interface, which every type that claims the
+interface must keep. `@noblock` is checked today (SPEC §6.1): within a
+package the effect is inferred over the call graph, so a function
+without the attribute may be called by one with it when its own reach
+keeps it; across packages only what is written counts. The other three
+are reserved and refused with the step of the sketch that will check
+them.
 
 The set is closed: unknown attributes are errors, and new ones are added
 to this document, not invented in code. An attribute before a

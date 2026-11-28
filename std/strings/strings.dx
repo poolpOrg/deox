@@ -23,10 +23,10 @@ pub struct Fields { }
 
 /// An iterator over the pieces of s between runs of ASCII white space,
 /// without empty pieces: none at all for an empty or all-blank s.
-@builtin pub fn fields(s: string) -> Fields
+@noblock @builtin pub fn fields(s: string) -> Fields
 /// The next field, sharing the buffer of the string iterated, or None
 /// after the last.
-@builtin pub fn (it: mut Fields) next() -> Option[string]
+@noblock @builtin pub fn (it: mut Fields) next() -> Option[string]
 /// How many fields are left, which it then has none of: the fields are
 /// counted where they start, a byte that is not white space after one
 /// that is, with no branch per field, several times as fast as a loop
@@ -34,58 +34,58 @@ pub struct Fields { }
 ///
 /// Example:
 ///     assert(strings.fields("  one two\tthree\n").count() == 3)
-@builtin pub fn (it: mut Fields) count() -> size
+@noblock @builtin pub fn (it: mut Fields) count() -> size
 
 /// The byte offset of the first occurrence of sub in s; 0 for an empty
 /// sub.
-@builtin pub fn index(s: string, sub: string) -> Option[size]
+@noblock @builtin pub fn index(s: string, sub: string) -> Option[size]
 /// Whether sub occurs in s; an empty sub occurs in every string.
-@builtin pub fn contains(s: string, sub: string) -> bool
+@noblock @builtin pub fn contains(s: string, sub: string) -> bool
 /// The byte offset of the last occurrence of sub in s; the length of s
 /// for an empty sub.
-@builtin pub fn last_index(s: string, sub: string) -> Option[size]
+@noblock @builtin pub fn last_index(s: string, sub: string) -> Option[size]
 /// How many bytes a and b have in common from their start, compared
 /// eight at a time: the length of a match, for a compressor. Never
 /// more than the shorter of the two.
-@builtin pub fn common_prefix(a: string, b: string) -> size
+@noblock @builtin pub fn common_prefix(a: string, b: string) -> size
 /// Whether s begins with the bytes of prefix; true for an empty prefix.
-@builtin pub fn starts_with(s: string, prefix: string) -> bool
+@noblock @builtin pub fn starts_with(s: string, prefix: string) -> bool
 
 /// Whether s ends with the bytes of suffix; true for an empty suffix.
-@builtin pub fn ends_with(s: string, suffix: string) -> bool
+@noblock @builtin pub fn ends_with(s: string, suffix: string) -> bool
 /// The pieces of s between occurrences of sep: one more than there are
 /// occurrences, so an empty s gives one empty piece. An empty sep splits
 /// s into its bytes, one to a piece, and an empty s into no pieces.
-@builtin pub fn split(s: string, sep: string) -> List[string]
+@noblock @builtin pub fn split(s: string, sep: string) -> List[string]
 /// parts joined with sep between them.
-@builtin pub fn join(parts: List[string], sep: string) -> string
+@noblock @builtin pub fn join(parts: List[string], sep: string) -> string
 /// s without leading and trailing ASCII whitespace.
-@builtin pub fn trim_space(s: string) -> string
+@noblock @builtin pub fn trim_space(s: string) -> string
 /// s with every occurrence of old replaced by new. An empty old puts
 /// new before every byte of s and at its end.
-@builtin pub fn replace(s: string, old: string, new: string) -> string
+@noblock @builtin pub fn replace(s: string, old: string, new: string) -> string
 // The case of an all-ASCII string changed sixteen bytes at a time, or
 // None when a byte of s is not ASCII.
-@builtin fn ascii_upper(s: string) -> Option[string]
-@builtin fn ascii_lower(s: string) -> Option[string]
+@noblock @builtin fn ascii_upper(s: string) -> Option[string]
+@noblock @builtin fn ascii_lower(s: string) -> Option[string]
 /// s repeated n times.
-@builtin pub fn repeat(s: string, n: size) -> string
+@noblock @builtin pub fn repeat(s: string, n: size) -> string
 /// A decimal integer with an optional sign, or None.
-@builtin pub fn parse_int(s: string) -> Option[int]
+@noblock @builtin pub fn parse_int(s: string) -> Option[int]
 /// An integer in a base from 2 to 36, with an optional sign and
 /// underscores between digits; base 0 reads a 0x, 0o or 0b prefix and
 /// is otherwise 10.
-@builtin pub fn parse_int_base(s: string, base: int) -> Option[int]
+@noblock @builtin pub fn parse_int_base(s: string, base: int) -> Option[int]
 /// A float in the usual syntax, including exponents, inf and nan; the
 /// whole string must be the number.
-@builtin pub fn parse_float(s: string) -> Option[f64]
+@noblock @builtin pub fn parse_float(s: string) -> Option[f64]
 
 /// The bytes of s as bytes: the same representation, so the result
 /// shares the buffer of s and nothing is copied (SPEC §5.2).
-@builtin pub fn to_bytes(s: string) -> bytes
+@noblock @builtin pub fn to_bytes(s: string) -> bytes
 /// The bytes of b as a string, sharing its buffer. Nothing checks that
 /// they are UTF-8.
-@builtin pub fn from_bytes(b: bytes) -> string
+@noblock @builtin pub fn from_bytes(b: bytes) -> string
 
 // ---------------------------------------------------------------------
 // Runes

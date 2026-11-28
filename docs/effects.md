@@ -1,6 +1,8 @@
 # Checked effects: a design sketch
 
-Status: a sketch, not a decision. Nothing of it is implemented. It is
+Status: a sketch, being built step by step. Step 1 of "How it would be
+built" is done, the rest is not decided; the *Done* paragraphs say
+what was built and how it is tested. It is
 written to find out whether a function can promise not to allocate,
 not to panic, not to block, or all three and more, and have the
 checker hold it to that through every call it makes, including the
@@ -345,6 +347,32 @@ Each step stands alone, with its own test:
    sources. Test: `TestEffects` in internal/checker: a chain of three
    functions where the last parks, the error naming the chain; mutual
    recursion; an unannotated function of another package refused.
+
+   *Done.* The four attributes are in `attrKinds`, and `parseInterface`
+   reads attributes before a method, which the formatter prints back.
+   `internal/checker/effects.go` runs after a package's bodies: it
+   walks each function for the operations that park (a send, a
+   receive, a `select` without `default`, a `for` over a channel), for
+   its calls, and for the drops of what it owns, then takes the
+   greatest fixed point over the package's call graph, so functions
+   that call each other keep `@noblock` together; what it infers is in
+   `Info.Effects`. A callee of another package, a builtin or a C
+   function keeps the effect only with `@noblock` on its declaration;
+   a call through a function value, an interface or a bound keeps
+   nothing until step 6; a closure in the body is in its reach, a
+   spawned call is not. An annotated function that keeps nothing is
+   reported at the operation that parks, with the shortest chain of
+   calls from it. The builtins of std/prelude, std/strings, std/math
+   and std/encoding/binary that never park are declared `@noblock`,
+   all but `print`, `eprint` and those that take a function value.
+   `@noalloc`, `@nopanic` and `@realtime` parse and are refused with
+   the step that will check them. Tested by
+   `internal/checker/testdata/err/effects.dx` (the chain of three, the
+   two mutual recursions, `time.sleep` and `print` refused, a function
+   value, a closure, a drop, the interface) and by `TestEffects`,
+   which reads `Info.Effects`; `TestInterfaceMethodAttrs` in
+   internal/parser. The tree-sitter grammar does not yet read an
+   attribute before an interface method.
 2. **`@noalloc`, with the builtins declared.** The implicit
    allocations above, read from `Info`; `List.push_within` in
    std/prelude; the `@builtin` declarations of std/prelude,

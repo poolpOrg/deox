@@ -142,6 +142,10 @@ type Info struct {
 	// assignment a = a + b recorded here.
 	OpCalls   map[ast.Expr]*ast.CallExpr
 	OpAssigns map[*ast.AssignStmt]*ast.AssignStmt
+	// Effects records what each function keeps (docs/effects.md):
+	// inferred over its package's call graph for a function with a
+	// body, declared for a builtin or a C function.
+	Effects map[*types.Func]Effect
 }
 
 // XlOp is the value of Info.XlBorrow for a borrow counted while one
@@ -355,5 +359,6 @@ func newInfo() *Info {
 		XlExcl:        map[ast.Expr]bool{},
 		XlHeld:        map[ast.Expr]int{},
 		MapStores:     map[*ast.IndexExpr]*types.Named{},
+		Effects:       map[*types.Func]Effect{},
 	}
 }

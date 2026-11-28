@@ -28,7 +28,9 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>effects.md</b></nav>
 <main>
 <h1 id="checked-effects-a-design-sketch"><a href="#checked-effects-a-design-sketch">Checked effects: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. Nothing of it is implemented. It is
+<p>Status: a sketch, being built step by step. Step 1 of "How it would be
+built" is done, the rest is not decided; the <em>Done</em> paragraphs say
+what was built and how it is tested. It is
 written to find out whether a function can promise not to allocate,
 not to panic, not to block, or all three and more, and have the
 checker hold it to that through every call it makes, including the
@@ -309,7 +311,8 @@ plugin allocates freely outside its callback.</li>
 <h2 id="how-it-would-be-built"><a href="#how-it-would-be-built">How it would be built</a></h2>
 <p>Each step stands alone, with its own test:</p>
 <ol>
-<li>**The attributes, and inference of <code>@noblock</code>.** The four join
+<li>
+<p>**The attributes, and inference of <code>@noblock</code>.** The four join
 <code>attrKinds</code> (<code>internal/checker/checker.go</code>); <code>parseInterface</code>
 (<code>internal/parser/parser.go</code>) reads attributes on interface
 methods; SYNTAX.md §16 lists them. A new pass,
@@ -317,7 +320,33 @@ methods; SYNTAX.md §16 lists them. A new pass,
 <code>Info.Calls</code> and infers <code>@noblock</code>, the effect with the fewest
 sources. Test: <code>TestEffects</code> in internal/checker: a chain of three
 functions where the last parks, the error naming the chain; mutual
-recursion; an unannotated function of another package refused.</li>
+recursion; an unannotated function of another package refused.</p>
+<p><em>Done.</em> The four attributes are in <code>attrKinds</code>, and <code>parseInterface</code>
+reads attributes before a method, which the formatter prints back.
+<code>internal/checker/effects.go</code> runs after a package's bodies: it
+walks each function for the operations that park (a send, a
+receive, a <code>select</code> without <code>default</code>, a <code>for</code> over a channel), for
+its calls, and for the drops of what it owns, then takes the
+greatest fixed point over the package's call graph, so functions
+that call each other keep <code>@noblock</code> together; what it infers is in
+<code>Info.Effects</code>. A callee of another package, a builtin or a C
+function keeps the effect only with <code>@noblock</code> on its declaration;
+a call through a function value, an interface or a bound keeps
+nothing until step 6; a closure in the body is in its reach, a
+spawned call is not. An annotated function that keeps nothing is
+reported at the operation that parks, with the shortest chain of
+calls from it. The builtins of std/prelude, std/strings, std/math
+and std/encoding/binary that never park are declared <code>@noblock</code>,
+all but <code>print</code>, <code>eprint</code> and those that take a function value.
+<code>@noalloc</code>, <code>@nopanic</code> and <code>@realtime</code> parse and are refused with
+the step that will check them. Tested by
+<code>internal/checker/testdata/err/effects.dx</code> (the chain of three, the
+two mutual recursions, <code>time.sleep</code> and <code>print</code> refused, a function
+value, a closure, a drop, the interface) and by <code>TestEffects</code>,
+which reads <code>Info.Effects</code>; <code>TestInterfaceMethodAttrs</code> in
+internal/parser. The tree-sitter grammar does not yet read an
+attribute before an interface method.</p>
+</li>
 <li>**<code>@noalloc</code>, with the builtins declared.** The implicit
 allocations above, read from <code>Info</code>; <code>List.push_within</code> in
 std/prelude; the <code>@builtin</code> declarations of std/prelude,

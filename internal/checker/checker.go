@@ -621,6 +621,8 @@ func (c *Checker) checkPackage(p *pkg) {
 		c.file = fd.file
 		c.checkBody(p, fd)
 	}
+	// Pass 6: effects, over the package's call graph (effects.go).
+	c.checkEffects(p)
 	p.loading = false
 	c.info.Packages = append(c.info.Packages, p.Package)
 	for _, f := range p.files {
@@ -856,6 +858,10 @@ var attrKinds = map[string]string{
 	"section":       "a function or a package-level value",
 	"export":        "a function or a package-level value",
 	"tag":           "a field",
+	"noalloc":       "a function",
+	"nopanic":       "a function",
+	"noblock":       "a function",
+	"realtime":      "a function",
 }
 
 // checkAttrs refuses an attribute that does not exist, one written
@@ -867,7 +873,7 @@ func (c *Checker) checkAttrs(attrs []*ast.Attr, what string) {
 		kind, ok := attrKinds[a.Name]
 		switch {
 		case !ok:
-			c.errorf(a.At, "unknown attribute @%s; the attributes are @inline, @noinline, @cold, @deprecated, @test, @bench, @fuzz, @c, @packed, @align, @section, @export, @arena, @nonexhaustive, @embed, @tag and @build", a.Name)
+			c.errorf(a.At, "unknown attribute @%s; the attributes are @inline, @noinline, @cold, @deprecated, @test, @bench, @fuzz, @c, @packed, @align, @section, @export, @arena, @nonexhaustive, @embed, @tag, @noalloc, @nopanic, @noblock, @realtime and @build", a.Name)
 		case kind != "" && kind != what && !strings.Contains(kind, " or "+what) && !strings.HasPrefix(kind, what+" or "):
 			c.errorf(a.At, "@%s belongs before %s, not before %s; remove it", a.Name, kind, what)
 		case seen[a.Name] && a.Name != "tag":
@@ -1067,6 +1073,8 @@ func (c *Checker) resolveTypeDecl(p *pkg, d ast.Decl) {
 		}
 		n.SetUnderlying(it)
 		for _, m := range d.Methods {
+			c.checkAttrs(m.Attrs, "a function")
+			c.checkEffectAttrs(m.Attrs)
 			if len(m.TypeParams) > 0 {
 				// An interface is also a type at runtime (SPEC §3.1), and
 				// its method table has one entry per method: there is no

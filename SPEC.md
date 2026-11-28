@@ -1720,6 +1720,29 @@ Consequences: a task can call C and block in it, recursion works, debuggers
 show an ordinary backtrace, and there are no coloured functions. Stackless
 state machines (Rust async) are explicitly rejected.
 
+**`@noblock` is a checked promise that a function never parks.** A
+function declared `@noblock` (SYNTAX.md §16) may reach nothing that
+parks the task or waits for another thread: a send, a receive, a
+`select` without a `default` arm, a `for` over a channel, and any call
+of a function that does not keep the promise. Within a package the
+effect is inferred over the call graph: a function keeps it when every
+operation of its body and every function it calls keep it, functions
+that call each other keeping or losing it together, so only a function
+that carries the attribute is held to it, and an unannotated helper
+may be called. Across packages only what is written counts: a `pub`
+function of another package, a builtin or a C function keeps the
+effect only when its declaration says `@noblock`, whatever its body
+does, so that a change to a dependency breaks its own package and not
+its users. A closure written in the body is part of the function's
+reach, called or not; what a `spawn` starts is not. A call through a
+function value, an interface or a bound keeps nothing yet, and the
+drop of a value the function owns is a call of its type's `drop`. The
+error names the chain of calls from the annotated function to the
+operation that parks, and what to write instead. An effect is a
+property, not a colour: a function without one calls one with one
+freely. `@noalloc`, `@nopanic` and `@realtime` are reserved for the
+same treatment (docs/effects.md) and are refused until checked.
+
 ### 6.2 Scheduler
 
 M:N work-stealing scheduler over a pool of OS threads, Go style. Blocking

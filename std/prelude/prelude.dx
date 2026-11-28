@@ -37,7 +37,7 @@ pub interface Formattable {
 }
 
 /// Attach context to an error on the way out (SPEC §7.3).
-@builtin pub fn (r: own Result[T, E]) wrap(msg: string) -> Result[T, Error]
+@noblock @builtin pub fn (r: own Result[T, E]) wrap(msg: string) -> Result[T, Error]
 
 /// Writes s and a newline to standard output, at once and whole: lines
 /// from different tasks do not interleave, and nothing is buffered.
@@ -45,15 +45,15 @@ pub interface Formattable {
 /// Prints a line to standard error.
 @builtin pub fn eprint(s: string)
 /// Panics with msg unless cond holds.
-@builtin pub fn assert(cond: bool, msg: string = "assertion failed")
+@noblock @builtin pub fn assert(cond: bool, msg: string = "assertion failed")
 /// Closes a channel. Values already sent can still be received; after
 /// them a receive gives None at once and a `for` over the channel
 /// ends, while a send panics. Closing twice is harmless.
-@builtin pub fn close[T](ch: chan T)
+@noblock @builtin pub fn close[T](ch: chan T)
 /// Ends the program: writes "panic: " and msg and a stack trace to
 /// standard error and aborts the whole process, every task with it.
 /// For bugs; a failure a caller could handle is a Result.
-@builtin pub fn panic(msg: string) -> never
+@noblock @builtin pub fn panic(msg: string) -> never
 
 /// A value whose bits must not reach the timing of the program, nor its
 /// output: a key, a limb of a field element, a tag before it is sent.
@@ -75,14 +75,14 @@ pub type Secret[T] = T
 /// Exchanges the values of two places: `swap(&a, &b)`, two fields,
 /// `swap(&p.left, &p.right)`, or two fields of the object behind a
 /// `ref mut` handle. Nothing is copied or dropped.
-@builtin pub fn swap[T](a: mut T, b: mut T)
+@noblock @builtin pub fn swap[T](a: mut T, b: mut T)
 
 /// Puts v in a place and returns what was there, which the caller now
 /// owns: the way to move a value out of a field, or of the object
 /// behind a `ref mut` handle, where a plain move would leave nothing.
 ///
 ///   let old = replace(&conn.buffer, strbuf())
-@builtin pub fn replace[T](place: mut T, v: own T) -> T
+@noblock @builtin pub fn replace[T](place: mut T, v: own T) -> T
 
 /// Whether a value is there. It asks nothing of T: `o != None` is the
 /// same question, for an Option of anything.
@@ -118,19 +118,19 @@ pub struct List[T] { }
 /// the old and the new while it moves.
 ///
 ///   let mut out = List[u8].with_capacity(input.len())
-@builtin pub fn List[T].with_capacity(n: size) -> List[T]
+@noblock @builtin pub fn List[T].with_capacity(n: size) -> List[T]
 /// A list of n copies of value, allocated once and to that size.
 ///
 ///   let mut seen = List.filled(n, false)
-@builtin pub fn List[T].filled(n: size, value: T) -> List[T] where T: copyable
+@noblock @builtin pub fn List[T].filled(n: size, value: T) -> List[T] where T: copyable
 
 /// Appends x, in constant time amortised.
-@builtin pub fn (l: mut List[T]) push(x: own T)
+@noblock @builtin pub fn (l: mut List[T]) push(x: own T)
 /// The element at i, borrowed from the list; None when i is len() or
 /// more.
-@builtin pub fn (l: List[T]) get(i: size) -> borrow Option[T]
+@noblock @builtin pub fn (l: List[T]) get(i: size) -> borrow Option[T]
 /// The number of elements.
-@builtin pub fn (l: List[T]) len() -> size
+@noblock @builtin pub fn (l: List[T]) len() -> size
 /// Sorts the list in place so that less(b, a) holds for no a before b.
 /// The sort is stable: elements neither less than the other keep their
 /// order.
@@ -138,20 +138,20 @@ pub struct List[T] { }
 /// A new list of f applied to every element, in order.
 @builtin pub fn (l: List[T]) map[U](f: fn(T) -> U) -> List[U]
 /// Removes and returns the last element.
-@builtin pub fn (l: mut List[T]) pop() -> Option[T]
+@noblock @builtin pub fn (l: mut List[T]) pop() -> Option[T]
 /// Removes and returns the element at i, shifting the rest down.
-@builtin pub fn (l: mut List[T]) remove(i: size) -> T
+@noblock @builtin pub fn (l: mut List[T]) remove(i: size) -> T
 /// Removes every element, keeping the list's storage for reuse.
-@builtin pub fn (l: mut List[T]) clear()
+@noblock @builtin pub fn (l: mut List[T]) clear()
 /// Exchanges the elements at i and j.
-@builtin pub fn (l: mut List[T]) swap(i: size, j: size)
+@noblock @builtin pub fn (l: mut List[T]) swap(i: size, j: size)
 /// Whether some element equals x by `==`, searching from the front: a
 /// linear scan.
-@builtin pub fn (l: List[T]) contains(x: T) -> bool
+@noblock @builtin pub fn (l: List[T]) contains(x: T) -> bool
 /// The index of the first element equal to x.
-@builtin pub fn (l: List[T]) index_of(x: T) -> Option[size]
+@noblock @builtin pub fn (l: List[T]) index_of(x: T) -> Option[size]
 /// Moves the elements of other onto the end, in order.
-@builtin pub fn (l: mut List[T]) extend(other: own List[T])
+@noblock @builtin pub fn (l: mut List[T]) extend(other: own List[T])
 
 /// The first element.
 pub fn (l: List[T]) first() -> borrow Option[T] {
@@ -433,25 +433,25 @@ pub struct Map[K: hashable + equatable, V] { }
 
 /// Sets the value of k to v, replacing the value of a key already
 /// present.
-@builtin pub fn (m: mut Map[K, V]) insert(k: own K, v: own V)
+@noblock @builtin pub fn (m: mut Map[K, V]) insert(k: own K, v: own V)
 /// An empty map with room for n entries: the first n inserts do not
 /// grow the table, which a map that starts empty rehashes several
 /// times on its way up.
-@builtin pub fn Map[K, V].with_capacity(n: size) -> Map[K, V]
+@noblock @builtin pub fn Map[K, V].with_capacity(n: size) -> Map[K, V]
 /// The value of k, borrowed from the map, or None when k is not a key.
-@builtin pub fn (m: Map[K, V]) get(k: K) -> borrow Option[V]
+@noblock @builtin pub fn (m: Map[K, V]) get(k: K) -> borrow Option[V]
 /// The number of keys.
-@builtin pub fn (m: Map[K, V]) len() -> size
+@noblock @builtin pub fn (m: Map[K, V]) len() -> size
 /// Whether k is a key.
-@builtin pub fn (m: Map[K, V]) contains(k: K) -> bool
+@noblock @builtin pub fn (m: Map[K, V]) contains(k: K) -> bool
 /// Removes k and returns its value.
-@builtin pub fn (m: mut Map[K, V]) remove(k: K) -> Option[V]
+@noblock @builtin pub fn (m: mut Map[K, V]) remove(k: K) -> Option[V]
 /// Copies of the keys, in no particular order.
-@builtin pub fn (m: Map[K, V]) keys() -> List[K]
+@noblock @builtin pub fn (m: Map[K, V]) keys() -> List[K]
 /// Copies of the values, in no particular order.
-@builtin pub fn (m: Map[K, V]) values() -> List[V]
+@noblock @builtin pub fn (m: Map[K, V]) values() -> List[V]
 /// Removes every pair.
-@builtin pub fn (m: mut Map[K, V]) clear()
+@noblock @builtin pub fn (m: mut Map[K, V]) clear()
 /// Runs f on the value of k, in place; false when k is absent. f
 /// cannot reach the map: the call holds it.
 @builtin pub fn (m: mut Map[K, V]) update(k: K, f: fn(mut V)) -> bool
@@ -465,36 +465,36 @@ pub struct Map[K: hashable + equatable, V] { }
 pub struct strbuf { }
 
 /// Appends the bytes of s.
-@builtin pub fn (b: mut strbuf) push(s: string)
+@noblock @builtin pub fn (b: mut strbuf) push(s: string)
 /// Appends one byte.
-@builtin pub fn (b: mut strbuf) push_byte(x: u8)
+@noblock @builtin pub fn (b: mut strbuf) push_byte(x: u8)
 /// Appends a rune as UTF-8.
-@builtin pub fn (b: mut strbuf) push_rune(r: rune)
+@noblock @builtin pub fn (b: mut strbuf) push_rune(r: rune)
 /// The bytes so far.
-@builtin pub fn (b: strbuf) len() -> size
+@noblock @builtin pub fn (b: strbuf) len() -> size
 /// The byte at i of what has been pushed so far, or None past the end.
-@builtin pub fn (b: strbuf) get(i: size) -> Option[u8]
+@noblock @builtin pub fn (b: strbuf) get(i: size) -> Option[u8]
 /// Everything pushed, as a string. The builder is consumed: start a
 /// new strbuf() for more.
-@builtin pub fn (b: own strbuf) into_string() -> string
+@noblock @builtin pub fn (b: own strbuf) into_string() -> string
 /// Appends the bytes of xs, an array, a List or a slice of bytes, in
 /// one copy.
-@builtin pub fn (b: mut strbuf) push_bytes(xs: []u8)
+@noblock @builtin pub fn (b: mut strbuf) push_bytes(xs: []u8)
 /// Appends n bytes read from the builder itself, starting at offset
 /// `from`, as if one byte at a time: when from + n passes the end, the
 /// bytes just appended are read in turn, so the last len() - from
 /// bytes repeat. This is the match copy of an LZ77 decoder, at the
 /// cost of a memory copy. `from` must be below len(), or equal to it
 /// when n is 0; anything else panics as an index out of range does.
-@builtin pub fn (b: mut strbuf) copy_within(from: size, n: size)
+@noblock @builtin pub fn (b: mut strbuf) copy_within(from: size, n: size)
 /// Appends the byte x, n times.
-@builtin pub fn (b: mut strbuf) push_repeat(x: u8, n: size)
+@noblock @builtin pub fn (b: mut strbuf) push_repeat(x: u8, n: size)
 /// Drops the bytes from offset n on; a builder of n bytes or fewer is
 /// left alone. The memory is kept for what is pushed next.
-@builtin pub fn (b: mut strbuf) truncate(n: size)
+@noblock @builtin pub fn (b: mut strbuf) truncate(n: size)
 /// Makes room for `extra` more bytes now, so that pushing them does
 /// not allocate.
-@builtin pub fn (b: mut strbuf) reserve(extra: size)
+@noblock @builtin pub fn (b: mut strbuf) reserve(extra: size)
 /// An empty buffer with room for n bytes: the pushes that fit in them
 /// allocate nothing, and the buffer grows as any other past them.
 ///
@@ -506,13 +506,13 @@ pub fn strbuf.with_capacity(n: size) -> strbuf {
 }
 /// Removes the first n bytes and moves the rest down; n above len()
 /// panics.
-@builtin pub fn (b: mut strbuf) remove_front(n: size)
+@noblock @builtin pub fn (b: mut strbuf) remove_front(n: size)
 /// A copy of the bytes from lo up to hi, as a string; the builder is
 /// left as it is. Bounds are checked as a slice's are.
-@builtin pub fn (b: strbuf) substring(lo: size, hi: size) -> string
+@noblock @builtin pub fn (b: strbuf) substring(lo: size, hi: size) -> string
 /// The bytes so far as a slice, without a copy. The slice borrows the
 /// builder: nothing can be pushed while it is in use.
-@builtin pub fn (b: strbuf) as_bytes() -> borrow []u8
+@noblock @builtin pub fn (b: strbuf) as_bytes() -> borrow []u8
 
 /// A set of values, kept in a Map with unit values.
 pub struct Set[T: hashable + equatable] {

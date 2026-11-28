@@ -510,7 +510,7 @@ func (p *printer) decl(d ast.Decl) {
 			}
 			for _, m := range d.Methods {
 				p.begin(m.At.Line)
-				p.line(p.funcDecl(m, true), endLine(m))
+				p.line(p.attrs(m.Attrs, m.At.Line)+p.funcDecl(m, true), endLine(m))
 			}
 			p.flushCommentsBefore(endLine(d))
 			p.indent--

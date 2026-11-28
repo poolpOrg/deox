@@ -226,25 +226,30 @@ from different tasks do not interleave, and nothing is buffered.</p>
 <pre>pub fn eprint(s: string)</pre>
 <p>Prints a line to standard error.</p>
 <h3 id="assert"><a href="#assert">fn assert</a></h3>
-<pre>pub fn assert(cond: bool, msg: string = &#34;assertion failed&#34;)</pre>
+<pre>@noblock
+pub fn assert(cond: bool, msg: string = &#34;assertion failed&#34;)</pre>
 <p>Panics with msg unless cond holds.</p>
 <h3 id="close"><a href="#close">fn close</a></h3>
-<pre>pub fn close[T](ch: chan T)</pre>
+<pre>@noblock
+pub fn close[T](ch: chan T)</pre>
 <p>Closes a channel. Values already sent can still be received; after
 them a receive gives None at once and a <code>for</code> over the channel
 ends, while a send panics. Closing twice is harmless.</p>
 <h3 id="panic"><a href="#panic">fn panic</a></h3>
-<pre>pub fn panic(msg: string) -&gt; never</pre>
+<pre>@noblock
+pub fn panic(msg: string) -&gt; never</pre>
 <p>Ends the program: writes &#34;panic: &#34; and msg and a stack trace to
 standard error and aborts the whole process, every task with it.
 For bugs; a failure a caller could handle is a Result.</p>
 <h3 id="swap"><a href="#swap">fn swap</a></h3>
-<pre>pub fn swap[T](a: mut T, b: mut T)</pre>
+<pre>@noblock
+pub fn swap[T](a: mut T, b: mut T)</pre>
 <p>Exchanges the values of two places: <code>swap(&amp;a, &amp;b)</code>, two fields,
 <code>swap(&amp;p.left, &amp;p.right)</code>, or two fields of the object behind a
 <code>ref mut</code> handle. Nothing is copied or dropped.</p>
 <h3 id="replace"><a href="#replace">fn replace</a></h3>
-<pre>pub fn replace[T](place: mut T, v: own T) -&gt; T</pre>
+<pre>@noblock
+pub fn replace[T](place: mut T, v: own T) -&gt; T</pre>
 <p>Puts v in a place and returns what was there, which the caller now
 owns: the way to move a value out of a field, or of the object
 behind a <code>ref mut</code> handle, where a plain move would leave nothing.</p>
@@ -336,7 +341,8 @@ moves out of a field without a flag or a copy.</p>
 <p>A value or an error.</p>
 <h4 id="Result.wrap"><a href="#Result.wrap">fn (Result) wrap</a></h4>
 <div class="method">
-<pre>pub fn (r: own <a href="#Result">Result</a>[T, E]) wrap(msg: string) -&gt; <a href="#Result">Result</a>[T, <a href="#Error">Error</a>]</pre>
+<pre>@noblock
+pub fn (r: own <a href="#Result">Result</a>[T, E]) wrap(msg: string) -&gt; <a href="#Result">Result</a>[T, <a href="#Error">Error</a>]</pre>
 <p>Attach context to an error on the way out (SPEC §7.3).</p>
 </div>
 <h3 id="Error"><a href="#Error">interface Error</a></h3>
@@ -358,7 +364,8 @@ pub struct List[T] { }</pre>
 <p>A growable, uniquely owned sequence.</p>
 <h4 id="List.with_capacity"><a href="#List.with_capacity">fn List.with_capacity</a></h4>
 <div class="method">
-<pre>pub fn <a href="#List">List</a>[T].with_capacity(n: size) -&gt; <a href="#List">List</a>[T]</pre>
+<pre>@noblock
+pub fn <a href="#List">List</a>[T].with_capacity(n: size) -&gt; <a href="#List">List</a>[T]</pre>
 <p>An empty list with room for n elements: the first n pushes do not
 allocate. For a list whose size is known before it is filled; one
 that grows by pushes alone doubles its room as it goes, and holds
@@ -367,24 +374,28 @@ the old and the new while it moves.</p>
 </div>
 <h4 id="List.filled"><a href="#List.filled">fn List.filled</a></h4>
 <div class="method">
-<pre>pub fn <a href="#List">List</a>[T].filled(n: size, value: T) -&gt; <a href="#List">List</a>[T] where T: copyable</pre>
+<pre>@noblock
+pub fn <a href="#List">List</a>[T].filled(n: size, value: T) -&gt; <a href="#List">List</a>[T] where T: copyable</pre>
 <p>A list of n copies of value, allocated once and to that size.</p>
 <pre><code>mut seen = List.filled(n, false)</code></pre>
 </div>
 <h4 id="List.push"><a href="#List.push">fn (List) push</a></h4>
 <div class="method">
-<pre>pub fn (l: mut <a href="#List">List</a>[T]) push(x: own T)</pre>
+<pre>@noblock
+pub fn (l: mut <a href="#List">List</a>[T]) push(x: own T)</pre>
 <p>Appends x, in constant time amortised.</p>
 </div>
 <h4 id="List.get"><a href="#List.get">fn (List) get</a></h4>
 <div class="method">
-<pre>pub fn (l: <a href="#List">List</a>[T]) get(i: size) -&gt; borrow <a href="#Option">Option</a>[T]</pre>
+<pre>@noblock
+pub fn (l: <a href="#List">List</a>[T]) get(i: size) -&gt; borrow <a href="#Option">Option</a>[T]</pre>
 <p>The element at i, borrowed from the list; None when i is len() or
 more.</p>
 </div>
 <h4 id="List.len"><a href="#List.len">fn (List) len</a></h4>
 <div class="method">
-<pre>pub fn (l: <a href="#List">List</a>[T]) len() -&gt; size</pre>
+<pre>@noblock
+pub fn (l: <a href="#List">List</a>[T]) len() -&gt; size</pre>
 <p>The number of elements.</p>
 </div>
 <h4 id="List.sort"><a href="#List.sort">fn (List) sort</a></h4>
@@ -401,38 +412,45 @@ order.</p>
 </div>
 <h4 id="List.pop"><a href="#List.pop">fn (List) pop</a></h4>
 <div class="method">
-<pre>pub fn (l: mut <a href="#List">List</a>[T]) pop() -&gt; <a href="#Option">Option</a>[T]</pre>
+<pre>@noblock
+pub fn (l: mut <a href="#List">List</a>[T]) pop() -&gt; <a href="#Option">Option</a>[T]</pre>
 <p>Removes and returns the last element.</p>
 </div>
 <h4 id="List.remove"><a href="#List.remove">fn (List) remove</a></h4>
 <div class="method">
-<pre>pub fn (l: mut <a href="#List">List</a>[T]) remove(i: size) -&gt; T</pre>
+<pre>@noblock
+pub fn (l: mut <a href="#List">List</a>[T]) remove(i: size) -&gt; T</pre>
 <p>Removes and returns the element at i, shifting the rest down.</p>
 </div>
 <h4 id="List.clear"><a href="#List.clear">fn (List) clear</a></h4>
 <div class="method">
-<pre>pub fn (l: mut <a href="#List">List</a>[T]) clear()</pre>
+<pre>@noblock
+pub fn (l: mut <a href="#List">List</a>[T]) clear()</pre>
 <p>Removes every element, keeping the list&#39;s storage for reuse.</p>
 </div>
 <h4 id="List.swap"><a href="#List.swap">fn (List) swap</a></h4>
 <div class="method">
-<pre>pub fn (l: mut <a href="#List">List</a>[T]) swap(i: size, j: size)</pre>
+<pre>@noblock
+pub fn (l: mut <a href="#List">List</a>[T]) swap(i: size, j: size)</pre>
 <p>Exchanges the elements at i and j.</p>
 </div>
 <h4 id="List.contains"><a href="#List.contains">fn (List) contains</a></h4>
 <div class="method">
-<pre>pub fn (l: <a href="#List">List</a>[T]) contains(x: T) -&gt; bool</pre>
+<pre>@noblock
+pub fn (l: <a href="#List">List</a>[T]) contains(x: T) -&gt; bool</pre>
 <p>Whether some element equals x by <code>==</code>, searching from the front: a
 linear scan.</p>
 </div>
 <h4 id="List.index_of"><a href="#List.index_of">fn (List) index_of</a></h4>
 <div class="method">
-<pre>pub fn (l: <a href="#List">List</a>[T]) index_of(x: T) -&gt; <a href="#Option">Option</a>[size]</pre>
+<pre>@noblock
+pub fn (l: <a href="#List">List</a>[T]) index_of(x: T) -&gt; <a href="#Option">Option</a>[size]</pre>
 <p>The index of the first element equal to x.</p>
 </div>
 <h4 id="List.extend"><a href="#List.extend">fn (List) extend</a></h4>
 <div class="method">
-<pre>pub fn (l: mut <a href="#List">List</a>[T]) extend(other: own <a href="#List">List</a>[T])</pre>
+<pre>@noblock
+pub fn (l: mut <a href="#List">List</a>[T]) extend(other: own <a href="#List">List</a>[T])</pre>
 <p>Moves the elements of other onto the end, in order.</p>
 </div>
 <h4 id="List.first"><a href="#List.first">fn (List) first</a></h4>
@@ -573,50 +591,59 @@ m[k] = v inserts or replaces; get() is the lookup that may find
 nothing.</p>
 <h4 id="Map.insert"><a href="#Map.insert">fn (Map) insert</a></h4>
 <div class="method">
-<pre>pub fn (m: mut <a href="#Map">Map</a>[K, V]) insert(k: own K, v: own V)</pre>
+<pre>@noblock
+pub fn (m: mut <a href="#Map">Map</a>[K, V]) insert(k: own K, v: own V)</pre>
 <p>Sets the value of k to v, replacing the value of a key already
 present.</p>
 </div>
 <h4 id="Map.with_capacity"><a href="#Map.with_capacity">fn Map.with_capacity</a></h4>
 <div class="method">
-<pre>pub fn <a href="#Map">Map</a>[K, V].with_capacity(n: size) -&gt; <a href="#Map">Map</a>[K, V]</pre>
+<pre>@noblock
+pub fn <a href="#Map">Map</a>[K, V].with_capacity(n: size) -&gt; <a href="#Map">Map</a>[K, V]</pre>
 <p>An empty map with room for n entries: the first n inserts do not
 grow the table, which a map that starts empty rehashes several
 times on its way up.</p>
 </div>
 <h4 id="Map.get"><a href="#Map.get">fn (Map) get</a></h4>
 <div class="method">
-<pre>pub fn (m: <a href="#Map">Map</a>[K, V]) get(k: K) -&gt; borrow <a href="#Option">Option</a>[V]</pre>
+<pre>@noblock
+pub fn (m: <a href="#Map">Map</a>[K, V]) get(k: K) -&gt; borrow <a href="#Option">Option</a>[V]</pre>
 <p>The value of k, borrowed from the map, or None when k is not a key.</p>
 </div>
 <h4 id="Map.len"><a href="#Map.len">fn (Map) len</a></h4>
 <div class="method">
-<pre>pub fn (m: <a href="#Map">Map</a>[K, V]) len() -&gt; size</pre>
+<pre>@noblock
+pub fn (m: <a href="#Map">Map</a>[K, V]) len() -&gt; size</pre>
 <p>The number of keys.</p>
 </div>
 <h4 id="Map.contains"><a href="#Map.contains">fn (Map) contains</a></h4>
 <div class="method">
-<pre>pub fn (m: <a href="#Map">Map</a>[K, V]) contains(k: K) -&gt; bool</pre>
+<pre>@noblock
+pub fn (m: <a href="#Map">Map</a>[K, V]) contains(k: K) -&gt; bool</pre>
 <p>Whether k is a key.</p>
 </div>
 <h4 id="Map.remove"><a href="#Map.remove">fn (Map) remove</a></h4>
 <div class="method">
-<pre>pub fn (m: mut <a href="#Map">Map</a>[K, V]) remove(k: K) -&gt; <a href="#Option">Option</a>[V]</pre>
+<pre>@noblock
+pub fn (m: mut <a href="#Map">Map</a>[K, V]) remove(k: K) -&gt; <a href="#Option">Option</a>[V]</pre>
 <p>Removes k and returns its value.</p>
 </div>
 <h4 id="Map.keys"><a href="#Map.keys">fn (Map) keys</a></h4>
 <div class="method">
-<pre>pub fn (m: <a href="#Map">Map</a>[K, V]) keys() -&gt; <a href="#List">List</a>[K]</pre>
+<pre>@noblock
+pub fn (m: <a href="#Map">Map</a>[K, V]) keys() -&gt; <a href="#List">List</a>[K]</pre>
 <p>Copies of the keys, in no particular order.</p>
 </div>
 <h4 id="Map.values"><a href="#Map.values">fn (Map) values</a></h4>
 <div class="method">
-<pre>pub fn (m: <a href="#Map">Map</a>[K, V]) values() -&gt; <a href="#List">List</a>[V]</pre>
+<pre>@noblock
+pub fn (m: <a href="#Map">Map</a>[K, V]) values() -&gt; <a href="#List">List</a>[V]</pre>
 <p>Copies of the values, in no particular order.</p>
 </div>
 <h4 id="Map.clear"><a href="#Map.clear">fn (Map) clear</a></h4>
 <div class="method">
-<pre>pub fn (m: mut <a href="#Map">Map</a>[K, V]) clear()</pre>
+<pre>@noblock
+pub fn (m: mut <a href="#Map">Map</a>[K, V]) clear()</pre>
 <p>Removes every pair.</p>
 </div>
 <h4 id="Map.update"><a href="#Map.update">fn (Map) update</a></h4>
@@ -638,44 +665,52 @@ pub struct strbuf { }</pre>
 <p>A growable string builder (SPEC §5.1).</p>
 <h4 id="strbuf.push"><a href="#strbuf.push">fn (strbuf) push</a></h4>
 <div class="method">
-<pre>pub fn (b: mut <a href="#strbuf">strbuf</a>) push(s: string)</pre>
+<pre>@noblock
+pub fn (b: mut <a href="#strbuf">strbuf</a>) push(s: string)</pre>
 <p>Appends the bytes of s.</p>
 </div>
 <h4 id="strbuf.push_byte"><a href="#strbuf.push_byte">fn (strbuf) push_byte</a></h4>
 <div class="method">
-<pre>pub fn (b: mut <a href="#strbuf">strbuf</a>) push_byte(x: u8)</pre>
+<pre>@noblock
+pub fn (b: mut <a href="#strbuf">strbuf</a>) push_byte(x: u8)</pre>
 <p>Appends one byte.</p>
 </div>
 <h4 id="strbuf.push_rune"><a href="#strbuf.push_rune">fn (strbuf) push_rune</a></h4>
 <div class="method">
-<pre>pub fn (b: mut <a href="#strbuf">strbuf</a>) push_rune(r: rune)</pre>
+<pre>@noblock
+pub fn (b: mut <a href="#strbuf">strbuf</a>) push_rune(r: rune)</pre>
 <p>Appends a rune as UTF-8.</p>
 </div>
 <h4 id="strbuf.len"><a href="#strbuf.len">fn (strbuf) len</a></h4>
 <div class="method">
-<pre>pub fn (b: <a href="#strbuf">strbuf</a>) len() -&gt; size</pre>
+<pre>@noblock
+pub fn (b: <a href="#strbuf">strbuf</a>) len() -&gt; size</pre>
 <p>The bytes so far.</p>
 </div>
 <h4 id="strbuf.get"><a href="#strbuf.get">fn (strbuf) get</a></h4>
 <div class="method">
-<pre>pub fn (b: <a href="#strbuf">strbuf</a>) get(i: size) -&gt; <a href="#Option">Option</a>[u8]</pre>
+<pre>@noblock
+pub fn (b: <a href="#strbuf">strbuf</a>) get(i: size) -&gt; <a href="#Option">Option</a>[u8]</pre>
 <p>The byte at i of what has been pushed so far, or None past the end.</p>
 </div>
 <h4 id="strbuf.into_string"><a href="#strbuf.into_string">fn (strbuf) into_string</a></h4>
 <div class="method">
-<pre>pub fn (b: own <a href="#strbuf">strbuf</a>) into_string() -&gt; string</pre>
+<pre>@noblock
+pub fn (b: own <a href="#strbuf">strbuf</a>) into_string() -&gt; string</pre>
 <p>Everything pushed, as a string. The builder is consumed: start a
 new strbuf() for more.</p>
 </div>
 <h4 id="strbuf.push_bytes"><a href="#strbuf.push_bytes">fn (strbuf) push_bytes</a></h4>
 <div class="method">
-<pre>pub fn (b: mut <a href="#strbuf">strbuf</a>) push_bytes(xs: []u8)</pre>
+<pre>@noblock
+pub fn (b: mut <a href="#strbuf">strbuf</a>) push_bytes(xs: []u8)</pre>
 <p>Appends the bytes of xs, an array, a List or a slice of bytes, in
 one copy.</p>
 </div>
 <h4 id="strbuf.copy_within"><a href="#strbuf.copy_within">fn (strbuf) copy_within</a></h4>
 <div class="method">
-<pre>pub fn (b: mut <a href="#strbuf">strbuf</a>) copy_within(from: size, n: size)</pre>
+<pre>@noblock
+pub fn (b: mut <a href="#strbuf">strbuf</a>) copy_within(from: size, n: size)</pre>
 <p>Appends n bytes read from the builder itself, starting at offset
 <code>from</code>, as if one byte at a time: when from + n passes the end, the
 bytes just appended are read in turn, so the last len() - from
@@ -685,18 +720,21 @@ when n is 0; anything else panics as an index out of range does.</p>
 </div>
 <h4 id="strbuf.push_repeat"><a href="#strbuf.push_repeat">fn (strbuf) push_repeat</a></h4>
 <div class="method">
-<pre>pub fn (b: mut <a href="#strbuf">strbuf</a>) push_repeat(x: u8, n: size)</pre>
+<pre>@noblock
+pub fn (b: mut <a href="#strbuf">strbuf</a>) push_repeat(x: u8, n: size)</pre>
 <p>Appends the byte x, n times.</p>
 </div>
 <h4 id="strbuf.truncate"><a href="#strbuf.truncate">fn (strbuf) truncate</a></h4>
 <div class="method">
-<pre>pub fn (b: mut <a href="#strbuf">strbuf</a>) truncate(n: size)</pre>
+<pre>@noblock
+pub fn (b: mut <a href="#strbuf">strbuf</a>) truncate(n: size)</pre>
 <p>Drops the bytes from offset n on; a builder of n bytes or fewer is
 left alone. The memory is kept for what is pushed next.</p>
 </div>
 <h4 id="strbuf.reserve"><a href="#strbuf.reserve">fn (strbuf) reserve</a></h4>
 <div class="method">
-<pre>pub fn (b: mut <a href="#strbuf">strbuf</a>) reserve(extra: size)</pre>
+<pre>@noblock
+pub fn (b: mut <a href="#strbuf">strbuf</a>) reserve(extra: size)</pre>
 <p>Makes room for <code>extra</code> more bytes now, so that pushing them does
 not allocate.</p>
 </div>
@@ -709,19 +747,22 @@ allocate nothing, and the buffer grows as any other past them.</p>
 </div>
 <h4 id="strbuf.remove_front"><a href="#strbuf.remove_front">fn (strbuf) remove_front</a></h4>
 <div class="method">
-<pre>pub fn (b: mut <a href="#strbuf">strbuf</a>) remove_front(n: size)</pre>
+<pre>@noblock
+pub fn (b: mut <a href="#strbuf">strbuf</a>) remove_front(n: size)</pre>
 <p>Removes the first n bytes and moves the rest down; n above len()
 panics.</p>
 </div>
 <h4 id="strbuf.substring"><a href="#strbuf.substring">fn (strbuf) substring</a></h4>
 <div class="method">
-<pre>pub fn (b: <a href="#strbuf">strbuf</a>) substring(lo: size, hi: size) -&gt; string</pre>
+<pre>@noblock
+pub fn (b: <a href="#strbuf">strbuf</a>) substring(lo: size, hi: size) -&gt; string</pre>
 <p>A copy of the bytes from lo up to hi, as a string; the builder is
 left as it is. Bounds are checked as a slice&#39;s are.</p>
 </div>
 <h4 id="strbuf.as_bytes"><a href="#strbuf.as_bytes">fn (strbuf) as_bytes</a></h4>
 <div class="method">
-<pre>pub fn (b: <a href="#strbuf">strbuf</a>) as_bytes() -&gt; borrow []u8</pre>
+<pre>@noblock
+pub fn (b: <a href="#strbuf">strbuf</a>) as_bytes() -&gt; borrow []u8</pre>
 <p>The bytes so far as a slice, without a copy. The slice borrows the
 builder: nothing can be pushed while it is in use.</p>
 </div>

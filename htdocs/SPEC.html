@@ -1511,6 +1511,28 @@ there is a stack boundary there.</li>
 <p>Consequences: a task can call C and block in it, recursion works, debuggers
 show an ordinary backtrace, and there are no coloured functions. Stackless
 state machines (Rust async) are explicitly rejected.</p>
+<p>**<code>@noblock</code> is a checked promise that a function never parks.** A
+function declared <code>@noblock</code> (SYNTAX.md §16) may reach nothing that
+parks the task or waits for another thread: a send, a receive, a
+<code>select</code> without a <code>default</code> arm, a <code>for</code> over a channel, and any call
+of a function that does not keep the promise. Within a package the
+effect is inferred over the call graph: a function keeps it when every
+operation of its body and every function it calls keep it, functions
+that call each other keeping or losing it together, so only a function
+that carries the attribute is held to it, and an unannotated helper
+may be called. Across packages only what is written counts: a <code>pub</code>
+function of another package, a builtin or a C function keeps the
+effect only when its declaration says <code>@noblock</code>, whatever its body
+does, so that a change to a dependency breaks its own package and not
+its users. A closure written in the body is part of the function's
+reach, called or not; what a <code>spawn</code> starts is not. A call through a
+function value, an interface or a bound keeps nothing yet, and the
+drop of a value the function owns is a call of its type's <code>drop</code>. The
+error names the chain of calls from the annotated function to the
+operation that parks, and what to write instead. An effect is a
+property, not a colour: a function without one calls one with one
+freely. <code>@noalloc</code>, <code>@nopanic</code> and <code>@realtime</code> are reserved for the
+same treatment (docs/effects.md) and are refused until checked.</p>
 <h3 id="62-scheduler"><a href="#62-scheduler">6.2 Scheduler</a></h3>
 <p>M:N work-stealing scheduler over a pool of OS threads, Go style. Blocking
 I/O is integrated with the scheduler through the platform's readiness
