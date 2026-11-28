@@ -18,6 +18,16 @@
     assert(fclamp(5.0, 0.0, 1.0) == 1.0 && fclamp(-1.0, 0.0, 1.0) == 0.0, "fclamp")
 }
 
+@test fn near_zero_and_inverse_hyperbolic() {
+    // log(1.0 + x) would round 1 + 1e-20 to 1 and answer 0.
+    assert(log1p(1.0e-20) == 1.0e-20 && expm1(1.0e-20) == 1.0e-20 && log1p(0.0) == 0.0, "log1p, expm1 near 0")
+    assert(abs(log1p(e - 1.0) - 1.0) < 1.0e-15 && abs(expm1(1.0) - (e - 1.0)) < 1.0e-15, "log1p, expm1")
+    assert(asinh(0.0) == 0.0 && abs(asinh(sinh(1.5)) - 1.5) < 1.0e-15, "asinh")
+    assert(acosh(1.0) == 0.0 && abs(acosh(cosh(1.5)) - 1.5) < 1.0e-14 && is_nan(acosh(0.5)), "acosh")
+    assert(atanh(0.0) == 0.0 && abs(atanh(tanh(0.5)) - 0.5) < 1.0e-15 && atanh(1.0) == inf() && is_nan(atanh(2.0)), "atanh")
+    assert(copysign(2.0, -0.0) == -2.0 && copysign(-2.0, 1.0) == 2.0 && 1.0 / copysign(0.0, -1.0) < 0.0, "copysign")
+}
+
 @test fn integer_helpers() {
     assert(imin(3, -2) == -2 && imax(3, -2) == 3 && iabs(-7) == 7 && clamp(15, 0, 10) == 10, "min, max, abs, clamp")
     assert(gcd(12, 18) == 6 && gcd(-4, 6) == 2 && gcd(0, 5) == 5 && lcm(4, 6) == 12, "gcd and lcm")
