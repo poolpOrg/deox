@@ -1,0 +1,29 @@
+import "strings"
+
+fn key(w: string) -> string {
+    let lower = strings.to_lower(w)
+    let mut bs = List[u8]()
+    for i in 0..lower.len() { bs.push(lower[i]) }
+    bs.sort(fn(a, b) { return a < b })
+    let mut b = strbuf()
+    for c in bs { b.push_byte(c) }
+    return b.into_string()
+}
+
+pub fn groups(words: List[string]) -> List[List[string]] {
+    let mut index = Map[string, size]()
+    let mut out = List[List[string]]()
+    for w in words {
+        let k = key(w)
+        match index.get(k) {
+            Some(i) => out[i].push(w.copy())
+            None    => {
+                index.insert(k.copy(), out.len())
+                let mut g = List[string]()
+                g.push(w.copy())
+                out.push(g)
+            }
+        }
+    }
+    return out
+}

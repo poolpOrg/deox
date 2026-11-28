@@ -52,10 +52,14 @@ func TestTriples(t *testing.T) {
 		"freebsd/arm64":      {"aarch64-unknown-freebsd", ""},
 		"netbsd/amd64":       {"x86_64-unknown-netbsd", ""},
 		"netbsd/arm64":       {"aarch64-unknown-netbsd", ""},
+		"freebsd/riscv64":    {"riscv64-unknown-freebsd", ""},
+		"openbsd/riscv64":    {"riscv64-unknown-openbsd", ""},
+		"netbsd/riscv64":     {"riscv64-unknown-netbsd", ""},
 		"windows/amd64":      {"x86_64-w64-mingw32", "x86_64-windows-gnu"},
 		"windows/arm64":      {"aarch64-w64-mingw32", "aarch64-windows-gnu"},
 		"none/amd64":         {"x86_64-unknown-none", "x86_64-freestanding-none"},
 		"none/arm64":         {"aarch64-unknown-none", "aarch64-freestanding-none"},
+		"none/riscv64":       {"riscv64-unknown-none", "riscv64-freestanding-none"},
 		"wasi/wasm32":        {"wasm32-wasip1", "wasm32-wasi"},
 	}
 	for s, w := range want {
@@ -80,7 +84,7 @@ func TestTriples(t *testing.T) {
 	if tg, err := target.Parse("linux-gnu/arm64"); err != nil || tg.String() != "linux/arm64" {
 		t.Errorf("linux-gnu/arm64: %v %v", tg, err)
 	}
-	for _, bad := range []string{"", "linux", "linux/", "/arm64", "linux/arm64/v8", "plan9/amd64", "windows-msvc/amd64", "linux/386", "darwin-musl/arm64", "linux-/amd64", "linux-uclibc/amd64", "darwin/riscv64", "none/riscv64", "wasi/riscv64", "linux/riscv32"} {
+	for _, bad := range []string{"", "linux", "linux/", "/arm64", "linux/arm64/v8", "plan9/amd64", "windows-msvc/amd64", "linux/386", "darwin-musl/arm64", "linux-/amd64", "linux-uclibc/amd64", "darwin/riscv64", "windows/riscv64", "wasi/riscv64", "linux/riscv32"} {
 		if tg, err := target.Parse(bad); err == nil {
 			t.Errorf("%q was accepted as %s", bad, tg)
 		}
@@ -630,7 +634,7 @@ func crossBuildRuns(t *testing.T, tg target.Target) {
 		t.Errorf("sum selftest for %s under %s: %v\n%s", tg, filepath.Base(runner), err, got)
 	}
 	// The same programs, built for this machine, say what the output must be.
-	for _, ex := range []string{"sum", "pipe", "sim", "debug", "inlineasm"} {
+	for _, ex := range []string{"sum", "pipe", "sim", "debug", "inlineasm", "floatstructs"} {
 		src := "../../examples/" + ex + ".dx"
 		switch ex {
 		case "debug":
@@ -641,6 +645,10 @@ func crossBuildRuns(t *testing.T, tg target.Target) {
 				continue
 			}
 			src = "../../internal/cgen/testdata/inlineasm.dx"
+		case "floatstructs":
+			// docs/games.md, step 3: structs of floats by value against
+			// the other architecture's libm.
+			src = "../../internal/checker/testdata/ok/floatstructs.dx"
 		}
 		native, cross := filepath.Join(dir, ex+"-native"), filepath.Join(dir, ex+"-cross")
 		if out, err := deox(t, cache, nil, "build", "-o", native, src); err != nil {

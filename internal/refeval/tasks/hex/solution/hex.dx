@@ -1,0 +1,42 @@
+struct Bad { msg: string }
+
+fn (b: Bad) message() -> string { return b.msg.copy() }
+
+let digits = "0123456789abcdef"
+
+pub fn encode(data: string) -> string {
+    let mut b = strbuf()
+    for i in 0..data.len() {
+        let c = data[i]
+        b.push_byte(digits[(c >> 4) as size])
+        b.push_byte(digits[(c & 15) as size])
+    }
+    return b.into_string()
+}
+
+fn value(c: u8) -> Option[u8] {
+    if c >= '0' && c <= '9' { return Some(c - '0') }
+    if c >= 'a' && c <= 'f' { return Some(c - 'a' + 10) }
+    if c >= 'A' && c <= 'F' { return Some(c - 'A' + 10) }
+    return None
+}
+
+fn digit_at(text: string, i: size) -> Result[u8, Error] {
+    let mut b = strbuf()
+    b.push_byte(text[i])
+    let v = value(text[i]) or return Err(Bad{ msg: f"invalid digit '{b.into_string()}' at {i}" })
+    return Ok(v)
+}
+
+pub fn decode(text: string) -> Result[string, Error] {
+    if text.len() % 2 != 0 { return Err(Bad{ msg: "odd length" }) }
+    let mut b = strbuf()
+    let mut i: size = 0
+    while i < text.len() {
+        let hi = digit_at(text, i)?
+        let lo = digit_at(text, i + 1)?
+        b.push_byte(hi << 4 | lo)
+        i += 2
+    }
+    return Ok(b.into_string())
+}

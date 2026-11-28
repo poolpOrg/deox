@@ -1,0 +1,20 @@
+import "encoding/json"
+
+pub struct User {
+    pub name: string
+    pub age: int
+    pub email: Option[string]
+    pub tags: List[string]
+}
+
+pub fn to_json(u: User) -> string { return json.encode(u) }
+
+struct Negative { }
+
+fn (n: Negative) message() -> string { return "age must not be negative" }
+
+pub fn from_json(text: string) -> Result[User, Error] {
+    let u = json.decode[User](text)?
+    if u.age < 0 { return Err(Negative{}) }
+    return Ok(u)
+}

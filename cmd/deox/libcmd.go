@@ -12,16 +12,34 @@ import (
 	"github.com/poolpOrg/deox/internal/checker"
 )
 
-// A library build (-buildmode=c-archive, docs/mobile.md) writes a
-// static archive of the program's objects and the runtime's, and a
-// header of what it exports, instead of linking a program.
+// A library build (-buildmode=c-archive or c-shared, docs/mobile.md)
+// writes a static archive of the program's objects and the runtime's,
+// or a shared library linked from them, and a header of what it
+// exports, instead of linking a program.
 
-// libraryRefusal says why a build cannot be a library, and exits.
+// libSuffix is the extension of the library libMode writes for tgt.
+func libSuffix() string {
+	switch {
+	case !shared:
+		return ".a"
+	case tgt.Resolve().OS == "darwin":
+		return ".dylib"
+	}
+	return ".so"
+}
+
+// libraryRefusal exits saying why this build cannot be a library, if
+// it cannot. exits is whether it asks for -cover or -profile.
 func libraryRefusal(exits bool) {
-	if exits {
-		fmt.Fprintln(os.Stderr, "deox build -buildmode=c-archive: -cover and -profile write their files when a program exits, and a library is not a program; build without them")
-	} else {
-		fmt.Fprintf(os.Stderr, "deox build -buildmode=c-archive -target %s: a library is built on the hosted runtime, and a %s build already writes what a host links; drop -buildmode\n", tgt, tgt)
+	switch {
+	case exits:
+		fmt.Fprintf(os.Stderr, "deox build -buildmode=%s: -cover and -profile write their files when a program exits, and a library is not a program; build without them\n", libMode)
+	case tgt.FreeRuntime():
+		fmt.Fprintf(os.Stderr, "deox build -buildmode=%s -target %s: a library is built on the hosted runtime, and a %s build already writes what a host links; drop -buildmode\n", libMode, tgt, tgt)
+	case shared && tgt.Resolve().OS == "windows":
+		fmt.Fprintf(os.Stderr, "deox build -buildmode=c-shared -target %s: a DLL is not built yet; build a static library with -buildmode=c-archive\n", tgt)
+	default:
+		return
 	}
 	os.Exit(2)
 }
@@ -34,7 +52,7 @@ func libraryProgram(name string, info *checker.Info) error {
 	for _, p := range info.Packages {
 		for _, d := range info.Decls[p] {
 			if p.IsMain && d.Func != nil && d.Func.Recv == nil && d.Func.Name() == "main" {
-				return fmt.Errorf("deox build -buildmode=c-archive: %s has a main function, and a library has none; remove it, or build an executable without -buildmode", name)
+				return fmt.Errorf("deox build -buildmode=%s: %s has a main function, and a library has none; remove it, or build an executable without -buildmode", libMode, name)
 			}
 			var attrs []*ast.Attr
 			switch x := d.Decl.(type) {
@@ -51,7 +69,7 @@ func libraryProgram(name string, info *checker.Info) error {
 		}
 	}
 	if exports == 0 {
-		return fmt.Errorf("deox build -buildmode=c-archive: %s exports nothing, so C could call nothing in the library; add @export(\"name\") to the functions C calls", name)
+		return fmt.Errorf("deox build -buildmode=%s: %s exports nothing, so C could call nothing in the library; add @export(\"name\") to the functions C calls", libMode, name)
 	}
 	return nil
 }
@@ -70,9 +88,9 @@ func writeLibrary(tc toolchain, info *checker.Info, out string, objects, libs []
 	if len(tc.target.ThreadFlags()) > 0 {
 		links = append(links, "pthread")
 	}
-	hdr, err := cgen.LibraryHeader(info, headerGuard(base), links)
+	hdr, err := cgen.LibraryHeader(info, libMode, headerGuard(base), links)
 	if err != nil {
-		return fmt.Errorf("deox build -buildmode=c-archive: %v", err)
+		return fmt.Errorf("deox build -buildmode=%s: %v", libMode, err)
 	}
 	// ar adds to an archive that is there: the archive is written whole
 	// beside it and renamed over it.
@@ -87,6 +105,75 @@ func writeLibrary(tc toolchain, info *checker.Info, out string, objects, libs []
 	if err := os.Rename(tmp, out); err != nil {
 		os.Remove(tmp)
 		return err
+	}
+	return os.WriteFile(filepath.Join(filepath.Dir(out), base+".h"), []byte(hdr), 0o644)
+}
+
+// writeShared links the objects into the shared library out and writes
+// the header beside it. link is the compiler and its flags, libFlags
+// and libs the library paths and names the program links, ldFlags the
+// link's own (hardening and the dropping of unused sections), of which
+// -pie is a program's alone.
+//
+// The library makes visible its exports and nothing of the runtime's:
+// two libraries in one process each keep their own runtime, which on
+// ELF would otherwise be the one loaded first, and a host's own dx_
+// symbol is not taken for the library's. An extern "c" function the
+// library does not define is the host's, found when the library is
+// loaded, on Darwin as on ELF.
+func writeShared(tc toolchain, info *checker.Info, out string, link, objects, libFlags, libs, ldFlags []string) error {
+	base := strings.TrimSuffix(filepath.Base(out), filepath.Ext(out))
+	hdr, err := cgen.LibraryHeader(info, libMode, headerGuard(base), nil)
+	if err != nil {
+		return fmt.Errorf("deox build -buildmode=c-shared: %v", err)
+	}
+	lk := newMachLink(tc, out, "", false)
+	tmp := lk.tmp
+	if tmp == "" {
+		if tmp, err = os.MkdirTemp(filepath.Dir(out), ".deox-link-"); err != nil {
+			return err
+		}
+		defer os.RemoveAll(tmp)
+		lk.out = filepath.Join(tmp, filepath.Base(out))
+		lk.dest, lk.tmp = out, tmp
+	}
+	exports := cgen.LibraryExports(info)
+	var list string
+	args := append([]string{}, link...)
+	if tc.target.Resolve().OS == "darwin" {
+		for _, e := range exports {
+			list += "_" + e + "\n"
+		}
+		args = append(args, "-dynamiclib", "-Wl,-install_name,@rpath/"+filepath.Base(out), "-Wl,-undefined,dynamic_lookup", "-Wl,-exported_symbols_list,"+filepath.Join(tmp, "exports"))
+	} else {
+		list = "{\n\tglobal:\n"
+		for _, e := range exports {
+			list += "\t\t" + e + ";\n"
+		}
+		list += "\tlocal: *;\n};\n"
+		args = append(args, "-shared", "-Wl,-soname,"+filepath.Base(out), "-Wl,--version-script,"+filepath.Join(tmp, "exports"))
+	}
+	if err := os.WriteFile(filepath.Join(tmp, "exports"), []byte(list), 0o644); err != nil {
+		return err
+	}
+	args = append(append(append(args, "-o", lk.out), objects...), libFlags...)
+	for _, l := range libs {
+		if l != "m" {
+			args = append(args, "-l"+l)
+		}
+	}
+	args = append(append(args, "-lm"), linkerFlags(tc, tc.target.LDFlags())...)
+	for _, f := range ldFlags {
+		if f != "-pie" {
+			args = append(args, f)
+		}
+	}
+	linkErr := tc.run("link", "", args)
+	if err := lk.finish(linkErr == nil); err != nil {
+		return err
+	}
+	if linkErr != nil {
+		return fmt.Errorf("linking the shared library failed")
 	}
 	return os.WriteFile(filepath.Join(filepath.Dir(out), base+".h"), []byte(hdr), 0o644)
 }

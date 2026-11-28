@@ -28,9 +28,9 @@ func checkJS(t *testing.T, src, js string) (*Info, []*Error) {
 }
 
 // TestExternJS checks what an extern "js" function may be (docs/js.md,
-// steps 1 and 2): numbers, bools, strings and byte slices across, a
-// Result[T, js.Error] back, a JS file beside it, the call in unsafe,
-// charged ffi.
+// steps 1 to 3): numbers, bools, strings, byte slices and js.Values
+// across, a Result[T, js.Error] back, a JS file beside it, the call in
+// unsafe, charged ffi.
 func TestExternJS(t *testing.T) {
 	const js = "export function add(a, b) { return a + b; }\n"
 	t.Run("ok", func(t *testing.T) {
@@ -43,6 +43,8 @@ extern "js" fn title(s: string, b: []u8, out: mut []u8) -> string
 extern "js" fn parse(s: string) -> Result[f64, js.Error]
 extern "js" fn name() -> Result[string, js.Error]
 extern "js" fn check() -> Result[(), js.Error]
+extern "js" fn wrap(v: js.Value, n: f64) -> js.Value
+extern "js" fn find(v: js.Value) -> Result[js.Value, js.Error]
 
 fn main() {
     unsafe {
@@ -75,11 +77,11 @@ fn main() {
 		name, src, js, want string
 	}{
 		{"list parameter", `extern "js" fn f(s: List[int])`, js,
-			`parameter s of f is List[int], which does not cross to JavaScript: an extern "js" function takes bool, i8 to i64, u8 to u64, int, uint, f32, f64, string, []u8 or mut []u8`},
+			`parameter s of f is List[int], which does not cross to JavaScript: an extern "js" function takes bool, i8 to i64, u8 to u64, int, uint, f32, f64, string, js.Value, []u8 or mut []u8`},
 		{"slice parameter", `extern "js" fn f(s: []i32)`, js,
 			`parameter s of f is []i32, which does not cross to JavaScript`},
 		{"list result", `extern "js" fn f() -> List[int]`, js,
-			`f returns List[int], which does not cross from JavaScript: an extern "js" function returns bool, i8 to i64, u8 to u64, int, uint, f32, f64 or string, a Result[T, js.Error] of one of them, or nothing`},
+			`f returns List[int], which does not cross from JavaScript: an extern "js" function returns bool, i8 to i64, u8 to u64, int, uint, f32, f64, string or js.Value, a Result[T, js.Error] of one of them, or nothing`},
 		{"slice result", `extern "js" fn f() -> []u8`, js,
 			`f returns []u8, which does not cross from JavaScript`},
 		{"mut string", `extern "js" fn f(s: mut string)`, js,
@@ -88,6 +90,10 @@ fn main() {
 			`parameter s of f is own, and JavaScript reads the string only for the call: drop the own, and the caller keeps it`},
 		{"own bytes", `extern "js" fn f(b: own []u8)`, js,
 			`parameter b of f is own, and JavaScript reads the []u8 only for the call`},
+		{"own value", "import \"js\"\nextern \"js\" fn f(v: own js.Value)", js,
+			`parameter v of f is own, and JavaScript reads the js.Value only for the call: drop the own, and the caller keeps it`},
+		{"mut value", "import \"js\"\nextern \"js\" fn f(v: mut js.Value)", js,
+			`parameter v of f is mut, and a js.Value is a handle: take it by value, and what JavaScript changes in the object is seen through every Value that holds it`},
 		{"other error", "import \"io\"\nextern \"js\" fn f() -> Result[int, io.Error]", js,
 			`f returns Result[int, io.Error], and what a JavaScript function throws is a js.Error: return Result[int, js.Error], with import "js"`},
 		{"result of a list", "import \"js\"\nextern \"js\" fn f() -> Result[List[int], js.Error]", js,

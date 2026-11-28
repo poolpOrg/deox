@@ -14,13 +14,13 @@ import (
 // have at all: what they are is the system's (docs/freestanding.md).
 var hostedStd = []string{
 	"context", "crypto/ecdh", "crypto/ecdsa", "crypto/pkey", "crypto/rand", "crypto/rsa",
-	"crypto/tls", "crypto/x509", "database/sql", "database/sqlite", "flag",
+	"crypto/tls", "crypto/x509", "database/sql", "database/sqlite", "flag", "gpu",
 	"log", "net", "net/http", "net/http2", "net/https", "net/websocket", "net/wss", "os",
 	"os/process", "os/pty", "os/term", "runtime", "sync", "task",
 }
 
 // TestStdSortsForNone checks every standard package for none/amd64,
-// none/arm64 and wasi/wasm32, which have the same runtime. Each either checks, or has no file for the target and is
+// none/arm64, none/riscv64 and wasi/wasm32, which have the same runtime. Each either checks, or has no file for the target and is
 // refused as a whole, and the refused ones are those of hostedStd:
 // nothing in between, no package that half builds.
 func TestStdSortsForNone(t *testing.T) {
@@ -35,7 +35,7 @@ func TestStdSortsForNone(t *testing.T) {
 			wasiStd = append(wasiStd, p)
 		}
 	}
-	for _, tg := range []target.Target{{OS: "none", Arch: "amd64"}, {OS: "none", Arch: "arm64"}, {OS: "wasi", Arch: "wasm32"}} {
+	for _, tg := range []target.Target{{OS: "none", Arch: "amd64"}, {OS: "none", Arch: "arm64"}, {OS: "none", Arch: "riscv64"}, {OS: "wasi", Arch: "wasm32"}} {
 		hosted := hostedStd
 		if tg.IsWasm() {
 			hosted = wasiStd

@@ -1,0 +1,26 @@
+pub struct Fibs {
+    a: Option[i64]
+    b: Option[i64]
+}
+
+pub fn fibs() -> Fibs { return Fibs{ a: Some(0), b: Some(1) } }
+
+pub fn (f: mut Fibs) next() -> Option[i64] {
+    let v = f.a or return None
+    let n = match f.b {
+        Some(b) => i64.checked_add(v, b)
+        None    => None
+    }
+    f.a = f.b
+    f.b = n
+    return Some(v)
+}
+
+pub fn even_sum(limit: i64) -> i64 {
+    let mut sum: i64 = 0
+    for n in fibs() {
+        if n > limit { break }
+        if n % 2 == 0 { sum += n }
+    }
+    return sum
+}

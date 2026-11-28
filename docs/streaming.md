@@ -1,6 +1,6 @@
 # Streaming HTTP bodies and server-sent events: a design sketch
 
-Status: a sketch, not a decision. Steps 1 and 2 of "How it would be
+Status: a sketch, not a decision. Steps 1 to 3 of "How it would be
 built" are done, and their *Done* paragraphs say what was built and
 how it is tested; the rest is not implemented. It is
 written to find out what `std/net/http` needs so that a program reads a
@@ -144,37 +144,36 @@ while let Some(line) = lines.read_line()? { print(line) }
 
 ## The server
 
-A handler that streams returns a response whose body is written by a
-`Producer` after the head:
+A handler that streams returns a response whose body a `Producer`
+makes after the head, a piece at a time, as the server asks for it:
 
 ```
 pub interface Producer {
-    /// Writes the body; each write goes out as one chunk, at once.
-    fn produce(mut, w: mut Chunks) -> Result[(), Error]
+    /// The next piece of the body, or None at its end.
+    fn next(mut, stop: chan ()) -> Result[Option[string], Error]
 }
 
 pub fn streaming[P: Producer + shareable](status: int, content_type: string, p: own P) -> Response
-pub fn (w: mut Chunks) write(data: string) -> Result[(), io.Error]   // an io.Writer
 ```
 
 - `serve_one` writes the head with `Transfer-Encoding: chunked` and no
-  Content-Length, then calls `produce` on the connection's task, so a
-  write waits for the peer and the producer goes at the speed the
-  client reads: back-pressure with no queue. Each `write` is one chunk
-  and is written to the connection before it returns; an empty write
-  writes nothing (a zero chunk would end the body). When `produce`
-  returns, the zero chunk ends the body; when it fails, the connection
-  is closed without it, which a client reads as a body that ended
+  Content-Length, then asks the producer for pieces on the
+  connection's task, each once the one before is written, so the
+  producer goes at the speed the client reads: back-pressure with no
+  queue. Each piece is one chunk; an empty one writes nothing (a zero
+  chunk would end the body). At `None` the zero chunk and the
+  response's trailers end the body; when `next` fails, the connection
+  is closed without them, which a client reads as a body that ended
   early, and the error is logged.
-- A HEAD request gets the head and `produce` is not called. An
-  HTTP/1.0 client, which does not read chunks, gets the body
-  close-delimited and the connection closed after it.
+- A HEAD request, a 204, a 304 and a 1xx get the head and the producer
+  is not asked. An HTTP/1.0 client, which does not read chunks, gets
+  the body close-delimited and the connection closed after it.
 - The server's `write_timeout` is per chunk: armed before each write,
   disarmed after, so a stream may last an hour while a peer that stops
   reading is still let go. Between writes the server waits for the
   producer, which may sleep; a server's stop (`serve_ctx`, `Keeper.stop`)
-  closes the connection's stop channel, and the next write fails with
-  `Cancelled`, which ends `produce`.
+  closes the connection's stop channel, which `next` is given to wait
+  on, and the next write is not made.
 - `check_response` keeps refusing a Transfer-Encoding that a handler
   sets: the server sets it, the handler does not.
 
@@ -325,6 +324,31 @@ Each step stands alone, with its own test:
    client that stops reading holding the producer in its write, and the
    write timeout letting it go; a failing producer leaving a body that
    ended early; `serve_ctx` ending a stream that sleeps.
+
+   *Done.* The producer is pulled, not given a writer: `next(mut,
+   stop)` returns each piece and the server writes it. A `Chunks` that
+   writes to the connection would hold a borrow of the server's
+   `BufReader[S]` (no struct holds one, SPEC §2.9) or be generic over
+   `S`, which a method of an interface cannot be; the pull keeps the
+   connection's task, back-pressure and no queue, and `stop` gives a
+   producer that waits what ends it. An interface value is not
+   shareable, and a `Response` crosses tasks (http2 sends it on
+   channels), so the producer is held in a private `@shareable` struct,
+   sound because `streaming` bounds `P: shareable`. `check_response`
+   refuses a streaming response with a Content-Length, a body of its
+   own or a `take_over`. Over HTTP/2 a streaming response is answered
+   with 500 until its server streams too. Tested by
+   `std/net/http/stream_test.dx`: three lines through `Client.open`,
+   each made only once the test has read the one before, the server
+   never more than one piece ahead; an empty piece, the trailers and a
+   second request on the connection, a HEAD that asks the producer for
+   nothing, and HTTP/1.0 unframed and closed; a client that stops
+   reading a stream of mebibytes let go by a write timeout of 200 ms,
+   with fewer than 64 made and none after; a failing producer read as
+   "chunked body ended early"; a producer waiting on its stop ended by
+   `serve_ctx`'s cancel, the body cut short; and the three refusals.
+   `std/net/http2/core_test.dx` gets its 500. The tests of http,
+   http2, https, websocket and wss pass.
 4. **`net/sse`.** The reader, the writer, `Limits`. Touches
    `std/net/sse/` (new) and the package list of SPEC §8.2. Test: the
    examples of the WHATWG standard, line endings mixed, a BOM, a field
@@ -353,10 +377,8 @@ and the package list for `sse`) says what it now does.
   around each read of the body, is what the server's `Watch` does for a
   connection; whether it is on by default, and at what, is undecided.
   Step 2 can ship without it.
-- **The producer's spelling.** An interface `Producer`, as `Handler`
-  is, or a function value as `serve_fn` takes one. A function value
-  stored in a `Response` would make `Response` generic or boxed; the
-  interface does not. Decided at step 3.
+- **The producer's spelling.** Decided at step 3: an interface
+  `Producer`, as `Handler` is, pulled with `next`.
 - **One `Incoming` for https over h2.** `Incoming[S]` is generic over
   the stream of HTTP/1.1; an h2 body is not a `Body[S]`. `https` may
   need an `Incoming` of its own whose body is either. Decided at step 5.

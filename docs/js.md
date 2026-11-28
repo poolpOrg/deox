@@ -1,6 +1,6 @@
 # A JavaScript FFI for the browser: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 and 2 of "How it
+Status: a sketch, being built step by step. Steps 1 to 3 of "How it
 would be built" are done, and their *Done* paragraphs say what was built
 and how it is tested; the rest is not decided. It is written to find out how a deoxlang program built for
 WebAssembly can call the page's JavaScript and be called by it, what
@@ -350,6 +350,30 @@ Each step is one pull request, with its tests:
 3. **`js.Value` and `std/js`.** The slot table, drop and copy; the
    dynamic API. Tests: std/js's own under node, a slot count that
    returns to zero after a loop of a million values.
+
+   *Done.* `js.Value` (std/js/js_wasi.dx) is a struct of a slot, an
+   `i32`, whose drop releases it and whose `copy()` takes a second one
+   through two builtins, `release` and `dup`, that call the host's
+   `deox_js` imports (deox_core.h); `js.live_values()` is the count of
+   slots held. deox_host.js keeps the table, slot 0 never given and a
+   released slot given again. `checkJSSignature` takes a borrowed
+   `js.Value` parameter and a `js.Value` result, or a Result of one;
+   one that is `own` or `mut` is an error, each tested by
+   `TestExternJS`. The C backend passes the slot, and the host's
+   wrapper gives the function the value it holds and holds what it
+   returns in a new slot (kind `value` in the `deox.js` section). The
+   dynamic API is std/js's own extern "js" functions, in
+   std/js/js_wasi.js: `global`, `null`, `undefined`, `array`,
+   `Value.from_f64`, `from_string`, `from_bool`, `from_bytes` (a copy),
+   `get`, `set`, `index`, `push`, `call` and `new`, whose Result holds
+   what they throw, `kind`, and `as_f64`, `as_string`, `as_bool` and
+   `bytes`, each `None` when the kind differs. A `js.Value.from(x)` of
+   any of those kinds would need an overload, which deoxlang does not
+   have, hence one constructor per kind. `js_global` is charged `ffi`
+   in caps_roots.go; a value handed over is used for free. `TestWeb`'s
+   `js values` case runs the API under node, values across both ways,
+   a throw as a call's error, and a million values made, copied, pushed
+   and popped that leave the table as it was.
 4. **Promises and the idle.** `js.Promise[T]`, `wait`, `DX_WAIT_JS`,
    `dx_js.idle`; sleeping through it; `std/web` over it, so that a
    fetch parks its task alone. Tests: two tasks, one waiting on a

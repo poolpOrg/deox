@@ -397,6 +397,31 @@ Each step stands alone, with its own test:
    generator, which compiles one arm per instance. Test: an ok program
    whose arms print, run for `f32`, `i64` and a named number; both
    errors above in internal/checker/testdata/err.
+
+   *Done.* `match type T` parses beside `match type f.type`, told
+   apart by the `.type` that follows the handle (`Param` on
+   ast.MatchExpr; the formatter and the tree-sitter grammar know it).
+   The checker (internal/checker/typematch.go) takes a type parameter
+   of the function or its receiver, not a constant or a unit one;
+   every arm names types, joined by `|`, that the bounds allow, never
+   an interface, a type with a type parameter in it, or a type an
+   earlier arm named, and a last `_` is required, since no bound of a
+   type parameter is a union. An arm that names one type is checked
+   with `T` narrowed to it (`TypeParam.Narrow`, which `types.Identical`
+   follows only while that arm is checked), so `List[T]` passes for
+   `List[f32]` and the arm's `f32` comes back as the `T` the match
+   gives; an arm of several types leaves `T` as it is. The C generator
+   compiles, per instance, the first arm that names the bound type, or
+   `_`, under a comment that says which; a named number such as `type
+   Meters = f64` takes `_`. The LLVM backend needs nothing, since a
+   generic instance stays C. Tested by ok/matchtypeparam.dx under
+   `TestPrograms` and `TestLLVMBackend`, which prints from arms for
+   `f32`, `i64`, `i32`, `u8` and a named `f64`, hands a `[]T` to a
+   function of `[]f32`, gives an `f64` literal from an arm as a `T`,
+   and matches the parameter of a generic struct's receiver; by
+   err/matchtypeparam.dx, both errors above and the others; and by a
+   case of the tree-sitter corpus. SPEC §3.1 says the rule, SYNTAX.md
+   shows it.
 4. **The `f32` and `f64` kernels.** Dot products, `matmul` and its
    matrix-vector case in `Simd[f32, 8]` and `Simd[f64, 4]` with `fma`,
    blocked for the cache, rows across a task scope above a size; sum,
