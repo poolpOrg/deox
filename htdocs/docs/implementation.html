@@ -109,7 +109,7 @@ the other compression formats (<code>zstd</code> and <code>lz4</code> both ways,
 (<code>tar</code>, <code>zip</code>, and <code>archive</code>, which tells formats apart and holds the
 rules of safe extraction), <code>runtime</code>, <code>arena</code> (values made and released
 together, docs/arenas.md),
-<code>ffi</code>, <code>tls</code>, <code>https</code>, <code>http2</code>, <code>websocket</code>, <code>wss</code>, <code>bigint</code>, <code>decimal</code>, <code>sql</code>, <code>sqlite</code>, <code>term</code>, <code>pty</code>, <code>postgres</code>. Written in
+<code>ffi</code>, <code>tls</code>, <code>https</code>, <code>http2</code>, <code>websocket</code>, <code>wss</code>, <code>bigint</code>, <code>decimal</code>, <code>sql</code>, <code>sqlite</code>, <code>term</code>, <code>pty</code>. Written in
 deoxlang where it can be, with <code>@builtin</code> bodies in the C runtime
 where it must be (SPEC §8.2); each package's <code>_test.dx</code> files are its
 tests. <code>time</code> has named time zones, read from the system's IANA
@@ -135,9 +135,9 @@ libsqlite3 (<code>sqlite.open("app.db")?</code>).
 restores it, a password without echo, colours that respect
 NO_COLOR), and <code>pty</code> runs a child on a pseudo-terminal
 (<code>pty.start(process.command("sh", args), term.Size{ rows: 24, cols: 80 })?</code>).
-<code>postgres</code> is its driver for PostgreSQL, the wire protocol written
-in the language, with SCRAM-SHA-256 and TLS
-(<code>postgres.open("postgres://app:secret@host/db?sslmode=verify-full")?</code>).
+The driver for PostgreSQL is a module of its own,
+<a href="https://github.com/poolpOrg/deox-postgres">deox-postgres</a>: the wire protocol written in
+the language, with SCRAM-SHA-256 and TLS.
 <code>websocket</code> is RFC 6455 with permessage-deflate, a server inside an
 <code>http</code> handler (<code>websocket.upgrade(req, opts, f)</code>) and a client
 (<code>websocket.dial("ws://...")</code>); <code>wss</code> dials it over <code>tls</code>.

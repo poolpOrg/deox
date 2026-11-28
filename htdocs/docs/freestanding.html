@@ -241,10 +241,10 @@ standard library sorts its packages into the ones that build and the
 ones that are refused, with nothing in between.</p>
 <p><em>Done in the checker.</em> <code>none</code> is a system: files and <code>@build</code> select
 for it, <code>spawn</code>, channels made, sends, receives and <code>select</code> are
-refused, and twenty-five standard packages are the system's, or bind
+refused, and twenty-four standard packages are the system's, or bind
 a C library (OpenSSL's, for pkey and what is built on it), and have
 no file for it (context, ecdh, ecdsa, flag, http, http2, https, log,
-net, os, pkey, postgres, process, pty, rand, rsa, runtime, sql,
+net, os, pkey, process, pty, rand, rsa, runtime, sql,
 sqlite, sync, term, tls, websocket, wss, x509). Others had a corner that asks the system, now in
 a file of its own: time's clock and local zone, the random half of
 bcrypt, bigint, ed25519, x25519, random and password, argon2's lanes as tasks, the disk half of
