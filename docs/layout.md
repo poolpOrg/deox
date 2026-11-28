@@ -12,19 +12,13 @@ checker reads, and what that costs the type system.
 ## Why
 
 Four kinds of program spend much of their code on bits and bytes laid
-out by someone else:
-
-- **Kernels**: page-table entries, descriptor tables, the flags of a
-  control register. An x86-64 page-table entry is a 64-bit word with a
-  present bit at 0, a 40-bit frame number at 12 and a no-execute bit
-  at 63.
-- **Embedded**: device registers at fixed addresses, some read-only,
-  some write-only, each read or written as one access of its width.
-- **Network**: headers in big-endian order, fields of 4 and 13 bits.
-- **Storage and databases**: on-disk page headers, log records, the
-  headers of archives (`std/archive/zip` reads a central directory
-  entry of 46 bytes, little-endian; SQLite's file header is 100 bytes,
-  big-endian).
+out by someone else. Kernels: page-table entries, descriptor tables,
+control registers. Embedded code: device registers at fixed
+addresses, some read-only, some write-only, each accessed at its
+width. Network code: big-endian headers with fields of 4 and 13 bits.
+Storage and databases: page headers, log records, archive headers
+(a zip central directory entry is 46 bytes, little-endian; SQLite's
+file header 100 bytes, big-endian).
 
 Today each is written by hand. `std/archive/zip` checks that 46 bytes
 are there, then calls `binary.u16_le(cd, p + 4)`, `binary.u32_le(cd, p
@@ -34,15 +28,12 @@ unaligned load or store, with one bounds check"). Nothing checks that
 the offsets agree with the format, and the struct the values land in
 is declared somewhere else.
 
-Other languages divide the problem in pieces. C has bit-fields, whose
-order within a unit is the ABI's, has no byte order, and makes packing
-an extension. Rust has none of it in the language: crates generate
-bit-fields, byte-order wrappers (`zerocopy`) and register blocks
-(`svd2rust`). Zig has packed structs of integers of any width and
-volatile pointers, but byte order is a call at each use. Erlang's bit
-syntax is the best answer for wire formats, as a pattern language of
-its own. Go reads a struct with `encoding/binary.Read`, through
-reflection, a field at a time.
+C has bit-fields whose order is the ABI's, no byte order, and packing
+as an extension. Rust leaves all of it to crates (`zerocopy`,
+`svd2rust`). Zig has packed structs of integers of any width, but byte
+order is a call at each use. Erlang's bit syntax is a pattern language
+of its own. Go's `encoding/binary.Read` goes through reflection, a
+field at a time.
 
 deoxlang is placed to do better because a struct's layout is already
 the compiler's to decide and check, the checker can evaluate sizes and
@@ -52,7 +43,7 @@ what the layout is.
 
 ## The idea
 
-Four attributes on structs, and three on fields. Each states a layout,
+Four attributes on structs, and three kinds on fields. Each states a layout,
 and the checker verifies it where it is written:
 
 - `@bits(uN)`: a struct that is one integer, its fields bit ranges.
@@ -134,7 +125,7 @@ integer. C's own bit-fields are not used, since their order is the
 ABI's. The LLVM backend treats the type as the integer it is, an `i64`,
 not as an aggregate in memory.
 
-Why no `u40` type: 250 new integer types would each need the trapping,
+Why no `u40` type: some 250 new integer types would each need the trapping,
 wrapping and checked arithmetic of §4.3, the conversions of §4.4, a
 place in the `numeric` bound (§3.1), and, in C, a mask after every
 operation, for values that live in a field and are read into an
@@ -204,11 +195,11 @@ The compiler derives, for a `@wire` struct `T`:
 The names are `std/encoding/binary`'s. One difference is deliberate: a
 read returns an `Option`, since a message too short for its header is
 input, not a bug. Each read checks its length once; every load after
-it is unchecked, an unaligned load and a byte swap where the order is
-not the target's (`__builtin_bswap16` and its kin in C, `llvm.bswap` in
-the IR). Reading copies out of the borrowed bytes, so nothing keeps a
-borrow (SPEC §2.2). `put(decoded)` gives back the bytes read, `_`
-fields included.
+it is unchecked, an unaligned load and, where the order is not the
+target's, `__builtin_bswap16` or its kin. These functions are generated
+C under both backends, as derived equality is. Reading copies out of
+the borrowed bytes, so nothing keeps a borrow (SPEC §2.2), and
+`put` of what was read gives back the bytes, `_` fields included.
 
 This changes one sentence of SPEC §4.5, "nothing in the language is
 endianness-aware": byte order becomes part of a declaration. It is
@@ -223,7 +214,8 @@ it `T.wire_size`, `T.get` and `v.put`, as `T: hashable` gives a hash.
 `@size(n)` states the size of a `@c`, `@bits`, `@wire` or `@mmio`
 struct, in bytes; `@offset(n)` states a field's offset. Both are checked
 and neither moves anything: a layout is the declaration's, and an
-assertion that disagrees is an error that gives the real figures:
+assertion that disagrees is an error that gives the real figures. Had
+`Ipv4Header` above an `options: [4]u8` at its end:
 
 ```
 net/ip.dx:14:1: Ipv4Header is 24 bytes on the wire, and @size(20) says 20; its fields are at vihl 0, tos 1, total_len 2, id 4, frag 6, ttl 8, protocol 9, checksum 10, src 12, dst 16, options 20: remove the field that does not belong or correct @size
@@ -245,16 +237,10 @@ size are constants that may be an array length.
 import "volatile"
 
 @bits(u32) struct Flags {
-    cts: bool
-    dsr: bool
-    dcd: bool
-    busy: bool
+    _: u4                      // cts, dsr, dcd, busy: not used here
     rx_empty: bool
     tx_full: bool
-    rx_full: bool
-    tx_empty: bool
-    ri: bool
-    _: u23
+    _: u26
 }
 
 /// The PL011 UART of qemu's arm64 virt machine, at 0x0900_0000.
@@ -268,15 +254,17 @@ import "volatile"
     @rw ibrd: u32
     @rw fbrd: u32
     @rw lcr_h: u32
-    @rw cr: u32
+    @rw @offset(0x30) cr: u32
+}
+
+fn console() -> volatile.Regs[Pl011] {
+    unsafe { return volatile.at[Pl011](0x0900_0000) }
 }
 
 fn put(uart: volatile.Regs[Pl011], b: u8) {
     while uart.fr.read().tx_full { }
     uart.dr.write(u32(b))
 }
-
-let uart = unsafe { volatile.at[Pl011](0x0900_0000) }
 ```
 
 - An `@mmio` struct is never a value: it cannot be made, copied or
@@ -342,7 +330,6 @@ With this sketch, bind asks clang for the layout it reads
 - **C's bit-fields.** Their order within a unit and the unit itself
   are the ABI's, which differs between Windows and the others. A
   layout written to match hardware cannot depend on it.
-- **Integer types of any width** (Zig): above, under bit-field structs.
 - **Byte order in the type** (`u16be`, zerocopy's `U16<BE>`): every
   numeric type twice, arithmetic on values whose type says nothing
   about what they are, and conversions at every use. The order belongs
@@ -365,27 +352,24 @@ In order, each step shipping on its own:
    moved from `internal/cgen/llvm.go` to `internal/types`; the check in
    a new `internal/checker/layout.go`; `internal/bind` reading clang's
    record layout, writing the assertions, and keeping packed structs
-   opaque. Test: checker cases for a wrong size and a wrong offset,
-   with the figures; `TestBind` with a packed struct, now opaque with
-   its reason, and every bound struct carrying `@size`; the bindings of
-   the headers `bind_ext_test.go` reads still check.
-2. **`@bits` structs.** Widths in field types, `_` fields, the rules
-   above, `from_bits` and `bits`, both backends. Files:
+   opaque. Test: checker cases for a wrong size and offset; `TestBind`
+   with a packed struct, now opaque with its reason, and `@size` on
+   every bound struct, the bindings still checking.
+2. **`@bits` structs**, with `_` fields, `from_bits` and `bits`, in
    `internal/parser`, `internal/checker/layout.go`, `internal/types`,
-   `internal/cgen/gen.go`, `internal/cgen/body.go`, `internal/cgen/llvm*.go`.
-   Test: `Pte` in `cmd/deox/testdata/freestanding/prog.dx`, which
-   builds entries and hands them to `host.c`, where the same entry
-   declared with C shifts must agree bit for bit, natively and for
-   arm64 under qemu; checker cases for widths that do not add up, a
-   `u40` outside a `@bits` struct, an enum of three variants, a value
-   that does not fit.
+   `internal/cgen/gen.go`, `body.go` and `llvm*.go`. Test: `Pte` in
+   `cmd/deox/testdata/freestanding/prog.dx`, whose entries `host.c`
+   decodes with C shifts and must agree with bit for bit, natively and
+   for arm64 under qemu; checker cases for widths that do not add up,
+   a `u40` outside a `@bits` struct, an enum of three variants.
 3. **bind's bit-fields.** Units from clang's layout written as `@bits`
    structs. Test: `bind_ext_test.go`'s `demo_flags` is no longer
    opaque; a C harness sets fields in C and reads them in deoxlang, and
    the other way.
 4. **`@wire` structs and their derived functions.** Files:
-   `internal/checker/layout.go`, a derivation beside the derived
-   equality in the C generator and in the LLVM backend's IR. Test: an
+   `internal/checker/layout.go`; the functions generated as C beside
+   the derived equality (`Gen.eqFn`), which the LLVM backend calls as
+   it calls that. Test: an
    IPv4 and TCP parser, `internal/cgen/testdata/layout_net.dx`, over a
    captured packet: headers decoded, checksums verified, the packet
    written back byte for byte, under both backends; the generated C of
@@ -420,10 +404,10 @@ In order, each step shipping on its own:
   and building values, and consteval for offsets, they could be a
   generic function over `fields[T]` in `std/encoding/binary`; the same
   question as reflection's derived defaults.
-- **Views.** A large header read for one field pays for a copy of all
-  of it. A borrowed view, `Ipv4Header.view(xs)`, whose field reads
-  load from the bytes, is possible under §2.2's rules for slices, and
-  waits for a measurement that needs it.
-- **Register maps from vendors.** Microcontroller vendors publish
-  register maps as SVD files; a `deox bind` for them, writing `@mmio`
-  structs, is the natural next tool.
+- **Views.** A borrowed view, `Ipv4Header.view(xs)`, whose field reads
+  load from the bytes, would spare copying a large header read for one
+  field; it is possible under §2.2's rules for slices, and waits for a
+  measurement that needs it.
+- **Vendors' register maps.** SVD files describe microcontrollers'
+  registers; a `deox bind` for them, writing `@mmio` structs, would be
+  the next tool.

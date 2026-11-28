@@ -1,0 +1,406 @@
+# Commands as literals: a design sketch
+
+Status: a sketch, not a decision. Nothing of it is implemented. It is
+written to find out whether deoxlang can replace a shell script for
+the work shell scripts are used for, running other programs and wiring
+them together, with shell injection impossible by construction and a
+failed command an error that `?` can carry.
+
+## Why
+
+Sysadmins, DevOps and the authors of command-line tools spend much of
+their code running other programs. In a shell that is short and
+fragile: a variable that holds a space becomes two arguments, one that
+starts with `-` becomes an option, one that holds `;` runs a second
+command when it reaches `sh -c`, and a failure in the middle of a
+pipeline is ignored unless `set -euo pipefail` is remembered and its
+exceptions are known.
+
+In deoxlang today it is safe and long. `std/os/process` takes the
+program and its arguments apart, and no literal makes a `List`
+(SPEC §4.2), so a call is built a push at a time:
+
+```dx fragment
+mut args = List[string]()
+args.push("-czf")
+args.push(out.copy())
+for f in files { args.push(f.copy()) }
+let o = process.run("tar", args)?
+if o.status != 0 { return Err(Tar(o.stderr)) }
+```
+
+What other languages do:
+
+- **Julia**'s backticks make a `Cmd` and never run a shell. `$x` is one
+  argument, an array several; text next to an array makes a cartesian
+  product (`` `rm $dir/$files` ``), which surprises. A non-zero exit
+  throws `ProcessFailedException`; pipes and redirections are
+  `pipeline(...)` calls.
+- **zx** is a tagged template, `` $`tar -czf ${out}` ``, that runs bash
+  and quotes each interpolation at run time. Injection is prevented by
+  quoting, not by construction, and a shell still runs. A non-zero
+  exit throws, with both outputs captured.
+- **Python**'s `subprocess.run` takes a list and runs no shell; with a
+  string and `shell=True` it is the classic injection. `check=True`
+  raises `CalledProcessError`, which has the standard error only if it
+  was captured. `shlex.split` splits at run time, on whatever text it
+  is given.
+- **Rust**'s duct takes the arguments as expressions, `cmd!("tar",
+  "-czf", out)`, pipes with `.pipe()`, and treats a non-zero exit as
+  an error by default. xshell's `cmd!(sh, "git commit -m {msg}")` is
+  closest to this sketch: its macro splits the literal at compile
+  time, `{x}` is one argument and `{xs...}` several. It has no pipes
+  and no redirections.
+- **Perl**'s backticks go through `/bin/sh`; `system` with a list does
+  not. The status is left in `$?`, to be checked.
+
+deoxlang is placed to do better. The lexer already reads prefixed
+literals, `r"..."` and `f"..."` (SYNTAX.md §2), and the checker sees a
+literal's text and the types of its interpolations, so the split into
+arguments can happen at compile time, where an error can say how to
+fix it (SPEC §1 goal 5). Errors are values that `?` lifts and boxes
+(§7.2). And the runtime already starts programs without a shell, with
+`posix_spawnp` on POSIX (`deox_os_posix.c`) and, on Windows, a command
+line quoted argument by argument, refusing a `.bat` or `.cmd` that
+`cmd.exe` would read by its own rules (`deox_os_windows.c`).
+
+## The idea
+
+A **command literal** is `cmd"..."`. It is a value of type
+`process.Pipeline` and needs `import "os/process"`. Building it runs
+nothing; a method runs it.
+
+```dx fragment
+cmd"tar -czf {out} -C {dir} {..files}".run()?
+let head = cmd"git rev-parse --short HEAD".output()?
+let n = cmd"journalctl -u app --since today | grep -c ERROR".output()?
+cmd"pg_dump {db} > {path} 2>> {log}".run()?
+```
+
+The text of the literal is split into words when the program is
+compiled. An interpolation `{x}` is exactly one argument, whatever `x`
+holds; `{..xs}` is as many arguments as `xs` has elements, none
+included, as `..` spreads into a variadic parameter (SYNTAX.md §5b).
+What an interpolation holds is never split again, never expanded, and
+never read as an operator. No shell runs. So no value can become an
+option it was not written as, a second command, or a redirection: the
+structure of the command is the literal's text, fixed at compile time.
+
+`cmd` is a prefix as `r` and `f` are, only directly before a quote,
+and stays an ordinary name elsewhere.
+
+## Words
+
+On the literal's text, outside braces:
+
+- Spaces and tabs separate words. A word may mix text and
+  interpolations: `--out={path}` and `{host}:/srv/backup/` are one
+  argument each, the text and the value joined.
+- `'...'` is text taken as it is: no interpolation, no operator, no
+  escape. `cmd"awk '{print $1}' {file}"` passes awk its program
+  unchanged, as sh would.
+- The escapes of a string literal apply outside single quotes (`\"`,
+  `\\`, `\t`), and `\'` is an apostrophe.
+- `{{` and `}}` are braces, as in an f-string (§19).
+- A leading `NAME=value` word sets that variable for the stage, as in
+  `cmd"LC_ALL=C sort -u {file}"`; NAME is a letter or `_` followed by
+  letters, digits and `_`.
+- The first other word is the program, found on PATH unless it holds
+  a slash (`process.Command`'s rule). It may be interpolated:
+  `cmd"{editor} {file}"`.
+
+An interpolation takes what an f-string takes, a number, a string or
+a `Formattable`, with a format spec: `cmd"chmod {mode:o} {path}"`.
+`{..xs}` takes a list, an array or a slice of those, and stands alone
+as a word: `pre{..xs}` is an error, and Julia's product is not
+reproduced. An empty `{x}` is an empty argument, not no argument; a
+string with a NUL byte cannot be an argument and fails when the
+pipeline starts.
+
+## Pipes and redirections
+
+Unquoted, and only in the literal's text:
+
+| operator | meaning |
+|---|---|
+| `a \| b` | `a`'s standard output is `b`'s standard input |
+| `< path` | standard input from the file |
+| `> path`, `>> path` | standard output to the file, truncated or appended |
+| `2> path`, `2>> path` | the same for standard error |
+| `2>&1` | standard error where standard output goes |
+
+The path is the next word, and may be interpolated: `> {log}`. A
+redirection need not be spaced from what it follows: `2>/dev/null`.
+`/dev/null`, written so, is the null device on every system,
+Windows's `NUL` included.
+
+The parser makes a list of stages, each a `process.Command` with its
+three streams said. The runtime makes one pipe per `|` and gives each
+end to one child, as a shell does, so the data does not pass through
+the program. The files are opened by the program before the stages
+start.
+
+`2>&1` applies after the stage's other redirections, so `> {log} 2>&1`
+sends both streams to the log and `make 2>&1 | tee build.log` sends
+both down the pipe. In sh the order matters and `2>&1 > f` means
+something else; a literal that writes `2>&1` before a redirection of
+standard output is refused rather than given either meaning.
+
+## Running, and what fails
+
+```dx fragment
+pub enum Error {
+    /// The program is not on PATH, or not a program.
+    NotFound(program: string)
+    /// It could not be started, or a stream could not be read or written.
+    Io(program: string, err: io.Error)
+    /// It exited with a status other than 0, or was ended by a signal
+    /// (128 plus the signal). stderr is the end of what it wrote there.
+    Exit(program: string, status: int, stderr: string)
+}
+```
+
+The methods of a `Pipeline`:
+
+- `run() -> Result[(), Error]`: standard input and output as the
+  program has them, unless redirected. The script's case.
+- `output() -> Result[string, Error]`: the last stage's standard
+  output, with trailing newlines removed, as `$(...)` removes them.
+  `lines()` splits it.
+- `status() -> Result[int, Error]`: for the commands whose status is
+  the answer, `grep -q`, `git diff --quiet`, `test -f`. A status is not
+  an error here; failing to start is.
+- `capture() -> Result[Output, io.Error]`: today's `Output`, status
+  and both streams exactly, no exit an error.
+- `input(text)`, `dir(path)`, `env(name, value)`, `timeout(d)`: each
+  takes the pipeline and returns it changed, before it runs.
+
+A stage's standard error, unless redirected, goes to the program's own
+as it arrives, and its last 4 KiB are kept for `Exit`. A pipeline
+fails when any stage does, as under `pipefail`, and the error names the
+first stage in order that failed; a stage ended by SIGPIPE after a
+later stage exited has not failed, so `yes | head -1` succeeds.
+
+`Error` has `message()`, so it composes as any error does (§7.2): it
+lifts into a variant `Cmd(process.Error)` of the caller's enum, boxes
+into `Error` with `?`, and takes `.wrap(...)`:
+
+```
+error: archiving logs: tar exited with status 2: tar: /var/log/app/x.log: Cannot open: Permission denied
+```
+
+A command literal is a use of `os/process`, so in a dependency it is
+the `process` capability of docs/capabilities.md.
+
+## Errors the compiler prints
+
+```
+backup.dx:7:9: `*` in a cmd literal is not expanded, since no shell runs; to pass it as it is, quote it: '*.log'; to match files, interpolate them: {..os.glob("/var/log/*.log")?}
+backup.dx:9:22: `&&` joins two commands, and a cmd literal is one pipeline; write two statements, cmd"make".run()? then cmd"make install".run()?
+backup.dx:11:14: `$HOME` is not expanded; write {os.env("HOME") or ""}, or quote it to pass it as it is
+backup.dx:12:18: files is a List[string], which is several arguments; write {..files}
+backup.dx:13:18: {..files} must be a word of its own; to prefix each element, build the list first
+backup.dx:15:9: `2>&1` before `> {log}` means one thing in sh and another nowhere else; write `> {log} 2>&1` for both streams in the file
+backup.dx:3:1: a cmd literal is a process.Pipeline; add import "os/process"
+```
+
+Each of `;`, `&`, `||`, `(`, `)`, `` ` ``, `~` and `#` at the start of
+a word, `?` and `[` gets the same kind of error: what sh would have
+done with it, and the deoxlang that does that. Nothing in the literal
+is passed through silently with a meaning other than sh's.
+
+## What "impossible by construction" covers
+
+The program started receives exactly the arguments the literal says.
+That ends injection into the command line this program builds. It does
+not end it in a program that hands its arguments to a shell of its
+own: `sh -c {script}`, `ssh {host} {command}` (ssh joins its
+arguments and the remote shell splits them), `su -c`, `docker exec ...
+sh -c`. Those are the literal's text too, so a lint can find them: an
+interpolation in the argument after `sh -c`, `bash -c` or `ssh HOST`
+is a warning that names `process.quote(s)`, which quotes for a POSIX
+shell.
+
+## Script mode
+
+The first line of a file may be `#!/usr/bin/env deox`: the lexer reads
+it as a comment (`internal/lexer/lexer.go`), and `deox FILE.dx ARG...`
+is `deox run FILE.dx ARG...` (`isScript`, cmd/deox/help.go). The file
+still needs `fn main`: a statement at package level is `expected
+declaration, found identifier`.
+
+The proposal: a file whose first line is `#!`, built on its own, may
+have statements at the top level. They are the body of a `main` the
+compiler writes, `fn main() -> Result[(), Error]`, in the order they
+stand, ending in `return Ok`.
+
+```dx fragment
+#!/usr/bin/env deox
+// Archives yesterday's logs and copies them to the backup host.
+import "os"
+import "os/process"
+import "time"
+
+let host = os.env("BACKUP_HOST") or "backup.internal"
+let logs = os.glob("/var/log/app/*.log")?
+if logs.len() == 0 {
+    print("nothing to archive")
+    return Ok
+}
+let out = f"/tmp/logs-{time.unix()}.tar.gz"
+cmd"tar -czf {out} {..logs}".run().wrap("archiving logs")?
+cmd"scp -q {out} {host}:/srv/backup/".run().wrap(f"copying to {host}")?
+os.remove(out)?
+```
+
+- `?` works on any error, since the result is the boxed `Error`, and
+  an error that reaches the top is printed and the script exits 1.
+  That is what a `main` returning a `Result` does today (§7.4):
+  `error: reading config: not found`, status 1. `os.exit(n)` gives
+  another status.
+- A top-level `let` or `mut` is a local of that `main`, so it may hold
+  any type and use `?`. Package-level values are initialised before
+  `main` and must be shareable (§8), which is not what a script's
+  values are. A function of the script does not see them, and the
+  error says to pass the value as a parameter.
+- Declarations stay declarations, visible everywhere. Statements and
+  a `fn main` in one file are an error; a `#!` file with no statement
+  is an ordinary program, as today.
+- The grammar stays context-free: whether a file is a script is its
+  first two bytes.
+- A script is a lone package: it imports the standard library only
+  (§8.1). A file without `#!` that has a statement at the top level
+  is told: put it in `fn main`, or make the file a script with a first
+  line `#!/usr/bin/env deox`.
+
+`#!/usr/bin/env deox` runs `deox ./backup`, and `isScript` today wants
+the name to end in `.dx`. A file that is not a command, exists, and
+starts with `#!` is run as well, so that a script can be installed as
+`/usr/local/bin/backup`.
+
+## Durations and sizes
+
+`5 * time.second` already works: `time.Duration` is a named `int`
+(`std/time/time.dx`), `time.second` is a package-level `let` of it with
+a constant initialiser, which §8 makes a constant wherever it is used,
+and `100 * time.millisecond` is how std's own tests write a timeout.
+`time.parse_duration("1h30m")` reads one from a flag or a file.
+
+A literal `5s` is not proposed. SPEC §4.2's untyped literals are
+numbers that take a number type from their context; `5s` would be a
+`time.Duration`, a type of a standard package, which the lexer and the
+checker would have to know by name, for a constant that `5 *
+time.second` already is. Sizes are the same question with no type at
+all: `64 << 20` is a constant now.
+
+## Startup
+
+A script is only as useful as it is quick to start. `deox run` builds
+for this machine into the cache, then runs (SPEC §10); a run is a fast
+build, C at `-O0`. On a 4-processor container, for a script that runs
+one command and prints its output:
+
+| | seconds |
+|---|---:|
+| first run, empty cache (the runtime and std compiled) | 0.69 |
+| first run of a script with other imports | 0.44 |
+| the script edited | 0.24 |
+| the script unchanged | 0.10 |
+| `deox check` of it | 0.07 |
+| `python3 -c pass` | 0.016 |
+| `sh -c true` | 0.002 |
+
+An unchanged script still pays for the front end, since objects are
+cached by their generated C (bench/RESULTS.md: a no-op build is 85% front
+end), and for a copy of the cached executable to a file of its own
+(`runCommand`, cmd/deox/runcmd.go). A lone script imports only the
+standard library, which is embedded in `deox` and versioned with it,
+so its executable can be keyed exactly by its own bytes, the compiler's
+version, the target, the mode and the C compiler's flags, and run from
+the cache where it lies. That makes an unchanged script a hash and an
+exec.
+
+The tcc fast path (`internal/target/fast.go`) would cut the cold and
+edited rows. Today it compiles nothing: the runtime and the generated
+code use `__int128`, which tcc lacks, and every fast build falls back
+to `cc -O0` (SPEC §10).
+
+## Alternatives not taken
+
+- **Backticks**, `` `tar -czf {out}` ``, as in Julia. In Go a backtick
+  is a raw string, and SYNTAX.md §1 asks for nothing a Go or Rust
+  programmer would misread; in a shell it runs the command at once and
+  substitutes its output, which this does not.
+- **`process.cmd(f"...")`.** No new syntax, but an f-string is a string:
+  its values are joined into the text before the call sees it. The
+  checker would have to give one function's f-string argument another
+  meaning, and `let s = f"..."; process.cmd(s)` would have to be
+  refused or split at run time, which is the injection again.
+- **Splitting at run time**, as `shlex.split` does: the structure is
+  then whatever the text holds when it runs.
+- **Running a shell with quoted values**, as zx does. It keeps every
+  shell feature and every shell's quirks, makes `sh` a dependency, and
+  rests safety on one quoting function being right for one shell.
+- **More of sh**: `;`, `&&`, `$(...)`, globs, here-documents. Each is a
+  statement, a call or a method already, and would bring sh's rules.
+
+## How it would be built
+
+Each step stands alone, with its own test:
+
+1. **Streams and pipelines in `std/os/process`, without the literal.**
+   `Command` gets `stdin`, `stdout` and `stderr` (inherit, null, a pipe
+   to the program, a file); the runtime's start takes three
+   descriptors instead of always making three pipes (`dx_rt_start` in
+   internal/cgen/runtime/deox_os_posix.c, its Windows twin, and the
+   glue in internal/cgen/builtins.go). `Pipeline`, `Error` and the
+   methods above are deoxlang in process.dx. Its tests write
+   `Result[(), Error]`, which `Error` then names, and become
+   `prelude.Error`. Test: in process_test.dx and posix_test.dx, `yes |
+   head -1` succeeds, a failing middle stage is the error with its
+   standard error, `> f 2>&1` and `2>> f` reach the files, `/dev/null`
+   on Windows, a NUL in an argument refused.
+2. **The literal.** A `CMDSTRING` token (internal/token,
+   internal/lexer), a `CmdLit` node with its parts (internal/ast,
+   internal/parser), the split and its errors in a new
+   internal/checker/cmdlit.go, recorded for the generator, which builds
+   the `Pipeline` in both backends as it builds an f-string; the
+   formatter and the language server keep it as written. Test:
+   `TestCmdLiterals` in the checker, a table of literals and their
+   stages, arguments and redirections, and every error above with its
+   message; a cmd/deox test that runs `cmd"printf %s {x}"` with `x`
+   holding spaces, quotes, `;` and a leading `-`.
+3. **Script mode.** The parser accepts statements in a file whose
+   first line is `#!`; the checker gives them the implicit `main`; the
+   driver runs any file that starts with `#!` (cmd/deox/help.go).
+   Test: `TestScript` in cmd/deox: a script with `?` at the top level
+   exits 1 with the error; a top-level `let` used from a function is
+   refused with its fix; a script without the `.dx` suffix runs from
+   PATH.
+4. **The script cache.** In cmd/deox/runcmd.go, the key above and an
+   exec from the cache. Test: a second run of an unchanged script does
+   not run the front end, an edit or another `DEOX_CFLAGS` does; the
+   figures of the table, before and after, in bench/RESULTS.md.
+5. **Reaping without polling.** `dx_rt_wait` polls `waitpid` with a
+   backoff up to 10 ms, which a script of many short commands pays at
+   each one. A pidfd on Linux and `EVFILT_PROC` on the BSDs and macOS,
+   in the poller, wake the waiting task instead. Test: a thousand runs
+   of `true`, timed before and after.
+6. **The lint for shells within.** The warning of the section above,
+   and `process.quote`. Test: the warning for `sh -c {x}` and `ssh {h}
+   {x}`, none for `sh -c 'echo hi'`.
+
+## Open questions
+
+- **A long command.** A literal is one line, as a string is.
+- **The exit status of a script** whose command failed: 1, as here, or
+  the command's own, as `set -e` gives.
+- **Standard error as a terminal.** A stage's standard error is a
+  pipe, so that its end can be kept, and programs that colour their
+  output when it is a terminal stop doing so. When the program's own
+  standard error is a terminal, passing it through and keeping nothing
+  may be the better default.
+- **Dependencies for a script.** A lone script imports std only. A
+  manifest in a comment under the `#!` line, as Python's inline script
+  metadata does, would let it require a module.
+- **Streaming.** A `start()` that gives the streams as they run.
