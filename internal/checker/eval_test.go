@@ -188,6 +188,53 @@ fn main() {}
 	}
 }
 
+// TestEvalSecrets: a secret that is only made, a zero or a constant,
+// is evaluated, so that a struct holding secret state (sha3's Hasher)
+// stays static data; an operator on a secret is left to startup,
+// since a comparison of secrets is a mask and not what the evaluator
+// computes.
+func TestEvalSecrets(t *testing.T) {
+	vals, why, _ := evalAll(t, `struct State {
+    a: [3]Secret[u64]
+    n: size
+}
+
+fn fresh(n: size) -> State { return State{ a: [3]Secret[u64]{}, n: n } }
+fn seeded() -> State {
+    let x: Secret[u64] = 7
+    return State{ a: [x, 0, x], n: 1 }
+}
+fn xored() -> Secret[u64] {
+    let x: Secret[u64] = 7
+    return x ^ 1
+}
+fn compared() -> Secret[u64] {
+    let x: Secret[u64] = 7
+    return x == 7
+}
+
+let zero = fresh(4)
+let constant = seeded()
+let op = xored()
+let mask = compared()
+
+fn main() {}
+`)
+	if v := vals["zero"]; v == nil || len(v.Elems) != 2 || v.Elems[1].Bits != 4 || v.Elems[0].Elems[2].Bits != 0 {
+		t.Errorf("zero is %v (%v)", v, why["zero"])
+	}
+	if v := vals["constant"]; v == nil || v.Elems[0].Elems[0].Bits != 7 || v.Elems[0].Elems[1].Bits != 0 || v.Elems[0].Elems[2].Bits != 7 {
+		t.Errorf("constant is %v (%v)", v, why["constant"])
+	}
+	for _, name := range []string{"op", "mask"} {
+		if vals[name] != nil {
+			t.Errorf("%s was computed", name)
+		} else if e := why[name]; e == nil || !strings.Contains(e.Msg, "Secret[u64]") {
+			t.Errorf("%s: %v, want a refusal that names Secret[u64]", name, e)
+		}
+	}
+}
+
 // TestEvalRecorded: only an initialiser that calls a function is
 // recorded for the backends, which lay out the others themselves.
 func TestEvalRecorded(t *testing.T) {
