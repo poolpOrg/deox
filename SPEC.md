@@ -2157,6 +2157,28 @@ queues, since those may have been given away while C ran: a task it
 spawns or wakes goes to the global queue, and it cannot park, as before
 (§6.1).
 
+**The main thread.** The process's first thread is not a worker. It is
+kept for `runtime.main_thread(f)`, which a GUI toolkit needs (AppKit
+makes windows nowhere else; GTK and Win32 keep their objects on the
+thread that made them): the calling task moves there, runs `f`, and
+moves back to the workers when `f` returns; `main_thread_get(f)`
+returns what `f` returns. Until then the task runs on that thread and
+nowhere else, parks included, and nothing else runs there; every
+foreign call it makes and every callback C makes into it is on that
+thread, on the stack the system gave the process. The thread holds no
+worker's queues, so a long call there, an event loop, keeps no task
+waiting. One task holds it at a time: another that asks waits its
+turn, in order, and a call inside `f` runs at once.
+`runtime.is_main_thread()` is true while the task holds it. A program
+that never asks has a first thread that sleeps. Under simulation every
+task is on the first thread already, and one at a time holds it as
+here. The first thread is also where the process ends: the thread
+that begins the end joins the others and hands over to it, as before
+to worker 0. The main task itself runs on the workers like any other.
+A library (`-buildmode=c-archive`) has no first thread of its own,
+since the program that links it holds that thread and runs its event
+loop there: `main_thread` in a library panics, saying so.
+
 ### 6.3 Sharing across tasks
 
 The compiler infers, per type, whether a value may cross a task boundary.
@@ -2517,7 +2539,7 @@ The library is laid out as Go's is: `crypto/` (every hash, cipher, key
 and protocol, those Go keeps in golang.org/x/crypto included),
 `encoding/` (`base64`, `hex`, `binary`, `csv`, `json`, `pem`), `compress/`,
 `archive/tar` and `archive/zip`, `hash/`, `math/` (`bigint`, `decimal`,
-`random`), `literal` (the shapes a type takes a literal in, §4.2),
+`random`), `time/business`, `literal` (the shapes a type takes a literal in, §4.2),
 `net/` (`http`, `https`, `http2`, `quic`, `url`, `websocket`, `wss`),
 `os/` (`process`, `pty`, `term`), `path/winpath` and `database/`, the
 rest at the top. A package is named by the last element of its path, so
@@ -2651,7 +2673,15 @@ since 1970-01-01, equal, ordered and hashed by it: day, which refuses a
 day that does not exist, its fields, add_days, days_since, add_months
 and add_years, which clamp to the end of a shorter month, ISO 8601's
 2026-11-28 by format and parse_day, and at and Date.to_day between a
-day and an instant); `net` (TCP and UDP, with a stop channel on a listener or connection
+day and an instant); `time/business` (Calendar, a business-day
+calendar made from data, with no holiday data of its own: parse reads
+a text of a name, a weekend and the range the holidays are known for,
+then a holiday a line; calendar makes the same from values and
+weekends a calendar of a weekend alone, which covers every day;
+is_business, is_holiday and holidays answer about a day, and every
+question about a day outside the range is OutOfRange, an error
+rather than a guess; join is closed when either calendar is, over the
+days both cover); `net` (TCP and UDP, with a stop channel on a listener or connection
 that wakes a blocked accept, read or write; an address is `host:port`
 with an IPv6 address in brackets, `[::1]:8080`, read and printed that
 way, and split_host_port and join_host_port for its parts);
@@ -2893,7 +2923,12 @@ and `setsid` for the child, `ioctl` for sizes, termios); a system
 without POSIX terminals gets the calls with ENOSYS behind them.
 The driver for PostgreSQL is not in the library: it is the module
 `github.com/poolpOrg/deox-postgres`, written in the language over `net`
-and `tls`, which a program requires as it does any other (§8.3).
+and `tls`, which a program requires as it does any other (§8.3). It
+takes `:name` parameters as well as PostgreSQL's own `$1`, and
+numbers them itself before the server sees the text, outside strings,
+quoted identifiers, dollar quotes, comments and `::` casts, so that
+`exec_named` and `exec_struct` work there as over SQLite; a text with
+both kinds is refused.
 Each package's `_test.dx` files are its tests.
 
 A value stored in a `Map` is changed where it is. `m[k]` is a place
@@ -3776,7 +3811,12 @@ phones are docs/mobile.md's later steps.
 - **Documentation** (`internal/doc`, `deox doc`) is generated from
   source: the `///` comments and the package overview of SYNTAX §2, and
   every exported declaration printed as source. `deox doc PATH` prints
-  a package as text, `deox doc PATH NAME` one declaration in full, and
+  a package as text, `deox doc PATH NAME` one declaration in full,
+  `deox doc -brief PATH NAME...` the declarations named one a line
+  (the signature without `pub` and its attributes, then the first
+  sentence of its doc comment as a `//` comment; a type is followed by
+  its methods, a name the package lacks is an error naming it, and
+  nothing is printed), and
   `deox doc -html -o DIR PATH...` writes a static site, a page per
   package with links between the types they name; `std` as a path is
   the whole standard library, and a standard package is named by its
