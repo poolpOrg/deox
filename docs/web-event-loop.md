@@ -185,6 +185,27 @@ a page without JSPI as far as the host can tell.
    in tasks prints the same under node with and without JSPI, and a
    page timer ticks while it sleeps (the page is free); `TestWasmTasks`
    is unchanged under wasmtime.
+
+   *Done.* `dx_wasm_schedule` returns -1 when the main task ends and,
+   in a page, the nanoseconds to its first sleeper's deadline where it
+   would have slept. `deox_wasi.c` exports `dx_web_start`, which reads
+   the arguments through WASI, does what `main` does before the
+   program and runs the scheduler, and `dx_web_resume`, which runs it
+   again; both exit through `exit` when the program ends, so a page
+   sees the status as `proc_exit` gives it, and both are on Asyncify's
+   list of what it leaves alone. Neither needs `__wasm_call_ctors`:
+   the link has no constructors, so wasm-ld wraps no export. The host
+   enters a module that exports `dx_web_start` through it and drives
+   it with `setTimeout`; with JSPI the two calls are still wrapped in
+   `promising`, so that a fetch suspends them as before. The module
+   still runs from `_start` under wasmtime. `TestWeb/nojspi` runs a
+   program whose tasks sleep under node as is and with
+   `WebAssembly.Suspending` and `promising` deleted, and fails if the
+   page's 5 ms timer never ticked. Building it found that the
+   freestanding header lacked task scopes' `dx_task_closure`, which
+   the scheduler's host defines and every wasi build compiles, so no
+   program built for wasi since task scopes came; that header has it
+   now.
 2. **A fetch parks its task.** `deox_web.fetch` returns a number, and
    `dx_web_settle` readies the task; a program that fetches links the
    scheduler. Test: `TestWeb`'s program that fetches, without JSPI; two
