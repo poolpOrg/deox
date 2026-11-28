@@ -1,7 +1,8 @@
 # A JavaScript FFI for the browser: a design sketch
 
-Status: a sketch, not a decision. Nothing of "How it would be built"
-is done. It is written to find out how a deoxlang program built for
+Status: a sketch, being built step by step. Step 1 of "How it would
+be built" is done, and its *Done* paragraph says what was built and how
+it is tested; the rest is not decided. It is written to find out how a deoxlang program built for
 WebAssembly can call the page's JavaScript and be called by it, what
 each crossing of the boundary costs, how a JavaScript `Promise` meets
 the runtime's tasks, and how the boundary shows in capabilities
@@ -288,6 +289,28 @@ Each step is one pull request, with its tests:
    `TestWeb` runs a program that adds through JS, takes a `bigint`
    back and reads a `bool`, and one whose JS lacks an export; a caps
    test that an `extern "js"` is charged `ffi`.
+
+   *Done.* `checkABI` and `checkJSSignature` (internal/checker/js.go)
+   hold the declaration to the rules above, each error tested by
+   `TestExternJS` under wasi/wasm32 and by testdata/err/externjs.dx
+   natively, along with an ABI that is neither `"c"` nor `"js"`;
+   `Info.JS` records each function's import module and file, and caps.go
+   charges it `ffi`, which `TestExternJS` checks. The C backend
+   (internal/cgen/js.go) declares the import with clang's
+   `import_module` and `import_name` and wraps it in a static function
+   that narrows a result below 32 bits, so a `u8` holds a `u8` and a
+   `bool` 0 or 1 whatever the JS returned. `deox web` copies the files
+   `cgen.JSFiles` names under `js/`; deox_host.js imports each module
+   the wasm module names that ends in `.js`, from there or from its `js`
+   option, and throws, naming the file and the function, when an export
+   is missing. `TestWeb`'s `js` case runs a program under node that
+   adds, doubles a `bigint`, halves into an `f32`, reads `bool`s and
+   narrows a `u8` and an `i8`, then the same site with an export
+   removed. Until step 2 brings the host's wrappers, a parameter arrives
+   as WebAssembly's JS API gives it: a `bool` as 0 or 1, a `u32` at or
+   above 2^31 as a negative number, a `u64` as a signed `bigint`, and a
+   JS number returned where a `bigint` is declared is a `TypeError`
+   that ends the run.
 2. **Strings, byte slices and throws.** The `deox.js` custom section
    with each import's signature; the host's wrappers; `dx_js_alloc`;
    `Result[T, js.Error]`. Tests: round trips of strings with every
