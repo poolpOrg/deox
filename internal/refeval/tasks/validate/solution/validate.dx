@@ -1,0 +1,24 @@
+import "task"
+
+struct Negative { n: int }
+
+fn (e: Negative) message() -> string { return f"negative: {e.n}" }
+
+pub fn check(n: int) -> Result[int, Error] {
+    if n < 0 { return Err(Negative{ n: n }) }
+    return Ok(n * n)
+}
+
+pub fn check_all(nums: List[int]) -> Result[int, Error] {
+    let mut sum = 0
+    with s = task.scope() {
+        let mut handles = List[task.Handle[int]]()
+        for n in nums {
+            let v = n
+            handles.push(s.start(fn() { return check(v) }))
+        }
+        s.wait()?
+        while let Some(h) = handles.pop() { sum += h.take() }
+    }
+    return Ok(sum)
+}

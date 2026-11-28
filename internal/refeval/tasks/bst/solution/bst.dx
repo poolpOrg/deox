@@ -1,0 +1,83 @@
+struct Node {
+    key: int
+    left: Option[ref mut Node]
+    right: Option[ref mut Node]
+}
+
+pub struct Tree {
+    root: Option[ref mut Node]
+    count: size
+}
+
+pub fn Tree.new() -> Tree { return Tree{ root: None, count: 0 } }
+
+fn leaf(k: int) -> Option[ref mut Node] { return Some(ref mut Node{ key: k, left: None, right: None }) }
+
+pub fn (t: mut Tree) insert(k: int) -> bool {
+    let mut cur = match t.root {
+        None    => {
+            t.root = leaf(k)
+            t.count = 1
+            return true
+        }
+        Some(n) => n.copy()
+    }
+    loop {
+        if k == cur.key { return false }
+        let next = if k < cur.key { cur.left.copy() } else { cur.right.copy() }
+        match next {
+            Some(n) => cur = n.copy()
+            None    => {
+                if k < cur.key { cur.left = leaf(k) } else { cur.right = leaf(k) }
+                t.count += 1
+                return true
+            }
+        }
+    }
+}
+
+pub fn (t: Tree) contains(k: int) -> bool {
+    let mut cur = t.root.copy()
+    loop {
+        let n = cur.copy() or return false
+        if k == n.key { return true }
+        cur = if k < n.key { n.left.copy() } else { n.right.copy() }
+    }
+}
+
+pub fn (t: Tree) len() -> size { return t.count }
+
+fn height_of(n: Option[ref mut Node]) -> size {
+    return match n {
+        None    => 0
+        Some(x) => {
+            let l = height_of(x.left.copy())
+            let r = height_of(x.right.copy())
+            1 + (if l > r { l } else { r })
+        }
+    }
+}
+
+pub fn (t: Tree) height() -> size { return height_of(t.root.copy()) }
+
+fn walk(n: Option[ref mut Node], out: mut List[int]) {
+    if let Some(x) = n {
+        walk(x.left.copy(), &out)
+        out.push(x.key)
+        walk(x.right.copy(), &out)
+    }
+}
+
+pub fn (t: Tree) in_order() -> List[int] {
+    let mut out = List[int]()
+    walk(t.root.copy(), &out)
+    return out
+}
+
+pub fn (t: Tree) min() -> Option[int] {
+    let mut cur = t.root.copy() or return None
+    loop {
+        let next = cur.left.copy() or return Some(cur.key)
+        cur = next
+    }
+}

@@ -1,0 +1,5 @@
+// Broken on purpose: Go's := does not check.
+pub fn add(a: int, b: int) -> int {
+    s := a + b
+    return s
+}
