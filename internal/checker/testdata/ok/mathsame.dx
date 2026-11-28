@@ -28,7 +28,7 @@ fn exact(a: f64, b: f64) -> [28]f64 {
     let small = i32.saturate(a)
     return [
         a + b, a - b, a * b, a / b, -a,
-        a * b + a, // two roundings, never fused
+        a * b + a,  // two roundings, never fused
         math.sqrt(a), math.floor(a), math.ceil(a), math.trunc(a), math.round(a), math.abs(a),
         math.fmin(a, b), math.fmax(a, b), math.fmod(a, b), math.fma(a, b, -a),
         (fa + fb) as f64, (fa * fb) as f64, (fa / fb) as f64, (fa - fb) as f64,
