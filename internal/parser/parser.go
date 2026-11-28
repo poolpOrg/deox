@@ -749,6 +749,10 @@ func (p *Parser) parseTypeArg() ast.Type {
 		p.next()
 		return &ast.ConstType{At: pos, Lit: lit}
 	}
+	if p.unitArgAhead() {
+		// Vec3[m/s]: a unit for a parameter U: unit.
+		return &ast.UnitArgType{At: pos, Unit: p.parseUnitExpr()}
+	}
 	first := p.parseType()
 	if !p.is(token.OR) && !p.is(token.ADD) {
 		return first
@@ -767,6 +771,20 @@ func (p *Parser) parseTypeArg() ast.Type {
 			return set
 		}
 	}
+}
+
+// unitArgAhead reports whether a type argument is a unit expression of
+// more than a name: a name or pkg.name followed by *, / or **.
+func (p *Parser) unitArgAhead() bool {
+	if !p.is(token.IDENT) {
+		return false
+	}
+	i := 1
+	if p.peek(1).Kind == token.PERIOD && p.peek(2).Kind == token.IDENT {
+		i = 3
+	}
+	k := p.peek(i).Kind
+	return k == token.MUL || k == token.QUO
 }
 
 // parseBounds parses `A + B + C`.
