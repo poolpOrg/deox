@@ -591,6 +591,10 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 		return
 	}
 	c.fixOpen(rhs, lhs.typ)
+	if s.Op != token.ASSIGN && (types.IsSecret(lhs.typ) || types.IsSecret(rhs.typ)) {
+		c.secretAssignOp(s, lhs, rhs)
+		return
+	}
 	if s.Op != token.ASSIGN {
 		if name := OperatorMethod(s.Op); name != "" {
 			if fn, _ := c.operatorMethod(lhs.typ, name, 2); fn != nil {
@@ -873,7 +877,9 @@ func (c *Checker) ifHeader(s *ast.IfStmt) {
 	}
 	cond := c.valueExpr(s.Cond, types.Typ[types.Bool], "if condition")
 	if cond.mode == value && !isBool(cond.typ) {
-		c.errorf(cond.pos, "if condition must be bool, not %s", cond.typ)
+		if !c.secretBranch(cond, "if") {
+			c.errorf(cond.pos, "if condition must be bool, not %s", cond.typ)
+		}
 	}
 }
 
@@ -1099,7 +1105,9 @@ func (c *Checker) whileStmt(s *ast.WhileStmt) {
 	} else {
 		cond := c.valueExpr(s.Cond, types.Typ[types.Bool], "while condition")
 		if cond.mode == value && !isBool(cond.typ) {
-			c.errorf(cond.pos, "while condition must be bool, not %s", cond.typ)
+			if !c.secretBranch(cond, "while") {
+				c.errorf(cond.pos, "while condition must be bool, not %s", cond.typ)
+			}
 		}
 	}
 	c.block(s.Body, c.fn.scope)

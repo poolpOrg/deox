@@ -452,6 +452,9 @@ func (c *Checker) assignTo(op *operand, want types.Type, what string, pos token.
 	if literalAdapts(op, want) {
 		return want
 	}
+	if c.secretOutOf(op, want, what, pos) {
+		return want
+	}
 	c.errorf(pos, "cannot use %s as %s in %s%s%s", c.describe(op), want, what, c.sliceHint(op, want), staticsHint(want))
 	return want
 }
@@ -656,6 +659,11 @@ func (c *Checker) assignable(op *operand, want types.Type) bool {
 		}
 	}
 	if types.Identical(op.typ, want) {
+		return true
+	}
+	// A public value is taken as secret where a secret is wanted: going
+	// up loses nothing (docs/secrets.md).
+	if elem := types.SecretElem(want); elem != nil && types.Identical(op.typ, elem) {
 		return true
 	}
 	// A mutable raw pointer may be used where an immutable one is wanted.
@@ -941,7 +949,9 @@ func (c *Checker) fstring(e *ast.FString) *operand {
 		if b, ok := t.(*types.Basic); ok && b.IsUntyped() {
 			t = types.Default(b)
 		}
-		if !c.formattable(t) {
+		if types.HoldsSecret(t) {
+			c.errorf(part.X.Pos(), "%s is a %s, and formatting it writes the secret out; declassify(%s) first, where it is meant to be seen", secretText(part.X), t, secretText(part.X))
+		} else if !c.formattable(t) {
 			c.errorf(part.X.Pos(), "cannot format a value of type %s in an f-string; give %s a format() -> string method", t, t)
 		} else if b, ok := types.Underlying(t).(*types.Basic); ok && part.Spec != "" && (b.Kind == types.I128 || b.Kind == types.U128) {
 			// The runtime formats 64 bits under a spec: a wider value
@@ -962,6 +972,10 @@ func (c *Checker) formattable(t types.Type) bool {
 	case *types.Ref:
 		return c.formattable(x.Elem)
 	case *types.Named:
+		if types.IsSecret(x) {
+			// Formatting writes the bits out.
+			return false
+		}
 		if b, ok := x.Underlying().(*types.Basic); ok && x.Method("format") == nil {
 			return c.formattable(b)
 		}
@@ -1044,6 +1058,9 @@ func (c *Checker) unary(e *ast.UnaryExpr, want types.Type) *operand {
 	if x.mode == invalid {
 		return x
 	}
+	if types.IsSecret(x.typ) {
+		return c.secretUnary(e, x)
+	}
 	switch e.Op {
 	case token.SUB:
 		if op := c.userOperator(e, e.X, nil, x.typ, "neg", before, want); op != nil {
@@ -1078,7 +1095,7 @@ func (c *Checker) binary(e *ast.BinaryExpr, want types.Type) *operand {
 		x := c.valueExpr(e.X, nil, "operand")
 		y := c.valueExpr(e.Y, nil, "operand")
 		for _, op := range []*operand{x, y} {
-			if op.mode == value && !isBool(op.typ) {
+			if op.mode == value && !isBool(op.typ) && !c.secretBranch(op, e.Op.String()) {
 				c.errorf(op.pos, "%s needs bool operands, not %s", e.Op, op.typ)
 			}
 		}
@@ -1088,6 +1105,9 @@ func (c *Checker) binary(e *ast.BinaryExpr, want types.Type) *operand {
 		y := c.valueExpr(e.Y, nil, "shift count")
 		if x.mode == invalid || y.mode == invalid {
 			return c.invalidOp(e.At)
+		}
+		if types.IsSecret(x.typ) || types.IsSecret(y.typ) {
+			return c.secretShift(e, x, y)
 		}
 		if !types.IsInteger(x.typ) {
 			c.errorf(x.pos, "cannot shift %s", x.typ)
@@ -1113,6 +1133,9 @@ func (c *Checker) binary(e *ast.BinaryExpr, want types.Type) *operand {
 	m2 := c.xlMark()
 	if x.mode == invalid || y.mode == invalid {
 		return c.invalidOp(e.At)
+	}
+	if types.IsSecret(x.typ) || types.IsSecret(y.typ) {
+		return c.secretBinary(e, x, y)
 	}
 	if name := OperatorMethod(e.Op); name != "" && !x.isUntyped() && !y.isUntyped() && types.Identical(x.typ, y.typ) {
 		// Arithmetic on a type of the program's own is a call of its
@@ -1168,6 +1191,9 @@ func (c *Checker) binary(e *ast.BinaryExpr, want types.Type) *operand {
 		{op: x, expr: e.X, typ: x.typ, chg: [2]int{m0, m1}},
 		{op: y, expr: e.Y, typ: y.typ, chg: [2]int{m1, m2}},
 	}, false, basic)
+	if isCmp && c.secretCompare(e, t) {
+		return &operand{mode: value, typ: types.Typ[types.Bool], pos: e.At}
+	}
 	if isCmp {
 		switch e.Op {
 		case token.EQL, token.NEQ:
@@ -1445,7 +1471,7 @@ func (c *Checker) rangeExpr(e *ast.RangeExpr) *operand {
 	}
 	var elem types.Type
 	for _, b := range []*operand{lo, hi} {
-		if b == nil || b.mode == invalid {
+		if b == nil || b.mode == invalid || c.secretRangeBound(b) {
 			continue
 		}
 		if !types.IsInteger(b.typ) {
@@ -1874,6 +1900,9 @@ func (c *Checker) index(e *ast.IndexExpr, want types.Type) *operand {
 	if ix.mode == invalid {
 		return ix
 	}
+	if c.secretIndex(e, ix) {
+		return c.invalidOp(e.At)
+	}
 	c.checkHeldAcross(x, "the collection being indexed", e.Index[0])
 	c.holdOps(XlOp{Expr: e}, []xlItem{
 		{op: x, expr: e.X, typ: x.typ},
@@ -2290,10 +2319,20 @@ func (c *Checker) intOp(callee *operand, e *ast.CallExpr) *operand {
 		return c.invalidOp(e.At)
 	}
 	args := make([]ast.Expr, 2)
+	secret := false
 	for i, a := range e.Args {
 		x := c.valueExpr(a.Value, t, "operand")
 		if x.mode == invalid {
 			return x
+		}
+		if types.IsSecret(x.typ) {
+			// Straight-line code, which a secret goes through.
+			if !c.secretIntOp(callee, e, mode, x) {
+				return c.invalidOp(e.At)
+			}
+			secret = true
+			args[i] = a.Value
+			continue
 		}
 		c.assignTo(x, t, fmt.Sprintf("operand of %s.%s", t, callee.conv), x.pos)
 		if x.isUntyped() {
@@ -2302,6 +2341,9 @@ func (c *Checker) intOp(callee *operand, e *ast.CallExpr) *operand {
 		args[i] = a.Value
 	}
 	c.info.Calls[e] = &CallInfo{Kind: CallIntOp, ConvType: t, Args: args, Conv: callee.conv}
+	if secret {
+		return &operand{mode: value, typ: c.secretOf(t), pos: e.At}
+	}
 	if mode == "checked" {
 		return &operand{mode: value, typ: c.optionType.Instantiate([]types.Type{t}), pos: e.At}
 	}
@@ -2346,6 +2388,9 @@ func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) 
 	x := c.valueExpr(e.Args[0].Value, nil, "conversion")
 	if x.mode == invalid {
 		return x
+	}
+	if types.IsSecret(x.typ) {
+		return c.secretConversion(callee, e, x)
 	}
 	switch {
 	case isBool(x.typ) && callee.conv != "":
@@ -4553,7 +4598,9 @@ func (c *Checker) armGuard(arm *ast.MatchArm) {
 	cond := c.valueExpr(arm.Guard, types.Typ[types.Bool], "guard")
 	c.fn.inGuard = false
 	if cond.mode == value && !isBool(cond.typ) {
-		c.errorf(cond.pos, "a guard must be bool, not %s", cond.typ)
+		if !c.secretBranch(cond, "a guard") {
+			c.errorf(cond.pos, "a guard must be bool, not %s", cond.typ)
+		}
 	}
 	for v, pos := range c.fn.moved {
 		if _, was := before.moved[v]; !was {
@@ -4616,6 +4663,12 @@ func (c *Checker) matchExpr(e *ast.MatchExpr, want types.Type) *operand {
 	st := subj.typ
 	if subj.isUntyped() {
 		st = types.Default(st.(*types.Basic))
+	}
+	if c.secretMatch(subj) {
+		for _, arm := range e.Arms {
+			c.expr(arm.Body, nil)
+		}
+		return c.invalidOp(e.At)
 	}
 	// Bindings borrow from a subject that is a place; only a temporary
 	// subject hands its payloads over as owned values, and `match own x`
@@ -4976,6 +5029,9 @@ func (c *Checker) constPattern(p *ast.BindPat, t types.Type) *ast.Ident {
 	if !ok || pv.Pkg == nil || pv.Mutable || !types.Identical(pv.Type, t) {
 		return nil
 	}
+	if c.secretPattern(p.At, t) {
+		return nil
+	}
 	if _, basic := types.Underlying(t).(*types.Basic); !basic {
 		return nil
 	}
@@ -5036,6 +5092,9 @@ func (c *Checker) pattern(p ast.Pattern, t types.Type, borrowed bool, from []bor
 		}
 		return inner + 1
 	case *ast.LitPat:
+		if c.secretPattern(p.At, t) {
+			return 0
+		}
 		lit := c.basicLit(p.Lit)
 		if lit.mode == value && !c.assignable(lit, t) {
 			c.errorf(p.At, "pattern %s does not match a value of type %s", p.Lit.Lit, t)
@@ -5045,6 +5104,9 @@ func (c *Checker) pattern(p ast.Pattern, t types.Type, borrowed bool, from []bor
 		}
 		return 0
 	case *ast.RangePat:
+		if c.secretPattern(p.At, t) {
+			return 0
+		}
 		if !types.IsInteger(t) && !isRune(t) {
 			c.errorf(p.At, "a range pattern needs an integer or rune subject, not %s", t)
 		} else {

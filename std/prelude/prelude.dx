@@ -55,6 +55,23 @@ pub interface Formattable {
 /// For bugs; a failure a caller could handle is a Result.
 @builtin pub fn panic(msg: string) -> never
 
+/// A value whose bits must not reach the timing of the program, nor its
+/// output: a key, a limb of a field element, a tag before it is sent.
+/// `T` is an integer type, and a `Secret[T]` has its representation.
+/// The checker allows the operations that take the same time whatever
+/// the bits are (`& | ^ ~`, the wrapping forms, shifts by a public
+/// count) and refuses the others: the trapping `+ - *`, division,
+/// branching, indexing, formatting, and conversion to a public type.
+/// `a == b` and `a < b` on secrets are masks, all ones when true and
+/// zero when false. A public `T` is taken as secret where a secret is
+/// wanted; the way back is `declassify` (docs/secrets.md).
+pub type Secret[T] = T
+
+/// The value inside a secret, made public. Every place a package lets
+/// a secret be seen is a call of this function, which `grep -n
+/// declassify` lists, as `grep -n unsafe` lists unsafe code.
+@builtin pub fn declassify[T](s: Secret[T]) -> T
+
 /// Exchanges the values of two places: `swap(&a, &b)`, two fields,
 /// `swap(&p.left, &p.right)`, or two fields of the object behind a
 /// `ref mut` handle. Nothing is copied or dropped.

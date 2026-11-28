@@ -3052,6 +3052,9 @@ func (g *Gen) genBinary(x *ast.BinaryExpr, consume bool) string {
 	}
 	switch x.Op {
 	case token.EQL, token.NEQ, token.LSS, token.LEQ, token.GTR, token.GEQ:
+		if elem := types.SecretElem(t); elem != nil {
+			return g.secretCmp(x.Op, elem, t, a, b)
+		}
 		// A named string or number with its own equals() or compare().
 		namedStr := userCompares(ot, x.Op)
 		if bt, ok := types.Underlying(ot).(*types.Basic); ok && (bt.Kind == types.String || bt.Kind == types.Bytes) && !namedStr {
@@ -4983,4 +4986,43 @@ func (g *Gen) skipsElements(next *fnInst) bool {
 func isNicheOption(g *Gen, t types.Type) bool {
 	_, ok := g.optNiche(t)
 	return ok
+}
+
+// secretCmp is a comparison of secrets of the integer type elem, which
+// is a mask of type t: all ones when it holds, zero when it does not,
+// computed by the arithmetic of deox_core.h's dx_ct_ helpers and never
+// by C's comparison operators (docs/secrets.md).
+func (g *Gen) secretCmp(op token.Kind, elem, t types.Type, a, b string) string {
+	bt := basicOf(elem)
+	wide := bt.Kind == types.I128 || bt.Kind == types.U128
+	ut, it, w := "uint64_t", "int64_t", "u64"
+	if wide {
+		ut, it, w = "unsigned __int128", "__int128", "u128"
+	}
+	key := func(v string) string {
+		if bt.IsUnsigned() {
+			return fmt.Sprintf("((%s)(%s))", ut, v)
+		}
+		// Sign-extended, then the top bit flipped: one unsigned order
+		// for every signed value.
+		return fmt.Sprintf("((%s)(%s)(%s) ^ ((%s)1 << (sizeof(%s) * 8 - 1)))", ut, it, v, ut, ut)
+	}
+	ka, kb := g.tmp("ka"), g.tmp("kb")
+	g.w("%s %s = %s; %s %s = %s;", ut, ka, key(a), ut, kb, key(b))
+	var bit string
+	switch op {
+	case token.EQL:
+		bit = fmt.Sprintf("dx_ct_eq_%s(%s, %s)", w, ka, kb)
+	case token.NEQ:
+		bit = fmt.Sprintf("(dx_ct_eq_%s(%s, %s) ^ 1)", w, ka, kb)
+	case token.LSS:
+		bit = fmt.Sprintf("dx_ct_lt_%s(%s, %s)", w, ka, kb)
+	case token.GTR:
+		bit = fmt.Sprintf("dx_ct_lt_%s(%s, %s)", w, kb, ka)
+	case token.LEQ:
+		bit = fmt.Sprintf("(dx_ct_lt_%s(%s, %s) ^ 1)", w, kb, ka)
+	case token.GEQ:
+		bit = fmt.Sprintf("(dx_ct_lt_%s(%s, %s) ^ 1)", w, ka, kb)
+	}
+	return fmt.Sprintf("((%s)((%s)0 - %s))", g.cType(t), ut, bit)
 }
