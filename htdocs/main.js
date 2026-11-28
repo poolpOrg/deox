@@ -56,11 +56,11 @@
       const text = document.getElementById(b.dataset.copy).textContent;
       try {
         await navigator.clipboard.writeText(text);
-        b.textContent = "COPIED";
+        b.textContent = "Copied";
       } catch {
-        b.textContent = "ERR";
+        b.textContent = "Error";
       }
-      setTimeout(() => (b.textContent = "COPY"), 1400);
+      setTimeout(() => (b.textContent = "Copy"), 1400);
     });
   });
 
