@@ -109,6 +109,8 @@ func TestBindUmbrella(t *testing.T) {
 		"pub let GAME_WINDOW_RESIZABLE = 0x0000000000000020",
 		"pub let GAME_WINDOW_HIGH = (1 << 40)",
 		"pub let GAME_EVENT_KEY = 0x300",
+		"pub let GAME_MAX_UINT64: u64 = 0xFFFFFFFFFFFFFFFF",
+		"pub let GAME_SIZE_MAX: u64 = 18446744073709551615",
 		"// A union of C's: read a member through a pointer to it.\n@c @align(8) @size(64) struct Game_Event {\n    @offset(0) bytes: [64]u8\n}",
 		"@c @size(72) struct Game_Queued {\n    @offset(0) n: ffi.c_int\n    @offset(8) ev: Game_Event\n}",
 		"@c @size(12) struct Game_Binding {\n    @offset(0) kind: ffi.c_int\n    @offset(4) input: Game_Binding_input\n}",

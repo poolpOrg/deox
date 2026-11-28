@@ -565,11 +565,24 @@ static void __attribute__((noinline)) dx_wasm_enter(dx_task *t) {
  * the page's event loop is its idle. */
 static bool dx_wasm_in_page;
 
+/* The tasks parked on the page, each until the page settles what it
+ * waits for (a fetch, dx_web_settle): while there is one, the scheduler
+ * with nothing to run waits for the page rather than calling it a
+ * deadlock. */
+static int dx_wasm_on_page;
+
+/* What the scheduler returns: the main task has ended, or, in a page,
+ * no task is ready and none sleeps, and some wait on the page. Any
+ * other value is the nanoseconds until the first sleeper's deadline. */
+#define DX_WASM_ENDED (-1)
+#define DX_WASM_PAGE (-2)
+
 /* The scheduler: runs the ready tasks in turn until the main task has
- * ended, then returns -1, waking the sleepers whose time has come, and
- * sleeping the thread until the first of them when nothing else can
- * run. In a page it returns instead, with the nanoseconds until that
- * sleeper's deadline, and the page calls it again: every task is parked
+ * ended, then returns DX_WASM_ENDED, waking the sleepers whose time has
+ * come, and sleeping the thread until the first of them when nothing
+ * else can run. In a page it returns instead, with the nanoseconds until
+ * that sleeper's deadline, or DX_WASM_PAGE when there is none and tasks
+ * wait on the page, and the page calls it again: every task is parked
  * in its own frames, and what the scheduler keeps is in globals. It is
  * left out of Asyncify's instrumentation, so that an unwind ends in it. */
 static __attribute__((noinline)) int64_t dx_wasm_schedule(void) {
@@ -584,6 +597,7 @@ static __attribute__((noinline)) int64_t dx_wasm_schedule(void) {
 		dx_task *t = dx_wasm_runq;
 		if (t == NULL) {
 			if (dx_wasm_sleepers == NULL) {
+				if (dx_wasm_in_page && dx_wasm_on_page > 0) return DX_WASM_PAGE;
 				/* Every task waits on another, and nothing from outside
 				 * can come: WebAssembly here has no I/O to wait for. */
 				dx_panic_cstr("every task is waiting, and nothing can wake one: a deadlock");
@@ -619,7 +633,7 @@ static __attribute__((noinline)) int64_t dx_wasm_schedule(void) {
 		}
 		/* Ended. The main task's end is the program's. */
 		t->done = true;
-		if (t == dx_wasm_main) return -1;
+		if (t == dx_wasm_main) return DX_WASM_ENDED;
 		free(t->stack);
 		free(t);
 	}

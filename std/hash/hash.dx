@@ -46,7 +46,7 @@ fn crc32_table() -> [256]u32 {
     return table
 }
 
-let crc32_of: [256]u32 = crc32_table()
+const crc32_of: [256]u32 = crc32_table()
 
 // Eight tables side by side, for eight bytes at a step: table k, at
 // k * 256, is the CRC of a byte followed by k zero bytes.
@@ -64,7 +64,7 @@ fn crc32_by8() -> [2048]u32 {
     return t
 }
 
-let crc32_wide: [2048]u32 = crc32_by8()
+const crc32_wide: [2048]u32 = crc32_by8()
 
 /// CRC-32 of the bytes of s: the IEEE 802.3 polynomial, as gzip, zip
 /// and PNG use it.
@@ -104,7 +104,7 @@ fn crc64_table() -> [256]u64 {
     return t
 }
 
-let crc64_of: [256]u64 = crc64_table()
+const crc64_of: [256]u64 = crc64_table()
 
 // As crc32_by8, for the 64-bit sum.
 fn crc64_by8() -> [2048]u64 {
@@ -121,7 +121,7 @@ fn crc64_by8() -> [2048]u64 {
     return t
 }
 
-let crc64_wide: [2048]u64 = crc64_by8()
+const crc64_wide: [2048]u64 = crc64_by8()
 
 /// CRC-64 of the bytes of s as xz computes it (CRC-64/XZ: the ECMA-182
 /// polynomial, reflected).

@@ -179,8 +179,8 @@ and <code>atomic</code> and <code>volatile</code> for unsafe code.</li>
 <li><strong>Network:</strong> TCP and UDP, HTTP/1.1, HTTP/2, TLS (through OpenSSL 3),
 WebSocket, and QUIC's wire format.</li>
 <li><strong>Data:</strong> <code>strings</code>, <code>unicode</code>, <code>regex</code>, <code>bytes</code>, <code>slices</code>, and JSON,
-CSV, hex, base64 and binary encodings; <code>peg</code>, parsers from parsing
-expression grammars, decoded into typed trees.</li>
+CSV, protocol buffers, hex, base64 and binary encodings; <code>peg</code>,
+parsers from parsing expression grammars, decoded into typed trees.</li>
 <li><strong>Databases:</strong> <code>database/sql</code>, with a driver for SQLite; PostgreSQL's is a module of its own, <a href="https://github.com/poolpOrg/deox-postgres">deox-postgres</a>.</li>
 <li><strong>Cryptography:</strong> hashes, MACs, key derivation, password hashing,
 AEADs, X25519 and Ed25519, all written in deox in constant time. RSA,
@@ -188,7 +188,8 @@ ECDSA, ECDH and X.509 use the system's libcrypto.</li>
 <li><strong>Compression and archives:</strong> gzip, zlib, zstd and lz4 both ways; xz
 and bzip2 to decompress; tar and zip.</li>
 <li><strong>Numbers:</strong> <code>math</code>, <code>math/bigint</code>, <code>math/decimal</code> for money,
-<code>math/random</code>, and <code>literal</code>, the shapes a type takes a literal in.</li>
+<code>math/random</code>, <code>tensor</code>, n-dimensional arrays of numbers, and
+<code>literal</code>, the shapes a type takes a literal in.</li>
 </ul>
 <p>A program links OpenSSL or libcrypto only if it imports a package that
 needs them.</p>
