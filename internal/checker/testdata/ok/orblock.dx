@@ -1,0 +1,46 @@
+// C backend: an `or` whose fallback is a block that leaves (return,
+// break, continue) declared a `void` temporary for the block's value,
+// and the C compile failed. The LLVM backend was fine.
+import "encoding/json"
+import "strings"
+
+fn show(text: string) {
+    let raw = json.parse(text) or { print("bad json"); return }
+    print(raw.encode())
+}
+
+fn number(w: string) -> int {
+    let n = strings.parse_int(w) or {
+        let msg = f"not a number, and this message allocates: {w}"
+        print(msg)
+        return -1
+    }
+    return n
+}
+
+fn sum(words: []string) -> int {
+    let mut total = 0
+    for w in words {
+        let n = strings.parse_int(w) or { print(f"skip {w}"); continue }
+        if n < 0 { break }
+        total += n
+    }
+    return total
+}
+
+fn first(words: []string) -> int {
+    let mut found = 0
+    for w in words {
+        found = strings.parse_int(w) or { print(f"stop at {w}"); break }
+    }
+    return found
+}
+
+fn main() {
+    show("[1]")
+    show("[")
+    print(f"{number("42")}")
+    print(f"{number("x")}")
+    print(f"{sum(["1", "x", "2", "-1", "5"])}")
+    print(f"{first(["3", "y", "4"])}")
+}
