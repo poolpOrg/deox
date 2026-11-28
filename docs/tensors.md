@@ -1,6 +1,8 @@
 # Tensors, autodiff and inference: a design sketch
 
-Status: a sketch, not a decision; nothing of it is built. It is
+Status: a sketch, not a decision. Step 1 of "How it would be built"
+is done, and its *Done* paragraph says what was built and how it is
+tested; the rest is not. It is
 written to find out what deoxlang needs to give a machine-learning
 programmer a first answer: an n-dimensional array that runs at the
 speed of its instructions, gradients of a program over such arrays,
@@ -340,7 +342,21 @@ Each step stands alone, with its own test:
    internal/checker/testdata/ok with a generic `full` and `sum` over
    `T: numeric` that copy `T` and start from `T()`, run under both
    backends; err cases for `T()` on an unbounded parameter and on
-   `T: equatable`, which keep today's message.
+   `T: equatable`, refused with a message that names the bound to add.
+
+   *Done.* A type parameter bounded by `numeric` is trivial, copyable
+   and shareable (`isTrivial`, `isCopyable` and `isShareable` in
+   internal/types/types.go), and `T()` on it is its zero (`hasDefault`
+   in internal/checker/expr.go); the C generator compiles each instance
+   with the concrete number, whose default it already emits. `T()` on
+   any other type parameter is refused with a message of its own, which
+   names the bound to add, rather than the struct message ("construct
+   it with its fields") it had. Tested by ok/numericparam.dx, which
+   copies a `T`, starts sums from `T()` over `int`, `f32`, a named
+   `f64` and an empty `List[u16]`, keeps `T` in a generic struct and
+   sends one through a channel to another task, under `TestPrograms`
+   and `TestLLVMBackend`; and by err/numericparam.dx, `T()` on an
+   unbounded and on an `equatable` parameter. SPEC §3.1 says the rule.
 2. **`std/tensor`, the array.** `Tensor[T: numeric]` with `from`,
    `full`, `zeros`, `ones` (through a literal at the call), `shape`,
    `at`, `set`, `row`, `data`, `reshape`, `transpose`, `slice`,
