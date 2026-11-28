@@ -3491,6 +3491,9 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 			return ""
 		}
 	}
+	if v, ok := g.genMemOpCall(x, ci); ok {
+		return v
+	}
 	// Function or method.
 	var inst *fnInst
 	var args []string

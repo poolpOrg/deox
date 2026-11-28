@@ -3684,6 +3684,9 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 			return llVal{t: types.Unit, v: "undef"}
 		}
 	}
+	if op := checker.MemOp(fn); op != "" && ci.Kind == checker.CallFunc {
+		return l.memOp(op, ci)
+	}
 	if fn.Builtin && fn.Pkg != nil && fn.Pkg.Name == "math" && fn.Name() == "sqrt" {
 		l.declare("llvm.sqrt.f64", "declare double @llvm.sqrt.f64(double)")
 		a := l.coerce(l.expr(ci.Args[0], types.Typ[types.F64]), types.Typ[types.F64])

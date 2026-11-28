@@ -481,14 +481,14 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = fmt.Sprintf("dx_mutex_lock(&self.p->mu); %s old = self.p->val; self.p->val = p_v; dx_mutex_unlock(&self.p->mu); return old;", g.cType(sig.Result))
 	case "sync..atomic":
 		body = fmt.Sprintf("dx_atomic *a = malloc(sizeof *a); dx_hdr_init(&a->hdr); __atomic_store_n(&a->v, p_v, __ATOMIC_SEQ_CST); return (%s){ a };", g.cType(sig.Result))
-	case "sync.AtomicInt.load":
-		body = "return __atomic_load_n(&self.p->v, __ATOMIC_SEQ_CST);"
-	case "sync.AtomicInt.store":
-		body = "__atomic_store_n(&self.p->v, p_v, __ATOMIC_SEQ_CST);"
-	case "sync.AtomicInt.add":
-		body = "return __atomic_add_fetch(&self.p->v, p_d, __ATOMIC_SEQ_CST);"
-	case "sync.AtomicInt.compare_swap":
-		body = "dx_int e = p_expected; return __atomic_compare_exchange_n(&self.p->v, &e, p_desired, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);"
+	case "atomic..fence":
+		// Every call is open-coded with its order (memops.go); this
+		// instance is only emitted, never called, and a SeqCst fence is
+		// at least what any order asks.
+		body = "(void)p_order; __atomic_thread_fence(__ATOMIC_SEQ_CST);"
+	case "sync.AtomicInt.cell":
+		// The rest of AtomicInt is std/sync over std/atomic.
+		body = "return &self.p->v;"
 	case "sync..wait_group":
 		body = fmt.Sprintf("return (%s){ dx_wg_new() };", g.cType(sig.Result))
 	case "sync.WaitGroup.add":

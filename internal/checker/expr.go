@@ -544,6 +544,8 @@ func (c *Checker) funcValue(op *operand, want types.Type) bool {
 	switch {
 	case len(op.fn.Sig.TypeParams) > 0:
 		c.errorf(op.pos, "%s is generic; wrap it in a closure to pass it", op.fn.Name())
+	case MemOp(op.fn) != "":
+		c.errorf(op.pos, "%s is compiled at each call, with the order written there, and is not a value: call it where it is needed", MemOp(op.fn))
 	case op.fn.Extern != "":
 		c.errorf(op.pos, "%s is a C function; declare the parameter with an extern \"c\" fn type to pass it", op.fn.Name())
 	case want != nil && !types.Identical(op.sig, ws):
@@ -3123,6 +3125,9 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 	}
 	if callee.fn != nil && callee.recv != nil && callee.fn.Pkg != nil && callee.fn.Pkg.Name == "prelude" {
 		c.checkBuiltinNeeds(callee.recv.typ, name, e.At)
+	}
+	if op := MemOp(callee.fn); op != "" {
+		c.checkMemOp(op, callee.fn, binds, bound, e.At)
 	}
 	c.checkCallConflicts(callee, asig, ops, bound)
 	c.holdCall(e, callee, asig, ops, bound, recvChg, opChg)

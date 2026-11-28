@@ -1,0 +1,46 @@
+// Reads and writes at every width a register has, and floats. That
+// the compiler keeps each access is cgen's TestMemOpsCode.
+
+@test fn writes_then_reads_every_width() {
+    mut a: u8 = 0
+    mut b: u16 = 0
+    mut c: u32 = 0
+    mut d: u64 = 0
+    mut e: i32 = 0
+    unsafe {
+        write(&a, u8(0xA5))
+        write(&b, u16(0xBEEF))
+        write(&c, u32(0xDEAD_BEEF))
+        write(&d, u64(0x0123_4567_89AB_CDEF))
+        write(&e, i32(-2))
+        assert(read(&a) == 0xA5, "u8")
+        assert(read(&b) == 0xBEEF, "u16")
+        assert(read(&c) == 0xDEAD_BEEF, "u32")
+        assert(read(&d) == 0x0123_4567_89AB_CDEF, "u64")
+        assert(read(&e) == -2, "i32")
+    }
+    assert(a == 0xA5 && b == 0xBEEF && c == 0xDEAD_BEEF && e == -2, "written where they were pointed")
+}
+
+@test fn floats() {
+    mut x: f64 = 0.0
+    mut y: f32 = 0.0
+    unsafe {
+        write(&x, 2.5)
+        write(&y, f32(-0.25))
+        assert(read(&x) == 2.5, "f64")
+        assert(read(&y) == -0.25, "f32")
+    }
+}
+
+@test fn every_write_lands() {
+    // A loop of writes to one place is as many writes, and the last
+    // one stays.
+    mut r: u32 = 0
+    unsafe {
+        for i in 0..100 {
+            write(&r, u32(i))
+        }
+        assert(read(&r) == 99, "the last")
+    }
+}
