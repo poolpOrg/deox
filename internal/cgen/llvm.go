@@ -95,7 +95,7 @@ func (g *Gen) llEligible(fn *types.Func) bool {
 			return false
 		}
 	}
-	return true
+	return !g.llKeepsInC(fn)
 }
 
 type llGen struct {
@@ -457,6 +457,22 @@ func (l *llGen) layoutOf(t types.Type) *llLayout {
 				fs = append(fs, nf{fieldC(f.Name), f.Type})
 			}
 			record(fs)
+			if o := x.Origin(); o.Attrs["packed"] {
+				// Every field at the next byte, and the struct at any.
+				var off int64
+				for i, f := range fs {
+					lo.fields[i].off = off
+					off += l.layoutOf(f.t).size
+				}
+				if len(fs) == 0 {
+					off = 1
+				}
+				lo.size, lo.align = off, 1
+			}
+			if a := x.Origin().Align; a > lo.align {
+				lo.align = a
+				lo.size = roundUp(lo.size, a)
+			}
 		case *types.Enum:
 			var maxSize, maxAlign int64 = 0, 1
 			lo.variants = map[string][]llField{}
@@ -1437,6 +1453,19 @@ func (l *llGen) memcpy(dst, src string, t types.Type) {
 		return
 	}
 	lo := l.layoutOf(t)
+	if lo.align >= 8 && lo.size%8 == 0 && lo.size <= 32 {
+		// A small value, a string or a slice, word by word: its words
+		// were usually just stored one by one, and a copy that loads
+		// them as one vector waits for those stores to drain instead of
+		// taking each from the store it follows (a store-forwarding
+		// stall: a third of XXH64's time over a slice made per round).
+		for off := int64(0); off < int64(lo.size); off += 8 {
+			w := l.tmp()
+			l.emit("%s = load i64, ptr %s", w, l.gep(src, off))
+			l.emit("store i64 %s, ptr %s", w, l.gep(dst, off))
+		}
+		return
+	}
 	l.declare("llvm.memcpy", "declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)")
 	l.emit("call void @llvm.memcpy.p0.p0.i64(ptr align %d %s, ptr align %d %s, i64 %d, i1 false)", lo.align, dst, lo.align, src, lo.size)
 }
@@ -1963,7 +1992,9 @@ func (l *llGen) forStmt(s *ast.ForStmt) {
 	hi := l.coerce(l.expr(r.Hi, et), et).v
 	l.flushTemps()
 	ty := l.scalar(et)
-	iv := l.alloca(ty, 8, "i")
+	// A plain alloca: nothing a panic cleans up reads the counter,
+	// and out of the frame, which escapes, it is a register.
+	iv := l.allocaPlain(ty, 8, "i")
 	l.emit("store %s %s, ptr %s", ty, lo, iv)
 	head, body, next, done := l.label("for"), l.label("forbody"), l.label("fornext"), l.label("endfor")
 	l.emit("br label %%%s", head)
@@ -2125,6 +2156,14 @@ func (l *llGen) expr0(e ast.Expr, want types.Type) llVal {
 		p, r := l.fn.placing, l.fn.reading
 		l.fn.placing, l.fn.reading = 0, 0
 		defer func() { l.fn.placing, l.fn.reading = p, r }()
+	}
+	if f := l.g.info.Consts[e]; f != nil {
+		// Folded by the checker in the type it took (SPEC §4.2).
+		t := l.g.typeOf(e)
+		if f.IsFloat {
+			return llVal{t: t, v: floatLitOf(t, f.Float)}
+		}
+		return llVal{t: t, v: f.Int.String()}
 	}
 	switch x := e.(type) {
 	case *ast.ParenExpr:
@@ -2739,6 +2778,19 @@ func (l *llGen) fstring(x *ast.FString) llVal {
 	sbT := &types.Tuple{Elems: []types.Type{&types.Ptr{Elem: types.Typ[types.U8]}, types.Typ[types.Size], types.Typ[types.Size]}}
 	sb := l.allocaFor(sbT, "sb")
 	l.memzero(sb, sbT)
+	l.fstringInto(x, sb)
+	l.rtBridge("dxb_rt_sb_into_string", "void dxb_rt_sb_into_string(dx_string *out, dx_sb *sb) { *out = dx_sb_into_string(sb); }", "declare void @dxb_rt_sb_into_string(ptr, ptr)")
+	st := types.Typ[types.String]
+	out := l.allocaFor(st, "fstr")
+	l.emit("call void @dxb_rt_sb_into_string(ptr %s, ptr %s)", out, sb)
+	return llVal{t: st, v: out, tmp: l.newTemp(st, out)}
+}
+
+// fstringInto appends the pieces of an f-string to the dx_sb at sb:
+// a temporary of fstring's, or a strbuf's own for buf.push(f"..."), as
+// the C backend's genFStringInto.
+func (l *llGen) fstringInto(x *ast.FString, sb string) {
+	sbT := &types.Tuple{Elems: []types.Type{&types.Ptr{Elem: types.Typ[types.U8]}, types.Typ[types.Size], types.Typ[types.Size]}}
 	l.declare("dx_sb_push_bytes", "declare void @dx_sb_push_bytes(ptr, ptr, i64)")
 	for i, part := range x.Parts {
 		if part.X == nil {
@@ -2847,11 +2899,6 @@ func (l *llGen) fstring(x *ast.FString) llVal {
 			l.xlFinish(op)
 		}
 	}
-	l.rtBridge("dxb_rt_sb_into_string", "void dxb_rt_sb_into_string(dx_string *out, dx_sb *sb) { *out = dx_sb_into_string(sb); }", "declare void @dxb_rt_sb_into_string(ptr, ptr)")
-	st := types.Typ[types.String]
-	out := l.allocaFor(st, "fstr")
-	l.emit("call void @dxb_rt_sb_into_string(ptr %s, ptr %s)", out, sb)
-	return llVal{t: st, v: out, tmp: l.newTemp(st, out)}
 }
 
 // orExpr unwraps an Option or Result, falling back to the right side.
@@ -3182,11 +3229,11 @@ func (l *llGen) binary(op token.Kind, a, b llVal, t types.Type, pos token.Pos) l
 	if isFloatKind(bt) {
 		switch op {
 		case token.ADD:
-			l.emit("%s = fadd contract %s %s, %s", r, ty, a.v, b.v) // contract: fused as clang fuses C
+			l.emit("%s = fadd %s %s, %s", r, ty, a.v, b.v)
 		case token.SUB:
-			l.emit("%s = fsub contract %s %s, %s", r, ty, a.v, b.v) // contract: fused as clang fuses C
+			l.emit("%s = fsub %s %s, %s", r, ty, a.v, b.v)
 		case token.MUL:
-			l.emit("%s = fmul contract %s %s, %s", r, ty, a.v, b.v) // contract: fused as clang fuses C
+			l.emit("%s = fmul %s %s, %s", r, ty, a.v, b.v)
 		case token.QUO:
 			l.emit("%s = fdiv %s %s, %s", r, ty, a.v, b.v)
 		case token.REM:
@@ -3643,6 +3690,18 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 			l.emit("%s = load i64, ptr %s", n, l.gep(base, 8))
 			return llVal{t: types.Typ[types.Size], v: n}
 		}
+	}
+	// buf.push(f"...") formats straight into buf, as the C backend's
+	// does: no temporary buffer, no counted string built, pushed and
+	// freed per call. A strbuf is its dx_sb.
+	if xlField == nil && fn.Builtin && fn.Pkg != nil && fn.Pkg.Name == "prelude" && fn.Recv != nil && fn.Recv.Obj.Name() == "strbuf" && fn.Name() == "push" && ci.Derefs == 0 {
+		if fs, ok := ci.Args[0].(*ast.FString); ok {
+			l.fstringInto(fs, l.place(stripAnd(ci.Recv)))
+			return llVal{t: types.Unit, v: "undef"}
+		}
+	}
+	if op := checker.MemOp(fn); op != "" && ci.Kind == checker.CallFunc {
+		return l.memOp(op, ci)
 	}
 	if fn.Builtin && fn.Pkg != nil && fn.Pkg.Name == "math" && fn.Name() == "sqrt" {
 		l.declare("llvm.sqrt.f64", "declare double @llvm.sqrt.f64(double)")

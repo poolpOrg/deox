@@ -13,6 +13,91 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-11-28, a Lisp over arenas
+
+`examples/lisp.dx` now lives in an arena (docs/arenas.md, step 4): its
+code as it is read, the values it computes and its environments, with
+lists as pairs of an `@arena enum` and bindings set through `mut`
+fields. `bench/lisp/arena` is that interpreter, and `bench/lisp/deox`
+the same one over counted boxes, `ref Value` pairs and `ref mut Env`,
+so that the two differ in where their values live and nothing else.
+The workload is `(fib 25)` and the sum of the squares of a list of
+2500 built by `range` and `map`. There is no C or other language here,
+and no LLVM column: the LLVM backend miscompiles `bench/lisp/deox`,
+whose `(fib 25)` comes out as `error: not a number: ()` (bench/suite.py
+leaves it out, saying why).
+
+`python3 bench/suite.py --only lisp`, on Linux (x86-64, 32 threads,
+gcc 16.2) while the machine was busy with other work:
+
+| language | compile (s) | stripped (KiB) | run (ms, best of 5) | peak RSS (MiB) |
+|---|---:|---:|---:|---:|
+| deoxlang (C backend) | 0.08 | 129 | 218.4 | 78 |
+| deoxlang, arenas (C backend) | 0.07 | 121 | 90.4 | 176 |
+
+Allocations, counted by the heap profile with every one sampled
+(`DEOX_MEMPROFILE_RATE=1`), and the cycle collector's work, counted by
+gdb on a `-g` build of each (a breakpoint on `dx_collect_cycles` that
+adds up the candidates it is given):
+
+| | allocations | cycle collections |
+|---|---:|---:|
+| counted boxes | 3,544,344, all but 53 of them boxes | 15, over 2,097,103 candidates |
+| arenas | 63: 25 chunks, the rest strings and lists | none |
+
+Over arenas the interpreter runs in 0.41 of the time and the collector
+has nothing to do: the lambda that its own environment holds, the
+cycle the boxes leave to it, is two pointers in one arena. It peaks at
+twice the memory, though. Nothing an arena makes is given back before
+the arena is, and an evaluator makes temporaries, the numbers of each
+step and the lists of arguments of each call, that die long before the
+program does; the boxes free them as they go. An arena fits what dies
+together, which a syntax tree does and an evaluator's work does not.
+For comparison, the old `examples/lisp.dx`, whose lists were `List`s
+copied whole at every step, took 424 ms and 10 MiB on its six programs
+with `(fib 25)` for `(fib 20)`, one run each, against 73 ms and 176 MiB
+for the version over arenas, with 3,277,859 deep copies of a `Value`
+among its 4.9 million allocations.
+
+## 2026-11-28, the LLVM backend level with the C backend
+
+Three things the LLVM backend did that the C backend does not, found by
+timing each phase of strings, sieve and zstd under both:
+
+- **`buf.push(f"...")` built a string to push it.** The C backend
+  formats an f-string that is the argument of a strbuf's push straight
+  into the buffer; the LLVM backend made a temporary
+  buffer, a counted string, pushed it and freed it. It now formats in
+  place too (`llGen.fstringInto`): strings' building phase goes from
+  102 ms to 16, and the 5% the entry below put on clang's `split` was
+  this, not that.
+- **A small aggregate was copied as one vector.** A string or a slice
+  whose three words had just been stored one by one, as `data[at..at +
+  32]` is each round of XXH64, was copied with `llvm.memcpy`, which
+  clang lowers to a 16-byte load across two of those stores: a
+  store-forwarding stall, a third of XXH64's time. Values of up to 32
+  bytes are now copied word by word.
+- **A range loop's counter was in the frame** the panic handler walks,
+  which escapes, so it lived in memory; it is a plain alloca now, and a
+  register. sieve's filling loop goes from 29 ms to 15.
+
+Best of 5 (ms), the LLVM backend of e437f62 and of this commit, beside
+the C backend:
+
+| benchmark | LLVM before | LLVM after | C backend |
+|---|---:|---:|---:|
+| strings | 338 | 251 | 248 |
+| dispatch | 166 | 123 | 135 |
+| nbody | 154 | 155 | 199 |
+| binarytrees | 443 | 434 | 395 |
+| hashmap | 253 | 221 | 211 |
+| sieve | 153 | 132 | 130 |
+| mandelbrot | 164 | 164 | 165 |
+
+zstd decompression of 64 MiB at level 3 under the LLVM backend: 1033
+MB/s on text (823 before, the C backend 1009) and 672 on executables
+(584 before, the C backend 639).
+
 ## 2026-11-28, the LLVM backend links its C unit in, and a bulk count of fields
 
 **One module for the LLVM backend.** Its program was two units: the IR,
@@ -75,7 +160,8 @@ zstd decompression of 64 MiB at level 3 under the LLVM backend goes
 from 523 to 576 MB/s on executables and from 759 to 835 on text (the C
 backend: 607 and 1002). strings is 5% slower, three runs out of three:
 its `split` is C of the unit, compiled by clang where gcc compiled it
-before, and its bridge goes from 4.4% to 6.3% of the profile.
+before, and its bridge goes from 4.4% to 6.3% of the profile (the
+cause was elsewhere: see the entry above).
 wordcount is 2.4 times faster with `count()` (39 ms to 16 here),
 under a third of C's time, whose loop with an in-word flag the compiler
 does not vectorise.

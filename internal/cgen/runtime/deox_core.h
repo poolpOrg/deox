@@ -1017,21 +1017,37 @@ dx_u64 dx_rt_splitmix(dx_u64 *state);
 /* Arenas (std/arena, docs/arenas.md): chunks a pointer bump allocates
  * from, released together. dx_arena_alloc returns zeroed memory aligned
  * to align, a power of two; a request larger than half a chunk gets a
- * chunk of its own. reset keeps the first chunk and releases the rest. */
+ * chunk of its own. reset keeps every chunk for what is made next.
+ * What the arena made that owns storage of its own, a string or a list
+ * in a field, is on the drop list, which reset and release run, the
+ * newest first. A -g build (DX_DEBUG) fills released memory with 0xdb,
+ * so that a value used after its arena's release reads as garbage. */
 typedef struct dx_chunk {
 	struct dx_chunk *next;
 	size_t size; /* bytes after the header */
 	size_t used;
 } dx_chunk;
 
+typedef struct dx_arena_drop {
+	struct dx_arena_drop *next;
+	void *p;
+	void (*fn)(void *);
+} dx_arena_drop;
+
 typedef struct dx_arena {
-	dx_chunk *chunks; /* in use, the newest first */
-	dx_chunk *spare;  /* kept by a reset, to be used again */
-	size_t next;      /* the size of the next chunk */
-	size_t used;      /* bytes handed out since the last reset */
+	dx_chunk *chunks;     /* in use, the newest first */
+	dx_chunk *spare;      /* kept by a reset, to be used again */
+	dx_arena_drop *drops; /* what to drop at a reset, the newest first */
+	size_t first;         /* the size of the first chunk */
+	size_t next;          /* the size of the next chunk */
+	size_t used;          /* bytes handed out since the last reset */
 } dx_arena;
 
 dx_arena *dx_arena_new(void);
+/* An arena whose first chunk, taken now, holds at least n bytes. */
+dx_arena *dx_arena_with_capacity(size_t n);
+/* Puts p on the drop list: fn(p) runs at the next reset or release. */
+void dx_arena_defer(dx_arena *a, void *p, void (*fn)(void *));
 void *dx_arena_alloc_slow(dx_arena *a, size_t size, size_t align);
 /* A value of size bytes, zeroed: a bump in the newest chunk, inline,
  * since size and align are constants where make is called and the

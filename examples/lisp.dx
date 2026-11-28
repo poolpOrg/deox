@@ -1,41 +1,53 @@
 // A small Lisp: numbers, symbols, lists, define, lambda, if, quote, and a
-// few builtins. Environments are shared mutable boxes, so a lambda stored
-// in the environment it closes over is a reference cycle for the
-// collector to reclaim.
+// few builtins, all of it in an arena (docs/arenas.md): the code as it is
+// read, the values it computes and the environments, whose bindings are
+// added after they are made. A lambda stored in the environment it
+// closes over is a cycle, and costs nothing: each program's arena is
+// released whole when the program is done, with no count and no
+// collector.
+import "arena"
 import "strings"
 
-enum Value {
+@arena enum Value {
     Num(int)
     Sym(string)
     Bool(bool)
-    List(List[Value])
-    Lambda(ref Closure)
+    Nil
+    Pair(borrow Value, borrow Value)
+    Lambda(params: borrow Value, body: borrow Value, env: borrow Env)
     Builtin(string)
+    Fail(string)
 }
 
-struct Closure {
-    params: List[string]
-    body: Value
-    env: ref mut Env
+@arena struct Env {
+    mut vars: Option[borrow Binding]
+    parent: Option[borrow Env]
 }
 
-struct Env {
-    vars: Map[string, Value]
-    parent: Option[ref mut Env]
+@arena struct Binding {
+    name: string
+    value: borrow Value
+    next: Option[borrow Binding]
 }
 
-fn show(v: Value) -> string {
+fn show(v: borrow Value) -> string {
     return match v {
-        Num(n)     => f"{n}"
-        Sym(s)     => s.copy()
-        Bool(b)    => if b { "#t" } else { "#f" }
-        List(xs)   => {
+        Num(n)          => f"{n}"
+        Sym(s)          => s.copy()
+        Bool(b)         => if b { "#t" } else { "#f" }
+        Nil             => "()"
+        Pair(_, _)      => {
             mut parts = List[string]()
-            for x in xs { parts.push(show(x)) }
+            mut at = v
+            while let Pair(x, rest) = at {
+                parts.push(show(x))
+                at = rest
+            }
             f"({strings.join(parts, " ")})"
         }
-        Lambda(_)  => "<lambda>"
-        Builtin(n) => f"<builtin {n}>"
+        Lambda(_, _, _) => "<lambda>"
+        Builtin(n)      => f"<builtin {n}>"
+        Fail(msg)       => f"error: {msg}"
     }
 }
 
@@ -49,227 +61,274 @@ fn tokenize(src: string) -> List[string] {
     return out
 }
 
-fn parse(tokens: List[string], pos: mut size) -> Result[Value, string] {
+fn parse(a: arena.Arena, tokens: List[string], pos: mut size) -> borrow Value {
     let tok = match tokens.get(pos) {
         Some(t) => t.copy()
-        None    => return Err("unexpected end of input")
+        None    => return a.make(Fail("unexpected end of input"))
     }
     pos += 1
-    if tok == "(" {
-        mut items = List[Value]()
-        loop {
-            match tokens.get(pos) {
-                Some(t) => { if t == ")" { pos += 1; break } }
-                None    => return Err("missing )")
-            }
-            items.push(parse(tokens, &pos)?)
-        }
-        return Ok(List(items))
-    }
-    if tok == ")" { return Err("unexpected )") }
-    if tok == "#t" { return Ok(Bool(true)) }
-    if tok == "#f" { return Ok(Bool(false)) }
+    if tok == "(" { return parse_list(a, tokens, &pos) }
+    if tok == ")" { return a.make(Fail("unexpected )")) }
+    if tok == "#t" { return a.make(Bool(true)) }
+    if tok == "#f" { return a.make(Bool(false)) }
     match strings.parse_int(tok) {
-        Some(n) => return Ok(Num(n))
-        None    => return Ok(Sym(tok))
+        Some(n) => return a.make(Num(n))
+        None    => return a.make(Sym(tok))
     }
+}
+
+// The items up to the closing parenthesis, as a chain of pairs.
+fn parse_list(a: arena.Arena, tokens: List[string], pos: mut size) -> borrow Value {
+    match tokens.get(pos) {
+        Some(t) => { if t == ")" { pos += 1; return a.make(Nil) } }
+        None    => return a.make(Fail("missing )"))
+    }
+    let head = parse(a, tokens, &pos)
+    if let Fail(_) = head { return head }
+    let rest = parse_list(a, tokens, &pos)
+    if let Fail(_) = rest { return rest }
+    return a.make(Pair(head, rest))
 }
 
 // ---- environments
 
-fn lookup(env: ref mut Env, name: string) -> Option[Value] {
-    match env.vars.get(name) {
-        Some(v) => return Some(v.copy())
-        None    => { }
+fn lookup(env: borrow Env, name: string) -> Option[borrow Value] {
+    mut b = env.vars
+    while let Some(x) = b {
+        if x.name == name { return Some(x.value) }
+        b = x.next
     }
     return match env.parent {
-        Some(p) => lookup(p.copy(), name)
+        Some(p) => lookup(p, name)
         None    => None
     }
 }
 
-fn child_env(parent: own ref mut Env) -> ref mut Env {
-    return ref mut Env{ vars: Map[string, Value](), parent: Some(parent) }
+fn define(a: arena.Arena, env: borrow Env, name: string, v: borrow Value) {
+    env.vars = Some(a.make(Binding{ name: name.copy(), value: v, next: env.vars }))
+}
+
+fn child_env(a: arena.Arena, parent: borrow Env) -> borrow Env {
+    return a.make(Env{ vars: None, parent: Some(parent) })
 }
 
 // ---- evaluation
 
-fn eval_list(items: List[Value], env: ref mut Env) -> Result[List[Value], string] {
-    mut out = List[Value]()
-    for x in items { out.push(eval(x.copy(), env.copy())?) }
-    return Ok(out)
+fn fail(a: arena.Arena, msg: own string) -> borrow Value {
+    return a.make(Fail(msg))
 }
 
-fn num(v: Value) -> Result[int, string] {
-    return match v {
-        Num(n) => Ok(n)
-        _      => Err(f"not a number: {show(v)}")
+fn nth(v: borrow Value, n: int) -> Option[borrow Value] {
+    mut at = v
+    mut i = 0
+    while let Pair(x, rest) = at {
+        if i == n { return Some(x) }
+        i += 1
+        at = rest
     }
+    return None
 }
 
-fn apply_builtin(name: string, args: own List[Value]) -> Result[Value, string] {
+fn length(v: borrow Value) -> int {
+    mut n = 0
+    mut at = v
+    while let Pair(_, rest) = at {
+        n += 1
+        at = rest
+    }
+    return n
+}
+
+fn apply_builtin(a: arena.Arena, name: string, args: borrow Value) -> borrow Value {
     if name == "+" || name == "*" || name == "-" {
         mut acc = if name == "*" { 1 } else { 0 }
         mut first = true
-        for a in args {
-            let n = num(a.copy())?
+        mut at = args
+        while let Pair(x, rest) = at {
+            let n = match x {
+                Num(n) => n
+                _      => return fail(a, f"not a number: {show(x)}")
+            }
             if name == "+" { acc += n }
             else if name == "*" { acc *= n }
             else if first { acc = n }
             else { acc -= n }
             first = false
+            at = rest
         }
-        return Ok(Num(acc))
+        return a.make(Num(acc))
     }
     if name == "<" || name == "=" {
-        let a = num(args.get(0) or Num(0))?
-        let b = num(args.get(1) or Num(0))?
-        return Ok(Bool(if name == "<" { a < b } else { a == b }))
+        let x = match nth(args, 0) {
+            Some(v) => v
+            None    => return fail(a, f"{name} needs two numbers")
+        }
+        let y = match nth(args, 1) {
+            Some(v) => v
+            None    => return fail(a, f"{name} needs two numbers")
+        }
+        if let Num(m) = x {
+            if let Num(n) = y {
+                return a.make(Bool(if name == "<" { m < n } else { m == n }))
+            }
+            return fail(a, f"not a number: {show(y)}")
+        }
+        return fail(a, f"not a number: {show(x)}")
     }
     if name == "car" || name == "cdr" || name == "null?" {
-        let xs = match args.get(0) {
-            Some(List(xs)) => xs.copy()
-            _              => return Err(f"{name} needs a list")
+        let xs = match nth(args, 0) {
+            Some(v) => v
+            None    => return fail(a, f"{name} needs a list")
         }
-        if name == "null?" { return Ok(Bool(xs.len() == 0)) }
-        if xs.len() == 0 { return Err(f"{name} of an empty list") }
-        if name == "car" { return Ok((xs.get(0) or Num(0)).copy()) }
-        mut rest = List[Value]()
-        for i in 1..xs.len() { rest.push((xs.get(i) or Num(0)).copy()) }
-        return Ok(List(rest))
+        match xs {
+            Nil              => {
+                if name == "null?" { return a.make(Bool(true)) }
+                return fail(a, f"{name} of an empty list")
+            }
+            Pair(head, rest) => {
+                if name == "null?" { return a.make(Bool(false)) }
+                if name == "car" { return head }
+                return rest
+            }
+            _                => return fail(a, f"{name} needs a list")
+        }
     }
     if name == "cons" {
-        let head = (args.get(0) or Num(0)).copy()
-        mut out = List[Value]()
-        out.push(head)
-        match args.get(1) {
-            Some(List(xs)) => { for x in xs { out.push(x.copy()) } }
-            _              => return Err("cons needs a list")
+        let head = nth(args, 0) or return fail(a, "cons needs two values")
+        let tail = nth(args, 1) or return fail(a, "cons needs two values")
+        match tail {
+            Nil | Pair(_, _) => return a.make(Pair(head, tail))
+            _                => return fail(a, "cons needs a list")
         }
-        return Ok(List(out))
     }
-    if name == "list" { return Ok(List(args)) }
-    return Err(f"unknown builtin {name}")
+    if name == "list" { return args }
+    return fail(a, f"unknown builtin {name}")
 }
 
-fn eval(expr: own Value, env: ref mut Env) -> Result[Value, string] {
+// The values of the items of a list, each evaluated in env, as a list.
+fn eval_list(a: arena.Arena, items: borrow Value, env: borrow Env) -> borrow Value {
+    match items {
+        Pair(x, rest) => {
+            let v = eval(a, x, env)
+            if let Fail(_) = v { return v }
+            let vs = eval_list(a, rest, env)
+            if let Fail(_) = vs { return vs }
+            return a.make(Pair(v, vs))
+        }
+        _             => return a.make(Nil)
+    }
+}
+
+fn eval(a: arena.Arena, expr: borrow Value, env: borrow Env) -> borrow Value {
     match expr {
-        Num(_) | Bool(_) | Lambda(_) | Builtin(_) => return Ok(expr)
-        Sym(name)   => return Ok(lookup(env, name) or return Err(f"unbound symbol {name}"))
-        List(items) => {
-            if items.len() == 0 { return Ok(List(List[Value]())) }
-            let head = (items.get(0) or Num(0)).copy()
-            match head {
-                Sym(form) => {
-                    if form == "quote" { return Ok((items.get(1) or Num(0)).copy()) }
-                    if form == "if" {
-                        let test = eval((items.get(1) or Num(0)).copy(), env.copy())?
-                        let branch: size = match test {
-                            Bool(false) => 3
-                            _           => 2
-                        }
-                        return eval((items.get(branch) or Num(0)).copy(), env)
+        Sym(name)        => return lookup(env, name) or fail(a, f"unbound symbol {name}")
+        Pair(head, rest) => {
+            if let Sym(form) = head {
+                if form == "quote" { return nth(rest, 0) or a.make(Nil) }
+                if form == "if" {
+                    let test = eval(a, nth(rest, 0) or return fail(a, "if needs a test"), env)
+                    if let Fail(_) = test { return test }
+                    let branch = match test {
+                        Bool(false) => 2
+                        _           => 1
                     }
-                    if form == "define" {
-                        match items.get(1) {
-                            Some(Sym(name)) => {
-                                let v = eval((items.get(2) or Num(0)).copy(), env.copy())?
-                                env.vars.insert(name.copy(), v)
-                                return Ok(Sym(name.copy()))
-                            }
-                            Some(List(sig)) => {
-                                // (define (name params...) body)
-                                let name = match sig.get(0) {
-                                    Some(Sym(n)) => n.copy()
-                                    _            => return Err("define needs a name")
-                                }
-                                mut params = List[string]()
-                                for i in 1..sig.len() {
-                                    match sig.get(i) {
-                                        Some(Sym(p)) => params.push(p.copy())
-                                        _            => return Err("parameters must be symbols")
-                                    }
-                                }
-                                let body = (items.get(2) or Num(0)).copy()
-                                let f = Value.Lambda(ref Closure{ params: params, body: body, env: env.copy() })
-                                env.vars.insert(name.copy(), f)
-                                return Ok(Sym(name))
-                            }
-                            _               => return Err("bad define")
+                    return eval(a, nth(rest, branch) or return a.make(Nil), env)
+                }
+                if form == "define" {
+                    let target = nth(rest, 0) or return fail(a, "bad define")
+                    match target {
+                        Sym(name)           => {
+                            let v = eval(a, nth(rest, 1) or return fail(a, "bad define"), env)
+                            if let Fail(_) = v { return v }
+                            define(a, env, name, v)
+                            return target
                         }
-                    }
-                    if form == "lambda" {
-                        mut params = List[string]()
-                        match items.get(1) {
-                            Some(List(ps)) => {
-                                for p in ps {
-                                    match p {
-                                        Sym(s) => params.push(s.copy())
-                                        _      => return Err("parameters must be symbols")
-                                    }
-                                }
+                        Pair(fname, params) => {
+                            // (define (name params...) body)
+                            let name = match fname {
+                                Sym(n) => n
+                                _      => return fail(a, "define needs a name")
                             }
-                            _              => return Err("lambda needs a parameter list")
+                            let body = nth(rest, 1) or return fail(a, "define needs a body")
+                            define(a, env, name, a.make(Lambda(params: params, body: body, env: env)))
+                            return fname
                         }
-                        let body = (items.get(2) or Num(0)).copy()
-                        return Ok(Lambda(ref Closure{ params: params, body: body, env: env.copy() }))
-                    }
-                    if form == "begin" {
-                        mut last = Value.List(List[Value]())
-                        for i in 1..items.len() {
-                            last = eval((items.get(i) or Num(0)).copy(), env.copy())?
-                        }
-                        return Ok(last)
+                        _                   => return fail(a, "bad define")
                     }
                 }
-                _         => { }
+                if form == "lambda" {
+                    let params = nth(rest, 0) or return fail(a, "lambda needs a parameter list")
+                    let body = nth(rest, 1) or return fail(a, "lambda needs a body")
+                    return a.make(Lambda(params: params, body: body, env: env))
+                }
+                if form == "begin" {
+                    mut last = a.make(Nil)
+                    mut at = rest
+                    while let Pair(x, more) = at {
+                        last = eval(a, x, env)
+                        if let Fail(_) = last { return last }
+                        at = more
+                    }
+                    return last
+                }
             }
-            // A call: evaluate the operator and the operands.
-            let op = eval(head, env.copy())?
-            mut args = List[Value]()
-            for i in 1..items.len() {
-                args.push(eval((items.get(i) or Num(0)).copy(), env.copy())?)
-            }
+            // A call: the operator, then the operands.
+            let op = eval(a, head, env)
+            if let Fail(_) = op { return op }
+            let args = eval_list(a, rest, env)
+            if let Fail(_) = args { return args }
             match op {
-                Builtin(name) => return apply_builtin(name.copy(), args)
-                Lambda(c)     => {
-                    if c.params.len() != args.len() {
-                        return Err(f"expected {c.params.len()} arguments, got {args.len()}")
+                Builtin(name) => return apply_builtin(a, name, args)
+                Lambda(params, body, closed) => {
+                    if length(params) != length(args) {
+                        return fail(a, f"expected {length(params)} arguments, got {length(args)}")
                     }
-                    let frame = child_env(c.env.copy())
-                    for i in 0..args.len() {
-                        frame.vars.insert((c.params.get(i) or "?").copy(), (args.get(i) or Num(0)).copy())
+                    let frame = child_env(a, closed)
+                    mut p = params
+                    mut v = args
+                    while let Pair(name, more) = p {
+                        if let Pair(x, vs) = v {
+                            if let Sym(s) = name { define(a, frame, s, x) }
+                            v = vs
+                        }
+                        p = more
                     }
-                    return eval(c.body.copy(), frame)
+                    return eval(a, body, frame)
                 }
-                _             => return Err(f"not a function: {show(op)}")
+                _             => return fail(a, f"not a function: {show(op)}")
             }
         }
+        _                => return expr
     }
 }
 
-fn global_env() -> ref mut Env {
-    let env = ref mut Env{ vars: Map[string, Value](), parent: None }
+fn global_env(a: arena.Arena) -> borrow Env {
+    let env = a.make(Env{ vars: None, parent: None })
     for name in ["+", "-", "*", "<", "=", "car", "cdr", "cons", "list", "null?"] {
-        env.vars.insert(name.copy(), Builtin(name.copy()))
+        define(a, env, name, a.make(Builtin(name.copy())))
     }
     return env
 }
 
-fn run(src: string, env: ref mut Env) -> Result[string, string] {
-    let tokens = tokenize(src)
-    mut pos: size = 0
-    mut last = ""
-    while pos < tokens.len() {
-        let expr = parse(tokens, &pos)?
-        let v = eval(expr, env.copy())?
-        last = show(v)
+// Each program in an arena of its own, released when it is done.
+fn run(src: string) -> string {
+    with a = arena.new() {
+        let env = global_env(a)
+        let tokens = tokenize(src)
+        mut pos: size = 0
+        mut last = ""
+        while pos < tokens.len() {
+            let expr = parse(a, tokens, &pos)
+            if let Fail(_) = expr { return show(expr) }
+            let v = eval(a, expr, env)
+            last = show(v)
+            if let Fail(_) = v { return last }
+        }
+        return last
     }
-    return Ok(last)
 }
 
 fn main() {
-    let env = global_env()
     let programs = [
         "(define (fact n) (if (< n 2) 1 (* n (fact (- n 1))))) (fact 10)",
         "(define add (lambda (a b) (+ a b))) (add 2 3)",
@@ -278,10 +337,5 @@ fn main() {
         "(car (quote ()))",
         "(undefined 1 2)",
     ]
-    for p in programs {
-        match run(p.copy(), env.copy()) {
-            Ok(out)  => print(out)
-            Err(msg) => print(f"error: {msg}")
-        }
-    }
+    for p in programs { print(run(p)) }
 }

@@ -59,7 +59,7 @@ skips_driver='^TestGDBCore: (the kernel does not write a core file|the panic lef
 # for it. There is no Windows build of OpenSSL or SQLite on the runner,
 # so the examples and the std packages that bind them are compiled for
 # Windows and not linked.
-skips_cross='^TestCrossObjects/windows_arm64: clang has no usable C library headers|^TestWindowsExamples/[A-Za-z0-9_]+: links .* no Windows build of|^TestWindowsStdTests/[A-Za-z0-9_]+: compiled; not linked: '
+skips_cross='^TestCrossObjects/windows_arm64: clang has no usable C library headers|^TestWindowsExamples/[A-Za-z0-9_/]+: links .* no Windows build of|^TestWindowsStdTests/[A-Za-z0-9_/]+: compiled; not linked: '
 skips_cgen=''
 
 usage() {

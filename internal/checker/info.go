@@ -18,6 +18,10 @@ type Info struct {
 	Embeds map[string]bool
 	// Types gives the type of every value expression.
 	Types map[ast.Expr]types.Type
+	// Consts holds the folded value of each untyped constant expression
+	// that took a type, other than a bare literal: what the backends
+	// emit in place of its arithmetic (SPEC §4.2).
+	Consts map[ast.Expr]*Folded
 	// Uses resolves identifiers to the object they name.
 	Uses map[*ast.Ident]types.Object
 	// Defs gives the variable declared by a binding pattern or parameter.
@@ -78,6 +82,10 @@ type Info struct {
 	// handle to an enum: the patterns apply to the object behind it and
 	// the bindings borrow through the handle.
 	MatchDeref map[ast.Expr]bool
+	// MatchArena marks a match, if-let or while-let subject that is a
+	// borrow T of an @arena enum T: the patterns apply to the value it
+	// points at, and the bindings are borrows of the arena.
+	MatchArena map[ast.Expr]bool
 	// MatchMut marks a match, if-let or while-let subject written
 	// after mut: the bindings name its payloads where they lie.
 	MatchMut map[ast.Expr]bool
@@ -278,6 +286,7 @@ type IterInfo struct {
 func newInfo() *Info {
 	return &Info{
 		Types:       map[ast.Expr]types.Type{},
+		Consts:      map[ast.Expr]*Folded{},
 		Uses:        map[*ast.Ident]types.Object{},
 		Defs:        map[ast.Node]*types.Var{},
 		Selections:  map[*ast.SelectorExpr]*Selection{},
@@ -301,6 +310,7 @@ func newInfo() *Info {
 		Borrowed:    map[ast.Expr]bool{},
 		InBounds:    map[*ast.IndexExpr]bool{},
 		MatchDeref:  map[ast.Expr]bool{},
+		MatchArena:  map[ast.Expr]bool{},
 		MatchMut:    map[ast.Expr]bool{},
 		XlBorrow:    map[ast.Expr]any{},
 		XlTemps:     map[ast.Expr]bool{},

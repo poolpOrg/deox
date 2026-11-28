@@ -1,0 +1,40 @@
+// Snippets for the "Language and tool builders, and teachers" section of
+// personas.html. htdocs/check.py runs `deox check` on this file.
+import "arena"
+
+enum Expr {
+    Num(value: int)
+    Add(left: ref Expr, right: ref Expr)
+    Neg(inner: ref Expr)
+}
+
+// The match names every variant: add one to Expr and this stops compiling.
+fn eval(e: ref Expr) -> int {
+    return match e {
+        Num(value)       => value
+        Add(left, right) => eval(left) + eval(right)
+        Neg(inner)       => -eval(inner)
+    }
+}
+
+@arena struct Node {
+    value: int
+    left: Option[borrow Node]
+    right: Option[borrow Node]
+}
+
+fn sum(n: borrow Node) -> int {
+    mut total = n.value
+    if let Some(l) = n.left { total += sum(l) }
+    if let Some(r) = n.right { total += sum(r) }
+    return total
+}
+
+fn main() {
+    print(f"{eval(ref Add(left: ref Num(value: 2), right: ref Neg(inner: ref Num(value: 1))))}")
+    with a = arena.new() {
+        let leaf = a.make(Node{ value: 1, left: None, right: None })
+        let root = a.make(Node{ value: 2, left: Some(leaf), right: None })
+        print(f"{sum(root)}")
+    }  // the whole tree is released here, in one go
+}

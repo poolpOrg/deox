@@ -1,0 +1,10 @@
+// Snippets for the "Frontend and WebAssembly" section of personas.html.
+// htdocs/check.py runs `deox check` on this file, for the host and for
+// -target wasi/wasm32.
+import "web"
+
+fn main() -> Result[(), Error] {
+    let r = web.get("/data.json")?  // the page's fetch; the module waits for it
+    print(r.body)
+    return Ok
+}

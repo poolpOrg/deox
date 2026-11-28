@@ -363,6 +363,11 @@ func (l *llGen) subject(e ast.Expr, own bool) (ptr string, owned bool, t types.T
 		ptr, st := l.handleSubject(e)
 		return ptr, false, st
 	}
+	if l.g.info.MatchArena[e] {
+		// borrow T of an @arena enum: the pointer is where it lies.
+		v := l.expr(e, nil)
+		return v.v, false, types.ArenaPtr(t).Elem
+	}
 	if sel, ok := unparen(e).(*ast.SelectorExpr); ok && !isTrivial(t) {
 		// A field of a temporary is a temporary: the bindings own its
 		// payloads, and what is left of it is dropped (takeApart).
@@ -2004,7 +2009,7 @@ func (l *llGen) forIter0(s *ast.ForStmt, ii *checker.IterInfo) {
 			l.emit("%s = load i64, ptr %s", length, l.gep(base, 8))
 		}
 		el := l.layoutOf(elem)
-		iv := l.alloca("i64", 8, "i")
+		iv := l.allocaPlain("i64", 8, "i")
 		l.emit("store i64 0, ptr %s", iv)
 		head, body, next, done := l.label("for"), l.label("forbody"), l.label("fornext"), l.label("endfor")
 		l.emit("br label %%%s", head)

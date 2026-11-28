@@ -112,6 +112,12 @@ type operand struct {
 	rawPtr   bool       // &x in unsafe code: usable as a raw pointer
 	viaRef   bool       // reached through a ref handle
 
+	// A mut field of an arena's value (docs/arenas.md), or a part of
+	// one: arenaMut names the field, arenaWhole says this is all of it,
+	// which is what an assignment may replace.
+	arenaMut   string
+	arenaWhole bool
+
 	expr ast.Expr // the expression this operand came from
 
 	// Non-value operands.
@@ -550,8 +556,12 @@ func (c *Checker) funcValue(op *operand, want types.Type) bool {
 		return false
 	}
 	switch {
+	case arenaParams(op.fn.Sig) > 1:
+		c.errorf(op.pos, "%s takes what one arena made in two or more parameters, which each call is checked to give it; it cannot be a function value. Wrap the call in a closure", op.fn.Name())
 	case len(op.fn.Sig.TypeParams) > 0:
 		c.errorf(op.pos, "%s is generic; wrap it in a closure to pass it", op.fn.Name())
+	case MemOp(op.fn) != "":
+		c.errorf(op.pos, "%s is compiled at each call, with the order written there, and is not a value: call it where it is needed", MemOp(op.fn))
 	case op.fn.Extern != "":
 		c.errorf(op.pos, "%s is a C function; declare the parameter with an extern \"c\" fn type to pass it", op.fn.Name())
 	case want != nil && !types.Identical(op.sig, ws):
@@ -678,64 +688,10 @@ func (c *Checker) expr(e ast.Expr, want types.Type) *operand {
 func (c *Checker) recordType(op *operand, t types.Type) {
 	if op.expr != nil && t != nil {
 		if op.isUntyped() {
-			c.checkLiteralFits(op.expr, t)
+			c.checkConstant(op.expr, t)
 		}
 		c.info.Types[op.expr] = t
 		op.typ = t
-	}
-}
-
-// checkLiteralFits reports an integer literal, negated or not, that the
-// integer type it lands in cannot hold (SPEC §4.2).
-func (c *Checker) checkLiteralFits(e ast.Expr, t types.Type) {
-	b, ok := types.Underlying(t).(*types.Basic)
-	if !ok || !b.IsInteger() || b.IsUntyped() {
-		return
-	}
-	neg := false
-	for {
-		switch x := e.(type) {
-		case *ast.ParenExpr:
-			e = x.X
-			continue
-		case *ast.UnaryExpr:
-			if x.Op == token.SUB {
-				neg = !neg
-				e = x.X
-				continue
-			}
-		}
-		break
-	}
-	lit, ok := e.(*ast.BasicLit)
-	if !ok || lit.Kind != token.INT {
-		return
-	}
-	n := new(big.Int)
-	if _, ok := n.SetString(strings.ReplaceAll(lit.Lit, "_", ""), 0); !ok {
-		return
-	}
-	if neg {
-		n.Neg(n)
-	}
-	bits := uint(64)
-	switch b.Kind {
-	case types.I8, types.U8:
-		bits = 8
-	case types.I16, types.U16:
-		bits = 16
-	case types.I32, types.U32:
-		bits = 32
-	case types.I128, types.U128:
-		bits = 128
-	}
-	lo, hi := new(big.Int), new(big.Int).Lsh(big.NewInt(1), bits)
-	if !b.IsUnsigned() {
-		hi.Rsh(hi, 1)
-		lo.Neg(hi)
-	}
-	if n.Cmp(lo) < 0 || n.Cmp(hi) >= 0 {
-		c.errorf(lit.At, "the constant %s does not fit in %s, which holds %s to %s", n, t, lo, hi.Sub(hi, big.NewInt(1)))
 	}
 }
 
@@ -1008,6 +964,11 @@ func (c *Checker) unary(e *ast.UnaryExpr, want types.Type) *operand {
 		x := c.valueExpr(e.X, nil, "mutable borrow")
 		if x.mode == invalid {
 			return x
+		}
+		c.checkPackedAddr(e.X, e.At)
+		if x.arenaMut != "" {
+			c.errorf(e.At, "cannot borrow into %s, a mut field of what an arena made: it is replaced whole by assignment, and reading it copies it. Copy it into a variable, change that, and assign it back (docs/arenas.md)", x.arenaMut)
+			return c.invalidOp(e.At)
 		}
 		if !x.place || !x.mutable {
 			if x.v != nil && !x.mutable {
@@ -1608,6 +1569,13 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 				op.mutable = false
 				op.mutRef = false
 				op.closed = true
+				op.arenaMut, op.arenaWhole = "", false
+				if f.Mut {
+					// Assigned through any borrow of the value: reading it
+					// copies, and nothing borrows into it.
+					op.arenaMut, op.arenaWhole = f.Name, true
+					op.place = false
+				}
 				return &op
 			}
 			op := &operand{mode: value, typ: f.Type, pos: e.At, v: x.v, field: true, place: x.place}
@@ -1641,6 +1609,7 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 				op.selectField(x, e.Sel)
 				op.borrowed = x.borrowed && !types.IsTrivial(f.Type)
 				op.mutable = x.mutable
+				op.arenaMut = x.arenaMut
 				op.tempRef = x.tempRef || (x.v == nil && !x.borrowed && !types.IsTrivial(f.Type))
 				if x.v == nil && !x.borrowed && x.srcs == nil && !types.IsTrivial(f.Type) {
 					// A field of a temporary. Moving it out takes the
@@ -2145,7 +2114,7 @@ func (c *Checker) call0(e *ast.CallExpr, want types.Type) *operand {
 	if op, ok := c.fieldGet(e); ok {
 		return op
 	}
-	if op, ok := c.arenaMake(e); ok {
+	if op, ok := c.arenaMake(e, want); ok {
 		return op
 	}
 	if t := c.tupleType(e.Fun); t != nil {
@@ -2309,6 +2278,10 @@ func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) 
 	case x.isUntyped() && x.typ.(*types.Basic).Kind != types.UntypedRune:
 		if !types.Representable(x.typ.(*types.Basic), t) {
 			c.errorf(x.pos, "%s constant cannot be converted to %s", x.typ, t)
+		} else if _, basic := types.Underlying(t).(*types.Basic); basic {
+			// The constant takes the type it is converted to, and is
+			// folded and checked in it (SPEC §4.2, §4.4).
+			c.recordType(x, t)
 		}
 	case isEnumType(x.typ) && callee.conv == "":
 		// An enum's ordinal (SPEC §3.2).
@@ -2491,9 +2464,12 @@ func (c *Checker) variantValue(callee *operand, e *ast.CallExpr, want types.Type
 			c.errorf(ops[i].pos, "cannot use %s as %s for %s.%s", c.describe(ops[i]), f.Type, en, v.Name)
 		}
 		c.consume(ops[i], "construct "+v.Name)
-		if !(en == c.optionType && types.ArenaPtr(ops[i].typ) != nil) {
+		if !(en == c.optionType && types.ArenaPtr(ops[i].typ) != nil) && !types.IsArenaType(en) {
 			c.noViewIn(ops[i].typ, "an enum value", ops[i].pos)
 		}
+	}
+	if types.IsArenaType(en) {
+		c.arenaVariant(en, v, e, pos, ops)
 	}
 	var t types.Type = en
 	if len(en.TypeParams) > 0 {
@@ -2656,7 +2632,7 @@ func (c *Checker) literalPayload(e ast.Expr, want types.Type, apply bool) bool {
 			return false
 		}
 		if apply {
-			c.checkLiteralFits(e, want)
+			c.checkConstant(e, want)
 			for x := e; ; {
 				c.info.Types[x] = want
 				switch y := x.(type) {
@@ -2770,15 +2746,7 @@ func isOpen(op *operand) bool {
 		return false
 	}
 	n, ok := op.typ.(*types.Named)
-	if !ok || len(n.Args) == 0 || len(n.Origin().TypeParams) != len(n.Args) {
-		return false
-	}
-	for i, a := range n.Args {
-		if tp, ok := a.(*types.TypeParam); ok && tp == n.Origin().TypeParams[i] {
-			return true
-		}
-	}
-	return false
+	return ok && isOpenType(n)
 }
 
 // unifyOpen unifies a parameter type with an open variant during
@@ -3034,6 +3002,9 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 				ok := false
 				if isOpen(ops[i]) {
 					ok = unifyOpen(pt, ops[i], binds)
+				} else if ptr, isPtr := pt.(*types.Ptr); isPtr && ops[i].rawPtr {
+					// &x in unsafe code is a pointer to x's type.
+					ok = types.Unify(ptr.Elem, ops[i].typ, binds)
 				} else {
 					ok = c.unifyArg(p, pt, ops[i].typ, binds)
 				}
@@ -3198,6 +3169,9 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 	if callee.fn != nil && callee.recv != nil && callee.fn.Pkg != nil && callee.fn.Pkg.Name == "prelude" {
 		c.checkBuiltinNeeds(callee.recv.typ, name, e.At)
 	}
+	if op := MemOp(callee.fn); op != "" {
+		c.checkMemOp(op, callee.fn, binds, bound, e.At)
+	}
 	c.checkCallConflicts(callee, asig, ops, bound)
 	c.holdCall(e, callee, asig, ops, bound, recvChg, opChg)
 	if packed {
@@ -3220,6 +3194,13 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 		ci.Kind = CallValue
 	}
 	c.info.Calls[e] = ci
+	if arenaParams(sig) > 1 {
+		name := "this function"
+		if callee.fn != nil {
+			name = callee.fn.Name()
+		}
+		c.arenaArgs(sig, ops, callee.recv, name)
+	}
 	if sig.Result == nil {
 		return &operand{mode: novalue, typ: types.Unit, pos: e.At, isUnit: true}
 	}
@@ -3542,12 +3523,11 @@ func mergeOpen(a, b *types.Named) *types.Named {
 // isOpenType reports whether an instance of a generic type leaves one of
 // its own parameters open, as the Result of a bare Err does.
 func isOpenType(n *types.Named) bool {
-	params := n.Origin().TypeParams
-	if len(params) != len(n.Args) {
+	if len(n.Origin().TypeParams) != len(n.Args) {
 		return false
 	}
-	for i, a := range n.Args {
-		if a == types.Type(params[i]) {
+	for i := range n.Args {
+		if isOpenArg(n, i) {
 			return true
 		}
 	}
@@ -3691,6 +3671,10 @@ func (c *Checker) checkReceiver(callee *operand, recv *types.Param) {
 			c.checkMutablePlaces(c.throughOf(x), "call "+mname+" on", x.pos)
 			return
 		}
+		if x.arenaMut != "" {
+			c.errorf(x.pos, "cannot call %s on %s, a mut field of what an arena made: the method takes its receiver by mut, and the field is replaced whole by assignment. Copy it into a variable, call %s there, and assign it back (docs/arenas.md)", mname, x.arenaMut, mname)
+			return
+		}
 		if !x.place || !x.mutable {
 			name := "this value"
 			if x.v != nil {
@@ -3748,7 +3732,7 @@ func (c *Checker) structLit(e *ast.StructLit, want types.Type) *operand {
 		c.errorf(e.At, "%s is not a struct", tx.typ)
 		return c.invalidOp(e.At)
 	}
-	if types.IsArenaType(n) && c.arenaLit != e {
+	if types.IsArenaType(n) && c.arenaLit != ast.Expr(e) {
 		c.errorf(e.At, "%s is an @arena struct, which an arena makes: write the literal in a.make(%s{ ... }), for an arena a", n, n)
 	}
 	binds := map[*types.TypeParam]types.Type{}
@@ -3819,7 +3803,7 @@ func (c *Checker) structLit(e *ast.StructLit, want types.Type) *operand {
 		if op.mode == value && types.IsArenaType(n) && arenaView(op.typ) {
 			// Checked by make, which says where it is not; a literal
 			// written elsewhere has been refused already.
-			if c.arenaLit == e {
+			if c.arenaLit == ast.Expr(e) {
 				c.arenaLitPlaces = append(c.arenaLitPlaces, c.placesOf(op)...)
 			}
 		} else if op.mode == value {
@@ -3939,8 +3923,10 @@ func (c *Checker) subjectExpr(e ast.Expr, own bool, what string) *operand {
 		c.subjectTuple = t
 	}
 	op := c.valueExpr(e, nil, what)
-	op.typ = c.requireClosed(op, op.typ, "bind it to a variable with a type first, let x: %s = ...")
 	c.subjectTuple = nil
+	if isOpen(op) {
+		op.typ = c.reportOpen(e.Pos(), op, bindOpenFix)
+	}
 	return op
 }
 
@@ -4550,6 +4536,11 @@ func (c *Checker) matchExpr(e *ast.MatchExpr, want types.Type) *operand {
 	defer c.leaveBorrowScope()
 	if mut {
 		bindBorrow = false
+	} else if inner, ok := arenaEnum(st); ok {
+		// Matching what an arena made, through its borrow: the
+		// payloads are borrows of the arena, as its fields are.
+		st, bindBorrow = inner, true
+		c.info.MatchArena[e.Subject] = true
 	} else if inner, ok := c.enumBehindHandle(st); ok {
 		// Matching through a handle: the object is shared, so its
 		// payloads are never moved out, only borrowed.
@@ -4828,6 +4819,10 @@ func (c *Checker) orExpr(e *ast.OrExpr, want types.Type) *operand {
 	// path that continues with the value.
 	saved := c.snapshot()
 	fb := c.expr(e.Fallback, inner)
+	var fbPlaces []borrowPlace
+	if fb.mode == value && !isNever(fb.typ) && arenaView(inner) {
+		fbPlaces = c.placesOf(fb)
+	}
 	switch fb.mode {
 	case invalid:
 	case value:
@@ -4847,8 +4842,14 @@ func (c *Checker) orExpr(e *ast.OrExpr, want types.Type) *operand {
 	if !x.borrowed {
 		c.consume(x, "unwrap with or")
 	}
-	res := &operand{mode: value, typ: inner, pos: e.At, borrowed: x.borrowed && !types.IsTrivial(inner), v: x.v, tempRef: x.tempRef}
+	res := &operand{mode: value, typ: inner, pos: e.At, borrowed: x.borrowed && (!types.IsTrivial(inner) || isView(inner)), v: x.v, tempRef: x.tempRef}
 	res.endPath(x) // a payload: assigning x would drop it
+	if fbPlaces != nil {
+		// A borrow of what an arena made, from x or from the fallback:
+		// it views what either views.
+		res.srcs = append(c.placesOf(x), fbPlaces...)
+		res.borrowed = true
+	}
 	return res
 }
 

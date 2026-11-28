@@ -1,0 +1,28 @@
+// Snippets for the "Sysadmins and DevOps" section of personas.html.
+// htdocs/check.py runs `deox check` on this file.
+import "archive/tar"
+import "os"
+import "os/process"
+
+fn head() -> Result[string, Error] {
+    mut args = List[string]()
+    args.push("rev-parse")
+    args.push("--short")
+    args.push("HEAD")
+    let out = process.run("git", args)?  // no shell: each argument is one argument
+    if out.status != 0 { eprint(out.stderr) }
+    return Ok(out.stdout.copy())
+}
+
+fn unpack(path: string) -> Result[(), Error] {
+    let f = os.open(path)?
+    mut r = tar.reader(f)
+    discard tar.extract(&r, "dest", tar.options())?  // refuses ../ and absolute names
+    return Ok
+}
+
+fn main() -> Result[(), Error] {
+    print(head()?)
+    unpack("backup.tar")?
+    return Ok
+}

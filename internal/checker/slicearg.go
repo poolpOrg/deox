@@ -25,11 +25,18 @@ func (c *Checker) sliceElem(t types.Type) types.Type {
 }
 
 // unifyArg unifies a parameter's type with an argument's during
-// inference, letting an array or a List stand for a borrowed slice.
+// inference, letting an array or a List stand for a borrowed slice,
+// and a mutable raw pointer for an immutable one.
 func (c *Checker) unifyArg(p *types.Param, pt, at types.Type, binds map[*types.TypeParam]types.Type) bool {
 	if st, ok := pt.(*types.Slice); ok && p.Mode == ast.Borrow {
 		if el := c.sliceElem(at); el != nil {
 			return types.Unify(st.Elem, el, binds)
+		}
+	}
+	if pp, ok := pt.(*types.Ptr); ok && !pp.Mut {
+		// A *mut T is used where a *T is wanted.
+		if ap, ok := at.(*types.Ptr); ok && ap.Mut {
+			return types.Unify(pp.Elem, ap.Elem, binds)
 		}
 	}
 	return types.Unify(pt, at, binds)

@@ -161,6 +161,14 @@ type record struct {
 	complete bool
 	fields   []field
 	why      string // when it cannot be laid out in deoxlang
+	// packed names what asks C for a layout other than the natural
+	// one deoxlang writes: __attribute__((packed)), #pragma pack or an
+	// alignment; checkLayouts asks clang whether it does.
+	packed string
+	// asPacked is set when C lays it out as a @c @packed struct, every
+	// field at the next byte (checkLayouts).
+	asPacked bool
+	byName   bool // anonymous, spelled by the typedef that names it
 	file     string
 	order    int
 
@@ -250,6 +258,7 @@ func Bind(opts Options, w io.Writer) error {
 	b := &binder{opts: opts, header: header, records: map[string]*record{}, enums: map[string]*enum{},
 		typedefs: map[string]*typedef{}, want: map[string]bool{}}
 	b.collect(root)
+	b.checkLayouts(clang)
 	if err := b.readMacros(clang, header); err != nil {
 		return err
 	}
@@ -396,10 +405,30 @@ func (b *binder) record(d *node, anon map[string]string, file string, order int)
 	if name == "" {
 		name = anon[d.str("id")]
 	}
-	r := &record{name: name, tag: d.str("tagUsed"), complete: d.get("completeDefinition") == true, file: file, order: order}
+	r := &record{name: name, tag: d.str("tagUsed"), complete: d.get("completeDefinition") == true, file: file, order: order, byName: d.str("name") == ""}
 	for _, f := range d.inner() {
 		switch f.str("kind") {
+		case "PackedAttr":
+			r.packed = "it is packed"
+		case "MaxFieldAlignmentAttr":
+			if r.packed == "" {
+				r.packed = "it is under #pragma pack"
+			}
+		case "AlignedAttr":
+			if r.packed == "" {
+				r.packed = "it has an alignment of its own"
+			}
 		case "FieldDecl":
+			for _, a := range f.inner() {
+				switch a.str("kind") {
+				case "PackedAttr":
+					r.packed = "field " + f.str("name") + " is packed"
+				case "AlignedAttr":
+					if r.packed == "" {
+						r.packed = "field " + f.str("name") + " has an alignment of its own"
+					}
+				}
+			}
 			if f.get("isBitfield") == true {
 				r.why = "it has bit-fields"
 				continue
@@ -823,9 +852,65 @@ func (b *binder) layout(r *record) error {
 			r.why = fmt.Sprintf("field %s: %v", f.name, err)
 			return fmt.Errorf("%s", r.why)
 		}
+		if r.asPacked && !b.packable(f.typ) {
+			r.why = fmt.Sprintf("%s, and field %s is %s, which a @packed struct holds only at an address of its own alignment", r.packed, f.name, f.typ)
+			return fmt.Errorf("%s", r.why)
+		}
 	}
 	r.laidOut = true
 	return nil
+}
+
+// packable reports whether a field of type t may lie at any address in
+// a @c @packed struct: a number, a pointer, an enum, a packed struct,
+// or an array of bytes or of packed structs (SYNTAX §16).
+func (b *binder) packable(t *cType) bool {
+	byteSized := func(t *cType) bool {
+		for i := 0; i < 16 && t.kind == cTypedef; i++ {
+			switch t.name {
+			case "int8_t", "uint8_t", "bool":
+				return true
+			}
+			td := b.typedefs[t.name]
+			if td == nil {
+				return false
+			}
+			t = td.typ
+		}
+		if t.kind == cBuiltin {
+			switch t.name {
+			case "char", "signed char", "unsigned char", "_Bool", "bool":
+				return true
+			}
+		}
+		if s := b.structOf(t); s != nil {
+			r := b.records[s.tag+" "+s.name]
+			return r != nil && r.asPacked
+		}
+		return false
+	}
+	if s := b.structOf(t); s != nil {
+		return byteSized(t)
+	}
+	for i := 0; i < 16 && t.kind == cTypedef; i++ {
+		if _, ok := ffiTypedefs[t.name]; ok {
+			return true
+		}
+		td := b.typedefs[t.name]
+		if td == nil {
+			return false
+		}
+		t = td.typ
+	}
+	switch t.kind {
+	case cBuiltin, cPointer:
+		return true
+	case cTag:
+		return t.tag == "enum"
+	case cArray:
+		return byteSized(t.elem)
+	}
+	return false
 }
 
 // definition writes what a queued name is: a struct, an enum's type and
@@ -855,10 +940,15 @@ func (b *binder) definition(key string) (string, int, error) {
 			}
 			fs = append(fs, fmt.Sprintf("    %s%s: %s", b.pub(), safeName(f.name), t))
 		}
-		if len(fs) == 0 {
-			return fmt.Sprintf("@c %sstruct %s { }", b.pub(), name), r.order, nil
+		attrs := "@c "
+		if r.asPacked {
+			// C places every field at the next byte, as @packed does.
+			attrs = "@c @packed "
 		}
-		return fmt.Sprintf("@c %sstruct %s {\n%s\n}", b.pub(), name, strings.Join(fs, "\n")), r.order, nil
+		if len(fs) == 0 {
+			return fmt.Sprintf("%s%sstruct %s { }", attrs, b.pub(), name), r.order, nil
+		}
+		return fmt.Sprintf("%s%sstruct %s {\n%s\n}", attrs, b.pub(), name, strings.Join(fs, "\n")), r.order, nil
 	}
 	td := b.typedefs[key]
 	if td == nil {

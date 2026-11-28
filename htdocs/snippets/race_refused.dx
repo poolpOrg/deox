@@ -1,0 +1,11 @@
+// A data race the checker refuses. htdocs/check.py expects this file to
+// FAIL `deox check` with the message shown on personas.html.
+struct Counter {
+    n: int
+}
+
+fn main() {
+    let hits = ref mut Counter{ n: 0 }
+    spawn fn() { hits.n += 1 }
+    hits.n += 1
+}

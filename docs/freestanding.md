@@ -1,10 +1,11 @@
 # Freestanding and WebAssembly builds: a design sketch
 
-Status: a sketch, not a decision. The first step has begun (below,
-"How it would be built"); the rest is not implemented. It is
-written to find out what a kernel, a boot loader or firmware would need
-from deoxlang, and how much of that is a new build mode rather than
-new language.
+Status: built. Every step of "How it would be built" is done, and of
+the WebAssembly steps all but stack switching in place of Asyncify,
+which is left until it is wanted. The sketch was written to find out
+what a kernel, a boot loader or firmware would need from deoxlang, and
+how much of that is a new build mode rather than new language; the
+*Done* paragraphs say what was built and how it is tested.
 
 ## What stands in the way today
 
@@ -273,7 +274,7 @@ In order, each step shipping on its own:
    cleanup, then `dx_host_panic`), allocation over the hooks (each
    block carries its size, for the host's free), the cycle collector on
    one buffer of roots, `print`, weak `memcpy` and the rest, the exact
-   half of `math` (sqrt, the roundings, fabs, fmin, fmax, fmod), and
+   half of `math` (sqrt, the roundings, fabs, fmin, fmax, fmod, fma), and
    floats to text and back (`deox_float.c`) as glibc's printf and
    strtod do them: the exact decimal expansion of a double, rounded half
    to even for `%e`, `%f` and `%g`, and decimal or hexadecimal text read
@@ -297,6 +298,71 @@ In order, each step shipping on its own:
 4. **Volatile, atomics with orders, `@packed`/`@align`, `@section`,
    `@export`.** Each with a checker test and a backend test that reads
    the generated C or IR.
+
+   *Done.* `volatile` and `atomic` are standard packages that build
+   everywhere, `none` and `wasi` included. `volatile.read(p)` and
+   `volatile.write(p, v)` take a `*T` or `*mut T` of a number of at
+   most 64 bits; `atomic.load`, `store`, `swap`, `compare_swap` and
+   `fetch_add` take one of an integer, with an `atomic.Order`, and
+   `atomic.fence(order)` takes the order alone. Every call but a
+   fence's is in `unsafe`. Both backends open-code each call (no C
+   instance is called): C's `*(volatile T *)p` and `__atomic_*`
+   builtins, and LLVM's `load volatile`, `load atomic`, `atomicrmw`,
+   `cmpxchg` and `fence`, each with the order written at the call. The
+   checker asks that the order be a variant written there, since it
+   decides the instruction, and one the operation can have: a load
+   that releases, a store that acquires and a Relaxed fence are
+   refused with the order to write instead; `compare_swap`'s failure
+   order is its success order less the release. An atomic's pointee
+   is an integer; a float, a 128-bit number or a type parameter is
+   refused. `fetch_add` wraps, as the instruction does.
+   `sync.AtomicInt` is built on them: its cell's integer is reached by
+   one builtin, and `load`, `store`, `add` and `compare_swap` are
+   deoxlang over `atomic` with `SeqCst`, as before. `&x` passed to a
+   generic raw pointer parameter now infers its type, and a `*mut T`
+   is taken where a `*T` is asked. `ffi.ptr_at[T](addr)` and
+   `ffi.address(p)` go between an address and a pointer, for a
+   register's address from a datasheet or memory a boot loader hands
+   over.
+
+   `@c @packed` places every field at the next byte and the struct at
+   any; `@c @align(n)` raises a struct's alignment (and is refused
+   below the natural one, which only `@packed` lowers); both together
+   give a packed struct an alignment. A field of a packed struct is a
+   number, a bool, a raw pointer, or something of alignment 1 (a
+   packed struct, an array of bytes), and `&s.f` of a wider one is
+   refused: the pointer would be misaligned. An assignment to one goes
+   through a pointer of alignment 1, a typedef being where C lets an
+   attribute lower one. `@align(n)` on a package-level value, a power
+   of two up to 64 KiB, aligns it. `@section("name")` puts a function
+   or a package-level value in that section, kept even when nothing
+   in the program uses it; `@export("name")` gives a top-level
+   function, with C's representation throughout as a callback has, or
+   a package-level value, a C symbol of that name: the function is a
+   wrapper that runs the generated one as a callback runs, and the
+   value is defined under the name. A placed or exported value is in
+   the object with its value, which must be a constant: the host may
+   read it before `dx_start`. The names the runtime uses (`dx...`,
+   `main`) are refused, and so is one name exported twice. Under the
+   LLVM backend a function that reaches into a packed struct, or is
+   placed or exported, stays in the C unit, whose compiler knows
+   which accesses are misaligned; the IR lays the structs out as C
+   does, which the C unit asserts. `deox bind` now writes a C struct
+   that C lays out byte by byte (`__attribute__((packed))`, `#pragma
+   pack(1)`) as `@c @packed`, where its fields allow it, and leaves
+   the rest opaque as before. The freestanding runtime had no
+   `dx_foreign_call` or `dx_callback_call`, so a freestanding program
+   could not call C; on its one stack both are now plain calls.
+
+   `internal/checker/testdata/err/memops.dx` and `layout.dx` hold the
+   refusals; `testdata/ok/memops.dx` and `layout.dx` run under both
+   backends and print the same. `TestMemOpsCode` reads the C and the IR
+   for each operation and order, and builds the IR for x86-64 and
+   arm64 at `-O2`, where two volatile stores to one place stay two
+   stores and two loads two loads. `TestLayoutCode` reads the
+   attributes in the C, the aligned typedef behind an assignment to a
+   packed field, and the LLVM backend's layout assertions.
+   `TestBindPacked` holds `deox bind`'s choices.
 5. **A boot test**: a multiboot2 kernel for x86-64 under
    `qemu-system-x86_64` and an arm64 `virt` one, with a few hundred lines
    of assembly and C for entry, a bump allocator, a serial port written
@@ -304,6 +370,33 @@ In order, each step shipping on its own:
    compressed initrd with `zstd` and prints its listing. If that boots
    and a panic in it reaches the serial port with its message, the
    design holds.
+
+   *Done; the design holds.* `TestBoot` (`cmd/deox/boot_test.go`,
+   `cmd/deox/testdata/freestanding/boot`) boots both. The x86-64
+   kernel carries a multiboot2 header for GRUB and a multiboot one,
+   which is what qemu's `-kernel` loads (and only as a 32-bit ELF, so
+   the 64-bit link is copied into one); its 32-bit entry identity-maps
+   the first GiB and enters long mode. The arm64 one starts at EL1 on
+   `virt` and turns the MMU on, without which RAM is device memory and
+   an unaligned access faults. Both map memory over tables the
+   deoxlang half declares with `@align(4096) @export`, and the
+   deoxlang half drives the serial port: arm64's PL011 through
+   `volatile.read` and `volatile.write` at its address from
+   `ffi.ptr_at`, x86-64's 16550 through two functions of the host's
+   assembly, since `in` and `out` are port I/O, which no load or store
+   reaches. Its `uart_init` is `@section(".text.boot")`, and the test
+   reads the linked kernel for it there, for the tables on a page, and
+   for the exported symbols. The host is under a hundred lines of C:
+   the hooks over a bump allocator, the initrd found where the boot
+   loader put it (multiboot's first module; on arm64, qemu's generic
+   loader at a fixed address), and an exit from qemu with a status
+   (`isa-debug-exit`, semihosting). The deoxlang half decompresses the
+   initrd, a tar archive made by the test and compressed by
+   `compress/zstd` itself, prints its listing and a count of the bytes
+   sent that an atomic kept, then overflows a u8: `panic: integer
+   overflow in +` reaches the serial port, and qemu ends with the
+   host's status for a panic. Each kernel boots and ends in a second
+   or two under TCG.
 
 ## WebAssembly
 
@@ -505,7 +598,7 @@ What this sketch left open, and how it was settled:
   the next; the WebAssembly build's tasks show the cost of a scheduler
   over a host that has none to lend (Asyncify, half again in code
   size). What a freestanding program shares across CPUs it shares
-  through unsafe code and `sync`'s atomics, which build there; a host
+  through unsafe code and the `atomic` package, which builds there; a host
   that wants deoxlang tasks is better served by the hosted runtime over
   its own system interface.
 - **`none` is one target.** A kernel and a piece of firmware differ in

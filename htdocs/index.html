@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>deoxlang</title>
+<meta name="description" content="deoxlang: a compiled, statically typed language. C's reach, Go's feel and concurrency, Rust's safety without lifetimes, deterministic cleanup, no tracing garbage collector.">
+<meta name="theme-color" content="#f4f1ea">
+<meta property="og:title" content="deoxlang">
+<meta property="og:description" content="C's reach, Go's feel, Rust's safety without lifetimes. No garbage collector.">
+<link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="#top"><img src="assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="#features">Features</a>
+    <a href="personas.html">Who for</a>
+    <a href="#code">Code</a>
+    <a href="#bench">Bench</a>
+    <a href="#stdlib">Std</a>
+    <a href="#install">Install</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="ticker" aria-label="Latest">
+  <p><b>Latest</b> binarytrees over arenas runs in a quarter of C's time, in 20 MiB. <a href="https://github.com/poolpOrg/deox/blob/main/bench/RESULTS.md">Read the report →</a></p>
+</div>
+
+<main id="top">
+
+<!-- ============ HERO ============ -->
+<section class="hero">
+  <div class="hero-text">
+    <p class="kicker">A systems language</p>
+    <h1 class="title" aria-label="deoxlang">
+      <span class="t-shadow" aria-hidden="true">deox</span>
+      <span class="t-main" aria-hidden="true">deox</span>
+    </h1>
+    <p class="tagline">
+      C's reach. Go's feel and concurrency. Rust's safety
+      <em>without lifetimes</em>. Deterministic cleanup.
+      <strong>No tracing garbage collector.</strong>
+    </p>
+    <div class="cta">
+      <a class="btn btn-primary" href="#install">Get started</a>
+      <a class="btn" href="https://github.com/poolpOrg/deox/tree/main/docs/tutorial">Tutorial</a>
+    </div>
+    <ul class="stats">
+      <li><b>[x]</b> statically typed</li>
+      <li><b>[x]</b> C &amp; LLVM backends</li>
+      <li><b>[ ]</b> garbage collector</li>
+    </ul>
+  </div>
+
+  <div class="term" role="img" aria-label="A terminal building and running hello.dx">
+    <div class="term-bar"><i></i><i></i><i></i><span>~/hello — deox</span></div>
+    <pre class="term-body" id="term"><span class="p">$</span> cat hello.dx
+<span class="kw">fn</span> <span class="fn">main</span>() {
+    <span class="fn">print</span>(<span class="str">"hello, world"</span>)
+}
+<span class="p">$</span> deox build hello.dx
+<span class="p">$</span> ./hello
+hello, world
+<span class="p">$</span> <span class="cursor">█</span></pre>
+  </div>
+</section>
+
+<!-- ============ FEATURES ============ -->
+<section id="features" class="section">
+  <h2 class="h2"><span>01</span> Why deox</h2>
+  <p class="lede">Every language it borrows from is missing something. deoxlang picks up the pieces. <a href="personas.html">Who is it for, and who should wait?</a></p>
+  <div class="cards">
+    <article class="card c-pink">
+      <div class="sprite" aria-hidden="true">♥</div>
+      <h3>SAFE</h3>
+      <p>Safe code cannot read freed memory, overrun a buffer, dereference null, or race on shared data. Undefined behaviour lives only in <code>unsafe</code>.</p>
+    </article>
+    <article class="card c-cyan">
+      <div class="sprite" aria-hidden="true">»</div>
+      <h3>FAST</h3>
+      <p>Native code through C or LLVM. No tracing collector, no hidden allocation. Arenas when you want a whole tree gone in one reset.</p>
+    </article>
+    <article class="card c-yellow">
+      <div class="sprite" aria-hidden="true">0</div>
+      <h3>NO GC</h3>
+      <p>Ownership with <code>own</code>, <code>ref</code> and <code>weak</code>, and deterministic destruction. Nothing kept alive waiting for a collector.</p>
+    </article>
+    <article class="card c-green">
+      <div class="sprite" aria-hidden="true">&amp;</div>
+      <h3>TASKS</h3>
+      <p>Go's model: <code>spawn</code>, channels and <code>select</code>. A task is cheap, and one that waits on a channel, timer or socket costs nothing.</p>
+    </article>
+    <article class="card c-cyan">
+      <div class="sprite" aria-hidden="true">?</div>
+      <h3>ERRORS</h3>
+      <p><code>Result</code> and <code>Option</code>, postfix <code>?</code>, <code>or</code>, <code>wrap</code>, <code>defer</code> and <code>errdefer</code>. A Result can't be dropped on the floor.</p>
+    </article>
+    <article class="card c-pink">
+      <div class="sprite" aria-hidden="true">C</div>
+      <h3>C FFI</h3>
+      <p><code>import "zlib.h"</code> reads the header at build time. Call libc, hand <code>qsort</code> a comparator written in deox.</p>
+    </article>
+    <article class="card c-green">
+      <div class="sprite" aria-hidden="true">&gt;_</div>
+      <h3>TOOLS</h3>
+      <p><code>build test cover fmt doc prof lsp</code>, one binary. One formatter, no options. Errors that tell you the edit that fixes them.</p>
+    </article>
+    <article class="card c-yellow">
+      <div class="sprite" aria-hidden="true">A</div>
+      <h3>LEARNABLE</h3>
+      <p>Spelled-out over sigils. A C or Go programmer writes useful code on day one, and so does a model pattern-matching to Rust or Go.</p>
+    </article>
+  </div>
+</section>
+
+<!-- ============ CODE ============ -->
+<section id="code" class="section">
+  <h2 class="h2"><span>02</span> A taste</h2>
+  <p class="lede">Braces and newlines, no semicolons, <code>name: Type</code> everywhere.</p>
+  <div class="tabs" role="tablist" aria-label="Code samples">
+    <button role="tab" aria-selected="true" aria-controls="s-errors" id="t-errors">ERRORS</button>
+    <button role="tab" aria-selected="false" aria-controls="s-tasks" id="t-tasks" tabindex="-1">TASKS</button>
+    <button role="tab" aria-selected="false" aria-controls="s-shapes" id="t-shapes" tabindex="-1">SHAPES</button>
+  </div>
+  <div class="screen">
+<pre role="tabpanel" id="s-errors" aria-labelledby="t-errors" class="code" data-lang="dx">/// What reading a number can fail with.
+enum NumError {
+    Empty
+    BadDigit(text: string)
+    TooLarge(text: string)
+}
+
+fn number(s: string) -> Result[int, NumError] {
+    if s.len() == 0 { return Err(Empty) }
+    mut n = 0
+    for i in 0..s.len() {
+        if s[i] < '0' || s[i] > '9' { return Err(BadDigit(text: s.copy())) }
+        n = n * 10 + int(s[i] - '0')
+        if n > 65535 { return Err(TooLarge(text: s.copy())) }
+    }
+    return Ok(n)
+}
+
+// wrap attaches a sentence and boxes, ? propagates.
+fn report(name: string, text: string) -> Result[string, Error] {
+    defer print(f"  {name}: done")
+    errdefer print(f"  {name}: giving up")
+    let cfg = load(text).wrap(f"loading {name}")?
+    // or with a value: the default.
+    let retries = cfg.retries or 3
+    return Ok(f"{cfg.host}:{cfg.port}, {retries} retries")
+}</pre>
+<pre role="tabpanel" id="s-tasks" aria-labelledby="t-tasks" class="code" data-lang="dx" hidden>import "sync"
+
+struct Job {
+    id: int
+    n: int
+}
+
+// A worker receives jobs until the channel is closed.
+fn worker(jobs: own chan Job, results: own chan (int, int), wg: own sync.WaitGroup) {
+    for job in jobs {
+        results <- (job.id, fib(job.n))
+    }
+    wg.done()
+}
+
+fn main() {
+    let jobs = chan Job(8)  // buffered
+    let results = chan (int, int)(8)
+    let wg = sync.wait_group()
+    for _ in 0..3 {
+        wg.add(1)
+        spawn worker(jobs.copy(), results.copy(), wg.copy())
+    }
+    for id in 0..8 {
+        jobs <- Job{ id: id, n: 20 + id }
+    }
+    close(jobs)
+    wg.wait()
+    close(results)
+}</pre>
+<pre role="tabpanel" id="s-shapes" aria-labelledby="t-shapes" class="code" data-lang="dx" hidden>struct Point {
+    x: f64
+    y: f64
+}
+
+// A borrowed receiver reads, a mut receiver changes the caller's
+// value, an own receiver consumes it.
+fn (p: Point) norm() -> f64 { return math.sqrt(p.x * p.x + p.y * p.y) }
+
+fn (p: mut Point) scale(k: f64) {
+    p.x *= k
+    p.y *= k
+}
+
+/// Structural: a type with these methods satisfies it, claimed or not.
+interface Shape {
+    fn area() -> f64
+    fn name() -> string
+}
+
+// An enum is a closed set of shapes in one type; a match names them all.
+enum Figure {
+    Circle(r: f64)
+    Rect(w: f64, h: f64)
+    Empty
+}
+
+fn (f: Figure) area() -> f64 {
+    return match f {
+        Circle(r)  => 3.14159 * r * r
+        Rect(w, h) => w * h
+        Empty      => 0.0
+    }
+}</pre>
+  </div>
+</section>
+
+<!-- ============ BENCHMARKS ============ -->
+<section id="bench" class="section">
+  <h2 class="h2"><span>03</span> Benchmarks</h2>
+  <p class="lede"><code>binarytrees</code>, run time in ms, best of 5. 2026-11-28, AMD Ryzen AI MAX+ 395, Arch Linux. Lower is better.</p>
+  <div class="bench" role="table" aria-label="binarytrees benchmark">
+    <div class="row head" role="row"><span role="columnheader">#</span><span role="columnheader">LANGUAGE</span><span role="columnheader" class="bar-h">TIME</span><span role="columnheader">MS</span><span role="columnheader">RSS</span></div>
+    <div class="row gold" role="row" style="--v:172.8"><span role="cell">1</span><span role="cell">DEOX ARENAS</span><span role="cell" class="bar"><i></i></span><span role="cell">172.8</span><span role="cell">20M</span></div>
+    <div class="row" role="row" style="--v:395.0"><span role="cell">2</span><span role="cell">DEOX · C</span><span role="cell" class="bar"><i></i></span><span role="cell">395.0</span><span role="cell">66M</span></div>
+    <div class="row" role="row" style="--v:442.1"><span role="cell">3</span><span role="cell">DEOX · LLVM</span><span role="cell" class="bar"><i></i></span><span role="cell">442.1</span><span role="cell">66M</span></div>
+    <div class="row other" role="row" style="--v:701.2"><span role="cell">4</span><span role="cell">C -O2</span><span role="cell" class="bar"><i></i></span><span role="cell">701.2</span><span role="cell">34M</span></div>
+    <div class="row other" role="row" style="--v:712.1"><span role="cell">5</span><span role="cell">GO</span><span role="cell" class="bar"><i></i></span><span role="cell">712.1</span><span role="cell">47M</span></div>
+    <div class="row other" role="row" style="--v:904.8"><span role="cell">6</span><span role="cell">ZIG</span><span role="cell" class="bar"><i></i></span><span role="cell">904.8</span><span role="cell">16M</span></div>
+    <div class="row other" role="row" style="--v:1094.1"><span role="cell">7</span><span role="cell">V -prod</span><span role="cell" class="bar"><i></i></span><span role="cell">1094.1</span><span role="cell">183M</span></div>
+    <div class="row other" role="row" style="--v:1102.4"><span role="cell">8</span><span role="cell">RUST -O</span><span role="cell" class="bar"><i></i></span><span role="cell">1102.4</span><span role="cell">33M</span></div>
+  </div>
+  <p class="fine">One benchmark on one machine; the full method and the other programs (wordcount, nbody, mandelbrot, hashmap…) are in <a href="https://github.com/poolpOrg/deox/blob/main/bench/RESULTS.md">bench/RESULTS.md</a>.</p>
+</section>
+
+<!-- ============ STANDARD LIBRARY ============ -->
+<section id="stdlib" class="section">
+  <h2 class="h2"><span>04</span> Standard library</h2>
+  <p class="lede">A standard library written in deoxlang wherever it can be.</p>
+  <div class="inv">
+    <div class="slot"><b>NET</b><span>net http http2 https tls websocket wss url</span></div>
+    <div class="slot"><b>CRYPTO</b><span>sha256 sha3 blake3 chacha20poly1305 aesgcm ed25519 x25519 argon2 — constant time, no C</span></div>
+    <div class="slot"><b>DATA</b><span>json hex base64 binary bytes strings unicode regex</span></div>
+    <div class="slot"><b>PACK</b><span>gzip zlib flate zstd lz4 xz bzip2 tar zip archive</span></div>
+    <div class="slot"><b>DB</b><span>sql sqlite postgres — parameters bound by type, never spliced</span></div>
+    <div class="slot"><b>MATH</b><span>math bigint decimal random — money rounds only when asked by name</span></div>
+    <div class="slot"><b>SYS</b><span>os io path process flag term pty time context sync log</span></div>
+    <div class="slot"><b>MEM</b><span>arena runtime ffi slices — values made and released together</span></div>
+  </div>
+</section>
+
+<!-- ============ EXAMPLES ============ -->
+<section id="examples" class="section">
+  <h2 class="h2"><span>05</span> Examples</h2>
+  <p class="lede">Real programs in <code>examples/</code>, each with a <code>selftest</code> that runs in the suite.</p>
+  <ol class="examples">
+    <li><a href="https://github.com/poolpOrg/deox/blob/main/examples/http.dx">http.dx<span>an HTTP server, a task per connection</span></a></li>
+    <li><a href="https://github.com/poolpOrg/deox/blob/main/examples/chip8.dx">chip8.dx<span>a CHIP-8 emulator, 35 instructions</span></a></li>
+    <li><a href="https://github.com/poolpOrg/deox/blob/main/examples/lisp.dx">lisp.dx<span>a Lisp with closures and their cycles</span></a></li>
+    <li><a href="https://github.com/poolpOrg/deox/blob/main/examples/kv.dx">kv.dx<span>a key-value server, 1000-connection load test</span></a></li>
+    <li><a href="https://github.com/poolpOrg/deox/blob/main/examples/rx.dx">rx.dx<span>regex on a Pike VM, linear time</span></a></li>
+    <li><a href="https://github.com/poolpOrg/deox/blob/main/examples/mk.dx">mk.dx<span>a parallel task runner, cancelled on Ctrl-C</span></a></li>
+    <li><a href="https://github.com/poolpOrg/deox/blob/main/examples/maze.dx">maze.dx<span>carved from a seed, solved with A*</span></a></li>
+    <li><a href="https://github.com/poolpOrg/deox/blob/main/examples/asm.dx">asm.dx<span>an assembler and its virtual machine</span></a></li>
+    <li><a href="https://github.com/poolpOrg/deox/blob/main/examples/pack.dx">pack.dx<span>LZ77 and Huffman, by hand</span></a></li>
+  </ol>
+</section>
+
+<!-- ============ INSTALL ============ -->
+<section id="install" class="section">
+  <h2 class="h2"><span>06</span> Get started</h2>
+  <div class="install">
+    <div class="start">
+      <p class="step"><b>1</b> Install the latest release. The script verifies the checksum and installs to <code>~/.local/bin</code>.</p>
+      <div class="copy">
+        <code id="install-cmd">sh install.sh</code>
+        <button type="button" data-copy="install-cmd" class="btn btn-small">Copy</button>
+      </div>
+      <p class="step"><b>2</b> Write <code>hello.dx</code>, then build it.</p>
+      <div class="copy">
+        <code id="build-cmd">deox build hello.dx &amp;&amp; ./hello</code>
+        <button type="button" data-copy="build-cmd" class="btn btn-small">Copy</button>
+      </div>
+      <p class="fine">Linux and macOS, amd64 and arm64. deox compiles through C, so the machine needs <code>cc</code>; <code>-backend=llvm</code> wants clang 15 or later. <code>install.sh</code> is at the root of <a href="https://github.com/poolpOrg/deox">the repository</a>.</p>
+    </div>
+    <div class="guides">
+      <h3>Coming from…</h3>
+      <a href="https://github.com/poolpOrg/deox/blob/main/docs/from-go.md" class="pill p-cyan">GO</a>
+      <a href="https://github.com/poolpOrg/deox/blob/main/docs/from-rust.md" class="pill p-pink">RUST</a>
+      <a href="https://github.com/poolpOrg/deox/blob/main/docs/from-python.md" class="pill p-yellow">PYTHON</a>
+      <a href="https://github.com/poolpOrg/deox/blob/main/docs/from-c.md" class="pill p-green">C</a>
+      <h3>Read the manual</h3>
+      <a href="https://github.com/poolpOrg/deox/tree/main/docs/tutorial" class="pill">TUTORIAL</a>
+      <a href="https://github.com/poolpOrg/deox/blob/main/SPEC.md" class="pill">SPEC</a>
+      <a href="https://github.com/poolpOrg/deox/blob/main/SYNTAX.md" class="pill">SYNTAX</a>
+      <a href="https://github.com/poolpOrg/deox/tree/main/editors" class="pill">EDITORS</a>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+  <p class="badges">
+    <span class="badge">BEST VIEWED AT ANY RESOLUTION</span>
+    <span class="badge">NO GC INSIDE</span>
+    <span class="badge">NO COOKIES</span>
+    <span class="badge">MADE WITH &lt;/&gt;</span>
+  </p>
+</footer>
+
+<script src="main.js" defer></script>
+</body>
+</html>

@@ -50,6 +50,13 @@ __attribute__((noreturn)) void dx_stack_overflow(void);
 #define DX_UNROLL_FULL
 #endif
 
+/* A call into C and a call back from it. A hosted build switches
+ * stacks for both (SPEC §6.1, §9); here there is one stack, the
+ * host's, which the prologue check bounds by dx_stack_limit, so both
+ * are plain calls. */
+static inline void dx_foreign_call(void (*fn)(void *), void *arg) { fn(arg); }
+static inline void dx_callback_call(void (*fn)(void *), void *arg) { fn(arg); }
+
 /* Binds a declaration to a C symbol under another name. */
 #define DX_ASM_NAME(sym) __asm__(#sym)
 
@@ -169,7 +176,7 @@ __attribute__((noreturn)) void dx_exit(int code);
 #endif
 
 /* std/math. What IEEE 754 defines exactly, the runtime has (weakly):
- * sqrt, the roundings, fabs, fmin, fmax and fmod. The rest, sin, exp,
+ * sqrt, the roundings, fabs, fmin, fmax, fmod and fma. The rest, sin, exp,
  * log, pow and the others, is the host's, which links a C math
  * library or defines them: they are left undefined in the object, as
  * the hooks are, so that a program's results are those of the library
@@ -183,6 +190,7 @@ double fabs(double x);
 double fmin(double a, double b);
 double fmax(double a, double b);
 double fmod(double a, double b);
+double fma(double x, double y, double z);
 double sin(double x);
 double cos(double x);
 double tan(double x);

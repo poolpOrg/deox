@@ -648,6 +648,7 @@ func (p *Parser) parseStruct(pos token.Pos, attrs []*ast.Attr, pub bool) *ast.St
 	for !p.is(token.RBRACE) && !p.is(token.EOF) {
 		f := &ast.Field{At: p.tok.Pos}
 		f.Pub = p.got(token.PUB)
+		f.Mut = p.got(token.MUT)
 		f.Name = p.expectIdent()
 		p.expect(token.COLON)
 		f.Type = p.parseType()

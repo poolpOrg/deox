@@ -18,3 +18,14 @@ fn main() {
     let r = Some(3)
     discard r
 }
+
+// A subject or a discard whose type is said in full is not open.
+fn subjects() {
+    match Some(1) {
+        Some(n) => print(f"{n}")
+        None    => { }
+    }
+    let r: Result[int, string] = Err("e")
+    if let Err(s) = r { print(s) }
+    discard Some(1)
+}

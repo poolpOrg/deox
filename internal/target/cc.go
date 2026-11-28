@@ -71,7 +71,9 @@ var libmCalls = []string{
 func MathFlags() []string {
 	// And a*b + c is two operations, each rounded: no fused
 	// multiply-add where the target has one, which gcc would otherwise
-	// form in the C units and nothing forms in the IR unit.
+	// form in the C units. In the IR unit the flag stops clang fusing,
+	// and the LLVM backend writes no `contract` on fadd, fsub or fmul,
+	// which would let LLVM fuse them whatever the flag says.
 	flags := make([]string, 0, len(libmCalls)+1)
 	flags = append(flags, "-ffp-contract=off")
 	for _, name := range libmCalls {

@@ -7,12 +7,12 @@ struct Pair {
 }
 
 fn main() {
-    while let Some(v) = None { print(f"{v}") }  // ERROR "cannot infer the T of this None"
-    match None {                                // ERROR "cannot infer the T of this None"
+    while let Some(v) = None { print(f"{v}") }  // ERROR "cannot infer the T of None here"
+    match None {                                // ERROR "cannot infer the T of None here"
         Some(v) => print(f"{v + 1}")
         None    => { }
     }
-    let y = Ok(1)  // ERROR "cannot infer the E of this Ok"
+    let y = Ok(1)  // ERROR "cannot infer the E of Ok(...) here"
     match y {
         Err(e) => print(e)
         Ok(n)  => print(f"{n}")

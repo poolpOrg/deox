@@ -783,16 +783,22 @@ func (g *Gen) genAssign(s *ast.AssignStmt) {
 	t := g.typeOf(s.LHS)
 	r := g.tmp("r")
 	p := g.tmp("p")
+	// A field of a @packed struct may lie at any address, and the
+	// pointer says so.
+	pt := g.cType(t)
+	if g.packedPlace(s.LHS) {
+		pt = g.unalignedC(t)
+	}
 	if s.Op != token.ASSIGN {
 		rhs := g.genExpr(s.RHS, false)
 		g.w("%s %s = %s;", g.cType(g.typeOf(s.RHS)), r, rhs)
-		g.w("%s *%s = &%s;", g.cType(t), p, g.genPlace(s.LHS))
+		g.w("%s *%s = &%s;", pt, p, g.genPlace(s.LHS))
 		g.w("*%s = %s;", p, g.arith(opOf(s.Op), t, "(*"+p+")", r))
 		return
 	}
 	rhs := g.coerce(g.genExpr(s.RHS, true), g.typeOf(s.RHS), t)
 	g.w("%s %s = %s;", g.cType(t), r, rhs)
-	g.w("%s *%s = &%s;", g.cType(t), p, g.genPlace(s.LHS))
+	g.w("%s *%s = &%s;", pt, p, g.genPlace(s.LHS))
 	if d := g.dropStmt(t, "(*"+p+")"); d != "" {
 		g.w("%s", d)
 	}
@@ -2212,6 +2218,9 @@ func (g *Gen) genExpr(e ast.Expr, consume bool) string {
 
 func (g *Gen) genExpr0(e ast.Expr, consume bool) string {
 	g.coverExpr(e)
+	if f := g.info.Consts[e]; f != nil {
+		return g.foldedConst(f, g.typeOf(e))
+	}
 	if op := g.info.FieldOps[e]; op != nil {
 		return g.genFieldOp(op)
 	}
@@ -2614,6 +2623,48 @@ func (g *Gen) genLitTyped(x *ast.BasicLit, hint types.Type) string {
 		return "NULL"
 	}
 	return "0"
+}
+
+// foldedConst renders a constant expression the checker folded (SPEC
+// §4.2): its value in the type it took, not its arithmetic, which could
+// trap on a step the exact value does not take.
+func (g *Gen) foldedConst(f *checker.Folded, t types.Type) string {
+	ct := g.cType(t)
+	if f.IsFloat {
+		return fmt.Sprintf("((%s)%s)", ct, cFloat(f.Float))
+	}
+	return fmt.Sprintf("((%s)%s)", ct, cInt(f.Int))
+}
+
+// cInt spells an integer of up to 128 bits as a C expression.
+func cInt(n *big.Int) string {
+	switch {
+	case n.IsInt64():
+		if n.Int64() == math.MinInt64 {
+			return "(-9223372036854775807LL - 1)"
+		}
+		return n.String() + "LL"
+	case n.IsUint64():
+		return n.String() + "ULL"
+	}
+	// Wider than C's literals: assembled from two halves, in two's
+	// complement for a negative value.
+	m := new(big.Int).Set(n)
+	if m.Sign() < 0 {
+		m.Add(m, new(big.Int).Lsh(big.NewInt(1), 128))
+	}
+	lo := new(big.Int).And(m, new(big.Int).SetUint64(^uint64(0)))
+	hi := new(big.Int).Rsh(m, 64)
+	return fmt.Sprintf("(((unsigned __int128)%sULL << 64) | %sULL)", hi, lo)
+}
+
+// cFloat spells a double exactly, as C reads it back.
+func cFloat(f float64) string {
+	s := strconv.FormatFloat(f, 'g', -1, 64)
+	if !strings.ContainsAny(s, ".eEn") {
+		s += ".0"
+	}
+	return s
 }
 
 // stringLit returns an expression for an immortal string literal.
@@ -3446,6 +3497,9 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 			return ""
 		}
 	}
+	if v, ok := g.genMemOpCall(x, ci); ok {
+		return v
+	}
 	// Function or method.
 	var inst *fnInst
 	var args []string
@@ -3898,6 +3952,9 @@ func (g *Gen) subjectType(e ast.Expr) types.Type {
 	if g.info.MatchDeref[e] {
 		return t.(*types.Ref).Elem
 	}
+	if g.info.MatchArena[e] {
+		return types.ArenaPtr(t).Elem
+	}
 	return t
 }
 
@@ -3915,6 +3972,13 @@ func (g *Gen) matchSubjectOwn(e ast.Expr, own bool) (string, bool) {
 		// bindings are pointers into it (bindPattern).
 		tmp := g.tmp("m")
 		g.w("%s *%s = &%s;", g.cType(t), tmp, g.genPlace(e))
+		return "(*" + tmp + ")", false
+	}
+	if g.info.MatchArena[e] {
+		// borrow T of an @arena enum: the patterns read what it points
+		// at, which the arena keeps for as long as the borrow lives.
+		tmp := g.tmp("m")
+		g.w("%s %s = %s;", g.cType(t), tmp, g.genExpr(e, false))
 		return "(*" + tmp + ")", false
 	}
 	if own && !g.info.MatchDeref[e] && !isTrivial(t) {

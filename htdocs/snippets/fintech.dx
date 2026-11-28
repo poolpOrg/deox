@@ -1,0 +1,22 @@
+// Snippets for the "Fintech and money code" section of personas.html.
+// htdocs/check.py runs `deox check` on this file.
+import "math/bigint"
+import "math/decimal"
+
+fn split(total: decimal.Decimal, count: int) -> Result[decimal.Decimal, Error] {
+    // Division cannot be exact, so the scale and the rounding are named.
+    return Ok(total.div(decimal.from_int(count), 2, decimal.Rounding.HalfEven)?)
+}
+
+fn cents(balance: i64, fee: i64) -> Option[i64] {
+    return i64.checked_sub(balance, fee)  // None instead of a wrong number
+}
+
+fn main() -> Result[(), Error] {
+    let total = decimal.parse("100.00")?
+    print(f"{split(total, 3)?}")  // 33.33
+    print(f"{cents(5, 7) or 0}")
+    let big = bigint.parse("123456789012345678901234567890")?.pow(3)
+    print(f"{big}")
+    return Ok
+}

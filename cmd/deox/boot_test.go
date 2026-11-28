@@ -1,0 +1,206 @@
+package main
+
+import (
+	"archive/tar"
+	"bytes"
+	"context"
+	"debug/elf"
+	"encoding/binary"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// TestBoot boots a kernel whose work is deoxlang code (docs/
+// freestanding.md, step 5): a multiboot kernel for x86-64 under
+// qemu-system-x86_64 and one for arm64's virt machine under
+// qemu-system-aarch64. The boot code is assembly that turns paging on
+// over page tables the deoxlang half exports, with @align(4096) and
+// @export; the host is C with no library, which finds the initrd
+// where the boot loader put it and calls dx_start. The deoxlang half
+// drives the serial port, through volatile on arm64's PL011 and
+// through the host's port I/O on x86-64's 16550, counts what it sends
+// with an atomic, decompresses the initrd, a tar archive under zstd,
+// prints its listing and then overflows a u8: the panic's message
+// must reach the serial port, and qemu must end with the host's status
+// for a panic. The link must keep @section's code in .text.boot and
+// @align's tables on a page.
+func TestBoot(t *testing.T) {
+	slow(t, "builds two kernels and boots them under qemu")
+	boot, _ := filepath.Abs("testdata/freestanding/boot")
+	cache, dir := t.TempDir(), t.TempDir()
+
+	// The initrd: a tar archive made here, compressed by deoxlang's own
+	// zstd, whose decompressor the kernel runs.
+	var archive bytes.Buffer
+	tw := tar.NewWriter(&archive)
+	motd := strings.Repeat("deox ", 200)
+	for _, m := range []struct {
+		name, body string
+		dir        bool
+	}{{"hello.txt", "hello\n", false}, {"etc/", "", true}, {"etc/motd", motd, false}} {
+		h := &tar.Header{Name: m.name, Mode: 0o644, Size: int64(len(m.body)), ModTime: time.Unix(0, 0), Format: tar.FormatUSTAR, Typeflag: tar.TypeReg}
+		if m.dir {
+			h.Mode, h.Typeflag = 0o755, tar.TypeDir
+		}
+		if err := tw.WriteHeader(h); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tw.Write([]byte(m.body)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	tarPath, initrd := filepath.Join(dir, "initrd.tar"), filepath.Join(dir, "initrd.tar.zst")
+	if err := os.WriteFile(tarPath, archive.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, errs, code := cli(t, cache, dir, "", "run", filepath.Join(boot, "mkinitrd", "mkinitrd.dx"), tarPath, initrd); code != 0 {
+		t.Fatalf("mkinitrd: exit %d\n%s%s", code, out, errs)
+	}
+	lines := []string{
+		fmt.Sprintf("initrd: %d bytes of tar", archive.Len()),
+		"644      6 hello.txt",
+		"755      0 etc/",
+		"644   1000 etc/motd",
+	}
+	sent := 0
+	for _, l := range lines {
+		sent += len(l) + 1
+	}
+	want := strings.Join(lines, "\n") + fmt.Sprintf("\n3 members, 1006 bytes; %d bytes sent before this line\npanic: integer overflow in +\n", sent)
+
+	for _, c := range []struct {
+		arch, triple, qemu, table string
+		status                    int
+	}{
+		// isa-debug-exit ends qemu with (code << 1) | 1, the host's 3.
+		{"amd64", "x86_64-none-elf", "qemu-system-x86_64", "boot_pml4", 7},
+		// Semihosting ends it with the code itself.
+		{"arm64", "aarch64-none-elf", "qemu-system-aarch64", "boot_l1", 3},
+	} {
+		t.Run(c.arch, func(t *testing.T) {
+			for _, tool := range []string{"clang", "ld.lld", c.qemu} {
+				if _, err := exec.LookPath(tool); err != nil {
+					t.Skipf("no %s to build and boot a kernel for %s", tool, c.arch)
+				}
+			}
+			probe := exec.Command("clang", "--target="+c.triple, "-ffreestanding", "-c", "-o", os.DevNull, "-x", "c", "-")
+			probe.Stdin = strings.NewReader("int x;\n")
+			if probe.Run() != nil {
+				t.Skipf("this clang has no backend for %s", c.arch)
+			}
+			obj := filepath.Join(dir, c.arch+"-kernel.o")
+			if out, errs, code := cli(t, cache, dir, "", "build", "-target", "none/"+c.arch, "-o", obj, filepath.Join(boot, "kernel")); code != 0 {
+				t.Fatalf("deox build -target none/%s: exit %d\n%s%s", c.arch, code, out, errs)
+			}
+			run := func(name string, args ...string) {
+				t.Helper()
+				if out, err := exec.Command(name, args...).CombinedOutput(); err != nil {
+					t.Fatalf("%s %s: %v\n%s", name, strings.Join(args, " "), err, out)
+				}
+			}
+			cflags := []string{"--target=" + c.triple, "-std=gnu11", "-O1", "-ffreestanding", "-nostdlib", "-fno-pic", "-fno-stack-protector", "-mgeneral-regs-only"}
+			if c.arch == "amd64" {
+				cflags = append(cflags, "-mno-red-zone")
+			}
+			hostObj, bootObj := filepath.Join(dir, c.arch+"-host.o"), filepath.Join(dir, c.arch+"-boot.o")
+			run("clang", append(cflags, "-c", filepath.Join(boot, "host.c"), "-o", hostObj)...)
+			run("clang", "--target="+c.triple, "-c", filepath.Join(boot, "boot_"+c.arch+".S"), "-o", bootObj)
+			kernel := filepath.Join(dir, c.arch+"-kernel.elf")
+			run("ld.lld", "-nostdlib", "-static", "-T", filepath.Join(boot, "link_"+c.arch+".ld"), "-o", kernel, bootObj, hostObj, obj)
+
+			checkPlacement(t, kernel, c.table)
+
+			args := []string{"-m", "128", "-display", "none", "-serial", "stdio", "-monitor", "none", "-no-reboot"}
+			switch c.arch {
+			case "amd64":
+				// qemu loads a multiboot kernel only as a 32-bit ELF; the
+				// code in it is what the 64-bit link made.
+				objcopy := "llvm-objcopy"
+				if _, err := exec.LookPath(objcopy); err != nil {
+					objcopy = "objcopy"
+				}
+				k32 := filepath.Join(dir, "kernel32.elf")
+				run(objcopy, "-O", "elf32-i386", kernel, k32)
+				args = append(args, "-kernel", k32, "-initrd", initrd, "-device", "isa-debug-exit,iobase=0xf4,iosize=0x04")
+			case "arm64":
+				// The generic loader puts the initrd in RAM after its
+				// length, where the host looks.
+				data, err := os.ReadFile(initrd)
+				if err != nil {
+					t.Fatal(err)
+				}
+				blob := binary.LittleEndian.AppendUint64(nil, uint64(len(data)))
+				blobPath := filepath.Join(dir, "initrd.bin")
+				if err := os.WriteFile(blobPath, append(blob, data...), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				args = append(args, "-M", "virt", "-cpu", "cortex-a57", "-semihosting-config", "enable=on,target=native",
+					"-kernel", kernel, "-device", "loader,file="+blobPath+",addr=0x44000000,force-raw=on")
+			}
+			// A kernel that hangs rather than ending is the failure a
+			// timeout catches; a booted one takes a second or two.
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			var stdout, stderr bytes.Buffer
+			cmd := exec.CommandContext(ctx, c.qemu, args...)
+			cmd.Stdout, cmd.Stderr = &stdout, &stderr
+			err := cmd.Run()
+			if ctx.Err() != nil {
+				t.Fatalf("the kernel did not end in two minutes; the serial port said:\n%s", stdout.String())
+			}
+			if ee, ok := err.(*exec.ExitError); !ok || ee.ExitCode() != c.status {
+				t.Errorf("qemu ended with %v, want status %d for the host's panic\n%s", err, c.status, stderr.String())
+			}
+			if got := stdout.String(); got != want {
+				t.Errorf("the serial port said:\n%s\nwant:\n%s", got, want)
+			}
+		})
+	}
+}
+
+// checkPlacement reads the linked kernel: uart_init, which @section
+// put in .text.boot, is there; the table the boot code maps memory
+// with is on a page of its own, as @align(4096) asked; and what
+// @export named is a global symbol of the kernel.
+func checkPlacement(t *testing.T, kernel, table string) {
+	t.Helper()
+	f, err := elf.Open(kernel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	syms, err := f.Symbols()
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := map[string]elf.Symbol{}
+	for _, s := range syms {
+		found[s.Name] = s
+	}
+	for _, name := range []string{"uart_init", "uart_putc", "initrd_base", "initrd_len", table} {
+		s, ok := found[name]
+		if !ok {
+			t.Errorf("the kernel has no symbol %s", name)
+			continue
+		}
+		if elf.ST_BIND(s.Info) != elf.STB_GLOBAL {
+			t.Errorf("%s is not a global symbol: @export makes one", name)
+		}
+	}
+	if s, ok := found["uart_init"]; ok {
+		if int(s.Section) >= len(f.Sections) || f.Sections[s.Section].Name != ".text.boot" {
+			t.Errorf("uart_init is not in .text.boot, where @section put it")
+		}
+	}
+	if s, ok := found[table]; ok && s.Value%4096 != 0 {
+		t.Errorf("%s is at %#x, not on a page as @align(4096) asked", table, s.Value)
+	}
+}

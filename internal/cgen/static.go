@@ -133,6 +133,18 @@ func (g *Gen) constGlobal(v *types.Var) *constVal {
 // constExpr evaluates e as a constant of type want, nil when it is not
 // one this backend can lay out.
 func (g *Gen) constExpr(e ast.Expr, want types.Type) *constVal {
+	if f := g.info.Consts[e]; f != nil {
+		// Folded by the checker in the type it took (SPEC §4.2).
+		if b, ok := want.(*types.Basic); ok {
+			if f.IsFloat {
+				if b.Kind == types.F32 || b.Kind == types.F64 {
+					return &constVal{kind: constFloat, f: cFloat(f.Float)}
+				}
+				return nil
+			}
+			return constInteger(f.Int, b)
+		}
+	}
 	switch x := e.(type) {
 	case *ast.ParenExpr:
 		return g.constExpr(x.X, want)
@@ -186,6 +198,10 @@ func (g *Gen) constExpr(e ast.Expr, want types.Type) *constVal {
 		return c
 	case *ast.ArrayLit:
 		t, ok := want.(*types.Array)
+		if ok && x.Type != nil && len(x.Elems) == 0 && t.Len > 0 && zeroBytes(t.Elem) {
+			// [N]T{}: N zeros, which C writes as { 0 } and puts in .bss.
+			return &constVal{kind: constStruct, agg: true}
+		}
 		if !ok || len(x.Elems) == 0 || int64(len(x.Elems)) != int64(t.Len) {
 			return nil
 		}
@@ -220,6 +236,27 @@ func (g *Gen) constExpr(e ast.Expr, want types.Type) *constVal {
 		return c
 	}
 	return nil
+}
+
+// zeroBytes reports whether t's zero value is all zero bytes in C: a
+// number, a bool, a raw pointer, or an array or a struct of those.
+func zeroBytes(t types.Type) bool {
+	switch x := types.Underlying(t).(type) {
+	case *types.Basic:
+		return x.IsNumeric() || x.Kind == types.Bool || x.Kind == types.Rune
+	case *types.Ptr:
+		return true
+	case *types.Array:
+		return zeroBytes(x.Elem)
+	case *types.Struct:
+		for _, f := range x.Fields {
+			if !zeroBytes(f.Type) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
 }
 
 func (c *constVal) add(el *constVal) bool {

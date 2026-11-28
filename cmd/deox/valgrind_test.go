@@ -22,7 +22,7 @@ var (
 // runtime's threads being joined at exit, each thread is reported lost.
 // What is left to find is then the program's own.
 func TestValgrindClean(t *testing.T) {
-	slow(t, "runs seven programs under valgrind")
+	slow(t, "runs eight programs under valgrind")
 	if _, err := exec.LookPath("valgrind"); err != nil {
 		t.Skip("no valgrind")
 	}
@@ -70,6 +70,9 @@ func TestValgrindClean(t *testing.T) {
 		// then "possibly lost": only what is definitely lost counts.
 		{name: "panic", bin: build("testdata/debug.dx"), args: []string{"task"}, flags: []string{"--errors-for-leak-kinds=definite"},
 			wantOut: "first 6\n", wantErr: "panic: boom n=8", wantExit: -1},
+		// An arena's values own strings, lists and boxes: its drop list,
+		// run by each reset and by the release, frees them all.
+		{name: "arena", bin: build("testdata/arena.dx"), wantOut: "7000\n7000\n7000\n29\n"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

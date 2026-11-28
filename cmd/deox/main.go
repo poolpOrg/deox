@@ -140,8 +140,10 @@ var jobs int
 // merges statements, so a debugger answers "optimized out" and skips
 // lines; at -O0 every local has a home and every statement its own code.
 // Frame pointers are what the panic trace walks, and DX_FRAME_POINTERS
-// tells the runtime it may.
-var debugFlags = []string{"-g", "-O0", "-fno-omit-frame-pointer", "-DDX_FRAME_POINTERS"}
+// tells the runtime it may. DX_DEBUG has the runtime fill what an arena
+// releases with a pattern, so that a value used after its release reads
+// as garbage rather than as what it was (docs/arenas.md).
+var debugFlags = []string{"-g", "-O0", "-fno-omit-frame-pointer", "-DDX_FRAME_POINTERS", "-DDX_DEBUG"}
 
 // profileFlags are what a profile-capable build (-profile) adds to a
 // release build: frame pointers in every function, leaves included, so

@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+"""Check the code on the website against the compiler.
+
+    python3 htdocs/check.py            (from the repository's root)
+
+Every <pre ... data-from="PATH"> in the pages is an excerpt: its lines
+must appear, in order and consecutively, in PATH (relative to the
+repository's root), comparing each line without its indentation. Every
+.dx file under htdocs/snippets must pass `deox check`, except those
+named *_refused.dx, which must fail with the message the page shows in
+its <pre class="out" data-from="..."> block. web.dx is checked for
+wasi/wasm32 as well, and every snippet that checks must already be in
+the style of `deox fmt`.
+
+The compiler is $DEOX, else ./deox, else `deox` on PATH.
+"""
+import glob
+import html
+import os
+import re
+import shutil
+import subprocess
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PAGES = ["htdocs/index.html", "htdocs/personas.html"]
+PRE = re.compile(r'<pre([^>]*)\bdata-from="([^"]+)"([^>]*)>(.*?)</pre>', re.S)
+
+
+def compiler():
+    for c in (os.environ.get("DEOX"), os.path.join(ROOT, "deox"), shutil.which("deox")):
+        if c and os.path.exists(c):
+            return c
+    sys.exit("check.py: no deox compiler: build one with `go build -o deox ./cmd/deox`")
+
+
+def text_of(inner):
+    return html.unescape(re.sub(r"<[^>]+>", "", inner))
+
+
+def lines(s):
+    return [l.strip() for l in s.strip("\n").splitlines()]
+
+
+def main():
+    deox = compiler()
+    failures = []
+    expected = {}  # refused file -> messages the page shows
+    excerpts = 0
+    for page in PAGES:
+        src = open(os.path.join(ROOT, page), encoding="utf-8").read()
+        for m in PRE.finditer(src):
+            attrs, path, inner = m.group(1) + m.group(3), m.group(2), text_of(m.group(4))
+            full = os.path.join(ROOT, path)
+            if not os.path.exists(full):
+                failures.append(f"{page}: {path} does not exist")
+                continue
+            if 'class="out"' in attrs:
+                expected.setdefault(path, []).extend(l for l in lines(inner) if l)
+                continue
+            want, have = lines(inner), lines(open(full, encoding="utf-8").read())
+            n = len(want)
+            if not any(have[i:i + n] == want for i in range(len(have) - n + 1)):
+                failures.append(f"{page}: an excerpt is not in {path}:\n  " + "\n  ".join(want))
+            excerpts += 1
+
+    files = sorted(glob.glob(os.path.join(ROOT, "htdocs/snippets/*.dx")))
+    examples = sorted({p for page in PAGES for p in re.findall(r'data-from="(examples/[^"]+\.dx)"',
+                       open(os.path.join(ROOT, page), encoding="utf-8").read())})
+    targets = [(f, []) for f in files] + [(os.path.join(ROOT, e), []) for e in examples]
+    targets.append((os.path.join(ROOT, "htdocs/snippets/web.dx"), ["-target", "wasi/wasm32"]))
+    for f, flags in targets:
+        rel = os.path.relpath(f, ROOT)
+        r = subprocess.run([deox, "check", *flags, f], cwd=ROOT, capture_output=True, text=True)
+        out = r.stdout + r.stderr
+        if rel.endswith("_refused.dx"):
+            if r.returncode == 0:
+                failures.append(f"{rel}: expected `deox check` to fail, and it passed")
+            for msg in expected.get(rel, []):
+                # the page shows the message without the file:line:col prefix
+                if msg not in out:
+                    failures.append(f"{rel}: the compiler no longer says: {msg}\n  it says: {out.strip()}")
+            if not expected.get(rel):
+                failures.append(f"{rel}: no page shows its message")
+        elif r.returncode != 0:
+            failures.append(f"{rel} {' '.join(flags)}: deox check failed:\n  {out.strip()}")
+        elif rel.startswith("htdocs/") and not flags:
+            r = subprocess.run([deox, "fmt", "-l", f], cwd=ROOT, capture_output=True, text=True)
+            if r.returncode != 0 or r.stdout.strip():
+                failures.append(f"{rel}: not in the style of deox fmt; run deox fmt {rel}")
+
+    for f in failures:
+        print("FAIL", f)
+    print(f"{excerpts} excerpts, {len(targets)} checks, {len(failures)} failures")
+    sys.exit(1 if failures else 0)
+
+
+if __name__ == "__main__":
+    main()

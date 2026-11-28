@@ -1,0 +1,28 @@
+// Volatile access through a raw pointer: the reads and writes of a
+// device register, of memory another agent changes behind the
+// program's back (a DMA buffer, a page shared with another process,
+// /dev/mem), which the compiler must neither merge, remove nor reorder
+// against each other (docs/freestanding.md).
+//
+//   const UART: size = 0x0900_0000
+//   unsafe {
+//       let tx = ffi.as_ptr[u32](...)          // the register's address
+//       volatile.write(tx, u32(b))
+//       while volatile.read(status) & 0x20 == 0 { }
+//   }
+//
+// Each call is one access of the pointee's width, as C's volatile
+// gives it: no other access is merged into it, none is invented, and
+// two volatile accesses stay in the order they are written. That is
+// all: volatile orders nothing against ordinary loads and stores, and
+// nothing against another processor. Ordering memory for other
+// processors is the atomic package's.
+//
+// Both functions take a raw pointer and are called in unsafe. The
+// pointee is a number of at most 64 bits: what one access can move.
+
+/// Reads the number at p, once, as one access the compiler keeps.
+@builtin pub fn read[T: numeric](p: *T) -> T
+
+/// Writes v to p, once, as one access the compiler keeps.
+@builtin pub fn write[T: numeric](p: *mut T, v: T)

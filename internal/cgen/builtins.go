@@ -382,6 +382,8 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "dx_sleep_ns(p_ns);"
 	case "arena..raw_new":
 		body = "return (dx_u64)(uintptr_t)dx_arena_new();"
+	case "arena..raw_with_capacity":
+		body = "return (dx_u64)(uintptr_t)dx_arena_with_capacity((size_t)p_n);"
 	case "arena..raw_release":
 		body = "dx_arena_release((dx_arena *)(uintptr_t)p_raw);"
 	case "arena..raw_reset":
@@ -481,14 +483,14 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = fmt.Sprintf("dx_mutex_lock(&self.p->mu); %s old = self.p->val; self.p->val = p_v; dx_mutex_unlock(&self.p->mu); return old;", g.cType(sig.Result))
 	case "sync..atomic":
 		body = fmt.Sprintf("dx_atomic *a = malloc(sizeof *a); dx_hdr_init(&a->hdr); __atomic_store_n(&a->v, p_v, __ATOMIC_SEQ_CST); return (%s){ a };", g.cType(sig.Result))
-	case "sync.AtomicInt.load":
-		body = "return __atomic_load_n(&self.p->v, __ATOMIC_SEQ_CST);"
-	case "sync.AtomicInt.store":
-		body = "__atomic_store_n(&self.p->v, p_v, __ATOMIC_SEQ_CST);"
-	case "sync.AtomicInt.add":
-		body = "return __atomic_add_fetch(&self.p->v, p_d, __ATOMIC_SEQ_CST);"
-	case "sync.AtomicInt.compare_swap":
-		body = "dx_int e = p_expected; return __atomic_compare_exchange_n(&self.p->v, &e, p_desired, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);"
+	case "atomic..fence":
+		// Every call is open-coded with its order (memops.go); this
+		// instance is only emitted, never called, and a SeqCst fence is
+		// at least what any order asks.
+		body = "(void)p_order; __atomic_thread_fence(__ATOMIC_SEQ_CST);"
+	case "sync.AtomicInt.cell":
+		// The rest of AtomicInt is std/sync over std/atomic.
+		body = "return &self.p->v;"
 	case "sync..wait_group":
 		body = fmt.Sprintf("return (%s){ dx_wg_new() };", g.cType(sig.Result))
 	case "sync.WaitGroup.add":
@@ -546,6 +548,10 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = fmt.Sprintf("return (%s)p_p;", g.cType(sig.Result))
 	case "ffi..as_void":
 		body = "return (void *)p_p;"
+	case "ffi..ptr_at":
+		body = fmt.Sprintf("return (%s)(uintptr_t)p_addr;", g.cType(sig.Result))
+	case "ffi..address":
+		body = "return (dx_size)(uintptr_t)p_p;"
 	case "ffi..to_cstring":
 		body = fmt.Sprintf("%s c; c.p = malloc(p_s.len + 1); memcpy(c.p, dx_str_data(p_s), p_s.len); c.p[p_s.len] = 0; return c;", g.cType(sig.Result))
 	case "ffi..from_cstring":
@@ -675,6 +681,8 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "return hypot(p_x, p_y);"
 	case "math..fmod":
 		body = "return fmod(p_x, p_y);"
+	case "math..fma":
+		body = "return fma(p_x, p_y, p_z);"
 	case "math..popcount":
 		body = "return __builtin_popcountll(p_x);"
 	case "math..leading_zeros":

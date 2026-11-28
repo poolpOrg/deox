@@ -58,7 +58,7 @@ func (c *Checker) retypeLiteral(e ast.Expr, to types.Type, apply bool) bool {
 			return false
 		}
 		if apply {
-			c.checkLiteralFits(e, to)
+			c.checkConstant(e, to)
 			for {
 				c.info.Types[e] = to
 				switch x := e.(type) {
