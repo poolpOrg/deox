@@ -60,6 +60,10 @@ covers every day.</p>
 <li><a href="#calendar"><code>pub fn calendar(name: string, weekend: []int, holidays: []time.Day, first: time.Day, last: time.Day) -&gt; Result[Calendar, CalendarError]</code></a></li>
 <li><a href="#weekends"><code>pub fn weekends(weekend: []int) -&gt; Calendar</code></a></li>
 <li><a href="#parse"><code>pub fn parse(text: string) -&gt; Result[Calendar, CalendarError]</code></a></li>
+<li><a href="#easter"><code>pub fn easter(year: int) -&gt; time.Day</code></a></li>
+<li><a href="#nth_weekday"><code>pub fn nth_weekday(year: int, month: int, weekday: int, n: int) -&gt; Option[time.Day]</code></a></li>
+<li><a href="#last_weekday"><code>pub fn last_weekday(year: int, month: int, weekday: int) -&gt; Option[time.Day]</code></a></li>
+<li><a href="#observed"><code>pub fn observed(d: time.Day, rule: Observance) -&gt; time.Day</code></a></li>
 <li><a href="#CalendarError"><code>pub enum CalendarError { ... }</code></a>
 <ul>
 <li><a href="#CalendarError.message"><code>pub fn (e: CalendarError) message() -&gt; string</code></a></li>
@@ -82,6 +86,7 @@ covers every day.</p>
 </ul>
 </li>
 <li><a href="#Roll"><code>pub enum Roll { ... }</code></a></li>
+<li><a href="#Observance"><code>pub enum Observance { ... }</code></a></li>
 </ul>
 <h2>Functions</h2>
 <h3 id="calendar"><a href="#calendar">fn calendar</a></h3>
@@ -110,6 +115,29 @@ nothing else is skipped. The holidays may come in any order, each
 once, and each within covers; a weekend day listed as a holiday is
 taken. The names of the holidays are for the reader and are not
 kept. The error names the line, counted from 1.</p>
+<h3 id="easter"><a href="#easter">fn easter</a></h3>
+<pre>pub fn easter(year: int) -&gt; <a href="time.html#Day">time.Day</a></pre>
+<p>Easter Sunday of year in the Gregorian calendar, by the anonymous
+computus (Meeus, Jones, Butcher): the day Good Friday, two days
+before, and Easter Monday, a day after, follow. Panics for a year
+before 1583, when no country kept the Gregorian calendar.</p>
+<h3 id="nth_weekday"><a href="#nth_weekday">fn nth_weekday</a></h3>
+<pre>pub fn nth_weekday(year: int, month: int, weekday: int, n: int) -&gt; <a href="prelude.html#Option">Option</a>[<a href="time.html#Day">time.Day</a>]</pre>
+<p>The nth weekday of month in year, Sunday being 0: the first
+Monday of May is nth_weekday(2026, 5, 1, 1). None when the month
+has no nth such day, or n is not 1 to 5, or month or weekday is out
+of range. The last one is last_weekday.</p>
+<h3 id="last_weekday"><a href="#last_weekday">fn last_weekday</a></h3>
+<pre>pub fn last_weekday(year: int, month: int, weekday: int) -&gt; <a href="prelude.html#Option">Option</a>[<a href="time.html#Day">time.Day</a>]</pre>
+<p>The last weekday of month in year, Sunday being 0: the last Monday
+of May is last_weekday(2026, 5, 1). None when month or weekday is
+out of range.</p>
+<h3 id="observed"><a href="#observed">fn observed</a></h3>
+<pre>pub fn observed(d: <a href="time.html#Day">time.Day</a>, rule: <a href="#Observance">Observance</a>) -&gt; <a href="time.html#Day">time.Day</a></pre>
+<p>The day a holiday on d is kept under rule. A day from Monday to
+Friday stays. Two holidays moved to the same day, a Christmas and
+a Boxing Day on a weekend, are the program&#39;s to separate: the
+second is observed(d, rule).add_days(1).</p>
 <h2>Types</h2>
 <h3 id="CalendarError"><a href="#CalendarError">enum CalendarError</a></h3>
 <pre>pub enum CalendarError {
@@ -236,6 +264,19 @@ OutOfRange when the calendar does not cover the days counted.</p>
 }</pre>
 <p>How a day that is not a business day moves to one (ISDA 2006
 §4.12).</p>
+<h3 id="Observance"><a href="#Observance">enum Observance</a></h3>
+<pre>pub enum Observance {
+    /// A Saturday or a Sunday moves to the Monday after: the United
+    /// Kingdom&#39;s bank holidays.
+    NextMonday
+    /// A Saturday moves to the Friday before and a Sunday to the
+    /// Monday after: the United States&#39; federal holidays.
+    NearestWeekday
+    /// A Sunday moves to the Monday after and a Saturday stays: Japan&#39;s
+    /// substitute holidays, for one holiday at a time.
+    SundayToMonday
+}</pre>
+<p>Where a holiday that falls on a Saturday or a Sunday is kept.</p>
 </main>
 
 </div>

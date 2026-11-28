@@ -412,14 +412,48 @@ err/matchtypeparam.dx, both errors above and the others; and by a
 case of the tree-sitter corpus. SPEC §3.1 says the rule, SYNTAX.md
 shows it.</p>
 </li>
-<li>**The <code>f32</code> and <code>f64</code> kernels.** Dot products, <code>matmul</code> and its
+<li>
+<p>**The <code>f32</code> and <code>f64</code> kernels.** Dot products, <code>matmul</code> and its
 matrix-vector case in <code>Simd[f32, 8]</code> and <code>Simd[f64, 4]</code> with <code>fma</code>,
 blocked for the cache, rows across a task scope above a size; sum,
 max and softmax over lanes. Test: each kernel held bit for bit to a
 scalar loop in the same order, for sizes that are and are not
 multiples of the width, under both backends, under arm64's qemu and
 in the portable form of <code>TestSimdLowerings</code>; a benchmark in bench/
-against the step 2 loop and against C at <code>-O2</code>.</li>
+against the step 2 loop and against C at <code>-O2</code>.</p>
+<p><em>Done.</em> std/tensor/kernels.dx holds them, and <code>matmul</code>, <code>sum</code>,
+<code>max</code> and <code>softmax</code> take them through <code>match type T</code>. A dot product
+keeps one vector of lanes, lane <code>l</code> summing with <code>fma</code> the products
+at <code>l</code>, <code>l + N</code> and so on, reduces it as <code>reduce_sum</code>'s tree of
+adjacent pairs, and adds the tail's products in order with <code>fma</code>
+(a one-lane <code>Simd[f32, 1]</code> for <code>f32</code>, since <code>math.fma</code> is <code>f64</code>'s).
+<code>matmul</code> transposes <code>b</code> once, so that a column is a row; computes
+four columns of a row at a time, each in its own vector, which reads
+the row once for four and leaves each element's order as <code>dot</code>'s;
+takes 64 columns to a block; and above <code>m * k * n</code> of 2^21 splits the
+rows into at most 16 parts across a task scope, which shares the
+operands through one <code>ref</code> and copies nothing per task. <code>sum</code> is
+the same with <code>+</code>; <code>max</code> takes the lanes' max and then one lane's
+with each element of the tail, so a NaN is passed over and <code>-0.0</code>
+is below <code>0.0</code> on every target, where the scalar <code>max</code> keeps the
+first of equals and a NaN at the front; <code>softmax</code> along the last
+axis takes <code>max</code> and <code>sum</code> of each line and divides in lanes, the
+exponentials alone in <code>f64</code> until there is a vector <code>exp</code>. Along
+another axis, and for every other <code>T</code>, the step 2 loops remain;
+<code>exp</code>, <code>log</code>, <code>tanh</code> and <code>sqrt</code> compute in <code>f64</code> as before. Tested
+by std/tensor/kernels_test.dx, each kernel bit for bit against a
+scalar loop written in that order, for sizes on either side of the
+lanes, for products past a block, of rows not a multiple of four,
+by a vector, of no rows or columns, and one split across tasks, a
+NaN and signed zeros in <code>max</code>; by ok/tensorkernels.dx, checksums of
+the bits of each kernel, under <code>TestPrograms</code>, <code>TestLLVMBackend</code>,
+both forms of <code>TestSimdLowerings</code> and, in <code>TestCrossBuildRuns</code>, the
+other architecture's qemu against this one's. bench/matmul times a
+512 by 512 product: on a ten-core arm64 Mac the kernel takes 12 ms,
+the step 2 loop, which a tensor of a named <code>f32</code> still takes, 1.6 s,
+and C's i-k-j loop at <code>-O2</code> 106 ms; at 1024, 284 ms against C's
+3.5 s. SPEC §8.2 says which operations are in lanes.</p>
+</li>
 <li>**<code>std/tensor/grad</code>.** The tape, <code>param</code>, <code>input</code>, <code>mark</code>,
 <code>rewind</code>, the operations above with their backward rules, <code>custom</code>,
 <code>backward</code>, <code>grad</code> and <code>step_sgd</code>. Test: every operation's gradient

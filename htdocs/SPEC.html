@@ -2725,7 +2725,9 @@ days both cover; adjust moves a day by a Roll, Unadjusted, Following,
 ModifiedFollowing, Preceding or ModifiedPreceding, add_business_days
 is the nth business day after a day, the day itself not counted, and
 business_days_between counts as NumPy's busday_count, the first day
-counted and the last not); <code>time/daycount</code> (the day count conventions
+counted and the last not; easter, nth_weekday, last_weekday and
+observed, with an Observance, are the rules a program writes its
+calendar files from); <code>time/daycount</code> (the day count conventions
 of ISDA 2006 §4.16, a Convention, ACT/360, ACT/365 (Fixed), ACT/ACT
 (ISDA) and the three 30/360, and act_act_icma, whose year fraction is a
 Fraction, an exact numerator and denominator in lowest terms, with of
@@ -2989,7 +2991,13 @@ every array library has: <code>at</code> and <code>set</code> with an index per 
 <code>scale_by</code>, <code>sum</code>, <code>max</code>, <code>mean</code> and <code>argmax</code> over all elements and
 <code>_along</code> an axis, <code>map</code>, <code>exp</code>, <code>log</code>, <code>tanh</code>, <code>sqrt</code> and <code>softmax</code>
 computed in <code>f64</code>, <code>relu</code>, <code>to[U]()</code>, and formatting as NumPy prints.
-Its kernels are scalar, written once over <code>T</code>.
+Its kernels are scalar, written once over <code>T</code>, but for <code>f32</code> and <code>f64</code>,
+whose <code>matmul</code>, <code>sum</code>, <code>max</code> and <code>softmax</code> along the last axis are in
+<code>Simd[f32, 8]</code> and <code>Simd[f64, 4]</code> lanes, with <code>fma</code>, in an order the
+package fixes, so their bits are the same on every target; a large
+<code>matmul</code> splits its rows across the tasks of a scope, which changes
+where an element is computed and never its bits. <code>max</code> of those types
+passes over a NaN, as <code>math.fmax</code> does.
 <code>sql</code> is a small interface to SQL databases, the same over every
 driver, in the spirit of Go's <code>database/sql</code> without a pool: a <code>Conn</code>
 with <code>exec</code>, <code>query</code>, <code>query_row</code> and <code>prepare</code>, their <code>_named</code> forms

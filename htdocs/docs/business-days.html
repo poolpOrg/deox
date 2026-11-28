@@ -28,13 +28,12 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>business-days.md</b></nav>
 <main>
 <h1 id="business-days-a-design-sketch"><a href="#business-days-a-design-sketch">Business days: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. Steps 1 to 4 of "How it would be
-built" are done, and their <em>Done</em> paragraphs say what was built and
-how it is tested; the rest is not. It is written to find out what a program
-that settles trades, accrues interest or counts days to a deadline
+<p>Status: done. Every step of "How it would be built" has shipped, and
+its <em>Done</em> paragraph says what was built and how it is tested. It was
+written to find out what a program that settles trades, accrues interest or counts days to a deadline
 needs from std/time, what belongs in std and what does not, and how
 holiday calendars can be data a program loads rather than tables the
-toolchain carries.</p>
+toolchain carries. The open questions at the end are still open.</p>
 <h2 id="why"><a href="#why">Why</a></h2>
 <p>std/time has instants (<code>time.Date</code>, a moment shown at an offset), zones
 read from the IANA database, and durations in nanoseconds. It has no
@@ -359,13 +358,32 @@ error by its message; and <code>of</code> against <code>Decimal.div</code> over 
 hundred amounts in three roundings, with the result off by two
 dollars when the fraction is rounded first.</p>
 </li>
-<li><strong>Rules for building data</strong>: <code>business.easter(year)</code> (the Gregorian
+<li>
+<p><strong>Rules for building data</strong>: <code>business.easter(year)</code> (the Gregorian
 computus), <code>nth_weekday(year, month, weekday, n)</code>,
 <code>last_weekday(year, month, weekday)</code> and <code>observed(d, rule)</code> for a
 holiday moved off a weekend, and an example under examples/ that
 writes TARGET's file for a range of years from its six rules. Test:
 <code>easter</code> against a published table of 1900 to 2100, and the example's
-output in <code>TestPrograms</code>.</li>
+output in <code>TestPrograms</code>.</p>
+<p><em>Done.</em> std/time/business/business.dx has <code>easter(year)</code>,
+<code>nth_weekday</code>, <code>last_weekday</code>, and <code>observed(d, rule)</code> with
+<code>Observance</code>: <code>NextMonday</code>, <code>NearestWeekday</code> and <code>SundayToMonday</code>,
+the British, American and Japanese rules. <code>easter</code> panics before
+1583, the first year of the Gregorian calendar; <code>nth_weekday</code> and
+<code>last_weekday</code> are <code>None</code> for a month, a weekday or an <code>n</code> out of
+range, and for a fifth weekday the month does not have. <code>observed</code>
+moves one holiday; two that land on one day, a Christmas and a
+Boxing Day on a weekend, are the program's to part, and its doc
+comment shows how. examples/target.dx prints TARGET's file for a
+range of years from its six days and reads it back with <code>parse</code>
+before printing it. Tested by std/time/business/business_test.dx:
+<code>easter</code> against the US Census Bureau's table of Easter from 1600
+to 2099 (std/time/business/easter_test.dx, which has no 2100), the
+nth and last weekday of every month of four years against each
+other, and each observance on a Saturday, a Sunday and a Monday;
+and by the example's output for 2026 and 2027 in <code>TestPrograms</code>.</p>
+</li>
 </ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>

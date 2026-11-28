@@ -53,8 +53,27 @@ matrices, matmul is), -t negates, and t * k, k * t and t / k scale
 by a number of the element type. The element functions, exp, log,
 tanh, sqrt and softmax, compute in f64 and round to T, and are meant
 for the float types.</p>
-<p>The kernels here are written once over T, scalar. The vector kernels
-for f32 and f64 are the next step of docs/tensors.md.</p>
+<p>The kernels here are written once over T, scalar, and matmul, sum,
+max and softmax take vector ones for f32 and f64, in kernels.dx.</p>
+<p>The f32 and f64 kernels (docs/tensors.md, &#34;Kernels&#34;), which the
+methods of tensor.dx take through a match type T. Each is the scalar
+one&#39;s arithmetic in Simd[f32, 8] or Simd[f64, 4] lanes, in an order
+fixed here and the same on every target, so that a test holds it,
+bit for bit, to a scalar loop that adds in that order:</p>
+<pre><code>- a dot product of k elements keeps one vector of lanes, lane l
+  summing, with fma, the products at l, l + N, l + 2N and so on up
+  to the last whole vector; it reduces the lanes as a tree,
+  reduce_sum&#39;s (docs/simd.md), and then adds the products of the
+  tail, past the last whole vector, in order, with fma;
+- each element of a matmul is that dot product of a row of a by a
+  column of b, which the kernel reads as a row of b transposed;
+- a sum is the same with + for fma, and a max with the lanes&#39; max,
+  math.fmax&#39;s with -0.0 below 0.0, so that a NaN is passed over
+  unless all are.</code></pre>
+<p>matmul computes four columns of a row at a time, each in its own
+vector, blocks of the columns for the cache, and the rows across the
+tasks of a scope when the product is large enough. None of the three
+changes the order of an element&#39;s sum, only where it is computed.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#from"><code>pub fn from[T: numeric](data: []T, shape: []size) -&gt; Tensor[T]</code></a></li>
@@ -312,7 +331,9 @@ each row of a batch. b has the shape [n] where a&#39;s last axis is n.</p>
 <pre>pub fn (a: <a href="#Tensor">Tensor</a>[T]) matmul(b: <a href="#Tensor">Tensor</a>[T]) -&gt; <a href="#Tensor">Tensor</a>[T]</pre>
 <p>The product of matrices, [m, k] by [k, n] giving [m, n], or of a
 matrix by a vector, [m, k] by [k] giving [m]. Each element is the sum
-of its k products in order. Panics when the shapes do not multiply.</p>
+of its k products in order; for f32 and f64, in vector lanes, with
+fma, in the order kernels.dx gives, the same on every target. Panics
+when the shapes do not multiply.</p>
 <p>Example:
 let a = tensor.from[int]([1, 2, 3, 4], [2, 2])
 let i = tensor.from[int]([1, 0, 0, 1], [2, 2])
@@ -321,12 +342,15 @@ assert(a.matmul(i) == a, &#34;the identity&#34;)</p>
 <h4 id="Tensor.sum"><a href="#Tensor.sum">fn (Tensor) sum</a></h4>
 <div class="method">
 <pre>pub fn (t: <a href="#Tensor">Tensor</a>[T]) sum() -&gt; T</pre>
-<p>The sum of the elements, in order; zero for none.</p>
+<p>The sum of the elements, in order; zero for none. For f32 and f64,
+in vector lanes, in the order kernels.dx gives.</p>
 </div>
 <h4 id="Tensor.max"><a href="#Tensor.max">fn (Tensor) max</a></h4>
 <div class="method">
 <pre>pub fn (t: <a href="#Tensor">Tensor</a>[T]) max() -&gt; T</pre>
-<p>The largest element. Panics on a tensor with none.</p>
+<p>The largest element. Panics on a tensor with none. For f32 and f64
+it is computed in vector lanes and passes over a NaN, as math.fmax
+does, unless every element is one.</p>
 </div>
 <h4 id="Tensor.mean"><a href="#Tensor.mean">fn (Tensor) mean</a></h4>
 <div class="method">
@@ -400,7 +424,9 @@ no elements.</p>
 <pre>pub fn (t: <a href="#Tensor">Tensor</a>[T]) softmax(axis: size) -&gt; <a href="#Tensor">Tensor</a>[T]</pre>
 <p>The softmax along an axis: each element&#39;s exponential over the sum
 of the exponentials along the axis, the largest subtracted first so
-that none overflows. Each line along the axis sums to one.</p>
+that none overflows. Each line along the axis sums to one. Along the
+last axis of an f32 or f64 tensor, the max, the sum and the division
+are in vector lanes and in T, and only the exponentials in f64.</p>
 </div>
 <h4 id="Tensor.format"><a href="#Tensor.format">fn (Tensor) format</a></h4>
 <div class="method">
