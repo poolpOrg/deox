@@ -152,12 +152,13 @@ check_paths() {
 
 # What a push of prose or editor support alone is checked by
 # (prose.yml): the guards over the tree, the pages of docs/ against the
-# programs they show, the grammar, the formatter over every file, and
-# the website against the tree it is built from.
+# programs they show, the grammar, and the formatter over every file.
+# The website is not checked here for now: site.yml builds it from main
+# and publishes it, and `scripts/test.sh check-htdocs` runs the check
+# by hand.
 job_prose() {
 	job_lint
 	run_tests prose "$skips_fast" . ./editors ./internal/tutorial ./internal/doc ./internal/format
-	check_htdocs
 }
 
 # The website builds from the tree: htdocs/build.py must run without an
@@ -167,8 +168,10 @@ check_htdocs() {
 	local driver tracked
 	# Only the hand-written pages are committed: a generated one that a
 	# merge kept tracked would be rewritten by every build.
+	# An if, not `&&`: under set -e the loop must not end on the status
+	# of a file that is not ignored.
 	tracked=$(git ls-files -- htdocs | while read -r f; do
-		git check-ignore -q --no-index -- "$f" && echo "$f"
+		if git check-ignore -q --no-index -- "$f"; then echo "$f"; fi
 	done)
 	if [ -n "$tracked" ]; then
 		echo "htdocs/: generated pages are committed; remove them with git rm --cached:" >&2
@@ -356,6 +359,9 @@ full)
 ci-job)
 	[ "$#" -eq 2 ] || usage
 	run_job "$2"
+	;;
+check-htdocs)
+	check_htdocs
 	;;
 list)
 	for j in $jobs $other_jobs; do echo "$j"; done
