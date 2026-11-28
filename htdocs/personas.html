@@ -76,7 +76,7 @@ fn zlib_version() -&gt; string {
 <li class="claim"><h4>One binary for the whole toolchain.</h4><p>Build, test with coverage, format, document, profile, debug with gdb or lldb, and a language server are all <code>deox</code> subcommands; <code>os</code>, <code>os/process</code>, <code>os/pty</code> and <code>os/term</code> are in the standard library. Linux (amd64, arm64) and macOS (arm64) are tested, Windows (x86-64) and FreeBSD are newer ports, and musl is a target of its own.</p><pre class="code sh"><span class="p">$</span> deox build -o tool main.dx
 <span class="p">$</span> deox test -cover ./...
 <span class="p">$</span> deox fmt .
-<span class="p">$</span> deox build -target linux-musl/amd64 -o tool main.dx</pre><p class="figure"><b>wordcount</b>: 16.1 ms with the C backend, against 60.7 ms for C at <code>-O2</code>. 2026-11-28, AMD Ryzen AI MAX+ 395, Arch Linux. <a href="https://github.com/poolpOrg/deox/blob/main/bench/RESULTS.md">bench/RESULTS.md</a></p><p class="src">Source: <a href="https://github.com/poolpOrg/deox/blob/main/README.md?plain=1#L224">README, the commands</a> · <a href="https://github.com/poolpOrg/deox/blob/main/README.md?plain=1#L302">README, cross-compiling</a> · <a href="https://github.com/poolpOrg/deox/blob/main/README.md?plain=1#L336">editors</a></p></li>
+<span class="p">$</span> deox build -target linux-musl/amd64 -o tool main.dx</pre><p class="figure"><b>wordcount</b>: 16.1 ms with the C backend, against 60.7 ms for C at <code>-O2</code>. 2026-11-28, AMD Ryzen AI MAX+ 395, Arch Linux. <a href="https://github.com/poolpOrg/deox/blob/main/bench/RESULTS.md">bench/RESULTS.md</a></p><p class="src">Source: <a href="https://github.com/poolpOrg/deox/blob/main/README.md?plain=1#L181">README, the commands</a> · <a href="https://github.com/poolpOrg/deox/blob/main/docs/implementation.md?plain=1#L263">implementation notes, cross-compiling</a> · <a href="https://github.com/poolpOrg/deox/blob/main/docs/implementation.md?plain=1#L297">editors</a></p></li>
   </ul>
   <h3 class="ph">On the roadmap</h3>
   <ul class="road">
@@ -110,7 +110,7 @@ fn zlib_version() -&gt; string {
                 return
         }
     }
-}</pre><p class="src">Source: <a href="https://github.com/poolpOrg/deox/blob/main/README.md?plain=1#L184">README, the runtime</a> · <a href="https://github.com/poolpOrg/deox/blob/main/SPEC.md#6-concurrency">SPEC §6</a> · <a href="https://github.com/poolpOrg/deox/blob/main/docs/tutorial/08-tasks.md">tutorial, chapter 8</a></p></li>
+}</pre><p class="src">Source: <a href="https://github.com/poolpOrg/deox/blob/main/docs/implementation.md?plain=1#L175">implementation notes, the runtime</a> · <a href="https://github.com/poolpOrg/deox/blob/main/SPEC.md#6-concurrency">SPEC §6</a> · <a href="https://github.com/poolpOrg/deox/blob/main/docs/tutorial/08-tasks.md">tutorial, chapter 8</a></p></li>
 <li class="claim"><h4>A data race is a compile error.</h4><p>A value crosses to another task only if the compiler proves it shareable, so safe code cannot race on shared data.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/race_refused.dx">let hits = ref mut Counter{ n: 0 }
 spawn fn() { hits.n += 1 }</pre><p class="out-label">deox check says:</p><pre class="out" data-from="htdocs/snippets/race_refused.dx">spawned task captures hits of type ref mut Counter, which is not shareable (SPEC §6.3)</pre><p class="src">Source: <a href="https://github.com/poolpOrg/deox/blob/main/SPEC.md#63-sharing-across-tasks">SPEC §6.3</a></p></li>
 <li class="claim"><h4>The protocols are in the standard library.</h4><p>TCP and UDP, HTTP/1.1, HTTP/2 with HPACK (RFC 9113, chosen by ALPN), TLS through the system's OpenSSL 3, WebSocket (RFC 6455 with permessage-deflate), and <code>context</code> for cancellation and deadlines.</p><pre class="code" data-lang="dx" data-from="examples/http.dx">fn (s: Site) handle(req: http.Request) -&gt; http.Response {
@@ -120,7 +120,7 @@ spawn fn() { hits.n += 1 }</pre><p class="out-label">deox check says:</p><pre cl
         return http.response(200, strings.to_upper(req.body))
     }
     if p == &quot;/&quot; {
-        return http.response(200, &quot;hello from deoxlang&quot;)</pre><p class="src">Source: <a href="https://github.com/poolpOrg/deox/blob/main/README.md?plain=1#L97">README, tls and https</a> · <a href="https://github.com/poolpOrg/deox/blob/main/README.md?plain=1#L122">websocket</a> · <a href="https://github.com/poolpOrg/deox/tree/main/std/net">std/net</a> · <a href="https://github.com/poolpOrg/deox/blob/main/examples/http.dx">examples/http.dx</a></p></li>
+        return http.response(200, &quot;hello from deoxlang&quot;)</pre><p class="src">Source: <a href="https://github.com/poolpOrg/deox/blob/main/docs/implementation.md?plain=1#L88">implementation notes, tls and https</a> · <a href="https://github.com/poolpOrg/deox/blob/main/docs/implementation.md?plain=1#L113">websocket</a> · <a href="https://github.com/poolpOrg/deox/tree/main/std/net">std/net</a> · <a href="https://github.com/poolpOrg/deox/blob/main/examples/http.dx">examples/http.dx</a></p></li>
 <li class="claim"><h4>A real server to read.</h4><p><code>kv.dx</code> is a key-value server with a line protocol, one task that owns the map, a sweeper on a timer, and a load test in the same program. <code>chat.dx</code> is a chat broker.</p><pre class="code sh"><span class="p">$</span> deox run examples/kv.dx load 1000 10</pre><p class="out-label">its first line:</p><pre class="out">1000 workers x 10 rounds: 30000 of 30000 answers right, counter 10000, keys=10001 ops=30002</pre><p class="src">Source: <a href="https://github.com/poolpOrg/deox/blob/main/examples/kv.dx">examples/kv.dx</a> · <a href="https://github.com/poolpOrg/deox/blob/main/examples/chat.dx">examples/chat.dx</a></p></li>
   </ul>
   <h3 class="ph">On the roadmap</h3>
@@ -146,7 +146,7 @@ spawn fn() { hits.n += 1 }</pre><p class="out-label">deox check says:</p><pre cl
 fn (a: Api) handle(req: http.Request) -&gt; http.Response {
     if req.path() == &quot;/health&quot; { return http.response(200, &quot;ok&quot;) }
     return http.response(404, &quot;not found&quot;)
-}</pre><p class="src">Source: <a href="https://github.com/poolpOrg/deox/tree/main/std/net/http">std/net/http</a> · <a href="https://github.com/poolpOrg/deox/blob/main/README.md?plain=1#L101">README, https and HTTP/2</a></p></li>
+}</pre><p class="src">Source: <a href="https://github.com/poolpOrg/deox/tree/main/std/net/http">std/net/http</a> · <a href="https://github.com/poolpOrg/deox/blob/main/docs/implementation.md?plain=1#L92">implementation notes, https and HTTP/2</a></p></li>
 <li class="claim"><h4>SQL without injection.</h4><p><code>database/sql</code> binds each parameter by its type and never splices it into the query text, and gives typed rows back. A transaction left by a panic or an early return is rolled back.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/backend.dx">fn rename(db: mut sql.Conn, id: int, name: string) -&gt; Result[(), Error] {
     db.transaction(fn(tx) {
         // ? binds name and id by type: they never become query text.
@@ -154,10 +154,10 @@ fn (a: Api) handle(req: http.Request) -&gt; http.Response {
         return Ok
     })?
     return Ok
-}</pre><p class="src">Source: <a href="https://github.com/poolpOrg/deox/tree/main/std/database/sql">std/database/sql</a> · <a href="https://github.com/poolpOrg/deox/blob/main/README.md?plain=1#L109">README, sql</a></p></li>
+}</pre><p class="src">Source: <a href="https://github.com/poolpOrg/deox/tree/main/std/database/sql">std/database/sql</a> · <a href="https://github.com/poolpOrg/deox/blob/main/docs/implementation.md?plain=1#L100">implementation notes, sql</a></p></li>
 <li class="claim"><h4>Drivers and data formats.</h4><p><code>sqlite</code> binds the system's libsqlite3; <code>postgres</code> speaks PostgreSQL's wire protocol, written in deox, with SCRAM-SHA-256 and TLS. <code>encoding/json</code>, <code>log</code>, <code>time</code> with IANA zones and <code>math/decimal</code> are there too.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/backend.dx">let v = json.parse(body)?
 let paris = time.load_zone(&quot;Europe/Paris&quot;)?
-let price = decimal.parse(&quot;19.99&quot;)?</pre><p class="src">Source: <a href="https://github.com/poolpOrg/deox/blob/main/README.md?plain=1#L113">README, sqlite and postgres</a> · <a href="https://github.com/poolpOrg/deox/tree/main/std/database/postgres">std/database/postgres</a> · <a href="https://github.com/poolpOrg/deox/blob/main/README.md?plain=1#L96">time zones</a></p></li>
+let price = decimal.parse(&quot;19.99&quot;)?</pre><p class="src">Source: <a href="https://github.com/poolpOrg/deox/blob/main/docs/implementation.md?plain=1#L104">implementation notes, sqlite and postgres</a> · <a href="https://github.com/poolpOrg/deox/tree/main/std/database/postgres">std/database/postgres</a> · <a href="https://github.com/poolpOrg/deox/blob/main/docs/implementation.md?plain=1#L87">time zones</a></p></li>
 <li class="claim"><h4>Errors are values.</h4><p><code>?</code> passes an error up, <code>or</code> supplies a default or a return, <code>wrap</code> adds context, and an ignored <code>Result</code> is a compile error.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/backend_refused.dx">save(&quot;draft&quot;)</pre><p class="out-label">deox check says:</p><pre class="out" data-from="htdocs/snippets/backend_refused.dx">this Result is unused; propagate it with ?, match on it, use or, or write discard in front of it</pre><p class="src">Source: <a href="https://github.com/poolpOrg/deox/blob/main/SPEC.md#75-ignoring-an-error-is-a-compile-error">SPEC §7.5</a> · <a href="https://github.com/poolpOrg/deox/blob/main/examples/errors.dx">examples/errors.dx</a></p></li>
   </ul>
   <h3 class="ph">On the roadmap</h3>
@@ -180,7 +180,7 @@ let price = decimal.parse(&quot;19.99&quot;)?</pre><p class="src">Source: <a hre
 <li class="claim"><h4>Written in deox, branch-free on secrets.</h4><p>SHA-2, SHA-3, BLAKE2, BLAKE3, HMAC, HKDF, PBKDF2, Argon2, scrypt, bcrypt, ChaCha20-Poly1305, AES-GCM, X25519 and Ed25519 are written in the language, with no C, and without a branch or a table index that depends on a secret.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/crypto.dx">fn verify(key: string, msg: string, tag: string) -&gt; bool {
     let expected = hmac.sum(sha256.hash, key, msg)
     return subtle.equal(tag, expected)  // reads every byte, whatever it finds
-}</pre><p class="src">Source: <a href="https://github.com/poolpOrg/deox/blob/main/README.md?plain=1#L83">README, cryptography</a> · <a href="https://github.com/poolpOrg/deox/tree/main/std/crypto">std/crypto</a></p></li>
+}</pre><p class="src">Source: <a href="https://github.com/poolpOrg/deox/blob/main/docs/implementation.md?plain=1#L74">implementation notes, cryptography</a> · <a href="https://github.com/poolpOrg/deox/tree/main/std/crypto">std/crypto</a></p></li>
 <li class="claim"><h4>Arithmetic says what it does.</h4><p>The operators trap on overflow, and a trap is a branch on the operands; code on secrets uses the wrapping forms, which are straight-line. <code>crypto/subtle</code> compares, selects and wipes.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/crypto.dx">// Arithmetic on secrets wraps by name: no overflow check, so no branch.
 fn mix(a: u32, b: u32) -&gt; u32 {
     return u32.wrapping_add(a, b) ^ u32.wrapping_mul(a, 0x9e3779b9)
@@ -188,9 +188,9 @@ fn mix(a: u32, b: u32) -&gt; u32 {
 <li class="claim"><h4>libcrypto only when asked for.</h4><p>RSA, ECDSA, ECDH and X.509 bind the system's libcrypto, and a program links it only if it imports one of them. Ed25519 and X25519 need nothing.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/crypto.dx">import &quot;crypto/ed25519&quot;
 import &quot;crypto/hmac&quot;
 import &quot;crypto/sha256&quot;
-import &quot;crypto/subtle&quot;</pre><p class="src">Source: <a href="https://github.com/poolpOrg/deox/blob/main/README.md?plain=1#L125">README, what links what</a></p></li>
+import &quot;crypto/subtle&quot;</pre><p class="src">Source: <a href="https://github.com/poolpOrg/deox/blob/main/docs/implementation.md?plain=1#L116">implementation notes, what links what</a></p></li>
 <li class="claim"><h4>Built to be audited.</h4><p>Every <code>unsafe</code> region and foreign call is marked in the source, and dependencies are pinned by commit in <code>deox.lock</code> and by hash in <code>deox.sum</code>.</p><pre class="code sh"><span class="p">$</span> grep -rn unsafe --include=&#x27;*.dx&#x27; .
-<span class="p">$</span> deox mod verify .</pre><p class="src">Source: <a href="https://github.com/poolpOrg/deox/blob/main/SPEC.md#27-unsafe">SPEC §2.7</a> · <a href="https://github.com/poolpOrg/deox/blob/main/README.md?plain=1#L366">README, deox.lock and deox.sum</a></p></li>
+<span class="p">$</span> deox mod verify .</pre><p class="src">Source: <a href="https://github.com/poolpOrg/deox/blob/main/SPEC.md#27-unsafe">SPEC §2.7</a> · <a href="https://github.com/poolpOrg/deox/blob/main/docs/implementation.md?plain=1#L329">implementation notes, deox.lock and deox.sum</a></p></li>
   </ul>
   <h3 class="ph">On the roadmap</h3>
   <ul class="road">
@@ -213,11 +213,11 @@ import &quot;crypto/subtle&quot;</pre><p class="src">Source: <a href="https://gi
 <li class="claim"><h4>Exact decimals, rounding by name.</h4><p><code>math/decimal</code> holds 38 digits and a scale. Addition and multiplication are exact, and where a result cannot be, the caller names the scale and the rounding.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/fintech.dx">fn split(total: decimal.Decimal, count: int) -&gt; Result[decimal.Decimal, Error] {
     // Division cannot be exact, so the scale and the rounding are named.
     return Ok(total.div(decimal.from_int(count), 2, decimal.Rounding.HalfEven)?)
-}</pre><p class="src">Source: <a href="https://github.com/poolpOrg/deox/tree/main/std/math/decimal">std/math/decimal</a> · <a href="https://github.com/poolpOrg/deox/blob/main/README.md?plain=1#L106">README, decimal</a></p></li>
+}</pre><p class="src">Source: <a href="https://github.com/poolpOrg/deox/tree/main/std/math/decimal">std/math/decimal</a> · <a href="https://github.com/poolpOrg/deox/blob/main/docs/implementation.md?plain=1#L97">implementation notes, decimal</a></p></li>
 <li class="claim"><h4>Overflow traps, in every build.</h4><p>There is no release mode that wraps. The checked forms give <code>None</code> where the true result does not fit.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/fintech.dx">fn cents(balance: i64, fee: i64) -&gt; Option[i64] {
     return i64.checked_sub(balance, fee)  // None instead of a wrong number
 }</pre><p class="src">Source: <a href="https://github.com/poolpOrg/deox/blob/main/SPEC.md#43-arithmetic">SPEC §4.3</a></p></li>
-<li class="claim"><h4>Integers of any size.</h4><p><code>math/bigint</code>, checked against Python's integers.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/fintech.dx">let big = bigint.parse(&quot;123456789012345678901234567890&quot;)?.pow(3)</pre><p class="src">Source: <a href="https://github.com/poolpOrg/deox/tree/main/std/math/bigint">std/math/bigint</a> · <a href="https://github.com/poolpOrg/deox/blob/main/README.md?plain=1#L103">README, bigint</a></p></li>
+<li class="claim"><h4>Integers of any size.</h4><p><code>math/bigint</code>, checked against Python's integers.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/fintech.dx">let big = bigint.parse(&quot;123456789012345678901234567890&quot;)?.pow(3)</pre><p class="src">Source: <a href="https://github.com/poolpOrg/deox/tree/main/std/math/bigint">std/math/bigint</a> · <a href="https://github.com/poolpOrg/deox/blob/main/docs/implementation.md?plain=1#L94">implementation notes, bigint</a></p></li>
   </ul>
   <h3 class="ph">On the roadmap</h3>
   <ul class="road">
@@ -284,7 +284,7 @@ fn eval(e: ref Expr) -&gt; int {
 }</pre><p class="src">Source: <a href="https://github.com/poolpOrg/deox/blob/main/SYNTAX.md#1-principles">SYNTAX.md §1</a> · <a href="https://github.com/poolpOrg/deox/blob/main/SPEC.md#1-goals">SPEC §1, goal 5</a></p></li>
 <li class="claim"><h4>Errors written as instructions.</h4><p>A compiler error says what edit fixes it.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/agents_refused.dx">var count = 0</pre><p class="out-label">deox check says:</p><pre class="out" data-from="htdocs/snippets/agents_refused.dx">a mutable binding is declared with mut, not var: mut x = ...</pre><p class="src">Source: <a href="https://github.com/poolpOrg/deox/blob/main/SPEC.md#1-goals">SPEC §1, goal 5</a></p></li>
 <li class="claim"><h4>Fixes applied, one style.</h4><p><code>deox fix</code> makes the edits the errors spell out, and <code>deox fmt</code> has one style and no options.</p><pre class="code sh"><span class="p">$</span> deox fix ./...
-<span class="p">$</span> deox fmt .</pre><p class="src">Source: <a href="https://github.com/poolpOrg/deox/blob/main/README.md?plain=1#L238">README, fmt and fix</a></p></li>
+<span class="p">$</span> deox fmt .</pre><p class="src">Source: <a href="https://github.com/poolpOrg/deox/blob/main/README.md?plain=1#L198">README, fmt and fix</a></p></li>
 <li class="claim"><h4>One reference that fits in a context window.</h4><p>How the language is spelled is one document, short enough to read whole, with a context-free grammar.</p><p class="figure"><b>SYNTAX.md</b>: 1,179 lines.</p><p class="src">Source: <a href="https://github.com/poolpOrg/deox/blob/main/SYNTAX.md">SYNTAX.md</a></p></li>
   </ul>
   <h3 class="ph">On the roadmap</h3>
@@ -304,7 +304,7 @@ fn eval(e: ref Expr) -&gt; int {
   <p class="problem">Scripts glue other programs together, and in sh a variable holding a space or a leading dash quietly changes the command. Python is safer, but every machine needs the right interpreter.</p>
   <h3 class="ph">Today</h3>
   <ul class="claims">
-<li class="claim"><h4>Scripts, cached.</h4><p><code>deox run</code> builds into a cache keyed by its inputs, so an unchanged script is not built again, and a file that starts with <code>#!/usr/bin/env deox</code> runs as a script.</p><pre class="code sh"><span class="p">$</span> deox run deploy.dx --dry-run</pre><p class="src">Source: <a href="https://github.com/poolpOrg/deox/blob/main/README.md?plain=1#L231">README, deox run</a> · <a href="https://github.com/poolpOrg/deox/blob/main/README.md?plain=1#L379">README, the cache</a></p></li>
+<li class="claim"><h4>Scripts, cached.</h4><p><code>deox run</code> builds into a cache keyed by its inputs, so an unchanged script is not built again, and a file that starts with <code>#!/usr/bin/env deox</code> runs as a script.</p><pre class="code sh"><span class="p">$</span> deox run deploy.dx --dry-run</pre><p class="src">Source: <a href="https://github.com/poolpOrg/deox/blob/main/README.md?plain=1#L192">README, deox run</a> · <a href="https://github.com/poolpOrg/deox/blob/main/docs/implementation.md?plain=1#L344">implementation notes, the cache</a></p></li>
 <li class="claim"><h4>No shell in the middle.</h4><p><code>os/process</code> takes the arguments as a list: each is one argument, whatever it holds.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/sysadmin.dx">fn head() -&gt; Result[string, Error] {
     mut args = List[string]()
     args.push(&quot;rev-parse&quot;)
@@ -319,7 +319,7 @@ fn eval(e: ref Expr) -&gt; int {
     mut r = tar.reader(f)
     discard tar.extract(&amp;r, &quot;dest&quot;, tar.options())?  // refuses ../ and absolute names
     return Ok
-}</pre><p class="src">Source: <a href="https://github.com/poolpOrg/deox/blob/main/README.md?plain=1#L88">README, compression and archives</a> · <a href="https://github.com/poolpOrg/deox/tree/main/std/archive">std/archive</a></p></li>
+}</pre><p class="src">Source: <a href="https://github.com/poolpOrg/deox/blob/main/docs/implementation.md?plain=1#L79">implementation notes, compression and archives</a> · <a href="https://github.com/poolpOrg/deox/tree/main/std/archive">std/archive</a></p></li>
   </ul>
   <h3 class="ph">On the roadmap</h3>
   <ul class="road">
@@ -410,7 +410,7 @@ print(f&quot;{p.is_prime()}&quot;)  // 2^255 - 19</pre><p class="src">Source: <a
   <p class="problem">Some code belongs on both sides: a parser, a validator, a simulation. That takes a WebAssembly build a browser can load.</p>
   <h3 class="ph">Today</h3>
   <ul class="claims">
-<li class="claim"><h4>A page that runs your program.</h4><p><code>deox web</code> builds a <code>wasi/wasm32</code> module and writes the page that runs it.</p><pre class="code sh"><span class="p">$</span> deox web -o site examples/maze.dx</pre><p class="src">Source: <a href="https://github.com/poolpOrg/deox/blob/main/README.md?plain=1#L242">README, deox web</a> · <a href="https://github.com/poolpOrg/deox/blob/main/docs/freestanding.md">docs/freestanding.md</a></p></li>
+<li class="claim"><h4>A page that runs your program.</h4><p><code>deox web</code> builds a <code>wasi/wasm32</code> module and writes the page that runs it.</p><pre class="code sh"><span class="p">$</span> deox web -o site examples/maze.dx</pre><p class="src">Source: <a href="https://github.com/poolpOrg/deox/blob/main/README.md?plain=1#L203">README, deox web</a> · <a href="https://github.com/poolpOrg/deox/blob/main/docs/freestanding.md">docs/freestanding.md</a></p></li>
 <li class="claim"><h4>The page's fetch.</h4><p><code>web</code> gives the module the page's <code>fetch</code>. Fetching and sleeping need the browser's JavaScript Promise Integration (JSPI); without it a sleep spins and a fetch fails.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/web.dx">let r = web.get(&quot;/data.json&quot;)?  // the page&#x27;s fetch; the module waits for it</pre><p class="src">Source: <a href="https://github.com/poolpOrg/deox/tree/main/std/web">std/web</a></p></li>
   </ul>
   <h3 class="ph">On the roadmap</h3>
@@ -419,7 +419,7 @@ print(f&quot;{p.is_prime()}&quot;)  // 2^255 - 19</pre><p class="src">Source: <a
   </ul>
   
   <p class="notfit"><b>Not yet a fit if</b> you need the DOM, calls into JavaScript, or a browser without JSPI.</p>
-  <p class="starthere"><b>Start here:</b> <a href="https://github.com/poolpOrg/deox/blob/main/README.md?plain=1#L210">README: deox web</a></p>
+  <p class="starthere"><b>Start here:</b> <a href="https://github.com/poolpOrg/deox/blob/main/docs/implementation.md?plain=1#L201">implementation notes: deox web</a></p>
   <p class="back"><a href="#who">↑ All personas</a></p>
 </section>
 

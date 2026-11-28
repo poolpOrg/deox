@@ -32,8 +32,11 @@ Tools and project:
   Emacs, Helix.
 - [CONTRIBUTING.md](../CONTRIBUTING.md): building, testing, adding to
   the standard library.
-- [README.md](../README.md): the layout of the repository and the
-  status of the implementation.
+- [README.md](../README.md): what deox is, how to install it, and the
+  commands.
+- [The implementation](implementation.md): the layout of the
+  repository, the status of each part, debugging, profiling,
+  cross-compiling, modules and the build cache.
 
 Design sketches, for what is not settled:
 
