@@ -31,17 +31,18 @@ import (
 //
 // Integers are 64 bits on every target, and nothing a pure function
 // reaches depends on the target's byte order or pointer width, so the
-// value is the same whichever target the program is built for. This
-// first step holds integers of up to 64 bits, bool, rune, and arrays,
-// tuples, structs and enums of them; floats, strings and the heap come
-// later (docs/consteval.md, steps 3 and 5).
+// value is the same whichever target the program is built for. It
+// holds integers of up to 64 bits, bool, rune, f32 and f64 with the
+// exact operations of math (evalfloat.go), and arrays, tuples, structs
+// and enums of them; strings and the heap come later
+// (docs/consteval.md, step 5).
 
 // Value is a value computed when the program is compiled. It carries
 // no type: whoever reads it knows the type it was computed for.
 type Value struct {
 	// Bits is an integer, sign-extended to 64 bits for a signed type
 	// and zero-extended for an unsigned one; a bool as 0 or 1; a rune
-	// as its code point.
+	// as its code point; a float as the bits of the f64 equal to it.
 	Bits uint64
 	// Elems are an array's elements, a tuple's, a struct's fields in
 	// declaration order, or an enum variant's payload.
@@ -85,11 +86,11 @@ type EvalKind int
 
 const (
 	// EvalNotYet is what the evaluator does not do yet: the compiler's
-	// part to fix (docs/consteval.md, steps 3 and 5).
+	// part to fix (docs/consteval.md, step 5).
 	EvalNotYet EvalKind = iota
 	// EvalImpure is what only the running program can do: a builtin
 	// that reaches the system, a foreign function, a package-level
-	// let mut.
+	// let mut, an inexact function of math.
 	EvalImpure
 	// EvalTrap is a trap the program would hit at start-up.
 	EvalTrap
@@ -757,10 +758,15 @@ func (ev *evaluator) expr(e ast.Expr, want types.Type) *Value {
 		return nil
 	}
 	if f := ev.info.Consts[e]; f != nil {
+		t := ev.typeOf(e, want)
 		if f.IsFloat {
-			return ev.fail(e, "floats are not evaluated at build time yet")
+			bits, ok := floatKindOf(t)
+			if !ok {
+				return ev.fail(e, "a constant of type %s is not evaluated at build time yet", t)
+			}
+			return floatValue(f.Float, bits)
 		}
-		return ev.intConst(e, f.Int, ev.typeOf(e, want))
+		return ev.intConst(e, f.Int, t)
 	}
 	switch x := e.(type) {
 	case *ast.ParenExpr:
@@ -866,6 +872,9 @@ func (ev *evaluator) intConst(e ast.Expr, n *big.Int, t types.Type) *Value {
 }
 
 func (ev *evaluator) lit(x *ast.BasicLit, t types.Type) *Value {
+	if bits, ok := floatKindOf(t); ok && (x.Kind == token.INT || x.Kind == token.FLOAT) {
+		return ev.floatLit(x, bits)
+	}
 	switch x.Kind {
 	case token.INT:
 		n := ev.lits[x]
@@ -1016,6 +1025,13 @@ func (ev *evaluator) unary(x *ast.UnaryExpr, want types.Type) *Value {
 		}
 		return boolValue(v.Bits == 0)
 	case token.SUB, token.TILDE:
+		if bits, ok := floatKindOf(t); ok && x.Op == token.SUB {
+			v := ev.expr(x.X, t)
+			if v == nil {
+				return nil
+			}
+			return floatValue(-v.float(), bits)
+		}
 		k, ok := intKindOf(t)
 		if !ok {
 			break
@@ -1097,6 +1113,20 @@ func (ev *evaluator) binary(x *ast.BinaryExpr, want types.Type) *Value {
 		r, _ := intKind{8, false}.arith(x.Op, a.Bits, b.Bits)
 		return &Value{Bits: r}
 	}
+	if bits, ok := floatKindOf(t); ok {
+		a := ev.expr(x.X, t)
+		if a == nil {
+			return nil
+		}
+		b := ev.expr(x.Y, t)
+		if b == nil {
+			return nil
+		}
+		if r, ok := floatArith(x.Op, a.float(), b.float(), bits); ok {
+			return r
+		}
+		return ev.fail(x, "the operator %s on %s is not evaluated at build time yet", x.Op, t)
+	}
 	k, ok := intKindOf(t)
 	if !ok {
 		return ev.fail(x, "the operator %s on %s is not evaluated at build time yet", x.Op, t)
@@ -1175,9 +1205,20 @@ func (ev *evaluator) compare(x *ast.BinaryExpr) *Value {
 	if ev.info.MixedCompares[x] {
 		at, bt = ev.typeOf(x.X, nil), ev.typeOf(x.Y, nil)
 	}
+	_, named := ot.(*types.Named)
+	if _, ok := floatKindOf(ot); ok && !named && !ev.info.MixedCompares[x] {
+		a := ev.expr(x.X, ot)
+		if a == nil {
+			return nil
+		}
+		b := ev.expr(x.Y, ot)
+		if b == nil {
+			return nil
+		}
+		return boolValue(floatCompare(x.Op, a.float(), b.float()))
+	}
 	ak, aok := intKindOf(at)
 	bk, bok := intKindOf(bt)
-	_, named := ot.(*types.Named)
 	if named || !(aok && bok || evalBool(ot) && (x.Op == token.EQL || x.Op == token.NEQ)) {
 		return ev.fail(x, "comparing values of type %s is not evaluated at build time yet", ot)
 	}
@@ -1276,6 +1317,9 @@ func (ev *evaluator) zero(n ast.Node, t types.Type) *Value {
 		if _, ok := constKindOf(t); ok || evalBool(t) {
 			return &Value{}
 		}
+		if _, ok := floatKindOf(t); ok {
+			return &Value{} // +0.0
+		}
 	case *types.Array:
 		v := &Value{Elems: ev.alloc(n, int(u.Len))}
 		if v.Elems == nil && u.Len > 0 {
@@ -1352,6 +1396,9 @@ func (ev *evaluator) conversion(x *ast.CallExpr, ci *CallInfo) *Value {
 	}
 	if ci.Conv == "rename" {
 		return ev.expr(ci.Args[0], nil)
+	}
+	if r, done := ev.floatConversion(x, ci, t); done {
+		return r
 	}
 	k, ok := intKindOf(t)
 	if !ok || (ci.Conv != "" && ci.Conv != "truncate" && ci.Conv != "saturate") {
@@ -1460,6 +1507,9 @@ func (ev *evaluator) callFunc(x *ast.CallExpr, ci *CallInfo) *Value {
 		return ev.fail(x, "a call dispatched by type is not evaluated at build time yet")
 	}
 	if fn.Builtin || fn.Extern != "" || fn.Decl == nil || fn.Decl.Body == nil {
+		if fn.Builtin && fn.Recv == nil && fn.Pkg != nil && fn.Pkg.Path == "math" {
+			return ev.mathCall(x, ci, fn.Name())
+		}
 		// What the arguments call runs first, as in the program, so
 		// that os.args().len() is refused for os.args.
 		if ci.Recv != nil && ev.callsAny(ci.Recv) && ev.expr(ci.Recv, nil) == nil {
@@ -1779,6 +1829,19 @@ func (ev *evaluator) assign(s *ast.AssignStmt) {
 		if v != nil {
 			dst.Bits, _ = intKind{8, false}.arith(op, dst.Bits, v.Bits)
 		}
+		return
+	}
+	if bits, ok := floatKindOf(t); ok {
+		v := ev.expr(s.RHS, t)
+		if v == nil {
+			return
+		}
+		r, ok := floatArith(op, dst.float(), v.float(), bits)
+		if !ok {
+			ev.fail(s, "the assignment %s on %s is not evaluated at build time yet", s.Op, t)
+			return
+		}
+		dst.Bits = r.Bits
 		return
 	}
 	k, ok := intKindOf(t)
