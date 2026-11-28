@@ -1,7 +1,9 @@
 // HTTP/1.1 over net: a client that follows redirects and reads
 // Content-Length, chunked and close-delimited bodies, and a server
 // that keeps connections alive and hands each request to a Handler.
-// Bodies are strings held whole. This package speaks http:// only and
+// Bodies are strings held whole; read_response_head gives a response's
+// body as a Body instead, a Reader of it as it arrives, in constant
+// memory however long it is. This package speaks http:// only and
 // links nothing; `https` is the same client and server over TLS, built
 // from what is exported here for any transport: outgoing, exchange_on,
 // redirected and deadline for a client, keeper and serve_stream for a
@@ -460,66 +462,6 @@ fn read_headers[R: io.Reader](r: mut io.BufReader[R], lim: Limits) -> Result[Hea
     return Ok(h)
 }
 
-fn read_exact[R: io.Reader](r: mut io.BufReader[R], n: size) -> Result[string, Error] {
-    let mut sb = strbuf()
-    let mut got: size = 0
-    while got < n {
-        let chunk = r.read(n - got)?
-        if chunk.len() == 0 { return Err(Malformed(what: "body ended early")) }
-        got += chunk.len()
-        sb.push(chunk)
-    }
-    return Ok(sb.into_string())
-}
-
-fn read_chunked[R: io.Reader](r: mut io.BufReader[R], lim: Limits) -> Result[string, Error] {
-    let mut sb = strbuf()
-    loop {
-        let line = read_line(&r, lim.max_line, "chunk size")? or return Err(Malformed(what: "chunked body ended early"))
-        // An extension after a semicolon is read and ignored; white
-        // space may stand before the semicolon and nowhere else.
-        let size_text = match strings.index(line, ";") {
-            Some(i) => strings.trim_right(line[..i], " \t")
-            None    => line.copy()
-        }
-        let n = parse_chunk_size(size_text) or return Err(Malformed(what: f"chunk size {shown(line)}"))
-        if n == 0 { break }
-        if n > lim.max_body || sb.len() + n > lim.max_body { return Err(BodyTooLarge(limit: lim.max_body)) }
-        sb.push(read_exact(&r, n)?)
-        // Exactly the two bytes that end a chunk: one more byte of
-        // data than the size said is not looked for further on.
-        let mut end = ""
-        while end.len() < 2 {
-            let piece = r.read(2 - end.len())?
-            if piece.len() == 0 { return Err(Malformed(what: "chunked body ended early")) }
-            end = end + piece
-        }
-        if end != "\r\n" { return Err(Malformed(what: "chunk without its CRLF")) }
-    }
-    // Trailers, up to the empty line that ends the message: read under
-    // the limits of headers, checked as headers are, and dropped.
-    discard match read_headers(&r, lim) {
-        Ok(trailers) => trailers
-        Err(e)       => return Err(match e {
-            Malformed(what) => if what == "headers: unexpected end" { Malformed(what: "chunked body ended early") } else { Malformed(what: what.copy()) }
-            _               => e
-        })
-    }
-    return Ok(sb.into_string())
-}
-
-// The rest of the stream, as far as the limit allows.
-fn read_to_close[R: io.Reader](r: mut io.BufReader[R], lim: Limits) -> Result[string, Error] {
-    let mut sb = strbuf()
-    loop {
-        let chunk = r.read(65536)?
-        if chunk.len() == 0 { break }
-        if sb.len() + chunk.len() > lim.max_body { return Err(BodyTooLarge(limit: lim.max_body)) }
-        sb.push(chunk)
-    }
-    return Ok(sb.into_string())
-}
-
 // How the headers say the body is delimited.
 enum Framing {
     Empty
@@ -550,13 +492,157 @@ fn framing(h: Headers, lim: Limits, to_close: bool) -> Result[Framing, Error] {
     return Ok(if to_close { ToClose } else { Empty })
 }
 
-fn read_framed[R: io.Reader](r: mut io.BufReader[R], f: Framing, lim: Limits) -> Result[string, Error] {
-    return match f {
-        Empty     => Ok("")
-        Length(n) => read_exact(&r, n)
-        Chunked   => read_chunked(&r, lim)
-        ToClose   => read_to_close(&r, lim)
+// Where the reading of one body is: what its framing says is left,
+// and what has been read. A Length body has left bytes to go; a
+// chunked one has left bytes of the chunk it is in, and crlf when the
+// two bytes that end a chunk are still to read. cap is the most the
+// body may hold, size.max for a body read as a stream.
+struct Cursor {
+    framing: Framing
+    left: size
+    crlf: bool
+    taken: size
+    cap: size
+    done: bool
+    lim: Limits
+}
+
+fn cursor(f: Framing, lim: Limits, cap: size) -> Cursor {
+    let (left, done) = match f {
+        Empty     => (0 as size, true)
+        Length(n) => (n, n == 0)
+        _         => (0 as size, false)
     }
+    return Cursor{ framing: f, left: left, crlf: false, taken: 0, cap: cap, done: done, lim: lim.copy() }
+}
+
+// Up to max bytes of the body, "" at its end; never more than the
+// buffer of r holds, nor more than max_line of a chunk-size line.
+fn (c: mut Cursor) next[R: io.Reader](r: mut io.BufReader[R], max: size) -> Result[string, Error] {
+    if c.done || max == 0 { return Ok("") }
+    match c.framing {
+        Chunked => return c.next_chunked(&r, max)
+        ToClose => {
+            let piece = r.read(max)?
+            if piece.len() == 0 {
+                c.done = true
+                return Ok("")
+            }
+            if piece.len() > c.cap - c.taken { return Err(BodyTooLarge(limit: c.cap)) }
+            c.taken += piece.len()
+            return Ok(piece)
+        }
+        _       => { }
+    }
+    let piece = r.read(if max < c.left { max } else { c.left })?
+    if piece.len() == 0 { return Err(Malformed(what: "body ended early")) }
+    c.left -= piece.len()
+    c.taken += piece.len()
+    if c.left == 0 { c.done = true }
+    return Ok(piece)
+}
+
+fn (c: mut Cursor) next_chunked[R: io.Reader](r: mut io.BufReader[R], max: size) -> Result[string, Error] {
+    if c.crlf {
+        // Exactly the two bytes that end a chunk: one more byte of
+        // data than the size said is not looked for further on.
+        let mut end = ""
+        while end.len() < 2 {
+            let piece = r.read(2 - end.len())?
+            if piece.len() == 0 { return Err(Malformed(what: "chunked body ended early")) }
+            end = end + piece
+        }
+        if end != "\r\n" { return Err(Malformed(what: "chunk without its CRLF")) }
+        c.crlf = false
+    }
+    if c.left == 0 {
+        let line = read_line(&r, c.lim.max_line, "chunk size")? or return Err(Malformed(what: "chunked body ended early"))
+        // An extension after a semicolon is read and ignored; white
+        // space may stand before the semicolon and nowhere else.
+        let size_text = match strings.index(line, ";") {
+            Some(i) => strings.trim_right(line[..i], " \t")
+            None    => line.copy()
+        }
+        let n = parse_chunk_size(size_text) or return Err(Malformed(what: f"chunk size {shown(line)}"))
+        if n == 0 {
+            // Trailers, up to the empty line that ends the message:
+            // read under the limits of headers, checked as headers
+            // are, and dropped.
+            discard match read_headers(&r, c.lim) {
+                Ok(trailers) => trailers
+                Err(e)       => return Err(match e {
+                    Malformed(what) => if what == "headers: unexpected end" { Malformed(what: "chunked body ended early") } else { Malformed(what: what.copy()) }
+                    _               => e
+                })
+            }
+            c.done = true
+            return Ok("")
+        }
+        if n > c.cap - c.taken { return Err(BodyTooLarge(limit: c.cap)) }
+        c.left = n
+    }
+    let piece = r.read(if max < c.left { max } else { c.left })?
+    if piece.len() == 0 { return Err(Malformed(what: "body ended early")) }
+    c.left -= piece.len()
+    c.taken += piece.len()
+    if c.left == 0 { c.crlf = true }
+    return Ok(piece)
+}
+
+// The whole body, within lim.max_body.
+fn read_framed[R: io.Reader](r: mut io.BufReader[R], f: Framing, lim: Limits) -> Result[string, Error] {
+    let mut c = cursor(f, lim, lim.max_body)
+    let mut sb = strbuf()
+    loop {
+        let piece = c.next(&r, 65536)?
+        if piece.len() == 0 { break }
+        sb.push(piece)
+    }
+    return Ok(sb.into_string())
+}
+
+/// The body of one message as it arrives, read from the buffered
+/// stream it came on as its headers frame it: a Content-Length, chunks
+/// or the end of the stream. It is an io.Reader, so io.buffered reads
+/// it by line and io.copy writes it on. A read hands out what has
+/// arrived, up to what was asked, and holds no more than the buffer
+/// in front of the stream and one chunk-size line: a body of any size
+/// is read in constant memory, and Limits.max_body does not apply.
+/// What can be read two ways is refused as read_response refuses it.
+pub struct Body[R: io.Reader] {
+    src: io.BufReader[R]
+    at: Cursor
+}
+
+/// Up to max bytes of the body, waiting for at least one; "" at its
+/// end. The errors are http's: Malformed for a body cut short or
+/// framed wrong, Io for the stream's own.
+pub fn (b: mut Body[R]) next(max: size) -> Result[string, Error] {
+    return b.at.next(&b.src, max)
+}
+
+/// next as an io.Reader: an Io error is the stream's, any other is
+/// io.Error.Data with the message.
+pub fn (b: mut Body[R]) read(max: size) -> Result[string, io.Error] {
+    return match own b.next(max) {
+        Ok(piece) => Ok(piece)
+        Err(e)    => Err(match e {
+            Io(err) => err.copy()
+            _       => io.Error.data(e.message())
+        })
+    }
+}
+
+/// Whether the body has been read to its end.
+pub fn (b: Body[R]) finished() -> bool {
+    return b.at.done
+}
+
+/// The buffered stream the body came on. Once the body is finished,
+/// what the buffer holds is what follows it on the stream.
+pub fn (b: own Body[R]) into_source() -> io.BufReader[R] {
+    let Body{ src, at: _ } = b
+    return src
 }
 
 // The request line: the first line that is not empty, of the two a
@@ -633,6 +719,27 @@ pub fn read_response[R: io.Reader](r: mut io.BufReader[R], head: bool) -> Result
 
 /// read_response under limits of the caller's.
 pub fn read_response_with[R: io.Reader](r: mut io.BufReader[R], head: bool, lim: Limits) -> Result[Response, Error] {
+    let (got, f) = read_response_start(&r, head, lim, lim.max_body)?
+    let mut resp = got
+    resp.body = read_framed(&r, f, lim)?
+    return Ok(resp)
+}
+
+/// Reads a response up to the end of its headers, under limits of the
+/// caller's but for max_body, and gives it with an empty body and the
+/// Body that follows it, to read as it arrives. For a HEAD request, or
+/// a status without a body, the Body is empty whatever the headers
+/// say.
+pub fn read_response_head[R: io.Reader](r: own io.BufReader[R], head: bool, lim: Limits) -> Result[(Response, Body[R]), Error] {
+    let mut src = r
+    let (resp, f) = read_response_start(&src, head, lim, size.max)?
+    return Ok((resp, Body[R]{ src: src, at: cursor(f, lim, size.max) }))
+}
+
+// A response up to the end of its headers, its body still unread, and
+// how the body is to be read: a Content-Length past max_body is
+// refused here.
+fn read_response_start[R: io.Reader](r: mut io.BufReader[R], head: bool, lim: Limits, max_body: size) -> Result[(Response, Framing), Error] {
     let first = read_line(&r, lim.max_line, "status line")? or return Err(Malformed(what: "response: no status line"))
     let words = strings.split_n(first, " ", 3)
     let proto = words.get(0) or ""
@@ -643,11 +750,11 @@ pub fn read_response_with[R: io.Reader](r: mut io.BufReader[R], head: bool, lim:
     let status = (parse_length(code) or return Err(Malformed(what: f"status line {shown(first)}"))) as int
     let phrase = (words.get(2) or "").copy()
     let h = read_headers(&r, lim)?
-    let mut body = ""
+    let mut f = Framing.Empty
     if !head && status != 204 && status != 304 && !(status >= 100 && status < 200) {
-        body = read_framed(&r, framing(h, lim, true)?, lim)?
+        f = framing(h, Limits{ max_line: lim.max_line, max_headers: lim.max_headers, max_body: max_body }, true)?
     }
-    return Ok(Response{ status: status, reason: phrase, headers: h, body: body, taker: None })
+    return Ok((Response{ status: status, reason: phrase, headers: h, body: "", taker: None }, f))
 }
 
 // ---------------------------------------------------------------------------
