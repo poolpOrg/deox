@@ -167,7 +167,7 @@ it, and `deox doc -html -o site std` builds a site of all of it.
   WebSocket.
 - **Data:** `strings`, `unicode`, `regex`, `bytes`, `slices`, and JSON,
   hex, base64 and binary encodings.
-- **Databases:** `database/sql`, with drivers for SQLite and PostgreSQL.
+- **Databases:** `database/sql`, with a driver for SQLite; PostgreSQL's is a module of its own, [deox-postgres](https://github.com/poolpOrg/deox-postgres).
 - **Cryptography:** hashes, MACs, key derivation, password hashing,
   AEADs, X25519 and Ed25519, all written in deox in constant time. RSA,
   ECDSA, ECDH and X.509 use the system's libcrypto.

@@ -1528,9 +1528,12 @@ and no generic code can branch on one.</li>
 both backends, and every mask a comparison makes passes a value
 barrier, so that neither gcc, clang nor LLVM can turn it back into a
 conditional move or a branch; <code>TestSecretNoBranch</code> holds the code made
-on amd64 and arm64 to it. The wipe of secret storage, <code>subtle</code>'s forms
-over secrets, whose <code>select</code> will put a barrier on the mask it takes,
-and the timing tests are not yet (docs/secrets.md, steps 3 to 8).</p>
+on amd64 and arm64 to it. std/crypto/subtle has the forms over
+secrets: <code>choose_secret</code> by a mask, <code>equal_secrets</code> giving one, <code>lookup</code>
+of a row of a table, and the <code>barrier</code> and <code>mask_of</code> they are made of,
+which both backends write in place of a call. The wipe of secret
+storage and the timing tests are not yet (docs/secrets.md, steps 4 to
+8).</p>
 <h2 id="5-strings"><a href="#5-strings">5. Strings</a></h2>
 <p>The deciding question is whether <code>string</code> guarantees valid UTF-8. Rust says
 yes and pays with <code>OsStr</code>, <code>Path</code>, <code>CStr</code>, and the conversions between them,
@@ -2424,22 +2427,9 @@ empty read, on Linux too, where the system reports it as an error.
 Both sit on one marked block of the runtime (<code>posix_openpt</code>, <code>fork</code>
 and <code>setsid</code> for the child, <code>ioctl</code> for sizes, termios); a system
 without POSIX terminals gets the calls with ENOSYS behind them.
-<code>postgres</code> is the driver for PostgreSQL: the wire protocol, version
-3, written in the language over <code>net</code> and <code>tls</code>, with no client
-library. <code>open</code> takes a URL and <code>open_with</code> an <code>Options</code>; the password
-is proved by SCRAM-SHA-256 (<code>hmac</code>, <code>sha256</code>, <code>pbkdf2</code>, <code>rand</code>), with
-the server's own proof checked, and the MD5 and cleartext methods are
-refused unless the Options allow them; <code>sslmode</code> is <code>disable</code>,
-<code>require</code> or <code>verify-full</code>. Statements go by the extended query
-protocol, their parameters beside the text, and results come back by
-column type: bool, the integers, the floats, numeric as <code>decimal</code>,
-bytea, date and timestamps as <code>time</code>, and uuid, json and the rest as
-text. A server's error carries its SQLSTATE; a <code>_ctx</code> call is stopped
-by a cancel request on a connection of its own. What the server sends
-is read as hostile: lengths are bounded and checked against what
-arrived. A statement's rows are read whole before the first is
-returned. Not in: LISTEN and NOTIFY, COPY, binary formats, arrays as
-lists, a pool, channel binding, SASLprep for passwords outside ASCII.
+The driver for PostgreSQL is not in the library: it is the module
+<code>github.com/poolpOrg/deox-postgres</code>, written in the language over <code>net</code>
+and <code>tls</code>, which a program requires as it does any other (§8.3).
 Each package's <code>_test.dx</code> files are its tests.</p>
 <p>A value stored in a <code>Map</code> is changed where it is. <code>m[k]</code> is a place
 under the rules of a list element (§2.9): <code>m[k] += 1</code>,
@@ -2523,7 +2513,8 @@ SHAKE256 with an output read as a stream, cSHAKE and KMAC), <code>blake3</code>,
 key, a salt and a personalisation), and <code>sha1</code> and <code>md5</code>, which are
 broken for collision resistance and kept for the protocols that name
 them; <code>hmac</code> (RFC 2104), <code>hkdf</code> (RFC 5869) and <code>pbkdf2</code> (RFC 8018);
-<code>subtle</code> (comparison, selection and xor in constant time, and <code>wipe</code>);
+<code>subtle</code> (comparison, selection and xor in constant time, the same over
+<code>Secret[T]</code> with a table lookup, and <code>wipe</code>);
 <code>rand</code>. For the passwords of users there is <code>password</code>, the one
 package an application calls: <code>password.hash(pw)</code> returns an Argon2id
 string in the PHC format with the second recommended parameters of

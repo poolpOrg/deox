@@ -159,8 +159,8 @@ missing from it. From the library as it is:</p>
 </table>
 <p>Everything else in the library is computed from these: <code>os.walk</code>,
 <code>os.glob</code>, <code>os.copy_file</code> and <code>time.load_zone</code> use <code>fs</code> because they
-call <code>list_dir</code> and <code>open</code>; <code>net/http.get</code> and <code>database/postgres.open</code> use <code>net</code> because
-they dial; the disk halves of <code>archive</code>, <code>tar</code> and <code>zip</code>
+call <code>list_dir</code> and <code>open</code>; <code>net/http.get</code> uses <code>net</code> because
+it dials; the disk halves of <code>archive</code>, <code>tar</code> and <code>zip</code>
 (<code>archive_disk.dx</code>, <code>tar_disk.dx</code>, <code>zip_disk.dx</code>) use <code>fs</code>, and their
 readers and writers over a stream use nothing. The unit is the
 function, not the package: <code>tar.reader</code> needs no grant and
