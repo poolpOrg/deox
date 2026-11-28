@@ -184,6 +184,7 @@
   "type"
   "extern"
   "unsafe"
+  "asm"
   "chan"
   "ref"
   "mut"

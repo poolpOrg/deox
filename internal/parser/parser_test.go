@@ -1,6 +1,7 @@
 package parser
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -466,4 +467,100 @@ func TestTupleIndex(t *testing.T) {
 			t.Errorf("%s: got %v, want the tuple position error", src, err)
 		}
 	}
+}
+
+// TestAsm parses each kind of line of an asm block (docs/asm.md).
+func TestAsm(t *testing.T) {
+	src := `fn f() {
+    unsafe {
+        asm {
+            amd64 {
+                "add {s}, {d}"
+                "nop"
+                s = inout(reg) sum
+                d = in(reg) a + 1
+                out("rax") lo
+                lateout(reg) r.lo
+                inout("rcx") b as u64 => spare
+                out("r8") _
+                clobber("r9", "r10")
+                options(nomem, nostack)
+            }
+            arm64 { "yield" }
+        }
+    }
+}
+`
+	f, err := ParseFile("t.dx", []byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := f.Decls[0].(*ast.FuncDecl).Body.Stmts[0].(*ast.UnsafeStmt).Body.Stmts[0].(*ast.AsmStmt)
+	if len(s.Blocks) != 2 || s.Blocks[0].Arch != "amd64" || s.Blocks[1].Arch != "arm64" {
+		t.Fatalf("blocks: %+v", s.Blocks)
+	}
+	var got []string
+	for _, it := range s.Blocks[0].Items {
+		switch it.Kind {
+		case ast.AsmTemplate:
+			got = append(got, "template "+it.Text.Lit)
+		case ast.AsmClobber:
+			var regs []string
+			for _, r := range it.Regs {
+				regs = append(regs, r.Lit)
+			}
+			got = append(got, "clobber "+strings.Join(regs, " "))
+		case ast.AsmOptions:
+			var opts []string
+			for _, o := range it.Opts {
+				opts = append(opts, o.Name)
+			}
+			got = append(got, "options "+strings.Join(opts, " "))
+		case ast.AsmOperand:
+			r := ""
+			if it.Reg != nil {
+				r = `"` + it.Reg.Lit + `"`
+			} else {
+				r = it.Class.Name
+			}
+			line := fmt.Sprintf("%s=%s(%s) %s", it.Name, it.Dir, r, asmExpr(it.X))
+			if it.Out != nil {
+				line += " => " + asmExpr(it.Out)
+			}
+			got = append(got, line)
+		}
+	}
+	want := []string{
+		"template add {s}, {d}",
+		"template nop",
+		"s=inout(reg) sum",
+		"d=in(reg) *ast.BinaryExpr",
+		`=out("rax") lo`,
+		"=lateout(reg) *ast.SelectorExpr",
+		`=inout("rcx") *ast.CallExpr => spare`,
+		`=out("r8") _`,
+		"clobber r9 r10",
+		"options nomem nostack",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("items:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	for _, bad := range []string{
+		"fn f() { unsafe { asm { 7 { \"nop\" } } } }",
+		"fn f() { unsafe { asm { amd64 { 7 } } } }",
+		"fn f() { unsafe { asm { amd64 { out(7) x } } } }",
+		"fn f() { unsafe { asm { amd64 { clobber(rax) } } } }",
+	} {
+		if _, err := ParseFile("t.dx", []byte(bad)); err == nil {
+			t.Errorf("%s: parsed", bad)
+		}
+	}
+}
+
+// asmExpr is a name, or the kind of a longer expression.
+func asmExpr(e ast.Expr) string {
+	if id, ok := e.(*ast.Ident); ok {
+		return id.Name
+	}
+	return fmt.Sprintf("%T", e)
 }

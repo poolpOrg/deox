@@ -86,7 +86,7 @@ are spelled. Last updated: 2026-11-28.
   interpolation (§19).
 - Keywords (reserved): `fn let mut pub if else for while loop match
   return break continue spawn select case chan defer errdefer unsafe
-  extern own ref weak discard or true false nil`. Using one
+  asm extern own ref weak discard or true false nil`. Using one
   as a name is an error that says so. `var` is reserved too, so that a
   `var x = ...` is told it is written `let mut x = ...`.
 - Contextual keywords: `with from in link borrow default where`, and
@@ -908,6 +908,46 @@ unsafe {
 }
 atomic.fence(atomic.Order.SeqCst)                   // no pointer: no unsafe
 ```
+
+Inline assembly is an `asm` statement, in `unsafe`, with a block per
+architecture, `amd64`, `arm64` or `riscv64` (docs/asm.md). A block is
+its template, one or more strings joined by newlines and written
+first, then a line per operand, a `clobber(...)` of the registers it
+changes and does not output, and its `options(...)`:
+
+```
+let mut t: u64
+unsafe {
+    asm {
+        amd64 {
+            "rdtsc"
+            "shl rdx, 32"
+            "or rax, rdx"
+            out("rax") t
+            clobber("rdx")
+            options(nomem, nostack)
+        }
+        arm64 {
+            "mrs {t}, cntvct_el0"
+            t = out(reg) t
+            options(nomem, nostack, preserves_flags)
+        }
+    }
+}
+```
+
+An operand is `in(R) e`, `out(R) p`, `lateout(R) p`, `inout(R) p` or
+`inout(R) e => p`, where `R` is a register class, `reg` or the float
+class (`xmm_reg`, `vreg`, `freg`), or one register by its whole name,
+`"rax"`, `"x0"`, `"a0"`, and `p` is a mutable local, a field of one, or
+`_` for a register the block loses. `name = in(reg) e` names an
+operand for the template, which writes `{name}`, or `{name:e}` with a
+modifier, and `{{` for a brace. The options are `nomem`, `readonly`,
+`nostack`, `preserves_flags` and `noreturn`; without them a block is
+taken to read and write memory, change the flags and use the stack.
+Every block is checked whatever the target; a target whose
+architecture has no block is an error. The instructions are Intel's
+on amd64. Labels are numeric, `1:` and `jnz 1b`.
 
 A C header is imported as a package: its path ends in `.h`, and what it
 declares is read by clang when the program is built (SPEC §9), so no

@@ -377,7 +377,7 @@
         },
         {
           "name": "storage.type.deox",
-          "match": "\\b(?:fn|let|extern|unsafe)\\b"
+          "match": "\\b(?:fn|let|extern|unsafe|asm)\\b"
         },
         {
           "name": "storage.modifier.deox",

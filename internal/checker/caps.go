@@ -239,6 +239,17 @@ func (cp *capsPass) walk(fc *FuncCaps, file string, n any) {
 			if !cp.std {
 				fc.Own = append(fc.Own, CapSite{file, x.At, CapUnsafe, "unsafe"})
 			}
+		case *ast.AsmStmt:
+			// Inside an unsafe block, which is charged already: the
+			// block is a site of its own so that an audit lists it
+			// with its architectures (docs/asm.md).
+			if !cp.std {
+				what := "asm"
+				for _, b := range x.Blocks {
+					what += " " + b.Arch
+				}
+				fc.Own = append(fc.Own, CapSite{file, x.At, CapUnsafe, what})
+			}
 		}
 		if e, ok := n.(ast.Expr); ok {
 			if iface := info.Boxes[e]; iface != nil {

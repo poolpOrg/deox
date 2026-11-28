@@ -46,7 +46,7 @@
 (defconst deox-keywords
   '("fn" "let" "pub"
     "if" "else" "for" "while" "loop" "match" "return" "break" "continue"
-    "spawn" "select" "case" "chan" "defer" "errdefer" "unsafe" "extern"
+    "spawn" "select" "case" "chan" "defer" "errdefer" "unsafe" "asm" "extern"
     "own" "ref" "mut" "weak" "discard" "or" "as")
   "The reserved words, less the three constants.
 The words that open a declaration (type, struct, enum, interface,

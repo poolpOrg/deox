@@ -1,0 +1,244 @@
+// Inline assembly (docs/asm.md): every error the checker gives for an
+// asm statement. Each statement has an amd64 and an arm64 block, so
+// that the host's architecture always has one.
+
+struct Pair { a: u64, b: u64 }
+
+fn outside() {
+    asm {                                           // ERROR "asm is unsafe: put it inside unsafe { }"
+        amd64 { "nop" }
+        arm64 { "nop" }
+    }
+}
+
+fn architectures() {
+    unsafe {
+        asm { }                                     // ERROR "this asm has no block"
+        asm {
+            amd64 { "nop" }
+            amd64 { "nop" }                         // ERROR "two amd64 blocks; join them"
+            arm64 { "nop" }
+            wasm32 { "nop" }                        // ERROR "WebAssembly has no registers to name"
+            mips { "nop" }                          // ERROR "mips is not an asm architecture; the blocks are amd64, arm64 and riscv64"
+        }
+        asm {
+            amd64 {                                 // ERROR "this amd64 block has no instructions"
+                options(nomem)
+            }
+            arm64 {
+                options(nomem)
+                "nop"                               // ERROR "the template comes first"
+            }
+        }
+    }
+}
+
+fn registers() {
+    let mut x: u64 = 0
+    let mut w: u32 = 0
+    unsafe {
+        asm {
+            amd64 {
+                "nop"
+                out("eax") w                        // ERROR "to name: name the whole register"
+                in("rsp") x                         // ERROR "is the stack pointer"
+                in("rbp") x                         // ERROR "is the frame pointer, which debuggers"
+                in("ebp") x                         // ERROR "is the frame pointer, which"
+                in("rip") x                         // ERROR "is the instruction pointer"
+                in("r16") x                         // ERROR "amd64 has no register"
+                in("rcx") x
+                in("rcx") x                         // ERROR "is named twice in this block"
+                clobber("rcx")                      // ERROR "is an operand of this block already"
+                clobber("rdx")                      // ERROR "a clobber list already"
+            }
+            arm64 {
+                "nop"
+                out("w0") w                         // ERROR "to name: name the whole register"
+                in("x18") x                         // ERROR "the platform register"
+                in("x29") x                         // ERROR "the frame pointer"
+                in("sp") x                          // ERROR "the stack pointer"
+                in("xzr") x                         // ERROR "the zero register"
+                in("x30") x                         // ERROR "the link register"
+            }
+            riscv64 {
+                "nop"
+                in("x10") x                         // ERROR "to name: name the whole register"
+                in("gp") x                          // ERROR "the global pointer"
+                in("fp") x                          // ERROR "the frame pointer"
+            }
+        }
+    }
+}
+
+fn classes() {
+    let mut x: u64 = 0
+    let mut f: f64 = 1.0
+    unsafe {
+        asm {
+            amd64 {
+                "{a} {b}"
+                a = in(xmm_reg) f
+                b = in(vreg) f                      // ERROR "vreg is not a register class of amd64; the classes are reg and xmm_reg, or a register"
+                in(reg) x                           // ERROR "has no name, so the template cannot reach it"
+                c = in("rdx") x                     // ERROR "an operand in an explicit register has no name"
+            }
+            arm64 {
+                "{a}"
+                a = in(vreg) f
+            }
+        }
+    }
+}
+
+fn kinds(p: *mut u64) {
+    let big: u128 = 1
+    let s = "text"
+    let pair = Pair{ a: 1, b: 2 }
+    let flag = true
+    let mut x: u64 = 0
+    let mut f: f64 = 0.0
+    let fixed: u64 = 1
+    unsafe {
+        asm {
+            amd64 {
+                "{a} {b} {c} {d} {e} {g} {h} {k} {m} {n}"
+                a = in(reg) big                     // ERROR "a u128 is two registers"
+                b = in(reg) s                       // ERROR "a string does not fit in a register"
+                c = in(reg) pair                    // ERROR "does not fit in a register"
+                d = in(reg) flag                    // ERROR "a bool is not a register operand: pass it as u8"
+                e = in(reg) f                       // ERROR "a f64 goes in a float register: write xmm_reg"
+                g = in(xmm_reg) x                   // ERROR "a xmm_reg holds an f32 or an f64, not a u64"
+                h = in(reg) 5                       // ERROR "this input has no type yet"
+                k = out(reg) fixed                  // ERROR "cannot write fixed from asm: it was declared with let"
+                m = out(reg) *p                     // ERROR "an asm output is a mutable local or its field"
+                n = in(reg) _                       // ERROR "_ is no value"
+                inout("rcx") _                      // ERROR "inout(...) _ reads nothing"
+                bad("rdx") x                        // ERROR "bad is not an operand; an operand is in, out, lateout or inout"
+            }
+            arm64 { "nop" }
+        }
+    }
+}
+
+fn template() {
+    let mut x: u64 = 0
+    unsafe {
+        asm {
+            amd64 {
+                "mov {x}, {y}"                      // ERROR "{y} is not an operand of this block; name one, y = in(reg) x"
+                "add {0}, 1"                        // ERROR "{0} is a position"
+                "{x:q}"                             // ERROR "is not a modifier of this register; the modifiers are l, h, x, e, r"
+                "{x:e} {{literal}}"
+                "{x"                                // ERROR "this one is not closed; write {{ for a brace"
+                "}"                                 // ERROR "write }} for a brace"
+                "again: jmp again"                  // ERROR "a named label in asm, again:, is defined twice"
+                "1: jnz 1b"
+                x = inout(reg) x
+                unused = in(reg) x                  // ERROR "the operand named unused is not in the template"
+            }
+            riscv64 {
+                "mv {x:w}, {x}"                     // ERROR "this register takes no modifier"
+                x = inout(reg) x
+            }
+            arm64 {
+                "mov {x:w}, {x:x}"
+                x = inout(reg) x
+            }
+        }
+    }
+}
+
+fn options() {
+    let mut x: u64 = 0
+    unsafe {
+        asm {
+            amd64 {
+                "nop"
+                options(nomem, pure)                // ERROR "pure is not an asm option"
+            }
+            arm64 {                                 // ERROR "options(nomem) says the block reads no memory and readonly that it reads some"
+                "nop"
+                options(nomem, readonly, nostack, nostack) // ERROR "options(nostack) is written twice"
+                options(nomem)                      // ERROR "an options list already"
+            }
+        }
+        asm {                                       // ERROR "options(noreturn) on the amd64 block and not the arm64 one"
+            amd64 {
+                "{x}"
+                x = out(reg) x                      // ERROR "a block with options(noreturn) does not end, so it has no outputs"
+                options(noreturn)
+            }
+            arm64 { "nop" }
+        }
+    }
+}
+
+fn secrets(k: Secret[u64]) {
+    let mut plain: u64 = 0
+    let mut hidden: Secret[u64] = 0 as u64
+    unsafe {
+        asm {
+            amd64 {
+                "mov {o}, {k}"
+                k = in(reg) k
+                o = out(reg) plain                  // ERROR "the input k is a Secret[u64], so the output into plain would declassify it"
+            }
+            arm64 {
+                "mov {o}, {k}"
+                k = in(reg) k
+                o = out(reg) hidden
+            }
+        }
+    }
+}
+
+fn assigned() -> u64 {
+    let mut both: u64
+    let mut one: u64
+    unsafe {
+        asm {
+            amd64 {
+                "{b} {o}"
+                b = out(reg) both
+                o = out(reg) one
+            }
+            arm64 {
+                "{b}"
+                b = out(reg) both
+            }
+        }
+    }
+    return both + one                               // ERROR "one was moved"
+}
+
+fn inout_reads() {
+    let mut x: u64
+    unsafe {
+        asm {
+            amd64 {
+                "{x}"
+                x = inout(reg) x                    // ERROR "x was moved"
+            }
+            arm64 {
+                "{x}"
+                x = lateout(reg) x
+            }
+        }
+    }
+}
+
+fn mixed_inout() {
+    let a: u32 = 1
+    let mut b: u64 = 0
+    unsafe {
+        asm {
+            amd64 {
+                "{x}"
+                x = inout(reg) a => b               // ERROR "inout reads a u32 and writes a u64"
+            }
+            arm64 { "nop" }
+        }
+    }
+}
+
+fn main() { }

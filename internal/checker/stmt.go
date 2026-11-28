@@ -270,6 +270,8 @@ func (c *Checker) stmt(s ast.Stmt) {
 		c.fn.unsafe++
 		c.block(s.Body, c.fn.scope)
 		c.fn.unsafe--
+	case *ast.AsmStmt:
+		c.asmStmt(s)
 	case *ast.SelectStmt:
 		c.hosted(s.At, "select")
 		c.selectStmt(s)
@@ -1414,6 +1416,8 @@ func (c *Checker) stmtTerminates(s ast.Stmt) bool {
 		return !hasBreak(s.Body, s.Label)
 	case *ast.UnsafeStmt:
 		return c.terminates(s.Body)
+	case *ast.AsmStmt:
+		return asmNoReturn(s)
 	case *ast.SelectStmt:
 		// A select runs exactly one of its cases.
 		for _, cs := range s.Cases {

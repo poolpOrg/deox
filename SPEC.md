@@ -263,6 +263,19 @@ fence's is in `unsafe`, and the pointee is a number of at most 64
 bits, an integer for an atomic. `ffi.ptr_at[T](addr)` is the pointer
 to an address, and `ffi.address(p)` the address a pointer holds.
 
+What neither reaches, a special register, port I/O, a barrier or an
+instruction with no portable form, is written as inline assembly: an
+`asm` statement inside `unsafe`, with a block per architecture whose
+operands name the values it reads, the places it writes and the
+registers it changes (SYNTAX §12, docs/asm.md). The checker holds a
+block to its operands: their types fit their registers, outputs are
+mutable locals, a local is assigned after the statement when every
+block writes it, a block that reads a `Secret` writes only secrets
+(§4.6), and a build for an architecture with no block is an error.
+What the instructions do is the author's, as a C function's is.
+Implementation status: checked; neither backend compiles it yet
+(docs/asm.md, step 2).
+
 ### 2.8 Deterministic cleanup
 
 Because destruction happens when the last owner leaves scope, resource cleanup

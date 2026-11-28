@@ -522,3 +522,68 @@ fn f() {
       (assignment_statement
         (identifier)
         (identifier)))))
+
+====================
+asm
+====================
+
+fn f() {
+    unsafe {
+        asm {
+            amd64 {
+                "add {s}, {d}"
+                s = inout(reg) sum
+                inout("rcx") b as u64 => spare
+                out("r8") _
+                clobber("r9")
+                options(nomem, nostack)
+            }
+            arm64 { "yield" }
+        }
+    }
+}
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (unsafe_block
+        (block
+          (asm_statement
+            (asm_block
+              (identifier)
+              (string_literal
+                (string_content))
+              (asm_operand
+                (identifier)
+                (identifier)
+                (identifier)
+                (identifier))
+              (asm_operand
+                (identifier)
+                (string_literal
+                  (string_content))
+                (as_expression
+                  (identifier)
+                  (type_identifier))
+                (identifier))
+              (asm_operand
+                (identifier)
+                (string_literal
+                  (string_content))
+                (identifier))
+              (asm_operand
+                (identifier)
+                (string_literal
+                  (string_content)))
+              (asm_operand
+                (identifier)
+                (identifier)
+                (identifier)))
+            (asm_block
+              (identifier)
+              (string_literal
+                (string_content)))))))))

@@ -559,6 +559,59 @@ type UnsafeStmt struct {
 	Body *Block
 }
 
+// AsmStmt is `asm { amd64 { ... } arm64 { ... } }`: inline assembly,
+// a block per architecture (docs/asm.md).
+type AsmStmt struct {
+	At     token.Pos
+	Blocks []*AsmBlock
+	End    token.Pos
+}
+
+// AsmBlock is one architecture's block of an asm statement: its lines
+// in the order written.
+type AsmBlock struct {
+	At    token.Pos
+	Arch  string
+	Items []*AsmItem
+	End   token.Pos
+}
+
+// AsmItemKind says what a line of an asm block is.
+type AsmItemKind int
+
+const (
+	AsmTemplate AsmItemKind = iota // "instructions"
+	AsmOperand                     // [name =] dir(class or "reg") expr [=> place]
+	AsmClobber                     // clobber("rcx", ...)
+	AsmOptions                     // options(nomem, ...)
+)
+
+// AsmWord is a bare word of an asm line: a register class or an
+// option.
+type AsmWord struct {
+	At   token.Pos
+	Name string
+}
+
+// AsmItem is one line of an asm block. A template line has Text; an
+// operand has Dir (in, out, lateout or inout), Class or Reg, X (the
+// input, or the place written) and, for `inout(R) e => p`, Out; a
+// clobber has Regs; an options line has Opts.
+type AsmItem struct {
+	At     token.Pos
+	Kind   AsmItemKind
+	Text   *BasicLit
+	Name   string
+	NameAt token.Pos
+	Dir    string
+	Class  *AsmWord
+	Reg    *BasicLit
+	X      Expr
+	Out    Expr
+	Regs   []*BasicLit
+	Opts   []*AsmWord
+}
+
 // SelectCase is one `case` of a select. Exactly one of Recv or Send is set,
 // or Default is true.
 type SelectCase struct {
@@ -594,6 +647,7 @@ func (s *DiscardStmt) Pos() token.Pos  { return s.At }
 func (s *SpawnStmt) Pos() token.Pos    { return s.At }
 func (s *WithStmt) Pos() token.Pos     { return s.At }
 func (s *UnsafeStmt) Pos() token.Pos   { return s.At }
+func (s *AsmStmt) Pos() token.Pos      { return s.At }
 func (s *SelectStmt) Pos() token.Pos   { return s.At }
 func (s *FillStmt) Pos() token.Pos     { return s.At }
 
@@ -615,6 +669,7 @@ func (*DiscardStmt) stmtNode()  {}
 func (*SpawnStmt) stmtNode()    {}
 func (*WithStmt) stmtNode()     {}
 func (*UnsafeStmt) stmtNode()   {}
+func (*AsmStmt) stmtNode()      {}
 func (*SelectStmt) stmtNode()   {}
 
 // ---------------------------------------------------------------------------
