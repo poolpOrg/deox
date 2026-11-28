@@ -1186,6 +1186,23 @@ func (l *llGen) neverSafe(e ast.Expr, want types.Type) llVal {
 	}
 	l.pushTemps()
 	v := l.expr(e, want)
+	l.recycleTemps()
 	l.popTemps()
 	return v
+}
+
+// recycleTemps gives back the memory of temporaries on a path that has
+// ended (a return, a panic): nothing after reads them there, and the
+// code that follows is on another path, free to reuse the slots.
+func (l *llGen) recycleTemps() {
+	if !l.fn.term {
+		return
+	}
+	for _, t := range l.fn.temps {
+		if !t.adopted {
+			l.recycle(t.ptr)
+		}
+		l.recycle(t.cond)
+	}
+	l.fn.temps = nil
 }
