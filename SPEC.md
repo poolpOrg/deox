@@ -3542,8 +3542,22 @@ capabilities are its own package's wherever it is compiled. A table
 entry stops the walk (`sqlite.open` is `fs`, `sqlite.open_memory`
 none), and the standard library's own `unsafe` and C are never charged
 to a caller. A package uses the union over its functions and its
-package-level initialisers. The sets are recorded and not yet enforced;
-the grants of deox.mod are the sketch's later steps.
+package-level initialisers.
+
+**Grants.** `allow PREFIX CAP...` in the root manifest grants the
+packages under PREFIX the capabilities listed, `none` for none; a
+dependency's own allow lines are not read. A package takes the line
+with the longest prefix that matches its path, as imports resolve. A
+manifest with no allow line checks nothing. Once it has one, every
+package of a dependency is checked, and one that no line matches is
+granted nothing; a package of the root module is checked only where a
+line at or below the root's prefix matches it. A package that uses a
+capability beyond its grant is an error at the first place its code
+names what brings it, with the chain from there to the standard
+library and the allow line that would grant it. `deox mod allow`
+appends a line for each dependency that no line covers, with what its
+packages use on every hosted target, tests included: the lines record
+the present, and a later version that reaches for more is refused.
 
 `deox audit DIR` reports them. It checks the package in DIR for every
 hosted target of §8.5, all but `none`, and prints for each module of
@@ -3558,7 +3572,10 @@ package does not build for are named at the end; one that does not
 build for this machine is an error. A local dependency is shown with
 its directory, a git one with the version the lockfile pins. `-json`
 writes one object a line, a field for each column, for a CI job to
-compare with the last release's.
+compare with the last release's. With allow lines, each module is shown with its
+grant, the root as not checked where no line names it, the refusals
+of every target that builds go to standard error, and the audit exits
+1 when there is one.
 
 ### 8.4 Package names and internal packages
 
