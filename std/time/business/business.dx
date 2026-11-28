@@ -1,12 +1,15 @@
 // Business-day calendars: which days of the week are not business
 // days, which holidays a market or a country closes on, and the range
-// of days those holidays are known for.
+// of days those holidays are known for; and the arithmetic of business
+// days over them.
 //
 //   @embed("calendars/target.txt")
 //   let target_text: string
 //
 //   let target = business.parse(target_text)?
 //   if target.is_business(trade)? { settle(trade) }
+//   let t2 = target.add_business_days(trade, 2)?                // T+2
+//   let pay = target.adjust(coupon, business.Roll.ModifiedFollowing)?
 //   let both = target.join(business.parse(london_text)?)?    // TARGET+GBLO
 //
 // The package carries no holiday data: a program loads its calendars,
@@ -66,8 +69,24 @@ pub struct Calendar {
     weekend: int
     // Sorted, each once, all within first..last.
     holidays: List[time.Day]
+    // closed[i] is how many of holidays[0..i] fall on a weekday that
+    // is not a weekend day, so the holidays a count of business days
+    // takes off are found with two binary searches.
+    closed: List[size]
     first: time.Day
     last: time.Day
+}
+
+// A calendar of holidays already sorted, each once, within first..last.
+fn make(name: own string, weekend: int, holidays: own List[time.Day], first: time.Day, last: time.Day) -> Calendar {
+    let mut closed = List[size]()
+    let mut n: size = 0
+    closed.push(0)
+    for h in holidays {
+        if weekend & (1 << h.weekday()) == 0 { n += 1 }
+        closed.push(n)
+    }
+    return Calendar{ name: name, weekend: weekend, holidays: holidays, closed: closed, first: first, last: last }
 }
 
 fn day_name(w: int) -> string {
@@ -101,7 +120,7 @@ pub fn calendar(name: string, weekend: []int, holidays: []time.Day, first: time.
     for i in 1..hs.len() {
         if hs[i] == hs[i - 1] { return Err(Invalid(why: f"holiday {hs[i]} of calendar {name} is listed twice")) }
     }
-    return Ok(Calendar{ name: name.copy(), weekend: mask, holidays: hs, first: first, last: last })
+    return Ok(make(name.copy(), mask, hs, first, last))
 }
 
 fn weekend_mask(weekend: []int) -> Result[int, CalendarError] {
@@ -121,7 +140,7 @@ fn weekend_mask(weekend: []int) -> Result[int, CalendarError] {
 /// weekend days, "sat sun". Panics when a weekday is not 0 to 6.
 pub fn weekends(weekend: []int) -> Calendar {
     let mask = weekend_mask(weekend) or panic("business: a weekend day is a weekday from 0, Sunday, to 6, Saturday")
-    return Calendar{ name: mask_names(mask), weekend: mask, holidays: List[time.Day](), first: time.day_from_days(all_first), last: time.day_from_days(all_last) }
+    return make(mask_names(mask), mask, List[time.Day](), time.day_from_days(all_first), time.day_from_days(all_last))
 }
 
 // The days of a weekend, Monday first: "sat sun".
@@ -202,7 +221,7 @@ pub fn parse(text: string) -> Result[Calendar, CalendarError] {
     let wk = mask or return Err(Syntax(line: n, why: "the text gives no weekend; write weekend sat sun, or weekend alone for none"))
     check_twice(hs, lines)?
     hs.sort(fn(a, b) => a < b)
-    return Ok(Calendar{ name: nm, weekend: wk, holidays: hs, first: first, last: last })
+    return Ok(make(nm, wk, hs, first, last))
 }
 
 fn strip_comment(s: string) -> string {
@@ -322,5 +341,149 @@ pub fn (c: Calendar) join(other: Calendar) -> Result[Calendar, CalendarError] {
     }
     hs.sort(fn(a, b) => a < b)
     hs.dedup(fn(a, b) => a == b)
-    return Ok(Calendar{ name: name, weekend: c.weekend | other.weekend, holidays: hs, first: first, last: last })
+    return Ok(make(name, c.weekend | other.weekend, hs, first, last))
+}
+
+/// How a day that is not a business day moves to one (ISDA 2006
+/// §4.12).
+pub enum Roll {
+    /// It does not move.
+    Unadjusted
+    /// To the first business day after it.
+    Following
+    /// To the first business day after it, unless that is in the next
+    /// month; then to the last business day before it. The usual roll
+    /// of a payment date.
+    ModifiedFollowing
+    /// To the last business day before it.
+    Preceding
+    /// To the last business day before it, unless that is in the
+    /// month before; then to the first business day after it.
+    ModifiedPreceding
+}
+
+/// d if it is a business day, and otherwise the business day roll
+/// moves it to. OutOfRange when the calendar does not cover d or the
+/// days up to the one it moves to; Invalid when every day of the week
+/// is in the weekend.
+pub fn (c: Calendar) adjust(d: time.Day, roll: Roll) -> Result[time.Day, CalendarError] {
+    c.check(d)?
+    c.check_week()?
+    return match roll {
+        Unadjusted        => Ok(d)
+        Following         => c.walk(d, 1)
+        Preceding         => c.walk(d, -1)
+        ModifiedFollowing => c.modified(d, 1)
+        ModifiedPreceding => c.modified(d, -1)
+    }
+}
+
+// The first business day from d on, d included, in the direction step.
+fn (c: Calendar) walk(d: time.Day, step: int) -> Result[time.Day, CalendarError] {
+    let mut e = d
+    while !c.is_business(e)? { e = e.add_days(step) }
+    return Ok(e)
+}
+
+// The first business day from d on in the direction step if there is
+// one in d's month, and otherwise the first the other way. The days
+// past the month are not asked about, so a month that ends where the
+// data does is answered.
+fn (c: Calendar) modified(d: time.Day, step: int) -> Result[time.Day, CalendarError] {
+    let mut e = d
+    while e.month() == d.month() {
+        if c.is_business(e)? { return Ok(e) }
+        e = e.add_days(step)
+    }
+    return c.walk(d, -step)
+}
+
+fn (c: Calendar) check_week() -> Result[(), CalendarError] {
+    if c.weekend != 127 { return Ok(()) }
+    return Err(Invalid(why: f"calendar {c.name} has every day of the week in its weekend, so no day is a business day; take a day out of its weekend"))
+}
+
+/// The nth business day after d, d itself not counted whether or not
+/// it is one; before d when n is negative, and adjust(d, Following)
+/// when n is 0. What "T+2" means: a trade on a Saturday settles on the
+/// Tuesday, as QuantLib's advance has it. NumPy's busday_offset moves
+/// d to a business day first and then counts, and settles that trade
+/// on the Wednesday. OutOfRange when the calendar does not cover d or
+/// the days up to the answer; Invalid when every day of the week is in
+/// the weekend.
+pub fn (c: Calendar) add_business_days(d: time.Day, n: int) -> Result[time.Day, CalendarError] {
+    c.check(d)?
+    c.check_week()?
+    if n == 0 { return c.walk(d, 1) }
+    let step = if n > 0 { 1 } else { -1 }
+    let week = c.open_days()
+    let mut cur = d.add_days(step)
+    let mut left = if n > 0 { n } else { -n }
+    // Whole weeks at a time, which hold week business days less the
+    // holidays among them, so never more than left - 1: the answer is
+    // past them.
+    while left > week {
+        let weeks = (left - 1) / week
+        let room = if step > 0 { c.last.days_since(cur) } else { cur.days_since(c.first) }
+        if room < 0 || weeks > room / 7 + 1 {
+            return Err(OutOfRange(calendar: c.name.copy(), day: if step > 0 { c.last.add_days(1) } else { c.first.add_days(-1) }, first: c.first, last: c.last))
+        }
+        let next = cur.add_days(step * weeks * 7)
+        left -= if step > 0 { c.count(cur, next)? } else { c.count(next.add_days(1), cur.add_days(1))? }
+        cur = next
+    }
+    loop {
+        if c.is_business(cur)? {
+            left -= 1
+            if left == 0 { return Ok(cur) }
+        }
+        cur = cur.add_days(step)
+    }
+}
+
+/// The number of business days from a to b, a counted and b not; when
+/// b is before a, minus the number after b up to a, b not counted and
+/// a counted. This is NumPy's busday_count; Excel's NETWORKDAYS counts
+/// both ends. The whole weeks are counted at once and the holidays
+/// found by binary search, so thirty years cost what a week does.
+/// OutOfRange when the calendar does not cover the days counted.
+pub fn (c: Calendar) business_days_between(a: time.Day, b: time.Day) -> Result[int, CalendarError] {
+    if b < a { return Ok(-c.count(b.add_days(1), a.add_days(1))?) }
+    c.check(a)?
+    if a == b { return Ok(0) }
+    return c.count(a, b)
+}
+
+// The business days of a..b, a before b, OutOfRange unless the
+// calendar covers a and the day before b.
+fn (c: Calendar) count(a: time.Day, b: time.Day) -> Result[int, CalendarError] {
+    c.check(a)?
+    c.check(b.add_days(-1))?
+    let n = b.days_since(a)
+    let mut open = n / 7 * c.open_days()
+    let w = a.weekday()
+    for j in 0..n % 7 {
+        if c.weekend & (1 << ((w + j) % 7)) == 0 { open += 1 }
+    }
+    return Ok(open - (c.closed[c.below(b)] - c.closed[c.below(a)]) as int)
+}
+
+// The number of days of a week that are not weekend days.
+fn (c: Calendar) open_days() -> int {
+    let mut n = 0
+    for w in 0..7 {
+        if c.weekend & (1 << w) == 0 { n += 1 }
+    }
+    return n
+}
+
+// The number of holidays before d.
+fn (c: Calendar) below(d: time.Day) -> size {
+    let mut lo: size = 0
+    let mut hi = c.holidays.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if c.holidays[mid] < d { lo = mid + 1 } else { hi = mid }
+    }
+    return lo
 }

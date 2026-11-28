@@ -53,6 +53,9 @@ type Config struct {
 	// platform-suffixed files and decides the @build conditions (SPEC
 	// §8.5). The zero value is the host.
 	Target target.Target
+	// IgnoreGrants leaves the allow lines of deox.mod unchecked, for a
+	// tool that reports what a build uses, as deox audit does.
+	IgnoreGrants bool
 }
 
 // Checker holds the state of one check run.
@@ -99,6 +102,12 @@ type Checker struct {
 	joinLits map[*operand][]ast.Expr
 
 	fn *funcState // current function, nil at package level
+
+	// cmdArgs are the interpolations of command literals that are one
+	// argument each, and cmdSpreads the {..xs}, with their text, for
+	// the errors their checks give (cmdlit.go).
+	cmdArgs    map[ast.Expr]string
+	cmdSpreads map[ast.Expr]string
 
 	// scopes are the task scopes bound by with and their handles
 	// (scopes.go).
@@ -238,6 +247,7 @@ func Check(cfg Config, name string, src []byte) (*Info, []*Error) {
 		return c.info, c.sortedErrors()
 	}
 	c.checkEntry(dir, []*ast.File{f})
+	c.checkGrants()
 	return c.info, c.sortedErrors()
 }
 
@@ -268,6 +278,7 @@ func CheckDir(cfg Config, dir string) (*Info, []*Error) {
 		files = append(files, c.exampleFiles(dir, files)...)
 	}
 	c.checkEntry(dir, files)
+	c.checkGrants()
 	return c.info, c.sortedErrors()
 }
 

@@ -104,7 +104,8 @@ func TestSimdLowerings(t *testing.T) {
 }
 
 // TestSimdTraps checks that an integer lane traps as a scalar does, in
-// both forms: an overflowing add, a negation of the minimum, a shift
+// both forms of the C backend and under the LLVM backend: an
+// overflowing add, a negation of the minimum, a shift
 // past the lane's width, a lane index out of range, the abs of the
 // minimum and a sum that does not fit its lane.
 func TestSimdTraps(t *testing.T) {
@@ -129,19 +130,31 @@ func TestSimdTraps(t *testing.T) {
 		for _, form := range []struct {
 			name  string
 			flags []string
-		}{{"vectors", nil}, {"portable", []string{"-DDX_SIMD_PORTABLE"}}} {
+		}{{"vectors", nil}, {"portable", []string{"-DDX_SIMD_PORTABLE"}}, {"llvm", nil}} {
 			t.Run(tc.name+"/"+form.name, func(t *testing.T) {
 				t.Parallel()
+				if _, err := exec.LookPath(clangPath()); form.name == "llvm" && err != nil {
+					t.Skip("no clang")
+				}
 				src := "fn main() {\n    " + tc.body + "\n}\n"
 				info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "trap.dx", []byte(src))
 				if len(errs) > 0 {
 					t.Fatalf("check: %v", errs[0])
 				}
-				c, err := Generate(info)
-				if err != nil {
-					t.Fatal(err)
+				var bin string
+				if form.name == "llvm" {
+					c, ll, err := GenerateLLVM(info)
+					if err != nil {
+						t.Fatal(err)
+					}
+					bin = compileLLVM(t, c, ll)
+				} else {
+					c, err := Generate(info)
+					if err != nil {
+						t.Fatal(err)
+					}
+					bin = compileCWith(t, target.HostCC(target.OnPath), form.flags, c)
 				}
-				bin := compileCWith(t, target.HostCC(target.OnPath), form.flags, c)
 				out, err := exec.Command(bin).CombinedOutput()
 				if err == nil {
 					t.Fatalf("ran to the end:\n%s", out)

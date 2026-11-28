@@ -1,6 +1,7 @@
 package repl
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -64,7 +65,7 @@ func runSession(t *testing.T, in string) (string, string) {
 		t.Fatal(err)
 	}
 	s.Start(compiler(t), out, errs)
-	Run(s, strings.NewReader(in), out, errs, false)
+	Run(s, strings.NewReader(in), out, errs, false, nil)
 	out.Close()
 	errs.Close()
 	o, _ := os.ReadFile(out.Name())
@@ -158,6 +159,116 @@ let p = P{x: 1.5}
 			}
 		})
 	}
+}
+
+// TestRestart runs sessions whose host ends in the middle: a panic, then
+// the values named gone, the declarations kept, and :replay. The
+// panic's trace is the runtime's, and is left out of what is compared.
+func TestRestart(t *testing.T) {
+	cases := []struct {
+		name, in, out, errs string
+	}{
+		{"a panic ends the values and keeps the declarations", `fn twice(x: int) -> int { return 2 * x }
+let a = 2
+let mut xs = List[int](); xs.push(1)
+xs[10]
+xs
+twice(4)
+let a = 5
+a
+`, "fn twice(x: int) -> int\na: int = 2\nxs: List[int] = [1]\nint = 8\na: int = 5\nint = 5\n",
+			"panic: index out of range\n" +
+				"the session restarted: a and xs are gone, and :replay runs again the inputs that made them; its declarations are kept\n" +
+				"[5]:1:1: xs is gone: it was a value of input 3, lost when the session restarted; compute it again, or :replay\n"},
+		{":replay runs the lost inputs again, in order", `print("one")
+let x = 1
+let y = x + 1
+panic("boom")
+:replay
+(x, y)
+:replay
+`, "one\nx: int = 1\ny: int = 2\none\nx: int = 1\ny: int = 2\n(int, int) = (1, 2)\n",
+			"panic: boom\n" +
+				"the session restarted: x and y are gone, and :replay runs again the inputs that made them; its declarations are kept\n" +
+				":replay has nothing to run: no input was lost to a restart\n"},
+		{"the input that panicked is not replayed", `let mut n = 0
+n += 1
+let k = 10 / (n - 1)
+n
+:replay
+n
+:replay
+`, "n: int = 0\nn: int = 0\nint = 1\n",
+			"panic: division by zero\n" +
+				"the session restarted: n is gone, and :replay runs again the inputs that made them; its declarations are kept\n" +
+				"[4]:1:1: n is gone: it was a value of input 1, lost when the session restarted; compute it again, or :replay\n" +
+				":replay has nothing to run: no input was lost to a restart\n"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			out, errs := runSession(t, c.in)
+			var kept []string
+			for _, l := range strings.SplitAfter(errs, "\n") {
+				if !strings.HasPrefix(l, "  at ") {
+					kept = append(kept, l)
+				}
+			}
+			errs = strings.Join(kept, "")
+			if out != c.out {
+				t.Errorf("printed\n%s\nwant\n%s", out, c.out)
+			}
+			if errs != c.errs {
+				t.Errorf("errors\n%s\nwant\n%s", errs, c.errs)
+			}
+		})
+	}
+}
+
+// TestInterrupt sends an interrupt to a session at its prompt, in the
+// middle of an input: the input is dropped, and the session goes on.
+func TestInterrupt(t *testing.T) {
+	t.Parallel()
+	pr, pw := io.Pipe()
+	intr := make(chan os.Signal, 1)
+	var out, errs lockedBuffer
+	done := make(chan struct{})
+	go func() {
+		Run(newSession(t), pr, &out, &errs, true, intr)
+		close(done)
+	}()
+	io.WriteString(pw, "let a = (1,\n")
+	for !strings.HasSuffix(out.String(), "...   ") {
+		time.Sleep(10 * time.Millisecond)
+	}
+	intr <- os.Interrupt
+	io.WriteString(pw, "let b = 2\n")
+	pw.Close()
+	<-done
+	if got, want := out.String(), "deox> ...   \ndeox> b: int\ndeox> \n"; got != want {
+		t.Errorf("printed %q, want %q", got, want)
+	}
+	if errs.String() != "" {
+		t.Errorf("errors:\n%s", errs.String())
+	}
+}
+
+// lockedBuffer is a buffer that a session writes and a test reads.
+type lockedBuffer struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (l *lockedBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *lockedBuffer) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
 }
 
 // TestShown checks the text each kind of value is shown with.

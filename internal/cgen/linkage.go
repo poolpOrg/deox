@@ -40,7 +40,7 @@ func (g *Gen) staticFuncs(p *types.Package) map[*types.Func]bool {
 							named[ci.Fn] = true
 						}
 					}
-				case *ast.FuncLit, *ast.SendStmt, *ast.SelectStmt:
+				case *ast.FuncLit, *ast.SendStmt, *ast.SelectStmt, *ast.CmdLit:
 					leaf = false
 				case *ast.UnaryExpr:
 					if x.Op == token.LARROW {
