@@ -12,11 +12,22 @@ fn cents(balance: i64, fee: i64) -> Option[i64] {
     return i64.checked_sub(balance, fee)  // None instead of a wrong number
 }
 
+unit EUR
+unit USD
+unit eur_cent = EUR / 100
+
+// The unit is in the type and gone at run time: an i64 either way.
+fn in_cents(price: i64[EUR]) -> i64[eur_cent] {
+    return i64[eur_cent].rescale(price)  // times 100, exactly
+}
+
 fn main() -> Result[(), Error] {
     let total = decimal.parse("100.00")?
     print(f"{split(total, 3)?}")  // 33.33
     print(f"{cents(5, 7) or 0}")
     let big = bigint.parse("123456789012345678901234567890")?.pow(3)
     print(f"{big}")
+    let price: i64[EUR] = 12
+    print(f"{in_cents(price)}")
     return Ok
 }
