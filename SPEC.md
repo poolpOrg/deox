@@ -219,7 +219,13 @@ change `v` or the length of `xs`: an assignment to either, `&v` or
 `&xs`, a method that takes `xs` by anything but a borrow. A `for` loop
 reads its bound once, so a bound on a length holds only if the body
 does not change that length. A variable that a closure changes, a
-package-level one or a `mut` parameter has no facts. An index computed
+package-level one or a `mut` parameter has no facts, but for a `mut`
+slice parameter's length, which nothing but the function's own
+assignment of the whole slice or `&xs` can change. The same tests
+prove what `@nopanic` asks of a divisor, not zero after
+`if d == 0 { return }` and at least 1 after `if d < 1 { return }`,
+and of a shift count below the width (§6.1); the checks of a division
+and a shift stay. An index computed
 from the variable otherwise (`a[i - 1]`, `a[2 * i]`), a bound that is
 another variable, a test on another collection: each keeps its check.
 
@@ -2119,9 +2125,33 @@ same. Borrows of anything, arithmetic, arrays and structs of scalars,
 indexing and the builtins that only read keep it, and
 `List.push_within(x) -> Result[(), T]` pushes into the room the list
 already has and hands `x` back when there is none. The error names the
-allocation before any release on the way. `@nopanic` and `@realtime`
-are reserved for the same treatment (docs/effects.md) and are refused
-until checked.
+allocation before any release on the way.
+
+**`@nopanic` is a checked promise that a function never panics.** It
+is inferred and declared as the other two are, and implies
+`@noalloc`, since running out of memory is a panic. No check of §2.6
+is turned off: every check in the function's reach must be one the
+source proves, or be written in a form that has none. So `+`, `-` and
+`*` on integers are refused unless the result is a constant, in favour
+of `T.wrapping_add(a, b)` and `T.checked_add(a, b)`; so is a negation
+of a signed integer; a division or a remainder needs a divisor that is
+a constant other than zero (and other than -1 for a signed `/`), or a
+variable a test proves not zero, or for a signed `/` at least 1
+(`if d < 1 { return }`); a shift needs a constant count below the
+width, a count masked by one, or an unsigned count a test bounds; a
+conversion that may not fit is written `T.truncate(x)` or
+`T.saturate(x)`; an index must be proven as in §2.6, a slice with
+bounds and a map read by key are refused, as are a borrow through a
+`ref mut` handle (its count panics on a conflict), a send (on a closed
+channel it panics), `panic`, `assert` and `x or panic(..)`. The stack
+check of a prologue panics too, so a `@nopanic` function may not
+recurse, call a function value or a method through an interface or a
+bound, or call a generic function, and what it reaches has no stack
+check of its own: it is entered through a check that the stack its
+whole chain may use, bounded from the source, is there, which a
+`@nopanic` caller does not repeat. The builtins that cannot panic are
+declared `@nopanic`. `@realtime` is reserved for the same treatment
+(docs/effects.md) and is refused until checked.
 
 ### 6.2 Scheduler
 
@@ -4210,6 +4240,23 @@ phones are docs/mobile.md's later steps.
   the linker signs a program under the name of the file it writes, so
   the driver has it write `a.out` and moves the file into place, and
   the comparison holds there too (docs/macos.md).
+- **Hardened builds** (docs/hardening.md). A program for a hosted
+  target is built with the exploit mitigations of
+  `target.HardenFlags` and `target.HardenLDFlags`, whatever the C
+  compiler defaults to: on Linux, the BSDs and macOS stack canaries,
+  `-fstack-protector-strong` for the runtime and `-fstack-protector`,
+  the one for arrays, for the program's units, whose accesses are
+  checked; on the ELF systems a position-independent
+  executable with full RELRO (`-z relro -z now`) and a stack that is
+  not executable; on Linux amd64 and arm64 stack clash probes, and in
+  an optimised build `_FORTIFY_SOURCE=2`; on Windows ASLR with high
+  entropy and DEP. The LLVM backend's functions carry the attributes
+  that clang gives C compiled so (`ssp`, `probe-stack`). They
+  lead the compiler's flags, so `$DEOX_CFLAGS` can take one back;
+  `deox build -hardening=off` leaves them all out. A library
+  (`-buildmode=c-archive`) gets the compile flags alone, `-fPIC`
+  for `-fPIE`, and the tests
+  that `internal/testrun` builds get none.
 - **Language server** (`internal/lsp`, `deox lsp`). The Language
   Server Protocol over standard input and output, with the JSON-RPC
   framing and the protocol's types written by hand, since the toolchain

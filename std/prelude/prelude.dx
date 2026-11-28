@@ -75,14 +75,14 @@ pub type Secret[T] = T
 /// Exchanges the values of two places: `swap(&a, &b)`, two fields,
 /// `swap(&p.left, &p.right)`, or two fields of the object behind a
 /// `ref mut` handle. Nothing is copied or dropped.
-@noalloc @noblock @builtin pub fn swap[T](a: mut T, b: mut T)
+@noalloc @nopanic @noblock @builtin pub fn swap[T](a: mut T, b: mut T)
 
 /// Puts v in a place and returns what was there, which the caller now
 /// owns: the way to move a value out of a field, or of the object
 /// behind a `ref mut` handle, where a plain move would leave nothing.
 ///
 ///   let old = replace(&conn.buffer, strbuf())
-@noalloc @noblock @builtin pub fn replace[T](place: mut T, v: own T) -> T
+@noalloc @nopanic @noblock @builtin pub fn replace[T](place: mut T, v: own T) -> T
 
 /// Whether a value is there. It asks nothing of T: `o != None` is the
 /// same question, for an Option of anything.
@@ -132,12 +132,12 @@ pub struct List[T] { }
 /// List.with_capacity gave and what the pops since have freed.
 ///
 ///   if let Err(_) = out.push_within(v) { dropped += 1 }
-@noalloc @noblock @builtin pub fn (l: mut List[T]) push_within(x: own T) -> Result[(), T]
+@noalloc @nopanic @noblock @builtin pub fn (l: mut List[T]) push_within(x: own T) -> Result[(), T]
 /// The element at i, borrowed from the list; None when i is len() or
 /// more.
-@noalloc @noblock @builtin pub fn (l: List[T]) get(i: size) -> borrow Option[T]
+@noalloc @nopanic @noblock @builtin pub fn (l: List[T]) get(i: size) -> borrow Option[T]
 /// The number of elements.
-@noalloc @noblock @builtin pub fn (l: List[T]) len() -> size
+@noalloc @nopanic @noblock @builtin pub fn (l: List[T]) len() -> size
 /// Sorts the list in place so that less(b, a) holds for no a before b.
 /// The sort is stable: elements neither less than the other keep their
 /// order.
@@ -145,7 +145,7 @@ pub struct List[T] { }
 /// A new list of f applied to every element, in order.
 @builtin pub fn (l: List[T]) map[U](f: fn(T) -> U) -> List[U]
 /// Removes and returns the last element.
-@noalloc @noblock @builtin pub fn (l: mut List[T]) pop() -> Option[T]
+@noalloc @nopanic @noblock @builtin pub fn (l: mut List[T]) pop() -> Option[T]
 /// Removes and returns the element at i, shifting the rest down.
 @noalloc @noblock @builtin pub fn (l: mut List[T]) remove(i: size) -> T
 /// Removes every element, keeping the list's storage for reuse.
@@ -448,7 +448,7 @@ pub struct Map[K: hashable + equatable, V] { }
 /// The value of k, borrowed from the map, or None when k is not a key.
 @noblock @builtin pub fn (m: Map[K, V]) get(k: K) -> borrow Option[V]
 /// The number of keys.
-@noalloc @noblock @builtin pub fn (m: Map[K, V]) len() -> size
+@noalloc @nopanic @noblock @builtin pub fn (m: Map[K, V]) len() -> size
 /// Whether k is a key.
 @noblock @builtin pub fn (m: Map[K, V]) contains(k: K) -> bool
 /// Removes k and returns its value.
@@ -478,9 +478,9 @@ pub struct strbuf { }
 /// Appends a rune as UTF-8.
 @noblock @builtin pub fn (b: mut strbuf) push_rune(r: rune)
 /// The bytes so far.
-@noalloc @noblock @builtin pub fn (b: strbuf) len() -> size
+@noalloc @nopanic @noblock @builtin pub fn (b: strbuf) len() -> size
 /// The byte at i of what has been pushed so far, or None past the end.
-@noalloc @noblock @builtin pub fn (b: strbuf) get(i: size) -> Option[u8]
+@noalloc @nopanic @noblock @builtin pub fn (b: strbuf) get(i: size) -> Option[u8]
 /// Everything pushed, as a string. The builder is consumed: start a
 /// new strbuf() for more.
 @noblock @builtin pub fn (b: own strbuf) into_string() -> string
@@ -519,7 +519,7 @@ pub fn strbuf.with_capacity(n: size) -> strbuf {
 @noblock @builtin pub fn (b: strbuf) substring(lo: size, hi: size) -> string
 /// The bytes so far as a slice, without a copy. The slice borrows the
 /// builder: nothing can be pushed while it is in use.
-@noalloc @noblock @builtin pub fn (b: strbuf) as_bytes() -> borrow []u8
+@noalloc @nopanic @noblock @builtin pub fn (b: strbuf) as_bytes() -> borrow []u8
 
 /// A set of values, kept in a Map with unit values.
 pub struct Set[T: hashable + equatable] {
