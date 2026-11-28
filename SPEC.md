@@ -2490,6 +2490,21 @@ visibility, and import.
   of evaluation leaves the value to its initialiser, which computes it
   at start-up, and traps there if it traps: the compiler changes when
   the value is computed, never what it is.
+  A `const` (SYNTAX.md §3) is a `let` whose value the compiler must
+  compute: the same type rules, the same uses, a pattern constant
+  among them, and its value is read-only static data. What would leave
+  a `let` to start-up is an error for a `const`, at its initialiser,
+  that says what stopped the evaluation and what to do about it, with
+  the chain of calls that led there, innermost last: a spent budget, a
+  trap (an overflow, an index out of bounds), something only the
+  running program can do (a builtin that reaches the system or the
+  process, a foreign function, a package-level `let mut`), or what the
+  evaluator does not compute yet (floats, strings, most builtins). Its
+  budget is a hundred million steps, which `@steps(n)` before it
+  replaces (SYNTAX.md §16), so that what a package means depends on its
+  sources and on no flag; a `let` it reads is evaluated on a `let`'s
+  budget. The language server does not evaluate a `const`; `deox
+  check` and every build do.
 - **Package-level values** own their data and cannot be moved; copy them.
   Every task can reach one, so its type is held to what may cross a task
   boundary. A package-level `let` must be shareable (§6.3), as what a
@@ -4490,7 +4505,8 @@ it where some path has not is an error, at the read, that names the
 path. A variable that is moved from is unassigned again until it is
 assigned, under the same rule (§2.1).
 
-A package-level `let` or `let mut` has a value written or is an `@embed`;
+A package-level `let` or `let mut` has a value written or is an `@embed`,
+and a `const` has a value written;
 the order in which those values are computed is §11.17.
 
 Implementation status: in, but the error for a read of a variable never

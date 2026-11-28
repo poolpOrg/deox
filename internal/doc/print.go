@@ -79,6 +79,8 @@ func (p *printer) value(d *ast.ValueDecl) {
 	kw := "let "
 	if d.Mutable {
 		kw = "mut "
+	} else if d.Const {
+		kw = "const "
 	}
 	p.text(pub(d.Pub) + kw + d.Name)
 	if d.Type != nil {

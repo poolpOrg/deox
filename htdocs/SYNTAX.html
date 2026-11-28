@@ -116,7 +116,7 @@ as a name is an error that says so. <code>var</code> is reserved too, so that a
 <code>var x = ...</code> is told it is written <code>let mut x = ...</code>.</li>
 <li>Contextual keywords: <code>with from in link borrow default where</code>, and
 the words that open a declaration, <code>type struct enum interface
-import</code>. Each is a keyword in the one place the grammar expects it,
+import unit const</code>. Each is a keyword in the one place the grammar expects it,
 where no name can stand, and an ordinary name everywhere else: <code>with
 x = ...</code> opening a statement, <code>from p</code> and <code>where T: ...</code> after a
 result type, <code>for x in xs</code>, <code>link "lib"</code> opening a declaration,
@@ -166,6 +166,7 @@ import json "encoding/json"       // alias
 
 let limit = 10                    // immutable binding, inferred int
 let mut count: size = 0           // mutable binding, explicit type
+const crc32_of: [256]u32 = crc32_table()  // computed when the program is built
 
 pub fn add(a: int, b: int) -&gt; int {
     return a + b
@@ -187,7 +188,12 @@ unit deg = (math.pi / 180.0) * rad // a factor: literals and lets of constants</
 T</code> and <code>*mut T</code> as well. A bare <code>mut x = ...</code> is an error that says to
 write <code>let mut</code>, and <code>deox fix</code> writes it.</p>
 <p>Package-level <code>let</code> and <code>let mut</code> are allowed and initialised in import order
-(SPEC §8). Every task can reach them: a <code>let</code> must be shareable, so not a
+(SPEC §8). A package-level <code>const</code>, with or without <code>pub</code>, is a <code>let</code>
+whose value the compiler must compute when the program is built, by
+running the functions it calls (docs/consteval.md): it is read-only
+static data, and what keeps the compiler from computing it is an error
+that says why (SPEC §8). It has a value written; <code>const mut</code> is
+refused with the <code>let mut</code> that replaces it. Every task can reach them: a <code>let</code> must be shareable, so not a
 <code>ref mut</code> nor anything that holds one, and a <code>mut</code> trivially copyable. Names share one namespace and an inner declaration hides an
 outer one, except where a type is written: there a name means the
 nearest type of that name, so <code>fn u64() -&gt; u64</code> is allowed and hides
@@ -573,8 +579,9 @@ field    = name [ ":" pattern ]
 path     = name { "." name }</pre>
 <ul>
 <li>A bare name is, in this order: a variant of the subject's enum
-without payload; a package-level <code>let</code> of a number, rune, bool or
-string of the subject's type, compared (§20); otherwise a binding.</li>
+without payload; a package-level <code>let</code> or <code>const</code> of a number, rune,
+bool or string of the subject's type, compared (§20); otherwise a
+binding.</li>
 <li>A variant's payload is matched by position, <code>Deposit(n)</code>, even where
 it is built by name, <code>Deposit(amount: n)</code>.</li>
 <li>Alternatives joined by <code>|</code> bind no names: <code>A(x) | B(x)</code> is refused.</li>
@@ -1004,6 +1011,7 @@ A file-level attribute is the first non-comment line of the file.</p>
 @bench fn hash_1k(n: int) { }          // runs n iterations under deox test -bench
 @fuzz fn parse_never_panics(data: string) { }  // fed inputs by deox test -fuzz
 @embed("data/words.txt") let words: string   // the file's contents, read at build time
+@steps(1_000_000_000) const big: [4096]u64 = make()  // the most steps its evaluation may take
 @align(4096) let mut pml4: [512]u64 = [512]u64{}  // at a multiple of 4096 bytes
 @section(".text.boot") fn early() { }        // in that section of the object
 @export("kernel_main") fn kmain() { }        // a C symbol of that name, which C calls
@@ -1034,6 +1042,12 @@ is relative to the directory of the file that declares it, written
 with slashes, and stays below it: no <code>..</code>, no absolute path. The file
 is part of what the build depends on, so a change to it alone rebuilds.
 A <code>mut</code>, another type, or a value written as well is an error.</p>
+<p><code>@steps(n)</code> before a <code>const</code> replaces the budget of its evaluation, a
+hundred million steps, with <code>n</code>, a positive integer literal: one step
+is one expression evaluated. A <code>const</code> that needs more says so in its
+source, so that no flag changes what a package means. Before a <code>let</code>,
+which is evaluated as an optimization with a budget of its own, it is
+an error.</p>
 <p><code>@tag(KEY, VALUE)</code> goes before a struct's field, on its line or on one
 of its own, and nowhere else: two string literals, the key not empty, a
 key once per field. The compiler does not read tags; a fields loop does,
@@ -1193,8 +1207,8 @@ match t {
     Timed{ at, seq: _, event: _ }    =&gt; f"later, at {at}"
 }</pre>
 <p>A bare name in a pattern that may fail to match is compared, not bound,
-when it names a package-level <code>let</code> of a number, a rune, a bool or a
-string of the subject's type; any other name binds.</p>
+when it names a package-level <code>let</code> or <code>const</code> of a number, a rune, a
+bool or a string of the subject's type; any other name binds.</p>
 <pre class="code">let halt: u8 = 3
 match op {
     halt  =&gt; stop()                       // op == 3
