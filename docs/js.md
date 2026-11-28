@@ -1,6 +1,6 @@
 # A JavaScript FFI for the browser: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 to 4 of "How it
+Status: a sketch, being built step by step. Steps 1 to 5 of "How it
 would be built" are done, and their *Done* paragraphs say what was built
 and how it is tested; the rest is not decided. It is written to find out how a deoxlang program built for
 WebAssembly can call the page's JavaScript and be called by it, what
@@ -403,6 +403,46 @@ Each step is one pull request, with its tests:
    Tests: the error for an export that parks; JS calling an export
    while a task waits; an async export awaited from JS; events fed
    faster than read.
+
+   *Done.* In a build for `wasi/wasm32`, an `@export` whose parameters
+   and result all have a JavaScript kind is an export to JavaScript
+   (`checkJSExport`, internal/checker/js.go, recorded in
+   `Info.JSExports`): its parameters are borrowed, not a promise, and
+   its result is not a `[]u8`. The effects pass holds it to `@noblock`
+   as if written, with an error that says to return a promise; a closure
+   given to `js.promise` is not part of its reach, as a spawn's is not.
+   `TestJSExport` tests each error. The C backend (`jsExport`,
+   internal/cgen/js.go) writes a WebAssembly export of that name that
+   raises a string or bytes from a buffer of `dx_js_alloc`, a value from
+   a slot, which it drops after the call, and lowers the result, a
+   string's through `dx_js_ret_len` and `dx_js_ret_free`, with a line
+   of module `export` in the `deox.js` section. The call runs between
+   `dx_js_enter` and `dx_js_leave` (deox_wasi.c), which give the stack
+   limit of the stack it runs on, the module's own when the page calls
+   while the program waits, and count the depth under which a park
+   panics (deox_tasks.c), the runtime's guard for a `js.Func`, which the
+   checker does not see. deox_host.js's `start` returns, once the
+   program first waits or has ended, its wrapped exports and `done`,
+   the promise `run` now returns; an export wakes the program after the
+   call, so that what it started runs, and throws once it has ended.
+   `js.promise(f)` takes a number for a promise of the host's, which a
+   task of a builtin `run` resolves through `resolve_` and T's key, an
+   import wrapped as an `extern "js"` function, or rejects with the
+   error's message; since it is numbered as a waited promise is, a task
+   may also `wait` on it. `js.func(f)` copies a `fn(js.Value) ->
+   js.Value` to the heap, whose address the host's function passes to
+   the export `dx_js_invoke` with its arguments as an array; `Func`'s
+   drop frees it, and a call after throws. `js.events(target, name,
+   cap)` is an `Events` that a for loop drives rather than a channel:
+   its `next()` waits on a promise of the next event from
+   std/js/js_wasi.js, whose listener queues up to cap and drops the
+   oldest, so a task receiving waits on the page as one waiting on any
+   promise does, and the scheduler waits instead of finding a deadlock.
+   `TestWeb`'s `js exports` case runs, under node, exports of strings,
+   numbers, values and bytes called while the main task waits on
+   events, an async export awaited and another rejected, a `js.Func`
+   called, five events dispatched at once into a queue of two, and an
+   export called after the program has ended.
 6. **`std/dom`, an example page and a browser in CI.** `std/dom`, an
    example under `examples/web/` (a counter that fetches), and a test
    that serves it and drives a headless Chromium

@@ -1,7 +1,7 @@
 # A game framework through the FFI: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 to 4 are done;
-their *Done* paragraphs say what was built and how it is tested. The main
+Status: done. Every step of "How it would be built" has shipped, and
+its *Done* paragraph says what was built and how it is tested. The main
 thread is docs/gui.md's (#85). It is written to find out whether a C
 game framework can be used from deoxlang as it is written, through
 `import "SDL3/SDL.h"`, by a small game that CI plays without a screen,
@@ -378,11 +378,22 @@ Each step is one pull request with its tests.
    union's layout, and the
    persona page's line, which the website's owner changes.
 
+   *Done.* §9 says that a struct of floats is passed as C passes it
+   (with step 3), that an enum's constants are bound at clang's
+   values, and that a library bound to the first thread is called
+   inside `runtime.main_thread`, with examples/grid as the program
+   that does; §11.20 gives a C union's layout as the `@c` struct of its
+   bytes. The persona page's line on game engines is the website
+   owner's to change, now that a game on a C framework is tested. What
+   is left open is below: user data in callbacks (gui.md's
+   `ffi.Handle[T]`), union members by name, a check of which C
+   functions need the first thread, and SDL's own `main` on the mobile
+   targets.
+
 ## Open questions
 
-- **Which main-thread design.** This sketch first proposed
-  `runtime.lock_thread()` and now takes gui.md's `main_thread(f)`; the
-  choice between them is asked on #85 and decides step 2. If a binding
+- **Which functions need the first thread.** The design is settled:
+  gui.md's `main_thread(f)` landed and step 2 took it. If a binding
   should also say which of its functions need the first thread,
   `@main_thread` on an `extern "c"` declaration could make the runtime
   check it at the call (`is_main_thread`, one comparison) and panic
