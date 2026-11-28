@@ -4040,6 +4040,12 @@ Variadic C functions are in: a trailing `...` in an `extern "c"`
 declaration or pointer type takes any further arguments, each a value
 with C's representation and its own type, passed with C's promotions;
 each call site gets its own carrier across the stack switch.
+A C library that must be called on the process's first thread, as
+SDL's video functions and AppKit must, is called inside
+`runtime.main_thread` (§6.2), where every call of the task is made from
+that thread. examples/grid is a game on SDL3 so written, whose rules
+are deoxlang tested without SDL and whose frames CI checks by their
+pixels, headless and in a Cocoa window (docs/games.md).
 
 `deox bind HEADER` writes the declarations of a C header from what clang
 reads of it (`-ast-dump=json`, and `-E -dD` for the macros). It binds
@@ -4047,7 +4053,9 @@ what the header declares, the headers under a directory named after it,
 those under `-dir DIR`, and what those declarations use from elsewhere.
 A C typedef is an alias
 of its type, so it is written out as that type, and only a struct keeps
-a name. A C enum is an int: its constants become `ffi.c_int` constants.
+a name. A C enum is an int: its constants become `ffi.c_int` constants, at
+the values clang gives them, those of an enum it makes unsigned since
+none is negative included.
 A union is its bytes: an `@c @align(a) @size(n)` struct holding
 `bytes: [n]u8`, at the size and alignment clang gives it, which can be
 made, passed and held by value, and whose members are read through a
@@ -5479,7 +5487,12 @@ types (as the C types of the same width), `bool` (as C's `_Bool`),
 function pointers, `@c` structs, `@bits` structs (as a struct of their
 integer, §3.5), and fixed arrays of these, which C receives as a
 pointer. An `@c` struct is laid out as C lays out the
-struct with the same members in the same order. Everything else,
+struct with the same members in the same order. A C union has no type
+of its own: it is an `@c @align(a) @size(n)` struct holding one field,
+`bytes: [n]u8`, at the union's size and alignment, which C passes,
+returns and places in a struct as it does the union, and a member is
+read or written through a pointer to it converted with `ffi.as_ptr`
+(§9). Everything else,
 strings, collections, handles, enums, tuples, plain structs, has a
 layout of the implementation's choosing, which a program cannot
 observe in safe code and may not depend on in unsafe code.
