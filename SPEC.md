@@ -4413,7 +4413,7 @@ rune constant a `rune`. A named constant, `let K = 1 << 20`, has the
 type it was given or took, and is no longer untyped; `let M: u8 = 200`
 makes `M + 100` an addition of `u8`s, which does not fit. A rune
 constant is one character: there is no arithmetic on runes, so `'a' +
-1` is refused and the way is `rune(u32('a') + 1)`. A rune constant
+1` is refused and the way is `('a' as u32 + 1) as rune`. A rune constant
 outside the scalar values is an error.
 
 Implementation status: not yet in full. Constants are folded only where
