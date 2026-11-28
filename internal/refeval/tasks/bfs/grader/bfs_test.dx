@@ -1,0 +1,40 @@
+import "strings"
+
+fn show(g: Graph, a: string, b: string) -> string {
+    let p = g.path(a, b) or return "none"
+    return strings.join(p, ">")
+}
+
+fn sample() -> Graph {
+    let mut g = Graph.new()
+    g.connect("a", "b")
+    g.connect("a", "c")
+    g.connect("b", "d")
+    g.connect("c", "d")
+    g.connect("d", "e")
+    g.connect("x", "y")
+    return g
+}
+
+@test fn shortest() {
+    let g = sample()
+    assert(show(g, "a", "e") == "a>b>d>e", show(g, "a", "e"))
+    assert(show(g, "e", "a") == "e>d>b>a", show(g, "e", "a"))
+    assert(show(g, "c", "b") == "c>a>b", show(g, "c", "b"))
+    assert(show(g, "a", "a") == "a", "itself")
+    assert(show(g, "q", "q") == "q", "itself with no edges")
+}
+
+@test fn unreachable() {
+    let g = sample()
+    assert(show(g, "a", "y") == "none", "another component")
+    assert(show(g, "a", "zz") == "none", "an unknown node")
+    assert(show(g, "zz", "a") == "none", "from an unknown node")
+}
+
+@test fn long_chain() {
+    let mut g = Graph.new()
+    for i in 0..500 { g.connect(f"n{i}", f"n{i + 1}") }
+    let p = g.path("n0", "n500") or panic("a path")
+    assert(p.len() == 501, f"{p.len()}")
+}

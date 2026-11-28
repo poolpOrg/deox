@@ -1,0 +1,53 @@
+fn msg(r: Result[(), BankError]) -> string {
+    return match r {
+        Ok(_)  => "ok"
+        Err(e) => e.message()
+    }
+}
+
+fn bal(b: Bank, name: string) -> int { return b.balance(name) or -999 }
+
+@test fn moves_money() -> Result[(), BankError] {
+    let mut b = Bank.new()
+    b.open("ada")
+    b.open("bob")
+    b.deposit("ada", 100)?
+    b.withdraw("ada", 30)?
+    b.transfer("ada", "bob", 50)?
+    assert(bal(b, "ada") == 20 && bal(b, "bob") == 50, f"{bal(b, "ada")} {bal(b, "bob")}")
+    b.open("ada")
+    assert(bal(b, "ada") == 20, "opening again keeps the balance")
+    return Ok
+}
+
+@test fn errors() {
+    let mut b = Bank.new()
+    b.open("ada")
+    discard b.deposit("ada", 10)
+    assert(msg(b.withdraw("ada", 11)) == "ada has 10, wanted 11", msg(b.withdraw("ada", 11)))
+    assert(msg(b.deposit("eve", 5)) == "no account eve", "deposit to nobody")
+    assert(msg(b.deposit("ada", 0)) == "invalid amount 0", "zero")
+    assert(msg(b.withdraw("ada", -3)) == "invalid amount -3", "negative")
+    assert(msg(b.transfer("ada", "nobody", 5)) == "no account nobody", "to nobody")
+    assert(msg(b.transfer("nobody", "ada", 5)) == "no account nobody", "from nobody")
+    assert(msg(b.transfer("nobody", "ada", 0)) == "invalid amount 0", "the amount first")
+    assert(bal(b, "ada") == 10, "nothing changed")
+    match b.balance("zed") {
+        Err(NoAccount(n)) => assert(n == "zed", n)
+        _                 => panic("NoAccount")
+    }
+}
+
+fn boxed(b: mut Bank) -> Result[(), Error] {
+    b.withdraw("ada", 1)?
+    return Ok
+}
+
+@test fn is_an_error() {
+    let mut b = Bank.new()
+    b.open("ada")
+    match boxed(&b) {
+        Ok(_)  => panic("empty account")
+        Err(e) => assert(e.message() == "ada has 0, wanted 1", e.message())
+    }
+}

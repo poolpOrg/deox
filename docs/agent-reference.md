@@ -1,6 +1,6 @@
 # A reference for agents: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 and 2 are done;
+Status: a sketch, being built step by step. Steps 1 to 3 are done;
 their *Done* paragraphs say what was built and how it is tested. It is
 written to find out whether deoxlang can keep one of the promises of
 SPEC §1, goal 5, "a single reference document that fits in a context
@@ -261,6 +261,37 @@ Each step stands alone, with its own test:
    its first thirty tasks and `TestSolutions`, which grades every
    solution with no model. Test: `TestSolutions`, and a task whose
    solution is broken on purpose to show the grader fails it.
+
+   *Done.* internal/refeval holds thirty tasks, each a `task.md` that
+   gives the signatures to write and the file to write them in, a
+   `solution/` and a `grader/` of `_test.dx` files: a generic stack, an
+   enum of shapes, a JSON record, a configuration file whose errors are
+   an enum, a tokenizer and a calculator, a worker pool on channels, a
+   task scope, a race against a deadline, a counter under a mutex, an
+   HTTP handler, a command with flags, an LRU cache, a tree of `ref
+   mut` nodes, an iterator of one's own, operators on a vector type,
+   units as distinct types, and others over strings, collections,
+   `path`, `os` and the heap and deque. A grader is always a set of
+   tests, so a command is graded through a `run` function its `main`
+   calls; cases of input and output were not needed. A solution is
+   graded by putting its files and the grader's in one package and
+   running `deox test`'s runner over it: it passes when it checks and
+   every test passes. The package is a command, for step 4 to grow;
+   run bare, it grades the hand-written solutions. Tests:
+   `TestSolutions` grades every solution with no model, `TestTasks`
+   checks each task's shape (the prompt names every file of the
+   solution, which holds no test), and `TestGraderFails` grades a
+   solution that is wrong, one that does not check, and files that
+   are not a package's, under testdata/, and wants each to fail. The
+   tasks are formatted, `go test ./internal/format` holding them to
+   it. Writing the solutions met what the page does not say yet, for
+   step 6: a `Result` has no `is_err`; `x or 0 == 3` is `x or (0 ==
+   3)`, as the table of operators has it, a trap worth a mistake; a generic type's function is `fn Stack[T].new()`, called
+   `Stack[int].new()`; a `Duration` from a variable is
+   `time.milliseconds(n)`; `v * k` with a scalar calls `scale`, not
+   `mul`; an array literal is not a `List`; `m[k] = v` stores its key,
+   so a borrowed one needs `.copy()`; and an `OrderedMap` is not walked
+   with `for`, though the page offers it as the map to walk in order.
 4. **The runner.** `go run ./internal/refeval` in both modes, the JSON
    report, the comparison with the baseline, and the first baseline
    from a run by hand. Test: the runner against a fake API server in
