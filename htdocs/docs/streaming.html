@@ -28,7 +28,7 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>streaming.md</b></nav>
 <main>
 <h1 id="streaming-http-bodies-and-server-sent-events-a-design-sketch"><a href="#streaming-http-bodies-and-server-sent-events-a-design-sketch">Streaming HTTP bodies and server-sent events: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. Steps 1 to 4 of "How it would be
+<p>Status: a sketch, not a decision. Steps 1 to 5 of "How it would be
 built" are done, and their <em>Done</em> paragraphs say what was built and
 how it is tested; the rest is not implemented. It is
 written to find out what <code>std/net/http</code> needs so that a program reads a
@@ -153,7 +153,7 @@ its own when it is given none.</li>
 <li><strong>https.</strong> <code>https.Client.open</code> is the same over a <code>tls.Conn</code> when the
 server speaks HTTP/1.1, built from what http exports:
 <code>read_response_head</code> and <code>Deadline.release</code>. Over h2 the body is a
-stream's DATA frames, a different reader (step 5).</li>
+stream's DATA frames, a different reader (steps 5 and 6).</li>
 </ul>
 <h2 id="the-server"><a href="#the-server">The server</a></h2>
 <p>A handler that streams returns a response whose body a <code>Producer</code>
@@ -338,7 +338,7 @@ channels), so the producer is held in a private <code>@shareable</code> struct,
 sound because <code>streaming</code> bounds <code>P: shareable</code>. <code>check_response</code>
 refuses a streaming response with a Content-Length, a body of its
 own or a <code>take_over</code>. Over HTTP/2 a streaming response is answered
-with 500 until its server streams too. Tested by
+with 500 until step 5. Tested by
 <code>std/net/http/stream_test.dx</code>: three lines through <code>Client.open</code>,
 each made only once the test has read the one before, the server
 never more than one piece ahead; an empty piece, the trailers and a
@@ -348,7 +348,7 @@ reading a stream of mebibytes let go by a write timeout of 200 ms,
 with fewer than 64 made and none after; a failing producer read as
 "chunked body ended early"; a producer waiting on its stop ended by
 <code>serve_ctx</code>'s cancel, the body cut short; and the three refusals.
-<code>std/net/http2/core_test.dx</code> gets its 500. The tests of http,
+<code>std/net/http2/core_test.dx</code> got its 500, which step 5 replaced. The tests of http,
 http2, https, websocket and wss pass.</p>
 </li>
 <li>
@@ -379,11 +379,50 @@ a leading space; and the three refusals. <code>std/net/sse/http_test.dx</code>
 streams events from <code>http.streaming</code> to <code>Client.open</code>, each made
 once the one before is read.</p>
 </li>
-<li><strong>https.</strong> <code>https.Client.open</code> over HTTP/1.1, and over h2 a body
-that reads one stream's DATA frames, its window updated as the
-caller reads, so that h2's flow control is the back-pressure.
-Touches <code>std/net/https/https.dx</code>, <code>std/net/http2/client.dx</code>. Test:
-the end-to-end tests of steps 2 and 4 over TLS, with ALPN h2 and
+<li>
+<p><strong>HTTP/2 streams.</strong> Over h2, a body that reads one stream's DATA
+frames, its window updated as the caller reads, so that h2's flow
+control is the back-pressure; and the streaming server of step 3,
+which step 3 answered with 500 over h2, each piece asked for once
+the one before is within the window. Split from https (step 6),
+since its end-to-end tests need both ends. Touches
+<code>std/net/http2/</code>. Test: over cleartext h2, a producer streaming to
+<code>ClientConn.open</code> with each piece read before the next is made; a
+body of many windows read to its end; a reader that stops holding
+the producer at a window, and its dropped body stopping it; a
+failing producer, a HEAD and a stop.</p>
+<p><em>Done.</em> <code>ClientConn.open(req, stop)</code> returns the head and an
+<code>http2.Body</code>, an <code>io.Reader</code>, as <code>send</code> returns a response: the
+head goes on the call's reply, and the connection's task then puts
+the stream's pieces into a feed the body reads, a list behind a
+lock and a channel that says something came. The core holds back
+a streamed stream's window, padding apart, until the body says it
+has read half a window (<code>consumed</code>), so what the feed holds is one
+window at most; the connection's window still comes back as
+frames arrive. The body is not held to <code>max_body</code>, and dropping it
+before its end resets the stream, as a caller that gives up on
+<code>send</code> does. On a server, a streaming response's head goes out,
+and its handler's task, which has returned, asks the producer for
+each piece only when the connection's task says the one before is
+out (<code>hungry</code>), and stops when the stream ends first (<code>starved</code>);
+a piece has the write timeout of a response, and a failing
+producer resets the stream with INTERNAL_ERROR. <code>http</code> gains
+<code>Response.produce(stop)</code>, which asks a streaming response's
+producer for its next piece, for a server over a transport of its
+own. Tested by <code>std/net/http2/stream_test.dx</code> over cleartext h2,
+with a client whose <code>max_body</code> is 1024: three lines, each made once
+the one before is read, and the trailers after; a mebibyte in 16
+KiB pieces, sixteen windows, read to its end, and the same body
+refused whole by <code>send</code>; a reader that takes one byte holding the
+producer to fewer than 100 KiB, and its dropped body stopping it;
+a failing producer read as a reset; a HEAD that asks nothing; and
+a stop that ends a read with Cancelled. <code>core_test.dx</code> checks the
+frames of a fed stream. The tests of http, http2, https, websocket,
+wss and sse pass.</p>
+</li>
+<li><strong>https.</strong> <code>https.Client.open</code> over HTTP/1.1, and over h2 with
+step 5's body. Touches <code>std/net/https/https.dx</code>. Test: the
+end-to-end tests of steps 2 and 4 over TLS, with ALPN h2 and
 without.</li>
 <li><strong>Scopes.</strong> Once docs/scopes.md step 3 lands: a body read inside a
 scope ended by its deadline and by a sibling's error. Test only, if
@@ -403,7 +442,7 @@ Step 2 can ship without it.</li>
 <code>Producer</code>, as <code>Handler</code> is, pulled with <code>next</code>.</li>
 <li>**One <code>Incoming</code> for https over h2.** <code>Incoming[S]</code> is generic over
 the stream of HTTP/1.1; an h2 body is not a <code>Body[S]</code>. <code>https</code> may
-need an <code>Incoming</code> of its own whose body is either. Decided at step 5.</li>
+need an <code>Incoming</code> of its own whose body is either. Decided at step 6.</li>
 <li><strong>Reconnection.</strong> A browser's <code>EventSource</code> reconnects after <code>retry</code>
 with <code>Last-Event-ID</code>. <code>sse</code> gives <code>last_id()</code> and <code>retry</code> and leaves
 reconnecting to the caller; a <code>sse.follow(client, req)</code> that does it

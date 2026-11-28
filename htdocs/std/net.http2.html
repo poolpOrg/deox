@@ -49,7 +49,11 @@ taken and its window given back as it arrives, up to the body
 limit, and a handler that is slow, or never looks at its request,
 holds nothing up. A request body past http&#39;s max_body is answered
 with 413 and its stream reset; a response waits for the peer&#39;s
-window, a frame per stream in turn.</p>
+window, a frame per stream in turn. Two bodies stream instead, and
+their window is their back-pressure: one that ClientConn.open
+returns, whose stream&#39;s window comes back only as it is read, and
+a handler&#39;s streaming response (http.streaming), whose next piece
+is asked for only once the one before is within the peer&#39;s window.</p>
 <p>Both ends are written for a peer that means harm, and each bound is
 a field of Limits or of http&#39;s settings:</p>
 <ul>
@@ -146,6 +150,15 @@ symbol.</p>
 <li><a href="#ClientConn.usable"><code>pub fn (cc: ClientConn) usable() -&gt; bool</code></a></li>
 <li><a href="#ClientConn.close"><code>pub fn (cc: ClientConn) close()</code></a></li>
 <li><a href="#ClientConn.send"><code>pub fn (cc: ClientConn) send(req: http.Request, stop: chan ()) -&gt; Result[http.Response, Error]</code></a></li>
+<li><a href="#ClientConn.open"><code>pub fn (cc: ClientConn) open(req: http.Request, stop: chan ()) -&gt; Result[(http.Response, Body), Error]</code></a></li>
+</ul>
+</li>
+<li><a href="#Body"><code>pub struct Body { ... }</code></a>
+<ul>
+<li><a href="#Body.next"><code>pub fn (b: mut Body) next(max: size) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#Body.read"><code>pub fn (b: mut Body) read(max: size) -&gt; Result[string, io.Error]</code></a></li>
+<li><a href="#Body.finished"><code>pub fn (b: Body) finished() -&gt; bool</code></a></li>
+<li><a href="#Body.trailers"><code>pub fn (b: Body) trailers() -&gt; http.Headers</code></a></li>
 </ul>
 </li>
 </ul>
@@ -356,6 +369,48 @@ http&#39;s Cancelled.</p>
 <p>Unprocessed says that the server did not act on the request,
 which may then be sent again on another connection: the
 connection was going away, or ended before the request was on it.</p>
+</div>
+<h4 id="ClientConn.open"><a href="#ClientConn.open">fn (ClientConn) open</a></h4>
+<div class="method">
+<pre>pub fn (cc: <a href="#ClientConn">ClientConn</a>) open(req: <a href="net.http.html#Request">http.Request</a>, stop: chan ()) -&gt; <a href="prelude.html#Result">Result</a>[(<a href="net.http.html#Response">http.Response</a>, <a href="#Body">Body</a>), <a href="#Error">Error</a>]</pre>
+<p>send that returns once the head of the response is in, with the
+body to read as it arrives: the response&#39;s body is &#34;&#34; and its
+trailers are the Body&#39;s, once it is finished. The stream&#39;s window
+is given back as the body is read, so a server sends no more than a
+window ahead of the reader, and the body is not held to max_body.
+Dropping the Body before its end resets the stream.</p>
+</div>
+<h3 id="Body"><a href="#Body">struct Body</a></h3>
+<pre>pub struct Body {
+    // private fields omitted
+}</pre>
+<p>The body of a response that open returned, read as it arrives over
+its stream. It is an io.Reader. Dropping it before its end resets
+the stream.</p>
+<h4 id="Body.next"><a href="#Body.next">fn (Body) next</a></h4>
+<div class="method">
+<pre>pub fn (b: mut <a href="#Body">Body</a>) next(max: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>Up to max bytes of the body, waiting for at least one; &#34;&#34; at its
+end. A stream that ends short, by a reset or the end of the
+connection, fails with the error that ended it; stop, receiving or
+closing while a read waits, with http&#39;s Cancelled, and the stream
+is reset.</p>
+</div>
+<h4 id="Body.read"><a href="#Body.read">fn (Body) read</a></h4>
+<div class="method">
+<pre>pub fn (b: mut <a href="#Body">Body</a>) read(max: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
+<p>next as an io.Reader: http&#39;s Io error is the stream&#39;s, any other
+is io.Error.Data with the message.</p>
+</div>
+<h4 id="Body.finished"><a href="#Body.finished">fn (Body) finished</a></h4>
+<div class="method">
+<pre>pub fn (b: <a href="#Body">Body</a>) finished() -&gt; bool</pre>
+<p>Whether the body has been read to its end, or ended short.</p>
+</div>
+<h4 id="Body.trailers"><a href="#Body.trailers">fn (Body) trailers</a></h4>
+<div class="method">
+<pre>pub fn (b: <a href="#Body">Body</a>) trailers() -&gt; <a href="net.http.html#Headers">http.Headers</a></pre>
+<p>The trailers that followed the body, once it is finished.</p>
 </div>
 </main>
 

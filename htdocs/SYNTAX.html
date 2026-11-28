@@ -922,6 +922,7 @@ left.</p>
 unary     -x   !x   ~x   &amp;x   *p   &lt;-ch   ref x   ref mut x   weak h
                                         (&amp; only at a call site; * only in unsafe)
 as        x as T                        (-x as u8 converts -x; a * b as f64 converts b)
+power     **                            (-x ** 2 and a ** b ** c refused)
 mul       *   /   %   &lt;&lt;   &gt;&gt;   &amp;
 add       +   -   |   ^
 compare   ==   !=   &lt;   &lt;=   &gt;   &gt;=
@@ -999,6 +1000,16 @@ A change of scale is named on the type it goes to:
 <code>i32.checked_sub(a, b)</code>, each for <code>add</code>, <code>sub</code> and <code>mul</code>. The power
 is named the same way, <code>i64.pow(x, n)</code>, which traps, and
 <code>wrapping_pow</code>, <code>saturating_pow</code> and <code>checked_pow</code>, with <code>n</code> a <code>u64</code>.</li>
+<li><code>x ** n</code> is the power (SPEC §4.3): <code>T.pow(x, n)</code> on an integer, with
+<code>n</code> a <code>u64</code> (<code>x ** k as u64</code> for a signed <code>k</code>), the library's <code>pow</code>
+on two floats of one type, and the method <code>fn (x: T) pow(n: u64) -&gt;
+T</code> on a type of the program's own. It binds tighter than <code>*</code> and
+looser than <code>as</code> and the prefix operators, and the two readings
+other languages disagree on are refused rather than chosen: <code>-x ** 2</code>
+asks for <code>-(x ** 2)</code> or <code>(-x) ** 2</code>, and <code>a ** b ** c</code> for the
+parentheses. There is no <code>**=</code>. Where a type or an operand begins,
+<code>**</code> is two stars: <code>**T</code> is a pointer to a pointer and <code>**pp</code>
+dereferences twice, but <code>a**p</code> is a power, and <code>a * *p</code> the product.</li>
 <li>A conversion is written <code>x as T</code>, not as a call: <code>x as i32</code> widens
 or traps on narrowing (SPEC §4.4). The two that change the value are
 calls on the type: <code>i8.truncate(x)</code> chops bits; <code>u8.saturate(x)</code> clamps,

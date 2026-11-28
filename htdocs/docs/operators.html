@@ -433,12 +433,38 @@ computed equal to the run time's (and held static data by
 <code>TestSecrets</code> for the refusals. SPEC §4.3 and §4.6 and SYNTAX.md §14
 say the rule.</p>
 </li>
-<li>**<code>**</code>.** The token (internal/lexer, internal/token), its precedence
+<li>
+<p>**<code>**</code>.** The token (internal/lexer, internal/token), its precedence
 and the two refusals (internal/parser), the formatter, and the
 checker's three cases. Test: lexer and parser tests, <code>deox fmt</code>
 idempotent on it, <code>a**p</code> refused with its fix, <code>math.pow</code> called
 for floats under <code>mathsame.dx</code>, <code>x ** 100</code> on <code>bigint.Int</code> equal to
-<code>x.pow(100)</code>.</li>
+<code>x.pow(100)</code>.</p>
+<p><em>Done.</em> The lexer reads <code>**</code> as one token, <code>token.POW</code>, and the
+parser makes it the two stars it was where a type or an operand
+begins (<code>splitPow</code> in internal/parser), so <code>**T</code>, <code>**mut T</code> and
+<code>**pp</code> read as before; a unit's <code>s**2</code> takes the token. In an
+expression <code>**</code> binds tighter than <code>*</code> and looser than <code>as</code> and the
+prefix operators, and <code>parsePow</code> refuses <code>-x ** 2</code> (and <code>~x ** 2</code>)
+and <code>a ** b ** c</code> with the parentheses to write, quoting the source.
+<code>power</code> in internal/checker/power.go checks <code>x ** y</code> as a call
+recorded in <code>OpCalls</code>: on an integer <code>T.pow(x, y)</code>, checked by
+<code>intOp</code>, so it traps and is computed as step 4 built it; on two
+floats of one type a <code>CallBuiltin</code> "pow", which both backends
+compile as a call of the library's <code>pow</code> or <code>powf</code> (<code>powf</code> joins
+<code>libmCalls</code>); on a type with <code>fn (x: T) pow(n: u64) -&gt; T</code> the call
+<code>x.pow(n)</code>. A constant base takes the type wanted of it. A signed
+exponent, floats of two types, an <code>f16</code>, a unit, a secret, a <code>pow</code>
+of another shape or none, and <code>x ** p</code> with a pointer <code>p</code> (which
+asks for <code>x * *p</code>) are each refused. Tested by <code>TestOperators</code> in
+internal/lexer, <code>TestPower</code> and <code>TestMessages</code> in internal/parser,
+<code>TestTreeIsFormatted</code> over the new files, ok/powop.dx under both
+backends (integers, floats, a <code>Mod7</code> with <code>pow</code>, the order of the
+operands, a trap), <code>mathsame.dx</code> with <code>**</code> beside <code>math.pow</code>,
+<code>powers_and_roots</code> in std/math/bigint (<code>x ** 100 == x.pow(100)</code>),
+err/powop.dx, and the tree-sitter corpus. SPEC §4.3 and SYNTAX.md
+§14 say the rule.</p>
+</li>
 <li>**<code>ring</code> and <code>field</code>.** The markers in internal/types/types.go and
 <code>implements</code> in internal/checker/checker.go, <code>zero</code> and <code>one</code> on the
 built-in numbers, and the C generator's choice per instance.

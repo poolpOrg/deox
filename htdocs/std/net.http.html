@@ -139,6 +139,7 @@ the same of a connection a client dialed.</p>
 <li><a href="#Response"><code>pub struct Response { ... }</code></a>
 <ul>
 <li><a href="#Response.is_streaming"><code>pub fn (r: Response) is_streaming() -&gt; bool</code></a></li>
+<li><a href="#Response.produce"><code>pub fn (r: Response) produce(stop: chan ()) -&gt; Result[Option[string], Error]</code></a></li>
 <li><a href="#Response.ok"><code>pub fn (r: Response) ok() -&gt; bool</code></a></li>
 <li><a href="#Response.take_over"><code>pub fn (r: mut Response) take_over() -&gt; Taking</code></a></li>
 <li><a href="#Response.wants_take_over"><code>pub fn (r: Response) wants_take_over() -&gt; bool</code></a></li>
@@ -565,6 +566,15 @@ its trailers.</p>
 <div class="method">
 <pre>pub fn (r: <a href="#Response">Response</a>) is_streaming() -&gt; bool</pre>
 <p>Whether the body of the response is made as it is sent (streaming).</p>
+</div>
+<h4 id="Response.produce"><a href="#Response.produce">fn (Response) produce</a></h4>
+<div class="method">
+<pre>pub fn (r: <a href="#Response">Response</a>) produce(stop: chan ()) -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#Option">Option</a>[string], <a href="#Error">Error</a>]</pre>
+<p>The next piece of a streaming response&#39;s body, asked of its
+producer, or None at its end; None at once for a response that does
+not stream. For a server over a transport of its own, which asks
+for each piece once the one before is sent; copies of the response
+share the producer.</p>
 </div>
 <h4 id="Response.ok"><a href="#Response.ok">fn (Response) ok</a></h4>
 <div class="method">
