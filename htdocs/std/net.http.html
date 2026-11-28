@@ -32,7 +32,9 @@
 <p>HTTP/1.1 over net: a client that follows redirects and reads
 Content-Length, chunked and close-delimited bodies, and a server
 that keeps connections alive and hands each request to a Handler.
-Bodies are strings held whole. This package speaks http:// only and
+Bodies are strings held whole; read_response_head gives a response&#39;s
+body as a Body instead, a Reader of it as it arrives, in constant
+memory however long it is. This package speaks http:// only and
 links nothing; <code>https</code> is the same client and server over TLS, built
 from what is exported here for any transport: outgoing, exchange_on,
 redirected and deadline for a client, keeper and serve_stream for a
@@ -85,6 +87,7 @@ the same of a connection a client dialed.</p>
 <li><a href="#read_request_with"><code>pub fn read_request_with[R: io.Reader](r: mut io.BufReader[R], lim: Limits) -&gt; Result[Option[Request], Error]</code></a></li>
 <li><a href="#read_response"><code>pub fn read_response[R: io.Reader](r: mut io.BufReader[R], head: bool) -&gt; Result[Response, Error]</code></a></li>
 <li><a href="#read_response_with"><code>pub fn read_response_with[R: io.Reader](r: mut io.BufReader[R], head: bool, lim: Limits) -&gt; Result[Response, Error]</code></a></li>
+<li><a href="#read_response_head"><code>pub fn read_response_head[R: io.Reader](r: own io.BufReader[R], head: bool, lim: Limits) -&gt; Result[(Response, Body[R]), Error]</code></a></li>
 <li><a href="#format_request"><code>pub fn format_request(req: Request) -&gt; string</code></a></li>
 <li><a href="#check_request"><code>pub fn check_request(req: Request) -&gt; Result[(), Error]</code></a></li>
 <li><a href="#write_request"><code>pub fn write_request[W: io.Writer](w: mut W, req: Request) -&gt; Result[(), Error]</code></a></li>
@@ -137,6 +140,14 @@ the same of a connection a client dialed.</p>
 <li><a href="#Response.take_over"><code>pub fn (r: mut Response) take_over() -&gt; Taking</code></a></li>
 <li><a href="#Response.wants_take_over"><code>pub fn (r: Response) wants_take_over() -&gt; bool</code></a></li>
 <li><a href="#Response.refuse_take_over"><code>pub fn (r: mut Response) refuse_take_over() -&gt; bool</code></a></li>
+</ul>
+</li>
+<li><a href="#Body"><code>pub struct Body[R: io.Reader] { ... }</code></a>
+<ul>
+<li><a href="#Body.next"><code>pub fn (b: mut Body[R]) next(max: size) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#Body.read"><code>pub fn (b: mut Body[R]) read(max: size) -&gt; Result[string, io.Error]</code></a></li>
+<li><a href="#Body.finished"><code>pub fn (b: Body[R]) finished() -&gt; bool</code></a></li>
+<li><a href="#Body.into_source"><code>pub fn (b: own Body[R]) into_source() -&gt; io.BufReader[R]</code></a></li>
 </ul>
 </li>
 <li><a href="#Client"><code>pub struct Client { ... }</code></a>
@@ -250,6 +261,13 @@ headers say.</p>
 <h3 id="read_response_with"><a href="#read_response_with">fn read_response_with</a></h3>
 <pre>pub fn read_response_with[R: <a href="io.html#Reader">io.Reader</a>](r: mut <a href="io.html#BufReader">io.BufReader</a>[R], head: bool, lim: <a href="#Limits">Limits</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Response">Response</a>, <a href="#Error">Error</a>]</pre>
 <p>read_response under limits of the caller&#39;s.</p>
+<h3 id="read_response_head"><a href="#read_response_head">fn read_response_head</a></h3>
+<pre>pub fn read_response_head[R: <a href="io.html#Reader">io.Reader</a>](r: own <a href="io.html#BufReader">io.BufReader</a>[R], head: bool, lim: <a href="#Limits">Limits</a>) -&gt; <a href="prelude.html#Result">Result</a>[(<a href="#Response">Response</a>, <a href="#Body">Body</a>[R]), <a href="#Error">Error</a>]</pre>
+<p>Reads a response up to the end of its headers, under limits of the
+caller&#39;s but for max_body, and gives it with an empty body and the
+Body that follows it, to read as it arrives. For a HEAD request, or
+a status without a body, the Body is empty whatever the headers
+say.</p>
 <h3 id="format_request"><a href="#format_request">fn format_request</a></h3>
 <pre>pub fn format_request(req: <a href="#Request">Request</a>) -&gt; string</pre>
 <p>The request on the wire: the request line, Host first, the headers,
@@ -530,6 +548,42 @@ returns None.</p>
 will be none, wait() returning None, and whether anybody did. For
 a server that cannot hand its connection over, which then answers
 with something else.</p>
+</div>
+<h3 id="Body"><a href="#Body">struct Body</a></h3>
+<pre>pub struct Body[R: <a href="io.html#Reader">io.Reader</a>] {
+    // private fields omitted
+}</pre>
+<p>The body of one message as it arrives, read from the buffered
+stream it came on as its headers frame it: a Content-Length, chunks
+or the end of the stream. It is an io.Reader, so io.buffered reads
+it by line and io.copy writes it on. A read hands out what has
+arrived, up to what was asked, and holds no more than the buffer
+in front of the stream and one chunk-size line: a body of any size
+is read in constant memory, and Limits.max_body does not apply.
+What can be read two ways is refused as read_response refuses it.</p>
+<h4 id="Body.next"><a href="#Body.next">fn (Body) next</a></h4>
+<div class="method">
+<pre>pub fn (b: mut <a href="#Body">Body</a>[R]) next(max: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>Up to max bytes of the body, waiting for at least one; &#34;&#34; at its
+end. The errors are http&#39;s: Malformed for a body cut short or
+framed wrong, Io for the stream&#39;s own.</p>
+</div>
+<h4 id="Body.read"><a href="#Body.read">fn (Body) read</a></h4>
+<div class="method">
+<pre>pub fn (b: mut <a href="#Body">Body</a>[R]) read(max: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
+<p>next as an io.Reader: an Io error is the stream&#39;s, any other is
+io.Error.Data with the message.</p>
+</div>
+<h4 id="Body.finished"><a href="#Body.finished">fn (Body) finished</a></h4>
+<div class="method">
+<pre>pub fn (b: <a href="#Body">Body</a>[R]) finished() -&gt; bool</pre>
+<p>Whether the body has been read to its end.</p>
+</div>
+<h4 id="Body.into_source"><a href="#Body.into_source">fn (Body) into_source</a></h4>
+<div class="method">
+<pre>pub fn (b: own <a href="#Body">Body</a>[R]) into_source() -&gt; <a href="io.html#BufReader">io.BufReader</a>[R]</pre>
+<p>The buffered stream the body came on. Once the body is finished,
+what the buffer holds is what follows it on the stream.</p>
 </div>
 <h3 id="Client"><a href="#Client">struct Client</a></h3>
 <pre>pub struct Client {

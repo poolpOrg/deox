@@ -29,14 +29,16 @@
 <main>
 <h1>package time</h1>
 <p><code>import &quot;time&quot;</code></p>
-<p>Clocks, durations, sleeping, timers that deliver on channels, and
-calendar dates with their RFC 3339 text. A target with no system
-(none/ARCH) has the durations, the dates and the zones, and no clock:
+<p>Clocks, durations, sleeping, timers that deliver on channels,
+calendar dates with their RFC 3339 text, and days with no time of
+day (day.dx). A target with no system (none/ARCH) has the
+durations, the dates, the days and the zones, and no clock:
 clock.dx is the part that asks the system.</p>
 <pre><code>let start = time.now()
 time.sleep(time.milliseconds(250))
 print(f&#34;took {time.since(start)}&#34;)
 print(time.now_utc().format())     // 2026-11-18T12:34:56.789012345Z</code></pre>
+<p>Calendar days: a date with no time of day and no zone.</p>
 <p>Named time zones from the IANA database, read from the system&#39;s
 compiled TZif files (RFC 8536). A zone is a table of the instants
 at which its offset changed, the local time type in force after
@@ -75,6 +77,9 @@ Unix time, as everywhere else in this package.</p>
 <li><a href="#local"><code>pub fn local(secs: int) -&gt; Date</code></a></li>
 <li><a href="#now_utc"><code>pub fn now_utc() -&gt; Date</code></a></li>
 <li><a href="#now_local"><code>pub fn now_local() -&gt; Date</code></a></li>
+<li><a href="#day"><code>pub fn day(year: int, month: int, day: int) -&gt; Option[Day]</code></a></li>
+<li><a href="#day_from_days"><code>pub fn day_from_days(n: int) -&gt; Day</code></a></li>
+<li><a href="#parse_day"><code>pub fn parse_day(s: string) -&gt; Option[Day]</code></a></li>
 <li><a href="#sleep_or"><code>pub fn sleep_or(d: Duration, stop: chan ()) -&gt; bool</code></a></li>
 <li><a href="#after"><code>pub fn after(d: Duration) -&gt; chan ()</code></a></li>
 <li><a href="#timer"><code>pub fn timer(d: Duration) -&gt; Timer</code></a></li>
@@ -110,8 +115,27 @@ Unix time, as everywhere else in this package.</p>
 <li><a href="#Date.equals"><code>pub fn (d: Date) equals(other: Date) -&gt; bool</code></a></li>
 <li><a href="#Date.format"><code>pub fn (d: Date) format() -&gt; string</code></a></li>
 <li><a href="#Date.format_date"><code>pub fn (d: Date) format_date() -&gt; string</code></a></li>
+<li><a href="#Date.to_day"><code>pub fn (d: Date) to_day() -&gt; Day</code></a></li>
 <li><a href="#Date.in_zone"><code>pub fn (d: Date) in_zone(zone: Zone) -&gt; Date</code></a></li>
 <li><a href="#Date.format_zone"><code>pub fn (d: Date) format_zone(zone: Zone) -&gt; string</code></a></li>
+</ul>
+</li>
+<li><a href="#Day"><code>pub struct Day { ... }</code></a>
+<ul>
+<li><a href="#Day.days"><code>pub fn (d: Day) days() -&gt; int</code></a></li>
+<li><a href="#Day.year"><code>pub fn (d: Day) year() -&gt; int</code></a></li>
+<li><a href="#Day.month"><code>pub fn (d: Day) month() -&gt; int</code></a></li>
+<li><a href="#Day.day"><code>pub fn (d: Day) day() -&gt; int</code></a></li>
+<li><a href="#Day.weekday"><code>pub fn (d: Day) weekday() -&gt; int</code></a></li>
+<li><a href="#Day.yearday"><code>pub fn (d: Day) yearday() -&gt; int</code></a></li>
+<li><a href="#Day.is_month_end"><code>pub fn (d: Day) is_month_end() -&gt; bool</code></a></li>
+<li><a href="#Day.add_days"><code>pub fn (d: Day) add_days(n: int) -&gt; Day</code></a></li>
+<li><a href="#Day.days_since"><code>pub fn (d: Day) days_since(other: Day) -&gt; int</code></a></li>
+<li><a href="#Day.add_months"><code>pub fn (d: Day) add_months(n: int) -&gt; Day</code></a></li>
+<li><a href="#Day.add_years"><code>pub fn (d: Day) add_years(n: int) -&gt; Day</code></a></li>
+<li><a href="#Day.compare"><code>pub fn (d: Day) compare(other: Day) -&gt; int</code></a></li>
+<li><a href="#Day.format"><code>pub fn (d: Day) format() -&gt; string</code></a></li>
+<li><a href="#Day.at"><code>pub fn (d: Day) at(hour: int, minute: int, second: int, offset: int) -&gt; Date</code></a></li>
 </ul>
 </li>
 <li><a href="#Timer"><code>pub struct Timer { ... }</code></a>
@@ -243,6 +267,19 @@ None for anything else or an impossible date.</p>
 <pre>pub fn now_local() -&gt; <a href="#Date">Date</a></pre>
 <p>The current date and time in the system&#39;s local zone, with that
 zone&#39;s offset at this moment.</p>
+<h3 id="day"><a href="#day">fn day</a></h3>
+<pre>pub fn day(year: int, month: int, day: int) -&gt; <a href="prelude.html#Option">Option</a>[<a href="#Day">Day</a>]</pre>
+<p>The day year-month-day, or None when the month is not 1 to 12 or
+the day not in it: time.day(2026, 2, 30) is None.</p>
+<h3 id="day_from_days"><a href="#day_from_days">fn day_from_days</a></h3>
+<pre>pub fn day_from_days(n: int) -&gt; <a href="#Day">Day</a></pre>
+<p>The day n days after 1970-01-01, before it when n is negative.</p>
+<h3 id="parse_day"><a href="#parse_day">fn parse_day</a></h3>
+<pre>pub fn parse_day(s: string) -&gt; <a href="prelude.html#Option">Option</a>[<a href="#Day">Day</a>]</pre>
+<p>The day that format() writes: an optional minus sign, a year of at
+least four digits, then -MM-DD. None for any other text, a time or
+an offset after the day included, and for a day that does not
+exist.</p>
 <h3 id="sleep_or"><a href="#sleep_or">fn sleep_or</a></h3>
 <pre>pub fn sleep_or(d: <a href="#Duration">Duration</a>, stop: chan ()) -&gt; bool</pre>
 <p>Parks the task for d, or until stop is closed or has a value, which
@@ -428,6 +465,12 @@ f-string shows for a Date.</p>
 <pre>pub fn (d: <a href="#Date">Date</a>) format_date() -&gt; string</pre>
 <p>The date only: 2026-11-18.</p>
 </div>
+<h4 id="Date.to_day"><a href="#Date.to_day">fn (Date) to_day</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Date">Date</a>) to_day() -&gt; <a href="#Day">Day</a></pre>
+<p>The day the date&#39;s fields show, at its own offset: 23:30-05:00 on
+the 1st is the 1st, though it is the 2nd in UTC.</p>
+</div>
 <h4 id="Date.in_zone"><a href="#Date.in_zone">fn (Date) in_zone</a></h4>
 <div class="method">
 <pre>pub fn (d: <a href="#Date">Date</a>) in_zone(zone: <a href="#Zone">Zone</a>) -&gt; <a href="#Date">Date</a></pre>
@@ -441,6 +484,91 @@ offset always numeric, then the zone&#39;s abbreviation:
 <code>2026-07-01T14:00:00+02:00 CEST</code>, <code>2026-01-01T12:00:00+00:00 UTC</code>.
 An offset that is not whole minutes shows its seconds, as the
 local mean times do: <code>1900-01-01T00:09:21+00:09:21 LMT</code>.</p>
+</div>
+<h3 id="Day"><a href="#Day">struct Day</a></h3>
+<pre>pub struct Day {
+    // private fields omitted
+}</pre>
+<p>A day of the proleptic Gregorian calendar, with no time and no
+zone: a due date, a settlement date, a birthday. It is the number
+of days since 1970-01-01, so it copies like an integer and is
+equal, ordered and hashed by that number.</p>
+<h4 id="Day.days"><a href="#Day.days">fn (Day) days</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Day">Day</a>) days() -&gt; int</pre>
+<p>The days since 1970-01-01, negative before it.</p>
+</div>
+<h4 id="Day.year"><a href="#Day.year">fn (Day) year</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Day">Day</a>) year() -&gt; int</pre>
+<p>The year; 0 is 1 BC and negative years lie before it.</p>
+</div>
+<h4 id="Day.month"><a href="#Day.month">fn (Day) month</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Day">Day</a>) month() -&gt; int</pre>
+<p>The month, 1 to 12.</p>
+</div>
+<h4 id="Day.day"><a href="#Day.day">fn (Day) day</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Day">Day</a>) day() -&gt; int</pre>
+<p>The day of the month, from 1.</p>
+</div>
+<h4 id="Day.weekday"><a href="#Day.weekday">fn (Day) weekday</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Day">Day</a>) weekday() -&gt; int</pre>
+<p>The day of the week, Sunday being 0 and Saturday 6, as
+Date.weekday() counts.</p>
+</div>
+<h4 id="Day.yearday"><a href="#Day.yearday">fn (Day) yearday</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Day">Day</a>) yearday() -&gt; int</pre>
+<p>The day of the year, the 1st of January being 1.</p>
+</div>
+<h4 id="Day.is_month_end"><a href="#Day.is_month_end">fn (Day) is_month_end</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Day">Day</a>) is_month_end() -&gt; bool</pre>
+<p>Whether d is the last day of its month.</p>
+</div>
+<h4 id="Day.add_days"><a href="#Day.add_days">fn (Day) add_days</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Day">Day</a>) add_days(n: int) -&gt; <a href="#Day">Day</a></pre>
+<p>The day n days later, earlier when n is negative.</p>
+</div>
+<h4 id="Day.days_since"><a href="#Day.days_since">fn (Day) days_since</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Day">Day</a>) days_since(other: <a href="#Day">Day</a>) -&gt; int</pre>
+<p>The number of days from other to d: d.add_days(k).days_since(d) is k.</p>
+</div>
+<h4 id="Day.add_months"><a href="#Day.add_months">fn (Day) add_months</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Day">Day</a>) add_months(n: int) -&gt; <a href="#Day">Day</a></pre>
+<p>The same day of the month n months later, earlier when n is
+negative, or the last day of that month when it is shorter:
+2026-01-31 plus one month is 2026-02-28.</p>
+</div>
+<h4 id="Day.add_years"><a href="#Day.add_years">fn (Day) add_years</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Day">Day</a>) add_years(n: int) -&gt; <a href="#Day">Day</a></pre>
+<p>The same day n years later, earlier when n is negative; the 29th
+of February becomes the 28th in a common year.</p>
+</div>
+<h4 id="Day.compare"><a href="#Day.compare">fn (Day) compare</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Day">Day</a>) compare(other: <a href="#Day">Day</a>) -&gt; int</pre>
+<p>Negative, zero or positive as d is before, the same as or after
+other: what &lt;, &lt;=, &gt; and &gt;= compare.</p>
+</div>
+<h4 id="Day.format"><a href="#Day.format">fn (Day) format</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Day">Day</a>) format() -&gt; string</pre>
+<p>ISO 8601: 2026-11-28, the year with at least four digits and a
+minus sign before year 0; what an f-string shows for a Day.</p>
+</div>
+<h4 id="Day.at"><a href="#Day.at">fn (Day) at</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Day">Day</a>) at(hour: int, minute: int, second: int, offset: int) -&gt; <a href="#Date">Date</a></pre>
+<p>The instant at hour:minute:second on d, shown in the zone offset
+seconds east of UTC: d.at(12, 0, 0, 3600) is noon at +01:00.</p>
 </div>
 <h3 id="Timer"><a href="#Timer">struct Timer</a></h3>
 <pre>pub struct Timer {
