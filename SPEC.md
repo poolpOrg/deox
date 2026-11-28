@@ -2555,14 +2555,21 @@ visibility, and import.
   A `let` whose initialiser calls functions is computed by the compiler
   when what it reaches is pure and it is given constants
   (docs/consteval.md): integer arithmetic of up to 64 bits with the
-  traps of §4.3 and its named forms, `bool`, `rune`, and arrays, tuples,
-  structs and enums of them, through loops, matches, methods and generic
-  functions. A `Secret[T]` may be made, from a constant or as a
+  traps of §4.3 and its named forms, `bool`, `rune`, `f32` and `f64`,
+  and arrays, tuples, structs and enums of them, through loops,
+  matches, methods and generic functions. A float is computed with the
+  operations §4.3 calls exact, each rounded to its type as the target
+  rounds it and none fused, so the value is the bits the program would
+  compute at start-up; the inexact functions of `math` are never
+  computed by the compiler, as one call has one result on a target,
+  its C library's. A NaN computed so is a quiet NaN whose sign and
+  payload are not the program's to rely on, as at run time. A `Secret[T]` may be made, from a constant or as a
   default, and copied, but not operated on: its operators are not the
   public ones (§4.6). Its value is static data as above, the same on every
   target. Anything else the evaluation reaches (a builtin, a foreign
   function, a package-level `mut`, a value that is not itself a
-  constant, a float, a string, an operator on a secret), a trap, or more than ten million steps
+  constant, an inexact function of `math`, a 16-bit float, a string,
+  an operator on a secret), a trap, or more than ten million steps
   of evaluation leaves the value to its initialiser, which computes it
   at start-up, and traps there if it traps: the compiler changes when
   the value is computed, never what it is.
@@ -2574,8 +2581,9 @@ visibility, and import.
   the chain of calls that led there, innermost last: a spent budget, a
   trap (an overflow, an index out of bounds), something only the
   running program can do (a builtin that reaches the system or the
-  process, a foreign function, a package-level `let mut`), or what the
-  evaluator does not compute yet (floats, strings, most builtins). Its
+  process, a foreign function, a package-level `let mut`, an inexact
+  function of `math`), or what the evaluator does not compute yet
+  (16-bit floats, strings, most builtins). Its
   budget is a hundred million steps, which `@steps(n)` before it
   replaces (SYNTAX.md §16), so that what a package means depends on its
   sources and on no flag; a `let` it reads is evaluated on a `let`'s
