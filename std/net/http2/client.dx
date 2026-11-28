@@ -115,10 +115,10 @@ fn cancelled() -> Error {
 }
 
 /// Sends a request and waits for its response, whole: its status,
-/// headers and body, read under cfg.limits. The request is one that
-/// http would send (http.Client.outgoing makes and checks it); its
-/// Host header, or its URL's host, is the authority. Interim
-/// responses are passed over and trailers dropped. When stop
+/// headers, body and trailers, read under cfg.limits. The request is
+/// one that http would send (http.Client.outgoing makes and checks
+/// it); its Host header, or its URL's host, is the authority. Interim
+/// responses are passed over. When stop
 /// receives or closes first, the stream is reset and the result is
 /// http's Cancelled.
 ///
