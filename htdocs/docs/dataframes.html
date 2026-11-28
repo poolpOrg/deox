@@ -28,7 +28,7 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>dataframes.md</b></nav>
 <main>
 <h1 id="dataframes-a-design-sketch"><a href="#dataframes-a-design-sketch">Dataframes: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. Steps 1 to 4 of "How it would be
+<p>Status: a sketch, not a decision. Steps 1 to 5 of "How it would be
 built" are done; their <em>Done</em> paragraphs say what was built and how it
 is tested. It is written to find out whether deoxlang can offer columnar
 tables, in the spirit of Polars rather than pandas, whose columns are
@@ -537,9 +537,43 @@ to the same bits. The benchmarks there, <code>add_i64_frame</code> against
 <code>add_i64_by_hand</code> and <code>sum_f64_kernel</code> against <code>sum_f64_by_hand</code>,
 put the kernels at or below the loop by hand.</p>
 </li>
-<li>**<code>sort</code>, <code>group_by</code> and the aggregates.** Test: against a <code>Map</code>
+<li>
+<p>**<code>sort</code>, <code>group_by</code> and the aggregates.** Test: against a <code>Map</code>
 and a sort over <code>rows</code>; the order of groups the same under every
-<code>DEOX_HASH_SEED</code>; <code>mean_dec</code> rounding.</li>
+<code>DEOX_HASH_SEED</code>; <code>mean_dec</code> rounding.</p>
+<p><em>Done.</em> std/frame/group.dx. The aggregates are expressions,
+<code>count</code>, <code>sum</code>, <code>min</code>, <code>max</code>, <code>mean</code>, <code>mean_dec</code>, <code>first</code>, <code>last</code>
+and <code>n_unique</code> on any <code>Expr</code>, and <code>agg</code> takes each one alone or
+aliased, of any expression over the frame; outside <code>agg</code>, and
+inside another aggregate, one is <code>Mistyped</code> with where to write it.
+A group is found without comparing keys: each key column's values
+are numbered by a <code>Map</code> of the column's type, which hashes with
+std's keyed hash (an <code>F64</code> by its bits, <code>-0.0</code> as <code>0.0</code> and one
+NaN), a null numbered 0, and the numbers of the keys of a row by a
+<code>Map</code> of pairs, one key after another. The groups are then numbered
+by their first row, which is the order they come out in, the key
+columns first and the aggregates after. With no keys, the frame is
+one group. <code>count</code> counts the values that are not null, <code>sum</code> and
+<code>mean</code> skip the nulls and are null for none, an <code>I64</code> or <code>Dec</code> sum
+that does not fit is <code>Overflow</code> at the group's row, and the float
+sums are step 4's <code>sum_f64</code>. <code>mean</code> of a <code>Dec</code> is refused with the
+<code>mean_dec</code> call to write, which sums exactly and rounds once. <code>min</code>
+and <code>max</code> skip the nulls, and a NaN unless there is nothing else,
+and refuse a <code>Bool</code>; <code>first</code> and <code>last</code> are the group's first and
+last rows, null or not; <code>n_unique</code> counts a null and a NaN as one
+value each. <code>sort(keys, descending: false, nulls_last: true)</code> is
+the prelude's stable sort of the row numbers, then a gather; a
+float NaN comes after every number, <code>-0.0</code> and <code>0.0</code> tie, <code>false</code>
+before <code>true</code>, text bytewise, and the nulls go where <code>nulls_last</code>
+says whichever the direction. Tested by group_test.dx: every
+aggregate over 120 trades against the same sums in a <code>Map</code> and the
+group order against the first rows, two keys with null and NaN
+keys, <code>mean_dec</code> half even and half up on a tie, sums of nothing
+and an overflow, every error message, and <code>sort</code> on several keys,
+both directions and both null placements against the prelude's
+sort of the rows; under both backends, and the same under
+<code>DEOX_HASH_SEED</code> 1, 2 and 77.</p>
+</li>
 <li>**<code>join</code>.** Test: each <code>how</code> against nested loops over <code>rows</code>,
 duplicate keys on both sides, null keys (which match nothing, as in
 SQL), the <code>_right</code> suffix.</li>

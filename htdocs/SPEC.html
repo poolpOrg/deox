@@ -2868,7 +2868,12 @@ against the frame's types before any row is computed, the operands of
 one type but for an integer in a decimal's place, integer overflow and
 division by zero errors and not traps, decimals exact unless a scale
 and a rounding are named, a null in an operand a null in the result;
-<code>filter</code>, <code>with_column</code> and <code>project</code>); <code>protobuf</code> (protocol buffers: a wire Writer and Reader a
+<code>filter</code>, <code>with_column</code> and <code>project</code>, the arithmetic and comparisons
+of I64 and F64 four lanes at a time; a stable <code>sort</code> by several
+columns, nulls last unless told; <code>group_by</code> and <code>agg</code>, the groups in
+the order of their first row whatever the hash, with <code>count</code>, <code>sum</code>,
+<code>min</code>, <code>max</code>, <code>mean</code>, <code>mean_dec</code>, <code>first</code>, <code>last</code> and <code>n_unique</code>,
+nulls skipped); <code>protobuf</code> (protocol buffers: a wire Writer and Reader a
 field at a time, and a struct as a message through <code>fields[T]</code>, each
 field numbered by its proto tag, <code>@tag("proto", "3,zigzag")</code>, with
 <code>zigzag</code>, <code>fixed</code> and <code>unpacked</code> saying what the type does not; a

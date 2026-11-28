@@ -77,6 +77,14 @@ fits. The operands of an operation have one type; I64 and Dec are
 the one exception, an integer being a decimal of scale 0. A null in
 an operand is a null in the result, and filter keeps a row whose
 mask is true, not one whose mask is null.</p>
+<p>sort, group_by and the aggregates.</p>
+<p>A group is the rows whose key columns hold the same values, nulls
+included: a null is a key of its own. Each key column&#39;s values are
+numbered by a Map, which hashes them with std&#39;s keyed hash, and the
+numbers of a row&#39;s keys are numbered again as a tuple, so no two
+different keys share a group. Groups come out in the order of their
+first row, whatever the hash: a Map is walked in another order on
+each run, and a report must not change order between two runs.</p>
 <p>The kernels: functions from typed buffers to a typed buffer, over
 whole columns. The I64 and F64 ones load four lanes at a time as
 Simd[i64, 4] and Simd[f64, 4] (docs/simd.md) and do the tail one
@@ -145,6 +153,8 @@ overview says what a field may be.</p>
 <li><a href="#Frame.with_column"><code>pub fn (f: Frame) with_column(name: string, e: Expr) -&gt; Result[Frame, Error]</code></a></li>
 <li><a href="#Frame.project"><code>pub fn (f: Frame) project(exprs: []Expr) -&gt; Result[Frame, Error]</code></a></li>
 <li><a href="#Frame.filter"><code>pub fn (f: Frame) filter(mask: Expr) -&gt; Result[Frame, Error]</code></a></li>
+<li><a href="#Frame.group_by"><code>pub fn (f: Frame) group_by(keys: []string) -&gt; GroupBy</code></a></li>
+<li><a href="#Frame.sort"><code>pub fn (f: Frame) sort(keys: []string, descending: bool = false, nulls_last: bool = true) -&gt; Result[Frame, Error]</code></a></li>
 <li><a href="#Frame.rows"><code>pub fn (fr: Frame) rows[T: fields[int | i64 | i32 | i16 | i8 | f64 | f32 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[i32] | Option[i16] | Option[i8] | Option[f64] | Option[f32] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]]() -&gt; Result[List[T], Error]</code></a></li>
 </ul>
 </li>
@@ -174,6 +184,15 @@ overview says what a field may be.</p>
 <li><a href="#Expr.round_dec"><code>pub fn (a: Expr) round_dec(scale: u32, mode: decimal.Rounding) -&gt; Expr</code></a></li>
 <li><a href="#Expr.div_dec"><code>pub fn (a: Expr) div_dec(b: Expr, scale: u32, mode: decimal.Rounding) -&gt; Expr</code></a></li>
 <li><a href="#Expr.alias"><code>pub fn (a: Expr) alias(name: string) -&gt; Expr</code></a></li>
+<li><a href="#Expr.count"><code>pub fn (a: Expr) count() -&gt; Expr</code></a></li>
+<li><a href="#Expr.sum"><code>pub fn (a: Expr) sum() -&gt; Expr</code></a></li>
+<li><a href="#Expr.min"><code>pub fn (a: Expr) min() -&gt; Expr</code></a></li>
+<li><a href="#Expr.max"><code>pub fn (a: Expr) max() -&gt; Expr</code></a></li>
+<li><a href="#Expr.mean"><code>pub fn (a: Expr) mean() -&gt; Expr</code></a></li>
+<li><a href="#Expr.mean_dec"><code>pub fn (a: Expr) mean_dec(scale: u32, mode: decimal.Rounding) -&gt; Expr</code></a></li>
+<li><a href="#Expr.first"><code>pub fn (a: Expr) first() -&gt; Expr</code></a></li>
+<li><a href="#Expr.last"><code>pub fn (a: Expr) last() -&gt; Expr</code></a></li>
+<li><a href="#Expr.n_unique"><code>pub fn (a: Expr) n_unique() -&gt; Expr</code></a></li>
 <li><a href="#Expr.equals"><code>pub fn (a: Expr) equals(b: Expr) -&gt; bool</code></a></li>
 <li><a href="#Expr.format"><code>pub fn (e: Expr) format() -&gt; string</code></a></li>
 <li><a href="#Expr.output_name"><code>pub fn (e: Expr) output_name() -&gt; string</code></a></li>
@@ -187,6 +206,11 @@ overview says what a field may be.</p>
 <li><a href="#Then"><code>pub struct Then { ... }</code></a>
 <ul>
 <li><a href="#Then.otherwise"><code>pub fn (t: Then) otherwise(b: Expr) -&gt; Expr</code></a></li>
+</ul>
+</li>
+<li><a href="#GroupBy"><code>pub struct GroupBy { ... }</code></a>
+<ul>
+<li><a href="#GroupBy.agg"><code>pub fn (g: GroupBy) agg(exprs: []Expr) -&gt; Result[Frame, Error]</code></a></li>
 </ul>
 </li>
 </ul>
@@ -449,6 +473,20 @@ output_name; select is a keyword, and pick takes names.</p>
 <pre>pub fn (f: <a href="#Frame">Frame</a>) filter(mask: <a href="#Expr">Expr</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Frame">Frame</a>, <a href="#Error">Error</a>]</pre>
 <p>The rows where mask is true; a null is not true.</p>
 </div>
+<h4 id="Frame.group_by"><a href="#Frame.group_by">fn (Frame) group_by</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#Frame">Frame</a>) group_by(keys: []string) -&gt; <a href="#GroupBy">GroupBy</a></pre>
+<p>The rows grouped by the values of the columns named; agg says what
+to compute for each group.</p>
+</div>
+<h4 id="Frame.sort"><a href="#Frame.sort">fn (Frame) sort</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#Frame">Frame</a>) sort(keys: []string, descending: bool = false, nulls_last: bool = true) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Frame">Frame</a>, <a href="#Error">Error</a>]</pre>
+<p>The rows ordered by the columns named, the first deciding and the
+next breaking ties, rows equal in all of them kept in their order.
+A float NaN comes after every number; nulls come last, or first
+when nulls_last is false, whichever way the rows are ordered.</p>
+</div>
 <h4 id="Frame.rows"><a href="#Frame.rows">fn (Frame) rows</a></h4>
 <div class="method">
 <pre>pub fn (fr: <a href="#Frame">Frame</a>) rows[T: fields[int | i64 | i32 | i16 | i8 | f64 | f32 | bool | string | decimal.Decimal | time.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[i32] | <a href="prelude.html#Option">Option</a>[i16] | <a href="prelude.html#Option">Option</a>[i8] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[f32] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#Option">Option</a>[decimal.Decimal] | <a href="prelude.html#Option">Option</a>[time.Date]]]() -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#List">List</a>[T], <a href="#Error">Error</a>]</pre>
@@ -589,6 +627,56 @@ an instant as its nanoseconds.</p>
 <pre>pub fn (a: <a href="#Expr">Expr</a>) alias(name: string) -&gt; <a href="#Expr">Expr</a></pre>
 <p>The same values under another name.</p>
 </div>
+<h4 id="Expr.count"><a href="#Expr.count">fn (Expr) count</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Expr">Expr</a>) count() -&gt; <a href="#Expr">Expr</a></pre>
+<p>The number of values that are not null, in a group.</p>
+</div>
+<h4 id="Expr.sum"><a href="#Expr.sum">fn (Expr) sum</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Expr">Expr</a>) sum() -&gt; <a href="#Expr">Expr</a></pre>
+<p>The sum of the values that are not null, in a group; null when
+there are none. An I64 sum that does not fit is Overflow, an F64
+one adds in the order the kernels fix.</p>
+</div>
+<h4 id="Expr.min"><a href="#Expr.min">fn (Expr) min</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Expr">Expr</a>) min() -&gt; <a href="#Expr">Expr</a></pre>
+<p>The smallest value that is not null, in a group. A float NaN is
+skipped unless there is nothing else.</p>
+</div>
+<h4 id="Expr.max"><a href="#Expr.max">fn (Expr) max</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Expr">Expr</a>) max() -&gt; <a href="#Expr">Expr</a></pre>
+<p>The largest value that is not null, in a group.</p>
+</div>
+<h4 id="Expr.mean"><a href="#Expr.mean">fn (Expr) mean</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Expr">Expr</a>) mean() -&gt; <a href="#Expr">Expr</a></pre>
+<p>The mean of an I64 or F64 in a group, an F64. A decimal&#39;s is
+mean_dec, since it has to be rounded.</p>
+</div>
+<h4 id="Expr.mean_dec"><a href="#Expr.mean_dec">fn (Expr) mean_dec</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Expr">Expr</a>) mean_dec(scale: u32, mode: <a href="math.decimal.html#Rounding">decimal.Rounding</a>) -&gt; <a href="#Expr">Expr</a></pre>
+<p>The mean of a Dec or I64 in a group, exact and then rounded to the
+given scale as mode says.</p>
+</div>
+<h4 id="Expr.first"><a href="#Expr.first">fn (Expr) first</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Expr">Expr</a>) first() -&gt; <a href="#Expr">Expr</a></pre>
+<p>The value of the group&#39;s first row, null or not.</p>
+</div>
+<h4 id="Expr.last"><a href="#Expr.last">fn (Expr) last</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Expr">Expr</a>) last() -&gt; <a href="#Expr">Expr</a></pre>
+<p>The value of the group&#39;s last row, null or not.</p>
+</div>
+<h4 id="Expr.n_unique"><a href="#Expr.n_unique">fn (Expr) n_unique</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Expr">Expr</a>) n_unique() -&gt; <a href="#Expr">Expr</a></pre>
+<p>The number of distinct values in a group, null one of them.</p>
+</div>
 <h4 id="Expr.equals"><a href="#Expr.equals">fn (Expr) equals</a></h4>
 <div class="method">
 <pre>pub fn (a: <a href="#Expr">Expr</a>) equals(b: <a href="#Expr">Expr</a>) -&gt; bool</pre>
@@ -626,6 +714,20 @@ names, its alias, or &#34;literal&#34;.</p>
 <div class="method">
 <pre>pub fn (t: <a href="#Then">Then</a>) otherwise(b: <a href="#Expr">Expr</a>) -&gt; <a href="#Expr">Expr</a></pre>
 <p>The value elsewhere.</p>
+</div>
+<h3 id="GroupBy"><a href="#GroupBy">struct GroupBy</a></h3>
+<pre>pub struct GroupBy {
+    // private fields omitted
+}</pre>
+<p>A frame&#39;s rows split by the values of some columns, for agg.</p>
+<h4 id="GroupBy.agg"><a href="#GroupBy.agg">fn (GroupBy) agg</a></h4>
+<div class="method">
+<pre>pub fn (g: <a href="#GroupBy">GroupBy</a>) agg(exprs: []<a href="#Expr">Expr</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Frame">Frame</a>, <a href="#Error">Error</a>]</pre>
+<p>A frame of a row for each group, in the order of the group&#39;s first
+row: the key columns, then a column for each aggregate, named by its
+output_name. Each expression is an aggregate, aliased or not, of an
+expression over the frame: col(&#34;qty&#34;).sum(), (col(&#34;qty&#34;) *
+col(&#34;price&#34;)).sum().alias(&#34;notional&#34;).</p>
 </div>
 </main>
 
