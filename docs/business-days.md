@@ -1,6 +1,6 @@
 # Business days: a design sketch
 
-Status: a sketch, not a decision. Steps 1 to 3 of "How it would be
+Status: a sketch, not a decision. Steps 1 to 4 of "How it would be
 built" are done, and their *Done* paragraphs say what was built and
 how it is tested; the rest is not. It is written to find out what a program
 that settles trades, accrues interest or counts days to a deadline
@@ -332,6 +332,32 @@ Each step stands alone, with its own test:
    note for every convention, the 31st and February ends of 30/360's
    three forms, ACT/ACT ISDA across one and several year ends, and
    `of` against `Decimal.div` at the same scale and rounding.
+
+   *Done.* std/time/daycount/daycount.dx has `Convention` with `name`,
+   `fraction` and `fraction_to`, `act_act_icma`, and `Fraction` with
+   `to_f64`, `of`, `numerator`, `denominator`, `add`, `format` and
+   `ratio(num, den)` to make one. Settled on the way: `fraction` is a
+   `Result`, so that `ThirtyE360ISDA.fraction` is the error
+   `NeedsMaturity` rather than a guess, and `fraction_to` is a plain
+   `Fraction`, the maturity ignored by every other convention. A
+   variant is named with its enum where nothing is wanted, so the
+   call is `daycount.Convention.Act360.fraction(start, end)?`. A
+   fraction is kept in lowest terms with its denominator positive,
+   and from a later day to an earlier one it is minus the fraction the
+   other way. ACT/ACT ISDA is `(366 a + 365 b) / (365 * 366)` with `a`
+   the days in common years and `b` those in leap years.
+   `act_act_icma` takes one
+   coupon period and refuses days outside it; a long stub is the sum,
+   by `add`, of a call for each notional period. Tested by
+   std/time/daycount/daycount_test.dx: the five ACT/ACT examples of
+   the EMU note under ISDA and four under ICMA to their eleven
+   decimals, its long first period as two periods added; ACT/ACT ISDA
+   across one and several year ends and backwards; nine pairs of days
+   at the 30th, the 31st and the end of February under all three
+   30/360 forms, and 30E/360 (ISDA) at and off the maturity; every
+   error by its message; and `of` against `Decimal.div` over two
+   hundred amounts in three roundings, with the result off by two
+   dollars when the fraction is rounded first.
 5. **Rules for building data**: `business.easter(year)` (the Gregorian
    computus), `nth_weekday(year, month, weekday, n)`,
    `last_weekday(year, month, weekday)` and `observed(d, rule)` for a
