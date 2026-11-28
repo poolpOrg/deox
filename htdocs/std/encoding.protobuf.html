@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>encoding/protobuf · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package protobuf</h1>
+<p><code>import &quot;encoding/protobuf&quot;</code></p>
+<p>Protocol buffers: the wire format, and a struct written as a message
+and read back from one, field by field, by code the compiler unrolls
+for each struct (docs/reflection.md), as json&#39;s typed codec is.
+docs/grpc.md is the design.</p>
+<pre><code>struct HelloRequest {
+    @tag(&#34;proto&#34;, &#34;1&#34;)
+    name: string
+    @tag(&#34;proto&#34;, &#34;2&#34;)
+    lang: Option[string]
+    @tag(&#34;proto&#34;, &#34;3,zigzag&#34;)
+    offset: i64
+    @tag(&#34;proto&#34;, &#34;4&#34;)
+    tags: List[string]
+}
+
+let wire = protobuf.encode(req)
+let back = protobuf.decode[HelloRequest](wire)?</code></pre>
+<p>decode builds the struct from this package, so a struct it decodes
+has pub fields, as json&#39;s does.</p>
+<p>Every field carries @tag(&#34;proto&#34;, &#34;N&#34;), N its field number, 1 to
+2^29 - 1: the numbers are the wire&#39;s names, so a field without one
+panics rather than be numbered by where it is declared. After the
+number, a comma and what the wire needs that the type does not say:
+&#34;zigzag&#34; for sint32 and sint64, &#34;fixed&#34; for fixed32, fixed64,
+sfixed32 and sfixed64, &#34;unpacked&#34; for a repeated number written one
+element a field. A tag that is wrong (no number, one out of range,
+zigzag on a u32, two fields with one number) panics, naming the
+field, the first time the struct is encoded or decoded.</p>
+<p>The types, as proto3 names them: int32, int64, uint32, uint64 are
+i32, i64, u32, u64; float and double are f32 and f64; bool, string
+and bytes are themselves. optional T is Option[T], repeated T is
+List[T], packed for numbers, and map&lt;K, V&gt; is Map[K, V]. A message
+is a struct that says so with a line each,</p>
+<pre><code>fn (p: Point) encode_proto(w: mut protobuf.Writer) { protobuf.encode_to(p, &amp;w) }
+fn Point.decode_proto(data: string, depth: int) -&gt; Result[Point, protobuf.Error] { return protobuf.decode_at(data, depth) }</code></pre>
+<p>and is a field as itself, an Option or a List. An enum is a named
+i32 with a constant per value, type Color = i32, which says so in
+the same way (Enum): proto3&#39;s enums are open, and a number this side
+has no name for comes back unchanged. A map is keyed by a string,
+with any of the values above, or by an i32, i64, u32 or u64, with a
+string or a message; any other map is, on the wire, a List of a
+message whose field 1 is the key and field 2 the value.</p>
+<p>Encoding writes the fields in number order, leaves out a scalar
+that is zero, an empty string or list and a message whose encoding
+is empty, as proto3 does, writes an Option that is Some even when
+what it holds is zero, and writes a map&#39;s entries in key order, so
+that one value has one encoding.</p>
+<p>Decoding follows proto3: a field that is absent is zero, empty or
+None; a scalar seen twice keeps the last; a message seen twice is
+the two merged; a list takes its elements packed and unpacked alike;
+a field of the wrong wire type, and a field the struct has no number
+for, is skipped. Every length is checked against what is left before
+anything is taken, a varint has at most ten bytes, and messages
+nest at most max_depth deep. A string field must be UTF-8.</p>
+<p>The wire format, a field at a time: what encode and decode are
+written over, and what a message they cannot describe is written
+with by hand.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#max_depth"><code>pub let max_depth: int = 100</code></a></li>
+<li><a href="#max_field"><code>pub let max_field: u32 = 536870911</code></a></li>
+<li><a href="#encode"><code>pub fn encode[T: fields[i32 | i64 | u32 | u64 | f32 | f64 | bool | string | bytes | Message | Enum | Option[i32] | Option[i64] | Option[u32] | Option[u64] | Option[f32] | Option[f64] | Option[bool] | Option[string] | Option[bytes] | Option[E: Message] | Option[E: Enum] | List[i32] | List[i64] | List[u32] | List[u64] | List[f32] | List[f64] | List[bool] | List[string] | List[bytes] | List[E: Message] | List[E: Enum] | Map[string, i32] | Map[string, i64] | Map[string, u32] | Map[string, u64] | Map[string, f32] | Map[string, f64] | Map[string, bool] | Map[string, string] | Map[string, bytes] | Map[string, E: Message] | Map[string, E: Enum] | Map[i32, string] | Map[i32, E: Message] | Map[i64, string] | Map[i64, E: Message] | Map[u32, string] | Map[u32, E: Message] | Map[u64, string] | Map[u64, E: Message]]](v: T) -&gt; string</code></a></li>
+<li><a href="#encode_to"><code>pub fn encode_to[T: fields[i32 | i64 | u32 | u64 | f32 | f64 | bool | string | bytes | Message | Enum | Option[i32] | Option[i64] | Option[u32] | Option[u64] | Option[f32] | Option[f64] | Option[bool] | Option[string] | Option[bytes] | Option[E: Message] | Option[E: Enum] | List[i32] | List[i64] | List[u32] | List[u64] | List[f32] | List[f64] | List[bool] | List[string] | List[bytes] | List[E: Message] | List[E: Enum] | Map[string, i32] | Map[string, i64] | Map[string, u32] | Map[string, u64] | Map[string, f32] | Map[string, f64] | Map[string, bool] | Map[string, string] | Map[string, bytes] | Map[string, E: Message] | Map[string, E: Enum] | Map[i32, string] | Map[i32, E: Message] | Map[i64, string] | Map[i64, E: Message] | Map[u32, string] | Map[u32, E: Message] | Map[u64, string] | Map[u64, E: Message]]](v: T, w: mut Writer)</code></a></li>
+<li><a href="#decode"><code>pub fn decode[T: fields[i32 | i64 | u32 | u64 | f32 | f64 | bool | string | bytes | Message | Enum | Option[i32] | Option[i64] | Option[u32] | Option[u64] | Option[f32] | Option[f64] | Option[bool] | Option[string] | Option[bytes] | Option[E: Message] | Option[E: Enum] | List[i32] | List[i64] | List[u32] | List[u64] | List[f32] | List[f64] | List[bool] | List[string] | List[bytes] | List[E: Message] | List[E: Enum] | Map[string, i32] | Map[string, i64] | Map[string, u32] | Map[string, u64] | Map[string, f32] | Map[string, f64] | Map[string, bool] | Map[string, string] | Map[string, bytes] | Map[string, E: Message] | Map[string, E: Enum] | Map[i32, string] | Map[i32, E: Message] | Map[i64, string] | Map[i64, E: Message] | Map[u32, string] | Map[u32, E: Message] | Map[u64, string] | Map[u64, E: Message]]](wire: string) -&gt; Result[T, Error]</code></a></li>
+<li><a href="#decode_limited"><code>pub fn decode_limited[T: fields[i32 | i64 | u32 | u64 | f32 | f64 | bool | string | bytes | Message | Enum | Option[i32] | Option[i64] | Option[u32] | Option[u64] | Option[f32] | Option[f64] | Option[bool] | Option[string] | Option[bytes] | Option[E: Message] | Option[E: Enum] | List[i32] | List[i64] | List[u32] | List[u64] | List[f32] | List[f64] | List[bool] | List[string] | List[bytes] | List[E: Message] | List[E: Enum] | Map[string, i32] | Map[string, i64] | Map[string, u32] | Map[string, u64] | Map[string, f32] | Map[string, f64] | Map[string, bool] | Map[string, string] | Map[string, bytes] | Map[string, E: Message] | Map[string, E: Enum] | Map[i32, string] | Map[i32, E: Message] | Map[i64, string] | Map[i64, E: Message] | Map[u32, string] | Map[u32, E: Message] | Map[u64, string] | Map[u64, E: Message]]](wire: string, limit: size) -&gt; Result[T, Error]</code></a></li>
+<li><a href="#decode_at"><code>pub fn decode_at[T: fields[i32 | i64 | u32 | u64 | f32 | f64 | bool | string | bytes | Message | Enum | Option[i32] | Option[i64] | Option[u32] | Option[u64] | Option[f32] | Option[f64] | Option[bool] | Option[string] | Option[bytes] | Option[E: Message] | Option[E: Enum] | List[i32] | List[i64] | List[u32] | List[u64] | List[f32] | List[f64] | List[bool] | List[string] | List[bytes] | List[E: Message] | List[E: Enum] | Map[string, i32] | Map[string, i64] | Map[string, u32] | Map[string, u64] | Map[string, f32] | Map[string, f64] | Map[string, bool] | Map[string, string] | Map[string, bytes] | Map[string, E: Message] | Map[string, E: Enum] | Map[i32, string] | Map[i32, E: Message] | Map[i64, string] | Map[i64, E: Message] | Map[u32, string] | Map[u32, E: Message] | Map[u64, string] | Map[u64, E: Message]]](wire: string, depth: int) -&gt; Result[T, Error]</code></a></li>
+<li><a href="#writer"><code>pub fn writer() -&gt; Writer</code></a></li>
+<li><a href="#zigzag"><code>pub fn zigzag(n: i64) -&gt; u64</code></a></li>
+<li><a href="#unzigzag"><code>pub fn unzigzag(u: u64) -&gt; i64</code></a></li>
+<li><a href="#reader"><code>pub fn reader(data: string) -&gt; Reader</code></a></li>
+<li><a href="#Message"><code>pub interface Message { ... }</code></a></li>
+<li><a href="#Enum"><code>pub interface Enum { ... }</code></a></li>
+<li><a href="#Wire"><code>pub enum Wire { ... }</code></a>
+<ul>
+<li><a href="#Wire.number"><code>pub fn (w: Wire) number() -&gt; u64</code></a></li>
+</ul>
+</li>
+<li><a href="#Error"><code>pub enum Error { ... }</code></a>
+<ul>
+<li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
+</ul>
+</li>
+<li><a href="#Writer"><code>pub struct Writer { ... }</code></a>
+<ul>
+<li><a href="#Writer.len"><code>pub fn (w: Writer) len() -&gt; size</code></a></li>
+<li><a href="#Writer.into_string"><code>pub fn (w: own Writer) into_string() -&gt; string</code></a></li>
+<li><a href="#Writer.tag"><code>pub fn (w: mut Writer) tag(num: u32, t: Wire)</code></a></li>
+<li><a href="#Writer.varint"><code>pub fn (w: mut Writer) varint(v: u64)</code></a></li>
+<li><a href="#Writer.fixed32"><code>pub fn (w: mut Writer) fixed32(v: u32)</code></a></li>
+<li><a href="#Writer.fixed64"><code>pub fn (w: mut Writer) fixed64(v: u64)</code></a></li>
+<li><a href="#Writer.bytes"><code>pub fn (w: mut Writer) bytes(s: string)</code></a></li>
+</ul>
+</li>
+<li><a href="#Reader"><code>pub struct Reader { ... }</code></a>
+<ul>
+<li><a href="#Reader.done"><code>pub fn (r: Reader) done() -&gt; bool</code></a></li>
+<li><a href="#Reader.offset"><code>pub fn (r: Reader) offset() -&gt; size</code></a></li>
+<li><a href="#Reader.tag"><code>pub fn (r: mut Reader) tag() -&gt; Result[(u32, Wire), Error]</code></a></li>
+<li><a href="#Reader.varint"><code>pub fn (r: mut Reader) varint() -&gt; Result[u64, Error]</code></a></li>
+<li><a href="#Reader.fixed32"><code>pub fn (r: mut Reader) fixed32() -&gt; Result[u32, Error]</code></a></li>
+<li><a href="#Reader.fixed64"><code>pub fn (r: mut Reader) fixed64() -&gt; Result[u64, Error]</code></a></li>
+<li><a href="#Reader.bytes"><code>pub fn (r: mut Reader) bytes() -&gt; Result[string, Error]</code></a></li>
+<li><a href="#Reader.skip"><code>pub fn (r: mut Reader) skip(t: Wire) -&gt; Result[(), Error]</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Constants</h2>
+<h3 id="max_depth"><a href="#max_depth">let max_depth</a></h3>
+<pre>pub let max_depth: int = 100</pre>
+<p>How deep messages nest inside the one decode is given, at most.</p>
+<h3 id="max_field"><a href="#max_field">let max_field</a></h3>
+<pre>pub let max_field: u32 = 536870911</pre>
+<p>The largest field number, 2^29 - 1.</p>
+<h2>Functions</h2>
+<h3 id="encode"><a href="#encode">fn encode</a></h3>
+<pre>pub fn encode[T: fields[i32 | i64 | u32 | u64 | f32 | f64 | bool | string | bytes | <a href="#Message">Message</a> | <a href="#Enum">Enum</a> | <a href="prelude.html#Option">Option</a>[i32] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[u32] | <a href="prelude.html#Option">Option</a>[u64] | <a href="prelude.html#Option">Option</a>[f32] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#Option">Option</a>[bytes] | <a href="prelude.html#Option">Option</a>[E: <a href="#Message">Message</a>] | <a href="prelude.html#Option">Option</a>[E: <a href="#Enum">Enum</a>] | <a href="prelude.html#List">List</a>[i32] | <a href="prelude.html#List">List</a>[i64] | <a href="prelude.html#List">List</a>[u32] | <a href="prelude.html#List">List</a>[u64] | <a href="prelude.html#List">List</a>[f32] | <a href="prelude.html#List">List</a>[f64] | <a href="prelude.html#List">List</a>[bool] | <a href="prelude.html#List">List</a>[string] | <a href="prelude.html#List">List</a>[bytes] | <a href="prelude.html#List">List</a>[E: <a href="#Message">Message</a>] | <a href="prelude.html#List">List</a>[E: <a href="#Enum">Enum</a>] | <a href="prelude.html#Map">Map</a>[string, i32] | <a href="prelude.html#Map">Map</a>[string, i64] | <a href="prelude.html#Map">Map</a>[string, u32] | <a href="prelude.html#Map">Map</a>[string, u64] | <a href="prelude.html#Map">Map</a>[string, f32] | <a href="prelude.html#Map">Map</a>[string, f64] | <a href="prelude.html#Map">Map</a>[string, bool] | <a href="prelude.html#Map">Map</a>[string, string] | <a href="prelude.html#Map">Map</a>[string, bytes] | <a href="prelude.html#Map">Map</a>[string, E: <a href="#Message">Message</a>] | <a href="prelude.html#Map">Map</a>[string, E: <a href="#Enum">Enum</a>] | <a href="prelude.html#Map">Map</a>[i32, string] | <a href="prelude.html#Map">Map</a>[i32, E: <a href="#Message">Message</a>] | <a href="prelude.html#Map">Map</a>[i64, string] | <a href="prelude.html#Map">Map</a>[i64, E: <a href="#Message">Message</a>] | <a href="prelude.html#Map">Map</a>[u32, string] | <a href="prelude.html#Map">Map</a>[u32, E: <a href="#Message">Message</a>] | <a href="prelude.html#Map">Map</a>[u64, string] | <a href="prelude.html#Map">Map</a>[u64, E: <a href="#Message">Message</a>]]](v: T) -&gt; string</pre>
+<p>The message for v: its fields in number order, each as its tag says.</p>
+<h3 id="encode_to"><a href="#encode_to">fn encode_to</a></h3>
+<pre>pub fn encode_to[T: fields[i32 | i64 | u32 | u64 | f32 | f64 | bool | string | bytes | <a href="#Message">Message</a> | <a href="#Enum">Enum</a> | <a href="prelude.html#Option">Option</a>[i32] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[u32] | <a href="prelude.html#Option">Option</a>[u64] | <a href="prelude.html#Option">Option</a>[f32] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#Option">Option</a>[bytes] | <a href="prelude.html#Option">Option</a>[E: <a href="#Message">Message</a>] | <a href="prelude.html#Option">Option</a>[E: <a href="#Enum">Enum</a>] | <a href="prelude.html#List">List</a>[i32] | <a href="prelude.html#List">List</a>[i64] | <a href="prelude.html#List">List</a>[u32] | <a href="prelude.html#List">List</a>[u64] | <a href="prelude.html#List">List</a>[f32] | <a href="prelude.html#List">List</a>[f64] | <a href="prelude.html#List">List</a>[bool] | <a href="prelude.html#List">List</a>[string] | <a href="prelude.html#List">List</a>[bytes] | <a href="prelude.html#List">List</a>[E: <a href="#Message">Message</a>] | <a href="prelude.html#List">List</a>[E: <a href="#Enum">Enum</a>] | <a href="prelude.html#Map">Map</a>[string, i32] | <a href="prelude.html#Map">Map</a>[string, i64] | <a href="prelude.html#Map">Map</a>[string, u32] | <a href="prelude.html#Map">Map</a>[string, u64] | <a href="prelude.html#Map">Map</a>[string, f32] | <a href="prelude.html#Map">Map</a>[string, f64] | <a href="prelude.html#Map">Map</a>[string, bool] | <a href="prelude.html#Map">Map</a>[string, string] | <a href="prelude.html#Map">Map</a>[string, bytes] | <a href="prelude.html#Map">Map</a>[string, E: <a href="#Message">Message</a>] | <a href="prelude.html#Map">Map</a>[string, E: <a href="#Enum">Enum</a>] | <a href="prelude.html#Map">Map</a>[i32, string] | <a href="prelude.html#Map">Map</a>[i32, E: <a href="#Message">Message</a>] | <a href="prelude.html#Map">Map</a>[i64, string] | <a href="prelude.html#Map">Map</a>[i64, E: <a href="#Message">Message</a>] | <a href="prelude.html#Map">Map</a>[u32, string] | <a href="prelude.html#Map">Map</a>[u32, E: <a href="#Message">Message</a>] | <a href="prelude.html#Map">Map</a>[u64, string] | <a href="prelude.html#Map">Map</a>[u64, E: <a href="#Message">Message</a>]]](v: T, w: mut <a href="#Writer">Writer</a>)</pre>
+<p>encode, written into w after what it holds.</p>
+<h3 id="decode"><a href="#decode">fn decode</a></h3>
+<pre>pub fn decode[T: fields[i32 | i64 | u32 | u64 | f32 | f64 | bool | string | bytes | <a href="#Message">Message</a> | <a href="#Enum">Enum</a> | <a href="prelude.html#Option">Option</a>[i32] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[u32] | <a href="prelude.html#Option">Option</a>[u64] | <a href="prelude.html#Option">Option</a>[f32] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#Option">Option</a>[bytes] | <a href="prelude.html#Option">Option</a>[E: <a href="#Message">Message</a>] | <a href="prelude.html#Option">Option</a>[E: <a href="#Enum">Enum</a>] | <a href="prelude.html#List">List</a>[i32] | <a href="prelude.html#List">List</a>[i64] | <a href="prelude.html#List">List</a>[u32] | <a href="prelude.html#List">List</a>[u64] | <a href="prelude.html#List">List</a>[f32] | <a href="prelude.html#List">List</a>[f64] | <a href="prelude.html#List">List</a>[bool] | <a href="prelude.html#List">List</a>[string] | <a href="prelude.html#List">List</a>[bytes] | <a href="prelude.html#List">List</a>[E: <a href="#Message">Message</a>] | <a href="prelude.html#List">List</a>[E: <a href="#Enum">Enum</a>] | <a href="prelude.html#Map">Map</a>[string, i32] | <a href="prelude.html#Map">Map</a>[string, i64] | <a href="prelude.html#Map">Map</a>[string, u32] | <a href="prelude.html#Map">Map</a>[string, u64] | <a href="prelude.html#Map">Map</a>[string, f32] | <a href="prelude.html#Map">Map</a>[string, f64] | <a href="prelude.html#Map">Map</a>[string, bool] | <a href="prelude.html#Map">Map</a>[string, string] | <a href="prelude.html#Map">Map</a>[string, bytes] | <a href="prelude.html#Map">Map</a>[string, E: <a href="#Message">Message</a>] | <a href="prelude.html#Map">Map</a>[string, E: <a href="#Enum">Enum</a>] | <a href="prelude.html#Map">Map</a>[i32, string] | <a href="prelude.html#Map">Map</a>[i32, E: <a href="#Message">Message</a>] | <a href="prelude.html#Map">Map</a>[i64, string] | <a href="prelude.html#Map">Map</a>[i64, E: <a href="#Message">Message</a>] | <a href="prelude.html#Map">Map</a>[u32, string] | <a href="prelude.html#Map">Map</a>[u32, E: <a href="#Message">Message</a>] | <a href="prelude.html#Map">Map</a>[u64, string] | <a href="prelude.html#Map">Map</a>[u64, E: <a href="#Message">Message</a>]]](wire: string) -&gt; <a href="prelude.html#Result">Result</a>[T, <a href="#Error">Error</a>]</pre>
+<p>The T that the message wire encodes: decode_at(wire, 0).</p>
+<h3 id="decode_limited"><a href="#decode_limited">fn decode_limited</a></h3>
+<pre>pub fn decode_limited[T: fields[i32 | i64 | u32 | u64 | f32 | f64 | bool | string | bytes | <a href="#Message">Message</a> | <a href="#Enum">Enum</a> | <a href="prelude.html#Option">Option</a>[i32] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[u32] | <a href="prelude.html#Option">Option</a>[u64] | <a href="prelude.html#Option">Option</a>[f32] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#Option">Option</a>[bytes] | <a href="prelude.html#Option">Option</a>[E: <a href="#Message">Message</a>] | <a href="prelude.html#Option">Option</a>[E: <a href="#Enum">Enum</a>] | <a href="prelude.html#List">List</a>[i32] | <a href="prelude.html#List">List</a>[i64] | <a href="prelude.html#List">List</a>[u32] | <a href="prelude.html#List">List</a>[u64] | <a href="prelude.html#List">List</a>[f32] | <a href="prelude.html#List">List</a>[f64] | <a href="prelude.html#List">List</a>[bool] | <a href="prelude.html#List">List</a>[string] | <a href="prelude.html#List">List</a>[bytes] | <a href="prelude.html#List">List</a>[E: <a href="#Message">Message</a>] | <a href="prelude.html#List">List</a>[E: <a href="#Enum">Enum</a>] | <a href="prelude.html#Map">Map</a>[string, i32] | <a href="prelude.html#Map">Map</a>[string, i64] | <a href="prelude.html#Map">Map</a>[string, u32] | <a href="prelude.html#Map">Map</a>[string, u64] | <a href="prelude.html#Map">Map</a>[string, f32] | <a href="prelude.html#Map">Map</a>[string, f64] | <a href="prelude.html#Map">Map</a>[string, bool] | <a href="prelude.html#Map">Map</a>[string, string] | <a href="prelude.html#Map">Map</a>[string, bytes] | <a href="prelude.html#Map">Map</a>[string, E: <a href="#Message">Message</a>] | <a href="prelude.html#Map">Map</a>[string, E: <a href="#Enum">Enum</a>] | <a href="prelude.html#Map">Map</a>[i32, string] | <a href="prelude.html#Map">Map</a>[i32, E: <a href="#Message">Message</a>] | <a href="prelude.html#Map">Map</a>[i64, string] | <a href="prelude.html#Map">Map</a>[i64, E: <a href="#Message">Message</a>] | <a href="prelude.html#Map">Map</a>[u32, string] | <a href="prelude.html#Map">Map</a>[u32, E: <a href="#Message">Message</a>] | <a href="prelude.html#Map">Map</a>[u64, string] | <a href="prelude.html#Map">Map</a>[u64, E: <a href="#Message">Message</a>]]](wire: string, limit: size) -&gt; <a href="prelude.html#Result">Result</a>[T, <a href="#Error">Error</a>]</pre>
+<p>decode, refusing a message longer than limit bytes as TooLarge
+before reading any of it.</p>
+<h3 id="decode_at"><a href="#decode_at">fn decode_at</a></h3>
+<pre>pub fn decode_at[T: fields[i32 | i64 | u32 | u64 | f32 | f64 | bool | string | bytes | <a href="#Message">Message</a> | <a href="#Enum">Enum</a> | <a href="prelude.html#Option">Option</a>[i32] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[u32] | <a href="prelude.html#Option">Option</a>[u64] | <a href="prelude.html#Option">Option</a>[f32] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#Option">Option</a>[bytes] | <a href="prelude.html#Option">Option</a>[E: <a href="#Message">Message</a>] | <a href="prelude.html#Option">Option</a>[E: <a href="#Enum">Enum</a>] | <a href="prelude.html#List">List</a>[i32] | <a href="prelude.html#List">List</a>[i64] | <a href="prelude.html#List">List</a>[u32] | <a href="prelude.html#List">List</a>[u64] | <a href="prelude.html#List">List</a>[f32] | <a href="prelude.html#List">List</a>[f64] | <a href="prelude.html#List">List</a>[bool] | <a href="prelude.html#List">List</a>[string] | <a href="prelude.html#List">List</a>[bytes] | <a href="prelude.html#List">List</a>[E: <a href="#Message">Message</a>] | <a href="prelude.html#List">List</a>[E: <a href="#Enum">Enum</a>] | <a href="prelude.html#Map">Map</a>[string, i32] | <a href="prelude.html#Map">Map</a>[string, i64] | <a href="prelude.html#Map">Map</a>[string, u32] | <a href="prelude.html#Map">Map</a>[string, u64] | <a href="prelude.html#Map">Map</a>[string, f32] | <a href="prelude.html#Map">Map</a>[string, f64] | <a href="prelude.html#Map">Map</a>[string, bool] | <a href="prelude.html#Map">Map</a>[string, string] | <a href="prelude.html#Map">Map</a>[string, bytes] | <a href="prelude.html#Map">Map</a>[string, E: <a href="#Message">Message</a>] | <a href="prelude.html#Map">Map</a>[string, E: <a href="#Enum">Enum</a>] | <a href="prelude.html#Map">Map</a>[i32, string] | <a href="prelude.html#Map">Map</a>[i32, E: <a href="#Message">Message</a>] | <a href="prelude.html#Map">Map</a>[i64, string] | <a href="prelude.html#Map">Map</a>[i64, E: <a href="#Message">Message</a>] | <a href="prelude.html#Map">Map</a>[u32, string] | <a href="prelude.html#Map">Map</a>[u32, E: <a href="#Message">Message</a>] | <a href="prelude.html#Map">Map</a>[u64, string] | <a href="prelude.html#Map">Map</a>[u64, E: <a href="#Message">Message</a>]]](wire: string, depth: int) -&gt; <a href="prelude.html#Result">Result</a>[T, <a href="#Error">Error</a>]</pre>
+<p>The T that wire encodes, wire being a message nested depth deep: the
+body of a Message&#39;s decode_proto. Deeper than max_depth is TooDeep.</p>
+<h3 id="writer"><a href="#writer">fn writer</a></h3>
+<pre>pub fn writer() -&gt; <a href="#Writer">Writer</a></pre>
+<p>An empty Writer.</p>
+<h3 id="zigzag"><a href="#zigzag">fn zigzag</a></h3>
+<pre>pub fn zigzag(n: i64) -&gt; u64</pre>
+<p>The zigzag form of a signed number, which sint32 and sint64 write
+as a varint so that a small negative number is short: 0, -1, 1, -2
+are 0, 1, 2, 3.</p>
+<h3 id="unzigzag"><a href="#unzigzag">fn unzigzag</a></h3>
+<pre>pub fn unzigzag(u: u64) -&gt; i64</pre>
+<p>The signed number whose zigzag form is u.</p>
+<h3 id="reader"><a href="#reader">fn reader</a></h3>
+<pre>pub fn reader(data: string) -&gt; <a href="#Reader">Reader</a></pre>
+<p>A Reader at the start of data.</p>
+<h2>Types</h2>
+<h3 id="Message"><a href="#Message">interface Message</a></h3>
+<pre>pub interface Message {
+    /// Writes the value&#39;s fields into w.
+    fn encode_proto(w: mut <a href="#Writer">Writer</a>)
+    /// The value data encodes, data being a message nested depth deep;
+    /// decode_at(data, depth) for a struct.
+    fn Self.decode_proto(data: string, depth: int) -&gt; <a href="prelude.html#Result">Result</a>[Self, <a href="#Error">Error</a>]
+}</pre>
+<p>A struct that is written as a message inside another: fn (p: Point)
+encode_proto(w: mut protobuf.Writer) { protobuf.encode_to(p, &amp;w) }.</p>
+<h3 id="Enum"><a href="#Enum">interface Enum</a></h3>
+<pre>pub interface Enum {
+    /// The number the value is on the wire.
+    fn proto_number() -&gt; i32
+    /// The value whose number is n, a number without a name included.
+    fn Self.from_proto(n: i32) -&gt; Self
+}</pre>
+<p>A proto enum, a named i32: fn (c: Color) proto_number() -&gt; i32 {
+return c as i32 } and fn Color.from_proto(n: i32) -&gt; Color { return
+n as Color }.</p>
+<h3 id="Wire"><a href="#Wire">enum Wire</a></h3>
+<pre>pub enum Wire {
+    /// A varint: int32, int64, uint32, uint64, sint32, sint64, bool, an
+    /// enum.
+    Varint
+    /// Eight bytes, little-endian: fixed64, sfixed64, double.
+    Fixed64
+    /// A varint length and as many bytes: string, bytes, a message, a
+    /// packed repeated field.
+    Len
+    /// The start of a group, which proto2 had and proto3 does not.
+    StartGroup
+    /// The end of a group.
+    EndGroup
+    /// Four bytes, little-endian: fixed32, sfixed32, float.
+    Fixed32
+}</pre>
+<p>How a field&#39;s value is laid out on the wire: the low three bits of
+its tag.</p>
+<h4 id="Wire.number"><a href="#Wire.number">fn (Wire) number</a></h4>
+<div class="method">
+<pre>pub fn (w: <a href="#Wire">Wire</a>) number() -&gt; u64</pre>
+<p>The number of w on the wire, 0 to 5.</p>
+</div>
+<h3 id="Error"><a href="#Error">enum Error</a></h3>
+<pre>pub enum Error {
+    /// The bytes are not a protobuf message: what was wrong, and the
+    /// byte offset in the message where it was noticed.
+    Malformed(at: size, msg: string)
+    /// Messages within messages deeper than limit, counting the
+    /// outermost as 0.
+    TooDeep(limit: int)
+    /// The message is len bytes, past the limit the call gave.
+    TooLarge(len: size, limit: size)
+    /// The bytes are a message, and not of the type decode was asked
+    /// for: what is wrong with the field at path, &#34;at.y&#34;, &#34;tags[2]&#34;.
+    Mismatch(path: string, msg: string)
+}</pre>
+<p>What went wrong decoding a message.</p>
+<h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
+<p>The error as a sentence, starting &#34;protobuf: &#34;.</p>
+</div>
+<h3 id="Writer"><a href="#Writer">struct Writer</a></h3>
+<pre>pub struct Writer {
+    // private fields omitted
+}</pre>
+<p>A message being written: fields appended one at a time, each a tag
+and a value. Nothing is checked but the field number: a Writer
+writes what it is told, in the order it is told.</p>
+<pre><code>let mut w = protobuf.writer()
+w.tag(1, Wire.Len)
+w.bytes(&#34;ann&#34;)
+w.tag(2, Wire.Varint)
+w.varint(7)
+let wire = w.into_string()</code></pre>
+<h4 id="Writer.len"><a href="#Writer.len">fn (Writer) len</a></h4>
+<div class="method">
+<pre>pub fn (w: <a href="#Writer">Writer</a>) len() -&gt; size</pre>
+<p>The bytes written so far.</p>
+</div>
+<h4 id="Writer.into_string"><a href="#Writer.into_string">fn (Writer) into_string</a></h4>
+<div class="method">
+<pre>pub fn (w: own <a href="#Writer">Writer</a>) into_string() -&gt; string</pre>
+<p>Everything written, as a string of bytes.</p>
+</div>
+<h4 id="Writer.tag"><a href="#Writer.tag">fn (Writer) tag</a></h4>
+<div class="method">
+<pre>pub fn (w: mut <a href="#Writer">Writer</a>) tag(num: u32, t: <a href="#Wire">Wire</a>)</pre>
+<p>Writes the tag of field num with wire type t. A num of 0 or past
+max_field panics: no reader would take it.</p>
+</div>
+<h4 id="Writer.varint"><a href="#Writer.varint">fn (Writer) varint</a></h4>
+<div class="method">
+<pre>pub fn (w: mut <a href="#Writer">Writer</a>) varint(v: u64)</pre>
+<p>Writes v as a varint: seven bits a byte, least significant first,
+the top bit set on every byte but the last.</p>
+</div>
+<h4 id="Writer.fixed32"><a href="#Writer.fixed32">fn (Writer) fixed32</a></h4>
+<div class="method">
+<pre>pub fn (w: mut <a href="#Writer">Writer</a>) fixed32(v: u32)</pre>
+<p>Writes v as four bytes, least significant first.</p>
+</div>
+<h4 id="Writer.fixed64"><a href="#Writer.fixed64">fn (Writer) fixed64</a></h4>
+<div class="method">
+<pre>pub fn (w: mut <a href="#Writer">Writer</a>) fixed64(v: u64)</pre>
+<p>Writes v as eight bytes, least significant first.</p>
+</div>
+<h4 id="Writer.bytes"><a href="#Writer.bytes">fn (Writer) bytes</a></h4>
+<div class="method">
+<pre>pub fn (w: mut <a href="#Writer">Writer</a>) bytes(s: string)</pre>
+<p>Writes s as its length, a varint, and its bytes: a string, a bytes
+field, an encoded message or a packed list.</p>
+</div>
+<h3 id="Reader"><a href="#Reader">struct Reader</a></h3>
+<pre>pub struct Reader {
+    // private fields omitted
+}</pre>
+<p>A message being read, a field at a time: tag, then the value its
+wire type says, or skip. Every length is checked against what is
+left before anything is taken.</p>
+<pre><code>let mut r = protobuf.reader(wire)
+while !r.done() {
+    let (num, t) = r.tag()?
+    match num {
+        1 =&gt; name = r.bytes()?
+        _ =&gt; r.skip(t)?
+    }
+}</code></pre>
+<h4 id="Reader.done"><a href="#Reader.done">fn (Reader) done</a></h4>
+<div class="method">
+<pre>pub fn (r: <a href="#Reader">Reader</a>) done() -&gt; bool</pre>
+<p>Whether everything has been read.</p>
+</div>
+<h4 id="Reader.offset"><a href="#Reader.offset">fn (Reader) offset</a></h4>
+<div class="method">
+<pre>pub fn (r: <a href="#Reader">Reader</a>) offset() -&gt; size</pre>
+<p>The offset of the next byte to be read.</p>
+</div>
+<h4 id="Reader.tag"><a href="#Reader.tag">fn (Reader) tag</a></h4>
+<div class="method">
+<pre>pub fn (r: mut <a href="#Reader">Reader</a>) tag() -&gt; <a href="prelude.html#Result">Result</a>[(u32, <a href="#Wire">Wire</a>), <a href="#Error">Error</a>]</pre>
+<p>The next field&#39;s number and wire type. A number of 0, a tag past 32
+bits and the wire types 6 and 7 are Malformed.</p>
+</div>
+<h4 id="Reader.varint"><a href="#Reader.varint">fn (Reader) varint</a></h4>
+<div class="method">
+<pre>pub fn (r: mut <a href="#Reader">Reader</a>) varint() -&gt; <a href="prelude.html#Result">Result</a>[u64, <a href="#Error">Error</a>]</pre>
+<p>The next varint. One of more than ten bytes, or whose tenth byte
+carries bits past 64, is Malformed.</p>
+</div>
+<h4 id="Reader.fixed32"><a href="#Reader.fixed32">fn (Reader) fixed32</a></h4>
+<div class="method">
+<pre>pub fn (r: mut <a href="#Reader">Reader</a>) fixed32() -&gt; <a href="prelude.html#Result">Result</a>[u32, <a href="#Error">Error</a>]</pre>
+<p>The next four bytes, little-endian.</p>
+</div>
+<h4 id="Reader.fixed64"><a href="#Reader.fixed64">fn (Reader) fixed64</a></h4>
+<div class="method">
+<pre>pub fn (r: mut <a href="#Reader">Reader</a>) fixed64() -&gt; <a href="prelude.html#Result">Result</a>[u64, <a href="#Error">Error</a>]</pre>
+<p>The next eight bytes, little-endian.</p>
+</div>
+<h4 id="Reader.bytes"><a href="#Reader.bytes">fn (Reader) bytes</a></h4>
+<div class="method">
+<pre>pub fn (r: mut <a href="#Reader">Reader</a>) bytes() -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>The next length and the bytes it counts. A length past what is
+left is Malformed, before anything is copied.</p>
+</div>
+<h4 id="Reader.skip"><a href="#Reader.skip">fn (Reader) skip</a></h4>
+<div class="method">
+<pre>pub fn (r: mut <a href="#Reader">Reader</a>) skip(t: <a href="#Wire">Wire</a>) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<p>Skips a value of wire type t, the one the tag just read gave. A
+group is skipped to its end, with the groups inside it, at most 100
+deep; an EndGroup with no group open is Malformed.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

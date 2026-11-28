@@ -45,6 +45,7 @@ fn registers() {
                 in("rbp") x                         // ERROR "is the frame pointer, which debuggers"
                 in("ebp") x                         // ERROR "is the frame pointer, which"
                 in("rip") x                         // ERROR "is the instruction pointer"
+                out("ebx") w                        // ERROR "is the base pointer that LLVM keeps in a function that realigns its stack, and cannot be named in asm; save it by hand"
                 in("r16") x                         // ERROR "amd64 has no register"
                 in("rcx") x
                 in("rcx") x                         // ERROR "is named twice in this block"
@@ -59,6 +60,7 @@ fn registers() {
                 in("sp") x                          // ERROR "the stack pointer"
                 in("xzr") x                         // ERROR "the zero register"
                 in("x30") x                         // ERROR "the link register"
+                in("x19") x                         // ERROR "realigns its stack, and cannot be named in asm; name another register, x9 to x15"
             }
             riscv64 {
                 "nop"

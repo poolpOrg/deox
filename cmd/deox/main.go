@@ -207,7 +207,7 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 			fmt.Fprintf(os.Stderr, "deox build -target %s: -cover and -profile need the hosted runtime\n", tgt)
 			os.Exit(2)
 		}
-		buildWasm(name, out, src, debug)
+		buildWasm(name, out, src, debug, false)
 		return out
 	}
 	if tgt.IsFreestanding() {
@@ -223,6 +223,7 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 		os.Exit(2)
 	}
 	info := check(name, src)
+	lastInfo = info
 	if library {
 		if err := libraryProgram(name, info); err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -489,9 +490,19 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 	wholeBC := ""
 	compileUnit := func(i int) {
 		u := units[i]
+		// A unit with inline assembly is cc's, with the dialect of its
+		// templates (cgen.AsmFlags).
+		cflags := cflags
+		asm := strings.Contains(u.C, cgen.AsmMark)
+		if asm {
+			cflags = append(append([]string{}, cflags...), cgen.AsmFlags(tc.target, u.C)...)
+		}
 		{
 			obj := filepath.Join(cache, "obj", objectKey(tc.target, ucc, uflags, h, u.C)+".o")
-			if _, err := os.Stat(obj); ucc != cc && err != nil {
+			if asm {
+				obj = filepath.Join(cache, "obj", objectKey(tc.target, cc, cflags, h, u.C)+".o")
+			}
+			if _, err := os.Stat(obj); ucc != cc && !asm && err != nil {
 				if err := tccCompile(ucc, uflags, dir, i, u.C, obj); err != nil {
 					// What tcc cannot compile, the system's compiler
 					// does, at the same level: the objects link
@@ -546,7 +557,8 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 			}
 			irFlags := append([]string{irLevel}, sectionFlags...)
 			if whole {
-				if wholeBC = unitBitcode(tc, ownFlags, dir, cache, h, units[0].C); wholeBC == "" {
+				bcFlags := append(append([]string{}, ownFlags...), cgen.AsmFlags(tc.target, units[0].C)...)
+				if wholeBC = unitBitcode(tc, bcFlags, dir, cache, h, units[0].C); wholeBC == "" {
 					compileUnit(0)
 				} else {
 					// The C's unroll requests, which gcc takes as hints, are

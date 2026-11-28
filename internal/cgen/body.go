@@ -619,7 +619,7 @@ func (g *Gen) genStmt0(s ast.Stmt) {
 	case *ast.UnsafeStmt:
 		g.genStmt0(s.Body)
 	case *ast.AsmStmt:
-		g.errorf("%s: inline assembly is checked but not compiled yet (docs/asm.md, step 2)", s.Pos())
+		g.genAsm(s)
 	case *ast.SelectStmt:
 		g.genSelect(s)
 	default:
@@ -5261,5 +5261,5 @@ func (g *Gen) floatBits(to, from types.Type, v, conv string) string {
 	} else if b := basicOf(from); b.IsHalf() {
 		return fmt.Sprintf("((dx_u16)(%s).bits)", v)
 	}
-	return fmt.Sprintf("({ %s f_ = (%s); %s u_; __builtin_memcpy(&u_, &f_, sizeof u_); u_; })", g.cType(from), v, g.cType(to))
+	return fmt.Sprintf("({ %s bits_in_ = (%s); %s bits_out_; __builtin_memcpy(&bits_out_, &bits_in_, sizeof bits_out_); bits_out_; })", g.cType(from), v, g.cType(to))
 }

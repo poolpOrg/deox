@@ -273,8 +273,18 @@ mutable locals, a local is assigned after the statement when every
 block writes it, a block that reads a `Secret` writes only secrets
 (§4.6), and a build for an architecture with no block is an error.
 What the instructions do is the author's, as a C function's is.
-Implementation status: checked; neither backend compiles it yet
-(docs/asm.md, step 2).
+A block may not name the stack, frame and instruction pointers, nor
+the registers LLVM keeps as a base pointer, `rbx` on amd64 and `x19`
+on arm64: a block that writes one, as `cpuid` writes `rbx`, saves it
+by hand in a register of its own. Without `options(nomem)` the
+compilers write memory back before the block and read it again after;
+without `preserves_flags` the flags are lost; without `nostack` an
+amd64 block runs below the red zone. A block is never removed, nor
+moved across another, a `volatile` access or an atomic.
+Implementation status: the C backend compiles the amd64 and arm64
+blocks, and under `-backend=llvm` a function with `asm` is compiled
+in the C unit (docs/asm.md, step 3); riscv64's are checked and not
+compiled (step 5).
 
 ### 2.8 Deterministic cleanup
 
@@ -2587,7 +2597,7 @@ manifest.
 
 The library is laid out as Go's is: `crypto/` (every hash, cipher, key
 and protocol, those Go keeps in golang.org/x/crypto included),
-`encoding/` (`base64`, `hex`, `binary`, `csv`, `json`, `pem`), `compress/`,
+`encoding/` (`base64`, `hex`, `binary`, `csv`, `json`, `pem`, `protobuf`), `compress/`,
 `archive/tar` and `archive/zip`, `hash/`, `math/` (`bigint`, `decimal`,
 `random`), `tensor`, `time/business`, `literal` (the shapes a type takes a literal in, §4.2),
 `net/` (`http`, `https`, `http2`, `quic`, `url`, `websocket`, `wss`),
@@ -2826,7 +2836,24 @@ io.Reader and written to an io.Writer, strict by default with every
 error naming its line and column, the bytes of a quoted field kept as
 they are so that every record written reads back as itself, and
 records as structs through `fields[T]`, a column by its csv tag or its
-field's name); `flate` (DEFLATE in the language itself: inflate with an output
+field's name); `protobuf` (protocol buffers: a wire Writer and Reader a
+field at a time, and a struct as a message through `fields[T]`, each
+field numbered by its proto tag, `@tag("proto", "3,zigzag")`, with
+`zigzag`, `fixed` and `unpacked` saying what the type does not; a
+nested message, a proto enum (a named `i32`) and the element of an
+`Option`, a `List` or a `Map` are types that say so through the
+`Message` and `Enum` interfaces. Encoding writes fields in number
+order whatever the declaration's, leaves out proto3's zero values but
+writes an `Option` that is `Some`, packs lists of numbers and writes a
+map's entries by key, so one value has one encoding, the one protoc
+writes; decoding keeps the last of a scalar seen twice, merges a
+message seen twice, takes a list packed and unpacked, skips unknown
+fields and those of the wrong wire type, checks every length before
+taking it, refuses a string that is not UTF-8 and nesting past
+max_depth, and `decode_limited` a message past a size. A tag that is
+wrong (no number, one out of range or taken twice, a mode the type
+cannot have) panics, naming the field, the first time its struct is
+encoded or decoded; docs/grpc.md is the design); `flate` (DEFLATE in the language itself: inflate with an output
 limit, 1 GiB by default, and every malformed stream an error value;
 deflate at levels 0 to 9 with hash chains over a 32 KiB window and a
 Huffman code per block; an Inflater and a Deflater fed in pieces, the
@@ -2987,6 +3014,29 @@ it returns; a `_ctx` call is stopped by the library's progress
 handler, which asks the context as the statement runs, so that it
 needs no other task to run. Not in: user-defined functions, the
 backup API, a pool.
+`gpu` is GPU compute through Vulkan (docs/gpu.md): a binding to the
+loader, libvulkan, linked only into programs that import it, whose
+declarations were written by `deox bind` and are kept in the package,
+so that checking it needs no Vulkan headers. `open` takes the first
+discrete GPU, then the first integrated one, then any device with a
+compute queue; `open_named` the one `devices` lists by that name. A
+`Device` holds the instance, the logical device and one compute queue.
+A `Buffer[T]`, of a trivially copyable `T`, is `n` elements in memory
+the host and the device both see, made by `upload` (a copy of a slice)
+or `zeroed`, read by `read` and written by `write` (a slice of its
+length), never mapped into the program; its drop frees the memory,
+and it holds a counted handle on its device, which is destroyed after
+its last buffer. `run_spirv(code, words, entry, groups, buffers...)`
+runs a SPIR-V module over `groups` workgroups, buffer `k` bound as
+storage buffer `k` of set 0, and waits on a fence, a foreign call
+during which the scheduler gives the worker to other tasks (§6.2). It
+takes the module as a raw pointer, so it is called in `unsafe`: nothing
+checks what the module does with the buffers. A loader with no driver,
+no device that computes, no device of the name asked for, a buffer of
+no elements and a write of the wrong length are each an `Error` that
+says so; a machine with no loader does not link the program.
+`@kernel` functions, written in deoxlang and checked, are the
+sketch's later steps.
 `term` is the terminal a program runs in: `is_terminal`, `size` and
 `set_size`, `window_changes` (a channel fed by SIGWINCH), `make_raw`,
 which returns a guard that owns the file, reads keys through it and
@@ -3448,7 +3498,9 @@ Asyncify; it builds a `.wasm` module whose tests `deox test -target
 wasi/wasm32` runs under wasmtime. In a page (`deox web`), the page's
 event loop is the scheduler's idle, and a fetch (`std/web`) parks only
 the task that makes it: the others run, and the page goes on, until
-the response is in (docs/web-event-loop.md). Sockets, processes and terminals are
+the response is in. A program that sleeps or fetches has the scheduler
+there even when it has no tasks, and needs nothing of the browser
+beyond WebAssembly (docs/web-event-loop.md). Sockets, processes and terminals are
 not there. `none` is no system at all: a freestanding
 build for a kernel or firmware, which `deox check -target none/amd64`
 checks a program for (docs/freestanding.md). There `spawn`, making a
@@ -3650,8 +3702,21 @@ as written or as the preprocessor expands it, is a number or a string,
 under parentheses or a cast, or a constant expression of numbers and
 the macros bound, as a `pub let`: an untyped constant, or a `u64` when
 the number is past `int`, as `SDL_MAX_UINT64` is.
-A struct that cannot be laid out here, with a bit-field or an
-anonymous struct member, becomes opaque. One that is packed, under
+A run of bit-fields is written as `@bits` structs (§3.5), one for each
+unit: the widest integer, no wider than the struct's alignment, that
+lies at a multiple of its own size inside the bytes the run has, and
+holds the bit-fields clang places in it, the bits no field takes
+written as `_`. The struct holds each unit as a field at the unit's
+offset, named `bits0`, `bits1` and so on, of a type named after the
+struct and the field (`demo_flags_bits0`), and so a bit-field `a` is
+`f.bits0.a`. clang applies the target's rules, so bind copies where it
+places each bit and keeps no rules of its own; a probe then asks clang
+whether a struct of those units is laid out as the C struct is, and
+one whose units are less aligned than it carries `@align(n)`. A bit-field of `char` or of an enum,
+whose signedness is the compiler's, a signed one of one bit, one that
+no unit can hold, or one in a packed struct, makes the struct opaque.
+A struct that cannot be laid out here otherwise, with an anonymous
+struct member, becomes opaque. One that is packed, under
 `#pragma pack` or given an alignment is bound as a `@c @packed` struct
 when clang places every field at the next byte and each field may lie
 at any address, as a plain `@c` struct when its layout is the natural
@@ -3811,7 +3876,12 @@ phones are docs/mobile.md's later steps.
   ranges, slices, enums and `match` with nested patterns, `if let`
   and `while let` as statements and as values, Option and Result with
   `or` and `?` (lifting and boxing the error), f-strings, the numeric
-  conversions, globals, closures and their captures, `spawn`,
+  conversions, the 16-bit floats (an `i16` in IR, each operation
+  widened to `float` and rounded back: through the IR's `half` on
+  arm64, in integer instructions for `bf16`, through the runtime's
+  conversions for `f16` elsewhere, and from an `f64` or an integer
+  rounded once in the runtime, the same bits as the C unit's),
+  globals, closures and their captures, `spawn`,
   channels, `select`, `defer` and `errdefer`, `with`, `for` over
   slices, lists, channels and
   iterators, labelled jumps, interfaces and dynamic dispatch, `ref`,
@@ -3858,7 +3928,15 @@ phones are docs/mobile.md's later steps.
   runs the cached executable where it lies, which the cache writes only
   by renaming a whole file into place, so that a program that did not
   change is one file from run to run (on macOS the system assesses
-  each new executable before its first run, docs/startup.md).
+  each new executable before its first run, docs/startup.md). A file
+  run on its own whose packages, its own aside, are all the standard
+  library's, and that embeds nothing, is recorded under a key of its
+  path and bytes, the `deox` executable's hash, the target, the mode,
+  the backend and the environment a build reads (`$CC`,
+  `$DEOX_CFLAGS`, `$DEOX_CLANG`, `$DEOX_SYSROOT`, `$DEOX_TCC`,
+  `$DEOX_OPENSSL_DIR`, `$PATH`, and `$DEOX_STD` with its tree's
+  content); a later run with that key execs the cached executable
+  without parsing anything.
   `deox repl` reads a session one input at a time (docs/repl.md):
   declarations join the session's package, statements are the body of
   its `fn main() -> Result[(), Error]`, and an input whose `let` names
@@ -3911,8 +3989,8 @@ phones are docs/mobile.md's later steps.
   first of them is the one reported, its C kept at
   `deox-last-build.c` in the temporary directory, so that a build
   says the same whatever order its compilers finish in.
-  `deox clean` removes the cached objects, executables, debug sources
-  and unpacked standard library, and with `-modcache` the fetched
+  `deox clean` removes the cached objects, executables, script keys,
+  debug sources and unpacked standard library, and with `-modcache` the fetched
   dependencies. `deox fmt -l` (or `-check`) lists the files that are
   not in the canonical style and `-d` prints the change as a unified
   diff, both exiting 1 when there is one; `deox fmt -` formats

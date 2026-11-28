@@ -28,9 +28,9 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>asm.md</b></nav>
 <main>
 <h1 id="inline-assembly-a-design-sketch"><a href="#inline-assembly-a-design-sketch">Inline assembly: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Step 1 of "How it would
-be built" is done, and its <em>Done</em> paragraph says what was built and
-how it is tested; the rest is not implemented. It is
+<p>Status: a sketch, being built step by step. Steps 1 and 2 of "How it
+would be built" are done, and their <em>Done</em> paragraphs say what was
+built and how it is tested; the rest is not implemented. It is
 written to find out whether deoxlang can let unsafe code write a few
 instructions in place, with every register it reads and writes named
 and typed, so that the checker knows what the block touches, both
@@ -132,9 +132,9 @@ to name.</li>
 joined with newlines. <code>{name}</code> is replaced by the register the
 compiler chose for the operand of that name, <code>{{</code> and <code>}}</code> are
 braces. Placeholders are names only, never positions.</li>
-<li><strong>Intel syntax on amd64</strong>, as in Rust and in the manuals, with
-<code>.intel_syntax noprefix</code> around the template in C and
-<code>inteldialect</code> in IR. AArch64 and RISC-V have one syntax each.</li>
+<li><strong>Intel syntax on amd64</strong>, as in Rust and in the manuals: the C unit
+is compiled with <code>-masm=intel</code>, and the IR's call is
+<code>inteldialect</code>. AArch64 and RISC-V have one syntax each.</li>
 </ul>
 <h2 id="operands"><a href="#operands">Operands</a></h2>
 <p>Each operand is one line:</p>
@@ -157,8 +157,8 @@ braces. Placeholders are names only, never positions.</li>
 <tr><th>architecture</th><th><code>reg</code></th><th>floats</th><th>registers that may not be named</th></tr>
 </thead>
 <tbody>
-<tr><td>amd64</td><td><code>rax</code>..<code>r15</code></td><td><code>xmm_reg</code>: <code>xmm0</code>..<code>xmm15</code></td><td><code>rsp</code>, <code>rbp</code>; <code>rbx</code> only as explicit, step 2</td></tr>
-<tr><td>arm64</td><td><code>x0</code>..<code>x28</code></td><td><code>vreg</code>: <code>v0</code>..<code>v31</code></td><td><code>sp</code>, <code>x18</code> (Darwin's), <code>x29</code>, <code>x30</code> as an input, <code>xzr</code></td></tr>
+<tr><td>amd64</td><td><code>rax</code>..<code>r15</code></td><td><code>xmm_reg</code>: <code>xmm0</code>..<code>xmm15</code></td><td><code>rsp</code>, <code>rbp</code>, <code>rbx</code></td></tr>
+<tr><td>arm64</td><td><code>x0</code>..<code>x28</code></td><td><code>vreg</code>: <code>v0</code>..<code>v31</code></td><td><code>sp</code>, <code>x18</code> (Darwin's), <code>x19</code>, <code>x29</code>, <code>x30</code> as an input, <code>xzr</code></td></tr>
 <tr><td>riscv64</td><td><code>a0</code>..<code>a7</code>, <code>t0</code>..<code>t6</code>, <code>s1</code>..<code>s11</code></td><td><code>freg</code>: <code>f0</code>..<code>f31</code></td><td><code>zero</code>, <code>sp</code>, <code>gp</code>, <code>tp</code>, <code>s0</code>/<code>fp</code></td></tr>
 </tbody>
 </table>
@@ -248,12 +248,13 @@ capability: what a grant of <code>unsafe</code> says, that a person read the
 code, covers the instructions as well.</p>
 <h2 id="lowering"><a href="#lowering">Lowering</a></h2>
 <p><strong>The C backend</strong>, for the amd64 block of <code>ticks</code> above:</p>
-<pre class="code">uint64_t t;
+<pre class="code">dx_u64 t;
 {
-    register uint64_t r_rax __asm__("rax");
-    __asm__ volatile(".intel_syntax noprefix\n\trdtsc\n\tshl rdx, 32\n\tor rax, rdx\n\t.att_syntax prefix"
-                     : "=&amp;r"(r_rax) : : "rdx", "cc");
-    t = r_rax;
+    register dx_u64 a0 __asm__("rax");
+    __asm__ volatile("rdtsc\n\tshl rdx, 32\n\tor rax, rdx"
+                     : "=&amp;r"(a0) : : "rdx", "cc");
+    dx_u64 r1 = a0;
+    t = r1;
 }</pre>
 <p>An explicit register is a local register variable, which gcc and
 clang both honour in an <code>__asm__</code> operand and which works for the
@@ -263,9 +264,12 @@ operand on amd64, <code>%w[x]</code> on arm64; a <code>%</code> in the template 
 Without <code>nomem</code> or <code>readonly</code>, <code>"memory"</code> is clobbered; <code>readonly</code>
 keeps it too, since C has nothing between; without
 <code>preserves_flags</code>, <code>"cc"</code>; <code>noreturn</code> is followed by
-<code>__builtin_unreachable()</code>. tcc, which a fast build tries first
-(internal/target/fast.go), has no Intel syntax, and a unit with an
-<code>asm</code> goes to <code>cc</code>.</p>
+<code>__builtin_unreachable()</code>. The unit is compiled with <code>-masm=intel</code>
+on amd64: <code>.intel_syntax noprefix</code> around the template would not do,
+since gcc and clang print an operand as <code>%rax</code> whatever the assembler
+was told, and clang's Intel parser refuses the <code>%</code>. tcc, which a fast
+build tries first (internal/target/fast.go), has no Intel syntax and
+no arm64 inline assembly, and a unit with an <code>asm</code> goes to <code>cc</code>.</p>
 <p><strong>The LLVM backend</strong> emits <code>call i64 asm sideeffect
 inteldialect "rdtsc\0Ashl rdx, 32\0Aor rax, rdx", "=&amp;{rax},~{rdx},~{dirflag},~{fpsr},~{flags}"()</code>,
 <code>${0:k}</code> for a modified placeholder, a <code>$</code> in the template as <code>$$</code>,
@@ -287,6 +291,10 @@ error: amd64 has no register "eax" to name: name the whole register,
        "rax", and give the operand a type as wide as the part meant
 error: "rsp" is the stack pointer, which the block may push to and pop
        from unless options(nostack) says not, and cannot be named in asm
+error: "rbx" is the base pointer that LLVM keeps in a function that
+       realigns its stack, and cannot be named in asm; save it by hand
+       around the instruction that writes it: tmp = out(reg) v, then
+       "mov {tmp}, rbx", "cpuid", "xchg {tmp}, rbx"
 error: a u128 is two registers: pass x as u64 and (x &gt;&gt; 64) as u64
 error: an asm output is a mutable local or its field; write the output
        to a local and store it after the block, *p = v
@@ -386,7 +394,8 @@ internal/format and its round trip over the tree; by the
 tree-sitter corpus and its parse of every accepted file; and by
 <code>TestAsmNotCompiledYet</code> in internal/cgen.</p>
 </li>
-<li><strong>The C backend, amd64 and arm64.</strong> internal/cgen: the lowering
+<li>
+<p><strong>The C backend, amd64 and arm64.</strong> internal/cgen: the lowering
 above, explicit registers as local register variables, the red
 zone stepped over, tcc passed by. Settle <code>rbx</code> and <code>x19</code>, which
 LLVM keeps as a base pointer in a function that realigns its stack:
@@ -399,7 +408,37 @@ register, an explicit register beside a class one, a write to
 memory through a pointer operand, <code>cpuid</code> leaf 0's vendor as the
 one value from the machine), on amd64 and on arm64 under qemu, with
 gcc and clang; a <code>noreturn</code> block that traps, in <code>cmd/deox</code> beside
-the panic tests.</li>
+the panic tests.</p>
+<p><em>Done.</em> internal/cgen/asm.go lowers the block of the target's
+architecture as above. The inputs are evaluated into temporaries
+first, an explicit register's local register variable is set from
+its temporary only in the block around the <code>__asm__</code>, where no call
+can disturb it, and the outputs are copied out of their registers
+before any is stored, in the order written; a <code>@bits</code> struct travels
+as its word, a field of one is stored as its bits, and <code>out("r8") _</code>
+is a clobber. A placeholder is <code>%k[o_x]</code> and its kin, and <code>{{</code>, <code>}}</code>
+and <code>|</code> are <code>%{</code>, <code>%}</code> and <code>%|</code> on amd64, where C reads them as a
+choice of dialects. Intel syntax is <code>-masm=intel</code> on the unit
+(<code>cgen.AsmFlags</code>), which the driver, <code>deox test</code> and the tests pass
+to the units that hold an <code>asm</code> (<code>cgen.AsmMark</code>) and to no other,
+since the runtime's assembly is AT&amp;T's; its one <code>asm</code> in a header,
+the gcc stack check of <code>deox.h</code>, is written in both dialects. Such a
+unit is never given to tcc. <code>rbx</code> and <code>x19</code> are settled by refusing
+them, as Rust does: LLVM reserves either as a base pointer in a
+function that realigns its stack, which a clobber cannot get back,
+and the error says how <code>cpuid</code> saves <code>rbx</code> by hand, which the test
+program's <code>machine</code> does. Under <code>-backend=llvm</code> a function with an
+<code>asm</code> stays in the C unit (<code>llKeepsInC</code>) until step 3. Tested by
+internal/cgen/testdata/inlineasm.dx, every case the step names, in
+<code>TestPrograms</code> with the host's cc and in <code>TestAsmCompilers</code> with
+each of gcc and clang that is installed; by <code>TestAsmLowering</code>, the C
+of each rule above for both architectures; by <code>TestAsmStaysInC</code>; by
+<code>TestCrossBuildRuns</code>, which runs the same program for the other
+Linux architecture under qemu, with both backends; by <code>TestAsmTrap</code>,
+a <code>noreturn</code> block that traps, <code>ud2</code> or <code>brk #0</code>; by <code>TestAsmFast</code>,
+a fast build that leaves tcc out; and by the <code>rbx</code> and <code>x19</code> cases
+of the checker's err/asm.dx.</p>
+</li>
 <li><strong>The LLVM backend.</strong> internal/cgen/llvm*.go: the <code>asm</code> call, its
 constraints and the result struct; <code>llKeepsInC</code> no longer keeps
 a function for its <code>asm</code>. Test: step 2's program in

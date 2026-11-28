@@ -1,8 +1,8 @@
 # Inline assembly: a design sketch
 
-Status: a sketch, being built step by step. Step 1 of "How it would
-be built" is done, and its *Done* paragraph says what was built and
-how it is tested; the rest is not implemented. It is
+Status: a sketch, being built step by step. Steps 1 and 2 of "How it
+would be built" are done, and their *Done* paragraphs say what was
+built and how it is tested; the rest is not implemented. It is
 written to find out whether deoxlang can let unsafe code write a few
 instructions in place, with every register it reads and writes named
 and typed, so that the checker knows what the block touches, both
@@ -112,9 +112,9 @@ fn ticks() -> u64 {
   joined with newlines. `{name}` is replaced by the register the
   compiler chose for the operand of that name, `{{` and `}}` are
   braces. Placeholders are names only, never positions.
-- **Intel syntax on amd64**, as in Rust and in the manuals, with
-  `.intel_syntax noprefix` around the template in C and
-  `inteldialect` in IR. AArch64 and RISC-V have one syntax each.
+- **Intel syntax on amd64**, as in Rust and in the manuals: the C unit
+  is compiled with `-masm=intel`, and the IR's call is
+  `inteldialect`. AArch64 and RISC-V have one syntax each.
 
 ## Operands
 
@@ -133,8 +133,8 @@ Each operand is one line:
 
 | architecture | `reg` | floats | registers that may not be named |
 |---|---|---|---|
-| amd64 | `rax`..`r15` | `xmm_reg`: `xmm0`..`xmm15` | `rsp`, `rbp`; `rbx` only as explicit, step 2 |
-| arm64 | `x0`..`x28` | `vreg`: `v0`..`v31` | `sp`, `x18` (Darwin's), `x29`, `x30` as an input, `xzr` |
+| amd64 | `rax`..`r15` | `xmm_reg`: `xmm0`..`xmm15` | `rsp`, `rbp`, `rbx` |
+| arm64 | `x0`..`x28` | `vreg`: `v0`..`v31` | `sp`, `x18` (Darwin's), `x19`, `x29`, `x30` as an input, `xzr` |
 | riscv64 | `a0`..`a7`, `t0`..`t6`, `s1`..`s11` | `freg`: `f0`..`f31` | `zero`, `sp`, `gp`, `tp`, `s0`/`fp` |
 
 An explicit register is spelled by its full-width name, `"rax"`,
@@ -232,12 +232,13 @@ code, covers the instructions as well.
 **The C backend**, for the amd64 block of `ticks` above:
 
 ```
-uint64_t t;
+dx_u64 t;
 {
-    register uint64_t r_rax __asm__("rax");
-    __asm__ volatile(".intel_syntax noprefix\n\trdtsc\n\tshl rdx, 32\n\tor rax, rdx\n\t.att_syntax prefix"
-                     : "=&r"(r_rax) : : "rdx", "cc");
-    t = r_rax;
+    register dx_u64 a0 __asm__("rax");
+    __asm__ volatile("rdtsc\n\tshl rdx, 32\n\tor rax, rdx"
+                     : "=&r"(a0) : : "rdx", "cc");
+    dx_u64 r1 = a0;
+    t = r1;
 }
 ```
 
@@ -249,9 +250,12 @@ operand on amd64, `%w[x]` on arm64; a `%` in the template is `%%`.
 Without `nomem` or `readonly`, `"memory"` is clobbered; `readonly`
 keeps it too, since C has nothing between; without
 `preserves_flags`, `"cc"`; `noreturn` is followed by
-`__builtin_unreachable()`. tcc, which a fast build tries first
-(internal/target/fast.go), has no Intel syntax, and a unit with an
-`asm` goes to `cc`.
+`__builtin_unreachable()`. The unit is compiled with `-masm=intel`
+on amd64: `.intel_syntax noprefix` around the template would not do,
+since gcc and clang print an operand as `%rax` whatever the assembler
+was told, and clang's Intel parser refuses the `%`. tcc, which a fast
+build tries first (internal/target/fast.go), has no Intel syntax and
+no arm64 inline assembly, and a unit with an `asm` goes to `cc`.
 
 **The LLVM backend** emits `call i64 asm sideeffect
 inteldialect "rdtsc\0Ashl rdx, 32\0Aor rax, rdx", "=&{rax},~{rdx},~{dirflag},~{fpsr},~{flags}"()`,
@@ -278,6 +282,10 @@ error: amd64 has no register "eax" to name: name the whole register,
        "rax", and give the operand a type as wide as the part meant
 error: "rsp" is the stack pointer, which the block may push to and pop
        from unless options(nostack) says not, and cannot be named in asm
+error: "rbx" is the base pointer that LLVM keeps in a function that
+       realigns its stack, and cannot be named in asm; save it by hand
+       around the instruction that writes it: tmp = out(reg) v, then
+       "mov {tmp}, rbx", "cpuid", "xchg {tmp}, rbx"
 error: a u128 is two registers: pass x as u64 and (x >> 64) as u64
 error: an asm output is a mutable local or its field; write the output
        to a local and store it after the block, *p = v
@@ -393,6 +401,36 @@ Each step stands alone, with its own test:
    one value from the machine), on amd64 and on arm64 under qemu, with
    gcc and clang; a `noreturn` block that traps, in `cmd/deox` beside
    the panic tests.
+
+   *Done.* internal/cgen/asm.go lowers the block of the target's
+   architecture as above. The inputs are evaluated into temporaries
+   first, an explicit register's local register variable is set from
+   its temporary only in the block around the `__asm__`, where no call
+   can disturb it, and the outputs are copied out of their registers
+   before any is stored, in the order written; a `@bits` struct travels
+   as its word, a field of one is stored as its bits, and `out("r8") _`
+   is a clobber. A placeholder is `%k[o_x]` and its kin, and `{{`, `}}`
+   and `|` are `%{`, `%}` and `%|` on amd64, where C reads them as a
+   choice of dialects. Intel syntax is `-masm=intel` on the unit
+   (`cgen.AsmFlags`), which the driver, `deox test` and the tests pass
+   to the units that hold an `asm` (`cgen.AsmMark`) and to no other,
+   since the runtime's assembly is AT&T's; its one `asm` in a header,
+   the gcc stack check of `deox.h`, is written in both dialects. Such a
+   unit is never given to tcc. `rbx` and `x19` are settled by refusing
+   them, as Rust does: LLVM reserves either as a base pointer in a
+   function that realigns its stack, which a clobber cannot get back,
+   and the error says how `cpuid` saves `rbx` by hand, which the test
+   program's `machine` does. Under `-backend=llvm` a function with an
+   `asm` stays in the C unit (`llKeepsInC`) until step 3. Tested by
+   internal/cgen/testdata/inlineasm.dx, every case the step names, in
+   `TestPrograms` with the host's cc and in `TestAsmCompilers` with
+   each of gcc and clang that is installed; by `TestAsmLowering`, the C
+   of each rule above for both architectures; by `TestAsmStaysInC`; by
+   `TestCrossBuildRuns`, which runs the same program for the other
+   Linux architecture under qemu, with both backends; by `TestAsmTrap`,
+   a `noreturn` block that traps, `ud2` or `brk #0`; by `TestAsmFast`,
+   a fast build that leaves tcc out; and by the `rbx` and `x19` cases
+   of the checker's err/asm.dx.
 3. **The LLVM backend.** internal/cgen/llvm*.go: the `asm` call, its
    constraints and the result struct; `llKeepsInC` no longer keeps
    a function for its `asm`. Test: step 2's program in

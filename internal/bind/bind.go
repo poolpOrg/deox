@@ -6,9 +6,10 @@
 //
 // What is bound is what the header declares, and the headers under a
 // directory named after it (foo/ for foo.h), and what those
-// declarations need from elsewhere; what cannot be said in deoxlang (a union, a bit-field, a
-// long double, a function-like macro) is left out with a comment that
-// says so, never guessed.
+// declarations need from elsewhere. A union is bound as its bytes and a
+// run of bit-fields as a @bits struct; what cannot be said in deoxlang
+// (a long double, a function-like macro) is left out with a comment
+// that says so, never guessed.
 package bind
 
 import (
@@ -181,7 +182,8 @@ type record struct {
 	// spell is the type in C: "struct x", a typedef's name, or the
 	// __typeof__ of the field an anonymous union is the type of.
 	spell string
-	// align is a union's alignment, which its bytes are given.
+	// align is the alignment clang reports: a union's bytes are given
+	// it, and a struct's @bits units are no wider.
 	align int64
 	file  string
 	order int
@@ -191,6 +193,15 @@ type record struct {
 	size    int64
 	offsets []int64
 	known   bool
+	// places is where clang puts each field, bit-fields included
+	// (readLayouts); units are the @bits structs the bit-fields are
+	// written as, unitOf each field's unit or -1 (bitUnits), and raise
+	// says the struct is written @align(align), its units alone being
+	// less aligned than C's struct.
+	places []place
+	units  []*unit
+	unitOf []int
+	raise  bool
 
 	checking, laidOut bool // layout's progress
 }
@@ -198,6 +209,7 @@ type record struct {
 type field struct {
 	name string
 	typ  *cType
+	bits bool // a bit-field: placed by clang, written in a @bits unit
 }
 
 type enumConst struct {
@@ -290,6 +302,7 @@ func Bind(opts Options, w io.Writer) error {
 	b.collect(root)
 	b.checkLayouts(clang)
 	b.readLayouts(clang)
+	b.bitUnits(clang)
 	b.unionLayouts(clang)
 	if err := b.readMacros(clang, header); err != nil {
 		return err
@@ -474,13 +487,17 @@ func (b *binder) record(d *node, anon map[string]string, file string, order int)
 			if isUnion {
 				continue
 			}
-			if f.get("isBitfield") == true {
-				r.why = "it has bit-fields"
-				continue
-			}
 			t, err := parseType(f.obj("type").str("qualType"))
 			if err != nil {
 				r.why = err.Error()
+				continue
+			}
+			if f.get("isBitfield") == true {
+				// Placed by clang (readLayouts), written as @bits units
+				// (bitUnits); an unnamed one is kept, as the layout dump
+				// lists it.
+				unnamed = nil
+				r.fields = append(r.fields, field{name: f.str("name"), typ: t, bits: true})
 				continue
 			}
 			if t.kind == cTag && t.tag == "union" && strings.HasPrefix(t.name, "(") && unnamed != nil && name != "" && f.str("name") != "" {
@@ -1076,6 +1093,9 @@ func (b *binder) layout(r *record) error {
 	r.checking = true
 	defer func() { r.checking = false }()
 	for _, f := range r.fields {
+		if f.bits {
+			continue // in a @bits unit, checked by bitUnits
+		}
 		if _, err := b.typ(f.typ, false); err != nil {
 			r.why = fmt.Sprintf("field %s: %v", f.name, err)
 			return fmt.Errorf("%s", r.why)
@@ -1169,8 +1189,19 @@ func (b *binder) definition(key string) (string, int, error) {
 			}
 			return fmt.Sprintf("// A union of C's: read a member through a pointer to it.\n@c %s@size(%d) %sstruct %s {\n    @offset(0) %sbytes: [%d]u8\n}", align, r.size, b.pub(), name, b.pub(), r.size), r.order, nil
 		}
-		var fs []string
+		var fs, units []string
 		for i, f := range r.fields {
+			if f.bits {
+				// The unit of the bit-fields from this one, as a field
+				// of a @bits struct named after the struct and it.
+				if u := r.unitOf[i]; u >= 0 && r.units[u].fields[0] == i {
+					un := r.units[u]
+					typ := name + "_" + un.name
+					units = append(units, b.unitDecl(r, un, typ))
+					fs = append(fs, fmt.Sprintf("    @offset(%d) %s%s: %s", un.at/8, b.pub(), un.name, typ))
+				}
+				continue
+			}
 			t, err := b.typ(f.typ, false)
 			if err != nil {
 				return "", 0, err
@@ -1186,6 +1217,9 @@ func (b *binder) definition(key string) (string, int, error) {
 			// C places every field at the next byte, as @packed does.
 			attrs = "@c @packed "
 		}
+		if r.raise {
+			attrs += fmt.Sprintf("@align(%d) ", r.align)
+		}
 		if r.known {
 			// The layout clang reports, asserted: a struct the compiler
 			// would lay out otherwise is an error here, not a mismatch
@@ -1195,7 +1229,8 @@ func (b *binder) definition(key string) (string, int, error) {
 		if len(fs) == 0 {
 			return fmt.Sprintf("%s%sstruct %s { }", attrs, b.pub(), name), r.order, nil
 		}
-		return fmt.Sprintf("%s%sstruct %s {\n%s\n}", attrs, b.pub(), name, strings.Join(fs, "\n")), r.order, nil
+		units = append(units, fmt.Sprintf("%s%sstruct %s {\n%s\n}", attrs, b.pub(), name, strings.Join(fs, "\n")))
+		return strings.Join(units, "\n\n"), r.order, nil
 	}
 	td := b.typedefs[key]
 	if td == nil {

@@ -1,0 +1,158 @@
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/poolpOrg/deox/internal/checker"
+)
+
+// The script cache (docs/startup.md, step 2). A file built on its own
+// that imports nothing but the standard library is decided by its
+// bytes, the compiler and what the build is told, so `deox run FILE`
+// keys its executable by those and, on a hit, runs it without parsing
+// anything. A miss builds as before and records the key.
+
+// lastInfo is the program build last checked, for runCommand to see
+// what it imports.
+var lastInfo *checker.Info
+
+// scriptEnv are the variables a build of this machine reads. PATH is
+// among them: it decides which cc, tcc and clang are found.
+var scriptEnv = []string{"CC", "DEOX_CFLAGS", "DEOX_CLANG", "DEOX_SYSROOT", "DEOX_TCC", "DEOX_OPENSSL_DIR", "DEOX_STD", "PATH"}
+
+// scriptKey is the key of the file at abs, whose bytes are src, built
+// for t in mode by the current backend; "" when it cannot be made.
+func scriptKey(abs string, src []byte, t fmt.Stringer, mode string) string {
+	self, err := selfHash()
+	if err != nil {
+		return ""
+	}
+	h := sha256.New()
+	fmt.Fprintf(h, "deox script 1\x00%s\x00%s\x00%s\x00%s\x00", self, t, mode, backend)
+	for _, v := range scriptEnv {
+		fmt.Fprintf(h, "%s=%s\x00", v, os.Getenv(v))
+	}
+	if std := os.Getenv("DEOX_STD"); std != "" {
+		th, err := treeHash(std)
+		if err != nil {
+			return ""
+		}
+		fmt.Fprintf(h, "std %s\x00", th)
+	}
+	// The path is in the program: a panic names its file.
+	fmt.Fprintf(h, "%s\x00%d\x00", abs, len(src))
+	h.Write(src)
+	return hex.EncodeToString(h.Sum(nil))[:32]
+}
+
+// scriptLookup returns the cached executable recorded under key, ""
+// when there is none.
+func scriptLookup(key string) string {
+	cache := cacheDir()
+	name, err := os.ReadFile(filepath.Join(cache, "script", key))
+	if err != nil {
+		return ""
+	}
+	bin := filepath.Join(cache, "bin", filepath.Base(strings.TrimSpace(string(name))))
+	if st, err := os.Stat(bin); err != nil || !st.Mode().IsRegular() {
+		return ""
+	}
+	return bin
+}
+
+// scriptRecord records bin, a file in the cache's bin/, under key when
+// info is a program of one file and the standard library.
+func scriptRecord(key, bin string, info *checker.Info) {
+	cache := cacheDir()
+	if key == "" || info == nil || len(info.Embeds) > 0 || filepath.Dir(bin) != filepath.Join(cache, "bin") {
+		return
+	}
+	std, err := filepath.Abs(stdRoot())
+	if err != nil {
+		return
+	}
+	for _, p := range info.Packages {
+		if p.IsMain {
+			continue
+		}
+		if rel, err := filepath.Rel(std, p.Dir); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return
+		}
+	}
+	writeAtomic(filepath.Join(cache, "script", key), []byte(filepath.Base(bin)+"\n"))
+}
+
+// selfHash is the hash of the deox executable that runs, recorded in
+// the cache beside its path, size and time so that it is read once per
+// install.
+func selfHash() (string, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	if exe, err = filepath.EvalSymlinks(exe); err != nil {
+		return "", err
+	}
+	st, err := os.Stat(exe)
+	if err != nil {
+		return "", err
+	}
+	stamp := fmt.Sprintf("%s\x00%d\x00%d", exe, st.Size(), st.ModTime().UnixNano())
+	sum := sha256.Sum256([]byte(stamp))
+	rec := filepath.Join(cacheDir(), "script", "self-"+hex.EncodeToString(sum[:])[:16])
+	if data, err := os.ReadFile(rec); err == nil {
+		if s, h, ok := strings.Cut(strings.TrimSpace(string(data)), "\n"); ok && s == strings.ReplaceAll(stamp, "\x00", " ") {
+			return h, nil
+		}
+	}
+	f, err := os.Open(exe)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	hh := sha256.New()
+	if _, err := io.Copy(hh, f); err != nil {
+		return "", err
+	}
+	h := hex.EncodeToString(hh.Sum(nil))
+	writeAtomic(rec, []byte(strings.ReplaceAll(stamp, "\x00", " ")+"\n"+h+"\n"))
+	return h, nil
+}
+
+// treeHash is the hash of every file under root, by path and content.
+func treeHash(root string) (string, error) {
+	h := sha256.New()
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		data, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(root, p)
+		fmt.Fprintf(h, "%s\x00%d\x00", filepath.ToSlash(rel), len(data))
+		h.Write(data)
+		return nil
+	})
+	return hex.EncodeToString(h.Sum(nil)), err
+}
+
+// writeAtomic writes data to name by renaming a whole file into place;
+// a failure leaves the cache as it was.
+func writeAtomic(name string, data []byte) {
+	if os.MkdirAll(filepath.Dir(name), 0o755) != nil {
+		return
+	}
+	tmp := fmt.Sprintf("%s.%d", name, os.Getpid())
+	if os.WriteFile(tmp, data, 0o644) != nil || os.Rename(tmp, name) != nil {
+		os.Remove(tmp)
+	}
+}
