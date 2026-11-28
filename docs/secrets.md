@@ -1,7 +1,9 @@
 # Secret types: a design sketch
 
-Status: a sketch, not a decision. The first four steps are built
-(below, "How it would be built"); the rest is not implemented. It is
+Status: a sketch, not a decision. Steps 1 to 4 of "How it would be
+built" are done (the type and its rules, value barriers, `subtle`'s
+secret forms, the wipe), and their *Done* paragraphs say what was
+built and how it is tested; steps 5 to 8 are not implemented. It is
 written to find out whether the checker can hold code that handles
 keys to the rules constant-time code is written by today, so that a
 branch on a secret is a compile error rather than a finding in an
@@ -21,11 +23,12 @@ mask (`lookup`); the last reduction of Poly1305 picks its result with
 `u64.wrapping_sub(g2 >> 63, 1)` rather than a comparison.
 
 Nothing checks the discipline. `std/crypto/subtle` says so in as many
-words: "The functions are written without a branch or an index that
-depends on a secret, and the code the compiler makes of them today
-has none either, but nothing in the language holds a compiler to
-that." One `if` in the wrong place, or one `==` on two tags, passes
-every test vector and leaks the key.
+words, of its forms for strings and plain numbers: "Those functions
+are written without a branch or an index that depends on a secret,
+and the code the compiler makes of them today has none either, but
+nothing in the language holds a compiler to that." One `if` in the
+wrong place, or one `==` on two tags, passes every test vector and
+leaks the key.
 
 Three readers want more: the author of a cryptographic package, who
 wants the checker to find what review finds today; the reviewer, who
@@ -61,7 +64,7 @@ has. Arrays and structs of secrets are ordinary arrays and structs:
 ```
 // Exchanges f and g when swap is all ones, by a mask.
 fn fe_cswap(f: mut Fe, g: mut Fe, swap: Secret[u64]) {
-    for i in 0..size(5) {
+    for i in 0..5 as size {
         let t = swap & (f.v[i] ^ g.v[i])
         f.v[i] = f.v[i] ^ t
         g.v[i] = g.v[i] ^ t
@@ -147,13 +150,14 @@ XORs and rotations by constants, which take secrets as they are; the
 one declassify is where the keystream is XORed into the data and the
 result leaves as ciphertext.
 
-Written the obvious way, the Poly1305 step is refused:
+Written the obvious way, the Poly1305 step is refused, with the
+checker's messages:
 
 ```
-poly1305.dx:241:8: g2 >> 63 == 0 compares secrets, and a branch on the result shows in the time taken; keep both results and pick one with subtle.choose_secret(mask, g, h), where mask is the comparison itself
+poly1305.dx:241:8: if takes a bool, and g2 >> 63 == 0 is a Secret[u64]: a branch on a secret shows in the time taken. Keep both results and pick one with subtle.choose_secret(m, a, b), where m is the comparison itself; or declassify(g2 >> 63 == 0) != 0, where the outcome is public
 poly1305.dx:198:23: h0 + t0 traps on overflow, and the trap is a branch on secrets; write u64.wrapping_add(h0, t0)
-poly1305.dx:276:15: want == tag compares secrets and stops at the first difference; write subtle.equal_secrets(want, tag), a mask, and declassify it
-curve25519.dx:776:31: base_table[o + 15 * magnitude] is indexed by a secret, and which entry is read shows in the cache; read every entry and keep one with a mask, as subtle.lookup(table, width, i, &out) does
+poly1305.dx:276:15: want == tag compares secrets and stops at the first difference, which shows in the time taken; write subtle.equal_secrets(a, b), a mask, and declassify it where the answer is meant to be known
+curve25519.dx:776:31: base_table[i] is indexed by a secret, and which entry is read shows in the cache; read every entry and keep one with a mask, as subtle.lookup(table, width, i, &out) does
 ```
 
 ## Ownership, and the wipe
@@ -235,10 +239,12 @@ anything alone.
 
 **A test of the code made.** `TestSecretNoBranch` compiles functions
 over secrets at `-O2` with gcc and clang, and through the LLVM
-backend, for amd64 and arm64, disassembles each with `objdump`, and
-fails on a conditional branch or a load whose address depends on a
-secret, which it finds by the instructions between a barrier and the
-function's end.
+backend, for amd64 and arm64, reads the assembly of each, and fails on
+a conditional branch or a conditional move or select. The sketch had
+it disassemble objects with `objdump` and look for loads at secret
+addresses; as built (step 2) it reads `-S` output, which needs no
+disassembler, and a select is what a compiler makes of a mask it has
+seen through.
 
 **A statistical test of time.** `@ct_test(N)` before a function with
 one `string` parameter, which returns nothing or a `Result` as a
@@ -345,8 +351,9 @@ Each step stands alone, with its own test:
    backends, against the public results. Two choices the sketch left
    open were settled on the safe side: every division of a secret is
    refused, by a constant power of two too (its message says the shift
-   and the mask to write), and `U(s)` of a `Secret[U]` is refused as
-   `declassify` spelled otherwise, though a wider `T(s)` is a secret.
+   and the mask to write), and `s as U` of a `Secret[U]` is refused as
+   `declassify` spelled otherwise, though a wider `s as T` is a secret
+   (conversions were written `U(s)` then, and are `x as T` since).
    The messages named the mask `(m & a) | (~m & b)` until step 3 gave
    them `subtle.choose_secret` to name.
 2. **Value barriers.** `dx_ct_barrier_*` in `deox_core.h`, the inline
