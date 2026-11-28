@@ -77,6 +77,14 @@ fits. The operands of an operation have one type; I64 and Dec are
 the one exception, an integer being a decimal of scale 0. A null in
 an operand is a null in the result, and filter keeps a row whose
 mask is true, not one whose mask is null.</p>
+<p>The kernels: functions from typed buffers to a typed buffer, over
+whole columns. The I64 and F64 ones load four lanes at a time as
+Simd[i64, 4] and Simd[f64, 4] (docs/simd.md) and do the tail one
+value at a time. An integer chunk that overflows is done again a
+value at a time, so that a null&#39;s slot, which holds zero and may
+overflow (0 - i64.min), is skipped and the first row that does is
+found. Validity is combined a word at a time, and a column with no
+nulls carries no bitmap.</p>
 <p>Frames from structs and back, a column for each field, by code the
 compiler unrolls for each struct (docs/reflection.md). The package
 overview says what a field may be.</p>
