@@ -49,7 +49,8 @@ type Gen struct {
 	variadicN   int                    // wrappers emitted by genVariadicCall
 	info        *checker.Info
 	main        *types.Package
-	repl        *REPL // an input of deox repl: the functions whose bodies are the session's (repl.go)
+	repl        *REPL    // an input of deox repl: the functions whose bodies are the session's (repl.go)
+	replSlots   []replFn // the session's functions an input's unit has, for dx_repl_enter to set
 
 	pre      strings.Builder // forward declarations
 	vars     strings.Builder // package-level variables, after the types are complete
@@ -2210,6 +2211,7 @@ func (g *Gen) emitFunc(inst *fnInst) {
 		g.funcs.WriteString(g.noPanicEntryC(inst, header))
 		return
 	}
+	fs.prologue = g.replSlot(inst)
 	g.funcs.WriteString(g.assemble(g.signatureC(inst), fs, inst.name))
 }
 

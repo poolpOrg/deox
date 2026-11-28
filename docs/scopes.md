@@ -1,8 +1,8 @@
 # Structured concurrency: a design sketch
 
-Status: a sketch, not a decision. Steps 1 and 2 of "How it would be
+Status: a sketch, not a decision. Steps 1 to 3 of "How it would be
 built" are done, and their *Done* paragraphs say what was built and
-how it is tested; steps 3 to 7 are not implemented. The scope's spawn, first
+how it is tested; steps 4 to 7 are not implemented. The scope's spawn, first
 sketched as `s.spawn(f)`, is built as `s.start(f)`, since `spawn` is a
 keyword; the text below uses the built name. The sketch was written to
 find out whether a task can be given a lexical lifetime in deoxlang,
@@ -443,6 +443,54 @@ Each step stands alone, with its own test:
    Test: a child parked in each of receive, send, select, sleep,
    accept and read is woken by a sibling's error; `pipe`'s benchmark
    outside any scope is unchanged, and inside one is measured.
+
+   *Done.* A scope's shared part holds a stop channel beside its flag,
+   and the task that sets the flag, a failing child or the destructor,
+   closes it. `launch` hands it to `dx_spawn_scoped`, and the task
+   carries it (`dx_task.stop`, in `deox.c` and `deox_tasks.c`) and
+   drops it when its closure has returned. No `dx_scope` struct and no
+   list of parked children were needed: a closed channel already
+   readies every task waiting on it, so each park site that finds its
+   task's `stop` set waits on it too, as `time.sleep_or` waits on its
+   channel beside the timer. `dx_select_in` is the select with one more
+   receive, judged after every case so that what is ready still wins;
+   a receive or a send that would park goes through it with its one
+   case, a stop yielding `None` or dropping the sent value with the
+   channel's own drop; `dx_select` adds the stop unless a case receives
+   from it (`task.done()`, a new builtin returning the task's stop, or
+   outside a scope a channel never closed), and when the stop fires
+   takes the first receive, or with only sends the first send, whose
+   value it drops: the checker holds that a `select` without `default`
+   takes an arm, so one always does. A `select` with no case still
+   waits for ever. `dx_sleep_ns` in a scope and `dx_sleep_or` wait on
+   the timer and up to two channels (`dx_sleep_on`); on WebAssembly
+   they poll both every millisecond, as `sleep_or` did. The I/O waits
+   (`dx_wait_fd_or`, `dx_stop_fired`, the name lookup, and UDP's
+   `send_to` and `recv_from`, which had no stop at all) take the task's
+   stop when the call has none of its own, so they return `ECANCELED`,
+   which is `io.Error.Cancelled`; a stop set by `set_stop` or
+   `dial_until` replaces the scope's rather than joining it. The name
+   lookup and the select helper the runtime itself uses go through
+   `dx_select_in`, so the runtime's own waits are not cut short by a
+   scope they did not ask for. Outside a scope the cost is the load of
+   `stop` at a receive, a send, a select or a sleep that parks, and at
+   an I/O wait without a stop. Tested by std/task's
+   `a_failing_task_wakes_its_parked_siblings` (seven children parked in
+   a receive, a send of a string, a select's first receive, a select's
+   `task.done()` arm, a select of one send, `time.sleep` and
+   `time.sleep_or` for a minute each, all back within milliseconds of a
+   sibling's error, the dropped strings clean under AddressSanitizer),
+   under both backends and the simulated scheduler; `outside_a_scope_nothing_is_cancelled`
+   now also holds that `task.done()` is open and a sleep runs its time;
+   and std/net's `a_scope_stops_accept_and_read` (an accept and a read
+   on a connection, neither with a stop channel, cancelled by a
+   sibling). There is no `pipe` benchmark in the tree; the channel
+   ping-pong of `bench/tasks` (200,000 round trips, one worker) is the
+   measure. On a machine under a load average near two hundred, its
+   CPU time outside a scope was the same before and after within the
+   noise, and the same ping-pong between two children of a scope took
+   0.05 s of CPU against 0.03 s: every park there locks the stop
+   channel too and waits on two queues.
 4. **Deadlines and nesting.** `within`, the inherited deadline, the
    scope tree, `task.context()` and `within_context`. Test: nested
    scopes cancelled from the root, a deadline ending an `sql` query

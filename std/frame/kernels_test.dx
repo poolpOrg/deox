@@ -1,0 +1,255 @@
+import "math/decimal"
+
+struct Wide {
+    pub i: Option[i64]
+    pub j: i64
+    pub x: Option[f64]
+    pub y: f64
+    pub d: Option[decimal.Decimal]
+}
+
+// A generator that is the same on every run.
+struct Lcg {
+    s: u64
+}
+
+fn (g: mut Lcg) next() -> u64 {
+    g.s = u64.wrapping_add(u64.wrapping_mul(g.s, 6364136223846793005), 1442695040888963407)
+    return g.s >> 11
+}
+
+fn wide(n: size) -> List[Wide] {
+    let mut g = Lcg{ s: 75 }
+    let mut out = List[Wide]()
+    for k in 0..n {
+        let r = g.next()
+        let i = (r % 2000000) as i64 - 1000000
+        let x = (g.next() % 1000000) as f64 / 7.0 - 70000.0
+        let d = match decimal.from_parts((g.next() % 100000) as i128 - 50000, 2) {
+            Ok(v)  => v
+            Err(e) => panic(e.message())
+        }
+        out.push(Wide{
+            i: if k % 7 == 3 { None } else { Some(i) },
+            j: (g.next() % 1000) as i64 - 500,
+            x: if k % 5 == 1 { None } else { Some(x) },
+            y: (g.next() % 1000) as f64 / 3.0 + 0.5,
+            d: if k % 11 == 0 { None } else { Some(d) },
+        })
+    }
+    return out
+}
+
+fn wide_frame(n: size) -> Frame {
+    return match from_rows[Wide](wide(n)) {
+        Ok(f)  => f.copy()
+        Err(e) => panic(e.message())
+    }
+}
+
+// Each operation over a frame of 203 rows, and over views of it that
+// start off a word and off a lane, against the loop over its rows.
+@test fn kernels_match_the_loop() -> Result[(), Error] {
+    let whole = wide_frame(203)
+    let starts: [3]size = [0, 1, 67]
+    for s in starts {
+        let f = whole.slice(s, 203)
+        let rows = f.rows[Wide]()?
+        let g = f.project([
+            col("i") + col("j"),
+            (col("i") - col("j")).alias("sub"),
+            (col("i") * col("j")).alias("mul"),
+            col("x") + col("y"),
+            (col("x") * col("y")).alias("xm"),
+            (col("x") / col("y")).alias("xd"),
+            (col("d") + col("j")).alias("dj"),
+            (col("d") * col("d")).alias("dd"),
+            col("i").lt(col("j")).alias("lt"),
+            col("x").ge(col("y")).alias("ge"),
+            col("i").eq(col("i")).alias("eq"),
+        ])?
+        for r in 0..rows.len() {
+            let w = rows[r]
+            match w.i {
+                Some(i) => {
+                    assert(g.cols[0].ival(r) == i + w.j && g.cols[1].ival(r) == i - w.j && g.cols[2].ival(r) == i * w.j, f"i at row {r} from {s}")
+                    assert(g.cols[8].bval(r) == (i < w.j) && g.cols[10].bval(r), f"i compared at row {r} from {s}")
+                }
+                None    => {
+                    for k in [0 as size, 1, 2, 8, 10] {
+                        assert(g.cols[k].null(r), f"column {k} at row {r} from {s} is not null")
+                    }
+                    assert(g.cols[0].ival(r) == 0 && !g.cols[8].bval(r), f"a null's slot at row {r}")
+                }
+            }
+            match w.x {
+                Some(x) => {
+                    assert(f64.to_bits(g.cols[3].fval(r)) == f64.to_bits(x + w.y), f"x + y at row {r}")
+                    assert(f64.to_bits(g.cols[4].fval(r)) == f64.to_bits(x * w.y) && f64.to_bits(g.cols[5].fval(r)) == f64.to_bits(x / w.y), f"x * y and x / y at row {r}")
+                    assert(g.cols[9].bval(r) == (x >= w.y), f"x >= y at row {r}")
+                }
+                None    => assert(g.cols[3].null(r) && g.cols[3].fval(r) == 0.0 && g.cols[9].null(r), f"x at row {r}")
+            }
+            match w.d {
+                Some(d) => {
+                    let dj = d.add(decimal.from_i64(w.j)) or panic("d + j")
+                    let dd = d.mul(d) or panic("d * d")
+                    assert(g.cols[6].dval(r)?.equals(dj) && g.cols[7].dval(r)?.equals(dd), f"d at row {r}")
+                }
+                None    => assert(g.cols[6].null(r) && g.cols[7].null(r), f"d at row {r}")
+            }
+        }
+        let nulls = g.cols[0].null_count()
+        let mut want: size = 0
+        for w in rows {
+            if w.i.is_none() { want += 1 }
+        }
+        assert(nulls == want, f"{nulls} nulls where there are {want}")
+        let kept = f.filter(col("i").gt(col("j")))?
+        let mut n: size = 0
+        for w in rows {
+            if (w.i or i64.min) > w.j { n += 1 }
+        }
+        assert(kept.height() == n, f"{kept.height()} rows kept of {n}")
+        let back = kept.rows[Wide]()?
+        let mut k: size = 0
+        for w in rows {
+            if (w.i or i64.min) > w.j {
+                assert(back[k].j == w.j && back[k].d.is_some() == w.d.is_some() && back[k].x.is_some() == w.x.is_some(), f"row {k} kept")
+                k += 1
+            }
+        }
+    }
+    return Ok(())
+}
+
+struct Pair {
+    pub a: Option[i64]
+    pub b: i64
+}
+
+// A null's slot holds zero, and 0 - i64.min overflows: the chunk is
+// done again row by row, and only a row that is not null is an error.
+@test fn a_null_never_overflows() -> Result[(), Error] {
+    let mut rows = List[Pair]()
+    for k in 0..9 as size {
+        rows.push(Pair{ a: if k == 2 { None } else { Some(1) }, b: if k == 2 { i64.min } else { k as i64 } })
+    }
+    let f = from_rows[Pair](rows)?
+    let g = f.project([col("a") - col("b")])?
+    assert(g.cols[0].null(2) && g.cols[0].ival(8) == -7, "a - b")
+    rows[6] = Pair{ a: Some(-2), b: i64.max }
+    let h = from_rows[Pair](rows)?
+    match h.project([col("a") - col("b")]) {
+        Ok(_)  => panic("-2 - i64.max")
+        Err(e) => assert(e.message() == "frame: the value of column \"a\" at row 6 does not fit", e.message())
+    }
+    return Ok(())
+}
+
+// The order of a float sum: four lanes, a tree, then the tail.
+fn sum_by_hand(xs: []f64) -> f64 {
+    let mut s: [4]f64 = [-0.0, -0.0, -0.0, -0.0]
+    let mut i: size = 0
+    while i + 4 <= xs.len() {
+        for k in 0..4 as size { s[k] = s[k] + xs[i + k] }
+        i += 4
+    }
+    let mut t = (s[0] + s[1]) + (s[2] + s[3])
+    while i < xs.len() {
+        t += xs[i]
+        i += 1
+    }
+    return t
+}
+
+@test fn float_sums_have_one_order() {
+    let mut xs = List[f64]()
+    let mut g = Lcg{ s: 1 }
+    // 1e16 + 1 rounds back to 1e16, so the ones survive in their own
+    // lanes and not added one after another.
+    for k in 0..1003 as size { xs.push(if k % 4 == 0 { 1e16 } else { 1.0 + (g.next() % 8) as f64 / 8.0 }) }
+    let s = sum_f64(xs)
+    assert(f64.to_bits(s) == f64.to_bits(sum_by_hand(xs)), f"{s} where the order fixed gives {sum_by_hand(xs)}")
+    let mut seq = 0.0
+    for x in xs { seq += x }
+    assert(seq != s, "a sum whose sequential order differs, so that the test sees the order")
+    // Nulls add nothing, -0.0 included.
+    let mut ws = List[Wide]()
+    ws.push(Wide{ i: None, j: 0, x: Some(-0.0), y: 0.0, d: None })
+    ws.push(Wide{ i: None, j: 0, x: None, y: 0.0, d: None })
+    let f = match from_rows[Wide](ws) {
+        Ok(f)  => f.copy()
+        Err(e) => panic(e.message())
+    }
+    let c = match f.column("x") {
+        Ok(c)  => c.copy()
+        Err(e) => panic(e.message())
+    }
+    assert(f64.to_bits(c.float_sum()) == f64.to_bits(-0.0), "the sum of -0.0 and a null")
+    let ys: [3]f64 = [-0.0, -0.0, -0.0]
+    assert(f64.to_bits(sum_f64(ys[..])) == f64.to_bits(-0.0) && sum_f64(ys[0..0]) == 0.0, "sums of nothing and of negative zeros")
+}
+
+@test fn integer_sums() {
+    let xs: [9]i64 = [1, 2, 3, 4, 5, 6, 7, 8, 9]
+    assert((sum_i64(xs[..]) or 0) == 45, "45")
+    let big: [5]i64 = [i64.max, 1, -1, -5, 0]
+    // The lanes overflow, the sum does not.
+    assert((sum_i64(big[..]) or 0) == i64.max - 5, "a sum whose partial sums overflow")
+    let over: [2]i64 = [i64.max, 1]
+    assert(sum_i64(over[..]).is_none(), "a sum past i64.max")
+}
+
+fn must(r: own Result[Frame, Error]) -> Frame {
+    return match r {
+        Ok(f)  => f.copy()
+        Err(e) => panic(e.message())
+    }
+}
+
+fn must_col(r: own Result[Column, Error]) -> Column {
+    return match r {
+        Ok(c)  => c.copy()
+        Err(e) => panic(e.message())
+    }
+}
+
+@bench fn add_i64_frame(n: int) {
+    let f = must(wide_frame(100000).pick(["j"]))
+    let e = col("j") + col("j")
+    for _ in 0..n { discard must(f.project([e.copy()])) }
+}
+
+@bench fn add_i64_by_hand(n: int) {
+    let f = wide_frame(100000)
+    let c = must_col(f.column("j"))
+    let xs = c.i64s()
+    for _ in 0..n {
+        let mut out = List[i64].with_capacity(xs.len())
+        for x in xs { out.push(x + x) }
+        discard out
+    }
+}
+
+@bench fn sum_f64_kernel(n: int) {
+    let f = wide_frame(100000)
+    let c = must_col(f.column("y"))
+    let mut t = 0.0
+    for _ in 0..n { t += sum_f64(c.f64s()) }
+    if t == -1.0 { panic("a sum of positive numbers") }
+}
+
+@bench fn sum_f64_by_hand(n: int) {
+    let f = wide_frame(100000)
+    let c = must_col(f.column("y"))
+    let xs = c.f64s()
+    let mut t = 0.0
+    for _ in 0..n {
+        let mut s = 0.0
+        for x in xs { s += x }
+        t += s
+    }
+    // Used, so that the loop is not left out.
+    if t == -1.0 { panic("a sum of positive numbers") }
+}

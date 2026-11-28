@@ -301,7 +301,7 @@ unit eur_cent = EUR / 100
 fn in_cents(price: i64[EUR]) -&gt; i64[eur_cent] {
     return i64[eur_cent].rescale(price)  // times 100, exactly
 }</pre><p class="src">Source: <a href="docs/units.html">docs/units.md, steps 1 and 2</a></p></li>
-<li class="claim"><h4>Days, and CSV into structs.</h4><p><code>time.Day</code> is a calendar day with no time and no zone, for a settlement or a due date: weekdays, month ends, and months added as a calendar adds them. <code>std/time/business</code> makes holiday calendars from data a program loads, and a day outside what a calendar knows is an error rather than a guess. <code>encoding/csv</code> reads and writes records, and a header's columns into a struct's fields, a <code>Decimal</code> among them.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/fintech.dx">struct Trade {
+<li class="claim"><h4>Days, and CSV into structs.</h4><p><code>time.Day</code> is a calendar day with no time and no zone, for a settlement or a due date: weekdays, month ends, and months added as a calendar adds them. <code>std/time/business</code> makes holiday calendars from data a program loads, rolls a day to a business day and counts business days, and a day outside what a calendar knows is an error rather than a guess. <code>std/time/daycount</code> has ISDA's day counts as exact fractions that multiply a <code>Decimal</code> with one rounding. <code>encoding/csv</code> reads and writes records, and a header's columns into a struct's fields, a <code>Decimal</code> among them.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/fintech.dx">struct Trade {
     pub id: string
     pub amount: decimal.Decimal
 }
@@ -313,21 +313,30 @@ fn trades(text: string) -&gt; Result[List[Trade], Error] {
 // is 28 February.
 fn next_month(d: time.Day) -&gt; time.Day {
     return d.add_months(1)
-}</pre><p class="src">Source: <a href="docs/business-days.html">docs/business-days.md, steps 1 and 2</a> · <a href="docs/dataframes.html">docs/dataframes.md, step 1</a> · <a href="std/encoding.csv.html">std/encoding/csv</a></p></li>
+}</pre><pre class="code" data-lang="dx" data-from="htdocs/snippets/fintech.dx">// T+2: the second business day after the trade, over a calendar the
+// program loaded.
+fn settlement(cal: business.Calendar, trade: time.Day) -&gt; Result[time.Day, Error] {
+    return Ok(cal.add_business_days(trade, 2)?)
+}
+
+// ACT/360 interest, exact until the one rounding named.
+fn interest(owed: decimal.Decimal, start: time.Day, end: time.Day) -&gt; Result[decimal.Decimal, Error] {
+    let yf = daycount.Convention.Act360.fraction(start, end)?
+    return Ok(yf.of(owed, 2, decimal.Rounding.HalfEven)?)
+}</pre><p class="src">Source: <a href="docs/business-days.html">docs/business-days.md</a> · <a href="docs/dataframes.html">docs/dataframes.md, step 1</a> · <a href="std/encoding.csv.html">std/encoding/csv</a></p></li>
 <li class="claim"><h4>Integers of any size.</h4><p><code>math/bigint</code>, checked against Python's integers.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/fintech.dx">let big = bigint.parse(&quot;123456789012345678901234567890&quot;)?.pow(3)</pre><p class="src">Source: <a href="std/math.bigint.html">std/math/bigint</a> · <a href="docs/implementation.html#the-repository">implementation notes, bigint</a></p></li>
   </ul>
   <h3 class="ph">On the roadmap</h3>
   <ul class="road">
 <li><a href="https://github.com/poolpOrg/deox/issues/10">#10</a> Exact literals for decimals and big integers: constants are folded exactly and <code>std/literal</code> gives the shape today; the conversion at build time is next.</li>
 <li><a href="https://github.com/poolpOrg/deox/issues/11">#11</a> Units in generic types and C declarations, and <code>std/units/si</code>.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/74">#74</a> Rolling a day to a business day, business-day arithmetic and day counts; the calendars are in.</li>
 <li><a href="https://github.com/poolpOrg/deox/issues/75">#75</a> Dataframes: typed columns, exact decimal kernels, and a program's structs at the edges.</li>
   </ul>
   <div class="proposed"><p class="out-label">Proposed syntax, from <code>docs/literals.md</code> (<a href="https://github.com/poolpOrg/deox/issues/10">#10</a>). A sketch, not a decision; the conversion is not implemented yet:</p><pre class="code" data-lang="dx">let price: decimal.Decimal = 19.99                // coefficient 1999, scale 2: exact
 let fee: decimal.Decimal = 2.50                   // scale 2, prints 2.50
 let limit: decimal.Decimal = 1_000_000            // an integer is a decimal too
 let total = price.mul(fee)?                       // no operator: add and mul return a Result</pre></div>
-  <p class="notfit"><b>Not yet a fit if</b> you need business-day arithmetic: there are days and holiday calendars, not yet rolls or day counts (<a href="https://github.com/poolpOrg/deox/issues/74">#74</a>). Or dataframes: there is CSV, not yet the frame (<a href="https://github.com/poolpOrg/deox/issues/75">#75</a>).</p>
+  <p class="notfit"><b>Not yet a fit if</b> you need dataframes: there is CSV, not yet the frame (<a href="https://github.com/poolpOrg/deox/issues/75">#75</a>).</p>
   <p class="starthere"><b>Start here:</b> <a href="std/math.decimal.html">std/math/decimal, or <code>deox doc math/decimal</code></a></p>
   <p class="back"><a href="#who">↑ All personas</a></p>
 </section>

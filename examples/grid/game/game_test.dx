@@ -1,0 +1,65 @@
+@test fn it_starts_in_the_middle_going_right() {
+    let s = start(1)
+    assert(s.snake.len() == 3, "three cells")
+    assert(s.snake[0] == Cell{ x: 8, y: 6 }, "the head")
+    assert(s.alive && s.score == 0, "alive, no score")
+    assert(!s.holds(s.food), "the food is on a free cell")
+}
+
+@test fn it_moves_one_cell_a_tick() {
+    let mut s = start(1)
+    s.step(Input.Idle)
+    assert(s.snake[0] == Cell{ x: 9, y: 6 }, "one to the right")
+    assert(s.snake.len() == 3, "the same length")
+    s.step(Input.Up)
+    assert(s.snake[0] == Cell{ x: 9, y: 5 }, "one up")
+}
+
+@test fn it_does_not_turn_back_on_itself() {
+    let mut s = start(1)
+    s.step(Input.Left)
+    assert(s.alive, "turning back is ignored")
+    assert(s.snake[0] == Cell{ x: 9, y: 6 }, "still going right")
+}
+
+@test fn a_wall_kills() {
+    let mut s = start(1)
+    for _ in 0..20 { s.step(Input.Idle) }
+    assert(!s.alive, "dead on the right wall")
+    let len = s.snake.len()
+    s.step(Input.Up)
+    assert(!s.alive && s.snake.len() == len, "nothing moves once dead")
+}
+
+@test fn it_dies_on_itself() {
+    let mut s = start(1)
+    // Grow to five, then turn in a tight square.
+    s.food = Cell{ x: 9, y: 6 }
+    s.step(Input.Idle)
+    s.food = Cell{ x: 10, y: 6 }
+    s.step(Input.Idle)
+    assert(s.snake.len() == 5 && s.score == 2, "two eaten")
+    s.food = Cell{ x: 0, y: 0 }
+    s.step(Input.Up)
+    s.step(Input.Left)
+    s.step(Input.Down)
+    assert(!s.alive, "the head ran into the body")
+}
+
+@test fn eating_grows_and_places_new_food() {
+    let mut s = start(7)
+    s.food = Cell{ x: 9, y: 6 }
+    s.step(Input.Idle)
+    assert(s.score == 1 && s.snake.len() == 4, "grown by one")
+    assert(!s.holds(s.food), "new food on a free cell")
+}
+
+@test fn the_same_seed_gives_the_same_food() {
+    let a = start(42)
+    let b = start(42)
+    assert(a.food == b.food, "same seed, same food")
+}
+
+@test fn a_script_names_the_inputs() {
+    assert(parse("up") == Input.Up && parse("left") == Input.Left && parse("") == Input.Idle && parse("jump") == Input.Idle, "the words")
+}
