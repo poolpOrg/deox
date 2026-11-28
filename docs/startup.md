@@ -1,13 +1,15 @@
 # Start-up, and builds without a system C compiler: a design sketch
 
-Status: a sketch, not a decision. It is written for issue #77, from
-the website's "Not yet a fit" line for sysadmins: every machine that
-builds a script needs a C compiler, and start-up is slower than sh or
-Python. It asks where the time of a `deox run` goes, for a script that
-did not change and for one that did, what can be cut without changing
-the language, and what "no C compiler" can honestly mean for a
-compiler whose first backend is C (SPEC §10). docs/commands.md (#20)
-has script mode and the first figures; this builds on them.
+Status: a sketch, being built step by step. Step 1 of "How it would
+be built" is done; its *Done* paragraph says what was built. It is
+written for issue #77, from the website's "Not yet a fit" line for
+sysadmins: every machine that builds a script needs a C compiler, and
+start-up is slower than sh or Python. It asks where the time of a
+`deox run` goes, for a script that did not change and for one that
+did, what can be cut without changing the language, and what "no C
+compiler" can honestly mean for a compiler whose first backend is C
+(SPEC §10). docs/commands.md (#20) has script mode and the first
+figures; this builds on them.
 
 ## Why
 
@@ -285,6 +287,20 @@ Each step is one pull request, with its own test.
    the same file, the cached one, and leave nothing in `run/`; two
    runs of one program side by side, each rebuilding, both succeed;
    the figures before and after in bench/RESULTS.md.
+
+   *Done.* `build` (cmd/deox/main.go) takes `inPlace`, which `deox
+   run` sets: a cached executable is returned as it is, and one that is
+   not cached is linked to the run's own file in `run/` and renamed
+   into `bin/`, then returned. Should the rename fail, as on Windows
+   while another run executes that file, the run's own file is run and
+   removed after. The cached executable carries the system's suffix
+   for a program, `.exe` on Windows, since it is now run by that name.
+   `TestRunInPlace` (cmd/deox/cli_test.go) runs one program twice at
+   once into an empty cache, both succeeding and one file left in
+   `bin/`, then checks that while the program runs again nothing of it
+   is in `run/` and that its file in `bin/` was not written again.
+   bench/RESULTS.md has the figures, measured on a loaded machine; the
+   Windows half was not run on Windows by this change.
 2. **The script's own key** (docs/commands.md step 4). The key above,
    recorded on a miss and looked up before parsing. Test: a second run
    of an unchanged script does not run the front end, and an edit,

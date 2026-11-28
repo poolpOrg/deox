@@ -13,6 +13,28 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-11-28, deox run executes the cached executable in place
+
+docs/startup.md (#77) timed the stages of `deox run` for a script that
+runs `true` and did not change: on the M4 Pro above, 160 ms, of which
+some 105 were macOS assessing the executable `deox run` had just copied
+out of the cache, a file it had never run. A second exec of one file
+costs 1 ms. `deox run` now executes the cached file itself, and a
+build that misses links beside the cache and renames into it.
+
+Measured while some twenty other builds and test runs shared the
+machine (load average 210), each pair one after the other:
+
+| unchanged script | before | after |
+|---|---:|---:|
+| five runs | 14.2 to 23.7 s | 0.24 to 1.36 s |
+
+Under that load the assessment, done by one system daemon for every
+new executable, is most of the time. On an idle machine it would be
+160 ms before and some 55 after, the front end, as the sketch's
+breakdown of stages gives it. On Linux the copy cost 0.1 ms and the
+first exec 1 ms (in a container), so nothing changes there.
+
 ## 2026-11-28, a Lisp over arenas
 
 `examples/lisp.dx` now lives in an arena (docs/arenas.md, step 4): its
