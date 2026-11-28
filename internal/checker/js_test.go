@@ -28,8 +28,8 @@ func checkJS(t *testing.T, src, js string) (*Info, []*Error) {
 }
 
 // TestExternJS checks what an extern "js" function may be (docs/js.md,
-// steps 1 to 3): numbers, bools, strings, byte slices and js.Values
-// across, a Result[T, js.Error] back, a JS file beside it, the call in
+// steps 1 to 4): numbers, bools, strings, byte slices and js.Values
+// across, a Result[T, js.Error] or a js.Promise[T] back, a JS file beside it, the call in
 // unsafe, charged ffi.
 func TestExternJS(t *testing.T) {
 	const js = "export function add(a, b) { return a + b; }\n"
@@ -45,6 +45,9 @@ extern "js" fn name() -> Result[string, js.Error]
 extern "js" fn check() -> Result[(), js.Error]
 extern "js" fn wrap(v: js.Value, n: f64) -> js.Value
 extern "js" fn find(v: js.Value) -> Result[js.Value, js.Error]
+extern "js" fn later() -> js.Promise[string]
+extern "js" fn done() -> js.Promise[()]
+extern "js" fn maybe() -> Result[js.Promise[js.Value], js.Error]
 
 fn main() {
     unsafe {
@@ -81,7 +84,7 @@ fn main() {
 		{"slice parameter", `extern "js" fn f(s: []i32)`, js,
 			`parameter s of f is []i32, which does not cross to JavaScript`},
 		{"list result", `extern "js" fn f() -> List[int]`, js,
-			`f returns List[int], which does not cross from JavaScript: an extern "js" function returns bool, i8 to i64, u8 to u64, int, uint, f32, f64, string or js.Value, a Result[T, js.Error] of one of them, or nothing`},
+			`f returns List[int], which does not cross from JavaScript: an extern "js" function returns bool, i8 to i64, u8 to u64, int, uint, f32, f64, string, js.Value or js.Promise[T] of one of them or of (), a Result[T, js.Error] of one of them, or nothing`},
 		{"slice result", `extern "js" fn f() -> []u8`, js,
 			`f returns []u8, which does not cross from JavaScript`},
 		{"mut string", `extern "js" fn f(s: mut string)`, js,
@@ -94,6 +97,12 @@ fn main() {
 			`parameter v of f is own, and JavaScript reads the js.Value only for the call: drop the own, and the caller keeps it`},
 		{"mut value", "import \"js\"\nextern \"js\" fn f(v: mut js.Value)", js,
 			`parameter v of f is mut, and a js.Value is a handle: take it by value, and what JavaScript changes in the object is seen through every Value that holds it`},
+		{"promise parameter", "import \"js\"\nextern \"js\" fn f(p: js.Promise[int])", js,
+			`parameter p of f is js.Promise[int], and a promise crosses only from JavaScript: pass the promise as a js.Value`},
+		{"promise of a list", "import \"js\"\nextern \"js\" fn f() -> js.Promise[List[int]]", js,
+			`f returns js.Promise[List[int]], which does not cross from JavaScript`},
+		{"promise of bytes", "import \"js\"\nextern \"js\" fn f() -> js.Promise[[]u8]", js,
+			`f returns js.Promise[[]u8], which does not cross from JavaScript`},
 		{"other error", "import \"io\"\nextern \"js\" fn f() -> Result[int, io.Error]", js,
 			`f returns Result[int, io.Error], and what a JavaScript function throws is a js.Error: return Result[int, js.Error], with import "js"`},
 		{"result of a list", "import \"js\"\nextern \"js\" fn f() -> Result[List[int], js.Error]", js,
