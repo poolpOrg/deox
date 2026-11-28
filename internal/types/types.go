@@ -1107,7 +1107,8 @@ func isTrivial(t Type, seen map[*Named]bool) bool {
 	case *Ref, *Weak, *Chan, *Interface:
 		return false
 	case *TypeParam:
-		return hasMarker(x, "trivial")
+		// Every type that is numeric is a number, or a named one.
+		return hasMarker(x, "trivial") || hasMarker(x, "numeric")
 	case *AssocRef:
 		return false
 	case *Named:
@@ -1174,7 +1175,7 @@ func isShareable(t Type, seen map[*Named]bool) bool {
 	case *Interface:
 		return false
 	case *TypeParam:
-		return hasMarker(x, "shareable")
+		return hasMarker(x, "shareable") || hasMarker(x, "numeric")
 	case *AssocRef:
 		return false
 	case *Named:
@@ -1227,7 +1228,7 @@ func isCopyable(t Type, seen map[*Named]bool) bool {
 	case *Opaque:
 		return x.Copyable
 	case *TypeParam:
-		return hasMarker(x, "copyable") || hasMarker(x, "trivial")
+		return hasMarker(x, "copyable") || hasMarker(x, "trivial") || hasMarker(x, "numeric")
 	case *AssocRef:
 		return false
 	case *Named:
