@@ -1,6 +1,9 @@
 package checker
 
 import (
+	"fmt"
+	"strings"
+
 	"github.com/poolpOrg/deox/internal/ast"
 	"github.com/poolpOrg/deox/internal/token"
 	"github.com/poolpOrg/deox/internal/types"
@@ -336,6 +339,11 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 		return
 	}
 	c.fixOpen(op, want)
+	if want == nil && isOpen(op) {
+		// Nothing after this statement settles what the constructor
+		// left open (SPEC: no inference across statements).
+		c.errorf(s.Value.Pos(), "%s", openLetMessage(s, op))
+	}
 	if op.mutRef && !op.rawPtr {
 		c.errorf(op.pos, "& is only used to pass a mutable borrow to a mut parameter; in an unsafe block it makes a raw pointer")
 		c.declarePatternInvalid(s.Pattern)
@@ -1328,4 +1336,31 @@ func (c *Checker) stmtTerminates(s ast.Stmt) bool {
 		return c.neverExpr(s.X)
 	}
 	return false
+}
+
+// openLetMessage words the error for a let or mut without a type whose
+// value is a variant constructor that left a type parameter of its enum
+// open: let x = Err("e") says the E of Result but not its T.
+func openLetMessage(s *ast.LetStmt, op *operand) string {
+	n := op.typ.(*types.Named)
+	var open []string
+	for i, a := range n.Args {
+		if tp, ok := a.(*types.TypeParam); ok && tp == n.Origin().TypeParams[i] {
+			open = append(open, tp.Name)
+		}
+	}
+	ctor := op.variant.Name
+	if len(op.variant.Fields) > 0 {
+		ctor += "(...)"
+	}
+	kw := "let"
+	if s.Mutable {
+		kw = "mut"
+	}
+	name := "x"
+	if bp, ok := s.Pattern.(*ast.BindPat); ok {
+		name = bp.Name
+	}
+	return fmt.Sprintf("cannot infer the %s of %s here; annotate the variable, %s %s: %s = ...",
+		strings.Join(open, " and "), ctor, kw, name, n)
 }
