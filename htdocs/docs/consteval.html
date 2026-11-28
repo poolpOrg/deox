@@ -28,10 +28,11 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>consteval.md</b></nav>
 <main>
 <h1 id="compile-time-evaluation-a-design-sketch"><a href="#compile-time-evaluation-a-design-sketch">Compile-time evaluation: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. Nothing of it is implemented. Part
-of what it builds on is in: a package-level value whose initialiser is
-a constant expression is already emitted as static data (below, "What
-exists today"). It is written to find out whether the generated tables
+<p>Status: a sketch, not a decision; step 1 of "How it would be built" is
+done, and its <em>Done</em> paragraph says what was built and how it is
+tested. What it builds on was in before: a package-level value whose
+initialiser is a constant expression is emitted as static data (below,
+"What exists today"). It is written to find out whether the generated tables
 of the standard library can be computed by the compiler from ordinary
 deoxlang functions, with one answer on every target, and what that
 would cost the checker.</p>
@@ -304,7 +305,8 @@ reviewed by nobody, and a second language in the build.</li>
 <h2 id="how-it-would-be-built"><a href="#how-it-would-be-built">How it would be built</a></h2>
 <p>In order, each step shipping on its own:</p>
 <ol>
-<li><strong>The evaluator, integers only, as an optimization.</strong> Integers of
+<li>
+<p><strong>The evaluator, integers only, as an optimization.</strong> Integers of
 every width with §4.3's traps and named forms, <code>bool</code>, <code>rune</code>,
 arrays, tuples, structs and enums, loops, <code>match</code>, calls and
 generic instances; purity inferred over the call graph; the step
@@ -316,7 +318,69 @@ table of the standard library that becomes static data
 <code>dist_sym</code>), each absent from the package initialiser and the same
 bytes when built for <code>linux/amd64</code>, <code>none/arm64</code> and <code>wasi/wasm32</code>;
 an impure initialiser, one that traps and one that runs out of
-steps, each left in the initialiser and behaving as before.</li>
+steps, each left in the initialiser and behaving as before.</p>
+<p><em>Done.</em> <code>internal/checker/eval.go</code> is an interpreter over the
+checked program. After a check with no error, every package-level
+<code>let</code> whose initialiser calls a function with a body is evaluated,
+and what it computes is recorded in <code>Info.Values</code>, keyed by the
+initialiser (a map of its own rather than <code>Info.Consts</code>, which
+holds the scalars folded under SPEC §4.2). <code>Gen.constGlobal</code> lays
+it out when its own constant folding cannot, so it is static data
+in both backends exactly as a literal table is, and the package
+initialiser no longer mentions it. The values are integers of up to
+64 bits with §4.3's traps, its mixed comparisons, <code>size ± offset</code>,
+<code>as</code>, <code>truncate</code>, <code>saturate</code> and the wrapping, saturating and
+checked forms, <code>bool</code>, <code>rune</code>, and arrays, tuples, structs and
+payload enums of them; the code is blocks, <code>let</code> with tuple
+patterns, assignments and compound assignments to locals, elements
+and fields, <code>if</code>, <code>if let</code>, <code>while</code>, <code>while let</code>, <code>loop</code>, <code>for</code> over
+ranges and arrays with labels, <code>match</code> with guards and every
+pattern but a struct's, calls of functions and of methods by value,
+by <code>mut</code> (the caller's storage, changed in place) and by <code>own</code>,
+generic instances with their bindings, operators a type defines,
+and units erased. Reading another package-level value evaluates it
+on its own budget, once. A struct's default is its fields'; an
+enum's is left alone, since the backends still emit it as zeroed
+memory (SPEC §11.2).</p>
+<p>Purity is not computed ahead: the interpreter implements only pure
+operations, and anything else ends the evaluation, which is sound
+because with constant arguments the path taken is the one the
+program would take at start-up. A builtin, a foreign function, a
+package-level <code>mut</code>, a value that is not a constant, a float, a
+string, a closure, <code>defer</code>, a call through an interface, a trap, a
+call nested more than 1000 deep, more than 256 MiB of aggregates or
+more than 10^7 steps leaves the value to the initialiser, as
+before. The budget is set from the measurement this step asked for:
+the interpreter runs some ten million steps a second on a busy
+machine, a third of its time in Go's collector, and the tables take
+4128 (<code>len_sym</code>), about 28000 (<code>crc32_of</code>, <code>crc64_of</code>, <code>crc_of</code>),
+66835 (each <code>_wide</code>) and 687127 (<code>dist_sym</code>) steps. So the sketch's
+10^8 would be ten seconds spent on every build of a program with a
+<code>let</code> that is too slow to compute, before it is computed at
+start-up anyway; 10^7 is a second. Step 2's <code>const</code> asks for its
+value, and is where 10^8 and <code>@steps(n)</code> belong; whether the speed
+calls for a compiled form is left to the measurements of steps 4
+and 7.</p>
+<p>Tests: <code>TestStaticData</code> builds a program that imports <code>std/hash</code>,
+<code>bzip2</code> and <code>flate</code> for <code>linux/amd64</code>, <code>none/arm64</code> and
+<code>wasi/wasm32</code>, and checks that each of the seven tables is read-only
+static data, initialised by nothing, and the same text for the
+three targets; it checks that every value of <code>evalsame.dx</code> is
+static, and that <code>evaltrap.dx</code>'s value with an effect and its value
+that traps stay in the initialiser, in order. <code>TestPrograms</code> runs
+both: <code>evalsame.dx</code> prints each value computed by the compiler next
+to the same call made at run time, under both backends
+(<code>TestLLVMBackend</code> too), and <code>evaltrap.dx</code> prints what its
+initialiser printed and traps with the multiplication's message.
+In the checker, <code>TestEvalTables</code> compares the tables with Go's
+<code>hash/crc32</code> and <code>hash/crc64</code> and with their definitions,
+<code>TestEvalLeftToStartup</code> the reason given for a trap, an effect, a
+spent budget (lowered for the test), a <code>mut</code> read, an index out of
+bounds and a recursion too deep, with the chain of calls, and
+<code>TestEvalRecorded</code> that only a value that calls a function is
+recorded. <code>TestScalarConstants</code> now counts its <code>twice(21)</code> among the
+constants.</p>
+</li>
 <li>**<code>const</code>.** The declaration in <code>internal/parser</code> and
 <code>internal/ast</code> (<code>ValueDecl</code> gains <code>Const</code>), the errors above, and
 <code>@steps(n)</code> in the attribute set of <code>internal/checker/checker.go</code>
