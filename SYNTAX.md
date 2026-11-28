@@ -51,8 +51,11 @@ are spelled. Last updated: 2026-11-28.
   indented further, blank comment lines among them, are code run as a
   test of the package (SPEC §8.5). The first line of a file may be a `#!`
   line, `#!/usr/bin/env deox`, which is a comment: a file that has one
-  and is executable is a script, and `deox FILE.dx ARG...` is `deox run
-  FILE.dx ARG...`.
+  is a script, and `deox FILE ARG...` is `deox run FILE ARG...`. In a
+  script, a statement may stand at the top level, where any other file
+  has only declarations, and a `let` there is a statement, a local of
+  the script's implicit `main` (SPEC §11.15). Whether a file is a
+  script is its first two bytes, so the grammar stays context-free.
 - Integer literals: `42`, `0xff`, `0o755`, `0b1010`, with `_` separators.
   Untyped until context types them (SPEC §4.2). Grammar:
 

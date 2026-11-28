@@ -1,0 +1,6 @@
+// A statement at the top level of a file that is not a script.
+import "os"
+
+os.exit(1) // ERROR "a statement stands in a function: put this one in fn main, or make the file a script"
+
+fn main() { }

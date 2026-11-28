@@ -904,6 +904,10 @@ func (c *Checker) ident(e *ast.Ident, want types.Type) *operand {
 	} else {
 		obj = c.fn.scope.Lookup(e.Name)
 	}
+	if obj == nil && c.scriptLets[e.Name] && !c.inScriptMain() {
+		c.errorf(e.At, "%s is a let of the script's top level, a local of its main, which a function does not see; pass it to the function as a parameter", e.Name)
+		return c.invalidOp(e.At)
+	}
 	if obj == nil {
 		c.errorf(e.At, "undefined: %s", e.Name)
 		return c.invalidOp(e.At)

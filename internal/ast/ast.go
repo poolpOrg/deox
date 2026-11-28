@@ -18,6 +18,11 @@ type File struct {
 	Name  string
 	Attrs []*Attr // file-level attributes, e.g. @build(...)
 	Decls []Decl
+	// Script is set when the first line is #!. Stmts are a script's
+	// statements at the top level, in order, the body of the main the
+	// checker writes for it (SPEC §11.15).
+	Script bool
+	Stmts  []Stmt
 }
 
 func (f *File) Pos() token.Pos { return token.Pos{Line: 1, Col: 1} }

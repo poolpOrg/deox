@@ -5146,6 +5146,33 @@ program that must wait for its tasks waits for them, in a task scope
 Implementation status: in, except that an `E` other than `Error` prints
 `error` alone, without its `message()`.
 
+A **script** is a file whose first line is `#!`, such as
+`#!/usr/bin/env deox`, built on its own. Statements may stand at its
+top level, among its declarations: they are the body of a `main` the
+compiler writes, `fn main() -> Result[(), Error]`, in the order they
+stand, ending in `return Ok` when the last of them falls through. So
+`?` works on any error at the top level, and an error that reaches it
+is printed and ends the script with status 1, as above.
+
+- A top-level `let` or `let mut` of a script is a local of that `main`:
+  it may hold any type and its value may use `?`. A function of the
+  script does not see it, and the error says to pass the value as a
+  parameter; a closure within the top level does.
+- Declarations stay declarations, visible everywhere, a `const` among
+  them. A script with statements has no `fn main` besides; a `#!` file
+  with no statement is an ordinary program.
+- A script is a package of its own: one with statements, checked with
+  other files of its directory or imported, is an error. A file that
+  is not a script and has a statement at the top level is told to put
+  it in `fn main` or to make the file a script, with the edit that
+  adds the `#!` line.
+- `deox FILE ARG...` is `deox run FILE ARG...` for a `.dx` file, and
+  for a file of any other name that starts with `#!` and is not named
+  as a command is, so that a script installed as
+  `/usr/local/bin/backup` runs through its `#!` line.
+
+Implementation status: in.
+
 ### 11.16 Runtime panics
 
 These are all the conditions that panic in safe code, with the message

@@ -6,6 +6,7 @@
 package parser
 
 import (
+	"bytes"
 	"fmt"
 	"strconv"
 	"strings"
@@ -56,6 +57,9 @@ type Parser struct {
 	// fill is the handle of the loop that fills a struct literal whose
 	// body is being read: `fill: value` there is a FillStmt.
 	fill string
+	// script is set for a file whose first line is #!, where a
+	// statement may stand at the top level (SPEC §11.15).
+	script bool
 }
 
 // ParseFile parses src as the file named name.
@@ -67,7 +71,7 @@ func ParseFile(name string, src []byte) (*ast.File, error) {
 // ParseFileComments is ParseFile returning the comments too, in source
 // order, for the formatter.
 func ParseFileComments(name string, src []byte) (*ast.File, []lexer.Comment, error) {
-	p := &Parser{file: name, lex: lexer.New(src)}
+	p := &Parser{file: name, lex: lexer.New(src), script: bytes.HasPrefix(src, []byte("#!"))}
 	p.next()
 	f := p.parseFile()
 	comments := p.lex.Comments
@@ -384,7 +388,7 @@ func (p *Parser) recoverTo(stop ...token.Kind) {
 // File and declarations
 
 func (p *Parser) parseFile() *ast.File {
-	f := &ast.File{Name: p.file}
+	f := &ast.File{Name: p.file, Script: p.script}
 	p.skipNewlines()
 	for p.tok.Kind != token.EOF {
 		func() {
@@ -419,6 +423,17 @@ func (p *Parser) parseFile() *ast.File {
 				}
 			}
 			attrs = rest
+			if len(attrs) == 0 && !p.opensDecl() {
+				if p.script {
+					f.Stmts = append(f.Stmts, p.parseStmt())
+					p.endStmt()
+					return
+				}
+				if p.is(token.IDENT) || p.tok.Kind.IsKeyword() {
+					p.fixf(p.tok.Pos, "Make the file a script", 0, 0, "#!/usr/bin/env deox\n", "a statement stands in a function: put this one in fn main, or make the file a script, whose statements at the top level are its main, with a first line #!/usr/bin/env deox")
+					panic(bailout{})
+				}
+			}
 			d := p.parseDecl(attrs)
 			if d != nil {
 				f.Decls = append(f.Decls, d)
@@ -428,6 +443,22 @@ func (p *Parser) parseFile() *ast.File {
 		p.skipNewlines()
 	}
 	return f
+}
+
+// opensDecl reports whether the token begins a declaration rather than
+// a statement. A let is a declaration but in a script, where it is a
+// local of the implicit main; a word such as type opens one when a name
+// follows, as in parseStmt.
+func (p *Parser) opensDecl() bool {
+	switch k := declKind(p.tok); {
+	case k == token.FN || k == token.PUB || k == token.EXTERN:
+		return true
+	case k == token.LET || k == token.MUT || k == token.VAR:
+		return !p.script
+	case k != p.tok.Kind:
+		return p.peek(1).Kind == token.IDENT || k == token.IMPORT && p.peek(1).Kind == token.STRING
+	}
+	return p.isWord("link") && p.peek(1).Kind == token.STRING
 }
 
 func (p *Parser) parseAttrs() []*ast.Attr {
