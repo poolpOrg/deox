@@ -345,7 +345,11 @@ is refused, since what a local slice views is not tracked.
 This is Rust's lifetime elision rule with the lifetimes removed. There are no
 lifetime variables, no generic lifetime parameters, no variance, and no
 struct ever holds a borrow. Those four are where Rust's difficulty lives;
-returning a view into a receiver is not one of them.
+returning a view into a receiver is not one of them. The one struct
+that holds a borrow is an `@arena` struct (docs/arenas.md), and what it
+holds is `borrow T` of a value its own arena made: to the checker such a
+borrow is a view of the arena, as a slice is of what it slices, and the
+rules above keep it in the arena's scope.
 
 #### Closures
 

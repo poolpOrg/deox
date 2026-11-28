@@ -2217,6 +2217,11 @@ func (g *Gen) genExpr0(e ast.Expr, consume bool) string {
 	if op := g.info.FieldOps[e]; op != nil {
 		return g.genFieldOp(op)
 	}
+	if c, ok := e.(*ast.CallExpr); ok {
+		if am := g.info.ArenaMakes[c]; am != nil {
+			return g.genArenaMake(c, am)
+		}
+	}
 	switch x := e.(type) {
 	case *ast.ParenExpr:
 		return g.genExpr(x.X, consume)

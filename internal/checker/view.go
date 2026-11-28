@@ -10,13 +10,25 @@ import (
 // and it is a borrow all the same (SPEC §2.2): a variable that holds one
 // is tracked like any borrow local, and no other type may hold one.
 
-// isView reports whether t is a slice.
+// isView reports whether t is a slice, or a borrow of what an arena
+// made, `borrow T`, or an Option of one, which a tree's links are.
 func isView(t types.Type) bool {
 	if t == nil {
 		return false
 	}
-	_, ok := types.Underlying(t).(*types.Slice)
-	return ok
+	if _, ok := types.Underlying(t).(*types.Slice); ok {
+		return true
+	}
+	return arenaView(t)
+}
+
+// arenaView reports whether t is `borrow T` or `Option[borrow T]`.
+func arenaView(t types.Type) bool {
+	if types.ArenaPtr(t) != nil {
+		return true
+	}
+	n, ok := t.(*types.Named)
+	return ok && n.Obj != nil && n.Obj.Name() == "Option" && n.Obj.Pkg != nil && n.Obj.Pkg.Name == "prelude" && len(n.Args) == 1 && types.ArenaPtr(n.Args[0]) != nil
 }
 
 // holdsView reports whether a value of type t is, or carries, a slice:
@@ -27,6 +39,8 @@ func holdsView(t types.Type) bool {
 		return false
 	case *types.Slice:
 		return true
+	case *types.Ptr:
+		return x.Arena
 	case *types.Array:
 		return holdsView(x.Elem)
 	case *types.Tuple:
@@ -47,7 +61,8 @@ func holdsView(t types.Type) bool {
 				return true
 			}
 		}
-		return isView(x)
+		// An @arena struct holds borrows of its arena's values.
+		return isView(x) || types.IsArenaType(x)
 	}
 	return false
 }
@@ -57,6 +72,10 @@ func holdsView(t types.Type) bool {
 func (c *Checker) noViewIn(t types.Type, where string, pos token.Pos) bool {
 	if !holdsView(t) {
 		return true
+	}
+	if !holdsSlice(t) {
+		c.errorf(pos, "%s holds a borrow of what an arena made and cannot be kept in %s (SPEC §2.2): only a value of the same arena may hold one, and only the arena's scope may use it (docs/arenas.md)", t, where)
+		return false
 	}
 	c.errorf(pos, "a slice is a borrow of the storage it views and cannot be kept in %s (SPEC §2.2); keep a List or an array, or the bounds, and slice where the view is used", where)
 	return false
@@ -207,4 +226,36 @@ func placesRoot(places []borrowPlace) *types.Var {
 		}
 	}
 	return root
+}
+
+// holdsSlice reports whether a value of type t is, or carries, a slice,
+// as holdsView does but for the borrows of what an arena made.
+func holdsSlice(t types.Type) bool {
+	switch x := t.(type) {
+	case *types.Slice:
+		return true
+	case *types.Array:
+		return holdsSlice(x.Elem)
+	case *types.Tuple:
+		for _, e := range x.Elems {
+			if holdsSlice(e) {
+				return true
+			}
+		}
+	case *types.Ref:
+		return holdsSlice(x.Elem)
+	case *types.Weak:
+		return holdsSlice(x.Elem)
+	case *types.Chan:
+		return holdsSlice(x.Elem)
+	case *types.Named:
+		for _, a := range x.Args {
+			if holdsSlice(a) {
+				return true
+			}
+		}
+		_, ok := types.Underlying(x).(*types.Slice)
+		return ok
+	}
+	return false
 }

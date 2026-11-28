@@ -730,6 +730,11 @@ func (p *Parser) parseType() ast.Type {
 	pos := p.tok.Pos
 	switch p.tok.Kind {
 	case token.IDENT:
+		if p.tok.Lit == "borrow" && startsType(p.peek(1).Kind) {
+			// borrow T: what an arena made; borrow alone is a name.
+			p.next()
+			return &ast.BorrowType{At: pos, Elem: p.parseType()}
+		}
 		t := &ast.NamedType{At: pos, Path: []string{p.tok.Lit}}
 		p.next()
 		for p.is(token.PERIOD) {

@@ -305,16 +305,17 @@ func (t *ChanType) Pos() token.Pos  { return t.At }
 func (t *FuncType) Pos() token.Pos  { return t.At }
 func (t *PtrType) Pos() token.Pos   { return t.At }
 
-func (*NamedType) typeNode() {}
-func (*BoundSet) typeNode()  {}
-func (*ArrayType) typeNode() {}
-func (*SliceType) typeNode() {}
-func (*TupleType) typeNode() {}
-func (*RefType) typeNode()   {}
-func (*WeakType) typeNode()  {}
-func (*ChanType) typeNode()  {}
-func (*FuncType) typeNode()  {}
-func (*PtrType) typeNode()   {}
+func (*NamedType) typeNode()  {}
+func (*BoundSet) typeNode()   {}
+func (*BorrowType) typeNode() {}
+func (*ArrayType) typeNode()  {}
+func (*SliceType) typeNode()  {}
+func (*TupleType) typeNode()  {}
+func (*RefType) typeNode()    {}
+func (*WeakType) typeNode()   {}
+func (*ChanType) typeNode()   {}
+func (*FuncType) typeNode()   {}
+func (*PtrType) typeNode()    {}
 
 // ---------------------------------------------------------------------------
 // Statements
@@ -812,6 +813,13 @@ type TypePat struct {
 	Types []Type
 }
 
+// BorrowType is `borrow T` in a type: a value of the @arena struct T
+// that an arena made (docs/arenas.md).
+type BorrowType struct {
+	At   token.Pos
+	Elem Type
+}
+
 // BoundSet is the argument of a fields[...] bound: alternatives joined
 // by |, each the requirements joined by + that a field may meet.
 type BoundSet struct {
@@ -892,6 +900,7 @@ func (p *AtPat) Pos() token.Pos       { return p.Bind.At }
 func (p *WildcardPat) Pos() token.Pos { return p.At }
 func (p *TypePat) Pos() token.Pos     { return p.At }
 func (t *BoundSet) Pos() token.Pos    { return t.At }
+func (t *BorrowType) Pos() token.Pos  { return t.At }
 func (p *BindPat) Pos() token.Pos     { return p.At }
 func (p *LitPat) Pos() token.Pos      { return p.At }
 func (p *RangePat) Pos() token.Pos    { return p.At }

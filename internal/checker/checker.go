@@ -61,9 +61,13 @@ type Checker struct {
 	// fieldNarrow is the type f.get(v) has in the arm of a match type
 	// being checked, for each handle f (reflect.go).
 	fieldNarrow map[*types.Var]types.Type
-	prelude     *pkg
-	errors      []*Error
-	file        string // current file, for errors
+	// arenaLit is the literal an arena's make is checking, which may hold
+	// views of the arena; arenaLitPlaces are the places they view.
+	arenaLit       *ast.StructLit
+	arenaLitPlaces []borrowPlace
+	prelude        *pkg
+	errors         []*Error
+	file           string // current file, for errors
 	// deferBounds is set while a package's declarations are resolved;
 	// pendingBounds are the bound checks put off until they all are.
 	deferBounds   bool
@@ -797,6 +801,7 @@ var attrKinds = map[string]string{
 	"bench":         "a function",
 	"fuzz":          "a function",
 	"c":             "a struct",
+	"arena":         "a struct",
 	"nonexhaustive": "an enum",
 	"deprecated":    "",
 	"builtin":       "",
@@ -814,7 +819,7 @@ func (c *Checker) checkAttrs(attrs []*ast.Attr, what string) {
 		kind, ok := attrKinds[a.Name]
 		switch {
 		case !ok:
-			c.errorf(a.At, "unknown attribute @%s; the attributes are @inline, @noinline, @cold, @deprecated, @test, @bench, @fuzz, @c, @nonexhaustive, @embed and @build", a.Name)
+			c.errorf(a.At, "unknown attribute @%s; the attributes are @inline, @noinline, @cold, @deprecated, @test, @bench, @fuzz, @c, @arena, @nonexhaustive, @embed and @build", a.Name)
 		case kind != "" && kind != what:
 			c.errorf(a.At, "@%s belongs before %s, not before %s; remove it", a.Name, kind, what)
 		case seen[a.Name]:
@@ -943,7 +948,12 @@ func (c *Checker) resolveTypeDecl(p *pkg, d ast.Decl) {
 			}
 			seen[f.Name] = true
 			ft := c.typeOf(f.Type, scope)
-			if isView(ft) {
+			switch {
+			case n.Attrs["arena"]:
+				c.arenaField(d.Name, f.Name, ft, f.Type.Pos())
+			case isView(ft) && arenaView(ft):
+				c.errorf(f.Type.Pos(), "field %s is %s, a borrow of what an arena made; only an @arena struct, which an arena makes too, can hold one (docs/arenas.md)", f.Name, ft)
+			case isView(ft):
 				c.errorf(f.Type.Pos(), "field %s is a slice, which is a borrow; a struct cannot hold a borrow (SPEC §2.2). Store a List or an owned array instead", f.Name)
 			}
 			st.Fields = append(st.Fields, &types.Field{Name: f.Name, Type: ft, Pub: f.Pub})
@@ -1035,6 +1045,11 @@ func (c *Checker) typeOf(t ast.Type, scope *types.Scope) types.Type {
 	switch t := t.(type) {
 	case *ast.NamedType:
 		return c.namedTypeOf(t, scope)
+	case *ast.BorrowType:
+		return c.borrowType(t, scope)
+	case *ast.BoundSet:
+		c.errorf(t.At, "| and + join what a field may be in a fields[...] bound, and nowhere else")
+		return types.Typ[types.Invalid]
 	case *ast.ArrayType:
 		elem := c.typeOf(t.Elem, scope)
 		// Length: an integer literal or a constant type parameter.
@@ -1194,7 +1209,7 @@ func (c *Checker) boundHasAssoc(tp *types.TypeParam, name string) bool {
 
 // checkTypeArg verifies that arg satisfies every bound of tp.
 func (c *Checker) checkTypeArg(tp *types.TypeParam, arg types.Type, pos token.Pos) {
-	if !c.noViewIn(arg, "a generic type or passed as the type argument "+tp.Name, pos) {
+	if !c.optionOfArena(tp, arg) && !c.noViewIn(arg, "a generic type or passed as the type argument "+tp.Name, pos) {
 		return
 	}
 	if tp.IsConst() {
@@ -1333,6 +1348,10 @@ func (c *Checker) signatureOf(d *ast.FuncDecl, scope *types.Scope, tps []*types.
 	}
 	if d.Result != nil {
 		sig.Result = c.typeOf(d.Result, scope)
+		if sig.ResultBorrow && types.IsArenaType(sig.Result) {
+			// -> borrow Node: what an arena made, from a parameter.
+			sig.Result = &types.Ptr{Elem: sig.Result, Arena: true}
+		}
 		if isView(sig.Result) && !sig.ResultBorrow {
 			c.errorf(d.Result.Pos(), "result is a slice, which is a borrow; declare it '-> borrow %s'", sig.Result)
 		}
@@ -1628,8 +1647,7 @@ func (c *Checker) checkBorrowResult(d *ast.FuncDecl, sig *types.Signature) {
 	for _, prm := range sig.Params {
 		// A slice copies freely and is a borrow all the same: what is
 		// reached through it lives as long as what it views.
-		_, isSlice := types.Underlying(prm.Type).(*types.Slice)
-		if prm.Mode == ast.Borrow && (!types.IsTrivial(prm.Type) || isSlice) {
+		if prm.Mode == ast.Borrow && (!types.IsTrivial(prm.Type) || isView(prm.Type)) {
 			borrowed = append(borrowed, prm.Name)
 		}
 	}

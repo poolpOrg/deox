@@ -986,4 +986,15 @@ bool dx_rt_parse_float(dx_string s, dx_f64 *out);
 dx_u64 dx_rt_fnv64(dx_string s);
 dx_u64 dx_rt_splitmix(dx_u64 *state);
 
+/* Arenas (std/arena, docs/arenas.md): chunks a pointer bump allocates
+ * from, released together. dx_arena_alloc returns zeroed memory aligned
+ * to align, a power of two; a request larger than half a chunk gets a
+ * chunk of its own. reset keeps the first chunk and releases the rest. */
+typedef struct dx_arena dx_arena;
+dx_arena *dx_arena_new(void);
+void *dx_arena_alloc(dx_arena *a, size_t size, size_t align);
+void dx_arena_reset(dx_arena *a);
+void dx_arena_release(dx_arena *a);
+size_t dx_arena_used(const dx_arena *a);
+
 #endif /* DX_CORE_H */

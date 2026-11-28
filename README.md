@@ -88,7 +88,8 @@ on, and clang 15 or later for `-backend=llvm`.
   the other compression formats (`zstd` and `lz4` both ways, `xz` and
   `bzip2` to decompress, `xxhash` for their checksums), the archives
   (`tar`, `zip`, and `archive`, which tells formats apart and holds the
-  rules of safe extraction), `runtime`,
+  rules of safe extraction), `runtime`, `arena` (values made and released
+  together, docs/arenas.md),
   `ffi`, `tls`, `https`, `http2`, `websocket`, `wss`, `bigint`, `decimal`, `sql`, `sqlite`, `term`, `pty`, `postgres`. Written in
   deoxlang where it can be, with `@builtin` bodies in the C runtime
   where it must be (SPEC §8.2); each package's `_test.dx` files are its

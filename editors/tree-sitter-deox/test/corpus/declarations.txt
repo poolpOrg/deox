@@ -765,3 +765,48 @@ fn encode[T: fields[int | string | equatable + Encode]](v: T) {
                 (type_arm
                   (wildcard_pattern)
                   (block))))))))))
+
+================================================================================
+an @arena struct and borrow T
+================================================================================
+
+@arena struct Node {
+    value: int
+    left: Option[borrow Node]
+}
+
+fn leftmost(n: borrow Node) -> borrow Node {
+    return n
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (attribute
+    (identifier))
+  (struct_declaration
+    (type_identifier)
+    (field_declaration_list
+      (field_declaration
+        (field_identifier)
+        (type_identifier))
+      (field_declaration
+        (field_identifier)
+        (generic_type
+          (type_identifier)
+          (type_arguments
+            (borrow_type
+              (type_identifier)))))))
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (borrow_type
+          (type_identifier))))
+    (borrow_modifier)
+    (type_identifier)
+    (block
+      (expression_statement
+        (return_expression
+          (identifier))))))

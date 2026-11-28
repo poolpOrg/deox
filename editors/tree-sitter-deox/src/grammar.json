@@ -791,8 +791,12 @@
       "value": "..."
     },
     "borrow_modifier": {
-      "type": "STRING",
-      "value": "borrow"
+      "type": "PREC",
+      "value": 1,
+      "content": {
+        "type": "STRING",
+        "value": "borrow"
+      }
     },
     "from_clause": {
       "type": "SEQ",
@@ -1730,6 +1734,10 @@
         },
         {
           "type": "SYMBOL",
+          "name": "borrow_type"
+        },
+        {
+          "type": "SYMBOL",
           "name": "function_type"
         }
       ]
@@ -2148,6 +2156,27 @@
           }
         }
       ]
+    },
+    "borrow_type": {
+      "type": "PREC_RIGHT",
+      "value": 0,
+      "content": {
+        "type": "SEQ",
+        "members": [
+          {
+            "type": "STRING",
+            "value": "borrow"
+          },
+          {
+            "type": "FIELD",
+            "name": "element",
+            "content": {
+              "type": "SYMBOL",
+              "name": "_type"
+            }
+          }
+        ]
+      }
     },
     "function_type": {
       "type": "PREC_RIGHT",

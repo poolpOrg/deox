@@ -616,3 +616,102 @@ dx_u64 dx_rt_splitmix(dx_u64 *state) {
 	z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
 	return z ^ (z >> 31);
 }
+
+/* ---- arenas ---------------------------------------------------------- */
+
+typedef struct dx_chunk {
+	struct dx_chunk *next;
+	size_t size; /* bytes after the header */
+	size_t used;
+} dx_chunk;
+
+struct dx_arena {
+	dx_chunk *chunks; /* the newest first */
+	size_t next;      /* the size of the next chunk */
+	size_t used;      /* bytes handed out since the last reset */
+};
+
+enum { DX_ARENA_FIRST = 64 * 1024, DX_ARENA_CAP = 16 * 1024 * 1024 };
+
+static dx_chunk *dx_arena_chunk(size_t size) {
+	dx_chunk *c = dx_malloc(sizeof(dx_chunk) + size);
+	c->next = NULL;
+	c->size = size;
+	c->used = 0;
+	return c;
+}
+
+dx_arena *dx_arena_new(void) {
+	dx_arena *a = dx_malloc(sizeof *a);
+	a->chunks = NULL;
+	a->next = DX_ARENA_FIRST;
+	a->used = 0;
+	return a;
+}
+
+void *dx_arena_alloc(dx_arena *a, size_t size, size_t align) {
+	if (align < sizeof(void *)) align = sizeof(void *);
+	dx_chunk *c = a->chunks;
+	if (c != NULL) {
+		size_t at = (c->used + align - 1) & ~(align - 1);
+		if (at + size <= c->size) {
+			c->used = at + size;
+			a->used += size;
+			char *p = (char *)(c + 1) + at;
+			__builtin_memset(p, 0, size);
+			return p;
+		}
+	}
+	size_t want = size + align;
+	dx_chunk *n;
+	if (want > a->next / 2) {
+		/* A large value gets a chunk of its own, behind the current one,
+		 * which keeps its room for the small ones. */
+		n = dx_arena_chunk(want);
+		if (c != NULL) {
+			n->next = c->next;
+			c->next = n;
+		} else {
+			a->chunks = n;
+		}
+	} else {
+		n = dx_arena_chunk(a->next);
+		if (a->next < DX_ARENA_CAP) a->next *= 2;
+		n->next = a->chunks;
+		a->chunks = n;
+	}
+	size_t at = ((uintptr_t)(n + 1) % align) ? align - (uintptr_t)(n + 1) % align : 0;
+	n->used = at + size;
+	a->used += size;
+	char *p = (char *)(n + 1) + at;
+	__builtin_memset(p, 0, size);
+	return p;
+}
+
+void dx_arena_reset(dx_arena *a) {
+	dx_chunk *keep = NULL;
+	for (dx_chunk *c = a->chunks; c != NULL;) {
+		dx_chunk *next = c->next;
+		if (keep == NULL && c->next == NULL) {
+			keep = c; /* the first chunk made, the smallest */
+		} else {
+			dx_free(c);
+		}
+		c = next;
+	}
+	if (keep != NULL) keep->used = 0;
+	a->chunks = keep;
+	a->next = DX_ARENA_FIRST * 2;
+	a->used = 0;
+}
+
+void dx_arena_release(dx_arena *a) {
+	for (dx_chunk *c = a->chunks; c != NULL;) {
+		dx_chunk *next = c->next;
+		dx_free(c);
+		c = next;
+	}
+	dx_free(a);
+}
+
+size_t dx_arena_used(const dx_arena *a) { return a->used; }

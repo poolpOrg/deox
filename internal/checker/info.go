@@ -49,6 +49,8 @@ type Info struct {
 	FieldOps map[ast.Expr]*FieldOp
 	// MatchTypes describes each `match type f.type`.
 	MatchTypes map[*ast.MatchExpr]*MatchTypeInfo
+	// ArenaMakes describes each a.make(T{...}) (arena.go).
+	ArenaMakes map[*ast.CallExpr]*ArenaMake
 	// Funcs maps declarations to their objects.
 	Funcs map[*ast.FuncDecl]*types.Func
 	// Packages in dependency order, main last.
@@ -288,6 +290,7 @@ func newInfo() *Info {
 		Iters:       map[*ast.ForStmt]*IterInfo{},
 		FieldOps:    map[ast.Expr]*FieldOp{},
 		MatchTypes:  map[*ast.MatchExpr]*MatchTypeInfo{},
+		ArenaMakes:  map[*ast.CallExpr]*ArenaMake{},
 		Funcs:       map[*ast.FuncDecl]*types.Func{},
 		Decls:       map[*types.Package][]*DeclInfo{},
 		StructLits:  map[*ast.StructLit]*types.Named{},

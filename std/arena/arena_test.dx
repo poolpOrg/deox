@@ -1,0 +1,51 @@
+@arena struct Node {
+    value: int
+    left: Option[borrow Node]
+    right: Option[borrow Node]
+}
+
+fn sum(n: borrow Node) -> int {
+    mut total = n.value
+    if let Some(l) = n.left { total += sum(l) }
+    if let Some(r) = n.right { total += sum(r) }
+    return total
+}
+
+fn leftmost(n: borrow Node) -> borrow Node {
+    match n.left {
+        Some(l) => return leftmost(l)
+        None    => return n
+    }
+}
+
+fn tree(a: Arena, depth: int) -> borrow Node {
+    if depth == 0 {
+        return a.make(Node{ value: 1, left: None, right: None })
+    }
+    let l = tree(a, depth - 1)
+    let r = tree(a, depth - 1)
+    return a.make(Node{ value: depth, left: Some(l), right: Some(r) })
+}
+
+@test fn a_tree_is_built_and_read() {
+    with a = new() {
+        let leaf = a.make(Node{ value: 1, left: None, right: None })
+        let root = a.make(Node{ value: 2, left: Some(leaf), right: None })
+        assert(sum(root) == 3 && leftmost(root).value == 1, "a root and its leaf")
+        // 2^17 - 1 nodes, past the first chunk and into larger ones.
+        let big = tree(a, 16)
+        assert(sum(big) == 196590, f"the sum of a tree of depth 16 is {sum(big)}")
+    }
+}
+
+@test fn reset_starts_again() {
+    mut a = new()
+    {
+        let n = tree(a, 10)
+        assert(sum(n) > 0 && a.used() > 0, "made")
+    }
+    a.reset()
+    assert(a.used() == 0, "nothing in use after a reset")
+    let again = tree(a, 3)
+    assert(sum(again) == 19, f"a tree after the reset sums to {sum(again)}")
+}

@@ -141,6 +141,11 @@ func (t *Range) String() string { return "range of " + t.Elem.String() }
 type Ptr struct {
 	Mut  bool
 	Elem Type
+	// Arena marks `borrow T`, a value of an @arena struct T that an
+	// arena made (docs/arenas.md): a pointer at run time, and to the
+	// checker a view of the arena, as a slice is of what it views. It
+	// is read through without unsafe and is never written through.
+	Arena bool
 }
 
 // Param is a function parameter with its passing mode.
@@ -452,6 +457,9 @@ func (t *Weak) String() string {
 }
 func (t *Chan) String() string { return "chan " + t.Elem.String() }
 func (t *Ptr) String() string {
+	if t.Arena {
+		return "borrow " + t.Elem.String()
+	}
 	if t.Mut {
 		return "*mut " + t.Elem.String()
 	}
@@ -550,6 +558,9 @@ func keyString(t Type) string {
 	case *Chan:
 		return "chan " + keyString(x.Elem)
 	case *Ptr:
+		if x.Arena {
+			return "borrow " + keyString(x.Elem)
+		}
 		if x.Mut {
 			return "*mut " + keyString(x.Elem)
 		}
@@ -646,7 +657,7 @@ func Identical(a, b Type) bool {
 		return ok && Identical(x.Elem, y.Elem)
 	case *Ptr:
 		y, ok := b.(*Ptr)
-		return ok && x.Mut == y.Mut && Identical(x.Elem, y.Elem)
+		return ok && x.Mut == y.Mut && x.Arena == y.Arena && Identical(x.Elem, y.Elem)
 	case *Signature:
 		y, ok := b.(*Signature)
 		if !ok || len(x.Params) != len(y.Params) || x.ResultBorrow != y.ResultBorrow || x.Extern != y.Extern || x.Variadic != y.Variadic {
@@ -754,7 +765,7 @@ func Subst(t Type, m map[*TypeParam]Type) Type {
 	case *Chan:
 		return &Chan{Elem: Subst(x.Elem, m)}
 	case *Ptr:
-		return &Ptr{Mut: x.Mut, Elem: Subst(x.Elem, m)}
+		return &Ptr{Mut: x.Mut, Arena: x.Arena, Elem: Subst(x.Elem, m)}
 	case *Signature:
 		s := &Signature{Extern: x.Extern, TypeParams: x.TypeParams, ResultBorrow: x.ResultBorrow, From: x.From, Variadic: x.Variadic, Plain: x.Plain}
 		if x.Recv != nil {
@@ -1613,4 +1624,19 @@ func reaches(from, to *Named, reach map[*Named]map[*Named]bool, seen map[*Named]
 		}
 	}
 	return false
+}
+
+// IsArenaType reports whether t is an @arena struct: one an arena makes,
+// whose fields may hold borrows of what the same arena made.
+func IsArenaType(t Type) bool {
+	n, ok := t.(*Named)
+	return ok && n.Origin().Attrs["arena"]
+}
+
+// ArenaPtr returns t as a borrow of an arena's value, `borrow T`, or nil.
+func ArenaPtr(t Type) *Ptr {
+	if p, ok := t.(*Ptr); ok && p.Arena {
+		return p
+	}
+	return nil
 }

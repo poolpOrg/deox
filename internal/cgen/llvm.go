@@ -69,6 +69,12 @@ func (g *Gen) llEligible(fn *types.Func) bool {
 	if len(fn.Sig.TypeParams) > 0 || (fn.Recv != nil && len(fn.Recv.TypeParams) > 0) {
 		return false
 	}
+	for _, am := range g.info.ArenaMakes {
+		// An arena's make is built by the C generator (reflect.go).
+		if am.Fn == fn.Decl {
+			return false
+		}
+	}
 	return true
 }
 

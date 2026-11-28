@@ -639,6 +639,8 @@ func (p *printer) typeList(ts []ast.Type) string {
 
 func (p *printer) typ(t ast.Type) string {
 	switch t := t.(type) {
+	case *ast.BorrowType:
+		return "borrow " + p.typ(t.Elem)
 	case *ast.BoundSet:
 		var alts []string
 		for _, alt := range t.Alts {

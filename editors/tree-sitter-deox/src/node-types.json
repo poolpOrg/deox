@@ -296,6 +296,10 @@
         "named": true
       },
       {
+        "type": "borrow_type",
+        "named": true
+      },
+      {
         "type": "chan_type",
         "named": true
       },
@@ -720,6 +724,27 @@
     "type": "boolean_literal",
     "named": true,
     "fields": {}
+  },
+  {
+    "type": "borrow_modifier",
+    "named": true,
+    "fields": {}
+  },
+  {
+    "type": "borrow_type",
+    "named": true,
+    "fields": {
+      "element": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "_type",
+            "named": true
+          }
+        ]
+      }
+    }
   },
   {
     "type": "bound_set",
@@ -3403,8 +3428,8 @@
     "named": true
   },
   {
-    "type": "borrow_modifier",
-    "named": true
+    "type": "borrow",
+    "named": false
   },
   {
     "type": "break",

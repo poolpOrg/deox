@@ -1,9 +1,9 @@
 # Arenas: a design sketch
 
-Status: a sketch, not a decision. Nothing here is implemented. It is
-written to find out whether a region allocator can be added to
-deoxlang safely, with nothing for its users to annotate, and what it
-would cost the checker.
+Status: a sketch, not a decision, whose first step is in (below, "How
+it would be built"). It is written to find out whether a region
+allocator can be added to deoxlang safely, with nothing for its users
+to annotate, and what it would cost the checker.
 
 ## Why
 
@@ -217,21 +217,45 @@ releases it (§2.8).
 
 Each step stands alone, with its own test:
 
-1. **The runtime and `std/arena`, with `make` for types that need no
-   drop and hold no borrows.** Test: values made, read through their
-   borrows, and released; an escape through a return, a field, a
-   channel, a spawn or a global refused, with messages that name the
-   arena; `reset` refused while a borrow lives.
-2. **`@arena` types with `borrow` fields.** The exception to "no struct
-   holds a borrow", and the check that a literal's borrows derive from
-   the arena it is made in. Test: a tree and a DAG built bottom-up; a
-   node of one arena in another refused; a borrow of a local refused.
-3. **Owned fields, and the drop list.** Test: strings and lists in
+1. **The runtime, `std/arena`, and `@arena` types with `borrow`
+   fields.** Test: a tree built bottom-up, read through its borrows,
+   and released; an escape through a return, a field, a channel, a
+   spawn or a global refused, with messages that say it is an arena's
+   value; a node of one arena in another refused; `reset` refused
+   while a borrow lives.
+
+   This was two steps, and the first alone was hollow: a struct of
+   plain values lives inline, wherever it is, so an arena of them saves
+   no allocation, and a borrow of a value with nothing in it to point
+   at protects nothing. The arena pays for itself only once a value
+   can point to another, so the two were built as one.
+
+   *Done.* `borrow T`, for an `@arena` struct `T`, is a type: a pointer
+   at run time (`types.Ptr` marked `Arena`, which both backends
+   compile as they compile a raw pointer, field reads included), and to
+   the checker a view of the arena, as a slice is a view of what it
+   slices. Everything the checker does with views it does with these
+   (SPEC §2.2): a variable that holds one is a borrow local of the
+   arena, a function returns one only from a parameter
+   (`-> borrow Node`), and none is kept in a struct, an enum, a
+   collection, a channel, a package-level value or a closure that
+   outlives its scope. `Option[borrow T]` is a view too, since a tree's
+   links are optional, and `Some(n)` views what `n` views. An `@arena`
+   struct holds plain values, `borrow T` and `Option[borrow T]` of
+   `@arena` structs; its literal is written only in `a.make(...)`, for
+   a variable `a`, which checks that every borrow in it is of `a`. The
+   runtime is a bump allocator in the freestanding core
+   (`dx_arena_*`), so every target has it: chunks of 64 KiB doubling to
+   16 MiB, a value larger than half a chunk in a chunk of its own,
+   memory zeroed. `TestArenas` (the checker) and std/arena's tests,
+   under wasmtime too, hold it. Not in it: `with_capacity`, the `-g`
+   poisoning of released chunks, and the `examples/` measurement.
+2. **Owned fields, and the drop list.** Test: strings and lists in
    nodes are freed at release, under the leak checker; a type with a
    destructor refused.
-4. **`mut` fields.** Test: a graph with cycles and parent links; an
+3. **`mut` fields.** Test: a graph with cycles and parent links; an
    owned `mut` field refused; borrowing into a `mut` field refused.
-5. **Something real moved onto it,** such as `examples/lisp`'s or
+4. **Something real moved onto it,** such as `examples/lisp`'s or
    `examples/md`'s tree, measured against counted boxes: allocations,
    time, peak memory, and the cycle collector's work, which should be
    zero.

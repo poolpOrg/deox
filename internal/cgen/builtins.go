@@ -380,6 +380,17 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 			g.cType(tup.Elems[0]), g.cType(tup.Elems[1]), g.errReturn(rt), g.cType(rt), g.cType(tup))
 	case "os..pause_ns":
 		body = "dx_sleep_ns(p_ns);"
+	case "arena..raw_new":
+		body = "return (dx_u64)(uintptr_t)dx_arena_new();"
+	case "arena..raw_release":
+		body = "dx_arena_release((dx_arena *)(uintptr_t)p_raw);"
+	case "arena..raw_reset":
+		body = "dx_arena_reset((dx_arena *)(uintptr_t)p_raw);"
+	case "arena..raw_used":
+		body = "return (dx_size)dx_arena_used((dx_arena *)(uintptr_t)p_raw);"
+	case "arena.Arena.make":
+		// Never called: each a.make(...) is built where it is written.
+		body = "__builtin_trap();"
 	case "os..entropy":
 		body = "return dx_rt_entropy();"
 	case "os..set_modified":

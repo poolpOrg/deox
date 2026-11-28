@@ -859,6 +859,7 @@ A file-level attribute is the first non-comment line of the file.
 
 ```
 @c struct timeval { ... }              // C layout
+@arena struct Node { ... }             // made by an arena, and may hold borrow Node (docs/arenas.md)
 @inline fn hot() { }
 @noinline fn kept_apart() { }
 @cold fn unlikely() { }

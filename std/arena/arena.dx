@@ -1,0 +1,60 @@
+// Values made together and released together, with no count and no
+// collector between them (docs/arenas.md).
+//
+// a.make(Node{ ... }) builds a value of an @arena struct in the arena a
+// and gives back a borrow T of it, which the borrow rules keep inside
+// the scope of a, as they keep a slice inside the scope of what it
+// views: it cannot be returned but from a function that was given the
+// arena, nor stored but in another value of the same arena, sent, or
+// captured by a task. An @arena struct's fields hold plain values and
+// borrow T and Option[borrow T] of @arena structs: a tree, a list, a
+// graph without cycles, built bottom up.
+//
+//     @arena struct Node {
+//         value: int
+//         left: Option[borrow Node]
+//         right: Option[borrow Node]
+//     }
+//
+//     with a = arena.new() {
+//         let leaf = a.make(Node{ value: 1, left: None, right: None })
+//         let root = a.make(Node{ value: 2, left: Some(leaf), right: None })
+//         print(f"{sum(root)}")
+//     }   // released at once
+
+/// An arena: memory taken in chunks, handed out a value at a time, and
+/// released whole when the arena is dropped.
+pub struct Arena {
+    raw: u64
+}
+
+/// A new arena, empty.
+pub fn new() -> Arena {
+    return Arena{ raw: raw_new() }
+}
+
+fn (a: own Arena) drop() {
+    raw_release(a.raw)
+}
+
+/// Builds v in the arena and returns a borrow of it. v is an @arena
+/// struct literal, written in the call, and what it holds of other
+/// values of an arena must be of this one.
+@builtin pub fn (a: Arena) make[T](v: own T) -> borrow T
+
+/// Releases everything the arena made, keeping its first chunk for what
+/// it makes next. Nothing it made may be in use: the borrow rules refuse
+/// a reset while any of it is.
+pub fn (a: mut Arena) reset() {
+    raw_reset(a.raw)
+}
+
+/// The bytes the arena has handed out since it was made or reset.
+pub fn (a: Arena) used() -> size {
+    return raw_used(a.raw)
+}
+
+@builtin fn raw_new() -> u64
+@builtin fn raw_release(raw: u64)
+@builtin fn raw_reset(raw: u64)
+@builtin fn raw_used(raw: u64) -> size

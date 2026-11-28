@@ -205,7 +205,7 @@ module.exports = grammar({
     // The C variadic part of an extern function.
     variadic_marker: _ => '...',
 
-    borrow_modifier: _ => 'borrow',
+    borrow_modifier: _ => prec(1, 'borrow'),
 
     from_clause: $ => seq('from', field('source', $.identifier)),
 
@@ -304,6 +304,7 @@ module.exports = grammar({
       $.weak_type,
       $.chan_type,
       $.pointer_type,
+      $.borrow_type,
       $.function_type,
     ),
 
@@ -338,6 +339,9 @@ module.exports = grammar({
     chan_type: $ => prec(1, seq('chan', field('element', $._type))),
 
     pointer_type: $ => seq('*', optional('mut'), field('element', $._type)),
+
+    // borrow Node: a value of an @arena struct that an arena made.
+    borrow_type: $ => prec.right(seq('borrow', field('element', $._type))),
 
     function_type: $ => prec.right(1, seq(
       optional(seq('extern', field('abi', $.string_literal))),
