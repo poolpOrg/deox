@@ -1,0 +1,82 @@
+// The named integer powers (SPEC §4.3): T.pow(x, n) traps on overflow
+// as * does, and wrapping_pow, saturating_pow and checked_pow are the
+// forms that do not. Each width is taken to its boundary: the largest
+// power of two that fits, and the next, which does not. The package
+// values are computed by the compiler, main computes them again at run
+// time, and the two agree.
+import "os"
+
+// A checked power is printed as (p or 0): 0 is the None of an overflow,
+// as no power tested here is 0.
+
+fn signed_powers(big: u64) -> [6]i64 {
+    return [i64.pow(-2, 63), i64.wrapping_pow(3, 41), i64.saturating_pow(-3, 41), i64.saturating_pow(-3, 40), int.pow(10, 18) as i64, int.wrapping_pow(-1, big) as i64]
+}
+
+fn unsigned_powers(big: u64) -> [4]u64 {
+    return [u64.pow(10, 19), u64.wrapping_pow(3, big), u64.saturating_pow(10, 20), u64.wrapping_pow(0, 0)]
+}
+
+fn checked_powers() -> bool {
+    return u8.checked_pow(2, 8).is_none() && u8.checked_pow(3, 5).is_some()
+}
+
+let built: [6]i64 = signed_powers(18446744073709551615)
+let built_u: [4]u64 = unsigned_powers(18446744073709551615)
+let built_none: bool = checked_powers()
+
+fn main() {
+    let args = os.args()
+    if args.len() > 1 {
+        trap(args[1])
+        return
+    }
+    let two: u64 = 2
+    let m2: i64 = -2
+    // Signed: (-2)^(w-1) is the smallest value, 2^(w-1) one past the largest.
+    print(f"i8 {i8.pow(m2 as i8, 7)} {i8.wrapping_pow(2, 7)} {i8.saturating_pow(2, 7)} {i8.saturating_pow(m2 as i8, 9)} {(i8.checked_pow(2, 7) or 0)} {(i8.checked_pow(2, 6) or 0)}")
+    print(f"i16 {i16.pow(m2 as i16, 15)} {i16.wrapping_pow(2, 15)} {i16.saturating_pow(2, 15)} {i16.saturating_pow(m2 as i16, 17)} {(i16.checked_pow(2, 15) or 0)} {(i16.checked_pow(2, 14) or 0)}")
+    print(f"i32 {i32.pow(m2 as i32, 31)} {i32.wrapping_pow(2, 31)} {i32.saturating_pow(2, 31)} {i32.saturating_pow(m2 as i32, 33)} {(i32.checked_pow(2, 31) or 0)} {(i32.checked_pow(2, 30) or 0)}")
+    print(f"i64 {i64.pow(m2, 63)} {i64.wrapping_pow(2, 63)} {i64.saturating_pow(2, 63)} {i64.saturating_pow(m2, 65)} {(i64.checked_pow(2, 63) or 0)} {(i64.checked_pow(2, 62) or 0)}")
+    print(f"int {int.pow(m2 as int, 63)} {int.wrapping_pow(2, 63)} {int.saturating_pow(2, 64)} {(int.checked_pow(2, 63) or 0)}")
+    print(f"offset {offset.pow(m2 as offset, 63)} {offset.saturating_pow(m2 as offset, 64)} {(offset.checked_pow(m2 as offset, 64) or 0)}")
+    let i: i128 = -2
+    print(f"i128 {i128.pow(i, 127) < 0} {i128.pow(i, 126) > 0} {i128.wrapping_pow(2, 127) == i128.pow(i, 127)} {i128.saturating_pow(2, 127) == i128.saturating_add(i128.pow(2, 126), i128.pow(2, 126) - 1)} {i128.checked_pow(i, 128).is_none()}")
+    // Unsigned: 2^(w-1) fits, 2^w does not.
+    print(f"u8 {u8.pow(two as u8, 7)} {u8.pow(3, 5)} {u8.wrapping_pow(2, 8)} {u8.wrapping_pow(3, 6)} {u8.saturating_pow(2, 8)} {(u8.checked_pow(3, 6) or 0)}")
+    print(f"u16 {u16.pow(two as u16, 15)} {u16.wrapping_pow(2, 16)} {u16.saturating_pow(2, 16)} {(u16.checked_pow(2, 16) or 0)} {(u16.checked_pow(255, 2) or 0)}")
+    print(f"u32 {u32.pow(two as u32, 31)} {u32.wrapping_pow(2, 32)} {u32.saturating_pow(2, 32)} {(u32.checked_pow(2, 32) or 0)} {(u32.checked_pow(65535, 2) or 0)}")
+    print(f"u64 {u64.pow(two, 63)} {u64.pow(10, 19)} {u64.wrapping_pow(2, 64)} {u64.saturating_pow(10, 20)} {(u64.checked_pow(10, 20) or 0)}")
+    print(f"uint {uint.pow(two as uint, 63)} {uint.saturating_pow(2, 64)} size {size.pow(two as size, 63)} {(size.checked_pow(2, 64) or 0)}")
+    let u: u128 = 2
+    print(f"u128 {u128.pow(u, 127) > 0} {u128.wrapping_pow(u, 128)} {u128.saturating_pow(u, 128) == u128.wrapping_sub(0, 1)} {u128.checked_pow(u, 128).is_none()}")
+    // The edges of the exponent: 0, 1 and the largest u64.
+    let big: u64 = 18446744073709551615
+    print(f"{i64.pow(0, 0)} {i64.pow(0, 5)} {i64.pow(-1, big)} {i64.pow(1, big)} {u64.wrapping_pow(3, big)} {i64.wrapping_pow(3, big)} {(i64.checked_pow(-1, big - 1) or 0)} {i8.saturating_pow(-3, big)}")
+    // The compiler's values are the run time's.
+    let run = signed_powers(big)
+    let run_u = unsigned_powers(big)
+    print(f"{built == run} {built_u == run_u} {built_none} {built[1]} {built_u[1]}")
+}
+
+// trap raises each width just past its boundary, which traps.
+fn trap(what: string) {
+    let two: u64 = 2
+    print(what)
+    match what {
+        "i8"     => print(f"{i8.pow(two as i8, 7)}")
+        "i16"    => print(f"{i16.pow(two as i16, 15)}")
+        "i32"    => print(f"{i32.pow(two as i32, 31)}")
+        "i64"    => print(f"{i64.pow(two as i64, 63)}")
+        "int"    => print(f"{int.pow(-3, 40 + two)}")
+        "i128"   => print(f"{i128.pow(two as i128, 127)}")
+        "u8"     => print(f"{u8.pow(two as u8, 8)}")
+        "u16"    => print(f"{u16.pow(two as u16, 16)}")
+        "u32"    => print(f"{u32.pow(two as u32, 32)}")
+        "u64"    => print(f"{u64.pow(two, 64)}")
+        "size"   => print(f"{size.pow(10, 18 + two)}")
+        "u128"   => print(f"{u128.pow(two as u128, 128)}")
+        _        => print("unknown")
+    }
+    print("returned")
+}

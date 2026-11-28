@@ -1643,6 +1643,16 @@ language pleasant to write.
   `u8.saturating_add(a, b)` clamps to the type's range, and
   `i32.checked_sub(a, b)` is an `Option[i32]`, `None` where the others
   would differ from the true result. Both operands have the type named.
+- An integer power is named on the type too: `i64.pow(x, n)` is `x`
+  multiplied by itself `n` times, `1` for `n == 0`, and traps on
+  overflow as `*` does; `wrapping_pow`, `saturating_pow` and
+  `checked_pow` are its forms that do not trap, as for the other
+  arithmetic. The exponent is a `u64`, so a signed one is converted,
+  `n as u64`, which traps on a negative `n` (§4.4). A number with a
+  unit (§3.3) has no power, as the power's unit would not be the
+  base's, and a `Secret[T]` (§4.6) has none either, as the power is a
+  loop over the exponent's bits. `math.ipow(b, e)` is `int.pow(b, e as
+  u64)`.
 - Negating the smallest value of a signed type traps, as subtracting it
   from zero does; `-128` written as an `i8` is a constant, not a negation.
 - **Integers of different types compare by value.** `==`, `!=`, `<`,
@@ -1809,8 +1819,8 @@ output, except through `declassify(s)`, the prelude function that
 gives the `T` inside. Code that handles keys is held by the checker to
 the rules constant-time code is written by (docs/secrets.md):
 
-- `& | ^ ~` on secrets, the wrapping forms of §4.3, and shifts by a
-  public count give secrets. A shift by a secret count is an error.
+- `& | ^ ~` on secrets, the wrapping forms of §4.3 but the power, and
+  shifts by a public count give secrets. A shift by a secret count is an error.
 - `+ - *` and unary `-` on a secret are errors, whose message gives the
   wrapping form: the trap is a branch on the operands. So are the
   checked and saturating forms.

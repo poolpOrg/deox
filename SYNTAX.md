@@ -1140,7 +1140,9 @@ fallback  or
   `i64[eur_cent].rescale(price)` of an `i64[EUR]` by 100.
 - Arithmetic that does not trap is a call on the type (SPEC §4.3):
   `u64.wrapping_mul(a, b)`, `u8.saturating_add(a, b)`,
-  `i32.checked_sub(a, b)`, each for `add`, `sub` and `mul`.
+  `i32.checked_sub(a, b)`, each for `add`, `sub` and `mul`. The power
+  is named the same way, `i64.pow(x, n)`, which traps, and
+  `wrapping_pow`, `saturating_pow` and `checked_pow`, with `n` a `u64`.
 - A conversion is written `x as T`, not as a call: `x as i32` widens
   or traps on narrowing (SPEC §4.4). The two that change the value are
   calls on the type: `i8.truncate(x)` chops bits; `u8.saturate(x)` clamps,
