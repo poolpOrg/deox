@@ -38,6 +38,28 @@ Machine: Apple M4 Pro, 64 GiB, macOS (Darwin 25.6). Toolchains: Apple clang
 <p>Compile time is a cold build (fresh <code>GOCACHE</code> for Go, single <code>rustc -O</code>
 invocation, <code>cc -O2</code>). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from <code>/usr/bin/time -l</code>.</p>
+<h2 id="2026-11-28-deox-run-finds-a-script-by-its-own-key"><a href="#2026-11-28-deox-run-finds-a-script-by-its-own-key">2026-11-28, deox run finds a script by its own key</a></h2>
+<p>docs/startup.md (#77, step 2): <code>deox run FILE</code> keys a lone file that
+imports only the standard library by its bytes, the compiler and the
+build's settings, and on a hit execs the cached executable without
+parsing anything. The script of the sketch, which runs <code>true</code>, on the
+M4 Pro above while some thirty other builds shared it (load average
+34), median of 15 runs of each:</p>
+<table>
+<thead>
+<tr><th></th><th style="text-align:right">ms</th></tr>
+</thead>
+<tbody>
+<tr><td><code>deox run</code>, unchanged script, before</td><td style="text-align:right">158</td></tr>
+<tr><td><code>deox run</code>, unchanged script, after</td><td style="text-align:right">15</td></tr>
+<tr><td><code>deox version</code></td><td style="text-align:right">9</td></tr>
+<tr><td><code>python3 -c pass</code></td><td style="text-align:right">56</td></tr>
+<tr><td><code>sh -c true</code></td><td style="text-align:right">11</td></tr>
+</tbody>
+</table>
+<p>Before, an unchanged run was the front end, some 50 ms idle; after, it
+is <code>deox</code> starting, a hash of the file and a stat, and the program.
+An edited script, a directory or a module builds as before.</p>
 <h2 id="2026-11-28-crypto-the-portable-code-against-openssl"><a href="#2026-11-28-crypto-the-portable-code-against-openssl">2026-11-28, crypto: the portable code against OpenSSL</a></h2>
 <p>The baseline of docs/hwcrypto.md (#72, step 2): SHA-256, AES-128-GCM
 and AES-256-GCM seal over std/crypto's portable code, against OpenSSL

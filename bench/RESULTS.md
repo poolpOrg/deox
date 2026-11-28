@@ -13,6 +13,27 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-11-28, deox run finds a script by its own key
+
+docs/startup.md (#77, step 2): `deox run FILE` keys a lone file that
+imports only the standard library by its bytes, the compiler and the
+build's settings, and on a hit execs the cached executable without
+parsing anything. The script of the sketch, which runs `true`, on the
+M4 Pro above while some thirty other builds shared it (load average
+34), median of 15 runs of each:
+
+| | ms |
+|---|---:|
+| `deox run`, unchanged script, before | 158 |
+| `deox run`, unchanged script, after | 15 |
+| `deox version` | 9 |
+| `python3 -c pass` | 56 |
+| `sh -c true` | 11 |
+
+Before, an unchanged run was the front end, some 50 ms idle; after, it
+is `deox` starting, a hash of the file and a stat, and the program.
+An edited script, a directory or a module builds as before.
+
 ## 2026-11-28, crypto: the portable code against OpenSSL
 
 The baseline of docs/hwcrypto.md (#72, step 2): SHA-256, AES-128-GCM
@@ -48,6 +69,7 @@ twenty times the portable SHA-256 from 1 KiB up, and twenty to ninety
 times the portable AES-GCM. Neither backend is ahead of the other
 outside the noise. A quiet run, and amd64's, belong to step 4, which
 is the first step to move a number.
+
 
 ## 2026-11-28, deox run executes the cached executable in place
 

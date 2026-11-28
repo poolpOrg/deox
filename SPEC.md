@@ -3865,7 +3865,15 @@ phones are docs/mobile.md's later steps.
   runs the cached executable where it lies, which the cache writes only
   by renaming a whole file into place, so that a program that did not
   change is one file from run to run (on macOS the system assesses
-  each new executable before its first run, docs/startup.md).
+  each new executable before its first run, docs/startup.md). A file
+  run on its own whose packages, its own aside, are all the standard
+  library's, and that embeds nothing, is recorded under a key of its
+  path and bytes, the `deox` executable's hash, the target, the mode,
+  the backend and the environment a build reads (`$CC`,
+  `$DEOX_CFLAGS`, `$DEOX_CLANG`, `$DEOX_SYSROOT`, `$DEOX_TCC`,
+  `$DEOX_OPENSSL_DIR`, `$PATH`, and `$DEOX_STD` with its tree's
+  content); a later run with that key execs the cached executable
+  without parsing anything.
   `deox repl` reads a session one input at a time (docs/repl.md):
   declarations join the session's package, statements are the body of
   its `fn main() -> Result[(), Error]`, and an input whose `let` names
@@ -3897,8 +3905,8 @@ phones are docs/mobile.md's later steps.
   first of them is the one reported, its C kept at
   `deox-last-build.c` in the temporary directory, so that a build
   says the same whatever order its compilers finish in.
-  `deox clean` removes the cached objects, executables, debug sources
-  and unpacked standard library, and with `-modcache` the fetched
+  `deox clean` removes the cached objects, executables, script keys,
+  debug sources and unpacked standard library, and with `-modcache` the fetched
   dependencies. `deox fmt -l` (or `-check`) lists the files that are
   not in the canonical style and `-d` prints the change as a unified
   diff, both exiting 1 when there is one; `deox fmt -` formats
