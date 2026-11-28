@@ -2891,7 +2891,13 @@ that value, as in `hmac.sum(sha256.hash, key, msg)`,
 choice of hash costs no allocation and no indirect call. A length or
 a count out of range is an error value. The hashes are portable
 scalar code, with no assembly and no SIMD; none branches or indexes
-memory on the bytes it is given. The password hashes do index memory
+memory on the bytes it is given. `internal/cpu`, which only the
+library imports, says which of the CPU's instructions for cryptography
+the machine has (`aes`, `clmul`, `sha1`, `sha2`, `sha512`, `sha3`),
+as the runtime reads them once; `DEOX_CPU`, a comma-separated list of
+`-aes` and its kin or `none`, takes features away, never adds one, for
+a run on the portable code on a machine that has them. No package
+uses it yet (docs/hwcrypto.md). The password hashes do index memory
 by the password, by design: Argon2d and Argon2id, scrypt, and bcrypt
 through Blowfish's S-boxes. `subtle.wipe` overwrites an array, a
 struct of numbers, a List's elements, a strbuf or, with `wipe_bytes`,

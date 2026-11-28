@@ -107,6 +107,12 @@ static void dx_os_init(void);
 /* The processors the program may use: the default number of workers. */
 static int dx_os_ncpu(void);
 
+/* The CPU's features (DX_CPU_ bits) as the system reports them, on
+ * arm64, where reading the register itself may trap. */
+#if defined(__aarch64__)
+static uint64_t dx_os_cpu_arm64(void);
+#endif
+
 /* Blocks the calling thread until the process ends. */
 static void dx_os_pause(void);
 

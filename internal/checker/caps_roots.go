@@ -151,6 +151,9 @@ var stdRoots = map[string]map[Cap]string{
 	"hash": {
 		0: `fnv64 of`,
 	},
+	"internal/cpu": {
+		0: `aes clmul sha1 sha2 sha3 sha512`,
+	},
 	"io": {
 		0: `describe temporary`,
 	},

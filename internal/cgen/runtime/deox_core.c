@@ -4,6 +4,79 @@
  * deox_core.h. */
 
 /* ------------------------------------------------------------------ */
+/* The CPU's features                                                  */
+
+/* Bit 63 says the word was probed, so that a CPU with none of the
+ * features is not probed again. Two tasks that probe at once write the
+ * same word. */
+#define DX_CPU_READ ((uint64_t)1 << 63)
+static uint64_t dx_cpu_bits;
+
+uint64_t dx_cpu_word(void) {
+	uint64_t w = __atomic_load_n(&dx_cpu_bits, __ATOMIC_RELAXED);
+	if (w == 0) {
+		w = dx_cpu_probe() | DX_CPU_READ;
+		__atomic_store_n(&dx_cpu_bits, w, __ATOMIC_RELAXED);
+	}
+	return w & ~DX_CPU_READ;
+}
+
+#if defined(__x86_64__)
+static void dx_cpuid(uint32_t leaf, uint32_t sub, uint32_t r[4]) {
+	__asm__ volatile("cpuid" : "=a"(r[0]), "=b"(r[1]), "=c"(r[2]), "=d"(r[3]) : "a"(leaf), "c"(sub));
+}
+#endif
+
+/* SHA-NI's kernels also shuffle with SSSE3 and SSE4.1, which every CPU
+ * with SHA has; one that says otherwise gets neither. SHA512's are VEX
+ * instructions on ymm registers, which need AVX and the system's saving
+ * of their state (OSXSAVE, then XCR0's bits 1 and 2). */
+uint64_t dx_cpu_x86(void) {
+	uint64_t w = 0;
+#if defined(__x86_64__)
+	uint32_t r[4];
+	dx_cpuid(0, 0, r);
+	uint32_t max = r[0];
+	dx_cpuid(1, 0, r);
+	uint32_t ecx = r[2];
+	if (ecx & (1u << 25)) w |= DX_CPU_AES;
+	if (ecx & (1u << 1)) w |= DX_CPU_CLMUL;
+	bool shuffles = (ecx & (1u << 9)) && (ecx & (1u << 19));
+	bool ymm = false;
+	if ((ecx & (1u << 27)) && (ecx & (1u << 28))) {
+		uint32_t lo, hi;
+		__asm__ volatile("xgetbv" : "=a"(lo), "=d"(hi) : "c"(0));
+		(void)hi;
+		ymm = (lo & 6) == 6;
+	}
+	if (max >= 7) {
+		dx_cpuid(7, 0, r);
+		uint32_t subs = r[0];
+		if ((r[1] & (1u << 29)) && shuffles) w |= DX_CPU_SHA1 | DX_CPU_SHA2;
+		if (subs >= 1) {
+			dx_cpuid(7, 1, r);
+			if ((r[0] & 1u) && ymm) w |= DX_CPU_SHA512;
+		}
+	}
+#endif
+	return w;
+}
+
+/* The fields of ID_AA64ISAR0_EL1: AES in bits 4 to 7 (2 with PMULL),
+ * SHA1 in 8 to 11, SHA2 in 12 to 15 (2 with SHA512), SHA3 in 32 to 35. */
+uint64_t dx_cpu_arm64_isar0(uint64_t isar0) {
+	uint64_t w = 0;
+	uint64_t aes = (isar0 >> 4) & 15, sha1 = (isar0 >> 8) & 15, sha2 = (isar0 >> 12) & 15, sha3 = (isar0 >> 32) & 15;
+	if (aes >= 1) w |= DX_CPU_AES;
+	if (aes >= 2) w |= DX_CPU_CLMUL;
+	if (sha1 >= 1) w |= DX_CPU_SHA1;
+	if (sha2 >= 1) w |= DX_CPU_SHA2;
+	if (sha2 >= 2) w |= DX_CPU_SHA512;
+	if (sha3 >= 1) w |= DX_CPU_SHA3;
+	return w;
+}
+
+/* ------------------------------------------------------------------ */
 /* Strings                                                             */
 
 static dx_strbuf *dx_strbuf_alloc(dx_size len) {

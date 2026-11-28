@@ -241,11 +241,58 @@ static void dx_hash_seed(void) {
 	dx_random_seeding = false;
 }
 
+/* The CPU's features as the hardware or the system gives them, less
+ * those DEOX_CPU takes away: a comma-separated list of names, each with
+ * a -, or none. It cannot add one, which would be an illegal
+ * instruction. A fast build's tcc compiles no @cpu function, so it has
+ * none of them. */
+static const struct { const char *name; uint64_t bit; } dx_cpu_names[] = {
+	{ "aes", DX_CPU_AES }, { "clmul", DX_CPU_CLMUL }, { "sha1", DX_CPU_SHA1 },
+	{ "sha2", DX_CPU_SHA2 }, { "sha512", DX_CPU_SHA512 }, { "sha3", DX_CPU_SHA3 },
+};
+
+uint64_t dx_cpu_probe(void) {
+#if defined(__TINYC__)
+	uint64_t w = 0;
+#elif defined(__x86_64__)
+	uint64_t w = dx_cpu_x86();
+#elif defined(__aarch64__)
+	uint64_t w = dx_os_cpu_arm64();
+#else
+	uint64_t w = 0;
+#endif
+	const char *env = getenv("DEOX_CPU");
+	if (env == NULL) return w;
+	for (const char *p = env; *p != '\0';) {
+		const char *end = strchr(p, ',');
+		size_t n = end != NULL ? (size_t)(end - p) : strlen(p);
+		bool known = n == 0;
+		if (n == 4 && memcmp(p, "none", 4) == 0) {
+			w = 0;
+			known = true;
+		} else if (n > 1 && p[0] == '-') {
+			for (size_t i = 0; i < sizeof dx_cpu_names / sizeof dx_cpu_names[0]; i++) {
+				if (strlen(dx_cpu_names[i].name) == n - 1 && memcmp(p + 1, dx_cpu_names[i].name, n - 1) == 0) {
+					w &= ~dx_cpu_names[i].bit;
+					known = true;
+				}
+			}
+		}
+		if (!known) fprintf(stderr, "deox: DEOX_CPU: \"%.*s\" is not -aes, -clmul, -sha1, -sha2, -sha512, -sha3 or none; it is ignored\n", (int)n, p);
+		p += n;
+		if (*p == ',') p++;
+	}
+	return w;
+}
+
 void dx_init(int argc, char **argv) {
 	dx_argc = argc;
 	dx_argv = argv;
 	dx_hash_seed();
 	dx_os_init();
+	/* Read now when it is set, so that a word it does not know is said
+	 * at the start and not at the first question. */
+	if (getenv("DEOX_CPU") != NULL) dx_cpu_word();
 #ifdef DX_SIM
 	/* DEOX_SCHED is the seed, a zero included; unset, it is zero. Two
 	 * streams are split from it, the schedule's and select's, so that

@@ -1,6 +1,8 @@
 # Crypto at hardware speed: a design sketch
 
-Status: a sketch, not a decision; nothing of it is built. It is
+Status: a sketch, not a decision. Step 1 of "How it would be built"
+is done, and its *Done* paragraph says what was built and how it is
+tested; the rest is not implemented. It is
 written to find out whether the standard library's hashes and ciphers
 can use the instructions processors have for them, SHA-NI, AES-NI and
 PCLMULQDQ on amd64 and the ARMv8 cryptographic extensions on arm64,
@@ -358,6 +360,38 @@ unit until then.
    `DEOX_CPU=-aes` and a word it does not know; the arm64 job runs it
    under qemu with `-cpu max` and with `aes=off,pmull=off`;
    `TestFreestanding` reads it on its host.
+
+   *Done.* `dx_cpu_word` in the core (runtime/deox_core.c) probes once,
+   on the first question, and keeps the word in a relaxed atomic; the
+   probe is a hook. `dx_cpu_x86` reads `cpuid` and `xgetbv` as the
+   table says, and `dx_cpu_arm64_isar0` decodes the ID register. The
+   hosted probe (runtime/deox.c) takes amd64's from `cpuid` on every
+   system and arm64's from the system (`dx_os_cpu_arm64`: the HWCAP
+   bits on Linux and FreeBSD, `machdep.id_aa64isar0` on OpenBSD,
+   `hw.optional.arm.FEAT_*` on macOS, `IsProcessorFeaturePresent` on
+   Windows), and applies `DEOX_CPU`, which `dx_init` reads at the start
+   when it is set, so that a word it does not know is said on stderr
+   then; under tcc it answers none. Two things differ from the text
+   above: NetBSD's arm64 answer, a struct of every ID register, is not
+   read, so it has none; and the freestanding probe (deox_free.c)
+   answers `cpuid` on amd64 and none on arm64, since a freestanding
+   program may run at EL0 under a host, where reading
+   `ID_AA64ISAR0_EL1` traps (macOS's does), and a hook for a kernel to
+   give its own answer waits for a kernel that wants one.
+   `std/internal/cpu` has the six queries, builtins that both backends
+   call as `dx_cpu_word() & DX_CPU_X`. Tested by `TestCpuWord`
+   (internal/testrun), which runs the package's test with the features
+   the host reports apart from the runtime (`/proc/cpuinfo`'s line for
+   its architecture on Linux, `sysctl` on macOS) and with `DEOX_CPU`
+   empty, `none`, `-aes`, three names, and a list with a word it does
+   not know and a `+aes`, which must warn and add nothing; it skips
+   where it cannot ask, as under an emulator whose `/proc/cpuinfo` is
+   another architecture's. Run on darwin/arm64, linux/arm64, and
+   darwin/amd64 under Rosetta (`aes clmul`). Not in this step: the
+   qemu runs and `TestFreestanding`'s reading, which wait for step 3,
+   where a missing feature first changes what runs; until then the
+   `DEOX_CPU` cases stand for a machine without them.
+   `TestCoreIsFreestanding` lists `dx_cpu_probe` among the core's hooks.
 2. **The baseline.** `bench/crypto` against OpenSSL, as above, over
    the portable code, and its section of bench/RESULTS.md. Test: the
    harness's check of the outputs; it runs in CI's bench job like the
