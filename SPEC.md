@@ -2915,7 +2915,12 @@ and `setsid` for the child, `ioctl` for sizes, termios); a system
 without POSIX terminals gets the calls with ENOSYS behind them.
 The driver for PostgreSQL is not in the library: it is the module
 `github.com/poolpOrg/deox-postgres`, written in the language over `net`
-and `tls`, which a program requires as it does any other (§8.3).
+and `tls`, which a program requires as it does any other (§8.3). It
+takes `:name` parameters as well as PostgreSQL's own `$1`, and
+numbers them itself before the server sees the text, outside strings,
+quoted identifiers, dollar quotes, comments and `::` casts, so that
+`exec_named` and `exec_struct` work there as over SQLite; a text with
+both kinds is refused.
 Each package's `_test.dx` files are its tests.
 
 A value stored in a `Map` is changed where it is. `m[k]` is a place
