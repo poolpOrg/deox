@@ -80,8 +80,10 @@ func TestBind(t *testing.T) {
 }
 
 // TestBindPacked binds testdata/packed.h: a struct whose layout C was
-// asked to change, packed or under #pragma pack, is opaque when its
-// layout is not the natural one a @c struct has, and bound when it is.
+// asked to change, packed or under #pragma pack, is @c @packed when C
+// places every field at the next byte and each field may lie at any
+// address, bound as any other when its layout is the natural one, and
+// opaque otherwise; the bindings check.
 func TestBindPacked(t *testing.T) {
 	var out bytes.Buffer
 	if err := bind.Bind(bind.Options{Header: "testdata/packed.h", Clang: clang(t)}, &out); err != nil {
@@ -89,14 +91,26 @@ func TestBindPacked(t *testing.T) {
 	}
 	text := out.String()
 	for _, want := range []string{
-		"// Opaque here: it is packed, so C does not lay it out as a @c struct is laid out. Use it through pointers.\n@c struct pk_attr { }",
-		"// Opaque here: it is under #pragma pack, so C does not lay it out as a @c struct is laid out. Use it through pointers.\n@c struct pk_pragma { }",
+		"@c @packed struct pk_attr {\n    a: ffi.c_char\n    b: ffi.c_int\n}",
+		"@c @packed struct pk_pragma {\n    a: ffi.c_char\n    b: ffi.c_int\n}",
 		"@c struct pk_plain {\n    a: ffi.c_char\n    b: ffi.c_int\n}",
 		"@c struct pk_loose {\n    a: ffi.c_char\n    b: ffi.c_int\n}",
 		"@c struct pk_bytes {\n    a: ffi.c_char\n    b: ffi.c_char\n}",
+		"@c struct pk_nested {\n    tag: ffi.c_char\n    inner: pk_attr\n    pad: [3]ffi.c_uchar\n}",
+		"// Opaque here: it is under #pragma pack, so C does not lay it out as a @c struct is laid out. Use it through pointers.\n@c struct pk_two { }",
+		"// Opaque here: it has an alignment of its own, so C does not lay it out as a @c struct is laid out. Use it through pointers.\n@c struct pk_wide { }",
+		"// Opaque here: it is packed, and field p is struct pk_plain, which a @packed struct holds only at an address of its own alignment. Use it through pointers.\n@c struct pk_holds { }",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("no %q in:\n%s", want, text)
 		}
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "packed.dx"), out.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	std, _ := filepath.Abs("../../std")
+	if _, errs := checker.CheckDir(checker.Config{StdRoot: std}, dir); len(errs) > 0 {
+		t.Errorf("the bindings do not check: %v\n%s", errs, text)
 	}
 }
