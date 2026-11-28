@@ -154,7 +154,9 @@ The rules the program above follows:
 - **Generics in square brackets**: `List[int]`, `Map[string, int]`,
   `fn f[T: ordered](xs: []T)`. Never `<T>`.
 - **`let` is immutable, `let mut` changes.** There is no `var` and no
-  `:=`. Package-level `let` and `let mut` exist.
+  `:=`. Package-level `let` and `let mut` exist, and `const`, a `let`
+  the compiler computes when the program is built, or refuses saying
+  why (docs/consteval.md).
 - **Methods** are written Go's way, outside the type:
   `fn (p: Point) norm2() -> f64`, with the receiver's mode, `mut` to
   change it or `own` to consume it. `fn Point.origin()` is a function
@@ -230,7 +232,8 @@ match with `_`), `@embed("file")` (a `let` holding a file's bytes),
 `@tag("json", "id")` (on a field, for reflective code), `@c`,
 `@packed`, `@align(n)`, `@size(n)`, `@offset(n)`, `@bits(u64)` (C and
 bit layouts), `@section("name")`, `@export("name")`, `@arena`,
-`@noblock`, `@noalloc`, `@nopanic`, `@realtime` (checked effects), and
+`@noblock`, `@noalloc`, `@nopanic`, `@realtime` (checked effects),
+`@steps(n)` (a `const`'s budget of evaluation), and
 `@build(os == "linux")` at the top of a file. SYNTAX §16.
 
 ## 2. Types and ownership
@@ -771,7 +774,7 @@ fn (m: Mutex[T]) get[U](f: fn(mut T) -> U) -> U  // Like lock, returning what f 
 <!-- std math: sqrt pow abs floor ceil round fmin fmax imin imax clamp -->
 ```text
 package math
-fn sqrt(x: f64) -> f64  // The square root of x; NaN for a negative x.
+fn sqrt[U: unit](x: f64[U**2]) -> f64[U]  // The square root of x; NaN for a negative x.
 fn pow(x: f64, y: f64) -> f64  // x raised to the power y.
 fn abs(x: f64) -> f64  // x without its sign.
 fn floor(x: f64) -> f64  // The largest whole number not above x: floor(-2.7) is -3.

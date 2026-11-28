@@ -2490,6 +2490,21 @@ visibility, and import.
   of evaluation leaves the value to its initialiser, which computes it
   at start-up, and traps there if it traps: the compiler changes when
   the value is computed, never what it is.
+  A `const` (SYNTAX.md §3) is a `let` whose value the compiler must
+  compute: the same type rules, the same uses, a pattern constant
+  among them, and its value is read-only static data. What would leave
+  a `let` to start-up is an error for a `const`, at its initialiser,
+  that says what stopped the evaluation and what to do about it, with
+  the chain of calls that led there, innermost last: a spent budget, a
+  trap (an overflow, an index out of bounds), something only the
+  running program can do (a builtin that reaches the system or the
+  process, a foreign function, a package-level `let mut`), or what the
+  evaluator does not compute yet (floats, strings, most builtins). Its
+  budget is a hundred million steps, which `@steps(n)` before it
+  replaces (SYNTAX.md §16), so that what a package means depends on its
+  sources and on no flag; a `let` it reads is evaluated on a `let`'s
+  budget. The language server does not evaluate a `const`; `deox
+  check` and every build do.
 - **Package-level values** own their data and cannot be moved; copy them.
   Every task can reach one, so its type is held to what may cross a task
   boundary. A package-level `let` must be shareable (§6.3), as what a
@@ -3456,7 +3471,9 @@ Asyncify; it builds a `.wasm` module whose tests `deox test -target
 wasi/wasm32` runs under wasmtime. In a page (`deox web`), the page's
 event loop is the scheduler's idle, and a fetch (`std/web`) parks only
 the task that makes it: the others run, and the page goes on, until
-the response is in (docs/web-event-loop.md). Sockets, processes and terminals are
+the response is in. A program that sleeps or fetches has the scheduler
+there even when it has no tasks, and needs nothing of the browser
+beyond WebAssembly (docs/web-event-loop.md). Sockets, processes and terminals are
 not there. `none` is no system at all: a freestanding
 build for a kernel or firmware, which `deox check -target none/amd64`
 checks a program for (docs/freestanding.md). There `spawn`, making a
@@ -3819,7 +3836,12 @@ phones are docs/mobile.md's later steps.
   ranges, slices, enums and `match` with nested patterns, `if let`
   and `while let` as statements and as values, Option and Result with
   `or` and `?` (lifting and boxing the error), f-strings, the numeric
-  conversions, globals, closures and their captures, `spawn`,
+  conversions, the 16-bit floats (an `i16` in IR, each operation
+  widened to `float` and rounded back: through the IR's `half` on
+  arm64, in integer instructions for `bf16`, through the runtime's
+  conversions for `f16` elsewhere, and from an `f64` or an integer
+  rounded once in the runtime, the same bits as the C unit's),
+  globals, closures and their captures, `spawn`,
   channels, `select`, `defer` and `errdefer`, `with`, `for` over
   slices, lists, channels and
   iterators, labelled jumps, interfaces and dynamic dispatch, `ref`,
@@ -3866,7 +3888,15 @@ phones are docs/mobile.md's later steps.
   runs the cached executable where it lies, which the cache writes only
   by renaming a whole file into place, so that a program that did not
   change is one file from run to run (on macOS the system assesses
-  each new executable before its first run, docs/startup.md).
+  each new executable before its first run, docs/startup.md). A file
+  run on its own whose packages, its own aside, are all the standard
+  library's, and that embeds nothing, is recorded under a key of its
+  path and bytes, the `deox` executable's hash, the target, the mode,
+  the backend and the environment a build reads (`$CC`,
+  `$DEOX_CFLAGS`, `$DEOX_CLANG`, `$DEOX_SYSROOT`, `$DEOX_TCC`,
+  `$DEOX_OPENSSL_DIR`, `$PATH`, and `$DEOX_STD` with its tree's
+  content); a later run with that key execs the cached executable
+  without parsing anything.
   `deox repl` reads a session one input at a time (docs/repl.md):
   declarations join the session's package, statements are the body of
   its `fn main() -> Result[(), Error]`, and an input whose `let` names
@@ -3898,8 +3928,8 @@ phones are docs/mobile.md's later steps.
   first of them is the one reported, its C kept at
   `deox-last-build.c` in the temporary directory, so that a build
   says the same whatever order its compilers finish in.
-  `deox clean` removes the cached objects, executables, debug sources
-  and unpacked standard library, and with `-modcache` the fetched
+  `deox clean` removes the cached objects, executables, script keys,
+  debug sources and unpacked standard library, and with `-modcache` the fetched
   dependencies. `deox fmt -l` (or `-check`) lists the files that are
   not in the canonical style and `-d` prints the change as a unified
   diff, both exiting 1 when there is one; `deox fmt -` formats
@@ -4513,7 +4543,8 @@ it where some path has not is an error, at the read, that names the
 path. A variable that is moved from is unassigned again until it is
 assigned, under the same rule (§2.1).
 
-A package-level `let` or `let mut` has a value written or is an `@embed`;
+A package-level `let` or `let mut` has a value written or is an `@embed`,
+and a `const` has a value written;
 the order in which those values are computed is §11.17.
 
 Implementation status: in, but the error for a read of a variable never

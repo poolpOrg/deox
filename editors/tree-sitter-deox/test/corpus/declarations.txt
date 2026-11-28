@@ -1039,3 +1039,33 @@ fn speed(d: f64[m / s], t: f64[si.s]) -> f64[m / s] { }
         (unit_name
           (identifier))))
     (block)))
+
+====================
+const declarations
+====================
+
+const crc32_of: [256]u32 = crc32_table()
+@steps(1_000_000)
+pub const big = make()
+
+---
+
+(source_file
+  (const_declaration
+    (identifier)
+    (array_type
+      (integer_literal)
+      (type_identifier))
+    (call_expression
+      (identifier)
+      (arguments)))
+  (attribute
+    (identifier)
+    (attribute_arguments
+      (integer_literal)))
+  (const_declaration
+    (visibility_modifier)
+    (identifier)
+    (call_expression
+      (identifier)
+      (arguments))))
