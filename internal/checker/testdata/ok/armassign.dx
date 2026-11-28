@@ -7,7 +7,7 @@ struct Tally {
 
 fn parse(s: string) -> Result[int, string] {
     if s.len() == 0 { return Err("empty") }
-    return Ok(int(s.len()))
+    return Ok(s.len() as int)
 }
 
 fn main() {

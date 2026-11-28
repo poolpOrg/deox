@@ -167,8 +167,8 @@ pub fn (r: mut StringReader) read(max: size) -> Result[string, Error] {
 
 /// Up to max bytes at offset; the position does not move.
 pub fn (r: StringReader) read_at(max: size, offset: u64) -> Result[string, Error] {
-    if offset >= u64(r.data.len()) { return Ok("") }
-    let at = size(offset)
+    if offset >= r.data.len() as u64 { return Ok("") }
+    let at = offset as size
     let mut n = r.data.len() - at
     if n > max { n = max }
     return Ok(r.data[at..at + n].copy())
@@ -179,18 +179,18 @@ pub fn (r: StringReader) read_at(max: size, offset: u64) -> Result[string, Error
 pub fn (r: mut StringReader) seek(off: offset, whence: Whence) -> Result[u64, Error] {
     let from: offset = match whence {
         Start   => 0
-        Current => offset(r.pos)
-        End     => offset(r.data.len())
+        Current => r.pos as offset
+        End     => r.data.len() as offset
     }
     let to = offset.checked_add(from, off) or return Err(Other(code: 22))
     if to < 0 { return Err(Other(code: 22)) }
-    r.pos = if to > r.data.len() { r.data.len() } else { size(to) }
-    return Ok(u64(to))
+    r.pos = if to > r.data.len() { r.data.len() } else { to as size }
+    return Ok(to as u64)
 }
 
 /// The length of the string in bytes.
 pub fn (r: StringReader) size() -> u64 {
-    return u64(r.data.len())
+    return r.data.len() as u64
 }
 
 /// A window of n bytes at an offset of a ReaderAt, read as a source
@@ -212,7 +212,7 @@ pub fn section[R: ReaderAt](r: own R, offset: u64, n: u64) -> SectionReader[R] {
 /// Up to max bytes from the position; "" at the end of the window.
 pub fn (s: mut SectionReader[R]) read(max: size) -> Result[string, Error] {
     let out = s.read_at(max, s.pos)?
-    s.pos += u64(out.len())
+    s.pos += out.len() as u64
     return Ok(out)
 }
 
@@ -221,7 +221,7 @@ pub fn (s: mut SectionReader[R]) read(max: size) -> Result[string, Error] {
 pub fn (s: SectionReader[R]) read_at(max: size, offset: u64) -> Result[string, Error] {
     if offset >= s.len || max == 0 { return Ok("") }
     let left = s.len - offset
-    let n = if u64(max) > left { size(left) } else { max }
+    let n = if max as u64 > left { left as size } else { max }
     return s.src.read_at(n, s.base + offset)
 }
 
@@ -230,12 +230,12 @@ pub fn (s: SectionReader[R]) read_at(max: size, offset: u64) -> Result[string, E
 pub fn (s: mut SectionReader[R]) seek(off: offset, whence: Whence) -> Result[u64, Error] {
     let from: offset = match whence {
         Start   => 0
-        Current => offset(s.pos)
-        End     => offset(s.len)
+        Current => s.pos as offset
+        End     => s.len as offset
     }
     let to = offset.checked_add(from, off) or return Err(Other(code: 22))
     if to < 0 { return Err(Other(code: 22)) }
-    s.pos = u64(to)
+    s.pos = to as u64
     return Ok(s.pos)
 }
 
@@ -256,11 +256,11 @@ pub fn (s: own SectionReader[R]) into_source() -> R {
 pub fn copy_n[W: Writer, R: Reader](dst: mut W, src: mut R, n: u64) -> Result[u64, Error] {
     let mut done: u64 = 0
     while done < n {
-        let want = if n - done > 65536 { 65536 } else { size(n - done) }
+        let want = if n - done > 65536 { 65536 } else { (n - done) as size }
         let chunk = src.read(want)?
         if chunk.len() == 0 { break }
         dst.write(chunk)?
-        done += u64(chunk.len())
+        done += chunk.len() as u64
     }
     return Ok(done)
 }
@@ -283,9 +283,9 @@ pub fn limit[R: Reader](r: own R, n: u64) -> LimitReader[R] {
 /// reached or the source ends.
 pub fn (l: mut LimitReader[R]) read(max: size) -> Result[string, Error] {
     if max == 0 || l.left == 0 { return Ok("") }
-    let want = if u64(max) > l.left { size(l.left) } else { max }
+    let want = if max as u64 > l.left { l.left as size } else { max }
     let chunk = l.src.read(want)?
-    l.left -= u64(chunk.len())
+    l.left -= chunk.len() as u64
     return Ok(chunk)
 }
 
@@ -370,7 +370,7 @@ pub fn discard_writer() -> Discard {
 
 /// Counts data and drops it.
 pub fn (d: mut Discard) write(data: string) -> Result[(), Error] {
-    d.written += u64(data.len())
+    d.written += data.len() as u64
     return Ok
 }
 

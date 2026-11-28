@@ -1090,6 +1090,9 @@ func (p *printer) expr(e ast.Expr) string {
 		}
 		return s
 	case *ast.CallExpr:
+		if e.As {
+			return p.expr(e.Args[0].Value) + " as " + p.expr(e.Fun)
+		}
 		return p.expr(e.Fun) + p.args(e)
 	case *ast.IndexExpr:
 		return p.expr(e.X) + "[" + p.exprList(e.Index) + "]"

@@ -25,9 +25,9 @@ fn tzif_block(version: u8, width: size, times: []int, kinds: []u8, types: [](int
     put32(&sb, 0)
     put32(&sb, 0)
     put32(&sb, 0)
-    put32(&sb, int(times.len()))
-    put32(&sb, int(types.len()))
-    put32(&sb, int(chars.len()))
+    put32(&sb, times.len() as int)
+    put32(&sb, types.len() as int)
+    put32(&sb, chars.len() as int)
     for t in times {
         if width == 8 { put32(&sb, t >> 32) }
         put32(&sb, t)
@@ -216,8 +216,8 @@ fn system_zone(name: string) -> Option[Zone] {
     assert(is_malformed(parse_tzif("bad", patched(one, 4, 'x'))), "version byte 'x'")
     // Counts: each one far too large, no types, no abbreviations.
     for at in [20, 24, 28, 32, 36, 40] {
-        assert(is_malformed(parse_tzif("bad", patched(one, size(at), 0xff))), f"count at {at} of 4 GiB")
-        assert(is_malformed(parse_tzif("bad", patched(one, size(at) + 3, 200))), f"count at {at} of 200")
+        assert(is_malformed(parse_tzif("bad", patched(one, at as size, 0xff))), f"count at {at} of 4 GiB")
+        assert(is_malformed(parse_tzif("bad", patched(one, at as size + 3, 200))), f"count at {at} of 200")
     }
     assert(is_malformed(parse_tzif("bad", patched(one, 39, 0))), "no types")
     assert(is_malformed(parse_tzif("bad", patched(one, 43, 0))), "no abbreviations")
@@ -251,7 +251,7 @@ fn system_zone(name: string) -> Option[Zone] {
     let mut accepted = 0
     for at in 0..two.len() {
         for b in [0x00, 0x01, 0x7f, 0x80, 0xff] {
-            match parse_tzif("smashed", patched(two, at, u8(b))) {
+            match parse_tzif("smashed", patched(two, at, b as u8)) {
                 Ok(z)  => {
                     accepted += 1
                     for t in [
@@ -272,7 +272,7 @@ fn system_zone(name: string) -> Option[Zone] {
             }
         }
     }
-    assert(accepted > 0 && accepted < int(two.len()) * 5, f"{accepted} accepted")
+    assert(accepted > 0 && accepted < two.len() as int * 5, f"{accepted} accepted")
 }
 
 @test fn posix_rules_in_2100() {

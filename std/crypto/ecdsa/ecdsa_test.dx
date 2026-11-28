@@ -39,7 +39,7 @@ fn hash_for(c: Curve) -> string {
     let mut invalid = 0
     for line in der {
         let f = strings.split(line, " ")
-        let key = public_from_der(raw(der_keys[size(strings.parse_int(f[3]) or panic("an index"))]))?
+        let key = public_from_der(raw(der_keys[(strings.parse_int(f[3]) or panic("an index")) as size]))?
         let got = key.verify("sha256", raw(f[4]), raw(f[5]))?
         if f[1] == "valid" {
             assert(got, f"case {f[0]} ({f[2]}) does not verify")
@@ -61,7 +61,7 @@ fn hash_for(c: Curve) -> string {
     let mut invalid = 0
     for line in p1363 {
         let f = strings.split(line, " ")
-        let key = public_from_der(raw(p1363_keys[size(strings.parse_int(f[3]) or panic("an index"))]))?
+        let key = public_from_der(raw(p1363_keys[(strings.parse_int(f[3]) or panic("an index")) as size]))?
         let got = key.verify_raw("sha256", raw(f[4]), raw(f[5]))?
         if f[1] == "valid" {
             assert(got, f"case {f[0]} ({f[2]}) does not verify")

@@ -29,7 +29,7 @@ struct Pair {
     assert(dst[0] == 10 && dst[2] == 30 && dst[3] == 20, "a view exactly as long")
     copy(&dst[..], src[1..1])
     assert(dst[0] == 10, "nothing from an empty source")
-    let mut out = List.filled(3, u8(0))
+    let mut out = List.filled(3, 0 as u8)
     let text: [3]u8 = [120, 121, 122]
     copy(&out[..], text)
     assert(out[0] == 120 && out[2] == 122, "into a list")

@@ -58,23 +58,23 @@ fn main() {
         let c = cos(0.0)
         let cs = ffi.to_cstring("hello")
         let n = strlen(cs.ptr())
-        let d = div(ffi.c_int(17), ffi.c_int(5))
+        let d = div(17 as ffi.c_int, 5 as ffi.c_int)
         let p = malloc(16)
-        discard memset(p, ffi.c_int(0), 16)
+        discard memset(p, 0 as ffi.c_int, 16)
         free(p)
         let back = ffi.from_cstring(cs.ptr())
-        let mut tv = Timeval{ sec: ffi.c_long(0), usec: ffi.c_suseconds_t(0) }
+        let mut tv = Timeval{ sec: 0 as ffi.c_long, usec: 0 as ffi.c_suseconds_t }
         let rc = gettimeofday(&amp;tv, nil)
-        let recent = tv.sec &gt; ffi.c_long(1700000000)
+        let recent = tv.sec &gt; 1700000000 as ffi.c_long
         // The variadic part takes values with C's representation, each
         // with its own type: an int is C's long long, so %lld; an
         // untyped float is f64, C's double.
         let buf = ffi.as_ptr[ffi.c_char](malloc(64))
         let fmt = ffi.to_cstring("%s=%d %.1f %lld")
-        let len = snprintf(buf, 64, fmt.ptr(), cs.ptr(), ffi.c_int(42), 2.5, 1 &lt;&lt; 40)
+        let len = snprintf(buf, 64, fmt.ptr(), cs.ptr(), 42 as ffi.c_int, 2.5, 1 &lt;&lt; 40)
         let formatted = ffi.from_cstring(buf)
         free(ffi.as_void[ffi.c_char](buf))
-        print(f"{c} {n} {d.quot} {d.rem} {back} {getpid() &gt; ffi.c_int(0)} {rc} {recent} {formatted} {len}")
+        print(f"{c} {n} {d.quot} {d.rem} {back} {getpid() &gt; 0 as ffi.c_int} {rc} {recent} {formatted} {len}")
     }
 }
 </pre>

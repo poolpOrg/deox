@@ -238,7 +238,7 @@ func (c *Checker) simdConversion(callee *operand, e *ast.CallExpr) (*operand, bo
 		c.consume(x, "convert")
 		conv := c.vecConversion(t, x.typ)
 		if conv == "" {
-			c.errorf(x.pos, "cannot convert %s to %s: a %s converts from an array of its lanes, %s, or from a %s of as many lanes of another type", x.typ, t, t.(*types.Named).Obj.Name(), argWant, t.(*types.Named).Obj.Name())
+			c.errorf(x.pos, "cannot convert %s to %s: a %s converts from an array of its lanes, %s, or from a %s of as many lanes of another type, with as", x.typ, t, t.(*types.Named).Obj.Name(), argWant, t.(*types.Named).Obj.Name())
 			return c.invalidOp(e.At), true
 		}
 		c.info.Calls[e] = &CallInfo{Kind: CallConversion, ConvType: t, Args: []ast.Expr{e.Args[0].Value}, Conv: conv}
@@ -329,13 +329,13 @@ func (c *Checker) checkSimdCall(e *ast.CallExpr) {
 	switch name {
 	case "wrapping_add", "wrapping_sub", "wrapping_mul", "saturating_add", "saturating_sub", "checked_add", "checked_sub", "checked_mul", "truncate", "saturate":
 		if lane.IsFloat() {
-			c.errorf(e.At, "%s.%s is for integer lanes, and %s's are floats; %s", vt, name, vt, map[bool]string{true: "a float lane never traps", false: "convert with " + vt.String() + "(x)"}[name != "truncate" && name != "saturate"])
+			c.errorf(e.At, "%s.%s is for integer lanes, and %s's are floats; %s", vt, name, vt, map[bool]string{true: "a float lane never traps", false: "convert with x as " + vt.String()}[name != "truncate" && name != "saturate"])
 			return
 		}
 	}
 	if name == "truncate" && len(ci.Sig.Params) == 1 {
 		if from := simdLane(ci.Sig.Params[0].Type); from != nil && from.IsFloat() {
-			c.errorf(e.At, "%s.truncate keeps the low bits of integer lanes, and %s's are floats; use %s.saturate(x) or %s(x)", vt, ci.Sig.Params[0].Type, vt, vt)
+			c.errorf(e.At, "%s.truncate keeps the low bits of integer lanes, and %s's are floats; use %s.saturate(x) or x as %s", vt, ci.Sig.Params[0].Type, vt, vt)
 		}
 	}
 }

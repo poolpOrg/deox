@@ -48,7 +48,7 @@ struct Rng {
 
 fn (r: mut Rng) below(n: size) -&gt; size {
     r.state = u64.wrapping_add(u64.wrapping_mul(r.state, 6364136223846793005), 1442695040888963407)
-    return size((r.state &gt;&gt; 33) % u64(n))
+    return ((r.state &gt;&gt; 33) % n as u64) as size
 }
 
 enum Dir {
@@ -276,7 +276,7 @@ fn number(args: List[string], i: size, default_: size) -&gt; size {
         eprint(f"maze: {text} is not a size between 1 and 200")
         os.exit(2)
     }
-    return size(n)
+    return n as size
 }
 
 fn main() {
@@ -288,7 +288,7 @@ fn main() {
         return
     }
     let seed = strings.parse_int(args.get(3) or "1") or 1
-    solve(number(args, 1, 20), number(args, 2, 8), u64(seed))
+    solve(number(args, 1, 20), number(args, 2, 8), seed as u64)
 }
 </pre>
 </main>

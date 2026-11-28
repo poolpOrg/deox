@@ -94,11 +94,11 @@ func (c *Checker) namedConversion(callee *operand, e *ast.CallExpr) *operand {
 		case isBool(t) && hint == nil && (types.IsNumeric(x.typ) || isRuneType(x.typ)):
 			c.errorf(e.At, "cannot convert %s to bool: a number is not a truth value; write the comparison, x != 0", x.typ)
 		case hint != nil:
-			c.errorf(e.At, "cannot convert %s to %s: %s(x) takes a value of the type %s is declared over, %s", x.typ, t, t, t, hint)
+			c.errorf(e.At, "cannot convert %s to %s: x as %s takes a value of the type %s is declared over, %s", x.typ, t, t, t, hint)
 		case isStructType(t):
 			c.errorf(e.At, "cannot convert %s to %s; a struct is built from its fields: %s{ ... }", x.typ, t, t)
 		default:
-			c.errorf(e.At, "cannot convert %s to %s; %s(x) converts a number, or a named type declared over %s", x.typ, t, t, t)
+			c.errorf(e.At, "cannot convert %s to %s; x as %s converts a number, or a named type declared over %s", x.typ, t, t, t)
 		}
 		return c.invalidOp(e.At)
 	}

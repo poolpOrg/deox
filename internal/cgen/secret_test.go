@@ -45,7 +45,7 @@ func secretOpsSource() (string, map[string]int) {
 			vals = append(vals, t.name+".max / 2", t.name+".max / 2 + 1")
 		}
 		n := 0
-		fmt.Fprintf(&b, "fn mask_%s(c: bool) -> %s { return %s.wrapping_sub(0, %s(c)) }\n", t.name, t.name, t.name, t.name)
+		fmt.Fprintf(&b, "fn mask_%s(c: bool) -> %s { return %s.wrapping_sub(0, c as %s) }\n", t.name, t.name, t.name, t.name)
 		fmt.Fprintf(&b, "fn check_%s(a: %s, b: %s) -> int {\n", t.name, t.name, t.name)
 		fmt.Fprintf(&b, "    let sa: Secret[%s] = a\n    let sb: Secret[%s] = b\n    let mut bad = 0\n", t.name, t.name)
 		for _, op := range cmps {
@@ -68,10 +68,10 @@ func secretOpsSource() (string, map[string]int) {
 		fmt.Fprintf(&b, "    if declassify(~sa) != ~a { bad += 1 }\n")
 		fmt.Fprintf(&b, "    if declassify(sa >> 1) != a >> 1 { bad += 1 }\n")
 		fmt.Fprintf(&b, "    if declassify(sa << 3) != a << 3 { bad += 1 }\n")
-		fmt.Fprintf(&b, "    if declassify(Secret[%s](sa)) != %s(a) { bad += 1 }\n", t.wide, t.wide)
+		fmt.Fprintf(&b, "    if declassify(sa as Secret[%s]) != a as %s { bad += 1 }\n", t.wide, t.wide)
 		if t.name != t.wide {
 			// A widening written as the public conversion stays secret.
-			fmt.Fprintf(&b, "    if declassify(%s(sa)) != %s(a) { bad += 1 }\n", t.wide, t.wide)
+			fmt.Fprintf(&b, "    if declassify(sa as %s) != a as %s { bad += 1 }\n", t.wide, t.wide)
 			n++
 		}
 		fmt.Fprintf(&b, "    if declassify(u8.truncate(sa)) != u8.truncate(a) { bad += 1 }\n")

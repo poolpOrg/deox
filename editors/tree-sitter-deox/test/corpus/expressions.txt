@@ -201,7 +201,7 @@ literals
 fn f() {
     let a = [1, 2, 3]
     let b = [4]u8{}
-    let c = [4]u8(Quad([1, 2, 3, 4]))
+    let c = Quad([1, 2, 3, 4]) as [4]u8
     let d = (1, "one")
     let e = ()
     let g = (x)
@@ -233,19 +233,18 @@ fn f() {
           (array_elements)))
       (let_declaration
         (binding_pattern)
-        (array_conversion
+        (as_expression
+          (call_expression
+            (identifier)
+            (arguments
+              (array_literal
+                (integer_literal)
+                (integer_literal)
+                (integer_literal)
+                (integer_literal))))
           (array_type
             (integer_literal)
-            (type_identifier))
-          (arguments
-            (call_expression
-              (identifier)
-              (arguments
-                (array_literal
-                  (integer_literal)
-                  (integer_literal)
-                  (integer_literal)
-                  (integer_literal)))))))
+            (type_identifier))))
       (let_declaration
         (binding_pattern)
         (tuple_expression

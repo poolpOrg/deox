@@ -96,10 +96,10 @@ func TestSimdTraps(t *testing.T) {
 	cases := []struct {
 		name, body, panic string
 	}{
-		{"add", "let a = Simd[i32, 4]([2147483647, 0, 0, 0])\n    print(f\"{a + Simd[i32, 4].splat(1)}\")", "integer overflow in +"},
+		{"add", "let a = [2147483647, 0, 0, 0] as Simd[i32, 4]\n    print(f\"{a + Simd[i32, 4].splat(1)}\")", "integer overflow in +"},
 		{"sub", "let a = Simd[u16, 8].splat(1)\n    print(f\"{a - Simd[u16, 8].splat(2)}\")", "integer overflow in -"},
 		{"mul", "let a = Simd[i8, 16].splat(16)\n    print(f\"{a * a}\")", "integer overflow in *"},
-		{"neg", "let a = Simd[i64, 2]([0, -9223372036854775807 - 1])\n    print(f\"{-a}\")", "integer overflow in -"},
+		{"neg", "let a = [0, -9223372036854775807 - 1] as Simd[i64, 2]\n    print(f\"{-a}\")", "integer overflow in -"},
 		{"shift", "let a = Simd[u32, 4].splat(1)\n    let n = 32\n    print(f\"{a << n}\")", "shift count out of range"},
 		{"lane", "let a = Simd[f64, 2].splat(1.0)\n    let i: size = 2\n    print(f\"{a[i]}\")", "index out of range"},
 	}

@@ -28,7 +28,7 @@ fn main() {
     let half: f32 = 0.5
     let yes = true
     let r = 'é'
-    print(f"{pi:.2f} {half} {yes && !false} {r} is U+{u32(r):04X}")
+    print(f"{pi:.2f} {half} {yes && !false} {r} is U+{r as u32:04X}")
 
     // Text: string is immutable bytes, strbuf builds one, bytes is not text.
     let s = "héllo"
@@ -67,7 +67,7 @@ fn main() {
 
     // A named type converts both ways, and only on request.
     let t: Celsius = 21.5
-    print(f"{f64(t) + 0.5}")
+    print(f"{t as f64 + 0.5}")
 
     // Default values are asked for.
     let zero = int()
@@ -134,7 +134,7 @@ A `bool` is `true` or `false`, and is not a number: `if n` is an error,
 `if n != 0` is what is meant. `&&`, `||` and `!` work on it.
 
 A `rune` is one Unicode character, `'é'`, held as its code point.
-`u32(r)` is the number and `rune(n)` the way back. A rune literal
+`r as u32` is the number and `n as rune` the way back. A rune literal
 below 128, such as `'a'`, is also a `u8` where a byte is wanted, which
 is how a byte of a string is compared to a character.
 
@@ -227,7 +227,7 @@ it (chapter 9).
 
 `type Celsius = f64` makes a new type stored as an `f64`. It has the
 arithmetic of an `f64` and none of its methods, and it does not mix
-with one: `f64(t)` converts, and `Celsius(x)` goes back. A literal
+with one: `t as f64` converts, and `x as Celsius` goes back. A literal
 needs no conversion, which is why `let t: Celsius = 21.5` is written
 plainly. A distinct type is how a port number stays out of a byte
 count.

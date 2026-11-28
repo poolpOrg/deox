@@ -88,7 +88,7 @@ fn prose(seed: u64, n: size) -&gt; string {
     let mut sb = strbuf()
     while sb.len() &lt; n {
         state = u64.wrapping_add(u64.wrapping_mul(state, 6364136223846793005), 1442695040888963407)
-        sb.push(words[size(state &gt;&gt; 33) % words.len()])
+        sb.push(words[(state &gt;&gt; 33) as size % words.len()])
         sb.push(if state &gt;&gt; 60 == 0 { ".\n" } else { " " })
     }
     return sb.into_string()
@@ -124,7 +124,7 @@ fn selftest() -&gt; Result[(), Error] {
     print("input              bytes  stored level 1 level 6 level 9    gzip  crc-32    exact")
     let text = prose(1, 100000)
     let mut every = strbuf()
-    for b in 0..256 { every.push_byte(u8(b)) }
+    for b in 0..256 { every.push_byte(b as u8) }
     row("empty", "")?
     row("one byte", "A")?
     row("same byte", strings.repeat("a", 100000))?

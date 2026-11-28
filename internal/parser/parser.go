@@ -46,6 +46,7 @@ type Parser struct {
 	file   string
 	lex    *lexer.Lexer
 	tok    token.Token // current token
+	prev   token.Pos   // where the token before it began
 	ahead  []token.Token
 	errors ErrorList
 
@@ -83,6 +84,7 @@ func ParseFileComments(name string, src []byte) (*ast.File, []lexer.Comment, err
 // Token helpers
 
 func (p *Parser) next() {
+	p.prev = p.tok.Pos
 	if len(p.ahead) > 0 {
 		p.tok = p.ahead[0]
 		p.ahead = p.ahead[1:]
@@ -152,7 +154,8 @@ func numberName(name string) bool {
 }
 
 // unitCallName reports whether name is a number type's that, followed
-// by a bracket in an expression, is a type with a unit, f64[m](x), and
+// by a bracket in an expression, is a type with a unit,
+// f64[m].checked_add(a, b), and
 // not a variable indexed: the fixed-width numbers and the floats, whose
 // names no variable is called. A `size` or an `offset` may well be a
 // list a program indexes, so those take a unit in a type only.
@@ -1280,7 +1283,7 @@ func (p *Parser) parseSelect() *ast.SelectStmt {
 func (p *Parser) parseExpr() ast.Expr { return p.parseBinary(1) }
 
 func (p *Parser) parseBinary(minPrec int) ast.Expr {
-	x := p.parseUnary()
+	x := p.parseAs()
 	for {
 		op := p.tok.Kind
 		prec := op.Precedence()
@@ -1339,6 +1342,21 @@ func (p *Parser) startsExpr() bool {
 		return true
 	}
 	return false
+}
+
+// parseAs reads a unary expression and the conversions after it,
+// x as T as U: as binds tighter than every binary operator and looser
+// than a prefix one, so -x as u8 converts -x and a * b as f64
+// converts b. as is a word only here, after an operand, and a name
+// everywhere else.
+func (p *Parser) parseAs() ast.Expr {
+	x := p.parseUnary()
+	for p.isWord("as") {
+		p.next()
+		t := p.parseType()
+		x = &ast.CallExpr{At: x.Pos(), Fun: &ast.TypeExpr{T: t}, Args: []*ast.Arg{{At: x.Pos(), Value: x}}, End: p.prev, As: true}
+	}
+	return x
 }
 
 func (p *Parser) parseUnary() ast.Expr {
@@ -1409,8 +1427,9 @@ func (p *Parser) parsePostfix(x ast.Expr) ast.Expr {
 			x = c
 		case token.LBRACK:
 			if id, ok := x.(*ast.Ident); ok && unitCallName(id.Name) {
-				// f64[m](x) or f64[m].checked_add(a, b): the number with
-				// a unit, as a type.
+				// f64[m].checked_add(a, b): the number with a unit, as a
+				// type; f64[m](x) is then the call the checker refuses
+				// with its rewrite, x as f64[m].
 				p.next()
 				nt := &ast.NamedType{At: id.At, Path: []string{id.Name}, Unit: p.parseUnitExpr()}
 				nt.End = p.expect(token.RBRACK)

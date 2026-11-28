@@ -48,7 +48,7 @@ fn show[T: copyable](x: T) -> T {
 fn main() {
     counter += 2
     print(f"{mix(1)} {mix32(3)} {lowest} {small} {limit} {derived}")
-    print(f"{on} {off} {u32(letter)} {byte_a} {half} {f64(third)} {name(3)} {name(4)}")
+    print(f"{on} {off} {letter as u32} {byte_a} {half} {third as f64} {name(3)} {name(4)}")
     print(f"{counter} {computed} {show(limit)} {show(prime_wide) == prime_wide} {math.pi > 3.14}")
     print(f"{xxhash.sum64("abc", 0):016x} {xxhash.sum32("abc", 0):08x}")
 }

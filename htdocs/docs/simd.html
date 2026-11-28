@@ -85,8 +85,8 @@ bits: <code>Simd[u8, 64]</code>, <code>Simd[f32, 16]</code>, <code>Simd[f64, 8]<
 Any such vector compiles on every target; one wider than the target's
 registers is two or four of them (below, "Targets").</li>
 <li><strong>Values.</strong> A <code>Simd</code> is trivial, shareable, equatable, hashable with
-integer lanes, and formattable, as above. <code>Simd[f32, 4](arr)</code>
-converts from a <code>[4]f32</code> and <code>[4]f32(v)</code> back (§3.3).</li>
+integer lanes, and formattable, as above. <code>arr as Simd[f32, 4]</code>
+converts from a <code>[4]f32</code> and <code>v as [4]f32</code> back (§3.3).</li>
 <li><strong>In memory</strong> it is aligned as its lane is, so a field, a <code>List</code>'s
 element or a box needs nothing new from the allocator, and every load
 is unaligned, which costs nothing on the cores of the last decade.</li>
@@ -112,7 +112,7 @@ value, and <code>a &lt; b</code> is refused, because a vector has no order. A ma
 has <code>&amp;</code>, <code>|</code>, <code>^</code> and <code>!</code>, lane by lane, <code>m.any()</code>, <code>m.all()</code>,
 <code>m.count()</code>, <code>m.first()</code> (an <code>Option[size]</code>, the lowest lane set) and
 <code>m.bits()</code>, a <code>u64</code> with a bit per lane. <code>Mask[T, N]</code> converts to the
-mask of another lane type of the same width, <code>Mask[u32, 4](m)</code> for a
+mask of another lane type of the same width, <code>m as Mask[u32, 4]</code> for a
 <code>Mask[f32, 4]</code>, which costs nothing.</p>
 <p><strong>Select</strong> is the mask's: <code>m.select(a, b)</code> takes each lane from <code>a</code>
 where <code>m</code> is set and from <code>b</code> where it is not, so a clamp is
@@ -135,8 +135,8 @@ slice is wanted is borrowed as for any <code>[]T</code> parameter (§3).</p>
 <p><strong>Lane functions</strong>: <code>a.min(b)</code> and <code>a.max(b)</code>, <code>v.abs()</code>, <code>v.sqrt()</code>,
 <code>v.floor()</code>, <code>v.ceil()</code>, <code>v.trunc()</code>, <code>v.round()</code>, all with the
 meanings <code>math</code> gives them on one number, and <code>a.fma(b, c)</code> (below).
-Conversions between lane types follow §4.4 per lane: <code>Simd[f64, 4](v)</code>
-widens a <code>Simd[f32, 4]</code>, <code>Simd[i32, 4](f)</code> traps if any lane does not
+Conversions between lane types follow §4.4 per lane: <code>v as Simd[f64, 4]</code>
+widens a <code>Simd[f32, 4]</code>, <code>f as Simd[i32, 4]</code> traps if any lane does not
 fit, and <code>Simd[i32, 4].truncate(x)</code> and <code>Simd[u8, 16].saturate(x)</code> are
 the named forms. <code>v.to_bits()</code> and <code>Simd[f32, 4].from_bits(u)</code> cross
 between a float's lanes and their bits.</p>
@@ -232,7 +232,7 @@ four pixels, a lane each:</p>
         let t = zr * zr - zi * zi + cr
         zi = two * zr * zi + ci
         zr = t
-        n += Mask[i64, 4](live).select(one, zero)
+        n += (live as Mask[i64, 4]).choose(one, zero)
     }
     return n
 }</pre>
@@ -350,8 +350,8 @@ has, <code>&amp; | ^ ~ &lt;&lt; &gt;&gt;</code> and a mask's <code>!</code> as c
 kin recorded in <code>OpCalls</code>, compound assignments written out, <code>==</code>
 through <code>equals</code>, a number beside a vector, an order and a mask
 where a bool is wanted refused with the messages above, a lane as
-<code>v[i]</code>, an array literal where a <code>Simd</code> is wanted, <code>Simd[T, N](arr)</code>
-and <code>[N]T(v)</code>, a conversion of lanes, and the named integer forms
+<code>v[i]</code>, an array literal where a <code>Simd</code> is wanted, <code>arr as Simd[T, N]</code>
+and <code>v as [N]T</code>, a conversion of lanes, and the named integer forms
 held to integer lanes. A type argument may now be an integer,
 <code>Simd[f32, 4]</code> (<code>ast.ConstType</code>), and constant arguments compare
 and unify by value. The C backend (internal/cgen/simd.go) declares

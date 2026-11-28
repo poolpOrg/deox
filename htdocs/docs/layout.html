@@ -73,7 +73,7 @@ and the checker verifies it where it is written:</p>
 <li><code>@wire</code>, <code>@wire(be)</code>, <code>@wire(le)</code>: a struct with a fixed byte form,
 read from and written to bytes by derived functions.</li>
 <li><code>@mmio</code>: a block of device registers, reached at an address.</li>
-<li><code>@size(n)</code> on any of these and on <code>@c</code>, <code>@offset(n)</code> on a field:
+<li><code>@n as size</code> on any of these and on <code>@c</code>, <code>@n as offset</code> on a field:
 assertions, never instructions.</li>
 <li><code>@be</code>, <code>@le</code> on a field of a <code>@wire</code> struct; <code>@ro</code>, <code>@wo</code>, <code>@rw</code> on a
 field of an <code>@mmio</code> one.</li>
@@ -156,7 +156,7 @@ into an ordinary integer anyway. A width is a property of storage.</p>
     _: u1
 }
 
-@wire(be) @size(20) struct Ipv4Header {
+@wire(be) @20 as size struct Ipv4Header {
     vihl: VersionIhl
     tos: u8
     total_len: u16
@@ -165,8 +165,8 @@ into an ordinary integer anyway. A width is a property of storage.</p>
     ttl: u8
     protocol: u8
     checksum: u16
-    @offset(12) src: [4]u8
-    @offset(16) dst: [4]u8
+    @12 as offset src: [4]u8
+    @16 as offset dst: [4]u8
 }
 
 fn parse(packet: []u8) -&gt; Option[Ipv4Header] {
@@ -215,8 +215,8 @@ endianness-aware": byte order becomes part of a declaration. It is
 still not part of a type, and the target's own order still cannot be
 observed by safe code.</p>
 <h2 id="sizes-and-offsets-checked"><a href="#sizes-and-offsets-checked">Sizes and offsets, checked</a></h2>
-<p><code>@size(n)</code> states the size of a <code>@c</code>, <code>@bits</code>, <code>@wire</code> or <code>@mmio</code>
-struct, in bytes; <code>@offset(n)</code> states a field's offset. Both are checked
+<p><code>@n as size</code> states the size of a <code>@c</code>, <code>@bits</code>, <code>@wire</code> or <code>@mmio</code>
+struct, in bytes; <code>@n as offset</code> states a field's offset. Both are checked
 and neither moves anything: a layout is the declaration's, and an
 assertion that disagrees is an error that gives the real figures. Had
 <code>Ipv4Header</code> above an <code>options: [4]u8</code> at its end:</p>
@@ -237,17 +237,17 @@ same one (step 1).</p>
 }
 
 /// The PL011 UART of qemu's arm64 virt machine, at 0x0900_0000.
-@mmio @size(0x34) struct Pl011 {
+@mmio @0x34 as size struct Pl011 {
     @rw dr: u32
     @rw rsr: u32
     _: [16]u8
-    @ro @offset(0x18) fr: Flags
+    @ro @0x18 as offset fr: Flags
     _: [4]u8
     @rw ilpr: u32
     @rw ibrd: u32
     @rw fbrd: u32
     @rw lcr_h: u32
-    @rw @offset(0x30) cr: u32
+    @rw @0x30 as offset cr: u32
 }
 
 fn console() -&gt; volatile.Regs[Pl011] {
@@ -256,7 +256,7 @@ fn console() -&gt; volatile.Regs[Pl011] {
 
 fn put(uart: volatile.Regs[Pl011], b: u8) {
     while uart.fr.read().tx_full { }
-    uart.dr.write(u32(b))
+    uart.dr.write(b as u32)
 }</pre>
 <ul>
 <li>An <code>@mmio</code> struct is never a value: it cannot be made, copied or
@@ -299,7 +299,7 @@ alignment of its own.</p>
 <p>With this sketch, bind asks clang for the layout it reads
 (<code>-Xclang -fdump-record-layouts</code>, for the target), and:</p>
 <ul>
-<li>writes <code>@size(n)</code> on every struct it binds and <code>@offset(n)</code> on every
+<li>writes <code>@n as size</code> on every struct it binds and <code>@n as offset</code> on every
 field, so a layout deoxlang would get wrong is a compile error, not
 a silent mismatch;</li>
 <li>writes each run of bit-fields that clang places in one unit as a
@@ -383,7 +383,7 @@ written back byte for byte, under both backends; the generated C of
 owned field refused.</li>
 <li>**<code>std/archive/zip</code> rewritten over it.** The local header, the
 central directory entry and the end records as <code>@wire(le)</code> structs
-with their sizes; <code>std/archive/tar</code>'s header as a <code>@wire @size(512)</code>
+with their sizes; <code>std/archive/tar</code>'s header as a <code>@wire @512 as size</code>
 struct of text fields, its octal parsing unchanged. Test: the
 packages' tests unchanged, under wasmtime too, and their benchmarks
 against the hand-written reads.</li>

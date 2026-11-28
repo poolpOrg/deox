@@ -8,7 +8,7 @@ fn arr32(h: string) -> [32]u8 {
     let raw = hex.decode(h) or panic(f"not hex: {h}")
     assert(raw.len() == 32, f"{raw.len()} bytes, not 32")
     let mut out = [32]u8{}
-    for i in 0..size(32) { out[i] = raw[i] }
+    for i in 0..32 as size { out[i] = raw[i] }
     return out
 }
 
@@ -16,13 +16,13 @@ fn arr64(h: string) -> [64]u8 {
     let raw = hex.decode(h) or panic(f"not hex: {h}")
     assert(raw.len() == 64, f"{raw.len()} bytes, not 64")
     let mut out = [64]u8{}
-    for i in 0..size(64) { out[i] = raw[i] }
+    for i in 0..64 as size { out[i] = raw[i] }
     return out
 }
 
 fn hex32(b: [32]u8) -> string {
     let mut sb = strbuf()
-    for i in 0..size(32) { sb.push_byte(b[i]) }
+    for i in 0..32 as size { sb.push_byte(b[i]) }
     return hex.encode(sb.into_string())
 }
 
@@ -53,7 +53,7 @@ fn scalar(h: string) -> Scalar {
         assert(fe_hex(fe_mul_small(a, 121665)) == f[8], f"121665 * {f[0]}")
         assert(fe_hex(fe_pow_p58(a)) == f[9], f"{f[0]}^((p - 5)/8)")
         // The predicates and the masked moves.
-        assert(fe_eq(a, b) == u64(if f[3] == fe_hex(fe_zero()) { 1 } else { 0 }), f"{f[0]} == {f[1]}")
+        assert(fe_eq(a, b) == (if f[3] == fe_hex(fe_zero()) { 1 } else { 0 }) as u64, f"{f[0]} == {f[1]}")
         assert(fe_hex(fe_select(a, b, 0)) == fe_hex(a) && fe_hex(fe_select(a, b, 1)) == fe_hex(b), "select")
         let mut x = a
         let mut y = b
@@ -166,7 +166,7 @@ fn scalar(h: string) -> Scalar {
 
 @bench fn double_base_multiplication(n: int) {
     let mut wide = [64]u8{}
-    for i in 0..size(64) { wide[i] = u8.truncate(3 * i + 1) }
+    for i in 0..64 as size { wide[i] = u8.truncate(3 * i + 1) }
     let a = scalar_reduce(wide)
     wide[0] = 99
     let b = scalar_reduce(wide)

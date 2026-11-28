@@ -56,7 +56,7 @@ fn bump(n: mut int) -> int {
     return n
 }
 
-fn use3(s: string, n: int, k: ref mut M) -> size { return s.len() + size(n) + k.list.len() }
+fn use3(s: string, n: int, k: ref mut M) -> size { return s.len() + n as size + k.list.len() }
 
 fn at(k: ref mut M) -> size { return k.list.len() - 1 }
 

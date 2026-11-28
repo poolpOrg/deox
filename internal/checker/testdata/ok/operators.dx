@@ -61,7 +61,7 @@ fn Big.of(n: u64, tag: string) -> Big {
     let mut digits = List[u8]()
     let mut rest = n
     while rest > 0 {
-        digits.push(u8(rest % 10))
+        digits.push((rest % 10) as u8)
         rest /= 10
     }
     return Big{ digits: digits, tag: tag.copy() }
@@ -81,15 +81,15 @@ fn (a: Big) add(b: Big) -> Big {
 }
 
 fn (a: Big) mul(b: Big) -> Big {
-    let mut out = List.filled(a.digits.len() + b.digits.len(), u8(0))
+    let mut out = List.filled(a.digits.len() + b.digits.len(), 0 as u8)
     for i in 0..a.digits.len() {
         let mut carry: u16 = 0
         for j in 0..b.digits.len() {
-            let cur = u16(out[i + j]) + u16(a.digits[i]) * u16(b.digits[j]) + carry
-            out[i + j] = u8(cur % 10)
+            let cur = out[i + j] as u16 + a.digits[i] as u16 * b.digits[j] as u16 + carry
+            out[i + j] = (cur % 10) as u8
             carry = cur / 10
         }
-        out[i + b.digits.len()] = u8(carry)
+        out[i + b.digits.len()] = carry as u8
     }
     while out.len() > 0 && out[out.len() - 1] == 0 {
         discard out.pop()
@@ -121,7 +121,7 @@ type Rgb = [3]u8
 fn (a: Rgb) add(b: Rgb) -> Rgb {
     let mut out: Rgb = [0, 0, 0]
     for i in 0..3 {
-        out[size(i)] = u8.saturating_add(a[size(i)], b[size(i)])
+        out[i as size] = u8.saturating_add(a[i as size], b[i as size])
     }
     return out
 }

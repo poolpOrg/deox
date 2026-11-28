@@ -105,7 +105,7 @@ fn next_step(step: size) -> size {
 fn run_chacha20(key: string, nonce: string, counter: string, data: string) -> Result[string, string] {
     let first = strings.parse_int_base(hex.encode(counter), 16) or return Err("the counter is not a number")
     if first < 0 || first > 0xFFFF_FFFF { return Err("the counter is out of range") }
-    let whole = match chacha20.xor(key, nonce, u32(first), data) {
+    let whole = match chacha20.xor(key, nonce, first as u32, data) {
         Ok(out) => out
         Err(e)  => return Ok(match e {
             KeyLength(_)    => "err key-length"
@@ -113,7 +113,7 @@ fn run_chacha20(key: string, nonce: string, counter: string, data: string) -> Re
             CounterOverflow => "err too-long"
         })
     }
-    let mut c = match chacha20.new(key, nonce, u32(first)) {
+    let mut c = match chacha20.new(key, nonce, first as u32) {
         Ok(c)  => c
         Err(_) => return Err("the one-shot form took the key and the streaming form did not")
     }

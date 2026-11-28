@@ -209,7 +209,7 @@ fn (s: Scope) named(name: string) -> Option[json.Value] {
 fn member(v: json.Value, key: string) -> Option[json.Value] {
     if let Some(n) = strings.parse_int(key) {
         if n < 0 { return None }
-        return Some((v.at(size(n)) or return None).copy())
+        return Some((v.at(n as size) or return None).copy())
     }
     return Some((v.get(key) or return None).copy())
 }
@@ -243,10 +243,10 @@ fn apply(name: string, v: own json.Value, line: size) -> Result[json.Value, TplE
         "upper"  => Ok(json.Value.String(strings.to_upper(text_of(v))))
         "lower"  => Ok(json.Value.String(strings.to_lower(text_of(v))))
         "json"   => Ok(json.Value.String(v.encode()))
-        "length" => Ok(json.Value.Number(f64(match v {
+        "length" => Ok(json.Value.Number(match v {
             String(s) => strings.rune_count(s)
             _         => v.len()
-        })))
+        } as f64))
         _        => Err(NoFilter(line: line, name: name.copy()))
     }
 }

@@ -25,7 +25,7 @@ fn grid() -> u64 {
         for s in ss {
             for c in cs {
                 for n in ns {
-                    total += mix(u64(p + n), c, fn(a: u64, i: size) -> u64 => u64.wrapping_mul(a ^ u64(i + s), 1099511628211) % 1000003)
+                    total += mix((p + n) as u64, c, fn(a: u64, i: size) -> u64 => u64.wrapping_mul(a ^ (i + s) as u64, 1099511628211) % 1000003)
                 }
             }
         }
@@ -36,15 +36,15 @@ fn grid() -> u64 {
 // advance is the nest that unrolling is for: two short loops over plain
 // arithmetic.
 fn advance(bodies: mut [5]Body, dt: f64) {
-    for i in 0..size(5) {
-        for j in (i + 1)..size(5) {
+    for i in 0..5 as size {
+        for j in (i + 1)..5 as size {
             let d = bodies[i].x - bodies[j].x
             let mag = dt / (d * d + 1.0)
             bodies[i].v -= d * bodies[j].mass * mag
             bodies[j].v += d * bodies[i].mass * mag
         }
     }
-    for i in 0..size(5) { bodies[i].x += dt * bodies[i].v }
+    for i in 0..5 as size { bodies[i].x += dt * bodies[i].v }
 }
 
 fn main() {

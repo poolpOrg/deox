@@ -8,7 +8,7 @@ fn main() {
     let few = collect(take(range(0, 100), 3))
     print(f"{few.len()}")
     let mut total = 0
-    for (i, x) in enumerate(range(10, 13)) { total += int(i) * x }
+    for (i, x) in enumerate(range(10, 13)) { total += i as int * x }
     print(f"{total}")
     let mut words = List[string]()
     words.push("a")

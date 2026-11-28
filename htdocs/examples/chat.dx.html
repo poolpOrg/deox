@@ -362,9 +362,9 @@ fn connect(addr: string, name: string) -&gt; Result[Client, io.Error] {
 // play runs a script: each step is a client's number and its command.
 fn play[N: size](clients: mut List[Client], script: [N](int, string)) -&gt; Result[(), io.Error] {
     for (who, line) in script {
-        let mut c = clients.remove(size(who))
+        let mut c = clients.remove(who as size)
         c.call(line)?
-        clients.insert(size(who), c)
+        clients.insert(who as size, c)
     }
     return Ok
 }

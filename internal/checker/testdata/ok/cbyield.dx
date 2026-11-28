@@ -19,9 +19,9 @@ fn cmp(a: *ffi.c_void, b: *ffi.c_void) -> ffi.c_int {
         x = *ffi.as_ptr[ffi.c_int](a)
         y = *ffi.as_ptr[ffi.c_int](b)
     }
-    if x < y { return ffi.c_int(-1) }
-    if x > y { return ffi.c_int(1) }
-    return ffi.c_int(0)
+    if x < y { return -1 as ffi.c_int }
+    if x > y { return 1 as ffi.c_int }
+    return 0 as ffi.c_int
 }
 
 extern "c" fn qsort(base: *ffi.c_void, n: size, width: size, cmp: extern "c" fn(*ffi.c_void, *ffi.c_void) -> ffi.c_int)
@@ -40,5 +40,5 @@ fn main() {
     print(f"inside the callbacks: {inside}")
     done.wait()
     print(f"after the wait: {ran}")
-    print(f"{int(xs[0])} {int(xs[1])} {int(xs[6])} {int(xs[7])}")
+    print(f"{xs[0] as int} {xs[1] as int} {xs[6] as int} {xs[7] as int}")
 }

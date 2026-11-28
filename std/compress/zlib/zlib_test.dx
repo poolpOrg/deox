@@ -40,7 +40,7 @@ fn refused(data: string) -> string {
 
 @test fn round_trips() -> Result[(), Error] {
     let mut every = strbuf()
-    for b in 0..256 { every.push_byte(u8(b)) }
+    for b in 0..256 { every.push_byte(b as u8) }
     let mut inputs = List[string]()
     inputs.push("")
     inputs.push("x")

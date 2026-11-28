@@ -99,8 +99,8 @@ conversion reads, below.
 
 In a type, the brackets after a numeric type hold a unit expression,
 and nothing else can stand there, since a built-in number takes no
-type arguments. In an expression, `f64[m](x)` and `f64[m].rescale(x)`
-parse as `List[int].with_capacity(8)` does.
+type arguments. In an expression, `f64[m].rescale(x)` parses as
+`List[int].with_capacity(8)` does, and `x as f64[m]` as any `as` does.
 
 Units are exported with `pub` and named across packages as types are,
 `f64[si.m / si.s]`. A standard package, `std/units/si`, declares the
@@ -166,13 +166,13 @@ the same line, and the literal adapts as `port + 1` already does.
 
 ## Conversions
 
-`T(x)` is the conversion of §4.4 and does not change a unit into
+`x as T` is the conversion of §4.4 and does not change a unit into
 another:
 
-- `f64[m](x)` with `x: f64` attaches the unit; `f64(d)` with
+- `x as f64[m]` with `x: f64` attaches the unit; `d as f64` with
   `d: f64[m]` strips it. Both are explicit and both cost nothing.
-- `f64[m](n)` with `n: i32[m]` converts the number and keeps the unit.
-- `f64[m](t)` with `t: f64[s]` is refused.
+- `n as f64[m]` with `n: i32[m]` converts the number and keeps the unit.
+- `t as f64[m]` with `t: f64[s]` is refused.
 
 A change of scale multiplies, and says so in its name, as `truncate`
 and `saturate` do (§4.4):
@@ -232,7 +232,7 @@ constant parameter is (§3.1), bounded by `unit`:
 fn mean[U: unit](xs: []f64[U]) -> f64[U] {
     let mut sum: f64[U] = 0.0
     for x in xs { sum += x }
-    return sum / f64(xs.len())               // f64[U] / f64 is f64[U]
+    return sum / xs.len() as f64               // f64[U] / f64 is f64[U]
 }
 
 struct Vec3[U: unit] {
@@ -271,7 +271,7 @@ what lets the checker see the product.
 - **Named types (§3.3).** `type Speed = f64[m/s]` is a distinct type
   with methods of its own, as `Port` is over `u16`. `+`, `-`, `%` and
   the comparisons keep `Speed`; `*` and `/` give the computed unit,
-  unnamed, since the unit has changed, and `Speed(x)` names it again.
+  unnamed, since the unit has changed, and `x as Speed` names it again.
   A plain `type Meters = f64` keeps working, and means what it means.
 - **User types.** Units are on built-in numbers only: a user type's
   `mul` has one type (§3.1), and cannot combine two. A user type
@@ -304,7 +304,7 @@ extern "c" fn set_throttle(v: f64[m/s]) -> ffi.c_int
 
 A value with a unit passed to a C parameter that has none is refused,
 as a `Meters` is today (`cannot use a value of type Meters as f64 in
-argument x of fabs`), and the fix is `f64(x)`. A header imported as a
+argument x of fabs`), and the fix is `x as f64`. A header imported as a
 package (SYNTAX.md §12) has none; a binding that wants them wraps it.
 
 ## Errors
@@ -367,7 +367,7 @@ Each step stands alone, with its own test:
    (`ast.UnitDecl`), a base unit or an alias of a unit expression
    (names, `*`, `/`, `**` with an integer, `1`, parentheses), and the
    bracket after a built-in number's name holds a unit expression
-   (`ast.NamedType.Unit`), in a type and, as `f64[m](x)` or
+   (`ast.NamedType.Unit`), in a type, after `as`, and, as
    `f64[m].checked_add(a, b)`, in an expression, where the name is a
    fixed-width number's or a float's, since a `size` or an `offset`
    may be a list a program indexes. A unit is a
@@ -382,7 +382,7 @@ Each step stands alone, with its own test:
    beside them taking the number's type with no unit; a unit's name in
    an expression is the untyped constant one of that unit, folded as
    1, and `x * m` is recorded in `Info.Erased` so that the backends
-   compile `x` alone; `T(x)` attaches or strips a unit and refuses one
+   compile `x` alone; `x as T` attaches or strips a unit and refuses one
    unit for another; a number with a unit does not satisfy the
    `numeric` marker; a shift count may carry none. A scaled unit is
    refused at the parser until step 2. The tree-sitter grammar reads

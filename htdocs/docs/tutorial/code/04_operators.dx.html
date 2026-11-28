@@ -51,8 +51,8 @@
     let small: u8 = 200
     let big = 300
     let price = 2.9
-    print(f"{int(small) + 100} {u8.truncate(big)} {u8.saturate(big)} {u8.saturate(-5)}")
-    print(f"{int(price)} {f64(big) / 7.0:.3f} {int(true)} {u64(a &lt; b)}")
+    print(f"{small as int + 100} {u8.truncate(big)} {u8.saturate(big)} {u8.saturate(-5)}")
+    print(f"{price as int} {big as f64 / 7.0:.3f} {true as int} {(a &lt; b) as u64}")
 
     // Arithmetic that does not trap is asked for by name.
     let sum = u8.checked_add(small, 100)

@@ -268,9 +268,9 @@ fn refused[T](r: Result[T, Error], want: string) -> bool {
         b.update_bytes(raw[cut..n])
         assert(b.sum() == whole_b, f"BLAKE2b: {n} bytes from slices")
         let mut out = [64]u8{}
-        for i in 0..size(64) { out[i] = 0xA5 }
+        for i in 0..64 as size { out[i] = 0xA5 }
         b.sum_into(&out)
-        for i in 0..size(64) {
+        for i in 0..64 as size {
             let want: u8 = if i < 37 { whole_b[i] } else { 0xA5 }
             assert(out[i] == want, f"BLAKE2b: byte {i} of sum_into after {n} bytes")
         }
@@ -279,9 +279,9 @@ fn refused[T](r: Result[T, Error], want: string) -> bool {
         s.update(data[..cut])
         s.update_bytes(raw[cut..n])
         assert(s.sum() == whole_s, f"BLAKE2s: {n} bytes, a slice from {cut}")
-        for i in 0..size(64) { out[i] = 0xA5 }
+        for i in 0..64 as size { out[i] = 0xA5 }
         s.sum_into(&out)
-        for i in 0..size(64) {
+        for i in 0..64 as size {
             let want: u8 = if i < 19 { whole_s[i] } else { 0xA5 }
             assert(out[i] == want, f"BLAKE2s: byte {i} of sum_into after {n} bytes")
         }

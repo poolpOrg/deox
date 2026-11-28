@@ -4,7 +4,7 @@
 fn main() {
     let mut xs = List[int].with_capacity(4)
     for i in 0..10 { xs.push(i * i) }
-    let mut zeros = List.filled(100000, u64(0))
+    let mut zeros = List.filled(100000, 0 as u64)
     zeros[99999] = 3
     let mut names = List.filled(3, "n" + f"{xs.len()}")
     names[2] = "last"

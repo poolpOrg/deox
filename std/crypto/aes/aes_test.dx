@@ -49,11 +49,11 @@ fn gmul(a: u32, b: u32) -> u32 {
 // field, then the affine map.
 fn sbox_by_definition(b: u32) -> u32 {
     let mut inv: u32 = 0
-    for c in 1..u32(256) {
+    for c in 1..256 as u32 {
         if gmul(b, c) == 1 { inv = c }
     }
     let mut s = inv
-    for r in 1..u32(5) { s = s ^ ((inv << r) | (inv >> (8 - r))) }
+    for r in 1..5 as u32 { s = s ^ ((inv << r) | (inv >> (8 - r))) }
     return (s ^ 0x63) & 0xFF
 }
 
@@ -61,7 +61,7 @@ fn sbox_by_definition(b: u32) -> u32 {
 // the four byte positions of a word, and its inverse against it.
 @test fn the_sbox_circuit_is_the_sbox() {
     assert(sbox_by_definition(0x00) == 0x63 && sbox_by_definition(0x53) == 0xED, "the definition, at the standard's examples")
-    for b in 0..u32(256) {
+    for b in 0..256 as u32 {
         let want = sbox_by_definition(b)
         let word = b | ((b ^ 0xFF) << 8) | (((b + 1) & 0xFF) << 16) | (((b * 7) & 0xFF) << 24)
         let got = sub_word(word)
@@ -71,12 +71,12 @@ fn sbox_by_definition(b: u32) -> u32 {
         assert(got >> 24 == sbox_by_definition((b * 7) & 0xFF), f"S-box of {(b * 7) & 0xFF} in the fourth byte")
         // The inverse circuit undoes it.
         let mut q = [8]u64{}
-        q[0] = u64(word) | (u64(word) << 32)
+        q[0] = word as u64 | (word as u64 << 32)
         ortho(&q)
         sbox(&q)
         inv_sbox(&q)
         ortho(&q)
-        assert(q[0] == u64(word) | (u64(word) << 32), f"the inverse S-box on {b}")
+        assert(q[0] == word as u64 | (word as u64 << 32), f"the inverse S-box on {b}")
     }
 }
 
@@ -140,18 +140,18 @@ fn check_blocks(name: string, lines: []string) {
     for i in 0..starts.len() {
         let stream = must(c.ctr(unhex(starts[i]), zeros))
         let mut counter = unhex(starts[i])
-        for b in 0..size(6) {
+        for b in 0..6 as size {
             assert(stream[16 * b..16 * b + 16] == must(c.encrypt_block(counter)), f"block {b} from {starts[i]}")
             // Add one, by hand, a byte at a time from the right.
             let mut next = [16]u8{}
             let mut carry: u32 = 1
-            for j in 0..size(16) {
-                let v = u32(counter[15 - j]) + carry
+            for j in 0..16 as size {
+                let v = counter[15 - j] as u32 + carry
                 next[15 - j] = u8.truncate(v)
                 carry = v >> 8
             }
             let mut sb = strbuf()
-            for j in 0..size(16) { sb.push_byte(next[j]) }
+            for j in 0..16 as size { sb.push_byte(next[j]) }
             counter = sb.into_string()
         }
     }
@@ -164,7 +164,7 @@ fn check_blocks(name: string, lines: []string) {
         let c = cipher(noise(3, key_sizes[k]))
         let all = noise(4, 300)
         let whole = must(c.ctr(iv, all))
-        for n in 0..size(301) {
+        for n in 0..301 as size {
             let ct = must(c.ctr(iv, all[..n]))
             assert(ct.len() == n, f"{n} bytes in, {ct.len()} out")
             assert(ct == whole[..n], f"{n} bytes are a prefix of the stream")
@@ -240,8 +240,8 @@ fn check_cbc(name: string, lines: []string) {
     let key_sizes: [3]size = [16, 24, 32]
     for k in 0..key_sizes.len() {
         let c = cipher(noise(8, key_sizes[k]))
-        for n in 0..size(301) {
-            let msg = noise(u64(n) + 9, n)
+        for n in 0..301 as size {
+            let msg = noise(n as u64 + 9, n)
             let ct = must(c.cbc_encrypt(iv, msg))
             assert(ct.len() == (n / 16 + 1) * 16, f"{n} bytes pad to {ct.len()}")
             assert(must(c.cbc_decrypt(iv, ct)) == msg, f"{n} bytes, there and back")
@@ -271,13 +271,13 @@ fn check_cbc(name: string, lines: []string) {
     ]
     for i in 0..endings.len() {
         let end = unhex(endings[i])
-        let plain = noise(u64(i), 32 - end.len()) + end
+        let plain = noise(i as u64, 32 - end.len()) + end
         // CBC by hand: each block XORed with the one before, encrypted.
         let mut prev = iv.copy()
         let mut ct = strbuf()
-        for b in 0..size(2) {
+        for b in 0..2 as size {
             let mut x = strbuf()
-            for j in 0..size(16) { x.push_byte(plain[16 * b + j] ^ prev[j]) }
+            for j in 0..16 as size { x.push_byte(plain[16 * b + j] ^ prev[j]) }
             prev = must(c.encrypt_block(x.into_string()))
             ct.push(prev)
         }
@@ -288,8 +288,8 @@ fn check_cbc(name: string, lines: []string) {
         }
     }
     // And the right ones are taken off: one byte to a whole block.
-    for p in 1..size(17) {
-        let msg = noise(u64(p), 32 - p)
+    for p in 1..17 as size {
+        let msg = noise(p as u64, 32 - p)
         assert(must(c.cbc_decrypt(iv, must(c.cbc_encrypt(iv, msg)))) == msg, f"{p} bytes of padding")
     }
 }
@@ -364,7 +364,7 @@ fn check_cbc(name: string, lines: []string) {
     let c = cipher(noise(23, 24))
     let iv = "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
     let stream = must(c.ctr(iv, strings.repeat("\x00", 16 * 9)))
-    for b in 0..size(9) {
+    for b in 0..9 as size {
         let mut counter = strbuf()
         for _ in 0..15 { counter.push_byte(0) }
         counter.push_byte(u8.truncate(b))

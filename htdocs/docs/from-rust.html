@@ -71,7 +71,7 @@ which the test suite compiles.</p>
 <tr><td><code>xs.iter().map(|v| v * 2).collect()</code></td><td><code>let doubled = xs.map(fn(v) =&gt; v * 2)</code></td></tr>
 <tr><td><code>for v in &amp;xs {</code></td><td><code>for v in xs {</code></td></tr>
 <tr><td><code>250u8.wrapping_add(10)</code></td><td><code>u8.wrapping_add(250, 10)</code></td></tr>
-<tr><td><code>x as i32</code> (checked: <code>i32::try_from(x)</code>)</td><td><code>i32(x)</code></td></tr>
+<tr><td><code>x as i32</code> (checked: <code>i32::try_from(x)</code>)</td><td><code>x as i32</code>, which traps where Rust's wraps</td></tr>
 <tr><td><code>Rc::new(Point { .. })</code> / <code>Arc::new</code></td><td><code>let shared = ref Point{ x: 0.0, y: 0.0 }</code></td></tr>
 <tr><td><code>Rc::clone(&amp;shared)</code></td><td><code>let also = shared.copy()</code></td></tr>
 <tr><td><code>Rc&lt;RefCell&lt;Node&gt;&gt;</code></td><td><code>ref mut Node</code></td></tr>

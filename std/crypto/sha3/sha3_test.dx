@@ -192,9 +192,9 @@ fn check_lengths(v: Variant, known: []Known, data: string) {
             assert(mixed.sum() == whole, f"{v.name}: {n} bytes, a slice from {cut}")
             // sum_into writes the digest and nothing after it.
             let mut out = [64]u8{}
-            for i in 0..size(64) { out[i] = 0xA5 }
+            for i in 0..64 as size { out[i] = 0xA5 }
             h.sum_into(&out)
-            for i in 0..size(64) {
+            for i in 0..64 as size {
                 let want: u8 = if i < v.size { whole[i] } else { 0xA5 }
                 assert(out[i] == want, f"{v.name}: byte {i} of sum_into after {n} bytes")
             }
@@ -251,7 +251,7 @@ fn shake_of(bits: int, data: string, n: size) -> string {
     let streams = [shake128_stream.copy(), shake256_stream.copy()]
     let longs = [shake128_long.copy(), shake256_long.copy()]
     let all_bits = [128, 256]
-    for i in 0..size(2) {
+    for i in 0..2 as size {
         let bits = all_bits[i]
         let stream = hex.decode(streams[i]) or panic("the vector is hex")
         // Every output length is a prefix of the same stream.
@@ -271,7 +271,7 @@ fn shake_of(bits: int, data: string, n: size) -> string {
         x.update(data)
         let whole = x.sum_len(1200)
         // Pieces of one size, for every size up to past three blocks.
-        for piece in size(1)..size(520) {
+        for piece in (1 as size)..520 as size {
             let mut out = x.xof()
             let mut got = strbuf()
             while got.len() < whole.len() {

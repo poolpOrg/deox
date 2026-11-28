@@ -60,7 +60,7 @@ fn refuses[T](r: Result[T, Error], want: string) -> bool {
 @test fn costs_and_lengths() {
     let data = input(3000)
     let mut sb = strbuf()
-    for i in 1000..size(1072) { sb.push_byte(if data[i] == 0 { 0x80 } else { data[i] }) }
+    for i in 1000..1072 as size { sb.push_byte(if data[i] == 0 { 0x80 } else { data[i] }) }
     let passwords = sb.into_string()
     for c in grid {
         let password = passwords[..c.password]

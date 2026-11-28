@@ -46,14 +46,14 @@ fn total(xs: []i64[m]) -> i64[m] {
 fn main() {
     let d: f64[m] = 100.0
     let t: f64[s] = 9.58
-    let v: Speed = Speed(speed(d, t))
+    let v: Speed = speed(d, t) as Speed
     let mut b = Body{ mass: 2.0, pos: 0.0, vel: 1.0 }
     step(&b, 0.5, 4.0)
     let g = 9.81 * m / (s * s)
     let h: f64[m] = 0.5 * g * (t * t)
     let x: f64 = 2.5
     let dist = x * m
-    print(f"{v > 10.0} {b.pos} {h} {f64(dist / m) + f64(h)} {f64[m](3.0) + d} {total([1, 2, 3])}")
+    print(f"{v > 10.0} {b.pos} {h} {(dist / m) as f64 + h as f64} {3.0 as f64[m] + d} {total([1, 2, 3])}")
 }
 `
 	// The same program with every unit taken out: a type is its number,
@@ -88,14 +88,14 @@ fn total(xs: []i64) -> i64 {
 fn main() {
     let d: f64 = 100.0
     let t: f64 = 9.58
-    let v: Speed = Speed(speed(d, t))
+    let v: Speed = speed(d, t) as Speed
     let mut b = Body{ mass: 2.0, pos: 0.0, vel: 1.0 }
     step(&b, 0.5, 4.0)
     let g = 9.81
     let h: f64 = 0.5 * g * (t * t)
     let x: f64 = 2.5
     let dist = x
-    print(f"{v > 10.0} {b.pos} {h} {f64(dist) + f64(h)} {f64(3.0) + d} {total([1, 2, 3])}")
+    print(f"{v > 10.0} {b.pos} {h} {dist as f64 + h as f64} {3.0 as f64 + d} {total([1, 2, 3])}")
 }
 `
 	gen := func(name, src string) (string, string) {

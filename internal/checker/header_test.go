@@ -29,14 +29,14 @@ import "demo.h"
 import d2 "demo.h"
 
 fn main() {
-    let p = demo.demo_point{ x: ffi.c_int(1), y: ffi.c_int(2), weight: ffi.c_double(0.5), tag: [ffi.c_uchar(0), ffi.c_uchar(0), ffi.c_uchar(0), ffi.c_uchar(0)] }
+    let p = demo.demo_point{ x: 1 as ffi.c_int, y: 2 as ffi.c_int, weight: 0.5 as ffi.c_double, tag: [0 as ffi.c_uchar, 0 as ffi.c_uchar, 0 as ffi.c_uchar, 0 as ffi.c_uchar] }
     print(f"{demo.DEMO_VERSION} {demo.DEMO_NAME} {d2.DEMO_OK} {p.x}")
     unsafe {
         let name = ffi.to_cstring("x")
-        let ctx = demo.demo_open(name.ptr(), ffi.c_int(0))
+        let ctx = demo.demo_open(name.ptr(), 0 as ffi.c_int)
         demo.demo_close(ctx)
     }
-    discard demo.demo_open(nil, ffi.c_int(0))
+    discard demo.demo_open(nil, 0 as ffi.c_int)
 }
 `
 	path := filepath.Join(dir, "main.dx")

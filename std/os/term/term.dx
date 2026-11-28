@@ -198,14 +198,14 @@ pub fn colors(f: os.File) -> bool {
 
 /// The sequence that sets the colour of the text that follows.
 pub fn fg(c: Color) -> string {
-    let n = int(c)
+    let n = c as int
     if n < 8 { return f"\x1b[{30 + n}m" }
     return f"\x1b[{90 + n - 8}m"
 }
 
 /// The sequence that sets the colour behind the text that follows.
 pub fn bg(c: Color) -> string {
-    let n = int(c)
+    let n = c as int
     if n < 8 { return f"\x1b[{40 + n}m" }
     return f"\x1b[{100 + n - 8}m"
 }

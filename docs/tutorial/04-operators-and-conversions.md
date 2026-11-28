@@ -24,8 +24,8 @@ fn main() {
     let small: u8 = 200
     let big = 300
     let price = 2.9
-    print(f"{int(small) + 100} {u8.truncate(big)} {u8.saturate(big)} {u8.saturate(-5)}")
-    print(f"{int(price)} {f64(big) / 7.0:.3f} {int(true)} {u64(a < b)}")
+    print(f"{small as int + 100} {u8.truncate(big)} {u8.saturate(big)} {u8.saturate(-5)}")
+    print(f"{price as int} {big as f64 / 7.0:.3f} {true as int} {(a < b) as u64}")
 
     // Arithmetic that does not trap is asked for by name.
     let sum = u8.checked_add(small, 100)
@@ -58,6 +58,7 @@ added at the bottom:
 |---|---|
 | postfix | `x.f` `t.0` `x[i]` `f(x)` `x?` |
 | unary | `-x` `!x` `~x` `<-ch` `ref x` `weak h` |
+| conversion | `x as T` |
 | multiplicative | `*` `/` `%` `<<` `>>` `&` |
 | additive | `+` `-` `\|` `^` |
 | comparison | `==` `!=` `<` `<=` `>` `>=` |
@@ -144,17 +145,20 @@ indexes and slices as a `size` does (a negative one is out of range)
 and moves one: `pos + delta` is a `size`, and traps if it would go
 below zero.
 
-A conversion is a call on the type you want:
+A conversion names the type you want after `as`. It binds tighter than
+arithmetic, so `xs.len() as int - 1` converts the length and then
+subtracts, and looser than a sign, so `-n as u8` converts `-n`:
 
-- `int(x)` converts any number, and traps if the value does not fit.
-  From a float it truncates toward zero, so `int(2.9)` is 2.
+- `x as int` converts any number, and traps if the value does not fit.
+  From a float it truncates toward zero, so `2.9 as int` is 2.
 - `u8.truncate(x)` keeps the low bits of an integer, and
   `u8.saturate(x)` clamps to the range. Every integer type has both.
-- `f64(x)` turns an integer into a float, rounding if it must.
-- `int(b)` of a `bool` is 0 or 1. The way back is a comparison, `n != 0`.
-- `u32(r)` is a rune's code point and `rune(n)` the rune of one.
+  They are calls, not conversions, because they change the value.
+- `x as f64` turns an integer into a float, rounding if it must.
+- `b as int` of a `bool` is 0 or 1. The way back is a comparison, `n != 0`.
+- `r as u32` is a rune's code point and `n as rune` the rune of one.
 - A named type converts to what it is declared over and back:
-  `f64(t)`, `Celsius(x)`.
+  `t as f64`, `x as Celsius`.
 
 Text is not a conversion: `f"{n}"` makes a string of a number, and
 `strings.parse_int(s)` reads one back, as an `Option`.

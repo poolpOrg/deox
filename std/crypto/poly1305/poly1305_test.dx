@@ -61,8 +61,8 @@ fn check(name: string, lines: []string) {
 // empty piece at the cut.
 @test fn every_split_gives_the_same_tag() {
     let key = noise(1, 32)
-    for n in 0..size(100) {
-        let msg = noise(u64(n) + 2, n)
+    for n in 0..100 as size {
+        let msg = noise(n as u64 + 2, n)
         let whole = tag_of(key, msg)
         for cut in 0..n + 1 {
             let mut m = mac(key)
@@ -134,7 +134,7 @@ fn feed[W: io.Writer](w: mut W, data: string) -> Result[(), io.Error] {
     ]
     for i in 0..cases.len() {
         let f = strings.split(cases[i], " ")
-        let n = size(strings.parse_int(f[0]) or panic("a length"))
+        let n = (strings.parse_int(f[0]) or panic("a length")) as size
         let msg = strings.repeat("\xff", n)
         assert(hex.encode(tag_of(ff, msg)) == f[1], f"{n} bytes of ones: {hex.encode(tag_of(ff, msg))}")
         let mut m = mac(ff)
@@ -150,7 +150,7 @@ fn feed[W: io.Writer](w: mut W, data: string) -> Result[(), io.Error] {
     assert(verify(key, msg, tag) or false, "the tag verifies")
     for i in 0..8 * tag_size {
         let mut t = strbuf()
-        for j in 0..tag_size { t.push_byte(if j == i / 8 { tag[j] ^ (u8(1) << u8(i % 8)) } else { tag[j] }) }
+        for j in 0..tag_size { t.push_byte(if j == i / 8 { tag[j] ^ (1 as u8 << (i % 8) as u8) } else { tag[j] }) }
         assert(!(verify(key, msg, t.into_string()) or true), f"bit {i} of the tag flipped")
     }
     assert(!(verify(key, msg, tag[..15]) or true), "a tag cut short")

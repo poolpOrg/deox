@@ -96,7 +96,7 @@ The rules, in one place:
   and its bounds check is on the public index.
 - **Comparison of arrays** of secrets with `==`, which stops at the
   first difference, is an error; `subtle.equal` gives a mask.
-- **Conversions** keep secrecy. Widening (`u128(s)`) and
+- **Conversions** keep secrecy. Widening (`s as u128`) and
   `T.truncate(s)` of a secret give secrets; the narrowing conversion
   that traps is an error. A secret is never given where a public value
   is wanted: `let x: u64 = s` is an error.

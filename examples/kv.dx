@@ -229,7 +229,7 @@ fn run_worker(id: int, addr: string, rounds: int) -> Result[int, Error] {
 }
 
 fn load_test(addr: string, workers: int, rounds: int) -> Result[(), Error] {
-    let done = chan Result[int, string](size(workers))
+    let done = chan Result[int, string](workers as size)
     let t0 = time.now()
     for w in 0..workers {
         let d = done.copy()

@@ -65,8 +65,8 @@ print(f"{c}")                                  // [1.5, 3, 4.5, 6]
   Any such vector compiles on every target; one wider than the target's
   registers is two or four of them (below, "Targets").
 - **Values.** A `Simd` is trivial, shareable, equatable, hashable with
-  integer lanes, and formattable, as above. `Simd[f32, 4](arr)`
-  converts from a `[4]f32` and `[4]f32(v)` back (§3.3).
+  integer lanes, and formattable, as above. `arr as Simd[f32, 4]`
+  converts from a `[4]f32` and `v as [4]f32` back (§3.3).
 - **In memory** it is aligned as its lane is, so a field, a `List`'s
   element or a box needs nothing new from the allocator, and every load
   is unaligned, which costs nothing on the cores of the last decade.
@@ -95,7 +95,7 @@ value, and `a < b` is refused, because a vector has no order. A mask
 has `&`, `|`, `^` and `!`, lane by lane, `m.any()`, `m.all()`,
 `m.count()`, `m.first()` (an `Option[size]`, the lowest lane set) and
 `m.bits()`, a `u64` with a bit per lane. `Mask[T, N]` converts to the
-mask of another lane type of the same width, `Mask[u32, 4](m)` for a
+mask of another lane type of the same width, `m as Mask[u32, 4]` for a
 `Mask[f32, 4]`, which costs nothing.
 
 **Select** is the mask's: `m.select(a, b)` takes each lane from `a`
@@ -123,8 +123,8 @@ slice is wanted is borrowed as for any `[]T` parameter (§3).
 **Lane functions**: `a.min(b)` and `a.max(b)`, `v.abs()`, `v.sqrt()`,
 `v.floor()`, `v.ceil()`, `v.trunc()`, `v.round()`, all with the
 meanings `math` gives them on one number, and `a.fma(b, c)` (below).
-Conversions between lane types follow §4.4 per lane: `Simd[f64, 4](v)`
-widens a `Simd[f32, 4]`, `Simd[i32, 4](f)` traps if any lane does not
+Conversions between lane types follow §4.4 per lane: `v as Simd[f64, 4]`
+widens a `Simd[f32, 4]`, `f as Simd[i32, 4]` traps if any lane does not
 fit, and `Simd[i32, 4].truncate(x)` and `Simd[u8, 16].saturate(x)` are
 the named forms. `v.to_bits()` and `Simd[f32, 4].from_bits(u)` cross
 between a float's lanes and their bits.
@@ -239,7 +239,7 @@ fn escape4(cr: Simd[f64, 4], ci: Simd[f64, 4]) -> Simd[i64, 4] {
         let t = zr * zr - zi * zi + cr
         zi = two * zr * zi + ci
         zr = t
-        n += Mask[i64, 4](live).select(one, zero)
+        n += (live as Mask[i64, 4]).choose(one, zero)
     }
     return n
 }
@@ -372,8 +372,8 @@ Each step stands alone, with its own test:
    kin recorded in `OpCalls`, compound assignments written out, `==`
    through `equals`, a number beside a vector, an order and a mask
    where a bool is wanted refused with the messages above, a lane as
-   `v[i]`, an array literal where a `Simd` is wanted, `Simd[T, N](arr)`
-   and `[N]T(v)`, a conversion of lanes, and the named integer forms
+   `v[i]`, an array literal where a `Simd` is wanted, `arr as Simd[T, N]`
+   and `v as [N]T`, a conversion of lanes, and the named integer forms
    held to integer lanes. A type argument may now be an integer,
    `Simd[f32, 4]` (`ast.ConstType`), and constant arguments compare
    and unify by value. The C backend (internal/cgen/simd.go) declares

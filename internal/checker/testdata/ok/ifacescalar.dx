@@ -4,7 +4,7 @@ interface Named {
 
 type Meters = int
 
-fn (m: Meters) title() -> string { return f"{int(m)} m" }
+fn (m: Meters) title() -> string { return f"{m as int} m" }
 
 struct Loud {
     name: string
@@ -55,7 +55,7 @@ fn main() {
     v = t.near
     print(v.title())
     ms[0] = 7
-    print(f"{k.title()} {int(ms[0])}")
+    print(f"{k.title()} {ms[0] as int}")
 
     // A result that may be a borrow, then one that is not, in the
     // same slot: the second is the variable's alone to drop.

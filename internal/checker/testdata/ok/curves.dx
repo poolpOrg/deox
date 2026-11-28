@@ -18,7 +18,7 @@ fn sum(a: string, b: string) -> string {
     let mut out = strbuf()
     let mut carry = 0
     for i in 0..a.len() {
-        let v = int(a[i]) + int(b[i]) + carry
+        let v = a[i] as int + b[i] as int + carry
         out.push_byte(u8.truncate(v))
         carry = v >> 8
     }

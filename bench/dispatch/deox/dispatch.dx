@@ -27,7 +27,7 @@ fn main() {
     let n = strings.parse_int(args.get(1) or "1000000") or 1000000
     let mut shapes = List[Shape]()
     for i in 0..n {
-        let k = f64(i % 100)
+        let k = (i % 100) as f64
         let s: Shape = match i % 3 {
             0 => Circle{ r: k }
             1 => Rect{ w: k, h: 2.0 }
@@ -48,5 +48,5 @@ fn main() {
     xs.sort(fn(a, b) => a < b)
     let mut checksum = 0
     for x in xs { checksum = (checksum * 31 + x) % 1000000007 }
-    print(f"{total:.1f} {xs.get(0) or 0} {xs.get(size(n - 1)) or 0} {checksum}")
+    print(f"{total:.1f} {xs.get(0) or 0} {xs.get((n - 1) as size) or 0} {checksum}")
 }

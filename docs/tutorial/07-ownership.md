@@ -283,7 +283,7 @@ fn label(c: Conn) -> string { return f"{c.name} ({c.sent} sent)" }
 
 // mut: the function changes the caller's value. The call says so with &.
 fn send(c: mut Conn, msg: string) {
-    c.sent += int(msg.len())
+    c.sent += msg.len() as int
 }
 
 // own: the function takes the value. The caller cannot use it afterwards.

@@ -112,7 +112,7 @@ func (c *Checker) hidesNote(e ast.Expr) string {
 	name := here.Name()
 	what := fmt.Sprintf("the %s %s, %s", kindOf(hidden), name, c.declaredAt(hidden))
 	if _, isType := hidden.(*types.TypeName); isType {
-		what = fmt.Sprintf("the type %s and its conversion %s(x)", name, name)
+		what = fmt.Sprintf("the type %s, whose conversion is written x as %s", name, name)
 		if hidden.Pos().Line != 0 {
 			what += ", " + c.declaredAt(hidden)
 		}

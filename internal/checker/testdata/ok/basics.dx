@@ -61,7 +61,7 @@ fn values() {
     let arr = [1, 2, 3]
     let zeroed = [4]u8{}
     let first = arr[0]
-    let n = p.norm() + a + b + f64(sign) + f64(first) + f64(zeroed[1])
+    let n = p.norm() + a + b + sign as f64 + first as f64 + zeroed[1] as f64
     let flag = n > 1.0 && label.len() > 0
     let bits = (1 << 4) | 0xf0 ^ ~0
     let s = f"{p.x} and {label} and {flag} and {bits}"

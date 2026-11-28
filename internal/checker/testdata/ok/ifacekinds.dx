@@ -9,7 +9,7 @@ interface Counter {
 
 type Meters = int
 
-fn (m: Meters) title() -> string { return f"{int(m)} m" }
+fn (m: Meters) title() -> string { return f"{m as int} m" }
 
 struct Nothing { }
 
@@ -71,11 +71,11 @@ fn twice(x: mut Counter) {
 fn count(x: Counter) -> int { return x.get() }
 fn parse(s: string) -> Result[int, Error] {
     if s.len() == 0 { return Err(BadInput{ what: f"empty{s.len()}" }) }
-    return Ok(int(s.len()))
+    return Ok(s.len() as int)
 }
 fn inner(s: string) -> Result[int, BadInput] {
     if s.len() == 0 { return Err(BadInput{ what: f"inner{s.len()}" }) }
-    return Ok(int(s.len()))
+    return Ok(s.len() as int)
 }
 fn outer(s: string) -> Result[int, Error] {
     let n = inner(s)?

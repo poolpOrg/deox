@@ -70,7 +70,7 @@ fn story(path: string) -> json.Value {
                 let c = list.at(i) or break
                 if let Some(n) = c.get("header_table_size") {
                     // What a SETTINGS frame allowed before this block.
-                    d.allow(size(n.as_number() or 4096.0))
+                    d.allow((n.as_number() or 4096.0) as size)
                 }
                 let wire = hex.decode((c.get("wire") or panic("no wire")).as_string() or "") or panic(f"{dir}/{name} case {i}: wire that is not hex")
                 let want = case_headers(c)

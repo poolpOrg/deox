@@ -508,7 +508,7 @@ fn canned(l: own net.Listener, reply: own string, hold: time.Duration) {
             let (line, found) = r.read_until('\n', 4096) or break
             if !found || line == "\r" { break }
         }
-        if hold > time.Duration(0) { time.sleep(hold) }
+        if hold > 0 as time.Duration { time.sleep(hold) }
         discard r.source().write(reply)
     }
 }
@@ -527,7 +527,7 @@ fn fetch_canned(c: Client, reply: string, hold: time.Duration) -> string {
 @test fn the_client_bounds_what_it_reads() {
     let mut c = client()
     c.limits = Limits{ max_line: 64, max_headers: 5, max_body: 32 }
-    let none = time.Duration(0)
+    let none = 0 as time.Duration
     let ok = "HTTP/1.1 200 OK\r\n"
     assert(fetch_canned(c, ok + "Content-Length: 32\r\n\r\n" + strings.repeat("b", 32), none) == "200 " + strings.repeat("b", 32), "a body at the limit")
     assert(fetch_canned(c, ok + "Content-Length: 33\r\n\r\n" + strings.repeat("b", 33), none) == "http: body larger than 32 bytes", "one byte more")
@@ -564,7 +564,7 @@ fn fetch_canned(c: Client, reply: string, hold: time.Duration) -> string {
     let took = time.since(before)
     assert(took >= 100 * time.millisecond && took < time.second, f"gave up after {took.millis()} ms")
     // One that sends half a response and stops.
-    let half = fetch_canned(c, "HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nhalf", time.Duration(0))
+    let half = fetch_canned(c, "HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nhalf", 0 as time.Duration)
     assert(half == "http: malformed body ended early", half)
     let l2 = net.listen("127.0.0.1:0")?
     let stalled = "http://" + l2.addr() + "/"
@@ -582,8 +582,8 @@ fn fetch_canned(c: Client, reply: string, hold: time.Duration) -> string {
     }
     // And a quick answer is not disturbed by a timeout that is set.
     c.timeout = 2 * time.second
-    assert(fetch_canned(c, "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nhi", time.Duration(0)) == "200 hi", "in time")
-    c.timeout = time.Duration(0)
+    assert(fetch_canned(c, "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nhi", 0 as time.Duration) == "200 hi", "in time")
+    c.timeout = 0 as time.Duration
     assert(fetch_canned(c, "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nhi", 50 * time.millisecond) == "200 hi", "no timeout at all")
     return Ok
 }
@@ -690,9 +690,9 @@ fn serve_to_the_end(cfg: own Server, l: own net.Listener, ctx: own context.Conte
 
 @test fn a_server_without_timeouts_still_stops_with_its_context() -> Result[(), Error] {
     let mut cfg = server()
-    cfg.header_timeout = time.Duration(0)
-    cfg.body_timeout = time.Duration(0)
-    cfg.write_timeout = time.Duration(0)
+    cfg.header_timeout = 0 as time.Duration
+    cfg.body_timeout = 0 as time.Duration
+    cfg.write_timeout = 0 as time.Duration
     let ctx = context.with_cancel(context.background())
     let l = net.listen("127.0.0.1:0")?
     let addr = l.addr()

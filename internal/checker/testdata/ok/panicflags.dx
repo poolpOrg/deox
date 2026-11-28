@@ -8,16 +8,16 @@ struct Grid {
 // dirty leaves non-zero bytes where the next call's frame will be.
 fn dirty(n: u8) -> int {
     let mut junk = [256]u8{}
-    for i in 0..size(256) { junk[i] = n }
+    for i in 0..256 as size { junk[i] = n }
     let mut total = 0
-    for i in 0..size(256) { total += int(junk[i]) }
+    for i in 0..256 as size { total += junk[i] as int }
     return total
 }
 
 fn build(w: size) -> Grid {
     let mut x: u64 = 1 << 62
-    x = x * u64(w)
-    return Grid{ w: size(x), cells: List[u8]() }
+    x = x * w as u64
+    return Grid{ w: x as size, cells: List[u8]() }
 }
 
 fn find(g: Grid) -> Option[(List[size], size)] {

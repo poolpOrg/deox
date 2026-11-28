@@ -23,8 +23,8 @@ fn reader(c: own ref net.Conn, got: own chan string) {
 fn main() -> Result[(), Error] {
     let mut low = 0
     unsafe {
-        low = int(dup(ffi.c_int(0)))
-        discard close(ffi.c_int(low))
+        low = dup(0 as ffi.c_int) as int
+        discard close(low as ffi.c_int)
     }
     let l = net.listen("127.0.0.1:0")?
     let far = net.dial(l.addr())?
@@ -32,7 +32,7 @@ fn main() -> Result[(), Error] {
     let got = chan string(1)
     spawn reader(near.copy(), got.copy())
     time.sleep(100 * time.millisecond)
-    unsafe { dx_rt_close(ffi.c_int(low + 2)) }
+    unsafe { dx_rt_close((low + 2) as ffi.c_int) }
     select {
         case s := <-got:
             print("first: " + (s or "?"))

@@ -8,11 +8,11 @@
     let mut d: u64 = 0
     let mut e: i32 = 0
     unsafe {
-        write(&a, u8(0xA5))
-        write(&b, u16(0xBEEF))
-        write(&c, u32(0xDEAD_BEEF))
-        write(&d, u64(0x0123_4567_89AB_CDEF))
-        write(&e, i32(-2))
+        write(&a, 0xA5 as u8)
+        write(&b, 0xBEEF as u16)
+        write(&c, 0xDEAD_BEEF as u32)
+        write(&d, 0x0123_4567_89AB_CDEF as u64)
+        write(&e, -2 as i32)
         assert(read(&a) == 0xA5, "u8")
         assert(read(&b) == 0xBEEF, "u16")
         assert(read(&c) == 0xDEAD_BEEF, "u32")
@@ -27,7 +27,7 @@
     let mut y: f32 = 0.0
     unsafe {
         write(&x, 2.5)
-        write(&y, f32(-0.25))
+        write(&y, -0.25 as f32)
         assert(read(&x) == 2.5, "f64")
         assert(read(&y) == -0.25, "f32")
     }
@@ -39,7 +39,7 @@
     let mut r: u32 = 0
     unsafe {
         for i in 0..100 {
-            write(&r, u32(i))
+            write(&r, i as u32)
         }
         assert(read(&r) == 99, "the last")
     }

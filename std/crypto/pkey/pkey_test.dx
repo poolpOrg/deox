@@ -6,7 +6,7 @@ fn raw(h: string) -> string {
 }
 
 @test fn der_elements() {
-    for n in [size(0), 1, 127, 128, 255, 256, 65535, 65536, 70000] {
+    for n in [0 as size, 1, 127, 128, 255, 256, 65535, 65536, 70000] {
         let body = strings.repeat("x", n)
         let d = der(0x04, body)
         let t = tlv(d, 0) or panic(f"{n} bytes do not read back")

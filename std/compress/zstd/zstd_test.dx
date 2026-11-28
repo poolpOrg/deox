@@ -30,7 +30,7 @@ fn prose(seed: u64, n: size) -> string {
     let mut sb = strbuf()
     while sb.len() < n {
         state = u64.wrapping_add(u64.wrapping_mul(state, 6364136223846793005), 1442695040888963407)
-        sb.push(words[size(state >> 33) % words.len()])
+        sb.push(words[(state >> 33) as size % words.len()])
         sb.push(if state >> 60 == 0 { ".\n" } else { " " })
     }
     return sb.into_string()
@@ -182,7 +182,7 @@ fn read_all(r: mut Reader[Src]) -> Result[string, Error] {
     let text = strings.repeat(prose(8, 90000) + noise(4, 3000), 3)
     let packed = compress(text, 3) + unhex(by_zstd_19) + compress("", 1)
     for step in [1, 13, 4096, 1 << 30] {
-        let mut r = reader(Src{ data: packed.copy(), pos: 0, step: size(step) })
+        let mut r = reader(Src{ data: packed.copy(), pos: 0, step: step as size })
         assert(read_all(&r)? == text + prose(1, 3000), f"in steps of {step}")
         assert(r.read_some(10)? == "", "the end stays the end")
     }
@@ -332,7 +332,7 @@ fn fuzz_inputs() -> List[string] {
         assert(survive(good, no_dict()), f"the input itself decodes: {outcome(decompress_with(good, 1 << 20, 1 << 23, no_dict()))}, {good.len()} bytes")
         for i in 0..good.len() {
             for flip in [0xFF, 0x80, 0x01, 0x10] {
-                if survive(patched(good, i, u8(flip)), no_dict()) { accepted += 1 }
+                if survive(patched(good, i, flip as u8), no_dict()) { accepted += 1 }
                 runs += 1
             }
         }
@@ -352,7 +352,7 @@ fn fuzz_inputs() -> List[string] {
     let good = unhex(by_zstd_dict)
     assert(survive(good, d), "the frame decodes with its dictionary")
     for i in 0..good.len() {
-        for flip in [0xFF, 0x01] { discard survive(patched(good, i, u8(flip)), d) }
+        for flip in [0xFF, 0x01] { discard survive(patched(good, i, flip as u8), d) }
     }
     // And a smashed dictionary is refused or read, never worse.
     let raw = unhex(trained_dict)
@@ -373,7 +373,7 @@ struct Rng {
 
 fn (g: mut Rng) next(n: size) -> size {
     g.state = u64.wrapping_add(u64.wrapping_mul(g.state, 6364136223846793005), 1442695040888963407)
-    return size(g.state >> 33) % n
+    return (g.state >> 33) as size % n
 }
 
 // mutate changes a few bytes of good, or cuts or repeats a piece.
@@ -405,7 +405,7 @@ fn mutate(g: mut Rng, good: string) -> string {
                     0 => u8.truncate(g.next(256))
                     1 => 0xFF
                     2 => 0
-                    _ => bytes[at] ^ u8(1 << g.next(8))
+                    _ => bytes[at] ^ (1 << g.next(8)) as u8
                 }
             }
             for i in 0..n { sb.push_byte(bytes[i]) }

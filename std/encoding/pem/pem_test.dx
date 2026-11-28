@@ -44,7 +44,7 @@ fn noise(n: size) -> string {
 }
 
 @test fn every_length_round_trips() -> Result[(), Error] {
-    for n in 0..size(200) {
+    for n in 0..200 as size {
         let data = noise(n)
         let text = encode("X", data)?
         let b = decode(text)?

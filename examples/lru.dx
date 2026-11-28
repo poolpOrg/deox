@@ -278,7 +278,7 @@ struct Bloom {
 fn bloom(width: size, k: u64) -> Bloom {
     let mut bits = List[u64]()
     for _ in 0..(width + 63) / 64 { bits.push(0) }
-    return Bloom{ bits: bits, width: u64(width), k: k }
+    return Bloom{ bits: bits, width: width as u64, k: k }
 }
 
 // bit is where the nth probe of s lands: one hash, then steps of a
@@ -292,14 +292,14 @@ fn (b: Bloom) bit(s: string, n: u64) -> u64 {
 fn (b: mut Bloom) add(s: string) {
     for n in 0..b.k {
         let at = b.bit(s, n)
-        b.bits[size(at / 64)] |= 1 << (at % 64)
+        b.bits[(at / 64) as size] |= 1 << (at % 64)
     }
 }
 
 fn (b: Bloom) may_contain(s: string) -> bool {
     for n in 0..b.k {
         let at = b.bit(s, n)
-        if b.bits[size(at / 64)] & (1 << (at % 64)) == 0 { return false }
+        if b.bits[(at / 64) as size] & (1 << (at % 64)) == 0 { return false }
     }
     return true
 }
@@ -335,7 +335,7 @@ fn selftest() -> Result[(), string] {
 
     let mut words = trie[int]()
     for (i, w) in enumerate(strings.split("tea ten to inn in tent i team teapot", " ").into_iter()) {
-        words.insert(w, int(i))
+        words.insert(w, i as int)
     }
     print(f"te*: {strings.join(words.with_prefix("te"), " ")}")
     print(f"i*:  {strings.join(words.with_prefix("i"), " ")}")
@@ -383,7 +383,7 @@ fn main() -> Result[(), Error] {
             os.exit(1)
         }
     }
-    let mut bounded = lru[string, string](size(cap))
+    let mut bounded = lru[string, string](cap as size)
     let mut all = Unbounded[string, string]{ entries: Map[string, string]() }
     print(f"{cap} entries: {replay(&bounded, ops)}")
     print(f"no bound: {replay(&all, ops)}")

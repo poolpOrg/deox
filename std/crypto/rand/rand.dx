@@ -45,7 +45,7 @@ pub fn fill[N: size](buf: mut [N]u8) {
 /// 32 random bits.
 pub fn uint32() -> u32 {
     let b = bytes(4)
-    return (u32(b[0]) << 24) | (u32(b[1]) << 16) | (u32(b[2]) << 8) | u32(b[3])
+    return (b[0] as u32 << 24) | (b[1] as u32 << 16) | (b[2] as u32 << 8) | b[3] as u32
 }
 
 /// 64 random bits.
@@ -63,7 +63,7 @@ pub fn below(n: u64) -> u64 {
         // Several draws at once: one is enough nearly always, and
         // never fewer than half are kept.
         let b = bytes(32)
-        for i in 0..size(4) {
+        for i in 0..4 as size {
             let x = word(b[8 * i..8 * i + 8])
             if x >= extra { return x % n }
         }
@@ -77,8 +77,8 @@ pub fn hex(n: size) -> string {
     let b = bytes(n)
     let mut sb = strbuf()
     for i in 0..n {
-        sb.push_byte(digits[size(b[i] >> 4)])
-        sb.push_byte(digits[size(b[i] & 15)])
+        sb.push_byte(digits[(b[i] >> 4) as size])
+        sb.push_byte(digits[(b[i] & 15) as size])
     }
     return sb.into_string()
 }
@@ -111,6 +111,6 @@ fn surplus(n: u64) -> u64 {
 // The eight bytes of b as a number.
 fn word(b: string) -> u64 {
     let mut x: u64 = 0
-    for i in 0..size(8) { x = (x << 8) | u64(b[i]) }
+    for i in 0..8 as size { x = (x << 8) | b[i] as u64 }
     return x
 }

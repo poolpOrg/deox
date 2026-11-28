@@ -60,7 +60,7 @@ pub fn connect[S: http.Stream + shareable](stream: own S, cfg: Client) -> Client
         closing: sync.atomic(0),
         writing: sync.atomic(0),
     }
-    if cfg.write_timeout > time.Duration(0) || cfg.idle_timeout > time.Duration(0) { spawn guard(cc.copy(), cfg.write_timeout, cfg.idle_timeout) }
+    if cfg.write_timeout > 0 as time.Duration || cfg.idle_timeout > 0 as time.Duration { spawn guard(cc.copy(), cfg.write_timeout, cfg.idle_timeout) }
     spawn client_task(stream, cc.copy(), cfg.copy())
     return cc
 }
@@ -70,7 +70,7 @@ pub fn connect[S: http.Stream + shareable](stream: own S, cfg: Client) -> Client
 // it cannot from inside a read. Either may be zero, for no limit.
 fn guard(cc: own ClientConn, limit: time.Duration, idle: time.Duration) {
     let mut least = limit
-    if idle > time.Duration(0) && (least <= time.Duration(0) || idle < least) { least = idle }
+    if idle > 0 as time.Duration && (least <= 0 as time.Duration || idle < least) { least = idle }
     let mut tick = time.nanoseconds(least.nanos() / 4)
     if tick < 5 * time.millisecond { tick = 5 * time.millisecond }
     if tick > 2 * time.second { tick = 2 * time.second }
@@ -79,11 +79,11 @@ fn guard(cc: own ClientConn, limit: time.Duration, idle: time.Duration) {
         time.sleep(tick)
         if cc.spent.load() == 2 { return }
         let since = cc.writing.load()
-        if !aborted && limit > time.Duration(0) && since != 0 && time.now() - since > limit.nanos() {
+        if !aborted && limit > 0 as time.Duration && since != 0 && time.now() - since > limit.nanos() {
             close(cc.abort)
             aborted = true
         }
-        if idle > time.Duration(0) { cc.wake() }
+        if idle > 0 as time.Duration { cc.wake() }
     }
 }
 
@@ -161,7 +161,7 @@ pub fn (cc: ClientConn) send(req: http.Request, stop: chan ()) -> Result[http.Re
 // The task of a client's connection.
 fn client_task[S: http.Stream](stream: own S, cc: own ClientConn, cfg: own Client) {
     let mut s = stream
-    let settings = Server{ http: http.Server{ limits: cfg.limits.copy(), header_timeout: time.Duration(0), body_timeout: time.Duration(0), write_timeout: cfg.write_timeout }, limits: cfg.h2.copy() }
+    let settings = Server{ http: http.Server{ limits: cfg.limits.copy(), header_timeout: 0 as time.Duration, body_timeout: 0 as time.Duration, write_timeout: cfg.write_timeout }, limits: cfg.h2.copy() }
     let mut c = new_core(false, settings)
     // The calls that have a stream, by its number, and those that wait
     // for one.
@@ -222,7 +222,7 @@ fn client_task[S: http.Stream](stream: own S, cc: own ClientConn, cfg: own Clien
         let busy = active.len() > 0 || queued.len() > 0
         if busy {
             busy_at = c.now
-        } else if cc.closing.load() != 0 || (cfg.idle_timeout > time.Duration(0) && c.now - busy_at > cfg.idle_timeout.nanos()) {
+        } else if cc.closing.load() != 0 || (cfg.idle_timeout > 0 as time.Duration && c.now - busy_at > cfg.idle_timeout.nanos()) {
             discard cc.spent.compare_swap(0, 1)
             c.shutdown(c.now)
         }

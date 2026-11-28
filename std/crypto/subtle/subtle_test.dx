@@ -14,7 +14,7 @@ fn noise(n: size, seed: u32) -> string {
 // s with one bit of one byte flipped.
 fn flipped(s: string, at: size, bit: u8) -> string {
     let mut sb = strbuf()
-    for i in 0..s.len() { sb.push_byte(if i == at { s[i] ^ (u8(1) << bit) } else { s[i] }) }
+    for i in 0..s.len() { sb.push_byte(if i == at { s[i] ^ (1 as u8 << bit) } else { s[i] }) }
     return sb.into_string()
 }
 
@@ -39,7 +39,7 @@ fn refused(o: Option[string]) -> bool {
         // byte, the last, and each in between.
         for at in 0..n {
             for bit in 0..8 {
-                let b = flipped(a, at, u8(bit))
+                let b = flipped(a, at, bit as u8)
                 assert(!equal(a, b) && !equal(b, a), f"{n} bytes, bit {bit} of byte {at} flipped")
             }
         }
@@ -58,7 +58,7 @@ fn refused(o: Option[string]) -> bool {
     assert(equal_bytes(a[..4], c[..4]) && !equal_bytes(a[..4], a), "slices, and lengths")
     assert(equal_bytes(a[..0], c[..0]), "two empty slices")
     let mut xs = List[u8]()
-    for i in 0..size(5) { xs.push(a[i]) }
+    for i in 0..5 as size { xs.push(a[i]) }
     assert(equal_bytes(xs, a) && !equal_bytes(xs, c), "a list")
 }
 
@@ -132,7 +132,7 @@ struct State {
 
 @test fn wipe_list_keeps_the_length() {
     let mut xs = List[u64]()
-    for i in 0..size(100) { xs.push(u64(i) + 1) }
+    for i in 0..100 as size { xs.push(i as u64 + 1) }
     discard xs.pop()
     wipe_list(&xs)
     assert(xs.len() == 99, "the length is unchanged")
@@ -161,11 +161,11 @@ struct State {
     let mut key = [8]u8{ 1, 2, 3, 4, 5, 6, 7, 8 }
     wipe_bytes(&key[2..6])
     assert(key[0] == 1 && key[1] == 2 && key[6] == 7 && key[7] == 8, "bytes outside the view are kept")
-    for i in 2..size(6) { assert(key[i] == 0, f"byte {i} of a wiped view") }
+    for i in 2..6 as size { assert(key[i] == 0, f"byte {i} of a wiped view") }
     wipe_bytes(&key[..])
     for b in key { assert(b == 0, "a byte of a wiped array") }
     let mut buf = List[u8]()
-    for i in 0..10 { buf.push(u8(i + 1)) }
+    for i in 0..10 { buf.push((i + 1) as u8) }
     wipe_bytes(&buf[5..])
     assert(buf.len() == 10 && buf[4] == 5 && buf[5] == 0 && buf[9] == 0, "the tail of a list")
     wipe_bytes(&buf[0..0])

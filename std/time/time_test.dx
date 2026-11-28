@@ -16,19 +16,19 @@
 
 @test fn durations_format_and_convert() {
     assert(f"{1500 * millisecond}" == "1.5s", f"{1500 * millisecond}")
-    assert(f"{20 * millisecond}" == "20ms" && f"{Duration(1500)}" == "1.5us" && f"{Duration(7)}" == "7ns", "smaller units")
-    assert(f"{2 * minute}" == "2m" && f"{Duration(0 - 3000000)}" == "-3ms", "minutes and negatives")
+    assert(f"{20 * millisecond}" == "20ms" && f"{1500 as Duration}" == "1.5us" && f"{7 as Duration}" == "7ns", "smaller units")
+    assert(f"{2 * minute}" == "2m" && f"{(0 - 3000000) as Duration}" == "-3ms", "minutes and negatives")
     assert((2 * second).millis() == 2000 && (500 * millisecond).seconds() == 0.5, "conversions")
     assert(hour == 60 * minute && minute == 60 * second, "constants agree")
 }
 
 @test fn durations() {
     assert(hours(1) == 60 * minute && minutes(2) == 120 * second && seconds(3) == 3000 * millisecond, "constructors")
-    assert((parse_duration("1h30m") or Duration(0)) == 90 * minute, "hours and minutes")
-    assert((parse_duration("250ms") or Duration(0)) == 250 * millisecond, "milliseconds")
-    assert((parse_duration("1.5s") or Duration(0)) == 1500 * millisecond, "fraction")
-    assert((parse_duration("-2m") or Duration(0)) == Duration(0 - int(2 * minute)), "negative")
-    assert((parse_duration("3us") or Duration(0)) == 3 * microsecond && (parse_duration("7ns") or Duration(0)) == 7 * nanosecond, "small units")
+    assert((parse_duration("1h30m") or 0 as Duration) == 90 * minute, "hours and minutes")
+    assert((parse_duration("250ms") or 0 as Duration) == 250 * millisecond, "milliseconds")
+    assert((parse_duration("1.5s") or 0 as Duration) == 1500 * millisecond, "fraction")
+    assert((parse_duration("-2m") or 0 as Duration) == (0 - (2 * minute) as int) as Duration, "negative")
+    assert((parse_duration("3us") or 0 as Duration) == 3 * microsecond && (parse_duration("7ns") or 0 as Duration) == 7 * nanosecond, "small units")
     match parse_duration("12") {
         Some(_) => panic("accepted a bare number")
         None    => { }

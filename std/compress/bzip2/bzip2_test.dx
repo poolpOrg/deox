@@ -25,7 +25,7 @@ fn prose(seed: u64, n: size) -> string {
     let mut sb = strbuf()
     while sb.len() < n {
         state = u64.wrapping_add(u64.wrapping_mul(state, 6364136223846793005), 1442695040888963407)
-        sb.push(words[size(state >> 33) % words.len()])
+        sb.push(words[(state >> 33) as size % words.len()])
         sb.push(if state >> 60 == 0 { ".\n" } else { " " })
     }
     return sb.into_string()
@@ -46,7 +46,7 @@ fn noise(seed: u64, n: size) -> string {
 fn runs() -> string {
     let mut sb = strbuf()
     for i in 1..12 {
-        for _ in 0..i { sb.push_byte(u8(65 + i % 26)) }
+        for _ in 0..i { sb.push_byte((65 + i % 26) as u8) }
     }
     sb.push(strings.repeat("z", 5000))
     sb.push(strings.repeat("\0", 300))
@@ -110,7 +110,7 @@ fn read_all(r: mut Reader[Src], piece: size) -> Result[string, Error] {
     let packed = unhex(by_bzip2_blocks) + unhex(by_bzip2_runs) + unhex(by_bzip2_9)
     let want = strings.repeat(prose(3, 500), 500) + runs() + text
     for step in [1, 7, 4096, 1 << 30] {
-        let mut r = reader(Src{ data: packed.copy(), pos: 0, step: size(step) })
+        let mut r = reader(Src{ data: packed.copy(), pos: 0, step: step as size })
         assert(read_all(&r, 3000)? == want, f"in steps of {step}")
         assert(r.read_some(10)? == "", "the end stays the end")
     }
@@ -202,7 +202,7 @@ fn fuzz_inputs() -> List[string] {
         assert(survive(good), "the input itself decodes")
         for i in 0..good.len() {
             for flip in [0xFF, 0x80, 0x01, 0x10] {
-                if survive(patched(good, i, u8(flip))) { accepted += 1 }
+                if survive(patched(good, i, flip as u8)) { accepted += 1 }
                 runs += 1
             }
         }
@@ -223,7 +223,7 @@ struct Rng {
 
 fn (g: mut Rng) next(n: size) -> size {
     g.state = u64.wrapping_add(u64.wrapping_mul(g.state, 6364136223846793005), 1442695040888963407)
-    return size(g.state >> 33) % n
+    return (g.state >> 33) as size % n
 }
 
 // mutate changes a few bytes of good, or cuts or repeats a piece.
@@ -254,7 +254,7 @@ fn mutate(g: mut Rng, good: string) -> string {
                     0 => u8.truncate(g.next(256))
                     1 => 0xFF
                     2 => 0
-                    _ => bytes[at] ^ u8(1 << g.next(8))
+                    _ => bytes[at] ^ (1 << g.next(8)) as u8
                 }
             }
             for i in 0..n { sb.push_byte(bytes[i]) }

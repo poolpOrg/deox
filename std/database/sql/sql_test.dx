@@ -118,7 +118,7 @@ fn (s: FakeStmt) column_name(i: size) -> string {
 
 fn (s: FakeStmt) column(i: size) -> Value {
     if strings.starts_with(s.query, "echo") { return s.bound[i].copy() }
-    return Int(i64(s.at))
+    return Int(s.at as i64)
 }
 
 fn (s: mut FakeStmt) reset() {
@@ -128,7 +128,7 @@ fn (s: mut FakeStmt) reset() {
 }
 
 fn (s: FakeStmt) result() -> ExecResult {
-    return ExecResult{ rows_affected: i64(s.bound.len()), last_insert_id: 7 }
+    return ExecResult{ rows_affected: s.bound.len() as i64, last_insert_id: 7 }
 }
 
 fn fake() -> (Conn, ref mut Log) {
@@ -206,7 +206,7 @@ fn joined(log: ref mut Log) -> string {
         Err(e) => assert(e.text == "column 0 (C0) is an integer, not text", "that say what was there")
         Ok(_)  => panic("want an error")
     }
-    assert(row.opt_int(4)? == None && row.opt_int(0)? == Some(i64(42)) && row.opt_text(4)? == None, "NULL as None")
+    assert(row.opt_int(4)? == None && row.opt_int(0)? == Some(42 as i64) && row.opt_text(4)? == None, "NULL as None")
     assert(!row.is_null(99) && !row.is_null_by("nope"), "a column that is not there is not NULL")
     assert(outcome(db.query_row("count 0", [])) == "norows", "query_row with no row")
     return Ok

@@ -51,5 +51,5 @@ fn main() {
     }
     // One member per byte to spare: three members overflow it.
     let room: u8 = 253
-    print(f"{room + u8(members)}")
+    print(f"{room + members as u8}")
 }

@@ -68,7 +68,7 @@ fn check(url: string, timeout: time.Duration) -> Check {
 
 /// Checks every URL, at most jobs at once, and returns them in the order given.
 fn check_all(urls: List[string], jobs: int, timeout: time.Duration) -> List[Check] {
-    let slots = chan ()(size(jobs))
+    let slots = chan ()(jobs as size)
     let results = chan (size, Check)(urls.len())
     for i in 0..urls.len() {
         let url = urls[i].copy()
@@ -100,17 +100,17 @@ fn report(checks: List[Check], with_times: bool) -> json.Value {
         row["url"] = json.Value.String(c.url.copy())
         row["ok"] = json.Value.Bool(c.outcome.ok())
         match c.outcome {
-            Status(code) => row["status"] = json.Value.Number(f64(code))
+            Status(code) => row["status"] = json.Value.Number(code as f64)
             TimedOut     => row["error"] = json.Value.String("timeout")
             Failed(why)  => row["error"] = json.Value.String(why.copy())
         }
-        if with_times { row["millis"] = json.Value.Number(f64(c.millis)) }
+        if with_times { row["millis"] = json.Value.Number(c.millis as f64) }
         if !c.outcome.ok() { failed += 1 }
         rows.push(json.Value.Object(row))
     }
     let mut top = Map[string, json.Value]()
-    top["checked"] = json.Value.Number(f64(checks.len()))
-    top["failed"] = json.Value.Number(f64(failed))
+    top["checked"] = json.Value.Number(checks.len() as f64)
+    top["failed"] = json.Value.Number(failed as f64)
     top["results"] = json.Value.Array(rows)
     return json.Value.Object(top)
 }
@@ -152,12 +152,12 @@ fn selftest() -> Result[(), Error] {
         let row = results.at(i) or break
         let url = strings.replace((row.get("url") or break).as_string() or "", base, "http://site")
         let verdict = match row.get("status") {
-            Some(s) => f"{int(s.as_number() or 0.0)}"
+            Some(s) => f"{(s.as_number() or 0.0) as int}"
             None    => (row.get("error") or break).as_string() or ""
         }
         print(f"{url}: {verdict}")
     }
-    let failed = int((v.get("failed") or return Err(ReportError.Missing(field: "failed"))).as_number() or 0.0)
+    let failed = ((v.get("failed") or return Err(ReportError.Missing(field: "failed"))).as_number() or 0.0) as int
     print(f"{results.len()} checked, {failed} failed")
     ctx.cancel()
     return Ok

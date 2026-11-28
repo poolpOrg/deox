@@ -121,7 +121,7 @@ fn push_complement(ranges: mut List[(u8, u8)], rs: List[(u8, u8)]) {
     for b in 0..256 {
         let mut inside = false
         for r in rs {
-            if b >= int(r.0) && b <= int(r.1) { inside = true }
+            if b >= r.0 as int && b <= r.1 as int { inside = true }
         }
         if inside {
             if start >= 0 { ranges.push((u8.truncate(start), u8.truncate(b - 1))) }
@@ -291,7 +291,7 @@ struct Program {
 
 fn (prog: mut Program) emit(i: own Inst) -> int {
     prog.insts.push(i)
-    return int(prog.insts.len()) - 1
+    return prog.insts.len() as int - 1
 }
 
 // compile and compile_ref recurse once per level of the tree, so each
@@ -340,14 +340,14 @@ fn (prog: mut Program) compile_alt(parts: List[Node]) {
             let split = prog.emit(Split(x: 0, y: 0))
             prog.compile(parts.get(i) or Any)
             jumps.push(prog.emit(Jmp(to: 0)))
-            let next = int(prog.insts.len())
-            prog.insts[size(split)] = Split(x: split + 1, y: next)
+            let next = prog.insts.len() as int
+            prog.insts[split as size] = Split(x: split + 1, y: next)
         } else {
             prog.compile(parts.get(i) or Any)
         }
     }
-    let end = int(prog.insts.len())
-    for j in jumps { prog.insts[size(j)] = Jmp(to: end) }
+    let end = prog.insts.len() as int
+    for j in jumps { prog.insts[j as size] = Jmp(to: end) }
 }
 
 fn (prog: mut Program) compile_repeat(inner: ref Node, min: int, max: int) {
@@ -357,12 +357,12 @@ fn (prog: mut Program) compile_repeat(inner: ref Node, min: int, max: int) {
         let split = prog.emit(Split(x: 0, y: 0))
         prog.compile_ref(inner)
         discard prog.emit(Jmp(to: split))
-        prog.insts[size(split)] = Split(x: split + 1, y: int(prog.insts.len()))
+        prog.insts[split as size] = Split(x: split + 1, y: prog.insts.len() as int)
     } else {
         for _ in min..max {
             let split = prog.emit(Split(x: 0, y: 0))
             prog.compile_ref(inner)
-            prog.insts[size(split)] = Split(x: split + 1, y: int(prog.insts.len()))
+            prog.insts[split as size] = Split(x: split + 1, y: prog.insts.len() as int)
         }
     }
 }
@@ -426,13 +426,13 @@ fn first_bytes(prog: Program, first: mut List[bool]) -> bool {
     let mut work = List[int]()
     work.push(0)
     while let Some(pc) = work.pop() {
-        if seen[size(pc)] { continue }
-        seen[size(pc)] = true
-        match prog.insts[size(pc)] {
-            Byte(b)        => first[size(b)] = true
+        if seen[pc as size] { continue }
+        seen[pc as size] = true
+        match prog.insts[pc as size] {
+            Byte(b)        => first[b as size] = true
             Class(rs, neg) => {
                 for c in 0..256 {
-                    if in_class(rs, neg, u8(c)) { first[size(c)] = true }
+                    if in_class(rs, neg, c as u8) { first[c as size] = true }
                 }
             }
             Split(x, y)    => {
@@ -445,7 +445,7 @@ fn first_bytes(prog: Program, first: mut List[bool]) -> bool {
         }
     }
     for c in 0..256 {
-        if !first[size(c)] { return true }
+        if !first[c as size] { return true }
     }
     return false
 }
@@ -462,7 +462,7 @@ fn (re: Regex) skip(text: string, pos: size) -> Option[size] {
     }
     let mut p = pos
     while p < text.len() {
-        if re.first[size(text[p])] { return Some(p) }
+        if re.first[text[p] as size] { return Some(p) }
         p += 1
     }
     return None
@@ -499,14 +499,14 @@ fn threads(n: size) -> Threads {
 // to ts.caps, for a thread; fork to ts.sets, for a Save to write into.
 fn (ts: mut Threads) keep(set: int, src: List[int], at: size, slots: size) {
     for i in 0..slots {
-        let v = if set < 0 { src.get(at + i) or -1 } else { ts.sets.get(size(set) + i) or -1 }
+        let v = if set < 0 { src.get(at + i) or -1 } else { ts.sets.get(set as size + i) or -1 }
         ts.caps.push(v)
     }
 }
 
 fn (ts: mut Threads) fork(set: int, src: List[int], at: size, slots: size) {
     for i in 0..slots {
-        let v = if set < 0 { src.get(at + i) or -1 } else { ts.sets.get(size(set) + i) or -1 }
+        let v = if set < 0 { src.get(at + i) or -1 } else { ts.sets.get(set as size + i) or -1 }
         ts.sets.push(v)
     }
 }
@@ -527,7 +527,7 @@ fn in_class(ranges: List[(u8, u8)], negate: bool, b: u8) -> bool {
 // and must not be ten thousand frames. The captures it starts under are
 // the slots ints at `at` in src.
 fn add(prog: Program, ts: mut Threads, step: int, start: int, src: List[int], at: size, text: string, pos: size) {
-    let slots = size(prog.slots)
+    let slots = prog.slots as size
     let mut pc = start
     let mut set = -1
     // Whether a waiting branch may also run under the current set: if
@@ -536,9 +536,9 @@ fn add(prog: Program, ts: mut Threads, step: int, start: int, src: List[int], at
     let mut shared = true
     loop {
         let mut next = -1
-        if (ts.seen.get(size(pc)) or 0) != step {
-            ts.seen[size(pc)] = step
-            match prog.insts.get(size(pc)) or Match {
+        if (ts.seen.get(pc as size) or 0) != step {
+            ts.seen[pc as size] = step
+            match prog.insts.get(pc as size) or Match {
                 Jmp(to)     => next = to
                 Split(x, y) => {
                     // x first; y waits, under the captures of this moment.
@@ -550,10 +550,10 @@ fn add(prog: Program, ts: mut Threads, step: int, start: int, src: List[int], at
                     if shared {
                         let n = ts.sets.len()
                         ts.fork(set, src, at, slots)
-                        set = int(n)
+                        set = n as int
                         shared = false
                     }
-                    ts.sets[size(set) + size(slot)] = int(pos)
+                    ts.sets[set as size + slot as size] = pos as int
                     next = pc + 1
                 }
                 Start       => { if pos == 0 { next = pc + 1 } }
@@ -582,13 +582,13 @@ fn add(prog: Program, ts: mut Threads, step: int, start: int, src: List[int], at
 // having lower priority.
 fn (re: Regex) step(cur: Threads, nxt: mut Threads, step: int, text: string, pos: size) -> Option[List[int]] {
     for t in cur.list {
-        match re.prog.insts.get(size(t.pc)) or Match {
+        match re.prog.insts.get(t.pc as size) or Match {
             Byte(b)        => { if pos < text.len() && text[pos] == b { add(re.prog, &nxt, step, t.pc + 1, cur.caps, t.caps, text, pos + 1) } }
             Any            => { if pos < text.len() { add(re.prog, &nxt, step, t.pc + 1, cur.caps, t.caps, text, pos + 1) } }
             Class(rs, neg) => { if pos < text.len() && in_class(rs, neg, text[pos]) { add(re.prog, &nxt, step, t.pc + 1, cur.caps, t.caps, text, pos + 1) } }
             Match          => {
                 let mut caps = List[int]()
-                for i in 0..size(re.prog.slots) { caps.push(cur.caps.get(t.caps + i) or -1) }
+                for i in 0..re.prog.slots as size { caps.push(cur.caps.get(t.caps + i) or -1) }
                 return Some(caps)
             }
             _              => { }
@@ -646,7 +646,7 @@ fn (re: Regex) run_from(text: string, from: size) -> Option[List[int]] {
     let mut a = threads(n)
     let mut b = threads(n)
     let mut step = 0
-    let empty = List.filled(size(re.prog.slots), -1)
+    let empty = List.filled(re.prog.slots as size, -1)
     return re.run_in(&a, &b, &step, empty, text, from)
 }
 
@@ -660,9 +660,9 @@ fn add_pc(prog: Program, pcs: mut List[int], seen: mut List[int], work: mut List
     let mut pc = start
     loop {
         let mut next = -1
-        if (seen.get(size(pc)) or 0) != step {
-            seen[size(pc)] = step
-            match prog.insts.get(size(pc)) or Match {
+        if (seen.get(pc as size) or 0) != step {
+            seen[pc as size] = step
+            match prog.insts.get(pc as size) or Match {
                 Jmp(to)     => next = to
                 Split(x, y) => {
                     work.push(y)
@@ -701,7 +701,7 @@ pub fn (re: Regex) is_match(text: string) -> bool {
         if clist.len() == 0 { break }
         step += 1
         for pc in clist {
-            match re.prog.insts.get(size(pc)) or Match {
+            match re.prog.insts.get(pc as size) or Match {
                 Byte(b)        => { if pos < text.len() && text[pos] == b { add_pc(re.prog, &nlist, &nseen, &work, step, pc + 1, text, pos + 1) } }
                 Any            => { if pos < text.len() { add_pc(re.prog, &nlist, &nseen, &work, step, pc + 1, text, pos + 1) } }
                 Class(rs, neg) => { if pos < text.len() && in_class(rs, neg, text[pos]) { add_pc(re.prog, &nlist, &nseen, &work, step, pc + 1, text, pos + 1) } }
@@ -773,17 +773,17 @@ pub fn (m: Match) group_text(s: string, i: size) -> Option[string] {
 
 /// The number of capture groups in the pattern.
 pub fn (re: Regex) group_count() -> size {
-    return size(re.groups)
+    return re.groups as size
 }
 
 fn (re: Regex) to_match(caps: List[int]) -> Match {
     let mut groups = List[Option[(size, size)]]()
     for g in 1..=re.groups {
-        let gs = caps.get(size(2 * g)) or -1
-        let ge = caps.get(size(2 * g + 1)) or -1
-        if gs < 0 || ge < 0 { groups.push(None) } else { groups.push(Some((size(gs), size(ge)))) }
+        let gs = caps.get((2 * g) as size) or -1
+        let ge = caps.get((2 * g + 1) as size) or -1
+        if gs < 0 || ge < 0 { groups.push(None) } else { groups.push(Some((gs as size, ge as size))) }
     }
-    return Match{ start: size(caps.get(0) or 0), end: size(caps.get(1) or 0), groups: groups }
+    return Match{ start: (caps.get(0) or 0) as size, end: (caps.get(1) or 0) as size, groups: groups }
 }
 
 /// The leftmost match in text, if any.
@@ -811,7 +811,7 @@ pub fn (re: Regex) find_all(text: string) -> List[Match] {
     let mut a = threads(n)
     let mut b = threads(n)
     let mut step = 0
-    let empty = List.filled(size(re.prog.slots), -1)
+    let empty = List.filled(re.prog.slots as size, -1)
     let mut pos: size = 0
     while pos <= text.len() {
         let caps = re.run_in(&a, &b, &step, empty, text, pos) or break

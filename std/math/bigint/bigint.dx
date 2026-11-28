@@ -98,7 +98,7 @@ pub fn from_u128(x: u128) -> Int {
 
 /// The Int of an i128.
 pub fn from_i128(x: i128) -> Int {
-    if x >= 0 { return from_u128(u128(x)) }
+    if x >= 0 { return from_u128(x as u128) }
     // The magnitude of the least i128 does not fit an i128.
     let mut r = from_u128(u128.wrapping_sub(0, u128.truncate(x)))
     r.neg = true
@@ -106,34 +106,34 @@ pub fn from_i128(x: i128) -> Int {
 }
 
 /// The Int of an i64.
-pub fn from_i64(x: i64) -> Int { return from_i128(i128(x)) }
+pub fn from_i64(x: i64) -> Int { return from_i128(x as i128) }
 
 /// The Int of an int.
-pub fn from_int(x: int) -> Int { return from_i128(i128(x)) }
+pub fn from_int(x: int) -> Int { return from_i128(x as i128) }
 
 /// The Int of a uint.
-pub fn from_uint(x: uint) -> Int { return from_u64(u64(x)) }
+pub fn from_uint(x: uint) -> Int { return from_u64(x as u64) }
 
 /// The Int of a size.
-pub fn from_size(x: size) -> Int { return from_u64(u64(x)) }
+pub fn from_size(x: size) -> Int { return from_u64(x as u64) }
 
 /// The Int of an i32.
-pub fn from_i32(x: i32) -> Int { return from_i128(i128(x)) }
+pub fn from_i32(x: i32) -> Int { return from_i128(x as i128) }
 
 /// The Int of an i16.
-pub fn from_i16(x: i16) -> Int { return from_i128(i128(x)) }
+pub fn from_i16(x: i16) -> Int { return from_i128(x as i128) }
 
 /// The Int of an i8.
-pub fn from_i8(x: i8) -> Int { return from_i128(i128(x)) }
+pub fn from_i8(x: i8) -> Int { return from_i128(x as i128) }
 
 /// The Int of a u32.
-pub fn from_u32(x: u32) -> Int { return from_u64(u64(x)) }
+pub fn from_u32(x: u32) -> Int { return from_u64(x as u64) }
 
 /// The Int of a u16.
-pub fn from_u16(x: u16) -> Int { return from_u64(u64(x)) }
+pub fn from_u16(x: u16) -> Int { return from_u64(x as u64) }
 
 /// The Int of a u8.
-pub fn from_u8(x: u8) -> Int { return from_u64(u64(x)) }
+pub fn from_u8(x: u8) -> Int { return from_u64(x as u64) }
 
 /// The integer part of x, towards zero; None for a NaN or an infinity.
 pub fn from_f64(x: f64) -> Option[Int] {
@@ -165,9 +165,9 @@ fn chunk_of(base: u64) -> (u64, size) {
 }
 
 fn digit_value(b: u8) -> u64 {
-    if b >= '0' && b <= '9' { return u64(b - '0') }
-    if b >= 'a' && b <= 'z' { return u64(b - 'a') + 10 }
-    if b >= 'A' && b <= 'Z' { return u64(b - 'A') + 10 }
+    if b >= '0' && b <= '9' { return (b - '0') as u64 }
+    if b >= 'a' && b <= 'z' { return (b - 'a') as u64 + 10 }
+    if b >= 'A' && b <= 'Z' { return (b - 'A') as u64 + 10 }
     return 99
 }
 
@@ -202,7 +202,7 @@ fn parse_digits(s: string, from: size, to: size, base: u64, chunk: u64, per: siz
     let rest = parse_digits(s, to - low, to, base, chunk, per)?
     let mut b = List[u64]()
     b.push(chunk)
-    return Ok(add_mag(mul_mag(high, pow_mag(b, u64(low / per))), rest))
+    return Ok(add_mag(mul_mag(high, pow_mag(b, (low / per) as u64)), rest))
 }
 
 /// The Int a text names in the given base, 2 to 36: an optional `+` or
@@ -217,8 +217,8 @@ pub fn parse_base(s: string, base: int) -> Result[Int, Error] {
         from = 1
     }
     if from == s.len() { return Err(Syntax(from)) }
-    let (chunk, per) = chunk_of(u64(base))
-    let m = parse_digits(s, from, s.len(), u64(base), chunk, per)?
+    let (chunk, per) = chunk_of(base as u64)
+    let m = parse_digits(s, from, s.len(), base as u64, chunk, per)?
     return Ok(make(neg, m))
 }
 
@@ -238,7 +238,7 @@ pub fn (x: Int) to_string_base(base: int) -> string {
     if base < 2 || base > 36 { panic(f"bigint: base {base} is not between 2 and 36") }
     if x.mag.len() == 0 { return "0" }
     let digits = "0123456789abcdefghijklmnopqrstuvwxyz"
-    let b = u64(base)
+    let b = base as u64
     let (chunk, per) = chunk_of(b)
     // The digits come out last first.
     let mut rev = strbuf()
@@ -249,7 +249,7 @@ pub fn (x: Int) to_string_base(base: int) -> string {
         let mut v = r
         for _ in 0..per {
             if v == 0 && m.len() == 0 { break }
-            rev.push_byte(digits[size(v % b)])
+            rev.push_byte(digits[(v % b) as size])
             v = v / b
         }
     }
@@ -282,7 +282,7 @@ pub fn from_bytes_be(b: string) -> Int {
     let mut m = List[u64].filled((b.len() + 7) / 8, 0)
     for i in 0..b.len() {
         let at = b.len() - 1 - i
-        m[at / 8] = m[at / 8] | (u64(b[i]) << u64(8 * (at % 8)))
+        m[at / 8] = m[at / 8] | (b[i] as u64 << (8 * (at % 8)) as u64)
     }
     trim(&m)
     return Int{ neg: false, mag: m }
@@ -291,7 +291,7 @@ pub fn from_bytes_be(b: string) -> Int {
 /// The non-negative Int whose little-endian bytes are b.
 pub fn from_bytes_le(b: string) -> Int {
     let mut m = List[u64].filled((b.len() + 7) / 8, 0)
-    for i in 0..b.len() { m[i / 8] = m[i / 8] | (u64(b[i]) << u64(8 * (i % 8))) }
+    for i in 0..b.len() { m[i / 8] = m[i / 8] | (b[i] as u64 << (8 * (i % 8)) as u64) }
     trim(&m)
     return Int{ neg: false, mag: m }
 }
@@ -304,7 +304,7 @@ pub fn (x: Int) to_bytes_be() -> string {
     let mut i = n
     while i > 0 {
         i -= 1
-        sb.push_byte(u8.truncate(x.mag[i / 8] >> u64(8 * (i % 8))))
+        sb.push_byte(u8.truncate(x.mag[i / 8] >> (8 * (i % 8)) as u64))
     }
     return sb.into_string()
 }
@@ -313,7 +313,7 @@ pub fn (x: Int) to_bytes_be() -> string {
 pub fn (x: Int) to_bytes_le() -> string {
     let n = (x.bit_len() + 7) / 8
     let mut sb = strbuf()
-    for i in 0..n { sb.push_byte(u8.truncate(x.mag[i / 8] >> u64(8 * (i % 8)))) }
+    for i in 0..n { sb.push_byte(u8.truncate(x.mag[i / 8] >> (8 * (i % 8)) as u64)) }
     return sb.into_string()
 }
 
@@ -335,8 +335,8 @@ pub fn (x: Int) to_bytes_be_padded(n: size) -> Result[string, Error] {
 pub fn (x: Int) to_u128() -> Result[u128, Error] {
     if x.neg || x.mag.len() > 2 { return Err(Range) }
     let mut v: u128 = 0
-    if x.mag.len() > 0 { v = u128(x.mag[0]) }
-    if x.mag.len() > 1 { v = v | (u128(x.mag[1]) << 64) }
+    if x.mag.len() > 0 { v = x.mag[0] as u128 }
+    if x.mag.len() > 1 { v = v | (x.mag[1] as u128 << 64) }
     return Ok(v)
 }
 
@@ -344,15 +344,15 @@ pub fn (x: Int) to_u128() -> Result[u128, Error] {
 pub fn (x: Int) to_i128() -> Result[i128, Error] {
     if x.mag.len() > 2 { return Err(Range) }
     let mut v: u128 = 0
-    if x.mag.len() > 0 { v = u128(x.mag[0]) }
-    if x.mag.len() > 1 { v = v | (u128(x.mag[1]) << 64) }
+    if x.mag.len() > 0 { v = x.mag[0] as u128 }
+    if x.mag.len() > 1 { v = v | (x.mag[1] as u128 << 64) }
     let top: u128 = 1 << 127
     if x.neg {
         if v > top { return Err(Range) }
         return Ok(i128.truncate(u128.wrapping_sub(0, v)))
     }
     if v >= top { return Err(Range) }
-    return Ok(i128(v))
+    return Ok(v as i128)
 }
 
 fn (x: Int) signed_within(lo: i128, hi: i128) -> Result[i128, Error] {
@@ -363,27 +363,27 @@ fn (x: Int) signed_within(lo: i128, hi: i128) -> Result[i128, Error] {
 
 /// x as an i64, or an error when it does not fit.
 pub fn (x: Int) to_i64() -> Result[i64, Error] {
-    return Ok(i64(x.signed_within(-9223372036854775808, 9223372036854775807)?))
+    return Ok(x.signed_within(-9223372036854775808, 9223372036854775807)? as i64)
 }
 
 /// x as an int, or an error when it does not fit.
 pub fn (x: Int) to_int() -> Result[int, Error] {
-    return Ok(int(x.signed_within(-9223372036854775808, 9223372036854775807)?))
+    return Ok(x.signed_within(-9223372036854775808, 9223372036854775807)? as int)
 }
 
 /// x as an i32, or an error when it does not fit.
 pub fn (x: Int) to_i32() -> Result[i32, Error] {
-    return Ok(i32(x.signed_within(-2147483648, 2147483647)?))
+    return Ok(x.signed_within(-2147483648, 2147483647)? as i32)
 }
 
 /// x as an i16, or an error when it does not fit.
 pub fn (x: Int) to_i16() -> Result[i16, Error] {
-    return Ok(i16(x.signed_within(-32768, 32767)?))
+    return Ok(x.signed_within(-32768, 32767)? as i16)
 }
 
 /// x as an i8, or an error when it does not fit.
 pub fn (x: Int) to_i8() -> Result[i8, Error] {
-    return Ok(i8(x.signed_within(-128, 127)?))
+    return Ok(x.signed_within(-128, 127)? as i8)
 }
 
 /// x as a u64, or an error when it is negative or too large.
@@ -395,33 +395,33 @@ pub fn (x: Int) to_u64() -> Result[u64, Error] {
 
 /// x as a uint, or an error when it is negative or too large.
 pub fn (x: Int) to_uint() -> Result[uint, Error] {
-    return Ok(uint(x.to_u64()?))
+    return Ok(x.to_u64()? as uint)
 }
 
 /// x as a size, or an error when it is negative or too large.
 pub fn (x: Int) to_size() -> Result[size, Error] {
-    return Ok(size(x.to_u64()?))
+    return Ok(x.to_u64()? as size)
 }
 
 /// x as a u32, or an error when it is negative or too large.
 pub fn (x: Int) to_u32() -> Result[u32, Error] {
     let v = x.to_u64()?
     if v > 0xFFFFFFFF { return Err(Range) }
-    return Ok(u32(v))
+    return Ok(v as u32)
 }
 
 /// x as a u16, or an error when it is negative or too large.
 pub fn (x: Int) to_u16() -> Result[u16, Error] {
     let v = x.to_u64()?
     if v > 0xFFFF { return Err(Range) }
-    return Ok(u16(v))
+    return Ok(v as u16)
 }
 
 /// x as a u8, or an error when it is negative or too large.
 pub fn (x: Int) to_u8() -> Result[u8, Error] {
     let v = x.to_u64()?
     if v > 0xFF { return Err(Range) }
-    return Ok(u8(v))
+    return Ok(v as u8)
 }
 
 /// The f64 nearest to x, ties to even; an infinity when x is beyond
@@ -430,7 +430,7 @@ pub fn (x: Int) to_f64() -> f64 {
     let bits = x.bit_len()
     let mut f: f64 = 0.0
     if bits <= 64 {
-        if bits > 0 { f = f64(x.mag[0]) }
+        if bits > 0 { f = x.mag[0] as f64 }
     } else {
         // The top 64 bits, with a low bit that says whether anything
         // was cut: enough for the conversion to round as if it saw all.
@@ -438,7 +438,7 @@ pub fn (x: Int) to_f64() -> f64 {
         let top = shr_mag(x.mag, shift)
         let mut t = top[0]
         if any_low_bits(x.mag, shift) { t = t | 1 }
-        f = f64(t) * math.pow(2.0, f64(shift))
+        f = t as f64 * math.pow(2.0, shift as f64)
     }
     if x.neg { return -f }
     return f
@@ -712,7 +712,7 @@ pub fn (x: Int) bit_not() -> Int {
 /// has ones without end at the top.
 pub fn (x: Int) bit(i: size) -> bool {
     let b = x.twos_base()
-    return (twos_limb(x.neg, b, i / 64) >> u64(i % 64)) & 1 == 1
+    return (twos_limb(x.neg, b, i / 64) >> (i % 64) as u64) & 1 == 1
 }
 
 /// x with bit i set to v.
@@ -726,7 +726,7 @@ pub fn (x: Int) with_bit(i: size, v: bool) -> Int {
 /// zero.
 pub fn (x: Int) trailing_zeros() -> Option[size] {
     for i in 0..x.mag.len() {
-        if x.mag[i] != 0 { return Some(i * 64 + size(math.trailing_zeros(x.mag[i]))) }
+        if x.mag[i] != 0 { return Some(i * 64 + math.trailing_zeros(x.mag[i]) as size) }
     }
     return None
 }
@@ -812,7 +812,7 @@ pub fn (x: Int) mod_pow(e: Int, m: Int) -> Option[Int] {
     while i > 0 {
         i -= 1
         acc = rem_mag(mul_mag(acc, acc), m.mag)
-        if (e.mag[i / 64] >> u64(i % 64)) & 1 == 1 { acc = rem_mag(mul_mag(acc, base.mag), m.mag) }
+        if (e.mag[i / 64] >> (i % 64) as u64) & 1 == 1 { acc = rem_mag(mul_mag(acc, base.mag), m.mag) }
     }
     return Some(make(false, acc))
 }
@@ -836,9 +836,9 @@ pub fn (x: Int) nth_root(n: u64) -> Option[Int] {
     }
     if x.mag.len() == 0 || n == 1 { return Some(x.copy()) }
     let bits = x.bit_len()
-    if u64(bits) <= n { return Some(one()) }
+    if bits as u64 <= n { return Some(one()) }
     // Start above the root and come down: 2^ceil(bits/n).
-    let mut r = one().shl(size((u64(bits) + n - 1) / n))
+    let mut r = one().shl(((bits as u64 + n - 1) / n) as size)
     let k = from_u64(n)
     let k1 = from_u64(n - 1)
     loop {
@@ -887,7 +887,7 @@ let small_primes: [24]u64 = [
 ]
 
 fn mul_mod64(a: u64, b: u64, m: u64) -> u64 {
-    return lo(u128.wrapping_mul(u128(a), u128(b)) % u128(m))
+    return lo(u128.wrapping_mul(a as u128, b as u128) % m as u128)
 }
 
 fn pow_mod64(base: u64, e: u64, m: u64) -> u64 {
@@ -923,7 +923,7 @@ fn is_prime64(n: u64) -> bool {
     }
     if n < 97 * 97 { return true }
     let s = math.trailing_zeros(n - 1)
-    let d = (n - 1) >> u64(s)
+    let d = (n - 1) >> s as u64
     let bases: [12]u64 = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37]
     for i in 0..bases.len() {
         if !strong_probable_prime64(n, bases[i], d, s) { return false }

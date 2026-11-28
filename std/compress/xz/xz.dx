@@ -107,7 +107,7 @@ fn emit(cur0: own strbuf, chunks: mut List[string], data: string) -> strbuf {
 }
 
 fn u32_at(s: string, at: size) -> u32 {
-    return u32(s[at]) | u32(s[at + 1]) << 8 | u32(s[at + 2]) << 16 | u32(s[at + 3]) << 24
+    return s[at] as u32 | s[at + 1] as u32 << 8 | s[at + 2] as u32 << 16 | s[at + 3] as u32 << 24
 }
 
 // vli reads a number of up to nine bytes, seven bits each, at
@@ -115,11 +115,11 @@ fn u32_at(s: string, at: size) -> u32 {
 // it, and (0, 0) when it is malformed.
 fn vli(data: string, at: size, end: size) -> Option[(u64, size)] {
     let mut v: u64 = 0
-    for i in 0..size(9) {
+    for i in 0..9 as size {
         if at + i >= end { return None }
         let b = data[at + i]
         if b == 0 && i > 0 { return Some((0, 0)) }
-        v |= u64(b & 0x7F) << (7 * u64(i))
+        v |= (b & 0x7F) as u64 << (7 * i as u64)
         if b & 0x80 == 0 { return Some((v, i + 1)) }
     }
     return Some((0, 0))
@@ -186,7 +186,7 @@ fn (f: mut Filter) x86(out: mut strbuf, data: string) -> size {
         let top = data[at + 4]
         let allowed = (mask >> 1) & 7
         if msb(top) && allowed != 3 && allowed < 5 && (mask >> 1) < 0x10 {
-            let mut src = u32(top) << 24 | u32(data[at + 3]) << 16 | u32(data[at + 2]) << 8 | u32(data[at + 1])
+            let mut src = top as u32 << 24 | data[at + 3] as u32 << 16 | data[at + 2] as u32 << 8 | data[at + 1] as u32
             let mut dest: u32 = 0
             loop {
                 dest = u32.wrapping_sub(src, u32.wrapping_add(here, 5))
@@ -194,7 +194,7 @@ fn (f: mut Filter) x86(out: mut strbuf, data: string) -> size {
                 let which = mask >> 1
                 let i: u32 = if which == 0 { 0 } else if which == 1 { 1 } else if which < 4 { 2 } else { 3 }
                 if !msb(u8.truncate(dest >> (24 - i * 8))) { break }
-                src = dest ^ u32.wrapping_sub(u32(1) << (32 - i * 8), 1)
+                src = dest ^ u32.wrapping_sub(1 as u32 << (32 - i * 8), 1)
             }
             out.push(data[from..at + 1])
             out.push_byte(u8.truncate(dest))
@@ -224,10 +224,10 @@ fn (f: mut Filter) words(out: mut strbuf, data: string) -> size {
     let mut from: size = 0
     let step: size = if f.id == f_armthumb { 2 } else { 4 }
     while at + 4 <= n {
-        let b0 = u32(data[at])
-        let b1 = u32(data[at + 1])
-        let b2 = u32(data[at + 2])
-        let b3 = u32(data[at + 3])
+        let b0 = data[at] as u32
+        let b1 = data[at + 1] as u32
+        let b2 = data[at + 2] as u32
+        let b3 = data[at + 3] as u32
         let pc = u32.wrapping_add(f.pos, u32.truncate(at))
         let mut hit = false
         let mut w: u32 = 0
@@ -308,7 +308,7 @@ fn (f: mut Filter) words(out: mut strbuf, data: string) -> size {
 fn (f: mut Filter) apply(data: string, last: bool) -> string {
     let mut out = strbuf()
     if f.id == f_delta {
-        let mut at = size(f.pos)
+        let mut at = f.pos as size
         for i in 0..data.len() {
             let b = u8.wrapping_add(data[i], f.ring[(at + 256 - f.dist) & 255])
             f.ring[at & 255] = b
@@ -557,31 +557,31 @@ fn (r: mut Reader[R]) block_header(len: size, here: size) -> Result[(), Error] {
         q += n
     }
     r.filters.clear()
-    let count = size(flags & 3) + 1
+    let count = (flags & 3) as size + 1
     let mut has_lzma2 = false
     for i in 0..count {
         let (id, n) = vli(h, q, end) or (0, 0)
         if n == 0 { return corrupt(here, "a bad filter in a block header") }
         q += n
         let (plen, m) = vli(h, q, end) or (0, 0)
-        if m == 0 || plen > u64(end - q - m) { return corrupt(here, "a bad filter in a block header") }
+        if m == 0 || plen > (end - q - m) as u64 { return corrupt(here, "a bad filter in a block header") }
         q += m
-        let props = h[q..q + size(plen)]
-        q += size(plen)
+        let props = h[q..q + plen as size]
+        q += plen as size
         if id == 0x21 {
             if i + 1 != count || props.len() != 1 || props[0] > 40 { return corrupt(here, "a bad LZMA2 filter in a block header") }
-            let b = u64(props[0])
+            let b = props[0] as u64
             let need: u64 = if b == 40 { 0xFFFFFFFF } else { (2 | (b & 1)) << (b / 2 + 11) }
-            if need > u64(r.dict_max) { return Err(Dictionary(need: size(need), limit: r.dict_max)) }
-            r.dict = size(need)
+            if need > r.dict_max as u64 { return Err(Dictionary(need: need as size, limit: r.dict_max)) }
+            r.dict = need as size
             has_lzma2 = true
             continue
         }
         if i + 1 == count { return corrupt(here, "a block whose last filter is not LZMA2") }
-        let mut f = Filter{ id: int(id & 0xFF), dist: 0, ring: List[u8](), pos: 0, held: "", mask: 0, prev: 0xFFFFFFFB }
+        let mut f = Filter{ id: (id & 0xFF) as int, dist: 0, ring: List[u8](), pos: 0, held: "", mask: 0, prev: 0xFFFFFFFB }
         if id == 3 {
             if props.len() != 1 { return corrupt(here, "a bad delta filter in a block header") }
-            f.dist = size(props[0]) + 1
+            f.dist = props[0] as size + 1
             for _ in 0..256 { f.ring.push(0) }
         } else if id == 4 || id == 5 || id == 7 || id == 8 || id == 9 || id == 10 {
             if props.len() == 4 {
@@ -631,7 +631,7 @@ fn check_len(check: int) -> size {
 fn (r: mut Reader[R]) chunk(here: size) -> Result[bool, Error] {
     let have = r.buf.len() - r.pos
     if have < 1 { return Ok(false) }
-    let control = size(r.buf[r.pos])
+    let control = r.buf[r.pos] as size
     if control == 0 {
         r.pos += 1
         r.collect(true, true)
@@ -641,7 +641,7 @@ fn (r: mut Reader[R]) chunk(here: size) -> Result[bool, Error] {
     if control < 0x80 {
         if control > 2 { return corrupt(here, "an unknown LZMA2 chunk") }
         if have < 3 { return Ok(false) }
-        let len = (size(r.buf[r.pos + 1]) << 8 | size(r.buf[r.pos + 2])) + 1
+        let len = (r.buf[r.pos + 1] as size << 8 | r.buf[r.pos + 2] as size) + 1
         if have < 3 + len { return Ok(false) }
         if control == 1 {
             // A new dictionary also wants new properties before the
@@ -663,8 +663,8 @@ fn (r: mut Reader[R]) chunk(here: size) -> Result[bool, Error] {
     }
     let head: size = if control >= 0xC0 { 6 } else { 5 }
     if have < head { return Ok(false) }
-    let unpacked = ((control & 31) << 16 | size(r.buf[r.pos + 1]) << 8 | size(r.buf[r.pos + 2])) + 1
-    let packed = (size(r.buf[r.pos + 3]) << 8 | size(r.buf[r.pos + 4])) + 1
+    let unpacked = ((control & 31) << 16 | r.buf[r.pos + 1] as size << 8 | r.buf[r.pos + 2] as size) + 1
+    let packed = (r.buf[r.pos + 3] as size << 8 | r.buf[r.pos + 4] as size) + 1
     if have < head + packed { return Ok(false) }
     if control >= 0xE0 {
         r.floor = r.total()
@@ -694,7 +694,7 @@ fn (r: mut Reader[R]) chunk(here: size) -> Result[bool, Error] {
     let mut end = ip
     let mut rest = r.z.c.code
     if r.z.c.range < 16777216 && end < packed {
-        rest = rest << 8 | u32(data[end])
+        rest = rest << 8 | data[end] as u32
         end += 1
     }
     if made != unpacked || end != packed || rest != 0 { return corrupt(here, "an LZMA2 chunk that does not end where it says") }
@@ -714,7 +714,7 @@ fn (r: mut Reader[R]) step() -> Result[(), Error] {
             if r.buf[r.pos..r.pos + 6] != "\xfd7zXZ\x00" { return corrupt(here, "not an xz file") }
             if hash.crc32(r.buf[r.pos + 6..r.pos + 8]) != u32_at(r.buf, r.pos + 8) { return Err(Checksum(of: "CRC32 of the header")) }
             if r.buf[r.pos + 6] != 0 || r.buf[r.pos + 7] & 0xF0 != 0 { return corrupt(here, "reserved bits in the stream flags") }
-            let check = int(r.buf[r.pos + 7])
+            let check = r.buf[r.pos + 7] as int
             if check != 0 && check != 1 && check != 4 && check != 10 { return Err(Unsupported(why: f"the check type {check} is not supported")) }
             r.check = check
             r.flags = r.buf[r.pos + 6..r.pos + 8].copy()
@@ -727,7 +727,7 @@ fn (r: mut Reader[R]) step() -> Result[(), Error] {
         if have >= 6 && r.buf[r.pos..r.pos + 6] != "\xfd7zXZ\x00" { return corrupt(here, "not an xz file") }
     } else if r.state == s_block {
         if have >= 1 {
-            let first = size(r.buf[r.pos])
+            let first = r.buf[r.pos] as size
             if first == 0 {
                 r.index_at = here
                 r.index_crc = hash.crc32_update(0, "\x00")
@@ -751,17 +751,17 @@ fn (r: mut Reader[R]) step() -> Result[(), Error] {
             for i in 0..pad {
                 if r.buf[r.pos + i] != 0 { return corrupt(here, "padding that is not zero after a block") }
             }
-            if r.want_packed != 0xFFFFFFFFFFFFFFFF && r.want_packed != u64(packed) { return corrupt(here, "a block whose compressed size is not what its header says") }
-            if r.want_size != 0xFFFFFFFFFFFFFFFF && r.want_size != u64(r.block_size) { return corrupt(here, "a block whose size is not what its header says") }
+            if r.want_packed != 0xFFFFFFFFFFFFFFFF && r.want_packed != packed as u64 { return corrupt(here, "a block whose compressed size is not what its header says") }
+            if r.want_size != 0xFFFFFFFFFFFFFFFF && r.want_size != r.block_size as u64 { return corrupt(here, "a block whose size is not what its header says") }
             let c = r.pos + pad
             if r.check == 1 {
                 if r.crc32 != u32_at(r.buf, c) { return Err(Checksum(of: "CRC32 of a block")) }
             } else if r.check == 4 {
-                if r.crc64 != u64(u32_at(r.buf, c)) | u64(u32_at(r.buf, c + 4)) << 32 { return Err(Checksum(of: "CRC64 of a block")) }
+                if r.crc64 != u32_at(r.buf, c) as u64 | u32_at(r.buf, c + 4) as u64 << 32 { return Err(Checksum(of: "CRC64 of a block")) }
             } else if r.check == 10 {
                 if r.sha.sum() != r.buf[c..c + 32] { return Err(Checksum(of: "SHA-256 of a block")) }
             }
-            r.blocks.push((u64(r.head_len + packed + clen), u64(r.block_size)))
+            r.blocks.push(((r.head_len + packed + clen) as u64, r.block_size as u64))
             r.pos += pad + clen
             r.state = s_block
             return Ok
@@ -770,7 +770,7 @@ fn (r: mut Reader[R]) step() -> Result[(), Error] {
         if r.index_left == 0xFFFFFFFFFFFFFFFF {
             // The number of records, which is the number of blocks.
             if let Some((v, n)) = vli(r.buf, r.pos, r.buf.len()) {
-                if n == 0 || v != u64(r.blocks.len()) { return corrupt(here, "an index that does not list the blocks of the stream") }
+                if n == 0 || v != r.blocks.len() as u64 { return corrupt(here, "an index that does not list the blocks of the stream") }
                 r.index_crc = hash.crc32_update(r.index_crc, r.buf[r.pos..r.pos + n])
                 r.index_size += n
                 r.pos += n
@@ -810,7 +810,7 @@ fn (r: mut Reader[R]) step() -> Result[(), Error] {
             if f[10] != 'Y' || f[11] != 'Z' { return corrupt(here, "a stream without its footer") }
             if hash.crc32(f[4..10]) != u32_at(f, 0) { return Err(Checksum(of: "CRC32 of the footer")) }
             if f[8..10] != r.flags { return corrupt(here, "a footer whose flags are not the header's") }
-            if (size(u32_at(f, 4)) + 1) * 4 != r.index_size { return corrupt(here, "a footer that does not point at the index") }
+            if (u32_at(f, 4) as size + 1) * 4 != r.index_size { return corrupt(here, "a footer that does not point at the index") }
             r.pos += 12
             r.streams += 1
             r.state = s_padding
@@ -834,10 +834,10 @@ fn (r: mut Reader[R]) step() -> Result[(), Error] {
     } else if r.state == s_alone {
         if have >= 13 {
             if !r.z.set_props(r.buf[r.pos], false) { return corrupt(here, "not an lzma file") }
-            let need = size(u32_at(r.buf, r.pos + 1))
+            let need = u32_at(r.buf, r.pos + 1) as size
             if need > r.dict_max { return Err(Dictionary(need: need, limit: r.dict_max)) }
             r.dict = if need < 4096 { 4096 } else { need }
-            r.left = u64(u32_at(r.buf, r.pos + 5)) | u64(u32_at(r.buf, r.pos + 9)) << 32
+            r.left = u32_at(r.buf, r.pos + 5) as u64 | u32_at(r.buf, r.pos + 9) as u64 << 32
             r.z.reset()
             r.pos += 13
             r.state = s_alone_body
@@ -859,7 +859,7 @@ fn (r: mut Reader[R]) step() -> Result[(), Error] {
             if r.z.c.range < 16777216 {
                 if have >= 1 {
                     r.z.c.range = r.z.c.range << 8
-                    r.z.c.code = r.z.c.code << 8 | u32(r.buf[r.pos])
+                    r.z.c.code = r.z.c.code << 8 | r.buf[r.pos] as u32
                     r.pos += 1
                     return Ok
                 }
@@ -880,7 +880,7 @@ fn (r: mut Reader[R]) step() -> Result[(), Error] {
                 if r.z.c.range < 16777216 {
                     if have >= 1 {
                         r.z.c.range = r.z.c.range << 8
-                        r.z.c.code = r.z.c.code << 8 | u32(r.buf[r.pos])
+                        r.z.c.code = r.z.c.code << 8 | r.buf[r.pos] as u32
                         r.pos += 1
                         return Ok
                     }
@@ -900,13 +900,13 @@ fn (r: mut Reader[R]) step() -> Result[(), Error] {
                 return Ok
             }
             // Sixty-four kilobytes at a time.
-            let hard: size = if !known { 1 << 62 } else if r.left > 1 << 62 { 1 << 62 } else { size(r.left) }
+            let hard: size = if !known { 1 << 62 } else if r.left > 1 << 62 { 1 << 62 } else { r.left as size }
             let cur = r.cur.pop() or strbuf()
             let (left, code, ip, made) = run(&r.z.probs, &r.z.c, cur, &r.chunks, r.dropped, r.oldest(), r.dict, r.buf, r.pos, r.src_ended, 65536, hard)
             r.cur.push(left)
             if code == lz_short { return Err(r.truncated()) }
             if code != lz_more && code != lz_end { return corrupt(here, lz_message(code)) }
-            if known { r.left -= u64(made) }
+            if known { r.left -= made as u64 }
             r.pos = ip
             if code == lz_end {
                 if known && r.left != 0 { return corrupt(here, "an end marker before the size the header announces") }

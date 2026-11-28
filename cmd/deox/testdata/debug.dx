@@ -19,7 +19,7 @@ fn inner(n: int, names: List[string]) -> int {
     if total > 5 {
         panic(f"boom {label}")
     }
-    return total + int(names.len())
+    return total + names.len() as int
 }
 
 fn outer(n: int) -> int {

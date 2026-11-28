@@ -32,7 +32,7 @@ fn fill(s: mut Slot, n: int) -> size {
         Pair(a, count) => {
             count += 1
             bump(&count)
-            a.grow(n) + size(count)
+            a.grow(n) + count as size
         }
         Text(s)        => {
             s = s + "!"

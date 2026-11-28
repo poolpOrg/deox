@@ -66,7 +66,7 @@ pub fn new64(seed: u64) -> Hasher64 {
 
 /// Feeds data to the sum.
 pub fn (h: mut Hasher64) update(data: string) {
-    h.total = u64.wrapping_add(h.total, u64(data.len()))
+    h.total = u64.wrapping_add(h.total, data.len() as u64)
     if h.held.len() + data.len() < 32 {
         h.held = h.held + data
         return
@@ -122,11 +122,11 @@ pub fn (h: Hasher64) sum() -> u64 {
         at += 8
     }
     if at + 4 <= s.len() {
-        acc = u64.wrapping_add(u64.wrapping_mul(rotl64(acc ^ u64.wrapping_mul(u64(binary.u32_le(s, at)), p64_1), 23), p64_2), p64_3)
+        acc = u64.wrapping_add(u64.wrapping_mul(rotl64(acc ^ u64.wrapping_mul(binary.u32_le(s, at) as u64, p64_1), 23), p64_2), p64_3)
         at += 4
     }
     while at < s.len() {
-        acc = u64.wrapping_mul(rotl64(acc ^ u64.wrapping_mul(u64(s[at]), p64_5), 11), p64_1)
+        acc = u64.wrapping_mul(rotl64(acc ^ u64.wrapping_mul(s[at] as u64, p64_5), 11), p64_1)
         at += 1
     }
     acc ^= acc >> 33
@@ -163,7 +163,7 @@ pub fn new32(seed: u32) -> Hasher32 {
 
 /// Feeds data to the sum.
 pub fn (h: mut Hasher32) update(data: string) {
-    h.total = u64.wrapping_add(h.total, u64(data.len()))
+    h.total = u64.wrapping_add(h.total, data.len() as u64)
     if h.held.len() + data.len() < 16 {
         h.held = h.held + data
         return
@@ -214,7 +214,7 @@ pub fn (h: Hasher32) sum() -> u32 {
         at += 4
     }
     while at < s.len() {
-        acc = u32.wrapping_mul(rotl32(u32.wrapping_add(acc, u32.wrapping_mul(u32(s[at]), p32_5)), 11), p32_1)
+        acc = u32.wrapping_mul(rotl32(u32.wrapping_add(acc, u32.wrapping_mul(s[at] as u32, p32_5)), 11), p32_1)
         at += 1
     }
     acc ^= acc >> 15

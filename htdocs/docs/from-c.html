@@ -45,7 +45,7 @@ suite compiles.</p>
 <tr><td><code>long y = 7;</code></td><td><code>let mut y = 7</code></td></tr>
 <tr><td><code>uint64_t big = 1ULL &lt;&lt; 40;</code></td><td><code>let big: u64 = 1 &lt;&lt; 40</code></td></tr>
 <tr><td><code>unsigned char c = 'A';</code></td><td><code>let c: u8 = 'A'</code></td></tr>
-<tr><td><code>(double)x / 2.0</code></td><td><code>f64(x) / 2.0</code></td></tr>
+<tr><td><code>(double)x / 2.0</code></td><td><code>x as f64 / 2.0</code></td></tr>
 <tr><td><code>(uint8_t)(big + 300)</code></td><td><code>u8.truncate(big + 300)</code></td></tr>
 <tr><td><code>#define MAX_USERS 64</code></td><td><code>let max_users: size = 64</code></td></tr>
 <tr><td><code>typedef uint16_t port_t;</code> (an alias)</td><td><code>type Port = u16</code> (a distinct type)</td></tr>
@@ -62,7 +62,7 @@ suite compiles.</p>
 <tr><td><code>struct point p = { .x = 1, .y = 2 };</code></td><td><code>let mut p = Point{ x: 1, y: 2 }</code></td></tr>
 <tr><td><code>struct point q = p;</code></td><td><code>let q = p.copy()</code></td></tr>
 <tr><td><code>enum op { HALT, ADD, JUMP };</code></td><td><code>enum Op {</code></td></tr>
-<tr><td><code>(uint8_t)JUMP</code></td><td><code>u8(Op.Jump)</code></td></tr>
+<tr><td><code>(uint8_t)JUMP</code></td><td><code>Op.Jump as u8</code></td></tr>
 <tr><td><code>(enum op)code</code>, unchecked</td><td><code>Op.from_ordinal(code) or Halt</code></td></tr>
 <tr><td>a tagged union and a <code>switch</code> on the tag</td><td><code>enum Token {</code> and <code>match t {</code></td></tr>
 <tr><td><code>long (*f)(long)</code></td><td><code>f: fn(int) -&gt; int</code></td></tr>

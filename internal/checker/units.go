@@ -15,7 +15,7 @@ import (
 // vectors of exponents (types.UnitVec): + - % and the comparisons need
 // one unit on both sides, * and / combine them, a literal takes the
 // unit wanted of it beside + - % and none beside * and /, a unit's name
-// in an expression is the constant one of that unit, and T(x) attaches
+// in an expression is the constant one of that unit, and x as T attaches
 // or strips a unit without changing another. Units are erased before
 // code generation: f64[m] is an f64 to both backends.
 

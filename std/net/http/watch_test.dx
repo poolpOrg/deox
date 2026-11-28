@@ -9,7 +9,7 @@ import "time"
     // Armed and disarmed in time, any number of times.
     let w = keeper.watch()
     assert(w.arm(time.second) && w.disarm() && w.arm(time.second) && w.disarm(), "a deadline that is met")
-    assert(w.arm(time.Duration(0)) && !w.timed_out(), "no deadline at all")
+    assert(w.arm(0 as time.Duration) && !w.timed_out(), "no deadline at all")
     // One that passes closes the channel and ends the connection.
     assert(w.arm(20 * time.millisecond), "armed")
     discard <-w.stop()

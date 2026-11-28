@@ -64,13 +64,14 @@ fn (p: Point) norm(k: own f64) -&gt; f64 {
     return match shape {
     // &lt;- keyword.return
     //     ^ keyword.conditional
-        Circle(r) if r &gt; 0.0 =&gt; u8(r) + size.max
+        Circle(r) if r &gt; 0.0 =&gt; r as u8 + size.max
         // &lt;- constructor
         //     ^ variable
         //        ^ keyword.conditional
         //                   ^ operator
-        //                      ^ type.builtin
-        //                              ^ type.builtin
+        //                        ^ keyword.operator
+        //                           ^ type.builtin
+        //                                ^ type.builtin
         n @ 1..=9 =&gt; io.read(n)?
         // &lt;- variable
         //                 ^ function.method

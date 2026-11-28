@@ -27,7 +27,7 @@ fn main() {
     xs.push(Noisy{ name: "a" })
     xs.push(Noisy{ name: "b" })
     for i in 0..3 {
-        match xs.get(size(i)) {
+        match xs.get(i as size) {
             Some(n) => print(f"get {i} {n.name}")
             None    => print(f"get {i} none")
         }
@@ -54,7 +54,7 @@ fn main() {
     for i in 0..3 { pts.push(i) }
     ss.push(Shape.Line(pts, true))
     for i in 0..3 {
-        match ss.get(size(i)) {
+        match ss.get(i as size) {
             Some(s) => print(describe(s))
             None    => print("no shape")
         }

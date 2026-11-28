@@ -189,9 +189,9 @@ fn check_lengths(v: Variant, known: []Known, data: string) {
             assert(mixed.sum() == whole, f"{v.name}: {n} bytes, a slice from {cut}")
             // sum_into writes the digest and nothing after it.
             let mut out = [64]u8{}
-            for i in 0..size(64) { out[i] = 0xA5 }
+            for i in 0..64 as size { out[i] = 0xA5 }
             h.sum_into(&out)
-            for i in 0..size(64) {
+            for i in 0..64 as size {
                 let want: u8 = if i < v.size { whole[i] } else { 0xA5 }
                 assert(out[i] == want, f"{v.name}: byte {i} of sum_into after {n} bytes")
             }

@@ -57,13 +57,13 @@ fn run(args: List[string]) -> Result[string, Problem] {
         at = end
         step = step * 7 % 4099 + 1
     }
-    let out = whole.sum_len(size(n))
-    if pieces.sum_len(size(n)) != out { return problem("hashing in pieces gave another output") }
+    let out = whole.sum_len(n as size)
+    if pieces.sum_len(n as size) != out { return problem("hashing in pieces gave another output") }
     let mut stream = pieces.xof()
     let mut read = strbuf()
     let mut want: size = 1
-    while read.len() < size(n) {
-        let left = size(n) - read.len()
+    while read.len() < n as size {
+        let left = n as size - read.len()
         read.push(stream.take(if want < left { want } else { left }))
         want = want * 3 % 101 + 1
     }

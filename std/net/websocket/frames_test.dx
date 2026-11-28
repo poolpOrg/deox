@@ -123,7 +123,7 @@ fn cf(opcode: u8, fin: bool, payload: string) -> string {
 // them.
 fn close_frame(code: int, reason: string) -> string {
     let mut sb = strbuf()
-    binary.push_u16_be(&sb, u16(code))
+    binary.push_u16_be(&sb, code as u16)
     sb.push(reason)
     return cf(op_close, true, sb.into_string())
 }
@@ -139,11 +139,11 @@ fn odd(b0: u8, payload: string) -> string {
 
 fn expect(name: string, input: string, want: string) {
     let mut o = options()
-    o.write_timeout = time.Duration(0)
+    o.write_timeout = 0 as time.Duration
     // All at once, a few bytes at a time, and a byte at a time: where
     // the frames are cut on the wire changes nothing.
     for step in [65536, 7, 1] {
-        let (got, _) = served(input, size(step), o, None)
+        let (got, _) = served(input, step as size, o, None)
         assert(got == want, f"{name} (in steps of {step}): wrote {got}, want {want}")
     }
 }
@@ -163,7 +163,7 @@ fn expect(name: string, input: string, want: string) {
     // Every prefix of a header is a header not all there yet.
     let long = encode(op_binary, true, false, strings.repeat("x", 70000), Some(key))
     for n in 0..14 {
-        match parse_header(long[..size(n)], 0) {
+        match parse_header(long[..n as size], 0) {
             Ok(got)   => match got { Some(_) => panic(f"a header from {n} bytes"), None => { } }
             Err(what) => panic(what)
         }
@@ -220,7 +220,7 @@ fn expect(name: string, input: string, want: string) {
     expect("binary", cf(op_binary, true, "\x00\xff\xfe") + bye, "B:\x00\xff\xfe|C:1000")
     expect("empty", cf(op_text, true, "") + bye, "T:|C:1000")
     for n in [125, 126, 127, 128, 65535, 65536] {
-        let body = strings.repeat("*", size(n))
+        let body = strings.repeat("*", n as size)
         let (got, _) = served(cf(op_text, true, body) + bye, 997, options(), None)
         assert(got == "T:" + body + "|C:1000", f"a text message of {n} bytes")
     }
@@ -264,15 +264,15 @@ fn expect(name: string, input: string, want: string) {
     let ping = cf(op_ping, true, "")
     // Reserved bits, alone and after a message that is still answered.
     for rsv in [0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70] {
-        expect(f"text with reserved bits {rsv}", odd(0x81 | u8(rsv), "Hello"), "C:1002")
-        expect(f"reserved bits {rsv} after a message", hello + odd(0x81 | u8(rsv), "Hello") + ping, "T:Hello|C:1002")
+        expect(f"text with reserved bits {rsv}", odd(0x81 | rsv as u8, "Hello"), "C:1002")
+        expect(f"reserved bits {rsv} after a message", hello + odd(0x81 | rsv as u8, "Hello") + ping, "T:Hello|C:1002")
     }
     expect("ping with a reserved bit", odd(0x89 | 0x40, "x"), "C:1002")
     expect("close with reserved bits", odd(0x88 | 0x70, "\x03\xe8"), "C:1002")
     // Reserved opcodes.
     for op in [3, 4, 5, 6, 7, 11, 12, 13, 14, 15] {
-        expect(f"opcode {op}", odd(0x80 | u8(op), ""), "C:1002")
-        expect(f"opcode {op} after a message", hello + odd(0x80 | u8(op), "payload") + ping, "T:Hello|C:1002")
+        expect(f"opcode {op}", odd(0x80 | op as u8, ""), "C:1002")
+        expect(f"opcode {op} after a message", hello + odd(0x80 | op as u8, "payload") + ping, "T:Hello|C:1002")
     }
     // Fragmentation gone wrong.
     expect("a fragmented ping", cf(op_ping, false, "a") + cf(op_continuation, true, "b"), "C:1002")
@@ -445,7 +445,7 @@ fn zf(p: mut Packer, opcode: u8, payload: string) -> string {
     let mut o = options()
     o.max_frame = 100
     o.max_message = 250
-    o.write_timeout = time.Duration(0)
+    o.write_timeout = 0 as time.Duration
     // Only the header of the big frame is sent: the verdict needs no more.
     let (big, _) = served("\x82\xff\x00\x00\x00\x00\x7f\xff\xff\xff\x00\x00\x00\x00", 100, o, None)
     assert(big == "C:1009", "a frame of 2 GiB announced: " + big)
@@ -465,7 +465,7 @@ fn zf(p: mut Packer, opcode: u8, payload: string) -> string {
 fn sample(r: mut random.Rng, p: mut Packer) -> string {
     let mut sb = strbuf()
     for _ in 0..r.between(1, 6) {
-        let n = size(r.below(300))
+        let n = r.below(300) as size
         let body = strings.repeat("ab\xce\xba", n / 4)
         match r.below(7) {
             0 => sb.push(cf(op_text, true, body))
@@ -491,14 +491,14 @@ fn sample(r: mut random.Rng, p: mut Packer) -> string {
     o.compression = true
     o.max_message = 100000
     o.max_frame = 80000
-    o.write_timeout = time.Duration(0)
+    o.write_timeout = 0 as time.Duration
     let mut ended = 0
     for round in 0..1500 {
         let mut p = packer(1, true)
         let clean = sample(&r, &p)
         let mut sb = strbuf()
         let kind = r.below(6)
-        let at = size(r.below(int(clean.len())))
+        let at = r.below(clean.len() as int) as size
         if kind == 0 {
             // One byte changed.
             sb.push(clean[..at])
@@ -515,9 +515,9 @@ fn sample(r: mut random.Rng, p: mut Packer) -> string {
         } else if kind == 3 {
             // A bit flipped in each of several places.
             let mut flips = List[size]()
-            for _ in 0..r.between(1, 5) { flips.push(size(r.below(int(clean.len())))) }
+            for _ in 0..r.between(1, 5) { flips.push(r.below(clean.len() as int) as size) }
             for i in 0..clean.len() {
-                sb.push_byte(if flips.contains(i) { clean[i] ^ (u8(1) << u8(r.below(8))) } else { clean[i] })
+                sb.push_byte(if flips.contains(i) { clean[i] ^ (1 as u8 << r.below(8) as u8) } else { clean[i] })
             }
         } else if kind == 4 {
             // Noise.
@@ -526,7 +526,7 @@ fn sample(r: mut random.Rng, p: mut Packer) -> string {
             sb.push(clean)
         }
         let input = sb.into_string()
-        let step = size(r.between(1, 5000))
+        let step = r.between(1, 5000) as size
         let out = chan string(4096)
         let raw = http.take(Wire{ input: input.copy(), pos: 0, step: step, out: out.copy() }, "")
         let end = echo_all(connect(raw, true, o, "", Some(Agreed{ server_no_takeover: false, client_no_takeover: false })))

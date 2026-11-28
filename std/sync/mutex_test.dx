@@ -45,11 +45,11 @@ fn hog(cell: own Mutex[u64], over: own AtomicInt, done: own WaitGroup) {
     while over.load() == 0 {
         // Held for most of the time, and taken again at once.
         cell.lock(fn(x) {
-            for k in 0..size(2000) { x = u64.wrapping_add(u64.wrapping_mul(x, 6364136223846793005), u64(k)) }
+            for k in 0..2000 as size { x = u64.wrapping_add(u64.wrapping_mul(x, 6364136223846793005), k as u64) }
         })
         // With one worker thread nothing else runs until a task gives
         // way, lock or no lock.
-        time.sleep(time.Duration(0))
+        time.sleep(0 as time.Duration)
     }
     done.done()
 }
@@ -58,13 +58,13 @@ fn hog(cell: own Mutex[u64], over: own AtomicInt, done: own WaitGroup) {
 // not keep a waiter out for ever: one that has waited a millisecond
 // is handed the lock.
 @test fn a_waiter_is_not_starved() {
-    let cell = mutex(u64(1))
+    let cell = mutex(1 as u64)
     let over = atomic(0)
     let done = wait_group()
     done.add(3)
     for _ in 0..3 { spawn hog(cell.copy(), over.copy(), done.copy()) }
     time.sleep(5 * time.millisecond)
-    let mut longest = time.Duration(0)
+    let mut longest = 0 as time.Duration
     for _ in 0..20 {
         let before = time.now()
         cell.lock(fn(x) { x = u64.wrapping_add(x, 1) })

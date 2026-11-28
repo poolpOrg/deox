@@ -23,7 +23,7 @@ let none: u32 = 0xFFFFFFFF
 
 // Whether c is in a class table (tables.dx describes the entries).
 fn in_class(t: []u64, c: u32) -> bool {
-    let x = u64(c)
+    let x = c as u64
     let mut lo: size = 0
     let mut hi = t.len()
     while lo < hi {
@@ -44,7 +44,7 @@ fn in_class(t: []u64, c: u32) -> bool {
 
 // What a table of case runs maps c to, or none.
 fn find_run(t: []u64, c: u32) -> u32 {
-    let x = u64(c)
+    let x = c as u64
     let mut lo: size = 0
     let mut hi = t.len()
     while lo < hi {
@@ -57,7 +57,7 @@ fn find_run(t: []u64, c: u32) -> u32 {
             lo = mid + 1
         } else {
             if e & 0x100000 != 0 && (x - first) & 1 != 0 { return none }
-            let delta = u32(e & 0xFFFFF)
+            let delta = (e & 0xFFFFF) as u32
             if e & 0x200000 != 0 { return c - delta }
             return c + delta
         }
@@ -70,29 +70,29 @@ fn find_run(t: []u64, c: u32) -> u32 {
 
 /// The upper-case form of r, or r when it has none.
 pub fn upper(r: rune) -> rune {
-    let c = u32(r)
+    let c = r as u32
     if c < 0x80 {
-        if c >= 97 && c <= 122 { return rune(c - 32) }
+        if c >= 97 && c <= 122 { return (c - 32) as rune }
         return r
     }
     // Nothing between ASCII and the micro sign has a case.
     if c < 0xB5 { return r }
     let m = find_run(to_upper_runs[..], c)
     if m == none { return r }
-    return rune(m)
+    return m as rune
 }
 
 /// The lower-case form of r, or r when it has none.
 pub fn lower(r: rune) -> rune {
-    let c = u32(r)
+    let c = r as u32
     if c < 0x80 {
-        if c >= 65 && c <= 90 { return rune(c + 32) }
+        if c >= 65 && c <= 90 { return (c + 32) as rune }
         return r
     }
     if c < 0xB5 { return r }
     let m = find_run(to_lower_runs[..], c)
     if m == none { return r }
-    return rune(m)
+    return m as rune
 }
 
 /// The title-case form of r, or r when it has none. It is the upper
@@ -100,10 +100,10 @@ pub fn lower(r: rune) -> rune {
 /// title case has only the first in capitals: U+01C6 (dz with caron)
 /// gives U+01C5 where upper gives U+01C4.
 pub fn title(r: rune) -> rune {
-    let c = u32(r)
+    let c = r as u32
     if c < 0x80 { return upper(r) }
     let m = find_run(to_title_runs[..], c)
-    if m != none { return rune(m) }
+    if m != none { return m as rune }
     return upper(r)
 }
 
@@ -113,7 +113,7 @@ pub fn title(r: rune) -> rune {
 /// orbit. 'A' gives 'a' and 'a' gives 'A'; 'K' gives 'k', 'k' gives
 /// the Kelvin sign U+212A, and that gives 'K'.
 pub fn simple_fold(r: rune) -> rune {
-    let x = u64(u32(r))
+    let x = r as u32 as u64
     let mut lo: size = 0
     let mut hi: size = fold_orbits.len()
     while lo < hi {
@@ -125,7 +125,7 @@ pub fn simple_fold(r: rune) -> rune {
         } else if x > from {
             lo = mid + 1
         } else {
-            return rune(u32(e & 0xFFFFFF))
+            return (e & 0xFFFFFF) as u32 as rune
         }
     }
     let l = lower(r)
@@ -138,28 +138,28 @@ pub fn simple_fold(r: rune) -> rune {
 
 /// Whether r is a letter (category L).
 pub fn is_letter(r: rune) -> bool {
-    let c = u32(r)
+    let c = r as u32
     if c < 0x80 { return (c >= 65 && c <= 90) || (c >= 97 && c <= 122) }
     return in_class(letter_ranges[..], c)
 }
 
 /// Whether r is an upper-case letter (category Lu).
 pub fn is_upper(r: rune) -> bool {
-    let c = u32(r)
+    let c = r as u32
     if c < 0x80 { return c >= 65 && c <= 90 }
     return in_class(upper_ranges[..], c)
 }
 
 /// Whether r is a lower-case letter (category Ll).
 pub fn is_lower(r: rune) -> bool {
-    let c = u32(r)
+    let c = r as u32
     if c < 0x80 { return c >= 97 && c <= 122 }
     return in_class(lower_ranges[..], c)
 }
 
 /// Whether r is a decimal digit (category Nd) in any script.
 pub fn is_digit(r: rune) -> bool {
-    let c = u32(r)
+    let c = r as u32
     if c < 0x80 { return c >= 48 && c <= 57 }
     return in_class(digit_ranges[..], c)
 }
@@ -167,14 +167,14 @@ pub fn is_digit(r: rune) -> bool {
 /// Whether r is a number (category N): the digits, and also letter
 /// numbers such as Roman numerals, fractions and superscripts.
 pub fn is_number(r: rune) -> bool {
-    let c = u32(r)
+    let c = r as u32
     if c < 0x80 { return c >= 48 && c <= 57 }
     return in_class(number_ranges[..], c)
 }
 
 /// Whether r is white space (property White_Space).
 pub fn is_space(r: rune) -> bool {
-    let c = u32(r)
+    let c = r as u32
     if c < 0x80 { return c == 32 || (c >= 9 && c <= 13) }
     return in_class(space_ranges[..], c)
 }
@@ -182,18 +182,18 @@ pub fn is_space(r: rune) -> bool {
 /// Whether r is punctuation (category P). The symbols are not: '+',
 /// '$', '<' and '^' are in is_symbol.
 pub fn is_punct(r: rune) -> bool {
-    return in_class(punct_ranges[..], u32(r))
+    return in_class(punct_ranges[..], r as u32)
 }
 
 /// Whether r is a symbol (category S): mathematical, currency,
 /// modifier and other symbols.
 pub fn is_symbol(r: rune) -> bool {
-    return in_class(symbol_ranges[..], u32(r))
+    return in_class(symbol_ranges[..], r as u32)
 }
 
 /// Whether r is a control character (category Cc).
 pub fn is_control(r: rune) -> bool {
-    return in_class(control_ranges[..], u32(r))
+    return in_class(control_ranges[..], r as u32)
 }
 
 // ---------------------------------------------------------------------
@@ -202,8 +202,8 @@ pub fn is_control(r: rune) -> bool {
 /// The rune at byte offset i of s and its length in bytes; an invalid
 /// or truncated sequence is U+FFFD taking one byte (SPEC §5.2).
 pub fn decode_rune(s: string, i: size) -> (rune, size) {
-    let b0 = u32(s[i])
-    if b0 < 0x80 { return (rune(b0), 1) }
+    let b0 = s[i] as u32
+    if b0 < 0x80 { return (b0 as rune, 1) }
     let mut need: size = 0
     let mut cp: u32 = 0
     let mut min: u32 = 0
@@ -220,16 +220,16 @@ pub fn decode_rune(s: string, i: size) -> (rune, size) {
         cp = b0 & 0x07
         min = 0x10000
     } else {
-        return (rune(0xFFFD), 1)
+        return (0xFFFD as rune, 1)
     }
-    if i + need >= s.len() { return (rune(0xFFFD), 1) }
+    if i + need >= s.len() { return (0xFFFD as rune, 1) }
     for k in 1..=need {
-        let b = u32(s[i + k])
-        if b < 0x80 || b > 0xBF { return (rune(0xFFFD), 1) }
+        let b = s[i + k] as u32
+        if b < 0x80 || b > 0xBF { return (0xFFFD as rune, 1) }
         cp = (cp << 6) | (b & 0x3F)
     }
-    if cp < min || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF) { return (rune(0xFFFD), 1) }
-    return (rune(cp), need + 1)
+    if cp < min || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF) { return (0xFFFD as rune, 1) }
+    return (cp as rune, need + 1)
 }
 
 // The upper-case form of a code point when it is more than one rune,
@@ -300,7 +300,7 @@ fn convert(s: string, mode: int) -> string {
             sb.push_rune(lower(r))
             continue
         }
-        let full = if mode == to_upper_case { full_upper(u32(r)) } else { full_title(u32(r)) }
+        let full = if mode == to_upper_case { full_upper(r as u32) } else { full_title(r as u32) }
         if full.len() > 0 {
             sb.push(full)
         } else if mode == to_upper_case {
@@ -338,17 +338,17 @@ pub fn to_title(s: string) -> string {
 
 // Whether two different runes are equal under simple case folding.
 fn fold_equal(a: rune, b: rune) -> bool {
-    let mut lo = u32(a)
-    let mut hi = u32(b)
+    let mut lo = a as u32
+    let mut hi = b as u32
     if hi < lo {
-        lo = u32(b)
-        hi = u32(a)
+        lo = b as u32
+        hi = a as u32
     }
     if hi < 0x80 { return lo >= 65 && lo <= 90 && hi == lo + 32 }
     // Walk the orbit of the smaller one upwards; it wraps to its
     // smallest member after the largest.
-    let mut r = u32(simple_fold(rune(lo)))
-    while r != lo && r < hi { r = u32(simple_fold(rune(r))) }
+    let mut r = simple_fold(lo as rune) as u32
+    while r != lo && r < hi { r = simple_fold(r as rune) as u32 }
     return r == hi
 }
 

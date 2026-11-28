@@ -51,7 +51,7 @@ fn borrowed(m: Msg, limit: int) -> int {
         Num(_)              => return limit
         whole @ Text(_)     => {
             if let Text(s) = whole {
-                return int(s.len())
+                return s.len() as int
             }
             return -1
         }

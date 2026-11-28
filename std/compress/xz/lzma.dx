@@ -46,9 +46,9 @@ fn lzma() -> Lzma {
 // out of range. LZMA2 allows lc + lp of 4 at most.
 fn (z: mut Lzma) set_props(b: u8, lzma2: bool) -> bool {
     if b >= 225 { return false }
-    let lc = u64(b % 9)
-    let lp = u64((b / 9) % 5)
-    let pb = u64(b / 45)
+    let lc = (b % 9) as u64
+    let lp = ((b / 9) % 5) as u64
+    let pb = (b / 45) as u64
     if lzma2 && lc + lp > 4 { return false }
     z.c.lc = lc
     z.c.lp = lp
@@ -58,7 +58,7 @@ fn (z: mut Lzma) set_props(b: u8, lzma2: bool) -> bool {
 
 // reset sets every probability to one half and the state to its start.
 fn (z: mut Lzma) reset() {
-    let n = p_literal + (size(768) << (z.c.lc + z.c.lp))
+    let n = p_literal + (768 as size << (z.c.lc + z.c.lp))
     if z.probs.len() == n {
         for i in 0..n { z.probs[i] = 1024 }
     } else {
@@ -77,7 +77,7 @@ fn (z: mut Lzma) reset() {
 fn (z: mut Lzma) start(inp: string, at: size) -> bool {
     if inp[at] != 0 { return false }
     z.c.range = 0xFFFFFFFF
-    z.c.code = u32(inp[at + 1]) << 24 | u32(inp[at + 2]) << 16 | u32(inp[at + 3]) << 8 | u32(inp[at + 4])
+    z.c.code = inp[at + 1] as u32 << 24 | inp[at + 2] as u32 << 16 | inp[at + 3] as u32 << 8 | inp[at + 4] as u32
     return true
 }
 
@@ -122,10 +122,10 @@ fn run(p: mut List[u16], c: mut Coder, cur0: own strbuf, chunks: mut List[string
     let mut rep1 = c.rep1
     let mut rep2 = c.rep2
     let mut rep3 = c.rep3
-    let mut prev = size(c.prev)
+    let mut prev = c.prev as size
     let lc = c.lc
-    let lp_mask = (size(1) << c.lp) - 1
-    let pb_mask = (size(1) << c.pb) - 1
+    let lp_mask = (1 as size << c.lp) - 1
+    let pb_mask = (1 as size << c.pb) - 1
     let mut made: size = 0
     let mut result = lz_more
     let mut pr: u32 = 0
@@ -145,10 +145,10 @@ fn run(p: mut List[u16], c: mut Coder, cur0: own strbuf, chunks: mut List[string
                 break main
             }
             rng = rng << 8
-            cod = cod << 8 | u32(inp[ip])
+            cod = cod << 8 | inp[ip] as u32
             ip += 1
         }
-        pr = u32(p[pi])
+        pr = p[pi] as u32
         bound = (rng >> 11) * pr
         if cod < bound {
             rng = bound
@@ -166,10 +166,10 @@ fn run(p: mut List[u16], c: mut Coder, cur0: own strbuf, chunks: mut List[string
                             break main
                         }
                         rng = rng << 8
-                        cod = cod << 8 | u32(inp[ip])
+                        cod = cod << 8 | inp[ip] as u32
                         ip += 1
                     }
-                    pr = u32(p[pi])
+                    pr = p[pi] as u32
                     bound = (rng >> 11) * pr
                     if cod < bound {
                         rng = bound
@@ -191,7 +191,7 @@ fn run(p: mut List[u16], c: mut Coder, cur0: own strbuf, chunks: mut List[string
                     break main
                 }
                 let q = cbase + cur.len() - rep0 - 1
-                let mut mb = size(if q >= cbase { cur.get(q - cbase) or 0 } else { chunks[(q >> 14) - dropped][q & 16383] })
+                let mut mb = (if q >= cbase { cur.get(q - cbase) or 0 } else { chunks[(q >> 14) - dropped][q & 16383] }) as size
                 let mut offs: size = 256
                 while sym < 256 {
                     mb = mb << 1
@@ -203,10 +203,10 @@ fn run(p: mut List[u16], c: mut Coder, cur0: own strbuf, chunks: mut List[string
                             break main
                         }
                         rng = rng << 8
-                        cod = cod << 8 | u32(inp[ip])
+                        cod = cod << 8 | inp[ip] as u32
                         ip += 1
                     }
-                    pr = u32(p[pi])
+                    pr = p[pi] as u32
                     bound = (rng >> 11) * pr
                     if cod < bound {
                         rng = bound
@@ -244,10 +244,10 @@ fn run(p: mut List[u16], c: mut Coder, cur0: own strbuf, chunks: mut List[string
                 break main
             }
             rng = rng << 8
-            cod = cod << 8 | u32(inp[ip])
+            cod = cod << 8 | inp[ip] as u32
             ip += 1
         }
-        pr = u32(p[pi])
+        pr = p[pi] as u32
         bound = (rng >> 11) * pr
         let mut lb = p_len
         let mut fresh = false
@@ -270,10 +270,10 @@ fn run(p: mut List[u16], c: mut Coder, cur0: own strbuf, chunks: mut List[string
                     break main
                 }
                 rng = rng << 8
-                cod = cod << 8 | u32(inp[ip])
+                cod = cod << 8 | inp[ip] as u32
                 ip += 1
             }
-            pr = u32(p[pi])
+            pr = p[pi] as u32
             bound = (rng >> 11) * pr
             if cod < bound {
                 rng = bound
@@ -285,10 +285,10 @@ fn run(p: mut List[u16], c: mut Coder, cur0: own strbuf, chunks: mut List[string
                         break main
                     }
                     rng = rng << 8
-                    cod = cod << 8 | u32(inp[ip])
+                    cod = cod << 8 | inp[ip] as u32
                     ip += 1
                 }
-                pr = u32(p[pi])
+                pr = p[pi] as u32
                 bound = (rng >> 11) * pr
                 if cod < bound {
                     rng = bound
@@ -300,7 +300,7 @@ fn run(p: mut List[u16], c: mut Coder, cur0: own strbuf, chunks: mut List[string
                     }
                     let q = cbase + cur.len() - rep0 - 1
                     let b = if q >= cbase { cur.get(q - cbase) or 0 } else { chunks[(q >> 14) - dropped][q & 16383] }
-                    prev = size(b)
+                    prev = b as size
                     cur.push_byte(b)
                     made += 1
                     if cur.len() == 16384 {
@@ -325,10 +325,10 @@ fn run(p: mut List[u16], c: mut Coder, cur0: own strbuf, chunks: mut List[string
                         break main
                     }
                     rng = rng << 8
-                    cod = cod << 8 | u32(inp[ip])
+                    cod = cod << 8 | inp[ip] as u32
                     ip += 1
                 }
-                pr = u32(p[pi])
+                pr = p[pi] as u32
                 bound = (rng >> 11) * pr
                 let mut dist = rep1
                 if cod < bound {
@@ -345,10 +345,10 @@ fn run(p: mut List[u16], c: mut Coder, cur0: own strbuf, chunks: mut List[string
                             break main
                         }
                         rng = rng << 8
-                        cod = cod << 8 | u32(inp[ip])
+                        cod = cod << 8 | inp[ip] as u32
                         ip += 1
                     }
-                    pr = u32(p[pi])
+                    pr = p[pi] as u32
                     bound = (rng >> 11) * pr
                     if cod < bound {
                         rng = bound
@@ -375,10 +375,10 @@ fn run(p: mut List[u16], c: mut Coder, cur0: own strbuf, chunks: mut List[string
                 break main
             }
             rng = rng << 8
-            cod = cod << 8 | u32(inp[ip])
+            cod = cod << 8 | inp[ip] as u32
             ip += 1
         }
-        pr = u32(p[pi])
+        pr = p[pi] as u32
         bound = (rng >> 11) * pr
         let mut tb = lb + 2 + (pstate << 3)
         let mut nb: size = 3
@@ -397,10 +397,10 @@ fn run(p: mut List[u16], c: mut Coder, cur0: own strbuf, chunks: mut List[string
                     break main
                 }
                 rng = rng << 8
-                cod = cod << 8 | u32(inp[ip])
+                cod = cod << 8 | inp[ip] as u32
                 ip += 1
             }
-            pr = u32(p[pi])
+            pr = p[pi] as u32
             bound = (rng >> 11) * pr
             if cod < bound {
                 rng = bound
@@ -425,10 +425,10 @@ fn run(p: mut List[u16], c: mut Coder, cur0: own strbuf, chunks: mut List[string
                     break main
                 }
                 rng = rng << 8
-                cod = cod << 8 | u32(inp[ip])
+                cod = cod << 8 | inp[ip] as u32
                 ip += 1
             }
-            pr = u32(p[pi])
+            pr = p[pi] as u32
             bound = (rng >> 11) * pr
             if cod < bound {
                 rng = bound
@@ -441,7 +441,7 @@ fn run(p: mut List[u16], c: mut Coder, cur0: own strbuf, chunks: mut List[string
                 m = m << 1 | 1
             }
         }
-        len += m - (size(1) << nb)
+        len += m - (1 as size << nb)
         if fresh {
             // The distance: a slot of six bits, then the bits the
             // slot calls for.
@@ -455,10 +455,10 @@ fn run(p: mut List[u16], c: mut Coder, cur0: own strbuf, chunks: mut List[string
                         break main
                     }
                     rng = rng << 8
-                    cod = cod << 8 | u32(inp[ip])
+                    cod = cod << 8 | inp[ip] as u32
                     ip += 1
                 }
-                pr = u32(p[pi])
+                pr = p[pi] as u32
                 bound = (rng >> 11) * pr
                 if cod < bound {
                     rng = bound
@@ -489,10 +489,10 @@ fn run(p: mut List[u16], c: mut Coder, cur0: own strbuf, chunks: mut List[string
                                 break main
                             }
                             rng = rng << 8
-                            cod = cod << 8 | u32(inp[ip])
+                            cod = cod << 8 | inp[ip] as u32
                             ip += 1
                         }
-                        pr = u32(p[pi])
+                        pr = p[pi] as u32
                         bound = (rng >> 11) * pr
                         if cod < bound {
                             rng = bound
@@ -503,7 +503,7 @@ fn run(p: mut List[u16], c: mut Coder, cur0: own strbuf, chunks: mut List[string
                             cod -= bound
                             p[pi] = u16.truncate(pr - (pr >> 5))
                             m = m << 1 | 1
-                            d |= size(1) << i
+                            d |= 1 as size << i
                         }
                     }
                 } else {
@@ -515,7 +515,7 @@ fn run(p: mut List[u16], c: mut Coder, cur0: own strbuf, chunks: mut List[string
                                 break main
                             }
                             rng = rng << 8
-                            cod = cod << 8 | u32(inp[ip])
+                            cod = cod << 8 | inp[ip] as u32
                             ip += 1
                         }
                         rng = rng >> 1
@@ -528,7 +528,7 @@ fn run(p: mut List[u16], c: mut Coder, cur0: own strbuf, chunks: mut List[string
                     }
                     d = d << 4
                     m = 1
-                    for i in 0..size(4) {
+                    for i in 0..4 as size {
                         pi = p_align + m
                         if rng < 16777216 {
                             if ip >= n {
@@ -536,10 +536,10 @@ fn run(p: mut List[u16], c: mut Coder, cur0: own strbuf, chunks: mut List[string
                                 break main
                             }
                             rng = rng << 8
-                            cod = cod << 8 | u32(inp[ip])
+                            cod = cod << 8 | inp[ip] as u32
                             ip += 1
                         }
-                        pr = u32(p[pi])
+                        pr = p[pi] as u32
                         bound = (rng >> 11) * pr
                         if cod < bound {
                             rng = bound
@@ -550,7 +550,7 @@ fn run(p: mut List[u16], c: mut Coder, cur0: own strbuf, chunks: mut List[string
                             cod -= bound
                             p[pi] = u16.truncate(pr - (pr >> 5))
                             m = m << 1 | 1
-                            d |= size(1) << i
+                            d |= 1 as size << i
                         }
                     }
                     if d == 0xFFFFFFFF {
@@ -604,7 +604,7 @@ fn run(p: mut List[u16], c: mut Coder, cur0: own strbuf, chunks: mut List[string
         }
         // The byte before the next literal is the match's last.
         let q = cbase + cur.len() - 1
-        prev = size(if q >= cbase { cur.get(q - cbase) or 0 } else { chunks[(q >> 14) - dropped][q & 16383] })
+        prev = (if q >= cbase { cur.get(q - cbase) or 0 } else { chunks[(q >> 14) - dropped][q & 16383] }) as size
     }
     c.range = rng
     c.code = cod

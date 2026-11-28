@@ -37,5 +37,5 @@ fn main() {
 fn ordinals(l: util.Level) -> int {
     let known = util.Level.count()
     let back = util.Level.from_ordinal(0)
-    return int(l) + int(util.code(l))
+    return l as int + util.code(l) as int
 }

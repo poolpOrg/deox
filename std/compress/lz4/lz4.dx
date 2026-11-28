@@ -94,13 +94,13 @@ fn run(out: mut strbuf, floor: size, blk: string, most: size) -> int {
     let mut made: size = 0
     loop {
         if p >= n { return run_end }
-        let token = size(blk[p])
+        let token = blk[p] as size
         p += 1
         let mut llen = token >> 4
         if llen == 15 {
             loop {
                 if p >= n { return run_short }
-                let b = size(blk[p])
+                let b = blk[p] as size
                 p += 1
                 llen += b
                 if b != 255 { break }
@@ -117,14 +117,14 @@ fn run(out: mut strbuf, floor: size, blk: string, most: size) -> int {
         // The last sequence is literals alone.
         if p == n { return run_ok }
         if n - p < 2 { return run_short }
-        let offset = size(binary.u16_le(blk, p))
+        let offset = binary.u16_le(blk, p) as size
         p += 2
         if offset == 0 { return run_zero }
         let mut mlen = (token & 15) + 4
         if mlen == 19 {
             loop {
                 if p >= n { return run_short }
-                let b = size(blk[p])
+                let b = blk[p] as size
                 p += 1
                 mlen += b
                 if b != 255 { break }
@@ -163,7 +163,7 @@ struct Matcher {
 
 fn matcher() -> Matcher {
     let mut head = List[u32]()
-    for _ in 0..size(65536) { head.push(0) }
+    for _ in 0..65536 as size { head.push(0) }
     return Matcher{ head: head, origin: 0, hist: "" }
 }
 
@@ -175,7 +175,7 @@ fn push_length(out: mut strbuf, n: size) {
         out.push_byte(255)
         rest -= 255
     }
-    out.push_byte(u8(rest))
+    out.push_byte(rest as u8)
 }
 
 // pack compresses buf[from..to) as one block, with matches reaching
@@ -191,8 +191,8 @@ fn (m: mut Matcher) pack(out: mut strbuf, buf: string, low: size, from: size, to
         let mut i = from
         while i < stop {
             let v = binary.u32_le(buf, i)
-            let h = size(u32.wrapping_mul(v, 2654435761) >> 16)
-            let e = size(m.head[h])
+            let h = (u32.wrapping_mul(v, 2654435761) >> 16) as size
+            let e = m.head[h] as size
             m.head[h] = u32.truncate(org + i + 1)
             let mut found = false
             let mut cand: size = 0
@@ -214,7 +214,7 @@ fn (m: mut Matcher) pack(out: mut strbuf, buf: string, low: size, from: size, to
             // of the last five.
             let len = 4 + strings.common_prefix(buf[cand + 4..], buf[at + 4..limit])
             let ll = at - anchor
-            out.push_byte(u8((if ll < 15 { ll } else { 15 }) << 4 | (if len - 4 < 15 { len - 4 } else { 15 })))
+            out.push_byte(((if ll < 15 { ll } else { 15 }) << 4 | (if len - 4 < 15 { len - 4 } else { 15 })) as u8)
             if ll >= 15 { push_length(&out, ll - 15) }
             out.push(buf[anchor..at])
             out.push_byte(u8.truncate(at - cand))
@@ -225,12 +225,12 @@ fn (m: mut Matcher) pack(out: mut strbuf, buf: string, low: size, from: size, to
             if i < stop {
                 let k = i - 2
                 let kv = binary.u32_le(buf, k)
-                m.head[size(u32.wrapping_mul(kv, 2654435761) >> 16)] = u32.truncate(org + k + 1)
+                m.head[(u32.wrapping_mul(kv, 2654435761) >> 16) as size] = u32.truncate(org + k + 1)
             }
         }
     }
     let ll = to - anchor
-    out.push_byte(u8((if ll < 15 { ll } else { 15 }) << 4))
+    out.push_byte(((if ll < 15 { ll } else { 15 }) << 4) as u8)
     if ll >= 15 { push_length(&out, ll - 15) }
     out.push(buf[anchor..to])
 }
@@ -290,7 +290,7 @@ fn push_u32(out: mut strbuf, v: u32) {
 }
 
 fn u32_at(s: string, at: size) -> u32 {
-    return u32(s[at]) | u32(s[at + 1]) << 8 | u32(s[at + 2]) << 16 | u32(s[at + 3]) << 24
+    return s[at] as u32 | s[at + 1] as u32 << 8 | s[at + 2] as u32 << 16 | s[at + 3] as u32 << 24
 }
 
 // A frame being written.
@@ -320,11 +320,11 @@ fn (f: mut Framer) header(out: mut strbuf, known: Option[size]) {
     if let Some(n) = known {
         flags |= 0x08
         desc.push_byte(flags)
-        desc.push_byte(u8(f.o.block_size << 4))
-        for k in 0..size(8) { desc.push_byte(u8.truncate(n >> (8 * k))) }
+        desc.push_byte((f.o.block_size << 4) as u8)
+        for k in 0..8 as size { desc.push_byte(u8.truncate(n >> (8 * k))) }
     } else {
         desc.push_byte(flags)
-        desc.push_byte(u8(f.o.block_size << 4))
+        desc.push_byte((f.o.block_size << 4) as u8)
     }
     let d = desc.into_string()
     out.push(d)
@@ -354,9 +354,9 @@ fn (f: mut Framer) add(out: mut strbuf, data: string, last: bool) {
         let mut body = packed.into_string()
         if body.len() >= to - from {
             body = buf[from..to].copy()
-            push_u32(&out, u32(body.len()) | 0x80000000)
+            push_u32(&out, body.len() as u32 | 0x80000000)
         } else {
-            push_u32(&out, u32(body.len()))
+            push_u32(&out, body.len() as u32)
         }
         out.push(body)
         if f.o.block_checksum { push_u32(&out, xxhash.sum32(body, 0)) }
@@ -428,9 +428,9 @@ fn frame_header(data: string, at: size) -> Result[Option[Frame], Error] {
     if u8.truncate(xxhash.sum32(data[at + 4..at + len - 1], 0) >> 8) != data[at + len - 1] { return Err(Checksum(of: "header")) }
     let mut content: u64 = 0
     if flags & 8 != 0 {
-        for k in 0..size(8) { content |= u64(data[at + 6 + k]) << (8 * u64(k)) }
+        for k in 0..8 as size { content |= data[at + 6 + k] as u64 << (8 * k as u64) }
     }
-    return Ok(Some(Frame{ len: len, legacy: false, independent: flags & 0x20 != 0, block_checksum: flags & 0x10 != 0, content_checksum: flags & 4 != 0, has_size: flags & 8 != 0, content: size(content), block_max: block_bytes(int(bd >> 4)) }))
+    return Ok(Some(Frame{ len: len, legacy: false, independent: flags & 0x20 != 0, block_checksum: flags & 0x10 != 0, content_checksum: flags & 4 != 0, has_size: flags & 8 != 0, content: content as size, block_max: block_bytes((bd >> 4) as int) }))
 }
 
 fn is_frame(data: string, at: size) -> bool {
@@ -626,7 +626,7 @@ fn (r: mut Reader[R]) step() -> Result[(), Error] {
                 }
             } else if is_skippable(r.buf, r.pos) {
                 if have >= 8 {
-                    r.skip = size(u32_at(r.buf, r.pos + 4))
+                    r.skip = u32_at(r.buf, r.pos + 4) as size
                     r.pos += 8
                     r.frames += 1
                     return Ok
@@ -655,7 +655,7 @@ fn (r: mut Reader[R]) step() -> Result[(), Error] {
         if have >= 4 {
             let word = u32_at(r.buf, r.pos)
             let raw = !r.frame.legacy && word & 0x80000000 != 0
-            let len = size(word & 0x7FFFFFFF)
+            let len = (word & 0x7FFFFFFF) as size
             if len == 0 && !r.frame.legacy {
                 r.pos += 4
                 if r.frame.has_size && r.produced != r.frame.content { return corrupt(here, f"the frame holds {r.produced} bytes and announces {r.frame.content}") }

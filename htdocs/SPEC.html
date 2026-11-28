@@ -929,7 +929,7 @@ one declaration: the operand that is no number is the type, and its
 number commutes with what it scales (vectors, matrices, polynomials);
 its operands are still evaluated as written, <code>k</code> first. <code>k / v</code> and <code>v
 % k</code> are refused, since neither has one meaning. A value of another
-number type is refused with the conversion to write, <code>v * f32(k)</code>; a
+number type is refused with the conversion to write, <code>v * k as f32</code>; a
 literal takes the scalar's type as it takes any type wanted of it
 (§4.2). A <code>scale</code> of another shape, <code>fn (p: mut Point) scale(k: f64)</code>,
 is a method and no operator, and <code>p * 2.0</code> on its type says so. A
@@ -1060,7 +1060,7 @@ is the constant form.</p>
 declaration order, from zero. That number is the variant's ordinal, and
 it is reached by conversion, never implicitly:</p>
 <ul>
-<li><code>int(e)</code>, <code>u8(e)</code> and the other integer conversions give the ordinal.
+<li><code>e as int</code>, <code>e as u8</code> and the other integer conversions give the ordinal.
 Nothing traps: the checker knows how many variants there are and
 refuses a target they do not fit in, so an enum of 300 variants does
 not convert to <code>u8</code>.</li>
@@ -1090,10 +1090,10 @@ and slicing, iteration, destructuring and patterns, calling, <code>==</code> and
 hashing where <code>U</code> has them) and its own methods, and none of the methods
 of <code>U</code>.</p>
 <ul>
-<li>**Conversion is <code>T(x)</code>, both ways.** <code>T(x)</code> takes a value of the type
-<code>T</code> is declared over, and <code>U(t)</code> goes back, the type written as it is
-in a declaration: <code>string(t)</code>, <code>[4]u8(q)</code>, <code>(int, string)(p)</code>,
-<code>List[string](names)</code>. Two named types declared over the same type
+<li>**Conversion is <code>x as T</code>, both ways.** <code>x as T</code> takes a value of the
+type <code>T</code> is declared over, and <code>t as U</code> goes back, the type written as
+it is in a declaration: <code>t as string</code>, <code>q as [4]u8</code>, <code>p as (int,
+string)</code>, <code>names as List[string]</code>. Two named types declared over the same type
 convert to each other. Nothing is copied: the conversion moves its
 argument, as a <code>let</code> would, so a borrow is converted with <code>.copy()</code>.
 For numbers it is the conversion of §4.4.</li>
@@ -1141,10 +1141,11 @@ metres; beside <code>*</code> and <code>/</code> it is a scale and has none. A u
 in an expression is the untyped constant one of that unit, so <code>x * m</code>
 attaches a unit to a plain <code>x</code> without a multiplication, <code>9.81 * m /
 (s * s)</code> is a constant with a unit that takes <code>f32</code> or <code>f64</code> from its
-context, and <code>f64(d / m)</code> strips one. <code>T(x)</code> is the conversion of §4.4
-and never changes a unit into another: <code>f64[m](x)</code> attaches <code>m</code> to a
-plain <code>x</code>, <code>f64(d)</code> strips it, <code>f64[m](n)</code> converts an <code>i32[m]</code> and
-keeps the unit, and <code>f64[m](t)</code> of an <code>f64[s]</code> is refused. A number
+context, and <code>(d / m) as f64</code> strips one. <code>x as T</code> is the conversion
+of §4.4 and never changes a unit into another: <code>x as f64[m]</code> attaches
+<code>m</code> to a plain <code>x</code>, <code>d as f64</code> strips it, <code>n as f64[m]</code> converts an
+<code>i32[m]</code> and keeps the unit, and <code>t as f64[m]</code> of an <code>f64[s]</code> is
+refused. A number
 with a unit has the arithmetic but is not <code>numeric</code>: a generic body
 checked once could not tell that a square metre is not a metre.
 Units are erased before code generation: <code>f64[m]</code> is a <code>double</code> to
@@ -1327,7 +1328,7 @@ becomes, and <code>~</code> flips the bits of the type it lands in, so <code>~0<
 as a <code>u8</code>. Only the final value must fit: <code>(1 &lt;&lt; 70) &gt;&gt; 68</code> is the
 <code>int</code> 4, <code>200 + 100 - 100</code> is a <code>u8</code>, and <code>let a: u8 = 200 + 100</code> is
 the error that names 300 and the range of <code>u8</code>. A conversion is a
-context like any other: <code>u8(300)</code> is the same error, and
+context like any other: <code>300 as u8</code> is the same error, and
 <code>u8.truncate(300)</code> is how 44 is written. An integer constant holds at
 most 512 bits, so <code>1 &lt;&lt; 100000000</code> is refused, as is an integer
 division by zero. Floats never trap (§4.3), so a float constant that
@@ -1389,8 +1390,8 @@ lanes are compared with <code>a.lt(b)</code> and its kin, each a <code>Mask[T, N
 which has <code>&amp; | ^ !</code>, <code>any</code>, <code>all</code>, <code>count</code>, <code>bits</code>, <code>first</code> and
 <code>m.choose(a, b)</code>, each lane from <code>a</code> where the mask is set. A mask is
 not a <code>bool</code>. <code>v[i]</code> is a lane, to read or to assign, with its index
-checked. <code>Simd[T, N](arr)</code> converts from <code>[N]T</code> and <code>[N]T(v)</code> back;
-<code>Simd[U, N](v)</code> converts each lane under §4.4, trapping where one
+checked. <code>arr as Simd[T, N]</code> converts from <code>[N]T</code> and <code>v as [N]T</code>
+back; <code>v as Simd[U, N]</code> converts each lane under §4.4, trapping where one
 does not fit, and <code>truncate</code> and <code>saturate</code> are named on the type. A
 number beside a vector is refused with the splat to write, <code>v *
 Simd[f32, 4].splat(k)</code>. Both backends lower a <code>Simd</code> to the C
@@ -1440,6 +1441,21 @@ chosen by the offset's sign. <code>mixedints.dx</code> and <code>offsettrap.dx</
 both backends to the results and the traps.</p>
 <h3 id="44-conversions"><a href="#44-conversions">4.4 Conversions</a></h3>
 <ul>
+<li>
+<p>**A conversion is written <code>x as T</code>**, an operator and not a call, so
+that a conversion is never read as a function of the type's name
+(which a function may take, <code>fn u64() -&gt; u64</code>). It binds tighter than
+every binary operator and looser than a prefix one: `xs.len() as int</p>
+<ul>
+<li>1<code>subtracts from the converted length,</code>-n as u8<code>converts</code>-n<code>,
+and </code>n as u8 as int<code> converts twice, left to right. Unlike Rust's
+</code>as<code>it never changes a value to make it fit: it traps, and the forms
+that change the value are calls on the type,</code>T.truncate(x)<code> and
+</code>T.saturate(x)<code>. </code>T(x)<code>is an error whose fix writes</code>x as T<code>, with
+the parentheses the operator needs, so </code>deox fix<code> moves code across.
+</code>T()` stays the default value of a type, which converts nothing.</li>
+</ul>
+</li>
 <li>No implicit conversions between any two numeric types, including between
 widths of the same signedness and between integers and floats. A
 comparison of two integer types converts neither (§4.3).</li>
@@ -1450,15 +1466,15 @@ conversion chops bits and says so in its name.</li>
 wanted at that point.</li>
 <li>Float to integer traps on NaN or out of range; a saturating variant
 exists.</li>
-<li>A <code>bool</code> converts to any integer type: <code>T(b)</code> is 0 for <code>false</code> and 1
+<li>A <code>bool</code> converts to any integer type: <code>b as T</code> is 0 for <code>false</code> and 1
 for <code>true</code>. It is a widening of one bit, with no branch in it, so a
 comparison becomes a number and from there a mask:
-<code>u64.wrapping_sub(0, u64(a &lt; b))</code> is all ones or zero. Nothing
+<code>u64.wrapping_sub(0, (a &lt; b) as u64)</code> is all ones or zero. Nothing
 converts to a <code>bool</code>; the way back is the comparison, <code>x != 0</code>. A
 <code>bool</code> has no <code>truncate</code> or <code>saturate</code> and no conversion to a float
 or a <code>rune</code>.</li>
 </ul>
-<p>Implementation status: in. <code>T(x)</code> is the trapping conversion: to an
+<p>Implementation status: in. <code>x as T</code> is the trapping conversion: to an
 integer type it checks the value against the target's range in 128-bit
 arithmetic, or against the open upper bound for a float source, and a
 constant is spelled in the target type after the checker has found it
@@ -1466,7 +1482,7 @@ representable. <code>T.truncate(x)</code> keeps the low bits of an integer
 source; it refuses a float, which has no bits to keep. <code>T.saturate(x)</code>
 clamps a number to <code>T</code>'s range; for a float source NaN becomes zero and
 the infinities the bounds. Both exist for every integer <code>T</code> and nothing
-else, and both are plain C once the checker has sized them. <code>T(b)</code> of
+else, and both are plain C once the checker has sized them. <code>b as T</code> of
 a <code>bool</code> is a cast in C and a <code>zext</code> in the LLVM backend's IR.</p>
 <h3 id="45-byte-order"><a href="#45-byte-order">4.5 Byte order</a></h3>
 <p>A library concern. Explicit big-endian and little-endian encode and decode
@@ -1534,7 +1550,7 @@ what the type checker is for.</li>
 Character literals are runes; one below 128 is also a <code>u8</code> where a
 byte is wanted, so <code>s[i] == '*'</code> compares a byte of a string, and one
 above is not. A rune converts to and from the integer
-types with <code>rune(n)</code> and <code>u32(r)</code>, checked like any integer conversion.</li>
+types with <code>n as rune</code> and <code>r as u32</code>, checked like any integer conversion.</li>
 <li>**<code>strbuf</code>**: a growable, exclusively owned builder for constructing text
 in loops. Converted to a <code>string</code> by move, without copying.</li>
 <li>A <strong>C string</strong> is a distinct NUL-terminated type that exists only in the
@@ -1981,7 +1997,7 @@ asks for a type, though, only a type can stand: in a signature, a
 field, <code>let x: T</code>, a type argument. A name written there means the
 nearest type of that name, whatever hides it in expressions, so
 <code>fn u64() -&gt; u64</code> is a function that returns a <code>u64</code>. In an
-expression the nearest declaration wins: in that package <code>u64(x)</code>
+expression the nearest declaration wins: in that package <code>x as u64</code>
 calls the function, and the conversion cannot be written. An error
 that comes of a hidden name says so, with both declarations: a local
 <code>at</code> called where the function <code>at</code> was meant, a function called
@@ -3796,7 +3812,7 @@ function pointer is (§9);</li>
 </ol>
 <p>There are no others: no widening, no conversion of a number to a
 float or of a <code>bool</code> to a number, no conversion of <code>T</code> to <code>Option[T]</code>.
-Every other change of type is a conversion written as a call (§11.11).</p>
+Every other change of type is a conversion, written <code>x as T</code> (§11.11).</p>
 <p>A closure captures by borrow when it is passed to a borrowed
 parameter and by move everywhere else, a <code>let</code> included (§2.9). What
 it captures by move is its own: an assignment to a captured variable
@@ -3914,7 +3930,7 @@ always the defaults.</p>
 <p><code>&amp;&amp;</code> and <code>||</code> take <code>bool</code> operands and evaluate the right one only
 when the left does not decide (SYNTAX §14). <code>!</code> is on <code>bool</code> only.</p>
 <h3 id="1111-conversions"><a href="#1111-conversions">11.11 Conversions</a></h3>
-<p>Every conversion is written. <code>T(x)</code> converts to <code>T</code>:</p>
+<p>Every conversion is written. <code>x as T</code> converts to <code>T</code>:</p>
 <table>
 <thead>
 <tr><th>From → to</th><th>Rule</th></tr>
@@ -3922,7 +3938,7 @@ when the left does not decide (SYNTAX §14). <code>!</code> is on <code>bool</co
 <tbody>
 <tr><td>integer → integer</td><td>exact; traps when the value does not fit</td></tr>
 <tr><td>integer → float</td><td>rounds to nearest even; a value beyond the float's range is an infinity; never traps</td></tr>
-<tr><td>float → integer</td><td>truncates toward zero, then traps when the truncated value does not fit or the source is NaN: <code>u8(255.9)</code> is 255 and <code>u8(-0.9)</code> is 0</td></tr>
+<tr><td>float → integer</td><td>truncates toward zero, then traps when the truncated value does not fit or the source is NaN: <code>255.9 as u8</code> is 255 and <code>-0.9 as u8</code> is 0</td></tr>
 <tr><td><code>f64</code> → <code>f32</code></td><td>rounds to nearest even; a finite value beyond <code>f32.max</code> becomes an infinity, NaN stays NaN</td></tr>
 <tr><td><code>f32</code> → <code>f64</code></td><td>exact</td></tr>
 <tr><td><code>bool</code> → integer</td><td>0 or 1 (§4.4)</td></tr>
@@ -3930,21 +3946,21 @@ when the left does not decide (SYNTAX §14). <code>!</code> is on <code>bool</co
 <tr><td><code>rune</code> → integer</td><td>the code point, checked like any integer conversion</td></tr>
 <tr><td>fieldless enum → integer</td><td>the ordinal (§3.2)</td></tr>
 <tr><td><code>U</code> ↔ <code>type T = U</code></td><td>a move (§3.3)</td></tr>
-<tr><td><code>string</code> ↔ <code>bytes</code></td><td><code>strings.to_bytes(s)</code> and <code>strings.from_bytes(b)</code>, not <code>T(x)</code> (§5.1)</td></tr>
+<tr><td><code>string</code> ↔ <code>bytes</code></td><td><code>strings.to_bytes(s)</code> and <code>strings.from_bytes(b)</code>, not <code>x as T</code> (§5.1)</td></tr>
 </tbody>
 </table>
-<p>Anything else, <code>bool(x)</code>, <code>string(n)</code>, <code>string(r)</code>, a pointer to an
+<p>Anything else, <code>x as bool</code>, <code>n as string</code>, <code>r as string</code>, a pointer to an
 integer, is an error; text is made with f-strings or <code>strings</code>. The
 non-trapping forms are <code>T.truncate(x)</code> for integers, <code>T.saturate(x)</code>
 for integers and floats (NaN to zero), and <code>T.from_ordinal(n)</code> for
 enums (§3.2, §4.4).</p>
 <p>A constant converted is checked when the program is compiled: an
-untyped float constant never becomes an integer, <code>int(2.0)</code> and <code>let
+untyped float constant never becomes an integer, <code>2.0 as int</code> and <code>let
 n: int = 1e3</code> included, and an integer constant becoming a float is
 rounded to the nearest, <code>let f: f64 = 9007199254740993</code> being
 9007199254740992.</p>
 <p>Implementation status: in, except that the float to integer bound is
-checked before the truncation (<code>u8(-0.9)</code> traps) and that integer to
+checked before the truncation (<code>-0.9 as u8</code> traps) and that integer to
 <code>rune</code> accepts any value.</p>
 <h3 id="1112-constant-expressions"><a href="#1112-constant-expressions">11.12 Constant expressions</a></h3>
 <p>A <strong>constant expression</strong> is made of untyped literals (integer, float,
@@ -4053,7 +4069,7 @@ that opens the report (§7.6):</p>
 <tr><td>integer division or remainder by zero</td><td><code>division by zero</code></td></tr>
 <tr><td><code>T.min / -1</code></td><td><code>integer overflow in /</code></td></tr>
 <tr><td>shift count negative or too large</td><td><code>shift count out of range</code></td></tr>
-<tr><td><code>T(x)</code> that does not fit, NaN to an integer</td><td><code>value does not fit in conversion</code></td></tr>
+<tr><td><code>x as T</code> that does not fit, NaN to an integer</td><td><code>value does not fit in conversion</code></td></tr>
 <tr><td>send on a closed channel</td><td><code>send on closed channel</code></td></tr>
 <tr><td>closing a closed channel</td><td><code>close of closed channel</code> (not yet: see below)</td></tr>
 <tr><td>every task waiting and nothing able to wake one</td><td><code>every task is waiting, and nothing can wake one: a deadlock</code></td></tr>

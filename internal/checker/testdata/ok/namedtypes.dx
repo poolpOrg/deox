@@ -28,7 +28,7 @@ fn (p: Pair) describe() -> string {
 
 fn (q: Quad) total() -> int {
     let mut t = 0
-    for b in q { t += int(b) }
+    for b in q { t += b as int }
     return t
 }
 
@@ -45,7 +45,7 @@ fn (a: Sized) equals(b: Sized) -> bool {
 }
 
 fn (a: Sized) hash() -> u64 {
-    return u64(a.len())
+    return a.len() as u64
 }
 
 fn first(p: Pair) -> int {
@@ -75,7 +75,7 @@ fn apply(f: Step, x: int) -> int {
 
 fn longest(names: Names) -> size {
     let mut best: size = 0
-    for n in List[string](names.copy()) {
+    for n in names.copy() as List[string] {
         if n.len() > best { best = n.len() }
     }
     return best
@@ -85,31 +85,31 @@ fn main() {
     // Literals adapt; values convert, and the conversion moves.
     let a: Pair = (1, "one")
     let raw = (2, "two")
-    let b = Pair(raw)
-    let c = Pair((3, "three"))
+    let b = raw as Pair
+    let c = (3, "three") as Pair
     print(f"{first(a)} {first(b)} {first(c)} {a.describe()} {classify(a)} {classify(c)} {classify(make(0, "x"))}")
 
     // The way back is the same conversion, or taking it apart.
-    let plain = (int, string)(b)
+    let plain = b as (int, string)
     let (pn, ps) = plain
     let (n, s) = c.copy()
     print(f"{pn} {ps} {n} {s}")
 
     let q: Quad = [1, 2, 3, 4]
     let arr: [4]u8 = [5, 6, 7, 8]
-    let q2 = Quad(arr)
-    let back = [4]u8(swap(q2))
-    print(f"{q.total()} {q2.total()} {q[0]} {q[1..3].len()} {back[0]} {q == Quad([1, 2, 3, 4])} {q == q2}")
+    let q2 = arr as Quad
+    let back = swap(q2) as [4]u8
+    print(f"{q.total()} {q2.total()} {q[0]} {q[1..3].len()} {back[0]} {q == [1, 2, 3, 4] as Quad} {q == q2}")
 
     let t: Text = "hi"
-    let t2 = Text(f"n{n}")
+    let t2 = f"n{n}" as Text
     let on: Flag = true
-    print(f"{t.shout()} {string(t2)} {t == "hi"} {bool(on)} {t.len()}")
+    print(f"{t.shout()} {t2 as string} {t == "hi"} {on as bool} {t.len()}")
 
     let mut names = List[string]()
     names.push("ada")
     names.push("grace")
-    let wrapped = Names(names)
+    let wrapped = names as Names
     print(f"{longest(wrapped)}")
 
     let double: Step = fn(x) => x * 2

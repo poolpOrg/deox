@@ -200,7 +200,7 @@ fn send_many(r: own Raw, word: own string, wg: own sync.WaitGroup) {
     let switched = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: shout\r\nConnection: Upgrade\r\n\r\n"
     assert(read_n(c, switched.len() + 1) == switched + "X", "the takeover")
     let mut prompt = 0
-    let mut slowest = time.Duration(0)
+    let mut slowest = 0 as time.Duration
     for _ in 0..5 {
         time.sleep(400 * time.millisecond)
         let before = time.now()

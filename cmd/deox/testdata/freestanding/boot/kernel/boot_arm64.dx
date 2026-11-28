@@ -18,7 +18,7 @@ let TXFF: u32 = 0x20
 /// the host, before anything prints.
 @section(".text.boot") @export("uart_init")
 fn uart_init() {
-    unsafe { volatile.write(ffi.ptr_at[u32](UART + UART_CR), u32(0x301)) }
+    unsafe { volatile.write(ffi.ptr_at[u32](UART + UART_CR), 0x301 as u32) }
 }
 
 /// Writes one byte, waiting for room in the FIFO.
@@ -27,7 +27,7 @@ fn uart_putc(c: u8) {
     unsafe {
         let fr = ffi.ptr_at[u32](UART + UART_FR)
         while (volatile.read(fr) & TXFF) != 0 { }
-        volatile.write(ffi.ptr_at[u32](UART + UART_DR), u32(c))
+        volatile.write(ffi.ptr_at[u32](UART + UART_DR), c as u32)
     }
     count_sent()
 }

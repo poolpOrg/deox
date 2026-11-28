@@ -79,6 +79,13 @@ type Checker struct {
 	exports map[string]token.Pos
 	errors  []*Error
 	file    string // current file, for errors
+	// srcs are the sources of the files parsed for the check, by name:
+	// a fix that rewrites an expression takes its text from them.
+	srcs map[string][]byte
+	// tightConv are the calls that are the operand of a prefix or a
+	// postfix operator, which a conversion rewritten as x as T must
+	// parenthesise.
+	tightConv map[*ast.CallExpr]bool
 	// deferBounds is set while a package's declarations are resolved;
 	// pendingBounds are the bound checks put off until they all are.
 	deferBounds   bool
@@ -202,6 +209,7 @@ func Check(cfg Config, name string, src []byte) (*Info, []*Error) {
 	if err := c.loadPrelude(); err != nil {
 		return c.info, c.sortedErrors()
 	}
+	c.srcs[name] = src
 	f, err := parser.ParseFile(name, src)
 	if err != nil {
 		for _, e := range err.(parser.ErrorList) {
@@ -254,7 +262,8 @@ func CheckDir(cfg Config, dir string) (*Info, []*Error) {
 func newChecker(cfg Config) *Checker {
 	cfg.Target = cfg.Target.Resolve()
 	c := &Checker{cfg: cfg, pkgs: map[string]*pkg{}, escaping: true, info: newInfo(),
-		basicMethods: map[types.BasicKind]map[string]*types.Func{}}
+		basicMethods: map[types.BasicKind]map[string]*types.Func{},
+		srcs:         map[string][]byte{}, tightConv: map[*ast.CallExpr]bool{}}
 	c.info.Target = cfg.Target
 	c.universe = types.NewScope(nil)
 	c.fieldNarrow = map[*types.Var]types.Type{}
@@ -567,6 +576,7 @@ func (c *Checker) readPackageDir(dir string, pos token.Pos) ([]*ast.File, error)
 				return nil, err
 			}
 		}
+		c.srcs[full] = src
 		f, perr := parser.ParseFile(full, src)
 		if perr != nil {
 			for _, e := range perr.(parser.ErrorList) {

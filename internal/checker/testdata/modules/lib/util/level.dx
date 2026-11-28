@@ -15,5 +15,5 @@ pub fn rank(l: Level) -> int {
 
 /// The declaring package may number its own variants.
 pub fn code(l: Level) -> u8 {
-    return u8(l)
+    return l as u8
 }

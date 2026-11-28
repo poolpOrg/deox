@@ -5,7 +5,7 @@ extern "c" fn memcpy(dst: *c_void, src: *c_void, n: size) -> *c_void
 @test fn cstring_round_trip() {
     let c = to_cstring("hello, C")
     unsafe {
-        assert(strlen(c.ptr()) == c_size_t(8), "strlen sees the NUL after eight bytes")
+        assert(strlen(c.ptr()) == 8 as c_size_t, "strlen sees the NUL after eight bytes")
         assert(from_cstring(c.ptr()) == "hello, C", "the bytes come back")
     }
     let empty = to_cstring("")
@@ -16,9 +16,9 @@ extern "c" fn memcpy(dst: *c_void, src: *c_void, n: size) -> *c_void
 
 @test fn c_types_convert() {
     unsafe {
-        assert(abs(c_int(-42)) == c_int(42), "a c_int crosses the call")
+        assert(abs(-42 as c_int) == 42 as c_int, "a c_int crosses the call")
     }
-    assert(c_uchar(200) > c_uchar(127), "c_uchar is unsigned")
+    assert(200 as c_uchar > 127 as c_uchar, "c_uchar is unsigned")
 }
 
 @test fn pointer_casts() {
@@ -27,9 +27,9 @@ extern "c" fn memcpy(dst: *c_void, src: *c_void, n: size) -> *c_void
     unsafe {
         discard memcpy(as_void[c_int](&dst[0]), as_void[c_int](&src[0]), 16)
         let p = as_ptr[c_int](as_void[c_int](&dst[0]))
-        assert(*p == c_int(1), "a pointer survives the trip through void")
+        assert(*p == 1 as c_int, "a pointer survives the trip through void")
     }
-    assert(dst[3] == c_int(4), "memcpy wrote through the pointer")
+    assert(dst[3] == 4 as c_int, "memcpy wrote through the pointer")
 }
 
 @test fn buffers_cross_without_a_nul() {
@@ -41,7 +41,7 @@ extern "c" fn memcpy(dst: *c_void, src: *c_void, n: size) -> *c_void
         assert(string_from(string_data(s[3..]), 2) == "cd", "a slice's data starts at the slice")
         assert(string_from(as_void[c_uchar](&dst[0]), 0) == "", "no bytes is the empty string")
     }
-    assert(dst[2] == c_uchar(0) && dst[4] == c_uchar(100), "memcpy read the string's bytes")
+    assert(dst[2] == 0 as c_uchar && dst[4] == 100 as c_uchar, "memcpy read the string's bytes")
 }
 
 @test fn addresses_and_back() {

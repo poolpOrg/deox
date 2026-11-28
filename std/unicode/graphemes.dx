@@ -56,7 +56,7 @@ fn break_prop(c: u32) -> u64 {
 pub fn next_grapheme(s: string, i: size) -> size {
     let (r0, n0) = decode_rune(s, i)
     let mut j = i + n0
-    let p0 = break_prop(u32(r0))
+    let p0 = break_prop(r0 as u32)
     let mut prev = p0 & 0xF
     // Regional indicators pair up from the start of their run.
     let mut regional: size = 0
@@ -71,7 +71,7 @@ pub fn next_grapheme(s: string, i: size) -> size {
     let n = s.len()
     while j < n {
         let (r, len) = decode_rune(s, j)
-        let p = break_prop(u32(r))
+        let p = break_prop(r as u32)
         let cur = p & 0xF
         let mut joins = false
         if prev == gb_cr {
@@ -161,7 +161,7 @@ pub fn grapheme_count(s: string) -> size {
 /// ambiguous width (Greek and Cyrillic in an East Asian font, box
 /// drawing) count 1, as outside a legacy CJK locale.
 pub fn rune_width(r: rune) -> size {
-    return width_of(break_prop(u32(r)))
+    return width_of(break_prop(r as u32))
 }
 
 /// The columns s takes in a terminal: the sum over its grapheme
@@ -184,14 +184,14 @@ pub fn width(s: string) -> size {
         }
         let end = next_grapheme(s, i)
         let (r0, n0) = decode_rune(s, i)
-        let p0 = break_prop(u32(r0))
+        let p0 = break_prop(r0 as u32)
         let mut w = width_of(p0)
         let mut j = i + n0
         if p0 & pictographic != 0 {
             // One picture: wide when any part says so.
             while j < end {
                 let (r, len) = decode_rune(s, j)
-                if u32(r) == 0xFE0F || width_of(break_prop(u32(r))) == 2 { w = 2 }
+                if r as u32 == 0xFE0F || width_of(break_prop(r as u32)) == 2 { w = 2 }
                 j += len
             }
         } else if p0 & 0xF == gb_regional {
@@ -199,7 +199,7 @@ pub fn width(s: string) -> size {
         } else {
             while j < end {
                 let (r, len) = decode_rune(s, j)
-                w += width_of(break_prop(u32(r)))
+                w += width_of(break_prop(r as u32))
                 j += len
             }
         }

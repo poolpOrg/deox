@@ -18,5 +18,5 @@ pub fn first(d: Drawing) -> Option[shapes.Point] {
 
 /// A type parameter named like a type elsewhere is not that type.
 pub fn same[Point](a: Point, b: Point) -> Drawing {
-    return Drawing{ shapes: List(), layer: sh.Layer(0), log: None }
+    return Drawing{ shapes: List(), layer: 0 as sh.Layer, log: None }
 }

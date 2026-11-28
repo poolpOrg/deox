@@ -43,7 +43,7 @@ fn (f: Form) compat() -> bool {
 
 // The number of the range of a prop table that holds c, or 0.
 fn prop_of(t: []u64, c: u32) -> u64 {
-    let x = u64(c)
+    let x = c as u64
     let mut lo: size = 0
     let mut hi = t.len()
     while lo < hi {
@@ -94,7 +94,7 @@ fn compose_pair(a: u32, b: u32) -> u32 {
         if (a - hangul_s) % 28 == 0 && b > hangul_t && b < hangul_t + 28 { return a + (b - hangul_t) }
         return 0
     }
-    let key = (u64(a) << 21) | u64(b)
+    let key = (a as u64 << 21) | b as u64
     let mut lo: size = 0
     let mut hi: size = compose_pairs.len()
     while lo < hi {
@@ -106,7 +106,7 @@ fn compose_pair(a: u32, b: u32) -> u32 {
         } else if key > k {
             lo = mid + 1
         } else {
-            return u32(e & 0x1FFFFF)
+            return (e & 0x1FFFFF) as u32
         }
     }
     return 0
@@ -114,7 +114,7 @@ fn compose_pair(a: u32, b: u32) -> u32 {
 
 // The entry of c in a decomposition table, or 0.
 fn decomp_entry(t: []u64, c: u32) -> u64 {
-    let x = u64(c)
+    let x = c as u64
     let mut lo: size = 0
     let mut hi = t.len()
     while lo < hi {
@@ -172,12 +172,12 @@ fn (r: mut Run) order() {
             }
         } else {
             let mut counts = List[size].filled(257, 0)
-            for k in i..j { counts[size(r.buf[k] >> 21) + 1] += 1 }
+            for k in i..j { counts[(r.buf[k] >> 21) as size + 1] += 1 }
             let classes: size = 257
             for c in 1..classes { counts[c] += counts[c - 1] }
             let mut sorted = List[u32].filled(j - i, 0)
             for k in i..j {
-                let cc = size(r.buf[k] >> 21)
+                let cc = (r.buf[k] >> 21) as size
                 sorted[counts[cc]] = r.buf[k]
                 counts[cc] += 1
             }
@@ -225,14 +225,14 @@ fn (r: mut Run) flush(out: mut strbuf) {
     if r.buf.len() == 0 { return }
     if !r.ordered { r.order() }
     if r.composes && r.buf.len() > 1 { r.compose() }
-    for e in r.buf { out.push_rune(rune(e & 0x1FFFFF)) }
+    for e in r.buf { out.push_rune((e & 0x1FFFFF) as rune) }
     r.buf.clear()
     r.last_class = 0
 }
 
 // Adds a code point that has no decomposition.
 fn (r: mut Run) add(c: u32, p: u64, out: mut strbuf) {
-    let cc = u32(p & 0xFF)
+    let cc = (p & 0xFF) as u32
     if cc == 0 {
         // A starter ends the run before it, unless it may compose with
         // what precedes it: NFC_QC is Maybe for exactly those.
@@ -269,13 +269,13 @@ fn (r: mut Run) add_rune(c: u32, out: mut strbuf) {
         r.add(c, p, &out)
         return
     }
-    let at = size((e >> 8) & 0xFFFFFF)
+    let at = ((e >> 8) & 0xFFFFFF) as size
     if e & 0xFF == 1 {
-        let d = u32(at)
+        let d = at as u32
         r.add(d, norm_prop(d), &out)
         return
     }
-    for k in 0..size(e & 0xFF) {
+    for k in 0..(e & 0xFF) as size {
         let d = decomp_pool[at + k]
         r.add(d, norm_prop(d), &out)
     }
@@ -294,7 +294,7 @@ fn (r: mut Run) feed(s: string, out: mut strbuf) {
                 out.push_byte(b)
             } else {
                 r.flush(&out)
-                r.buf.push(u32(b))
+                r.buf.push(b as u32)
             }
             i += 1
             continue
@@ -304,7 +304,7 @@ fn (r: mut Run) feed(s: string, out: mut strbuf) {
             r.flush(&out)
             out.push_byte(b)
         } else {
-            r.add_rune(u32(c), &out)
+            r.add_rune(c as u32, &out)
         }
         i += len
     }
@@ -356,7 +356,7 @@ pub fn is_normalized(s: string, form: Form) -> bool {
             last = 0
             continue
         }
-        let x = u32(c)
+        let x = c as u32
         if decomposed && x >= hangul_s && x < hangul_s + hangul_count { return false }
         let p = norm_prop(x)
         let cc = p & 0xFF

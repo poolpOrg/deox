@@ -144,7 +144,7 @@ where §4.2 makes both compile-time matters. (SPEC §11.12)</li>
 checker; <code>0755</code> is octal 493, a C rule deox never documented.
 (SYNTAX §2)</li>
 <li><strong>Runes out of range.</strong> <code>'\u{D800}'</code> and <code>'\u{110000}'</code> silently
-become U+FFFD, and <code>rune(n)</code> and <code>let r: rune = 0x110000</code> accept
+become U+FFFD, and <code>n as rune</code> and <code>let r: rune = 0x110000</code> accept
 any number, although a rune holds a Unicode scalar value. (SPEC
 §11.11, SYNTAX §2)</li>
 <li><strong>An unexported method satisfies a foreign interface.</strong> A private
@@ -153,8 +153,8 @@ another package. (SPEC §11.8)</li>
 <li>**<code>compare</code> and <code>equals</code> are only checked to exist.** <code>fn (a: P)
 compare(b: P) -&gt; string</code> passes the checker and fails in the C
 compiler. (SPEC §11.9)</li>
-<li><strong>Float to integer bounds are asymmetric.</strong> <code>u8(255.9)</code> is 255 but
-<code>u8(-0.9)</code> traps, <code>i8(-128.9)</code> traps: the check is made before the
+<li><strong>Float to integer bounds are asymmetric.</strong> <code>255.9 as u8</code> is 255 but
+<code>-0.9 as u8</code> traps, <code>-128.9 as i8</code> traps: the check is made before the
 truncation it is about. (SPEC §11.11)</li>
 <li>**A deadlocked <code>main</code> hangs.** The runtime has a deadlock panic
 ("every task is waiting"), but <code>let c = chan int(); discard &lt;-c</code>
@@ -208,7 +208,7 @@ a pending defer names cannot be moved, which closes bug 3.</li>
 traps when negative or at least the width.</li>
 <li>**<code>f64</code> to <code>f32</code> rounds**, overflowing to an infinity (§11.11):
 floats never trap. The integer bound check of float conversions is
-on the truncated value, so <code>u8(-0.9)</code> is 0.</li>
+on the truncated value, so <code>-0.9 as u8</code> is 0.</li>
 <li><strong>A range is not a value</strong> (§11.13): it is written in a <code>for</code>, a
 slice expression and a pattern, and <code>let r = 0..3</code> is refused. The
 alternative is a <code>Range[T]</code> type with methods, which nothing in the

@@ -102,7 +102,7 @@ struct Keyed {
     assert(count(filter(range(0, 10), fn(x) => x % 3 == 0)) == 4, "filter and count")
     assert(fold(take(range(1, 100), 3), 0, fn(acc, x) => acc + x) == 6, "take and fold")
     let mut pairs = 0
-    for (i, x) in enumerate(range(5, 8)) { pairs += int(i) + x }
+    for (i, x) in enumerate(range(5, 8)) { pairs += i as int + x }
     assert(pairs == 21, "enumerate")
     let mut xs = List[string]()
     xs.push("a")
@@ -151,7 +151,7 @@ struct Keyed {
 
 @test fn ordered_maps() {
     let mut m = ordered_map[string, int]()
-    for w in ["pear", "apple", "fig", "kiwi"] { m.insert(w.copy(), int(w.len())) }
+    for w in ["pear", "apple", "fig", "kiwi"] { m.insert(w.copy(), w.len() as int) }
     m.insert("fig", 30)
     assert(m.len() == 4 && (m.get("fig") or 0) == 30 && !m.contains("plum"), "insert and get")
     let mut order = ""
@@ -290,7 +290,7 @@ struct Tally {
 
     // n copies: of zero, of another number, of a value that owns
     // memory, each copy its own.
-    let mut zeros = List.filled(1000, u64(0))
+    let mut zeros = List.filled(1000, 0 as u64)
     assert(zeros.len() == 1000 && zeros[0] == 0 && zeros[999] == 0, "a thousand zeros")
     zeros[500] = 7
     zeros.push(9)
@@ -374,10 +374,10 @@ fn pattern(len: size, salt: u64) -> string {
     // Every start and length over every short builder: distances
     // below, at and above the sixteen bytes the fast path copies, with
     // and without overlap, on a fresh builder and on one with room.
-    for len in 1..size(41) {
-        let seed = pattern(len, u64(len))
+    for len in 1..41 as size {
+        let seed = pattern(len, len as u64)
         for from in 0..len {
-            for n in 0..size(71) {
+            for n in 0..71 as size {
                 let mut a = strbuf()
                 a.push(seed)
                 a.copy_within(from, n)
@@ -393,13 +393,13 @@ fn pattern(len: size, salt: u64) -> string {
     }
     // Long ones at random.
     let mut x: u64 = 88172645463325252
-    for round in 0..size(300) {
+    for round in 0..300 as size {
         x = x ^ (x << 13)
         x = x ^ (x >> 7)
         x = x ^ (x << 17)
-        let len = 1 + size(x % 5000)
-        let from = size((x >> 16) % u64(len))
-        let n = size((x >> 32) % 70000)
+        let len = 1 + (x % 5000) as size
+        let from = ((x >> 16) % len as u64) as size
+        let n = ((x >> 32) % 70000) as size
         let seed = pattern(len, x)
         let mut a = strbuf()
         a.push(seed)
@@ -411,7 +411,7 @@ fn pattern(len: size, salt: u64) -> string {
     let mut m = strbuf()
     c.push("abc")
     m.push("abc")
-    for i in 0..size(2000) {
+    for i in 0..2000 as size {
         let from = (i * 7) % c.len()
         let n = (i * 13) % 40
         c.copy_within(from, n)
@@ -430,7 +430,7 @@ fn pattern(len: size, salt: u64) -> string {
 @test fn strbuf_with_capacity_is_empty_and_grows() {
     let mut b = strbuf.with_capacity(16)
     assert(b.len() == 0, "empty")
-    for i in 0..40 { b.push_byte(u8(65 + i % 26)) }
+    for i in 0..40 { b.push_byte((65 + i % 26) as u8) }
     assert(b.len() == 40 && (b.get(0) or 0) == 65 && (b.get(39) or 0) == 78, "grows past its capacity")
     let none = strbuf.with_capacity(0)
     assert(none.into_string() == "", "of nothing")
@@ -480,7 +480,7 @@ fn pattern(len: size, salt: u64) -> string {
 @test fn strbuf_into_string_keeps_every_byte() {
     // The builder's block becomes the string: at every length around
     // the sizes it grows by, the string is what was pushed.
-    for n in 0..size(300) {
+    for n in 0..300 as size {
         let want = pattern(n, 7)
         let mut sb = strbuf()
         for i in 0..n { sb.push_byte(want[i]) }
@@ -492,8 +492,8 @@ fn pattern(len: size, salt: u64) -> string {
     // Short pushes take a path of their own: from the middle and the
     // end of a longer string, and from a string of their own.
     let text = pattern(100, 9)
-    for at in 0..size(100) {
-        for k in 0..size(20) {
+    for at in 0..100 as size {
+        for k in 0..20 as size {
             if at + k > 100 { continue }
             let mut sb = strbuf()
             sb.push("0123456789abcdef0123456789abcdef")

@@ -30,13 +30,13 @@ fn f(a: Secret[u64], b: Secret[u64], p: u64, q: u32, n: size, x: Secret[i32], k:
 		{"comparison is a mask", `let m: Secret[u64] = a < b
     let e: Secret[u64] = a == p
     let s: Secret[i32] = x >= -1`, ""},
-		{"widening", `let w: Secret[u128] = u128(a)
-    let v: Secret[i64] = i64(x)
-    let u: Secret[u64] = Secret[u64](u32.truncate(a))`, ""},
+		{"widening", `let w: Secret[u128] = a as u128
+    let v: Secret[i64] = x as i64
+    let u: Secret[u64] = u32.truncate(a) as Secret[u64]`, ""},
 		{"truncation", `let r: Secret[u8] = u8.truncate(a)`, ""},
 		{"public becomes secret", `let s: Secret[u64] = p
     let t = take(p)
-    let u = Secret[u64](p)`, ""},
+    let u = p as Secret[u64]`, ""},
 		{"declassify", `let r: u64 = declassify(a) + p`, ""},
 		{"index by public", `let r: Secret[u8] = k[n] ^ k[0]`, ""},
 		{"compound assignment", `let mut m = a
@@ -76,17 +76,17 @@ fn f(a: Secret[u64], b: Secret[u64], p: u64, q: u32, n: size, x: Secret[i32], k:
         (_, 0) => {}
         _ => {}
     }`, "this pattern compares a Secret[u64], and which arm runs shows in the time taken; compute a mask with == and pick by it, or match on declassify(...) where the outcome is public"},
-		{"for bound", `for i in 0..Secret[size](n) { }`, "a range bound of Secret[size] is a branch on a secret at every step, which shows in the time taken; loop to a public bound and keep what each step gives by a mask"},
-		{"index by secret", `let r = tab[Secret[size](n)]`, "tab[Secret[size](n)] is indexed by a secret, and which entry is read shows in the cache; read every entry and keep one with a mask: (m & e) | (~m & acc), where m is the comparison i == k"},
+		{"for bound", `for i in 0..n as Secret[size] { }`, "a range bound of Secret[size] is a branch on a secret at every step, which shows in the time taken; loop to a public bound and keep what each step gives by a mask"},
+		{"index by secret", `let r = tab[n as Secret[size]]`, "tab[n as Secret[size]] is indexed by a secret, and which entry is read shows in the cache; read every entry and keep one with a mask: (m & e) | (~m & acc), where m is the comparison i == k"},
 		{"array equality", `let r = k == j`, "k == j compares secrets and stops at the first difference, which shows in the time taken; fold the difference over the elements, d = d | (a[i] ^ b[i]), and compare d with 0 as a mask"},
 		{"struct equality", `let r = fe != ge`, "fe != ge compares secrets and stops at the first difference, which shows in the time taken; fold the difference over the elements, d = d | (a[i] ^ b[i]), and compare d with 0 as a mask"},
 		{"to public", `let r: u64 = a`, "a is a Secret[u64], and a secret is not given where a public u64 is wanted (let); declassify(a) lets it out, where that is meant"},
 		{"to public argument", `assert(a)`, "cannot use a, which holds secrets, as bool in argument cond of assert; a secret becomes public only through declassify"},
-		{"conversion to public", `let r = u64(a)`, "u64(a) would make a public u64 of a secret; declassify(a) lets a secret out, where that is meant"},
-		{"narrowing", `let r = u32(a)`, "u32(a) traps when the value does not fit, and the trap is a branch on a secret; write u32.truncate(a), which keeps the low bits"},
-		{"signed to unsigned", `let r = u64(x)`, "u64(x) traps when the value does not fit, and the trap is a branch on a secret; write u64.truncate(x), which keeps the low bits"},
+		{"conversion to public", `let r = a as u64`, "a as u64 would make a public u64 of a secret; declassify(a) lets a secret out, where that is meant"},
+		{"narrowing", `let r = a as u32`, "a as u32 traps when the value does not fit, and the trap is a branch on a secret; write u32.truncate(a), which keeps the low bits"},
+		{"signed to unsigned", `let r = x as u64`, "x as u64 traps when the value does not fit, and the trap is a branch on a secret; write u64.truncate(x), which keeps the low bits"},
 		{"saturation", `let r = u8.saturate(a)`, "u8.saturate(a) clamps by comparing, a branch on a secret; write u8.truncate(a), or pick by a mask"},
-		{"to float", `let r = f64(a)`, "cannot convert Secret[u64] to f64; a secret converts to the integer types only, and stays secret"},
+		{"to float", `let r = a as f64`, "cannot convert Secret[u64] to f64; a secret converts to the integer types only, and stays secret"},
 		{"checked form", `let r = u64.checked_add(a, 1)`, "u64.checked_add tests the result, a branch on a secret; write u64.wrapping_add"},
 		{"wrapping form of another width", `let r = u32.wrapping_add(a, q)`, "cannot use Secret[u64] as an operand of u32.wrapping_add: both operands are u32, or Secret[u32]"},
 		{"other public type", `let r = a & q`, "mismatched types Secret[u64] and u32; beside a Secret[u64] only another one, a u64, which is taken as secret, or a constant can stand"},

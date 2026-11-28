@@ -75,7 +75,7 @@ fn new_machine(seed: u64) -&gt; Chip8 {
         delay: 0, sound: 0, display: [2048]bool{}, keys: [16]bool{},
         rng: random.seed(seed), halted: false,
     }
-    for k in 0..size(80) { m.mem[0x50 + k] = font[k] }
+    for k in 0..80 as size { m.mem[0x50 + k] = font[k] }
     return m
 }
 
@@ -90,12 +90,12 @@ fn wrap8(n: int) -&gt; u8 { return u8.truncate(n) }
 
 fn (m: mut Chip8) draw(x0: u8, y0: u8, n: u8) {
     m.v[15] = 0
-    for row in 0..size(n) {
-        let sprite = m.mem[size(m.i) + row]
-        let y = (size(y0) + row) % 32
-        for col in 0..size(8) {
-            if (sprite &gt;&gt; u8(7 - col)) &amp; 1 == 0 { continue }
-            let x = (size(x0) + col) % 64
+    for row in 0..n as size {
+        let sprite = m.mem[m.i as size + row]
+        let y = (y0 as size + row) % 32
+        for col in 0..8 as size {
+            if (sprite &gt;&gt; (7 - col) as u8) &amp; 1 == 0 { continue }
+            let x = (x0 as size + col) % 64
             let at = y * 64 + x
             if m.display[at] { m.v[15] = 1 }
             m.display[at] = !m.display[at]
@@ -106,12 +106,12 @@ fn (m: mut Chip8) draw(x0: u8, y0: u8, n: u8) {
 /// Executes one instruction.
 fn (m: mut Chip8) step() {
     if m.halted { return }
-    let hi = m.mem[size(m.pc)]
-    let lo = m.mem[size(m.pc) + 1]
-    let op = (u16(hi) &lt;&lt; 8) | u16(lo)
-    m.pc = u16.truncate(int(m.pc) + 2)
-    let x = size((op &gt;&gt; 8) &amp; 0xF)
-    let y = size((op &gt;&gt; 4) &amp; 0xF)
+    let hi = m.mem[m.pc as size]
+    let lo = m.mem[m.pc as size + 1]
+    let op = (hi as u16 &lt;&lt; 8) | lo as u16
+    m.pc = u16.truncate(m.pc as int + 2)
+    let x = ((op &gt;&gt; 8) &amp; 0xF) as size
+    let y = ((op &gt;&gt; 4) &amp; 0xF) as size
     let n = u8.truncate(op &amp; 0xF)
     let nn = u8.truncate(op &amp; 0xFF)
     let nnn = op &amp; 0xFFF
@@ -127,7 +127,7 @@ fn (m: mut Chip8) step() {
             }
         }
         0x1 =&gt; {
-            if nnn == u16.truncate(int(m.pc) - 2) { m.halted = true }  // a jump to itself: the program is done
+            if nnn == u16.truncate(m.pc as int - 2) { m.halted = true }  // a jump to itself: the program is done
             m.pc = nnn
         }
         0x2 =&gt; {
@@ -140,7 +140,7 @@ fn (m: mut Chip8) step() {
         0x4 =&gt; { if vx != nn { m.pc += 2 } }
         0x5 =&gt; { if vx == vy { m.pc += 2 } }
         0x6 =&gt; { m.v[x] = nn }
-        0x7 =&gt; { m.v[x] = wrap8(int(vx) + int(nn)) }
+        0x7 =&gt; { m.v[x] = wrap8(vx as int + nn as int) }
         0x8 =&gt; {
             match n {
                 0x0 =&gt; { m.v[x] = vy }
@@ -148,12 +148,12 @@ fn (m: mut Chip8) step() {
                 0x2 =&gt; { m.v[x] = vx &amp; vy }
                 0x3 =&gt; { m.v[x] = vx ^ vy }
                 0x4 =&gt; {
-                    let sum = int(vx) + int(vy)
+                    let sum = vx as int + vy as int
                     m.v[x] = wrap8(sum)
                     m.v[15] = if sum &gt; 255 { 1 } else { 0 }
                 }
                 0x5 =&gt; {
-                    m.v[x] = wrap8(int(vx) - int(vy))
+                    m.v[x] = wrap8(vx as int - vy as int)
                     m.v[15] = if vx &gt;= vy { 1 } else { 0 }
                 }
                 0x6 =&gt; {
@@ -161,11 +161,11 @@ fn (m: mut Chip8) step() {
                     m.v[15] = vx &amp; 1
                 }
                 0x7 =&gt; {
-                    m.v[x] = wrap8(int(vy) - int(vx))
+                    m.v[x] = wrap8(vy as int - vx as int)
                     m.v[15] = if vy &gt;= vx { 1 } else { 0 }
                 }
                 0xE =&gt; {
-                    m.v[x] = wrap8(int(vx) &lt;&lt; 1)
+                    m.v[x] = wrap8(vx as int &lt;&lt; 1)
                     m.v[15] = vx &gt;&gt; 7
                 }
                 _   =&gt; { m.halted = true }
@@ -173,12 +173,12 @@ fn (m: mut Chip8) step() {
         }
         0x9 =&gt; { if vx != vy { m.pc += 2 } }
         0xA =&gt; { m.i = nnn }
-        0xB =&gt; { m.pc = u16.truncate(int(nnn) + int(m.v[0])) }
+        0xB =&gt; { m.pc = u16.truncate(nnn as int + m.v[0] as int) }
         0xC =&gt; { m.v[x] = u8.truncate(m.rng.next()) &amp; nn }
         0xD =&gt; { m.draw(vx, vy, n) }
         0xE =&gt; {
-            if nn == 0x9E &amp;&amp; m.keys[size(vx &amp; 0xF)] { m.pc += 2 }
-            if nn == 0xA1 &amp;&amp; !m.keys[size(vx &amp; 0xF)] { m.pc += 2 }
+            if nn == 0x9E &amp;&amp; m.keys[(vx &amp; 0xF) as size] { m.pc += 2 }
+            if nn == 0xA1 &amp;&amp; !m.keys[(vx &amp; 0xF) as size] { m.pc += 2 }
         }
         0xF =&gt; {
             match nn {
@@ -186,15 +186,15 @@ fn (m: mut Chip8) step() {
                 0x0A =&gt; { m.pc -= 2 }  // wait for a key: none ever comes headless
                 0x15 =&gt; { m.delay = vx }
                 0x18 =&gt; { m.sound = vx }
-                0x1E =&gt; { m.i = u16.truncate(int(m.i) + int(vx)) }
-                0x29 =&gt; { m.i = u16(0x50 + 5 * int(vx &amp; 0xF)) }
+                0x1E =&gt; { m.i = u16.truncate(m.i as int + vx as int) }
+                0x29 =&gt; { m.i = (0x50 + 5 * (vx &amp; 0xF) as int) as u16 }
                 0x33 =&gt; {
-                    m.mem[size(m.i)] = vx / 100
-                    m.mem[size(m.i) + 1] = (vx / 10) % 10
-                    m.mem[size(m.i) + 2] = vx % 10
+                    m.mem[m.i as size] = vx / 100
+                    m.mem[m.i as size + 1] = (vx / 10) % 10
+                    m.mem[m.i as size + 2] = vx % 10
                 }
-                0x55 =&gt; { for k in 0..=x { m.mem[size(m.i) + k] = m.v[k] } }
-                0x65 =&gt; { for k in 0..=x { m.v[k] = m.mem[size(m.i) + k] } }
+                0x55 =&gt; { for k in 0..=x { m.mem[m.i as size + k] = m.v[k] } }
+                0x65 =&gt; { for k in 0..=x { m.v[k] = m.mem[m.i as size + k] } }
                 _    =&gt; { m.halted = true }
             }
         }
@@ -218,8 +218,8 @@ fn (m: mut Chip8) run(cycles: int) -&gt; int {
 
 fn (m: Chip8) screen() -&gt; string {
     let mut sb = strbuf()
-    for y in 0..size(32) {
-        for x in 0..size(64) {
+    for y in 0..32 as size {
+        for x in 0..64 as size {
             sb.push(if m.display[y * 64 + x] { "#" } else { "." })
         }
         sb.push("\n")
@@ -229,7 +229,7 @@ fn (m: Chip8) screen() -&gt; string {
 
 fn (m: Chip8) registers() -&gt; string {
     let mut sb = strbuf()
-    for k in 0..size(16) { sb.push(f"V{k:X}={m.v[k]:02X} ") }
+    for k in 0..16 as size { sb.push(f"V{k:X}={m.v[k]:02X} ") }
     sb.push(f"I={m.i:03X} PC={m.pc:03X} SP={m.sp} DT={m.delay} ST={m.sound}")
     return sb.into_string()
 }

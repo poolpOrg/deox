@@ -215,5 +215,5 @@ fn same_unfiltered(pat: string, text: string) {
     let lit = compile("(err)or: \\d") or panic("compile")
     assert(lit.filter && lit.prefix == "error: ", "a prefix runs through a group")
     let alt = compile("ab|cd") or panic("compile")
-    assert(alt.filter && alt.prefix == "" && alt.first[size(u8('a'))] && alt.first[size(u8('c'))] && !alt.first[size(u8('b'))], "the first bytes of an alternation")
+    assert(alt.filter && alt.prefix == "" && alt.first['a' as u8 as size] && alt.first['c' as u8 as size] && !alt.first['b' as u8 as size], "the first bytes of an alternation")
 }

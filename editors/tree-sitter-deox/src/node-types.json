@@ -46,11 +46,11 @@
     "named": true,
     "subtypes": [
       {
-        "type": "array_conversion",
+        "type": "array_literal",
         "named": true
       },
       {
-        "type": "array_literal",
+        "type": "as_expression",
         "named": true
       },
       {
@@ -373,32 +373,6 @@
     }
   },
   {
-    "type": "array_conversion",
-    "named": true,
-    "fields": {
-      "arguments": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "arguments",
-            "named": true
-          }
-        ]
-      },
-      "type": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "array_type",
-            "named": true
-          }
-        ]
-      }
-    }
-  },
-  {
     "type": "array_elements",
     "named": true,
     "fields": {},
@@ -443,6 +417,32 @@
         ]
       },
       "length": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "_expression",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "as_expression",
+    "named": true,
+    "fields": {
+      "type": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "_type",
+            "named": true
+          }
+        ]
+      },
+      "value": {
         "multiple": false,
         "required": true,
         "types": [
@@ -3785,6 +3785,10 @@
   },
   {
     "type": "^=",
+    "named": false
+  },
+  {
+    "type": "as",
     "named": false
   },
   {

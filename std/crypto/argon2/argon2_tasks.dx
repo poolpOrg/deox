@@ -18,7 +18,7 @@ fn fetch(m: Shared, s: Shape, lane: size, column: size, out: mut [128]u64) {
     let at = 128 * (column % s.seg)
     let i = 4 * lane + column / s.seg
     m.pieces[i].lock(fn(words) {
-        for k in 0..size(128) { out[k] = words[at + k] }
+        for k in 0..128 as size { out[k] = words[at + k] }
     })
 }
 
@@ -38,7 +38,7 @@ fn fill_piece(m: own Shared, s: Shape, pass: size, slice: size, lane: size, done
     if pass == 0 && slice == 0 {
         start = 2
         if counted { next_addresses(&input, &addr) }
-        for k in 0..size(128) { prev[k] = mine[128 + k] }
+        for k in 0..128 as size { prev[k] = mine[128 + k] }
     } else {
         fetch(m, s, lane, (slice * s.seg + s.q - 1) % s.q, &prev)
     }
@@ -52,22 +52,22 @@ fn fill_piece(m: own Shared, s: Shape, pass: size, slice: size, lane: size, done
         let column = reference_column(s, pass, slice, idx, other_lane == lane, j)
         if other_lane == lane && column / s.seg == slice {
             let at = 128 * (column % s.seg)
-            for k in 0..size(128) { other[k] = mine[at + k] }
+            for k in 0..128 as size { other[k] = mine[at + k] }
         } else {
             fetch(m, s, other_lane, column, &other)
         }
-        for k in 0..size(128) {
+        for k in 0..128 as size {
             prev[k] = prev[k] ^ other[k]
             r[k] = prev[k]
         }
         permute(&r)
         let at = 128 * idx
         if pass != 0 {
-            for k in 0..size(128) { prev[k] = prev[k] ^ r[k] ^ mine[at + k] }
+            for k in 0..128 as size { prev[k] = prev[k] ^ r[k] ^ mine[at + k] }
         } else {
-            for k in 0..size(128) { prev[k] = prev[k] ^ r[k] }
+            for k in 0..128 as size { prev[k] = prev[k] ^ r[k] }
         }
-        for k in 0..size(128) { mine[at + k] = prev[k] }
+        for k in 0..128 as size { mine[at + k] = prev[k] }
     }
     subtle.wipe(&addr)
     subtle.wipe(&prev)
@@ -82,8 +82,8 @@ fn fill_piece(m: own Shared, s: Shape, pass: size, slice: size, lane: size, done
 fn run_tasks(s: Shape, h0: mut [72]u8, n: size) -> string {
     let mut m = Shared{ pieces: List() }
     for lane in 0..s.lanes {
-        for slice in 0..size(4) {
-            let mut words = List.filled(128 * s.seg, u64(0))
+        for slice in 0..4 as size {
+            let mut words = List.filled(128 * s.seg, 0 as u64)
             if slice == 0 {
                 first_block(&h0, 0, lane, &words, 0)
                 first_block(&h0, 1, lane, &words, 128)
@@ -92,9 +92,9 @@ fn run_tasks(s: Shape, h0: mut [72]u8, n: size) -> string {
         }
     }
     for pass in 0..s.passes {
-        for slice in 0..size(4) {
+        for slice in 0..4 as size {
             let done = sync.wait_group()
-            done.add(int(s.lanes))
+            done.add(s.lanes as int)
             for lane in 0..s.lanes { spawn fill_piece(m.copy(), s, pass, slice, lane, done.copy()) }
             done.wait()
         }
@@ -103,7 +103,7 @@ fn run_tasks(s: Shape, h0: mut [72]u8, n: size) -> string {
     let mut block = [128]u64{}
     for lane in 0..s.lanes {
         fetch(m, s, lane, s.q - 1, &block)
-        for k in 0..size(128) { last[k] = last[k] ^ block[k] }
+        for k in 0..128 as size { last[k] = last[k] ^ block[k] }
     }
     subtle.wipe(&block)
     for piece in m.pieces { piece.lock(fn(words) { subtle.wipe_list(&words) }) }

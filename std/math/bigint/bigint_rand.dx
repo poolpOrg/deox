@@ -11,10 +11,10 @@ pub fn random_bits(bits: size) -> Int {
     let n = (bits + 7) / 8
     let raw = rand.bytes(n)
     let mut m = List[u64].filled((n + 7) / 8, 0)
-    for i in 0..n { m[i / 8] = m[i / 8] | (u64(raw[i]) << u64(8 * (i % 8))) }
+    for i in 0..n { m[i / 8] = m[i / 8] | (raw[i] as u64 << (8 * (i % 8)) as u64) }
     if bits % 64 != 0 && m.len() > 0 {
         let top = m.len() - 1
-        m[top] = m[top] & ((u64(1) << u64(bits % 64)) - 1)
+        m[top] = m[top] & ((1 as u64 << (bits % 64) as u64) - 1)
     }
     trim(&m)
     return Int{ neg: false, mag: m }

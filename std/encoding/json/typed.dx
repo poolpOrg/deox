@@ -293,7 +293,7 @@ fn want_i64(v: Value, path: string) -> Result[i64, Error] {
     let n = want_f64(v, path)?
     // -2^63 is the least an i64 holds and 2^63 the first it does not;
     // within them a number is an integer when it converts back to itself.
-    if !(n >= -9223372036854775808.0 && n < 9223372036854775808.0) || f64(i64.saturate(n)) != n {
+    if !(n >= -9223372036854775808.0 && n < 9223372036854775808.0) || i64.saturate(n) as f64 != n {
         return Err(Mismatch(path: path.copy(), msg: f"is {n}, which is not an integer an i64 holds"))
     }
     return Ok(i64.saturate(n))
@@ -301,7 +301,7 @@ fn want_i64(v: Value, path: string) -> Result[i64, Error] {
 
 fn want_int(v: Value, path: string) -> Result[int, Error] {
     let n = want_i64(v, path)?
-    return Ok(int(n))
+    return Ok(n as int)
 }
 
 fn want_bool(v: Value, path: string) -> Result[bool, Error] {

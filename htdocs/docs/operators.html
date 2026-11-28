@@ -134,7 +134,7 @@ unary <code>+</code>.</li>
 <ul>
 <li><strong>Integers.</strong> <code>x ** n</code> with <code>x</code> of an integer type and <code>n</code> a <code>u64</code>:
 repeated multiplication, which traps on overflow as <code>*</code> does (§4.3).
-A signed exponent is converted, <code>x ** u64(n)</code>, and the conversion
+A signed exponent is converted, <code>x ** n as u64</code>, and the conversion
 traps on a negative one (§4.4). The named forms are on the type, as
 for the other arithmetic: <code>i64.pow(x, n)</code>, <code>i64.checked_pow</code>,
 <code>wrapping_pow</code> and <code>saturating_pow</code>; <code>math.ipow</code> becomes a call of

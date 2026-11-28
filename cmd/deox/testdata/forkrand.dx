@@ -12,13 +12,13 @@ fn main() {
     // bytes left.
     let before = rand.hex(8)
     let mut pid = 0
-    unsafe { pid = int(fork()) }
+    unsafe { pid = fork() as int }
     if pid == 0 {
         print("child " + rand.hex(16))
-        unsafe { _exit(ffi.c_int(0)) }
+        unsafe { _exit(0 as ffi.c_int) }
     }
-    let mut status = ffi.c_int(0)
-    unsafe { discard waitpid(ffi.c_int(pid), &status, ffi.c_int(0)) }
+    let mut status = 0 as ffi.c_int
+    unsafe { discard waitpid(pid as ffi.c_int, &status, 0 as ffi.c_int) }
     print("parent " + rand.hex(16))
     print(f"before {before.len()}")
 }
