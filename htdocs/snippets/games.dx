@@ -7,10 +7,53 @@ struct Vec {
 
 fn (a: Vec) add(b: Vec) -> Vec { return Vec{ x: a.x + b.x, y: a.y + b.y } }
 fn (a: Vec) neg() -> Vec { return Vec{ x: -a.x, y: -a.y } }
+fn (a: Vec) scale(k: f64) -> Vec { return Vec{ x: a.x * k, y: a.y * k } }
+fn (a: Vec) unscale(k: f64) -> Vec { return Vec{ x: a.x / k, y: a.y / k } }
+
+struct Matrix {
+    cols: size
+    data: List[f64]
+}
+
+// m[i, j] calls index: the receiver and the indices borrowed, a borrow back.
+fn (m: Matrix) index(i: size, j: size) -> borrow f64 {
+    return m.data[i * m.cols + j]
+}
+
+// Eight lanes at a time; each load is one bounds check, proven here.
+fn dot(xs: []f32, ys: []f32) -> f32 {
+    let mut acc = Simd[f32, 8].splat(0.0)
+    let mut i: size = 0
+    while i + 8 <= xs.len() && i + 8 <= ys.len() {
+        acc += Simd[f32, 8].load(xs, i) * Simd[f32, 8].load(ys, i)
+        i += 8
+    }
+    let lanes = acc as [8]f32
+    let mut total: f32 = 0.0
+    for k in 0 as size..8 {
+        total += lanes[k]
+    }
+    return total
+}
+
+unit m
+unit s
+
+fn speed(d: f64[m], t: f64[s]) -> f64[m / s] {
+    return d / t
+}
 
 fn main() {
     let a = Vec{ x: 1.0, y: 2.0 }
     let b = Vec{ x: 0.5, y: 0.5 }
-    let c = a + -b  // a.add(b.neg())
-    print(f"{c.x}")
+    let c = a + -b   // a.add(b.neg())
+    let d = 2.0 * c  // c.scale(2.0)
+    print(f"{c.x} {d.y}")
+    let mut data = List[f64]()
+    data.push(1.0)
+    data.push(2.0)
+    let mat = Matrix{ cols: 1, data: data }
+    print(f"{mat[1, 0]}")
+    let xs = [16]f32{}
+    print(f"{dot(xs, xs)} {speed(100.0, 9.58)}")
 }

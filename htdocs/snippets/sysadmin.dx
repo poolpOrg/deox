@@ -21,8 +21,29 @@ fn unpack(path: string) -> Result[(), Error] {
     return Ok
 }
 
+// journalctl -u app | grep -c ERROR > count.txt, with no shell: a stage
+// that fails is the error, its status and its last line of stderr.
+fn errors_today() -> Result[(), Error] {
+    let mut stages = List[process.Command]()
+    stages.push(process.command("journalctl", argv(["-u", "app", "--since", "today"])))
+    let mut grep = process.command("grep", argv(["-c", "ERROR"]))
+    grep.stdout = process.Stream.File("count.txt")
+    stages.push(grep)
+    process.pipeline(stages).run()?
+    return Ok
+}
+
+fn argv(xs: []string) -> List[string] {
+    let mut out = List[string]()
+    for x in xs {
+        out.push(x.copy())
+    }
+    return out
+}
+
 fn main() -> Result[(), Error] {
     print(head()?)
     unpack("backup.tar")?
+    errors_today()?
     return Ok
 }
