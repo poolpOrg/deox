@@ -2539,7 +2539,7 @@ The library is laid out as Go's is: `crypto/` (every hash, cipher, key
 and protocol, those Go keeps in golang.org/x/crypto included),
 `encoding/` (`base64`, `hex`, `binary`, `csv`, `json`, `pem`), `compress/`,
 `archive/tar` and `archive/zip`, `hash/`, `math/` (`bigint`, `decimal`,
-`random`), `literal` (the shapes a type takes a literal in, §4.2),
+`random`), `time/business`, `literal` (the shapes a type takes a literal in, §4.2),
 `net/` (`http`, `https`, `http2`, `quic`, `url`, `websocket`, `wss`),
 `os/` (`process`, `pty`, `term`), `path/winpath` and `database/`, the
 rest at the top. A package is named by the last element of its path, so
@@ -2673,7 +2673,15 @@ since 1970-01-01, equal, ordered and hashed by it: day, which refuses a
 day that does not exist, its fields, add_days, days_since, add_months
 and add_years, which clamp to the end of a shorter month, ISO 8601's
 2026-11-28 by format and parse_day, and at and Date.to_day between a
-day and an instant); `net` (TCP and UDP, with a stop channel on a listener or connection
+day and an instant); `time/business` (Calendar, a business-day
+calendar made from data, with no holiday data of its own: parse reads
+a text of a name, a weekend and the range the holidays are known for,
+then a holiday a line; calendar makes the same from values and
+weekends a calendar of a weekend alone, which covers every day;
+is_business, is_holiday and holidays answer about a day, and every
+question about a day outside the range is OutOfRange, an error
+rather than a guess; join is closed when either calendar is, over the
+days both cover); `net` (TCP and UDP, with a stop channel on a listener or connection
 that wakes a blocked accept, read or write; an address is `host:port`
 with an IPv6 address in brackets, `[::1]:8080`, read and printed that
 way, and split_host_port and join_host_port for its parts);

@@ -2337,7 +2337,7 @@ manifest.</p>
 and protocol, those Go keeps in golang.org/x/crypto included),
 <code>encoding/</code> (<code>base64</code>, <code>hex</code>, <code>binary</code>, <code>csv</code>, <code>json</code>, <code>pem</code>), <code>compress/</code>,
 <code>archive/tar</code> and <code>archive/zip</code>, <code>hash/</code>, <code>math/</code> (<code>bigint</code>, <code>decimal</code>,
-<code>random</code>), <code>literal</code> (the shapes a type takes a literal in, §4.2),
+<code>random</code>), <code>time/business</code>, <code>literal</code> (the shapes a type takes a literal in, §4.2),
 <code>net/</code> (<code>http</code>, <code>https</code>, <code>http2</code>, <code>quic</code>, <code>url</code>, <code>websocket</code>, <code>wss</code>),
 <code>os/</code> (<code>process</code>, <code>pty</code>, <code>term</code>), <code>path/winpath</code> and <code>database/</code>, the
 rest at the top. A package is named by the last element of its path, so
@@ -2470,7 +2470,15 @@ since 1970-01-01, equal, ordered and hashed by it: day, which refuses a
 day that does not exist, its fields, add_days, days_since, add_months
 and add_years, which clamp to the end of a shorter month, ISO 8601's
 2026-11-28 by format and parse_day, and at and Date.to_day between a
-day and an instant); <code>net</code> (TCP and UDP, with a stop channel on a listener or connection
+day and an instant); <code>time/business</code> (Calendar, a business-day
+calendar made from data, with no holiday data of its own: parse reads
+a text of a name, a weekend and the range the holidays are known for,
+then a holiday a line; calendar makes the same from values and
+weekends a calendar of a weekend alone, which covers every day;
+is_business, is_holiday and holidays answer about a day, and every
+question about a day outside the range is OutOfRange, an error
+rather than a guess; join is closed when either calendar is, over the
+days both cover); <code>net</code> (TCP and UDP, with a stop channel on a listener or connection
 that wakes a blocked accept, read or write; an address is <code>host:port</code>
 with an IPv6 address in brackets, <code>[::1]:8080</code>, read and printed that
 way, and split_host_port and join_host_port for its parts);
