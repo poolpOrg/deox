@@ -36,13 +36,15 @@ been looked at on FreeBSD, and has no files and lines yet, with or
 without `-g`.
 
 **Profiles and the task dump** have no machine state to start from on
-FreeBSD (the signal context is read on Linux and macOS only): a CPU
-profile is empty and a running task's stack is not shown.
+FreeBSD for x86-64 and arm64 (the signal context is read there on Linux
+and macOS only): a CPU profile is empty and a running task's stack is
+not shown. On riscv64 the runtime reads FreeBSD's `mc_gpregs`
+(docs/targets.md, step 4).
 
 ## Not there yet
 
 - Files and lines in a trace; CPU profiles.
-- `freebsd/arm64`: type-checks only.
+- `freebsd/arm64` and `freebsd/riscv64`: type-check only.
 - Building for FreeBSD from another system needs its headers and
   libraries (`-sysroot`); the driver says what is missing.
 

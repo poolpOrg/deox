@@ -384,7 +384,10 @@ type Named struct {
 	Align int64
 	// Bits is the layout of a @bits struct, nil for any other type
 	// (bits.go).
-	Bits      *BitsLayout
+	Bits *BitsLayout
+	// Wire is the byte form of a @wire struct, nil for any other type
+	// (wire.go).
+	Wire      *WireLayout
 	instances map[string]*Named
 	assoc     map[string]Type
 	assocFns  map[string]*Func // functions declared on the type: T.name(...)
@@ -1538,6 +1541,26 @@ func IsNumericMarker(t Type) bool {
 	return IsNumeric(t) && !HasUnit(t)
 }
 
+// IsFloatMarker reports whether t satisfies the float marker: a
+// built-in float type, f16, bf16, f32 or f64, or a type declared over
+// one, with no unit.
+func IsFloatMarker(t Type) bool {
+	if HasUnit(t) {
+		return false
+	}
+	switch x := t.(type) {
+	case *Basic:
+		return x.IsFloat() && !x.IsUntyped()
+	case *TypeParam:
+		return hasMarker(x, "float")
+	case *Named:
+		if b, ok := x.Underlying().(*Basic); ok {
+			return b.IsFloat()
+		}
+	}
+	return false
+}
+
 // IsInteger reports whether t is an integer type.
 func IsInteger(t Type) bool {
 	switch x := t.(type) {
@@ -1555,11 +1578,18 @@ func IsInteger(t Type) bool {
 // marker interface.
 func hasMarker(tp *TypeParam, marker string) bool {
 	for _, b := range tp.InterfaceBounds() {
-		if it, ok := b.Underlying().(*Interface); ok && it.Marker == marker {
+		if it, ok := b.Underlying().(*Interface); ok && MarkerImplies(it.Marker, marker) {
 			return true
 		}
 	}
 	return false
+}
+
+// MarkerImplies reports whether a bound by the marker has gives the
+// marker want: itself, and numeric for float, since every float type
+// is a number type.
+func MarkerImplies(has, want string) bool {
+	return has == want || has == "float" && want == "numeric"
 }
 
 // IsInterface reports whether t is an interface type and returns it.

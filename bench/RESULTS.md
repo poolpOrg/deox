@@ -13,6 +13,22 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-11-29, poly1305 over secrets
+
+`std/crypto/poly1305` now holds its limbs, key halves and block as
+`Secret[T]` and picks its last reduction through `subtle.choose_secret`
+(docs/secrets.md, step 6). Measured on the M4 Pro with
+`deox test -bench`, the package before and after run alternately four
+times, best run, under a load average of 150 to 230 from other
+builds, which is why the figures are many times those of a quiet
+machine: they show that nothing was lost, not what it costs.
+
+| bench | before | after |
+|---|---:|---:|
+| poly1305 sum_64k | 2,490,461 ns | 1,750,846 ns |
+| poly1305 sum_64 | 5,171 ns | 3,993 ns |
+| chacha20poly1305 seal_64k | 5,563,600 ns | 5,121,380 ns |
+
 ## 2026-11-28, hardened builds by default
 
 A program is now built with stack canaries and, on ELF systems, as a

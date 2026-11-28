@@ -59,7 +59,8 @@ type Gen struct {
 	protos   strings.Builder // function prototypes
 	funcs    strings.Builder // function bodies
 
-	jsHelpers bool // dx_js_string is in protos (js.go)
+	jsHelpers bool              // dx_js_string is in protos (js.go)
+	jsTakes   map[string]string // std/js's take[T] import by T's key (js.go)
 
 	typeNames  map[string]string // type key -> C name
 	usedNames  map[string]bool
