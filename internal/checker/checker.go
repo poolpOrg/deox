@@ -974,6 +974,11 @@ func (c *Checker) declareType(p *pkg, name string, pub bool, pos token.Pos, tpar
 	for i, tp := range tparams {
 		tps = append(tps, &types.TypeParam{Name: tp.Name, Index: i})
 	}
+	for _, tp := range tparams {
+		if isUnitBound(tp, p.Scope) {
+			c.errorf(tp.At, "a type generic in units, %s[%s: unit], is not built yet (docs/units.md); give the unit to its fields' functions instead, fn f[%s: unit](x: f64[%s])", name, tp.Name, tp.Name, tp.Name)
+		}
+	}
 	n := types.NewNamed(tn, tps)
 	for _, a := range attrs {
 		n.Attrs[a.Name] = true
@@ -987,11 +992,19 @@ func (c *Checker) declareType(p *pkg, name string, pub bool, pos token.Pos, tpar
 func (c *Checker) typeParamScope(parent *types.Scope, decls []*ast.TypeParam, tps []*types.TypeParam) *types.Scope {
 	scope := types.NewScope(parent)
 	for i, tp := range tps {
+		if isUnitBound(decls[i], parent) {
+			// [U: unit]: U is a unit in the body, f64[U], and no type.
+			c.declare(scope, tp.Name, types.NewUnitParam(tp, decls[i].At), decls[i].At)
+			continue
+		}
 		tn := types.NewTypeName(tp.Name, decls[i].At, nil)
 		tn.Type = tp
 		c.declare(scope, tp.Name, tn, decls[i].At)
 	}
 	for i, tp := range tps {
+		if tp.Unit != nil {
+			continue
+		}
 		for _, b := range decls[i].Bounds {
 			if fb, ok := c.fieldsBound(b, scope); ok {
 				if tp.FieldsBound() != nil {
@@ -1370,6 +1383,12 @@ func (c *Checker) boundHasAssoc(tp *types.TypeParam, name string) bool {
 
 // checkTypeArg verifies that arg satisfies every bound of tp.
 func (c *Checker) checkTypeArg(tp *types.TypeParam, arg types.Type, pos token.Pos) {
+	if tp.Unit != nil {
+		if !isUnitArg(arg) {
+			c.errorf(pos, "%s is a unit parameter, and %s is not a unit; pass one, f[m] or f[m/s]", tp.Name, arg)
+		}
+		return
+	}
 	if !c.optionOfArena(tp, arg) && !c.noViewIn(arg, "a generic type or passed as the type argument "+tp.Name, pos) {
 		return
 	}

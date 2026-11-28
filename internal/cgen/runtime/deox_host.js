@@ -20,15 +20,16 @@
 // Files live in memory, under the one preopened directory, /, from the
 // files option on; they are gone when the run ends, and `run` returns
 // them with the status, as result.files. Standard input is the stdin
-// option. A module with tasks is entered through dx_web_start in place
-// of _start: when no task is ready its scheduler returns, saying how
-// long until the first sleeper wakes, and a timer calls dx_web_resume,
-// so the page goes on while its tasks sleep, in any browser
-// (docs/web-event-loop.md). A module without tasks sleeps, and any
-// module fetches, by suspending through JavaScript Promise Integration
+// option. A module with tasks, and every module that fetches, is
+// entered through dx_web_start in place of _start: when no task is
+// ready its scheduler returns, saying how long until the first sleeper
+// wakes, or that it waits on a fetch, and a timer or the fetch's
+// settling calls dx_web_resume, so the page goes on while its tasks
+// sleep and fetch, in any browser (docs/web-event-loop.md). A fetch
+// parks only the task that made it. A module without tasks sleeps by
+// suspending through JavaScript Promise Integration
 // (WebAssembly.Suspending); where JSPI is missing that sleep waits in a
-// loop and fetch is an error. What WASI asks that a page has no notion
-// of is ENOSYS.
+// loop. What WASI asks that a page has no notion of is ENOSYS.
 
 const ERR = {
   SUCCESS: 0, ACCES: 2, BADF: 8, EXIST: 20, INVAL: 28, IO: 29, ISDIR: 31, LOOP: 32,
@@ -210,8 +211,15 @@ export async function run(wasm, opts = {}) {
     return ERR.SUCCESS;
   }
 
-  let fetched = new Uint8Array(0);
-  async function webFetch(mPtr, mLen, uPtr, uLen, cPtr, cLen, bPtr, bLen, statusPtr) {
+  // The fetches: each has a number, which the module's task parks on.
+  // A response that is in waits here, its status and body, until the
+  // task takes it; its settling waits in settled until the driver below
+  // tells the module, between two runs of its scheduler.
+  const responses = new Map();
+  const settled = [];
+  let nextFetch = 1;
+  let wake = null;
+  function webFetch(mPtr, mLen, uPtr, uLen, cPtr, cLen, bPtr, bLen) {
     if (typeof fetch !== "function") return -ERR.NOTSUP;
     const method = str(mPtr, mLen) || "GET";
     const init = { method };
@@ -220,16 +228,21 @@ export async function run(wasm, opts = {}) {
       const type = str(cPtr, cLen);
       if (type) init.headers = { "content-type": type };
     }
-    try {
-      const r = await fetch(str(uPtr, uLen), init);
-      fetched = new Uint8Array(await r.arrayBuffer());
-      view().setInt32(statusPtr, r.status, true);
-      return fetched.length;
-    } catch (e) {
+    const id = nextFetch++;
+    fetch(str(uPtr, uLen), init)
+      .then(async (r) => {
+        const body = new Uint8Array(await r.arrayBuffer());
+        responses.set(id, { status: r.status, body });
+        return body.length;
+      })
       // What the page will not say (a refused connection, CORS): an
       // error with no more than that.
-      return -ERR.IO;
-    }
+      .catch(() => -ERR.IO)
+      .then((len) => {
+        settled.push([id, len]);
+        wake?.();
+      });
+    return id;
   }
 
   const wasi = {
@@ -573,10 +586,12 @@ export async function run(wasm, opts = {}) {
   };
 
   const web = {
-    fetch: jspi ? new WebAssembly.Suspending(webFetch) : () => -ERR.NOTSUP,
-    take(dst) {
-      u8().set(fetched, dst);
-      fetched = new Uint8Array(0);
+    fetch: webFetch,
+    take(id, dst) {
+      const r = responses.get(id);
+      responses.delete(id);
+      u8().set(r.body, dst);
+      return r.status;
     },
   };
 
@@ -617,10 +632,21 @@ export async function run(wasm, opts = {}) {
   try {
     if (typeof ex.dx_web_start === "function") {
       // The scheduler's idle is the page's: it returns the nanoseconds
-      // to wait, and ends the program through proc_exit, which throws.
+      // to wait, or -1 to wait on a fetch alone, and ends the program
+      // through proc_exit, which throws. A fetch that settles wakes it
+      // early; the module hears of it only here, off its stack.
       const resume = enter(ex.dx_web_resume);
       for (let wait = await enter(ex.dx_web_start)(); ; wait = await resume()) {
-        await sleep(Number(wait) / 1e6);
+        if (settled.length === 0) {
+          let timer;
+          await new Promise((r) => {
+            wake = r;
+            if (wait >= 0n) timer = setTimeout(r, Number(wait) / 1e6);
+          });
+          clearTimeout(timer);
+          wake = null;
+        }
+        for (const [id, len] of settled.splice(0)) ex.dx_web_settle(id, len);
       }
     }
     await enter(ex._start)();

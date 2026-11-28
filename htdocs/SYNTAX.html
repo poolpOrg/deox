@@ -228,6 +228,7 @@ List[T]          // generic type arguments in square brackets
 Map[K, V]
 Simd[f32, 4]     // a constant argument for a parameter N: size; four lanes of f32 (SPEC §4.3)
 Mask[f32, 4]     // a lane comparison's result: a.lt(b)
+                 // v.shuffle([3, 2, 1, 0]): a shuffle's lanes are a literal
 (int, string)    // tuple; t.0 and t.1 are its elements, places like a struct's fields
 ()               // unit
 
@@ -398,6 +399,8 @@ struct Circle : Shape { r: f64 }       // optional claim; compiler checks it
 fn largest[T: Shape](xs: []T) -&gt; Option[T]
 fn collect[I, T](it: I) -&gt; List[T] where I: Iterator, I.Item == T
 fn zeroed[N: size]() -&gt; [N]u8            // N is also a size in the body: for i in 0..N
+fn mean[U: unit](xs: []f64[U]) -&gt; f64[U] // U is a unit in the body, inferred by matching (SPEC §3.3)
+let v = mean[m / s](vs)                  // a unit argument written out: names, *, /, 1
 
 let xs = List[int]()                   // explicit when not inferable
 let ys: List[int] = List()             // inferred from expected type

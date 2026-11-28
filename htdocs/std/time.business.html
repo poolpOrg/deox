@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>time/business · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package business</h1>
+<p><code>import &quot;time/business&quot;</code></p>
+<p>Business-day calendars: which days of the week are not business
+days, which holidays a market or a country closes on, and the range
+of days those holidays are known for.</p>
+<pre><code>@embed(&#34;calendars/target.txt&#34;)
+let target_text: string
+
+let target = business.parse(target_text)?
+if target.is_business(trade)? { settle(trade) }
+let both = target.join(business.parse(london_text)?)?    // TARGET+GBLO</code></pre>
+<p>The package carries no holiday data: a program loads its calendars,
+from a file it reads or one it embeds, in the form parse reads:</p>
+<pre><code># TARGET, the ECB&#39;s settlement calendar
+calendar TARGET
+weekend sat sun
+covers 2000-01-01 2030-12-31
+2026-01-01 New Year&#39;s Day
+2026-04-03 Good Friday</code></pre>
+<p>A day is a business day when it is not a weekend day and not a
+holiday. Asking about a day outside the range the calendar covers is
+an error, OutOfRange, rather than a guess: a schedule that runs past
+the data says so instead of treating a holiday nobody listed yet as
+a business day. weekends makes a calendar with no holidays, which
+covers every day.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#calendar"><code>pub fn calendar(name: string, weekend: []int, holidays: []time.Day, first: time.Day, last: time.Day) -&gt; Result[Calendar, CalendarError]</code></a></li>
+<li><a href="#weekends"><code>pub fn weekends(weekend: []int) -&gt; Calendar</code></a></li>
+<li><a href="#parse"><code>pub fn parse(text: string) -&gt; Result[Calendar, CalendarError]</code></a></li>
+<li><a href="#CalendarError"><code>pub enum CalendarError { ... }</code></a>
+<ul>
+<li><a href="#CalendarError.message"><code>pub fn (e: CalendarError) message() -&gt; string</code></a></li>
+</ul>
+</li>
+<li><a href="#Calendar"><code>pub struct Calendar { ... }</code></a>
+<ul>
+<li><a href="#Calendar.name"><code>pub fn (c: Calendar) name() -&gt; string</code></a></li>
+<li><a href="#Calendar.weekend"><code>pub fn (c: Calendar) weekend() -&gt; List[int]</code></a></li>
+<li><a href="#Calendar.first"><code>pub fn (c: Calendar) first() -&gt; time.Day</code></a></li>
+<li><a href="#Calendar.last"><code>pub fn (c: Calendar) last() -&gt; time.Day</code></a></li>
+<li><a href="#Calendar.covers"><code>pub fn (c: Calendar) covers(d: time.Day) -&gt; bool</code></a></li>
+<li><a href="#Calendar.is_business"><code>pub fn (c: Calendar) is_business(d: time.Day) -&gt; Result[bool, CalendarError]</code></a></li>
+<li><a href="#Calendar.is_holiday"><code>pub fn (c: Calendar) is_holiday(d: time.Day) -&gt; Result[bool, CalendarError]</code></a></li>
+<li><a href="#Calendar.holidays"><code>pub fn (c: Calendar) holidays(from: time.Day, to: time.Day) -&gt; Result[List[time.Day], CalendarError]</code></a></li>
+<li><a href="#Calendar.join"><code>pub fn (c: Calendar) join(other: Calendar) -&gt; Result[Calendar, CalendarError]</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Functions</h2>
+<h3 id="calendar"><a href="#calendar">fn calendar</a></h3>
+<pre>pub fn calendar(name: string, weekend: []int, holidays: []<a href="time.html#Day">time.Day</a>, first: <a href="time.html#Day">time.Day</a>, last: <a href="time.html#Day">time.Day</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Calendar">Calendar</a>, <a href="#CalendarError">CalendarError</a>]</pre>
+<p>A calendar named name, whose weekend is the weekdays listed (Sunday
+being 0 and Saturday 6, as Day.weekday() counts), closed on the
+holidays, which may come in any order, and covering first to last,
+both included. An error when a weekday is not 0 to 6, a holiday is
+listed twice or lies outside first..last, or last is before first.</p>
+<h3 id="weekends"><a href="#weekends">fn weekends</a></h3>
+<pre>pub fn weekends(weekend: []int) -&gt; <a href="#Calendar">Calendar</a></pre>
+<p>A calendar with no holidays, whose weekend is the weekdays listed
+(Sunday being 0), covering every day: weekends([6, 0]) is closed on
+Saturdays and Sundays and on nothing else. It is named by its
+weekend days, &#34;sat sun&#34;. Panics when a weekday is not 0 to 6.</p>
+<h3 id="parse"><a href="#parse">fn parse</a></h3>
+<pre>pub fn parse(text: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Calendar">Calendar</a>, <a href="#CalendarError">CalendarError</a>]</pre>
+<p>The calendar that text describes, in the form the package comment
+shows. A line is one of:</p>
+<pre><code>calendar NAME              the calendar&#39;s name, once, before the holidays
+weekend DAY...             the days of the week closed, mon to sun, once; none for an empty weekend
+covers FIRST LAST          the days the holidays are known for, once, before the holidays
+YYYY-MM-DD [NAME]          a holiday, its name optional</code></pre>
+<p>A <code>#</code> starts a comment to the end of the line, and a line with
+nothing else is skipped. The holidays may come in any order, each
+once, and each within covers; a weekend day listed as a holiday is
+taken. The names of the holidays are for the reader and are not
+kept. The error names the line, counted from 1.</p>
+<h2>Types</h2>
+<h3 id="CalendarError"><a href="#CalendarError">enum CalendarError</a></h3>
+<pre>pub enum CalendarError {
+    /// day is outside first..last, the days the holidays of the
+    /// calendar named calendar are known for.
+    OutOfRange(calendar: string, day: <a href="time.html#Day">time.Day</a>, first: <a href="time.html#Day">time.Day</a>, last: <a href="time.html#Day">time.Day</a>)
+    /// Line line of the text parse was given is wrong: why says how.
+    Syntax(line: int, why: string)
+    /// The values calendar or join were given make no calendar: why
+    /// says why.
+    Invalid(why: string)
+}</pre>
+<p>Why a calendar cannot be made, or cannot answer about a day.</p>
+<h4 id="CalendarError.message"><a href="#CalendarError.message">fn (CalendarError) message</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#CalendarError">CalendarError</a>) message() -&gt; string</pre>
+<p>The message for an error, which says what to do about it.</p>
+</div>
+<h3 id="Calendar"><a href="#Calendar">struct Calendar</a></h3>
+<pre>pub struct Calendar {
+    // private fields omitted
+}</pre>
+<p>A holiday calendar: a name, the days of the week that are never
+business days, the holidays in order, and the first and last day
+the holidays are known for.</p>
+<h4 id="Calendar.name"><a href="#Calendar.name">fn (Calendar) name</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Calendar">Calendar</a>) name() -&gt; string</pre>
+<p>The calendar&#39;s name.</p>
+</div>
+<h4 id="Calendar.weekend"><a href="#Calendar.weekend">fn (Calendar) weekend</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Calendar">Calendar</a>) weekend() -&gt; <a href="prelude.html#List">List</a>[int]</pre>
+<p>The weekdays that are not business days, Sunday being 0, in order.</p>
+</div>
+<h4 id="Calendar.first"><a href="#Calendar.first">fn (Calendar) first</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Calendar">Calendar</a>) first() -&gt; <a href="time.html#Day">time.Day</a></pre>
+<p>The first day the calendar covers.</p>
+</div>
+<h4 id="Calendar.last"><a href="#Calendar.last">fn (Calendar) last</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Calendar">Calendar</a>) last() -&gt; <a href="time.html#Day">time.Day</a></pre>
+<p>The last day the calendar covers.</p>
+</div>
+<h4 id="Calendar.covers"><a href="#Calendar.covers">fn (Calendar) covers</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Calendar">Calendar</a>) covers(d: <a href="time.html#Day">time.Day</a>) -&gt; bool</pre>
+<p>Whether the calendar knows the holidays of d: whether d is within
+first()..last(), both included.</p>
+</div>
+<h4 id="Calendar.is_business"><a href="#Calendar.is_business">fn (Calendar) is_business</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Calendar">Calendar</a>) is_business(d: <a href="time.html#Day">time.Day</a>) -&gt; <a href="prelude.html#Result">Result</a>[bool, <a href="#CalendarError">CalendarError</a>]</pre>
+<p>Whether d is a business day: not a weekend day and not a holiday.
+OutOfRange when the calendar does not cover d.</p>
+</div>
+<h4 id="Calendar.is_holiday"><a href="#Calendar.is_holiday">fn (Calendar) is_holiday</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Calendar">Calendar</a>) is_holiday(d: <a href="time.html#Day">time.Day</a>) -&gt; <a href="prelude.html#Result">Result</a>[bool, <a href="#CalendarError">CalendarError</a>]</pre>
+<p>Whether d is a holiday of the calendar, whatever its weekday.
+OutOfRange when the calendar does not cover d.</p>
+</div>
+<h4 id="Calendar.holidays"><a href="#Calendar.holidays">fn (Calendar) holidays</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Calendar">Calendar</a>) holidays(from: <a href="time.html#Day">time.Day</a>, to: <a href="time.html#Day">time.Day</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#List">List</a>[<a href="time.html#Day">time.Day</a>], <a href="#CalendarError">CalendarError</a>]</pre>
+<p>The holidays from..to, both included, in order; those of every
+day the calendar covers are holidays(c.first(), c.last()). OutOfRange
+when the calendar does not cover from or to.</p>
+</div>
+<h4 id="Calendar.join"><a href="#Calendar.join">fn (Calendar) join</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Calendar">Calendar</a>) join(other: <a href="#Calendar">Calendar</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Calendar">Calendar</a>, <a href="#CalendarError">CalendarError</a>]</pre>
+<p>The calendar closed when either c or other is, over the days both
+cover: the calendar of a payment between accounts in two markets.
+It is named c&#39;s name, a plus and other&#39;s: TARGET+GBLO. Invalid when
+the two cover no day in common.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

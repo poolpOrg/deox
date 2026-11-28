@@ -1,9 +1,9 @@
 # WebAssembly without JSPI: a design sketch
 
-Status: a sketch, not built (issue #83). It finds out whether a
-deoxlang program can run in a page that has no JavaScript Promise
-Integration (JSPI), sleeping and fetching without freezing it, and
-what that costs.
+Status: a sketch, being built step by step (issue #83): steps 1 and 2
+are done. It finds out whether a deoxlang program can run in a page
+that has no JavaScript Promise Integration (JSPI), sleeping and
+fetching without freezing it, and what that costs.
 
 ## Why
 
@@ -211,6 +211,25 @@ a page without JSPI as far as the host can tell.
    scheduler. Test: `TestWeb`'s program that fetches, without JSPI; two
    tasks that fetch from a server that answers only once both requests
    have arrived both finish, which a module waiting whole cannot do.
+
+   *Done.* `deox_web.fetch` starts the request and returns a number for
+   it at once, under JSPI or not; the task parks on that number, on a
+   list the scheduler counts as waiting on the page. The host keeps the
+   response's status and body under the number and queues its
+   settling; between two runs of the scheduler, off the module's stack,
+   it calls `dx_web_settle(number, length)` (a negative errno for what
+   the page refused), which readies the task, and resumes. The task
+   then copies the body out with `deox_web.take(number, buffer)`, which
+   gives the status. With nothing ready and no sleeper, but a fetch in
+   flight, `dx_web_resume` returns -1, to wait on the page alone, where
+   it was a deadlock; the host waits for a settling or the deadline,
+   whichever comes first. Only the host built with the scheduler defines
+   the fetch, so a program that fetches fails the plain link and is
+   linked with the scheduler and Asyncify, and is entered through
+   `dx_web_start`; entered through `_start`, a fetch is ENOTSUP, as
+   the Errors section says. `TestWeb/page` now runs with and without
+   JSPI, and `TestWeb/parks` runs two tasks whose fetches the server
+   answers only once both are in, both ways.
 3. **Programs that wait and have no tasks.** `deox web` links the
    scheduler when the plain module imports `poll_oneoff` or
    `deox_web`; the JSPI path and the spinning sleep leave the host, and
