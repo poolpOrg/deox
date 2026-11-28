@@ -1,0 +1,26 @@
+name: automerge
+
+# Every pull request is set to merge itself once main's ruleset is
+# satisfied, which is the check "all checks" (ci.yml, prose.yml). A
+# draft is left alone until it is marked ready. `gh pr merge --disable-auto`
+# takes a pull request back out.
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  automerge:
+    name: enable auto-merge
+    if: ${{ !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Enable auto-merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.html_url }}
+        run: gh pr merge --auto --merge "$PR"

@@ -1,0 +1,49 @@
+import "os"
+import "strings"
+
+enum ParseError {
+    Empty
+    NotANumber(text: string)
+}
+
+// Any type with message() is an Error, and ? boxes it where one is wanted.
+fn (e: ParseError) message() -> string {
+    return match e {
+        Empty         => "empty input"
+        NotANumber(t) => f"not a number: {t}"
+    }
+}
+
+fn parse(text: string) -> Result[int, ParseError] {
+    let t = strings.trim_space(text)
+    if t.len() == 0 { return Err(Empty) }
+    let n = strings.parse_int(t) or return Err(NotANumber(t.copy()))
+    return Ok(n)
+}
+
+fn total(lines: List[string]) -> Result[int, ParseError] {
+    let mut sum = 0
+    for l in lines { sum += parse(l)? }  // ? returns the Err
+    return Ok(sum)
+}
+
+fn read_config(path: string) -> Result[string, Error] {
+    let text = os.read_file(path).wrap(f"reading {path}")?  // context, boxed
+    return Ok(text)
+}
+
+fn main() -> Result[(), Error] {
+    let a = parse(" 42 ") or 0  // a fallback value
+    let b = parse("x") or -1
+    print(f"{a} {b}")
+    match parse("") {
+        Ok(n)  => print(f"{n}")
+        Err(e) => print(e.message())
+    }
+    let lines = strings.split("1,2,3", ",")
+    print(f"{total(lines)?}")
+    if let Err(e) = read_config("/nonexistent/app.conf") { print(e.message()) }
+    discard parse("7")  // dropping a Result is said out loud
+    defer print("deferred: runs at the end of the block")
+    return Ok
+}
