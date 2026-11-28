@@ -1,0 +1,292 @@
+import "encoding/json"
+
+fn must(grammar: string) -> Grammar {
+    return match compile(grammar) {
+        Ok(g)  => g
+        Err(e) => panic(e.message())
+    }
+}
+
+// "ok", or the grammar's error.
+fn compiles(grammar: string) -> string {
+    return match compile(grammar) {
+        Ok(_)  => "ok"
+        Err(e) => e.message()
+    }
+}
+
+// The tree's dump, or the parse error.
+fn parsed(g: Grammar, text: string) -> string {
+    return match g.parse(text) {
+        Ok(t)  => t.dump(text)
+        Err(e) => e.message()
+    }
+}
+
+fn matches(g: Grammar, text: string) -> bool {
+    return match g.parse(text) {
+        Ok(_)  => true
+        Err(_) => false
+    }
+}
+
+@test fn a_sum_parses_into_a_tree() {
+    let g = must(r"
+        # A sum of integers.
+        Sum <- _ first:Num (op:Op rest:Num)*
+        Op  <- ('+' / '-') _
+        Num <- [0-9]+ _
+        _   <- [ \t\n]*
+    ")
+    let text = "1 + 22 - 3"
+    let t = g.parse(text) or panic("parse")
+    assert(t.rule(t.root()) == "Sum" && t.text(t.root(), text) == text, "the root spans the input")
+    let first = t.child(t.root(), "first") or panic("first")
+    assert(t.rule(first) == "Num" && t.text(first, text) == "1 ", "a labelled child")
+    let rest = t.children_labelled(t.root(), "rest")
+    assert(rest.len() == 2 && t.text(rest.get(1) or 0, text) == "3", "a label under * collects")
+    assert(t.children(t.root()).len() == 5 && t.len() == 6, "the silent rule makes no node")
+    let (s, e) = t.span(rest.get(0) or 0)
+    assert(s == 4 && e == 7, "span")
+    assert(t.label(t.root()) == "" && g.rule_names().len() == 4, "names")
+    let want = "Sum \"1 + 22 - 3\"\n  first:Num \"1 \"\n  op:Op \"+ \"\n  rest:Num \"22 \"\n  op:Op \"- \"\n  rest:Num \"3\"\n"
+    assert(t.dump(text) == want, t.dump(text))
+}
+
+@test fn each_form_matches_and_fails() {
+    // literals, both quotes, and escapes
+    let lit = must("S <- 'ab' \"c\\n\" '\\x41' '\\''")
+    assert(matches(lit, "abc\nA'") && !matches(lit, "abc\nB'"), "literals")
+    // ordered choice: the first alternative that matches wins
+    let ch = must("S <- x:'a' / y:'ab'\n")
+    assert(!matches(ch, "ab"), "choice is ordered and does not give back")
+    let ch2 = must("S <- y:'ab' / x:'a'")
+    assert(parsed(ch2, "a") == "S \"a\"\n  x:_ \"a\"\n", parsed(ch2, "a"))
+    // repetition
+    let rep = must("S <- 'a'* 'b'+ 'c'?")
+    assert(matches(rep, "b") && matches(rep, "aabbbc") && !matches(rep, "aac") && !matches(rep, "bcc"), "* + ?")
+    // repetition is greedy and never gives back
+    assert(!matches(must("S <- 'a'* 'a'"), "aaa"), "greedy")
+    // look-ahead
+    let and = must("S <- &'a' [a-z]+")
+    assert(matches(and, "abc") && !matches(and, "bc"), "&")
+    let not = must("S <- (!'end' .)* 'end'")
+    assert(matches(not, "the end") && !matches(not, "the en"), "!")
+    // classes: ranges, negation, escapes
+    let cls = must("S <- [a-c_] [^0-9] [\\]\\-] [x-]")
+    assert(matches(cls, "_z]x") && matches(cls, "a!--") && !matches(cls, "d!]x") && !matches(cls, "a1]x"), "classes")
+    // any byte, and a UTF-8 literal matching itself
+    let any = must("S <- . 'é' .")
+    assert(matches(any, "aé\n") && !matches(any, "aéi\n"), ". and UTF-8")
+    // grouping and labels on what is not a rule
+    let grp = must("S <- n:('x' / 'y')+ ';'")
+    assert(parsed(grp, "xyx;") == "S \"xyx;\"\n  n:_ \"xyx\"\n", parsed(grp, "xyx;"))
+    // a label on a silent rule gives it a node
+    let sil = must("S <- v:_W 'x'\n_W <- ' '*")
+    assert(parsed(sil, "  x") == "S \"  x\"\n  v:_W \"  \"\n", parsed(sil, "  x"))
+    // a silent rule's children become its caller's
+    let lift = must("S <- _Pair\n_Pair <- A A\nA <- 'a'")
+    assert(parsed(lift, "aa") == "S \"aa\"\n  A \"a\"\n  A \"a\"\n", parsed(lift, "aa"))
+    // nodes made by an alternative that failed are dropped
+    let back = must("S <- A 'x' / A 'y'\nA <- 'a'")
+    assert(parsed(back, "ay") == "S \"ay\"\n  A \"a\"\n", parsed(back, "ay"))
+    // the empty input
+    assert(matches(must("S <- 'a'*"), "") && !matches(must("S <- 'a'"), ""), "empty input")
+    // a parse must consume all of the input
+    assert(parsed(must("S <- 'a'"), "ab") == "peg: 1:2: expected the end of the input, found \"b\"", parsed(must("S <- 'a'"), "ab"))
+}
+
+@test fn bad_inputs_say_what_was_expected() {
+    let g = must(r"
+        Sum <- Num (('+' / '-') Num)*
+        Num <- [0-9]+
+    ")
+    assert(parsed(g, "1+x") == "peg: 1:3: expected [0-9], found \"x\"", parsed(g, "1+x"))
+    assert(parsed(g, "12*3") == "peg: 1:3: expected [0-9], '+', '-' or the end of the input, found \"*\"", parsed(g, "12*3"))
+    assert(parsed(g, "") == "peg: 1:1: expected [0-9], found the end of the input", parsed(g, ""))
+    let lines = must("S <- ('a' '\\n')* 'b'")
+    match lines.parse("a\na\nc") {
+        Ok(_)  => panic("accepted")
+        Err(e) => {
+            assert(e.message() == "peg: 3:1: expected 'a' or 'b', found \"c\"", e.message())
+            match e {
+                Syntax(at, line, col, expected, _) => assert(at == 4 && line == 3 && col == 1 && expected.len() == 2, "fields")
+                _ => panic("not a syntax error")
+            }
+        }
+    }
+    // what a look-ahead tries is not expected
+    let quiet = must("S <- !'x' 'y'")
+    assert(parsed(quiet, "z") == "peg: 1:1: expected 'y', found \"z\"", parsed(quiet, "z"))
+}
+
+@test fn bad_grammars_are_refused_with_the_fix() {
+    assert(compiles("Sum <- Num '+' Nmu\nNum <- [0-9]+") == "peg: Sum at 1:16 calls Nmu, which is not defined; did you mean Num?", compiles("Sum <- Num '+' Nmu\nNum <- [0-9]+"))
+    assert(compiles("S <- Zebra") == "peg: S at 1:6 calls Zebra, which is not defined; define it as Zebra <- ...", compiles("S <- Zebra"))
+    assert(compiles("S <- 'a'\nT <- 'b'\nS <- 'c'") == "peg: S is defined twice, at 1:1 and 3:1; rename one", compiles("S <- 'a'\nT <- 'b'\nS <- 'c'"))
+    let lr = "Sum <- Sum '+' Num / Num\nNum <- [0-9]+"
+    assert(compiles(lr) == "peg: Sum at 1:1 is left-recursive: Sum calls Sum before it consumes anything, so it would never end; write the repetition with *, as Sum <- Num ('+' Num)* in place of Sum <- Sum '+' Num / Num", compiles(lr))
+    let lr2 = "A <- B 'x'\nB <- _ C\nC <- A / 'c'\n_ <- ' '*"
+    assert(compiles(lr2) == "peg: A at 1:1 is left-recursive: A calls B, which calls C, which calls A before it consumes anything, so it would never end; write the repetition with *, as Sum <- Num ('+' Num)* in place of Sum <- Sum '+' Num / Num", compiles(lr2))
+    assert(compiles("S <- ('a'?)*") == "peg: the body of * at 1:12 can match nothing, so it would repeat forever; make it consume input, or write it without the *", compiles("S <- ('a'?)*"))
+    assert(compiles("S <- E+\nE <- 'x'*") == "peg: the body of + at 1:7 can match nothing, so it would repeat forever; make it consume input, or write it without the +", compiles("S <- E+\nE <- 'x'*"))
+    assert(compiles("S <- op:'+' n:'1' op:'-'") == "peg: the label op at 1:19 is given twice in one sequence, first at 1:6; a field takes one child: give them different labels, or put the item under * to collect them", compiles("S <- op:'+' n:'1' op:'-'"))
+    assert(compiles("S <- (op:'+')* op:'-'") == "ok", "a label under * and one beside it are a list and a field")
+    assert(compiles("S <- a:'x' / a:'y'") == "ok", "alternatives may share a label")
+    assert(compiles("") == "peg: the grammar has no rule; write one as Name <- ...", compiles(""))
+    assert(compiles("S = 'a'") == "peg: S at 1:1 is not followed by <-; a rule is written S <- ...", compiles("S = 'a'"))
+    assert(compiles("S <- 'abc") == "peg: the literal at 1:6 has no closing '; close it on the same line", compiles("S <- 'abc"))
+    assert(compiles("S <- [abc") == "peg: the class at 1:6 has no closing ]; close it on the same line, and write \\] for a ] inside it", compiles("S <- [abc"))
+    assert(compiles("S <- [z-a]") == "peg: the range at 1:8 is out of order; write the smaller byte first", compiles("S <- [z-a]"))
+    assert(compiles("S <- ('a'") == "peg: the ( at 1:6 is not closed; add a )", compiles("S <- ('a'"))
+    assert(compiles("S <- 'a\\q'") == "peg: unknown escape \\q at 1:8; the escapes are \\n \\t \\r \\\\ \\' \\\" and \\xHH", compiles("S <- 'a\\q'"))
+    assert(compiles("S <- '\\x4'") == "peg: \\x at 1:7 takes two hex digits, as in \\x41", compiles("S <- '\\x4'"))
+    assert(compiles("S <- 'a' )") == "peg: unexpected ) at 1:10; a rule's body ends where the next Name <- begins", compiles("S <- 'a' )"))
+    assert(compiles("S <- 'a' /") == "peg: the grammar ends where an expression was wanted; finish the rule", compiles("S <- 'a' /"))
+    assert(compiles("S <- ('a' / ) 'b'") == "peg: an alternative at 1:13 is empty; write '' to match the empty string, or remove the /", compiles("S <- ('a' / ) 'b'"))
+    assert(compiles("S <- 'a' / ''") == "ok", "'' is the empty string")
+    match compile("S <- X") {
+        Ok(_)  => panic("accepted")
+        Err(e) => match e {
+            Grammar(line, col, _) => assert(line == 1 && col == 6, "position")
+        }
+    }
+}
+
+@test fn deep_grammars_and_inputs_are_errors_not_crashes() {
+    let mut deep = strbuf()
+    deep.push("S <- ")
+    for _ in 0..100 { deep.push("(") }
+    deep.push("'a'")
+    for _ in 0..100 { deep.push(")") }
+    assert(compiles(deep.into_string()) == "peg: the grammar nests deeper than 64 at 1:70; move the inner part into a rule of its own", "nesting")
+    let nest = must("S <- '(' S ')' / 'x'")
+    let mut text = strbuf()
+    for _ in 0..50 { text.push("(") }
+    text.push("x")
+    for _ in 0..50 { text.push(")") }
+    let ok = text.into_string()
+    assert(matches(nest, ok), "fifty deep")
+    match nest.parse(ok, max_depth: 20) {
+        Ok(_)  => panic("accepted")
+        Err(e) => assert(e.message() == "peg: rules nested deeper than 20 at byte 20", e.message())
+    }
+    let mut long = strbuf()
+    for _ in 0..200000 { long.push("(") }
+    match nest.parse(long.into_string()) {
+        Ok(_)  => panic("accepted")
+        Err(e) => assert(e.message() == "peg: rules nested deeper than 10000 at byte 10000", e.message())
+    }
+}
+
+@test fn backtracking_is_bounded_by_steps() {
+    // Each A tries both alternatives and each calls A again: 2^n work
+    // on n a's, which the step budget stops.
+    let g = must("S <- A !.\nA <- 'a' A 'b' / 'a' A 'c' / 'a'")
+    let mut text = strbuf()
+    for _ in 0..40 { text.push("a") }
+    text.push("d")
+    let t = text.into_string()
+    match g.parse(t) {
+        Ok(_)  => panic("accepted")
+        Err(e) => match e {
+            TooLong(_, limit) => assert(limit == 1000 * 41 + 100000, f"default budget: {e.message()}")
+            _                 => panic(e.message())
+        }
+    }
+    match g.parse("aaab", max_steps: 10) {
+        Ok(_)  => panic("accepted")
+        Err(e) => assert(e.message() == "peg: more than 10 steps, at byte 2", e.message())
+    }
+    assert(matches(g, "aaabb"), "within the budget")
+}
+
+// JSON as a grammar, checked against std/encoding/json.
+let json_grammar: string = r"
+    Doc     <- _ Value
+    Value   <- (Object / Array / String / Number / Literal) _
+    Object  <- '{' _ (Member (',' _ Member)*)? '}'
+    Member  <- String _ ':' _ Value
+    Array   <- '[' _ (Value (',' _ Value)*)? ']'
+    String  <- '\x22' (_Escape / [^\x22\\\x00-\x1f])* '\x22'
+    _Escape <- '\\' ([\x22\\/bfnrt] / 'u' _Hex _Hex _Hex _Hex)
+    _Hex    <- [0-9a-fA-F]
+    Number  <- '-'? ('0' / [1-9] [0-9]*) ('.' [0-9]+)? ([eE] [+\-]? [0-9]+)?
+    Literal <- 'true' / 'false' / 'null'
+    _       <- [ \t\n\r]*
+"
+
+fn values_in(v: json.Value) -> size {
+    return match v {
+        Array(items) => {
+            let mut n: size = 1
+            for x in items { n += values_in(x) }
+            n
+        }
+        Object(m)    => {
+            let mut n: size = 1
+            for x in m.values() { n += values_in(x) }
+            n
+        }
+        _            => 1
+    }
+}
+
+fn values_of(t: Tree) -> size {
+    let mut n: size = 0
+    for i in 0..t.len() {
+        if t.rule(i) == "Value" { n += 1 }
+    }
+    return n
+}
+
+@test fn a_json_grammar_agrees_with_encoding_json() {
+    let g = must(json_grammar)
+    let mut docs = List[string]()
+    docs.push("{\"a\": [1, 2.5, -3e2, true, false, null], \"b\": {\"c\": \"d\\n\\u00e9\"}}")
+    docs.push("[]")
+    docs.push("  {}  ")
+    docs.push("\"x\"")
+    docs.push("[[[[[]]]], {\"k\": [{}]}]")
+    docs.push("0")
+    docs.push("-0.0e+1")
+    docs.push("")
+    docs.push("{")
+    docs.push("[1,]")
+    docs.push("{\"a\" 1}")
+    docs.push("01")
+    docs.push("1.")
+    docs.push("tru")
+    docs.push("\"\\x\"")
+    docs.push("[1] x")
+    docs.push("{1: 2}")
+    docs.push("\"tab\there\"")
+    for d in docs {
+        match json.parse(d) {
+            Ok(v)  => match g.parse(d) {
+                Ok(t)  => assert(values_of(t) == values_in(v), f"value count of {d}")
+                Err(e) => panic(f"peg refused {d}: {e.message()}")
+            }
+            Err(_) => assert(!matches(g, d), f"peg accepted {d}")
+        }
+    }
+    assert(parsed(g, "{\"a\": tru}") == "peg: 1:7: expected [ \\t\\n\\r], '{', '[', '\\x22', '-', '0', [1-9], 'true', 'false' or 'null', found \"t\"", parsed(g, "{\"a\": tru}"))
+}
+
+fn match_on_a_task(g: own Grammar, text: own string, out: own chan bool) {
+    out <- matches(g, text)
+}
+
+@test fn a_grammar_serves_many_inputs_and_tasks() {
+    let g = must("S <- [a-z]+ (',' [a-z]+)*")
+    let out = chan bool(4)
+    for i in 0..4 {
+        let text = if i % 2 == 0 { "ab,cd" } else { "ab,,cd" }
+        spawn match_on_a_task(g.copy(), text.copy(), out.copy())
+    }
+    let mut yes = 0
+    for _ in 0..4 {
+        if <-out or false { yes += 1 }
+    }
+    assert(yes == 2, "two of four")
+}

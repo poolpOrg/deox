@@ -2,12 +2,13 @@
 
 Status: a sketch, not a decision. Step 1 of "How it would be built"
 is done, and its *Done* paragraph says what was built and how it is
-tested; the rest is not implemented. The scope's spawn is spelled
-`s.start(f)`, since `spawn` is a keyword: read `s.spawn` below as
-that. The sketch was written to find out whether a task can be given a lexical lifetime in
-deoxlang, so that the tasks a function starts end before it returns,
-and what that buys: results without channels, errors that cancel,
-cancellation without a `ctx` argument, and tasks that borrow.
+tested; steps 2 to 7 are not implemented. The scope's spawn, first
+sketched as `s.spawn(f)`, is built as `s.start(f)`, since `spawn` is a
+keyword; the text below uses the built name. The sketch was written to
+find out whether a task can be given a lexical lifetime in deoxlang,
+so that the tasks a function starts end before it returns, and what
+that buys: results without channels, errors that cancel, cancellation
+without a `ctx` argument, and tasks that borrow.
 
 ## Why
 
@@ -57,23 +58,23 @@ through the parent's `?` without an exception.
 
 ## The idea
 
-A **task scope** is a value of the builtin type `task.Scope[E]`,
-bound by `with`. Tasks started through it are its children:
+A **task scope** is a value of the type `task.Scope[E]`, bound by
+`with`. Tasks started through it are its children:
 
 ```
 import "task"
 
 fn profile(id: int) -> Result[Page, Error] {
     with s = task.scope() {
-        let user = s.spawn(fn() { return users.get(id) })
-        let feed = s.spawn(fn() { return posts.recent(id, 20) })
+        let user = s.start(fn() { return users.get(id) })
+        let feed = s.start(fn() { return posts.recent(id, 20) })
         s.wait()?
         return Ok(render(user.take(), feed.take()))
     }
 }
 ```
 
-- `s.spawn(f)` starts `f` as a task and returns a `task.Handle[T]`,
+- `s.start(f)` starts `f` as a task and returns a `task.Handle[T]`,
   where `f` is a `fn() -> Result[T, E]`. The closure's result type is
   inferred as for any closure (SYNTAX.md §15), and `?` in it lifts into
   `E` as anywhere (§7.2).
@@ -104,9 +105,11 @@ use, and the keyword says nothing `with` does not: a `with` block owns
 its binding and drops it at every exit, unwinding included (SYNTAX.md
 §10), and a `Scope`'s drop is the join. Both backends already lower
 `with` to a block with a cleanup (`genWith` in
-`internal/cgen/body.go`). The checker knows `Scope` as a builtin type,
-as it knows `sync.Mutex`; binding one anywhere but in a `with` is an
-error, so the join is always at a brace.
+`internal/cgen/body.go`). `Scope` is an ordinary struct of std/task,
+written in deoxlang over `sync` rather than known to the checker as a
+builtin type, as the sketch first had it. Binding one anywhere but in
+a `with` is to be an error (step 2), so that the join is always at a
+brace.
 
 ## Borrowing from the enclosing frame
 
@@ -138,8 +141,8 @@ fn checksum(data: []u8) -> Result[u64, Error] {
     let mut left: u64 = 0
     let mut right: u64 = 0
     with s = task.scope() {
-        s.spawn(fn() { left = fold(data[..mid]); return Ok })
-        s.spawn(fn() { right = fold(data[mid..]); return Ok })
+        s.start(fn() { left = fold(data[..mid]); return Ok })
+        s.start(fn() { right = fold(data[mid..]); return Ok })
         s.wait()?
     }
     return Ok(left ^ right)
@@ -175,7 +178,7 @@ once would share its environment.
 
 Every task has a **context**: the scope it is a child of, or none. The
 main task and a task from plain `spawn` have none. The runtime keeps it
-in `dx_task`, beside `pads` and the cycle roots, set by `s.spawn`. A
+in `dx_task`, beside `pads` and the cycle roots, set by `s.start`. A
 scope is cancelled when a child fails, when its deadline passes, when
 the scope it was made in is cancelled, or when the block is left
 without `wait`. Cancelling a scope cancels its children's scopes, so a
@@ -225,7 +228,7 @@ fn serve(l: own net.Listener, h: Handler) -> Result[(), Error] {
     with s = task.scope() {
         loop {
             let conn = l.accept()?   // Cancelled when this task's own scope is
-            s.spawn(fn() { return h.serve_conn(conn) })
+            s.start(fn() { return h.serve_conn(conn) })
         }
     }
 }
@@ -267,7 +270,7 @@ questions).
   park site, finding its task's scope cancelled, completes as listed;
   the I/O calls take the scope as their stop. `deox_tasks.c`
   (WebAssembly) runs the same code on one thread.
-- **C backend.** `s.spawn` lowers through `emitThunk`, with an
+- **C backend.** `s.start` lowers through `emitThunk`, with an
   environment that holds a pointer for each borrowed capture and a
   value for each moved one, plus the handle's slot. `genWith` is
   unchanged: the scope's cleanup is its drop.
@@ -447,4 +450,4 @@ Each step stands alone, with its own test:
   defined but arbitrary. A warning for such a select in a function only
   called from scopes cannot be computed locally.
 - **Limiting concurrency.** `s.limit(n)`, parking a spawn while `n`
-  children run, is what a hundred hosts need; `spawn` becomes a park.
+  children run, is what a hundred hosts need; `start` becomes a park.
