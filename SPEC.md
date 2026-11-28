@@ -2896,7 +2896,10 @@ the call, §2.7) and `volatile` (read and write of a number through a
 raw pointer, as one access the compiler keeps), both in `unsafe` and
 both built for every target, `none` included; `js` (what a page's
 JavaScript functions, §9, name beyond numbers, strings and byte
-slices: `js.Error`, what one threw, by `String(e)`);
+slices: `js.Error`, what one threw, by `String(e)`; and, built for
+`wasi`, `js.Value`, any JavaScript value held in a slot of the host's,
+released by its drop, with `global()`, `get`, `set`, `index`, `call`,
+`new`, `kind` and the `as_` conversions);
 `random` (a seeded generator: integers, floats, gaussian, bytes,
 shuffle and pick, not for secrets; and `uuid()` and `entropy_bytes(n)`,
 which take no generator and every byte from the system's); `rand`
@@ -3914,14 +3917,16 @@ named by the package's path and the JS file beside the declaring one,
 the implementation; `deox web` copies the file under `js/` and the host
 refuses to start a program whose file lacks one. A parameter is a
 `bool`, a fixed-width integer of up to 64 bits, `int`, `uint`, `f32`,
-`f64`, a `string` or a `[]u8`, borrowed, or a `mut []u8`; the result
-is one of them but the slice, nothing, or a `Result[T, js.Error]` of
-one (std/js). A `bool` crosses as a `boolean`, a 64-bit integer as a
+`f64`, a `string`, a `[]u8` or a `js.Value`, borrowed, or a
+`mut []u8`; the result is one of them but the slice, nothing, or a
+`Result[T, js.Error]` of one (std/js). A `bool` crosses as a `boolean`, a 64-bit integer as a
 `bigint`, any other number as a `number`, unsigned ones raised as
 unsigned; a `string` as a JS string, decoded from UTF-8 and encoded
 back, a copy each way; a `[]u8` as a `Uint8Array` viewing the slice's
 elements, so that what JS writes into a `mut []u8` is in the slice,
-valid for the call only. A result of another JS type than the one
+valid for the call only; a `js.Value` as the value its slot holds,
+and a `js.Value` result as any value at all, in a new slot that the
+result owns. A result of another JS type than the one
 declared (a `number` where a `bigint` is, a `string` where a
 `number` is) is a `TypeError`. Whatever the function throws, that
 `TypeError` included, is the error of a `Result[T, js.Error]`, whose
