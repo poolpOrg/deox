@@ -1,0 +1,160 @@
+# 2. The basics
+
+What a source file holds, how names are bound, and how a function is
+written.
+
+```dx file=code/02_basics.dx
+// A comment runs to the end of the line.
+/* A block comment
+   can span lines. */
+
+/// A doc comment documents what follows it: here, a package-level value.
+let greeting = "hello"
+
+/// A package-level mut is shared by every function of the package.
+mut calls = 0
+
+fn add(a: int, b: int) -> int {
+    return a + b
+}
+
+fn divmod(a: int, b: int) -> (int, int) {
+    return (a / b, a % b)
+}
+
+fn shout(text: string) {
+    calls += 1
+    print(f"{text}!")
+}
+
+fn main() {
+    let x = 40  // let: bound once
+    mut y = 1   // mut: may be assigned again
+    y = y + 1
+    print(f"{greeting}: {add(x, y)}")
+
+    let (q, r) = divmod(17, 5)
+    print(f"17 = 5 * {q} + {r}")
+
+    mut size_word: string  // declared here, assigned on every path below
+    if x > 10 {
+        size_word = "big"
+    } else {
+        size_word = "small"
+    }
+    print(size_word)
+
+    let n = 1
+    {
+        let n = "inner"  // hides the outer n until the block ends
+        print(n)
+    }
+    print(f"{n}")
+
+    shout("hey")
+    shout("ho")
+    print(f"shout ran {calls} times")
+}
+```
+
+```text output=code/02_basics.dx
+hello: 42
+17 = 5 * 3 + 2
+big
+inner
+1
+hey!
+ho!
+shout ran 2 times
+```
+
+## A file
+
+A program is one or more `.dx` files in a directory, one of which
+declares `fn main()`. The order of the declarations does not matter:
+`main` may call a function declared below it. A statement ends at the
+end of its line, so there are no semicolons to write, though `;` may
+put two statements on one line. A line that carries on to the next
+ends with an operator or a comma; it never begins with one.
+
+Comments run from `//` to the end of the line, or sit between `/*` and
+`*/`, which do not nest. `///` documents the declaration below it, and
+it is what `deox doc` prints.
+
+Names are made of letters, digits and `_`, start with a letter or `_`,
+and any Unicode letter counts. Case means nothing to the compiler:
+`pub`, not a capital letter, is what exports a name (chapter 12). The
+reserved words are listed in [SYNTAX.md](../../SYNTAX.md) §2, and using
+one as a name is an error that says so.
+
+## let and mut
+
+`let` binds a name to a value once. `mut` binds a variable, which may
+be assigned again. The type follows the name after a colon, or is
+inferred from the value.
+
+```dx fragment
+let limit = 10           // an int, never reassigned
+let ratio: f64 = 0.5     // the type written out
+mut count = 0            // a variable
+count += 1
+```
+
+A `let` always has a value. A `mut` may be declared with its type and
+no value, as `size_word` is above, but every path must assign it before
+it is read, and the compiler checks that every path does.
+
+There are no zero values: a variable holds what was put in it. When a
+default is what you want, ask for it: `int()` is 0 and `string()` is
+empty (next chapter).
+
+## Scope
+
+A name lives until the end of the block that declares it. A block may
+declare a name that an outer one has, and hides it until the block
+ends, as `n` shows above. Two declarations of one name in the same
+block are refused, so a value is never silently replaced by another of
+the same name:
+
+```dx fails=code/02_redeclare.dx
+fn main() {
+    let total = 10
+    let total = total + 1
+    print(f"{total}")
+}
+```
+
+```text error
+code/02_redeclare.dx:3:9: total is already declared at 2:9; rename one of them
+1 error(s)
+```
+
+Write `mut total = 10` and then `total += 1`, or give the second value
+a name of its own.
+
+A `let` or `mut` outside any function is package-level, like `greeting`
+and `calls` above, and every function of the package sees it. A
+package-level `let` is computed once, before `main` starts. A
+package-level `mut` holds only plain values such as numbers, since
+every task of the program can reach it.
+
+## Functions
+
+`fn name(param: Type, ...) -> Result` declares a function, and one with
+no arrow returns nothing. A value is returned with `return`, which is
+always written. Several values come back as a tuple, `-> (int, int)`,
+which the caller takes apart with `let (q, r) = ...`.
+
+Parameters are borrowed by default: the function reads them and the
+caller keeps them. Chapter 7 covers the two other modes, `mut` and
+`own`, and chapter 6 covers methods.
+
+## Printing
+
+`print(s)` writes a string and a newline to standard output, and
+`eprint(s)` writes them to standard error. Both take a string, so
+anything else goes through an f-string: `print(f"{n}")`. The braces
+hold any expression, followed by a format after a colon if you want
+one: `{x:.2f}`, `{n:08b}`, `{s:-10}`.
+
+Next: [types](03-types.md).

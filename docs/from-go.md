@@ -61,7 +61,7 @@ default, so most calls look the same as in Go; a function that changes
 its argument says `mut` and the call says `&x`; a function that keeps
 its argument says `own`. A copy is always written, `x.copy()`. When
 something really has several owners, there are counted handles, `ref`
-and `ref mut`. [Chapter 4](tutorial/04-ownership.md) is the compiler's
+and `ref mut`. [Chapter 7](tutorial/07-ownership.md) is the compiler's
 side of this.
 
 **There is no nil.** A value that may be

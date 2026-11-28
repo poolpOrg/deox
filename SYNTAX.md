@@ -1,7 +1,7 @@
 # deoxlang — syntax
 
 Status: draft. Semantics are in SPEC.md; this document only decides how they
-are spelled. Last updated: 2026-11-27.
+are spelled. Last updated: 2026-11-28.
 
 ## 1. Principles
 
@@ -24,8 +24,28 @@ are spelled. Last updated: 2026-11-27.
 
 ## 2. Lexical
 
-- Identifiers: letters, digits, underscore; cannot start with a digit.
-- Comments: `//` to end of line, `/* */` block, `///` doc comment attached
+- Source: a file is UTF-8. A byte-order mark is an error, as is
+  invalid UTF-8 outside a string, rune or comment; inside a string
+  literal the bytes are kept as written.
+- Identifiers: a letter or `_`, then letters, digits and `_`, where a
+  letter is any Unicode letter and a digit any Unicode decimal digit.
+  Names are compared as written, with no normalisation, so `café`
+  spelled with a combining accent is another name. There are no raw
+  identifiers: a C name that is a keyword is reached through `deox
+  bind`'s renaming.
+- Line ends: a newline ends a statement when the token before it is an
+  identifier, a literal, `return`, `break`, `continue`, `nil`, `true`,
+  `false`, `)`, `]`, `}` or `?`, and is ignored otherwise. So a line
+  that continues an expression ends with an operator or a comma, and a
+  line may not begin with `.` or a binary operator: `xs\n.len()` is
+  two statements and an error. Newlines are also ignored between the
+  elements of a bracketed list, after `(`, `[` or `{` of a literal, an
+  argument list or a parameter list, before its closing bracket, and
+  before `else`. `;` separates two statements on one line.
+- A `{` after an expression in the header of an `if`, `while`, `for`,
+  `match` or `select` opens the block, never a struct literal: a struct
+  literal there is written in parentheses, `if p == (Point{ x: 0, y: 0 }) {`.
+- Comments: `//` to end of line, `/* */` block (they do not nest), `///` doc comment attached
   to the following declaration. In a doc comment, a line that is
   `Example:` and nothing else opens an example: the lines under it
   indented further, blank comment lines among them, are code run as a
@@ -34,13 +54,36 @@ are spelled. Last updated: 2026-11-27.
   and is executable is a script, and `deox FILE.dx ARG...` is `deox run
   FILE.dx ARG...`.
 - Integer literals: `42`, `0xff`, `0o755`, `0b1010`, with `_` separators.
-  Untyped until context types them (SPEC §4.2).
+  Untyped until context types them (SPEC §4.2). Grammar:
+
+  ```
+  int_lit   = decimal | "0x" hex { ["_"] hex } | "0o" oct { ["_"] oct }
+            | "0b" bin { ["_"] bin }
+  decimal   = "0" | nonzero { ["_"] digit }
+  float_lit = digits "." digits [ exponent ] | digits exponent
+  digits    = digit { ["_"] digit }
+  exponent  = ("e" | "E") ["+" | "-"] digits
+  ```
+
+  The prefixes are lower case; hex digits are either case. `_` stands
+  only between two digits. A decimal integer does not start with `0`
+  unless it is `0`: `0755` is an error that says to write `0o755`. A
+  float has digits on both sides of the point, so `1.` and `.5` are not
+  floats, and `1e5` is one. There are no hex floats and no suffixes: a
+  literal's type comes from where it stands.
 - Float literals: `1.0`, `2.5e-3`.
+- Escapes, in rune and string literals alike: `\n` newline, `\t` tab,
+  `\r` carriage return, `\\` backslash, `\0` NUL, the enclosing quote
+  (`\'` in a rune, `\"` in a string), `\xHH` one byte (in a string; in a
+  rune, below `\x80` only), and `\u{H...}` with one to six hex digits,
+  a Unicode scalar value: a surrogate or a value above `10FFFF` is an
+  error. No other escape exists.
 - Rune literals: `'a'`, `'\n'`, `'\u{1F600}'`. One below 128 is a `u8`
   where a byte is wanted: `s[i] == '*'`, `let b: u8 = 'x'`, a `'0'..='9'`
   arm over a byte.
-- String literals: `"..."` with escapes; `r"..."` raw; `f"..."` with
-  `{expr}` interpolation.
+- String literals: `"..."` with escapes, on one line; `r"..."` raw: no
+  escapes, may span lines, cannot hold a `"`; `f"..."` with `{expr}`
+  interpolation (§19).
 - Keywords (reserved): `fn let mut pub if else for while loop match
   return break continue spawn select case chan defer errdefer unsafe
   extern own ref weak discard or true false nil`. Using one
@@ -152,6 +195,7 @@ let q = [4]u8(Quad([1, 2, 3, 4]))
 int  uint  size  offset
 i8 i16 i32 i64 i128  u8 u16 u32 u64 u128  f32 f64
 bool  rune  string  bytes  strbuf
+never            // no value: the type of return, break, continue, panic(...)
 
 [4]u8            // fixed array, length is part of the type
 []u8             // slice: a borrow of contiguous elements; a[..] borrows all of a,
@@ -487,6 +531,34 @@ a loop (`?`, `return`, `break`, `continue`). `name @ pattern` binds the
 whole value that the pattern matched; when that value is owned, the
 pattern beside it binds nothing more.
 
+The patterns, in full:
+
+```
+pattern  = alt { "|" alt }
+alt      = [ name "@" ] simple
+simple   = "_"                              // matches anything, binds nothing
+         | name                             // binds, or names a variant or a constant (below)
+         | path "(" [ pattern { "," pattern } ] ")"   // a variant's payload, by position
+         | path "{" field { "," field } "}" // a struct, every field named
+         | "(" pattern "," pattern { "," pattern } ")" // a tuple
+         | literal                          // int, float, rune, string, raw string, bool; a leading - on numbers
+         | literal ".." literal | literal "..=" literal  // a range of integers or runes
+field    = name [ ":" pattern ]
+path     = name { "." name }
+```
+
+- A bare name is, in this order: a variant of the subject's enum
+  without payload; a package-level `let` of a number, rune, bool or
+  string of the subject's type, compared (§20); otherwise a binding.
+- A variant's payload is matched by position, `Deposit(n)`, even where
+  it is built by name, `Deposit(amount: n)`.
+- Alternatives joined by `|` bind no names: `A(x) | B(x)` is refused.
+- A range pattern takes integers and runes, with literal bounds. One
+  that matches nothing, `5..3`, is an error.
+- A `let` pattern must be irrefutable: a binding, `_`, a tuple or
+  struct of irrefutable patterns, or the variant of an enum that has
+  only one.
+
 Blocks are expressions where it matters: `match` arms, `if` used as a
 value. `return` is explicit everywhere else. `return`, `break`, and
 `continue` are also expressions of type `never`, so a match arm or an `or`
@@ -763,7 +835,8 @@ left.
 
 ```
 postfix   x.f   t.0   x[i]   f(x)   x?
-unary     -x   !x   ~x   &x   *p        (& only at a call site; * only in unsafe)
+unary     -x   !x   ~x   &x   *p   <-ch   ref x   ref mut x   weak h
+                                        (& only at a call site; * only in unsafe)
 mul       *   /   %   <<   >>   &
 add       +   -   |   ^
 compare   ==   !=   <   <=   >   >=
@@ -774,7 +847,10 @@ fallback  or
 ```
 
 - `!` is logical not, `~` is bitwise not, `^` is binary xor. There is no
-  `&^`.
+  `&^` and no unary `+`. Postfix binds tighter than unary, so `-x?` is
+  `-(x?)` and `<-ch or break` receives, then falls back. Comparisons
+  associate left like the rest, so `a < b == c` compares a `bool`; a
+  range is not an operand of another range.
 - `x[i]` indexes an array, a slice, a list and a string by position,
   and a `Map` by key: `m[k]` is the value of a key that is there, to
   read or to change in place (`m[k] += 1`, `m[k].items.push(x)`), and a
@@ -953,6 +1029,17 @@ left, and the type is `x`, `X`, `o`, or `b` for integers in another base,
 length for strings. `{255:08x}` is `000000ff`, `{3.14159:.2f}` is `3.14`,
 `{"ab":-4}` is `ab  `. An interpolated value must be a number, a string,
 or satisfy `Formattable`; the compiler reports the type that does not.
+
+Without a spec: an integer is decimal; a `bool` is `true` or `false`; a
+`rune` is its character in UTF-8; a string is its bytes; a type with
+`format()` is what it returns. A float is the shortest decimal that
+reads back as the same value, as Go's `strconv` and Rust's `Display`
+print it, in plain notation when its exponent is between -4 and 20 and
+with `e` otherwise; `NaN`, `+Inf` and `-Inf` are spelled so. With
+`.prec`, rounding is to nearest, ties to even. (Implementation status:
+not yet. A float prints as C's `%g`, six significant digits, so
+`{1.0 / 3.0}` is `0.333333` and does not read back; NaN and the
+infinities are spelled as the C library spells them.)
 
 ## 20. Enum variants
 

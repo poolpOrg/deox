@@ -1,10 +1,10 @@
-# 10. Calling C
+# 13. Calling C
 
 A C function is declared with its signature and called like any other,
 inside an `unsafe` block. There is no binding generator and no build
 script: the declaration is the binding.
 
-```dx file=code/10_ffi.dx
+```dx file=code/13_ffi.dx
 import "ffi"
 link "m"
 
@@ -62,7 +62,7 @@ fn main() {
 }
 ```
 
-```text output=code/10_ffi.dx
+```text output=code/13_ffi.dx
 hypot(3, 4) = 5
 strlen = 5
 toupper('a') = 65
@@ -140,7 +140,7 @@ written `extern "c" fn(*ffi.c_void, *ffi.c_void) -> ffi.c_int`.
 Calling C is outside what the compiler can check, so it must be marked.
 Without the block:
 
-```dx fails=code/10_unsafe.dx
+```dx fails=code/13_unsafe.dx
 extern "c" fn getpid() -> i32
 
 fn main() {
@@ -149,7 +149,7 @@ fn main() {
 ```
 
 ```text error
-code/10_unsafe.dx:4:20: calling the C function getpid needs an unsafe block (SPEC §9)
+code/13_unsafe.dx:4:20: calling the C function getpid needs an unsafe block (SPEC §9)
 1 error(s)
 ```
 
@@ -164,4 +164,4 @@ cannot wait on a channel, a timer or a socket: doing so panics.
 The standard `tls` package is written this way, over the system's
 OpenSSL; it is the larger example to read.
 
-Next: [a complete tool](11-a-complete-tool.md).
+Next: [a complete tool](14-a-complete-tool.md).

@@ -1,22 +1,29 @@
 # A tutorial
 
-Eleven short chapters, meant to be read in order in an afternoon. They
-assume you already program in Go, Rust or Python, and they end with a
-small complete tool. Every program shown is a file under
-[`code/`](code/) that the test suite compiles, and every output and
-every compiler error shown is what the toolchain printed.
+Fourteen short chapters, meant to be read in order. The first five are
+the ground: what a file holds, every type, the operators and
+conversions, and control flow. The rest build on them, through
+ownership, collections, generics, handles and tasks, to a small
+complete tool. They assume you already program in some language; Go,
+Rust, Python or C will each feel familiar in places. Every program
+shown is a file under [`code/`](code/) that the test suite compiles,
+and every output and every compiler error shown is what the toolchain
+printed.
 
 1. [Install and hello](01-install-and-hello.md)
-2. [Values, types and control flow](02-values-and-control-flow.md)
-3. [Structs, enums, match and errors](03-structs-enums-errors.md)
-4. [Ownership, told by the compiler](04-ownership.md)
-5. [Collections, strings and slices](05-collections.md)
-6. [Generics and interfaces](06-generics-and-interfaces.md)
-7. [Handles: ref, ref mut and weak](07-handles.md)
-8. [Tasks, channels, select and context](08-tasks.md)
-9. [Modules, packages and the tools](09-modules-and-tools.md)
-10. [Calling C](10-calling-c.md)
-11. [A complete tool](11-a-complete-tool.md)
+2. [The basics: files, names, let and mut, functions](02-the-basics.md)
+3. [Types](03-types.md)
+4. [Operators and conversions](04-operators-and-conversions.md)
+5. [Control flow](05-control-flow.md)
+6. [Structs, enums, match and errors](06-structs-enums-errors.md)
+7. [Ownership, told by the compiler](07-ownership.md)
+8. [Collections, strings and slices](08-collections.md)
+9. [Generics and interfaces](09-generics-and-interfaces.md)
+10. [Handles: ref, ref mut and weak](10-handles.md)
+11. [Tasks, channels, select and context](11-tasks.md)
+12. [Modules, packages and the tools](12-modules-and-tools.md)
+13. [Calling C](13-calling-c.md)
+14. [A complete tool](14-a-complete-tool.md)
 
 If you would rather start from a language you know, there is a page of
 equivalents for [Go](../from-go.md), [Rust](../from-rust.md),

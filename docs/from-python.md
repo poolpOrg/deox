@@ -70,7 +70,7 @@ afterwards is a compile error that tells you to write `a.copy()` if you
 want two lists. Passing a value to a function lends it for the call and
 you keep it, unless the function's parameter says `own`. Nothing is
 freed late and nothing is collected: a value is released when its owner
-goes out of scope. [Chapter 4](tutorial/04-ownership.md) walks through
+goes out of scope. [Chapter 7](tutorial/07-ownership.md) walks through
 the compiler's messages.
 
 **There is no None and there are no exceptions.** A value that may be

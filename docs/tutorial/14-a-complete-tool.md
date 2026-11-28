@@ -1,4 +1,4 @@
-# 11. A complete tool
+# 14. A complete tool
 
 `urlcheck` reads a list of URLs from a file, fetches them several at a
 time, and writes a JSON report. It is about two hundred lines and uses
@@ -7,12 +7,12 @@ and `?`, tasks and channels, and four standard packages: `os` for the
 files, `flag` for the command line, `http` for the requests and `json`
 for the report.
 
-The whole file is [`code/11_urlcheck.dx`](code/11_urlcheck.dx). The
+The whole file is [`code/14_urlcheck.dx`](code/14_urlcheck.dx). The
 pieces, in the order you would write them:
 
 ## The data
 
-```dx part=code/11_urlcheck.dx
+```dx part=code/14_urlcheck.dx
 /// What one URL answered.
 enum Outcome {
     Status(code: int)
@@ -32,7 +32,7 @@ they are an enum and not a status code with magic values.
 
 ## Reading the list
 
-```dx part=code/11_urlcheck.dx
+```dx part=code/14_urlcheck.dx
 /// The URLs of a list file: one per line, blank lines and # comments skipped.
 fn read_list(path: string) -> Result[List[string], Error] {
     let text = os.read_file(path).wrap(f"reading {path}")?
@@ -54,7 +54,7 @@ more code than this.
 
 ## One check
 
-```dx part=code/11_urlcheck.dx
+```dx part=code/14_urlcheck.dx
 fn check(url: string, timeout: time.Duration) -> Check {
     let start = time.now()
     mut client = http.client()
@@ -73,7 +73,7 @@ the check, so it becomes an `Outcome`.
 
 ## Many at once
 
-```dx part=code/11_urlcheck.dx
+```dx part=code/14_urlcheck.dx
 /// Checks every URL, at most jobs at once, and returns them in the order given.
 fn check_all(urls: List[string], jobs: int, timeout: time.Duration) -> List[Check] {
     let slots = chan ()(size(jobs))
@@ -109,7 +109,7 @@ of the list whichever task finishes first.
 
 ## The report
 
-```dx part=code/11_urlcheck.dx
+```dx part=code/14_urlcheck.dx
 /// The report as JSON. with_times is off in the self-test, whose output is fixed.
 fn report(checks: List[Check], with_times: bool) -> json.Value {
     mut rows = List[json.Value]()
@@ -141,7 +141,7 @@ the text with the keys of every object sorted.
 
 ## The command line
 
-```dx part=code/11_urlcheck.dx
+```dx part=code/14_urlcheck.dx
 fn main() -> Result[(), Error] {
     let args = os.args()
     if args.len() == 2 && args[1] == "selftest" { return selftest() }
@@ -181,7 +181,7 @@ deox build -o urlcheck 11_urlcheck.dx
 ./urlcheck --help
 ```
 
-```text output=code/11_urlcheck.dx args=--help
+```text output=code/14_urlcheck.dx args=--help
 usage: urlcheck [flags] [arguments]
 GET every URL in a list and report as JSON
 flags:
@@ -211,7 +211,7 @@ port the system picks, writes a list of its own URLs to a temporary
 directory, runs the same functions as a real run, and reads the JSON
 back:
 
-```dx part=code/11_urlcheck.dx
+```dx part=code/14_urlcheck.dx
 fn route(req: http.Request) -> http.Response {
     return match req.path() {
         "/"      => http.response(200, "home")
@@ -261,7 +261,7 @@ fn selftest() -> Result[(), Error] {
 }
 ```
 
-```text output=code/11_urlcheck.dx args=selftest
+```text output=code/14_urlcheck.dx args=selftest
 http://site/: 200
 http://site/moved: 200
 http://site/missing: 404
