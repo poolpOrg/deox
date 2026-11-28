@@ -116,6 +116,11 @@ func (c *Checker) fold(e ast.Expr, float bool, b *types.Basic) (constVal, foldSt
 		return c.fold(x.X, float, b)
 	case *ast.BasicLit:
 		return c.foldLit(x, float)
+	case *ast.Ident, *ast.SelectorExpr:
+		// A unit's name is the constant one of that unit (units.go).
+		if v, st, ok := c.foldUnit(x, float); ok {
+			return v, st
+		}
 	case *ast.UnaryExpr:
 		switch x.Op {
 		case token.SUB:

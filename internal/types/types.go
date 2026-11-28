@@ -54,13 +54,22 @@ const (
 	UntypedRune // a rune literal in ASCII, which may also be a u8
 )
 
-// Basic is a predeclared scalar type.
+// Basic is a predeclared scalar type. A number may carry a unit
+// (docs/units.md): f64[m/s] is the Basic of kind F64 with Unit set, a
+// type of its own that both backends lay out and compile as its
+// number, since units are erased.
 type Basic struct {
 	Kind BasicKind
 	Name string
+	Unit UnitVec // nil for a plain number
 }
 
-func (b *Basic) String() string { return b.Name }
+func (b *Basic) String() string {
+	if len(b.Unit) > 0 {
+		return b.Name + "[" + b.Unit.String() + "]"
+	}
+	return b.Name
+}
 
 // Typ holds the singleton Basic for each kind.
 var Typ = map[BasicKind]*Basic{}
@@ -654,7 +663,7 @@ func Identical(a, b Type) bool {
 	switch x := a.(type) {
 	case *Basic:
 		y, ok := b.(*Basic)
-		return ok && x.Kind == y.Kind
+		return ok && x.Kind == y.Kind && x.Unit.Equal(y.Unit)
 	case *Named:
 		y, ok := b.(*Named)
 		if !ok || x.Origin() != y.Origin() || len(x.Args) != len(y.Args) {
@@ -998,15 +1007,19 @@ func Unify(pattern, actual Type, binds map[*TypeParam]Type) bool {
 
 // Default returns the default type of an untyped constant kind.
 func Default(b *Basic) Type {
+	var d *Basic
 	switch b.Kind {
 	case UntypedInt:
-		return Typ[Int]
+		d = Typ[Int]
 	case UntypedFloat:
-		return Typ[F64]
+		d = Typ[F64]
 	case UntypedRune:
-		return Typ[Rune]
+		d = Typ[Rune]
+	default:
+		return b
 	}
-	return b
+	// A constant with a unit, 9.81 * m, keeps it in the type it takes.
+	return WithUnit(d, b.Unit)
 }
 
 // representable reports whether an untyped constant kind can become the
@@ -1030,6 +1043,11 @@ func representable(untyped, target *Basic) bool {
 func Representable(k *Basic, t Type) bool {
 	switch u := Underlying(t).(type) {
 	case *Basic:
+		// A constant with a unit takes a type with the same unit only;
+		// a bare one takes any unit the context wants (docs/units.md).
+		if len(k.Unit) > 0 && !k.Unit.Equal(u.Unit) {
+			return false
+		}
 		return representable(k, u)
 	case *Ptr:
 		return k.Kind == UntypedNil
@@ -1434,6 +1452,15 @@ func IsNumeric(t Type) bool {
 		}
 	}
 	return false
+}
+
+// IsNumericMarker reports whether t satisfies the numeric marker: a
+// built-in number, or a type declared over one, with no unit. A number
+// with a unit has the arithmetic but not the marker, since generic
+// code checked once cannot know that a product of two of them is not
+// one (docs/units.md).
+func IsNumericMarker(t Type) bool {
+	return IsNumeric(t) && !HasUnit(t)
 }
 
 // IsInteger reports whether t is an integer type.

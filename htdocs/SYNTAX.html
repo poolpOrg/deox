@@ -125,8 +125,8 @@ may start. A declaration stands at package level, where nothing
 begins with a name, so <code>type Port = u16</code> and <code>struct Token {</code> are
 declarations there (as <code>type Item</code> is in an interface) and <code>type</code> is
 a name in a struct's fields, a parameter list and a function body. So
-a function, a field or a parameter may be called <code>link</code>, <code>default</code>
-or <code>type</code>: <code>struct Token { type: Kind }</code>, <code>fn (t: Token) type()</code>,
+a function, a field or a parameter may be called <code>link</code>, <code>default</code>,
+<code>type</code> or <code>unit</code>: <code>struct Token { type: Kind }</code>, <code>fn (t: Token) type()</code>,
 <code>fn parse(type: Kind)</code>. The reserved
 ones stay reserved because they open an expression, a type or a
 statement, where a name can stand too: <code>own x</code>, <code>ref mut T</code>, <code>case</code>,
@@ -175,7 +175,11 @@ fn log(msg: string) {             // no arrow: returns nothing, cannot fail
     ...
 }
 
-pub type Port = u16               // distinct named type, not an alias</pre>
+pub type Port = u16               // distinct named type, not an alias
+
+pub unit m                        // a base unit: a dimension of its own (docs/units.md)
+pub unit N = kg * m / s**2        // an alias of a unit expression
+unit rad = 1                      // an alias of no unit at all</pre>
 <p>A binding is declared with <code>let</code>, and one that changes with <code>let mut</code>:
 <code>mut</code> is the word for a place that changes in <code>ref mut T</code>, <code>weak mut
 T</code> and <code>*mut T</code> as well. A bare <code>mut x = ...</code> is an error that says to
@@ -201,6 +205,9 @@ let q = [4]u8(Quad([1, 2, 3, 4]))</pre>
 <h2 id="4-types"><a href="#4-types">4. Types</a></h2>
 <pre class="code">int  uint  size  offset
 i8 i16 i32 i64 i128  u8 u16 u32 u64 u128  f32 f64
+f64[m / s]  i64[eur_cent]   // a number with a unit of measure: a type of its own,
+                 // erased before code generation (SPEC §3.3, docs/units.md);
+                 // the brackets hold names of units, *, /, ** with an integer, 1
 bool  rune  string  bytes  strbuf
 never            // no value: the type of return, break, continue, panic(...)
 
@@ -866,6 +873,12 @@ takes the scalar's type. A compound assignment is the assignment
 written out, so its target is a variable or a field. Nothing traps
 unless the method does (SPEC §3.1).</p>
 </li>
+<li>On numbers with units (SPEC §3.3), <code>+ - %</code> and the comparisons need
+one unit on both sides, <code>*</code> and <code>/</code> combine the units, a shift keeps
+the left operand's, a literal takes the unit wanted of it beside
+<code>+ - %</code> and a comparison and none beside <code>*</code> and <code>/</code>, and a unit's
+name is the constant one of that unit: <code>x * m</code> attaches a unit,
+<code>f64(d / m)</code> and <code>f64(d)</code> strip one, <code>f64[m](x)</code> attaches one.</li>
 <li>Arithmetic that does not trap is a call on the type (SPEC §4.3):
 <code>u64.wrapping_mul(a, b)</code>, <code>u8.saturating_add(a, b)</code>,
 <code>i32.checked_sub(a, b)</code>, each for <code>add</code>, <code>sub</code> and <code>mul</code>.</li>

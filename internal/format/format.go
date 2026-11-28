@@ -519,7 +519,31 @@ func (p *printer) decl(d ast.Decl) {
 	case *ast.TypeDecl:
 		pre := p.attrs(d.Attrs, d.At.Line)
 		p.item(d.At.Line, endLine(d), pre+pub(d.Pub)+"type "+d.Name+p.typeParams(d.TypeParams)+" = "+p.typ(d.Type))
+	case *ast.UnitDecl:
+		s := pub(d.Pub) + "unit " + d.Name
+		if d.Expr != nil {
+			s += " = " + unitExpr(d.Expr)
+		}
+		p.item(d.At.Line, endLine(d), s)
 	}
+}
+
+// unitExpr spells a unit expression as written: names, * and / with a
+// space on each side, ** without, and the parentheses the writer put.
+func unitExpr(e ast.UnitExpr) string {
+	switch x := e.(type) {
+	case *ast.UnitName:
+		return strings.Join(x.Path, ".")
+	case *ast.UnitOne:
+		return "1"
+	case *ast.UnitOp:
+		return unitExpr(x.X) + " " + x.Op.String() + " " + unitExpr(x.Y)
+	case *ast.UnitPow:
+		return unitExpr(x.X) + "**" + x.Lit
+	case *ast.UnitParen:
+		return "(" + unitExpr(x.X) + ")"
+	}
+	return ""
 }
 
 // oneLine reports whether a body between the positions from and to was
@@ -667,6 +691,9 @@ func (p *printer) typ(t ast.Type) string {
 		s := strings.Join(t.Path, ".")
 		if len(t.Args) > 0 {
 			s += "[" + p.typeList(t.Args) + "]"
+		}
+		if t.Unit != nil {
+			s += "[" + unitExpr(t.Unit) + "]"
 		}
 		return s
 	case *ast.ArrayType:

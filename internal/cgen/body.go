@@ -3021,6 +3021,9 @@ func (g *Gen) genBinary(x *ast.BinaryExpr, consume bool) string {
 	if call := g.info.OpCalls[x]; call != nil {
 		return g.genExpr(call, consume) // a + b on a type with its own add()
 	}
+	if inner := g.info.Erased[x]; inner != nil {
+		return g.genExpr(inner, consume) // x * m: a unit attached, nothing multiplied
+	}
 	if tt := g.info.TagTests[x]; tt != nil {
 		// opt == None on an Option whose payload == cannot compare:
 		// which variant it is, and nothing of what it holds.

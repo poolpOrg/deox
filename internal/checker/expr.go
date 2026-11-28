@@ -524,7 +524,7 @@ func (c *Checker) cFunctionPointer(op *operand, want *types.Signature) bool {
 
 func (c *Checker) describe(op *operand) string {
 	if b, ok := op.typ.(*types.Basic); ok && b.IsUntyped() {
-		return b.Name + " constant"
+		return b.String() + " constant"
 	}
 	return "a value of type " + op.typ.String()
 }
@@ -890,6 +890,8 @@ func (c *Checker) ident(e *ast.Ident, want types.Type) *operand {
 		return &operand{mode: typexpr, typ: o.Type, pos: e.At}
 	case *types.PkgName:
 		return &operand{mode: pkgname, pkg: c.pkgs[o.Pkg.Path], pos: e.At}
+	case *types.UnitSym:
+		return c.unitValue(o, e.At)
 	case *types.VariantName:
 		op := &operand{mode: variant, enum: o.Enum, variant: o.Variant, pos: e.At}
 		if len(o.Variant.Fields) == 0 {
@@ -1119,6 +1121,8 @@ func (c *Checker) binary(e *ast.BinaryExpr, want types.Type) *operand {
 		}
 		if !types.IsInteger(y.typ) {
 			c.errorf(y.pos, "shift count must be an integer, not %s", y.typ)
+		} else if types.HasUnit(y.typ) {
+			c.errorf(y.pos, "a shift count has no unit, and this one is %s; strip it with %s(n)", y.typ, types.WithUnit(types.Underlying(y.typ).(*types.Basic), nil))
 		}
 		return &operand{mode: value, typ: x.typ, pos: e.At, untyped: x.untyped}
 	}
@@ -1153,6 +1157,13 @@ func (c *Checker) binary(e *ast.BinaryExpr, want types.Type) *operand {
 		// v * k, k * v and v / k on a type with a scalar: a call of its
 		// scale or unscale method.
 		if op, done := c.scalarOperator(e, x, y, before, want); done {
+			return op
+		}
+	}
+	if e.Op == token.MUL || e.Op == token.QUO {
+		// A product or a quotient of numbers with units combines the
+		// units (docs/units.md).
+		if op, done := c.unitBinary(e, x, y); done {
 			return op
 		}
 	}
@@ -1574,6 +1585,8 @@ func (c *Checker) sameType(x, y *operand, e *ast.BinaryExpr) (types.Type, bool) 
 		if !types.Representable(xb, y.typ) {
 			if hint, handled := c.literalHint(x, y.typ); handled {
 				c.errorf(x.pos, "%s", hint)
+			} else if len(xb.Unit) > 0 && types.IsNumeric(y.typ) {
+				c.errorf(e.At, "%s", c.unitMismatch(e.Op, x.typ, y.typ))
 			} else {
 				c.errorf(x.pos, "%s constant cannot be used as %s%s", xb, y.typ, hint)
 			}
@@ -1585,6 +1598,8 @@ func (c *Checker) sameType(x, y *operand, e *ast.BinaryExpr) (types.Type, bool) 
 		if !types.Representable(yb, x.typ) {
 			if hint, handled := c.literalHint(y, x.typ); handled {
 				c.errorf(y.pos, "%s", hint)
+			} else if len(yb.Unit) > 0 && types.IsNumeric(x.typ) {
+				c.errorf(e.At, "%s", c.unitMismatch(e.Op, x.typ, y.typ))
 			} else {
 				c.errorf(y.pos, "%s constant cannot be used as %s%s", yb, x.typ, hint)
 			}
@@ -1592,6 +1607,14 @@ func (c *Checker) sameType(x, y *operand, e *ast.BinaryExpr) (types.Type, bool) 
 		}
 		c.recordType(y, x.typ)
 		return x.typ, true
+	}
+	if !types.Identical(x.typ, y.typ) && (types.HasUnit(x.typ) || types.HasUnit(y.typ)) && types.IsNumeric(x.typ) && types.IsNumeric(y.typ) {
+		xb, _ := types.Underlying(x.typ).(*types.Basic)
+		yb, _ := types.Underlying(y.typ).(*types.Basic)
+		if xb != nil && yb != nil && xb.Kind == yb.Kind {
+			c.errorf(e.At, "%s", c.unitMismatch(e.Op, x.typ, y.typ))
+			return nil, false
+		}
 	}
 	if !types.Identical(x.typ, y.typ) {
 		// A literal on one side takes the other side's type (SPEC §4.2).
@@ -1676,6 +1699,8 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 			return &operand{mode: typexpr, typ: o.Type, pos: e.At}
 		case *types.Var:
 			return &operand{mode: value, typ: o.Type, pos: e.At, v: o, place: true, mutable: o.Mutable}
+		case *types.UnitSym:
+			return c.unitValue(o, e.At)
 		case *types.VariantName:
 			op := &operand{mode: variant, enum: o.Enum, variant: o.Variant, pos: e.At}
 			if len(o.Variant.Fields) == 0 {
@@ -2537,6 +2562,13 @@ func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) 
 	}
 	if types.IsSecret(x.typ) {
 		return c.secretConversion(callee, e, x)
+	}
+	if ux, ut := types.UnitOf(x.typ), types.UnitOf(t); len(ux) > 0 && len(ut) > 0 && !ux.Equal(ut) {
+		// A conversion changes the number, never a unit into another:
+		// f64[m](x) attaches m to a plain x or converts a number that
+		// has m, and nothing turns seconds into metres.
+		c.errorf(x.pos, "cannot convert %s to %s: the units differ by %s; a conversion keeps a unit or attaches one to a plain number, so strip it first, %s(x) (docs/units.md)", x.typ, t, ux.Div(ut), types.WithUnit(types.Underlying(x.typ).(*types.Basic), nil))
+		return c.invalidOp(e.At)
 	}
 	switch {
 	case isBool(x.typ) && callee.conv != "":

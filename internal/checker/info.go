@@ -146,6 +146,10 @@ type Info struct {
 	// inferred over its package's call graph for a function with a
 	// body, declared for a builtin or a C function.
 	Effects map[*types.Func]Effect
+	// Erased maps x * m and x / s, a number and a unit's name, to the
+	// number: the unit is attached or stripped by the checker, and the
+	// backends compile the operand alone (docs/units.md).
+	Erased map[ast.Expr]ast.Expr
 }
 
 // XlOp is the value of Info.XlBorrow for a borrow counted while one
@@ -360,5 +364,6 @@ func newInfo() *Info {
 		XlHeld:        map[ast.Expr]int{},
 		MapStores:     map[*ast.IndexExpr]*types.Named{},
 		Effects:       map[*types.Func]Effect{},
+		Erased:        map[ast.Expr]ast.Expr{},
 	}
 }

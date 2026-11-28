@@ -1,0 +1,36 @@
+// What units refuse (docs/units.md): a sum of two units, a comparison
+// across them, a conversion from one unit to another, a unit on
+// something that is no number, a unit in terms of itself, a shift
+// count with a unit, and a unit parameter where the numeric marker is
+// asked.
+unit m
+unit s
+unit kg
+unit N = kg * m / s**2
+unit cycle = cycle * m                              // ERROR "unit cycle is defined in terms of itself; a unit is declared on its own, unit cycle, or over other units"
+
+fn mean[T: numeric](x: T, y: T) -> T {
+    return x + y
+}
+
+fn main() {
+    let d: f64[m] = 3.0
+    let t: f64[s] = 2.0
+    let f: f64[N] = 1.0
+    let n: i64[m] = 4
+    discard d + t                                   // ERROR "cannot add f64[m] and f64[s]: the units differ by m/s; + needs one unit on both sides"
+    discard d - f                                   // ERROR "cannot subtract f64[m] and f64[kg*m/s**2]: the units differ by s**2/kg; - needs one unit on both sides"
+    discard d < t                                   // ERROR "cannot compare f64[m] and f64[s]: the units differ by m/s; < needs one unit on both sides"
+    discard d == 3.0 * s                            // ERROR "cannot compare f64[m] and untyped float[s]: the units differ by m/s; == needs one unit on both sides"
+    discard f64[m](t)                               // ERROR "cannot convert f64[s] to f64[m]: the units differ by s/m; a conversion keeps a unit or attaches one to a plain number, so strip it first, f64(x) (docs/units.md)"
+    discard d + n                                   // ERROR "mismatched types f64[m] and i64[m]; there are no implicit conversions, convert one side explicitly"
+    discard d * n                                   // ERROR "mismatched types f64[m] and i64[m]; there are no implicit conversions, convert one side explicitly"
+    discard n << n                                  // ERROR "a shift count has no unit, and this one is i64[m]; strip it with i64(n)"
+    let x: f64 = d                                  // ERROR "cannot use a value of type f64[m] as f64 in let"
+    let y: f64[s] = d                               // ERROR "cannot use a value of type f64[m] as f64[s] in let"
+    let z: f64[m] = 2.0 * s                         // ERROR "cannot use untyped float[s] constant as f64[m] in let"
+    discard mean(d, d)                              // ERROR "numeric"
+    let w: string[m] = "x"                          // ERROR "a unit goes on a built-in number, f64[m] or i64[eur_cent], and string is not one"
+    let v: f64[nope] = 1.0                          // ERROR "undefined unit nope; a unit is declared at package level, unit nope"
+    let u: f64[main] = 1.0                          // ERROR "main is not a unit: it is the function declared at"
+}

@@ -58,7 +58,7 @@ func readSmall(t *testing.T, path string) string {
 func TestGrammarKnowsEveryKeyword(t *testing.T) {
 	grammar := readSmall(t, filepath.Join(grammarDir, "grammar.js"))
 	words := []string{"with", "from", "in", "link", "borrow", "default", "where",
-		"type", "struct", "enum", "interface", "import"}
+		"type", "struct", "enum", "interface", "import", "unit"}
 	for k := token.Kind(0); k < 200; k++ {
 		if k.IsKeyword() {
 			words = append(words, k.String())

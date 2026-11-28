@@ -7,6 +7,7 @@ package parser
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/poolpOrg/deox/internal/ast"
@@ -131,9 +132,106 @@ func declKind(t token.Token) token.Kind {
 			return token.INTERFACE
 		case "import":
 			return token.IMPORT
+		case "unit":
+			return token.UNIT
 		}
 	}
 	return t.Kind
+}
+
+// numberName reports whether name is a built-in scalar type's, after
+// which brackets in a type hold a unit, f64[m/s] (docs/units.md), and
+// never a type argument, since no built-in scalar takes one. The
+// checker refuses a unit on the ones that are no number.
+func numberName(name string) bool {
+	switch name {
+	case "int", "uint", "size", "offset", "bool", "string", "bytes", "rune":
+		return true
+	}
+	return unitCallName(name)
+}
+
+// unitCallName reports whether name is a number type's that, followed
+// by a bracket in an expression, is a type with a unit, f64[m](x), and
+// not a variable indexed: the fixed-width numbers and the floats, whose
+// names no variable is called. A `size` or an `offset` may well be a
+// list a program indexes, so those take a unit in a type only.
+func unitCallName(name string) bool {
+	switch name {
+	case "i8", "i16", "i32", "i64", "i128", "u8", "u16", "u32", "u64", "u128", "f32", "f64":
+		return true
+	}
+	return false
+}
+
+// parseUnitExpr parses a unit expression: names, `*`, `/`, `**` with an
+// integer, `1` and parentheses. `**` is two stars to the lexer, which
+// read one after another here, where nothing is dereferenced.
+func (p *Parser) parseUnitExpr() ast.UnitExpr {
+	x := p.parseUnitTerm()
+	for p.is(token.MUL) || p.is(token.QUO) {
+		if p.is(token.MUL) && p.peek(1).Kind == token.MUL {
+			break
+		}
+		op := p.tok.Kind
+		pos := p.tok.Pos
+		p.next()
+		x = &ast.UnitOp{At: pos, Op: op, X: x, Y: p.parseUnitTerm()}
+	}
+	return x
+}
+
+func (p *Parser) parseUnitTerm() ast.UnitExpr {
+	x := p.parseUnitPrimary()
+	for p.is(token.MUL) && p.peek(1).Kind == token.MUL {
+		pos := p.tok.Pos
+		p.next()
+		p.next()
+		neg := p.got(token.SUB)
+		if !p.is(token.INT) {
+			p.errorExpected("an integer exponent after **")
+			panic(bailout{})
+		}
+		lit := p.tok.Lit
+		n, err := strconv.Atoi(strings.ReplaceAll(lit, "_", ""))
+		if err != nil || n == 0 || n > 64 {
+			p.errorf(p.tok.Pos, "a unit's exponent is an integer from 1 to 64, or its negation, not %s", lit)
+			n = 1
+		}
+		p.next()
+		if neg {
+			n, lit = -n, "-"+lit
+		}
+		x = &ast.UnitPow{At: pos, X: x, N: n, Lit: lit}
+	}
+	return x
+}
+
+func (p *Parser) parseUnitPrimary() ast.UnitExpr {
+	pos := p.tok.Pos
+	switch {
+	case p.is(token.INT):
+		if p.tok.Lit != "1" {
+			p.errorf(pos, "the only number in a unit expression is 1, no unit at all; a scaled unit, unit km = 1000 * m, is not supported yet (docs/units.md)")
+		}
+		p.next()
+		return &ast.UnitOne{At: pos}
+	case p.is(token.LPAREN):
+		p.next()
+		x := p.parseUnitExpr()
+		p.expect(token.RPAREN)
+		return &ast.UnitParen{At: pos, X: x}
+	case p.is(token.IDENT):
+		u := &ast.UnitName{At: pos, Path: []string{p.tok.Lit}}
+		p.next()
+		if p.is(token.PERIOD) && p.peek(1).Kind == token.IDENT {
+			p.next()
+			u.Path = append(u.Path, p.expectIdent())
+		}
+		return u
+	}
+	p.errorExpected("a unit: a name, 1, or a parenthesised unit expression")
+	panic(bailout{})
 }
 
 // binding reads the words that open a binding, let or let mut, and
@@ -371,6 +469,16 @@ func (p *Parser) parseDecl(attrs []*ast.Attr) ast.Decl {
 			p.next()
 		}
 		d.Path = p.expectString()
+		return d
+	case token.UNIT:
+		if len(attrs) > 0 {
+			p.errorf(attrs[0].At, "a unit takes no attribute")
+		}
+		p.next()
+		d := &ast.UnitDecl{At: pos, Pub: pub, Name: p.expectIdent()}
+		if p.got(token.ASSIGN) {
+			d.Expr = p.parseUnitExpr()
+		}
 		return d
 	case token.LET, token.MUT, token.VAR:
 		kw := p.tok.Pos
@@ -768,6 +876,13 @@ func (p *Parser) parseType() ast.Type {
 		for p.is(token.PERIOD) {
 			p.next()
 			t.Path = append(t.Path, p.expectIdent())
+		}
+		if p.is(token.LBRACK) && len(t.Path) == 1 && numberName(t.Path[0]) {
+			// f64[m/s]: a built-in number with a unit.
+			p.next()
+			t.Unit = p.parseUnitExpr()
+			t.End = p.expect(token.RBRACK)
+			return t
 		}
 		if p.is(token.LBRACK) {
 			p.next()
@@ -1287,6 +1402,15 @@ func (p *Parser) parsePostfix(x ast.Expr) ast.Expr {
 			c.End = p.expect(token.RPAREN)
 			x = c
 		case token.LBRACK:
+			if id, ok := x.(*ast.Ident); ok && unitCallName(id.Name) {
+				// f64[m](x) or f64[m].checked_add(a, b): the number with
+				// a unit, as a type.
+				p.next()
+				nt := &ast.NamedType{At: id.At, Path: []string{id.Name}, Unit: p.parseUnitExpr()}
+				nt.End = p.expect(token.RBRACK)
+				x = &ast.TypeExpr{T: nt}
+				continue
+			}
 			p.next()
 			ix := &ast.IndexExpr{At: pos, X: x}
 			for !p.is(token.RBRACK) && !p.is(token.EOF) {

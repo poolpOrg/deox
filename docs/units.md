@@ -1,6 +1,8 @@
 # Units of measure: a design sketch
 
-Status: a sketch, not a decision. Nothing of it is implemented. It is
+Status: a sketch, being built step by step. Step 1 of "How it would be
+built" is done, the rest is not decided; the *Done* paragraphs say
+what was built and how it is tested. It is
 written to find out whether dimensions can be checked at compile time
 on deoxlang's numbers, metres apart from seconds and euros apart from
 dollars, at no cost at run time and at a bounded cost to the checker.
@@ -360,6 +362,35 @@ Each step stands alone, with its own test:
    `conversion` in expr.go), internal/cgen. Test: `TestUnits`, the
    refusals and their messages; and a program built with and without
    its units, under both backends, whose generated code is the same.
+
+   *Done.* `unit` is a contextual word that opens a declaration
+   (`ast.UnitDecl`), a base unit or an alias of a unit expression
+   (names, `*`, `/`, `**` with an integer, `1`, parentheses), and the
+   bracket after a built-in number's name holds a unit expression
+   (`ast.NamedType.Unit`), in a type and, as `f64[m](x)` or
+   `f64[m].checked_add(a, b)`, in an expression, where the name is a
+   fixed-width number's or a float's, since a `size` or an `offset`
+   may be a list a program indexes. A unit is a
+   `types.UnitSym` of its package's scope, resolved to a
+   `types.UnitVec` of exponents over base units
+   (internal/types/units.go); a number with a unit is a `types.Basic`
+   with `Unit` set, a type of its own to `types.Identical` and the
+   kind it is to everything that reads kinds, which is how both
+   backends erase it. In internal/checker/units.go: `+`, `-`, `%` and
+   the comparisons go through `sameType`, which names the difference
+   of two units; `*` and `/` combine them (`unitBinary`), a constant
+   beside them taking the number's type with no unit; a unit's name in
+   an expression is the untyped constant one of that unit, folded as
+   1, and `x * m` is recorded in `Info.Erased` so that the backends
+   compile `x` alone; `T(x)` attaches or strips a unit and refuses one
+   unit for another; a number with a unit does not satisfy the
+   `numeric` marker; a shift count may carry none. A scaled unit is
+   refused at the parser until step 2. The tree-sitter grammar reads
+   `unit` declarations and `f64[m/s]`. Tested by `TestUnits` in
+   internal/cgen, which generates the C and the IR of a program with
+   units and of the same program without them and holds them equal
+   byte for byte; by ok/units.dx under both backends in `TestPrograms`
+   and `TestLLVMBackend`; and by err/units.dx for the refusals.
 2. **Scaled units and `rescale`.** Test: km to m, km/h to m/s, deg to
    rad, EUR to eur_cent on `i64` with overflow trapping, the reverse
    refused on integers; the factor exact under docs/literals.md's

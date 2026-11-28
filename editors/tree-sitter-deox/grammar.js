@@ -116,7 +116,45 @@ module.exports = grammar({
       $.enum_declaration,
       $.interface_declaration,
       $.type_declaration,
+      $.unit_declaration,
     ),
+
+    // unit m, a base unit; unit N = kg * m / s**2, an alias (docs/units.md).
+    unit_declaration: $ => seq(
+      optional($.visibility_modifier),
+      'unit',
+      field('name', $.identifier),
+      optional(seq('=', field('value', $._unit_expression))),
+    ),
+
+    // A unit expression: names, * and /, ** with an integer, 1 and
+    // parentheses.
+    _unit_expression: $ => choice(
+      $.unit_name,
+      $.unit_one,
+      $.unit_binary_expression,
+      $.unit_power_expression,
+      $.unit_parenthesized_expression,
+    ),
+
+    unit_name: $ => prec.right(seq(optional(seq(field('package', $.identifier), '.')), field('name', $.identifier))),
+
+    unit_one: _ => '1',
+
+    unit_binary_expression: $ => prec.left(1, seq(
+      field('left', $._unit_expression),
+      field('operator', choice('*', '/')),
+      field('right', $._unit_expression),
+    )),
+
+    unit_power_expression: $ => prec.left(2, seq(
+      field('base', $._unit_expression),
+      '**',
+      optional('-'),
+      field('exponent', $.integer_literal),
+    )),
+
+    unit_parenthesized_expression: $ => seq('(', $._unit_expression, ')'),
 
     // @name or @name(args), before the declaration it applies to or
     // alone on its line at the top of the file.
@@ -301,6 +339,7 @@ module.exports = grammar({
     _type: $ => choice(
       prec(1, alias($.identifier, $.type_identifier)),
       $.qualified_type,
+      $.unit_type,
       $.generic_type,
       $.slice_type,
       $.array_type,
@@ -327,6 +366,17 @@ module.exports = grammar({
     )),
 
     type_arguments: $ => seq('[', commaSep1(choice($._type, $.bound_set, $.bound_param)), ']'),
+
+    // f64[m/s]: a built-in number with a unit (docs/units.md). The
+    // bracket after a number's name holds a unit expression, never a
+    // type argument; the name is any identifier here, as the parser
+    // decides by the name and the grammar need not.
+    unit_type: $ => prec.dynamic(1, prec(2, seq(
+      field('type', alias($.identifier, $.type_identifier)),
+      '[',
+      field('unit', $._unit_expression),
+      ']',
+    ))),
 
     // List[E: Codec], in a fields[...] alternative or a match type arm:
     // an element the bounds say what it is.

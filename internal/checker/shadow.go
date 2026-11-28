@@ -94,6 +94,8 @@ func kindOf(obj types.Object) string {
 		return "type"
 	case *types.Var:
 		return "variable"
+	case *types.UnitSym:
+		return "unit"
 	}
 	return "name"
 }

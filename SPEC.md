@@ -1210,6 +1210,45 @@ of what it is declared over, so a conversion is a move and nothing else.
 `==` and `<` on a named number with its own `equals()` or `compare()` go
 through the method, as on a named string, in both backends.
 
+**Units of measure** (docs/units.md) are dimensions on the built-in
+numbers, checked where a named number only keeps numbers apart. `unit
+m` declares a base unit, a dimension of its own; `unit N = kg * m /
+s**2` an alias, another name for a product of base units, and `unit
+rad = 1` an alias of no unit at all. A unit is a name of its package,
+exported with `pub` and named across packages as a type is. Any
+built-in number may carry one, `f64[m/s]`, `i64[eur_cent]`: the
+bracket after a number's name holds a unit expression, names, `*`,
+`/`, `**` with an integer and parentheses, since no built-in number
+takes a type argument. A number with a unit is a type of its own:
+`f64[m]` and `f64[s]` are two types, `f64[N]` and `f64[kg*m/s**2]` one,
+and `type Speed = f64[m/s]` names one as §3.3 names any type. The
+operators keep their meaning and gain a rule on units: `+`, `-`, `%`
+and the comparisons need the same unit on both sides, and refuse two
+with the difference named, `the units differ by m/s`, which is what a
+missing factor looks like; `*` adds the vectors and `/` subtracts
+them, so `f64[m] / f64[s]` is an `f64[m/s]` and `f64[m] / f64[m]` a
+plain `f64`, which is the one departure from §3.1's rule that an
+operator's operands have one type, for a meaning that is the
+language's and the same for every unit; `-x` keeps the unit, and a
+shift keeps the left operand's and takes a count with none. A literal
+adapts: beside `+`, `-`, `%`, a comparison and wherever a type is
+wanted it takes the unit wanted of it, `d < 3.0` compares with three
+metres; beside `*` and `/` it is a scale and has none. A unit's name
+in an expression is the untyped constant one of that unit, so `x * m`
+attaches a unit to a plain `x` without a multiplication, `9.81 * m /
+(s * s)` is a constant with a unit that takes `f32` or `f64` from its
+context, and `f64(d / m)` strips one. `T(x)` is the conversion of §4.4
+and never changes a unit into another: `f64[m](x)` attaches `m` to a
+plain `x`, `f64(d)` strips it, `f64[m](n)` converts an `i32[m]` and
+keeps the unit, and `f64[m](t)` of an `f64[s]` is refused. A number
+with a unit has the arithmetic but is not `numeric`: a generic body
+checked once could not tell that a square metre is not a metre.
+Units are erased before code generation: `f64[m]` is a `double` to
+both backends, to C and to a debugger, so a program with units
+compiles to the code of the same program without them. Scaled units,
+`unit km = 1000 * m` and `rescale`, unit parameters and `std/units/si`
+are the sketch's later steps and are refused until built.
+
 ### 3.4 Default arguments and variadic parameters
 
 Two conveniences at the call, both resolved by the compiler from the

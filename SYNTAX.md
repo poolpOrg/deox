@@ -100,8 +100,8 @@ are spelled. Last updated: 2026-11-28.
   begins with a name, so `type Port = u16` and `struct Token {` are
   declarations there (as `type Item` is in an interface) and `type` is
   a name in a struct's fields, a parameter list and a function body. So
-  a function, a field or a parameter may be called `link`, `default`
-  or `type`: `struct Token { type: Kind }`, `fn (t: Token) type()`,
+  a function, a field or a parameter may be called `link`, `default`,
+  `type` or `unit`: `struct Token { type: Kind }`, `fn (t: Token) type()`,
   `fn parse(type: Kind)`. The reserved
   ones stay reserved because they open an expression, a type or a
   statement, where a name can stand too: `own x`, `ref mut T`, `case`,
@@ -159,6 +159,10 @@ fn log(msg: string) {             // no arrow: returns nothing, cannot fail
 }
 
 pub type Port = u16               // distinct named type, not an alias
+
+pub unit m                        // a base unit: a dimension of its own (docs/units.md)
+pub unit N = kg * m / s**2        // an alias of a unit expression
+unit rad = 1                      // an alias of no unit at all
 ```
 
 A binding is declared with `let`, and one that changes with `let mut`:
@@ -194,6 +198,9 @@ let q = [4]u8(Quad([1, 2, 3, 4]))
 ```
 int  uint  size  offset
 i8 i16 i32 i64 i128  u8 u16 u32 u64 u128  f32 f64
+f64[m / s]  i64[eur_cent]   // a number with a unit of measure: a type of its own,
+                 // erased before code generation (SPEC §3.3, docs/units.md);
+                 // the brackets hold names of units, *, /, ** with an integer, 1
 bool  rune  string  bytes  strbuf
 never            // no value: the type of return, break, continue, panic(...)
 
@@ -1024,6 +1031,12 @@ fallback  or
   takes the scalar's type. A compound assignment is the assignment
   written out, so its target is a variable or a field. Nothing traps
   unless the method does (SPEC §3.1).
+- On numbers with units (SPEC §3.3), `+ - %` and the comparisons need
+  one unit on both sides, `*` and `/` combine the units, a shift keeps
+  the left operand's, a literal takes the unit wanted of it beside
+  `+ - %` and a comparison and none beside `*` and `/`, and a unit's
+  name is the constant one of that unit: `x * m` attaches a unit,
+  `f64(d / m)` and `f64(d)` strip one, `f64[m](x)` attaches one.
 - Arithmetic that does not trap is a call on the type (SPEC §4.3):
   `u64.wrapping_mul(a, b)`, `u8.saturating_add(a, b)`,
   `i32.checked_sub(a, b)`, each for `add`, `sub` and `mul`.

@@ -204,6 +204,64 @@ type TypeDecl struct {
 	Type       Type
 }
 
+// UnitDecl is `unit m`, a base unit, or `unit N = kg * m / s**2`, an
+// alias of a unit expression (docs/units.md).
+type UnitDecl struct {
+	At   token.Pos
+	Pub  bool
+	Name string
+	Expr UnitExpr // nil for a base unit
+}
+
+// UnitExpr is a unit expression: names of units, `*`, `/`, `**` with an
+// integer literal, the literal `1`, and parentheses.
+type UnitExpr interface {
+	Node
+	unitNode()
+}
+
+// UnitName is a unit by name, `m` or `si.m`.
+type UnitName struct {
+	At   token.Pos
+	Path []string
+}
+
+// UnitOne is the literal `1`: no unit at all.
+type UnitOne struct{ At token.Pos }
+
+// UnitOp is `X * Y` or `X / Y`; Op is MUL or QUO.
+type UnitOp struct {
+	At   token.Pos
+	Op   token.Kind
+	X, Y UnitExpr
+}
+
+// UnitPow is `X ** N`.
+type UnitPow struct {
+	At  token.Pos
+	X   UnitExpr
+	N   int
+	Lit string // N as written
+}
+
+// UnitParen is `(X)`.
+type UnitParen struct {
+	At token.Pos
+	X  UnitExpr
+}
+
+func (e *UnitName) Pos() token.Pos  { return e.At }
+func (e *UnitOne) Pos() token.Pos   { return e.At }
+func (e *UnitOp) Pos() token.Pos    { return e.At }
+func (e *UnitPow) Pos() token.Pos   { return e.At }
+func (e *UnitParen) Pos() token.Pos { return e.At }
+
+func (*UnitName) unitNode()  {}
+func (*UnitOne) unitNode()   {}
+func (*UnitOp) unitNode()    {}
+func (*UnitPow) unitNode()   {}
+func (*UnitParen) unitNode() {}
+
 func (d *ImportDecl) Pos() token.Pos    { return d.At }
 func (d *LinkDecl) Pos() token.Pos      { return d.At }
 func (d *ValueDecl) Pos() token.Pos     { return d.At }
@@ -212,6 +270,7 @@ func (d *StructDecl) Pos() token.Pos    { return d.At }
 func (d *EnumDecl) Pos() token.Pos      { return d.At }
 func (d *InterfaceDecl) Pos() token.Pos { return d.At }
 func (d *TypeDecl) Pos() token.Pos      { return d.At }
+func (d *UnitDecl) Pos() token.Pos      { return d.At }
 
 func (*ImportDecl) declNode()    {}
 func (*LinkDecl) declNode()      {}
@@ -221,6 +280,7 @@ func (*StructDecl) declNode()    {}
 func (*EnumDecl) declNode()      {}
 func (*InterfaceDecl) declNode() {}
 func (*TypeDecl) declNode()      {}
+func (*UnitDecl) declNode()      {}
 
 // ---------------------------------------------------------------------------
 // Types
@@ -231,11 +291,13 @@ type Type interface {
 	typeNode()
 }
 
-// NamedType is `Name`, `pkg.Name`, or `Name[Args]`.
+// NamedType is `Name`, `pkg.Name`, or `Name[Args]`; with Unit set it is
+// a built-in number with a unit, `f64[m/s]` (docs/units.md).
 type NamedType struct {
 	At   token.Pos
 	Path []string
 	Args []Type
+	Unit UnitExpr
 	End  token.Pos // the closing bracket, when there are arguments
 }
 

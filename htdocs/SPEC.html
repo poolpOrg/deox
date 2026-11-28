@@ -1114,6 +1114,44 @@ under the pairing rule of §3.1; without them it compares and hashes as
 of what it is declared over, so a conversion is a move and nothing else.
 <code>==</code> and <code>&lt;</code> on a named number with its own <code>equals()</code> or <code>compare()</code> go
 through the method, as on a named string, in both backends.</p>
+<p><strong>Units of measure</strong> (docs/units.md) are dimensions on the built-in
+numbers, checked where a named number only keeps numbers apart. <code>unit
+m</code> declares a base unit, a dimension of its own; <code>unit N = kg * m /
+s**2</code> an alias, another name for a product of base units, and <code>unit
+rad = 1</code> an alias of no unit at all. A unit is a name of its package,
+exported with <code>pub</code> and named across packages as a type is. Any
+built-in number may carry one, <code>f64[m/s]</code>, <code>i64[eur_cent]</code>: the
+bracket after a number's name holds a unit expression, names, <code>*</code>,
+<code>/</code>, <code>**</code> with an integer and parentheses, since no built-in number
+takes a type argument. A number with a unit is a type of its own:
+<code>f64[m]</code> and <code>f64[s]</code> are two types, <code>f64[N]</code> and <code>f64[kg*m/s**2]</code> one,
+and <code>type Speed = f64[m/s]</code> names one as §3.3 names any type. The
+operators keep their meaning and gain a rule on units: <code>+</code>, <code>-</code>, <code>%</code>
+and the comparisons need the same unit on both sides, and refuse two
+with the difference named, <code>the units differ by m/s</code>, which is what a
+missing factor looks like; <code>*</code> adds the vectors and <code>/</code> subtracts
+them, so <code>f64[m] / f64[s]</code> is an <code>f64[m/s]</code> and <code>f64[m] / f64[m]</code> a
+plain <code>f64</code>, which is the one departure from §3.1's rule that an
+operator's operands have one type, for a meaning that is the
+language's and the same for every unit; <code>-x</code> keeps the unit, and a
+shift keeps the left operand's and takes a count with none. A literal
+adapts: beside <code>+</code>, <code>-</code>, <code>%</code>, a comparison and wherever a type is
+wanted it takes the unit wanted of it, <code>d &lt; 3.0</code> compares with three
+metres; beside <code>*</code> and <code>/</code> it is a scale and has none. A unit's name
+in an expression is the untyped constant one of that unit, so <code>x * m</code>
+attaches a unit to a plain <code>x</code> without a multiplication, <code>9.81 * m /
+(s * s)</code> is a constant with a unit that takes <code>f32</code> or <code>f64</code> from its
+context, and <code>f64(d / m)</code> strips one. <code>T(x)</code> is the conversion of §4.4
+and never changes a unit into another: <code>f64[m](x)</code> attaches <code>m</code> to a
+plain <code>x</code>, <code>f64(d)</code> strips it, <code>f64[m](n)</code> converts an <code>i32[m]</code> and
+keeps the unit, and <code>f64[m](t)</code> of an <code>f64[s]</code> is refused. A number
+with a unit has the arithmetic but is not <code>numeric</code>: a generic body
+checked once could not tell that a square metre is not a metre.
+Units are erased before code generation: <code>f64[m]</code> is a <code>double</code> to
+both backends, to C and to a debugger, so a program with units
+compiles to the code of the same program without them. Scaled units,
+<code>unit km = 1000 * m</code> and <code>rescale</code>, unit parameters and <code>std/units/si</code>
+are the sketch's later steps and are refused until built.</p>
 <h3 id="34-default-arguments-and-variadic-parameters"><a href="#34-default-arguments-and-variadic-parameters">3.4 Default arguments and variadic parameters</a></h3>
 <p>Two conveniences at the call, both resolved by the compiler from the
 declaration and neither part of a function's type.</p>

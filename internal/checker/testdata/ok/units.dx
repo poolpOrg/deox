@@ -1,0 +1,75 @@
+// Units of measure (docs/units.md): a base unit is a dimension of its
+// own, an alias another name for a product of them, and a built-in
+// number carries one, f64[m/s]. + and - need one unit on both sides, *
+// and / combine them, a literal takes the unit wanted of it, a unit's
+// name is the constant one of that unit, and T(x) attaches or strips
+// one. Units are erased: the program below prints what the same one
+// without units prints, and compiles to the same code.
+unit m
+unit s
+unit kg
+unit N = kg * m / s**2
+unit J = N * m
+unit rad = 1
+
+type Speed = f64[m / s]
+
+struct Body {
+    mass: f64[kg]
+    pos: f64[m]
+    vel: f64[m / s]
+}
+
+fn speed(d: f64[m], t: f64[s]) -> f64[m / s] {
+    return d / t
+}
+
+fn kinetic(mass: f64[kg], v: f64[m / s]) -> f64[J] {
+    return 0.5 * mass * v * v
+}
+
+fn step(b: mut Body, dt: f64[s], force: f64[N]) {
+    let acc = force / b.mass
+    b.vel += acc * dt
+    b.pos += b.vel * dt
+}
+
+fn total(xs: []i64[m]) -> i64[m] {
+    let mut sum: i64[m] = 0
+    for x in xs {
+        sum += x
+    }
+    return sum
+}
+
+fn turn(angle: f64[rad]) -> f64 {
+    return f64(angle) * 2.0
+}
+
+fn main() {
+    let d: f64[m] = 100.0
+    let t: f64[s] = 9.58
+    let v = speed(d, t)
+    let fast: Speed = Speed(v)
+    let e = kinetic(80.0, v)
+    print(f"{v > 10.0} {fast < 11.0} {e}")
+    let mut b = Body{ mass: 2.0, pos: 0.0, vel: 1.0 }
+    step(&b, 0.5, 4.0)
+    print(f"{b.pos} {b.vel} {b.vel * 2.0}")
+    let g = 9.81 * m / (s * s)
+    let fall: f64[m / s**2] = g
+    let h: f64[m] = 0.5 * fall * (t * t)
+    print(f"{h} {f64(h) + 1.0} {f64[m](3.0) + d}")
+    let x: f64 = 2.5
+    let dist = x * m
+    let back = f64(dist / m)
+    print(f"{dist + d} {back} {total([1, 2, 3]) + 4}")
+    let ratio = d / d
+    let one: f64 = ratio + 1.0
+    let r: f64[rad] = 1.5
+    print(f"{one} {turn(r)} {d == 100.0} {d != 100.0}")
+    let n: i64[m] = 7
+    let k: i64 = 3
+    let half = n / 2
+    print(f"{n * k} {half} {(n << 1) + n} {-n} {n % 4}")
+}

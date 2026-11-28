@@ -28,7 +28,9 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>units.md</b></nav>
 <main>
 <h1 id="units-of-measure-a-design-sketch"><a href="#units-of-measure-a-design-sketch">Units of measure: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. Nothing of it is implemented. It is
+<p>Status: a sketch, being built step by step. Step 1 of "How it would be
+built" is done, the rest is not decided; the <em>Done</em> paragraphs say
+what was built and how it is tested. It is
 written to find out whether dimensions can be checked at compile time
 on deoxlang's numbers, metres apart from seconds and euros apart from
 dollars, at no cost at run time and at a bounded cost to the checker.</p>
@@ -319,7 +321,8 @@ an offset is a function.</li>
 <h2 id="how-it-would-be-built"><a href="#how-it-would-be-built">How it would be built</a></h2>
 <p>Each step stands alone, with its own test:</p>
 <ol>
-<li>**<code>unit</code> declarations, numbers with units, and the arithmetic.**
+<li>
+<p>**<code>unit</code> declarations, numbers with units, and the arithmetic.**
 Base units and aliases; <code>f64[m/s]</code> in types; <code>+ - * /</code>, comparisons
 and shifts; literals that adapt; conversions that attach and strip;
 erasure in both backends (<code>cType</code> and <code>mangle</code> in
@@ -328,7 +331,36 @@ internal/ast, internal/format, internal/types (a unit vector on the
 number), internal/checker (a new units.go; <code>binary</code>, <code>sameType</code>,
 <code>conversion</code> in expr.go), internal/cgen. Test: <code>TestUnits</code>, the
 refusals and their messages; and a program built with and without
-its units, under both backends, whose generated code is the same.</li>
+its units, under both backends, whose generated code is the same.</p>
+<p><em>Done.</em> <code>unit</code> is a contextual word that opens a declaration
+(<code>ast.UnitDecl</code>), a base unit or an alias of a unit expression
+(names, <code>*</code>, <code>/</code>, <code>**</code> with an integer, <code>1</code>, parentheses), and the
+bracket after a built-in number's name holds a unit expression
+(<code>ast.NamedType.Unit</code>), in a type and, as <code>f64[m](x)</code> or
+<code>f64[m].checked_add(a, b)</code>, in an expression, where the name is a
+fixed-width number's or a float's, since a <code>size</code> or an <code>offset</code>
+may be a list a program indexes. A unit is a
+<code>types.UnitSym</code> of its package's scope, resolved to a
+<code>types.UnitVec</code> of exponents over base units
+(internal/types/units.go); a number with a unit is a <code>types.Basic</code>
+with <code>Unit</code> set, a type of its own to <code>types.Identical</code> and the
+kind it is to everything that reads kinds, which is how both
+backends erase it. In internal/checker/units.go: <code>+</code>, <code>-</code>, <code>%</code> and
+the comparisons go through <code>sameType</code>, which names the difference
+of two units; <code>*</code> and <code>/</code> combine them (<code>unitBinary</code>), a constant
+beside them taking the number's type with no unit; a unit's name in
+an expression is the untyped constant one of that unit, folded as
+1, and <code>x * m</code> is recorded in <code>Info.Erased</code> so that the backends
+compile <code>x</code> alone; <code>T(x)</code> attaches or strips a unit and refuses one
+unit for another; a number with a unit does not satisfy the
+<code>numeric</code> marker; a shift count may carry none. A scaled unit is
+refused at the parser until step 2. The tree-sitter grammar reads
+<code>unit</code> declarations and <code>f64[m/s]</code>. Tested by <code>TestUnits</code> in
+internal/cgen, which generates the C and the IR of a program with
+units and of the same program without them and holds them equal
+byte for byte; by ok/units.dx under both backends in <code>TestPrograms</code>
+and <code>TestLLVMBackend</code>; and by err/units.dx for the refusals.</p>
+</li>
 <li>**Scaled units and <code>rescale</code>.** Test: km to m, km/h to m/s, deg to
 rad, EUR to eur_cent on <code>i64</code> with overflow trapping, the reverse
 refused on integers; the factor exact under docs/literals.md's

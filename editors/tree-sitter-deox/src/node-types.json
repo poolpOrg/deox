@@ -34,6 +34,10 @@
       {
         "type": "type_declaration",
         "named": true
+      },
+      {
+        "type": "unit_declaration",
+        "named": true
       }
     ]
   },
@@ -337,6 +341,10 @@
       },
       {
         "type": "type_identifier",
+        "named": true
+      },
+      {
+        "type": "unit_type",
         "named": true
       },
       {
@@ -3118,9 +3126,274 @@
     }
   },
   {
+    "type": "unit_binary_expression",
+    "named": true,
+    "fields": {
+      "left": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "unit_binary_expression",
+            "named": true
+          },
+          {
+            "type": "unit_name",
+            "named": true
+          },
+          {
+            "type": "unit_one",
+            "named": true
+          },
+          {
+            "type": "unit_parenthesized_expression",
+            "named": true
+          },
+          {
+            "type": "unit_power_expression",
+            "named": true
+          }
+        ]
+      },
+      "operator": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "*",
+            "named": false
+          },
+          {
+            "type": "/",
+            "named": false
+          }
+        ]
+      },
+      "right": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "unit_binary_expression",
+            "named": true
+          },
+          {
+            "type": "unit_name",
+            "named": true
+          },
+          {
+            "type": "unit_one",
+            "named": true
+          },
+          {
+            "type": "unit_parenthesized_expression",
+            "named": true
+          },
+          {
+            "type": "unit_power_expression",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "unit_declaration",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "value": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "unit_binary_expression",
+            "named": true
+          },
+          {
+            "type": "unit_name",
+            "named": true
+          },
+          {
+            "type": "unit_one",
+            "named": true
+          },
+          {
+            "type": "unit_parenthesized_expression",
+            "named": true
+          },
+          {
+            "type": "unit_power_expression",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": false,
+      "required": false,
+      "types": [
+        {
+          "type": "visibility_modifier",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "unit_expression",
     "named": true,
     "fields": {}
+  },
+  {
+    "type": "unit_name",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "package": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "unit_parenthesized_expression",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": false,
+      "required": true,
+      "types": [
+        {
+          "type": "unit_binary_expression",
+          "named": true
+        },
+        {
+          "type": "unit_name",
+          "named": true
+        },
+        {
+          "type": "unit_one",
+          "named": true
+        },
+        {
+          "type": "unit_parenthesized_expression",
+          "named": true
+        },
+        {
+          "type": "unit_power_expression",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "unit_power_expression",
+    "named": true,
+    "fields": {
+      "base": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "unit_binary_expression",
+            "named": true
+          },
+          {
+            "type": "unit_name",
+            "named": true
+          },
+          {
+            "type": "unit_one",
+            "named": true
+          },
+          {
+            "type": "unit_parenthesized_expression",
+            "named": true
+          },
+          {
+            "type": "unit_power_expression",
+            "named": true
+          }
+        ]
+      },
+      "exponent": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "integer_literal",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "unit_type",
+    "named": true,
+    "fields": {
+      "type": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "type_identifier",
+            "named": true
+          }
+        ]
+      },
+      "unit": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "unit_binary_expression",
+            "named": true
+          },
+          {
+            "type": "unit_name",
+            "named": true
+          },
+          {
+            "type": "unit_one",
+            "named": true
+          },
+          {
+            "type": "unit_parenthesized_expression",
+            "named": true
+          },
+          {
+            "type": "unit_power_expression",
+            "named": true
+          }
+        ]
+      }
+    }
   },
   {
     "type": "unsafe_block",
@@ -3372,6 +3645,10 @@
   },
   {
     "type": "*",
+    "named": false
+  },
+  {
+    "type": "**",
     "named": false
   },
   {
@@ -3709,6 +3986,14 @@
   },
   {
     "type": "type_identifier",
+    "named": true
+  },
+  {
+    "type": "unit",
+    "named": false
+  },
+  {
+    "type": "unit_one",
     "named": true
   },
   {

@@ -148,6 +148,10 @@ type Checker struct {
 	// It belongs to the check, not the package: the functions are this
 	// check's objects, and two checks may run at once.
 	basicMethods map[types.BasicKind]map[string]*types.Func
+	// unitDecls maps each unit to its declaration, and unitResolving
+	// marks the aliases being resolved, to refuse a cycle (units.go).
+	unitDecls     map[*types.UnitSym]*ast.UnitDecl
+	unitResolving map[*types.UnitSym]bool
 }
 
 // pkg is a package during checking.
@@ -466,6 +470,8 @@ func isExported(obj types.Object) bool {
 		return o.Pub
 	case *types.VariantName:
 		return true
+	case *types.UnitSym:
+		return o.Pub
 	}
 	return false
 }
@@ -661,6 +667,8 @@ func (c *Checker) deferredFile(p *pkg, name string) bool {
 // build.
 func (c *Checker) resolveDecls(p *pkg, late bool) {
 	c.deferBounds, c.pendingBounds = true, nil
+	// Units first: a type may carry one (units.go).
+	c.resolveUnits(p, late)
 	// Pass 2: resolve type declarations.
 	for _, f := range p.files {
 		if c.deferredFile(p, f.Name) != late {
@@ -788,6 +796,9 @@ func (c *Checker) collectFile(p *pkg, f *ast.File) {
 			c.importInto(p, f, d)
 		case *ast.LinkDecl:
 			// Linking is a backend concern.
+		case *ast.UnitDecl:
+			c.file = f.Name
+			c.collectUnit(p, d)
 		case *ast.ValueDecl:
 			c.checkAttrs(d.Attrs, "a package-level value")
 			v := types.NewVar(d.Name, d.At, nil)
@@ -1204,6 +1215,9 @@ func (c *Checker) typeOf(t ast.Type, scope *types.Scope) types.Type {
 }
 
 func (c *Checker) namedTypeOf(t *ast.NamedType, scope *types.Scope) types.Type {
+	if t.Unit != nil {
+		return c.unitType(t, scope)
+	}
 	var obj types.Object
 	switch len(t.Path) {
 	case 1:
@@ -1876,8 +1890,9 @@ func (c *Checker) implements(t types.Type, iface *types.Named) (missing string, 
 		case "ordered":
 			sat = types.IsOrdered(t)
 		case "numeric":
-			// A secret has no operator a bound could promise.
-			sat = types.IsNumeric(t) && !types.IsSecret(t)
+			// A secret has no operator a bound could promise; a number
+			// with a unit has them, but not as generic code reads them.
+			sat = types.IsNumericMarker(t) && !types.IsSecret(t)
 		case "formattable":
 			sat = c.formattable(t)
 		}

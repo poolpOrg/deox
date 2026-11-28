@@ -2982,6 +2982,9 @@ func (l *llGen) binaryExpr(x *ast.BinaryExpr, want types.Type) llVal {
 	if call := l.g.info.OpCalls[x]; call != nil {
 		return l.expr(call, want) // a + b on a type with its own add()
 	}
+	if inner := l.g.info.Erased[x]; inner != nil {
+		return l.expr(inner, want) // x * m: a unit attached, nothing multiplied
+	}
 	switch x.Op {
 	case token.LAND, token.LOR:
 		a := l.cond(x.X)

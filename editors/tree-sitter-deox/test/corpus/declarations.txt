@@ -975,3 +975,67 @@ fn f[T: fields[int | List[E: Show + copyable]]]() { }
                         (type_identifier)))))))))))
     (parameters)
     (block)))
+
+====================
+units of measure
+====================
+
+pub unit m
+unit s
+pub unit N = kg * m / s**2
+unit rad = 1
+
+fn speed(d: f64[m / s], t: f64[si.s]) -> f64[m / s] { }
+
+---
+
+(source_file
+  (unit_declaration
+    (visibility_modifier)
+    (identifier))
+  (unit_declaration
+    (identifier))
+  (unit_declaration
+    (visibility_modifier)
+    (identifier)
+    (unit_binary_expression
+      (unit_binary_expression
+        (unit_name
+          (identifier))
+        (unit_name
+          (identifier)))
+      (unit_power_expression
+        (unit_name
+          (identifier))
+        (integer_literal))))
+  (unit_declaration
+    (identifier)
+    (unit_one))
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (unit_type
+          (type_identifier)
+          (unit_binary_expression
+            (unit_name
+              (identifier))
+            (unit_name
+              (identifier)))))
+      (parameter
+        (identifier)
+        (generic_type
+          (type_identifier)
+          (type_arguments
+            (qualified_type
+              (identifier)
+              (type_identifier))))))
+    (unit_type
+      (type_identifier)
+      (unit_binary_expression
+        (unit_name
+          (identifier))
+        (unit_name
+          (identifier))))
+    (block)))
