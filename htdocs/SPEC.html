@@ -3302,10 +3302,25 @@ written by hand, in unsafe code, and wrapped in a safe package. A generator
 that reads C headers is a later tool, not a language feature.</p>
 <p>Going the other way, a deoxlang package can be built as a C-ABI library so
 that other languages can call it. Exported functions get C-compatible
-signatures and C-layout types at the boundary. <code>@export("name")</code> is the
-part of this that is in: a function or a value under a C symbol of its
-own, which a freestanding build's host calls and reads (docs/
-freestanding.md); the build mode that writes a library is not.</p>
+signatures and C-layout types at the boundary. <code>@export("name")</code> gives a
+function or a value a C symbol of its own, which a freestanding build's
+host calls and reads (docs/freestanding.md), and <code>deox build
+-buildmode=c-archive -o libNAME.a</code> writes a static library of the
+program's objects and the runtime's, with <code>libNAME.h</code> beside it, which
+declares each export with C's standard types (<code>int32_t</code>, <code>double</code>, the
+<code>@c</code> structs it names) and says in a comment what to link with. The
+package has no <code>main</code>, and exports something; a parameter the header
+cannot spell in C (a tuple, a slice, a plain struct) is refused at the
+build, with what it can take. The runtime starts on the first call into
+the library, from whichever thread makes it: the scheduler's workers
+each on a thread of its own, the packages' initialisers run as a task
+and waited for, and nothing ends the process when no task is left. A
+call from a thread the runtime did not start becomes a task, and the
+calling thread waits for it, so what it calls may park, spawn and wait
+on sockets as any task does; a call from a task that is in a foreign
+call is a callback, as above. A panic in a library aborts the process,
+as in a program. A shared library (<code>c-shared</code>) and the targets of
+phones are docs/mobile.md's later steps.</p>
 <h2 id="10-compiler-and-toolchain"><a href="#10-compiler-and-toolchain">10. Compiler and toolchain</a></h2>
 <ul>
 <li><strong>Implementation language: Go</strong>, for immediate productivity. Self-hosting is
