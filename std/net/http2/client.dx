@@ -16,6 +16,67 @@ struct Call {
     gone: sync.AtomicInt
     // How many times the server refused it a stream.
     refused: int
+    // A call of open's: where the body goes once the head has gone
+    // on reply, which headed says.
+    feed: Option[Feed]
+    headed: bool
+}
+
+// What the connection's task has received of a streamed body and the
+// caller has not read yet: at most the stream's window.
+struct Pending {
+    pieces: Deque[string]
+    over: bool
+    trailers: http.Headers
+    err: Option[Error]
+}
+
+// A streamed body between the connection's task, which puts what
+// arrives, and the caller's, which reads it and counts in taken what
+// the task is to give back as window.
+struct Feed {
+    state: sync.Mutex[Pending]
+    // Receives when something is put.
+    ready: chan ()
+    taken: sync.AtomicInt
+}
+
+fn new_feed() -> Feed {
+    return Feed{ state: sync.mutex(Pending{ pieces: Deque[string](), over: false, trailers: http.headers(), err: None }), ready: chan ()(1), taken: sync.atomic(0) }
+}
+
+fn (f: Feed) poke() {
+    select {
+        case f.ready <- (): { }
+        default:            { }
+    }
+}
+
+fn (f: Feed) put(piece: own string) {
+    f.state.lock(fn(p) { p.pieces.push_back(piece.copy()) })
+    f.poke()
+}
+
+// The end of the body: its trailers, or why it ended short.
+fn (f: Feed) end(outcome: own Result[http.Response, Error]) {
+    match own outcome {
+        Ok(resp) => f.state.lock(fn(p) {
+            p.over = true
+            p.trailers = resp.trailers.copy()
+        })
+        Err(e)   => f.state.lock(fn(p) { p.err = Some(e.copy()) })
+    }
+    f.poke()
+}
+
+// Hands a call its outcome: the reply, or the end of the body of one
+// whose head has gone.
+fn deliver(call: own Call, outcome: own Result[http.Response, Error]) {
+    if call.headed {
+        if let Some(f) = call.feed { f.end(outcome) }
+        return
+    }
+    call.reply <- outcome
 }
 
 /// A client's HTTP/2 connection. It copies and crosses tasks, and
@@ -126,10 +187,26 @@ fn cancelled() -> Error {
 /// which may then be sent again on another connection: the
 /// connection was going away, or ended before the request was on it.
 pub fn (cc: ClientConn) send(req: http.Request, stop: chan ()) -> Result[http.Response, Error] {
+    return cc.call(req, stop, None, sync.atomic(0))
+}
+
+/// send that returns once the head of the response is in, with the
+/// body to read as it arrives: the response's body is "" and its
+/// trailers are the Body's, once it is finished. The stream's window
+/// is given back as the body is read, so a server sends no more than a
+/// window ahead of the reader, and the body is not held to max_body.
+/// Dropping the Body before its end resets the stream.
+pub fn (cc: ClientConn) open(req: http.Request, stop: chan ()) -> Result[(http.Response, Body), Error] {
+    let feed = new_feed()
+    let gone = sync.atomic(0)
+    let head = cc.call(req, stop, Some(feed.copy()), gone.copy())?
+    return Ok((head, Body{ cc: cc.copy(), feed: feed, gone: gone, stop: stop.copy(), held: "", pos: 0, over: false, trailers: http.headers(), owed: 0 }))
+}
+
+fn (cc: ClientConn) call(req: http.Request, stop: chan (), feed: own Option[Feed], gone: own sync.AtomicInt) -> Result[http.Response, Error] {
     if cc.spent.load() != 0 { return Err(Unprocessed) }
-    let call = Call{ req: req.copy(), reply: chan Result[http.Response, Error](1), gone: sync.atomic(0), refused: 0 }
+    let call = Call{ req: req.copy(), reply: chan Result[http.Response, Error](1), gone: gone.copy(), refused: 0, feed: feed, headed: false }
     let reply = call.reply.copy()
-    let gone = call.gone.copy()
     select {
         case cc.calls <- call:
             cc.wake()
@@ -194,9 +271,29 @@ fn client_task[S: http.Stream](stream: own S, cc: own ClientConn, cfg: own Clien
         while c.can_open() {
             let call = queued.pop_front() or break
             if call.gone.load() != 0 { continue }
-            match c.request(call.req) {
+            match c.open_stream(call.req, call.feed != None) {
                 Ok(id) => active.insert(id, call)
                 Err(e) => call.reply <- Err(e)
+            }
+        }
+        // The heads of streamed responses go back as send's replies
+        // do, and their bodies' pieces to their feeds; a reader's
+        // progress comes back as window.
+        while let Some((id, head)) = c.heads.pop_front() {
+            if !active.contains(id) { continue }
+            active[id].headed = true
+            active[id].reply <- Ok(head)
+        }
+        while let Some((id, piece)) = c.pieces.pop_front() {
+            if !active.contains(id) { continue }
+            if let Some(f) = active[id].feed { f.put(piece) }
+        }
+        for id in active.keys() {
+            if !active[id].headed { continue }
+            let n = if let Some(f) = active[id].feed { f.taken.load() } else { 0 }
+            if n > 0 {
+                if let Some(f) = active[id].feed { discard f.taken.add(-n) }
+                c.consumed(id, n)
             }
         }
         while let Some((id, outcome)) = c.done.pop_front() {
@@ -204,7 +301,7 @@ fn client_task[S: http.Stream](stream: own S, cc: own ClientConn, cfg: own Clien
             // A stream the server refused for having too many, as it
             // may before its settings are known, was not acted on:
             // the request takes its turn again here.
-            let again = !c.goaway_recv && !c.dead && call.refused < 5 && match outcome {
+            let again = !call.headed && !c.goaway_recv && !c.dead && call.refused < 5 && match outcome {
                 Ok(_)  => false
                 Err(e) => match e {
                     Unprocessed => true
@@ -215,7 +312,7 @@ fn client_task[S: http.Stream](stream: own S, cc: own ClientConn, cfg: own Clien
                 call.refused += 1
                 queued.push_front(call)
             } else {
-                call.reply <- outcome
+                deliver(call, outcome)
             }
         }
         if c.goaway_recv || c.dead { discard cc.spent.compare_swap(0, 1) }
@@ -242,7 +339,7 @@ fn client_task[S: http.Stream](stream: own S, cc: own ClientConn, cfg: own Clien
             if !c.has_output() { break }
             continue
         }
-        if c.has_output() || c.done.len() > 0 { continue }
+        if c.has_output() || c.done.len() > 0 || c.heads.len() > 0 || c.pieces.len() > 0 { continue }
         // What the server sends, or a nudge: a request, a caller that
         // gave up, a close, the clock.
         if look(&s, &c, cc.nudge) < 0 { break }
@@ -252,13 +349,149 @@ fn client_task[S: http.Stream](stream: own S, cc: own ClientConn, cfg: own Clien
     // acted on.
     cc.spent.store(2)
     c.fail(internal_error, "the connection ended")
+    while let Some((id, head)) = c.heads.pop_front() {
+        if !active.contains(id) { continue }
+        active[id].headed = true
+        active[id].reply <- Ok(head)
+    }
+    while let Some((id, piece)) = c.pieces.pop_front() {
+        if !active.contains(id) { continue }
+        if let Some(f) = active[id].feed { f.put(piece) }
+    }
     while let Some((id, outcome)) = c.done.pop_front() {
-        if let Some(call) = active.remove(id) { call.reply <- outcome }
+        if let Some(call) = active.remove(id) { deliver(call, outcome) }
     }
     for id in active.keys() {
-        if let Some(call) = active.remove(id) { call.reply <- Err(Closed(code: c.dead_code, what: c.dead_why.copy())) }
+        if let Some(call) = active.remove(id) { deliver(call, Err(Closed(code: c.dead_code, what: c.dead_why.copy()))) }
     }
     while let Some(call) = queued.pop_front() { call.reply <- Err(Unprocessed) }
     close(cc.gone)
     hang_up(s)
+}
+
+/// The body of a response that open returned, read as it arrives over
+/// its stream. It is an io.Reader. Dropping it before its end resets
+/// the stream.
+pub struct Body {
+    cc: ClientConn
+    feed: Feed
+    gone: sync.AtomicInt
+    stop: chan ()
+    // The piece being handed out, from pos on.
+    held: string
+    pos: size
+    over: bool
+    trailers: http.Headers
+    // Read and not yet told to the connection's task.
+    owed: int
+}
+
+// What a read finds in a feed.
+enum Step {
+    Piece(data: string)
+    Failed(err: Error)
+    End(trailers: http.Headers)
+    Wait
+}
+
+/// Up to max bytes of the body, waiting for at least one; "" at its
+/// end. A stream that ends short, by a reset or the end of the
+/// connection, fails with the error that ended it; stop, receiving or
+/// closing while a read waits, with http's Cancelled, and the stream
+/// is reset.
+pub fn (b: mut Body) next(max: size) -> Result[string, Error] {
+    if max == 0 { return Ok("") }
+    loop {
+        if b.pos < b.held.len() {
+            let left = b.held.len() - b.pos
+            let n = if max < left { max } else { left }
+            let out = b.held[b.pos..b.pos + n].copy()
+            b.pos += n
+            b.owed += n as int
+            // The window comes back once half of it is read.
+            if b.owed * 2 >= default_window {
+                discard b.feed.taken.add(b.owed)
+                b.owed = 0
+                b.cc.wake()
+            }
+            return Ok(out)
+        }
+        if b.over { return Ok("") }
+        let step = b.feed.state.get(fn(p) -> Step {
+            if let Some(piece) = p.pieces.pop_front() { return Piece(data: piece) }
+            if let Some(e) = p.err { return Failed(err: e.copy()) }
+            if p.over { return End(trailers: p.trailers.copy()) }
+            return Wait
+        })
+        match own step {
+            Piece(data)   => {
+                b.held = data
+                b.pos = 0
+            }
+            Failed(err)   => {
+                b.over = true
+                return Err(err)
+            }
+            End(trailers) => {
+                b.over = true
+                b.trailers = trailers
+                return Ok("")
+            }
+            Wait          => {
+                if b.owed > 0 {
+                    discard b.feed.taken.add(b.owed)
+                    b.owed = 0
+                    b.cc.wake()
+                }
+                select {
+                    case <-b.feed.ready:
+                        { }
+                    case <-b.stop:
+                        b.cancel()
+                        return Err(cancelled())
+                }
+            }
+        }
+    }
+}
+
+/// next as an io.Reader: http's Io error is the stream's, any other
+/// is io.Error.Data with the message.
+pub fn (b: mut Body) read(max: size) -> Result[string, io.Error] {
+    return match own b.next(max) {
+        Ok(piece) => Ok(piece)
+        Err(e)    => Err(match e {
+            Http(err) => match err {
+                Io(inner) => inner.copy()
+                _         => io.Error.data(err.message())
+            }
+            _         => io.Error.data(e.message())
+        })
+    }
+}
+
+/// Whether the body has been read to its end, or ended short.
+pub fn (b: Body) finished() -> bool {
+    return b.over
+}
+
+/// The trailers that followed the body, once it is finished.
+pub fn (b: Body) trailers() -> http.Headers {
+    return b.trailers.copy()
+}
+
+// The caller no longer reads: the stream is reset.
+fn (b: mut Body) cancel() {
+    b.over = true
+    b.gone.store(1)
+    discard b.cc.cancels.add(1)
+    b.cc.wake()
+}
+
+fn (b: own Body) drop() {
+    if !b.over {
+        b.gone.store(1)
+        discard b.cc.cancels.add(1)
+        b.cc.wake()
+    }
 }

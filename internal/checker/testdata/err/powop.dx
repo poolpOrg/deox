@@ -1,0 +1,30 @@
+// x ** y on what has no power, and the shapes it does not call.
+unit m
+
+struct V { x: f64 }
+
+fn (v: V) pow(n: i64) -> V { return v }
+
+struct W { x: f64 }
+
+fn main() {
+    let x: i64 = 3
+    let n: int = 2
+    let h: f16 = 1.0
+    let f: f64 = 2.0
+    let g: f32 = 2.0
+    let a = x ** n                                  // ERROR "the exponent of x ** n is a u64, not int; convert it, x ** n as u64, which traps on a negative n"
+    let b = x ** (n - 1)                            // ERROR "convert it, x ** (n - 1) as u64"
+    let c = h ** h                                  // ERROR "h ** h is not defined on f16, which computes through f32; convert, (h as f32) ** (h as f32)"
+    let d = f ** g                                  // ERROR "f ** g needs both operands of one float type, and g is f32, not f64; convert it, g as f64"
+    let e = V{ x: 1.0 } ** 2                        // ERROR "V has a method pow, declared at 6:1, that ** cannot call: the method behind x ** n is fn (x: V) pow(n: u64) -> V"
+    let k = W{ x: 1.0 } ** 2                        // ERROR "W has no pow(n: u64), which ** calls; a method fn (x: W) pow(n: u64) -> W defines x ** n on it"
+    let s = "a" ** 2                                // ERROR "cannot raise string to a power"
+    let w: i64[m] = 3
+    let u = w ** 2                                  // ERROR "w ** 2 would keep the unit of w, which a power changes; multiply, w * w"
+    let mut z: int = 4
+    unsafe {
+        let p: *int = &z
+        let q = z**p                                // ERROR "z ** p is a power, and p is a pointer; for z times what p points to, write z * *p"
+    }
+}

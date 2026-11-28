@@ -21,7 +21,11 @@
 // limit, and a handler that is slow, or never looks at its request,
 // holds nothing up. A request body past http's max_body is answered
 // with 413 and its stream reset; a response waits for the peer's
-// window, a frame per stream in turn.
+// window, a frame per stream in turn. Two bodies stream instead, and
+// their window is their back-pressure: one that ClientConn.open
+// returns, whose stream's window comes back only as it is read, and
+// a handler's streaming response (http.streaming), whose next piece
+// is asked for only once the one before is within the peer's window.
 //
 // Both ends are written for a peer that means harm, and each bound is
 // a field of Limits or of http's settings:
