@@ -1,0 +1,63 @@
+name: prupdate
+
+# main's ruleset requires a pull request to be up to date before it
+# merges, and GitHub does not update one by itself: after every merge
+# the others are behind, and auto-merge waits. This keeps them moving
+# one at a time, as a merge queue would. When no pull request is on its
+# way in, it updates the oldest one that is behind, has auto-merge on
+# and whose checks have not failed; CI runs on the update, and
+# auto-merge takes it in when "all checks" passes.
+#
+# The update is made with PR_UPDATE_TOKEN, a fine-grained token of the
+# repository's owner (contents, pull requests and workflows: read and
+# write), because a push made with the workflow's own token starts no
+# CI run. Without the secret this workflow does nothing.
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: prupdate
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  update:
+    name: update the next pull request
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Update the oldest pull request that is behind
+        env:
+          GH_TOKEN: ${{ secrets.PR_UPDATE_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "PR_UPDATE_TOKEN is not set: nothing is updated"
+            exit 0
+          fi
+          prs=$(gh pr list -R "$REPO" --base main --state open --limit 100 \
+            --json number,isDraft,autoMergeRequest,mergeStateStatus,statusCheckRollup \
+            --jq '[.[] | select((.isDraft | not) and .autoMergeRequest != null)
+                   | {n: .number, s: .mergeStateStatus,
+                      failed: ([.statusCheckRollup[]? | select(.conclusion == "FAILURE")] | length > 0),
+                      pending: ([.statusCheckRollup[]? | select(.status != "COMPLETED")] | length > 0)}]')
+          echo "$prs"
+          # One on its way in: up to date and its checks still running.
+          busy=$(echo "$prs" | jq '[.[] | select(.s != "BEHIND" and .s != "DIRTY" and .pending)] | length')
+          if [ "$busy" -gt 0 ]; then
+            echo "a pull request is already on its way in"
+            exit 0
+          fi
+          next=$(echo "$prs" | jq -r '[.[] | select(.s == "BEHIND" and (.failed | not))] | sort_by(.n) | .[0].n // empty')
+          if [ -z "$next" ]; then
+            echo "nothing to update"
+            exit 0
+          fi
+          echo "updating #$next"
+          gh pr update-branch "$next" -R "$REPO"
