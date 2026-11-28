@@ -28,7 +28,7 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>asm.md</b></nav>
 <main>
 <h1 id="inline-assembly-a-design-sketch"><a href="#inline-assembly-a-design-sketch">Inline assembly: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Steps 1 and 2 of "How it
+<p>Status: a sketch, being built step by step. Steps 1 to 3 of "How it
 would be built" are done, and their <em>Done</em> paragraphs say what was
 built and how it is tested; the rest is not implemented. It is
 written to find out whether deoxlang can let unsafe code write a few
@@ -274,8 +274,7 @@ no arm64 inline assembly, and a unit with an <code>asm</code> goes to <code>cc</
 inteldialect "rdtsc\0Ashl rdx, 32\0Aor rax, rdx", "=&amp;{rax},~{rdx},~{dirflag},~{fpsr},~{flags}"()</code>,
 <code>${0:k}</code> for a modified placeholder, a <code>$</code> in the template as <code>$$</code>,
 <code>memory(none)</code> or <code>memory(read)</code> on the call for <code>nomem</code> and
-<code>readonly</code>, and <code>unreachable</code> after a <code>noreturn</code> one. A function with
-an <code>asm</code> is compiled in the C unit until step 3 (<code>llKeepsInC</code>).</p>
+<code>readonly</code>, and <code>unreachable</code> after a <code>noreturn</code> one.</p>
 <h2 id="errors"><a href="#errors">Errors</a></h2>
 <p>Each says what to write:</p>
 <pre class="code">error: asm is unsafe: put it inside unsafe { }
@@ -439,10 +438,37 @@ a <code>noreturn</code> block that traps, <code>ud2</code> or <code>brk #0</code
 a fast build that leaves tcc out; and by the <code>rbx</code> and <code>x19</code> cases
 of the checker's err/asm.dx.</p>
 </li>
-<li><strong>The LLVM backend.</strong> internal/cgen/llvm*.go: the <code>asm</code> call, its
+<li>
+<p><strong>The LLVM backend.</strong> internal/cgen/llvm*.go: the <code>asm</code> call, its
 constraints and the result struct; <code>llKeepsInC</code> no longer keeps
 a function for its <code>asm</code>. Test: step 2's program in
-<code>TestLLVMBackend</code>, with the same output.</li>
+<code>TestLLVMBackend</code>, with the same output.</p>
+<p><em>Done.</em> internal/cgen/llvmasm.go lowers the block of the target's
+architecture to a call of an <code>asm sideeffect</code> value, <code>inteldialect</code>
+on amd64, from the same taking apart of the block as the C
+(<code>asmPlan</code>, internal/cgen/asm.go), so the two backends agree on the
+operands, the clobbers and the red zone by construction. The
+constraints are the outputs, <code>=&amp;</code> for <code>out</code> and <code>=</code> for <code>lateout</code>
+and <code>inout</code>, then the inputs, then an input tied to each <code>inout</code> by
+its output's number; a class is <code>r</code>, <code>x</code> or <code>w</code>, an explicit
+register <code>{rax}</code>, and the type says how much of it is meant. A
+placeholder is <code>${N:k}</code> and its kin, by the operand's number, and a
+<code>$</code> in the text is <code>$$</code>. A block that may change the flags clobbers
+<code>~{dirflag},~{fpsr},~{flags}</code> on amd64, as clang does, and <code>~{cc}</code>
+on arm64; one that may write memory, <code>~{memory}</code>; <code>nomem</code> and
+<code>readonly</code> are the call's <code>memory(none)</code> and <code>memory(read)</code>, which C
+has no way to say. The outputs come back as one value or a struct,
+are taken out of it first and stored in their places in the order
+written, a <code>@bits</code> struct as its word and a field of one into its
+bits. <code>llKeepsInC</code> no longer keeps a function for its <code>asm</code>. Tested
+by internal/cgen/testdata/inlineasm.dx in <code>TestLLVMBackend</code>, the
+same output as the C backend's; by <code>TestAsmInIR</code>, the program's
+functions defined in the IR and no <code>asm</code> left in the C unit, for
+both architectures; by <code>TestAsmLLVMLowering</code>, the IR of each rule
+above for both; by <code>TestAsmTrap</code>, now built with each backend; and by <code>TestCrossBuildRuns</code>, which builds the
+program with <code>-backend=llvm</code> for the other Linux architecture and
+runs it under qemu.</p>
+</li>
 <li><strong>The boot test in deoxlang.</strong> <code>port_in8</code> and <code>port_out8</code> leave
 boot_amd64.S for an <code>asm</code> with <code>in al, dx</code> and <code>out dx, al</code> in the
 kernel's deoxlang half, and the arm64 kernel's <code>isb</code> and <code>dsb sy</code>

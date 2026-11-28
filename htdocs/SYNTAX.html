@@ -473,6 +473,16 @@ must cover the bound, and only the arm a field takes is compiled for it:</p>
         }
     }
 }</pre>
+<p><code>match type T</code> does the same on a type parameter of the function or
+its receiver: each instance compiles the first arm that names its type,
+in which <code>T</code> is that type, or the <code>_</code> arm, which is required:</p>
+<pre class="code">fn (a: Tensor[T]) matmul(b: Tensor[T]) -&gt; Tensor[T] {
+    match type T {
+        f32 =&gt; return matmul_f32(a, b)    // a and b are Tensor[f32] here
+        f64 =&gt; return matmul_f64(a, b)
+        _   =&gt; return matmul_any(a, b)
+    }
+}</pre>
 <p>A field may carry tags, <code>@tag(KEY, VALUE)</code>, data that only the library
 reading <code>KEY</code> understands. <code>f.tag("json")</code> is the round's field's tag,
 an <code>Option[string]</code> the build fixes; the key is a string literal:</p>

@@ -380,12 +380,38 @@ ok/numericparam.dx, which now formats a <code>T</code> over <code>int</code>, <c
 named <code>f64</code> and a named <code>f64</code> with its own <code>format()</code>, under both
 backends. SPEC §8.2 lists the package, §3.1 says the rule.</p>
 </li>
-<li>**<code>match type T</code>.** On a type parameter of the function or its
+<li>
+<p>**<code>match type T</code>.** On a type parameter of the function or its
 receiver, in the checker (exhaustiveness against the bound, <code>_</code>
 required when the bound is not a union of the arms) and in the C
 generator, which compiles one arm per instance. Test: an ok program
 whose arms print, run for <code>f32</code>, <code>i64</code> and a named number; both
-errors above in internal/checker/testdata/err.</li>
+errors above in internal/checker/testdata/err.</p>
+<p><em>Done.</em> <code>match type T</code> parses beside <code>match type f.type</code>, told
+apart by the <code>.type</code> that follows the handle (<code>Param</code> on
+ast.MatchExpr; the formatter and the tree-sitter grammar know it).
+The checker (internal/checker/typematch.go) takes a type parameter
+of the function or its receiver, not a constant or a unit one;
+every arm names types, joined by <code>|</code>, that the bounds allow, never
+an interface, a type with a type parameter in it, or a type an
+earlier arm named, and a last <code>_</code> is required, since no bound of a
+type parameter is a union. An arm that names one type is checked
+with <code>T</code> narrowed to it (<code>TypeParam.Narrow</code>, which <code>types.Identical</code>
+follows only while that arm is checked), so <code>List[T]</code> passes for
+<code>List[f32]</code> and the arm's <code>f32</code> comes back as the <code>T</code> the match
+gives; an arm of several types leaves <code>T</code> as it is. The C generator
+compiles, per instance, the first arm that names the bound type, or
+<code>_</code>, under a comment that says which; a named number such as <code>type
+Meters = f64</code> takes <code>_</code>. The LLVM backend needs nothing, since a
+generic instance stays C. Tested by ok/matchtypeparam.dx under
+<code>TestPrograms</code> and <code>TestLLVMBackend</code>, which prints from arms for
+<code>f32</code>, <code>i64</code>, <code>i32</code>, <code>u8</code> and a named <code>f64</code>, hands a <code>[]T</code> to a
+function of <code>[]f32</code>, gives an <code>f64</code> literal from an arm as a <code>T</code>,
+and matches the parameter of a generic struct's receiver; by
+err/matchtypeparam.dx, both errors above and the others; and by a
+case of the tree-sitter corpus. SPEC §3.1 says the rule, SYNTAX.md
+shows it.</p>
+</li>
 <li>**The <code>f32</code> and <code>f64</code> kernels.** Dot products, <code>matmul</code> and its
 matrix-vector case in <code>Simd[f32, 8]</code> and <code>Simd[f64, 4]</code> with <code>fma</code>,
 blocked for the cache, rows across a task scope above a size; sum,

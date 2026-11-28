@@ -303,10 +303,29 @@ backends, and a CPU profile of an LLVM build that walks up to
 names <code>linux/riscv32</code> as the unknown architecture, since riscv64 is
 known.</p>
 </li>
-<li>**<code>none/riscv64</code>.** The freestanding runtime's <code>sqrt</code>, a boot stub
+<li>
+<p>**<code>none/riscv64</code>.** The freestanding runtime's <code>sqrt</code>, a boot stub
 for qemu's <code>virt</code> machine under OpenSBI. Test: <code>TestBoot</code> gains the
 riscv64 kernel; <code>TestFreestanding</code>'s program linked into a host
-under <code>qemu-riscv64</code>.</li>
+under <code>qemu-riscv64</code>.</p>
+<p><em>Done.</em> <code>none/riscv64</code> is a target (<code>Pairs</code> lets riscv64 pair with
+<code>none</code>), with the triple <code>riscv64-unknown-none</code>. Its code is
+compiled for <code>rv64gc</code> and <code>lp64d</code>, the hosted target's, where a
+bare-metal clang would pick <code>rv64imac</code> and soft floats, and with the
+<code>medany</code> code model, since a kernel links above the 2 GiB the default
+one reaches (<code>target.RiscvFreeFlags</code>); a host is compiled the same
+way, which lld checks object by object. The freestanding <code>sqrt</code> is
+<code>fsqrt.d</code>. Tested by <code>TestBoot/riscv64</code>: the kernel boots under
+<code>qemu-system-riscv64 -M virt</code> through OpenSBI, in supervisor mode,
+turns the floating-point unit and Sv39 paging on over the root table
+the deoxlang half exports (two gigapages, the devices and RAM),
+drives the 16550 at <code>0x1000_0000</code> through volatile, and ends qemu
+through the SiFive test device with the host's status for a panic;
+OpenSBI's banner, on the same port, is left out of the comparison.
+And by <code>TestFreestanding/riscv64</code>: the program linked with a host of
+Linux system calls under <code>qemu-riscv64</code>. CI's driver job installs
+<code>qemu-system-misc</code> and <code>opensbi</code>.</p>
+</li>
 <li><strong>The BSDs on riscv64</strong>, if asked for: FreeBSD's <code>ucontext</code> for the
 profiler and the cross sysroot. Test: the cross build of
 <code>TestCrossObjects</code>.</li>
