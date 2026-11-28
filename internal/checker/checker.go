@@ -906,6 +906,17 @@ var attrKinds = map[string]string{
 	"realtime":      "a function",
 }
 
+// Attributes returns the name of every attribute, sorted: those of
+// attrKinds and build, which the parser reads for a file.
+func Attributes() []string {
+	out := []string{"build"}
+	for name := range attrKinds {
+		out = append(out, name)
+	}
+	sort.Strings(out)
+	return out
+}
+
 // checkAttrs refuses an attribute that does not exist, one written
 // before a declaration it says nothing about, and two that ask for
 // opposite things.
