@@ -3658,7 +3658,7 @@ and what stands before `_test` selects it like any other file:
 
 The systems are `darwin`, `linux`, `openbsd`, `freebsd`, `netbsd`,
 `windows`, `none` and `wasi`, the architectures `amd64`, `arm64`,
-`riscv64`, which pairs with `linux` alone for now, and `wasm32`, which
+`riscv64`, which pairs with `linux` and `none` alone for now, and `wasm32`, which
 pairs with `wasi` alone; any other word after an underscore is
 part of the file's name. `wasi/wasm32` is WebAssembly under a WASI
 runtime: files, clocks, the environment and randomness as WASI gives
@@ -4647,6 +4647,7 @@ later steps.
   | `linux/arm64` | from `linux/amd64` (clang, lld) | cross-built, and run under qemu in CI; a native job runs when the repository is public |
   | `linux/riscv64` | from `linux/amd64` (clang, lld, or `riscv64-linux-gnu-gcc` as `$CC`) | cross-built, and run under qemu in CI by `TestCrossBuildRuns`: sum's, pipe's and sim's selftests and a panic's trace, under both backends (docs/targets.md) |
   | `linux-musl/amd64` | natively (`musl-gcc`) | built and run in CI |
+  | `none/amd64`, `none/arm64`, `none/riscv64` | from `linux/amd64` (clang, lld) | objects linked with a host of system calls and run under qemu in CI by `TestFreestanding`, and booted as kernels under qemu's system emulators by `TestBoot`, riscv64's through OpenSBI (docs/freestanding.md, docs/targets.md) |
   | `darwin/arm64` | natively | run in CI for a push to the `platforms` branch (last run green at commit 533bdca), failing the workflow when it fails: build, check, the tests of every standard package, the examples' selftests; the driver's and the backends' Go suites weekly, reporting without failing the workflow (docs/macos.md) |
   | `freebsd/amd64` | natively, in a virtual machine | run in CI weekly: build, check, hello and a hundred tasks run repeatedly, the standard library's tests; reports without failing the workflow, and has not passed yet (docs/freebsd.md) |
   | `windows/amd64` | natively (mingw-w64 gcc or clang), and from Linux (mingw-w64) | run in CI for a push to the `platforms` branch (last run green at commit 533bdca), failing the workflow when it fails, natively and cross-built on Linux then run on Windows: build, check, a panic's trace, the tests of every standard package, the examples' selftests; the driver's Go suite and the backends' programs weekly, reporting without failing the workflow (docs/windows.md) |

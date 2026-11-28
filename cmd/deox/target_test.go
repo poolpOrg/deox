@@ -56,6 +56,7 @@ func TestTriples(t *testing.T) {
 		"windows/arm64":      {"aarch64-w64-mingw32", "aarch64-windows-gnu"},
 		"none/amd64":         {"x86_64-unknown-none", "x86_64-freestanding-none"},
 		"none/arm64":         {"aarch64-unknown-none", "aarch64-freestanding-none"},
+		"none/riscv64":       {"riscv64-unknown-none", "riscv64-freestanding-none"},
 		"wasi/wasm32":        {"wasm32-wasip1", "wasm32-wasi"},
 	}
 	for s, w := range want {
@@ -80,7 +81,7 @@ func TestTriples(t *testing.T) {
 	if tg, err := target.Parse("linux-gnu/arm64"); err != nil || tg.String() != "linux/arm64" {
 		t.Errorf("linux-gnu/arm64: %v %v", tg, err)
 	}
-	for _, bad := range []string{"", "linux", "linux/", "/arm64", "linux/arm64/v8", "plan9/amd64", "windows-msvc/amd64", "linux/386", "darwin-musl/arm64", "linux-/amd64", "linux-uclibc/amd64", "darwin/riscv64", "none/riscv64", "wasi/riscv64", "linux/riscv32"} {
+	for _, bad := range []string{"", "linux", "linux/", "/arm64", "linux/arm64/v8", "plan9/amd64", "windows-msvc/amd64", "linux/386", "darwin-musl/arm64", "linux-/amd64", "linux-uclibc/amd64", "darwin/riscv64", "wasi/riscv64", "linux/riscv32"} {
 		if tg, err := target.Parse(bad); err == nil {
 			t.Errorf("%q was accepted as %s", bad, tg)
 		}

@@ -41,6 +41,13 @@ __attribute__((noreturn)) static void quit(int code) {
 	__asm__ volatile("hlt #0xf000" : : "r"(x0), "r"(x1) : "memory");
 	for (;;) __asm__ volatile("wfe");
 }
+#elif defined(__riscv)
+/* The virt machine's SiFive test device: a failure ends qemu with the
+ * code in the upper half, a pass with 0. */
+__attribute__((noreturn)) static void quit(int code) {
+	*(volatile u32 *)0x100000 = code == 0 ? 0x5555 : ((u32)code << 16) | 0x3333;
+	for (;;) __asm__ volatile("wfi");
+}
 #endif
 
 static void out(const char *p, size_t n) {
@@ -105,14 +112,19 @@ __attribute__((noreturn)) void host_main(u32 magic, u32 info) {
 	dx_stack_limit = (uintptr_t)boot_stack;
 	uart_init();
 	find_initrd(magic, info);
-#elif defined(__aarch64__)
-/* qemu's generic loader puts the initrd at 0x44000000, after its
- * length as eight little-endian bytes. */
+#else
+/* qemu's generic loader puts the initrd at INITRD, 64 MiB into RAM,
+ * after its length as eight little-endian bytes. */
+#if defined(__aarch64__)
+#define INITRD 0x44000000
+#else
+#define INITRD 0x84000000
+#endif
 __attribute__((noreturn)) void host_main(void) {
 	dx_stack_limit = (uintptr_t)boot_stack;
 	uart_init();
-	initrd_len = *(volatile u64 *)0x44000000;
-	initrd_base = 0x44000008;
+	initrd_len = *(volatile u64 *)INITRD;
+	initrd_base = INITRD + 8;
 #endif
 	if (initrd_len == 0) {
 		out("host: no initrd\n", 16);
