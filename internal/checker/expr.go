@@ -2875,10 +2875,14 @@ func (c *Checker) call0(e *ast.CallExpr, want types.Type) *operand {
 	return c.invalidOp(e.At)
 }
 
-// IntOp splits the name of an integer operation that does not trap,
+// IntOp splits the name of an integer operation named on the type,
 // such as wrapping_add, into its mode (wrapping, saturating or checked)
-// and its operator (add, sub or mul).
+// and its operator (add, sub, mul or pow). pow alone is the power that
+// traps, and its mode is "".
 func IntOp(name string) (mode, op string, ok bool) {
+	if name == "pow" {
+		return "", "pow", true
+	}
 	mode, op, ok = strings.Cut(name, "_")
 	if !ok {
 		return "", "", false
@@ -2889,7 +2893,7 @@ func IntOp(name string) (mode, op string, ok bool) {
 		return "", "", false
 	}
 	switch op {
-	case "add", "sub", "mul":
+	case "add", "sub", "mul", "pow":
 		return mode, op, true
 	}
 	return "", "", false
@@ -2897,9 +2901,10 @@ func IntOp(name string) (mode, op string, ok bool) {
 
 // intOp handles T.wrapping_add(a, b) and its kin: both operands are of
 // type T, and the result is a T, or an Option[T] for the checked ones.
+// The powers, T.pow(x, n) and its kin, take the exponent as a u64.
 func (c *Checker) intOp(callee *operand, e *ast.CallExpr) *operand {
 	t := callee.typ
-	mode, _, _ := IntOp(callee.conv)
+	mode, op, _ := IntOp(callee.conv)
 	if len(e.Args) != 2 || e.Args[0].Name != "" || e.Args[1].Name != "" {
 		c.errorf(e.At, "%s.%s takes two operands", t, callee.conv)
 		for _, a := range e.Args {
@@ -2907,12 +2912,43 @@ func (c *Checker) intOp(callee *operand, e *ast.CallExpr) *operand {
 		}
 		return c.invalidOp(e.At)
 	}
+	if b, ok := types.Underlying(t).(*types.Basic); ok && op == "pow" && len(b.Unit) > 0 {
+		// The power of a number with a unit has another unit.
+		c.errorf(e.At, "%s.%s would keep the unit of its base, which a power changes; multiply, x * x", t, callee.conv)
+		return c.invalidOp(e.At)
+	}
 	args := make([]ast.Expr, 2)
 	secret := false
 	for i, a := range e.Args {
-		x := c.valueExpr(a.Value, t, "operand")
+		want, what := t, "operand"
+		if op == "pow" && i == 1 {
+			want, what = types.Typ[types.U64], "exponent"
+		}
+		x := c.valueExpr(a.Value, want, what)
 		if x.mode == invalid {
 			return x
+		}
+		if op == "pow" && types.IsSecret(x.typ) {
+			// A loop over the exponent's bits, which is no straight-line
+			// code.
+			c.errorf(x.pos, "%s.%s is a loop, a branch on a secret; multiply with %s.wrapping_mul", t, callee.conv, t)
+			return c.invalidOp(e.At)
+		}
+		if op == "pow" && i == 1 {
+			if !types.Identical(x.typ, want) && !x.isUntyped() {
+				n := secretText(a.Value)
+				if _, bin := a.Value.(*ast.BinaryExpr); bin {
+					n = "(" + n + ")"
+				}
+				c.errorf(x.pos, "the exponent of %s.%s is a u64, not %s; convert it, %s as u64, which traps on a negative %s", t, callee.conv, x.typ, n, n)
+				return c.invalidOp(e.At)
+			}
+			c.assignTo(x, want, fmt.Sprintf("exponent of %s.%s", t, callee.conv), x.pos)
+			if x.isUntyped() {
+				c.recordType(x, want)
+			}
+			args[i] = a.Value
+			continue
 		}
 		if types.IsSecret(x.typ) {
 			// Straight-line code, which a secret goes through.

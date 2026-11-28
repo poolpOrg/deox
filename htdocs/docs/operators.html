@@ -1,0 +1,490 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Operators with a scalar: a design sketch · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../docs/README.html" aria-current="page">Docs</a>
+    <a href="../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>operators.md</b></nav>
+<main>
+<h1 id="operators-with-a-scalar-a-design-sketch"><a href="#operators-with-a-scalar-a-design-sketch">Operators with a scalar: a design sketch</a></h1>
+<p>Status: a sketch, being built step by step. Steps 1 to 4 of "How it
+would be built" are done, steps 5 to 7 are not built and not decided;
+the <em>Done</em> paragraphs say what was built and how it is tested. It is written to find out how far
+the arithmetic operators of user types can reach, for vectors, matrices
+and exact numbers, while a reader still knows what <code>*</code> means from one
+declaration and the language still has no overloading.</p>
+<h2 id="why"><a href="#why">Why</a></h2>
+<p>SPEC §3.1 gives a user type its operators through methods of one shape:
+<code>a + b</code> is <code>a.add(b)</code> when the type declares <code>fn (a: T) add(b: T) -&gt;
+T</code>, both operands borrowed and of the type. Everything else is refused,
+and the rule says why: with no overloading a type has one <code>mul</code>, and a
+<code>mul</code> free to take an <code>f64</code> would make <code>*</code> a product in one library and
+a scaling in the next.</p>
+<p>That rule leaves out the four things the people who most want operators
+write most often:</p>
+<ul>
+<li><strong>Games and physics</strong> scale vectors by numbers on every line:
+<code>p.vel += p.acc * dt</code>. Before step 1 that was <code>p.vel +=
+p.acc.scale(dt)</code>, and <code>p.acc * dt</code> was refused with <code>mismatched types
+Vec3 and f32; there are no implicit conversions, convert one side
+explicitly</code>, advice that cannot be followed.</li>
+<li><strong>ML and numerical code</strong> index matrices and tensors, <code>m[i, j]</code>.
+Before step 2, <code>m[i]</code> on a user type was <code>cannot index M; use its
+get() method if it has one</code>: indexing stayed built in because a
+method cannot return a mutable borrow (§3.1, §8.2), and that is also
+why <code>OrderedMap</code> has no <code>m[k]</code>.</li>
+<li><strong>Mathematicians</strong> write powers, and there is no exponent operator:
+<code>2 ** 3</code> parses today as <code>2 * *3</code>, a dereference.</li>
+<li><strong>Generic algorithms</strong> over exact numbers: a polynomial evaluated, a
+system solved, the same code over <code>f64</code>, <code>bigint.Int</code> and a rational.
+<code>numeric</code> admits the built-in numbers only (<code>types.IsNumeric</code>), and a
+type parameter has no operators but those of its bounds, so <code>T: Ring[T]</code>
+with an interface of <code>add</code> and <code>mul</code> methods works and <code>a + b</code> in it
+is <code>cannot add values of type T</code>.</li>
+</ul>
+<p>Other languages answer with overloading. C++ lets any operator take any
+operands, so <code>a * b</code> is read by overload resolution. Rust's <code>Mul&lt;Rhs&gt;</code>
+takes any right operand and <code>impl Mul&lt;Vec3&gt; for f32</code> writes <code>k * v</code>;
+<code>Index</code> and <code>IndexMut</code> return references; generic numerics live in the
+<code>num-traits</code> crate. Kotlin and Swift declare operator functions of any
+shape; Python has <code>__rmul__</code>, <code>**</code> and <code>__getitem__</code> with a tuple key,
+which is what NumPy's <code>a[i, j]</code> is. Go has none of it: <code>z.Add(x, y)</code>.</p>
+<p>Each of these trades reading for writing. deoxlang can do better
+because it already has the half that matters: an operator is one
+method of one fixed shape, found from the type. This sketch adds a few
+more fixed shapes, and no choice among several.</p>
+<h2 id="the-idea-one-scalar-for-a-type"><a href="#the-idea-one-scalar-for-a-type">The idea: one scalar for a type</a></h2>
+<p>A type that declares a method of the shape</p>
+<pre class="code">fn (v: T) scale(k: S) -&gt; T</pre>
+<p>where <code>S</code> is a number type (a built-in number, or a type declared over
+one), has <code>S</code> as its <strong>scalar</strong>, and with it:</p>
+<ul>
+<li><code>v * k</code> and <code>k * v</code>, both <code>v.scale(k)</code>;</li>
+<li><code>v / k</code>, which is <code>v.unscale(k)</code> when the type also declares
+<code>fn (v: T) unscale(k: S) -&gt; T</code>, with the same <code>S</code>;</li>
+<li><code>v *= k</code> and <code>v /= k</code>, the assignments written out, as <code>+=</code> is today.</li>
+</ul>
+<p>Because there is no overloading, a type has one <code>scale</code>, and so one
+scalar. Reading <code>v * k</code>, the operand that is not a number is the type,
+and its one <code>scale</code> is what the operator means: one declaration, as
+for <code>add</code>. <code>T * T</code> stays <code>mul</code> and <code>T * S</code> is <code>scale</code>; which applies is
+decided by the operands' types, which a reader of the line already
+needs for every operator.</p>
+<pre class="code">pub struct Vec3 { pub x: f32, pub y: f32, pub z: f32 }
+
+pub fn (a: Vec3) add(b: Vec3) -&gt; Vec3 { return Vec3{ x: a.x + b.x, y: a.y + b.y, z: a.z + b.z } }
+pub fn (a: Vec3) neg() -&gt; Vec3 { return Vec3{ x: -a.x, y: -a.y, z: -a.z } }
+pub fn (v: Vec3) scale(k: f32) -&gt; Vec3 { return Vec3{ x: v.x * k, y: v.y * k, z: v.z * k } }
+pub fn (v: Vec3) unscale(k: f32) -&gt; Vec3 { return Vec3{ x: v.x / k, y: v.y / k, z: v.z / k } }
+
+fn step(p: mut Particle, dt: f32) {
+    p.vel += p.acc * dt                  // p.vel = p.vel.add(p.acc.scale(dt))
+    p.pos += dt * p.vel                  // the same scale, from the left
+    p.vel *= 0.99                        // a literal takes the scalar's type
+    p.mid = (p.pos + p.prev) / 2.0       // unscale, a division in each field
+}</pre>
+<p>The rules that make it narrow:</p>
+<ul>
+<li>**<code>k * v</code> is <code>v.scale(k)</code>.** A built-in number commutes with
+everything it scales in the algebras this serves: vectors, matrices,
+quaternions, polynomials. A type for which it does not is not scaled
+by a number. Operands are still evaluated as written, <code>k</code> before <code>v</code>
+(SYNTAX.md §14): the call <code>OpCalls</code> records for the backends carries
+that order, since <code>v.scale(k)</code> written out would evaluate <code>v</code> first.</li>
+<li>**<code>k / v</code> is refused,** and so is <code>v % k</code>: neither has one meaning.</li>
+<li>**<code>/</code> is its own method.** <code>v / k</code> is not <code>v.scale(1 / k)</code>, which
+rounds twice and may differ in the last bit; <code>unscale</code> is what the type
+says division by its scalar is.</li>
+<li><strong>No conversion.</strong> A value of another number type is refused, with
+the conversion to write; a literal takes the scalar's type, as it
+takes any type wanted of it (§4.2).</li>
+<li><strong>The shape is fixed</strong> as for <code>add</code>: the receiver and <code>k</code> borrowed,
+no type parameter, a new <code>T</code> returned. A <code>scale</code> of another shape,
+<code>fn (p: mut Point) scale(k: f64)</code> as in SYNTAX.md §6, is a method and
+no operator, and <code>p * 2.0</code> on its type says so.</li>
+<li><strong>What was there is unchanged.</strong> Unary <code>-</code> is <code>neg</code>, <code>==</code> is
+<code>equals</code> or the derived equality, <code>v == k</code> is refused, and there is no
+unary <code>+</code>.</li>
+</ul>
+<p>The hint the checker printed before step 1 already told users to
+write <code>v.scale(k)</code>. Code that followed it gets the operator without a
+change.</p>
+<h2 id="powers"><a href="#powers">Powers</a></h2>
+<p><code>a ** b</code> is the exponent, for the three cases that have one meaning:</p>
+<ul>
+<li><strong>Integers.</strong> <code>x ** n</code> with <code>x</code> of an integer type and <code>n</code> a <code>u64</code>:
+repeated multiplication, which traps on overflow as <code>*</code> does (§4.3).
+A signed exponent is converted, <code>x ** n as u64</code>, and the conversion
+traps on a negative one (§4.4). The named forms are on the type, as
+for the other arithmetic: <code>i64.pow(x, n)</code>, <code>i64.checked_pow</code>,
+<code>wrapping_pow</code> and <code>saturating_pow</code>; <code>math.ipow</code> becomes a call of
+<code>int.pow</code>.</li>
+<li><strong>Floats.</strong> <code>x ** y</code> with both of one float type is <code>math.pow(x, y)</code>,
+a call of the library at run time, inexact as §4.3 says. <code>x ** 2</code> is
+that call too, and not <code>x * x</code>, which rounds once and may differ;
+code that wants the square writes <code>x * x</code>. <code>f32</code> calls the library's
+<code>powf</code>, which joins the functions the C compiler is told nothing of
+(<code>libmCalls</code>, internal/target/cc.go).</li>
+<li><strong>User types</strong>, through <code>fn (x: T) pow(n: u64) -&gt; T</code>. <code>bigint.Int</code>
+has exactly that method today, so <code>x ** 100</code> works on it unchanged;
+a matrix's power is the same shape.</li>
+</ul>
+<p><code>**</code> binds tighter than <code>*</code> and looser than the postfix forms, and its
+two readings are refused instead of chosen: <code>-x ** 2</code> is an error that
+asks for <code>-(x ** 2)</code> or <code>(-x) ** 2</code>, and <code>a ** b ** c</code> one that asks for
+the parentheses. Associativity then never matters, and nobody has to
+remember Python's rule. There is no <code>**=</code>.</p>
+<p>The case against is SYNTAX.md §1: Rust, Go and Swift have no <code>**</code>, and
+the rule is to avoid syntax that diverges from them for the sake of
+brevity. The answer is that <code>**</code> is not a shorthand for something those
+languages spell another way; <code>.pow()</code> stays, and a programmer from them
+never writes <code>**</code> by mistake. A programmer from Python, Fortran or
+JavaScript reads it with the meaning it has here. What it costs is the
+lexer: <code>a**p</code> inside <code>unsafe</code> means <code>a * *p</code> today. The formatter
+writes that as <code>a * *p</code>, no <code>.dx</code> file in the repository has <code>**</code>
+outside a string or a comment, and the error for <code>a**p</code> says to write
+<code>a * *p</code>.</p>
+<h2 id="indexing"><a href="#indexing">Indexing</a></h2>
+<p>A user type gets <code>a[i]</code>, and <code>a[i, j]</code> with any number of indices,
+through two methods of fixed shapes:</p>
+<pre class="code">fn (m: T) index(i: I, j: J) -&gt; borrow E
+fn (m: mut T) index_mut(i: I, j: J) -&gt; borrow mut E</pre>
+<p><code>index</code> is a returned borrow of today (§2.9), derived from the
+receiver: <code>m[i, j]</code> reads, and a <code>let e = m[i, j]</code> borrows from <code>m</code> as
+<code>let v = xs[i]</code> borrows from a list. <code>index_mut</code> is the one new thing:
+a <strong>returned mutable borrow</strong>, derived from its <code>mut</code> receiver. It is
+what lets <code>m[i, j]</code> be assigned, changed with a compound assignment,
+passed as <code>&amp;m[i, j]</code> and used as the receiver of a <code>mut</code> method.</p>
+<pre class="code">pub struct Matrix { rows: size, cols: size, data: List[f64] }
+
+pub fn (m: Matrix) index(i: size, j: size) -&gt; borrow f64 {
+    assert(i &lt; m.rows &amp;&amp; j &lt; m.cols, "matrix index out of range")
+    return m.data[i * m.cols + j]
+}
+
+pub fn (m: mut Matrix) index_mut(i: size, j: size) -&gt; borrow mut f64 {
+    assert(i &lt; m.rows &amp;&amp; j &lt; m.cols, "matrix index out of range")
+    return m.data[i * m.cols + j]
+}
+
+fn trace(m: Matrix) -&gt; f64 {
+    let mut t = 0.0
+    for i in 0..m.rows { t += m[i, i] }
+    return t
+}
+
+m[0, 1] = 2.5
+m[1, 1] += m[0, 1]                       // the right side first, then one index_mut</pre>
+<p>Why this is safe without new lifetimes:</p>
+<ul>
+<li>A <code>borrow mut E</code> result is never bound to a name. It is used where a
+place is wanted, in the one statement that indexes, and is gone at
+the end of it, as the place <code>m[k]</code> of a built-in <code>Map</code> is (§8.2).
+<code>let e = m[i, j]</code> calls <code>index</code>, not <code>index_mut</code>.</li>
+<li>While it lives, the receiver is mutably borrowed, under the
+exclusivity rule of §2.9. <code>m[0, 0] = m.rows</code> is accepted, since an
+assignment evaluates its right side first and <code>m.rows</code> is a copy;
+<code>swap(&amp;m[0, 0], &amp;m[1, 1])</code> is refused, as two mutable borrows of <code>m</code>.</li>
+<li>Inside, the result must be reached from the receiver itself through
+fields and built-in indexing, as a returned slice must be from its
+parameter (§2.9): <code>return m.data[k]</code>, not a local.</li>
+<li>Through a <code>ref mut</code> handle, <code>h[i, j] = x</code> is a <code>mut</code> call through the
+handle and takes its exclusivity flag, as any <code>mut</code> method does.</li>
+</ul>
+<p>The checks are the method's. §2.6's proofs leave out a check of the
+built-in collections only; a user index is a call, and the <code>assert</code> in
+it stays unless the C compiler, after <code>@inline</code>, finds it proven. Both
+methods take the same index types and give the same <code>E</code>, and a type
+with <code>index_mut</code> must have <code>index</code>. <code>index</code> may return any borrow,
+<code>-&gt; borrow []f64</code> among them, so <code>m[i]</code> can be a row and <code>m[i][j]</code> an
+element of it.</p>
+<h2 id="generic-code-over-numbers"><a href="#generic-code-over-numbers">Generic code over numbers</a></h2>
+<p>A type parameter has no operators of a user type's (§3.1). This sketch
+adds two markers that give it some:</p>
+<ul>
+<li>**<code>ring</code>**: <code>+</code>, <code>-</code>, <code>*</code>, unary <code>-</code>, <code>+=</code> and the like, and the
+functions <code>T.zero()</code> and <code>T.one()</code>.</li>
+<li>**<code>field</code>**: a <code>ring</code>, and <code>/</code>.</li>
+</ul>
+<p>The built-in integers are rings and the built-in floats fields, with
+<code>zero</code> and <code>one</code> defined by the language as the limits are (§4.1). The
+integers are not fields: <code>/</code> on them truncates, which is not the
+inverse of <code>*</code>, and an algorithm correct over a field gives wrong
+answers over <code>int</code> without a word. A user type is a ring when it has
+<code>add</code>, <code>sub</code>, <code>mul</code> and <code>neg</code> in the operator's shape and the functions
+<code>fn T.zero() -&gt; T</code> and <code>fn T.one() -&gt; T</code>, and a field when it also has
+<code>div</code>. <code>numeric</code> implies <code>ring</code>, so a numeric parameter passes on to a
+ring-bounded one. A ring-bounded body uses no literals, since no method
+gives a user type one: <code>T.zero()</code> is written where <code>0</code> would be.</p>
+<pre class="code">fn horner[T: ring](coeffs: []T, x: T) -&gt; T {
+    let mut acc = T.zero()
+    for c in coeffs { acc = acc * x + c }
+    return acc
+}
+
+/// a x + b y = e and c x + d y = f, by Cramer's rule.
+fn solve2[T: field](a: T, b: T, c: T, d: T, e: T, f: T) -&gt; (T, T) {
+    let det = a * d - b * c
+    return ((e * d - b * f) / det, (a * f - e * c) / det)
+}</pre>
+<p><code>horner</code> runs over <code>int</code>, where <code>*</code> traps on overflow, over <code>f64</code>, and
+over <code>bigint.Int</code>, which needs only <code>fn Int.zero()</code> and <code>fn Int.one()</code>
+beside the package's <code>zero()</code> and <code>one()</code>. <code>solve2</code> runs over <code>f64</code>
+with its roundings and over a rational exactly.</p>
+<p><code>decimal.Decimal</code> stays out, as its operators do today. Its <code>add</code>
+returns a <code>Result</code> because a sum may need more than 38 digits, and an
+operator, in a generic body as anywhere, has nowhere to put that
+failure. The error says so, as <code>a + b</code> on it does now, and names the
+method to call.</p>
+<p>Generic functions are compiled by the C generator only (<code>llEligible</code>,
+internal/cgen/llvm.go). In each instance it emits the built-in
+operator where <code>T</code> is a number and the method call where it is a user
+type, as it binds a field's type for each round of a fields loop
+(internal/cgen/reflect.go). The LLVM backend sees neither.</p>
+<h2 id="errors"><a href="#errors">Errors</a></h2>
+<p>Each says what to write:</p>
+<pre class="code">error: Vec3 has no scale(k: f32), which v * k calls; a method
+       fn (v: Vec3) scale(k: f32) -&gt; Vec3 defines v * k and k * v on it
+error: Vec3 is scaled by f32, its scale's parameter, not f64; convert
+       the number: v * k as f32
+error: k / v: unscale divides a Vec3 by a number, v / k, and nothing
+       divides a number by a Vec3; call the method k / v stands for
+error: -x ** 2 reads two ways; write -(x ** 2) or (-x) ** 2
+error: a ** b ** c reads two ways; write a ** (b ** c) or (a ** b) ** c
+error: the exponent of ** on i64 is a u64; convert it, x ** n as u64,
+       which traps on a negative n
+error: a**p is now a power; for a product with a dereference write a * *p
+error: cannot index Matrix; a method fn (m: Matrix) index(i: size) -&gt;
+       borrow E defines m[i] on it
+error: Matrix has index but no index_mut, so m[i, j] is read and not
+       assigned; declare fn (m: mut Matrix) index_mut(i: size, j: size)
+       -&gt; borrow mut f64
+error: decimal.Decimal is not a ring: its add returns
+       Result[decimal.Decimal, decimal.Error], and an operator returns
+       the type itself; call the method and handle the result, a.add(b)?</pre>
+<h2 id="alternatives-not-taken"><a href="#alternatives-not-taken">Alternatives not taken</a></h2>
+<ul>
+<li><strong>Overloading by the right operand</strong>, Rust's <code>Mul&lt;Rhs&gt;</code>: a type
+would have a <code>mul</code> for each right operand, and <code>m * v</code> with two user
+types would need both declarations read. One scalar keeps one meaning
+per type.</li>
+<li>**<code>@scalar(f32) struct Vec3</code>**, an attribute: it says what <code>scale</code>'s
+parameter already says, in a second place to keep in agreement.</li>
+<li>**An associated type, <code>interface Scaled { type Scalar ... }</code>**: an
+interface method cannot name its implementer's type, since deoxlang
+has no <code>Self</code>, so <code>scale</code>'s result cannot be written there; and
+associated types are inferred from methods structurally, so it would
+come back to the method.</li>
+<li>**<code>v * k</code> as <code>v.mul(T.splat(k))</code>**: a conversion of the scalar into
+the type, which is the implicit conversion §3 refuses.</li>
+<li>**<code>set(i, j, x)</code> for assignment**, with no returned mutable borrow:
+<code>m[i, j] += x</code> would locate the element twice, which is exactly why
+<code>+=</code> on a user type's element is refused today.</li>
+<li><strong>Literals in ring code</strong>, <code>0</code> and <code>1</code> turned into <code>T.zero()</code> and
+<code>T.one()</code>: a literal would then be a call of a user's function, where
+everywhere else it is a constant.</li>
+</ul>
+<h2 id="how-it-would-be-built"><a href="#how-it-would-be-built">How it would be built</a></h2>
+<p>Each step stands alone, with its own test:</p>
+<ol>
+<li>
+<p>**<code>scale</code> and <code>unscale</code> as operators.** <code>v * k</code>, <code>k * v</code>, <code>v / k</code>,
+<code>*=</code> and <code>/=</code>, in the checker (<code>operatorMethod</code> and <code>userOperator</code> in
+internal/checker/expr.go, where <code>mismatched types</code> is reported
+today; compound assignment in stmt.go), with the order of <code>k * v</code>
+recorded beside its call in <code>OpCalls</code> (info.go) and read by both
+backends (internal/cgen/body.go, llvm.go). SPEC §3.1 and SYNTAX.md
+§14 rewritten. Test: internal/checker/testdata/ok/operators.dx with
+a <code>k</code> whose evaluation prints, run in <code>TestPrograms</code> and
+<code>TestLLVMBackend</code>; every error above in err/operators.dx.</p>
+<p><em>Done.</em> <code>scalarOperator</code> in internal/checker/expr.go reads <code>v * k</code>,
+<code>k * v</code> and <code>v / k</code>, with <code>v</code> of a named type that is no number and
+<code>k</code> a number or a constant, as the call of the type's <code>scale</code> or
+<code>unscale</code>, found by <code>scalarMethod</code> in the shape above; the call is
+recorded in <code>OpCalls</code> as <code>add</code>'s is, and for <code>k * v</code> its <code>CallInfo</code>
+carries <code>ArgsFirst</code>, which both backends read to evaluate <code>k</code>
+before <code>v</code> (<code>callArgs</code> in internal/cgen/body.go, the call in
+internal/cgen/llvm.go). <code>v *= k</code> and <code>v /= k</code> go through the
+compound assignment's rewrite in stmt.go. <code>k / v</code>, <code>v % k</code>, a
+number of another type, a <code>scale</code> of another shape and an
+<code>unscale</code> whose parameter differs from <code>scale</code>'s are each refused
+with the message above. Tested by ok/operators.dx, run under both
+backends by <code>TestPrograms</code> and <code>TestLLVMBackend</code>, where a <code>k</code> and a
+<code>v</code> that print show the order, and by err/operators.dx. SPEC §3.1
+and SYNTAX.md §14 say the rule.</p>
+</li>
+<li>
+<p>**<code>index</code> for reading, with any number of indices.** The checker's
+index expression (<code>ast.IndexExpr.Index</code> is already a list) and both
+backends, as calls. Test: <code>trace</code> above; <code>m[i]</code> as a row slice; a
+borrow of <code>m[i, j]</code> held while <code>m</code> is moved, refused.</p>
+<p><em>Done.</em> <code>userIndex</code> in internal/checker/expr.go reads <code>m[i, j]</code>,
+with <code>m</code> of a named type that the language does not index (no
+array, slice, string, <code>List</code>, <code>Map</code> or <code>Simd</code> beneath it), as the
+call <code>m.index(i, j)</code> of a method in the shape above, found by
+<code>indexMethod</code>: the receiver and the indices borrowed, no type
+parameter, and a returned borrow. The call is recorded in <code>OpCalls</code>
+as <code>add</code>'s is, and both backends compile it where they meet the
+index (<code>genIndex</code> in internal/cgen/body.go, which also keeps it out
+of the places and the handle paths; <code>expr</code>, <code>place</code> and <code>exprBase</code>
+in internal/cgen/llvm.go). A range among the indices, a count that
+differs from the method's, an <code>index</code> of another shape, and an
+assignment to <code>m[i, j]</code> (the index_mut message above, which the
+checker knows from the assignment's target) are each refused, and
+<code>cannot index</code> on a type with no <code>index</code> names the method to
+declare. Tested by ok/operators.dx under both backends, with
+<code>trace</code>, a <code>Grid</code> whose <code>index</code> returns a row <code>-&gt; borrow []f64</code>
+indexed again, an element that owns its bytes, and indices that
+print to show the order; and by err/operators.dx, where a borrow of
+<code>names[0]</code> held while <code>names</code> is moved is refused. SPEC §3.1 and
+§8.2 and SYNTAX.md §14 say the rule.</p>
+</li>
+<li>
+<p>**<code>index_mut</code> and the returned mutable borrow.** <code>-&gt; borrow mut E</code>
+on a <code>mut</code> receiver, in the checker (borrow.go and the returned
+borrows of §2.9), a pointer in both backends. Test: assignment,
+compound assignment, <code>&amp;m[i, j]</code> and a <code>mut</code> method through it; a
+<code>let</code> of it, two at once and a result not reached from the receiver
+refused; through a <code>ref mut</code> handle. The prelude's <code>OrderedMap</code>
+gains <code>m[k]</code>, and SPEC §8.2 loses the sentence that says it cannot.</p>
+<p><em>Done.</em> The parser reads <code>-&gt; borrow mut E</code> (<code>ResultMut</code> in ast and
+types), and the checker allows it on a method <code>index_mut</code> from a
+<code>mut</code> receiver only (<code>checkBorrowResult</code>); <code>checkIndexMutMethod</code>
+holds the method to the shape above and to an <code>index</code> beside it
+with the same indices and element. An <code>m[i, j]</code> is checked as the
+read, <code>index</code>, and where its place is then changed (an assignment's
+target, <code>&amp;</code>, the receiver of a <code>mut</code> method, a <code>match mut</code>
+subject), <code>changeIndex</code> in internal/checker/expr.go walks the place
+down through fields and built-in indexing and records the index in
+<code>IndexMuts</code> as the call of <code>index_mut</code>, typed as the raw pointer
+<code>*mut E</code> it is to the backends, with the arguments the read was
+checked with, so nothing is evaluated or moved twice. The
+borrows are the read's, a place derived from the receiver, so two
+at once are refused as two mutable borrows of it. In the body,
+<code>placeReturn</code> asks that the result be reached from the receiver by
+fields and built-in indexing (or another type's <code>index_mut</code>), and
+records it in <code>PlaceReturns</code>; a call of <code>index_mut</code> by name is
+refused. Both backends see an <code>index_mut</code> instance as returning
+<code>*mut E</code> (<code>methodInstance</code> in internal/cgen/gen.go), return the
+place's address, and take the pointed-to place where the index is
+changed (<code>genPlace</code> in body.go; <code>place</code> in llvm.go), so <code>m[i, j] +=
+x</code> evaluates <code>x</code>, calls <code>index_mut</code> once and changes the place, and
+through a <code>ref mut</code> handle the change takes the handle's
+exclusivity flag. The prelude's <code>OrderedMap</code> gains <code>index</code> and
+<code>index_mut</code>: <code>m[k]</code> reads and changes the value of a key that is
+there, and panics on one that is not (<code>m[k] = v</code> does not insert,
+as a <code>Map</code>'s does). Tested by ok/operators.dx under both backends
+(assignment, a compound assignment whose right side prints before
+its indices, <code>&amp;w[1, 0]</code>, a <code>List</code> element pushed to and replaced,
+and a <code>ref mut</code> handle), err/operators.dx (a call by name, two at
+once, a local returned, <code>-&gt; borrow mut</code> elsewhere, <code>index_mut</code>
+without <code>index</code> or disagreeing with it, a change through <code>ref</code>),
+<code>TestContextualKeywords</code> in internal/parser, and
+<code>ordered_map_index</code> in std/prelude. SPEC §2.9, §3.1 and §8.2 and
+SYNTAX.md §5 and §14 say the rule. The tree-sitter grammar reads
+<code>-&gt; borrow mut</code>.</p>
+</li>
+<li>
+<p><strong>The named powers.</strong> <code>T.pow</code>, <code>checked_pow</code>, <code>wrapping_pow</code> and
+<code>saturating_pow</code> on every integer type, in the checker and both
+backends; <code>math.ipow</code> kept as a call of <code>int.pow</code>. Test: every width,
+overflow trapping at its boundary, in both backends.</p>
+<p><em>Done.</em> <code>IntOp</code> in internal/checker/expr.go names <code>pow</code> beside
+<code>add</code>, <code>sub</code> and <code>mul</code>, with no mode for the one that traps, and
+<code>intOp</code> checks the call: the base of the type named, the exponent a
+<code>u64</code>, and the result a <code>T</code>, or an <code>Option[T]</code> for <code>checked_pow</code>. A
+signed exponent is refused with the conversion to write, and so are
+a number with a unit, whose power would have another unit, and a
+secret, as the power is a loop over the exponent's bits. The power
+is by squaring, squaring only while bits are left, so an overflow is
+exact: once a square overflows the power does too. The C backend
+calls <code>dx_pow_S</code> and <code>dx_pow_overflow_S</code> of each width
+(internal/cgen/runtime/deox_core.h, <code>genPow</code> in body.go), the LLVM
+backend writes the loop in line (<code>pow</code> in llvm.go), and the
+compiler's evaluator computes it modulo 2^bits for the wrapping
+form (<code>intKind.pow</code> in eval.go). <code>math.ipow</code> is <code>int.pow(base, exp
+as u64)</code>. Tested by ok/powers.dx under both backends, in
+<code>TestPrograms</code> and <code>TestLLVMBackend</code>: every width at its boundary,
+(-2)^(w-1) fitting and 2^(w-1) or 2^w not, each form past it, the
+exponents 0 and <code>u64.max</code> against Python, values the compiler
+computed equal to the run time's (and held static data by
+<code>TestStaticData</code>), and a trap at each width; by err/intops.dx and
+<code>TestSecrets</code> for the refusals. SPEC §4.3 and §4.6 and SYNTAX.md §14
+say the rule.</p>
+</li>
+<li>**<code>**</code>.** The token (internal/lexer, internal/token), its precedence
+and the two refusals (internal/parser), the formatter, and the
+checker's three cases. Test: lexer and parser tests, <code>deox fmt</code>
+idempotent on it, <code>a**p</code> refused with its fix, <code>math.pow</code> called
+for floats under <code>mathsame.dx</code>, <code>x ** 100</code> on <code>bigint.Int</code> equal to
+<code>x.pow(100)</code>.</li>
+<li>**<code>ring</code> and <code>field</code>.** The markers in internal/types/types.go and
+<code>implements</code> in internal/checker/checker.go, <code>zero</code> and <code>one</code> on the
+built-in numbers, and the C generator's choice per instance.
+<code>bigint.Int</code> gains <code>Int.zero()</code> and <code>Int.one()</code>. Test: <code>horner</code> over
+<code>int</code>, <code>f64</code> and <code>bigint.Int</code>; <code>Decimal</code> refused with its message; a
+<code>numeric</code> parameter passed to a <code>ring</code> one.</li>
+<li>**<code>std/math/rational</code> and <code>std/math/complex</code>**, a field over
+<code>bigint.Int</code> and a field over <code>f64</code> with <code>scale</code> by <code>f64</code>. Test: a
+generic Gaussian elimination solving the same systems exactly over
+rationals and to a tolerance over <code>f64</code> and complex numbers, with
+vectors drawn by a Python script against <code>fractions</code>, as <code>bigint</code>'s
+are (<code>scripts/bigint_vectors.py</code>).</li>
+</ol>
+<h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
+<ul>
+<li><strong>A matrix times a vector.</strong> <code>m * v</code> with two user types is the next
+thing games and physics ask for. A second fixed shape, <code>fn (m: M)
+apply(v: V) -&gt; V</code>, would give it, at the price of a reader needing
+both types' declarations for one <code>*</code>.</li>
+<li><strong>A user type as the scalar</strong>: a polynomial over rationals is scaled
+by a rational. It works if <code>k * v</code> looks for <code>scale</code> on the other
+operand only when the first has no <code>mul</code> of the shape; whether that
+stays easy to read is unclear.</li>
+<li>**<code>+=</code> on any element.** With a place located once, <code>xs[i] += v</code> on a
+<code>List[Vec3]</code> could be allowed too, where today it is refused for
+reading its target twice.</li>
+<li>**Returned mutable borrows beyond <code>index_mut</code>.** The rule is general;
+a <code>get_mut</code> that returns <code>borrow mut Option[V]</code> is the next candidate.</li>
+<li><strong>Small integers in ring code.</strong> <code>T.one() + T.one()</code> is how <code>2</code> is
+written; a <code>T.from_int(n)</code> would be shorter and is one more function
+every ring must have.</li>
+<li><strong>Units.</strong> docs/units.md gives numbers a unit, and a <code>Vec3</code> of
+metres scaled by a time is a vector of another unit, which the fixed
+result of <code>scale</code>, the type itself, cannot say.</li>
+<li><strong>A vector-space bound,</strong> <code>T: scales[f64]</code>, for generic code over
+types with a scalar, such as an integrator written once for <code>Vec2</code>,
+<code>Vec3</code> and docs/simd.md's <code>Simd[f64, 4]</code>.</li>
+</ul>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>
