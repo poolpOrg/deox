@@ -1,0 +1,13 @@
+// A @noblock function that receives from a channel. htdocs/check.py
+// expects this file to FAIL `deox check` with the message shown on
+// personas.html.
+@noblock
+fn next(ch: chan int) -> int {
+    return <-ch or 0
+}
+
+fn main() {
+    let ch = chan int(1)
+    ch <- 1
+    print(f"{next(ch)}")
+}
