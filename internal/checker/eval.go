@@ -346,7 +346,7 @@ func hostedBuiltin(fn *types.Func) bool {
 	}
 	switch fn.Pkg.Path {
 	case "os", "io", "net", "time", "task", "sync", "atomic", "arena", "runtime", "volatile", "ffi", "web",
-		"math/random", "crypto/rand", "internal/cpu", "hash":
+		"math/random", "crypto/rand", "internal/cpu", "hash", "runtime/sim":
 		return true
 	case "prelude":
 		return fn.Recv == nil && (fn.Name() == "print" || fn.Name() == "eprint" || fn.Name() == "close")
