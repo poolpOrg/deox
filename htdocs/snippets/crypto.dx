@@ -15,9 +15,22 @@ fn mix(a: u32, b: u32) -> u32 {
     return u32.wrapping_add(a, b) ^ u32.wrapping_mul(a, 0x9e3779b9)
 }
 
+// The smaller of two secrets, by a mask: a < b on secrets is all ones or
+// zero, never a branch, and choose_secret keeps one without a jump.
+fn min_secret(a: Secret[u64], b: Secret[u64]) -> Secret[u64] {
+    return subtle.choose_secret(a < b, a, b)
+}
+
+// A tag check over secrets reads every element; only the verdict is public.
+fn forged(tag: []Secret[u8], want: []Secret[u8]) -> bool {
+    return declassify(subtle.equal_secrets(tag, want)) == 0
+}
+
 fn main() -> Result[(), Error] {
     let sk = ed25519.private_key("0123456789abcdef0123456789abcdef")?
     let sig = ed25519.sign(sk, "hello")?
     print(f"{sig.len()} {verify("k", "m", "tag")} {mix(1, 2)}")
+    let k: Secret[u64] = 7
+    print(f"{declassify(min_secret(k, 9))} {forged([1, 2], [1, 2])}")
     return Ok
 }
