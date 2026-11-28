@@ -1,0 +1,23 @@
+// A type that takes decimal literals in its own package only: its
+// from_literal is not pub.
+import "literal"
+
+pub struct Fault {
+    pub text: string
+}
+
+pub fn (f: Fault) message() -> string {
+    return f.text.copy()
+}
+
+pub struct Money {
+    pub cents: i64
+}
+
+fn Money.from_literal(lit: literal.Decimal) -> Result[Money, Fault] {
+    return Err(Fault{ text: lit.format() })
+}
+
+pub fn zero() -> Money {
+    return Money{ cents: 0 }
+}

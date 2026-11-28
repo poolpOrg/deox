@@ -1,6 +1,8 @@
 # Literals for user types: a design sketch
 
-Status: a sketch, not a decision. Nothing of it is implemented. It is
+Status: a sketch, being built step by step. Steps 1 and 2 of "How it
+would be built" are done, the rest is not decided; the *Done*
+paragraphs say what was built and how it is tested. It is
 written to find out whether a literal can become a value of a library's
 type, a decimal, a big integer, a rational, exactly and with its
 errors found when the program is built, and what that asks of the
@@ -350,12 +352,35 @@ Each step stands alone, with its own test:
    u8 = 200 + 100` is a compile error, `1 << 100000000` is refused,
    `0.1 + 0.2` as an `f64` is the double nearest 0.3, and `7 / 2` is
    3 as an `int` and 3.5 as an `f64`.
+
+   *Done.* Constant expressions are folded exactly in the checker
+   (internal/checker/consts.go), in the kind their type asks for, and
+   the backends emit the folded value (`Info.Consts`); SPEC §4.2 says
+   the rule. Tested by `TestExactConstants` and ok/exactconst.dx.
 2. **`std/literal` and the declaration of `from_literal`.** The four
    shapes, the reserved name, `pub` for use outside the package, and
    the kind each shape asks. Touches internal/checker (the
    declaration's check beside `drop`'s), std/literal. Test: each shape
    accepted; a fifth refused, its message naming the four; a constant
    of the wrong kind refused at the literal, before any evaluation.
+
+   *Done.* `std/literal` holds `Integer`, `Decimal` and `Rational` as
+   above, each with a `format()` that prints the constant as written.
+   `checkFromLiteral` (internal/checker/literals.go) holds a
+   `T.from_literal` to its shape where it is declared, naming the four
+   shapes, and asks that `E` has a `message()`. Where a constant stands
+   and a type with `from_literal` is wanted, `literalHint` reads the
+   constant's kind against the shape before anything runs: a float for
+   an `Integer`, a constant with no ending expansion for a `Decimal`
+   (folded in the rational kind, so `1 / 3` is a third there), a string
+   for a number or a number for a string, each refused with the message
+   above; a `from_literal` that is not `pub` is refused from another
+   package. A constant of the right kind is refused too, saying that
+   the conversion at build time is step 3, which waits for
+   docs/consteval.md's evaluator. A type with no `from_literal` keeps
+   its message, with the hint to add one. Tested by err/literal.dx,
+   `TestLiteralPub` over testdata/modules/litpub, and std/literal's
+   tests.
 3. **Conversion at build time.** A literal where a type with
    `from_literal` is wanted is evaluated by docs/consteval.md's
    evaluator; an `Err` is the compile error above; the value is

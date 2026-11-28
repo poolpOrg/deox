@@ -455,7 +455,12 @@ func (c *Checker) assignTo(op *operand, want types.Type, what string, pos token.
 	if c.secretOutOf(op, want, what, pos) {
 		return want
 	}
-	c.errorf(pos, "cannot use %s as %s in %s%s%s", c.describe(op), want, what, c.sliceHint(op, want), staticsHint(want))
+	hint, handled := c.literalHint(op, want)
+	if handled {
+		c.errorf(pos, "%s", hint)
+		return want
+	}
+	c.errorf(pos, "cannot use %s as %s in %s%s%s%s", c.describe(op), want, what, c.sliceHint(op, want), staticsHint(want), hint)
 	return want
 }
 
@@ -1567,14 +1572,22 @@ func (c *Checker) sameType(x, y *operand, e *ast.BinaryExpr) (types.Type, bool) 
 		return xb, true
 	case xu:
 		if !types.Representable(xb, y.typ) {
-			c.errorf(x.pos, "%s constant cannot be used as %s", xb, y.typ)
+			if hint, handled := c.literalHint(x, y.typ); handled {
+				c.errorf(x.pos, "%s", hint)
+			} else {
+				c.errorf(x.pos, "%s constant cannot be used as %s%s", xb, y.typ, hint)
+			}
 			return nil, false
 		}
 		c.recordType(x, y.typ)
 		return y.typ, true
 	case yu:
 		if !types.Representable(yb, x.typ) {
-			c.errorf(y.pos, "%s constant cannot be used as %s", yb, x.typ)
+			if hint, handled := c.literalHint(y, x.typ); handled {
+				c.errorf(y.pos, "%s", hint)
+			} else {
+				c.errorf(y.pos, "%s constant cannot be used as %s%s", yb, x.typ, hint)
+			}
 			return nil, false
 		}
 		c.recordType(y, x.typ)

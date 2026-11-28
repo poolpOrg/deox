@@ -1,0 +1,6 @@
+import "example.com/litpub/money"
+
+fn main() {
+    let price: money.Money = 19.99
+    discard price.cents
+}

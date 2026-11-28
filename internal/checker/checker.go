@@ -1604,6 +1604,17 @@ func (c *Checker) resolveAssoc(p *pkg, fd *funcDecl) {
 	fd.obj.Sig = sig
 	fd.obj.Recv = named // its name: package.Type.name
 	fd.scope = scope
+	if d.Name == "from_literal" {
+		self := types.Type(named)
+		if len(tps) > 0 {
+			args := make([]types.Type, len(tps))
+			for i, tp := range tps {
+				args[i] = tp
+			}
+			self = named.Instantiate(args)
+		}
+		c.checkFromLiteral(named, d, sig, self)
+	}
 	switch {
 	case named.AssocFunc(d.Name) != nil:
 		c.errorf(d.At, "%s.%s is already declared at %s", named, d.Name, named.AssocFunc(d.Name).Pos())

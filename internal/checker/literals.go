@@ -1,6 +1,8 @@
 package checker
 
 import (
+	"fmt"
+	"math/big"
 	"strconv"
 	"strings"
 
@@ -168,6 +170,165 @@ func isCompositeLit(e ast.Expr) bool {
 		return len(x.Elems) > 0
 	}
 	return false
+}
+
+// ---------------------------------------------------------------------------
+// Literals of library types (docs/literals.md)
+
+// A type takes literals through one function on the type, fn
+// T.from_literal(lit: K) -> Result[T, E], whose parameter type K is one
+// of four shapes and says which constants the type takes before
+// anything runs: literal.Integer takes integer constants, literal.Decimal
+// those with an ending decimal expansion, literal.Rational any numeric
+// constant, and string a string literal. The conversion itself runs
+// when the program is built, by the evaluator of docs/consteval.md,
+// which is not built yet: a literal of the right kind is refused
+// saying so, where one of the wrong kind is refused for its kind.
+
+// literalShape names the shape a from_literal's parameter has, or
+// nothing for a type that is none of the four.
+func (c *Checker) literalShape(t types.Type) string {
+	if b, ok := t.(*types.Basic); ok && b.Kind == types.String {
+		return "string"
+	}
+	n, ok := t.(*types.Named)
+	if !ok || n.Obj == nil || n.Obj.Pkg == nil || n.Obj.Pkg.Path != "literal" {
+		return ""
+	}
+	switch n.Obj.Name() {
+	case "Integer", "Decimal", "Rational":
+		return "literal." + n.Obj.Name()
+	}
+	return ""
+}
+
+// checkFromLiteral holds T.from_literal to its one shape: a single
+// borrowed parameter of a literal shape, no type parameter of its own,
+// and a Result of the type and an error with a message, which is what
+// a refused literal reports when the program is built.
+func (c *Checker) checkFromLiteral(named *types.Named, d *ast.FuncDecl, sig *types.Signature, self types.Type) bool {
+	shape := ""
+	if len(sig.Params) == 1 && sig.Params[0].Mode == ast.Borrow {
+		shape = c.literalShape(sig.Params[0].Type)
+	}
+	var errT types.Type
+	ok := shape != "" && len(d.TypeParams) == 0 && !sig.ResultBorrow
+	if ok {
+		rn, isNamed := sig.Result.(*types.Named)
+		if !isNamed || rn.Origin() != c.resultType || len(rn.Args) != 2 || !types.Identical(rn.Args[0], self) {
+			ok = false
+		} else {
+			errT = rn.Args[1]
+		}
+	}
+	if !ok {
+		c.errorf(d.At, "from_literal is reserved for the literals of a type: declare it as fn %s.from_literal(lit: K) -> Result[%s, E], with K one of literal.Integer, literal.Decimal, literal.Rational or string, the shape of the literals %s takes, and E an error with message() (docs/literals.md)", named, named, named)
+		return false
+	}
+	if _, isErr := c.implements(errT, c.errorType); !isErr {
+		c.errorf(d.At, "%s.from_literal returns Result[%s, %s], and %s has no message() -> string: a literal the type refuses is reported when the program is built, with that message; return an error type", named, named, errT, errT)
+		return false
+	}
+	return true
+}
+
+// literalHint says what to report when a constant op stands where a
+// type want of the program's own is wanted and cannot take it. With
+// handled the message is the whole error: want takes literals through
+// from_literal, and op is of the wrong kind, or of the right one, which
+// the evaluator that converts it does not exist for yet. Without it the
+// message is a hint to add to the usual error, or nothing.
+func (c *Checker) literalHint(op *operand, want types.Type) (msg string, handled bool) {
+	n, ok := want.(*types.Named)
+	if !ok || n.Obj == nil || types.IsNumeric(n) {
+		return "", false
+	}
+	if _, isIface := n.Underlying().(*types.Interface); isIface {
+		return "", false
+	}
+	b, isBasic := op.typ.(*types.Basic)
+	untyped := isBasic && b.IsUntyped() && b.Kind != types.UntypedNil
+	strLit := false
+	if op.expr != nil {
+		if lit, ok := unparenExpr(op.expr).(*ast.BasicLit); ok && lit.Kind == token.STRING {
+			strLit = true
+		}
+	}
+	if !untyped && !strLit {
+		return "", false
+	}
+	fn := n.Origin().AssocFunc("from_literal")
+	var shape string
+	if fn != nil && fn.Sig != nil && len(fn.Sig.Params) == 1 {
+		shape = c.literalShape(fn.Sig.Params[0].Type)
+	}
+	if shape == "" {
+		if strLit {
+			return "", false
+		}
+		return fmt.Sprintf("; give %s a from_literal function (docs/literals.md), or convert with a function of its package", n), false
+	}
+	text := constString(op.expr)
+	kind := map[string]string{"literal.Integer": "integer", "literal.Decimal": "decimal", "literal.Rational": "numeric", "string": "string"}[shape]
+	switch {
+	case shape == "string" && !strLit:
+		return fmt.Sprintf("%s is a number, and %s takes string literals (its from_literal takes a string); write a string, or convert at run time", text, n), true
+	case strLit && shape != "string":
+		return fmt.Sprintf("%s is a string, and %s takes %s literals (its from_literal takes a %s); write a number, or parse the text at run time", text, n, kind, shape), true
+	case shape != "string" && b.Kind == types.UntypedRune:
+		return fmt.Sprintf("%s is a rune, and %s takes %s literals (its from_literal takes a %s); write a number", text, n, kind, shape), true
+	case shape == "literal.Integer" && b.Kind != types.UntypedInt:
+		return fmt.Sprintf("%s is not an integer, and %s takes integer literals (its from_literal takes a literal.Integer); write an integer, or divide at run time", text, n), true
+	case shape == "literal.Decimal":
+		// The rational kind: 1 / 3 is a third here, whatever an int
+		// would make of it, and a third has no ending expansion.
+		if v, st := c.fold(op.expr, true, types.Typ[types.F64]); st == folded && !finiteDecimal(v.r) {
+			return fmt.Sprintf("%s has no exact decimal, and %s takes decimal literals (its from_literal takes a literal.Decimal); write the digits you mean, or divide at run time", text, n), true
+		}
+	}
+	if !fn.Pub && c.fn != nil && c.fn.scope != nil && c.currentPkg() != n.Obj.Pkg {
+		return fmt.Sprintf("%s.from_literal is not pub, so a literal becomes a %s in its own package only; declare it pub there", n, n), true
+	}
+	return fmt.Sprintf("%s takes this literal through %s.from_literal, which converts it when the program is built, and that conversion is not built yet (docs/literals.md, step 3); call a function of the type's package instead", n, n), true
+}
+
+// finiteDecimal reports whether r has an ending decimal expansion: its
+// denominator, in lowest terms, has no prime factor but 2 and 5.
+func finiteDecimal(r *big.Rat) bool {
+	d := new(big.Int).Set(r.Denom())
+	two, five := big.NewInt(2), big.NewInt(5)
+	m := new(big.Int)
+	for _, p := range []*big.Int{two, five} {
+		for {
+			q, rem := new(big.Int).QuoRem(d, p, m)
+			if rem.Sign() != 0 {
+				break
+			}
+			d = q
+		}
+	}
+	return d.Cmp(big.NewInt(1)) == 0
+}
+
+// constString spells a constant expression as written, for a message.
+func constString(e ast.Expr) string {
+	switch x := e.(type) {
+	case *ast.BasicLit:
+		switch x.Kind {
+		case token.STRING, token.RAWSTRING:
+			return `"` + x.Lit + `"`
+		case token.RUNE:
+			return "'" + x.Lit + "'"
+		}
+		return x.Lit
+	case *ast.ParenExpr:
+		return "(" + constString(x.X) + ")"
+	case *ast.UnaryExpr:
+		return x.Op.String() + constString(x.X)
+	case *ast.BinaryExpr:
+		return constString(x.X) + " " + x.Op.String() + " " + constString(x.Y)
+	}
+	return "the constant"
 }
 
 // joinedLits records on the result of a join the literals its type came

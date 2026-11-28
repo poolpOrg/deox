@@ -1380,6 +1380,23 @@ allocate nothing; `Map[K, V].with_capacity(n)` is a table that n
 inserts do not rehash, and `strbuf.with_capacity(n)` a builder that n
 bytes do not grow.
 
+**A type of the program's own takes literals through one function on
+the type**, `fn T.from_literal(lit: K) -> Result[T, E]` (docs/literals.md).
+Its parameter type `K` is one of four shapes and says which constants
+the type takes before anything runs: `literal.Integer` integer
+constants, `literal.Decimal` the constants whose decimal expansion
+ends, an integer among them, `literal.Rational` any numeric constant,
+and `string` a string literal. The name is reserved, as `drop` is: a
+`from_literal` of another shape is an error at its declaration, which
+names the four; it must be `pub` for literals outside its package, and
+`E` has a `message()`, which is what a literal the type refuses
+reports. A constant of the wrong kind, `1.5` where a `literal.Integer`
+is taken or `1 / 3` where a `literal.Decimal` is, is refused at the
+literal. The conversion itself runs when the program is built, by the
+evaluator of docs/consteval.md, which is not built yet: until it is, a
+constant of the right kind is refused too, saying so, and a type with
+no `from_literal` is refused with the hint to declare one.
+
 **A constant expression is exact.** An expression of untyped constants
 is evaluated by the compiler, without rounding or overflow, in the
 arithmetic of the type it takes: an integer type divides as integers
@@ -2165,7 +2182,8 @@ The library is laid out as Go's is: `crypto/` (every hash, cipher, key
 and protocol, those Go keeps in golang.org/x/crypto included),
 `encoding/` (`base64`, `hex`, `binary`, `json`, `pem`), `compress/`,
 `archive/tar` and `archive/zip`, `hash/`, `math/` (`bigint`, `decimal`,
-`random`), `net/` (`http`, `https`, `http2`, `url`, `websocket`, `wss`),
+`random`), `literal` (the shapes a type takes a literal in, §4.2),
+`net/` (`http`, `https`, `http2`, `url`, `websocket`, `wss`),
 `os/` (`process`, `pty`, `term`), `path/winpath` and `database/`, the
 rest at the top. A package is named by the last element of its path, so
 `import "crypto/sha256"` is used as `sha256`; where Go's name differs

@@ -1,0 +1,93 @@
+// The shapes a type takes a literal in. A type that declares
+// `fn T.from_literal(lit: K) -> Result[T, E]` is handed, where a
+// literal stands and a T is wanted, the constant in one of these three
+// forms or as a string; which one K is says what constants the type
+// takes, before anything runs (docs/literals.md):
+//
+//   pub fn Decimal.from_literal(lit: literal.Decimal) -> Result[Decimal, Error] {
+//       let d = parse(f"{lit.digits}e-{lit.scale}")?
+//       return Ok(if lit.neg { d.neg() } else { d })
+//   }
+//
+// Each carries the value as decimal digits, the one form every numeric
+// library can already read: an Integer takes integer constants, a
+// Decimal the constants whose decimal expansion ends, a Rational any
+// numeric constant. The conversion runs when the program is built, so
+// a literal the type refuses is a compile error with the library's
+// message.
+
+/// An integer constant: a sign and its magnitude in decimal digits.
+pub struct Integer {
+    /// Negative; never set on zero.
+    pub neg: bool
+    /// The magnitude in decimal, with no leading zero: "0" for zero.
+    pub digits: string
+}
+
+/// The constant as it was written: "-123".
+pub fn (i: Integer) format() -> string {
+    if i.neg {
+        return "-" + i.digits
+    }
+    return i.digits.copy()
+}
+
+/// A constant with an ending decimal expansion: the value is digits
+/// divided by 10 to the scale. One written as a literal keeps its
+/// digits as written, so 1.50 is digits "150" at scale 2, which matters
+/// to a type that keeps scales; one computed has the smallest scale
+/// that is exact.
+pub struct Decimal {
+    /// Negative; never set on zero.
+    pub neg: bool
+    /// The coefficient in decimal, with no leading zero but for "0".
+    pub digits: string
+    /// The number of digits after the point.
+    pub scale: u32
+}
+
+/// The constant as it was written: "1.50", "-0.05", "7".
+pub fn (d: Decimal) format() -> string {
+    let mut sb = strbuf()
+    if d.neg {
+        sb.push("-")
+    }
+    let n = d.digits.len()
+    let scale = size(d.scale)
+    if scale == 0 {
+        sb.push(d.digits)
+    } else if n <= scale {
+        sb.push("0.")
+        sb.push_repeat('0', scale - n)
+        sb.push(d.digits)
+    } else {
+        sb.push(d.digits[0..n - scale])
+        sb.push(".")
+        sb.push(d.digits[n - scale..n])
+    }
+    return sb.into_string()
+}
+
+/// Any numeric constant, as a fraction in lowest terms.
+pub struct Rational {
+    /// Negative; never set on zero.
+    pub neg: bool
+    /// The numerator in decimal, with no leading zero but for "0".
+    pub num: string
+    /// The denominator in decimal, at least "1".
+    pub den: string
+}
+
+/// The constant as a fraction: "-1/3", or "7" when the denominator is 1.
+pub fn (r: Rational) format() -> string {
+    let mut sb = strbuf()
+    if r.neg {
+        sb.push("-")
+    }
+    sb.push(r.num)
+    if r.den != "1" {
+        sb.push("/")
+        sb.push(r.den)
+    }
+    return sb.into_string()
+}

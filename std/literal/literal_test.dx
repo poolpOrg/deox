@@ -1,0 +1,19 @@
+@test fn integer_formats_as_written() {
+    assert(Integer{ neg: false, digits: "0" }.format() == "0", "zero")
+    assert(Integer{ neg: false, digits: "123" }.format() == "123", "positive")
+    assert(Integer{ neg: true, digits: "57896044618658097711785492504343953926634992332820282019728792003956564819949" }.format() == "-57896044618658097711785492504343953926634992332820282019728792003956564819949", "a large negative")
+}
+
+@test fn decimal_keeps_its_scale() {
+    assert(Decimal{ neg: false, digits: "150", scale: 2 }.format() == "1.50", "the scale as written")
+    assert(Decimal{ neg: true, digits: "5", scale: 2 }.format() == "-0.05", "leading zeros")
+    assert(Decimal{ neg: false, digits: "7", scale: 0 }.format() == "7", "an integer")
+    assert(Decimal{ neg: false, digits: "1999", scale: 2 }.format() == "19.99", "a price")
+    assert(Decimal{ neg: false, digits: "0", scale: 3 }.format() == "0.000", "zero at a scale")
+}
+
+@test fn rational_is_a_fraction() {
+    assert(Rational{ neg: true, num: "1", den: "3" }.format() == "-1/3", "a third")
+    assert(Rational{ neg: false, num: "7", den: "1" }.format() == "7", "an integer")
+    assert(Rational{ neg: false, num: "0", den: "1" }.format() == "0", "zero")
+}

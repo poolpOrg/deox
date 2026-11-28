@@ -28,7 +28,9 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>literals.md</b></nav>
 <main>
 <h1 id="literals-for-user-types-a-design-sketch"><a href="#literals-for-user-types-a-design-sketch">Literals for user types: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. Nothing of it is implemented. It is
+<p>Status: a sketch, being built step by step. Steps 1 and 2 of "How it
+would be built" are done, the rest is not decided; the <em>Done</em>
+paragraphs say what was built and how it is tested. It is
 written to find out whether a literal can become a value of a library's
 type, a decimal, a big integer, a rational, exactly and with its
 errors found when the program is built, and what that asks of the
@@ -306,7 +308,8 @@ arithmetic of <code>1/3</code> before the evaluation.</li>
 <h2 id="how-it-would-be-built"><a href="#how-it-would-be-built">How it would be built</a></h2>
 <p>Each step stands alone, with its own test:</p>
 <ol>
-<li><strong>Exact constants in the checker.</strong> An untyped operand carries its
+<li>
+<p><strong>Exact constants in the checker.</strong> An untyped operand carries its
 value, a <code>big.Int</code> or a <code>big.Rat</code>, and <code>binary</code>, <code>unary</code> and the
 conversions fold constants in the kind their context asks for;
 <code>recordType</code> checks the final value where <code>checkLiteralFits</code> now
@@ -317,13 +320,37 @@ literals.go), internal/types, internal/cgen. Test: <code>TestExactConstants</cod
 <code>let b: int = (1 &lt;&lt; 70) &gt;&gt; 68</code> is 4 under both backends, <code>let a:
 u8 = 200 + 100</code> is a compile error, <code>1 &lt;&lt; 100000000</code> is refused,
 <code>0.1 + 0.2</code> as an <code>f64</code> is the double nearest 0.3, and <code>7 / 2</code> is
-3 as an <code>int</code> and 3.5 as an <code>f64</code>.</li>
-<li>**<code>std/literal</code> and the declaration of <code>from_literal</code>.** The four
+3 as an <code>int</code> and 3.5 as an <code>f64</code>.</p>
+<p><em>Done.</em> Constant expressions are folded exactly in the checker
+(internal/checker/consts.go), in the kind their type asks for, and
+the backends emit the folded value (<code>Info.Consts</code>); SPEC §4.2 says
+the rule. Tested by <code>TestExactConstants</code> and ok/exactconst.dx.</p>
+</li>
+<li>
+<p>**<code>std/literal</code> and the declaration of <code>from_literal</code>.** The four
 shapes, the reserved name, <code>pub</code> for use outside the package, and
 the kind each shape asks. Touches internal/checker (the
 declaration's check beside <code>drop</code>'s), std/literal. Test: each shape
 accepted; a fifth refused, its message naming the four; a constant
-of the wrong kind refused at the literal, before any evaluation.</li>
+of the wrong kind refused at the literal, before any evaluation.</p>
+<p><em>Done.</em> <code>std/literal</code> holds <code>Integer</code>, <code>Decimal</code> and <code>Rational</code> as
+above, each with a <code>format()</code> that prints the constant as written.
+<code>checkFromLiteral</code> (internal/checker/literals.go) holds a
+<code>T.from_literal</code> to its shape where it is declared, naming the four
+shapes, and asks that <code>E</code> has a <code>message()</code>. Where a constant stands
+and a type with <code>from_literal</code> is wanted, <code>literalHint</code> reads the
+constant's kind against the shape before anything runs: a float for
+an <code>Integer</code>, a constant with no ending expansion for a <code>Decimal</code>
+(folded in the rational kind, so <code>1 / 3</code> is a third there), a string
+for a number or a number for a string, each refused with the message
+above; a <code>from_literal</code> that is not <code>pub</code> is refused from another
+package. A constant of the right kind is refused too, saying that
+the conversion at build time is step 3, which waits for
+docs/consteval.md's evaluator. A type with no <code>from_literal</code> keeps
+its message, with the hint to add one. Tested by err/literal.dx,
+<code>TestLiteralPub</code> over testdata/modules/litpub, and std/literal's
+tests.</p>
+</li>
 <li><strong>Conversion at build time.</strong> A literal where a type with
 <code>from_literal</code> is wanted is evaluated by docs/consteval.md's
 evaluator; an <code>Err</code> is the compile error above; the value is
