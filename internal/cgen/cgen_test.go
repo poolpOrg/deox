@@ -1350,7 +1350,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/declwords.dx", must: true},
 		{file: "../checker/testdata/ok/noinline.dx", must: true},
 		{file: "../checker/testdata/ok/guards.dx", must: true},
-		{file: "../../docs/tutorial/code/07_handles.dx", must: true},
+		{file: "../../docs/tutorial/code/10_handles.dx", must: true},
 		{file: "../checker/testdata/ok/tartrunc.dx", must: true},
 		{file: "../checker/testdata/ok/intoinner.dx", must: true},
 		{file: "../checker/testdata/ok/matchmut.dx", must: true},

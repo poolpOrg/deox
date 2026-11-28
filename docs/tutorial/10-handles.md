@@ -1,4 +1,4 @@
-# 7. Handles: ref, ref mut and weak
+# 10. Handles: ref, ref mut and weak
 
 One owner per value covers most programs. It does not cover a tree
 whose nodes are shared, a graph, or a child that points back at its
@@ -16,7 +16,7 @@ parent. For those there are counted handles.
 Fields and methods are reached through a handle directly, with no
 dereference to write.
 
-```dx file=code/07_handles.dx
+```dx file=code/10_handles.dx
 // An expression tree: each node is shared, never changed. That is a ref.
 enum Expr {
     Num(value: int)
@@ -75,7 +75,7 @@ fn main() {
 }
 ```
 
-```text output=code/07_handles.dx
+```text output=code/10_handles.dx
 (2 + 3) * 2 = 10
 root/src/lib
 1 child, 1 grandchild
@@ -120,4 +120,4 @@ Between tasks, prefer a channel (next chapter). A `ref` to shareable
 data may cross tasks; mutable state shared between tasks goes in a
 `sync.Mutex`, which is itself a handle.
 
-Next: [tasks, channels, select and context](08-tasks.md).
+Next: [tasks, channels, select and context](11-tasks.md).

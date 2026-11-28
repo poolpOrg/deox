@@ -1,4 +1,4 @@
-# 9. Modules, packages and the tools
+# 12. Modules, packages and the tools
 
 ## Packages
 
@@ -8,7 +8,7 @@ there is no package line: the package's name is the directory's name.
 
 Here is a package `slug`, in a directory `textkit/slug`:
 
-```dx file=code/09_modules/textkit/slug/slug.dx
+```dx file=code/12_modules/textkit/slug/slug.dx
 // Slugs: text made safe for a URL path.
 //
 //   slug.make("Hello, World!")   // "hello-world"
@@ -58,7 +58,7 @@ deox doc -html -o site slug
 A module is a directory tree with an `deox.mod` at its root. The file
 gives the module its import prefix:
 
-```text file=code/09_modules/textkit/deox.mod
+```text file=code/12_modules/textkit/deox.mod
 module example.com/textkit
 ```
 
@@ -70,12 +70,12 @@ manifest.
 A second module, `app`, uses the first. Its manifest names the
 dependency and where to find it, here a directory next to it:
 
-```text file=code/09_modules/app/deox.mod
+```text file=code/12_modules/app/deox.mod
 module example.com/app
 require example.com/textkit ../textkit
 ```
 
-```dx file=code/09_modules/app/cmd/slugify/main.dx
+```dx file=code/12_modules/app/cmd/slugify/main.dx
 import "example.com/textkit/slug"
 import "os"
 
@@ -159,7 +159,7 @@ A test is a function marked `@test` in a file whose name ends in
 returning an `Err`. Test files are part of the package, so they see its
 private names.
 
-```dx file=code/09_modules/textkit/slug/slug_test.dx
+```dx file=code/12_modules/textkit/slug/slug_test.dx
 import "strings"
 
 @test fn plain_words() {
@@ -182,7 +182,7 @@ import "strings"
 deox test slug
 ```
 
-```text test=code/09_modules/textkit/slug
+```text test=code/12_modules/textkit/slug
 ok   plain_words (1ms)
 ok   is_bounded (1ms)
 ok: 2 passed
@@ -264,7 +264,7 @@ Any program writes a CPU profile when `DEOX_CPUPROFILE` names a file,
 and `deox prof` reads it. Build with `-profile` to get whole call
 stacks. Take a program that is slow on purpose:
 
-```dx file=code/09_profile.dx
+```dx file=code/12_profile.dx
 fn is_prime(n: int) -> bool {
     if n < 2 { return false }
     mut d = 2
@@ -394,4 +394,4 @@ vendor` copies a module's dependencies under `vendor/`, from which it
 is then built without the network. `deox lsp` is the language
 server your editor talks to.
 
-Next: [calling C](10-calling-c.md).
+Next: [calling C](13-calling-c.md).

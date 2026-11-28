@@ -1,6 +1,6 @@
-# 5. Collections, strings and slices
+# 8. Collections, strings and slices
 
-```dx file=code/05_collections.dx
+```dx file=code/08_collections.dx
 import "strings"
 
 fn sum(xs: []int) -> int {
@@ -50,7 +50,7 @@ fn main() {
 }
 ```
 
-```text output=code/05_collections.dx
+```text output=code/08_collections.dx
 15 28 5
 ada, edsger, grace
 3 0 true
@@ -105,7 +105,7 @@ compiler says so if you forget.
 
 ## Taking out and putting back
 
-```dx file=code/05_places.dx
+```dx file=code/08_places.dx
 struct Worker {
     name: string
     job: Option[string]
@@ -139,7 +139,7 @@ fn main() {
 }
 ```
 
-```text output=code/05_places.dx
+```text output=code/08_places.dx
 ada left compile to grace; job is none: true
 right left
 700077
@@ -180,4 +180,4 @@ adapters over anything with a `next` method; `collect` makes a `List`,
 and `fold`, `count`, `any` and `all` consume one. A plain `for` loop is
 just as good and often reads better.
 
-Next: [generics and interfaces](06-generics-and-interfaces.md).
+Next: [generics and interfaces](09-generics-and-interfaces.md).

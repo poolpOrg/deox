@@ -1,4 +1,4 @@
-# 4. Ownership, told by the compiler
+# 7. Ownership, told by the compiler
 
 There is no garbage collector. Every value has one owner, and it is
 freed when its owner goes out of scope. The compiler keeps track, and
@@ -15,7 +15,7 @@ was made in, and a copy is always written out.
 A parameter marked `own` takes the value. After the call the caller no
 longer has it.
 
-```dx fails=code/04_moved.dx
+```dx fails=code/07_moved.dx
 struct Conn {
     name: string
 }
@@ -32,7 +32,7 @@ fn main() {
 ```
 
 ```text error
-code/04_moved.dx:12:11: c was moved at line 11 and cannot be used again; call c.copy() at line 11 if both uses are needed
+code/07_moved.dx:12:11: c was moved at line 11 and cannot be used again; call c.copy() at line 11 if both uses are needed
 1 error(s)
 ```
 
@@ -49,7 +49,7 @@ the caller keeps the value and nothing is copied. A function that
 changes its argument declares it `mut`, and the call marks the
 argument with `&` so that the change is visible where it happens.
 
-```dx fails=code/04_mut.dx
+```dx fails=code/07_mut.dx
 fn add_header(buf: mut strbuf, key: string, value: string) {
     buf.push(f"{key}: {value}\n")
 }
@@ -62,7 +62,7 @@ fn main() {
 ```
 
 ```text error
-code/04_mut.dx:7:16: parameter buf of add_header is mut; pass it as &buf
+code/07_mut.dx:7:16: parameter buf of add_header is mut; pass it as &buf
 1 error(s)
 ```
 
@@ -71,7 +71,7 @@ code/04_mut.dx:7:16: parameter buf of add_header is mut; pass it as &buf
 A parameter may have a default, and the last one may take any number
 of arguments.
 
-```dx file=code/04_defaults.dx
+```dx file=code/07_defaults.dx
 import "path"
 
 fn banner(text: string, width: size = 20, fill: string = "-") -> string {
@@ -105,7 +105,7 @@ fn main() {
 }
 ```
 
-```text output=code/04_defaults.dx
+```text output=code/07_defaults.dx
 defaults -----------
 narrow ---
 named ==============
@@ -133,7 +133,7 @@ what is given away.
 
 ## let is not mut
 
-```dx fails=code/04_assign.dx
+```dx fails=code/07_assign.dx
 fn main() {
     let total = 0
     for i in 0..10 {
@@ -144,7 +144,7 @@ fn main() {
 ```
 
 ```text error
-code/04_assign.dx:4:9: cannot assign to total: it was declared with let; declare it with mut
+code/07_assign.dx:4:9: cannot assign to total: it was declared with let; declare it with mut
 1 error(s)
 ```
 
@@ -155,7 +155,7 @@ in a variable that outlives the loop body would keep a borrow alive, so
 it is refused. The compiler reports it from both sides, the variable
 and the value:
 
-```dx fails=code/04_keep.dx
+```dx fails=code/07_keep.dx
 fn longest(words: List[string]) -> string {
     mut best = ""
     for w in words {
@@ -175,8 +175,8 @@ fn main() {
 ```
 
 ```text error
-code/04_keep.dx:5:20: cannot store a borrow in best; call .copy() for an owned value
-code/04_keep.dx:5:20: cannot assign to best with a borrow of w; call w.copy() to get an owned value, or pass ownership of w with own
+code/07_keep.dx:5:20: cannot store a borrow in best; call .copy() for an owned value
+code/07_keep.dx:5:20: cannot assign to best with a borrow of w; call w.copy() to get an owned value, or pass ownership of w with own
 2 error(s)
 ```
 
@@ -184,7 +184,7 @@ code/04_keep.dx:5:20: cannot assign to best with a borrow of w; call w.copy() to
 field: a struct owns what it holds, so it cannot hold a slice, which is
 a borrow of someone else's storage.
 
-```dx fails=code/04_field.dx
+```dx fails=code/07_field.dx
 struct View {
     window: []u8
 }
@@ -197,8 +197,8 @@ fn main() {
 ```
 
 ```text error
-code/04_field.dx:2:13: field window is a slice, which is a borrow; a struct cannot hold a borrow (SPEC §2.2). Store a List or an owned array instead
-code/04_field.dx:7:31: a slice is a borrow of the storage it views and cannot be kept in a struct (SPEC §2.2); keep a List or an array, or the bounds, and slice where the view is used
+code/07_field.dx:2:13: field window is a slice, which is a borrow; a struct cannot hold a borrow (SPEC §2.2). Store a List or an owned array instead
+code/07_field.dx:7:31: a slice is a borrow of the storage it views and cannot be kept in a struct (SPEC §2.2); keep a List or an array, or the bounds, and slice where the view is used
 2 error(s)
 ```
 
@@ -207,7 +207,7 @@ code/04_field.dx:7:31: a slice is a borrow of the storage it views and cannot be
 While `n` borrows from `names`, the list is read-only. A `push` could
 move its storage and leave `n` pointing nowhere.
 
-```dx fails=code/04_loop.dx
+```dx fails=code/07_loop.dx
 fn main() {
     mut names = List[string]()
     names.push("ada")
@@ -222,7 +222,7 @@ fn main() {
 ```
 
 ```text error
-code/04_loop.dx:7:13: cannot call push on names while n borrows from it (declared at line 5); names is read-only until n goes out of scope
+code/07_loop.dx:7:13: cannot call push on names while n borrows from it (declared at line 5); names is read-only until n goes out of scope
 1 error(s)
 ```
 
@@ -232,7 +232,7 @@ loop over indices.
 The same rule covers one call: a value cannot be passed both to change
 and to read.
 
-```dx fails=code/04_alias.dx
+```dx fails=code/07_alias.dx
 fn append_all(dst: mut List[int], src: List[int]) {
     for x in src {
         dst.push(x)
@@ -248,7 +248,7 @@ fn main() {
 ```
 
 ```text error
-code/04_alias.dx:10:21: xs is borrowed mutably and used again in the same call; evaluate the other use into a variable first
+code/07_alias.dx:10:21: xs is borrowed mutably and used again in the same call; evaluate the other use into a variable first
 1 error(s)
 ```
 
@@ -256,7 +256,7 @@ code/04_alias.dx:10:21: xs is borrowed mutably and used again in the same call; 
 
 Not ownership, but the same compiler: a `Result` must be used.
 
-```dx fails=code/04_discard.dx
+```dx fails=code/07_discard.dx
 import "os"
 
 fn main() {
@@ -266,13 +266,13 @@ fn main() {
 ```
 
 ```text error
-code/04_discard.dx:4:14: this Result is unused; propagate it with ?, match on it, use or, or write discard in front of it
+code/07_discard.dx:4:14: this Result is unused; propagate it with ?, match on it, use or, or write discard in front of it
 1 error(s)
 ```
 
 ## The three modes together
 
-```dx file=code/04_modes.dx
+```dx file=code/07_modes.dx
 struct Conn {
     name: string
     sent: int
@@ -322,7 +322,7 @@ fn main() {
 }
 ```
 
-```text output=code/04_modes.dx
+```text output=code/07_modes.dx
 db (5 sent)
 closing db
 db (5 sent)
@@ -347,6 +347,6 @@ The rules in one place:
 - `.copy()` is the only thing that copies, and you always see it.
 
 When data really has several owners, or points back at its parent, you
-want a handle: [chapter 7](07-handles.md).
+want a handle: [chapter 10](10-handles.md).
 
-Next: [collections, strings and slices](05-collections.md).
+Next: [collections, strings and slices](08-collections.md).

@@ -1,9 +1,9 @@
-# 3. Structs, enums, match and errors
+# 6. Structs, enums, match and errors
 
 A small bank account, driven by text commands. The whole program first;
 the sections below walk through it.
 
-```dx file=code/03_types.dx
+```dx file=code/06_types.dx
 import "strings"
 
 struct Account {
@@ -93,7 +93,7 @@ fn main() {
 }
 ```
 
-```text output=code/03_types.dx
+```text output=code/06_types.dx
 deposit 50: ok, ada: 150
 withdraw 500: need 500, have 150
 withdraw ten: ten is not an amount
@@ -134,7 +134,7 @@ enum, as in `let c = Command.Close`, name it.
 `match` takes an enum apart. The patterns name the variants and bind
 their fields:
 
-```dx part=code/03_types.dx
+```dx part=code/06_types.dx
 fn (e: BankError) message() -> string {
     return match e {
         Insufficient(needed, available) => f"need {needed}, have {available}"
@@ -151,7 +151,7 @@ the missing case. Add a variant later and the compiler points at every
 
 ## More of match, and operators of your own
 
-```dx file=code/03_patterns.dx
+```dx file=code/06_patterns.dx
 struct Money {
     cents: i64
 }
@@ -205,7 +205,7 @@ fn main() {
 }
 ```
 
-```text output=code/03_patterns.dx
+```text output=code/06_patterns.dx
 ok, redirect 302, round 500, other
 4.00 and back: 3.50
 2 items, 4.00
@@ -253,7 +253,7 @@ per way to fail, and a `message()` method for people.
 `?` after a call propagates: if the result is an `Err`, the function
 returns it at once; otherwise the expression is the value.
 
-```dx part=code/03_types.dx
+```dx part=code/06_types.dx
 fn run(a: mut Account, line: string) -> Result[(), BankError] {
     let c = Command.parse(line)?
     a.apply(c)?
@@ -279,4 +279,4 @@ way out. `fn main() -> Result[(), Error]` prints the error and exits
 with a non-zero status. The last chapter uses all of this;
 [`examples/errors.dx`](../../examples/errors.dx) is a tour of it.
 
-Next: [ownership](04-ownership.md).
+Next: [ownership](07-ownership.md).
