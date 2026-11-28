@@ -1,0 +1,815 @@
+// Dense n-dimensional arrays of numbers: Tensor[T], with the element
+// type in the type and the shape a value.
+//
+//   let x = tensor.from[f32]([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3])
+//   let w = tensor.full[f32]([3, 2], 0.5)
+//   let y = x.matmul(w)                     // [2, 2]
+//   let z = (y + y) * 0.5 - y               // element by element, all zeros
+//   print(f"{y.shape_text()} {y.at([1, 0])}")   // [2, 2] 7.5
+//
+// The elements are contiguous and row-major, in C's order, and a
+// tensor is a value: it moves, it is copied by copy() only, and every
+// operation returns a new tensor and changes none of its operands but
+// the in-place forms, add_from, sub_from, mul_from and scale_by.
+// There are no views: transpose, slice and expand copy, and reshape
+// moves the buffer, so it is free. row(i) and data() are borrows of the
+// buffer, and into_list() and from_list() move it out and back, which
+// is how a kernel changes the elements of a tensor it owns.
+//
+// Shapes are not broadcast. a + b wants two equal shapes, and a bias
+// added to every row is x.add_rows(b), or x + b.expand(x.shape()). A
+// mismatch panics, as an index out of range does, with both shapes and
+// the call that was likely meant.
+//
+// +, -, * and / are element by element (* is not the product of
+// matrices, matmul is), -t negates, and t * k, k * t and t / k scale
+// by a number of the element type. The element functions, exp, log,
+// tanh, sqrt and softmax, compute in f64 and round to T, and are meant
+// for the float types.
+//
+// The kernels here are written once over T, scalar. The vector kernels
+// for f32 and f64 are the next step of docs/tensors.md.
+
+import "math"
+
+/// An n-dimensional array of numbers of type T.
+pub struct Tensor[T: numeric] {
+    // One size per axis; empty for a scalar, which has one element.
+    dims: List[size]
+    // The elements, in row-major order; as many as the product of dims.
+    elems: List[T]
+}
+
+// --- Construction ---------------------------------------------------
+
+/// A tensor of the given shape holding a copy of data, in row-major
+/// order. Panics when data does not have as many elements as the shape.
+///
+/// Example:
+///     let m = tensor.from[int]([1, 2, 3, 4, 5, 6], [2, 3])
+///     assert(m.at([1, 0]) == 4, "row 1, column 0")
+pub fn from[T: numeric](data: []T, shape: []size) -> Tensor[T] {
+    let mut elems = List[T].with_capacity(data.len())
+    for x in data { elems.push(x) }
+    return from_list(elems, shape)
+}
+
+/// A tensor of the given shape over the list, which it takes without
+/// copying. Panics when the list does not have as many elements as the
+/// shape.
+pub fn from_list[T: numeric](elems: own List[T], shape: []size) -> Tensor[T] {
+    let n = count(shape)
+    if n != elems.len() {
+        panic(from_message(elems.len(), shape))
+    }
+    return Tensor[T]{ dims: to_list(shape), elems: elems }
+}
+
+/// A tensor of the given shape whose every element is x.
+pub fn full[T: numeric](shape: []size, x: T) -> Tensor[T] {
+    let n = count(shape)
+    let mut elems = List[T].with_capacity(n)
+    for _ in 0..n { elems.push(x) }
+    return Tensor[T]{ dims: to_list(shape), elems: elems }
+}
+
+/// A tensor of the given shape whose every element is zero.
+pub fn zeros[T: numeric](shape: []size) -> Tensor[T] {
+    return full(shape, T())
+}
+
+/// A tensor of the given shape whose every element is one.
+pub fn ones[T: numeric](shape: []size) -> Tensor[T] {
+    return full(shape, 1 as u8 as T)
+}
+
+/// The tensors joined along an axis. They have one rank, and equal
+/// sizes on every other axis. Panics when there are none, or when the
+/// shapes do not allow it.
+///
+/// Example:
+///     let a = tensor.from[int]([1, 2], [1, 2])
+///     let b = tensor.from[int]([3, 4], [1, 2])
+///     assert(tensor.concat([a, b], 0).shape_text() == "[2, 2]", "two rows")
+pub fn concat[T: numeric](ts: []Tensor[T], axis: size) -> Tensor[T] {
+    if ts.len() == 0 {
+        panic("concat of no tensors: give at least one")
+    }
+    let first = ts[0].dims[..]
+    check_axis("concat", first, axis)
+    let mut along: size = 0
+    for t in ts {
+        if !same_except(first, t.dims[..], axis) {
+            panic(concat_message(first, t.dims[..], axis))
+        }
+        along += t.dims[axis]
+    }
+    let outer = count(first[..axis])
+    let inner = count(first[axis + 1..])
+    let mut dims = to_list(first)
+    dims[axis] = along
+    let mut elems = List[T].with_capacity(outer * along * inner)
+    for o in 0..outer {
+        for t in ts {
+            let block = t.dims[axis] * inner
+            for x in t.elems[o * block..(o + 1) * block] { elems.push(x) }
+        }
+    }
+    return Tensor[T]{ dims: dims, elems: elems }
+}
+
+/// The tensors, of one shape, stacked along a new axis placed at axis:
+/// n tensors of shape [2, 3] stack into [n, 2, 3] at axis 0. Panics
+/// when there are none, or when their shapes differ.
+pub fn stack[T: numeric](ts: []Tensor[T], axis: size) -> Tensor[T] {
+    if ts.len() == 0 {
+        panic("stack of no tensors: give at least one")
+    }
+    let first = ts[0].dims[..]
+    if axis > first.len() {
+        panic(f"stack at axis {axis} of tensors of rank {first.len()}: the axis is at most {first.len()}")
+    }
+    for t in ts {
+        if !same_shape(first, t.dims[..]) {
+            panic(f"stack of tensors of shapes {shape_string(first)} and {shape_string(t.dims[..])}: they must have one shape")
+        }
+    }
+    let outer = count(first[..axis])
+    let inner = count(first[axis..])
+    let mut dims = List[size]()
+    for i in 0..axis { dims.push(first[i]) }
+    dims.push(ts.len())
+    for i in axis..first.len() { dims.push(first[i]) }
+    let mut elems = List[T].with_capacity(outer * ts.len() * inner)
+    for o in 0..outer {
+        for t in ts {
+            for x in t.elems[o * inner..(o + 1) * inner] { elems.push(x) }
+        }
+    }
+    return Tensor[T]{ dims: dims, elems: elems }
+}
+
+// --- Shape and elements ---------------------------------------------
+
+/// The size of each axis; its length is the rank.
+pub fn (t: Tensor[T]) shape() -> borrow []size {
+    return t.dims[..]
+}
+
+/// The shape as text, "[2, 3]".
+pub fn (t: Tensor[T]) shape_text() -> string {
+    return shape_string(t.dims[..])
+}
+
+/// The number of axes.
+pub fn (t: Tensor[T]) rank() -> size {
+    return t.dims.len()
+}
+
+/// The number of elements, the product of the shape.
+pub fn (t: Tensor[T]) len() -> size {
+    return t.elems.len()
+}
+
+/// The elements, in row-major order.
+pub fn (t: Tensor[T]) data() -> borrow []T {
+    return t.elems[..]
+}
+
+/// The elements, moved out as a list in row-major order; from_list
+/// moves them back.
+pub fn (t: own Tensor[T]) into_list() -> List[T] {
+    let Tensor{ dims, elems } = t
+    return elems
+}
+
+/// The element at an index, one per axis. Panics when the index does
+/// not have one per axis or one is out of range.
+pub fn (t: Tensor[T]) at(index: []size) -> T {
+    return t.elems[t.offset("at", index)]
+}
+
+/// Sets the element at an index, one per axis, to x. Panics as at does.
+pub fn (t: mut Tensor[T]) set(index: []size, x: T) {
+    let k = t.offset("set", index)
+    t.elems[k] = x
+}
+
+/// Row i over the last axis: the elements whose indices but the last
+/// make the i-th index of the leading axes in row-major order. For a
+/// matrix it is row i. Panics on a scalar and when i is out of range.
+pub fn (t: Tensor[T]) row(i: size) -> borrow []T {
+    if t.dims.len() == 0 {
+        panic("row of a scalar, a tensor of rank 0: it has no rows")
+    }
+    let n = t.dims[t.dims.len() - 1]
+    let rows = if n == 0 { 0 } else { t.elems.len() / n }
+    if i >= rows {
+        panic(f"row({i}) of a tensor of shape {shape_string(t.dims[..])}, which has {rows} rows")
+    }
+    return t.elems[i * n..(i + 1) * n]
+}
+
+/// The same elements in another shape of as many elements; the buffer
+/// moves and nothing is copied. Panics when the counts differ.
+///
+/// Example:
+///     let v = tensor.from[int]([1, 2, 3, 4, 5, 6], [6])
+///     assert(v.reshape([2, 3]).at([1, 2]) == 6, "the last element")
+pub fn (t: own Tensor[T]) reshape(shape: []size) -> Tensor[T] {
+    if count(shape) != t.elems.len() {
+        panic(f"reshape of {shape_string(t.dims[..])} ({t.elems.len()} elements) to {shape_string(shape)} ({count(shape)} elements)")
+    }
+    let Tensor{ dims, elems } = t
+    return Tensor[T]{ dims: to_list(shape), elems: elems }
+}
+
+/// The tensor with its axes in reverse order: for a matrix the rows
+/// become the columns. Copies the elements.
+pub fn (t: Tensor[T]) transpose() -> Tensor[T] {
+    let r = t.dims.len()
+    let mut dims = List[size]()
+    for i in 0..r { dims.push(t.dims[r - 1 - i]) }
+    // The stride in t of each axis of the result.
+    let src = strides(t.dims[..])
+    let mut step = List[size]()
+    for i in 0..r { step.push(src[r - 1 - i]) }
+    let mut elems = List[T].with_capacity(t.elems.len())
+    let mut index = List[size]()
+    for _ in 0..r { index.push(0) }
+    for _ in 0..t.elems.len() {
+        let mut k: size = 0
+        for a in 0..r { k += index[a] * step[a] }
+        elems.push(t.elems[k])
+        next_index(&index, dims[..])
+    }
+    return Tensor[T]{ dims: dims, elems: elems }
+}
+
+/// The elements from start up to end on one axis, all of the others.
+/// Copies them. Panics when the axis or the range is out of the shape.
+///
+/// Example:
+///     let m = tensor.from[int]([1, 2, 3, 4, 5, 6], [2, 3])
+///     assert(m.slice(1, 1, 3).data()[0] == 2, "columns 1 and 2")
+pub fn (t: Tensor[T]) slice(axis: size, start: size, end: size) -> Tensor[T] {
+    check_axis("slice", t.dims[..], axis)
+    if start > end || end > t.dims[axis] {
+        panic(f"slice({axis}, {start}, {end}) of a tensor of shape {shape_string(t.dims[..])}: axis {axis} has {t.dims[axis]} elements, and the range must be within them")
+    }
+    let outer = count(t.dims[..axis])
+    let inner = count(t.dims[axis + 1..])
+    let n = t.dims[axis]
+    let mut dims = to_list(t.dims[..])
+    dims[axis] = end - start
+    let mut elems = List[T].with_capacity(outer * (end - start) * inner)
+    for o in 0..outer {
+        let base = o * n * inner
+        for x in t.elems[base + start * inner..base + end * inner] { elems.push(x) }
+    }
+    return Tensor[T]{ dims: dims, elems: elems }
+}
+
+/// The tensor repeated to fill a larger shape. Shapes are matched from
+/// the last axis, and each axis of t is the target's or 1: a [3] expands
+/// to [2, 3], a [2, 1] to [2, 4]. Copies. Panics when t does not fit.
+pub fn (t: Tensor[T]) expand(shape: []size) -> Tensor[T] {
+    let r = shape.len()
+    let tr = t.dims.len()
+    let mut fits = tr <= r
+    // The stride in t of each axis of the result; 0 repeats.
+    let src = strides(t.dims[..])
+    let mut step = List[size]()
+    for a in 0..r {
+        if a < r - tr || !fits {
+            step.push(0)
+            continue
+        }
+        let d = t.dims[a - (r - tr)]
+        if d == shape[a] {
+            step.push(src[a - (r - tr)])
+        } else if d == 1 {
+            step.push(0)
+        } else {
+            fits = false
+            step.push(0)
+        }
+    }
+    if !fits {
+        panic(f"expand of {shape_string(t.dims[..])} to {shape_string(shape)}: matched from the last axis, each axis of the tensor must be the target's or 1")
+    }
+    let n = count(shape)
+    let mut elems = List[T].with_capacity(n)
+    let mut index = List[size]()
+    for _ in 0..r { index.push(0) }
+    for _ in 0..n {
+        let mut k: size = 0
+        for a in 0..r { k += index[a] * step[a] }
+        elems.push(t.elems[k])
+        next_index(&index, shape)
+    }
+    return Tensor[T]{ dims: to_list(shape), elems: elems }
+}
+
+/// The tensor converted to element type U, each element as `x as U`
+/// converts it: a float to an integer truncates, and a value U cannot
+/// hold panics.
+pub fn (t: Tensor[T]) to[U: numeric]() -> Tensor[U] {
+    let mut elems = List[U].with_capacity(t.elems.len())
+    for x in t.elems { elems.push(x as U) }
+    return Tensor[U]{ dims: t.dims.copy(), elems: elems }
+}
+
+// --- Arithmetic -----------------------------------------------------
+
+/// a + b, element by element. Panics when the shapes differ.
+pub fn (a: Tensor[T]) add(b: Tensor[T]) -> Tensor[T] {
+    check_same("+", a.dims[..], b.dims[..])
+    let mut elems = List[T].with_capacity(a.elems.len())
+    for i in 0..a.elems.len() { elems.push(a.elems[i] + b.elems[i]) }
+    return Tensor[T]{ dims: a.dims.copy(), elems: elems }
+}
+
+/// a - b, element by element. Panics when the shapes differ.
+pub fn (a: Tensor[T]) sub(b: Tensor[T]) -> Tensor[T] {
+    check_same("-", a.dims[..], b.dims[..])
+    let mut elems = List[T].with_capacity(a.elems.len())
+    for i in 0..a.elems.len() { elems.push(a.elems[i] - b.elems[i]) }
+    return Tensor[T]{ dims: a.dims.copy(), elems: elems }
+}
+
+/// a * b, element by element; the product of matrices is matmul.
+/// Panics when the shapes differ.
+pub fn (a: Tensor[T]) mul(b: Tensor[T]) -> Tensor[T] {
+    check_same("*", a.dims[..], b.dims[..])
+    let mut elems = List[T].with_capacity(a.elems.len())
+    for i in 0..a.elems.len() { elems.push(a.elems[i] * b.elems[i]) }
+    return Tensor[T]{ dims: a.dims.copy(), elems: elems }
+}
+
+/// a / b, element by element. Panics when the shapes differ, and on an
+/// integer division by zero.
+pub fn (a: Tensor[T]) div(b: Tensor[T]) -> Tensor[T] {
+    check_same("/", a.dims[..], b.dims[..])
+    let mut elems = List[T].with_capacity(a.elems.len())
+    for i in 0..a.elems.len() { elems.push(a.elems[i] / b.elems[i]) }
+    return Tensor[T]{ dims: a.dims.copy(), elems: elems }
+}
+
+/// -a, each element negated.
+pub fn (a: Tensor[T]) neg() -> Tensor[T] {
+    let mut elems = List[T].with_capacity(a.elems.len())
+    for x in a.elems { elems.push(T() - x) }
+    return Tensor[T]{ dims: a.dims.copy(), elems: elems }
+}
+
+/// a * k and k * a: each element times k.
+pub fn (a: Tensor[T]) scale(k: T) -> Tensor[T] {
+    let mut elems = List[T].with_capacity(a.elems.len())
+    for x in a.elems { elems.push(x * k) }
+    return Tensor[T]{ dims: a.dims.copy(), elems: elems }
+}
+
+/// a / k: each element divided by k.
+pub fn (a: Tensor[T]) unscale(k: T) -> Tensor[T] {
+    let mut elems = List[T].with_capacity(a.elems.len())
+    for x in a.elems { elems.push(x / k) }
+    return Tensor[T]{ dims: a.dims.copy(), elems: elems }
+}
+
+/// Adds b to a in place, element by element, allocating nothing.
+/// Panics when the shapes differ.
+pub fn (a: mut Tensor[T]) add_from(b: Tensor[T]) {
+    check_same("add_from", a.dims[..], b.dims[..])
+    for i in 0..a.elems.len() { a.elems[i] = a.elems[i] + b.elems[i] }
+}
+
+/// Subtracts b from a in place, element by element. Panics when the
+/// shapes differ.
+pub fn (a: mut Tensor[T]) sub_from(b: Tensor[T]) {
+    check_same("sub_from", a.dims[..], b.dims[..])
+    for i in 0..a.elems.len() { a.elems[i] = a.elems[i] - b.elems[i] }
+}
+
+/// Multiplies a by b in place, element by element. Panics when the
+/// shapes differ.
+pub fn (a: mut Tensor[T]) mul_from(b: Tensor[T]) {
+    check_same("mul_from", a.dims[..], b.dims[..])
+    for i in 0..a.elems.len() { a.elems[i] = a.elems[i] * b.elems[i] }
+}
+
+/// Multiplies each element of a by k in place.
+pub fn (a: mut Tensor[T]) scale_by(k: T) {
+    for i in 0..a.elems.len() { a.elems[i] = a.elems[i] * k }
+}
+
+/// a with b added to every row over the last axis: a bias added to
+/// each row of a batch. b has the shape [n] where a's last axis is n.
+pub fn (a: Tensor[T]) add_rows(b: Tensor[T]) -> Tensor[T] {
+    let r = a.dims.len()
+    if r == 0 || b.dims.len() != 1 || b.dims[0] != a.dims[r - 1] {
+        let want = if r == 0 { "[]" } else { f"[{a.dims[r - 1]}]" }
+        panic(f"add_rows of {shape_string(b.dims[..])} to {shape_string(a.dims[..])}: the row must have the shape {want}, the last axis")
+    }
+    let n = b.dims[0]
+    let mut elems = List[T].with_capacity(a.elems.len())
+    for i in 0..a.elems.len() { elems.push(a.elems[i] + b.elems[i % n]) }
+    return Tensor[T]{ dims: a.dims.copy(), elems: elems }
+}
+
+/// The product of matrices, [m, k] by [k, n] giving [m, n], or of a
+/// matrix by a vector, [m, k] by [k] giving [m]. Each element is the sum
+/// of its k products in order. Panics when the shapes do not multiply.
+///
+/// Example:
+///     let a = tensor.from[int]([1, 2, 3, 4], [2, 2])
+///     let i = tensor.from[int]([1, 0, 0, 1], [2, 2])
+///     assert(a.matmul(i) == a, "the identity")
+pub fn (a: Tensor[T]) matmul(b: Tensor[T]) -> Tensor[T] {
+    check_matmul(a.dims[..], b.dims[..])
+    let m = a.dims[0]
+    let k = a.dims[1]
+    let n = if b.dims.len() == 1 { 1 } else { b.dims[1] }
+    let mut elems = List[T].with_capacity(m * n)
+    for _ in 0..m * n { elems.push(T()) }
+    for i in 0..m {
+        for p in 0..k {
+            let x = a.elems[i * k + p]
+            for j in 0..n {
+                elems[i * n + j] = elems[i * n + j] + x * b.elems[p * n + j]
+            }
+        }
+    }
+    let mut dims = List[size]()
+    dims.push(m)
+    if b.dims.len() == 2 { dims.push(n) }
+    return Tensor[T]{ dims: dims, elems: elems }
+}
+
+// --- Reductions -----------------------------------------------------
+
+/// The sum of the elements, in order; zero for none.
+pub fn (t: Tensor[T]) sum() -> T {
+    let mut s = T()
+    for x in t.elems { s = s + x }
+    return s
+}
+
+/// The largest element. Panics on a tensor with none.
+pub fn (t: Tensor[T]) max() -> T {
+    return t.elems[t.argmax()]
+}
+
+/// The mean of the elements, sum() divided by len(); on an integer type
+/// the division truncates. Panics on a tensor with none.
+pub fn (t: Tensor[T]) mean() -> T {
+    if t.elems.len() == 0 {
+        panic("mean of a tensor with no elements")
+    }
+    return t.sum() / (t.elems.len() as T)
+}
+
+/// The offset in data() of the largest element, the first of equals.
+/// Panics on a tensor with none.
+pub fn (t: Tensor[T]) argmax() -> size {
+    if t.elems.len() == 0 {
+        panic("max of a tensor with no elements")
+    }
+    let mut best: size = 0
+    for i in 1..t.elems.len() {
+        if t.elems[i] > t.elems[best] { best = i }
+    }
+    return best
+}
+
+/// The sums along an axis, which the result does not have: a [2, 3]
+/// summed along axis 1 is a [2] of row sums.
+pub fn (t: Tensor[T]) sum_along(axis: size) -> Tensor[T] {
+    check_axis("sum_along", t.dims[..], axis)
+    let outer = count(t.dims[..axis])
+    let n = t.dims[axis]
+    let inner = count(t.dims[axis + 1..])
+    let mut elems = List[T].with_capacity(outer * inner)
+    for o in 0..outer {
+        for i in 0..inner {
+            let mut s = T()
+            for k in 0..n { s = s + t.elems[(o * n + k) * inner + i] }
+            elems.push(s)
+        }
+    }
+    return Tensor[T]{ dims: drop_axis(t.dims[..], axis), elems: elems }
+}
+
+/// The means along an axis, which the result does not have. Panics when
+/// the axis has no elements.
+pub fn (t: Tensor[T]) mean_along(axis: size) -> Tensor[T] {
+    check_axis("mean_along", t.dims[..], axis)
+    if t.dims[axis] == 0 {
+        panic(f"mean_along({axis}) of a tensor of shape {shape_string(t.dims[..])}: the axis has no elements")
+    }
+    return t.sum_along(axis) / (t.dims[axis] as T)
+}
+
+/// The largest elements along an axis, which the result does not have.
+/// Panics when the axis has no elements.
+pub fn (t: Tensor[T]) max_along(axis: size) -> Tensor[T] {
+    let at = t.argmax_along(axis)
+    let n = t.dims[axis]
+    let inner = count(t.dims[axis + 1..])
+    let mut elems = List[T].with_capacity(at.elems.len())
+    for j in 0..at.elems.len() {
+        let o = j / inner
+        let i = j % inner
+        elems.push(t.elems[(o * n + at.elems[j]) * inner + i])
+    }
+    return Tensor[T]{ dims: at.dims.copy(), elems: elems }
+}
+
+/// The index on an axis of the largest element along it, the first of
+/// equals; the result does not have the axis. Panics when the axis has
+/// no elements.
+pub fn (t: Tensor[T]) argmax_along(axis: size) -> Tensor[size] {
+    check_axis("argmax_along", t.dims[..], axis)
+    let n = t.dims[axis]
+    if n == 0 {
+        panic(f"argmax_along({axis}) of a tensor of shape {shape_string(t.dims[..])}: the axis has no elements")
+    }
+    let outer = count(t.dims[..axis])
+    let inner = count(t.dims[axis + 1..])
+    let mut elems = List[size].with_capacity(outer * inner)
+    for o in 0..outer {
+        for i in 0..inner {
+            let mut best: size = 0
+            for k in 1..n {
+                if t.elems[(o * n + k) * inner + i] > t.elems[(o * n + best) * inner + i] { best = k }
+            }
+            elems.push(best)
+        }
+    }
+    return Tensor[size]{ dims: drop_axis(t.dims[..], axis), elems: elems }
+}
+
+// --- Element functions ----------------------------------------------
+
+/// Each element passed through f.
+pub fn (t: Tensor[T]) map(f: fn(T) -> T) -> Tensor[T] {
+    let mut elems = List[T].with_capacity(t.elems.len())
+    for x in t.elems { elems.push(f(x)) }
+    return Tensor[T]{ dims: t.dims.copy(), elems: elems }
+}
+
+/// e to the power of each element.
+pub fn (t: Tensor[T]) exp() -> Tensor[T] {
+    return t.map(fn(x) => math.exp(x as f64) as T)
+}
+
+/// The natural logarithm of each element.
+pub fn (t: Tensor[T]) log() -> Tensor[T] {
+    return t.map(fn(x) => math.log(x as f64) as T)
+}
+
+/// The hyperbolic tangent of each element.
+pub fn (t: Tensor[T]) tanh() -> Tensor[T] {
+    return t.map(fn(x) => math.tanh(x as f64) as T)
+}
+
+/// The square root of each element.
+pub fn (t: Tensor[T]) sqrt() -> Tensor[T] {
+    return t.map(fn(x) => math.sqrt(x as f64) as T)
+}
+
+/// Each element, or zero where it is negative.
+pub fn (t: Tensor[T]) relu() -> Tensor[T] {
+    return t.map(fn(x) => if x > T() { x } else { T() })
+}
+
+/// The softmax along an axis: each element's exponential over the sum
+/// of the exponentials along the axis, the largest subtracted first so
+/// that none overflows. Each line along the axis sums to one.
+pub fn (t: Tensor[T]) softmax(axis: size) -> Tensor[T] {
+    check_axis("softmax", t.dims[..], axis)
+    let outer = count(t.dims[..axis])
+    let n = t.dims[axis]
+    let inner = count(t.dims[axis + 1..])
+    let mut elems = List[T].with_capacity(t.elems.len())
+    for _ in 0..t.elems.len() { elems.push(T()) }
+    for o in 0..outer {
+        for i in 0..inner {
+            if n == 0 { continue }
+            let mut top = t.elems[o * n * inner + i] as f64
+            for k in 1..n {
+                let x = t.elems[(o * n + k) * inner + i] as f64
+                if x > top { top = x }
+            }
+            let mut s = 0.0
+            for k in 0..n { s += math.exp(t.elems[(o * n + k) * inner + i] as f64 - top) }
+            for k in 0..n {
+                let j = (o * n + k) * inner + i
+                elems[j] = (math.exp(t.elems[j] as f64 - top) / s) as T
+            }
+        }
+    }
+    return Tensor[T]{ dims: t.dims.copy(), elems: elems }
+}
+
+// --- Formatting -----------------------------------------------------
+
+/// The tensor as NumPy prints an array: nested brackets, one row to a
+/// line, the elements as an f-string formats them, right-aligned to one
+/// width. A scalar prints as its element.
+pub fn (t: Tensor[T]) format() -> string {
+    let mut texts = List[string].with_capacity(t.elems.len())
+    let mut width: size = 0
+    for x in t.elems {
+        let s = f"{x}"
+        if s.len() > width { width = s.len() }
+        texts.push(s)
+    }
+    if t.dims.len() == 0 {
+        return texts[0].copy()
+    }
+    let mut out = strbuf()
+    let mut k: size = 0
+    write_axis(&out, t.dims[..], 0, texts[..], width, &k)
+    return out.into_string()
+}
+
+// Writes the elements under axis a, from texts[k] on, to out.
+fn write_axis(out: mut strbuf, dims: []size, a: size, texts: []string, width: size, k: mut size) {
+    out.push("[")
+    for i in 0..dims[a] {
+        if a + 1 == dims.len() {
+            if i > 0 { out.push(" ") }
+            out.push_repeat(32, width - texts[k].len())
+            out.push(texts[k])
+            k += 1
+        } else {
+            if i > 0 {
+                // A blank line between blocks of rank 2 and above.
+                out.push_repeat(10, dims.len() - a - 1)
+                out.push_repeat(32, a + 1)
+            }
+            write_axis(&out, dims, a + 1, texts, width, &k)
+        }
+    }
+    out.push("]")
+}
+
+// --- Shapes ---------------------------------------------------------
+
+// The number of elements of a shape.
+fn count(shape: []size) -> size {
+    let mut n: size = 1
+    for d in shape { n *= d }
+    return n
+}
+
+fn to_list(shape: []size) -> List[size] {
+    let mut l = List[size].with_capacity(shape.len())
+    for d in shape { l.push(d) }
+    return l
+}
+
+// The shape without one axis.
+fn drop_axis(shape: []size, axis: size) -> List[size] {
+    let mut l = List[size]()
+    for i in 0..shape.len() {
+        if i != axis { l.push(shape[i]) }
+    }
+    return l
+}
+
+// The row-major stride of each axis.
+fn strides(shape: []size) -> List[size] {
+    let mut s = List[size]()
+    for _ in 0..shape.len() { s.push(1) }
+    let mut i = shape.len()
+    while i > 1 {
+        i -= 1
+        s[i - 1] = s[i] * shape[i]
+    }
+    return s
+}
+
+// Advances index to the next one of shape in row-major order.
+fn next_index(index: mut List[size], shape: []size) {
+    let mut a = shape.len()
+    while a > 0 {
+        a -= 1
+        index[a] += 1
+        if index[a] < shape[a] { return }
+        index[a] = 0
+    }
+}
+
+fn same_shape(a: []size, b: []size) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        if a[i] != b[i] { return false }
+    }
+    return true
+}
+
+// Whether a and b have one rank and equal sizes but on axis.
+fn same_except(a: []size, b: []size, axis: size) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        if i != axis && a[i] != b[i] { return false }
+    }
+    return true
+}
+
+// The shape as text, "[2, 3]".
+fn shape_string(shape: []size) -> string {
+    let mut s = strbuf()
+    s.push("[")
+    for i in 0..shape.len() {
+        if i > 0 { s.push(", ") }
+        s.push(f"{shape[i]}")
+    }
+    s.push("]")
+    return s.into_string()
+}
+
+// The offset of an element in a tensor's elements, for the method op.
+fn (t: Tensor[T]) offset(op: string, index: []size) -> size {
+    if let Some(msg) = index_message(op, t.dims[..], index) {
+        panic(msg)
+    }
+    let mut k: size = 0
+    for a in 0..index.len() { k = k * t.dims[a] + index[a] }
+    return k
+}
+
+fn check_axis(op: string, shape: []size, axis: size) {
+    if axis >= shape.len() {
+        panic(f"{op} along axis {axis} of a tensor of rank {shape.len()}: the axes are 0 to {shape.len() as int - 1}")
+    }
+}
+
+fn check_same(op: string, a: []size, b: []size) {
+    if !same_shape(a, b) {
+        panic(same_message(op, a, b))
+    }
+}
+
+fn check_matmul(a: []size, b: []size) {
+    if let Some(msg) = matmul_message(a, b) {
+        panic(msg)
+    }
+}
+
+// --- Messages -------------------------------------------------------
+//
+// What each panic says, apart so that the tests can read it.
+
+fn from_message(n: size, shape: []size) -> string {
+    return f"from of {n} elements to the shape {shape_string(shape)} ({count(shape)} elements)"
+}
+
+fn same_message(op: string, a: []size, b: []size) -> string {
+    let msg = f"tensor shapes {shape_string(a)} and {shape_string(b)} differ, and {op} wants one shape"
+    if b.len() != 1 || a.len() < 2 || a[a.len() - 1] != b[0] {
+        return msg
+    }
+    if op == "+" {
+        return f"{msg}; to add a row to every row, write x.add_rows(b) or x + b.expand({shape_string(a)})"
+    }
+    if op == "-" || op == "*" || op == "/" {
+        return f"{msg}; to apply a row to every row, write x {op} b.expand({shape_string(a)})"
+    }
+    return f"{msg}; to apply a row to every row, write b.expand({shape_string(a)})"
+}
+
+fn matmul_message(a: []size, b: []size) -> Option[string] {
+    if a.len() != 2 || b.len() < 1 || b.len() > 2 {
+        return Some(f"matmul of {shape_string(a)} by {shape_string(b)}: it multiplies a matrix, [m, k], by a matrix, [k, n], or by a vector, [k]")
+    }
+    if a[1] == b[0] {
+        return None
+    }
+    let msg = f"matmul of {shape_string(a)} by {shape_string(b)}: the inner sizes {a[1]} and {b[0]} differ"
+    if b.len() == 2 && b[1] == a[1] {
+        return Some(f"{msg}; did you mean a.matmul(b.transpose())?")
+    }
+    if b.len() == 2 && a[0] == b[0] {
+        return Some(f"{msg}; did you mean a.transpose().matmul(b)?")
+    }
+    return Some(msg)
+}
+
+fn index_message(op: string, shape: []size, index: []size) -> Option[string] {
+    if index.len() != shape.len() {
+        return Some(f"{op}({shape_string(index)}) on a tensor of rank {shape.len()}: give an index per axis")
+    }
+    for a in 0..index.len() {
+        if index[a] >= shape[a] {
+            return Some(f"{op}({shape_string(index)}) on a tensor of shape {shape_string(shape)}: index {index[a]} of axis {a} is out of range")
+        }
+    }
+    return None
+}
+
+fn concat_message(a: []size, b: []size, axis: size) -> string {
+    return f"concat along axis {axis} of {shape_string(a)} and {shape_string(b)}: the shapes must be equal but on axis {axis}"
+}

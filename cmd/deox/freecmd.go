@@ -110,7 +110,7 @@ func freestandingCC(t target.Target) []string {
 
 // buildWasm is `deox build -target wasi/wasm32`: a WebAssembly module
 // a WASI runtime runs (internal/wasmbuild).
-func buildWasm(name, out string, src []byte, debug bool) map[string]string {
+func buildWasm(name, out string, src []byte, debug, page bool) map[string]string {
 	if backend == "llvm" {
 		fmt.Fprintf(os.Stderr, "deox build -target %s: the LLVM backend assumes 64-bit pointers; build with the C backend (drop -backend=llvm)\n", tgt)
 		os.Exit(2)
@@ -129,7 +129,7 @@ func buildWasm(name, out string, src []byte, debug bool) map[string]string {
 		out = strings.TrimSuffix(filepath.Base(abs), ".dx") + ".wasm"
 	}
 	if err := wasmbuild.Build(wasmbuild.Options{C: c, Out: out, Clang: os.Getenv("DEOX_CLANG"), Sysroot: sysroot,
-		CFlags: strings.Fields(os.Getenv("DEOX_CFLAGS")), Debug: debug}); err != nil {
+		CFlags: strings.Fields(os.Getenv("DEOX_CFLAGS")), Debug: debug, Page: page}); err != nil {
 		fmt.Fprintf(os.Stderr, "deox build -target %s: %v\n", tgt, err)
 		os.Exit(1)
 	}

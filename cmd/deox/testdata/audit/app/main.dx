@@ -1,0 +1,15 @@
+// The module deox audit is tested on (cmd/deox/audit_test.go): it reads
+// a file, and its two dependencies call C and dial.
+import "os"
+import "example.com/fast"
+import "example.com/fetch"
+
+fn main() {
+    let text = match os.read_file("input.txt") {
+        Ok(s)  => s
+        Err(_) => ""
+    }
+    print(f"{fast.sum(text)}")
+    print(f"{fast.clen(text)}")
+    print(f"{fetch.ping("localhost:80")}")
+}

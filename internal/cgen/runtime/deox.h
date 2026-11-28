@@ -201,6 +201,10 @@ bool dx_is_main_thread(void);
  * to the task's stack for the duration; a callback cannot park. */
 void dx_foreign_call(void (*fn)(void *), void *arg);
 void dx_callback_call(void (*fn)(void *), void *arg);
+/* The same for an exported function that nothing it reaches parks
+ * (@noblock, inferred): in a library a call from a thread of the
+ * host's runs on that thread instead of becoming a task. */
+void dx_callback_noblock(void (*fn)(void *), void *arg);
 /* Under AddressSanitizer a local whose address is taken may live in a
  * fake frame on the heap (its use-after-return check), so the address of
  * one says nothing of the stack: the frame's own address does. */

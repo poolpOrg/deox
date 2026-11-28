@@ -57,3 +57,19 @@ fn main() {
     let xs = [16]f32{}
     print(f"{dot(xs, xs)} {speed(100.0, 9.58)}")
 }
+
+// m[i, j] = x calls index_mut: a mut receiver, a mutable borrow back.
+fn (m: mut Matrix) index_mut(i: size, j: size) -> borrow mut f64 {
+    return m.data[i * m.cols + j]
+}
+
+fn identity(m: mut Matrix) {
+    for i in 0..m.cols {
+        m[i, i] = 1.0  // m.index_mut(i, i)
+    }
+}
+
+// f16 and bf16: two bytes, each operation rounded once, on every target.
+fn halve(x: f16) -> f16 {
+    return x * 0.5
+}

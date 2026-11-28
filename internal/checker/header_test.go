@@ -65,3 +65,18 @@ fn main() {
 		t.Errorf("a header that is nowhere: %v", errs)
 	}
 }
+
+// TestIncludedHeader reads clang's -H output for the file an include
+// led to, past what Xcode's clang reports before it.
+func TestIncludedHeader(t *testing.T) {
+	out := ". /SDK/MacOSX.sdk/SDKSettings.json\n. /opt/homebrew/include/SDL3/SDL.h\n.. /opt/homebrew/include/SDL3/SDL_stdinc.h\n"
+	if got := includedHeader(out, "SDL3/SDL.h"); got != "/opt/homebrew/include/SDL3/SDL.h" {
+		t.Errorf("got %q", got)
+	}
+	if got := includedHeader(". /usr/include/zlib.h\n", "zlib.h"); got != "/usr/include/zlib.h" {
+		t.Errorf("got %q", got)
+	}
+	if got := includedHeader(". /SDK/SDKSettings.json\n", "zlib.h"); got != "" {
+		t.Errorf("got %q for a file that is not the header", got)
+	}
+}

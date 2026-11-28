@@ -1,0 +1,11 @@
+// A snippet for the "Frontend and WebAssembly" section of personas.html.
+// htdocs/check.py runs `deox check -target wasi/wasm32` on this file,
+// and on no other target: an extern "js" function is the page's.
+
+// now_ms is in page_wasi.js, beside this file: deox web copies it, and
+// the host fills the import from its export. Numbers cross today.
+extern "js" fn now_ms() -> f64
+
+fn main() {
+    unsafe { print(f"{now_ms()}") }
+}

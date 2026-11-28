@@ -1,8 +1,8 @@
 # QUIC and HTTP/3: a design sketch
 
-Status: a sketch, being built step by step. Step 1 of "How it would
-be built" is done, and its *Done* paragraph says what was built and
-how it is tested; the rest is not decided. It is
+Status: a sketch, being built step by step. Steps 1 and 2 of "How it
+would be built" are done, and their *Done* paragraphs say what was
+built and how it is tested; the rest is not decided. It is
 written to decide how deoxlang should get QUIC (RFC 9000, 9001, 9002)
 and HTTP/3 (RFC 9114, with QPACK, RFC 9204): written in the language
 or bound from C, how its streams meet tasks and `io`, and how its loss
@@ -330,6 +330,45 @@ Each step stands alone, with its own test:
    Appendix A.2 and A.3), the Retry integrity tag (§5.8) and key update
    (§6). Test: RFC 9001's Appendix A, every packet of it protected and
    unprotected byte for byte, and RFC 9000's Appendix A.2 and A.3.
+
+   *Done.* `std/net/quic/protect.dx`, over the library's `hkdf`,
+   `aesgcm`, `chacha20poly1305`, `aes` and `chacha20`, with no C and
+   no `@build`. A `Suite` is one of TLS 1.3's three that QUIC uses,
+   `suite_of` takes TLS's code for it, and `expand_label` is RFC
+   8446's HKDF-Expand-Label over its hash, SHA-384 for AES-256-GCM.
+   `initial_secrets` and `initial_keys` are §5.2's from the client's
+   first destination connection ID; `keys` makes a `Keys`, one
+   direction at one level, from a secret: "quic key", "quic iv" and
+   "quic hp", with the AES and GHASH schedules made once. `protect`
+   takes a header as `long_header` or `short_header` writes it, ending
+   in its packet number, the full number and the payload, and returns
+   the packet sealed and masked; a payload too short to sample panics,
+   since padding it is the sender's. `unprotect` takes a datagram and
+   a `Header` from `parse_header`, which now keeps where the packet
+   starts, and the largest packet number of the space, and returns a
+   `Packet`: the first byte unmasked, the full number, the header as
+   it was sealed, and the payload. One too short to sample, or that
+   does not open, is an Error whose only use is to say why it was
+   dropped (§5.5). A packet whose reserved bits are set opens, and
+   `reserved()` says so: closing with PROTOCOL_VIOLATION is the
+   connection's, at step 4, as is which keys to try for a key phase
+   bit. `pn_len` and `decode_pn` are RFC 9000's Appendix A.2 and A.3,
+   `retry_tag` and `retry_valid` the integrity tag of §5.8, and
+   `Keys.next` the keys of the next phase: a secret from "quic ku",
+   its key and IV, and the same header protection key. The AEAD
+   limits of §6.6 are counted by the connection, at step 4. Tested
+   by `std/net/quic/protect_test.dx`: A.1's secrets and keys; A.2's
+   client Initial and A.3's server Initial protected byte for byte
+   from their payloads and headers, their samples' masks, and opened
+   back; A.4's Retry tag, and a Retry for another Initial or with its
+   token changed refused; A.5's ChaCha20-Poly1305 short header, its
+   key, IV, hp, ku, nonce and mask, protected and opened; a key update
+   under ChaCha20-Poly1305 and under AES-256-GCM, whose packets the
+   old keys do not open; a packet under the other direction's keys,
+   with its tag, its header or its payload changed, and one too short
+   to sample, each dropped; and RFC 9000's examples of packet number
+   lengths and recovery, the window's edges, and what `pn_len` chose
+   decoded back.
 3. **The TLS 1.3 handshake for QUIC**, as the first open question
    settles. Test: a handshake between two ends in one process, by
    level, with the secrets each derives equal; a certificate that does

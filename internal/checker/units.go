@@ -627,3 +627,173 @@ func (c *Checker) rescale(callee *operand, e *ast.CallExpr) *operand {
 	c.info.Calls[e] = &CallInfo{Kind: CallConversion, ConvType: t, Args: []ast.Expr{arg}, Conv: "rescale"}
 	return &operand{mode: value, typ: t, pos: e.At}
 }
+
+// isUnitBound reports whether a type parameter is a unit parameter,
+// [U: unit]: its one bound is the word unit, where no type of that name
+// is in scope.
+func isUnitBound(d *ast.TypeParam, scope *types.Scope) bool {
+	if len(d.Bounds) != 1 {
+		return false
+	}
+	nt, ok := d.Bounds[0].(*ast.NamedType)
+	if !ok || len(nt.Path) != 1 || nt.Path[0] != "unit" || len(nt.Args) > 0 || nt.Unit != nil {
+		return false
+	}
+	obj, _ := typeNamed(scope, "unit")
+	return obj == nil
+}
+
+// isUnitArg reports whether a type argument is a unit: one a call
+// gives, or a unit parameter of the body passed on.
+func isUnitArg(t types.Type) bool {
+	switch x := t.(type) {
+	case *types.UnitArg:
+		return true
+	case *types.TypeParam:
+		return x.Unit != nil
+	}
+	return false
+}
+
+// unitArg reads the explicit argument of the unit parameter tp,
+// mean[m](xs) or mean[si.m / si.s](xs), which the parser hands over as
+// an expression: names of units, * and /, parentheses and 1. It is nil
+// when the argument is refused.
+func (c *Checker) unitArg(tp *types.TypeParam, e ast.Expr) types.Type {
+	if id, ok := e.(*ast.Ident); ok {
+		if obj, _ := typeNamed(c.fn.scope, id.Name); obj != nil && c.fn.scope.Lookup(id.Name) == obj {
+			c.errorf(id.At, "%s is a unit parameter, and %s is a type; pass a unit, f[m] or f[m / s]", tp.Name, id.Name)
+			return nil
+		}
+	}
+	if v, ok := c.unitArgVec(e); ok {
+		return &types.UnitArg{Vec: v}
+	}
+	return nil
+}
+
+func (c *Checker) unitArgVec(e ast.Expr) (types.UnitVec, bool) {
+	scope := c.fn.scope
+	name := func(at token.Pos, path []string) (types.UnitVec, bool) {
+		u := c.lookupUnit(&ast.UnitName{At: at, Path: path}, scope)
+		if u == nil {
+			return nil, false
+		}
+		return u.Vec, true
+	}
+	switch x := e.(type) {
+	case *ast.Ident:
+		return name(x.At, []string{x.Name})
+	case *ast.SelectorExpr:
+		if id, ok := x.X.(*ast.Ident); ok {
+			return name(x.At, []string{id.Name, x.Sel})
+		}
+	case *ast.TypeExpr:
+		if nt, ok := x.T.(*ast.NamedType); ok && len(nt.Args) == 0 && nt.Unit == nil {
+			return name(nt.At, nt.Path)
+		}
+	case *ast.ParenExpr:
+		return c.unitArgVec(x.X)
+	case *ast.BasicLit:
+		if x.Kind == token.INT && x.Lit == "1" {
+			return types.UnitVec{}, true
+		}
+	case *ast.BinaryExpr:
+		if x.Op == token.MUL || x.Op == token.QUO {
+			l, ok := c.unitArgVec(x.X)
+			if !ok {
+				return nil, false
+			}
+			r, ok := c.unitArgVec(x.Y)
+			if !ok {
+				return nil, false
+			}
+			if x.Op == token.MUL {
+				return l.Mul(r), true
+			}
+			return l.Div(r), true
+		}
+	}
+	c.errorf(e.Pos(), "a unit argument is a unit, m or si.m, or units joined with * and /, m / s")
+	return nil, false
+}
+
+// mentionsUnitParam reports whether t has the unit parameter tp in it.
+func mentionsUnitParam(t types.Type, tp *types.TypeParam) bool {
+	found := false
+	var walk func(types.Type)
+	walk = func(t types.Type) {
+		switch x := t.(type) {
+		case *types.Basic:
+			for _, term := range x.Unit {
+				if term.Base.Param == tp {
+					found = true
+				}
+			}
+		case *types.Slice:
+			walk(x.Elem)
+		case *types.Array:
+			walk(x.Elem)
+		case *types.Ref:
+			walk(x.Elem)
+		case *types.Ptr:
+			walk(x.Elem)
+		case *types.Chan:
+			walk(x.Elem)
+		case *types.Tuple:
+			for _, e := range x.Elems {
+				walk(e)
+			}
+		case *types.Named:
+			for _, a := range x.Args {
+				walk(a)
+			}
+		case *types.Signature:
+			for _, p := range x.Params {
+				walk(p.Type)
+			}
+			if x.Result != nil {
+				walk(x.Result)
+			}
+		}
+	}
+	walk(t)
+	return found
+}
+
+// unitArgHint is what a refused argument of a function generic in units
+// says when no unit makes it fit: sqrt of f64[m**3], whose exponent of m
+// is odd. It is "" when the refusal is of another kind.
+func unitArgHint(name string, pt, at types.Type, binds map[*types.TypeParam]types.Type) string {
+	pb, _ := pt.(*types.Basic)
+	ab, _ := at.(*types.Basic)
+	if pb == nil || ab == nil || !pb.Unit.HasParam() || ab.Kind != pb.Kind {
+		return ""
+	}
+	trial := map[*types.TypeParam]types.Type{}
+	for k, v := range binds {
+		trial[k] = v
+	}
+	odd, k, ok := types.MatchUnit(pb.Unit, ab.Unit, trial)
+	if ok || odd == nil {
+		return ""
+	}
+	how := "odd"
+	if k != 2 && k != -2 {
+		how = fmt.Sprintf("not a multiple of %d", k)
+	}
+	return fmt.Sprintf("%s of %s has no unit that fits %s: the exponent of %s is %s; pass a quantity whose exponents are, or strip the unit with x as %s", name, at, pt, odd.Name(), how, types.WithUnit(ab, nil))
+}
+
+// bindUnitsOnly binds the unit parameters of pt from an argument that
+// is another number than pt's, an f16 for sqrt's f64[U**2], so that the
+// call is refused for its number and not for its unit.
+func bindUnitsOnly(pt, at types.Type, binds map[*types.TypeParam]types.Type) bool {
+	pb, _ := pt.(*types.Basic)
+	ab, _ := at.(*types.Basic)
+	if pb == nil || ab == nil || ab.IsUntyped() || ab.Kind == pb.Kind || !pb.Unit.HasParam() || !ab.IsNumeric() {
+		return false
+	}
+	_, _, ok := types.MatchUnit(pb.Unit, ab.Unit, binds)
+	return ok
+}
