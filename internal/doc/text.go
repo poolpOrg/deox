@@ -126,3 +126,68 @@ func indented(sb *strings.Builder, text string) {
 func lastLine(s string) string {
 	return s[strings.LastIndexByte(s, '\n')+1:]
 }
+
+// WriteBrief prints the declarations called names, as `deox doc -brief`
+// shows them: one a line, the signature and the first sentence of its
+// doc comment, a type followed by its methods. A name Find does not
+// know is an error naming it, and nothing is printed.
+func WriteBrief(w io.Writer, p *Package, names []string) error {
+	var sb strings.Builder
+	header(&sb, p)
+	var missing []string
+	for _, name := range names {
+		items := p.Find(name)
+		if len(items) == 0 {
+			missing = append(missing, name)
+		}
+		for _, it := range items {
+			switch it := it.(type) {
+			case *Value:
+				brief(&sb, "", it.Decl, it.Doc)
+			case *Func:
+				brief(&sb, "", it.Decl, it.Doc)
+			case *Type:
+				if it.Kind == "" {
+					sb.WriteString("// methods on " + it.Name + "\n")
+				} else {
+					brief(&sb, "", it.Summary, it.Doc)
+				}
+				for _, m := range it.Methods {
+					brief(&sb, textIndent, m.Decl, m.Doc)
+				}
+			default:
+				return fmt.Errorf("doc: cannot print an item of type %T", it)
+			}
+		}
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("doc: package %s declares no %s", p.ImportPath, strings.Join(missing, ", "))
+	}
+	_, err := io.WriteString(w, sb.String())
+	return err
+}
+
+// brief writes a declaration on one line, without its attributes and
+// its pub, and the first sentence of its doc as a comment after it.
+func brief(sb *strings.Builder, indent string, d Decl, doc string) {
+	sb.WriteString(indent + strings.TrimPrefix(lastLine(d.String()), "pub "))
+	if s := FirstSentence(doc); s != "" {
+		sb.WriteString("  // " + s)
+	}
+	sb.WriteString("\n")
+}
+
+// FirstSentence is the doc text up to the first period that ends a
+// sentence, on one line; the whole first paragraph when none does. A
+// period ends a sentence when a word ends with it and a space or the
+// end follows: the dots of `.` and `..` standing alone do not.
+func FirstSentence(doc string) string {
+	para, _, _ := strings.Cut(strings.TrimSpace(doc), "\n\n")
+	s := strings.Join(strings.Fields(para), " ")
+	for i := 1; i < len(s); i++ {
+		if s[i] == '.' && s[i-1] != ' ' && s[i-1] != '.' && (i+1 == len(s) || s[i+1] == ' ') {
+			return s[:i+1]
+		}
+	}
+	return s
+}

@@ -3783,7 +3783,12 @@ phones are docs/mobile.md's later steps.
 - **Documentation** (`internal/doc`, `deox doc`) is generated from
   source: the `///` comments and the package overview of SYNTAX §2, and
   every exported declaration printed as source. `deox doc PATH` prints
-  a package as text, `deox doc PATH NAME` one declaration in full, and
+  a package as text, `deox doc PATH NAME` one declaration in full,
+  `deox doc -brief PATH NAME...` the declarations named one a line
+  (the signature without `pub` and its attributes, then the first
+  sentence of its doc comment as a `//` comment; a type is followed by
+  its methods, a name the package lacks is an error naming it, and
+  nothing is printed), and
   `deox doc -html -o DIR PATH...` writes a static site, a page per
   package with links between the types they name; `std` as a path is
   the whole standard library, and a standard package is named by its
