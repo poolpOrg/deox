@@ -28,8 +28,9 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>js.md</b></nav>
 <main>
 <h1 id="a-javascript-ffi-for-the-browser-a-design-sketch"><a href="#a-javascript-ffi-for-the-browser-a-design-sketch">A JavaScript FFI for the browser: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. Nothing of "How it would be built"
-is done. It is written to find out how a deoxlang program built for
+<p>Status: a sketch, being built step by step. Step 1 of "How it would
+be built" is done, and its <em>Done</em> paragraph says what was built and how
+it is tested; the rest is not decided. It is written to find out how a deoxlang program built for
 WebAssembly can call the page's JavaScript and be called by it, what
 each crossing of the boundary costs, how a JavaScript <code>Promise</code> meets
 the runtime's tasks, and how the boundary shows in capabilities
@@ -270,7 +271,8 @@ wait starts a task, through <code>js.promise</code> or a channel.</li>
 <h2 id="how-it-would-be-built"><a href="#how-it-would-be-built">How it would be built</a></h2>
 <p>Each step is one pull request, with its tests:</p>
 <ol>
-<li>**<code>extern "js"</code> with numbers.** The ABI <code>"js"</code> in the checker: the
+<li>
+<p>**<code>extern "js"</code> with numbers.** The ABI <code>"js"</code> in the checker: the
 signature's types limited to <code>bool</code>, the fixed-width integers,
 <code>int</code>, <code>uint</code> and the floats; the declaration only in a file built
 for <code>wasi</code>; the call in <code>unsafe</code>; charged <code>ffi</code>. The C backend
@@ -280,7 +282,29 @@ host imports them and refuses to start when a file or an export is
 missing. Tests: each error in internal/checker/testdata/err;
 <code>TestWeb</code> runs a program that adds through JS, takes a <code>bigint</code>
 back and reads a <code>bool</code>, and one whose JS lacks an export; a caps
-test that an <code>extern "js"</code> is charged <code>ffi</code>.</li>
+test that an <code>extern "js"</code> is charged <code>ffi</code>.</p>
+<p><em>Done.</em> <code>checkABI</code> and <code>checkJSSignature</code> (internal/checker/js.go)
+hold the declaration to the rules above, each error tested by
+<code>TestExternJS</code> under wasi/wasm32 and by testdata/err/externjs.dx
+natively, along with an ABI that is neither <code>"c"</code> nor <code>"js"</code>;
+<code>Info.JS</code> records each function's import module and file, and caps.go
+charges it <code>ffi</code>, which <code>TestExternJS</code> checks. The C backend
+(internal/cgen/js.go) declares the import with clang's
+<code>import_module</code> and <code>import_name</code> and wraps it in a static function
+that narrows a result below 32 bits, so a <code>u8</code> holds a <code>u8</code> and a
+<code>bool</code> 0 or 1 whatever the JS returned. <code>deox web</code> copies the files
+<code>cgen.JSFiles</code> names under <code>js/</code>; deox_host.js imports each module
+the wasm module names that ends in <code>.js</code>, from there or from its <code>js</code>
+option, and throws, naming the file and the function, when an export
+is missing. <code>TestWeb</code>'s <code>js</code> case runs a program under node that
+adds, doubles a <code>bigint</code>, halves into an <code>f32</code>, reads <code>bool</code>s and
+narrows a <code>u8</code> and an <code>i8</code>, then the same site with an export
+removed. Until step 2 brings the host's wrappers, a parameter arrives
+as WebAssembly's JS API gives it: a <code>bool</code> as 0 or 1, a <code>u32</code> at or
+above 2^31 as a negative number, a <code>u64</code> as a signed <code>bigint</code>, and a
+JS number returned where a <code>bigint</code> is declared is a <code>TypeError</code>
+that ends the run.</p>
+</li>
 <li><strong>Strings, byte slices and throws.</strong> The <code>deox.js</code> custom section
 with each import's signature; the host's wrappers; <code>dx_js_alloc</code>;
 <code>Result[T, js.Error]</code>. Tests: round trips of strings with every
