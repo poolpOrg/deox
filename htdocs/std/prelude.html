@@ -225,6 +225,8 @@ target has, and to a loop over the lanes where it has none.</p>
 <li><a href="#Simd"><code>pub struct Simd[T, N: size] { }</code></a>
 <ul>
 <li><a href="#Simd.splat"><code>pub fn Simd[T, N].splat(x: T) -&gt; Simd[T, N]</code></a></li>
+<li><a href="#Simd.load"><code>pub fn Simd[T, N].load(xs: []T, i: size) -&gt; Simd[T, N]</code></a></li>
+<li><a href="#Simd.store"><code>pub fn (v: Simd[T, N]) store(ys: mut []T, i: size)</code></a></li>
 <li><a href="#Simd.add"><code>pub fn (a: Simd[T, N]) add(b: Simd[T, N]) -&gt; Simd[T, N]</code></a></li>
 <li><a href="#Simd.sub"><code>pub fn (a: Simd[T, N]) sub(b: Simd[T, N]) -&gt; Simd[T, N]</code></a></li>
 <li><a href="#Simd.mul"><code>pub fn (a: Simd[T, N]) mul(b: Simd[T, N]) -&gt; Simd[T, N]</code></a></li>
@@ -1039,121 +1041,137 @@ copied as a number is, and aligned as its lane is.</p>
 let c = a * Simd[f32, 4].splat(0.5) + a      // [1.5, 3, 4.5, 6]</code></pre>
 <h4 id="Simd.splat"><a href="#Simd.splat">fn Simd.splat</a></h4>
 <div class="method">
-<pre>@noblock
+<pre>@noalloc @noblock
 pub fn <a href="#Simd">Simd</a>[T, N].splat(x: T) -&gt; <a href="#Simd">Simd</a>[T, N]</pre>
 <p>A vector with every lane x.</p>
 </div>
+<h4 id="Simd.load"><a href="#Simd.load">fn Simd.load</a></h4>
+<div class="method">
+<pre>@noalloc @noblock
+pub fn <a href="#Simd">Simd</a>[T, N].load(xs: []T, i: size) -&gt; <a href="#Simd">Simd</a>[T, N]</pre>
+<p>The N elements of xs from i, xs[i..i + N], as a vector: one bounds
+check for all of them, <code>i + N &lt;= xs.len()</code>, which goes where the
+source proves it, as for an index. An array is borrowed as a slice.</p>
+</div>
+<h4 id="Simd.store"><a href="#Simd.store">fn (Simd) store</a></h4>
+<div class="method">
+<pre>@noalloc @noblock
+pub fn (v: <a href="#Simd">Simd</a>[T, N]) store(ys: mut []T, i: size)</pre>
+<p>Writes the lanes to ys[i..i + N], with one bounds check, as load
+reads them: <code>v.store(&amp;ys, i)</code>, or <code>v.store(&amp;arr[..], i)</code> for an
+array or a List.</p>
+</div>
 <h4 id="Simd.add"><a href="#Simd.add">fn (Simd) add</a></h4>
 <div class="method">
-<pre>@noblock
+<pre>@noalloc @noblock
 pub fn (a: <a href="#Simd">Simd</a>[T, N]) add(b: <a href="#Simd">Simd</a>[T, N]) -&gt; <a href="#Simd">Simd</a>[T, N]</pre>
 <p>Lane by lane a + b: what <code>a + b</code> calls. An integer lane that
 overflows traps.</p>
 </div>
 <h4 id="Simd.sub"><a href="#Simd.sub">fn (Simd) sub</a></h4>
 <div class="method">
-<pre>@noblock
+<pre>@noalloc @noblock
 pub fn (a: <a href="#Simd">Simd</a>[T, N]) sub(b: <a href="#Simd">Simd</a>[T, N]) -&gt; <a href="#Simd">Simd</a>[T, N]</pre>
 <p>Lane by lane a - b: what <code>a - b</code> calls.</p>
 </div>
 <h4 id="Simd.mul"><a href="#Simd.mul">fn (Simd) mul</a></h4>
 <div class="method">
-<pre>@noblock
+<pre>@noalloc @noblock
 pub fn (a: <a href="#Simd">Simd</a>[T, N]) mul(b: <a href="#Simd">Simd</a>[T, N]) -&gt; <a href="#Simd">Simd</a>[T, N]</pre>
 <p>Lane by lane a * b: what <code>a * b</code> calls.</p>
 </div>
 <h4 id="Simd.div"><a href="#Simd.div">fn (Simd) div</a></h4>
 <div class="method">
-<pre>@noblock
+<pre>@noalloc @noblock
 pub fn (a: <a href="#Simd">Simd</a>[T, N]) div(b: <a href="#Simd">Simd</a>[T, N]) -&gt; <a href="#Simd">Simd</a>[T, N]</pre>
 <p>Lane by lane a / b, on float lanes: what <code>a / b</code> calls. No target
 divides integer lanes.</p>
 </div>
 <h4 id="Simd.neg"><a href="#Simd.neg">fn (Simd) neg</a></h4>
 <div class="method">
-<pre>@noblock
+<pre>@noalloc @noblock
 pub fn (a: <a href="#Simd">Simd</a>[T, N]) neg() -&gt; <a href="#Simd">Simd</a>[T, N]</pre>
 <p>Every lane negated: what <code>-a</code> calls. A signed lane at its minimum
 traps.</p>
 </div>
 <h4 id="Simd.bitand"><a href="#Simd.bitand">fn (Simd) bitand</a></h4>
 <div class="method">
-<pre>@noblock
+<pre>@noalloc @noblock
 pub fn (a: <a href="#Simd">Simd</a>[T, N]) bitand(b: <a href="#Simd">Simd</a>[T, N]) -&gt; <a href="#Simd">Simd</a>[T, N]</pre>
 <p>Lane by lane a &amp; b, on integer lanes: what <code>a &amp; b</code> calls.</p>
 </div>
 <h4 id="Simd.bitor"><a href="#Simd.bitor">fn (Simd) bitor</a></h4>
 <div class="method">
-<pre>@noblock
+<pre>@noalloc @noblock
 pub fn (a: <a href="#Simd">Simd</a>[T, N]) bitor(b: <a href="#Simd">Simd</a>[T, N]) -&gt; <a href="#Simd">Simd</a>[T, N]</pre>
 <p>Lane by lane a | b: what <code>a | b</code> calls.</p>
 </div>
 <h4 id="Simd.bitxor"><a href="#Simd.bitxor">fn (Simd) bitxor</a></h4>
 <div class="method">
-<pre>@noblock
+<pre>@noalloc @noblock
 pub fn (a: <a href="#Simd">Simd</a>[T, N]) bitxor(b: <a href="#Simd">Simd</a>[T, N]) -&gt; <a href="#Simd">Simd</a>[T, N]</pre>
 <p>Lane by lane a ^ b: what <code>a ^ b</code> calls.</p>
 </div>
 <h4 id="Simd.bitnot"><a href="#Simd.bitnot">fn (Simd) bitnot</a></h4>
 <div class="method">
-<pre>@noblock
+<pre>@noalloc @noblock
 pub fn (a: <a href="#Simd">Simd</a>[T, N]) bitnot() -&gt; <a href="#Simd">Simd</a>[T, N]</pre>
 <p>Every lane&#39;s bits flipped: what <code>~a</code> calls.</p>
 </div>
 <h4 id="Simd.shl"><a href="#Simd.shl">fn (Simd) shl</a></h4>
 <div class="method">
-<pre>@noblock
+<pre>@noalloc @noblock
 pub fn (a: <a href="#Simd">Simd</a>[T, N]) shl[K](n: K) -&gt; <a href="#Simd">Simd</a>[T, N]</pre>
 <p>Every lane shifted left by n, the same for each: what <code>a &lt;&lt; n</code>
 calls. A count at or past the lane&#39;s width traps.</p>
 </div>
 <h4 id="Simd.shr"><a href="#Simd.shr">fn (Simd) shr</a></h4>
 <div class="method">
-<pre>@noblock
+<pre>@noalloc @noblock
 pub fn (a: <a href="#Simd">Simd</a>[T, N]) shr[K](n: K) -&gt; <a href="#Simd">Simd</a>[T, N]</pre>
 <p>Every lane shifted right by n, arithmetically on signed lanes: what
 <code>a &gt;&gt; n</code> calls.</p>
 </div>
 <h4 id="Simd.equals"><a href="#Simd.equals">fn (Simd) equals</a></h4>
 <div class="method">
-<pre>@noblock
+<pre>@noalloc @noblock
 pub fn (a: <a href="#Simd">Simd</a>[T, N]) equals(b: <a href="#Simd">Simd</a>[T, N]) -&gt; bool</pre>
 <p>Whether every lane equals b&#39;s: what <code>a == b</code> calls. A NaN lane is
 equal to nothing, as a NaN is.</p>
 </div>
 <h4 id="Simd.eq"><a href="#Simd.eq">fn (Simd) eq</a></h4>
 <div class="method">
-<pre>@noblock
+<pre>@noalloc @noblock
 pub fn (a: <a href="#Simd">Simd</a>[T, N]) eq(b: <a href="#Simd">Simd</a>[T, N]) -&gt; <a href="#Mask">Mask</a>[T, N]</pre>
 <p>The lanes equal to b&#39;s.</p>
 </div>
 <h4 id="Simd.ne"><a href="#Simd.ne">fn (Simd) ne</a></h4>
 <div class="method">
-<pre>@noblock
+<pre>@noalloc @noblock
 pub fn (a: <a href="#Simd">Simd</a>[T, N]) ne(b: <a href="#Simd">Simd</a>[T, N]) -&gt; <a href="#Mask">Mask</a>[T, N]</pre>
 <p>The lanes not equal to b&#39;s.</p>
 </div>
 <h4 id="Simd.lt"><a href="#Simd.lt">fn (Simd) lt</a></h4>
 <div class="method">
-<pre>@noblock
+<pre>@noalloc @noblock
 pub fn (a: <a href="#Simd">Simd</a>[T, N]) lt(b: <a href="#Simd">Simd</a>[T, N]) -&gt; <a href="#Mask">Mask</a>[T, N]</pre>
 <p>The lanes less than b&#39;s.</p>
 </div>
 <h4 id="Simd.le"><a href="#Simd.le">fn (Simd) le</a></h4>
 <div class="method">
-<pre>@noblock
+<pre>@noalloc @noblock
 pub fn (a: <a href="#Simd">Simd</a>[T, N]) le(b: <a href="#Simd">Simd</a>[T, N]) -&gt; <a href="#Mask">Mask</a>[T, N]</pre>
 <p>The lanes less than or equal to b&#39;s.</p>
 </div>
 <h4 id="Simd.gt"><a href="#Simd.gt">fn (Simd) gt</a></h4>
 <div class="method">
-<pre>@noblock
+<pre>@noalloc @noblock
 pub fn (a: <a href="#Simd">Simd</a>[T, N]) gt(b: <a href="#Simd">Simd</a>[T, N]) -&gt; <a href="#Mask">Mask</a>[T, N]</pre>
 <p>The lanes greater than b&#39;s.</p>
 </div>
 <h4 id="Simd.ge"><a href="#Simd.ge">fn (Simd) ge</a></h4>
 <div class="method">
-<pre>@noblock
+<pre>@noalloc @noblock
 pub fn (a: <a href="#Simd">Simd</a>[T, N]) ge(b: <a href="#Simd">Simd</a>[T, N]) -&gt; <a href="#Mask">Mask</a>[T, N]</pre>
 <p>The lanes greater than or equal to b&#39;s.</p>
 </div>
@@ -1164,63 +1182,63 @@ pub fn (a: <a href="#Simd">Simd</a>[T, N]) ge(b: <a href="#Simd">Simd</a>[T, N])
 </div>
 <h4 id="Simd.wrapping_add"><a href="#Simd.wrapping_add">fn Simd.wrapping_add</a></h4>
 <div class="method">
-<pre>@noblock
+<pre>@noalloc @noblock
 pub fn <a href="#Simd">Simd</a>[T, N].wrapping_add(a: <a href="#Simd">Simd</a>[T, N], b: <a href="#Simd">Simd</a>[T, N]) -&gt; <a href="#Simd">Simd</a>[T, N]</pre>
 <p>Lane by lane a + b modulo 2^n, on integer lanes: never traps.</p>
 </div>
 <h4 id="Simd.wrapping_sub"><a href="#Simd.wrapping_sub">fn Simd.wrapping_sub</a></h4>
 <div class="method">
-<pre>@noblock
+<pre>@noalloc @noblock
 pub fn <a href="#Simd">Simd</a>[T, N].wrapping_sub(a: <a href="#Simd">Simd</a>[T, N], b: <a href="#Simd">Simd</a>[T, N]) -&gt; <a href="#Simd">Simd</a>[T, N]</pre>
 <p>Lane by lane a - b modulo 2^n, on integer lanes.</p>
 </div>
 <h4 id="Simd.wrapping_mul"><a href="#Simd.wrapping_mul">fn Simd.wrapping_mul</a></h4>
 <div class="method">
-<pre>@noblock
+<pre>@noalloc @noblock
 pub fn <a href="#Simd">Simd</a>[T, N].wrapping_mul(a: <a href="#Simd">Simd</a>[T, N], b: <a href="#Simd">Simd</a>[T, N]) -&gt; <a href="#Simd">Simd</a>[T, N]</pre>
 <p>Lane by lane a * b modulo 2^n, on integer lanes.</p>
 </div>
 <h4 id="Simd.saturating_add"><a href="#Simd.saturating_add">fn Simd.saturating_add</a></h4>
 <div class="method">
-<pre>@noblock
+<pre>@noalloc @noblock
 pub fn <a href="#Simd">Simd</a>[T, N].saturating_add(a: <a href="#Simd">Simd</a>[T, N], b: <a href="#Simd">Simd</a>[T, N]) -&gt; <a href="#Simd">Simd</a>[T, N]</pre>
 <p>Lane by lane a + b clamped to the lane&#39;s range, on integer lanes.</p>
 </div>
 <h4 id="Simd.saturating_sub"><a href="#Simd.saturating_sub">fn Simd.saturating_sub</a></h4>
 <div class="method">
-<pre>@noblock
+<pre>@noalloc @noblock
 pub fn <a href="#Simd">Simd</a>[T, N].saturating_sub(a: <a href="#Simd">Simd</a>[T, N], b: <a href="#Simd">Simd</a>[T, N]) -&gt; <a href="#Simd">Simd</a>[T, N]</pre>
 <p>Lane by lane a - b clamped to the lane&#39;s range, on integer lanes.</p>
 </div>
 <h4 id="Simd.checked_add"><a href="#Simd.checked_add">fn Simd.checked_add</a></h4>
 <div class="method">
-<pre>@noblock
+<pre>@noalloc @noblock
 pub fn <a href="#Simd">Simd</a>[T, N].checked_add(a: <a href="#Simd">Simd</a>[T, N], b: <a href="#Simd">Simd</a>[T, N]) -&gt; <a href="#Option">Option</a>[<a href="#Simd">Simd</a>[T, N]]</pre>
 <p>Lane by lane a + b, or None when any lane overflows, on integer
 lanes.</p>
 </div>
 <h4 id="Simd.checked_sub"><a href="#Simd.checked_sub">fn Simd.checked_sub</a></h4>
 <div class="method">
-<pre>@noblock
+<pre>@noalloc @noblock
 pub fn <a href="#Simd">Simd</a>[T, N].checked_sub(a: <a href="#Simd">Simd</a>[T, N], b: <a href="#Simd">Simd</a>[T, N]) -&gt; <a href="#Option">Option</a>[<a href="#Simd">Simd</a>[T, N]]</pre>
 <p>Lane by lane a - b, or None when any lane overflows.</p>
 </div>
 <h4 id="Simd.checked_mul"><a href="#Simd.checked_mul">fn Simd.checked_mul</a></h4>
 <div class="method">
-<pre>@noblock
+<pre>@noalloc @noblock
 pub fn <a href="#Simd">Simd</a>[T, N].checked_mul(a: <a href="#Simd">Simd</a>[T, N], b: <a href="#Simd">Simd</a>[T, N]) -&gt; <a href="#Option">Option</a>[<a href="#Simd">Simd</a>[T, N]]</pre>
 <p>Lane by lane a * b, or None when any lane overflows.</p>
 </div>
 <h4 id="Simd.truncate"><a href="#Simd.truncate">fn Simd.truncate</a></h4>
 <div class="method">
-<pre>@noblock
+<pre>@noalloc @noblock
 pub fn <a href="#Simd">Simd</a>[T, N].truncate[U](x: <a href="#Simd">Simd</a>[U, N]) -&gt; <a href="#Simd">Simd</a>[T, N]</pre>
 <p>Each lane of x converted to T keeping its low bits, on integer
 lanes, as T.truncate(x) does for one number.</p>
 </div>
 <h4 id="Simd.saturate"><a href="#Simd.saturate">fn Simd.saturate</a></h4>
 <div class="method">
-<pre>@noblock
+<pre>@noalloc @noblock
 pub fn <a href="#Simd">Simd</a>[T, N].saturate[U](x: <a href="#Simd">Simd</a>[U, N]) -&gt; <a href="#Simd">Simd</a>[T, N]</pre>
 <p>Each lane of x converted to T clamped to its range, as
 T.saturate(x) does for one number: T is an integer, x&#39;s lanes any
@@ -1233,13 +1251,13 @@ pub struct Mask[T, N: size] { }</pre>
 what choose takes: <code>a.lt(b).choose(a, b)</code> is the lesser of each pair.</p>
 <h4 id="Mask.splat"><a href="#Mask.splat">fn Mask.splat</a></h4>
 <div class="method">
-<pre>@noblock
+<pre>@noalloc @noblock
 pub fn <a href="#Mask">Mask</a>[T, N].splat(x: bool) -&gt; <a href="#Mask">Mask</a>[T, N]</pre>
 <p>A mask with every lane x.</p>
 </div>
 <h4 id="Mask.choose"><a href="#Mask.choose">fn (Mask) choose</a></h4>
 <div class="method">
-<pre>@noblock
+<pre>@noalloc @noblock
 pub fn (m: <a href="#Mask">Mask</a>[T, N]) choose(a: <a href="#Simd">Simd</a>[T, N], b: <a href="#Simd">Simd</a>[T, N]) -&gt; <a href="#Simd">Simd</a>[T, N]</pre>
 <p>Each lane from a where the mask is set and from b where it is not:
 the select of docs/simd.md, named as std/crypto/subtle names it,
@@ -1247,61 +1265,61 @@ since select is a keyword.</p>
 </div>
 <h4 id="Mask.any"><a href="#Mask.any">fn (Mask) any</a></h4>
 <div class="method">
-<pre>@noblock
+<pre>@noalloc @noblock
 pub fn (m: <a href="#Mask">Mask</a>[T, N]) any() -&gt; bool</pre>
 <p>Whether any lane is set.</p>
 </div>
 <h4 id="Mask.all"><a href="#Mask.all">fn (Mask) all</a></h4>
 <div class="method">
-<pre>@noblock
+<pre>@noalloc @noblock
 pub fn (m: <a href="#Mask">Mask</a>[T, N]) all() -&gt; bool</pre>
 <p>Whether every lane is set.</p>
 </div>
 <h4 id="Mask.count"><a href="#Mask.count">fn (Mask) count</a></h4>
 <div class="method">
-<pre>@noblock
+<pre>@noalloc @noblock
 pub fn (m: <a href="#Mask">Mask</a>[T, N]) count() -&gt; size</pre>
 <p>The number of lanes set.</p>
 </div>
 <h4 id="Mask.bits"><a href="#Mask.bits">fn (Mask) bits</a></h4>
 <div class="method">
-<pre>@noblock
+<pre>@noalloc @noblock
 pub fn (m: <a href="#Mask">Mask</a>[T, N]) bits() -&gt; u64</pre>
 <p>A bit per lane, lane 0 the lowest.</p>
 </div>
 <h4 id="Mask.first"><a href="#Mask.first">fn (Mask) first</a></h4>
 <div class="method">
-<pre>@noblock
+<pre>@noalloc @noblock
 pub fn (m: <a href="#Mask">Mask</a>[T, N]) first() -&gt; <a href="#Option">Option</a>[size]</pre>
 <p>The lowest lane set, or None.</p>
 </div>
 <h4 id="Mask.bitand"><a href="#Mask.bitand">fn (Mask) bitand</a></h4>
 <div class="method">
-<pre>@noblock
+<pre>@noalloc @noblock
 pub fn (m: <a href="#Mask">Mask</a>[T, N]) bitand(n: <a href="#Mask">Mask</a>[T, N]) -&gt; <a href="#Mask">Mask</a>[T, N]</pre>
 <p>Lane by lane m &amp; n: what <code>m &amp; n</code> calls.</p>
 </div>
 <h4 id="Mask.bitor"><a href="#Mask.bitor">fn (Mask) bitor</a></h4>
 <div class="method">
-<pre>@noblock
+<pre>@noalloc @noblock
 pub fn (m: <a href="#Mask">Mask</a>[T, N]) bitor(n: <a href="#Mask">Mask</a>[T, N]) -&gt; <a href="#Mask">Mask</a>[T, N]</pre>
 <p>Lane by lane m | n: what <code>m | n</code> calls.</p>
 </div>
 <h4 id="Mask.bitxor"><a href="#Mask.bitxor">fn (Mask) bitxor</a></h4>
 <div class="method">
-<pre>@noblock
+<pre>@noalloc @noblock
 pub fn (m: <a href="#Mask">Mask</a>[T, N]) bitxor(n: <a href="#Mask">Mask</a>[T, N]) -&gt; <a href="#Mask">Mask</a>[T, N]</pre>
 <p>Lane by lane m ^ n: what <code>m ^ n</code> calls.</p>
 </div>
 <h4 id="Mask.bitnot"><a href="#Mask.bitnot">fn (Mask) bitnot</a></h4>
 <div class="method">
-<pre>@noblock
+<pre>@noalloc @noblock
 pub fn (m: <a href="#Mask">Mask</a>[T, N]) bitnot() -&gt; <a href="#Mask">Mask</a>[T, N]</pre>
 <p>Every lane flipped: what <code>!m</code> calls.</p>
 </div>
 <h4 id="Mask.equals"><a href="#Mask.equals">fn (Mask) equals</a></h4>
 <div class="method">
-<pre>@noblock
+<pre>@noalloc @noblock
 pub fn (m: <a href="#Mask">Mask</a>[T, N]) equals(n: <a href="#Mask">Mask</a>[T, N]) -&gt; bool</pre>
 <p>Whether every lane is the same as n&#39;s: what <code>m == n</code> calls.</p>
 </div>

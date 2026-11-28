@@ -19,105 +19,114 @@ pub struct Simd[T, N: size] { }
 pub struct Mask[T, N: size] { }
 
 /// A vector with every lane x.
-@noblock @builtin pub fn Simd[T, N].splat(x: T) -> Simd[T, N]
+@noalloc @noblock @builtin pub fn Simd[T, N].splat(x: T) -> Simd[T, N]
+
+/// The N elements of xs from i, xs[i..i + N], as a vector: one bounds
+/// check for all of them, `i + N <= xs.len()`, which goes where the
+/// source proves it, as for an index. An array is borrowed as a slice.
+@noalloc @noblock @builtin pub fn Simd[T, N].load(xs: []T, i: size) -> Simd[T, N]
+/// Writes the lanes to ys[i..i + N], with one bounds check, as load
+/// reads them: `v.store(&ys, i)`, or `v.store(&arr[..], i)` for an
+/// array or a List.
+@noalloc @noblock @builtin pub fn (v: Simd[T, N]) store(ys: mut []T, i: size)
 
 /// Lane by lane a + b: what `a + b` calls. An integer lane that
 /// overflows traps.
-@noblock @builtin pub fn (a: Simd[T, N]) add(b: Simd[T, N]) -> Simd[T, N]
+@noalloc @noblock @builtin pub fn (a: Simd[T, N]) add(b: Simd[T, N]) -> Simd[T, N]
 /// Lane by lane a - b: what `a - b` calls.
-@noblock @builtin pub fn (a: Simd[T, N]) sub(b: Simd[T, N]) -> Simd[T, N]
+@noalloc @noblock @builtin pub fn (a: Simd[T, N]) sub(b: Simd[T, N]) -> Simd[T, N]
 /// Lane by lane a * b: what `a * b` calls.
-@noblock @builtin pub fn (a: Simd[T, N]) mul(b: Simd[T, N]) -> Simd[T, N]
+@noalloc @noblock @builtin pub fn (a: Simd[T, N]) mul(b: Simd[T, N]) -> Simd[T, N]
 /// Lane by lane a / b, on float lanes: what `a / b` calls. No target
 /// divides integer lanes.
-@noblock @builtin pub fn (a: Simd[T, N]) div(b: Simd[T, N]) -> Simd[T, N]
+@noalloc @noblock @builtin pub fn (a: Simd[T, N]) div(b: Simd[T, N]) -> Simd[T, N]
 /// Every lane negated: what `-a` calls. A signed lane at its minimum
 /// traps.
-@noblock @builtin pub fn (a: Simd[T, N]) neg() -> Simd[T, N]
+@noalloc @noblock @builtin pub fn (a: Simd[T, N]) neg() -> Simd[T, N]
 /// Lane by lane a & b, on integer lanes: what `a & b` calls.
-@noblock @builtin pub fn (a: Simd[T, N]) bitand(b: Simd[T, N]) -> Simd[T, N]
+@noalloc @noblock @builtin pub fn (a: Simd[T, N]) bitand(b: Simd[T, N]) -> Simd[T, N]
 /// Lane by lane a | b: what `a | b` calls.
-@noblock @builtin pub fn (a: Simd[T, N]) bitor(b: Simd[T, N]) -> Simd[T, N]
+@noalloc @noblock @builtin pub fn (a: Simd[T, N]) bitor(b: Simd[T, N]) -> Simd[T, N]
 /// Lane by lane a ^ b: what `a ^ b` calls.
-@noblock @builtin pub fn (a: Simd[T, N]) bitxor(b: Simd[T, N]) -> Simd[T, N]
+@noalloc @noblock @builtin pub fn (a: Simd[T, N]) bitxor(b: Simd[T, N]) -> Simd[T, N]
 /// Every lane's bits flipped: what `~a` calls.
-@noblock @builtin pub fn (a: Simd[T, N]) bitnot() -> Simd[T, N]
+@noalloc @noblock @builtin pub fn (a: Simd[T, N]) bitnot() -> Simd[T, N]
 /// Every lane shifted left by n, the same for each: what `a << n`
 /// calls. A count at or past the lane's width traps.
-@noblock @builtin pub fn (a: Simd[T, N]) shl[K](n: K) -> Simd[T, N]
+@noalloc @noblock @builtin pub fn (a: Simd[T, N]) shl[K](n: K) -> Simd[T, N]
 /// Every lane shifted right by n, arithmetically on signed lanes: what
 /// `a >> n` calls.
-@noblock @builtin pub fn (a: Simd[T, N]) shr[K](n: K) -> Simd[T, N]
+@noalloc @noblock @builtin pub fn (a: Simd[T, N]) shr[K](n: K) -> Simd[T, N]
 
 /// Whether every lane equals b's: what `a == b` calls. A NaN lane is
 /// equal to nothing, as a NaN is.
-@noblock @builtin pub fn (a: Simd[T, N]) equals(b: Simd[T, N]) -> bool
+@noalloc @noblock @builtin pub fn (a: Simd[T, N]) equals(b: Simd[T, N]) -> bool
 /// The lanes equal to b's.
-@noblock @builtin pub fn (a: Simd[T, N]) eq(b: Simd[T, N]) -> Mask[T, N]
+@noalloc @noblock @builtin pub fn (a: Simd[T, N]) eq(b: Simd[T, N]) -> Mask[T, N]
 /// The lanes not equal to b's.
-@noblock @builtin pub fn (a: Simd[T, N]) ne(b: Simd[T, N]) -> Mask[T, N]
+@noalloc @noblock @builtin pub fn (a: Simd[T, N]) ne(b: Simd[T, N]) -> Mask[T, N]
 /// The lanes less than b's.
-@noblock @builtin pub fn (a: Simd[T, N]) lt(b: Simd[T, N]) -> Mask[T, N]
+@noalloc @noblock @builtin pub fn (a: Simd[T, N]) lt(b: Simd[T, N]) -> Mask[T, N]
 /// The lanes less than or equal to b's.
-@noblock @builtin pub fn (a: Simd[T, N]) le(b: Simd[T, N]) -> Mask[T, N]
+@noalloc @noblock @builtin pub fn (a: Simd[T, N]) le(b: Simd[T, N]) -> Mask[T, N]
 /// The lanes greater than b's.
-@noblock @builtin pub fn (a: Simd[T, N]) gt(b: Simd[T, N]) -> Mask[T, N]
+@noalloc @noblock @builtin pub fn (a: Simd[T, N]) gt(b: Simd[T, N]) -> Mask[T, N]
 /// The lanes greater than or equal to b's.
-@noblock @builtin pub fn (a: Simd[T, N]) ge(b: Simd[T, N]) -> Mask[T, N]
+@noalloc @noblock @builtin pub fn (a: Simd[T, N]) ge(b: Simd[T, N]) -> Mask[T, N]
 
 /// The lanes in brackets, each as a number prints: `[1.5, 3, 4.5, 6]`.
 @builtin pub fn (a: Simd[T, N]) format() -> string
 
 /// Lane by lane a + b modulo 2^n, on integer lanes: never traps.
-@noblock @builtin pub fn Simd[T, N].wrapping_add(a: Simd[T, N], b: Simd[T, N]) -> Simd[T, N]
+@noalloc @noblock @builtin pub fn Simd[T, N].wrapping_add(a: Simd[T, N], b: Simd[T, N]) -> Simd[T, N]
 /// Lane by lane a - b modulo 2^n, on integer lanes.
-@noblock @builtin pub fn Simd[T, N].wrapping_sub(a: Simd[T, N], b: Simd[T, N]) -> Simd[T, N]
+@noalloc @noblock @builtin pub fn Simd[T, N].wrapping_sub(a: Simd[T, N], b: Simd[T, N]) -> Simd[T, N]
 /// Lane by lane a * b modulo 2^n, on integer lanes.
-@noblock @builtin pub fn Simd[T, N].wrapping_mul(a: Simd[T, N], b: Simd[T, N]) -> Simd[T, N]
+@noalloc @noblock @builtin pub fn Simd[T, N].wrapping_mul(a: Simd[T, N], b: Simd[T, N]) -> Simd[T, N]
 /// Lane by lane a + b clamped to the lane's range, on integer lanes.
-@noblock @builtin pub fn Simd[T, N].saturating_add(a: Simd[T, N], b: Simd[T, N]) -> Simd[T, N]
+@noalloc @noblock @builtin pub fn Simd[T, N].saturating_add(a: Simd[T, N], b: Simd[T, N]) -> Simd[T, N]
 /// Lane by lane a - b clamped to the lane's range, on integer lanes.
-@noblock @builtin pub fn Simd[T, N].saturating_sub(a: Simd[T, N], b: Simd[T, N]) -> Simd[T, N]
+@noalloc @noblock @builtin pub fn Simd[T, N].saturating_sub(a: Simd[T, N], b: Simd[T, N]) -> Simd[T, N]
 /// Lane by lane a + b, or None when any lane overflows, on integer
 /// lanes.
-@noblock @builtin pub fn Simd[T, N].checked_add(a: Simd[T, N], b: Simd[T, N]) -> Option[Simd[T, N]]
+@noalloc @noblock @builtin pub fn Simd[T, N].checked_add(a: Simd[T, N], b: Simd[T, N]) -> Option[Simd[T, N]]
 /// Lane by lane a - b, or None when any lane overflows.
-@noblock @builtin pub fn Simd[T, N].checked_sub(a: Simd[T, N], b: Simd[T, N]) -> Option[Simd[T, N]]
+@noalloc @noblock @builtin pub fn Simd[T, N].checked_sub(a: Simd[T, N], b: Simd[T, N]) -> Option[Simd[T, N]]
 /// Lane by lane a * b, or None when any lane overflows.
-@noblock @builtin pub fn Simd[T, N].checked_mul(a: Simd[T, N], b: Simd[T, N]) -> Option[Simd[T, N]]
+@noalloc @noblock @builtin pub fn Simd[T, N].checked_mul(a: Simd[T, N], b: Simd[T, N]) -> Option[Simd[T, N]]
 /// Each lane of x converted to T keeping its low bits, on integer
 /// lanes, as T.truncate(x) does for one number.
-@noblock @builtin pub fn Simd[T, N].truncate[U](x: Simd[U, N]) -> Simd[T, N]
+@noalloc @noblock @builtin pub fn Simd[T, N].truncate[U](x: Simd[U, N]) -> Simd[T, N]
 /// Each lane of x converted to T clamped to its range, as
 /// T.saturate(x) does for one number: T is an integer, x's lanes any
 /// number, and a NaN lane is zero.
-@noblock @builtin pub fn Simd[T, N].saturate[U](x: Simd[U, N]) -> Simd[T, N]
+@noalloc @noblock @builtin pub fn Simd[T, N].saturate[U](x: Simd[U, N]) -> Simd[T, N]
 
 /// A mask with every lane x.
-@noblock @builtin pub fn Mask[T, N].splat(x: bool) -> Mask[T, N]
+@noalloc @noblock @builtin pub fn Mask[T, N].splat(x: bool) -> Mask[T, N]
 /// Each lane from a where the mask is set and from b where it is not:
 /// the select of docs/simd.md, named as std/crypto/subtle names it,
 /// since select is a keyword.
-@noblock @builtin pub fn (m: Mask[T, N]) choose(a: Simd[T, N], b: Simd[T, N]) -> Simd[T, N]
+@noalloc @noblock @builtin pub fn (m: Mask[T, N]) choose(a: Simd[T, N], b: Simd[T, N]) -> Simd[T, N]
 /// Whether any lane is set.
-@noblock @builtin pub fn (m: Mask[T, N]) any() -> bool
+@noalloc @noblock @builtin pub fn (m: Mask[T, N]) any() -> bool
 /// Whether every lane is set.
-@noblock @builtin pub fn (m: Mask[T, N]) all() -> bool
+@noalloc @noblock @builtin pub fn (m: Mask[T, N]) all() -> bool
 /// The number of lanes set.
-@noblock @builtin pub fn (m: Mask[T, N]) count() -> size
+@noalloc @noblock @builtin pub fn (m: Mask[T, N]) count() -> size
 /// A bit per lane, lane 0 the lowest.
-@noblock @builtin pub fn (m: Mask[T, N]) bits() -> u64
+@noalloc @noblock @builtin pub fn (m: Mask[T, N]) bits() -> u64
 /// The lowest lane set, or None.
-@noblock @builtin pub fn (m: Mask[T, N]) first() -> Option[size]
+@noalloc @noblock @builtin pub fn (m: Mask[T, N]) first() -> Option[size]
 /// Lane by lane m & n: what `m & n` calls.
-@noblock @builtin pub fn (m: Mask[T, N]) bitand(n: Mask[T, N]) -> Mask[T, N]
+@noalloc @noblock @builtin pub fn (m: Mask[T, N]) bitand(n: Mask[T, N]) -> Mask[T, N]
 /// Lane by lane m | n: what `m | n` calls.
-@noblock @builtin pub fn (m: Mask[T, N]) bitor(n: Mask[T, N]) -> Mask[T, N]
+@noalloc @noblock @builtin pub fn (m: Mask[T, N]) bitor(n: Mask[T, N]) -> Mask[T, N]
 /// Lane by lane m ^ n: what `m ^ n` calls.
-@noblock @builtin pub fn (m: Mask[T, N]) bitxor(n: Mask[T, N]) -> Mask[T, N]
+@noalloc @noblock @builtin pub fn (m: Mask[T, N]) bitxor(n: Mask[T, N]) -> Mask[T, N]
 /// Every lane flipped: what `!m` calls.
-@noblock @builtin pub fn (m: Mask[T, N]) bitnot() -> Mask[T, N]
+@noalloc @noblock @builtin pub fn (m: Mask[T, N]) bitnot() -> Mask[T, N]
 /// Whether every lane is the same as n's: what `m == n` calls.
-@noblock @builtin pub fn (m: Mask[T, N]) equals(n: Mask[T, N]) -> bool
+@noalloc @noblock @builtin pub fn (m: Mask[T, N]) equals(n: Mask[T, N]) -> bool
 /// The lanes in brackets, as bools: `[true, false, true, true]`.
 @builtin pub fn (m: Mask[T, N]) format() -> string

@@ -54,6 +54,7 @@ struct dx_task {
 	bool started, done;
 	int64_t wake;           /* a sleeper's deadline */
 	dx_task *next;          /* in the run queue or among the sleepers */
+	dx_atomic *scope;       /* the task scope's cancellation flag, or NULL (deox.h) */
 };
 
 static dx_task *dx_wasm_cur, *dx_wasm_main;
@@ -112,6 +113,40 @@ static void dx_park(int why, void *on, dx_lock_t **mus, int n) {
 }
 
 void dx_spawn(void (*fn)(void *), void *ctx) { dx_ready(dx_task_new(fn, ctx)); }
+
+typedef struct {
+	dx_task_closure f;
+	dx_wg *running;
+} dx_scoped;
+
+static void dx_task_closure_run(void *p) {
+	dx_scoped s = *(dx_scoped *)p;
+	free(p);
+	s.f.fn(s.f.env);
+	dx_task *t = dx_wasm_cur;
+	dx_atomic *flag = t->scope;
+	t->scope = NULL;
+	if (s.f.drop) s.f.drop(s.f.env);
+	dx_wg_add(s.running, -1);
+	if (dx_dec(&s.running->hdr)) dx_wg_free(s.running);
+	if (dx_dec(&flag->hdr)) free(flag);
+}
+
+void dx_spawn_scoped(dx_task_closure f, dx_wg *running, dx_atomic *scope) {
+	dx_scoped *p = malloc(sizeof *p);
+	if (p == NULL) dx_panic_cstr("out of memory");
+	p->f = f;
+	p->running = running;
+	dx_share(&running->hdr);
+	dx_inc(&running->hdr);
+	dx_share(&scope->hdr);
+	dx_inc(&scope->hdr);
+	dx_task *t = dx_task_new(dx_task_closure_run, p);
+	t->scope = scope;
+	dx_ready(t);
+}
+
+dx_atomic *dx_task_scope(void) { return dx_wasm_cur == NULL ? NULL : dx_wasm_cur->scope; }
 
 void dx_yield(void) {
 	dx_ready(dx_wasm_cur);
@@ -227,8 +262,16 @@ static void dx_chan_put(dx_chan *c, const void *elem) {
 	c->len++;
 }
 
+/* Marks c as carrying secrets: each slot is wiped once its value is
+ * taken, and the buffer when the channel is freed (docs/secrets.md). */
+dx_chan *dx_chan_wiping(dx_chan *c) {
+	c->wipe = true;
+	return c;
+}
+
 static void dx_chan_take(dx_chan *c, void *out) {
 	memcpy(out, c->buf + c->head * c->elem, c->elem);
+	if (c->wipe) dx_rt_wipe(c->buf + c->head * c->elem, c->elem);
 	c->head = (c->head + 1) % c->cap;
 	c->len--;
 }
@@ -346,6 +389,7 @@ void dx_chan_drop(dx_chan *c) {
 		}
 	}
 	dx_lock_nop(&c->mu);
+	if (c->wipe && c->buf != NULL) dx_rt_wipe(c->buf, c->elem * c->cap);
 	free(c->buf);
 	free(c);
 }

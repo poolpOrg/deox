@@ -1,7 +1,7 @@
 # Commands as literals: a design sketch
 
-Status: a sketch, not a decision. Nothing of it is implemented. It is
-written to find out whether deoxlang can replace a shell script for
+Status: a sketch, not a decision. Step 1 of "How it would be built",
+the library, is implemented; the literal is not. It is written to find out whether deoxlang can replace a shell script for
 the work shell scripts are used for, running other programs and wiring
 them together, with shell injection impossible by construction and a
 failed command an error that `?` can carry.
@@ -356,6 +356,45 @@ Each step stands alone, with its own test:
    head -1` succeeds, a failing middle stage is the error with its
    standard error, `> f 2>&1` and `2>> f` reach the files, `/dev/null`
    on Windows, a NUL in an argument refused.
+
+   *Done.* `Command` has `stdin`, `stdout` and `stderr`, each a
+   `process.Stream`: `Pipe` (what `command()` gives, so `start()` and
+   `run()` are as before), `Inherit`, `Null`, `File(path)`,
+   `Append(path)`, and `Stdout` for standard error, `2>&1`.
+   `Command.start` opens the files in deoxlang and hands the runtime
+   three codes: `dx_rt_spawn` (deox_os_posix.c and deox_os_windows.c,
+   declared in deox_sys.h with the `DX_STREAM_*` codes) makes a pipe
+   only where asked, dups a descriptor it is given, opens the null
+   device as the system names it (`/dev/null` written so is that
+   device on Windows too), and refuses with `EINVAL` a NUL in the
+   program, an argument, the directory or the environment. On POSIX it
+   also gives the child SIGPIPE back, which the runtime ignores and a
+   child would otherwise inherit ignored: without it `yes | head -1`
+   ends yes with an error of its own, not the signal. `dx_rt_pipe`
+   makes the blocking pipe two stages share. `Pipeline` (`pipeline(stages)`,
+   `pipe`, `input`, `dir`, `env`, `timeout`) and `Error` (`NotFound`,
+   `Io`, `Exit`, with `message()`) are deoxlang in process.dx, with
+   `run`, `output`, `lines`, `status` and `capture`. A stage's stream
+   left `Pipe` goes where the pipeline puts it: the next or previous
+   stage, the input text, the kept output, or this program's own
+   stream. A stage's standard error left `Pipe` is copied to this
+   program's as it arrives, and its last 4 KiB are kept for `Exit`,
+   whose message is the program, the status and the last line of that
+   end. The first stage in order that failed is the error, and a stage
+   before the last that SIGPIPE ended has not failed. A program that
+   does not start is `NotFound`, unless what is missing is the
+   directory, which posix_spawn reports the same way and `Io` names.
+   The tests are in posix_test.dx: `yes | head -1`; a failing middle
+   stage, its error and that error under `.wrap`; the first failing
+   stage's status; `> f 2>&1`, `2>> f`, `< f` and `/dev/null`;
+   `input`, `dir`, `env` and `lines`; `status` and `capture`; a
+   missing program, a missing directory and a NUL in an argument,
+   through a pipeline and through `Command.start`; and a timeout that
+   ends both stages. windows_test.dx has `/dev/null` and the NUL for
+   cmd.exe; the Windows runtime's half is compiled by the Windows jobs
+   of CI and was not run on Windows for this change. The package's
+   tests write `Result[(), prelude.Error]`, since `Error` there now
+   names `process.Error`.
 2. **The literal.** A `CMDSTRING` token (internal/token,
    internal/lexer), a `CmdLit` node with its parts (internal/ast,
    internal/parser), the split and its errors in a new

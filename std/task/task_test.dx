@@ -1,0 +1,178 @@
+import "sync"
+import "time"
+
+enum Fail {
+    Broke(int)
+    Stopped(Error)
+}
+
+fn (f: Fail) message() -> string {
+    return match f {
+        Broke(n)   => f"task {n} broke"
+        Stopped(e) => e.message()
+    }
+}
+
+// spin waits, without parking on anything the scope could wake, until
+// its scope is cancelled, and says so through check.
+fn spin() -> Result[int, Fail] {
+    loop {
+        match check() {
+            Err(e) => return Err(Stopped(e))
+            Ok(_)  => time.sleep(time.millisecond)
+        }
+    }
+}
+
+@test fn results_come_back_through_their_handles() {
+    let mut hs = List[Handle[int]]()
+    with s = Scope[Fail].new() {
+        for i in 0..8 {
+            hs.push(s.start(fn() {
+                time.sleep(time.microseconds(100 * (8 - i)))
+                return Ok(i * i)
+            }))
+        }
+        match s.wait() {
+            Ok(_)  => { }
+            Err(e) => panic(e.message())
+        }
+    }
+    // Taken in reverse: each handle has its own task's result.
+    let mut i = 8
+    while let Some(h) = hs.pop() {
+        i -= 1
+        let v = h.take()
+        assert(v == i * i, f"handle {i}: {v}")
+    }
+}
+
+@test fn the_first_error_wins_and_cancels_the_rest() {
+    let ended = sync.atomic(0)
+    with s = Scope[Fail].new() {
+        for _ in 0..4 {
+            let n = ended.copy()
+            s.start(fn() {
+                let r = spin()
+                n.add(1)
+                return r
+            })
+        }
+        s.start(fn() -> Result[int, Fail] {
+            time.sleep(time.millisecond)
+            return Err(Broke(7))
+        })
+        match s.wait() {
+            Ok(_)           => panic("wait returned Ok after a task failed")
+            Err(Broke(n))   => assert(n == 7, f"the error of task {n}")
+            Err(Stopped(_)) => panic("a cancelled task's error came back instead of the first")
+        }
+    }
+    assert(ended.load() == 4, f"{ended.load()} of 4 siblings ended")
+}
+
+@test fn leaving_without_wait_cancels_and_joins() {
+    let ended = sync.atomic(0)
+    for round in 0..3 {
+        with s = Scope[Fail].new() {
+            for _ in 0..3 {
+                let n = ended.copy()
+                s.start(fn() {
+                    let r = spin()
+                    n.add(1)
+                    return r
+                })
+            }
+            if round == 1 { break }
+            if round == 2 { continue }
+        }
+        // The scope's destructor cancelled the three and waited.
+        assert(ended.load() == 3 * (round + 1), f"round {round}: {ended.load()} ended")
+    }
+}
+
+fn leave_early(ended: sync.AtomicInt) -> Result[(), Fail] {
+    with s = Scope[Fail].new() {
+        let n = ended.copy()
+        s.start(fn() {
+            let r = spin()
+            n.add(1)
+            return r
+        })
+        return Err(Broke(1))
+    }
+}
+
+@test fn returning_from_the_block_joins() {
+    let ended = sync.atomic(0)
+    match leave_early(ended) {
+        Err(Broke(1)) => { }
+        _             => panic("leave_early's own error")
+    }
+    assert(ended.load() == 1, "the task ended before the function returned")
+}
+
+@test fn outside_a_scope_nothing_is_cancelled() {
+    assert(!cancelled(), "the test's own task")
+    match check() {
+        Ok(_)  => { }
+        Err(e) => panic(e.message())
+    }
+}
+
+@test fn a_scope_with_no_tasks_waits_at_once() {
+    with s = scope() {
+        match s.wait() {
+            Ok(_)  => { }
+            Err(e) => panic(e.message())
+        }
+    }
+}
+
+fn parse(text: string) -> Result[int, Error] {
+    if text == "" { return Err(Error.Cancelled) }
+    return Ok(text.len() as int)
+}
+
+@test fn boxed_errors_cross() {
+    let words = ["one", "", "three"]
+    with s = scope() {
+        for w in words {
+            let word = w.copy()
+            s.start(fn() {
+                let n = parse(word)?
+                return Ok(n)
+            })
+        }
+        match s.wait() {
+            Ok(_)  => panic("an empty word parsed")
+            Err(e) => assert(e.message() == "task cancelled", e.message())
+        }
+    }
+}
+
+@test fn owned_results_cross() {
+    let names = ["ada", "grace", "edsger"]
+    let mut hs = List[Handle[List[string]]]()
+    with s = scope() {
+        for n in names {
+            let name = n.copy()
+            hs.push(s.start(fn() {
+                let mut l = List[string]()
+                for i in 0..3 { l.push(f"{name}{i}") }
+                l.push(name.copy())
+                return Ok(l)
+            }))
+        }
+        match s.wait() {
+            Ok(_)  => { }
+            Err(e) => panic(e.message())
+        }
+    }
+    let mut total: size = 0
+    while let Some(h) = hs.pop() {
+        let l = h.take()
+        total += l.len()
+    }
+    assert(total == 12, f"{total} names")
+}

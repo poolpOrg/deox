@@ -14,9 +14,9 @@ import (
 // have at all: what they are is the system's (docs/freestanding.md).
 var hostedStd = []string{
 	"context", "crypto/ecdh", "crypto/ecdsa", "crypto/pkey", "crypto/rand", "crypto/rsa",
-	"crypto/tls", "crypto/x509", "database/postgres", "database/sql", "database/sqlite", "flag",
+	"crypto/tls", "crypto/x509", "database/sql", "database/sqlite", "flag",
 	"log", "net", "net/http", "net/http2", "net/https", "net/websocket", "net/wss", "os",
-	"os/process", "os/pty", "os/term", "runtime", "sync",
+	"os/process", "os/pty", "os/term", "runtime", "sync", "task",
 }
 
 // TestStdSortsForNone checks every standard package for none/amd64,
@@ -30,7 +30,7 @@ func TestStdSortsForNone(t *testing.T) {
 	wasiStd := []string{}
 	for _, p := range hostedStd {
 		switch p {
-		case "context", "flag", "log", "os", "crypto/rand", "sync":
+		case "context", "flag", "log", "os", "crypto/rand", "sync", "task":
 		default:
 			wasiStd = append(wasiStd, p)
 		}

@@ -28,8 +28,8 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>layout.md</b></nav>
 <main>
 <h1 id="declarative-binary-layout-a-design-sketch"><a href="#declarative-binary-layout-a-design-sketch">Declarative binary layout: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Step 1 of "How it would be
-built" is done, the rest is not decided; the <em>Done</em> paragraphs say
+<p>Status: a sketch, being built step by step. Steps 1 and 2 of "How it
+would be built" are done, the rest is not decided; the <em>Done</em> paragraphs say
 what was built and how it is tested. What it
 builds on is: <code>@c @packed</code>, <code>@c @align(n)</code>, <code>@section</code>, <code>@export</code>,
 <code>volatile</code> and <code>atomic</code> are docs/freestanding.md's step 4, and SYNTAX
@@ -73,14 +73,14 @@ and the checker verifies it where it is written:</p>
 <li><code>@wire</code>, <code>@wire(be)</code>, <code>@wire(le)</code>: a struct with a fixed byte form,
 read from and written to bytes by derived functions.</li>
 <li><code>@mmio</code>: a block of device registers, reached at an address.</li>
-<li><code>@n as size</code> on any of these and on <code>@c</code>, <code>@n as offset</code> on a field:
+<li><code>@size(n)</code> on any of these and on <code>@c</code>, <code>@offset(n)</code> on a field:
 assertions, never instructions.</li>
 <li><code>@be</code>, <code>@le</code> on a field of a <code>@wire</code> struct; <code>@ro</code>, <code>@wo</code>, <code>@rw</code> on a
 field of an <code>@mmio</code> one.</li>
 </ul>
 <p>The attribute set is closed (SYNTAX.md §16), so each is added there.
-Field attributes came with reflection's <code>@tag</code> (<code>ast.Field.Attrs</code>), and
-<code>@size</code> and <code>@offset</code> are in (step 1).</p>
+Field attributes came with reflection's <code>@tag</code> (<code>ast.Field.Attrs</code>);
+<code>@size</code> and <code>@offset</code> are in (step 1), and so is <code>@bits</code> (step 2).</p>
 <h2 id="bit-field-structs"><a href="#bit-field-structs">Bit-field structs</a></h2>
 <pre class="code" data-lang="dx">/// An x86-64 page-table entry, as the Intel SDM numbers it, from bit 0.
 @bits(u64) struct Pte {
@@ -115,9 +115,11 @@ named <code>_</code>, which cannot be read or assigned, is zero in a literal,
 and is kept by <code>from_bits</code> and assignment, so a reserved bit that
 hardware set is written back as it was.</li>
 <li>A field is <code>bool</code> (one bit), a width <code>u1</code> to <code>u127</code> or <code>i2</code> to
-<code>i127</code>, a standard integer type, another <code>@bits</code> struct, or an enum
-without payloads whose count is a power of two (SPEC §3.2), so that
-every pattern of its bits is a variant.</li>
+<code>i127</code>, a fixed-width integer type (<code>u8</code> to <code>u128</code>, <code>i8</code> to <code>i128</code>:
+not <code>int</code>, <code>uint</code>, <code>size</code> or <code>offset</code>, whose width is the
+machine's), another <code>@bits</code> struct, or an enum without payloads whose
+count is a power of two (SPEC §3.2), so that every pattern of its
+bits is a variant.</li>
 <li><strong>Widths are not types.</strong> <code>u40</code> is written only as the type of a
 field in a <code>@bits</code> struct, and the field reads as the smallest
 standard type that holds it: <code>frame</code> is a <code>u64</code>, <code>avail</code> a <code>u8</code>, an
@@ -134,11 +136,12 @@ nothing more of it than of an integer, and with C's representation of
 its backing type, so it may cross a foreign call (§9) and be a field of
 a <code>@c</code> struct. Equality compares the whole integer, <code>_</code> bits included.
 It cannot be generic: a layout is decided where it is declared.</p>
-<p>In the C backend the struct is <code>typedef struct { uint64_t bits; }</code>,
-which every supported ABI passes as it passes the integer; a read is a
-shift and a mask, a write a mask, a shift and an or. C's bit-fields
-are not used, since their order is the ABI's. The LLVM backend treats
-the type as its integer, <code>i64</code> here, not as an aggregate in memory.</p>
+<p>In the C backend the struct is <code>struct { uint64_t m_bits; }</code>, which
+every supported ABI passes as it passes the integer; a read is a shift
+and a mask, a write a mask, a shift and an or. C's bit-fields are not
+used, since their order is the ABI's. The LLVM backend keeps the
+struct in memory, as it keeps every struct, and a read or a write
+loads the word, an <code>i64</code> here, and works on it in a register.</p>
 <p>Why no <code>u40</code> type: some 250 new integer types would each need the
 arithmetic of §4.3, the conversions of §4.4, a place in the <code>numeric</code>
 bound (§3.1), and in C a mask after every operation, for values read
@@ -156,7 +159,7 @@ into an ordinary integer anyway. A width is a property of storage.</p>
     _: u1
 }
 
-@wire(be) @20 as size struct Ipv4Header {
+@wire(be) @size(20) struct Ipv4Header {
     vihl: VersionIhl
     tos: u8
     total_len: u16
@@ -165,8 +168,8 @@ into an ordinary integer anyway. A width is a property of storage.</p>
     ttl: u8
     protocol: u8
     checksum: u16
-    @12 as offset src: [4]u8
-    @16 as offset dst: [4]u8
+    @offset(12) src: [4]u8
+    @offset(16) dst: [4]u8
 }
 
 fn parse(packet: []u8) -&gt; Option[Ipv4Header] {
@@ -215,8 +218,8 @@ endianness-aware": byte order becomes part of a declaration. It is
 still not part of a type, and the target's own order still cannot be
 observed by safe code.</p>
 <h2 id="sizes-and-offsets-checked"><a href="#sizes-and-offsets-checked">Sizes and offsets, checked</a></h2>
-<p><code>@n as size</code> states the size of a <code>@c</code>, <code>@bits</code>, <code>@wire</code> or <code>@mmio</code>
-struct, in bytes; <code>@n as offset</code> states a field's offset. Both are checked
+<p><code>@size(n)</code> states the size of a <code>@c</code>, <code>@bits</code>, <code>@wire</code> or <code>@mmio</code>
+struct, in bytes; <code>@offset(n)</code> states a field's offset. Both are checked
 and neither moves anything: a layout is the declaration's, and an
 assertion that disagrees is an error that gives the real figures. Had
 <code>Ipv4Header</code> above an <code>options: [4]u8</code> at its end:</p>
@@ -237,17 +240,17 @@ same one (step 1).</p>
 }
 
 /// The PL011 UART of qemu's arm64 virt machine, at 0x0900_0000.
-@mmio @0x34 as size struct Pl011 {
+@mmio @size(0x34) struct Pl011 {
     @rw dr: u32
     @rw rsr: u32
     _: [16]u8
-    @ro @0x18 as offset fr: Flags
+    @ro @offset(0x18) fr: Flags
     _: [4]u8
     @rw ilpr: u32
     @rw ibrd: u32
     @rw fbrd: u32
     @rw lcr_h: u32
-    @rw @0x30 as offset cr: u32
+    @rw @offset(0x30) cr: u32
 }
 
 fn console() -&gt; volatile.Regs[Pl011] {
@@ -299,7 +302,7 @@ alignment of its own.</p>
 <p>With this sketch, bind asks clang for the layout it reads
 (<code>-Xclang -fdump-record-layouts</code>, for the target), and:</p>
 <ul>
-<li>writes <code>@n as size</code> on every struct it binds and <code>@n as offset</code> on every
+<li>writes <code>@size(n)</code> on every struct it binds and <code>@offset(n)</code> on every
 field, so a layout deoxlang would get wrong is a compile error, not
 a silent mismatch;</li>
 <li>writes each run of bit-fields that clang places in one unit as a
@@ -361,13 +364,40 @@ internal/checker/testdata, the latter run under both backends by
 <code>TestBindPacked</code>, whose bindings carry the assertions and still
 check.</p>
 </li>
-<li>**<code>@bits</code> structs**, with <code>_</code> fields, <code>from_bits</code> and <code>bits</code>, in
+<li>
+<p>**<code>@bits</code> structs**, with <code>_</code> fields, <code>from_bits</code> and <code>bits</code>, in
 <code>internal/parser</code>, <code>internal/checker/layout.go</code>, <code>internal/types</code>,
 <code>internal/cgen/gen.go</code>, <code>body.go</code> and <code>llvm*.go</code>. Test: <code>Pte</code> in
 <code>cmd/deox/testdata/freestanding/prog.dx</code>, whose entries <code>host.c</code>
 decodes with C shifts and must agree with bit for bit, natively and
 for arm64 under qemu; checker cases for widths that do not add up,
-a <code>u40</code> outside a <code>@bits</code> struct, an enum of three variants.</li>
+a <code>u40</code> outside a <code>@bits</code> struct, an enum of three variants.</p>
+<p><em>Done.</em> <code>@bits(uN)</code> joins the closed set. Its struct's underlying
+type is a struct of one field, the word (<code>types.BitsWord</code>), so
+everything that lays out, copies, compares, hashes or passes a
+struct does so with the integer unchanged, and the fields a program
+names are <code>types.BitsLayout</code> on the type (internal/types/bits.go).
+internal/checker/bits.go places them, refuses a sum that is not the
+integer's with the bits left over or the bits too many, a width
+outside a <code>@bits</code> struct with the type to write, an enum that is not
+a power of two, <code>int</code> and its kin, and a constant a width does not
+hold; a read selects the word (<code>Selection.Bits</code>), so locating it
+through an element, a handle, a raw pointer or a struct is what
+locating any field is, and the backends add only the shift and the
+mask (internal/cgen/bits.go, llvmbits.go, no function kept in C).
+A compound assignment is rewritten as the plain one, as a vector's
+is; <code>&amp;</code> of a field, assigning a part of a <code>@bits</code> field, a pattern,
+<code>@tag</code> and <code>fields[T]</code> are refused with the edit to make. <code>@size</code>
+states a <code>@bits</code> struct's size. Tested by err/bits.dx and
+ok/bits.dx in internal/checker/testdata, the latter, with
+ok/bitstrap.dx, whose writes past a width trap, run under both
+backends by <code>TestPrograms</code> and <code>TestLLVMBackend</code>; and by
+<code>TestFreestanding</code>, which links <code>pte.dx</code> with <code>host.c</code>, whose
+<code>host_pte</code> decodes the entry with C shifts and builds one back,
+natively and for arm64 under qemu. The entry is a program of its
+own and not part of prog.dx because <code>TestWasm</code> builds prog.dx for
+WASI, where there is no host to define <code>host_pte</code>.</p>
+</li>
 <li><strong>bind's bit-fields.</strong> Units from clang's layout written as <code>@bits</code>
 structs. Test: <code>bind_ext_test.go</code>'s <code>demo_flags</code> is no longer
 opaque; a C harness sets fields in C and reads them in deoxlang, and
@@ -383,7 +413,7 @@ written back byte for byte, under both backends; the generated C of
 owned field refused.</li>
 <li>**<code>std/archive/zip</code> rewritten over it.** The local header, the
 central directory entry and the end records as <code>@wire(le)</code> structs
-with their sizes; <code>std/archive/tar</code>'s header as a <code>@wire @512 as size</code>
+with their sizes; <code>std/archive/tar</code>'s header as a <code>@wire @size(512)</code>
 struct of text fields, its octal parsing unchanged. Test: the
 packages' tests unchanged, under wasmtime too, and their benchmarks
 against the hand-written reads.</li>

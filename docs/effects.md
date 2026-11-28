@@ -404,7 +404,8 @@ Each step stands alone, with its own test:
    of the C runtime, which both backends call. Declared `@noalloc`:
    the prelude's `assert`, `panic`, `close`, `swap`, `replace`,
    `List.get`, `len`, `pop`, `remove`, `swap`, `Map.len`,
-   `strbuf.len`, `get`, `truncate`, `as_bytes`; strings' searches,
+   `strbuf.len`, `get`, `truncate`, `as_bytes`, and every `Simd` and
+`Mask` builtin but `format`; strings' searches,
    `trim_space`, `fields` and its iterator, `parse_int`, `to_bytes` and
    `from_bytes`, whose results share the string's buffer; binary's
    readers and `put_` writers; all of math. `contains`, `index_of`

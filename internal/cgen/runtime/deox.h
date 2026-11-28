@@ -237,9 +237,12 @@ typedef struct dx_chan {
 	dx_waiter *recvq, *recvq_tail;
 	dx_waiter *sendq, *sendq_tail;
 	void (*drop_elem)(void *);
+	bool wipe; /* the elements hold secrets: a slot is wiped once taken */
 } dx_chan;
 
 dx_chan *dx_chan_new(dx_size elem_size, dx_size cap, void (*drop_elem)(void *));
+/* Marks c as carrying secrets (docs/secrets.md), and returns it. */
+dx_chan *dx_chan_wiping(dx_chan *c);
 void dx_chan_send(dx_chan *c, const void *elem);
 bool dx_chan_recv(dx_chan *c, void *out);
 bool dx_chan_try_send(dx_chan *c, const void *elem);
@@ -287,6 +290,7 @@ typedef struct dx_atomic {
 	dx_int v; /* accessed only through __atomic builtins */
 } dx_atomic;
 
+
 typedef struct dx_wg {
 	dx_hdr hdr;
 	pthread_mutex_t mu;
@@ -298,6 +302,21 @@ dx_wg *dx_wg_new(void);
 void dx_wg_add(dx_wg *w, dx_int n);
 void dx_wg_wait(dx_wg *w);
 void dx_wg_free(dx_wg *w);
+
+/* A task of a task scope (std/task, docs/scopes.md) runs a closure and
+ * carries the scope's cancellation flag, which task.cancelled() reads.
+ * It holds a count on the flag and on the scope's wait group, and when
+ * the closure has returned it collects its cycles, forgets the flag,
+ * drops the closure and only then takes itself off the wait group: by
+ * the time the scope's wait returns, nothing of the task refers to what
+ * it handed over, which may then be of any type. */
+typedef struct dx_task_closure {
+	void *env;
+	void (*fn)(void *);
+	void (*drop)(void *);
+} dx_task_closure;
+void dx_spawn_scoped(dx_task_closure f, dx_wg *running, dx_atomic *scope);
+dx_atomic *dx_task_scope(void);
 
 /* ------------------------------------------------------------------ */
 /* Program                                                             */

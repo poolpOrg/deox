@@ -254,6 +254,12 @@ func (g *Gen) simdBuiltin(inst *fnInst, recv, name string) string {
 		b := map[string]string{"checked_add": "__builtin_add_overflow", "checked_sub": "__builtin_sub_overflow", "checked_mul": "__builtin_mul_overflow"}[name]
 		rt := g.subst(sig.Result)
 		return st + " r;\n\t" + loop(fmt.Sprintf("{ %s v_; if (%s(p_a.a[i], p_b.a[i], &v_)) return %s; r.a[i] = v_; }", lt, b, g.optNone(rt))) + fmt.Sprintf("\n\treturn %s;", g.optSome(rt, "r"))
+	case "load":
+		// One check for the N elements, written so that i + N cannot
+		// wrap; a call the source proves is simdLanesProven instead.
+		return st + " r;\n\t" + lanesCheck("p_xs.len", nn) + "__builtin_memcpy(&r.a, p_xs.ptr + p_i, sizeof r.a);\n\treturn r;"
+	case "store":
+		return lanesCheck("p_ys->len", nn) + "__builtin_memcpy(p_ys->ptr + p_i, &self.a, sizeof self.a);"
 	case "truncate", "saturate":
 		from := g.subst(sig.Params[0].Type)
 		flane, _ := g.simdShape(from)
@@ -261,6 +267,32 @@ func (g *Gen) simdBuiltin(inst *fnInst, recv, name string) string {
 	}
 	g.unsupported("the builtin Simd." + name)
 	return "abort();"
+}
+
+// lanesCheck is the bounds check of a load or a store of n lanes at
+// p_i in a slice of length len, i + n <= len, written so that i + n
+// cannot wrap, and failing with an index's message (SPEC §2.6).
+func lanesCheck(length, n string) string {
+	return fmt.Sprintf("if (__builtin_expect(p_i > %s || %s - p_i < %s, 0)) dx_panic_cstr(\"index out of range\");\n\t", length, length, n)
+}
+
+// simdLanesProven is the C of a call of a Simd's load or store that
+// the checker proved within its slice (Info.LanesInBounds): the copy,
+// inline, with no check. args are the call's C arguments, the receiver
+// first.
+func (g *Gen) simdLanesProven(inst *fnInst, args []string) (string, bool) {
+	if inst.fn == nil || inst.fn.Recv == nil || inst.fn.Recv.Obj.Name() != "Simd" {
+		return "", false
+	}
+	switch {
+	case inst.fn.Name() == "load" && len(args) == 2:
+		return fmt.Sprintf("({ %s s_ = %s; %s r_; __builtin_memcpy(&r_.a, s_.ptr + (%s), sizeof r_.a); r_; })",
+			g.cType(inst.sig.Params[0].Type), args[0], g.cType(inst.sig.Result), args[1]), true
+	case inst.fn.Name() == "store" && len(args) == 3:
+		return fmt.Sprintf("({ %s v_ = %s; __builtin_memcpy((%s)->ptr + (%s), &v_.a, sizeof v_.a); })",
+			g.cType(inst.sig.Recv.Type), args[0], args[1], args[2]), true
+	}
+	return "", false
 }
 
 // simdConvert is the C of a conversion the checker marked "bits", the

@@ -168,7 +168,8 @@ func unitCallName(name string) bool {
 }
 
 // parseUnitExpr parses a unit expression: names, `*`, `/`, `**` with an
-// integer, `1` and parentheses. `**` is two stars to the lexer, which
+// integer, numbers and parentheses; a number other than 1 is a scaled
+// unit's factor, which the checker allows in a unit declaration only. `**` is two stars to the lexer, which
 // read one after another here, where nothing is dereferenced.
 func (p *Parser) parseUnitExpr() ast.UnitExpr {
 	x := p.parseUnitTerm()
@@ -213,12 +214,15 @@ func (p *Parser) parseUnitTerm() ast.UnitExpr {
 func (p *Parser) parseUnitPrimary() ast.UnitExpr {
 	pos := p.tok.Pos
 	switch {
-	case p.is(token.INT):
-		if p.tok.Lit != "1" {
-			p.errorf(pos, "the only number in a unit expression is 1, no unit at all; a scaled unit, unit km = 1000 * m, is not supported yet (docs/units.md)")
-		}
+	case p.is(token.INT) && p.tok.Lit == "1":
 		p.next()
 		return &ast.UnitOne{At: pos}
+	case p.is(token.INT) || p.is(token.FLOAT):
+		// A factor, unit km = 1000 * m: the checker allows it in a
+		// unit's declaration only.
+		n := &ast.UnitNum{At: pos, Kind: p.tok.Kind, Lit: p.tok.Lit}
+		p.next()
+		return n
 	case p.is(token.LPAREN):
 		p.next()
 		x := p.parseUnitExpr()

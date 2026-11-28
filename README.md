@@ -9,14 +9,17 @@ cleanup, and no tracing garbage collector.
 
 ## A taste
 
-A word counter that reads each file in a task of its own
+A word counter that reads each file in a task of its own, the tasks
+of one scope, and reports in the order it was given the files
 ([examples/wordcount.dx](examples/wordcount.dx)):
 
 ```dx
-// A concurrent word counter over files. SYNTAX.md §13.
+// A concurrent word counter over files: a task per file, in a task
+// scope (docs/scopes.md). SYNTAX.md §13.
 import "os"
 import "io"
 import "strings"
+import "task"
 
 enum CountError {
     Io(io.Error)
@@ -42,21 +45,23 @@ fn count_words(path: string) -> Result[size, CountError] {
 
 fn main() -> Result[(), Error] {
     let args = os.args()
-    let paths = args[1..]
-    let results = chan (string, Result[size, CountError])(paths.len())
-
-    for p in paths {
-        let path = p.copy()
-        let out = results.copy()
-        spawn fn() {
-            let n = count_words(path)
-            out <- (path, n)
+    let mut counts = List[task.Handle[(string, Result[size, CountError])]]()
+    with s = task.scope() {
+        for p in args[1..] {
+            let path = p.copy()
+            // A file that cannot be counted is a line of the report,
+            // not a failure of the scope: its Result is the task's value.
+            counts.push(s.start(fn() {
+                let n = count_words(path)
+                return Ok((path.copy(), n))
+            }))
         }
+        s.wait()?
     }
 
     let mut total: size = 0
-    for _ in 0..paths.len() {
-        let (path, r) = <-results or break
+    for h in counts.into_iter() {
+        let (path, r) = h.take()
         match r {
             Ok(n)  => { total += n; print(f"{path}: {n}") }
             Err(e) => print(f"{path}: {e}")
@@ -162,12 +167,13 @@ it, and `deox doc -html -o site std` builds a site of all of it.
 
 - **System:** `os`, `os/process`, `os/term`, `os/pty`, `io`, `path`,
   `flag`, `log`, `time` (with IANA time zones), `context`, `sync`,
+  `task` (task scopes),
   and `atomic` and `volatile` for unsafe code.
 - **Network:** TCP and UDP, HTTP/1.1, HTTP/2, TLS (through OpenSSL 3),
   WebSocket.
 - **Data:** `strings`, `unicode`, `regex`, `bytes`, `slices`, and JSON,
   hex, base64 and binary encodings.
-- **Databases:** `database/sql`, with drivers for SQLite and PostgreSQL.
+- **Databases:** `database/sql`, with a driver for SQLite; PostgreSQL's is a module of its own, [deox-postgres](https://github.com/poolpOrg/deox-postgres).
 - **Cryptography:** hashes, MACs, key derivation, password hashing,
   AEADs, X25519 and Ed25519, all written in deox in constant time. RSA,
   ECDSA, ECDH and X.509 use the system's libcrypto.

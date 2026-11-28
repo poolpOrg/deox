@@ -1,0 +1,408 @@
+package checker
+
+import (
+	"sort"
+	"strings"
+
+	"github.com/poolpOrg/deox/internal/ast"
+	"github.com/poolpOrg/deox/internal/token"
+	"github.com/poolpOrg/deox/internal/types"
+)
+
+// Capabilities (docs/capabilities.md): the authority over the world
+// outside the program that a function's code can exercise. A
+// capability is acquired by naming a root of the standard library, a
+// function that makes a handle from a name (stdRoots, caps_roots.go);
+// a handle once held is not one. A function uses what it names,
+// transitively, and the code that names a root is charged for it: a
+// call through an interface, a function value or a bound names
+// nothing, since the code that runs was named by whoever made the
+// value. This pass records the sets; nothing is refused yet.
+
+// Cap is a set of capabilities.
+type Cap uint8
+
+const (
+	// CapFS is naming a file or a directory, to open, change or list it.
+	CapFS Cap = 1 << iota
+	// CapNet is opening a connection or a listener by address.
+	CapNet
+	// CapProcess is starting a process, sending a signal, installing a
+	// signal handler or reading the environment.
+	CapProcess
+	// CapFFI is declaring a C function, importing a header or linking
+	// a library, outside the standard library.
+	CapFFI
+	// CapUnsafe is an unsafe block outside the standard library.
+	CapUnsafe
+)
+
+// capNames are the capabilities as deox.mod spells them, in the order
+// a set is written.
+var capNames = []struct {
+	c    Cap
+	name string
+}{{CapFS, "fs"}, {CapNet, "net"}, {CapProcess, "process"}, {CapFFI, "ffi"}, {CapUnsafe, "unsafe"}}
+
+// String writes the set as deox.mod would: "fs net", or "none".
+func (s Cap) String() string {
+	var parts []string
+	for _, n := range capNames {
+		if s&n.c != 0 {
+			parts = append(parts, n.name)
+		}
+	}
+	if len(parts) == 0 {
+		return "none"
+	}
+	return strings.Join(parts, " ")
+}
+
+// Caps is what the code of a program can reach, per function and per
+// package.
+type Caps struct {
+	// Funcs gives each function with a declaration what it uses: those
+	// of every package checked, the standard library's included.
+	Funcs map[*types.Func]*FuncCaps
+	// Packages gives each package what its code uses: the union over
+	// its functions, with what is the package's own and no function's
+	// in Names and Own: the initialisers of package-level values, link
+	// lines and header imports.
+	Packages map[*types.Package]*FuncCaps
+}
+
+// FuncCaps is what one function, or one package, uses, and why.
+type FuncCaps struct {
+	// Set is the capabilities used.
+	Set Cap
+	// Root marks a function of the standard library whose set is the
+	// roots table's: what it names is not followed.
+	Root bool
+	// Names are the functions its code names, each once, at the first
+	// place it does.
+	Names []CapName
+	// Own are what its own code does that is a capability by itself: an
+	// unsafe block, a C declaration, a link line, a header import.
+	Own []CapSite
+}
+
+// CapName is a function named at a place of a file.
+type CapName struct {
+	File string
+	Pos  token.Pos
+	Fn   *types.Func
+}
+
+// CapSite is a capability exercised where it is written.
+type CapSite struct {
+	File string
+	Pos  token.Pos
+	Cap  Cap
+	What string
+}
+
+// capsPass computes the sets of one package's functions.
+type capsPass struct {
+	c     *Checker
+	p     *pkg
+	std   bool
+	drops *effectsPass // for the drops a value's type runs
+	seen  map[*FuncCaps]map[*types.Func]bool
+}
+
+// checkCaps computes what each function of the package uses, once its
+// bodies are checked and its imports' sets are known, and records it in
+// Info.Caps.
+func (c *Checker) checkCaps(p *pkg) {
+	cp := &capsPass{c: c, p: p, std: c.dirInStd(p.Dir), drops: &effectsPass{c: c, p: p, drops: map[types.Type][]*types.Func{}}, seen: map[*FuncCaps]map[*types.Func]bool{}}
+	var order []*FuncCaps
+	// p.funcs holds the functions declared for parameters' defaults.
+	for _, fd := range p.funcs {
+		if fd.obj == nil || fd.decl == nil || c.info.Caps.Funcs[fd.obj] != nil {
+			continue
+		}
+		fc := &FuncCaps{}
+		c.info.Caps.Funcs[fd.obj] = fc
+		if cp.std {
+			if set, ok := stdRootOf(p.Path, fd.decl); ok {
+				fc.Set, fc.Root = set, true
+				continue
+			}
+		}
+		switch {
+		case fd.decl.Body != nil:
+			cp.collect(fc, fd.file, fd.decl)
+		case fd.decl.Extern != "" && !cp.std:
+			fc.Own = append(fc.Own, CapSite{fd.file, fd.decl.At, CapFFI, "extern \"c\" fn " + fd.decl.Name})
+		}
+		for _, s := range fc.Own {
+			fc.Set |= s.Cap
+		}
+		order = append(order, fc)
+	}
+	pc := &FuncCaps{}
+	for _, f := range p.files {
+		for _, d := range f.Decls {
+			switch d := d.(type) {
+			case *ast.LinkDecl:
+				if !cp.std {
+					pc.Own = append(pc.Own, CapSite{f.Name, d.At, CapFFI, "link \"" + d.Lib + "\""})
+				}
+			case *ast.ImportDecl:
+				if isHeader(d.Path) && !cp.std {
+					pc.Own = append(pc.Own, CapSite{f.Name, d.At, CapFFI, "import \"" + d.Path + "\""})
+				}
+			}
+		}
+	}
+	for _, vd := range p.values {
+		if vd.decl.Value != nil && !vd.decl.Embedded {
+			cp.walk(pc, vd.file, vd.decl.Value)
+		}
+	}
+	for _, s := range pc.Own {
+		pc.Set |= s.Cap
+	}
+	order = append(order, pc)
+	// The least fixed point: a function uses what its callees use, so
+	// that functions that call each other share their sets.
+	for changed := true; changed; {
+		changed = false
+		for _, fc := range order {
+			for _, n := range fc.Names {
+				if callee := c.info.Caps.Funcs[n.Fn]; callee != nil && fc.Set|callee.Set != fc.Set {
+					fc.Set |= callee.Set
+					changed = true
+				}
+			}
+		}
+	}
+	for _, fd := range p.funcs {
+		if fc := c.info.Caps.Funcs[fd.obj]; fc != nil {
+			pc.Set |= fc.Set
+		}
+	}
+	c.info.Caps.Packages[p.Package] = pc
+}
+
+// collect records what a function with a body names: its body, and the
+// defaults of its parameters, evaluated at each call that leaves them
+// out (SYNTAX.md §5b).
+func (cp *capsPass) collect(fc *FuncCaps, file string, d *ast.FuncDecl) {
+	if fn := cp.c.info.Funcs[d]; fn != nil && fn.Sig != nil {
+		for _, prm := range fn.Sig.Params {
+			if prm.Default != nil {
+				cp.name(fc, file, d.At, prm.Default)
+			}
+		}
+	}
+	cp.walk(fc, file, d.Body)
+}
+
+// walk records what the code below n names, and its unsafe blocks. A
+// closure written there is part of it, called or not.
+func (cp *capsPass) walk(fc *FuncCaps, file string, n any) {
+	info := cp.c.info
+	walkChildren(n, func(n any) bool {
+		switch x := n.(type) {
+		case *ast.Ident:
+			if fn, ok := info.Uses[x].(*types.Func); ok {
+				cp.name(fc, file, x.At, fn)
+			}
+		case *ast.SelectorExpr:
+			if sel := info.Selections[x]; sel != nil {
+				switch {
+				case sel.Kind == SelMethod && sel.Method != nil && !sel.Dynamic:
+					cp.name(fc, file, x.Pos(), sel.Method)
+				case sel.Kind == SelPkgMember:
+					if fn, ok := sel.Obj.(*types.Func); ok {
+						cp.name(fc, file, x.Pos(), fn)
+					}
+				}
+				cp.bindsOf(fc, file, x.Pos(), sel.Recv)
+			}
+		case *ast.CallExpr:
+			cp.call(fc, file, x)
+		case *ast.BinaryExpr, *ast.UnaryExpr:
+			if call := info.OpCalls[x.(ast.Expr)]; call != nil {
+				cp.call(fc, file, call)
+			}
+		case *ast.ForStmt:
+			if it := info.Iters[x]; it != nil && it.Kind == IterNext && it.NextFn != nil {
+				cp.name(fc, file, x.Iter.Pos(), it.NextFn)
+			}
+		case *ast.StructLit:
+			if t := info.StructLits[x]; t != nil {
+				cp.bindsOf(fc, file, x.Pos(), t)
+			}
+		case *ast.UnsafeStmt:
+			if !cp.std {
+				fc.Own = append(fc.Own, CapSite{file, x.At, CapUnsafe, "unsafe"})
+			}
+		}
+		if e, ok := n.(ast.Expr); ok {
+			if iface := info.Boxes[e]; iface != nil {
+				cp.boxed(fc, file, e.Pos(), info.Types[e], iface)
+			}
+			if t := info.Types[e]; t != nil {
+				switch n.(type) {
+				case *ast.CallExpr, *ast.StructLit, *ast.ArrayLit, *ast.TupleLit:
+					cp.dropsOf(fc, file, e.Pos(), t)
+				}
+			}
+		}
+		if node, ok := n.(ast.Node); ok {
+			if v := info.Defs[node]; v != nil && (!v.IsParam || v.Mode == ast.Own) {
+				cp.dropsOf(fc, file, v.Pos(), v.Type)
+			}
+		}
+		return true
+	})
+}
+
+// call records what a call names beyond its callee's name: the
+// defaults it evaluates and the methods its type arguments bring.
+func (cp *capsPass) call(fc *FuncCaps, file string, x *ast.CallExpr) {
+	ci := cp.c.info.Calls[x]
+	if ci == nil {
+		return
+	}
+	if ci.Fn != nil && !ci.Dynamic && ci.Static == nil {
+		cp.name(fc, file, x.At, ci.Fn)
+	}
+	if ci.Sig != nil {
+		for i, a := range ci.Args {
+			if a == nil && i < len(ci.Sig.Params) && ci.Sig.Params[i].Default != nil {
+				cp.name(fc, file, x.At, ci.Sig.Params[i].Default)
+			}
+		}
+	}
+	cp.binds(fc, file, x.At, ci.Binds)
+	if ci.Recv != nil {
+		cp.bindsOf(fc, file, x.At, cp.c.info.Types[ci.Recv])
+	}
+}
+
+// bindsOf records the methods that the type arguments of a generic
+// type bring to its bounds, as binds does for a generic function's.
+func (cp *capsPass) bindsOf(fc *FuncCaps, file string, pos token.Pos, t types.Type) {
+	for {
+		r, ok := t.(*types.Ref)
+		if !ok {
+			break
+		}
+		t = r.Elem
+	}
+	n, ok := t.(*types.Named)
+	if !ok || len(n.Args) == 0 {
+		return
+	}
+	tps := n.Origin().TypeParams
+	binds := map[*types.TypeParam]types.Type{}
+	for i, a := range n.Args {
+		if i < len(tps) {
+			binds[tps[i]] = a
+		}
+	}
+	cp.binds(fc, file, pos, binds)
+}
+
+// binds records, for each type parameter bound to a type the code
+// chose, the methods of that type that the parameter's bounds ask for:
+// the generic code calls them through the bound, which names nothing,
+// so the code that chose the type is the one that names them. A type
+// argument that is itself generic brings its own arguments' methods.
+func (cp *capsPass) binds(fc *FuncCaps, file string, pos token.Pos, binds map[*types.TypeParam]types.Type) {
+	tps := make([]*types.TypeParam, 0, len(binds))
+	for tp := range binds {
+		tps = append(tps, tp)
+	}
+	sort.Slice(tps, func(i, j int) bool { return tps[i].Index < tps[j].Index })
+	for _, tp := range tps {
+		arg := binds[tp]
+		if _, ok := arg.(*types.TypeParam); ok {
+			continue
+		}
+		for _, bn := range tp.InterfaceBounds() {
+			it := bn.Underlying().(*types.Interface)
+			for _, m := range it.Methods {
+				if ref := cp.c.lookupMethod(arg, m.Name); ref != nil && ref.fn != nil && !ref.dynamic {
+					cp.name(fc, file, pos, ref.fn)
+				}
+			}
+			if n, ok := arg.(*types.Named); ok {
+				for _, m := range it.Statics {
+					if fn := n.AssocFunc(m.Name); fn != nil {
+						cp.name(fc, file, pos, fn)
+					}
+				}
+			}
+		}
+		if n, ok := arg.(*types.Named); ok && len(n.Args) > 0 {
+			cp.bindsOf(fc, file, pos, n)
+		}
+	}
+}
+
+// boxed records the methods a conversion of a value of type t to the
+// interface iface names: those of t that the interface has, which a
+// call through the interface value runs.
+func (cp *capsPass) boxed(fc *FuncCaps, file string, pos token.Pos, t types.Type, iface *types.Named) {
+	it, ok := iface.Underlying().(*types.Interface)
+	if !ok || t == nil {
+		return
+	}
+	for _, m := range it.Methods {
+		if ref := cp.c.lookupMethod(t, m.Name); ref != nil && ref.fn != nil && !ref.dynamic {
+			cp.name(fc, file, pos, ref.fn)
+		}
+	}
+	cp.bindsOf(fc, file, pos, t)
+}
+
+// dropsOf records the drops that dropping a value of type t runs.
+func (cp *capsPass) dropsOf(fc *FuncCaps, file string, pos token.Pos, t types.Type) {
+	if t == nil {
+		return
+	}
+	for _, d := range cp.drops.dropsOf(t) {
+		cp.name(fc, file, pos, d)
+	}
+}
+
+// name records that the code names fn, once per function.
+func (cp *capsPass) name(fc *FuncCaps, file string, pos token.Pos, fn *types.Func) {
+	if fn == nil {
+		return
+	}
+	seen := cp.seen[fc]
+	if seen == nil {
+		seen = map[*types.Func]bool{}
+		cp.seen[fc] = seen
+	}
+	if seen[fn] {
+		return
+	}
+	seen[fn] = true
+	fc.Names = append(fc.Names, CapName{file, pos, fn})
+}
+
+// capKey is how the roots table names a function of a package: its
+// name, after its receiver's or owner's type and a dot for a method or
+// an associated function.
+func capKey(d *ast.FuncDecl) string {
+	switch {
+	case d.Receiver != nil:
+		return receiverName(d.Receiver.Type) + "." + d.Name
+	case d.Owner != nil:
+		return namedLast(d.Owner) + "." + d.Name
+	}
+	return d.Name
+}
+
+// stdRootOf returns the set the roots table gives the function d of
+// the standard package path, and whether the table lists it.
+func stdRootOf(path string, d *ast.FuncDecl) (Cap, bool) {
+	set, ok := stdRootIndex()[path+":"+capKey(d)]
+	return set, ok
+}

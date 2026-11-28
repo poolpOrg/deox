@@ -2,6 +2,7 @@ package checker
 
 import (
 	"fmt"
+	"math/big"
 	"strings"
 
 	"github.com/poolpOrg/deox/internal/ast"
@@ -68,6 +69,25 @@ func wideningOf(from, to *types.Basic) bool {
 	return false // a negative value fits no unsigned type
 }
 
+// secretConstFits reports whether the untyped constant op can be the
+// secret type st. Where st's T is a type parameter, as in a generic
+// function over secrets, the constant must fit every integer type T
+// may be: 0 to 127.
+func (c *Checker) secretConstFits(op *operand, st types.Type) bool {
+	b, ok := op.typ.(*types.Basic)
+	if !ok || !b.IsUntyped() {
+		return false
+	}
+	if _, generic := types.SecretElem(st).(*types.TypeParam); !generic {
+		return types.Representable(b, st)
+	}
+	if b.Kind != types.UntypedInt || op.expr == nil {
+		return false
+	}
+	v, st0 := c.fold(op.expr, false, types.Typ[types.I8])
+	return st0 == folded && v.i.Sign() >= 0 && v.i.Cmp(big.NewInt(127)) <= 0
+}
+
 // secretOperands finds the type of a binary operation with a secret on
 // one side at least: the secret's. The other side is the same secret, a
 // public value of the type the secret holds, which is taken as secret,
@@ -81,8 +101,8 @@ func (c *Checker) secretOperands(x, y *operand, e *ast.BinaryExpr) (types.Type, 
 	switch {
 	case other.isUntyped():
 		b := other.typ.(*types.Basic)
-		if !types.Representable(b, st) {
-			c.errorf(other.pos, "%s constant cannot be used as %s", b, st)
+		if !c.secretConstFits(other, st) {
+			c.errorf(other.pos, "%s constant cannot be used as %s%s", b, st, secretGenericHint(st))
 			return nil, false
 		}
 		c.recordType(other, st)
@@ -123,10 +143,19 @@ func (c *Checker) secretBinary(e *ast.BinaryExpr, x, y *operand) *operand {
 	return &operand{mode: value, typ: st, pos: e.At}
 }
 
+// secretGenericHint says, for a secret of a type parameter, which
+// constants it takes.
+func secretGenericHint(st types.Type) string {
+	if _, generic := types.SecretElem(st).(*types.TypeParam); generic {
+		return "; a constant beside a secret of a type parameter is one that every integer type holds, 0 to 127"
+	}
+	return ""
+}
+
 // secretShift checks x << n and x >> n with a secret on either side.
 func (c *Checker) secretShift(e *ast.BinaryExpr, x, y *operand) *operand {
 	if types.IsSecret(y.typ) {
-		c.errorf(y.pos, "%s shifts by a secret count, and the check of the count is a branch on it; shift by a public count, or select between the shifts by a mask", secretText(e))
+		c.errorf(y.pos, "%s shifts by a secret count, and the check of the count is a branch on it; shift by a public count, or compute the shifts and choose with subtle.choose_secret", secretText(e))
 		return c.invalidOp(e.At)
 	}
 	if !types.IsInteger(y.typ) {
@@ -161,7 +190,7 @@ func (c *Checker) secretBranch(op *operand, what string) bool {
 	if text == "" {
 		text = "the condition"
 	}
-	c.errorf(op.pos, "%s takes a bool, and %s is a %s: a branch on a secret shows in the time taken. Keep both results and pick one by a mask, (m & a) | (~m & b), where m is the comparison itself; or declassify(%s) != 0, where the outcome is public", what, text, op.typ, text)
+	c.errorf(op.pos, "%s takes a bool, and %s is a %s: a branch on a secret shows in the time taken. Keep both results and pick one with subtle.choose_secret(m, a, b), where m is the comparison itself; or declassify(%s) != 0, where the outcome is public", what, text, op.typ, text)
 	return true
 }
 
@@ -171,7 +200,7 @@ func (c *Checker) secretPattern(pos token.Pos, t types.Type) bool {
 	if !types.IsSecret(t) {
 		return false
 	}
-	c.errorf(pos, "this pattern compares a %s, and which arm runs shows in the time taken; compute a mask with == and pick by it, or match on declassify(...) where the outcome is public", t)
+	c.errorf(pos, "this pattern compares a %s, and which arm runs shows in the time taken; compute a mask with == and pick with subtle.choose_secret, or match on declassify(...) where the outcome is public", t)
 	return true
 }
 
@@ -184,7 +213,7 @@ func (c *Checker) secretIndex(e *ast.IndexExpr, ix *operand) bool {
 	if !secret {
 		return false
 	}
-	c.errorf(ix.pos, "%s is indexed by a secret, and which entry is read shows in the cache; read every entry and keep one with a mask: (m & e) | (~m & acc), where m is the comparison i == k", secretText(e))
+	c.errorf(ix.pos, "%s is indexed by a secret, and which entry is read shows in the cache; read every entry and keep one with a mask, as subtle.lookup(table, width, i, &out) does", secretText(e))
 	return true
 }
 
@@ -194,7 +223,7 @@ func (c *Checker) secretRangeBound(b *operand) bool {
 	if !types.IsSecret(b.typ) {
 		return false
 	}
-	c.errorf(b.pos, "a range bound of %s is a branch on a secret at every step, which shows in the time taken; loop to a public bound and keep what each step gives by a mask", b.typ)
+	c.errorf(b.pos, "a range bound of %s is a branch on a secret at every step, which shows in the time taken; loop to a public bound and keep what each step gives with subtle.choose_secret", b.typ)
 	return true
 }
 
@@ -205,7 +234,7 @@ func (c *Checker) secretCompare(e *ast.BinaryExpr, t types.Type) bool {
 	if types.IsSecret(t) || !types.HoldsSecret(t) {
 		return false
 	}
-	c.errorf(e.At, "%s compares secrets and stops at the first difference, which shows in the time taken; fold the difference over the elements, d = d | (a[i] ^ b[i]), and compare d with 0 as a mask", secretText(e))
+	c.errorf(e.At, "%s compares secrets and stops at the first difference, which shows in the time taken; write subtle.equal_secrets(a, b), a mask, and declassify it where the answer is meant to be known", secretText(e))
 	return true
 }
 
@@ -247,7 +276,7 @@ func (c *Checker) secretConversion(callee *operand, e *ast.CallExpr, x *operand)
 	}
 	switch callee.conv {
 	case "saturate":
-		c.errorf(x.pos, "%s.saturate(%s) clamps by comparing, a branch on a secret; write %s.truncate(%s), or pick by a mask", t, text, t, text)
+		c.errorf(x.pos, "%s.saturate(%s) clamps by comparing, a branch on a secret; write %s.truncate(%s), or pick with subtle.choose_secret", t, text, t, text)
 		return c.invalidOp(e.At)
 	case "truncate":
 	default:
@@ -323,7 +352,7 @@ func (c *Checker) secretMatch(subj *operand) bool {
 	if !types.IsSecret(subj.typ) {
 		return false
 	}
-	c.errorf(subj.pos, "match on %s, a %s, is a branch on a secret, and which arm runs shows in the time taken; compute each result and pick by a mask", fmt.Sprint(secretText(subj.expr)), subj.typ)
+	c.errorf(subj.pos, "match on %s, a %s, is a branch on a secret, and which arm runs shows in the time taken; compute each result and pick with subtle.choose_secret", fmt.Sprint(secretText(subj.expr)), subj.typ)
 	return true
 }
 
@@ -391,4 +420,19 @@ func secretText(e ast.Expr) string {
 		return s + ")"
 	}
 	return exprString(e)
+}
+
+// CtOp names the operation of std/crypto/subtle that the backends
+// open-code at each call, "subtle.barrier" or "subtle.mask_of", or ""
+// for any other function: a value barrier, and a mask carried to
+// another width through one.
+func CtOp(fn *types.Func) string {
+	if fn == nil || !fn.Builtin || fn.Pkg == nil || fn.Recv != nil || fn.Pkg.Path != "crypto/subtle" {
+		return ""
+	}
+	switch fn.Name() {
+	case "barrier", "mask_of":
+		return "subtle." + fn.Name()
+	}
+	return ""
 }

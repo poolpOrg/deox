@@ -80,6 +80,9 @@ void dx_free(void *p);
 #define calloc(count, n) dx_calloc(count, n)
 #define realloc(p, n) dx_realloc(p, n)
 #define free(p) dx_free(p)
+/* The wipe (docs/secrets.md): zeros that no optimiser may drop. A
+ * hook, which the hosted runtime and the freestanding one define. */
+void dx_rt_wipe(void *p, dx_size n);
 
 /* ------------------------------------------------------------------ */
 /* Counted object header                                               */
@@ -752,6 +755,7 @@ typedef struct dx_list_raw {
 } dx_list_raw;
 
 void dx_list_grow(dx_list_raw *l, dx_size elem_size);
+void dx_list_grow_wipe(dx_list_raw *l, dx_size elem_size);
 /* Whether the n bytes at p are all zero (list_filled). */
 static inline bool dx_all_zero(const void *p, dx_size n) {
 	const unsigned char *b = p;

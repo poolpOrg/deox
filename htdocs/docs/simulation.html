@@ -28,8 +28,8 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>simulation.md</b></nav>
 <main>
 <h1 id="deterministic-simulation-testing-a-design-sketch"><a href="#deterministic-simulation-testing-a-design-sketch">Deterministic simulation testing: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Step 1 of "How it would be
-built" is done, the rest is not decided; the <em>Done</em> paragraphs say
+<p>Status: a sketch, being built step by step. Steps 1 and 2 of "How it
+would be built" are done, the rest is not decided; the <em>Done</em> paragraphs say
 what was built and how it is tested. It is written to find out whether
 <code>deox test</code> can run a concurrent program's tests so that a failing
 interleaving of its tasks is found by a seed, reproduced from it, and
@@ -359,7 +359,7 @@ selects once more shifts <code>select</code>'s draws and not the schedule's;
 <code>DEOX_SEED</code> is not read. The sleepers are the hosted timer heap
 without its thread, still on the real clock: the scheduler readies
 those that are due before each draw and sleeps the thread until the
-first when nothing can run, which step 2 replaces. A socket
+first when nothing can run, which step 2 replaced. A socket
 (<code>listen</code>, <code>dial</code>, <code>bind</code>) and a wait on a descriptor are refused
 with a panic that says the network is not simulated yet and to run
 the test without <code>-DDX_SIM</code>; with nothing runnable and nothing
@@ -379,11 +379,50 @@ to start a child without it, the test says so and makes only the
 runs with it on. <code>TestSimRefusesNetwork</code> holds the two panics to
 their messages.</p>
 </li>
-<li><strong>The virtual clock.</strong> <code>dx_now_ns</code>, <code>dx_unix_ns</code>, <code>dx_sleep_ns</code>,
+<li>
+<p><strong>The virtual clock.</strong> <code>dx_now_ns</code>, <code>dx_unix_ns</code>, <code>dx_sleep_ns</code>,
 <code>dx_sleep_or</code>; the deadlock report with the task dump; the bound on
 clock reads. Test: std/time's and std/context's tests pass under
 simulation, an hour of <code>time.tick</code> runs in milliseconds, and a
-deadlock and a clock loop are reported with their messages.</li>
+deadlock and a clock loop are reported with their messages.</p>
+<p><em>Done.</em> Under <code>DX_SIM</code>, <code>dx_now_ns</code> and <code>dx_unix_ns</code> read one
+virtual clock, which starts at 2025-01-01T00:00:00Z in every run,
+the monotonic reading and the wall clock's alike, so that
+<code>time.now</code>, <code>time.unix_nanos</code> and what is built on them give the
+same numbers for the same seed. <code>dx_sleep_ns</code> and <code>dx_sleep_or</code> are
+the hosted code: a sleeper is a deadline in the timer heap, read off
+the virtual clock, and the scheduler readies those that are due
+before each draw. When nothing is runnable the clock is set to the
+first deadline, at once, where step 1 slept the thread until it;
+nothing in the runtime of a simulated build waits on real time any
+more. <code>time</code>'s timers and tickers and <code>std/context</code>'s deadlines are
+tasks that sleep, and needed no change. The clock moves only there,
+so compute takes no time and a task that waits for the clock to
+change without parking would spin: the reads by tasks are counted,
+the runtime's own (a sleep's deadline, the scheduler's) are not, the
+count starts again whenever a task parks or ends (a yield does not
+let the clock move, and does not), and the ten thousand and first
+read panics with the instruction to sleep or wait, and the seed.
+With nothing runnable and nothing asleep, the deadlock's panic is
+now preceded by the task dump of <code>runtime.dump_tasks()</code>, every task
+and what it waits on, with its stack; the dump is taken by the
+scheduler between two tasks, where every stack can be walked and
+nobody needs stopping, and <code>runtime.dump_tasks()</code> itself works so
+too, at a yield (it waited for the poller thread before, which a
+simulated build does not have). The addresses of channels in the
+dump are the process's, and differ from one run to the next. An
+ordinary build is still untouched, its preprocessed runtime byte for
+byte what it was. Tested in cmd/deox (<code>sim_test.go</code>):
+<code>TestSimClock</code> takes 3600 ticks of a second from <code>time.tick</code>, which
+print an hour of virtual time from the fixed start, in well under a
+second of processor time; <code>TestSimReports</code> holds the deadlock's
+dump and panic, the clock loop's panic, a loop that reads the clock
+a hundred times between sleeps for a virtual hour without one, and
+<code>runtime.dump_tasks()</code> to their output; <code>TestSimStdTime</code> runs
+std/time's and std/context's tests under the seeds 1 to 3, all of
+which pass unchanged. Benchmarks under simulation are meaningless,
+since their loop's clock does not move; nothing refuses them yet.</p>
+</li>
 <li>**<code>deox test -sched</code> and <code>@test(seeds:)</code>.** The flag in
 <code>cmd/deox/flags.go</code>, the seeds in <code>internal/testrun</code>, the attribute's
 argument in the checker and in <code>gen.go</code>'s test table, hash keys and

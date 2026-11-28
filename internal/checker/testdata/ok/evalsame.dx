@@ -1,0 +1,207 @@
+// Package-level values computed by the compiler (docs/consteval.md):
+// each is a call of a function on constants, which the checker
+// evaluates and the backends emit as static data. main computes the
+// same calls at run time, and the two must agree in every bit.
+
+struct Point {
+    x: i32
+    y: i32
+}
+
+fn (p: mut Point) shift(dx: i32, dy: i32) {
+    p.x += dx
+    p.y = p.y - dy
+}
+
+fn (p: Point) norm1() -> i64 {
+    let ax = if p.x < 0 { -(p.x as i64) } else { p.x as i64 }
+    let ay = if p.y < 0 { -(p.y as i64) } else { p.y as i64 }
+    return ax + ay
+}
+
+enum Shape {
+    Empty
+    Circle(r: u8)
+    Box(w: i16, h: i16)
+}
+
+fn area(s: Shape) -> i64 {
+    return match s {
+        Empty     => 0
+        Circle(r) => 3 * r as i64 * r as i64
+        Box(w, h) => w as i64 * h as i64
+    }
+}
+
+fn pick[T](a: own T, b: own T, left: bool) -> T {
+    if left { return a }
+    return b
+}
+
+fn bump(n: mut int) {
+    n += 1
+}
+
+// Every width, the named forms of the operators, and the traps that
+// do not fire.
+fn ints() -> [12]i64 {
+    let a: u8 = 250
+    let b: i8 = -128
+    let mut n = 0
+    bump(&n)
+    bump(&n)
+    let q = -7 / 2
+    let r = -7 % 2
+    let s = 7 % -2
+    let w = u8.wrapping_add(a, 10)
+    let t = u8.saturating_add(a, 10)
+    let m = i8.saturating_mul(b, -1)
+    let c = match u8.checked_mul(a, 2) {
+        Some(x) => x as i64
+        None    => -1
+    }
+    let sh = (b >> 3) as i64
+    let low = u8.truncate(0x1234)
+    let sat = i8.saturate(-1000)
+    return [
+        n as i64,
+        q as i64,
+        r as i64,
+        s as i64,
+        w as i64,
+        t as i64,
+        m as i64,
+        c,
+        sh,
+        low as i64,
+        sat as i64,
+        (u64.max >> 60) as i64,
+    ]
+}
+
+// Loops: labels, while, loop, ranges inclusive and not, and an offset
+// moving a size.
+fn loops() -> (u64, size, int) {
+    let mut acc: u64 = 0
+    outer:
+    for i in 0..10 as u64 {
+        for j in 0..=i {
+            if j == 3 { continue outer }
+            if i == 8 { break outer }
+            acc = acc * 3 + j
+        }
+    }
+    let mut at: size = 100
+    let o: offset = -42
+    at += o
+    let mut k = 0
+    while k < 50 { k += 7 }
+    loop {
+        k -= 1
+        if k % 5 == 0 { break }
+    }
+    return (acc, at + o, k)
+}
+
+// A table made of structs and enums, through a mut receiver and a
+// generic function.
+fn shapes() -> [4]Shape {
+    let mut p = Point{ x: 3, y: -4 }
+    p.shift(2, 10)
+    let r = pick(p.x as u8, 200, true)
+    return [
+        Shape.Empty,
+        Shape.Circle(r: r),
+        Shape.Box(w: p.y as i16, h: 300),
+        pick(Shape.Empty, Shape.Circle(r: 1), false),
+    ]
+}
+
+fn points() -> [3]Point {
+    let mut ps = [3]Point{}
+    for i in 0..3 as size {
+        ps[i] = Point{ x: i as i32 * 10, y: -(i as i32) }
+        ps[i].shift(1, 1)
+    }
+    return ps
+}
+
+// A comparison between integers of different types, which compares
+// the numbers.
+fn mixed() -> [4]bool {
+    let o: offset = -1
+    let s: size = 3
+    let b: u8 = 255
+    let i: i8 = -1
+    return [o < s, b == 255, i < b, (b as int) > 254]
+}
+
+// The CRC-32 of a few bytes, from a table that is itself a constant.
+fn crc_table() -> [256]u32 {
+    let mut t = [256]u32{}
+    for n in 0..256 as size {
+        let mut c = n as u32
+        for _ in 0..8 { c = if c & 1 == 1 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 } }
+        t[n] = c
+    }
+    return t
+}
+
+let table: [256]u32 = crc_table()
+
+fn crc_of(bytes: [5]u8) -> u32 {
+    let mut c: u32 = 0xFFFF_FFFF
+    for b in bytes {
+        c = table[((c ^ b as u32) & 0xFF) as size] ^ (c >> 8)
+    }
+    return ~c
+}
+
+let int_results: [12]i64 = ints()
+let loop_results: (u64, size, int) = loops()
+let shape_table: [4]Shape = shapes()
+let point_table: [3]Point = points()
+let mixed_results: [4]bool = mixed()
+let hello: u32 = crc_of(['h', 'e', 'l', 'l', 'o'])
+let norm: i64 = Point{ x: -7, y: 2 }.norm1()
+
+fn show_shapes(ss: [4]Shape) -> string {
+    let mut out = ""
+    for s in ss { out = out + f"{area(s)} " }
+    return out
+}
+
+fn show_points(ps: [3]Point) -> string {
+    let mut out = ""
+    for p in ps { out = out + f"{p.x},{p.y} " }
+    return out
+}
+
+fn show_ints(xs: [12]i64) -> string {
+    let mut out = ""
+    for x in xs { out = out + f"{x} " }
+    return out
+}
+
+fn show_bools(xs: [4]bool) -> string {
+    let mut out = ""
+    for x in xs { out = out + f"{x} " }
+    return out
+}
+
+fn main() {
+    print(show_ints(int_results))
+    print(show_ints(ints()))
+    let (a, b, c) = loop_results
+    let (x, y, z) = loops()
+    print(f"{a} {b} {c}")
+    print(f"{x} {y} {z}")
+    print(show_shapes(shape_table))
+    print(show_shapes(shapes()))
+    print(show_points(point_table))
+    print(show_points(points()))
+    print(show_bools(mixed_results))
+    print(show_bools(mixed()))
+    print(f"{hello} {crc_of(['h', 'e', 'l', 'l', 'o'])} {table[255]} {crc_table()[255]}")
+    print(f"{norm} {Point{ x: -7, y: 2 }.norm1()}")
+}

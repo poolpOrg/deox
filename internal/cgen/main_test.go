@@ -37,7 +37,7 @@ import (
 // t.Parallel() themselves, and go test runs those together once every
 // test that does not call it has run. The ones that do not are the ones
 // that must not have neighbours: a test that starts a server on a port
-// it was given a moment before (TestWebInterop, TestPostgresProgram),
+// it was given a moment before (TestWebInterop),
 // one that kills a writer at chosen moments (TestFiles), one that holds
 // the C compiler to a time (TestStaticTableCompiles), valgrind
 // (TestSqliteProgram), a terminal (TestPtyProgram), and the archives

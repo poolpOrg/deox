@@ -142,6 +142,7 @@ type cleanup struct {
 	onErr  bool   // an errdefer: runs only on an exit through an error
 	xl     string // a handle whose exclusivity borrow is released, with xlLive its flag
 	xlLive string
+	wipe   string // a local holding secrets, overwritten with zeros (docs/secrets.md)
 }
 
 func (g *Gen) w(format string, args ...any) {
@@ -171,6 +172,27 @@ func (g *Gen) popScope() {
 	g.fn.scopes = g.fn.scopes[:len(g.fn.scopes)-1]
 }
 
+// addWipe has the local cv overwritten with zeros where its scope
+// ends, by every path out of it, when it is an array or a struct that
+// holds secrets (docs/secrets.md). A panic ends the process, so the
+// wipe is the scope's alone and not the panic handler's, and a
+// function that holds only secrets keeps the frame it had.
+func (g *Gen) addWipe(cv *cvar) {
+	if !wipesLocal(cv.typ) {
+		return
+	}
+	s := g.fn.scopes[len(g.fn.scopes)-1]
+	s.cleanups = append(s.cleanups, cleanup{wipe: cv.name})
+}
+
+// wipesLocal reports whether a local of type t is wiped at the end of
+// its scope: an array, struct or tuple with a secret in it, with
+// nothing to drop. A scalar secret lives in a register, or in a slot
+// the next frame reuses, and wiping it would force it into memory.
+func wipesLocal(t types.Type) bool {
+	return types.HoldsSecret(t) && !types.IsSecret(t) && isTrivial(t)
+}
+
 func (g *Gen) addCleanup(c cleanup) {
 	s := g.fn.scopes[len(g.fn.scopes)-1]
 	s.cleanups = append(s.cleanups, c)
@@ -185,6 +207,10 @@ func (g *Gen) emitScopeCleanups(s *scope) {
 }
 
 func (g *Gen) emitCleanup(c cleanup) {
+	if c.wipe != "" {
+		g.w("dx_rt_wipe(&%s, sizeof %s);", c.wipe, c.wipe)
+		return
+	}
 	if c.defer_ != nil {
 		if c.onErr && !g.fn.errExit {
 			return
@@ -220,6 +246,9 @@ func (g *Gen) mutHandleOf(e ast.Expr) (ast.Expr, bool) {
 		case *ast.ParenExpr:
 			e = x.X
 		case *ast.IndexExpr:
+			if g.info.OpCalls[x] != nil {
+				return nil, false // m[i, j] that is a call of index()
+			}
 			e = x.X
 		case *ast.SelectorExpr:
 			sel := g.info.Selections[x]
@@ -618,10 +647,12 @@ func (g *Gen) genLet(s *ast.LetStmt) {
 		cv := g.newLocal(v, t)
 		if s.Value == nil {
 			g.declLocal(cv, "")
+			g.addWipe(cv)
 			return
 		}
 		val := g.coerce(g.genExprHint(s.Value, t, true), g.typeOf(s.Value), t)
 		g.declLocal(cv, val)
+		g.addWipe(cv)
 		if cv.owned {
 			g.w("%s = 1;", cv.live)
 			g.addCleanup(cleanup{v: cv})
@@ -787,6 +818,10 @@ func (g *Gen) genAssign(s *ast.AssignStmt) {
 			g.w("%s", g.dropStmt(cv.typ, target))
 		}
 		g.w("%s = %s;", target, rhs)
+		return
+	}
+	if sel := g.bitsSel(s.LHS); sel != nil {
+		g.genBitsAssign(s, sel)
 		return
 	}
 	// The right side is evaluated to the end before the target is
@@ -1751,8 +1786,11 @@ func (g *Gen) isPlace(e ast.Expr) bool {
 			v, ok := sel.Obj.(*types.Var)
 			return ok && g.globalVar(v) != nil
 		}
-		return sel != nil && sel.Kind == checker.SelField && !sel.Raw && sel.Derefs == 0 && g.isPlace(x.X)
+		return sel != nil && sel.Kind == checker.SelField && sel.Bits == nil && !sel.Raw && sel.Derefs == 0 && g.isPlace(x.X)
 	case *ast.IndexExpr:
+		if g.info.OpCalls[x] != nil {
+			return false // m[i, j] that is a call of index(): a value
+		}
 		if _, ok := x.Index[0].(*ast.RangeExpr); ok {
 			return false
 		}
@@ -1902,6 +1940,9 @@ func (g *Gen) throughHandle(e ast.Expr) bool {
 		case *ast.ParenExpr:
 			e = x.X
 		case *ast.IndexExpr:
+			if g.info.OpCalls[x] != nil {
+				return false
+			}
 			if _, ok := x.Index[0].(*ast.RangeExpr); ok {
 				return false
 			}
@@ -2351,7 +2392,7 @@ func (g *Gen) genExpr0(e ast.Expr, consume bool) string {
 		if drop != "" {
 			dropArg = "(void (*)(void *))" + drop
 		}
-		return g.ownedTemp(ct, fmt.Sprintf("dx_chan_new(sizeof(%s), %s, %s)", g.cType(ct.Elem), cp, dropArg), consume)
+		return g.ownedTemp(ct, wipingChan(ct.Elem, fmt.Sprintf("dx_chan_new(sizeof(%s), %s, %s)", g.cType(ct.Elem), cp, dropArg)), consume)
 	case *ast.ControlExpr:
 		switch x.Kind {
 		case token.RETURN:
@@ -3182,13 +3223,21 @@ func (g *Gen) genSelector(x *ast.SelectorExpr, consume bool) string {
 			return g.fieldOfTemp(x, sel)
 		}
 		base := g.genExpr(x.X, false)
-		if sel.Raw {
-			return fmt.Sprintf("%s->%s", base, selFieldC(x, sel.Field))
+		var field string
+		switch {
+		case sel.Raw:
+			field = fmt.Sprintf("%s->%s", base, selFieldC(x, sel.Field))
+		case sel.Derefs > 0:
+			field = fmt.Sprintf("%s->val.%s", g.xlHold(x, g.typeOf(x.X), base), selFieldC(x, sel.Field))
+		default:
+			field = fmt.Sprintf("%s.%s", base, selFieldC(x, sel.Field))
 		}
-		if sel.Derefs > 0 {
-			return fmt.Sprintf("%s->val.%s", g.xlHold(x, g.typeOf(x.X), base), selFieldC(x, sel.Field))
+		if sel.Bits != nil {
+			// The field is the word, and a field of a @bits struct
+			// its bits.
+			return g.bitsReadC(g.bitsOfRecv(sel.Recv), sel.Bits, field)
 		}
-		return fmt.Sprintf("%s.%s", base, selFieldC(x, sel.Field))
+		return field
 	case checker.SelVariant:
 		if vi := g.info.Variants[x]; vi != nil {
 			return g.variantValue(vi, nil, consume)
@@ -3247,6 +3296,9 @@ func (g *Gen) fieldOfTemp(x *ast.SelectorExpr, sel *checker.Selection) string {
 }
 
 func (g *Gen) genIndex(x *ast.IndexExpr, consume bool) string {
+	if call := g.info.OpCalls[x]; call != nil {
+		return g.genExpr(call, consume) // m[i, j] on a type with its own index()
+	}
 	xt := g.typeOf(x.X)
 	var bt string
 	if g.fn.mutSlice > 0 && (g.isPlace(x.X) || g.throughHandle(x.X)) {
@@ -3319,6 +3371,9 @@ func (g *Gen) genStructLit(x *ast.StructLit, consume bool) string {
 		return g.genFill(x, consume)
 	}
 	n := g.subst(g.info.StructLits[x]).(*types.Named)
+	if types.BitsOf(n) != nil {
+		return g.genBitsLit(x, n, consume)
+	}
 	st := n.Underlying().(*types.Struct)
 	// The fields are evaluated in the order they are written.
 	exprs := make([]ast.Expr, len(x.Fields))
@@ -3500,6 +3555,9 @@ func (g *Gen) methodInstance(recvT types.Type, name string, fn *types.Func, bind
 }
 
 func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
+	if inner := g.info.Erased[x]; inner != nil {
+		return g.genExpr(inner, consume) // T.rescale(x): x times a factor
+	}
 	ci := g.info.Calls[x]
 	if ci == nil {
 		g.unsupported("call at " + x.At.String())
@@ -3554,6 +3612,8 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		return g.genIntOp(x, ci)
 	case checker.CallEnumOp:
 		return g.genEnumOp(x, ci)
+	case checker.CallBitsOp:
+		return g.genBitsOp(x, ci)
 	case checker.CallDefault:
 		t := g.subst(ci.ConvType)
 		return g.ownedTemp(t, g.zeroValue(t), consume)
@@ -3610,6 +3670,9 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 			g.genSortInline(ci, lit)
 			return ""
 		}
+	}
+	if v, ok := g.genCtOpCall(x, ci); ok {
+		return v
 	}
 	if v, ok := g.genMemOpCall(x, ci); ok {
 		return v
@@ -3701,6 +3764,13 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		args[0] = rp
 	}
 	call := fmt.Sprintf("%s(%s)", inst.name, strings.Join(args, ", "))
+	if g.info.LanesInBounds[x] {
+		// A load or a store the source proves within its slice: the
+		// copy alone, with no check (simd.go).
+		if c, ok := g.simdLanesProven(inst, args); ok {
+			call = c
+		}
+	}
 	if xlHandle != "" {
 		// The exclusive access ends with the call; its result survives it.
 		if inst.sig.Result == nil || isNever(inst.sig.Result) {
@@ -4501,6 +4571,10 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 		g.w("%s->%s = %s;", e, c.name, src)
 		if c.src.owned && !c.v.Borrowed {
 			g.w("%s = 0;", c.src.live)
+		}
+		if fn := g.shareFn(c.t); fn != "" && ci.Task && !c.v.Borrowed {
+			// The body of a task of a scope: what it captures crosses.
+			g.w("%s(&%s->%s);", fn, e, c.name)
 		}
 	}
 	dropName := "NULL"

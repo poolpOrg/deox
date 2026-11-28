@@ -202,7 +202,17 @@ says so in its body, as do the tests that guard code: the body of
 <code>v &lt; xs.len() - k</code> says <code>v + k &lt; xs.len()</code>, as
 <code>for v in 0..xs.len() - k</code> does, since the subtraction traps when
 <code>xs</code> is shorter than <code>k</code>; <code>v &lt;= xs.len() - k</code> and <code>..=</code> say one
-less. <code>let w = v</code> and <code>w = v</code> give <code>w</code> what is known of <code>v</code> there.</li>
+less, and <code>v + k &lt;= xs.len()</code> for <code>k</code> of at least 1 says
+<code>v + k - 1 &lt; xs.len()</code>. <code>let w = v</code> and <code>w = v</code> give <code>w</code> what is
+known of <code>v</code> there.</li>
+<li>**A load or a store of <code>N</code> lanes** (<code>Simd[T, N].load(xs, v)</code>,
+<code>x.store(&amp;xs, v)</code>, below) is the <code>N</code> indices <code>v</code> to <code>v + N - 1</code> at
+once, under the same facts: proven by <code>v + k &lt; xs.len()</code> with <code>k</code> of
+at least <code>N - 1</code>, which is what <code>v + N &lt;= xs.len()</code> says, or by
+<code>v + k &lt; c</code> with <code>c + N - 1 - k</code> no greater than the length of a fixed
+array, or by a constant <code>v</code> of at most that length less <code>N</code>. The
+slice is <code>xs</code>, <code>&amp;xs</code>, or a whole view of one, <code>xs[..]</code> or <code>&amp;xs[..]</code>;
+a store's <code>&amp;xs</code> changes <code>xs</code>'s elements and not its length.</li>
 </ul>
 <p>What a test says holds from the test to the first statement that could
 change <code>v</code> or the length of <code>xs</code>: an assignment to either, <code>&amp;v</code> or
@@ -215,7 +225,8 @@ another variable, a test on another collection: each keeps its check.</p>
 <p>An index the source proves out of range is an error, not a check that
 will trap: a constant index or slice past the end of a fixed array; an
 index under a test that puts it past the end, <code>xs[i]</code> under
-<code>if i &gt;= xs.len()</code>; the variable of a loop that goes past the end on a
+<code>if i &gt;= xs.len()</code>; a load or a store at a constant offset whose lanes
+go past the end of a fixed array; the variable of a loop that goes past the end on a
 round the body cannot skip, <code>for i in 0..=xs.len() { xs[i] }</code> or
 <code>for i in 0..5 { a[i] }</code> on a <code>[3]T</code>, when the index is evaluated on
 every round and nothing in the body leaves the loop early.</p>
@@ -945,8 +956,20 @@ a <code>?</code> after every <code>+</code> is the method call with less to read
 marker <code>numeric</code> stays what it was, the built-in numbers: generic code
 bounded by it uses literals and conversions that no method gives. A
 type parameter has no operators of a user type's, as it has no methods
-but those of its bounds. Indexing stays built in (§8.2): <code>x[i]</code> on a
-user type would need a method that returns a mutable borrow.</p>
+but those of its bounds. <strong>Indexing a user type</strong> reads through a
+method of one fixed shape too: <code>fn (m: T) index(i: I, j: J) -&gt; borrow
+E</code>, the receiver and the indices borrowed, no type parameter, at least
+one index and a returned borrow (§2.9), makes <code>m[i, j]</code> the call
+<code>m.index(i, j)</code>, with as many indices as the method takes. Its result
+is that borrow, so <code>let e = m[i, j]</code> borrows from <code>m</code> as <code>let v =
+xs[i]</code> borrows from a list, and <code>index</code> may return any borrow, a row
+<code>-&gt; borrow []f64</code> among them, so that <code>m[i][j]</code> indexes the row. A
+range is refused there, since the method takes indices, and so is an
+assignment to <code>m[i, j]</code>: a method returns no mutable borrow, so a user
+type's element is read and not assigned, and the refusal names the
+method that would be needed. The checks are the method's: §2.6's
+proofs leave out the built-in collections' checks only. A named type
+over an array, a slice or a string keeps the built-in indexing.</p>
 <p>One comparison asks nothing of what a value holds: <code>x == V</code> and <code>x != V</code>
 with a variant <code>V</code> that carries nothing test which variant <code>x</code> is, so
 <code>opt == None</code> is written for an <code>Option</code> of anything, a handle, a
@@ -1150,9 +1173,25 @@ with a unit has the arithmetic but is not <code>numeric</code>: a generic body
 checked once could not tell that a square metre is not a metre.
 Units are erased before code generation: <code>f64[m]</code> is a <code>double</code> to
 both backends, to C and to a debugger, so a program with units
-compiles to the code of the same program without them. Scaled units,
-<code>unit km = 1000 * m</code> and <code>rescale</code>, unit parameters and <code>std/units/si</code>
-are the sketch's later steps and are refused until built.</p>
+compiles to the code of the same program without them.</p>
+<p>A <strong>scaled unit</strong>, <code>unit km = 1000 * m</code>, <code>unit eur_cent = EUR / 100</code>
+or <code>unit deg = (math.pi / 180.0) * rad</code>, is a symbol of its own:
+<code>f64[km]</code> and <code>f64[m]</code> are two types, and <code>+</code>, a comparison, an
+assignment or <code>as</code> between them is refused with how they relate, <code>1
+km is 1000 m</code>, and the edit, <code>f64[m].rescale(x)</code>. Its factor is
+positive and constant: number literals and package-level <code>let</code>s of
+constant numbers, joined by <code>*</code>, <code>/</code> and <code>**</code>; a number has no other
+place in a unit, so <code>f64[1000 * m]</code> is refused. <code>T.rescale(x)</code> changes
+the scale: <code>x</code>'s unit and <code>T</code>'s are one dimension once every scaled
+unit is replaced by its definition, and the value is multiplied by the
+ratio of their factors, computed exactly and rounded once to <code>T</code>, so
+<code>f64[m / s].rescale(v)</code> of an <code>f64[km / h]</code> multiplies by 1000/3600.
+The number is not converted, <code>T</code> and <code>x</code> are one numeric type, and a
+constant <code>x</code> takes <code>T</code>'s. On an integer the ratio is an integer and the
+multiplication traps on overflow (§4.3); a ratio below one, the way
+from cents back to euros, is refused, since it would drop a remainder.
+Unit parameters and <code>std/units/si</code> are the sketch's later steps and
+are refused until built.</p>
 <h3 id="34-default-arguments-and-variadic-parameters"><a href="#34-default-arguments-and-variadic-parameters">3.4 Default arguments and variadic parameters</a></h3>
 <p>Two conveniences at the call, both resolved by the compiler from the
 declaration and neither part of a function's type.</p>
@@ -1229,6 +1268,47 @@ of functions differed by one trailing option: <code>assert(cond)</code> has a
 default message, <code>gzip.decompress</code> and <code>zlib.decompress</code> a default
 output limit, and <code>path.join</code> and <code>winpath.join</code> take any number of
 elements.</p>
+<h3 id="35-bit-field-structs"><a href="#35-bit-field-structs">3.5 Bit-field structs</a></h3>
+<p><code>@bits(uN) struct T { ... }</code>, with N one of 8, 16, 32, 64 and 128, is
+one integer whose fields are bit ranges (docs/layout.md): placed from
+the least significant bit up, in the order written, their widths adding
+up to N exactly, which the checker holds them to and, when they do not,
+says by how many bits and which field to add or narrow. A field is a
+<code>bool</code> (one bit); a width, <code>u1</code> to <code>u127</code> or <code>i2</code> to <code>i127</code>; a
+fixed-width integer, <code>u8</code> to <code>u128</code> or <code>i8</code> to <code>i128</code>, at its own width;
+a payload-free enum of a power of two variants, at the width of its
+ordinal (§3.2), so that every pattern of its bits is a variant; or
+another <code>@bits</code> struct, at the width of its integer. A gap is a field
+named <code>_</code>, as many as needed, which is never read, written or named in
+a literal.</p>
+<p>A width is not a type: <code>u40</code> is written only as the type of a field of
+a <code>@bits</code> struct, and anywhere else is refused with the standard type
+to write. The field reads as the smallest standard integer that holds
+it, <code>u40</code> as a <code>u64</code> and <code>i12</code> as an <code>i16</code>, sign-extended. A write is a
+narrowing conversion (§4.4): a value the width does not hold traps,
+leaving the integer as it was, and a constant that it does not hold is
+a compile error; keeping the low bits is written out, <code>x &amp; 0xFF</code>. A
+compound assignment, <code>e.avail += 1</code>, is the assignment <code>e.avail =
+e.avail + 1</code>, and is refused where its target is an element, which it
+would locate twice. <code>T.from_bits(raw)</code> makes a value of the integer,
+<code>v.bits()</code> gives it back, <code>_</code> bits included; every pattern is a value,
+so neither can fail. A literal names every field but the <code>_</code> ones, which
+are zero; every other write keeps them, so a reserved bit that hardware
+set is written back as it was.</p>
+<p>A field of a <code>@bits</code> struct is bits of an integer and has no address:
+<code>&amp;v.f</code> is refused, and a field of a <code>@bits</code> field is changed by
+assigning the field whole, which the error says how to write. A <code>@bits</code>
+struct has no pattern, no reflected fields and no type parameters, and
+takes neither <code>@c</code>, <code>@packed</code>, <code>@align</code> nor <code>@arena</code>. It is its
+integer: trivially copyable, equal when the integers are, <code>_</code> bits
+included, <code>@size(n)</code> states its size, the integer's, and it has C's
+representation of a struct of that integer, so it may be a field of a
+<code>@c</code> struct and cross a foreign call (§9), where every supported ABI
+passes it as it passes the integer.</p>
+<p>Implementation status: in. Both backends lay the struct out as C's
+<code>struct { uintN_t m_bits; }</code>; a read is a shift and a mask of the
+member, a write a mask, a shift and an or, never C's bit-fields, whose
+order is the ABI's.</p>
 <h2 id="4-numerics"><a href="#4-numerics">4. Numerics</a></h2>
 <p>The type names are settled (SYNTAX §4); §11.10 to §11.12 give the
 operators, conversions and constants in full.</p>
@@ -1390,7 +1470,10 @@ lanes are compared with <code>a.lt(b)</code> and its kin, each a <code>Mask[T, N
 which has <code>&amp; | ^ !</code>, <code>any</code>, <code>all</code>, <code>count</code>, <code>bits</code>, <code>first</code> and
 <code>m.choose(a, b)</code>, each lane from <code>a</code> where the mask is set. A mask is
 not a <code>bool</code>. <code>v[i]</code> is a lane, to read or to assign, with its index
-checked. <code>arr as Simd[T, N]</code> converts from <code>[N]T</code> and <code>v as [N]T</code>
+checked. <code>Simd[T, N].load(xs, i)</code> reads <code>xs[i..i + N]</code> from a slice of
+<code>T</code> and <code>v.store(&amp;ys, i)</code> writes it, each with one check,
+<code>i + N &lt;= len</code>, which traps as an index does and goes where the
+source proves it (§2.6). <code>arr as Simd[T, N]</code> converts from <code>[N]T</code> and <code>v as [N]T</code>
 back; <code>v as Simd[U, N]</code> converts each lane under §4.4, trapping where one
 does not fit, and <code>truncate</code> and <code>saturate</code> are named on the type. A
 number beside a vector is refused with the splat to write, <code>v *
@@ -1523,14 +1606,27 @@ formatted.</li>
 <code>equatable</code>, <code>ordered</code>, <code>hashable</code>, <code>numeric</code> or <code>formattable</code>: a
 <code>List</code>, a <code>chan</code> or an <code>Option</code> holds one, a <code>Map</code> key cannot be one,
 and no generic code can branch on one.</li>
+<li>Storage that holds secrets is overwritten with zeros where it ends,
+through the runtime's wipe, which no optimiser may drop: a local
+array, struct or tuple with a secret in it and nothing to drop, at
+the end of its scope by every path out of it (the end of the block,
+<code>return</code>, <code>?</code>, <code>break</code>, <code>continue</code>); the buffer a <code>List</code> of such
+elements leaves when it grows, and its whole capacity when it is
+dropped; and the slot of a channel of them once its value is
+received, and its buffer when it is freed. A scalar secret, a
+parameter and a value a panic leaves behind are not wiped: a panic
+ends the process (§7.6), and the wipes are not the panic handler's.</li>
 </ul>
 <p>Implementation status: the type, its rules and the masks are in, in
 both backends, and every mask a comparison makes passes a value
 barrier, so that neither gcc, clang nor LLVM can turn it back into a
 conditional move or a branch; <code>TestSecretNoBranch</code> holds the code made
-on amd64 and arm64 to it. The wipe of secret storage, <code>subtle</code>'s forms
-over secrets, whose <code>select</code> will put a barrier on the mask it takes,
-and the timing tests are not yet (docs/secrets.md, steps 3 to 8).</p>
+on amd64 and arm64 to it. std/crypto/subtle has the forms over
+secrets: <code>choose_secret</code> by a mask, <code>equal_secrets</code> giving one, <code>lookup</code>
+of a row of a table, and the <code>barrier</code> and <code>mask_of</code> they are made of,
+which both backends write in place of a call. The wipe of secret
+storage is in, in both backends. The timing tests are not yet
+(docs/secrets.md, steps 5 to 8).</p>
 <h2 id="5-strings"><a href="#5-strings">5. Strings</a></h2>
 <p>The deciding question is whether <code>string</code> guarantees valid UTF-8. Rust says
 yes and pays with <code>OsStr</code>, <code>Path</code>, <code>CStr</code>, and the conversions between them,
@@ -1686,6 +1782,34 @@ there is a stack boundary there.</li>
 <p>Consequences: a task can call C and block in it, recursion works, debuggers
 show an ordinary backtrace, and there are no coloured functions. Stackless
 state machines (Rust async) are explicitly rejected.</p>
+<p><strong>A task scope gives tasks a lexical lifetime</strong> (std/task,
+docs/scopes.md). A <code>task.Scope[E]</code> is bound by <code>with</code>, and the tasks
+started through it are its children; <code>task.scope()</code> is a
+<code>Scope[Error]</code>. <code>s.start(f)</code>, the scope's spawn (<code>spawn</code> itself is a
+keyword), runs the closure <code>f</code>, a <code>fn() -&gt; Result[T, E]</code>, as a task and
+returns a <code>task.Handle[T]</code>. The closure captures as a spawned one does:
+by move, each capture shareable, and a function value with an
+environment is refused; the captured values are marked shared when
+the closure is made. Unlike a spawned closure's, its body cannot move
+a capture out, since its environment drops what it captured: it
+returns a copy. <code>s.wait()</code> takes the scope by own, parks until
+every child has ended, and returns <code>Ok</code> or the first error a child
+returned; the first child to fail cancels its siblings, and the errors
+after it are dropped. <code>h.take()</code> takes the handle by own and returns the
+child's value; it panics when the child failed or has not ended, so it
+is called after <code>s.wait()?</code>. A block left without <code>wait</code>, by <code>?</code>,
+<code>return</code>, <code>break</code> or <code>continue</code>, runs the scope's destructor, which
+cancels the children, waits for them and drops what they returned.
+Cancellation is seen by asking: <code>task.check()</code> returns
+<code>Err(task.Error.Cancelled)</code> in a task of a cancelled scope and
+<code>task.cancelled()</code> says so as a bool, both false outside a scope; no
+parking operation observes it yet. A child's result and error need not
+be shareable: a child is taken off its scope's count only once it has
+returned, collected its cycles and dropped its closure, so when <code>wait</code>
+returns nothing of the child refers to what it handed over. Not built
+yet: the static checks on <code>wait</code> and <code>take</code>, cancellation at park
+points, deadlines and nesting, and borrowing from the enclosing frame
+(docs/scopes.md, steps 2 to 7).</p>
 <p>**<code>@noblock</code> is a checked promise that a function never parks.** A
 function declared <code>@noblock</code> (SYNTAX.md §16) may reach nothing that
 parks the task or waits for another thread: a send, a receive, a
@@ -1804,10 +1928,17 @@ A lock is taken, or the task waits its turn and is handed the lock by
 the unlock, as on one thread there is nothing to barge. The same seed,
 binary and inputs give the same interleaving for a program that uses
 channels, <code>select</code>, locks and wait groups, whatever the addresses the
-process was laid out at. Sleeps are still on the real clock, the
-network is not simulated and a socket is refused with a panic saying
-so, and a run in which every task waits panics as a deadlock, with the
-seed; what each of these becomes is the sketch's.</p>
+process was laid out at. Time is virtual: <code>time.now</code> and
+<code>time.unix_nanos</code> read one clock that starts at 2025-01-01T00:00:00Z in
+every run and moves only when no task can run, straight to the first
+sleeper's deadline, so a sleep, a timer, a ticker or a context's
+deadline takes no real time and compute takes no virtual time. A task
+that reads the clock ten thousand times with no task parking meanwhile
+panics, saying to sleep or wait instead. A run in which every task
+waits and none sleeps is a deadlock: it prints the task dump of
+<code>runtime.dump_tasks()</code> and panics, with the seed. The network is not
+simulated, and a socket is refused with a panic saying so; what it
+becomes is the sketch's.</p>
 <p>Threads are made as they are needed and kept: there are never more
 than the workers plus the calls that were taken from at one time, and
 never more than <code>DEOX_MAX_THREADS</code> (256) besides the poller's and the
@@ -2048,7 +2179,19 @@ constant of the program: every use of it, in its package or another,
 compiles to the value itself, never to a read of memory, so a named
 constant costs what the literal would.
 A <code>mut</code> is laid out this way only while no initialiser of its package
-has run, so a store made by one is never kept past the variable's own.</li>
+has run, so a store made by one is never kept past the variable's own.
+A <code>let</code> whose initialiser calls functions is computed by the compiler
+when what it reaches is pure and it is given constants
+(docs/consteval.md): integer arithmetic of up to 64 bits with the
+traps of §4.3 and its named forms, <code>bool</code>, <code>rune</code>, and arrays, tuples,
+structs and enums of them, through loops, matches, methods and generic
+functions. Its value is static data as above, the same on every
+target. Anything else the evaluation reaches (a builtin, a foreign
+function, a package-level <code>mut</code>, a value that is not itself a
+constant, a float, a string), a trap, or more than ten million steps
+of evaluation leaves the value to its initialiser, which computes it
+at start-up, and traps there if it traps: the compiler changes when
+the value is computed, never what it is.</li>
 <li><strong>Package-level values</strong> own their data and cannot be moved; copy them.
 Every task can reach one, so its type is held to what may cross a task
 boundary. A package-level <code>let</code> must be shareable (§6.3), as what a
@@ -2245,7 +2388,16 @@ gap and the overlap of a clock change told apart); <code>net</code> (TCP and UDP
 that wakes a blocked accept, read or write; an address is <code>host:port</code>
 with an IPv6 address in brackets, <code>[::1]:8080</code>, read and printed that
 way, and split_host_port and join_host_port for its parts);
-<code>process</code> (run, start, Child, run_timeout, run_ctx, run_until);
+<code>process</code> (run, start, Child, run_timeout, run_ctx, run_until; a
+Command's three streams, each a Stream: a pipe, this program's own, the
+null device, a file read, written or appended to, or for standard error
+standard output; a Pipeline of commands, each one's standard output the
+next one's input, run with run, output, lines, status or capture, that
+fails as under pipefail with the first stage that failed, a stage
+before the last that SIGPIPE ended not counted, as an Error: NotFound,
+Io, or Exit with the status and the last 4 KiB of the stage's standard
+error, which is copied to the program's own as it arrives; an argument
+holding a NUL is refused; docs/commands.md);
 <code>context</code> (a tree of cancellation: background, with_cancel,
 with_deadline, with_timeout, done as a select arm, cancel, err,
 remaining; a context copies and crosses tasks; one with a deadline that
@@ -2264,6 +2416,8 @@ for answers; a message that can be read two ways is refused, as is
 one to send that holds a line break, and a redirect to another origin
 goes without the request's credentials); <code>sync</code> (Mutex, AtomicInt, WaitGroup, and Once: a function run once
 however many tasks ask; AtomicInt is built on <code>atomic</code>);
+<code>task</code> (task scopes, §6.1: Scope bound by <code>with</code>, start, wait, a
+Handle's take, and check and cancelled for the task that asks);
 <code>atomic</code> (load, store, swap, compare_swap and fetch_add on an integer
 through a raw pointer, and fence, each with a memory order written at
 the call, §2.7) and <code>volatile</code> (read and write of a number through a
@@ -2449,22 +2603,9 @@ empty read, on Linux too, where the system reports it as an error.
 Both sit on one marked block of the runtime (<code>posix_openpt</code>, <code>fork</code>
 and <code>setsid</code> for the child, <code>ioctl</code> for sizes, termios); a system
 without POSIX terminals gets the calls with ENOSYS behind them.
-<code>postgres</code> is the driver for PostgreSQL: the wire protocol, version
-3, written in the language over <code>net</code> and <code>tls</code>, with no client
-library. <code>open</code> takes a URL and <code>open_with</code> an <code>Options</code>; the password
-is proved by SCRAM-SHA-256 (<code>hmac</code>, <code>sha256</code>, <code>pbkdf2</code>, <code>rand</code>), with
-the server's own proof checked, and the MD5 and cleartext methods are
-refused unless the Options allow them; <code>sslmode</code> is <code>disable</code>,
-<code>require</code> or <code>verify-full</code>. Statements go by the extended query
-protocol, their parameters beside the text, and results come back by
-column type: bool, the integers, the floats, numeric as <code>decimal</code>,
-bytea, date and timestamps as <code>time</code>, and uuid, json and the rest as
-text. A server's error carries its SQLSTATE; a <code>_ctx</code> call is stopped
-by a cancel request on a connection of its own. What the server sends
-is read as hostile: lengths are bounded and checked against what
-arrived. A statement's rows are read whole before the first is
-returned. Not in: LISTEN and NOTIFY, COPY, binary formats, arrays as
-lists, a pool, channel binding, SASLprep for passwords outside ASCII.
+The driver for PostgreSQL is not in the library: it is the module
+<code>github.com/poolpOrg/deox-postgres</code>, written in the language over <code>net</code>
+and <code>tls</code>, which a program requires as it does any other (§8.3).
 Each package's <code>_test.dx</code> files are its tests.</p>
 <p>A value stored in a <code>Map</code> is changed where it is. <code>m[k]</code> is a place
 under the rules of a list element (§2.9): <code>m[k] += 1</code>,
@@ -2483,9 +2624,9 @@ counter is <code>if !m.update(w, fn(n) { n += 1 }) { m[w.copy()] = 1 }</code>,
 which copies the key only the first time. There is no <code>add(k, delta)</code>:
 a method cannot bound its receiver's <code>V</code> by <code>numeric</code>. Indexing is
 built in for arrays, slices, lists, strings and <code>Map</code>; a type written
-in the language, <code>OrderedMap</code> among them, cannot offer it, because a
-method cannot return a mutable borrow, so <code>OrderedMap</code> has <code>update</code>
-and <code>upsert</code> only. Through a <code>ref mut</code> handle, <code>h.m[k]</code> reads, and
+in the language reads <code>m[i]</code> through its <code>index</code> method (§3.1), but
+cannot be assigned through it, because a method cannot return a
+mutable borrow, so <code>OrderedMap</code> has <code>update</code> and <code>upsert</code> only. Through a <code>ref mut</code> handle, <code>h.m[k]</code> reads, and
 changes a number in place; anything else there goes through the
 methods, which take the exclusivity flag. <code>values()</code> asks for values
 that can be copied, and so do <code>keys()</code> of its keys and a <code>Set</code>'s
@@ -2548,7 +2689,8 @@ SHAKE256 with an output read as a stream, cSHAKE and KMAC), <code>blake3</code>,
 key, a salt and a personalisation), and <code>sha1</code> and <code>md5</code>, which are
 broken for collision resistance and kept for the protocols that name
 them; <code>hmac</code> (RFC 2104), <code>hkdf</code> (RFC 5869) and <code>pbkdf2</code> (RFC 8018);
-<code>subtle</code> (comparison, selection and xor in constant time, and <code>wipe</code>);
+<code>subtle</code> (comparison, selection and xor in constant time, the same over
+<code>Secret[T]</code> with a table lookup, and <code>wipe</code>);
 <code>rand</code>. For the passwords of users there is <code>password</code>, the one
 package an application calls: <code>password.hash(pw)</code> returns an Argon2id
 string in the PHC format with the second recommended parameters of
@@ -2794,6 +2936,29 @@ requesters and what each asked for. Linking two versions of the same module is u
 ecosystem and confusing in a small one, and under monomorphisation it also
 duplicates every generic instantiation. The rule most likely to loosen
 later; strict first.</p>
+<p><strong>Capabilities.</strong> The checker computes, for every function, what its
+code can do to the world outside the program (docs/capabilities.md):
+<code>fs</code>, naming a file or a directory; <code>net</code>, opening a connection or a
+listener by address; <code>process</code>, starting a process, sending a signal,
+installing a signal handler or reading the environment; <code>ffi</code>, a C
+declaration, a header import or a <code>link</code> line; <code>unsafe</code>, an <code>unsafe</code>
+block. A capability is acquired by name: the standard library's
+roots, listed in one table of the checker, are the functions that make
+a handle from a name (<code>os.open</code>, <code>net.dial</code>, <code>os.env</code>,
+<code>Command.start</code>), and using a handle once held (<code>File.read</code>,
+<code>Conn.write</code>) is none. A function uses what it names, transitively: the
+functions it calls or names as values, the defaults of its parameters,
+the closures written in its body, the methods of a value it converts to
+an interface that the interface has, and the methods that the bounds of
+a generic it instantiates ask of the type arguments it chooses. A call
+through an interface, a function value or a bound names nothing: the
+code that made the value named what it runs. A generic body's
+capabilities are its own package's wherever it is compiled. A table
+entry stops the walk (<code>sqlite.open</code> is <code>fs</code>, <code>sqlite.open_memory</code>
+none), and the standard library's own <code>unsafe</code> and C are never charged
+to a caller. A package uses the union over its functions and its
+package-level initialisers. The sets are recorded and not yet enforced;
+<code>deox audit</code> and the grants of deox.mod are the sketch's later steps.</p>
 <h3 id="84-package-names-and-internal-packages"><a href="#84-package-names-and-internal-packages">8.4 Package names and internal packages</a></h3>
 <p>A package's <strong>name is its directory name</strong>. There is no package clause in
 source files; a file belongs to the package of the directory it sits in. An
@@ -4075,8 +4240,8 @@ task panics;</li>
 </ul>
 <p>When <code>main</code> returns, the process ends whatever the other tasks are
 doing: they are not waited for, and nothing of theirs is dropped. A
-program that must wait for its tasks waits for them, with a channel or
-a <code>sync.WaitGroup</code>.</p>
+program that must wait for its tasks waits for them, in a task scope
+(§6.1), with a channel or with a <code>sync.WaitGroup</code>.</p>
 <p>Implementation status: in, except that an <code>E</code> other than <code>Error</code> prints
 <code>error</code> alone, without its <code>message()</code>.</p>
 <h3 id="1116-runtime-panics"><a href="#1116-runtime-panics">11.16 Runtime panics</a></h3>
@@ -4190,8 +4355,9 @@ appear in an <code>@c</code> struct, as a parameter or result of an <code>extern
 function, or behind a raw pointer passed to C: the integer and float
 types (as the C types of the same width), <code>bool</code> (as C's <code>_Bool</code>),
 <code>rune</code> (as <code>uint32_t</code>), the types of <code>ffi</code>, raw pointers, <code>extern "c"</code>
-function pointers, <code>@c</code> structs, and fixed arrays of these, which C
-receives as a pointer. An <code>@c</code> struct is laid out as C lays out the
+function pointers, <code>@c</code> structs, <code>@bits</code> structs (as a struct of their
+integer, §3.5), and fixed arrays of these, which C receives as a
+pointer. An <code>@c</code> struct is laid out as C lays out the
 struct with the same members in the same order. Everything else,
 strings, collections, handles, enums, tuples, plain structs, has a
 layout of the implementation's choosing, which a program cannot

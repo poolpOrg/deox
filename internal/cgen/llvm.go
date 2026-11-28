@@ -689,6 +689,7 @@ type llVar struct {
 	owned    bool
 	live     string // an i8 alloca: 1 while the variable holds a value to drop
 	ownsSlot bool   // ptr is an alloca of its own, recycled when the scope ends
+	wipe     bool   // a local holding secrets, overwritten with zeros when its scope ends (wipesLocal)
 }
 
 type llScope struct {
@@ -1566,7 +1567,7 @@ func (l *llGen) letStmt(s *ast.LetStmt) {
 // until assigned, which its flag says.
 func (l *llGen) declareVar(v *types.Var) {
 	t := l.g.subst(v.Type)
-	lv := &llVar{t: t, ptr: l.allocaVar(t, v, sanitize(v.Name())), ownsSlot: true}
+	lv := &llVar{t: t, ptr: l.allocaVar(t, v, sanitize(v.Name())), ownsSlot: true, wipe: wipesLocal(t)}
 	if !isTrivial(t) && !v.Borrowed {
 		lv.owned = true
 		lv.live = l.alloca("i8", 1, sanitize(v.Name())+".live")
@@ -1579,7 +1580,7 @@ func (l *llGen) declareVar(v *types.Var) {
 
 // bindLet declares a variable holding val.
 func (l *llGen) bindLet(v *types.Var, want types.Type, val llVal, value ast.Expr) {
-	lv := &llVar{t: want}
+	lv := &llVar{t: want, wipe: wipesLocal(want)}
 	val = l.coerceTo(val, want, value)
 	switch {
 	case l.isScalar(want):
@@ -1618,6 +1619,10 @@ func (l *llGen) bindLet(v *types.Var, want types.Type, val llVal, value ast.Expr
 func (l *llGen) assign(s *ast.AssignStmt) {
 	if plain := l.g.info.OpAssigns[s]; plain != nil {
 		l.assign(plain) // a += b on a type with its own add(): a = a + b
+		return
+	}
+	if sel := l.g.bitsSel(s.LHS); sel != nil {
+		l.bitsAssign(s, sel)
 		return
 	}
 	target := s.LHS
@@ -2119,6 +2124,9 @@ func (l *llGen) expr0(e ast.Expr, want types.Type) llVal {
 	case *ast.CallExpr:
 		return l.call(x, want)
 	case *ast.IndexExpr:
+		if call := l.g.info.OpCalls[x]; call != nil {
+			return l.expr(call, want) // m[i, j] on a type with its own index()
+		}
 		if r, ok := x.Index[0].(*ast.RangeExpr); ok {
 			return l.sliceExpr(x, r)
 		}
@@ -2401,6 +2409,9 @@ func (l *llGen) place(e ast.Expr) string {
 			}
 		}
 	case *ast.IndexExpr:
+		if call := l.g.info.OpCalls[x]; call != nil {
+			return l.place(call) // a value in memory, as a call's is
+		}
 		return l.indexPtr(x)
 	case *ast.SelectorExpr:
 		sel := l.g.info.Selections[x]
@@ -2554,7 +2565,7 @@ func (l *llGen) exprBase(e ast.Expr) string {
 	case *ast.Ident:
 		return l.place(x)
 	case *ast.IndexExpr:
-		if _, ok := x.Index[0].(*ast.RangeExpr); !ok {
+		if _, ok := x.Index[0].(*ast.RangeExpr); !ok && l.g.info.OpCalls[x] == nil {
 			op := checker.XlOp{Expr: x}
 			if l.fn.reading > 0 && l.g.info.XlTemps[x] && l.fn.xlScope[op] == nil {
 				// An element read where it lies, of a collection that
@@ -2569,6 +2580,11 @@ func (l *llGen) exprBase(e ast.Expr) string {
 		}
 	case *ast.SelectorExpr:
 		sel := l.g.info.Selections[x]
+		if sel != nil && sel.Bits != nil {
+			// A field of a @bits struct is a value, read out of the
+			// word, and lies nowhere.
+			break
+		}
 		if sel != nil && sel.Kind == checker.SelField && (sel.Raw || sel.Derefs > 0) {
 			p, _ := l.handleField(x, sel, false)
 			return p
@@ -2606,6 +2622,17 @@ func (l *llGen) selector(x *ast.SelectorExpr) llVal {
 	case checker.SelConst:
 		return l.expr(sel.Const, sel.Recv) // u32.max: its literal
 	case checker.SelField:
+		if sel.Bits != nil {
+			// The word, located as any field is, and the field's bits.
+			var p string
+			if sel.Raw || sel.Derefs > 0 {
+				p, _ = l.handleField(x, sel, false)
+			} else {
+				p, _ = l.fieldPtr(l.typeOf(x.X), l.exprBase(x.X), selFieldC(x, sel.Field))
+			}
+			bl := l.g.bitsOfRecv(sel.Recv)
+			return l.bitsRead(bl, sel.Bits, l.load(bl.Backing, p))
+		}
 		if sel.Raw || sel.Derefs > 0 {
 			p, ft := l.handleField(x, sel, false)
 			return llVal{t: ft, v: l.load(ft, p), place: true}
@@ -2661,6 +2688,9 @@ func (l *llGen) selector(x *ast.SelectorExpr) llVal {
 
 func (l *llGen) structLit(x *ast.StructLit) llVal {
 	t := l.g.subst(l.typeOf(x))
+	if types.BitsOf(t) != nil {
+		return l.bitsLit(x, t)
+	}
 	p := l.allocaFor(t, "lit")
 	st, ok := types.Underlying(t).(*types.Struct)
 	if !ok {
@@ -3686,6 +3716,9 @@ func minLit(bits int) string {
 // Calls
 
 func (l *llGen) call(x *ast.CallExpr, want types.Type) llVal {
+	if inner := l.g.info.Erased[x]; inner != nil {
+		return l.expr(inner, want) // T.rescale(x): x times a factor
+	}
 	ci := l.g.info.Calls[x]
 	if ci == nil {
 		l.errorf("%s: the llvm backend cannot resolve this call", x.At)
@@ -3715,6 +3748,8 @@ func (l *llGen) call(x *ast.CallExpr, want types.Type) llVal {
 		return l.intOp(x, ci)
 	case checker.CallEnumOp:
 		return l.enumOp(x, ci)
+	case checker.CallBitsOp:
+		return l.bitsOp(x, ci)
 	case checker.CallDefault:
 		t := l.g.subst(ci.ConvType)
 		if l.isScalar(t) {
@@ -3847,6 +3882,9 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	}
 	if op := checker.MemOp(fn); op != "" && ci.Kind == checker.CallFunc {
 		return l.memOp(op, ci)
+	}
+	if op := checker.CtOp(fn); op != "" && ci.Kind == checker.CallFunc && len(ci.Args) == 1 {
+		return l.ctOp(op, ci)
 	}
 	if fn.Builtin && fn.Pkg != nil && fn.Pkg.Name == "math" && fn.Name() == "sqrt" {
 		l.declare("llvm.sqrt.f64", "declare double @llvm.sqrt.f64(double)")
@@ -4068,8 +4106,9 @@ func (l *llGen) listPush(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	grow, done := l.label("grow"), l.label("push")
 	l.emit("br i1 %s, label %%%s, label %%%s", full, grow, done)
 	l.block(grow)
-	l.declare("dx_list_grow", "declare void @dx_list_grow(ptr, i64)")
-	l.emit("call void @dx_list_grow(ptr %s, i64 %d)", self, el.size)
+	grower := listGrowFn(et)
+	l.declare(grower, fmt.Sprintf("declare void @%s(ptr, i64)", grower))
+	l.emit("call void @%s(ptr %s, i64 %d)", grower, self, el.size)
 	l.emit("br label %%%s", done)
 	l.block(done)
 	items := l.tmp()

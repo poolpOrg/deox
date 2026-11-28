@@ -1,7 +1,8 @@
 // What a portable vector refuses (docs/simd.md): a lane type that is no
 // fixed-width number, a lane count that is no power of two, more than
 // 512 bits, a number beside a vector, an order, a Mask where a bool is
-// wanted, integer division, and the named integer forms on floats.
+// wanted, integer division, the named integer forms on floats, and a
+// load or store whose lanes go past a fixed array.
 fn widths() {
     let a: Simd[int, 4] = [1, 2, 3, 4]              // ERROR "int is not a lane type: a lane is i8 to i64, u8 to u64, f32 or f64; write Simd[i64, 4]"
     let b: Simd[f32, 3] = [1.0, 2.0, 3.0]           // ERROR "Simd[f32, 3]: a Simd has a power of two lanes; write Simd[f32, 4] and leave a lane unused"
@@ -30,4 +31,12 @@ fn ops(v: Simd[f32, 4], w: Simd[f32, 4], k: f32, n: Simd[u32, 4], m: Mask[f32, 4
     discard v as [8]f32                              // ERROR "cannot convert Simd[f32, 4] to [8]f32: a Simd[f32, 4] converts to [4]f32"
     discard m as Mask[i64, 4]                        // ERROR "cannot convert Mask[f32, 4] to Mask[i64, 4]"
     discard v[0..2]                                 // ERROR "a Simd[f32, 4] is not sliced; convert it to an array of its lanes first"
+}
+
+fn lanes(a: [8]f32, small: [2]f32) {
+    discard Simd[f32, 4].load(a, 4)
+    discard Simd[f32, 4].load(a, 5)                 // ERROR "load at 5 is out of range: its 4 lanes are a[5..9], and a has 8 elements; the last 4 start at 4"
+    let mut b = a
+    Simd[f32, 8].splat(1.0).store(&b[..], 1)        // ERROR "store at 1 is out of range: its 8 lanes are b[1..9], and b has 8 elements; the last 8 start at 0"
+    discard Simd[f32, 4].load(small, 0)             // ERROR "load at 0 is out of range: small has 2 elements, fewer than the 4 lanes"
 }

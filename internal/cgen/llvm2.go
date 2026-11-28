@@ -47,6 +47,13 @@ func (l *llGen) runCleanup(c llCleanup) {
 	switch {
 	case c.v != nil:
 		l.dropVar(c.v)
+		if c.v.wipe && !l.fn.handler {
+			// The wipe of a local holding secrets (docs/secrets.md),
+			// by every path out of its scope; the panic handler,
+			// which reads fn.all, has no use for it.
+			l.declare("dx_rt_wipe", "declare void @dx_rt_wipe(ptr, i64)")
+			l.emit("call void @dx_rt_wipe(ptr %s, i64 %d)", c.v.ptr, l.layoutOf(c.v.t).size)
+		}
 	case c.defer_ != nil:
 		if c.onErr && !l.fn.errExit {
 			return
@@ -1207,6 +1214,14 @@ func (l *llGen) closureValue(lit *ast.FuncLit) llVal {
 		env = l.alloca(fmt.Sprintf("[%d x i8]", lo.size), lo.align, "env")
 	}
 	l.fillEnv(env, lo, caps, ci.Escapes, !ci.Escapes)
+	if ci.Task && ci.Escapes {
+		// The body of a task of a scope: what it captures crosses.
+		for i, c := range caps {
+			if fn := l.g.shareFn(c.t); fn != "" && !c.v.Borrowed {
+				l.emit("call void @%s(ptr %s)", l.shareBridge(c.t, fn), l.gep(env, lo.fields[i].off))
+			}
+		}
+	}
 	dropName := "null"
 	if ci.Escapes && len(caps) > 0 {
 		dropName = envName + "_drop"
@@ -1744,7 +1759,7 @@ func (l *llGen) chanExpr(x *ast.ChanExpr) llVal {
 		if drop != "" {
 			dropArg = "(void (*)(void *))" + drop
 		}
-		fmt.Fprintf(&l.g.funcs, "void *%s(int64_t cap) { return dx_chan_new(sizeof(%s), (dx_size)cap, %s); }\n", name, l.g.cType(et), dropArg)
+		fmt.Fprintf(&l.g.funcs, "void *%s(int64_t cap) { return %s; }\n", name, wipingChan(et, fmt.Sprintf("dx_chan_new(sizeof(%s), (dx_size)cap, %s)", l.g.cType(et), dropArg)))
 		l.declare(name, fmt.Sprintf("declare ptr @%s(i64)", name))
 	}
 	capV := "0"

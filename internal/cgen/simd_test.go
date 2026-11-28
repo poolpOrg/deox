@@ -29,7 +29,9 @@ const simdWant = "[1.5, 3, 4.5, 6] true 4.5\n" +
 	"[1, 2, 3, 4] [10, 20, 30, 40] [127, -128, 5, -5] [0, 1, 255, 65]\n" +
 	"[true, true, false, false] true false\n" +
 	"[2.25, 1.5625] [8, 9, 10, 77] 85\n" +
-	"false [false, true] [true, false] true true\n"
+	"false [false, true] [true, false] true true\n" +
+	"-159.03 true true\n" +
+	"[3, 9, 9, 0, 10, 20, 30, 40] 41\n"
 
 // TestSimdLowerings builds ok/simd.dx with every C compiler there is,
 // gcc and clang where they are both installed, once as GNU C vector
@@ -102,6 +104,9 @@ func TestSimdTraps(t *testing.T) {
 		{"neg", "let a = [0, -9223372036854775807 - 1] as Simd[i64, 2]\n    print(f\"{-a}\")", "integer overflow in -"},
 		{"shift", "let a = Simd[u32, 4].splat(1)\n    let n = 32\n    print(f\"{a << n}\")", "shift count out of range"},
 		{"lane", "let a = Simd[f64, 2].splat(1.0)\n    let i: size = 2\n    print(f\"{a[i]}\")", "index out of range"},
+		{"load", "let xs = List.filled(7, 1 as u8)\n    print(f\"{Simd[u8, 4].load(xs[..], 4)}\")", "index out of range"},
+		{"load-wrap", "let xs = List.filled(7, 1 as u8)\n    let i = size.wrapping_sub(0, 1)\n    print(f\"{Simd[u8, 4].load(xs[..], i)}\")", "index out of range"},
+		{"store", "let mut xs = List.filled(7, 0.0)\n    let mut s: []f64 = xs[1..]\n    Simd[f64, 2].splat(1.0).store(&s, 5)", "index out of range"},
 	}
 	for _, tc := range cases {
 		for _, form := range []struct {
@@ -129,6 +134,41 @@ func TestSimdTraps(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestSimdLoadsProven checks that the loads of ok/simd.dx's dot, which
+// the checker proves within their slices (docs/simd.md, "Bounds"), are
+// compiled as copies with no check: dot's C calls no load, whose body
+// is the check, and has no dx_bounds.
+func TestSimdLoadsProven(t *testing.T) {
+	src, err := os.ReadFile("../checker/testdata/ok/simd.dx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "simd.dx", src)
+	if len(errs) > 0 {
+		t.Fatalf("check: %v", errs[0])
+	}
+	c, err := Generate(info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := strings.Index(c, "dot(dxt_slice_f32 p_xs, dxt_slice_f32 p_ys) {")
+	if start < 0 {
+		t.Fatalf("no dot in the C")
+	}
+	body := c[start:]
+	body = body[strings.Index(body, "{"):]
+	body = body[:strings.Index(body, "\n}\n")]
+	if strings.Contains(body, "dx_bounds") || strings.Contains(body, "dxf_Simd_load") {
+		t.Errorf("dot checks a load it was proven to need no check for:\n%s", body)
+	}
+	if !strings.Contains(body, "__builtin_memcpy(&r_.a") {
+		t.Errorf("dot loads no lanes with a copy:\n%s", body)
+	}
+	if !strings.Contains(c, "dxf_Simd_load__f32_4(") {
+		t.Errorf("the load main checks is not a call of the checked builtin")
 	}
 }
 

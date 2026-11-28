@@ -1,0 +1,37 @@
+// What scaled units and rescale refuse (docs/units.md): two scales of
+// one dimension mixed without a rescale, a rescale across dimensions,
+// the integer way back that would drop a remainder, a factor in a type,
+// a factor that is not a constant, and a scale that is not positive.
+unit m
+unit s
+unit km = 1000 * m
+unit EUR
+unit eur_cent = EUR / 100
+
+let mut drift = 2.0
+let half = 0.5
+let neg = -2.0
+
+unit wobble = drift * m                             // ERROR "drift cannot be part of a unit's factor: drift is mutable; a factor is made of number literals and package-level lets of constant numbers"
+unit flip = neg * m                                 // ERROR "the factor of unit flip is -2, and a scale is a positive number: unit flip = 1000 * m"
+unit hm = half * 200 * m
+unit zero = m / 0                                   // ERROR "a unit's factor divides by zero"
+
+fn main() {
+    let d: f64[m] = 3.0
+    let k: f64[km] = 2.0
+    let t: f64[s] = 1.0
+    let c: i64[eur_cent] = 250
+    let e: i64[EUR] = 3
+    discard d + k                                   // ERROR "cannot add f64[m] and f64[km]: 1 km is 1000 m; rescale one side, f64[m].rescale(x)"
+    discard k < d                                   // ERROR "cannot compare f64[km] and f64[m]: 1 m is 0.001 km; rescale one side, f64[km].rescale(x)"
+    discard k as f64[m]                             // ERROR "cannot convert f64[km] to f64[m]: a conversion does not change a scale, and 1 km is 1000 m; rescale one side, f64[m].rescale(x)"
+    discard f64[m].rescale(t)                       // ERROR "cannot rescale f64[s] to f64[m]: they are two dimensions, which differ by s/m; rescale changes the scale of one dimension, km to m"
+    discard i64[EUR].rescale(c)                     // ERROR "cannot rescale i64[eur_cent] to i64[EUR] on an integer: 1 eur_cent is 0.01 EUR, and the division would drop the remainder; rescale to the smaller unit only, or divide explicitly, (x as i64) / 100"
+    discard f64[m].rescale(e)                       // ERROR "f64[m].rescale rescales an f64, and this is i64[EUR]; rescale changes a unit's scale, not the number, so convert first, x as f64[EUR]"
+    discard f64[m].rescale(d, d)                    // ERROR "f64[m].rescale takes exactly one argument, the number to rescale"
+    let x: f64[1000 * m] = 1.0                      // ERROR "a unit here holds no number but 1; a scale is declared as a unit of its own, unit km = 1000 * m, and named, f64[km]"
+    let z: f64[m] = k                               // ERROR "cannot use a value of type f64[km] as f64[m] in let: 1 km is 1000 m; rescale one side, f64[m].rescale(x)"
+    let y: f64[hm] = 1.0
+    discard f64[m].rescale(y) + d
+}

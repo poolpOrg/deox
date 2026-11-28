@@ -378,7 +378,8 @@ types are followed to their methods (<code>Info.OpCalls</code>), for
 of the C runtime, which both backends call. Declared <code>@noalloc</code>:
 the prelude's <code>assert</code>, <code>panic</code>, <code>close</code>, <code>swap</code>, <code>replace</code>,
 <code>List.get</code>, <code>len</code>, <code>pop</code>, <code>remove</code>, <code>swap</code>, <code>Map.len</code>,
-<code>strbuf.len</code>, <code>get</code>, <code>truncate</code>, <code>as_bytes</code>; strings' searches,
+<code>strbuf.len</code>, <code>get</code>, <code>truncate</code>, <code>as_bytes</code>, and every <code>Simd</code> and
+<code>Mask</code> builtin but <code>format</code>; strings' searches,
 <code>trim_space</code>, <code>fields</code> and its iterator, <code>parse_int</code>, <code>to_bytes</code> and
 <code>from_bytes</code>, whose results share the string's buffer; binary's
 readers and <code>put_</code> writers; all of math. <code>contains</code>, <code>index_of</code>

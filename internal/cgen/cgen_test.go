@@ -200,6 +200,19 @@ func TestPrograms(t *testing.T) {
 			wantOut: "0 differ\n1.4901161193847656e-08 1.4901161193847656e-08 -1.4901161193847656e-08\n1.4901161249358807e-08 1.4901161249358807e-08\n0 5.5511151231257827e-17\n",
 		},
 		{
+			// Each line twice: computed by the compiler, then at run time.
+			file:    "evalsame.dx",
+			wantOut: "2 -3 -1 1 4 255 127 -1 -16 52 -128 15 \n2 -3 -1 1 4 255 127 -1 -16 52 -128 15 \n461924429 16 55\n461924429 16 55\n0 75 -4200 3 \n0 75 -4200 3 \n1,-1 11,-2 21,-3 \n1,-1 11,-2 21,-3 \ntrue true true true \ntrue true true true \n907060870 907060870 755167117 755167117\n9 9\n",
+		},
+		{
+			// What the compiler cannot compute runs at start-up, and
+			// traps there.
+			file:      "evaltrap.dx",
+			wantOut:   "computing 1\n",
+			wantExit:  -1,
+			wantPanic: "integer overflow in *",
+		},
+		{
 			file:    "matchmutelem.dx",
 			wantOut: "drop two\npair a1x!b2a1x? b2a1x?\nnest y2? x1! t3x1!\nnest new2 y bare\nkept fresh3 one\nnum 42\nround 0\ndrop one\npair a1x!b2a1x?x!b2a1x?a1x!b2a1x?x? b2a1x?a1x!b2a1x?x?\nnest x1!? y2?! t3x1!y2?!\nnest y? new2! barenew2!\nkept fresh3 fresh3\nnum 43\nround 1\npair d2? c1!d2?\nnum 46\nend\ndrop fresh3\ndrop fresh3\n",
 		},
@@ -284,8 +297,50 @@ func TestPrograms(t *testing.T) {
 			wantOut: "2 5.5 9 10 3 -4\n",
 		},
 		{
+			file:    "bitstrap.dx",
+			wantOut: "7 15 255 65407\n65407\n",
+		},
+		{
+			file:      "bitstrap.dx",
+			args:      []string{"unsigned"},
+			wantExit:  -1,
+			wantPanic: "field small of Fields is 3 bits: value out of range",
+		},
+		{
+			file:      "bitstrap.dx",
+			args:      []string{"above"},
+			wantExit:  -1,
+			wantPanic: "field signed of Fields is 5 bits: value out of range",
+		},
+		{
+			file:      "bitstrap.dx",
+			args:      []string{"below"},
+			wantExit:  -1,
+			wantPanic: "field signed of Fields is 5 bits: value out of range",
+		},
+		{
+			file:      "bitstrap.dx",
+			args:      []string{"literal"},
+			wantExit:  -1,
+			wantPanic: "field small of Fields is 3 bits: value out of range",
+		},
+		{
+			file:    "bits.dx",
+			wantOut: "true true 484675 1985228803 true false\n1099511627775 18014398509477888 true\nfalse 2 7079658614226421240 9 -8 137\ntrue false\n13551331278757830149 -1 true\n-8 0\n7 15 127\n-1 7 247\n633825300114114700748351602688 -67108864 true\n67108863 633825300114114700748351602687 201326591\n4660 true\n5 true 2\nroot true true 9223372036854775809\n",
+		},
+		{
 			file:    "units.dx",
 			wantOut: "true true 4358.42\n1 2 4\n450.163 451.163 103\n102.5 2.5 10\n2 3 true false\n21 3 21 -7 3\n",
+		},
+		{
+			file:    "rescale.dx",
+			wantOut: rescaleWant,
+		},
+		{
+			file:      "rescale.dx",
+			args:      []string{"overflow"},
+			wantExit:  -1,
+			wantPanic: "integer overflow in *",
 		},
 		{
 			file:    "simd.dx",
@@ -293,7 +348,7 @@ func TestPrograms(t *testing.T) {
 		},
 		{
 			file:    "operators.dx",
-			wantOut: "2 -1 0 -2 3\n-1 -6 0\n1000 1999 998001 15511210043330985984000000\ndrop balance\ndrop deposit\n123 1.5\n200 255 255\nscalars\n2 4 2 4 0.5 1\n  k\n  v\n  v\n  k\n  v\n  k\n3 6 0.5\n3 6\n2997 2997 5994\nend\ndrop y\ndrop x\n",
+			wantOut: "2 -1 0 -2 3\n-1 -6 0\n1000 1999 998001 15511210043330985984000000\ndrop balance\ndrop deposit\n123 1.5\n200 255 255\nscalars\n2 4 2 4 0.5 1\n  k\n  v\n  v\n  k\n  v\n  k\n3 6 0.5\n3 6\n2997 2997 5994\nindexing\n  i\n  j\n15.5 3 8\n  r\n2 3 6 2\ngrace 3 true\nend\ndrop y\ndrop x\n",
 		},
 		{
 			file:    "opborrows.dx",
@@ -1415,10 +1470,18 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/matchmutelem.dx", must: true},
 		{file: "../checker/testdata/ok/params.dx", must: true},
 		{file: "../checker/testdata/ok/clayout.dx", must: true},
+		{file: "../checker/testdata/ok/bits.dx", must: true},
+		{file: "../checker/testdata/ok/bitstrap.dx", args: []string{"unsigned"}, must: true},
+		{file: "../checker/testdata/ok/bitstrap.dx", args: []string{"above"}, must: true},
+		{file: "../checker/testdata/ok/bitstrap.dx", args: []string{"below"}, must: true},
+		{file: "../checker/testdata/ok/bitstrap.dx", args: []string{"literal"}, must: true},
 		{file: "../checker/testdata/ok/units.dx", must: true},
+		{file: "../checker/testdata/ok/rescale.dx", must: true},
+		{file: "../checker/testdata/ok/rescale.dx", args: []string{"overflow"}, must: true},
 		{file: "../checker/testdata/ok/simd.dx", must: true},
 		{file: "../checker/testdata/ok/evalorder2.dx", must: true},
 		{file: "../checker/testdata/ok/mathsame.dx", must: true},
+		{file: "../checker/testdata/ok/evalsame.dx", must: true},
 		{file: "../checker/testdata/ok/memops.dx", must: true},
 		{file: "../checker/testdata/ok/layout.dx", must: true},
 		{file: "../checker/testdata/ok/exittemps.dx", must: true},
@@ -1665,3 +1728,8 @@ func TestLLVMBackend(t *testing.T) {
 		})
 	}
 }
+
+// rescaleWant is what ok/rescale.dx prints under both backends: km to
+// m, km/h to m/s, degrees to radians, millimetres to metres on an f32,
+// and euros to cents on an i64, each by the exact factor.
+const rescaleWant = "12500 13000\n25 25 90\n1 true\n0.0025 2.5e-06\n1200 3649 500\n12500 0.25 3\n"

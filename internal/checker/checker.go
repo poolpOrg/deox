@@ -58,6 +58,8 @@ type Checker struct {
 	cfg      Config
 	pkgs     map[string]*pkg
 	universe *types.Scope
+	// bitsDecls are the @bits structs, for their widths (bits.go).
+	bitsDecls map[*types.Named]*bitsDecl
 	// fieldNarrow is the type f.get(v) has in the arm of a match type
 	// being checked, for each handle f (reflect.go).
 	fieldNarrow map[*types.Var]types.Type
@@ -115,12 +117,20 @@ type Checker struct {
 	// spawning marks the expression under a spawn, which adds the
 	// shareability requirement on captures and moved arguments.
 	spawning bool
+	// startingTask marks a closure passed to a task scope's start: it
+	// is held to spawn's rules but is a closure value, whose environment
+	// drops its captures, so its body may not consume them.
+	startingTask bool
 	// calleeSel is the selector being checked as the callee of a call:
 	// there a method is looked for before a field of the same name.
 	calleeSel *ast.SelectorExpr
 	// storeIndex is the index expression that is the whole target of
 	// the plain assignment being checked: on a Map it inserts.
 	storeIndex *ast.IndexExpr
+	// targetIndex is the index expression that is the whole target of
+	// the assignment being checked, plain or compound: on a type with
+	// an index method it says why that is not enough.
+	targetIndex *ast.IndexExpr
 	// xlOpen are the bindings whose value is being checked, innermost
 	// last: a read through a ref mut handle made meanwhile may be one
 	// they keep (xl.go).
@@ -299,6 +309,9 @@ func (c *Checker) checkEntry(dir string, files []*ast.File) {
 	c.checkBuilds()
 	if c.cfg.Test {
 		c.collectTests(p)
+	}
+	if len(c.errors) == 0 && !c.cfg.Partial {
+		c.evalGlobals()
 	}
 }
 
@@ -639,6 +652,8 @@ func (c *Checker) checkPackage(p *pkg) {
 	}
 	// Pass 6: effects, over the package's call graph (effects.go).
 	c.checkEffects(p)
+	// Pass 7: what the package's code reaches (caps.go).
+	c.checkCaps(p)
 	p.loading = false
 	c.info.Packages = append(c.info.Packages, p.Package)
 	for _, f := range p.files {
@@ -729,6 +744,9 @@ func (c *Checker) resolveDecls(p *pkg, late bool) {
 		c.file = f.Name
 		for _, d := range f.Decls {
 			if sd, ok := d.(*ast.StructDecl); ok {
+				if n := c.namedOf(p, sd.Name); n != nil {
+					c.finishBits(n)
+				}
 				c.checkStructLayout(p, sd)
 			}
 		}
@@ -880,6 +898,7 @@ var attrKinds = map[string]string{
 	"export":        "a function or a package-level value",
 	"tag":           "a field",
 	"size":          "a struct",
+	"bits":          "a struct",
 	"offset":        "a field",
 	"noalloc":       "a function",
 	"nopanic":       "a function",
@@ -896,7 +915,7 @@ func (c *Checker) checkAttrs(attrs []*ast.Attr, what string) {
 		kind, ok := attrKinds[a.Name]
 		switch {
 		case !ok:
-			c.errorf(a.At, "unknown attribute @%s; the attributes are @inline, @noinline, @cold, @deprecated, @test, @bench, @fuzz, @c, @packed, @align, @section, @export, @arena, @nonexhaustive, @embed, @tag, @size, @offset, @noalloc, @nopanic, @noblock, @realtime and @build", a.Name)
+			c.errorf(a.At, "unknown attribute @%s; the attributes are @inline, @noinline, @cold, @deprecated, @test, @bench, @fuzz, @c, @packed, @align, @section, @export, @arena, @nonexhaustive, @embed, @tag, @size, @offset, @bits, @noalloc, @nopanic, @noblock, @realtime and @build", a.Name)
 		case kind != "" && kind != what && !strings.Contains(kind, " or "+what) && !strings.HasPrefix(kind, what+" or "):
 			c.errorf(a.At, "@%s belongs before %s, not before %s; remove it", a.Name, kind, what)
 		case seen[a.Name] && a.Name != "tag":
@@ -1018,6 +1037,10 @@ func (c *Checker) resolveTypeDecl(p *pkg, d ast.Decl) {
 			if p.Name == "prelude" && d.Name == "Map" {
 				c.mapType = n
 			}
+			return
+		}
+		if n.Attrs["bits"] {
+			c.resolveBitsStruct(p, d, n, scope)
 			return
 		}
 		st := &types.Struct{}
@@ -1250,7 +1273,7 @@ func (c *Checker) namedTypeOf(t *ast.NamedType, scope *types.Scope) types.Type {
 		if obj == nil {
 			if hidden != nil {
 				c.errorf(t.At, "%s is not a type: it is the %s %s", t.Path[0], kindOf(hidden), c.declaredAt(hidden))
-			} else {
+			} else if !c.checkWidthType(t) {
 				c.errorf(t.At, "undefined type %s", t.Path[0])
 			}
 			return types.Typ[types.Invalid]
@@ -1703,7 +1726,7 @@ func builtinAssoc(n *types.Named, name string) bool {
 		return true
 	}
 	switch name {
-	case "truncate", "saturate", "min", "max", "epsilon":
+	case "truncate", "saturate", "rescale", "min", "max", "epsilon":
 		return true
 	}
 	return false

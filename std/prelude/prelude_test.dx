@@ -529,7 +529,7 @@ fn fill(xs: mut List[int], n: int) -> int {
     let mut names = List[string].with_capacity(1)
     assert(names.push_within("a") == Ok(()), "room for one")
     match names.push_within("b") {
-        Ok(_) => assert(false, "full"),
-        Err(s) => assert(s == "b", "the string comes back"),
+        Ok(_)  => assert(false, "full")
+        Err(s) => assert(s == "b", "the string comes back")
     }
 }

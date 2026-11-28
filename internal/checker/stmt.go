@@ -542,21 +542,26 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 		}
 		c.checkNotMoved(v, id.At)
 	} else {
+		target := s.LHS
+		for {
+			p, ok := target.(*ast.ParenExpr)
+			if !ok {
+				break
+			}
+			target = p.X
+		}
+		c.targetIndex, _ = target.(*ast.IndexExpr)
 		if s.Op == token.ASSIGN {
 			// m[k] = v on a Map inserts: mapIndex is told it is the target.
-			target := s.LHS
-			for {
-				p, ok := target.(*ast.ParenExpr)
-				if !ok {
-					break
-				}
-				target = p.X
-			}
-			c.storeIndex, _ = target.(*ast.IndexExpr)
+			c.storeIndex = c.targetIndex
 		}
 		lhs = c.valueExpr(s.LHS, nil, "assignment target")
-		c.storeIndex = nil
+		c.storeIndex, c.targetIndex = nil, nil
 		if lhs.mode == invalid {
+			c.expr(s.RHS, nil)
+			return
+		}
+		if c.bitsPartAssign(s) {
 			c.expr(s.RHS, nil)
 			return
 		}
@@ -606,7 +611,7 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 		return
 	}
 	if s.Op != token.ASSIGN {
-		if simdCompound(lhs.typ, s.Op) {
+		if simdCompound(lhs.typ, s.Op) || c.bitsSelection(s.LHS) != nil {
 			// v += w on a vector: v = v + w, whose operator is checked
 			// as a vector's (simd.go).
 			left := clonePlace(s.LHS)
@@ -661,6 +666,9 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 		return
 	}
 	c.assignTo(rhs, lhs.typ, "assignment", rhs.pos)
+	if sel := c.bitsSelection(s.LHS); sel != nil {
+		c.checkBitsConst(s.RHS, sel.Bits, sel.Recv)
+	}
 	if rhs.borrowed && !types.IsTrivial(lhs.typ) {
 		c.errorf(rhs.pos, "cannot store a borrow; call .copy() for an owned value")
 	}
