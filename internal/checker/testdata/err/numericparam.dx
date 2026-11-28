@@ -1,0 +1,14 @@
+// Only a numeric type parameter has a default value, its zero.
+fn any_zero[T]() -> T {
+    return T() // ERROR "T has no default value: only a numeric type parameter has one, its zero; bound it, T: numeric, or take the value as an argument"
+}
+
+fn eq_zero[T: equatable]() -> T {
+    return T() // ERROR "T has no default value: only a numeric type parameter has one"
+}
+
+fn ok_zero[T: numeric]() -> T { return T() }
+
+fn main() {
+    let _ = ok_zero[int]()
+}

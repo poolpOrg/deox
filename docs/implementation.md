@@ -221,9 +221,10 @@ a file whose first line is `#!/usr/bin/env deox` is a script), and `deox clean` 
 `deox fmt -l` (or `-check`) lists the files that are not formatted and
 `-d` prints the diff, both with status 1 when there are any; `deox fmt
 -` formats standard input, for an editor. `deox fix PATH` makes the
-changes the errors spell out when there is one change to make (`mut`
-for `var`, `mut` on a `let` that is assigned, `&` on a mut argument,
-an unused import removed), checking again until nothing is left to fix;
+changes the errors spell out when there is one change to make (`let
+mut` for `var` and for a bare `mut`, `let mut` for a `let` that is
+assigned, `&` on a mut argument, an unused import removed), checking
+again until nothing is left to fix;
 `-n` lists and `-d` diffs. `deox completion bash|zsh|fish` prints a
 completion script.
 

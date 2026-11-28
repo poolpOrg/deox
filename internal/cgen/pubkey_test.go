@@ -227,6 +227,11 @@ var wyExceptions = []wyException{
 	{"ecdh_", "CompressedPoint", true, "a compressed point is a point: the library expands it"},
 }
 
+// wyPublicKeyPatterns are the Wycheproof files TestWycheproofPublicKey
+// reads, each followed by "test.json".
+var wyPublicKeyPatterns = []string{"x25519_*", "ed25519_*", "rsa_*", "ecdsa_secp256r1_*", "ecdsa_secp384r1_*", "ecdsa_secp521r1_*",
+	"ecdh_secp256r1_*", "ecdh_secp384r1_*", "ecdh_secp521r1_*"}
+
 // TestWycheproofPublicKey runs Project Wycheproof's files for the
 // public-key packages through testdata/pubkey.dx: x25519 and ed25519,
 // which are written in the language, and RSA signatures (PKCS #1 v1.5
@@ -246,8 +251,7 @@ func TestWycheproofPublicKey(t *testing.T) {
 		dir = "testdata/wycheproof"
 	}
 	var files []string
-	for _, pattern := range []string{"x25519_*", "ed25519_*", "rsa_*", "ecdsa_secp256r1_*", "ecdsa_secp384r1_*", "ecdsa_secp521r1_*",
-		"ecdh_secp256r1_*", "ecdh_secp384r1_*", "ecdh_secp521r1_*"} {
+	for _, pattern := range wyPublicKeyPatterns {
 		m, _ := filepath.Glob(filepath.Join(dir, pattern+"test.json"))
 		files = append(files, m...)
 	}
