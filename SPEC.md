@@ -3139,7 +3139,11 @@ connection an http handler takes over, or one dialed: accept and
 upgrade with an Origin check and subprotocols, dial, a Conn that
 reads messages while any number of tasks write through its Sender,
 pings answered, the closing handshake, limits on message and frame
-size, permessage-deflate) and `wss` (its dial over tls).
+size, permessage-deflate), `wss` (its dial over tls) and `sse`
+(server-sent events after the WHATWG standard, read from any Reader
+under limits on a line and an event, with the last id and retry kept,
+and written to any Writer, a line break that would make two fields of
+one refused).
 `bigint` is integers of any size: an `Int` is a sign and limbs of 64
 bits, a value that every operation returns anew, made from any integer
 type, from text in any base from 2 to 36 and from bytes of either
