@@ -3930,6 +3930,7 @@ func (c *Checker) subjectExpr(e ast.Expr, own bool, what string) *operand {
 		c.subjectTuple = t
 	}
 	op := c.valueExpr(e, nil, what)
+	c.requireClosed(op, op.typ, "bind it to a variable with a type first, let x: %s = ...")
 	c.subjectTuple = nil
 	return op
 }

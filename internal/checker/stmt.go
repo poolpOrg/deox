@@ -1,6 +1,7 @@
 package checker
 
 import (
+	"fmt"
 	"github.com/poolpOrg/deox/internal/ast"
 	"github.com/poolpOrg/deox/internal/token"
 	"github.com/poolpOrg/deox/internal/types"
@@ -254,6 +255,8 @@ func (c *Checker) stmt(s ast.Stmt) {
 		op := c.expr(s.X, nil)
 		if op.mode == novalue {
 			c.errorf(s.At, "discard needs a value; this call returns nothing")
+		} else if op.mode == value {
+			c.requireClosed(op, op.typ, "bind it to a variable with a type first, let x: %s = ...")
 		}
 	case *ast.SpawnStmt:
 		c.hosted(s.At, "spawn")
@@ -348,6 +351,17 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 		c.recordType(op, op.typ)
 	}
 	t := c.assignTo(op, want, "let", op.pos)
+	if _, isClosure := s.Value.(*ast.FuncLit); want == nil && !isClosure {
+		// A closure says so of its own result.
+		kw, name := "let", "x"
+		if s.Mutable {
+			kw = "mut"
+		}
+		if bp, ok := s.Pattern.(*ast.BindPat); ok {
+			name = bp.Name
+		}
+		c.requireClosed(op, t, "give the variable a type, as in "+kw+" "+name+": %s = ...")
+	}
 	c.keepBoxed(op, want, "the value of this let")
 	if op.borrowed && op.tempRef && !op.mixed {
 		c.errorf(s.At, "this borrows a temporary that is destroyed at the end of the statement; bind the owner to a name first, then borrow from it")
@@ -404,6 +418,25 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 	if s.Mutable {
 		c.errorf(s.At, "mut cannot destructure; use let, or declare each name with mut")
 	}
+}
+
+// requireClosed reports a value whose type t still names a type
+// parameter nothing fixed, Err("e") or None where no type says the rest:
+// no later statement will, there being no inference across statements.
+// fix says how to give it one, %s the type.
+func (c *Checker) requireClosed(op *operand, t types.Type, fix string) {
+	if op.v != nil || !c.hasFreeParam(t) {
+		// A variable that is open was said so where it was declared.
+		return
+	}
+	what := "the type of this value"
+	if n, ok := t.(*types.Named); ok && isOpenType(n) {
+		what = "the " + openParams(n) + " of this value"
+		if op.variant != nil {
+			what = "the " + openParams(n) + " of this " + op.variant.Name
+		}
+	}
+	c.errorf(op.pos, "cannot infer %s, and nothing here says it; %s", what, fmt.Sprintf(fix, t))
 }
 
 func (c *Checker) declarePatternInvalid(p ast.Pattern) {

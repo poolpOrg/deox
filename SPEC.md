@@ -1017,12 +1017,14 @@ array length is still a literal or a parameter, not an expression:
 **Inference.** Type arguments are inferred from the value arguments and from
 the expected type when there is one, so a constructor assigned to an
 annotated variable needs none. When neither suffices they are written. No
-inference across statements. A closure without a result type takes it
-from its returns together: `return Err(e)` says the E of a Result and
-a later `return Ok(1.5)` its T. One that only returns `Err(e)` says
-nothing of T, so `run(fn() { return Err(e) })` is an error that asks
-for `run[int](...)`, an annotated variable or a result type on the
-closure; inside a generic function, its own T is a type like any other.
+inference across statements: `let x = Err(e)` or `let y = None` with no
+type is an error, as nothing later says the T. A closure without a
+result type takes it from its returns together: `return Err(e)` says
+the E of a Result and a later `return Ok(1.5)` its T. One that only
+returns `Err(e)` says nothing of T, so `run(fn() { return Err(e) })`
+is an error that asks for `run[int](...)`, an annotated variable or a
+result type on the closure; inside a generic function, its own T is a
+type like any other.
 
 **Deliberately absent:**
 

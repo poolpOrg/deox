@@ -1,0 +1,20 @@
+// A variant that leaves part of its type open, Err("e") or None, with
+// nothing to say the rest: no later statement will, and the backends
+// once stopped on an unsubstituted type parameter.
+fn main() {
+    let x = Err("e")  // ERROR "cannot infer the T of this Err"
+    match x {
+        Err(s) => print(s)
+        _      => { }
+    }
+    let y = None  // ERROR "cannot infer the T of this None"
+    discard y
+    mut z = Ok(1)  // ERROR "as in mut z: Result[int, E]"
+    discard z
+    match Err("e") {  // ERROR "cannot infer the T of this Err"
+        Err(s) => print(s)
+        _      => { }
+    }
+    discard Err("e")                       // ERROR "cannot infer the T of this Err"
+    if let Err(s) = Err("e") { print(s) }  // ERROR "cannot infer the T of this Err"
+}
