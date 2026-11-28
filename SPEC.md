@@ -2283,8 +2283,9 @@ off. On Linux x86-64 with glibc a release build is walked through its
 unwind tables, by the unwinder of libgcc; every other build is walked
 through the frame pointers, inside the task's stack and never past it:
 a debug build, every build on arm64 and macOS, and a release build for
-x86-64 with musl or on a BSD, which the driver compiles with frame
-pointers because no unwinder is sure to be there. Elsewhere than Linux
+x86-64 with musl or on a BSD, or for riscv64, which the driver compiles
+with frame pointers because no unwinder is sure to be there. RISC-V's
+frame pointer is the caller's stack pointer, with the record below it. Elsewhere than Linux
 the names come from the dynamic linker and there are no lines.
 
 ### 7.7 Scope exit
@@ -2571,7 +2572,13 @@ system's TZif files by load_zone, or made by posix_zone, fixed_zone
 and utc_zone: offset_at, abbrev_at and is_dst_at an instant, in_zone
 to show one, format_zone to print it with the zone's abbreviation, and
 zoned and resolve to go from a wall clock back to an instant, with the
-gap and the overlap of a clock change told apart); `net` (TCP and UDP, with a stop channel on a listener or connection
+gap and the overlap of a clock change told apart; and Day, a calendar
+day with no time and no zone (docs/business-days.md), a count of days
+since 1970-01-01, equal, ordered and hashed by it: day, which refuses a
+day that does not exist, its fields, add_days, days_since, add_months
+and add_years, which clamp to the end of a shorter month, ISO 8601's
+2026-11-28 by format and parse_day, and at and Date.to_day between a
+day and an instant); `net` (TCP and UDP, with a stop channel on a listener or connection
 that wakes a blocked accept, read or write; an address is `host:port`
 with an IPv6 address in brackets, `[::1]:8080`, read and printed that
 way, and split_host_port and join_host_port for its parts);
@@ -2601,7 +2608,10 @@ and body size, the client gives up after its timeout and the server
 after its header, body and write timeouts, with 431, 414, 413 and 408
 for answers; a message that can be read two ways is refused, as is
 one to send that holds a line break, and a redirect to another origin
-goes without the request's credentials); `sync` (Mutex, AtomicInt, WaitGroup, and Once: a function run once
+goes without the request's credentials; `read_response_head` stops at
+the end of the headers and gives the body as a `Body`, an `io.Reader`
+that reads it as it arrives, framed as the headers say and refused as
+a whole body is, in constant memory and without `max_body`); `sync` (Mutex, AtomicInt, WaitGroup, and Once: a function run once
 however many tasks ask; AtomicInt is built on `atomic`);
 `task` (task scopes, §6.1: Scope bound by `with`, start, wait, a
 Handle's take, and check and cancelled for the task that asks);
@@ -2744,7 +2754,12 @@ with `exec`, `query`, `query_row` and `prepare`, their `_named` forms
 for parameters given by name and `_ctx` forms that a context stops;
 `Rows` read one `Row` at a time, with typed columns by position and
 by name (`int`, `float`, `text`, `blob`, `bool`, `decimal`, `time`,
-`is_null`, and `opt_` forms that give None for NULL); a `Value` enum
+`is_null`, and `opt_` forms that give None for NULL), or as a
+struct by `scan[T]`, each field from the column its `sql` tag or its
+name names; `exec_struct` and `query_struct`, on a `Conn`, a `Tx` and a
+`Stmt`, bind each `:name` parameter of the statement from that field of
+a struct, ignore the fields it does not name and refuse a parameter no
+field gives, with an error of kind `Arguments`; a `Value` enum
 with Null; and errors as values that carry a `Kind`, the driver's
 code and the SQLSTATE. A value never becomes part of the text of a
 query: it travels beside it, bound by its type, and no function takes
@@ -3191,8 +3206,9 @@ and what stands before `_test` selects it like any other file:
 `pipe_windows_test.dx` holds tests for Windows alone.
 
 The systems are `darwin`, `linux`, `openbsd`, `freebsd`, `netbsd`,
-`windows`, `none` and `wasi`, the architectures `amd64`, `arm64` and
-`wasm32`, which pairs with `wasi` alone; any other word after an underscore is
+`windows`, `none` and `wasi`, the architectures `amd64`, `arm64`,
+`riscv64`, which pairs with `linux` alone for now, and `wasm32`, which
+pairs with `wasi` alone; any other word after an underscore is
 part of the file's name. `wasi/wasm32` is WebAssembly under a WASI
 runtime: files, clocks, the environment and randomness as WASI gives
 them, and tasks and channels on one thread, switched by binaryen's
@@ -3550,7 +3566,11 @@ freestanding.md); the build mode that writes a library is not.
   leak check cannot follow from a parked task (`ASAN_OPTIONS` turns it
   back on). `runtime.stack_remaining()` is the room a recursion has in
   the build it runs in. `deox run PATH ARGS` builds for this machine into
-  the cache and runs the program, whose exit status is its own.
+  the cache and runs the program, whose exit status is its own. It
+  runs the cached executable where it lies, which the cache writes only
+  by renaming a whole file into place, so that a program that did not
+  change is one file from run to run (on macOS the system assesses
+  each new executable before its first run, docs/startup.md).
   A build is fast or release. A release build compiles the C at `-O2`;
   a fast one at `-O0`, where the C compiler spends a quarter of the
   time (bench/RESULTS.md), and with tcc when `$DEOX_TCC` names one,
@@ -3921,7 +3941,7 @@ freestanding.md); the build mode that writes a library is not.
   from `-sysroot DIR` (`$DEOX_SYSROOT`), passed as `--sysroot`, and
   links with lld when lld is installed and the target's own `ld` is not.
   The triples are `x86_64-linux-gnu`, `aarch64-linux-gnu`,
-  `arm64-apple-macos`, `x86_64-apple-macos`,
+  `riscv64-linux-gnu` (rv64gc, lp64d), `arm64-apple-macos`, `x86_64-apple-macos`,
   `ARCH-unknown-openbsd|freebsd|netbsd` and `ARCH-w64-mingw32`.
   Windows is built with mingw-w64, since the generated C is GNU C and
   Microsoft's compiler does not read it: on Windows `$CC`, else `gcc`,
@@ -3952,7 +3972,7 @@ freestanding.md); the build mode that writes a library is not.
   `deox_os.h`: a context switch, memory for task stacks, a readiness
   poller, random bytes, process spawning, and the frames and names of
   a panic's trace. One file provides it for Linux, macOS and the BSDs
-  (epoll or kqueue, an x86-64 or arm64 switch, an ELF executable or
+  (epoll or kqueue, an x86-64, arm64 or riscv64 switch, an ELF executable or
   `dladdr`); for Windows another does, together with the POSIX calls
   the rest of the runtime is written in, over Win32.
   Status: from Linux amd64, `linux/arm64` is built with clang, lld and
@@ -3974,6 +3994,7 @@ freestanding.md); the build mode that writes a library is not.
   |---|---|---|
   | `linux/amd64` | natively | run in CI: the whole suite |
   | `linux/arm64` | from `linux/amd64` (clang, lld) | cross-built, and run under qemu in CI; a native job runs when the repository is public |
+  | `linux/riscv64` | from `linux/amd64` (clang, lld, or `riscv64-linux-gnu-gcc` as `$CC`) | cross-built, and run under qemu in CI by `TestCrossBuildRuns`: sum's, pipe's and sim's selftests and a panic's trace, under the C backend; the LLVM backend refuses it (docs/targets.md) |
   | `linux-musl/amd64` | natively (`musl-gcc`) | built and run in CI |
   | `darwin/arm64` | natively | run in CI for a push to the `platforms` branch (last run green at commit 533bdca), failing the workflow when it fails: build, check, the tests of every standard package, the examples' selftests; the driver's and the backends' Go suites weekly, reporting without failing the workflow (docs/macos.md) |
   | `freebsd/amd64` | natively, in a virtual machine | run in CI weekly: build, check, hello and a hundred tasks run repeatedly, the standard library's tests; reports without failing the workflow, and has not passed yet (docs/freebsd.md) |
@@ -4424,7 +4445,7 @@ rune constant a `rune`. A named constant, `let K = 1 << 20`, has the
 type it was given or took, and is no longer untyped; `let M: u8 = 200`
 makes `M + 100` an addition of `u8`s, which does not fit. A rune
 constant is one character: there is no arithmetic on runes, so `'a' +
-1` is refused and the way is `rune(u32('a') + 1)`. A rune constant
+1` is refused and the way is `('a' as u32 + 1) as rune`. A rune constant
 outside the scalar values is an error.
 
 Implementation status: not yet in full. Constants are folded only where

@@ -2,9 +2,11 @@
 
 Status: a sketch, not a decision; step 1 of "How it would be built" is
 done, and its *Done* paragraph says what was built and how it is
-tested. What it builds on was in before: a package-level value whose
-initialiser is a constant expression is emitted as static data (below,
-"What exists today"). It is written to find out whether the generated tables
+tested. Steps 2 to 7 are not built: there is no `const` yet, and the
+evaluator has no floats, strings or lists. What it builds on was in
+before: a package-level value whose initialiser is a constant
+expression is emitted as static data (below, "What exists today"). It
+is written to find out whether the generated tables
 of the standard library can be computed by the compiler from ordinary
 deoxlang functions, with one answer on every target, and what that
 would cost the checker.
@@ -17,14 +19,15 @@ to ask for a constant, and what the evaluator does with floats.
 
 ## Why
 
-A table that a program only reads is built in one of three ways today,
-and none of them is right:
+A table that a program only reads was built in one of three ways, and
+none of them is right. Step 1 has since moved the first kind into
+static data, as long as the evaluation succeeds; the other two remain:
 
 - **At start-up.** `std/hash` declares `let crc32_of: [256]u32 =
   crc32_table()` and `let crc32_wide: [2048]u32 = crc32_by8()`;
   `std/compress/bzip2` has its own `crc_of`, and `std/compress/flate`
-  its `len_sym` and `dist_sym`. Each is computed by the package
-  initialiser in every process that links the package, and lives in
+  its `len_sym` and `dist_sym`. Each was computed by the package
+  initialiser in every process that links the package, and lived in
   writable memory. In a freestanding build (docs/freestanding.md) that
   is RAM, which firmware has least of, filled at every boot by code
   that also has to be in the image.
@@ -32,10 +35,10 @@ and none of them is right:
   writes `std/crypto/curve25519/tables.dx`, 838 lines of hex, from
   Python's integers. The numbers are right, but they are checked by
   nobody who reads deoxlang, and the script rots apart from the
-  package: it still writes `std/curve25519/tables.dx`, a path the
-  package left when it moved under `std/crypto`.
+  package: it wrote `std/curve25519/tables.dx`, a path the package left
+  when it moved under `std/crypto`, until #24 fixed the path.
 - **By a Go program.** `internal/unicodegen` writes
-  `std/unicode/tables.dx`, 5803 lines, from Go's `unicode` package and
+  `std/unicode/tables.dx`, 6000 lines, from Go's `unicode` package and
   the Unicode Character Database files pinned in
   `internal/unicodegen/ucd`. The Unicode version is that of the Go
   toolchain that happens to run it.
@@ -76,9 +79,10 @@ initialised C object, `const` for a `let`; a scalar is a `static
 const` copy in each unit that names it, an immediate in the LLVM
 backend (`llGen.scalarConst`), whose globals live in its C unit.
 `TestStaticData` and `TestScalarConstants` hold it. A call other than
-a conversion or a variant is not a constant and goes to the
-initialiser: that is the line this sketch moves. An array length is
-an integer literal or a constant type parameter
+a conversion or a variant was not a constant and went to the
+initialiser: that is the line this sketch moves, and step 1 moved it
+for a `let` whose initialiser calls functions with a body. An array
+length is an integer literal or a constant type parameter
 (`internal/checker/checker.go`), never a package-level value.
 
 ## The idea
@@ -96,7 +100,7 @@ The program asks with a declaration:
 // the CRC of the single byte n.
 fn crc32_table() -> [256]u32 {
     let mut table = [256]u32{}
-    for n in 0..size(256) {
+    for n in 0..256 as size {
         let mut c = n as u32
         for _ in 0..8 { c = if c & 1 == 1 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 } }
         table[n] = c
@@ -144,7 +148,7 @@ given and destructors that run:
 - calls an inexact function of `math` (below).
 
 A builtin is pure only when the evaluator has a Go implementation of
-it. Of the 286 `@builtin` declarations in the standard library, most
+it. Of the 352 `@builtin` declarations in the standard library, most
 are strings, builders, lists, `binary`, `bytes` and the exact half of
 `math`, and those come first; a builtin with no implementation yet is
 refused with its own message, not as impure, so that the fix is known
@@ -215,8 +219,10 @@ walked as the C generator walks it.
   of §4.3, IEEE floats, byte strings, arrays, structs, enums and boxes.
   Moves are copies, since the checker has proven a moved value is not
   read again.
-- Results are recorded in `Info.Consts`, where `Gen.constGlobal`
-  takes them as a literal initialiser: nothing new to emit.
+- Results are recorded in `Info.Values` (step 1 kept them apart from
+  `Info.Consts`, which holds the scalars folded under SPEC §4.2),
+  where `Gen.constGlobal` takes them as a literal initialiser: nothing
+  new to emit.
 - As docs/reflection.md says, results are part of the unit's hash
   (SPEC §8.7). A unit's hash already covers its sources and the hashes
   of its imports, so a change to an evaluated function anywhere
@@ -225,8 +231,9 @@ walked as the C generator walks it.
 **Limits.** Each evaluation has a budget of steps, one per expression
 evaluated, and of memory in its heap. The starting guess is 10^8 steps
 and the bound `@embed` uses for a file, 256 MiB (`maxEmbed`), to be set
-from step 1's measurements. A declaration that needs more says so in
-its source, `@steps(1_000_000_000) const ...`, so that the build stays
+from step 1's measurements. Step 1 set 10^7 for a `let`, which only
+asks for an optimization, and leaves 10^8 for `const`. A declaration
+that needs more says so in its source, `@steps(1_000_000_000) const ...`, so that the build stays
 a function of the sources and no flag changes what a package means.
 When the budget runs out, the error names the declaration and the call
 chain at that moment, innermost last.
