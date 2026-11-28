@@ -1,0 +1,35 @@
+import "os"
+
+// The features this process has, by name, in the order of the package.
+fn have() -> string {
+    let mut sb = strbuf()
+    let all = [
+        ("aes", aes()),
+        ("clmul", clmul()),
+        ("sha1", sha1()),
+        ("sha2", sha2()),
+        ("sha512", sha512()),
+        ("sha3", sha3()),
+    ]
+    for (name, on) in all {
+        if on {
+            if sb.len() > 0 { sb.push(" ") }
+            sb.push(name)
+        }
+    }
+    return sb.into_string()
+}
+
+// internal/testrun's TestCpuWord sets DEOX_CPU_WANT to what the host
+// says, less what DEOX_CPU takes away; run alone, the test checks only
+// what holds on every machine.
+@test fn answers_as_the_host() {
+    let got = have()
+    assert(got == have(), "a second reading is the first")
+    if let Some(want) = os.env("DEOX_CPU_WANT") {
+        assert(got == want, f"the features are \"{got}\", and the host says \"{want}\"")
+    }
+    if os.env("DEOX_CPU") == Some("none") {
+        assert(got == "", f"DEOX_CPU=none leaves \"{got}\"")
+    }
+}

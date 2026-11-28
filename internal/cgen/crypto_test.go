@@ -394,6 +394,18 @@ type wycheproofFile struct {
 	} `json:"testGroups"`
 }
 
+// wyCipherFiles are the Wycheproof files TestWycheproof runs, with the
+// algorithm and operations of testdata/crypt.dx they go through.
+var wyCipherFiles = []struct {
+	name, alg  string
+	seal, open string
+}{
+	{"chacha20_poly1305_test.json", "chacha20poly1305", "seal", "open"},
+	{"xchacha20_poly1305_test.json", "xchacha20poly1305", "seal", "open"},
+	{"aes_gcm_test.json", "aesgcm", "seal", "open"},
+	{"aes_cbc_pkcs5_test.json", "aescbc", "encrypt", "decrypt"},
+}
+
 // TestWycheproof runs the whole of Project Wycheproof's files for the
 // ciphers of the standard library through testdata/crypt.dx: every
 // valid case must seal to the ciphertext and tag given and open to the
@@ -410,15 +422,7 @@ func TestWycheproof(t *testing.T) {
 	if dir == "" {
 		dir = "testdata/wycheproof"
 	}
-	files := []struct {
-		name, alg  string
-		seal, open string
-	}{
-		{"chacha20_poly1305_test.json", "chacha20poly1305", "seal", "open"},
-		{"xchacha20_poly1305_test.json", "xchacha20poly1305", "seal", "open"},
-		{"aes_gcm_test.json", "aesgcm", "seal", "open"},
-		{"aes_cbc_pkcs5_test.json", "aescbc", "encrypt", "decrypt"},
-	}
+	files := wyCipherFiles
 	if _, err := os.Stat(filepath.Join(dir, files[0].name)); err != nil {
 		t.Skipf("no Wycheproof test vectors in %s: set DEOX_WYCHEPROOF to testvectors_v1 of github.com/C2SP/wycheproof", dir)
 	}

@@ -308,9 +308,10 @@ Each step is one pull request with its own tests.
    `check_response` holds trailers to the rules of headers and refuses
    Content-Length, Transfer-Encoding, Host, Content-Type,
    Content-Encoding, Content-Range, Trailer, Connection and TE among
-   them. A client reads a chunked body's trailers into the response
-   (`read_chunked` takes where to put them); a request's are still read
-   and dropped. In `http2` a stream keeps the trailers to send
+   them. A client reads a chunked body's trailers into the response:
+   the body's `Cursor` keeps them, `read_framed` hands them over, and
+   a `Body` read as it arrives (#65) gives them by `trailers()` once
+   it is finished. A request's are still read and dropped. In `http2` a stream keeps the trailers to send
    (`out_trailers`): `answer` sends them in a HEADERS frame with
    END_STREAM, right after the head when there is no body, and
    otherwise `pump` sends them after the last DATA, which then goes

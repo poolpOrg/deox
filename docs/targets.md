@@ -1,0 +1,323 @@
+# riscv64 and 32-bit targets: a design sketch
+
+Status: a sketch, being built step by step. Step 1 is done; its *Done*
+paragraph says what was built and how it is tested. It is written to find out what it
+takes for deoxlang to run on riscv64 and on 32-bit machines (arm32,
+rv32, i386, wasm32 natively), and whether SPEC §4.1's "`int`, `size`
+and `offset` are 64 bits" survives a target whose pointers are 32.
+Issue #63.
+
+## Why
+
+Every target today is `amd64` or `arm64`, but for `wasm32` (SPEC §8.5,
+internal/target). The embedded and kernel readers of the website are
+the ones this leaves out: a RISC-V board, a Cortex-M microcontroller,
+a 32-bit Linux SoC. Two kinds of work stand between them and deox, and
+they are not the same size.
+
+- **riscv64** is a 64-bit, little-endian machine with `__int128` and
+  64-bit atomics. Nothing in the language changes; it is a port of the
+  runtime's assembly and of the driver's table of triples.
+- **32-bit machines** meet a language decision. SPEC §4.1 fixes `int`,
+  `uint`, `size` and `offset` at 64 bits on the ground that "all
+  supported targets are 64-bit". wasm32 already broke that ground and
+  kept the rule: `size` is a `uint64_t` there, wider than C's
+  `size_t` (docs/freestanding.md, step 1), and calling C is refused
+  because ffi's C types are the 64-bit systems'. A target with an
+  operating system and a C library to call cannot be refused that way.
+
+## What is 64-bit today
+
+What a new target meets, from what the tree does now:
+
+- **The runtime's assembly.** `dx_ctx` and `dx_ctx_init`
+  (runtime/deox_os.h), `dx_ctx_switch`, `dx_call_on_stack` and
+  `dx_stack_strip` (deox_os_posix.c) are written for x86-64 and
+  aarch64, and anything else is `#error "unsupported architecture"`.
+  So are `dx_cpu_relax`, the profiler's reading of a signal's
+  `ucontext` (`DX_UC`), `dx_prof_entry_caller`, the walk of a parked
+  task's stack, Valgrind's client request, `dx_vec`'s string search
+  (deox_core.h, scalar elsewhere) and the freestanding `sqrt`
+  (deox_free.c).
+- **Frame records.** A release trace on arm64 follows the frame-pointer
+  chain (`DX_BT_FP`), where a record is the saved frame pointer and the
+  return address at the frame pointer. RISC-V's record is the same two
+  words below it, at `fp - 16`, so the walk needs to know which.
+- **The driver.** `target.knownArch`, `cArch`, `Triple`, `ZigTriple`,
+  `PointerBits`, the cross toolchain's hints (`howTo`), and
+  `needsFramePointers`.
+- **128-bit integers.** `i128` and `u128` are `__int128` in C and
+  `i128` in the IR. Beyond the types themselves, SPEC §4.3 compares two
+  integer types by widening both to 128 bits, §4.4 checks a conversion
+  in 128-bit arithmetic, and the hash of deox_core.h multiplies into
+  128 bits. GCC has no `__int128` on any 32-bit target; clang has it on
+  wasm32 alone.
+- **Layout.** `types.LayoutOf` gives every pointer, handle and `size`
+  eight bytes, and the LLVM backend passes scalars across to C "as
+  int64, double or pointer". `newGen` refuses a target whose
+  `SizeBits` is not 64, and deox_core.h asserts that a pointer fits a
+  `uint64_t`.
+- **Counts.** A box's header counts in an `int64_t` with
+  `__atomic_fetch_add`. arm32 has 64-bit atomics (`ldrexd`), i386 has
+  them (`cmpxchg8b`); rv32 and Cortex-M0 do not, and libatomic would
+  take a lock for each.
+- **FFI.** `ffi.c_size_t` is `size` and `c_ssize_t` is `offset`, which
+  is C's only where `size_t` is 64 bits. `c_long` is already per
+  system (32 bits on Windows and wasm32).
+- **The library.** `os.FileInfo.size` is a `size`, and `File.seek`
+  takes an `offset`: file lengths and positions are the size types, as
+  SPEC §4.1 says (`off_t`). `std` writes `as size` some 660 times
+  outside its tests.
+
+## riscv64
+
+The target is `linux/riscv64`: Go's name, `riscv64-linux-gnu` to a C
+toolchain, `rv64gc` with the `lp64d` calling convention, which is what
+Debian, Fedora and Ubuntu ship for. Under it:
+
+- **Context switch.** `dx_ctx` keeps `ra`, `sp`, `s0` to `s11` and
+  `fs0` to `fs11`, the registers the convention says a call preserves,
+  and `dx_ctx_switch` is `sd`/`fsd` of one and `ld`/`fld` of the other
+  and `ret`. A fresh context has `ra` at the entry and `sp` at the top,
+  as arm64's has `x30`.
+- **The stack check.** `dx_call_on_stack` is the four instructions of
+  arm64's. `dx_stack_strip` takes the plain-call path of deox.h until
+  clang's `preserve_most` is known to hold for RISC-V, which the
+  prologue check costs a few saved registers for.
+- **Traces and the profiler.** Release builds keep frame pointers,
+  as on arm64 (`-fno-omit-frame-pointer`; `needsFramePointers` and the
+  LLVM backend's `FrameRecords`). The walk reads a record at `fp - 16`.
+  `DX_UC` reads `__gregs[REG_PC]`, `REG_SP` and `REG_S0`, and
+  `dx_prof_entry_caller` returns 0, so a sample taken in a prologue may
+  skip its caller, until the prologue's instructions are matched there
+  as they are for the other two.
+- **The rest.** `dx_cpu_relax` is Zihintpause's `pause`, which is a
+  `fence` hint older cores run as a no-op. Valgrind's client request is
+  left out (`DX_OS_NO_VALGRIND`). `dx_vec` takes the scalar loop;
+  the vector extension is the open question of docs/simd.md, a width
+  that is the machine's. The freestanding `sqrt` is `fsqrt.d`.
+- **Atomics and syscalls** need nothing: the runtime uses `__atomic`
+  builtins and the C library's calls, and RISC-V's A extension has
+  every width the runtime asks for.
+
+The LLVM backend reproduces no calling convention (llvm.go: C does it,
+the IR sees aggregates by pointer), so riscv64 is a triple for clang
+and a frame-pointer attribute. The freestanding target `none/riscv64`
+boots under `qemu-system-riscv64 -M virt` through OpenSBI, beside the
+two kernels of `TestBoot`.
+
+CI runs it as it runs arm64 from x86-64: Debian's cross packages
+(`gcc-riscv64-linux-gnu`, `libc6-dev-riscv64-cross`) and
+`qemu-user-static`, which CI already installs and which carries
+`qemu-riscv64-static`.
+
+## 32-bit: what `size` and `offset` are
+
+Three answers, with what each costs.
+
+**A. Everything stays 64 bits.** What wasm32 does now. A program means
+the same on every target: an overflow that traps on one traps on all,
+a constant that fits fits everywhere, and `FileInfo.size` holds a
+file of any length. The costs:
+
+- *Arithmetic.* Every length, index and loop counter of type `size` is
+  two registers. On arm32 a 64-bit add is `adds` and `adc`, a bounds
+  check `cmp` and `sbcs`; on rv32, which has no flags, an add is four
+  instructions and a comparison three and a branch. With 13 general
+  registers on Cortex-M, the pressure matters more than the count.
+- *Representation.* None is forced: the length of anything in memory
+  fits a pointer, so a slice or a string may keep its length in a word
+  and widen it when read, as an implementation detail. A C compiler
+  that sees the high word is zero can then narrow `i < xs.len()`; how
+  often it does is something to measure, not to assume.
+- *Allocation.* A `size` above the address space is an allocation that
+  fails, as one of 2^60 bytes fails on a 64-bit machine today.
+- *FFI.* `c_size_t`, `c_ssize_t`, `c_ptrdiff_t`, `c_intptr_t` and
+  `c_uintptr_t` become types of their own, 32 bits where C's are, as
+  `c_long` is on Windows. `strlen(p) as size` widens and cannot trap;
+  passing a `size` to C narrows and traps where it does not fit. A
+  binding written on a 64-bit system against `c_size_t` keeps
+  compiling where the program wrote the conversion, and is refused
+  with the conversion to write where it did not.
+- *`int`.* An untyped literal with no context is an `int`, so
+  `for i in 0..10` counts in 64 bits. Embedded code that cares writes
+  `i32`, as Java's does with `int` against `long`.
+
+**B. `size` and `offset` follow the pointer; `int` stays 64.** Rust's
+`usize` and Zig's, beside a fixed `int`. Arithmetic on lengths is one
+register. The costs:
+
+- *A program's meaning is the target's.* `n * m` of two sizes passes
+  on the desk and traps on the board, `1 << 33 as size` is a constant
+  on one and an error on the other, and `u64 as size` is a conversion
+  that cannot fail on one and can on the other. SPEC §4.3's traps make
+  this visible where Rust's release builds and Go wrap in silence, but
+  the program was tested on a machine where it did not happen.
+- *`offset` splits in two.* It is a file position (`off_t`, 64 bits on
+  32-bit Linux with `_FILE_OFFSET_BITS=64` and on every BSD) and a
+  pointer difference (`ptrdiff_t`). Under B, file lengths and
+  positions change to `u64` and `i64` (`FileInfo.size`, `seek`), as
+  Go's `int64` and Rust's `u64` are, and every `as size` of a file's
+  numbers in std is audited.
+- *The checker learns the target* for typing, not only for choosing
+  files, and a package's constants are checked once per pointer width.
+
+**C. Everything follows the pointer.** Go's `int`. It puts the cost of
+B on every number and undoes the reason SPEC §4.1 gives for `int`, an
+ordinary number with no platform in it. Not taken.
+
+### What others did
+
+- **Go**: `int`, `uint` and `uintptr` are the pointer's width; `len`
+  is an `int`, so a slice on 386 holds at most 2^31 elements; file
+  offsets and sizes are `int64`. Arithmetic wraps, so a 32-bit build
+  differs in silence.
+- **Rust**: `usize` and `isize` are the pointer's; the default integer
+  is `i32`, file positions and lengths `u64`. Overflow panics in debug
+  builds only, and `as` truncates; `u64 as usize` is common and
+  compiles everywhere. Code that assumes 64 bits is the usual bug of
+  its 32-bit targets.
+- **Zig**: `usize` is the pointer's; `@intCast` checks in the safe
+  modes. File offsets are `u64`.
+- **Swift** has one `Int`, the pointer's width, and Apple chose
+  `arm64_32` for watchOS, a 64-bit machine with 32-bit pointers, to
+  keep it small: the same split as wasm32's.
+- **Java and C#** fix `int` at 32 and index arrays with it on every
+  machine; C# added `nint` later, for interop.
+
+Every one of them that follows the pointer moved file offsets to a
+fixed 64 bits. The question here is the other half: whether an
+in-memory length is worth a second meaning of `size`.
+
+### Proposed
+
+A. It is what SPEC §1 asks first, a program that means the same
+everywhere, it is what wasm32 already does, and its cost falls on
+arithmetic that can be measured and shrunk by the representation,
+not on programs that change meaning. The question is the author's
+(Open questions), and steps 6 on depend on its answer.
+
+Whatever the answer, a 32-bit target needs 128-bit integers without
+`__int128`, a layout that knows a pointer is four bytes, and counts
+it can increment atomically. The first is step 5 and does not wait.
+
+## Errors
+
+The checker gains nothing under A: no type changes width. Under B, a
+constant that does not fit `size` on one target of the build is an
+error that names the target and the type to write, and `-target` is
+part of what `deox check` reads.
+
+The driver's errors are the existing ones with the new names:
+`-target linux/riscv32` is refused with the list of known targets, and
+a cross build without a toolchain says which Debian packages carry
+one, as `howTo` does for arm64.
+
+## Alternatives not taken
+
+- **Waiting for wasm64 and rv64 to make 32 bits rare.** The board
+  that runs Cortex-M is not going away, and the kernel reader writes
+  the code that runs on it.
+- **A `-m32` mode where `size` is chosen per build.** Two languages
+  under one name; a package would have to be tested twice.
+- **Raising the targets to 64-bit `size` by refusing allocations above
+  2^32 and narrowing in the backend.** That is option A's
+  representation, and an implementation detail of it, not a third
+  option.
+
+## How it would be built
+
+Each step stands alone, with its own test:
+
+1. **`linux/riscv64` under the C backend.** `riscv64` in
+   internal/target (`knownArch`, `cArch`, `Triple`, `ZigTriple`,
+   `PointerBits`), the driver's hints and frame pointers, and the
+   runtime of the riscv64 section: `dx_ctx`, the switch, the call on a
+   stack, the plain-call stack check, the frame walk at `fp - 16`,
+   `DX_UC`, `dx_cpu_relax`. Test: `TestCrossBuildRuns` runs `sum`,
+   `pipe`, `sim` and `debug`'s panic trace for linux/riscv64 under
+   `qemu-riscv64` with the C backend, against the native output;
+   target_test's parsing and triple tables; CI's cross job installs
+   the riscv64 cross packages.
+
+   *Done.* `linux/riscv64` is a target (internal/target; `Pairs`
+   refuses riscv64 with any other system, saying so), with the triple
+   `riscv64-linux-gnu`. The runtime has the riscv64 section's pieces:
+   `dx_ctx` keeps `ra`, `sp`, `s0` to `s11` and, under lp64d, `fs0` to
+   `fs11` (deox_os.h); `dx_ctx_switch`, `dx_call_on_stack`, which
+   makes a frame record as the compiler does, and `dx_stack_strip`, a
+   tail call of `dx_stack_strip_c` with the caller's `sp`, are in
+   deox_os_posix.c; `DX_FP_RECORD` (deox.c) puts the record two words
+   below the frame pointer for the panic trace, the profiler's chain and
+   a parked task's dump; `DX_UC` reads `__gregs`; `dx_cpu_relax` is
+   `pause`. A release build keeps frame pointers there
+   (`needsFramePointers`), without `-mno-omit-leaf-frame-pointer`,
+   which GCC 12 does not know for RISC-V, so a profile's sample in a
+   leaf is given to its caller's caller. `-backend=llvm` is refused
+   for riscv64 with the fix: the C unit's bitcode linked into the IR
+   loses `main` there, which is step 2's. Tested by
+   `TestCrossBuildRuns/linux/riscv64`, under qemu-riscv64 in CI's
+   driver job, which now installs the riscv64 cross packages: sum's,
+   pipe's and sim's selftests against the native output, debug's panic
+   trace, and the LLVM backend's refusal; by `TestTriples` and the
+   parse failures for `darwin/riscv64`, `none/riscv64` and
+   `linux/riscv32`; and by `TestCrossObjects/linux_riscv64`. By hand,
+   under qemu with clang and with `riscv64-linux-gnu-gcc`: the checker's
+   ok/basics, generics, tasks and collections as the native build
+   prints them, release and `-g`, wordcount, and a CPU profile of
+   pingpong.
+2. **The LLVM backend and musl on riscv64.** Frame records in the IR,
+   and `linux-musl/riscv64` through zig. Test: step 1's programs with
+   `-backend=llvm`, and the musl build, under qemu.
+3. **`none/riscv64`.** The freestanding runtime's `sqrt`, a boot stub
+   for qemu's `virt` machine under OpenSBI. Test: `TestBoot` gains the
+   riscv64 kernel; `TestFreestanding`'s program linked into a host
+   under `qemu-riscv64`.
+4. **The BSDs on riscv64**, if asked for: FreeBSD's `ucontext` for the
+   profiler and the cross sysroot. Test: the cross build of
+   `TestCrossObjects`.
+5. **128-bit integers without `__int128`.** The mixed comparisons and
+   the conversion checks written in 64-bit arithmetic where both sides
+   fit it (a sign test and an unsigned compare), and `i128`/`u128` as
+   two words with the runtime's helpers where the C compiler has no
+   `__int128` (`DX_NO_INT128`). The hash's product becomes two 64-bit
+   halves. Test: mixedints.dx, offsettrap.dx and the 128-bit programs
+   of `TestPrograms` built on the host with `-DDX_NO_INT128`, the same
+   output and the same traps.
+6. **Layout by pointer width,** once the open question is answered.
+   `types.LayoutOf` takes the target's `PointerBits`; `newGen`'s
+   refusal becomes the LLVM backend's alone until it learns 32-bit
+   pointers; counts in a header are a pointer's width, since no more
+   references than addresses can exist; ffi's size types per width.
+   wasm32 is the first user: calling C is allowed there. Test: ffi's
+   tests under wasmtime, `strlen` and a callback included;
+   `TestLayoutCode` for a 32-bit target, held against clang's
+   `_Static_assert`s.
+7. **`none/arm` and `none/riscv32`,** freestanding: Cortex-M4
+   (`thumbv7em`, hard float) and `rv32imac`, no tasks, the 64-bit
+   division helpers where the C compiler's library does not carry them.
+   Test: `TestFreestanding`'s program under `qemu-system-arm -M
+   mps2-an386` and `qemu-system-riscv32 -M virt`; a benchmark of a loop
+   over a slice under the size model of step 6, against the same loop
+   written over `u32`, to put a number on the choice.
+8. **`linux/arm`,** hosted: armv7 hard float, the switch over `r4` to
+   `r11`, `sp`, `lr` and `d8` to `d15`, 64-bit atomics where the
+   program asks for them. Test: `TestCrossBuildRuns` under `qemu-arm`.
+9. **`linux/386`,** if asked for. Test: the same, natively on an
+   x86-64 runner.
+
+## Open questions
+
+- **The size model of 32-bit targets**: A, B, or another (above).
+  This blocks steps 6 to 9 and the change to SPEC §4.1; steps 1 to 5
+  do not depend on it.
+- **Which 32-bit targets, and in which order.** Embedded and kernel
+  readers point at Cortex-M and rv32 freestanding first, a 32-bit
+  Linux second, i386 last. Is a hosted 32-bit target wanted at all?
+- **Names.** Go's `arm` and `386`, and `riscv32`, which Go lacks. A
+  Cortex-M and an armv7 Linux are both `arm` to Go, which tells them
+  apart by `GOARM`; here that would be a `-cpu` level (docs/simd.md,
+  step 6), or `thumb` for the microcontrollers.
+- **riscv64's baseline.** `rv64gc` is what distributions build for;
+  `rv64imac` boards without floats would need the `lp64` convention
+  and a soft-float library, a second target.

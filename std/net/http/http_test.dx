@@ -861,6 +861,17 @@ fn with_status(req: Request) -> Response {
     let back = read_response(&r, false)?
     assert(back.body == "abc" && (back.trailers.get("grpc-status") or "-") == "0" && (back.trailers.get("x-sum") or "-") == "a b", f"read back {back.body}")
     assert(back.trailers.len() == 2 && !back.headers.contains("Grpc-Status"), "the trailers apart from the headers")
+    // A Body read as it arrives has them once it is finished.
+    let (_, body) = read_response_head(fixed(wire, 4), false, client().limits)?
+    let mut streamed = body
+    assert(streamed.trailers().len() == 0, "none before the end")
+    let mut got = ""
+    loop {
+        let piece = streamed.next(2)?
+        if piece.len() == 0 { break }
+        got = got + piece
+    }
+    assert(got == "abc" && streamed.finished() && (streamed.trailers().get("grpc-status") or "-") == "0", "a Body's trailers")
     // An empty body is the last chunk alone.
     let mut none = response(200, "")
     none.trailers.set("Grpc-Status", "5")
