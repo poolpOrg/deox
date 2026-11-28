@@ -279,15 +279,18 @@
           ]
         },
         {
+          "type": "STRING",
+          "value": "let"
+        },
+        {
           "type": "CHOICE",
           "members": [
             {
               "type": "STRING",
-              "value": "let"
+              "value": "mut"
             },
             {
-              "type": "STRING",
-              "value": "mut"
+              "type": "BLANK"
             }
           ]
         },
