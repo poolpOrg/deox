@@ -2731,7 +2731,12 @@ with `exec`, `query`, `query_row` and `prepare`, their `_named` forms
 for parameters given by name and `_ctx` forms that a context stops;
 `Rows` read one `Row` at a time, with typed columns by position and
 by name (`int`, `float`, `text`, `blob`, `bool`, `decimal`, `time`,
-`is_null`, and `opt_` forms that give None for NULL); a `Value` enum
+`is_null`, and `opt_` forms that give None for NULL), or as a
+struct by `scan[T]`, each field from the column its `sql` tag or its
+name names; `exec_struct` and `query_struct`, on a `Conn`, a `Tx` and a
+`Stmt`, bind each `:name` parameter of the statement from that field of
+a struct, ignore the fields it does not name and refuse a parameter no
+field gives, with an error of kind `Arguments`; a `Value` enum
 with Null; and errors as values that carry a `Kind`, the driver's
 code and the SQLSTATE. A value never becomes part of the text of a
 query: it travels beside it, bound by its type, and no function takes
