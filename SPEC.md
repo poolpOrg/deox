@@ -2185,8 +2185,9 @@ parking, a loop of writes, gives way there to what waits, since
 nothing else interrupts a task that does not park.
 
 **The simulated scheduler.** The same runtime compiled with `-DDX_SIM`
-(docs/simulation.md; for now through `DEOX_CFLAGS=-DDX_SIM deox
-build`) runs every task on the program's first thread and starts no
+(docs/simulation.md; `deox test -sched` and `@test(seeds: N)` run tests
+under it, §8.5, and `DEOX_CFLAGS=-DDX_SIM deox build` builds a program
+with it) runs every task on the program's first thread and starts no
 other: no second worker, no poller, no timer thread and so no monitor.
 A task is what it is in a hosted build, on a stack from the same pool
 with the same prologue check and panic trace, and runs until it parks,
@@ -2195,7 +2196,12 @@ ones, kept in the order they were readied, by a generator seeded from
 `DEOX_SCHED` (a number; a zero is a seed, and the value when the
 variable is unset), one draw wherever there is a choice, so a task
 readied by the one running is no likelier to run next than any other.
-`select`'s starting case comes from a second stream of the same seed.
+`select`'s starting case comes from a second stream of the same seed,
+and the keys of the tables' hashes (so the order a `Map` is walked in)
+and every random byte, `random.entropy`, `os.entropy` and
+`crypto/rand`'s, from two more: a simulated program is a test, and
+nothing in it is a secret. `DEOX_SEED` and `DEOX_HASH_SEED` are not
+read.
 A lock is taken, or the task waits its turn and is handed the lock by
 the unlock, as on one thread there is nothing to barge. The same seed,
 binary and inputs give the same interleaving for a program that uses
@@ -2311,8 +2317,8 @@ source is seedable, so a test that needs reproducible select behaviour can
 have it: `DEOX_SEED` (a nonzero number) seeds the hosted runtime's
 draws, which repeat only with one worker, since the workers share the
 generator and reach it in whatever order they run; under the simulated
-scheduler (§6.2) `DEOX_SCHED` seeds `select`'s draws and the schedule
-together, and the whole run repeats.
+scheduler (§6.2) `DEOX_SCHED` seeds `select`'s draws, the schedule, the
+hash keys and the random bytes together, and the whole run repeats.
 
 Closing is done by the sending side. Receiving from a closed channel yields
 an absence rather than a value. Sending on a closed channel panics.
@@ -3652,6 +3658,22 @@ them. An input that makes the function fail is written to
 ends in, so the tests run it from then on. `-fuzztime=D` stops after
 D; without it, fuzzing goes on until an input fails. Fuzzing is not yet
 available on Windows, where the corpus still runs with the tests.
+
+A test may run under the simulated scheduler (§6.2), once per seed.
+`deox test -sched=seed:N DIR` runs every test under the seed `N`, and
+`-sched=seeds:K` under each of the seeds 1 to `K`. A test written
+`@test(seeds: K)` (SYNTAX §16) runs under the seeds 1 to `K` without the
+flag, and the flag's seeds replace its own. Each seed is a process of
+its own, the test binary linked with the runtime compiled with
+`-DDX_SIM` and run with `DEOX_SCHED` set to the seed, as many at a time
+as there are processors. A test that fails under a seed is reported
+under the smallest seed that fails, which does not depend on which run
+ended first, with that run's output and the command that reruns it,
+`deox test -sched=seed:N DIR`; a seed above one that failed is not
+run. The same seed, test binary and inputs give the same run, so the
+command gives the same failure. A test's timeout is real time, a
+seed's run each. Benchmarks are not simulated, and neither are the
+tests of `-target wasi/wasm32` yet, where `-sched` is refused.
 
 A package may carry data files: `@embed("PATH")` before a package-level
 `let NAME: string` makes the contents of the file at PATH its value

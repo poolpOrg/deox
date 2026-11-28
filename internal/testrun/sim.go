@@ -1,0 +1,178 @@
+package testrun
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// The simulator (docs/simulation.md): a test written @test(seeds: N),
+// or every test under -sched, runs in a binary whose runtime is
+// compiled with -DDX_SIM, once per seed, each run a process of its own
+// with DEOX_SCHED set to the seed. The same seed gives the same
+// schedule, so a seed that fails is a failure that can be had again.
+
+// ParseSched reads the value of deox test's -sched flag: seed:N, the
+// one seed N, or seeds:K, the seeds 1 to K.
+func ParseSched(v string) ([]uint64, error) {
+	kind, num, ok := strings.Cut(v, ":")
+	n, err := strconv.ParseUint(num, 10, 64)
+	switch {
+	case ok && kind == "seed" && err == nil:
+		return []uint64{n}, nil
+	case ok && kind == "seeds" && err == nil && n >= 1 && n <= 1<<20:
+		return seedRange(int(n)), nil
+	case ok && kind == "seeds":
+		return nil, fmt.Errorf("-sched=seeds:K runs each test under the seeds 1 to K, K from 1 to %d; got %q", 1<<20, v)
+	}
+	return nil, fmt.Errorf("-sched takes seed:N, to run each test under the seed N, or seeds:K, to run it under the seeds 1 to K; got %q", v)
+}
+
+// seedRange is the seeds 1 to k.
+func seedRange(k int) []uint64 {
+	out := make([]uint64, k)
+	for i := range out {
+		out[i] = uint64(i + 1)
+	}
+	return out
+}
+
+// testSeeds is the seeds each test of bin runs under: sched for every
+// one when it is not nil, else 1 to N for a test written
+// @test(seeds: N), which the binary's --list-seeds says; a test
+// missing from the map runs once, outside the simulator.
+func testSeeds(bin string, sched []uint64) (map[string][]uint64, error) {
+	list, err := exec.Command(bin, "--list-seeds").Output()
+	if err != nil {
+		return nil, fmt.Errorf("listing the tests' seeds: %v", err)
+	}
+	seeds := map[string][]uint64{}
+	for _, line := range strings.Split(strings.TrimSpace(string(list)), "\n") {
+		name, num, ok := strings.Cut(line, " ")
+		if !ok {
+			continue
+		}
+		n, err := strconv.Atoi(num)
+		if err != nil {
+			return nil, fmt.Errorf("listing the tests' seeds: %q", line)
+		}
+		switch {
+		case sched != nil:
+			seeds[name] = sched
+		case n > 0:
+			seeds[name] = seedRange(n)
+		}
+	}
+	return seeds, nil
+}
+
+// simRun is what one run of a test under one seed came to.
+type simRun struct {
+	seed     uint64
+	output   string
+	failed   bool
+	timedOut bool
+}
+
+// runSimulated runs the test name of bin, a binary built for the
+// simulator, under each of seeds, as many at a time as there are
+// processors, and reports it on out: passed under all of them, or
+// failed under the smallest seed that fails, with that run's output and
+// the command that reruns it. A seed above one that failed is not run;
+// those below it all are, so that which seed is reported does not
+// depend on which run ended first.
+func runSimulated(bin, dir, name string, seeds []uint64, env []string, timeout time.Duration, verbose bool, res *Result, out io.Writer) {
+	start := time.Now()
+	var (
+		mu    sync.Mutex
+		next  int
+		first *simRun // the failure with the smallest seed so far
+		last  simRun  // the run of the largest seed, for -v
+	)
+	jobs := min(runtime.GOMAXPROCS(0), len(seeds))
+	var wg sync.WaitGroup
+	for range jobs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				mu.Lock()
+				if next == len(seeds) || first != nil && seeds[next] > first.seed {
+					mu.Unlock()
+					return
+				}
+				seed := seeds[next]
+				next++
+				mu.Unlock()
+				r := runSeed(bin, dir, name, seed, env, timeout)
+				mu.Lock()
+				if (r.failed || r.timedOut) && (first == nil || r.seed < first.seed) {
+					first = &r
+				}
+				if r.seed == seeds[len(seeds)-1] {
+					last = r
+				}
+				mu.Unlock()
+			}
+		}()
+	}
+	wg.Wait()
+	elapsed := time.Since(start).Round(time.Millisecond)
+	of := ""
+	if len(seeds) > 1 {
+		of = fmt.Sprintf(" of %d", len(seeds))
+	}
+	shown := last
+	switch {
+	case first != nil && first.timedOut:
+		res.Failed++
+		fmt.Fprintf(out, "FAIL %s (seed %d%s, timed out after %s)\n", name, first.seed, of, timeout)
+		shown = *first
+	case first != nil:
+		res.Failed++
+		fmt.Fprintf(out, "FAIL %s (seed %d%s, %s)\n", name, first.seed, of, elapsed)
+		shown = *first
+	case len(seeds) == 1:
+		res.Passed++
+		fmt.Fprintf(out, "ok   %s (seed %d, %s)\n", name, seeds[0], elapsed)
+	default:
+		res.Passed++
+		fmt.Fprintf(out, "ok   %s (%d seeds, %s)\n", name, len(seeds), elapsed)
+	}
+	if first != nil || verbose {
+		for _, line := range strings.Split(strings.TrimRight(shown.output, "\n"), "\n") {
+			if line != "" {
+				fmt.Fprintf(out, "     %s\n", line)
+			}
+		}
+	}
+	if first != nil {
+		fmt.Fprintf(out, "     rerun: deox test -sched=seed:%d %s\n", first.seed, dir)
+	}
+}
+
+// runSeed runs the test name of bin once, under seed.
+func runSeed(bin, dir, name string, seed uint64, env []string, timeout time.Duration) simRun {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin, "--run", name)
+	cmd.Dir = dir
+	if env == nil {
+		env = os.Environ()
+	}
+	// The last of two values of a variable is the one a process gets.
+	cmd.Env = append(append([]string{}, env...), "DEOX_SCHED="+strconv.FormatUint(seed, 10))
+	var output bytes.Buffer
+	cmd.Stdout = &output
+	cmd.Stderr = &output
+	err := cmd.Run()
+	return simRun{seed: seed, output: output.String(), failed: err != nil, timedOut: ctx.Err() == context.DeadlineExceeded}
+}

@@ -439,6 +439,19 @@ func (p *Parser) parseAttrs() []*ast.Attr {
 		if p.is(token.LPAREN) {
 			p.next()
 			for !p.is(token.RPAREN) {
+				// An argument by name, as a call's is (SYNTAX §5b).
+				name := ""
+				if p.is(token.IDENT) && p.peek(1).Kind == token.COLON {
+					name = p.tok.Lit
+					p.next()
+					p.next()
+				}
+				if name != "" && a.ArgNames == nil {
+					a.ArgNames = make([]string, len(a.Args))
+				}
+				if a.ArgNames != nil {
+					a.ArgNames = append(a.ArgNames, name)
+				}
 				a.Args = append(a.Args, p.parseExpr())
 				if !p.more() {
 					break

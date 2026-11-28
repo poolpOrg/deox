@@ -309,3 +309,52 @@ func TestSimStdTime(t *testing.T) {
 		}
 	}
 }
+
+// TestSimRandomness holds a simulated run's randomness to its seed
+// (docs/simulation.md, step 3): the keys of the tables' hashes, which
+// decide the order a Map is walked in, random.entropy and rand.bytes
+// are the same for one seed run twice, whatever DEOX_HASH_SEED says,
+// and differ between two seeds.
+func TestSimRandomness(t *testing.T) {
+	bin := buildSim(t, `import "crypto/rand"
+import "math/random"
+
+fn main() {
+    let mut m = Map[string, int]()
+    for i in 0..16 { m.insert(f"k{i}", i) }
+    let mut order = ""
+    for (k, _) in m { order = order + k + " " }
+    print(order)
+    print(f"{random.entropy()}")
+    let b = rand.bytes(16)
+    let mut bytes = ""
+    for i in 0..b.len() { bytes = bytes + f"{b[i]} " }
+    print(bytes)
+}
+`)
+	run := func(seed string, env ...string) []string {
+		t.Helper()
+		cmd := exec.Command(bin)
+		cmd.Env = append(append(os.Environ(), env...), "DEOX_SCHED="+seed)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("DEOX_SCHED=%s: %v\n%s", seed, err, out)
+		}
+		return strings.Split(strings.TrimSpace(string(out)), "\n")
+	}
+	three := run("3")
+	if len(three) != 3 {
+		t.Fatalf("seed 3 printed %q, want three lines", three)
+	}
+	for _, env := range [][]string{nil, {"DEOX_HASH_SEED=1"}, {"DEOX_HASH_SEED=2"}} {
+		if again := run("3", env...); strings.Join(again, "\n") != strings.Join(three, "\n") {
+			t.Errorf("seed 3 with %v gave\n%s\nthen\n%s", env, strings.Join(three, "\n"), strings.Join(again, "\n"))
+		}
+	}
+	four := run("4")
+	for i, what := range []string{"the order of the map", "random.entropy", "rand.bytes"} {
+		if four[i] == three[i] {
+			t.Errorf("seeds 3 and 4 gave the same %s: %s", what, three[i])
+		}
+	}
+}

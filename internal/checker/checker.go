@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/poolpOrg/deox/internal/ast"
@@ -371,6 +372,12 @@ func (c *Checker) collectTests(p *pkg) {
 			}
 		}
 		c.info.Tests = append(c.info.Tests, fd.obj)
+		if n := testAttrSeeds(d.Attrs); n > 0 {
+			if c.info.TestSeeds == nil {
+				c.info.TestSeeds = map[*types.Func]int{}
+			}
+			c.info.TestSeeds[fd.obj] = n
+		}
 	}
 }
 
@@ -944,6 +951,14 @@ func (c *Checker) checkAttrs(attrs []*ast.Attr, what string) {
 			c.errorf(a.At, "@%s belongs before %s, not before %s; remove it", a.Name, kind, what)
 		case seen[a.Name] && a.Name != "tag":
 			c.errorf(a.At, "@%s is written twice; remove one", a.Name)
+		case a.Name == "test":
+			c.checkTestAttr(a)
+		default:
+			for i, n := range a.ArgNames {
+				if n != "" {
+					c.errorf(a.Args[i].Pos(), "@%s takes no argument by name; write the value alone: remove %s:", a.Name, n)
+				}
+			}
 		}
 		seen[a.Name] = true
 	}
@@ -953,6 +968,66 @@ func (c *Checker) checkAttrs(attrs []*ast.Attr, what string) {
 	if seen["inline"] && seen["cold"] {
 		c.errorf(attrs[0].At, "@inline and @cold ask for opposite things: a cold function is kept out of line; keep one")
 	}
+}
+
+// checkTestAttr checks @test's arguments: none, or seeds: N, the
+// number of seeds deox test runs the test under the simulator with
+// (docs/simulation.md), a literal of 1 or more.
+func (c *Checker) checkTestAttr(a *ast.Attr) {
+	for i, x := range a.Args {
+		name := ""
+		if a.ArgNames != nil {
+			name = a.ArgNames[i]
+		}
+		switch {
+		case i > 0:
+			c.errorf(x.Pos(), "@test takes one argument, seeds: N; remove this one")
+		case name == "":
+			c.fixf(x.Pos(), c.edit("Name the argument seeds", x.Pos().Offset, x.Pos().Offset, "seeds: "),
+				"@test's argument is written by name, as the number of seeds to run the test under: @test(seeds: %s)", seedsText(x))
+		case name != "seeds":
+			c.errorf(x.Pos(), "@test has no argument %s; it takes seeds: N, the number of seeds to run the test under: @test(seeds: %s)", name, seedsText(x))
+		case testSeeds(x) == 0:
+			c.errorf(x.Pos(), "seeds is the number of seeds to run the test under, an integer literal of 1 or more: @test(seeds: 100)")
+		}
+	}
+}
+
+// seedsText is how a message writes the value x: as written when it
+// is a literal or a name, else N.
+func seedsText(x ast.Expr) string {
+	switch x := x.(type) {
+	case *ast.BasicLit:
+		return x.Lit
+	case *ast.Ident:
+		return x.Name
+	}
+	return "N"
+}
+
+// testSeeds is the value of @test's seeds argument x: an integer
+// literal of 1 or more, else 0.
+func testSeeds(x ast.Expr) int {
+	lit, ok := x.(*ast.BasicLit)
+	if !ok || lit.Kind != token.INT {
+		return 0
+	}
+	n, err := strconv.ParseInt(strings.ReplaceAll(lit.Lit, "_", ""), 0, 32)
+	if err != nil || n < 1 {
+		return 0
+	}
+	return int(n)
+}
+
+// testAttrSeeds is the seeds a @test function's attribute asks for,
+// 0 when it names none.
+func testAttrSeeds(attrs []*ast.Attr) int {
+	for _, a := range attrs {
+		if a.Name == "test" && len(a.Args) == 1 && a.ArgNames != nil && a.ArgNames[0] == "seeds" {
+			return testSeeds(a.Args[0])
+		}
+	}
+	return 0
 }
 
 // checkValueAttrs checks the attributes of a package-level value: a

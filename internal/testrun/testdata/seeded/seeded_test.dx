@@ -1,0 +1,56 @@
+// Tests that ask for the simulator themselves, @test(seeds: N)
+// (docs/simulation.md, step 3): deox test runs each under the seeds 1
+// to N without being told to.
+import "sync"
+
+fn deposit(balance: own sync.Mutex[int], audit: own chan int, wg: own sync.WaitGroup) {
+    let n = balance.get(fn(v) => v)
+    audit <- n
+    balance.lock(fn(v) { v = n + 1 })
+    wg.done()
+}
+
+// The update made under the lock, from what the lock holds: no
+// interleaving loses one.
+fn deposit_locked(balance: own sync.Mutex[int], audit: own chan int, wg: own sync.WaitGroup) {
+    balance.lock(fn(v) { v += 1 })
+    audit <- 1
+    wg.done()
+}
+
+fn audit(seen: own chan int) {
+    for _ in 0..2 {
+        let _ = <-seen
+    }
+}
+
+fn bank(locked: bool) -> int {
+    let balance = sync.mutex(0)
+    let seen = chan int()
+    let wg = sync.wait_group()
+    wg.add(2)
+    spawn audit(seen.copy())
+    for _ in 0..2 {
+        if locked {
+            spawn deposit_locked(balance.copy(), seen.copy(), wg.copy())
+        } else {
+            spawn deposit(balance.copy(), seen.copy(), wg.copy())
+        }
+    }
+    wg.wait()
+    return balance.get(fn(v) => v)
+}
+
+@test(seeds: 50)
+fn loses_a_deposit() {
+    let total = bank(false)
+    assert(total == 2, f"two deposits of one left a balance of {total}")
+}
+
+@test(seeds: 50)
+fn keeps_every_deposit() {
+    let total = bank(true)
+    assert(total == 2, f"two deposits of one left a balance of {total}")
+}
+
+@test fn plain() { assert(1 + 1 == 2, "arithmetic") }
