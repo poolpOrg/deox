@@ -1,4 +1,4 @@
-// deox-lang.org: syntax colours, tabs, copy buttons, the CONTINUE countdown.
+// deox-lang.org: syntax colours, tabs, copy buttons.
 (() => {
   "use strict";
 
@@ -56,7 +56,7 @@
       const text = document.getElementById(b.dataset.copy).textContent;
       try {
         await navigator.clipboard.writeText(text);
-        b.textContent = "GOT IT!";
+        b.textContent = "COPIED";
       } catch {
         b.textContent = "ERR";
       }
@@ -64,14 +64,4 @@
     });
   });
 
-  // --- CONTINUE? 9..0, then it starts over ---
-  const cd = document.querySelector(".countdown");
-  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  if (cd && !still) {
-    let n = 9;
-    setInterval(() => {
-      n = n === 0 ? 9 : n - 1;
-      cd.textContent = n;
-    }, 1000);
-  }
 })();
