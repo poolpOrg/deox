@@ -114,6 +114,15 @@ static bool dx_os_bt_image(dx_bt_image *im, uintptr_t *bias);
  * anything else is asked of the system. */
 static void dx_os_init(void);
 
+#if defined(DX_LIB) && !defined(DX_SIM)
+/* Around the start of a library's threads (dx_lib_start), begin true
+ * then false: the threads the runtime makes, and those they make in
+ * turn, are to report a write to a closed pipe or socket as an error
+ * and leave the host's handling of whatever signal that raises its
+ * own. */
+static void dx_os_lib_threads(bool begin);
+#endif
+
 /* The processors the program may use: the default number of workers. */
 static int dx_os_ncpu(void);
 

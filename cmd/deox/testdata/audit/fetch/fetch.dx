@@ -1,0 +1,10 @@
+// Package fetch asks whether an address answers.
+import "net"
+
+/// ping says whether a connection to addr opens.
+pub fn ping(addr: string) -> bool {
+    return match net.dial(addr) {
+        Ok(_)  => true
+        Err(_) => false
+    }
+}

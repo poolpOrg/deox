@@ -1,8 +1,8 @@
 # Business days: a design sketch
 
-Status: a sketch, not a decision. Step 1 of "How it would be built"
-is done, and its *Done* paragraph says what was built and how it is
-tested; the rest is not. It is written to find out what a program
+Status: a sketch, not a decision. Steps 1 and 2 of "How it would be
+built" are done, and their *Done* paragraphs say what was built and
+how it is tested; the rest is not. It is written to find out what a program
 that settles trades, accrues interest or counts days to a deadline
 needs from std/time, what belongs in std and what does not, and how
 holiday calendars can be data a program loads rather than tables the
@@ -269,6 +269,29 @@ Each step stands alone, with its own test:
    `CalendarError` with the messages above. Test: each error of
    `parse`, a joined calendar's range and days, `OutOfRange` at both
    ends.
+
+   *Done.* std/time/business/business.dx has `Calendar` with the API
+   above and four more: `name()`, `weekend()`, `first()` and `last()`,
+   and `is_holiday(d)`, a holiday whatever its weekday. `holidays`
+   takes a range, `holidays(from, to)`, both included, and is
+   `OutOfRange` past the data like every other question. Three things
+   the sketch left open were settled this way. `parse` needs its
+   `calendar`, `weekend` and `covers` lines, each once and before the
+   holidays, and `weekend` alone is an empty weekend; the holidays'
+   names are for the reader and are not kept. `join` is a `Result`,
+   `Invalid` when the two calendars share no day, rather than a
+   calendar that covers nothing. `weekends(weekend)` is named by its
+   days, `sat sun`, and covers every day by a range far past any day
+   arithmetic reaches. `CalendarError` is `OutOfRange(calendar, day,
+   first, last)`, `Syntax(line, why)` and `Invalid(why)`, and every
+   message says what to write instead. Tested by
+   std/time/business/business_test.dx: a calendar read with comments,
+   carriage returns and holidays out of order, each of seventeen
+   errors of `parse` by its message, the four of `calendar`,
+   `OutOfRange` at both ends of `is_business`, `is_holiday` and
+   `holidays`, a joined calendar's range, weekend and holidays, a
+   join with a calendar of weekends alone, and a join of calendars
+   that share no day.
 3. **Rolls and business-day arithmetic**: `Roll`, `adjust`,
    `add_business_days`, `business_days_between`. Test: each roll at a
    month end and over a holiday; `add_business_days` and

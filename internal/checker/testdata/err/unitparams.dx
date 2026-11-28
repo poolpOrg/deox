@@ -1,0 +1,55 @@
+// What unit parameters refuse (docs/units.md): a unit added to U in a
+// body checked once, two units for one U, an exponent no U fits, a U no
+// argument says, a unit where a type is wanted and the reverse, and a
+// type generic in units, which is not built yet.
+import "math"
+
+unit m
+unit s
+
+fn mean[U: unit](xs: []f64[U]) -> f64[U] {
+    let mut sum: f64[U] = 0.0
+    for x in xs {
+        sum += x
+    }
+    return sum / xs.len() as f64
+}
+
+fn bad[U: unit](x: f64[U]) -> f64[U] {
+    return x + 1.0 * m                              // ERROR "cannot add f64[U] and untyped float[m]: the units differ by U/m; + needs one unit on both sides"
+}
+
+fn same[U: unit](a: f64[U], b: f64[U]) -> f64[U] {
+    return a + b
+}
+
+fn cube[U: unit](x: f64[U**3]) -> f64[U] {
+    return 0.0
+}
+
+fn zero[U: unit]() -> f64[U] {
+    return 0.0
+}
+
+fn first[T](xs: []T) -> int {
+    return 0
+}
+
+struct Vec3[U: unit] {                              // ERROR "a type generic in units, Vec3[U: unit], is not built yet"
+    x: f64
+}
+
+fn main() {
+    let d: f64[m] = 3.0
+    let t: f64[s] = 2.0
+    let v: f64[m**3] = 8.0
+    let a: f64[m**3] = 1.0
+    discard same(d, t)                              // ERROR "cannot use a value of type f64[s] as f64[m]"
+    discard math.sqrt(v)                            // ERROR "math.sqrt of f64[m**3] has no unit that fits f64[U**2]: the exponent of m is odd; pass a quantity whose exponents are, or strip the unit with x as f64"
+    discard cube(d * d)                             // ERROR "cube of f64[m**2] has no unit that fits f64[U**3]: the exponent of m is not a multiple of 3"
+    discard cube(a)
+    discard zero()                                  // ERROR "cannot infer U in zero: no argument has it and nothing here wants a unit; write it, zero[m](...)"
+    discard mean[f64]([1.0])                        // ERROR "U is a unit parameter, and f64 is a type; pass a unit, f[m] or f[m / s]"
+    discard first[m]([1])                           // ERROR "expected a type argument"
+    let ys: f64[m] = mean[s]([1.0])                 // ERROR "cannot use a value of type f64[s] as f64[m] in let"
+}

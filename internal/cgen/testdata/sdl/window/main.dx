@@ -1,0 +1,33 @@
+// A window made and run on the process's first thread, as Cocoa and
+// SDL's video functions ask (docs/games.md, step 2).
+import "SDL3/SDL.h"
+import "ffi"
+import "runtime"
+
+link "SDL3"
+
+fn main() {
+    runtime.main_thread(fn() {
+        assert(runtime.is_main_thread(), "inside main_thread")
+        unsafe {
+            if !SDL.SDL_Init(SDL.SDL_INIT_VIDEO as u32) {
+                panic("SDL_Init: " + ffi.from_cstring(SDL.SDL_GetError()))
+            }
+            let title = ffi.to_cstring("deox")
+            let w = SDL.SDL_CreateWindow(title.ptr(), 64 as ffi.c_int, 48 as ffi.c_int, SDL.SDL_WINDOW_HIDDEN as u64)
+            if w == nil {
+                panic("SDL_CreateWindow: " + ffi.from_cstring(SDL.SDL_GetError()))
+            }
+            let mut ev = SDL.SDL_Event()
+            let mut frames = 0
+            while frames < 3 {
+                while SDL.SDL_PollEvent(&ev) {
+                }
+                frames += 1
+            }
+            print("window " + ffi.from_cstring(SDL.SDL_GetCurrentVideoDriver()))
+            SDL.SDL_DestroyWindow(w)
+            SDL.SDL_Quit()
+        }
+    })
+}

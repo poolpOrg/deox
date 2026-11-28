@@ -1,6 +1,7 @@
 // Snippets for the "Language and tool builders, and teachers" section of
 // personas.html. htdocs/check.py runs `deox check` on this file.
 import "arena"
+import "peg"
 
 enum Expr {
     Num(value: int)
@@ -52,4 +53,12 @@ fn main() {
         let root = a.make(Node{ value: 2, left: Some(leaf), right: None })
         print(f"{sum(root)}")
     }  // the whole tree is released here, in one go
+}
+
+// A grammar is a string, compiled when the program runs; left
+// recursion is refused with the path of calls that makes it.
+fn sums(text: string) -> Result[size, Error] {
+    let g = peg.compile("Sum <- Num ('+' Num)*\nNum <- [0-9]+")?
+    let t = g.parse(text)?
+    return Ok(t.len())
 }

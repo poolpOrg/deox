@@ -99,7 +99,7 @@ func slow(t *testing.T, what string) {
 }
 
 // driver builds the deox command once for the tests of this package.
-func driver(t *testing.T) string {
+func driver(t testing.TB) string {
 	t.Helper()
 	if _, err := exec.LookPath("cc"); err != nil {
 		t.Skip("no C compiler")

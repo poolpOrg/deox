@@ -39,7 +39,7 @@ math.pi</code></pre>
 <ul class="index">
 <li><a href="#pi"><code>pub let pi = 3.141592653589793</code></a></li>
 <li><a href="#e"><code>pub let e = 2.718281828459045</code></a></li>
-<li><a href="#sqrt"><code>pub fn sqrt(x: f64) -&gt; f64</code></a></li>
+<li><a href="#sqrt"><code>pub fn sqrt[U: unit](x: f64[U**2]) -&gt; f64[U]</code></a></li>
 <li><a href="#pow"><code>pub fn pow(x: f64, y: f64) -&gt; f64</code></a></li>
 <li><a href="#abs"><code>pub fn abs(x: f64) -&gt; f64</code></a></li>
 <li><a href="#floor"><code>pub fn floor(x: f64) -&gt; f64</code></a></li>
@@ -93,8 +93,9 @@ math.pi</code></pre>
 <h2>Functions</h2>
 <h3 id="sqrt"><a href="#sqrt">fn sqrt</a></h3>
 <pre>@noalloc @noblock
-pub fn sqrt(x: f64) -&gt; f64</pre>
-<p>The square root of x; NaN for a negative x.</p>
+pub fn sqrt[U: unit](x: f64[U**2]) -&gt; f64[U]</pre>
+<p>The square root of x; NaN for a negative x. It keeps units: the
+root of an f64[m**2] is an f64[m], and of an f64 an f64.</p>
 <h3 id="pow"><a href="#pow">fn pow</a></h3>
 <pre>@noalloc @noblock
 pub fn pow(x: f64, y: f64) -&gt; f64</pre>

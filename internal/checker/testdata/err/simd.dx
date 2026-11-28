@@ -1,8 +1,9 @@
 // What a portable vector refuses (docs/simd.md): a lane type that is no
 // fixed-width number, a lane count that is no power of two, more than
 // 512 bits, a number beside a vector, an order, a Mask where a bool is
-// wanted, integer division, the named integer forms on floats, and a
-// load or store whose lanes go past a fixed array.
+// wanted, integer division, the named integer forms on floats, a load
+// or store whose lanes go past a fixed array, a shuffle's lanes that are
+// no literal or not there, and float functions on integer lanes.
 fn widths() {
     let a: Simd[int, 4] = [1, 2, 3, 4]              // ERROR "int is not a lane type: a lane is i8 to i64, u8 to u64, f32 or f64; write Simd[i64, 4]"
     let b: Simd[f32, 3] = [1.0, 2.0, 3.0]           // ERROR "Simd[f32, 3]: a Simd has a power of two lanes; write Simd[f32, 4] and leave a lane unused"
@@ -39,4 +40,21 @@ fn lanes(a: [8]f32, small: [2]f32) {
     let mut b = a
     Simd[f32, 8].splat(1.0).store(&b[..], 1)        // ERROR "store at 1 is out of range: its 8 lanes are b[1..9], and b has 8 elements; the last 8 start at 0"
     discard Simd[f32, 4].load(small, 0)             // ERROR "load at 0 is out of range: small has 2 elements, fewer than the 4 lanes"
+}
+
+fn shuffles(v: Simd[f32, 4], i: Simd[i32, 4], n: Simd[u32, 4], k: size, idx: [4]size) {
+    discard v.shuffle(idx)                          // ERROR "the lanes of a shuffle are a literal, [3, 2, 1, 0]: the instruction is chosen when the program is compiled"
+    discard v.shuffle([0, k])                       // ERROR "the lanes of a shuffle are a literal"
+    discard v.shuffle([0, 4])                       // ERROR "lane 4 is not there: a Simd[f32, 4] has lanes 0 to 3"
+    discard v.shuffle_with(v, [0, 8])               // ERROR "lane 8 is not there: the lanes of two Simd[f32, 4] are 0 to 7, a's and then b's"
+    discard v.shuffle([0, 1, 2])                    // ERROR "Simd[f32, 3]: a Simd has a power of two lanes; write Simd[f32, 4] and leave a lane unused"
+    discard v.shuffle_with(i, [0, 1])               // ERROR "shuffle_with shuffles two vectors of one type, and this is Simd[i32, 4], not Simd[f32, 4]"
+    discard v.shuffle()                             // ERROR "shuffle takes the lanes: v.shuffle([3, 2, 1, 0])"
+    discard n.to_bits()                             // ERROR "to_bits gives the encodings of float lanes, and Simd[u32, 4]'s are integers, which are their own"
+    discard Simd[i32, 4].from_bits(n)               // ERROR "Simd[i32, 4].from_bits makes float lanes from their encodings, and Simd[i32, 4]'s are integers; for another integer's bits write Simd[i32, 4].truncate(x)"
+    discard Simd[f32, 4].from_bits(i)               // ERROR "cannot use a value of type Simd[i32, 4] as Simd[u32, 4] in Simd[f32, 4].from_bits"
+    discard n.sqrt()                                // ERROR "sqrt is for float lanes, and Simd[u32, 4]'s are integers; convert first, x as Simd[f64, 4]"
+    discard i.fma(i, i)                             // ERROR "fma is for float lanes, and Simd[i32, 4]'s are integers"
+    discard Simd[u8, 16].splat(1).round()           // ERROR "round is for float lanes, and Simd[u8, 16]'s are integers; convert first, x as Simd[f32, 16]"
+    discard n.abs()                                 // ERROR "abs of Simd[u32, 4], whose lanes are unsigned and have no sign: the vector is its own abs"
 }

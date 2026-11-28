@@ -728,6 +728,18 @@ func macroValue(v string) (string, bool) {
 	return "", false
 }
 
+// macroType is the type a macro's value is given when int, the type
+// of an untyped constant, cannot hold it: u64 for SDL_MAX_UINT64.
+func macroType(v string) string {
+	if _, err := strconv.ParseInt(v, 0, 64); err == nil {
+		return ""
+	}
+	if _, err := strconv.ParseUint(v, 0, 64); err == nil {
+		return ": u64"
+	}
+	return ""
+}
+
 // isKeyword says whether a C name is a deoxlang keyword, which a name
 // in a declaration cannot be.
 func isKeyword(name string) bool { return token.Lookup(name).IsKeyword() }
@@ -949,7 +961,7 @@ func (b *binder) write(w io.Writer) error {
 		if taken[safeName(m.name)] {
 			continue
 		}
-		macros = append(macros, fmt.Sprintf("pub let %s = %s", safeName(m.name), m.value))
+		macros = append(macros, fmt.Sprintf("pub let %s%s = %s", safeName(m.name), macroType(m.value), m.value))
 	}
 	fmt.Fprintf(w, "// Bindings of %s, written by deox bind: the declarations of the\n// header as deoxlang reads them. Edit them as the library needs.\n\nimport \"ffi\"\n", filepath.Base(b.opts.Header))
 	if b.opts.Link != "" {

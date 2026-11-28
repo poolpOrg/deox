@@ -226,3 +226,17 @@ func (l *llGen) bitsOp(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	l.store(bl.Backing, p, raw.v)
 	return llVal{t: t, v: p, tmp: l.newTemp(t, p)}
 }
+
+// floatBits is T.to_bits(x) or T.from_bits(u): the same bits, read as
+// the other type. A 16-bit float is its bits already.
+func (l *llGen) floatBits(arg ast.Expr, to types.Type) llVal {
+	from := l.typeOf(arg)
+	v := l.coerce(l.expr(arg, from), from)
+	ft, tt := l.scalar(from), l.scalar(to)
+	if ft == tt {
+		return llVal{t: to, v: v.v}
+	}
+	r := l.tmp()
+	l.emit("%s = bitcast %s %s to %s", r, ft, v.v, tt)
+	return llVal{t: to, v: r}
+}
