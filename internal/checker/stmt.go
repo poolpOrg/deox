@@ -2,7 +2,6 @@ package checker
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/poolpOrg/deox/internal/ast"
 	"github.com/poolpOrg/deox/internal/token"
@@ -1360,12 +1359,6 @@ func (c *Checker) stmtTerminates(s ast.Stmt) bool {
 // open: let x = Err("e") says the E of Result but not its T.
 func openLetMessage(s *ast.LetStmt, op *operand) string {
 	n := op.typ.(*types.Named)
-	var open []string
-	for i, a := range n.Args {
-		if tp, ok := a.(*types.TypeParam); ok && tp == n.Origin().TypeParams[i] {
-			open = append(open, tp.Name)
-		}
-	}
 	ctor := op.variant.Name
 	if len(op.variant.Fields) > 0 {
 		ctor += "(...)"
@@ -1379,5 +1372,5 @@ func openLetMessage(s *ast.LetStmt, op *operand) string {
 		name = bp.Name
 	}
 	return fmt.Sprintf("cannot infer the %s of %s here; annotate the variable, %s %s: %s = ...",
-		strings.Join(open, " and "), ctor, kw, name, n)
+		openParams(n), ctor, kw, name, n)
 }

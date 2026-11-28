@@ -2734,15 +2734,7 @@ func isOpen(op *operand) bool {
 		return false
 	}
 	n, ok := op.typ.(*types.Named)
-	if !ok || len(n.Args) == 0 || len(n.Origin().TypeParams) != len(n.Args) {
-		return false
-	}
-	for i, a := range n.Args {
-		if tp, ok := a.(*types.TypeParam); ok && tp == n.Origin().TypeParams[i] {
-			return true
-		}
-	}
-	return false
+	return ok && isOpenType(n)
 }
 
 // unifyOpen unifies a parameter type with an open variant during
@@ -3513,12 +3505,11 @@ func mergeOpen(a, b *types.Named) *types.Named {
 // isOpenType reports whether an instance of a generic type leaves one of
 // its own parameters open, as the Result of a bare Err does.
 func isOpenType(n *types.Named) bool {
-	params := n.Origin().TypeParams
-	if len(params) != len(n.Args) {
+	if len(n.Origin().TypeParams) != len(n.Args) {
 		return false
 	}
-	for i, a := range n.Args {
-		if a == types.Type(params[i]) {
+	for i := range n.Args {
+		if isOpenArg(n, i) {
 			return true
 		}
 	}
