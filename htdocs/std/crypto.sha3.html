@@ -67,8 +67,11 @@ Keccak-f[1600] written out and the 25 lanes held in locals; it uses
 no SIMD. Its control flow and memory access depend on the lengths of
 its inputs and never on their bytes: the permutation is xors,
 rotations and bitwise logic, with no table indexed by data and no
-branch on data. The state, which holds the key of a KMAC, is not
-wiped from memory.</p>
+branch on data. The state is held as secrets (<code>Secret[u64]</code> lanes),
+so the checker holds the permutation to that, and is wiped where a
+hasher, a Shake or an Output ends; the <code>_secret</code> forms feed it and
+read it without the secret ever being public. The public outputs
+leave through one <code>declassify</code>, in <code>public_lane</code>.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#digest_size"><code>pub let digest_size: size = 32</code></a></li>
@@ -113,9 +116,11 @@ wiped from memory.</p>
 <ul>
 <li><a href="#Hasher.update"><code>pub fn (h: mut Hasher) update(data: string)</code></a></li>
 <li><a href="#Hasher.update_bytes"><code>pub fn (h: mut Hasher) update_bytes(data: []u8)</code></a></li>
+<li><a href="#Hasher.update_secret"><code>pub fn (h: mut Hasher) update_secret(data: []Secret[u8])</code></a></li>
 <li><a href="#Hasher.write"><code>pub fn (h: mut Hasher) write(data: string) -&gt; Result[(), io.Error]</code></a></li>
 <li><a href="#Hasher.sum"><code>pub fn (h: Hasher) sum() -&gt; string</code></a></li>
 <li><a href="#Hasher.sum_into"><code>pub fn (h: Hasher) sum_into(out: mut [64]u8)</code></a></li>
+<li><a href="#Hasher.sum_secret_into"><code>pub fn (h: Hasher) sum_secret_into(out: mut [64]Secret[u8])</code></a></li>
 <li><a href="#Hasher.hex_sum"><code>pub fn (h: Hasher) hex_sum() -&gt; string</code></a></li>
 <li><a href="#Hasher.block_size"><code>pub fn (h: Hasher) block_size() -&gt; size</code></a></li>
 <li><a href="#Hasher.digest_size"><code>pub fn (h: Hasher) digest_size() -&gt; size</code></a></li>
@@ -124,6 +129,7 @@ wiped from memory.</p>
 <li><a href="#Shake"><code>pub struct Shake { ... }</code></a>
 <ul>
 <li><a href="#Shake.update"><code>pub fn (x: mut Shake) update(data: string)</code></a></li>
+<li><a href="#Shake.update_secret"><code>pub fn (x: mut Shake) update_secret(data: []Secret[u8])</code></a></li>
 <li><a href="#Shake.write"><code>pub fn (x: mut Shake) write(data: string) -&gt; Result[(), io.Error]</code></a></li>
 <li><a href="#Shake.xof"><code>pub fn (x: Shake) xof() -&gt; Output</code></a></li>
 <li><a href="#Shake.sum_len"><code>pub fn (x: Shake) sum_len(n: size) -&gt; string</code></a></li>
@@ -133,6 +139,7 @@ wiped from memory.</p>
 <ul>
 <li><a href="#Output.take"><code>pub fn (o: mut Output) take(n: size) -&gt; string</code></a></li>
 <li><a href="#Output.read"><code>pub fn (o: mut Output) read(max: size) -&gt; Result[string, io.Error]</code></a></li>
+<li><a href="#Output.read_secret"><code>pub fn (o: mut Output) read_secret(out: mut []Secret[u8])</code></a></li>
 <li><a href="#Output.position"><code>pub fn (o: Output) position() -&gt; u64</code></a></li>
 </ul>
 </li>
@@ -293,6 +300,12 @@ copy is an independent hash from the same point.</p>
 <p>Feeds the bytes of an array or of a slice to the hash, as update
 feeds those of a string: for a digest or a key held in an array.</p>
 </div>
+<h4 id="Hasher.update_secret"><a href="#Hasher.update_secret">fn (Hasher) update_secret</a></h4>
+<div class="method">
+<pre>pub fn (h: mut <a href="#Hasher">Hasher</a>) update_secret(data: []<a href="prelude.html#Secret">Secret</a>[u8])</pre>
+<p>Feeds secret bytes to the hash, as update does public ones; the
+two may be mixed in any order.</p>
+</div>
 <h4 id="Hasher.write"><a href="#Hasher.write">fn (Hasher) write</a></h4>
 <div class="method">
 <pre>pub fn (h: mut <a href="#Hasher">Hasher</a>) write(data: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
@@ -311,6 +324,12 @@ unchanged and can take more.</p>
 <p>Writes the digest of everything fed so far to the front of out and
 leaves the rest of out as it was, allocating nothing: what a loop
 that hashes digests wants. The hasher is unchanged.</p>
+</div>
+<h4 id="Hasher.sum_secret_into"><a href="#Hasher.sum_secret_into">fn (Hasher) sum_secret_into</a></h4>
+<div class="method">
+<pre>pub fn (h: <a href="#Hasher">Hasher</a>) sum_secret_into(out: mut [64]<a href="prelude.html#Secret">Secret</a>[u8])</pre>
+<p>sum_into, for a digest that stays secret: a key derived from a
+seed, say. Nothing of it is made public.</p>
 </div>
 <h4 id="Hasher.hex_sum"><a href="#Hasher.hex_sum">fn (Hasher) hex_sum</a></h4>
 <div class="method">
@@ -339,6 +358,12 @@ cut by <code>sum_len</code>.</p>
 <div class="method">
 <pre>pub fn (x: mut <a href="#Shake">Shake</a>) update(data: string)</pre>
 <p>Feeds data to the function.</p>
+</div>
+<h4 id="Shake.update_secret"><a href="#Shake.update_secret">fn (Shake) update_secret</a></h4>
+<div class="method">
+<pre>pub fn (x: mut <a href="#Shake">Shake</a>) update_secret(data: []<a href="prelude.html#Secret">Secret</a>[u8])</pre>
+<p>Feeds secret bytes to the function, as update does public ones;
+the two may be mixed in any order.</p>
 </div>
 <h4 id="Shake.write"><a href="#Shake.write">fn (Shake) write</a></h4>
 <div class="method">
@@ -377,6 +402,13 @@ of bytes from it and do not hand it to <code>io.read_all</code>.</p>
 <pre>pub fn (o: mut <a href="#Output">Output</a>) read(max: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
 <p>take, as the io.Reader interface spells it: max bytes each time,
 never fewer and never an error.</p>
+</div>
+<h4 id="Output.read_secret"><a href="#Output.read_secret">fn (Output) read_secret</a></h4>
+<div class="method">
+<pre>pub fn (o: mut <a href="#Output">Output</a>) read_secret(out: mut []<a href="prelude.html#Secret">Secret</a>[u8])</pre>
+<p>The next out.len() bytes of the output, as secrets, into out: take
+for an output that stays secret, a key or a mask. It continues
+where the last read of either kind stopped.</p>
 </div>
 <h4 id="Output.position"><a href="#Output.position">fn (Output) position</a></h4>
 <div class="method">
