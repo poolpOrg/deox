@@ -45,6 +45,8 @@ var commands = []command{
 	{name: "run", args: "PATH [ARG...]", lines: []string{"build the package at PATH into the cache and run it with the arguments"},
 		flags: []string{"-fast", "-O", "-release", "-j", "-backend=c", "-backend=llvm"},
 		long:  "usage: deox run [-fast|-O] [-j N] [-backend=c|llvm] PATH [ARG...]\n\n" + modeHelp + "\n" + jobsHelp + "\n\nThe program gets the arguments after PATH, this process's standard streams and environment, and\nits exit status is deox's. The executable is kept in the cache, so a second run of the same\nsources links nothing."},
+	{name: "repl", args: "", lines: []string{"read declarations, statements and expressions one input at a time, check each and show its type"},
+		long: "usage: deox repl\n\nA session is a script typed an input at a time (docs/repl.md): declarations join its package,\nstatements are the body of its main, and an expression is shown with its type. A let of a later\ninput hides the same name of an earlier one; a declaration replaces the earlier one of its name\nwhen the session still checks with it. An input with an error leaves the session as it was.\nInputs are checked and not yet run. Imports resolve as those of a file of the current directory.\n\n:type EXPR, :list, :save FILE, :reset, :help and :quit are its commands."},
 	{name: "test", args: "DIR", lines: []string{
 		"build the test binary of the package at DIR and run its @test functions; DIR/... for every package below DIR",
 		"-cover reports the share of the package's statements the tests ran,",
@@ -261,6 +263,8 @@ func dispatch(args []string) (int, bool) {
 		return completionCommand(rest, os.Stdout, os.Stderr), true
 	case "run":
 		return runCommand(rest), true
+	case "repl":
+		return replCommand(rest, os.Stdin, os.Stdout, os.Stderr), true
 	case "gdb-script", "lldb-script":
 		return scriptCommand(cmd, rest, os.Stdout, os.Stderr), true
 	}

@@ -1,6 +1,8 @@
 # A REPL: a design sketch
 
-Status: a sketch, not a decision; nothing of it is built. It is
+Status: a sketch, not a decision; step 1 of "How it would be built"
+is done, and its *Done* paragraph says what was built and how it is
+tested. It is
 written to find out whether a compiled language with ownership can
 offer `deox repl`: evaluate declarations, statements and expressions
 one input at a time, keep what they define, and show each value with
@@ -108,7 +110,8 @@ List[int] = [0, 1, 4, 9, 16]
 
 - **Kinds of input.** An input is one or more lines that parse as a
   whole: declarations (`import`, `fn`, `type`, `struct`, `enum`,
-  `interface`, a package-level `let`), or statements. An input whose
+  `interface`), or statements, which `;` separates on one line. A
+  `let` is always a statement, a value of the session. An input whose
   parse stops at its end, an unclosed brace or a trailing operator,
   continues on the next line under a `...` prompt; an empty line ends
   it whatever its state.
@@ -130,8 +133,9 @@ List[int] = [0, 1, 4, 9, 16]
   out of an earlier input's values stays moved.
 - **A session value is a local**, as in a script: any type, `?`
   allowed, and not visible to a function, which is told to take it as
-  a parameter. A package-level `let` is a declaration, initialised
-  when it is entered and shareable as everywhere else (SYNTAX.md §3).
+  a parameter. A session declares no package-level value; once
+  docs/consteval.md's `const` is in, a `const` is the declaration for
+  a value that functions read.
 - **An expression** whose value is not `()` or `never` is shown, not
   refused as an unused value (§11.22), and then dropped. It is shown
   through a borrow, so typing a name to see it does not move it.
@@ -274,11 +278,11 @@ compiler stays a Go module with no dependency.
 New errors, each with the fix:
 
 ```text
-[4]:1:1: fn main cannot be declared in a session: the session is main's body; write the statements as inputs, or :save the session and add main to the file
+[4]:1:1: fn main cannot be declared in a session: the session is main's body; enter its statements as inputs, or :save the session and add main to the file
 [6]:1:13: ys is gone: it was a value of input 2, lost when the session restarted after a panic; compute it again, or :replay
 [8]:1:1: Point cannot be redefined while p holds one (input 5): its fields would change under the value; choose another name, or :reset
-[9]:1:1: area cannot be redefined with this signature: input 3 calls area(2.0) as fn(f64) -> f64; keep the signature, choose another name, or :reset
-[2]:1:5: rate is a session value and fn total cannot see it; take it as a parameter: fn total(rate: f64, ...)
+[9]: area cannot be redefined so, since an earlier input no longer checks with it: [3]:1:14: cannot use untyped float constant as int in argument r of area; keep what the earlier inputs use, choose another name, or :reset
+[2]:1:34: rate is a value of the session (input 1), which a function cannot see; take it as a parameter
 ```
 
 The last is script mode's (docs/commands.md); the REPL and the script
@@ -323,6 +327,52 @@ In order, each step shipping on its own:
    used in a function refused; `:save` writing a file that `deox
    check` accepts and `deox fmt` leaves alone; a `cmd/deox` test
    running `deox repl` on a script given on standard input.
+
+   *Done.* `internal/repl` holds the session: the declarations, a
+   piece each, keyed by name (`Type.method` for a method, the path for
+   an import), and the inputs of statements. After each input it
+   assembles one file, the declarations, then `fn main() ->
+   Result[(), Error]` with the statements in input order, opening a
+   block only for an input whose `let` names a name the current block
+   already has, and checks it with `checker.Check` as a file of the
+   current directory. An input is read both as a file of declarations
+   and as the body of a function: the reading that parses wins, a
+   `let` going to the statements; when neither does, the first word
+   says which errors to report, and an error at the end of the text
+   asks for another line (`...` under a terminal) unless the line was
+   empty. An input that is one expression is checked as the argument
+   of a generic function that borrows it, so naming a value moves
+   nothing and its type is the argument's; one with no value, a call
+   of `print`, is checked again as a plain statement. Every error is
+   given at its input's line and column, `[n]:L:C`, the places a
+   message names (`at 12:5`, `line 22`) rewritten the same way, and an
+   error on a line the session wrote is the newest input's. Inputs are
+   numbered as they are finished, accepted or not. A declaration
+   replaces the earlier one of its key when the session still checks;
+   when an earlier input no longer does, the error quotes it. An
+   `undefined:` error inside a declaration that names a session value
+   says to take it as a parameter, the message docs/commands.md's
+   script mode will share. `:save` and `:list` write the assembled file
+   with each shown expression as a comment, through `internal/format`.
+   `cmd/deox/replcmd.go` is `deox repl`: a banner on standard error
+   saying that inputs are checked and not run, prompts only when
+   standard input is a terminal, `:type`, `:list`, `:save`, `:reset`,
+   `:help` and `:quit`. A check reloads the prelude and the imports
+   each time, about a third of a second an input on a busy machine;
+   whether the checker keeps them between inputs is for step 2's
+   measurements.
+
+   Tests: `TestSessions` in `internal/repl`, sixteen sessions with what
+   each input prints and the errors at their positions: values,
+   tuples, structs and enums with their types, hiding across inputs
+   and refusal within one, an expression shown twice and then moved,
+   an input with an error leaving the session unchanged, a continued
+   input and one an empty line ends, a redefinition accepted and one
+   refused, `fn main`, a session value read by a function, an input
+   that mixes declarations and statements, `:type` and unknown
+   commands; `TestSave`, a session saved, checked, formatted and
+   listed; `TestReset`; `TestRepl` in `cmd/deox`, `deox repl` on
+   standard input and with an argument it refuses.
 2. **The host, and running inputs.** The host executable, shared
    objects per input and per imported package, `main` split into
    `dx_repl_n` and `dx_repl_drop_n`, the pipe, shown values formatted

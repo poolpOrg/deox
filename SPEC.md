@@ -3538,6 +3538,16 @@ freestanding.md); the build mode that writes a library is not.
   back on). `runtime.stack_remaining()` is the room a recursion has in
   the build it runs in. `deox run PATH ARGS` builds for this machine into
   the cache and runs the program, whose exit status is its own.
+  `deox repl` reads a session one input at a time (docs/repl.md):
+  declarations join the session's package, statements are the body of
+  its `fn main() -> Result[(), Error]`, and an input whose `let` names
+  a name of an earlier input is a block nested in the one before, so
+  that it hides that name (§11.4). An input that is one expression is
+  shown with its type, through a borrow, so that naming a value does
+  not move it. An input with an error leaves the session as it was; a
+  declaration replaces the earlier one of its name when the session
+  still checks with it. Errors are at the input's line and column,
+  `[n]:L:C`. Implementation status: inputs are checked, not yet run.
   A build is fast or release. A release build compiles the C at `-O2`;
   a fast one at `-O0`, where the C compiler spends a quarter of the
   time (bench/RESULTS.md), and with tcc when `$DEOX_TCC` names one,
