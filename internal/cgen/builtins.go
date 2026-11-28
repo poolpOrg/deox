@@ -39,6 +39,10 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "prelude.List.push":
 		elem := sig.Recv.Type.(*types.Named).Args[0]
 		body = fmt.Sprintf("if (self->len == self->cap) %s((dx_list_raw *)self, sizeof(%s));\n\tself->items[self->len++] = p_x;", listGrowFn(elem), g.cType(elem))
+	case "prelude.List.push_within":
+		// push without the growth: a full list hands the value back.
+		rt := g.cType(sig.Result)
+		body = fmt.Sprintf("if (self->len == self->cap) return (%s){ .tag = 1, .u.v_Err = { ._0 = p_x } };\n\tself->items[self->len++] = p_x;\n\treturn (%s){ .tag = 0 };", rt, rt)
 	case "prelude.List.get":
 		rt := g.cType(sig.Result)
 		body = fmt.Sprintf("if (p_i >= self.len) return %s;\n\treturn %s;", g.optNone(sig.Result), g.optSome(sig.Result, "self.items[p_i]"))

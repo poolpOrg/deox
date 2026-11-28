@@ -361,6 +361,17 @@ func intKindOf(t types.Type) (intKind, bool) {
 	return intKind{}, false
 }
 
+// constKindOf is intKindOf for a value that is only made, never
+// operated on: a constant or a default, which a Secret[T] of an
+// integer may be too. The operators on secrets have their own
+// semantics (comparisons give masks), so intKindOf refuses them.
+func constKindOf(t types.Type) (intKind, bool) {
+	if e := types.SecretElem(t); e != nil {
+		return intKindOf(e)
+	}
+	return intKindOf(t)
+}
+
 func evalBool(t types.Type) bool {
 	b, ok := types.Underlying(t).(*types.Basic)
 	return ok && b.Kind == types.Bool && !types.IsSecret(t)
@@ -673,7 +684,7 @@ func (ev *evaluator) elem(v *Value, i int, el ast.Expr, t types.Type) bool {
 }
 
 func (ev *evaluator) intConst(e ast.Expr, n *big.Int, t types.Type) *Value {
-	k, ok := intKindOf(t)
+	k, ok := constKindOf(t)
 	if !ok {
 		return ev.fail(e, "a constant of type %s is not evaluated at build time yet", t)
 	}
@@ -1089,7 +1100,7 @@ func (ev *evaluator) structLit(x *ast.StructLit) *Value {
 func (ev *evaluator) zero(n ast.Node, t types.Type) *Value {
 	switch u := types.Underlying(t).(type) {
 	case *types.Basic:
-		if _, ok := intKindOf(t); ok || evalBool(t) {
+		if _, ok := constKindOf(t); ok || evalBool(t) {
 			return &Value{}
 		}
 	case *types.Array:

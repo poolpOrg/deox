@@ -1,0 +1,391 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Post-quantum cryptography: a design sketch · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../docs/README.html" aria-current="page">Docs</a>
+    <a href="../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>postquantum.md</b></nav>
+<main>
+<h1 id="post-quantum-cryptography-a-design-sketch"><a href="#post-quantum-cryptography-a-design-sketch">Post-quantum cryptography: a design sketch</a></h1>
+<p>Status: a sketch, not a decision. Nothing below is built. It is
+written to find out whether ML-KEM (FIPS 203) and ML-DSA (FIPS 204)
+can be written in deoxlang under <code>Secret[T]</code> (docs/secrets.md), so that
+the checker holds them to constant time, and checked against NIST's
+own vectors, as the library's other cryptography is checked against
+published answers (issue #71).</p>
+<h2 id="why"><a href="#why">Why</a></h2>
+<p>A key agreed today by <code>x25519</code> or <code>ecdh</code>, and recorded by whoever
+watched the wire, is read the day a large enough quantum computer
+factors the discrete logarithm away. Signatures have longer to wait,
+since a forged signature must be made before it is checked, but
+whatever has to be trusted for decades (firmware, a root, a document)
+has the same problem. NIST published its answers in August 2024:
+ML-KEM, a key encapsulation mechanism from Kyber, and ML-DSA, a
+signature from Dilithium, both over module lattices; and SLH-DSA, a
+signature from SPHINCS+ that rests on hashes alone.</p>
+<p>The rest of the world has moved. Chrome, Firefox, Cloudflare and
+OpenSSL 3.5 offer X25519MLKEM768 first in a TLS 1.3 handshake, and
+OpenSSL 3.5 and later have ML-KEM, ML-DSA and SLH-DSA behind EVP. Go
+has <code>crypto/mlkem</code> (768 and 1024) in its standard library since 1.24,
+written in Go, and negotiates the hybrid in <code>crypto/tls</code> by default;
+ML-DSA is in its FIPS module. Rust has the RustCrypto <code>ml-kem</code> and
+<code>ml-dsa</code> crates, and <code>aws-lc-rs</code> binds AWS-LC's. BoringSSL and AWS-LC
+carry their own C; liboqs collects every candidate for experiments.
+Python's <code>cryptography</code> reaches them through OpenSSL.</p>
+<p>A cryptographer looking at deoxlang today finds the classical
+algorithms and none of these: <code>htdocs/personas.html</code> says so in its
+"Not yet a fit" list.</p>
+<h2 id="where-it-goes"><a href="#where-it-goes">Where it goes</a></h2>
+<p>SPEC §8.2 draws the line: "what is small, fixed and checkable against
+published answers is written in the language, and what is large and
+attacked through its edge cases is the system's". ML-KEM and ML-DSA
+are on the first side. Each is a few hundred lines over SHA-3, with
+no parsing of hostile formats beyond fixed-length byte strings, three
+parameter sets, and NIST's ACVP vectors to check every one against.
+They are exactly the kind of code <code>Secret[T]</code> was written for:
+straight-line arithmetic on secrets, where the known attacks were
+timing ones (KyberSlash, a division by <code>q</code> of a secret, in 2024; and
+the clang that turned the reference decoding's mask into a branch).</p>
+<p>Binding OpenSSL's instead, through <code>pkey</code>, would be less code and is
+the wrong trade. It needs OpenSSL 3.5, which no LTS distribution
+shipped until 2025 and LibreSSL does not have; it makes a program
+that only wants a KEM link libcrypto; and it gives up the one thing
+deoxlang can offer that the others cannot, a constant-time promise
+the compiler checks. OpenSSL remains the reference the tests compare
+with.</p>
+<p>So: <code>std/crypto/mlkem</code> and <code>std/crypto/mldsa</code>, in deoxlang, beside
+<code>x25519</code> and <code>ed25519</code>. The hybrid in TLS is OpenSSL's, since <code>tls</code>
+is OpenSSL's; what <code>tls</code> needs is a way to name groups and to say
+which one was used. SLH-DSA is a later, optional step.</p>
+<h2 id="the-idea"><a href="#the-idea">The idea</a></h2>
+<p>Both packages take the shape of the ones beside them: keys as typed
+values made from seeds, bytes in and out as strings at the boundary,
+secrets inside, and a doc comment that says what is promised about
+time and lists every <code>declassify</code>.</p>
+<pre class="code">import "crypto/mlkem"
+
+// The receiver: a key pair from 64 random bytes.
+let dk = mlkem.generate768()
+let ek = dk.encapsulation_key()
+send(ek.bytes())                                    // 1184 bytes
+
+// The sender, with the receiver's encapsulation key.
+let ek = mlkem.encapsulation_key768(received)?      // checked, FIPS 203 §7.2
+let (shared, ct) = ek.encapsulate()                 // 32 bytes, 1088 bytes
+send(ct)
+
+// The receiver again.
+let shared = dk.decapsulate(ct)?                    // the same 32 bytes</pre>
+<pre class="code">import "crypto/mldsa"
+
+let sk = mldsa.generate65()
+let pk = sk.public_key()
+let sig = sk.sign(msg, "")?                         // hedged; "" is the context
+assert(mldsa.verify65(pk.bytes(), msg, sig, ""))</pre>
+<h3 id="ml-kem"><a href="#ml-kem">ML-KEM</a></h3>
+<ul>
+<li><strong>All three parameter sets</strong>, 512, 768 and 1024, as three key types
+each (<code>DecapsulationKey768</code>, <code>EncapsulationKey768</code>, and so on) over
+one implementation generic over <code>K: size</code>, the module's rank. Go
+leaves 512 out; here it costs a type and a table of vectors, and
+ACVP tests it.</li>
+<li><strong>A decapsulation key is its seed</strong>, <code>d || z</code>, 64 bytes, as FIPS 203
+§7.1 allows and the IETF's key formats prefer: <code>dk.seed()</code> gives it,
+<code>mlkem.decapsulation_key768(seed)</code> takes it. The expanded key of
+FIPS 203 (2400 bytes for 768) is what the key holds in memory, and
+<code>dk.bytes()</code> gives it for the protocols that want it, with
+<code>mlkem.decapsulation_key768_expanded(b)</code> running the check of §7.3
+(the hash of the encapsulation key inside it).</li>
+<li><strong>An encapsulation key is checked when it is read</strong>: the modulus
+check of §7.2, that every coefficient decodes below <code>q</code>. A key that
+fails is an <code>Error</code>, not a panic.</li>
+<li><strong>Decapsulation never fails on a well-formed ciphertext.</strong> A
+ciphertext of the right length that was tampered with gives the
+implicit rejection key <code>J(z || c)</code>, as §6.3 says, picked by a mask;
+<code>?</code> is only for a ciphertext of the wrong length.</li>
+<li>**The randomness is <code>rand</code>'s.** The deterministic forms that ACVP
+needs, key generation from <code>(d, z)</code> and encapsulation from <code>m</code>, are
+private functions the package's tests call; only seeds are public.</li>
+</ul>
+<p>Inside, a polynomial is <code>[256]Secret[i16]</code> for a secret one and
+<code>[256]i16</code> for the public matrix and keys, in Montgomery form as the
+reference implementation and Go's are. The arithmetic is <code>i16</code> and
+<code>i32</code> wrapping forms with Barrett and Montgomery reduction; the NTT is
+the reference's, its zetas a table of public constants. What the
+checker refuses is what the attacks used:</p>
+<ul>
+<li>**Compression divides by <code>q</code>.** <code>Compress_d(x)</code> is
+<code>round(2^d * x / q)</code>; written with <code>/</code> on a secret it is refused
+(§"Division and remainder" of docs/secrets.md), and the fix is the
+multiplication by <code>floor(2^k / q)</code> and a shift that the patched
+reference uses. The package's test of every <code>x</code> below <code>q</code> for every
+<code>d</code> holds the two to the same answer.</li>
+<li><strong>The final selection of decapsulation</strong> compares the re-encrypted
+ciphertext with the one received by <code>subtle.equal_secrets</code>, a mask,
+and chooses <code>K'</code> or <code>K̄</code> with <code>subtle.choose_secret</code>; written as
+<code>if c == c2</code> it does not compile.</li>
+<li><strong>Sampling.</strong> <code>SampleNTT</code> rejects candidates from SHAKE128 of the
+public <code>ρ</code>, and branches on them, which is fine: the matrix is
+public. <code>SamplePolyCBD</code> of a secret seed is bit counting, without a
+branch.</li>
+</ul>
+<h3 id="ml-dsa"><a href="#ml-dsa">ML-DSA</a></h3>
+<ul>
+<li><strong>All three parameter sets</strong>, 44, 65 and 87, as with ML-KEM: a
+private key is its 32-byte seed <code>ξ</code> (<code>sk.seed()</code>,
+<code>mldsa.private_key65(seed)</code>), with the expanded encoding of FIPS 204
+§7.2 as <code>sk.bytes()</code> for the protocols that want it.</li>
+<li><strong>Signing is hedged by default</strong>, with 32 fresh random bytes as
+§3.4 recommends, and <code>sign_deterministic</code> for the protocols that
+want the same signature twice. Both take the context string of
+§5.2, up to 255 bytes, <code>""</code> for none; a longer one is an <code>Error</code>.</li>
+<li><strong>Pure ML-DSA only.</strong> HashML-DSA and the external-μ form are an
+open question below.</li>
+<li><strong>Verification is public</strong> and takes bytes, like <code>ed25519.verify</code>:
+<code>mldsa.verify65(public, msg, sig, ctx) -&gt; bool</code>.</li>
+</ul>
+<p>Under <code>Secret[T]</code> the signing loop is where the care goes. A candidate
+<code>z</code> is rejected when its norm or that of <code>r0</code> is too large, and the
+loop runs again: FIPS 204 notes that the decision to reject may be
+made public, since a rejected candidate is thrown away. So each
+attempt computes both norms by masks and declassifies one bit, the
+only <code>declassify</code> in the loop; the count of attempts is public, as it
+is in every implementation. <code>Decompose</code> divides by <code>2γ2</code>, and is
+written by multiplication and shift for both values of <code>γ2</code>, as Go's
+is. <code>MakeHint</code> is over secrets, and the hints become public with the
+signature they are part of.</p>
+<p>A private key of ML-DSA-87 holds <code>s1</code>, <code>s2</code> and <code>t0</code> in NTT form, some
+23 KiB, and the matrix <code>A</code> is 56 KiB more. A task's stack is 256 KiB
+(SPEC §6.1) and a key is a value that is passed and copied, so the key
+keeps its vectors in <code>List</code>s, which <code>Secret[T]</code>'s step 4 wipes when
+they are dropped, and <code>A</code> is not stored at all: it is expanded from
+<code>ρ</code> an entry at a time where it is used, as the reference's low-memory
+forms do. That keeps signing within a few tens of KiB of stack. The
+cost is SHAKE128 over <code>ρ</code> on every signature, which Go also pays.</p>
+<h3 id="sha-3-over-secrets"><a href="#sha-3-over-secrets">SHA-3 over secrets</a></h3>
+<p>Both standards feed secrets to SHA-3: ML-KEM's <code>G(d || k)</code> and
+<code>J(z || c)</code> and its PRF, and nearly every call of ML-DSA's <code>H</code>.
+<code>std/crypto/sha3</code> today holds its state in <code>[25]u64</code>, so a secret fed
+to it must be declassified first, which is the one thing a
+<code>declassify</code> must not be used for. Keccak-f is xors, ands, nots and
+rotations by constants, every one of which <code>Secret[T]</code> allows, so the
+change is the state's type: <code>[25]Secret[u64]</code> and a buffer of
+<code>Secret[u8]</code>, with secret forms to feed and read it:</p>
+<pre class="code">let mut h = sha3.new512()
+h.update_secret(seed[..])                 // []Secret[u8]
+let mut out: [64]Secret[u8] = [64]Secret[u8]{}
+h.sum_secret_into(&amp;out)
+
+let mut x = sha3.new_shake256()
+x.update_secret(key[..])
+let mut o = x.xof()
+o.read_secret(buf[..])                    // fills a []Secret[u8]</pre>
+<p>The public functions are unchanged and declassify where their output
+leaves, once each; <code>update</code> of a public string takes it into the
+secret state as any public value is taken where a secret is wanted.
+The state is then wiped at the end of every scope that held a hasher,
+which closes the gap the package's doc admits today ("the state,
+which holds the key of a KMAC, is not wiped"). The cost of the wipe is
+a 200-byte store per hasher, measured in step 1.</p>
+<h2 id="hybrid-key-exchange"><a href="#hybrid-key-exchange">Hybrid key exchange</a></h2>
+<p>In TLS the hybrid is OpenSSL's business: X25519MLKEM768 is a named
+group, and OpenSSL 3.5 and later offer it first by default. What <code>tls</code>
+lacks is a way to choose the groups and to see the outcome:</p>
+<pre class="code">let mut cfg = tls.config()
+cfg.groups = ["X25519MLKEM768", "X25519"]   // OpenSSL's names, in order
+let conn = tls.dial("example.com:443", cfg)?
+print(conn.group())                          // "X25519MLKEM768"</pre>
+<p><code>groups</code> empty means the library's default, as today.
+<code>SSL_CTX_set1_groups_list</code> takes the list; an unknown name is an
+error at <code>dial</code> or <code>listen</code> with the library's reason, so a program
+that demands the hybrid from an OpenSSL older than 3.5 hears so
+rather than silently getting X25519. <code>conn.group()</code> is
+<code>SSL_group_to_name(SSL_get_negotiated_group())</code>, both OpenSSL 3.0.</p>
+<p>A program that builds its own protocol and wants the hybrid outside
+TLS has <code>mlkem</code> and <code>x25519</code> and an <code>hkdf</code>: the combination is three
+lines, and which one to offer as a function (the TLS concatenation,
+or the CFRG's X-Wing) is an open question.</p>
+<h2 id="testing"><a href="#testing">Testing</a></h2>
+<p>Every table is written by a script, as the others are
+(<code>scripts/crypto_vectors.py</code>), from published files named with their
+commit:</p>
+<ul>
+<li><strong>ACVP.</strong> The JSON of NIST's ACVP server (<code>gen-val/json-files</code>):
+<code>ML-KEM-keyGen-FIPS203</code>, <code>ML-KEM-encapDecap-FIPS203</code> (encapsulation,
+decapsulation, and the key checks of §7.2 and §7.3),
+<code>ML-DSA-keyGen-FIPS204</code>, <code>ML-DSA-sigGen-FIPS204</code> (deterministic and
+hedged with the given <code>rnd</code>, pure, with contexts) and
+<code>ML-DSA-sigVer-FIPS204</code>. Every case of every parameter set the
+packages implement passes; the cases of interfaces they do not
+(HashML-DSA, external μ) are counted and named as skipped.</li>
+<li><strong>C2SP/CCTV.</strong> The accumulated vectors of ML-KEM, ten thousand
+pseudo-random key generations, encapsulations and decapsulations
+hashed into one SHAKE128 digest, and the "unlucky" vectors that
+reach the rare rejection paths of <code>SampleNTT</code>; and for ML-DSA the
+vectors for the rare paths of signing, where they exist.</li>
+<li><strong>Wycheproof.</strong> Its <code>mlkem_*</code> and <code>mldsa_*</code> files: malformed keys,
+ciphertexts and signatures, each with the answer it expects.</li>
+<li><strong>OpenSSL.</strong> Where <code>openssl</code> is 3.5 or later, a Go test in
+internal/cgen beside <code>pubkey_interop_test.go</code> generates keys on one
+side and uses them on the other, both ways: OpenSSL decapsulates
+what <code>mlkem</code> encapsulated and the reverse; OpenSSL verifies what
+<code>mldsa</code> signed and the reverse. Older, it skips, saying why, and CI
+installs one that is new enough.</li>
+<li><strong>Constant time.</strong> <code>TestSecrets</code> holds the checker to refusing a
+copy of the decapsulation with <code>/</code> in <code>Compress</code> and one with the
+final selection as an <code>if</code>. <code>@ct_test</code> (docs/secrets.md, step 5)
+times decapsulation of valid against tampered ciphertexts, and
+signing of two keys, once that step exists.</li>
+<li><strong>Speed.</strong> Key generation, encapsulation and decapsulation of
+ML-KEM-768, and signing and verifying of ML-DSA-65, as benchmarks
+against OpenSSL's on the same machine, in bench/RESULTS.md. Portable
+code with no SIMD is not expected to match AVX2 assembly; within a
+factor of two of Go's portable code is the aim.</li>
+</ul>
+<h2 id="alternatives-not-taken"><a href="#alternatives-not-taken">Alternatives not taken</a></h2>
+<ul>
+<li>**Bind OpenSSL's, through <code>pkey</code>.** Above: a new dependency for a
+small, fixed algorithm, no checked constant time, and no answer on
+older systems.</li>
+<li><strong>Generate the code</strong> from the reference C or from a verified
+implementation (libcrux's, extracted from F*). It would bring
+proofs, but of the C or Rust it was extracted to, not of deoxlang;
+the checker's rules are the proof here, and vectors the rest.</li>
+<li><strong>Kyber and Dilithium as submitted.</strong> The round-3 versions differ
+from the standards in their hashing and their encodings, and
+interoperate with nothing deployed; only the FIPS versions.</li>
+<li>**One package, <code>pq</code>.** The library names packages by algorithm
+(<code>x25519</code>, <code>ed25519</code>); <code>mlkem</code> and <code>mldsa</code> are what Go and OpenSSL
+call them.</li>
+</ul>
+<h2 id="how-it-would-be-built"><a href="#how-it-would-be-built">How it would be built</a></h2>
+<p>Each step is one pull request, and stands alone with its own tests.</p>
+<ol>
+<li>
+<p><strong>SHA-3 over secrets.</strong> <code>Sponge</code> holds <code>[25]Secret[u64]</code> and a
+buffer of <code>Secret[u8]</code>; <code>update_secret</code>, <code>sum_secret_into</code>,
+<code>read_secret</code> and their kin on <code>Hasher</code>, <code>Shake</code> and <code>Output</code>; the
+public forms unchanged, each declassifying its output once; the
+doc comment's line on wiping replaced by what is now true. Test:
+std/crypto/sha3's vectors pass unchanged; a new test feeds every
+function of the package the same inputs as public and as secret
+bytes, in one piece and split at every boundary of a block, and
+compares the outputs; <code>TestSecretWipe</code>'s pattern finds the wipe of
+a local <code>Hasher</code>; the benchmarks of <code>sha3</code> before and after are in
+the pull request, and a slowdown over 5% is a reason to stop.</p>
+<p><em>Done.</em> <code>Sponge</code> and <code>Output</code> hold <code>[25]Secret[u64]</code> and the
+buffer <code>[168]Secret[u8]</code>; <code>keccak</code> changed only in its parameter's
+type, and the C made of it is the same, line for line. The secret
+forms are <code>Hasher.update_secret</code>, <code>Hasher.sum_secret_into</code>,
+<code>Shake.update_secret</code> and <code>Output.read_secret</code>, which continues the
+same stream as <code>take</code>. The public outputs leave through one
+function, <code>public_lane</code>, the package's only <code>declassify</code>. A local
+hasher, Shake or Output is now wiped where its scope ends, by step
+4 of docs/secrets.md, which is the one change to the code a public
+hash runs: one store of some 200 bytes for each. The package's
+descriptors (<code>hash</code>, <code>hash512</code>, ...) are <code>Hasher</code>s built by a
+function and were static data; for them to stay so, the evaluator
+of docs/consteval.md now makes a <code>Secret[T]</code> from a constant or as
+a default and copies it, while an operator on one still leaves the
+value to start-up, since a comparison of secrets is a mask.
+Tests: sha3's vectors unchanged; <code>secret_bytes_hash_as_public_ones</code>
+and <code>secret_bytes_through_a_shake</code> in sha3_test.dx, every hash and
+both SHAKEs fed secret, public and mixed at both sides of every
+block boundary, read in secret and public pieces, and a cSHAKE;
+<code>TestSecretHasher</code> (internal/cgen/secret_test.go) finds the wipe of
+a local Hasher and Shake under both backends, holds <code>sha3.hash</code> to
+static data, and runs the digests; <code>TestEvalSecrets</code> in
+internal/checker holds the evaluator to the line above. The
+benchmarks could not be measured to 5% while this was built (load
+averages of 150 to 240); a release build hashing 64 KiB, run six
+times each way, interleaved, gave medians of 190 µs before and
+after.</p>
+</li>
+<li><strong>ML-KEM.</strong> <code>std/crypto/mlkem</code>, all three parameter sets, as above,
+with <code>scripts/crypto_vectors.py pq</code> writing
+<code>vectors_test.dx</code> from ACVP, CCTV and Wycheproof. Test: every
+vector; <code>Compress</code> and <code>Decompress</code> against exact rationals for
+every input; the OpenSSL interop test; <code>TestSecrets</code> refusing the
+two broken copies; the benchmarks.</li>
+<li><strong>ML-DSA.</strong> <code>std/crypto/mldsa</code>, all three parameter sets, pure,
+hedged and deterministic, with contexts. Test: every ACVP vector of
+the pure interface; Wycheproof's; the OpenSSL interop test both
+ways; a test that signing in a spawned task with the default stack
+succeeds for ML-DSA-87; the benchmarks.</li>
+<li><strong>TLS groups.</strong> <code>Config.groups</code> and <code>Conn.group()</code> in
+std/crypto/tls. Test: a handshake between <code>tls.dial</code> and
+<code>openssl s_server -groups X25519MLKEM768</code>, and between <code>tls.listen</code>
+and <code>openssl s_client</code>, that negotiates the hybrid and says so;
+one where the lists share nothing and the handshake fails with the
+library's reason; an unknown name refused at <code>dial</code>. Skipped below
+OpenSSL 3.5, saying why.</li>
+<li><strong>Timing tests.</strong> Once <code>@ct_test</code> exists (docs/secrets.md, step 5):
+decapsulation of valid against tampered ciphertexts, and signing
+with two different keys, each a <code>@ct_test</code> that passes under both
+backends at the release level.</li>
+<li><strong>SLH-DSA (optional).</strong> FIPS 205 over <code>sha3</code> and <code>sha256</code>, the
+twelve parameter sets or the few a protocol names. It is hashes
+alone and needs little of <code>Secret[T]</code> beyond step 1; it waits for
+someone who needs a signature whose security does not rest on
+lattices.</li>
+</ol>
+<h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
+<ul>
+<li><strong>Secrets at the boundary.</strong> The shared secret of <code>decapsulate</code> and
+the seeds of <code>seed()</code> leave as strings, declassified, as
+<code>x25519.shared</code> returns a string today. When docs/secrets.md's step
+7 settles how a migrated package hands a secret to its caller (a
+<code>[32]Secret[u8]</code> that <code>hkdf</code> takes, say), both packages follow; the
+functions here are written so that only their last line changes.</li>
+<li><strong>A hybrid KEM outside TLS.</strong> Whether <code>mlkem</code> offers the
+combination as a function, and which: the concatenation of
+X25519MLKEM768 as TLS uses it, or X-Wing, the CFRG's KEM that hashes
+both secrets with the ciphertext and is what new protocols are being
+told to use. Neither blocks a step above.</li>
+<li><strong>HashML-DSA and external μ.</strong> FIPS 204 §5.4 signs a digest of the
+message, with the hash's OID bound in; the IETF's certificate
+profiles prefer pure ML-DSA, and external μ (the hash of the key and
+message computed elsewhere, as an HSM is given it) is what large
+messages use instead. Leaving both out until a user names one is the
+proposal.</li>
+<li><strong>Key formats.</strong> PKCS #8 and SubjectPublicKeyInfo for both, as the
+LAMPS documents define them (the seed form of a private key, the
+expanded form, or both), as <code>ed25519</code> reads and writes RFC 8410's.
+It needs only DER, which the library writes in the language, and is
+a step after 3 if wanted; certificates signed with ML-DSA are
+<code>x509</code>'s, and so OpenSSL's.</li>
+<li><strong>ML-KEM-512.</strong> Included above because it is free; if nothing ever
+uses it, it is three types and a table to maintain.</li>
+</ul>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

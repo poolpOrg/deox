@@ -1,0 +1,62 @@
+// A library C calls (docs/mobile.md): TestCArchive builds it with
+// -buildmode=c-archive and links it into host.c.
+import "ffi"
+
+fn squares(n: int) -> List[int] {
+    let mut out = List[int]()
+    for i in 0..n {
+        out.push(i * i)
+    }
+    return out
+}
+
+// Computed by the package's initialiser, when the library starts.
+let table = squares(10)
+
+@export("greet_version")
+let version: i32 = 3
+
+@c struct Point {
+    x: f64
+    y: f64
+}
+
+@export("greet_add")
+fn add(a: ffi.c_int, b: ffi.c_int) -> ffi.c_int {
+    return a + b
+}
+
+@export("greet_square")
+fn square(i: int) -> int {
+    return table[i as size]
+}
+
+@export("greet_norm2")
+fn norm2(p: *Point) -> f64 {
+    unsafe {
+        return (*p).x * (*p).x + (*p).y * (*p).y
+    }
+}
+
+fn part(from: int, to: int, out: own chan int) {
+    let mut s = 0
+    for i in from..to {
+        s += i
+    }
+    out <- s
+}
+
+// Sums 0..n in four tasks, which send their parts on a channel: the
+// call parks, so it runs as a task of the library's scheduler.
+@export("greet_sum")
+fn sum(n: int) -> int {
+    let parts = chan int(4)
+    for k in 0..4 {
+        spawn part(n * k / 4, n * (k + 1) / 4, parts.copy())
+    }
+    let mut total = 0
+    for _ in 0..4 {
+        total += (<-parts) or 0
+    }
+    return total
+}

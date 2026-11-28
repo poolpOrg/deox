@@ -1,0 +1,410 @@
+# iOS and Android libraries: a design sketch
+
+Status: a sketch, not a decision. Step 1 of "How it would be built" is
+done, and its *Done* paragraph says what was built and how it is
+tested; the rest is not implemented. It was
+written to find out what it takes for a deoxlang library to run inside
+an iOS or an Android app, called from Swift or Kotlin through the C
+ABI, and how much of that is a new build mode rather than new targets.
+A user interface written in deoxlang is not part of it (see "How far
+to go").
+
+## Why
+
+The website's persona list says it plainly: "Mobile, desktop GUIs and
+machine learning: not covered yet." A team that writes its protocol,
+its storage format or its crypto once wants the same code on the
+server, the desktop and the phone. In C that is the norm (SQLite,
+libsodium, zstd); in Rust it is a staticlib and uniffi; in Go it is
+gomobile. deoxlang has most of the pieces and none of the whole:
+
+- **Exports are in.** `@export("name")` gives a top-level function with
+  C's representation throughout a C symbol (SPEC §9), and its C face
+  (`exportFunc`, `internal/cgen/placement.go`) already runs the body
+  through `dx_callback_call`: on the task's stack when C called from a
+  task, and on a stack the thread borrows, kept for its next call, when
+  C called from a thread of its own.
+- **The library build mode is not.** SPEC §9.1 says so: "the build mode
+  that writes a library is not" in. A hosted build always writes an
+  executable whose C `main` (`emitMain`, `internal/cgen/gen.go`) calls
+  `dx_init` and `dx_run`, which starts the scheduler, runs the
+  packages' initialisers on the main task and ends the process when it
+  returns. Without `main` nothing starts the scheduler, nothing runs the
+  initialisers, and an exported function that parks (a receive, a
+  sleep, a read on a socket) has no worker to park to.
+- **The targets are not.** `internal/target` knows linux, darwin, the
+  BSDs, windows, none and wasi. An iOS object is not a macOS object
+  (another platform in the Mach-O load commands, another SDK), and an
+  Android one is not a glibc one (bionic, and the NDK's own sysroot).
+- **Nothing builds a sample app.** No CI job has an Xcode project or a
+  Gradle build in it.
+
+The first of these is not about phones at all. A C-ABI library is what
+a Python extension, a Node addon, a plugin of a desktop app or a C
+program that wants deoxlang's `json` or `zstd` needs too. It is also
+what can be built and tested on Linux in CI today, so it comes first.
+
+## How other languages do it
+
+**Go.** `-buildmode=c-archive` and `-buildmode=c-shared` write a `.a`
+or a `.so`/`.dylib` and a header of the `//export` functions.
+`GOOS=android` and `GOOS=ios` are systems of their own that imply the
+`linux` and `darwin` build tags, so a `_linux.go` file builds for
+Android. The runtime starts from a constructor in `.init_array` (or
+the Mach-O equivalent) on a thread of its own, and an exported call
+waits for it. A call from a thread Go did not start takes an "extra M"
+(`needm`): the calling thread itself runs the goroutine, and when it
+blocks, it is that thread that blocks while the others run on. gomobile
+`bind` then generates Java and Objective-C wrappers over the exports,
+with strings, byte slices and interfaces translated, and packages an
+`.aar` or an `.xcframework`.
+
+**Rust.** Targets `aarch64-apple-ios`, `aarch64-apple-ios-sim`,
+`aarch64-linux-android` and `x86_64-linux-android`, with
+`crate-type = ["staticlib"]` for iOS and `["cdylib"]` for Android
+(Kotlin's `System.loadLibrary` loads a shared library). In `cfg`,
+Android is `target_os = "android"`, not `linux`, and the simulator is
+`target_abi = "sim"`. No runtime, so nothing to start: an async runtime
+is started by the library's own code. Mozilla's uniffi generates the
+Swift and Kotlin bindings from an interface description; cargo-ndk
+drives the NDK's clang.
+
+**Zig.** `aarch64-ios`, `aarch64-ios-simulator`, `aarch64-linux-android`:
+the simulator and Android are an ABI of their system, as glibc and
+musl are of Linux. Zig carries no iOS SDK and no bionic, so it needs
+Xcode's and the NDK's.
+
+**Nim.** Compiles to C as deoxlang's C backend does, with
+`--app:staticlib` and `--os:ios`/`--os:android`. The host must call
+`NimMain()` before anything else, and forgetting to is the classic
+crash of Nim on mobile.
+
+**Kotlin/Native and Swift** go the other way round (Kotlin compiled for
+iOS, Swift for Android) and are not a model here.
+
+What they agree on: the library is a static archive for iOS and a
+shared library for Android; the foreign language reaches it through the
+C ABI; a binding generator over that is a separate, later tool; and
+the system's own toolchain (Xcode's clang, the NDK's clang) does the
+compiling. Where they differ is how a runtime starts and how a call
+from a thread the runtime does not own is run.
+
+## The design
+
+### A library build mode
+
+```
+deox build -buildmode=c-archive -o libgreet.a ./greet
+deox build -buildmode=c-shared  -o libgreet.so ./greet
+```
+
+Go's spelling, which SPEC §9.1 already cites, so that a reader who
+knows one knows the other. The default, `-buildmode=exe`, is today's
+build. `c-archive` writes a static archive of the program's units and
+the runtime's objects; `c-shared` a shared library (`.so`, `.dylib`),
+everything compiled position-independent. Both write a header beside
+the library, `libgreet.h` for `-o libgreet.a`, declaring each exported
+function and value with C's standard types (`int32_t`, `double`,
+`void *`, the `@c` structs it names) and nothing of the runtime's.
+
+The package built is any package with at least one `@export`. A `main`
+in it is refused: a library has no entry point of its own, and a `main`
+that never runs would be a lie. Both are driver errors with their fix:
+
+```
+deox build -buildmode=c-archive: greet has a main function, and a library has none; remove it, or build an executable without -buildmode
+deox build -buildmode=c-archive: greet exports nothing, so C could call nothing in the library; add @export("name") to the functions C calls
+```
+
+A test of the package is `deox test`, as for any package. The library
+is what `deox build` writes; nothing else changes.
+
+### Starting the runtime
+
+The runtime starts on the first call into the library: every exported
+function's C face begins with `dx_lib_enter()`, which is a
+`pthread_once` of `dx_lib_start` and a load once it has run. That
+starts the scheduler as `dx_run` does, but with every worker on a
+thread of its own, none on the caller's, and no main task: it runs the
+packages' initialisers as one task and waits for it, then returns.
+Nothing ends the process when no task is left; the library lives as
+long as the process that loaded it.
+
+Not a constructor, as Go has. Work in a static initialiser runs before
+the app's `main`, in an order the app does not choose, and Apple asks
+that it be kept to nothing. Not an explicit `greet_init()`, as Nim has:
+it is a call the host can forget, and every export would still have to
+check it. The cost of the lazy start is one load and a branch a call.
+
+`os.args()` is empty in a library, `os.exit` ends the app as it ends a
+program, and a panic aborts the app with its message and trace on
+standard error, which on Android is logcat's and on iOS the device
+log. A panic does not cross into Swift or Kotlin as an exception: as in
+Go and in Rust (where unwinding out of an `extern "C"` function aborts),
+the boundary is the end.
+
+### A call from a thread the runtime did not start
+
+Swift's main thread, a Grand Central Dispatch queue and a Kotlin
+coroutine dispatcher all call from threads that are not workers. Today
+such a call runs on a borrowed stack on the calling thread, which is
+right for code that never parks and wrong for code that does: there is
+no task to park and no worker to switch to. A library has to run both.
+
+The rule:
+
+- A call from a worker (C called back into the library while a task
+  was in a foreign call) is `dx_callback_call`, unchanged.
+- A call from any other thread to a function the checker has inferred
+  `@noblock` (docs/effects.md, step 1: nothing it reaches parks) runs
+  on the calling thread, on its borrowed stack, as today. This is the
+  common case of a library (parse, hash, compress, encode) and it costs
+  a stack switch.
+- Any other call is handed to the scheduler: the C face makes a task of
+  the thunk, readies it, and waits on a semaphore of the calling
+  thread's until the task has finished and stored its result. Parking,
+  `spawn`, channels, sockets and timers all work in it, since it is a
+  task like any other. It costs a wake-up of a worker and of the
+  caller, a few microseconds.
+
+A program that calls a parking export in a tight loop from Swift pays
+that every time; one that wants better calls a function that does the
+loop. Running the task on the calling thread itself, as Go's `needm`
+does, would save the hand-off and is an open question below: it needs
+a task that is bound to a thread, which the scheduler does not have.
+
+The calling thread blocks for the call's length either way. Calling a
+library function that does network I/O from iOS's main thread freezes
+the interface, as it would in C; Swift's `Task.detached` or a
+background `DispatchQueue` is the answer there, and the sample apps
+show it.
+
+### What a library must not do to its host
+
+A program owns its process; a library shares one. In both library
+modes the runtime:
+
+- does not set `SIGPIPE` to ignored (`deox_os_posix.c` does today) but
+  asks each socket not to raise it (`MSG_NOSIGNAL` on Linux and
+  Android, `SO_NOSIGPIPE` on Darwin);
+- installs no handler for a signal the program did not ask for, and
+  chains to the previous handler for one it did. Android's runtime
+  takes `SIGSEGV` for its own null checks; `libsigchain` puts a native
+  library's handler behind ART's, so chaining is enough;
+- reads its `DEOX_*` variables as a program does, which an app never
+  sets.
+
+### The targets
+
+Two new environments of systems that are already there, spelt as
+`linux-musl` is (SPEC §10): the environment is in the triple, the
+sysroot and the objects, so it is in the target's name and in every
+cache key, and it is not in file selection.
+
+| Target | Triple | Toolchain |
+|---|---|---|
+| `linux-android/arm64` | `aarch64-linux-android29` | the NDK's clang, from `$ANDROID_NDK_HOME` |
+| `linux-android/amd64` | `x86_64-linux-android29` | the same, for the emulator |
+| `darwin-ios/arm64` | `arm64-apple-ios15.0` | `xcrun --sdk iphoneos clang` |
+| `darwin-iossim/arm64` | `arm64-apple-ios15.0-simulator` | `xcrun --sdk iphonesimulator clang` |
+
+Android is Linux with bionic: epoll, `/proc` and the system calls of
+`std/os/*_linux.dx` are the same, and what differs is the C library's,
+which SPEC §8.5 already gives to the runtime ("what differs by C
+library is the runtime's business, in C, where the preprocessor
+knows"). iOS is Darwin with another SDK: kqueue, the arm64 context
+switch and `dladdr` are macOS's. So `_linux` files build for Android
+and `_darwin` files for iOS, as Go has it, and `@build(os == "linux")`
+holds on Android. What a phone does not have is the runtime's, under
+`__ANDROID__` and `TARGET_OS_IPHONE`:
+
+- no `/tmp` on Android: `os.temp_dir()` is `$TMPDIR` when set, which an
+  app's process has, and its fallback, `system_temp_dir` in
+  `std/os`, asks the runtime there rather than saying `/tmp`
+  (`/data/local/tmp` for a test binary run through adb);
+- `getrandom` is API 28 on bionic and `getentropy` iOS 10, both below
+  the minimums above;
+- `posix_spawn` exists on both and fails in the sandbox: `process`
+  returns the error, it does not need to be absent;
+- the panic trace reads symbols with `dladdr` on both, and Android's
+  `liblog` gets the message as well as standard error, since an app's
+  standard error goes nowhere by default.
+
+The driver finds the toolchain as it finds the others, and its
+preflight says what is missing: no NDK (`$ANDROID_NDK_HOME` unset, or
+the path to set), no Xcode or no iOS SDK (`xcode-select --install` is
+not enough: the Command Line Tools have no iOS SDK). `zig cc` is not
+used for these, since zig carries neither SDK.
+
+`deox test -target linux-android/amd64` runs the test binary in a
+running emulator through `adb push` and `adb shell`, as Go's
+`go_android_exec` does, and `deox test -target darwin-iossim/arm64`
+through `xcrun simctl spawn booted`. Every other test of a target that
+does not run here stays refused.
+
+Packages that bind a system library are the exception. `link "ssl"`
+finds no OpenSSL on either system: iOS has none and Android's
+BoringSSL is private. `https`, `wss` and what else binds OpenSSL do
+not link for a phone until an OpenSSL built for it is given with
+`$DEOX_OPENSSL_DIR`, which the driver already reads; the error at the
+link says so.
+
+### The sample apps
+
+`examples/mobile/` holds one app per platform, built in CI:
+
+- **iOS:** a SwiftUI app and its XCTest, in an Xcode project that
+  links `Greet.xcframework`, made with `xcodebuild -create-xcframework`
+  from the device and simulator archives. Swift imports the generated
+  header through a module map and calls the exports directly; strings
+  cross as a pointer and a length.
+- **Android:** a Kotlin app and its instrumented test, a Gradle build
+  that packages `libgreet.so` under `jniLibs/arm64-v8a` and
+  `jniLibs/x86_64`. Kotlin calls JNI, so the library's exports are
+  named as JNI looks them up, `Java_org_deox_greet_Greet_add`, taking
+  `*mut ffi.c_void` for the `JNIEnv *` and the class: no C between
+  them. A string in or out goes through `JNIEnv`'s functions, called
+  from deoxlang through the function table, which a small package in
+  the example wraps.
+
+CI builds the iOS app and runs its XCTest on a simulator on a macOS
+runner, and builds the Android app and runs its instrumented test on an
+x86-64 emulator on a Linux runner. Both are jobs that report without
+failing the workflow until they have been seen to pass, as the macOS
+and FreeBSD jobs were (SPEC §10's table).
+
+### How far to go
+
+This sketch stops at libraries. A deoxlang user interface on a phone is
+a toolkit binding (UIKit through the Objective-C runtime, Android's
+views through JNI), each a large library outside std, and #85 is
+deciding the same question for the desktop. The sample apps' interfaces
+are Swift and Kotlin; deoxlang is the logic under them, which is how
+Go, Rust and C reach phones today.
+
+A binding generator, gomobile's `bind` or uniffi, is not in it either.
+The header is generated; the Swift and Kotlin over it are written by
+hand in the examples. A generator would read the same exports and is a
+tool for after the exports have been used enough to know what they
+should carry (strings, lists, errors, callbacks).
+
+## Alternatives not taken
+
+- **New systems `android` and `ios`, as Go has, implying `linux` and
+  `darwin`.** The same file selection by another road, but a system that
+  implies another is a rule §8.5 does not have, and it would let
+  `@build(os == "linux")` be false on a Linux kernel. The environment
+  spelling exists already, for musl.
+- **New systems that do not imply the others, as Rust has.** Every
+  `_linux` file of std would need an `_android` twin or a condition,
+  for no difference in what they do.
+- **Running every foreign call on the scheduler.** Correct, and a
+  hand-off for each call of a hash function from Swift.
+- **Running every foreign call on the calling thread.** Fast, and
+  wrong for any function that parks.
+- **A constructor, or an explicit init function.** See "Starting the
+  runtime".
+
+## How it would be built
+
+Each step stands alone, with its own test:
+
+1. **`-buildmode=c-archive` on the hosted targets.** The flag, the
+   archive (`ar rcs` of the units and the runtime's objects), the
+   header, the two refusals; `dx_lib_enter` and `dx_lib_start` in
+   `runtime/deox.c`; a C face for each export that enters the
+   library and hands a call from a thread that is not a worker to the
+   scheduler, every call, `@noblock` or not. Touches `cmd/deox`
+   (`main.go`, `flags.go`), `internal/cgen` (`placement.go`, a library
+   entry in place of `emitMain`, the header) and the runtime. Test:
+   `TestCArchive` in `cmd/deox`: a C host links `libgreet.a`, includes
+   `libgreet.h` under `-Wall -Werror -pedantic`, and calls an export
+   that computes, one whose package initialiser set a value it reads,
+   and one that spawns tasks and receives from a channel, from its main
+   thread and from four threads of its own at once; under both
+   backends; each refusal with its message whole.
+
+   *Done.* `deox build -buildmode=c-archive` (flags.go, `libcmd.go`)
+   checks that the package has no `main` and exports something, sets
+   `Info.Library`, compiles the runtime and the units with `-DDX_LIB=1`,
+   which keeps their objects apart from a program's in the cache, and
+   archives them with `ar rcs` (`$AR`, `zig ar` or `llvm-ar` across
+   targets) where a program would be linked. Both generators write
+   `dx_lib_inits`, the packages' initialisers, in place of `main`
+   (`emitLibEntry`). `LibraryHeader` (`internal/cgen/header.go`)
+   spells numbers in `<stdint.h>`'s names, ffi's types in C's, raw
+   pointers (`*T` as `const T *`), `extern "c" fn` as typedefs and `@c`
+   structs with their attributes, and refuses anything else with what
+   it takes. In the runtime, `dx_run` is cut in three, the stacks'
+   sizes (`dx_stack_sizes`), the scheduler's state (`dx_sched_init`)
+   and a worker's thread (`dx_worker_start`), so that `dx_lib_start`,
+   under a `pthread_once` that `dx_callback_call` enters first, starts
+   every worker on a thread of its own and runs `dx_lib_inits` as a
+   task. A call from a thread with no task is `dx_lib_handoff`: a task
+   of the call, readied on the global queue, and a condition variable
+   the caller waits on. The export's C face, which already went
+   through `dx_callback_call`, did not change; under the LLVM backend
+   it was never written, since that generator did not seed the
+   exports, and now does. Tested by `TestCArchive` and
+   `TestCArchiveRefused` in `cmd/deox/carchive_test.go`, the library in
+   `testdata/carchive/greet` and the host in `testdata/carchive/host.c`:
+   the header compared whole and compiled under `-Wall -Werror
+   -pedantic -std=c11`, an exported value, a `@c` struct by pointer, a
+   table the initialiser made, and four tasks over a channel, called
+   from the main thread and from four threads at once, under both
+   backends; the refusals of a `main`, of no export, of a tuple
+   parameter, of `-cover`, of a freestanding target, of `c-shared` and
+   of an unknown mode.
+2. **The `@noblock` fast path, and the library's manners.** A call to an
+   export inferred `@noblock` runs on the calling thread; `SIGPIPE` left
+   alone in a library. Test: the C host of step 1 calls a `@noblock`
+   export a million times from four threads and checks on which thread
+   each ran; a benchmark of the call against the hand-off; a library
+   that writes to a closed socket leaves the host's `SIGPIPE` handler
+   as it was.
+3. **`-buildmode=c-shared`.** Position-independent objects, the runtime
+   included, under a cache key of their own; the shared library and its
+   header. Test: a C host that `dlopen`s `libgreet.so` (`.dylib` on
+   macOS) and calls the exports of step 1; two libraries built from
+   different packages loaded into one host, each with its own runtime.
+4. **`linux-android/arm64` and `linux-android/amd64`.** The target, the
+   NDK toolchain and its preflight, the runtime's bionic corners,
+   `deox test` through adb. Test: the selection and toolchain tables
+   of `cmd/deox/target_test.go`; every example cross-built where the
+   NDK is installed; in CI, std's tests and the examples' selftests run
+   in an x86-64 emulator.
+5. **`darwin-ios/arm64` and `darwin-iossim/arm64`.** The targets, the
+   `xcrun` toolchain and its preflight, the runtime's iOS corners,
+   `deox test` through `simctl`. Test: the tables of step 4; on the
+   macOS runner, std's tests and the examples' selftests run in a
+   simulator, and the device archive is built and linked.
+6. **The sample apps.** `examples/mobile/ios` and
+   `examples/mobile/android` as above, and their CI jobs. Test: the
+   apps' own tests, run in the simulator and the emulator.
+
+## Open questions
+
+- **Target names.** `linux-android` and `darwin-ios`/`darwin-iossim`
+  follow `linux-musl`, but the part after the hyphen has meant "the C
+  library" until now. The alternatives are above; this blocks step 4.
+- **Minimum versions.** Android API 29 (Android 10) is the first with
+  ELF thread-local storage, which the runtime's `__thread` variables
+  want in a shared library; below it the NDK emulates them, more
+  slowly. iOS 15 covers every device Apple still updates. Both are a
+  number in the triple, and a flag (`-android-api`, `-ios-version`)
+  could lower them. This blocks steps 4 and 5.
+- **Running a parking call on the calling thread.** A task bound to a
+  thread, whose park waits on the thread's semaphore and whose waker
+  signals it, would remove the hand-off, as Go's `needm` does, at the
+  cost of a second kind of task in the scheduler. Whether the
+  hand-off's microseconds ever matter on a phone is what step 2's
+  benchmark should say.
+- **Passing more than numbers.** Strings, byte buffers and owned values
+  across the boundary need a convention: a pointer and a length in, a
+  value C frees with a generated `greet_free` out. Settling it is the
+  first thing a binding generator needs, and the sample apps will show
+  what hurts.
+- **Stopping.** A library never stops its runtime. A plugin host that
+  unloads a shared library (`dlclose`) would need the workers ended
+  first; neither phone unloads an app's libraries, so it waits for
+  someone who does.

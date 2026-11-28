@@ -1,0 +1,393 @@
+// Vulkan through the FFI alone (docs/gpu.md, step 1): vulkan.h imported
+// as a package, a compute pipeline over three storage buffers, and a
+// SPIR-V module written out by hand that adds two of them into the
+// third. It prints the sums, or "no vulkan device" and exits 3 where
+// the loader finds none.
+//
+// The module is this assembly, through spirv-as --target-env vulkan1.1:
+//
+//                OpCapability Shader
+//                OpMemoryModel Logical GLSL450
+//                OpEntryPoint GLCompute %main "main" %gid
+//                OpExecutionMode %main LocalSize 1 1 1
+//                OpDecorate %gid BuiltIn GlobalInvocationId
+//                OpDecorate %arr ArrayStride 4
+//                OpMemberDecorate %buf 0 Offset 0
+//                OpDecorate %buf Block
+//                OpDecorate %a DescriptorSet 0
+//                OpDecorate %a Binding 0
+//                OpDecorate %b DescriptorSet 0
+//                OpDecorate %b Binding 1
+//                OpDecorate %c DescriptorSet 0
+//                OpDecorate %c Binding 2
+//        %void = OpTypeVoid
+//          %fn = OpTypeFunction %void
+//        %uint = OpTypeInt 32 0
+//       %v3int = OpTypeVector %uint 3
+//      %pv3int = OpTypePointer Input %v3int
+//         %gid = OpVariable %pv3int Input
+//         %arr = OpTypeRuntimeArray %uint
+//         %buf = OpTypeStruct %arr
+//        %pbuf = OpTypePointer StorageBuffer %buf
+//           %a = OpVariable %pbuf StorageBuffer
+//           %b = OpVariable %pbuf StorageBuffer
+//           %c = OpVariable %pbuf StorageBuffer
+//       %puint = OpTypePointer StorageBuffer %uint
+//        %zero = OpConstant %uint 0
+//        %main = OpFunction %void None %fn
+//       %entry = OpLabel
+//          %g3 = OpLoad %v3int %gid
+//           %i = OpCompositeExtract %uint %g3 0
+//          %pa = OpAccessChain %puint %a %zero %i
+//          %pb = OpAccessChain %puint %b %zero %i
+//          %pc = OpAccessChain %puint %c %zero %i
+//          %va = OpLoad %uint %pa
+//          %vb = OpLoad %uint %pb
+//          %vc = OpIAdd %uint %va %vb
+//                OpStore %pc %vc
+//                OpReturn
+//                OpFunctionEnd
+
+import "ffi"
+import "os"
+import vk "vulkan/vulkan.h"
+
+link "vulkan"
+
+let N: u32 = 8
+
+let ADD: [165]u32 = [
+    0x07230203, 0x00010300, 0x00070000, 0x00000019, 0x00000000, 0x00020011,
+    0x00000001, 0x0003000e, 0x00000000, 0x00000001, 0x0006000f, 0x00000005,
+    0x00000001, 0x6e69616d, 0x00000000, 0x00000002, 0x00060010, 0x00000001,
+    0x00000011, 0x00000001, 0x00000001, 0x00000001, 0x00040047, 0x00000002,
+    0x0000000b, 0x0000001c, 0x00040047, 0x00000003, 0x00000006, 0x00000004,
+    0x00050048, 0x00000004, 0x00000000, 0x00000023, 0x00000000, 0x00030047,
+    0x00000004, 0x00000002, 0x00040047, 0x00000005, 0x00000022, 0x00000000,
+    0x00040047, 0x00000005, 0x00000021, 0x00000000, 0x00040047, 0x00000006,
+    0x00000022, 0x00000000, 0x00040047, 0x00000006, 0x00000021, 0x00000001,
+    0x00040047, 0x00000007, 0x00000022, 0x00000000, 0x00040047, 0x00000007,
+    0x00000021, 0x00000002, 0x00020013, 0x00000008, 0x00030021, 0x00000009,
+    0x00000008, 0x00040015, 0x0000000a, 0x00000020, 0x00000000, 0x00040017,
+    0x0000000b, 0x0000000a, 0x00000003, 0x00040020, 0x0000000c, 0x00000001,
+    0x0000000b, 0x0004003b, 0x0000000c, 0x00000002, 0x00000001, 0x0003001d,
+    0x00000003, 0x0000000a, 0x0003001e, 0x00000004, 0x00000003, 0x00040020,
+    0x0000000d, 0x0000000c, 0x00000004, 0x0004003b, 0x0000000d, 0x00000005,
+    0x0000000c, 0x0004003b, 0x0000000d, 0x00000006, 0x0000000c, 0x0004003b,
+    0x0000000d, 0x00000007, 0x0000000c, 0x00040020, 0x0000000e, 0x0000000c,
+    0x0000000a, 0x0004002b, 0x0000000a, 0x0000000f, 0x00000000, 0x00050036,
+    0x00000008, 0x00000001, 0x00000000, 0x00000009, 0x000200f8, 0x00000010,
+    0x0004003d, 0x0000000b, 0x00000011, 0x00000002, 0x00050051, 0x0000000a,
+    0x00000012, 0x00000011, 0x00000000, 0x00060041, 0x0000000e, 0x00000013,
+    0x00000005, 0x0000000f, 0x00000012, 0x00060041, 0x0000000e, 0x00000014,
+    0x00000006, 0x0000000f, 0x00000012, 0x00060041, 0x0000000e, 0x00000015,
+    0x00000007, 0x0000000f, 0x00000012, 0x0004003d, 0x0000000a, 0x00000016,
+    0x00000013, 0x0004003d, 0x0000000a, 0x00000017, 0x00000014, 0x00050080,
+    0x0000000a, 0x00000018, 0x00000016, 0x00000017, 0x0003003e, 0x00000015,
+    0x00000018, 0x000100fd, 0x00010038,
+]
+
+fn check(r: ffi.c_int, what: string) {
+    if r != vk.VK_SUCCESS {
+        panic(f"vulkan: {what}: VkResult {r}")
+    }
+}
+
+fn main() {
+    unsafe {
+        let mut app = vk.VkApplicationInfo{
+            sType: vk.VK_STRUCTURE_TYPE_APPLICATION_INFO,
+            pNext: nil,
+            pApplicationName: nil,
+            applicationVersion: 0,
+            pEngineName: nil,
+            engineVersion: 0,
+            apiVersion: (1 << 22) | (1 << 12),  // VK_API_VERSION_1_1
+        }
+        let mut ici = vk.VkInstanceCreateInfo{
+            sType: vk.VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO,
+            pNext: nil,
+            flags: 0,
+            pApplicationInfo: &app,
+            enabledLayerCount: 0,
+            ppEnabledLayerNames: nil,
+            enabledExtensionCount: 0,
+            ppEnabledExtensionNames: nil,
+        }
+        let mut instance: *mut vk.VkInstance_T = nil
+        if vk.vkCreateInstance(&ici, nil, &instance) != vk.VK_SUCCESS {
+            print("no vulkan device")
+            os.exit(3)
+        }
+
+        // The first device; VK_INCOMPLETE says there were more.
+        let mut count: u32 = 1
+        let mut phys: *mut vk.VkPhysicalDevice_T = nil
+        let r = vk.vkEnumeratePhysicalDevices(instance, &count, &phys)
+        if (r != vk.VK_SUCCESS && r != vk.VK_INCOMPLETE) || count == 0 {
+            print("no vulkan device")
+            os.exit(3)
+        }
+
+        let mut families = [8]vk.VkQueueFamilyProperties{}
+        let mut nfam: u32 = 8
+        vk.vkGetPhysicalDeviceQueueFamilyProperties(phys, &nfam, &families[0])
+        let mut family: u32 = nfam
+        for f in 0..nfam {
+            if family == nfam && (families[f as size].queueFlags & vk.VK_QUEUE_COMPUTE_BIT as u32) != 0 {
+                family = f
+            }
+        }
+        if family == nfam {
+            print("no vulkan device")
+            os.exit(3)
+        }
+
+        let mut priority: ffi.c_float = 1.0
+        let mut qci = vk.VkDeviceQueueCreateInfo{
+            sType: vk.VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,
+            pNext: nil,
+            flags: 0,
+            queueFamilyIndex: family,
+            queueCount: 1,
+            pQueuePriorities: &priority,
+        }
+        let mut dci = vk.VkDeviceCreateInfo{
+            sType: vk.VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
+            pNext: nil,
+            flags: 0,
+            queueCreateInfoCount: 1,
+            pQueueCreateInfos: &qci,
+            enabledLayerCount: 0,
+            ppEnabledLayerNames: nil,
+            enabledExtensionCount: 0,
+            ppEnabledExtensionNames: nil,
+            pEnabledFeatures: nil,
+        }
+        let mut device: *mut vk.VkDevice_T = nil
+        check(vk.vkCreateDevice(phys, &dci, nil, &device), "vkCreateDevice")
+        let mut queue: *mut vk.VkQueue_T = nil
+        vk.vkGetDeviceQueue(device, family, 0, &queue)
+
+        // Three buffers of N u32 in memory the host sees, coherent so
+        // that no flush is needed either way.
+        let mut mem_props = vk.VkPhysicalDeviceMemoryProperties()
+        vk.vkGetPhysicalDeviceMemoryProperties(phys, &mem_props)
+        let bytes = (N * 4) as u64
+        let mut bci = vk.VkBufferCreateInfo{
+            sType: vk.VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+            pNext: nil,
+            flags: 0,
+            size: bytes,
+            usage: vk.VK_BUFFER_USAGE_STORAGE_BUFFER_BIT as u32,
+            sharingMode: vk.VK_SHARING_MODE_EXCLUSIVE,
+            queueFamilyIndexCount: 0,
+            pQueueFamilyIndices: nil,
+        }
+        let want = (vk.VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | vk.VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) as u32
+        let mut bufs: [3]*mut vk.VkBuffer_T = [nil, nil, nil]
+        let mut mems: [3]*mut vk.VkDeviceMemory_T = [nil, nil, nil]
+        let mut maps: [3]*mut u32 = [nil, nil, nil]
+        for k in 0..bufs.len() {
+            check(vk.vkCreateBuffer(device, &bci, nil, &bufs[k]), "vkCreateBuffer")
+            let mut req = vk.VkMemoryRequirements()
+            vk.vkGetBufferMemoryRequirements(device, bufs[k], &req)
+            let mut index: u32 = mem_props.memoryTypeCount
+            for t in 0..mem_props.memoryTypeCount {
+                let fits = (req.memoryTypeBits & ((1 as u32) << t)) != 0
+                if index == mem_props.memoryTypeCount && fits && (mem_props.memoryTypes[t as size].propertyFlags & want) == want {
+                    index = t
+                }
+            }
+            if index == mem_props.memoryTypeCount {
+                panic("vulkan: no host-visible, coherent memory")
+            }
+            let mut mai = vk.VkMemoryAllocateInfo{
+                sType: vk.VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+                pNext: nil,
+                allocationSize: req.size,
+                memoryTypeIndex: index,
+            }
+            check(vk.vkAllocateMemory(device, &mai, nil, &mems[k]), "vkAllocateMemory")
+            check(vk.vkBindBufferMemory(device, bufs[k], mems[k], 0), "vkBindBufferMemory")
+            let mut p: *mut ffi.c_void = nil
+            check(vk.vkMapMemory(device, mems[k], 0, bytes, 0, &p), "vkMapMemory")
+            maps[k] = ffi.as_ptr[u32](p)
+        }
+        for i in 0..N {
+            *ffi.ptr_at[u32](ffi.address(maps[0]) + (i * 4) as size) = i * 10
+            *ffi.ptr_at[u32](ffi.address(maps[1]) + (i * 4) as size) = i + 1
+            *ffi.ptr_at[u32](ffi.address(maps[2]) + (i * 4) as size) = 0
+        }
+
+        let mut code = ADD
+        let mut smci = vk.VkShaderModuleCreateInfo{
+            sType: vk.VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
+            pNext: nil,
+            flags: 0,
+            codeSize: (code.len() * 4) as ffi.c_size_t,
+            pCode: &code[0],
+        }
+        let mut module: *mut vk.VkShaderModule_T = nil
+        check(vk.vkCreateShaderModule(device, &smci, nil, &module), "vkCreateShaderModule")
+
+        let storage = vk.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER
+        let stage = vk.VK_SHADER_STAGE_COMPUTE_BIT as u32
+        let mut bindings: [3]vk.VkDescriptorSetLayoutBinding = [
+            vk.VkDescriptorSetLayoutBinding{ binding: 0, descriptorType: storage, descriptorCount: 1, stageFlags: stage, pImmutableSamplers: nil },
+            vk.VkDescriptorSetLayoutBinding{ binding: 1, descriptorType: storage, descriptorCount: 1, stageFlags: stage, pImmutableSamplers: nil },
+            vk.VkDescriptorSetLayoutBinding{ binding: 2, descriptorType: storage, descriptorCount: 1, stageFlags: stage, pImmutableSamplers: nil },
+        ]
+        let mut dslci = vk.VkDescriptorSetLayoutCreateInfo{
+            sType: vk.VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+            pNext: nil,
+            flags: 0,
+            bindingCount: 3,
+            pBindings: &bindings[0],
+        }
+        let mut set_layout: *mut vk.VkDescriptorSetLayout_T = nil
+        check(vk.vkCreateDescriptorSetLayout(device, &dslci, nil, &set_layout), "vkCreateDescriptorSetLayout")
+        let mut plci = vk.VkPipelineLayoutCreateInfo{
+            sType: vk.VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+            pNext: nil,
+            flags: 0,
+            setLayoutCount: 1,
+            pSetLayouts: &set_layout,
+            pushConstantRangeCount: 0,
+            pPushConstantRanges: nil,
+        }
+        let mut layout: *mut vk.VkPipelineLayout_T = nil
+        check(vk.vkCreatePipelineLayout(device, &plci, nil, &layout), "vkCreatePipelineLayout")
+
+        let entry = ffi.to_cstring("main")
+        let mut cpci = vk.VkComputePipelineCreateInfo{
+            sType: vk.VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
+            pNext: nil,
+            flags: 0,
+            stage: vk.VkPipelineShaderStageCreateInfo{
+                sType: vk.VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+                pNext: nil,
+                flags: 0,
+                stage: vk.VK_SHADER_STAGE_COMPUTE_BIT,
+                module: module,
+                pName: entry.ptr(),
+                pSpecializationInfo: nil,
+            },
+            layout: layout,
+            basePipelineHandle: nil,
+            basePipelineIndex: -1,
+        }
+        let mut pipeline: *mut vk.VkPipeline_T = nil
+        check(vk.vkCreateComputePipelines(device, nil, 1, &cpci, nil, &pipeline), "vkCreateComputePipelines")
+
+        let mut pool_size = vk.VkDescriptorPoolSize{ type: storage, descriptorCount: 3 }
+        let mut dpci = vk.VkDescriptorPoolCreateInfo{
+            sType: vk.VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
+            pNext: nil,
+            flags: 0,
+            maxSets: 1,
+            poolSizeCount: 1,
+            pPoolSizes: &pool_size,
+        }
+        let mut pool: *mut vk.VkDescriptorPool_T = nil
+        check(vk.vkCreateDescriptorPool(device, &dpci, nil, &pool), "vkCreateDescriptorPool")
+        let mut dsai = vk.VkDescriptorSetAllocateInfo{
+            sType: vk.VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
+            pNext: nil,
+            descriptorPool: pool,
+            descriptorSetCount: 1,
+            pSetLayouts: &set_layout,
+        }
+        let mut set: *mut vk.VkDescriptorSet_T = nil
+        check(vk.vkAllocateDescriptorSets(device, &dsai, &set), "vkAllocateDescriptorSets")
+        let whole: u64 = 0xFFFF_FFFF_FFFF_FFFF  // VK_WHOLE_SIZE
+        let mut infos: [3]vk.VkDescriptorBufferInfo = [
+            vk.VkDescriptorBufferInfo{ buffer: bufs[0], offset: 0, range: whole },
+            vk.VkDescriptorBufferInfo{ buffer: bufs[1], offset: 0, range: whole },
+            vk.VkDescriptorBufferInfo{ buffer: bufs[2], offset: 0, range: whole },
+        ]
+        for k in 0..infos.len() {
+            let mut write = vk.VkWriteDescriptorSet{
+                sType: vk.VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                pNext: nil,
+                dstSet: set,
+                dstBinding: k as u32,
+                dstArrayElement: 0,
+                descriptorCount: 1,
+                descriptorType: storage,
+                pImageInfo: nil,
+                pBufferInfo: &infos[k],
+                pTexelBufferView: nil,
+            }
+            vk.vkUpdateDescriptorSets(device, 1, &write, 0, nil)
+        }
+
+        let mut cpi = vk.VkCommandPoolCreateInfo{
+            sType: vk.VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
+            pNext: nil,
+            flags: 0,
+            queueFamilyIndex: family,
+        }
+        let mut cmd_pool: *mut vk.VkCommandPool_T = nil
+        check(vk.vkCreateCommandPool(device, &cpi, nil, &cmd_pool), "vkCreateCommandPool")
+        let mut cbai = vk.VkCommandBufferAllocateInfo{
+            sType: vk.VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
+            pNext: nil,
+            commandPool: cmd_pool,
+            level: vk.VK_COMMAND_BUFFER_LEVEL_PRIMARY,
+            commandBufferCount: 1,
+        }
+        let mut cmd: *mut vk.VkCommandBuffer_T = nil
+        check(vk.vkAllocateCommandBuffers(device, &cbai, &cmd), "vkAllocateCommandBuffers")
+        let mut cbbi = vk.VkCommandBufferBeginInfo{
+            sType: vk.VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+            pNext: nil,
+            flags: vk.VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT as u32,
+            pInheritanceInfo: nil,
+        }
+        check(vk.vkBeginCommandBuffer(cmd, &cbbi), "vkBeginCommandBuffer")
+        vk.vkCmdBindPipeline(cmd, vk.VK_PIPELINE_BIND_POINT_COMPUTE, pipeline)
+        vk.vkCmdBindDescriptorSets(cmd, vk.VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, 1, &set, 0, nil)
+        vk.vkCmdDispatch(cmd, N, 1, 1)
+        check(vk.vkEndCommandBuffer(cmd), "vkEndCommandBuffer")
+
+        let mut fci = vk.VkFenceCreateInfo{ sType: vk.VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, pNext: nil, flags: 0 }
+        let mut fence: *mut vk.VkFence_T = nil
+        check(vk.vkCreateFence(device, &fci, nil, &fence), "vkCreateFence")
+        let mut si = vk.VkSubmitInfo{
+            sType: vk.VK_STRUCTURE_TYPE_SUBMIT_INFO,
+            pNext: nil,
+            waitSemaphoreCount: 0,
+            pWaitSemaphores: nil,
+            pWaitDstStageMask: nil,
+            commandBufferCount: 1,
+            pCommandBuffers: &cmd,
+            signalSemaphoreCount: 0,
+            pSignalSemaphores: nil,
+        }
+        check(vk.vkQueueSubmit(queue, 1, &si, fence), "vkQueueSubmit")
+        check(vk.vkWaitForFences(device, 1, &fence, 1, 10_000_000_000), "vkWaitForFences")
+
+        let mut line = ""
+        for i in 0..N {
+            let v = *ffi.ptr_at[u32](ffi.address(maps[2]) + (i * 4) as size)
+            line = if i == 0 { f"{v}" } else { f"{line} {v}" }
+        }
+        print(line)
+
+        vk.vkDestroyFence(device, fence, nil)
+        vk.vkDestroyCommandPool(device, cmd_pool, nil)
+        vk.vkDestroyDescriptorPool(device, pool, nil)
+        vk.vkDestroyPipeline(device, pipeline, nil)
+        vk.vkDestroyPipelineLayout(device, layout, nil)
+        vk.vkDestroyDescriptorSetLayout(device, set_layout, nil)
+        vk.vkDestroyShaderModule(device, module, nil)
+        for k in 0..bufs.len() {
+            vk.vkUnmapMemory(device, mems[k])
+            vk.vkDestroyBuffer(device, bufs[k], nil)
+            vk.vkFreeMemory(device, mems[k], nil)
+        }
+        vk.vkDestroyDevice(device, nil)
+        vk.vkDestroyInstance(instance, nil)
+    }
+}

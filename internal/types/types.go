@@ -43,6 +43,8 @@ const (
 	U128
 	F32
 	F64
+	F16  // IEEE 754 binary16
+	BF16 // bfloat16: an f32's sign, exponent and top 7 bits of fraction
 	Rune
 	String
 	Bytes
@@ -82,7 +84,7 @@ var basicNames = []struct {
 	{Invalid, "invalid"}, {Bool, "bool"}, {Int, "int"}, {Uint, "uint"}, {Size, "size"}, {Offset, "offset"},
 	{I8, "i8"}, {I16, "i16"}, {I32, "i32"}, {I64, "i64"}, {I128, "i128"},
 	{U8, "u8"}, {U16, "u16"}, {U32, "u32"}, {U64, "u64"}, {U128, "u128"},
-	{F32, "f32"}, {F64, "f64"}, {Rune, "rune"}, {String, "string"}, {Bytes, "bytes"},
+	{F32, "f32"}, {F64, "f64"}, {F16, "f16"}, {BF16, "bf16"}, {Rune, "rune"}, {String, "string"}, {Bytes, "bytes"},
 	{Never, "never"},
 	{UntypedInt, "untyped int"}, {UntypedFloat, "untyped float"}, {UntypedNil, "untyped nil"},
 	{UntypedRune, "rune"},
@@ -101,7 +103,13 @@ func (b *Basic) IsInteger() bool {
 func (b *Basic) IsUnsigned() bool {
 	return b.Kind == Uint || b.Kind == Size || (b.Kind >= U8 && b.Kind <= U128)
 }
-func (b *Basic) IsFloat() bool   { return b.Kind == F32 || b.Kind == F64 || b.Kind == UntypedFloat }
+func (b *Basic) IsFloat() bool {
+	return b.Kind == F32 || b.Kind == F64 || b.Kind == F16 || b.Kind == BF16 || b.Kind == UntypedFloat
+}
+
+// IsHalf reports whether b is one of the 16-bit floats, which both
+// backends hold as their bits and compute through f32 (docs/f16.md).
+func (b *Basic) IsHalf() bool    { return b.Kind == F16 || b.Kind == BF16 }
 func (b *Basic) IsNumeric() bool { return b.IsInteger() || b.IsFloat() }
 func (b *Basic) IsOrdered() bool {
 	return b.IsNumeric() || b.Kind == String || b.Kind == Bytes || b.Kind == Rune || b.Kind == UntypedRune
@@ -182,7 +190,10 @@ type Signature struct {
 	Variadic     bool // extern only: C's `...` after Params
 	Result       Type // nil means no value
 	ResultBorrow bool
-	From         string
+	// ResultMut marks -> borrow mut T, index_mut's result: a place in
+	// its mut receiver, which the backends return as its address.
+	ResultMut bool
+	From      string
 	// Plain marks the type of a value with no environment: a named
 	// function, or a closure without captures. Such a value is
 	// shareable and copyable; the flag never appears in written types
@@ -537,7 +548,9 @@ func (t *Signature) String() string {
 	sb.WriteString(")")
 	if t.Result != nil {
 		sb.WriteString(" -> ")
-		if t.ResultBorrow && !IsArenaView(t.Result) {
+		if t.ResultMut {
+			sb.WriteString("borrow mut ")
+		} else if t.ResultBorrow && !IsArenaView(t.Result) {
 			// borrow Node and Option[borrow Node] say so themselves.
 			sb.WriteString("borrow ")
 		}
@@ -712,7 +725,7 @@ func Identical(a, b Type) bool {
 		return ok && x.Mut == y.Mut && x.Arena == y.Arena && Identical(x.Elem, y.Elem)
 	case *Signature:
 		y, ok := b.(*Signature)
-		if !ok || len(x.Params) != len(y.Params) || x.ResultBorrow != y.ResultBorrow || x.Extern != y.Extern || x.Variadic != y.Variadic {
+		if !ok || len(x.Params) != len(y.Params) || x.ResultBorrow != y.ResultBorrow || x.ResultMut != y.ResultMut || x.Extern != y.Extern || x.Variadic != y.Variadic {
 			return false
 		}
 		for i := range x.Params {
@@ -823,7 +836,7 @@ func Subst(t Type, m map[*TypeParam]Type) Type {
 	case *Ptr:
 		return &Ptr{Mut: x.Mut, Arena: x.Arena, Elem: Subst(x.Elem, m)}
 	case *Signature:
-		s := &Signature{Extern: x.Extern, TypeParams: x.TypeParams, ResultBorrow: x.ResultBorrow, From: x.From, Variadic: x.Variadic, Plain: x.Plain}
+		s := &Signature{Extern: x.Extern, TypeParams: x.TypeParams, ResultBorrow: x.ResultBorrow, ResultMut: x.ResultMut, From: x.From, Variadic: x.Variadic, Plain: x.Plain}
 		if x.Recv != nil {
 			s.Recv = &Param{Name: x.Recv.Name, Mode: x.Recv.Mode, Type: Subst(x.Recv.Type, m)}
 		}

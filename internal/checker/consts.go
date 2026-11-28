@@ -81,7 +81,17 @@ func (c *Checker) checkConstant(e ast.Expr, t types.Type) {
 	var f Folded
 	if isFloat {
 		var x float64
-		if b.Kind == types.F32 {
+		if b.IsHalf() {
+			// Rounded once into the 16-bit format, not through an
+			// f64, which would round twice (docs/f16.md). Both
+			// backends hold the bits, so an infinity is folded too.
+			x = types.RoundHalf(b.Kind, v.r)
+			if x == 0 && negZero(e) {
+				x = math.Copysign(0, -1)
+			}
+			c.info.Consts[e] = &Folded{Float: x, IsFloat: true}
+			return
+		} else if b.Kind == types.F32 {
 			x32, _ := v.r.Float32()
 			x = float64(x32)
 		} else {
@@ -356,4 +366,19 @@ func widerHint(n *big.Int, b *types.Basic) string {
 		}
 	}
 	return "; no integer type holds it"
+}
+
+// negZero reports whether a constant expression that folded to zero is
+// written as a negated one, -0.0, whose sign a float keeps.
+func negZero(e ast.Expr) bool {
+	for {
+		switch x := e.(type) {
+		case *ast.ParenExpr:
+			e = x.X
+			continue
+		case *ast.UnaryExpr:
+			return x.Op == token.SUB && !negZero(x.X)
+		}
+		return false
+	}
 }

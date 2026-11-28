@@ -86,7 +86,7 @@ are spelled. Last updated: 2026-11-28.
   interpolation (§19).
 - Keywords (reserved): `fn let mut pub if else for while loop match
   return break continue spawn select case chan defer errdefer unsafe
-  extern own ref weak discard or true false nil`. Using one
+  asm extern own ref weak discard or true false nil`. Using one
   as a name is an error that says so. `var` is reserved too, so that a
   `var x = ...` is told it is written `let mut x = ...`.
 - Contextual keywords: `with from in link borrow default where`, and
@@ -201,7 +201,7 @@ let q = Quad([1, 2, 3, 4]) as [4]u8
 
 ```
 int  uint  size  offset
-i8 i16 i32 i64 i128  u8 u16 u32 u64 u128  f32 f64
+i8 i16 i32 i64 i128  u8 u16 u32 u64 u128  f32 f64  f16 bf16
 f64[m / s]  i64[eur_cent]   // a number with a unit of measure: a type of its own,
                  // erased before code generation (SPEC §3.3, docs/units.md);
                  // the brackets hold names of units, *, /, ** with an integer, 1
@@ -286,6 +286,13 @@ fn (l: List[T]) get(i: size) -> borrow Option[T]            // from the receiver
 fn first(xs: []string) -> borrow string                     // from xs: a slice is a borrowed parameter
 fn pick(a: Table, b: Table, k: Key) -> borrow Row from a   // from a
 fn (s: Shape) area() -> f64                                // owned result
+```
+
+`-> borrow mut E` is a mutable borrow from a `mut` receiver, and only
+`index_mut` returns one, for `m[i] = x` (§14, SPEC §3.1):
+
+```
+fn (m: mut Matrix) index_mut(i: size, j: size) -> borrow mut f64
 ```
 
 ## 5b. Arguments by name, defaults, and a variadic part
@@ -915,6 +922,46 @@ implements it in the file beside the declaring one, `app_wasi.js` for
 `app_wasi.dx`, as `export function now_ms() { return performance.now(); }`;
 the parameters and result are bools and numbers (SPEC §9, docs/js.md).
 
+Inline assembly is an `asm` statement, in `unsafe`, with a block per
+architecture, `amd64`, `arm64` or `riscv64` (docs/asm.md). A block is
+its template, one or more strings joined by newlines and written
+first, then a line per operand, a `clobber(...)` of the registers it
+changes and does not output, and its `options(...)`:
+
+```
+let mut t: u64
+unsafe {
+    asm {
+        amd64 {
+            "rdtsc"
+            "shl rdx, 32"
+            "or rax, rdx"
+            out("rax") t
+            clobber("rdx")
+            options(nomem, nostack)
+        }
+        arm64 {
+            "mrs {t}, cntvct_el0"
+            t = out(reg) t
+            options(nomem, nostack, preserves_flags)
+        }
+    }
+}
+```
+
+An operand is `in(R) e`, `out(R) p`, `lateout(R) p`, `inout(R) p` or
+`inout(R) e => p`, where `R` is a register class, `reg` or the float
+class (`xmm_reg`, `vreg`, `freg`), or one register by its whole name,
+`"rax"`, `"x0"`, `"a0"`, and `p` is a mutable local, a field of one, or
+`_` for a register the block loses. `name = in(reg) e` names an
+operand for the template, which writes `{name}`, or `{name:e}` with a
+modifier, and `{{` for a brace. The options are `nomem`, `readonly`,
+`nostack`, `preserves_flags` and `noreturn`; without them a block is
+taken to read and write memory, change the flags and use the stack.
+Every block is checked whatever the target; a target whose
+architecture has no block is an error. The instructions are Intel's
+on amd64. Labels are numeric, `1:` and `jnz 1b`.
+
 A C header is imported as a package: its path ends in `.h`, and what it
 declares is read by clang when the program is built (SPEC §9), so no
 declaration is written by hand.
@@ -1021,7 +1068,9 @@ fallback  or
   (SPEC §8.2). On a type of the program's own, `m[i]` and `m[i, j]`
   call its method `fn (m: Matrix) index(i: size, j: size) -> borrow
   f64`, with as many indices as it takes; the result is a borrow of
-  `m`, read and not assigned (SPEC §3.1).
+  `m`. Where the element is changed (`m[i, j] = x`, `m[i, j] += x`,
+  `&m[i, j]`, a `mut` method on it) they call `fn (m: mut Matrix)
+  index_mut(i: size, j: size) -> borrow mut f64` instead (SPEC §3.1).
 - `t.0`, `t.1` select a tuple's elements by position, counted from
   zero: places to read, to assign through a mutable tuple (`t.0 = 1`),
   and to borrow, each on its own (`f(&t.0, &t.1)`). They nest, `t.1.0`,
@@ -1149,7 +1198,7 @@ struct User { @tag("json", "id") id: int }    // data on a field, for reflective
 @c @size(24) struct point { @offset(8) weight: f64 }  // C's layout, asserted: an error with the real figures when it differs
 @bits(u64) struct Pte { present: bool, _: u11, frame: u40, _: u12 }  // one integer, its fields bits from bit 0 up
 @noblock fn poll(q: Queue) -> Option[Job] { } // nothing it reaches parks the task (docs/effects.md)
-@noalloc fn fill(buf: mut []f32) { }          // nothing it reaches allocates; not checked yet
+@noalloc fn fill(buf: mut []f32) { }          // nothing it reaches allocates or frees (docs/effects.md)
 @nopanic fn step(x: f32) -> f32 { }           // nothing it reaches can panic; not checked yet
 @realtime fn render(buf: mut []f32) { }       // all three, and no count, lock or system call; not checked yet
 interface Filter { @noblock fn run(mut, buf: mut []f32) }  // promised on the interface, for every type that claims it
@@ -1222,12 +1271,12 @@ and of everything it reaches, and the checker holds it to the promise
 through every call, the ones the compiler inserts included. They go
 before a function, a method, a builtin or C declaration, which is
 trusted, or a method of an interface, which every type that claims the
-interface must keep. `@noblock` is checked today (SPEC §6.1): within a
-package the effect is inferred over the call graph, so a function
-without the attribute may be called by one with it when its own reach
-keeps it; across packages only what is written counts. The other three
-are reserved and refused with the step of the sketch that will check
-them.
+interface must keep. `@noblock` and `@noalloc` are checked today (SPEC
+§6.1): within a package each effect is inferred over the call graph,
+so a function without the attribute may be called by one with it when
+its own reach keeps it; across packages only what is written counts.
+`@nopanic` and `@realtime` are reserved and refused with the step of
+the sketch that will check them.
 
 The set is closed: unknown attributes are errors, and new ones are added
 to this document, not invented in code. An attribute before a

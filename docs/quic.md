@@ -1,0 +1,401 @@
+# QUIC and HTTP/3: a design sketch
+
+Status: a sketch, being built step by step. Step 1 of "How it would
+be built" is done, and its *Done* paragraph says what was built and
+how it is tested; the rest is not decided. It is
+written to decide how deoxlang should get QUIC (RFC 9000, 9001, 9002)
+and HTTP/3 (RFC 9114, with QPACK, RFC 9204): written in the language
+or bound from C, how its streams meet tasks and `io`, and how its loss
+recovery is tested so that a failure can be replayed.
+
+## Why
+
+A service that talks to browsers or to mobile clients is asked for
+HTTP/3. A network program that wants many ordered streams over one
+connection, with no head-of-line blocking between them and with a
+connection that survives a change of address, wants QUIC itself: a
+replication protocol, a tunnel, a game's state. Today the library has
+TCP and UDP sockets (`net`), TLS as a binding to OpenSSL
+(`crypto/tls`), and HTTP/1.1 and HTTP/2 (`net/http`, `net/http2`,
+`net/https`). A program that needs QUIC has nowhere to go but C.
+
+QUIC is also the protocol where most bugs are timing: a lost ACK, a
+probe timeout that fires during a handshake, a congestion window that
+collapses under reordering. Those are what deterministic simulation
+(docs/simulation.md) was designed to find, and a QUIC stack is a test
+of that design as much as a user of it.
+
+## Native or bound
+
+The first decision. Four ways are open:
+
+| | written in deoxlang | ngtcp2 + nghttp3 | quiche | msquic |
+|---|---|---|---|---|
+| language | deoxlang | C | Rust, with a C API | C |
+| I/O | none: a machine fed datagrams and the time | none: the caller passes datagrams and the time | none, the same | its own threads and sockets |
+| TLS | the handshake from somewhere (below) | a crypto backend: OpenSSL ≥3.5, quictls, BoringSSL, wolfSSL, GnuTLS | BoringSSL, built with it | Schannel or quictls |
+| packaged | nothing to install | in Debian and Homebrew, not in every base system | built with cargo | packaged on few systems |
+| under simulation | every decision is the program's | the transport's decisions are the library's: they repeat for a seed, but are outside what the simulator can make small | as ngtcp2 | callbacks from threads of its own, which the simulator refuses |
+| capabilities (#19) | `net`, at `bind_udp` | `ffi` for whoever binds it outside std; a second C library a program links | as ngtcp2, and a Rust toolchain to build | as ngtcp2 |
+| safety | the checks of SPEC §2.6 on every byte a peer sends | memory-unsafe parsing of every byte a peer sends | Rust's | C's |
+| effort | the most: a transport, its recovery, and QPACK | a binding of two libraries' APIs and their callbacks | a smaller binding, a harder build | a binding, and a scheduler fight |
+
+msquic is out: a library that runs its own threads and calls back from
+them is what SPEC §6.2's scheduler and the simulator both refuse.
+quiche is out for the build: the toolchain is one Go module and a C
+compiler (CONTRIBUTING.md), and a Rust build in the middle of it is
+more than a protocol is worth. Between ngtcp2 and a native stack:
+
+- **Safety.** QUIC's parsers read, from anyone on the network, lengths
+  that index into the same datagram, stream offsets that index into
+  reassembly buffers, and ACK ranges that subtract from each other.
+  That is where C stacks have had their memory bugs. Written in
+  deoxlang, each of those is a bounds check that panics (§2.6), and a
+  fuzzer's crash is a trace, not an exploit. This is goal 1 of SPEC §1,
+  and the reason `net/http2` and its HPACK are written in the language
+  rather than bound from nghttp2.
+- **Simulation.** ngtcp2 is sans-I/O, so a test can drive it with
+  virtual time and a seeded lossy link, and its runs would repeat. But
+  the simulator's shrinking (docs/simulation.md, step 7) works on the
+  decisions the runtime makes, and the choices that matter in a QUIC
+  bug, which packet to retransmit, when the PTO fires, how the window
+  grows, would be inside a C library the simulator only counts as
+  foreign code.
+- **Speed.** ngtcp2 is fast and tuned. A native stack starts slower,
+  and the AEAD is most of the cost per packet: `aesgcm` here is
+  constant-time software without the processor's AES instructions.
+  That is a question for the crypto packages (see the open questions,
+  and #72), not for the transport.
+- **Effort.** Native is several thousand lines: the wire format, the
+  packet protection, the connection's states, streams and flow control,
+  loss recovery and congestion, and QPACK. `net/http2` is about 2,800
+  lines with HPACK, and is the template for most of it.
+
+**Decision: QUIC and HTTP/3 are written in deoxlang**, as
+`std/net/quic` and `std/net/http3`, each a machine without I/O that the
+tasks owning a socket feed, as `net/http2/conn.dx` is. The packet
+protection uses the library's own `aes`, `aesgcm`, `chacha20poly1305`
+and `hkdf`, which already exist and need no C. Only the TLS 1.3
+handshake is left to decide, and it is the first open question.
+
+## The handshake
+
+QUIC does not run TLS over a stream of records. It takes TLS 1.3's
+handshake messages and carries them in CRYPTO frames, and takes the
+secrets TLS derives at each level to protect its own packets (RFC
+9001 §4). So a QUIC stack needs from TLS: handshake messages in and
+out by level, the secrets as they are made, and the transport
+parameters carried in an extension. `crypto/tls` today is a binding to
+OpenSSL's records over a `net.Conn`, which gives none of that. Two
+ways give it:
+
+- **OpenSSL's QUIC interface**, `SSL_set_quic_tls_cbs`, added in
+  OpenSSL 3.5. `crypto/tls`'s context, certificate loading and
+  verification carry over, and the handshake is OpenSSL's. But Ubuntu
+  24.04 and Debian 12 ship OpenSSL 3.0, LibreSSL on OpenBSD has no
+  such interface, and BoringSSL's is a different one; QUIC would need
+  a newer OpenSSL than the rest of the library, on systems that do not
+  have it.
+- **A TLS 1.3 handshake in deoxlang**, for QUIC only: no records, no
+  TLS 1.2, no renegotiation. The key exchange is `x25519` and `ecdh`,
+  the schedule is `hkdf` over `sha256` and `sha384`, the signatures are
+  `ecdsa`, `rsa` and `ed25519`, and the chain is verified by `x509`
+  against the system's roots, all of which exist. It is the larger
+  piece of security-critical code of the two, and it is what Go's
+  `crypto/tls` does for its QUIC API.
+
+The step that needs it is step 3; steps 1 and 2 are the same either
+way.
+
+## The idea
+
+```
+import "net/quic"
+
+let conn = quic.dial("example.com:443", quic.config(["h3"]))?
+let s = conn.open_stream()?             // bidirectional, ours
+s.write("hello")?
+s.close_write()                         // FIN
+let reply = io.read_all(&s)?
+
+let l = quic.listen(":4433", quic.server_config("cert.pem", "key.pem", ["myproto"]))?
+loop {
+    let c = l.accept()?
+    spawn serve(c)
+}
+
+fn serve(c: own quic.Conn) -> Result[(), quic.Error] {
+    with sc = task.scope() {
+        loop {
+            match c.accept_stream() {
+                Ok(s)  => sc.start(fn() { return echo(s) })
+                Err(_) => break             // the connection closed
+            }
+        }
+        sc.wait()?
+    }
+    return Ok(())
+}
+```
+
+- **A connection** is driven by one task, the connection's loop, that
+  owns the machine, reads datagrams, fires timers and writes what the
+  machine has to send. Every other task reaches it through a handle,
+  `quic.Conn`, which is `@shareable` and sends it requests on a
+  channel, as `net/http2`'s client handle does. A listener's socket is
+  shared by every connection that arrived on it; its loop reads
+  datagrams and hands each to its connection by the destination
+  connection ID.
+- **A stream** is a `quic.Stream`, an `io.Reader` and an `io.Writer`
+  (`std/io`): `read(max)` parks until data is there in order and
+  returns "" at the peer's FIN; `write(data)` parks while the peer's
+  flow control window is shut. `close_write()` sends FIN,
+  `reset(code)` and `stop_sending(code)` are RFC 9000's two ways to
+  abandon a direction, and dropping a stream that is not finished
+  resets it, so a task that ends early does not leave the peer
+  waiting. Unidirectional streams are a `SendStream` or a `RecvStream`.
+- **Scopes** (docs/scopes.md) are how a server runs its streams: a
+  stream is moved into the child that serves it, and the scope's end is
+  the connection's. A cancelled child's stream is dropped, and so
+  reset. The connection's stop channel, as `net.Conn.set_stop`, ends
+  every wait on it with `Cancelled`.
+- **Errors** are `quic.Error`: the connection was closed by the peer
+  (its code and reason), by this side, by the idle timeout, or reset
+  statelessly; a stream was reset or stopped (its code). `as_io()`
+  makes it the `io.Error` an `io.Reader` returns, `Cancelled` for a
+  stop, `Other` for the rest with the message.
+
+## The machine
+
+`quic.Machine` is the protocol without I/O: `feed(datagram, from,
+now)`, `poll_send(now) -> Option[(string, string)]` (a datagram and its
+destination), `next_timeout() -> Option[time.Instant]`, `on_timeout(now)`,
+and the stream operations. Time is passed in, never read, so a test
+gives it whatever clock it likes; randomness (connection IDs, the
+stateless reset token) comes from a source the config holds,
+`crypto/rand` by default and a seeded one in a test. Everything the
+protocol decides is in here; the tasks of the previous section are a
+few hundred lines around it.
+
+Bounds, each a field of `quic.Limits`, against a peer that means harm,
+as `net/http2` has them: streams open at once, both directions; the
+reassembly buffer per stream and per connection (data past the window
+is a FLOW_CONTROL_ERROR, out-of-order data within it is held up to the
+limit); ACK ranges per frame; CRYPTO data buffered before the
+handshake can consume it; connection IDs the peer may issue
+(`active_connection_id_limit`); the amplification limit of three times
+what an unvalidated address sent (§8.1), and Retry for address
+validation under load; PATH_CHALLENGE and empty frames per second.
+
+## Loss recovery and congestion
+
+RFC 9002 as written: RTT estimation, ACK-eliciting packets per packet
+number space, loss detection by packet and by time threshold, the
+probe timeout, and NewReno with its slow start, recovery and
+persistent congestion. Pacing spreads a window over the RTT. CUBIC
+(RFC 9438) is a later step, behind the same interface, so that a test
+can name the controller it runs.
+
+These are tested two ways:
+
+- **Inside the machine**, a test wires two machines over a link in
+  deoxlang that drops, duplicates, delays and reorders datagrams by a
+  seed, and advances a clock of its own to the next timeout of either.
+  Nothing parks and nothing reads the real clock, so this runs today,
+  before the simulator has a network, and a failing seed is a test of
+  its own. RFC 9002's cases are written as such tests: a single lost
+  packet recovered by the time threshold, a tail loss recovered by the
+  PTO, persistent congestion collapsing the window.
+- **Under the simulator** (docs/simulation.md), once it simulates UDP
+  (its step 4): the same transfers over `quic.dial` and `quic.listen`,
+  with the network's latency, loss and partitions as faults, under a
+  hundred seeds. This tests the tasks as well as the machine.
+
+## HTTP/3
+
+`std/net/http3` is RFC 9114 over `quic`: a control stream with
+SETTINGS, a request on each bidirectional stream as HEADERS and DATA
+frames, QPACK's encoder and decoder streams, and GOAWAY. Requests,
+responses and handlers are `net/http`'s, as `net/http2` takes them, so
+a handler serves all three versions. QPACK first runs with a dynamic
+table of size 0, which RFC 9204 allows and every peer accepts, and
+gains the dynamic table in a step of its own. `net/https` then
+advertises HTTP/3 with Alt-Svc and serves it on the same port over
+UDP, and its client uses it for an origin that advertised it.
+
+Bodies are strings held whole in `net/http` today; streaming bodies
+are #65's, and HTTP/3 follows whatever it settles.
+
+## Interop
+
+The machine-level tests are against the RFCs' own vectors and against
+this stack's other end. Against another implementation:
+
+- **aioquic** (Python), as the library's tests already use Python's
+  `cryptography` and `pynacl`: a test starts its server and dials it,
+  and dials ours with its client, skipping, saying so, where it is not
+  installed, and CI's job installs it.
+- **curl** built with HTTP/3, where the system has one, for
+  `http3` against a server of this library.
+- The **QUIC interop runner**'s test cases (handshake, transfer,
+  retry, resumption, key update, multiplexing, loss) as the checklist
+  of what the interop tests cover; the runner itself needs Docker, and
+  is for a manual run, not for CI.
+
+## Capabilities and the checker
+
+`quic.listen` and `quic.dial` call `net.bind_udp`, so they use `net`
+and nothing more; the machine uses nothing, and is usable by a library
+that is given datagrams. No new `extern "c"`, `@builtin` or root of
+docs/capabilities.md's table. This sketch adds no syntax and no
+checker error: it is library code, and its errors are values.
+
+## Alternatives not taken
+
+- **ngtcp2 and nghttp3**, bound. The closest second: smaller, faster to
+  get, and well tested. Not taken for the reasons above: the bytes a
+  peer sends are parsed by C, the decisions a simulated run would shrink
+  are in C, and a program that uses QUIC links two libraries more.
+- **OpenSSL's own QUIC stack** (3.2 client, 3.5 server), which would
+  extend `crypto/tls`'s binding. It owns its sockets through BIOs and
+  its timing through its own event loop, offers only NewReno, has no
+  HTTP/3, and needs the OpenSSL that most systems do not ship yet.
+- **A QUIC that blocks a thread per connection.** SPEC §6.1's tasks
+  park; nothing here needs more.
+
+## How it would be built
+
+Each step stands alone, with its own test:
+
+1. **The wire format.** `std/net/quic` with the variable-length
+   integers (§16), the long and short packet headers, Version
+   Negotiation and Retry (§17), every frame of §19 encoded and parsed,
+   and the transport parameters (§18), each parse refusing what is
+   malformed with the error code a peer would be closed with
+   (FRAME_ENCODING_ERROR, TRANSPORT_PARAMETER_ERROR, PROTOCOL_VIOLATION).
+   No connection yet. Test: RFC 9000's examples of §16 and Appendix
+   A.1, a round trip of every frame type and of the transport
+   parameters, and each malformed case refused with its code.
+
+   *Done.* `std/net/quic` is the wire format of version 1 and nothing
+   that sends it, and builds for every target, `none` and `wasi`
+   included, since it uses nothing of the system. `read_varint`, `put_varint` and `varint_len` are the
+   integers of §16; a value is read in any of its lengths, and only a
+   frame's type must be written in its fewest bytes (§12.4), or the
+   payload is refused with PROTOCOL_VIOLATION. `parse_header` reads a
+   packet's header as far as can be read before header protection is
+   removed: the type, the version, the connection IDs, an Initial's
+   token and the Length, and where the packet number starts and the
+   packet ends, so that coalesced packets are read one after another
+   and the first byte's protected bits are kept as they came. A long
+   header of another version is read as RFC 8999's invariants have it,
+   with IDs up to 255 bytes, as `Unsupported`, for a server to answer
+   with a Version Negotiation. A header that does not parse is an
+   Error with PROTOCOL_VIOLATION whose only use is to say why the
+   datagram was dropped. `long_header`, `short_header`,
+   `retry_packet` and `version_negotiation` write them; a long
+   header's Length is in two bytes, as RFC 9001's examples write it,
+   so that a sender can fill it in last. `Frame` is an enum of every
+   frame of §19 but DATAGRAM (RFC 9221), with `encode`, `kind` and
+   `is_ack_eliciting`; `parse_frames` takes a run of PADDING as one
+   `Padding(n)`, and refuses with FRAME_ENCODING_ERROR, with the frame
+   type in the Error, an unknown type, a frame cut short, an ACK whose
+   ranges go below packet 0 or count more ranges than it has bytes,
+   STREAM or CRYPTO data that ends past 2^62 - 1, an empty NEW_TOKEN,
+   MAX_STREAMS or STREAMS_BLOCKED past 2^60, and a NEW_CONNECTION_ID
+   whose ID is not 1 to 20 bytes or that retires past itself. Which
+   frames a packet type may carry is the connection's to check, at
+   step 4. `Params`, `encode_params` and `decode_params` are §18's
+   transport parameters with their defaults; the encoder leaves out a
+   parameter at its default, and the decoder passes over the ones it
+   does not know and refuses with TRANSPORT_PARAMETER_ERROR one given
+   twice, one out of §18.2's range, a value that is not exactly one
+   integer, and a server's parameter from a client. An encoder panics
+   on a value the wire cannot carry, as a program's own mistake.
+   Tested by `std/net/quic/quic_test.dx`: the four integers of §16 and
+   the edges of each length; the headers of RFC 9001's Appendix A
+   (the client's and the server's Initial, the Retry, the short header
+   of A.5) written byte for byte from their fields and read back; A.2's
+   payload, a CRYPTO frame then PADDING, read; coalesced packets, an
+   unsupported version and a Version Negotiation; every frame type
+   through an encoding and a parse, together and alone; the parameters
+   with every field set through an encoding and a parse, a client's on
+   the wire, and an unknown and a reserved parameter passed over; and
+   twelve malformed headers, twenty-two malformed payloads and
+   nineteen malformed parameter lists, each refused with its code.
+2. **Packet protection.** The initial secrets from the destination
+   connection ID (RFC 9001 §5.2), AES-128-GCM, AES-256-GCM and
+   ChaCha20-Poly1305 for payloads, AES and ChaCha20 header protection
+   (§5.4), packet number encoding and recovery (RFC 9000 §17.1,
+   Appendix A.2 and A.3), the Retry integrity tag (§5.8) and key update
+   (§6). Test: RFC 9001's Appendix A, every packet of it protected and
+   unprotected byte for byte, and RFC 9000's Appendix A.2 and A.3.
+3. **The TLS 1.3 handshake for QUIC**, as the first open question
+   settles. Test: a handshake between two ends in one process, by
+   level, with the secrets each derives equal; a certificate that does
+   not verify, or a name that does not match, refused; RFC 8448's
+   simple 1-RTT handshake as a known answer where the way taken allows
+   one.
+4. **The connection machine.** Handshake over CRYPTO frames, the
+   packet number spaces, ACKs, streams and their states (§3), flow
+   control (§4), connection IDs, CONNECTION_CLOSE, the idle timeout,
+   stateless reset, and the Limits. Recovery is a stub that
+   retransmits on a fixed timeout. Test: two machines over an in-memory
+   link without loss complete a handshake and move a megabyte each way
+   on many streams; each Limit is hit by a peer that exceeds it and
+   closes the connection with its code.
+5. **Loss recovery and congestion control**, RFC 9002 with NewReno and
+   pacing. Test: the seeded lossy link of "Loss recovery and
+   congestion" under loss of 0 to 30 %, duplication and reordering,
+   for two hundred seeds, every transfer complete and equal; RFC 9002's
+   cases as named tests; a failing seed printed so the test can be
+   rerun with it.
+6. **Over UDP, with tasks.** `quic.dial`, `quic.listen`, `Conn`,
+   `Stream` as `io.Reader` and `io.Writer`, the stop channel, Retry
+   under load, and the demultiplexing of a listener's socket. Test: an
+   echo server and client over loopback on many streams under a task
+   scope; a stream dropped before FIN reset at the peer; interop with
+   aioquic in both directions, skipped where it is not installed.
+7. **Under the simulator**, once docs/simulation.md's step 4 simulates
+   UDP. Test: step 6's tests under a hundred seeds, with loss,
+   latency and a partition healed, each run equal for its seed.
+8. **HTTP/3 and QPACK without a dynamic table.** `std/net/http3`,
+   `serve` and a client connection, with `net/http`'s handlers. Test:
+   requests and responses between this library's two ends; RFC 9204's
+   examples that use no dynamic table; interop with aioquic's HTTP/3
+   and with curl where it has HTTP/3.
+9. **QPACK's dynamic table**, its encoder and decoder streams and the
+   blocked streams limit. Test: RFC 9204 Appendix B; a peer that
+   exceeds the blocked streams or the table's capacity closed with its
+   code.
+10. **`net/https` serves HTTP/3**, with Alt-Svc, and its client uses
+    an advertised one. Test: one server answering HTTP/1.1, HTTP/2 and
+    HTTP/3 with one handler; a client that falls back when UDP is
+    blocked.
+
+Later, each its own step once the above is used: 0-RTT and session
+resumption, connection migration and path validation (§9), datagrams
+(RFC 9221), QUIC version 2 (RFC 9369), CUBIC, ECN, and the socket
+options for segmentation offload and the don't-fragment bit that path
+MTU discovery needs, which `net.Udp` does not set today.
+
+## Open questions
+
+- **Where the handshake comes from**: a TLS 1.3 handshake in deoxlang,
+  or OpenSSL's QUIC interface, which needs OpenSSL 3.5 (see "The
+  handshake"). This blocks step 3, and is the author's to decide.
+- **The AEAD's speed.** Every packet is sealed and opened, and
+  `aesgcm` and `chacha20poly1305` are software without vector
+  instructions. Whether QUIC should call libcrypto's EVP for its AEAD
+  where it is linked, or wait for the library's crypto to use the
+  processor's instructions (#72, and docs/simd.md), decides how fast
+  step 6 can be, not whether it works.
+- **One loop per connection, or per socket.** A listener with ten
+  thousand connections is ten thousand loop tasks, each with a stack.
+  One task per socket driving every machine on it is cheaper and
+  serialises them. The first is simpler and is what step 6 builds; the
+  second is a measurement away.
+- **The machine's interface for other users.** A library that brings
+  its own datagrams (over a tunnel, or a simulated link of its own)
+  could use `quic.Machine` directly. Whether it is `pub` from step 4,
+  or kept internal until its interface has settled, is open.

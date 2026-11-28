@@ -1,0 +1,270 @@
+// Known answers, the identities that hold for any operands, and the
+// comparison with Python's fractions: vectors_test.dx holds what
+// Python answers for cases this file draws again
+// (scripts/fractions_vectors.py).
+
+import "literal"
+import "math"
+import "math/bigint"
+
+fn q(s: string) -> Rational {
+    return parse(s) or panic(f"not a rational: {s}")
+}
+
+fn b(n: int) -> bigint.Int {
+    return bigint.from_int(n)
+}
+
+@test fn lowest_terms() {
+    let r = from_ratio(b(6), b(-4)) or panic("4 is not 0")
+    assert(f"{r}" == "-3/2" && r.num() == b(-3) && r.den() == b(2), "the sign moves up and the factor goes")
+    assert(from_ratio(b(0), b(-5)) == Some(zero()) && f"{zero()}" == "0", "zero is 0/1")
+    assert(from_ratio(b(1), b(0)) == None, "no zero denominator")
+    assert(from_int(-7).is_integer() && !q("1/2").is_integer() && f"{from_int(-7)}" == "-7", "integers print bare")
+    assert(Rational.zero() == zero() && Rational.one() == one() && from_bigint(b(3)) == from_int(3), "the other constructors")
+}
+
+@test fn text() {
+    assert(Some(q("3/4")) == from_ratio(b(3), b(4)) && q("-6/8") == q("-3/4") && q("+5") == from_int(5), "fractions")
+    assert(q("1.25") == q("5/4") && q(".5") == q("1/2") && q("5.") == from_int(5) && q("-0.0") == zero(), "decimals")
+    assert(q("1e3") == from_int(1000) && q("1E-3") == q("1/1000") && q("2.5e+2") == from_int(250) && q("-12.5e-1") == q("-5/4"), "exponents")
+    let bad = [
+        "",
+        "-",
+        ".",
+        "/3",
+        "3/",
+        "3/-4",
+        "1.5/2",
+        "1/2e3",
+        "e3",
+        "1e",
+        "1e+",
+        " 1",
+        "1 ",
+        "1_000",
+        "0x10",
+        "1..2",
+        "nan",
+    ]
+    for s in bad {
+        assert(match parse(s) { Err(Syntax(_)) => true, _ => false }, f"refused: \"{s}\"")
+    }
+    assert(match parse("3/0") { Err(ZeroDenominator) => true, _ => false }, "a zero denominator")
+    assert(match parse("1e65537") { Err(Range) => true, _ => false } && parse("1e-65536") == Ok(q("1").div(from_bigint(b(10).pow(65536)))), "the exponent's bound")
+    assert(match parse("1/x") { Err(e) => e.message() == "rational: not a rational at byte 2; write 3/4, -7, 1.25 or 1e-3", _ => false }, "the message")
+}
+
+@test fn operators_are_the_methods() {
+    let a = q("1/3")
+    let c = q("1/6")
+    assert(a + c == q("1/2") && a - c == c && a * c == q("1/18") && a / c == from_int(2) && -a == q("-1/3"), "operators")
+    assert(a.add(c) == a + c && a.sub(c) == a - c && a.mul(c) == a * c && a.div(c) == a / c && a.neg() == -a, "and methods")
+    let mut t = zero()
+    for i in 1..11 { t += from_ratio(b(1), b(i * (i + 1))) or zero() }
+    assert(t == q("10/11"), "a telescoping sum")
+    assert(a < q("1/2") && q("-1/2") < a && a <= a && c > zero() && a != c, "order")
+    assert(a.compare(q("2/6")) == 0 && q("-7/2").abs() == q("7/2") && q("-7/2").sign() == -1 && zero().sign() == 0, "compare, abs and sign")
+    let mut m = Map[Rational, int]()
+    m[q("2/4")] = 1
+    assert(m.get(q("1/2")) == Some(1), "equal numbers are one key")
+}
+
+@test fn division_and_powers() {
+    assert(q("2/3").recip() == q("3/2") && q("-2/3").recip() == q("-3/2"), "recip keeps the denominator positive")
+    assert(zero().checked_recip() == None && one().checked_div(zero()) == None, "the checked forms")
+    assert(q("2/3").pow(3) == q("8/27") && q("-2/3").pow(2) == q("4/9") && zero().pow(0) == one(), "powers")
+    assert(q("2/3").powi(-2) == q("9/4") && q("2/3").powi(0) == one() && from_int(-1).powi(i64.min) == one() && from_int(-1).powi(i64.min + 1) == from_int(-1), "negative ones")
+}
+
+@test fn rounding() {
+    let cases = [
+        ("7/2", 3, 4, 3, 4),
+        ("-7/2", -4, -3, -3, -4),
+        ("5/2", 2, 3, 2, 2),
+        ("-5/2", -3, -2, -2, -2),
+        ("1/3", 0, 1, 0, 0),
+        ("-2/3", -1, 0, 0, -1),
+        ("4", 4, 4, 4, 4),
+    ]
+    for (s, f, c, t, r) in cases {
+        let x = q(s)
+        assert(x.floor() == b(f) && x.ceil() == b(c) && x.trunc() == b(t) && x.round() == b(r), f"floor, ceil, trunc and round of {s}")
+    }
+}
+
+@test fn floats() {
+    assert(from_f64(0.1) == Some(q("3602879701896397/36028797018963968")), "the double nearest a tenth, exactly")
+    assert(from_f64(-0.0) == Some(zero()) && from_f64(math.nan()) == None && from_f64(math.inf()) == None && from_f64(-math.inf()) == None, "zeros, NaN and infinities")
+    assert(q("1/10").to_f64() == 0.1 && q("1/3").to_f64() == 1.0 / 3.0 && q("-7/2").to_f64() == -3.5, "the nearest double")
+    assert(q("1e400").to_f64() == math.inf() && q("-1e400").to_f64() == -math.inf() && q("1e-400").to_f64() == 0.0, "beyond the doubles")
+    let tiny = (from_f64(5e-324) or zero())
+    assert(tiny == q("1").div(from_bigint(b(2).pow(1074))) && tiny.to_f64() == 5e-324, "the least subnormal")
+    assert((tiny / from_int(2)).to_f64() == 0.0 && (tiny * q("3/2")).to_f64() == 1e-323, "ties to even below it")
+    let mut x = 1.0
+    for _ in 0..200 {
+        assert((from_f64(x) or zero()).to_f64() == x, f"{x} reads back")
+        x = x * -1.37
+    }
+}
+
+@test fn limit_denominator() {
+    let pi = from_f64(3.141592653589793) or zero()
+    assert(pi.limit_denominator(b(10)) == q("22/7") && pi.limit_denominator(b(1000)) == q("355/113"), "pi")
+    assert(q("-355/113").limit_denominator(b(100)) == q("-311/99") && q("3/4").limit_denominator(b(4)) == q("3/4"), "negative, and already small")
+    assert(q("1/3").limit_denominator(b(1)) == zero() && q("2/3").limit_denominator(b(1)) == one(), "to an integer")
+}
+
+@test fn literals() {
+    let third = Rational.from_literal(literal.Rational{ neg: true, num: "2", den: "6" }) or panic("a literal")
+    assert(third == q("-1/3"), "a literal is reduced")
+    assert(match Rational.from_literal(literal.Rational{ neg: false, num: "1", den: "0" }) { Err(ZeroDenominator) => true, _ => false }, "and has a denominator")
+}
+
+// ---------------------------------------------------------------------
+// Python's answers
+
+struct Xor { s: u64 }
+
+fn (x: mut Xor) next() -> u64 {
+    x.s = x.s ^ (x.s << 13)
+    x.s = x.s ^ (x.s >> 7)
+    x.s = x.s ^ (x.s << 17)
+    return x.s
+}
+
+let sizes: [8]size = [0, 1, 1, 1, 2, 2, 3, 4]
+
+// The generators of scripts/fractions_vectors.py.
+fn draw_int(r: mut Xor) -> bigint.Int {
+    let count = sizes[(r.next() % 8) as size]
+    let mut v = bigint.zero()
+    for i in 0..count {
+        let k = r.next() % 6
+        let mut limb: u64 = 0
+        if k == 1 {
+            limb = 0xffff_ffff_ffff_ffff
+        } else if k == 2 {
+            limb = 1 << 63
+        } else if k == 3 {
+            limb = 1
+        } else if k > 3 {
+            limb = r.next()
+        }
+        v = v.add(bigint.from_u64(limb).shl(64 * i))
+    }
+    return v
+}
+
+fn draw(r: mut Xor) -> Rational {
+    let num = draw_int(&r)
+    let mut den = draw_int(&r)
+    if den.is_zero() { den = bigint.one() }
+    let x = from_ratio(num, den) or panic("not zero")
+    if r.next() & 1 == 1 { return -x }
+    return x
+}
+
+fn draw_float(r: mut Xor) -> f64 {
+    let m = r.next() >> 11
+    let e = (r.next() % 2060) as int - 1100
+    let x = m as f64 * math.pow(2.0, e as f64)
+    if r.next() & 1 == 1 { return -x }
+    return x
+}
+
+fn draw_text(r: mut Xor) -> string {
+    let mut sb = strbuf()
+    if r.next() & 1 == 1 { sb.push("-") }
+    let mut whole = r.next() % 6
+    let frac = r.next() % 6
+    if whole + frac == 0 { whole = 1 }
+    for _ in 0..whole { sb.push(f"{r.next() % 10}") }
+    if frac > 0 || r.next() & 1 == 1 {
+        sb.push(".")
+        for _ in 0..frac { sb.push(f"{r.next() % 10}") }
+    }
+    if r.next() % 3 == 0 { sb.push(f"e{(r.next() % 41) as int - 20}") }
+    return sb.into_string()
+}
+
+fn float_text(a: Rational) -> string {
+    let x = a.to_f64()
+    if math.is_inf(x) {
+        if x > 0.0 { return "inf" }
+        return "-inf"
+    }
+    return f"{from_f64(x) or panic("finite")}"
+}
+
+// The text of every result for one case, as the script writes it.
+fn case_text(a: Rational, c: Rational, x: f64, t: string, k: u64) -> string {
+    let mut sb = strbuf()
+    sb.push(f"{a + c} {a - c} {a * c}")
+    if c.is_zero() {
+        sb.push(" div0")
+    } else {
+        sb.push(f" {a / c}")
+        assert(a / c * c == a, "a / c * c is a")
+    }
+    sb.push(f" {a.compare(c)} {a.floor()} {a.ceil()} {a.round()} {a.trunc()} {float_text(a)}")
+    sb.push(f" {a.pow(k % 4)}")
+    if a.is_zero() { sb.push(" zero") } else { sb.push(f" {a.powi(-((k % 3) as i64))}") }
+    sb.push(f" {a.limit_denominator(bigint.from_u64(k * k + 1))}")
+    sb.push(f" {from_f64(x) or panic("finite")} {parse(t) or panic(f"text {t}")} {a}\n")
+    // What needs no second opinion.
+    assert(parse(f"{a}") == Ok(a.copy()) && a + c - c == a && a - a == zero(), "text reads back, and a + c - c is a")
+    assert((a + c).hash() == (c + a).hash() && (a < c) == (a.compare(c) < 0), "hash and order")
+    return sb.into_string()
+}
+
+fn mix(x: u64, s: string) -> u64 {
+    let mut v = x
+    for i in 0..s.len() { v = u64.wrapping_mul(v ^ s[i] as u64, 0x100000001b3) }
+    return v
+}
+
+@test fn agrees_with_python() {
+    let mut edges = List[Rational]()
+    for i in 0..edge_values.len() { edges.push(q(edge_values[i])) }
+    let mut sum: u64 = 0xcbf29ce484222325
+    let mut count: size = 0
+    let mut block: size = 0
+    let mut bad: size = 0
+    let e = edges.len()
+    let mut r = Xor{ s: 0x9E3779B97F4A7C15 }
+    while count < case_count {
+        if count < e * e {
+            let i = count / e
+            let j = count % e
+            let x = draw_float(&r)
+            let t = draw_text(&r)
+            sum = mix(sum, case_text(edges[i], edges[j], x, t, ((i * 7 + j) % 200) as u64))
+        } else {
+            let a = draw(&r)
+            let c = draw(&r)
+            let x = draw_float(&r)
+            let t = draw_text(&r)
+            sum = mix(sum, case_text(a, c, x, t, r.next() % 200))
+        }
+        count += 1
+        if count % 50 == 0 || count == case_count {
+            if sum != block_sums[block] {
+                print(f"cases {count - 50}..{count}: the results differ from Python's")
+                bad += 1
+            }
+            block += 1
+            sum = 0xcbf29ce484222325
+        }
+    }
+    assert(block == block_sums.len(), "every block was compared")
+    assert(bad == 0, f"{bad} blocks differ")
+}
+
+@bench fn sum_of_reciprocals(n: int) {
+    for _ in 0..n {
+        let mut t = zero()
+        for i in 1..50 { t += from_ratio(b(1), b(i)) or zero() }
+        discard t
+    }
+}

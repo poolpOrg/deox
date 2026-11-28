@@ -597,7 +597,9 @@ func (c *Checker) rescale(callee *operand, e *ast.CallExpr) *operand {
 		if tb.IsFloat() {
 			lit.Kind = token.FLOAT
 			var v float64
-			if tb.Kind == types.F32 {
+			if tb.IsHalf() {
+				v = types.RoundHalf(tb.Kind, ratio)
+			} else if tb.Kind == types.F32 {
 				v32, _ := ratio.Float32()
 				v = float64(v32)
 			} else {

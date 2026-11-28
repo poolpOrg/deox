@@ -1,0 +1,265 @@
+import "io"
+import "strings"
+
+// A Reader that hands out one byte a call, so that every case also
+// runs with each chunk boundary inside it.
+struct Trickle {
+    text: string
+    at: size
+}
+
+fn (t: mut Trickle) read(max: size) -> Result[string, io.Error] {
+    if max == 0 || t.at >= t.text.len() { return Ok("") }
+    t.at += 1
+    return Ok(t.text[t.at - 1..t.at].copy())
+}
+
+fn kind(e: Error) -> string {
+    return match e {
+        BareQuote(line, column)     => f"bare quote {line}:{column}"
+        Quote(line, column)         => f"quote {line}:{column}"
+        Unterminated(line, column)  => f"unterminated {line}:{column}"
+        FieldCount(line, want, got) => f"field count {line} {want} {got}"
+        Options(_)                  => "options"
+        Missing(field, column)      => f"missing {field} {column}"
+        Field(line, column, why)    => f"field {line} {column}: {why}"
+        Io(_)                       => "io"
+    }
+}
+
+// The records as text: each in brackets, fields joined by |, with \r
+// and \n shown.
+fn show(recs: []List[string]) -> string {
+    let mut sb = strbuf()
+    for rec in recs {
+        sb.push("[")
+        for i in 0..rec.len() {
+            if i > 0 { sb.push("|") }
+            sb.push(strings.replace(strings.replace(rec[i], "\r", "\\r"), "\n", "\\n"))
+        }
+        sb.push("]")
+    }
+    return sb.into_string()
+}
+
+struct Opts {
+    delimiter: u8
+    comment: Option[u8]
+    fields: Fields
+    trim: bool
+    lazy: bool
+}
+
+fn plain() -> Opts {
+    return Opts{ delimiter: ',', comment: None, fields: Fields.First, trim: false, lazy: false }
+}
+
+fn run[R: io.Reader](src: own R, o: Opts) -> string {
+    let mut r = reader(src)
+    r.delimiter = o.delimiter
+    r.comment = o.comment
+    r.fields = o.fields
+    r.trim_leading_space = o.trim
+    r.lazy_quotes = o.lazy
+    return match r.read_all() {
+        Ok(recs) => show(recs)
+        Err(e)   => kind(e)
+    }
+}
+
+// Reads text whole and a byte at a time, and holds both to want.
+fn reads(text: string, o: Opts, want: string) {
+    let whole = run(io.string_reader(text), o)
+    assert(whole == want, f"{whole}, wanted {want}: {text}")
+    let trickled = run(Trickle{ text: text.copy(), at: 0 }, o)
+    assert(trickled == want, f"{trickled} a byte at a time, wanted {want}: {text}")
+}
+
+fn with_delimiter(d: u8) -> Opts {
+    let mut o = plain()
+    o.delimiter = d
+    return o
+}
+
+fn with_comment(c: u8) -> Opts {
+    let mut o = plain()
+    o.comment = Some(c)
+    return o
+}
+
+fn trimming() -> Opts {
+    let mut o = plain()
+    o.trim = true
+    return o
+}
+
+fn lazy() -> Opts {
+    let mut o = plain()
+    o.lazy = true
+    return o
+}
+
+fn any_count() -> Opts {
+    let mut o = plain()
+    o.fields = Fields.Any
+    return o
+}
+
+// The cases of Go's encoding/csv reader tests, and RFC 4180's.
+@test fn records() {
+    reads("a,b,c\n", plain(), "[a|b|c]")
+    reads("a,b\r\nc,d\r\n", plain(), "[a|b][c|d]")
+    reads("a,b\rc,d\r\n", plain(), "[a|b\\rc|d]")
+    reads("#field1,field2,field3\n\"aaa\",\"bb\nb\",\"ccc\"\n\"a,a\",\"b\"\"bb\",\"ccc\"\nzzz,yyy,xxx\n", plain(), "[#field1|field2|field3][aaa|bb\\nb|ccc][a,a|b\"bb|ccc][zzz|yyy|xxx]")
+    reads("a,b,c", plain(), "[a|b|c]")
+    reads("a;b;c\n", with_delimiter(';'), "[a|b|c]")
+    reads("a\tb\tc\n", with_delimiter('\t'), "[a|b|c]")
+    reads("\"two\nline\",\"one line\",\"three\nline\nfield\"", plain(), "[two\\nline|one line|three\\nline\\nfield]")
+    reads("a,b,c\n\nd,e,f\n\n", plain(), "[a|b|c][d|e|f]")
+    reads("a,b\n\r\n\nd,e\n\n", plain(), "[a|b][d|e]")
+    reads(" a,  b,   c\n", trimming(), "[a|b|c]")
+    reads(" a,  b,   c\n", plain(), "[ a|  b|   c]")
+    reads("#1,2,3\na,b,c\n#comment", with_comment('#'), "[a|b|c]")
+    reads("#1,2,3\na,b,c", plain(), "[#1|2|3][a|b|c]")
+    reads("a \"word\",\"1\"2\",a\",\"b", lazy(), "[a \"word\"|1\"2|a\"|b]")
+    reads("a \"word\",\"1\"2\",a\"", lazy(), "[a \"word\"|1\"2|a\"]")
+    reads("a\"\"b,c", lazy(), "[a\"\"b|c]")
+    reads(" \"a\",\" b\",c", trimming(), "[a| b|c]")
+    reads("a,b,c,", plain(), "[a|b|c|]")
+    reads("a,b,c,\n", plain(), "[a|b|c|]")
+    reads("a,b,c, ", trimming(), "[a|b|c|]")
+    reads("a,b,c\nd,e,f\ng,hi,", any_count(), "[a|b|c][d|e|f][g|hi|]")
+    reads("a,b,c, \n", plain(), "[a|b|c| ]")
+    reads("a,b,\nc,d,e", any_count(), "[a|b|][c|d|e]")
+    reads("field1,field2\r", plain(), "[field1|field2]")
+    reads("\"field\"\r", plain(), "[field]")
+    reads("field\rfield\r", plain(), "[field\\rfield]")
+    reads("field\r\rfield\r\r", plain(), "[field\\r\\rfield\\r]")
+    reads("field\r\r\nfield\r\r\n", plain(), "[field\\r][field\\r]")
+    reads("field\r\r\n\rfield\r\r\n\r", plain(), "[field\\r][\\rfield\\r]")
+    reads("field\r\r\r\nfield\r\r\r\n", plain(), "[field\\r\\r][field\\r\\r]")
+    reads("\"foo\"bar\"\r\n", lazy(), "[foo\"bar]")
+    reads("\"foo\"\"bar\"\r\n", plain(), "[foo\"bar]")
+    reads("\"\"\"\"\"\"\"\"", plain(), "[\"\"\"]")
+    reads("\"\"\"\"\"\"\"", lazy(), "[\"\"\"]")
+    reads(",", plain(), "[|]")
+    reads("\"\"", plain(), "[]")
+    reads("", plain(), "")
+    reads("\n\r\n\n", plain(), "")
+    reads("a\n\r", plain(), "[a]")
+}
+
+@test fn quoted_fields_keep_their_bytes() {
+    reads("A,\"Hello\r\nHi\",B\r\n", plain(), "[A|Hello\\r\\nHi|B]")
+    reads("\"a\rb\",c\n", plain(), "[a\\rb|c]")
+}
+
+@test fn byte_order_mark_is_skipped() {
+    reads("\xEF\xBB\xBFa,b\n", plain(), "[a|b]")
+    reads("\xEF\xBB\xBF", plain(), "")
+    reads("a,\xEF\xBB\xBF\n", plain(), "[a|\xEF\xBB\xBF]")
+}
+
+@test fn errors_name_line_and_column() {
+    reads("a\"\"b,c", plain(), "bare quote 1:2")
+    reads("a \"word\",\"b\"", plain(), "bare quote 1:3")
+    reads("\"a word\",b\"", plain(), "bare quote 1:11")
+    reads("\"a \"word\",\"b\"", plain(), "quote 1:4")
+    reads("a,b,c\nd,e", plain(), "field count 2 3 2")
+    reads("a,b\nc,d,e", plain(), "field count 2 2 3")
+    reads("a,\"b\nc\"d,e", plain(), "quote 2:2")
+    reads("a,b\n\"d\n\n,e", plain(), "unterminated 2:1")
+    reads("\"field\"\r\r", plain(), "quote 1:7")
+    reads("\"foo\"bar\"\r\n", plain(), "quote 1:5")
+    reads("\"\"\"\"\"\"\"", plain(), "unterminated 1:1")
+    reads("x,y\n\n# c\n\"z", with_comment('#'), "unterminated 4:1")
+    reads("a,b\na,b,c", with_delimiter('\n'), "options")
+    reads("a,b", with_delimiter('"'), "options")
+    reads("a,b", with_comment(','), "options")
+    let mut o = plain()
+    o.fields = Fields.Exactly(2)
+    reads("a,b\nc,d\n", o, "[a|b][c|d]")
+    reads("a,b,c\n", o, "field count 1 2 3")
+}
+
+@test fn line_is_where_a_record_begins() -> Result[(), Error] {
+    let mut r = reader(io.string_reader("a\n\n\"b\nc\",d\ne\n"))
+    r.fields = Fields.Any
+    assert(r.line() == 0, f"{r.line()}")
+    discard r.read()?
+    assert(r.line() == 1, f"{r.line()}")
+    discard r.read()?
+    assert(r.line() == 3, f"{r.line()}")
+    discard r.read()?
+    assert(r.line() == 5, f"{r.line()}")
+    assert(r.read()?.is_none(), "a fourth record")
+    return Ok(())
+}
+
+@test fn messages_say_the_fix() {
+    assert(Error.BareQuote(line: 3, column: 7).message() == "csv: line 3, column 7: a quote in a field that is not quoted; quote the field and double the quote, or set lazy_quotes", "bare quote")
+    assert(Error.FieldCount(line: 4, want: 3, got: 2).message() == "csv: line 4: 2 fields where the first record has 3; set fields to Fields.Any to take records of any length", "field count")
+    assert(Error.Missing(field: "price", column: "px").message() == "csv: the header has no column px, which field price reads; make the field an Option, or tag it with the column's name", "missing")
+}
+
+fn written(recs: []List[string], d: u8, crlf: bool) -> string {
+    let mut w = writer(StringSink{ sb: strbuf() })
+    w.delimiter = d
+    w.crlf = crlf
+    match w.write_all(recs) {
+        Ok(_)  => { }
+        Err(e) => return kind(e)
+    }
+    return w.into_sink().sb.into_string()
+}
+
+// Records from a spec: records split by /, fields by |.
+fn spec(text: string) -> List[List[string]] {
+    let mut out = List[List[string]]()
+    for rec in strings.split(text, "/") { out.push(strings.split(rec, "|")) }
+    return out
+}
+
+// Writes the records of a spec, with the defaults and through format,
+// holds both to want, and reads want back as the records.
+fn writes(text: string, want: string) {
+    let recs = spec(text)
+    let got = written(recs, ',', false)
+    assert(got == want, f"{got}, wanted {want}")
+    assert(format(recs) == want, f"format: {format(recs)}, wanted {want}")
+    reads(got, any_count(), show(recs))
+}
+
+// The cases of Go's encoding/csv writer tests.
+@test fn writing() {
+    writes("abc", "abc\n")
+    writes("\"abc\"", "\"\"\"abc\"\"\"\n")
+    writes("a\"b", "\"a\"\"b\"\n")
+    writes("\"a\"b\"", "\"\"\"a\"\"b\"\"\"\n")
+    writes(" abc", "\" abc\"\n")
+    writes("abc,def", "\"abc,def\"\n")
+    writes("abc|def", "abc,def\n")
+    writes("abc/def", "abc\ndef\n")
+    writes("abc\ndef", "\"abc\ndef\"\n")
+    writes("abc\rdef", "\"abc\rdef\"\n")
+    writes("abc\r\ndef", "\"abc\r\ndef\"\n")
+    writes("", "\"\"\n")
+    writes("|", ",\n")
+    writes("||", ",,\n")
+    writes("\\.", "\"\\.\"\n")
+    writes("x09\x41\xb4\x1c|aktau", "x09\x41\xb4\x1c,aktau\n")
+    writes(",x09\x41\xb4\x1c|aktau", "\",x09\x41\xb4\x1c\",aktau\n")
+    writes("a|b,c|d e", "a,\"b,c\",d e\n")
+    let mut recs = spec("a|b;c")
+    assert(written(recs, ';', true) == "a;\"b;c\"\r\n", written(recs, ';', true))
+    assert(written(recs, '\n', false) == "options", "a line feed as delimiter")
+    recs.push(List[string]())
+    assert(written(recs, ',', false) == "options", "an empty record")
+}
+
+@test fn parse_and_format_round_trip() -> Result[(), Error] {
+    let text = "id,name,note\n1,\"Smith, J.\",\"said \"\"hi\"\"\"\n2,Doe,\"two\nlines\"\n"
+    let recs = parse(text)?
+    assert(format(recs) == text, format(recs))
+    return Ok(())
+}
