@@ -739,6 +739,7 @@ type deferredImport struct {
 
 func (c *Checker) collectFile(p *pkg, f *ast.File) {
 	for _, d := range f.Decls {
+		c.checkBuiltinAttr(p, d)
 		switch d := d.(type) {
 		case *ast.ImportDecl:
 			if c.deferredFile(p, f.Name) {

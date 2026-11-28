@@ -1982,7 +1982,9 @@ rest at the top. A package is named by the last element of its path, so
 
 Implementation status: the library is small and written in deoxlang
 where it can be, with `@builtin` bodies in the C runtime where it must
-be. What is in: `prelude` (Option, Result, Error, List with
+be. `@builtin` is the standard library's alone: a package outside std
+that writes it is refused, since the runtime would otherwise be reached
+past the std package that wraps it and without `unsafe`. What is in: `prelude` (Option, Result, Error, List with
 binary_search, insert_sorted and dedup, first, last, index_of, reverse,
 extend and truncate, Map with keys, values, clear, and update and
 upsert, which change a stored value in place, Set, Deque, Heap,
