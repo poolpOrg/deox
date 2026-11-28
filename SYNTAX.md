@@ -201,7 +201,7 @@ let q = Quad([1, 2, 3, 4]) as [4]u8
 
 ```
 int  uint  size  offset
-i8 i16 i32 i64 i128  u8 u16 u32 u64 u128  f32 f64
+i8 i16 i32 i64 i128  u8 u16 u32 u64 u128  f32 f64  f16 bf16
 f64[m / s]  i64[eur_cent]   // a number with a unit of measure: a type of its own,
                  // erased before code generation (SPEC §3.3, docs/units.md);
                  // the brackets hold names of units, *, /, ** with an integer, 1

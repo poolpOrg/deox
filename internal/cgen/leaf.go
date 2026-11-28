@@ -253,7 +253,7 @@ func leafSize(t types.Type, param bool) (int, bool) {
 			switch b.Kind {
 			case types.U8, types.I8, types.Bool:
 				n = 1
-			case types.U16, types.I16:
+			case types.U16, types.I16, types.F16, types.BF16:
 				n = 2
 			case types.U32, types.I32, types.F32, types.Rune:
 				n = 4

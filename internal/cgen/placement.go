@@ -203,7 +203,7 @@ func (g *Gen) llKeepsInC(fn *types.Func) bool {
 	}
 	found := false
 	walkExprs(reflect.ValueOf(fn.Decl), func(e ast.Expr) {
-		if t := g.info.Types[e]; !found && (packedIn(t) || vecIn(t)) {
+		if t := g.info.Types[e]; !found && (packedIn(t) || vecIn(t) || halfIn(t)) {
 			found = true
 		}
 	})
@@ -211,9 +211,9 @@ func (g *Gen) llKeepsInC(fn *types.Func) bool {
 		// A vector in the signature alone: the IR has no lowering of
 		// one yet (simd.go).
 		for _, p := range sig.Params {
-			found = found || vecIn(p.Type)
+			found = found || vecIn(p.Type) || halfIn(p.Type)
 		}
-		found = found || (sig.Result != nil && vecIn(sig.Result)) || (sig.Recv != nil && vecIn(sig.Recv.Type))
+		found = found || (sig.Result != nil && (vecIn(sig.Result) || halfIn(sig.Result))) || (sig.Recv != nil && vecIn(sig.Recv.Type))
 	}
 	g.packedFns[fn.Decl] = found
 	return found
@@ -270,4 +270,41 @@ func walkExprs(v reflect.Value, f func(ast.Expr)) {
 			walkExprs(it.Value(), f)
 		}
 	}
+}
+
+// halfIn reports whether t is a 16-bit float, which the IR has no
+// lowering of yet (docs/f16.md, step 2), or an array, a pointer, a
+// tuple or an Option of one.
+func halfIn(t types.Type) bool {
+	for i := 0; t != nil && i < 32; i++ {
+		switch x := t.(type) {
+		case *types.Basic:
+			return x.IsHalf()
+		case *types.Named:
+			if b, ok := x.Underlying().(*types.Basic); ok {
+				return b.IsHalf()
+			}
+			if on := x.Origin(); on != nil && len(x.Args) == 1 && on.Obj != nil && on.Obj.Name() == "Option" {
+				t = x.Args[0]
+				continue
+			}
+			return false
+		case *types.Array:
+			t = x.Elem
+		case *types.Slice:
+			t = x.Elem
+		case *types.Ptr:
+			t = x.Elem
+		case *types.Tuple:
+			for _, e := range x.Elems {
+				if halfIn(e) {
+					return true
+				}
+			}
+			return false
+		default:
+			return false
+		}
+	}
+	return false
 }
