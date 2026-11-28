@@ -1119,6 +1119,7 @@ A file-level attribute is the first non-comment line of the file.
 @export("kernel_main") fn kmain() { }        // a C symbol of that name, which C calls
 struct User { @tag("json", "id") id: int }    // data on a field, for reflective code (§7)
 @c @size(24) struct point { @offset(8) weight: f64 }  // C's layout, asserted: an error with the real figures when it differs
+@bits(u64) struct Pte { present: bool, _: u11, frame: u40, _: u12 }  // one integer, its fields bits from bit 0 up
 @noblock fn poll(q: Queue) -> Option[Job] { } // nothing it reaches parks the task (docs/effects.md)
 @noalloc fn fill(buf: mut []f32) { }          // nothing it reaches allocates; not checked yet
 @nopanic fn step(x: f32) -> f32 { }           // nothing it reaches can panic; not checked yet
@@ -1176,6 +1177,16 @@ real size and every field's offset in the message, so a struct written
 to match a format, a device or a C header is checked where it is
 declared. `deox bind` writes them on every struct it binds, from the
 layout clang reports. On a struct without `@c` they are refused.
+
+`@bits(uN)` before a struct, N one of 8, 16, 32, 64 and 128, makes it
+one integer whose fields are bit ranges, placed from bit 0 up in the
+order written and filling the integer exactly (SPEC §3.5). A field's
+type is `bool`, a fixed-width integer, a payload-free enum of a power of
+two variants, another `@bits` struct, or a width written as a type,
+`u1` to `u127` or `i2` to `i127`, which is a type nowhere else. Gaps are
+fields named `_`. `T.from_bits(raw)` and `v.bits()` convert from and to
+the integer. `@size(n)` may state a `@bits` struct's size, and
+`@offset(n)`, a byte offset, is refused on its fields.
 
 `@noblock`, `@noalloc`, `@nopanic` and `@realtime` are the checked
 effects of docs/effects.md: each promises something of the function

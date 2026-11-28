@@ -27,6 +27,16 @@ cleanup: the guard
 host: panic: integer overflow in +
 `
 
+// pteWant is what testdata/freestanding/pte.dx prints and its host
+// prints between: a @bits struct's entry as the program reads it and as
+// the host's C shifts do, which agree bit for bit, then the one the
+// host built with them, its reserved bits kept by from_bits.
+const pteWant = `pte present=true writable=false user=true frame=508218708139 avail=93 key=-3 nx=true
+host pte present=true writable=false user=true frame=508218708139 avail=93 key=-3 nx=true
+pte present=true writable=false user=false frame=508218708140 avail=93 key=3 nx=true
+11373670722939047929 11373670722939047929
+`
+
 // TestFreestanding builds a program for none/ARCH and links the object
 // with a host that has no C library either (testdata/freestanding/
 // host.c: system calls by hand, a bump allocator, the five hooks) into
@@ -34,13 +44,16 @@ host: panic: integer overflow in +
 // architecture, under qemu for the other when clang, lld and qemu are
 // there. The object must leave undefined only the hooks, the program
 // must print what a hosted build prints, and its panic must reach the
-// host's dx_host_panic with the message, after the cleanup.
+// host's dx_host_panic with the message, after the cleanup. With the
+// same host, pte.dx, whose object leaves host_pte undefined as well,
+// must read an entry as host_pte's C shifts read it (docs/layout.md).
 func TestFreestanding(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("the host is written for Linux's system calls")
 	}
 	cache, dir := t.TempDir(), t.TempDir()
 	prog, _ := filepath.Abs("testdata/freestanding/prog.dx")
+	pte, _ := filepath.Abs("testdata/freestanding/pte.dx")
 	hostC, _ := filepath.Abs("testdata/freestanding/host.c")
 	cases := []struct{ name, arch, cflags, want string }{
 		{"amd64", "amd64", "", freeWant},
@@ -84,54 +97,68 @@ func TestFreestanding(t *testing.T) {
 				ld = []string{"ld.lld", "-static"}
 				run = []string{emu}
 			}
-			obj := filepath.Join(dir, c.name+".o")
-			if out, errs, code := cli(t, cache, dir, "", "build", "-target", "none/"+arch, "-o", obj, prog); code != 0 {
-				t.Fatalf("deox build -target none/%s: exit %d\n%s%s", arch, code, out, errs)
-			}
-			nm := "nm"
-			if p, err := exec.LookPath("llvm-nm"); err == nil {
-				nm = p
-			}
-			undef, err := exec.Command(nm, "-u", obj).Output()
-			if err != nil {
-				t.Fatal(err)
-			}
-			var names []string
-			for _, line := range strings.Split(strings.TrimSpace(string(undef)), "\n") {
-				if f := strings.Fields(line); len(f) > 0 {
-					names = append(names, f[len(f)-1])
-				}
-			}
-			if got := strings.Join(names, " "); got != "dx_host_alloc dx_host_free dx_host_panic dx_host_realloc dx_host_write" {
-				t.Errorf("the object leaves undefined %s, and should leave only the hooks", got)
-			}
 			hostObj := filepath.Join(dir, c.name+"-host.o")
 			args := append(append([]string{}, cc[1:]...), "-std=gnu11", "-O1", "-ffreestanding", "-nostdlib", "-fno-stack-protector", "-c", hostC, "-o", hostObj)
 			if out, err := exec.Command(cc[0], args...).CombinedOutput(); err != nil {
 				t.Fatalf("compiling the host: %v\n%s", err, out)
 			}
-			bin := filepath.Join(dir, c.name+".elf")
-			var link *exec.Cmd
-			if native {
-				link = exec.Command("cc", "-nostdlib", "-static", "-no-pie", "-o", bin, hostObj, obj, "-lgcc")
-			} else {
-				link = exec.Command(ld[0], append(ld[1:], "-o", bin, hostObj, obj)...)
+			// build builds src for none/ARCH, checks what its object
+			// leaves undefined, links it with the host and runs it.
+			build := func(src, name, undefined string) (string, error) {
+				obj := filepath.Join(dir, name+".o")
+				if out, errs, code := cli(t, cache, dir, "", "build", "-target", "none/"+arch, "-o", obj, src); code != 0 {
+					t.Fatalf("deox build -target none/%s %s: exit %d\n%s%s", arch, filepath.Base(src), code, out, errs)
+				}
+				nm := "nm"
+				if p, err := exec.LookPath("llvm-nm"); err == nil {
+					nm = p
+				}
+				undef, err := exec.Command(nm, "-u", obj).Output()
+				if err != nil {
+					t.Fatal(err)
+				}
+				var names []string
+				for _, line := range strings.Split(strings.TrimSpace(string(undef)), "\n") {
+					if f := strings.Fields(line); len(f) > 0 {
+						names = append(names, f[len(f)-1])
+					}
+				}
+				if got := strings.Join(names, " "); got != undefined {
+					t.Errorf("the object of %s leaves undefined %s, and should leave only %s", filepath.Base(src), got, undefined)
+				}
+				bin := filepath.Join(dir, name+".elf")
+				var link *exec.Cmd
+				if native {
+					link = exec.Command("cc", "-nostdlib", "-static", "-no-pie", "-o", bin, hostObj, obj, "-lgcc")
+				} else {
+					link = exec.Command(ld[0], append(ld[1:], "-o", bin, hostObj, obj)...)
+				}
+				if out, err := link.CombinedOutput(); err != nil {
+					t.Fatalf("linking: %v\n%s", err, out)
+				}
+				var out bytes.Buffer
+				cmd := exec.Command(bin)
+				if run != nil {
+					cmd = exec.Command(run[0], bin)
+				}
+				cmd.Stdout, cmd.Stderr = &out, &out
+				err = cmd.Run()
+				return out.String(), err
 			}
-			if out, err := link.CombinedOutput(); err != nil {
-				t.Fatalf("linking: %v\n%s", err, out)
-			}
-			var out bytes.Buffer
-			cmd := exec.Command(bin)
-			if run != nil {
-				cmd = exec.Command(run[0], bin)
-			}
-			cmd.Stdout, cmd.Stderr = &out, &out
-			err = cmd.Run()
+			hooks := "dx_host_alloc dx_host_free dx_host_panic dx_host_realloc dx_host_write"
+			out, err := build(prog, c.name, hooks)
 			if ee, ok := err.(*exec.ExitError); !ok || ee.ExitCode() != 3 {
 				t.Errorf("the program ended with %v, want the host's exit 3 for a panic", err)
 			}
-			if out.String() != c.want {
-				t.Errorf("the program printed:\n%s\nwant:\n%s", out.String(), c.want)
+			if out != c.want {
+				t.Errorf("the program printed:\n%s\nwant:\n%s", out, c.want)
+			}
+			if c.cflags != "" {
+				return
+			}
+			out, err = build(pte, c.name+"-pte", hooks+" host_pte")
+			if err != nil || out != pteWant {
+				t.Errorf("pte.dx ended with %v and printed:\n%s\nwant:\n%s", err, out, pteWant)
 			}
 		})
 	}

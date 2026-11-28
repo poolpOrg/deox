@@ -60,6 +60,54 @@ void *dx_host_realloc(void *p, size_t old, size_t size, size_t align) {
 
 void dx_host_write(int fd, const char *p, size_t len) { out(fd, p, len); }
 
+static void put(const char *s) {
+	size_t n = 0;
+	while (s[n]) n++;
+	out(1, s, n);
+}
+
+static void put_u(unsigned long long v) {
+	char b[24];
+	int i = sizeof b;
+	do { b[--i] = (char)('0' + v % 10); v /= 10; } while (v);
+	out(1, b + i, sizeof b - (size_t)i);
+}
+
+static void put_field(const char *name, unsigned long long v, int is_bool) {
+	put(" ");
+	put(name);
+	put("=");
+	if (is_bool) put(v ? "true" : "false");
+	else put_u(v);
+}
+
+/* A page-table entry of prog.dx's @bits(u64) struct Pte, read and built
+ * with C shifts. The struct is passed as the integer it is: every
+ * supported ABI passes a struct of one uint64_t as the uint64_t. */
+unsigned long long host_pte(unsigned long long raw) {
+	unsigned long long frame_mask = (1ULL << 40) - 1;
+	unsigned long long frame = (raw >> 12) & frame_mask;
+	long long key = (long long)(raw << 1) >> 60;
+	put("host pte");
+	put_field("present", raw & 1, 1);
+	put_field("writable", (raw >> 1) & 1, 1);
+	put_field("user", (raw >> 2) & 1, 1);
+	put_field("frame", frame, 0);
+	put_field("avail", (raw >> 52) & 0x7f, 0);
+	put(" key=");
+	if (key < 0) put("-");
+	put_u((unsigned long long)(key < 0 ? -key : key));
+	put_field("nx", raw >> 63, 1);
+	put("\n");
+	unsigned long long r = raw & ~(frame_mask << 12);
+	r |= ((frame + 1) & frame_mask) << 12;
+	r &= ~(0xFULL << 59);
+	r |= ((unsigned long long)-key & 0xF) << 59;
+	r ^= 1ULL << 2;
+	r |= 0x1FFULL << 3;
+	return r;
+}
+
 __attribute__((noreturn)) void dx_host_panic(const char *msg, size_t len) {
 	out(2, "host: panic: ", 13);
 	out(2, msg, len);

@@ -1,7 +1,7 @@
 # Declarative binary layout: a design sketch
 
-Status: a sketch, being built step by step. Step 1 of "How it would be
-built" is done, the rest is not decided; the *Done* paragraphs say
+Status: a sketch, being built step by step. Steps 1 and 2 of "How it
+would be built" are done, the rest is not decided; the *Done* paragraphs say
 what was built and how it is tested. What it
 builds on is: `@c @packed`, `@c @align(n)`, `@section`, `@export`,
 `volatile` and `atomic` are docs/freestanding.md's step 4, and SYNTAX
@@ -50,14 +50,14 @@ and the checker verifies it where it is written:
 - `@wire`, `@wire(be)`, `@wire(le)`: a struct with a fixed byte form,
   read from and written to bytes by derived functions.
 - `@mmio`: a block of device registers, reached at an address.
-- `@n as size` on any of these and on `@c`, `@n as offset` on a field:
+- `@size(n)` on any of these and on `@c`, `@offset(n)` on a field:
   assertions, never instructions.
 - `@be`, `@le` on a field of a `@wire` struct; `@ro`, `@wo`, `@rw` on a
   field of an `@mmio` one.
 
 The attribute set is closed (SYNTAX.md §16), so each is added there.
-Field attributes came with reflection's `@tag` (`ast.Field.Attrs`), and
-`@size` and `@offset` are in (step 1).
+Field attributes came with reflection's `@tag` (`ast.Field.Attrs`);
+`@size` and `@offset` are in (step 1), and so is `@bits` (step 2).
 
 ## Bit-field structs
 
@@ -96,9 +96,11 @@ fn map_page(table: mut [512]Pte, i: size, phys: u64) {
   and is kept by `from_bits` and assignment, so a reserved bit that
   hardware set is written back as it was.
 - A field is `bool` (one bit), a width `u1` to `u127` or `i2` to
-  `i127`, a standard integer type, another `@bits` struct, or an enum
-  without payloads whose count is a power of two (SPEC §3.2), so that
-  every pattern of its bits is a variant.
+  `i127`, a fixed-width integer type (`u8` to `u128`, `i8` to `i128`:
+  not `int`, `uint`, `size` or `offset`, whose width is the
+  machine's), another `@bits` struct, or an enum without payloads whose
+  count is a power of two (SPEC §3.2), so that every pattern of its
+  bits is a variant.
 - **Widths are not types.** `u40` is written only as the type of a
   field in a `@bits` struct, and the field reads as the smallest
   standard type that holds it: `frame` is a `u64`, `avail` a `u8`, an
@@ -116,11 +118,12 @@ its backing type, so it may cross a foreign call (§9) and be a field of
 a `@c` struct. Equality compares the whole integer, `_` bits included.
 It cannot be generic: a layout is decided where it is declared.
 
-In the C backend the struct is `typedef struct { uint64_t bits; }`,
-which every supported ABI passes as it passes the integer; a read is a
-shift and a mask, a write a mask, a shift and an or. C's bit-fields
-are not used, since their order is the ABI's. The LLVM backend treats
-the type as its integer, `i64` here, not as an aggregate in memory.
+In the C backend the struct is `struct { uint64_t m_bits; }`, which
+every supported ABI passes as it passes the integer; a read is a shift
+and a mask, a write a mask, a shift and an or. C's bit-fields are not
+used, since their order is the ABI's. The LLVM backend keeps the
+struct in memory, as it keeps every struct, and a read or a write
+loads the word, an `i64` here, and works on it in a register.
 
 Why no `u40` type: some 250 new integer types would each need the
 arithmetic of §4.3, the conversions of §4.4, a place in the `numeric`
@@ -142,7 +145,7 @@ into an ordinary integer anyway. A width is a property of storage.
     _: u1
 }
 
-@wire(be) @20 as size struct Ipv4Header {
+@wire(be) @size(20) struct Ipv4Header {
     vihl: VersionIhl
     tos: u8
     total_len: u16
@@ -151,8 +154,8 @@ into an ordinary integer anyway. A width is a property of storage.
     ttl: u8
     protocol: u8
     checksum: u16
-    @12 as offset src: [4]u8
-    @16 as offset dst: [4]u8
+    @offset(12) src: [4]u8
+    @offset(16) dst: [4]u8
 }
 
 fn parse(packet: []u8) -> Option[Ipv4Header] {
@@ -206,8 +209,8 @@ observed by safe code.
 
 ## Sizes and offsets, checked
 
-`@n as size` states the size of a `@c`, `@bits`, `@wire` or `@mmio`
-struct, in bytes; `@n as offset` states a field's offset. Both are checked
+`@size(n)` states the size of a `@c`, `@bits`, `@wire` or `@mmio`
+struct, in bytes; `@offset(n)` states a field's offset. Both are checked
 and neither moves anything: a layout is the declaration's, and an
 assertion that disagrees is an error that gives the real figures. Had
 `Ipv4Header` above an `options: [4]u8` at its end:
@@ -235,17 +238,17 @@ import "volatile"
 }
 
 /// The PL011 UART of qemu's arm64 virt machine, at 0x0900_0000.
-@mmio @0x34 as size struct Pl011 {
+@mmio @size(0x34) struct Pl011 {
     @rw dr: u32
     @rw rsr: u32
     _: [16]u8
-    @ro @0x18 as offset fr: Flags
+    @ro @offset(0x18) fr: Flags
     _: [4]u8
     @rw ilpr: u32
     @rw ibrd: u32
     @rw fbrd: u32
     @rw lcr_h: u32
-    @rw @0x30 as offset cr: u32
+    @rw @offset(0x30) cr: u32
 }
 
 fn console() -> volatile.Regs[Pl011] {
@@ -304,7 +307,7 @@ alignment of its own.
 With this sketch, bind asks clang for the layout it reads
 (`-Xclang -fdump-record-layouts`, for the target), and:
 
-- writes `@n as size` on every struct it binds and `@n as offset` on every
+- writes `@size(n)` on every struct it binds and `@offset(n)` on every
   field, so a layout deoxlang would get wrong is a compile error, not
   a silent mismatch;
 - writes each run of bit-fields that clang places in one unit as a
@@ -373,6 +376,32 @@ In order, each step shipping on its own:
    decodes with C shifts and must agree with bit for bit, natively and
    for arm64 under qemu; checker cases for widths that do not add up,
    a `u40` outside a `@bits` struct, an enum of three variants.
+
+   *Done.* `@bits(uN)` joins the closed set. Its struct's underlying
+   type is a struct of one field, the word (`types.BitsWord`), so
+   everything that lays out, copies, compares, hashes or passes a
+   struct does so with the integer unchanged, and the fields a program
+   names are `types.BitsLayout` on the type (internal/types/bits.go).
+   internal/checker/bits.go places them, refuses a sum that is not the
+   integer's with the bits left over or the bits too many, a width
+   outside a `@bits` struct with the type to write, an enum that is not
+   a power of two, `int` and its kin, and a constant a width does not
+   hold; a read selects the word (`Selection.Bits`), so locating it
+   through an element, a handle, a raw pointer or a struct is what
+   locating any field is, and the backends add only the shift and the
+   mask (internal/cgen/bits.go, llvmbits.go, no function kept in C).
+   A compound assignment is rewritten as the plain one, as a vector's
+   is; `&` of a field, assigning a part of a `@bits` field, a pattern,
+   `@tag` and `fields[T]` are refused with the edit to make. `@size`
+   states a `@bits` struct's size. Tested by err/bits.dx and
+   ok/bits.dx in internal/checker/testdata, the latter, with
+   ok/bitstrap.dx, whose writes past a width trap, run under both
+   backends by `TestPrograms` and `TestLLVMBackend`; and by
+   `TestFreestanding`, which links `pte.dx` with `host.c`, whose
+   `host_pte` decodes the entry with C shifts and builds one back,
+   natively and for arm64 under qemu. The entry is a program of its
+   own and not part of prog.dx because `TestWasm` builds prog.dx for
+   WASI, where there is no host to define `host_pte`.
 3. **bind's bit-fields.** Units from clang's layout written as `@bits`
    structs. Test: `bind_ext_test.go`'s `demo_flags` is no longer
    opaque; a C harness sets fields in C and reads them in deoxlang, and
@@ -388,7 +417,7 @@ In order, each step shipping on its own:
    owned field refused.
 5. **`std/archive/zip` rewritten over it.** The local header, the
    central directory entry and the end records as `@wire(le)` structs
-   with their sizes; `std/archive/tar`'s header as a `@wire @512 as size`
+   with their sizes; `std/archive/tar`'s header as a `@wire @size(512)`
    struct of text fields, its octal parsing unchanged. Test: the
    packages' tests unchanged, under wasmtime too, and their benchmarks
    against the hand-written reads.

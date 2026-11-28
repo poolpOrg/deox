@@ -1,0 +1,117 @@
+// @bits(uN) structs (docs/layout.md): one integer, its fields bit
+// ranges from bit 0 up, read and written as shifts and masks. Widths,
+// signed widths, an enum, a @bits struct inside another, a u128
+// backing, `_` bits that hardware set kept by from_bits and by every
+// write, and fields reached through an element, a mut parameter, a
+// ref, a raw pointer, a struct and a @c struct.
+enum Mode { Off, Read, Write, Both }
+
+@bits(u8) struct Nibbles {
+    lo: u4
+    hi: i4
+}
+
+/// An x86-64 page-table entry, numbered from bit 0 as the Intel SDM
+/// numbers it.
+@bits(u64) @size(8) struct Pte {
+    present: bool
+    writable: bool
+    user: bool
+    _: u6
+    avail: u3
+    frame: u40
+    mode: Mode
+    pair: Nibbles
+    _: u1
+    no_execute: bool
+}
+
+@bits(u128) struct Wide {
+    low: u100
+    delta: i27
+    flag: bool
+}
+
+@c @size(16) struct Slot {
+    @offset(0) entry: Pte
+    @offset(8) count: u32
+}
+
+struct Table {
+    name: string
+    first: Pte
+}
+
+fn (n: mut Nibbles) swap() {
+    let lo = n.lo
+    n.lo = (n.hi as i8 & 15) as u8
+    n.hi = if lo > 7 { lo as i8 - 16 } else { lo as i8 }
+}
+
+fn (e: Pte) mapped() -> bool {
+    return e.present && e.frame != 0
+}
+
+fn map(table: mut [4]Pte, i: size, phys: u64) {
+    let mut e = Pte.from_bits(0)
+    e.present = true
+    e.writable = true
+    e.frame = phys >> 12
+    table[i] = e
+}
+
+fn flip(e: mut Pte) {
+    e.user = !e.user
+    e.avail += 1
+}
+
+fn main() {
+    let mut table = [4]Pte{}
+    map(&table, 1, 0x7654_3000)
+    table[2].frame = 0xff_ffff_ffff
+    table[2].mode = Mode.Both
+    print(f"{table[1].present} {table[1].writable} {table[1].frame} {table[1].bits()} {table[1].mapped()} {table[0].mapped()}")
+    print(f"{table[2].frame} {table[2].bits()} {table[2].mode == Mode.Both}")
+
+    // Bits a device set in the gaps are kept by every write, and are
+    // part of equality.
+    let mut e = Pte.from_bits(0x0000_0000_0000_01f8 | (1 << 62))
+    flip(&e)
+    flip(&e)
+    e.pair = Nibbles{ lo: 9, hi: -8 }
+    print(f"{e.user} {e.avail} {e.bits()} {e.pair.lo} {e.pair.hi} {e.pair.bits()}")
+    let same = Pte.from_bits(e.bits())
+    print(f"{same == e} {Pte.from_bits(e.bits() ^ (1 << 3)) == e}")
+
+    let lit = Pte{ present: true, writable: false, user: true, avail: 7, frame: 1, mode: Mode.Read, pair: Nibbles{ lo: 0, hi: -1 }, no_execute: true }
+    print(f"{lit.bits()} {lit.pair.hi} {lit.mode == Mode.Read}")
+
+    let mut n = Nibbles.from_bits(0x80)
+    print(f"{n.hi} {n.lo}")
+    n.hi = 7
+    n.lo = 15
+    print(f"{n.hi} {n.lo} {n.bits()}")
+    n.swap()
+    print(f"{n.hi} {n.lo} {n.bits()}")
+
+    let mut w = Wide{ low: 1 << 99, delta: -67108864, flag: true }
+    print(f"{w.low} {w.delta} {w.flag}")
+    w.delta = 67108863
+    w.low -= 1
+    print(f"{w.delta} {w.low} {w.bits() >> 100}")
+
+    let r = ref mut lit.copy()
+    r.frame = 0x1234
+    print(f"{r.frame} {r.present}")
+
+    let mut slot = Slot{ entry: Pte.from_bits(0), count: 2 }
+    slot.entry.frame = 5
+    unsafe {
+        let p: *mut Slot = &slot
+        p.entry.writable = true
+        print(f"{p.entry.frame} {p.entry.writable} {slot.count}")
+    }
+    let mut t = Table{ name: "root", first: Pte.from_bits(1) }
+    t.first.no_execute = true
+    print(f"{t.name} {t.first.present} {t.first.no_execute} {t.first.bits()}")
+}

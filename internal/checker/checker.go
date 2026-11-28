@@ -58,6 +58,8 @@ type Checker struct {
 	cfg      Config
 	pkgs     map[string]*pkg
 	universe *types.Scope
+	// bitsDecls are the @bits structs, for their widths (bits.go).
+	bitsDecls map[*types.Named]*bitsDecl
 	// fieldNarrow is the type f.get(v) has in the arm of a match type
 	// being checked, for each handle f (reflect.go).
 	fieldNarrow map[*types.Var]types.Type
@@ -735,6 +737,9 @@ func (c *Checker) resolveDecls(p *pkg, late bool) {
 		c.file = f.Name
 		for _, d := range f.Decls {
 			if sd, ok := d.(*ast.StructDecl); ok {
+				if n := c.namedOf(p, sd.Name); n != nil {
+					c.finishBits(n)
+				}
 				c.checkStructLayout(p, sd)
 			}
 		}
@@ -886,6 +891,7 @@ var attrKinds = map[string]string{
 	"export":        "a function or a package-level value",
 	"tag":           "a field",
 	"size":          "a struct",
+	"bits":          "a struct",
 	"offset":        "a field",
 	"noalloc":       "a function",
 	"nopanic":       "a function",
@@ -902,7 +908,7 @@ func (c *Checker) checkAttrs(attrs []*ast.Attr, what string) {
 		kind, ok := attrKinds[a.Name]
 		switch {
 		case !ok:
-			c.errorf(a.At, "unknown attribute @%s; the attributes are @inline, @noinline, @cold, @deprecated, @test, @bench, @fuzz, @c, @packed, @align, @section, @export, @arena, @nonexhaustive, @embed, @tag, @size, @offset, @noalloc, @nopanic, @noblock, @realtime and @build", a.Name)
+			c.errorf(a.At, "unknown attribute @%s; the attributes are @inline, @noinline, @cold, @deprecated, @test, @bench, @fuzz, @c, @packed, @align, @section, @export, @arena, @nonexhaustive, @embed, @tag, @size, @offset, @bits, @noalloc, @nopanic, @noblock, @realtime and @build", a.Name)
 		case kind != "" && kind != what && !strings.Contains(kind, " or "+what) && !strings.HasPrefix(kind, what+" or "):
 			c.errorf(a.At, "@%s belongs before %s, not before %s; remove it", a.Name, kind, what)
 		case seen[a.Name] && a.Name != "tag":
@@ -1024,6 +1030,10 @@ func (c *Checker) resolveTypeDecl(p *pkg, d ast.Decl) {
 			if p.Name == "prelude" && d.Name == "Map" {
 				c.mapType = n
 			}
+			return
+		}
+		if n.Attrs["bits"] {
+			c.resolveBitsStruct(p, d, n, scope)
 			return
 		}
 		st := &types.Struct{}
@@ -1256,7 +1266,7 @@ func (c *Checker) namedTypeOf(t *ast.NamedType, scope *types.Scope) types.Type {
 		if obj == nil {
 			if hidden != nil {
 				c.errorf(t.At, "%s is not a type: it is the %s %s", t.Path[0], kindOf(hidden), c.declaredAt(hidden))
-			} else {
+			} else if !c.checkWidthType(t) {
 				c.errorf(t.At, "undefined type %s", t.Path[0])
 			}
 			return types.Typ[types.Invalid]

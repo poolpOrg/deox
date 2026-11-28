@@ -1359,6 +1359,52 @@ default message, `gzip.decompress` and `zlib.decompress` a default
 output limit, and `path.join` and `winpath.join` take any number of
 elements.
 
+### 3.5 Bit-field structs
+
+`@bits(uN) struct T { ... }`, with N one of 8, 16, 32, 64 and 128, is
+one integer whose fields are bit ranges (docs/layout.md): placed from
+the least significant bit up, in the order written, their widths adding
+up to N exactly, which the checker holds them to and, when they do not,
+says by how many bits and which field to add or narrow. A field is a
+`bool` (one bit); a width, `u1` to `u127` or `i2` to `i127`; a
+fixed-width integer, `u8` to `u128` or `i8` to `i128`, at its own width;
+a payload-free enum of a power of two variants, at the width of its
+ordinal (§3.2), so that every pattern of its bits is a variant; or
+another `@bits` struct, at the width of its integer. A gap is a field
+named `_`, as many as needed, which is never read, written or named in
+a literal.
+
+A width is not a type: `u40` is written only as the type of a field of
+a `@bits` struct, and anywhere else is refused with the standard type
+to write. The field reads as the smallest standard integer that holds
+it, `u40` as a `u64` and `i12` as an `i16`, sign-extended. A write is a
+narrowing conversion (§4.4): a value the width does not hold traps,
+leaving the integer as it was, and a constant that it does not hold is
+a compile error; keeping the low bits is written out, `x & 0xFF`. A
+compound assignment, `e.avail += 1`, is the assignment `e.avail =
+e.avail + 1`, and is refused where its target is an element, which it
+would locate twice. `T.from_bits(raw)` makes a value of the integer,
+`v.bits()` gives it back, `_` bits included; every pattern is a value,
+so neither can fail. A literal names every field but the `_` ones, which
+are zero; every other write keeps them, so a reserved bit that hardware
+set is written back as it was.
+
+A field of a `@bits` struct is bits of an integer and has no address:
+`&v.f` is refused, and a field of a `@bits` field is changed by
+assigning the field whole, which the error says how to write. A `@bits`
+struct has no pattern, no reflected fields and no type parameters, and
+takes neither `@c`, `@packed`, `@align` nor `@arena`. It is its
+integer: trivially copyable, equal when the integers are, `_` bits
+included, `@size(n)` states its size, the integer's, and it has C's
+representation of a struct of that integer, so it may be a field of a
+`@c` struct and cross a foreign call (§9), where every supported ABI
+passes it as it passes the integer.
+
+Implementation status: in. Both backends lay the struct out as C's
+`struct { uintN_t m_bits; }`; a read is a shift and a mask of the
+member, a write a mask, a shift and an or, never C's bit-fields, whose
+order is the ABI's.
+
 ## 4. Numerics
 
 The type names are settled (SYNTAX §4); §11.10 to §11.12 give the
@@ -4505,8 +4551,9 @@ appear in an `@c` struct, as a parameter or result of an `extern "c"`
 function, or behind a raw pointer passed to C: the integer and float
 types (as the C types of the same width), `bool` (as C's `_Bool`),
 `rune` (as `uint32_t`), the types of `ffi`, raw pointers, `extern "c"`
-function pointers, `@c` structs, and fixed arrays of these, which C
-receives as a pointer. An `@c` struct is laid out as C lays out the
+function pointers, `@c` structs, `@bits` structs (as a struct of their
+integer, §3.5), and fixed arrays of these, which C receives as a
+pointer. An `@c` struct is laid out as C lays out the
 struct with the same members in the same order. Everything else,
 strings, collections, handles, enums, tuples, plain structs, has a
 layout of the implementation's choosing, which a program cannot

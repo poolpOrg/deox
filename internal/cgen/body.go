@@ -792,6 +792,10 @@ func (g *Gen) genAssign(s *ast.AssignStmt) {
 		g.w("%s = %s;", target, rhs)
 		return
 	}
+	if sel := g.bitsSel(s.LHS); sel != nil {
+		g.genBitsAssign(s, sel)
+		return
+	}
 	// The right side is evaluated to the end before the target is
 	// located, and the target is located once: what the right side does
 	// to the collection the target lives in cannot leave the address
@@ -1754,7 +1758,7 @@ func (g *Gen) isPlace(e ast.Expr) bool {
 			v, ok := sel.Obj.(*types.Var)
 			return ok && g.globalVar(v) != nil
 		}
-		return sel != nil && sel.Kind == checker.SelField && !sel.Raw && sel.Derefs == 0 && g.isPlace(x.X)
+		return sel != nil && sel.Kind == checker.SelField && sel.Bits == nil && !sel.Raw && sel.Derefs == 0 && g.isPlace(x.X)
 	case *ast.IndexExpr:
 		if g.info.OpCalls[x] != nil {
 			return false // m[i, j] that is a call of index(): a value
@@ -3191,13 +3195,21 @@ func (g *Gen) genSelector(x *ast.SelectorExpr, consume bool) string {
 			return g.fieldOfTemp(x, sel)
 		}
 		base := g.genExpr(x.X, false)
-		if sel.Raw {
-			return fmt.Sprintf("%s->%s", base, selFieldC(x, sel.Field))
+		var field string
+		switch {
+		case sel.Raw:
+			field = fmt.Sprintf("%s->%s", base, selFieldC(x, sel.Field))
+		case sel.Derefs > 0:
+			field = fmt.Sprintf("%s->val.%s", g.xlHold(x, g.typeOf(x.X), base), selFieldC(x, sel.Field))
+		default:
+			field = fmt.Sprintf("%s.%s", base, selFieldC(x, sel.Field))
 		}
-		if sel.Derefs > 0 {
-			return fmt.Sprintf("%s->val.%s", g.xlHold(x, g.typeOf(x.X), base), selFieldC(x, sel.Field))
+		if sel.Bits != nil {
+			// The field is the word, and a field of a @bits struct
+			// its bits.
+			return g.bitsReadC(g.bitsOfRecv(sel.Recv), sel.Bits, field)
 		}
-		return fmt.Sprintf("%s.%s", base, selFieldC(x, sel.Field))
+		return field
 	case checker.SelVariant:
 		if vi := g.info.Variants[x]; vi != nil {
 			return g.variantValue(vi, nil, consume)
@@ -3331,6 +3343,9 @@ func (g *Gen) genStructLit(x *ast.StructLit, consume bool) string {
 		return g.genFill(x, consume)
 	}
 	n := g.subst(g.info.StructLits[x]).(*types.Named)
+	if types.BitsOf(n) != nil {
+		return g.genBitsLit(x, n, consume)
+	}
 	st := n.Underlying().(*types.Struct)
 	// The fields are evaluated in the order they are written.
 	exprs := make([]ast.Expr, len(x.Fields))
@@ -3566,6 +3581,8 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		return g.genIntOp(x, ci)
 	case checker.CallEnumOp:
 		return g.genEnumOp(x, ci)
+	case checker.CallBitsOp:
+		return g.genBitsOp(x, ci)
 	case checker.CallDefault:
 		t := g.subst(ci.ConvType)
 		return g.ownedTemp(t, g.zeroValue(t), consume)
