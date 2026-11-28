@@ -1,0 +1,23 @@
+// Snippets for the "System and CLI developers" section of personas.html:
+// a table the compiler computes. htdocs/check.py runs `deox check` on
+// this file.
+
+// An ordinary function, run by the compiler: CRC is read-only data in
+// the binary, the same bits on every target, and nothing runs at start-up.
+fn crc_table() -> [256]u32 {
+    let mut t = [256]u32{}
+    for n in 0 as size..256 {
+        let mut c = n as u32
+        for _ in 0..8 {
+            c = if c & 1 != 0 { 0xedb88320 ^ (c >> 1) } else { c >> 1 }
+        }
+        t[n] = c
+    }
+    return t
+}
+
+let CRC = crc_table()
+
+fn main() {
+    print(f"{CRC[1]}")
+}
