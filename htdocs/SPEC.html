@@ -2005,6 +2005,27 @@ thread C called it on, under C's frames. It runs without a worker's
 queues, since those may have been given away while C ran: a task it
 spawns or wakes goes to the global queue, and it cannot park, as before
 (§6.1).</p>
+<p><strong>The main thread.</strong> The process's first thread is not a worker. It is
+kept for <code>runtime.main_thread(f)</code>, which a GUI toolkit needs (AppKit
+makes windows nowhere else; GTK and Win32 keep their objects on the
+thread that made them): the calling task moves there, runs <code>f</code>, and
+moves back to the workers when <code>f</code> returns; <code>main_thread_get(f)</code>
+returns what <code>f</code> returns. Until then the task runs on that thread and
+nowhere else, parks included, and nothing else runs there; every
+foreign call it makes and every callback C makes into it is on that
+thread, on the stack the system gave the process. The thread holds no
+worker's queues, so a long call there, an event loop, keeps no task
+waiting. One task holds it at a time: another that asks waits its
+turn, in order, and a call inside <code>f</code> runs at once.
+<code>runtime.is_main_thread()</code> is true while the task holds it. A program
+that never asks has a first thread that sleeps. Under simulation every
+task is on the first thread already, and one at a time holds it as
+here. The first thread is also where the process ends: the thread
+that begins the end joins the others and hands over to it, as before
+to worker 0. The main task itself runs on the workers like any other.
+A library (<code>-buildmode=c-archive</code>) has no first thread of its own,
+since the program that links it holds that thread and runs its event
+loop there: <code>main_thread</code> in a library panics, saying so.</p>
 <h3 id="63-sharing-across-tasks"><a href="#63-sharing-across-tasks">6.3 Sharing across tasks</a></h3>
 <p>The compiler infers, per type, whether a value may cross a task boundary.
 Roughly: a value is <strong>shareable</strong> if everything it contains is shareable, and
@@ -2316,7 +2337,7 @@ manifest.</p>
 and protocol, those Go keeps in golang.org/x/crypto included),
 <code>encoding/</code> (<code>base64</code>, <code>hex</code>, <code>binary</code>, <code>csv</code>, <code>json</code>, <code>pem</code>), <code>compress/</code>,
 <code>archive/tar</code> and <code>archive/zip</code>, <code>hash/</code>, <code>math/</code> (<code>bigint</code>, <code>decimal</code>,
-<code>random</code>), <code>literal</code> (the shapes a type takes a literal in, §4.2),
+<code>random</code>), <code>time/business</code>, <code>literal</code> (the shapes a type takes a literal in, §4.2),
 <code>net/</code> (<code>http</code>, <code>https</code>, <code>http2</code>, <code>quic</code>, <code>url</code>, <code>websocket</code>, <code>wss</code>),
 <code>os/</code> (<code>process</code>, <code>pty</code>, <code>term</code>), <code>path/winpath</code> and <code>database/</code>, the
 rest at the top. A package is named by the last element of its path, so
@@ -2375,7 +2396,16 @@ and compiled to a parsing machine; Grammar.parse, which must consume
 the whole input and runs with an explicit stack, max_depth calls deep
 and max_steps long, into a flat Tree of rule nodes and labelled
 children, or a ParseError at the farthest byte reached with what was
-expected there; docs/parsers.md);
+expected there; decode[T] and from_node[T], a struct from a node, each
+field from the children labelled with its peg tag or its name, a
+string as the one child's text, a bool as whether there is one, an
+Option or a List of them, or a type with a Decode function;
+from_choice[T], an enum from a node, the variant named by the label of
+its first child that names one, a named payload field from that
+child's labelled children and an unnamed one from the child itself;
+an Error.Mismatch with the path from the node, "rest[1].op", when a
+child is missing or given more times than the field takes;
+docs/parsers.md);
 <code>io</code> (Error, the Reader
 and Writer interfaces, BufReader with read_line, read_until, which
 stops at a length, and read_all, BufWriter that flushes when dropped,
@@ -2449,7 +2479,15 @@ since 1970-01-01, equal, ordered and hashed by it: day, which refuses a
 day that does not exist, its fields, add_days, days_since, add_months
 and add_years, which clamp to the end of a shorter month, ISO 8601's
 2026-11-28 by format and parse_day, and at and Date.to_day between a
-day and an instant); <code>net</code> (TCP and UDP, with a stop channel on a listener or connection
+day and an instant); <code>time/business</code> (Calendar, a business-day
+calendar made from data, with no holiday data of its own: parse reads
+a text of a name, a weekend and the range the holidays are known for,
+then a holiday a line; calendar makes the same from values and
+weekends a calendar of a weekend alone, which covers every day;
+is_business, is_holiday and holidays answer about a day, and every
+question about a day outside the range is OutOfRange, an error
+rather than a guess; join is closed when either calendar is, over the
+days both cover); <code>net</code> (TCP and UDP, with a stop channel on a listener or connection
 that wakes a blocked accept, read or write; an address is <code>host:port</code>
 with an IPv6 address in brackets, <code>[::1]:8080</code>, read and printed that
 way, and split_host_port and join_host_port for its parts);
@@ -2482,7 +2520,12 @@ one to send that holds a line break, and a redirect to another origin
 goes without the request's credentials; <code>read_response_head</code> stops at
 the end of the headers and gives the body as a <code>Body</code>, an <code>io.Reader</code>
 that reads it as it arrives, framed as the headers say and refused as
-a whole body is, in constant memory and without <code>max_body</code>; a
+a whole body is, in constant memory and without <code>max_body</code>;
+<code>Client.open</code>, with <code>open_ctx</code> and <code>open_until</code>, is <code>send</code> that
+returns an <code>Incoming</code> at the end of the last head, its timeout
+covering the connections, the redirects and the head and not the
+body, whose waits end with the caller's stop or context, and whose
+drop ends the call; a
 Response's trailers are read after a chunked body, a <code>Body</code>'s by its
 <code>trailers</code>, and sent after one when a handler sets them, except to
 HTTP/1.0); <code>sync</code> (Mutex, AtomicInt, WaitGroup, and Once: a function run once
@@ -2691,7 +2734,12 @@ and <code>setsid</code> for the child, <code>ioctl</code> for sizes, termios); a
 without POSIX terminals gets the calls with ENOSYS behind them.
 The driver for PostgreSQL is not in the library: it is the module
 <code>github.com/poolpOrg/deox-postgres</code>, written in the language over <code>net</code>
-and <code>tls</code>, which a program requires as it does any other (§8.3).
+and <code>tls</code>, which a program requires as it does any other (§8.3). It
+takes <code>:name</code> parameters as well as PostgreSQL's own <code>$1</code>, and
+numbers them itself before the server sees the text, outside strings,
+quoted identifiers, dollar quotes, comments and <code>::</code> casts, so that
+<code>exec_named</code> and <code>exec_struct</code> work there as over SQLite; a text with
+both kinds is refused.
 Each package's <code>_test.dx</code> files are its tests.</p>
 <p>A value stored in a <code>Map</code> is changed where it is. <code>m[k]</code> is a place
 under the rules of a list element (§2.9): <code>m[k] += 1</code>,
@@ -3055,7 +3103,21 @@ entry stops the walk (<code>sqlite.open</code> is <code>fs</code>, <code>sqlite.
 none), and the standard library's own <code>unsafe</code> and C are never charged
 to a caller. A package uses the union over its functions and its
 package-level initialisers. The sets are recorded and not yet enforced;
-<code>deox audit</code> and the grants of deox.mod are the sketch's later steps.</p>
+the grants of deox.mod are the sketch's later steps.</p>
+<p><code>deox audit DIR</code> reports them. It checks the package in DIR for every
+hosted target of §8.5, all but <code>none</code>, and prints for each module of
+the build, the root first: each place where its code names a function
+of another module or of the standard library, under every capability
+that function uses; its <code>unsafe</code> blocks, with the function they are in
+and the lines they span; its <code>extern "c"</code> declarations, <code>link</code> lines
+and header imports; and its calls to its own C functions. A line found
+for only some of the targets that build ends with them, an operating
+system standing for all of its architectures, and the targets the
+package does not build for are named at the end; one that does not
+build for this machine is an error. A local dependency is shown with
+its directory, a git one with the version the lockfile pins. <code>-json</code>
+writes one object a line, a field for each column, for a CI job to
+compare with the last release's.</p>
 <h3 id="84-package-names-and-internal-packages"><a href="#84-package-names-and-internal-packages">8.4 Package names and internal packages</a></h3>
 <p>A package's <strong>name is its directory name</strong>. There is no package clause in
 source files; a file belongs to the package of the directory it sits in. An
@@ -3527,7 +3589,12 @@ by the language server.</li>
 <li><strong>Documentation</strong> (<code>internal/doc</code>, <code>deox doc</code>) is generated from
 source: the <code>///</code> comments and the package overview of SYNTAX §2, and
 every exported declaration printed as source. <code>deox doc PATH</code> prints
-a package as text, <code>deox doc PATH NAME</code> one declaration in full, and
+a package as text, <code>deox doc PATH NAME</code> one declaration in full,
+<code>deox doc -brief PATH NAME...</code> the declarations named one a line
+(the signature without <code>pub</code> and its attributes, then the first
+sentence of its doc comment as a <code>//</code> comment; a type is followed by
+its methods, a name the package lacks is an error naming it, and
+nothing is printed), and
 <code>deox doc -html -o DIR PATH...</code> writes a static site, a page per
 package with links between the types they name; <code>std</code> as a path is
 the whole standard library, and a standard package is named by its

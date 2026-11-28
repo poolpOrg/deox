@@ -1,0 +1,163 @@
+import "strings"
+import "time"
+
+fn day(s: string) -> time.Day {
+    return time.parse_day(s) or panic(f"no day {s}")
+}
+
+let target_text: string = r"# TARGET, the ECB's settlement calendar
+calendar TARGET
+weekend sat sun
+covers 2026-01-01 2027-12-31
+2026-12-25 Christmas Day
+2026-01-01 New Year's Day   # out of order on purpose
+2026-04-03 Good Friday
+2026-04-06
+2026-05-01 Labour Day
+2026-12-26 Boxing Day, a Saturday
+"
+
+let london_text: string = r"calendar GBLO
+weekend sat sun
+covers 2025-06-01 2026-12-31
+2026-05-04 Early May bank holiday
+2026-12-25 Christmas Day
+2026-12-28 Boxing Day, observed
+"
+
+fn target() -> Calendar {
+    return parse(target_text) or panic("TARGET")
+}
+
+fn err_of(text: string) -> string {
+    return match parse(text) {
+        Ok(_)  => "parsed"
+        Err(e) => e.message()
+    }
+}
+
+@test fn parse_reads_a_calendar() {
+    let t = target()
+    assert(t.name() == "TARGET" && t.first() == day("2026-01-01") && t.last() == day("2027-12-31"), "header")
+    let ws = t.weekend()
+    assert(ws.len() == 2 && ws[0] == 0 && ws[1] == 6, "weekend")
+    let hs = t.holidays(t.first(), t.last()) or panic("holidays")
+    assert(hs.len() == 6 && hs[0] == day("2026-01-01") && hs[5] == day("2026-12-26"), f"{hs.len()} holidays, in order")
+    let spring = t.holidays(day("2026-04-01"), day("2026-05-01")) or panic("spring")
+    assert(spring.len() == 3 && spring[2] == day("2026-05-01"), "both ends included")
+}
+
+@test fn business_days() {
+    let t = target()
+    assert((t.is_business(day("2026-04-02")) or false), "a Thursday")
+    assert(!(t.is_business(day("2026-04-03")) or true), "Good Friday")
+    assert(!(t.is_business(day("2026-04-04")) or true), "a Saturday")
+    assert(!(t.is_business(day("2026-04-05")) or true), "a Sunday")
+    assert(!(t.is_business(day("2026-04-06")) or true), "a holiday with no name")
+    assert((t.is_business(day("2026-04-07")) or false), "a Tuesday")
+    assert((t.is_holiday(day("2026-12-26")) or false), "a holiday on a Saturday is kept")
+    assert(!(t.is_holiday(day("2026-12-27")) or true), "a Sunday is no holiday")
+    for d in [day("2026-01-01"), day("2027-12-31")] {
+        assert(match t.is_business(d) { Ok(_) => true, Err(_) => false }, f"{d} is covered")
+    }
+}
+
+@test fn out_of_range_at_both_ends() {
+    let t = target()
+    assert(t.covers(day("2026-01-01")) && t.covers(day("2027-12-31")), "the ends are covered")
+    assert(!t.covers(day("2025-12-31")) && !t.covers(day("2028-01-01")), "the days beyond are not")
+    match t.is_business(day("2028-01-03")) {
+        Ok(_)  => assert(false, "past the data")
+        Err(e) => assert(e.message() == "business: 2028-01-03 is past the data of calendar TARGET, which ends 2027-12-31; load a calendar that covers 2028", e.message())
+    }
+    match t.is_holiday(day("2025-12-31")) {
+        Ok(_)  => assert(false, "before the data")
+        Err(e) => assert(e.message() == "business: 2025-12-31 is before the data of calendar TARGET, which starts 2026-01-01; load a calendar that covers 2025", e.message())
+    }
+    let late = match t.holidays(day("2027-01-01"), day("2028-01-01")) {
+        Ok(_)  => "covered"
+        Err(e) => e.message()
+    }
+    assert(strings.starts_with(late, "business: 2028-01-01 is past"), late)
+}
+
+@test fn each_error_of_parse() {
+    let head = "calendar X\nweekend sat sun\ncovers 2026-01-01 2026-12-31\n"
+    let cases = [
+        (head + "2026-02-30\n", "business: line 4: 2026-02-30 is not a day; write it as 2026-12-25"),
+        (head + "2026-05-01 a\n\n2026-05-01 b\n", "business: line 6: 2026-05-01 is listed twice, first at line 4"),
+        ("calendar X\nweekend saturday\n", "business: line 2: weekend takes day names, mon to sun: got \"saturday\""),
+        ("calendar X\ncalendar Y\n", "business: line 2: the calendar is named twice; write one calendar line"),
+        ("calendar\n", "business: line 1: calendar takes one name with no space: got \"\""),
+        ("calendar A B\n", "business: line 1: calendar takes one name with no space: got \"A B\""),
+        ("weekend sat\nweekend sun\n", "business: line 2: the weekend is given twice; write one weekend line"),
+        ("covers 2026-01-01 2026-12-31\ncovers 2026-01-01 2026-12-31\n", "business: line 2: the range is given twice; write one covers line"),
+        ("covers 2026-01-01\n", "business: line 1: covers takes the first and the last day, covers 2000-01-01 2030-12-31: got \"2026-01-01\""),
+        ("covers 2026-01-01 26-12-31\n", "business: line 1: 26-12-31 is not a day; write it as 2026-12-25"),
+        ("covers 2026-12-31 2026-01-01\n", "business: line 1: the range ends 2026-01-01, before it starts 2026-12-31"),
+        ("calendar X\n2026-05-01\n", "business: line 2: holiday 2026-05-01 comes before the calendar and covers lines; write them first"),
+        (head + "2027-01-01\n", "business: line 4: 2027-01-01 is outside the days the calendar covers, 2026-01-01 to 2026-12-31"),
+        (head + "holiday 2026-05-01\n", "business: line 4: holiday is not a day; write it as 2026-12-25"),
+        ("weekend sat sun\ncovers 2026-01-01 2026-12-31\n", "business: line 2: the text names no calendar; write calendar NAME"),
+        ("calendar X\nweekend sat sun\n", "business: line 2: the text gives no range; write covers FIRST LAST"),
+        ("calendar X\ncovers 2026-01-01 2026-12-31\n# the end\n", "business: line 3: the text gives no weekend; write weekend sat sun, or weekend alone for none"),
+    ]
+    for (text, want) in cases {
+        let got = err_of(text)
+        assert(got == want, f"{text}: {got}")
+    }
+}
+
+@test fn parse_takes_comments_and_spacing() {
+    let c = parse("  # a comment\r\ncalendar  X  # trailing\r\nweekend\ncovers   2026-01-01   2026-12-31\n\t2026-06-01\t# Whit Monday\n") or panic("parsed")
+    assert(c.name() == "X" && c.weekend().len() == 0, "an empty weekend")
+    assert((c.is_business(day("2026-06-06")) or false), "a Saturday is a business day with no weekend")
+    assert(!(c.is_business(day("2026-06-01")) or true), "the holiday")
+    let fri = parse("calendar AE\nweekend sat sun fri sat\ncovers 2026-01-01 2026-01-31\n") or panic("parsed")
+    let ws = fri.weekend()
+    assert(ws.len() == 3 && ws[0] == 0 && ws[1] == 5 && ws[2] == 6, "a day named twice is one day")
+}
+
+@test fn calendars_from_values() {
+    let c = calendar("X", [5, 6], [day("2026-03-02"), day("2026-03-01")], day("2026-01-01"), day("2026-12-31")) or panic("made")
+    assert(!(c.is_business(day("2026-03-06")) or true) && (c.is_business(day("2026-03-08")) or false), "a Friday-Saturday weekend")
+    let hs = c.holidays(c.first(), c.last()) or panic("holidays")
+    assert(hs.len() == 2 && hs[0] == day("2026-03-01"), "sorted")
+    let msg = fn(r: Result[Calendar, CalendarError]) -> string => match r { Ok(_) => "made", Err(e) => e.message() }
+    let jan = day("2026-01-01")
+    let dec = day("2026-12-31")
+    assert(msg(calendar("X", [7], [], jan, dec)) == "business: a weekend day is a weekday from 0, Sunday, to 6, Saturday: got 7", "weekday")
+    assert(msg(calendar("X", [], [], dec, jan)) == "business: calendar X ends 2026-01-01, before it starts 2026-12-31", "range")
+    assert(msg(calendar("X", [], [day("2027-01-01")], jan, dec)) == "business: holiday 2027-01-01 of calendar X is outside the days it covers, 2026-01-01 to 2026-12-31", "outside")
+    assert(msg(calendar("X", [], [jan, dec, jan], jan, dec)) == "business: holiday 2026-01-01 of calendar X is listed twice", "twice")
+}
+
+@test fn weekends_cover_every_day() {
+    let w = weekends([6, 0])
+    assert(w.name() == "sat sun", w.name())
+    for d in [day("-9999-01-01"), day("1970-01-01"), day("2026-11-28"), day("99999-12-31")] {
+        assert(w.covers(d), f"{d}")
+    }
+    assert(!(w.is_business(day("2026-11-28")) or true) && (w.is_business(day("2026-11-30")) or false), "Saturday, Monday")
+    assert(weekends([5, 6]).name() == "fri sat" && weekends([]).name() == "", "names")
+}
+
+@test fn joined_calendars() {
+    let t = target()
+    let l = parse(london_text) or panic("GBLO")
+    let j = t.join(l) or panic("joined")
+    assert(j.name() == "TARGET+GBLO", j.name())
+    assert(j.first() == day("2026-01-01") && j.last() == day("2026-12-31"), "the range both cover")
+    for s in ["2026-01-01", "2026-04-03", "2026-05-01", "2026-05-04", "2026-12-25", "2026-12-28"] {
+        assert(!(j.is_business(day(s)) or true), f"{s} is closed in one or the other")
+    }
+    assert((j.is_business(day("2026-12-29")) or false), "open in both")
+    let hs = j.holidays(j.first(), j.last()) or panic("holidays")
+    assert(hs.len() == 8, f"each once: {hs.len()}")
+    assert(!j.covers(day("2027-01-04")) && !j.covers(day("2025-12-31")), "only where both cover")
+    let wj = t.join(weekends([5])) or panic("with a weekend")
+    assert(wj.first() == t.first() && wj.last() == t.last() && wj.weekend().len() == 3, "a weekend joined takes the other's range")
+    let early = calendar("OLD", [], [], day("2020-01-01"), day("2020-12-31")) or panic("old")
+    let msg = match t.join(early) { Ok(_) => "joined", Err(e) => e.message() }
+    assert(msg == "business: calendars TARGET, 2026-01-01 to 2027-12-31, and OLD, 2020-01-01 to 2020-12-31, cover no day in common", msg)
+}

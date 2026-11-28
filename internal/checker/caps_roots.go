@@ -226,8 +226,9 @@ var stdRoots = map[string]map[Cap]string{
 	},
 	"runtime": {
 		CapFS: `start_cpu_profile write_heap_profile`,
-		0: `collect_cycles dump_tasks live_boxes stack_remaining
-			stop_cpu_profile with_stack with_stack_get`,
+		0: `collect_cycles dump_tasks is_main_thread live_boxes
+			main_thread main_thread_get stack_remaining stop_cpu_profile
+			with_stack with_stack_get`,
 	},
 	"slices": {
 		0: `copy fill`,

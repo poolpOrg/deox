@@ -28,9 +28,9 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>hwcrypto.md</b></nav>
 <main>
 <h1 id="crypto-at-hardware-speed-a-design-sketch"><a href="#crypto-at-hardware-speed-a-design-sketch">Crypto at hardware speed: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. Step 1 of "How it would be built"
-is done, and its <em>Done</em> paragraph says what was built and how it is
-tested; the rest is not implemented. It is
+<p>Status: a sketch, not a decision. Steps 1 and 2 of "How it would be
+built" are done, and their <em>Done</em> paragraphs say what was built and
+how it is tested; the rest is not implemented. It is
 written to find out whether the standard library's hashes and ciphers
 can use the instructions processors have for them, SHA-NI, AES-NI and
 PCLMULQDQ on amd64 and the ARMv8 cryptographic extensions on arm64,
@@ -399,10 +399,34 @@ where a missing feature first changes what runs; until then the
 <code>DEOX_CPU</code> cases stand for a machine without them.
 <code>TestCoreIsFreestanding</code> lists <code>dx_cpu_probe</code> among the core's hooks.</p>
 </li>
-<li><strong>The baseline.</strong> <code>bench/crypto</code> against OpenSSL, as above, over
+<li>
+<p><strong>The baseline.</strong> <code>bench/crypto</code> against OpenSSL, as above, over
 the portable code, and its section of bench/RESULTS.md. Test: the
 harness's check of the outputs; it runs in CI's bench job like the
-rest of the suite.</li>
+rest of the suite.</p>
+<p><em>Done.</em> bench/crypto has the two programs, deox/crypto.dx over
+std/crypto and c/crypto.c over OpenSSL's EVP (one-shot
+<code>EVP_Digest</code> with a fetched <code>EVP_MD</code>, and a GCM context keyed once
+and given the nonce again for each message, as <code>Cipher.seal</code> is),
+with the same inputs and two modes: <code>check</code> prints each SHA-256
+digest and the SHA-256 of each sealed message, <code>bench MS</code> times
+each for MS milliseconds and prints its bytes a second.
+<code>bench/crypto/run.py</code> builds the C program and the deoxlang one
+with both backends, stops unless all three print the same <code>check</code>,
+and then keeps each figure's best of <code>--runs</code>. There is no bench
+job in CI, so the suite is not where the check runs: it is
+<code>TestCryptoBenchAgrees</code> (internal/cgen), which builds both and
+compares their <code>check</code> in the cgen job, which has OpenSSL's headers,
+and <code>TestLLVMBackend</code> runs <code>crypto.dx check</code> under both backends.
+The figures are bench/RESULTS.md's section of 2026-11-28: on an
+Apple M5, OpenSSL is five to twenty times the portable SHA-256 from
+1 KiB up, and twenty to ninety times the portable AES-GCM, so the
+gap is the factor the text above expects, and larger for AES-GCM.
+The two backends are within the noise of each other. They were
+measured on a machine shared with dozens of builds, so the ranges
+are wide; a quiet run, and the amd64 figures, are for step 4 to
+take when it moves a number.</p>
+</li>
 <li>**<code>@cpu</code> and the intrinsics.** The attribute in the parser, the
 formatter and SYNTAX.md §16; the checker's rules and every error
 above in internal/checker/testdata/err/cpu.dx; the entry test and
