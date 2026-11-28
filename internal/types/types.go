@@ -470,7 +470,7 @@ func (n *Named) Instantiate(args []Type) *Named {
 	if len(args) == 0 {
 		return o
 	}
-	key := keyList(args)
+	key := keyList(args, true)
 	if o.instances == nil {
 		o.instances = map[string]*Named{}
 	}
@@ -590,61 +590,72 @@ func (t *Named) String() string {
 // distinguishing type parameters by identity. Two types with the same
 // key are identical but for their units, which are erased
 // (docs/units.md): []f64[m] and []f64 are one type to a backend.
-func KeyString(t Type) string { return keyString(t) }
+func KeyString(t Type) string { return keyString(t, false) }
 
 // keyList is like typeListString but distinguishes type parameters by
 // identity, so Option[T] for two different Ts are different instances.
-func keyList(ts []Type) string {
+func keyList(ts []Type, units bool) string {
 	parts := make([]string, len(ts))
 	for i, t := range ts {
-		parts[i] = keyString(t)
+		parts[i] = keyString(t, units)
 	}
 	return strings.Join(parts, ",")
 }
 
-func keyString(t Type) string {
+// keyString is KeyString, and with units set it tells types apart by
+// their units as well: what the checker's instances are keyed by, since
+// List[f64[m]] and List[f64[s]] are two types to it.
+func keyString(t Type, units bool) string {
 	switch x := t.(type) {
 	case *Basic:
+		if units && len(x.Unit) > 0 {
+			return x.Name + "[" + unitKey(x.Unit) + "]"
+		}
 		return x.Name
+	case *UnitArg:
+		if units {
+			return "[" + unitKey(x.Vec) + "]"
+		}
+		return "1"
 	case *TypeParam:
 		return fmt.Sprintf("%s@%p", x.Name, x)
 	case *AssocRef:
-		return keyString(x.Param) + "." + x.Name
+		return keyString(x.Param, units) + "." + x.Name
 	case *Named:
 		s := x.Obj.Name()
 		if x.Obj.Pkg != nil {
 			s = x.Obj.Pkg.Path + "." + s
 		}
 		if len(x.Args) > 0 {
-			s += "[" + keyList(x.Args) + "]"
+			s += "[" + keyList(x.Args, units) + "]"
 		}
 		return s
 	case *Array:
 		if x.LenParam != nil {
-			return "[" + keyString(x.LenParam) + "]" + keyString(x.Elem)
+			return "[" + keyString(x.LenParam, units) + "]" + keyString(x.Elem, units)
 		}
-		return fmt.Sprintf("[%d]%s", x.Len, keyString(x.Elem))
+		return fmt.Sprintf("[%d]%s", x.Len, keyString(x.Elem, units))
 	case *Slice:
-		return "[]" + keyString(x.Elem)
+		return "[]" + keyString(x.Elem, units)
 	case *Tuple:
-		return "(" + keyList(x.Elems) + ")"
+		return "(" + keyList(x.Elems, units) + ")"
 	case *Ref:
 		if x.Mut {
-			return "ref mut " + keyString(x.Elem)
+			return "ref mut " + keyString(x.Elem, units)
 		}
-		return "ref " + keyString(x.Elem)
+		return "ref " + keyString(x.Elem, units)
 	case *Weak:
-		return "weak " + keyString(x.Elem)
+		return "weak " + keyString(x.Elem, units)
 	case *Chan:
-		return "chan " + keyString(x.Elem)
+		return "chan " + keyString(x.Elem, units)
 	case *Ptr:
 		if x.Arena {
-			return "borrow " + keyString(x.Elem)
+			return "borrow " + keyString(x.Elem, units)
 		}
 		if x.Mut {
-			return "*mut " + keyString(x.Elem)
+			return "*mut " + keyString(x.Elem, units)
 		}
-		return "*" + keyString(x.Elem)
+		return "*" + keyString(x.Elem, units)
 	case *Signature:
 		var sb strings.Builder
 		if x.Extern != "" {
@@ -655,20 +666,30 @@ func keyString(t Type) string {
 			if i > 0 {
 				sb.WriteString(",")
 			}
-			sb.WriteString(p.Mode.String() + " " + keyString(p.Type))
+			sb.WriteString(p.Mode.String() + " " + keyString(p.Type, units))
 		}
 		if x.Variadic {
 			sb.WriteString(",...")
 		}
 		sb.WriteString(")")
 		if x.Result != nil {
-			sb.WriteString("->" + keyString(x.Result))
+			sb.WriteString("->" + keyString(x.Result, units))
 		}
 		return sb.String()
 	case nil:
 		return "?"
 	}
 	return t.String()
+}
+
+// unitKey spells a unit telling unit parameters apart by identity, as
+// keyString does type parameters: the U of two functions are two units.
+func unitKey(v UnitVec) string {
+	var sb strings.Builder
+	for _, t := range v {
+		fmt.Fprintf(&sb, "%s@%p^%d,", t.Base.Name(), t.Base, t.Exp)
+	}
+	return sb.String()
 }
 
 func typeListString(ts []Type) string {
@@ -791,6 +812,11 @@ func Subst(t Type, m map[*TypeParam]Type) Type {
 	case *Basic:
 		if v, ok := SubstUnit(x.Unit, m); ok {
 			return WithUnit(x, v)
+		}
+		return t
+	case *UnitArg:
+		if v, ok := SubstUnit(x.Vec, m); ok {
+			return &UnitArg{Vec: v}
 		}
 		return t
 	case *Opaque:
@@ -992,7 +1018,15 @@ func Unify(pattern, actual Type, binds map[*TypeParam]Type) bool {
 		return a.Kind == p.Kind && a.Unit.Equal(p.Unit)
 	case *UnitArg:
 		a, ok := actual.(*UnitArg)
-		return ok && a.Vec.Equal(p.Vec)
+		if !ok {
+			return false
+		}
+		if p.Vec.HasParam() {
+			// Vec3[U] against Vec3[m]: matched as f64[U] against f64[m].
+			_, _, ok := MatchUnit(p.Vec, a.Vec, binds)
+			return ok
+		}
+		return a.Vec.Equal(p.Vec)
 	case *ConstValue:
 		a, ok := actual.(*ConstValue)
 		return ok && a.Val == p.Val

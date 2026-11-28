@@ -205,6 +205,84 @@ fn main() {
 	}
 }
 
+// TestUnitTypes checks that a type generic only in units is one type to
+// both backends (docs/units.md): Vec3[m] and Vec3[s], and the methods
+// of Vec3[U], generate the same C and the same IR as a Vec3 without
+// units, with one definition of the struct and of each method.
+func TestUnitTypes(t *testing.T) {
+	withUnits := `unit m
+unit s
+
+struct Vec3[U: unit] {
+    x: f64[U]
+    y: f64[U]
+}
+
+fn (a: Vec3[U]) add(b: Vec3[U]) -> Vec3[U] {
+    return Vec3[U]{x: a.x + b.x, y: a.y + b.y}
+}
+
+fn (a: Vec3[U]) dot(b: Vec3[U]) -> f64[U**2] {
+    return a.x * b.x + a.y * b.y
+}
+
+fn main() {
+    let p = Vec3[m]{x: 1.0, y: 2.0}
+    let v = Vec3[s]{x: 3.0, y: 4.0}
+    let q = p.add(p)
+    let w: Vec3[s] = v.add(v)
+    print(f"{q.dot(p)} {w.dot(v)}")
+}
+`
+	withoutUnits := `struct Vec3 {
+    x: f64
+    y: f64
+}
+
+fn (a: Vec3) add(b: Vec3) -> Vec3 {
+    return Vec3{x: a.x + b.x, y: a.y + b.y}
+}
+
+fn (a: Vec3) dot(b: Vec3) -> f64 {
+    return a.x * b.x + a.y * b.y
+}
+
+fn main() {
+    let p = Vec3{x: 1.0, y: 2.0}
+    let v = Vec3{x: 3.0, y: 4.0}
+    let q = p.add(p)
+    let w: Vec3 = v.add(v)
+    print(f"{q.dot(p)} {w.dot(v)}")
+}
+`
+	gen := func(src string) (string, string) {
+		info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "unittypes.dx", []byte(src))
+		if len(errs) > 0 {
+			t.Fatalf("check: %v", errs[0])
+		}
+		c, err := Generate(info)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, ll, err := GenerateLLVM(info)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c, ll
+	}
+	cWith, llWith := gen(withUnits)
+	cWithout, llWithout := gen(withoutUnits)
+	if n := strings.Count(cWith, "struct dxt_Vec3 {"); n != 1 {
+		t.Errorf("Vec3 is defined %d times in the C, want once", n)
+	}
+	if cWith != cWithout {
+		t.Errorf("the C differs with and without units:\n%s", firstDiff(cWith, cWithout))
+	}
+	if llWith != llWithout {
+		t.Errorf("the IR differs with and without units:\n%s", firstDiff(llWith, llWithout))
+	}
+}
+
 // firstDiff shows the first line where two texts differ.
 func firstDiff(a, b string) string {
 	la, lb := strings.Split(a, "\n"), strings.Split(b, "\n")
