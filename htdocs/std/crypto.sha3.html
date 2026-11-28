@@ -129,6 +129,7 @@ leave through one <code>declassify</code>, in <code>public_lane</code>.</p>
 <li><a href="#Shake"><code>pub struct Shake { ... }</code></a>
 <ul>
 <li><a href="#Shake.update"><code>pub fn (x: mut Shake) update(data: string)</code></a></li>
+<li><a href="#Shake.update_bytes"><code>pub fn (x: mut Shake) update_bytes(data: []u8)</code></a></li>
 <li><a href="#Shake.update_secret"><code>pub fn (x: mut Shake) update_secret(data: []Secret[u8])</code></a></li>
 <li><a href="#Shake.write"><code>pub fn (x: mut Shake) write(data: string) -&gt; Result[(), io.Error]</code></a></li>
 <li><a href="#Shake.xof"><code>pub fn (x: Shake) xof() -&gt; Output</code></a></li>
@@ -358,6 +359,12 @@ cut by <code>sum_len</code>.</p>
 <div class="method">
 <pre>pub fn (x: mut <a href="#Shake">Shake</a>) update(data: string)</pre>
 <p>Feeds data to the function.</p>
+</div>
+<h4 id="Shake.update_bytes"><a href="#Shake.update_bytes">fn (Shake) update_bytes</a></h4>
+<div class="method">
+<pre>pub fn (x: mut <a href="#Shake">Shake</a>) update_bytes(data: []u8)</pre>
+<p>Feeds the bytes of an array or of a slice to the function, as
+update feeds those of a string.</p>
 </div>
 <h4 id="Shake.update_secret"><a href="#Shake.update_secret">fn (Shake) update_secret</a></h4>
 <div class="method">
