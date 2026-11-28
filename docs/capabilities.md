@@ -69,12 +69,14 @@ program:
 
 - `fs`: naming a file or directory, to open, change or list it.
 - `net`: opening a connection or a listener by address.
+- `env`: reading the environment, where credentials live.
 - `process`: starting a process, sending a signal, installing a
-  signal handler, reading the environment.
+  signal handler.
 - `ffi`: declaring a C function, importing a header, linking a library.
 - `unsafe`: an `unsafe` block.
 - `clock` and `random`: the wall clock and the system's entropy, which
-  harm nothing but make output depend on more than input. Step 6.
+  harm nothing but make output depend on more than input. The
+  monotonic clock, `time.now`, is neither: it is a timer.
 
 The checker computes, for every function, the capabilities its code
 can exercise, and for every package the union over its functions. The
@@ -138,7 +140,8 @@ is:
 |---|---|
 | `fs` | `os`: `open`, `open_with`, `create`, `append`, `read_file`, `write_file`, `remove`, `stat`, `lstat`, `list_dir`, `read_dir`, `mkdir`, `rmdir`, `rename`, `chmod`, `chown`, `lchown`, `symlink`, `read_link`, `hard_link`, `truncate`, `set_modified`, `mkfifo`, `sync_dir`, `cwd`, `chdir`; `database/sqlite`: `open`, `open_with`; `runtime`: `start_cpu_profile`, `write_heap_profile`; `crypto/tls`: the C functions that load the files a `tls.Config` names |
 | `net` | `net`: `listen`, `dial`, `dial_until`, `bind_udp`; `web`: `request` |
-| `process` | `os/process` and `os/pty`: the builtin `rt_spawn`, which `Command.start` and `pty.start` call; `os`: `env`, `kill`, `notify`; `os/term`: `window_changes` |
+| `env` | `os`: `env` |
+| `process` | `os/process` and `os/pty`: the builtin `rt_spawn`, which `Command.start` and `pty.start` call; `os`: `kill`, `notify`; `os/term`: `window_changes` |
 | `clock` | `time`: `unix_nanos`, `local_offset` |
 | `random` | `crypto/rand`: `bytes`; `math/random`: `entropy`; `os`: `entropy` |
 
@@ -488,18 +491,71 @@ Each step stands alone, with its own test:
    there, adds a module's line beside a narrower one, and the build then
    passes. `TestAuditGrants` covers the headings and the exit status.
    SPEC §8.3 has it.
-
-   Calling into a package granted `ffi` or `unsafe` still charges the
-   caller both until step 5, so a program that grants a C wrapper `ffi
-   unsafe` must, for now, grant them to its callers too.
 5. **Grants of `ffi` and `unsafe` as trust boundaries.** Their callers
    charged only the other capabilities of the line. Test: a safe
    wrapper over a C library granted `ffi unsafe`, used by a package
    granted none; the same wrapper granted `ffi unsafe fs` charging its
    callers `fs`.
+
+   *Done.* After a package's sets are computed, a function of a package
+   whose line grants `ffi` or `unsafe`, and that uses what the line
+   grants of them, gets the line as its `FuncCaps.Trust`, and
+   `FuncCaps.Charged` is what a caller in another package is charged
+   for naming it: its set without the trusted two, with the line's other
+   capabilities added. A caller in its own package is charged its set,
+   so the package is still checked against its line as before, and what
+   a line does not grant of the two, `unsafe` under `allow PREFIX ffi`,
+   is refused in the wrapper and charged to its callers. The caller's
+   fixed point (caps.go), the refusal's chain (grants.go), which ends at
+   the wrapper with the line that trusts it, and `deox audit`, whose
+   root no longer shows `ffi` and `unsafe` for a call into a trusted
+   wrapper, all use `Charged`. The boundary holds whether the grants are
+   checked or not (`IgnoreGrants`), as it decides what the sets are.
+   `TestTrustBoundary`, in internal/checker/module_test.go: a wrapper
+   over `strlen` granted `ffi unsafe` used by a package granted none,
+   with the root not charged either; the same granted `ffi unsafe fs`,
+   its caller refused for `fs` with the trusting line in the chain; and
+   granted `ffi` alone, the wrapper refused for `unsafe` and its caller
+   too. `TestAuditGrants` checks the root's report. SPEC §8.3 has it.
 6. **`clock` and `random`.** Their roots, and the decision below on
    whether they are granted unless denied. Test: `log` with timestamps
    charged `clock`; `math/random.seed` charged nothing.
+
+   *Decided* (on #19): `clock` and `random` are strict, like the
+   others: a dependency that reads the wall clock or the system's
+   entropy is granted them by its line, and `deox mod allow` writes
+   them. The environment is a capability of its own, `env`, apart from
+   `process`. The monotonic `time.now` stays out of `clock`: it is a
+   timer, which says how long and not when.
+
+   *Done.* `CapEnv`, `CapClock` and `CapRandom` join the set, which is
+   a `uint16` now, written `fs net env process clock random ffi
+   unsafe`; `AllCaps` lists them in that order, for `deox audit`'s
+   columns. In caps_roots.go, `os.env` is `env`, `time.unix_nanos` and
+   `time.local_offset` are `clock`, and `crypto/rand.bytes`,
+   `math/random.entropy` and `os.entropy` are `random`, where they were
+   marked for later and none; `time.now`, `sleep_ns` and `sleep_or_ns`
+   stay none. The refusal says "the environment", "the wall clock" and
+   "the system's entropy", and `allow` reads the three words.
+
+   What the golden (internal/checker/testdata/caps/std.golden) shows:
+   `log` is `clock` throughout, as are `context`'s deadlines and the
+   HTTP servers, which stamp the `Date` header, so
+   `http.listen_and_serve` is `net clock`; the key generators, the
+   password hashes, `x509.sign` and `math/bigint.Int.is_prime` are
+   `random`; a temporary file is `fs env random`, `TMPDIR` and a random
+   name, and `time.load_zone` is `fs env`. A websocket client masks
+   every frame it sends with random bytes, so `websocket.dial` is `net
+   clock random` and the methods of a `Conn` it made are `random`: the
+   one place where using a handle is a capability, because the handle
+   draws entropy each time and not once.
+
+   Tests: `TestStdCaps` checks by name `log.format` and `log.info`
+   `clock`, `math/random.seed` none and `math/random.new` `random`,
+   `crypto/rand.bytes` `random`, `time.now` none and `time.now_utc`
+   `clock`, and `os.env` and `time.load_zone` `env`; the golden is
+   rewritten; `TestCapsTravelWithCode`'s environment cases are `env`;
+   `TestAllowLines` reads the new words. SPEC §8.3 has it.
 7. **The sets in `deox doc` and the language server.** Each public
    function's documentation says what it uses, so that an agent
    choosing a function sees it. Test: a golden `deox doc` page of
@@ -507,15 +563,10 @@ Each step stands alone, with its own test:
 
 ## Open questions
 
-- **The environment.** It is under `process` here, as Unix puts it.
-  It is also where credentials live, and Deno gives it a permission of
-  its own. `os.temp_dir` reads `TMPDIR`, which would charge every
-  temporary file with `process`; the table can classify it as `fs`
-  instead, but whether `env` should be a capability apart is open.
-- **Whether `clock` and `random` are granted by default.** `log`,
-  `context`'s deadlines and every TLS handshake use one or the other,
-  so a strict default makes most network grants three words long.
-- **Monotonic time.** `time.now` is left out; it is also a timer.
+Decided under step 6: the environment is `env`, a capability apart,
+as Deno has it; `clock` and `random` are strict; the monotonic
+`time.now` is none.
+
 - **A dependency's own declaration** of what it uses, for the root to
   accept wholesale. That moves the review to the author.
 - **Caching.** The sets are computed on every check. They belong with

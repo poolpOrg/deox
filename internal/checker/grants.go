@@ -68,7 +68,10 @@ func capList() string {
 var capWhat = map[Cap]string{
 	CapFS:      "the file system",
 	CapNet:     "the network",
-	CapProcess: "processes or the environment",
+	CapEnv:     "the environment",
+	CapProcess: "processes and signals",
+	CapClock:   "the wall clock",
+	CapRandom:  "the system's entropy",
 	CapFFI:     "C code",
 	CapUnsafe:  "unsafe code",
 }
@@ -180,7 +183,7 @@ func (g *granter) refuse(p *types.Package, pc *FuncCaps, c Cap, line *Allow, wan
 	add := func(from *types.Func, fc *FuncCaps) {
 		for _, n := range fc.Names {
 			callee := g.info.Caps.Funcs[n.Fn]
-			if callee == nil || n.Fn.Pkg == nil || n.Fn.Pkg == p || callee.Set&c == 0 {
+			if callee == nil || n.Fn.Pkg == nil || n.Fn.Pkg == p || callee.Charged()&c == 0 {
 				continue
 			}
 			exits = append(exits, exit{file: n.File, pos: n.Pos, from: from, to: n.Fn})
@@ -270,9 +273,21 @@ func (g *granter) chain(p *types.Package, first exit, c Cap) []string {
 		if end >= 0 {
 			break
 		}
+		if fc.Trust != nil && fc.Set&^trustCaps&c == 0 {
+			// What the line trusts the C or unsafe code with.
+			end, endHop = i, fmt.Sprintf("%s uses %s, and line %d of %s trusts %s with %s", capFuncName(u), fc.Set&fc.Trust.trusted(), fc.Trust.Line, ManifestName, fc.Trust.Prefix, fc.Trust.Set)
+			break
+		}
 		for _, n := range fc.Names {
 			callee := g.info.Caps.Funcs[n.Fn]
-			if callee == nil || seen[n.Fn] || callee.Set&c == 0 {
+			if callee == nil || seen[n.Fn] {
+				continue
+			}
+			set := callee.Set
+			if n.Fn.Pkg != u.Pkg {
+				set = callee.Charged()
+			}
+			if set&c == 0 {
 				continue
 			}
 			seen[n.Fn] = true

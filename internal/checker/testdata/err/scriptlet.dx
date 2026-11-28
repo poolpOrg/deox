@@ -1,0 +1,11 @@
+#!/usr/bin/env deox
+// A script's top-level let is a local of its implicit main, which a
+// function of the script does not see; a closure within main does.
+let limit = 3
+
+fn over(n: int) -> bool {
+    return n > limit // ERROR "limit is a let of the script's top level, a local of its main, which a function does not see; pass it to the function as a parameter"
+}
+
+let within = fn(n: int) -> bool { return n < limit }
+print(f"{over(4)} {within(1)}")

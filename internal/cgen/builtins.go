@@ -14,6 +14,10 @@ import (
 func (g *Gen) emitBuiltin(inst *fnInst) {
 	fn := inst.fn
 	sig := inst.sig
+	if wl := types.WireDerived(fn); wl != nil {
+		g.emitWire(inst, wl)
+		return
+	}
 	pkg := ""
 	if fn.Pkg != nil {
 		pkg = fn.Pkg.Name
@@ -464,6 +468,10 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "return dx_js_dup(p_slot);"
 	case "js..live_values":
 		body = "return dx_js_live();"
+	case "js..take":
+		body = g.jsTake(sig.Result.(*types.Named))
+	case "js..forget":
+		body = "dx_js_forget(p_id);"
 	case "web..request":
 		// The page's fetch, which suspends the module until it settles.
 		rt := sig.Result.(*types.Named)
@@ -534,7 +542,11 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "return &self.p->v;"
 	case "task..launch":
 		// The closure moves into the task, which drops it when it ends.
-		body = "dx_spawn_scoped((dx_task_closure){ p_f.env, p_f.fn, p_f.drop }, p_running.p, p_cancel.p);"
+		body = "dx_spawn_scoped((dx_task_closure){ p_f.env, p_f.fn, p_f.drop }, p_running.p, p_cancel.p, p_stop);"
+	case "task..done":
+		// Outside a scope, a channel nobody closes.
+		elem := types.Underlying(sig.Result).(*types.Chan).Elem
+		body = fmt.Sprintf("dx_chan *c = dx_task_stop();\n\treturn c != NULL ? dx_chan_copy(c) : dx_chan_new(sizeof(%s), 0, NULL);", g.cType(elem))
 	case "task..cancelled":
 		body = "dx_atomic *a = dx_task_scope();\n\treturn a != NULL && __atomic_load_n(&a->v, __ATOMIC_SEQ_CST) != 0;"
 	case "sync..wait_group":
@@ -604,6 +616,8 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = fmt.Sprintf("int e = dx_prof_cpu_stop();\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
 	case "runtime..dump_tasks":
 		body = "dx_dump_tasks();"
+	case "sim..set_latency":
+		body = "dx_rt_sim_latency(p_min, p_max);"
 	case "ffi..as_ptr":
 		body = fmt.Sprintf("return (%s)p_p;", g.cType(sig.Result))
 	case "ffi..as_void":
@@ -733,7 +747,8 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "os..exit":
 		body = "dx_exit((int)p_code);"
 	case "math..sqrt", "math..floor", "math..ceil", "math..round", "math..sin", "math..cos", "math..tan", "math..exp", "math..log", "math..log2",
-		"math..trunc", "math..cbrt", "math..asin", "math..acos", "math..atan", "math..sinh", "math..cosh", "math..tanh", "math..log10", "math..exp2":
+		"math..trunc", "math..cbrt", "math..asin", "math..acos", "math..atan", "math..sinh", "math..cosh", "math..tanh", "math..log10", "math..exp2",
+		"math..log1p", "math..expm1", "math..asinh", "math..acosh", "math..atanh":
 		body = fmt.Sprintf("return %s(p_x);", fn.Name())
 	case "io..temporary":
 		body = "return dx_rt_errno_temporary((int)p_code);"
@@ -743,6 +758,8 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "return hypot(p_x, p_y);"
 	case "math..fmod":
 		body = "return fmod(p_x, p_y);"
+	case "math..copysign":
+		body = "return copysign(p_x, p_y);"
 	case "math..fma":
 		body = "return fma(p_x, p_y, p_z);"
 	case "math..popcount":

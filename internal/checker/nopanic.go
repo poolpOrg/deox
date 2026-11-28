@@ -22,7 +22,7 @@ import (
 
 // trap records an operation that may panic.
 func (ef *effectFunc) trap(pos token.Pos, what, fix string) {
-	ef.sources = append(ef.sources, effectSource{pos: pos, breaks: NoPanic, what: what, fix: fix})
+	ef.sources = append(ef.sources, effectSource{pos: pos, breaks: NoPanic | Realtime, what: what, fix: fix})
 }
 
 // traps walks a function's body for the checks that may fail.
@@ -328,7 +328,7 @@ func (e *effectsPass) noPanicReach(order []*effectFunc) {
 	var queue []*effectFunc
 	seen := map[*effectFunc]bool{}
 	for _, ef := range order {
-		if hasAttr(ef.fd.decl.Attrs, "nopanic") && ef.keeps&NoPanic != 0 {
+		if declaredEffects(ef.fd.decl.Attrs)&NoPanic != 0 && ef.keeps&NoPanic != 0 {
 			seen[ef] = true
 			queue = append(queue, ef)
 		}

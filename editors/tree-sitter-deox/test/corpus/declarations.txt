@@ -703,6 +703,50 @@ fn main() {}
     (parameters)
     (block)))
 
+====================
+a script's statements at the top level
+====================
+
+#!/usr/bin/env deox
+import "os"
+let n = 2
+if n > 1 {
+    print("many")
+}
+os.remove("x")?
+
+---
+
+(source_file
+  (shebang)
+  (import_declaration
+    (string_literal
+      (string_content)))
+  (let_declaration
+    (binding_pattern)
+    (integer_literal))
+  (expression_statement
+    (if_expression
+      (binary_expression
+        (identifier)
+        (integer_literal))
+      (block
+        (expression_statement
+          (call_expression
+            (identifier)
+            (arguments
+              (string_literal
+                (string_content))))))))
+  (expression_statement
+    (try_expression
+      (call_expression
+        (selector_expression
+          (identifier)
+          (field_identifier))
+        (arguments
+          (string_literal
+            (string_content)))))))
+
 ================================================================================
 a fields loop with a union bound and match type
 ================================================================================
@@ -765,6 +809,48 @@ fn encode[T: fields[int | string | equatable + Encode]](v: T) {
                 (type_arm
                   (wildcard_pattern)
                   (block))))))))))
+
+================================================================================
+match type on a type parameter
+================================================================================
+
+fn kind[T: numeric](x: T) -> string {
+    match type T {
+        f32 => return "f32"
+        _   => return "other"
+    }
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (type_parameters
+      (type_parameter
+        (type_identifier)
+        (bounds
+          (type_identifier))))
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (type_identifier)
+    (block
+      (expression_statement
+        (match_type_expression
+          (type_identifier)
+          (match_block
+            (type_arm
+              (type_identifier)
+              (return_expression
+                (string_literal
+                  (string_content))))
+            (type_arm
+              (wildcard_pattern)
+              (return_expression
+                (string_literal
+                  (string_content))))))))))
 
 ================================================================================
 an @arena struct and borrow T
