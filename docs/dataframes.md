@@ -1,6 +1,6 @@
 # Dataframes: a design sketch
 
-Status: a sketch, not a decision. Steps 1 and 2 of "How it would be
+Status: a sketch, not a decision. Steps 1 to 3 of "How it would be
 built" are done; their *Done* paragraphs say what was built and how it
 is tested. It is written to find out whether deoxlang can offer columnar
 tables, in the spirit of Polars rather than pandas, whose columns are
@@ -196,11 +196,13 @@ frame.col("qty") * frame.col("price") - frame.col("fee")
 The comparisons cannot be operators: `<` is `compare`, which returns
 an `int` for one ordering of two values, not an `Expr`. They are
 methods, as a `Simd`'s are (docs/simd.md): `e.eq(x)`, `ne`, `lt`, `le`,
-`gt`, `ge`, and `and`, `or`, `not` on the masks they give. `==` on two
+`gt`, `ge`, and `and`, `either`, `not` on the masks they give (`or`
+is a keyword). `==` on two
 `Expr`s keeps its meaning, whether the trees are the same. Literals
-are `frame.lit(10)`, `frame.lit(1.5)`, `frame.lit("EUR")` and
-`frame.lit_dec("10000.00")?` (or, once docs/literals.md is in,
-`frame.lit(10000.00 as decimal.Decimal)`).
+are `frame.lit_i64(10)`, `frame.lit_f64(1.5)`, `frame.lit_str("EUR")`,
+`frame.lit_bool(true)` and `frame.lit_dec("10000.00")?`: one `lit`
+for every type would need a bound that lists concrete types, which a
+plain type parameter cannot have.
 
 Others: `is_null`, `fill_null(x)`, `cast_i64`, `cast_f64`,
 `cast_dec(scale, rounding)`, `cast_str`, `abs`, `round_dec(scale,
@@ -243,7 +245,7 @@ Typing is Polars's, with what deoxlang already says about numbers:
   `rename(from, to)`: projections. A column that is only referenced is
   shared. `drop` is the destructor's name, hence `without`, and
   `select` is a keyword: `pick(names)` takes columns by name, and
-  step 3 names the form that takes expressions.
+  `project(exprs)` takes expressions.
 - `filter(mask)`: the rows where the mask is true. Each column is
   copied once, in runs.
 - `head(n)`, `slice(start, n)`: views that share the buffers.
@@ -467,6 +469,39 @@ Each step stands alone, with its own test:
    kernels. Test: each operation on each type against a loop over
    `rows`, nulls in either operand, overflow and decimal scales, every
    error message.
+
+   *Done.* An `Expr` is a `ref` to a private tree, so that building
+   one shares its operands. `col`, `lit_i64`, `lit_f64`, `lit_str`,
+   `lit_bool` and `lit_dec` make the leaves; `+ - * /` and unary `-`
+   are its operator methods, and the rest are methods: `eq`, `ne`,
+   `lt`, `le`, `gt`, `ge`, `and`, `either` (`or` is a keyword),
+   `not`, `abs`, `is_null`, `fill_null`, `cast_i64`, `cast_f64`,
+   `cast_dec`, `cast_str`, `round_dec`, `div_dec`, `alias`, and
+   `when(m).then(a).otherwise(b)`. `format` prints an expression as
+   it is written, which is how every error quotes it, `equals` compares
+   the trees, and `output_name` is the first column named, the alias,
+   or `literal`. `with_column`, `filter` and `project` (the `select`
+   of expressions) check every expression against the schema before
+   computing a row, `project` its names too, and then evaluate it a
+   node at a time over whole columns, a literal broadcast to the
+   frame's height. A wrong type is `Mistyped`, whose message names the
+   types, quotes the expression and gives the edit (`cast the left
+   side: col("a").cast_f64()`, or the `div_dec` call to write for `/`
+   on decimals); a division by zero is `Divide` and an integer or a
+   decimal past its range `Overflow`, each with the column and the
+   row. `I64 / I64` cuts towards zero, as `/` does. A `Dec` product's
+   scale is the sum of the two, refused past 38 when it is checked.
+   The masks propagate nulls as the arithmetic does, `and` and `either`
+   included, and a null mask is false in `filter` and in `when`. A
+   cast of text to a number is refused: text is parsed when it is
+   read, by step 7. `filter` gathers the rows kept, column by column,
+   and shares the frame when it keeps them all. The kernels are scalar
+   loops over the buffers, a `Decimal` per row for `Dec`; step 4 makes
+   them `Simd`. Tested by expr_test.dx: each arithmetic operation,
+   comparison and cast on each type against the same loop over the
+   rows (floats bit for bit), decimal scales, nulls in either operand,
+   `filter`, `with_column` and `project`, every overflow and division
+   by zero, and every error message; under both backends.
 4. **The kernels over `Simd`.** Test: the same results as step 3's,
    bit for bit for float sums, under both backends and the portable
    form; a benchmark against the loop by hand.

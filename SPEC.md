@@ -2911,7 +2911,13 @@ slice of structs and read back as them through `fields[T]`, the
 struct checked against the frame before the first row with every
 field that does not fit listed; projections and views that share the
 columns' buffers by count, `concat`, and `format` in Polars's layout;
-a column's values lent as a slice borrowed from it); `protobuf` (protocol buffers: a wire Writer and Reader a
+a column's values lent as a slice borrowed from it; expressions, values
+built from `col` and literals with `+ - * /` and methods, checked
+against the frame's types before any row is computed, the operands of
+one type but for an integer in a decimal's place, integer overflow and
+division by zero errors and not traps, decimals exact unless a scale
+and a rounding are named, a null in an operand a null in the result;
+`filter`, `with_column` and `project`); `protobuf` (protocol buffers: a wire Writer and Reader a
 field at a time, and a struct as a message through `fields[T]`, each
 field numbered by its proto tag, `@tag("proto", "3,zigzag")`, with
 `zigzag`, `fixed` and `unpacked` saying what the type does not; a
