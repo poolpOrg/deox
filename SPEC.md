@@ -4089,11 +4089,17 @@ phones are docs/mobile.md's later steps.
   them, strings quoted, lists, arrays, tuples, structs and enums item
   by item to a depth of four and twenty items, and anything else as
   `<T>`. A type cannot be redefined while a value of the session has
-  it. Implementation status: a panic ends the host and the session's
-  values, and keeps its declarations; `^C` ends both; a redefined
+  it. A panic, or a signal, ends the host and the session's values:
+  the session restarts, names the values that are gone, and keeps its
+  declarations and the inputs that made the values, which `:replay`
+  runs again in order and nothing runs by itself; a later input that
+  names a gone value is told so and which input made it. At a terminal
+  `^C` at the prompt drops the input being typed. Implementation
+  status: `^C` while an input runs ends the host, which is an open
+  question of docs/repl.md; a redefined
   function is not reached by the values that hold the old one; an
   imported package's `let mut` values are each input's own; on
-  Windows inputs are checked and not run (docs/repl.md, steps 3 to 7).
+  Windows inputs are checked and not run (docs/repl.md, steps 4 to 7).
   A build is fast or release. A release build compiles the C at `-O2`;
   a fast one at `-O0`, where the C compiler spends a quarter of the
   time (bench/RESULTS.md), and with tcc when `$DEOX_TCC` names one,
