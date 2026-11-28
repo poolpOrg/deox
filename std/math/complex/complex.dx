@@ -1,0 +1,97 @@
+// Complex numbers over any number type: Complex[T], a real and an
+// imaginary part.
+//
+//   let z = complex.of(1.0, 2.0)
+//   let w = z * z + complex.Complex[f64].one()      // -2+4i
+//   print(f"{w} {w.conj()} {w * 0.5}")              // -2+4i -2-4i -1+2i
+//   let g = complex.of(3, 4) * complex.of(3, -4)    // 25+0i, a Gaussian integer
+//
+// A Complex is a value with two public fields, re and im, and no
+// invariant to keep. `+`, `-`, `*` and unary `-` are its ring
+// operations, through add, sub, mul and neg; `z * k`, `k * z` and
+// `z / k`, with k of the part type, scale both parts, through scale
+// and unscale. `==` compares the parts, so over floats a number that
+// holds a NaN is not equal to itself, as in IEEE 754.
+//
+// The parts are of any numeric type: Complex[f64] and Complex[f32] for
+// computing, Complex[int] for the Gaussian integers. Each operation is
+// the part type's arithmetic, so over an integer type it traps where
+// that type overflows, and the negation of a Complex over an unsigned
+// type traps unless it is zero.
+
+import "strings"
+
+/// A complex number re + im·i, with parts of the number type T.
+pub struct Complex[T: numeric] {
+    /// The real part.
+    pub re: T
+    /// The imaginary part.
+    pub im: T
+}
+
+/// The complex number re + im·i.
+pub fn of[T: numeric](re: T, im: T) -> Complex[T] {
+    return Complex[T]{ re: re, im: im }
+}
+
+/// Zero, 0+0i.
+pub fn Complex[T].zero() -> Complex[T] {
+    return Complex[T]{ re: T(), im: T() }
+}
+
+/// One, 1+0i.
+pub fn Complex[T].one() -> Complex[T] {
+    let one: T = 1
+    return Complex[T]{ re: one, im: T() }
+}
+
+/// The sum, a + b.
+pub fn (a: Complex[T]) add(b: Complex[T]) -> Complex[T] {
+    return Complex[T]{ re: a.re + b.re, im: a.im + b.im }
+}
+
+/// The difference, a - b.
+pub fn (a: Complex[T]) sub(b: Complex[T]) -> Complex[T] {
+    return Complex[T]{ re: a.re - b.re, im: a.im - b.im }
+}
+
+/// The product, a * b: (ac - bd) + (ad + bc)i.
+pub fn (a: Complex[T]) mul(b: Complex[T]) -> Complex[T] {
+    return Complex[T]{ re: a.re * b.re - a.im * b.im, im: a.re * b.im + a.im * b.re }
+}
+
+/// The negation, -a.
+pub fn (a: Complex[T]) neg() -> Complex[T] {
+    return Complex[T]{ re: -a.re, im: -a.im }
+}
+
+/// The conjugate, re - im·i.
+pub fn (a: Complex[T]) conj() -> Complex[T] {
+    return Complex[T]{ re: a.re, im: -a.im }
+}
+
+/// The squared magnitude, re² + im², which takes no square root.
+pub fn (a: Complex[T]) norm() -> T {
+    return a.re * a.re + a.im * a.im
+}
+
+/// Both parts times k, which is `a * k` and `k * a`.
+pub fn (a: Complex[T]) scale(k: T) -> Complex[T] {
+    return Complex[T]{ re: a.re * k, im: a.im * k }
+}
+
+/// Both parts divided by k, which is `a / k`. Over an integer type the
+/// parts truncate, and a zero k traps.
+pub fn (a: Complex[T]) unscale(k: T) -> Complex[T] {
+    return Complex[T]{ re: a.re / k, im: a.im / k }
+}
+
+/// The text: "1+2i", "1-2i", "0+0i", the parts as an f-string writes
+/// them, so "1-0i" over floats for a negative zero and "nan+nani".
+pub fn (a: Complex[T]) format() -> string {
+    let im = f"{a.im}"
+    if strings.starts_with(im, "-") {
+        return f"{a.re}{im}i"
+    }
+    return f"{a.re}+{im}i"
+}

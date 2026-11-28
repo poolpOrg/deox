@@ -1537,7 +1537,9 @@ func (l *llGen) stmt0(s ast.Stmt) {
 	case *ast.UnsafeStmt:
 		l.blockStmt(s.Body)
 	case *ast.AsmStmt:
-		l.errorf("%s: inline assembly is checked but not compiled yet (docs/asm.md, step 2)", s.Pos())
+		// llKeepsInC keeps a function with asm in the C unit until
+		// docs/asm.md's step 3.
+		l.errorf("%s: internal: inline assembly reached the llvm backend", s.Pos())
 	default:
 		l.errorf("%s: the llvm backend does not support this statement yet", s.Pos())
 	}
@@ -3633,6 +3635,9 @@ func (l *llGen) intOp(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	ty := l.scalar(t)
 	bt := basicOf(t)
 	mode, op, _ := checker.IntOp(ci.Conv)
+	if op == "pow" {
+		return l.pow(x, ci, mode)
+	}
 	a := l.coerce(l.expr(ci.Args[0], t), t)
 	b := l.coerce(l.expr(ci.Args[1], t), t)
 	if mode == "wrapping" {
@@ -3681,6 +3686,104 @@ func (l *llGen) intOp(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 		}
 		bound = l.tmp()
 		l.emit("%s = select i1 %s, %s %s, %s %s", bound, up, ty, hi, ty, lo)
+	}
+	sat := l.tmp()
+	l.emit("%s = select i1 %s, %s %s, %s %s", sat, ov, ty, bound, ty, r)
+	return llVal{t: t, v: sat}
+}
+
+// pow is T.pow(a, n) and its kin: a power by squaring, as the C
+// runtime's dx_pow_overflow, with whether a product overflowed. Once a
+// square overflows the power does too.
+func (l *llGen) pow(x *ast.CallExpr, ci *checker.CallInfo, mode string) llVal {
+	t := l.g.subst(ci.ConvType)
+	ty := l.scalar(t)
+	bt := basicOf(t)
+	u64 := types.Typ[types.U64]
+	a := l.coerce(l.expr(ci.Args[0], t), t)
+	n := l.coerce(l.expr(ci.Args[1], u64), u64)
+	signed := isSignedKind(bt)
+	pre := "u"
+	if signed {
+		pre = "s"
+	}
+	_, align := l.scalarLayout(t)
+	pp, bp := l.allocaPlain(ty, align, "pow"), l.allocaPlain(ty, align, "base")
+	np, op := l.allocaPlain("i64", 8, "exp"), l.allocaPlain("i1", 1, "over")
+	l.emit("store %s 1, ptr %s", ty, pp)
+	l.emit("store %s %s, ptr %s", ty, a.v, bp)
+	l.emit("store i64 %s, ptr %s", n.v, np)
+	l.emit("store i1 false, ptr %s", op)
+	head, odd, step, sq, done := l.label("pow.head"), l.label("pow.odd"), l.label("pow.step"), l.label("pow.sq"), l.label("pow.done")
+	mul := func(dst, x, y string) {
+		xv, yv := l.tmp(), l.tmp()
+		l.emit("%s = load %s, ptr %s", xv, ty, x)
+		l.emit("%s = load %s, ptr %s", yv, ty, y)
+		r, ov := l.overflowOp(pre, "mul", ty, xv, yv)
+		l.emit("store %s %s, ptr %s", ty, r, dst)
+		was, now := l.tmp(), l.tmp()
+		l.emit("%s = load i1, ptr %s", was, op)
+		l.emit("%s = or i1 %s, %s", now, was, ov)
+		l.emit("store i1 %s, ptr %s", now, op)
+	}
+	l.emit("br label %%%s", head)
+	l.block(head)
+	e, more := l.tmp(), l.tmp()
+	l.emit("%s = load i64, ptr %s", e, np)
+	l.emit("%s = icmp ne i64 %s, 0", more, e)
+	l.emit("br i1 %s, label %%%s, label %%%s", more, odd, done)
+	l.block(odd)
+	bit, isOdd := l.tmp(), l.tmp()
+	l.emit("%s = and i64 %s, 1", bit, e)
+	l.emit("%s = icmp ne i64 %s, 0", isOdd, bit)
+	mulOdd := l.label("pow.mul")
+	l.emit("br i1 %s, label %%%s, label %%%s", isOdd, mulOdd, step)
+	l.block(mulOdd)
+	mul(pp, pp, bp)
+	l.emit("br label %%%s", step)
+	l.block(step)
+	e2, left := l.tmp(), l.tmp()
+	l.emit("%s = lshr i64 %s, 1", e2, e)
+	l.emit("store i64 %s, ptr %s", e2, np)
+	l.emit("%s = icmp ne i64 %s, 0", left, e2)
+	l.emit("br i1 %s, label %%%s, label %%%s", left, sq, head)
+	l.block(sq)
+	mul(bp, bp, bp)
+	l.emit("br label %%%s", head)
+	l.block(done)
+	r, ov := l.tmp(), l.tmp()
+	l.emit("%s = load %s, ptr %s", r, ty, pp)
+	l.emit("%s = load i1, ptr %s", ov, op)
+	switch mode {
+	case "":
+		l.check(ov, "integer overflow in pow")
+		return llVal{t: t, v: r}
+	case "wrapping":
+		return llVal{t: t, v: r}
+	case "checked":
+		optT := l.g.subst(l.g.typeOf(x))
+		lo := l.layoutOf(optT)
+		p := l.allocaFor(optT, "checked")
+		l.emit("store %s %s, ptr %s", ty, r, l.gep(p, lo.unionOff+lo.variants["Some"][0].off))
+		tag := l.tmp()
+		l.emit("%s = select i1 %s, i32 1, i32 0", tag, ov)
+		l.emit("store i32 %s, ptr %s", tag, p)
+		return llVal{t: optT, v: p, tmp: l.newTemp(optT, p)}
+	}
+	bound := "-1" // every bit set: the largest unsigned value
+	if signed {
+		lo, hi := minLit(intBits(bt)), maxLit(intBits(bt))
+		if intBits(bt) == 128 {
+			hi = "170141183460469231731687303715884105727"
+		}
+		// A negative base to an odd power passed the low bound.
+		neg, nbit, oddExp, down := l.tmp(), l.tmp(), l.tmp(), l.tmp()
+		l.emit("%s = icmp slt %s %s, 0", neg, ty, a.v)
+		l.emit("%s = and i64 %s, 1", nbit, n.v)
+		l.emit("%s = icmp ne i64 %s, 0", oddExp, nbit)
+		l.emit("%s = and i1 %s, %s", down, neg, oddExp)
+		bound = l.tmp()
+		l.emit("%s = select i1 %s, %s %s, %s %s", bound, down, ty, lo, ty, hi)
 	}
 	sat := l.tmp()
 	l.emit("%s = select i1 %s, %s %s, %s %s", sat, ov, ty, bound, ty, r)
@@ -4303,6 +4406,12 @@ func (l *llGen) convert(v llVal, to types.Type, mode string, pos token.Pos) llVa
 		fb, fty = basicOf(v.t), "double"
 	}
 	r := l.tmp()
+	if mode == "float_to_bits" || mode == "float_from_bits" {
+		// T.to_bits(x) and T.from_bits(u): the same bits, read as the
+		// other type (SPEC §4.4).
+		l.emit("%s = bitcast %s %s to %s", r, fty, v.v, tty)
+		return llVal{t: to, v: r}
+	}
 	switch {
 	case isFloatKind(fb) && isFloatKind(tb):
 		if fty == tty {

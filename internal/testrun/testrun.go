@@ -209,13 +209,29 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 		// The runtime, compiled once for every package that is tested
 		// with these flags (rtcache.go); its source when that cannot be.
 		// A fast build compiles both with tcc when it can.
-		inputs := fastInputs(opts, level, args, tmp, name, h, rt, out)
+		// A program with inline assembly is cc's, and compiled on its own
+		// with the dialect of its templates, which the runtime is not in
+		// (cgen.AsmFlags).
+		var inputs []string
+		asm := strings.Contains(c, cgen.AsmMark)
+		if !asm {
+			inputs = fastInputs(opts, level, args, tmp, name, h, rt, out)
+		}
 		if inputs == nil {
 			runtime := runtimeObject(cc, args, tmp, h, rt)
 			if runtime == "" {
 				runtime = filepath.Join(tmp, "deox.c")
 			}
-			inputs = []string{filepath.Join(tmp, "prog.c"), runtime}
+			prog := filepath.Join(tmp, "prog.c")
+			if flags := cgen.AsmFlags(host, c); len(flags) > 0 {
+				obj := filepath.Join(tmp, name+"-prog_asm.o")
+				cargs := append(append(append([]string{}, args...), flags...), "-c", "-I", tmp, "-o", obj, prog)
+				if ccOut, err := exec.Command(cc, cargs...).CombinedOutput(); err != nil {
+					return "", fmt.Errorf("C compilation failed:\n%s", ccOut)
+				}
+				prog = obj
+			}
+			inputs = []string{prog, runtime}
 		}
 		args = append(append(args, "-o", bin), inputs...)
 		if irObj != "" {
@@ -645,7 +661,7 @@ func fuzz(opts Options, dir string, info *checker.Info, out io.Writer) (*Result,
 		src   string
 		flags []string
 	}{
-		{"prog.c", []string{"-fsanitize-coverage=trace-pc"}},
+		{"prog.c", append([]string{"-fsanitize-coverage=trace-pc"}, cgen.AsmFlags(host, c)...)},
 		{"deox.c", nil},
 		{"fuzz.c", nil},
 	}

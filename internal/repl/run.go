@@ -8,17 +8,22 @@ import (
 	"strings"
 )
 
-// Banner is what `deox repl` says when it starts.
-const Banner = "deox repl: each input is checked and its type shown; inputs are not run yet (docs/repl.md, step 2). :help lists the commands."
+// Banner is what `deox repl` says when it starts: running, or why not.
+func Banner(why error) string {
+	if why != nil {
+		return "deox repl: each input is checked and its type shown, and not run: " + why.Error() + ". :help lists the commands."
+	}
+	return "deox repl: each input is run and its value shown with its type. :help lists the commands."
+}
 
 const help = `An input is declarations (import, fn, struct, enum, interface, type) or statements; an
-expression is shown with its type. An unfinished input continues on the next line, and an
+expression is shown with its type and its value, and so is each value a let declares. An unfinished input continues on the next line, and an
 empty line ends it.
 
 :type EXPR   the type of EXPR, which is not kept
 :list        the session as a program
 :save FILE   write the session to FILE as a program
-:reset       forget every input
+:reset       forget every input, dropping the session's values
 :help        this text
 :quit        leave; so does the end of the input
 `
@@ -27,6 +32,7 @@ empty line ends it.
 // types go to out, errors to errs. With prompt, each input is asked for
 // with `deox> ` and each line that continues one with `...   `.
 func Run(s *Session, in io.Reader, out, errs io.Writer, prompt bool) {
+	defer s.Quit()
 	r := bufio.NewReader(in)
 	var text strings.Builder
 	for {

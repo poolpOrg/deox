@@ -48,6 +48,7 @@ func (c *Checker) checkBody(p *pkg, fd *funcDecl) {
 		v.Borrowed = isView(prm.Type)
 		c.declare(scope, prm.Name, v, d.Params[i].At)
 		c.info.Defs[d.Params[i]] = v
+		c.scopeParam(p, prm, d.Params[i].At)
 	}
 	c.blockIn(d.Body, scope)
 	c.checkBounds(d.Body)
@@ -376,6 +377,7 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 		// moves it.
 		if !op.borrowed {
 			c.consume(op, "bind to "+bp.Name)
+			c.scopeLet(s, bp.Name, t)
 		}
 		v := types.NewVar(bp.Name, bp.At, t)
 		v.Mutable = s.Mutable
@@ -401,6 +403,7 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 		c.declare(c.fn.scope, bp.Name, v, bp.At)
 		c.fn.varLoop[v] = c.fn.loopDepth
 		c.info.Defs[bp] = v
+		c.scopeHandle(v, s.Value)
 		c.recordBorrow(v, op, bp.At)
 		if v.Borrowed {
 			c.keepXl(s, v, op)
@@ -816,6 +819,13 @@ func (c *Checker) checkReturnOwnership(op *operand, pos token.Pos) {
 		if op.v != nil && !op.v.IsParam {
 			c.errorf(pos, "cannot return the local %s as a borrow; it is destroyed when the function ends. Return it owned instead", op.v.Name())
 		}
+		return
+	}
+	if op.v == nil && sig.From != "" && throughRefsOf(op.srcs, sig.From) {
+		// Read through ref handles the source holds: the object behind
+		// a ref is changed by no handle, and lives while the source
+		// holds the handle, which the caller's borrow of the source
+		// keeps in place.
 		return
 	}
 	// A borrow local, such as a match binding, derives from what it
@@ -1306,6 +1316,7 @@ func (c *Checker) spawnStmt(s *ast.SpawnStmt) {
 
 func (c *Checker) withStmt(s *ast.WithStmt) {
 	c.pushScope()
+	var bound []*types.Var
 	for _, b := range s.Bindings {
 		c.escaping = true
 		op := c.valueExpr(b.Value, nil, "with")
@@ -1325,8 +1336,13 @@ func (c *Checker) withStmt(s *ast.WithStmt) {
 		c.declare(c.fn.scope, b.Name, v, b.At)
 		c.fn.varLoop[v] = c.fn.loopDepth
 		c.info.Defs[b] = v
+		c.scopeBind(v, b.At)
+		bound = append(bound, v)
 	}
 	c.block(s.Body, c.fn.scope)
+	for _, v := range bound {
+		c.scopeEnd(v, s.Body.End)
+	}
 	c.popScope()
 }
 
@@ -1476,3 +1492,18 @@ func (c *Checker) reportOpen(pos token.Pos, op *operand, fix string) types.Type 
 // bindOpenFix is reportOpen's fix for a value that is not bound to a
 // variable: a match, if let or while let subject, or a discard.
 const bindOpenFix = "bind it to a variable with a type first, let x: %s = ..."
+
+// throughRefsOf reports whether every place of srcs is under parameter
+// from, reached through ref handles only, none of them a ref mut.
+func throughRefsOf(srcs []borrowPlace, from string) bool {
+	if len(srcs) == 0 {
+		return false
+	}
+	for _, p := range srcs {
+		r := borrowRoot(p.root)
+		if r == nil || !r.IsParam || r.Name() != from || p.mutHop || p.deep {
+			return false
+		}
+	}
+	return true
+}

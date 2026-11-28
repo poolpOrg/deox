@@ -1,8 +1,8 @@
 # Dataframes: a design sketch
 
-Status: a sketch, not a decision. Step 1 of "How it would be built"
-is done; its *Done* paragraph says what was built and how it is
-tested. It is written to find out whether deoxlang can offer columnar
+Status: a sketch, not a decision. Steps 1 and 2 of "How it would be
+built" are done; their *Done* paragraphs say what was built and how it
+is tested. It is written to find out whether deoxlang can offer columnar
 tables, in the spirit of Polars rather than pandas, whose columns are
 typed, whose Decimal arithmetic is as exact as `math/decimal`'s, whose
 kernels run at the speed of loops written by hand, and whose edges are
@@ -158,7 +158,8 @@ A program's own structs are the way in and out, through `fields[T]`
 let f = frame.from_rows[Trade](trades)?        // a []Trade, column by field
 let back = f.rows[Trade]()?                    // List[Trade], checked first
 let s = frame.schema[Trade]()                  // names and type tags
-let qty: []i64 = f.values[i64]("qty")?          // the buffer, borrowed
+let c = f.column("qty")?                       // shares the buffer
+let qty: []i64 = c.i64s()                      // the buffer, borrowed from c
 ```
 
 - `from_rows` and `rows` are unrolled for each struct, as typed JSON is,
@@ -168,11 +169,15 @@ let qty: []i64 = f.values[i64]("qty")?          // the buffer, borrowed
   its error lists every mismatch, not the first: `column "price" is
   F64 where Trade.price is a Decimal; cast it with
   frame.col("price").cast_dec(2, decimal.Rounding.HalfEven)`.
-- `values[T]` is the way to a kernel the library does not have: a
-  borrowed slice of a column's buffer (§2.9, returned borrows), for
-  `I64`, `F64`, `Dec` (as `[]i128`) and `Time`, with `validity()` the
-  bitmap beside it. A loop over it is a loop over a slice, with the
-  bounds proof and `Simd` loads of docs/simd.md.
+- `i64s`, `f64s`, `coefficients` and `nanos` on a `Column` are the
+  way to a kernel the library does not have: a borrowed slice of the
+  column's buffer (§2.9, returned borrows), for `I64`, `F64`, `Dec`
+  (as `[]i128`) and `Time`, with `is_null` beside it. A loop over it
+  is a loop over a slice, with the bounds proof and `Simd` loads of
+  docs/simd.md. One generic `values[T]` cannot be written: a bound
+  cannot list concrete types outside `fields[...]`, and a `Result`
+  cannot hold a slice, so the column is taken first, by name, and
+  its buffer borrowed from it.
 
 A frame typed by its row, `Frame[Trade]`, is not offered: see
 "Alternatives not taken".
@@ -234,9 +239,11 @@ Typing is Polars's, with what deoxlang already says about numbers:
 
 ## Operations
 
-- `select(exprs)`, `with_column(name, expr)`, `drop(names)`,
+- `select(exprs)`, `with_column(name, expr)`, `without(names)`,
   `rename(from, to)`: projections. A column that is only referenced is
-  shared.
+  shared. `drop` is the destructor's name, hence `without`, and
+  `select` is a keyword: `pick(names)` takes columns by name, and
+  step 3 names the form that takes expressions.
 - `filter(mask)`: the rows where the mask is true. Each column is
   copied once, in runs.
 - `head(n)`, `slice(start, n)`: views that share the buffers.
@@ -334,7 +341,8 @@ Those that are the checker's, each with a test:
 
 - A field type `from_rows`, `rows` or `schema` cannot hold: the bound's
   message, as `sql.scan`'s, naming the field and the types it may be.
-- `values[T]` for a `T` that is no column's buffer: the same.
+- A slice from `i64s` and the rest kept past the column it was
+  borrowed from (SPEC §2.9).
 The rest are `frame.Error` values, since the type of a column is not
 known to the checker: `/` on a `Dec` is one, found when the expression
 meets the schema and before any row is computed. Their messages are
@@ -365,7 +373,8 @@ listed in each step's tests.
 - **Row-wise closures**, `f.filter(|r| r.qty > 0)`. A closure over a
   row makes a row a value per row, which is the cost the columnar
   layout exists to avoid, and a closure cannot be checked against a
-  schema before it runs. `values[T]` and a loop is the escape hatch.
+  schema before it runs. A column's `i64s()` and a loop is the escape
+  hatch.
 - **A lazy API with a planner**, now. Polars's lazy frames push
   filters below joins and read only the columns used. Eager evaluation
   is where Polars started and is simpler to make exact; an `Expr` tree
@@ -420,6 +429,40 @@ Each step stands alone, with its own test:
    refusing a schema with every mismatch listed; `values` borrowed
    while the frame is alive and refused past it, in the checker's
    tests; `format` against Polars's layout.
+
+   *Done.* `std/frame` is written in deoxlang. A `Column` is a name, a
+   `Type`, and a view, start and length, of a `ref` to its buffers: one
+   list of values by the type (`i64` for `I64` and `Time`, `f64`, a
+   bitmap for `Bool`, one string and `u32` offsets for `Str`, `i128`
+   coefficients for `Dec`), and a validity bitmap that is empty when
+   no value is null. `pick` (the `select` of names), `without` (the
+   `drop`), `rename`, `head` and `slice` share the buffers by count;
+   `concat` copies them into new ones, and asks for the same names
+   and types, a `Dec`'s scale included, in the same order. `from_rows`
+   and `rows` take the field types of the table above, the narrow
+   integers checked on the way back (`Overflow`), and a field tagged
+   `"-"`, which must be an `Option`, left out. `rows` lists every
+   field that does not fit, each with the declaration that does:
+   `column "price" is decimal[38,3] where field price is f64; declare
+   the field decimal.Decimal`; the struct's name is not in the message,
+   since reflection has no `T.name` yet. `schema[T]` gives a `Decimal`
+   field `Dec` of scale 0, the scale being its values'. The values are
+   lent by `i64s`, `f64s`, `coefficients` and `nanos` on a column, a
+   null's slot holding zero, and `bool_at` and `str_at` read one value.
+   Lending a slice of a shared buffer needed one change to the checker:
+   a returned borrow may be reached through `ref` handles the source
+   parameter holds, not through a `ref mut` (SPEC §2.9). `format` is
+   Polars's: the shape, the box with names, `---` and types over the
+   rows, the five first and five last of more than ten rows with a
+   `…` row between, `null`, a float always with a point (`1.0e300`),
+   a decimal at the column's scale, and an instant as
+   `2026-11-28 12:34:56 UTC`; it does not cut wide frames or long
+   strings as Polars does. Tested by frame_test.dx, a struct of every
+   field type and one of every `Option` through `from_rows` and
+   `rows`, each error's message, views and `concat` with nulls, and
+   `format` against the layout, under both backends; and by the
+   checker's testdata/err/refborrow.dx and framevalues.dx, a column's
+   slice used while the column lives and refused past it.
 3. **Expressions, `filter` and `with_column`,** with the scalar
    kernels. Test: each operation on each type against a loop over
    `rows`, nulls in either operand, overflow and decimal scales, every

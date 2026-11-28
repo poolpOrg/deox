@@ -1,0 +1,44 @@
+// A column's values are a slice borrowed from the column: usable while
+// it lives, refused past it, and the column cannot be replaced
+// meanwhile.
+
+import "frame"
+
+struct Trade {
+    pub qty: i64
+    pub price: f64
+}
+
+fn total(f: frame.Frame) -> Result[i64, frame.Error] {
+    let c = f.column("qty")?
+    let qty = c.i64s()
+    let mut sum: i64 = 0
+    for q in qty { sum += q }
+    return Ok(sum)
+}
+
+fn first_qty(c: frame.Column) -> borrow []i64 {
+    return c.i64s()
+}
+
+fn kept(f: frame.Frame) -> Result[i64, frame.Error] {
+    let qty = {
+        let c = f.column("qty")?
+        c.i64s()  // ERROR "this value borrows from c, which is destroyed at the end of this block"
+    }
+    return Ok(qty[0])
+}
+
+fn replaced(f: frame.Frame) -> Result[f64, frame.Error] {
+    let mut c = f.column("price")?
+    let xs = c.f64s()
+    c = f.column("qty")?  // ERROR "while xs borrows"
+    return Ok(xs[0])
+}
+
+fn temporary(f: frame.Frame) -> Result[i64, frame.Error] {
+    let qty = f.column("qty")?.i64s()  // ERROR "temporary"
+    return Ok(qty[0])
+}
+
+fn main() { }

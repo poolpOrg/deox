@@ -1,0 +1,16 @@
+# Everything here but the hand-written site is written by build.py, and
+# built again from main by .github/workflows/site.yml, which publishes it
+# on the branch `site`. The list is build.py's SOURCES.
+/*
+!/.gitignore
+!/README.md
+!/build.py
+!/check.py
+!/index.html
+!/personas.html
+!/main.js
+!/style.css
+!/404.html
+!/CNAME
+!/assets/
+!/snippets/

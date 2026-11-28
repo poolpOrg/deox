@@ -1,0 +1,168 @@
+import "encoding/hex"
+
+fn unhex(s: string) -> string {
+    return hex.decode(s) or panic(f"bad hex {s}")
+}
+
+fn malformed(data: string) -> string {
+    let mut r = reader(data)
+    while !r.done() {
+        match r.tag() {
+            Ok((_, t)) => match r.skip(t) {
+                Ok(_)  => { }
+                Err(e) => return e.message()
+            }
+            Err(e)     => return e.message()
+        }
+    }
+    return "no error"
+}
+
+@test fn the_documentations_encodings() {
+    // From protobuf.dev's "Encoding": 150 in field 1, "testing" in
+    // field 2, a message holding the first in field 3, and the packed
+    // list 3, 270, 86942 in field 6.
+    let mut w = writer()
+    w.tag(1, Wire.Varint)
+    w.varint(150)
+    assert(hex.encode(w.into_string()) == "089601", "150")
+    let mut s = writer()
+    s.tag(2, Wire.Len)
+    s.bytes("testing")
+    assert(hex.encode(s.into_string()) == "120774657374696e67", "testing")
+    let mut inner = writer()
+    inner.tag(1, Wire.Varint)
+    inner.varint(150)
+    let mut m = writer()
+    m.tag(3, Wire.Len)
+    m.bytes(inner.into_string())
+    assert(hex.encode(m.into_string()) == "1a03089601", "a nested message")
+    let mut p = writer()
+    for x in [3 as u64, 270, 86942] { p.varint(x) }
+    let mut l = writer()
+    l.tag(6, Wire.Len)
+    l.bytes(p.into_string())
+    assert(hex.encode(l.into_string()) == "3206038e029ea705", "a packed list")
+}
+
+@test fn varints_both_ways() -> Result[(), Error] {
+    let cases = [
+        (0 as u64, "00"), (1, "01"), (127, "7f"), (128, "8001"), (300, "ac02"), (16384, "808001"),
+        (0xFFFFFFFF, "ffffffff0f"), (0xFFFFFFFFFFFFFFFF, "ffffffffffffffffff01"),
+    ]
+    for (v, want) in cases {
+        let mut w = writer()
+        w.varint(v)
+        let got = hex.encode(w.into_string())
+        assert(got == want, f"{v}: {got}")
+        let mut r = reader(unhex(want))
+        let back = r.varint()?
+        assert(back == v && r.done(), f"{want} back: {back}")
+    }
+    return Ok(())
+}
+
+@test fn zigzag_maps_small_negatives_to_small_numbers() {
+    let cases = [
+        (0 as i64, 0 as u64), (-1, 1), (1, 2), (-2, 3), (2147483647, 4294967294), (-2147483648, 4294967295),
+        (9223372036854775807, 18446744073709551614), (-9223372036854775808, 18446744073709551615),
+    ]
+    for (n, z) in cases {
+        assert(zigzag(n) == z, f"zigzag({n}) = {zigzag(n)}")
+        assert(unzigzag(z) == n, f"unzigzag({z}) = {unzigzag(z)}")
+    }
+}
+
+@test fn fixed_values_are_little_endian() -> Result[(), Error] {
+    let mut w = writer()
+    w.fixed32(0x01020304)
+    w.fixed64(0x0102030405060708)
+    let s = w.into_string()
+    assert(hex.encode(s) == "040302010807060504030201", hex.encode(s))
+    let mut r = reader(s)
+    assert(r.fixed32()? == 0x01020304 && r.fixed64()? == 0x0102030405060708 && r.done(), "back")
+    return Ok(())
+}
+
+@test fn a_tag_is_number_and_wire_type() -> Result[(), Error] {
+    let mut w = writer()
+    w.tag(max_field, Wire.Fixed32)
+    w.tag(16, Wire.Len)
+    let mut r = reader(w.into_string())
+    let (a, ta) = r.tag()?
+    let (b, tb) = r.tag()?
+    assert(a == max_field && ta == Wire.Fixed32, f"{a}")
+    assert(b == 16 && tb == Wire.Len && r.done(), f"{b}")
+    return Ok(())
+}
+
+@test fn skip_passes_every_wire_type_and_groups() -> Result[(), Error] {
+    // field 1 varint, 2 fixed64, 3 a group holding a group holding a
+    // varint, 4 a string, 5 fixed32, then 6.
+    let mut w = writer()
+    w.tag(1, Wire.Varint)
+    w.varint(300)
+    w.tag(2, Wire.Fixed64)
+    w.fixed64(7)
+    w.tag(3, Wire.StartGroup)
+    w.tag(7, Wire.StartGroup)
+    w.tag(8, Wire.Varint)
+    w.varint(1)
+    w.tag(7, Wire.EndGroup)
+    w.tag(3, Wire.EndGroup)
+    w.tag(4, Wire.Len)
+    w.bytes("abc")
+    w.tag(5, Wire.Fixed32)
+    w.fixed32(9)
+    w.tag(6, Wire.Varint)
+    w.varint(42)
+    let mut r = reader(w.into_string())
+    let mut nums = List[u32]()
+    while !r.done() {
+        let (num, t) = r.tag()?
+        nums.push(num)
+        if num == 6 {
+            assert(r.varint()? == 42, "the field after the others")
+        } else {
+            r.skip(t)?
+        }
+    }
+    assert(nums.len() == 6, f"{nums.len()} fields")
+    return Ok(())
+}
+
+@test fn malformed_input_says_what_and_where() {
+    let cases = [
+        ("08", "protobuf: a varint cut short at byte 1"),
+        ("08ffffffffffffffffffff01", "protobuf: a varint past 64 bits at byte 1"),
+        ("08ffffffffffffffffff02", "protobuf: a varint past 64 bits at byte 1"),
+        ("00", "protobuf: field number 0 at byte 0"),
+        ("0e", "protobuf: wire type 6 at byte 0"),
+        ("0f", "protobuf: wire type 7 at byte 0"),
+        ("8080808080", "protobuf: a varint cut short at byte 0"),
+        ("808080808010", "protobuf: a tag past 32 bits at byte 0"),
+        ("0a05616263", "protobuf: a length of 5 past the end at byte 1"),
+        ("0affffffffffffffffff01", "protobuf: a length of 18446744073709551615 past the end at byte 1"),
+        ("0d010203", "protobuf: a fixed32 cut short at byte 1"),
+        ("0901020304050607", "protobuf: a fixed64 cut short at byte 1"),
+        ("0c", "protobuf: the end of a group that was not open at byte 1"),
+        ("0b08", "protobuf: a varint cut short at byte 2"),
+        ("0b", "protobuf: a varint cut short at byte 1"),
+    ]
+    for (data, want) in cases {
+        let got = malformed(unhex(data))
+        assert(got == want, f"{data}: {got}")
+    }
+}
+
+@test fn groups_nest_at_most_max_depth() {
+    let mut deep = writer()
+    for _ in 0..max_depth + 1 { deep.tag(1, Wire.StartGroup) }
+    let got = malformed(deep.into_string())
+    assert(got == f"protobuf: messages nested deeper than {max_depth}", got)
+    let mut ok = writer()
+    for _ in 0..max_depth { ok.tag(1, Wire.StartGroup) }
+    for _ in 0..max_depth { ok.tag(1, Wire.EndGroup) }
+    let fine = malformed(ok.into_string())
+    assert(fine == "no error", fine)
+}

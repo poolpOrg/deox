@@ -16,11 +16,10 @@ Hand-written, and committed:
 - `build.py`: writes the rest (below). `check.py` checks the code on the
   pages. `404.html`, `CNAME`.
 
-Written by `build.py`, and committed with the rest, because the server
-pulls the repository and serves `htdocs/` as it is. Run `build.py`
-before committing a change to the pages, the examples, the
-documentation or the standard library; `scripts/test.sh ci-job prose`
-fails when `htdocs/` is not what the script writes from the tree.
+Written by `build.py`, and not committed: `.gitignore` here keeps only
+the hand-written files above, and the site is built from `main` when it
+is published (below). `scripts/test.sh ci-job prose` runs the build and
+fails when it errors or touches a hand-written file.
 
 - `std/`: the reference of every package of the standard library,
   `deox doc -html`, dressed as the site.
@@ -49,9 +48,9 @@ From the repository's root:
 then open http://localhost:8000. `build.py --clean` removes what a
 build wrote.
 
-Build again whenever the repository changes, and commit the result:
-the pages under `std/`, `docs/` and `examples/` are only as current as
-the last run.
+Build again whenever the repository changes: the pages under `std/`,
+`docs/` and `examples/` are only as current as the last run. There is
+nothing to commit from a build.
 
 ## The playground, for later
 
@@ -68,11 +67,12 @@ site"), to bring back with a `location /api/` proxied to the service.
 
 ## Publishing
 
-The server pulls the repository on a timer and serves `htdocs/` as it
-is: a push to `main` with a fresh build publishes it. GitHub Pages is
-off for the repository, and no workflow deploys it; `CNAME` names
-deox.cc. `build.py`, `check.py` and this file are in the directory but
-are not pages.
+[`.github/workflows/site.yml`](../.github/workflows/site.yml) builds
+the site from `main` on every push to it and every quarter of an hour,
+and commits the whole of `htdocs/` to the branch `site`. The server
+pulls that branch on a timer and serves its `htdocs/` as it is. GitHub
+Pages is off for the repository; `CNAME` names deox.cc. `build.py`,
+`check.py` and this file are in the directory but are not pages.
 
 ## Keeping the code honest
 

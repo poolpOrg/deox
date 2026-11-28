@@ -273,8 +273,18 @@ mutable locals, a local is assigned after the statement when every
 block writes it, a block that reads a `Secret` writes only secrets
 (§4.6), and a build for an architecture with no block is an error.
 What the instructions do is the author's, as a C function's is.
-Implementation status: checked; neither backend compiles it yet
-(docs/asm.md, step 2).
+A block may not name the stack, frame and instruction pointers, nor
+the registers LLVM keeps as a base pointer, `rbx` on amd64 and `x19`
+on arm64: a block that writes one, as `cpuid` writes `rbx`, saves it
+by hand in a register of its own. Without `options(nomem)` the
+compilers write memory back before the block and read it again after;
+without `preserves_flags` the flags are lost; without `nostack` an
+amd64 block runs below the red zone. A block is never removed, nor
+moved across another, a `volatile` access or an atomic.
+Implementation status: the C backend compiles the amd64 and arm64
+blocks, and under `-backend=llvm` a function with `asm` is compiled
+in the C unit (docs/asm.md, step 3); riscv64's are checked and not
+compiled (step 5).
 
 ### 2.8 Deterministic cleanup
 
@@ -409,6 +419,15 @@ the call the result borrows what the argument does, the array or the
 list that was passed. Inside, the result must be reached from the
 parameter itself, `xs[i]` or `xs[a..b]`: a slice first held in a local
 is refused, since what a local slice views is not tracked.
+
+The way from the parameter may pass through `ref` handles it holds:
+`fn (c: Column) i64s() -> borrow []i64` may return
+`c.buf.ints[c.start..c.end]` where `buf` is a `ref Buf`. No handle
+changes the object behind a `ref`, and the parameter keeps its handle,
+so the object, for as long as the caller's borrow of it lasts. A `ref
+mut` on the way is refused: another handle may change its object
+meanwhile. This is how a value that shares its buffers by count, as a
+frame's columns do, lends them as slices.
 
 A returned borrow is shared, with one exception: `-> borrow mut E` is
 the result of a method `index_mut` from a `mut` receiver, and of no
@@ -1624,6 +1643,16 @@ language pleasant to write.
   `u8.saturating_add(a, b)` clamps to the type's range, and
   `i32.checked_sub(a, b)` is an `Option[i32]`, `None` where the others
   would differ from the true result. Both operands have the type named.
+- An integer power is named on the type too: `i64.pow(x, n)` is `x`
+  multiplied by itself `n` times, `1` for `n == 0`, and traps on
+  overflow as `*` does; `wrapping_pow`, `saturating_pow` and
+  `checked_pow` are its forms that do not trap, as for the other
+  arithmetic. The exponent is a `u64`, so a signed one is converted,
+  `n as u64`, which traps on a negative `n` (§4.4). A number with a
+  unit (§3.3) has no power, as the power's unit would not be the
+  base's, and a `Secret[T]` (§4.6) has none either, as the power is a
+  loop over the exponent's bits. `math.ipow(b, e)` is `int.pow(b, e as
+  u64)`.
 - Negating the smallest value of a signed type traps, as subtracting it
   from zero does; `-128` written as an `i8` is a constant, not a negation.
 - **Integers of different types compare by value.** `==`, `!=`, `<`,
@@ -1790,8 +1819,8 @@ output, except through `declassify(s)`, the prelude function that
 gives the `T` inside. Code that handles keys is held by the checker to
 the rules constant-time code is written by (docs/secrets.md):
 
-- `& | ^ ~` on secrets, the wrapping forms of §4.3, and shifts by a
-  public count give secrets. A shift by a secret count is an error.
+- `& | ^ ~` on secrets, the wrapping forms of §4.3 but the power, and
+  shifts by a public count give secrets. A shift by a secret count is an error.
 - `+ - *` and unary `-` on a secret are errors, whose message gives the
   wrapping form: the trap is a branch on the operands. So are the
   checked and saturating forms.
@@ -2019,10 +2048,22 @@ returns a copy. `s.wait()` takes the scope by own, parks until
 every child has ended, and returns `Ok` or the first error a child
 returned; the first child to fail cancels its siblings, and the errors
 after it are dropped. `h.take()` takes the handle by own and returns the
-child's value; it panics when the child failed or has not ended, so it
-is called after `s.wait()?`. A block left without `wait`, by `?`,
-`return`, `break` or `continue`, runs the scope's destructor, which
-cancels the children, waits for them and drops what they returned.
+child's value, and is called after `s.wait()?`. A block left without
+`wait`, by `?`, `return`, `break` or `continue`, runs the scope's
+destructor, which cancels the children, waits for them and drops what
+they returned. The checker holds a scope to four rules, each refusal
+saying what to write. A `Scope` is bound only by `with`: not by `let`,
+not by an `own` parameter, not in a field; a function that starts
+tasks in its caller's scope takes the scope by borrow. Every path that
+falls off the end of the `with` body has called `s.wait()`; the paths
+that leave by `?`, `return`, `break`, `continue` or a panic need not.
+`h.take()` of a handle bound from `s.start`, or called on the `start`
+itself, is refused where some path to it has not waited; a handle the
+checker does not trace to its scope, one kept in a list, panics at
+run time when its child failed or has not ended. And
+`task.Scope[E].new()` needs `task.Error` to lift into `E` (§7.2): `E`
+is `Error`, or an enum with a variant whose one payload is
+`task.Error`, so that a cancellation has somewhere to go.
 Cancellation is seen by asking: `task.check()` returns
 `Err(task.Error.Cancelled)` in a task of a cancelled scope and
 `task.cancelled()` says so as a bool, both false outside a scope; no
@@ -2030,9 +2071,8 @@ parking operation observes it yet. A child's result and error need not
 be shareable: a child is taken off its scope's count only once it has
 returned, collected its cycles and dropped its closure, so when `wait`
 returns nothing of the child refers to what it handed over. Not built
-yet: the static checks on `wait` and `take`, cancellation at park
-points, deadlines and nesting, and borrowing from the enclosing frame
-(docs/scopes.md, steps 2 to 7).
+yet: cancellation at park points, deadlines and nesting, and borrowing
+from the enclosing frame (docs/scopes.md, steps 3 to 7).
 
 **`@noblock` is a checked promise that a function never parks.** A
 function declared `@noblock` (SYNTAX.md §16) may reach nothing that
@@ -2593,9 +2633,10 @@ manifest.
 
 The library is laid out as Go's is: `crypto/` (every hash, cipher, key
 and protocol, those Go keeps in golang.org/x/crypto included),
-`encoding/` (`base64`, `hex`, `binary`, `csv`, `json`, `pem`), `compress/`,
-`archive/tar` and `archive/zip`, `hash/`, `math/` (`bigint`, `decimal`,
-`random`), `tensor`, `time/business`, `literal` (the shapes a type takes a literal in, §4.2),
+`encoding/` (`base64`, `hex`, `binary`, `csv`, `json`, `pem`, `protobuf`), `compress/`,
+`archive/tar` and `archive/zip`, `hash/`, `math/` (`bigint`, `complex`, `decimal`,
+`random`, `rational`), `tensor`, `time/business`, `literal` (the shapes a type takes a literal in, §4.2), `frame`
+(dataframes),
 `net/` (`http`, `https`, `http2`, `quic`, `url`, `websocket`, `wss`),
 `os/` (`process`, `pty`, `term`), `path/winpath` and `database/`, the
 rest at the top. A package is named by the last element of its path, so
@@ -2795,7 +2836,9 @@ Handle's take, and check and cancelled for the task that asks);
 through a raw pointer, and fence, each with a memory order written at
 the call, §2.7) and `volatile` (read and write of a number through a
 raw pointer, as one access the compiler keeps), both in `unsafe` and
-both built for every target, `none` included;
+both built for every target, `none` included; `js` (what a page's
+JavaScript functions, §9, name beyond numbers, strings and byte
+slices: `js.Error`, what one threw, by `String(e)`);
 `random` (a seeded generator: integers, floats, gaussian, bytes,
 shuffle and pick, not for secrets; and `uuid()` and `entropy_bytes(n)`,
 which take no generator and every byte from the system's); `rand`
@@ -2832,7 +2875,30 @@ io.Reader and written to an io.Writer, strict by default with every
 error naming its line and column, the bytes of a quoted field kept as
 they are so that every record written reads back as itself, and
 records as structs through `fields[T]`, a column by its csv tag or its
-field's name); `flate` (DEFLATE in the language itself: inflate with an output
+field's name); `frame` (dataframes: tables of named columns typed I64,
+F64, Bool, Str, Dec of one scale and Time, with nulls, made from a
+slice of structs and read back as them through `fields[T]`, the
+struct checked against the frame before the first row with every
+field that does not fit listed; projections and views that share the
+columns' buffers by count, `concat`, and `format` in Polars's layout;
+a column's values lent as a slice borrowed from it); `protobuf` (protocol buffers: a wire Writer and Reader a
+field at a time, and a struct as a message through `fields[T]`, each
+field numbered by its proto tag, `@tag("proto", "3,zigzag")`, with
+`zigzag`, `fixed` and `unpacked` saying what the type does not; a
+nested message, a proto enum (a named `i32`) and the element of an
+`Option`, a `List` or a `Map` are types that say so through the
+`Message` and `Enum` interfaces. Encoding writes fields in number
+order whatever the declaration's, leaves out proto3's zero values but
+writes an `Option` that is `Some`, packs lists of numbers and writes a
+map's entries by key, so one value has one encoding, the one protoc
+writes; decoding keeps the last of a scalar seen twice, merges a
+message seen twice, takes a list packed and unpacked, skips unknown
+fields and those of the wrong wire type, checks every length before
+taking it, refuses a string that is not UTF-8 and nesting past
+max_depth, and `decode_limited` a message past a size. A tag that is
+wrong (no number, one out of range or taken twice, a mode the type
+cannot have) panics, naming the field, the first time its struct is
+encoded or decoded; docs/grpc.md is the design); `flate` (DEFLATE in the language itself: inflate with an output
 limit, 1 GiB by default, and every malformed stream an error value;
 deflate at levels 0 to 9 with hash chains over a 32 KiB window and a
 Huffman code per block; an Inflater and a Deflater fed in pieces, the
@@ -2993,6 +3059,29 @@ it returns; a `_ctx` call is stopped by the library's progress
 handler, which asks the context as the statement runs, so that it
 needs no other task to run. Not in: user-defined functions, the
 backup API, a pool.
+`gpu` is GPU compute through Vulkan (docs/gpu.md): a binding to the
+loader, libvulkan, linked only into programs that import it, whose
+declarations were written by `deox bind` and are kept in the package,
+so that checking it needs no Vulkan headers. `open` takes the first
+discrete GPU, then the first integrated one, then any device with a
+compute queue; `open_named` the one `devices` lists by that name. A
+`Device` holds the instance, the logical device and one compute queue.
+A `Buffer[T]`, of a trivially copyable `T`, is `n` elements in memory
+the host and the device both see, made by `upload` (a copy of a slice)
+or `zeroed`, read by `read` and written by `write` (a slice of its
+length), never mapped into the program; its drop frees the memory,
+and it holds a counted handle on its device, which is destroyed after
+its last buffer. `run_spirv(code, words, entry, groups, buffers...)`
+runs a SPIR-V module over `groups` workgroups, buffer `k` bound as
+storage buffer `k` of set 0, and waits on a fence, a foreign call
+during which the scheduler gives the worker to other tasks (§6.2). It
+takes the module as a raw pointer, so it is called in `unsafe`: nothing
+checks what the module does with the buffers. A loader with no driver,
+no device that computes, no device of the name asked for, a buffer of
+no elements and a write of the wrong length are each an `Error` that
+says so; a machine with no loader does not link the program.
+`@kernel` functions, written in deoxlang and checked, are the
+sketch's later steps.
 `term` is the terminal a program runs in: `is_terminal`, `size` and
 `set_size`, `window_changes` (a channel fed by SIGWINCH), `make_raw`,
 which returns a guard that owns the file, reads keys through it and
@@ -3190,6 +3279,30 @@ cases of ed25519-speccheck; it refuses nothing an honest signer
 produces, and it refuses the keys of small order that OpenSSL and Go
 take. Keys of both read and write as PKCS #8 and SubjectPublicKeyInfo
 (RFC 8410), DER or PEM.
+
+`mlkem` is ML-KEM (FIPS 203), the post-quantum key encapsulation, at
+ML-KEM-512, 768 and 1024, written in the language as these are and
+for the same reason (docs/postquantum.md): a key type pair for each
+set over one implementation generic over the module's rank. A
+decapsulation key is its 64-byte seed `d || z` (`seed()`,
+`decapsulation_key768(seed)`), and reads and writes the expanded form
+of FIPS 203 §7.1 too, checking the hash it holds (§7.3); a key read
+that way has no seed. An encapsulation key is checked as it is read,
+every coefficient below q (§7.2), and a key that fails is the error
+`Modulus`, not a panic. Decapsulation of a ciphertext of the right
+length always gives 32 bytes: one that was tampered with gives the
+implicit rejection secret, picked by a mask; only a wrong length is an
+error. Randomness is `rand`'s, and the deterministic forms that
+NIST's tests need are private. The arithmetic is over `Secret[u16]`
+and `Secret[u32]` (§4.6), so the checker holds it to constant time:
+compression divides by q with Barrett's multiplication and a shift,
+and decapsulation compares the re-encryption with
+`subtle.equal_secrets` and chooses with `subtle.choose_secret`. The
+shared secret and the keys' bytes leave as strings, declassified, as
+`x25519`'s do. It is tested against every case of NIST's ACVP files
+for the three sets, Wycheproof's, CCTV's for the modulus check and
+for a comparison that stops at a zero byte, Go's `crypto/mlkem` over
+ten thousand rounds, and the openssl command both ways.
 
 `rsa` (PSS and PKCS #1 v1.5 signatures, OAEP encryption), `ecdsa` and
 `ecdh` (P-256, P-384, P-521) and `x509` are for interoperability, and
@@ -3674,8 +3787,21 @@ as written or as the preprocessor expands it, is a number or a string,
 under parentheses or a cast, or a constant expression of numbers and
 the macros bound, as a `pub let`: an untyped constant, or a `u64` when
 the number is past `int`, as `SDL_MAX_UINT64` is.
-A struct that cannot be laid out here, with a bit-field or an
-anonymous struct member, becomes opaque. One that is packed, under
+A run of bit-fields is written as `@bits` structs (§3.5), one for each
+unit: the widest integer, no wider than the struct's alignment, that
+lies at a multiple of its own size inside the bytes the run has, and
+holds the bit-fields clang places in it, the bits no field takes
+written as `_`. The struct holds each unit as a field at the unit's
+offset, named `bits0`, `bits1` and so on, of a type named after the
+struct and the field (`demo_flags_bits0`), and so a bit-field `a` is
+`f.bits0.a`. clang applies the target's rules, so bind copies where it
+places each bit and keeps no rules of its own; a probe then asks clang
+whether a struct of those units is laid out as the C struct is, and
+one whose units are less aligned than it carries `@align(n)`. A bit-field of `char` or of an enum,
+whose signedness is the compiler's, a signed one of one bit, one that
+no unit can hold, or one in a packed struct, makes the struct opaque.
+A struct that cannot be laid out here otherwise, with an anonymous
+struct member, becomes opaque. One that is packed, under
 `#pragma pack` or given an alignment is bound as a `@c @packed` struct
 when clang places every field at the next byte and each field may lie
 at any address, as a plain `@c` struct when its layout is the natural
@@ -3710,13 +3836,24 @@ declarations (docs/js.md). Each is a WebAssembly import from the module
 named by the package's path and the JS file beside the declaring one,
 `app/app_wasi.js` for `app_wasi.dx`, whose export of the same name is
 the implementation; `deox web` copies the file under `js/` and the host
-refuses to start a program whose file lacks one. A parameter and the
-result are a `bool`, a fixed-width integer of up to 64 bits, `int`,
-`uint`, `f32` or `f64`, passed as the WebAssembly JS API passes them (a
-64-bit integer is a `bigint`); a result narrower than 32 bits is
-narrowed as it comes back. The call is foreign, in `unsafe`, and
-charged `ffi` (docs/capabilities.md). A declaration is refused for any
-other target, and a file for the page goes under the `_wasi` suffix.
+refuses to start a program whose file lacks one. A parameter is a
+`bool`, a fixed-width integer of up to 64 bits, `int`, `uint`, `f32`,
+`f64`, a `string` or a `[]u8`, borrowed, or a `mut []u8`; the result
+is one of them but the slice, nothing, or a `Result[T, js.Error]` of
+one (std/js). A `bool` crosses as a `boolean`, a 64-bit integer as a
+`bigint`, any other number as a `number`, unsigned ones raised as
+unsigned; a `string` as a JS string, decoded from UTF-8 and encoded
+back, a copy each way; a `[]u8` as a `Uint8Array` viewing the slice's
+elements, so that what JS writes into a `mut []u8` is in the slice,
+valid for the call only. A result of another JS type than the one
+declared (a `number` where a `bigint` is, a `string` where a
+`number` is) is a `TypeError`. Whatever the function throws, that
+`TypeError` included, is the error of a `Result[T, js.Error]`, whose
+`message()` is `String(e)`; with any other result it is a panic,
+"f threw " and that text. A result narrower than 32 bits is narrowed as
+it comes back. The call is foreign, in `unsafe`, and charged `ffi`
+(docs/capabilities.md). A declaration is refused for any other
+target, and a file for the page goes under the `_wasi` suffix.
 
 ### 9.1 Other languages
 
@@ -3905,7 +4042,28 @@ phones are docs/mobile.md's later steps.
   not move it. An input with an error leaves the session as it was; a
   declaration replaces the earlier one of its name when the session
   still checks with it. Errors are at the input's line and column,
-  `[n]:L:C`. Implementation status: inputs are checked, not yet run.
+  `[n]:L:C`. On Linux, macOS and the BSDs the inputs are run, in a
+  host process that holds the session's values: each input of
+  statements is a function whose parameters are the values of earlier
+  inputs that it sees, `let mut` ones as `mut` and the others
+  borrowed, compiled at `-O0` into a shared object the host loads; it
+  ends by handing the host the values the next input sees, which then
+  runs inside it, so that an input's values live until the session
+  ends, and are dropped then, the last input's first, as nested blocks
+  end (§11.14). A value an input moves is not passed on, and a later
+  input does not move an earlier one's. An input that ends through an
+  error prints `error:` and the message, drops its own values and is
+  forgotten. A shown expression and each name a `let` declares are
+  shown with their type and their text: through `message()` or
+  `format()` when the type has one, numbers as an f-string writes
+  them, strings quoted, lists, arrays, tuples, structs and enums item
+  by item to a depth of four and twenty items, and anything else as
+  `<T>`. A type cannot be redefined while a value of the session has
+  it. Implementation status: a panic ends the host and the session's
+  values, and keeps its declarations; `^C` ends both; a redefined
+  function is not reached by the values that hold the old one; an
+  imported package's `let mut` values are each input's own; on
+  Windows inputs are checked and not run (docs/repl.md, steps 3 to 7).
   A build is fast or release. A release build compiles the C at `-O2`;
   a fast one at `-O0`, where the C compiler spends a quarter of the
   time (bench/RESULTS.md), and with tcc when `$DEOX_TCC` names one,

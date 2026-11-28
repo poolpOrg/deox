@@ -169,24 +169,29 @@ it, and `deox doc -html -o site std` builds a site of all of it.
   `flag`, `log`, `time` (with IANA time zones and calendar days),
   `time/business` (holiday calendars, from data), `context`, `sync`,
   `task` (task scopes),
-  and `atomic` and `volatile` for unsafe code.
+  and `atomic` and `volatile` for unsafe code; `js` for a page's
+  JavaScript, called from a program built for WebAssembly.
 - **Network:** TCP and UDP, HTTP/1.1, HTTP/2, TLS (through OpenSSL 3),
   WebSocket, and QUIC's wire format.
 - **Data:** `strings`, `unicode`, `regex`, `bytes`, `slices`, and JSON,
-  CSV, hex, base64 and binary encodings; `peg`, parsers from parsing
-  expression grammars, decoded into typed trees.
+  CSV, protocol buffers, hex, base64 and binary encodings; `peg`,
+  parsers from parsing expression grammars, decoded into typed trees; `frame`,
+  dataframes of typed columns.
 - **Databases:** `database/sql`, with a driver for SQLite; PostgreSQL's is a module of its own, [deox-postgres](https://github.com/poolpOrg/deox-postgres).
 - **Cryptography:** hashes, MACs, key derivation, password hashing,
-  AEADs, X25519 and Ed25519, all written in deox in constant time. RSA,
+  AEADs, X25519 and Ed25519, and the post-quantum ML-KEM, all written
+  in deox in constant time. RSA,
   ECDSA, ECDH and X.509 use the system's libcrypto.
 - **Compression and archives:** gzip, zlib, zstd and lz4 both ways; xz
   and bzip2 to decompress; tar and zip.
 - **Numbers:** `math`, `math/bigint`, `math/decimal` for money,
-  `math/random`, `tensor`, n-dimensional arrays of numbers, and
+  `math/rational`, `math/complex`, `math/random`, `tensor`, n-dimensional arrays of numbers, and
   `literal`, the shapes a type takes a literal in.
+- **GPU:** `gpu`, a Vulkan device, buffers of device memory, and a
+  SPIR-V module run over them (docs/gpu.md).
 
-A program links OpenSSL or libcrypto only if it imports a package that
-needs them.
+A program links OpenSSL, libcrypto or the Vulkan loader only if it
+imports a package that needs them.
 
 ## Commands
 
