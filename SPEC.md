@@ -979,6 +979,16 @@ zero, so `let mut acc = T()` starts a sum over any number type. It is
 `formattable` too, and an f-string formats it as it formats the
 number type, through that type's own `format()` when it has one.
 
+**A generic body may branch on its type parameter.** `match type T`, on
+a type parameter of the function or its receiver, names in each arm
+types `T`'s bounds allow, joined by `|`, and ends with `_`, since no
+bound is a list of types. An arm that names one type is checked with
+`T` that type, so in `f32 => return matmul_f32(a, b)` a `Tensor[T]` is
+a `Tensor[f32]`; each instance compiles the first arm that names its
+type, or `_`, and none of the others. A named number is its own type,
+not the one it is named over. This is how a kernel written once over
+`T` takes a vector path for `f32` (docs/tensors.md).
+
 **A bound can ask about fields.** `fields[B]` is satisfied by a struct
 each of whose fields, those the bound's package can name, satisfies
 `B`, and `for f in fields[T]` walks them: checked once, with the field's
