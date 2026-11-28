@@ -1,7 +1,8 @@
 # Rational and complex numbers: a design sketch
 
-Status: a sketch, being built step by step. None of "How it would be
-built" is done yet. It is written to find out what a mathematician
+Status: a sketch, being built step by step. Step 1 of "How it would
+be built" is done, the rest is not decided; the *Done* paragraph says
+what was built and how it is tested. It is written to find out what a mathematician
 needs from deoxlang's numbers beyond the built-in ones and the two
 exact types std already has, `bigint.Int` and `decimal.Decimal`, and
 how much of that the operators and literals sketches already give.
@@ -193,8 +194,9 @@ The library's, each with what to do:
 
 ```
 rational: division by zero; use checked_div to get None instead
-rational: zero denominator in "3/0"
-rational: not a rational at byte 2 of "1/x"; write 3/4, -7, 1.25 or 1e-3
+rational: zero denominator
+rational: not a rational at byte 2; write 3/4, -7, 1.25 or 1e-3
+rational: the exponent is beyond 65536
 ```
 
 The checker's messages for these types are those of the sketches they
@@ -234,8 +236,23 @@ Each step stands alone, with its own test:
    `floor`, `round`, `to_f64`, `from_f64`, `parse`, `format` and
    `limit_denominator`, plus the edge cases written out. Test:
    std/math/rational's tests under `TestStdPackages`, with the
-   operators `+ - * /` and `<` used in them; division by zero and a zero
-   denominator each panic with their message.
+   operators `+ - * /` and `<` used in them; a zero denominator refused
+   by `from_ratio` and `parse`.
+
+   *Done.* std/math/rational holds `Rational` as above, with `hash()`
+   written out (a struct's fields give it `==` but no `hash` method)
+   and `max_exponent`, 65536, bounding the exponent of a decimal text
+   as docs/literals.md bounds constants, so that `"1e999999999"` is
+   `Range` and not an allocation without end. Sums and products take
+   the common factors out first, as Python's `Fraction` does; `to_f64`
+   divides at the precision of the result, 53 bits or fewer for a
+   subnormal, and rounds once, ties to even. Tested by
+   std/math/rational/rational_test.dx: known answers for each
+   function, and `agrees_with_python`, 441 pairs of edge values (the
+   largest double, the halfway point above it, the least subnormal and
+   a tie below it among them) and 2000 drawn cases, checked by block
+   against std/math/rational/vectors_test.dx, which
+   scripts/fractions_vectors.py writes from `fractions`.
 2. **`complex.Complex[T]`, the ring.** The struct, `of`, `add`, `sub`,
    `mul`, `neg`, `conj`, `norm`, `scale`, `unscale`, `zero`, `one`,
    `format`, over `numeric`. Test: the ring laws on `Complex[int]`,
