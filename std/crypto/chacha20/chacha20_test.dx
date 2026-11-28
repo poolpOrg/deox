@@ -254,3 +254,17 @@ let nonce = "\x07\x00\x00\x00\x40\x41\x42\x43\x44\x45\x46\x47"
     let data = strings.repeat("x", 64)
     for _ in 0..n { discard xor(key, nonce, 1, data) }
 }
+
+// The time of a keystream does not depend on the key (deox test -ct).
+@ct_test(32)
+fn xor_takes_the_same_time_whatever_the_key(key: string) -> Result[(), Error] {
+    discard xor(key, "twelve bytes", 1, "a message of public bytes, longer than one block of sixty-four bytes")?
+    return Ok
+}
+
+// Nor on the data.
+@ct_test(100)
+fn xor_takes_the_same_time_whatever_the_data(data: string) -> Result[(), Error] {
+    discard xor("a key of thirty-two bytes, fixed", "twelve bytes", 1, data)?
+    return Ok
+}

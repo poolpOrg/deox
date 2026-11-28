@@ -33,8 +33,14 @@
 //
 // The algorithm is additions, rotations and XORs of 32-bit words, so
 // its control flow and memory access depend on the lengths of its
-// inputs and never on the key or the data. The key and the keystream
-// are not wiped from memory afterwards.
+// inputs and never on the key or the data. The state and the keystream
+// are secrets (`Secret[u32]`), so the checker holds the package to
+// that: no branch on them, no table indexed by them, no operation but
+// a wrapping one, a rotation by a constant or a mask. A Cipher held in
+// a local is wiped where its scope ends; the key, a string, is not.
+// There are four `declassify` calls: where a byte or a word of
+// keystream is XORed into the data and leaves as ciphertext, three of
+// them, and where `hchacha20` returns its subkey as a string.
 import "encoding/binary"
 import "strings"
 
@@ -72,8 +78,8 @@ pub fn (e: Error) message() -> string {
 // The number of blocks one key and nonce give.
 let blocks: u64 = 1 << 32
 
-// The four bytes of s at `at` as a little-endian word.
-fn word(s: string, at: size) -> u32 {
+// The four bytes of s at `at` as a little-endian word, a secret.
+fn word(s: string, at: size) -> Secret[u32] {
     return binary.u32_le(s, at)
 }
 
@@ -81,7 +87,7 @@ fn word(s: string, at: size) -> u32 {
 // quarter-round on the four columns and then on the four diagonals.
 // The state is held in locals and the quarter-round is written out,
 // since this is where all of the time goes.
-fn rounds(s: mut [16]u32) {
+fn rounds(s: mut [16]Secret[u32]) {
     let mut x0 = s[0]
     let mut x1 = s[1]
     let mut x2 = s[2]
@@ -219,7 +225,7 @@ fn rounds(s: mut [16]u32) {
 // The block function: the keystream block of a state, as sixteen
 // little-endian words. The state after the rounds is added to the
 // state before them, which is what makes the function one-way.
-fn block_words(s: [16]u32, out: mut [16]u32) {
+fn block_words(s: [16]Secret[u32], out: mut [16]Secret[u32]) {
     let mut x = s
     rounds(&x)
     for i in 0..16 as size { out[i] = u32.wrapping_add(x[i], s[i]) }
@@ -227,7 +233,7 @@ fn block_words(s: [16]u32, out: mut [16]u32) {
 
 // The state for a key, a counter and a nonce of twelve bytes found at
 // `at` in `nonce`: "expand 32-byte k", the key, the counter, the nonce.
-fn state(key: string, counter: u32, nonce: string, at: size) -> [16]u32 {
+fn state(key: string, counter: u32, nonce: string, at: size) -> [16]Secret[u32] {
     return [
         0x61707865,    0x3320646e,      0x79622d32,          0x6b206574,
         word(key, 0),  word(key, 4),    word(key, 8),        word(key, 12),
@@ -236,8 +242,9 @@ fn state(key: string, counter: u32, nonce: string, at: size) -> [16]u32 {
     ]
 }
 
-fn push_word(out: mut strbuf, w: u32) {
-    binary.push_u32_le(&out, w)
+fn push_word(out: mut strbuf, w: Secret[u32]) {
+    // The subkey leaves as a string, as the key came in.
+    binary.push_u32_le(&out, declassify(w))
 }
 
 /// A keystream in progress: what `new` returns, to encrypt or decrypt
@@ -245,12 +252,12 @@ fn push_word(out: mut strbuf, w: u32) {
 pub struct Cipher {
     // The state of the block function; word 12 is not used, the
     // counter is `next`.
-    st: [16]u32
+    st: [16]Secret[u32]
     // The index of the next block to generate; `blocks` when the last
     // one has been generated.
     next: u64
     // The block generated last, and how many of its bytes are used.
-    ks: [16]u32
+    ks: [16]Secret[u32]
     used: size
 }
 
@@ -262,7 +269,7 @@ pub struct Cipher {
 pub fn new(key: string, nonce: string, counter: u32) -> Result[Cipher, Error] {
     if key.len() != key_size { return Err(KeyLength(got: key.len())) }
     if nonce.len() != nonce_size { return Err(NonceLength(got: nonce.len())) }
-    return Ok(Cipher{ st: state(key, 0, nonce, 0), next: counter as u64, ks: [16]u32{}, used: block_size })
+    return Ok(Cipher{ st: state(key, 0, nonce, 0), next: counter as u64, ks: [16]Secret[u32]{}, used: block_size })
 }
 
 /// A cipher for XChaCha20: a 32-byte key and a 24-byte nonce, which is
@@ -277,7 +284,7 @@ pub fn new_x(key: string, nonce: string, counter: u32) -> Result[Cipher, Error] 
     // eight bytes of the long one.
     let mut st = state(subkey, 0, nonce, 12)
     st[13] = 0
-    return Ok(Cipher{ st: st, next: counter as u64, ks: [16]u32{}, used: block_size })
+    return Ok(Cipher{ st: st, next: counter as u64, ks: [16]Secret[u32]{}, used: block_size })
 }
 
 /// data XORed with the keystream from the block `counter` on, under a
@@ -307,7 +314,7 @@ pub fn block(key: string, nonce: string, counter: u32) -> Result[string, Error] 
 pub fn hchacha20(key: string, nonce: string) -> Result[string, Error] {
     if key.len() != key_size { return Err(KeyLength(got: key.len())) }
     if nonce.len() != 16 { return Err(NonceLength(got: nonce.len())) }
-    let mut s = state(key, word(nonce, 0), nonce, 4)
+    let mut s = state(key, binary.u32_le(nonce, 0), nonce, 4)
     rounds(&s)
     // The first and the last row, without the addition of the state.
     let mut out = strbuf()
@@ -342,13 +349,13 @@ pub fn (c: mut Cipher) xor(data: string) -> Result[string, Error] {
     let mut at: size = 0
     // What is left of the block in hand.
     while c.used < block_size && at < n {
-        out.push_byte(data[at] ^ u8.truncate(c.ks[c.used / 4] >> (8 * (c.used % 4)) as u32))
+        out.push_byte(declassify(data[at] ^ u8.truncate(c.ks[c.used / 4] >> (8 * (c.used % 4)) as u32)))
         c.used += 1
         at += 1
     }
     // Whole blocks, straight from data.
     let mut s = c.st
-    let mut ks = [16]u32{}
+    let mut ks = [16]Secret[u32]{}
     // A block of output is put together as sixteen word stores and
     // appended in one piece.
     let mut blk = [64]u8{}
@@ -358,14 +365,14 @@ pub fn (c: mut Cipher) xor(data: string) -> Result[string, Error] {
         block_words(s, &ks)
         c.next += 1
         let b = data[at..at + block_size]
-        for i in 0..16 as size { binary.put_u32_le(&blk[..], 4 * i, ks[i] ^ binary.u32_le(b, 4 * i)) }
+        for i in 0..16 as size { binary.put_u32_le(&blk[..], 4 * i, declassify(ks[i] ^ binary.u32_le(b, 4 * i))) }
         out.push_bytes(blk)
         at += block_size
     }
     if at < n {
         c.refill()
         while at < n {
-            out.push_byte(data[at] ^ u8.truncate(c.ks[c.used / 4] >> (8 * (c.used % 4)) as u32))
+            out.push_byte(declassify(data[at] ^ u8.truncate(c.ks[c.used / 4] >> (8 * (c.used % 4)) as u32)))
             c.used += 1
             at += 1
         }
