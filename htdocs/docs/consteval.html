@@ -28,10 +28,10 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>consteval.md</b></nav>
 <main>
 <h1 id="compile-time-evaluation-a-design-sketch"><a href="#compile-time-evaluation-a-design-sketch">Compile-time evaluation: a design sketch</a></h1>
-<p>Status: a sketch, not a decision; step 1 of "How it would be built" is
-done, and its <em>Done</em> paragraph says what was built and how it is
-tested. Steps 2 to 7 are not built: there is no <code>const</code> yet, and the
-evaluator has no floats, strings or lists. What it builds on was in
+<p>Status: a sketch, not a decision; steps 1 and 2 of "How it would be
+built" are done, and their <em>Done</em> paragraphs say what was built and
+how it is tested. Steps 3 to 7 are not built: the evaluator has no
+floats, strings or lists. What it builds on was in
 before: a package-level value whose initialiser is a constant
 expression is emitted as static data (below, "What exists today"). It
 is written to find out whether the generated tables
@@ -86,7 +86,7 @@ not use. And the checker already knows each ingredient of purity:
 where <code>unsafe</code> is, which calls are foreign, what spawns, what reads a
 package-level <code>let mut</code>. Nothing has to be marked.</p>
 <h2 id="what-exists-today"><a href="#what-exists-today">What exists today</a></h2>
-<p>There is no <code>const</code> keyword. A package-level <code>let</code> is immutable, must
+<p>Before step 2 there was no <code>const</code> keyword. A package-level <code>let</code> is immutable, must
 be shareable (SYNTAX.md §3), and is initialised in import order. A
 literal takes its type from context (SPEC §4.2), and the checker
 replaces <code>T.max</code>, <code>T.min</code> and <code>T.epsilon</code> with the literal each stands
@@ -365,7 +365,7 @@ machine, a third of its time in Go's collector, and the tables take
 10^8 would be ten seconds spent on every build of a program with a
 <code>let</code> that is too slow to compute, before it is computed at
 start-up anyway; 10^7 is a second. Step 2's <code>const</code> asks for its
-value, and is where 10^8 and <code>@steps(n)</code> belong; whether the speed
+value, and is where 10^8 and <code>@steps(n)</code> went; whether the speed
 calls for a compiled form is left to the measurements of steps 4
 and 7.</p>
 <p>Tests: <code>TestStaticData</code> builds a program that imports <code>std/hash</code>,
@@ -388,13 +388,67 @@ bounds and a recursion too deep, with the chain of calls, and
 recorded. <code>TestScalarConstants</code> now counts its <code>twice(21)</code> among the
 constants.</p>
 </li>
-<li>**<code>const</code>.** The declaration in <code>internal/parser</code> and
+<li>
+<p>**<code>const</code>.** The declaration in <code>internal/parser</code> and
 <code>internal/ast</code> (<code>ValueDecl</code> gains <code>Const</code>), the errors above, and
 <code>@steps(n)</code> in the attribute set of <code>internal/checker/checker.go</code>
 and SYNTAX.md §16. <code>std/hash</code>, <code>bzip2</code> and <code>flate</code> change their
 tables to <code>const</code>. Test: <code>internal/checker/testdata</code> cases for
 each error, with the call chain; a <code>const</code> used as a pattern
-constant; <code>deox fmt</code> on the new declaration.</li>
+constant; <code>deox fmt</code> on the new declaration.</p>
+<p><em>Done.</em> <code>const</code> is a contextual keyword (<code>token.CONST</code>, read where
+a declaration opens, as <code>unit</code> is) and <code>ast.ValueDecl</code> has <code>Const</code>.
+<code>const mut</code> is refused by the parser with the <code>let mut</code> that
+replaces it, and a <code>const</code> with no value, <code>@embed</code> before a
+<code>const</code>, and <code>@steps</code> before a <code>let</code>, a <code>let mut</code>, a function or
+written wrong are refused by the checker. After a check with no
+error, <code>evalGlobals</code> evaluates every <code>const</code>, whatever its
+initialiser, and records its value in <code>Info.Values</code> as step 1 does
+for a <code>let</code>; one it cannot compute is an error at the initialiser.
+The error is chosen by what stopped the evaluation, now an
+<code>EvalKind</code> of the <code>EvalError</code>: a spent budget says to write
+<code>@steps(N)</code>; a trap (an overflow, an index out of bounds, a
+conversion that does not fit, including in a value it reads) says
+to correct the computation; what only the running program can do
+(a package-level <code>let mut</code>, a foreign function, a builtin of <code>os</code>,
+<code>io</code>, <code>net</code>, <code>time</code>, <code>task</code>, <code>sync</code> and the other hosted packages,
+<code>print</code>) and what the evaluator does not do yet (floats, strings,
+the other builtins) say to declare it with <code>let</code>, with that edit
+as the fix. The chain of calls follows, a line each, innermost
+last, each with its file: <code>EvalCall</code> gained <code>File</code>. A builtin's
+receiver and arguments that are calls are evaluated before the
+builtin is refused, as the program would, so <code>os.args().len()</code> is
+refused for <code>os.args</code> and not for <code>len</code>. A <code>const</code>'s budget is
+10^8 steps (<code>evalConstSteps</code>), or the <code>n</code> of its <code>@steps(n)</code>; a
+<code>let</code> it reads is evaluated once, on a <code>let</code>'s 10^7, so its value
+does not depend on who read it first. The <code>const</code> is
+read-only static data through <code>Gen.constGlobal</code>, unchanged, and a
+pattern constant as a <code>let</code> is. <code>std/hash</code>'s four tables,
+<code>bzip2</code>'s <code>crc_of</code> and <code>flate</code>'s <code>len_sym</code> and <code>dist_sym</code> are
+<code>const</code>, so a change that keeps one from being computed no longer
+moves it to start-up in silence. The language server checks with
+<code>Partial</code> and evaluates nothing, as before; the open question
+below stays open. The tree-sitter grammar has a
+<code>const_declaration</code>, and the vim, emacs and VS Code syntaxes the
+word.</p>
+<p>Tests: <code>testdata/err/consteval.dx</code> has a <code>const</code> for each error
+(a trap with its two calls, a spent <code>@steps</code>, a <code>let mut</code> read, a
+call of <code>os.args</code>, a recursion too deep, an index out of bounds, a
+<code>const</code> reading one that traps, a float), each with its chain and
+file, and a <code>let</code> that cannot be computed and is no error;
+<code>testdata/err/constdecl.dx</code> the declaration's errors.
+<code>TestConstBudget</code> holds a <code>const</code> to its own budget, <code>@steps</code> to
+raising and lowering it, and a <code>let</code> read by a <code>const</code> to a
+<code>let</code>'s; <code>TestEvalLeftToStartup</code> checks the kind of each reason.
+<code>evalsame.dx</code> declares a <code>const</code> and a <code>pub const</code> that reads it,
+uses the first as a pattern constant, and prints both next to the
+same computation at run time, under both backends;
+<code>TestStaticData</code> checks both are read-only static data, and its
+<code>tables</code> case that the seven <code>const</code> tables still are, the same
+bytes for the three targets. The parser's <code>TestConstDecl</code>, the
+formatter's golden <code>const.dx</code>, and a tree-sitter corpus case hold
+the declaration's spelling.</p>
+</li>
 <li><strong>Floats.</strong> The exact operations, rounded per operation, and the
 refusal of the inexact ones. Test: <code>mathsame.dx</code> extended so that
 each exact operation computed by a <code>const</code> equals the same

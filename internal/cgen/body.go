@@ -3628,6 +3628,9 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		return g.genBuiltinCall(x, ci, consume)
 	case checker.CallConversion:
 		t := g.subst(ci.ConvType)
+		if ci.Conv == "shuffle" {
+			return g.simdShuffle(t, ci)
+		}
 		if ci.Conv == "bits" || ci.Conv == "lanes" {
 			// To or from a vector (simd.go).
 			return g.simdConvert(t, g.subst(g.typeOf(ci.Args[0])), g.genExpr(ci.Args[0], false), ci.Conv)

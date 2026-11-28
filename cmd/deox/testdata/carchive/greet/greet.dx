@@ -1,6 +1,8 @@
 // A library C calls (docs/mobile.md): TestCArchive builds it with
 // -buildmode=c-archive and links it into host.c.
 import "ffi"
+import "net"
+import "time"
 
 fn squares(n: int) -> List[int] {
     let mut out = List[int]()
@@ -59,4 +61,60 @@ fn sum(n: int) -> int {
         total += (<-parts) or 0
     }
     return total
+}
+
+// The host's: the thread it is called on.
+@noblock extern "c" fn host_thread() -> u64
+
+// The thread the call ran on. Nothing it reaches parks, so a call from
+// a thread of the host's runs on that thread; the list it owns is
+// released there, as on a worker.
+@export("greet_where")
+fn where_here(n: int) -> u64 {
+    let mut parts = List[int]()
+    for i in 0..n {
+        parts.push(i)
+    }
+    if parts.len() != n as size {
+        return 0
+    }
+    unsafe {
+        return host_thread()
+    }
+}
+
+// The same through a channel, which may park: the call becomes a task
+// of the library's, on a thread of its own.
+@export("greet_where_task")
+fn where_task() -> u64 {
+    let c = chan u64(1)
+    unsafe {
+        c <- host_thread()
+    }
+    return (<-c) or 0
+}
+
+// Writes to a connection its peer has closed until the write fails:
+// true when it did, with the host's SIGPIPE handler left alone.
+@export("greet_closed_write")
+fn closed_write() -> bool {
+    let l = match net.listen("127.0.0.1:0") {
+        Ok(l)  => l
+        Err(_) => return false
+    }
+    let mut c = match net.dial(l.addr()) {
+        Ok(c)  => c
+        Err(_) => return false
+    }
+    match l.accept() {
+        Ok(peer) => peer.close()
+        Err(_)   => return false
+    }
+    for _ in 0..200 {
+        if let Err(_) = c.write("after the close") {
+            return true
+        }
+        time.sleep(time.millisecond)
+    }
+    return false
 }

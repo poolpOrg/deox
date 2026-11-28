@@ -62,11 +62,51 @@ defined or is defined twice, left recursion, a repetition of what can
 match nothing and a label given twice in one sequence, each with the
 edit that fixes it; a parse stops with an error past a depth of calls
 and a number of steps, both limits of parse.</p>
+<p>Typed trees: a struct or an enum made from a node of a Tree, field
+by field, by code the compiler unrolls for each type
+(docs/reflection.md), as encoding/json&#39;s decode makes one from a
+document.</p>
+<pre><code>Sum  &lt;- _ first:Num (rest:Term)*
+Term &lt;- op:(&#39;+&#39; / &#39;-&#39;) _ num:Num
+Num  &lt;- digits:[0-9]+ _
+
+struct Sum { first: Num, rest: List[Term] }
+struct Term { op: string, num: Num }
+struct Num { digits: string }
+fn Term.decode_peg(t: peg.Tree, n: size, input: string) -&gt; Result[Term, peg.Error] { return peg.from_node(t, n, input) }
+fn Num.decode_peg(t: peg.Tree, n: size, input: string) -&gt; Result[Num, peg.Error] { return peg.from_node(t, n, input) }
+
+let sum = peg.decode[Sum](tree, input)?</code></pre>
+<p>A struct&#39;s field is decoded from the children of the node labelled
+with its peg tag, @tag(&#34;peg&#34;, &#34;name&#34;), or with the field&#39;s own name;
+a tag of &#34;-&#34; gives it no child. A string is the text of the one
+child, a bool whether there is one, an Option the child if there is
+one, and a List every child, in order. A label on a repetition or an
+option labels it, one node that is there even when it matched
+nothing: a List is written (rest:Term)*, which labels each Term, and
+a bool (mutable:&#39;mut&#39;)?. A nested struct or enum joins
+in with a line that says so, a decode_peg calling from_node or
+from_choice, and an Option or a List of such a type is taken as well.</p>
+<p>An enum is decoded from a node whose rule is a choice of labelled
+alternatives, each labelled with a variant&#39;s name:</p>
+<pre><code>Stmt &lt;- Let:LetStmt / Print:PrintStmt</code></pre>
+<p>The first child whose label is a variant&#39;s name is the variant, and
+its payload is decoded from that child as a struct&#39;s fields are, each
+field by its name. An unnamed field, Let(LetStmt), is decoded from
+the child itself, and a variant with no payload, Nil, needs nothing
+more than the label. Children with other labels, and children with
+none, are not read by any field.</p>
+<p>What the tree does not give is a Mismatch naming the path to it,
+&#34;rest[1].op&#34;, and saying which label to add to the grammar or how to
+change the field.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#max_nesting"><code>pub let max_nesting: size = 64</code></a></li>
 <li><a href="#default_depth"><code>pub let default_depth: size = 10000</code></a></li>
 <li><a href="#compile"><code>pub fn compile(grammar: string) -&gt; Result[Grammar, Error]</code></a></li>
+<li><a href="#decode"><code>pub fn decode[T: fields[string | bool | Decode | Option[string] | List[string] | Option[E: Decode] | List[E: Decode]]](t: Tree, input: string) -&gt; Result[T, Error]</code></a></li>
+<li><a href="#from_node"><code>pub fn from_node[T: fields[string | bool | Decode | Option[string] | List[string] | Option[E: Decode] | List[E: Decode]]](t: Tree, n: size, input: string) -&gt; Result[T, Error]</code></a></li>
+<li><a href="#from_choice"><code>pub fn from_choice[T: variants[string | bool | Decode | Option[string] | List[string] | Option[E: Decode] | List[E: Decode]]](t: Tree, n: size, input: string) -&gt; Result[T, Error]</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
 <li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
@@ -97,6 +137,7 @@ and a number of steps, both limits of parse.</p>
 <li><a href="#Tree.dump"><code>pub fn (t: Tree) dump(input: string) -&gt; string</code></a></li>
 </ul>
 </li>
+<li><a href="#Decode"><code>pub interface Decode { ... }</code></a></li>
 </ul>
 <h2>Constants</h2>
 <h3 id="max_nesting"><a href="#max_nesting">let max_nesting</a></h3>
@@ -112,14 +153,35 @@ keeps them to a fraction of a task&#39;s stack.</p>
 <pre>pub fn compile(grammar: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Grammar">Grammar</a>, <a href="#Error">Error</a>]</pre>
 <p>Compiles a grammar, or says what is wrong with it, where, and how to
 fix it. Compile once and keep the Grammar.</p>
+<h3 id="decode"><a href="#decode">fn decode</a></h3>
+<pre>pub fn decode[T: fields[string | bool | <a href="#Decode">Decode</a> | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#List">List</a>[string] | <a href="prelude.html#Option">Option</a>[E: <a href="#Decode">Decode</a>] | <a href="prelude.html#List">List</a>[E: <a href="#Decode">Decode</a>]]](t: <a href="#Tree">Tree</a>, input: string) -&gt; <a href="prelude.html#Result">Result</a>[T, <a href="#Error">Error</a>]</pre>
+<p>The T that the tree&#39;s root describes: from_node at the root.</p>
+<h3 id="from_node"><a href="#from_node">fn from_node</a></h3>
+<pre>pub fn from_node[T: fields[string | bool | <a href="#Decode">Decode</a> | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#List">List</a>[string] | <a href="prelude.html#Option">Option</a>[E: <a href="#Decode">Decode</a>] | <a href="prelude.html#List">List</a>[E: <a href="#Decode">Decode</a>]]](t: <a href="#Tree">Tree</a>, n: size, input: string) -&gt; <a href="prelude.html#Result">Result</a>[T, <a href="#Error">Error</a>]</pre>
+<p>The struct T that node n describes, each field from the children
+labelled with its peg tag or its own name. A child that is missing,
+or given more times than the field takes, is a Mismatch that names
+it as a path from n: &#34;rest[1].op&#34;.</p>
+<h3 id="from_choice"><a href="#from_choice">fn from_choice</a></h3>
+<pre>pub fn from_choice[T: variants[string | bool | <a href="#Decode">Decode</a> | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#List">List</a>[string] | <a href="prelude.html#Option">Option</a>[E: <a href="#Decode">Decode</a>] | <a href="prelude.html#List">List</a>[E: <a href="#Decode">Decode</a>]]](t: <a href="#Tree">Tree</a>, n: size, input: string) -&gt; <a href="prelude.html#Result">Result</a>[T, <a href="#Error">Error</a>]</pre>
+<p>The enum T that node n describes: the variant named by the label of
+n&#39;s first child that names one, its payload decoded from that child,
+a named field from the child&#39;s children with its name, an unnamed
+one from the child itself. A node with no such child is a Mismatch
+that lists the labels it wants.</p>
 <h2>Types</h2>
 <h3 id="Error"><a href="#Error">enum Error</a></h3>
 <pre>pub enum Error {
-    /// msg says what is wrong and how to fix it.
+    /// What is wrong, at a line and a column of the grammar, counted
+    /// from 1 in bytes: msg says what and how to fix it.
     Grammar(line: size, col: size, msg: string)
+    /// The field at path, &#34;rest[1].op&#34; from the node decoded, or &#34;&#34;
+    /// for that node, is not what the tree gives: msg says why, and
+    /// what to change.
+    Mismatch(path: string, msg: string)
 }</pre>
-<p>A grammar that cannot be compiled: what is wrong, at a line and a
-column of the grammar, counted from 1 in bytes.</p>
+<p>A grammar that cannot be compiled, or a tree that does not make the
+type decode was asked for.</p>
 <h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
 <div class="method">
 <pre>pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
@@ -223,6 +285,13 @@ is not a rule.</p>
 a colon if it has one, the rule, and the text it spans, quoted. For
 tests and for reading a grammar&#39;s output.</p>
 </div>
+<h3 id="Decode"><a href="#Decode">interface Decode</a></h3>
+<pre>pub interface Decode {
+    /// The value node n of t describes, or a Mismatch whose path is from n.
+    fn Self.decode_peg(t: <a href="#Tree">Tree</a>, n: size, input: string) -&gt; <a href="prelude.html#Result">Result</a>[Self, <a href="#Error">Error</a>]
+}</pre>
+<p>A type that makes itself from a node, which decode then takes as a
+field: fn Num.decode_peg(t: peg.Tree, n: size, input: string) -&gt; Result[Num, peg.Error] { return peg.from_node(t, n, input) }.</p>
 </main>
 
 </div>

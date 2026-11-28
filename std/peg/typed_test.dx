@@ -1,0 +1,286 @@
+// A small language, its grammar and its AST, decoded by from_node and
+// from_choice: every kind of field, a struct, an enum with an unnamed,
+// a named and an empty payload, and the mismatches.
+
+let lang = r"
+    Program   <- _ ('use' _ (uses:Name _)+ ';' _)? (body:Stmt)*
+    Stmt      <- Let:LetStmt / Print:PrintStmt / Skip:'skip' _ ';' _
+    LetStmt   <- 'let' _ (mutable:'mut' _)? name:Name _ (':' _ type:Name _)? ('=' _ value:Expr)? ';' _
+    PrintStmt <- 'print' _ (args:Expr (',' _ args:Expr)*)? ';' _
+    Expr      <- first:Atom (rest:Tail)*
+    Tail      <- op:('+' / '-') _ atom:Atom
+    Atom      <- (Num:Digits / Neg:('-' _ digits:Digits) / Var:Name / Group:('(' _ items:Expr (',' _ items:Expr)* ')')) _
+    Digits    <- [0-9]+
+    Name      <- [a-z]+
+    _         <- [ \t\n]*
+"
+
+struct Program {
+    uses: List[string]
+    body: List[Stmt]
+    @tag("peg", "-")
+    notes: List[string]
+}
+
+enum Stmt {
+    Let(LetStmt)
+    Print(PrintStmt)
+    Skip
+}
+
+struct LetStmt {
+    mutable: bool
+    name: string
+    @tag("peg", "type")
+    ty: Option[string]
+    value: Option[Arith]
+}
+
+struct PrintStmt {
+    args: List[Arith]
+}
+
+struct Arith {
+    first: Atom
+    rest: List[Tail]
+}
+
+struct Tail {
+    op: string
+    atom: Atom
+}
+
+enum Atom {
+    Num(string)
+    Neg(digits: string)
+    Var(string)
+    Group(items: List[Arith])
+}
+
+fn Stmt.decode_peg(t: Tree, n: size, input: string) -> Result[Stmt, Error] { return from_choice(t, n, input) }
+fn LetStmt.decode_peg(t: Tree, n: size, input: string) -> Result[LetStmt, Error] { return from_node(t, n, input) }
+fn PrintStmt.decode_peg(t: Tree, n: size, input: string) -> Result[PrintStmt, Error] { return from_node(t, n, input) }
+fn Arith.decode_peg(t: Tree, n: size, input: string) -> Result[Arith, Error] { return from_node(t, n, input) }
+fn Tail.decode_peg(t: Tree, n: size, input: string) -> Result[Tail, Error] { return from_node(t, n, input) }
+fn Atom.decode_peg(t: Tree, n: size, input: string) -> Result[Atom, Error] { return from_choice(t, n, input) }
+
+// The AST written back, with every node shown.
+fn show_expr(e: Arith) -> string {
+    let mut sb = strbuf()
+    sb.push(show_atom(e.first))
+    for t in e.rest { sb.push(f" {t.op} {show_atom(t.atom)}") }
+    return sb.into_string()
+}
+
+fn show_atom(a: Atom) -> string {
+    return match a {
+        Num(d)       => d.copy()
+        Neg(digits)  => f"neg({digits})"
+        Var(name)    => f"var({name})"
+        Group(items) => {
+            let mut sb = strbuf()
+            sb.push("(")
+            for (i, e) in enumerate(items.copy().into_iter()) {
+                if i > 0 { sb.push(", ") }
+                sb.push(show_expr(e))
+            }
+            sb.push(")")
+            sb.into_string()
+        }
+    }
+}
+
+fn show(p: Program) -> string {
+    let mut sb = strbuf()
+    sb.push(f"uses {p.uses.len()}:")
+    for u in p.uses { sb.push(f" {u}") }
+    sb.push("\n")
+    for s in p.body {
+        match s {
+            Let(l)   => {
+                sb.push(if l.mutable { "let mut " } else { "let " })
+                sb.push(l.name)
+                if let Some(ty) = l.ty { sb.push(f": {ty}") }
+                if let Some(v) = l.value { sb.push(f" = {show_expr(v)}") }
+            }
+            Print(p) => {
+                sb.push("print")
+                for a in p.args { sb.push(f" [{show_expr(a)}]") }
+            }
+            Skip     => sb.push("skip")
+        }
+        sb.push("\n")
+    }
+    return sb.into_string()
+}
+
+fn decoded(input: string) -> string {
+    let g = must(lang)
+    let t = match g.parse(input) {
+        Ok(t)  => t
+        Err(e) => return e.message()
+    }
+    return match decode[Program](t, input) {
+        Ok(p)  => show(p)
+        Err(e) => e.message()
+    }
+}
+
+@test fn a_small_language_decodes_into_its_ast() {
+    let input = "use io fmt;\nlet mut x: int = 1 + 22 - -3;\nlet y;\nskip;\nprint x, (y, 2 - x), z;\nprint;\n"
+    let want = "uses 2: io fmt\nlet mut x: int = 1 + 22 - neg(3)\nlet y\nskip\nprint [var(x)] [(var(y), 2 - var(x))] [var(z)]\nprint\n"
+    let got = decoded(input)
+    assert(got == want, got)
+}
+
+@test fn absent_children_are_empty_options_lists_and_false() -> Result[(), Error] {
+    let g = must(lang)
+    let input = "let x;"
+    let t = g.parse(input) or panic("parse")
+    let p = decode[Program](t, input)?
+    assert(p.uses.len() == 0 && p.notes.len() == 0 && p.body.len() == 1, "the lists")
+    match p.body.get(0) or panic("no statement") {
+        Let(l) => assert(!l.mutable && l.name == "x" && l.ty == None && l.value == None, "the let")
+        _      => panic("not a let")
+    }
+    return Ok(())
+}
+
+// ---------------------------------------------------------------------
+// Mismatches
+
+fn mismatch[T: fields[string | bool | Decode | Option[string] | List[string] | Option[E: Decode] | List[E: Decode]]](grammar: string, input: string) -> string {
+    let g = must(grammar)
+    let t = match g.parse(input) {
+        Ok(t)  => t
+        Err(e) => return e.message()
+    }
+    return match from_node[T](t, t.root(), input) {
+        Ok(_)  => "no error"
+        Err(e) => e.message()
+    }
+}
+
+let pair = r"
+    Pair <- a:Word ' ' b:Word
+    Word <- [a-z]+
+"
+
+struct WantsC {
+    a: string
+    c: string
+}
+
+struct Words {
+    item: string
+}
+
+struct MaybeWord {
+    item: Option[string]
+}
+
+struct LeftOut {
+    a: string
+    @tag("peg", "-")
+    b: string
+}
+
+let words = r"
+    Words <- (item:Word ' '?)*
+    Word  <- [a-z]+
+"
+
+@test fn a_missing_child_names_the_label_to_add() {
+    let got = mismatch[WantsC](pair, "ab cd")
+    assert(got == "peg: c is missing: Pair has no child labelled c; label one in the grammar, c:..., or make the field an Option", got)
+}
+
+@test fn a_child_given_twice_for_one_field_asks_for_a_list() {
+    let got = mismatch[Words](words, "ab cd ef")
+    assert(got == "peg: item is given 3 times: Words has 3 children labelled item, and the field takes one; make it a List", got)
+    let opt = mismatch[MaybeWord](words, "ab cd")
+    assert(opt == "peg: item is given 2 times: Words has 2 children labelled item, and the field takes one; make it a List", opt)
+    assert(mismatch[MaybeWord](words, "ab") == "no error", "one is Some")
+    assert(mismatch[MaybeWord](words, "") == "no error", "none is None")
+}
+
+@test fn a_field_its_tag_leaves_out_must_be_optional() {
+    let got = mismatch[LeftOut](pair, "ab cd")
+    assert(got == "peg: b is left out by its peg tag, and only an Option, a List or a bool can be decoded without a node", got)
+}
+
+let sum = r"
+    Sum  <- first:Num (rest:Term)*
+    Term <- (op:('+' / '-'))+ num:Num
+    Num  <- [0-9]+
+"
+
+struct Sum {
+    first: string
+    rest: List[Term]
+}
+
+struct Term {
+    op: string
+    num: string
+}
+
+fn Term.decode_peg(t: Tree, n: size, input: string) -> Result[Term, Error] { return from_node(t, n, input) }
+
+@test fn a_mismatch_in_a_list_names_its_index() {
+    assert(mismatch[Sum](sum, "1+2-3") == "no error", "one op each")
+    let got = mismatch[Sum](sum, "1+2--3")
+    assert(got == "peg: rest[1].op is given 2 times: Term has 2 children labelled op, and the field takes one; make it a List", got)
+}
+
+@test fn a_mismatch_in_a_variant_names_it() {
+    let g = must(r"
+        Prog    <- (body:Stmt)*
+        Stmt    <- Let:LetStmt / Print:PrintStmt
+        LetStmt <- 'let ' value:Num ';'
+        PrintStmt <- 'print;'
+        Num     <- [0-9]+
+    ")
+    let input = "print;let 1;"
+    let t = g.parse(input) or panic("parse")
+    let got2 = match decode[Program](t, input) {
+        Ok(_)  => "no error"
+        Err(e) => e.message()
+    }
+    assert(got2 == "peg: body[1].Let.name is missing: LetStmt has no child labelled name; label one in the grammar, name:..., or make the field an Option", got2)
+}
+
+enum Kind {
+    Let
+    Print
+}
+
+struct Kinded {
+    kind: Kind
+}
+
+fn Kind.decode_peg(t: Tree, n: size, input: string) -> Result[Kind, Error] { return from_choice(t, n, input) }
+
+@test fn a_node_with_no_variant_lists_the_labels_it_wants() {
+    let g = must(r"
+        Top  <- kind:Kind
+        Kind <- Let:'let' / Other:'x'
+    ")
+    let ok = g.parse("let") or panic("parse")
+    match decode[Kinded](ok, "let") {
+        Ok(k)  => assert(k.kind == Kind.Let, "the variant with no payload")
+        Err(e) => panic(e.message())
+    }
+    let input = "x"
+    let t = g.parse(input) or panic("parse")
+    let got = match decode[Kinded](t, input) {
+        Ok(_)  => "no error"
+        Err(e) => e.message()
+    }
+    assert(got == "peg: kind is Kind, with no child labelled Let or Print; label each alternative of its rule with a variant's name, Let:... / Print:...", got)
+    let root = match from_choice[Kind](t, t.root(), input) {
+        Ok(_)  => "no error"
+        Err(e) => e.message()
+    }
+    assert(root == "peg: the node is Top, with no child labelled Let or Print; label each alternative of its rule with a variant's name, Let:... / Print:...", root)
+}

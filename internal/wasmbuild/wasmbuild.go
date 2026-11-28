@@ -101,7 +101,9 @@ func Build(o Options) error {
 		}
 	}
 	// The host twice: without tasks, for a program that has none, which
-	// then needs no Asyncify and no binaryen; and with them.
+	// then needs no Asyncify and no binaryen; and with them, for one
+	// that has tasks or fetches (a fetch parks its task, and only the
+	// host with tasks defines it).
 	if err := compile("host.c", "host_plain.o", false, "-DDX_WASM_NO_TASKS=1"); err != nil {
 		return err
 	}
@@ -152,7 +154,7 @@ func asyncify(in, out, tmp string) error {
 	}
 	async := filepath.Join(tmp, "async.wasm")
 	if o, err := exec.Command("wasm-opt", "-g", "--asyncify", "--pass-arg=asyncify-imports@dx.park",
-		"--pass-arg=asyncify-removelist@dx_wasm_schedule,dx_web_start,dx_web_resume,main,__main_argc_argv,__original_main,_start",
+		"--pass-arg=asyncify-removelist@dx_wasm_schedule,dx_web_start,dx_web_resume,dx_web_settle,main,__main_argc_argv,__original_main,_start",
 		in, "-o", async).CombinedOutput(); err != nil {
 		return fmt.Errorf("asyncify failed:\n%s", o)
 	}
