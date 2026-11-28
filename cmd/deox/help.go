@@ -79,9 +79,12 @@ var commands = []command{
 		"mod download fetches what deox.lock pins, mod vendor copies it under vendor/, mod graph and mod why PKG explain it"},
 		flags: []string{"tidy", "verify", "download", "vendor", "graph", "why"},
 		long:  "usage: deox mod (tidy|verify|download|vendor|graph) [DIR]\n       deox mod why PKG [DIR]\n\ntidy      drop the requirements nothing imports, then fetch (deox get)\nverify    hash the dependencies again, in vendor/ or in the module cache, and compare with deox.sum\ndownload  fetch into the module cache what deox.lock pins, check it against deox.sum, build nothing\nvendor    copy the dependencies under vendor/, from which the module is then built, offline\ngraph     print the requirement graph: MODULE REQUIRED WHERE, an edge a line\nwhy PKG   print the shortest chain of imports from the module to the package or module PKG"},
+	{name: "audit", args: "DIR", lines: []string{"list what each module of the build of the package at DIR uses: files, network, processes, C, unsafe; -json"},
+		flags: []string{"-json"},
+		long:  "usage: deox audit [-json] DIR\n\nChecks the package at DIR for every hosted target and prints, for each module of its build, the\ncapabilities its code uses (fs, net, process, ffi, unsafe) at each place it names something of\nanother module or of the standard library that uses them, its unsafe blocks with the function\nand the lines they span, its extern \"c\" declarations, link lines and header imports, and its\ncalls to them (docs/capabilities.md). A line that only some targets build is followed by them.\n-json writes one object a line instead, for a CI job to compare with the last release's."},
 	{name: "doc", args: "PATH", lines: []string{"print the documentation of the package at PATH, or of one NAME in it; -html -o DIR writes a site"},
-		flags: []string{"-all", "-html", "-o", "-target"},
-		long:  "usage: deox doc [-all] [-target OS/ARCH] PATH [NAME]\n       deox doc [-all] [-target OS/ARCH] -html -o DIR PATH...\n\n-all includes what is not exported. A standard package is named by its import path, and std is\nthe whole standard library. -target documents the files another platform builds (default: this\nmachine, or $DEOX_OS/$DEOX_ARCH)."},
+		flags: []string{"-all", "-brief", "-html", "-o", "-target"},
+		long:  "usage: deox doc [-all] [-target OS/ARCH] PATH [NAME]\n       deox doc [-all] [-target OS/ARCH] -brief PATH NAME...\n       deox doc [-all] [-target OS/ARCH] -html -o DIR PATH...\n\n-brief prints each NAME on one line, its signature and the first sentence of its doc, a type with\nits methods below it. -all includes what is not exported. A standard package is named by its\nimport path, and std is the whole standard library. -target documents the files another platform builds (default: this\nmachine, or $DEOX_OS/$DEOX_ARCH)."},
 	{name: "prof", args: "FILE", lines: []string{"print a profile the program wrote (DEOX_CPUPROFILE, DEOX_MEMPROFILE): -tree, -collapsed, -html OUT"},
 		flags: []string{"-top", "-tree", "-collapsed", "-html", "-sample"},
 		long:  "usage: deox prof [-top N] [-tree] [-collapsed] [-html OUT] [-sample NAME] FILE"},
@@ -98,7 +101,7 @@ var commands = []command{
 		long: "usage: deox env [NAME...]\n\nPrints NAME=value lines, each a setting as this run resolves it from the environment; with names,\nthe values alone, one a line."},
 	{name: "clean", lines: []string{"empty the build cache; -modcache also removes the fetched dependencies"},
 		flags: []string{"-modcache", "-n"},
-		long:  "usage: deox clean [-n] [-modcache]\n\nRemoves the compiled objects, the executables, the debug sources and the unpacked standard\nlibrary from the cache directory (`deox env DEOX_CACHE`); all of it is rebuilt on demand.\n-modcache also removes the dependencies `deox get` fetched, which need the network to come back.\n-n prints what would be removed and removes nothing."},
+		long:  "usage: deox clean [-n] [-modcache]\n\nRemoves the compiled objects, the executables, the script keys, the debug sources and the unpacked standard\nlibrary from the cache directory (`deox env DEOX_CACHE`); all of it is rebuilt on demand.\n-modcache also removes the dependencies `deox get` fetched, which need the network to come back.\n-n prints what would be removed and removes nothing."},
 	{name: "completion", args: "SHELL", lines: []string{"print a completion script for bash, zsh or fish"},
 		flags: []string{"bash", "zsh", "fish"},
 		long:  "usage: deox completion (bash|zsh|fish)\n\n  bash:  eval \"$(deox completion bash)\"            in ~/.bashrc\n  zsh:   deox completion zsh > ~/.zfunc/_deox      with ~/.zfunc in $fpath\n  fish:  deox completion fish > ~/.config/fish/completions/deox.fish"},
@@ -257,6 +260,8 @@ func dispatch(args []string) (int, bool) {
 		return expandCommand(rest, os.Stdout, os.Stderr), true
 	case "env":
 		return envCommand(rest, os.Stdout, os.Stderr), true
+	case "audit":
+		return auditCommand(rest, os.Stdout, os.Stderr), true
 	case "clean":
 		return cleanCommand(rest, os.Stdout, os.Stderr), true
 	case "completion":

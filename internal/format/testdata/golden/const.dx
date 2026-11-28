@@ -1,0 +1,9 @@
+// const declarations keep their keyword, attributes and pub.
+
+fn square(x: u32) -> u32 { return x * x }
+
+const four: u32 = square(2)
+@steps(1_000) pub const nine = square(3)
+@steps(10)
+const sixteen: u32 = square(4)
+let mut counter: u32 = 0

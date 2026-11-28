@@ -1,0 +1,7 @@
+/// sum adds the lengths of s, C's and the language's.
+pub fn sum(s: string) -> size {
+    unsafe {
+        let cs = ffi.to_cstring(s)
+        return strlen(cs.ptr()) as size + s.len()
+    }
+}

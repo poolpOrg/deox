@@ -32,12 +32,12 @@
 <p>HTTP/1.1 over net: a client that follows redirects and reads
 Content-Length, chunked and close-delimited bodies, and a server
 that keeps connections alive and hands each request to a Handler.
-Bodies are strings held whole; read_response_head gives a response&#39;s
-body as a Body instead, a Reader of it as it arrives, in constant
-memory however long it is. This package speaks http:// only and
+Bodies are strings held whole; Client.open and read_response_head give
+a response&#39;s body as a Body instead, a Reader of it as it arrives, in
+constant memory however long it is. This package speaks http:// only and
 links nothing; <code>https</code> is the same client and server over TLS, built
 from what is exported here for any transport: outgoing, exchange_on,
-redirected and deadline for a client, keeper and serve_stream for a
+redirected, deadline and read_response_head for a client, keeper and serve_stream for a
 server.</p>
 <pre><code>let resp = http.get(&#34;http://example.com/&#34;)?
 if resp.ok() { print(resp.body) }
@@ -160,6 +160,9 @@ the same of a connection a client dialed.</p>
 <li><a href="#Client.send"><code>pub fn (c: Client) send(req: own Request) -&gt; Result[Response, Error]</code></a></li>
 <li><a href="#Client.send_ctx"><code>pub fn (c: Client) send_ctx(ctx: context.Context, req: own Request) -&gt; Result[Response, Error]</code></a></li>
 <li><a href="#Client.send_until"><code>pub fn (c: Client) send_until(req: own Request, stop: own chan ()) -&gt; Result[Response, Error]</code></a></li>
+<li><a href="#Client.open"><code>pub fn (c: Client) open(req: own Request) -&gt; Result[Incoming[net.Conn], Error]</code></a></li>
+<li><a href="#Client.open_ctx"><code>pub fn (c: Client) open_ctx(ctx: context.Context, req: own Request) -&gt; Result[Incoming[net.Conn], Error]</code></a></li>
+<li><a href="#Client.open_until"><code>pub fn (c: Client) open_until(req: own Request, stop: own chan ()) -&gt; Result[Incoming[net.Conn], Error]</code></a></li>
 <li><a href="#Client.get"><code>pub fn (c: Client) get(target: string) -&gt; Result[Response, Error]</code></a></li>
 <li><a href="#Client.get_ctx"><code>pub fn (c: Client) get_ctx(ctx: context.Context, target: string) -&gt; Result[Response, Error]</code></a></li>
 <li><a href="#Client.post_ctx"><code>pub fn (c: Client) post_ctx(ctx: context.Context, target: string, content_type: string, body: string) -&gt; Result[Response, Error]</code></a></li>
@@ -171,6 +174,14 @@ the same of a connection a client dialed.</p>
 <ul>
 <li><a href="#Deadline.stop"><code>pub fn (d: Deadline) stop() -&gt; chan ()</code></a></li>
 <li><a href="#Deadline.finish"><code>pub fn (d: Deadline) finish() -&gt; bool</code></a></li>
+<li><a href="#Deadline.release"><code>pub fn (d: Deadline) release() -&gt; bool</code></a></li>
+</ul>
+</li>
+<li><a href="#Incoming"><code>pub struct Incoming[S: io.Reader] { ... }</code></a>
+<ul>
+<li><a href="#Incoming.ok"><code>pub fn (r: Incoming[S]) ok() -&gt; bool</code></a></li>
+<li><a href="#Incoming.into_body"><code>pub fn (r: own Incoming[S]) into_body() -&gt; Body[S]</code></a></li>
+<li><a href="#Incoming.text"><code>pub fn (r: own Incoming[S]) text() -&gt; Result[string, Error]</code></a></li>
 </ul>
 </li>
 <li><a href="#Handler"><code>pub interface Handler { ... }</code></a></li>
@@ -673,6 +684,28 @@ whole call ends with Timeout once the client&#39;s timeout has passed.</p>
 <pre>pub fn (c: <a href="#Client">Client</a>) send_until(req: own <a href="#Request">Request</a>, stop: own chan ()) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Response">Response</a>, <a href="#Error">Error</a>]</pre>
 <p>send, given up with Cancelled once stop receives or closes.</p>
 </div>
+<h4 id="Client.open"><a href="#Client.open">fn (Client) open</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Client">Client</a>) open(req: own <a href="#Request">Request</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Incoming">Incoming</a>[<a href="net.html#Conn">net.Conn</a>], <a href="#Error">Error</a>]</pre>
+<p>send that returns once the head of the last response is in, with
+the body to read as it arrives (Body). Redirects are followed as
+send follows them. The client&#39;s timeout covers the connections, the
+redirects and the head, and not the body, which may rightly stay
+open for an hour: the body ends with the server, or when it is
+dropped.</p>
+</div>
+<h4 id="Client.open_ctx"><a href="#Client.open_ctx">fn (Client) open_ctx</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Client">Client</a>) open_ctx(ctx: <a href="context.html#Context">context.Context</a>, req: own <a href="#Request">Request</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Incoming">Incoming</a>[<a href="net.html#Conn">net.Conn</a>], <a href="#Error">Error</a>]</pre>
+<p>open, given up with Cancelled once ctx is done: a read of the body
+that waits then ends with io.Error.Cancelled.</p>
+</div>
+<h4 id="Client.open_until"><a href="#Client.open_until">fn (Client) open_until</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Client">Client</a>) open_until(req: own <a href="#Request">Request</a>, stop: own chan ()) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Incoming">Incoming</a>[<a href="net.html#Conn">net.Conn</a>], <a href="#Error">Error</a>]</pre>
+<p>open, given up with Cancelled once stop receives or closes, during
+the head or the body.</p>
+</div>
 <h4 id="Client.get"><a href="#Client.get">fn (Client) get</a></h4>
 <div class="method">
 <pre>pub fn (c: <a href="#Client">Client</a>) get(target: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Response">Response</a>, <a href="#Error">Error</a>]</pre>
@@ -720,7 +753,46 @@ does the same around its own exchanges.</p>
 <pre>pub fn (d: <a href="#Deadline">Deadline</a>) finish() -&gt; bool</pre>
 <p>Ends the deadline, which the call must do when it is over; true
 when the timeout had passed, so that a Cancelled the call ended
-with is to be reported as Timeout.</p>
+with is to be reported as Timeout. stop() is closed from then on.</p>
+</div>
+<h4 id="Deadline.release"><a href="#Deadline.release">fn (Deadline) release</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Deadline">Deadline</a>) release() -&gt; bool</pre>
+<p>Stops the clock, for a call whose waits are over while its caller
+still reads, a body say: stop() is then closed by the caller&#39;s stop
+or by finish, and no longer by the timeout. False when the timeout
+passed first, and stop() is closed already.</p>
+</div>
+<h3 id="Incoming"><a href="#Incoming">struct Incoming</a></h3>
+<pre>pub struct Incoming[S: <a href="io.html#Reader">io.Reader</a>] {
+    /// The status code: 200, 404.
+    pub status: int
+    /// The phrase that goes with the status.
+    pub reason: string
+    /// The header fields.
+    pub headers: <a href="#Headers">Headers</a>
+    /// The body, unread; its trailers() once it is finished.
+    pub body: <a href="#Body">Body</a>[S]
+    // private fields omitted
+}</pre>
+<p>A response whose body is read as it arrives: what Client.open
+returns once the head is in. Dropping it, or its body once that is
+taken out with into_body, closes the connection.</p>
+<h4 id="Incoming.ok"><a href="#Incoming.ok">fn (Incoming) ok</a></h4>
+<div class="method">
+<pre>pub fn (r: <a href="#Incoming">Incoming</a>[S]) ok() -&gt; bool</pre>
+<p>Whether the status is 2xx.</p>
+</div>
+<h4 id="Incoming.into_body"><a href="#Incoming.into_body">fn (Incoming) into_body</a></h4>
+<div class="method">
+<pre>pub fn (r: own <a href="#Incoming">Incoming</a>[S]) into_body() -&gt; <a href="#Body">Body</a>[S]</pre>
+<p>The body, to read on its own: <code>io.buffered(resp.into_body())</code>.</p>
+</div>
+<h4 id="Incoming.text"><a href="#Incoming.text">fn (Incoming) text</a></h4>
+<div class="method">
+<pre>pub fn (r: own <a href="#Incoming">Incoming</a>[S]) text() -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>What is left of the body, read whole under the client&#39;s
+Limits.max_body as send reads it; BodyTooLarge past it.</p>
 </div>
 <h3 id="Handler"><a href="#Handler">interface Handler</a></h3>
 <pre>pub interface Handler {

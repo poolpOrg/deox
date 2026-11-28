@@ -54,19 +54,21 @@ skips_fast=': the tables are Unicode '
 # finds a target's C library headers only for glibc on arm64 and
 # riscv64 there (libc6-dev-arm64-cross, libc6-dev-riscv64-cross): macOS and the BSDs have none, and musl's are
 # found by musl-gcc, not by clang (for wasm32 as for the others).
-# Ubuntu has no musl toolchain for arm64, so TestCrossBuildRuns cannot
-# build linux-musl/arm64. The wasi/wasm32 tests run: the job installs
+# Ubuntu has no musl toolchain for arm64 or riscv64, so TestCrossBuildRuns
+# cannot build linux-musl/arm64 or linux-musl/riscv64. The wasi/wasm32 tests run: the job installs
 # wasmtime, a WASI sysroot, binaryen and node.
-skips_driver='^TestGDBCore: (the kernel does not write a core file|the panic left no core file)|^TestCrossObjects/(darwin|openbsd|freebsd|netbsd|linux-musl)_(amd64|arm64|riscv64|wasm32): clang has no usable C library headers|^TestCrossBuildRuns/linux-musl/arm64: no cross toolchain for linux-musl/arm64'
+skips_driver='^TestGDBCore: (the kernel does not write a core file|the panic left no core file)|^TestCrossObjects/(darwin|openbsd|freebsd|netbsd|linux-musl)_(amd64|arm64|riscv64|wasm32): clang has no usable C library headers|^TestCrossBuildRuns/linux-musl/(arm64|riscv64): no cross toolchain for linux-musl/(arm64|riscv64)'
 # windows/arm64 is refused by the driver, which has no context switch
 # for it. There is no Windows build of OpenSSL or SQLite on the runner,
 # so the examples and the std packages that bind them are compiled for
 # Windows and not linked.
 skips_cross='^TestCrossObjects/windows_arm64: clang has no usable C library headers|^TestWindowsExamples/[A-Za-z0-9_/]+: links .* no Windows build of|^TestWindowsStdTests/[A-Za-z0-9_/]+: compiled; not linked: '
-# Ubuntu 24.04's OpenSSL is 3.0, and ML-KEM came with 3.5: the test that
-# compares std/crypto/mlkem with the openssl command runs on macOS, whose
-# OpenSSL is Homebrew's.
-skips_cgen='^TestMLKEMOpenSSL: this openssl has no ML-KEM'
+# SDL3 is not packaged for the runner's Ubuntu; docs/games.md's step 4
+# builds it in a job of its own, which allows no skip. Ubuntu 24.04's
+# OpenSSL is 3.0, and ML-KEM came with 3.5: the test that compares
+# std/crypto/mlkem with the openssl command runs on macOS, whose OpenSSL
+# is Homebrew's.
+skips_cgen='^TestSDLMainThread: no SDL3|^TestMLKEMOpenSSL: this openssl has no ML-KEM'
 
 usage() {
 	sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//' >&2

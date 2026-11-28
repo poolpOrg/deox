@@ -149,6 +149,7 @@ fn matches(g: Grammar, text: string) -> bool {
         Ok(_)  => panic("accepted")
         Err(e) => match e {
             Grammar(line, col, _) => assert(line == 1 && col == 6, "position")
+            _                     => panic("not a grammar error")
         }
     }
 }

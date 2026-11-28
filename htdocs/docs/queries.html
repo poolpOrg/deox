@@ -28,8 +28,8 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>queries.md</b></nav>
 <main>
 <h1 id="database-access-past-rows-a-design-sketch"><a href="#database-access-past-rows-a-design-sketch">Database access past rows: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. Step 1 of "How it would be built"
-is done, and its <em>Done</em> paragraph says what was built and how it is
+<p>Status: a sketch, not a decision. Steps 1 and 2 of "How it would be
+built" are done, and their <em>Done</em> paragraphs say what was built and how it is
 tested; the rest is not implemented. The sketch was written to answer the backend
 persona's "not yet a fit if you want an ORM" (htdocs/personas.html):
 what deoxlang offers past the typed rows of docs/reflection.md step 7,
@@ -288,11 +288,33 @@ driver method is added. Tested in std/database/sqlite by
 <code>a_parameter_no_field_gives_is_an_error_of_kind_arguments</code>, under
 both backends.</p>
 </li>
-<li>**<code>:name</code> in deox-postgres.** In that repository: the rewrite, and
+<li>
+<p>**<code>:name</code> in deox-postgres.** In that repository: the rewrite, and
 <code>param_index</code> by name. Tests: its unit tests for the lexer, strings,
 <code>E''</code> strings, quoted identifiers, dollar quotes, comments and <code>::</code>
 among them; <code>scripts/server-test.sh</code> running step 1's struct
-through a real server.</li>
+through a real server.</p>
+<p><em>Done,</em> in deox-postgres
+(<a href="https://github.com/poolpOrg/deox-postgres/pull/1">poolpOrg/deox-postgres#1</a>).
+<code>prepare</code> sends <code>rewrite</code>'s text, in which each <code>:name</code> is <code>$n</code>, and
+the <code>Statement</code> keeps the names for <code>param_index</code>. A text written
+with <code>$1</code> keeps the old rule: <code>"1"</code> names <code>$1</code>. A text that mixes
+the two is an error of kind <code>Arguments</code>, <code>the query has both :a and
+numbered parameters such as $1: write them all as :name, or all as
+$1, $2, ...</code>. The <code>E</code> of an <code>E''</code> string counts only where it starts
+a word, and a <code>$</code> inside an identifier (<code>a$1</code>) starts nothing, as in
+PostgreSQL's lexer. One case is left as sqlx leaves it: an array
+slice written <code>a[lo:hi]</code> reads <code>:hi</code> as a name, so it is written
+<code>a[lo : hi]</code>. Tested by <code>named_parameters_become_numbered</code>,
+<code>names_in_strings_and_comments_are_left_alone</code> and
+<code>names_and_numbers_together_are_refused</code> on the lexer, and by
+<code>a_struct_binds_names_through_the_driver</code>, which runs a
+<code>query_struct</code> against the test's own server and reads the text and
+values it was sent, under both backends. <code>cmd/pgtest</code> adds step 1's
+structs in and out and both errors to the session that
+<code>scripts/server-test.sh</code> compares. That script was not run where
+this was written, which has no PostgreSQL server.</p>
+</li>
 <li><strong>Migrations.</strong> <code>sql.migrate</code> and <code>sql.migration</code>, and a
 <code>DriverConn.split</code> for texts of several statements, in sqlite and
 deox-postgres. Tests against SQLite and, in deox-postgres's server

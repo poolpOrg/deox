@@ -2,6 +2,8 @@
 // against the scalar loop that defines it. Each line prints the vector
 // result and then the same computed lane by lane, and the two must
 // agree, under either lowering.
+import "math"
+
 fn same_f32(v: Simd[f32, 4], want: [4]f32) -> bool {
     let got = v as [4]f32
     for i in 0 as size..4 {
@@ -62,6 +64,124 @@ fn dot_scalar(xs: []f32, ys: []f32) -> f32 {
         i += 1
     }
     return total
+}
+
+/// Whether the lanes of v are want's bit for bit, or NaN where want's
+/// are: which NaN an operation makes is the target's.
+fn same_f64(v: Simd[f64, 4], want: [4]f64) -> bool {
+    let got = v as [4]f64
+    for i in 0 as size..4 {
+        if !(got[i] != got[i] && want[i] != want[i]) && f64.to_bits(got[i]) != f64.to_bits(want[i]) {
+            return false
+        }
+    }
+    return true
+}
+
+/// Shuffles, reductions and the lane functions (docs/simd.md, step 4),
+/// each against the scalar code that defines it.
+fn lane_functions() {
+    let a: Simd[f32, 4] = [1.0, 2.0, 3.0, 4.0]
+    let b: Simd[f32, 4] = [10.0, 20.0, 30.0, 40.0]
+    let af = a as [4]f32
+    let bf = b as [4]f32
+    let r = a.shuffle([3, 3, 0, 1, 2, 2, 1, 0])
+    let rf = r as [8]f32
+    let z = a.shuffle_with(b, [0, 4, 1, 5])
+    print(f"{r} {rf[0] == af[3] && rf[2] == af[0] && rf[7] == af[0]} {z} {z == [
+        af[0],
+        bf[0],
+        af[1],
+        bf[1],
+    ] as Simd[f32, 4]}")
+    print(f"{a.reverse()} {a.reverse().reverse() == a} {a.shuffle([2, 1])} {Simd[u8, 16].splat(7).shuffle([
+        0,
+        15,
+    ])}")
+
+    // The tree order of a sum: 1e8 + 1 is 1e8 in f32, so the lanes
+    // added in order give 1, and in pairs 0.
+    let big: Simd[f32, 4] = [100000000.0, 1.0, -100000000.0, 1.0]
+    let bl = big as [4]f32
+    let mut seq: f32 = 0.0
+    for i in 0 as size..4 {
+        seq += bl[i]
+    }
+    print(f"{big.reduce_sum()} {big.reduce_sum() == (bl[0] + bl[1]) + (bl[2] + bl[3])} {seq}")
+    let eight: Simd[f64, 8] = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8]
+    let e = eight as [8]f64
+    let tree = ((e[0] + e[1]) + (e[2] + e[3])) + ((e[4] + e[5]) + (e[6] + e[7]))
+    print(f"{eight.reduce_sum()} {f64.to_bits(eight.reduce_sum()) == f64.to_bits(tree)} {eight.reduce_min()} {eight.reduce_max()}")
+
+    let nan = 0.0 / 0.0
+    let p: Simd[f64, 4] = [nan, 3.0, -2.5, 2.5]
+    let q: Simd[f64, 4] = [1.0, nan, 0.5, -7.25]
+    let pf = p as [4]f64
+    let qf = q as [4]f64
+    let mut lo: [4]f64 = [4]f64{}
+    let mut hi: [4]f64 = [4]f64{}
+    let mut fused: [4]f64 = [4]f64{}
+    for i in 0 as size..4 {
+        lo[i] = math.fmin(pf[i], qf[i])
+        hi[i] = math.fmax(pf[i], qf[i])
+        fused[i] = math.fma(pf[i], qf[i], pf[i])
+    }
+    print(f"{p.min(q)} {same_f64(p.min(q), lo)} {p.max(q)} {same_f64(p.max(q), hi)} {p.fma(q, p)} {same_f64(p.fma(q, p), fused)}")
+    print(f"{p.reduce_min()} {p.reduce_max()} {Simd[f64, 2].splat(nan).reduce_min()} {q.shuffle([
+        1,
+        0,
+    ]).reduce_max()}")
+    let zeros: Simd[f64, 2] = [-0.0, 0.0]
+    let swapped = zeros.reverse()
+    print(f"{zeros.min(swapped).to_bits() == swapped.min(zeros).to_bits()} {zeros.min(swapped)} {zeros.max(swapped)} {zeros.reduce_min()} {swapped.reduce_max()}")
+
+    // Rounded once: 1 + 2^-30 times 1 - 2^-30 is 1 - 2^-60, which the
+    // product alone rounds to 1.
+    let x = Simd[f64, 2].splat(1.0 + 1.0 / 1073741824.0)
+    let y = Simd[f64, 2].splat(1.0 - 1.0 / 1073741824.0)
+    let minus = Simd[f64, 2].splat(-1.0)
+    print(f"{x.fma(y, minus)} {x * y + minus} {Simd[f32, 2].splat(1.5).fma(Simd[f32, 2].splat(2.0), Simd[f32, 2].splat(0.25))}")
+
+    let w: Simd[f64, 4] = [-2.5, 2.5, -0.0, 0.0 - 1.0]
+    let wf = w as [4]f64
+    let mut want: [6][4]f64 = [6][4]f64{}
+    for i in 0 as size..4 {
+        want[0][i] = math.abs(wf[i])
+        want[1][i] = math.sqrt(wf[i])
+        want[2][i] = math.floor(wf[i])
+        want[3][i] = math.ceil(wf[i])
+        want[4][i] = math.trunc(wf[i])
+        want[5][i] = math.round(wf[i])
+    }
+    print(f"{w.abs()} {w.sqrt()} {w.floor()} {w.ceil()} {w.trunc()} {w.round()}")
+    print(f"{same_f64(w.abs(), want[0])} {same_f64(w.sqrt(), want[1])} {same_f64(w.floor(), want[2])} {same_f64(w.ceil(), want[3])} {same_f64(w.trunc(), want[4])} {same_f64(w.round(), want[5])}")
+    let s: Simd[f32, 4] = [2.0, 3.0, 0.1, 1.0e30]
+    let sf = s as [4]f32
+    let root = s.sqrt() as [4]f32
+    let mut roots = true
+    for i in 0 as size..4 {
+        roots = roots && root[i] == math.sqrt(sf[i] as f64) as f32
+    }
+    print(f"{s.sqrt()} {roots} {s.to_bits()} {Simd[f32, 4].from_bits(s.to_bits()) == s} {f32.to_bits(sf[2]) == (s.to_bits() as [4]u32)[2]}")
+
+    let i: Simd[i16, 8] = [-5, 7, -32767, 3, 0, 1, -1, 100]
+    let j = i.reverse()
+    let il = i as [8]i16
+    let jl = j as [8]i16
+    let mut lanes_ok = true
+    let mut total: int = 0
+    for k in 0 as size..8 {
+        let m = i.min(j) as [8]i16
+        let n = i.max(j) as [8]i16
+        lanes_ok = lanes_ok && m[k] == (if il[k] < jl[k] { il[k] } else { jl[k] }) && n[k] == (if il[k] > jl[k] { il[k] } else { jl[k] })
+        total += il[k] as int
+    }
+    print(f"{i.abs()} {i.min(j)} {i.max(j)} {lanes_ok} {i.reduce_sum()} {i.reduce_sum() as int == total} {i.reduce_min()} {i.reduce_max()}")
+    let u = Simd[u8, 16].splat(15)
+    print(f"{u.reduce_sum()} {u.min(Simd[u8, 16].splat(3)).reduce_max()} {Simd[i8, 4].splat(-60).shuffle([
+        0,
+        1,
+    ]).reduce_sum()}")
 }
 
 fn main() {
@@ -146,4 +266,5 @@ fn main() {
     let mut view: []u16 = out[2..10]
     Simd[u16, 2].splat(9).store(&view, 1)
     print(f"{Simd[u16, 8].load(out, 2)} {out[0] + out[9]}")
+    lane_functions()
 }

@@ -571,7 +571,11 @@ The steps, after the first three of the freestanding build:
    run (`poll_oneoff`) and a fetch suspend the module through
    JavaScript Promise Integration (`WebAssembly.Suspending`, `_start`
    wrapped in `WebAssembly.promising`), so the page goes on meanwhile;
-   without JSPI a sleep spins and a fetch fails. A module imports
+   without JSPI a sleep spins and a fetch fails. (Since then JSPI is
+   gone: in a page the scheduler's idle is the event loop, a fetch
+   parks its task alone, and a program that sleeps gets the scheduler
+   from `deox web` even without tasks, in any browser:
+   docs/web-event-loop.md.) A module imports
    `deox_web` only when its program fetches, so the others still run
    under wasmtime. `deox web PATH` writes `app.wasm`, the host and an
    `index.html` that runs the program with `?arg=` for arguments.
