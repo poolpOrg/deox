@@ -3434,6 +3434,20 @@ struct that should be opaque), `deox bind` writes them to a file to
 edit instead. V's `#include`, by contrast, reaches the C compiler only,
 and V asks for each C function and struct to be declared again by hand.
 
+**A page's JavaScript.** Built for `wasi/wasm32` and run in a page
+(`deox web`), a program calls JavaScript through `extern "js" fn`
+declarations (docs/js.md). Each is a WebAssembly import from the module
+named by the package's path and the JS file beside the declaring one,
+`app/app_wasi.js` for `app_wasi.dx`, whose export of the same name is
+the implementation; `deox web` copies the file under `js/` and the host
+refuses to start a program whose file lacks one. A parameter and the
+result are a `bool`, a fixed-width integer of up to 64 bits, `int`,
+`uint`, `f32` or `f64`, passed as the WebAssembly JS API passes them (a
+64-bit integer is a `bigint`); a result narrower than 32 bits is
+narrowed as it comes back. The call is foreign, in `unsafe`, and
+charged `ffi` (docs/capabilities.md). A declaration is refused for any
+other target, and a file for the page goes under the `_wasi` suffix.
+
 ### 9.1 Other languages
 
 The goal is to tap into existing libraries wherever they are written. The
