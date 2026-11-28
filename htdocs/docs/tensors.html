@@ -432,7 +432,9 @@ four columns of a row at a time, each in its own vector, which reads
 the row once for four and leaves each element's order as <code>dot</code>'s;
 takes 64 columns to a block; and above <code>m * k * n</code> of 2^21 splits the
 rows into at most 16 parts across a task scope, which shares the
-operands through one <code>ref</code> and copies nothing per task. <code>sum</code> is
+operands through one <code>ref</code> and copies nothing per task
+(kernels_tasks.dx; on <code>os = "none"</code>, which has no tasks,
+kernels_flat.dx computes the rows in one pass). <code>sum</code> is
 the same with <code>+</code>; <code>max</code> takes the lanes' max and then one lane's
 with each element of the tail, so a NaN is passed over and <code>-0.0</code>
 is below <code>0.0</code> on every target, where the scalar <code>max</code> keeps the

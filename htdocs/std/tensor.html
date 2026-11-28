@@ -72,7 +72,8 @@ bit for bit, to a scalar loop that adds in that order:</p>
   unless all are.</code></pre>
 <p>matmul computes four columns of a row at a time, each in its own
 vector, blocks of the columns for the cache, and the rows across the
-tasks of a scope when the product is large enough. None of the three
+tasks of a scope when the product is large enough, where there are
+tasks (kernels_tasks.dx; kernels_flat.dx where there are none). None of the three
 changes the order of an element&#39;s sum, only where it is computed.</p>
 <h2>Index</h2>
 <ul class="index">
