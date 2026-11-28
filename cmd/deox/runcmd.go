@@ -87,8 +87,13 @@ func runCommand(args []string) int {
 			return 1
 		}
 	}
-	// A file of this run alone: two runs of one program must not write
-	// the executable the other is running.
+	// Where this run links when the executable is not cached: a file
+	// of its own, beside the cache's, so that moving it there is a
+	// rename. The cached executable is then run where it lies. The
+	// cache writes one only by renaming a whole file into place, which
+	// leaves a program that runs it as it was, and on macOS a file the
+	// system has run once starts without being assessed again
+	// (docs/startup.md).
 	dir := filepath.Join(cacheDir(), "run")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		fmt.Fprintf(os.Stderr, "deox run: %v\n", err)
@@ -97,13 +102,8 @@ func runCommand(args []string) int {
 	// Under the name the system runs a program by: .exe on Windows.
 	bin := filepath.Join(dir, fmt.Sprintf("run-%d-%d", os.Getpid(), time.Now().UnixNano())+t.ExeSuffix())
 	defer os.Remove(bin)
-	build(name, bin, src, false, false, mode == "fast", nil)
-	// An executable copied out of the cache keeps the mode the
-	// placeholder was created with.
-	if err := os.Chmod(bin, 0o700); err != nil {
-		fmt.Fprintf(os.Stderr, "deox run: %v\n", err)
-		return 1
-	}
+	inPlace = true
+	bin = build(name, bin, src, false, false, mode == "fast", nil)
 
 	cmd := exec.Command(bin, args[1:]...)
 	// The program is named as it would be had it been built in place.
