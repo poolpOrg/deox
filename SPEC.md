@@ -2684,7 +2684,10 @@ one to send that holds a line break, and a redirect to another origin
 goes without the request's credentials; `read_response_head` stops at
 the end of the headers and gives the body as a `Body`, an `io.Reader`
 that reads it as it arrives, framed as the headers say and refused as
-a whole body is, in constant memory and without `max_body`); `sync` (Mutex, AtomicInt, WaitGroup, and Once: a function run once
+a whole body is, in constant memory and without `max_body`; a
+Response's trailers are read after a chunked body, a `Body`'s by its
+`trailers`, and sent after one when a handler sets them, except to
+HTTP/1.0); `sync` (Mutex, AtomicInt, WaitGroup, and Once: a function run once
 however many tasks ask; AtomicInt is built on `atomic`);
 `task` (task scopes, §6.1: Scope bound by `with`, start, wait, a
 Handle's take, and check and cancelled for the task that asks);
@@ -2777,7 +2780,8 @@ one connection per origin, and HTTP/1.1 otherwise); `http2` (RFC 9113
 with HPACK: what https speaks, a cleartext server for clients that
 start with it, and a ClientConn that many tasks send requests over;
 header blocks, streams, resets, control frames and windows are
-bounded, and server push is refused); `quic` (RFC 9000's wire
+bounded, server push is refused, and a response's trailers go in a
+last header block after its body); `quic` (RFC 9000's wire
 format so far, docs/quic.md: variable-length integers, packet headers
 up to the packet number, every frame and the transport parameters,
 each encoded and parsed, a malformed one refused with the code a

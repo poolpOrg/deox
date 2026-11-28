@@ -347,10 +347,10 @@ ones fail with Unprocessed.</p>
 <div class="method">
 <pre>pub fn (cc: <a href="#ClientConn">ClientConn</a>) send(req: <a href="net.http.html#Request">http.Request</a>, stop: chan ()) -&gt; <a href="prelude.html#Result">Result</a>[<a href="net.http.html#Response">http.Response</a>, <a href="#Error">Error</a>]</pre>
 <p>Sends a request and waits for its response, whole: its status,
-headers and body, read under cfg.limits. The request is one that
-http would send (http.Client.outgoing makes and checks it); its
-Host header, or its URL&#39;s host, is the authority. Interim
-responses are passed over and trailers dropped. When stop
+headers, body and trailers, read under cfg.limits. The request is
+one that http would send (http.Client.outgoing makes and checks
+it); its Host header, or its URL&#39;s host, is the authority. Interim
+responses are passed over. When stop
 receives or closes first, the stream is reset and the result is
 http&#39;s Cancelled.</p>
 <p>Unprocessed says that the server did not act on the request,

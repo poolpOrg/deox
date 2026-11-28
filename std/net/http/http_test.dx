@@ -836,11 +836,82 @@ fn (s: mut Sink) write(data: string) -> Result[(), io.Error] {
     write_response(&sink, response(204, ""), false)?
     assert(sink.text == "HTTP/1.1 204 No Content\r\n\r\n", sink.text)
     for (status, why) in [(99, "OK"), (1000, "OK"), (200, "OK\r\nX: y")] {
-        match check_response(Response{ status: status, reason: why.copy(), headers: headers(), body: "", taker: None }) {
+        match check_response(Response{ status: status, reason: why.copy(), headers: headers(), body: "", trailers: headers(), taker: None }) {
             Ok(_)  => panic(f"passed status {status} {why}")
             Err(_) => { }
         }
     }
+    return Ok
+}
+
+fn with_status(req: Request) -> Response {
+    let mut resp = response(200, "abc")
+    resp.trailers.set("Grpc-Status", "0")
+    return resp
+}
+
+@test fn trailers_go_chunked() -> Result[(), Error] {
+    let mut resp = response(200, "abc")
+    resp.headers.set("Content-Length", "3")
+    resp.trailers.set("Grpc-Status", "0")
+    resp.trailers.add("X-Sum", "a b")
+    let wire = format_response(resp, false)
+    assert(wire == "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n3\r\nabc\r\n0\r\nGrpc-Status: 0\r\nX-Sum: a b\r\n\r\n", wire)
+    let mut r = fixed(wire, 4)
+    let back = read_response(&r, false)?
+    assert(back.body == "abc" && (back.trailers.get("grpc-status") or "-") == "0" && (back.trailers.get("x-sum") or "-") == "a b", f"read back {back.body}")
+    assert(back.trailers.len() == 2 && !back.headers.contains("Grpc-Status"), "the trailers apart from the headers")
+    // A Body read as it arrives has them once it is finished.
+    let (_, body) = read_response_head(fixed(wire, 4), false, client().limits)?
+    let mut streamed = body
+    assert(streamed.trailers().len() == 0, "none before the end")
+    let mut got = ""
+    loop {
+        let piece = streamed.next(2)?
+        if piece.len() == 0 { break }
+        got = got + piece
+    }
+    assert(got == "abc" && streamed.finished() && (streamed.trailers().get("grpc-status") or "-") == "0", "a Body's trailers")
+    // An empty body is the last chunk alone.
+    let mut none = response(200, "")
+    none.trailers.set("Grpc-Status", "5")
+    let bare = format_response(none, false)
+    assert(bare == "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0\r\nGrpc-Status: 5\r\n\r\n", bare)
+    // A HEAD and a 204 have no body for trailers to follow.
+    assert(format_response(resp, true) == "HTTP/1.1 200 OK\r\nContent-Length: 3\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n", "HEAD")
+    let mut empty = response(204, "")
+    empty.trailers.set("X", "1")
+    assert(format_response(empty, false) == "HTTP/1.1 204 No Content\r\n\r\n", "204")
+    // Without trailers nothing changes, and nothing is read.
+    let plain = format_response(response(200, "abc"), false)
+    assert(plain == "HTTP/1.1 200 OK\r\nContent-Length: 3\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nabc", plain)
+    let mut pr = fixed(plain, 4)
+    assert(read_response(&pr, false)?.trailers.len() == 0, "no trailers")
+    // A field that frames the message, or one that is not a header, is
+    // not a trailer.
+    for (name, value, want) in [
+        ("Content-Length", "3", "http: unsupported Content-Length as a trailer"),
+        ("trailer", "x", "http: unsupported trailer as a trailer"),
+        ("X", "a\r\nb", "http: malformed value of header X: control character"),
+    ] {
+        let mut bad = response(200, "abc")
+        bad.trailers.set(name, value)
+        match check_response(bad) {
+            Ok(_)  => panic(f"passed {name} as a trailer")
+            Err(e) => assert(e.message() == want, e.message())
+        }
+    }
+    // A server sends them to HTTP/1.1 and not to HTTP/1.0.
+    let l = net.listen("127.0.0.1:0")?
+    let addr = l.addr()
+    spawn serve_fn(l, with_status)
+    let mut c = net.dial(addr)?
+    c.write("GET / HTTP/1.1\r\nHost: x\r\n\r\nGET / HTTP/1.0\r\n\r\n")?
+    let mut cr = io.buffered(c)
+    let new = read_response(&cr, false)?
+    assert(new.body == "abc" && (new.trailers.get("grpc-status") or "-") == "0", "HTTP/1.1")
+    let old = read_response(&cr, false)?
+    assert(old.body == "abc" && old.trailers.len() == 0 && (old.headers.get("content-length") or "-") == "3", "HTTP/1.0")
     return Ok
 }
 

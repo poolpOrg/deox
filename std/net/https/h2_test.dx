@@ -18,7 +18,9 @@ fn (v: Versions) handle(req: http.Request) -> http.Response {
         v.arrived <- 1
         discard <-v.release
     }
-    return http.response(200, f"{req.proto} {req.method} {req.headers.get("Host") or "-"} [{req.body}]")
+    let mut resp = http.response(200, f"{req.proto} {req.method} {req.headers.get("Host") or "-"} [{req.body}]")
+    if req.path() == "/trailers" { resp.trailers.set("X-Proto", req.proto) }
+    return resp
 }
 
 // serve, counting the connections it accepts.
@@ -54,6 +56,8 @@ fn get_into(c: own Client, target: own string, out: own chan string) {
     let c = trusting(dir)?
     assert(c.get(base + "/")?.body == f"HTTP/2 GET localhost:{port} []", "a GET over HTTP/2")
     assert(c.post(base + "/", "text/plain", "posted")?.body == f"HTTP/2 POST localhost:{port} [posted]", "a POST over HTTP/2")
+    let trailed = c.get(base + "/trailers")?
+    assert((trailed.trailers.get("x-proto") or "-") == "HTTP/2" && trailed.body == f"HTTP/2 GET localhost:{port} []", "trailers over HTTP/2")
     // Every request since went over the one connection, ten of them at
     // once: all reach their handler before any is answered.
     let answers = chan string(16)
@@ -75,6 +79,7 @@ fn get_into(c: own Client, target: own string, out: own chan string) {
     let h1 = client_with(old)?
     assert(h1.get(base + "/")?.body == f"HTTP/1.1 GET localhost:{port} []", "HTTP/1.1 when the client asks for it")
     assert(h1.get(base + "/")?.body == f"HTTP/1.1 GET localhost:{port} []" && accepted.load() == 4, "a connection each")
+    assert((h1.get(base + "/trailers")?.trailers.get("x-proto") or "-") == "HTTP/1.1" && accepted.load() == 5, "trailers over HTTP/1.1, chunked")
 
     // A server that names HTTP/1.1 alone: the default client falls
     // back, and one that insists on HTTP/2 is refused in the handshake.

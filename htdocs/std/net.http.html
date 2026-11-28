@@ -147,6 +147,7 @@ the same of a connection a client dialed.</p>
 <li><a href="#Body.next"><code>pub fn (b: mut Body[R]) next(max: size) -&gt; Result[string, Error]</code></a></li>
 <li><a href="#Body.read"><code>pub fn (b: mut Body[R]) read(max: size) -&gt; Result[string, io.Error]</code></a></li>
 <li><a href="#Body.finished"><code>pub fn (b: Body[R]) finished() -&gt; bool</code></a></li>
+<li><a href="#Body.trailers"><code>pub fn (b: Body[R]) trailers() -&gt; Headers</code></a></li>
 <li><a href="#Body.into_source"><code>pub fn (b: own Body[R]) into_source() -&gt; io.BufReader[R]</code></a></li>
 </ul>
 </li>
@@ -290,14 +291,20 @@ Content-Length other than the length of the body.</p>
 text/plain Content-Type when there is a body and no type; head
 leaves the body out, as a HEAD request wants. A status that has no
 body, 204, 304 or one below 200, goes without a length and without
-the body. It writes what it is given: check_response says whether
-that is fit to send.</p>
+the body. A response with trailers goes chunked instead, without a
+length, the body in one chunk and the trailers after the last,
+unless head or the status leave no body for them to follow. It
+writes what it is given: check_response says whether that is fit
+to send.</p>
 <h3 id="check_response"><a href="#check_response">fn check_response</a></h3>
 <pre>pub fn check_response(resp: <a href="#Response">Response</a>) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
 <p>Whether a response can be sent as one response and nothing else: a
 status of three digits, no control character in the reason or in a
-header, names that are tokens, no Transfer-Encoding, and a
-Content-Length, if the handler set one, that is a number.</p>
+header, names that are tokens, no Transfer-Encoding, a
+Content-Length, if the handler set one, that is a number, and
+trailers held to the rules of headers, none of them a field that
+frames the message (Content-Length, Transfer-Encoding, Host,
+Content-Type and their kin).</p>
 <h3 id="write_response"><a href="#write_response">fn write_response</a></h3>
 <pre>pub fn write_response[W: <a href="io.html#Writer">io.Writer</a>](w: mut W, resp: <a href="#Response">Response</a>, head: bool) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
 <p>Writes format_response(resp, head), once check_response has passed
@@ -514,9 +521,16 @@ the protocol the peer spoke, headers and the body.</p>
     pub headers: <a href="#Headers">Headers</a>
     /// The body, whole and decoded from chunks; &#34;&#34; for none.
     pub body: string
+    /// The fields that follow the body: what a client read after a
+    /// chunked body or in HTTP/2&#39;s last header block, and what a server
+    /// sends there. A response with trailers goes out chunked over
+    /// HTTP/1.1, and without them to an HTTP/1.0 client or for a HEAD,
+    /// a 204 or a 304, which have no body to follow.
+    pub trailers: <a href="#Headers">Headers</a>
     // private fields omitted
 }</pre>
-<p>A response: the status, its reason phrase, headers and the body.</p>
+<p>A response: the status, its reason phrase, headers, the body and
+its trailers.</p>
 <h4 id="Response.ok"><a href="#Response.ok">fn (Response) ok</a></h4>
 <div class="method">
 <pre>pub fn (r: <a href="#Response">Response</a>) ok() -&gt; bool</pre>
@@ -578,6 +592,12 @@ io.Error.Data with the message.</p>
 <div class="method">
 <pre>pub fn (b: <a href="#Body">Body</a>[R]) finished() -&gt; bool</pre>
 <p>Whether the body has been read to its end.</p>
+</div>
+<h4 id="Body.trailers"><a href="#Body.trailers">fn (Body) trailers</a></h4>
+<div class="method">
+<pre>pub fn (b: <a href="#Body">Body</a>[R]) trailers() -&gt; <a href="#Headers">Headers</a></pre>
+<p>The trailers that followed a chunked body, once it is finished;
+empty before then and for a body of any other framing.</p>
 </div>
 <h4 id="Body.into_source"><a href="#Body.into_source">fn (Body) into_source</a></h4>
 <div class="method">
