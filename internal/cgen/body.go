@@ -61,6 +61,10 @@ type fnState struct {
 	// noCheck says the function is emitted without a stack check: a
 	// leaf that runs in its caller's margin (leaf.go).
 	noCheck bool
+	// noPanic says the function is one a @nopanic function reaches
+	// (nopanic.go): no stack check, no frame registration, and its
+	// calls of others of the kind go to their bodies.
+	noPanic bool
 	// mutSlice is set while a slice is taken to be written through,
 	// &xs[a..b]: what it views is located as a place.
 	mutSlice int
@@ -3824,7 +3828,11 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		g.w("dx_xl_begin_n(&%s->hdr, %d);", xlHandle, g.info.XlHeld[x])
 		args[0] = rp
 	}
-	call := fmt.Sprintf("%s(%s)", inst.name, strings.Join(args, ", "))
+	callee := inst.name
+	if g.noPanicDirect(inst) {
+		callee += "_np" // its bound is in this function's (nopanic.go)
+	}
+	call := fmt.Sprintf("%s(%s)", callee, strings.Join(args, ", "))
 	if g.info.LanesInBounds[x] {
 		// A load or a store the source proves within its slice: the
 		// copy alone, with no check (simd.go).
@@ -4750,12 +4758,19 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 func (g *Gen) assemble(header string, fs *fnState, name string) string {
 	body := fs.body.String()
 	var sb strings.Builder
-	if fs.noCheck && !fs.hasFrame {
+	if fs.noPanic || (fs.noCheck && !fs.hasFrame) {
 		sb.WriteString(header + " {\n")
 	} else {
 		sb.WriteString(header + " {\n\tDX_STACK_CHECK();\n")
 	}
-	if fs.hasFrame {
+	if fs.hasFrame && fs.noPanic {
+		// Nothing below it unwinds: the frame holds what the body
+		// keeps there, and no handler is registered.
+		frameT := "dxfr_" + name
+		fmt.Fprintf(&g.typeDefs, "struct %s {\n%s};\n", frameT, fs.frame.String())
+		fmt.Fprintf(&sb, "\tstruct %s f_ = {};\n", frameT)
+		body = dropPops(body)
+	} else if fs.hasFrame {
 		frameT := "dxfr_" + name
 		unwind := "dxfu_" + name
 		// The handler first: writing it out runs the deferred bodies

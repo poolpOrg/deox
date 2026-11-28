@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/poolpOrg/deox/internal/target"
+	"github.com/poolpOrg/deox/internal/testrun"
 )
 
 // buildFlags are the flags of the commands that read a package: check,
@@ -21,6 +22,7 @@ type buildFlags struct {
 	debug    bool   // build -g
 	trimPath bool   // build -trimpath
 	profile  bool   // build -profile
+	noHarden bool   // build -hardening=off
 	// buildmode is build -buildmode: "exe", or "c-archive" for a
 	// static library C calls (docs/mobile.md).
 	buildmode string
@@ -39,6 +41,11 @@ type buildFlags struct {
 	fuzzTime time.Duration // test -fuzztime=D; 0 is until it fails or is stopped
 
 	cjobs int // build -j: how many compilers at once; 0 is the default
+
+	// sched is test -sched=seed:N or -sched=seeds:K, as written, and
+	// schedSeeds the seeds it names (docs/simulation.md).
+	sched      string
+	schedSeeds []uint64
 }
 
 // parseBuildFlags reads the flags at the head of rest into f and
@@ -84,6 +91,12 @@ func parseBuildFlags(cmd string, rest []string, f *buildFlags) ([]string, error)
 			}
 			f.out = v
 			rest = rest[n:]
+		} else if v, n, ok := flagValue(rest, "-hardening"); build && ok {
+			if v != "off" && v != "on" {
+				return rest, fmt.Errorf("-hardening takes off, to build without the default exploit mitigations (docs/hardening.md), or on; got %q", v)
+			}
+			f.noHarden = v == "off"
+			rest = rest[n:]
 		} else if v, n, ok := flagValue(rest, "-buildmode"); build && ok {
 			switch v {
 			case "exe", "c-archive":
@@ -127,6 +140,13 @@ func parseBuildFlags(cmd string, rest []string, f *buildFlags) ([]string, error)
 				return rest, fmt.Errorf("-fuzztime takes a duration, as 30s or 5m; got %q", v)
 			}
 			f.fuzzTime = d
+			rest = rest[n:]
+		} else if v, n, ok := flagValue(rest, "-sched"); test && ok {
+			seeds, err := testrun.ParseSched(v)
+			if err != nil {
+				return rest, err
+			}
+			f.sched, f.schedSeeds = v, seeds
 			rest = rest[n:]
 		} else if (build || test) && rest[0] == "-fast" {
 			if err := setMode("fast", rest[0]); err != nil {

@@ -219,7 +219,13 @@ change `v` or the length of `xs`: an assignment to either, `&v` or
 `&xs`, a method that takes `xs` by anything but a borrow. A `for` loop
 reads its bound once, so a bound on a length holds only if the body
 does not change that length. A variable that a closure changes, a
-package-level one or a `mut` parameter has no facts. An index computed
+package-level one or a `mut` parameter has no facts, but for a `mut`
+slice parameter's length, which nothing but the function's own
+assignment of the whole slice or `&xs` can change. The same tests
+prove what `@nopanic` asks of a divisor, not zero after
+`if d == 0 { return }` and at least 1 after `if d < 1 { return }`,
+and of a shift count below the width (§6.1); the checks of a division
+and a shift stay. An index computed
 from the variable otherwise (`a[i - 1]`, `a[2 * i]`), a bound that is
 another variable, a test on another collection: each keeps its check.
 
@@ -2140,9 +2146,33 @@ same. Borrows of anything, arithmetic, arrays and structs of scalars,
 indexing and the builtins that only read keep it, and
 `List.push_within(x) -> Result[(), T]` pushes into the room the list
 already has and hands `x` back when there is none. The error names the
-allocation before any release on the way. `@nopanic` and `@realtime`
-are reserved for the same treatment (docs/effects.md) and are refused
-until checked.
+allocation before any release on the way.
+
+**`@nopanic` is a checked promise that a function never panics.** It
+is inferred and declared as the other two are, and implies
+`@noalloc`, since running out of memory is a panic. No check of §2.6
+is turned off: every check in the function's reach must be one the
+source proves, or be written in a form that has none. So `+`, `-` and
+`*` on integers are refused unless the result is a constant, in favour
+of `T.wrapping_add(a, b)` and `T.checked_add(a, b)`; so is a negation
+of a signed integer; a division or a remainder needs a divisor that is
+a constant other than zero (and other than -1 for a signed `/`), or a
+variable a test proves not zero, or for a signed `/` at least 1
+(`if d < 1 { return }`); a shift needs a constant count below the
+width, a count masked by one, or an unsigned count a test bounds; a
+conversion that may not fit is written `T.truncate(x)` or
+`T.saturate(x)`; an index must be proven as in §2.6, a slice with
+bounds and a map read by key are refused, as are a borrow through a
+`ref mut` handle (its count panics on a conflict), a send (on a closed
+channel it panics), `panic`, `assert` and `x or panic(..)`. The stack
+check of a prologue panics too, so a `@nopanic` function may not
+recurse, call a function value or a method through an interface or a
+bound, or call a generic function, and what it reaches has no stack
+check of its own: it is entered through a check that the stack its
+whole chain may use, bounded from the source, is there, which a
+`@nopanic` caller does not repeat. The builtins that cannot panic are
+declared `@nopanic`. `@realtime` is reserved for the same treatment
+(docs/effects.md) and is refused until checked.
 
 ### 6.2 Scheduler
 
@@ -2206,8 +2236,9 @@ parking, a loop of writes, gives way there to what waits, since
 nothing else interrupts a task that does not park.
 
 **The simulated scheduler.** The same runtime compiled with `-DDX_SIM`
-(docs/simulation.md; for now through `DEOX_CFLAGS=-DDX_SIM deox
-build`) runs every task on the program's first thread and starts no
+(docs/simulation.md; `deox test -sched` and `@test(seeds: N)` run tests
+under it, §8.5, and `DEOX_CFLAGS=-DDX_SIM deox build` builds a program
+with it) runs every task on the program's first thread and starts no
 other: no second worker, no poller, no timer thread and so no monitor.
 A task is what it is in a hosted build, on a stack from the same pool
 with the same prologue check and panic trace, and runs until it parks,
@@ -2216,7 +2247,12 @@ ones, kept in the order they were readied, by a generator seeded from
 `DEOX_SCHED` (a number; a zero is a seed, and the value when the
 variable is unset), one draw wherever there is a choice, so a task
 readied by the one running is no likelier to run next than any other.
-`select`'s starting case comes from a second stream of the same seed.
+`select`'s starting case comes from a second stream of the same seed,
+and the keys of the tables' hashes (so the order a `Map` is walked in)
+and every random byte, `random.entropy`, `os.entropy` and
+`crypto/rand`'s, from two more: a simulated program is a test, and
+nothing in it is a secret. `DEOX_SEED` and `DEOX_HASH_SEED` are not
+read.
 A lock is taken, or the task waits its turn and is handed the lock by
 the unlock, as on one thread there is nothing to barge. The same seed,
 binary and inputs give the same interleaving for a program that uses
@@ -2332,8 +2368,8 @@ source is seedable, so a test that needs reproducible select behaviour can
 have it: `DEOX_SEED` (a nonzero number) seeds the hosted runtime's
 draws, which repeat only with one worker, since the workers share the
 generator and reach it in whatever order they run; under the simulated
-scheduler (§6.2) `DEOX_SCHED` seeds `select`'s draws and the schedule
-together, and the whole run repeats.
+scheduler (§6.2) `DEOX_SCHED` seeds `select`'s draws, the schedule, the
+hash keys and the random bytes together, and the whole run repeats.
 
 Closing is done by the sending side. Receiving from a closed channel yields
 an absence rather than a value. Sending on a closed channel panics.
@@ -3676,6 +3712,22 @@ ends in, so the tests run it from then on. `-fuzztime=D` stops after
 D; without it, fuzzing goes on until an input fails. Fuzzing is not yet
 available on Windows, where the corpus still runs with the tests.
 
+A test may run under the simulated scheduler (§6.2), once per seed.
+`deox test -sched=seed:N DIR` runs every test under the seed `N`, and
+`-sched=seeds:K` under each of the seeds 1 to `K`. A test written
+`@test(seeds: K)` (SYNTAX §16) runs under the seeds 1 to `K` without the
+flag, and the flag's seeds replace its own. Each seed is a process of
+its own, the test binary linked with the runtime compiled with
+`-DDX_SIM` and run with `DEOX_SCHED` set to the seed, as many at a time
+as there are processors. A test that fails under a seed is reported
+under the smallest seed that fails, which does not depend on which run
+ended first, with that run's output and the command that reruns it,
+`deox test -sched=seed:N DIR`; a seed above one that failed is not
+run. The same seed, test binary and inputs give the same run, so the
+command gives the same failure. A test's timeout is real time, a
+seed's run each. Benchmarks are not simulated, and neither are the
+tests of `-target wasi/wasm32` yet, where `-sched` is refused.
+
 A package may carry data files: `@embed("PATH")` before a package-level
 `let NAME: string` makes the contents of the file at PATH its value
 (SYNTAX §16). PATH is below the directory of the declaring file, so a
@@ -4211,6 +4263,23 @@ phones are docs/mobile.md's later steps.
   the linker signs a program under the name of the file it writes, so
   the driver has it write `a.out` and moves the file into place, and
   the comparison holds there too (docs/macos.md).
+- **Hardened builds** (docs/hardening.md). A program for a hosted
+  target is built with the exploit mitigations of
+  `target.HardenFlags` and `target.HardenLDFlags`, whatever the C
+  compiler defaults to: on Linux, the BSDs and macOS stack canaries,
+  `-fstack-protector-strong` for the runtime and `-fstack-protector`,
+  the one for arrays, for the program's units, whose accesses are
+  checked; on the ELF systems a position-independent
+  executable with full RELRO (`-z relro -z now`) and a stack that is
+  not executable; on Linux amd64 and arm64 stack clash probes, and in
+  an optimised build `_FORTIFY_SOURCE=2`; on Windows ASLR with high
+  entropy and DEP. The LLVM backend's functions carry the attributes
+  that clang gives C compiled so (`ssp`, `probe-stack`). They
+  lead the compiler's flags, so `$DEOX_CFLAGS` can take one back;
+  `deox build -hardening=off` leaves them all out. A library
+  (`-buildmode=c-archive`) gets the compile flags alone, `-fPIC`
+  for `-fPIE`, and the tests
+  that `internal/testrun` builds get none.
 - **Language server** (`internal/lsp`, `deox lsp`). The Language
   Server Protocol over standard input and output, with the JSON-RPC
   framing and the protocol's types written by hand, since the toolchain

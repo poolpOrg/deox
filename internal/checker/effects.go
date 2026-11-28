@@ -11,9 +11,10 @@ import (
 
 // Checked effects (docs/effects.md): a promise, written as an attribute
 // on a function, that holds for the function and for everything it
-// reaches. Two are checked so far: @noblock, nothing reached parks the
-// task, and @noalloc, nothing reached allocates or releases heap
-// memory, the compiler's own allocations included. Within a package
+// reaches. Three are checked so far: @noblock, nothing reached parks
+// the task; @noalloc, nothing reached allocates or releases heap
+// memory, the compiler's own allocations included; and @nopanic,
+// nothing reached can panic (nopanic.go). Within a package
 // each effect is inferred over the call graph, so that only the
 // functions that promise it are held to it; across packages only what
 // is written counts, and a builtin or a C function keeps an effect only
@@ -28,6 +29,10 @@ const (
 	// NoAlloc says that nothing the function reaches allocates or
 	// releases heap memory.
 	NoAlloc
+	// NoPanic says that nothing the function reaches can panic: every
+	// check in its reach is proven, it recurses nowhere, and it keeps
+	// NoAlloc, since running out of memory is a panic.
+	NoPanic
 )
 
 // checked are the effects the pass checks, with their attributes, in
@@ -38,27 +43,32 @@ var checked = []struct {
 }{
 	{NoBlock, "noblock"},
 	{NoAlloc, "noalloc"},
+	{NoPanic, "nopanic"},
 }
 
 // allChecked is every effect of checked.
-const allChecked = NoBlock | NoAlloc
+const allChecked = NoBlock | NoAlloc | NoPanic
 
 // effectAttrs are the attributes of docs/effects.md, with the step of
 // the sketch that checks each; 0 for one checked now.
 var effectAttrs = map[string]int{
 	"noblock":  0,
 	"noalloc":  0,
-	"nopanic":  3,
+	"nopanic":  0,
 	"realtime": 4,
 }
 
-// declaredEffects is what a declaration's attributes promise.
+// declaredEffects is what a declaration's attributes promise:
+// @nopanic promises @noalloc too.
 func declaredEffects(attrs []*ast.Attr) Effect {
 	var e Effect
 	for _, ce := range checked {
 		if hasAttr(attrs, ce.attr) {
 			e |= ce.eff
 		}
+	}
+	if e&NoPanic != 0 {
+		e |= NoAlloc
 	}
 	return e
 }
@@ -87,8 +97,10 @@ type effectEdge struct {
 
 // effectFunc is what the pass knows of one function of the package.
 type effectFunc struct {
-	fd      *funcDecl
-	edges   []effectEdge
+	fd    *funcDecl
+	edges []effectEdge
+	// outside are the functions with a body of other packages it calls.
+	outside []*types.Func
 	sources []effectSource
 	keeps   Effect
 }
@@ -121,7 +133,9 @@ func (c *Checker) checkEffects(p *pkg) {
 		e.funcs[fd.obj] = ef
 		order = append(order, ef)
 		e.collect(ef)
+		e.traps(ef)
 	}
+	e.recursion(order)
 	// The greatest fixed point: every function keeps every effect until
 	// one of its own operations or one of its callees shows it does
 	// not, so that functions that call each other keep it together.
@@ -151,6 +165,7 @@ func (c *Checker) checkEffects(p *pkg) {
 			}
 		}
 	}
+	e.noPanicReach(order)
 }
 
 // checkEffectAttrs checks the effect attributes written on a function
@@ -171,15 +186,19 @@ func (c *Checker) checkEffectAttrs(attrs []*ast.Attr) {
 	}
 }
 
-// add records an operation that breaks the effects in breaks.
+// add records an operation that breaks the effects in breaks; what
+// breaks @noalloc breaks @nopanic too.
 func (ef *effectFunc) add(pos token.Pos, breaks Effect, what, fix string) {
+	if breaks&NoAlloc != 0 {
+		breaks |= NoPanic
+	}
 	ef.sources = append(ef.sources, effectSource{pos: pos, breaks: breaks, what: what, fix: fix})
 }
 
 // release records the release of a value that may free heap memory,
-// which breaks @noalloc.
+// which breaks @noalloc and @nopanic.
 func (ef *effectFunc) release(pos token.Pos, what, fix string) {
-	ef.sources = append(ef.sources, effectSource{pos: pos, breaks: NoAlloc, what: what, fix: fix, release: true})
+	ef.sources = append(ef.sources, effectSource{pos: pos, breaks: NoAlloc | NoPanic, what: what, fix: fix, release: true})
 }
 
 // collect walks a function's body for the calls it makes, the
@@ -483,6 +502,9 @@ func (e *effectsPass) callee(ef *effectFunc, pos token.Pos, fn *types.Func, verb
 		ef.edges = append(ef.edges, effectEdge{pos, fn, verb})
 		return
 	}
+	if fn.Decl.Body != nil {
+		ef.outside = append(ef.outside, fn)
+	}
 	declared := declaredEffects(fn.Decl.Attrs)
 	called := fmt.Sprintf(verb, name)
 	for _, ce := range checked {
@@ -494,6 +516,9 @@ func (e *effectsPass) callee(ef *effectFunc, pos token.Pos, fn *types.Func, verb
 		case ce.eff == NoAlloc && fn.Builtin && fn.Recv != nil && fn.Recv.Obj.Name() == "List" && fn.Name() == "push" && fn.Pkg != nil && fn.Pkg.Name == "prelude":
 			what = fmt.Sprintf("%s, and a push may grow the list", called)
 			fix = "use push_within, which never grows it"
+		case ce.eff == NoPanic && fn.Builtin && fn.Recv == nil && fn.Pkg != nil && fn.Pkg.Name == "prelude" && (fn.Name() == "panic" || fn.Name() == "assert"):
+			what = fmt.Sprintf("%s, which panics", called)
+			fix = "say what happens instead: return an error, or test and leave"
 		case fn.Builtin:
 			what = fmt.Sprintf("%s, a builtin that is not declared @%s", called, ce.attr)
 			fix = fmt.Sprintf("use what the runtime declares @%s", ce.attr)
@@ -508,7 +533,9 @@ func (e *effectsPass) callee(ef *effectFunc, pos token.Pos, fn *types.Func, verb
 			what = fmt.Sprintf("%s, which is not declared @%s (%s)", called, ce.attr, pkg)
 			fix = "declare it there"
 		}
-		ef.add(pos, ce.eff, what, fix)
+		// Each effect has its own source, so that a @nopanic function
+		// is told the callee is not declared @nopanic.
+		ef.sources = append(ef.sources, effectSource{pos: pos, breaks: ce.eff, what: what, fix: fix})
 	}
 }
 

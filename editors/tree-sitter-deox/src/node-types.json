@@ -726,6 +726,10 @@
         {
           "type": "_expression",
           "named": true
+        },
+        {
+          "type": "named_argument",
+          "named": true
         }
       ]
     }

@@ -219,7 +219,13 @@ change <code>v</code> or the length of <code>xs</code>: an assignment to either,
 <code>&amp;xs</code>, a method that takes <code>xs</code> by anything but a borrow. A <code>for</code> loop
 reads its bound once, so a bound on a length holds only if the body
 does not change that length. A variable that a closure changes, a
-package-level one or a <code>mut</code> parameter has no facts. An index computed
+package-level one or a <code>mut</code> parameter has no facts, but for a <code>mut</code>
+slice parameter's length, which nothing but the function's own
+assignment of the whole slice or <code>&amp;xs</code> can change. The same tests
+prove what <code>@nopanic</code> asks of a divisor, not zero after
+<code>if d == 0 { return }</code> and at least 1 after <code>if d &lt; 1 { return }</code>,
+and of a shift count below the width (§6.1); the checks of a division
+and a shift stay. An index computed
 from the variable otherwise (<code>a[i - 1]</code>, <code>a[2 * i]</code>), a bound that is
 another variable, a test on another collection: each keeps its check.</p>
 <p>An index the source proves out of range is an error, not a check that
@@ -1799,25 +1805,6 @@ a reader cannot tell apart may differ in bytes, and then they
 differ: <code>unicode.normalize</code> makes them the same when the program
 asks, and <code>unicode.graphemes</code> counts what the reader counts.</li>
 </ul>
-<h3 id="54-command-literals"><a href="#54-command-literals">5.4 Command literals</a></h3>
-<p>A command literal, <code>cmd"..."</code> (SYNTAX §19b), is a value of type
-<code>process.Pipeline</code> and needs <code>import "os/process"</code>; building it runs
-nothing, and its methods run it (§8.2, docs/commands.md). Its text is
-split into stages, words and redirections when the program is
-compiled, from the text alone: a value interpolated is one argument
-(<code>{x}</code>) or one per element (<code>{..xs}</code>), and is never split, expanded,
-or read as an operator, and no shell runs. So no value can become an
-option it was not written as, a second command or a redirection. An
-interpolation takes what an f-string takes; a list, an array or a
-slice written <code>{x}</code> is refused with <code>{..x}</code> as the fix. The
-interpolations are evaluated left to right when the literal is
-reached, each formatted as an f-string formats it; an empty value is
-an empty argument, and one that holds a NUL fails when the pipeline
-starts. The program is found as <code>process.Command</code> finds it, on PATH
-unless the word holds a slash. A literal is lowered to calls of
-<code>process.command</code> and <code>process.pipeline</code>, so it may stand wherever
-their results may, a package-level <code>let</code> included, and it is a use of
-the <code>process</code> capability where its pipeline is run.</p>
 <h2 id="6-concurrency"><a href="#6-concurrency">6. Concurrency</a></h2>
 <h3 id="61-tasks"><a href="#61-tasks">6.1 Tasks</a></h3>
 <p>Lightweight tasks in the goroutine sense: cheap to spawn, multiplexed over OS
@@ -1995,9 +1982,32 @@ same. Borrows of anything, arithmetic, arrays and structs of scalars,
 indexing and the builtins that only read keep it, and
 <code>List.push_within(x) -&gt; Result[(), T]</code> pushes into the room the list
 already has and hands <code>x</code> back when there is none. The error names the
-allocation before any release on the way. <code>@nopanic</code> and <code>@realtime</code>
-are reserved for the same treatment (docs/effects.md) and are refused
-until checked.</p>
+allocation before any release on the way.</p>
+<p>**<code>@nopanic</code> is a checked promise that a function never panics.** It
+is inferred and declared as the other two are, and implies
+<code>@noalloc</code>, since running out of memory is a panic. No check of §2.6
+is turned off: every check in the function's reach must be one the
+source proves, or be written in a form that has none. So <code>+</code>, <code>-</code> and
+<code>*</code> on integers are refused unless the result is a constant, in favour
+of <code>T.wrapping_add(a, b)</code> and <code>T.checked_add(a, b)</code>; so is a negation
+of a signed integer; a division or a remainder needs a divisor that is
+a constant other than zero (and other than -1 for a signed <code>/</code>), or a
+variable a test proves not zero, or for a signed <code>/</code> at least 1
+(<code>if d &lt; 1 { return }</code>); a shift needs a constant count below the
+width, a count masked by one, or an unsigned count a test bounds; a
+conversion that may not fit is written <code>T.truncate(x)</code> or
+<code>T.saturate(x)</code>; an index must be proven as in §2.6, a slice with
+bounds and a map read by key are refused, as are a borrow through a
+<code>ref mut</code> handle (its count panics on a conflict), a send (on a closed
+channel it panics), <code>panic</code>, <code>assert</code> and <code>x or panic(..)</code>. The stack
+check of a prologue panics too, so a <code>@nopanic</code> function may not
+recurse, call a function value or a method through an interface or a
+bound, or call a generic function, and what it reaches has no stack
+check of its own: it is entered through a check that the stack its
+whole chain may use, bounded from the source, is there, which a
+<code>@nopanic</code> caller does not repeat. The builtins that cannot panic are
+declared <code>@nopanic</code>. <code>@realtime</code> is reserved for the same treatment
+(docs/effects.md) and is refused until checked.</p>
 <h3 id="62-scheduler"><a href="#62-scheduler">6.2 Scheduler</a></h3>
 <p>M:N work-stealing scheduler over a pool of OS threads, Go style. Blocking
 I/O is integrated with the scheduler through the platform's readiness
@@ -2054,8 +2064,9 @@ from as well: a task that makes one short call after another without
 parking, a loop of writes, gives way there to what waits, since
 nothing else interrupts a task that does not park.</p>
 <p><strong>The simulated scheduler.</strong> The same runtime compiled with <code>-DDX_SIM</code>
-(docs/simulation.md; for now through <code>DEOX_CFLAGS=-DDX_SIM deox
-build</code>) runs every task on the program's first thread and starts no
+(docs/simulation.md; <code>deox test -sched</code> and <code>@test(seeds: N)</code> run tests
+under it, §8.5, and <code>DEOX_CFLAGS=-DDX_SIM deox build</code> builds a program
+with it) runs every task on the program's first thread and starts no
 other: no second worker, no poller, no timer thread and so no monitor.
 A task is what it is in a hosted build, on a stack from the same pool
 with the same prologue check and panic trace, and runs until it parks,
@@ -2064,7 +2075,12 @@ ones, kept in the order they were readied, by a generator seeded from
 <code>DEOX_SCHED</code> (a number; a zero is a seed, and the value when the
 variable is unset), one draw wherever there is a choice, so a task
 readied by the one running is no likelier to run next than any other.
-<code>select</code>'s starting case comes from a second stream of the same seed.
+<code>select</code>'s starting case comes from a second stream of the same seed,
+and the keys of the tables' hashes (so the order a <code>Map</code> is walked in)
+and every random byte, <code>random.entropy</code>, <code>os.entropy</code> and
+<code>crypto/rand</code>'s, from two more: a simulated program is a test, and
+nothing in it is a secret. <code>DEOX_SEED</code> and <code>DEOX_HASH_SEED</code> are not
+read.
 A lock is taken, or the task waits its turn and is handed the lock by
 the unlock, as on one thread there is nothing to barge. The same seed,
 binary and inputs give the same interleaving for a program that uses
@@ -2168,8 +2184,8 @@ source is seedable, so a test that needs reproducible select behaviour can
 have it: <code>DEOX_SEED</code> (a nonzero number) seeds the hosted runtime's
 draws, which repeat only with one worker, since the workers share the
 generator and reach it in whatever order they run; under the simulated
-scheduler (§6.2) <code>DEOX_SCHED</code> seeds <code>select</code>'s draws and the schedule
-together, and the whole run repeats.</p>
+scheduler (§6.2) <code>DEOX_SCHED</code> seeds <code>select</code>'s draws, the schedule, the
+hash keys and the random bytes together, and the whole run repeats.</p>
 <p>Closing is done by the sending side. Receiving from a closed channel yields
 an absence rather than a value. Sending on a closed channel panics.</p>
 <h2 id="7-errors-and-failure"><a href="#7-errors-and-failure">7. Errors and failure</a></h2>
@@ -2609,9 +2625,7 @@ fails as under pipefail with the first stage that failed, a stage
 before the last that SIGPIPE ended not counted, as an Error: NotFound,
 Io, or Exit with the status and the last 4 KiB of the stage's standard
 error, which is copied to the program's own as it arrives; an argument
-holding a NUL is refused; a stage that cannot open a file of its
-streams is Io, naming the file; a Pipeline is written as a command
-literal, cmd"a {x} | b &gt; {f}", §5.4; docs/commands.md);
+holding a NUL is refused; docs/commands.md);
 <code>context</code> (a tree of cancellation: background, with_cancel,
 with_deadline, with_timeout, done as a select arm, cancel, err,
 remaining; a context copies and crosses tasks; one with a deadline that
@@ -3438,6 +3452,21 @@ them. An input that makes the function fail is written to
 ends in, so the tests run it from then on. <code>-fuzztime=D</code> stops after
 D; without it, fuzzing goes on until an input fails. Fuzzing is not yet
 available on Windows, where the corpus still runs with the tests.</p>
+<p>A test may run under the simulated scheduler (§6.2), once per seed.
+<code>deox test -sched=seed:N DIR</code> runs every test under the seed <code>N</code>, and
+<code>-sched=seeds:K</code> under each of the seeds 1 to <code>K</code>. A test written
+<code>@test(seeds: K)</code> (SYNTAX §16) runs under the seeds 1 to <code>K</code> without the
+flag, and the flag's seeds replace its own. Each seed is a process of
+its own, the test binary linked with the runtime compiled with
+<code>-DDX_SIM</code> and run with <code>DEOX_SCHED</code> set to the seed, as many at a time
+as there are processors. A test that fails under a seed is reported
+under the smallest seed that fails, which does not depend on which run
+ended first, with that run's output and the command that reruns it,
+<code>deox test -sched=seed:N DIR</code>; a seed above one that failed is not
+run. The same seed, test binary and inputs give the same run, so the
+command gives the same failure. A test's timeout is real time, a
+seed's run each. Benchmarks are not simulated, and neither are the
+tests of <code>-target wasi/wasm32</code> yet, where <code>-sched</code> is refused.</p>
 <p>A package may carry data files: <code>@embed("PATH")</code> before a package-level
 <code>let NAME: string</code> makes the contents of the file at PATH its value
 (SYNTAX §16). PATH is below the directory of the declaring file, so a

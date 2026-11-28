@@ -326,6 +326,16 @@ func (p *printer) file(f *ast.File) {
 
 func (p *printer) attr(a *ast.Attr) string {
 	s := "@" + a.Name
+	if a.ArgNames != nil {
+		parts := make([]string, len(a.Args))
+		for i, x := range a.Args {
+			parts[i] = p.expr(x)
+			if a.ArgNames[i] != "" {
+				parts[i] = a.ArgNames[i] + ": " + parts[i]
+			}
+		}
+		return s + "(" + strings.Join(parts, ", ") + ")"
+	}
 	if len(a.Args) > 0 {
 		s += "(" + p.exprList(a.Args) + ")"
 	}

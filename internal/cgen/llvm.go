@@ -80,11 +80,17 @@ func FunctionAttrs(ll string, attrs []string) string {
 	if len(attrs) == 0 {
 		return ll
 	}
-	extra := " " + strings.Join(attrs, " ") + " {"
+	extra := " " + strings.Join(attrs, " ")
 	lines := strings.Split(ll, "\n")
 	for i, line := range lines {
 		if strings.HasPrefix(line, "define ") && strings.HasSuffix(line, " {") {
-			lines[i] = strings.TrimSuffix(line, " {") + extra
+			// Before the metadata a debug build attaches (!dbg !2),
+			// which ends the attributes.
+			at := len(line) - len(" {")
+			if m := strings.Index(line, " !"); m >= 0 {
+				at = m
+			}
+			lines[i] = line[:at] + extra + line[at:]
 		}
 	}
 	return strings.Join(lines, "\n")
@@ -728,6 +734,7 @@ type llFn struct {
 	inst        *fnInst
 	elemPtrs    map[string]bool // the pointers indexPtr made to a scalar element (tbaa)
 	leafNeed    int             // for a function that may go unchecked: its stack bound (leaf.go)
+	noPanic     bool            // reached from a @nopanic function: no check, no pad (nopanic.go)
 	attrs       string          // function attributes, after the parameters
 	entry       strings.Builder
 	body        strings.Builder
@@ -897,7 +904,11 @@ func (l *llGen) emitFunc(inst *fnInst) {
 	// The stack check of every prologue (SPEC §6.1), but for a leaf
 	// that runs in its caller's margin: the C backend's decision, by
 	// the same predicate (leaf.go).
-	if l.g.uncheckedLeaf(inst) {
+	if l.g.noPanicFn(inst.fn) {
+		// Its callers check its bound; nothing below it unwinds.
+		fn.noPanic = true
+		l.emit("br label %%start")
+	} else if l.g.uncheckedLeaf(inst) {
 		// Decided again once the frame is known (assemble).
 		fn.leafNeed, _ = l.g.leafNeed(inst.fn)
 		l.emit("@LEAF@")
@@ -1067,6 +1078,10 @@ func (l *llGen) cThunkFor(inst *fnInst) {
 		body = "return " + call + ";"
 	default:
 		body = call + ";"
+	}
+	if l.g.noPanicFn(inst.fn) {
+		// The entry of a @nopanic body checks its bound (nopanic.go).
+		body = fmt.Sprintf("DX_STACK_NEED(%d); %s", l.g.noPanicNeed(inst.fn), body)
 	}
 	proto := fmt.Sprintf("%s ll_%s(%s);\n", irRet, inst.name, ps)
 	// The entry stays a frame of its own: the build may link the C unit
@@ -4150,6 +4165,7 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	hasResult := rt != nil && !isUnit(rt) && !isNeverT(rt)
 	if l.g.llEligible(fn) {
 		// A direct call in IR.
+		l.noPanicCall(fn)
 		if hasResult && !l.isScalar(rt) {
 			out := l.allocaFor(rt, "ret")
 			l.emit("call void @ll_%s(%s)", inst.name, strings.Join(append([]string{"ptr " + out}, args...), ", "))

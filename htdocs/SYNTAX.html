@@ -108,8 +108,7 @@ where a byte is wanted: <code>s[i] == '*'</code>, <code>let b: u8 = 'x'</code>, 
 arm over a byte.</li>
 <li>String literals: <code>"..."</code> with escapes, on one line; <code>r"..."</code> raw: no
 escapes, may span lines, cannot hold a <code>"</code>; <code>f"..."</code> with <code>{expr}</code>
-interpolation (§19); <code>cmd"..."</code>, a command (§19b). The prefix is one
-only directly before the quote: <code>cmd</code> is an ordinary name elsewhere.</li>
+interpolation (§19).</li>
 <li>Keywords (reserved): <code>fn let mut pub if else for while loop match
 return break continue spawn select case chan defer errdefer unsafe
 asm extern own ref weak discard or true false nil</code>. Using one
@@ -1018,6 +1017,7 @@ A file-level attribute is the first non-comment line of the file.</p>
 @cold fn unlikely() { }
 @deprecated("use open2") fn open() { }
 @test fn parses_empty() { }            // part of the test build
+@test(seeds: 500) fn replicates() { }  // run under the simulator with the seeds 1 to 500 (SPEC §8.5)
 @bench fn hash_1k(n: int) { }          // runs n iterations under deox test -bench
 @fuzz fn parse_never_panics(data: string) { }  // fed inputs by deox test -fuzz
 @embed("data/words.txt") let words: string   // the file's contents, read at build time
@@ -1030,7 +1030,7 @@ struct User { @tag("json", "id") id: int }    // data on a field, for reflective
 @bits(u64) struct Pte { present: bool, _: u11, frame: u40, _: u12 }  // one integer, its fields bits from bit 0 up
 @noblock fn poll(q: Queue) -&gt; Option[Job] { } // nothing it reaches parks the task (docs/effects.md)
 @noalloc fn fill(buf: mut []f32) { }          // nothing it reaches allocates or frees (docs/effects.md)
-@nopanic fn step(x: f32) -&gt; f32 { }           // nothing it reaches can panic; not checked yet
+@nopanic fn step(x: f32) -&gt; f32 { }           // nothing it reaches can panic, nor allocates (docs/effects.md)
 @realtime fn render(buf: mut []f32) { }       // all three, and no count, lock or system call; not checked yet
 interface Filter { @noblock fn run(mut, buf: mut []f32) }  // promised on the interface, for every type that claims it
 
@@ -1045,6 +1045,11 @@ in a profile and a panic trace, and a benchmark measures the call it
 is about. <code>@cold</code> says the function is rarely called: it is kept out
 of line and its callers are laid out for the path that does not call
 it. <code>@inline</code> beside <code>@noinline</code> or <code>@cold</code> is an error.</p>
+<p><code>@test</code> takes one optional argument, by name as a call's is (§5b):
+<code>@test(seeds: N)</code>, N an integer literal of 1 or more, runs the test
+under the simulated scheduler with each of the seeds 1 to N (SPEC §6.2,
+§8.5). It is the only argument by name an attribute takes; another
+attribute's arguments are written alone.</p>
 <p><code>@embed("PATH")</code> before a package-level <code>let NAME: string</code>, written
 with no value, gives it the contents of the file at PATH when the
 program is built: its bytes as they are, which need not be UTF-8. PATH
@@ -1101,12 +1106,12 @@ and of everything it reaches, and the checker holds it to the promise
 through every call, the ones the compiler inserts included. They go
 before a function, a method, a builtin or C declaration, which is
 trusted, or a method of an interface, which every type that claims the
-interface must keep. <code>@noblock</code> and <code>@noalloc</code> are checked today (SPEC
-§6.1): within a package each effect is inferred over the call graph,
-so a function without the attribute may be called by one with it when
-its own reach keeps it; across packages only what is written counts.
-<code>@nopanic</code> and <code>@realtime</code> are reserved and refused with the step of
-the sketch that will check them.</p>
+interface must keep. <code>@noblock</code>, <code>@noalloc</code> and <code>@nopanic</code> are
+checked today (SPEC §6.1): within a package each effect is inferred
+over the call graph, so a function without the attribute may be called
+by one with it when its own reach keeps it; across packages only what
+is written counts. <code>@nopanic</code> implies <code>@noalloc</code>. <code>@realtime</code> is
+reserved and refused with the step of the sketch that will check it.</p>
 <p>The set is closed: unknown attributes are errors, and new ones are added
 to this document, not invented in code. An attribute before a
 declaration it says nothing about, <code>@noinline struct</code>, is an error too.</p>
@@ -1154,40 +1159,6 @@ with <code>e</code> otherwise; <code>NaN</code>, <code>+Inf</code> and <code>-In
 not yet. A float prints as C's <code>%g</code>, six significant digits, so
 <code>{1.0 / 3.0}</code> is <code>0.333333</code> and does not read back; NaN and the
 infinities are spelled as the C library spells them.)</p>
-<h2 id="19b-command-literals"><a href="#19b-command-literals">19b. Command literals</a></h2>
-<p><code>cmd"..."</code> is a command to run, a <code>process.Pipeline</code> (SPEC §5.4). Its
-text is split into words when the program is compiled, and nothing
-interpolated is split again:</p>
-<pre class="code">cmd"tar -czf {out} -C {dir} {..files}".run()?
-let head = cmd"git rev-parse --short HEAD".output()?
-cmd"journalctl -u app --since today | grep -c ERROR".output()?
-cmd"pg_dump {db} &gt; {path} 2&gt;&gt; {log}".run()?
-cmd"LC_ALL=C sort -u {file}".run()?
-cmd"awk '{print $1}' {file}".run()?</pre>
-<ul>
-<li>Spaces and tabs separate words. Text and interpolations written
-together are one word: <code>--out={path}</code>, <code>{host}:/srv/backup/</code>.</li>
-<li><code>{x}</code> is one argument, formatted as in an f-string, a spec
-included: <code>{mode:o}</code>. <code>{..xs}</code> is one argument for each element of
-a list, an array or a slice, none for an empty one, and is a word
-of its own.</li>
-<li><code>'...'</code> is text as it is, braces and operators included, and no
-escape but <code>\"</code>, which is the quote: <code>'{print $1}'</code>, <code>'*.log'</code>,
-<code>''</code> (an empty argument). Outside it the escapes of a string literal
-apply, <code>\'</code> is an apostrophe, and <code>{{</code> and <code>}}</code> are braces.</li>
-<li>Words of the form <code>NAME=value</code> before the program set that variable
-for the command. The program is the first other word.</li>
-<li><code>|</code> joins two commands, standard output to standard input. <code>&lt; p</code>,
-<code>&gt; p</code>, <code>&gt;&gt; p</code>, <code>2&gt; p</code>, <code>2&gt;&gt; p</code> redirect a stream to or from the
-file at the next word, which may be interpolated and need not be
-spaced: <code>2&gt;/dev/null</code>. <code>2&gt;&amp;1</code> sends standard error where standard
-output goes, and is written after a redirection of standard output.</li>
-<li>What sh would read otherwise is an error that says what to write:
-<code>*</code>, <code>?</code> and <code>[</code> (globs), <code>$</code>, <code>`</code>, <code>;</code>, <code>&amp;</code>, <code>&amp;&amp;</code>, <code>||</code>, <code>(</code>,
-<code>)</code>, <code>&lt;&lt;</code>, <code>|&amp;</code>, <code>&gt;&amp;</code>, and <code>~</code> or <code>#</code> at the start of a word. Quoted,
-each is text.</li>
-</ul>
-<p>A command literal is one line, as a string is.</p>
 <h2 id="20-enum-variants"><a href="#20-enum-variants">20. Enum variants</a></h2>
 <p>Variants are exported with their enum; there is no per-variant visibility.
 Hiding a variant would make exhaustive matching impossible for callers.

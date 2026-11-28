@@ -1,8 +1,9 @@
 # Hardened builds: a design sketch
 
-Status: a sketch, not a decision. Nothing of it is built: the C
-backend passes the C compiler no hardening flag of its own, and a
-program gets whatever the compiler on the machine defaults to. It is
+Status: a sketch, being built step by step. Step 1 is done: a
+program is built with stack canaries and, on the ELF systems, as a PIE
+with full RELRO, whatever the C compiler defaults to; its *Done*
+paragraph says how it is tested. The rest is not built. It is
 written to find out which of the exploit mitigations OpenBSD built
 into its compiler, linker and loader fit deox, what each costs, and
 which are on by default, behind a flag, or not taken. Issue #146.
@@ -204,23 +205,20 @@ amd64, where most of these flags change something.
 The stripped sizes did not move by more than one 16 KiB page of
 Mach-O (105 KiB to 138 KiB, as today). Every program is within the
 noise of a machine at load average 80 but binarytrees, 11% slower
-with canaries: it is allocation and release, in the runtime's C,
-whose functions have the local arrays and addresses the strong
-variant guards. Step 1 measures it again, idle, and on Linux, where
-PIE, RELRO and `_FORTIFY_SOURCE` also change something (on macOS
-PIE is already so, and Apple's clang already protects some
-functions). Immediate binding costs at start-up, in proportion to
-the symbols the program imports from shared libraries; step 1
-measures it with docs/startup.md's timings.
+with canaries. Step 1 found why, and what it costs on Linux, in its
+*Done* paragraph: the strong variant also guards every function that
+takes a local's address, which generated C does at nearly every call,
+so the program's own units get the variant for arrays and the
+runtime the strong one, and the cost is gone.
 
 | Item | Decision |
 |---|---|
 | PIE | **on by default**, every hosted target |
 | `-z relro -z now` | **on by default**, ELF targets |
 | `-z noexecstack` | **on by default**, ELF targets |
-| `-fstack-protector-strong` | **on by default**, hosted targets but Windows |
-| `-D_FORTIFY_SOURCE=2` | **on by default**, glibc and OpenBSD, not in a debug build |
-| `-fstack-clash-protection` | **on by default**, Linux and FreeBSD |
+| `-fstack-protector-strong` | **on by default** for the runtime, hosted targets but Windows; `-fstack-protector` for the program's units |
+| `-D_FORTIFY_SOURCE=2` | **on by default**, Linux, in an optimised build |
+| `-fstack-clash-protection` | **on by default**, Linux amd64 and arm64 |
 | `-fcf-protection=branch`, `-mbranch-protection=standard` | **on by default** once the runtime's assembly has its landing pads (step 2) |
 | shadow stacks: CET, shadow call stack | **not now**: the runtime's stack switch would have to switch them (open question) |
 | RETGUARD | **OpenBSD's compiler's**: nothing for deox to do |
@@ -241,29 +239,37 @@ What a release build adds, by target:
 
 | Target | Compile | Link |
 |---|---|---|
-| linux, freebsd, netbsd, openbsd | `-fPIE -fstack-protector-strong`, `-U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2` (glibc and OpenBSD), `-fstack-clash-protection` (Linux, FreeBSD) | `-pie -Wl,-z,relro,-z,now -Wl,-z,noexecstack` |
+| linux, freebsd, netbsd, openbsd | `-fPIE -fstack-protector-strong`; on Linux `-U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2`, and `-fstack-clash-protection` on amd64 and arm64 | `-pie -Wl,-z,relro,-z,now -Wl,-z,noexecstack` |
 | darwin | `-fstack-protector-strong` | nothing: PIE is the platform's |
 | windows | nothing | `-Wl,--dynamicbase,--high-entropy-va,--nxcompat`, defaults since binutils 2.36, written so an older one gets them |
 | wasi, none | nothing | nothing |
 
+- `_FORTIFY_SOURCE` on Linux alone: OpenBSD's libc has no checked
+  variants, and musl ignores the macro. Stack clash probes on amd64
+  and arm64 alone, where gcc and clang both have them; Apple's clang
+  ignores the flag on arm64, with a warning.
 - `-U` first, because a compiler that already defines
   `_FORTIFY_SOURCE` (Ubuntu's gcc does) warns of a redefinition.
   Level 2, not 3: 3 needs gcc 12 or clang 16 and costs more for checks
   the runtime's C does not need, its sizes being known.
 - A debug build gets them too, but `_FORTIFY_SOURCE`, which glibc
-  refuses without optimisation.
-- A `-fast` build compiled by tcc gets none: tcc knows none of them.
-  A `-fast` build is never a release.
+  refuses without optimisation; so does a `-fast` one, which is never
+  a release. What tcc compiles there gets none, tcc knowing none of
+  them, and is linked without `-pie`, its objects not being
+  position-independent.
 - Windows has no stack protector by default because mingw-w64's needs
   libssp on some distributions, which deox would then have to find.
 - The LLVM backend gets the same: `-fPIE` (which clang does honour on
-  IR, since it is the relocation model), the `sspstrong` attribute on
-  every function, and `"probe-stack"="inline-asm"` where the C has
-  stack clash probes.
-- A library (`-buildmode=c-archive`) gets the compile flags, not the
-  link ones: the program that links it decides.
-- `$DEOX_CFLAGS` is put before the defaults today; it moves after
-  them, so that `-fno-stack-protector` there wins.
+  IR, since it is the relocation model), the stack protector's
+  attribute on every function, and `"probe-stack"="inline-asm"` where
+  the C has stack clash probes.
+- A library (`-buildmode=c-archive`) gets the compile flags, with
+  `-fPIC` for `-fPIE` since it may be linked into a shared library,
+  and not the link ones: the program that links it decides.
+- They lead the compiler's arguments, before `$DEOX_CFLAGS`, so that
+  `-fno-stack-protector` there wins.
+- The tests `internal/testrun` builds for the Go test suite get none:
+  they are not shipped.
 - **`-hardening=off`** builds without any of them, for measuring and
   for a host that cannot link them; it is in the cache key like every
   flag. No finer switch: a user who wants one has `$DEOX_CFLAGS`.
@@ -365,6 +371,34 @@ Each step stands alone, with its own test:
    `__stack_chk_fail`, under both backends; a cross build for each
    hosted target that links. bench/RESULTS.md gets the measurement on
    Linux amd64.
+
+   *Done.* `target.HardenFlags` and `target.HardenLDFlags`
+   (internal/target/cc.go) are the table above, and `build`
+   (cmd/deox/main.go) puts them before `$DEOX_CFLAGS` and the rest, and
+   the link's after the target's own; `-hardening=off` (or `=on`) is a
+   flag of `deox build`. The measurement changed one line of the
+   design: `-fstack-protector-strong` also guards every function that
+   takes a local's address, and generated C takes one at nearly every
+   call that passes an aggregate, so on Linux arm64 it made
+   binarytrees 13% slower and strings and lisp 4 to 5%. The units of
+   the program are compiled with `-fstack-protector` instead, the one
+   for arrays (`unitProtector`), and the runtime keeps the strong one:
+   deoxlang's own accesses are checked, and what canaries are left to
+   catch is C writing past an array. Then every program of `bench/`
+   is within 2% of `-hardening=off`, run interleaved ten times on
+   Linux arm64 under Docker, and its stripped size is 800 bytes
+   smaller (bench/RESULTS.md). The LLVM backend's functions get `ssp`
+   and `probe-stack` through `cgen.FunctionAttrs` (`hardenAttrs`), and
+   its IR is compiled `-fPIE`. `TestHardenFlags` holds the table per
+   target; `TestHardenedELF` reads a Linux build under both backends
+   with `debug/elf` for `ET_DYN`, `PT_GNU_RELRO`, `BIND_NOW`, a
+   `PT_GNU_STACK` that is not executable and an import of
+   `__stack_chk_fail`, and runs it and a `-hardening=off` build;
+   `TestHardenAttrs` checks the attributes and that only
+   `HardenFlags`' protector is the one for arrays. Not checked here:
+   a link for every other hosted target, left to CI's cross jobs, and
+   a measurement on amd64, which this machine runs only under
+   emulation.
 2. **Landing pads.** `endbr64` and `bti c` in the runtime's assembly,
    the property notes, the IR module flags, and the two flags on by
    default. Tests: `objdump` of an amd64 and an arm64 build, under

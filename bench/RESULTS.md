@@ -13,6 +13,32 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-11-28, hardened builds by default
+
+A program is now built with stack canaries and, on ELF systems, as a
+PIE with full RELRO and a stack that is not executable
+(docs/hardening.md, step 1). Measured on Linux arm64 in Docker
+(`golang:1.26-bookworm`, gcc 12) on the M4 Pro, under load from other
+builds: each program built with `-hardening=off` and without, the two
+run alternately ten times, user time of the best run.
+
+| program | `-hardening=off` | hardened |
+|---|---:|---:|
+| binarytrees 18 | 0.932 s | 0.937 s |
+| nbody 5000000 | 0.259 s | 0.259 s |
+| sieve 50000000 | 0.320 s | 0.323 s |
+| hashmap 2000000 | 0.339 s | 0.327 s |
+| strings 2000000 | 0.613 s | 0.612 s |
+| dispatch 1000000 | 0.143 s | 0.141 s |
+| lisp 25 | 0.283 s | 0.288 s |
+| mandelbrot 2000 | 0.310 s | 0.310 s |
+
+The stripped executables are some 800 bytes smaller hardened (138 KiB
+for binarytrees), and hello starts in 1.5 ms either way. Before the
+program's own units were given the stack protector for arrays instead
+of the strong one, binarytrees took 13% longer hardened, and strings
+and lisp 4 to 5%.
+
 ## 2026-11-28, deox run finds a script by its own key
 
 docs/startup.md (#77, step 2): `deox run FILE` keys a lone file that

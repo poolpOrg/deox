@@ -1,0 +1,50 @@
+// @nopanic functions go without a stack check (docs/effects.md,
+// "Stacks"): what calls them checks the bound of their whole chain
+// first, and they call each other directly. huge's frame is larger
+// than a task's stack: called on one, its caller's check panics before
+// it runs; called on a stack made large enough, it runs.
+import "runtime"
+
+struct Biquad { b0: f32, b1: f32, b2: f32, a1: f32, a2: f32, z1: f32, z2: f32 }
+
+@nopanic
+fn (f: mut Biquad) run(buf: mut []f32) {
+    for i in 0..buf.len() {
+        let x = buf[i]
+        let y = f.b0 * x + f.z1
+        f.z1 = f.b1 * x - f.a1 * y + f.z2
+        f.z2 = f.b2 * x - f.a2 * y
+        buf[i] = y
+    }
+}
+
+@nopanic
+fn mix(f: mut Biquad, buf: mut []f32) -> f32 {
+    f.run(&buf)
+    let mut s: f32 = 0.0
+    for i in 0..buf.len() { s = s + buf[i] }
+    return s
+}
+
+@nopanic
+fn fold(a: [40000]u64) -> u64 {
+    let mut s: u64 = 0
+    for i in 0..a.len() { s = u64.wrapping_add(s, a[i]) }
+    return s
+}
+
+@nopanic
+fn huge(seed: u64) -> u64 {
+    let mut a: [40000]u64 = [40000]u64{}
+    for i in 0..a.len() { a[i] = u64.wrapping_mul(i as u64, seed) }
+    return fold(a)
+}
+
+fn main() {
+    let mut f = Biquad{ b0: 0.5, b1: 0.25, b2: 0.125, a1: 0.0, a2: 0.0, z1: 0.0, z2: 0.0 }
+    let mut buf: [4]f32 = [1.0, 2.0, 3.0, 4.0]
+    print(f"{mix(&f, &buf[..])}")
+    let big = runtime.with_stack_get(16 << 20, fn() => huge(3))
+    print(f"{big}")
+    print(f"{runtime.with_stack_get(256 << 10, fn() => huge(5))}")
+}
