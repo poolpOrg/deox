@@ -2301,7 +2301,9 @@ func (g *Gen) genExpr0(e ast.Expr, consume bool) string {
 		return g.branchResult(res, t, flag, consume)
 	case *ast.BlockExpr:
 		t := g.typeOf(x)
-		if isUnit(t) {
+		if isUnit(t) || isNever(t) {
+			// A block that leaves, such as `{ print(...); return }`,
+			// has no value to hold: it runs as a statement.
 			g.genStmt0(x.Block)
 			return ""
 		}

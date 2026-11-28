@@ -729,6 +729,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: "x?\n",
 		},
 		{
+			file:    "orblock.dx",
+			wantOut: "[1]\nbad json\n42\nnot a number, and this message allocates: x\n-1\nskip x\n3\nstop at y\n3\n",
+		},
+		{
 			file:    "itertemp.dx",
 			wantOut: "li|r0|1\nfrob|r0\nhalt\n",
 		},
@@ -1495,6 +1499,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/letifborrow.dx", must: true},
 		{file: "../checker/testdata/ok/fieldofcall.dx", must: true},
 		{file: "../checker/testdata/ok/orreturn.dx", must: true},
+		{file: "../checker/testdata/ok/orblock.dx", must: true},
 		{file: "../checker/testdata/ok/itertemp.dx", must: true},
 		{file: "../checker/testdata/ok/iflettemp.dx", must: true},
 		{file: "../checker/testdata/ok/ifletelse.dx", must: true},
