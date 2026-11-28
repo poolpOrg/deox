@@ -163,7 +163,17 @@ job_prose() {
 # error, and must touch none of the hand-written pages it is given. What
 # it writes is ignored by git and published from main by site.yml.
 check_htdocs() {
-	local driver
+	local driver tracked
+	# Only the hand-written pages are committed: a generated one that a
+	# merge kept tracked would be rewritten by every build.
+	tracked=$(git ls-files -- htdocs | while read -r f; do
+		git check-ignore -q --no-index -- "$f" && echo "$f"
+	done)
+	if [ -n "$tracked" ]; then
+		echo "htdocs/: generated pages are committed; remove them with git rm --cached:" >&2
+		echo "$tracked" >&2
+		return 1
+	fi
 	driver=$(build_driver)
 	DEOX=$driver python3 -I htdocs/build.py > /dev/null
 	if [ -n "$(git status --porcelain -- htdocs)" ]; then
