@@ -9,7 +9,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 // nodeRunner is a script that runs a module with deox_host.js under
@@ -43,6 +45,7 @@ const r = await run(readFileSync(wasm), {
   args: ["prog", ...args],
   stdout: (t) => process.stdout.write(t),
   stderr: (t) => process.stderr.write(t),
+  files: { "/data/in.txt": "from the page\n" },
 });
 clearInterval(timer);
 if (r.jspi) throw new Error("JSPI is still there");
@@ -151,13 +154,76 @@ fn main() -> Result[(), io.Error] {
 			t.Fatal(err)
 		}
 		s := site(t, src, "page")
-		got, err := node(s, srv.URL)
 		want := "woke in order 210\ngiven: from the page\nlisted: 2\nget: 200 GET /hello  \npost: 200 POST /echo application/json {}\nmissing: 404\nrefused: I/O error\n"
-		if err != nil || got != want {
-			t.Errorf("under node: %v\n%s\nwant:\n%s", err, got, want)
+		for _, runner := range []string{"run.mjs", "nojspi.mjs"} {
+			got, err := nodeWith(runner, s, srv.URL)
+			if err != nil || got != want {
+				t.Errorf("under node, %s: %v\n%s\nwant:\n%s", runner, err, got, want)
+			}
+			if strings.Contains(got, "a closed port") {
+				t.Errorf("%s: a fetch to a closed port succeeded", runner)
+			}
 		}
-		if strings.Contains(got, "a closed port") {
-			t.Error("a fetch to a closed port succeeded")
+	})
+	// A fetch parks its task, not the module (docs/web-event-loop.md,
+	// step 2): two tasks fetch from a server that answers neither until
+	// both requests are in, which a module waiting whole on the first
+	// cannot get past. The main task, which fetches nothing, waits on
+	// them with nothing to run and no sleeper: the scheduler waits on
+	// the page. With and without JSPI.
+	t.Run("parks", func(t *testing.T) {
+		var mu sync.Mutex
+		arrived := 0
+		both := make(chan struct{})
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			wait := both
+			if arrived++; arrived%2 == 0 {
+				close(both)
+				both = make(chan struct{})
+			}
+			mu.Unlock()
+			select {
+			case <-wait:
+			case <-time.After(10 * time.Second):
+				http.Error(w, "alone", http.StatusGatewayTimeout)
+				return
+			}
+			// Long enough for the page's own timer to tick meanwhile.
+			time.Sleep(30 * time.Millisecond)
+			fmt.Fprintf(w, "%s", r.URL.Path)
+		}))
+		defer srv.Close()
+		src := filepath.Join(dir, "parks.dx")
+		text := `import "os"
+import "web"
+
+fn main() {
+    let args = os.args()
+    let base = args.get(1) or ""
+    let c = chan string()
+    for name in ["/a", "/b"] {
+        let url = base + name
+        let tx = c.copy()
+        spawn fn() {
+            match web.get(url) {
+                Ok(r)  => tx <- f"{r.status} {r.body}"
+                Err(e) => tx <- f"{e}"
+            }
+        }
+    }
+    for _ in 0..2 { print(<-c or "closed") }
+}
+`
+		if err := os.WriteFile(src, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		s := site(t, src, "parks")
+		for _, runner := range []string{"run.mjs", "nojspi.mjs"} {
+			got, err := nodeWith(runner, s, srv.URL)
+			if err != nil || (got != "200 /a\n200 /b\n" && got != "200 /b\n200 /a\n") {
+				t.Errorf("under node, %s: %v\n%s\nwant 200 /a and 200 /b, in either order", runner, err, got)
+			}
 		}
 	})
 	// extern "js" (docs/js.md, step 1): numbers and bools across, from
