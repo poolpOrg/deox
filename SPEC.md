@@ -3120,7 +3120,11 @@ with HPACK: what https speaks, a cleartext server for clients that
 start with it, and a ClientConn that many tasks send requests over;
 header blocks, streams, resets, control frames and windows are
 bounded, server push is refused, and a response's trailers go in a
-last header block after its body); `quic` (RFC 9000's wire
+last header block after its body; `ClientConn.open` gives a
+response's body as a `Body` read as it arrives, its stream's window
+given back as it is read and not held to `max_body`, and a
+streaming response goes out a piece at a time, each made once the
+one before is within the window); `quic` (RFC 9000's wire
 format, RFC 9001's packet protection and its TLS 1.3 handshake so
 far, docs/quic.md:
 variable-length integers, packet headers up to the packet number,
