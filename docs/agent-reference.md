@@ -1,6 +1,7 @@
 # A reference for agents: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 to 3 are done;
+Status: a sketch, being built step by step. Steps 1 to 3 are done, and
+step 4 but for its first baseline;
 their *Done* paragraphs say what was built and how it is tested. It is
 written to find out whether deoxlang can keep one of the promises of
 SPEC §1, goal 5, "a single reference document that fits in a context
@@ -298,6 +299,36 @@ Each step stands alone, with its own test:
    `go test` (a canned conversation that writes a solution, one that
    writes nonsense, a tool call to `deox check`), so the loop and the
    grading are tested without a key.
+
+   *Built, but for the first baseline.* `go run ./internal/refeval
+   -model M` runs every task in both modes, three tries each and four
+   at once, writes `refeval-report.json`, prints a line per task, the
+   totals and the ten errors met most, and compares the run with
+   internal/refeval/baseline.json when there is one, exiting 1 on a
+   drop. Without `$ANTHROPIC_API_KEY` it says so and exits 0;
+   `$ANTHROPIC_BASE_URL` names another server, and `-solutions` grades
+   the hand-written solutions as a bare run did before. The model is
+   given the page as its system prompt, under a paragraph that says it
+   is all there is, and the task's `task.md` as the first message. Its
+   tools are `write_file` in both modes, and `check`, `test` and `fmt`
+   with the compiler, run in the process (checker.CheckDir,
+   testrun.Run, format.Source) over the package being written; a
+   `_test.dx` file it writes runs under `test` and is left out of its
+   answer. A try ends when the model answers without a tool call, or
+   after 20 calls. The checker's errors have no codes, so the errors
+   met are counted by message, numbers written N. The page's tokens
+   are counted by the API's `count_tokens` at each run. The client
+   retries a 429 or a 5xx five times, waiting what `retry-after` says.
+   Tests, in internal/refeval/runner_test.go against an httptest server:
+   a conversation that writes the solution and passes, its tokens
+   summed; one that writes nonsense and a file outside the package; one
+   that calls `check`, reads the error, writes again and passes, with
+   `fmt` and `test` on a test of its own; a try cut at its turns, and a
+   tool of the other mode refused; the retries; the comparison's
+   margins; and the whole command over a task, its report, and a
+   baseline it drops below. There is no baseline yet: it is a run by
+   hand with a key, of a model the open question below leaves to the
+   author, and the runner has never talked to the real API.
 5. **The run in CI.** A job in a weekly workflow, as platforms.yml is,
    and on request, with the key as a secret; it uploads the report and
    fails on a drop. scripts/test.sh names the job.

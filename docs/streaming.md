@@ -1,6 +1,6 @@
 # Streaming HTTP bodies and server-sent events: a design sketch
 
-Status: a sketch, not a decision. Steps 1 to 3 of "How it would be
+Status: a sketch, not a decision. Steps 1 to 4 of "How it would be
 built" are done, and their *Done* paragraphs say what was built and
 how it is tested; the rest is not implemented. It is
 written to find out what `std/net/http` needs so that a program reads a
@@ -194,8 +194,10 @@ pub struct Event {
 pub fn reader[R: io.Reader](r: own R) -> Reader[R]
 pub fn (r: mut Reader[R]) next() -> Result[Option[Event], Error]
 pub fn (r: Reader[R]) last_id() -> string
-pub fn write[W: io.Writer](w: mut W, e: Event) -> Result[(), io.Error]
-pub fn comment[W: io.Writer](w: mut W, text: string) -> Result[(), io.Error]
+pub fn format(e: Event) -> Result[string, Error]
+pub fn write[W: io.Writer](w: mut W, e: Event) -> Result[(), Error]
+pub fn format_comment(text: string) -> string
+pub fn comment[W: io.Writer](w: mut W, text: string) -> Result[(), Error]
 ```
 
 The parser is the one of the WHATWG HTML standard, §9.2.6: lines end
@@ -356,6 +358,26 @@ Each step stands alone, with its own test:
    digits, a line past the limit, and a round trip through `write`;
    end to end, a server of step 3 streaming events to a client of step
    2.
+
+   *Done.* The reader reads its source a chunk at a time and finds the
+   line ends itself, since `read_until` knows one delimiter and a line
+   may end in CR alone: a CR ends its line at once, without waiting to
+   see whether an LF follows, and an LF at the start of the next read
+   is then dropped. `Event.id` is the id the event set, and `last_id()`
+   the one the standard keeps across events; `retry()` keeps the last
+   retry likewise, since one sent in a block without data would
+   otherwise be lost. The writer's errors are the package's own
+   (`Invalid` for a line break in `event` or `id`, or NUL in `id`), and
+   `format` and `format_comment` give the text, so that a `Producer`
+   returns an event as one piece. Tested by `std/net/sse/sse_test.dx`:
+   the standard's examples, each read whole and a byte at a time; CR,
+   LF and CRLF mixed; a BOM at the start and not later; an event
+   without data, an `id` with NUL, `retry` of digits and not; a line
+   and an event past their limits; a round trip through `write` and
+   `comment` of every field, data with each line break, empty data and
+   a leading space; and the three refusals. `std/net/sse/http_test.dx`
+   streams events from `http.streaming` to `Client.open`, each made
+   once the one before is read.
 5. **https.** `https.Client.open` over HTTP/1.1, and over h2 a body
    that reads one stream's DATA frames, its window updated as the
    caller reads, so that h2's flow control is the back-pressure.
