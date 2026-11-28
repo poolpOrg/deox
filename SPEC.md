@@ -4325,12 +4325,16 @@ later steps.
   declarations and the inputs that made the values, which `:replay`
   runs again in order and nothing runs by itself; a later input that
   names a gone value is told so and which input made it. At a terminal
-  `^C` at the prompt drops the input being typed. Implementation
-  status: `^C` while an input runs ends the host, which is an open
-  question of docs/repl.md; a redefined
-  function is not reached by the values that hold the old one; an
-  imported package's `let mut` values are each input's own; on
-  Windows inputs are checked and not run (docs/repl.md, steps 4 to 7).
+  `^C` at the prompt drops the input being typed. A redefined function
+  is reached by every later input and by the values of earlier ones
+  that hold the old one, a closure, a function value or an interface's
+  method, unless a type the function's parameters hold was redefined
+  in between: those values keep the old body. Implementation status:
+  `^C` while an input runs ends the host, which is an open question of
+  docs/repl.md; a generic function is reached that way only by the
+  inputs that use it, and a `@nopanic` one not at all; an imported
+  package's `let mut` values are each input's own; on Windows inputs
+  are checked and not run (docs/repl.md, steps 5 to 7).
   A build is fast or release. A release build compiles the C at `-O2`;
   a fast one at `-O0`, where the C compiler spends a quarter of the
   time (bench/RESULTS.md), and with tcc when `$DEOX_TCC` names one,

@@ -161,6 +161,56 @@ let p = P{x: 1.5}
 	}
 }
 
+// TestRedefine runs sessions that redefine a function after a value of
+// an earlier input took it: a closure, a function value and a method
+// table reach the new body, and a value made before one of the types
+// it passes was redefined keeps the old one.
+func TestRedefine(t *testing.T) {
+	cases := []struct {
+		name, in, out string
+	}{
+		{"a closure reaches the new body", `fn area(r: f64) -> f64 { return r }
+let f = fn(x: f64) -> f64 { return area(x) }
+f(2.0)
+fn area(r: f64) -> f64 { return 3.0 * r * r }
+f(2.0)
+`, "fn area(r: f64) -> f64\nf: fn(f64) -> f64 = <fn(f64) -> f64>\nf64 = 2\nfn area(r: f64) -> f64\nf64 = 12\n"},
+		{"a function value of a caller reaches the new callee", `fn inc(x: int) -> int { return x + 1 }
+fn twice(x: int) -> int { return inc(inc(x)) }
+let h = twice
+fn inc(x: int) -> int { return x + 10 }
+h(1)
+`, "fn inc(x: int) -> int\nfn twice(x: int) -> int\nh: fn(int) -> int = <fn(int) -> int>\nfn inc(x: int) -> int\nint = 21\n"},
+		{"a method table reaches the new method", `interface Shape { fn area() -> f64 }
+struct Sq { s: f64 }
+fn (q: Sq) area() -> f64 { return q.s }
+let sh: Shape = Sq{s: 3.0}
+fn (q: Sq) area() -> f64 { return q.s * q.s }
+sh.area()
+`, "interface Shape\nstruct Sq\nfn (q: Sq) area() -> f64\nsh: Shape = <Shape>\nfn (q: Sq) area() -> f64\nf64 = 9\n"},
+		{"a value made before a type was redefined keeps the old body", `struct P { x: int }
+fn px(p: P) -> int { return p.x as int }
+let g = fn() -> int { return px(P{x: 7}) }
+struct P { x: f64 }
+fn px(p: P) -> int { return (p.x * 2.0) as int }
+g()
+px(P{x: 1.5})
+`, "struct P\nfn px(p: P) -> int\ng: fn() -> int = <fn() -> int>\nstruct P\nfn px(p: P) -> int\nint = 7\nint = 3\n"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			out, errs := runSession(t, c.in)
+			if out != c.out {
+				t.Errorf("printed\n%s\nwant\n%s", out, c.out)
+			}
+			if errs != "" {
+				t.Errorf("errors\n%s", errs)
+			}
+		})
+	}
+}
+
 // TestRestart runs sessions whose host ends in the middle: a panic, then
 // the values named gone, the declarations kept, and :replay. The
 // panic's trace is the runtime's, and is left out of what is compared.
