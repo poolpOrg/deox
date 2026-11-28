@@ -1,9 +1,8 @@
 # Compile-time reflection: a design sketch
 
-Status: a sketch, not a decision, whose steps 1 to 4, 6 and 7 are in
-(below, "How it would be built"). Step 5 is begun: docs/consteval.md's
-evaluator computes a package-level `let` at build time, as an
-optimization, and nothing yet asks for a constant. It is written to
+Status: a sketch, not a decision, whose steps are all in (below, "How
+it would be built"); what remains of constant evaluation is tracked by
+docs/consteval.md. It is written to
 find out how much of what macros are used for in other languages
 deoxlang can offer without macros, and without weakening anything in
 SPEC §2.
@@ -433,14 +432,22 @@ Each step stands alone, with its own test:
    then where constants are required. Test: the same values on every
    target; the step budget; an impure call named in the error.
 
-   *Begun,* as docs/consteval.md, whose step 1 is the optimization for
-   a package-level `let`: an initialiser that calls functions with a
-   body is evaluated at build time and emitted as static data, the same
-   for every target, or left to start-up when it cannot be. Not yet:
-   calls on constants inside a function body, such as a round's
-   `quote(f.tag("json") or f.name)`; floats and strings; and any place
-   that requires a constant, which waits for that sketch's `const`
-   (its step 2).
+   *Done,* as docs/consteval.md, whose steps 1 and 2 carry it. Step 1
+   is the optimization: a package-level `let` whose initialiser calls
+   functions with a body is evaluated at build time and emitted as
+   static data, the same for every target, or left to start-up when it
+   cannot be. Step 2 is where a constant is required: a `const` that
+   cannot be computed is an error naming what stopped it (an impure
+   call such as `os.args`, a trap, or the budget, raised with
+   `@steps(n)`), with the chain of calls. `evalsame.dx` and
+   `TestStaticData` hold the same values on `linux/amd64`, `none/arm64`
+   and `wasi/wasm32`, `TestConstBudget` and `TestEvalLeftToStartup` the
+   budget, and `testdata/err/consteval.dx` the impure call named in the
+   error. What reflective code would still gain is folding a pure call
+   on constants inside a function, such as a round's
+   `quote(f.tag("json") or f.name)`, and strings at build time; those
+   are that sketch's open question "Local and generic constants" and
+   its step 5, and are tracked there.
 6. **`variants[T]`.**
 
    *Done.* `variants[B]` is a `FieldsBound` marked `Enum`: an enum each

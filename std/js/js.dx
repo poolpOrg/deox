@@ -2,8 +2,9 @@
 // in a page (deox web, docs/js.md). A program declares a JavaScript
 // function as `extern "js" fn`, implemented in the file beside the
 // declaring one; this package holds what such a declaration names
-// beyond numbers, strings and byte slices: for now the error of one
-// that catches what the function throws.
+// beyond numbers, strings and byte slices: the error of one that
+// catches what the function throws and, built for wasi, Value, any
+// JavaScript value (js_wasi.dx).
 //
 //   extern "js" fn parse(s: string) -> Result[f64, js.Error]
 //

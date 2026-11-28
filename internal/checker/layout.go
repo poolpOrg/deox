@@ -153,6 +153,10 @@ func (c *Checker) checkStructLayout(p *pkg, d *ast.StructDecl) {
 		return
 	}
 	defer c.checkSizeOffset(d, n)
+	if n.Wire != nil {
+		return // resolveWire refused @packed and @align
+	}
+	c.checkByteOrderAttrs(d)
 	if packed == nil && align == nil {
 		return
 	}
@@ -236,6 +240,10 @@ func (c *Checker) checkSizeOffset(d *ast.StructDecl, n *types.Named) {
 		} else if size != nil && want != bytes {
 			c.errorf(size.At, "%s is %d bytes, its @bits(%s), and @size(%d) says %d; correct @size, or @bits", d.Name, bytes, bl.Backing, want, want)
 		}
+		return
+	}
+	if wl := n.Wire; wl != nil {
+		c.checkWireSizeOffset(d, wl, size)
 		return
 	}
 	if !hasAttr(d.Attrs, "c") {
@@ -349,7 +357,7 @@ func (c *Checker) checkFuncPlacement(fd *funcDecl) {
 	case f.Extern != "" || f.Builtin:
 		c.errorf(a.At, "@export names a function written here, and %s is not: remove it", d.Name)
 		return
-	case hasAttr(d.Attrs, "test") || hasAttr(d.Attrs, "bench") || hasAttr(d.Attrs, "fuzz"):
+	case hasAttr(d.Attrs, "test") || hasAttr(d.Attrs, "bench") || hasAttr(d.Attrs, "fuzz") || hasAttr(d.Attrs, "ct_test"):
 		c.errorf(a.At, "@export names a function for C, and a test is the test runner's: remove it")
 		return
 	}

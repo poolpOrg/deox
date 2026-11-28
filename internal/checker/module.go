@@ -22,12 +22,14 @@ import (
 //	module example.com/app
 //	require example.com/lib ../lib
 //	require example.com/net https://host/net.git v1.2.0
+//	allow example.com/net net
 //
 // A require names a dependency's import prefix and its location: a
 // directory relative to the manifest, or a git URL and a version (a tag,
 // a branch, or a commit). Git dependencies are fetched by `deox get`
 // into the module cache and pinned by the lockfile (SPEC §8.3); the
-// compiler only reads the lockfile.
+// compiler only reads the lockfile. An allow line grants the packages
+// under a prefix capabilities (docs/capabilities.md, grants.go).
 type Module struct {
 	Root    string
 	Prefix  string
@@ -45,6 +47,9 @@ type Module struct {
 	// when the module vendors nothing.
 	Vendor    map[string]string
 	VendorErr error // why the list could not be read
+	// Allow are the manifest's allow lines, in order; none means that
+	// nothing is checked. Only the root's count.
+	Allow []*Allow
 }
 
 // GitRequire is `require PREFIX URL VERSION`.
@@ -361,8 +366,19 @@ func ParseManifest(path string) (*Module, error) {
 				dir = filepath.Join(m.Root, filepath.FromSlash(dir))
 			}
 			m.Local[prefix] = filepath.Clean(dir)
+		case "allow":
+			a, err := parseAllow(fields, line)
+			if err != nil {
+				return nil, fmt.Errorf("%s:%d: %v", path, line, err)
+			}
+			for _, b := range m.Allow {
+				if b.Prefix == a.Prefix {
+					return nil, fmt.Errorf("%s:%d: %s is allowed twice, here and on line %d; one line per prefix", path, line, a.Prefix, b.Line)
+				}
+			}
+			m.Allow = append(m.Allow, a)
 		default:
-			return nil, fmt.Errorf("%s:%d: unknown directive %q; the manifest knows module and require", path, line, fields[0])
+			return nil, fmt.Errorf("%s:%d: unknown directive %q; the manifest knows module, require and allow", path, line, fields[0])
 		}
 	}
 	if m.Prefix == "" {

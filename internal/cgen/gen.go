@@ -59,7 +59,8 @@ type Gen struct {
 	protos   strings.Builder // function prototypes
 	funcs    strings.Builder // function bodies
 
-	jsHelpers bool // dx_js_string is in protos (js.go)
+	jsHelpers bool              // dx_js_string is in protos (js.go)
+	jsTakes   map[string]string // std/js's take[T] import by T's key (js.go)
 
 	typeNames  map[string]string // type key -> C name
 	usedNames  map[string]bool
@@ -205,6 +206,9 @@ func generatePackages(info *checker.Info, tests, debug, exact bool, cov *coverPl
 			for _, f := range info.Fuzzes {
 				g.instance(f, nil)
 			}
+			for _, ct := range info.CtTests {
+				g.instance(ct.Func, nil)
+			}
 		} else if p.IsMain && mainFn == nil && !info.Library {
 			return nil, &Error{"no main function"}
 		}
@@ -276,14 +280,19 @@ func plainFunc(fn *types.Func) bool {
 
 // generic reports whether fn has instances: it or its receiver's type
 // has a type parameter that is not a unit's. Units are erased, so a
-// function generic only in units is plain to both backends.
+// function generic only in units, or a method of a type generic only
+// in units, is plain to both backends.
 func generic(fn *types.Func) bool {
-	for _, tp := range fn.Sig.TypeParams {
+	tps := fn.Sig.TypeParams
+	if fn.Recv != nil {
+		tps = append(append([]*types.TypeParam(nil), tps...), fn.Recv.TypeParams...)
+	}
+	for _, tp := range tps {
 		if tp.Unit == nil {
 			return true
 		}
 	}
-	return fn.Recv != nil && len(fn.Recv.TypeParams) > 0
+	return false
 }
 
 // externalName is the symbol of an external function, the same in every
@@ -368,12 +377,10 @@ func generate(info *checker.Info, tests bool, cov *coverPlan) (string, error) {
 	if tests {
 		g.testErrs = map[*types.Func]string{}
 		for _, t := range info.Tests {
-			g.instance(t, nil)
-			// What prints a returned error is generated here, while the
-			// methods it calls can still be queued.
-			if rn, ok := t.Sig.Result.(*types.Named); ok && rn.Origin() == g.resultType && len(rn.Args) == 2 {
-				g.testErrs[t] = g.testErrorText(rn.Args[1], "r.u.v_Err._0", "sb_")
-			}
+			g.queueTest(t)
+		}
+		for _, ct := range info.CtTests {
+			g.queueTest(ct.Func)
 		}
 		for _, b := range info.Benches {
 			g.instance(b, nil)
@@ -398,6 +405,16 @@ func generate(info *checker.Info, tests bool, cov *coverPlan) (string, error) {
 		g.emitMain(&out, mainFn)
 	}
 	return out.String(), nil
+}
+
+// queueTest queues a @test or @ct_test function and, for one that
+// returns a Result, generates what prints its error, while the methods
+// that calls can still be queued.
+func (g *Gen) queueTest(t *types.Func) {
+	g.instance(t, nil)
+	if rn, ok := t.Sig.Result.(*types.Named); ok && rn.Origin() == g.resultType && len(rn.Args) == 2 {
+		g.testErrs[t] = g.testErrorText(rn.Args[1], "r.u.v_Err._0", "sb_")
+	}
 }
 
 // drain emits every queued instance, and what those pull in.
@@ -461,9 +478,13 @@ func (g *Gen) emitTestMain(out *strings.Builder, tests []*types.Func) {
 		g.emitTestMainNoTasks(out, tests)
 		return
 	}
+	g.emitCtCalls(out)
 	out.WriteString("\nstatic const char *dx_test_names[] = {")
 	for _, t := range tests {
 		fmt.Fprintf(out, " \"%s\",", t.Name())
+	}
+	for _, ct := range g.info.CtTests {
+		fmt.Fprintf(out, " \"%s\",", ct.Func.Name())
 	}
 	out.WriteString(" NULL };\n")
 	// The seeds each test asks for, @test(seeds: N), 0 for one that
@@ -490,7 +511,22 @@ func (g *Gen) emitTestMain(out *strings.Builder, tests []*types.Func) {
 		out.WriteString("\t\t\tdx_string m = dx_sb_into_string(&sb_);\n\t\t\tfflush(stdout);\n\t\t\tfprintf(stderr, \"error: %.*s\\n\", (int)m.len, dx_str_data(m));\n")
 		out.WriteString("\t\t\tdx_exit_code = 1;\n\t\t}\n\t\treturn;\n\t}\n")
 	}
+	// A timing test, run as a test: once on each class of input.
+	for i, ct := range g.info.CtTests {
+		fmt.Fprintf(out, "\tif (strcmp(name, \"%s\") == 0) {\n\t\tif (dx_ct_plain(dx_ct_call_%d, %d)) dx_exit_code = 1;\n\t\treturn;\n\t}\n", ct.Func.Name(), i, ct.N)
+	}
 	out.WriteString("\tfprintf(stderr, \"no such test: %s\\n\", name);\n\tdx_exit_code = 2;\n}\n")
+	// Timing tests: dx_ct_time in the runtime measures one.
+	out.WriteString("\nstatic const char *dx_ct_names[] = {")
+	for _, ct := range g.info.CtTests {
+		fmt.Fprintf(out, " \"%s\",", ct.Func.Name())
+	}
+	out.WriteString(" NULL };\n")
+	out.WriteString("static void dx_run_ct(const char *name, double seconds) {\n")
+	for i, ct := range g.info.CtTests {
+		fmt.Fprintf(out, "\tif (strcmp(name, \"%s\") == 0) { dx_exit_code = dx_ct_time(name, dx_ct_call_%d, %d, seconds); return; }\n", ct.Func.Name(), i, ct.N)
+	}
+	out.WriteString("\tfprintf(stderr, \"no such timing test: %s\\n\", name);\n\tdx_exit_code = 2;\n}\n")
 	// Benches: the function runs n iterations; n doubles until a run
 	// takes half a second, and the line gives n and the nanoseconds
 	// per iteration of that run.
@@ -518,8 +554,29 @@ func (g *Gen) emitTestMain(out *strings.Builder, tests []*types.Func) {
 	out.WriteString("#ifdef DX_FUZZ\n\tif (dx_argc >= 3 && strcmp(dx_argv[1], \"--fuzz\") == 0) {\n\t\tdx_fuzz(dx_argv[2], dx_argc - 3, dx_argv + 3);\n\t\treturn;\n\t}\n#endif\n")
 	out.WriteString("\tif (dx_argc == 2 && strcmp(dx_argv[1], \"--list-benches\") == 0) {\n\t\tfor (int i = 0; dx_bench_names[i]; i++) printf(\"%s\\n\", dx_bench_names[i]);\n\t\treturn;\n\t}\n")
 	out.WriteString("\tif (dx_argc == 3 && strcmp(dx_argv[1], \"--bench\") == 0) {\n\t\tdx_run_bench(dx_argv[2]);\n\t\treturn;\n\t}\n")
-	out.WriteString("\tfprintf(stderr, \"usage: %s --list | --list-seeds | --run NAME | --list-benches | --bench NAME | --list-fuzz | --run-fuzz NAME [FILE...]\\n\", dx_argv[0]);\n\tdx_exit_code = 2;\n}\n")
+	out.WriteString("\tif (dx_argc == 2 && strcmp(dx_argv[1], \"--list-ct\") == 0) {\n\t\tfor (int i = 0; dx_ct_names[i]; i++) printf(\"%s\\n\", dx_ct_names[i]);\n\t\treturn;\n\t}\n")
+	out.WriteString("\tif (dx_argc == 4 && strcmp(dx_argv[1], \"--ct\") == 0) {\n\t\tdx_run_ct(dx_argv[2], strtod(dx_argv[3], NULL));\n\t\treturn;\n\t}\n")
+	out.WriteString("\tfprintf(stderr, \"usage: %s --list | --list-seeds | --run NAME | --list-benches | --bench NAME | --list-fuzz | --run-fuzz NAME [FILE...] | --list-ct | --ct NAME SECONDS\\n\", dx_argv[0]);\n\tdx_exit_code = 2;\n}\n")
 	out.WriteString("\nint main(int argc, char **argv) {\n\tdx_init(argc, argv);\n\tdx_run(dx_main_task, NULL);\n}\n")
+}
+
+// emitCtCalls writes dx_ct_call_I for the I-th @ct_test function: it
+// calls the function on its input and returns 1, having said why, when
+// the function returns an error.
+func (g *Gen) emitCtCalls(out *strings.Builder) {
+	for i, ct := range g.info.CtTests {
+		inst := g.fnInsts[g.instKey(ct.Func, nil)]
+		fmt.Fprintf(out, "\nstatic int dx_ct_call_%d(dx_string s) {\n", i)
+		if ct.Func.Sig.Result == nil {
+			fmt.Fprintf(out, "\t%s(s);\n\treturn 0;\n}\n", inst.name)
+			continue
+		}
+		fmt.Fprintf(out, "\t%s r = %s(s);\n\tif (r.tag == 1) {\n", g.cType(ct.Func.Sig.Result), inst.name)
+		out.WriteString("\t\t\tdx_sb sb_ = dx_sb_new();\n")
+		out.WriteString(g.testErrs[ct.Func])
+		out.WriteString("\t\t\tdx_string m = dx_sb_into_string(&sb_);\n\t\t\tfflush(stdout);\n\t\t\tfprintf(stderr, \"error: %.*s\\n\", (int)m.len, dx_str_data(m));\n\t\t\tdx_str_drop(m);\n")
+		out.WriteString("\t\treturn 1;\n\t}\n\treturn 0;\n}\n")
+	}
 }
 
 // emitFuzz writes what runs the @fuzz functions: dx_run_fuzz calls one
@@ -855,6 +912,10 @@ func (g *Gen) mangle(t types.Type) string {
 	case *types.Named:
 		s := g.pkgPrefix(x.Obj.Pkg) + x.Obj.Name()
 		for _, a := range x.Args {
+			if _, ok := a.(*types.UnitArg); ok {
+				// Erased: Vec3[m] is spelled as a Vec3 without units.
+				continue
+			}
 			s += "_" + g.mangle(a)
 		}
 		return s

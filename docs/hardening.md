@@ -265,7 +265,9 @@ What a release build adds, by target:
   the C has stack clash probes.
 - A library (`-buildmode=c-archive`) gets the compile flags, with
   `-fPIC` for `-fPIE` since it may be linked into a shared library,
-  and not the link ones: the program that links it decides.
+  and not the link ones: the program that links it decides. A shared
+  library (`-buildmode=c-shared`) is linked here, so it gets the link
+  ones as well, all but `-pie`, which is a program's.
 - They lead the compiler's arguments, before `$DEOX_CFLAGS`, so that
   `-fno-stack-protector` there wins.
 - The tests `internal/testrun` builds for the Go test suite get none:

@@ -749,6 +749,10 @@ func (p *Parser) parseTypeArg() ast.Type {
 		p.next()
 		return &ast.ConstType{At: pos, Lit: lit}
 	}
+	if p.unitArgAhead() {
+		// Vec3[m/s]: a unit for a parameter U: unit.
+		return &ast.UnitArgType{At: pos, Unit: p.parseUnitExpr()}
+	}
 	first := p.parseType()
 	if !p.is(token.OR) && !p.is(token.ADD) {
 		return first
@@ -767,6 +771,20 @@ func (p *Parser) parseTypeArg() ast.Type {
 			return set
 		}
 	}
+}
+
+// unitArgAhead reports whether a type argument is a unit expression of
+// more than a name: a name or pkg.name followed by *, / or **.
+func (p *Parser) unitArgAhead() bool {
+	if !p.is(token.IDENT) {
+		return false
+	}
+	i := 1
+	if p.peek(1).Kind == token.PERIOD && p.peek(2).Kind == token.IDENT {
+		i = 3
+	}
+	k := p.peek(i).Kind
+	return k == token.MUL || k == token.QUO
 }
 
 // parseBounds parses `A + B + C`.
@@ -1372,7 +1390,7 @@ func (p *Parser) parseOrFallback() ast.Expr {
 // startsExpr reports whether the current token can begin an expression.
 func (p *Parser) startsExpr() bool {
 	switch p.tok.Kind {
-	case token.IDENT, token.INT, token.FLOAT, token.STRING, token.RAWSTRING, token.FSTRING,
+	case token.IDENT, token.INT, token.FLOAT, token.STRING, token.RAWSTRING, token.FSTRING, token.CMDSTRING,
 		token.RUNE, token.TRUE, token.FALSE, token.NIL, token.LPAREN, token.LBRACK,
 		token.SUB, token.NOT, token.TILDE, token.AND, token.MUL, token.LARROW,
 		token.FN, token.IF, token.MATCH, token.CHAN, token.LBRACE, token.REF, token.WEAK,
@@ -1653,6 +1671,10 @@ func (p *Parser) parsePrimary() ast.Expr {
 		lit := p.tok.Lit
 		p.next()
 		return p.parseFString(pos, lit)
+	case token.CMDSTRING:
+		lit := p.tok.Lit
+		p.next()
+		return p.parseCmdLit(pos, lit)
 	case token.LPAREN:
 		p.next()
 		old := p.exprLevel
@@ -1867,12 +1889,17 @@ func (p *Parser) parseMatch() ast.Expr {
 	if p.isWord("type") && p.peek(1).Kind == token.IDENT {
 		// match type f.type: the subject is the handle, named alone. A
 		// variable may be called type, but no expression is a name
-		// followed by a name, so the two words decide.
+		// followed by a name, so the two words decide. match type T,
+		// with no .type, names a type parameter.
 		p.next()
 		m.Type = true
 		id := &ast.Ident{At: p.tok.Pos, Name: p.expectIdent()}
-		p.expect(token.PERIOD)
-		p.expectWord("type")
+		if p.is(token.PERIOD) {
+			p.next()
+			p.expectWord("type")
+		} else {
+			m.Param = true
+		}
 		m.Subject = id
 	} else {
 		m.Own = p.got(token.OWN)
@@ -1975,31 +2002,7 @@ func (p *Parser) parseFString(pos token.Pos, body string) ast.Expr {
 				spec = inner[k+1:]
 				inner = inner[:k]
 			}
-			sub := &Parser{file: p.file, lex: lexer.NewAt([]byte(inner), token.Pos{Line: pos.Line, Col: pos.Col + 2 + i + 1, Offset: pos.Offset + 2 + i + 1})}
-			// An error in the expression is this f-string's error: it
-			// must not unwind past it and take the statement along.
-			var x ast.Expr
-			func() {
-				defer func() {
-					if r := recover(); r != nil {
-						if _, ok := r.(bailout); !ok {
-							panic(r)
-						}
-					}
-				}()
-				sub.next()
-				x = sub.parseExpr()
-				sub.skipNewlines()
-				if !sub.is(token.EOF) {
-					sub.errorExpected("the end of the expression")
-				}
-			}()
-			for _, e := range sub.errors {
-				p.errors = append(p.errors, &Error{File: p.file, Pos: e.Pos, Msg: "in f-string: " + e.Msg})
-			}
-			if x == nil {
-				x = &ast.BasicLit{At: pos, Kind: token.STRING, Lit: ""}
-			}
+			x := p.interpolated(pos, inner, 2+i+1, "in f-string: ")
 			fs.Parts = append(fs.Parts, &ast.FStringPart{X: x, Spec: spec})
 			i = j - 1
 		default:
@@ -2008,6 +2011,99 @@ func (p *Parser) parseFString(pos token.Pos, body string) ast.Expr {
 	}
 	flush()
 	return fs
+}
+
+// interpolated parses the expression inner of an interpolation that
+// starts off bytes after pos, the start of its literal, with a
+// sub-parser. An error in it is the literal's, prefixed with what: it
+// must not unwind past it and take the statement along.
+func (p *Parser) interpolated(pos token.Pos, inner string, off int, what string) ast.Expr {
+	sub := &Parser{file: p.file, lex: lexer.NewAt([]byte(inner), token.Pos{Line: pos.Line, Col: pos.Col + off, Offset: pos.Offset + off})}
+	var x ast.Expr
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				if _, ok := r.(bailout); !ok {
+					panic(r)
+				}
+			}
+		}()
+		sub.next()
+		x = sub.parseExpr()
+		sub.skipNewlines()
+		if !sub.is(token.EOF) {
+			sub.errorExpected("the end of the expression")
+		}
+	}()
+	for _, e := range sub.errors {
+		p.errors = append(p.errors, &Error{File: p.file, Pos: e.Pos, Msg: what + e.Msg})
+	}
+	if x == nil {
+		x = &ast.BasicLit{At: pos, Kind: token.STRING, Lit: ""}
+	}
+	return x
+}
+
+// parseCmdLit splits a command literal's body into its text, as
+// written, and its interpolations (docs/commands.md). A single-quoted
+// part is text, braces included; the checker splits the text into
+// words and operators.
+func (p *Parser) parseCmdLit(pos token.Pos, body string) ast.Expr {
+	cl := &ast.CmdLit{At: pos, Raw: body}
+	start := 0
+	flush := func(end int) {
+		if end > start {
+			cl.Parts = append(cl.Parts, &ast.CmdPart{Off: start, Text: body[start:end]})
+		}
+	}
+	quoted := false
+	for i := 0; i < len(body); i++ {
+		c := body[i]
+		switch {
+		case quoted:
+			if c == '\\' && i+1 < len(body) && body[i+1] == '"' {
+				i++
+			} else if c == '\'' {
+				quoted = false
+			}
+		case c == '\'':
+			quoted = true
+		case c == '\\':
+			i++
+		case (c == '{' || c == '}') && i+1 < len(body) && body[i+1] == c:
+			i++
+		case c == '{':
+			flush(i)
+			depth, j := 1, i+1
+			for j < len(body) && depth > 0 {
+				switch body[j] {
+				case '{':
+					depth++
+				case '}':
+					depth--
+				case '"', '\'':
+					j = skipQuoted(body, j)
+				}
+				j++
+			}
+			inner, off := body[i+1:j-1], i+1
+			part := &ast.CmdPart{Off: i}
+			if strings.HasPrefix(inner, "..") {
+				part.Spread = true
+				inner, off = inner[2:], off+2
+			}
+			if k := topLevelColon(inner); k >= 0 {
+				part.Spec = inner[k+1:]
+				inner = inner[:k]
+			}
+			part.X = p.interpolated(pos, inner, 4+off, "in cmd literal: ")
+			cl.Parts = append(cl.Parts, part)
+			i = j - 1
+			start = j
+		}
+	}
+	flush(len(body))
+	return cl
 }
 
 // skipQuoted returns the index of the quote that closes the string or

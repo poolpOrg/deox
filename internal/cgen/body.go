@@ -2342,6 +2342,8 @@ func (g *Gen) genExpr0(e ast.Expr, consume bool) string {
 		return g.genLit(x)
 	case *ast.FString:
 		return g.genFString(x, consume)
+	case *ast.CmdLit:
+		return g.genExpr(g.info.Erased[x], consume) // the block that builds its Pipeline
 	case *ast.UnaryExpr:
 		return g.genUnary(x, consume)
 	case *ast.BinaryExpr:
@@ -4411,6 +4413,9 @@ func (g *Gen) patternCond(p ast.Pattern, t types.Type, path string) string {
 }
 
 func (g *Gen) genMatch(x *ast.MatchExpr, consume bool) string {
+	if x.Param {
+		return g.genMatchTypeParam(x, consume)
+	}
 	if x.Type {
 		return g.genMatchType(x, consume)
 	}

@@ -179,7 +179,7 @@ struct Price {
     pub price: decimal.Decimal
 }
 
-struct When {
+struct Instant {
     pub at: time.Date
 }
 
@@ -191,10 +191,10 @@ struct When {
         Ok(_)  => panic("38 digits at scale 1")
         Err(e) => assert(e.message() == "frame: the value of column \"price\" at row 0 does not fit", e.message())
     }
-    let mut ws = List[When]()
-    ws.push(When{ at: time.date(2262, 4, 11) })
-    ws.push(When{ at: time.date(2263, 1, 1) })
-    match from_rows[When](ws) {
+    let mut ws = List[Instant]()
+    ws.push(Instant{ at: time.date(2262, 4, 11) })
+    ws.push(Instant{ at: time.date(2263, 1, 1) })
+    match from_rows[Instant](ws) {
         Ok(_)  => panic("2263 in i64 nanoseconds")
         Err(e) => assert(e.message() == "frame: the value of column \"at\" at row 1 does not fit", e.message())
     }

@@ -417,36 +417,3 @@ func isSimdKey(key string) (recv, name string, ok bool) {
 	}
 	return "", "", false
 }
-
-// vecIn reports whether t holds a Simd or a Mask by value: a function
-// that touches one is compiled by the C generator under the LLVM
-// backend, whose IR has no vector lowering yet (docs/simd.md step 5).
-func vecIn(t types.Type) bool {
-	for i := 0; t != nil && i < 32; i++ {
-		switch x := t.(type) {
-		case *types.Named:
-			if types.IsSimd(x) || types.IsMask(x) {
-				return true
-			}
-			if on := x.Origin(); on != nil && len(x.Args) == 1 && on.Obj != nil && on.Obj.Name() == "Option" {
-				t = x.Args[0]
-				continue
-			}
-			return false
-		case *types.Array:
-			t = x.Elem
-		case *types.Ptr:
-			t = x.Elem
-		case *types.Tuple:
-			for _, e := range x.Elems {
-				if vecIn(e) {
-					return true
-				}
-			}
-			return false
-		default:
-			return false
-		}
-	}
-	return false
-}

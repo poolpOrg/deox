@@ -463,3 +463,170 @@ struct Payment {
     assert(back.amount == p.amount && back.at.equals(p.at), "both kept exact")
     return Ok
 }
+
+let schema_v1: string = "create table users (id integer primary key, name text not null);\n-- a comment; with a semicolon\ninsert into users (name) values ('a;b');"
+let schema_v2: string = "alter table users add column email text;\ncreate trigger users_named after insert on users begin\n    update users set email = new.name || '@example.com' where id = new.id;\nend;\n/* trailing */"
+
+fn columns_of(db: sql.Conn, table: string) -> List[string] {
+    let mut out = List[string]()
+    let mut rows = db.query("select name from pragma_table_info(?) order by cid", [sql.text(table)]) or return out
+    while let Ok(Some(row)) = rows.next() { out.push(row.text(0) or "") }
+    return out
+}
+
+@test fn migrations_bring_a_fresh_database_to_the_last_version() -> Result[(), sql.Error] {
+    let db = open_memory()?
+    let list = [sql.migration(1, "users", schema_v1), sql.migration(2, "email", schema_v2)]
+    sql.migrate(db, list)?
+    assert(strings.join(columns_of(db, "users"), ",") == "id,name,email", "both applied")
+    assert(count(db, "users") == 1 && count(db, "deox_migrations") == 2, "the semicolon in a string and a comment split nothing")
+    discard db.exec("insert into users (name) values ('ann')", [])?
+    let row = db.query_row("select email from users where name = 'ann'", [])?
+    assert(row.text(0)? == "ann@example.com", "the trigger's body, kept whole")
+    // A second run does nothing.
+    sql.migrate(db, list)?
+    assert(count(db, "deox_migrations") == 2 && count(db, "users") == 2, "nothing applied twice")
+    let v = db.query_row("select version, name from deox_migrations order by version desc", [])?
+    assert(v.int(0)? == 2 && v.text(1)? == "email", "the last one recorded")
+    return Ok
+}
+
+@test fn a_failing_migration_leaves_the_one_before_it_applied() -> Result[(), sql.Error] {
+    let db = open_memory()?
+    let list = [
+        sql.migration(1, "users", schema_v1),
+        sql.migration(2, "broken", "create table half (x integer);\ninsert into nowhere values (1);"),
+        sql.migration(3, "email", schema_v2),
+    ]
+    match sql.migrate(db, list) {
+        Ok(_)  => panic("a migration into a missing table: no error")
+        Err(e) => {
+            assert(e.kind.format() == "database", e.message())
+            assert(strings.contains(e.text, "migration 2 (broken) failed, and the database is at the one before it: no such table: nowhere"), e.message())
+        }
+    }
+    assert(count(db, "deox_migrations") == 1 && count(db, "users") == 1, "migration 1 stays")
+    assert(columns_of(db, "half").len() == 0, "the first statement of migration 2 was rolled back with it")
+    assert(columns_of(db, "users").len() == 2, "migration 3 was not tried")
+    return Ok
+}
+
+fn refused(db: sql.Conn, list: []sql.Migration, want: string) {
+    match sql.migrate(db, list) {
+        Ok(_)  => panic(f"{want}: no error")
+        Err(e) => assert(e.kind.format() == "arguments" && e.text == want, e.message())
+    }
+}
+
+@test fn a_changed_migration_and_a_newer_database_are_refused() -> Result[(), sql.Error] {
+    let db = open_memory()?
+    sql.migrate(db, [sql.migration(1, "users", schema_v1), sql.migration(2, "email", schema_v2)])?
+    refused(db, [sql.migration(1, "users", schema_v1 + "\n"), sql.migration(2, "email", schema_v2)], "migration 1 (users) was changed after it was applied: give it back the text it was applied with, and put the change in a new migration")
+    refused(db, [sql.migration(1, "users", schema_v1)], "the database is at migration 2 (email), which the list does not have: a newer program migrated it; run that one, or add the migration to the list")
+    refused(db, [sql.migration(2, "email", schema_v2), sql.migration(1, "users", schema_v1)], "migration 1 (users) comes after migration 2 (email): list the migrations by increasing version, each once")
+    assert(count(db, "deox_migrations") == 2, "nothing was applied")
+    return Ok
+}
+
+struct User {
+    @tag("sql", "user_id")
+    pub id: int
+    pub name: string
+    pub email: Option[string]
+}
+
+struct ByEmail { pub email: string }
+struct ByName { pub name: string }
+struct NewUser {
+    pub name: string
+    pub email: Option[string]
+}
+
+let users_schema: string = "create table users (user_id integer primary key, name text not null, email text)"
+
+let insert_user = sql.query[NewUser, sql.NoRow]("insert into users (name, email) values (:name, :email)")
+let user_by_email = sql.query[ByEmail, User]("select user_id, name, email from users where email = :email")
+let users_named = sql.query[ByName, User]("select user_id, name, email from users where name = :name order by user_id")
+let all_users = sql.query[sql.NoParams, User]("select * from users order by user_id")
+
+@test fn queries_run_bound_to_their_types() -> Result[(), sql.Error] {
+    let db = open_memory()?
+    sql.migrate(db, [sql.migration(1, "users", users_schema)])?
+    let r = insert_user.exec(db, NewUser{ name: "ada", email: Some("ada@example.com") })?
+    assert(r.last_insert_id == 1, "exec")
+    discard insert_user.exec(db, NewUser{ name: "ada", email: None })?
+    let u = user_by_email.one(db, ByEmail{ email: "ada@example.com" })?
+    assert(u.id == 1 && u.name == "ada", "one")
+    match user_by_email.one(db, ByEmail{ email: "nobody" }) {
+        Ok(_)  => panic("one of no row: no error")
+        Err(e) => assert(e.kind.format() == "norows", e.message())
+    }
+    assert(user_by_email.optional(db, ByEmail{ email: "nobody" })?.is_none(), "optional, none")
+    assert(user_by_email.optional(db, ByEmail{ email: "ada@example.com" })?.is_some(), "optional, some")
+    assert(users_named.all(db, ByName{ name: "ada" })?.len() == 2, "all")
+    let mut rows = all_users.rows(db, sql.NoParams{})?
+    let mut n = 0
+    while let Some(_) = rows.scan[User]()? { n += 1 }
+    assert(n == 2, "rows, one at a time")
+    // The same queries inside a transaction.
+    let in_tx = db.transaction(fn(tx) {
+        discard insert_user.exec(tx, NewUser{ name: "bob", email: None })?
+        return Ok(all_users.all(tx, sql.NoParams{})?.len())
+    })?
+    assert(in_tx == 3 && all_users.all(db, sql.NoParams{})?.len() == 3, "through a Tx")
+    return Ok
+}
+
+struct Contact {
+    pub name: string
+    pub phone: string
+}
+
+@test fn a_check_finds_what_does_not_fit() -> Result[(), sql.Error] {
+    let db = open_memory()?
+    sql.migrate(db, [sql.migration(1, "users", users_schema)])?
+    insert_user.check(db)?
+    user_by_email.check(db)?
+    all_users.check(db)?
+    let missing = sql.query[ByName, Contact]("select name from users where name = :name")
+    let unnamed = sql.query[ByName, User]("select user_id, name, email from users where name = :name and email = :email")
+    let twice = sql.query[sql.NoParams, User]("select u.user_id, u.name, v.email, u.email from users u, users v")
+    let gone = sql.query[sql.NoParams, User]("select * from accounts")
+    expect_check(missing.check(db), "column", "the query returns no column phone, which field phone of the row reads: select it, or tag the field with the column's name")
+    expect_check(unnamed.check(db), "arguments", "parameter 2 of the statement is given by no field of the parameters: write it as :field, naming a field, or tag the field with @tag(\"sql\", ...)")
+    expect_check(twice.check(db), "column", "the query returns 2 columns named email, which field email of the row reads: give all but one another name with as")
+    match sql.check_all(db, [
+        insert_user.checker(),
+        missing.checker(),
+        unnamed.checker(),
+        twice.checker(),
+        gone.checker(),
+    ]) {
+        Ok(_)  => panic("check_all: no error")
+        Err(e) => {
+            assert(strings.starts_with(e.text, "4 queries do not fit the database:\n"), e.text)
+            for want in [
+                "no column phone",
+                "parameter 2 of the statement",
+                "2 columns named email",
+                "select * from accounts:\n    no such table: accounts",
+            ] {
+                assert(strings.contains(e.text, want), f"{want} in {e.text}")
+            }
+        }
+    }
+    sql.check_all(db, [
+        insert_user.checker(),
+        user_by_email.checker(),
+        users_named.checker(),
+        all_users.checker(),
+    ])?
+    return Ok
+}
+
+fn expect_check(r: Result[(), sql.Error], kind: string, want: string) {
+    match r {
+        Ok(_)  => panic(f"{want}: no error")
+        Err(e) => assert(e.kind.format() == kind && strings.contains(e.text, ":\n    " + want), e.message())
+    }
+}

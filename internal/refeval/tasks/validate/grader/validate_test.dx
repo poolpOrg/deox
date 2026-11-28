@@ -1,0 +1,27 @@
+import "strings"
+
+@test fn squares() -> Result[(), Error] {
+    assert(check(3)? == 9, "3")
+    assert(check(0)? == 0, "0")
+    let mut xs = List[int]()
+    for i in 1..=100 { xs.push(i) }
+    let got = check_all(xs)?
+    assert(got == 338350, f"sum of squares: {got}")
+    assert(check_all(List[int]())? == 0, "none")
+    return Ok
+}
+
+@test fn negative() {
+    match check(-4) {
+        Ok(_)  => panic("-4")
+        Err(e) => assert(e.message() == "negative: -4", e.message())
+    }
+    let mut xs = List[int]()
+    xs.push(1)
+    xs.push(-2)
+    xs.push(3)
+    match check_all(xs) {
+        Ok(v)  => panic(f"an error, not {v}")
+        Err(e) => assert(strings.starts_with(e.message(), "negative: -2"), e.message())
+    }
+}

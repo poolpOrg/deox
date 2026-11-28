@@ -154,6 +154,8 @@ func Satisfies(t, req Type) bool {
 		return IsOrdered(t)
 	case "numeric":
 		return IsNumeric(t)
+	case "float":
+		return IsFloatMarker(t)
 	case "formattable":
 		return formattable(t)
 	default:
@@ -207,7 +209,7 @@ func formattable(t Type) bool {
 		return formattable(x.Elem)
 	case *TypeParam:
 		for _, b := range x.InterfaceBounds() {
-			if it, ok := b.Underlying().(*Interface); ok && (it.Marker == "formattable" || it.Marker == "numeric") {
+			if it, ok := b.Underlying().(*Interface); ok && (it.Marker == "formattable" || MarkerImplies(it.Marker, "numeric")) {
 				return true
 			}
 		}

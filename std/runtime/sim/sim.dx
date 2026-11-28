@@ -1,0 +1,40 @@
+// What a test sees of the simulator (docs/simulation.md): the network
+// that deox test -sched runs it against.
+//
+//   let net = sim.network()
+//   net.latency(1 * time.millisecond, 50 * time.millisecond)
+//
+// Under the simulator every socket is in memory and nothing leaves the
+// process: a listener is an address in the network's table, and what
+// one end of a connection writes reaches the other after a latency the
+// seed draws, on the virtual clock. A name resolves once something
+// listens or binds on it ("a:7000"), localhost is 127.0.0.1 and then
+// ::1, a dial to an address nobody listens on is refused, and a name
+// nobody bound is io.Error.NotFound. Outside the simulator the network
+// is the host's, and these calls change nothing, so that a test that
+// sets them runs either way.
+
+@build(os != "none" && os != "wasi")
+
+import "time"
+
+/// The simulated network of this run; there is one.
+@copyable
+pub struct Network { }
+
+/// The network the test runs against.
+pub fn network() -> Network {
+    return Network{}
+}
+
+/// Every delivery from here on, a connection's, a write's or a
+/// datagram's, takes a latency the seed draws between min and max,
+/// both included. A connection's bytes still arrive in the order they
+/// were written; two datagrams may not. Until this is called, the
+/// bounds are 10 microseconds and a millisecond.
+pub fn (n: Network) latency(min: time.Duration, max: time.Duration) {
+    assert(min >= 0 as time.Duration && max >= min, "sim.Network.latency needs 0 <= min <= max")
+    set_latency(min.nanos(), max.nanos())
+}
+
+@builtin fn set_latency(min: int, max: int)
