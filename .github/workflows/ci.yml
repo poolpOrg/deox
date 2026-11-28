@@ -163,6 +163,11 @@ jobs:
           echo "$RUNNER_TEMP/wasm/wasmtime-v51.0.0-x86_64-linux" >> "$GITHUB_PATH"
           echo "$RUNNER_TEMP/wasm/binaryen-version_130/bin" >> "$GITHUB_PATH"
           echo "WASI_SYSROOT=$RUNNER_TEMP/wasm/wasi-sysroot-34.0" >> "$GITHUB_ENV"
+          # libclang-rt-18-dev-wasm32 has the builtins for wasm32-wasi,
+          # and clang 18 looks for wasm32-wasip1's under lib/wasip1.
+          rt="$(clang -print-resource-dir)/lib"
+          sudo mkdir -p "$rt/wasip1"
+          sudo ln -sf "$rt/wasi/libclang_rt.builtins-wasm32.a" "$rt/wasip1/libclang_rt.builtins-wasm32.a"
       - name: What is installed
         run: |
           for tool in cc gcc clang ld.lld wasm-ld gdb lldb valgrind musl-gcc qemu-aarch64-static qemu-system-x86_64 qemu-system-aarch64 aarch64-linux-gnu-gcc file wasmtime wasm-opt wasm-merge node; do
