@@ -1351,4 +1351,13 @@ static inline unsigned __int128 dx_ct_lt_u128(unsigned __int128 a, unsigned __in
 	return ((~a & b) | ((~a | b) & (a - b))) >> 127;
 }
 
+#if defined(__wasm__)
+/* std/js's table of the page's values (docs/js.md): a js.Value is a
+ * slot of the host's, released when it is dropped, taken a second time
+ * when it is copied; live is how many are held. */
+__attribute__((import_module("deox_js"), import_name("release"))) void dx_js_release(int32_t slot);
+__attribute__((import_module("deox_js"), import_name("dup"))) int32_t dx_js_dup(int32_t slot);
+__attribute__((import_module("deox_js"), import_name("live"))) int32_t dx_js_live(void);
+#endif
+
 #endif /* DX_CORE_H */

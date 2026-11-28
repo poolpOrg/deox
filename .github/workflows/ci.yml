@@ -145,8 +145,8 @@ jobs:
       # wasm ($DEOX_WASM_CLANG) while clang 18 stays the LLVM backend's;
       # binaryen's wasm-opt and wasm-merge build a module with tasks
       # (Ubuntu's has no wasm-merge that takes them). Each release is
-      # pinned and checked against its digest. node with JavaScript
-      # Promise Integration runs TestWeb.
+      # pinned and checked against its digest. node runs TestWeb,
+      # with and without JavaScript Promise Integration.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '26'

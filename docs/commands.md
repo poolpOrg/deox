@@ -1,8 +1,8 @@
 # Commands as literals: a design sketch
 
-Status: a sketch, not a decision. Steps 1 and 4 of "How it would be
-built", streams and pipelines in the library and the script cache,
-are done; steps 2, 3, 5 and 6, the literal, script mode, reaping
+Status: a sketch, not a decision. Steps 1, 2 and 4 of "How it would
+be built", streams and pipelines in the library, the literal and the
+script cache, are done; steps 3, 5 and 6, script mode, reaping
 without polling and the lint, are not. It is written to find out whether deoxlang can
 replace a shell script for the work shell scripts are used for,
 running other programs and wiring them together, with shell injection
@@ -99,8 +99,9 @@ On the literal's text, outside braces:
   interpolations: `--out={path}` and `{host}:/srv/backup/` are one
   argument each, the text and the value joined.
 - `'...'` is text taken as it is: no interpolation, no operator, no
-  escape. `cmd"awk '{print $1}' {file}"` passes awk its program
-  unchanged, as sh would.
+  escape but `\"`, the quote, which the literal's own quotes leave no
+  other way to write. `cmd"awk '{print $1}' {file}"` passes awk its
+  program unchanged, as sh would.
 - The escapes of a string literal apply outside single quotes (`\"`,
   `\\`, `\t`), and `\'` is an apostrophe.
 - `{{` and `}}` are braces, as in an f-string (SYNTAX.md §19).
@@ -408,6 +409,44 @@ Each step stands alone, with its own test:
    stages, arguments and redirections, and every error above with its
    message; a cmd/deox test that runs `cmd"printf %s {x}"` with `x`
    holding spaces, quotes, `;` and a leading `-`.
+
+   *Done.* The lexer reads `cmd"` as a `CMDSTRING` when nothing of a
+   name comes before it, as it reads an f-string, except that a
+   single-quoted part is text, braces included. The parser makes a
+   `CmdLit` of the text as written and the interpolations, `{x}` and
+   `{..xs}`, each with its spec. internal/checker/cmdlit.go splits the
+   text into words and operators, then into stages, and gives the
+   errors above, the first of a literal only, since what follows a
+   mistake in sh's syntax, the `)` of a `$(`, is seldom one of its
+   own. It then lowers the literal to a block that builds the
+   Pipeline with `process.command`, a field set for each word in the
+   order written, so that the interpolations are evaluated left to
+   right, and `process.pipeline`; the block is checked as any code is,
+   `Info.Erased` maps the literal to it, and both backends compile the
+   block, so neither has code of its own for the literal. Its names
+   hold a `·`, which no program can spell. A word is a string literal,
+   or an f-string of its text and interpolations; `{..xs}` is a for
+   loop that pushes each element formatted. Two of the errors are
+   given where the block is checked, with the literal's text: a list
+   written `{x}`, in the f-string's check, and `{..n}` of a value that
+   is not a list, an array or a slice, in the for loop's. The literal
+   takes the name os/process is imported under, an alias included,
+   and a package-level `let` may be one. The formatter keeps the text
+   as written and formats the interpolations, the language server
+   counts a literal as a use of the process import, and the
+   tree-sitter grammar, vim and VS Code read it. Found on the way: a
+   stage whose file of a redirection could not be opened was
+   `NotFound` of the program, as posix_spawn's ENOENT is; it is now
+   `Io`, "cannot open PATH". `TestCmdLiterals` (internal/checker) is a
+   table of literals and their stages, every error with its message
+   and position, and the literal without the import;
+   `TestCmdLiteralChecks` accepts an alias, values of each kind, and
+   `cmd` as a name; `TestCmdLiteralArguments` (cmd/deox) runs
+   testdata/cmdlit.dx under both backends with arguments that hold
+   spaces, quotes, `;`, `&&`, `$HOME`, `*`, backquotes, an empty one
+   and a leading `-`, each reaching printf as it is, and a pipe, a
+   redirection to a file and two failing stages; posix_test.dx has
+   the missing file.
 3. **Script mode.** The parser accepts statements in a file whose
    first line is `#!`; the checker gives them the implicit `main`; the
    driver runs any file that starts with `#!` (cmd/deox/help.go).

@@ -1147,6 +1147,28 @@ func (p *printer) expr(e ast.Expr) string {
 		}
 		sb.WriteString(`"`)
 		return sb.String()
+	case *ast.CmdLit:
+		// The text is kept as written: its quotes and spaces are the
+		// command's.
+		var sb strings.Builder
+		sb.WriteString(`cmd"`)
+		for _, part := range e.Parts {
+			if part.X == nil {
+				sb.WriteString(part.Text)
+				continue
+			}
+			sb.WriteString("{")
+			if part.Spread {
+				sb.WriteString("..")
+			}
+			sb.WriteString(p.expr(part.X))
+			if part.Spec != "" {
+				sb.WriteString(":" + part.Spec)
+			}
+			sb.WriteString("}")
+		}
+		sb.WriteString(`"`)
+		return sb.String()
 	case *ast.UnaryExpr:
 		return e.Op.String() + p.expr(e.X)
 	case *ast.BinaryExpr:
