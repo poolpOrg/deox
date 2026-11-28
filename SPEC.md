@@ -273,8 +273,18 @@ mutable locals, a local is assigned after the statement when every
 block writes it, a block that reads a `Secret` writes only secrets
 (§4.6), and a build for an architecture with no block is an error.
 What the instructions do is the author's, as a C function's is.
-Implementation status: checked; neither backend compiles it yet
-(docs/asm.md, step 2).
+A block may not name the stack, frame and instruction pointers, nor
+the registers LLVM keeps as a base pointer, `rbx` on amd64 and `x19`
+on arm64: a block that writes one, as `cpuid` writes `rbx`, saves it
+by hand in a register of its own. Without `options(nomem)` the
+compilers write memory back before the block and read it again after;
+without `preserves_flags` the flags are lost; without `nostack` an
+amd64 block runs below the red zone. A block is never removed, nor
+moved across another, a `volatile` access or an atomic.
+Implementation status: the C backend compiles the amd64 and arm64
+blocks, and under `-backend=llvm` a function with `asm` is compiled
+in the C unit (docs/asm.md, step 3); riscv64's are checked and not
+compiled (step 5).
 
 ### 2.8 Deterministic cleanup
 

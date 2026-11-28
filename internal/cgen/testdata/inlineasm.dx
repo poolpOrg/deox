@@ -1,0 +1,420 @@
+// Inline assembly (docs/asm.md, step 2): blocks whose results
+// deoxlang can check, the same on amd64 and arm64.
+
+@bits(u64) struct Flags { carry: bool, zero: bool, _: u62 }
+
+struct Pair { lo: u32, hi: u32 }
+
+/// The bytes of a word reversed: an inout.
+fn swap64(x: u64) -> u64 {
+    let mut v = x
+    unsafe {
+        asm {
+            amd64 {
+                "bswap {v}"
+                v = inout(reg) v
+                options(nomem, nostack, preserves_flags)
+            }
+            arm64 {
+                "rev {v}, {v}"
+                v = inout(reg) v
+                options(nomem, nostack, preserves_flags)
+            }
+        }
+    }
+    return v
+}
+
+/// The same in 32 bits: the placeholder is the register's low half.
+fn swap32(x: u32) -> u32 {
+    let mut v: u32
+    unsafe {
+        asm {
+            amd64 {
+                "bswap {v}"
+                v = inout(reg) x => v
+                options(nomem, nostack, preserves_flags)
+            }
+            arm64 {
+                "rev {v}, {v}"
+                v = inout(reg) x => v
+                options(nomem, nostack, preserves_flags)
+            }
+        }
+    }
+    return v
+}
+
+/// The leading zeros of a word that is not zero.
+fn clz(x: u64) -> u64 {
+    let mut n: u64
+    unsafe {
+        asm {
+            amd64 {
+                "bsr {n}, {x}"
+                "xor {n}, 63"
+                x = in(reg) x
+                n = out(reg) n
+                options(nomem, nostack)
+            }
+            arm64 {
+                "clz {n}, {x}"
+                x = in(reg) x
+                n = out(reg) n
+                options(nomem, nostack, preserves_flags)
+            }
+        }
+    }
+    return n
+}
+
+/// The bits set in a word: arm64 counts them in a vector register it
+/// clobbers.
+fn popcount(x: u64) -> u64 {
+    let mut n: u64
+    unsafe {
+        asm {
+            amd64 {
+                "popcnt {n}, {x}"
+                x = in(reg) x
+                n = out(reg) n
+                options(nomem, nostack)
+            }
+            arm64 {
+                "fmov d0, {x}"
+                "cnt v0.8b, v0.8b"
+                "addv b0, v0.8b"
+                "umov {n:w}, v0.b[0]"
+                x = in(reg) x
+                n = out(reg) n
+                clobber("v0")
+                options(nomem, nostack, preserves_flags)
+            }
+        }
+    }
+    return n
+}
+
+/// An add in each width, each placeholder printed as wide as its type.
+fn add8(a: u8, b: u8) -> u8 {
+    let mut s = a
+    unsafe {
+        asm {
+            amd64 {
+                "add {s}, {b}"
+                s = inout(reg) s
+                b = in(reg) b
+                options(nomem, nostack)
+            }
+            arm64 {
+                "add {s}, {s}, {b}"
+                s = inout(reg) s
+                b = in(reg) b
+                options(nomem, nostack, preserves_flags)
+            }
+        }
+    }
+    return s
+}
+
+fn add16(a: u16, b: u16) -> u16 {
+    let mut s = a
+    unsafe {
+        asm {
+            amd64 {
+                "add {s}, {b}"
+                s = inout(reg) s
+                b = in(reg) b
+                options(nomem, nostack)
+            }
+            arm64 {
+                "add {s}, {s}, {b}"
+                s = inout(reg) s
+                b = in(reg) b
+                options(nomem, nostack, preserves_flags)
+            }
+        }
+    }
+    return s
+}
+
+fn add32(a: u32, b: u32) -> u32 {
+    let mut s = a
+    unsafe {
+        asm {
+            amd64 {
+                "add {s}, {b}"
+                s = inout(reg) s
+                b = in(reg) b
+                options(nomem, nostack)
+            }
+            arm64 {
+                "add {s}, {s}, {b}"
+                s = inout(reg) s
+                b = in(reg) b
+                options(nomem, nostack, preserves_flags)
+            }
+        }
+    }
+    return s
+}
+
+fn add64(a: u64, b: u64) -> u64 {
+    let mut s = a
+    unsafe {
+        asm {
+            amd64 {
+                "add {s}, {b}"
+                s = inout(reg) s
+                b = in(reg) b
+                options(nomem, nostack)
+            }
+            arm64 {
+                "add {s}, {s}, {b}"
+                s = inout(reg) s
+                b = in(reg) b
+                options(nomem, nostack, preserves_flags)
+            }
+        }
+    }
+    return s
+}
+
+/// Through the modifiers: the low byte, the low 16 and 32 bits and the
+/// whole register of 64-bit operands, into a lateout that may share an
+/// input's register.
+fn modifiers(a: u64, b: u64) -> u64 {
+    let mut lo8: u64 = 0
+    let mut lo16: u64 = 0
+    let mut lo32: u64
+    let mut all: u64
+    unsafe {
+        asm {
+            amd64 {
+                "xor {l8:e}, {l8:e}"
+                "mov {l8:l}, {a:l}"
+                "add {l8:l}, {b:l}"
+                "xor {l16:e}, {l16:e}"
+                "mov {l16:x}, {a:x}"
+                "add {l16:x}, {b:x}"
+                "mov {l32:e}, {a:e}"
+                "add {l32:e}, {b:e}"
+                "lea {all:r}, [{a:r} + {b:r}]"
+                a = in(reg) a
+                b = in(reg) b
+                l8 = out(reg) lo8
+                l16 = out(reg) lo16
+                l32 = out(reg) lo32
+                all = lateout(reg) all
+                options(nomem, nostack)
+            }
+            arm64 {
+                "add {l8:w}, {a:w}, {b:w}"
+                "and {l8:w}, {l8:w}, #0xff"
+                "add {l16:w}, {a:w}, {b:w}"
+                "and {l16:w}, {l16:w}, #0xffff"
+                "add {l32:w}, {a:w}, {b:w}"
+                "add {all:x}, {a:x}, {b:x}"
+                a = in(reg) a
+                b = in(reg) b
+                l8 = out(reg) lo8
+                l16 = out(reg) lo16
+                l32 = out(reg) lo32
+                all = lateout(reg) all
+                options(nomem, nostack, preserves_flags)
+            }
+        }
+    }
+    return lo8 + lo16 + lo32 + all
+}
+
+/// The high word of a product: an explicit register beside a class
+/// one, and a register lost.
+fn mulhi(a: u64, b: u64) -> u64 {
+    let mut hi: u64
+    unsafe {
+        asm {
+            amd64 {
+                "mul {b}"
+                b = in(reg) b
+                inout("rax") a => _
+                out("rdx") hi
+                options(nomem, nostack)
+            }
+            arm64 {
+                "umulh {h}, x9, {b}"
+                in("x9") a
+                b = in(reg) b
+                h = out(reg) hi
+                options(nomem, nostack, preserves_flags)
+            }
+        }
+    }
+    return hi
+}
+
+/// Floats, in a register of each float class.
+fn fadd(a: f64, b: f32) -> f64 {
+    let mut s = a
+    let mut t = b
+    unsafe {
+        asm {
+            amd64 {
+                "addsd {s}, {s}"
+                "addss {t}, {t}"
+                s = inout(xmm_reg) s
+                t = inout(xmm_reg) t
+                options(nomem, nostack, preserves_flags)
+            }
+            arm64 {
+                "fadd {s}, {s}, {s}"
+                "fadd {t}, {t}, {t}"
+                s = inout(vreg) s
+                t = inout(vreg) t
+                options(nomem, nostack, preserves_flags)
+            }
+        }
+    }
+    return s + t as f64
+}
+
+/// Floats in explicit registers.
+fn twice(x: f64) -> f64 {
+    let mut y: f64
+    unsafe {
+        asm {
+            amd64 {
+                "movsd xmm2, xmm1"
+                "addsd xmm2, xmm1"
+                in("xmm1") x
+                out("xmm2") y
+                options(nomem, nostack, preserves_flags)
+            }
+            arm64 {
+                "fadd d2, d1, d1"
+                in("v1") x
+                out("v2") y
+                options(nomem, nostack, preserves_flags)
+            }
+        }
+    }
+    return y
+}
+
+/// A store through a pointer operand: the block writes memory.
+fn store(p: *mut u64, v: u64) {
+    unsafe {
+        asm {
+            amd64 {
+                "mov qword ptr [{p}], {v}"
+                p = in(reg) p
+                v = in(reg) v
+                options(preserves_flags)
+            }
+            arm64 {
+                "str {v}, [{p}]"
+                p = in(reg) p
+                v = in(reg) v
+                options(nostack, preserves_flags)
+            }
+        }
+    }
+}
+
+/// A @bits struct and a field of a local, in and out.
+fn bits(f: Flags) -> u64 {
+    let mut g = f
+    let mut p = Pair{ lo: 0, hi: 0 }
+    unsafe {
+        asm {
+            amd64 {
+                "xor {g}, 3"
+                "mov {lo}, 7"
+                g = inout(reg) g
+                lo = out(reg) p.lo
+                options(nomem, nostack)
+            }
+            arm64 {
+                "eor {g}, {g}, #3"
+                "mov {lo}, #7"
+                g = inout(reg) g
+                lo = out(reg) p.lo
+                options(nomem, nostack, preserves_flags)
+            }
+        }
+    }
+    let mut n: u64 = 0
+    if g.carry { n = n + 1 }
+    if g.zero { n = n + 10 }
+    return n + p.lo as u64 * 100
+}
+
+/// A secret in, and so a secret out.
+fn next(k: Secret[u64]) -> Secret[u64] {
+    let mut m: Secret[u64] = 0 as u64
+    unsafe {
+        asm {
+            amd64 {
+                "lea {m}, [{k} + 1]"
+                k = in(reg) k
+                m = out(reg) m
+                options(nomem, nostack, preserves_flags)
+            }
+            arm64 {
+                "add {m}, {k}, #1"
+                k = in(reg) k
+                m = out(reg) m
+                options(nomem, nostack, preserves_flags)
+            }
+        }
+    }
+    return m
+}
+
+/// Something only the machine knows: cpuid leaf 0's vendor, which
+/// writes rbx and so saves it by hand, and arm64's counter frequency.
+fn machine() -> bool {
+    let mut b: u64 = 0
+    let mut c: u64 = 0
+    let mut d: u64 = 0
+    unsafe {
+        asm {
+            amd64 {
+                "mov {t}, rbx"
+                "cpuid"
+                "xchg {t}, rbx"
+                t = out(reg) b
+                inout("rax") 0 as u64 => _
+                out("rcx") c
+                out("rdx") d
+                options(nomem)
+            }
+            arm64 {
+                "mrs {b}, cntfrq_el0"
+                "mov {c}, {b}"
+                "mov {d}, {b}"
+                b = out(reg) b
+                c = out(reg) c
+                d = out(reg) d
+                options(nomem, nostack, preserves_flags)
+            }
+        }
+    }
+    return b != 0 && c != 0 && d != 0
+}
+
+fn main() {
+    print(f"swap64 {swap64(0x0102030405060708)}")
+    print(f"swap32 {swap32(0x01020304)}")
+    print(f"clz {clz(1)} {clz(0xff)} {clz(1 << 63)}")
+    print(f"popcount {popcount(0)} {popcount(0xff00ff)} {popcount(0xffffffffffffffff)}")
+    print(f"add {add8(250, 10)} {add16(65530, 10)} {add32(4294967290, 10)} {add64(1 << 63, 1 << 63)}")
+    print(f"modifiers {modifiers(0x1_0000_00ff, 0x1_0000_ff01)}")
+    print(f"mulhi {mulhi(1 << 63, 6)} {mulhi(0xffffffffffffffff, 0xffffffffffffffff)}")
+    print(f"fadd {fadd(1.25, 0.5)} {twice(1.5)}")
+    let mut x: u64 = 0
+    unsafe { store(&x, 42) }
+    print(f"store {x}")
+    print(f"bits {bits(Flags.from_bits(1))} {declassify(next(41 as u64))}")
+    print(f"machine {machine()}")
+}
