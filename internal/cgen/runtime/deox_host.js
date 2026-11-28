@@ -20,11 +20,15 @@
 // Files live in memory, under the one preopened directory, /, from the
 // files option on; they are gone when the run ends, and `run` returns
 // them with the status, as result.files. Standard input is the stdin
-// option. Sleeping and fetch suspend the module through JavaScript
-// Promise Integration (WebAssembly.Suspending), so the page goes on
-// while a program waits; where JSPI is missing a sleep waits in a loop
-// and fetch is an error. What WASI asks that a page has no notion of is
-// ENOSYS.
+// option. A module with tasks is entered through dx_web_start in place
+// of _start: when no task is ready its scheduler returns, saying how
+// long until the first sleeper wakes, and a timer calls dx_web_resume,
+// so the page goes on while its tasks sleep, in any browser
+// (docs/web-event-loop.md). A module without tasks sleeps, and any
+// module fetches, by suspending through JavaScript Promise Integration
+// (WebAssembly.Suspending); where JSPI is missing that sleep waits in a
+// loop and fetch is an error. What WASI asks that a page has no notion
+// of is ENOSYS.
 
 const ERR = {
   SUCCESS: 0, ACCES: 2, BADF: 8, EXIST: 20, INVAL: 28, IO: 29, ISDIR: 31, LOOP: 32,
@@ -607,10 +611,19 @@ export async function run(wasm, opts = {}) {
   }
   const instance = await WebAssembly.instantiate(module, imports);
   memory = instance.exports.memory;
-  const start = jspi ? WebAssembly.promising(instance.exports._start) : instance.exports._start;
+  const enter = (f) => (jspi ? WebAssembly.promising(f) : f);
+  const ex = instance.exports;
   let code = 0;
   try {
-    await start();
+    if (typeof ex.dx_web_start === "function") {
+      // The scheduler's idle is the page's: it returns the nanoseconds
+      // to wait, and ends the program through proc_exit, which throws.
+      const resume = enter(ex.dx_web_resume);
+      for (let wait = await enter(ex.dx_web_start)(); ; wait = await resume()) {
+        await sleep(Number(wait) / 1e6);
+      }
+    }
+    await enter(ex._start)();
   } catch (e) {
     if (e instanceof Exit) code = e.code;
     else if (e instanceof WebAssembly.RuntimeError) code = 134; // a panic's abort, as on a system

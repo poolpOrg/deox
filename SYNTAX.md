@@ -555,7 +555,7 @@ fn decode[T: fields[int | string | Decode]](raw: json.Value) -> Result[T, Error]
         for f in fields[T] {
             let v = raw.get(f.tag("json") or f.name) or return Err(missing(f.name))
             f: match type f.type {
-                int    => int(v.as_number() or return Err(wrong(f.name)))
+                int    => (v.as_number() or return Err(wrong(f.name))) as int
                 string => v.as_string() or return Err(wrong(f.name))
                 Decode => f.type.decode(v)?
             }
@@ -574,7 +574,7 @@ fn count[T: fields[int | List[E: Show]]](v: T) -> int {
     for f in fields[T] {
         n += match type f.type {
             int           => 1
-            List[E: Show] => int(f.get(v).len())
+            List[E: Show] => f.get(v).len() as int
         }
     }
     return n
@@ -900,7 +900,7 @@ let UART: size = 0x0900_0000
 unsafe {
     let fr = ffi.ptr_at[u32](UART + 0x18)
     while (volatile.read(fr) & 0x20) != 0 { }       // the FIFO is full
-    volatile.write(ffi.ptr_at[u32](UART), u32(b))
+    volatile.write(ffi.ptr_at[u32](UART), b as u32)
 
     atomic.store(&ready, 1, atomic.Order.Release)
     let old = atomic.fetch_add(&count, 1, atomic.Order.Relaxed)
@@ -1308,7 +1308,7 @@ enum Op {
     Jump
 }
 
-let code = u8(Op.Jump)                    // 2
+let code = Op.Jump as u8                  // 2
 let op = Op.from_ordinal(code)            // Option[Op]: None when out of range
 for i in 0..Op.count() { ... }            // 3 variants
 ```

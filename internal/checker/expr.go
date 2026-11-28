@@ -2756,6 +2756,10 @@ func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) 
 				return c.invalidOp(e.At)
 			}
 		}
+		if tp, ok := t.(*types.TypeParam); ok && !c.hasDefault(t) {
+			c.errorf(e.At, "%s has no default value: only a numeric type parameter has one, its zero; bound it, %s: numeric, or take the value as an argument", tp, tp)
+			return c.invalidOp(e.At)
+		}
 		if !c.hasDefault(t) {
 			c.errorf(e.At, "%s has no default value; construct it with its fields", t)
 			return c.invalidOp(e.At)
@@ -2939,6 +2943,9 @@ func asciiRune(lit string) bool {
 
 // hasDefault reports whether T() is meaningful.
 func (c *Checker) hasDefault(t types.Type) bool {
+	if tp, ok := t.(*types.TypeParam); ok {
+		return types.IsNumeric(tp)
+	}
 	switch u := types.Underlying(t).(type) {
 	case *types.Basic:
 		return u.Kind != types.Never

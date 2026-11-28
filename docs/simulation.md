@@ -1,11 +1,13 @@
 # Deterministic simulation testing: a design sketch
 
 Status: a sketch, being built step by step. Steps 1 and 2 of "How it
-would be built" are done, the rest is not decided; the *Done* paragraphs say
-what was built and how it is tested. It is written to find out whether
-`deox test` can run a concurrent program's tests so that a failing
-interleaving of its tasks is found by a seed, reproduced from it, and
-made small, and how much of the runtime that asks to replace.
+would be built", the scheduler and the virtual clock, are done, and
+their *Done* paragraphs say what was built and how it is tested; steps
+3 to 8 are not built, so there is no `deox test -sched` yet. It is
+written to find out whether `deox test` can run a concurrent
+program's tests so that a failing interleaving of its tasks is found
+by a seed, reproduced from it, and made small, and how much of the
+runtime that asks to replace.
 
 ## Why
 
@@ -30,8 +32,9 @@ xorshift that `dx_select` draws its starting case from, seeded by
 `dx_init` from `DEOX_SEED` (a zero is ignored). The state is one word
 that every worker reads and writes with relaxed atomics, so with more
 than one worker the draws are shared out in whatever order the threads
-reach it, and a seeded run still differs from the next. No test or
-document mentions the variable. The WebAssembly scheduler
+reach it, and a seeded run still differs from the next. No test
+mentions the variable; SPEC §6.4 now documents it, and that its draws
+repeat only with one worker. The WebAssembly scheduler
 (`runtime/deox_tasks.c`) is on one thread and its `dx_rand` starts from
 a constant, so it repeats its select choices, but it cannot be seeded,
 it runs its queue in order, and it sleeps on the real clock.
@@ -119,7 +122,10 @@ panic ("every task is waiting, and nothing can wake one"). What it does
 not have natively is the switch, which is Asyncify's there. A native
 build gives it `dx_ctx_switch`, the hosted runtime's own assembly, and
 the task's stack from the hosted stack pool, so the prologue check and
-the panic trace work as they do in a hosted build.
+the panic trace work as they do in a hosted build. As built (step 1),
+less of `deox_tasks.c` was needed: only its mutex is taken, and the
+channels, `select`, wait groups and sleepers are the hosted code, whose
+locks nothing contends on one thread.
 
 Three changes to that policy:
 

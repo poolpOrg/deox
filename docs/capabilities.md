@@ -1,8 +1,9 @@
 # Capabilities per package: a design sketch
 
-Status: a sketch, not a decision. Steps 1 and 2 are built: `@builtin`
+Status: a sketch, not a decision. Steps 1 and 2 are done: `@builtin`
 is the standard library's alone, and the checker records what each
-function uses; nothing is enforced yet. It is
+function uses. Steps 3 to 7 are not built: there is no `deox audit`,
+no `allow` line, and nothing is enforced yet. It is
 written to find out whether the checker can tell, from the source
 alone, what each dependency of a program can do to the world outside
 it, and refuse a build where a dependency can do more than its
@@ -128,17 +129,18 @@ more is refused.
 ## The roots, in the standard library
 
 The standard library is where every capability starts. Its roots are
-listed in one table in the checker, by package and function, and a
-test fails when a `@builtin` or an `extern "c"` of the library is
-missing from it. From the library as it is:
+listed in one table in the checker (internal/checker/caps_roots.go),
+by package and function, and a test fails when a `@builtin` or an
+`extern "c"` of the library is missing from it. From the library as it
+is:
 
 | capability | roots |
 |---|---|
-| `fs` | `os`: `open`, `open_with`, `create`, `append`, `read_file`, `write_file`, `remove`, `stat`, `lstat`, `list_dir`, `read_dir`, `mkdir`, `rmdir`, `rename`, `chmod`, `chown`, `lchown`, `symlink`, `read_link`, `hard_link`, `truncate`, `set_modified`, `mkfifo`, `sync_dir`, `cwd`, `chdir`; `database/sqlite`: `open`, `open_with`; `runtime`: `start_cpu_profile`, `write_heap_profile` |
+| `fs` | `os`: `open`, `open_with`, `create`, `append`, `read_file`, `write_file`, `remove`, `stat`, `lstat`, `list_dir`, `read_dir`, `mkdir`, `rmdir`, `rename`, `chmod`, `chown`, `lchown`, `symlink`, `read_link`, `hard_link`, `truncate`, `set_modified`, `mkfifo`, `sync_dir`, `cwd`, `chdir`; `database/sqlite`: `open`, `open_with`; `runtime`: `start_cpu_profile`, `write_heap_profile`; `crypto/tls`: the C functions that load the files a `tls.Config` names |
 | `net` | `net`: `listen`, `dial`, `dial_until`, `bind_udp`; `web`: `request` |
-| `process` | `os/process`: `Command.start`; `os/pty`: its spawn; `os`: `env`, `kill`, `notify`; `os/term`: `window_changes` |
-| `clock` | `time`: `unix_nanos` and the local offset |
-| `random` | `crypto/rand`: `bytes`; `math/random`: `entropy` |
+| `process` | `os/process` and `os/pty`: the builtin `rt_spawn`, which `Command.start` and `pty.start` call; `os`: `env`, `kill`, `notify`; `os/term`: `window_changes` |
+| `clock` | `time`: `unix_nanos`, `local_offset` |
+| `random` | `crypto/rand`: `bytes`; `math/random`: `entropy`; `os`: `entropy` |
 
 Everything else in the library is computed from these: `os.walk`,
 `os.glob`, `os.copy_file` and `time.load_zone` use `fs` because they
@@ -191,7 +193,7 @@ those of the package that wrote it:
 ```dx fragment
 // example.com/cache
 pub interface Store {
-    fn save(key: string, value: string) -> Result[(), io.Error]
+    fn save(mut, key: string, value: string) -> Result[(), io.Error]
 }
 
 pub fn remember[S: Store](s: mut S, key: string, value: string) -> Result[(), io.Error] {

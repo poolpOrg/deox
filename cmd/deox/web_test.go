@@ -28,6 +28,28 @@ if (!r.jspi) throw new Error("no JSPI");
 process.exitCode = r.code;
 `
 
+// nodeRunnerNoJSPI runs a module as nodeRunner does, in a page without
+// JavaScript Promise Integration as far as the host can tell, and
+// counts the ticks of a page timer while it runs: none means the
+// module held the page.
+const nodeRunnerNoJSPI = `delete WebAssembly.Suspending;
+delete WebAssembly.promising;
+const { run } = await import("./deox_host.js");
+import { readFileSync } from "node:fs";
+const [wasm, ...args] = process.argv.slice(2);
+let ticks = 0;
+const timer = setInterval(() => ticks++, 5);
+const r = await run(readFileSync(wasm), {
+  args: ["prog", ...args],
+  stdout: (t) => process.stdout.write(t),
+  stderr: (t) => process.stderr.write(t),
+});
+clearInterval(timer);
+if (r.jspi) throw new Error("JSPI is still there");
+if (ticks === 0) throw new Error("the page's timer never ran");
+process.exitCode = r.code;
+`
+
 // TestWeb builds with deox web and runs the module under node with the
 // host it writes: an example's selftest prints what it prints under
 // wasmtime, and a program with tasks sleeps, reads the files the page
@@ -55,14 +77,18 @@ func TestWeb(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(out, "run.mjs"), []byte(nodeRunner), 0o644); err != nil {
 			t.Fatal(err)
 		}
+		if err := os.WriteFile(filepath.Join(out, "nojspi.mjs"), []byte(nodeRunnerNoJSPI), 0o644); err != nil {
+			t.Fatal(err)
+		}
 		return out
 	}
-	node := func(site string, args ...string) (string, error) {
-		cmd := exec.Command("node", append([]string{"run.mjs", "app.wasm"}, args...)...)
+	nodeWith := func(runner, site string, args ...string) (string, error) {
+		cmd := exec.Command("node", append([]string{runner, "app.wasm"}, args...)...)
 		cmd.Dir = site
 		out, err := cmd.CombinedOutput()
 		return string(out), err
 	}
+	node := func(site string, args ...string) (string, error) { return nodeWith("run.mjs", site, args...) }
 	t.Run("diff", func(t *testing.T) {
 		src, _ := filepath.Abs(filepath.Join("..", "..", "examples", "diff.dx"))
 		s := site(t, src, "diff")
@@ -189,6 +215,40 @@ export function note(x) { console.log("note " + x); }
 		got, err = node(s)
 		if err == nil || !strings.Contains(got, `main/app_wasi.js has no exported function neg, which the program declares extern "js"`) {
 			t.Errorf("without the export: %v\n%s", err, got)
+		}
+	})
+	// Tasks that sleep, in a page without JSPI: the scheduler returns to
+	// the page's event loop, which resumes it, and the page's own timer
+	// ticks meanwhile. With JSPI it prints the same.
+	t.Run("nojspi", func(t *testing.T) {
+		src := filepath.Join(dir, "sleeps.dx")
+		text := `import "time"
+
+fn main() {
+    let c = chan int()
+    for i in 0..3 {
+        let tx = c.copy()
+        spawn fn() {
+            time.sleep(time.milliseconds(20 * (3 - i)))
+            tx <- i
+        }
+    }
+    let mut order = 0
+    for _ in 0..3 { order = order * 10 + (<-c or 9) }
+    time.sleep(time.milliseconds(30))
+    print(f"woke in order {order}")
+}
+`
+		if err := os.WriteFile(src, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		s := site(t, src, "sleeps")
+		const want = "woke in order 210\n"
+		for _, runner := range []string{"run.mjs", "nojspi.mjs"} {
+			got, err := nodeWith(runner, s)
+			if err != nil || got != want {
+				t.Errorf("under node, %s: %v\n%s\nwant:\n%s", runner, err, got, want)
+			}
 		}
 	})
 }

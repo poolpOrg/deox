@@ -152,7 +152,7 @@ func asyncify(in, out, tmp string) error {
 	}
 	async := filepath.Join(tmp, "async.wasm")
 	if o, err := exec.Command("wasm-opt", "-g", "--asyncify", "--pass-arg=asyncify-imports@dx.park",
-		"--pass-arg=asyncify-removelist@dx_wasm_schedule,main,__main_argc_argv,__original_main,_start",
+		"--pass-arg=asyncify-removelist@dx_wasm_schedule,dx_web_start,dx_web_resume,main,__main_argc_argv,__original_main,_start",
 		in, "-o", async).CombinedOutput(); err != nil {
 		return fmt.Errorf("asyncify failed:\n%s", o)
 	}
