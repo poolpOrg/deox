@@ -1889,10 +1889,22 @@ returns a copy. <code>s.wait()</code> takes the scope by own, parks until
 every child has ended, and returns <code>Ok</code> or the first error a child
 returned; the first child to fail cancels its siblings, and the errors
 after it are dropped. <code>h.take()</code> takes the handle by own and returns the
-child's value; it panics when the child failed or has not ended, so it
-is called after <code>s.wait()?</code>. A block left without <code>wait</code>, by <code>?</code>,
-<code>return</code>, <code>break</code> or <code>continue</code>, runs the scope's destructor, which
-cancels the children, waits for them and drops what they returned.
+child's value, and is called after <code>s.wait()?</code>. A block left without
+<code>wait</code>, by <code>?</code>, <code>return</code>, <code>break</code> or <code>continue</code>, runs the scope's
+destructor, which cancels the children, waits for them and drops what
+they returned. The checker holds a scope to four rules, each refusal
+saying what to write. A <code>Scope</code> is bound only by <code>with</code>: not by <code>let</code>,
+not by an <code>own</code> parameter, not in a field; a function that starts
+tasks in its caller's scope takes the scope by borrow. Every path that
+falls off the end of the <code>with</code> body has called <code>s.wait()</code>; the paths
+that leave by <code>?</code>, <code>return</code>, <code>break</code>, <code>continue</code> or a panic need not.
+<code>h.take()</code> of a handle bound from <code>s.start</code>, or called on the <code>start</code>
+itself, is refused where some path to it has not waited; a handle the
+checker does not trace to its scope, one kept in a list, panics at
+run time when its child failed or has not ended. And
+<code>task.Scope[E].new()</code> needs <code>task.Error</code> to lift into <code>E</code> (§7.2): <code>E</code>
+is <code>Error</code>, or an enum with a variant whose one payload is
+<code>task.Error</code>, so that a cancellation has somewhere to go.
 Cancellation is seen by asking: <code>task.check()</code> returns
 <code>Err(task.Error.Cancelled)</code> in a task of a cancelled scope and
 <code>task.cancelled()</code> says so as a bool, both false outside a scope; no
@@ -1900,9 +1912,8 @@ parking operation observes it yet. A child's result and error need not
 be shareable: a child is taken off its scope's count only once it has
 returned, collected its cycles and dropped its closure, so when <code>wait</code>
 returns nothing of the child refers to what it handed over. Not built
-yet: the static checks on <code>wait</code> and <code>take</code>, cancellation at park
-points, deadlines and nesting, and borrowing from the enclosing frame
-(docs/scopes.md, steps 2 to 7).</p>
+yet: cancellation at park points, deadlines and nesting, and borrowing
+from the enclosing frame (docs/scopes.md, steps 3 to 7).</p>
 <p>**<code>@noblock</code> is a checked promise that a function never parks.** A
 function declared <code>@noblock</code> (SYNTAX.md §16) may reach nothing that
 parks the task or waits for another thread: a send, a receive, a

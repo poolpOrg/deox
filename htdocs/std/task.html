@@ -142,8 +142,9 @@ has waited.</p>
 <div class="method">
 <pre>pub fn (h: own <a href="#Handle">Handle</a>[T]) take() -&gt; T</pre>
 <p>The task&#39;s result. Call it after the scope&#39;s wait()? has returned:
-every task has then succeeded. A handle of a task that failed, or
-that has not ended, panics.</p>
+every task has then succeeded. The checker refuses a take before
+the wait where it sees which scope the handle is of; a handle of a
+task that failed, or that has not ended, panics.</p>
 </div>
 </main>
 

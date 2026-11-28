@@ -28,9 +28,9 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>scopes.md</b></nav>
 <main>
 <h1 id="structured-concurrency-a-design-sketch"><a href="#structured-concurrency-a-design-sketch">Structured concurrency: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. Step 1 of "How it would be built"
-is done, and its <em>Done</em> paragraph says what was built and how it is
-tested; steps 2 to 7 are not implemented. The scope's spawn, first
+<p>Status: a sketch, not a decision. Steps 1 and 2 of "How it would be
+built" are done, and their <em>Done</em> paragraphs say what was built and
+how it is tested; steps 3 to 7 are not implemented. The scope's spawn, first
 sketched as <code>s.spawn(f)</code>, is built as <code>s.start(f)</code>, since <code>spawn</code> is a
 keyword; the text below uses the built name. The sketch was written to
 find out whether a task can be given a lexical lifetime in deoxlang,
@@ -394,11 +394,42 @@ and <code>examples/wordcount.dx</code>,
 whose tasks return each file's <code>Result</code> as their value and whose
 report now comes in the order of its arguments.</p>
 </li>
-<li><strong>The static checks:</strong> <code>wait</code> on every path that falls off the
+<li>
+<p><strong>The static checks:</strong> <code>wait</code> on every path that falls off the
 block, <code>take</code> after <code>wait</code>, a <code>Scope</code> only in a <code>with</code>, the lift of
 <code>task.Error</code> into <code>E</code>. Touches <code>internal/checker/stmt.go</code>
 (<code>withStmt</code>) and the move tracking it already does per path. Test:
-each message above, and its fix accepted.</li>
+each message above, and its fix accepted.</p>
+<p><em>Done.</em> In <code>internal/checker/scopes.go</code>, hooked from <code>withStmt</code>,
+<code>letStmt</code>, the parameters of <code>checkBody</code>, the struct fields and the
+call of a function. Whether a scope has waited rides on the move
+tracking: <code>with</code> puts a marker for the scope among the moved
+variables, <code>s.wait()</code> takes it out, and since the paths' moves are
+joined as a union, the marker is there wherever some path has not
+waited; branches, <code>match</code>, <code>or</code>, loops and their <code>break</code> and
+<code>continue</code> need nothing of their own. A body that falls off its end
+with the marker there is refused at its closing brace, and a
+<code>take()</code> of a handle bound from <code>s.start</code>, or of the <code>start</code> call
+itself, where the marker is there. A handle the checker cannot trace
+(pushed into a list, as wordcount's are) is not checked and still
+panics at run time when taken early. A <code>Scope</code> bound by <code>let</code>, taken
+by an <code>own</code> parameter or held in a field is refused, outside std/task
+itself; a borrowed parameter is allowed, so a helper may start tasks
+in its caller's scope. And <code>Scope[E].new()</code> is refused when the
+error conversion of <code>?</code> (§7.2) does not take a <code>task.Error</code> into
+<code>E</code>; a type parameter <code>E</code> is not checked. The messages are the ones
+above, with the names of the program; the one for an <code>own</code>
+parameter and the one for a field are new. Tested by
+<code>TestScopeChecks</code> (<code>internal/checker/scopes_test.go</code>): each refusal
+whole, and beside it the code its message asks for accepted (a wait
+on one branch only and then on both, a <code>match</code> on <code>wait</code>, leaving by
+<code>return</code>, <code>break</code> and <code>continue</code>, a take before and after the wait
+and on a path where only one branch waited, the <code>let</code>, the <code>own</code> and
+the borrowed parameter, the field, an error with and without a
+<code>task.Error</code> variant). <code>TestTaskScopes</code>' cases now wait, and
+std/task's test of leaving without wait leaves only by <code>continue</code>
+and <code>break</code>, since falling off is now refused.</p>
+</li>
 <li><strong>Cancellation at park points.</strong> The task's context in <code>dx_task</code>,
 <code>dx_park</code> and the I/O calls' stop, receive, send, sleep and select
 as listed. Touches <code>runtime/deox.c</code> and <code>runtime/deox_tasks.c</code>.
