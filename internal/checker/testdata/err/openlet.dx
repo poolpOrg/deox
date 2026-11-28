@@ -1,0 +1,21 @@
+// A let or mut without a type does not settle what a variant
+// constructor left open, and nothing after it does either: there is
+// no inference across statements.
+
+fn main() {
+    let x = Err("e")                    // ERROR "cannot infer the T of Err(...) here; annotate the variable, let x: Result[T, string] = ..."
+    match x {
+        Err(s) => print(s)
+        _ => {}
+    }
+    let y = None                        // ERROR "cannot infer the T of None here; annotate the variable, let y: Option[T] = ..."
+    mut z = Ok(1)                       // ERROR "cannot infer the E of Ok(...) here; annotate the variable, mut z: Result[int, E] = ..."
+    z = Ok(2)
+    let a: Result[int, string] = Err("e")
+    let b: Option[int] = None
+    let c = Some(1)
+    discard a
+    discard b
+    discard c
+    discard y
+}

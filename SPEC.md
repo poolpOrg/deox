@@ -1017,7 +1017,9 @@ array length is still a literal or a parameter, not an expression:
 **Inference.** Type arguments are inferred from the value arguments and from
 the expected type when there is one, so a constructor assigned to an
 annotated variable needs none. When neither suffices they are written. No
-inference across statements.
+inference across statements: `let x = Err("e")` and `let y = None` are
+errors, since nothing in the statement says the `T` they leave open; annotate
+the variable, `let x: Result[int, string] = Err("e")`.
 
 **Deliberately absent:**
 
