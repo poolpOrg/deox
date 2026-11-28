@@ -148,7 +148,9 @@ type Info struct {
 	Effects map[*types.Func]Effect
 	// Erased maps x * m and x / s, a number and a unit's name, to the
 	// number: the unit is attached or stripped by the checker, and the
-	// backends compile the operand alone (docs/units.md).
+	// backends compile the operand alone (docs/units.md). It maps
+	// T.rescale(x) to x times the factor, a multiplication the checker
+	// builds, or to x when the factor is one.
 	Erased map[ast.Expr]ast.Expr
 }
 

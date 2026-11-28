@@ -460,6 +460,12 @@ func (c *Checker) assignTo(op *operand, want types.Type, what string, pos token.
 		c.errorf(pos, "%s", hint)
 		return want
 	}
+	if hint == "" && !op.isUntyped() {
+		if sh := scaleHint(want, op.typ); sh != "" {
+			// f64[km] where f64[m] is wanted (docs/units.md).
+			hint = ": " + sh
+		}
+	}
 	c.errorf(pos, "cannot use %s as %s in %s%s%s%s", c.describe(op), want, what, c.sliceHint(op, want), staticsHint(want), hint)
 	return want
 }
@@ -1780,6 +1786,10 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 				return op
 			}
 		}
+		if e.Sel == "rescale" {
+			// A change of scale between units (docs/units.md).
+			return &operand{mode: convfn, typ: x.typ, conv: e.Sel, pos: e.At}
+		}
 		if e.Sel == "truncate" || e.Sel == "saturate" {
 			// The non-trapping narrowing conversions (SPEC §4.4).
 			if !types.IsInteger(x.typ) {
@@ -2566,6 +2576,9 @@ func (c *Checker) intOp(callee *operand, e *ast.CallExpr) *operand {
 
 // conversion handles T(x) and T(), and T.truncate(x) and T.saturate(x).
 func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) *operand {
+	if callee.conv == "rescale" {
+		return c.rescale(callee, e)
+	}
 	if _, _, ok := IntOp(callee.conv); ok {
 		return c.intOp(callee, e)
 	}
@@ -2619,6 +2632,10 @@ func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) 
 		// A conversion changes the number, never a unit into another:
 		// f64[m](x) attaches m to a plain x or converts a number that
 		// has m, and nothing turns seconds into metres.
+		if hint := scaleHint(t, x.typ); hint != "" {
+			c.errorf(x.pos, "cannot convert %s to %s: a conversion does not change a scale, and %s", x.typ, t, hint)
+			return c.invalidOp(e.At)
+		}
 		c.errorf(x.pos, "cannot convert %s to %s: the units differ by %s; a conversion keeps a unit or attaches one to a plain number, so strip it first, x as %s (docs/units.md)", x.typ, t, ux.Div(ut), types.WithUnit(types.Underlying(x.typ).(*types.Basic), nil))
 		return c.invalidOp(e.At)
 	}

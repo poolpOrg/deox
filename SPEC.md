@@ -1246,9 +1246,26 @@ with a unit has the arithmetic but is not `numeric`: a generic body
 checked once could not tell that a square metre is not a metre.
 Units are erased before code generation: `f64[m]` is a `double` to
 both backends, to C and to a debugger, so a program with units
-compiles to the code of the same program without them. Scaled units,
-`unit km = 1000 * m` and `rescale`, unit parameters and `std/units/si`
-are the sketch's later steps and are refused until built.
+compiles to the code of the same program without them.
+
+A **scaled unit**, `unit km = 1000 * m`, `unit eur_cent = EUR / 100`
+or `unit deg = (math.pi / 180.0) * rad`, is a symbol of its own:
+`f64[km]` and `f64[m]` are two types, and `+`, a comparison, an
+assignment or `as` between them is refused with how they relate, `1
+km is 1000 m`, and the edit, `f64[m].rescale(x)`. Its factor is
+positive and constant: number literals and package-level `let`s of
+constant numbers, joined by `*`, `/` and `**`; a number has no other
+place in a unit, so `f64[1000 * m]` is refused. `T.rescale(x)` changes
+the scale: `x`'s unit and `T`'s are one dimension once every scaled
+unit is replaced by its definition, and the value is multiplied by the
+ratio of their factors, computed exactly and rounded once to `T`, so
+`f64[m / s].rescale(v)` of an `f64[km / h]` multiplies by 1000/3600.
+The number is not converted, `T` and `x` are one numeric type, and a
+constant `x` takes `T`'s. On an integer the ratio is an integer and the
+multiplication traps on overflow (§4.3); a ratio below one, the way
+from cents back to euros, is refused, since it would drop a remainder.
+Unit parameters and `std/units/si` are the sketch's later steps and
+are refused until built.
 
 ### 3.4 Default arguments and variadic parameters
 

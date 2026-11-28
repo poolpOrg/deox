@@ -3500,6 +3500,9 @@ func (g *Gen) methodInstance(recvT types.Type, name string, fn *types.Func, bind
 }
 
 func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
+	if inner := g.info.Erased[x]; inner != nil {
+		return g.genExpr(inner, consume) // T.rescale(x): x times a factor
+	}
 	ci := g.info.Calls[x]
 	if ci == nil {
 		g.unsupported("call at " + x.At.String())

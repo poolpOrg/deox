@@ -1,6 +1,7 @@
 package types
 
 import (
+	"math/big"
 	"sort"
 	"strconv"
 	"strings"
@@ -28,6 +29,12 @@ type UnitSym struct {
 	Vec UnitVec
 	// Base says the unit is a base unit, a dimension of its own.
 	Base bool
+	// A scaled unit, unit km = 1000 * m, is a symbol of its own, as a
+	// base unit is: Vec is itself, and Factor and Def say what it is a
+	// scale of, Factor times the vector Def over units that are not
+	// scaled. Factor is nil for any other unit.
+	Factor *big.Rat
+	Def    UnitVec
 }
 
 // NewUnitSym creates a unit object; its vector is set when it is resolved.
@@ -38,7 +45,11 @@ func NewUnitSym(name string, pos token.Pos, pkg *Package, pub bool) *UnitSym {
 func (u *UnitSym) Name() string   { return u.name }
 func (u *UnitSym) Pos() token.Pos { return u.pos }
 
-// UnitTerm is one base unit and its exponent.
+// Scaled reports whether u is a scaled unit, unit km = 1000 * m.
+func (u *UnitSym) Scaled() bool { return u.Factor != nil }
+
+// UnitTerm is one symbol of a vector, a base unit or a scaled one, and
+// its exponent.
 type UnitTerm struct {
 	Base *UnitSym
 	Exp  int
@@ -116,6 +127,36 @@ func (v UnitVec) Pow(n int) UnitVec {
 		out = append(out, UnitTerm{t.Base, t.Exp * n})
 	}
 	return out.normalize()
+}
+
+// Expand replaces every scaled unit of v by its definition: the factor
+// the units' scales multiply to, and the vector over units that are not
+// scaled. Two units of one dimension at two scales, km and m, expand to
+// one vector, and the ratio of their factors is what rescale multiplies
+// by.
+func (v UnitVec) Expand() (*big.Rat, UnitVec) {
+	f := big.NewRat(1, 1)
+	var out UnitVec
+	for _, t := range v {
+		if !t.Base.Scaled() {
+			out = out.Mul(UnitVec{t})
+			continue
+		}
+		out = out.Mul(t.Base.Def.Pow(t.Exp))
+		n := t.Exp
+		if n < 0 {
+			n = -n
+		}
+		p := big.NewRat(1, 1)
+		for i := 0; i < n; i++ {
+			p.Mul(p, t.Base.Factor)
+		}
+		if t.Exp < 0 {
+			p.Inv(p)
+		}
+		f.Mul(f, p)
+	}
+	return f, out
 }
 
 // Equal reports whether two units are the same dimension.

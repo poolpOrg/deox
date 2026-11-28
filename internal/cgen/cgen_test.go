@@ -288,6 +288,16 @@ func TestPrograms(t *testing.T) {
 			wantOut: "true true 4358.42\n1 2 4\n450.163 451.163 103\n102.5 2.5 10\n2 3 true false\n21 3 21 -7 3\n",
 		},
 		{
+			file:    "rescale.dx",
+			wantOut: rescaleWant,
+		},
+		{
+			file:      "rescale.dx",
+			args:      []string{"overflow"},
+			wantExit:  -1,
+			wantPanic: "integer overflow in *",
+		},
+		{
 			file:    "simd.dx",
 			wantOut: simdWant,
 		},
@@ -1416,6 +1426,8 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/params.dx", must: true},
 		{file: "../checker/testdata/ok/clayout.dx", must: true},
 		{file: "../checker/testdata/ok/units.dx", must: true},
+		{file: "../checker/testdata/ok/rescale.dx", must: true},
+		{file: "../checker/testdata/ok/rescale.dx", args: []string{"overflow"}, must: true},
 		{file: "../checker/testdata/ok/simd.dx", must: true},
 		{file: "../checker/testdata/ok/evalorder2.dx", must: true},
 		{file: "../checker/testdata/ok/mathsame.dx", must: true},
@@ -1665,3 +1677,8 @@ func TestLLVMBackend(t *testing.T) {
 		})
 	}
 }
+
+// rescaleWant is what ok/rescale.dx prints under both backends: km to
+// m, km/h to m/s, degrees to radians, millimetres to metres on an f32,
+// and euros to cents on an i64, each by the exact factor.
+const rescaleWant = "12500 13000\n25 25 90\n1 true\n0.0025 2.5e-06\n1200 3649 500\n12500 0.25 3\n"
