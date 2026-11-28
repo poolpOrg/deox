@@ -3056,14 +3056,19 @@ start with it, and a ClientConn that many tasks send requests over;
 header blocks, streams, resets, control frames and windows are
 bounded, server push is refused, and a response's trailers go in a
 last header block after its body); `quic` (RFC 9000's wire
-format and RFC 9001's packet protection so far, docs/quic.md:
+format, RFC 9001's packet protection and its TLS 1.3 handshake so
+far, docs/quic.md:
 variable-length integers, packet headers up to the packet number,
 every frame and the transport parameters, each encoded and parsed, a
 malformed one refused with the code a connection closes with; the
 keys of a TLS 1.3 secret and the Initial ones, payloads sealed under
 AES-GCM or ChaCha20-Poly1305 and headers masked, packet numbers
 shortened and recovered, the Retry integrity tag and key update, a
-packet that does not open dropped); `websocket` (RFC 6455 over a
+packet that does not open dropped; a TLS 1.3 handshake in deoxlang
+without records, fed and polled by encryption level, on x25519 or
+P-256 and a server's RSA, ECDSA or Ed25519 certificate verified by
+`x509`, carrying ALPN and the transport parameters, a peer's mistake
+refused with CRYPTO_ERROR and its alert); `websocket` (RFC 6455 over a
 connection an http handler takes over, or one dialed: accept and
 upgrade with an Origin check and subprotocols, dial, a Conn that
 reads messages while any number of tasks write through its Sender,
