@@ -185,9 +185,11 @@ it, and `deox doc -html -o site std` builds a site of all of it.
 - **Numbers:** `math`, `math/bigint`, `math/decimal` for money,
   `math/random`, `tensor`, n-dimensional arrays of numbers, and
   `literal`, the shapes a type takes a literal in.
+- **GPU:** `gpu`, a Vulkan device, buffers of device memory, and a
+  SPIR-V module run over them (docs/gpu.md).
 
-A program links OpenSSL or libcrypto only if it imports a package that
-needs them.
+A program links OpenSSL, libcrypto or the Vulkan loader only if it
+imports a package that needs them.
 
 ## Commands
 

@@ -273,8 +273,18 @@ mutable locals, a local is assigned after the statement when every
 block writes it, a block that reads a `Secret` writes only secrets
 (§4.6), and a build for an architecture with no block is an error.
 What the instructions do is the author's, as a C function's is.
-Implementation status: checked; neither backend compiles it yet
-(docs/asm.md, step 2).
+A block may not name the stack, frame and instruction pointers, nor
+the registers LLVM keeps as a base pointer, `rbx` on amd64 and `x19`
+on arm64: a block that writes one, as `cpuid` writes `rbx`, saves it
+by hand in a register of its own. Without `options(nomem)` the
+compilers write memory back before the block and read it again after;
+without `preserves_flags` the flags are lost; without `nostack` an
+amd64 block runs below the red zone. A block is never removed, nor
+moved across another, a `volatile` access or an atomic.
+Implementation status: the C backend compiles the amd64 and arm64
+blocks, and under `-backend=llvm` a function with `asm` is compiled
+in the C unit (docs/asm.md, step 3); riscv64's are checked and not
+compiled (step 5).
 
 ### 2.8 Deterministic cleanup
 
@@ -3004,6 +3014,29 @@ it returns; a `_ctx` call is stopped by the library's progress
 handler, which asks the context as the statement runs, so that it
 needs no other task to run. Not in: user-defined functions, the
 backup API, a pool.
+`gpu` is GPU compute through Vulkan (docs/gpu.md): a binding to the
+loader, libvulkan, linked only into programs that import it, whose
+declarations were written by `deox bind` and are kept in the package,
+so that checking it needs no Vulkan headers. `open` takes the first
+discrete GPU, then the first integrated one, then any device with a
+compute queue; `open_named` the one `devices` lists by that name. A
+`Device` holds the instance, the logical device and one compute queue.
+A `Buffer[T]`, of a trivially copyable `T`, is `n` elements in memory
+the host and the device both see, made by `upload` (a copy of a slice)
+or `zeroed`, read by `read` and written by `write` (a slice of its
+length), never mapped into the program; its drop frees the memory,
+and it holds a counted handle on its device, which is destroyed after
+its last buffer. `run_spirv(code, words, entry, groups, buffers...)`
+runs a SPIR-V module over `groups` workgroups, buffer `k` bound as
+storage buffer `k` of set 0, and waits on a fence, a foreign call
+during which the scheduler gives the worker to other tasks (§6.2). It
+takes the module as a raw pointer, so it is called in `unsafe`: nothing
+checks what the module does with the buffers. A loader with no driver,
+no device that computes, no device of the name asked for, a buffer of
+no elements and a write of the wrong length are each an `Error` that
+says so; a machine with no loader does not link the program.
+`@kernel` functions, written in deoxlang and checked, are the
+sketch's later steps.
 `term` is the terminal a program runs in: `is_terminal`, `size` and
 `set_size`, `window_changes` (a channel fed by SIGWINCH), `make_raw`,
 which returns a guard that owns the file, reads keys through it and
@@ -3693,8 +3726,21 @@ as written or as the preprocessor expands it, is a number or a string,
 under parentheses or a cast, or a constant expression of numbers and
 the macros bound, as a `pub let`: an untyped constant, or a `u64` when
 the number is past `int`, as `SDL_MAX_UINT64` is.
-A struct that cannot be laid out here, with a bit-field or an
-anonymous struct member, becomes opaque. One that is packed, under
+A run of bit-fields is written as `@bits` structs (§3.5), one for each
+unit: the widest integer, no wider than the struct's alignment, that
+lies at a multiple of its own size inside the bytes the run has, and
+holds the bit-fields clang places in it, the bits no field takes
+written as `_`. The struct holds each unit as a field at the unit's
+offset, named `bits0`, `bits1` and so on, of a type named after the
+struct and the field (`demo_flags_bits0`), and so a bit-field `a` is
+`f.bits0.a`. clang applies the target's rules, so bind copies where it
+places each bit and keeps no rules of its own; a probe then asks clang
+whether a struct of those units is laid out as the C struct is, and
+one whose units are less aligned than it carries `@align(n)`. A bit-field of `char` or of an enum,
+whose signedness is the compiler's, a signed one of one bit, one that
+no unit can hold, or one in a packed struct, makes the struct opaque.
+A struct that cannot be laid out here otherwise, with an anonymous
+struct member, becomes opaque. One that is packed, under
 `#pragma pack` or given an alignment is bound as a `@c @packed` struct
 when clang places every field at the next byte and each field may lie
 at any address, as a plain `@c` struct when its layout is the natural
@@ -3924,7 +3970,28 @@ phones are docs/mobile.md's later steps.
   not move it. An input with an error leaves the session as it was; a
   declaration replaces the earlier one of its name when the session
   still checks with it. Errors are at the input's line and column,
-  `[n]:L:C`. Implementation status: inputs are checked, not yet run.
+  `[n]:L:C`. On Linux, macOS and the BSDs the inputs are run, in a
+  host process that holds the session's values: each input of
+  statements is a function whose parameters are the values of earlier
+  inputs that it sees, `let mut` ones as `mut` and the others
+  borrowed, compiled at `-O0` into a shared object the host loads; it
+  ends by handing the host the values the next input sees, which then
+  runs inside it, so that an input's values live until the session
+  ends, and are dropped then, the last input's first, as nested blocks
+  end (§11.14). A value an input moves is not passed on, and a later
+  input does not move an earlier one's. An input that ends through an
+  error prints `error:` and the message, drops its own values and is
+  forgotten. A shown expression and each name a `let` declares are
+  shown with their type and their text: through `message()` or
+  `format()` when the type has one, numbers as an f-string writes
+  them, strings quoted, lists, arrays, tuples, structs and enums item
+  by item to a depth of four and twenty items, and anything else as
+  `<T>`. A type cannot be redefined while a value of the session has
+  it. Implementation status: a panic ends the host and the session's
+  values, and keeps its declarations; `^C` ends both; a redefined
+  function is not reached by the values that hold the old one; an
+  imported package's `let mut` values are each input's own; on
+  Windows inputs are checked and not run (docs/repl.md, steps 3 to 7).
   A build is fast or release. A release build compiles the C at `-O2`;
   a fast one at `-O0`, where the C compiler spends a quarter of the
   time (bench/RESULTS.md), and with tcc when `$DEOX_TCC` names one,

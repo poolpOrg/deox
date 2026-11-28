@@ -11,7 +11,7 @@ import (
 //go:embed runtime/deox.h runtime/deox.c runtime/deox_core.h runtime/deox_core.c runtime/deox_sys.h runtime/deox_os.h runtime/deox_os_posix.c
 //go:embed runtime/deox_os_windows.h runtime/deox_os_windows.c runtime/deox_os_wintext.h
 //go:embed runtime/deox_fuzz.c runtime/deox_free.h runtime/deox_free.c runtime/deox_float.c runtime/deox_wasi.c
-//go:embed runtime/deox_tasks.c runtime/deox_park.wat runtime/deox_host.js
+//go:embed runtime/deox_tasks.c runtime/deox_park.wat runtime/deox_host.js runtime/deox_repl.c
 var runtimeFS embed.FS
 
 var (
@@ -96,6 +96,14 @@ func RuntimeFor(t target.Target) (header, source string) {
 		return FreestandingRuntime()
 	}
 	return Runtime()
+}
+
+// REPLHost returns the host of `deox repl` (runtime/deox_repl.c): main
+// and the loop that loads and runs each input, compiled with the runtime
+// into the executable that holds a session's values (docs/repl.md).
+func REPLHost() string {
+	data, _ := runtimeFS.ReadFile("runtime/deox_repl.c")
+	return string(data)
 }
 
 // WasiHost returns the host of a WebAssembly build (runtime/deox_wasi.c):

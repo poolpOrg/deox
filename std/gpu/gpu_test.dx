@@ -1,0 +1,225 @@
+// The package against Mesa's lavapipe in CI, or whatever device the
+// machine has: step 1's module run through it, a buffer's drop, and
+// each error. The tests need a Vulkan loader and a driver.
+
+import "io"
+import "os"
+import "os/process"
+import "strings"
+
+// ADD is the module of cmd/deox/testdata/vulkan.dx, which adds
+// binding 0 to binding 1 into binding 2, one u32 an invocation:
+//
+//                OpCapability Shader
+//                OpMemoryModel Logical GLSL450
+//                OpEntryPoint GLCompute %main "main" %gid
+//                OpExecutionMode %main LocalSize 1 1 1
+//                OpDecorate %gid BuiltIn GlobalInvocationId
+//                OpDecorate %arr ArrayStride 4
+//                OpMemberDecorate %buf 0 Offset 0
+//                OpDecorate %buf Block
+//                OpDecorate %a DescriptorSet 0
+//                OpDecorate %a Binding 0
+//                OpDecorate %b DescriptorSet 0
+//                OpDecorate %b Binding 1
+//                OpDecorate %c DescriptorSet 0
+//                OpDecorate %c Binding 2
+//        %void = OpTypeVoid
+//          %fn = OpTypeFunction %void
+//        %uint = OpTypeInt 32 0
+//       %v3int = OpTypeVector %uint 3
+//      %pv3int = OpTypePointer Input %v3int
+//         %gid = OpVariable %pv3int Input
+//         %arr = OpTypeRuntimeArray %uint
+//         %buf = OpTypeStruct %arr
+//        %pbuf = OpTypePointer StorageBuffer %buf
+//           %a = OpVariable %pbuf StorageBuffer
+//           %b = OpVariable %pbuf StorageBuffer
+//           %c = OpVariable %pbuf StorageBuffer
+//       %puint = OpTypePointer StorageBuffer %uint
+//        %zero = OpConstant %uint 0
+//        %main = OpFunction %void None %fn
+//       %entry = OpLabel
+//          %g3 = OpLoad %v3int %gid
+//           %i = OpCompositeExtract %uint %g3 0
+//          %pa = OpAccessChain %puint %a %zero %i
+//          %pb = OpAccessChain %puint %b %zero %i
+//          %pc = OpAccessChain %puint %c %zero %i
+//          %va = OpLoad %uint %pa
+//          %vb = OpLoad %uint %pb
+//          %vc = OpIAdd %uint %va %vb
+//                OpStore %pc %vc
+//                OpReturn
+//                OpFunctionEnd
+
+let ADD: [165]u32 = [
+    0x07230203, 0x00010300, 0x00070000, 0x00000019, 0x00000000, 0x00020011,
+    0x00000001, 0x0003000e, 0x00000000, 0x00000001, 0x0006000f, 0x00000005,
+    0x00000001, 0x6e69616d, 0x00000000, 0x00000002, 0x00060010, 0x00000001,
+    0x00000011, 0x00000001, 0x00000001, 0x00000001, 0x00040047, 0x00000002,
+    0x0000000b, 0x0000001c, 0x00040047, 0x00000003, 0x00000006, 0x00000004,
+    0x00050048, 0x00000004, 0x00000000, 0x00000023, 0x00000000, 0x00030047,
+    0x00000004, 0x00000002, 0x00040047, 0x00000005, 0x00000022, 0x00000000,
+    0x00040047, 0x00000005, 0x00000021, 0x00000000, 0x00040047, 0x00000006,
+    0x00000022, 0x00000000, 0x00040047, 0x00000006, 0x00000021, 0x00000001,
+    0x00040047, 0x00000007, 0x00000022, 0x00000000, 0x00040047, 0x00000007,
+    0x00000021, 0x00000002, 0x00020013, 0x00000008, 0x00030021, 0x00000009,
+    0x00000008, 0x00040015, 0x0000000a, 0x00000020, 0x00000000, 0x00040017,
+    0x0000000b, 0x0000000a, 0x00000003, 0x00040020, 0x0000000c, 0x00000001,
+    0x0000000b, 0x0004003b, 0x0000000c, 0x00000002, 0x00000001, 0x0003001d,
+    0x00000003, 0x0000000a, 0x0003001e, 0x00000004, 0x00000003, 0x00040020,
+    0x0000000d, 0x0000000c, 0x00000004, 0x0004003b, 0x0000000d, 0x00000005,
+    0x0000000c, 0x0004003b, 0x0000000d, 0x00000006, 0x0000000c, 0x0004003b,
+    0x0000000d, 0x00000007, 0x0000000c, 0x00040020, 0x0000000e, 0x0000000c,
+    0x0000000a, 0x0004002b, 0x0000000a, 0x0000000f, 0x00000000, 0x00050036,
+    0x00000008, 0x00000001, 0x00000000, 0x00000009, 0x000200f8, 0x00000010,
+    0x0004003d, 0x0000000b, 0x00000011, 0x00000002, 0x00050051, 0x0000000a,
+    0x00000012, 0x00000011, 0x00000000, 0x00060041, 0x0000000e, 0x00000013,
+    0x00000005, 0x0000000f, 0x00000012, 0x00060041, 0x0000000e, 0x00000014,
+    0x00000006, 0x0000000f, 0x00000012, 0x00060041, 0x0000000e, 0x00000015,
+    0x00000007, 0x0000000f, 0x00000012, 0x0004003d, 0x0000000a, 0x00000016,
+    0x00000013, 0x0004003d, 0x0000000a, 0x00000017, 0x00000014, 0x00050080,
+    0x0000000a, 0x00000018, 0x00000016, 0x00000017, 0x0003003e, 0x00000015,
+    0x00000018, 0x000100fd, 0x00010038,
+]
+
+fn add(dev: Device, a: []u32, b: []u32, n: u32) -> Result[List[u32], Error] {
+    let xs = dev.upload(a)?
+    let ys = dev.upload(b)?
+    let zs = dev.zeroed[u32](a.len())?
+    let mut code = ADD
+    unsafe {
+        dev.run_spirv(&code[0], code.len(), "main", n, xs.binding(), ys.binding(), zs.binding())?
+    }
+    return zs.read()
+}
+
+@test fn a_module_adds_two_buffers() -> Result[(), Error] {
+    let dev = open()?
+    let a: [8]u32 = [0, 10, 20, 30, 40, 50, 60, 70]
+    let b: [8]u32 = [1, 2, 3, 4, 5, 6, 7, 8]
+    let sums = add(dev, a[..], b[..], 8)?
+    for i in 0..a.len() {
+        assert(sums[i] == a[i] + b[i], f"element {i}: {sums[i]}")
+    }
+    return Ok
+}
+
+@test fn a_dispatch_covers_only_its_groups() -> Result[(), Error] {
+    // Four invocations over eight elements: the last four stay zero.
+    let dev = open()?
+    let a: [8]u32 = [1, 1, 1, 1, 1, 1, 1, 1]
+    let sums = add(dev, a[..], a[..], 4)?
+    for i in 0..a.len() {
+        assert(sums[i] == (if i < 4 { 2 } else { 0 }), f"element {i}: {sums[i]}")
+    }
+    return Ok
+}
+
+@test fn a_buffer_round_trips_its_elements() -> Result[(), Error] {
+    let dev = open()?
+    let xs: [3]f64 = [0.5, -1.25, 1e300]
+    let mut b = dev.upload(xs[..])?
+    assert(b.len() == 3, "three elements")
+    let back = b.read()?
+    assert(back[0] == 0.5 && back[1] == -1.25 && back[2] == 1e300, "the same bits back")
+    let ys: [3]f64 = [7.0, 8.0, 9.0]
+    b.write(ys[..])?
+    assert((b.read()?)[2] == 9.0, "a write replaces them")
+    let z = dev.zeroed[i16](5)?
+    for v in z.read()? { assert(v == 0, "zeroed") }
+    return Ok
+}
+
+@c struct Particle {
+    x: f32
+    y: f32
+    id: u32
+}
+
+@test fn a_buffer_holds_c_structs() -> Result[(), Error] {
+    let dev = open()?
+    let ps: [2]Particle = [Particle{ x: 1.0, y: 2.0, id: 7 }, Particle{ x: -3.0, y: 4.5, id: 9 }]
+    let b = dev.upload(ps[..])?
+    let back = b.read()?
+    assert(back[1].x == -3.0 && back[1].y == 4.5 && back[1].id == 9, "the second, field by field")
+    return Ok
+}
+
+@test fn a_buffer_frees_its_memory_when_dropped() -> Result[(), Error] {
+    let dev = open()?
+    assert(dev.allocated() == 0, "nothing yet")
+    {
+        let a = dev.zeroed[u32](1024)?
+        let held = dev.allocated()
+        assert(held >= 4096, f"{held} bytes for 4096")
+        {
+            let b = dev.zeroed[u8](10)?
+            assert(dev.allocated() > held, "a second buffer adds to it")
+        }
+        assert(dev.allocated() == held, "the second, dropped, gave its memory back")
+    }
+    assert(dev.allocated() == 0, f"{dev.allocated()} bytes left")
+    return Ok
+}
+
+@test fn a_buffer_outlives_the_device_value() -> Result[(), Error] {
+    // The buffer holds the device, which is destroyed after it.
+    let b = {
+        let dev = open()?
+        let xs: [2]u32 = [5, 6]
+        dev.upload(xs[..])?
+    }
+    assert((b.read()?)[1] == 6, "still readable")
+    return Ok
+}
+
+@test fn devices_names_the_one_opened() -> Result[(), Error] {
+    let dev = open()?
+    let names = devices()?
+    assert(names.contains(dev.name()), f"{dev.name()} among {names.len()}")
+    let same = open_named(dev.name())?
+    assert(same.name() == dev.name(), "opened by its name")
+    return Ok
+}
+
+fn message[T](r: Result[T, Error]) -> string {
+    return match r {
+        Ok(_)  => "ok"
+        Err(e) => e.message()
+    }
+}
+
+@test fn the_errors_say_what_is_wrong() -> Result[(), Error] {
+    let dev = open()?
+    let unnamed = message(open_named("no such device"))
+    assert(strings.starts_with(unnamed, "gpu: no device is named no such device: there is ") && strings.contains(unnamed, dev.name()), unnamed)
+    assert(message(dev.zeroed[u32](0)) == "gpu: a buffer holds at least one element", "an empty buffer")
+    let mut b = dev.zeroed[u32](4)?
+    let three: [3]u32 = [1, 2, 3]
+    assert(message(b.write(three[..])) == "gpu: the buffer holds 4 elements, not 3", "a write of the wrong length")
+    return Ok
+}
+
+// The loader reads where its drivers are from the environment, once an
+// instance, so the test runs itself again with a manifest that is not
+// there.
+@test fn without_a_driver_open_says_so() -> Result[(), io.Error] {
+    let nowhere = "/nonexistent/deox-no-driver.json"
+    if os.env("VK_DRIVER_FILES") == Some(nowhere.copy()) {
+        let got = message(open())
+        assert(strings.starts_with(got, "gpu: the Vulkan loader found no driver"), got)
+        let listed = message(devices())
+        assert(strings.starts_with(listed, "gpu: the Vulkan loader found no driver"), listed)
+        return Ok
+    }
+    let mut args = List[string]()
+    args.push("--run")
+    args.push("without_a_driver_open_says_so")
+    let mut cmd = process.command(os.args()[0], args)
+    cmd.env.push(f"VK_DRIVER_FILES={nowhere}")
+    cmd.env.push(f"VK_ICD_FILENAMES={nowhere}")
+    let out = cmd.run()?
+    assert(out.status == 0, f"exit {out.status}: {out.stdout}{out.stderr}")
+    return Ok
+}

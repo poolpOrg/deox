@@ -266,8 +266,18 @@ mutable locals, a local is assigned after the statement when every
 block writes it, a block that reads a <code>Secret</code> writes only secrets
 (§4.6), and a build for an architecture with no block is an error.
 What the instructions do is the author's, as a C function's is.
-Implementation status: checked; neither backend compiles it yet
-(docs/asm.md, step 2).</p>
+A block may not name the stack, frame and instruction pointers, nor
+the registers LLVM keeps as a base pointer, <code>rbx</code> on amd64 and <code>x19</code>
+on arm64: a block that writes one, as <code>cpuid</code> writes <code>rbx</code>, saves it
+by hand in a register of its own. Without <code>options(nomem)</code> the
+compilers write memory back before the block and read it again after;
+without <code>preserves_flags</code> the flags are lost; without <code>nostack</code> an
+amd64 block runs below the red zone. A block is never removed, nor
+moved across another, a <code>volatile</code> access or an atomic.
+Implementation status: the C backend compiles the amd64 and arm64
+blocks, and under <code>-backend=llvm</code> a function with <code>asm</code> is compiled
+in the C unit (docs/asm.md, step 3); riscv64's are checked and not
+compiled (step 5).</p>
 <h3 id="28-deterministic-cleanup"><a href="#28-deterministic-cleanup">2.8 Deterministic cleanup</a></h3>
 <p>Because destruction happens when the last owner leaves scope, resource cleanup
 is a property of the type, not of the call site. A type declares its
@@ -2801,6 +2811,29 @@ it returns; a <code>_ctx</code> call is stopped by the library's progress
 handler, which asks the context as the statement runs, so that it
 needs no other task to run. Not in: user-defined functions, the
 backup API, a pool.
+<code>gpu</code> is GPU compute through Vulkan (docs/gpu.md): a binding to the
+loader, libvulkan, linked only into programs that import it, whose
+declarations were written by <code>deox bind</code> and are kept in the package,
+so that checking it needs no Vulkan headers. <code>open</code> takes the first
+discrete GPU, then the first integrated one, then any device with a
+compute queue; <code>open_named</code> the one <code>devices</code> lists by that name. A
+<code>Device</code> holds the instance, the logical device and one compute queue.
+A <code>Buffer[T]</code>, of a trivially copyable <code>T</code>, is <code>n</code> elements in memory
+the host and the device both see, made by <code>upload</code> (a copy of a slice)
+or <code>zeroed</code>, read by <code>read</code> and written by <code>write</code> (a slice of its
+length), never mapped into the program; its drop frees the memory,
+and it holds a counted handle on its device, which is destroyed after
+its last buffer. <code>run_spirv(code, words, entry, groups, buffers...)</code>
+runs a SPIR-V module over <code>groups</code> workgroups, buffer <code>k</code> bound as
+storage buffer <code>k</code> of set 0, and waits on a fence, a foreign call
+during which the scheduler gives the worker to other tasks (§6.2). It
+takes the module as a raw pointer, so it is called in <code>unsafe</code>: nothing
+checks what the module does with the buffers. A loader with no driver,
+no device that computes, no device of the name asked for, a buffer of
+no elements and a write of the wrong length are each an <code>Error</code> that
+says so; a machine with no loader does not link the program.
+<code>@kernel</code> functions, written in deoxlang and checked, are the
+sketch's later steps.
 <code>term</code> is the terminal a program runs in: <code>is_terminal</code>, <code>size</code> and
 <code>set_size</code>, <code>window_changes</code> (a channel fed by SIGWINCH), <code>make_raw</code>,
 which returns a guard that owns the file, reads keys through it and
@@ -3449,8 +3482,21 @@ as written or as the preprocessor expands it, is a number or a string,
 under parentheses or a cast, or a constant expression of numbers and
 the macros bound, as a <code>pub let</code>: an untyped constant, or a <code>u64</code> when
 the number is past <code>int</code>, as <code>SDL_MAX_UINT64</code> is.
-A struct that cannot be laid out here, with a bit-field or an
-anonymous struct member, becomes opaque. One that is packed, under
+A run of bit-fields is written as <code>@bits</code> structs (§3.5), one for each
+unit: the widest integer, no wider than the struct's alignment, that
+lies at a multiple of its own size inside the bytes the run has, and
+holds the bit-fields clang places in it, the bits no field takes
+written as <code>_</code>. The struct holds each unit as a field at the unit's
+offset, named <code>bits0</code>, <code>bits1</code> and so on, of a type named after the
+struct and the field (<code>demo_flags_bits0</code>), and so a bit-field <code>a</code> is
+<code>f.bits0.a</code>. clang applies the target's rules, so bind copies where it
+places each bit and keeps no rules of its own; a probe then asks clang
+whether a struct of those units is laid out as the C struct is, and
+one whose units are less aligned than it carries <code>@align(n)</code>. A bit-field of <code>char</code> or of an enum,
+whose signedness is the compiler's, a signed one of one bit, one that
+no unit can hold, or one in a packed struct, makes the struct opaque.
+A struct that cannot be laid out here otherwise, with an anonymous
+struct member, becomes opaque. One that is packed, under
 <code>#pragma pack</code> or given an alignment is bound as a <code>@c @packed</code> struct
 when clang places every field at the next byte and each field may lie
 at any address, as a plain <code>@c</code> struct when its layout is the natural
@@ -3674,7 +3720,28 @@ shown with its type, through a borrow, so that naming a value does
 not move it. An input with an error leaves the session as it was; a
 declaration replaces the earlier one of its name when the session
 still checks with it. Errors are at the input's line and column,
-<code>[n]:L:C</code>. Implementation status: inputs are checked, not yet run.
+<code>[n]:L:C</code>. On Linux, macOS and the BSDs the inputs are run, in a
+host process that holds the session's values: each input of
+statements is a function whose parameters are the values of earlier
+inputs that it sees, <code>let mut</code> ones as <code>mut</code> and the others
+borrowed, compiled at <code>-O0</code> into a shared object the host loads; it
+ends by handing the host the values the next input sees, which then
+runs inside it, so that an input's values live until the session
+ends, and are dropped then, the last input's first, as nested blocks
+end (§11.14). A value an input moves is not passed on, and a later
+input does not move an earlier one's. An input that ends through an
+error prints <code>error:</code> and the message, drops its own values and is
+forgotten. A shown expression and each name a <code>let</code> declares are
+shown with their type and their text: through <code>message()</code> or
+<code>format()</code> when the type has one, numbers as an f-string writes
+them, strings quoted, lists, arrays, tuples, structs and enums item
+by item to a depth of four and twenty items, and anything else as
+<code>&lt;T&gt;</code>. A type cannot be redefined while a value of the session has
+it. Implementation status: a panic ends the host and the session's
+values, and keeps its declarations; <code>^C</code> ends both; a redefined
+function is not reached by the values that hold the old one; an
+imported package's <code>let mut</code> values are each input's own; on
+Windows inputs are checked and not run (docs/repl.md, steps 3 to 7).
 A build is fast or release. A release build compiles the C at <code>-O2</code>;
 a fast one at <code>-O0</code>, where the C compiler spends a quarter of the
 time (bench/RESULTS.md), and with tcc when <code>$DEOX_TCC</code> names one,
