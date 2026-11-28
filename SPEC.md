@@ -3595,7 +3595,8 @@ pointer to it; a named field of an anonymous union type has a union
 named after the struct and the field. A macro is bound when its value,
 as written or as the preprocessor expands it, is a number or a string,
 under parentheses or a cast, or a constant expression of numbers and
-the macros bound, as a `pub let`.
+the macros bound, as a `pub let`: an untyped constant, or a `u64` when
+the number is past `int`, as `SDL_MAX_UINT64` is.
 A struct that cannot be laid out here, with a bit-field or an
 anonymous struct member, becomes opaque. One that is packed, under
 `#pragma pack` or given an alignment is bound as a `@c @packed` struct
