@@ -1798,6 +1798,10 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 		if ok && n.AssocFunc(e.Sel) != nil {
 			return c.assocRef(n, n.AssocFunc(e.Sel), e)
 		}
+		if ok && e.Sel == "from_bits" && types.IsSimd(n) {
+			// The float lanes whose encodings a Simd of integers holds.
+			return &operand{mode: convfn, typ: n, conv: "simd_from_bits", pos: e.At}
+		}
 		if ok && e.Sel == "from_bits" && c.bitsOf(n) != nil {
 			return &operand{mode: convfn, typ: n, conv: e.Sel, pos: e.At}
 		}
@@ -1876,6 +1880,11 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 	default:
 		c.describeNonValue(x, "selector")
 		return c.invalidOp(e.At)
+	}
+	if called && types.IsSimd(x.typ) && simdLaneOp(e.Sel) {
+		// A shuffle, or a float's encoding, whose result type the
+		// call's argument or the lane type decides (simd.go).
+		return &operand{mode: convfn, typ: x.typ, conv: "simd_" + e.Sel, recv: x, pos: e.At}
 	}
 	// Field access, through ref or, in unsafe code, through a raw pointer.
 	t := x.typ
@@ -2934,6 +2943,8 @@ func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) 
 		return c.wordOf(callee, e)
 	case "float_to_bits", "float_from_bits":
 		return c.floatBits(callee, e)
+	case "simd_shuffle", "simd_shuffle_with", "simd_to_bits", "simd_from_bits":
+		return c.simdLaneCall(callee, e)
 	}
 	t := callee.typ
 	if len(e.Args) == 0 && callee.conv == "" {

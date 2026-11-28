@@ -1,0 +1,19 @@
+// The same SDL_Init as window/, outside runtime.main_thread: main runs
+// on a worker, never the first thread, and macOS's SDL refuses.
+import "SDL3/SDL.h"
+import "ffi"
+import "runtime"
+
+link "SDL3"
+
+fn main() {
+    assert(!runtime.is_main_thread(), "outside main_thread")
+    unsafe {
+        if SDL.SDL_Init(SDL.SDL_INIT_VIDEO as u32) {
+            print("init")
+            SDL.SDL_Quit()
+        } else {
+            print("refused: " + ffi.from_cstring(SDL.SDL_GetError()))
+        }
+    }
+}

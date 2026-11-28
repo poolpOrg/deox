@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/poolpOrg/deox/internal/ast"
+	"github.com/poolpOrg/deox/internal/checker"
 	"github.com/poolpOrg/deox/internal/types"
 )
 
@@ -260,6 +261,44 @@ func (g *Gen) simdBuiltin(inst *fnInst, recv, name string) string {
 		return st + " r;\n\t" + lanesCheck("p_xs.len", nn) + "__builtin_memcpy(&r.a, p_xs.ptr + p_i, sizeof r.a);\n\treturn r;"
 	case "store":
 		return lanesCheck("p_ys->len", nn) + "__builtin_memcpy(p_ys->ptr + p_i, &self.a, sizeof self.a);"
+	case "reverse":
+		return ret(loop(fmt.Sprintf("r.a[i] = self.a[%d - i];", n-1)))
+	case "reduce_sum":
+		if isFloat {
+			// A tree of adjacent pairs, the order docs/simd.md fixes.
+			return fmt.Sprintf("%s t_[%d];\n\t", lt, n) + loop("t_[i] = self.a[i];") +
+				"\n\tfor (dx_size w = " + nn + "; w > 1; w /= 2) for (dx_size i = 0; i < w / 2; i++) t_[i] = t_[2 * i] + t_[2 * i + 1];\n\treturn t_[0];"
+		}
+		// The sum of at most 64 lanes of 64 bits fits 128: it traps when
+		// the sum does not fit T, whatever the order.
+		lo, hi := laneLimits(lane)
+		acc := "__int128"
+		if lane.IsUnsigned() {
+			acc = "unsigned __int128"
+		}
+		return acc + " s_ = 0;\n\t" + loop("s_ += self.a[i];") +
+			fmt.Sprintf("\n\tif (s_ < (%s)%s || s_ > (%s)%s) dx_panic_cstr(\"integer overflow in reduce_sum\");\n\treturn (%s)s_;", acc, lo, acc, hi, lt)
+	case "reduce_min", "reduce_max":
+		return lt + " m_ = self.a[0];\n\tfor (dx_size i = 1; i < " + nn + "; i++) " +
+			fmt.Sprintf("{ %s x_ = m_, y_ = self.a[i]; m_ = %s; }", lt, laneMinMax(lane, name == "reduce_max")) + "\n\treturn m_;"
+	case "min", "max":
+		return ret(loop(fmt.Sprintf("{ %s x_ = self.a[i], y_ = p_b.a[i]; r.a[i] = %s; }", lt, laneMinMax(lane, name == "max"))))
+	case "abs":
+		if isFloat {
+			return ret(loop(fmt.Sprintf("r.a[i] = (%s)fabs((double)self.a[i]);", lt)))
+		}
+		return ret(loop(fmt.Sprintf("r.a[i] = self.a[i] < 0 ? dx_sub_%s(0, self.a[i]) : self.a[i];", laneSuffix(lane))))
+	case "sqrt", "floor", "ceil", "trunc", "round":
+		// Through double, which is exact for an f32 lane: each is
+		// correctly rounded in double, and double has more than twice
+		// f32's precision.
+		return ret(loop(fmt.Sprintf("r.a[i] = (%s)%s((double)self.a[i]);", lt, name)))
+	case "fma":
+		f := "__builtin_fma"
+		if lane.Kind == types.F32 {
+			f = "__builtin_fmaf"
+		}
+		return ret(loop(fmt.Sprintf("r.a[i] = %s(self.a[i], p_b.a[i], p_c.a[i]);", f)))
 	case "truncate", "saturate":
 		from := g.subst(sig.Params[0].Type)
 		flane, _ := g.simdShape(from)
@@ -267,6 +306,54 @@ func (g *Gen) simdBuiltin(inst *fnInst, recv, name string) string {
 	}
 	g.unsupported("the builtin Simd." + name)
 	return "abort();"
+}
+
+// laneMinMax is the C of the lesser, or the greater, of the lanes x_
+// and y_. For floats it is math.fmin's and math.fmax's: a NaN gives
+// way to the other lane, and of two zeros -0.0 is the lesser, so that
+// the result depends on neither the target nor the order of operands.
+func laneMinMax(lane *types.Basic, max bool) string {
+	if !lane.IsFloat() {
+		if max {
+			return "x_ > y_ ? x_ : y_"
+		}
+		return "x_ < y_ ? x_ : y_"
+	}
+	neg := fmt.Sprintf("({ %s s_; __builtin_memcpy(&s_, &x_, sizeof s_); (s_ >> %d) != 0; })", unsignedLane(lane), types.LaneBits(lane)-1)
+	if max {
+		return "x_ != x_ ? y_ : y_ != y_ ? x_ : x_ > y_ ? x_ : y_ > x_ ? y_ : " + neg + " ? y_ : x_"
+	}
+	return "x_ != x_ ? y_ : y_ != y_ ? x_ : x_ < y_ ? x_ : y_ < x_ ? y_ : " + neg + " ? x_ : y_"
+}
+
+// simdShuffle is the C of a shuffle: a vector built of the operands'
+// lanes, which the C compiler makes the target's shuffle.
+func (g *Gen) simdShuffle(t types.Type, ci *checker.CallInfo) string {
+	from := g.subst(g.typeOf(ci.Args[0]))
+	st := g.cType(from)
+	_, n := g.simdShape(from)
+	var b strings.Builder
+	fmt.Fprintf(&b, "({ %s a_ = %s; ", st, g.genExpr(ci.Args[0], false))
+	if len(ci.Args) == 2 {
+		fmt.Fprintf(&b, "%s b_ = %s; ", st, g.genExpr(ci.Args[1], false))
+	}
+	fmt.Fprintf(&b, "(%s){ .a = { ", g.cType(t))
+	for i, l := range ci.Lanes {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		if l >= n*int64(len(ci.Args)) {
+			// Generic in N, the checker could not see it.
+			g.errorf("a shuffle of %s takes lane %d, which is not there", from, l)
+		}
+		if l < n {
+			fmt.Fprintf(&b, "a_.a[%d]", l)
+		} else {
+			fmt.Fprintf(&b, "b_.a[%d]", l-n)
+		}
+	}
+	b.WriteString(" } }; })")
+	return b.String()
 }
 
 // lanesCheck is the bounds check of a load or a store of n lanes at

@@ -36,17 +36,23 @@
 // edit that fixes it; a parse stops with an error past a depth of calls
 // and a number of steps, both limits of parse.
 
-/// A grammar that cannot be compiled: what is wrong, at a line and a
-/// column of the grammar, counted from 1 in bytes.
+/// A grammar that cannot be compiled, or a tree that does not make the
+/// type decode was asked for.
 pub enum Error {
-    /// msg says what is wrong and how to fix it.
+    /// What is wrong, at a line and a column of the grammar, counted
+    /// from 1 in bytes: msg says what and how to fix it.
     Grammar(line: size, col: size, msg: string)
+    /// The field at path, "rest[1].op" from the node decoded, or ""
+    /// for that node, is not what the tree gives: msg says why, and
+    /// what to change.
+    Mismatch(path: string, msg: string)
 }
 
 /// The error as one line: "peg: MSG".
 pub fn (e: Error) message() -> string {
     return match e {
-        Grammar(_, _, msg) => f"peg: {msg}"
+        Grammar(_, _, msg)  => f"peg: {msg}"
+        Mismatch(path, msg) => if path == "" { f"peg: the node {msg}" } else { f"peg: {path} {msg}" }
     }
 }
 
