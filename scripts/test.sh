@@ -156,16 +156,15 @@ job_prose() {
 	check_htdocs
 }
 
-# The website is committed as htdocs/build.py writes it from the tree,
-# because the server pulls the repository and serves htdocs/ as it is:
-# a commit that changes a page's source, an example or a package's
-# documentation without running the build would publish stale pages.
+# The website builds from the tree: htdocs/build.py must run without an
+# error, and must touch none of the hand-written pages it is given. What
+# it writes is ignored by git and published from main by site.yml.
 check_htdocs() {
 	local driver
 	driver=$(build_driver)
 	DEOX=$driver python3 -I htdocs/build.py > /dev/null
 	if [ -n "$(git status --porcelain -- htdocs)" ]; then
-		echo "htdocs/ is not what htdocs/build.py writes from this tree; run it and commit what changed:" >&2
+		echo "htdocs/build.py changed files it should leave alone, or wrote files .gitignore does not cover:" >&2
 		git status --short -- htdocs >&2
 		return 1
 	fi

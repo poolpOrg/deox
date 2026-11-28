@@ -1,0 +1,72 @@
+name: site
+
+# The website is built from main, not committed: htdocs/ holds the
+# hand-written pages, and htdocs/build.py writes the rest from the tree.
+# This builds it and commits the whole of htdocs/ to the branch `site`,
+# which the server pulls and serves (htdocs/README.md, Publishing).
+#
+# A merge made by auto-merge with the workflow's own token starts no
+# push workflow, so a schedule catches those; a run with nothing new
+# commits nothing.
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: site
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+env:
+  GOFLAGS: -buildvcs=false
+
+jobs:
+  publish:
+    name: build and publish the site
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          path: main
+          persist-credentials: false
+      - name: Install Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: main/go.mod
+          cache: false
+      - name: Build the site
+        working-directory: main
+        run: |
+          go build -o deox ./cmd/deox
+          DEOX=./deox python3 -I htdocs/build.py
+      - name: Commit it to the branch site
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          src=$(git -C main rev-parse --short HEAD)
+          git init -q site && cd site
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git"
+          if git fetch -q --depth 1 origin site; then
+            git checkout -q -B site FETCH_HEAD
+          else
+            git checkout -q --orphan site
+          fi
+          rm -rf htdocs
+          cp -R ../main/htdocs htdocs
+          rm -f htdocs/.gitignore
+          git add -A htdocs
+          if git diff --cached --quiet; then
+            echo "the site is unchanged"
+            exit 0
+          fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "site: built from main at $src"
+          git push -q origin site
