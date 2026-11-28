@@ -3906,6 +3906,9 @@ func (c *Checker) subjectExpr(e ast.Expr, own bool, what string) *operand {
 	}
 	op := c.valueExpr(e, nil, what)
 	c.subjectTuple = nil
+	if isOpen(op) {
+		c.reportOpen(e.Pos(), op, bindOpenFix)
+	}
 	return op
 }
 

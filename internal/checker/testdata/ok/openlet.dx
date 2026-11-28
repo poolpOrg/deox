@@ -1,0 +1,31 @@
+// A variant whose type something says: an annotation, or the type
+// parameters of the generic function it is written in.
+fn wrap[T](v: own T) -> Option[T] {
+    let none: Option[T] = None
+    let some = Some(v)
+    if false { return none }
+    return some
+}
+
+fn main() {
+    let w: Result[int, string] = Err("fine")
+    match w {
+        Err(s) => print(s)
+        Ok(_)  => { }
+    }
+    let q = wrap(3)
+    discard q
+    let r = Some(3)
+    discard r
+}
+
+// A subject or a discard whose type is said in full is not open.
+fn subjects() {
+    match Some(1) {
+        Some(n) => print(f"{n}")
+        None    => { }
+    }
+    let r: Result[int, string] = Err("e")
+    if let Err(s) = r { print(s) }
+    discard Some(1)
+}
