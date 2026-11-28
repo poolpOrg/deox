@@ -2706,7 +2706,12 @@ one to send that holds a line break, and a redirect to another origin
 goes without the request's credentials; `read_response_head` stops at
 the end of the headers and gives the body as a `Body`, an `io.Reader`
 that reads it as it arrives, framed as the headers say and refused as
-a whole body is, in constant memory and without `max_body`; a
+a whole body is, in constant memory and without `max_body`;
+`Client.open`, with `open_ctx` and `open_until`, is `send` that
+returns an `Incoming` at the end of the last head, its timeout
+covering the connections, the redirects and the head and not the
+body, whose waits end with the caller's stop or context, and whose
+drop ends the call; a
 Response's trailers are read after a chunked body, a `Body`'s by its
 `trailers`, and sent after one when a handler sets them, except to
 HTTP/1.0); `sync` (Mutex, AtomicInt, WaitGroup, and Once: a function run once

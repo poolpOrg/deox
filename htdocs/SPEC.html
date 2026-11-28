@@ -2503,7 +2503,12 @@ one to send that holds a line break, and a redirect to another origin
 goes without the request's credentials; <code>read_response_head</code> stops at
 the end of the headers and gives the body as a <code>Body</code>, an <code>io.Reader</code>
 that reads it as it arrives, framed as the headers say and refused as
-a whole body is, in constant memory and without <code>max_body</code>; a
+a whole body is, in constant memory and without <code>max_body</code>;
+<code>Client.open</code>, with <code>open_ctx</code> and <code>open_until</code>, is <code>send</code> that
+returns an <code>Incoming</code> at the end of the last head, its timeout
+covering the connections, the redirects and the head and not the
+body, whose waits end with the caller's stop or context, and whose
+drop ends the call; a
 Response's trailers are read after a chunked body, a <code>Body</code>'s by its
 <code>trailers</code>, and sent after one when a handler sets them, except to
 HTTP/1.0); <code>sync</code> (Mutex, AtomicInt, WaitGroup, and Once: a function run once
