@@ -3934,8 +3934,14 @@ leaves the process's signals to its host: it does not ignore
 `SIGPIPE` as a program does, and a write to a closed pipe or socket on
 its threads, which block the signal (and on Darwin, where a socket's
 `SIGPIPE` is the process's, with `SO_NOSIGPIPE` on each connection),
-fails with an error without the host's handler seeing it. A shared library (`c-shared`) and the targets of
-phones are docs/mobile.md's later steps.
+fails with an error without the host's handler seeing it.
+`-buildmode=c-shared` writes a shared library instead (`libNAME.so`,
+`libNAME.dylib` on Darwin), every object position-independent, with
+the same header: it makes visible its exports and nothing of the
+runtime's, so that two libraries in one process each have their own,
+and a C function it declares and does not define is the host's, found
+when the library is loaded. The targets of phones are docs/mobile.md's
+later steps.
 
 ## 10. Compiler and toolchain
 
@@ -4255,7 +4261,8 @@ phones are docs/mobile.md's later steps.
   lead the compiler's flags, so `$DEOX_CFLAGS` can take one back;
   `deox build -hardening=off` leaves them all out. A library
   (`-buildmode=c-archive`) gets the compile flags alone, `-fPIC`
-  for `-fPIE`, and the tests
+  for `-fPIE`; a shared one (`c-shared`) the link's too, but for
+  `-pie`; and the tests
   that `internal/testrun` builds get none.
 - **Language server** (`internal/lsp`, `deox lsp`). The Language
   Server Protocol over standard input and output, with the JSON-RPC
