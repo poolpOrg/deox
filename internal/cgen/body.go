@@ -1166,9 +1166,7 @@ func (g *Gen) genFor(s *ast.ForStmt) {
 		g.fn.indent++
 		g.pushScope(false, "")
 		g.bindPattern(s.Pattern, elem, idx, false)
-		leave := g.enterRange(s)
 		g.genBlockStmts(s.Body.Stmts)
-		leave()
 		g.popScope()
 	case checker.IterSlice, checker.IterArray, checker.IterList:
 		coll := g.genExpr(s.Iter, false)

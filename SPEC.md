@@ -183,16 +183,42 @@ In safe code, always, in every build mode:
 - Forced unwrap of an empty `Option` traps.
 
 A check is left out only where the source alone proves that it cannot
-fail, which changes nothing a program can observe: a constant index
-below the length of a fixed array; an index masked or reduced by a
-constant that keeps it below that length, `a[i & 15]` or `a[i % 16]`
-on a `[16]T`; the variable of a `for i in lo..hi` loop, which cannot
-be assigned, where `hi` is a constant no greater than the length of
-the fixed array indexed, or is `xs.len()` of the collection indexed
-and `xs` is a borrowed parameter or a `let`, whose length cannot
-change while the loop runs. An index computed from the loop variable,
-a bound that is a variable, a collection the body could shorten: each
-keeps its check.
+fail, which changes nothing a program can observe. The proofs are:
+
+- a constant index below the length of a fixed array, or one masked or
+  reduced by a constant that keeps it below, `a[i & 15]` or `a[i % 16]`
+  on a `[16]T`;
+- `xs[xs.len() - k]` for a constant `k` of at least 1, since the
+  subtraction traps below zero;
+- an index variable `v`, or `v + j` for a constant `j`, that something
+  known bounds where the index is evaluated: `v + k < c` with `c` no
+  greater than the length of the fixed array, or `v + k < xs.len()` of
+  the collection `xs` indexed, for a constant `k` of at least `j`
+  (`k` is 0 when the test is on `v` itself). A `for v in lo..hi` loop
+  says so in its body, as do the tests that guard code: the body of
+  `if v < xs.len()` and of `while v + 1 < xs.len()`, the right of
+  `v < xs.len() && ..`, the code after `if v >= xs.len() { return }`.
+  `v < xs.len() - k` says `v + k < xs.len()`, as
+  `for v in 0..xs.len() - k` does, since the subtraction traps when
+  `xs` is shorter than `k`; `v <= xs.len() - k` and `..=` say one
+  less. `let w = v` and `w = v` give `w` what is known of `v` there.
+
+What a test says holds from the test to the first statement that could
+change `v` or the length of `xs`: an assignment to either, `&v` or
+`&xs`, a method that takes `xs` by anything but a borrow. A `for` loop
+reads its bound once, so a bound on a length holds only if the body
+does not change that length. A variable that a closure changes, a
+package-level one or a `mut` parameter has no facts. An index computed
+from the variable otherwise (`a[i - 1]`, `a[2 * i]`), a bound that is
+another variable, a test on another collection: each keeps its check.
+
+An index the source proves out of range is an error, not a check that
+will trap: a constant index or slice past the end of a fixed array; an
+index under a test that puts it past the end, `xs[i]` under
+`if i >= xs.len()`; the variable of a loop that goes past the end on a
+round the body cannot skip, `for i in 0..=xs.len() { xs[i] }` or
+`for i in 0..5 { a[i] }` on a `[3]T`, when the index is evaluated on
+every round and nothing in the body leaves the loop early.
 
 There is no "danger" build flag that turns these off. A program that is wrong
 stops immediately with a defined trap rather than continuing with garbage.
@@ -3399,7 +3425,8 @@ signatures and C-layout types at the boundary.
   | `freebsd/amd64` | natively, in a virtual machine | run in CI weekly: build, check, hello and a hundred tasks run repeatedly, the standard library's tests; reports without failing the workflow, and has not passed yet (docs/freebsd.md) |
   | `windows/amd64` | natively (mingw-w64 gcc or clang), and from Linux (mingw-w64) | run in CI for a push to the `platforms` branch (last run green at commit 533bdca), failing the workflow when it fails, natively and cross-built on Linux then run on Windows: build, check, a panic's trace, the tests of every standard package, the examples' selftests; the driver's Go suite and the backends' programs weekly, reporting without failing the workflow (docs/windows.md) |
   | `darwin/amd64` | not yet | type-checks, and its units compile to objects on a Mac; nothing is linked or run |
-  | `linux-musl/arm64`, `freebsd/arm64`, `openbsd`, `netbsd`, `windows/arm64` | not yet | type-checks only (`deox check -target`) |
+  | `linux-musl/arm64` | from `linux/amd64` (zig cc, with the musl it carries) | cross-built and run under qemu by `TestCrossBuildRuns` where zig and qemu are installed, under both backends: sum's, pipe's and sim's selftests and a panic's trace; not in CI |
+  | `freebsd/arm64`, `openbsd`, `netbsd`, `windows/arm64` | not yet | type-checks only (`deox check -target`) |
 
   A job that reports without failing the workflow has not yet been
   seen to pass; its line says what it is meant to show.

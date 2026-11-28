@@ -1,0 +1,310 @@
+package checker
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/poolpOrg/deox/internal/ast"
+)
+
+// TestBoundsProofs checks which indices the checker proves within their
+// collection (bounds.go). Each line that indexes ends with a comment:
+// "proven" for an index whose check goes, "checked" for one that keeps
+// it. The checked lines are the ones a proof could be wrong about: a
+// variable or a length that changes between the test and the index, a
+// closure that changes the variable, a test on another collection.
+func TestBoundsProofs(t *testing.T) {
+	src := `fn first(xs: List[int]) -> int {
+    if xs.len() > 0 { return xs[0] }            // checked
+    return 0
+}
+fn last(xs: List[int]) -> int {
+    return xs[xs.len() - 1]                     // proven
+}
+fn guarded(xs: List[int], i: size) -> int {
+    if i < xs.len() { return xs[i] }            // proven
+    return 0
+}
+fn guarded_neg(xs: List[int], i: size) -> int {
+    if !(i >= xs.len()) { return xs[i] }        // proven
+    return 0
+}
+fn early(xs: List[int], i: size) -> int {
+    if i >= xs.len() { return -1 }
+    return xs[i]                                // proven
+}
+fn early_else(xs: List[int], i: size) -> int {
+    if i < xs.len() { } else { return -1 }
+    return xs[i]                                // proven
+}
+fn other(xs: List[int], ys: List[int], i: size) -> int {
+    if i < ys.len() { return xs[i] }            // checked
+    return 0
+}
+fn and_right(xs: List[int], i: size) -> bool {
+    return i < xs.len() && xs[i] == 3           // proven
+}
+fn or_right(xs: List[int], i: size) -> bool {
+    return i >= xs.len() || xs[i] == 3          // proven
+}
+fn le_minus(xs: List[int], i: size) -> int {
+    if i <= xs.len() - 1 { return xs[i] }       // proven
+    return 0
+}
+fn le_len(xs: List[int], i: size) -> int {
+    if i <= xs.len() { return xs[i] }           // checked
+    return 0
+}
+fn walk(xs: List[int]) -> int {
+    mut i: size = 0
+    mut sum = 0
+    while i < xs.len() {
+        sum += xs[i]                            // proven
+        i += 1
+        sum += xs[i]                            // checked
+    }
+    return sum
+}
+fn grows(n: size) -> int {
+    mut xs = List.filled(n, 1)
+    mut sum = 0
+    for i in 0..xs.len() {
+        sum += xs[i]                            // checked
+        xs.push(2)
+    }
+    return sum
+}
+fn shrinks(n: size) -> int {
+    mut xs = List.filled(n, 1)
+    mut i: size = 0
+    if i < xs.len() {
+        xs.clear()
+        return xs[i]                            // checked
+    }
+    return 0
+}
+fn writes(n: size) -> int {
+    mut xs = List.filled(n, 1)
+    for i in 0..xs.len() {
+        xs[i] = 2                               // proven
+    }
+    return xs[0]                                // checked
+}
+fn passed(n: size) -> int {
+    mut xs = List.filled(n, 1)
+    mut i: size = 0
+    if i < xs.len() {
+        bump(&i)
+        return xs[i]                            // checked
+    }
+    return 0
+}
+fn bump(i: mut size) { i += 1 }
+fn closure(xs: List[int]) -> int {
+    mut i: size = 0
+    let f = fn() { i += 100 }
+    if i < xs.len() {
+        f()
+        return xs[i]                            // checked
+    }
+    return 0
+}
+fn arrays(i: size) -> int {
+    let a = [1, 2, 3, 4]
+    mut s = a[3]                                // proven
+    s += a[i & 3]                               // proven
+    s += a[i % 4]                               // proven
+    s += a[i % 5]                               // checked
+    if i < 4 { s += a[i] }                      // proven
+    if i < 5 { s += a[i] }                      // checked
+    for j in size(0)..4 { s += a[j] }           // proven
+    return s
+}
+fn strings(s: string, i: size) -> u8 {
+    if i < s.len() { return s[i] }              // proven
+    return 0
+}
+fn slices(xs: []int, i: size) -> int {
+    if i < xs.len() { return xs[i] }            // proven
+    return 0
+}
+fn deferred(xs: List[int], i: size) -> int {
+    if i < xs.len() {
+        defer print(f"{xs[i]}")                 // checked
+        return 1
+    }
+    return 0
+}
+fn and_then_changed(xs: List[int], i: size) -> int {
+    mut j = i
+    if j < xs.len() && bumped(&j) { return xs[j] }  // checked
+    return 0
+}
+fn or_then_changed(xs: List[int], i: size) -> int {
+    mut j = i
+    if j >= xs.len() || bumped(&j) { return 0 }
+    return xs[j]                                // checked
+}
+fn bumped(i: mut size) -> bool {
+    i += 1
+    return false
+}
+fn pairs(xs: List[int]) -> int {
+    mut i: size = 0
+    mut s = 0
+    while i + 1 < xs.len() {
+        s += xs[i] + xs[i + 1]                  // proven
+        s += xs[i + 2]                          // checked
+        i += 2
+    }
+    return s
+}
+fn minus(xs: List[int], i: size) -> int {
+    if i < xs.len() - 2 { return xs[i + 2] }    // proven
+    if i <= xs.len() - 2 { return xs[1 + i] }   // proven
+    if i <= xs.len() - 2 { return xs[i + 2] }   // checked
+    return 0
+}
+fn windows(xs: List[int]) -> int {
+    mut s = 0
+    for i in 0..xs.len() - 1 { s += xs[i + 1] - xs[i] }   // proven
+    for i in 0..=xs.len() - 3 { s += xs[i + 2] }          // proven
+    for i in 0..xs.len() - 1 { s += xs[i + 2] }           // checked
+    return s
+}
+fn copied(xs: List[int], i: size) -> int {
+    if i < xs.len() {
+        let j = i
+        mut k: size = 0
+        k = j
+        return xs[j] + xs[k]                    // proven
+    }
+    return 0
+}
+fn copied_then_changed(xs: List[int], i: size) -> int {
+    if i < xs.len() {
+        mut j = i
+        j += 1
+        return xs[j]                            // checked
+    }
+    return 0
+}
+fn copy_outlives(xs: List[int], i: size) -> int {
+    mut n = i
+    if n < xs.len() {
+        let j = n
+        n += 5
+        return xs[j]                            // proven
+    }
+    return 0
+}
+fn offset_low(xs: List[int], i: size) -> int {
+    if i + 3 < xs.len() { return xs[i + 4] }    // checked
+    return 0
+}
+fn main() { }
+`
+	info, errs := checkSource(t, src)
+	for _, e := range errs {
+		t.Errorf("%v", e)
+	}
+	lines := strings.Split(src, "\n")
+	seen := map[int]bool{}
+	for fd, fn := range info.Funcs {
+		if fn.Pkg == nil || !fn.Pkg.IsMain {
+			continue
+		}
+		walkAST(reflect.ValueOf(fd.Body), func(n any) {
+			x, ok := n.(*ast.IndexExpr)
+			if !ok || len(x.Index) != 1 {
+				return
+			}
+			line := x.Index[0].Pos().Line
+			text := lines[line-1]
+			want := ""
+			switch {
+			case strings.HasSuffix(text, "// proven"):
+				want = "proven"
+			case strings.HasSuffix(text, "// checked"):
+				want = "checked"
+			default:
+				return
+			}
+			seen[line] = true
+			got := "checked"
+			if info.InBounds[x] {
+				got = "proven"
+			}
+			if got != want {
+				t.Errorf("line %d: %s, want %s: %s", line, got, want, strings.TrimSpace(text))
+			}
+		})
+	}
+	for i, text := range lines {
+		if (strings.HasSuffix(text, "// proven") || strings.HasSuffix(text, "// checked")) && !seen[i+1] {
+			t.Errorf("line %d has no index: %s", i+1, strings.TrimSpace(text))
+		}
+	}
+}
+
+// TestBoundsErrors checks the indices the checker proves out of range.
+func TestBoundsErrors(t *testing.T) {
+	src := `fn main() {
+    let a = [1, 2, 3]
+    let xs = List.filled(3, 0)
+    print(f"{a[3]}")
+    for i in size(0)..5 { print(f"{a[i]}") }
+    for i in 0..=xs.len() { print(f"{xs[i]}") }
+    let s = a[1..5]
+    mut j: size = 0
+    if j >= xs.len() { print(f"{xs[j]}") }
+    if j > 3 { print(f"{a[j]}") }
+    for i in size(0)..5 { if i < 3 { print(f"{a[i]}") } }
+    for i in 0..=xs.len() { print(f"{xs.get(i) or 0}") }
+    for i in size(0)..5 {
+        if i == 4 { break }
+        print(f"{a[i]}")
+    }
+    j = 7
+}
+`
+	_, errs := checkSource(t, src)
+	want := map[int]string{
+		4:  "index 3 is out of range: a has 3 elements",
+		5:  "a[i] is out of range: i goes up to 4 in the loop, and a has 3 elements",
+		6:  "xs[i] is out of range on the last round: i goes up to xs.len() in 0..=xs.len(); write ..xs.len() to stop before it",
+		7:  "slice 1..5 is out of range: a has 3 elements",
+		9:  "xs[j] is out of range: j is at least xs.len() here",
+		10: "a[j] is out of range: j is at least 4 here",
+	}
+	got := map[int]string{}
+	for _, e := range errs {
+		got[e.Pos.Line] = e.Msg
+	}
+	for line, msg := range want {
+		if !strings.Contains(got[line], msg) {
+			t.Errorf("line %d: got %q, want %q", line, got[line], msg)
+		}
+	}
+	for line, msg := range got {
+		if _, ok := want[line]; !ok {
+			t.Errorf("line %d: unexpected error %q", line, msg)
+		}
+	}
+}
+
+func checkSource(t *testing.T, src string) (*Info, []*Error) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "main.dx")
+	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	info, errs := Check(Config{StdRoot: stdRoot}, path, []byte(src))
+	if info == nil {
+		t.Fatalf("no info: %v", errs)
+	}
+	return info, errs
+}

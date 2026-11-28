@@ -580,6 +580,20 @@ bool dx_rt_parse_int_base(dx_string s, dx_int base, dx_int *out) {
 	return true;
 }
 
+/* White space as dx_is_space has it, 9 to 13 and 32, computed rather
+ * than looked up: a table load is a gather a vector unit does not do. */
+static inline unsigned dx_space_bit(unsigned char c) { return (c == 32) | ((unsigned char)(c - 9) < 5); }
+
+dx_size dx_rt_count_fields(dx_string s, dx_size *pos) {
+	const unsigned char *d = (const unsigned char *)dx_str_data(s);
+	dx_size i = *pos, n = s.len;
+	*pos = n;
+	if (i >= n) return 0;
+	dx_size c = !dx_space_bit(d[i]);
+	for (dx_size j = i + 1; j < n; j++) c += dx_space_bit(d[j - 1]) & !dx_space_bit(d[j]);
+	return c;
+}
+
 bool dx_rt_parse_int(dx_string s, dx_int *out) {
 	const char *d = dx_str_data(s);
 	dx_size i = 0;

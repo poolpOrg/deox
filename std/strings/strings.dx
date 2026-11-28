@@ -27,6 +27,14 @@ pub struct Fields { }
 /// The next field, sharing the buffer of the string iterated, or None
 /// after the last.
 @builtin pub fn (it: mut Fields) next() -> Option[string]
+/// How many fields are left, which it then has none of: the fields are
+/// counted where they start, a byte that is not white space after one
+/// that is, with no branch per field, several times as fast as a loop
+/// over next() on text with short words.
+///
+/// Example:
+///     assert(strings.fields("  one two\tthree\n").count() == 3)
+@builtin pub fn (it: mut Fields) count() -> size
 
 /// The byte offset of the first occurrence of sub in s; 0 for an empty
 /// sub.

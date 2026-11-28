@@ -13,6 +13,81 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-11-28, the LLVM backend links its C unit in, and a bulk count of fields
+
+**One module for the LLVM backend.** Its program was two units: the IR,
+and a C unit with the standard library's generic instances, the
+builtins and the bridges the IR calls through. Every call across was a
+call: `Map.get` and `Map.contains` of the hashmap benchmark, `strbuf`'s
+push and `copy_within` and `binary.u32_le` in zstd. The C unit is now
+compiled by the IR's clang to bitcode and linked into the IR's module
+before it is optimised (`-mlink-bitcode-file`), and clang inlines across.
+That took one more step: clang inlines one function into another only
+when their attributes agree, and `-fno-builtin-sin` and the rest
+(target.MathFlags) put `"no-builtin-sin"` on every C function and on
+none of the IR's; the IR's functions now carry the same
+(`cgen.FunctionAttrs`). The C entry of an IR function is `noinline`, so
+that main's is not folded into `dx_main_task` and a panic's trace still
+names it. Should clang refuse the C (a flag of another compiler in
+`$DEOX_CFLAGS`), the unit is an object of its own, as before.
+
+**Alias classes in the IR.** The IR had no type-based alias information,
+so a store into a list's element could, for LLVM, be a store into the
+list's own pointer and length, which were loaded again after every
+store; C's rules tell gcc they cannot. A list's, a slice's and a
+string's header loads where one is indexed or pushed onto, and the
+loads and stores of a scalar element through that index, now carry two
+TBAA classes that cannot alias; everything else stays untagged.
+sieve's inner loop keeps the list in registers, as the C backend's does.
+
+**`strings.Fields.count()`**, the bulk count that "Weak points that remain" (item 2) on
+wordcount called for: a field starts at a byte that is not white space
+after one that is, and the loop over the text has no branch that
+depends on it, so the C compiler vectorises it. The benchmark's
+deoxlang program now counts with it, as Rust's counts
+`split_whitespace()`.
+
+`python3 bench/suite.py --only wordcount,sieve,hashmap,strings,dispatch`,
+same machine and method (V's wordcount and strings stalled again, as in
+the seven-compiler run):
+
+| benchmark | C | Rust | Go | Zig | V | deoxlang C backend | deoxlang LLVM backend |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| wordcount | 60.7 | 51.8 | 90.7 | 45.7 | (2439.4) | 16.1 | 16.8 |
+| sieve | 115.4 | 134.0 | 143.7 | 123.2 | 281.1 | 127.8 | 143.8 |
+| hashmap | 183.1 | 326.9 | 341.7 | 165.8 | 238.8 | 211.8 | 226.1 |
+| strings | 231.2 | 83.1 | 225.6 | 524.8 | (>120 s) | 244.1 | 347.1 |
+| dispatch | 152.3 | 66.0 | 168.5 | 84.9 | 167.3 | 133.7 | 129.8 |
+
+The LLVM backend before and after, built from the same sources by the
+compiler of e437f62 and by this one, best of 5 (ms):
+
+| benchmark | before | after |
+|---|---:|---:|
+| dispatch | 165 | 130 |
+| hashmap | 246 | 220 |
+| sieve | 151 | 144 |
+| binarytrees | 443 | 436 |
+| nbody | 154 | 154 |
+| strings | 328 | 344 |
+
+zstd decompression of 64 MiB at level 3 under the LLVM backend goes
+from 523 to 576 MB/s on executables and from 759 to 835 on text (the C
+backend: 607 and 1002). strings is 5% slower, three runs out of three:
+its `split` is C of the unit, compiled by clang where gcc compiled it
+before, and its bridge goes from 4.4% to 6.3% of the profile.
+wordcount is 2.4 times faster with `count()` (39 ms to 16 here),
+under a third of C's time, whose loop with an in-word flag the compiler
+does not vectorise.
+
+Two items of the earlier notes were measured again and are closed:
+BLAKE3 under clang is level with gcc (2026-11-27, above), and the
+C backend's sieve, which was 20 ms behind C, is within 10% after the
+bounds pass removed its checks. A literal copy of up to sixteen bytes
+inline in `strbuf.push`, tried for zstd's executor, was within noise
+and is not kept: what the executor costs is still its instructions and
+the copy of each match.
+
 ## 2026-11-28, binarytrees over arenas
 
 `bench/binarytrees/arena` is the benchmark's deoxlang program written

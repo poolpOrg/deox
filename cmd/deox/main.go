@@ -354,6 +354,7 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 	}
 	// What makes the compiler build for the target leads its arguments;
 	// for this machine there is nothing to add.
+	ownFlags := cflags
 	cflags = append(append([]string{}, tc.cc[1:]...), cflags...)
 	cache := cacheDir()
 	os.MkdirAll(filepath.Join(cache, "obj"), 0o755)
@@ -428,8 +429,19 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 	unitObjs := make([]string, len(units))
 	unitOuts := make([]string, len(units))
 	unitErrs := make([]error, len(units))
-	for i, u := range units {
-		spawn(func() {
+	// whole: the LLVM backend's one C unit (the standard library, the
+	// generic instantiations, the bridges the IR calls) is compiled by
+	// the IR's clang to bitcode and linked into the IR's module before
+	// it is optimised, so that a call from the IR into a bridge, a
+	// map's get or a string's hash, can be inlined as it is within the
+	// C backend's unit. Should clang not take the C so (flags of
+	// another compiler in $DEOX_CFLAGS), the unit is an object of its
+	// own, as before.
+	whole := ll != "" && !debug && len(units) == 1
+	wholeBC := ""
+	compileUnit := func(i int) {
+		u := units[i]
+		{
 			obj := filepath.Join(cache, "obj", objectKey(tc.target, ucc, uflags, h, u.C)+".o")
 			if _, err := os.Stat(obj); ucc != cc && err != nil {
 				if err := tccCompile(ucc, uflags, dir, i, u.C, obj); err != nil {
@@ -466,7 +478,13 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 				return
 			}
 			os.Rename(tmp, obj)
-		})
+		}
+	}
+	for i := range units {
+		if whole {
+			break
+		}
+		spawn(func() { compileUnit(i) })
 	}
 	var irObj, irOut string
 	var irErr error
@@ -479,12 +497,25 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 				irLevel = "-O0"
 			}
 			irFlags := append([]string{irLevel}, sectionFlags...)
-			irObj = filepath.Join(cache, "obj", objectKey(tc.target, tc.ir[0], append(append([]string{}, tc.ir[1:]...), irFlags...), "", ll)+".o")
+			if whole {
+				if wholeBC = unitBitcode(tc, ownFlags, dir, cache, h, units[0].C); wholeBC == "" {
+					compileUnit(0)
+				} else {
+					// The C's unroll requests, which gcc takes as hints, are
+					// clang's to refuse where they cannot be met.
+					irFlags = append(irFlags, "-Wno-pass-failed", "-Xclang", "-mlink-bitcode-file", "-Xclang", wholeBC)
+				}
+			}
+			text := ll
+			if wholeBC != "" {
+				text = cgen.FunctionAttrs(ll, builtinAttrs(ownFlags))
+			}
+			irObj = filepath.Join(cache, "obj", objectKey(tc.target, tc.ir[0], append(append([]string{}, tc.ir[1:]...), irFlags...), "", text)+".o")
 			if _, err := os.Stat(irObj); err == nil {
 				return
 			}
 			src := filepath.Join(dir, "u.ll")
-			if irErr = os.WriteFile(src, []byte(ll), 0o644); irErr != nil {
+			if irErr = os.WriteFile(src, []byte(text), 0o644); irErr != nil {
 				irOut = irErr.Error() + "\n"
 				return
 			}
@@ -524,6 +555,10 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 		os.WriteFile(keep, []byte(ll), 0o644)
 		fmt.Fprintf(os.Stderr, "compiling the IR failed; generated code kept at %s\n", keep)
 		os.Exit(1)
+	}
+	if wholeBC != "" {
+		// The unit is in the IR's object.
+		unitObjs = nil
 	}
 	objects := append([]string{rtObj}, unitObjs...)
 	if debug {
@@ -829,6 +864,48 @@ func runtimeObject(tc toolchain, cflags []string, dir, h, rt string) (string, st
 		}
 	}
 	return obj, out, nil
+}
+
+// builtinAttrs are the function attributes clang gives C compiled with
+// flags: -fno-builtin-NAME (target.MathFlags) is "no-builtin-NAME",
+// -fno-builtin "no-builtins".
+func builtinAttrs(flags []string) []string {
+	var attrs []string
+	for _, f := range flags {
+		switch {
+		case f == "-fno-builtin":
+			attrs = append(attrs, `"no-builtins"`)
+		case strings.HasPrefix(f, "-fno-builtin-"):
+			attrs = append(attrs, `"no-builtin-`+strings.TrimPrefix(f, "-fno-builtin-")+`"`)
+		}
+	}
+	return attrs
+}
+
+// unitBitcode returns the LLVM backend's C unit compiled to bitcode by
+// the IR's clang, from the cache or compiled into it, or "" when clang
+// does not take it; flags are the build's own, without those that pick
+// the C compiler's target, which the IR's clang has in tc.ir.
+func unitBitcode(tc toolchain, flags []string, dir, cache, h, c string) string {
+	args := append(append(append([]string{}, tc.ir[1:]...), flags...), "-emit-llvm")
+	bc := filepath.Join(cache, "obj", objectKey(tc.target, tc.ir[0], args, h, c)+".bc")
+	if _, err := os.Stat(bc); err == nil {
+		return bc
+	}
+	src := filepath.Join(dir, "u0.bc.c")
+	if os.WriteFile(src, []byte(c), 0o644) != nil {
+		return ""
+	}
+	tmp := bc + fmt.Sprintf(".%d", os.Getpid())
+	argv := append(append([]string{tc.ir[0]}, args...), "-c", "-I", dir, "-o", tmp, src)
+	if _, err := tc.runBuffered("compile", "", argv); err != nil {
+		os.Remove(tmp)
+		return ""
+	}
+	if os.Rename(tmp, bc) != nil {
+		return ""
+	}
+	return bc
 }
 
 // compileJobs is how many compilers a build runs at once: -j, else

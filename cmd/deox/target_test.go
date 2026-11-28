@@ -284,7 +284,8 @@ func countCompiles(t *testing.T, log string) int {
 	}
 	n := 0
 	for _, line := range strings.Split(string(data), "\n") {
-		if strings.Contains(" "+line+" ", " -c ") {
+		// The preflight's probe of a cross compiler is no unit.
+		if strings.Contains(" "+line+" ", " -c ") && !strings.Contains(line, "probe.c") {
 			n++
 		}
 	}
@@ -574,12 +575,24 @@ func crossRunner(tg target.Target) string {
 // examples. It is skipped, saying why, where the toolchain or the
 // emulator is missing; nothing else here runs the other architecture's
 // context switch.
+//
+// The same for the other architecture's musl, linux-musl/ARCH, which
+// zig cc builds with the musl it carries (statically linked, so qemu
+// needs no sysroot to run it).
 func TestCrossBuildRuns(t *testing.T) {
 	slow(t, "cross-builds for the other architecture and runs the result under qemu")
 	if target.Host().OS != "linux" {
 		t.Skip("cross-running is tested from Linux")
 	}
-	tg := foreign()
+	glibc := foreign()
+	musl := glibc
+	musl.Libc = "musl"
+	for _, tg := range []target.Target{glibc, musl} {
+		t.Run(tg.String(), func(t *testing.T) { crossBuildRuns(t, tg) })
+	}
+}
+
+func crossBuildRuns(t *testing.T, tg target.Target) {
 	cache := sharedCache(t)
 	dir := t.TempDir()
 	hello := filepath.Join(dir, "sum")
@@ -630,9 +643,12 @@ func TestCrossBuildRuns(t *testing.T) {
 				continue
 			}
 			if ex == "debug" {
-				// It panics on purpose; the trace must name the function.
+				// It panics on purpose; the trace must name the program's
+				// functions. A release build may inline inner into outer,
+				// as TestPanicTrace allows: outer and worker are the frames
+				// the trace cannot lose.
 				got, _ := run(cross, "task")
-				if !strings.Contains(got, "panic") || !strings.Contains(got, "inner") {
+				if !strings.Contains(got, "panic: boom") || !strings.Contains(got, "outer") || !strings.Contains(got, "worker") {
 					t.Errorf("debug for %s (%s backend): the panic trace is:\n%s", tg, backend, got)
 				}
 				continue

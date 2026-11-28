@@ -703,6 +703,8 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "return dx_sleep_or(p_ns, p_stop);"
 	case "strings..fields":
 		body = fmt.Sprintf("return (%s){ dx_str_copy(p_s), 0 };", g.cType(sig.Result))
+	case "strings.Fields.count":
+		body = "return dx_rt_count_fields(self->s, &self->pos);"
 	case "strings.Fields.next":
 		rt := g.cType(sig.Result)
 		body = fmt.Sprintf("dx_string out;\n\tif (dx_rt_next_field(self->s, &self->pos, &out)) return (%s){ .tag = 0, .u.v_Some = { ._0 = dx_str_copy(out) } };\n\treturn (%s){ .tag = 1 };", rt, rt)

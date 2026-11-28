@@ -68,10 +68,7 @@ type Gen struct {
 	fnInsts map[string]*fnInst
 	// leaves says, per function, whether it goes without a stack check
 	// (leaf.go).
-	leaves map[*types.Func]*leafInfo
-	// ranges holds what the range loops around the code being generated
-	// say about their variables (bounds.go).
-	ranges  map[*types.Var]rangeFact
+	leaves  map[*types.Func]*leafInfo
 	fnQueue []*fnInst
 	fnDone  map[string]bool
 

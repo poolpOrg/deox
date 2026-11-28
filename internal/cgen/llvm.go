@@ -47,6 +47,26 @@ func FramePointers(ll string) string {
 	return strings.Join(lines, "\n")
 }
 
+// FunctionAttrs returns the IR unit with attrs, LLVM function
+// attributes written as in a define ("no-builtin-sin"), added to every
+// function it defines. clang inlines one function into another only
+// when their attributes agree; what the C compiler's flags put on the
+// C unit's functions, linked into the IR's module (cmd/deox,
+// unitBitcode), goes on the IR's as well.
+func FunctionAttrs(ll string, attrs []string) string {
+	if len(attrs) == 0 {
+		return ll
+	}
+	extra := " " + strings.Join(attrs, " ") + " {"
+	lines := strings.Split(ll, "\n")
+	for i, line := range lines {
+		if strings.HasPrefix(line, "define ") && strings.HasSuffix(line, " {") {
+			lines[i] = strings.TrimSuffix(line, " {") + extra
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
 // GenerateLLVM returns the C unit and the LLVM IR unit of a program.
 func GenerateLLVM(info *checker.Info) (c string, ll string, err error) {
 	return generateLLVM(info, false, nil)
@@ -96,8 +116,10 @@ type llGen struct {
 	sortN           int
 	dbg             *llDebug // a debug build's metadata (llvmdebug.go)
 	// meta is the metadata of a build without debug information: the
-	// loop nodes of backEdge, numbered from 0.
-	meta []string
+	// loop nodes of backEdge and the type-based alias classes of tbaa,
+	// numbered from 0; metaIDs numbers each shared node once.
+	meta    []string
+	metaIDs map[string]int
 	// leaves are the main package's leaves (staticFuncs) of a release
 	// build, and thunks the C thunk of each, by C name: privatize makes
 	// one internal to the IR unit when no C calls its thunk.
@@ -152,13 +174,45 @@ func (l *llGen) backEdge(s *ast.ForStmt, head string) {
 		id = d.reserve()
 		d.nodes[id] = fmt.Sprintf("distinct !{!%d, !%d}", id, d.unrollFull)
 	} else {
-		if len(l.meta) == 0 {
-			l.meta = append(l.meta, full)
-		}
+		f := l.metaNode(full)
 		id = len(l.meta)
-		l.meta = append(l.meta, fmt.Sprintf("distinct !{!%d, !0}", id))
+		l.meta = append(l.meta, fmt.Sprintf("distinct !{!%d, !%d}", id, f))
 	}
 	l.emit("br label %%%s, !llvm.loop !%d", head, id)
+}
+
+// metaNode is the number of a shared node of meta, added once.
+func (l *llGen) metaNode(text string) int {
+	if id, ok := l.metaIDs[text]; ok {
+		return id
+	}
+	if l.metaIDs == nil {
+		l.metaIDs = map[string]int{}
+	}
+	id := len(l.meta)
+	l.meta = append(l.meta, text)
+	l.metaIDs[text] = id
+	return id
+}
+
+// tbaa is the access tag of one of two classes of memory that the IR
+// says cannot be the same, so that the optimiser may keep a
+// collection's items and length in registers across stores into its
+// elements, as a C compiler does by C's own rules: "header" for the
+// pointer and the length of a list, a slice or a string, read where
+// one is indexed (indexPtr), and "element" for a load or a store of a
+// scalar element through the pointer indexPtr made. An element that
+// is a scalar holds no header, and a header is no scalar's element;
+// every other access is untagged, which may be the same as any. The
+// C unit's own tags have another root, and so say nothing to these.
+// A debug build, which is not optimised, has none.
+func (l *llGen) tbaa(class string) string {
+	if l.dbg != nil {
+		return ""
+	}
+	root := l.metaNode(`!{!"deox"}`)
+	ty := l.metaNode(fmt.Sprintf(`!{!"%s", !%d, i64 0}`, class, root))
+	return fmt.Sprintf(", !tbaa !%d", l.metaNode(fmt.Sprintf(`!{!%d, !%d, i64 0}`, ty, ty)))
 }
 
 // llUnrollMaxTrips is the longest loop backEdge orders unrolled.
@@ -720,8 +774,9 @@ type llLoop struct {
 
 type llFn struct {
 	inst        *fnInst
-	leafNeed    int    // for a function that may go unchecked: its stack bound (leaf.go)
-	attrs       string // function attributes, after the parameters
+	elemPtrs    map[string]bool // the pointers indexPtr made to a scalar element (tbaa)
+	leafNeed    int             // for a function that may go unchecked: its stack bound (leaf.go)
+	attrs       string          // function attributes, after the parameters
 	entry       strings.Builder
 	body        strings.Builder
 	n           int
@@ -1062,7 +1117,11 @@ func (l *llGen) cThunkFor(inst *fnInst) {
 		body = call + ";"
 	}
 	proto := fmt.Sprintf("%s ll_%s(%s);\n", irRet, inst.name, ps)
-	def := fmt.Sprintf("%s { %s }\n", l.g.signatureC(inst), body)
+	// The entry stays a frame of its own: the build may link the C unit
+	// into the IR's module (cmd/deox, unitBitcode), where it would
+	// otherwise be inlined into its C caller, main's into dx_main_task,
+	// and a panic's trace would lose the function's name.
+	def := fmt.Sprintf("__attribute__((noinline)) %s { %s }\n", l.g.signatureC(inst), body)
 	l.g.funcs.WriteString(def)
 	if l.leaves[inst.fn] {
 		if l.thunks == nil {
@@ -1341,7 +1400,11 @@ func (l *llGen) load(t types.Type, ptr string) string {
 		return ptr
 	}
 	v := l.tmp()
-	l.emit("%s = load %s, ptr %s", v, l.mem(t), ptr)
+	tag := ""
+	if l.fn != nil && l.fn.elemPtrs[ptr] {
+		tag = l.tbaa("element")
+	}
+	l.emit("%s = load %s, ptr %s%s", v, l.mem(t), ptr, tag)
 	if l.scalar(t) == "i1" {
 		b := l.tmp()
 		l.emit("%s = trunc i8 %s to i1", b, v)
@@ -1360,7 +1423,11 @@ func (l *llGen) store(t types.Type, ptr, v string) {
 		l.emit("%s = zext i1 %s to i8", z, v)
 		v = z
 	}
-	l.emit("store %s %s, ptr %s", l.mem(t), v, ptr)
+	tag := ""
+	if l.fn != nil && l.fn.elemPtrs[ptr] {
+		tag = l.tbaa("element")
+	}
+	l.emit("store %s %s, ptr %s%s", l.mem(t), v, ptr, tag)
 }
 
 func (l *llGen) memcpy(dst, src string, t types.Type) {
@@ -1923,9 +1990,7 @@ func (l *llGen) forStmt(s *ast.ForStmt) {
 	}
 	// A jump leaves the body scope and the loop variable with it.
 	l.fn.loops = append(l.fn.loops, llLoop{brk: done, cont: next, depth: len(l.fn.scopes) - 1, label: s.Label, temps: len(l.fn.outer)})
-	leave := l.g.enterRange(s)
 	l.blockStmt(s.Body)
-	leave()
 	l.fn.loops = l.fn.loops[:len(l.fn.loops)-1]
 	if !l.fn.term {
 		l.emit("br label %%%s", next)
@@ -2449,9 +2514,9 @@ func (l *llGen) indexPtr(x *ast.IndexExpr) string {
 		items, lenV, elem = base, strconv.FormatInt(int64(u.Len), 10), u.Elem
 	case *types.Slice:
 		items = l.tmp()
-		l.emit("%s = load ptr, ptr %s", items, base)
+		l.emit("%s = load ptr, ptr %s%s", items, base, l.tbaa("header"))
 		lenV = l.tmp()
-		l.emit("%s = load i64, ptr %s", lenV, l.gep(base, 8))
+		l.emit("%s = load i64, ptr %s%s", lenV, l.gep(base, 8), l.tbaa("header"))
 		elem = l.g.subst(u.Elem)
 	case *types.Basic:
 		if u.Kind == types.String || u.Kind == types.Bytes {
@@ -2470,9 +2535,9 @@ func (l *llGen) indexPtr(x *ast.IndexExpr) string {
 	case *types.Opaque:
 		if n, ok := xt.(*types.Named); ok && n.Obj.Name() == "List" {
 			items = l.tmp()
-			l.emit("%s = load ptr, ptr %s", items, base)
+			l.emit("%s = load ptr, ptr %s%s", items, base, l.tbaa("header"))
 			lenV = l.tmp()
-			l.emit("%s = load i64, ptr %s", lenV, l.gep(base, 8))
+			l.emit("%s = load i64, ptr %s%s", lenV, l.gep(base, 8), l.tbaa("header"))
 			elem = l.g.subst(n.Args[0])
 		}
 		_ = u
@@ -2491,6 +2556,12 @@ func (l *llGen) indexPtr(x *ast.IndexExpr) string {
 	el := l.layoutOf(elem)
 	p := l.tmp()
 	l.emit("%s = getelementptr inbounds [%d x i8], ptr %s, i64 %s", p, el.size, items, i)
+	if l.isScalar(elem) {
+		if l.fn.elemPtrs == nil {
+			l.fn.elemPtrs = map[string]bool{}
+		}
+		l.fn.elemPtrs[p] = true
+	}
 	return p
 }
 
@@ -3773,10 +3844,11 @@ func (l *llGen) listPush(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	}
 	el := l.layoutOf(et)
 	lenP, capP := l.gep(self, 8), l.gep(self, 16)
+	hdr := l.tbaa("header")
 	n1 := l.tmp()
-	l.emit("%s = load i64, ptr %s", n1, lenP)
+	l.emit("%s = load i64, ptr %s%s", n1, lenP, hdr)
 	c1 := l.tmp()
-	l.emit("%s = load i64, ptr %s", c1, capP)
+	l.emit("%s = load i64, ptr %s%s", c1, capP, hdr)
 	full := l.tmp()
 	l.emit("%s = icmp eq i64 %s, %s", full, n1, c1)
 	grow, done := l.label("grow"), l.label("push")
@@ -3787,15 +3859,21 @@ func (l *llGen) listPush(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	l.emit("br label %%%s", done)
 	l.block(done)
 	items := l.tmp()
-	l.emit("%s = load ptr, ptr %s", items, self)
+	l.emit("%s = load ptr, ptr %s%s", items, self, hdr)
 	n2 := l.tmp()
-	l.emit("%s = load i64, ptr %s", n2, lenP)
+	l.emit("%s = load i64, ptr %s%s", n2, lenP, hdr)
 	slot := l.tmp()
 	l.emit("%s = getelementptr inbounds [%d x i8], ptr %s, i64 %s", slot, el.size, items, n2)
+	if l.isScalar(et) {
+		if l.fn.elemPtrs == nil {
+			l.fn.elemPtrs = map[string]bool{}
+		}
+		l.fn.elemPtrs[slot] = true
+	}
 	l.store(et, slot, v.v)
 	n3 := l.tmp()
 	l.emit("%s = add i64 %s, 1", n3, n2)
-	l.emit("store i64 %s, ptr %s", n3, lenP)
+	l.emit("store i64 %s, ptr %s%s", n3, lenP, hdr)
 	return llVal{t: types.Unit, v: "undef"}
 }
 

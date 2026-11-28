@@ -1,0 +1,1041 @@
+package checker
+
+import (
+	"fmt"
+	"math"
+	"reflect"
+	"strconv"
+	"strings"
+
+	"github.com/poolpOrg/deox/internal/ast"
+	"github.com/poolpOrg/deox/internal/token"
+	"github.com/poolpOrg/deox/internal/types"
+)
+
+// Bounds (SPEC §2.6). Every index is checked at run time unless the
+// source proves it within the collection, and an index the source
+// proves outside it is an error. The proofs are of a few shapes, each
+// sound on its own:
+//
+//   - a constant index, or one masked or reduced by a constant, on a
+//     fixed array;
+//   - xs[xs.len() - k] for a constant k of at least 1: the subtraction
+//     traps when it would go below zero;
+//   - an index variable v, or v + j for a constant j, with a fact about
+//     v where the index is evaluated: v + k < c or v + k < xs.len() for
+//     a constant k of at least j, from a `for v in lo..hi` loop or from
+//     a test that guards the code, `if v < xs.len() { .. }`,
+//     `while v + 1 < xs.len() { .. }`, `if v < xs.len() - 2 { .. }`, the
+//     right of `v < n && ..`, or the code after
+//     `if v >= xs.len() { return }`; `let w = v` and `w = v` give w the
+//     facts v has there.
+//
+// A fact holds from the test to the first statement that could change
+// v or the length of xs: an assignment to either, &v or &xs, a method
+// that takes xs by anything but a borrow, `match mut`. A variable that
+// a closure changes, a package-level one, a `mut` parameter or a
+// `match mut` binding has no facts: something else could change it.
+// Indices are unsigned, so v >= 0 needs no proof.
+//
+// The same facts, the other way round, prove an index out of range:
+// v >= xs.len() or v >= c where it is used. So does a loop whose
+// variable reaches past the end, `for i in 0..=xs.len() { xs[i] }`,
+// when the index is evaluated on every round and nothing in the body
+// leaves the loop early.
+//
+// Info.InBounds holds the indices that need no check; both backends
+// read it.
+
+type boundKind int
+
+const (
+	below   boundKind = iota // v < the bound
+	atLeast                  // v >= the bound
+)
+
+// ixBound is one fact about an index variable: compared with a constant
+// c, or with the length of the collection of. A below fact may be
+// about v + off: v + off < the bound, so that v + j is within it too
+// for every j up to off. An atLeast fact is about v itself.
+type ixBound struct {
+	kind boundKind
+	c    int64
+	of   *types.Var
+	off  int64
+	at   token.Pos // the test or the loop it comes from
+}
+
+// facts maps each index variable to what is known about it. A value
+// is never changed in place: with returns a new one.
+type facts map[*types.Var][]ixBound
+
+func (f facts) with(v *types.Var, b ixBound) facts {
+	n := make(facts, len(f)+1)
+	for k, x := range f {
+		n[k] = x
+	}
+	n[v] = append(append([]ixBound(nil), f[v]...), b)
+	return n
+}
+
+type boundsPass struct {
+	c *Checker
+	// unstable are the variables no fact may be about: changed by a
+	// closure, which may run anywhere.
+	unstable map[*types.Var]bool
+}
+
+// checkBounds runs over a function body once it has been checked.
+func (c *Checker) checkBounds(body *ast.Block) {
+	if body == nil {
+		return
+	}
+	p := &boundsPass{c: c, unstable: map[*types.Var]bool{}}
+	walkAST(reflect.ValueOf(body), func(n any) {
+		if fl, ok := n.(*ast.FuncLit); ok {
+			if ci := c.info.Closures[fl]; ci != nil {
+				for v := range ci.mutated {
+					p.unstable[v] = true
+				}
+			}
+		}
+	})
+	p.stmts(body.Stmts, facts{})
+}
+
+// ---------------------------------------------------------------------------
+// Statements
+
+func (p *boundsPass) stmts(list []ast.Stmt, f facts) {
+	for _, s := range list {
+		f = p.drop(f, s)
+		p.stmt(s, f)
+		f = p.after(s, f)
+	}
+}
+
+// drop removes the facts s could make false.
+func (p *boundsPass) drop(f facts, s any) facts {
+	var out facts
+	for v, bs := range f {
+		if p.touches(s, v) {
+			if out == nil {
+				out = copyFacts(f)
+			}
+			delete(out, v)
+			continue
+		}
+		for _, b := range bs {
+			if b.of != nil && p.touches(s, b.of) {
+				if out == nil {
+					out = copyFacts(f)
+				}
+				var keep []ixBound
+				for _, b2 := range out[v] {
+					if b2.of == nil || !p.touches(s, b2.of) {
+						keep = append(keep, b2)
+					}
+				}
+				out[v] = keep
+				break
+			}
+		}
+	}
+	if out == nil {
+		return f
+	}
+	return out
+}
+
+func copyFacts(f facts) facts {
+	n := make(facts, len(f))
+	for k, v := range f {
+		n[k] = v
+	}
+	return n
+}
+
+// after is what holds once s has run and control goes on to the next
+// statement: the test of an if whose other side leaves.
+func (p *boundsPass) after(s ast.Stmt, f facts) facts {
+	switch s := s.(type) {
+	case *ast.LetStmt:
+		if bp, ok := s.Pattern.(*ast.BindPat); ok && s.Value != nil {
+			return p.copyOf(p.c.info.Defs[bp], s.Value, f)
+		}
+		return f
+	case *ast.AssignStmt:
+		if s.Op == token.ASSIGN {
+			return p.copyOf(p.indexVar(s.LHS), s.RHS, f)
+		}
+		return f
+	}
+	is, ok := s.(*ast.IfStmt)
+	if !ok || is.Let != nil {
+		return f
+	}
+	thenLeaves := p.c.terminates(is.Then)
+	switch {
+	case is.Else == nil && thenLeaves:
+		return p.cond(is.Cond, false, f)
+	case is.Else != nil && !thenLeaves && p.c.stmtTerminates(is.Else) && !p.touchesAny(is.Then, is.Cond):
+		return p.cond(is.Cond, true, f)
+	}
+	return f
+}
+
+// copyOf gives w, just set to e, the facts of the index variable e
+// names: they are about the value, which w now holds.
+func (p *boundsPass) copyOf(w *types.Var, e ast.Expr, f facts) facts {
+	if w == nil || !p.stable(w) || !isUnsigned(w.Type) {
+		return f
+	}
+	v := p.indexVar(e)
+	if v == nil || v == w || len(f[v]) == 0 {
+		return f
+	}
+	n := copyFacts(f)
+	n[w] = append([]ixBound(nil), f[v]...)
+	return n
+}
+
+// touchesAny reports whether s changes a variable the comparisons in
+// cond are about, which would make what cond said false once s ran.
+func (p *boundsPass) touchesAny(s any, cond ast.Expr) bool {
+	found := false
+	walkAST(reflect.ValueOf(cond), func(n any) {
+		if id, ok := n.(*ast.Ident); ok {
+			if v, ok := p.c.info.Uses[id].(*types.Var); ok && p.touches(s, v) {
+				found = true
+			}
+		}
+	})
+	return found
+}
+
+func (p *boundsPass) stmt(s ast.Stmt, f facts) {
+	switch s := s.(type) {
+	case *ast.Block:
+		p.stmts(s.Stmts, f)
+	case *ast.ExprStmt:
+		p.expr(s.X, f)
+	case *ast.IfStmt:
+		p.ifStmt(s, f)
+	case *ast.WhileStmt:
+		p.expr(s.Cond, f)
+		if s.Let == nil {
+			p.stmts(s.Body.Stmts, p.cond(s.Cond, true, f))
+		} else {
+			p.stmts(s.Body.Stmts, f)
+		}
+	case *ast.ForStmt:
+		p.expr(s.Iter, f)
+		inner := p.rangeFacts(s, f)
+		p.loopPast(s, inner)
+		p.stmts(s.Body.Stmts, inner)
+	case *ast.LoopStmt:
+		p.stmts(s.Body.Stmts, f)
+	case *ast.DeferStmt:
+		// It runs when the function leaves, after whatever comes next.
+		p.stmt(s.Stmt, facts{})
+	default:
+		p.children(s, f)
+	}
+}
+
+func (p *boundsPass) ifStmt(s *ast.IfStmt, f facts) {
+	p.expr(s.Cond, f)
+	if s.Let != nil {
+		p.stmts(s.Then.Stmts, f)
+		if s.Else != nil {
+			p.stmt(s.Else, f)
+		}
+		return
+	}
+	p.stmts(s.Then.Stmts, p.cond(s.Cond, true, f))
+	switch e := s.Else.(type) {
+	case *ast.Block:
+		p.stmts(e.Stmts, p.cond(s.Cond, false, f))
+	case *ast.IfStmt:
+		p.ifStmt(e, p.cond(s.Cond, false, f))
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Expressions
+
+func (p *boundsPass) expr(e ast.Expr, f facts) {
+	switch x := e.(type) {
+	case nil:
+	case *ast.IndexExpr:
+		p.index(x, f)
+		p.expr(x.X, f)
+		for _, i := range x.Index {
+			p.expr(i, f)
+		}
+	case *ast.BinaryExpr:
+		p.expr(x.X, f)
+		switch x.Op {
+		case token.LAND:
+			p.expr(x.Y, p.drop(p.cond(x.X, true, f), x.Y))
+		case token.LOR:
+			p.expr(x.Y, p.drop(p.cond(x.X, false, f), x.Y))
+		default:
+			p.expr(x.Y, f)
+		}
+	case *ast.IfExpr:
+		p.ifStmt(x.If, f)
+	case *ast.BlockExpr:
+		p.stmts(x.Block.Stmts, f)
+	case *ast.FuncLit:
+		// The body runs later, when nothing said here need hold.
+		if x.Body != nil {
+			p.stmts(x.Body.Stmts, facts{})
+		}
+		p.expr(x.Expr, facts{})
+	case *ast.TypeExpr:
+	default:
+		p.children(e, f)
+	}
+}
+
+// children goes through the parts of a node that has no rule of its
+// own, with the same facts.
+func (p *boundsPass) children(n any, f facts) {
+	v := reflect.ValueOf(n)
+	if v.Kind() == reflect.Ptr {
+		v = v.Elem()
+	}
+	if v.Kind() != reflect.Struct {
+		return
+	}
+	for i := 0; i < v.NumField(); i++ {
+		p.value(v.Field(i), f)
+	}
+}
+
+func (p *boundsPass) value(v reflect.Value, f facts) {
+	switch v.Kind() {
+	case reflect.Interface, reflect.Ptr:
+		if v.IsNil() {
+			return
+		}
+		switch x := v.Interface().(type) {
+		case *ast.Block:
+			p.stmts(x.Stmts, f)
+		case ast.Stmt:
+			p.stmt(x, f)
+		case ast.Expr:
+			p.expr(x, f)
+		case ast.Pattern, ast.Type:
+		default:
+			if v.Kind() == reflect.Ptr && v.Elem().Kind() == reflect.Struct {
+				p.children(x, f)
+			}
+		}
+	case reflect.Slice:
+		for i := 0; i < v.Len(); i++ {
+			p.value(v.Index(i), f)
+		}
+	case reflect.Struct:
+		for i := 0; i < v.NumField(); i++ {
+			p.value(v.Field(i), f)
+		}
+	}
+}
+
+// ---------------------------------------------------------------------------
+// What a test says
+
+// cond adds to f what e being truth says about index variables.
+func (p *boundsPass) cond(e ast.Expr, truth bool, f facts) facts {
+	switch x := e.(type) {
+	case *ast.ParenExpr:
+		return p.cond(x.X, truth, f)
+	case *ast.UnaryExpr:
+		if x.Op == token.NOT {
+			return p.cond(x.X, !truth, f)
+		}
+	case *ast.BinaryExpr:
+		switch x.Op {
+		case token.LAND:
+			// What the left says holds after the right only if the
+			// right changes none of it.
+			if truth {
+				return p.cond(x.Y, true, p.drop(p.cond(x.X, true, f), x.Y))
+			}
+		case token.LOR:
+			if !truth {
+				return p.cond(x.Y, false, p.drop(p.cond(x.X, false, f), x.Y))
+			}
+		case token.LSS, token.LEQ, token.GTR, token.GEQ:
+			return p.compare(x, truth, f)
+		}
+	}
+	return f
+}
+
+// compare reads v op E, or E op v, for an index variable v.
+func (p *boundsPass) compare(x *ast.BinaryExpr, truth bool, f facts) facts {
+	op := x.Op
+	v, off := p.indexVarOff(x.X)
+	other := x.Y
+	if v == nil {
+		v, off = p.indexVarOff(x.Y)
+		other = x.X
+		op = map[token.Kind]token.Kind{token.LSS: token.GTR, token.LEQ: token.GEQ, token.GTR: token.LSS, token.GEQ: token.LEQ}[op]
+	}
+	if v == nil || p.touches(x, v) {
+		return f
+	}
+	if !truth {
+		op = map[token.Kind]token.Kind{token.LSS: token.GEQ, token.LEQ: token.GTR, token.GTR: token.LEQ, token.GEQ: token.LSS}[op]
+	}
+	// v + off op E: the addition traps rather than wrap, so where the
+	// test was reached v + off is that sum. What is below a bound is
+	// kept with its offset; what is at least one only for v itself.
+	at := x.At
+	if c, ok := p.constInt(other); ok {
+		switch op {
+		case token.LSS:
+			return f.with(v, ixBound{kind: below, c: c, off: off, at: at})
+		case token.LEQ:
+			if c < math.MaxInt64 {
+				return f.with(v, ixBound{kind: below, c: c + 1, off: off, at: at})
+			}
+		case token.GEQ:
+			if off == 0 {
+				return f.with(v, ixBound{kind: atLeast, c: c, at: at})
+			}
+		case token.GTR:
+			if off == 0 && c < math.MaxInt64 {
+				return f.with(v, ixBound{kind: atLeast, c: c + 1, at: at})
+			}
+		}
+		return f
+	}
+	if xs := p.lenOf(other); xs != nil && !p.touches(x, xs) {
+		switch op {
+		case token.LSS:
+			return f.with(v, ixBound{kind: below, of: xs, off: off, at: at})
+		case token.GEQ, token.GTR:
+			if off == 0 {
+				return f.with(v, ixBound{kind: atLeast, of: xs, at: at})
+			}
+		}
+		return f
+	}
+	// v + off < xs.len() - k: the subtraction traps below zero, so
+	// v + off + k < xs.len(); and v + off <= xs.len() - k for k >= 1
+	// is v + off + k - 1 < xs.len().
+	if xs, k := p.lenMinus(other); xs != nil && k >= 0 && !p.touches(x, xs) && off <= math.MaxInt64-k {
+		switch op {
+		case token.LSS:
+			return f.with(v, ixBound{kind: below, of: xs, off: off + k, at: at})
+		case token.LEQ:
+			if k >= 1 {
+				return f.with(v, ixBound{kind: below, of: xs, off: off + k - 1, at: at})
+			}
+		}
+	}
+	return f
+}
+
+// rangeFacts adds what a `for v in lo..hi` loop says about v in its
+// body. v cannot be assigned; hi is read once, before the first round,
+// so a bound on a length holds only if the body leaves that length as
+// it is.
+func (p *boundsPass) rangeFacts(s *ast.ForStmt, f facts) facts {
+	r, ok := unparenExpr(s.Iter).(*ast.RangeExpr)
+	bp, isBind := s.Pattern.(*ast.BindPat)
+	if !ok || !isBind || r.Hi == nil {
+		return f
+	}
+	v := p.c.info.Defs[bp]
+	if v == nil || v.Mutable || !isUnsigned(v.Type) {
+		return f
+	}
+	if c, isConst := p.constInt(r.Hi); isConst {
+		if r.Inclusive {
+			if c == math.MaxInt64 {
+				return f
+			}
+			c++
+		}
+		return f.with(v, ixBound{kind: below, c: c, at: s.At})
+	}
+	if xs := p.lenOf(r.Hi); xs != nil && !r.Inclusive && !p.touches(s.Body, xs) && !p.touches(r, xs) {
+		return f.with(v, ixBound{kind: below, of: xs, at: s.At})
+	}
+	// ..xs.len() - k: v + k < xs.len(); ..=xs.len() - k, k >= 1:
+	// v + k - 1 < xs.len(). The subtraction trapped before the first
+	// round if xs was shorter than k.
+	if xs, k := p.lenMinus(r.Hi); xs != nil && k >= 0 && !p.touches(s.Body, xs) && !p.touches(r, xs) {
+		switch {
+		case !r.Inclusive:
+			return f.with(v, ixBound{kind: below, of: xs, off: k, at: s.At})
+		case k >= 1:
+			return f.with(v, ixBound{kind: below, of: xs, off: k - 1, at: s.At})
+		}
+	}
+	return f
+}
+
+// loopPast reports the indices a range loop's variable takes past the
+// end of what they index, on a round the body cannot skip.
+func (p *boundsPass) loopPast(s *ast.ForStmt, f facts) {
+	r, ok := unparenExpr(s.Iter).(*ast.RangeExpr)
+	bp, isBind := s.Pattern.(*ast.BindPat)
+	if !ok || !isBind || r.Hi == nil {
+		return
+	}
+	v := p.c.info.Defs[bp]
+	if v == nil || v.Mutable || !isUnsigned(v.Type) || leavesEarly(s.Body) {
+		return
+	}
+	lo := int64(0)
+	if r.Lo != nil {
+		n, isConst := p.constInt(r.Lo)
+		if !isConst {
+			return
+		}
+		lo = n
+	}
+	hiConst, isConst := p.constInt(r.Hi)
+	var hiLen *types.Var
+	if !isConst {
+		if !r.Inclusive {
+			return
+		}
+		hiLen = p.lenOf(r.Hi)
+		if hiLen == nil || p.touches(s.Body, hiLen) {
+			return
+		}
+	} else {
+		last := hiConst
+		if !r.Inclusive {
+			last--
+		}
+		if last < lo {
+			return // no round at all
+		}
+		hiConst = last
+	}
+	for _, st := range s.Body.Stmts {
+		unconditional(st, func(x *ast.IndexExpr) {
+			if len(x.Index) != 1 {
+				return
+			}
+			if id, ok := unparenExpr(x.Index[0]).(*ast.Ident); !ok || p.c.info.Uses[id] != types.Object(v) {
+				return
+			}
+			if p.c.info.InBounds[x] {
+				return
+			}
+			if hiLen != nil {
+				if base := p.baseVar(x); base == hiLen {
+					p.c.errorf(x.Index[0].Pos(), "%s[%s] is out of range on the last round: %s goes up to %s.len() in %s..=%s.len(); write ..%s.len() to stop before it",
+						base.Name(), v.Name(), v.Name(), base.Name(), exprText(r.Lo, "0"), base.Name(), base.Name())
+				}
+				return
+			}
+			if n, ok := p.arrayLen(x); ok && hiConst >= n {
+				p.c.errorf(x.Index[0].Pos(), "%s[%s] is out of range: %s goes up to %d in the loop, and %s has %d elements",
+					p.baseName(x), v.Name(), v.Name(), hiConst, p.baseName(x), n)
+			}
+		})
+	}
+}
+
+// leavesEarly reports whether a loop body can end the loop, or skip
+// the rest of a round, before its last round: a break or continue of
+// this loop, a return, a ?.
+func leavesEarly(b *ast.Block) bool {
+	found := false
+	var walk func(n any, depth int)
+	walk = func(n any, depth int) {
+		walkChildren(n, func(c any) bool {
+			switch c := c.(type) {
+			case *ast.FuncLit:
+				return false
+			case *ast.ReturnStmt, *ast.TryExpr:
+				found = true
+			case *ast.BreakStmt:
+				if depth == 0 || c.Label != "" {
+					found = true
+				}
+			case *ast.ContinueStmt:
+				if depth == 0 || c.Label != "" {
+					found = true
+				}
+			case *ast.ControlExpr:
+				if c.Kind == token.RETURN || depth == 0 || c.Label != "" {
+					found = true
+				}
+			case *ast.ForStmt, *ast.WhileStmt, *ast.LoopStmt:
+				walk(c, depth+1)
+				return false
+			}
+			return true
+		})
+	}
+	walk(b, 0)
+	return found
+}
+
+// walkChildren visits the nodes below n, going into a node's own
+// children when visit returns true.
+func walkChildren(n any, visit func(any) bool) {
+	var value func(v reflect.Value)
+	value = func(v reflect.Value) {
+		switch v.Kind() {
+		case reflect.Interface, reflect.Ptr:
+			if v.IsNil() {
+				return
+			}
+			if v.Kind() == reflect.Ptr && v.Elem().Kind() == reflect.Struct {
+				if !visit(v.Interface()) {
+					return
+				}
+			}
+			value(v.Elem())
+		case reflect.Struct:
+			for i := 0; i < v.NumField(); i++ {
+				value(v.Field(i))
+			}
+		case reflect.Slice:
+			for i := 0; i < v.Len(); i++ {
+				value(v.Index(i))
+			}
+		}
+	}
+	v := reflect.ValueOf(n)
+	if v.Kind() == reflect.Ptr {
+		v = v.Elem()
+	}
+	value(v)
+}
+
+// unconditional visits the indices that s evaluates whenever it runs:
+// not those in a branch, a loop body, the right of && or ||, a
+// fallback, a match arm, a closure or a deferred statement.
+func unconditional(s any, visit func(*ast.IndexExpr)) {
+	var node func(n any) bool
+	node = func(n any) bool {
+		switch n := n.(type) {
+		case *ast.IndexExpr:
+			visit(n)
+		case *ast.IfStmt:
+			unconditional(n.Cond, visit)
+			return false
+		case *ast.WhileStmt:
+			unconditional(n.Cond, visit)
+			return false
+		case *ast.ForStmt:
+			unconditional(n.Iter, visit)
+			return false
+		case *ast.MatchExpr:
+			unconditional(n.Subject, visit)
+			return false
+		case *ast.BinaryExpr:
+			if n.Op == token.LAND || n.Op == token.LOR {
+				unconditional(n.X, visit)
+				return false
+			}
+		case *ast.OrExpr:
+			unconditional(n.X, visit)
+			return false
+		case *ast.LoopStmt, *ast.FuncLit, *ast.DeferStmt, *ast.SelectStmt, *ast.SpawnStmt:
+			return false
+		}
+		return true
+	}
+	if s == nil || (reflect.ValueOf(s).Kind() == reflect.Ptr && reflect.ValueOf(s).IsNil()) {
+		return
+	}
+	if node(s) {
+		walkChildren(s, node)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Indices
+
+// index decides whether x needs its check, and whether it certainly
+// fails.
+func (p *boundsPass) index(x *ast.IndexExpr, f facts) {
+	if len(x.Index) != 1 {
+		return
+	}
+	if _, isType := x.Index[0].(*ast.TypeExpr); isType {
+		return
+	}
+	if r, isRange := unparenExpr(x.Index[0]).(*ast.RangeExpr); isRange {
+		p.slice(x, r)
+		return
+	}
+	if !p.indexable(x) {
+		return
+	}
+	idx := unparenExpr(x.Index[0])
+	if !isUnsigned(p.c.info.Types[idx]) {
+		return
+	}
+	n, isArray := p.arrayLen(x)
+	if c, isConst := p.constInt(idx); isConst {
+		if isArray {
+			if c >= 0 && c < n {
+				p.prove(x)
+			} else {
+				p.c.errorf(idx.Pos(), "index %d is out of range: %s has %d elements", c, p.baseName(x), n)
+			}
+		}
+		return
+	}
+	if isArray {
+		if b, ok := idx.(*ast.BinaryExpr); ok {
+			switch b.Op {
+			case token.AND:
+				// i & c is at most c, whichever side c is on.
+				for _, side := range []ast.Expr{b.X, b.Y} {
+					if c, isConst := p.constInt(side); isConst && c >= 0 && c < n {
+						p.prove(x)
+						return
+					}
+				}
+			case token.REM:
+				if c, isConst := p.constInt(b.Y); isConst && c > 0 && c <= n {
+					p.prove(x)
+					return
+				}
+			}
+		}
+	}
+	base := p.baseVar(x)
+	if xs, k := p.lenMinus(idx); xs != nil && k >= 1 && base == xs && !p.touches(idx, xs) {
+		p.prove(x)
+		return
+	}
+	v, j := p.indexVarOff(idx)
+	if v == nil {
+		id, ok := idx.(*ast.Ident)
+		if !ok {
+			return
+		}
+		v, _ = p.c.info.Uses[id].(*types.Var)
+		if v == nil {
+			return
+		}
+	}
+	for _, b := range f[v] {
+		if j != 0 {
+			break
+		}
+		switch {
+		case b.kind == atLeast && b.of == nil && isArray && b.c >= n:
+			p.c.errorf(idx.Pos(), "%s[%s] is out of range: %s is at least %d here (line %d), and %s has %d elements",
+				p.baseName(x), v.Name(), v.Name(), b.c, b.at.Line, p.baseName(x), n)
+			return
+		case b.kind == atLeast && b.of != nil && b.of == base:
+			p.c.errorf(idx.Pos(), "%s[%s] is out of range: %s is at least %s.len() here (line %d)",
+				base.Name(), v.Name(), v.Name(), base.Name(), b.at.Line)
+			return
+		}
+	}
+	for _, b := range f[v] {
+		if b.kind != below || j > b.off {
+			continue
+		}
+		if (b.of == nil && isArray && b.c <= n) || (b.of != nil && b.of == base) {
+			p.prove(x)
+			return
+		}
+	}
+}
+
+// slice reports a constant slice of a fixed array that is out of range.
+func (p *boundsPass) slice(x *ast.IndexExpr, r *ast.RangeExpr) {
+	n, isArray := p.arrayLen(x)
+	if !isArray {
+		return
+	}
+	lo, hi := int64(0), n
+	if r.Lo != nil {
+		c, ok := p.constInt(r.Lo)
+		if !ok {
+			return
+		}
+		lo = c
+	}
+	if r.Hi != nil {
+		c, ok := p.constInt(r.Hi)
+		if !ok {
+			return
+		}
+		hi = c
+		if r.Inclusive {
+			hi++
+		}
+	}
+	switch {
+	case hi > n:
+		p.c.errorf(r.At, "slice %s is out of range: %s has %d elements", rangeText(r), p.baseName(x), n)
+	case lo > hi:
+		p.c.errorf(r.At, "slice %s starts after it ends", rangeText(r))
+	}
+}
+
+func (p *boundsPass) prove(x *ast.IndexExpr) {
+	if p.c.info.InBounds == nil {
+		p.c.info.InBounds = map[*ast.IndexExpr]bool{}
+	}
+	p.c.info.InBounds[x] = true
+}
+
+// indexable reports whether x indexes a collection the facts speak of:
+// a fixed array, a slice, a string or bytes, a List.
+func (p *boundsPass) indexable(x *ast.IndexExpr) bool {
+	switch u := types.Underlying(p.c.info.Types[x.X]).(type) {
+	case *types.Array, *types.Slice:
+		return true
+	case *types.Basic:
+		return u.Kind == types.String || u.Kind == types.Bytes
+	case *types.Opaque:
+		return u.Name == "List"
+	}
+	return false
+}
+
+// arrayLen is the length of the fixed array x indexes.
+func (p *boundsPass) arrayLen(x *ast.IndexExpr) (int64, bool) {
+	a, ok := types.Underlying(p.c.info.Types[x.X]).(*types.Array)
+	if !ok || a.LenParam != nil {
+		return 0, false
+	}
+	return a.Len, true
+}
+
+// baseVar is the variable x indexes, when x.X names one a fact may be
+// about.
+func (p *boundsPass) baseVar(x *ast.IndexExpr) *types.Var {
+	id, ok := unparenExpr(x.X).(*ast.Ident)
+	if !ok {
+		return nil
+	}
+	v, _ := p.c.info.Uses[id].(*types.Var)
+	if v == nil || !p.stableCollection(v) {
+		return nil
+	}
+	return v
+}
+
+func (p *boundsPass) baseName(x *ast.IndexExpr) string {
+	if id, ok := unparenExpr(x.X).(*ast.Ident); ok {
+		return id.Name
+	}
+	return "the array"
+}
+
+// indexVar is the variable e names, when facts may be about it: a
+// local of an unsigned type that only this function's code changes.
+func (p *boundsPass) indexVar(e ast.Expr) *types.Var {
+	id, ok := unparenExpr(e).(*ast.Ident)
+	if !ok {
+		return nil
+	}
+	v, _ := p.c.info.Uses[id].(*types.Var)
+	if v == nil || !p.stable(v) || !isUnsigned(v.Type) {
+		return nil
+	}
+	return v
+}
+
+// indexVarOff reads e as v + k, for an index variable v and a constant
+// k >= 0 on either side; a lone v is v + 0.
+func (p *boundsPass) indexVarOff(e ast.Expr) (*types.Var, int64) {
+	if v := p.indexVar(e); v != nil {
+		return v, 0
+	}
+	b, ok := unparenExpr(e).(*ast.BinaryExpr)
+	if !ok || b.Op != token.ADD {
+		return nil, 0
+	}
+	for _, pair := range [][2]ast.Expr{{b.X, b.Y}, {b.Y, b.X}} {
+		if v := p.indexVar(pair[0]); v != nil {
+			if k, isConst := p.constInt(pair[1]); isConst && k >= 0 {
+				return v, k
+			}
+		}
+	}
+	return nil, 0
+}
+
+// stable reports whether only the statements of this function, which
+// touches sees, can change v.
+func (p *boundsPass) stable(v *types.Var) bool {
+	return v.Pkg == nil && !v.MutBind && !(v.IsParam && v.Mode == ast.Mut) && !p.unstable[v]
+}
+
+func (p *boundsPass) stableCollection(v *types.Var) bool {
+	if !p.stable(v) {
+		return false
+	}
+	switch u := types.Underlying(v.Type).(type) {
+	case *types.Array, *types.Slice:
+		return true
+	case *types.Basic:
+		return u.Kind == types.String || u.Kind == types.Bytes
+	case *types.Opaque:
+		return u.Name == "List"
+	}
+	return false
+}
+
+// lenOf is xs when e is xs.len() of a collection facts may be about.
+func (p *boundsPass) lenOf(e ast.Expr) *types.Var {
+	call, ok := unparenExpr(e).(*ast.CallExpr)
+	if !ok {
+		return nil
+	}
+	ci := p.c.info.Calls[call]
+	if ci == nil || ci.Recv == nil || len(ci.Args) != 0 || ci.Derefs != 0 {
+		return nil
+	}
+	isLen := ci.Kind == CallBuiltin && ci.Builtin == "len"
+	if ci.Kind == CallMethod && ci.Fn != nil && ci.Fn.Builtin && ci.Fn.Name() == "len" {
+		isLen = true
+	}
+	if !isLen {
+		return nil
+	}
+	id, ok := unparenExpr(ci.Recv).(*ast.Ident)
+	if !ok {
+		return nil
+	}
+	v, _ := p.c.info.Uses[id].(*types.Var)
+	if v == nil || !p.stableCollection(v) {
+		return nil
+	}
+	return v
+}
+
+// lenMinus is xs and k when e is xs.len() - k for a constant k.
+func (p *boundsPass) lenMinus(e ast.Expr) (*types.Var, int64) {
+	b, ok := unparenExpr(e).(*ast.BinaryExpr)
+	if !ok || b.Op != token.SUB {
+		return nil, 0
+	}
+	xs := p.lenOf(b.X)
+	if xs == nil {
+		return nil, 0
+	}
+	k, isConst := p.constInt(b.Y)
+	if !isConst {
+		return nil, 0
+	}
+	return xs, k
+}
+
+// touches reports whether n could change v: its value, or for a
+// collection its length.
+func (p *boundsPass) touches(n any, v *types.Var) bool {
+	is := func(e ast.Expr) bool {
+		id, ok := unparenExpr(e).(*ast.Ident)
+		return ok && p.c.info.Uses[id] == types.Object(v)
+	}
+	found := false
+	walkAST(reflect.ValueOf(n), func(x any) {
+		if found {
+			return
+		}
+		switch x := x.(type) {
+		case *ast.AssignStmt:
+			found = is(x.LHS)
+		case *ast.UnaryExpr:
+			found = x.Op == token.AND && is(x.X)
+		case *ast.CallExpr:
+			ci := p.c.info.Calls[x]
+			if ci != nil && ci.Recv != nil && is(ci.Recv) && !readsOnly(ci) {
+				found = true
+			}
+		case *ast.MatchExpr:
+			found = (x.Mut || x.Own) && is(x.Subject)
+		case *ast.IfStmt:
+			found = (x.Mut || x.Own) && is(x.Cond)
+		case *ast.WhileStmt:
+			found = (x.Mut || x.Own) && is(x.Cond)
+		case *ast.ForStmt:
+			if u, ok := x.Iter.(*ast.UnaryExpr); ok && u.Op == token.AND && is(u.X) {
+				found = true
+			}
+		}
+	})
+	return found
+}
+
+// readsOnly reports whether a method call leaves its receiver as it is:
+// a receiver taken by borrow, or a builtin that only reads.
+func readsOnly(ci *CallInfo) bool {
+	if ci.Fn != nil && !ci.Fn.Builtin && ci.Sig != nil && ci.Sig.Recv != nil {
+		return ci.Sig.Recv.Mode == ast.Borrow
+	}
+	name := ci.Builtin
+	if name == "" && ci.Fn != nil {
+		name = ci.Fn.Name()
+	}
+	switch name {
+	case "len", "get", "is_empty", "contains", "first", "last", "copy", "clone", "iter", "index_of":
+		return true
+	}
+	return false
+}
+
+// constInt is the value of an integer literal, possibly negated,
+// parenthesised or converted.
+func (p *boundsPass) constInt(e ast.Expr) (int64, bool) {
+	switch x := e.(type) {
+	case *ast.ParenExpr:
+		return p.constInt(x.X)
+	case *ast.UnaryExpr:
+		if x.Op == token.SUB {
+			if n, ok := p.constInt(x.X); ok && n != math.MinInt64 {
+				return -n, true
+			}
+		}
+	case *ast.BasicLit:
+		if x.Kind == token.INT {
+			v, err := strconv.ParseInt(strings.ReplaceAll(x.Lit, "_", ""), 0, 64)
+			return v, err == nil
+		}
+	case *ast.CallExpr:
+		if ci := p.c.info.Calls[x]; ci != nil && ci.Kind == CallConversion && len(ci.Args) == 1 {
+			return p.constInt(ci.Args[0])
+		}
+	}
+	return 0, false
+}
+
+func isUnsigned(t types.Type) bool {
+	b, ok := types.Underlying(t).(*types.Basic)
+	return ok && b.IsUnsigned()
+}
+
+func exprText(e ast.Expr, none string) string {
+	switch x := unparenExpr(e).(type) {
+	case nil:
+		return none
+	case *ast.BasicLit:
+		return x.Lit
+	case *ast.Ident:
+		return x.Name
+	}
+	return "lo"
+}
+
+func rangeText(r *ast.RangeExpr) string {
+	op := ".."
+	if r.Inclusive {
+		op = "..="
+	}
+	return fmt.Sprintf("%s%s%s", exprText(r.Lo, ""), op, exprText(r.Hi, ""))
+}

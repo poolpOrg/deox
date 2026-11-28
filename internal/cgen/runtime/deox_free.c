@@ -118,7 +118,15 @@ void dx_pad_push(dx_pad *p) {
 
 void dx_pad_pop(void) { dx_pads = dx_pads->prev; }
 
+/* A panic runs every frame's cleanup before the host is told, as a
+ * hosted one does (SPEC §2.8). A host for which that is wrong, a kernel
+ * whose cleanups take locks the failed code may hold, builds with
+ * -DDX_PANIC_NO_CLEANUP through $DEOX_CFLAGS: the host is told at once,
+ * with every frame as the panic found it. */
 static void dx_unwind(void) {
+#if defined(DX_PANIC_NO_CLEANUP)
+	return;
+#endif
 	while (dx_pads != NULL) {
 		dx_pad *p = dx_pads;
 		dx_pads = p->prev;

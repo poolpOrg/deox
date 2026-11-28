@@ -253,7 +253,9 @@ func (tc toolchain) preflight(dir string) error {
 	if err := os.WriteFile(src, []byte(headerProbe(tc.target)), 0o644); err != nil {
 		return fmt.Errorf("probing the C toolchain: %w", err)
 	}
-	args := append(append([]string{}, tc.cc[1:]...), "-fsyntax-only", src)
+	// Compiled to an object rather than -fsyntax-only, which zig cc
+	// (0.17) turns into a compile whose object it then fails to move.
+	args := append(append([]string{}, tc.cc[1:]...), "-c", "-o", filepath.Join(dir, "probe.o"), src)
 	out, err := exec.Command(tc.cc[0], args...).CombinedOutput()
 	if err == nil {
 		return nil
