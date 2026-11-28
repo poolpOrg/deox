@@ -507,6 +507,28 @@ type it narrows the field to. Every field of the struct must be one the
 literal's package can name. A failure part way drops the fields already
 made.
 
+`variants[B]` is the bound for an enum: each field of each variant's
+payload satisfies `B`. `for v in variants[T]` walks the variants, in
+declaration order. `v.name` is the variant's name, `v.index` its
+position, `v.is(x)` whether `x` is that variant. `for p in fields[v]`
+walks its payload, the fields named as declared or `_0`, `_1` by
+position. `p.get(x)` borrows that field of `x`, and panics when `x` is
+another variant. `v{ for p in fields[v] { p: value } }` makes the
+variant, as a literal a loop fills makes a struct:
+
+```
+fn describe[T: variants[formattable]](x: T) -> string {
+    for v in variants[T] {
+        if v.is(x) {
+            mut parts = List[string]()
+            for p in fields[v] { parts.push(f"{p.name}={p.get(x)}") }
+            return f"{v.name}({strings.join(parts, ", ")})"
+        }
+    }
+    return ""
+}
+```
+
 `deox expand PATH describe[Point]` prints the function as it is for
 `Point`, unrolled, and checks what it prints.
 

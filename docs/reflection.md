@@ -218,9 +218,10 @@ are dropped as on any early exit (§7.7).
 ## Enums
 
 `variants[T]` is to an enum what `fields[T]` is to a struct. A handle
-has `name`, `index`, the payload's fields through `fields[...]`, a
-`match` that binds the payload, and a constructor. It follows the same
-rules and comes after structs, since encoders want structs first.
+has `name`, `index`, `is(x)`, the payload's fields through
+`fields[v]`, and a constructor, `v{ for p in fields[v] { ... } }`. It
+follows the same rules and comes after structs, since encoders want
+structs first.
 
 ## Constant evaluation
 
@@ -423,6 +424,25 @@ Each step stands alone, with its own test:
    then where constants are required. Test: the same values on every
    target; the step budget; an impure call named in the error.
 6. **`variants[T]`.**
+
+   *Done.* `variants[B]` is a `FieldsBound` marked `Enum`: an enum each
+   field of each variant's payload of which meets `B`, checked variant
+   by variant at each instantiation, an error naming the variant and
+   the field. `for v in variants[T]` is unrolled per variant, as a
+   fields loop is per field. A variant handle offers `v.name`,
+   `v.index` and `v.is(x)`, the tag test. `for p in fields[v]` walks
+   the variant's payload, its fields named as declared or `_0`, `_1`.
+   Its handles are field handles, so `p.get(x)`, `p.type`, `match
+   type p.type` and the rest are those of step 1 to 4. `p.get(x)` reads
+   the payload of `x`, a `T`, after a test that `x` is the variant,
+   which panics when it is not. A borrow cannot be checked to be of the
+   round's variant without a pattern the loop does not have, and
+   reading is guarded instead, as indexing is. `v{ for p in fields[v] {
+   p: value } }` makes the variant through the literal of step 4: a
+   variant without a payload is made by a loop of no rounds. `deox
+   expand` writes `v.is(x)` and `p.get(x)` as matches, and the literal
+   as the variant's constructor. `TestVariants` in the checker and
+   `TestVariantsLoops` in cmd/deox hold it.
 7. **Typed `json.encode`/`json.decode` and `sql` row mapping** on top of
    it, measured for compile time against hand-written equivalents.
 

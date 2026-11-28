@@ -54,6 +54,11 @@ type Info struct {
 	// FillStmts gives the handle of the loop each f: value fills a
 	// struct literal for.
 	FillStmts map[*ast.FillStmt]*types.Var
+	// VariantOps describes each v.name, v.index and v.is(x) on the
+	// handle of a variants loop; VariantLits the variant handle each
+	// v{ for p in fields[v] { ... } } makes.
+	VariantOps  map[ast.Expr]*VariantOp
+	VariantLits map[*ast.StructLit]*types.Var
 	// MatchTypes describes each `match type f.type`.
 	MatchTypes map[*ast.MatchExpr]*MatchTypeInfo
 	// ArenaMakes describes each a.make(T{...}) (arena.go).
@@ -281,6 +286,9 @@ const (
 	// IterFields is `for f in fields[T]`, unrolled per field by code
 	// generation; Elem is the *types.FieldHandle f has.
 	IterFields
+	// IterVariants is `for v in variants[T]`, unrolled per variant;
+	// Elem is the *types.VariantHandle v has.
+	IterVariants
 )
 
 // IterInfo describes a for loop's iteration.
@@ -311,6 +319,8 @@ func newInfo() *Info {
 		Iters:       map[*ast.ForStmt]*IterInfo{},
 		FieldOps:    map[ast.Expr]*FieldOp{},
 		FillStmts:   map[*ast.FillStmt]*types.Var{},
+		VariantOps:  map[ast.Expr]*VariantOp{},
+		VariantLits: map[*ast.StructLit]*types.Var{},
 		MatchTypes:  map[*ast.MatchExpr]*MatchTypeInfo{},
 		ArenaMakes:  map[*ast.CallExpr]*ArenaMake{},
 		Funcs:       map[*ast.FuncDecl]*types.Func{},

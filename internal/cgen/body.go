@@ -1135,6 +1135,10 @@ func (g *Gen) genFor(s *ast.ForStmt) {
 		g.unsupported("this for loop")
 		return
 	}
+	if ii.Kind == checker.IterVariants {
+		g.genVariantsFor(s, ii)
+		return
+	}
 	if ii.Kind == checker.IterFields {
 		g.genFieldsFor(s, ii)
 		return
@@ -2219,6 +2223,9 @@ func (g *Gen) genExpr0(e ast.Expr, consume bool) string {
 	}
 	if op := g.info.FieldOps[e]; op != nil {
 		return g.genFieldOp(op)
+	}
+	if op := g.info.VariantOps[e]; op != nil {
+		return g.genVariantOp(op)
 	}
 	if c, ok := e.(*ast.CallExpr); ok {
 		if am := g.info.ArenaMakes[c]; am != nil {

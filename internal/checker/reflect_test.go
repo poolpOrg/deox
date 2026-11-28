@@ -381,3 +381,82 @@ fn zero_here[T: fields[int]]() -> T { return T{ for f in fields[T] { f: 0 } } }
 		t.Errorf("line %d: no error %q", line, w)
 	}
 }
+
+// TestVariants checks variants[B] and the loops over an enum's variants
+// and their payloads (docs/reflection.md, step 6): what a variant handle
+// offers, a payload read from a T, the literal that makes a variant,
+// and an enum checked against the bound variant by variant.
+func TestVariants(t *testing.T) {
+	dir := t.TempDir()
+	src := `enum Shape {
+    Circle(r: int)
+    Label(string)
+    Empty
+}
+enum Wide { Flag(bool) }
+struct Point { x: int }
+fn names[T: variants[int | string]](x: T) -> string {
+    for v in variants[T] {
+        if v.is(x) { return v.name }
+    }
+    return ""
+}
+fn misuse[T: variants[int]](x: T, y: int) {
+    for v in variants[T] {
+        let k = v
+        discard v.colour
+        discard v.is
+        discard v.is(y)
+        for p in fields[v] { discard p.get(y) }
+        let g = fn() -> size { return v.index }
+    }
+}
+fn structs[T: fields[int]](x: T) { for v in variants[T] { } }
+fn enums[T: variants[int]](x: T) { for f in fields[T] { } }
+fn literal[T: variants[int]]() -> T { return T{ for f in fields[T] { f: 0 } } }
+fn other[T: variants[int]]() -> Option[T] {
+    for v in variants[T] {
+        for w in variants[T] {
+            return Some(v{ for p in fields[w] { p: 0 } })
+        }
+    }
+    return None
+}
+fn concrete() { for v in variants[Shape] { } }
+fn loose[T](x: T) -> string { return names(x) }
+fn main() {
+    discard names(Shape.Empty)
+    discard names(Wide.Flag(true))
+    discard names(Point{ x: 1 })
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "main.dx"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, errs := Check(Config{StdRoot: stdRoot}, filepath.Join(dir, "main.dx"), []byte(src))
+	want := map[int]string{
+		16: "v is a variant handle, not a value",
+		17: "a variant handle has name, index and is(x), not colour",
+		18: "v.is is called",
+		19: "v is a variant of T, and this is int",
+		20: "p is a field of a T that is v, and this is int",
+		21: "v names a different variant in each round, and a closure is made once",
+		24: "T has no variants[...] bound",
+		25: "T is an enum, bounded by variants[int]: walk its variants",
+		26: "a literal of it is one of its variants: v{ for p in fields[v] { ... } }",
+		30: "the literal makes the variant v, and the loop walks another; walk fields[v]",
+		35: "walks the variants of a type parameter, and Shape is not one",
+		36: "T may be any type here, and this needs each of its variants' fields to meet variants[int | string]",
+		39: "Wide does not satisfy variants[int | string], which T asks of it: variant Flag holds _0, a bool, and it is none of them",
+		40: "Point is not an enum, and variants[int | string] asks T to be one",
+	}
+	for _, e := range errs {
+		if w, ok := want[e.Pos.Line]; !ok || !strings.Contains(e.Msg, w) {
+			t.Errorf("unexpected %v", e)
+		}
+		delete(want, e.Pos.Line)
+	}
+	for line, w := range want {
+		t.Errorf("line %d: no error %q", line, w)
+	}
+}

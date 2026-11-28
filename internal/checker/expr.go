@@ -830,6 +830,10 @@ func (c *Checker) ident(e *ast.Ident, want types.Type) *operand {
 			c.errorf(e.At, "%s is a field handle, not a value: use %s.name, %s.index, %s.get(v) or %s.tag(key)", e.Name, e.Name, e.Name, e.Name, e.Name)
 			return c.invalidOp(e.At)
 		}
+		if _, ok := o.Type.(*types.VariantHandle); ok {
+			c.errorf(e.At, "%s is a variant handle, not a value: use %s.name, %s.index, %s.is(x), fields[%s] or %s{ for p in fields[%s] { ... } }", e.Name, e.Name, e.Name, e.Name, e.Name, e.Name, e.Name)
+			return c.invalidOp(e.At)
+		}
 		if o.Depth < c.fn.depth && o.Pkg == nil {
 			c.capture(o, e.At)
 		} else {
@@ -1411,6 +1415,9 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 	called := c.calleeSel == e
 	c.calleeSel = nil
 	if op, ok := c.fieldSelector(e); ok {
+		return op
+	}
+	if op, ok := c.variantSelector(e); ok {
 		return op
 	}
 	x := c.expr(e.X, nil)
@@ -2108,6 +2115,9 @@ func (c *Checker) call(e *ast.CallExpr, want types.Type) *operand {
 }
 
 func (c *Checker) call0(e *ast.CallExpr, want types.Type) *operand {
+	if op, ok := c.variantIs(e); ok {
+		return op
+	}
 	if op, ok := c.fieldGet(e); ok {
 		return op
 	}
@@ -3552,6 +3562,11 @@ func exprString(e ast.Expr) string {
 // Literals
 
 func (c *Checker) structLit(e *ast.StructLit, want types.Type) *operand {
+	if e.Fill != nil {
+		if v, h := c.variantHandle(e.Type); v != nil {
+			return c.variantFillLit(e, v, h)
+		}
+	}
 	tx := c.expr(e.Type, nil)
 	if tx.mode == invalid {
 		return tx

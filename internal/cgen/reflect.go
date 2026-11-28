@@ -20,14 +20,42 @@ type fieldRound struct {
 	field *types.Field
 	index int
 	fill  *cvar // the local f: value stores into, in a literal a loop fills
+	// variant is the round of the variants loop whose payload this
+	// field is in; nil for a struct's field.
+	variant *variantRound
 }
 
-func (g *Gen) genFieldsFor(s *ast.ForStmt, ii *checker.IterInfo) {
-	h := ii.Elem.(*types.FieldHandle)
+// variantRound is the variant a round of an unrolled variants loop is
+// about, in the enum as this instance has it.
+type variantRound struct {
+	enum    *types.Named
+	variant *types.Variant
+}
+
+// handleFields returns the fields a fields loop walks in this instance:
+// the struct's that the bound's package sees, or the payload of the
+// variant the enclosing variants loop is at.
+func (g *Gen) handleFields(h *types.FieldHandle) ([]*types.Field, bool) {
+	if h.Variant != nil {
+		r := g.variantRounds[h.Variant]
+		if r == nil {
+			g.errorf("internal: fields[%s] outside the round of its variants loop", h.Variant.Name())
+			return nil, false
+		}
+		return types.PayloadFields(r.variant), true
+	}
 	of := g.subst(h.Of)
 	fields, ok := types.VisibleFields(of, h.Of.FieldsBound().Pkg)
 	if !ok {
 		g.errorf("internal: fields[%s] of %s, which is not a struct", h.Of.Name, of)
+	}
+	return fields, ok
+}
+
+func (g *Gen) genFieldsFor(s *ast.ForStmt, ii *checker.IterInfo) {
+	h := ii.Elem.(*types.FieldHandle)
+	fields, ok := g.handleFields(h)
+	if !ok {
 		return
 	}
 	handle := g.info.Defs[s.Pattern]
@@ -47,7 +75,7 @@ func (g *Gen) genFieldsFor(s *ast.ForStmt, ii *checker.IterInfo) {
 			binds[tp] = f.Type
 		}
 		g.fn.inst.binds = binds
-		g.fieldRounds[handle] = &fieldRound{field: f, index: i}
+		g.fieldRounds[handle] = &fieldRound{field: f, index: i, variant: g.roundOf(h)}
 		// Each round has its own continue label, after its own body.
 		if i > 0 {
 			g.fn.labelN++
@@ -87,6 +115,9 @@ func (g *Gen) genFieldOp(op *checker.FieldOp) string {
 			return g.optSome(op.Type, g.stringLit(v))
 		}
 		return g.optNone(op.Type)
+	}
+	if r.variant != nil {
+		return g.payloadField(r, g.genExpr(op.Arg, false))
 	}
 	return fmt.Sprintf("%s.%s", g.genExpr(op.Arg, false), fieldC(r.field.Name))
 }
@@ -212,21 +243,17 @@ func (g *Gen) staticFunc(s *checker.StaticRef) (*types.Func, map[*types.TypePara
 func (g *Gen) genFill(x *ast.StructLit, consume bool) string {
 	s := x.Fill
 	h := g.info.Iters[s].Elem.(*types.FieldHandle)
-	n, ok := g.subst(h.Of).(*types.Named)
-	var st *types.Struct
-	if ok {
-		st, _ = n.Underlying().(*types.Struct)
-	}
-	if st == nil {
-		g.errorf("internal: a literal filled by fields[%s] of %s, which is not a struct", h.Of.Name, g.subst(h.Of))
+	fields, ok := g.handleFields(h)
+	if !ok {
 		return "0"
 	}
+	n, _ := g.subst(h.Of).(*types.Named)
 	handle := g.info.Defs[s.Pattern]
 	if g.fieldRounds == nil {
 		g.fieldRounds = map[*types.Var]*fieldRound{}
 	}
-	locals := make([]*cvar, len(st.Fields))
-	for i, f := range st.Fields {
+	locals := make([]*cvar, len(fields))
+	for i, f := range fields {
 		cv := g.newLocal(types.NewVar(f.Name, s.At, f.Type), f.Type)
 		g.declLocal(cv, "")
 		if cv.owned {
@@ -236,7 +263,7 @@ func (g *Gen) genFill(x *ast.StructLit, consume bool) string {
 		locals[i] = cv
 	}
 	saved := g.fn.inst.binds
-	for i, f := range st.Fields {
+	for i, f := range fields {
 		binds := map[*types.TypeParam]types.Type{}
 		for tp, t := range saved {
 			binds[tp] = t
@@ -245,7 +272,7 @@ func (g *Gen) genFill(x *ast.StructLit, consume bool) string {
 			binds[tp] = f.Type
 		}
 		g.fn.inst.binds = binds
-		g.fieldRounds[handle] = &fieldRound{field: f, index: i, fill: locals[i]}
+		g.fieldRounds[handle] = &fieldRound{field: f, index: i, fill: locals[i], variant: g.roundOf(h)}
 		g.w("/* field %s */ {", f.Name)
 		g.fn.indent++
 		g.pushScope(false, "")
@@ -256,8 +283,22 @@ func (g *Gen) genFill(x *ast.StructLit, consume bool) string {
 	}
 	g.fn.inst.binds = saved
 	delete(g.fieldRounds, handle)
+	if r := g.roundOf(h); r != nil {
+		// v{ ... }: the variant, its payload the locals.
+		var args []string
+		for _, cv := range locals {
+			args = append(args, cv.name)
+		}
+		out := g.variantValue(&checker.VariantInfo{Enum: r.enum, Variant: r.variant}, args, consume)
+		for _, cv := range locals {
+			if cv.owned {
+				g.w("%s = 0;", cv.live)
+			}
+		}
+		return out
+	}
 	var parts []string
-	for i, f := range st.Fields {
+	for i, f := range fields {
 		parts = append(parts, fmt.Sprintf(".%s = %s", fieldC(f.Name), locals[i].name))
 	}
 	init := fmt.Sprintf("(%s){ %s }", g.cType(n), strings.Join(parts, ", "))
@@ -285,4 +326,104 @@ func (g *Gen) genFillStmt(s *ast.FillStmt) {
 	if cv.owned {
 		g.w("%s = 1;", cv.live)
 	}
+}
+
+// roundOf returns the variants round a payload's fields loop is in.
+func (g *Gen) roundOf(h *types.FieldHandle) *variantRound {
+	if h.Variant == nil {
+		return nil
+	}
+	return g.variantRounds[h.Variant]
+}
+
+// variantTest is the C condition that the enum value at x is variant v.
+func (g *Gen) variantTest(en *types.Named, v *types.Variant, x string) string {
+	if isNicheOption(g, en) {
+		if v.Index == 0 {
+			return g.optIsSome(en, x)
+		}
+		return g.optIsNone(en, x)
+	}
+	return fmt.Sprintf("(%s.tag == %d)", x, v.Index)
+}
+
+// payloadField is p.get(x) on the payload of a variant: the field, once
+// it is checked that x is that variant, which panics when it is not.
+func (g *Gen) payloadField(r *fieldRound, x string) string {
+	en, v := r.variant.enum, r.variant.variant
+	if !isLvaluePath(x) {
+		t := g.tmp("vx")
+		g.w("%s %s = %s;", g.cType(en), t, x)
+		x = t
+	}
+	msg := g.stringLit(fmt.Sprintf("field %s of variant %s read from another variant of %s", r.field.Name, v.Name, en))
+	g.w("if (!%s) dx_panic(%s);", g.variantTest(en, v, x), msg)
+	if isNicheOption(g, en) {
+		return g.optPayload(en, x)
+	}
+	return fmt.Sprintf("%s.u.%s.%s", x, variantC(v.Name), fieldName(v.Fields[r.index], r.index))
+}
+
+// genVariantsFor unrolls `for v in variants[T]`, a round a variant, in
+// declaration order.
+func (g *Gen) genVariantsFor(s *ast.ForStmt, ii *checker.IterInfo) {
+	h := ii.Elem.(*types.VariantHandle)
+	en, ok := g.subst(h.Of).(*types.Named)
+	var vs []*types.Variant
+	if ok {
+		vs, ok = types.EnumVariants(en)
+	}
+	if !ok {
+		g.errorf("internal: variants[%s] of %s, which is not an enum", h.Of.Name, g.subst(h.Of))
+		return
+	}
+	handle := g.info.Defs[s.Pattern]
+	if g.variantRounds == nil {
+		g.variantRounds = map[*types.Var]*variantRound{}
+	}
+	sc := g.pushScope(true, s.Label)
+	g.w("{")
+	g.fn.indent++
+	for i, v := range vs {
+		g.variantRounds[handle] = &variantRound{enum: en, variant: v}
+		if i > 0 {
+			g.fn.labelN++
+			sc.cont = fmt.Sprintf("L%d_cont", g.fn.labelN)
+		}
+		g.w("/* variant %s */ {", v.Name)
+		g.fn.indent++
+		g.pushScope(false, "")
+		g.genBlockStmts(s.Body.Stmts)
+		g.popScope()
+		g.fn.indent--
+		g.w("}")
+		g.w("%s:;", sc.cont)
+	}
+	delete(g.variantRounds, handle)
+	g.fn.indent--
+	g.w("}")
+	g.w("%s:;", sc.brk)
+	g.popScope()
+}
+
+// genVariantOp emits v.name, v.index or v.is(x) for the round at hand.
+func (g *Gen) genVariantOp(op *checker.VariantOp) string {
+	r := g.variantRounds[op.Handle]
+	if r == nil {
+		g.errorf("internal: %s used outside the round of its loop", op.Handle.Name())
+		return "0"
+	}
+	switch op.Op {
+	case "name":
+		return g.stringLit(r.variant.Name)
+	case "index":
+		return fmt.Sprintf("((dx_size)%d)", r.variant.Index)
+	}
+	x := g.genExpr(op.Arg, false)
+	if !isLvaluePath(x) {
+		t := g.tmp("vx")
+		g.w("%s %s = %s;", g.cType(r.enum), t, x)
+		x = t
+	}
+	return g.variantTest(r.enum, r.variant, x)
 }

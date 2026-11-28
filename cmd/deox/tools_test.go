@@ -587,6 +587,105 @@ fn main() {
 	}
 }
 
+// TestVariantsLoops builds and runs functions that walk an enum's
+// variants (docs/reflection.md, step 6): one that describes a value,
+// payloads by name and by position, and one that makes a variant from
+// its name, under both backends; a payload read from another variant,
+// which panics; and deox expand of both.
+func TestVariantsLoops(t *testing.T) {
+	cache, dir := t.TempDir(), t.TempDir()
+	src := `import "strings"
+
+enum Shape {
+    Circle(r: int)
+    Rect(w: int, h: int)
+    Label(string)
+    Empty
+}
+
+fn describe[T: variants[formattable]](x: T) -> string {
+    for v in variants[T] {
+        if v.is(x) {
+            mut parts = List[string]()
+            for p in fields[v] { parts.push(f"{p.name}={p.get(x)}") }
+            return f"{v.name}#{v.index}({strings.join(parts, ", ")})"
+        }
+    }
+    return "?"
+}
+
+fn make[T: variants[int | string]](name: string, n: int) -> Option[T] {
+    for v in variants[T] {
+        if v.name == name {
+            return Some(v{
+                for p in fields[v] {
+                    p: match type p.type {
+                        int    => n + int(p.index)
+                        string => f"{name}-{n}"
+                    }
+                }
+            })
+        }
+    }
+    return None
+}
+
+fn main() {
+    print(describe(Shape.Circle(r: 2)))
+    print(describe(Shape.Rect(w: 3, h: 4)))
+    print(describe(Shape.Label("hi")))
+    print(describe(Shape.Empty))
+    for name in ["Circle", "Rect", "Label", "Empty", "Nope"] {
+        match make[Shape](name, 10) {
+            Some(s) => print(describe(s))
+            None    => print("none")
+        }
+    }
+    print(describe(Some(3)))
+}
+`
+	wrong := `enum Shape {
+    Circle(r: int)
+    Rect(w: int, h: int)
+}
+fn sum[T: variants[int]](x: T) -> int {
+    mut n = 0
+    for v in variants[T] {
+        for p in fields[v] { n += p.get(x) }
+    }
+    return n
+}
+fn main() { print(f"{sum(Shape.Circle(r: 2))}") }
+`
+	for name, text := range map[string]string{"main.dx": src, "wrong.dx": wrong} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const want = "Circle#0(r=2)\nRect#1(w=3, h=4)\nLabel#2(_0=hi)\nEmpty#3()\nCircle#0(r=10)\nRect#1(w=10, h=11)\nLabel#2(_0=Label-10)\nEmpty#3()\nnone\nSome#0(_0=3)\n"
+	runs := [][]string{{"run", "main.dx"}, {"run", "-O", "main.dx"}}
+	if _, err := exec.LookPath("clang"); err == nil {
+		runs = append(runs, []string{"run", "-backend=llvm", "main.dx"})
+	}
+	for _, args := range runs {
+		if out, errs, code := cli(t, cache, dir, "", args...); code != 0 || out != want {
+			t.Errorf("deox %s: exit %d\n%s\nwant:\n%s%s", strings.Join(args, " "), code, out, want, errs)
+		}
+	}
+	if _, errs, code := cli(t, cache, dir, "", "run", "wrong.dx"); code == 0 || !strings.Contains(errs, "panic: field w of variant Rect read from another variant of Shape") {
+		t.Errorf("deox run wrong.dx: exit %d\n%s", code, errs)
+	}
+	for call, line := range map[string]string{
+		"describe[Shape]": "if (match x { Rect(_, _) => true, _ => false }) {",
+		"make[Shape]":     "return Some(Shape.Empty)",
+	} {
+		out, errs, code := cli(t, cache, dir, "", "expand", "main.dx", call)
+		if code != 0 || !strings.Contains(out, line) || strings.Contains(out, "variants[") {
+			t.Errorf("deox expand %s: exit %d, no %q\n%s%s", call, code, line, out, errs)
+		}
+	}
+}
+
 // TestHeaderImport builds and runs a program that imports C headers as
 // packages (SPEC §9), the system's: stdlib.h and math.h under aliases,
 // math.h with the macros glibc defines more than once, and zlib.h with

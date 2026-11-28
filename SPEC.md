@@ -896,6 +896,12 @@ in every round, which is checked once, in the body. It builds only a
 struct whose every field the literal's package can name; a failure part
 way drops the fields already made. docs/reflection.md is the design.
 
+`variants[B]` is the same bound for an enum, over its variants'
+payloads. `for v in variants[T]` walks the variants, `for p in
+fields[v]` a variant's payload, and `v{ for p in fields[v] { ... } }`
+makes one. Reading a payload's field from a value that is another
+variant panics.
+
 **An interface can ask for a function on the type.** `fn Self.name(...)`
 in an interface is satisfied by a type that declares `fn T.name(...)`
 with that signature, `Self` being the type, and is called on a type

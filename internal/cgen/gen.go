@@ -29,6 +29,9 @@ type Gen struct {
 	// fieldRounds names, for the handle of each fields[T] loop being
 	// unrolled, the field its round is about (reflect.go).
 	fieldRounds map[*types.Var]*fieldRound
+	// variantRounds names, for the handle of each variants[T] loop
+	// being unrolled, the variant its round is about (reflect.go).
+	variantRounds map[*types.Var]*variantRound
 	// unrollCalls is what a call to each function costs an unrolled
 	// loop (unroll.go).
 	unrollCalls map[*types.Func]int64

@@ -13,9 +13,17 @@ import "strings"
 type FieldsBound struct {
 	Alts [][]Type
 	Pkg  *Package // where the bound is written: whose fields it sees
+	// Enum is variants[...]: the type is an enum, and the fields that
+	// meet the alternatives are its variants' payloads.
+	Enum bool
 }
 
-func (b *FieldsBound) String() string { return "fields[" + AltsString(b.Alts) + "]" }
+func (b *FieldsBound) String() string {
+	if b.Enum {
+		return "variants[" + AltsString(b.Alts) + "]"
+	}
+	return "fields[" + AltsString(b.Alts) + "]"
+}
 
 // AltsString writes alternatives as a bound writes them: A | B + C.
 func AltsString(alts [][]Type) string {
@@ -49,9 +57,61 @@ func (tp *TypeParam) FieldsBound() *FieldsBound {
 type FieldHandle struct {
 	Of   *TypeParam
 	Elem Type
+	// Variant is the handle v of `for p in fields[v]`, a loop over the
+	// payload of a variant of the enum Of; nil for a struct's fields.
+	Variant *Var
 }
 
-func (h *FieldHandle) String() string { return "a field of " + h.Of.Name }
+func (h *FieldHandle) String() string {
+	if h.Variant != nil {
+		return "a field of " + h.Variant.Name()
+	}
+	return "a field of " + h.Of.Name
+}
+
+// VariantHandle is the type of v in `for v in variants[T]`: one variant
+// of the enum Of. Like a field handle it is never a value: v.name,
+// v.index, v.is(x), fields[v] and v{ ... } are unrolled per variant.
+type VariantHandle struct {
+	Of *TypeParam
+}
+
+func (h *VariantHandle) String() string { return "a variant of " + h.Of.Name }
+
+// PayloadFields returns a variant's fields, each named: as declared, or
+// _0, _1 for a payload written by position.
+func PayloadFields(v *Variant) []*Field {
+	out := make([]*Field, len(v.Fields))
+	for i, f := range v.Fields {
+		if f.Name == "" {
+			cp := *f
+			cp.Name = "_" + itoa(i)
+			f = &cp
+		}
+		out[i] = f
+	}
+	return out
+}
+
+func itoa(i int) string {
+	if i < 10 {
+		return string(rune('0' + i))
+	}
+	return itoa(i/10) + string(rune('0'+i%10))
+}
+
+// EnumVariants returns the variants of an enum type, or ok false.
+func EnumVariants(t Type) (vs []*Variant, ok bool) {
+	n, isNamed := t.(*Named)
+	if !isNamed {
+		return nil, false
+	}
+	en, isEnum := n.Underlying().(*Enum)
+	if !isEnum {
+		return nil, false
+	}
+	return en.Variants, true
+}
 
 // IsRequirement reports whether t is an interface or a marker, which a
 // type satisfies, rather than a type, which a type is.

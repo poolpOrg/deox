@@ -48,6 +48,10 @@ type fieldArg struct {
 func (c *Checker) fillLit(e *ast.StructLit, t types.Type) *operand {
 	s := e.Fill
 	tp, ok := t.(*types.TypeParam)
+	if ok && tp.FieldsBound() != nil && tp.FieldsBound().Enum {
+		c.errorf(e.At, "%s is an enum, bounded by %s, and a literal of it is one of its variants: v{ for p in fields[v] { ... } }, in for v in variants[%s]", tp.Name, tp.FieldsBound(), tp.Name)
+		return c.invalidOp(e.At)
+	}
 	if !ok || tp.FieldsBound() == nil {
 		what := t.String() + " is not a type parameter"
 		if ok {
@@ -65,6 +69,17 @@ func (c *Checker) fillLit(e *ast.StructLit, t types.Type) *operand {
 		c.errorf(ix.Index[0].Pos(), "the literal is a %s, and the loop walks the fields of %s; walk fields[%s]", tp.Name, at, tp.Name)
 		return c.invalidOp(e.At)
 	}
+	fill := c.fillCtxOf(s)
+	c.fieldsLoop1(s, ix, fill)
+	if _, seen := c.builds[tp]; !seen {
+		c.builds[tp] = builder{fn: c.fnName(), pkg: tp.FieldsBound().Pkg}
+	}
+	return &operand{mode: value, typ: tp, pos: e.At}
+}
+
+// fillCtxOf checks what a loop filling a literal must be, whatever it
+// fills: f: value once, in the body itself, and no break or continue.
+func (c *Checker) fillCtxOf(s *ast.ForStmt) *fillCtx {
 	fill := &fillCtx{top: map[*ast.FillStmt]bool{}}
 	if bp, ok := s.Pattern.(*ast.BindPat); ok {
 		fill.name = bp.Name
@@ -85,11 +100,7 @@ func (c *Checker) fillLit(e *ast.StructLit, t types.Type) *operand {
 	for _, j := range loopJumps(s.Body) {
 		c.errorf(j.Pos(), "the loop that fills a literal gives every field a value, and %s would leave one without; compute the value with an if or a match instead", jumpWord(j))
 	}
-	c.fieldsLoop1(s, ix, fill)
-	if _, seen := c.builds[tp]; !seen {
-		c.builds[tp] = builder{fn: c.fnName(), pkg: tp.FieldsBound().Pkg}
-	}
-	return &operand{mode: value, typ: tp, pos: e.At}
+	return fill
 }
 
 // fillStmt checks f: value.

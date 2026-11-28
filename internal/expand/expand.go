@@ -119,6 +119,11 @@ func matching(src []byte, open int) int {
 type round struct {
 	field *types.Field
 	index int
+	// variant is the variant a variants loop's round is about, or, for
+	// a loop over its payload, the variant the field is in; enum is
+	// the enum it is a variant of.
+	variant *types.Variant
+	enum    types.Type
 }
 
 // A site is a part of the source the expansion replaces: by text, or
@@ -185,6 +190,9 @@ func (x *expander) collect(fd *ast.FuncDecl) {
 			if ii := x.info.Iters[e]; ii != nil && ii.Kind == checker.IterFields && !x.filling[e] {
 				x.loop(e, ii.Elem.(*types.FieldHandle))
 			}
+			if ii := x.info.Iters[e]; ii != nil && ii.Kind == checker.IterVariants {
+				x.variantsLoop(e, ii.Elem.(*types.VariantHandle))
+			}
 		case *ast.StructLit:
 			if e.Fill != nil {
 				if ii := x.info.Iters[e.Fill]; ii != nil {
@@ -196,9 +204,16 @@ func (x *expander) collect(fd *ast.FuncDecl) {
 			if op := x.info.FieldOps[e]; op != nil {
 				x.op(e.X.Pos().Offset, e.At.Offset+x.selEnd(e), op)
 			}
+			if op := x.info.VariantOps[e]; op != nil {
+				x.variantOp(e.X.Pos().Offset, e.At.Offset+x.selEnd(e), op)
+			}
 		case *ast.CallExpr:
 			if op := x.info.FieldOps[e]; op != nil {
 				x.op(e.Fun.(*ast.SelectorExpr).X.Pos().Offset, e.End.Offset+1, op)
+				return false
+			}
+			if op := x.info.VariantOps[e]; op != nil {
+				x.variantOp(e.Fun.(*ast.SelectorExpr).X.Pos().Offset, e.End.Offset+1, op)
 				return false
 			}
 		case *ast.OrExpr:
@@ -221,15 +236,21 @@ func (x *expander) collect(fd *ast.FuncDecl) {
 			// {f.name} in an f-string is the name itself, as text.
 			for _, part := range e.Parts {
 				sel, ok := part.X.(*ast.SelectorExpr)
-				op := x.info.FieldOps[part.X]
-				if !ok || op == nil || op.Op != "name" || part.Spec != "" {
+				if !ok || part.Spec != "" {
+					continue
+				}
+				var name func() string
+				if op := x.info.FieldOps[part.X]; op != nil && op.Op == "name" {
+					name = func() string { return x.rounds[op.Handle].field.Name }
+				} else if op := x.info.VariantOps[part.X]; op != nil && op.Op == "name" {
+					name = func() string { return x.rounds[op.Handle].variant.Name }
+				} else {
 					continue
 				}
 				off, end := sel.X.Pos().Offset, sel.At.Offset+x.selEnd(sel)
 				if off > 0 && x.src[off-1] == '{' && end < len(x.src) && x.src[end] == '}' {
 					x.sites = append(x.sites, site{off: off - 1, end: end + 1, make: func() string {
-						name := x.rounds[op.Handle].field.Name
-						return strings.NewReplacer("{", "{{", "}", "}}").Replace(name)
+						return strings.NewReplacer("{", "{{", "}", "}}").Replace(name())
 					}})
 				}
 			}
@@ -280,10 +301,24 @@ func (x *expander) op(off, end int, op *checker.FieldOp) {
 		// parenthesis, which the call's own site ends at.
 		s.make = func() string {
 			text := strings.TrimSpace(x.render(arg.Pos().Offset, end-1))
+			r := x.rounds[op.Handle]
+			if r.variant != nil {
+				// A payload's field: matched out of the value, which
+				// is that variant or a panic.
+				var pats []string
+				for i := range r.variant.Fields {
+					if i == r.index {
+						pats = append(pats, "field")
+					} else {
+						pats = append(pats, "_")
+					}
+				}
+				return fmt.Sprintf("(match %s { %s(%s) => field, _ => panic(%q) })", text, r.variant.Name, strings.Join(pats, ", "), "field "+r.field.Name+" of variant "+r.variant.Name+" read from another variant")
+			}
 			if _, simple := arg.(*ast.Ident); !simple {
 				text = "(" + text + ")"
 			}
-			return text + "." + x.rounds[op.Handle].field.Name
+			return text + "." + r.field.Name
 		}
 	}
 	x.sites = append(x.sites, s)
@@ -313,14 +348,8 @@ func (x *expander) loop(s *ast.ForStmt, h *types.FieldHandle) {
 		}})
 	}
 	x.sites = append(x.sites, site{off: off, end: s.Body.End.Offset + 1, make: func() string {
-		t, ok := x.binds[h.Of]
+		fields, outer, ok := x.fieldsOf(h)
 		if !ok {
-			x.err = fmt.Errorf("fields[%s]: %s has no type argument here", h.Of.Name, h.Of.Name)
-			return ""
-		}
-		fields, ok := types.VisibleFields(t, h.Of.FieldsBound().Pkg)
-		if !ok {
-			x.err = fmt.Errorf("fields[%s]: %s is not a struct", h.Of.Name, Spell(t, x.pkg))
 			return ""
 		}
 		var b strings.Builder
@@ -328,7 +357,7 @@ func (x *expander) loop(s *ast.ForStmt, h *types.FieldHandle) {
 			fmt.Fprintf(&b, "%s:\nfor _ in 0..1 {\n", label)
 		}
 		for i, f := range fields {
-			x.rounds[handle] = round{field: f, index: i}
+			x.rounds[handle] = round{field: f, index: i, variant: outer.variant, enum: outer.enum}
 			body := x.render(s.Body.At.Offset+1, s.Body.End.Offset)
 			fmt.Fprintf(&b, "// field %s\n", f.Name)
 			if len(jumps) > 0 {
@@ -516,18 +545,8 @@ func (x *expander) fill(e *ast.StructLit, h *types.FieldHandle) {
 		}})
 	}
 	x.sites = append(x.sites, site{off: start(e), end: e.End.Offset + 1, make: func() string {
-		t, ok := x.binds[h.Of]
+		fields, outer, ok := x.fieldsOf(h)
 		if !ok {
-			x.err = fmt.Errorf("fields[%s]: %s has no type argument here", h.Of.Name, h.Of.Name)
-			return ""
-		}
-		n, ok := t.(*types.Named)
-		var st *types.Struct
-		if ok {
-			st, _ = n.Underlying().(*types.Struct)
-		}
-		if st == nil {
-			x.err = fmt.Errorf("fields[%s]: %s is not a struct", h.Of.Name, Spell(t, x.pkg))
 			return ""
 		}
 		lastFill := false
@@ -535,17 +554,139 @@ func (x *expander) fill(e *ast.StructLit, h *types.FieldHandle) {
 			_, lastFill = body.Stmts[k-1].(*ast.FillStmt)
 		}
 		var b strings.Builder
-		b.WriteString(Spell(t, x.pkg) + "{\n")
-		for i, f := range st.Fields {
-			x.rounds[handle] = round{field: f, index: i}
+		if outer.variant != nil {
+			// v{ ... }: the variant's constructor, its payload given by
+			// name or by position as declared.
+			b.WriteString(Spell(outer.enum, x.pkg) + "." + outer.variant.Name)
+			if len(fields) == 0 {
+				return b.String()
+			}
+			b.WriteString("(\n")
+		} else {
+			b.WriteString(Spell(x.binds[h.Of], x.pkg) + "{\n")
+		}
+		for i, f := range fields {
+			x.rounds[handle] = round{field: f, index: i, variant: outer.variant, enum: outer.enum}
 			text := x.render(body.At.Offset+1, body.End.Offset)
 			if !lastFill {
 				text = strings.TrimRight(text, " \t\n;") + "\n" + f.Name + "_value\n"
 			}
-			fmt.Fprintf(&b, "// field %s\n%s: {%s},\n", f.Name, f.Name, text)
+			name := f.Name + ": "
+			if outer.variant != nil && outer.variant.Fields[i].Name == "" {
+				name = ""
+			}
+			fmt.Fprintf(&b, "// field %s\n%s{%s},\n", f.Name, name, text)
 		}
 		delete(x.rounds, handle)
-		b.WriteString("}")
+		if outer.variant != nil {
+			b.WriteString(")")
+		} else {
+			b.WriteString("}")
+		}
 		return b.String()
+	}})
+}
+
+// fieldsOf returns the fields a fields loop walks for the type
+// arguments: a struct's, or the payload of the variant the enclosing
+// variants loop is at, which outer names.
+func (x *expander) fieldsOf(h *types.FieldHandle) ([]*types.Field, round, bool) {
+	if h.Variant != nil {
+		r, ok := x.rounds[h.Variant]
+		if !ok || r.variant == nil {
+			x.err = fmt.Errorf("fields[%s] outside the round of its variants loop", h.Variant.Name())
+			return nil, round{}, false
+		}
+		return types.PayloadFields(r.variant), r, true
+	}
+	t, ok := x.binds[h.Of]
+	if !ok {
+		x.err = fmt.Errorf("fields[%s]: %s has no type argument here", h.Of.Name, h.Of.Name)
+		return nil, round{}, false
+	}
+	fields, ok := types.VisibleFields(t, h.Of.FieldsBound().Pkg)
+	if !ok {
+		x.err = fmt.Errorf("fields[%s]: %s is not a struct", h.Of.Name, Spell(t, x.pkg))
+		return nil, round{}, false
+	}
+	return fields, round{}, true
+}
+
+// variantOp writes v.name, v.index and v.is(x) as what they are in the
+// round at hand.
+func (x *expander) variantOp(off, end int, op *checker.VariantOp) {
+	s := site{off: off, end: end}
+	switch op.Op {
+	case "name":
+		s.make = func() string { return strconv.Quote(x.rounds[op.Handle].variant.Name) }
+	case "index":
+		s.make = func() string { return strconv.Itoa(x.rounds[op.Handle].variant.Index) }
+	case "is":
+		arg := op.Arg
+		s.make = func() string {
+			v := x.rounds[op.Handle].variant
+			pat := v.Name
+			if len(v.Fields) > 0 {
+				pat += "(" + strings.TrimSuffix(strings.Repeat("_, ", len(v.Fields)), ", ") + ")"
+			}
+			return fmt.Sprintf("(match %s { %s => true, _ => false })", strings.TrimSpace(x.render(arg.Pos().Offset, end-1)), pat)
+		}
+	}
+	x.sites = append(x.sites, s)
+}
+
+// variantsLoop unrolls `for v in variants[T]` as loop unrolls a fields
+// loop: a block a variant, or a one-round loop a variant when the body
+// breaks or continues.
+func (x *expander) variantsLoop(s *ast.ForStmt, h *types.VariantHandle) {
+	handle := x.info.Defs[s.Pattern]
+	off := s.At.Offset
+	if s.Label != "" {
+		off = s.LabelAt.Offset
+	}
+	label := s.Label
+	if label == "" {
+		label = "variants_" + handle.Name()
+	}
+	jumps := x.jumps(s)
+	for _, j := range jumps {
+		j := j
+		x.sites = append(x.sites, site{off: j.off, end: j.end, make: func() string {
+			if j.brk {
+				return "break " + label
+			}
+			return "continue " + label + "_" + x.rounds[handle].variant.Name
+		}})
+	}
+	x.sites = append(x.sites, site{off: off, end: s.Body.End.Offset + 1, make: func() string {
+		t, ok := x.binds[h.Of]
+		if !ok {
+			x.err = fmt.Errorf("variants[%s]: %s has no type argument here", h.Of.Name, h.Of.Name)
+			return ""
+		}
+		vs, ok := types.EnumVariants(t)
+		if !ok {
+			x.err = fmt.Errorf("variants[%s]: %s is not an enum", h.Of.Name, Spell(t, x.pkg))
+			return ""
+		}
+		var b strings.Builder
+		if len(jumps) > 0 {
+			fmt.Fprintf(&b, "%s:\nfor _ in 0..1 {\n", label)
+		}
+		for _, v := range vs {
+			x.rounds[handle] = round{variant: v, enum: t}
+			body := x.render(s.Body.At.Offset+1, s.Body.End.Offset)
+			fmt.Fprintf(&b, "// variant %s\n", v.Name)
+			if len(jumps) > 0 {
+				fmt.Fprintf(&b, "%s_%s:\nfor _ in 0..1 {%s}\n", label, v.Name, body)
+			} else {
+				fmt.Fprintf(&b, "{%s}\n", body)
+			}
+		}
+		delete(x.rounds, handle)
+		if len(jumps) > 0 {
+			b.WriteString("}")
+		}
+		return strings.TrimSuffix(b.String(), "\n")
 	}})
 }

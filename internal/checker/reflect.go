@@ -28,15 +28,15 @@ type FieldOp struct {
 // of that name is in scope.
 func (c *Checker) fieldsBound(b ast.Type, scope *types.Scope) (*types.FieldsBound, bool) {
 	nt, ok := b.(*ast.NamedType)
-	if !ok || len(nt.Path) != 1 || nt.Path[0] != "fields" {
+	if !ok || len(nt.Path) != 1 || nt.Path[0] != "fields" && nt.Path[0] != "variants" {
 		return nil, false
 	}
-	if obj, _ := typeNamed(scope, "fields"); obj != nil {
+	if obj, _ := typeNamed(scope, nt.Path[0]); obj != nil {
 		return nil, false
 	}
-	fb := &types.FieldsBound{Pkg: c.pkgOfScope(scope)}
+	fb := &types.FieldsBound{Pkg: c.pkgOfScope(scope), Enum: nt.Path[0] == "variants"}
 	if len(nt.Args) != 1 {
-		c.errorf(nt.At, "fields[...] names what each field must be or satisfy, its alternatives joined by | and the requirements of one by +: fields[formattable], fields[int | string | Encode], fields[equatable + Encode]")
+		c.errorf(nt.At, "%s[...] names what each field must be or satisfy, its alternatives joined by | and the requirements of one by +: %s[formattable], %s[int | string | Encode], %s[equatable + Encode]", nt.Path[0], nt.Path[0], nt.Path[0], nt.Path[0])
 		return fb, true
 	}
 	var alts [][]ast.Type
@@ -112,8 +112,12 @@ func (c *Checker) checkFieldsArg(tp *types.TypeParam, fb *types.FieldsBound, arg
 	c.fieldArgs = append(c.fieldArgs, fieldArg{tp: tp, fb: fb, arg: arg, pos: pos, file: c.file})
 	if atp, ok := arg.(*types.TypeParam); ok {
 		have := atp.FieldsBound()
-		if have == nil {
-			c.errorf(pos, "%s may be any type here, and this needs each of its fields to meet %s; bound it: [%s: %s]", atp.Name, fb, atp.Name, fb)
+		if have == nil || have.Enum != fb.Enum {
+			what := "its fields"
+			if fb.Enum {
+				what = "its variants' fields"
+			}
+			c.errorf(pos, "%s may be any type here, and this needs each of %s to meet %s; bound it: [%s: %s]", atp.Name, what, fb, atp.Name, fb)
 			return
 		}
 		for _, h := range have.Alts {
@@ -127,6 +131,10 @@ func (c *Checker) checkFieldsArg(tp *types.TypeParam, fb *types.FieldsBound, arg
 				c.errorf(pos, "%s's bound %s lets a field be %s, which %s does not; narrow it to what this asks: [%s: %s]", atp.Name, have, types.AltsString([][]types.Type{h}), fb, atp.Name, fb)
 			}
 		}
+		return
+	}
+	if fb.Enum {
+		c.checkVariantsArg(tp, fb, arg, pos)
 		return
 	}
 	fields, ok := types.VisibleFields(arg, fb.Pkg)
@@ -196,7 +204,7 @@ func (c *Checker) fieldsLoop(s *ast.ForStmt) (*ast.IndexExpr, bool) {
 		return nil, false
 	}
 	id, ok := ix.X.(*ast.Ident)
-	if !ok || id.Name != "fields" || c.fn.scope.Lookup("fields") != nil {
+	if !ok || id.Name != "fields" && id.Name != "variants" || c.fn.scope.Lookup(id.Name) != nil {
 		return nil, false
 	}
 	return ix, true
@@ -212,9 +220,22 @@ func (c *Checker) fieldsFor(s *ast.ForStmt, ix *ast.IndexExpr) {
 // fieldsLoop1 checks a fields loop, and when fill is not nil, the loop of
 // a literal it fills: fill.handle is set before the body is checked.
 func (c *Checker) fieldsLoop1(s *ast.ForStmt, ix *ast.IndexExpr, fill *fillCtx) *types.FieldHandle {
+	if ix.X.(*ast.Ident).Name == "variants" {
+		c.variantsFor(s, ix)
+		return nil
+	}
 	var handle *types.FieldHandle
 	if len(ix.Index) != 1 {
 		c.errorf(ix.At, "fields[...] takes one type: for f in fields[T]")
+	} else if vv, vh := c.variantHandle(ix.Index[0]); vv != nil {
+		// for p in fields[v]: the payload of the round's variant.
+		if c.handleHere(vv, ix.At) {
+			name := "field"
+			if bp, ok := s.Pattern.(*ast.BindPat); ok {
+				name = bp.Name
+			}
+			handle = &types.FieldHandle{Of: vh.Of, Elem: c.fieldType(name+".type", vh.Of.FieldsBound().Alts), Variant: vv}
+		}
 	} else if t := c.typeArg(ix.Index[0]); t != types.Typ[types.Invalid] {
 		tp, ok := t.(*types.TypeParam)
 		switch {
@@ -222,6 +243,8 @@ func (c *Checker) fieldsLoop1(s *ast.ForStmt, ix *ast.IndexExpr, fill *fillCtx) 
 			c.errorf(ix.Index[0].Pos(), "for f in fields[T] walks the fields of a type parameter, and %s is not one; write the fields of a type you know by hand", t)
 		case tp.FieldsBound() == nil:
 			c.errorf(ix.Index[0].Pos(), "%s has no fields[...] bound, which says what its fields can do; bound it: [%s: fields[formattable]]", tp.Name, tp.Name)
+		case tp.FieldsBound().Enum:
+			c.errorf(ix.Index[0].Pos(), "%s is an enum, bounded by %s: walk its variants, for v in variants[%s], and each one's fields, for p in fields[v]", tp.Name, tp.FieldsBound(), tp.Name)
 		default:
 			name := "field"
 			if bp, ok := s.Pattern.(*ast.BindPat); ok {
@@ -339,7 +362,11 @@ func (c *Checker) fieldGet(e *ast.CallExpr) (*operand, bool) {
 		return x, true
 	}
 	if !types.Identical(x.typ, h.Of) {
-		c.errorf(x.pos, "%s is a field of %s, and this is %s", v.Name(), h.Of.Name, x.typ)
+		of := h.Of.Name
+		if h.Variant != nil {
+			of = "a " + h.Of.Name + " that is " + h.Variant.Name()
+		}
+		c.errorf(x.pos, "%s is a field of %s, and this is %s", v.Name(), of, x.typ)
 		return c.invalidOp(e.At), true
 	}
 	c.info.FieldOps[e] = &FieldOp{Op: "get", Handle: v, Arg: e.Args[0].Value}
@@ -383,7 +410,11 @@ func (c *Checker) fieldTag(e *ast.CallExpr, v *types.Var) *operand {
 // compiled once, and the handle names a different field each round.
 func (c *Checker) handleHere(v *types.Var, pos token.Pos) bool {
 	if v.Depth < c.fn.depth {
-		c.errorf(pos, "%s names a different field in each round, and a closure is made once; bind what it needs to a name before the closure: let name = %s.name", v.Name(), v.Name())
+		what := "field"
+		if _, ok := v.Type.(*types.VariantHandle); ok {
+			what = "variant"
+		}
+		c.errorf(pos, "%s names a different %s in each round, and a closure is made once; bind what it needs to a name before the closure: let name = %s.name", v.Name(), what, v.Name())
 		return false
 	}
 	return true
