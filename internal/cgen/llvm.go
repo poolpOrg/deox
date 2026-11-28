@@ -1537,7 +1537,9 @@ func (l *llGen) stmt0(s ast.Stmt) {
 	case *ast.UnsafeStmt:
 		l.blockStmt(s.Body)
 	case *ast.AsmStmt:
-		l.errorf("%s: inline assembly is checked but not compiled yet (docs/asm.md, step 2)", s.Pos())
+		// llKeepsInC keeps a function with asm in the C unit until
+		// docs/asm.md's step 3.
+		l.errorf("%s: internal: inline assembly reached the llvm backend", s.Pos())
 	default:
 		l.errorf("%s: the llvm backend does not support this statement yet", s.Pos())
 	}
@@ -4303,6 +4305,12 @@ func (l *llGen) convert(v llVal, to types.Type, mode string, pos token.Pos) llVa
 		fb, fty = basicOf(v.t), "double"
 	}
 	r := l.tmp()
+	if mode == "float_to_bits" || mode == "float_from_bits" {
+		// T.to_bits(x) and T.from_bits(u): the same bits, read as the
+		// other type (SPEC §4.4).
+		l.emit("%s = bitcast %s %s to %s", r, fty, v.v, tty)
+		return llVal{t: to, v: r}
+	}
 	switch {
 	case isFloatKind(fb) && isFloatKind(tb):
 		if fty == tty {

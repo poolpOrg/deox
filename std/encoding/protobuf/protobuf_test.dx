@@ -1,0 +1,441 @@
+import "encoding/hex"
+import "strings"
+
+// The documentation's messages: message Test1 { int32 a = 1; } and so on.
+struct Test1 {
+    @tag("proto", "1")
+    a: i32
+}
+
+fn (t: Test1) encode_proto(w: mut Writer) { encode_to(t, &w) }
+fn Test1.decode_proto(data: string, depth: int) -> Result[Test1, Error] { return decode_at(data, depth) }
+
+struct Test3 {
+    @tag("proto", "3")
+    c: Option[Test1]
+}
+
+struct Test5 {
+    @tag("proto", "6")
+    f: List[i32]
+}
+
+type Color = i32
+
+let red: Color = 0
+let green: Color = 1
+let blue: Color = 2
+
+fn (c: Color) proto_number() -> i32 { return c as i32 }
+fn Color.from_proto(n: i32) -> Color { return n as Color }
+
+// One field of every kind there is.
+struct Every {
+    @tag("proto", "1")
+    i32v: i32
+    @tag("proto", "2")
+    i64v: i64
+    @tag("proto", "3")
+    u32v: u32
+    @tag("proto", "4")
+    u64v: u64
+    @tag("proto", "5,zigzag")
+    s32: i32
+    @tag("proto", "6,zigzag")
+    s64: i64
+    @tag("proto", "7,fixed")
+    f32v: u32
+    @tag("proto", "8,fixed")
+    f64v: u64
+    @tag("proto", "9,fixed")
+    sf32: i32
+    @tag("proto", "10,fixed")
+    sf64: i64
+    @tag("proto", "11")
+    float: f32
+    @tag("proto", "12")
+    double: f64
+    @tag("proto", "13")
+    flag: bool
+    @tag("proto", "14")
+    name: string
+    @tag("proto", "15")
+    blob: bytes
+    @tag("proto", "16")
+    color: Color
+    @tag("proto", "17")
+    child: Test1
+    @tag("proto", "18")
+    maybe: Option[i64]
+    @tag("proto", "19")
+    label: Option[string]
+    @tag("proto", "20")
+    sub: Option[Test1]
+    @tag("proto", "21")
+    shade: Option[Color]
+    @tag("proto", "22")
+    nums: List[i32]
+    @tag("proto", "23,zigzag")
+    deltas: List[i64]
+    @tag("proto", "24,fixed")
+    words: List[u32]
+    @tag("proto", "25")
+    reals: List[f64]
+    @tag("proto", "26")
+    names: List[string]
+    @tag("proto", "27")
+    kids: List[Test1]
+    @tag("proto", "28")
+    colors: List[Color]
+    @tag("proto", "29,unpacked")
+    loose: List[u64]
+    @tag("proto", "30")
+    attrs: Map[string, string]
+    @tag("proto", "31")
+    counts: Map[string, i64]
+    @tag("proto", "32")
+    byid: Map[i32, Test1]
+    @tag("proto", "33")
+    names_by: Map[u64, string]
+    @tag("proto", "34")
+    bits: List[bool]
+    @tag("proto", "35")
+    floats: List[f32]
+}
+
+fn (e: Every) encode_proto(w: mut Writer) { encode_to(e, &w) }
+fn Every.decode_proto(data: string, depth: int) -> Result[Every, Error] { return decode_at(data, depth) }
+
+fn zero() -> Every {
+    return Every{
+        i32v: 0, i64v: 0, u32v: 0, u64v: 0, s32: 0, s64: 0, f32v: 0, f64v: 0, sf32: 0, sf64: 0,
+        float: 0.0, double: 0.0, flag: false, name: "", blob: strings.to_bytes(""), color: red,
+        child: Test1{ a: 0 }, maybe: None, label: None, sub: None, shade: None,
+        nums: List[i32](), deltas: List[i64](), words: List[u32](), reals: List[f64](), names: List[string](),
+        kids: List[Test1](), colors: List[Color](), loose: List[u64](), attrs: Map[string, string](),
+        counts: Map[string, i64](), byid: Map[i32, Test1](), names_by: Map[u64, string](), bits: List[bool](),
+        floats: List[f32](),
+    }
+}
+
+fn full() -> Every {
+    let mut e = zero()
+    e.i32v = -2
+    e.i64v = -9223372036854775808
+    e.u32v = 4294967295
+    e.u64v = 18446744073709551615
+    e.s32 = -2147483648
+    e.s64 = -1
+    e.f32v = 0xDEADBEEF
+    e.f64v = 1
+    e.sf32 = -7
+    e.sf64 = 9223372036854775807
+    e.float = 1.5
+    e.double = -0.0
+    e.flag = true
+    e.name = "héllo"
+    e.blob = strings.to_bytes("\x00\xff")
+    e.color = 7 as Color
+    e.child = Test1{ a: 150 }
+    e.maybe = Some(0)
+    e.label = Some("")
+    e.sub = Some(Test1{ a: 0 })
+    e.shade = Some(red)
+    e.nums = list([1 as i32, -1, 300])
+    e.deltas = list([-1 as i64, 1, -2])
+    e.words = list([1 as u32, 2])
+    e.reals = list([0.5, -2.0])
+    e.names = list(["a", "", "b"])
+    e.kids = list([Test1{ a: 1 }, Test1{ a: 0 }])
+    e.colors = list([green, blue, 9 as Color])
+    e.loose = list([5 as u64, 0, 6])
+    e.attrs.insert("z", "last")
+    e.attrs.insert("a", "first")
+    e.counts.insert("n", -3)
+    e.byid.insert(-1, Test1{ a: 2 })
+    e.byid.insert(4, Test1{ a: 0 })
+    e.names_by.insert(18446744073709551615, "max")
+    e.bits = list([true, false])
+    e.floats = list([1.0 as f32])
+    return e
+}
+
+fn same(a: Every, b: Every) -> bool {
+    return encode(a) == encode(b)
+}
+
+@test fn the_documentations_messages() -> Result[(), Error] {
+    assert(hex.encode(encode(Test1{ a: 150 })) == "089601", "Test1")
+    assert(hex.encode(encode(Test3{ c: Some(Test1{ a: 150 }) })) == "1a03089601", "Test3")
+    let t5 = Test5{ f: list([3 as i32, 270, 86942]) }
+    assert(hex.encode(encode(t5)) == "3206038e029ea705", "Test5")
+    let back = decode[Test5](unhex("3206038e029ea705"))?
+    assert(back.f.len() == 3 && (back.f.get(2) or 0) == 86942, "Test5 back")
+    let three = decode[Test3](unhex("1a03089601"))?
+    match three.c {
+        Some(t) => assert(t.a == 150, "Test3 back")
+        None    => panic("Test3 lost its field")
+    }
+    return Ok(())
+}
+
+@test fn zero_values_are_left_out() {
+    assert(encode(zero()) == "", hex.encode(encode(zero())))
+    assert(encode(Test1{ a: 0 }) == "", "a zero int32")
+}
+
+@test fn every_kind_known_by_its_bytes() {
+    // Field by field, as the protobuf documentation's rules write it:
+    // numbers in field order, packed lists, map entries by key.
+    let want = [
+        "08feffffffffffffffff01",                                   // i32v -2, sign-extended
+        "1080808080808080808001",                                   // i64v -2^63
+        "18ffffffff0f",                                             // u32v
+        "20ffffffffffffffffff01",                                   // u64v
+        "28ffffffff0f",                                             // s32 -2^31, zigzag
+        "3001",                                                     // s64 -1, zigzag
+        "3defbeadde",                                               // f32v, fixed32
+        "410100000000000000",                                       // f64v, fixed64
+        "4df9ffffff",                                               // sf32 -7, sfixed32
+        "51ffffffffffffff7f",                                       // sf64, sfixed64
+        "5d0000c03f",                                               // float 1.5
+        "610000000000000080",                                       // double -0.0
+        "6801",                                                     // flag
+        "720668c3a96c6c6f",                                         // name
+        "7a0200ff",                                                 // blob
+        "800107",                                                   // color 7
+        "8a0103089601",                                             // child
+        "900100",                                                   // maybe Some(0)
+        "9a0100",                                                   // label Some("")
+        "a20100",                                                   // sub Some, empty
+        "a80100",                                                   // shade Some(red)
+        "b2010d01ffffffffffffffffff01ac02",                         // nums, packed
+        "ba0103010203",                                             // deltas, zigzag
+        "c201080100000002000000",                                   // words, fixed
+        "ca0110000000000000e03f00000000000000c0",                   // reals
+        "d2010161d20100d2010162",                                   // names
+        "da01020801da0100",                                         // kids
+        "e20103010209",                                             // colors
+        "e80105e80100e80106",                                       // loose, unpacked
+        "f2010a0a0161120566697273" + "74f201090a017a12046c617374",  // attrs, a before z
+        "fa010e0a016e10fdffffffffffffffff01",                       // counts
+        "82020f08ffffffffffffffffff0112020802820204" + "08041200",  // byid, -1 before 4
+        "8a021008ffffffffffffffffff0112036d6178",                   // names_by
+        "9202020100",                                               // bits
+        "9a02040000803f",                                           // floats
+    ]
+    let got = hex.encode(encode(full()))
+    let mut at: size = 0
+    for w in want {
+        let part = if at + w.len() <= got.len() { got[at..at + w.len()] } else { got[at..got.len()] }
+        assert(part == w, f"at hex digit {at}: want {w}, got {part}")
+        at += w.len()
+    }
+    assert(at == got.len(), f"{got.len() - at} more digits: {got[at..got.len()]}")
+}
+
+@test fn what_is_encoded_decodes_to_the_same() -> Result[(), Error] {
+    let e = full()
+    let wire = encode(e)
+    let back = decode[Every](wire)?
+    assert(encode(back) == wire, "the same bytes again")
+    assert(back.i64v == -9223372036854775808 && back.u64v == 18446744073709551615 && back.s32 == -2147483648, "extremes")
+    assert(back.color as i32 == 7, "an enum number without a name comes back")
+    assert(back.maybe == Some(0) && back.label == Some(""), "a Some of zero is kept")
+    assert(f64.to_bits(back.double) == f64.to_bits(-0.0), "-0.0 is kept")
+    assert(back.attrs.len() == 2 && (back.attrs.get("z") or "") == "last", "a map")
+    assert(back.names_by.len() == 1 && (back.names_by.get(18446744073709551615) or "") == "max", "a u64 key")
+    assert(back.loose.len() == 3 && back.kids.len() == 2 && back.colors.len() == 3, "lists")
+    return Ok(())
+}
+
+// Every's fields, declared out of number order.
+struct Shuffled {
+    @tag("proto", "3")
+    c: string
+    @tag("proto", "1")
+    a: i32
+    @tag("proto", "2")
+    b: List[i32]
+}
+
+struct Sorted {
+    @tag("proto", "1")
+    a: i32
+    @tag("proto", "2")
+    b: List[i32]
+    @tag("proto", "3")
+    c: string
+}
+
+@test fn fields_go_in_number_order_whatever_the_declaration() -> Result[(), Error] {
+    let s = encode(Shuffled{ c: "x", a: 1, b: list([2 as i32]) })
+    let t = encode(Sorted{ a: 1, b: list([2 as i32]), c: "x" })
+    assert(s == t, f"{hex.encode(s)} != {hex.encode(t)}")
+    let back = decode[Shuffled](t)?
+    assert(back.a == 1 && back.c == "x" && back.b.len() == 1, "decoded out of order")
+    return Ok(())
+}
+
+@test fn unknown_fields_and_wrong_wire_types_are_skipped() -> Result[(), Error] {
+    // field 1 as a string (wrong for an int32), field 9 unknown, a
+    // group 10, then field 1 as a varint.
+    let mut w = writer()
+    w.tag(1, Wire.Len)
+    w.bytes("nope")
+    w.tag(9, Wire.Fixed64)
+    w.fixed64(3)
+    w.tag(10, Wire.StartGroup)
+    w.tag(1, Wire.Varint)
+    w.varint(5)
+    w.tag(10, Wire.EndGroup)
+    w.tag(1, Wire.Varint)
+    w.varint(42)
+    let t = decode[Test1](w.into_string())?
+    assert(t.a == 42, f"{t.a}")
+    return Ok(())
+}
+
+@test fn the_last_scalar_wins_and_messages_merge() -> Result[(), Error] {
+    // Every's i32v twice, and its child twice: once a = 1, once empty,
+    // so the merge keeps 1; and its sub twice, the second a = 3.
+    let mut w = writer()
+    w.tag(1, Wire.Varint)
+    w.varint(1)
+    w.tag(1, Wire.Varint)
+    w.varint(2)
+    w.tag(17, Wire.Len)
+    w.bytes(encode(Test1{ a: 1 }))
+    w.tag(17, Wire.Len)
+    w.bytes("")
+    w.tag(20, Wire.Len)
+    w.bytes(encode(Test1{ a: 9 }))
+    w.tag(20, Wire.Len)
+    w.bytes(encode(Test1{ a: 3 }))
+    let e = decode[Every](w.into_string())?
+    assert(e.i32v == 2, "last scalar")
+    assert(e.child.a == 1, "a merged message keeps what the first set")
+    match e.sub {
+        Some(t) => assert(t.a == 3, "the second's field wins")
+        None    => panic("no sub")
+    }
+    return Ok(())
+}
+
+@test fn lists_take_packed_and_unpacked_alike() -> Result[(), Error] {
+    // nums (22) unpacked, then packed; loose (29) packed though its tag
+    // writes it unpacked.
+    let mut w = writer()
+    w.tag(22, Wire.Varint)
+    w.varint(1)
+    let mut p = writer()
+    p.varint(2)
+    p.varint(3)
+    w.tag(22, Wire.Len)
+    w.bytes(p.into_string())
+    w.tag(22, Wire.Varint)
+    w.varint(4)
+    let mut q = writer()
+    q.varint(8)
+    w.tag(29, Wire.Len)
+    w.bytes(q.into_string())
+    let e = decode[Every](w.into_string())?
+    assert(e.nums.len() == 4 && (e.nums.get(0) or 0) == 1 && (e.nums.get(3) or 0) == 4, f"{e.nums.len()}")
+    assert(e.loose.len() == 1 && (e.loose.get(0) or 0) == 8, "packed into an unpacked list")
+    return Ok(())
+}
+
+@test fn a_map_entry_may_lack_its_key_or_value() -> Result[(), Error] {
+    // attrs (30): an entry with only a value, one with only a key, and
+    // the same key again, which wins.
+    let mut w = writer()
+    let mut a = writer()
+    a.tag(2, Wire.Len)
+    a.bytes("v")
+    w.tag(30, Wire.Len)
+    w.bytes(a.into_string())
+    let mut b = writer()
+    b.tag(1, Wire.Len)
+    b.bytes("k")
+    w.tag(30, Wire.Len)
+    w.bytes(b.into_string())
+    let mut c = writer()
+    c.tag(1, Wire.Len)
+    c.bytes("k")
+    c.tag(2, Wire.Len)
+    c.bytes("again")
+    w.tag(30, Wire.Len)
+    w.bytes(c.into_string())
+    let e = decode[Every](w.into_string())?
+    assert(e.attrs.len() == 2, f"{e.attrs.len()} entries")
+    assert((e.attrs.get("") or "x") == "v", "no key is the empty key")
+    assert((e.attrs.get("k") or "") == "again", "the later entry wins")
+    return Ok(())
+}
+
+fn failure(data: string) -> string {
+    return match decode[Every](data) {
+        Ok(_)  => "no error"
+        Err(e) => e.message()
+    }
+}
+
+@test fn bad_input_says_where() {
+    let cases = [
+        ("7202c328", "protobuf: name is not UTF-8"),
+        ("7203eda080", "protobuf: name is not UTF-8"),
+        ("8a01020880", "protobuf: child is malformed: a varint cut short at byte 1 of it"),
+        ("da0100da01020880", "protobuf: kids[1] is malformed: a varint cut short at byte 1 of it"),
+        ("b20102ffff", "protobuf: nums is malformed: a varint cut short at byte 0 of it"),
+        ("c2010301 0203", "protobuf: words is malformed: a fixed32 cut short at byte 0 of it"),
+        ("f201020a05", "protobuf: attrs is malformed: a length of 5 past the end at byte 1 of it"),
+        ("f201030a01ff", "protobuf: attrs's key is not UTF-8"),
+        ("c2020601020304", "protobuf: a length of 6 past the end at byte 2"),
+        ("0b", "protobuf: a varint cut short at byte 1"),
+    ]
+    for (data, want) in cases {
+        let got = failure(unhex(strings.replace(data, " ", "")))
+        assert(got == want, f"{data}: {got}")
+    }
+}
+
+// A tree, to nest messages as deep as wanted.
+struct Node {
+    @tag("proto", "1")
+    kids: List[Node]
+}
+
+fn (n: Node) encode_proto(w: mut Writer) { encode_to(n, &w) }
+fn Node.decode_proto(data: string, depth: int) -> Result[Node, Error] { return decode_at(data, depth) }
+
+fn nested(levels: int) -> string {
+    let mut wire = ""
+    for _ in 0..levels {
+        let mut w = writer()
+        w.tag(1, Wire.Len)
+        w.bytes(wire)
+        wire = w.into_string()
+    }
+    return wire
+}
+
+@test fn limits_are_errors_not_allocations() -> Result[(), Error] {
+    discard decode[Node](nested(max_depth))?
+    match decode[Node](nested(max_depth + 1)) {
+        Ok(_)  => panic("nested past the limit")
+        Err(e) => assert(e.message() == "protobuf: messages nested deeper than 100", e.message())
+    }
+    match decode_limited[Test1](unhex("089601"), 2) {
+        Ok(_)  => panic("past the limit")
+        Err(e) => assert(e.message() == "protobuf: a message of 3 bytes is past the limit of 2", e.message())
+    }
+    let t = decode_limited[Test1](unhex("089601"), 3)?
+    assert(t.a == 150, "at the limit")
+    return Ok(())
+}
+
+fn list[T: copyable](xs: []T) -> List[T] {
+    let mut out = List[T]()
+    for x in xs { out.push(x.copy()) }
+    return out
+}

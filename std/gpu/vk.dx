@@ -1,0 +1,744 @@
+@build(os != "none" && os != "wasi")
+
+// The declarations of vulkan.h that this package uses, written by
+//
+//   deox bind -l vulkan -dir /usr/include/vulkan /usr/include/vulkan/vulkan.h
+//
+// over the Vulkan 1.3.239 headers of Debian bookworm (libvulkan-dev),
+// and kept to what gpu.dx reaches, made private, so that checking the
+// package needs no Vulkan headers. To add a call, bind the header
+// again and copy its declaration and what that one names.
+
+import "ffi"
+
+link "vulkan"
+
+@c struct VkBuffer_T { }
+
+@c struct VkImage_T { }
+
+@c struct VkInstance_T { }
+
+@c struct VkPhysicalDevice_T { }
+
+@c struct VkDevice_T { }
+
+@c struct VkQueue_T { }
+
+@c struct VkSemaphore_T { }
+
+@c struct VkCommandBuffer_T { }
+
+@c struct VkFence_T { }
+
+@c struct VkDeviceMemory_T { }
+
+@c struct VkBufferView_T { }
+
+@c struct VkImageView_T { }
+
+@c struct VkShaderModule_T { }
+
+@c struct VkPipelineCache_T { }
+
+@c struct VkPipelineLayout_T { }
+
+@c struct VkPipeline_T { }
+
+@c struct VkRenderPass_T { }
+
+@c struct VkDescriptorSetLayout_T { }
+
+@c struct VkSampler_T { }
+
+@c struct VkDescriptorSet_T { }
+
+@c struct VkDescriptorPool_T { }
+
+@c struct VkFramebuffer_T { }
+
+@c struct VkCommandPool_T { }
+
+let VK_SUCCESS: ffi.c_int = 0
+
+let VK_INCOMPLETE: ffi.c_int = 5
+
+let VK_ERROR_OUT_OF_HOST_MEMORY: ffi.c_int = -1
+
+let VK_ERROR_OUT_OF_DEVICE_MEMORY: ffi.c_int = -2
+
+let VK_ERROR_INITIALIZATION_FAILED: ffi.c_int = -3
+
+let VK_ERROR_INCOMPATIBLE_DRIVER: ffi.c_int = -9
+
+let VK_STRUCTURE_TYPE_APPLICATION_INFO: ffi.c_int = 0
+
+let VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO: ffi.c_int = 1
+
+let VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO: ffi.c_int = 2
+
+let VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO: ffi.c_int = 3
+
+let VK_STRUCTURE_TYPE_SUBMIT_INFO: ffi.c_int = 4
+
+let VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO: ffi.c_int = 5
+
+let VK_STRUCTURE_TYPE_FENCE_CREATE_INFO: ffi.c_int = 8
+
+let VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO: ffi.c_int = 12
+
+let VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO: ffi.c_int = 16
+
+let VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO: ffi.c_int = 18
+
+let VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO: ffi.c_int = 29
+
+let VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO: ffi.c_int = 30
+
+let VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO: ffi.c_int = 32
+
+let VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO: ffi.c_int = 33
+
+let VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO: ffi.c_int = 34
+
+let VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET: ffi.c_int = 35
+
+let VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO: ffi.c_int = 39
+
+let VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO: ffi.c_int = 40
+
+let VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO: ffi.c_int = 42
+
+let VK_STRUCTURE_TYPE_MEMORY_BARRIER: ffi.c_int = 46
+
+let VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU: ffi.c_int = 1
+
+let VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU: ffi.c_int = 2
+
+let VK_SHARING_MODE_EXCLUSIVE: ffi.c_int = 0
+
+let VK_DESCRIPTOR_TYPE_STORAGE_BUFFER: ffi.c_int = 7
+
+let VK_PIPELINE_BIND_POINT_COMPUTE: ffi.c_int = 1
+
+let VK_COMMAND_BUFFER_LEVEL_PRIMARY: ffi.c_int = 0
+
+let VK_ACCESS_SHADER_WRITE_BIT: ffi.c_int = 64
+
+let VK_ACCESS_HOST_READ_BIT: ffi.c_int = 8192
+
+let VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT: ffi.c_int = 2
+
+let VK_MEMORY_PROPERTY_HOST_COHERENT_BIT: ffi.c_int = 4
+
+let VK_QUEUE_COMPUTE_BIT: ffi.c_int = 2
+
+let VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT: ffi.c_int = 2048
+
+let VK_PIPELINE_STAGE_HOST_BIT: ffi.c_int = 16384
+
+let VK_BUFFER_USAGE_STORAGE_BUFFER_BIT: ffi.c_int = 32
+
+let VK_SHADER_STAGE_COMPUTE_BIT: ffi.c_int = 32
+
+let VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT: ffi.c_int = 1
+
+@c @size(12) struct VkExtent3D {
+    @offset(0) width: u32
+    @offset(4) height: u32
+    @offset(8) depth: u32
+}
+
+@c @size(56) struct VkBufferMemoryBarrier {
+    @offset(0) sType: ffi.c_int
+    @offset(8) pNext: *ffi.c_void
+    @offset(16) srcAccessMask: u32
+    @offset(20) dstAccessMask: u32
+    @offset(24) srcQueueFamilyIndex: u32
+    @offset(28) dstQueueFamilyIndex: u32
+    @offset(32) buffer: *mut VkBuffer_T
+    @offset(40) offset: u64
+    @offset(48) size: u64
+}
+
+@c @size(20) struct VkImageSubresourceRange {
+    @offset(0) aspectMask: u32
+    @offset(4) baseMipLevel: u32
+    @offset(8) levelCount: u32
+    @offset(12) baseArrayLayer: u32
+    @offset(16) layerCount: u32
+}
+
+@c @size(72) struct VkImageMemoryBarrier {
+    @offset(0) sType: ffi.c_int
+    @offset(8) pNext: *ffi.c_void
+    @offset(16) srcAccessMask: u32
+    @offset(20) dstAccessMask: u32
+    @offset(24) oldLayout: ffi.c_int
+    @offset(28) newLayout: ffi.c_int
+    @offset(32) srcQueueFamilyIndex: u32
+    @offset(36) dstQueueFamilyIndex: u32
+    @offset(40) image: *mut VkImage_T
+    @offset(48) subresourceRange: VkImageSubresourceRange
+}
+
+@c @size(24) struct VkMemoryBarrier {
+    @offset(0) sType: ffi.c_int
+    @offset(8) pNext: *ffi.c_void
+    @offset(16) srcAccessMask: u32
+    @offset(20) dstAccessMask: u32
+}
+
+@c @size(48) struct VkAllocationCallbacks {
+    @offset(0) pUserData: *mut ffi.c_void
+    @offset(8) pfnAllocation: extern "c" fn(*mut ffi.c_void, ffi.c_size_t, ffi.c_size_t, ffi.c_int) -> *mut ffi.c_void
+    @offset(16) pfnReallocation: extern "c" fn(*mut ffi.c_void, *mut ffi.c_void, ffi.c_size_t, ffi.c_size_t, ffi.c_int) -> *mut ffi.c_void
+    @offset(24) pfnFree: extern "c" fn(*mut ffi.c_void, *mut ffi.c_void)
+    @offset(32) pfnInternalAllocation: extern "c" fn(*mut ffi.c_void, ffi.c_size_t, ffi.c_int, ffi.c_int)
+    @offset(40) pfnInternalFree: extern "c" fn(*mut ffi.c_void, ffi.c_size_t, ffi.c_int, ffi.c_int)
+}
+
+@c @size(48) struct VkApplicationInfo {
+    @offset(0) sType: ffi.c_int
+    @offset(8) pNext: *ffi.c_void
+    @offset(16) pApplicationName: *ffi.c_char
+    @offset(24) applicationVersion: u32
+    @offset(32) pEngineName: *ffi.c_char
+    @offset(40) engineVersion: u32
+    @offset(44) apiVersion: u32
+}
+
+@c @size(64) struct VkInstanceCreateInfo {
+    @offset(0) sType: ffi.c_int
+    @offset(8) pNext: *ffi.c_void
+    @offset(16) flags: u32
+    @offset(24) pApplicationInfo: *VkApplicationInfo
+    @offset(32) enabledLayerCount: u32
+    @offset(40) ppEnabledLayerNames: **ffi.c_char
+    @offset(48) enabledExtensionCount: u32
+    @offset(56) ppEnabledExtensionNames: **ffi.c_char
+}
+
+@c @size(16) struct VkMemoryHeap {
+    @offset(0) size: u64
+    @offset(8) flags: u32
+}
+
+@c @size(8) struct VkMemoryType {
+    @offset(0) propertyFlags: u32
+    @offset(4) heapIndex: u32
+}
+
+@c @size(220) struct VkPhysicalDeviceFeatures {
+    @offset(0) robustBufferAccess: u32
+    @offset(4) fullDrawIndexUint32: u32
+    @offset(8) imageCubeArray: u32
+    @offset(12) independentBlend: u32
+    @offset(16) geometryShader: u32
+    @offset(20) tessellationShader: u32
+    @offset(24) sampleRateShading: u32
+    @offset(28) dualSrcBlend: u32
+    @offset(32) logicOp: u32
+    @offset(36) multiDrawIndirect: u32
+    @offset(40) drawIndirectFirstInstance: u32
+    @offset(44) depthClamp: u32
+    @offset(48) depthBiasClamp: u32
+    @offset(52) fillModeNonSolid: u32
+    @offset(56) depthBounds: u32
+    @offset(60) wideLines: u32
+    @offset(64) largePoints: u32
+    @offset(68) alphaToOne: u32
+    @offset(72) multiViewport: u32
+    @offset(76) samplerAnisotropy: u32
+    @offset(80) textureCompressionETC2: u32
+    @offset(84) textureCompressionASTC_LDR: u32
+    @offset(88) textureCompressionBC: u32
+    @offset(92) occlusionQueryPrecise: u32
+    @offset(96) pipelineStatisticsQuery: u32
+    @offset(100) vertexPipelineStoresAndAtomics: u32
+    @offset(104) fragmentStoresAndAtomics: u32
+    @offset(108) shaderTessellationAndGeometryPointSize: u32
+    @offset(112) shaderImageGatherExtended: u32
+    @offset(116) shaderStorageImageExtendedFormats: u32
+    @offset(120) shaderStorageImageMultisample: u32
+    @offset(124) shaderStorageImageReadWithoutFormat: u32
+    @offset(128) shaderStorageImageWriteWithoutFormat: u32
+    @offset(132) shaderUniformBufferArrayDynamicIndexing: u32
+    @offset(136) shaderSampledImageArrayDynamicIndexing: u32
+    @offset(140) shaderStorageBufferArrayDynamicIndexing: u32
+    @offset(144) shaderStorageImageArrayDynamicIndexing: u32
+    @offset(148) shaderClipDistance: u32
+    @offset(152) shaderCullDistance: u32
+    @offset(156) shaderFloat64: u32
+    @offset(160) shaderInt64: u32
+    @offset(164) shaderInt16: u32
+    @offset(168) shaderResourceResidency: u32
+    @offset(172) shaderResourceMinLod: u32
+    @offset(176) sparseBinding: u32
+    @offset(180) sparseResidencyBuffer: u32
+    @offset(184) sparseResidencyImage2D: u32
+    @offset(188) sparseResidencyImage3D: u32
+    @offset(192) sparseResidency2Samples: u32
+    @offset(196) sparseResidency4Samples: u32
+    @offset(200) sparseResidency8Samples: u32
+    @offset(204) sparseResidency16Samples: u32
+    @offset(208) sparseResidencyAliased: u32
+    @offset(212) variableMultisampleRate: u32
+    @offset(216) inheritedQueries: u32
+}
+
+@c @size(504) struct VkPhysicalDeviceLimits {
+    @offset(0) maxImageDimension1D: u32
+    @offset(4) maxImageDimension2D: u32
+    @offset(8) maxImageDimension3D: u32
+    @offset(12) maxImageDimensionCube: u32
+    @offset(16) maxImageArrayLayers: u32
+    @offset(20) maxTexelBufferElements: u32
+    @offset(24) maxUniformBufferRange: u32
+    @offset(28) maxStorageBufferRange: u32
+    @offset(32) maxPushConstantsSize: u32
+    @offset(36) maxMemoryAllocationCount: u32
+    @offset(40) maxSamplerAllocationCount: u32
+    @offset(48) bufferImageGranularity: u64
+    @offset(56) sparseAddressSpaceSize: u64
+    @offset(64) maxBoundDescriptorSets: u32
+    @offset(68) maxPerStageDescriptorSamplers: u32
+    @offset(72) maxPerStageDescriptorUniformBuffers: u32
+    @offset(76) maxPerStageDescriptorStorageBuffers: u32
+    @offset(80) maxPerStageDescriptorSampledImages: u32
+    @offset(84) maxPerStageDescriptorStorageImages: u32
+    @offset(88) maxPerStageDescriptorInputAttachments: u32
+    @offset(92) maxPerStageResources: u32
+    @offset(96) maxDescriptorSetSamplers: u32
+    @offset(100) maxDescriptorSetUniformBuffers: u32
+    @offset(104) maxDescriptorSetUniformBuffersDynamic: u32
+    @offset(108) maxDescriptorSetStorageBuffers: u32
+    @offset(112) maxDescriptorSetStorageBuffersDynamic: u32
+    @offset(116) maxDescriptorSetSampledImages: u32
+    @offset(120) maxDescriptorSetStorageImages: u32
+    @offset(124) maxDescriptorSetInputAttachments: u32
+    @offset(128) maxVertexInputAttributes: u32
+    @offset(132) maxVertexInputBindings: u32
+    @offset(136) maxVertexInputAttributeOffset: u32
+    @offset(140) maxVertexInputBindingStride: u32
+    @offset(144) maxVertexOutputComponents: u32
+    @offset(148) maxTessellationGenerationLevel: u32
+    @offset(152) maxTessellationPatchSize: u32
+    @offset(156) maxTessellationControlPerVertexInputComponents: u32
+    @offset(160) maxTessellationControlPerVertexOutputComponents: u32
+    @offset(164) maxTessellationControlPerPatchOutputComponents: u32
+    @offset(168) maxTessellationControlTotalOutputComponents: u32
+    @offset(172) maxTessellationEvaluationInputComponents: u32
+    @offset(176) maxTessellationEvaluationOutputComponents: u32
+    @offset(180) maxGeometryShaderInvocations: u32
+    @offset(184) maxGeometryInputComponents: u32
+    @offset(188) maxGeometryOutputComponents: u32
+    @offset(192) maxGeometryOutputVertices: u32
+    @offset(196) maxGeometryTotalOutputComponents: u32
+    @offset(200) maxFragmentInputComponents: u32
+    @offset(204) maxFragmentOutputAttachments: u32
+    @offset(208) maxFragmentDualSrcAttachments: u32
+    @offset(212) maxFragmentCombinedOutputResources: u32
+    @offset(216) maxComputeSharedMemorySize: u32
+    @offset(220) maxComputeWorkGroupCount: [3]u32
+    @offset(232) maxComputeWorkGroupInvocations: u32
+    @offset(236) maxComputeWorkGroupSize: [3]u32
+    @offset(248) subPixelPrecisionBits: u32
+    @offset(252) subTexelPrecisionBits: u32
+    @offset(256) mipmapPrecisionBits: u32
+    @offset(260) maxDrawIndexedIndexValue: u32
+    @offset(264) maxDrawIndirectCount: u32
+    @offset(268) maxSamplerLodBias: ffi.c_float
+    @offset(272) maxSamplerAnisotropy: ffi.c_float
+    @offset(276) maxViewports: u32
+    @offset(280) maxViewportDimensions: [2]u32
+    @offset(288) viewportBoundsRange: [2]ffi.c_float
+    @offset(296) viewportSubPixelBits: u32
+    @offset(304) minMemoryMapAlignment: ffi.c_size_t
+    @offset(312) minTexelBufferOffsetAlignment: u64
+    @offset(320) minUniformBufferOffsetAlignment: u64
+    @offset(328) minStorageBufferOffsetAlignment: u64
+    @offset(336) minTexelOffset: i32
+    @offset(340) maxTexelOffset: u32
+    @offset(344) minTexelGatherOffset: i32
+    @offset(348) maxTexelGatherOffset: u32
+    @offset(352) minInterpolationOffset: ffi.c_float
+    @offset(356) maxInterpolationOffset: ffi.c_float
+    @offset(360) subPixelInterpolationOffsetBits: u32
+    @offset(364) maxFramebufferWidth: u32
+    @offset(368) maxFramebufferHeight: u32
+    @offset(372) maxFramebufferLayers: u32
+    @offset(376) framebufferColorSampleCounts: u32
+    @offset(380) framebufferDepthSampleCounts: u32
+    @offset(384) framebufferStencilSampleCounts: u32
+    @offset(388) framebufferNoAttachmentsSampleCounts: u32
+    @offset(392) maxColorAttachments: u32
+    @offset(396) sampledImageColorSampleCounts: u32
+    @offset(400) sampledImageIntegerSampleCounts: u32
+    @offset(404) sampledImageDepthSampleCounts: u32
+    @offset(408) sampledImageStencilSampleCounts: u32
+    @offset(412) storageImageSampleCounts: u32
+    @offset(416) maxSampleMaskWords: u32
+    @offset(420) timestampComputeAndGraphics: u32
+    @offset(424) timestampPeriod: ffi.c_float
+    @offset(428) maxClipDistances: u32
+    @offset(432) maxCullDistances: u32
+    @offset(436) maxCombinedClipAndCullDistances: u32
+    @offset(440) discreteQueuePriorities: u32
+    @offset(444) pointSizeRange: [2]ffi.c_float
+    @offset(452) lineWidthRange: [2]ffi.c_float
+    @offset(460) pointSizeGranularity: ffi.c_float
+    @offset(464) lineWidthGranularity: ffi.c_float
+    @offset(468) strictLines: u32
+    @offset(472) standardSampleLocations: u32
+    @offset(480) optimalBufferCopyOffsetAlignment: u64
+    @offset(488) optimalBufferCopyRowPitchAlignment: u64
+    @offset(496) nonCoherentAtomSize: u64
+}
+
+@c @size(520) struct VkPhysicalDeviceMemoryProperties {
+    @offset(0) memoryTypeCount: u32
+    @offset(4) memoryTypes: [32]VkMemoryType
+    @offset(260) memoryHeapCount: u32
+    @offset(264) memoryHeaps: [16]VkMemoryHeap
+}
+
+@c @size(20) struct VkPhysicalDeviceSparseProperties {
+    @offset(0) residencyStandard2DBlockShape: u32
+    @offset(4) residencyStandard2DMultisampleBlockShape: u32
+    @offset(8) residencyStandard3DBlockShape: u32
+    @offset(12) residencyAlignedMipSize: u32
+    @offset(16) residencyNonResidentStrict: u32
+}
+
+@c @size(824) struct VkPhysicalDeviceProperties {
+    @offset(0) apiVersion: u32
+    @offset(4) driverVersion: u32
+    @offset(8) vendorID: u32
+    @offset(12) deviceID: u32
+    @offset(16) deviceType: ffi.c_int
+    @offset(20) deviceName: [256]ffi.c_char
+    @offset(276) pipelineCacheUUID: [16]u8
+    @offset(296) limits: VkPhysicalDeviceLimits
+    @offset(800) sparseProperties: VkPhysicalDeviceSparseProperties
+}
+
+@c @size(24) struct VkQueueFamilyProperties {
+    @offset(0) queueFlags: u32
+    @offset(4) queueCount: u32
+    @offset(8) timestampValidBits: u32
+    @offset(12) minImageTransferGranularity: VkExtent3D
+}
+
+@c @size(40) struct VkDeviceQueueCreateInfo {
+    @offset(0) sType: ffi.c_int
+    @offset(8) pNext: *ffi.c_void
+    @offset(16) flags: u32
+    @offset(20) queueFamilyIndex: u32
+    @offset(24) queueCount: u32
+    @offset(32) pQueuePriorities: *ffi.c_float
+}
+
+@c @size(72) struct VkDeviceCreateInfo {
+    @offset(0) sType: ffi.c_int
+    @offset(8) pNext: *ffi.c_void
+    @offset(16) flags: u32
+    @offset(20) queueCreateInfoCount: u32
+    @offset(24) pQueueCreateInfos: *VkDeviceQueueCreateInfo
+    @offset(32) enabledLayerCount: u32
+    @offset(40) ppEnabledLayerNames: **ffi.c_char
+    @offset(48) enabledExtensionCount: u32
+    @offset(56) ppEnabledExtensionNames: **ffi.c_char
+    @offset(64) pEnabledFeatures: *VkPhysicalDeviceFeatures
+}
+
+@c @size(72) struct VkSubmitInfo {
+    @offset(0) sType: ffi.c_int
+    @offset(8) pNext: *ffi.c_void
+    @offset(16) waitSemaphoreCount: u32
+    @offset(24) pWaitSemaphores: **mut VkSemaphore_T
+    @offset(32) pWaitDstStageMask: *u32
+    @offset(40) commandBufferCount: u32
+    @offset(48) pCommandBuffers: **mut VkCommandBuffer_T
+    @offset(56) signalSemaphoreCount: u32
+    @offset(64) pSignalSemaphores: **mut VkSemaphore_T
+}
+
+@c @size(32) struct VkMemoryAllocateInfo {
+    @offset(0) sType: ffi.c_int
+    @offset(8) pNext: *ffi.c_void
+    @offset(16) allocationSize: u64
+    @offset(24) memoryTypeIndex: u32
+}
+
+@c @size(24) struct VkMemoryRequirements {
+    @offset(0) size: u64
+    @offset(8) alignment: u64
+    @offset(16) memoryTypeBits: u32
+}
+
+@c @size(24) struct VkFenceCreateInfo {
+    @offset(0) sType: ffi.c_int
+    @offset(8) pNext: *ffi.c_void
+    @offset(16) flags: u32
+}
+
+@c @size(56) struct VkBufferCreateInfo {
+    @offset(0) sType: ffi.c_int
+    @offset(8) pNext: *ffi.c_void
+    @offset(16) flags: u32
+    @offset(24) size: u64
+    @offset(32) usage: u32
+    @offset(36) sharingMode: ffi.c_int
+    @offset(40) queueFamilyIndexCount: u32
+    @offset(48) pQueueFamilyIndices: *u32
+}
+
+@c @size(40) struct VkShaderModuleCreateInfo {
+    @offset(0) sType: ffi.c_int
+    @offset(8) pNext: *ffi.c_void
+    @offset(16) flags: u32
+    @offset(24) codeSize: ffi.c_size_t
+    @offset(32) pCode: *u32
+}
+
+@c @size(16) struct VkSpecializationMapEntry {
+    @offset(0) constantID: u32
+    @offset(4) offset: u32
+    @offset(8) size: ffi.c_size_t
+}
+
+@c @size(32) struct VkSpecializationInfo {
+    @offset(0) mapEntryCount: u32
+    @offset(8) pMapEntries: *VkSpecializationMapEntry
+    @offset(16) dataSize: ffi.c_size_t
+    @offset(24) pData: *ffi.c_void
+}
+
+@c @size(48) struct VkPipelineShaderStageCreateInfo {
+    @offset(0) sType: ffi.c_int
+    @offset(8) pNext: *ffi.c_void
+    @offset(16) flags: u32
+    @offset(20) stage: ffi.c_int
+    @offset(24) module: *mut VkShaderModule_T
+    @offset(32) pName: *ffi.c_char
+    @offset(40) pSpecializationInfo: *VkSpecializationInfo
+}
+
+@c @size(96) struct VkComputePipelineCreateInfo {
+    @offset(0) sType: ffi.c_int
+    @offset(8) pNext: *ffi.c_void
+    @offset(16) flags: u32
+    @offset(24) stage: VkPipelineShaderStageCreateInfo
+    @offset(72) layout: *mut VkPipelineLayout_T
+    @offset(80) basePipelineHandle: *mut VkPipeline_T
+    @offset(88) basePipelineIndex: i32
+}
+
+@c @size(12) struct VkPushConstantRange {
+    @offset(0) stageFlags: u32
+    @offset(4) offset: u32
+    @offset(8) size: u32
+}
+
+@c @size(48) struct VkPipelineLayoutCreateInfo {
+    @offset(0) sType: ffi.c_int
+    @offset(8) pNext: *ffi.c_void
+    @offset(16) flags: u32
+    @offset(20) setLayoutCount: u32
+    @offset(24) pSetLayouts: **mut VkDescriptorSetLayout_T
+    @offset(32) pushConstantRangeCount: u32
+    @offset(40) pPushConstantRanges: *VkPushConstantRange
+}
+
+@c @size(56) struct VkCopyDescriptorSet {
+    @offset(0) sType: ffi.c_int
+    @offset(8) pNext: *ffi.c_void
+    @offset(16) srcSet: *mut VkDescriptorSet_T
+    @offset(24) srcBinding: u32
+    @offset(28) srcArrayElement: u32
+    @offset(32) dstSet: *mut VkDescriptorSet_T
+    @offset(40) dstBinding: u32
+    @offset(44) dstArrayElement: u32
+    @offset(48) descriptorCount: u32
+}
+
+@c @size(24) struct VkDescriptorBufferInfo {
+    @offset(0) buffer: *mut VkBuffer_T
+    @offset(8) offset: u64
+    @offset(16) range: u64
+}
+
+@c @size(24) struct VkDescriptorImageInfo {
+    @offset(0) sampler: *mut VkSampler_T
+    @offset(8) imageView: *mut VkImageView_T
+    @offset(16) imageLayout: ffi.c_int
+}
+
+@c @size(8) struct VkDescriptorPoolSize {
+    @offset(0) type: ffi.c_int
+    @offset(4) descriptorCount: u32
+}
+
+@c @size(40) struct VkDescriptorPoolCreateInfo {
+    @offset(0) sType: ffi.c_int
+    @offset(8) pNext: *ffi.c_void
+    @offset(16) flags: u32
+    @offset(20) maxSets: u32
+    @offset(24) poolSizeCount: u32
+    @offset(32) pPoolSizes: *VkDescriptorPoolSize
+}
+
+@c @size(40) struct VkDescriptorSetAllocateInfo {
+    @offset(0) sType: ffi.c_int
+    @offset(8) pNext: *ffi.c_void
+    @offset(16) descriptorPool: *mut VkDescriptorPool_T
+    @offset(24) descriptorSetCount: u32
+    @offset(32) pSetLayouts: **mut VkDescriptorSetLayout_T
+}
+
+@c @size(24) struct VkDescriptorSetLayoutBinding {
+    @offset(0) binding: u32
+    @offset(4) descriptorType: ffi.c_int
+    @offset(8) descriptorCount: u32
+    @offset(12) stageFlags: u32
+    @offset(16) pImmutableSamplers: **mut VkSampler_T
+}
+
+@c @size(32) struct VkDescriptorSetLayoutCreateInfo {
+    @offset(0) sType: ffi.c_int
+    @offset(8) pNext: *ffi.c_void
+    @offset(16) flags: u32
+    @offset(20) bindingCount: u32
+    @offset(24) pBindings: *VkDescriptorSetLayoutBinding
+}
+
+@c @size(64) struct VkWriteDescriptorSet {
+    @offset(0) sType: ffi.c_int
+    @offset(8) pNext: *ffi.c_void
+    @offset(16) dstSet: *mut VkDescriptorSet_T
+    @offset(24) dstBinding: u32
+    @offset(28) dstArrayElement: u32
+    @offset(32) descriptorCount: u32
+    @offset(36) descriptorType: ffi.c_int
+    @offset(40) pImageInfo: *VkDescriptorImageInfo
+    @offset(48) pBufferInfo: *VkDescriptorBufferInfo
+    @offset(56) pTexelBufferView: **mut VkBufferView_T
+}
+
+@c @size(24) struct VkCommandPoolCreateInfo {
+    @offset(0) sType: ffi.c_int
+    @offset(8) pNext: *ffi.c_void
+    @offset(16) flags: u32
+    @offset(20) queueFamilyIndex: u32
+}
+
+@c @size(32) struct VkCommandBufferAllocateInfo {
+    @offset(0) sType: ffi.c_int
+    @offset(8) pNext: *ffi.c_void
+    @offset(16) commandPool: *mut VkCommandPool_T
+    @offset(24) level: ffi.c_int
+    @offset(28) commandBufferCount: u32
+}
+
+@c @size(56) struct VkCommandBufferInheritanceInfo {
+    @offset(0) sType: ffi.c_int
+    @offset(8) pNext: *ffi.c_void
+    @offset(16) renderPass: *mut VkRenderPass_T
+    @offset(24) subpass: u32
+    @offset(32) framebuffer: *mut VkFramebuffer_T
+    @offset(40) occlusionQueryEnable: u32
+    @offset(44) queryFlags: u32
+    @offset(48) pipelineStatistics: u32
+}
+
+@c @size(32) struct VkCommandBufferBeginInfo {
+    @offset(0) sType: ffi.c_int
+    @offset(8) pNext: *ffi.c_void
+    @offset(16) flags: u32
+    @offset(24) pInheritanceInfo: *VkCommandBufferInheritanceInfo
+}
+
+extern "c" fn vkCreateInstance(pCreateInfo: *VkInstanceCreateInfo, pAllocator: *VkAllocationCallbacks, pInstance: *mut *mut VkInstance_T) -> ffi.c_int
+
+extern "c" fn vkDestroyInstance(instance: *mut VkInstance_T, pAllocator: *VkAllocationCallbacks)
+
+extern "c" fn vkEnumeratePhysicalDevices(instance: *mut VkInstance_T, pPhysicalDeviceCount: *mut u32, pPhysicalDevices: *mut *mut VkPhysicalDevice_T) -> ffi.c_int
+
+extern "c" fn vkGetPhysicalDeviceProperties(physicalDevice: *mut VkPhysicalDevice_T, pProperties: *mut VkPhysicalDeviceProperties)
+
+extern "c" fn vkGetPhysicalDeviceQueueFamilyProperties(physicalDevice: *mut VkPhysicalDevice_T, pQueueFamilyPropertyCount: *mut u32, pQueueFamilyProperties: *mut VkQueueFamilyProperties)
+
+extern "c" fn vkGetPhysicalDeviceMemoryProperties(physicalDevice: *mut VkPhysicalDevice_T, pMemoryProperties: *mut VkPhysicalDeviceMemoryProperties)
+
+extern "c" fn vkCreateDevice(physicalDevice: *mut VkPhysicalDevice_T, pCreateInfo: *VkDeviceCreateInfo, pAllocator: *VkAllocationCallbacks, pDevice: *mut *mut VkDevice_T) -> ffi.c_int
+
+extern "c" fn vkDestroyDevice(device: *mut VkDevice_T, pAllocator: *VkAllocationCallbacks)
+
+extern "c" fn vkGetDeviceQueue(device: *mut VkDevice_T, queueFamilyIndex: u32, queueIndex: u32, pQueue: *mut *mut VkQueue_T)
+
+extern "c" fn vkQueueSubmit(queue: *mut VkQueue_T, submitCount: u32, pSubmits: *VkSubmitInfo, fence: *mut VkFence_T) -> ffi.c_int
+
+extern "c" fn vkAllocateMemory(device: *mut VkDevice_T, pAllocateInfo: *VkMemoryAllocateInfo, pAllocator: *VkAllocationCallbacks, pMemory: *mut *mut VkDeviceMemory_T) -> ffi.c_int
+
+extern "c" fn vkFreeMemory(device: *mut VkDevice_T, memory: *mut VkDeviceMemory_T, pAllocator: *VkAllocationCallbacks)
+
+extern "c" fn vkMapMemory(device: *mut VkDevice_T, memory: *mut VkDeviceMemory_T, offset: u64, size: u64, flags: u32, ppData: *mut *mut ffi.c_void) -> ffi.c_int
+
+extern "c" fn vkUnmapMemory(device: *mut VkDevice_T, memory: *mut VkDeviceMemory_T)
+
+extern "c" fn vkBindBufferMemory(device: *mut VkDevice_T, buffer: *mut VkBuffer_T, memory: *mut VkDeviceMemory_T, memoryOffset: u64) -> ffi.c_int
+
+extern "c" fn vkGetBufferMemoryRequirements(device: *mut VkDevice_T, buffer: *mut VkBuffer_T, pMemoryRequirements: *mut VkMemoryRequirements)
+
+extern "c" fn vkCreateFence(device: *mut VkDevice_T, pCreateInfo: *VkFenceCreateInfo, pAllocator: *VkAllocationCallbacks, pFence: *mut *mut VkFence_T) -> ffi.c_int
+
+extern "c" fn vkDestroyFence(device: *mut VkDevice_T, fence: *mut VkFence_T, pAllocator: *VkAllocationCallbacks)
+
+extern "c" fn vkWaitForFences(device: *mut VkDevice_T, fenceCount: u32, pFences: **mut VkFence_T, waitAll: u32, timeout: u64) -> ffi.c_int
+
+extern "c" fn vkCreateBuffer(device: *mut VkDevice_T, pCreateInfo: *VkBufferCreateInfo, pAllocator: *VkAllocationCallbacks, pBuffer: *mut *mut VkBuffer_T) -> ffi.c_int
+
+extern "c" fn vkDestroyBuffer(device: *mut VkDevice_T, buffer: *mut VkBuffer_T, pAllocator: *VkAllocationCallbacks)
+
+extern "c" fn vkCreateShaderModule(device: *mut VkDevice_T, pCreateInfo: *VkShaderModuleCreateInfo, pAllocator: *VkAllocationCallbacks, pShaderModule: *mut *mut VkShaderModule_T) -> ffi.c_int
+
+extern "c" fn vkDestroyShaderModule(device: *mut VkDevice_T, shaderModule: *mut VkShaderModule_T, pAllocator: *VkAllocationCallbacks)
+
+extern "c" fn vkCreateComputePipelines(device: *mut VkDevice_T, pipelineCache: *mut VkPipelineCache_T, createInfoCount: u32, pCreateInfos: *VkComputePipelineCreateInfo, pAllocator: *VkAllocationCallbacks, pPipelines: *mut *mut VkPipeline_T) -> ffi.c_int
+
+extern "c" fn vkDestroyPipeline(device: *mut VkDevice_T, pipeline: *mut VkPipeline_T, pAllocator: *VkAllocationCallbacks)
+
+extern "c" fn vkCreatePipelineLayout(device: *mut VkDevice_T, pCreateInfo: *VkPipelineLayoutCreateInfo, pAllocator: *VkAllocationCallbacks, pPipelineLayout: *mut *mut VkPipelineLayout_T) -> ffi.c_int
+
+extern "c" fn vkDestroyPipelineLayout(device: *mut VkDevice_T, pipelineLayout: *mut VkPipelineLayout_T, pAllocator: *VkAllocationCallbacks)
+
+extern "c" fn vkCreateDescriptorSetLayout(device: *mut VkDevice_T, pCreateInfo: *VkDescriptorSetLayoutCreateInfo, pAllocator: *VkAllocationCallbacks, pSetLayout: *mut *mut VkDescriptorSetLayout_T) -> ffi.c_int
+
+extern "c" fn vkDestroyDescriptorSetLayout(device: *mut VkDevice_T, descriptorSetLayout: *mut VkDescriptorSetLayout_T, pAllocator: *VkAllocationCallbacks)
+
+extern "c" fn vkCreateDescriptorPool(device: *mut VkDevice_T, pCreateInfo: *VkDescriptorPoolCreateInfo, pAllocator: *VkAllocationCallbacks, pDescriptorPool: *mut *mut VkDescriptorPool_T) -> ffi.c_int
+
+extern "c" fn vkDestroyDescriptorPool(device: *mut VkDevice_T, descriptorPool: *mut VkDescriptorPool_T, pAllocator: *VkAllocationCallbacks)
+
+extern "c" fn vkAllocateDescriptorSets(device: *mut VkDevice_T, pAllocateInfo: *VkDescriptorSetAllocateInfo, pDescriptorSets: *mut *mut VkDescriptorSet_T) -> ffi.c_int
+
+extern "c" fn vkUpdateDescriptorSets(device: *mut VkDevice_T, descriptorWriteCount: u32, pDescriptorWrites: *VkWriteDescriptorSet, descriptorCopyCount: u32, pDescriptorCopies: *VkCopyDescriptorSet)
+
+extern "c" fn vkCreateCommandPool(device: *mut VkDevice_T, pCreateInfo: *VkCommandPoolCreateInfo, pAllocator: *VkAllocationCallbacks, pCommandPool: *mut *mut VkCommandPool_T) -> ffi.c_int
+
+extern "c" fn vkDestroyCommandPool(device: *mut VkDevice_T, commandPool: *mut VkCommandPool_T, pAllocator: *VkAllocationCallbacks)
+
+extern "c" fn vkAllocateCommandBuffers(device: *mut VkDevice_T, pAllocateInfo: *VkCommandBufferAllocateInfo, pCommandBuffers: *mut *mut VkCommandBuffer_T) -> ffi.c_int
+
+extern "c" fn vkBeginCommandBuffer(commandBuffer: *mut VkCommandBuffer_T, pBeginInfo: *VkCommandBufferBeginInfo) -> ffi.c_int
+
+extern "c" fn vkEndCommandBuffer(commandBuffer: *mut VkCommandBuffer_T) -> ffi.c_int
+
+extern "c" fn vkCmdBindPipeline(commandBuffer: *mut VkCommandBuffer_T, pipelineBindPoint: ffi.c_int, pipeline: *mut VkPipeline_T)
+
+extern "c" fn vkCmdBindDescriptorSets(commandBuffer: *mut VkCommandBuffer_T, pipelineBindPoint: ffi.c_int, layout: *mut VkPipelineLayout_T, firstSet: u32, descriptorSetCount: u32, pDescriptorSets: **mut VkDescriptorSet_T, dynamicOffsetCount: u32, pDynamicOffsets: *u32)
+
+extern "c" fn vkCmdDispatch(commandBuffer: *mut VkCommandBuffer_T, groupCountX: u32, groupCountY: u32, groupCountZ: u32)
+
+extern "c" fn vkCmdPipelineBarrier(commandBuffer: *mut VkCommandBuffer_T, srcStageMask: u32, dstStageMask: u32, dependencyFlags: u32, memoryBarrierCount: u32, pMemoryBarriers: *VkMemoryBarrier, bufferMemoryBarrierCount: u32, pBufferMemoryBarriers: *VkBufferMemoryBarrier, imageMemoryBarrierCount: u32, pImageMemoryBarriers: *VkImageMemoryBarrier)
