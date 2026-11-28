@@ -1293,6 +1293,24 @@ allocate nothing; `Map[K, V].with_capacity(n)` is a table that n
 inserts do not rehash, and `strbuf.with_capacity(n)` a builder that n
 bytes do not grow.
 
+**A constant expression is exact.** An expression of untyped constants
+is evaluated by the compiler, without rounding or overflow, in the
+arithmetic of the type it takes: an integer type divides as integers
+and a float type as rationals, so `7 / 2` is 3 as an `int` and 3.5 as
+an `f64`, and `0.1 + 0.2` as an `f64` is the double nearest 0.3. `%`,
+the shifts and the bitwise operators take integers whatever the result
+becomes, and `~` flips the bits of the type it lands in, so `~0` is 255
+as a `u8`. Only the final value must fit: `(1 << 70) >> 68` is the
+`int` 4, `200 + 100 - 100` is a `u8`, and `let a: u8 = 200 + 100` is
+the error that names 300 and the range of `u8`. A conversion is a
+context like any other: `u8(300)` is the same error, and
+`u8.truncate(300)` is how 44 is written. An integer constant holds at
+most 512 bits, so `1 << 100000000` is refused, as is an integer
+division by zero. Floats never trap (§4.3), so a float constant that
+exact arithmetic cannot give, `0.0 / 0.0` or `1.0e308 * 10.0`, is left
+to run time, where it is a NaN or an infinity. The program is compiled
+with the folded value, not the arithmetic.
+
 This is the one piece of flexibility that keeps a no-implicit-conversion
 language pleasant to write.
 
@@ -1313,8 +1331,11 @@ language pleasant to write.
 - **Which float results are exact.** `+ - * /` on floats, the
   conversions, and `math.sqrt` are correctly rounded, as IEEE 754
   requires; `floor`, `ceil`, `trunc`, `round`, `abs`, `fmin`, `fmax` and
-  `fmod` are exact. Nothing is contracted into a fused multiply-add
-  behind the program's back. The other functions of `math` (`sin`,
+  `fmod` are exact, and `math.fma(x, y, z)` is `x * y + z` correctly
+  rounded, once. Nothing is contracted into a fused multiply-add
+  behind the program's back: `x * y + z` is two operations, each
+  rounded, under either backend, and `math.fma` is how the fused form
+  is asked for. The other functions of `math` (`sin`,
   `cos`, `tan`, their inverses and hyperbolic forms, `exp`, `exp2`,
   `log`, `log2`, `log10`, `pow`, `cbrt`, `hypot`) are **not** required
   to be correctly rounded, which IEEE 754 does not ask and no C library
@@ -1961,7 +1982,9 @@ rest at the top. A package is named by the last element of its path, so
 
 Implementation status: the library is small and written in deoxlang
 where it can be, with `@builtin` bodies in the C runtime where it must
-be. What is in: `prelude` (Option, Result, Error, List with
+be. `@builtin` is the standard library's alone: a package outside std
+that writes it is refused, since the runtime would otherwise be reached
+past the std package that wraps it and without `unsafe`. What is in: `prelude` (Option, Result, Error, List with
 binary_search, insert_sorted and dedup, first, last, index_of, reverse,
 extend and truncate, Map with keys, values, clear, and update and
 upsert, which change a stored value in place, Set, Deque, Heap,
@@ -2842,7 +2865,9 @@ and what those declarations use from elsewhere. A C typedef is an alias
 of its type, so it is written out as that type, and only a struct keeps
 a name. A C enum is an int: its constants become `ffi.c_int` constants.
 A struct that cannot be laid out here, with a union, a bit-field or an
-anonymous member, becomes opaque. What cannot be said at all, `long
+anonymous member, becomes opaque, and so does one that is packed, under
+`#pragma pack` or given an alignment, when clang lays it out other than
+as a `@c` struct is laid out. What cannot be said at all, `long
 double` or an inline function, is left out with a comment, never
 guessed.
 

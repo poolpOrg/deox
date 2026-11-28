@@ -675,6 +675,8 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "return hypot(p_x, p_y);"
 	case "math..fmod":
 		body = "return fmod(p_x, p_y);"
+	case "math..fma":
+		body = "return fma(p_x, p_y, p_z);"
 	case "math..popcount":
 		body = "return __builtin_popcountll(p_x);"
 	case "math..leading_zeros":

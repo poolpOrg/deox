@@ -13,6 +13,45 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-11-28, the LLVM backend level with the C backend
+
+Three things the LLVM backend did that the C backend does not, found by
+timing each phase of strings, sieve and zstd under both:
+
+- **`buf.push(f"...")` built a string to push it.** The C backend
+  formats an f-string that is the argument of a strbuf's push straight
+  into the buffer; the LLVM backend made a temporary
+  buffer, a counted string, pushed it and freed it. It now formats in
+  place too (`llGen.fstringInto`): strings' building phase goes from
+  102 ms to 16, and the 5% the entry below put on clang's `split` was
+  this, not that.
+- **A small aggregate was copied as one vector.** A string or a slice
+  whose three words had just been stored one by one, as `data[at..at +
+  32]` is each round of XXH64, was copied with `llvm.memcpy`, which
+  clang lowers to a 16-byte load across two of those stores: a
+  store-forwarding stall, a third of XXH64's time. Values of up to 32
+  bytes are now copied word by word.
+- **A range loop's counter was in the frame** the panic handler walks,
+  which escapes, so it lived in memory; it is a plain alloca now, and a
+  register. sieve's filling loop goes from 29 ms to 15.
+
+Best of 5 (ms), the LLVM backend of e437f62 and of this commit, beside
+the C backend:
+
+| benchmark | LLVM before | LLVM after | C backend |
+|---|---:|---:|---:|
+| strings | 338 | 251 | 248 |
+| dispatch | 166 | 123 | 135 |
+| nbody | 154 | 155 | 199 |
+| binarytrees | 443 | 434 | 395 |
+| hashmap | 253 | 221 | 211 |
+| sieve | 153 | 132 | 130 |
+| mandelbrot | 164 | 164 | 165 |
+
+zstd decompression of 64 MiB at level 3 under the LLVM backend: 1033
+MB/s on text (823 before, the C backend 1009) and 672 on executables
+(584 before, the C backend 639).
+
 ## 2026-11-28, the LLVM backend links its C unit in, and a bulk count of fields
 
 **One module for the LLVM backend.** Its program was two units: the IR,
@@ -75,7 +114,8 @@ zstd decompression of 64 MiB at level 3 under the LLVM backend goes
 from 523 to 576 MB/s on executables and from 759 to 835 on text (the C
 backend: 607 and 1002). strings is 5% slower, three runs out of three:
 its `split` is C of the unit, compiled by clang where gcc compiled it
-before, and its bridge goes from 4.4% to 6.3% of the profile.
+before, and its bridge goes from 4.4% to 6.3% of the profile (the
+cause was elsewhere: see the entry above).
 wordcount is 2.4 times faster with `count()` (39 ms to 16 here),
 under a third of C's time, whose loop with an in-word flag the compiler
 does not vectorise.

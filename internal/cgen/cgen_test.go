@@ -181,7 +181,7 @@ func TestPrograms(t *testing.T) {
 		},
 		{
 			file:    "mathsame.dx",
-			wantOut: "0 differ\n",
+			wantOut: "0 differ\n1.4901161193847656e-08 1.4901161193847656e-08 -1.4901161193847656e-08\n1.4901161249358807e-08 1.4901161249358807e-08\n0 5.5511151231257827e-17\n",
 		},
 		{
 			file:    "matchmutelem.dx",
@@ -332,6 +332,10 @@ func TestPrograms(t *testing.T) {
 		{
 			file:    "openvariant.dx",
 			wantOut: "1 -1 1 -1\n- 2 0 1 0\n5 none -1 0.5 2.5\n- 3 1 -2\n7 a 9\n- 0\n",
+		},
+		{
+			file:    "exactconst.dx",
+			wantOut: "4 200 3.5 3 true -9223372036854775808 255 170141183460469231731687303715884105733 -1267650600228229401496703205379 18446744073709551615 8 17\n",
 		},
 		{
 			file:    "numlit.dx",
@@ -1380,6 +1384,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/sliceborrow.dx", must: true},
 		{file: "../checker/testdata/ok/unitclosure.dx", must: true},
 		{file: "../checker/testdata/ok/numlit.dx", must: true},
+		{file: "../checker/testdata/ok/exactconst.dx", must: true},
 		{file: "../checker/testdata/ok/openvariant.dx", must: true},
 		{file: "../checker/testdata/ok/emptylit.dx", must: true},
 		{file: "../checker/testdata/ok/tuplefield.dx", must: true},

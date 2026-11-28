@@ -161,8 +161,13 @@ type record struct {
 	complete bool
 	fields   []field
 	why      string // when it cannot be laid out in deoxlang
-	file     string
-	order    int
+	// packed names what asks C for a layout other than the natural
+	// one deoxlang writes: __attribute__((packed)), #pragma pack or an
+	// alignment; checkLayouts asks clang whether it does.
+	packed string
+	byName bool // anonymous, spelled by the typedef that names it
+	file   string
+	order  int
 
 	checking, laidOut bool // layout's progress
 }
@@ -250,6 +255,7 @@ func Bind(opts Options, w io.Writer) error {
 	b := &binder{opts: opts, header: header, records: map[string]*record{}, enums: map[string]*enum{},
 		typedefs: map[string]*typedef{}, want: map[string]bool{}}
 	b.collect(root)
+	b.checkLayouts(clang)
 	if err := b.readMacros(clang, header); err != nil {
 		return err
 	}
@@ -396,10 +402,30 @@ func (b *binder) record(d *node, anon map[string]string, file string, order int)
 	if name == "" {
 		name = anon[d.str("id")]
 	}
-	r := &record{name: name, tag: d.str("tagUsed"), complete: d.get("completeDefinition") == true, file: file, order: order}
+	r := &record{name: name, tag: d.str("tagUsed"), complete: d.get("completeDefinition") == true, file: file, order: order, byName: d.str("name") == ""}
 	for _, f := range d.inner() {
 		switch f.str("kind") {
+		case "PackedAttr":
+			r.packed = "it is packed"
+		case "MaxFieldAlignmentAttr":
+			if r.packed == "" {
+				r.packed = "it is under #pragma pack"
+			}
+		case "AlignedAttr":
+			if r.packed == "" {
+				r.packed = "it has an alignment of its own"
+			}
 		case "FieldDecl":
+			for _, a := range f.inner() {
+				switch a.str("kind") {
+				case "PackedAttr":
+					r.packed = "field " + f.str("name") + " is packed"
+				case "AlignedAttr":
+					if r.packed == "" {
+						r.packed = "field " + f.str("name") + " has an alignment of its own"
+					}
+				}
+			}
 			if f.get("isBitfield") == true {
 				r.why = "it has bit-fields"
 				continue

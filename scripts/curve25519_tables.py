@@ -120,7 +120,7 @@ def main():
     # The eight points of small order, as their canonical encodings,
     # are not needed: a point is of small order when 8 times it is the
     # identity, which the package computes.
-    path = os.path.join("std", "curve25519", "tables.dx")
+    path = os.path.join("std", "crypto", "curve25519", "tables.dx")
     text = "\n".join(out)
     open(path, "w", encoding="utf-8").write(text)
     print(f"{path}: {len(text)} bytes")

@@ -78,3 +78,25 @@ func TestBind(t *testing.T) {
 		t.Errorf("the bindings do not check: %v\n%s", errs, text)
 	}
 }
+
+// TestBindPacked binds testdata/packed.h: a struct whose layout C was
+// asked to change, packed or under #pragma pack, is opaque when its
+// layout is not the natural one a @c struct has, and bound when it is.
+func TestBindPacked(t *testing.T) {
+	var out bytes.Buffer
+	if err := bind.Bind(bind.Options{Header: "testdata/packed.h", Clang: clang(t)}, &out); err != nil {
+		t.Fatal(err)
+	}
+	text := out.String()
+	for _, want := range []string{
+		"// Opaque here: it is packed, so C does not lay it out as a @c struct is laid out. Use it through pointers.\n@c struct pk_attr { }",
+		"// Opaque here: it is under #pragma pack, so C does not lay it out as a @c struct is laid out. Use it through pointers.\n@c struct pk_pragma { }",
+		"@c struct pk_plain {\n    a: ffi.c_char\n    b: ffi.c_int\n}",
+		"@c struct pk_loose {\n    a: ffi.c_char\n    b: ffi.c_int\n}",
+		"@c struct pk_bytes {\n    a: ffi.c_char\n    b: ffi.c_char\n}",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("no %q in:\n%s", want, text)
+		}
+	}
+}

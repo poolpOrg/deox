@@ -5,14 +5,14 @@ package main
 // grapheme cluster breaks, display width, case folding, general
 // categories and scripts.
 //
-// The files are the ones of Unicode 15.0.0, the version of the tables
+// The files are the ones of Unicode 17.0.0, the version of the tables
 // taken from Go, kept gzipped in ucd/ exactly as published. unicode.org
 // was out of reach of the machine that fetched them, so they come from
 // the Unicode Consortium's own mirror on GitHub,
 //
-//	https://raw.githubusercontent.com/unicode-org/unicodetools/main/unicodetools/data/ucd/15.0.0/
+//	https://raw.githubusercontent.com/unicode-org/unicodetools/main/unicodetools/data/ucd/17.0.0/
 //
-// (UnicodeData.txt, DerivedNormalizationProps.txt,
+// (UnicodeData.txt, DerivedCoreProperties.txt, DerivedNormalizationProps.txt,
 // CompositionExclusions.txt, EastAsianWidth.txt, CaseFolding.txt,
 // Scripts.txt, NormalizationTest.txt, auxiliary/GraphemeBreakProperty.txt,
 // auxiliary/GraphemeBreakTest.txt, emoji/emoji-data.txt). ucdSums pins
@@ -34,22 +34,23 @@ import (
 
 // ucdVersion is the Unicode version of the files in ucd/. generate
 // refuses to mix it with tables of another version from Go.
-const ucdVersion = "15.0.0"
+const ucdVersion = "17.0.0"
 
 //go:embed ucd/*.txt.gz
 var ucdFiles embed.FS
 
 var ucdSums = map[string]string{
-	"CaseFolding.txt":               "cdd49e55eae3bbf1f0a3f6580c974a0263cb86a6a08daa10fbf705b4808a56f7",
-	"CompositionExclusions.txt":     "3b019c0a33c3140cbc920c078f4f9af2680ba4f71869c8d4de5190667c70b6a3",
-	"DerivedNormalizationProps.txt": "d5687a48c95c7d6e1ec59cb29c0f2e8b052018eb069a4371b7368d0561e12a29",
-	"EastAsianWidth.txt":            "743e7bc435c04ab1a8459710b1c3cad56eedced5b806b4659b6e69b85d0adf2a",
-	"GraphemeBreakProperty.txt":     "5a0f8748575432f8ff95e1dd5bfaa27bda1a844809e17d6939ee912bba6568a1",
-	"GraphemeBreakTest.txt":         "0d2080d0def294a4b7660801cc03ddfe5866ff300c789c2cc1b50fd7802b2d97",
-	"NormalizationTest.txt":         "fb9ac8cc154a80cad6caac9897af55a4e75176af6f4e2bb6edc2bf8b1d57f326",
-	"Scripts.txt":                   "cca85d830f46aece2e7c1459ef1249993dca8f2e46d51e869255be140d7ea4b0",
-	"UnicodeData.txt":               "806e9aed65037197f1ec85e12be6e8cd870fc5608b4de0fffd990f689f376a73",
-	"emoji-data.txt":                "29071dba22c72c27783a73016afb8ffaeb025866740791f9c2d0b55cc45a3470",
+	"CaseFolding.txt":               "ff8d8fefbf123574205085d6714c36149eb946d717a0c585c27f0f4ef58c4183",
+	"CompositionExclusions.txt":     "2f239196ef3b5b61db5cc476e9bd80f534d15aa1b74e1be1dea5d042a344c85f",
+	"DerivedCoreProperties.txt":     "24c7fed1195c482faaefd5c1e7eb821c5ee1fb6de07ecdbaa64b56a99da22c08",
+	"DerivedNormalizationProps.txt": "71fd6a206a2c0cdd41feb6b7f656aa31091db45e9cedc926985d718397f9e488",
+	"EastAsianWidth.txt":            "ea7ce50f3444a050333448dffef1cadd9325af55cbb764b4a2280faf52170a33",
+	"GraphemeBreakProperty.txt":     "d6b51d1d2ae5c33b451b7ed994b48f1f4dc62b2272a5831e7fd418514a6bae89",
+	"GraphemeBreakTest.txt":         "e2d134d2c52919bace503ebb6a551c1855fe1a1faec18478c78fff254a1793ec",
+	"NormalizationTest.txt":         "5019ffd530751a741900c849c0e010332f142a3612234639bd200b82138a87db",
+	"Scripts.txt":                   "9f5e50d3abaee7d6ce09480f325c706f485ae3240912527e651954d2d6b035bf",
+	"UnicodeData.txt":               "2e1efc1dcb59c575eedf5ccae60f95229f706ee6d031835247d843c11d96470c",
+	"emoji-data.txt":                "2cb2bb9455cda83e8481541ecf5b6dfda66a3bb89efa3fa7c5297eccf607b72b",
 }
 
 // maxUCDFile bounds what one file may inflate to; the largest is under
@@ -612,7 +613,22 @@ func writeBreaks(b *bytes.Buffer, u *ucd) error {
 			vals[c] = vals[c]&^(3<<5) | widthZero<<5
 		}
 	}
-	writeRows(b, "break_props", "Segmentation and width: the Grapheme_Cluster_Break value in bits 0\n// to 3 (graphemes.dx names them; LV and LVT are computed), bit 4 for\n// Extended_Pictographic, and the width in a terminal in bits 5 and 6:\n// 1 is no column, 2 is two, and 0, like a code point in no range, one.", "u64", 4, propRanges(vals))
+	// Indic_Conjunct_Break, for rule GB9c: a conjunct of consonants
+	// joined by a virama is one cluster.
+	core, err := records("DerivedCoreProperties.txt")
+	if err != nil {
+		return err
+	}
+	var incb []record
+	for _, r := range core {
+		if len(r.fields) == 2 && r.fields[0] == "InCB" {
+			incb = append(incb, r)
+		}
+	}
+	if err := setProp(vals, incb, 1, map[string]uint16{"Consonant": 1, "Extend": 2, "Linker": 3}, 7, 3); err != nil {
+		return err
+	}
+	writeRows(b, "break_props", "Segmentation and width: the Grapheme_Cluster_Break value in bits 0\n// to 3 (graphemes.dx names them; LV and LVT are computed), bit 4 for\n// Extended_Pictographic, the width in a terminal in bits 5 and 6:\n// 1 is no column, 2 is two, and 0, like a code point in no range, one;\n// and Indic_Conjunct_Break in bits 7 and 8: 1 Consonant, 2 Extend,\n// 3 Linker.", "u64", 4, propRanges(vals))
 	return nil
 }
 

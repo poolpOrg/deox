@@ -1,0 +1,106 @@
+package bind
+
+import (
+	"bytes"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+)
+
+var layoutMark = regexp.MustCompile(`deox-layout-(\d+)`)
+
+// checkLayouts makes opaque each struct whose layout C was asked to
+// change (packed, under #pragma pack, or aligned) and does change: a
+// @c struct is laid out as C lays out a struct naturally (SPEC §9), and
+// binding one with another layout would read the wrong bytes. clang
+// says which: a probe compares each such struct with a copy of its
+// fields declared naturally, by size, alignment and every offset. When
+// the probe cannot say, every such struct is opaque; nothing is
+// guessed.
+func (b *binder) checkLayouts(clang string) {
+	var asked []*record
+	for _, r := range b.records {
+		if r.packed != "" && r.why == "" && r.complete && r.tag == "struct" {
+			asked = append(asked, r)
+		}
+	}
+	if len(asked) == 0 {
+		return
+	}
+	sort.Slice(asked, func(i, j int) bool { return asked[i].name < asked[j].name })
+	differs := func(r *record) {
+		r.why = r.packed + ", so C does not lay it out as a @c struct is laid out"
+	}
+	var probe strings.Builder
+	fmt.Fprintf(&probe, "#include %q\n#pragma pack()\n#include <stddef.h>\n", b.header)
+	var probed []*record
+	for _, r := range asked {
+		spell := "struct " + r.name
+		if r.byName {
+			spell = r.name
+		}
+		ok := len(r.fields) > 0
+		for _, f := range r.fields {
+			if f.name == "" {
+				ok = false
+			}
+		}
+		if !ok {
+			differs(r)
+			continue
+		}
+		i := len(probed)
+		probed = append(probed, r)
+		fmt.Fprintf(&probe, "struct deox_natural_%d {\n", i)
+		for _, f := range r.fields {
+			fmt.Fprintf(&probe, "\t__typeof__(((%s *)0)->%s) %s;\n", spell, f.name, f.name)
+		}
+		fmt.Fprintf(&probe, "};\n_Static_assert(sizeof(%s) == sizeof(struct deox_natural_%d) && _Alignof(%s) == _Alignof(struct deox_natural_%d)", spell, i, spell, i)
+		for _, f := range r.fields {
+			fmt.Fprintf(&probe, "\n\t&& offsetof(%s, %s) == offsetof(struct deox_natural_%d, %s)", spell, f.name, i, f.name)
+		}
+		fmt.Fprintf(&probe, ", \"deox-layout-%d\");\n", i)
+	}
+	if len(probed) == 0 {
+		return
+	}
+	failed := func() {
+		for _, r := range probed {
+			differs(r)
+		}
+	}
+	dir, err := os.MkdirTemp("", "deox-bind-")
+	if err != nil {
+		failed()
+		return
+	}
+	defer os.RemoveAll(dir)
+	path := filepath.Join(dir, "layout.c")
+	if err := os.WriteFile(path, []byte(probe.String()), 0o644); err != nil {
+		failed()
+		return
+	}
+	args := append(append([]string{}, b.opts.Flags...), "-x", "c", "-fsyntax-only", "-w", path)
+	cmd := exec.Command(clang, args...)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err == nil {
+		return
+	}
+	marks := layoutMark.FindAllStringSubmatch(stderr.String(), -1)
+	if len(marks) == 0 {
+		// It failed for another reason: say nothing is known.
+		failed()
+		return
+	}
+	for _, m := range marks {
+		if i, err := strconv.Atoi(m[1]); err == nil && i < len(probed) {
+			differs(probed[i])
+		}
+	}
+}

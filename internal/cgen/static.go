@@ -133,6 +133,18 @@ func (g *Gen) constGlobal(v *types.Var) *constVal {
 // constExpr evaluates e as a constant of type want, nil when it is not
 // one this backend can lay out.
 func (g *Gen) constExpr(e ast.Expr, want types.Type) *constVal {
+	if f := g.info.Consts[e]; f != nil {
+		// Folded by the checker in the type it took (SPEC §4.2).
+		if b, ok := want.(*types.Basic); ok {
+			if f.IsFloat {
+				if b.Kind == types.F32 || b.Kind == types.F64 {
+					return &constVal{kind: constFloat, f: cFloat(f.Float)}
+				}
+				return nil
+			}
+			return constInteger(f.Int, b)
+		}
+	}
 	switch x := e.(type) {
 	case *ast.ParenExpr:
 		return g.constExpr(x.X, want)
