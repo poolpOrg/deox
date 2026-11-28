@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>docs/reference/code/tasks.dx · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../../../index.html"><img src="../../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../../index.html#features">Features</a>
+    <a href="../../../personas.html">Who for</a>
+    <a href="../../../docs/README.html">Docs</a>
+    <a href="../../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../../index.html">deox</a> › docs › reference › code › <b>tasks.dx</b></nav>
+<main>
+<p class="actions"><a class="btn" href="tasks.dx" download>Download</a></p>
+<pre class="code source" data-lang="dx">import "task"
+import "time"
+
+fn square(n: int) -&gt; Result[int, Error] { return Ok(n * n) }
+
+fn main() -&gt; Result[(), Error] {
+    let jobs = chan int(10)  // buffered channel
+    let results = chan int(10)
+    for _ in 0..3 {
+        let jobs = jobs.copy()
+        let results = results.copy()
+        spawn fn() {  // captures by move
+            while let Some(j) = &lt;-jobs { results &lt;- j * 10 }
+        }
+    }
+    for i in 1..=4 { jobs &lt;- i }
+    close(jobs)
+    let mut sum = 0
+    for _ in 0..4 { sum += &lt;-results or 0 }  // a receive is an Option
+    print(f"sum {sum}")
+
+    select {
+        case v := &lt;-results:                      print(f"late {v or 0}")
+        case &lt;-time.after(10 * time.millisecond): print("timeout")
+    }
+
+    with s = task.scope() {  // children end at the brace
+        let a = s.start(fn() { return square(3) })
+        let b = s.start(fn() { return square(4) })
+        s.wait()?  // the first error, if any
+        print(f"{a.take() + b.take()}")
+    }
+    return Ok
+}
+</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../../main.js" defer></script>
+</body>
+</html>

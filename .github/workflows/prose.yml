@@ -91,3 +91,19 @@ jobs:
           name: test-prose-log
           path: test-*.log
           retention-days: 7
+
+  # The one check main's ruleset requires; ci.yml has a job of the same
+  # name for the pushes it runs for.
+  all:
+    name: all checks
+    if: ${{ always() }}
+    needs: [prose]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: The prose job passed
+        env:
+          RESULT: ${{ needs.prose.result }}
+        run: |
+          echo "$RESULT"
+          [ "$RESULT" = success ] || [ "$RESULT" = skipped ]
