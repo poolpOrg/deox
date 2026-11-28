@@ -315,6 +315,24 @@ Each step stands alone, with its own test:
 4. **The BSDs on riscv64**, if asked for: FreeBSD's `ucontext` for the
    profiler and the cross sysroot. Test: the cross build of
    `TestCrossObjects`.
+
+   *Done.* `freebsd/riscv64`, `openbsd/riscv64` and `netbsd/riscv64`
+   are targets (`Pairs`; `darwin/riscv64` and `windows/riscv64` are
+   still refused, saying which systems riscv64 has), with the triples
+   `riscv64-unknown-freebsd`, `-openbsd` and `-netbsd`. The runtime
+   needed nothing per system for the switch, the stack check and the
+   frame walk, which are riscv64's; on FreeBSD the signal context is
+   read from `mc_gpregs` (`gp_sepc`, `gp_sp`, `gp_s[0]`, `gp_ra`) for
+   the profiler and the task dump, and a dump's `pthread_kill`, which
+   FreeBSD reports as `SI_LWP`, is not counted as a profiling tick.
+   Tested by `TestTriples` and the parse failures for `darwin/riscv64`
+   and `windows/riscv64`, by `TestFileSelectionMatrix` and the
+   checker's other tests over every target, and by
+   `TestCrossObjects`, which compiles the runtime and four programs
+   for each where clang has the system's headers: CI has no BSD
+   sysroot, so those are skips there, and no BSD sysroot for riscv64
+   has been tried by hand either. OpenBSD and NetBSD keep reading no
+   signal context, as on their other architectures.
 5. **128-bit integers without `__int128`.** The mixed comparisons and
    the conversion checks written in 64-bit arithmetic where both sides
    fit it (a sign test and an unsigned compare), and `i128`/`u128` as
