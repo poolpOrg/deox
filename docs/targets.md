@@ -1,6 +1,7 @@
 # riscv64 and 32-bit targets: a design sketch
 
-Status: a sketch, nothing built. It is written to find out what it
+Status: a sketch, being built step by step. Step 1 is done; its *Done*
+paragraph says what was built and how it is tested. It is written to find out what it
 takes for deoxlang to run on riscv64 and on 32-bit machines (arm32,
 rv32, i386, wasm32 natively), and whether SPEC §4.1's "`int`, `size`
 and `offset` are 64 bits" survives a target whose pointers are 32.
@@ -238,6 +239,33 @@ Each step stands alone, with its own test:
    `qemu-riscv64` with the C backend, against the native output;
    target_test's parsing and triple tables; CI's cross job installs
    the riscv64 cross packages.
+
+   *Done.* `linux/riscv64` is a target (internal/target; `Pairs`
+   refuses riscv64 with any other system, saying so), with the triple
+   `riscv64-linux-gnu`. The runtime has the riscv64 section's pieces:
+   `dx_ctx` keeps `ra`, `sp`, `s0` to `s11` and, under lp64d, `fs0` to
+   `fs11` (deox_os.h); `dx_ctx_switch`, `dx_call_on_stack`, which
+   makes a frame record as the compiler does, and `dx_stack_strip`, a
+   tail call of `dx_stack_strip_c` with the caller's `sp`, are in
+   deox_os_posix.c; `DX_FP_RECORD` (deox.c) puts the record two words
+   below the frame pointer for the panic trace, the profiler's chain and
+   a parked task's dump; `DX_UC` reads `__gregs`; `dx_cpu_relax` is
+   `pause`. A release build keeps frame pointers there
+   (`needsFramePointers`), without `-mno-omit-leaf-frame-pointer`,
+   which GCC 12 does not know for RISC-V, so a profile's sample in a
+   leaf is given to its caller's caller. `-backend=llvm` is refused
+   for riscv64 with the fix: the C unit's bitcode linked into the IR
+   loses `main` there, which is step 2's. Tested by
+   `TestCrossBuildRuns/linux/riscv64`, under qemu-riscv64 in CI's
+   driver job, which now installs the riscv64 cross packages: sum's,
+   pipe's and sim's selftests against the native output, debug's panic
+   trace, and the LLVM backend's refusal; by `TestTriples` and the
+   parse failures for `darwin/riscv64`, `none/riscv64` and
+   `linux/riscv32`; and by `TestCrossObjects/linux_riscv64`. By hand,
+   under qemu with clang and with `riscv64-linux-gnu-gcc`: the checker's
+   ok/basics, generics, tasks and collections as the native build
+   prints them, release and `-g`, wordcount, and a CPU profile of
+   pingpong.
 2. **The LLVM backend and musl on riscv64.** Frame records in the IR,
    and `linux-musl/riscv64` through zig. Test: step 1's programs with
    `-backend=llvm`, and the musl build, under qemu.
