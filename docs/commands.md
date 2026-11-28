@@ -1,10 +1,13 @@
 # Commands as literals: a design sketch
 
 Status: a sketch, not a decision. Step 1 of "How it would be built",
-the library, is implemented; the literal is not. It is written to find out whether deoxlang can replace a shell script for
-the work shell scripts are used for, running other programs and wiring
-them together, with shell injection impossible by construction and a
-failed command an error that `?` can carry.
+streams and pipelines in the library, is done; steps 2 to 6, the
+literal, script mode, the script cache, reaping without polling and
+the lint, are not. It is written to find out whether deoxlang can
+replace a shell script for the work shell scripts are used for,
+running other programs and wiring them together, with shell injection
+impossible by construction and a failed command an error that `?` can
+carry.
 
 ## Why
 
@@ -25,7 +28,7 @@ args.push("-czf")
 args.push(out.copy())
 for f in files { args.push(f.copy()) }
 let o = process.run("tar", args)?
-if o.status != 0 { return Err(Tar(o.stderr)) }
+if o.status != 0 { return Err(Tar(o.stderr.copy())) }
 ```
 
 What other languages do:
@@ -347,7 +350,7 @@ Each step stands alone, with its own test:
 1. **Streams and pipelines in `std/os/process`, without the literal.**
    `Command` gets `stdin`, `stdout` and `stderr` (inherit, null, a pipe
    to the program, a file); the runtime's start takes three
-   descriptors instead of always making three pipes (`dx_rt_start` in
+   descriptors instead of always making three pipes (`dx_rt_spawn` in
    internal/cgen/runtime/deox_os_posix.c, its Windows twin, and the
    glue in internal/cgen/builtins.go). `Pipeline`, `Error` and the
    methods above are deoxlang in process.dx. Its tests write
