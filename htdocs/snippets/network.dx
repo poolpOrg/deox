@@ -1,6 +1,7 @@
 // Snippets for the "Network developers" section of personas.html.
 // htdocs/check.py runs `deox check` on this file.
 import "context"
+import "task"
 import "time"
 
 // One task per job, a shared deadline, and the first of two events wins.
@@ -23,6 +24,29 @@ fn run_all(jobs: List[string]) {
 
 fn job(ctx: own context.Context, name: own string, done: own chan string) {
     done <- name
+}
+
+// Every task of a scope ends before its block does; the first to fail
+// cancels the others, and wait() returns its error.
+fn fetch_all(urls: List[string]) -> Result[List[size], Error] {
+    let mut sizes = List[task.Handle[size]]()
+    with s = task.scope() {
+        for u in urls {
+            let url = u.copy()
+            sizes.push(s.start(fn() { return fetch(url) }))
+        }
+        s.wait()?
+    }
+    let mut out = List[size]()
+    for h in sizes.into_iter() {
+        out.push(h.take())
+    }
+    return Ok(out)
+}
+
+fn fetch(url: string) -> Result[size, Error] {
+    task.check()?
+    return Ok(url.len())
 }
 
 fn main() {

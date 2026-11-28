@@ -2558,7 +2558,13 @@ system's TZif files by load_zone, or made by posix_zone, fixed_zone
 and utc_zone: offset_at, abbrev_at and is_dst_at an instant, in_zone
 to show one, format_zone to print it with the zone's abbreviation, and
 zoned and resolve to go from a wall clock back to an instant, with the
-gap and the overlap of a clock change told apart); `net` (TCP and UDP, with a stop channel on a listener or connection
+gap and the overlap of a clock change told apart; and Day, a calendar
+day with no time and no zone (docs/business-days.md), a count of days
+since 1970-01-01, equal, ordered and hashed by it: day, which refuses a
+day that does not exist, its fields, add_days, days_since, add_months
+and add_years, which clamp to the end of a shorter month, ISO 8601's
+2026-11-28 by format and parse_day, and at and Date.to_day between a
+day and an instant); `net` (TCP and UDP, with a stop channel on a listener or connection
 that wakes a blocked accept, read or write; an address is `host:port`
 with an IPv6 address in brackets, `[::1]:8080`, read and printed that
 way, and split_host_port and join_host_port for its parts);
@@ -2588,7 +2594,10 @@ and body size, the client gives up after its timeout and the server
 after its header, body and write timeouts, with 431, 414, 413 and 408
 for answers; a message that can be read two ways is refused, as is
 one to send that holds a line break, and a redirect to another origin
-goes without the request's credentials); `sync` (Mutex, AtomicInt, WaitGroup, and Once: a function run once
+goes without the request's credentials; `read_response_head` stops at
+the end of the headers and gives the body as a `Body`, an `io.Reader`
+that reads it as it arrives, framed as the headers say and refused as
+a whole body is, in constant memory and without `max_body`); `sync` (Mutex, AtomicInt, WaitGroup, and Once: a function run once
 however many tasks ask; AtomicInt is built on `atomic`);
 `task` (task scopes, §6.1: Scope bound by `with`, start, wait, a
 Handle's take, and check and cancelled for the task that asks);
@@ -2731,7 +2740,12 @@ with `exec`, `query`, `query_row` and `prepare`, their `_named` forms
 for parameters given by name and `_ctx` forms that a context stops;
 `Rows` read one `Row` at a time, with typed columns by position and
 by name (`int`, `float`, `text`, `blob`, `bool`, `decimal`, `time`,
-`is_null`, and `opt_` forms that give None for NULL); a `Value` enum
+`is_null`, and `opt_` forms that give None for NULL), or as a
+struct by `scan[T]`, each field from the column its `sql` tag or its
+name names; `exec_struct` and `query_struct`, on a `Conn`, a `Tx` and a
+`Stmt`, bind each `:name` parameter of the statement from that field of
+a struct, ignore the fields it does not name and refuse a parameter no
+field gives, with an error of kind `Arguments`; a `Value` enum
 with Null; and errors as values that carry a `Kind`, the driver's
 code and the SQLSTATE. A value never becomes part of the text of a
 query: it travels beside it, bound by its type, and no function takes
@@ -4412,7 +4426,7 @@ rune constant a `rune`. A named constant, `let K = 1 << 20`, has the
 type it was given or took, and is no longer untyped; `let M: u8 = 200`
 makes `M + 100` an addition of `u8`s, which does not fit. A rune
 constant is one character: there is no arithmetic on runes, so `'a' +
-1` is refused and the way is `rune(u32('a') + 1)`. A rune constant
+1` is refused and the way is `('a' as u32 + 1) as rune`. A rune constant
 outside the scalar values is an error.
 
 Implementation status: not yet in full. Constants are folded only where
