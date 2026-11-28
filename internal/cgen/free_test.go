@@ -11,7 +11,7 @@ import (
 
 // freeMath are the functions of std/math the freestanding runtime
 // defines itself (deox_free.c): what IEEE 754 defines exactly.
-var freeMath = []string{"sqrt", "floor", "ceil", "trunc", "round", "fabs", "fmin", "fmax", "fmod"}
+var freeMath = []string{"sqrt", "floor", "ceil", "trunc", "round", "fabs", "fmin", "fmax", "fmod", "fma"}
 
 // freeMathCheck compares the freestanding runtime's math, compiled under
 // other names, with the C library's, bit for bit, over values chosen to
@@ -27,6 +27,7 @@ const freeMathCheck = `#include <math.h>
 #define DECL2(f) double dxt_##f(double, double);
 DECL1(sqrt) DECL1(floor) DECL1(ceil) DECL1(trunc) DECL1(round) DECL1(fabs)
 DECL2(fmin) DECL2(fmax) DECL2(fmod)
+double dxt_fma(double, double, double);
 
 /* The runtime's float reader and writer, over its own types. */
 typedef struct { void *buf; size_t off, len; } dxt_string;
@@ -83,6 +84,13 @@ static void one(const char *name, double got, double want, double x, double y) {
 	}
 }
 
+static void fma_one(double x, double y, double z) {
+	double got = dxt_fma(x, y, z), want = fma(x, y, z);
+	if (!same(got, want)) {
+		if (bad++ < 20) printf("fma(%a, %a, %a): %a, want %a\n", x, y, z, got, want);
+	}
+}
+
 int main(void) {
 	double v[4096];
 	int n = 0;
@@ -106,6 +114,15 @@ int main(void) {
 			one("fmin", dxt_fmin(x, y), fmin(x, y), x, y);
 			one("fmax", dxt_fmax(x, y), fmax(x, y), x, y);
 			one("fmod", dxt_fmod(x, y), fmod(x, y), x, y);
+			for (int k = 0; k < 4; k++) {
+				double z = v[(i * 13 + j * 7 + k * 101) % n];
+				fma_one(x, y, z);
+				/* z near -x*y, where the product's low half is all
+				 * that is left. */
+				double c = -(x * y);
+				fma_one(x, y, c);
+				fma_one(x, y, c * (1 + 0x1p-52 * (double)(k + 1)));
+			}
 		}
 	}
 	/* Decimals inside the exact range of the reader: up to 15 digits,

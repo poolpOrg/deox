@@ -181,7 +181,7 @@ func TestPrograms(t *testing.T) {
 		},
 		{
 			file:    "mathsame.dx",
-			wantOut: "0 differ\n",
+			wantOut: "0 differ\n1.4901161193847656e-08 1.4901161193847656e-08 -1.4901161193847656e-08\n1.4901161249358807e-08 1.4901161249358807e-08\n0 5.5511151231257827e-17\n",
 		},
 		{
 			file:    "matchmutelem.dx",

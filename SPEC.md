@@ -1331,8 +1331,11 @@ language pleasant to write.
 - **Which float results are exact.** `+ - * /` on floats, the
   conversions, and `math.sqrt` are correctly rounded, as IEEE 754
   requires; `floor`, `ceil`, `trunc`, `round`, `abs`, `fmin`, `fmax` and
-  `fmod` are exact. Nothing is contracted into a fused multiply-add
-  behind the program's back. The other functions of `math` (`sin`,
+  `fmod` are exact, and `math.fma(x, y, z)` is `x * y + z` correctly
+  rounded, once. Nothing is contracted into a fused multiply-add
+  behind the program's back: `x * y + z` is two operations, each
+  rounded, under either backend, and `math.fma` is how the fused form
+  is asked for. The other functions of `math` (`sin`,
   `cos`, `tan`, their inverses and hyperbolic forms, `exp`, `exp2`,
   `log`, `log2`, `log10`, `pow`, `cbrt`, `hypot`) are **not** required
   to be correctly rounded, which IEEE 754 does not ask and no C library

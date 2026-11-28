@@ -50,6 +50,9 @@
 @builtin pub fn hypot(x: f64, y: f64) -> f64
 /// The remainder of x / y with the sign of x, as C's fmod; `%` is for integers.
 @builtin pub fn fmod(x: f64, y: f64) -> f64
+/// x * y + z rounded once, as C's fma: the fused multiply-add, which
+/// `x * y + z` never is (SPEC §4.3), since that rounds twice.
+@builtin pub fn fma(x: f64, y: f64, z: f64) -> f64
 /// The angle in radians whose sine is x, within -pi/2..=pi/2; NaN for
 /// x outside -1..=1.
 @builtin pub fn asin(x: f64) -> f64

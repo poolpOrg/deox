@@ -252,6 +252,94 @@ __attribute__((weak)) double fmax(double a, double b) {
 	return a > b ? a : b;
 }
 
+/* x = m * 2^e with m in [2^52, 2^53), for a finite nonzero x. */
+static int dx_fma_split(dx_bits b, uint64_t *m) {
+	int e = (int)((b.u >> 52) & 0x7ff);
+	uint64_t f = b.u & (UINT64_MAX >> 12);
+	if (e == 0) {
+		/* Subnormal: normalised by hand. */
+		e = 1;
+		while (!(f >> 52)) {
+			f <<= 1;
+			e--;
+		}
+	} else {
+		f |= UINT64_C(1) << 52;
+	}
+	*m = f;
+	return e - 1075;
+}
+
+/* x * y + z rounded once, to nearest even: the product is exact in 128
+ * bits, z is aligned with it (what is shifted out is kept as a sticky
+ * bit, far below where the result rounds) and the sum is rounded as a
+ * double is. */
+__attribute__((weak)) double fma(double x, double y, double z) {
+	dx_bits bx = { x }, by = { y }, bz = { z };
+	int fx = ((bx.u >> 52) & 0x7ff) != 0x7ff && x == x, fy = ((by.u >> 52) & 0x7ff) != 0x7ff && y == y;
+	if (!fx || !fy || x == 0 || y == 0) return x * y + z;
+	if (((bz.u >> 52) & 0x7ff) == 0x7ff) return z;
+	if (z == 0) return x * y;
+	uint64_t mx, my, mz;
+	int ep = dx_fma_split(bx, &mx) + dx_fma_split(by, &my) - 20;
+	int ez = dx_fma_split(bz, &mz) - 73;
+	dx_u128 p = ((dx_u128)mx * my) << 20; /* in [2^124, 2^126) */
+	dx_u128 q = (dx_u128)mz << 73;        /* in [2^125, 2^126) */
+	int e = ep;
+	if (ez > ep) {
+		int d = ez - ep;
+		p = d >= 128 ? 1 : (p >> d) | ((p & (((dx_u128)1 << d) - 1)) != 0);
+		e = ez;
+	} else if (ep > ez) {
+		int d = ep - ez;
+		q = d >= 128 ? 1 : (q >> d) | ((q & (((dx_u128)1 << d) - 1)) != 0);
+	}
+	uint64_t sp = (bx.u ^ by.u) >> 63, sz = bz.u >> 63, sign;
+	dx_u128 r;
+	if (sp == sz) {
+		r = p + q;
+		sign = sp;
+	} else if (p >= q) {
+		r = p - q;
+		sign = sp;
+	} else {
+		r = q - p;
+		sign = sz;
+	}
+	if (r == 0) return 0.0; /* an exact cancellation is +0 */
+	int t = 127;
+	while (!(r >> t)) t--;
+	/* Keep 53 bits, or fewer where the result is subnormal. */
+	int s = t - 52;
+	if (e + s < -1074) s = -1074 - e;
+	uint64_t m;
+	if (s <= 0) {
+		m = (uint64_t)(r << -s);
+	} else {
+		dx_u128 rem = s >= 128 ? r : r & (((dx_u128)1 << s) - 1);
+		dx_u128 half = (dx_u128)1 << (s - 1);
+		m = s >= 128 ? 0 : (uint64_t)(r >> s);
+		if (rem > half || (rem == half && (m & 1))) m++;
+	}
+	int e2 = e + s;
+	if (m >> 53) {
+		m >>= 1;
+		e2++;
+	}
+	dx_bits out;
+	if (e2 == -1074 && !(m >> 52)) {
+		out.u = (sign << 63) | m; /* subnormal, or 2^52: the smallest normal */
+	} else {
+		int biased = e2 + 52 + 1023;
+		if (biased >= 0x7ff) {
+			out.u = (sign << 63) | (UINT64_C(0x7ff) << 52);
+		} else {
+			out.u = (sign << 63) | ((uint64_t)biased << 52) | (m & (UINT64_MAX >> 12));
+		}
+	}
+	return out.f;
+}
+
 /* The remainder of a / b with a's sign, exact: the long division of the
  * two significands a bit at a time, as musl does it. */
 __attribute__((weak)) double fmod(double a, double b) {

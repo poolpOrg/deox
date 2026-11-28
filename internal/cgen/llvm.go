@@ -3213,11 +3213,11 @@ func (l *llGen) binary(op token.Kind, a, b llVal, t types.Type, pos token.Pos) l
 	if isFloatKind(bt) {
 		switch op {
 		case token.ADD:
-			l.emit("%s = fadd contract %s %s, %s", r, ty, a.v, b.v) // contract: fused as clang fuses C
+			l.emit("%s = fadd %s %s, %s", r, ty, a.v, b.v)
 		case token.SUB:
-			l.emit("%s = fsub contract %s %s, %s", r, ty, a.v, b.v) // contract: fused as clang fuses C
+			l.emit("%s = fsub %s %s, %s", r, ty, a.v, b.v)
 		case token.MUL:
-			l.emit("%s = fmul contract %s %s, %s", r, ty, a.v, b.v) // contract: fused as clang fuses C
+			l.emit("%s = fmul %s %s, %s", r, ty, a.v, b.v)
 		case token.QUO:
 			l.emit("%s = fdiv %s %s, %s", r, ty, a.v, b.v)
 		case token.REM:

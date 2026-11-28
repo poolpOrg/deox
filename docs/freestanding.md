@@ -273,7 +273,7 @@ In order, each step shipping on its own:
    cleanup, then `dx_host_panic`), allocation over the hooks (each
    block carries its size, for the host's free), the cycle collector on
    one buffer of roots, `print`, weak `memcpy` and the rest, the exact
-   half of `math` (sqrt, the roundings, fabs, fmin, fmax, fmod), and
+   half of `math` (sqrt, the roundings, fabs, fmin, fmax, fmod, fma), and
    floats to text and back (`deox_float.c`) as glibc's printf and
    strtod do them: the exact decimal expansion of a double, rounded half
    to even for `%e`, `%f` and `%g`, and decimal or hexadecimal text read
