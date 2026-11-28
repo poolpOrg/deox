@@ -1500,8 +1500,16 @@ func (c *Checker) signatureOf(d *ast.FuncDecl, scope *types.Scope, tps []*types.
 			c.errorf(prm.At, "parameter %s is a slice, which is a borrow; it cannot be passed by own", prm.Name)
 		}
 	}
+	if d.Extern != "" {
+		for i, p := range sig.Params {
+			c.refuseHalfInC(d.Params[i].At, p.Type, "parameter "+p.Name)
+		}
+	}
 	if d.Result != nil {
 		sig.Result = c.typeOf(d.Result, scope)
+		if d.Extern != "" {
+			c.refuseHalfInC(d.Result.Pos(), sig.Result, "the result")
+		}
 		if sig.ResultBorrow && types.IsArenaType(sig.Result) {
 			// -> borrow Node: what an arena made, from a parameter.
 			sig.Result = &types.Ptr{Elem: sig.Result, Arena: true}
@@ -2182,5 +2190,15 @@ func (c *Checker) embed(vd *valueDecl, want types.Type) bool {
 func (c *Checker) hosted(pos token.Pos, what string) {
 	if c.cfg.Target.NoTasks() {
 		c.errorf(pos, "%s needs tasks, and %s has none: a freestanding program is called by its host, which does its own scheduling", what, c.cfg.Target)
+	}
+}
+
+// refuseHalfInC refuses a 16-bit float passed to or from C by value:
+// C's ABIs pass a _Float16 in a vector register, and the declaration
+// that says so comes with step 4 of docs/f16.md. Through a pointer, or
+// as a field, one is its two bytes on both sides.
+func (c *Checker) refuseHalfInC(pos token.Pos, t types.Type, what string) {
+	if b, ok := types.Underlying(t).(*types.Basic); ok && b.IsHalf() {
+		c.errorf(pos, "%s of a C function is %s by value, which crosses into C from step 4 of docs/f16.md: pass %s.to_bits(x), a u16, and take a uint16_t in C", what, map[types.BasicKind]string{types.F16: "an f16", types.BF16: "a bf16"}[b.Kind], b)
 	}
 }

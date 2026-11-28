@@ -1432,7 +1432,15 @@ operators, conversions and constants in full.
 - Fixed-width integers: `i8 i16 i32 i64 i128` and `u8 u16 u32 u64 u128`.
   The 128-bit types are cheap in both backends and useful for hashes,
   timestamps and the double-width products of 64-bit limbs.
-- Floats: `f32` and `f64`, IEEE 754. No `f16` for now.
+- Floats: `f32` and `f64`, IEEE 754, and the 16-bit `f16` (IEEE 754
+  binary16: 11 bits of precision, up to 65504) and `bf16` (bfloat16:
+  an `f32`'s range with 8 bits of precision), with every rule of a
+  float (docs/f16.md). Each operation on a 16-bit float is correctly
+  rounded in its own type, whatever the processor has: it is computed
+  in `f32` and rounded back, which gives the same bits, and `a + b + c`
+  is two roundings, as for any float. A 16-bit float is two bytes,
+  aligned at two. It is not yet a `Simd` lane, nor passed to or from C
+  by value: `f16.to_bits(x)` is.
 - **`int`** and **`uint`**: the default arithmetic integers, always 64 bits.
   All supported targets are 64-bit, so there is no platform-sized ambiguity
   to model. `int` is a distinct type, not an alias of `i64`, so that it means
@@ -1450,7 +1458,8 @@ operators, conversions and constants in full.
 - **Limits are constants of the type.** `T.max` and `T.min` are the
   largest and the smallest value of an integer type; of a float type
   they are the largest finite value and its negation, and `T.epsilon`
-  is the gap between 1 and the next value. Each is the literal it
+  is the gap between 1 and the next value (2^-10 for `f16`, 2^-7 for
+  `bf16`). Each is the literal it
   stands for, typed, so `u8.max - b` is a `u8` and a table of them is
   static data. A type declared over a number has them too
   (`Port.max`).
@@ -1673,6 +1682,10 @@ both backends to the results and the traps.
   wanted at that point.
 - Float to integer traps on NaN or out of range; a saturating variant
   exists.
+- **A float's bits.** `T.to_bits(x)` is the encoding of a float `x` of
+  type `T` as the unsigned integer of its width, `u16`, `u32` or `u64`,
+  and `T.from_bits(u)` the float whose encoding `u` is; neither
+  changes a bit.
 - A `bool` converts to any integer type: `b as T` is 0 for `false` and 1
   for `true`. It is a widening of one bit, with no branch in it, so a
   comparison becomes a number and from there a mask:
@@ -4108,6 +4121,7 @@ implementation's (§11.20).
 | `size` | unsigned, 64 bits: lengths, indices, capacities | 8 | `0` |
 | `offset` | signed, 64 bits: differences, file offsets | 8 | `0` |
 | `f32 f64` | IEEE 754 binary32 and binary64 | 4, 8 | `0.0` |
+| `f16 bf16` | IEEE 754 binary16, and bfloat16 (docs/f16.md) | 2, 2 | `0.0` |
 | `rune` | a Unicode scalar value, 0 to 0x10FFFF less 0xD800 to 0xDFFF | 4 | `'\0'` |
 | `string` | immutable bytes, UTF-8 by convention (§5) | — | `""` |
 | `bytes` | immutable bytes that are not text (§5) | — | empty |
@@ -4388,6 +4402,8 @@ Every conversion is written. `x as T` converts to `T`:
 | float → integer | truncates toward zero, then traps when the truncated value does not fit or the source is NaN: `255.9 as u8` is 255 and `-0.9 as u8` is 0 |
 | `f64` → `f32` | rounds to nearest even; a finite value beyond `f32.max` becomes an infinity, NaN stays NaN |
 | `f32` → `f64` | exact |
+| `f16`, `bf16` → `f32`, `f64` | exact |
+| float or integer → `f16`, `bf16`; `f16` ↔ `bf16` | rounds once, to nearest even, from the source's exact value (not through `f32` first, which would round twice); a finite value beyond the range is an infinity |
 | `bool` → integer | 0 or 1 (§4.4) |
 | integer → `rune` | traps outside the scalar values (§11.1) |
 | `rune` → integer | the code point, checked like any integer conversion |

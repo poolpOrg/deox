@@ -329,8 +329,8 @@ func (l *llGen) scalar(t types.Type) string {
 		return "i1"
 	case types.I8, types.U8:
 		return "i8"
-	case types.I16, types.U16:
-		return "i16"
+	case types.I16, types.U16, types.F16, types.BF16:
+		return "i16" // a 16-bit float is its bits; functions computing on one stay in C
 	case types.I32, types.U32, types.Rune:
 		return "i32"
 	case types.I128, types.U128:

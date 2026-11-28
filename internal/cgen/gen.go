@@ -2243,6 +2243,9 @@ func (g *Gen) eqExpr(t types.Type, a, b string) string {
 		if x.Kind == types.String || x.Kind == types.Bytes {
 			return fmt.Sprintf("dx_str_eq(%s, %s)", a, b)
 		}
+		if x.IsHalf() {
+			return fmt.Sprintf("(dx_%s_to_f32(%s) == dx_%s_to_f32(%s))", x.Name, a, x.Name, b)
+		}
 		return fmt.Sprintf("(%s == %s)", a, b)
 	case *types.Ptr:
 		return fmt.Sprintf("(%s == %s)", a, b)
@@ -2325,7 +2328,8 @@ func (g *Gen) hashFn(t types.Type) string {
 		sb.WriteString("\treturn dx_hash_u64((uint64_t)(*v));\n}\n\n")
 	case hashFloat:
 		// By its canonical bits: 0.0 and -0.0 are one key (dx_float_bits).
-		sb.WriteString("\treturn dx_hash_u64(dx_float_bits((double)(*v)));\n}\n\n")
+		fb, _ := types.Underlying(t).(*types.Basic)
+		fmt.Fprintf(&sb, "\treturn dx_hash_u64(dx_float_bits(%s));\n}\n\n", toF64(fb, "(*v)"))
 	case hashString:
 		sb.WriteString("\treturn dx_hash_str(dx_str_data(*v), (*v).len);\n}\n\n")
 	default:
@@ -2386,7 +2390,7 @@ func (g *Gen) hashBody(sb *strings.Builder, t types.Type, path string) {
 		case x.Kind == types.String || x.Kind == types.Bytes:
 			fmt.Fprintf(sb, "\tdx_hash_bytes(&h, dx_str_data(%s), %s.len);\n", path, path)
 		case x.IsFloat():
-			fmt.Fprintf(sb, "\tdx_hash_word(&h, dx_float_bits((double)%s));\n", path)
+			fmt.Fprintf(sb, "\tdx_hash_word(&h, dx_float_bits(%s));\n", toF64(x, path))
 		case x.Kind == types.I128 || x.Kind == types.U128:
 			// Both halves: one word would make every pair of keys that
 			// differ above bit 63 collide.

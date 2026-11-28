@@ -32,14 +32,14 @@
     "int" "uint" "size" "offset"
     "i8" "i16" "i32" "i64" "i128"
     "u8" "u16" "u32" "u64" "u128"
-    "f32" "f64" "bool" "rune" "string" "bytes" "strbuf"))
+    "f32" "f64" "f16" "bf16" "bool" "rune" "string" "bytes" "strbuf"))
 
 ((identifier) @type.builtin
   (#any-of? @type.builtin
     "int" "uint" "size" "offset"
     "i8" "i16" "i32" "i64" "i128"
     "u8" "u16" "u32" "u64" "u128"
-    "f32" "f64" "bool" "rune" "string" "bytes" "strbuf"))
+    "f32" "f64" "f16" "bf16" "bool" "rune" "string" "bytes" "strbuf"))
 
 (qualified_type
   path: (identifier) @module)
@@ -102,7 +102,7 @@
     "int" "uint" "size" "offset"
     "i8" "i16" "i32" "i64" "i128"
     "u8" "u16" "u32" "u64" "u128"
-    "f32" "f64" "bool" "rune" "string" "bytes" "strbuf"))
+    "f32" "f64" "f16" "bf16" "bool" "rune" "string" "bytes" "strbuf"))
 
 (function_declaration
   name: (identifier) @function)
