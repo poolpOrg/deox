@@ -127,6 +127,84 @@ fn main() {
 	}
 }
 
+// TestUnitParams checks that a function generic only in units is
+// compiled once (docs/units.md): mean over metres and over seconds,
+// and math.sqrt of an area and of a plain f64, generate the same C and
+// the same IR as the program with plain functions in their place.
+func TestUnitParams(t *testing.T) {
+	withUnits := `import "math"
+
+unit m
+unit s
+
+fn mean[U: unit](xs: []f64[U]) -> f64[U] {
+    let mut sum: f64[U] = 0.0
+    for x in xs {
+        sum += x
+    }
+    return sum / xs.len() as f64
+}
+
+fn main() {
+    let ds: [3]f64[m] = [1.0, 2.0, 6.0]
+    let ts: [2]f64[s] = [0.5, 1.5]
+    let d = mean(ds)
+    let t = mean[s](ts)
+    let area: f64[m**2] = d * d
+    print(f"{d} {t} {math.sqrt(area)} {math.sqrt(2.0)}")
+}
+`
+	withoutUnits := `import "math"
+
+fn mean(xs: []f64) -> f64 {
+    let mut sum: f64 = 0.0
+    for x in xs {
+        sum += x
+    }
+    return sum / xs.len() as f64
+}
+
+fn main() {
+    let ds: [3]f64 = [1.0, 2.0, 6.0]
+    let ts: [2]f64 = [0.5, 1.5]
+    let d = mean(ds)
+    let t = mean(ts)
+    let area: f64 = d * d
+    print(f"{d} {t} {math.sqrt(area)} {math.sqrt(2.0)}")
+}
+`
+	gen := func(src string) (string, string) {
+		info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "unitparams.dx", []byte(src))
+		if len(errs) > 0 {
+			t.Fatalf("check: %v", errs[0])
+		}
+		c, err := Generate(info)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, ll, err := GenerateLLVM(info)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c, ll
+	}
+	cWith, llWith := gen(withUnits)
+	cWithout, llWithout := gen(withoutUnits)
+	// One definition, under the name a plain function has.
+	if n := strings.Count(cWith, "static dx_f64 dxe_main_f_mean(dxt_slice_f64 p_xs) {"); n != 1 {
+		t.Errorf("mean is defined %d times in the C, want once", n)
+	}
+	if n := strings.Count(llWith, "define internal double @ll_dxe_main_f_mean("); n != 1 {
+		t.Errorf("mean is defined %d times in the IR, want once", n)
+	}
+	if cWith != cWithout {
+		t.Errorf("the C differs with and without units:\n%s", firstDiff(cWith, cWithout))
+	}
+	if llWith != llWithout {
+		t.Errorf("the IR differs with and without units:\n%s", firstDiff(llWith, llWithout))
+	}
+}
+
 // firstDiff shows the first line where two texts differ.
 func firstDiff(a, b string) string {
 	la, lb := strings.Split(a, "\n"), strings.Split(b, "\n")

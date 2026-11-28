@@ -449,6 +449,8 @@ struct Circle : Shape { r: f64 }       // optional claim; compiler checks it
 fn largest[T: Shape](xs: []T) -> Option[T]
 fn collect[I, T](it: I) -> List[T] where I: Iterator, I.Item == T
 fn zeroed[N: size]() -> [N]u8            // N is also a size in the body: for i in 0..N
+fn mean[U: unit](xs: []f64[U]) -> f64[U] // U is a unit in the body, inferred by matching (SPEC §3.3)
+let v = mean[m / s](vs)                  // a unit argument written out: names, *, /, 1
 
 let xs = List[int]()                   // explicit when not inferable
 let ys: List[int] = List()             // inferred from expected type

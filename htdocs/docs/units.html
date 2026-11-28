@@ -28,8 +28,8 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>units.md</b></nav>
 <main>
 <h1 id="units-of-measure-a-design-sketch"><a href="#units-of-measure-a-design-sketch">Units of measure: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Steps 1 and 2 of "How it
-would be built" are done, steps 3 to 6 are not built and not decided;
+<p>Status: a sketch, being built step by step. Steps 1 to 3 of "How it
+would be built" are done, steps 4 to 6 are not built and not decided;
 the <em>Done</em> paragraphs say what was built and how it is tested. It is
 written to find out whether dimensions can be checked at compile time
 on deoxlang's numbers, metres apart from seconds and euros apart from
@@ -290,14 +290,14 @@ package (SYNTAX.md §12) has none; a binding that wants them wraps it.</p>
 <pre class="code">orbit.dx:14:17: cannot add f64[m] and f64[s]: the units differ by m/s; + needs one unit on both sides
 orbit.dx:20:12: cannot add f64[m] and f64[km]: 1 km is 1000 m; rescale one side, f64[m].rescale(x)
 orbit.dx:31:12: kinetic returns f64[J] and this is f64[kg*m/s]: the units differ by m/s; multiply by a velocity, or change the result type
-orbit.dx:40:21: math.sqrt of f64[m**3] has no unit: the exponent of m is odd; take the root of a quantity whose exponents are even, or strip the unit with x as f64
-orbit.dx:52:15: cannot infer U in zero: no argument has it and nothing here wants a unit; write it, zero[m]()</pre>
+orbit.dx:40:21: math.sqrt of f64[m**3] has no unit that fits f64[U**2]: the exponent of m is odd; pass a quantity whose exponents are, or strip the unit with x as f64
+orbit.dx:52:15: cannot infer U in zero: no argument has it and nothing here wants a unit; write it, zero[m](...)</pre>
 <p>The difference of the two vectors, "differ by m/s", is what finds
 the bug: it is what a missing multiplication by a time looks like.
-Steps 1 and 2 give it for the operators, <code>as</code> and <code>rescale</code>; a
-<code>return</code> or a <code>let</code> of another dimension is still the general <code>cannot
-use a value of type f64[kg*m/s] as f64[kg*m**2/s**2] in return</code>,
-without it.</p>
+Steps 1 to 3 give it for the operators, <code>as</code>, <code>rescale</code> and unit
+parameters; a <code>return</code> or a <code>let</code> of another dimension is still the
+general <code>cannot use a value of type f64[kg*m/s] as f64[kg*m**2/s**2]
+in return</code>, without it.</p>
 <h2 id="what-it-costs-the-checker"><a href="#what-it-costs-the-checker">What it costs the checker</a></h2>
 <ul>
 <li>A unit symbol is an index into the program's declarations. A unit is
@@ -400,11 +400,46 @@ overflow trap with the argument <code>overflow</code>), and by err/rescale.dx
 for the refusals. The tree-sitter grammar reads a factor since
 #113.</p>
 </li>
-<li>**Unit parameters and <code>math.sqrt</code>.** <code>[U: unit]</code>, inference by
+<li>
+<p>**Unit parameters and <code>math.sqrt</code>.** <code>[U: unit]</code>, inference by
 matching, one instance per function whatever its units; <code>sqrt</code> in
 std/math/math.dx generic in <code>U</code>. Test: <code>mean</code> over metres and
 seconds compiled once; <code>sqrt</code> of <code>m**2</code>; an odd exponent refused;
-a <code>U</code> that cannot be inferred asked for.</li>
+a <code>U</code> that cannot be inferred asked for.</p>
+<p><em>Done.</em> A type parameter bounded by the word <code>unit</code> is a unit
+parameter: <code>types.TypeParam.Unit</code> is a <code>types.UnitSym</code> with
+<code>Param</code> set, declared in the function's scope as a unit, so that
+<code>f64[U]</code> and <code>f64[U**2]</code> are numbers whose vectors hold it and the
+body is checked once with <code>U</code> a dimension of its own. A call binds
+it to a <code>types.UnitArg</code>: <code>types.MatchUnit</code>, from <code>types.Unify</code>,
+divides the known units of a parameter's type out of the
+argument's and divides each exponent left by <code>U</code>'s, refusing one
+that is not a multiple (<code>unitArgHint</code> in
+internal/checker/units.go names it, <code>the exponent of m is odd</code>); a
+result wanted binds it as well; a constant with no unit binds
+nothing, and a <code>U</code> only such constants were passed for is bound to
+no unit, so <code>math.sqrt(2.0)</code> is unchanged; a <code>U</code> nothing binds is
+asked for, <code>cannot infer U in zero: ... write it, zero[m](...)</code>,
+and is written as a unit expression in brackets, <code>mean[m / s](vs)</code>
+(<code>Checker.unitArg</code>). <code>types.Subst</code> replaces a bound <code>U</code> in a
+number's vector. In internal/cgen the bindings of unit parameters
+are dropped before an instance is keyed or named (<code>eraseUnits</code>), a
+function generic only in units is plain to both backends
+(<code>generic</code>), and a type's key leaves units out (<code>types.KeyString</code>),
+so <code>[]f64[m]</code> and <code>[]f64[U]</code> are one C type. <code>math.sqrt</code> in
+std/math/math.dx is <code>fn sqrt[U: unit](x: f64[U**2]) -&gt; f64[U]</code>. A
+type generic in units is refused until step 4. Tested by
+<code>TestUnitParams</code> in internal/cgen, which generates the C and the IR
+of a program calling <code>mean</code> over metres and seconds and <code>math.sqrt</code>
+of an area and of an <code>f64</code>, and of the same program with plain
+functions, and holds them equal byte for byte with one definition
+of <code>mean</code>; by ok/unitparams.dx under both backends in
+<code>TestPrograms</code> and <code>TestLLVMBackend</code>; and by err/unitparams.dx for
+the refusals: <code>U</code> plus a known unit in a body, two units for one
+<code>U</code>, the odd exponent of <code>math.sqrt</code> and a cube root of a square,
+a <code>U</code> no argument says, a type given for a unit, and a struct
+generic in units.</p>
+</li>
 <li><strong>Types generic in units.</strong> <code>Vec3[m/s]</code>, methods with <code>U**2</code>.
 Test: the vector type of a simulation; <code>Vec3[m]</code> and <code>Vec3[s]</code>
 refused together.</li>

@@ -2747,7 +2747,6 @@ func (c *Checker) instantiateFunc(x *operand, e *ast.IndexExpr) *operand {
 		c.errorf(e.At, "%s is not generic", funcDisplay(x.fn))
 		return c.invalidOp(e.At)
 	}
-	args := c.typeArgs(e)
 	// A function declared on a generic type already has the type's
 	// arguments: List[int].convert[string] gives it its own.
 	m := map[*types.TypeParam]types.Type{}
@@ -2757,6 +2756,19 @@ func (c *Checker) instantiateFunc(x *operand, e *ast.IndexExpr) *operand {
 			m[tp] = b
 		} else {
 			open = append(open, tp)
+		}
+	}
+	// A unit parameter takes a unit, mean[m / s](xs), read as one.
+	var args []types.Type
+	for i, ix := range e.Index {
+		if i < len(open) && open[i].Unit != nil {
+			a := c.unitArg(open[i], ix)
+			if a == nil {
+				return c.invalidOp(e.At)
+			}
+			args = append(args, a)
+		} else {
+			args = append(args, c.typeArg(ix))
 		}
 	}
 	if len(args) != len(open) {
@@ -3766,6 +3778,7 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 	if generic && want != nil && sig.Result != nil {
 		types.Unify(sig.Result, want, binds)
 	}
+	unmatched := false
 	pass := func(closures bool) {
 		for i, p := range params {
 			_, isClosure := bound[i].(*ast.FuncLit)
@@ -3821,8 +3834,18 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 				} else {
 					ok = c.unifyArg(p, pt, ops[i].typ, binds)
 				}
+				if !ok && bindUnitsOnly(pt, ops[i].typ, binds) {
+					// Another number: the argument check below says
+					// which conversion, as for a function not generic.
+					ok = true
+				}
 				if !ok {
-					c.errorf(ops[i].pos, "cannot use %s as %s for parameter %s of %s", c.describe(ops[i]), pt, p.Name, name)
+					unmatched = true
+					if hint := unitArgHint(exprString(e.Fun), pt, ops[i].typ, binds); hint != "" {
+						c.errorf(ops[i].pos, "%s", hint)
+					} else {
+						c.errorf(ops[i].pos, "cannot use %s as %s for parameter %s of %s", c.describe(ops[i]), pt, p.Name, name)
+					}
 				}
 			}
 		}
@@ -3862,8 +3885,37 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 				delete(binds, tp)
 			}
 		}
+		// A unit parameter only constants with no unit were passed for
+		// is no unit: sqrt(2.0) is the sqrt of an f64.
+		for _, tp := range sig.TypeParams {
+			if _, ok := binds[tp]; ok || tp.Unit == nil {
+				continue
+			}
+			for i, p := range params {
+				if op := ops[i]; op != nil && op.mode != invalid && op.untyped && !types.HasUnit(op.typ) && mentionsUnitParam(p.Type, tp) {
+					binds[tp] = &types.UnitArg{}
+					break
+				}
+			}
+		}
 		for _, tp := range sig.TypeParams {
 			if _, ok := binds[tp]; !ok {
+				if tp.Unit != nil && unmatched {
+					// The argument that should have said is refused.
+					return c.invalidOp(e.At)
+				}
+				if tp.Unit != nil {
+					mentioned := false
+					for _, p := range params {
+						mentioned = mentioned || mentionsUnitParam(p.Type, tp)
+					}
+					if !mentioned {
+						c.errorf(e.At, "cannot infer %s in %s: no argument has it and nothing here wants a unit; write it, %s[m](...)", tp.Name, name, name)
+					} else {
+						c.errorf(e.At, "cannot infer %s in %s: the arguments' units do not say what it is by matching alone; write it, %s[m](...)", tp.Name, name, name)
+					}
+					return c.invalidOp(e.At)
+				}
 				if fn := callee.fn; fn != nil && fn.Recv != nil && fn.Sig != nil && fn.Sig.Recv == nil && tp.Index < len(fn.Recv.TypeParams) {
 					c.errorf(e.At, "cannot infer %s for %s; write the type's arguments, %s[...].%s(...)", tp.Name, name, fn.Recv.Obj.Name(), fn.Name())
 					return c.invalidOp(e.At)
@@ -4416,6 +4468,8 @@ func containsParam(t types.Type) bool {
 	switch x := t.(type) {
 	case *types.TypeParam, *types.AssocRef:
 		return true
+	case *types.Basic:
+		return x.Unit.HasParam()
 	case *types.Named:
 		for _, a := range x.Args {
 			if containsParam(a) {
