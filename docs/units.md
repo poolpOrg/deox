@@ -1,0 +1,400 @@
+# Units of measure: a design sketch
+
+Status: a sketch, not a decision. Nothing of it is implemented. It is
+written to find out whether dimensions can be checked at compile time
+on deoxlang's numbers, metres apart from seconds and euros apart from
+dollars, at no cost at run time and at a bounded cost to the checker.
+
+## Why
+
+A program that wants its numbers kept apart declares named types over
+them (SPEC §3.3):
+
+```
+type Meters = f64
+type Seconds = f64
+
+let d: Meters = 3.0
+let t: Seconds = 2.0
+let bad = d + t                    // refused: mismatched types Meters and Seconds
+let area = d * d                   // a Meters
+let v = d / t                      // refused, though a speed is what was meant
+```
+
+That keeps a distance from a time, and stops there. A product of two
+`Meters` is a `Meters`; a quotient of a `Meters` and a `Seconds` is
+refused, or is converted to `f64` and loses what it was. The standard
+library has the same shape: `time.Duration` is a named `int`, so
+`30 * time.second` is a `Duration` and so is `time.second *
+time.second`. Named types say what a number is, not how numbers
+combine.
+
+The people this serves:
+
+- **Physics and simulation**: forces, energies and rates whose
+  formulas are checked as they are on paper.
+- **Games**: degrees against radians, a velocity per second against a
+  displacement per frame.
+- **Embedded**: a sensor's raw counts, millivolts and kelvins, which
+  are all a `u16` or an `f32` in a register.
+- **Fintech**: an amount in euro cents is not one in dollar cents, and
+  no sum of the two means anything.
+
+F# has units of measure: `float<m/s>`, checked by the compiler, erased
+in the binary, inferred through generic code. Rust (`uom`) and C++
+(Boost.Units, mp-units) build them in a library out of type-level
+integers, which works but compiles slowly and reports a mistake as a
+page of template arguments. Python's `pint` checks them at run time,
+on every operation. Go has nothing.
+
+deoxlang is placed to do it F#'s way, for three reasons already in
+the language: a named type has the layout of what it is declared
+over, in both backends, so a type that is a number with something
+attached costs nothing (§3.3); literals are untyped and adapt to what
+is wanted (§4.2); and generics are checked once, where they are
+written (§3.1), which a unit parameter needs.
+
+## The idea
+
+1. **A unit is declared**, `unit m`, and is a name in its package.
+2. **A number type may carry one**: `f64[m/s]`, `f32[K]`, `i64[eur_cent]`,
+   written after any built-in numeric type.
+3. **A unit is a vector of integer exponents** over the units the
+   program declares. `m/s**2` is `{m: 1, s: -2}`. Every rule below is
+   arithmetic on such vectors.
+4. **Units are erased** before code generation. `f64[m/s]` is an `f64`
+   to both backends, to C and to a debugger's layout.
+
+## Declaring units
+
+`unit` opens a package-level declaration and is a contextual keyword,
+as `type` and `struct` are (SYNTAX.md §2), so `unit` stays a name
+everywhere else. There are three forms:
+
+```
+pub unit m                          // a base unit: a dimension of its own
+pub unit s
+pub unit kg
+pub unit N = kg * m / s**2          // an alias: another name for that vector
+pub unit km = 1000 * m              // a scaled unit: its own symbol, 1000 m
+pub unit rad = 1                    // an alias of no unit at all
+pub unit deg = (math.pi / 180.0) * rad
+```
+
+A unit expression is names of units, `*`, `/`, `**` with an integer
+literal, the literal `1`, and parentheses. The power is spelled as
+docs/operators.md proposes for values, so `s**2` means one thing
+everywhere; `^` is xor (SYNTAX.md §14) and is not used. The factor of
+a scaled unit is a constant: literals, and package-level `let`s of
+numbers whose initialisers are constants, joined by arithmetic. Such a
+`let` is what the C backend already treats as a constant (`scalarConst`
+in internal/cgen/static.go).
+
+An alias is the same unit under another name: `f64[N]` and
+`f64[kg*m/s**2]` are one type. A scaled unit is a symbol of its own:
+`f64[km]` and `f64[m]` are two types, related by a factor that one
+conversion reads, below.
+
+In a type, the brackets after a numeric type hold a unit expression,
+and nothing else can stand there, since a built-in number takes no
+type arguments. In an expression, `f64[m](x)` and `f64[m].rescale(x)`
+parse as `List[int].with_capacity(8)` does.
+
+Units are exported with `pub` and named across packages as types are,
+`f64[si.m / si.s]`. A standard package, `std/units/si`, declares the
+seven base units of the SI, the common derived ones (`N`, `J`, `W`,
+`Pa`, `Hz`, `V`) and a few scales (`km`, `g`, `ms`, `min`, `h`).
+
+## Arithmetic
+
+The operators of the built-in numbers keep their meaning and gain a
+rule on units:
+
+- `a + b`, `a - b`, `a % b`, `==`, `<` and the rest: both operands
+  have the same unit, and the result of `+ - %` has it too.
+- `a * b` adds the vectors, `a / b` subtracts them. A result whose
+  vector is empty is a plain number: `f64[m] / f64[m]` is an `f64`.
+- `-a` keeps the unit. A shift keeps the left operand's unit and takes
+  a count with none.
+- `x ** n`, once docs/operators.md is in, multiplies the vector by `n`,
+  which must then be a constant integer. With a count that is not a
+  constant, `x` has no unit.
+- Overflow traps, NaN propagates, nothing else changes (§4.3). The
+  non-trapping forms are named on the type as before, with the unit in
+  it: `i64[eur_cent].checked_add(a, b)`.
+
+```dx fragment
+import si "units/si"
+
+fn speed(d: f64[si.m], t: f64[si.s]) -> f64[si.m / si.s] {
+    return d / t
+}
+
+fn kinetic(mass: f64[si.kg], v: f64[si.m / si.s]) -> f64[si.J] {
+    return 0.5 * mass * v * v              // kg*m**2/s**2, which J is
+}
+```
+
+The second rule departs from §3.1, where an operator's operands have
+one type so that a reader need not know a library's meaning to read
+`a * b`. Here the meaning is the language's, the same for every unit,
+and no user type gets a mixed operator from it.
+
+## Literals
+
+A literal adapts, as for a named type (§3.3), and where it stands
+decides what it becomes:
+
+- Beside `+`, `-`, `%` or a comparison, and wherever a type is wanted
+  (a `let` with a type, an argument, a field, a `return`), it takes
+  the unit wanted: `d < 3.0` compares with three metres, `let g:
+  f64[m/s**2] = 9.81`.
+- Beside `*` or `/` it has no unit: it is a scale, and `2.0 * v` is
+  `v`'s unit.
+
+A unit's name, in an expression, is the untyped constant one of that
+unit, so a value can be written as a product: `9.81 * m / s**2` is an
+untyped float constant with a unit, and takes `f32` or `f64` from its
+context. `x * m`, for an `x: f64`, attaches the unit to a value; the
+multiplication by one is not compiled.
+
+That `d + 1.0` means one metre is the price of §4.2's rule; F#
+refuses it and makes every literal carry its unit. Here the unit is on
+the same line, and the literal adapts as `port + 1` already does.
+
+## Conversions
+
+`T(x)` is the conversion of §4.4 and does not change a unit into
+another:
+
+- `f64[m](x)` with `x: f64` attaches the unit; `f64(d)` with
+  `d: f64[m]` strips it. Both are explicit and both cost nothing.
+- `f64[m](n)` with `n: i32[m]` converts the number and keeps the unit.
+- `f64[m](t)` with `t: f64[s]` is refused.
+
+A change of scale multiplies, and says so in its name, as `truncate`
+and `saturate` do (§4.4):
+
+```dx fragment
+let trip: f64[km] = 12.5
+let metres = f64[m].rescale(trip)            // 12500.0
+let heading: f64[deg] = 90.0
+let turn = math.sin(f64.rescale(heading))    // sin takes f64, which radians are
+```
+
+`rescale` is allowed between two units whose vectors are equal once
+every scaled unit is replaced by its definition, and multiplies by the
+ratio of their factors: from `km/h` to `m/s` that is 1000/3600. The
+factor is a constant computed by the checker, exact where it is
+rational once docs/literals.md's exact constants are in, and rounded
+once. On an integer type the factor must be an integer and the
+multiplication traps on overflow: `i64[eur_cent].rescale(e)` of an
+`i64[EUR]` multiplies by 100, and the way back is refused, since it
+would drop the remainder.
+
+Because `rad` is `1`, `math.sin` and the rest keep taking an `f64`,
+and an `f64[deg]` is refused until it is rescaled: the mistake games
+make, caught where it is made.
+
+## Money
+
+```
+pub unit EUR
+pub unit USD
+pub unit eur_cent = EUR / 100
+pub unit usd_cent = USD / 100
+
+fn total(items: []i64[eur_cent]) -> i64[eur_cent] {
+    mut sum: i64[eur_cent] = 0
+    for x in items { sum += x }
+    return sum
+}
+
+let fee: i64[usd_cent] = 250
+let cart = total([1999, 450])                // the literals take the unit
+let wrong = cart + fee                       // refused: eur_cent and usd_cent
+let in_cents = i64[eur_cent].rescale(5 * EUR) // 500
+```
+
+An exchange rate is a value of its own unit, `f64[USD/EUR]`, and
+`rate * amount` is in dollars. A rate held in floats is for a quote,
+not a ledger; units on `decimal.Decimal` are below, under the type
+system.
+
+## Generic code
+
+A **unit parameter** is a compile-time parameter, as an integer
+constant parameter is (§3.1), bounded by `unit`:
+
+```dx fragment
+fn mean[U: unit](xs: []f64[U]) -> f64[U] {
+    mut sum: f64[U] = 0.0
+    for x in xs { sum += x }
+    return sum / f64(xs.len())               // f64[U] / f64 is f64[U]
+}
+
+struct Vec3[U: unit] {
+    x: f64[U]
+    y: f64[U]
+    z: f64[U]
+}
+
+fn (a: Vec3[U]) dot(b: Vec3[U]) -> f64[U**2] {
+    return a.x * b.x + a.y * b.y + a.z * b.z
+}
+```
+
+- The body is checked once, with `U` a symbol of its own: `sum + x` is
+  `f64[U] + f64[U]`, and `sum + 1.0 * si.m` is refused, for any `U`.
+- `U` is inferred from the arguments. An argument whose unit is `U`
+  times known units, or `U**k`, determines it; anything else asks for
+  it to be written, `mean[si.m](xs)`. That is matching, not solving,
+  and no inference crosses statements (§3.1).
+- Units are erased, so a function generic only in units is compiled
+  once, whatever units it is called with: the instance key
+  (`instKey` in internal/cgen/gen.go) leaves unit arguments out.
+- `math.sqrt` becomes `fn sqrt[U: unit](x: f64[U**2]) -> f64[U]`. An
+  `f64` is `U = 1`, so every call written today means what it did. An
+  odd exponent has no square root and is refused.
+
+A number with a unit is **not** `numeric`. Today a named number is:
+`fn mean[T: numeric](xs: []T) -> T` accepts a list of `Meters`. But
+`fn square[T: numeric](x: T) -> T { return x * x }` would then claim
+that a square metre is a metre, and the body, checked once, cannot
+know. Generic code over dimensions uses a unit parameter, which is
+what lets the checker see the product.
+
+## The type system
+
+- **Named types (§3.3).** `type Speed = f64[m/s]` is a distinct type
+  with methods of its own, as `Port` is over `u16`. `+`, `-`, `%` and
+  the comparisons keep `Speed`; `*` and `/` give the computed unit,
+  unnamed, since the unit has changed, and `Speed(x)` names it again.
+  A plain `type Meters = f64` keeps working, and means what it means.
+- **User types.** Units are on built-in numbers only: a user type's
+  `mul` has one type (§3.1), and cannot combine two. A user type
+  carries a unit as a parameter, `struct Money[U: unit] { amount:
+  decimal.Decimal }`, and `Money[EUR]` and `Money[USD]` are then two
+  types with one `add`. With empty structs as markers this works
+  today, `Money[EUR] + Money[USD]` refused; units add scales.
+
+## Formatting
+
+`{d}` prints the number, as without a unit, so adding units to a
+program does not change its output. `units.name(d)` is the unit as a
+constant string in one form, positive exponents before `/`, in
+declaration order: `kg*m/s**2`. It is resolved at the call, so code
+generic in `U` cannot use it in the first version: its one instance
+has no `U`.
+
+## Calling C
+
+A unit is not part of C's representation. `f64[m]` is a `double` to
+C, and `@c struct Reading { temp: f32[K], ticks: u32[ms] }` has the
+layout of the same struct without units.
+
+An `extern "c"` declaration may give its parameters units, and that
+is how a binding states what a C function expects:
+
+```dx fragment
+extern "c" fn set_throttle(v: f64[m/s]) -> ffi.c_int
+```
+
+A value with a unit passed to a C parameter that has none is refused,
+as a `Meters` is today (`cannot use a value of type Meters as f64 in
+argument x of fabs`), and the fix is `f64(x)`. A header imported as a
+package (SYNTAX.md §12) has none; a binding that wants them wraps it.
+
+## Errors
+
+Each refusal says which units differ and how, and the edit:
+
+```
+orbit.dx:14:17: cannot add f64[m] and f64[s]: the units differ by m/s; a sum needs one unit on both sides
+orbit.dx:20:12: cannot add f64[m] and f64[km]: km is 1000 m; rescale one side, f64[m].rescale(x)
+orbit.dx:31:12: kinetic returns f64[J] and this is f64[kg*m/s]: the units differ by m/s; multiply by a velocity, or change the result type
+orbit.dx:40:21: math.sqrt of f64[m**3] has no unit: the exponent of m is odd; take the root of a quantity whose exponents are even, or strip the unit with f64(x)
+orbit.dx:52:15: cannot infer U in zero: no argument has it and nothing here wants a unit; write it, zero[m]()
+```
+
+The difference of the two vectors, "differ by m/s", is what finds
+the bug: it is what a missing multiplication by a time looks like.
+
+## What it costs the checker
+
+- A unit symbol is an index into the program's declarations. A unit is
+  a short list of (symbol, exponent) pairs, sorted, with exponents in
+  an `int8`; most have one to four entries. Every rule is a merge of
+  two such lists.
+- Two numbers with units are identical when the base types and the
+  lists are: `types.Identical` compares one more field.
+- Inference matches and never solves: a unit parameter is found from
+  one argument or asked for. Only `rescale` reads a scale's factor.
+
+## Alternatives not taken
+
+- **Named types alone**, as today: no products, scales or generics.
+- **Units as types built in a library**, as in Rust and C++: it needs
+  type-level integers and computation, which §3.1 keeps out on
+  purpose ("well short of type-level programming"), and its errors
+  are reported at instantiations.
+- **Units at run time**, as `pint` does: a cost on every value and
+  every operation, and every mistake found by the run that makes it.
+- **Implicit scaling**, `km + m` converted silently: a multiplication,
+  and its rounding, that the source does not show.
+- **Affine units**, Celsius against kelvin: a temperature is not a
+  scale of another, and F# leaves them out as well. A conversion with
+  an offset is a function.
+
+## How it would be built
+
+Each step stands alone, with its own test:
+
+1. **`unit` declarations, numbers with units, and the arithmetic.**
+   Base units and aliases; `f64[m/s]` in types; `+ - * /`, comparisons
+   and shifts; literals that adapt; conversions that attach and strip;
+   erasure in both backends (`cType` and `mangle` in
+   internal/cgen/gen.go see the base type). Touches internal/parser,
+   internal/ast, internal/format, internal/types (a unit vector on the
+   number), internal/checker (a new units.go; `binary`, `sameType`,
+   `conversion` in expr.go), internal/cgen. Test: `TestUnits`, the
+   refusals and their messages; and a program built with and without
+   its units, under both backends, whose generated code is the same.
+2. **Scaled units and `rescale`.** Test: km to m, km/h to m/s, deg to
+   rad, EUR to eur_cent on `i64` with overflow trapping, the reverse
+   refused on integers; the factor exact under docs/literals.md's
+   first step.
+3. **Unit parameters and `math.sqrt`.** `[U: unit]`, inference by
+   matching, one instance per function whatever its units; `sqrt` in
+   std/math/math.dx generic in `U`. Test: `mean` over metres and
+   seconds compiled once; `sqrt` of `m**2`; an odd exponent refused;
+   a `U` that cannot be inferred asked for.
+4. **Types generic in units.** `Vec3[m/s]`, methods with `U**2`.
+   Test: the vector type of a simulation; `Vec3[m]` and `Vec3[s]`
+   refused together.
+5. **C and debuggers.** Units on `extern "c"` parameters and `@c`
+   fields; the type's name with its unit in the debug information
+   (internal/cgen/debuginfo.go). Test: a C function called with a unit
+   and refused without one; gdb printing `f64[m/s]` for a local.
+6. **`std/units/si`, `units.name`, and a program.** The SI units, the
+   constant string, `deox doc` printing units as written; a physics
+   example in examples/ written with them. Test: the example's
+   selftest under both backends, and its compile time against the same
+   program without units.
+
+## Open questions
+
+- **`time.Duration`.** As a named type over `int[ns]` it would refuse
+  `time.second * time.second` and keep `30 * time.second`.
+- **Fractional exponents.** A noise density is in V/√Hz, which integer
+  exponents cannot write. Exponents in halves would cover it, at the
+  price of a `sqrt` that no longer refuses odd ones.
+- **Short names.** `m`, `s` and `g` are also names of locals, which
+  hide a unit as any inner name hides an outer one. Whether units are
+  written `si.m` by convention is unclear.
+- **Units on `decimal.Decimal`.** `Money[U]` covers currencies. A
+  library number with products of units would need operators of more
+  than one type, which §3.1 refuses.
+- **Names of computed units.** `Speed * 2.0` is an unnamed `f64[m/s]`;
+  keeping the name when the factor has no unit may be what people
+  expect.
