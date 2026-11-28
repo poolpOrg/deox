@@ -95,6 +95,10 @@ type Info struct {
 	// Benches its @bench functions.
 	Tests   []*types.Func
 	Benches []*types.Func
+	// CtTests are its @ct_test functions, timing tests (docs/secrets.md):
+	// each runs as a test once per class of input, and deox test -ct
+	// times it on both classes and compares them.
+	CtTests []CtTest
 	// TestSeeds holds the seeds of each test written @test(seeds: N),
 	// which deox test runs under the simulator with the seeds 1 to N
 	// (docs/simulation.md).
@@ -203,7 +207,8 @@ type Info struct {
 	// number: the unit is attached or stripped by the checker, and the
 	// backends compile the operand alone (docs/units.md). It maps
 	// T.rescale(x) to x times the factor, a multiplication the checker
-	// builds, or to x when the factor is one.
+	// builds, or to x when the factor is one. It maps a command literal
+	// to the block that builds its Pipeline (cmdlit.go).
 	Erased map[ast.Expr]ast.Expr
 }
 
@@ -445,4 +450,10 @@ func newInfo() *Info {
 		Caps:          &Caps{Funcs: map[*types.Func]*FuncCaps{}, Packages: map[*types.Package]*FuncCaps{}},
 		Erased:        map[ast.Expr]ast.Expr{},
 	}
+}
+
+// CtTest is a @ct_test(N) function: N is the length of its inputs.
+type CtTest struct {
+	Func *types.Func
+	N    int64
 }

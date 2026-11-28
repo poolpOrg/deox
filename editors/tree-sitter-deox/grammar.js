@@ -585,6 +585,7 @@ module.exports = grammar({
       $.string_literal,
       $.raw_string_literal,
       $.fstring_literal,
+      $.cmd_literal,
       $.rune_literal,
       $.boolean_literal,
       $.nil_literal,
@@ -998,6 +999,29 @@ module.exports = grammar({
     ),
 
     format_spec: _ => token.immediate(/[^{}"\n]+/),
+
+    // cmd"tar -czf {out} {..files}": a command literal (SYNTAX.md
+    // §19b). A single-quoted part is text, braces included.
+    cmd_literal: $ => seq(
+      'cmd"',
+      repeat(choice(
+        alias(token.immediate(prec(1, /[^"\\{}'\n]+/)), $.string_content),
+        alias(token.immediate(/'([^'"\n]|\\")*'/), $.string_content),
+        $.escape_sequence,
+        alias(token.immediate(choice('{{', '}}')), $.escape_sequence),
+        alias($.cmd_interpolation, $.interpolation),
+      )),
+      token.immediate('"'),
+    ),
+
+    // {x}, one argument, or {..xs}, as many as xs has elements.
+    cmd_interpolation: $ => seq(
+      token.immediate('{'),
+      optional(alias(token.immediate(prec(1, '..')), $.spread)),
+      field('expression', $._expression),
+      optional(seq(':', optional($.format_spec))),
+      '}',
+    ),
 
     // `//` to the end of the line, and `/* */`. A doc comment is a line
     // comment of exactly three slashes; the queries tell them apart.

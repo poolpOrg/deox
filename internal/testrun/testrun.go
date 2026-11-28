@@ -9,9 +9,11 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -31,6 +33,12 @@ type Options struct {
 	Timeout time.Duration // per test; 60s when zero, ten times that for an instrumented build
 	Verbose bool          // print each test's output even when it passes
 	Bench   bool          // run the @bench functions after the tests
+
+	// CT times each @ct_test function after the tests, in a process of
+	// its own, for CTTime (10s when zero) or until it shows a leak
+	// (docs/secrets.md). It builds for release, as Bench does.
+	CT     bool
+	CTTime time.Duration
 
 	// Mode is "fast", the default, or "release" (SPEC §10): a fast
 	// test binary is compiled at target.FastLevel, with tcc when there is
@@ -141,7 +149,7 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 		}
 		return runWasm(opts, dir, info, out)
 	}
-	if len(info.Tests) == 0 && len(info.Fuzzes) == 0 && (!opts.Bench || len(info.Benches) == 0) {
+	if len(info.Tests) == 0 && len(info.Fuzzes) == 0 && len(info.CtTests) == 0 && (!opts.Bench || len(info.Benches) == 0) {
 		fmt.Fprintf(out, "no tests in %s\n", dir)
 		return &Result{}, nil
 	}
@@ -375,6 +383,11 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 			}
 		}
 	}
+	if opts.CT {
+		if err := runCtTests(bin, dir, opts.CTTime, timeout, res, out); err != nil {
+			return res, err
+		}
+	}
 	// The figure goes on the summary line, as Go puts it on a package's.
 	figure := ""
 	if opts.Cover && len(res.Names) > 0 {
@@ -430,7 +443,7 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 // at -O1 in either mode, as it always was.
 func optLevel(opts Options) string {
 	switch {
-	case opts.Bench:
+	case opts.Bench || opts.CT:
 		return "-O2"
 	case opts.Backend == "llvm":
 		return "-O1"
@@ -489,6 +502,59 @@ func firstLine(msg []byte, err error) string {
 		return line
 	}
 	return err.Error()
+}
+
+// runCtTests times each @ct_test function in a process of its own, for
+// budget or until it shows a leak, and counts it passed or failed: a
+// pass is |t| at most 10 when the budget runs out.
+func runCtTests(bin, dir string, budget, timeout time.Duration, res *Result, out io.Writer) error {
+	if budget == 0 {
+		budget = 10 * time.Second
+	}
+	list, err := exec.Command(bin, "--list-ct").Output()
+	if err != nil {
+		return fmt.Errorf("listing timing tests: %v", err)
+	}
+	for _, name := range strings.Fields(string(list)) {
+		res.Names = append(res.Names, "ct "+name)
+		start := time.Now()
+		ctx, cancel := context.WithTimeout(context.Background(), budget+timeout)
+		cmd := exec.CommandContext(ctx, bin, "--ct", name, strconv.FormatFloat(budget.Seconds(), 'f', -1, 64))
+		cmd.Dir = dir
+		var stdout, stderr bytes.Buffer
+		cmd.Stdout = &stdout
+		cmd.Stderr = &stderr
+		runErr := cmd.Run()
+		cancel()
+		elapsed := time.Since(start).Round(time.Millisecond)
+		var got string
+		var t float64
+		var kept int64
+		_, scanErr := fmt.Sscanf(stdout.String(), "%s %g %d", &got, &t, &kept)
+		switch {
+		case ctx.Err() == context.DeadlineExceeded:
+			res.Failed++
+			fmt.Fprintf(out, "FAIL ct %s (timed out after %s)\n", name, budget+timeout)
+		case scanErr != nil || got != name:
+			// The function failed, or returned an error, before a figure.
+			res.Failed++
+			fmt.Fprintf(out, "FAIL ct %s (%s)\n", name, elapsed)
+		case runErr != nil:
+			res.Failed++
+			fmt.Fprintf(out, "FAIL ct %s (|t| = %.1f over %d calls, %s: the time depends on the input)\n", name, math.Abs(t), kept, elapsed)
+		default:
+			res.Passed++
+			fmt.Fprintf(out, "ok   ct %s (|t| = %.1f over %d calls, %s)\n", name, math.Abs(t), kept, elapsed)
+		}
+		if runErr != nil {
+			for _, line := range strings.Split(strings.TrimRight(stderr.String(), "\n"), "\n") {
+				if line != "" {
+					fmt.Fprintf(out, "     %s\n", line)
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // runBenches runs each @bench function in a process of its own and
