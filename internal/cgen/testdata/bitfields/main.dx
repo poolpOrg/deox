@@ -1,0 +1,21 @@
+// A header with bit-fields, imported as a package: deoxlang reads the
+// fields C set, through the @bits units bind writes, sets them for C
+// to read, and passes a struct of them by value both ways.
+import "ffi"
+import "flags.h"
+
+fn main() {
+    unsafe {
+        let p = flags.bf_make(5 as ffi.c_int)
+        print(f"{p.tag} {p.bits0.lo} {p.bits1.hi} {p.x} {p.bits2.delta} {p.bits2.urgent} {p.bits3.addr}")
+        let mut q = p
+        q.bits0.lo = 6
+        q.bits1.hi = 1_000_000_000
+        q.bits2.delta = -16
+        q.bits2.urgent = false
+        q.bits3.addr = 0xFF_FFFF_FFFF
+        print(f"{flags.bf_sum(&q)}")
+        let r = flags.bf_reg_echo(flags.bf_reg{ bits0: flags.bf_reg_bits0{ enable: 1, mode: 5, count: 41 } })
+        print(f"{r.bits0.enable} {r.bits0.mode} {r.bits0.count}")
+    }
+}

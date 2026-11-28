@@ -1,8 +1,8 @@
 # gRPC and protobuf: a design sketch
 
-Status: a sketch, not a decision. Step 1 of "How it would be built" is
-done, and its *Done* paragraph says what was built and how it is
-tested. It is written to find out what deoxlang needs for gRPC
+Status: a sketch, not a decision. Steps 1 and 2 of "How it would be
+built" are done, and their *Done* paragraphs say what was built and how
+it is tested. It is written to find out what deoxlang needs for gRPC
 clients and servers that work with grpc-go, and where each piece
 belongs: in std or in a module of its own, as the PostgreSQL driver
 went (SPEC §8.2). QUIC and HTTP/3 are #66; a streaming HTTP body is
@@ -335,6 +335,50 @@ Each step is one pull request with its own tests.
    `--decode` when it is installed (skipped otherwise, as OpenSSL's
    are), round trips, unknown fields skipped, every limit, and a fuzz
    test of `decode` on arbitrary bytes.
+
+   *Done.* `std/encoding/protobuf`, in std as the open question below
+   proposes. `wire.dx` has the `Writer` (`tag`, `varint`, `fixed32`,
+   `fixed64`, `bytes`), the `Reader` (the same, and `skip`, which
+   passes groups at most `max_depth` deep), `zigzag` and `unzigzag`,
+   and `Error`: `Malformed` with the byte, `TooDeep`, `TooLarge` and
+   `Mismatch` with the field's path. `encode[T]`, `encode_to[T]`,
+   `decode[T]`, `decode_limited[T]` and `decode_at[T]` take every
+   scalar of the table, `Option` and `List` of each, a nested message
+   and an enum through two interfaces, `Message` (`encode_proto`, and
+   `Self.decode_proto(data, depth)`, which `decode_at` is the body of)
+   and `Enum` (`proto_number`, `Self.from_proto`), so an `Option`, a
+   `List` or a `Map` of them is taken too. A tag's modes are `zigzag`,
+   `fixed` and `unpacked`, the last for `[packed = false]`. Maps are
+   those keyed by a string, of any value, and those keyed by an
+   integer, of a string or a message: `match type` names every
+   combination it takes, and the rest are on the wire a list of a
+   key-and-value message, which a struct writes. Unlike the sketch's
+   first words, a field of the wrong wire type is skipped as an unknown
+   one, as protoc's runtimes do, rather than an error; a message field
+   that is not an `Option` is left out when its encoding is empty,
+   since a struct cannot say it was set; and a map's entries are
+   written by key, with key and value always, so an encoding is
+   deterministic. The tags are checked by one pass over the fields
+   before every encode and decode (`layout`), which looks at nothing
+   but the tags and the types, so a mistake panics the first time a
+   struct is used whatever its value; checking them at compile time is
+   still the open question. Decoding indexes the message once, checking
+   every length, and each field then takes its own entries. Tested by
+   `wire_test.dx` (the documentation's encodings, varints to ten bytes,
+   zigzag at the extremes, every malformed input with its offset,
+   groups at the limit), `protobuf_test.dx` (the documentation's
+   messages, a struct of every kind against its bytes field by field,
+   round trips, declaration out of number order, unknown fields and
+   wrong wire types, last scalar and merged message, packed and
+   unpacked alike, map entries without key or value, errors with their
+   paths, depth and size limits), `fuzz_test.dx`, and in `internal/cgen`
+   `TestProtobufInterop`, which compares three messages byte for byte
+   with `protoc --encode`, a fourth of large maps through `--decode`,
+   and decodes protoc's bytes (protoc is installed in CI's C job), and
+   `TestProtobufTagMistakes`, a panic for each kind of wrong tag. On
+   the way, `T.to_bits` and `T.from_bits` became a bitcast in the LLVM
+   backend, which had converted the value, and stopped colliding in C
+   with a function's frame (`floatbits.dx` in both backends' tables).
 3. **Unary calls.** `grpc.Status` and `Code`, the message framing,
    metadata, `grpc-timeout` as an option, `Service` as an
    `http.Handler`, `grpc.unary`, h2c and TLS. Test: client and server

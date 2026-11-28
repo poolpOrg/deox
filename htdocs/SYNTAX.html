@@ -1089,7 +1089,8 @@ two variants, another <code>@bits</code> struct, or a width written as a type,
 <code>u1</code> to <code>u127</code> or <code>i2</code> to <code>i127</code>, which is a type nowhere else. Gaps are
 fields named <code>_</code>. <code>T.from_bits(raw)</code> and <code>v.bits()</code> convert from and to
 the integer. <code>@size(n)</code> may state a <code>@bits</code> struct's size, and
-<code>@offset(n)</code>, a byte offset, is refused on its fields.</p>
+<code>@offset(n)</code>, a byte offset, is refused on its fields. <code>deox bind</code> writes
+each run of a C struct's bit-fields as <code>@bits</code> structs (SPEC §9).</p>
 <p><code>@noblock</code>, <code>@noalloc</code>, <code>@nopanic</code> and <code>@realtime</code> are the checked
 effects of docs/effects.md: each promises something of the function
 and of everything it reaches, and the checker holds it to the promise
