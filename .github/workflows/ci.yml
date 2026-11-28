@@ -272,6 +272,24 @@ jobs:
           git -C "$RUNNER_TEMP/wycheproof" checkout -q FETCH_HEAD
           test -f "$RUNNER_TEMP/wycheproof/testvectors_v1/aes_gcm_test.json"
           echo "DEOX_WYCHEPROOF=$RUNNER_TEMP/wycheproof/testvectors_v1" >> "$GITHUB_ENV"
+      - name: Fetch the ACVP vectors
+        if: matrix.half == 'c'
+        # Pinned to a commit, as Wycheproof's are, and only the files
+        # TestACVP reads: each directory's cases with their answers.
+        run: |
+          dirs="SHA2-* SHA3-* SHAKE-* HMAC-SHA* KMAC-* ACVP-AES-ECB-1.0 ACVP-AES-CBC-1.0 ACVP-AES-CTR-1.0 ACVP-AES-GCM-1.0 KDA-HKDF-* PBKDF-1.0 EDDSA-*"
+          set -f
+          patterns=""
+          for d in $dirs; do
+            patterns="$patterns /gen-val/json-files/$d/internalProjection.json"
+          done
+          git init -q "$RUNNER_TEMP/acvp"
+          # shellcheck disable=SC2086
+          git -C "$RUNNER_TEMP/acvp" sparse-checkout set --no-cone $patterns
+          git -C "$RUNNER_TEMP/acvp" fetch -q --depth 1 --filter=blob:none https://github.com/usnistgov/ACVP-Server 975de31eb83d87039ec88934fdc47d8c312b892d
+          git -C "$RUNNER_TEMP/acvp" checkout -q FETCH_HEAD
+          test -f "$RUNNER_TEMP/acvp/gen-val/json-files/SHA2-256-1.0/internalProjection.json"
+          echo "DEOX_ACVP=$RUNNER_TEMP/acvp/gen-val/json-files" >> "$GITHUB_ENV"
       - name: What is installed
         run: |
           for tool in cc gcc clang python3; do
