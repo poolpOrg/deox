@@ -28,7 +28,7 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>games.md</b></nav>
 <main>
 <h1 id="a-game-framework-through-the-ffi-a-design-sketch"><a href="#a-game-framework-through-the-ffi-a-design-sketch">A game framework through the FFI: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Steps 1 and 2 are done;
+<p>Status: a sketch, being built step by step. Steps 1 to 3 are done;
 their <em>Done</em> paragraphs say what was built and how it is tested. The main
 thread is docs/gui.md's (#85). It is written to find out whether a C
 game framework can be used from deoxlang as it is written, through
@@ -316,11 +316,25 @@ path); and <code>SDL_MAX_UINT64</code> and <code>SDL_SIZE_MAX</code> do not fit 
 a macro past it is bound as a <code>u64</code>. The umbrella test data has
 both macros.</p>
 </li>
-<li><strong>Small float structs by value.</strong> A C file of the test's that takes
+<li>
+<p><strong>Small float structs by value.</strong> A C file of the test's that takes
 and returns <code>struct { float x, y; }</code> and <code>{ float r, g, b, a; }</code>,
 both ways across a callback too. Test: in <code>TestPrograms</code> and
 <code>TestLLVMBackend</code>, under arm64's qemu as well. If it passes as it is,
-this step is the test alone.</li>
+this step is the test alone.</p>
+<p><em>Done.</em> It passed as it was: the step is the tests. <code>TestFloatStructs</code>
+(internal/cgen) links testdata/floatstructs' main.dx with a C file
+that takes and returns <code>{ float x, y; }</code> and <code>{ float r, g, b, a; }</code>
+by value, sums six of them, past the registers onto the stack, and
+calls back into the program with both, by value each way, under both
+backends. floatstructs.dx (checker/testdata/ok), in <code>TestPrograms</code>
+and <code>TestLLVMBackend</code>, passes the two-float struct to libm's
+<code>conjf</code>, <code>cabsf</code> and <code>cimagf</code>, since C's <code>float complex</code> is laid out
+and passed as that struct on amd64, arm64 and riscv64, and both
+structs through <code>extern "c" fn</code> pointers to functions of its own;
+cmd/deox's <code>TestCrossBuildRuns</code> runs it for the other architecture
+under qemu against that architecture's libm, under both backends.</p>
+</li>
 <li><strong>The game.</strong> examples/grid/, its rules under <code>deox test</code>, its
 headless run in the cgen tests, skipping without SDL3; a CI job that
 builds a pinned SDL3 release on ubuntu-24.04 (cached as <code>ci-apt.sh</code>

@@ -28,7 +28,7 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>dataframes.md</b></nav>
 <main>
 <h1 id="dataframes-a-design-sketch"><a href="#dataframes-a-design-sketch">Dataframes: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. Steps 1 and 2 of "How it would be
+<p>Status: a sketch, not a decision. Steps 1 to 3 of "How it would be
 built" are done; their <em>Done</em> paragraphs say what was built and how it
 is tested. It is written to find out whether deoxlang can offer columnar
 tables, in the spirit of Polars rather than pandas, whose columns are
@@ -205,11 +205,13 @@ have the shape <code>fn (a: Expr) add(b: Expr) -&gt; Expr</code>:</p>
 <p>The comparisons cannot be operators: <code>&lt;</code> is <code>compare</code>, which returns
 an <code>int</code> for one ordering of two values, not an <code>Expr</code>. They are
 methods, as a <code>Simd</code>'s are (docs/simd.md): <code>e.eq(x)</code>, <code>ne</code>, <code>lt</code>, <code>le</code>,
-<code>gt</code>, <code>ge</code>, and <code>and</code>, <code>or</code>, <code>not</code> on the masks they give. <code>==</code> on two
+<code>gt</code>, <code>ge</code>, and <code>and</code>, <code>either</code>, <code>not</code> on the masks they give (<code>or</code>
+is a keyword). <code>==</code> on two
 <code>Expr</code>s keeps its meaning, whether the trees are the same. Literals
-are <code>frame.lit(10)</code>, <code>frame.lit(1.5)</code>, <code>frame.lit("EUR")</code> and
-<code>frame.lit_dec("10000.00")?</code> (or, once docs/literals.md is in,
-<code>frame.lit(10000.00 as decimal.Decimal)</code>).</p>
+are <code>frame.lit_i64(10)</code>, <code>frame.lit_f64(1.5)</code>, <code>frame.lit_str("EUR")</code>,
+<code>frame.lit_bool(true)</code> and <code>frame.lit_dec("10000.00")?</code>: one <code>lit</code>
+for every type would need a bound that lists concrete types, which a
+plain type parameter cannot have.</p>
 <p>Others: <code>is_null</code>, <code>fill_null(x)</code>, <code>cast_i64</code>, <code>cast_f64</code>,
 <code>cast_dec(scale, rounding)</code>, <code>cast_str</code>, <code>abs</code>, <code>round_dec(scale,
 rounding)</code>, <code>when(mask).then(a).otherwise(b)</code>, <code>alias(name)</code>, and the
@@ -253,7 +255,7 @@ not one whose mask is null, as SQL's <code>WHERE</code>.</li>
 <code>rename(from, to)</code>: projections. A column that is only referenced is
 shared. <code>drop</code> is the destructor's name, hence <code>without</code>, and
 <code>select</code> is a keyword: <code>pick(names)</code> takes columns by name, and
-step 3 names the form that takes expressions.</li>
+<code>project(exprs)</code> takes expressions.</li>
 <li><code>filter(mask)</code>: the rows where the mask is true. Each column is
 copied once, in runs.</li>
 <li><code>head(n)</code>, <code>slice(start, n)</code>: views that share the buffers.</li>
@@ -464,10 +466,44 @@ field type and one of every <code>Option</code> through <code>from_rows</code> a
 checker's testdata/err/refborrow.dx and framevalues.dx, a column's
 slice used while the column lives and refused past it.</p>
 </li>
-<li>**Expressions, <code>filter</code> and <code>with_column</code>,** with the scalar
+<li>
+<p>**Expressions, <code>filter</code> and <code>with_column</code>,** with the scalar
 kernels. Test: each operation on each type against a loop over
 <code>rows</code>, nulls in either operand, overflow and decimal scales, every
-error message.</li>
+error message.</p>
+<p><em>Done.</em> An <code>Expr</code> is a <code>ref</code> to a private tree, so that building
+one shares its operands. <code>col</code>, <code>lit_i64</code>, <code>lit_f64</code>, <code>lit_str</code>,
+<code>lit_bool</code> and <code>lit_dec</code> make the leaves; <code>+ - * /</code> and unary <code>-</code>
+are its operator methods, and the rest are methods: <code>eq</code>, <code>ne</code>,
+<code>lt</code>, <code>le</code>, <code>gt</code>, <code>ge</code>, <code>and</code>, <code>either</code> (<code>or</code> is a keyword),
+<code>not</code>, <code>abs</code>, <code>is_null</code>, <code>fill_null</code>, <code>cast_i64</code>, <code>cast_f64</code>,
+<code>cast_dec</code>, <code>cast_str</code>, <code>round_dec</code>, <code>div_dec</code>, <code>alias</code>, and
+<code>when(m).then(a).otherwise(b)</code>. <code>format</code> prints an expression as
+it is written, which is how every error quotes it, <code>equals</code> compares
+the trees, and <code>output_name</code> is the first column named, the alias,
+or <code>literal</code>. <code>with_column</code>, <code>filter</code> and <code>project</code> (the <code>select</code>
+of expressions) check every expression against the schema before
+computing a row, <code>project</code> its names too, and then evaluate it a
+node at a time over whole columns, a literal broadcast to the
+frame's height. A wrong type is <code>Mistyped</code>, whose message names the
+types, quotes the expression and gives the edit (<code>cast the left
+side: col("a").cast_f64()</code>, or the <code>div_dec</code> call to write for <code>/</code>
+on decimals); a division by zero is <code>Divide</code> and an integer or a
+decimal past its range <code>Overflow</code>, each with the column and the
+row. <code>I64 / I64</code> cuts towards zero, as <code>/</code> does. A <code>Dec</code> product's
+scale is the sum of the two, refused past 38 when it is checked.
+The masks propagate nulls as the arithmetic does, <code>and</code> and <code>either</code>
+included, and a null mask is false in <code>filter</code> and in <code>when</code>. A
+cast of text to a number is refused: text is parsed when it is
+read, by step 7. <code>filter</code> gathers the rows kept, column by column,
+and shares the frame when it keeps them all. The kernels are scalar
+loops over the buffers, a <code>Decimal</code> per row for <code>Dec</code>; step 4 makes
+them <code>Simd</code>. Tested by expr_test.dx: each arithmetic operation,
+comparison and cast on each type against the same loop over the
+rows (floats bit for bit), decimal scales, nulls in either operand,
+<code>filter</code>, <code>with_column</code> and <code>project</code>, every overflow and division
+by zero, and every error message; under both backends.</p>
+</li>
 <li>**The kernels over <code>Simd</code>.** Test: the same results as step 3's,
 bit for bit for float sums, under both backends and the portable
 form; a benchmark against the loop by hand.</li>

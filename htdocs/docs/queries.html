@@ -28,7 +28,7 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>queries.md</b></nav>
 <main>
 <h1 id="database-access-past-rows-a-design-sketch"><a href="#database-access-past-rows-a-design-sketch">Database access past rows: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. Steps 1 and 2 of "How it would be
+<p>Status: a sketch, not a decision. Steps 1 to 3 of "How it would be
 built" are done, and their <em>Done</em> paragraphs say what was built and how it is
 tested; the rest is not implemented. The sketch was written to answer the backend
 persona's "not yet a fit if you want an ORM" (htdocs/personas.html):
@@ -315,13 +315,41 @@ structs in and out and both errors to the session that
 <code>scripts/server-test.sh</code> compares. That script was not run where
 this was written, which has no PostgreSQL server.</p>
 </li>
-<li><strong>Migrations.</strong> <code>sql.migrate</code> and <code>sql.migration</code>, and a
+<li>
+<p><strong>Migrations.</strong> <code>sql.migrate</code> and <code>sql.migration</code>, and a
 <code>DriverConn.split</code> for texts of several statements, in sqlite and
 deox-postgres. Tests against SQLite and, in deox-postgres's server
 test, PostgreSQL: a fresh database brought to the last version; a
 second run that does nothing; a failing migration leaving the one
 before it applied; a changed migration and a database newer than
-the list refused.</li>
+the list refused.</p>
+<p><em>Done</em> in deox, std/database/sql/migrate.dx: <code>migrate</code> and
+<code>migration</code>, over a new <code>DriverConn.split(text) -&gt; Result[List[string],
+Error]</code> that every driver implements. SQLite's cuts at each <code>;</code> after
+which <code>sqlite3_complete</code> says the statement is whole, so a <code>;</code> in a
+string, a comment or a trigger's body cuts nothing, and drops pieces
+that are only spaces and comments. The table is <code>deox_migrations
+(version bigint primary key, name text not null, sum text not null,
+applied timestamp not null default current_timestamp)</code>: the database
+writes <code>applied</code>, so <code>sql</code> reads no clock, and the row is inserted with
+<code>$1</code>, <code>$2</code>, <code>$3</code>, which SQLite and PostgreSQL both take. Before
+anything is applied, the list is checked to be in increasing order,
+and each recorded row against it: a version the list does not have,
+<code>the database is at migration 2 (email), which the list does not
+have</code>, and a sum that differs, <code>migration 1 (users) was changed after
+it was applied</code>, are errors of kind <code>Arguments</code> that say what to do.
+A failing migration keeps its error's kind, code and SQLSTATE, and its
+text says <code>migration 2 (broken) failed, and the database is at the one
+before it: ...</code>. Tested in std/database/sqlite by
+<code>migrations_bring_a_fresh_database_to_the_last_version</code> (a trigger, a
+<code>;</code> in a string and in a comment, a second run that does nothing),
+<code>a_failing_migration_leaves_the_one_before_it_applied</code> and
+<code>a_changed_migration_and_a_newer_database_are_refused</code>, under both
+backends. The PostgreSQL half, its <code>split</code> and the server test, is
+<a href="https://github.com/poolpOrg/deox-postgres/pull/2">poolpOrg/deox-postgres#2</a>:
+until it is merged, deox-postgres does not build against this std,
+since its connection lacks <code>split</code>.</p>
+</li>
 <li>**<code>sql.Query[P, R]</code> and its check.** Tests: each form against
 SQLite; <code>check</code> passing, and failing on a missing column, a
 parameter no field gives and a duplicated column name, each

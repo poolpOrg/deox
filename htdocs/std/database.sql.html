@@ -69,6 +69,18 @@ not bound, so one struct serves an insert that leaves out the id and
 an update that names it. A field is of the types scan reads, None
 binding NULL. There is no positional form: the order of the fields
 is not the order of the parameters.</p>
+<p>Migrations: a schema brought from one version to the next by SQL
+texts applied in order, each once, and recorded in the database
+(docs/queries.md).</p>
+<pre><code>@embed(&#34;schema/001_users.sql&#34;) let m001: string
+@embed(&#34;schema/002_email.sql&#34;) let m002: string
+
+sql.migrate(db, &amp;[
+    sql.migration(1, &#34;users&#34;, m001),
+    sql.migration(2, &#34;email&#34;, m002),
+])?</code></pre>
+<p>The list is written by hand, in order: there is no directory scan.
+There are no down migrations: a rollback is a new migration forward.</p>
 <p>Rows as structs: a row read into a T, each field from the column its
 sql tag or its own name names, by code the compiler unrolls for each
 struct (docs/reflection.md).</p>
@@ -107,6 +119,8 @@ a struct with any other is refused where scan is called.</p>
 <li><a href="#named"><code>pub fn named(name: string, value: own Value) -&gt; Named</code></a></li>
 <li><a href="#error"><code>pub fn error(kind: Kind, text: string) -&gt; Error</code></a></li>
 <li><a href="#connect"><code>pub fn connect(driver: own DriverConn) -&gt; Conn</code></a></li>
+<li><a href="#migration"><code>pub fn migration(version: int, name: string, text: string) -&gt; Migration</code></a></li>
+<li><a href="#migrate"><code>pub fn migrate(db: Conn, list: []Migration) -&gt; Result[(), Error]</code></a></li>
 <li><a href="#Value"><code>pub enum Value { ... }</code></a></li>
 <li><a href="#Named"><code>pub struct Named { ... }</code></a></li>
 <li><a href="#Kind"><code>pub enum Kind { ... }</code></a>
@@ -202,6 +216,7 @@ a struct with any other is refused where scan is called.</p>
 <li><a href="#Tx.query_struct"><code>pub fn (t: Tx) query_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]](query: string, v: T) -&gt; Result[Rows, Error]</code></a></li>
 </ul>
 </li>
+<li><a href="#Migration"><code>pub struct Migration { ... }</code></a></li>
 </ul>
 <h2>Functions</h2>
 <h3 id="null"><a href="#null">fn null</a></h3>
@@ -247,6 +262,19 @@ return.</p>
 <h3 id="connect"><a href="#connect">fn connect</a></h3>
 <pre>pub fn connect(driver: own <a href="#DriverConn">DriverConn</a>) -&gt; <a href="#Conn">Conn</a></pre>
 <p>The Conn over a driver&#39;s connection: what a driver&#39;s <code>open</code> calls.</p>
+<h3 id="migration"><a href="#migration">fn migration</a></h3>
+<pre>pub fn migration(version: int, name: string, text: string) -&gt; <a href="#Migration">Migration</a></pre>
+<p>The migration to version, called name, of this text.</p>
+<h3 id="migrate"><a href="#migrate">fn migrate</a></h3>
+<pre>pub fn migrate(db: <a href="#Conn">Conn</a>, list: []<a href="#Migration">Migration</a>) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<p>Applies, in order, each migration of the list that the database
+has not had, each in its own transaction with the row that records
+it in the table deox_migrations, which is created when it is
+missing. A migration that fails is rolled back, the ones before it
+stay applied, and the error names it. A migration whose text has
+changed since it was applied, and a database at a version the list
+does not have, are errors of kind Arguments, before anything is
+applied.</p>
 <h2>Types</h2>
 <h3 id="Value"><a href="#Value">enum Value</a></h3>
 <pre>pub enum Value {
@@ -335,6 +363,10 @@ return.</p>
 <pre>pub interface DriverConn {
     /// Compiles a statement.
     fn prepare(mut, query: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#DriverStmt">DriverStmt</a>, <a href="#Error">Error</a>]
+    /// The statements of a text of one or more, in order, each
+    /// without what separates it from the next, by the database&#39;s own
+    /// rules for strings, comments and bodies; what `migrate` runs.
+    fn split(text: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#List">List</a>[string], <a href="#Error">Error</a>]
 }</pre>
 <p>One connection, as a driver implements it. A program does not call
 these: it uses the Conn that the driver&#39;s <code>open</code> returns.</p>
@@ -739,6 +771,17 @@ around it goes on either way. What f works out is the result.</p>
 <pre>pub fn (t: <a href="#Tx">Tx</a>) query_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string]]](query: string, v: T) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Rows">Rows</a>, <a href="#Error">Error</a>]</pre>
 <p>query_struct, inside the transaction.</p>
 </div>
+<h3 id="Migration"><a href="#Migration">struct Migration</a></h3>
+<pre>pub struct Migration {
+    /// Its number, greater than the one before it in the list.
+    pub version: int
+    /// A word for the messages: &#34;users&#34;, &#34;email&#34;.
+    pub name: string
+    /// One statement or more, separated as the driver separates them.
+    pub text: string
+}</pre>
+<p>One version of a schema: the SQL text that brings the database to
+it from the version before.</p>
 </main>
 
 </div>

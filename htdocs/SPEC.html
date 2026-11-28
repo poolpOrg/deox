@@ -2677,7 +2677,11 @@ a whole body is, in constant memory and without <code>max_body</code>;
 returns an <code>Incoming</code> at the end of the last head, its timeout
 covering the connections, the redirects and the head and not the
 body, whose waits end with the caller's stop or context, and whose
-drop ends the call; a
+drop ends the call; <code>streaming</code> is a Response whose body a <code>Producer</code>
+makes after the head, a piece at a time, each piece one chunk asked
+for only once the one before is written, under its own write timeout,
+unframed to HTTP/1.0 and cut short when the producer fails or the
+server stops, and answered with 500 over HTTP/2; a
 Response's trailers are read after a chunked body, a <code>Body</code>'s by its
 <code>trailers</code>, and sent after one when a handler sets them, except to
 HTTP/1.0); <code>sync</code> (Mutex, AtomicInt, WaitGroup, and Once: a function run once
@@ -2736,7 +2740,13 @@ slice of structs and read back as them through <code>fields[T]</code>, the
 struct checked against the frame before the first row with every
 field that does not fit listed; projections and views that share the
 columns' buffers by count, <code>concat</code>, and <code>format</code> in Polars's layout;
-a column's values lent as a slice borrowed from it); <code>protobuf</code> (protocol buffers: a wire Writer and Reader a
+a column's values lent as a slice borrowed from it; expressions, values
+built from <code>col</code> and literals with <code>+ - * /</code> and methods, checked
+against the frame's types before any row is computed, the operands of
+one type but for an integer in a decimal's place, integer overflow and
+division by zero errors and not traps, decimals exact unless a scale
+and a rounding are named, a null in an operand a null in the result;
+<code>filter</code>, <code>with_column</code> and <code>project</code>); <code>protobuf</code> (protocol buffers: a wire Writer and Reader a
 field at a time, and a struct as a message through <code>fields[T]</code>, each
 field numbered by its proto tag, <code>@tag("proto", "3,zigzag")</code>, with
 <code>zigzag</code>, <code>fixed</code> and <code>unpacked</code> saying what the type does not; a
@@ -2896,9 +2906,18 @@ transaction, committed when it returns Ok and rolled back when it
 returns Err, and what the function returns in its Ok is the result of
 <code>transaction</code>, whatever its type; a <code>Tx</code> that is dropped any other way, an early return or
 a panic, rolls back in its destructor; <code>nested</code> does the same with a
-savepoint. A Conn keeps the statements it has prepared, by their
+savepoint. <code>migrate</code> applies, in order, each <code>migration(version,
+name, text)</code> of a list that the table <code>deox_migrations</code> does not
+record, each in its own transaction with its row, so a failure leaves
+the database at the migration before it; an applied migration whose
+text's SHA-256 has changed, a database at a version the list does not
+have and a list out of order are errors of kind <code>Arguments</code>, before
+anything is applied. There are no down migrations. A Conn keeps the
+statements it has prepared, by their
 text. A driver is a package that implements the <code>DriverConn</code> and
-<code>DriverStmt</code> interfaces and returns <code>sql.connect</code> of the first.
+<code>DriverStmt</code> interfaces and returns <code>sql.connect</code> of the first;
+<code>DriverConn.split</code> cuts a text into its statements by the database's
+rules, which is how <code>migrate</code> runs a text of several.
 <code>sqlite</code> is the driver for SQLite: a binding to the system's
 libsqlite3 through the FFI, linked only into programs that import it.
 <code>open</code>, <code>open_memory</code> and <code>open_with</code> an <code>Options</code> (read-only, create,
@@ -2908,7 +2927,9 @@ by a struct whose destructor frees it, and a statement holds a counted
 handle on its database, so the database is closed after its last
 statement is finalized and a Rows or a Stmt that outlives its Conn
 reads on rather than touch freed memory. A text of more than one
-statement is refused whole. A Decimal is stored as its exact text and
+statement is refused whole; <code>split</code> cuts one at each <code>;</code> after which
+<code>sqlite3_complete</code> says a statement is whole, so strings, comments and
+trigger bodies keep theirs. A Decimal is stored as its exact text and
 a Time as RFC 3339. A call into SQLite holds its runtime worker until
 it returns; a <code>_ctx</code> call is stopped by the library's progress
 handler, which asks the context as the statement runs, so that it
@@ -3349,8 +3370,21 @@ capabilities are its own package's wherever it is compiled. A table
 entry stops the walk (<code>sqlite.open</code> is <code>fs</code>, <code>sqlite.open_memory</code>
 none), and the standard library's own <code>unsafe</code> and C are never charged
 to a caller. A package uses the union over its functions and its
-package-level initialisers. The sets are recorded and not yet enforced;
-the grants of deox.mod are the sketch's later steps.</p>
+package-level initialisers.</p>
+<p><strong>Grants.</strong> <code>allow PREFIX CAP...</code> in the root manifest grants the
+packages under PREFIX the capabilities listed, <code>none</code> for none; a
+dependency's own allow lines are not read. A package takes the line
+with the longest prefix that matches its path, as imports resolve. A
+manifest with no allow line checks nothing. Once it has one, every
+package of a dependency is checked, and one that no line matches is
+granted nothing; a package of the root module is checked only where a
+line at or below the root's prefix matches it. A package that uses a
+capability beyond its grant is an error at the first place its code
+names what brings it, with the chain from there to the standard
+library and the allow line that would grant it. <code>deox mod allow</code>
+appends a line for each dependency that no line covers, with what its
+packages use on every hosted target, tests included: the lines record
+the present, and a later version that reaches for more is refused.</p>
 <p><code>deox audit DIR</code> reports them. It checks the package in DIR for every
 hosted target of §8.5, all but <code>none</code>, and prints for each module of
 the build, the root first: each place where its code names a function
@@ -3364,7 +3398,10 @@ package does not build for are named at the end; one that does not
 build for this machine is an error. A local dependency is shown with
 its directory, a git one with the version the lockfile pins. <code>-json</code>
 writes one object a line, a field for each column, for a CI job to
-compare with the last release's.</p>
+compare with the last release's. With allow lines, each module is shown with its
+grant, the root as not checked where no line names it, the refusals
+of every target that builds go to standard error, and the audit exits
+1 when there is one.</p>
 <h3 id="84-package-names-and-internal-packages"><a href="#84-package-names-and-internal-packages">8.4 Package names and internal packages</a></h3>
 <p>A package's <strong>name is its directory name</strong>. There is no package clause in
 source files; a file belongs to the package of the directory it sits in. An
@@ -3550,6 +3587,8 @@ Calling C is a first-class, zero-marshalling operation:</p>
 <li>A foreign function is declared with its C signature and called directly.</li>
 <li>A struct marked as C-layout has exactly the layout the platform C ABI gives
 it, so it can be passed to and received from C by pointer or by value.
+A struct of floats only, as SDL3's <code>SDL_FPoint</code> is, is passed as C
+passes it, in floating-point registers where the ABI says so.
 <code>@c @packed</code> asks for every field at the next byte, as C's <code>packed</code>
 attribute does, and <code>@c @align(n)</code> for an alignment of n bytes; a
 field of a packed struct is a number, a bool, a raw pointer or a value

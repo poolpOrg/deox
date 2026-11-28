@@ -350,7 +350,9 @@ machine that builds what was committed; <code>deox mod vendor</code> copies the
 dependencies under <code>vendor/</code>, from which the module is then built with
 neither cache nor network; <code>deox mod graph</code> prints which module
 requires which, and <code>deox mod why PKG</code> the chain of imports that
-leads to a package. <code>internal/checker/testdata/modules</code> holds a
+leads to a package; <code>deox mod allow</code> writes an allow line for each
+dependency with what it uses (docs/capabilities.md).
+<code>internal/checker/testdata/modules</code> holds a
 two-module example.</p>
 <h2 id="the-cache-and-the-environment"><a href="#the-cache-and-the-environment">The cache and the environment</a></h2>
 <p>The <code>deox</code> binary is self-contained: the standard library is embedded

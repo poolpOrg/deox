@@ -66,6 +66,17 @@ zero; is_null says which those are.</p>
 <p>format prints a frame as Polars does: its shape, a box with the
 names and types above the rows, and the first five and the last five
 rows of a frame of more than ten.</p>
+<p>Expressions: trees of column references, literals and operations,
+built by the program and evaluated by a frame a column at a time.</p>
+<pre><code>let notional = frame.col(&#34;qty&#34;) * frame.col(&#34;price&#34;)
+let big = f.with_column(&#34;notional&#34;, notional)?
+    .filter(frame.col(&#34;notional&#34;).gt(frame.lit_dec(&#34;10000.00&#34;)?))?</code></pre>
+<p>An expression is checked against the frame&#39;s schema before any row
+is computed: every column it names exists and every operand&#39;s type
+fits. The operands of an operation have one type; I64 and Dec are
+the one exception, an integer being a decimal of scale 0. A null in
+an operand is a null in the result, and filter keeps a row whose
+mask is true, not one whose mask is null.</p>
 <p>Frames from structs and back, a column for each field, by code the
 compiler unrolls for each struct (docs/reflection.md). The package
 overview says what a field may be.</p>
@@ -73,6 +84,13 @@ overview says what a field may be.</p>
 <ul class="index">
 <li><a href="#empty"><code>pub fn empty() -&gt; Frame</code></a></li>
 <li><a href="#concat"><code>pub fn concat(frames: []Frame) -&gt; Result[Frame, Error]</code></a></li>
+<li><a href="#col"><code>pub fn col(name: string) -&gt; Expr</code></a></li>
+<li><a href="#lit_i64"><code>pub fn lit_i64(x: i64) -&gt; Expr</code></a></li>
+<li><a href="#lit_f64"><code>pub fn lit_f64(x: f64) -&gt; Expr</code></a></li>
+<li><a href="#lit_str"><code>pub fn lit_str(x: string) -&gt; Expr</code></a></li>
+<li><a href="#lit_bool"><code>pub fn lit_bool(x: bool) -&gt; Expr</code></a></li>
+<li><a href="#lit_dec"><code>pub fn lit_dec(text: string) -&gt; Result[Expr, decimal.Error]</code></a></li>
+<li><a href="#when"><code>pub fn when(mask: Expr) -&gt; When</code></a></li>
 <li><a href="#from_rows"><code>pub fn from_rows[T: fields[int | i64 | i32 | i16 | i8 | f64 | f32 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[i32] | Option[i16] | Option[i8] | Option[f64] | Option[f32] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]](rows: []T) -&gt; Result[Frame, Error]</code></a></li>
 <li><a href="#schema"><code>pub fn schema[T: fields[int | i64 | i32 | i16 | i8 | f64 | f32 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[i32] | Option[i16] | Option[i8] | Option[f64] | Option[f32] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]]() -&gt; List[Field]</code></a></li>
 <li><a href="#Type"><code>pub enum Type { ... }</code></a>
@@ -116,7 +134,51 @@ overview says what a field may be.</p>
 <li><a href="#Frame.head"><code>pub fn (f: Frame) head(n: size) -&gt; Frame</code></a></li>
 <li><a href="#Frame.slice"><code>pub fn (f: Frame) slice(start: size, n: size) -&gt; Frame</code></a></li>
 <li><a href="#Frame.format"><code>pub fn (f: Frame) format() -&gt; string</code></a></li>
+<li><a href="#Frame.with_column"><code>pub fn (f: Frame) with_column(name: string, e: Expr) -&gt; Result[Frame, Error]</code></a></li>
+<li><a href="#Frame.project"><code>pub fn (f: Frame) project(exprs: []Expr) -&gt; Result[Frame, Error]</code></a></li>
+<li><a href="#Frame.filter"><code>pub fn (f: Frame) filter(mask: Expr) -&gt; Result[Frame, Error]</code></a></li>
 <li><a href="#Frame.rows"><code>pub fn (fr: Frame) rows[T: fields[int | i64 | i32 | i16 | i8 | f64 | f32 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[i32] | Option[i16] | Option[i8] | Option[f64] | Option[f32] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]]() -&gt; Result[List[T], Error]</code></a></li>
+</ul>
+</li>
+<li><a href="#Expr"><code>pub struct Expr { ... }</code></a>
+<ul>
+<li><a href="#Expr.add"><code>pub fn (a: Expr) add(b: Expr) -&gt; Expr</code></a></li>
+<li><a href="#Expr.sub"><code>pub fn (a: Expr) sub(b: Expr) -&gt; Expr</code></a></li>
+<li><a href="#Expr.mul"><code>pub fn (a: Expr) mul(b: Expr) -&gt; Expr</code></a></li>
+<li><a href="#Expr.div"><code>pub fn (a: Expr) div(b: Expr) -&gt; Expr</code></a></li>
+<li><a href="#Expr.neg"><code>pub fn (a: Expr) neg() -&gt; Expr</code></a></li>
+<li><a href="#Expr.eq"><code>pub fn (a: Expr) eq(b: Expr) -&gt; Expr</code></a></li>
+<li><a href="#Expr.ne"><code>pub fn (a: Expr) ne(b: Expr) -&gt; Expr</code></a></li>
+<li><a href="#Expr.lt"><code>pub fn (a: Expr) lt(b: Expr) -&gt; Expr</code></a></li>
+<li><a href="#Expr.le"><code>pub fn (a: Expr) le(b: Expr) -&gt; Expr</code></a></li>
+<li><a href="#Expr.gt"><code>pub fn (a: Expr) gt(b: Expr) -&gt; Expr</code></a></li>
+<li><a href="#Expr.ge"><code>pub fn (a: Expr) ge(b: Expr) -&gt; Expr</code></a></li>
+<li><a href="#Expr.and"><code>pub fn (a: Expr) and(b: Expr) -&gt; Expr</code></a></li>
+<li><a href="#Expr.either"><code>pub fn (a: Expr) either(b: Expr) -&gt; Expr</code></a></li>
+<li><a href="#Expr.not"><code>pub fn (a: Expr) not() -&gt; Expr</code></a></li>
+<li><a href="#Expr.abs"><code>pub fn (a: Expr) abs() -&gt; Expr</code></a></li>
+<li><a href="#Expr.is_null"><code>pub fn (a: Expr) is_null() -&gt; Expr</code></a></li>
+<li><a href="#Expr.fill_null"><code>pub fn (a: Expr) fill_null(b: Expr) -&gt; Expr</code></a></li>
+<li><a href="#Expr.cast_i64"><code>pub fn (a: Expr) cast_i64() -&gt; Expr</code></a></li>
+<li><a href="#Expr.cast_f64"><code>pub fn (a: Expr) cast_f64() -&gt; Expr</code></a></li>
+<li><a href="#Expr.cast_dec"><code>pub fn (a: Expr) cast_dec(scale: u32, mode: decimal.Rounding) -&gt; Expr</code></a></li>
+<li><a href="#Expr.cast_str"><code>pub fn (a: Expr) cast_str() -&gt; Expr</code></a></li>
+<li><a href="#Expr.round_dec"><code>pub fn (a: Expr) round_dec(scale: u32, mode: decimal.Rounding) -&gt; Expr</code></a></li>
+<li><a href="#Expr.div_dec"><code>pub fn (a: Expr) div_dec(b: Expr, scale: u32, mode: decimal.Rounding) -&gt; Expr</code></a></li>
+<li><a href="#Expr.alias"><code>pub fn (a: Expr) alias(name: string) -&gt; Expr</code></a></li>
+<li><a href="#Expr.equals"><code>pub fn (a: Expr) equals(b: Expr) -&gt; bool</code></a></li>
+<li><a href="#Expr.format"><code>pub fn (e: Expr) format() -&gt; string</code></a></li>
+<li><a href="#Expr.output_name"><code>pub fn (e: Expr) output_name() -&gt; string</code></a></li>
+</ul>
+</li>
+<li><a href="#When"><code>pub struct When { ... }</code></a>
+<ul>
+<li><a href="#When.then"><code>pub fn (w: When) then(a: Expr) -&gt; Then</code></a></li>
+</ul>
+</li>
+<li><a href="#Then"><code>pub struct Then { ... }</code></a>
+<ul>
+<li><a href="#Then.otherwise"><code>pub fn (t: Then) otherwise(b: Expr) -&gt; Expr</code></a></li>
 </ul>
 </li>
 </ul>
@@ -128,6 +190,28 @@ overview says what a field may be.</p>
 <pre>pub fn concat(frames: []<a href="#Frame">Frame</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Frame">Frame</a>, <a href="#Error">Error</a>]</pre>
 <p>The rows of frames one after another. Every frame has the same
 column names and types, in the same order.</p>
+<h3 id="col"><a href="#col">fn col</a></h3>
+<pre>pub fn col(name: string) -&gt; <a href="#Expr">Expr</a></pre>
+<p>The column named name.</p>
+<h3 id="lit_i64"><a href="#lit_i64">fn lit_i64</a></h3>
+<pre>pub fn lit_i64(x: i64) -&gt; <a href="#Expr">Expr</a></pre>
+<p>An I64 literal.</p>
+<h3 id="lit_f64"><a href="#lit_f64">fn lit_f64</a></h3>
+<pre>pub fn lit_f64(x: f64) -&gt; <a href="#Expr">Expr</a></pre>
+<p>An F64 literal.</p>
+<h3 id="lit_str"><a href="#lit_str">fn lit_str</a></h3>
+<pre>pub fn lit_str(x: string) -&gt; <a href="#Expr">Expr</a></pre>
+<p>A Str literal.</p>
+<h3 id="lit_bool"><a href="#lit_bool">fn lit_bool</a></h3>
+<pre>pub fn lit_bool(x: bool) -&gt; <a href="#Expr">Expr</a></pre>
+<p>A Bool literal.</p>
+<h3 id="lit_dec"><a href="#lit_dec">fn lit_dec</a></h3>
+<pre>pub fn lit_dec(text: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Expr">Expr</a>, <a href="math.decimal.html#Error">decimal.Error</a>]</pre>
+<p>A Dec literal at the scale it is written with: &#34;10000.00&#34; is a
+decimal[38,2].</p>
+<h3 id="when"><a href="#when">fn when</a></h3>
+<pre>pub fn when(mask: <a href="#Expr">Expr</a>) -&gt; <a href="#When">When</a></pre>
+<p>a where mask is true and b where it is false or null.</p>
 <h3 id="from_rows"><a href="#from_rows">fn from_rows</a></h3>
 <pre>pub fn from_rows[T: fields[int | i64 | i32 | i16 | i8 | f64 | f32 | bool | string | decimal.Decimal | time.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[i32] | <a href="prelude.html#Option">Option</a>[i16] | <a href="prelude.html#Option">Option</a>[i8] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[f32] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#Option">Option</a>[decimal.Decimal] | <a href="prelude.html#Option">Option</a>[time.Date]]](rows: []T) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Frame">Frame</a>, <a href="#Error">Error</a>]</pre>
 <p>The frame of rows, a column for each field of T that is not tagged
@@ -192,6 +276,11 @@ decimal[38,2], datetime[ns, UTC].</p>
     /// 38 digits at the column&#39;s scale, a date outside the years 1677
     /// to 2262, or an integer too large for a narrow field.
     Overflow(column: string, row: size)
+    /// An expression does not fit the frame&#39;s types: why says what
+    /// it is and the edit that fixes it.
+    Mistyped(why: string)
+    /// An integer or decimal division by zero in column at row.
+    Divide(column: string, row: size)
 }</pre>
 <p>What an operation on frames refuses. message says what to change.</p>
 <h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
@@ -335,6 +424,23 @@ buffers.</p>
 the names and types over the rows, the first five and the last five
 when there are more than ten, a null as null.</p>
 </div>
+<h4 id="Frame.with_column"><a href="#Frame.with_column">fn (Frame) with_column</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#Frame">Frame</a>) with_column(name: string, e: <a href="#Expr">Expr</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Frame">Frame</a>, <a href="#Error">Error</a>]</pre>
+<p>The frame with the values of e as the column name: in the place of
+the column of that name if there is one, after the others if not.</p>
+</div>
+<h4 id="Frame.project"><a href="#Frame.project">fn (Frame) project</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#Frame">Frame</a>) project(exprs: []<a href="#Expr">Expr</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Frame">Frame</a>, <a href="#Error">Error</a>]</pre>
+<p>A frame of one column for each expression, named by its
+output_name; select is a keyword, and pick takes names.</p>
+</div>
+<h4 id="Frame.filter"><a href="#Frame.filter">fn (Frame) filter</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#Frame">Frame</a>) filter(mask: <a href="#Expr">Expr</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Frame">Frame</a>, <a href="#Error">Error</a>]</pre>
+<p>The rows where mask is true; a null is not true.</p>
+</div>
 <h4 id="Frame.rows"><a href="#Frame.rows">fn (Frame) rows</a></h4>
 <div class="method">
 <pre>pub fn (fr: <a href="#Frame">Frame</a>) rows[T: fields[int | i64 | i32 | i16 | i8 | f64 | f32 | bool | string | decimal.Decimal | time.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[i32] | <a href="prelude.html#Option">Option</a>[i16] | <a href="prelude.html#Option">Option</a>[i8] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[f32] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#Option">Option</a>[decimal.Decimal] | <a href="prelude.html#Option">Option</a>[time.Date]]]() -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#List">List</a>[T], <a href="#Error">Error</a>]</pre>
@@ -344,6 +450,174 @@ Option, is None. Schema, before any row is built, when a field has
 no column, a column of another type, or nulls where the field is
 not an Option, with a line for each such field; Overflow when a
 value does not fit a narrow field.</p>
+</div>
+<h3 id="Expr"><a href="#Expr">struct Expr</a></h3>
+<pre>pub struct Expr {
+    // private fields omitted
+}</pre>
+<p>An expression over the columns of a frame. + - * / and unary - are
+its operators; the comparisons, which give a bool mask, are the
+methods eq, ne, lt, le, gt and ge.</p>
+<h4 id="Expr.add"><a href="#Expr.add">fn (Expr) add</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Expr">Expr</a>) add(b: <a href="#Expr">Expr</a>) -&gt; <a href="#Expr">Expr</a></pre>
+<p>a + b: exact on I64 and Dec, an error when an integer overflows or
+a decimal needs more than 38 digits.</p>
+</div>
+<h4 id="Expr.sub"><a href="#Expr.sub">fn (Expr) sub</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Expr">Expr</a>) sub(b: <a href="#Expr">Expr</a>) -&gt; <a href="#Expr">Expr</a></pre>
+<p>a - b.</p>
+</div>
+<h4 id="Expr.mul"><a href="#Expr.mul">fn (Expr) mul</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Expr">Expr</a>) mul(b: <a href="#Expr">Expr</a>) -&gt; <a href="#Expr">Expr</a></pre>
+<p>a * b. A Dec product&#39;s scale is the sum of the two.</p>
+</div>
+<h4 id="Expr.div"><a href="#Expr.div">fn (Expr) div</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Expr">Expr</a>) div(b: <a href="#Expr">Expr</a>) -&gt; <a href="#Expr">Expr</a></pre>
+<p>a / b on I64, cut towards zero, and on F64. A Dec quotient is
+div_dec&#39;s, since it has to be rounded.</p>
+</div>
+<h4 id="Expr.neg"><a href="#Expr.neg">fn (Expr) neg</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Expr">Expr</a>) neg() -&gt; <a href="#Expr">Expr</a></pre>
+<p>-a.</p>
+</div>
+<h4 id="Expr.eq"><a href="#Expr.eq">fn (Expr) eq</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Expr">Expr</a>) eq(b: <a href="#Expr">Expr</a>) -&gt; <a href="#Expr">Expr</a></pre>
+<p>Whether a equals b, row by row.</p>
+</div>
+<h4 id="Expr.ne"><a href="#Expr.ne">fn (Expr) ne</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Expr">Expr</a>) ne(b: <a href="#Expr">Expr</a>) -&gt; <a href="#Expr">Expr</a></pre>
+<p>Whether a differs from b.</p>
+</div>
+<h4 id="Expr.lt"><a href="#Expr.lt">fn (Expr) lt</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Expr">Expr</a>) lt(b: <a href="#Expr">Expr</a>) -&gt; <a href="#Expr">Expr</a></pre>
+<p>Whether a is below b. Text compares bytewise, floats as IEEE 754.</p>
+</div>
+<h4 id="Expr.le"><a href="#Expr.le">fn (Expr) le</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Expr">Expr</a>) le(b: <a href="#Expr">Expr</a>) -&gt; <a href="#Expr">Expr</a></pre>
+<p>Whether a is at most b.</p>
+</div>
+<h4 id="Expr.gt"><a href="#Expr.gt">fn (Expr) gt</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Expr">Expr</a>) gt(b: <a href="#Expr">Expr</a>) -&gt; <a href="#Expr">Expr</a></pre>
+<p>Whether a is above b.</p>
+</div>
+<h4 id="Expr.ge"><a href="#Expr.ge">fn (Expr) ge</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Expr">Expr</a>) ge(b: <a href="#Expr">Expr</a>) -&gt; <a href="#Expr">Expr</a></pre>
+<p>Whether a is at least b.</p>
+</div>
+<h4 id="Expr.and"><a href="#Expr.and">fn (Expr) and</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Expr">Expr</a>) and(b: <a href="#Expr">Expr</a>) -&gt; <a href="#Expr">Expr</a></pre>
+<p>Both masks true.</p>
+</div>
+<h4 id="Expr.either"><a href="#Expr.either">fn (Expr) either</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Expr">Expr</a>) either(b: <a href="#Expr">Expr</a>) -&gt; <a href="#Expr">Expr</a></pre>
+<p>Either mask true; or is a keyword.</p>
+</div>
+<h4 id="Expr.not"><a href="#Expr.not">fn (Expr) not</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Expr">Expr</a>) not() -&gt; <a href="#Expr">Expr</a></pre>
+<p>The mask negated.</p>
+</div>
+<h4 id="Expr.abs"><a href="#Expr.abs">fn (Expr) abs</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Expr">Expr</a>) abs() -&gt; <a href="#Expr">Expr</a></pre>
+<p>The absolute value.</p>
+</div>
+<h4 id="Expr.is_null"><a href="#Expr.is_null">fn (Expr) is_null</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Expr">Expr</a>) is_null() -&gt; <a href="#Expr">Expr</a></pre>
+<p>Whether the value is null: a mask with no nulls.</p>
+</div>
+<h4 id="Expr.fill_null"><a href="#Expr.fill_null">fn (Expr) fill_null</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Expr">Expr</a>) fill_null(b: <a href="#Expr">Expr</a>) -&gt; <a href="#Expr">Expr</a></pre>
+<p>a where it is not null, b where it is.</p>
+</div>
+<h4 id="Expr.cast_i64"><a href="#Expr.cast_i64">fn (Expr) cast_i64</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Expr">Expr</a>) cast_i64() -&gt; <a href="#Expr">Expr</a></pre>
+<p>To I64: a float or a decimal cut towards zero, a bool as 0 or 1,
+an instant as its nanoseconds.</p>
+</div>
+<h4 id="Expr.cast_f64"><a href="#Expr.cast_f64">fn (Expr) cast_f64</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Expr">Expr</a>) cast_f64() -&gt; <a href="#Expr">Expr</a></pre>
+<p>To F64, rounded to the nearest float.</p>
+</div>
+<h4 id="Expr.cast_dec"><a href="#Expr.cast_dec">fn (Expr) cast_dec</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Expr">Expr</a>) cast_dec(scale: u32, mode: <a href="math.decimal.html#Rounding">decimal.Rounding</a>) -&gt; <a href="#Expr">Expr</a></pre>
+<p>To Dec of the given scale, rounded as mode says.</p>
+</div>
+<h4 id="Expr.cast_str"><a href="#Expr.cast_str">fn (Expr) cast_str</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Expr">Expr</a>) cast_str() -&gt; <a href="#Expr">Expr</a></pre>
+<p>To Str, each value as format prints it.</p>
+</div>
+<h4 id="Expr.round_dec"><a href="#Expr.round_dec">fn (Expr) round_dec</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Expr">Expr</a>) round_dec(scale: u32, mode: <a href="math.decimal.html#Rounding">decimal.Rounding</a>) -&gt; <a href="#Expr">Expr</a></pre>
+<p>A Dec rounded to the given scale, as mode says.</p>
+</div>
+<h4 id="Expr.div_dec"><a href="#Expr.div_dec">fn (Expr) div_dec</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Expr">Expr</a>) div_dec(b: <a href="#Expr">Expr</a>, scale: u32, mode: <a href="math.decimal.html#Rounding">decimal.Rounding</a>) -&gt; <a href="#Expr">Expr</a></pre>
+<p>a / b on Dec or I64, rounded to the given scale as mode says.</p>
+</div>
+<h4 id="Expr.alias"><a href="#Expr.alias">fn (Expr) alias</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Expr">Expr</a>) alias(name: string) -&gt; <a href="#Expr">Expr</a></pre>
+<p>The same values under another name.</p>
+</div>
+<h4 id="Expr.equals"><a href="#Expr.equals">fn (Expr) equals</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Expr">Expr</a>) equals(b: <a href="#Expr">Expr</a>) -&gt; bool</pre>
+<p>Whether the two trees are the same; a float literal is the same
+as another that is ==.</p>
+</div>
+<h4 id="Expr.format"><a href="#Expr.format">fn (Expr) format</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#Expr">Expr</a>) format() -&gt; string</pre>
+<p>The expression as it is written, as the errors quote it:
+(col(&#34;a&#34;) + lit_i64(1)).gt(col(&#34;b&#34;)).</p>
+</div>
+<h4 id="Expr.output_name"><a href="#Expr.output_name">fn (Expr) output_name</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#Expr">Expr</a>) output_name() -&gt; string</pre>
+<p>The name of the column the expression makes: the first column it
+names, its alias, or &#34;literal&#34;.</p>
+</div>
+<h3 id="When"><a href="#When">struct When</a></h3>
+<pre>pub struct When {
+    // private fields omitted
+}</pre>
+<p>The first part of when(mask).then(a).otherwise(b).</p>
+<h4 id="When.then"><a href="#When.then">fn (When) then</a></h4>
+<div class="method">
+<pre>pub fn (w: <a href="#When">When</a>) then(a: <a href="#Expr">Expr</a>) -&gt; <a href="#Then">Then</a></pre>
+<p>The value where the mask is true.</p>
+</div>
+<h3 id="Then"><a href="#Then">struct Then</a></h3>
+<pre>pub struct Then {
+    // private fields omitted
+}</pre>
+<p>The second part of when(mask).then(a).otherwise(b).</p>
+<h4 id="Then.otherwise"><a href="#Then.otherwise">fn (Then) otherwise</a></h4>
+<div class="method">
+<pre>pub fn (t: <a href="#Then">Then</a>) otherwise(b: <a href="#Expr">Expr</a>) -&gt; <a href="#Expr">Expr</a></pre>
+<p>The value elsewhere.</p>
 </div>
 </main>
 

@@ -47,7 +47,8 @@ text, and Row.decimal and Row.time read them back.</p>
 <p>A statement holds its connection: the database is closed when the
 Conn and every Rows and Stmt made from it are gone, statements
 first, so nothing can use a handle the library has freed. A text of
-more than one statement is refused rather than run in part.</p>
+more than one statement is refused rather than run in part; sql.migrate splits one
+first, by SQLite&#39;s own rule (sqlite3_complete).</p>
 <p>SQLite does its work inside the call. A statement that runs for
 long keeps its thread and not its worker: the runtime gives the
 worker&#39;s queues to another thread after a hundred microseconds when

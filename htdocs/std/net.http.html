@@ -34,7 +34,8 @@ Content-Length, chunked and close-delimited bodies, and a server
 that keeps connections alive and hands each request to a Handler.
 Bodies are strings held whole; Client.open and read_response_head give
 a response&#39;s body as a Body instead, a Reader of it as it arrives, in
-constant memory however long it is. This package speaks http:// only and
+constant memory however long it is, and a handler&#39;s streaming
+response is made as it is sent. This package speaks http:// only and
 links nothing; <code>https</code> is the same client and server over TLS, built
 from what is exported here for any transport: outgoing, exchange_on,
 redirected, deadline and read_response_head for a client, keeper and serve_stream for a
@@ -79,6 +80,7 @@ the same of a connection a client dialed.</p>
 <li><a href="#limits"><code>pub fn limits() -&gt; Limits</code></a></li>
 <li><a href="#headers"><code>pub fn headers() -&gt; Headers</code></a></li>
 <li><a href="#request"><code>pub fn request(method: string, target: string, body: string) -&gt; Result[Request, Error]</code></a></li>
+<li><a href="#streaming"><code>pub fn streaming[P: Producer + shareable](status: int, content_type: string, p: own P) -&gt; Response</code></a></li>
 <li><a href="#response"><code>pub fn response(status: int, body: string) -&gt; Response</code></a></li>
 <li><a href="#typed"><code>pub fn typed(status: int, content_type: string, body: string) -&gt; Response</code></a></li>
 <li><a href="#redirect"><code>pub fn redirect(status: int, location: string) -&gt; Response</code></a></li>
@@ -136,12 +138,14 @@ the same of a connection a client dialed.</p>
 </li>
 <li><a href="#Response"><code>pub struct Response { ... }</code></a>
 <ul>
+<li><a href="#Response.is_streaming"><code>pub fn (r: Response) is_streaming() -&gt; bool</code></a></li>
 <li><a href="#Response.ok"><code>pub fn (r: Response) ok() -&gt; bool</code></a></li>
 <li><a href="#Response.take_over"><code>pub fn (r: mut Response) take_over() -&gt; Taking</code></a></li>
 <li><a href="#Response.wants_take_over"><code>pub fn (r: Response) wants_take_over() -&gt; bool</code></a></li>
 <li><a href="#Response.refuse_take_over"><code>pub fn (r: mut Response) refuse_take_over() -&gt; bool</code></a></li>
 </ul>
 </li>
+<li><a href="#Producer"><code>pub interface Producer { ... }</code></a></li>
 <li><a href="#Body"><code>pub struct Body[R: io.Reader] { ... }</code></a>
 <ul>
 <li><a href="#Body.next"><code>pub fn (b: mut Body[R]) next(max: size) -&gt; Result[string, Error]</code></a></li>
@@ -245,6 +249,18 @@ a body of 1 MiB. A message at its limits is under 2 MiB held.</p>
 <h3 id="request"><a href="#request">fn request</a></h3>
 <pre>pub fn request(method: string, target: string, body: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Request">Request</a>, <a href="#Error">Error</a>]</pre>
 <p>A request to send: the target is an absolute URL.</p>
+<h3 id="streaming"><a href="#streaming">fn streaming</a></h3>
+<pre>pub fn streaming[P: <a href="#Producer">Producer</a> + shareable](status: int, content_type: string, p: own P) -&gt; <a href="#Response">Response</a></pre>
+<p>A response whose body p makes after the head is written, for as
+long as it likes: progress, a log&#39;s tail, server-sent events. Each
+piece goes out as one chunk, at once; an empty piece sends
+nothing, and None ends the body. A producer that fails ends the
+connection without the last chunk, which the client reads as a body
+cut short, and the error is logged. To an HTTP/1.0 client the body
+goes unframed and the connection closes after it; for a HEAD, a
+204, a 304 or a 1xx p is not asked for anything. The server&#39;s
+write_timeout is for each piece, not for the body. The trailers of
+the response follow the last chunk.</p>
 <h3 id="response"><a href="#response">fn response</a></h3>
 <pre>pub fn response(status: int, body: string) -&gt; <a href="#Response">Response</a></pre>
 <p>A response with the standard reason phrase for the status.</p>
@@ -306,7 +322,8 @@ the body. A response with trailers goes chunked instead, without a
 length, the body in one chunk and the trailers after the last,
 unless head or the status leave no body for them to follow. It
 writes what it is given: check_response says whether that is fit
-to send.</p>
+to send. Of a streaming response it is the head, chunked, and the
+chunks are the server&#39;s to write.</p>
 <h3 id="check_response"><a href="#check_response">fn check_response</a></h3>
 <pre>pub fn check_response(resp: <a href="#Response">Response</a>) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
 <p>Whether a response can be sent as one response and nothing else: a
@@ -315,7 +332,9 @@ header, names that are tokens, no Transfer-Encoding, a
 Content-Length, if the handler set one, that is a number, and
 trailers held to the rules of headers, none of them a field that
 frames the message (Content-Length, Transfer-Encoding, Host,
-Content-Type and their kin).</p>
+Content-Type and their kin). A streaming response has neither a
+Content-Length nor a body of its own, and does not take the
+connection over.</p>
 <h3 id="write_response"><a href="#write_response">fn write_response</a></h3>
 <pre>pub fn write_response[W: <a href="io.html#Writer">io.Writer</a>](w: mut W, resp: <a href="#Response">Response</a>, head: bool) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
 <p>Writes format_response(resp, head), once check_response has passed
@@ -542,6 +561,11 @@ the protocol the peer spoke, headers and the body.</p>
 }</pre>
 <p>A response: the status, its reason phrase, headers, the body and
 its trailers.</p>
+<h4 id="Response.is_streaming"><a href="#Response.is_streaming">fn (Response) is_streaming</a></h4>
+<div class="method">
+<pre>pub fn (r: <a href="#Response">Response</a>) is_streaming() -&gt; bool</pre>
+<p>Whether the body of the response is made as it is sent (streaming).</p>
+</div>
 <h4 id="Response.ok"><a href="#Response.ok">fn (Response) ok</a></h4>
 <div class="method">
 <pre>pub fn (r: <a href="#Response">Response</a>) ok() -&gt; bool</pre>
@@ -574,6 +598,16 @@ will be none, wait() returning None, and whether anybody did. For
 a server that cannot hand its connection over, which then answers
 with something else.</p>
 </div>
+<h3 id="Producer"><a href="#Producer">interface Producer</a></h3>
+<pre>pub interface Producer {
+    /// The next piece of the body, or None at its end. The server asks
+    /// for a piece only once the one before is written, so a producer
+    /// goes at the speed its client reads. stop closes when the server
+    /// stops: a producer that waits for what to send waits on it too.
+    fn next(mut, stop: chan ()) -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#Option">Option</a>[string], <a href="#Error">Error</a>]
+}</pre>
+<p>What makes the body of a streaming response a piece at a time, as
+it is sent: see streaming.</p>
 <h3 id="Body"><a href="#Body">struct Body</a></h3>
 <pre>pub struct Body[R: <a href="io.html#Reader">io.Reader</a>] {
     // private fields omitted
