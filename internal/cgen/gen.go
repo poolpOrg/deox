@@ -41,6 +41,7 @@ type Gen struct {
 	bridge      bool                 // the LLVM backend: user functions are IR, this unit bridges to them
 	ll          *llGen
 	callbacks   map[*fnInst]string     // C-callable trampolines by target
+	packedFns   map[*ast.FuncDecl]bool // llKeepsInC's answers
 	plainThunks map[*fnInst]string     // closure code of named functions used as values
 	lastThunk   string                 // the C function of the closure genClosure built last
 	testErrs    map[*types.Func]string // per @test function: the C that formats the error it returned
@@ -203,6 +204,7 @@ func generatePackages(info *checker.Info, tests, debug, exact bool, cov *coverPl
 		} else if p.IsMain && mainFn == nil {
 			return nil, &Error{"no main function"}
 		}
+		g.seedExports()
 		g.emitGlobals()
 		g.drain()
 		if len(g.errs) > 0 {
@@ -366,6 +368,7 @@ func generate(info *checker.Info, tests bool, cov *coverPlan) (string, error) {
 	} else if mainFn == nil {
 		return "", &Error{"no main function"}
 	}
+	g.seedExports()
 	g.emitGlobals()
 	g.drain()
 	if len(g.errs) > 0 {
@@ -1152,7 +1155,7 @@ func (g *Gen) defineType(t types.Type, key, name string) {
 			for _, f := range u.Fields {
 				fmt.Fprintf(&sb, "\t%s %s;\n", g.cType(f.Type), fieldC(f.Name))
 			}
-			sb.WriteString("};\n")
+			sb.WriteString("}" + structAttrC(x) + ";\n")
 		case *types.Enum:
 			fmt.Fprintf(&sb, "struct %s {\n\tuint32_t tag;\n", name)
 			hasPayload := false
@@ -1934,6 +1937,9 @@ func (g *Gen) signatureC(inst *fnInst) string {
 		sb.WriteString("static ")
 	}
 	sb.WriteString(g.inlineAttrC(inst))
+	if inst.fn != nil && inst.fn.Decl != nil {
+		sb.WriteString(sectionAttrC(inst.fn.Decl.Attrs))
+	}
 	fmt.Fprintf(&sb, "%s %s(", g.resultCType(sig), inst.name)
 	var params []string
 	// A large borrowed parameter is the address of the caller's value,
@@ -1991,6 +1997,23 @@ func (g *Gen) inlineAttrC(inst *fnInst) string {
 		return "__attribute__((noinline)) "
 	}
 	return ""
+}
+
+// structAttrC is what @packed and @align(n) ask of a @c struct, as C
+// spells it (docs/freestanding.md).
+func structAttrC(n *types.Named) string {
+	o := n.Origin()
+	var attrs []string
+	if o.Attrs["packed"] {
+		attrs = append(attrs, "packed")
+	}
+	if o.Align > 0 {
+		attrs = append(attrs, fmt.Sprintf("aligned(%d)", o.Align))
+	}
+	if len(attrs) == 0 {
+		return ""
+	}
+	return " __attribute__((" + strings.Join(attrs, ", ") + "))"
 }
 
 // isProgramMain reports whether f is the main function of the main
@@ -2449,6 +2472,9 @@ func (g *Gen) globalVar(v *types.Var) *cvar {
 		return nil
 	}
 	cv := &cvar{v: v, name: externalGlobal(v), typ: v.Type}
+	if x := g.varExport(v); x != "" {
+		cv.name = x
+	}
 	g.globals[v] = cv
 	ct := g.cType(v.Type)
 	if g.staticGlobal(v) != nil && !g.valueDecl(v).Mutable {
@@ -2530,20 +2556,35 @@ func (g *Gen) emitGlobals() {
 		if v.Pkg != pkg {
 			pkg, ran = v.Pkg, false
 		}
+		vd := d.Decl.(*ast.ValueDecl)
 		name := g.uniqueName("dxg_" + sanitize(v.Name()))
 		if g.pkg != nil {
 			name = externalGlobal(v)
 		}
+		link, attrs := linkage, varAttrC(vd)
+		if x := exportName(vd.Attrs); x != "" {
+			// C reads and writes it under that name.
+			name, link = x, ""
+		}
 		cv := &cvar{v: v, name: name, typ: v.Type}
 		g.globals[v] = cv
-		vd := d.Decl.(*ast.ValueDecl)
 		c := g.staticGlobal(v)
 		if c == nil {
 			c = g.scalarConst(v)
 		}
-		if vd.Mutable && ran {
+		placed := hasAttrNamed(vd.Attrs, "section") || hasAttrNamed(vd.Attrs, "export")
+		if _, scalar := v.Type.(*types.Basic); c == nil && placed && scalar {
+			// A placed mut number with a constant value: data too.
+			if k := g.constGlobal(v); k != nil && (k.kind == constInt || k.kind == constFloat || k.kind == constBool) {
+				c = k
+			}
+		}
+		if vd.Mutable && ran && !placed {
 			// An earlier initialiser may have stored into this variable,
 			// and its own, running now, overwrites that as it always did.
+			// A value placed or exported for its host is in the object
+			// with its value, which the host may read before any
+			// initialiser runs.
 			c = nil
 		}
 		if c != nil {
@@ -2555,13 +2596,19 @@ func (g *Gen) emitGlobals() {
 				qual = "const "
 				cv.readOnly(ct)
 			}
-			fmt.Fprintf(&g.data, "%s%s%s %s = %s;\n", linkage, qual, ct, name, g.constInit(c))
+			fmt.Fprintf(&g.data, "%s%s%s %s%s = %s;\n", link, qual, ct, name, attrs, g.constInit(c))
 			continue
+		}
+		if placed && vd.Value != nil {
+			// The host may read it before dx_start runs any
+			// initialiser, and an initialiser would overwrite what the
+			// host stored in it.
+			g.errorf("%s: %s is placed for its host with @export or @section, so its value must be in the object before any code runs, and it is not a constant: write a literal, and set the rest from code", d.File, v.Name())
 		}
 		// Not among the forward declarations: a variable of a struct
 		// type that is not complete yet is an error in ISO C when its
 		// linkage is internal, and clang says so.
-		fmt.Fprintf(&g.vars, "%s%s %s;\n", linkage, g.cType(v.Type), name)
+		fmt.Fprintf(&g.vars, "%s%s %s%s;\n", link, g.cType(v.Type), name, attrs)
 		if vd.Value == nil {
 			continue
 		}

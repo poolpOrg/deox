@@ -1,0 +1,372 @@
+package checker
+
+import (
+	"strconv"
+
+	"github.com/poolpOrg/deox/internal/ast"
+	"github.com/poolpOrg/deox/internal/token"
+	"github.com/poolpOrg/deox/internal/types"
+)
+
+// Layout and placement (docs/freestanding.md, step 4): @packed and
+// @align(n) on a @c struct, @align(n) on a package-level value, and
+// @section("name") and @export("name") on a function or a
+// package-level value. What a page table, a descriptor table or a
+// boot entry needs, and what a host's link script or C code names.
+
+// maxAlign bounds @align: a 64 KiB translation granule is the largest
+// alignment a table needs, and anything larger belongs in a link
+// script.
+const maxAlign = 64 << 10
+
+// AttrString is the string literal an attribute takes, @section(".x")
+// or @export("name"), and whether there is one.
+func AttrString(attrs []*ast.Attr, name string) (string, bool) {
+	for _, a := range attrs {
+		if a.Name != name || len(a.Args) != 1 {
+			continue
+		}
+		if lit, ok := a.Args[0].(*ast.BasicLit); ok && lit.Kind == token.STRING {
+			if s, err := strconv.Unquote(lit.Lit); err == nil {
+				return s, true
+			}
+			return lit.Lit, true
+		}
+	}
+	return "", false
+}
+
+// AttrAlign is the n of @align(n), or 0.
+func AttrAlign(attrs []*ast.Attr) int64 {
+	for _, a := range attrs {
+		if a.Name != "align" || len(a.Args) != 1 {
+			continue
+		}
+		if lit, ok := a.Args[0].(*ast.BasicLit); ok && lit.Kind == token.INT {
+			if n, err := strconv.ParseInt(stripUnderscores(lit.Lit), 0, 64); err == nil {
+				return n
+			}
+		}
+	}
+	return 0
+}
+
+func stripUnderscores(s string) string {
+	b := make([]byte, 0, len(s))
+	for i := 0; i < len(s); i++ {
+		if s[i] != '_' {
+			b = append(b, s[i])
+		}
+	}
+	return string(b)
+}
+
+func attrOf(attrs []*ast.Attr, name string) *ast.Attr {
+	for _, a := range attrs {
+		if a.Name == name {
+			return a
+		}
+	}
+	return nil
+}
+
+// checkAlignArg checks the n of @align(n): a power of two written as
+// an integer literal, at most maxAlign.
+func (c *Checker) checkAlignArg(a *ast.Attr) int64 {
+	n := AttrAlign([]*ast.Attr{a})
+	if n == 0 {
+		c.errorf(a.At, "@align takes an alignment in bytes, an integer literal: @align(4096)")
+		return 0
+	}
+	if n&(n-1) != 0 || n > maxAlign {
+		c.errorf(a.At, "@align(%d) is not an alignment: write a power of two from 1 to %d", n, maxAlign)
+		return 0
+	}
+	return n
+}
+
+// checkNameArg checks the string of @section or @export: what an
+// assembler takes for a name.
+func (c *Checker) checkNameArg(a *ast.Attr, ident bool) (string, bool) {
+	s, ok := AttrString([]*ast.Attr{a}, a.Name)
+	if !ok {
+		c.errorf(a.At, "@%s takes a name, as a string literal: @%s(%q)", a.Name, a.Name, map[bool]string{true: "kernel_main", false: ".text.boot"}[ident])
+		return "", false
+	}
+	valid := s != ""
+	for i := 0; i < len(s) && valid; i++ {
+		b := s[i]
+		switch {
+		case b >= 'a' && b <= 'z', b >= 'A' && b <= 'Z', b == '_':
+		case b >= '0' && b <= '9':
+			valid = i > 0 || !ident
+		case b == '.' || b == '$' || b == '-':
+			valid = !ident
+		default:
+			valid = false
+		}
+	}
+	if !valid {
+		if ident {
+			c.errorf(a.At, "@export(%q) is not a C name: write letters, digits and _, not starting with a digit", s)
+		} else {
+			c.errorf(a.At, "@section(%q) is not a section name: write letters, digits, '.', '_', '$' and '-'", s)
+		}
+		return "", false
+	}
+	if ident && (len(s) >= 2 && s[:2] == "dx" || s == "main") {
+		c.errorf(a.At, "@export(%q) would take a name the runtime defines: names starting with dx and main are its own; choose another", s)
+		return "", false
+	}
+	return s, true
+}
+
+// checkExportName records an exported symbol, which the whole program
+// shares one namespace for.
+func (c *Checker) checkExportName(a *ast.Attr, name string) {
+	if c.exports == nil {
+		c.exports = map[string]token.Pos{}
+	}
+	if prev, ok := c.exports[name]; ok {
+		c.errorf(a.At, "@export(%q) is also written at %s: a C symbol names one thing; rename one", name, prev)
+		return
+	}
+	c.exports[name] = a.At
+}
+
+// checkStructLayout checks @packed and @align(n) on a struct once every
+// type has its fields: both lay out a C struct, and a field of a packed
+// one may lie at any address, so it is a number, a pointer or a value
+// of alignment 1, which code reaches whole and never through a pointer
+// (checkPackedAddr).
+func (c *Checker) checkStructLayout(p *pkg, d *ast.StructDecl) {
+	packed, align := attrOf(d.Attrs, "packed"), attrOf(d.Attrs, "align")
+	if packed == nil && align == nil {
+		return
+	}
+	n := c.namedOf(p, d.Name)
+	if n == nil {
+		return
+	}
+	st, ok := n.Underlying().(*types.Struct)
+	if !ok {
+		return
+	}
+	if !hasAttr(d.Attrs, "c") {
+		a := packed
+		if a == nil {
+			a = align
+		}
+		c.errorf(a.At, "@%s lays out a C struct: write @c @%s struct %s", a.Name, a.Name, d.Name)
+		return
+	}
+	if packed != nil && len(packed.Args) > 0 {
+		c.errorf(packed.At, "@packed takes nothing: every field is placed at the next byte; @align(n) raises the struct's own alignment")
+	}
+	if packed != nil {
+		for i, f := range st.Fields {
+			if !packedField(f.Type) {
+				c.errorf(d.Fields[i].Type.Pos(), "field %s of the @packed struct %s is %s, which may lie at any address there and would be reached through a misaligned pointer: a field of a packed struct is a number, a bool, a raw pointer, or a @packed struct or an array of bytes", f.Name, d.Name, f.Type)
+			}
+		}
+	}
+	if align == nil {
+		return
+	}
+	want := c.checkAlignArg(align)
+	if want == 0 {
+		return
+	}
+	if packed == nil {
+		if nat := naturalAlign(n); want < nat {
+			c.errorf(align.At, "@align(%d) is below the %d bytes %s needs, and @align only raises an alignment: write @align(%d) or more, or @packed to place the fields at any byte", want, nat, d.Name, nat)
+			return
+		}
+	}
+	n.Align = want
+}
+
+// packedField reports whether a value of type t may lie at any address
+// in a packed struct: a scalar, which code reads and writes whole, or a
+// value whose own alignment is 1.
+func packedField(t types.Type) bool {
+	switch x := types.Underlying(t).(type) {
+	case *types.Basic:
+		return x.IsNumeric() || x.Kind == types.Bool || x.Kind == types.Rune
+	case *types.Ptr:
+		return true
+	case *types.Signature:
+		return x.Extern != ""
+	}
+	return alignOne(t)
+}
+
+// alignOne reports whether t has alignment 1: a byte, a bool, a packed
+// struct with no @align above 1, or an array of those.
+func alignOne(t types.Type) bool {
+	switch x := types.Underlying(t).(type) {
+	case *types.Basic:
+		return x.Kind == types.U8 || x.Kind == types.I8 || x.Kind == types.Bool
+	case *types.Array:
+		return alignOne(x.Elem)
+	case *types.Struct:
+		n, ok := t.(*types.Named)
+		return ok && n.Origin().Attrs["packed"] && n.Origin().Align <= 1
+	}
+	return false
+}
+
+// naturalAlign is a struct's alignment as C lays it out without
+// attributes, for the types a @c struct holds; 1 where it cannot tell,
+// which asks nothing of @align.
+func naturalAlign(t types.Type) int64 {
+	if n, ok := t.(*types.Named); ok && n.Origin().Align > 0 {
+		if n.Origin().Attrs["packed"] {
+			return n.Origin().Align
+		}
+	}
+	switch x := types.Underlying(t).(type) {
+	case *types.Basic:
+		switch x.Kind {
+		case types.U8, types.I8, types.Bool:
+			return 1
+		case types.U16, types.I16:
+			return 2
+		case types.U32, types.I32, types.F32, types.Rune:
+			return 4
+		case types.U128, types.I128:
+			return 16
+		}
+		return 8
+	case *types.Ptr, *types.Signature:
+		return 8
+	case *types.Array:
+		return naturalAlign(x.Elem)
+	case *types.Struct:
+		if n, ok := t.(*types.Named); ok && n.Origin().Attrs["packed"] {
+			return 1
+		}
+		a := int64(1)
+		for _, f := range x.Fields {
+			if fa := naturalAlign(f.Type); fa > a {
+				a = fa
+			}
+		}
+		if n, ok := t.(*types.Named); ok && n.Origin().Align > a {
+			a = n.Origin().Align
+		}
+		return a
+	}
+	return 1
+}
+
+// checkFuncPlacement checks @section and @export on a function once its
+// signature is known. An exported function is called by C under its
+// name, so it is what a callback is: top-level, not generic, with C's
+// representation throughout (SPEC §9).
+func (c *Checker) checkFuncPlacement(fd *funcDecl) {
+	d, f := fd.decl, fd.obj
+	if a := attrOf(d.Attrs, "section"); a != nil {
+		c.checkNameArg(a, false)
+	}
+	a := attrOf(d.Attrs, "export")
+	if a == nil {
+		return
+	}
+	name, ok := c.checkNameArg(a, true)
+	if !ok {
+		return
+	}
+	switch {
+	case d.Receiver != nil || d.Owner != nil:
+		c.errorf(a.At, "@export names a top-level function for C, and %s is a method: export a function that calls it", d.Name)
+		return
+	case len(d.TypeParams) > 0:
+		c.errorf(a.At, "@export names one function for C, and %s is generic: export a function that calls one instance of it", d.Name)
+		return
+	case f.Extern != "" || f.Builtin:
+		c.errorf(a.At, "@export names a function written here, and %s is not: remove it", d.Name)
+		return
+	case hasAttr(d.Attrs, "test") || hasAttr(d.Attrs, "bench") || hasAttr(d.Attrs, "fuzz"):
+		c.errorf(a.At, "@export names a function for C, and a test is the test runner's: remove it")
+		return
+	}
+	if sig := f.Sig; sig != nil {
+		for _, p := range sig.Params {
+			if p.Mode == ast.Mut {
+				c.errorf(a.At, "@export: parameter %s of %s is mut, and C passes by value: take a raw pointer, *mut T", p.Name, d.Name)
+				return
+			}
+			if !types.IsTrivial(p.Type) {
+				c.errorf(a.At, "@export: parameter %s of %s is %s, which C cannot hold: a parameter has C's representation, a number, a raw pointer or a @c struct", p.Name, d.Name, p.Type)
+				return
+			}
+		}
+		if sig.Result != nil && (!types.IsTrivial(sig.Result) || sig.ResultBorrow) {
+			c.errorf(a.At, "@export: %s returns %s, which C cannot hold: return a value with C's representation", d.Name, sig.Result)
+			return
+		}
+	}
+	c.checkExportName(a, name)
+}
+
+// checkValuePlacement checks @align, @section and @export on a
+// package-level value once its type is known. Each makes the value a
+// symbol of its own in the object, so it is a value with C's
+// representation, and an exported one is what C reads and writes under
+// that name.
+func (c *Checker) checkValuePlacement(vd *valueDecl) {
+	d, v := vd.decl, vd.obj
+	if a := attrOf(d.Attrs, "align"); a != nil {
+		c.checkAlignArg(a)
+	}
+	if a := attrOf(d.Attrs, "section"); a != nil {
+		c.checkNameArg(a, false)
+	}
+	a := attrOf(d.Attrs, "export")
+	if a != nil {
+		if name, ok := c.checkNameArg(a, true); ok {
+			c.checkExportName(a, name)
+		}
+	}
+	if v.Type == nil || hasAttr(d.Attrs, "embed") {
+		return
+	}
+	for _, name := range []string{"align", "section", "export"} {
+		if a := attrOf(d.Attrs, name); a != nil && !types.IsTrivial(v.Type) {
+			c.errorf(a.At, "@%s places %s in the object as C sees it, and %s has no C representation: a number, an array, a raw pointer or a @c struct", name, d.Name, v.Type)
+			return
+		}
+	}
+}
+
+// checkPackedAddr refuses &x.f where f is a field of a @packed struct
+// whose type needs more than one byte's alignment: the pointer would be
+// misaligned, which C and LLVM both take to be undefined.
+func (c *Checker) checkPackedAddr(e ast.Expr, at token.Pos) {
+	sel, ok := unparenExpr(e).(*ast.SelectorExpr)
+	if !ok {
+		return
+	}
+	s := c.info.Selections[sel]
+	if s == nil || s.Kind != SelField || s.Field == nil {
+		return
+	}
+	rt := s.Recv
+	for {
+		switch x := rt.(type) {
+		case *types.Ref:
+			rt = x.Elem
+			continue
+		case *types.Ptr:
+			rt = x.Elem
+			continue
+		}
+		break
+	}
+	n, ok := rt.(*types.Named)
+	if !ok || !n.Origin().Attrs["packed"] || alignOne(s.Field.Type) {
+		return
+	}
+	c.errorf(at, "%s is a field of the @packed struct %s and may lie at any address: a pointer to it would be misaligned. Copy it out, let v = %s, and store it back", exprString(sel), n, exprString(sel))
+}

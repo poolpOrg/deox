@@ -1,0 +1,14 @@
+// Compresses a file with zstd: TestBoot's initrd, made by the language
+// whose decompressor the kernel runs. mkinitrd IN OUT.
+import "compress/zstd"
+import "os"
+
+fn main() {
+    let args = os.args()
+    if args.len() != 3 {
+        eprint("usage: mkinitrd IN OUT")
+        os.exit(2)
+    }
+    let data = os.read_file(args[1]) or panic("reading the archive")
+    os.write_file(args[2], zstd.compress(data, 3)) or panic("writing the initrd")
+}

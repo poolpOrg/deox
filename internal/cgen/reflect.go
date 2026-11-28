@@ -207,14 +207,20 @@ func (g *Gen) genMatchType(x *ast.MatchExpr, consume bool) string {
 }
 
 // genArenaMake emits a.make(T{...}): room for a T in the arena, the
-// literal built into it, and the pointer, which is what borrow T is.
+// literal built into it, and the pointer, which is what borrow T is. A
+// T that owns storage, a string or a list in a field, goes on the
+// arena's drop list, which its reset and its release run.
 func (g *Gen) genArenaMake(x *ast.CallExpr, am *checker.ArenaMake) string {
 	sel := x.Fun.(*ast.SelectorExpr)
 	ct := g.cType(am.Type)
 	a := g.genExpr(sel.X, false)
+	ar := fmt.Sprintf("(dx_arena *)(uintptr_t)%s.%s", a, fieldC("raw"))
 	p := g.tmp("an")
-	g.w("%s *%s = (%s *)dx_arena_alloc((dx_arena *)(uintptr_t)%s.%s, sizeof(%s), _Alignof(%s));", ct, p, ct, a, fieldC("raw"), ct, ct)
+	g.w("%s *%s = (%s *)dx_arena_alloc(%s, sizeof(%s), _Alignof(%s));", ct, p, ct, ar, ct, ct)
 	g.w("*%s = %s;", p, g.genExpr(x.Args[0].Value, true))
+	if fn := g.dropFn(am.Type); fn != "" {
+		g.w("dx_arena_defer(%s, %s, (void (*)(void *))%s);", ar, p, fn)
+	}
 	return p
 }
 

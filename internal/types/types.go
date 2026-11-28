@@ -204,6 +204,7 @@ type Field struct {
 	Name string
 	Type Type
 	Pub  bool
+	Mut  bool  // a mut field of an @arena struct: assigned whole through a borrow (docs/arenas.md)
 	Tags []Tag // @tag(KEY, VALUE), in the order written
 }
 
@@ -348,9 +349,11 @@ type Named struct {
 	underlying Type
 	methods    map[string]*Func
 	Attrs      map[string]bool
-	instances  map[string]*Named
-	assoc      map[string]Type
-	assocFns   map[string]*Func // functions declared on the type: T.name(...)
+	// Align is the n of @align(n) on a @c struct, 0 without one.
+	Align     int64
+	instances map[string]*Named
+	assoc     map[string]Type
+	assocFns  map[string]*Func // functions declared on the type: T.name(...)
 }
 
 // NewNamed creates an uninstantiated named type; its underlying type is set
@@ -519,7 +522,8 @@ func (t *Signature) String() string {
 	sb.WriteString(")")
 	if t.Result != nil {
 		sb.WriteString(" -> ")
-		if t.ResultBorrow {
+		if t.ResultBorrow && !IsArenaView(t.Result) {
+			// borrow Node and Option[borrow Node] say so themselves.
 			sb.WriteString("borrow ")
 		}
 		sb.WriteString(t.Result.String())
@@ -1667,6 +1671,16 @@ func reaches(from, to *Named, reach map[*Named]map[*Named]bool, seen map[*Named]
 func IsArenaType(t Type) bool {
 	n, ok := t.(*Named)
 	return ok && n.Origin().Attrs["arena"]
+}
+
+// IsArenaView reports whether t is `borrow T` or `Option[borrow T]`: a
+// view of an arena, which its type says.
+func IsArenaView(t Type) bool {
+	if ArenaPtr(t) != nil {
+		return true
+	}
+	n, ok := t.(*Named)
+	return ok && n.Obj != nil && n.Obj.Name() == "Option" && n.Obj.Pkg != nil && n.Obj.Pkg.Name == "prelude" && len(n.Args) == 1 && ArenaPtr(n.Args[0]) != nil
 }
 
 // ArenaPtr returns t as a borrow of an arena's value, `borrow T`, or nil.

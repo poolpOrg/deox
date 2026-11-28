@@ -146,6 +146,7 @@ type Field struct {
 	At    token.Pos
 	Attrs []*Attr // @tag(...), before a struct's field (docs/reflection.md)
 	Pub   bool
+	Mut   bool   // `mut name: T`, a field of an @arena struct assigned through a borrow
 	Name  string // may be empty in an enum variant payload
 	Type  Type
 }

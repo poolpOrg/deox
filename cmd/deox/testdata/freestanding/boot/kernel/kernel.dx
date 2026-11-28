@@ -1,0 +1,55 @@
+// The deoxlang half of the kernels TestBoot boots under qemu
+// (docs/freestanding.md, step 5). The boot code, in assembly, turns
+// paging on over the tables this package exports, and the host, in C,
+// finds the initrd the boot loader loaded and sets initrd_base and
+// initrd_len before it calls dx_start. main decompresses the initrd,
+// a zstd-compressed tar archive, prints its listing to the serial
+// port, and then overflows a u8 on purpose: the panic's message must
+// reach the serial port too.
+import "archive/tar"
+import "atomic"
+import "compress/zstd"
+import "ffi"
+import "io"
+
+/// Where the boot loader put the initrd, and its length in bytes; the
+/// host sets both.
+@export("initrd_base") mut initrd_base: size = 0
+@export("initrd_len") mut initrd_len: size = 0
+
+/// The bytes written to the serial port so far, counted as uart_putc
+/// writes them.
+mut sent: u64 = 0
+
+fn count_sent() {
+    unsafe { discard atomic.fetch_add(&sent, 1, atomic.Order.Relaxed) }
+}
+
+fn main() {
+    mut packed = ""
+    unsafe {
+        packed = ffi.string_from(ffi.as_void[u8](ffi.ptr_at[u8](initrd_base)), initrd_len)
+    }
+    let data = zstd.decompress(packed) or panic("the initrd is not zstd")
+    print(f"initrd: {data.len()} bytes of tar")
+    mut r = tar.reader(io.string_reader(data))
+    mut members = 0
+    mut bytes: size = 0
+    loop {
+        let next = r.next() or panic("the initrd is not a tar archive")
+        match next {
+            Some(h) => {
+                print(f"{h.mode:o} {h.size:6} {h.name}")
+                members += 1
+                bytes += h.size
+            }
+            None    => break
+        }
+    }
+    unsafe {
+        print(f"{members} members, {bytes} bytes; {atomic.load(&sent, atomic.Order.Acquire)} bytes sent before this line")
+    }
+    // One member per byte to spare: three members overflow it.
+    let room: u8 = 253
+    print(f"{room + u8(members)}")
+}

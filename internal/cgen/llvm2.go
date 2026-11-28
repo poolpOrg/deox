@@ -363,6 +363,11 @@ func (l *llGen) subject(e ast.Expr, own bool) (ptr string, owned bool, t types.T
 		ptr, st := l.handleSubject(e)
 		return ptr, false, st
 	}
+	if l.g.info.MatchArena[e] {
+		// borrow T of an @arena enum: the pointer is where it lies.
+		v := l.expr(e, nil)
+		return v.v, false, types.ArenaPtr(t).Elem
+	}
 	if sel, ok := unparen(e).(*ast.SelectorExpr); ok && !isTrivial(t) {
 		// A field of a temporary is a temporary: the bindings own its
 		// payloads, and what is left of it is dropped (takeApart).
@@ -374,6 +379,13 @@ func (l *llGen) subject(e ast.Expr, own bool) (ptr string, owned bool, t types.T
 		v := l.expr(e, nil)
 		if own {
 			l.consume(v, e)
+		} else if v.tmp != nil && !isTrivial(t) && !l.g.info.Borrowed[e] {
+			// A temporary subject, an Option of a handle from a call
+			// say: the bindings take the payloads, as they do for a
+			// temporary in memory below, instead of borrowing from a
+			// value that is dropped with the statement.
+			v.tmp.live = false
+			own = true
 		}
 		p := l.allocaFor(t, "subj")
 		l.store(t, p, v.v)

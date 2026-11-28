@@ -509,7 +509,11 @@ func (b *builder) structType(s *source, d *ast.StructDecl) {
 			p.text("    ")
 			p.attrs(f.Attrs)
 		}
-		p.text("    " + pub(f.Pub) + f.Name + ": ")
+		mut := ""
+		if f.Mut {
+			mut = "mut "
+		}
+		p.text("    " + pub(f.Pub) + mut + f.Name + ": ")
 		p.typ(f.Type)
 		p.text("\n")
 	}

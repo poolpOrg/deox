@@ -1,0 +1,66 @@
+// What each operation returns and leaves, at every width and order.
+// That the order reaches the instruction is cgen's TestMemOpsCode;
+// atomicity under contention is sync's tests, over AtomicInt.
+
+@test fn load_and_store() {
+    mut x: u8 = 0
+    mut y: i16 = 0
+    mut z: u32 = 0
+    mut w: int = 0
+    unsafe {
+        store(&x, 200, Order.Relaxed)
+        store(&y, -300, Order.Release)
+        store(&z, 4_000_000_000, Order.SeqCst)
+        store(&w, -5, Order.Relaxed)
+        assert(load(&x, Order.Relaxed) == 200, "u8")
+        assert(load(&y, Order.Acquire) == -300, "i16")
+        assert(load(&z, Order.SeqCst) == 4_000_000_000, "u32")
+        assert(load(&w, Order.Acquire) == -5, "int")
+    }
+    assert(x == 200 && y == -300 && z == 4_000_000_000 && w == -5, "stored where they were pointed")
+}
+
+@test fn swap_returns_what_it_replaced() {
+    mut x: u64 = 7
+    unsafe {
+        assert(swap(&x, 9, Order.AcqRel) == 7, "the old value")
+        assert(swap(&x, 11, Order.Relaxed) == 9, "and again")
+    }
+    assert(x == 11, "the new value")
+}
+
+@test fn fetch_add_returns_the_old_value_and_wraps() {
+    mut n: i32 = 40
+    mut b: u8 = 250
+    mut m: int = int.max
+    unsafe {
+        assert(fetch_add(&n, 2, Order.SeqCst) == 40, "old")
+        assert(fetch_add(&n, -50, Order.Relaxed) == 42, "a negative step")
+        assert(fetch_add(&b, 10, Order.AcqRel) == 250, "u8")
+        assert(fetch_add(&m, 1, Order.Release) == int.max, "the largest")
+    }
+    assert(n == -8, "added")
+    assert(b == 4, "u8 wraps")
+    assert(m == int.min, "int wraps to the smallest, without a panic")
+}
+
+@test fn compare_swap_stores_only_on_a_match() {
+    mut x: size = 3
+    unsafe {
+        assert(!compare_swap(&x, 4, 10, Order.SeqCst), "no match")
+        assert(x == 3, "untouched")
+        assert(compare_swap(&x, 3, 10, Order.Release), "a match")
+        assert(x == 10, "stored")
+        assert(compare_swap(&x, 10, 1, Order.AcqRel), "AcqRel")
+        assert(!compare_swap(&x, 10, 2, Order.Acquire), "Acquire fails")
+        assert(compare_swap(&x, 1, 2, Order.Relaxed), "Relaxed")
+    }
+    assert(x == 2, "the last store")
+}
+
+@test fn fences_need_no_unsafe() {
+    fence(Order.Acquire)
+    fence(Order.Release)
+    fence(Order.AcqRel)
+    fence(Order.SeqCst)
+}

@@ -20,6 +20,10 @@
 
 @build(os != "none")
 
+// The package's own atomic() makes an AtomicInt; the operations it is
+// built on are std/atomic's, under another name.
+import ops "atomic"
+
 /// A value behind a lock.
 @builtin @shareable @copyable
 pub struct Mutex[T] { }
@@ -47,14 +51,26 @@ pub struct AtomicInt { }
 
 /// A new atomic integer holding v.
 @builtin pub fn atomic(v: int) -> AtomicInt
+/// The integer in the counted cell, which every copy of the handle
+/// shares and keeps alive.
+@builtin fn (a: AtomicInt) cell() -> *mut int
 /// The current value.
-@builtin pub fn (a: AtomicInt) load() -> int
+pub fn (a: AtomicInt) load() -> int {
+    unsafe { return ops.load(a.cell(), ops.Order.SeqCst) }
+}
 /// Sets the value to v.
-@builtin pub fn (a: AtomicInt) store(v: int)
-/// Adds d and returns the new value.
-@builtin pub fn (a: AtomicInt) add(d: int) -> int
+pub fn (a: AtomicInt) store(v: int) {
+    unsafe { ops.store(a.cell(), v, ops.Order.SeqCst) }
+}
+/// Adds d and returns the new value. The sum wraps, as the instruction
+/// does: another task may already have seen it.
+pub fn (a: AtomicInt) add(d: int) -> int {
+    unsafe { return int.wrapping_add(ops.fetch_add(a.cell(), d, ops.Order.SeqCst), d) }
+}
 /// Stores desired if the value is expected; whether it did.
-@builtin pub fn (a: AtomicInt) compare_swap(expected: int, desired: int) -> bool
+pub fn (a: AtomicInt) compare_swap(expected: int, desired: int) -> bool {
+    unsafe { return ops.compare_swap(a.cell(), expected, desired, ops.Order.SeqCst) }
+}
 
 /// A count of outstanding work: add before starting it, done when it
 /// ends, wait until the count is zero.

@@ -1007,6 +1007,9 @@ func fieldNamePos(toks []token.Token, f *ast.Field) (token.Pos, bool) {
 	if i < len(toks) && toks[i].Kind == token.PUB {
 		i++
 	}
+	if f.Mut && i < len(toks) && toks[i].Kind == token.MUT {
+		i++
+	}
 	if i < len(toks) && toks[i].Kind == token.IDENT && toks[i].Lit == f.Name {
 		return toks[i].Pos, true
 	}

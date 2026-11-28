@@ -3,6 +3,7 @@ package checker
 import (
 	"fmt"
 	"math/big"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -40,6 +41,13 @@ type funcState struct {
 	// says outright (the error of a Result[T, Fail]) settles what the
 	// first return leaves open.
 	resultHint types.Type
+	// openReturns are the returns of a closure being inferred that said
+	// only part of its result, a bare Err("no") with no T, and
+	// openResult what they say together: the first return that says
+	// the rest fixes the result, Err("no") then Ok(1.5) a
+	// Result[f64, string], and the open ones are then checked against it.
+	openReturns []*operand
+	openResult  *types.Named
 	// runOnce marks a spawned closure, which may move its captures.
 	runOnce bool
 	// borrows are the live borrow locals, innermost scope last;
@@ -103,6 +111,12 @@ type operand struct {
 	mutRef   bool       // produced by &x for a mut argument
 	rawPtr   bool       // &x in unsafe code: usable as a raw pointer
 	viaRef   bool       // reached through a ref handle
+
+	// A mut field of an arena's value (docs/arenas.md), or a part of
+	// one: arenaMut names the field, arenaWhole says this is all of it,
+	// which is what an assignment may replace.
+	arenaMut   string
+	arenaWhole bool
 
 	expr ast.Expr // the expression this operand came from
 
@@ -558,8 +572,12 @@ func (c *Checker) funcValue(op *operand, want types.Type) bool {
 		return false
 	}
 	switch {
+	case arenaParams(op.fn.Sig) > 1:
+		c.errorf(op.pos, "%s takes what one arena made in two or more parameters, which each call is checked to give it; it cannot be a function value. Wrap the call in a closure", op.fn.Name())
 	case len(op.fn.Sig.TypeParams) > 0:
 		c.errorf(op.pos, "%s is generic; wrap it in a closure to pass it", op.fn.Name())
+	case MemOp(op.fn) != "":
+		c.errorf(op.pos, "%s is compiled at each call, with the order written there, and is not a value: call it where it is needed", MemOp(op.fn))
 	case op.fn.Extern != "":
 		c.errorf(op.pos, "%s is a C function; declare the parameter with an extern \"c\" fn type to pass it", op.fn.Name())
 	case want != nil && !types.Identical(op.sig, ws):
@@ -963,6 +981,11 @@ func (c *Checker) unary(e *ast.UnaryExpr, want types.Type) *operand {
 		x := c.valueExpr(e.X, nil, "mutable borrow")
 		if x.mode == invalid {
 			return x
+		}
+		c.checkPackedAddr(e.X, e.At)
+		if x.arenaMut != "" {
+			c.errorf(e.At, "cannot borrow into %s, a mut field of what an arena made: it is replaced whole by assignment, and reading it copies it. Copy it into a variable, change that, and assign it back (docs/arenas.md)", x.arenaMut)
+			return c.invalidOp(e.At)
 		}
 		if !x.place || !x.mutable {
 			if x.v != nil && !x.mutable {
@@ -1581,6 +1604,13 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 				op.mutable = false
 				op.mutRef = false
 				op.closed = true
+				op.arenaMut, op.arenaWhole = "", false
+				if f.Mut {
+					// Assigned through any borrow of the value: reading it
+					// copies, and nothing borrows into it.
+					op.arenaMut, op.arenaWhole = f.Name, true
+					op.place = false
+				}
 				return &op
 			}
 			op := &operand{mode: value, typ: f.Type, pos: e.At, v: x.v, field: true, place: x.place}
@@ -1614,6 +1644,7 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 				op.selectField(x, e.Sel)
 				op.borrowed = x.borrowed && !types.IsTrivial(f.Type)
 				op.mutable = x.mutable
+				op.arenaMut = x.arenaMut
 				op.tempRef = x.tempRef || (x.v == nil && !x.borrowed && !types.IsTrivial(f.Type))
 				if x.v == nil && !x.borrowed && x.srcs == nil && !types.IsTrivial(f.Type) {
 					// A field of a temporary. Moving it out takes the
@@ -2121,7 +2152,7 @@ func (c *Checker) call0(e *ast.CallExpr, want types.Type) *operand {
 	if op, ok := c.fieldGet(e); ok {
 		return op
 	}
-	if op, ok := c.arenaMake(e); ok {
+	if op, ok := c.arenaMake(e, want); ok {
 		return op
 	}
 	if t := c.tupleType(e.Fun); t != nil {
@@ -2466,9 +2497,12 @@ func (c *Checker) variantValue(callee *operand, e *ast.CallExpr, want types.Type
 			c.errorf(ops[i].pos, "cannot use %s as %s for %s.%s", c.describe(ops[i]), f.Type, en, v.Name)
 		}
 		c.consume(ops[i], "construct "+v.Name)
-		if !(en == c.optionType && types.ArenaPtr(ops[i].typ) != nil) {
+		if !(en == c.optionType && types.ArenaPtr(ops[i].typ) != nil) && !types.IsArenaType(en) {
 			c.noViewIn(ops[i].typ, "an enum value", ops[i].pos)
 		}
+	}
+	if types.IsArenaType(en) {
+		c.arenaVariant(en, v, e, pos, ops)
 	}
 	var t types.Type = en
 	if len(en.TypeParams) > 0 {
@@ -2719,7 +2753,7 @@ func (c *Checker) fixOpenFrom(op *operand, hint types.Type) {
 	changed := false
 	for i, a := range n.Args {
 		args[i] = a
-		if tp, ok := a.(*types.TypeParam); ok && tp == n.Origin().TypeParams[i] && !containsParam(hn.Args[i]) {
+		if tp, ok := a.(*types.TypeParam); ok && tp == n.Origin().TypeParams[i] && !c.hasFreeParam(hn.Args[i]) {
 			args[i] = hn.Args[i]
 			changed = true
 		}
@@ -2745,15 +2779,7 @@ func isOpen(op *operand) bool {
 		return false
 	}
 	n, ok := op.typ.(*types.Named)
-	if !ok || len(n.Args) == 0 || len(n.Origin().TypeParams) != len(n.Args) {
-		return false
-	}
-	for i, a := range n.Args {
-		if tp, ok := a.(*types.TypeParam); ok && tp == n.Origin().TypeParams[i] {
-			return true
-		}
-	}
-	return false
+	return ok && isOpenType(n)
 }
 
 // unifyOpen unifies a parameter type with an open variant during
@@ -3009,6 +3035,9 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 				ok := false
 				if isOpen(ops[i]) {
 					ok = unifyOpen(pt, ops[i], binds)
+				} else if ptr, isPtr := pt.(*types.Ptr); isPtr && ops[i].rawPtr {
+					// &x in unsafe code is a pointer to x's type.
+					ok = types.Unify(ptr.Elem, ops[i].typ, binds)
 				} else {
 					ok = c.unifyArg(p, pt, ops[i].typ, binds)
 				}
@@ -3043,6 +3072,16 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 	}
 	pass(true)
 	if generic {
+		// A closure that never says what a parameter is, one that only
+		// returns Err say, takes a type that still has a parameter in it
+		// from the call or from Err itself: T then stands for a type
+		// parameter of no function being checked, which is no more
+		// inferred than unbound.
+		for _, tp := range sig.TypeParams {
+			if b, ok := binds[tp]; ok && c.hasFreeParam(b) {
+				delete(binds, tp)
+			}
+		}
 		for _, tp := range sig.TypeParams {
 			if _, ok := binds[tp]; !ok {
 				if fn := callee.fn; fn != nil && fn.Recv != nil && fn.Sig != nil && fn.Sig.Recv == nil && tp.Index < len(fn.Recv.TypeParams) {
@@ -3163,6 +3202,9 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 	if callee.fn != nil && callee.recv != nil && callee.fn.Pkg != nil && callee.fn.Pkg.Name == "prelude" {
 		c.checkBuiltinNeeds(callee.recv.typ, name, e.At)
 	}
+	if op := MemOp(callee.fn); op != "" {
+		c.checkMemOp(op, callee.fn, binds, bound, e.At)
+	}
 	c.checkCallConflicts(callee, asig, ops, bound)
 	c.holdCall(e, callee, asig, ops, bound, recvChg, opChg)
 	if packed {
@@ -3187,6 +3229,13 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 		ci.Kind = CallValue
 	}
 	c.info.Calls[e] = ci
+	if arenaParams(sig) > 1 {
+		name := "this function"
+		if callee.fn != nil {
+			name = callee.fn.Name()
+		}
+		c.arenaArgs(sig, ops, callee.recv, name)
+	}
 	if sig.Result == nil {
 		return &operand{mode: novalue, typ: types.Unit, pos: e.At, isUnit: true}
 	}
@@ -3442,6 +3491,141 @@ func isMutHandle(t types.Type) bool {
 	return ok && r.Mut
 }
 
+// hasFreeParam reports whether t names a type parameter that is not in
+// scope where it is checked: one of a callee still to be inferred, or
+// of a generic type, as the T of a bare Err("no"). The type parameters
+// of the functions being checked, the innermost and those around it,
+// and of their receivers' types, are in scope: there T is a type like
+// any other, so a closure written inside fn f[T] may return
+// Result[T, E] as it is.
+func (c *Checker) hasFreeParam(t types.Type) bool {
+	if !containsParam(t) {
+		return false
+	}
+	return mentionsParam(t, func(p *types.TypeParam) bool {
+		for fs := c.fn; fs != nil; fs = fs.outer {
+			if fs.sig != nil && slices.Contains(fs.sig.TypeParams, p) {
+				return false
+			}
+			if fs.fn != nil && fs.fn.Recv != nil && slices.Contains(fs.fn.Recv.TypeParams, p) {
+				return false
+			}
+		}
+		return true
+	})
+}
+
+// settleResult fixes the result of the closure being inferred, and
+// checks against it the returns that left part of it open.
+func (c *Checker) settleResult(t types.Type) {
+	fs := c.fn
+	fs.sig.Result = t
+	fs.inferResult = false
+	for _, op := range fs.openReturns {
+		c.fixOpenFrom(op, t)
+		c.assignTo(op, t, "return", op.pos)
+	}
+	fs.openReturns, fs.openResult = nil, nil
+}
+
+// mergeOpen is what two returns of an open variant say together, each
+// argument the one of them that is not left open; nil when they are of
+// different types or say different things. A nil a is b.
+func mergeOpen(a, b *types.Named) *types.Named {
+	if a == nil {
+		return b
+	}
+	if a.Origin() != b.Origin() || len(a.Args) != len(b.Args) {
+		return nil
+	}
+	params := a.Origin().TypeParams
+	args := make([]types.Type, len(a.Args))
+	for i := range a.Args {
+		openA := a.Args[i] == types.Type(params[i])
+		openB := b.Args[i] == types.Type(params[i])
+		switch {
+		case openA:
+			args[i] = b.Args[i]
+		case openB || types.Identical(a.Args[i], b.Args[i]):
+			args[i] = a.Args[i]
+		default:
+			return nil
+		}
+	}
+	return a.Origin().Instantiate(args)
+}
+
+// isOpenType reports whether an instance of a generic type leaves one of
+// its own parameters open, as the Result of a bare Err does.
+func isOpenType(n *types.Named) bool {
+	if len(n.Origin().TypeParams) != len(n.Args) {
+		return false
+	}
+	for i := range n.Args {
+		if isOpenArg(n, i) {
+			return true
+		}
+	}
+	return false
+}
+
+// openParams names the parameters n leaves open, "T" or "T and E".
+func openParams(n *types.Named) string {
+	var names []string
+	for i := range n.Args {
+		if isOpenArg(n, i) {
+			names = append(names, n.Origin().TypeParams[i].Name)
+		}
+	}
+	return strings.Join(names, " and ")
+}
+
+// isOpenArg reports whether argument i of n is the type's own parameter,
+// left open.
+func isOpenArg(n *types.Named, i int) bool {
+	params := n.Origin().TypeParams
+	return i < len(n.Args) && i < len(params) && n.Args[i] == types.Type(params[i])
+}
+
+// mentionsParam reports whether t names a type parameter for which in
+// holds, itself or through an associated type of it.
+func mentionsParam(t types.Type, in func(*types.TypeParam) bool) bool {
+	switch x := t.(type) {
+	case *types.TypeParam:
+		return in(x)
+	case *types.AssocRef:
+		return in(x.Param)
+	case *types.Named:
+		for _, a := range x.Args {
+			if mentionsParam(a, in) {
+				return true
+			}
+		}
+	case *types.Slice:
+		return mentionsParam(x.Elem, in)
+	case *types.Array:
+		return mentionsParam(x.Elem, in) || (x.LenParam != nil && in(x.LenParam))
+	case *types.Ref:
+		return mentionsParam(x.Elem, in)
+	case *types.Chan:
+		return mentionsParam(x.Elem, in)
+	case *types.Tuple:
+		for _, e := range x.Elems {
+			if mentionsParam(e, in) {
+				return true
+			}
+		}
+	case *types.Signature:
+		for _, p := range x.Params {
+			if mentionsParam(p.Type, in) {
+				return true
+			}
+		}
+		return x.Result != nil && mentionsParam(x.Result, in)
+	}
+	return false
+}
+
 func containsParam(t types.Type) bool {
 	switch x := t.(type) {
 	case *types.TypeParam, *types.AssocRef:
@@ -3522,6 +3706,10 @@ func (c *Checker) checkReceiver(callee *operand, recv *types.Param) {
 			c.checkMutablePlaces(c.throughOf(x), "call "+mname+" on", x.pos)
 			return
 		}
+		if x.arenaMut != "" {
+			c.errorf(x.pos, "cannot call %s on %s, a mut field of what an arena made: the method takes its receiver by mut, and the field is replaced whole by assignment. Copy it into a variable, call %s there, and assign it back (docs/arenas.md)", mname, x.arenaMut, mname)
+			return
+		}
 		if !x.place || !x.mutable {
 			name := "this value"
 			if x.v != nil {
@@ -3587,7 +3775,7 @@ func (c *Checker) structLit(e *ast.StructLit, want types.Type) *operand {
 		c.errorf(e.At, "%s is not a struct", tx.typ)
 		return c.invalidOp(e.At)
 	}
-	if types.IsArenaType(n) && c.arenaLit != e {
+	if types.IsArenaType(n) && c.arenaLit != ast.Expr(e) {
 		c.errorf(e.At, "%s is an @arena struct, which an arena makes: write the literal in a.make(%s{ ... }), for an arena a", n, n)
 	}
 	binds := map[*types.TypeParam]types.Type{}
@@ -3658,7 +3846,7 @@ func (c *Checker) structLit(e *ast.StructLit, want types.Type) *operand {
 		if op.mode == value && types.IsArenaType(n) && arenaView(op.typ) {
 			// Checked by make, which says where it is not; a literal
 			// written elsewhere has been refused already.
-			if c.arenaLit == e {
+			if c.arenaLit == ast.Expr(e) {
 				c.arenaLitPlaces = append(c.arenaLitPlaces, c.placesOf(op)...)
 			}
 		} else if op.mode == value {
@@ -3779,6 +3967,9 @@ func (c *Checker) subjectExpr(e ast.Expr, own bool, what string) *operand {
 	}
 	op := c.valueExpr(e, nil, what)
 	c.subjectTuple = nil
+	if isOpen(op) {
+		c.reportOpen(e.Pos(), op, bindOpenFix)
+	}
 	return op
 }
 
@@ -4016,7 +4207,7 @@ func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 	}
 	if e.Result != nil {
 		sig.Result = c.typeOf(e.Result, scope)
-	} else if wsig != nil && !containsParam(wsig.Result) {
+	} else if wsig != nil && !c.hasFreeParam(wsig.Result) {
 		sig.Result = wsig.Result
 	} else {
 		fs.inferResult = true
@@ -4030,6 +4221,9 @@ func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 			c.fixOpenFrom(op, fs.resultHint)
 		}
 		if sig.Result == nil && op.mode == value && !op.isUnit {
+			if fs.resultHint == nil && isOpen(op) {
+				c.errorf(op.pos, "cannot infer the %s of this closure's result; write the result type, fn(...) -> %s", openParams(op.typ.(*types.Named)), op.typ)
+			}
 			sig.Result = c.assignTo(op, nil, "closure body", op.pos)
 		} else if sig.Result != nil {
 			c.assignTo(op, sig.Result, "closure result", op.pos)
@@ -4038,6 +4232,15 @@ func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 		c.checkReturnOwnership(op, e.Expr.Pos())
 	} else {
 		c.block(e.Body, scope)
+		if sig.Result == nil && fs.openResult != nil {
+			// Every return left part of the result open: it is what
+			// they say, and the call infers the rest or says it cannot.
+			// With no call to say it, nothing will.
+			if fs.resultHint == nil {
+				c.errorf(fs.openReturns[0].pos, "cannot infer the %s of this closure's result; write the result type, fn(...) -> %s", openParams(fs.openResult), fs.openResult)
+			}
+			c.settleResult(fs.openResult)
+		}
 		if sig.Result != nil && !c.terminates(e.Body) {
 			c.errorf(e.Body.End, "closure must return a %s on every path; add a return", sig.Result)
 		}
@@ -4370,6 +4573,11 @@ func (c *Checker) matchExpr(e *ast.MatchExpr, want types.Type) *operand {
 	defer c.leaveBorrowScope()
 	if mut {
 		bindBorrow = false
+	} else if inner, ok := arenaEnum(st); ok {
+		// Matching what an arena made, through its borrow: the
+		// payloads are borrows of the arena, as its fields are.
+		st, bindBorrow = inner, true
+		c.info.MatchArena[e.Subject] = true
 	} else if inner, ok := c.enumBehindHandle(st); ok {
 		// Matching through a handle: the object is shared, so its
 		// payloads are never moved out, only borrowed.
@@ -4545,8 +4753,15 @@ func (c *Checker) tryExpr(e *ast.TryExpr) *operand {
 		// for a fn(Tx) -> Result[T, Error]: a ? before its first return
 		// propagates into what the closure is wanted to return, whose
 		// error is known though T is not yet.
-		if hn, ok := c.fn.resultHint.(*types.Named); ok && hn.Origin() == n.Origin() && (hn.Origin() == c.optionType || !containsParam(hn.Args[1])) {
+		if hn, ok := c.fn.resultHint.(*types.Named); ok && hn.Origin() == n.Origin() && (hn.Origin() == c.optionType || !c.hasFreeParam(hn.Args[1])) {
 			fnRes = hn
+		}
+	}
+	if fnRes == nil && c.fn.inferResult && c.fn.openResult != nil {
+		// After a return that said only part of the result, Err("no")
+		// before a ?: the error it says is the one the ? converts into.
+		if pr := c.fn.openResult; pr.Origin() == n.Origin() && (pr.Origin() == c.optionType || !isOpenArg(pr, 1)) {
+			fnRes = pr
 		}
 	}
 	fr, _ := fnRes.(*types.Named)
@@ -4641,6 +4856,10 @@ func (c *Checker) orExpr(e *ast.OrExpr, want types.Type) *operand {
 	// path that continues with the value.
 	saved := c.snapshot()
 	fb := c.expr(e.Fallback, inner)
+	var fbPlaces []borrowPlace
+	if fb.mode == value && !isNever(fb.typ) && arenaView(inner) {
+		fbPlaces = c.placesOf(fb)
+	}
 	switch fb.mode {
 	case invalid:
 	case value:
@@ -4660,8 +4879,14 @@ func (c *Checker) orExpr(e *ast.OrExpr, want types.Type) *operand {
 	if !x.borrowed {
 		c.consume(x, "unwrap with or")
 	}
-	res := &operand{mode: value, typ: inner, pos: e.At, borrowed: x.borrowed && !types.IsTrivial(inner), v: x.v, tempRef: x.tempRef}
+	res := &operand{mode: value, typ: inner, pos: e.At, borrowed: x.borrowed && (!types.IsTrivial(inner) || isView(inner)), v: x.v, tempRef: x.tempRef}
 	res.endPath(x) // a payload: assigning x would drop it
+	if fbPlaces != nil {
+		// A borrow of what an arena made, from x or from the fallback:
+		// it views what either views.
+		res.srcs = append(c.placesOf(x), fbPlaces...)
+		res.borrowed = true
+	}
 	return res
 }
 
