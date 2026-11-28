@@ -2,6 +2,7 @@ package cgen
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/poolpOrg/deox/internal/ast"
 	"github.com/poolpOrg/deox/internal/checker"
@@ -18,6 +19,7 @@ import (
 type fieldRound struct {
 	field *types.Field
 	index int
+	fill  *cvar // the local f: value stores into, in a literal a loop fills
 }
 
 func (g *Gen) genFieldsFor(s *ast.ForStmt, ii *checker.IterInfo) {
@@ -179,4 +181,108 @@ func (g *Gen) genArenaMake(x *ast.CallExpr, am *checker.ArenaMake) string {
 	g.w("%s *%s = (%s *)dx_arena_alloc((dx_arena *)(uintptr_t)%s.%s, sizeof(%s), _Alignof(%s));", ct, p, ct, a, fieldC("raw"), ct, ct)
 	g.w("*%s = %s;", p, g.genExpr(x.Args[0].Value, true))
 	return p
+}
+
+// staticFunc returns the function T.name stands for in this instance,
+// T a type parameter whose interface bound asks for fn Self.name: the
+// one the type T is bound to declares, with the type's arguments.
+func (g *Gen) staticFunc(s *checker.StaticRef) (*types.Func, map[*types.TypeParam]types.Type) {
+	t := g.subst(s.Of)
+	n, ok := t.(*types.Named)
+	var fn *types.Func
+	if ok {
+		fn = n.AssocFunc(s.Name)
+	}
+	if fn == nil || fn.Sig == nil {
+		g.errorf("internal: %s.%s, and %s declares no function %s", s.Of.Name, s.Name, t, s.Name)
+		return nil, nil
+	}
+	binds := map[*types.TypeParam]types.Type{}
+	for i, a := range n.Args {
+		binds[fn.Sig.TypeParams[i]] = a
+	}
+	return fn, binds
+}
+
+// genFill emits T{ for f in fields[T] { ... } }: a local for each
+// field, declared first and dropped as any local is on an exit, so a
+// failure part way drops the fields already made; the body unrolled, a
+// round a field, its f: value storing into the round's local; and the
+// literal made of the locals, which it takes.
+func (g *Gen) genFill(x *ast.StructLit, consume bool) string {
+	s := x.Fill
+	h := g.info.Iters[s].Elem.(*types.FieldHandle)
+	n, ok := g.subst(h.Of).(*types.Named)
+	var st *types.Struct
+	if ok {
+		st, _ = n.Underlying().(*types.Struct)
+	}
+	if st == nil {
+		g.errorf("internal: a literal filled by fields[%s] of %s, which is not a struct", h.Of.Name, g.subst(h.Of))
+		return "0"
+	}
+	handle := g.info.Defs[s.Pattern]
+	if g.fieldRounds == nil {
+		g.fieldRounds = map[*types.Var]*fieldRound{}
+	}
+	locals := make([]*cvar, len(st.Fields))
+	for i, f := range st.Fields {
+		cv := g.newLocal(types.NewVar(f.Name, s.At, f.Type), f.Type)
+		g.declLocal(cv, "")
+		if cv.owned {
+			g.w("%s = 0;", cv.live)
+			g.addCleanup(cleanup{v: cv})
+		}
+		locals[i] = cv
+	}
+	saved := g.fn.inst.binds
+	for i, f := range st.Fields {
+		binds := map[*types.TypeParam]types.Type{}
+		for tp, t := range saved {
+			binds[tp] = t
+		}
+		if tp, ok := h.Elem.(*types.TypeParam); ok {
+			binds[tp] = f.Type
+		}
+		g.fn.inst.binds = binds
+		g.fieldRounds[handle] = &fieldRound{field: f, index: i, fill: locals[i]}
+		g.w("/* field %s */ {", f.Name)
+		g.fn.indent++
+		g.pushScope(false, "")
+		g.genBlockStmts(s.Body.Stmts)
+		g.popScope()
+		g.fn.indent--
+		g.w("}")
+	}
+	g.fn.inst.binds = saved
+	delete(g.fieldRounds, handle)
+	var parts []string
+	for i, f := range st.Fields {
+		parts = append(parts, fmt.Sprintf(".%s = %s", fieldC(f.Name), locals[i].name))
+	}
+	init := fmt.Sprintf("(%s){ %s }", g.cType(n), strings.Join(parts, ", "))
+	if len(parts) == 0 {
+		init = fmt.Sprintf("(%s){ 0 }", g.cType(n))
+	}
+	out := g.ownedTemp(n, init, consume)
+	for _, cv := range locals {
+		if cv.owned {
+			g.w("%s = 0;", cv.live)
+		}
+	}
+	return out
+}
+
+// genFillStmt emits f: value, into the local of the round's field.
+func (g *Gen) genFillStmt(s *ast.FillStmt) {
+	r := g.fieldRounds[g.info.FillStmts[s]]
+	if r == nil || r.fill == nil {
+		g.errorf("internal: %s: value outside the round of its loop", s.Name)
+		return
+	}
+	cv := r.fill
+	g.w("%s = %s;", cv.name, g.coerce(g.genExprHint(s.Value, cv.typ, true), g.typeOf(s.Value), cv.typ))
+	if cv.owned {
+		g.w("%s = 1;", cv.live)
+	}
 }

@@ -534,6 +534,8 @@ func (g *Gen) genStmt(s ast.Stmt) {
 
 func (g *Gen) genStmt0(s ast.Stmt) {
 	switch s := s.(type) {
+	case *ast.FillStmt:
+		g.genFillStmt(s)
 	case *ast.ExprStmt:
 		g.genExprStmt(s.X)
 	case *ast.LetStmt:
@@ -3206,6 +3208,9 @@ func (g *Gen) genIndex(x *ast.IndexExpr, consume bool) string {
 }
 
 func (g *Gen) genStructLit(x *ast.StructLit, consume bool) string {
+	if x.Fill != nil {
+		return g.genFill(x, consume)
+	}
 	n := g.subst(g.info.StructLits[x]).(*types.Named)
 	st := n.Underlying().(*types.Struct)
 	// The fields are evaluated in the order they are written.
@@ -3549,6 +3554,12 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 			}
 		}
 		args = append(args, recv)
+	} else if ci.Static != nil {
+		fn, binds := g.staticFunc(ci.Static)
+		if fn == nil {
+			return "0"
+		}
+		inst = g.instance(fn, binds)
 	} else {
 		inst = g.instance(ci.Fn, ci.Binds)
 	}

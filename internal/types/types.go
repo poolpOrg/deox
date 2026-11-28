@@ -260,6 +260,24 @@ type Interface struct {
 	AssocParams map[string]*TypeParam
 	AssocOrder  []string
 	Marker      string
+	// Statics are the functions a type that satisfies the interface
+	// declares on itself, `fn Self.decode(...)`: called on a type
+	// parameter, not on a value, so an interface that has them bounds
+	// type parameters and is not the type of a value. Self stands for
+	// the type in their signatures.
+	Statics []*Method
+	Self    *TypeParam
+}
+
+// Static returns the function named name a satisfying type declares on
+// itself, or nil.
+func (i *Interface) Static(name string) *Method {
+	for _, m := range i.Statics {
+		if m.Name == name {
+			return m
+		}
+	}
+	return nil
 }
 
 // Lookup returns the method named name, or nil.
@@ -810,9 +828,12 @@ func Subst(t Type, m map[*TypeParam]Type) Type {
 		}
 		return en
 	case *Interface:
-		it := &Interface{AssocParams: x.AssocParams, AssocOrder: x.AssocOrder, Marker: x.Marker}
+		it := &Interface{AssocParams: x.AssocParams, AssocOrder: x.AssocOrder, Marker: x.Marker, Self: x.Self}
 		for _, me := range x.Methods {
 			it.Methods = append(it.Methods, &Method{Name: me.Name, Sig: Subst(me.Sig, m).(*Signature)})
+		}
+		for _, me := range x.Statics {
+			it.Statics = append(it.Statics, &Method{Name: me.Name, Sig: Subst(me.Sig, m).(*Signature)})
 		}
 		return it
 	}

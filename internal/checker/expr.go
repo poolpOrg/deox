@@ -116,6 +116,7 @@ type operand struct {
 	fn       *types.Func
 	binds    map[*types.TypeParam]types.Type // explicit instantiation
 	sig      *types.Signature                // for funcref: the (possibly generic) signature
+	static   *StaticRef                      // for funcref: T.name, a function an interface asks T to declare
 	recv     *operand                        // bound method receiver
 	method   *methodRef
 	builtin  string
@@ -437,8 +438,19 @@ func (c *Checker) assignTo(op *operand, want types.Type, what string, pos token.
 	if literalAdapts(op, want) {
 		return want
 	}
-	c.errorf(pos, "cannot use %s as %s in %s%s", c.describe(op), want, what, c.sliceHint(op, want))
+	c.errorf(pos, "cannot use %s as %s in %s%s%s", c.describe(op), want, what, c.sliceHint(op, want), staticsHint(want))
 	return want
+}
+
+// staticsHint says why nothing is boxed into an interface with functions
+// on Self.
+func staticsHint(want types.Type) string {
+	if n, ok := want.(*types.Named); ok {
+		if it, ok := n.Underlying().(*types.Interface); ok && len(it.Statics) > 0 {
+			return fmt.Sprintf("; %s asks for fn Self.%s, which is called on a type, so it bounds a type parameter, [T: %s], and is not the type of a value", n, it.Statics[0].Name, n)
+		}
+	}
+	return ""
 }
 
 // cFunctionPointer checks that a referenced function can be handed to C
@@ -516,6 +528,10 @@ func (c *Checker) describeNonValue(op *operand, what string) {
 	case funcref:
 		if op.method != nil || op.recv != nil {
 			c.errorf(op.pos, "%s is a method; wrap it in a closure to pass it", op.fn.Name())
+			return
+		}
+		if op.static != nil {
+			c.errorf(op.pos, "%s.%s is a function; call it", op.static.Of, op.static.Name)
 			return
 		}
 		c.errorf(op.pos, "%s is a function; call it, or declare the parameter with a fn type to pass it", op.fn.Name())
@@ -633,9 +649,10 @@ func (c *Checker) assignable(op *operand, want types.Type) bool {
 			return true
 		}
 	}
-	// Boxing into an interface.
+	// Boxing into an interface: not one with functions on Self, which
+	// a value cannot carry.
 	if wn, ok := want.(*types.Named); ok {
-		if _, isIface := wn.Underlying().(*types.Interface); isIface {
+		if it, isIface := wn.Underlying().(*types.Interface); isIface && len(it.Statics) == 0 {
 			if _, ok := c.implements(op.typ, wn); ok {
 				return true
 			}
@@ -1427,6 +1444,11 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 		c.errorf(e.At, "%s.%s is not a value", x.pkg.Name, e.Sel)
 		return c.invalidOp(e.At)
 	case typexpr:
+		if tp, ok := x.typ.(*types.TypeParam); ok {
+			if op := c.staticRef(tp, e); op != nil {
+				return op
+			}
+		}
 		n, ok := x.typ.(*types.Named)
 		if ok && n.AssocFunc(e.Sel) != nil {
 			return c.assocRef(n, n.AssocFunc(e.Sel), e)
@@ -1485,6 +1507,10 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 				return c.invalidOp(e.At)
 			}
 			c.errorf(e.At, "%s has no function %s; one is declared as fn %s.%s(...) in the package of %s", n, e.Sel, n.Obj.Name(), e.Sel, n.Obj.Name())
+			return c.invalidOp(e.At)
+		}
+		if tp, ok := x.typ.(*types.TypeParam); ok {
+			c.errorf(e.At, "%s.%s calls a function %s declares on itself, and none of %s's bounds asks for one; bound it by an interface that declares fn Self.%s(...)", tp.Name, e.Sel, tp.Name, tp.Name, e.Sel)
 			return c.invalidOp(e.At)
 		}
 		c.errorf(e.At, "%s.%s: %s is not an enum", x.typ, e.Sel, x.typ)
@@ -3145,6 +3171,8 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 		ci.Recv = callee.recv.expr
 		ci.Dynamic = callee.method.dynamic
 		ci.Derefs = callee.method.derefs
+	} else if callee.static != nil {
+		ci.Static = callee.static
 	} else if callee.fn == nil {
 		ci.Kind = CallValue
 	}
@@ -3531,6 +3559,9 @@ func (c *Checker) structLit(e *ast.StructLit, want types.Type) *operand {
 	if tx.mode != typexpr {
 		c.errorf(e.At, "a struct literal needs a type before the brace")
 		return c.invalidOp(e.At)
+	}
+	if e.Fill != nil {
+		return c.fillLit(e, tx.typ)
 	}
 	n, ok := tx.typ.(*types.Named)
 	var st *types.Struct

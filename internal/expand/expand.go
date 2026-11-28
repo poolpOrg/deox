@@ -31,7 +31,7 @@ func Func(info *checker.Info, pkg *types.Package, src []byte, fd *ast.FuncDecl, 
 	if len(args) != len(tps) {
 		return "", "", fmt.Errorf("%s takes %d type argument(s), %d given", fd.Name, len(tps), len(args))
 	}
-	x := &expander{info: info, pkg: pkg, src: src, binds: map[*types.TypeParam]types.Type{}, rounds: map[*types.Var]round{}}
+	x := &expander{info: info, pkg: pkg, src: src, binds: map[*types.TypeParam]types.Type{}, rounds: map[*types.Var]round{}, filling: map[*ast.ForStmt]bool{}}
 	var suffix []string
 	for i, tp := range tps {
 		x.binds[tp] = args[i]
@@ -137,6 +137,9 @@ type expander struct {
 	rounds map[*types.Var]round
 	sites  []site
 	err    error
+	// filling are the loops of literals they fill, which are written
+	// out by fill, not by loop.
+	filling map[*ast.ForStmt]bool
 }
 
 // render writes src[from:to] with the sites inside it replaced.
@@ -179,8 +182,15 @@ func (x *expander) collect(fd *ast.FuncDecl) {
 				}
 			}
 		case *ast.ForStmt:
-			if ii := x.info.Iters[e]; ii != nil && ii.Kind == checker.IterFields {
+			if ii := x.info.Iters[e]; ii != nil && ii.Kind == checker.IterFields && !x.filling[e] {
 				x.loop(e, ii.Elem.(*types.FieldHandle))
+			}
+		case *ast.StructLit:
+			if e.Fill != nil {
+				if ii := x.info.Iters[e.Fill]; ii != nil {
+					x.filling[e.Fill] = true
+					x.fill(e, ii.Elem.(*types.FieldHandle))
+				}
 			}
 		case *ast.SelectorExpr:
 			if op := x.info.FieldOps[e]; op != nil {
@@ -255,6 +265,8 @@ func (x *expander) op(off, end int, op *checker.FieldOp) {
 		s.make = func() string { return strconv.Quote(x.rounds[op.Handle].field.Name) }
 	case "index":
 		s.make = func() string { return strconv.Itoa(x.rounds[op.Handle].index) }
+	case "type":
+		s.make = func() string { return Spell(x.rounds[op.Handle].field.Type, x.pkg) }
 	case "tag":
 		s.make = func() string {
 			if v, ok := x.rounds[op.Handle].field.Tag(op.Key); ok {
@@ -470,4 +482,70 @@ func start(n ast.Node) int {
 		return true
 	})
 	return least
+}
+
+// fill writes out T{ for f in fields[T] { ... } } as the literal it
+// makes: each field given a block, the round's body, whose value is
+// what f: value gives, so the expansion is ordinary source.
+func (x *expander) fill(e *ast.StructLit, h *types.FieldHandle) {
+	s := e.Fill
+	handle := x.info.Defs[s.Pattern]
+	body := s.Body
+	// f: value becomes the value, as the block's last expression, or a
+	// let of it that the block ends with when statements follow it.
+	for i, st := range body.Stmts {
+		fs, ok := st.(*ast.FillStmt)
+		if !ok {
+			continue
+		}
+		last := i == len(body.Stmts)-1
+		end := body.End.Offset
+		if !last {
+			end = start(body.Stmts[i+1])
+		}
+		for end > 0 && strings.ContainsRune(" \t\n;", rune(x.src[end-1])) {
+			end--
+		}
+		value := fs.Value
+		x.sites = append(x.sites, site{off: fs.At.Offset, end: end, make: func() string {
+			v := x.render(start(value), end)
+			if last {
+				return v
+			}
+			return "let " + x.rounds[handle].field.Name + "_value = " + v
+		}})
+	}
+	x.sites = append(x.sites, site{off: start(e), end: e.End.Offset + 1, make: func() string {
+		t, ok := x.binds[h.Of]
+		if !ok {
+			x.err = fmt.Errorf("fields[%s]: %s has no type argument here", h.Of.Name, h.Of.Name)
+			return ""
+		}
+		n, ok := t.(*types.Named)
+		var st *types.Struct
+		if ok {
+			st, _ = n.Underlying().(*types.Struct)
+		}
+		if st == nil {
+			x.err = fmt.Errorf("fields[%s]: %s is not a struct", h.Of.Name, Spell(t, x.pkg))
+			return ""
+		}
+		lastFill := false
+		if k := len(body.Stmts); k > 0 {
+			_, lastFill = body.Stmts[k-1].(*ast.FillStmt)
+		}
+		var b strings.Builder
+		b.WriteString(Spell(t, x.pkg) + "{\n")
+		for i, f := range st.Fields {
+			x.rounds[handle] = round{field: f, index: i}
+			text := x.render(body.At.Offset+1, body.End.Offset)
+			if !lastFill {
+				text = strings.TrimRight(text, " \t\n;") + "\n" + f.Name + "_value\n"
+			}
+			fmt.Fprintf(&b, "// field %s\n%s: {%s},\n", f.Name, f.Name, text)
+		}
+		delete(x.rounds, handle)
+		b.WriteString("}")
+		return b.String()
+	}})
 }

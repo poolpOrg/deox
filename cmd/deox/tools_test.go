@@ -486,6 +486,107 @@ fn main() {
 	}
 }
 
+// TestBuildValues builds and runs a decoder that makes a struct field
+// by field (docs/reflection.md, step 4): T{ for f in fields[T] { ... } },
+// a nested struct through fn Self.decode, and failures part way, which
+// drop the fields already made. Under both backends, under
+// AddressSanitizer's leak checker, and through deox expand, which
+// writes the literal out with a block a field.
+func TestBuildValues(t *testing.T) {
+	cache, dir := t.TempDir(), t.TempDir()
+	src := `import "encoding/json"
+
+interface Decode {
+    fn Self.decode(raw: json.Value) -> Result[Self, string]
+}
+
+fn decode[T: fields[int | string | Decode]](raw: json.Value) -> Result[T, string] {
+    return Ok(T{
+        for f in fields[T] {
+            let key = f.tag("json") or f.name
+            let v = raw.get(key) or return Err(f"missing {key}")
+            f: match type f.type {
+                int    => int(v.as_number() or return Err(f"{key}: not a number"))
+                string => v.as_string() or return Err(f"{key}: not a string")
+                Decode => f.type.decode(v)?
+            }
+        }
+    })
+}
+
+struct Point {
+    x: int
+    y: int
+}
+
+fn Point.decode(raw: json.Value) -> Result[Point, string] { return decode(raw) }
+
+struct Place {
+    @tag("json", "title")
+    name: string
+    at: Point
+    visits: int
+}
+
+fn show(text: string) {
+    let raw = json.parse(text) or panic("bad json")
+    match decode[Place](raw) {
+        Ok(p)  => print(f"{p.name} ({p.at.x}, {p.at.y}) {p.visits}")
+        Err(e) => print(f"error: {e}")
+    }
+}
+
+fn main() {
+    show("{\"title\": \"home\", \"at\": {\"x\": 1, \"y\": -2}, \"visits\": 3}")
+    show("{\"title\": \"home\", \"at\": {\"x\": 1}, \"visits\": 3}")
+    show("{\"title\": \"home\", \"at\": {\"x\": 1, \"y\": 2}, \"visits\": \"x\"}")
+    show("{\"title\": \"a name long enough to be on the heap\", \"at\": {\"x\": 1, \"y\": 2}, \"visits\": true}")
+    show("{\"at\": {\"x\": 1, \"y\": 2}, \"visits\": 3}")
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "main.dx"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	const want = "home (1, -2) 3\nerror: missing y\nerror: visits: not a number\nerror: visits: not a number\nerror: missing title\n"
+	runs := [][]string{{"run", "main.dx"}, {"run", "-O", "main.dx"}}
+	if _, err := exec.LookPath("clang"); err == nil {
+		runs = append(runs, []string{"run", "-backend=llvm", "main.dx"})
+	}
+	for _, args := range runs {
+		if out, errs, code := cli(t, cache, dir, "", args...); code != 0 || out != want {
+			t.Errorf("deox %s: exit %d\n%s\nwant:\n%s%s", strings.Join(args, " "), code, out, want, errs)
+		}
+	}
+	out, errs, code := cli(t, cache, dir, "", "expand", "main.dx", "decode[Place]")
+	for _, line := range []string{"return Ok(Place{", "// field at", "at: {", "Point.decode(v)?", "int(v.as_number() or return Err("} {
+		if code != 0 || !strings.Contains(out, line) || strings.Contains(out, "fields[") {
+			t.Errorf("deox expand decode[Place]: exit %d, no %q\n%s%s", code, line, out, errs)
+		}
+	}
+	if testing.Short() {
+		t.Skip("builds the runtime under a sanitizer")
+	}
+	bin := filepath.Join(dir, "prog")
+	std, err := filepath.Abs("../../std")
+	if err != nil {
+		t.Fatal(err)
+	}
+	build := exec.Command(driver(t), "build", "-o", bin, "main.dx")
+	build.Dir = dir
+	build.Env = append(os.Environ(), "DEOX_CACHE="+t.TempDir(), "DEOX_STD="+std, "DEOX_CFLAGS=-fsanitize=address")
+	if bout, err := build.CombinedOutput(); err != nil {
+		if strings.Contains(string(bout), "asan") || strings.Contains(string(bout), "sanitize") {
+			t.Skipf("this C compiler has no AddressSanitizer to link:\n%s", bout)
+		}
+		t.Fatalf("build under AddressSanitizer: %v\n%s", err, bout)
+	}
+	run := exec.Command(bin)
+	run.Env = append(os.Environ(), "ASAN_OPTIONS=detect_leaks=1")
+	if rout, err := run.CombinedOutput(); err != nil || string(rout) != want {
+		t.Errorf("under AddressSanitizer: %v\n%s", err, rout)
+	}
+}
+
 // TestHeaderImport builds and runs a program that imports C headers as
 // packages (SPEC §9), the system's: stdlib.h and math.h under aliases,
 // math.h with the macros glibc defines more than once, and zlib.h with

@@ -368,6 +368,14 @@ type ReturnStmt struct {
 	Value Expr
 }
 
+// FillStmt is `f: value` in the body of a loop that fills a struct
+// literal: the value of the field f is about in this round.
+type FillStmt struct {
+	At    token.Pos
+	Name  string
+	Value Expr
+}
+
 // BreakStmt is `break` or `break label`.
 type BreakStmt struct {
 	At    token.Pos
@@ -501,6 +509,7 @@ func (s *SpawnStmt) Pos() token.Pos    { return s.At }
 func (s *WithStmt) Pos() token.Pos     { return s.At }
 func (s *UnsafeStmt) Pos() token.Pos   { return s.At }
 func (s *SelectStmt) Pos() token.Pos   { return s.At }
+func (s *FillStmt) Pos() token.Pos     { return s.At }
 
 func (*Block) stmtNode()        {}
 func (*ExprStmt) stmtNode()     {}
@@ -509,6 +518,7 @@ func (*AssignStmt) stmtNode()   {}
 func (*SendStmt) stmtNode()     {}
 func (*ReturnStmt) stmtNode()   {}
 func (*BreakStmt) stmtNode()    {}
+func (*FillStmt) stmtNode()     {}
 func (*ContinueStmt) stmtNode() {}
 func (*IfStmt) stmtNode()       {}
 func (*ForStmt) stmtNode()      {}
@@ -630,7 +640,11 @@ type StructLit struct {
 	At     token.Pos
 	Type   Expr
 	Fields []*FieldInit
-	End    token.Pos // the closing brace
+	// Fill is T{ for f in fields[T] { ...; f: value } }: the literal's
+	// fields given by a loop over them, each in its round by a FillStmt
+	// (docs/reflection.md). Fields is empty then.
+	Fill *ForStmt
+	End  token.Pos // the closing brace
 }
 
 // TupleLit is `(a, b)`; `()` is the unit value.

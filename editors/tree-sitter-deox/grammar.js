@@ -379,6 +379,14 @@ module.exports = grammar({
       $.unsafe_block,
       $.select_statement,
       $.with_statement,
+      $.fill_statement,
+    ),
+
+    // f: value, in the loop of a literal it fills.
+    fill_statement: $ => seq(
+      field('field', alias($.identifier, $.field_identifier)),
+      ':',
+      field('value', $._expression),
     ),
 
     expression_statement: $ => $._expression,
@@ -533,8 +541,11 @@ module.exports = grammar({
 
     struct_literal: $ => prec.dynamic(-1, seq(
       field('type', $._struct_type),
-      field('body', $.field_initializer_list),
+      field('body', choice($.field_initializer_list, $.field_fill)),
     )),
+
+    // T{ for f in fields[T] { ...; f: value } }
+    field_fill: $ => seq('{', $.for_statement, '}'),
 
     _struct_type: $ => choice($.identifier, $.selector_expression, $.index_expression),
 

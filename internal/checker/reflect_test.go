@@ -72,7 +72,7 @@ fn main() {
 		8:  "T may be any type here, and this needs each of its fields to meet fields[formattable]; bound it: [T: fields[formattable]]",
 		11: "f is a field handle, not a value",
 		12: "f names a different field in each round, and a closure is made once",
-		13: "a field handle has name, index, get(v) and tag(key), not colour",
+		13: "a field handle has name, index, type, get(v) and tag(key), not colour",
 		14: "f is a field of T, and this is",
 		17: "walks the fields of a type parameter, and shape.Shape is not one",
 		18: "T has no fields[...] bound",
@@ -210,6 +210,166 @@ fn main() { read(User{ id: 1, twice: 2, one: 3, nokey: 4, inlined: 5, number: 6 
 		23: "f.tag is called",
 		24: "f.tag takes the key of the tag, a string literal",
 		25: "f names a different field in each round, and a closure is made once",
+	}
+	for _, e := range errs {
+		if w, ok := want[e.Pos.Line]; !ok || !strings.Contains(e.Msg, w) {
+			t.Errorf("unexpected %v", e)
+		}
+		delete(want, e.Pos.Line)
+	}
+	for line, w := range want {
+		t.Errorf("line %d: no error %q", line, w)
+	}
+}
+
+// TestStatics checks functions an interface asks a type to declare on
+// itself, fn Self.name(...), and the literal a loop fills
+// (docs/reflection.md, step 4): what a type declares against what the
+// interface asks, a call on a type parameter its bounds allow, no value
+// of such an interface, and a literal whose every field gets one value
+// in every round.
+func TestStatics(t *testing.T) {
+	dir := t.TempDir()
+	src := `interface Make {
+    fn Self.make(n: int) -> Self
+}
+interface Bad {
+    fn Self.make(mut, n: int) -> Self
+    fn other() -> Self
+}
+struct Box { n: int }
+fn Box.make(n: int) -> Box { return Box{ n: n } }
+struct Wrong { n: int }
+fn Wrong.make(n: string) -> Wrong { return Wrong{ n: 0 } }
+struct Nothing { n: int }
+struct Point { x: int, y: int }
+fn build[T: Make](n: int) -> T { return T.make(n) }
+fn loose[T](n: int) -> T { return T.make(n) }
+fn zero[T: fields[int | string]]() -> T {
+    return T{
+        for f in fields[T] {
+            f: match type f.type {
+                int    => 0
+                string => ""
+            }
+        }
+    }
+}
+fn known() -> Point { return Point{ for f in fields[Point] { f: 0 } } }
+fn unbounded[T]() -> T { return T{ for f in fields[T] { f: 0 } } }
+fn other[T: fields[int], U: fields[int]]() -> T { return T{ for f in fields[U] { f: 0 } } }
+fn none[T: fields[int]]() -> T { return T{ for f in fields[T] { let k = 1 } } }
+fn twice[T: fields[int]]() -> T {
+    return T{
+        for f in fields[T] {
+            f: 1
+            f: 2
+        }
+    }
+}
+fn nested[T: fields[int]](c: bool) -> T {
+    return T{
+        for f in fields[T] {
+            if c { f: 1 }
+            f: 2
+        }
+    }
+}
+fn skips[T: fields[int]](c: bool) -> T {
+    return T{
+        for f in fields[T] {
+            if c { continue }
+            f: 2
+        }
+    }
+}
+fn wrongtype[T: fields[int]]() -> T { return T{ for f in fields[T] { f: "x" } } }
+fn closure[T: fields[int]]() -> T {
+    return T{
+        for f in fields[T] {
+            let g = fn() { f: 1 }
+            f: 2
+        }
+    }
+}
+fn main() {
+    discard build[Box](1)
+    discard build[Wrong](1)
+    discard build[Nothing](1)
+    let m: Make = Box{ n: 1 }
+    discard zero[Point]()
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "main.dx"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, errs := Check(Config{StdRoot: stdRoot}, filepath.Join(dir, "main.dx"), []byte(src))
+	want := map[int]string{
+		5:  "fn Self.make is declared on the type and takes no receiver; remove mut",
+		6:  "undefined type Self",
+		15: "T.make calls a function T declares on itself, and none of T's bounds asks for one",
+		26: "a literal a loop fills is of a type parameter whose bound is fields[...], and Point is not a type parameter",
+		27: "T has no fields[...] bound",
+		28: "the literal is a T, and the loop walks the fields of U; walk fields[T]",
+		29: "the body gives f no value, and every field of the literal needs one",
+		34: "f is given its value twice in a round",
+		41: "f: value is a statement of the loop's body itself",
+		49: "continue would leave one without",
+		54: "cannot use a value of type string as int in the field f is about",
+		58: "f: value is in a closure",
+		65: "Wrong does not satisfy Make: its function Wrong.make has the wrong type: fn(string) -> Wrong, the interface wants fn(int) -> Wrong",
+		66: "Nothing does not satisfy Make: it has no function make; declare fn Nothing.make",
+		67: "Make asks for fn Self.make, which is called on a type, so it bounds a type parameter",
+	}
+	for _, e := range errs {
+		if w, ok := want[e.Pos.Line]; !ok || !strings.Contains(e.Msg, w) {
+			t.Errorf("unexpected %v", e)
+		}
+		delete(want, e.Pos.Line)
+	}
+	for line, w := range want {
+		t.Errorf("line %d: no error %q", line, w)
+	}
+}
+
+// TestBuildsAcrossPackages checks that a literal a loop fills in one
+// package builds only the structs whose every field that package can
+// name, and that a type parameter passed on to it is held to the same,
+// whichever of the two functions is checked first.
+func TestBuildsAcrossPackages(t *testing.T) {
+	root := t.TempDir()
+	files := map[string]string{
+		"deox.mod": "module example.com/m\n",
+		"dec/dec.dx": `pub fn zero[T: fields[int]]() -> T { return T{ for f in fields[T] { f: 0 } } }
+`,
+		"cmd/main.dx": `import "example.com/m/dec"
+
+struct Hidden { a: int }
+pub struct Open { pub a: int, pub b: int }
+pub struct Half { pub a: int, b: int }
+fn main() {
+    discard dec.zero[Open]()
+    discard dec.zero[Hidden]()
+    discard wrap[Half]()
+    discard zero_here[Hidden]()
+}
+fn wrap[T: fields[int]]() -> T { return dec.zero[T]() }
+fn zero_here[T: fields[int]]() -> T { return T{ for f in fields[T] { f: 0 } } }
+`,
+	}
+	for name, text := range files {
+		path := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, errs := CheckDir(Config{StdRoot: stdRoot}, filepath.Join(root, "cmd"))
+	want := map[int]string{
+		8: "zero builds a Hidden field by field, and its field a is not pub, so package dec cannot give it a value",
+		9: "zero builds a Half field by field, and its field b is not pub, so package dec cannot give it a value",
 	}
 	for _, e := range errs {
 		if w, ok := want[e.Pos.Line]; !ok || !strings.Contains(e.Msg, w) {

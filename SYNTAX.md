@@ -402,6 +402,23 @@ adopt(cat)                             // cat moves into the interface value
 let n: Named = Cat{ name: "tom" }      // so does a value stored as one: a let, a field, an element, Some(c), a return
 ```
 
+An interface may ask a type for a function declared on it, `fn
+Self.name(...)`, with `Self` the type in its signature. A type
+satisfies it with `fn T.name(...)`, and generic code calls it on the
+type parameter. Nothing is dispatched: each instance calls its type's
+own. Such an interface bounds type parameters and is not the type of a
+value, which could not carry it:
+
+```
+interface Parse {
+    fn Self.parse(s: string) -> Option[Self]
+}
+
+fn Port.parse(s: string) -> Option[Port] { ... }
+
+fn read[T: Parse](s: string) -> Option[T] { return T.parse(s) }
+```
+
 Marker bounds use the inferred property names: `T: copyable`,
 `T: shareable`, `T: trivial`, `T: equatable`, `T: hashable`, `T: ordered`,
 `T: numeric`, and `T: formattable`, what an f-string can interpolate: the
@@ -464,6 +481,31 @@ struct User {
 
 let key = f.tag("json") or f.name      // in a fields loop
 ```
+
+A literal of `T` may be filled by a loop over its fields. The body
+gives the round's field its value with `f: value`, once, as a statement
+of the body itself, and neither breaks nor continues the loop. `f.type`
+is the field's type, on which a function its bound asks for is called:
+
+```
+fn decode[T: fields[int | string | Decode]](raw: json.Value) -> Result[T, Error] {
+    return Ok(T{
+        for f in fields[T] {
+            let v = raw.get(f.tag("json") or f.name) or return Err(missing(f.name))
+            f: match type f.type {
+                int    => int(v.as_number() or return Err(wrong(f.name)))
+                string => v.as_string() or return Err(wrong(f.name))
+                Decode => f.type.decode(v)?
+            }
+        }
+    })
+}
+```
+
+In such a literal, an arm of `match type f.type` gives a value of the
+type it narrows the field to. Every field of the struct must be one the
+literal's package can name. A failure part way drops the fields already
+made.
 
 `deox expand PATH describe[Point]` prints the function as it is for
 `Point`, unrolled, and checks what it prints.

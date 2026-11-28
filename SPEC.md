@@ -890,7 +890,18 @@ picks the arm a field takes, checked to cover them and compiled only for
 it. The marker `formattable` is what an f-string interpolates. A field
 may carry tags, `@tag("json", "id")`, which the compiler does not
 interpret: `f.tag("json")` is an `Option[string]` the build fixes, read
-by the library the key is for. docs/reflection.md is the design.
+by the library the key is for. A literal `T{ for f in fields[T] { ...;
+f: value } }` builds a `T` field by field, each field given one value
+in every round, which is checked once, in the body. It builds only a
+struct whose every field the literal's package can name; a failure part
+way drops the fields already made. docs/reflection.md is the design.
+
+**An interface can ask for a function on the type.** `fn Self.name(...)`
+in an interface is satisfied by a type that declares `fn T.name(...)`
+with that signature, `Self` being the type, and is called on a type
+parameter so bounded, `T.name(...)`. The call is resolved in each
+instance, not dispatched. Such an interface is a bound only: no value
+is boxed into it.
 
 **A variant takes what it leaves unsaid from what is wanted.** `None`
 says nothing of what it holds, and `Ok(x)` nothing of its error type.

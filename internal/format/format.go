@@ -847,6 +847,8 @@ func (p *printer) stmt(s ast.Stmt) string {
 			return "return " + p.expr(s.Value)
 		}
 		return "return"
+	case *ast.FillStmt:
+		return s.Name + ": " + p.expr(s.Value)
 	case *ast.BreakStmt:
 		if s.Label != "" {
 			return "break " + s.Label
@@ -1154,6 +1156,20 @@ func (p *printer) args(c *ast.CallExpr) string {
 }
 
 func (p *printer) structFields(e *ast.StructLit) string {
+	if e.Fill != nil {
+		// T{ for f in fields[T] { ... } }: the loop, as a statement.
+		if p.oneLine(e.At, e.End) {
+			return "{ " + p.stmt(e.Fill) + " }"
+		}
+		body := p.capture(func() {
+			p.indent++
+			p.lastLine = e.At.Line
+			p.stmtItem(e.Fill)
+			p.flushCommentsBefore(e.End.Line)
+			p.indent--
+		})
+		return "{\n" + body + p.pad() + "}"
+	}
 	if len(e.Fields) == 0 {
 		return "{}"
 	}

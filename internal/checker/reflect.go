@@ -109,6 +109,7 @@ func (c *Checker) implied(have, want []types.Type) bool {
 // whose own bound allows no field the bound does not. A failure names
 // the field.
 func (c *Checker) checkFieldsArg(tp *types.TypeParam, fb *types.FieldsBound, arg types.Type, pos token.Pos) {
+	c.fieldArgs = append(c.fieldArgs, fieldArg{tp: tp, fb: fb, arg: arg, pos: pos, file: c.file})
 	if atp, ok := arg.(*types.TypeParam); ok {
 		have := atp.FieldsBound()
 		if have == nil {
@@ -205,6 +206,12 @@ func (c *Checker) fieldsLoop(s *ast.ForStmt) (*ast.IndexExpr, bool) {
 // T whose type is a type parameter of its own, bounded as T's
 // fields[...] bound says, and the body is checked once with it.
 func (c *Checker) fieldsFor(s *ast.ForStmt, ix *ast.IndexExpr) {
+	c.fieldsLoop1(s, ix, nil)
+}
+
+// fieldsLoop1 checks a fields loop, and when fill is not nil, the loop of
+// a literal it fills: fill.handle is set before the body is checked.
+func (c *Checker) fieldsLoop1(s *ast.ForStmt, ix *ast.IndexExpr, fill *fillCtx) *types.FieldHandle {
 	var handle *types.FieldHandle
 	if len(ix.Index) != 1 {
 		c.errorf(ix.At, "fields[...] takes one type: for f in fields[T]")
@@ -235,10 +242,21 @@ func (c *Checker) fieldsFor(s *ast.ForStmt, ix *ast.IndexExpr) {
 	default:
 		c.info.Iters[s] = &IterInfo{Kind: IterFields, Elem: handle}
 		c.pattern(bp, handle, false, nil)
+		if fill != nil {
+			fill.handle = c.info.Defs[bp]
+			fill.elem = handle.Elem
+		}
+	}
+	if fill != nil {
+		c.fills = append(c.fills, fill)
 	}
 	c.block(s.Body, c.fn.scope)
+	if fill != nil {
+		c.fills = c.fills[:len(c.fills)-1]
+	}
 	c.popScope()
 	c.exitLoop(loop, true)
+	return handle
 }
 
 // fieldHandle returns the handle variable e names, when it is one.
@@ -276,12 +294,21 @@ func (c *Checker) fieldSelector(e *ast.SelectorExpr) (*operand, bool) {
 	case "index":
 		c.info.FieldOps[e] = &FieldOp{Op: "index", Handle: v}
 		return &operand{mode: value, typ: types.Typ[types.Size], pos: e.At}, true
+	case "type":
+		// The field's type, as a type: f.type.decode(raw) calls the
+		// function an interface bound asks it to declare.
+		t := h.Elem
+		if n, ok := c.fieldNarrow[v]; ok {
+			t = n
+		}
+		c.info.FieldOps[e] = &FieldOp{Op: "type", Handle: v, Type: t}
+		return &operand{mode: typexpr, typ: t, pos: e.At}, true
 	case "get":
 		c.errorf(e.At, "%s.get is called: %s.get(v) is the field of v, a %s", v.Name(), v.Name(), h.Of.Name)
 	case "tag":
 		c.errorf(e.At, "%s.tag is called: %s.tag(\"json\") is the field's json tag, if it has one", v.Name(), v.Name())
 	default:
-		c.errorf(e.At, "a field handle has name, index, get(v) and tag(key), not %s", e.Sel)
+		c.errorf(e.At, "a field handle has name, index, type, get(v) and tag(key), not %s", e.Sel)
 	}
 	return c.invalidOp(e.At), true
 }
@@ -407,6 +434,7 @@ func (c *Checker) matchType(e *ast.MatchExpr, want types.Type) *operand {
 	}
 	fb := h.Of.FieldsBound()
 	info := &MatchTypeInfo{Handle: v}
+	fieldWant := want != nil && types.Identical(want, h.Elem)
 	covered := make([]bool, len(fb.Alts))
 	wild := false
 	var result *operand
@@ -474,11 +502,26 @@ func (c *Checker) matchType(e *ast.MatchExpr, want types.Type) *operand {
 		c.restore(saved)
 		c.pushScope()
 		c.fieldNarrow[v] = ta.Elem
+		// Where the field's own type is wanted, as in f: match type
+		// f.type { ... } in a literal a loop fills, an arm gives a value
+		// of the type it narrows the field to, which in each round is
+		// the field's type.
+		armWant := want
+		if fieldWant {
+			armWant = ta.Elem
+		}
 		var op *operand
 		if be, ok := arm.Body.(*ast.BlockExpr); ok {
-			op = c.blockValue(be.Block, want)
+			op = c.blockValue(be.Block, armWant)
 		} else {
-			op = c.expr(arm.Body, want)
+			op = c.expr(arm.Body, armWant)
+		}
+		if fieldWant && op.mode == value && !isNever(op.typ) {
+			c.fixOpen(op, ta.Elem)
+			c.assignTo(op, ta.Elem, "the value of the arm", op.pos)
+			retyped := *op
+			retyped.typ = want
+			op = &retyped
 		}
 		delete(c.fieldNarrow, v)
 		c.yieldOwned(op)

@@ -61,6 +61,14 @@ type Checker struct {
 	// fieldNarrow is the type f.get(v) has in the arm of a match type
 	// being checked, for each handle f (reflect.go).
 	fieldNarrow map[*types.Var]types.Type
+	// fills are the loops filling a struct literal whose bodies are
+	// being checked, innermost last; builds the type parameters such a
+	// literal makes, with the function that makes them; fieldArgs the
+	// type arguments given for fields[...] bounds, which are checked
+	// for what building asks once every body is (build.go).
+	fills     []*fillCtx
+	builds    map[*types.TypeParam]builder
+	fieldArgs []fieldArg
 	// arenaLit is the literal an arena's make is checking, which may hold
 	// views of the arena; arenaLitPlaces are the places they view.
 	arenaLit       *ast.StructLit
@@ -242,6 +250,7 @@ func newChecker(cfg Config) *Checker {
 	c.info.Target = cfg.Target
 	c.universe = types.NewScope(nil)
 	c.fieldNarrow = map[*types.Var]types.Type{}
+	c.builds = map[*types.TypeParam]builder{}
 	c.declareUniverse()
 	return c
 }
@@ -270,6 +279,7 @@ func (c *Checker) checkEntry(dir string, files []*ast.File) {
 	p.files = files
 	c.pkgs[path] = p
 	c.checkPackage(p)
+	c.checkBuilds()
 	if c.cfg.Test {
 		c.collectTests(p)
 	}
@@ -1022,6 +1032,10 @@ func (c *Checker) resolveTypeDecl(p *pkg, d ast.Decl) {
 				// one function a generic method could put there.
 				tp := m.TypeParams[0]
 				c.errorf(tp.At, "an interface method cannot have type parameters: an interface is also a type with a method table, which holds one function per method (SPEC §3.1); take it out of the interface and write it as a free function bounded by the interface: fn %s[S: %s, %s](s: S, ...)", m.Name, d.Name, tp.Name)
+				continue
+			}
+			if m.Owner != nil {
+				c.interfaceStatic(it, m, scope)
 				continue
 			}
 			sig := c.signatureOf(m, scope, nil)
@@ -1814,6 +1828,11 @@ func (c *Checker) implements(t types.Type, iface *types.Named) (missing string, 
 		}
 		if (want.Result == nil) != (have.Result == nil) || (want.Result != nil && !types.Unify(want.Result, have.Result, binds)) || want.ResultBorrow != have.ResultBorrow {
 			return fmt.Sprintf("method %s has the wrong type: %s, the interface wants %s", m.Name, have, want), false
+		}
+	}
+	for _, m := range it.Statics {
+		if missing, ok := c.hasStatic(t, it, m); !ok {
+			return missing, false
 		}
 	}
 	if n, ok := t.(*types.Named); ok {

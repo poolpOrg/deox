@@ -391,6 +391,34 @@ Each step stands alone, with its own test:
 4. **Building values.** Test: a decoder for structs with nested
    structs; a field given no value refused; a failure part way, under
    the leak checker.
+
+   *Done.* `T{ for f in fields[T] { ...; f: value } }` is a literal
+   whose loop gives each field its value (`ast.StructLit.Fill`, and
+   `ast.FillStmt` for `f: value`, in the parser, the formatter and the
+   tree-sitter grammar). It is checked once. `T` is a type parameter
+   bounded by `fields[...]`, the loop walks `fields[T]`, and `f: value`
+   is a statement of the body itself, written once. The body neither
+   breaks nor continues the loop, so every round that does not leave
+   the function gives its field one value. The value is of the field's
+   type, and an arm of `match type f.type` gives one of the type it
+   narrows the field to. A field the literal's package cannot name would
+   be left without a value. So a struct given for such a parameter, or
+   for one passed on to it, is refused when it has one, once every body
+   is checked (`checkBuilds`), naming the function and the field. Code
+   generation declares a local for each field, dropped on an exit as
+   any local is, so a failure part way drops what was made. Each round
+   stores into its local, and the literal is made of the locals at the
+   end. `deox expand` writes it as the literal with a block a field.
+
+   A nested struct needs its decoder, and a type parameter had no way
+   to name one. So an interface may now ask for a function on the
+   type, `fn Self.decode(raw: json.Value) -> Result[Self, Error]`.
+   It is satisfied by `fn T.decode(...)`, called as `T.decode(raw)` or
+   `f.type.decode(raw)`, and resolved in each instance. It bounds type
+   parameters only: nothing is boxed into it. `f.type` is the field's
+   type, as a type. `TestStatics` and `TestBuildsAcrossPackages` in the
+   checker, and `TestBuildValues` in cmd/deox (both backends,
+   AddressSanitizer's leak checker, `deox expand`), hold it.
 5. **Constant evaluation of pure calls,** as an optimization first,
    then where constants are required. Test: the same values on every
    target; the step budget; an impure call named in the error.

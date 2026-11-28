@@ -855,3 +855,64 @@ struct User {
               (string_content))))
         (field_identifier)
         (type_identifier)))))
+
+====================
+a literal a loop fills, and a function on Self
+====================
+
+interface Decode {
+    fn Self.decode(raw: Value) -> Self
+}
+fn z[T: fields[int]]() -> T {
+    return T{
+        for f in fields[T] {
+            let k = 1
+            f: k
+        }
+    }
+}
+
+---
+
+(source_file
+  (interface_declaration
+    (type_identifier)
+    (interface_body
+      (function_declaration
+        (type_identifier)
+        (identifier)
+        (parameters
+          (parameter
+            (identifier)
+            (type_identifier)))
+        (type_identifier))))
+  (function_declaration
+    (identifier)
+    (type_parameters
+      (type_parameter
+        (type_identifier)
+        (bounds
+          (generic_type
+            (type_identifier)
+            (type_arguments
+              (type_identifier))))))
+    (parameters)
+    (type_identifier)
+    (block
+      (expression_statement
+        (return_expression
+          (struct_literal
+            (identifier)
+            (field_fill
+              (for_statement
+                (binding_pattern)
+                (index_expression
+                  (identifier)
+                  (identifier))
+                (block
+                  (let_declaration
+                    (binding_pattern)
+                    (integer_literal))
+                  (fill_statement
+                    (field_identifier)
+                    (identifier)))))))))))
