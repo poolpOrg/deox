@@ -4061,12 +4061,16 @@ the session restarts, names the values that are gone, and keeps its
 declarations and the inputs that made the values, which <code>:replay</code>
 runs again in order and nothing runs by itself; a later input that
 names a gone value is told so and which input made it. At a terminal
-<code>^C</code> at the prompt drops the input being typed. Implementation
-status: <code>^C</code> while an input runs ends the host, which is an open
-question of docs/repl.md; a redefined
-function is not reached by the values that hold the old one; an
-imported package's <code>let mut</code> values are each input's own; on
-Windows inputs are checked and not run (docs/repl.md, steps 4 to 7).
+<code>^C</code> at the prompt drops the input being typed. A redefined function
+is reached by every later input and by the values of earlier ones
+that hold the old one, a closure, a function value or an interface's
+method, unless a type the function's parameters hold was redefined
+in between: those values keep the old body. Implementation status:
+<code>^C</code> while an input runs ends the host, which is an open question of
+docs/repl.md; a generic function is reached that way only by the
+inputs that use it, and a <code>@nopanic</code> one not at all; an imported
+package's <code>let mut</code> values are each input's own; on Windows inputs
+are checked and not run (docs/repl.md, steps 5 to 7).
 A build is fast or release. A release build compiles the C at <code>-O2</code>;
 a fast one at <code>-O0</code>, where the C compiler spends a quarter of the
 time (bench/RESULTS.md), and with tcc when <code>$DEOX_TCC</code> names one,
@@ -4453,7 +4457,11 @@ files say, since <code>size</code> and pointers are 64 bits on all of them, whic
 the code generator checks of the target and the runtime header asserts
 of the C compiler. The rest is the C toolchain. For this machine it is
 <code>$CC</code>, else <code>cc</code>, and naming this machine as the target changes
-nothing: the executable is the same bytes. For another target it is
+nothing: the executable is the same bytes. A machine with neither
+and zig on <code>PATH</code> builds with <code>zig cc -target</code> this machine's triple,
+musl's where musl's loader is in <code>/lib</code>, and with no zig either the
+build fails saying what to install, or to build elsewhere with
+<code>-target</code> and copy the executable (docs/startup.md). For another target it is
 <code>$CC</code> when set (given <code>--target=TRIPLE</code> when its name contains
 <code>clang</code>, run as it is otherwise, as a cross gcc wants), else <code>zig cc
 -target TRIPLE</code> when zig is installed, because zig carries the C

@@ -28,7 +28,7 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>startup.md</b></nav>
 <main>
 <h1 id="start-up-and-builds-without-a-system-c-compiler-a-design-sketch"><a href="#start-up-and-builds-without-a-system-c-compiler-a-design-sketch">Start-up, and builds without a system C compiler: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Steps 1 and 2 of "How it
+<p>Status: a sketch, being built step by step. Steps 1 to 3 of "How it
 would be built" are done; their <em>Done</em> paragraphs say what was built.
 It is written for issue #77, from the website's "Not yet a fit" line for
 sysadmins: every machine that builds a script needs a C compiler, and
@@ -336,13 +336,33 @@ its own module each fail on the prelude; and with <code>$DEOX_STD</code> set to
 a copy of std, an edit of that copy reaches the front end.
 bench/RESULTS.md has the figures.</p>
 </li>
-<li><strong>zig for this machine when there is no cc</strong>, and the error above
+<li>
+<p><strong>zig for this machine when there is no cc</strong>, and the error above
 when there is neither. In <code>selectToolchain</code> (cmd/deox/target.go)
 and <code>target.HostCC</code>. Test: <code>selectToolchain</code> with a <code>toolEnv</code> that
 has zig and no cc chooses <code>zig cc -target</code> this machine's triple,
 and with neither the build fails with that message; where zig is
 installed, a program built so runs (not in CI, as the other zig
-tests).</li>
+tests).</p>
+<p><em>Done.</em> For this machine, <code>selectToolchain</code> (cmd/deox/target.go)
+takes <code>$CC</code>, else <code>target.HostCC</code>'s compiler when it is on PATH,
+else, with no sysroot, <code>zig cc -target</code> this machine's zig triple,
+for the IR unit as well; on Linux the triple is musl's when musl's
+loader is in <code>/lib</code>, since there is no compiler to ask which C
+library the system has. With none of them the preflight fails with
+the message above, which starts <code>cannot build:</code> as the Windows
+one does rather than naming <code>deox build</code>, since <code>deox run</code> and
+<code>deox test</code> print it too. Windows keeps its own message
+(<code>windowsCompiler</code>), which comes first. <code>TestHostWithoutCC</code>
+(cmd/deox/target_test.go) checks the choice and the preflight for
+cc, zig, zig on musl, <code>$CC</code>, a sysroot and nothing;
+<code>TestBuildWithoutCC</code> builds with an empty PATH and finds the
+message, then, where zig is installed, builds hello with zig alone
+on PATH and runs it. zig was not installed where this was written,
+so that half has not been run. A program that links a system
+library (OpenSSL) is not given the system's library directories
+under zig, which links against the C library it carries.</p>
+</li>
 <li><strong>128-bit integers under tcc.</strong> The runtime's <code>dx_i128</code> and
 <code>dx_u128</code> for <code>__TINYC__</code>, and the generator's calls for a tcc unit.
 Test: the tests of 128-bit arithmetic, overflow and hashing run
