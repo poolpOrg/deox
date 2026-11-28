@@ -215,6 +215,15 @@ void dx_callback_call(void (*fn)(void *), void *arg);
 /* The bytes left on the stack the caller runs on before the prologue
  * check would stop it (runtime.stack_remaining). */
 dx_size dx_stack_remaining(void);
+/* The check made before entering what a @nopanic function reaches,
+ * which has none of its own (docs/effects.md): need bytes below this
+ * frame, with the margin under them. Where the stride says there is
+ * room, there is; near a stride's end the stack itself is asked. */
+#ifdef DX_ASAN
+#define DX_STACK_NEED(need) do { if (__builtin_expect(((uintptr_t)__builtin_frame_address(0) & dx_stack_mask) < DX_STACK_MARGIN + (need), 0) && dx_stack_remaining() < (need)) dx_stack_overflow(); } while (0)
+#else
+#define DX_STACK_NEED(need) do { char probe_; if (__builtin_expect(((uintptr_t)&probe_ & dx_stack_mask) < DX_STACK_MARGIN + (need), 0) && dx_stack_remaining() < (need)) dx_stack_overflow(); } while (0)
+#endif
 /* Parks the task until ns nanoseconds have passed. */
 void dx_sleep_ns(int64_t ns);
 int64_t dx_now_ns(void);  /* monotonic */

@@ -1743,3 +1743,102 @@ func TestLLVMBackend(t *testing.T) {
 // m, km/h to m/s, degrees to radians, millimetres to metres on an f32,
 // and euros to cents on an i64, each by the exact factor.
 const rescaleWant = "12500 13000\n25 25 90\n1 true\n0.0025 2.5e-06\n1200 3649 500\n12500 0.25 3\n"
+
+// TestNopanicStack checks where the stack is checked around @nopanic
+// functions (docs/effects.md, "Stacks"), in both backends: their bodies
+// have no prologue check and register no frame, a @nopanic caller
+// calls the body of a @nopanic callee directly, and every other caller
+// checks the callee's bound first. huge's bound is larger than a task's
+// stack: on a 256 KiB stack the caller's check panics before it runs.
+func TestNopanicStack(t *testing.T) {
+	needCC(t)
+	t.Parallel()
+	file := "testdata/nopanic.dx"
+	src, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, file, src)
+	if len(errs) > 0 {
+		t.Fatalf("check: %v", errs[0])
+	}
+	// body is the text of the function whose definition opens with a
+	// line containing head, to its closing brace.
+	body := func(text, head string) string {
+		lines := strings.Split(text, "\n")
+		for i, l := range lines {
+			if !strings.Contains(l, head) || !strings.HasSuffix(l, "{") {
+				continue
+			}
+			for j := i + 1; j < len(lines); j++ {
+				if lines[j] == "}" {
+					return strings.Join(lines[i:j+1], "\n")
+				}
+			}
+		}
+		t.Fatalf("no definition with %q", head)
+		return ""
+	}
+	want := "6.875\n2399940000\npanic: stack overflow\n"
+	run := func(backend, bin string) {
+		out, err := exec.Command(bin).CombinedOutput()
+		if err == nil || !strings.HasPrefix(string(out), want) {
+			t.Errorf("%s backend: got %q, %v; want %q and a failure", backend, out, err, want)
+		}
+	}
+
+	c, err := Generate(info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"huge", "fold", "mix", "Biquad_m_run"} {
+		b := body(c, "_"+name+"_np(")
+		if strings.Contains(b, "DX_STACK_CHECK") || strings.Contains(b, "dx_pad_push") {
+			t.Errorf("C: the body of %s checks the stack or registers a frame:\n%s", name, b)
+		}
+		if e := body(c, "_"+name+"("); !strings.Contains(e, "DX_STACK_NEED(") {
+			t.Errorf("C: the entry of %s does not check its bound:\n%s", name, e)
+		}
+	}
+	if b := body(c, "_huge_np("); !strings.Contains(b, "_fold_np(") {
+		t.Errorf("C: huge does not call fold's body directly:\n%s", b)
+	}
+	if b := body(c, "_mix_np("); !strings.Contains(b, "_Biquad_m_run_np(") {
+		t.Errorf("C: mix does not call run's body directly:\n%s", b)
+	}
+	run("C", compileC(t, c, Links(info)...))
+
+	if _, err := exec.LookPath(clangPath()); err != nil {
+		t.Log("no clang: the LLVM backend is not run")
+		return
+	}
+	bc, ll, err := GenerateLLVM(info)
+	if err != nil {
+		t.Fatalf("the LLVM backend: %v", err)
+	}
+	for _, name := range []string{"huge", "fold", "mix", "Biquad_m_run"} {
+		b := body(ll, "_"+name+"(")
+		if !strings.HasPrefix(b, "define") || strings.Contains(b, "dx_stack_mask") || strings.Contains(b, "dx_pad_push") {
+			t.Errorf("IR: %s checks the stack or registers a frame:\n%s", name, b)
+		}
+		// The C entry of the IR body, on one line, made for what the C
+		// unit calls: huge, from the closure given to with_stack_get.
+		entry := ""
+		for _, l := range strings.Split(bc, "\n") {
+			if strings.Contains(l, "_"+name+"(") && strings.HasSuffix(l, "}") {
+				entry = l
+			}
+		}
+		if (entry != "" || name == "huge") && !strings.Contains(entry, "DX_STACK_NEED(") {
+			t.Errorf("IR: the C entry of %s does not check its bound: %q", name, entry)
+		}
+	}
+	if b := body(ll, "_huge("); !strings.Contains(b, "_fold(") {
+		t.Errorf("IR: huge does not call fold directly:\n%s", b)
+	}
+	// main calls mix directly in IR, and checks its bound before.
+	if m := body(ll, "_main("); !strings.Contains(m, "@dx_stack_remaining()") {
+		t.Errorf("IR: main does not check mix's bound before calling it:\n%s", m)
+	}
+	run("LLVM", compileLLVM(t, bc, ll))
+}

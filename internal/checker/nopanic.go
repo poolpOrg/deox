@@ -1,0 +1,359 @@
+package checker
+
+import (
+	"fmt"
+
+	"github.com/poolpOrg/deox/internal/ast"
+	"github.com/poolpOrg/deox/internal/token"
+	"github.com/poolpOrg/deox/internal/types"
+)
+
+// @nopanic (docs/effects.md): nothing the function reaches can panic.
+// No check of SPEC §2.6 is turned off. What @noalloc refuses is refused
+// (running out of memory is a panic), and so is every operation whose
+// check the source does not prove: +, - and * on integers unless the
+// result is a constant, a negation, a division, a remainder or a shift
+// not in Info.SafeOps, a conversion that may not fit, an index not in
+// Info.InBounds, a slice, a map read by key, a borrow through a ref mut
+// handle, a send. Recursion is refused because the stack check it
+// needs can panic, and so is a call of a generic function, whose stack
+// bound depends on the instance. The backends emit what a @nopanic
+// function reaches without a stack check (Info.NoPanicCalls).
+
+// trap records an operation that may panic.
+func (ef *effectFunc) trap(pos token.Pos, what, fix string) {
+	ef.sources = append(ef.sources, effectSource{pos: pos, breaks: NoPanic, what: what, fix: fix})
+}
+
+// traps walks a function's body for the checks that may fail.
+func (e *effectsPass) traps(ef *effectFunc) {
+	c := e.c
+	walkChildren(ef.fd.decl.Body, func(n any) bool {
+		switch x := n.(type) {
+		case *ast.BinaryExpr:
+			if c.info.OpCalls[x] == nil && c.info.Consts[x] == nil {
+				e.arith(ef, x, x.Op, x.X, x.Y, c.info.Types[x.X])
+			}
+		case *ast.AssignStmt:
+			op, ok := map[token.Kind]token.Kind{
+				token.ADD_ASSIGN: token.ADD, token.SUB_ASSIGN: token.SUB, token.MUL_ASSIGN: token.MUL,
+				token.QUO_ASSIGN: token.QUO, token.REM_ASSIGN: token.REM, token.SHL_ASSIGN: token.SHL, token.SHR_ASSIGN: token.SHR,
+			}[x.Op]
+			if !ok {
+				break
+			}
+			if repl := c.info.OpAssigns[x]; repl != nil {
+				// v += w on a vector is v = v + w, whose operator
+				// stands in no source of its own.
+				if bin, isBin := repl.RHS.(*ast.BinaryExpr); isBin && c.info.OpCalls[bin] == nil {
+					e.arith(ef, x, op, x.LHS, x.RHS, c.placeType(x.LHS))
+				}
+				break
+			}
+			e.arith(ef, x, op, x.LHS, x.RHS, c.placeType(x.LHS))
+		case *ast.UnaryExpr:
+			if x.Op == token.SUB && c.info.OpCalls[x] == nil && c.info.Consts[x] == nil {
+				if b := intBasic(c.info.Types[x]); b != nil && !b.IsUnsigned() {
+					t := c.info.Types[x]
+					ef.trap(x.At, fmt.Sprintf("negates %s, which overflows on %s.min", operandText(x.X), t),
+						fmt.Sprintf("write %s.wrapping_sub(0, %s)", t, operandText(x.X)))
+				}
+			}
+		case *ast.CallExpr:
+			e.trapCall(ef, x)
+		case *ast.IndexExpr:
+			e.trapIndex(ef, x)
+		case *ast.SendStmt:
+			ef.trap(x.At, "sends on a channel, which panics if it is closed", "send from a function that is not @nopanic")
+		case *ast.SelectorExpr:
+			if sel := c.info.Selections[x]; sel != nil && sel.Kind == SelField && sel.Derefs > 0 && isRefMut(sel.Recv) {
+				ef.trap(x.At, fmt.Sprintf("reaches %s through a ref mut handle, whose borrow count panics on a conflict", exprString(x)),
+					"pass the value to a mut parameter, and reach it there")
+			}
+		}
+		return true
+	})
+}
+
+// placeType is the type of an assignment's target, which Info.Types
+// may not hold for a variable.
+func (c *Checker) placeType(e ast.Expr) types.Type {
+	if t := c.info.Types[e]; t != nil {
+		return t
+	}
+	if id, ok := unparenExpr(e).(*ast.Ident); ok {
+		if v, ok := c.info.Uses[id].(*types.Var); ok {
+			return v.Type
+		}
+	}
+	return nil
+}
+
+// isRefMut reports whether t is a ref mut handle.
+func isRefMut(t types.Type) bool {
+	r, ok := t.(*types.Ref)
+	return ok && r.Mut
+}
+
+// operandText is an operand as an error shows it: a name or a literal,
+// or what it is.
+func operandText(e ast.Expr) string {
+	switch x := unparenExpr(e).(type) {
+	case *ast.Ident, *ast.SelectorExpr, *ast.BasicLit:
+		return exprString(x)
+	}
+	return "the operand"
+}
+
+// arith records what an integer operator, or its assignment form, at n
+// may trap on: an overflow of +, - or *, a division, a remainder or a
+// shift the bounds pass did not prove (Info.SafeOps).
+func (e *effectsPass) arith(ef *effectFunc, n ast.Node, op token.Kind, x, y ast.Expr, t types.Type) {
+	b := intBasic(t)
+	if b == nil {
+		return
+	}
+	a, d := operandText(x), operandText(y)
+	name := map[token.Kind]string{token.ADD: "add", token.SUB: "sub", token.MUL: "mul"}[op]
+	switch op {
+	case token.ADD, token.SUB, token.MUL:
+		ef.trap(n.Pos(), fmt.Sprintf("computes %s %s %s, which may overflow", a, op, d),
+			fmt.Sprintf("write %s.wrapping_%s(%s, %s), or %s.checked_%s(%s, %s) and say what happens on None", t, name, a, d, t, name, a, d))
+	case token.QUO, token.REM:
+		if e.c.info.SafeOps[n] {
+			return
+		}
+		if op == token.QUO && !b.IsUnsigned() {
+			ef.trap(n.Pos(), fmt.Sprintf("divides %s by %s, which traps when %s is zero, or -1 and %s is %s.min", a, d, d, a, t),
+				fmt.Sprintf("write if %s < 1 { return } before it", d))
+			return
+		}
+		ef.trap(n.Pos(), fmt.Sprintf("divides %s by %s, which traps when %s is zero", a, d, d),
+			fmt.Sprintf("write if %s == 0 { return } before it", d))
+	case token.SHL, token.SHR:
+		if e.c.info.SafeOps[n] {
+			return
+		}
+		w := intWidth(b)
+		ef.trap(n.Pos(), fmt.Sprintf("shifts %s by %s, which traps unless %s is below %d", a, d, d, w),
+			fmt.Sprintf("mask the count, %s %s (%s & %d), or test %s < %d before it", a, op, d, w-1, d, w))
+	}
+}
+
+// trapCall records a conversion that may not fit, and a call of a
+// generic function.
+func (e *effectsPass) trapCall(ef *effectFunc, x *ast.CallExpr) {
+	c := e.c
+	ci := c.info.Calls[x]
+	if ci == nil {
+		return
+	}
+	switch ci.Kind {
+	case CallConversion:
+		if ci.Conv != "" || len(ci.Args) != 1 || c.info.Consts[ci.Args[0]] != nil {
+			return
+		}
+		from, to := c.info.Types[ci.Args[0]], ci.ConvType
+		if !convMayTrap(from, to) {
+			return
+		}
+		fix := fmt.Sprintf("write %s.truncate(%s) or %s.saturate(%s)", to, operandText(ci.Args[0]), to, operandText(ci.Args[0]))
+		if fb, ok := types.Underlying(from).(*types.Basic); ok && fb.IsFloat() {
+			fix = fmt.Sprintf("write %s.saturate(%s)", to, operandText(ci.Args[0]))
+		}
+		ef.trap(x.At, fmt.Sprintf("converts %s to %s, which traps when it does not fit", operandText(ci.Args[0]), to), fix)
+	case CallFunc, CallMethod:
+		fn := ci.Fn
+		if fn == nil || fn.Builtin || fn.Decl == nil || fn.Decl.Body == nil || len(ci.Binds) == 0 {
+			return
+		}
+		ef.trap(x.At, fmt.Sprintf("calls %s, a generic function, whose stack is known only per instance", e.name(fn)),
+			"call a function that is not generic (effects on generic functions are docs/effects.md step 6)")
+	}
+	if ci.Derefs > 0 && ci.Recv != nil && isRefMut(c.info.Types[ci.Recv]) {
+		ef.trap(x.At, fmt.Sprintf("calls a method through the ref mut handle %s, whose borrow count panics on a conflict", exprString(ci.Recv)),
+			"pass the value to a mut parameter, and call it there")
+	}
+}
+
+// convMayTrap reports whether converting a value of from to to may
+// trap (SPEC §11.11): an integer narrowed, a float made an integer, an
+// integer made a rune.
+func convMayTrap(from, to types.Type) bool {
+	fb, ok1 := types.Underlying(from).(*types.Basic)
+	tb, ok2 := types.Underlying(to).(*types.Basic)
+	if !ok1 || !ok2 {
+		return false
+	}
+	switch {
+	case tb.IsFloat(), fb.Kind == types.Bool:
+		return false
+	case fb.IsFloat():
+		return tb.IsInteger() || tb.Kind == types.Rune
+	case tb.Kind == types.Rune:
+		return fb.Kind != types.U8 && fb.Kind != types.Rune
+	case !tb.IsInteger():
+		return false
+	}
+	fw, tw := intWidth(fb), intWidth(tb)
+	fs := fb.IsInteger() && !fb.IsUnsigned()
+	if fb.Kind == types.Rune {
+		fw, fs = 21, false // 0 to 0x10FFFF
+	} else if !fb.IsInteger() {
+		return false
+	}
+	ts := !tb.IsUnsigned()
+	switch {
+	case fs && ts, !fs && !ts:
+		return tw < fw
+	case !fs && ts:
+		return tw <= fw
+	}
+	return true // signed to unsigned: a negative value
+}
+
+// trapIndex records an index the bounds pass did not prove, a slice,
+// and a read of a map by key.
+func (e *effectsPass) trapIndex(ef *effectFunc, x *ast.IndexExpr) {
+	c := e.c
+	if len(x.Index) != 1 {
+		return
+	}
+	if _, isType := x.Index[0].(*ast.TypeExpr); isType {
+		return
+	}
+	if c.info.OpCalls[x] != nil || c.info.IndexMuts[x] != nil {
+		return // a call of index(), followed as a call
+	}
+	base := operandText(x.X)
+	switch u := types.Underlying(c.info.Types[x.X]).(type) {
+	case *types.Opaque:
+		switch u.Name {
+		case "Map":
+			if c.info.MapStores[x] == nil {
+				ef.trap(x.At, fmt.Sprintf("reads %s by key, which panics when the key is missing", base), fmt.Sprintf("write %s.get(k) and say what happens on None", base))
+			}
+			return
+		case "List":
+		default:
+			return
+		}
+	case *types.Array, *types.Slice:
+	case *types.Basic:
+		if u.Kind != types.String && u.Kind != types.Bytes {
+			return
+		}
+	default:
+		return
+	}
+	if r, isRange := unparenExpr(x.Index[0]).(*ast.RangeExpr); isRange {
+		if r.Lo != nil || r.Hi != nil {
+			ef.trap(x.At, fmt.Sprintf("slices %s, and the bounds of a slice are checked", base), fmt.Sprintf("index %s in a loop over its range instead", base))
+		}
+		return
+	}
+	if c.info.InBounds[x] {
+		return
+	}
+	i := operandText(x.Index[0])
+	ef.trap(x.At, fmt.Sprintf("indexes %s with %s, which the checker cannot prove in range", base, i),
+		fmt.Sprintf("loop over 0..%s.len(), or write if %s >= %s.len() { return } before it", base, i, base))
+}
+
+// recursion refuses @nopanic to every function on a cycle of calls:
+// each call that leads back to the caller is a source.
+func (e *effectsPass) recursion(order []*effectFunc) {
+	// Tarjan's strongly connected components over the package's edges.
+	index := map[*effectFunc]int{}
+	low := map[*effectFunc]int{}
+	onStack := map[*effectFunc]bool{}
+	comp := map[*effectFunc]int{}
+	var stack []*effectFunc
+	next, ncomp := 0, 0
+	var visit func(ef *effectFunc)
+	visit = func(ef *effectFunc) {
+		index[ef], low[ef] = next, next
+		next++
+		stack = append(stack, ef)
+		onStack[ef] = true
+		for _, edge := range ef.edges {
+			w := e.funcs[edge.fn]
+			if w == nil {
+				continue
+			}
+			if _, seen := index[w]; !seen {
+				visit(w)
+				low[ef] = min(low[ef], low[w])
+			} else if onStack[w] {
+				low[ef] = min(low[ef], index[w])
+			}
+		}
+		if low[ef] == index[ef] {
+			for {
+				w := stack[len(stack)-1]
+				stack = stack[:len(stack)-1]
+				onStack[w] = false
+				comp[w] = ncomp
+				if w == ef {
+					break
+				}
+			}
+			ncomp++
+		}
+	}
+	for _, ef := range order {
+		if _, seen := index[ef]; !seen {
+			visit(ef)
+		}
+	}
+	for _, ef := range order {
+		for _, edge := range ef.edges {
+			w := e.funcs[edge.fn]
+			if w == nil || comp[w] != comp[ef] {
+				continue
+			}
+			what := "calls itself"
+			if w != ef {
+				what = fmt.Sprintf("%s, which calls %s back", fmt.Sprintf(edge.verb, e.name(w.fd.obj)), e.name(ef.fd.obj))
+			}
+			ef.trap(edge.pos, what+", and recursion needs a stack check, which can panic", "write the recursion as a loop")
+		}
+	}
+}
+
+// noPanicReach records in Info.NoPanicCalls each function with a body
+// that a @nopanic function of the package reaches, with what it calls:
+// the backends emit them without a stack check, and bound their stack.
+func (e *effectsPass) noPanicReach(order []*effectFunc) {
+	var queue []*effectFunc
+	seen := map[*effectFunc]bool{}
+	for _, ef := range order {
+		if hasAttr(ef.fd.decl.Attrs, "nopanic") && ef.keeps&NoPanic != 0 {
+			seen[ef] = true
+			queue = append(queue, ef)
+		}
+	}
+	for len(queue) > 0 {
+		ef := queue[0]
+		queue = queue[1:]
+		callees := []*types.Func{}
+		have := map[*types.Func]bool{}
+		for _, edge := range ef.edges {
+			if !have[edge.fn] {
+				have[edge.fn] = true
+				callees = append(callees, edge.fn)
+			}
+			if w := e.funcs[edge.fn]; w != nil && !seen[w] {
+				seen[w] = true
+				queue = append(queue, w)
+			}
+		}
+		for _, fn := range ef.outside {
+			if !have[fn] {
+				have[fn] = true
+				callees = append(callees, fn)
+			}
+		}
+		e.c.info.NoPanicCalls[ef.fd.obj] = callees
+	}
+}

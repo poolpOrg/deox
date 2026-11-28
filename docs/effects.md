@@ -1,10 +1,10 @@
 # Checked effects: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 and 2 of "How it
-would be built", the attributes with the inference of `@noblock`, and
-`@noalloc`, are done, and their *Done* paragraphs say what was built
-and how it is tested; steps 3 to 9 are not built, and `@nopanic` and
-`@realtime` are refused with the step that will check them. It is
+Status: a sketch, being built step by step. Steps 1 to 3 of "How it
+would be built", the attributes with the inference of `@noblock`,
+`@noalloc` and `@nopanic`, are done, and their *Done* paragraphs say
+what was built and how it is tested; steps 4 to 9 are not built, and
+`@realtime` is refused with the step that will check it. It is
 written to find out whether a function can promise not to allocate,
 not to panic, not to block, or all three and more, and have the
 checker hold it to that through every call it makes, including the
@@ -428,6 +428,62 @@ Each step stands alone, with its own test:
    in internal/cgen/cgen_test.go reads the C and the IR for the
    caller's check and the callee's missing prologue, and runs a deep
    chain to see the caller's check fire.
+
+   *Done.* `@nopanic` is the third effect of `effects.go`, inferred
+   over the same call graph, and it implies `@noalloc`: every source
+   that breaks `@noalloc` breaks it, and a declaration that says
+   `@nopanic` keeps both. `internal/checker/nopanic.go` adds the
+   checks that may fail: `+`, `-` and `*` on integers or integer
+   lanes, and their assignment forms, unless the checker folds the
+   result to a constant (the error names the `wrapping_` and
+   `checked_` forms); a negation of a signed integer; a division, a
+   remainder or a shift that the bounds pass did not prove
+   (`Info.SafeOps`); a conversion that may not fit (named with
+   `truncate` and `saturate`); an index not in `Info.InBounds`, a
+   slice with a bound, `m[k]` read on a map; a field or a method
+   reached through a `ref mut` handle; a send; `panic` and `assert`,
+   which the error names as such; a call of a generic function,
+   whose stack bound is per instance until step 6; and every call on
+   a cycle, found by strongly connected components, each call that
+   leads back being the error. The bounds pass learns three facts. A
+   divisor `d` is not zero after `if d == 0 { return }`, in
+   `if d != 0 { .. }` and on the right of `d != 0 && ..`, and a signed
+   one is at least 1 after `if d < 1 { return }` and its kin: a
+   signed `/` needs that, since `T.min / -1` traps, and `%` and an
+   unsigned `/` only the first. A shift count is proven by a constant
+   below the width, a mask by one, `n & 63`, or an unsigned `n` below
+   the width by a test. A `mut` slice parameter is a collection the
+   facts may be about, as a local is: its length changes only by an
+   assignment of the whole slice or a `&buf`, which ends the facts
+   about it, so `Biquad.run` above is accepted as written. The prelude
+   builtins that cannot panic (`List.len`, `get`, `pop`,
+   `push_within`, `Map.len`, `strbuf.len`, `get`, `as_bytes`, `swap`,
+   `replace`) and every builtin of std/math are declared `@nopanic`.
+   What a `@nopanic` function reaches is listed in
+   `Info.NoPanicCalls`, with what each calls, and both backends emit
+   each such function as a body without a stack check or a frame
+   registration on the pad stack, `NAME_np` in C and `@ll_NAME` in
+   IR, behind an entry under the usual name that checks its bound,
+   `DX_STACK_NEED(n)` (deox.h, and deox_free.h for a freestanding
+   build): the stride's mask says there is room, or
+   `dx_stack_remaining()` is asked near a stride's end. The bound is
+   the function's frame, taken from its source as `leaf.go` takes a
+   leaf's, plus the most any callee needs. A function of the set
+   calls another's body directly; every other caller goes through the
+   entry, which C inlines into it, and an IR caller emits the check
+   itself before the call, so a function value, an interface table, a
+   drop and C go through a check whatever calls them. `deox build`
+   does not report the bounds yet; step 9's interrupt handler needs
+   them. Tested by `internal/checker/testdata/err/nopanic.dx`, one
+   function per trap and the accepted forms of each, which
+   `TestEffectsNoPanic` reads for the inferred effect and the reach;
+   by `TestNopanicStack` in internal/cgen, which reads the C and the
+   IR of `internal/cgen/testdata/nopanic.dx` for bodies without a
+   check or a pad, direct calls between them and checked entries, and
+   runs both backends' builds: a function whose bound is larger than
+   a task's stack runs on one made large enough, and on a 256 KiB
+   stack its caller's check panics with `stack overflow` before it
+   runs.
 4. **`@realtime`.** Count traffic on shareable types, locks, system
    calls. Test: `TestEffects`; `Biquad` above accepted, and refused
    once it copies a string.

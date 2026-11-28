@@ -1679,6 +1679,7 @@ func (l *llGen) callWithVals(fn *types.Func, inst *fnInst, vals []llVal, exprs [
 	rt := sig.Result
 	hasResult := rt != nil && !isUnit(rt) && !isNeverT(rt)
 	if fn != nil && l.g.llEligible(fn) {
+		l.noPanicCall(fn)
 		var args []string
 		for i, p := range all {
 			pt := l.g.subst(p.Type)

@@ -105,7 +105,7 @@ fn waits(ch: own chan int) {
 
 interface Filter {
     @noblock fn run(mut, buf: mut []f32)
-    @nopanic fn reset(mut)                          // ERROR "@nopanic is not checked yet (docs/effects.md, step 3): remove it until it is"
+    @nopanic fn reset(mut)
 }
 
 

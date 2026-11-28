@@ -219,7 +219,13 @@ change <code>v</code> or the length of <code>xs</code>: an assignment to either,
 <code>&amp;xs</code>, a method that takes <code>xs</code> by anything but a borrow. A <code>for</code> loop
 reads its bound once, so a bound on a length holds only if the body
 does not change that length. A variable that a closure changes, a
-package-level one or a <code>mut</code> parameter has no facts. An index computed
+package-level one or a <code>mut</code> parameter has no facts, but for a <code>mut</code>
+slice parameter's length, which nothing but the function's own
+assignment of the whole slice or <code>&amp;xs</code> can change. The same tests
+prove what <code>@nopanic</code> asks of a divisor, not zero after
+<code>if d == 0 { return }</code> and at least 1 after <code>if d &lt; 1 { return }</code>,
+and of a shift count below the width (§6.1); the checks of a division
+and a shift stay. An index computed
 from the variable otherwise (<code>a[i - 1]</code>, <code>a[2 * i]</code>), a bound that is
 another variable, a test on another collection: each keeps its check.</p>
 <p>An index the source proves out of range is an error, not a check that
@@ -1902,9 +1908,32 @@ same. Borrows of anything, arithmetic, arrays and structs of scalars,
 indexing and the builtins that only read keep it, and
 <code>List.push_within(x) -&gt; Result[(), T]</code> pushes into the room the list
 already has and hands <code>x</code> back when there is none. The error names the
-allocation before any release on the way. <code>@nopanic</code> and <code>@realtime</code>
-are reserved for the same treatment (docs/effects.md) and are refused
-until checked.</p>
+allocation before any release on the way.</p>
+<p>**<code>@nopanic</code> is a checked promise that a function never panics.** It
+is inferred and declared as the other two are, and implies
+<code>@noalloc</code>, since running out of memory is a panic. No check of §2.6
+is turned off: every check in the function's reach must be one the
+source proves, or be written in a form that has none. So <code>+</code>, <code>-</code> and
+<code>*</code> on integers are refused unless the result is a constant, in favour
+of <code>T.wrapping_add(a, b)</code> and <code>T.checked_add(a, b)</code>; so is a negation
+of a signed integer; a division or a remainder needs a divisor that is
+a constant other than zero (and other than -1 for a signed <code>/</code>), or a
+variable a test proves not zero, or for a signed <code>/</code> at least 1
+(<code>if d &lt; 1 { return }</code>); a shift needs a constant count below the
+width, a count masked by one, or an unsigned count a test bounds; a
+conversion that may not fit is written <code>T.truncate(x)</code> or
+<code>T.saturate(x)</code>; an index must be proven as in §2.6, a slice with
+bounds and a map read by key are refused, as are a borrow through a
+<code>ref mut</code> handle (its count panics on a conflict), a send (on a closed
+channel it panics), <code>panic</code>, <code>assert</code> and <code>x or panic(..)</code>. The stack
+check of a prologue panics too, so a <code>@nopanic</code> function may not
+recurse, call a function value or a method through an interface or a
+bound, or call a generic function, and what it reaches has no stack
+check of its own: it is entered through a check that the stack its
+whole chain may use, bounded from the source, is there, which a
+<code>@nopanic</code> caller does not repeat. The builtins that cannot panic are
+declared <code>@nopanic</code>. <code>@realtime</code> is reserved for the same treatment
+(docs/effects.md) and is refused until checked.</p>
 <h3 id="62-scheduler"><a href="#62-scheduler">6.2 Scheduler</a></h3>
 <p>M:N work-stealing scheduler over a pool of OS threads, Go style. Blocking
 I/O is integrated with the scheduler through the platform's readiness

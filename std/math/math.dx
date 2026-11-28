@@ -7,76 +7,76 @@
 //   math.pi
 
 /// The square root of x; NaN for a negative x.
-@noalloc @noblock @builtin pub fn sqrt(x: f64) -> f64
+@noalloc @nopanic @noblock @builtin pub fn sqrt(x: f64) -> f64
 /// x raised to the power y. pow(x, 0.0) is 1 for every x, and a
 /// negative x with a y that is not a whole number gives NaN.
-@noalloc @noblock @builtin pub fn pow(x: f64, y: f64) -> f64
+@noalloc @nopanic @noblock @builtin pub fn pow(x: f64, y: f64) -> f64
 /// x without its sign. For an int, iabs.
-@noalloc @noblock @builtin pub fn abs(x: f64) -> f64
+@noalloc @nopanic @noblock @builtin pub fn abs(x: f64) -> f64
 /// The largest whole number not above x: floor(-2.7) is -3.
-@noalloc @noblock @builtin pub fn floor(x: f64) -> f64
+@noalloc @nopanic @noblock @builtin pub fn floor(x: f64) -> f64
 /// The smallest whole number not below x: ceil(-2.7) is -2.
-@noalloc @noblock @builtin pub fn ceil(x: f64) -> f64
+@noalloc @nopanic @noblock @builtin pub fn ceil(x: f64) -> f64
 /// The whole number nearest x, halves away from zero: round(2.5) is 3
 /// and round(-2.5) is -3.
-@noalloc @noblock @builtin pub fn round(x: f64) -> f64
+@noalloc @nopanic @noblock @builtin pub fn round(x: f64) -> f64
 /// The sine of x, x in radians.
-@noalloc @noblock @builtin pub fn sin(x: f64) -> f64
+@noalloc @nopanic @noblock @builtin pub fn sin(x: f64) -> f64
 /// The cosine of x, x in radians.
-@noalloc @noblock @builtin pub fn cos(x: f64) -> f64
+@noalloc @nopanic @noblock @builtin pub fn cos(x: f64) -> f64
 /// The tangent of x, x in radians.
-@noalloc @noblock @builtin pub fn tan(x: f64) -> f64
+@noalloc @nopanic @noblock @builtin pub fn tan(x: f64) -> f64
 /// The angle in radians of the point (x, y) from the positive x axis,
 /// within -pi..=pi. The first argument is y.
-@noalloc @noblock @builtin pub fn atan2(y: f64, x: f64) -> f64
+@noalloc @nopanic @noblock @builtin pub fn atan2(y: f64, x: f64) -> f64
 /// e raised to the power x.
-@noalloc @noblock @builtin pub fn exp(x: f64) -> f64
+@noalloc @nopanic @noblock @builtin pub fn exp(x: f64) -> f64
 /// The natural logarithm of x; negative infinity for 0, NaN for a
 /// negative x.
-@noalloc @noblock @builtin pub fn log(x: f64) -> f64
+@noalloc @nopanic @noblock @builtin pub fn log(x: f64) -> f64
 /// The base-2 logarithm of x; negative infinity for 0, NaN for a
 /// negative x.
-@noalloc @noblock @builtin pub fn log2(x: f64) -> f64
+@noalloc @nopanic @noblock @builtin pub fn log2(x: f64) -> f64
 /// The smaller of x and y; when one is NaN, the other. For ints, imin.
-@noalloc @noblock @builtin pub fn fmin(x: f64, y: f64) -> f64
+@noalloc @nopanic @noblock @builtin pub fn fmin(x: f64, y: f64) -> f64
 /// The larger of x and y; when one is NaN, the other. For ints, imax.
-@noalloc @noblock @builtin pub fn fmax(x: f64, y: f64) -> f64
+@noalloc @nopanic @noblock @builtin pub fn fmax(x: f64, y: f64) -> f64
 /// x without its fraction, rounding toward zero: trunc(-2.7) is -2.
-@noalloc @noblock @builtin pub fn trunc(x: f64) -> f64
+@noalloc @nopanic @noblock @builtin pub fn trunc(x: f64) -> f64
 /// The cube root of x, defined for a negative x too: cbrt(-8.0) is -2.
-@noalloc @noblock @builtin pub fn cbrt(x: f64) -> f64
+@noalloc @nopanic @noblock @builtin pub fn cbrt(x: f64) -> f64
 /// The square root of x*x + y*y, computed without overflowing in the
 /// squares.
-@noalloc @noblock @builtin pub fn hypot(x: f64, y: f64) -> f64
+@noalloc @nopanic @noblock @builtin pub fn hypot(x: f64, y: f64) -> f64
 /// The remainder of x / y with the sign of x, as C's fmod; `%` is for integers.
-@noalloc @noblock @builtin pub fn fmod(x: f64, y: f64) -> f64
+@noalloc @nopanic @noblock @builtin pub fn fmod(x: f64, y: f64) -> f64
 /// x * y + z rounded once, as C's fma: the fused multiply-add, which
 /// `x * y + z` never is (SPEC §4.3), since that rounds twice.
-@noalloc @noblock @builtin pub fn fma(x: f64, y: f64, z: f64) -> f64
+@noalloc @nopanic @noblock @builtin pub fn fma(x: f64, y: f64, z: f64) -> f64
 /// The angle in radians whose sine is x, within -pi/2..=pi/2; NaN for
 /// x outside -1..=1.
-@noalloc @noblock @builtin pub fn asin(x: f64) -> f64
+@noalloc @nopanic @noblock @builtin pub fn asin(x: f64) -> f64
 /// The angle in radians whose cosine is x, within 0..=pi; NaN for x
 /// outside -1..=1.
-@noalloc @noblock @builtin pub fn acos(x: f64) -> f64
+@noalloc @nopanic @noblock @builtin pub fn acos(x: f64) -> f64
 /// The angle in radians whose tangent is x, within -pi/2..=pi/2.
-@noalloc @noblock @builtin pub fn atan(x: f64) -> f64
+@noalloc @nopanic @noblock @builtin pub fn atan(x: f64) -> f64
 /// The hyperbolic sine of x.
-@noalloc @noblock @builtin pub fn sinh(x: f64) -> f64
+@noalloc @nopanic @noblock @builtin pub fn sinh(x: f64) -> f64
 /// The hyperbolic cosine of x.
-@noalloc @noblock @builtin pub fn cosh(x: f64) -> f64
+@noalloc @nopanic @noblock @builtin pub fn cosh(x: f64) -> f64
 /// The hyperbolic tangent of x.
-@noalloc @noblock @builtin pub fn tanh(x: f64) -> f64
+@noalloc @nopanic @noblock @builtin pub fn tanh(x: f64) -> f64
 /// The base-10 logarithm of x; negative infinity for 0, NaN for a
 /// negative x.
-@noalloc @noblock @builtin pub fn log10(x: f64) -> f64
+@noalloc @nopanic @noblock @builtin pub fn log10(x: f64) -> f64
 /// 2 raised to the power x.
-@noalloc @noblock @builtin pub fn exp2(x: f64) -> f64
+@noalloc @nopanic @noblock @builtin pub fn exp2(x: f64) -> f64
 /// A not-a-number value. It is unequal to everything, itself included:
 /// test for one with is_nan.
-@noalloc @noblock @builtin pub fn nan() -> f64
+@noalloc @nopanic @noblock @builtin pub fn nan() -> f64
 /// Positive infinity; 0.0 - inf() is the negative one.
-@noalloc @noblock @builtin pub fn inf() -> f64
+@noalloc @nopanic @noblock @builtin pub fn inf() -> f64
 /// The ratio of a circle's circumference to its diameter.
 pub let pi = 3.141592653589793
 /// The base of the natural logarithm.
@@ -152,9 +152,9 @@ pub fn ipow(base: int, exp: int) -> int {
 }
 
 /// The number of one bits in x.
-@noalloc @noblock @builtin pub fn popcount(x: u64) -> int
+@noalloc @nopanic @noblock @builtin pub fn popcount(x: u64) -> int
 /// The number of zero bits above the highest one bit of x as 64 bits;
 /// 64 for 0.
-@noalloc @noblock @builtin pub fn leading_zeros(x: u64) -> int
+@noalloc @nopanic @noblock @builtin pub fn leading_zeros(x: u64) -> int
 /// The number of zero bits below the lowest one bit of x; 64 for 0.
-@noalloc @noblock @builtin pub fn trailing_zeros(x: u64) -> int
+@noalloc @nopanic @noblock @builtin pub fn trailing_zeros(x: u64) -> int
