@@ -1496,9 +1496,24 @@ void dx_foreign_call(void (*fn)(void *), void *arg) {
 	if (!dx_proc_retake(w, call) && t->callback == 0) dx_proc_lost(w, t);
 }
 
+#if defined(DX_LIB) && !defined(DX_SIM)
+static void dx_lib_enter(void);
+static void dx_lib_handoff(void (*fn)(void *), void *arg);
+#endif
+
 void dx_callback_call(void (*fn)(void *), void *arg) {
+#if defined(DX_LIB) && !defined(DX_SIM)
+	dx_lib_enter();
+#endif
 	dx_worker *w = dx_worker_now();
 	dx_task *t = w == NULL ? NULL : w->current;
+#if defined(DX_LIB) && !defined(DX_SIM)
+	if (t == NULL) {
+		/* A thread of the host's: the call becomes a task. */
+		dx_lib_handoff(fn, arg);
+		return;
+	}
+#endif
 	if (t == NULL) {
 		/* A thread of C's own, outside any task. Generated code needs an
 		 * aligned task-sized stack for its prologue checks, so the thread
@@ -1925,7 +1940,9 @@ static void *dx_worker_main(void *p) {
 __attribute__((noreturn)) static void dx_sim_run(void (*fn)(void *), void *arg, dx_size main_stack);
 #endif
 
-void dx_run(void (*fn)(void *), void *arg) {
+/* The sizes of a task's stack and of the main task's, which dx_run and
+ * a library's start (dx_lib_start) both need first. */
+static dx_size dx_stack_sizes(void) {
 	dx_valgrind = DX_VALGRIND_REQUEST(0, DX_VG_RUNNING_ON_VALGRIND, 0, 0) != 0;
 	/* A power of two, at least twice the check margin: DEOX_STACK
 	 * rounds up. */
@@ -1950,9 +1967,15 @@ void dx_run(void (*fn)(void *), void *arg) {
 		long long v = atoll(env);
 		if (v > 0) main_stack = dx_stack_round((dx_size)v, dx_sched.stack_size);
 	}
-#ifdef DX_SIM
-	dx_sim_run(fn, arg, main_stack);
-#else
+	return main_stack;
+}
+
+#ifndef DX_SIM
+/* The procs and their workers, the poller and the timer: the scheduler
+ * with nothing to run yet. The workers are returned for the caller to
+ * give threads to; none is running. */
+static dx_worker **dx_sched_init(void) {
+	const char *env;
 	int n = dx_os_ncpu();
 	env = getenv("DEOX_WORKERS");
 	if (env != NULL) {
@@ -1995,22 +2018,35 @@ void dx_run(void (*fn)(void *), void *arg) {
 	if (dx_mon.seen == NULL || dx_mon.streak == NULL || dx_stop.threads == NULL) dx_panic_cstr("out of memory");
 	dx_poll_init();
 	dx_timer_init();
+	return workers;
+}
+
+/* Gives worker i a thread of its own. */
+static void dx_worker_start(int i, dx_worker *w) {
+	pthread_attr_t attr;
+	pthread_attr_init(&attr);
+	/* Foreign code runs on this stack: give it what a C program's main
+	 * thread would have. */
+	pthread_attr_setstacksize(&attr, 8 << 20);
+	if (pthread_create(&dx_stop.threads[i].th, &attr, dx_worker_main, w) != 0) dx_panic_cstr("cannot start a worker thread");
+	dx_stop.threads[i].started = true;
+	pthread_attr_destroy(&attr);
+}
+#endif
+
+void dx_run(void (*fn)(void *), void *arg) {
+	dx_size main_stack = dx_stack_sizes();
+#ifdef DX_SIM
+	dx_sim_run(fn, arg, main_stack);
+#else
+	dx_worker **workers = dx_sched_init();
+	int n = dx_sched.nworkers;
 	dx_task *main_task = dx_task_new(fn, arg, main_stack);
 	main_task->is_main = true;
 	dx_main_task_ptr = main_task;
 	dx_prof_init();
 	dx_global_push(main_task);
-	for (int i = 1; i < n; i++) {
-		dx_worker *w = workers[i];
-		pthread_attr_t attr;
-		pthread_attr_init(&attr);
-		/* Foreign code runs on this stack: give it what a C program's main
-		 * thread would have. */
-		pthread_attr_setstacksize(&attr, 8 << 20);
-		if (pthread_create(&dx_stop.threads[i].th, &attr, dx_worker_main, w) != 0) dx_panic_cstr("cannot start a worker thread");
-		dx_stop.threads[i].started = true;
-		pthread_attr_destroy(&attr);
-	}
+	for (int i = 1; i < n; i++) dx_worker_start(i, workers[i]);
 	dx_cur_worker = workers[0];
 	free(workers);
 	dx_prof_thread_start(DX_THR_WORKER, dx_cur_worker);
@@ -2021,6 +2057,71 @@ void dx_run(void (*fn)(void *), void *arg) {
 	for (;;) dx_os_pause();
 #endif
 }
+
+#if defined(DX_LIB) && !defined(DX_SIM)
+/* A library (-buildmode=c-archive, docs/mobile.md) has no main: its
+ * runtime starts on the first call into it, from whatever thread made
+ * the call, with every worker on a thread of its own and no main task,
+ * and nothing ends the process when no task is left. */
+
+/* The program's: its packages' initialisers, in order. */
+void dx_lib_inits(void);
+
+/* A call handed to the scheduler, and the calling thread's wait for it. */
+typedef struct {
+	void (*fn)(void *);
+	void *arg;
+	pthread_mutex_t mu;
+	pthread_cond_t cv;
+	bool done;
+} dx_lib_job;
+
+static void dx_lib_job_run(void *p) {
+	dx_lib_job *j = p;
+	j->fn(j->arg);
+	/* The caller frees j once it sees done, which it cannot before the
+	 * unlock: nothing touches j after it. */
+	pthread_mutex_lock(&j->mu);
+	j->done = true;
+	pthread_cond_signal(&j->cv);
+	pthread_mutex_unlock(&j->mu);
+}
+
+/* Runs fn(arg) as a task and waits, on the calling thread, for it to
+ * end: what it calls may park, spawn and use the poller like any task. */
+static void dx_lib_handoff(void (*fn)(void *), void *arg) {
+	dx_lib_job j = {.fn = fn, .arg = arg, .done = false};
+	pthread_mutex_init(&j.mu, NULL);
+	pthread_cond_init(&j.cv, NULL);
+	dx_ready(dx_task_new(dx_lib_job_run, &j, dx_sched.stack_size));
+	pthread_mutex_lock(&j.mu);
+	while (!j.done) pthread_cond_wait(&j.cv, &j.mu);
+	pthread_mutex_unlock(&j.mu);
+	pthread_cond_destroy(&j.cv);
+	pthread_mutex_destroy(&j.mu);
+}
+
+static void dx_lib_inits_task(void *arg) {
+	(void)arg;
+	dx_lib_inits();
+}
+
+static void dx_lib_start(void) {
+	dx_init(0, NULL);
+	dx_stack_sizes();
+	dx_worker **workers = dx_sched_init();
+	dx_prof_init();
+	for (int i = 0; i < dx_sched.nworkers; i++) dx_worker_start(i, workers[i]);
+	free(workers);
+	dx_lib_handoff(dx_lib_inits_task, NULL);
+}
+
+static pthread_once_t dx_lib_once = PTHREAD_ONCE_INIT;
+
+static void dx_lib_enter(void) {
+	pthread_once(&dx_lib_once, dx_lib_start);
+}
+#endif
 
 /* ------------------------------------------------------------------ */
 /* Panic stack traces                                                  */

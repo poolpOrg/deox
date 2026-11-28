@@ -3438,10 +3438,25 @@ that reads C headers is a later tool, not a language feature.
 
 Going the other way, a deoxlang package can be built as a C-ABI library so
 that other languages can call it. Exported functions get C-compatible
-signatures and C-layout types at the boundary. `@export("name")` is the
-part of this that is in: a function or a value under a C symbol of its
-own, which a freestanding build's host calls and reads (docs/
-freestanding.md); the build mode that writes a library is not.
+signatures and C-layout types at the boundary. `@export("name")` gives a
+function or a value a C symbol of its own, which a freestanding build's
+host calls and reads (docs/freestanding.md), and `deox build
+-buildmode=c-archive -o libNAME.a` writes a static library of the
+program's objects and the runtime's, with `libNAME.h` beside it, which
+declares each export with C's standard types (`int32_t`, `double`, the
+`@c` structs it names) and says in a comment what to link with. The
+package has no `main`, and exports something; a parameter the header
+cannot spell in C (a tuple, a slice, a plain struct) is refused at the
+build, with what it can take. The runtime starts on the first call into
+the library, from whichever thread makes it: the scheduler's workers
+each on a thread of its own, the packages' initialisers run as a task
+and waited for, and nothing ends the process when no task is left. A
+call from a thread the runtime did not start becomes a task, and the
+calling thread waits for it, so what it calls may park, spawn and wait
+on sockets as any task does; a call from a task that is in a foreign
+call is a callback, as above. A panic in a library aborts the process,
+as in a program. A shared library (`c-shared`) and the targets of
+phones are docs/mobile.md's later steps.
 
 ## 10. Compiler and toolchain
 

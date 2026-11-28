@@ -1,6 +1,8 @@
 # iOS and Android libraries: a design sketch
 
-Status: a sketch, not a decision. Nothing of it is built. It was
+Status: a sketch, not a decision. Step 1 of "How it would be built" is
+done, and its *Done* paragraph says what was built and how it is
+tested; the rest is not implemented. It was
 written to find out what it takes for a deoxlang library to run inside
 an iOS or an Android app, called from Swift or Kotlin through the C
 ABI, and how much of that is a new build mode rather than new targets.
@@ -321,6 +323,38 @@ Each step stands alone, with its own test:
    and one that spawns tasks and receives from a channel, from its main
    thread and from four threads of its own at once; under both
    backends; each refusal with its message whole.
+
+   *Done.* `deox build -buildmode=c-archive` (flags.go, `libcmd.go`)
+   checks that the package has no `main` and exports something, sets
+   `Info.Library`, compiles the runtime and the units with `-DDX_LIB=1`,
+   which keeps their objects apart from a program's in the cache, and
+   archives them with `ar rcs` (`$AR`, `zig ar` or `llvm-ar` across
+   targets) where a program would be linked. Both generators write
+   `dx_lib_inits`, the packages' initialisers, in place of `main`
+   (`emitLibEntry`). `LibraryHeader` (`internal/cgen/header.go`)
+   spells numbers in `<stdint.h>`'s names, ffi's types in C's, raw
+   pointers (`*T` as `const T *`), `extern "c" fn` as typedefs and `@c`
+   structs with their attributes, and refuses anything else with what
+   it takes. In the runtime, `dx_run` is cut in three, the stacks'
+   sizes (`dx_stack_sizes`), the scheduler's state (`dx_sched_init`)
+   and a worker's thread (`dx_worker_start`), so that `dx_lib_start`,
+   under a `pthread_once` that `dx_callback_call` enters first, starts
+   every worker on a thread of its own and runs `dx_lib_inits` as a
+   task. A call from a thread with no task is `dx_lib_handoff`: a task
+   of the call, readied on the global queue, and a condition variable
+   the caller waits on. The export's C face, which already went
+   through `dx_callback_call`, did not change; under the LLVM backend
+   it was never written, since that generator did not seed the
+   exports, and now does. Tested by `TestCArchive` and
+   `TestCArchiveRefused` in `cmd/deox/carchive_test.go`, the library in
+   `testdata/carchive/greet` and the host in `testdata/carchive/host.c`:
+   the header compared whole and compiled under `-Wall -Werror
+   -pedantic -std=c11`, an exported value, a `@c` struct by pointer, a
+   table the initialiser made, and four tasks over a channel, called
+   from the main thread and from four threads at once, under both
+   backends; the refusals of a `main`, of no export, of a tuple
+   parameter, of `-cover`, of a freestanding target, of `c-shared` and
+   of an unknown mode.
 2. **The `@noblock` fast path, and the library's manners.** A call to an
    export inferred `@noblock` runs on the calling thread; `SIGPIPE` left
    alone in a library. Test: the C host of step 1 calls a `@noblock`
