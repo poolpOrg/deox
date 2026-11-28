@@ -427,8 +427,8 @@ Each step stands alone, with its own test:
    `TestPrograms` and `TestLLVMBackend` (km to m, km/h to m/s, deg to
    rad, mm to m on an `f32`, EUR to eur_cent on an `i64`, and the
    overflow trap with the argument `overflow`), and by err/rescale.dx
-   for the refusals. The tree-sitter grammar does not read a factor
-   yet.
+   for the refusals. The tree-sitter grammar reads a factor since
+   #113.
 3. **Unit parameters and `math.sqrt`.** `[U: unit]`, inference by
    matching, one instance per function whatever its units; `sqrt` in
    std/math/math.dx generic in `U`. Test: `mean` over metres and
