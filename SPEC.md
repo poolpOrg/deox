@@ -4719,7 +4719,11 @@ later steps.
   the code generator checks of the target and the runtime header asserts
   of the C compiler. The rest is the C toolchain. For this machine it is
   `$CC`, else `cc`, and naming this machine as the target changes
-  nothing: the executable is the same bytes. For another target it is
+  nothing: the executable is the same bytes. A machine with neither
+  and zig on `PATH` builds with `zig cc -target` this machine's triple,
+  musl's where musl's loader is in `/lib`, and with no zig either the
+  build fails saying what to install, or to build elsewhere with
+  `-target` and copy the executable (docs/startup.md). For another target it is
   `$CC` when set (given `--target=TRIPLE` when its name contains
   `clang`, run as it is otherwise, as a cross gcc wants), else `zig cc
   -target TRIPLE` when zig is installed, because zig carries the C
