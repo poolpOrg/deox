@@ -457,9 +457,10 @@ The steps, after the first three of the freestanding build:
    `runtime/deox_wasi.c`: the five hooks over wasi-libc, hash keys from
    WASI's entropy, the stack's limit from wasm-ld's `__stack_low`, and
    `main`. `deox build -target wasi/wasm32` writes a `.wasm` module
-   (`internal/wasmbuild`: clang for `wasm32-wasip1` against the sysroot
-   of `-sysroot`, `$WASI_SYSROOT`, a system's wasi-libc package or the
-   wasi-sdk), with an 8 MiB stack below the data. `deox test -target
+   (`internal/wasmbuild`: clang for `wasm32-wasip1`, `$DEOX_WASM_CLANG`
+   when a sysroot wants another than the LLVM backend's, against the
+   sysroot of `-sysroot`, `$WASI_SYSROOT`, a system's wasi-libc package
+   or the wasi-sdk), with an 8 MiB stack below the data. `deox test -target
    wasi/wasm32` runs each test in a wasmtime of its own (`$DEOX_WASMTIME`
    else wasmtime): over the standard library, 42 packages run 371 tests
    and pass, 25 are the system's and have no file there, and 15 build
