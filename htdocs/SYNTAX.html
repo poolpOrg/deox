@@ -116,7 +116,7 @@ as a name is an error that says so. <code>var</code> is reserved too, so that a
 <code>var x = ...</code> is told it is written <code>let mut x = ...</code>.</li>
 <li>Contextual keywords: <code>with from in link borrow default where</code>, and
 the words that open a declaration, <code>type struct enum interface
-import</code>. Each is a keyword in the one place the grammar expects it,
+import unit const</code>. Each is a keyword in the one place the grammar expects it,
 where no name can stand, and an ordinary name everywhere else: <code>with
 x = ...</code> opening a statement, <code>from p</code> and <code>where T: ...</code> after a
 result type, <code>for x in xs</code>, <code>link "lib"</code> opening a declaration,
@@ -166,6 +166,7 @@ import json "encoding/json"       // alias
 
 let limit = 10                    // immutable binding, inferred int
 let mut count: size = 0           // mutable binding, explicit type
+const crc32_of: [256]u32 = crc32_table()  // computed when the program is built
 
 pub fn add(a: int, b: int) -&gt; int {
     return a + b
@@ -187,7 +188,12 @@ unit deg = (math.pi / 180.0) * rad // a factor: literals and lets of constants</
 T</code> and <code>*mut T</code> as well. A bare <code>mut x = ...</code> is an error that says to
 write <code>let mut</code>, and <code>deox fix</code> writes it.</p>
 <p>Package-level <code>let</code> and <code>let mut</code> are allowed and initialised in import order
-(SPEC §8). Every task can reach them: a <code>let</code> must be shareable, so not a
+(SPEC §8). A package-level <code>const</code>, with or without <code>pub</code>, is a <code>let</code>
+whose value the compiler must compute when the program is built, by
+running the functions it calls (docs/consteval.md): it is read-only
+static data, and what keeps the compiler from computing it is an error
+that says why (SPEC §8). It has a value written; <code>const mut</code> is
+refused with the <code>let mut</code> that replaces it. Every task can reach them: a <code>let</code> must be shareable, so not a
 <code>ref mut</code> nor anything that holds one, and a <code>mut</code> trivially copyable. Names share one namespace and an inner declaration hides an
 outer one, except where a type is written: there a name means the
 nearest type of that name, so <code>fn u64() -&gt; u64</code> is allowed and hides
@@ -228,6 +234,7 @@ List[T]          // generic type arguments in square brackets
 Map[K, V]
 Simd[f32, 4]     // a constant argument for a parameter N: size; four lanes of f32 (SPEC §4.3)
 Mask[f32, 4]     // a lane comparison's result: a.lt(b)
+                 // v.shuffle([3, 2, 1, 0]): a shuffle's lanes are a literal
 (int, string)    // tuple; t.0 and t.1 are its elements, places like a struct's fields
 ()               // unit
 
@@ -398,6 +405,8 @@ struct Circle : Shape { r: f64 }       // optional claim; compiler checks it
 fn largest[T: Shape](xs: []T) -&gt; Option[T]
 fn collect[I, T](it: I) -&gt; List[T] where I: Iterator, I.Item == T
 fn zeroed[N: size]() -&gt; [N]u8            // N is also a size in the body: for i in 0..N
+fn mean[U: unit](xs: []f64[U]) -&gt; f64[U] // U is a unit in the body, inferred by matching (SPEC §3.3)
+let v = mean[m / s](vs)                  // a unit argument written out: names, *, /, 1
 
 let xs = List[int]()                   // explicit when not inferable
 let ys: List[int] = List()             // inferred from expected type
@@ -570,8 +579,9 @@ field    = name [ ":" pattern ]
 path     = name { "." name }</pre>
 <ul>
 <li>A bare name is, in this order: a variant of the subject's enum
-without payload; a package-level <code>let</code> of a number, rune, bool or
-string of the subject's type, compared (§20); otherwise a binding.</li>
+without payload; a package-level <code>let</code> or <code>const</code> of a number, rune,
+bool or string of the subject's type, compared (§20); otherwise a
+binding.</li>
 <li>A variant's payload is matched by position, <code>Deposit(n)</code>, even where
 it is built by name, <code>Deposit(amount: n)</code>.</li>
 <li>Alternatives joined by <code>|</code> bind no names: <code>A(x) | B(x)</code> is refused.</li>
@@ -701,6 +711,11 @@ through the handle <code>start</code> returns:</p>
     s.wait()?                           // the first error, if any
     use(a.take(), b.take())
 }                                       // left early: cancelled and joined</pre>
+<p>The block either waits on every path that falls off its end or leaves
+by <code>?</code>, <code>return</code>, <code>break</code> or <code>continue</code>, which cancel and join; <code>take</code>
+comes after the <code>wait</code>. A scope is not bound by <code>let</code> nor kept in a
+field, and a function that starts tasks in its caller's scope takes it
+by borrow: <code>fn fan(s: task.Scope[Error])</code>.</p>
 <h2 id="12-unsafe-and-foreign-code"><a href="#12-unsafe-and-foreign-code">12. Unsafe and foreign code</a></h2>
 <pre class="code">link "ssl"
 
@@ -769,7 +784,9 @@ atomic.fence(atomic.Order.SeqCst)                   // no pointer: no unsafe</pr
 page's JavaScript the same way, <code>extern "js" fn now_ms() -&gt; f64</code>, and
 implements it in the file beside the declaring one, <code>app_wasi.js</code> for
 <code>app_wasi.dx</code>, as <code>export function now_ms() { return performance.now(); }</code>;
-the parameters and result are bools and numbers (SPEC §9, docs/js.md).</p>
+the parameters and result are bools, numbers, strings and <code>[]u8</code>, and
+a result <code>Result[T, js.Error]</code> catches a throw, <code>extern "js" fn
+parse(s: string) -&gt; Result[f64, js.Error]</code> (SPEC §9, docs/js.md).</p>
 <p>Inline assembly is an <code>asm</code> statement, in <code>unsafe</code>, with a block per
 architecture, <code>amd64</code>, <code>arm64</code> or <code>riscv64</code> (docs/asm.md). A block is
 its template, one or more strings joined by newlines and written
@@ -952,7 +969,9 @@ A change of scale is named on the type it goes to:
 <code>i64[eur_cent].rescale(price)</code> of an <code>i64[EUR]</code> by 100.</li>
 <li>Arithmetic that does not trap is a call on the type (SPEC §4.3):
 <code>u64.wrapping_mul(a, b)</code>, <code>u8.saturating_add(a, b)</code>,
-<code>i32.checked_sub(a, b)</code>, each for <code>add</code>, <code>sub</code> and <code>mul</code>.</li>
+<code>i32.checked_sub(a, b)</code>, each for <code>add</code>, <code>sub</code> and <code>mul</code>. The power
+is named the same way, <code>i64.pow(x, n)</code>, which traps, and
+<code>wrapping_pow</code>, <code>saturating_pow</code> and <code>checked_pow</code>, with <code>n</code> a <code>u64</code>.</li>
 <li>A conversion is written <code>x as T</code>, not as a call: <code>x as i32</code> widens
 or traps on narrowing (SPEC §4.4). The two that change the value are
 calls on the type: <code>i8.truncate(x)</code> chops bits; <code>u8.saturate(x)</code> clamps,
@@ -998,9 +1017,11 @@ A file-level attribute is the first non-comment line of the file.</p>
 @cold fn unlikely() { }
 @deprecated("use open2") fn open() { }
 @test fn parses_empty() { }            // part of the test build
+@test(seeds: 500) fn replicates() { }  // run under the simulator with the seeds 1 to 500 (SPEC §8.5)
 @bench fn hash_1k(n: int) { }          // runs n iterations under deox test -bench
 @fuzz fn parse_never_panics(data: string) { }  // fed inputs by deox test -fuzz
 @embed("data/words.txt") let words: string   // the file's contents, read at build time
+@steps(1_000_000_000) const big: [4096]u64 = make()  // the most steps its evaluation may take
 @align(4096) let mut pml4: [512]u64 = [512]u64{}  // at a multiple of 4096 bytes
 @section(".text.boot") fn early() { }        // in that section of the object
 @export("kernel_main") fn kmain() { }        // a C symbol of that name, which C calls
@@ -1024,6 +1045,11 @@ in a profile and a panic trace, and a benchmark measures the call it
 is about. <code>@cold</code> says the function is rarely called: it is kept out
 of line and its callers are laid out for the path that does not call
 it. <code>@inline</code> beside <code>@noinline</code> or <code>@cold</code> is an error.</p>
+<p><code>@test</code> takes one optional argument, by name as a call's is (§5b):
+<code>@test(seeds: N)</code>, N an integer literal of 1 or more, runs the test
+under the simulated scheduler with each of the seeds 1 to N (SPEC §6.2,
+§8.5). It is the only argument by name an attribute takes; another
+attribute's arguments are written alone.</p>
 <p><code>@embed("PATH")</code> before a package-level <code>let NAME: string</code>, written
 with no value, gives it the contents of the file at PATH when the
 program is built: its bytes as they are, which need not be UTF-8. PATH
@@ -1031,6 +1057,12 @@ is relative to the directory of the file that declares it, written
 with slashes, and stays below it: no <code>..</code>, no absolute path. The file
 is part of what the build depends on, so a change to it alone rebuilds.
 A <code>mut</code>, another type, or a value written as well is an error.</p>
+<p><code>@steps(n)</code> before a <code>const</code> replaces the budget of its evaluation, a
+hundred million steps, with <code>n</code>, a positive integer literal: one step
+is one expression evaluated. A <code>const</code> that needs more says so in its
+source, so that no flag changes what a package means. Before a <code>let</code>,
+which is evaluated as an optimization with a budget of its own, it is
+an error.</p>
 <p><code>@tag(KEY, VALUE)</code> goes before a struct's field, on its line or on one
 of its own, and nowhere else: two string literals, the key not empty, a
 key once per field. The compiler does not read tags; a fields loop does,
@@ -1066,7 +1098,8 @@ two variants, another <code>@bits</code> struct, or a width written as a type,
 <code>u1</code> to <code>u127</code> or <code>i2</code> to <code>i127</code>, which is a type nowhere else. Gaps are
 fields named <code>_</code>. <code>T.from_bits(raw)</code> and <code>v.bits()</code> convert from and to
 the integer. <code>@size(n)</code> may state a <code>@bits</code> struct's size, and
-<code>@offset(n)</code>, a byte offset, is refused on its fields.</p>
+<code>@offset(n)</code>, a byte offset, is refused on its fields. <code>deox bind</code> writes
+each run of a C struct's bit-fields as <code>@bits</code> structs (SPEC §9).</p>
 <p><code>@noblock</code>, <code>@noalloc</code>, <code>@nopanic</code> and <code>@realtime</code> are the checked
 effects of docs/effects.md: each promises something of the function
 and of everything it reaches, and the checker holds it to the promise
@@ -1190,8 +1223,8 @@ match t {
     Timed{ at, seq: _, event: _ }    =&gt; f"later, at {at}"
 }</pre>
 <p>A bare name in a pattern that may fail to match is compared, not bound,
-when it names a package-level <code>let</code> of a number, a rune, a bool or a
-string of the subject's type; any other name binds.</p>
+when it names a package-level <code>let</code> or <code>const</code> of a number, a rune, a
+bool or a string of the subject's type; any other name binds.</p>
 <pre class="code">let halt: u8 = 3
 match op {
     halt  =&gt; stop()                       // op == 3

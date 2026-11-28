@@ -47,18 +47,19 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [Freestanding and WebAssembly builds](freestanding.md): a kernel's object, a WASI module, and a page that runs one | [#6](https://github.com/poolpOrg/deox/issues/6) | all five steps; WebAssembly 1–4 | stack switching in place of Asyncify |
 | [Arenas](arenas.md): a region allocator made safe by the borrow rules | [#7](https://github.com/poolpOrg/deox/issues/7) | all four steps | |
 | [Compile-time reflection](reflection.md): loops over a type's fields, in place of macros | [#8](https://github.com/poolpOrg/deox/issues/8) | 1–4, 6, 7; 5 begun | 5, constants where required |
-| [Compile-time evaluation](consteval.md): values computed by pure functions, emitted as read-only data | [#9](https://github.com/poolpOrg/deox/issues/9) | 1, for a package-level `let` | 2–7, `const` first |
+| [Compile-time evaluation](consteval.md): values computed by pure functions, emitted as read-only data | [#9](https://github.com/poolpOrg/deox/issues/9) | 1, for a package-level `let`; 2, `const` | 3–7, floats first |
 | [Literals for user types](literals.md): exact constants a decimal, a big integer or a rational takes as written | [#10](https://github.com/poolpOrg/deox/issues/10) | 1, 2 | 3–6, conversion at build time first |
 | [Units of measure](units.md): dimensions on numbers, checked and erased | [#11](https://github.com/poolpOrg/deox/issues/11) | 1, 2 | 3–6, unit parameters first |
 | [Operators with a scalar](operators.md): `v * k`, indexing and `**`, with no overloading | [#12](https://github.com/poolpOrg/deox/issues/12) | 1, 2 | 3–7, `index_mut` first |
 | [Portable SIMD](simd.md): vector types with lane-wise operators | [#13](https://github.com/poolpOrg/deox/issues/13) | 1–3 | 4–9, reductions and lane functions first |
-| [Declarative binary layout](layout.md): bit-field structs, wire formats, register blocks | [#14](https://github.com/poolpOrg/deox/issues/14) | 1, 2 | 3–6, bind's bit-fields first |
+| [Declarative binary layout](layout.md): bit-field structs, wire formats, register blocks | [#14](https://github.com/poolpOrg/deox/issues/14) | 1–3 | 4–6, `@wire` structs first |
 | [Checked effects](effects.md): `@noalloc`, `@nopanic`, `@noblock`, `@realtime` | [#15](https://github.com/poolpOrg/deox/issues/15) | 1–3, `@noblock`, `@noalloc`, `@nopanic` | 4–9, `@realtime` first |
 | [Secret types](secrets.md): constant-time code held to its promise, secrets wiped | [#16](https://github.com/poolpOrg/deox/issues/16) | 1–4 | 5–8, `@ct_test` first |
 | [Structured concurrency](scopes.md): task scopes that join, cancel and borrow | [#17](https://github.com/poolpOrg/deox/issues/17) | 1, `std/task` | 2–7, the static checks first |
 | [Deterministic simulation](simulation.md): a seeded schedule and a virtual clock | [#18](https://github.com/poolpOrg/deox/issues/18) | 1, 2, under `-DDX_SIM` | 3–8, `deox test -sched` first |
 | [Capabilities per package](capabilities.md): what each dependency may reach | [#19](https://github.com/poolpOrg/deox/issues/19) | 1, 2: what each function uses | 3–7, `deox audit` first; nothing enforced |
 | [Commands as literals](commands.md): `cmd"..."` split at compile time, and scripts | [#20](https://github.com/poolpOrg/deox/issues/20) | 1, streams and pipelines in `process` | 2–6, the literal first |
+| [Hardened builds](hardening.md): OpenBSD's mitigations, by default where they fit | [#146](https://github.com/poolpOrg/deox/issues/146) | | 1–8, the default flags first |
 
 Every program, compiler error and output shown in the tutorial and in
 the language pages is checked by `go test ./internal/tutorial`.

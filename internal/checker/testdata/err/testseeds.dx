@@ -1,0 +1,20 @@
+// @test takes one argument, seeds, by name: the number of seeds deox
+// test runs the test under the simulator with (docs/simulation.md).
+@test(seeds: 200)
+fn simulated() { }
+
+@test(50)                                             // ERROR "@test's argument is written by name, as the number of seeds to run the test under: @test(seeds: 50)"
+fn unnamed() { }
+
+@test(runs: 5)                                        // ERROR "@test has no argument runs; it takes seeds: N"
+fn misnamed() { }
+
+@test(seeds: 0)                                       // ERROR "seeds is the number of seeds to run the test under, an integer literal of 1 or more"
+fn none() { }
+
+@test(seeds: 3, seeds: 4)                             // ERROR "@test takes one argument, seeds: N; remove this one"
+fn twice() { }
+
+@deprecated(why: "use g") fn old() { }               // ERROR "@deprecated takes no argument by name; write the value alone: remove why:"
+
+fn main() { }

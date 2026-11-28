@@ -573,3 +573,28 @@ func asmExpr(e ast.Expr) string {
 	}
 	return fmt.Sprintf("%T", e)
 }
+
+// TestConstDecl: const opens a package-level value, with or without
+// pub and attributes, and stays a name everywhere else; const mut is
+// refused with the let mut that replaces it.
+func TestConstDecl(t *testing.T) {
+	f := parseOK(t, "const a: [2]u8 = f()\npub const b = 1\n@steps(10)\nconst c = g()\nfn const() { let const = 1 }")
+	for i, want := range []struct {
+		name string
+		pub  bool
+		n    int
+	}{{"a", false, 0}, {"b", true, 0}, {"c", false, 1}} {
+		d, ok := f.Decls[i].(*ast.ValueDecl)
+		if !ok || !d.Const || d.Mutable || d.Name != want.name || d.Pub != want.pub || len(d.Attrs) != want.n {
+			t.Errorf("declaration %d: got %#v", i, f.Decls[i])
+		}
+	}
+	if d := parseOK(t, "let x = 1").Decls[0].(*ast.ValueDecl); d.Const {
+		t.Error("a let is not a const")
+	}
+	_, err := ParseFile("t.dx", []byte("const mut x = 1"))
+	errs, _ := err.(ErrorList)
+	if len(errs) != 1 || !strings.Contains(errs[0].Msg, "declared with let mut") || errs[0].Fix == nil || errs[0].Fix.Edits[0].New != "let mut" {
+		t.Fatalf("const mut: got %v", err)
+	}
+}

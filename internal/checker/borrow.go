@@ -41,6 +41,9 @@ type borrowPlace struct {
 	closed bool
 	depth  int
 	deep   bool
+	// mutHop: the place was reached through a ref mut handle, whose
+	// object another handle may change while the borrow lives.
+	mutHop bool
 	via    []*types.Var
 	part   int
 	sub    []string

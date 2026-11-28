@@ -119,7 +119,8 @@ func (p *Parser) isWord(w string) bool {
 }
 
 // declKind is the token's kind as a declaration reads it: the words
-// that open a declaration (type, struct, enum, interface, import) are
+// that open a declaration (type, struct, enum, interface, import,
+// unit, const) are
 // identifiers to the lexer and keywords where a declaration may begin.
 func declKind(t token.Token) token.Kind {
 	if t.Kind == token.IDENT {
@@ -136,6 +137,8 @@ func declKind(t token.Token) token.Kind {
 			return token.IMPORT
 		case "unit":
 			return token.UNIT
+		case "const":
+			return token.CONST
 		}
 	}
 	return t.Kind
@@ -436,6 +439,19 @@ func (p *Parser) parseAttrs() []*ast.Attr {
 		if p.is(token.LPAREN) {
 			p.next()
 			for !p.is(token.RPAREN) {
+				// An argument by name, as a call's is (SYNTAX §5b).
+				name := ""
+				if p.is(token.IDENT) && p.peek(1).Kind == token.COLON {
+					name = p.tok.Lit
+					p.next()
+					p.next()
+				}
+				if name != "" && a.ArgNames == nil {
+					a.ArgNames = make([]string, len(a.Args))
+				}
+				if a.ArgNames != nil {
+					a.ArgNames = append(a.ArgNames, name)
+				}
 				a.Args = append(a.Args, p.parseExpr())
 				if !p.more() {
 					break
@@ -447,7 +463,7 @@ func (p *Parser) parseAttrs() []*ast.Attr {
 		// An attribute may sit on its own line above the declaration.
 		if p.is(token.NEWLINE) && p.peek(1).Kind != token.EOF && p.peek(1).Kind != token.NEWLINE {
 			switch declKind(p.peek(1)) {
-			case token.FN, token.STRUCT, token.ENUM, token.INTERFACE, token.TYPE, token.PUB, token.LET, token.MUT, token.VAR, token.EXTERN, token.AT:
+			case token.FN, token.STRUCT, token.ENUM, token.INTERFACE, token.TYPE, token.PUB, token.LET, token.MUT, token.VAR, token.EXTERN, token.AT, token.CONST:
 				p.next()
 			}
 		}
@@ -487,10 +503,21 @@ func (p *Parser) parseDecl(attrs []*ast.Attr) ast.Decl {
 			d.Expr = p.parseUnitExpr()
 		}
 		return d
-	case token.LET, token.MUT, token.VAR:
+	case token.LET, token.MUT, token.VAR, token.CONST:
 		kw := p.tok.Pos
-		mutable := p.binding()
-		d := &ast.ValueDecl{At: pos, Attrs: attrs, Pub: pub, Mutable: mutable, Kw: kw, Name: p.expectIdent()}
+		var mutable, isConst bool
+		if p.tok.Kind == token.IDENT {
+			isConst = true
+			p.next()
+			if p.is(token.MUT) {
+				p.fixf(p.tok.Pos, "Write let mut for const mut", kw.Offset, p.tok.Pos.Offset+len("mut"), "let mut", "a const is computed when the program is built and never changes; a value that changes is declared with let mut")
+				p.next()
+				mutable, isConst = true, false
+			}
+		} else {
+			mutable = p.binding()
+		}
+		d := &ast.ValueDecl{At: pos, Attrs: attrs, Pub: pub, Mutable: mutable, Const: isConst, Kw: kw, Name: p.expectIdent()}
 		if p.got(token.COLON) {
 			d.Type = p.parseType()
 		}

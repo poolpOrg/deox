@@ -95,6 +95,10 @@ type Info struct {
 	// Benches its @bench functions.
 	Tests   []*types.Func
 	Benches []*types.Func
+	// TestSeeds holds the seeds of each test written @test(seeds: N),
+	// which deox test runs under the simulator with the seeds 1 to N
+	// (docs/simulation.md).
+	TestSeeds map[*types.Func]int
 	// FuncRefs records a function name used as a C function pointer.
 	FuncRefs map[ast.Expr]*types.Func
 	// InBounds marks the indices the source proves within their
@@ -299,6 +303,9 @@ type CallInfo struct {
 	Variant  *VariantInfo
 	ConvType types.Type
 	Conv     string // "truncate" or "saturate" for T.truncate(x) and T.saturate(x); "" traps
+	// Lanes is, for Conv "shuffle", the lane of the operands each lane
+	// of the result is taken from: the receiver's, then the other's.
+	Lanes []int64
 	// Static is T.name(...) on a type parameter, a function T's
 	// interface bound asks it to declare: Fn is nil, and code generation
 	// finds the function on the type T is bound to.

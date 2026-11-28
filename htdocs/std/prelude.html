@@ -247,6 +247,19 @@ target has, and to a loop over the lanes where it has none.</p>
 <li><a href="#Simd.le"><code>pub fn (a: Simd[T, N]) le(b: Simd[T, N]) -&gt; Mask[T, N]</code></a></li>
 <li><a href="#Simd.gt"><code>pub fn (a: Simd[T, N]) gt(b: Simd[T, N]) -&gt; Mask[T, N]</code></a></li>
 <li><a href="#Simd.ge"><code>pub fn (a: Simd[T, N]) ge(b: Simd[T, N]) -&gt; Mask[T, N]</code></a></li>
+<li><a href="#Simd.reverse"><code>pub fn (v: Simd[T, N]) reverse() -&gt; Simd[T, N]</code></a></li>
+<li><a href="#Simd.reduce_sum"><code>pub fn (v: Simd[T, N]) reduce_sum() -&gt; T</code></a></li>
+<li><a href="#Simd.reduce_min"><code>pub fn (v: Simd[T, N]) reduce_min() -&gt; T</code></a></li>
+<li><a href="#Simd.reduce_max"><code>pub fn (v: Simd[T, N]) reduce_max() -&gt; T</code></a></li>
+<li><a href="#Simd.min"><code>pub fn (a: Simd[T, N]) min(b: Simd[T, N]) -&gt; Simd[T, N]</code></a></li>
+<li><a href="#Simd.max"><code>pub fn (a: Simd[T, N]) max(b: Simd[T, N]) -&gt; Simd[T, N]</code></a></li>
+<li><a href="#Simd.abs"><code>pub fn (v: Simd[T, N]) abs() -&gt; Simd[T, N]</code></a></li>
+<li><a href="#Simd.sqrt"><code>pub fn (v: Simd[T, N]) sqrt() -&gt; Simd[T, N]</code></a></li>
+<li><a href="#Simd.floor"><code>pub fn (v: Simd[T, N]) floor() -&gt; Simd[T, N]</code></a></li>
+<li><a href="#Simd.ceil"><code>pub fn (v: Simd[T, N]) ceil() -&gt; Simd[T, N]</code></a></li>
+<li><a href="#Simd.trunc"><code>pub fn (v: Simd[T, N]) trunc() -&gt; Simd[T, N]</code></a></li>
+<li><a href="#Simd.round"><code>pub fn (v: Simd[T, N]) round() -&gt; Simd[T, N]</code></a></li>
+<li><a href="#Simd.fma"><code>pub fn (a: Simd[T, N]) fma(b: Simd[T, N], c: Simd[T, N]) -&gt; Simd[T, N]</code></a></li>
 <li><a href="#Simd.format"><code>pub fn (a: Simd[T, N]) format() -&gt; string</code></a></li>
 <li><a href="#Simd.wrapping_add"><code>pub fn Simd[T, N].wrapping_add(a: Simd[T, N], b: Simd[T, N]) -&gt; Simd[T, N]</code></a></li>
 <li><a href="#Simd.wrapping_sub"><code>pub fn Simd[T, N].wrapping_sub(a: Simd[T, N], b: Simd[T, N]) -&gt; Simd[T, N]</code></a></li>
@@ -1054,6 +1067,13 @@ integer lane that overflows traps, as a scalar does. A Simd is
 copied as a number is, and aligned as its lane is.</p>
 <pre><code>let a: Simd[f32, 4] = [1.0, 2.0, 3.0, 4.0]
 let c = a * Simd[f32, 4].splat(0.5) + a      // [1.5, 3, 4.5, 6]</code></pre>
+<p>Three operations are typed by the checker, since their result is
+not the vector&#39;s type: <code>v.shuffle([3, 2, 1, 0])</code> takes the lanes
+named, a literal, into a Simd of as many lanes;
+<code>a.shuffle_with(b, [0, 4, 1, 5])</code> numbers a&#39;s lanes and then b&#39;s;
+<code>v.to_bits()</code> is the encodings of float lanes, a Simd of the
+unsigned integers of their width, and <code>Simd[f32, 4].from_bits(u)</code>
+the floats back.</p>
 <h4 id="Simd.splat"><a href="#Simd.splat">fn Simd.splat</a></h4>
 <div class="method">
 <pre>@noalloc @noblock
@@ -1189,6 +1209,90 @@ pub fn (a: <a href="#Simd">Simd</a>[T, N]) gt(b: <a href="#Simd">Simd</a>[T, N])
 <pre>@noalloc @noblock
 pub fn (a: <a href="#Simd">Simd</a>[T, N]) ge(b: <a href="#Simd">Simd</a>[T, N]) -&gt; <a href="#Mask">Mask</a>[T, N]</pre>
 <p>The lanes greater than or equal to b&#39;s.</p>
+</div>
+<h4 id="Simd.reverse"><a href="#Simd.reverse">fn (Simd) reverse</a></h4>
+<div class="method">
+<pre>@noalloc @noblock
+pub fn (v: <a href="#Simd">Simd</a>[T, N]) reverse() -&gt; <a href="#Simd">Simd</a>[T, N]</pre>
+<p>The lanes in the other order, the last first.</p>
+</div>
+<h4 id="Simd.reduce_sum"><a href="#Simd.reduce_sum">fn (Simd) reduce_sum</a></h4>
+<div class="method">
+<pre>@noalloc @noblock
+pub fn (v: <a href="#Simd">Simd</a>[T, N]) reduce_sum() -&gt; T</pre>
+<p>The sum of the lanes. A float sum is added as a tree of adjacent
+pairs, (v0 + v1) + (v2 + v3) for four lanes, on every target; an
+integer one traps if the sum does not fit T.</p>
+</div>
+<h4 id="Simd.reduce_min"><a href="#Simd.reduce_min">fn (Simd) reduce_min</a></h4>
+<div class="method">
+<pre>@noalloc @noblock
+pub fn (v: <a href="#Simd">Simd</a>[T, N]) reduce_min() -&gt; T</pre>
+<p>The least lane; a NaN lane only where every lane is one.</p>
+</div>
+<h4 id="Simd.reduce_max"><a href="#Simd.reduce_max">fn (Simd) reduce_max</a></h4>
+<div class="method">
+<pre>@noalloc @noblock
+pub fn (v: <a href="#Simd">Simd</a>[T, N]) reduce_max() -&gt; T</pre>
+<p>The greatest lane; a NaN lane only where every lane is one.</p>
+</div>
+<h4 id="Simd.min"><a href="#Simd.min">fn (Simd) min</a></h4>
+<div class="method">
+<pre>@noalloc @noblock
+pub fn (a: <a href="#Simd">Simd</a>[T, N]) min(b: <a href="#Simd">Simd</a>[T, N]) -&gt; <a href="#Simd">Simd</a>[T, N]</pre>
+<p>Lane by lane the lesser of a and b. For floats, as math.fmin: when
+one lane is NaN, the other, and -0.0 is less than 0.0.</p>
+</div>
+<h4 id="Simd.max"><a href="#Simd.max">fn (Simd) max</a></h4>
+<div class="method">
+<pre>@noalloc @noblock
+pub fn (a: <a href="#Simd">Simd</a>[T, N]) max(b: <a href="#Simd">Simd</a>[T, N]) -&gt; <a href="#Simd">Simd</a>[T, N]</pre>
+<p>Lane by lane the greater of a and b, as math.fmax for floats.</p>
+</div>
+<h4 id="Simd.abs"><a href="#Simd.abs">fn (Simd) abs</a></h4>
+<div class="method">
+<pre>@noalloc @noblock
+pub fn (v: <a href="#Simd">Simd</a>[T, N]) abs() -&gt; <a href="#Simd">Simd</a>[T, N]</pre>
+<p>Every lane without its sign, on signed and float lanes. A signed
+lane at its minimum traps, as its negation does.</p>
+</div>
+<h4 id="Simd.sqrt"><a href="#Simd.sqrt">fn (Simd) sqrt</a></h4>
+<div class="method">
+<pre>@noalloc @noblock
+pub fn (v: <a href="#Simd">Simd</a>[T, N]) sqrt() -&gt; <a href="#Simd">Simd</a>[T, N]</pre>
+<p>Every lane&#39;s square root, correctly rounded, on float lanes.</p>
+</div>
+<h4 id="Simd.floor"><a href="#Simd.floor">fn (Simd) floor</a></h4>
+<div class="method">
+<pre>@noalloc @noblock
+pub fn (v: <a href="#Simd">Simd</a>[T, N]) floor() -&gt; <a href="#Simd">Simd</a>[T, N]</pre>
+<p>Every lane rounded down, as math.floor, on float lanes.</p>
+</div>
+<h4 id="Simd.ceil"><a href="#Simd.ceil">fn (Simd) ceil</a></h4>
+<div class="method">
+<pre>@noalloc @noblock
+pub fn (v: <a href="#Simd">Simd</a>[T, N]) ceil() -&gt; <a href="#Simd">Simd</a>[T, N]</pre>
+<p>Every lane rounded up, as math.ceil, on float lanes.</p>
+</div>
+<h4 id="Simd.trunc"><a href="#Simd.trunc">fn (Simd) trunc</a></h4>
+<div class="method">
+<pre>@noalloc @noblock
+pub fn (v: <a href="#Simd">Simd</a>[T, N]) trunc() -&gt; <a href="#Simd">Simd</a>[T, N]</pre>
+<p>Every lane rounded toward zero, as math.trunc, on float lanes.</p>
+</div>
+<h4 id="Simd.round"><a href="#Simd.round">fn (Simd) round</a></h4>
+<div class="method">
+<pre>@noalloc @noblock
+pub fn (v: <a href="#Simd">Simd</a>[T, N]) round() -&gt; <a href="#Simd">Simd</a>[T, N]</pre>
+<p>Every lane rounded to the nearest whole number, halves away from
+zero, as math.round, on float lanes.</p>
+</div>
+<h4 id="Simd.fma"><a href="#Simd.fma">fn (Simd) fma</a></h4>
+<div class="method">
+<pre>@noalloc @noblock
+pub fn (a: <a href="#Simd">Simd</a>[T, N]) fma(b: <a href="#Simd">Simd</a>[T, N], c: <a href="#Simd">Simd</a>[T, N]) -&gt; <a href="#Simd">Simd</a>[T, N]</pre>
+<p>Lane by lane a * b + c rounded once, as math.fma, on float lanes:
+the fused multiply-add, which <code>a * b + c</code> never is.</p>
 </div>
 <h4 id="Simd.format"><a href="#Simd.format">fn (Simd) format</a></h4>
 <div class="method">

@@ -76,7 +76,8 @@ func compileC(t *testing.T, c string, libs ...string) string {
 		if err := os.WriteFile(src, []byte(c), 0o644); err != nil {
 			return err.Error()
 		}
-		args := append(append([]string{}, flags...), "-o", bin, src, rtObj, "-I", include, "-lm")
+		args := append(append([]string{}, flags...), AsmFlags(host, c)...)
+		args = append(args, "-o", bin, src, rtObj, "-I", include, "-lm")
 		args = append(args, target.HostLibraryFlags(libs)...)
 		for _, l := range libs {
 			if l != "m" {
@@ -202,7 +203,7 @@ func TestPrograms(t *testing.T) {
 		{
 			// Each line twice: computed by the compiler, then at run time.
 			file:    "evalsame.dx",
-			wantOut: "2 -3 -1 1 4 255 127 -1 -16 52 -128 15 \n2 -3 -1 1 4 255 127 -1 -16 52 -128 15 \n461924429 16 55\n461924429 16 55\n0 75 -4200 3 \n0 75 -4200 3 \n1,-1 11,-2 21,-3 \n1,-1 11,-2 21,-3 \ntrue true true true \ntrue true true true \n907060870 907060870 755167117 755167117\n9 9\n",
+			wantOut: "2 -3 -1 1 4 255 127 -1 -16 52 -128 15 \n2 -3 -1 1 4 255 127 -1 -16 52 -128 15 \n461924429 16 55\n461924429 16 55\n0 75 -4200 3 \n0 75 -4200 3 \n1,-1 11,-2 21,-3 \n1,-1 11,-2 21,-3 \ntrue true true true \ntrue true true true \n907060870 907060870 755167117 755167117\n9 9\nhalt other 128 128\n",
 		},
 		{
 			// What the compiler cannot compute runs at start-up, and
@@ -337,6 +338,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: rescaleWant,
 		},
 		{
+			file:    "unitparams.dx",
+			wantOut: "3 1 3\n5 9 3 1.41421\n3 1.41421 0 3 3\n",
+		},
+		{
 			file:      "rescale.dx",
 			args:      []string{"overflow"},
 			wantExit:  -1,
@@ -349,6 +354,10 @@ func TestPrograms(t *testing.T) {
 		{
 			file:    "half.dx",
 			wantOut: halfWant,
+		},
+		{
+			file:    "floatbits.dx",
+			wantOut: "13835058055282163712 4607182418800017408 3217031168 0\n-2 -1.5\n-123.25\n9223372036854775808 3217031168 1\n",
 		},
 		{
 			file:    "operators.dx",
@@ -642,6 +651,12 @@ func TestPrograms(t *testing.T) {
 			wantPanic: "boom",
 		},
 		{
+			// Inline assembly (docs/asm.md): amd64 and arm64 hosts.
+			file:    "inlineasm.dx",
+			dir:     "testdata",
+			wantOut: asmWant,
+		},
+		{
 			file:    "chip8.dx",
 			dir:     "../../examples",
 			args:    []string{"selftest"},
@@ -692,6 +707,96 @@ func TestPrograms(t *testing.T) {
 		{
 			file:    "bytelit.dx",
 			wantOut: "lower space lower space zero other backslash \n2 120 120 true true true 66 1\ntrue false 233 97 122\n",
+		},
+		{
+			// The named integer powers at every width's boundary, the
+			// compiler's values against the run time's.
+			file:    "powers.dx",
+			wantOut: "i8 -128 -128 127 -128 0 64\ni16 -32768 -32768 32767 -32768 0 16384\ni32 -2147483648 -2147483648 2147483647 -2147483648 0 1073741824\ni64 -9223372036854775808 -9223372036854775808 9223372036854775807 -9223372036854775808 0 4611686018427387904\nint -9223372036854775808 -9223372036854775808 9223372036854775807 0\noffset -9223372036854775808 9223372036854775807 0\ni128 true true true true true\nu8 128 243 0 217 255 0\nu16 32768 0 65535 0 65025\nu32 2147483648 0 4294967295 0 4294836225\nu64 9223372036854775808 10000000000000000000 0 18446744073709551615 0\nuint 9223372036854775808 18446744073709551615 size 9223372036854775808 0\nu128 true 0 true true\n1 0 -1 1 12297829382473034411 -6148914691236517205 1 -128\ntrue true true -420491770248316829 12297829382473034411\n",
+		},
+		{
+			file:      "powers.dx",
+			args:      []string{"i8"},
+			wantOut:   "i8\n",
+			wantExit:  -1,
+			wantPanic: "integer overflow in pow",
+		},
+		{
+			file:      "powers.dx",
+			args:      []string{"i16"},
+			wantOut:   "i16\n",
+			wantExit:  -1,
+			wantPanic: "integer overflow in pow",
+		},
+		{
+			file:      "powers.dx",
+			args:      []string{"i32"},
+			wantOut:   "i32\n",
+			wantExit:  -1,
+			wantPanic: "integer overflow in pow",
+		},
+		{
+			file:      "powers.dx",
+			args:      []string{"i64"},
+			wantOut:   "i64\n",
+			wantExit:  -1,
+			wantPanic: "integer overflow in pow",
+		},
+		{
+			file:      "powers.dx",
+			args:      []string{"int"},
+			wantOut:   "int\n",
+			wantExit:  -1,
+			wantPanic: "integer overflow in pow",
+		},
+		{
+			file:      "powers.dx",
+			args:      []string{"i128"},
+			wantOut:   "i128\n",
+			wantExit:  -1,
+			wantPanic: "integer overflow in pow",
+		},
+		{
+			file:      "powers.dx",
+			args:      []string{"u8"},
+			wantOut:   "u8\n",
+			wantExit:  -1,
+			wantPanic: "integer overflow in pow",
+		},
+		{
+			file:      "powers.dx",
+			args:      []string{"u16"},
+			wantOut:   "u16\n",
+			wantExit:  -1,
+			wantPanic: "integer overflow in pow",
+		},
+		{
+			file:      "powers.dx",
+			args:      []string{"u32"},
+			wantOut:   "u32\n",
+			wantExit:  -1,
+			wantPanic: "integer overflow in pow",
+		},
+		{
+			file:      "powers.dx",
+			args:      []string{"u64"},
+			wantOut:   "u64\n",
+			wantExit:  -1,
+			wantPanic: "integer overflow in pow",
+		},
+		{
+			file:      "powers.dx",
+			args:      []string{"size"},
+			wantOut:   "size\n",
+			wantExit:  -1,
+			wantPanic: "integer overflow in pow",
+		},
+		{
+			file:      "powers.dx",
+			args:      []string{"u128"},
+			wantOut:   "u128\n",
+			wantExit:  -1,
+			wantPanic: "integer overflow in pow",
 		},
 		{
 			file:    "intops.dx",
@@ -1102,7 +1207,13 @@ func TestPrograms(t *testing.T) {
 		},
 		{
 			file:    "numericparam.dx",
-			wantOut: "21 2 43\n0 0 0 0\n3 3\n6 15\n45\n",
+			wantOut: "21 2 43\n0 0 0 0\n3 3\n6 15\n45\n<-3><-3><0.25><4.5><300K>\n",
+		},
+		{
+			file:      "tensorshape.dx",
+			wantOut:   "[2, 2] 7.5\n[[  3   3]\n [7.5 7.5]]\n",
+			wantExit:  -1,
+			wantPanic: "tensor shapes [2, 3] and [3] differ, and + wants one shape; to add a row to every row, write x.add_rows(b) or x + b.expand([2, 3])",
 		},
 		{
 			file:    "unrollnest.dx",
@@ -1424,7 +1535,8 @@ func compileLLVM(t *testing.T, c, ll string, libs ...string) string {
 		if out, err := exec.Command(clangPath(), "-O2", "-c", "-Wno-override-module", "-o", obj, filepath.Join(dir, "prog.ll")).CombinedOutput(); err != nil {
 			return fmt.Sprintf("clang: %v\n%s\n--- generated IR ---\n%s", err, out, ll)
 		}
-		args := append(append([]string{}, flags...), "-o", bin, filepath.Join(dir, "prog.c"), rtObj, obj, "-I", include, "-lm")
+		args := append(append([]string{}, flags...), AsmFlags(target.Host(), c)...)
+		args = append(args, "-o", bin, filepath.Join(dir, "prog.c"), rtObj, obj, "-I", include, "-lm")
 		// Where OpenSSL is when the system keeps none (macOS), as
 		// compileC and the driver look for it.
 		args = append(args, target.HostLibraryFlags(libs)...)
@@ -1458,6 +1570,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../../bench/sieve/deox/sieve.dx", args: []string{"100000"}, must: true},
 		{file: "../../bench/mandelbrot/deox/mandelbrot.dx", args: []string{"120"}, must: true},
 		{file: "../../bench/nbody/deox/nbody.dx", args: []string{"2000"}, must: true},
+		{file: "../../bench/crypto/deox/crypto.dx", args: []string{"check"}, must: true},
 		{file: "../../examples/wordcount.dx", args: []string{"a", "b", "missing"}, files: map[string]string{"a": "one two three\n", "b": "four\n"}, must: true},
 		{file: "../checker/testdata/ok/basics.dx", must: true},
 		{file: "../checker/testdata/ok/opborrows.dx", must: true},
@@ -1486,8 +1599,10 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/units.dx", must: true},
 		{file: "../checker/testdata/ok/rescale.dx", must: true},
 		{file: "../checker/testdata/ok/rescale.dx", args: []string{"overflow"}, must: true},
+		{file: "../checker/testdata/ok/unitparams.dx", must: true},
 		{file: "../checker/testdata/ok/simd.dx", must: true},
 		{file: "../checker/testdata/ok/half.dx", must: true},
+		{file: "../checker/testdata/ok/floatbits.dx", must: true},
 		{file: "../checker/testdata/ok/evalorder2.dx", must: true},
 		{file: "../checker/testdata/ok/mathsame.dx", must: true},
 		{file: "../checker/testdata/ok/evalsame.dx", must: true},
@@ -1628,6 +1743,19 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/panicflags.dx", must: true},
 		{file: "../checker/testdata/ok/tuplematch.dx", must: true},
 		{file: "../checker/testdata/ok/intops.dx", must: true},
+		{file: "../checker/testdata/ok/powers.dx", must: true},
+		{file: "../checker/testdata/ok/powers.dx", args: []string{"i8"}, must: true},
+		{file: "../checker/testdata/ok/powers.dx", args: []string{"i16"}, must: true},
+		{file: "../checker/testdata/ok/powers.dx", args: []string{"i32"}, must: true},
+		{file: "../checker/testdata/ok/powers.dx", args: []string{"i64"}, must: true},
+		{file: "../checker/testdata/ok/powers.dx", args: []string{"int"}, must: true},
+		{file: "../checker/testdata/ok/powers.dx", args: []string{"i128"}, must: true},
+		{file: "../checker/testdata/ok/powers.dx", args: []string{"u8"}, must: true},
+		{file: "../checker/testdata/ok/powers.dx", args: []string{"u16"}, must: true},
+		{file: "../checker/testdata/ok/powers.dx", args: []string{"u32"}, must: true},
+		{file: "../checker/testdata/ok/powers.dx", args: []string{"u64"}, must: true},
+		{file: "../checker/testdata/ok/powers.dx", args: []string{"size"}, must: true},
+		{file: "../checker/testdata/ok/powers.dx", args: []string{"u128"}, must: true},
 		{file: "../checker/testdata/ok/floatkey.dx", must: true},
 		{file: "../checker/testdata/ok/unrollnest.dx", must: true},
 		{file: "../checker/testdata/ok/constparam.dx", must: true},

@@ -109,7 +109,7 @@ func (g *Gen) llEligible(fn *types.Func) bool {
 			return false
 		}
 	}
-	if len(fn.Sig.TypeParams) > 0 || (fn.Recv != nil && len(fn.Recv.TypeParams) > 0) {
+	if generic(fn) {
 		return false
 	}
 	for _, am := range g.info.ArenaMakes {
@@ -330,7 +330,7 @@ func (l *llGen) scalar(t types.Type) string {
 	case types.I8, types.U8:
 		return "i8"
 	case types.I16, types.U16, types.F16, types.BF16:
-		return "i16" // a 16-bit float is its bits; functions computing on one stay in C
+		return "i16" // a 16-bit float is its bits (llvmhalf.go)
 	case types.I32, types.U32, types.Rune:
 		return "i32"
 	case types.I128, types.U128:
@@ -525,6 +525,25 @@ func (l *llGen) bridgeScalar(t types.Type) (cT, irT string) {
 	return "int64_t", "i64"
 }
 
+// fromBridge is v, a bridge's scalar carrying a value of t, as t's C
+// type: a 16-bit float is a struct in C (docs/f16.md), which no cast
+// reaches.
+func (l *llGen) fromBridge(t types.Type, v string) string {
+	ct := l.g.cType(t)
+	if b := basicOf(t); b != nil && b.IsHalf() {
+		return fmt.Sprintf("((%s){ (uint16_t)(%s) })", ct, v)
+	}
+	return fmt.Sprintf("(%s)%s", ct, v)
+}
+
+// toBridge is v, a C value of t, as cT, the bridge's scalar for t.
+func (l *llGen) toBridge(t types.Type, cT, v string) string {
+	if b := basicOf(t); b != nil && b.IsHalf() {
+		return fmt.Sprintf("(%s)(%s).bits", cT, v)
+	}
+	return fmt.Sprintf("(%s)%s", cT, v)
+}
+
 // bridgeFor returns the bridge of a C function instance: its name and
 // the IR argument types in order (aggregate result first, as a ptr).
 func (l *llGen) bridgeFor(inst *fnInst) (name string, irParams []string, irRet string) {
@@ -563,7 +582,7 @@ func (l *llGen) bridgeFor(inst *fnInst) (name string, irParams []string, irRet s
 			cT, irT := l.bridgeScalar(p.Type)
 			cParams = append(cParams, fmt.Sprintf("%s %s", cT, cname))
 			irParams = append(irParams, irT)
-			cArgs = append(cArgs, fmt.Sprintf("(%s)%s", ct, cname))
+			cArgs = append(cArgs, l.fromBridge(p.Type, cname))
 		}
 	}
 	if sig.Recv != nil {
@@ -590,7 +609,7 @@ func (l *llGen) bridgeFor(inst *fnInst) (name string, irParams []string, irRet s
 		body = call + ";"
 	case l.isScalar(sig.Result):
 		cT, _ := l.bridgeScalar(sig.Result)
-		body = fmt.Sprintf("return (%s)%s;", cT, call)
+		body = "return " + l.toBridge(sig.Result, cT, call) + ";"
 	default:
 		body = "*out = " + call + ";"
 	}
@@ -1527,7 +1546,9 @@ func (l *llGen) stmt0(s ast.Stmt) {
 	case *ast.UnsafeStmt:
 		l.blockStmt(s.Body)
 	case *ast.AsmStmt:
-		l.errorf("%s: inline assembly is checked but not compiled yet (docs/asm.md, step 2)", s.Pos())
+		// llKeepsInC keeps a function with asm in the C unit until
+		// docs/asm.md's step 3.
+		l.errorf("%s: internal: inline assembly reached the llvm backend", s.Pos())
 	default:
 		l.errorf("%s: the llvm backend does not support this statement yet", s.Pos())
 	}
@@ -2056,12 +2077,19 @@ func (l *llGen) coerce(v llVal, want types.Type) llVal {
 	}
 	// Only an untyped constant arrives with a type other than its
 	// context's; the checker typed everything else.
-	r := l.tmp()
 	fb, tb := basicOf(v.t), basicOf(want)
 	if fb == nil || tb == nil {
 		l.errorf("the llvm backend cannot convert %s to %s", v.t, want)
 		return v
 	}
+	if fb.IsHalf() || tb.IsHalf() {
+		if r, ok := l.halfConvert(v, want); ok {
+			return r
+		}
+		v = llVal{t: types.Typ[types.F64], v: l.halfToF64(fb, v.v)}
+		from = "double"
+	}
+	r := l.tmp()
 	switch {
 	case isFloatKind(tb) && isFloatKind(fb):
 		if to == "double" {
@@ -2118,6 +2146,13 @@ func (l *llGen) expr0(e ast.Expr, want types.Type) llVal {
 	if f := l.g.info.Consts[e]; f != nil {
 		// Folded by the checker in the type it took (SPEC §4.2).
 		t := l.g.typeOf(e)
+		if b := halfBasic(t); b != nil {
+			if f.IsFloat {
+				return llVal{t: t, v: halfBits(b, f.Float)}
+			}
+			n, _ := new(big.Float).SetInt(f.Int).Float64()
+			return llVal{t: t, v: halfBits(b, n)}
+		}
 		if f.IsFloat {
 			return llVal{t: t, v: floatLitOf(t, f.Float)}
 		}
@@ -2255,7 +2290,7 @@ func (l *llGen) lit(x *ast.BasicLit, want types.Type) llVal {
 	}
 	switch x.Kind {
 	case token.INT:
-		if isFloatKind(basicOf(t)) {
+		if isFloatKind(basicOf(t)) || halfBasic(t) != nil {
 			f, _ := strconv.ParseFloat(strings.ReplaceAll(x.Lit, "_", ""), 64)
 			return llVal{t: t, v: floatLitOf(t, f)}
 		}
@@ -2340,6 +2375,9 @@ func (l *llGen) scalarConst(v *types.Var) (string, bool) {
 		if b, ok := v.Type.(*types.Basic); ok && b.Kind == types.F32 {
 			f = float64(float32(f))
 		}
+		if b := halfBasic(v.Type); b != nil {
+			return halfBits(b, f), true
+		}
 		return floatLit(f), true
 	}
 	return "", false
@@ -2351,6 +2389,9 @@ func (l *llGen) scalarConst(v *types.Var) (string, bool) {
 func floatLitOf(t types.Type, f float64) string {
 	if b := basicOf(t); b != nil && b.Kind == types.F32 {
 		f = float64(float32(f))
+	}
+	if b := halfBasic(t); b != nil {
+		return halfBits(b, f)
 	}
 	return floatLit(f)
 }
@@ -2863,7 +2904,7 @@ func (l *llGen) fstringInto(x *ast.FString, sb string) {
 			case b != nil && b.Kind == types.Rune:
 				l.declare("dx_sb_push_rune", "declare void @dx_sb_push_rune(ptr, i32)")
 				l.emit("call void @dx_sb_push_rune(ptr %s, i32 %s)", sb, v.v)
-			case b != nil && isFloatKind(b):
+			case b != nil && (isFloatKind(b) || b.IsHalf()):
 				d := l.coerce(v, types.Typ[types.F64]).v
 				if spec != "" {
 					l.declare("dx_sb_push_fmt_f64", "declare void @dx_sb_push_fmt_f64(ptr, double, ptr, i64)")
@@ -3016,6 +3057,9 @@ func (l *llGen) unary(x *ast.UnaryExpr, want types.Type) llVal {
 			t = want
 		}
 		b := basicOf(t)
+		if b != nil && b.IsHalf() {
+			return l.halfNeg(v, t)
+		}
 		r := l.tmp()
 		if isFloatKind(b) {
 			l.emit("%s = fneg %s %s", r, l.scalar(t), v.v)
@@ -3428,6 +3472,9 @@ func (l *llGen) curBlockRef() string {
 // binary emits a scalar operation on two values of type t.
 func (l *llGen) binary(op token.Kind, a, b llVal, t types.Type, pos token.Pos) llVal {
 	bt := basicOf(t)
+	if bt != nil && bt.IsHalf() {
+		return l.halfBinary(op, a, b, bt, t, pos)
+	}
 	ty := l.scalar(t)
 	r := l.tmp()
 	if isFloatKind(bt) {
@@ -3597,6 +3644,9 @@ func (l *llGen) intOp(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	ty := l.scalar(t)
 	bt := basicOf(t)
 	mode, op, _ := checker.IntOp(ci.Conv)
+	if op == "pow" {
+		return l.pow(x, ci, mode)
+	}
 	a := l.coerce(l.expr(ci.Args[0], t), t)
 	b := l.coerce(l.expr(ci.Args[1], t), t)
 	if mode == "wrapping" {
@@ -3645,6 +3695,104 @@ func (l *llGen) intOp(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 		}
 		bound = l.tmp()
 		l.emit("%s = select i1 %s, %s %s, %s %s", bound, up, ty, hi, ty, lo)
+	}
+	sat := l.tmp()
+	l.emit("%s = select i1 %s, %s %s, %s %s", sat, ov, ty, bound, ty, r)
+	return llVal{t: t, v: sat}
+}
+
+// pow is T.pow(a, n) and its kin: a power by squaring, as the C
+// runtime's dx_pow_overflow, with whether a product overflowed. Once a
+// square overflows the power does too.
+func (l *llGen) pow(x *ast.CallExpr, ci *checker.CallInfo, mode string) llVal {
+	t := l.g.subst(ci.ConvType)
+	ty := l.scalar(t)
+	bt := basicOf(t)
+	u64 := types.Typ[types.U64]
+	a := l.coerce(l.expr(ci.Args[0], t), t)
+	n := l.coerce(l.expr(ci.Args[1], u64), u64)
+	signed := isSignedKind(bt)
+	pre := "u"
+	if signed {
+		pre = "s"
+	}
+	_, align := l.scalarLayout(t)
+	pp, bp := l.allocaPlain(ty, align, "pow"), l.allocaPlain(ty, align, "base")
+	np, op := l.allocaPlain("i64", 8, "exp"), l.allocaPlain("i1", 1, "over")
+	l.emit("store %s 1, ptr %s", ty, pp)
+	l.emit("store %s %s, ptr %s", ty, a.v, bp)
+	l.emit("store i64 %s, ptr %s", n.v, np)
+	l.emit("store i1 false, ptr %s", op)
+	head, odd, step, sq, done := l.label("pow.head"), l.label("pow.odd"), l.label("pow.step"), l.label("pow.sq"), l.label("pow.done")
+	mul := func(dst, x, y string) {
+		xv, yv := l.tmp(), l.tmp()
+		l.emit("%s = load %s, ptr %s", xv, ty, x)
+		l.emit("%s = load %s, ptr %s", yv, ty, y)
+		r, ov := l.overflowOp(pre, "mul", ty, xv, yv)
+		l.emit("store %s %s, ptr %s", ty, r, dst)
+		was, now := l.tmp(), l.tmp()
+		l.emit("%s = load i1, ptr %s", was, op)
+		l.emit("%s = or i1 %s, %s", now, was, ov)
+		l.emit("store i1 %s, ptr %s", now, op)
+	}
+	l.emit("br label %%%s", head)
+	l.block(head)
+	e, more := l.tmp(), l.tmp()
+	l.emit("%s = load i64, ptr %s", e, np)
+	l.emit("%s = icmp ne i64 %s, 0", more, e)
+	l.emit("br i1 %s, label %%%s, label %%%s", more, odd, done)
+	l.block(odd)
+	bit, isOdd := l.tmp(), l.tmp()
+	l.emit("%s = and i64 %s, 1", bit, e)
+	l.emit("%s = icmp ne i64 %s, 0", isOdd, bit)
+	mulOdd := l.label("pow.mul")
+	l.emit("br i1 %s, label %%%s, label %%%s", isOdd, mulOdd, step)
+	l.block(mulOdd)
+	mul(pp, pp, bp)
+	l.emit("br label %%%s", step)
+	l.block(step)
+	e2, left := l.tmp(), l.tmp()
+	l.emit("%s = lshr i64 %s, 1", e2, e)
+	l.emit("store i64 %s, ptr %s", e2, np)
+	l.emit("%s = icmp ne i64 %s, 0", left, e2)
+	l.emit("br i1 %s, label %%%s, label %%%s", left, sq, head)
+	l.block(sq)
+	mul(bp, bp, bp)
+	l.emit("br label %%%s", head)
+	l.block(done)
+	r, ov := l.tmp(), l.tmp()
+	l.emit("%s = load %s, ptr %s", r, ty, pp)
+	l.emit("%s = load i1, ptr %s", ov, op)
+	switch mode {
+	case "":
+		l.check(ov, "integer overflow in pow")
+		return llVal{t: t, v: r}
+	case "wrapping":
+		return llVal{t: t, v: r}
+	case "checked":
+		optT := l.g.subst(l.g.typeOf(x))
+		lo := l.layoutOf(optT)
+		p := l.allocaFor(optT, "checked")
+		l.emit("store %s %s, ptr %s", ty, r, l.gep(p, lo.unionOff+lo.variants["Some"][0].off))
+		tag := l.tmp()
+		l.emit("%s = select i1 %s, i32 1, i32 0", tag, ov)
+		l.emit("store i32 %s, ptr %s", tag, p)
+		return llVal{t: optT, v: p, tmp: l.newTemp(optT, p)}
+	}
+	bound := "-1" // every bit set: the largest unsigned value
+	if signed {
+		lo, hi := minLit(intBits(bt)), maxLit(intBits(bt))
+		if intBits(bt) == 128 {
+			hi = "170141183460469231731687303715884105727"
+		}
+		// A negative base to an odd power passed the low bound.
+		neg, nbit, oddExp, down := l.tmp(), l.tmp(), l.tmp(), l.tmp()
+		l.emit("%s = icmp slt %s %s, 0", neg, ty, a.v)
+		l.emit("%s = and i64 %s, 1", nbit, n.v)
+		l.emit("%s = icmp ne i64 %s, 0", oddExp, nbit)
+		l.emit("%s = and i1 %s, %s", down, neg, oddExp)
+		bound = l.tmp()
+		l.emit("%s = select i1 %s, %s %s, %s %s", bound, down, ty, lo, ty, hi)
 	}
 	sat := l.tmp()
 	l.emit("%s = select i1 %s, %s %s, %s %s", sat, ov, ty, bound, ty, r)
@@ -3758,6 +3906,9 @@ func (l *llGen) call(x *ast.CallExpr, want types.Type) llVal {
 		t := l.g.subst(ci.ConvType)
 		if ci.Conv == "rename" {
 			return l.rename(ci.Args[0], t)
+		}
+		if ci.Conv == "float_to_bits" || ci.Conv == "float_from_bits" {
+			return l.floatBits(ci.Args[0], t)
 		}
 		raw := l.rawType(ci.Args[0])
 		if isUntypedT(raw) {
@@ -4256,7 +4407,21 @@ func (l *llGen) convert(v llVal, to types.Type, mode string, pos token.Pos) llVa
 		l.errorf("%s: the llvm backend cannot convert bools", pos)
 		return llVal{t: to, v: "undef"}
 	}
+	if fb.IsHalf() || tb.IsHalf() {
+		if r, ok := l.halfConvert(v, to); ok {
+			return r
+		}
+		// To an integer: through the exact f64.
+		v = llVal{t: types.Typ[types.F64], v: l.halfToF64(fb, v.v)}
+		fb, fty = basicOf(v.t), "double"
+	}
 	r := l.tmp()
+	if mode == "float_to_bits" || mode == "float_from_bits" {
+		// T.to_bits(x) and T.from_bits(u): the same bits, read as the
+		// other type (SPEC §4.4).
+		l.emit("%s = bitcast %s %s to %s", r, fty, v.v, tty)
+		return llVal{t: to, v: r}
+	}
 	switch {
 	case isFloatKind(fb) && isFloatKind(tb):
 		if fty == tty {

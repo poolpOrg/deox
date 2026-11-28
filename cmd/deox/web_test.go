@@ -9,7 +9,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 // nodeRunner is a script that runs a module with deox_host.js under
@@ -24,7 +26,6 @@ const r = await run(readFileSync(wasm), {
   stderr: (t) => process.stderr.write(t),
   files: { "/data/in.txt": "from the page\n" },
 });
-if (!r.jspi) throw new Error("no JSPI");
 process.exitCode = r.code;
 `
 
@@ -43,9 +44,9 @@ const r = await run(readFileSync(wasm), {
   args: ["prog", ...args],
   stdout: (t) => process.stdout.write(t),
   stderr: (t) => process.stderr.write(t),
+  files: { "/data/in.txt": "from the page\n" },
 });
 clearInterval(timer);
-if (r.jspi) throw new Error("JSPI is still there");
 if (ticks === 0) throw new Error("the page's timer never ran");
 process.exitCode = r.code;
 `
@@ -59,8 +60,8 @@ func TestWeb(t *testing.T) {
 	if _, err := exec.LookPath("wasm-opt"); err != nil {
 		t.Skip("no binaryen, for Asyncify")
 	}
-	if exec.Command("node", "-e", `process.exit(typeof WebAssembly.Suspending === "function" ? 0 : 1)`).Run() != nil {
-		t.Skip("no node with JavaScript Promise Integration")
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("no node")
 	}
 	cache, dir := t.TempDir(), t.TempDir()
 	site := func(t *testing.T, src, name string) string {
@@ -151,13 +152,76 @@ fn main() -> Result[(), io.Error] {
 			t.Fatal(err)
 		}
 		s := site(t, src, "page")
-		got, err := node(s, srv.URL)
 		want := "woke in order 210\ngiven: from the page\nlisted: 2\nget: 200 GET /hello  \npost: 200 POST /echo application/json {}\nmissing: 404\nrefused: I/O error\n"
-		if err != nil || got != want {
-			t.Errorf("under node: %v\n%s\nwant:\n%s", err, got, want)
+		for _, runner := range []string{"run.mjs", "nojspi.mjs"} {
+			got, err := nodeWith(runner, s, srv.URL)
+			if err != nil || got != want {
+				t.Errorf("under node, %s: %v\n%s\nwant:\n%s", runner, err, got, want)
+			}
+			if strings.Contains(got, "a closed port") {
+				t.Errorf("%s: a fetch to a closed port succeeded", runner)
+			}
 		}
-		if strings.Contains(got, "a closed port") {
-			t.Error("a fetch to a closed port succeeded")
+	})
+	// A fetch parks its task, not the module (docs/web-event-loop.md,
+	// step 2): two tasks fetch from a server that answers neither until
+	// both requests are in, which a module waiting whole on the first
+	// cannot get past. The main task, which fetches nothing, waits on
+	// them with nothing to run and no sleeper: the scheduler waits on
+	// the page. With and without JSPI.
+	t.Run("parks", func(t *testing.T) {
+		var mu sync.Mutex
+		arrived := 0
+		both := make(chan struct{})
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			wait := both
+			if arrived++; arrived%2 == 0 {
+				close(both)
+				both = make(chan struct{})
+			}
+			mu.Unlock()
+			select {
+			case <-wait:
+			case <-time.After(10 * time.Second):
+				http.Error(w, "alone", http.StatusGatewayTimeout)
+				return
+			}
+			// Long enough for the page's own timer to tick meanwhile.
+			time.Sleep(30 * time.Millisecond)
+			fmt.Fprintf(w, "%s", r.URL.Path)
+		}))
+		defer srv.Close()
+		src := filepath.Join(dir, "parks.dx")
+		text := `import "os"
+import "web"
+
+fn main() {
+    let args = os.args()
+    let base = args.get(1) or ""
+    let c = chan string()
+    for name in ["/a", "/b"] {
+        let url = base + name
+        let tx = c.copy()
+        spawn fn() {
+            match web.get(url) {
+                Ok(r)  => tx <- f"{r.status} {r.body}"
+                Err(e) => tx <- f"{e}"
+            }
+        }
+    }
+    for _ in 0..2 { print(<-c or "closed") }
+}
+`
+		if err := os.WriteFile(src, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		s := site(t, src, "parks")
+		for _, runner := range []string{"run.mjs", "nojspi.mjs"} {
+			got, err := nodeWith(runner, s, srv.URL)
+			if err != nil || (got != "200 /a\n200 /b\n" && got != "200 /b\n200 /a\n") {
+				t.Errorf("under node, %s: %v\n%s\nwant 200 /a and 200 /b, in either order", runner, err, got)
+			}
 		}
 	})
 	// extern "js" (docs/js.md, step 1): numbers and bools across, from
@@ -200,10 +264,10 @@ export function note(x) { console.log("note " + x); }
 		if _, err := os.Stat(filepath.Join(s, "js", "main", "app_wasi.js")); err != nil {
 			t.Fatalf("deox web did not copy the JS: %v", err)
 		}
-		// A u64 crosses as an i64, a bigint whose bits it has; a result
-		// narrower than an i32 is narrowed on the way in.
+		// A u64 crosses as a bigint, raised unsigned by the host's
+		// wrapper; a result narrower than an i32 is narrowed on the way in.
 		got, err := node(s)
-		want := "note -1\n5 2199023255552 1.5 true false 44 -56\n"
+		want := "note 18446744073709551615\n5 2199023255552 1.5 true false 44 -56\n"
 		if err != nil || got != want {
 			t.Errorf("under node: %v\n%s\nwant:\n%s", err, got, want)
 		}
@@ -219,7 +283,7 @@ export function note(x) { console.log("note " + x); }
 	})
 	// Tasks that sleep, in a page without JSPI: the scheduler returns to
 	// the page's event loop, which resumes it, and the page's own timer
-	// ticks meanwhile. With JSPI it prints the same.
+	// ticks meanwhile. Where the page has JSPI it prints the same.
 	t.Run("nojspi", func(t *testing.T) {
 		src := filepath.Join(dir, "sleeps.dx")
 		text := `import "time"
@@ -250,5 +314,187 @@ fn main() {
 				t.Errorf("under node, %s: %v\n%s\nwant:\n%s", runner, err, got, want)
 			}
 		}
+	})
+	// Strings, byte slices and throws (docs/js.md, step 2): the host's
+	// wrappers, from the module's deox.js section.
+	t.Run("js strings", func(t *testing.T) {
+		pkg := filepath.Join(dir, "jsstrings")
+		if err := os.MkdirAll(pkg, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		src := filepath.Join(pkg, "app_wasi.dx")
+		text := `import "js"
+
+extern "js" fn echo(s: string) -> string
+extern "js" fn units(s: string) -> u32
+extern "js" fn sum(b: []u8) -> u32
+extern "js" fn fill(b: mut []u8)
+extern "js" fn raised(b: bool, u: u32, w: u64) -> string
+extern "js" fn parse(s: string) -> Result[f64, js.Error]
+extern "js" fn named(ok: bool) -> Result[string, js.Error]
+extern "js" fn check(ok: bool) -> Result[(), js.Error]
+extern "js" fn top() -> Result[u64, js.Error]
+extern "js" fn wrong() -> Result[i64, js.Error]
+extern "js" fn boom()
+
+fn num(r: Result[f64, js.Error]) -> string {
+    return match r { Ok(v) => f"ok {v}", Err(e) => f"err {e.message()}" }
+}
+
+fn text(r: Result[string, js.Error]) -> string {
+    return match r { Ok(v) => f"ok {v}", Err(e) => f"err {e.message()}" }
+}
+
+fn big(r: Result[u64, js.Error]) -> string {
+    return match r { Ok(v) => f"ok {v}", Err(e) => f"err {e.message()}" }
+}
+
+fn int64(r: Result[i64, js.Error]) -> string {
+    return match r { Ok(v) => f"ok {v}", Err(e) => f"err {e.message()}" }
+}
+
+fn main() {
+    unsafe {
+        // Every length of a UTF-8 sequence, and nothing at all: each
+        // comes back as it went, and JS sees characters, not bytes.
+        for s in ["", "a", "é", "€", "😀", "a€😀é"] {
+            let back = echo(s)
+            print(f"{back == s} {back.len()} {units(s)}")
+        }
+        let mut buf = List[u8]()
+        for i in 0..32 {
+            buf.push(i as u8)
+        }
+        print(f"{sum(buf[..])}")
+        fill(&buf[..])
+        let mut zeros = 0
+        for b in buf {
+            if b == 0 {
+                zeros += 1
+            }
+        }
+        print(f"filled {zeros < 8}")
+        print(raised(true, 4294967295, 18446744073709551615))
+        print(num(parse("1.5")))
+        print(num(parse("{")))
+        print(text(named(true)))
+        print(text(named(false)))
+        match check(true) {
+            Ok(_)  => print("checked")
+            Err(e) => print(e.message())
+        }
+        match check(false) {
+            Ok(_)  => print("checked")
+            Err(e) => print(e.message())
+        }
+        print(big(top()))
+        print(int64(wrong()))
+        boom()
+    }
+    print("not reached")
+}
+`
+		js := `export function echo(s) { return s; }
+export function units(s) { return s.length; }
+export function sum(b) { return b.reduce((a, x) => a + x, 0); }
+export function fill(b) { crypto.getRandomValues(b); }
+export function raised(b, u, w) { return typeof b + " " + b + " " + u + " " + w; }
+export function parse(s) { return JSON.parse(s); }
+export function named(ok) { if (!ok) throw new RangeError("no name"); return "ada"; }
+export function check(ok) { if (!ok) throw "a string"; }
+export function top() { return 2n ** 64n - 1n; }
+export function wrong() { return 1; }
+export function boom() { throw new Error("kaboom"); }
+`
+		for name, content := range map[string]string{src: text, filepath.Join(pkg, "app_wasi.js"): js} {
+			if err := os.WriteFile(name, []byte(content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		s := site(t, src, "jsstrings")
+		got, err := node(s)
+		want := `true 0 0
+true 1 1
+true 2 1
+true 3 1
+true 4 2
+true 10 5
+496
+filled true
+boolean true 4294967295 18446744073709551615
+ok 1.5
+err SyntaxError: `
+		if err == nil || !strings.HasPrefix(got, want) {
+			t.Fatalf("under node: %v\n%s\nwant a failure, beginning:\n%s", err, got, want)
+		}
+		for _, line := range []string{
+			"\nok ada\nerr RangeError: no name\nchecked\na string\nok 18446744073709551615\nerr TypeError: wrong returned number, and the program declares i64, a bigint\n",
+			"panic: boom threw Error: kaboom",
+		} {
+			if !strings.Contains(got, line) {
+				t.Errorf("under node, want %q in:\n%s", line, got)
+			}
+		}
+		if strings.Contains(got, "not reached") {
+			t.Errorf("the program went on after a throw it does not catch:\n%s", got)
+		}
+	})
+	// A program with no tasks that sleeps and fetches (step 3): deox web
+	// links it with the scheduler, whose waits are the page's, so it
+	// runs without JSPI and the page's timer ticks meanwhile. Built for
+	// wasi/wasm32 without a page, the same program has no scheduler, and
+	// the host refuses its sleep with an error that says what to do.
+	t.Run("plain", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			fmt.Fprintf(w, "%s", r.URL.Path)
+		}))
+		defer srv.Close()
+		src := filepath.Join(dir, "plain.dx")
+		text := `import "os"
+import "time"
+import "web"
+
+fn main() {
+    time.sleep(time.milliseconds(30))
+    let args = os.args()
+    let base = args.get(1) or ""
+    match web.get(base + "/hi") {
+        Ok(r)  => print(f"{r.status} {r.body}")
+        Err(e) => print(f"{e}")
+    }
+}
+`
+		if err := os.WriteFile(src, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		s := site(t, src, "plain")
+		for _, runner := range []string{"run.mjs", "nojspi.mjs"} {
+			got, err := nodeWith(runner, s, srv.URL)
+			if err != nil || got != "200 /hi\n" {
+				t.Errorf("under node, %s: %v\n%s\nwant: 200 /hi", runner, err, got)
+			}
+		}
+		sleeps := filepath.Join(dir, "sleeps_only.dx")
+		if err := os.WriteFile(sleeps, []byte("import \"time\"\n\nfn main() {\n    time.sleep(time.milliseconds(30))\n    print(\"slept\")\n}\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		page := site(t, sleeps, "sleeps_only")
+		bare := filepath.Join(page, "bare.wasm")
+		if o, errs, code := cli(t, cache, dir, "", "build", "-target", "wasi/wasm32", "-o", bare, sleeps); code != 0 {
+			t.Fatalf("deox build: exit %d\n%s%s", code, o, errs)
+		}
+		got, err := nodeWith("nojspi.mjs", page)
+		if err != nil || got != "slept\n" {
+			t.Errorf("deox web, under node: %v\n%s", err, got)
+		}
+		cmd := exec.Command("node", "run.mjs", "bare.wasm")
+		cmd.Dir = page
+		out, err := cmd.CombinedOutput()
+		if err == nil || !strings.Contains(string(out), "build it with deox web") {
+			t.Errorf("deox build's module under node: %v\n%s\nwant the host's refusal to sleep", err, out)
+		}
+		a, _ := os.Stat(filepath.Join(page, "app.wasm"))
+		b, _ := os.Stat(bare)
+		t.Logf("a program that sleeps: %d bytes with the scheduler (deox web), %d without (deox build)", a.Size(), b.Size())
 	})
 }

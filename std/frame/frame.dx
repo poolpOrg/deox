@@ -1,0 +1,608 @@
+// Dataframes: columnar tables of named, typed columns, in the spirit
+// of Polars. A Frame is an ordered list of columns of one length; it
+// is never changed in place, and every operation returns a new one
+// that shares, by count, the buffers of the columns it does not
+// change.
+//
+//   struct Trade {
+//       pub account: string
+//       pub qty: i64
+//       pub price: decimal.Decimal
+//       pub fee: Option[decimal.Decimal]
+//   }
+//
+//   let f = frame.from_rows[Trade](trades)?
+//   print(f"{f.pick(["account", "price"])?.head(5)}")
+//   let back = f.rows[Trade]()?
+//
+// A column holds one of six types, Type's variants: I64, F64, Bool,
+// Str, Dec with one scale for the whole column, and Time, nanoseconds
+// since 1970 in UTC. Any of its values may be null. A struct field
+// maps to the column its frame tag or its own name names, in the
+// order the fields are declared, and a field tagged "-" is left out.
+// The field types are:
+//
+//   int, i64, i32, i16, i8      I64, the narrow ones widened
+//   f64, f32                    F64, f32 widened
+//   bool                        Bool
+//   string                      Str
+//   decimal.Decimal             Dec, at the largest scale of the column
+//   time.Date                   Time
+//
+// and an Option of each, None a null. rows checks the frame against
+// the struct before it builds the first row, and its error lists every
+// field that does not fit.
+//
+// A column's buffer is reached through Column: c.i64s() is the values
+// of an I64 column as a slice borrowed from c, and f64s, coefficients
+// and nanos are the same for F64, Dec and Time. A null's slot holds
+// zero; is_null says which those are.
+//
+// format prints a frame as Polars does: its shape, a box with the
+// names and types above the rows, and the first five and the last five
+// rows of a frame of more than ten.
+
+import "math/decimal"
+import "strings"
+import "time"
+
+/// The type of a column.
+pub enum Type {
+    /// 64-bit integers.
+    I64
+    /// IEEE 754 binary64.
+    F64
+    /// true or false.
+    Bool
+    /// Text: one byte buffer, and an offset for each value.
+    Str
+    /// Decimals of one scale, held as their coefficients, i128s.
+    Dec(scale: u32)
+    /// Instants, as nanoseconds since 1970 in UTC.
+    Time
+}
+
+/// The type's name as Polars prints it: i64, f64, bool, str,
+/// decimal[38,2], datetime[ns, UTC].
+pub fn (t: Type) name() -> string {
+    return match t {
+        I64    => "i64"
+        F64    => "f64"
+        Bool   => "bool"
+        Str    => "str"
+        Dec(s) => f"decimal[38,{s}]"
+        Time   => "datetime[ns, UTC]"
+    }
+}
+
+/// The name, as name returns it.
+pub fn (t: Type) format() -> string {
+    return t.name()
+}
+
+/// A column's name and type, as schema returns them.
+pub struct Field {
+    /// The column's name.
+    pub name: string
+    /// The column's type.
+    pub kind: Type
+}
+
+/// What an operation on frames refuses. message says what to change.
+pub enum Error {
+    /// The frame has no column name; columns lists those it has.
+    NoColumn(name: string, columns: string)
+    /// Two columns would have the same name.
+    Duplicate(name: string)
+    /// The frames given to concat do not have the same columns: why
+    /// says where they differ.
+    Mismatch(why: string)
+    /// The struct does not fit the frame: each line of why is one
+    /// field that does not.
+    Schema(why: string)
+    /// The value of the column at row does not fit: a decimal past
+    /// 38 digits at the column's scale, a date outside the years 1677
+    /// to 2262, or an integer too large for a narrow field.
+    Overflow(column: string, row: size)
+}
+
+/// What went wrong, and the edit that fixes it.
+pub fn (e: Error) message() -> string {
+    return match e {
+        NoColumn(name, columns) => f"frame: no column \"{name}\"; the columns are {columns}"
+        Duplicate(name)         => f"frame: two columns named \"{name}\"; rename one first"
+        Mismatch(why)           => f"frame: {why}"
+        Schema(why)             => f"frame: the frame does not fit the struct:\n{why}"
+        Overflow(column, row)   => f"frame: the value of column \"{column}\" at row {row} does not fit"
+    }
+}
+
+/// The message.
+pub fn (e: Error) format() -> string {
+    return e.message()
+}
+
+// The buffers of a column, shared by every view of it. One of ints,
+// floats, bits, text and coeffs holds the values, by the column's
+// type; valid has a bit set for each value that is not null, and is
+// empty when none is.
+struct Buf {
+    ints: List[i64]
+    floats: List[f64]
+    bits: List[u64]
+    text: string
+    offsets: List[u32]
+    coeffs: List[i128]
+    valid: List[u64]
+}
+
+fn empty_buf() -> Buf {
+    return Buf{
+        ints: List[i64](),
+        floats: List[f64](),
+        bits: List[u64](),
+        text: "",
+        offsets: List[u32](),
+        coeffs: List[i128](),
+        valid: List[u64](),
+    }
+}
+
+/// A named column of one type: a view of len values of buffers that
+/// other columns may share.
+pub struct Column {
+    name: string
+    kind: Type
+    buf: ref Buf
+    start: size
+    len: size
+    nulls: size
+}
+
+/// The column's name.
+pub fn (c: Column) name() -> borrow string {
+    return c.name
+}
+
+/// The column's type.
+pub fn (c: Column) kind() -> Type {
+    return c.kind
+}
+
+/// The number of values, nulls included.
+pub fn (c: Column) len() -> size {
+    return c.len
+}
+
+/// The number of nulls.
+pub fn (c: Column) null_count() -> size {
+    return c.nulls
+}
+
+/// Whether the value at i is null. Panics when i is not below len.
+pub fn (c: Column) is_null(i: size) -> bool {
+    if i >= c.len { panic(f"frame: row {i} of column \"{c.name}\", which has {c.len}") }
+    return c.nulls > 0 && !bit(c.buf.valid, c.start + i)
+}
+
+fn (c: Column) want(t: Type, what: string) {
+    if !same_kind(c.kind, t) { panic(f"frame: {what} of column \"{c.name}\", which is {c.kind.name()}; check kind() first") }
+}
+
+/// The values of an I64 column, a null's slot zero. Panics on a
+/// column of another type.
+pub fn (c: Column) i64s() -> borrow []i64 {
+    c.want(I64, "i64s")
+    return c.buf.ints[c.start..c.start + c.len]
+}
+
+/// The values of an F64 column, a null's slot zero. Panics on a
+/// column of another type.
+pub fn (c: Column) f64s() -> borrow []f64 {
+    c.want(F64, "f64s")
+    return c.buf.floats[c.start..c.start + c.len]
+}
+
+/// The coefficients of a Dec column, each value times 10 to the
+/// column's scale, a null's slot zero. Panics on a column of another
+/// type.
+pub fn (c: Column) coefficients() -> borrow []i128 {
+    c.want(Dec(scale: 0), "coefficients")
+    return c.buf.coeffs[c.start..c.start + c.len]
+}
+
+/// The values of a Time column as nanoseconds since 1970 in UTC, a
+/// null's slot zero. Panics on a column of another type.
+pub fn (c: Column) nanos() -> borrow []i64 {
+    c.want(Time, "nanos")
+    return c.buf.ints[c.start..c.start + c.len]
+}
+
+/// The value at i of a Bool column, false for a null. Panics on a
+/// column of another type, or when i is not below len.
+pub fn (c: Column) bool_at(i: size) -> bool {
+    c.want(Bool, "bool_at")
+    if i >= c.len { panic(f"frame: row {i} of column \"{c.name}\", which has {c.len}") }
+    return bit(c.buf.bits, c.start + i)
+}
+
+/// The value at i of a Str column, empty for a null. Panics on a
+/// column of another type, or when i is not below len.
+pub fn (c: Column) str_at(i: size) -> borrow string {
+    c.want(Str, "str_at")
+    if i >= c.len { panic(f"frame: row {i} of column \"{c.name}\", which has {c.len}") }
+    let j = c.start + i
+    return c.buf.text[c.buf.offsets[j] as size..c.buf.offsets[j + 1] as size]
+}
+
+// The same column under another name, sharing the buffers.
+fn (c: Column) named(name: string) -> Column {
+    return Column{ name: name.copy(), kind: c.kind, buf: c.buf.copy(), start: c.start, len: c.len, nulls: c.nulls }
+}
+
+// The n values from start, sharing the buffers.
+fn (c: Column) view(start: size, n: size) -> Column {
+    let mut nulls: size = 0
+    if c.nulls > 0 {
+        for i in c.start + start..c.start + start + n {
+            if !bit(c.buf.valid, i) { nulls += 1 }
+        }
+    }
+    return Column{ name: c.name.copy(), kind: c.kind, buf: c.buf.copy(), start: c.start + start, len: n, nulls: nulls }
+}
+
+fn same_kind(a: Type, b: Type) -> bool {
+    return match (a, b) {
+        (I64, I64) | (F64, F64) | (Bool, Bool) | (Str, Str) | (Time, Time) => true
+        (Dec(_), Dec(_)) => true
+        _                => false
+    }
+}
+
+fn same_type(a: Type, b: Type) -> bool {
+    return match (a, b) {
+        (Dec(x), Dec(y)) => x == y
+        _                => same_kind(a, b)
+    }
+}
+
+fn bit(words: []u64, i: size) -> bool {
+    return (words[i / 64] >> (i % 64)) & 1 == 1
+}
+
+fn push_bit(words: mut List[u64], i: size, v: bool) {
+    if i % 64 == 0 { words.push(0) }
+    if v { words[i / 64] = words[i / 64] | ((1 as u64) << (i % 64)) }
+}
+
+/// A table of named columns of one length.
+pub struct Frame {
+    cols: List[Column]
+    height: size
+}
+
+/// A frame of no columns and no rows.
+pub fn empty() -> Frame {
+    return Frame{ cols: List[Column](), height: 0 }
+}
+
+/// The number of rows.
+pub fn (f: Frame) height() -> size {
+    return f.height
+}
+
+/// The number of columns.
+pub fn (f: Frame) width() -> size {
+    return f.cols.len()
+}
+
+/// The names of the columns, in order.
+pub fn (f: Frame) columns() -> List[string] {
+    let mut out = List[string]()
+    for c in f.cols { out.push(c.name.copy()) }
+    return out
+}
+
+/// The name and type of each column, in order.
+pub fn (f: Frame) schema() -> List[Field] {
+    let mut out = List[Field]()
+    for c in f.cols { out.push(Field{ name: c.name.copy(), kind: c.kind }) }
+    return out
+}
+
+fn (f: Frame) index_of(name: string) -> Option[size] {
+    for i in 0..f.cols.len() {
+        if f.cols[i].name == name { return Some(i) }
+    }
+    return None
+}
+
+fn (f: Frame) no_column(name: string) -> Error {
+    return NoColumn(name: name.copy(), columns: strings.join(f.columns(), ", "))
+}
+
+/// The column named name, sharing its buffers with the frame.
+pub fn (f: Frame) column(name: string) -> Result[Column, Error] {
+    let i = f.index_of(name) or return Err(f.no_column(name))
+    return Ok(f.cols[i].copy())
+}
+
+/// The columns named, in the order named.
+pub fn (f: Frame) pick(names: []string) -> Result[Frame, Error] {
+    let mut cols = List[Column]()
+    for n in names {
+        let i = f.index_of(n) or return Err(f.no_column(n))
+        for c in cols {
+            if c.name == n { return Err(Duplicate(name: n.copy())) }
+        }
+        cols.push(f.cols[i].copy())
+    }
+    return Ok(Frame{ cols: cols, height: f.height })
+}
+
+/// The frame without the columns named.
+pub fn (f: Frame) without(names: []string) -> Result[Frame, Error] {
+    for n in names {
+        if f.index_of(n).is_none() { return Err(f.no_column(n)) }
+    }
+    let mut cols = List[Column]()
+    for c in f.cols {
+        let mut gone = false
+        for n in names {
+            if c.name == n { gone = true }
+        }
+        if !gone { cols.push(c.copy()) }
+    }
+    return Ok(Frame{ cols: cols, height: f.height })
+}
+
+/// The frame with the column from named to.
+pub fn (f: Frame) rename(from: string, to: string) -> Result[Frame, Error] {
+    let at = f.index_of(from) or return Err(f.no_column(from))
+    if from != to && f.index_of(to).is_some() { return Err(Duplicate(name: to.copy())) }
+    let mut cols = List[Column]()
+    for i in 0..f.cols.len() {
+        if i == at { cols.push(f.cols[i].named(to)) } else { cols.push(f.cols[i].copy()) }
+    }
+    return Ok(Frame{ cols: cols, height: f.height })
+}
+
+/// The first n rows, or all of them when there are fewer, sharing the
+/// buffers.
+pub fn (f: Frame) head(n: size) -> Frame {
+    return f.slice(0, n)
+}
+
+/// The n rows from start, or those there are, sharing the buffers.
+pub fn (f: Frame) slice(start: size, n: size) -> Frame {
+    let s = if start > f.height { f.height } else { start }
+    let m = if n > f.height - s { f.height - s } else { n }
+    let mut cols = List[Column]()
+    for c in f.cols { cols.push(c.view(s, m)) }
+    return Frame{ cols: cols, height: m }
+}
+
+/// The rows of frames one after another. Every frame has the same
+/// column names and types, in the same order.
+pub fn concat(frames: []Frame) -> Result[Frame, Error] {
+    if frames.len() == 0 { return Ok(empty()) }
+    let first = frames[0]
+    for k in 1..frames.len() {
+        let g = frames[k]
+        if g.cols.len() != first.cols.len() { return Err(Mismatch(why: f"frame {k} of concat has {g.cols.len()} columns where frame 0 has {first.cols.len()}; pick the same columns in each")) }
+        for i in 0..first.cols.len() {
+            let a = first.cols[i]
+            let b = g.cols[i]
+            if a.name != b.name { return Err(Mismatch(why: f"column {i} of frame {k} of concat is \"{b.name}\" where frame 0 has \"{a.name}\"; pick the columns in the same order")) }
+            if !same_type(a.kind, b.kind) { return Err(Mismatch(why: f"column \"{a.name}\" is {b.kind.name()} in frame {k} of concat and {a.kind.name()} in frame 0; give them one type")) }
+        }
+    }
+    if frames.len() == 1 { return Ok(first.copy()) }
+    let mut cols = List[Column]()
+    let mut height: size = 0
+    for g in frames { height += g.height }
+    for i in 0..first.cols.len() {
+        let mut b = builder()
+        for g in frames { b.append(g.cols[i]) }
+        cols.push(b.finish(first.cols[i].name, first.cols[i].kind))
+    }
+    return Ok(Frame{ cols: cols, height: height })
+}
+
+// Collects the values of a new column.
+struct Builder {
+    buf: Buf
+    n: size
+    nulls: size
+    text: strbuf
+}
+
+fn builder() -> Builder {
+    let mut buf = empty_buf()
+    buf.offsets.push(0)
+    return Builder{ buf: buf, n: 0, nulls: 0, text: strbuf() }
+}
+
+fn (b: mut Builder) mark(ok: bool) {
+    push_bit(&b.buf.valid, b.n, ok)
+    if !ok { b.nulls += 1 }
+    b.n += 1
+}
+
+fn (b: mut Builder) int(x: i64, ok: bool) {
+    b.buf.ints.push(x)
+    b.mark(ok)
+}
+
+fn (b: mut Builder) float(x: f64, ok: bool) {
+    b.buf.floats.push(x)
+    b.mark(ok)
+}
+
+fn (b: mut Builder) boolean(x: bool, ok: bool) {
+    push_bit(&b.buf.bits, b.n, x)
+    b.mark(ok)
+}
+
+fn (b: mut Builder) str(x: string, ok: bool) {
+    b.text.push(x)
+    // A column of more than 4 GiB of text is not held yet: the sketch's
+    // open question.
+    if b.text.len() > 0xFFFFFFFF { panic("frame: a Str column of more than 4 GiB of text") }
+    b.buf.offsets.push(b.text.len() as u32)
+    b.mark(ok)
+}
+
+fn (b: mut Builder) coeff(x: i128, ok: bool) {
+    b.buf.coeffs.push(x)
+    b.mark(ok)
+}
+
+// Appends every value of c, whose type is the builder's.
+fn (b: mut Builder) append(c: Column) {
+    for i in 0..c.len {
+        let j = c.start + i
+        let ok = c.nulls == 0 || bit(c.buf.valid, j)
+        match c.kind {
+            I64 | Time => b.int(c.buf.ints[j], ok)
+            F64        => b.float(c.buf.floats[j], ok)
+            Bool       => b.boolean(bit(c.buf.bits, j), ok)
+            Str        => b.str(c.buf.text[c.buf.offsets[j] as size..c.buf.offsets[j + 1] as size], ok)
+            Dec(_)     => b.coeff(c.buf.coeffs[j], ok)
+        }
+    }
+}
+
+fn (b: own Builder) finish(name: string, kind: Type) -> Column {
+    let Builder{ buf, n, nulls, text } = b
+    let mut out = buf
+    out.text = text.into_string()
+    if nulls == 0 { out.valid = List[u64]() }
+    return Column{ name: name.copy(), kind: kind, buf: ref out, start: 0, len: n, nulls: nulls }
+}
+
+/// The frame as text, as Polars prints it: the shape, then a box of
+/// the names and types over the rows, the first five and the last five
+/// when there are more than ten, a null as null.
+pub fn (f: Frame) format() -> string {
+    let mut rows = List[size]()
+    let cut = f.height > 10
+    if cut {
+        for i in 0..5 { rows.push(i as size) }
+        for i in f.height - 5..f.height { rows.push(i) }
+    } else {
+        for i in 0..f.height { rows.push(i) }
+    }
+    let mut cells = List[List[string]]()
+    let mut widths = List[size]()
+    for c in f.cols {
+        let mut col = List[string]()
+        let mut w = strings.rune_count(c.name)
+        let t = c.kind.name()
+        if strings.rune_count(t) > w { w = strings.rune_count(t) }
+        if w < 3 { w = 3 }
+        for k in 0..rows.len() {
+            if cut && k == 5 { col.push("…") }
+            let s = c.text_at(rows[k])
+            if strings.rune_count(s) > w { w = strings.rune_count(s) }
+            col.push(s)
+        }
+        cells.push(col)
+        widths.push(w)
+    }
+    let mut out = strbuf()
+    out.push(f"shape: ({f.height}, {f.cols.len()})\n")
+    out.push(rule("┌", "┬", "┐", "─", widths))
+    let mut names = List[string]()
+    let mut dashes = List[string]()
+    let mut types = List[string]()
+    for c in f.cols {
+        names.push(c.name.copy())
+        dashes.push("---")
+        types.push(c.kind.name())
+    }
+    out.push(line(names, widths))
+    out.push(line(dashes, widths))
+    out.push(line(types, widths))
+    out.push(rule("╞", "╪", "╡", "═", widths))
+    let shown = rows.len() + if cut { 1 } else { 0 }
+    for k in 0..shown {
+        let mut row = List[string]()
+        for col in cells { row.push(col[k].copy()) }
+        out.push(line(row, widths))
+    }
+    out.push(rule("└", "┴", "┘", "─", widths))
+    let s = out.into_string()
+    // No newline after the last line, as Polars prints it.
+    return s[0..s.len() - 1].copy()
+}
+
+fn rule(left: string, mid: string, right: string, fill: string, widths: []size) -> string {
+    let mut out = strbuf()
+    out.push(left)
+    for i in 0..widths.len() {
+        if i > 0 { out.push(mid) }
+        for _ in 0..widths[i] + 2 { out.push(fill) }
+    }
+    out.push(right)
+    out.push("\n")
+    return out.into_string()
+}
+
+fn line(texts: []string, widths: []size) -> string {
+    let mut out = strbuf()
+    out.push("│")
+    for i in 0..widths.len() {
+        if i > 0 { out.push("┆") }
+        out.push(" ")
+        out.push(texts[i])
+        for _ in strings.rune_count(texts[i])..widths[i] + 1 { out.push(" ") }
+    }
+    out.push("│\n")
+    return out.into_string()
+}
+
+// The value at i as format shows it.
+fn (c: Column) text_at(i: size) -> string {
+    let j = c.start + i
+    if c.nulls > 0 && !bit(c.buf.valid, j) { return "null" }
+    return match c.kind {
+        I64    => f"{c.buf.ints[j]}"
+        F64    => float_text(c.buf.floats[j])
+        Bool   => if bit(c.buf.bits, j) { "true" } else { "false" }
+        Str    => c.buf.text[c.buf.offsets[j] as size..c.buf.offsets[j + 1] as size].copy()
+        Dec(s) => match decimal.from_parts(c.buf.coeffs[j], s) {
+            Ok(d)  => d.format()
+            Err(_) => "?"
+        }
+        Time   => time_text(c.buf.ints[j])
+    }
+}
+
+// A float as Polars shows it: with a point even when whole.
+fn float_text(x: f64) -> string {
+    if x != x { return "NaN" }
+    if x == 1.0 / 0.0 { return "inf" }
+    if x == -1.0 / 0.0 { return "-inf" }
+    let s = f"{x}"
+    let e = strings.index(s, "e") or return if strings.contains(s, ".") { s } else { f"{s}.0" }
+    // 1e+300 as 1.0e300, -2.5e-07 as -2.5e-7.
+    let m = s[0..e]
+    let mut k = e + 1
+    let neg = k < s.len() && s[k..k + 1] == "-"
+    if k < s.len() && (s[k..k + 1] == "+" || neg) { k += 1 }
+    while k + 1 < s.len() && s[k..k + 1] == "0" { k += 1 }
+    let exp = s[k..]
+    let mant = if strings.contains(m, ".") { m.copy() } else { f"{m}.0" }
+    let sign = if neg { "-" } else { "" }
+    return f"{mant}e{sign}{exp}"
+}
+
+// An instant as Polars shows a datetime[ns, UTC]: the fraction only
+// when there is one.
+fn time_text(ns: i64) -> string {
+    let d = time.from_unix_nanos(ns as int)
+    let mut s = f"{d.format_date()} {d.hour:02}:{d.minute:02}:{d.second:02}"
+    if d.nanos != 0 { s = f"{s}.{d.nanos:09}" }
+    return f"{s} UTC"
+}

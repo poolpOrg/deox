@@ -9,8 +9,9 @@ repository's root), comparing each line without its indentation. Every
 .dx file under htdocs/snippets must pass `deox check`, except those
 named *_refused.dx, which must fail with the message the page shows in
 its <pre class="out" data-from="..."> block. web.dx is checked for
-wasi/wasm32 as well, and every snippet that checks must already be in
-the style of `deox fmt`.
+wasi/wasm32 as well, a snippet named *_wasi.dx for wasi/wasm32 alone,
+and every snippet that checks must already be in the style of `deox
+fmt`.
 
 The compiler is $DEOX, else ./deox, else `deox` on PATH.
 """
@@ -67,8 +68,10 @@ def main():
     files = sorted(glob.glob(os.path.join(ROOT, "htdocs/snippets/*.dx")))
     examples = sorted({p for page in PAGES for p in re.findall(r'data-from="(examples/[^"]+\.dx)"',
                        open(os.path.join(ROOT, page), encoding="utf-8").read())})
-    targets = [(f, []) for f in files] + [(os.path.join(ROOT, e), []) for e in examples]
-    targets.append((os.path.join(ROOT, "htdocs/snippets/web.dx"), ["-target", "wasi/wasm32"]))
+    wasi = ["-target", "wasi/wasm32"]
+    targets = [(f, wasi if f.endswith("_wasi.dx") else []) for f in files]
+    targets += [(os.path.join(ROOT, e), []) for e in examples]
+    targets.append((os.path.join(ROOT, "htdocs/snippets/web.dx"), wasi))
     for f, flags in targets:
         rel = os.path.relpath(f, ROOT)
         r = subprocess.run([deox, "check", *flags, f], cwd=ROOT, capture_output=True, text=True)
@@ -84,7 +87,7 @@ def main():
                 failures.append(f"{rel}: no page shows its message")
         elif r.returncode != 0:
             failures.append(f"{rel} {' '.join(flags)}: deox check failed:\n  {out.strip()}")
-        elif rel.startswith("htdocs/") and not flags:
+        elif rel.startswith("htdocs/") and (not flags or rel.endswith("_wasi.dx")):
             r = subprocess.run([deox, "fmt", "-l", f], cwd=ROOT, capture_output=True, text=True)
             if r.returncode != 0 or r.stdout.strip():
                 failures.append(f"{rel}: not in the style of deox fmt; run deox fmt {rel}")

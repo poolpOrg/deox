@@ -676,7 +676,7 @@ func (l *llGen) callExtern(x *ast.CallExpr, ci *checker.CallInfo, fv llVal, sig 
 			}
 			cT, irT := l.bridgeScalar(p.Type)
 			cParams = append(cParams, fmt.Sprintf("%s %s", cT, pn))
-			cArgs = append(cArgs, fmt.Sprintf("(%s)%s", ct, pn))
+			cArgs = append(cArgs, l.fromBridge(p.Type, pn))
 			irParams = append(irParams, irT)
 		}
 		call := fmt.Sprintf("%s_call((%s_fp)fp%s)", st, st, prefixComma(cArgs))
@@ -689,7 +689,7 @@ func (l *llGen) callExtern(x *ast.CallExpr, ci *checker.CallInfo, fv llVal, sig 
 			body = "*out = " + call + ";"
 		default:
 			cRet, _ = l.bridgeScalar(sig.Result)
-			body = fmt.Sprintf("return (%s)%s;", cRet, call)
+			body = "return " + l.toBridge(sig.Result, cRet, call) + ";"
 		}
 		fmt.Fprintf(&l.g.funcs, "%s %s(%s) { %s }\n", cRet, name, joinComma(cParams), body)
 		l.declare(name, fmt.Sprintf("declare %s @%s(%s)", irRet, name, joinComma(irParams)))
@@ -1097,7 +1097,7 @@ func (l *llGen) sortSite(ci *checker.CallInfo, lit *ast.FuncLit) llVal {
 	var args string
 	if l.isScalar(elem) {
 		cT, _ := l.bridgeScalar(elem)
-		args = fmt.Sprintf("(%s)*a, (%s)*b", cT, cT)
+		args = l.toBridge(elem, cT, "*a") + ", " + l.toBridge(elem, cT, "*b")
 	} else {
 		args = fmt.Sprintf("(%s *)a, (%s *)b", ct, ct)
 	}

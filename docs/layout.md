@@ -1,7 +1,7 @@
 # Declarative binary layout: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 and 2 of "How it
-would be built" are done, steps 3 to 6 are not built and not decided;
+Status: a sketch, being built step by step. Steps 1 to 3 of "How it
+would be built" are done, steps 4 to 6 are not built and not decided;
 the *Done* paragraphs say what was built and how it is tested. What it
 builds on is: `@c @packed`, `@c @align(n)`, `@section`, `@export`,
 `volatile` and `atomic` are docs/freestanding.md's step 4, and SYNTAX
@@ -57,7 +57,8 @@ and the checker verifies it where it is written:
 
 The attribute set is closed (SYNTAX.md §16), so each is added there.
 Field attributes came with reflection's `@tag` (`ast.Field.Attrs`);
-`@size` and `@offset` are in (step 1), and so is `@bits` (step 2).
+`@size` and `@offset` are in (step 1), and so is `@bits` (step 2),
+which `deox bind` writes for C's bit-fields (step 3).
 
 ## Bit-field structs
 
@@ -297,8 +298,8 @@ uart.dx:31:13: fr is read-only (@ro at uart.dx:20:5), so it has read() and no wr
 
 ## Binding C
 
-`deox bind` makes a C struct with a bit-field opaque today
-(`internal/bind/bind.go`: "it has bit-fields"). A struct whose layout
+`deox bind` made a C struct with a bit-field opaque until step 3. A
+struct whose layout
 clang changes by an attribute is bound `@c @packed` when clang places
 every field at the next byte, and opaque, saying why, when its layout
 is neither that nor the natural one: `#pragma pack(2)`, or an
@@ -316,7 +317,7 @@ With this sketch, bind asks clang for the layout it reads
   struct demo_flags_bits0 { a: u1, b: u3, _: u28 }` and `@c @size(4)
   struct demo_flags { bits0: demo_flags_bits0 }`. clang has applied
   the ABI's rules, the Windows ones included, so bind copies an
-  answer and needs no rules of its own;
+  answer and needs no rules of its own (step 3 does this);
 - writes `@c @align(n)` and `@c @packed @align(n)` too, which the
   probe of each candidate layout cannot yet tell apart from the rest
   without the record layout's numbers.
@@ -406,6 +407,33 @@ In order, each step shipping on its own:
    structs. Test: `bind_ext_test.go`'s `demo_flags` is no longer
    opaque; a C harness sets fields in C and reads them in deoxlang, and
    the other way.
+
+   *Done.* clang's record layout gives each bit-field a byte and a
+   bit range (`readLayouts` now keeps them, and the alignment), and
+   `placeUnits` in internal/bind/bits.go groups each run of them into
+   units: the widest integer, no wider than the struct's alignment,
+   at a multiple of its own size inside the bytes the run has, up to
+   the next field that is not a bit-field; a zero width ends a unit,
+   and an unnamed bit-field is a `_` gap. Each unit is written as
+   `@bits(uN) struct S_bitsK`, held by S as the field `bitsK` at its
+   offset. A probe then asks clang whether a struct of those units, as
+   `uintN_t`, and the other fields is C's struct, by size, alignment
+   and every offset, and whether it is with its alignment raised,
+   which is then written `@align(n)`; either failing, or a bit-field
+   of `char` or of an enum, whose signedness is the compiler's, a
+   signed one of one bit, one that lies across bytes no unit holds,
+   or a packed struct with bit-fields, makes the struct opaque with
+   that reason. Bound for `x86_64-pc-windows-msvc`, the same header
+   gives units where MSVC places its bit-fields, as clang reports
+   them; no test holds that yet. Tested by `TestBind`,
+   whose `demo_flags` is the binding above; by `TestBindBits` over
+   internal/bind/testdata/bits.h, a run between other fields, signed
+   widths, a bool, padding, a zero width, a 40-bit field, a raised
+   alignment and each opaque case, the bindings checking; and by
+   `TestBitFieldHeader` in internal/cgen, which imports
+   testdata/bitfields/flags.h under both backends and links its C:
+   deoxlang reads what C set, C reads what deoxlang set, and a struct
+   of bit-fields is passed by value each way.
 4. **`@wire` structs and their derived functions.** Files:
    `internal/checker/layout.go`; the functions generated as C beside
    the derived equality (`Gen.eqFn`), which the LLVM backend calls as

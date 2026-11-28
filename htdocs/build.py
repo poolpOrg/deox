@@ -18,11 +18,11 @@ link leaves for GitHub for what the repository holds:
   examples/       each example's page, and its source as it is.
   install.sh      a copy of the installer.
 
-Every output is rewritten on each run, and committed with the sources:
-the server pulls the repository and serves htdocs/ as it is, so run
-this before committing a change to the pages, the examples, the
-documentation or the standard library (`scripts/test.sh ci-job prose`
-fails when htdocs/ is not what this writes). The compiler is $DEOX,
+Every output is rewritten on each run, and none is committed:
+htdocs/.gitignore keeps only the sources, and .github/workflows/site.yml
+builds the site from main and publishes it on the branch `site`
+(`scripts/test.sh ci-job prose` runs this, and fails when it errors or
+touches a source). The compiler is $DEOX,
 else ./deox, else `deox` on PATH; only the standard library is read, no
 C compiler runs, and the output is the same on every machine: the
 library is documented for linux/amd64 whatever this one is.
@@ -43,7 +43,8 @@ GITHUB = "https://github.com/poolpOrg/deox"
 
 # The hand-written site, which a build never touches and .gitignore keeps.
 SOURCES = {"README.md", "build.py", "check.py", "index.html", "personas.html",
-           "main.js", "style.css", "404.html", "CNAME", "assets", "snippets"}
+           "main.js", "style.css", "404.html", "CNAME", "assets", "snippets",
+           ".gitignore"}
 
 # Where the rendering starts; a directory means every Markdown and .dx file
 # under it. Links reach the rest.

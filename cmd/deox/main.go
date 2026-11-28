@@ -24,6 +24,7 @@
 //	deox get DIR                     fetch the git dependencies of the module above DIR and write deox.lock and deox.sum
 //	deox mod tidy DIR                drop the requirements nothing imports, then fetch; mod verify DIR checks deox.sum;
 //	                                 mod download fetches what deox.lock pins, mod vendor copies it under vendor/, mod graph and mod why PKG explain it
+//	deox audit DIR                   list what each module of the build of the package at DIR uses: files, network, processes, C, unsafe; -json
 //	deox doc PATH                    print the documentation of the package at PATH, or of one NAME in it; -html -o DIR writes a site
 //	deox prof FILE                   print a profile the program wrote (DEOX_CPUPROFILE, DEOX_MEMPROFILE): -tree, -collapsed, -html OUT
 //	deox lsp                         serve the Language Server Protocol on standard input and output
@@ -206,7 +207,7 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 			fmt.Fprintf(os.Stderr, "deox build -target %s: -cover and -profile need the hosted runtime\n", tgt)
 			os.Exit(2)
 		}
-		buildWasm(name, out, src, debug)
+		buildWasm(name, out, src, debug, false)
 		return out
 	}
 	if tgt.IsFreestanding() {
@@ -221,11 +222,8 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 		fmt.Fprintln(os.Stderr, "the LLVM backend does not build for Windows: its IR passes arguments as the System V convention does; build with the C backend (drop -backend=llvm)")
 		os.Exit(2)
 	}
-	if backend == "llvm" && tgt.Resolve().Arch == "riscv64" {
-		fmt.Fprintln(os.Stderr, "the LLVM backend does not build for riscv64 yet (docs/targets.md, step 2); build with the C backend (drop -backend=llvm)")
-		os.Exit(2)
-	}
 	info := check(name, src)
+	lastInfo = info
 	if library {
 		if err := libraryProgram(name, info); err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -492,9 +490,19 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 	wholeBC := ""
 	compileUnit := func(i int) {
 		u := units[i]
+		// A unit with inline assembly is cc's, with the dialect of its
+		// templates (cgen.AsmFlags).
+		cflags := cflags
+		asm := strings.Contains(u.C, cgen.AsmMark)
+		if asm {
+			cflags = append(append([]string{}, cflags...), cgen.AsmFlags(tc.target, u.C)...)
+		}
 		{
 			obj := filepath.Join(cache, "obj", objectKey(tc.target, ucc, uflags, h, u.C)+".o")
-			if _, err := os.Stat(obj); ucc != cc && err != nil {
+			if asm {
+				obj = filepath.Join(cache, "obj", objectKey(tc.target, cc, cflags, h, u.C)+".o")
+			}
+			if _, err := os.Stat(obj); ucc != cc && !asm && err != nil {
 				if err := tccCompile(ucc, uflags, dir, i, u.C, obj); err != nil {
 					// What tcc cannot compile, the system's compiler
 					// does, at the same level: the objects link
@@ -549,7 +557,8 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 			}
 			irFlags := append([]string{irLevel}, sectionFlags...)
 			if whole {
-				if wholeBC = unitBitcode(tc, ownFlags, dir, cache, h, units[0].C); wholeBC == "" {
+				bcFlags := append(append([]string{}, ownFlags...), cgen.AsmFlags(tc.target, units[0].C)...)
+				if wholeBC = unitBitcode(tc, bcFlags, dir, cache, h, units[0].C); wholeBC == "" {
 					compileUnit(0)
 				} else {
 					// The C's unroll requests, which gcc takes as hints, are
@@ -1267,12 +1276,16 @@ func main() {
 		usage()
 	}
 	name := rest[0]
+	if flags.sched != "" && flags.fuzz != "" {
+		fmt.Fprintln(os.Stderr, "deox test: -fuzz and -sched do not go together: -sched runs the tests under the simulator, -fuzz runs one @fuzz function under the fuzzer; give one")
+		os.Exit(2)
+	}
 	if root, tree := treePattern(name); cmd == "test" && tree {
 		if flags.fuzz != "" {
 			fmt.Fprintln(os.Stderr, "deox test: -fuzz fuzzes one function of one package; name its directory, not a tree")
 			os.Exit(2)
 		}
-		os.Exit(testTree(root, pkgJobs, verbose, bench, mode, cov, os.Stdout, os.Stderr))
+		os.Exit(testTree(root, pkgJobs, verbose, bench, mode, flags.sched, cov, os.Stdout, os.Stderr))
 	}
 	var st os.FileInfo
 	st, err = os.Stat(name)
@@ -1305,7 +1318,7 @@ func main() {
 		}
 		opts := testrun.Options{StdRoot: stdRootFor(name), CC: os.Getenv("CC"), CFlags: strings.Fields(os.Getenv("DEOX_CFLAGS")), Verbose: verbose, Bench: bench,
 			Backend: backend, Clang: os.Getenv("DEOX_CLANG"), Mode: mode,
-			Fuzz: flags.fuzz, FuzzTime: flags.fuzzTime, FuzzCache: filepath.Join(cacheDir(), "fuzz")}
+			Fuzz: flags.fuzz, FuzzTime: flags.fuzzTime, FuzzCache: filepath.Join(cacheDir(), "fuzz"), Sched: flags.schedSeeds}
 		if tgt.IsWasm() {
 			opts.Target, opts.Sysroot = tgt, sysroot
 		}

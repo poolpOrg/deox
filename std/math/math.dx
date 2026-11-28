@@ -6,8 +6,9 @@
 //   math.imax(a, b)
 //   math.pi
 
-/// The square root of x; NaN for a negative x.
-@noalloc @nopanic @noblock @builtin pub fn sqrt(x: f64) -> f64
+/// The square root of x; NaN for a negative x. It keeps units: the
+/// root of an f64[m**2] is an f64[m], and of an f64 an f64.
+@noalloc @nopanic @noblock @builtin pub fn sqrt[U: unit](x: f64[U**2]) -> f64[U]
 /// x raised to the power y. pow(x, 0.0) is 1 for every x, and a
 /// negative x with a y that is not a whole number gives NaN.
 @noalloc @nopanic @noblock @builtin pub fn pow(x: f64, y: f64) -> f64
@@ -137,18 +138,11 @@ pub fn lcm(a: int, b: int) -> int {
     return iabs(a / gcd(a, b) * b)
 }
 
-/// base to the power exp, exp not negative; traps on overflow.
+/// base to the power exp, exp not negative; traps on overflow. It is
+/// int.pow(base, exp as u64), which takes the exponent as a u64.
 pub fn ipow(base: int, exp: int) -> int {
     assert(exp >= 0, "math.ipow needs a non-negative exponent")
-    let mut result = 1
-    let mut b = base
-    let mut e = exp
-    while e > 0 {
-        if e % 2 == 1 { result *= b }
-        e /= 2
-        if e > 0 { b *= b }
-    }
-    return result
+    return int.pow(base, exp as u64)
 }
 
 /// The number of one bits in x.

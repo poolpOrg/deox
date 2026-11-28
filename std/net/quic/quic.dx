@@ -1,11 +1,16 @@
 // QUIC version 1 (RFC 9000), as docs/quic.md builds it. So far this
-// is the wire format and nothing that sends it: the variable-length
-// integers, the packet headers up to the packet number, every frame,
-// and the transport parameters, each encoded and parsed.
+// is the wire format and its protection, and nothing that sends it:
+// the variable-length integers, the packet headers up to the packet
+// number, every frame, and the transport parameters, each encoded and
+// parsed; and the keys, the packets sealed and opened under them, and
+// the Retry integrity tag (RFC 9001).
 //
-//   let frames = quic.parse_frames(payload)?
 //   let h = quic.parse_header(datagram, 0, 8)?        // 8: our connection IDs' length
-//   let p = quic.decode_params(ext, true)?            // a server's parameters
+//   let (client, server) = quic.initial_keys(h.dcid)  // a server, from a client's first Initial
+//   let p = quic.unprotect(client, datagram, h, None)?
+//   let frames = quic.parse_frames(p.payload)?
+//   let params = quic.decode_params(ext, true)?       // a server's parameters
+//   let out = quic.protect(server, header, pn, payload)
 //
 // A parse refuses what is malformed with the Error a connection would
 // be closed with: its code is RFC 9000 §20.1's, FRAME_ENCODING_ERROR
@@ -15,8 +20,8 @@
 // values it made itself, and panics on one the wire cannot carry: a
 // number past max_varint, a connection ID longer than 20 bytes.
 //
-// Packet protection, the handshake and the connection are the later
-// steps of docs/quic.md.
+// The handshake and the connection are the later steps of
+// docs/quic.md.
 
 import "encoding/binary"
 

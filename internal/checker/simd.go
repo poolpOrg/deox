@@ -321,7 +321,9 @@ func (c *Checker) checkSimdCall(e *ast.CallExpr) {
 		return
 	}
 	var vt types.Type = ci.Sig.Result
-	if n, ok := vt.(*types.Named); ok && !types.IsSimd(n) && len(n.Args) == 1 {
+	if ci.Sig.Recv != nil {
+		vt = ci.Sig.Recv.Type
+	} else if n, ok := vt.(*types.Named); ok && !types.IsSimd(n) && len(n.Args) == 1 {
 		vt = n.Args[0] // Option[Simd[T, N]]
 	}
 	lane := simdLane(vt)
@@ -329,6 +331,23 @@ func (c *Checker) checkSimdCall(e *ast.CallExpr) {
 		return
 	}
 	name := ci.Fn.Name()
+	switch name {
+	case "sqrt", "floor", "ceil", "trunc", "round", "fma":
+		if !lane.IsFloat() {
+			_, n, _ := types.SimdShape(vt)
+			to := "f64"
+			if n > 8 {
+				to = "f32"
+			}
+			c.errorf(e.At, "%s is for float lanes, and %s's are integers; convert first, x as Simd[%s, %d]", name, vt, to, n)
+		}
+		return
+	case "abs":
+		if lane.IsUnsigned() {
+			c.errorf(e.At, "abs of %s, whose lanes are unsigned and have no sign: the vector is its own abs", vt)
+		}
+		return
+	}
 	switch name {
 	case "wrapping_add", "wrapping_sub", "wrapping_mul", "saturating_add", "saturating_sub", "checked_add", "checked_sub", "checked_mul", "truncate", "saturate":
 		if lane.IsFloat() {
@@ -372,4 +391,168 @@ func simdCompound(t types.Type, op token.Kind) bool {
 // maskCondition is the message for a Mask where a bool is wanted.
 func maskCondition(t types.Type) string {
 	return fmt.Sprintf("a %s is not a bool; write m.any() or m.all()", t)
+}
+
+// simdLaneOp reports whether name is an operation of a Simd that the
+// checker types itself, since its result is not the receiver's type
+// and no signature can say what it is: a shuffle has as many lanes as
+// its literal, and to_bits gives the unsigned integers of the lanes'
+// width.
+func simdLaneOp(name string) bool {
+	switch name {
+	case "shuffle", "shuffle_with", "to_bits":
+		return true
+	}
+	return false
+}
+
+// simdBits is the Simd of unsigned integers as wide as t's lanes, when
+// they are floats.
+func simdBits(t types.Type) (types.Type, bool) {
+	lane, n, ok := types.SimdShape(t)
+	if !ok || !lane.IsFloat() || lane.IsHalf() {
+		return nil, false
+	}
+	word := types.Typ[types.U64]
+	if lane.Kind == types.F32 {
+		word = types.Typ[types.U32]
+	}
+	return t.(*types.Named).Origin().Instantiate([]types.Type{word, &types.ConstValue{Val: n}}), true
+}
+
+// simdLaneCall checks v.shuffle(lanes), a.shuffle_with(b, lanes),
+// v.to_bits() and Simd[T, N].from_bits(u). The first three are called
+// on a value, the receiver of callee; each is recorded as a conversion
+// of its operands, Conv "shuffle" with the lanes in Lanes, or "bits".
+func (c *Checker) simdLaneCall(callee *operand, e *ast.CallExpr) *operand {
+	name := callee.conv[len("simd_"):]
+	t := callee.typ
+	if name == "from_bits" {
+		bits, ok := simdBits(t)
+		if !ok {
+			c.errorf(e.At, "%s.from_bits makes float lanes from their encodings, and %s's are integers; for another integer's bits write %s.truncate(x)", t, t, t)
+			c.checkArgs(e)
+			return c.invalidOp(e.At)
+		}
+		if len(e.Args) != 1 || e.Args[0].Name != "" {
+			c.errorf(e.At, "%s.from_bits takes one %s", t, bits)
+			c.checkArgs(e)
+			return c.invalidOp(e.At)
+		}
+		x := c.expr(e.Args[0].Value, bits)
+		if x.mode == invalid {
+			return x
+		}
+		c.assignTo(x, bits, t.String()+".from_bits", x.pos)
+		c.info.Calls[e] = &CallInfo{Kind: CallConversion, ConvType: t, Args: []ast.Expr{e.Args[0].Value}, Conv: "bits"}
+		return &operand{mode: value, typ: t, pos: e.At}
+	}
+	recv := e.Fun.(*ast.SelectorExpr).X
+	if name == "to_bits" {
+		bits, ok := simdBits(t)
+		if !ok && simdLane(t) == nil {
+			c.errorf(e.At, "to_bits gives the encodings of float lanes, and %s's are a type parameter's; call it where the lanes are f32 or f64", t)
+			c.checkArgs(e)
+			return c.invalidOp(e.At)
+		}
+		if !ok {
+			c.errorf(e.At, "to_bits gives the encodings of float lanes, and %s's are integers, which are their own", t)
+			c.checkArgs(e)
+			return c.invalidOp(e.At)
+		}
+		if len(e.Args) != 0 {
+			c.errorf(e.At, "to_bits takes no arguments: v.to_bits()")
+			c.checkArgs(e)
+			return c.invalidOp(e.At)
+		}
+		c.info.Calls[e] = &CallInfo{Kind: CallConversion, ConvType: bits, Args: []ast.Expr{recv}, Conv: "bits"}
+		return &operand{mode: value, typ: bits, pos: e.At}
+	}
+	// A shuffle: the lanes are the last argument, a literal of integer
+	// literals, and for shuffle_with the other vector comes first.
+	want := 1
+	usage := "v.shuffle([3, 2, 1, 0])"
+	if name == "shuffle_with" {
+		want, usage = 2, "a.shuffle_with(b, [0, 4, 1, 5])"
+	}
+	if len(e.Args) != want {
+		c.errorf(e.At, "%s takes %s: %s", name, map[bool]string{true: "the lanes", false: "the other vector and the lanes"}[want == 1], usage)
+		c.checkArgs(e)
+		return c.invalidOp(e.At)
+	}
+	args := []ast.Expr{recv}
+	ok := true
+	if want == 2 {
+		other := e.Args[0].Value
+		x := c.expr(other, t)
+		if x.mode == invalid {
+			ok = false
+		} else if !types.Identical(x.typ, t) {
+			c.errorf(x.pos, "%s shuffles two vectors of one type, and this is %s, not %s", name, x.typ, t)
+			ok = false
+		}
+		args = append(args, other)
+	}
+	lanesArg := e.Args[want-1].Value
+	lit, isLit := unparenExpr(lanesArg).(*ast.ArrayLit)
+	var lanes []int64
+	if isLit && lit.Type == nil {
+		for _, el := range lit.Elems {
+			bl, isInt := unparenExpr(el).(*ast.BasicLit)
+			v, good := int64(0), false
+			if isInt && bl.Kind == token.INT {
+				v, good = intConst(bl.Lit)
+			}
+			if !good {
+				isLit = false
+				break
+			}
+			lanes = append(lanes, v)
+		}
+	} else {
+		isLit = false
+	}
+	// The lanes are checked as an array of sizes, so that every
+	// expression has its type, whatever is said of them below.
+	var lanesWant types.Type = types.Typ[types.Size]
+	if isLit {
+		lanesWant = &types.Array{Len: int64(len(lanes)), Elem: types.Typ[types.Size]}
+	}
+	if isLit {
+		c.expr(lanesArg, lanesWant)
+	} else {
+		c.expr(lanesArg, nil)
+		c.errorf(lanesArg.Pos(), "the lanes of a shuffle are a literal, [3, 2, 1, 0]: the instruction is chosen when the program is compiled")
+		return c.invalidOp(e.At)
+	}
+	lane, n, concrete := types.SimdShape(t)
+	have := n * int64(want)
+	for i, v := range lanes {
+		if concrete && (v < 0 || v >= have) {
+			from := fmt.Sprintf("a %s has lanes 0 to %d", t, have-1)
+			if want == 2 {
+				from = fmt.Sprintf("the lanes of two %s are 0 to %d, a's and then b's", t, have-1)
+			}
+			c.errorf(lit.Elems[i].Pos(), "lane %d is not there: %s", v, from)
+			ok = false
+		}
+	}
+	elem := t.(*types.Named).Args[0]
+	if lane != nil {
+		elem = lane
+	}
+	res := t.(*types.Named).Origin().Instantiate([]types.Type{elem, &types.ConstValue{Val: int64(len(lanes))}})
+	if !c.checkSimdShape(res, lanesArg.Pos()) || !ok {
+		return c.invalidOp(e.At)
+	}
+	c.info.Calls[e] = &CallInfo{Kind: CallConversion, ConvType: res, Args: args, Conv: "shuffle", Lanes: lanes}
+	return &operand{mode: value, typ: res, pos: e.At}
+}
+
+// checkArgs checks a call's arguments for their own errors, when the
+// call itself is refused.
+func (c *Checker) checkArgs(e *ast.CallExpr) {
+	for _, a := range e.Args {
+		c.expr(a.Value, nil)
+	}
 }

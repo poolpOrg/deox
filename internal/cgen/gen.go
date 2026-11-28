@@ -49,6 +49,7 @@ type Gen struct {
 	variadicN   int                    // wrappers emitted by genVariadicCall
 	info        *checker.Info
 	main        *types.Package
+	repl        *REPL // an input of deox repl: the functions whose bodies are the session's (repl.go)
 
 	pre      strings.Builder // forward declarations
 	vars     strings.Builder // package-level variables, after the types are complete
@@ -57,6 +58,8 @@ type Gen struct {
 	data     strings.Builder // package-level values that are static data (static.go)
 	protos   strings.Builder // function prototypes
 	funcs    strings.Builder // function bodies
+
+	jsHelpers bool // dx_js_string is in protos (js.go)
 
 	typeNames  map[string]string // type key -> C name
 	usedNames  map[string]bool
@@ -265,10 +268,22 @@ func plainFunc(fn *types.Func) bool {
 	if fn.Pkg == nil || fn.Builtin || fn.Extern != "" || fn.Decl == nil || fn.Decl.Body == nil {
 		return false
 	}
-	if len(fn.Sig.TypeParams) > 0 || (fn.Recv != nil && len(fn.Recv.TypeParams) > 0) {
+	if generic(fn) {
 		return false
 	}
 	return true
+}
+
+// generic reports whether fn has instances: it or its receiver's type
+// has a type parameter that is not a unit's. Units are erased, so a
+// function generic only in units is plain to both backends.
+func generic(fn *types.Func) bool {
+	for _, tp := range fn.Sig.TypeParams {
+		if tp.Unit == nil {
+			return true
+		}
+	}
+	return fn.Recv != nil && len(fn.Recv.TypeParams) > 0
 }
 
 // externalName is the symbol of an external function, the same in every
@@ -341,7 +356,7 @@ func generate(info *checker.Info, tests bool, cov *coverPlan) (string, error) {
 		if d.Func == nil || d.Func.Sig == nil {
 			continue
 		}
-		if len(d.Func.Sig.TypeParams) > 0 || (d.Func.Recv != nil && len(d.Func.Recv.TypeParams) > 0) {
+		if generic(d.Func) {
 			continue
 		}
 		inst := g.instance(d.Func, nil)
@@ -451,6 +466,14 @@ func (g *Gen) emitTestMain(out *strings.Builder, tests []*types.Func) {
 		fmt.Fprintf(out, " \"%s\",", t.Name())
 	}
 	out.WriteString(" NULL };\n")
+	// The seeds each test asks for, @test(seeds: N), 0 for one that
+	// names none: --list-seeds prints them for deox test, which runs
+	// those tests under the simulator (docs/simulation.md).
+	out.WriteString("static const int dx_test_seeds[] = {")
+	for _, t := range tests {
+		fmt.Fprintf(out, " %d,", g.info.TestSeeds[t])
+	}
+	out.WriteString(" 0 };\n")
 	out.WriteString("static void dx_run_test(const char *name) {\n")
 	for _, t := range tests {
 		inst := g.fnInsts[g.instKey(t, nil)]
@@ -488,13 +511,14 @@ func (g *Gen) emitTestMain(out *strings.Builder, tests []*types.Func) {
 	out.WriteString("\nstatic void dx_main_task(void *arg) {\n\t(void)arg;\n")
 	g.callInits(out)
 	out.WriteString("\tif (dx_argc == 2 && strcmp(dx_argv[1], \"--list\") == 0) {\n\t\tfor (int i = 0; dx_test_names[i]; i++) printf(\"%s\\n\", dx_test_names[i]);\n\t\treturn;\n\t}\n")
+	out.WriteString("\tif (dx_argc == 2 && strcmp(dx_argv[1], \"--list-seeds\") == 0) {\n\t\tfor (int i = 0; dx_test_names[i]; i++) printf(\"%s %d\\n\", dx_test_names[i], dx_test_seeds[i]);\n\t\treturn;\n\t}\n")
 	out.WriteString("\tif (dx_argc == 3 && strcmp(dx_argv[1], \"--run\") == 0) {\n\t\tdx_run_test(dx_argv[2]);\n\t\treturn;\n\t}\n")
 	out.WriteString("\tif (dx_argc == 2 && strcmp(dx_argv[1], \"--list-fuzz\") == 0) {\n\t\tfor (int i = 0; dx_fuzz_names[i]; i++) printf(\"%s\\n\", dx_fuzz_names[i]);\n\t\treturn;\n\t}\n")
 	out.WriteString("\tif (dx_argc >= 3 && strcmp(dx_argv[1], \"--run-fuzz\") == 0) {\n\t\tdx_run_fuzz(dx_argv[2], dx_argc - 3, dx_argv + 3);\n\t\treturn;\n\t}\n")
 	out.WriteString("#ifdef DX_FUZZ\n\tif (dx_argc >= 3 && strcmp(dx_argv[1], \"--fuzz\") == 0) {\n\t\tdx_fuzz(dx_argv[2], dx_argc - 3, dx_argv + 3);\n\t\treturn;\n\t}\n#endif\n")
 	out.WriteString("\tif (dx_argc == 2 && strcmp(dx_argv[1], \"--list-benches\") == 0) {\n\t\tfor (int i = 0; dx_bench_names[i]; i++) printf(\"%s\\n\", dx_bench_names[i]);\n\t\treturn;\n\t}\n")
 	out.WriteString("\tif (dx_argc == 3 && strcmp(dx_argv[1], \"--bench\") == 0) {\n\t\tdx_run_bench(dx_argv[2]);\n\t\treturn;\n\t}\n")
-	out.WriteString("\tfprintf(stderr, \"usage: %s --list | --run NAME | --list-benches | --bench NAME | --list-fuzz | --run-fuzz NAME [FILE...]\\n\", dx_argv[0]);\n\tdx_exit_code = 2;\n}\n")
+	out.WriteString("\tfprintf(stderr, \"usage: %s --list | --list-seeds | --run NAME | --list-benches | --bench NAME | --list-fuzz | --run-fuzz NAME [FILE...]\\n\", dx_argv[0]);\n\tdx_exit_code = 2;\n}\n")
 	out.WriteString("\nint main(int argc, char **argv) {\n\tdx_init(argc, argv);\n\tdx_run(dx_main_task, NULL);\n}\n")
 }
 
@@ -1797,7 +1821,30 @@ func (g *Gen) ensureChanHelpers(c *types.Chan) {
 // ---------------------------------------------------------------------------
 // Function instances
 
+// eraseUnits drops the bindings of unit parameters: units are erased,
+// so a function generic only in units has one instance, under the name
+// it would have if it were not generic (docs/units.md).
+func eraseUnits(binds map[*types.TypeParam]types.Type) map[*types.TypeParam]types.Type {
+	n := 0
+	for tp := range binds {
+		if tp.Unit != nil {
+			n++
+		}
+	}
+	if n == 0 {
+		return binds
+	}
+	out := make(map[*types.TypeParam]types.Type, len(binds)-n)
+	for tp, t := range binds {
+		if tp.Unit == nil {
+			out[tp] = t
+		}
+	}
+	return out
+}
+
 func (g *Gen) instKey(fn *types.Func, binds map[*types.TypeParam]types.Type) string {
+	binds = eraseUnits(binds)
 	key := fmt.Sprintf("%p", fn)
 	if len(binds) > 0 {
 		var parts []string
@@ -1812,6 +1859,7 @@ func (g *Gen) instKey(fn *types.Func, binds map[*types.TypeParam]types.Type) str
 
 // instance returns the instance of fn under binds, queueing its emission.
 func (g *Gen) instance(fn *types.Func, binds map[*types.TypeParam]types.Type) *fnInst {
+	binds = eraseUnits(binds)
 	// Substitute the current function's bindings into the new ones so an
 	// instance inside a generic body is fully concrete.
 	if g.fn != nil && len(g.fn.inst.binds) > 0 {
@@ -2034,7 +2082,7 @@ func (g *Gen) isProgramMain(f *types.Func) bool {
 
 // emitFunc generates the body of an instance.
 func (g *Gen) emitFunc(inst *fnInst) {
-	if inst.fn.Extern != "" {
+	if inst.fn.Extern != "" || g.emitREPLFunc(inst) {
 		return
 	}
 	if g.bridge && g.llEligible(inst.fn) {
