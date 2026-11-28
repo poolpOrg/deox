@@ -48,6 +48,7 @@ func (c *Checker) checkBody(p *pkg, fd *funcDecl) {
 		c.info.Defs[d.Params[i]] = v
 	}
 	c.blockIn(d.Body, scope)
+	c.checkBounds(d.Body)
 	if sig.Result != nil && !c.terminates(d.Body) {
 		c.errorf(d.Body.End, "%s must return a %s on every path; add a return at the end", d.Name, sig.Result)
 	}

@@ -183,16 +183,38 @@ In safe code, always, in every build mode:
 - Forced unwrap of an empty `Option` traps.
 
 A check is left out only where the source alone proves that it cannot
-fail, which changes nothing a program can observe: a constant index
-below the length of a fixed array; an index masked or reduced by a
-constant that keeps it below that length, `a[i & 15]` or `a[i % 16]`
-on a `[16]T`; the variable of a `for i in lo..hi` loop, which cannot
-be assigned, where `hi` is a constant no greater than the length of
-the fixed array indexed, or is `xs.len()` of the collection indexed
-and `xs` is a borrowed parameter or a `let`, whose length cannot
-change while the loop runs. An index computed from the loop variable,
-a bound that is a variable, a collection the body could shorten: each
-keeps its check.
+fail, which changes nothing a program can observe. The proofs are:
+
+- a constant index below the length of a fixed array, or one masked or
+  reduced by a constant that keeps it below, `a[i & 15]` or `a[i % 16]`
+  on a `[16]T`;
+- `xs[xs.len() - k]` for a constant `k` of at least 1, since the
+  subtraction traps below zero;
+- an index variable `v` that something known bounds where the index is
+  evaluated: `v < c` with `c` no greater than the length of the fixed
+  array, or `v < xs.len()` of the collection `xs` indexed. A
+  `for v in lo..hi` loop says so in its body, as do the tests that
+  guard code: the body of `if v < xs.len()` and of
+  `while v < xs.len()`, the right of `v < xs.len() && ..`, the code
+  after `if v >= xs.len() { return }`, and `v <= xs.len() - 1` as
+  well as `v < xs.len()`.
+
+What a test says holds from the test to the first statement that could
+change `v` or the length of `xs`: an assignment to either, `&v` or
+`&xs`, a method that takes `xs` by anything but a borrow. A `for` loop
+reads its bound once, so a bound on a length holds only if the body
+does not change that length. A variable that a closure changes, a
+package-level one or a `mut` parameter has no facts. An index computed
+from the variable (`a[i + 1]`), a bound that is another variable, a
+test on another collection: each keeps its check.
+
+An index the source proves out of range is an error, not a check that
+will trap: a constant index or slice past the end of a fixed array; an
+index under a test that puts it past the end, `xs[i]` under
+`if i >= xs.len()`; the variable of a loop that goes past the end on a
+round the body cannot skip, `for i in 0..=xs.len() { xs[i] }` or
+`for i in 0..5 { a[i] }` on a `[3]T`, when the index is evaluated on
+every round and nothing in the body leaves the loop early.
 
 There is no "danger" build flag that turns these off. A program that is wrong
 stops immediately with a defined trap rather than continuing with garbage.

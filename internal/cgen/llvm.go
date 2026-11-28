@@ -1923,9 +1923,7 @@ func (l *llGen) forStmt(s *ast.ForStmt) {
 	}
 	// A jump leaves the body scope and the loop variable with it.
 	l.fn.loops = append(l.fn.loops, llLoop{brk: done, cont: next, depth: len(l.fn.scopes) - 1, label: s.Label, temps: len(l.fn.outer)})
-	leave := l.g.enterRange(s)
 	l.blockStmt(s.Body)
-	leave()
 	l.fn.loops = l.fn.loops[:len(l.fn.loops)-1]
 	if !l.fn.term {
 		l.emit("br label %%%s", next)
