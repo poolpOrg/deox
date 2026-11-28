@@ -897,7 +897,9 @@ built-in number or a named one over a number, and a <code>numeric</code> paramet
 is the one type parameter with a default value (§11.2): <code>T()</code> is its
 zero, so <code>let mut acc = T()</code> starts a sum over any number type. It is
 <code>formattable</code> too, and an f-string formats it as it formats the
-number type, through that type's own <code>format()</code> when it has one.</p>
+number type, through that type's own <code>format()</code> when it has one.
+<code>float</code> narrows <code>numeric</code> to the float types, and gives all that
+<code>numeric</code> gives.</p>
 <p><strong>A generic body may branch on its type parameter.</strong> <code>match type T</code>, on
 a type parameter of the function or its receiver, names in each arm
 types <code>T</code>'s bounds allow, joined by <code>|</code>, and ends with <code>_</code>, since no
@@ -1751,8 +1753,9 @@ secrets: <code>choose_secret</code> by a mask, <code>equal_secrets</code> giving
 of a row of a table, and the <code>barrier</code> and <code>mask_of</code> they are made of,
 which both backends write in place of a call. The wipe of secret
 storage is in, in both backends, and so is the statistical test of
-time, <code>@ct_test</code> (§8.5); the library's constant-time packages are not
-yet written over secrets (docs/secrets.md, steps 6 to 8).</p>
+time, <code>@ct_test</code> (§8.5). <code>poly1305</code> is written over secrets, with
+two <code>declassify</code> calls; the library's other constant-time packages
+are not yet (docs/secrets.md, steps 7 and 8).</p>
 <h2 id="5-strings"><a href="#5-strings">5. Strings</a></h2>
 <p>The deciding question is whether <code>string</code> guarantees valid UTF-8. Rust says
 yes and pays with <code>OsStr</code>, <code>Path</code>, <code>CStr</code>, and the conversions between them,
@@ -2516,7 +2519,7 @@ manifest.</p>
 and protocol, those Go keeps in golang.org/x/crypto included),
 <code>encoding/</code> (<code>base64</code>, <code>hex</code>, <code>binary</code>, <code>csv</code>, <code>json</code>, <code>pem</code>, <code>protobuf</code>), <code>compress/</code>,
 <code>archive/tar</code> and <code>archive/zip</code>, <code>hash/</code>, <code>math/</code> (<code>bigint</code>, <code>complex</code>, <code>decimal</code>,
-<code>random</code>, <code>rational</code>), <code>tensor</code>, <code>time/business</code>, <code>literal</code> (the shapes a type takes a literal in, §4.2), <code>frame</code>
+<code>random</code>, <code>rational</code>), <code>tensor</code>, <code>time/business</code>, <code>time/daycount</code>, <code>literal</code> (the shapes a type takes a literal in, §4.2), <code>frame</code>
 (dataframes),
 <code>net/</code> (<code>http</code>, <code>https</code>, <code>http2</code>, <code>quic</code>, <code>url</code>, <code>websocket</code>, <code>wss</code>),
 <code>os/</code> (<code>process</code>, <code>pty</code>, <code>term</code>), <code>path/winpath</code> and <code>database/</code>, the
@@ -2671,7 +2674,12 @@ days both cover; adjust moves a day by a Roll, Unadjusted, Following,
 ModifiedFollowing, Preceding or ModifiedPreceding, add_business_days
 is the nth business day after a day, the day itself not counted, and
 business_days_between counts as NumPy's busday_count, the first day
-counted and the last not); <code>net</code> (TCP and UDP, with a stop channel on a listener or connection
+counted and the last not); <code>time/daycount</code> (the day count conventions
+of ISDA 2006 §4.16, a Convention, ACT/360, ACT/365 (Fixed), ACT/ACT
+(ISDA) and the three 30/360, and act_act_icma, whose year fraction is a
+Fraction, an exact numerator and denominator in lowest terms, with of
+to multiply a Decimal by it and round once; 30E/360 (ISDA) needs the
+maturity, and its fraction without one is NeedsMaturity, an error); <code>net</code> (TCP and UDP, with a stop channel on a listener or connection
 that wakes a blocked accept, read or write; an address is <code>host:port</code>
 with an IPv6 address in brackets, <code>[::1]:8080</code>, read and printed that
 way, and split_host_port and join_host_port for its parts);
@@ -2731,7 +2739,8 @@ JavaScript functions, §9, name beyond numbers, strings and byte
 slices: <code>js.Error</code>, what one threw, by <code>String(e)</code>; and, built for
 <code>wasi</code>, <code>js.Value</code>, any JavaScript value held in a slot of the host's,
 released by its drop, with <code>global()</code>, <code>get</code>, <code>set</code>, <code>index</code>, <code>call</code>,
-<code>new</code>, <code>kind</code> and the <code>as_</code> conversions);
+<code>new</code>, <code>kind</code> and the <code>as_</code> conversions, and <code>js.Promise[T]</code>, whose
+<code>wait</code> parks the calling task alone until the promise settles);
 <code>random</code> (a seeded generator: integers, floats, gaussian, bytes,
 shuffle and pick, not for secrets; and <code>uuid()</code> and <code>entropy_bytes(n)</code>,
 which take no generator and every byte from the system's); <code>rand</code>
@@ -2848,14 +2857,19 @@ start with it, and a ClientConn that many tasks send requests over;
 header blocks, streams, resets, control frames and windows are
 bounded, server push is refused, and a response's trailers go in a
 last header block after its body); <code>quic</code> (RFC 9000's wire
-format and RFC 9001's packet protection so far, docs/quic.md:
+format, RFC 9001's packet protection and its TLS 1.3 handshake so
+far, docs/quic.md:
 variable-length integers, packet headers up to the packet number,
 every frame and the transport parameters, each encoded and parsed, a
 malformed one refused with the code a connection closes with; the
 keys of a TLS 1.3 secret and the Initial ones, payloads sealed under
 AES-GCM or ChaCha20-Poly1305 and headers masked, packet numbers
 shortened and recovered, the Retry integrity tag and key update, a
-packet that does not open dropped); <code>websocket</code> (RFC 6455 over a
+packet that does not open dropped; a TLS 1.3 handshake in deoxlang
+without records, fed and polled by encryption level, on x25519 or
+P-256 and a server's RSA, ECDSA or Ed25519 certificate verified by
+<code>x509</code>, carrying ALPN and the transport parameters, a peer's mistake
+refused with CRYPTO_ERROR and its alert); <code>websocket</code> (RFC 6455 over a
 connection an http handler takes over, or one dialed: accept and
 upgrade with an Origin check and subprotocols, dial, a Conn that
 reads messages while any number of tasks write through its Sender,
@@ -3749,8 +3763,11 @@ the implementation; <code>deox web</code> copies the file under <code>js/</code>
 refuses to start a program whose file lacks one. A parameter is a
 <code>bool</code>, a fixed-width integer of up to 64 bits, <code>int</code>, <code>uint</code>, <code>f32</code>,
 <code>f64</code>, a <code>string</code>, a <code>[]u8</code> or a <code>js.Value</code>, borrowed, or a
-<code>mut []u8</code>; the result is one of them but the slice, nothing, or a
-<code>Result[T, js.Error]</code> of one (std/js). A <code>bool</code> crosses as a <code>boolean</code>, a 64-bit integer as a
+<code>mut []u8</code>; the result is one of them but the slice, a
+<code>js.Promise[T]</code> of one of them or of <code>()</code>, nothing, or a
+<code>Result[T, js.Error]</code> of one (std/js). A promise's <code>wait()</code> is the
+value it resolves with, held to <code>T</code> as a result is, or what it rejects
+with as the error. A <code>bool</code> crosses as a <code>boolean</code>, a 64-bit integer as a
 <code>bigint</code>, any other number as a <code>number</code>, unsigned ones raised as
 unsigned; a <code>string</code> as a JS string, decoded from UTF-8 and encoded
 back, a copy each way; a <code>[]u8</code> as a <code>Uint8Array</code> viewing the slice's
@@ -4607,6 +4624,10 @@ handle; copying a collection copies its elements.</li>
 <li><code>shareable</code>: may cross to another task (§6.3).</li>
 <li><code>numeric</code>: the built-in number types and types declared over them,
 except <code>Secret[T]</code> (§4.6).</li>
+<li><code>float</code>: <code>f16</code>, <code>bf16</code>, <code>f32</code>, <code>f64</code> and types declared over them,
+without a unit. It implies <code>numeric</code>, so a <code>float</code> parameter has all
+that a <code>numeric</code> one has; generic code over it is code for the float
+types only, such as std/math/complex's elementary functions.</li>
 <li><code>formattable</code>: what an f-string interpolates (SYNTAX §19).</li>
 </ul>
 <h3 id="112-default-values"><a href="#112-default-values">11.2 Default values</a></h3>

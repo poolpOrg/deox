@@ -207,7 +207,8 @@ architecture, written as assembly or C in the host and called as
 foreign functions, which are already zero-cost. Inline assembly is a
 large feature, with constraint strings, clobbers and per-backend
 lowering, for a small gain. It stays an open question (§12), not part
-of this.</li>
+of this. docs/asm.md has since added it, and the boot test below
+uses it.</li>
 <li><strong>No interrupt calling convention.</strong> The entry stub is assembly that
 saves the frame and calls a deoxlang function with C's
 representation (§9's callbacks already require that representation).</li>
@@ -384,14 +385,14 @@ kernel carries a multiboot2 header for GRUB and a multiboot one,
 which is what qemu's <code>-kernel</code> loads (and only as a 32-bit ELF, so
 the 64-bit link is copied into one); its 32-bit entry identity-maps
 the first GiB and enters long mode. The arm64 one starts at EL1 on
-<code>virt</code> and turns the MMU on, without which RAM is device memory and
-an unaligned access faults. Both map memory over tables the
+<code>virt</code> and calls the deoxlang half's <code>mmu_on</code>, which turns the MMU
+on with inline assembly (docs/asm.md), without which RAM is device
+memory and an unaligned access faults. Both map memory over tables the
 deoxlang half declares with <code>@align(4096) @export</code>, and the
 deoxlang half drives the serial port: arm64's PL011 through
 <code>volatile.read</code> and <code>volatile.write</code> at its address from
-<code>ffi.ptr_at</code>, x86-64's 16550 through two functions of the host's
-assembly, since <code>in</code> and <code>out</code> are port I/O, which no load or store
-reaches. Its <code>uart_init</code> is <code>@section(".text.boot")</code>, and the test
+<code>ffi.ptr_at</code>, x86-64's 16550 through <code>in</code> and <code>out</code> in inline
+assembly, since port I/O is what no load or store reaches. Its <code>uart_init</code> is <code>@section(".text.boot")</code>, and the test
 reads the linked kernel for it there, for the tables on a page, and
 for the exported symbols. The host is under a hundred lines of C:
 the hooks over a bump allocator, the initrd found where the boot

@@ -130,6 +130,10 @@ piece of security-critical code of the two, and it is what Go's
 </ul>
 <p>The step that needs it is step 3; steps 1 and 2 are the same either
 way.</p>
+<p><strong>Decision: the handshake is written in deoxlang</strong>, for QUIC only, as
+the second way has it (#66). QUIC then needs no newer OpenSSL than the
+rest of the library, and the handshake is a machine without I/O like
+the rest of <code>std/net/quic</code>.</p>
 <h2 id="the-idea"><a href="#the-idea">The idea</a></h2>
 <pre class="code">import "net/quic"
 
@@ -379,12 +383,57 @@ to sample, each dropped; and RFC 9000's examples of packet number
 lengths and recovery, the window's edges, and what <code>pn_len</code> chose
 decoded back.</p>
 </li>
-<li><strong>The TLS 1.3 handshake for QUIC</strong>, as the first open question
+<li>
+<p><strong>The TLS 1.3 handshake for QUIC</strong>, as the first open question
 settles. Test: a handshake between two ends in one process, by
 level, with the secrets each derives equal; a certificate that does
 not verify, or a name that does not match, refused; RFC 8448's
 simple 1-RTT handshake as a known answer where the way taken allows
-one.</li>
+one.</p>
+<p><em>Done.</em> <code>std/net/quic/handshake.dx</code>, TLS 1.3 in deoxlang as "The
+handshake" decided, with no records. <code>client_handshake</code> and
+<code>server_handshake</code> make a <code>Handshake</code>, which <code>feed</code> is given what
+the peer's CRYPTO frames carried at a level, in order, and <code>poll</code>
+gives <code>Event</code>s: bytes to <code>Send</code> at a level, the <code>Secrets</code> of the
+Handshake and 1-RTT levels for <code>keys</code> (the one to read with and
+the one to write with), and <code>Complete</code>. A message at a level that
+does not wait for one is unexpected_message, one past 64 KB is
+CRYPTO_BUFFER_EXCEEDED, and an Error stays: every later feed
+returns it. A client offers the three suites, x25519 and P-256 with
+a share of each, so that a server never needs a HelloRetryRequest,
+which this handshake neither sends nor takes; the schemes ECDSA on
+P-256, P-384 and P-521, RSA-PSS and Ed25519; its ALPN, required; and
+its transport parameters. It verifies the server's chain with <code>x509</code>
+against <code>ClientConfig.roots</code>, the system's by default, for its name,
+checks the CertificateVerify and the Finished, and answers a
+CertificateRequest with no certificate. A server takes the first of
+its suites and ALPN protocols that the client offers, x25519 before
+P-256, signs with an RSA, ECDSA or Ed25519 key, and refuses a
+legacy session ID with PROTOCOL_VIOLATION (RFC 9001 §8.4). A
+missing ALPN is no_application_protocol, missing transport
+parameters missing_extension, and the parameters are checked by
+<code>decode_params</code>. A NewSessionTicket after the handshake is passed
+over; resumption, 0-RTT and client certificates are later steps.
+Since <code>x509</code>, <code>ecdh</code>, <code>ecdsa</code> and <code>rsa</code> are the system's libcrypto,
+the handshake is built on a system only: under <code>none</code> and <code>wasi</code>,
+<code>std/net/quic</code> is still the wire format and the protection. Tested by
+<code>std/net/quic/handshake_test.dx</code>: two ends in one process complete
+with the same secrets of each level, whose keys agree, on a P-256,
+P-384, Ed25519 and RSA certificate, under each suite and over a
+P-256 share, with the ALPN, the server's name, the chain and both
+ends' parameters; CRYPTO data a byte at a time; a name that does not
+match, an unknown root, the system's roots and an expired
+certificate refused with bad_certificate, unknown_ca and
+certificate_expired; no protocol or no suite in common; a Finished
+or a CertificateVerify changed refused with decrypt_error; a flight
+at the wrong level, a malformed ClientHello, a ServerHello to a
+server and RFC 8448's ClientHello, which has no ALPN; a
+CertificateRequest answered; and RFC 8448's simple 1-RTT handshake
+as a known answer, its ClientHello read, its shared secret, its
+handshake, master and application secrets, its RSA-PSS
+CertificateVerify verified over the transcript, and both Finished
+values.</p>
+</li>
 <li><strong>The connection machine.</strong> Handshake over CRYPTO frames, the
 packet number spaces, ACKs, streams and their states (§3), flow
 control (§4), connection IDs, CONNECTION_CLOSE, the idle timeout,
@@ -429,9 +478,8 @@ options for segmentation offload and the don't-fragment bit that path
 MTU discovery needs, which <code>net.Udp</code> does not set today.</p>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>
-<li><strong>Where the handshake comes from</strong>: a TLS 1.3 handshake in deoxlang,
-or OpenSSL's QUIC interface, which needs OpenSSL 3.5 (see "The
-handshake"). This blocks step 3, and is the author's to decide.</li>
+<li>~~<strong>Where the handshake comes from</strong>~~: settled, a TLS 1.3
+handshake in deoxlang (see "The handshake").</li>
 <li><strong>The AEAD's speed.</strong> Every packet is sealed and opened, and
 <code>aesgcm</code> and <code>chacha20poly1305</code> are software without vector
 instructions. Whether QUIC should call libcrypto's EVP for its AEAD

@@ -138,6 +138,9 @@ NO_COLOR), and <code>pty</code> runs a child on a pseudo-terminal
 The driver for PostgreSQL is a module of its own,
 <a href="https://github.com/poolpOrg/deox-postgres">deox-postgres</a>: the wire protocol written in
 the language, with SCRAM-SHA-256 and TLS.
+gRPC is one too, <a href="https://github.com/poolpOrg/deox-grpc">deox-grpc</a>:
+unary calls over <code>http2</code> and <code>https</code>, with <code>encoding/protobuf</code>
+messages, tested against grpc-go.
 <code>websocket</code> is RFC 6455 with permessage-deflate, a server inside an
 <code>http</code> handler (<code>websocket.upgrade(req, opts, f)</code>) and a client
 (<code>websocket.dial("ws://...")</code>); <code>wss</code> dials it over <code>tls</code>.

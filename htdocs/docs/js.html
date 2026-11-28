@@ -28,7 +28,7 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>js.md</b></nav>
 <main>
 <h1 id="a-javascript-ffi-for-the-browser-a-design-sketch"><a href="#a-javascript-ffi-for-the-browser-a-design-sketch">A JavaScript FFI for the browser: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Steps 1 to 3 of "How it
+<p>Status: a sketch, being built step by step. Steps 1 to 4 of "How it
 would be built" are done, and their <em>Done</em> paragraphs say what was built
 and how it is tested; the rest is not decided. It is written to find out how a deoxlang program built for
 WebAssembly can call the page's JavaScript and be called by it, what
@@ -160,19 +160,14 @@ fn load(urls: []string) -&gt; Result[List[string], Error] {
         return Ok(hs.map(fn(h) { return h.take() }))
     }
 }</pre>
-<p>The host keeps the promise in its table and attaches a <code>then</code> that
-records the settlement in a queue. The waiting task is parked on the
-slot (<code>DX_WAIT_JS</code>). When the scheduler finds nothing ready, it no
-longer panics with a deadlock while a task waits on JavaScript: it
-calls one suspending import, <code>dx_js.idle(deadline)</code>, which returns when
-a promise settles or the next sleeper's time comes, and readies the
-tasks whose promises settled. So the module as a whole waits only when
-every task waits, and the page runs meanwhile. <code>time.sleep</code> goes
-through the same idle instead of <code>poll_oneoff</code>, and <code>std/web</code>'s fetch
-becomes a promise its task waits for.</p>
-<p>Idling needs JSPI, as sleeping and fetching do today. Without it a
-<code>wait</code> is an error that says so, as fetch is; WebAssembly without JSPI
-is #83, which would lift this along with the rest.</p>
+<p>The host numbers the promise as it numbers a fetch and attaches a
+<code>then</code> that records the settlement. The waiting task parks on the
+number, as a fetch's does (docs/web-event-loop.md): when no task is
+ready the scheduler returns to the page, which settles the number
+between two of its runs and readies the task. So the module waits only
+when every task waits, the page runs meanwhile, and no JSPI is needed.
+(This was first sketched as a suspending import, <code>dx_js.idle</code>; #83 made
+the scheduler return to the page instead, and promises park on that.)</p>
 <h3 id="calls-from-javascript"><a href="#calls-from-javascript">Calls from JavaScript</a></h3>
 <p><code>@export("name")</code> (SPEC §9) on a top-level function whose signature
 uses the types above makes a WebAssembly export, wrapped by the host
@@ -370,11 +365,37 @@ in caps_roots.go; a value handed over is used for free. <code>TestWeb</code>'s
 a throw as a call's error, and a million values made, copied, pushed
 and popped that leave the table as it was.</p>
 </li>
-<li><strong>Promises and the idle.</strong> <code>js.Promise[T]</code>, <code>wait</code>, <code>DX_WAIT_JS</code>,
+<li>
+<p><strong>Promises and the idle.</strong> <code>js.Promise[T]</code>, <code>wait</code>, <code>DX_WAIT_JS</code>,
 <code>dx_js.idle</code>; sleeping through it; <code>std/web</code> over it, so that a
 fetch parks its task alone. Tests: two tasks, one waiting on a
 promise the JS settles later while the other prints; a rejection as
-an error; a fetch beside a task that keeps counting.</li>
+an error; a fetch beside a task that keeps counting.</p>
+<p><em>Done.</em> <code>js.Promise[T]</code> (std/js/js_wasi.dx) is a struct of a
+number, the result of an <code>extern "js"</code> function whose T crosses back
+as a result does, or is <code>()</code>; <code>checkJSSignature</code> refuses one of
+another T and one as a parameter, each tested by <code>TestExternJS</code>.
+The host numbers what the function returns, resolved by
+<code>Promise.resolve</code>, from the counter of fetches, and settles it as a
+fetch through <code>dx_web_settle</code>. <code>p.wait()</code> takes it by <code>own</code> and calls
+the builtin <code>take[T]</code>, whose body (internal/cgen/js.go) parks the
+task on the number through <code>dx_rt_js_wait</code> (deox_wasi.c), which
+factors the fetch's park out as <code>dx_web_park</code> and does not park on a
+promise that has settled already, and then calls an import
+<code>deox_js.take_</code> and T's key, whose wrapper is built from its line in
+the <code>deox.js</code> section as an <code>extern "js"</code> function's: the value held
+to T, or the rejection, or a value of another type's <code>TypeError</code>, as
+the Result's error. Only the runtime with tasks defines
+<code>dx_rt_js_wait</code>, so a program that waits is linked with the
+scheduler. Dropping a promise lets the host forget it. Sleeping is
+the scheduler's return to the page and std/web's fetch already parks
+its task alone (#83, <code>TestWeb</code>'s <code>page</code> case), so this step adds no
+idle of its own. <code>TestWeb</code>'s <code>js promises</code> case runs, under node, a
+task waiting on a promise that another task resolves through JS, a
+rejection, a <code>number</code> where a <code>bigint</code> is declared, a promise that
+settled before its wait, one of <code>()</code>, one of a <code>js.Value</code> and one
+dropped unwaited, with no value left held.</p>
+</li>
 <li><strong>Exports.</strong> <code>@export</code> with JS types, held to <code>@noblock</code>, the
 <code>start</code> entry of the host; <code>js.promise</code>, <code>js.func</code>, <code>js.events</code>.
 Tests: the error for an export that parks; JS calling an export

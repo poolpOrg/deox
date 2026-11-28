@@ -28,7 +28,7 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>business-days.md</b></nav>
 <main>
 <h1 id="business-days-a-design-sketch"><a href="#business-days-a-design-sketch">Business days: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. Steps 1 to 3 of "How it would be
+<p>Status: a sketch, not a decision. Steps 1 to 4 of "How it would be
 built" are done, and their <em>Done</em> paragraphs say what was built and
 how it is tested; the rest is not. It is written to find out what a program
 that settles trades, accrues interest or counts days to a deadline
@@ -326,12 +326,39 @@ and a calendar of drawn holidays with a Friday and Saturday
 weekend, answered by NumPy's <code>busday_offset</code> and <code>busday_count</code> and
 written by scripts/busday_vectors.py.</p>
 </li>
-<li><strong>Day counts</strong> in std/time/daycount: <code>Convention</code>, <code>Fraction</code> with
+<li>
+<p><strong>Day counts</strong> in std/time/daycount: <code>Convention</code>, <code>Fraction</code> with
 <code>to_f64</code> and <code>of</code>, and <code>act_act_icma</code>. Test: the worked examples of
 ISDA's 2006 definitions and of its "EMU and market conventions"
 note for every convention, the 31st and February ends of 30/360's
 three forms, ACT/ACT ISDA across one and several year ends, and
-<code>of</code> against <code>Decimal.div</code> at the same scale and rounding.</li>
+<code>of</code> against <code>Decimal.div</code> at the same scale and rounding.</p>
+<p><em>Done.</em> std/time/daycount/daycount.dx has <code>Convention</code> with <code>name</code>,
+<code>fraction</code> and <code>fraction_to</code>, <code>act_act_icma</code>, and <code>Fraction</code> with
+<code>to_f64</code>, <code>of</code>, <code>numerator</code>, <code>denominator</code>, <code>add</code>, <code>format</code> and
+<code>ratio(num, den)</code> to make one. Settled on the way: <code>fraction</code> is a
+<code>Result</code>, so that <code>ThirtyE360ISDA.fraction</code> is the error
+<code>NeedsMaturity</code> rather than a guess, and <code>fraction_to</code> is a plain
+<code>Fraction</code>, the maturity ignored by every other convention. A
+variant is named with its enum where nothing is wanted, so the
+call is <code>daycount.Convention.Act360.fraction(start, end)?</code>. A
+fraction is kept in lowest terms with its denominator positive,
+and from a later day to an earlier one it is minus the fraction the
+other way. ACT/ACT ISDA is <code>(366 a + 365 b) / (365 * 366)</code> with <code>a</code>
+the days in common years and <code>b</code> those in leap years.
+<code>act_act_icma</code> takes one
+coupon period and refuses days outside it; a long stub is the sum,
+by <code>add</code>, of a call for each notional period. Tested by
+std/time/daycount/daycount_test.dx: the five ACT/ACT examples of
+the EMU note under ISDA and four under ICMA to their eleven
+decimals, its long first period as two periods added; ACT/ACT ISDA
+across one and several year ends and backwards; nine pairs of days
+at the 30th, the 31st and the end of February under all three
+30/360 forms, and 30E/360 (ISDA) at and off the maturity; every
+error by its message; and <code>of</code> against <code>Decimal.div</code> over two
+hundred amounts in three roundings, with the result off by two
+dollars when the fraction is rounded first.</p>
+</li>
 <li><strong>Rules for building data</strong>: <code>business.easter(year)</code> (the Gregorian
 computus), <code>nth_weekday(year, month, weekday, n)</code>,
 <code>last_weekday(year, month, weekday)</code> and <code>observed(d, rule)</code> for a

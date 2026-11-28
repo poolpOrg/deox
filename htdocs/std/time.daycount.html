@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>time/daycount · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package daycount</h1>
+<p><code>import &quot;time/daycount&quot;</code></p>
+<p>Day count conventions: the fraction of a year between two days that
+interest accrues for, as ISDA&#39;s 2006 definitions (§4.16) fix it.</p>
+<pre><code>let yf = daycount.Convention.Act360.fraction(start, end)?   // 91/360
+let interest = yf.of(notional.mul(rate)?, 2, decimal.Rounding.HalfEven)?</code></pre>
+<p>A year fraction is not a float: a Fraction is a numerator and a
+denominator, and of multiplies a Decimal by it and rounds once, at
+the end, so interest on a notional is exact up to the one rounding
+the program names.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#act_act_icma"><code>pub fn act_act_icma(start: time.Day, end: time.Day, period_start: time.Day, period_end: time.Day, per_year: int) -&gt; Result[Fraction, DayCountError]</code></a></li>
+<li><a href="#ratio"><code>pub fn ratio(num: int, den: int) -&gt; Fraction</code></a></li>
+<li><a href="#DayCountError"><code>pub enum DayCountError { ... }</code></a>
+<ul>
+<li><a href="#DayCountError.message"><code>pub fn (e: DayCountError) message() -&gt; string</code></a></li>
+</ul>
+</li>
+<li><a href="#Convention"><code>pub enum Convention { ... }</code></a>
+<ul>
+<li><a href="#Convention.name"><code>pub fn (c: Convention) name() -&gt; string</code></a></li>
+<li><a href="#Convention.fraction"><code>pub fn (c: Convention) fraction(start: time.Day, end: time.Day) -&gt; Result[Fraction, DayCountError]</code></a></li>
+<li><a href="#Convention.fraction_to"><code>pub fn (c: Convention) fraction_to(start: time.Day, end: time.Day, maturity: time.Day) -&gt; Fraction</code></a></li>
+</ul>
+</li>
+<li><a href="#Fraction"><code>pub struct Fraction { ... }</code></a>
+<ul>
+<li><a href="#Fraction.numerator"><code>pub fn (f: Fraction) numerator() -&gt; int</code></a></li>
+<li><a href="#Fraction.denominator"><code>pub fn (f: Fraction) denominator() -&gt; int</code></a></li>
+<li><a href="#Fraction.add"><code>pub fn (f: Fraction) add(g: Fraction) -&gt; Fraction</code></a></li>
+<li><a href="#Fraction.to_f64"><code>pub fn (f: Fraction) to_f64() -&gt; f64</code></a></li>
+<li><a href="#Fraction.of"><code>pub fn (f: Fraction) of(amount: decimal.Decimal, scale: u32, mode: decimal.Rounding) -&gt; Result[decimal.Decimal, decimal.Error]</code></a></li>
+<li><a href="#Fraction.format"><code>pub fn (f: Fraction) format() -&gt; string</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Functions</h2>
+<h3 id="act_act_icma"><a href="#act_act_icma">fn act_act_icma</a></h3>
+<pre>pub fn act_act_icma(start: <a href="time.html#Day">time.Day</a>, end: <a href="time.html#Day">time.Day</a>, period_start: <a href="time.html#Day">time.Day</a>, period_end: <a href="time.html#Day">time.Day</a>, per_year: int) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Fraction">Fraction</a>, <a href="#DayCountError">DayCountError</a>]</pre>
+<p>ACT/ACT (ICMA), ICMA Rule 251: the days from start to end over the
+days of the coupon period period_start..period_end that holds
+them, times per_year, the periods in a year. A period of six
+months, per_year 2, accrues 0.5 over the whole of it whatever its
+length. A stub that spans more than one period is the sum of a
+call for each. Invalid unless period_start is before period_end,
+start and end lie within it, start is not after end, and per_year
+is at least 1.</p>
+<h3 id="ratio"><a href="#ratio">fn ratio</a></h3>
+<pre>pub fn ratio(num: int, den: int) -&gt; <a href="#Fraction">Fraction</a></pre>
+<p>The fraction num/den in lowest terms. Panics when den is 0.</p>
+<h2>Types</h2>
+<h3 id="DayCountError"><a href="#DayCountError">enum DayCountError</a></h3>
+<pre>pub enum DayCountError {
+    /// The convention needs to know the maturity, which fraction does
+    /// not take: call fraction_to.
+    NeedsMaturity(convention: string)
+    /// The days or the period given make no fraction: why says why.
+    Invalid(why: string)
+}</pre>
+<p>Why a convention has no fraction for the days it was given.</p>
+<h4 id="DayCountError.message"><a href="#DayCountError.message">fn (DayCountError) message</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#DayCountError">DayCountError</a>) message() -&gt; string</pre>
+<p>The message for an error, which says what to do about it.</p>
+</div>
+<h3 id="Convention"><a href="#Convention">enum Convention</a></h3>
+<pre>pub enum Convention {
+    /// ACT/360: the days over 360 (§4.16(e)).
+    Act360
+    /// ACT/365 (Fixed): the days over 365 (§4.16(d)).
+    Act365Fixed
+    /// ACT/ACT (ISDA): the days in a leap year over 366 plus the days
+    /// in other years over 365 (§4.16(b)).
+    ActActISDA
+    /// 30/360, the bond basis (§4.16(f)): a 31st that starts the
+    /// period is the 30th, and a 31st that ends it is the 30th when
+    /// the period starts on the 30th or 31st.
+    Thirty360
+    /// 30E/360, the Eurobond basis (§4.16(g)): every 31st is the 30th.
+    ThirtyE360
+    /// 30E/360 (ISDA) (§4.16(h)): every 31st is the 30th, and so is
+    /// the last day of February, unless it ends the period on the
+    /// maturity. It needs the maturity: call fraction_to.
+    ThirtyE360ISDA
+}</pre>
+<p>A day count convention of ISDA 2006 §4.16.</p>
+<h4 id="Convention.name"><a href="#Convention.name">fn (Convention) name</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Convention">Convention</a>) name() -&gt; string</pre>
+<p>The convention&#39;s name as ISDA writes it: ACT/360, 30E/360 (ISDA).</p>
+</div>
+<h4 id="Convention.fraction"><a href="#Convention.fraction">fn (Convention) fraction</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Convention">Convention</a>) fraction(start: <a href="time.html#Day">time.Day</a>, end: <a href="time.html#Day">time.Day</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Fraction">Fraction</a>, <a href="#DayCountError">DayCountError</a>]</pre>
+<p>The fraction of a year from start to end, start counted and end
+not; minus the fraction from end to start when end is before start.
+NeedsMaturity for ThirtyE360ISDA, whose February rule depends on
+whether end is the maturity: call fraction_to.</p>
+</div>
+<h4 id="Convention.fraction_to"><a href="#Convention.fraction_to">fn (Convention) fraction_to</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Convention">Convention</a>) fraction_to(start: <a href="time.html#Day">time.Day</a>, end: <a href="time.html#Day">time.Day</a>, maturity: <a href="time.html#Day">time.Day</a>) -&gt; <a href="#Fraction">Fraction</a></pre>
+<p>The fraction of a year from start to end, as fraction, for a period
+of a deal that matures on maturity. Only ThirtyE360ISDA looks at
+maturity: a last day of February that ends the period is the 30th
+unless it is the maturity.</p>
+</div>
+<h3 id="Fraction"><a href="#Fraction">struct Fraction</a></h3>
+<pre>pub struct Fraction {
+    // private fields omitted
+}</pre>
+<p>A year fraction, exactly: a numerator and a denominator, in lowest
+terms with the denominator positive.</p>
+<h4 id="Fraction.numerator"><a href="#Fraction.numerator">fn (Fraction) numerator</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#Fraction">Fraction</a>) numerator() -&gt; int</pre>
+<p>The numerator, negative when the fraction is.</p>
+</div>
+<h4 id="Fraction.denominator"><a href="#Fraction.denominator">fn (Fraction) denominator</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#Fraction">Fraction</a>) denominator() -&gt; int</pre>
+<p>The denominator, positive.</p>
+</div>
+<h4 id="Fraction.add"><a href="#Fraction.add">fn (Fraction) add</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#Fraction">Fraction</a>) add(g: <a href="#Fraction">Fraction</a>) -&gt; <a href="#Fraction">Fraction</a></pre>
+<p>The sum of two fractions: the ACT/ACT (ICMA) fraction of a stub
+over two periods.</p>
+</div>
+<h4 id="Fraction.to_f64"><a href="#Fraction.to_f64">fn (Fraction) to_f64</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#Fraction">Fraction</a>) to_f64() -&gt; f64</pre>
+<p>The fraction as a float, for a rate quoted as one; of keeps money
+exact.</p>
+</div>
+<h4 id="Fraction.of"><a href="#Fraction.of">fn (Fraction) of</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#Fraction">Fraction</a>) of(amount: <a href="math.decimal.html#Decimal">decimal.Decimal</a>, scale: u32, mode: <a href="math.decimal.html#Rounding">decimal.Rounding</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="math.decimal.html#Decimal">decimal.Decimal</a>, <a href="math.decimal.html#Error">decimal.Error</a>]</pre>
+<p>amount times the fraction, rounded once to scale by mode: the
+interest on amount for the period. The product is exact before the
+one rounding, as Decimal.div&#39;s quotient is. Overflow when the
+result, or amount times the numerator, needs more than 38 digits.</p>
+</div>
+<h4 id="Fraction.format"><a href="#Fraction.format">fn (Fraction) format</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#Fraction">Fraction</a>) format() -&gt; string</pre>
+<p>The fraction as num/den: 91/360.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

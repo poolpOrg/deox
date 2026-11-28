@@ -381,7 +381,8 @@ the way, <code>T.to_bits</code> and <code>T.from_bits</code> became a bitcast in
 backend, which had converted the value, and stopped colliding in C
 with a function's frame (<code>floatbits.dx</code> in both backends' tables).</p>
 </li>
-<li><strong>Unary calls.</strong> <code>grpc.Status</code> and <code>Code</code>, the message framing,
+<li>
+<p><strong>Unary calls.</strong> <code>grpc.Status</code> and <code>Code</code>, the message framing,
 metadata, <code>grpc-timeout</code> as an option, <code>Service</code> as an
 <code>http.Handler</code>, <code>grpc.unary</code>, h2c and TLS. Test: client and server
 in one test, every status and a long <code>grpc-message</code> across, a
@@ -390,7 +391,46 @@ UNIMPLEMENTED, and grpc-go's interop cases that are unary
 (<code>empty_unary</code>, <code>large_unary</code>, <code>status_code_and_message</code>,
 <code>special_status_message</code>, <code>custom_metadata</code>, <code>unimplemented_method</code>)
 both ways against grpc-go's interop client and server when they are
-on the PATH.</li>
+on the PATH.</p>
+<p><em>Done,</em> in deox-grpc
+(<a href="https://github.com/poolpOrg/deox-grpc/pull/1">poolpOrg/deox-grpc#1</a>),
+after the open question below settled on a module. Registration
+differs from the sketch above. A closure that captures the
+implementation is not shareable, and a handler must be, so a
+service is a type with two methods: <code>serves(service)</code> and
+<code>call(c, service, method, msg)</code>. <code>call</code> matches the method's name,
+and each arm hands the encoded message to <code>grpc.unary_call</code>, which
+decodes it into the request type, calls the method and encodes the
+reply. <code>grpc.both(a, b)</code> serves two services as one. Messages are
+bound by <code>protobuf.Message</code> rather than by the codec's <code>fields[...]</code>
+bound, so the generator's structs and hand-written ones both work.
+<code>grpc.Server[S]</code> is the <code>http.Handler</code>. <code>grpc.serve</code> runs it on
+<code>http2</code> (h2c) and <code>grpc.serve_tls</code> on <code>https</code>. Their configurations,
+<code>grpc.h2c</code> and <code>grpc.h2</code>, raise the body limit past the largest
+message, so that a message past it gets RESOURCE_EXHAUSTED rather
+than HTTP's 413. They also raise the line limit to the header
+block's size, so that a long <code>grpc-message</code> is taken, as grpc-go
+takes it. A client is <code>grpc.dial(addr, grpc.insecure())</code> or
+<code>grpc.secure(tls_config)</code>, then <code>grpc.unary</code> or <code>grpc.invoke</code> with
+<code>grpc.Options</code>. An option's timeout goes out as <code>grpc-timeout</code> and
+ends the client's wait. The server shows the deadline as
+<code>c.deadline()</code> and replaces a response that comes too late with
+DEADLINE_EXCEEDED. Transport errors map as grpc-go maps them. A
+response that is not gRPC maps by its HTTP status. A failed call
+sends its metadata in a trailers-only response, which <code>http2</code>
+writes as one HEADERS frame with END_STREAM. No compression is
+offered: a compressed message or a <code>grpc-encoding</code> other than
+identity gets UNIMPLEMENTED. Tested by <code>grpc_test.dx</code> (framing,
+percent-encoding, timeouts, metadata, every status with a long
+message, limits each way on both sides, unknown methods and
+services, deadlines on both sides, requests that are not gRPC, TLS
+with ALPN) and by <code>interop_test.dx</code>, which runs the unary interop
+cases between the module's client and server.
+<code>scripts/interop.sh</code> runs them against grpc-go v1.67.1 in both
+directions. grpc-go's client runs the second half of
+<code>status_code_and_message</code> and <code>custom_metadata</code> as a stream, so
+those two run against grpc-go's server only, until step 5.</p>
+</li>
 <li>**Streaming bodies in <code>http2</code>.** A stream's DATA read as it
 arrives and written as it is produced, with the window given back
 as the reader takes it rather than as it arrives. Its shape is
@@ -418,17 +458,14 @@ variants take tags.</li>
 </ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>
-<li><strong>Where it lives.</strong> No language keeps gRPC in its standard library,
-Go keeps protobuf outside its own (<code>google.golang.org/protobuf</code>),
-and std just moved PostgreSQL out to a module. The proposal here: the
-trailers and streaming bodies in std, since they are HTTP; the
-protobuf codec in std as <code>encoding/protobuf</code>, since it is an
-encoding beside <code>json</code>, small, and built on reflection the way
-<code>json</code>'s typed codec is; and gRPC and the generator in a module,
-<code>github.com/poolpOrg/deox-grpc</code>, as <code>deox-postgres</code> is, whose tests
-can depend on grpc-go in a Go module of their own. Steps 1 and 2 are
-the same either way, except for where step 2's package goes; steps 3
-on wait for the answer.</li>
+<li><strong>Where it lives.</strong> <em>Settled:</em> a module,
+<a href="https://github.com/poolpOrg/deox-grpc">deox-grpc</a>, as
+<code>deox-postgres</code> is. No language keeps gRPC in its standard library,
+and Go keeps protobuf outside its own (<code>google.golang.org/protobuf</code>).
+The trailers and the streaming bodies are HTTP and stay in std. The
+protobuf codec is in std as <code>encoding/protobuf</code>, an encoding beside
+<code>json</code>. gRPC and the generator are in the module, whose interop tests
+build grpc-go with a Go toolchain of their own.</li>
 <li><strong>Unknown fields.</strong> Proto3 since 3.5 keeps them so a proxy passes
 them on. A hidden field the codec fills would need reflection to see
 a field that is not the user's; leaving them out is grpc-go's

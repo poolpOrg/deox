@@ -439,7 +439,7 @@ fn Port.parse(s: string) -&gt; Option[Port] { ... }
 fn read[T: Parse](s: string) -&gt; Option[T] { return T.parse(s) }</pre>
 <p>Marker bounds use the inferred property names: <code>T: copyable</code>,
 <code>T: shareable</code>, <code>T: trivial</code>, <code>T: equatable</code>, <code>T: hashable</code>, <code>T: ordered</code>,
-<code>T: numeric</code>, and <code>T: formattable</code>, what an f-string can interpolate: the
+<code>T: numeric</code>, <code>T: float</code> (the float types, which are numeric), and <code>T: formattable</code>, what an f-string can interpolate: the
 built-in types and any type with <code>format()</code>. Several bounds join with <code>+</code>: <code>[T: HasArea + copyable]</code>. A
 bare <code>T</code> can only be moved (SPEC §3.1), so a generic function that copies,
 compares, hashes or shares a <code>T</code> says so in the bound. A key of a <code>Map</code>
@@ -796,7 +796,8 @@ page's JavaScript the same way, <code>extern "js" fn now_ms() -&gt; f64</code>, 
 implements it in the file beside the declaring one, <code>app_wasi.js</code> for
 <code>app_wasi.dx</code>, as <code>export function now_ms() { return performance.now(); }</code>;
 the parameters and result are bools, numbers, strings, <code>[]u8</code> and
-<code>js.Value</code>, and
+<code>js.Value</code>, a result may be a <code>js.Promise[T]</code> that a task waits for,
+and
 a result <code>Result[T, js.Error]</code> catches a throw, <code>extern "js" fn
 parse(s: string) -&gt; Result[f64, js.Error]</code> (SPEC §9, docs/js.md).</p>
 <p>Inline assembly is an <code>asm</code> statement, in <code>unsafe</code>, with a block per

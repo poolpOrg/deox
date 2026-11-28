@@ -38,6 +38,24 @@ Machine: Apple M4 Pro, 64 GiB, macOS (Darwin 25.6). Toolchains: Apple clang
 <p>Compile time is a cold build (fresh <code>GOCACHE</code> for Go, single <code>rustc -O</code>
 invocation, <code>cc -O2</code>). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from <code>/usr/bin/time -l</code>.</p>
+<h2 id="2026-11-29-poly1305-over-secrets"><a href="#2026-11-29-poly1305-over-secrets">2026-11-29, poly1305 over secrets</a></h2>
+<p><code>std/crypto/poly1305</code> now holds its limbs, key halves and block as
+<code>Secret[T]</code> and picks its last reduction through <code>subtle.choose_secret</code>
+(docs/secrets.md, step 6). Measured on the M4 Pro with
+<code>deox test -bench</code>, the package before and after run alternately four
+times, best run, under a load average of 150 to 230 from other
+builds, which is why the figures are many times those of a quiet
+machine: they show that nothing was lost, not what it costs.</p>
+<table>
+<thead>
+<tr><th>bench</th><th style="text-align:right">before</th><th style="text-align:right">after</th></tr>
+</thead>
+<tbody>
+<tr><td>poly1305 sum_64k</td><td style="text-align:right">2,490,461 ns</td><td style="text-align:right">1,750,846 ns</td></tr>
+<tr><td>poly1305 sum_64</td><td style="text-align:right">5,171 ns</td><td style="text-align:right">3,993 ns</td></tr>
+<tr><td>chacha20poly1305 seal_64k</td><td style="text-align:right">5,563,600 ns</td><td style="text-align:right">5,121,380 ns</td></tr>
+</tbody>
+</table>
 <h2 id="2026-11-28-hardened-builds-by-default"><a href="#2026-11-28-hardened-builds-by-default">2026-11-28, hardened builds by default</a></h2>
 <p>A program is now built with stack canaries and, on ELF systems, as a
 PIE with full RELRO and a stack that is not executable

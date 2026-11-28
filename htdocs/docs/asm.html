@@ -28,7 +28,7 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>asm.md</b></nav>
 <main>
 <h1 id="inline-assembly-a-design-sketch"><a href="#inline-assembly-a-design-sketch">Inline assembly: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Steps 1 to 3 of "How it
+<p>Status: a sketch, being built step by step. Steps 1 to 4 of "How it
 would be built" are done, and their <em>Done</em> paragraphs say what was
 built and how it is tested; the rest is not implemented. It is
 written to find out whether deoxlang can let unsafe code write a few
@@ -469,11 +469,29 @@ above for both; by <code>TestAsmTrap</code>, now built with each backend; and by
 program with <code>-backend=llvm</code> for the other Linux architecture and
 runs it under qemu.</p>
 </li>
-<li><strong>The boot test in deoxlang.</strong> <code>port_in8</code> and <code>port_out8</code> leave
+<li>
+<p><strong>The boot test in deoxlang.</strong> <code>port_in8</code> and <code>port_out8</code> leave
 boot_amd64.S for an <code>asm</code> with <code>in al, dx</code> and <code>out dx, al</code> in the
 kernel's deoxlang half, and the arm64 kernel's <code>isb</code> and <code>dsb sy</code>
 follow. Test: <code>TestBoot</code> boots both kernels as today, and the
-linked x86-64 kernel has no <code>port_out8</code> symbol.</li>
+linked x86-64 kernel has no <code>port_out8</code> symbol.</p>
+<p><em>Done.</em> The two functions were C in the host (host.c), not
+boot_amd64.S; they are now <code>port_out8</code> and <code>port_in8</code> in the
+kernel's boot_amd64.dx, each an <code>asm</code> with <code>out dx, al</code> or
+<code>in al, dx</code> over explicit registers, and the host's <code>quit</code> writes
+its exit port with an <code>outb</code> of its own. On arm64, the MMU's
+sequence, the table's two entries, <code>mair_el1</code>, <code>tcr_el1</code>,
+<code>ttbr0_el1</code>, <code>dsb sy</code>, <code>isb</code>, <code>tlbi vmalle1</code> and <code>sctlr_el1</code>,
+left boot_arm64.S for <code>mmu_on</code> in boot_arm64.dx, which the boot
+code calls before <code>host_main</code>. The <code>isb</code> after <code>cpacr_el1</code> stays
+in the boot code: deoxlang may use the vector registers that it
+turns on, as <code>mmu_on</code> does to fill the table. The step found that
+a freestanding build did not pass <code>-masm=intel</code> to the unit with an
+<code>asm</code> (cmd/deox/freecmd.go), which it now does. Tested by
+<code>TestBoot</code>, which boots both kernels as before and reads the linked
+kernels in <code>checkAsm</code>: no <code>port_out8</code> or <code>port_in8</code> in the x86-64
+one, and <code>mmu_on</code> in the arm64 one.</p>
+</li>
 <li><strong>riscv64</strong>, once issue #63 makes it a target: its blocks compiled
 by both backends. Test: step 2's program with a riscv64 block,
 under qemu.</li>

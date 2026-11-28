@@ -36,8 +36,8 @@ let w = z * z + complex.Complex[f64].one()      // -2+4i
 print(f&#34;{w} {w.conj()} {w * 0.5}&#34;)              // -2+4i -2-4i -1+2i
 let g = complex.of(3, 4) * complex.of(3, -4)    // 25+0i, a Gaussian integer</code></pre>
 <p>A Complex is a value with two public fields, re and im, and no
-invariant to keep. <code>+</code>, <code>-</code>, <code>*</code> and unary <code>-</code> are its ring
-operations, through add, sub, mul and neg; <code>z * k</code>, <code>k * z</code> and
+invariant to keep. <code>+</code>, <code>-</code>, <code>*</code>, <code>/</code> and unary <code>-</code> are its
+operations, through add, sub, mul, div and neg; <code>z * k</code>, <code>k * z</code> and
 <code>z / k</code>, with k of the part type, scale both parts, through scale
 and unscale. <code>==</code> compares the parts, so over floats a number that
 holds a NaN is not equal to itself, as in IEEE 754.</p>
@@ -46,9 +46,52 @@ computing, Complex[int] for the Gaussian integers. Each operation is
 the part type&#39;s arithmetic, so over an integer type it traps where
 that type overflows, and the negation of a Complex over an unsigned
 type traps unless it is zero.</p>
+<p>Over the float types, f16, bf16, f32, f64 and those declared over
+them, the package has what Python&#39;s cmath has, as functions:</p>
+<pre><code>let r = complex.sqrt(complex.of(-4.0, 0.0))     // 0+2i
+let w = complex.exp(complex.of(0.0, math.pi))   // -1+1.22465e-16i
+let (m, phi) = complex.polar(z)                 // modulus, argument</code></pre>
+<p>abs, arg, polar and rect; exp, log, log10, sqrt and pow; the
+trigonometric and hyperbolic functions and their inverses; is_nan,
+is_inf and is_finite. They follow C99 Annex G at the infinities, at
+the NaNs and on the branch cuts, where the sign of a zero part says
+which side of the cut is meant, and are within two units in the
+last place of Python&#39;s.</p>
+<p>The functions of Python&#39;s cmath over Complex[T: float], with C99
+Annex G&#39;s values at the infinities, the NaNs and on the branch cuts.</p>
+<p>Each is computed in f64 and rounded once to T, as many C libraries
+compute expf, and the f64 algorithms are CPython&#39;s (Modules/
+cmathmodule.c): a value with an infinite or NaN part is looked up in
+a table of Annex G&#39;s answers, indexed by what kind of number each
+part is, and a finite one is computed by formulas chosen to keep the
+digits near the branch cuts, near 1 and at the ends of the range.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#of"><code>pub fn of[T: numeric](re: T, im: T) -&gt; Complex[T]</code></a></li>
+<li><a href="#abs"><code>pub fn abs[T: float](z: Complex[T]) -&gt; T</code></a></li>
+<li><a href="#arg"><code>pub fn arg[T: float](z: Complex[T]) -&gt; T</code></a></li>
+<li><a href="#polar"><code>pub fn polar[T: float](z: Complex[T]) -&gt; (T, T)</code></a></li>
+<li><a href="#rect"><code>pub fn rect[T: float](r: T, phi: T) -&gt; Complex[T]</code></a></li>
+<li><a href="#is_nan"><code>pub fn is_nan[T: float](z: Complex[T]) -&gt; bool</code></a></li>
+<li><a href="#is_inf"><code>pub fn is_inf[T: float](z: Complex[T]) -&gt; bool</code></a></li>
+<li><a href="#is_finite"><code>pub fn is_finite[T: float](z: Complex[T]) -&gt; bool</code></a></li>
+<li><a href="#exp"><code>pub fn exp[T: float](z: Complex[T]) -&gt; Complex[T]</code></a></li>
+<li><a href="#log"><code>pub fn log[T: float](z: Complex[T]) -&gt; Complex[T]</code></a></li>
+<li><a href="#log10"><code>pub fn log10[T: float](z: Complex[T]) -&gt; Complex[T]</code></a></li>
+<li><a href="#sqrt"><code>pub fn sqrt[T: float](z: Complex[T]) -&gt; Complex[T]</code></a></li>
+<li><a href="#pow"><code>pub fn pow[T: float](z: Complex[T], w: Complex[T]) -&gt; Complex[T]</code></a></li>
+<li><a href="#sin"><code>pub fn sin[T: float](z: Complex[T]) -&gt; Complex[T]</code></a></li>
+<li><a href="#cos"><code>pub fn cos[T: float](z: Complex[T]) -&gt; Complex[T]</code></a></li>
+<li><a href="#tan"><code>pub fn tan[T: float](z: Complex[T]) -&gt; Complex[T]</code></a></li>
+<li><a href="#asin"><code>pub fn asin[T: float](z: Complex[T]) -&gt; Complex[T]</code></a></li>
+<li><a href="#acos"><code>pub fn acos[T: float](z: Complex[T]) -&gt; Complex[T]</code></a></li>
+<li><a href="#atan"><code>pub fn atan[T: float](z: Complex[T]) -&gt; Complex[T]</code></a></li>
+<li><a href="#sinh"><code>pub fn sinh[T: float](z: Complex[T]) -&gt; Complex[T]</code></a></li>
+<li><a href="#cosh"><code>pub fn cosh[T: float](z: Complex[T]) -&gt; Complex[T]</code></a></li>
+<li><a href="#tanh"><code>pub fn tanh[T: float](z: Complex[T]) -&gt; Complex[T]</code></a></li>
+<li><a href="#asinh"><code>pub fn asinh[T: float](z: Complex[T]) -&gt; Complex[T]</code></a></li>
+<li><a href="#acosh"><code>pub fn acosh[T: float](z: Complex[T]) -&gt; Complex[T]</code></a></li>
+<li><a href="#atanh"><code>pub fn atanh[T: float](z: Complex[T]) -&gt; Complex[T]</code></a></li>
 <li><a href="#Complex"><code>pub struct Complex[T: numeric] { ... }</code></a>
 <ul>
 <li><a href="#Complex.zero"><code>pub fn Complex[T].zero() -&gt; Complex[T]</code></a></li>
@@ -59,6 +102,7 @@ type traps unless it is zero.</p>
 <li><a href="#Complex.neg"><code>pub fn (a: Complex[T]) neg() -&gt; Complex[T]</code></a></li>
 <li><a href="#Complex.conj"><code>pub fn (a: Complex[T]) conj() -&gt; Complex[T]</code></a></li>
 <li><a href="#Complex.norm"><code>pub fn (a: Complex[T]) norm() -&gt; T</code></a></li>
+<li><a href="#Complex.div"><code>pub fn (a: Complex[T]) div(b: Complex[T]) -&gt; Complex[T]</code></a></li>
 <li><a href="#Complex.scale"><code>pub fn (a: Complex[T]) scale(k: T) -&gt; Complex[T]</code></a></li>
 <li><a href="#Complex.unscale"><code>pub fn (a: Complex[T]) unscale(k: T) -&gt; Complex[T]</code></a></li>
 <li><a href="#Complex.format"><code>pub fn (a: Complex[T]) format() -&gt; string</code></a></li>
@@ -69,6 +113,93 @@ type traps unless it is zero.</p>
 <h3 id="of"><a href="#of">fn of</a></h3>
 <pre>pub fn of[T: numeric](re: T, im: T) -&gt; <a href="#Complex">Complex</a>[T]</pre>
 <p>The complex number re + im·i.</p>
+<h3 id="abs"><a href="#abs">fn abs</a></h3>
+<pre>pub fn abs[T: float](z: <a href="#Complex">Complex</a>[T]) -&gt; T</pre>
+<p>The modulus |z|, by hypot, so without overflow in the squares; an
+infinity when a part is one, even beside a NaN.</p>
+<h3 id="arg"><a href="#arg">fn arg</a></h3>
+<pre>pub fn arg[T: float](z: <a href="#Complex">Complex</a>[T]) -&gt; T</pre>
+<p>The argument of z, atan2(im, re), within -pi..=pi: the sign of a
+zero imaginary part decides the side of the cut along the negative
+reals.</p>
+<h3 id="polar"><a href="#polar">fn polar</a></h3>
+<pre>pub fn polar[T: float](z: <a href="#Complex">Complex</a>[T]) -&gt; (T, T)</pre>
+<p>The modulus and the argument, (abs(z), arg(z)).</p>
+<h3 id="rect"><a href="#rect">fn rect</a></h3>
+<pre>pub fn rect[T: float](r: T, phi: T) -&gt; <a href="#Complex">Complex</a>[T]</pre>
+<p>The complex number of modulus r and argument phi.</p>
+<h3 id="is_nan"><a href="#is_nan">fn is_nan</a></h3>
+<pre>pub fn is_nan[T: float](z: <a href="#Complex">Complex</a>[T]) -&gt; bool</pre>
+<p>Whether either part is a NaN.</p>
+<h3 id="is_inf"><a href="#is_inf">fn is_inf</a></h3>
+<pre>pub fn is_inf[T: float](z: <a href="#Complex">Complex</a>[T]) -&gt; bool</pre>
+<p>Whether either part is an infinity, the other a NaN or not.</p>
+<h3 id="is_finite"><a href="#is_finite">fn is_finite</a></h3>
+<pre>pub fn is_finite[T: float](z: <a href="#Complex">Complex</a>[T]) -&gt; bool</pre>
+<p>Whether both parts are finite.</p>
+<h3 id="exp"><a href="#exp">fn exp</a></h3>
+<pre>pub fn exp[T: float](z: <a href="#Complex">Complex</a>[T]) -&gt; <a href="#Complex">Complex</a>[T]</pre>
+<p>e raised to z.</p>
+<h3 id="log"><a href="#log">fn log</a></h3>
+<pre>pub fn log[T: float](z: <a href="#Complex">Complex</a>[T]) -&gt; <a href="#Complex">Complex</a>[T]</pre>
+<p>The principal natural logarithm, with the imaginary part within
+-pi..=pi; the cut is along the negative reals. log(0) is -inf+0i.</p>
+<h3 id="log10"><a href="#log10">fn log10</a></h3>
+<pre>pub fn log10[T: float](z: <a href="#Complex">Complex</a>[T]) -&gt; <a href="#Complex">Complex</a>[T]</pre>
+<p>The principal base-10 logarithm, log(z) / ln 10.</p>
+<h3 id="sqrt"><a href="#sqrt">fn sqrt</a></h3>
+<pre>pub fn sqrt[T: float](z: <a href="#Complex">Complex</a>[T]) -&gt; <a href="#Complex">Complex</a>[T]</pre>
+<p>The principal square root, with a real part at least 0; the cut is
+along the negative reals.</p>
+<h3 id="pow"><a href="#pow">fn pow</a></h3>
+<pre>pub fn pow[T: float](z: <a href="#Complex">Complex</a>[T], w: <a href="#Complex">Complex</a>[T]) -&gt; <a href="#Complex">Complex</a>[T]</pre>
+<p>z raised to w, the principal value exp(w * log(z)), as Python&#39;s
+<code>z ** w</code> computes it for a w that is not a whole number: 1 for a
+zero w, 0 for a zero z and a w of positive real part and no
+imaginary one, and NaN parts for a zero z and any other w, where
+Python raises.</p>
+<h3 id="sin"><a href="#sin">fn sin</a></h3>
+<pre>pub fn sin[T: float](z: <a href="#Complex">Complex</a>[T]) -&gt; <a href="#Complex">Complex</a>[T]</pre>
+<p>The sine.</p>
+<h3 id="cos"><a href="#cos">fn cos</a></h3>
+<pre>pub fn cos[T: float](z: <a href="#Complex">Complex</a>[T]) -&gt; <a href="#Complex">Complex</a>[T]</pre>
+<p>The cosine.</p>
+<h3 id="tan"><a href="#tan">fn tan</a></h3>
+<pre>pub fn tan[T: float](z: <a href="#Complex">Complex</a>[T]) -&gt; <a href="#Complex">Complex</a>[T]</pre>
+<p>The tangent.</p>
+<h3 id="asin"><a href="#asin">fn asin</a></h3>
+<pre>pub fn asin[T: float](z: <a href="#Complex">Complex</a>[T]) -&gt; <a href="#Complex">Complex</a>[T]</pre>
+<p>The principal arc sine; the cuts are along the reals beyond -1
+and 1.</p>
+<h3 id="acos"><a href="#acos">fn acos</a></h3>
+<pre>pub fn acos[T: float](z: <a href="#Complex">Complex</a>[T]) -&gt; <a href="#Complex">Complex</a>[T]</pre>
+<p>The principal arc cosine, with a real part within 0..=pi; the cuts
+are along the reals beyond -1 and 1.</p>
+<h3 id="atan"><a href="#atan">fn atan</a></h3>
+<pre>pub fn atan[T: float](z: <a href="#Complex">Complex</a>[T]) -&gt; <a href="#Complex">Complex</a>[T]</pre>
+<p>The principal arc tangent; the cuts are along the imaginary axis
+beyond -i and i.</p>
+<h3 id="sinh"><a href="#sinh">fn sinh</a></h3>
+<pre>pub fn sinh[T: float](z: <a href="#Complex">Complex</a>[T]) -&gt; <a href="#Complex">Complex</a>[T]</pre>
+<p>The hyperbolic sine.</p>
+<h3 id="cosh"><a href="#cosh">fn cosh</a></h3>
+<pre>pub fn cosh[T: float](z: <a href="#Complex">Complex</a>[T]) -&gt; <a href="#Complex">Complex</a>[T]</pre>
+<p>The hyperbolic cosine.</p>
+<h3 id="tanh"><a href="#tanh">fn tanh</a></h3>
+<pre>pub fn tanh[T: float](z: <a href="#Complex">Complex</a>[T]) -&gt; <a href="#Complex">Complex</a>[T]</pre>
+<p>The hyperbolic tangent.</p>
+<h3 id="asinh"><a href="#asinh">fn asinh</a></h3>
+<pre>pub fn asinh[T: float](z: <a href="#Complex">Complex</a>[T]) -&gt; <a href="#Complex">Complex</a>[T]</pre>
+<p>The principal inverse hyperbolic sine; the cuts are along the
+imaginary axis beyond -i and i.</p>
+<h3 id="acosh"><a href="#acosh">fn acosh</a></h3>
+<pre>pub fn acosh[T: float](z: <a href="#Complex">Complex</a>[T]) -&gt; <a href="#Complex">Complex</a>[T]</pre>
+<p>The principal inverse hyperbolic cosine, with a real part at least
+0; the cut is along the reals below 1.</p>
+<h3 id="atanh"><a href="#atanh">fn atanh</a></h3>
+<pre>pub fn atanh[T: float](z: <a href="#Complex">Complex</a>[T]) -&gt; <a href="#Complex">Complex</a>[T]</pre>
+<p>The principal inverse hyperbolic tangent; the cuts are along the
+reals beyond -1 and 1. atanh(1) is inf+0i.</p>
 <h2>Types</h2>
 <h3 id="Complex"><a href="#Complex">struct Complex</a></h3>
 <pre>pub struct Complex[T: numeric] {
@@ -117,6 +248,17 @@ type traps unless it is zero.</p>
 <div class="method">
 <pre>pub fn (a: <a href="#Complex">Complex</a>[T]) norm() -&gt; T</pre>
 <p>The squared magnitude, re² + im², which takes no square root.</p>
+</div>
+<h4 id="Complex.div"><a href="#Complex.div">fn (Complex) div</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Complex">Complex</a>[T]) div(b: <a href="#Complex">Complex</a>[T]) -&gt; <a href="#Complex">Complex</a>[T]</pre>
+<p>The quotient, a / b, by the textbook formula a·conj(b) / norm(b):
+over the Gaussian integers each part truncates, and a zero b traps;
+over the floats a zero b gives NaN parts, and norm(b) overflows,
+making the quotient zero or NaN, once a part of b is beyond about
+1e154 (Python scales b first and does not). A method is the same for
+every T (SPEC §11.8), which is why <code>/</code> cannot take the float
+algorithm.</p>
 </div>
 <h4 id="Complex.scale"><a href="#Complex.scale">fn (Complex) scale</a></h4>
 <div class="method">

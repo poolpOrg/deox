@@ -49,15 +49,17 @@ let tag = m.sum()</code></pre>
 <p>The first half of the key is the point r the message is evaluated at,
 as a polynomial modulo 2^130 - 5, and the second half is added to the
 result. The arithmetic is on three limbs of 44, 44 and 42 bits with
-128-bit products, and it is written to take the same time whatever
-the key and the message hold: there is no branch on and no table
-indexed by anything derived from them, every operation on them is a
-wrapping addition, a multiplication, a shift by a constant or a mask,
-and the last reduction picks its result with a mask rather than a
-comparison. That holds as far as the processor multiplies in constant
-time, which the common 64-bit ones do. Tags are compared by <code>verify</code>
-in time that does not depend on where they differ. The key and the
-state are not wiped from memory.</p>
+128-bit products, and it takes the same time whatever the key and the
+message hold. The limbs, the halves of the key and the bytes of a
+block are secrets (<code>Secret[u64]</code>, <code>Secret[u8]</code>), so the checker
+refuses a branch on them, a table indexed by them, and any operation
+on them but a wrapping one, a shift by a constant or a mask; the last
+reduction picks its result by <code>subtle.choose_secret</code>. That holds as
+far as the processor multiplies in constant time, which the common
+64-bit ones do. There are two <code>declassify</code> calls: <code>sum</code> lets the tag
+out, and <code>verify</code> the mask that says whether the tags matched, which
+it computes by <code>subtle.equal_secrets</code>. A Mac held in a local is wiped
+where its scope ends; the key, a string, is not.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#key_size"><code>pub let key_size: size = 32</code></a></li>

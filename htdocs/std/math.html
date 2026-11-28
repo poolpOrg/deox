@@ -67,6 +67,12 @@ math.pi</code></pre>
 <li><a href="#tanh"><code>pub fn tanh(x: f64) -&gt; f64</code></a></li>
 <li><a href="#log10"><code>pub fn log10(x: f64) -&gt; f64</code></a></li>
 <li><a href="#exp2"><code>pub fn exp2(x: f64) -&gt; f64</code></a></li>
+<li><a href="#log1p"><code>pub fn log1p(x: f64) -&gt; f64</code></a></li>
+<li><a href="#expm1"><code>pub fn expm1(x: f64) -&gt; f64</code></a></li>
+<li><a href="#asinh"><code>pub fn asinh(x: f64) -&gt; f64</code></a></li>
+<li><a href="#acosh"><code>pub fn acosh(x: f64) -&gt; f64</code></a></li>
+<li><a href="#atanh"><code>pub fn atanh(x: f64) -&gt; f64</code></a></li>
+<li><a href="#copysign"><code>pub fn copysign(x: f64, y: f64) -&gt; f64</code></a></li>
 <li><a href="#nan"><code>pub fn nan() -&gt; f64</code></a></li>
 <li><a href="#inf"><code>pub fn inf() -&gt; f64</code></a></li>
 <li><a href="#is_nan"><code>pub fn is_nan(x: f64) -&gt; bool</code></a></li>
@@ -214,6 +220,33 @@ negative x.</p>
 <pre>@noalloc @nopanic @noblock
 pub fn exp2(x: f64) -&gt; f64</pre>
 <p>2 raised to the power x.</p>
+<h3 id="log1p"><a href="#log1p">fn log1p</a></h3>
+<pre>@noalloc @nopanic @noblock
+pub fn log1p(x: f64) -&gt; f64</pre>
+<p>The natural logarithm of 1 + x, accurate for an x near 0, where
+log(1.0 + x) loses the digits of x.</p>
+<h3 id="expm1"><a href="#expm1">fn expm1</a></h3>
+<pre>@noalloc @nopanic @noblock
+pub fn expm1(x: f64) -&gt; f64</pre>
+<p>e raised to the power x, less 1, accurate for an x near 0.</p>
+<h3 id="asinh"><a href="#asinh">fn asinh</a></h3>
+<pre>@noalloc @nopanic @noblock
+pub fn asinh(x: f64) -&gt; f64</pre>
+<p>The inverse hyperbolic sine of x.</p>
+<h3 id="acosh"><a href="#acosh">fn acosh</a></h3>
+<pre>@noalloc @nopanic @noblock
+pub fn acosh(x: f64) -&gt; f64</pre>
+<p>The inverse hyperbolic cosine of x, at least 0; NaN for x below 1.</p>
+<h3 id="atanh"><a href="#atanh">fn atanh</a></h3>
+<pre>@noalloc @nopanic @noblock
+pub fn atanh(x: f64) -&gt; f64</pre>
+<p>The inverse hyperbolic tangent of x; an infinity for -1 and 1, NaN
+for x outside -1..=1.</p>
+<h3 id="copysign"><a href="#copysign">fn copysign</a></h3>
+<pre>@noalloc @nopanic @noblock
+pub fn copysign(x: f64, y: f64) -&gt; f64</pre>
+<p>x with the sign of y: copysign(2.0, -0.0) is -2. It reads the sign
+bit, so it tells -0.0 from 0.0 and works on a NaN.</p>
 <h3 id="nan"><a href="#nan">fn nan</a></h3>
 <pre>@noalloc @nopanic @noblock
 pub fn nan() -&gt; f64</pre>
