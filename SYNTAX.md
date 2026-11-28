@@ -1086,7 +1086,7 @@ A file-level attribute is the first non-comment line of the file.
 @bench fn hash_1k(n: int) { }          // runs n iterations under deox test -bench
 @fuzz fn parse_never_panics(data: string) { }  // fed inputs by deox test -fuzz
 @embed("data/words.txt") let words: string   // the file's contents, read at build time
-@align(4096) mut pml4: [512]u64 = [512]u64{}  // at a multiple of 4096 bytes
+@align(4096) let mut pml4: [512]u64 = [512]u64{}  // at a multiple of 4096 bytes
 @section(".text.boot") fn early() { }        // in that section of the object
 @export("kernel_main") fn kmain() { }        // a C symbol of that name, which C calls
 struct User { @tag("json", "id") id: int }    // data on a field, for reflective code (§7)

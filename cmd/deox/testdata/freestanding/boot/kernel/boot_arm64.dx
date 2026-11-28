@@ -12,7 +12,7 @@ let UART_CR: size = 0x30
 let TXFF: u32 = 0x20
 
 /// The translation table the boot code fills and points TTBR0 at.
-@align(4096) @export("boot_l1") mut boot_l1: [512]u64 = [512]u64{}
+@align(4096) @export("boot_l1") let mut boot_l1: [512]u64 = [512]u64{}
 
 /// Turns the UART on, for transmitting and receiving. Called once, by
 /// the host, before anything prints.

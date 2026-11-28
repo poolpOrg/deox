@@ -3324,7 +3324,8 @@ func (l *llGen) sizeOffset(op token.Kind, a, b llVal) llVal {
 // of type t, all ones or zero, made by arithmetic as the C backend's
 // dx_ct_ helpers make it: no icmp, which an optimiser may turn into a
 // branch (docs/secrets.md). The operands are widened to keys of 64 or
-// 128 bits, a signed one sign-extended with its top bit flipped.
+// 128 bits, a signed one sign-extended with its top bit flipped, and
+// the mask passes a value barrier (ctBarrier).
 func (l *llGen) secretCmp(op token.Kind, elem, t types.Type, a, b llVal) llVal {
 	bt := basicOf(elem)
 	ty := l.scalar(t)
@@ -3398,12 +3399,38 @@ func (l *llGen) secretCmp(op token.Kind, elem, t types.Type, a, b llVal) llVal {
 	}
 	m := l.tmp()
 	l.emit("%s = sub %s 0, %s", m, kt, bit)
+	m = l.ctBarrier(kt, m)
 	if bits < kbits {
 		r := l.tmp()
 		l.emit("%s = trunc %s %s to %s", r, kt, m, ty)
 		m = r
 	}
 	return llVal{t: t, v: m}
+}
+
+// ctBarrier passes v, of the integer type kt (i64 or i128), through a
+// value barrier, as deox_core.h's dx_ct_barrier_u64 does in C: an empty
+// inline assembly that produces the value from itself, which no LLVM
+// pass sees through, so that a mask stays any value to the optimiser
+// and nothing makes a select or a branch of it. An i128 passes as two
+// halves, one register each.
+func (l *llGen) ctBarrier(kt, v string) string {
+	if kt == "i64" {
+		r := l.tmp()
+		l.emit("%s = call i64 asm \"\", \"=r,0\"(i64 %s)", r, v)
+		return r
+	}
+	lo, sh, hi := l.tmp(), l.tmp(), l.tmp()
+	l.emit("%s = trunc i128 %s to i64", lo, v)
+	l.emit("%s = lshr i128 %s, 64", sh, v)
+	l.emit("%s = trunc i128 %s to i64", hi, sh)
+	lo, hi = l.ctBarrier("i64", lo), l.ctBarrier("i64", hi)
+	wl, wh, s, r := l.tmp(), l.tmp(), l.tmp(), l.tmp()
+	l.emit("%s = zext i64 %s to i128", wl, lo)
+	l.emit("%s = zext i64 %s to i128", wh, hi)
+	l.emit("%s = shl i128 %s, 64", s, wh)
+	l.emit("%s = or i128 %s, %s", r, s, wl)
+	return r
 }
 
 // cmpBridge returns the IR-callable form of the compare() helper of t,
