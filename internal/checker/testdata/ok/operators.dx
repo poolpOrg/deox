@@ -126,6 +126,60 @@ fn (a: Rgb) add(b: Rgb) -> Rgb {
     return out
 }
 
+// m[i, j] on a type of the program's own calls its index method, whose
+// result is a borrow of the receiver: read where it lies, as an element
+// of a list is.
+struct Matrix {
+    rows: size
+    cols: size
+    data: List[f64]
+}
+
+fn Matrix.of(rows: size, cols: size, data: []f64) -> Matrix {
+    let mut d = List[f64]()
+    for x in data {
+        d.push(x)
+    }
+    return Matrix{ rows: rows, cols: cols, data: d }
+}
+
+fn (m: Matrix) index(i: size, j: size) -> borrow f64 {
+    assert(i < m.rows && j < m.cols, "matrix index out of range")
+    return m.data[i * m.cols + j]
+}
+
+fn trace(m: Matrix) -> f64 {
+    let mut t = 0.0
+    for i in 0..m.rows {
+        t += m[i, i]
+    }
+    return t
+}
+
+// An index may return any borrow: here a row, which is indexed in turn.
+struct Grid {
+    cols: size
+    data: List[f64]
+}
+
+fn (g: Grid) index(i: size) -> borrow []f64 {
+    return g.data[i * g.cols..(i + 1) * g.cols]
+}
+
+// An element that owns its bytes is borrowed, not copied.
+struct Names {
+    items: List[string]
+}
+
+fn (n: Names) index(i: size) -> borrow string {
+    return n.items[i]
+}
+
+fn at(name: string, i: size) -> size {
+    print(f"  {name}")
+    return i
+}
+
 struct Account {
     balance: Big
     moved: Vec
@@ -184,5 +238,17 @@ fn main() {
     s7 = half * (s7 + a) * 2.0
     print(f"{s7.x} {s7.y}")
     print(f"{x * 3} {3 * x} {x * 3 * 2}")
+    print("indexing")
+    let m = Matrix.of(3, 3, [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.5])
+    print(f"{trace(m)} {m[0, 2]} {m[at("i", 2), at("j", 1)]}")
+    let g = Grid{ cols: 2, data: m.data.copy() }
+    let row = g[1]
+    print(f"{row.len()} {row[0]} {g[2][1]} {g[at("r", 0)][1]}")
+    let mut ns = List[string]()
+    ns.push("ada")
+    ns.push("grace")
+    let names = Names{ items: ns }
+    let who = names[1]
+    print(f"{who} {names[0].len()} {names[0] == "ada"}")
     print("end")
 }

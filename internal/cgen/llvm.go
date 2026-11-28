@@ -2119,6 +2119,9 @@ func (l *llGen) expr0(e ast.Expr, want types.Type) llVal {
 	case *ast.CallExpr:
 		return l.call(x, want)
 	case *ast.IndexExpr:
+		if call := l.g.info.OpCalls[x]; call != nil {
+			return l.expr(call, want) // m[i, j] on a type with its own index()
+		}
 		if r, ok := x.Index[0].(*ast.RangeExpr); ok {
 			return l.sliceExpr(x, r)
 		}
@@ -2401,6 +2404,9 @@ func (l *llGen) place(e ast.Expr) string {
 			}
 		}
 	case *ast.IndexExpr:
+		if call := l.g.info.OpCalls[x]; call != nil {
+			return l.place(call) // a value in memory, as a call's is
+		}
 		return l.indexPtr(x)
 	case *ast.SelectorExpr:
 		sel := l.g.info.Selections[x]
@@ -2554,7 +2560,7 @@ func (l *llGen) exprBase(e ast.Expr) string {
 	case *ast.Ident:
 		return l.place(x)
 	case *ast.IndexExpr:
-		if _, ok := x.Index[0].(*ast.RangeExpr); !ok {
+		if _, ok := x.Index[0].(*ast.RangeExpr); !ok && l.g.info.OpCalls[x] == nil {
 			op := checker.XlOp{Expr: x}
 			if l.fn.reading > 0 && l.g.info.XlTemps[x] && l.fn.xlScope[op] == nil {
 				// An element read where it lies, of a collection that

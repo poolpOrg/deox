@@ -1029,8 +1029,20 @@ a `?` after every `+` is the method call with less to read it by. The
 marker `numeric` stays what it was, the built-in numbers: generic code
 bounded by it uses literals and conversions that no method gives. A
 type parameter has no operators of a user type's, as it has no methods
-but those of its bounds. Indexing stays built in (§8.2): `x[i]` on a
-user type would need a method that returns a mutable borrow.
+but those of its bounds. **Indexing a user type** reads through a
+method of one fixed shape too: `fn (m: T) index(i: I, j: J) -> borrow
+E`, the receiver and the indices borrowed, no type parameter, at least
+one index and a returned borrow (§2.9), makes `m[i, j]` the call
+`m.index(i, j)`, with as many indices as the method takes. Its result
+is that borrow, so `let e = m[i, j]` borrows from `m` as `let v =
+xs[i]` borrows from a list, and `index` may return any borrow, a row
+`-> borrow []f64` among them, so that `m[i][j]` indexes the row. A
+range is refused there, since the method takes indices, and so is an
+assignment to `m[i, j]`: a method returns no mutable borrow, so a user
+type's element is read and not assigned, and the refusal names the
+method that would be needed. The checks are the method's: §2.6's
+proofs leave out the built-in collections' checks only. A named type
+over an array, a slice or a string keeps the built-in indexing.
 
 One comparison asks nothing of what a value holds: `x == V` and `x != V`
 with a variant `V` that carries nothing test which variant `x` is, so
@@ -2641,9 +2653,9 @@ counter is `if !m.update(w, fn(n) { n += 1 }) { m[w.copy()] = 1 }`,
 which copies the key only the first time. There is no `add(k, delta)`:
 a method cannot bound its receiver's `V` by `numeric`. Indexing is
 built in for arrays, slices, lists, strings and `Map`; a type written
-in the language, `OrderedMap` among them, cannot offer it, because a
-method cannot return a mutable borrow, so `OrderedMap` has `update`
-and `upsert` only. Through a `ref mut` handle, `h.m[k]` reads, and
+in the language reads `m[i]` through its `index` method (§3.1), but
+cannot be assigned through it, because a method cannot return a
+mutable borrow, so `OrderedMap` has `update` and `upsert` only. Through a `ref mut` handle, `h.m[k]` reads, and
 changes a number in place; anything else there goes through the
 methods, which take the exclusivity flag. `values()` asks for values
 that can be copied, and so do `keys()` of its keys and a `Set`'s
