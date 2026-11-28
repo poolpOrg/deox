@@ -2967,6 +2967,9 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 				ok := false
 				if isOpen(ops[i]) {
 					ok = unifyOpen(pt, ops[i], binds)
+				} else if ptr, isPtr := pt.(*types.Ptr); isPtr && ops[i].rawPtr {
+					// &x in unsafe code is a pointer to x's type.
+					ok = types.Unify(ptr.Elem, ops[i].typ, binds)
 				} else {
 					ok = c.unifyArg(p, pt, ops[i].typ, binds)
 				}
