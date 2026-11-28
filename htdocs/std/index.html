@@ -73,6 +73,7 @@
 <tr><td><a href="crypto.tls.html">crypto/tls</a></td><td>TLS over a net.Conn, as a binding to the system&#39;s OpenSSL: the protocol is the library&#39;s, this package is the ownership, the scheduling and the errors around it.</td></tr>
 <tr><td><a href="crypto.x25519.html">crypto/x25519</a></td><td>X25519 (RFC 7748): Diffie-Hellman key agreement on curve25519.</td></tr>
 <tr><td><a href="crypto.x509.html">crypto/x509</a></td><td>X.509 certificates, through the system&#39;s libcrypto: reading one, verifying a chain, and making certificates and signing requests, enough for a private certificate authority.</td></tr>
+<tr><td><a href="database.postgres.html">database/postgres</a></td><td>PostgreSQL, as a driver for <code>sql</code>: the server&#39;s wire protocol, version 3, written here over <code>net</code> and <code>tls</code>.</td></tr>
 <tr><td><a href="database.sql.html">database/sql</a></td><td>A small interface to SQL databases, the same over every driver: queries with parameters, rows with typed columns, prepared statements, transactions that cannot be left open, errors as values.</td></tr>
 <tr><td><a href="database.sqlite.html">database/sqlite</a></td><td>SQLite, as a driver for <code>sql</code>: a binding to the system&#39;s libsqlite3 through the FFI.</td></tr>
 <tr><td><a href="encoding.base64.html">encoding/base64</a></td><td>Base64 text for bytes, the standard alphabet with padding (RFC 4648).</td></tr>
@@ -85,7 +86,6 @@
 <tr><td><a href="hash.html">hash</a></td><td>Hashing: FNV-1a over bytes, the runtime&#39;s own hash of any value a Map can key on, and the checksums of the compression formats, CRC-32, CRC-64 and Adler-32.</td></tr>
 <tr><td><a href="hash.xxhash.html">hash/xxhash</a></td><td>xxHash: the fast 32-bit and 64-bit checksums of LZ4 and Zstandard frames.</td></tr>
 <tr><td><a href="io.html">io</a></td><td>Reader and Writer, the two interfaces bytes move through, the error of the operating system&#39;s I/O calls, and buffering over either.</td></tr>
-<tr><td><a href="literal.html">literal</a></td><td>The shapes a type takes a literal in.</td></tr>
 <tr><td><a href="log.html">log</a></td><td>Logging: lines with a level, a time and a prefix, to stderr through the package&#39;s functions or to any io.Writer through a Logger.</td></tr>
 <tr><td><a href="math.html">math</a></td><td>Mathematics: the floating-point functions of the C library on f64, which follow IEEE 754 and answer NaN or an infinity instead of failing, a few integer helpers, and bit counts.</td></tr>
 <tr><td><a href="math.bigint.html">math/bigint</a></td><td>Integers of any size: Int, a sign and as many limbs of 64 bits as the value needs.</td></tr>
@@ -99,7 +99,7 @@
 <tr><td><a href="net.websocket.html">net/websocket</a></td><td>WebSocket (RFC 6455): messages in both directions over one connection that starts as an HTTP request.</td></tr>
 <tr><td><a href="net.wss.html">net/wss</a></td><td>WebSocket over TLS: a client for wss:// URLs, which is <code>websocket</code> with <code>tls</code> underneath, in a package of its own so that a program that serves WebSocket or dials ws:// imports <code>websocket</code> and links no TLS library.</td></tr>
 <tr><td><a href="os.html">os</a></td><td>The operating system: files and directories, the arguments and the environment, the standard streams, signals, and ending the process.</td></tr>
-<tr><td><a href="os.process.html">os/process</a></td><td>Child processes: run one to completion with its output captured, spawn one and talk to it through its standard streams, or run a pipeline of them, wired as a shell wires <code>a | b &gt; f</code>, where a failure in any stage is an Error.</td></tr>
+<tr><td><a href="os.process.html">os/process</a></td><td>Child processes: run one to completion with its output captured, or spawn one and talk to it through its standard streams.</td></tr>
 <tr><td><a href="os.pty.html">os/pty</a></td><td>Pseudo-terminals: a pair of ends, a master a program holds and a slave that is a terminal to whatever runs on it.</td></tr>
 <tr><td><a href="os.term.html">os/term</a></td><td>The terminal a program runs in: whether there is one, its size, raw mode, a password read without echo, and the few escape sequences that colour text and move the cursor.</td></tr>
 <tr><td><a href="path.html">path</a></td><td>Slash-separated paths, as strings; nothing here touches the file system.</td></tr>
@@ -110,7 +110,6 @@
 <tr><td><a href="slices.html">slices</a></td><td>Whole-slice operations on elements that are plain bytes (<code>trivial</code>: numbers, bools, and structs and arrays of them), done as one memory operation instead of a loop of checked stores.</td></tr>
 <tr><td><a href="strings.html">strings</a></td><td>Strings as bytes and as UTF-8 text: searching, splitting and joining, trimming, case, parsing numbers, and runes.</td></tr>
 <tr><td><a href="sync.html">sync</a></td><td>Shared state between tasks: a lock around a value, an atomic integer, a wait group, and a Once.</td></tr>
-<tr><td><a href="task.html">task</a></td><td>Task scopes: tasks that end before the block that started them (docs/scopes.md).</td></tr>
 <tr><td><a href="time.html">time</a></td><td>Clocks, durations, sleeping, timers that deliver on channels, and calendar dates with their RFC 3339 text.</td></tr>
 <tr><td><a href="unicode.html">unicode</a></td><td>Unicode character classes and case mappings, for every code point.</td></tr>
 <tr><td><a href="volatile.html">volatile</a></td><td>Volatile access through a raw pointer: the reads and writes of a device register, of memory another agent changes behind the program&#39;s back (a DMA buffer, a page shared with another process, /dev/mem), which the compiler must neither merge, remove nor reorder against each other (docs/freestanding.md).</td></tr>
