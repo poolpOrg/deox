@@ -22,6 +22,11 @@ type Info struct {
 	// that took a type, other than a bare literal: what the backends
 	// emit in place of its arithmetic (SPEC §4.2).
 	Consts map[ast.Expr]*Folded
+	// Values holds the value of each package-level initialiser that
+	// calls a function and that the compiler computed itself
+	// (eval.go): the backends emit it as static data, where the
+	// initialiser would have computed it at start-up.
+	Values map[ast.Expr]*Value
 	// Uses resolves identifiers to the object they name.
 	Uses map[*ast.Ident]types.Object
 	// Defs gives the variable declared by a binding pattern or parameter.
@@ -347,6 +352,7 @@ func newInfo() *Info {
 	return &Info{
 		Types:         map[ast.Expr]types.Type{},
 		Consts:        map[ast.Expr]*Folded{},
+		Values:        map[ast.Expr]*Value{},
 		Uses:          map[*ast.Ident]types.Object{},
 		Defs:          map[ast.Node]*types.Var{},
 		Selections:    map[*ast.SelectorExpr]*Selection{},

@@ -43,7 +43,8 @@ func assembly(t *testing.T, c string) string {
 // both backends. The generated code holds its value where it is used
 // and never loads it: in the assembly of each unit the constant's
 // symbol is at most defined, and the IR does not name it at all. A
-// `mut` and a `let` that is computed stay variables.
+// `mut` stays a variable; a `let` computed by a pure function is a
+// constant too.
 func TestScalarConstants(t *testing.T) {
 	needCC(t)
 	src, err := os.ReadFile("testdata/consts.dx")
@@ -61,7 +62,7 @@ func TestScalarConstants(t *testing.T) {
 	if out, err := exec.Command(compileC(t, c)).CombinedOutput(); err != nil || string(out) != constsWant {
 		t.Errorf("C backend: got %q, %v, want %q", out, err, constsWant)
 	}
-	consts := []string{"prime_wide", "prime_narrow", "lowest", "small", "limit", "derived", "on", "off", "letter", "byte_a", "half", "third", "halt"}
+	consts := []string{"prime_wide", "prime_narrow", "lowest", "small", "limit", "derived", "on", "off", "letter", "byte_a", "half", "third", "halt", "computed"}
 	for _, name := range consts {
 		if !regexp.MustCompile(`static const dx_\w+ dxg_` + name + ` = `).MatchString(c) {
 			t.Errorf("%s is not defined as a constant in the generated C", name)
@@ -70,7 +71,7 @@ func TestScalarConstants(t *testing.T) {
 			t.Errorf("%s is assigned at start-up", name)
 		}
 	}
-	for _, name := range []string{"counter", "computed"} {
+	for _, name := range []string{"counter"} {
 		if !strings.Contains(c, "\tdxg_"+name+" = ") {
 			t.Errorf("%s, which is not a constant, is not initialised at start-up", name)
 		}

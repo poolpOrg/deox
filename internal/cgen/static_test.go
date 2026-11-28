@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/poolpOrg/deox/internal/checker"
+	"github.com/poolpOrg/deox/internal/target"
 )
 
 // initBody returns the body of the package initialiser of a unit.
@@ -94,6 +95,123 @@ func TestStaticData(t *testing.T) {
 	for _, name := range []string{"primes", "counts"} {
 		if !strings.Contains(ll, "@dxg_"+name+" = external global") {
 			t.Errorf("the IR does not declare dxg_%s", name)
+		}
+	}
+
+	t.Run("computed", testComputedData)
+	t.Run("tables", testComputedTables)
+}
+
+// generateFile checks and generates one file for a target.
+func generateFile(t *testing.T, path, tg string, src []byte) string {
+	t.Helper()
+	cfg := checker.Config{StdRoot: "../../std"}
+	if tg != "" {
+		parsed, err := target.Parse(tg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg.Target = parsed
+	}
+	if src == nil {
+		var err error
+		if src, err = os.ReadFile(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	info, errs := checker.Check(cfg, path, src)
+	if len(errs) > 0 {
+		t.Fatalf("check: %v", errs[0])
+	}
+	c, err := Generate(info)
+	if err != nil {
+		t.Fatalf("generate: %v", err)
+	}
+	return c
+}
+
+// staticInit returns the initialiser of the read-only static object of
+// a package-level value, "" when it is not one.
+func staticInit(c, name string) string {
+	m := regexp.MustCompile(`(?ms)^static const \S+ dxg_` + name + ` = (.*?);\n`).FindStringSubmatch(c)
+	if m == nil {
+		return ""
+	}
+	return m[1]
+}
+
+// testComputedData: a value computed by calling functions is static
+// data when the compiler can compute it (docs/consteval.md), and what
+// it cannot, an initialiser with an effect or one that traps, stays in
+// the initialiser, in order. evalsame.dx and evaltrap.dx in
+// TestPrograms hold them to their values and to the trap.
+func testComputedData(t *testing.T) {
+	c := generateFile(t, "../checker/testdata/ok/evalsame.dx", "", nil)
+	body := initBody(t, c, "dxg_init")
+	for _, name := range []string{"table", "int_results", "loop_results", "shape_table", "point_table", "mixed_results", "hello", "norm"} {
+		if staticInit(c, name) == "" {
+			t.Errorf("%s is not read-only static data", name)
+		}
+		if strings.Contains(body, "dxg_"+name+" = ") {
+			t.Errorf("%s is assigned at start-up", name)
+		}
+	}
+	c = generateFile(t, "../checker/testdata/ok/evaltrap.dx", "", nil)
+	if staticInit(c, "fine") != "200" {
+		t.Errorf("fine is not the static constant 200")
+	}
+	body = initBody(t, c, "dxg_init")
+	said, trapped := strings.Index(body, "\tdxg_said = "), strings.Index(body, "\tdxg_trapped = ")
+	if said < 0 || trapped < said {
+		t.Errorf("said and trapped are not initialised at start-up, in order:\n%s", body)
+	}
+}
+
+// testComputedTables: the tables of the standard library that are
+// computed by a function are static data, the same bytes for every
+// target, and nothing computes them at start-up.
+func testComputedTables(t *testing.T) {
+	src := []byte(`import "hash"
+import "compress/bzip2"
+import "compress/flate"
+
+fn main() {
+    print(f"{hash.crc32("a")} {hash.crc64("a")}")
+}
+`)
+	tables := []string{"crc32_of", "crc32_wide", "crc64_of", "crc64_wide", "crc_of", "len_sym", "dist_sym"}
+	var first map[string]string
+	for _, tg := range []string{"linux/amd64", "none/arm64", "wasi/wasm32"} {
+		c := generateFile(t, "tables.dx", tg, src)
+		got := map[string]string{}
+		for _, name := range tables {
+			got[name] = staticInit(c, name)
+			if got[name] == "" {
+				t.Errorf("%s: %s is not read-only static data", tg, name)
+			}
+			if strings.Contains(c, "\tdxg_"+name+" = ") {
+				t.Errorf("%s: %s is assigned at start-up", tg, name)
+			}
+		}
+		if first == nil {
+			first = got
+			continue
+		}
+		for _, name := range tables {
+			if got[name] != first[name] {
+				t.Errorf("%s: %s differs from the linux/amd64 build", tg, name)
+			}
+		}
+	}
+	// The first entries, against what the polynomials give.
+	for name, want := range map[string]string{
+		"crc32_of": "{ { 0, 1996959894, 3993919788, 2567524794,",
+		"crc64_of": "{ { 0, 12911341560706588527ULL, 17619267392293085275ULL,",
+		"crc_of":   "{ { 0, 79764919, 159529838, 222504665,",
+		"len_sym":  "{ { 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 8, 9, 9, 10,",
+	} {
+		if !strings.HasPrefix(first[name], want) {
+			t.Errorf("%s starts %.80s, want %s", name, first[name], want)
 		}
 	}
 }
