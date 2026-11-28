@@ -1,0 +1,148 @@
+// macs: the MACs and key derivations of the standard library behind
+// standard input, for the test that runs Wycheproof's files over them.
+//
+// Each line of input is one operation, fields separated by spaces, in
+// hex with - for an empty one, and numbers in decimal:
+//
+//   hmac HASH KEY MSG
+//   hkdf HASH IKM SALT INFO SIZE
+//   pbkdf2 HASH PASSWORD SALT ITERATIONS SIZE
+//   kmac128 | kmac256 KEY MSG SIZE         with no customisation
+//
+//   HASH  sha1 sha224 sha256 sha384 sha512 sha512-224 sha512-256
+//         sha3-224 sha3-256 sha3-384 sha3-512
+//
+// Each line of output answers one: `ok` and the result in hex, or
+// `err` and the kind of error. A MAC is computed at once and in pieces
+// of uneven sizes, and macs fails unless the two agree and the tag
+// verifies.
+import "crypto/hkdf"
+import "crypto/hmac"
+import "crypto/pbkdf2"
+import "crypto/sha1"
+import "crypto/sha256"
+import "crypto/sha3"
+import "crypto/sha512"
+import "encoding/hex"
+import "hash"
+import "os"
+import "strings"
+
+fn field(s: string) -> Result[string, string] {
+    if s == "-" { return Ok("") }
+    return match hex.decode(s) {
+        Some(b) => Ok(b)
+        None    => Err("a field is not hex")
+    }
+}
+
+fn number(s: string) -> Result[size, string] {
+    let n = strings.parse_int(s) or return Err(f"{s} is not a number")
+    if n < 0 { return Err(f"{s} is negative") }
+    return Ok(n as size)
+}
+
+fn run_hmac[H: hash.Hash + copyable](h: H, key: string, msg: string) -> Result[string, string] {
+    let tag = hmac.sum(h, key, msg)
+    let mut m = hmac.new(h, key)
+    let mut at: size = 0
+    let mut step: size = 1
+    while at < msg.len() {
+        let end = if at + step > msg.len() { msg.len() } else { at + step }
+        m.update(msg[at..end])
+        at = end
+        step = step * 7 % 131 + 1
+    }
+    if !m.verify(tag) { return Err("HMAC in pieces gave another tag") }
+    if !hmac.verify(h, key, msg, tag) { return Err("hmac.verify refused the tag hmac.sum made") }
+    return Ok(f"ok {hex.encode(tag)}")
+}
+
+fn run_keyed[H: hash.Hash + copyable](h: H, op: string, f: List[string]) -> Result[string, string] {
+    if op == "hmac" {
+        if f.len() != 4 { return Err("hmac takes four fields") }
+        return run_hmac(h, field(f.get(2) or "")?, field(f.get(3) or "")?)
+    }
+    if op == "hkdf" {
+        if f.len() != 6 { return Err("hkdf takes six fields") }
+        let ikm = field(f.get(2) or "")?
+        let salt = field(f.get(3) or "")?
+        let info = field(f.get(4) or "")?
+        let n = number(f.get(5) or "")?
+        return match hkdf.derive(h, ikm, salt, info, n) {
+            Ok(okm)                  => Ok(f"ok {hex.encode(okm)}")
+            Err(OutputTooLong(_, _)) => Ok("err too-long")
+        }
+    }
+    if op == "pbkdf2" {
+        if f.len() != 6 { return Err("pbkdf2 takes six fields") }
+        let password = field(f.get(2) or "")?
+        let salt = field(f.get(3) or "")?
+        let iterations = number(f.get(4) or "")?
+        let n = number(f.get(5) or "")?
+        return match pbkdf2.derive(h, password, salt, iterations, n) {
+            Ok(dk)                   => Ok(f"ok {hex.encode(dk)}")
+            Err(NoIterations)        => Ok("err no-iterations")
+            Err(NoOutput)            => Ok("err no-output")
+            Err(OutputTooLong(_, _)) => Ok("err too-long")
+        }
+    }
+    return Err(f"unknown operation {op}")
+}
+
+fn run(line: string) -> Result[string, string] {
+    let f = strings.split(line, " ")
+    let op = f.get(0) or ""
+    if op == "kmac128" || op == "kmac256" {
+        if f.len() != 4 { return Err("kmac takes four fields") }
+        let key = field(f.get(1) or "")?
+        let msg = field(f.get(2) or "")?
+        let n = number(f.get(3) or "")?
+        let tag = if op == "kmac128" { sha3.kmac128(key, msg, n, "") } else { sha3.kmac256(key, msg, n, "") }
+        return Ok(f"ok {hex.encode(tag)}")
+    }
+    let name = f.get(1) or ""
+    if name == "sha1" { return run_keyed(sha1.hash, op, f) }
+    if name == "sha224" { return run_keyed(sha256.hash224, op, f) }
+    if name == "sha256" { return run_keyed(sha256.hash, op, f) }
+    if name == "sha384" { return run_keyed(sha512.hash384, op, f) }
+    if name == "sha512" { return run_keyed(sha512.hash, op, f) }
+    if name == "sha512-224" { return run_keyed(sha512.hash512_224, op, f) }
+    if name == "sha512-256" { return run_keyed(sha512.hash512_256, op, f) }
+    if name == "sha3-224" { return run_keyed(sha3.hash224, op, f) }
+    if name == "sha3-256" { return run_keyed(sha3.hash, op, f) }
+    if name == "sha3-384" { return run_keyed(sha3.hash384, op, f) }
+    if name == "sha3-512" { return run_keyed(sha3.hash512, op, f) }
+    return Err(f"unknown hash {name}")
+}
+
+fn main() {
+    let input = match os.stdin().read_all() {
+        Ok(text) => text
+        Err(e)   => {
+            eprint(f"macs: {e.message()}")
+            os.exit(1)
+        }
+    }
+    let mut out = strbuf()
+    for line in strings.split(input, "\n") {
+        if line == "" { continue }
+        match run(line) {
+            Ok(a)    => {
+                out.push(a)
+                out.push("\n")
+            }
+            Err(why) => {
+                eprint(f"macs: {why}")
+                os.exit(1)
+            }
+        }
+    }
+    match os.stdout().write(out.into_string()) {
+        Ok(_)  => { }
+        Err(e) => {
+            eprint(f"macs: {e.message()}")
+            os.exit(1)
+        }
+    }
+}

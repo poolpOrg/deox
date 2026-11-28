@@ -89,6 +89,23 @@ void dx_free(void *p);
 /* The wipe (docs/secrets.md): zeros that no optimiser may drop. A
  * hook, which the hosted runtime and the freestanding one define. */
 void dx_rt_wipe(void *p, dx_size n);
+/* The CPU's features that std/internal/cpu asks about (docs/hwcrypto.md):
+ * a word of DX_CPU_ bits, probed the first time it is read.
+ * dx_cpu_probe is a hook, which the hosted runtime and the freestanding
+ * one define; dx_cpu_x86 and dx_cpu_arm64_isar0 decode what amd64's
+ * cpuid and arm64's ID_AA64ISAR0_EL1 say. */
+enum {
+	DX_CPU_AES = 1u,
+	DX_CPU_CLMUL = 2u,
+	DX_CPU_SHA1 = 4u,
+	DX_CPU_SHA2 = 8u,
+	DX_CPU_SHA512 = 16u,
+	DX_CPU_SHA3 = 32u,
+};
+uint64_t dx_cpu_probe(void);
+uint64_t dx_cpu_word(void);
+uint64_t dx_cpu_x86(void);
+uint64_t dx_cpu_arm64_isar0(uint64_t isar0);
 
 /* ------------------------------------------------------------------ */
 /* Counted object header                                               */

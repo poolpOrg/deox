@@ -1101,6 +1101,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: "0 4 5\n3 1 false 9 3 2 9\n6 3 true 18 6 5 216\n",
 		},
 		{
+			file:    "numericparam.dx",
+			wantOut: "21 2 43\n0 0 0 0\n3 3\n6 15\n45\n",
+		},
+		{
 			file:    "unrollnest.dx",
 			wantOut: "184393432\n65.699084\n",
 		},
@@ -1627,6 +1631,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/floatkey.dx", must: true},
 		{file: "../checker/testdata/ok/unrollnest.dx", must: true},
 		{file: "../checker/testdata/ok/constparam.dx", must: true},
+		{file: "../checker/testdata/ok/numericparam.dx", must: true},
 		{file: "../checker/testdata/ok/boolint.dx", must: true},
 		{file: "../checker/testdata/ok/typename.dx", must: true},
 		{file: "../checker/testdata/ok/wide128.dx", must: true},

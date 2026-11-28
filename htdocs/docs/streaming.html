@@ -1,0 +1,351 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Streaming HTTP bodies and server-sent events: a design sketch · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../docs/README.html" aria-current="page">Docs</a>
+    <a href="../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>streaming.md</b></nav>
+<main>
+<h1 id="streaming-http-bodies-and-server-sent-events-a-design-sketch"><a href="#streaming-http-bodies-and-server-sent-events-a-design-sketch">Streaming HTTP bodies and server-sent events: a design sketch</a></h1>
+<p>Status: a sketch, not a decision. Step 1 of "How it would be built"
+is done, and its <em>Done</em> paragraph says what was built and how it is
+tested; the rest is not implemented. It is
+written to find out what <code>std/net/http</code> needs so that a program reads a
+response as it arrives, and writes one as it is made, with memory that
+does not grow with the body and with cancellation that reaches a read
+that waits. Issue #65.</p>
+<h2 id="why"><a href="#why">Why</a></h2>
+<p>Every body in <code>std/net/http</code> is a <code>string</code> held whole (the package
+overview says so in its first paragraph). <code>read_framed</code> reads a
+Content-Length, chunked or close-delimited body to its end under
+<code>Limits.max_body</code>, 64 MiB for a client, and only then does <code>send</code>
+return. That is right for a JSON answer and wrong for three things
+programs now do all the time:</p>
+<ul>
+<li><strong>Server-sent events.</strong> An LLM API streams its tokens as
+<code>text/event-stream</code> over a response that stays open for seconds or
+minutes. Waiting for the end shows nothing until the last token, and
+the client's timeout, which covers "the end of its last response",
+cuts the stream at 30 seconds.</li>
+<li><strong>Large downloads.</strong> A 2 GiB file is refused by <code>max_body</code>, and
+raising the limit holds 2 GiB.</li>
+<li><strong>A server that streams.</strong> A handler returns a <code>Response</code> whose body
+is a string, so a server cannot send progress, a log tail or its own
+event stream.</li>
+</ul>
+<p>Go's <code>resp.Body</code> is an <code>io.ReadCloser</code> from the start, and its server
+gives the handler a <code>ResponseWriter</code> with <code>Flush</code>. Rust's <code>reqwest</code>
+has <code>bytes_stream()</code> beside <code>text()</code>; <code>hyper</code> bodies are streams of
+frames. Python's <code>requests</code> has <code>stream=True</code> and <code>iter_lines()</code>.
+Every one of them keeps the whole-body call as the easy path and adds
+the stream beside it, and so does this sketch: <code>send</code>, <code>get</code> and
+<code>Response</code> stay as they are.</p>
+<h2 id="the-body-is-a-reader"><a href="#the-body-is-a-reader">The body is a Reader</a></h2>
+<p>The one new type is <code>http.Body[R: io.Reader]</code>: the body of one message
+over the buffered stream it came on, framed as its headers say. It is
+an <code>io.Reader</code>, so <code>io.buffered(body)</code> reads it by line, <code>io.copy</code>
+writes it to a file, and <code>io.limit</code> bounds it.</p>
+<pre class="code">pub struct Body[R: io.Reader] {
+    src: io.BufReader[R]
+    framing: Framing        // Empty, Length(n), Chunked, ToClose
+    left: size              // of the declared length, or of the chunk
+    done: bool
+    lim: Limits
+}
+
+pub fn (b: mut Body[R]) read(max: size) -&gt; Result[string, io.Error]
+pub fn (b: mut Body[R]) next(max: size) -&gt; Result[string, Error]
+pub fn (b: Body[R]) finished() -&gt; bool
+pub fn (b: own Body[R]) into_source() -&gt; io.BufReader[R]</pre>
+<ul>
+<li><strong>Framing.</strong> A Length body ends after its <code>n</code> bytes, with
+<code>Malformed("body ended early")</code> if the stream ends first, as now. A
+chunked one reads its size lines and their CRLFs, checked exactly as
+<code>read_chunked</code> checks them (plain hex, no white space but before a
+semicolon, an extension ignored, exactly <code>\r\n</code> after the data), and
+at the zero chunk reads and drops the trailers under the limits of
+headers. A close-delimited one ends with the stream.</li>
+<li><strong>Errors.</strong> <code>next</code> is the reader in http's terms and gives http's
+errors, so the messages of today's refusals do not change. <code>read</code>,
+the <code>io.Reader</code> method, maps them: an <code>Io(e)</code> is <code>e</code>, anything else
+is <code>io.Error.Data(why)</code> with the message, <code>"http: chunk size \"zz\""</code>.</li>
+<li><strong>Memory.</strong> A read hands out at most <code>max</code> bytes and asks the stream
+for at most 65536, so what a body holds is the buffer of its
+<code>BufReader</code> and one size line of at most <code>max_line</code>. A chunk of a
+gigabyte is read a piece at a time. <code>max_body</code> does not apply: the
+caller reads as much as it wants and stops, and <code>io.limit</code> is the
+bound when it wants one.</li>
+<li><strong>Back-pressure</strong> is TCP's. A body reads from the connection only
+when its caller reads, so a peer that sends faster than the caller
+reads fills the kernel's buffers and then waits.</li>
+<li><strong>One implementation.</strong> <code>read_framed</code>, which the whole-body paths and
+the server use, becomes "read a <code>Body</code> to its end under <code>max_body</code>",
+so there is one parser of chunks and not two.</li>
+</ul>
+<p><code>read_response_head(r, head, lim)</code> reads a status line and headers and
+returns the <code>Response</code> without its body and the <code>Body</code> that follows,
+which owns the <code>BufReader</code>. <code>read_response_with</code> is that, then the body
+read whole. A HEAD response, a 204, a 304 and a 1xx have an <code>Empty</code>
+body whatever their headers say, as now.</p>
+<h2 id="the-client"><a href="#the-client">The client</a></h2>
+<p><code>c.open(req)</code> is <code>send</code> that returns at the end of the head:</p>
+<pre class="code">pub struct Incoming[S: io.Reader] {
+    pub status: int
+    pub reason: string
+    pub headers: Headers
+    pub body: Body[S]
+    // the call's deadline, ended when the body is dropped
+    limit: Deadline
+}
+
+pub fn (c: Client) open(req: own Request) -&gt; Result[Incoming[net.Conn], Error]
+pub fn (c: Client) open_ctx(ctx: context.Context, req: own Request) -&gt; Result[Incoming[net.Conn], Error]
+pub fn (c: Client) open_until(req: own Request, stop: own chan ()) -&gt; Result[Incoming[net.Conn], Error]
+pub fn (r: Incoming[S]) ok() -&gt; bool
+pub fn (r: own Incoming[S]) text() -&gt; Result[string, Error]   // the body whole, under max_body</pre>
+<pre class="code">let resp = http.client().open(http.request("GET", url, "")?)?
+if !resp.ok() { return Err(Status(resp.status)) }
+let mut lines = io.buffered(resp.body)
+while let Some(line) = lines.read_line()? { print(line) }</pre>
+<ul>
+<li><strong>Redirects</strong> are followed as <code>send</code> follows them; the body of a
+redirect is not read, and its connection is closed (every request
+goes with <code>Connection: close</code>).</li>
+<li><strong>Time.</strong> The client's <code>timeout</code> covers what <code>open</code> waits for: the
+connections, the redirects and the head of the last response. It
+does not cover the body, which may rightly stay open for an hour. So
+the <code>Deadline</code> gains <code>release()</code>: the clock stops counting, and the
+stop channel the connection watches stays open, closed now only by
+the caller's stop or context. <code>Incoming</code> keeps the <code>Deadline</code>, and
+dropping the <code>Incoming</code>, or the <code>Body</code> once it is taken out, ends it,
+so the <code>relay</code> task that watches the caller's channel ends with the
+body and nothing is left behind.</li>
+<li><strong>Cancellation.</strong> A read of the body that waits ends with
+<code>io.Error.Cancelled</code> when the caller's stop closes, as a read of the
+connection does today (<code>dx_rt_read</code> with the stop of <code>set_stop</code>).
+When scopes reach the I/O calls (docs/scopes.md, step 3), a
+connection that watches no stop of its caller's watches the task's
+scope, and a body read inside <code>with s = task.scope() { s.within(d)
+... }</code> ends with the scope's deadline without anything here
+changing. That is the only link to scopes: <code>open</code> passes no stop of
+its own when it is given none.</li>
+<li><strong>https.</strong> <code>https.Client.open</code> is the same over a <code>tls.Conn</code> when the
+server speaks HTTP/1.1, built from what http exports:
+<code>read_response_head</code> and <code>Deadline.release</code>. Over h2 the body is a
+stream's DATA frames, a different reader (step 5).</li>
+</ul>
+<h2 id="the-server"><a href="#the-server">The server</a></h2>
+<p>A handler that streams returns a response whose body is written by a
+<code>Producer</code> after the head:</p>
+<pre class="code">pub interface Producer {
+    /// Writes the body; each write goes out as one chunk, at once.
+    fn produce(mut, w: mut Chunks) -&gt; Result[(), Error]
+}
+
+pub fn streaming[P: Producer + shareable](status: int, content_type: string, p: own P) -&gt; Response
+pub fn (w: mut Chunks) write(data: string) -&gt; Result[(), io.Error]   // an io.Writer</pre>
+<ul>
+<li><code>serve_one</code> writes the head with <code>Transfer-Encoding: chunked</code> and no
+Content-Length, then calls <code>produce</code> on the connection's task, so a
+write waits for the peer and the producer goes at the speed the
+client reads: back-pressure with no queue. Each <code>write</code> is one chunk
+and is written to the connection before it returns; an empty write
+writes nothing (a zero chunk would end the body). When <code>produce</code>
+returns, the zero chunk ends the body; when it fails, the connection
+is closed without it, which a client reads as a body that ended
+early, and the error is logged.</li>
+<li>A HEAD request gets the head and <code>produce</code> is not called. An
+HTTP/1.0 client, which does not read chunks, gets the body
+close-delimited and the connection closed after it.</li>
+<li>The server's <code>write_timeout</code> is per chunk: armed before each write,
+disarmed after, so a stream may last an hour while a peer that stops
+reading is still let go. Between writes the server waits for the
+producer, which may sleep; a server's stop (<code>serve_ctx</code>, <code>Keeper.stop</code>)
+closes the connection's stop channel, and the next write fails with
+<code>Cancelled</code>, which ends <code>produce</code>.</li>
+<li><code>check_response</code> keeps refusing a Transfer-Encoding that a handler
+sets: the server sets it, the handler does not.</li>
+</ul>
+<h2 id="server-sent-events"><a href="#server-sent-events">Server-sent events</a></h2>
+<p>A new package, <code>net/sse</code>, beside <code>websocket</code>, over any <code>io.Reader</code> and
+any <code>io.Writer</code>, so that it is the same over http, https and a test's
+string:</p>
+<pre class="code">pub struct Event {
+    pub event: string    // "message" when the stream names none
+    pub data: string     // the data lines joined by "\n"
+    pub id: Option[string]
+    pub retry: Option[time.Duration]
+}
+
+pub fn reader[R: io.Reader](r: own R) -&gt; Reader[R]
+pub fn (r: mut Reader[R]) next() -&gt; Result[Option[Event], Error]
+pub fn (r: Reader[R]) last_id() -&gt; string
+pub fn write[W: io.Writer](w: mut W, e: Event) -&gt; Result[(), io.Error]
+pub fn comment[W: io.Writer](w: mut W, text: string) -&gt; Result[(), io.Error]</pre>
+<p>The parser is the one of the WHATWG HTML standard, §9.2.6: lines end
+in CR, LF or CRLF, a leading BOM is dropped, a line that starts with a
+colon is a comment, a field without a colon has an empty value, one
+space after the colon is dropped, an <code>id</code> holding NUL is ignored, a
+<code>retry</code> that is not digits is ignored, an empty line dispatches the
+event, and an event with no data is not dispatched. A line is read with
+<code>read_until</code>, so it is bounded: <code>Limits{ max_line, max_event }</code>, 64 KiB
+and 1 MiB by default, past which <code>next</code> fails with <code>TooLarge</code> rather
+than hold what a server chose the size of. <code>write</code> splits <code>data</code> on its
+line breaks into <code>data:</code> lines and refuses an <code>event</code> or <code>id</code> with a
+line break in it, so one event cannot be read as two.</p>
+<pre class="code">let resp = http.client().open(req)?
+let mut events = sse.reader(resp.body)
+while let Some(e) = events.next()? {
+    if e.data == "[DONE]" { break }
+    out.push(json.parse(e.data)?)
+}</pre>
+<h2 id="what-the-checker-says"><a href="#what-the-checker-says">What the checker says</a></h2>
+<p>Nothing new. Every piece is library code in deoxlang over interfaces
+and generics the checker already knows; no step adds a checker error,
+and so none adds a checker test.</p>
+<h2 id="alternatives-not-taken"><a href="#alternatives-not-taken">Alternatives not taken</a></h2>
+<ul>
+<li>**A <code>body</code> field that is a Reader, in <code>Response</code>.** <code>Response</code> is a
+copyable value that handlers build and tests compare; one that owns a
+connection is neither. Two types keep the easy path easy.</li>
+<li>**A handler that is given a writer (Go's <code>ResponseWriter</code>).** It
+changes <code>Handler</code> for everybody, and every handler would have to
+write its head in the right order. The producer is opt-in per
+response, and the head is still the server's to write.</li>
+<li><strong>A producer on its own task, with a channel of chunks.</strong> It is what
+<code>take_over</code> does for a connection handed away. Here it would add a
+queue whose length is the memory a slow client costs, and a task per
+stream; the connection's task is already there.</li>
+<li>**SSE inside <code>http</code>.** It is a format over any byte stream; tests and
+other transports read it from a string.</li>
+</ul>
+<h2 id="how-it-would-be-built"><a href="#how-it-would-be-built">How it would be built</a></h2>
+<p>Each step stands alone, with its own test:</p>
+<ol>
+<li>
+<p>**<code>Body</code> and <code>read_response_head</code>.** The framed reader, <code>next</code> and
+<code>read</code>, <code>finished</code>, <code>into_source</code>; <code>read_framed</code> rewritten over it;
+<code>read_response_head</code>, with <code>read_response_with</code> over it. Touches
+<code>std/net/http/http.dx</code>. Test: in <code>std/net/http/body_test.dx</code>, each
+framing read whole and in pieces of one, seven and 65536 bytes;
+chunk sizes and CRLFs split across the reads of the source (a Reader
+that hands out one byte at a time); every malformed chunked body the
+whole-body tests refuse refused with the same message through
+<code>next</code>, and as <code>Data</code> through <code>read</code>; a chunked body of a gigabyte
+from a Reader that makes it up, read to its end with no read
+returning more than asked and the buffer never past 65536 bytes plus
+a line; the existing tests of http, https and websocket unchanged.</p>
+<p><em>Done.</em> The state of a body's reading is a private <code>Cursor</code> (the
+framing, what is left of the length or of the chunk, whether a
+chunk's CRLF is still to read, what has been read and the most it
+may be), whose <code>next</code> reads from a <code>BufReader</code> it is lent. So
+<code>read_framed</code>, which the server calls on a reader it only borrows,
+is a cursor read to its end under <code>max_body</code>, and <code>Body[R]</code> is a
+cursor beside the <code>BufReader</code> it owns. A chunk's CRLF and the next
+size line are read at the start of the next read, not at the end of
+the chunk's data, so a read returns as soon as data has come.
+<code>read_response_head</code> and <code>read_response_with</code> share the reading of
+the head, which takes the most a Content-Length may say: <code>max_body</code>
+for the whole body, none for the stream. Tested by
+<code>std/net/http/body_test.dx</code>: each framing, and a HEAD and a 204,
+through sources that hand out one, three and 65536 bytes a read and
+in pieces of one, seven and 65536; the malformed chunked bodies of
+<code>chunked_bodies_are_read_strictly</code> with the same messages through
+<code>next</code> and as <code>Data</code> through <code>io.read_all</code>; bodies past <code>max_body</code>
+refused whole and read streamed; a chunked body read by line through
+<code>io.buffered</code>, and the response that follows it read from
+<code>into_source</code>; and 1024 chunks of a mebibyte made up as they are
+read, a gigabyte, with no read returning more than asked and the
+source never asked for more than 65536 bytes. The tests of http,
+https, http2, websocket and wss pass unchanged.</p>
+</li>
+<li>**<code>Client.open</code>.** <code>Incoming</code>, <code>open</code>, <code>open_ctx</code>, <code>open_until</code>,
+<code>text</code>, <code>Deadline.release</code>, the deadline ended by the drop.
+Touches <code>std/net/http/http.dx</code>. Test, end to end over a local
+listener: a server that writes chunks with pauses longer than the
+client's timeout, read line by line as they come (each line before
+the next is sent); a Length body and a close-delimited one; a
+redirect followed; a head that comes late failing with Timeout; a
+stop closed in the middle of the body ending the read with
+Cancelled; no task left once the body is dropped
+(<code>TestTimeoutsLeaveNothing</code> is the model).</li>
+<li><strong>The streaming server.</strong> <code>Producer</code>, <code>Chunks</code>, <code>streaming</code>; the
+chunked head, the per-chunk write timeout, HEAD and HTTP/1.0.
+Touches <code>std/net/http/http.dx</code>. Test: a producer streaming to
+<code>Client.open</code> and each chunk read before the next is written; a
+client that stops reading holding the producer in its write, and the
+write timeout letting it go; a failing producer leaving a body that
+ended early; <code>serve_ctx</code> ending a stream that sleeps.</li>
+<li>**<code>net/sse</code>.** The reader, the writer, <code>Limits</code>. Touches
+<code>std/net/sse/</code> (new) and the package list of SPEC §8.2. Test: the
+examples of the WHATWG standard, line endings mixed, a BOM, a field
+without a colon, an event without data, <code>id</code> with NUL, <code>retry</code> not
+digits, a line past the limit, and a round trip through <code>write</code>;
+end to end, a server of step 3 streaming events to a client of step
+2.</li>
+<li><strong>https.</strong> <code>https.Client.open</code> over HTTP/1.1, and over h2 a body
+that reads one stream's DATA frames, its window updated as the
+caller reads, so that h2's flow control is the back-pressure.
+Touches <code>std/net/https/https.dx</code>, <code>std/net/http2/client.dx</code>. Test:
+the end-to-end tests of steps 2 and 4 over TLS, with ALPN h2 and
+without.</li>
+<li><strong>Scopes.</strong> Once docs/scopes.md step 3 lands: a body read inside a
+scope ended by its deadline and by a sibling's error. Test only, if
+step 2 kept to passing no stop of its own.</li>
+</ol>
+<p>When a step is done, SPEC §8.2's paragraph on <code>http</code> (and on <code>https</code>,
+and the package list for <code>sse</code>) says what it now does.</p>
+<h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
+<ul>
+<li><strong>An idle timeout for the body.</strong> After <code>open</code> returns, nothing but
+the caller ends a body whose server goes quiet. An LLM client wants
+"no byte for 60 seconds is a failure". A <code>Client.read_timeout</code>, armed
+around each read of the body, is what the server's <code>Watch</code> does for a
+connection; whether it is on by default, and at what, is undecided.
+Step 2 can ship without it.</li>
+<li><strong>The producer's spelling.</strong> An interface <code>Producer</code>, as <code>Handler</code>
+is, or a function value as <code>serve_fn</code> takes one. A function value
+stored in a <code>Response</code> would make <code>Response</code> generic or boxed; the
+interface does not. Decided at step 3.</li>
+<li>**One <code>Incoming</code> for https over h2.** <code>Incoming[S]</code> is generic over
+the stream of HTTP/1.1; an h2 body is not a <code>Body[S]</code>. <code>https</code> may
+need an <code>Incoming</code> of its own whose body is either. Decided at step 5.</li>
+<li><strong>Reconnection.</strong> A browser's <code>EventSource</code> reconnects after <code>retry</code>
+with <code>Last-Event-ID</code>. <code>sse</code> gives <code>last_id()</code> and <code>retry</code> and leaves
+reconnecting to the caller; a <code>sse.follow(client, req)</code> that does it
+could come later.</li>
+<li><strong>Content-Encoding.</strong> A gzip'd stream is <code>compress/gzip</code> over the
+body; whether <code>open</code> does it when asked is outside this sketch.</li>
+</ul>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>
