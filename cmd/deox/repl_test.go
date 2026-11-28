@@ -8,7 +8,7 @@ import (
 )
 
 // TestRepl runs deox repl on a session given on standard input, which is
-// no terminal, so nothing is prompted for.
+// no terminal, so nothing is prompted for, and the inputs are run.
 func TestRepl(t *testing.T) {
 	t.Parallel()
 	cache := t.TempDir()
@@ -17,10 +17,10 @@ func TestRepl(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("deox repl: exit %d\n%s", code, errs)
 	}
-	if want := "r: f64\nf64\n"; out != want {
+	if want := "r: f64 = 1.41421\nf64 = 2\n"; out != want {
 		t.Errorf("deox repl printed\n%s\nwant\n%s", out, want)
 	}
-	if !strings.HasPrefix(errs, repl.Banner+"\n") || !strings.Contains(errs, "[4]:1:3: mismatched types") {
+	if !strings.HasPrefix(errs, repl.Banner(nil)+"\n") || !strings.Contains(errs, "[4]:1:3: mismatched types") {
 		t.Errorf("deox repl's errors:\n%s", errs)
 	}
 	if _, errs, code := cli(t, cache, t.TempDir(), "", "repl", "x.dx"); code != 2 || !strings.Contains(errs, "takes no argument") {

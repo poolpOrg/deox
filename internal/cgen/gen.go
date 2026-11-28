@@ -49,6 +49,7 @@ type Gen struct {
 	variadicN   int                    // wrappers emitted by genVariadicCall
 	info        *checker.Info
 	main        *types.Package
+	repl        *REPL // an input of deox repl: the functions whose bodies are the session's (repl.go)
 
 	pre      strings.Builder // forward declarations
 	vars     strings.Builder // package-level variables, after the types are complete
@@ -2033,7 +2034,7 @@ func (g *Gen) isProgramMain(f *types.Func) bool {
 
 // emitFunc generates the body of an instance.
 func (g *Gen) emitFunc(inst *fnInst) {
-	if inst.fn.Extern != "" {
+	if inst.fn.Extern != "" || g.emitREPLFunc(inst) {
 		return
 	}
 	if g.bridge && g.llEligible(inst.fn) {

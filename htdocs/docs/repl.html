@@ -28,9 +28,9 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>repl.md</b></nav>
 <main>
 <h1 id="a-repl-a-design-sketch"><a href="#a-repl-a-design-sketch">A REPL: a design sketch</a></h1>
-<p>Status: a sketch, not a decision; step 1 of "How it would be built"
-is done, and its <em>Done</em> paragraph says what was built and how it is
-tested. It is
+<p>Status: a sketch, not a decision; steps 1 and 2 of "How it would be
+built" are done, and their <em>Done</em> paragraphs say what was built and
+how it is tested. It is
 written to find out whether a compiled language with ownership can
 offer <code>deox repl</code>: evaluate declarations, statements and expressions
 one input at a time, keep what they define, and show each value with
@@ -117,9 +117,9 @@ body, grown by an input at a time, and checked as a whole after each.
 deox&gt; fn area(r: f64) -&gt; f64 { return math.pi * r * r }
 fn area(r: f64) -&gt; f64
 deox&gt; let a = area(2.0)
-a: f64 = 12.566370614359172
+a: f64 = 12.5664
 deox&gt; a / 4.0
-f64 = 3.141592653589793
+f64 = 3.14159
 deox&gt; let mut xs = List[int]()
 xs: List[int] = []
 deox&gt; for i in 0..5 { xs.push(i * i) }
@@ -372,7 +372,8 @@ commands; <code>TestSave</code>, a session saved, checked, formatted and
 listed; <code>TestReset</code>; <code>TestRepl</code> in <code>cmd/deox</code>, <code>deox repl</code> on
 standard input and with an argument it refuses.</p>
 </li>
-<li><strong>The host, and running inputs.</strong> The host executable, shared
+<li>
+<p><strong>The host, and running inputs.</strong> The host executable, shared
 objects per input and per imported package, <code>main</code> split into
 <code>dx_repl_n</code> and <code>dx_repl_drop_n</code>, the pipe, shown values formatted
 by the input's code. Linux and macOS. Files: <code>internal/repl</code>,
@@ -384,7 +385,74 @@ input that fails through <code>?</code> and leaves the session as it was, its
 own values dropped; <code>import "math"</code> in the middle of a session; a
 task scope in an input; the shown text of each kind of value; a
 session under the leak checker of <code>TestPrograms</code>; the time an input
-takes, measured.</li>
+takes, measured.</p>
+<p><em>Done.</em> The host is <code>internal/cgen/runtime/deox_repl.c</code>, compiled
+with the runtime into one executable per compiler and flags, kept
+in the cache's <code>repl</code> directory with each input's shared object
+under the hash of its text; it reads <code>run PATH</code> and <code>quit</code> on
+descriptor 3 and answers on 4. It differs from the sketch above in
+how <code>main</code> is split. Each input of statements is a function of its
+own, <code>__repl_input</code>, whose parameters are the values of earlier
+inputs it sees, a <code>let mut</code> as <code>mut</code> and any other borrowed, and
+which ends with <code>while __repl_next(values...) {}</code>: <code>cgen.REPL</code>
+names the two, and the generator writes <code>__repl_next</code>'s body, which
+hands the values' addresses to the host's <code>dx_repl_wait</code>, which
+loads the next input and calls its <code>dx_repl_enter</code> with them. So
+each input runs inside the frame of the one before, its values are
+that frame's locals with their drop flags, and the session's end is
+every input returning, the last first. Nothing is a C global, and
+the generator's frames, drops and unwinding are those of any
+function. An input's unit is the whole program, every function
+static, <code>dlopen</code>ed with <code>RTLD_LOCAL</code>, so an input's functions are
+its own copy of the session's declarations at the time, an import
+is in the first unit that needs it and every later one, and a
+package's initialisers run once in each unit that has them, over a
+copy of the package's values. So a package-level <code>let mut</code> is each
+input's own: <code>log.set_level</code> in one input is not seen by the next.
+The sketch's shared object per imported package, loaded once, is
+what would fix it, and is left for when a session needs it. A redefined
+function is therefore reached by every later input, and by the
+functions of later inputs that call it; what step 4 still has to
+do is a closure or a method table an earlier input's value holds.
+Two things the sketch allows are refused here, by the checker of
+the input's own program, with its error after <code>this input cannot be
+run yet:</code>: an input that moves an earlier input's value (it is a
+parameter), and an expression that builds a value holding a borrow
+of one, <code>(1, s)</code> for a string <code>s</code>. A value an input moves itself,
+or one still borrowed when the input ends, is found the same way and
+not passed on, or passed borrowed. A value of an input that hides a
+parameter's name is read, before the input's own <code>let</code>, through a
+borrow of the parameter under another name. A shown value is
+formatted by <code>pushShown</code> (<code>internal/cgen/repl.go</code>) in the input's
+code and written to descriptor 4; the driver prints it after the
+type, <code>T = text</code>, or <code>name: T = text</code> for each name a <code>let</code>
+declares. Numbers are what an f-string writes, six significant
+digits for a float, which is why the example above changed. A type
+is not redefined while a value of the session has it, the error
+naming the values. <code>deox repl</code> runs its inputs when the target is
+this machine, the system is not Windows and a C compiler is on
+PATH, and says in its banner why not otherwise. A host that ends,
+by a panic or a signal, ends the session's values and keeps its
+declarations, which is the half of step 3 that came for free.</p>
+<p>Tests: <code>TestRunning</code> in <code>internal/repl</code>, ten sessions run and their
+output compared, the program's lines in their place among the shown
+values: a value kept across inputs, a list built over three inputs,
+destructors that print run last first at <code>:quit</code> (a hidden value
+among them), an input that fails through <code>?</code> dropping its own value
+and leaving the session as it was, <code>import "math"</code> after a value, a
+task scope, a value moved in its own input, a <code>let mut</code> changed
+through a <code>mut</code> parameter, and a type refused while a value has it
+and accepted after <code>:reset</code>; <code>TestShown</code>, the text of every kind of
+value, the limits on items and depth included; <code>TestRunningLeaks</code>,
+<code>runtime.live_boxes()</code> at the end of a session that showed, hid and
+failed values, which counts only its own; <code>TestInputTime</code>, which
+logs each input's time. An input is about 0.2 s of processor time:
+the session's check, the input's own, and the C compiler on a unit
+of some 50 KB; on a machine with a load average of 60 the clock
+said 2 to 3.5 s. <code>TestRepl</code> in <code>cmd/deox</code> runs <code>deox repl</code> with its
+inputs run. Whether the checker keeps the prelude and the imports
+between inputs, which would halve the checks, is still open.</p>
+</li>
 <li><strong>Panics and interrupts.</strong> A host that dies is restarted, its
 declarations loaded again, the gone values named; <code>:replay</code>; <code>^C</code>
 as the open question below settles it. Test: a panic in the middle
@@ -423,6 +491,10 @@ value is dropped, and <code>let</code> keeps one. Keeping it would hold memory
 and an owner for every value ever looked at.</li>
 <li><strong>A fork per input</strong> to survive panics, for a session that never
 starts a thread (no task beyond <code>main</code> and no foreign library).</li>
+<li><strong>Digits shown.</strong> A float is shown as an f-string writes it, to six
+significant digits, which is less than a mathematician checking a
+formula wants; the shortest text that reads back as the same number
+is the other choice, for the session or for f-strings as well.</li>
 <li><strong>Notebook output.</strong> Whether a kernel shows more than text: a table
 for a list of structs, an image for a type that says how to draw
 itself.</li>

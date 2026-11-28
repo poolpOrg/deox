@@ -3739,7 +3739,28 @@ phones are docs/mobile.md's later steps.
   not move it. An input with an error leaves the session as it was; a
   declaration replaces the earlier one of its name when the session
   still checks with it. Errors are at the input's line and column,
-  `[n]:L:C`. Implementation status: inputs are checked, not yet run.
+  `[n]:L:C`. On Linux, macOS and the BSDs the inputs are run, in a
+  host process that holds the session's values: each input of
+  statements is a function whose parameters are the values of earlier
+  inputs that it sees, `let mut` ones as `mut` and the others
+  borrowed, compiled at `-O0` into a shared object the host loads; it
+  ends by handing the host the values the next input sees, which then
+  runs inside it, so that an input's values live until the session
+  ends, and are dropped then, the last input's first, as nested blocks
+  end (§11.14). A value an input moves is not passed on, and a later
+  input does not move an earlier one's. An input that ends through an
+  error prints `error:` and the message, drops its own values and is
+  forgotten. A shown expression and each name a `let` declares are
+  shown with their type and their text: through `message()` or
+  `format()` when the type has one, numbers as an f-string writes
+  them, strings quoted, lists, arrays, tuples, structs and enums item
+  by item to a depth of four and twenty items, and anything else as
+  `<T>`. A type cannot be redefined while a value of the session has
+  it. Implementation status: a panic ends the host and the session's
+  values, and keeps its declarations; `^C` ends both; a redefined
+  function is not reached by the values that hold the old one; an
+  imported package's `let mut` values are each input's own; on
+  Windows inputs are checked and not run (docs/repl.md, steps 3 to 7).
   A build is fast or release. A release build compiles the C at `-O2`;
   a fast one at `-O0`, where the C compiler spends a quarter of the
   time (bench/RESULTS.md), and with tcc when `$DEOX_TCC` names one,
