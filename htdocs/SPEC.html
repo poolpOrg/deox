@@ -3633,7 +3633,15 @@ the cache and runs the program, whose exit status is its own. It
 runs the cached executable where it lies, which the cache writes only
 by renaming a whole file into place, so that a program that did not
 change is one file from run to run (on macOS the system assesses
-each new executable before its first run, docs/startup.md).
+each new executable before its first run, docs/startup.md). A file
+run on its own whose packages, its own aside, are all the standard
+library's, and that embeds nothing, is recorded under a key of its
+path and bytes, the <code>deox</code> executable's hash, the target, the mode,
+the backend and the environment a build reads (<code>$CC</code>,
+<code>$DEOX_CFLAGS</code>, <code>$DEOX_CLANG</code>, <code>$DEOX_SYSROOT</code>, <code>$DEOX_TCC</code>,
+<code>$DEOX_OPENSSL_DIR</code>, <code>$PATH</code>, and <code>$DEOX_STD</code> with its tree's
+content); a later run with that key execs the cached executable
+without parsing anything.
 <code>deox repl</code> reads a session one input at a time (docs/repl.md):
 declarations join the session's package, statements are the body of
 its <code>fn main() -&gt; Result[(), Error]</code>, and an input whose <code>let</code> names
@@ -3665,8 +3673,8 @@ units' order once all are done, and when several units fail, the
 first of them is the one reported, its C kept at
 <code>deox-last-build.c</code> in the temporary directory, so that a build
 says the same whatever order its compilers finish in.
-<code>deox clean</code> removes the cached objects, executables, debug sources
-and unpacked standard library, and with <code>-modcache</code> the fetched
+<code>deox clean</code> removes the cached objects, executables, script keys,
+debug sources and unpacked standard library, and with <code>-modcache</code> the fetched
 dependencies. <code>deox fmt -l</code> (or <code>-check</code>) lists the files that are
 not in the canonical style and <code>-d</code> prints the change as a unified
 diff, both exiting 1 when there is one; <code>deox fmt -</code> formats

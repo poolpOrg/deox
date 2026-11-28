@@ -30,6 +30,9 @@ net/http.Client.exchange net
 net/http.Client.get net
 net/http.Client.get_ctx net
 net/http.Client.head net
+net/http.Client.open net
+net/http.Client.open_ctx net
+net/http.Client.open_until net
 net/http.Client.post net
 net/http.Client.post_ctx net
 net/http.Client.send net
