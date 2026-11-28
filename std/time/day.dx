@@ -1,0 +1,143 @@
+// Calendar days: a date with no time of day and no zone.
+
+/// A day of the proleptic Gregorian calendar, with no time and no
+/// zone: a due date, a settlement date, a birthday. It is the number
+/// of days since 1970-01-01, so it copies like an integer and is
+/// equal, ordered and hashed by that number.
+pub struct Day {
+    n: int
+}
+
+/// The day year-month-day, or None when the month is not 1 to 12 or
+/// the day not in it: time.day(2026, 2, 30) is None.
+pub fn day(year: int, month: int, day: int) -> Option[Day] {
+    if month < 1 || month > 12 || day < 1 || day > days_in_month(year, month) { return None }
+    return Some(Day{ n: days_from_civil(year, month, day) })
+}
+
+/// The day n days after 1970-01-01, before it when n is negative.
+pub fn day_from_days(n: int) -> Day {
+    return Day{ n: n }
+}
+
+/// The days since 1970-01-01, negative before it.
+pub fn (d: Day) days() -> int {
+    return d.n
+}
+
+/// The year; 0 is 1 BC and negative years lie before it.
+pub fn (d: Day) year() -> int {
+    let (y, _, _) = civil_from_days(d.n)
+    return y
+}
+
+/// The month, 1 to 12.
+pub fn (d: Day) month() -> int {
+    let (_, m, _) = civil_from_days(d.n)
+    return m
+}
+
+/// The day of the month, from 1.
+pub fn (d: Day) day() -> int {
+    let (_, _, dd) = civil_from_days(d.n)
+    return dd
+}
+
+/// The day of the week, Sunday being 0 and Saturday 6, as
+/// Date.weekday() counts.
+pub fn (d: Day) weekday() -> int {
+    return floor_mod(d.n + 4, 7)
+}
+
+/// The day of the year, the 1st of January being 1.
+pub fn (d: Day) yearday() -> int {
+    let (y, _, _) = civil_from_days(d.n)
+    return d.n - days_from_civil(y, 1, 1) + 1
+}
+
+/// Whether d is the last day of its month.
+pub fn (d: Day) is_month_end() -> bool {
+    let (y, m, dd) = civil_from_days(d.n)
+    return dd == days_in_month(y, m)
+}
+
+/// The day n days later, earlier when n is negative.
+pub fn (d: Day) add_days(n: int) -> Day {
+    return Day{ n: d.n + n }
+}
+
+/// The number of days from other to d: d.add_days(k).days_since(d) is k.
+pub fn (d: Day) days_since(other: Day) -> int {
+    return d.n - other.n
+}
+
+/// The same day of the month n months later, earlier when n is
+/// negative, or the last day of that month when it is shorter:
+/// 2026-01-31 plus one month is 2026-02-28.
+pub fn (d: Day) add_months(n: int) -> Day {
+    let (y, m, dd) = civil_from_days(d.n)
+    let total = y * 12 + (m - 1) + n
+    let ny = floor_div(total, 12)
+    let nm = floor_mod(total, 12) + 1
+    let last = days_in_month(ny, nm)
+    return Day{ n: days_from_civil(ny, nm, if dd > last { last } else { dd }) }
+}
+
+/// The same day n years later, earlier when n is negative; the 29th
+/// of February becomes the 28th in a common year.
+pub fn (d: Day) add_years(n: int) -> Day {
+    return d.add_months(n * 12)
+}
+
+/// Negative, zero or positive as d is before, the same as or after
+/// other: what <, <=, > and >= compare.
+pub fn (d: Day) compare(other: Day) -> int {
+    return if d.n < other.n { -1 } else if d.n > other.n { 1 } else { 0 }
+}
+
+/// ISO 8601: 2026-11-28, the year with at least four digits and a
+/// minus sign before year 0; what an f-string shows for a Day.
+pub fn (d: Day) format() -> string {
+    let (y, m, dd) = civil_from_days(d.n)
+    let a = if y < 0 { 0 - y } else { y }
+    let mut sb = strbuf()
+    if y < 0 { sb.push("-") }
+    if a < 1000 { sb.push(if a < 10 { "000" } else if a < 100 { "00" } else { "0" }) }
+    sb.push(f"{a}-{pad2(m)}-{pad2(dd)}")
+    return sb.into_string()
+}
+
+/// The day that format() writes: an optional minus sign, a year of at
+/// least four digits, then -MM-DD. None for any other text, a time or
+/// an offset after the day included, and for a day that does not
+/// exist.
+pub fn parse_day(s: string) -> Option[Day] {
+    let mut pos: size = 0
+    let neg = s.len() > 0 && s[0] == 45
+    if neg { pos = 1 }
+    let start = pos
+    let mut year = 0
+    while pos < s.len() && s[pos] >= 48 && s[pos] <= 57 {
+        if pos - start >= 18 { return None }
+        year = year * 10 + (s[pos] - 48) as int
+        pos += 1
+    }
+    if pos - start < 4 || pos - start > 4 && s[start] == 48 { return None }
+    if s.len() != pos + 6 || s[pos] != 45 || s[pos + 3] != 45 { return None }
+    let month = digits(s, pos + 1, 2) or return None
+    let dd = digits(s, pos + 4, 2) or return None
+    return day(if neg { 0 - year } else { year }, month, dd)
+}
+
+/// The instant at hour:minute:second on d, shown in the zone offset
+/// seconds east of UTC: d.at(12, 0, 0, 3600) is noon at +01:00.
+pub fn (d: Day) at(hour: int, minute: int, second: int, offset: int) -> Date {
+    let (y, m, dd) = civil_from_days(d.n)
+    return Date{ year: y, month: m, day: dd, hour: hour, minute: minute, second: second, nanos: 0, offset: offset }
+}
+
+/// The day the date's fields show, at its own offset: 23:30-05:00 on
+/// the 1st is the 1st, though it is the 2nd in UTC.
+pub fn (d: Date) to_day() -> Day {
+    return Day{ n: days_from_civil(d.year, d.month, d.day) }
+}
