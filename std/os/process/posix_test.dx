@@ -191,6 +191,17 @@ fn scratch(name: string) -> string {
         Ok(_)           => panic("ran in a missing directory")
         Err(e)          => panic(e.message())
     }
+    // A file of a redirection that is missing is not the program: the
+    // error names the file.
+    let mut unread = command("cat", List[string]())
+    unread.stdin = File(path: "/deox/surely/missing")
+    let mut cs = List[Command]()
+    cs.push(unread)
+    match pipeline(cs).run() {
+        Err(Io(_, err)) => assert(err.message() == "cannot open /deox/surely/missing", err.message())
+        Ok(_)           => panic("read a missing file")
+        Err(e)          => panic(e.message())
+    }
     return Ok
 }
 

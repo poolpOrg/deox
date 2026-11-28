@@ -815,6 +815,8 @@ func (c *Checker) expr0(e ast.Expr, want types.Type) *operand {
 		return c.basicLit(e)
 	case *ast.FString:
 		return c.fstring(e)
+	case *ast.CmdLit:
+		return c.cmdLit(e, want)
 	case *ast.ParenExpr:
 		return c.expr(e.X, want)
 	case *ast.UnaryExpr:
@@ -1012,8 +1014,12 @@ func (c *Checker) fstring(e *ast.FString) *operand {
 		if b, ok := t.(*types.Basic); ok && b.IsUntyped() {
 			t = types.Default(b)
 		}
-		if types.HoldsSecret(t) {
+		if text, ok := c.cmdArgs[part.X]; ok && c.isCollection(t) {
+			c.errorf(part.X.Pos(), "%s is a %s, which is several arguments; write {..%s}", text, t, text)
+		} else if types.HoldsSecret(t) {
 			c.errorf(part.X.Pos(), "%s is a %s, and formatting it writes the secret out; declassify(%s) first, where it is meant to be seen", secretText(part.X), t, secretText(part.X))
+		} else if _, ok := c.cmdArgs[part.X]; ok && !c.formattable(t) {
+			c.errorf(part.X.Pos(), "cannot pass a value of type %s as an argument; an argument is a number, a string, or a value with a format() -> string method", t)
 		} else if !c.formattable(t) {
 			c.errorf(part.X.Pos(), "cannot format a value of type %s in an f-string; give %s a format() -> string method", t, t)
 		} else if b, ok := types.Underlying(t).(*types.Basic); ok && part.Spec != "" && (b.Kind == types.I128 || b.Kind == types.U128) {
@@ -1023,6 +1029,18 @@ func (c *Checker) fstring(e *ast.FString) *operand {
 		}
 	}
 	return &operand{mode: value, typ: types.Typ[types.String], pos: e.At}
+}
+
+// isCollection reports whether t is a List, an array or a slice.
+func (c *Checker) isCollection(t types.Type) bool {
+	if r, ok := t.(*types.Ref); ok {
+		t = r.Elem
+	}
+	switch types.Underlying(t).(type) {
+	case *types.Array, *types.Slice:
+		return true
+	}
+	return c.isList(t)
 }
 
 func (c *Checker) formattable(t types.Type) bool {

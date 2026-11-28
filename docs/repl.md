@@ -1,7 +1,7 @@
 # A REPL: a design sketch
 
-Status: a sketch, not a decision; steps 1 and 2 of "How it would be
-built" are done, and their *Done* paragraphs say what was built and
+Status: a sketch, not a decision; steps 1 to 3 of "How it would be
+built" are done, but for `^C` while an input runs, and their *Done* paragraphs say what was built and
 how it is tested. It is
 written to find out whether a compiled language with ownership can
 offer `deox repl`: evaluate declarations, statements and expressions
@@ -223,7 +223,7 @@ which values are gone:
 deox> xs[10]
 panic: index out of range
   at main.main ([7]:1)
-the session restarted: xs and a are gone; its declarations are kept
+the session restarted: a and xs are gone, and :replay runs again the inputs that made them; its declarations are kept
 deox>
 ```
 
@@ -279,7 +279,7 @@ New errors, each with the fix:
 
 ```text
 [4]:1:1: fn main cannot be declared in a session: the session is main's body; enter its statements as inputs, or :save the session and add main to the file
-[6]:1:13: ys is gone: it was a value of input 2, lost when the session restarted after a panic; compute it again, or :replay
+[6]:1:13: ys is gone: it was a value of input 2, lost when the session restarted; compute it again, or :replay
 [8]:1:1: Point cannot be redefined while p holds one (input 5): its fields would change under the value; choose another name, or :reset
 [9]: area cannot be redefined so, since an earlier input no longer checks with it: [3]:1:14: cannot use untyped float constant as int in argument r of area; keep what the earlier inputs use, choose another name, or :reset
 [2]:1:34: rate is a value of the session (input 1), which a function cannot see; take it as a parameter
@@ -459,6 +459,41 @@ In order, each step shipping on its own:
    as the open question below settles it. Test: a panic in the middle
    of a session, the message for a gone value, `:replay` of a session
    that prints.
+
+   *Done*, but for what `^C` does while an input runs, which waits on
+   the open question below (asked on #82). A host that ends, by a panic
+   or a signal, leaves the session with its declarations and none of
+   its values: the driver says `the session restarted:`, names the
+   values that were live, and keeps the inputs of statements it had
+   for `:replay`; the next input starts a new host, and since each
+   input's unit holds the session's declarations, nothing has to be
+   loaded again. The panic and its trace are the runtime's, on the
+   session's standard error; the trace names the generated
+   `__repl_input` and `__repl_next`, not the input's number. A later
+   input that names a value of a lost input gets `NAME is gone: it was
+   a value of input N, lost when the session restarted; compute it
+   again, or :replay`, unless an input since has declared the name
+   again. `:replay` evaluates the lost inputs again, in order, each as
+   a new input, and stops at the first that does not stay in the
+   session, which stays lost with those after it; an input that
+   panicked was never kept, so it is not replayed. An expression of
+   type `never`, such as `panic("boom")`, is run as the last statement
+   of its input's function, which never hands its values on, rather
+   than shown. At a terminal the driver takes `SIGINT`: at the prompt
+   it drops the input being typed and asks again; while an input runs
+   it is the host's, which has the terminal's process group and ends
+   by the signal's default action, so the session restarts as after a
+   panic, and the driver drops its own copy. Which of the two answers
+   of the open question that should be is left to it.
+
+   Tests: `TestRestart` in `internal/repl`, three sessions with a
+   panic in the middle, the panic's trace left out of what is
+   compared: the gone values named, a declaration kept and called, a
+   gone value's error and the name declared again; `:replay` of a
+   session that prints, and a second `:replay` with nothing to run;
+   the input that panicked not replayed. `TestInterrupt`, an
+   interrupt at the prompt in the middle of an input, which is
+   dropped, and the session going on.
 4. **Redefinition while running.** Function slots, the new body loaded
    and the slot set; a type with a live value refused. Test: a
    function fixed after an earlier function that calls it was defined,

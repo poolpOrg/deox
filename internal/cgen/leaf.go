@@ -129,7 +129,7 @@ func (g *Gen) leafScan(fn *types.Func) (int, bool) {
 		}
 		switch x := n.(type) {
 		case *ast.FuncLit, *ast.SpawnStmt, *ast.DeferStmt, *ast.SelectStmt, *ast.SendStmt,
-			*ast.WithStmt, *ast.UnsafeStmt, *ast.FString, *ast.ChanExpr, *ast.TryExpr, *ast.OrExpr:
+			*ast.WithStmt, *ast.UnsafeStmt, *ast.FString, *ast.CmdLit, *ast.ChanExpr, *ast.TryExpr, *ast.OrExpr:
 			ok = false
 		case *ast.BindPat:
 			if v := g.info.Defs[x]; v != nil {

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 
 	"github.com/poolpOrg/deox/internal/checker"
 	"github.com/poolpOrg/deox/internal/repl"
@@ -40,7 +41,16 @@ func replCommand(args []string, in *os.File, out, errs io.Writer) int {
 		}
 	}
 	fmt.Fprintln(errs, repl.Banner(why))
-	repl.Run(s, in, out, errs, isTerminal(in))
+	// At a terminal, ^C at the prompt drops the input being typed, and
+	// one while an input runs is the host's, which it ends: the session
+	// restarts, as after a panic.
+	var intr chan os.Signal
+	if isTerminal(in) {
+		intr = make(chan os.Signal, 1)
+		signal.Notify(intr, os.Interrupt)
+		defer signal.Stop(intr)
+	}
+	repl.Run(s, in, out, errs, isTerminal(in), intr)
 	return 0
 }
 

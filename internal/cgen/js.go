@@ -16,6 +16,8 @@ import (
 // which the function's line in the module's deox.js section drives:
 //
 //   - a string or a []u8 parameter is its data's address and length;
+//   - a js.Value, parameter or result, is its slot in the host's table,
+//     a result's a slot the host took for it;
 //   - a string result is the address of the data of a buffer the host
 //     filled through dx_js_alloc, whose length is in the buffer;
 //   - a Result[T, js.Error] result is the address of the thrown
@@ -48,6 +50,9 @@ func (g *Gen) jsImport(inst *fnInst) {
 			}
 			iparams = append(iparams, "void *", "int32_t")
 			args = append(args, s+"ptr", "(int32_t)"+s+"len")
+		case "value":
+			iparams = append(iparams, "int32_t")
+			args = append(args, a+"."+fieldC("slot"))
 		default:
 			iparams = append(iparams, g.cType(p.Type))
 			args = append(args, a)
@@ -66,8 +71,11 @@ func (g *Gen) jsImport(inst *fnInst) {
 		} else {
 			res = "?" + checker.JSKind(val)
 			vt, ok := g.cType(val), "v"
-			if res == "?string" {
+			switch res {
+			case "?string":
 				vt, ok = "char *", "dx_js_string(v)"
+			case "?value":
+				vt, ok = "int32_t", g.jsValue(val, "v")
 			}
 			iparams = append(iparams, "void *")
 			args = append(args, "&v")
@@ -85,10 +93,15 @@ func (g *Gen) jsImport(inst *fnInst) {
 			wide, ret = "int32_t", "return ("+rt+")"
 		case "u8", "u16":
 			wide, ret = "uint32_t", "return ("+rt+")"
+		case "value":
+			wide = "int32_t"
 		}
 		body = ret + call()
-		if res == "string" {
+		switch res {
+		case "string":
 			body += ")"
+		case "value":
+			body = "return " + g.jsValue(sig.Result, call())
 		}
 		body += ";"
 	} else {
@@ -108,6 +121,11 @@ func (g *Gen) jsImport(inst *fnInst) {
 	// for none and "?" before a Result's value (docs/js.md).
 	line := strings.Join([]string{imp.Module, fn.Name(), strings.Join(kinds, ","), res}, "\t") + "\n"
 	fmt.Fprintf(&g.protos, "__asm__(\".section .custom_section.deox.js,\\\"\\\",@\\n.ascii \" %s \"\\n.text\\n\");\n", cString(asmString(line)))
+}
+
+// jsValue is the C of the js.Value of type t that holds slot.
+func (g *Gen) jsValue(t types.Type, slot string) string {
+	return fmt.Sprintf("(%s){ .%s = %s }", g.cType(t), fieldC("slot"), slot)
 }
 
 // asmString is s as an assembler's string literal, quoted.

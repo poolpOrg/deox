@@ -1,0 +1,46 @@
+// The second library of TestCShared, loaded into one host with
+// testdata/carchive/greet, each with a runtime of its own.
+
+fn primes(n: int) -> List[int] {
+    let mut out = List[int]()
+    for i in 2..n {
+        let mut prime = true
+        for d in 2..i {
+            if i % d == 0 {
+                prime = false
+                break
+            }
+        }
+        if prime {
+            out.push(i)
+        }
+    }
+    return out
+}
+
+// Computed by the package's initialiser, when the library starts.
+let table = primes(30)
+
+@export("tally_count")
+fn count() -> int {
+    return table.len() as int
+}
+
+fn add(from: int, out: own chan int) {
+    out <- table[from as size] + table[(from + 1) as size]
+}
+
+// Adds the primes in pairs in five tasks, which send their sums on a
+// channel: the call parks, so it runs on the library's scheduler.
+@export("tally_sum")
+fn sum() -> int {
+    let parts = chan int(5)
+    for k in 0..5 {
+        spawn add(2 * k, parts.copy())
+    }
+    let mut total = 0
+    for _ in 0..5 {
+        total += (<-parts) or 0
+    }
+    return total
+}
