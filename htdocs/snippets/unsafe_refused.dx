@@ -1,0 +1,8 @@
+// A foreign call outside unsafe. htdocs/check.py expects this file to
+// FAIL `deox check` with the message shown on security.html.
+import "zlib.h"
+link "z"
+
+fn main() {
+    let v = zlib.zlibVersion()
+}

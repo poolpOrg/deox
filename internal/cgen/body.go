@@ -3972,6 +3972,17 @@ func (g *Gen) currentBinds() map[*types.TypeParam]types.Type {
 }
 
 func (g *Gen) genBuiltinCall(x *ast.CallExpr, ci *checker.CallInfo, consume bool) string {
+	if ci.Builtin == "pow" {
+		// x ** y on floats: the library's pow, called at run time
+		// (target.MathFlags).
+		fn := "pow"
+		if types.Underlying(g.subst(ci.ConvType)).(*types.Basic).Kind == types.F32 {
+			fn = "powf"
+		}
+		a := g.genExpr(ci.Args[0], false)
+		b := g.genExpr(ci.Args[1], false)
+		return fmt.Sprintf("%s(%s, %s)", fn, a, b)
+	}
 	recvT := g.typeOf(ci.Recv)
 	switch ci.Builtin {
 	case "len":
