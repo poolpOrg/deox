@@ -1,10 +1,8 @@
 # Portable SIMD: a design sketch
 
 Status: a sketch, being built step by step. Steps 1 to 3 of "How it
-would be built" are done, the rest is not decided; the *Done*
-paragraphs say what was built and how it is tested. One name differs
-from the text below: a mask's select is `m.choose(a, b)`, as
-std/crypto/subtle names it, since `select` is a keyword. It is
+would be built" are done, steps 4 to 9 are not built and not decided;
+the *Done* paragraphs say what was built and how it is tested. It is
 written to find out whether deoxlang can offer fixed-width vectors that
 mean the same on every target and in both backends, keep every check of
 SPEC §2.6, and still run at the speed of the instructions they stand
@@ -16,8 +14,8 @@ A program that computes over many numbers at once has no way to say so.
 The C compiler vectorises some loops on its own: `DX_UNROLL_FULL`
 (internal/cgen/unroll.go) unrolls short loops so that n-body's pairs
 stay in registers, and the runtime searches strings sixteen bytes at a
-time with SSE2 and NEON (`dx_vec` in runtime/deox_core.h). Neither is
-something a program can ask for. What the compiler does not find, the
+time with SSE2 and NEON (`dx_vec` in internal/cgen/runtime/deox_core.h).
+Neither is something a program can ask for. What the compiler does not find, the
 program does not get. `chacha20` and `blake3` are portable scalar
 code, a block at a time (SPEC §8.2: "one thread and no SIMD"), though
 both are designed to run four or eight blocks across the lanes of a
@@ -98,9 +96,11 @@ has `&`, `|`, `^` and `!`, lane by lane, `m.any()`, `m.all()`,
 mask of another lane type of the same width, `m as Mask[u32, 4]` for a
 `Mask[f32, 4]`, which costs nothing.
 
-**Select** is the mask's: `m.select(a, b)` takes each lane from `a`
+**Select** is the mask's: `m.choose(a, b)` takes each lane from `a`
 where `m` is set and from `b` where it is not, so a clamp is
-`v.lt(lo).select(lo, v)`.
+`v.lt(lo).choose(lo, v)`. This sketch first named it `select`, which
+is a keyword; `choose` is the name std/crypto/subtle gives the same
+operation.
 
 **Shuffles** take the lanes as a constant: `v.shuffle([3, 2, 1, 0])` is
 a `Simd[T, 4]` whatever the width of `v`, and `a.shuffle_with(b, [0,
@@ -118,7 +118,9 @@ shuffle and an add a step on every target and under both backends.
 `Simd[f32, 8].load(xs, i)` reads `xs[i..i + 8]` and `v.store(&ys, i)`
 writes it. Each is one bounds check, `i + N <= len`, not `N` of them,
 and none where the source proves it (below). An array passed where the
-slice is wanted is borrowed as for any `[]T` parameter (§3).
+slice is wanted is borrowed as for any `[]T` parameter (§3); a store
+into an array takes a view of it, `v.store(&arr[..], i)`, as any `mut
+[]T` parameter does.
 
 **Lane functions**: `a.min(b)` and `a.max(b)`, `v.abs()`, `v.sqrt()`,
 `v.floor()`, `v.ceil()`, `v.trunc()`, `v.round()`, all with the
@@ -294,7 +296,9 @@ reference that every test compares the vector lowering with.
 typedef float dx_simd_f32x8 __attribute__((vector_size(32), aligned(4)));
 ```
 
-GNU C (`-std=gnu11`, as today) gives these types operators, lane
+As built (step 2), that vector is the member `a` of a struct, which
+under the portable fallback holds an array of lanes instead. GNU C
+(`-std=gnu11`, as today) gives these types operators, lane
 subscripts and comparisons that yield 0 and -1. Integer arithmetic is
 done unsigned, where wrapping is defined, with the overflow test beside
 it; shuffles are `__builtin_shufflevector`, lane casts
@@ -318,7 +322,7 @@ Each says what to write:
 error: cannot apply * to Simd[f32, 4] and f32; both operands of * have
        one type: write v * Simd[f32, 4].splat(k)
 error: Simd[f32, 4] has no order, and < gives a bool; compare the lanes
-       with a.lt(b), a Mask[f32, 4], and use .any(), .all() or .select()
+       with a.lt(b), a Mask, and use .any(), .all() or .choose()
 error: a Mask[f32, 4] is not a bool; write m.any() or m.all()
 error: Simd[f32, 3]: a Simd has a power of two lanes; write
        Simd[f32, 4] and leave a lane unused
@@ -355,9 +359,9 @@ Each step stands alone, with its own test:
    runtime). Test: `mathsame.dx` gains products whose fused and
    unfused results differ, under both backends and arm64's qemu.
 
-   *Done* with #2, before this sketch was merged. The LLVM backend's
-   `fadd`, `fsub` and `fmul` carry no `contract` (`binary` in
-   internal/cgen/llvm.go), and the comment on `target.MathFlags` says
+   *Done* with issue #2 (PR #24), before this sketch was merged. The
+   LLVM backend's `fadd`, `fsub` and `fmul` carry no `contract`
+   (`binary` in internal/cgen/llvm.go), and the comment on `target.MathFlags` says
    why they must not. `math.fma(x, y, z)` is a builtin over C's `fma`
    (std/math/math.dx), with an exact one on 128-bit integers in
    deox_free.c for the freestanding runtime. Tested by

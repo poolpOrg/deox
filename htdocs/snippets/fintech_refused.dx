@@ -1,0 +1,11 @@
+// Adding euros to dollars. htdocs/check.py expects this file to FAIL
+// `deox check` with the message shown on personas.html.
+unit EUR
+unit USD
+
+fn main() {
+    let rent: i64[EUR] = 900
+    let fee: i64[USD] = 12
+    let total = rent + fee
+    print(f"{total}")
+}
