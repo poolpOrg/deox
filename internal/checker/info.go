@@ -163,6 +163,9 @@ type Info struct {
 	// Caps records what each function and each package uses of the
 	// world outside the program (docs/capabilities.md, caps.go).
 	Caps *Caps
+	// JS holds where each extern "js" function is implemented
+	// (docs/js.md, js.go).
+	JS map[*types.Func]JSImport
 	// Boxes are the values of a concrete type taken where an interface
 	// is wanted, with the interface: the conversion names the methods
 	// of the type that the interface has.
@@ -402,6 +405,7 @@ func newInfo() *Info {
 		Effects:       map[*types.Func]Effect{},
 		IfaceBoxes:    map[ast.Expr]*types.Named{},
 		Boxes:         map[ast.Expr]*types.Named{},
+		JS:            map[*types.Func]JSImport{},
 		Caps:          &Caps{Funcs: map[*types.Func]*FuncCaps{}, Packages: map[*types.Package]*FuncCaps{}},
 		Erased:        map[ast.Expr]ast.Expr{},
 	}

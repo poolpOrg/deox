@@ -1,0 +1,12 @@
+// Word counts over text.
+
+import "strings"
+
+/// How many times each word occurs in text, words split at white space.
+pub fn words(text: string) -> Map[string, int] {
+    let mut m = Map[string, int]()
+    for w in strings.fields(text) {
+        m.upsert(strings.to_lower(w), 0, fn(n) { n += 1 })
+    }
+    return m
+}

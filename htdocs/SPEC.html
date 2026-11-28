@@ -3219,6 +3219,19 @@ editing (a pointer that is a buffer, an int that is a flag set, a
 struct that should be opaque), <code>deox bind</code> writes them to a file to
 edit instead. V's <code>#include</code>, by contrast, reaches the C compiler only,
 and V asks for each C function and struct to be declared again by hand.</p>
+<p><strong>A page's JavaScript.</strong> Built for <code>wasi/wasm32</code> and run in a page
+(<code>deox web</code>), a program calls JavaScript through <code>extern "js" fn</code>
+declarations (docs/js.md). Each is a WebAssembly import from the module
+named by the package's path and the JS file beside the declaring one,
+<code>app/app_wasi.js</code> for <code>app_wasi.dx</code>, whose export of the same name is
+the implementation; <code>deox web</code> copies the file under <code>js/</code> and the host
+refuses to start a program whose file lacks one. A parameter and the
+result are a <code>bool</code>, a fixed-width integer of up to 64 bits, <code>int</code>,
+<code>uint</code>, <code>f32</code> or <code>f64</code>, passed as the WebAssembly JS API passes them (a
+64-bit integer is a <code>bigint</code>); a result narrower than 32 bits is
+narrowed as it comes back. The call is foreign, in <code>unsafe</code>, and
+charged <code>ffi</code> (docs/capabilities.md). A declaration is refused for any
+other target, and a file for the page goes under the <code>_wasi</code> suffix.</p>
 <h3 id="91-other-languages"><a href="#91-other-languages">9.1 Other languages</a></h3>
 <p>The goal is to tap into existing libraries wherever they are written. The
 route is always the C ABI, because every language that matters can speak it:</p>
