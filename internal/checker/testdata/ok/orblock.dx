@@ -19,7 +19,7 @@ fn number(w: string) -> int {
 }
 
 fn sum(words: []string) -> int {
-    mut total = 0
+    let mut total = 0
     for w in words {
         let n = strings.parse_int(w) or { print(f"skip {w}"); continue }
         if n < 0 { break }
@@ -29,7 +29,7 @@ fn sum(words: []string) -> int {
 }
 
 fn first(words: []string) -> int {
-    mut found = 0
+    let mut found = 0
     for w in words {
         found = strings.parse_int(w) or { print(f"stop at {w}"); break }
     }
