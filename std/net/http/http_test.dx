@@ -13,7 +13,7 @@ struct Fixed {
 
 fn (f: mut Fixed) read(max: size) -> Result[string, io.Error] {
     if f.pos >= f.data.len() { return Ok("") }
-    mut n = if f.step < max { f.step } else { max }
+    let mut n = if f.step < max { f.step } else { max }
     if f.pos + n > f.data.len() { n = f.data.len() - f.pos }
     let out = f.data[f.pos..f.pos + n].copy()
     f.pos += n
@@ -25,7 +25,7 @@ fn fixed(data: string, step: size) -> io.BufReader[Fixed] {
 }
 
 @test fn headers_ignore_case_and_keep_order() {
-    mut h = headers()
+    let mut h = headers()
     h.add("Content-Type", "text/plain")
     h.add("X-Tag", "one")
     h.add("x-tag", "two")
@@ -36,13 +36,13 @@ fn fixed(data: string, step: size) -> io.BufReader[Fixed] {
     assert(h.get_all("x-tag").len() == 1 && (h.get("X-Tag") or "") == "three" && h.len() == 2, "set replaces all")
     h.remove("content-type")
     assert(h.len() == 1 && !h.contains("Content-Type"), "remove")
-    mut seen = ""
+    let mut seen = ""
     h.each(fn(name, value) { seen = seen + name + "=" + value })
     assert(seen == "X-Tag=three", seen)
 }
 
 @test fn reads_requests_and_responses() -> Result[(), Error] {
-    mut r = fixed("POST /path/x?k=v HTTP/1.1\r\nHost: h\r\nContent-Length: 5\r\nX-A: 1\r\n\r\nhelloGET / HTTP/1.0\r\n\r\n", 7)
+    let mut r = fixed("POST /path/x?k=v HTTP/1.1\r\nHost: h\r\nContent-Length: 5\r\nX-A: 1\r\n\r\nhelloGET / HTTP/1.0\r\n\r\n", 7)
     let req = read_request(&r)? or panic("no request")
     assert(req.method == "POST" && req.path() == "/path/x" && (req.query("k") or "?") == "v", f"{req.method} {req.path()}")
     assert(req.proto == "HTTP/1.1" && (req.headers.get("x-a") or "?") == "1" && req.body == "hello", f"body {req.body}")
@@ -52,20 +52,20 @@ fn fixed(data: string, step: size) -> io.BufReader[Fixed] {
         Some(_) => panic("a third request")
         None    => { }
     }
-    mut chunked = fixed("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nWiki\r\n6;ext=1\r\npedia \r\nE\r\nin \r\n\r\nchunks.\r\n0\r\nTrailer: x\r\n\r\n", 5)
+    let mut chunked = fixed("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nWiki\r\n6;ext=1\r\npedia \r\nE\r\nin \r\n\r\nchunks.\r\n0\r\nTrailer: x\r\n\r\n", 5)
     let resp = read_response(&chunked, false)?
     assert(resp.status == 200 && resp.reason == "OK" && resp.body == "Wikipedia in \r\n\r\nchunks.", f"chunked body {resp.body}")
-    mut closed = fixed("HTTP/1.0 404 Not Found\r\nX: y\r\n\r\nall the rest", 3)
+    let mut closed = fixed("HTTP/1.0 404 Not Found\r\nX: y\r\n\r\nall the rest", 3)
     let until_close = read_response(&closed, false)?
     assert(until_close.status == 404 && until_close.body == "all the rest", "a body up to the close")
-    mut head = fixed("HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n", 64)
+    let mut head = fixed("HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n", 64)
     assert(read_response(&head, true)?.body == "", "HEAD has no body whatever the length says")
-    mut short = fixed("HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nabc", 64)
+    let mut short = fixed("HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nabc", 64)
     match read_response(&short, false) {
         Ok(_)  => panic("accepted a short body")
         Err(e) => assert(e.message() == "http: malformed body ended early", e.message())
     }
-    mut bad = fixed("HTTP/1.1 200 OK\r\nno colon\r\n\r\n", 64)
+    let mut bad = fixed("HTTP/1.1 200 OK\r\nno colon\r\n\r\n", 64)
     match read_response(&bad, false) {
         Ok(_)  => panic("accepted a bad header")
         Err(e) => assert(strings.starts_with(e.message(), "http: malformed header line"), e.message())
@@ -74,7 +74,7 @@ fn fixed(data: string, step: size) -> io.BufReader[Fixed] {
 }
 
 @test fn formats_messages() -> Result[(), Error] {
-    mut req = request("post", "http://example.com:8080/a b?x=1", "data")?
+    let mut req = request("post", "http://example.com:8080/a b?x=1", "data")?
     req.headers.add("X-Thing", "yes")
     let text = format_request(req)
     assert(text == "POST /a%20b?x=1 HTTP/1.1\r\nHost: example.com:8080\r\nX-Thing: yes\r\nContent-Length: 4\r\n\r\ndata", text)
@@ -84,7 +84,7 @@ fn fixed(data: string, step: size) -> io.BufReader[Fixed] {
     assert(secure == "GET / HTTP/1.1\r\nHost: example.com\r\n\r\n", secure)
     let odd = format_request(request("GET", "https://example.com:80/", "")?)
     assert(odd == "GET / HTTP/1.1\r\nHost: example.com:80\r\n\r\n", odd)
-    mut resp = typed(201, "application/json", "{}")
+    let mut resp = typed(201, "application/json", "{}")
     resp.headers.add("X-Id", "7")
     let out = format_response(resp, false)
     assert(out == "HTTP/1.1 201 Created\r\nContent-Type: application/json\r\nX-Id: 7\r\nContent-Length: 2\r\n\r\n{}", out)
@@ -147,9 +147,9 @@ fn (e: Echo) handle(req: Request) -> Response {
     }
 
     // Keep-alive: two requests on one connection, then a bad one.
-    mut raw = net.dial(addr)?
+    let mut raw = net.dial(addr)?
     raw.write("GET / HTTP/1.1\r\nHost: x\r\n\r\nGET /echo HTTP/1.1\r\nHost: x\r\nContent-Length: 2\r\n\r\nhi")?
-    mut r = io.buffered(raw)
+    let mut r = io.buffered(raw)
     let first = read_response(&r, false)?
     let second = read_response(&r, false)?
     assert(first.body == "hello" && second.body == "GET hi -", f"keep-alive {first.body} / {second.body}")
@@ -158,7 +158,7 @@ fn (e: Echo) handle(req: Request) -> Response {
     assert(bad.status == 400 && (bad.headers.get("connection") or "?") == "close", f"bad request {bad.status}")
     assert(r.read(10)? == "", "the server closed after the bad request")
 
-    mut n = 0
+    let mut n = 0
     loop {
         select {
             case v := <-hits:
@@ -263,12 +263,12 @@ fn (p: Probe) handle(req: Request) -> Response {
     if path == "/redirect" { return redirect(302, req.query("to") or "/") }
     if path == "/reflect" {
         // What a careless handler does with what it is sent.
-        mut r = response(200, "reflected")
+        let mut r = response(200, "reflected")
         r.headers.set("X-Echo", req.query("v") or "")
         return r
     }
     if path == "/chunky" {
-        mut r = response(200, "abc")
+        let mut r = response(200, "abc")
         r.headers.set("Transfer-Encoding", "chunked")
         return r
     }
@@ -278,7 +278,7 @@ fn (p: Probe) handle(req: Request) -> Response {
 
 // How many requests the handler has seen since the last call.
 fn drain(hits: chan int) -> int {
-    mut n = 0
+    let mut n = 0
     loop {
         select {
             case v := <-hits:
@@ -304,15 +304,15 @@ fn probe_server(cfg: Server) -> Result[(string, chan int), Error] {
 // the body, with a note when the server did not close afterwards. A
 // test that would wait for ever gives up after five seconds.
 fn raw(addr: string, text: string) -> string {
-    mut c = net.dial(addr) or return "dial failed"
+    let mut c = net.dial(addr) or return "dial failed"
     c.set_stop(time.after(5 * time.second))
     c.write(text) or return "write failed"
-    mut r = io.buffered(c)
+    let mut r = io.buffered(c)
     let resp = match read_response(&r, false) {
         Ok(resp) => resp
         Err(e)   => return e.message()
     }
-    mut note = ""
+    let mut note = ""
     if resp.status >= 400 {
         if (resp.headers.get("connection") or "") != "close" || (r.read(16) or "?") != "" { note = " (left open)" }
     }
@@ -320,7 +320,7 @@ fn raw(addr: string, text: string) -> string {
 }
 
 fn small() -> Server {
-    mut cfg = server()
+    let mut cfg = server()
     cfg.limits = Limits{ max_line: 64, max_headers: 5, max_body: 32 }
     return cfg
 }
@@ -363,7 +363,7 @@ fn small() -> Server {
 // what came of it: every piece must be taken, the refusal must arrive,
 // and then the end, not a reset.
 fn keeps_talking(addr: string) -> string {
-    mut c = net.dial(addr) or return "dial failed"
+    let mut c = net.dial(addr) or return "dial failed"
     c.set_stop(time.after(10 * time.second))
     c.write("GET / HTTP/1.1\r\nHost: h\r\nX: ") or return "the head was not taken"
     let piece = strings.repeat("a", 16384)
@@ -373,7 +373,7 @@ fn keeps_talking(addr: string) -> string {
             Err(e) => return f"piece {i}: {e.message()}"
         }
     }
-    mut r = io.buffered(c)
+    let mut r = io.buffered(c)
     let resp = match read_response(&r, false) {
         Ok(resp) => resp
         Err(e)   => return e.message()
@@ -488,7 +488,7 @@ fn keeps_talking(addr: string) -> string {
         ("4000001\r\n", "http: body larger than 67108864 bytes"),
         ("0\r\nA: b\r\nfolded\r\n\r\n", "http: malformed header line folded"),
     ] {
-        mut r = fixed(head + text, 3)
+        let mut r = fixed(head + text, 3)
         let got = match read_response(&r, false) {
             Ok(resp) => resp.body.copy()
             Err(e)   => e.message()
@@ -503,7 +503,7 @@ fn keeps_talking(addr: string) -> string {
 fn canned(l: own net.Listener, reply: own string, hold: time.Duration) {
     loop {
         let conn = l.accept() or return
-        mut r = io.buffered(conn)
+        let mut r = io.buffered(conn)
         loop {
             let (line, found) = r.read_until('\n', 4096) or break
             if !found || line == "\r" { break }
@@ -525,7 +525,7 @@ fn fetch_canned(c: Client, reply: string, hold: time.Duration) -> string {
 }
 
 @test fn the_client_bounds_what_it_reads() {
-    mut c = client()
+    let mut c = client()
     c.limits = Limits{ max_line: 64, max_headers: 5, max_body: 32 }
     let none = time.Duration(0)
     let ok = "HTTP/1.1 200 OK\r\n"
@@ -549,7 +549,7 @@ fn fetch_canned(c: Client, reply: string, hold: time.Duration) -> string {
 }
 
 @test fn the_client_gives_up_after_its_timeout() -> Result[(), Error] {
-    mut c = client()
+    let mut c = client()
     assert(c.timeout == 30 * time.second, "thirty seconds unless told otherwise")
     c.timeout = 100 * time.millisecond
     // A server that accepts and says nothing for two seconds.
@@ -591,7 +591,7 @@ fn fetch_canned(c: Client, reply: string, hold: time.Duration) -> string {
 // A server that sends the start of a response and then holds the
 // connection without a word.
 fn stall(l: own net.Listener) {
-    mut held = List[net.Conn]()
+    let mut held = List[net.Conn]()
     loop {
         let conn = l.accept() or return
         discard conn.write("HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nsome of it")
@@ -602,10 +602,10 @@ fn stall(l: own net.Listener) {
 // What comes back on a connection after text was sent, to its end or
 // for at most wait; "" when the server closed without a word.
 fn answer(addr: string, text: string, wait: time.Duration) -> string {
-    mut c = net.dial(addr) or return "dial failed"
+    let mut c = net.dial(addr) or return "dial failed"
     c.set_stop(time.after(wait))
     if text.len() > 0 { c.write(text) or return "write failed" }
-    mut sb = strbuf()
+    let mut sb = strbuf()
     loop {
         match c.read(4096) {
             Ok(chunk) => {
@@ -618,7 +618,7 @@ fn answer(addr: string, text: string, wait: time.Duration) -> string {
 }
 
 @test fn the_server_does_not_wait_for_ever() -> Result[(), Error] {
-    mut cfg = server()
+    let mut cfg = server()
     assert(cfg.header_timeout == 10 * time.second && cfg.body_timeout == 60 * time.second && cfg.write_timeout == 60 * time.second, "the defaults")
     cfg.header_timeout = 150 * time.millisecond
     cfg.body_timeout = 150 * time.millisecond
@@ -638,10 +638,10 @@ fn answer(addr: string, text: string, wait: time.Duration) -> string {
     assert(answer(addr, "POST / HTTP/1.1\r\nHost: h\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nhalf\r\n", wait) == late, "chunks without the last")
     assert(drain(hits) == 0, "none of them reached the handler")
     // One byte at a time is still too slow when the head takes too long.
-    mut drip = net.dial(addr)?
+    let mut drip = net.dial(addr)?
     drip.set_stop(time.after(wait))
     let request = "GET /drip HTTP/1.1\r\nHost: h\r\nX-A: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\r\n\r\n"
-    mut sent: size = 0
+    let mut sent: size = 0
     while sent < request.len() {
         match drip.write(request[sent..sent + 1]) {
             Ok(_)  => { }
@@ -654,10 +654,10 @@ fn answer(addr: string, text: string, wait: time.Duration) -> string {
     assert(drain(hits) == 0, "nor did that one")
     // A request in time is served, and the connection kept: two with a
     // pause between them that is shorter than the timeout.
-    mut c = net.dial(addr)?
+    let mut c = net.dial(addr)?
     c.set_stop(time.after(wait))
     c.write("GET /one HTTP/1.1\r\nHost: h\r\n\r\n")?
-    mut r = io.buffered(c)
+    let mut r = io.buffered(c)
     assert(strings.starts_with(read_response(&r, false)?.body, "GET /one "), "the first request")
     time.sleep(50 * time.millisecond)
     r.source().write("POST /two HTTP/1.1\r\nHost: h\r\nContent-Length: 2\r\n\r\nok")?
@@ -665,11 +665,11 @@ fn answer(addr: string, text: string, wait: time.Duration) -> string {
     // Left idle, it is closed in its turn.
     assert(read_response(&r, false)?.status == 408 && r.read(16)? == "", "an idle connection is not kept for ever")
     // A peer that asks for 16 MiB and does not read them.
-    mut lazy = net.dial(addr)?
+    let mut lazy = net.dial(addr)?
     lazy.set_stop(time.after(wait))
     lazy.write("GET /big HTTP/1.1\r\nHost: h\r\n\r\n")?
     time.sleep(600 * time.millisecond)
-    mut got: size = 0
+    let mut got: size = 0
     loop {
         let chunk = lazy.read(65536) or panic("the server kept the connection of a peer that would not read")
         if chunk.len() == 0 { break }
@@ -689,7 +689,7 @@ fn serve_to_the_end(cfg: own Server, l: own net.Listener, ctx: own context.Conte
 }
 
 @test fn a_server_without_timeouts_still_stops_with_its_context() -> Result[(), Error] {
-    mut cfg = server()
+    let mut cfg = server()
     cfg.header_timeout = time.Duration(0)
     cfg.body_timeout = time.Duration(0)
     cfg.write_timeout = time.Duration(0)
@@ -700,8 +700,8 @@ fn serve_to_the_end(cfg: own Server, l: own net.Listener, ctx: own context.Conte
     spawn serve_to_the_end(cfg, l, ctx.copy(), done.copy())
     assert(get("http://" + addr + "/x")?.body == "plain /x", "served")
     // An idle connection, and one in the middle of a request.
-    mut idle = net.dial(addr)?
-    mut half = net.dial(addr)?
+    let mut idle = net.dial(addr)?
+    let mut half = net.dial(addr)?
     half.write("GET / HTTP/1.1\r\nHo")?
     time.sleep(300 * time.millisecond)
     idle.set_stop(time.after(50 * time.millisecond))
@@ -721,14 +721,14 @@ fn serve_to_the_end(cfg: own Server, l: own net.Listener, ctx: own context.Conte
     let (here, _) = probe_server(server())?
     let (there, _) = probe_server(server())?
     let tail = " auth=Bearer secret cookie=session=1 x=kept"
-    mut same = request("GET", "http://" + here + "/redirect?to=/landed", "")?
+    let mut same = request("GET", "http://" + here + "/redirect?to=/landed", "")?
     same.headers.set("Authorization", "Bearer secret")
     same.headers.set("Cookie", "session=1")
     same.headers.set("X", "kept")
     let stayed = client().send(same)?
     assert(strings.starts_with(stayed.body, "GET /landed []") && strings.ends_with(stayed.body, tail), f"the same origin keeps them: {stayed.body}")
     // Another port is another origin.
-    mut cross = request("GET", "http://" + here + "/redirect?to=http://" + there + "/landed", "")?
+    let mut cross = request("GET", "http://" + here + "/redirect?to=http://" + there + "/landed", "")?
     cross.headers.set("Authorization", "Bearer secret")
     cross.headers.set("Proxy-Authorization", "Basic cHJveHk=")
     cross.headers.set("Cookie", "session=1")
@@ -736,17 +736,17 @@ fn serve_to_the_end(cfg: own Server, l: own net.Listener, ctx: own context.Conte
     let left = client().send(cross)?
     assert(left.body == f"GET /landed [] fields=4 host={there} auth=- cookie=- x=kept", f"another origin does not get them: {left.body}")
     // Nor a Host the caller chose for the first one.
-    mut hosted = request("GET", "http://" + here + "/redirect?to=http://" + there + "/landed", "")?
+    let mut hosted = request("GET", "http://" + here + "/redirect?to=http://" + there + "/landed", "")?
     hosted.headers.set("Host", "first.example")
     assert(client().send(hosted)?.body == f"GET /landed [] fields=3 host={there} auth=- cookie=- x=-", "the Host header follows the redirect")
     // Back and forth: what was dropped stays dropped.
-    mut twice = request("POST", "http://" + here + "/redirect?to=http://" + there + "/redirect%3Fto=http://" + here + "/back", "payload")?
+    let mut twice = request("POST", "http://" + here + "/redirect?to=http://" + there + "/redirect%3Fto=http://" + here + "/back", "payload")?
     twice.headers.set("Cookie", "session=1")
     let back = client().send(twice)?
     assert(strings.starts_with(back.body, "GET /back []") && strings.contains(back.body, " cookie=- "), f"two hops: {back.body}")
     assert(same_origin(url.parse("http://Example.com/a")?, url.parse("http://example.com:80/b")?), "the default port is the port")
     assert(!same_origin(url.parse("http://example.com/")?, url.parse("https://example.com/")?) && !same_origin(url.parse("http://example.com/")?, url.parse("http://example.com.evil.test/")?), "a scheme or a host apart")
-    mut c = client()
+    let mut c = client()
     c.max_redirects = 0
     match c.get("http://" + here + "/redirect?to=/landed") {
         Ok(_)  => panic("followed a redirect with max_redirects at 0")
@@ -780,7 +780,7 @@ fn (s: mut Sink) write(data: string) -> Result[(), io.Error] {
         ("", "1"),
         ("X\r\nY", "1"),
     ] {
-        mut req = request("GET", base + "/", "")?
+        let mut req = request("GET", base + "/", "")?
         req.headers.add(name, value)
         match client().send(req) {
             Ok(r)  => panic(f"sent header [{name}]: {r.body}")
@@ -793,19 +793,19 @@ fn (s: mut Sink) write(data: string) -> Result[(), io.Error] {
             Err(e) => assert(strings.starts_with(e.message(), "http: malformed method"), e.message())
         }
     }
-    mut lying = request("POST", base + "/", "four")?
+    let mut lying = request("POST", base + "/", "four")?
     lying.headers.set("Content-Length", "2")
     match client().send(lying) {
         Ok(r)  => panic(f"sent a length that is not the body's: {r.body}")
         Err(e) => assert(e.message() == "http: malformed Content-Length that is not the length of the body", e.message())
     }
-    mut chunky = request("POST", base + "/", "four")?
+    let mut chunky = request("POST", base + "/", "four")?
     chunky.headers.set("Transfer-Encoding", "chunked")
     match client().send(chunky) {
         Ok(r)  => panic(f"sent a transfer encoding: {r.body}")
         Err(e) => assert(e.message() == "http: unsupported Transfer-Encoding on a request to send", e.message())
     }
-    mut hosted = request("GET", base + "/", "")?
+    let mut hosted = request("GET", base + "/", "")?
     hosted.headers.set("Host", "a\r\nX: b")
     match client().send(hosted) {
         Ok(r)  => panic(f"sent a Host of two lines: {r.body}")
@@ -819,14 +819,14 @@ fn (s: mut Sink) write(data: string) -> Result[(), io.Error] {
     // A target with a line in it goes out as one word.
     let odd = get(base + "/a path?q=1 HTTP/1.1\r\nX: injected\r\n\r\nGET /second")?
     assert(odd.body == f"GET /a path [] fields=3 host={addr} auth=- cookie=- x=-", odd.body)
-    mut honest = request("POST", base + "/", "four")?
+    let mut honest = request("POST", base + "/", "four")?
     honest.headers.set("Content-Length", "4")
     honest.headers.set("X", "tabs\tare fine, and so is caf\xc3\xa9")
     assert(client().send(honest)?.body == f"POST / [four] fields=5 host={addr} auth=- cookie=- x=tabs\tare fine, and so is caf\xc3\xa9", "what is fit to send is sent")
     assert(drain(hits) == 2, "one request each")
     // The writers refuse what the checks refuse.
-    mut sink = Sink{ text: "" }
-    mut bad = response(200, "x")
+    let mut sink = Sink{ text: "" }
+    let mut bad = response(200, "x")
     bad.headers.set("Location", "/a\r\nSet-Cookie: stolen=1")
     match write_response(&sink, bad, false) {
         Ok(_)  => panic("wrote a response of two header lines for one")
@@ -859,7 +859,7 @@ fn (s: mut Sink) write(data: string) -> Result[(), io.Error] {
 
 @test fn reads_under_limits_of_the_callers() -> Result[(), Error] {
     let lim = Limits{ max_line: 20, max_headers: 2, max_body: 4 }
-    mut fits = fixed("PUT /x HTTP/1.1\r\nHost: h\r\nContent-Length: 4\r\n\r\nbody", 5)
+    let mut fits = fixed("PUT /x HTTP/1.1\r\nHost: h\r\nContent-Length: 4\r\n\r\nbody", 5)
     let req = read_request_with(&fits, lim)? or panic("no request")
     assert(req.method == "PUT" && req.body == "body" && req.headers.len() == 2, "a request at every limit")
     for (text, want) in [
@@ -871,18 +871,18 @@ fn (s: mut Sink) write(data: string) -> Result[(), io.Error] {
         ("PUT /x HTTP/1.1\r\nHost: h", "http: malformed header line: unexpected end"),
         ("PUT /x HT", "http: malformed request line: unexpected end"),
     ] {
-        mut r = fixed(text, 7)
+        let mut r = fixed(text, 7)
         match read_request_with(&r, lim) {
             Ok(_)  => panic(f"accepted [{text}]")
             Err(e) => assert(e.message() == want, f"[{text}] gave [{e.message()}], wanted [{want}]")
         }
     }
-    mut empty = fixed("", 7)
+    let mut empty = fixed("", 7)
     match read_request_with(&empty, lim)? {
         Some(_) => panic("a request out of nothing")
         None    => { }
     }
-    mut resp = fixed("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nbody!", 7)
+    let mut resp = fixed("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nbody!", 7)
     match read_response_with(&resp, false, lim) {
         Ok(_)  => panic("accepted a body over the limit")
         Err(e) => assert(e.message() == "http: body larger than 4 bytes", e.message())
@@ -902,7 +902,7 @@ struct Scripted {
 
 fn (s: mut Scripted) read(max: size) -> Result[string, io.Error] {
     if s.pos >= s.answer.len() { return Ok("") }
-    mut n = s.answer.len() - s.pos
+    let mut n = s.answer.len() - s.pos
     if n > max { n = max }
     let out = s.answer[s.pos..s.pos + n].copy()
     s.pos += n
@@ -923,7 +923,7 @@ fn (u: Upper) handle(req: Request) -> Response {
 @test fn exchanges_and_serves_over_any_stream() -> Result[(), Error] {
     let c = client()
     let script = Scripted{ answer: "HTTP/1.1 302 Found\r\nLocation: https://example.com/next\r\nContent-Length: 0\r\n\r\n", pos: 0, asked: "" }
-    mut req = request("POST", "http://example.com/start", "data")?
+    let mut req = request("POST", "http://example.com/start", "data")?
     req.headers.set("Authorization", "Bearer secret")
     let (outcome, used) = c.exchange_on(script, c.outgoing(req)?)
     let resp = outcome?
@@ -933,18 +933,18 @@ fn (u: Upper) handle(req: Request) -> Response {
     let next = redirected(req, resp)? or panic("a 302 with a Location is a redirect")
     assert(next.method == "GET" && next.body == "" && next.url.scheme == "https" && next.url.host == "example.com" && next.url.path == "/next", "a 302 turns the POST into a GET at the new place, scheme and all")
     assert(!next.headers.contains("Authorization"), "http to https is another origin: the credentials stay behind")
-    mut here = response(307, "")
+    let mut here = response(307, "")
     here.headers.set("Location", "/elsewhere")
     let kept = redirected(req, here)? or panic("a 307 is a redirect")
     assert(kept.method == "POST" && kept.body == "data" && (kept.headers.get("Authorization") or "") == "Bearer secret", "the same origin keeps the request whole")
     match redirected(req, response(200, "done"))? { Some(_) => panic("a 200 is not a redirect"), None => { } }
     match redirected(req, response(302, ""))? { Some(_) => panic("no Location, no redirect"), None => { } }
     // What cannot be sent is refused before any stream is needed.
-    mut split = request("GET", "http://example.com/", "")?
+    let mut split = request("GET", "http://example.com/", "")?
     split.headers.add("X-A", "1\r\nX-B: 2")
     match c.outgoing(split) { Ok(_) => panic("a header with a line break went out"), Err(e) => assert(strings.starts_with(e.message(), "http: malformed"), e.message()) }
     // The client's limits hold over any stream.
-    mut small = client()
+    let mut small = client()
     small.limits.max_body = 4
     let big = Scripted{ answer: "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello", pos: 0, asked: "" }
     let (too_big, _) = small.exchange_on(big, small.outgoing(request("GET", "http://example.com/", "")?)?)
@@ -956,7 +956,7 @@ fn (u: Upper) handle(req: Request) -> Response {
     let two = Scripted{ answer: "POST /a HTTP/1.1\r\nHost: h\r\nContent-Length: 2\r\n\r\nhiPOST /b HTTP/1.1\r\nHost: h\r\nConnection: close\r\nContent-Length: 3\r\n\r\nbye", pos: 0, asked: "" }
     let served = srv.serve_stream(two, Upper{}, keeper.watch())
     assert(served.asked == "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nHIHTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 3\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nBYE", served.asked)
-    mut strict = server()
+    let mut strict = server()
     strict.limits.max_headers = 1
     let many = Scripted{ answer: "GET / HTTP/1.1\r\nHost: h\r\nX-A: 1\r\n\r\n", pos: 0, asked: "" }
     let refused = strict.serve_stream(many, Upper{}, keeper.watch())

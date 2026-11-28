@@ -1,7 +1,7 @@
 # deoxlang — design specification
 
 Status: draft. Inner workings here; syntax in SYNTAX.md.
-Author: Gilles Chehade. Last updated: 2026-11-19.
+Author: Gilles Chehade. Last updated: 2026-11-28.
 
 ## 1. Goals
 
@@ -162,7 +162,7 @@ rule, not an optimisation.
 
 ### 2.5 Nullability
 
-There is no null. A value that may be absent has type `Option<T>` and must be
+There is no null. A value that may be absent has type `Option[T]` and must be
 unwrapped, through pattern matching or an explicit operator. Forced unwrap
 exists, traps on absence, and is the programmer saying "trust me".
 
@@ -179,7 +179,8 @@ In safe code, always, in every build mode:
 - Array and slice indexing is bounds-checked and traps on violation.
   Indexing a map by a key it does not hold traps the same way.
 - Integer arithmetic traps on overflow. Wrapping and saturating arithmetic
-  exist as explicit operations.
+  exist as explicit operations. A left shift is a bit operation and
+  drops what it shifts out; its count is checked (§11.10).
 - Forced unwrap of an empty `Option` traps.
 
 A check is left out only where the source alone proves that it cannot
@@ -503,7 +504,7 @@ it lives the handle cannot be assigned, moved or passed by `&`, and
 neither can anything it is stored in.
 
 ```
-mut h = ref mut Noisy{ name: f"n{1}" }
+let mut h = ref mut Noisy{ name: f"n{1}" }
 let a = h.name
 h = other            // refused: a borrows h.name, and this drops the object
 ```
@@ -541,7 +542,7 @@ declaration to the end of its scope, like any borrow local:
 `let s = xs[0..2]` makes `xs` read-only while `s` lives, and so does a
 slice of a field (`b.items[..]` holds `b.items`), of another slice, of a
 borrowed result, or one joined from two branches. Unlike other borrow
-locals it may be declared with `mut` and assigned again, and then it
+locals it may be declared with `let mut` and assigned again, and then it
 holds **everything it was ever assigned**: after `s = ys[..]` both `xs`
 and `ys` are read-only until `s` goes out of scope, because which
 assignment ran last is not known where `s` is used next. Narrowing,
@@ -922,13 +923,37 @@ generation, so a describer, a field-wise equality or a serializer is
 written once and costs what the hand-written version costs. A bound may list
 alternatives, `fields[int | string | Encode]`, and `match type f.type`
 picks the arm a field takes, checked to cover them and compiled only for
-it. The marker `formattable` is what an f-string interpolates.
-docs/reflection.md is the design; its first two steps are in.
+it. The marker `formattable` is what an f-string interpolates. A field
+may carry tags, `@tag("json", "id")`, which the compiler does not
+interpret: `f.tag("json")` is an `Option[string]` the build fixes, read
+by the library the key is for. A literal `T{ for f in fields[T] { ...;
+f: value } }` builds a `T` field by field, each field given one value
+in every round, which is checked once, in the body. It builds only a
+struct whose every field the literal's package can name; a failure part
+way drops the fields already made. docs/reflection.md is the design.
+
+An alternative may name an element, `List[E: Encode]`, met by a `List`
+whose element meets the bounds. `json.encode`, `json.decode` and
+`rows.scan` are written this way, and the order of the fields they
+see, the declared one, is the order of the members they write.
+
+`variants[B]` is the same bound for an enum, over its variants'
+payloads. `for v in variants[T]` walks the variants, `for p in
+fields[v]` a variant's payload, and `v{ for p in fields[v] { ... } }`
+makes one. Reading a payload's field from a value that is another
+variant panics.
+
+**An interface can ask for a function on the type.** `fn Self.name(...)`
+in an interface is satisfied by a type that declares `fn T.name(...)`
+with that signature, `Self` being the type, and is called on a type
+parameter so bounded, `T.name(...)`. The call is resolved in each
+instance, not dispatched. Such an interface is a bound only: no value
+is boxed into it.
 
 **A variant takes what it leaves unsaid from what is wanted.** `None`
 says nothing of what it holds, and `Ok(x)` nothing of its error type.
-The type wanted of the value decides: a declared type, a parameter, a
-result, the other branch of an `if` or a `match`, the left of an `or`.
+The type wanted of the value decides: the type written before it,
+`Option[string].None`, a declared type, a parameter, a result, the other branch of an `if` or a `match`, the left of an `or`.
 The wanted type reaches inside a literal, so `[Some(1), None]`,
 `(None, Ok(3))` and a struct literal's fields are typed element by
 element; in an array with no wanted type the first element that has a
@@ -1009,7 +1034,7 @@ A plain value becomes an interface value wherever one is wanted and its
 type has the methods, and the place that wants it decides what happens
 to the value, as for any value. Where the interface value is kept, the
 value moves into a box that is dropped once, with the interface value:
-an `own` parameter, a `let` or `mut` of the interface type and an
+an `own` parameter, a `let` or `let mut` of the interface type and an
 assignment to one, a field, an element of a tuple, an array, a `List`
 or a `Map`, the payload of a variant (`Some(c)` for an
 `Option[Named]`), a `return`, the value of an `if` or a `match` whose
@@ -1054,7 +1079,13 @@ the expected type when there is one, so a constructor assigned to an
 annotated variable needs none. When neither suffices they are written. No
 inference across statements: `let x = Err("e")` and `let y = None` are
 errors, since nothing in the statement says the `T` they leave open; annotate
-the variable, `let x: Result[int, string] = Err("e")`.
+the variable, `let x: Result[int, string] = Err("e")`. So is such a value as
+the subject of a `match`, an `if let` or a `while let`, or in a `discard`. A closure without a
+result type takes it from its returns together: `return Err(e)` says the E of
+a Result and a later `return Ok(1.5)` its T. One that only returns `Err(e)`
+says nothing of T, so `run(fn() { return Err(e) })` is an error that asks for
+`run[int](...)`, an annotated variable or a result type on the closure; inside
+a generic function, its own T is a type like any other.
 
 **Deliberately absent:**
 
@@ -1251,8 +1282,8 @@ elements.
 
 ## 4. Numerics
 
-Type names below are placeholders; syntax is still open. The semantics are
-not.
+The type names are settled (SYNTAX §4); §11.10 to §11.12 give the
+operators, conversions and constants in full.
 
 ### 4.1 Types
 
@@ -1268,7 +1299,10 @@ not.
   index, and allocation size. Equivalent of `size_t`.
 - **`offset`**: signed 64-bit, distinct. File offsets, seek positions,
   pointer differences, anything relative that may be negative. Equivalent of
-  `off_t` and `ptrdiff_t`, both 64-bit on all targets.
+  `off_t` and `ptrdiff_t`, both 64-bit on all targets. It is the signed
+  partner of `size`: it compares with one, indexes and slices as one
+  does (a negative offset is out of range), and moves one,
+  `pos + delta` being a `size` (§4.3).
 - **`bool`** is not an integer: no arithmetic, and no conversion but the
   explicit one to an integer type (§4.4).
 - **Limits are constants of the type.** `T.max` and `T.min` are the
@@ -1354,8 +1388,10 @@ language pleasant to write.
 ### 4.3 Arithmetic
 
 - Integer overflow **traps**, in every build mode, as do division by zero,
-  the minimum value divided by minus one, and a shift by the type's width or
-  more.
+  the minimum value divided by minus one, and a shift by a negative count
+  or by the type's width or more. A left shift by a count in range drops
+  the bits shifted out, as in C, Rust and Go. Division truncates toward
+  zero and the remainder takes the sign of the dividend (§11.10).
 - Addition, subtraction and multiplication have explicit **wrapping**,
   **saturating**, and **checked** variants, named on the type as the
   conversions are: `u64.wrapping_mul(a, b)` keeps the low bits,
@@ -1364,6 +1400,20 @@ language pleasant to write.
   would differ from the true result. Both operands have the type named.
 - Negating the smallest value of a signed type traps, as subtracting it
   from zero does; `-128` written as an `i8` is a constant, not a negation.
+- **Integers of different types compare by value.** `==`, `!=`, `<`,
+  `<=`, `>` and `>=` take any two of the predeclared integer types and
+  give the answer the numbers give: `o < xs.len()` with `o: offset` is
+  true for `o == -1`, and `small == big` with an `i8` and a `u64` asks
+  whether they are the same number. Nothing is converted, so C's
+  `-1 > 0u` cannot happen. A type declared over an integer (`type Port
+  = u16`) compares only with itself, and an untyped constant still
+  takes the other side's type, so `-1 < xs.len()` is the error that
+  -1 is not a size.
+- **A size moves by an offset.** `s + o` and `s - o`, with `s: size`
+  and `o: offset`, and `s += o` and `s -= o`, are a `size`, and trap
+  where the true result is below zero or above `size.max`. The size
+  is written first; `o + s` is refused with the spelling that
+  replaces it. No other operator mixes the two.
 - Floats never trap: NaN propagates, division by zero yields infinity.
 - **Which float results are exact.** `+ - * /` on floats, the
   conversions, and `math.sqrt` are correctly rounded, as IEEE 754
@@ -1399,11 +1449,20 @@ release build of the C backend and 3.0000000000000004 under `-g`, under
 the LLVM backend, and for an argument that was not a constant.
 `mathsame.dx` holds both backends to it. A signed 128-bit multiply is checked on the magnitudes of its
 operands, so that no build asks its C library for a helper.
+A comparison of two integer types widens both to a 128-bit type that
+holds each, signed, or unsigned when one is a `u128` and the other
+unsigned; a `u128` against a signed value is decided by the sign
+first. `size ± offset` is one `__builtin_add_overflow` in C, which
+checks an operation on mixed types against the type of its result,
+and in the IR a wrapping add or subtract with one unsigned comparison,
+chosen by the offset's sign. `mixedints.dx` and `offsettrap.dx` hold
+both backends to the results and the traps.
 
 ### 4.4 Conversions
 
 - No implicit conversions between any two numeric types, including between
-  widths of the same signedness and between integers and floats.
+  widths of the same signedness and between integers and floats. A
+  comparison of two integer types converts neither (§4.3).
 - **Widening** is a plain explicit conversion.
 - **Narrowing traps** if the value does not fit. A separate **truncating**
   conversion chops bits and says so in its name.
@@ -1435,6 +1494,50 @@ a `bool` is a cast in C and a `zext` in the LLVM backend's IR.
 A library concern. Explicit big-endian and little-endian encode and decode
 functions; nothing in the language is endianness-aware.
 
+### 4.6 Secrets
+
+`Secret[T]`, for `T` an integer type, is a prelude type over `T`
+(§3.3) whose bits must not reach the timing of the program, nor its
+output, except through `declassify(s)`, the prelude function that
+gives the `T` inside. Code that handles keys is held by the checker to
+the rules constant-time code is written by (docs/secrets.md):
+
+- `& | ^ ~` on secrets, the wrapping forms of §4.3, and shifts by a
+  public count give secrets. A shift by a secret count is an error.
+- `+ - *` and unary `-` on a secret are errors, whose message gives the
+  wrapping form: the trap is a branch on the operands. So are the
+  checked and saturating forms.
+- `/` and `%` with a secret on either side are errors.
+- `==`, `!=`, `<`, `<=`, `>`, `>=` on secrets give a mask of the
+  operands' type: all ones when the comparison holds, zero when it
+  does not. Both backends compute it by arithmetic, never by a machine
+  comparison.
+- A secret is not a `bool`: `if`, `while`, a guard, `&&`, `||` and `!`
+  on one are errors that say why, and so are a `match` on a secret, a
+  literal or range pattern tested against one, and a range bound that
+  is one.
+- Indexing by a secret is an error; indexing an array of secrets by a
+  public index is not.
+- `==` and `!=` on an array, tuple or struct that holds secrets are
+  errors: the comparison stops at the first difference.
+- `T(s)` of a secret is a secret of `T` when it widens, as is
+  `T.truncate(s)`; a narrowing `T(s)`, `T.saturate(s)` and `U(s)` of
+  the secret's own `U` are errors.
+- A public `T` is taken as a `Secret[T]` where one is wanted, as an
+  operand beside a secret, an argument, a field or a `let`. A secret
+  is never given where a public value is wanted, and is never
+  formatted.
+- `Secret[T]` is `trivial`, `copyable` and `shareable`, and not
+  `equatable`, `ordered`, `hashable`, `numeric` or `formattable`: a
+  `List`, a `chan` or an `Option` holds one, a `Map` key cannot be one,
+  and no generic code can branch on one.
+
+Implementation status: the type, its rules and the masks are in, in
+both backends. The value barriers that stop an optimiser from turning
+a mask back into a branch, the wipe of secret storage, `subtle`'s
+forms over secrets and the timing tests are not yet (docs/secrets.md,
+steps 2 to 8).
+
 ## 5. Strings
 
 The deciding question is whether `string` guarantees valid UTF-8. Rust says
@@ -1449,7 +1552,9 @@ correction for strong typing.
   enforced.
 - **`bytes`**: an immutable sequence of bytes with no textual pretension.
 - Same representation, distinct types, explicit and free conversion between
-  them. The distinction is intent, which is what the type checker is for.
+  them, written `strings.to_bytes(s)` and `strings.from_bytes(b)`; there
+  is no `bytes(s)` or `string(b)`. The distinction is intent, which is
+  what the type checker is for.
 - **`rune`**: a distinct 32-bit type holding a Unicode scalar value.
   Character literals are runes; one below 128 is also a `u8` where a
   byte is wanted, so `s[i] == '*'` compares a byte of a string, and one
@@ -1475,7 +1580,7 @@ detail the type does not expose.
 ### 5.3 Operations
 
 - **Indexing yields bytes.** Length is byte length (a `size`), indexing by
-  `size` yields a `u8`, slicing is by byte offset. There is no O(n) character
+  a `size` or an `offset` yields a `u8`, slicing is by byte offset. There is no O(n) character
   indexing hiding behind an integer subscript.
 - **Decoding is explicit**: an iteration that yields runes and substitutes
   the replacement character for invalid sequences.
@@ -1745,14 +1850,15 @@ first; panics are §7.6.
 ### 7.1 What an error is
 
 Any value can be an error. There is no base class, no required allocation,
-no required string. A function that can fail returns `Result<T, E>` and
+no required string. A function that can fail returns `Result[T, E]` and
 chooses `E`. For low-level code `E` is a small sum type that lives on the
 stack and costs nothing. An `errno` from a syscall becomes a typed variant
 in the FFI package, not an integer the caller must remember to check.
 
-One standard **structural interface, `Error`**, has a message method and an
-optional cause method for chaining. Any type with those methods satisfies
-it. It exists so that code which does not care about the specific error has
+One standard **structural interface, `Error`**, has a message method,
+`message() -> string`. Any type with it satisfies it. (A cause method for
+chaining was planned and is not built: the chain is kept inside the
+boxed value that `wrap` makes, §7.3.) It exists so that code which does not care about the specific error has
 a single type to name.
 
 ### 7.2 Composition
@@ -1771,19 +1877,24 @@ keeps Rust's precision and removes the boilerplate:
 - **Explicit conversions** for everything else: a type may declare how to
   build itself from another error type, and the operator uses it. This
   covers a parse error that should pick up a line number on the way out.
+  Not built: today `?` passes an error of the same type, lifts it, or
+  boxes it, and nothing else. When two variants carry the callee's error
+  type the lift is ambiguous and is an error that names both (not
+  yet: today the first such variant is taken).
 - **Boxing into `Error`, always.** Any error converts into the `Error`
   interface through the operator with no declaration. The boxed form is a
   counted handle: one allocation, cheap to pass around.
 
 A library defines its error enum and gets a precise signature. An
-application calling five libraries returns `Result<T, Error>` and the
+application calling five libraries returns `Result[T, Error]` and the
 operator boxes everything. No glue, and the library's callers still see
 exactly what it can fail with.
 
 Conversion only goes **upward**. A typed error becomes boxed through the
 operator; a boxed one never silently becomes typed. Recovering a concrete
 error from the interface is an explicit downcast through the cause chain,
-the equivalent of Go's `errors.As`.
+the equivalent of Go's `errors.As`. Not built yet: a boxed `Error`
+answers `message()` and nothing else.
 
 ### 7.3 Context
 
@@ -1812,7 +1923,7 @@ not compile. Discarding is a deliberate, visible operation.
 Operations the syntax must provide, as a checklist: propagate; match on the
 variants exhaustively; unwrap with a default; unwrap or return a different
 error; unwrap or panic, for when failure is a bug; wrap with context;
-downcast through the chain.
+downcast through the chain (not built, §7.2).
 
 ### 7.6 Panics
 
@@ -1864,8 +1975,9 @@ the names come from the dynamic linker and there are no lines.
 ### 7.7 Scope exit
 
 Destructors cover cleanup that belongs to a type (§2.8). For ad-hoc cleanup
-at a call site there is a **scope-exit statement**, Go's `defer` scoped to
-the enclosing block rather than the function, and a variant that runs only
+at a call site there is a **scope-exit statement**, `defer`, after Go's
+but scoped to the enclosing block rather than the function and reading
+its operands when it runs rather than when it is reached (§11.14), and a variant that runs only
 when the block exits through an error, after Zig's `errdefer`. A block
 exits through an error when a `?` in it propagates, or when a `return`
 leaves the function with a Result that is `Err`; the variant is tested at
@@ -1916,6 +2028,7 @@ visibility, and import.
   compilation and incremental builds straightforward.
 - **Initialisation order** follows the import graph: a package's
   package-level values are initialised after those of everything it imports.
+  Inside a package the order is that of §11.17.
   An array, tuple or struct whose initialiser is a compile-time constant
   (literals, integer arithmetic that cannot trap, aggregates and enum
   values of them, and constants declared before it) is not initialised at
@@ -1936,13 +2049,13 @@ visibility, and import.
   object, and at package level it would be in every task's hands, with
   counts and an exclusivity flag that are not atomic: the compiler
   refuses it and says to put it behind a `sync.Mutex` or to make it a
-  local that is passed down. A package-level `mut` is unsynchronised
+  local that is passed down. A package-level `let mut` is unsynchronised
   state visible to every task, so it may only hold a trivially copyable
   type: a write by one task and a read by another are not ordered, and
   of a value wider than a machine word a reader may see half, which is
   wrong and never unsafe, since such a value holds nothing that is
-  owned. State that tasks must agree on goes through `sync.AtomicInt`, a
-  channel or a synchronised type (§6.3).
+  owned (§11.18 says how that is kept true). State that tasks must agree
+  on goes through `sync.AtomicInt`, a channel or a synchronised type (§6.3).
 - A **program** is a package with an entry-point function; a **library** is
   a package without one. Both compile the same way. A module may contain
   several programs.
@@ -2993,7 +3106,7 @@ freestanding.md); the build mode that writes a library is not.
   aggregate by address, marks a borrowed one `noalias readonly`. Where
   an argument has no storage of the caller's own that stays unchanged,
   the result of a call, a value reached through a handle, a
-  package-level `mut` (which the callee may assign by name), a
+  package-level `let mut` (which the callee may assign by name), a
   temporary holds it for the call. In the C backend the pointer form
   is the function itself, and whatever reaches a function without
   seeing its declaration goes through a by-value entry that the C
@@ -3604,7 +3717,613 @@ freestanding.md); the build mode that writes a library is not.
   stack size against the data-size limit, and watch the storm's
   mappings against the per-process limit.
 
-## 11. Open questions
+## 11. Semantics reference
+
+The sections above give the design and the reasons for it. This one
+states, in one place and without the reasons, the rules a second
+implementation needs and that the design leaves implicit: the ones C,
+Rust and Go each write down and that deox had only in its compiler.
+Where the compiler does not yet do what a rule says, the rule says so
+and docs/spec-audit.md has the program that shows it.
+
+### 11.1 The types
+
+Every type of the language, by kind. Size and alignment are given where
+the language fixes them; everywhere else the layout is the
+implementation's (§11.20).
+
+| Type | What it is | Size | Default (§11.2) |
+|---|---|---|---|
+| `bool` | `false` or `true`, not a number | 1 | `false` |
+| `i8 i16 i32 i64 i128` | two's complement signed integers | 1, 2, 4, 8, 16 | `0` |
+| `u8 u16 u32 u64 u128` | unsigned integers | 1, 2, 4, 8, 16 | `0` |
+| `int` | signed, 64 bits, distinct from `i64` | 8 | `0` |
+| `uint` | unsigned, 64 bits, distinct from `u64` | 8 | `0` |
+| `size` | unsigned, 64 bits: lengths, indices, capacities | 8 | `0` |
+| `offset` | signed, 64 bits: differences, file offsets | 8 | `0` |
+| `f32 f64` | IEEE 754 binary32 and binary64 | 4, 8 | `0.0` |
+| `rune` | a Unicode scalar value, 0 to 0x10FFFF less 0xD800 to 0xDFFF | 4 | `'\0'` |
+| `string` | immutable bytes, UTF-8 by convention (§5) | — | `""` |
+| `bytes` | immutable bytes that are not text (§5) | — | empty |
+| `strbuf` | a growable builder of text, one owner | — | empty |
+| `()` | the unit type, one value, `()` | 0 | `()` |
+| `never` | no value: the type of `return`, `break`, `continue`, `panic(...)` | — | none |
+| `[N]T` | N elements of `T` in place; N a literal or a constant parameter | N × size of `T` | each element's |
+| `[]T` | a borrowed view of consecutive elements (§2.2) | — | none |
+| `(T, U, ...)` | a tuple of two or more elements | — | each element's |
+| `struct` | named fields, declared | — | each field's, when every field has one |
+| `enum` | one of its variants, each with or without fields | — | none, except `Option` |
+| `Option[T]` | `Some(T)` or `None` (prelude enum) | — | `None` |
+| `Result[T, E]` | `Ok(T)` or `Err(E)` (prelude enum) | — | none |
+| `List[T]`, `Map[K, V]`, `Set[T]`, `OrderedMap`, `Deque`, `Heap` | prelude collections, owned | — | empty |
+| `ref T`, `ref mut T` | counted handles (§2.3) | one word | none |
+| `weak T`, `weak mut T` | non-owning handles | one word | none |
+| `chan T` | a channel handle (§6.4) | one word | none |
+| `fn(A, ...) -> R` | a function value, a named function or a closure | — | none |
+| an `interface` | a value of any type with the methods (§3.1) | — | none |
+| `*T`, `*mut T` | raw pointers, inside `unsafe` only | one word | none |
+| `extern "c" fn(...) -> R` | a C function pointer | one word | none |
+| `type T = U` | a distinct type over `U` (§3.3) | that of `U` | that of `U` |
+| `Secret[T]` | an integer `T` that only constant-time code may touch (§4.6) | that of `T` | that of `T` |
+
+There is no type of one element in parentheses: `(T)` is `T`. There is
+no anonymous struct, no union, no directional channel type and no
+pointer to a borrow. C's types are in the `ffi` package (§9).
+
+The **markers** are properties computed from what a type holds, never
+declared (§3.1, §6.3):
+
+- `trivial`: plain bits, copied by assignment and by passing, with no
+  `.copy()` written: the numbers, `bool`, `rune`, `()`, raw and C
+  function pointers, and arrays, tuples, structs and enums made only of
+  trivial types and declaring no `drop`. Everything else moves. A slice
+  is copied like a trivial value but stays a borrow.
+- `copyable`: has `.copy()`. Every type is, except one with a `drop`
+  and one that holds a non-copyable type. Copying a handle copies the
+  handle; copying a collection copies its elements.
+- `equatable`, `ordered`, `hashable`: §11.6.
+- `shareable`: may cross to another task (§6.3).
+- `numeric`: the built-in number types and types declared over them,
+  except `Secret[T]` (§4.6).
+- `formattable`: what an f-string interpolates (SYNTAX §19).
+
+### 11.2 Default values
+
+There are no zero values in the sense of Go: a variable is given a
+value when it is declared (§11.3), and a struct literal names every
+field. A default value is asked for, by `T()` or by an array literal
+with fewer elements than its length, `[4]u8{}` and `[4]u8{1, 2}`, the
+missing ones taking the default. A type has a default when the last
+column of §11.1 gives one: the numbers are zero, `bool` is false, a
+`rune` is U+0000, a string, a `bytes`, a builder and a collection are
+empty, `Option[T]` is `None` whatever `T` is, and an array, a tuple or
+a struct has one when each of its elements or fields has one, made of
+theirs. Asking for the default of any other type is an error that
+names the element without one. A default is a valid value of its type
+in every respect: dropping it, copying it and matching on it behave as
+for any other value.
+
+Implementation status: not yet. The default is emitted as zeroed
+memory, which is right for the scalars and wrong elsewhere: a zeroed
+`Option` reads as `Some(0)`, since `Some` is variant 0, and a zeroed
+string inside a struct, a tuple or an array is not a valid string.
+
+### 11.3 Declarations and definite assignment
+
+`let name = e` and `let name: T = e` bind a value that is never
+assigned again. A `let` has a value, always.
+
+`let mut name = e` and `let mut name: T = e` bind a variable. `let mut name: T`,
+with the type and no value, declares a variable that is not yet
+assigned: every path from the declaration to a read of it must assign
+it first, as a branch of an `if` or every arm of a `match` may. Reading
+it where some path has not is an error, at the read, that names the
+path. A variable that is moved from is unassigned again until it is
+assigned, under the same rule (§2.1).
+
+A package-level `let` or `let mut` has a value written or is an `@embed`;
+the order in which those values are computed is §11.17.
+
+Implementation status: in, but the error for a read of a variable never
+assigned is the one for a moved variable, "x was moved at line N",
+which names the declaration as the move.
+
+### 11.4 Scope
+
+Scopes nest, from the outside in:
+
+1. the universe: the built-in types, `true`, `false`, `nil`;
+2. the prelude's exports (§8);
+3. the package: every package-level declaration of every file of the
+   package, and every import of every file. An import is visible in all
+   the package's files, not only the one that writes it, unlike Go;
+4. a function: its type parameters, its receiver and its parameters,
+   which share one scope with the top level of the body;
+5. each block, each arm of a `match` or `select` with its bindings,
+   the body of a `for` with its variable, the branch of an `if let` or
+   a `while let` with its bindings.
+
+A name declared in an inner scope hides the same name outside it. Two
+declarations of one name in one scope are an error, so `let x = 1` and
+then `let x = x + 1` in the same block is refused, as is a local of a
+function's body named like one of its parameters. Inside a package,
+package-level names may be used before the line that declares them,
+except in the initialisers of package-level values (§11.17). Where a
+type is written, a name means the nearest type of that name (§8). An
+unused local or import is not an error; an unused value is (§11.22).
+
+### 11.5 Type identity and implicit conversions
+
+Two types are identical when they are the same named type with
+identical type arguments, or the same built-in constructor with
+identical parts: arrays of the same length, slices, tuples of the same
+arity, handles, channels, raw pointers, and function types with
+identical parameter types and modes, result, `borrow` result,
+`extern` and variadic part. A named type is never identical to what it
+is declared over (§3.3). Type parameters are invariant.
+
+A value of one type is used where another is wanted only in these
+cases, which are all there are:
+
+1. an untyped constant, where its value fits the type wanted (§4.2,
+   §11.12);
+2. a literal, array, tuple, string, closure or variant written where a
+   named type over its type is wanted (§3.3);
+3. a variant written bare where its enum, or an `Option` or `Result`
+   of it, is wanted (SYNTAX §6);
+4. an array or a `List` passed to a borrowed `[]T` parameter (§3);
+5. a value whose type has an interface's methods, where the interface
+   is wanted (§3.1);
+6. a named function where a function type is wanted (SYNTAX §15), and
+   a top-level function with C's representation where an `extern "c"`
+   function pointer is (§9);
+7. an expression of type `never`, anywhere;
+8. an ASCII rune literal where a `u8` is wanted (§5.1);
+9. a value of an integer type `T` where a `Secret[T]` is wanted (§4.6).
+
+There are no others: no widening, no conversion of a number to a
+float or of a `bool` to a number, no conversion of `T` to `Option[T]`.
+Every other change of type is a conversion written as a call (§11.11).
+
+A closure captures by borrow when it is passed to a borrowed
+parameter and by move everywhere else, a `let` included (§2.9). What
+it captures by move is its own: an assignment to a captured variable
+changes the closure's copy, not the variable it was taken from.
+
+Implementation status: in, except that an assignment to a variable
+captured by move is accepted silently; it should be an error that says
+the variable outside will not change.
+
+### 11.6 Equality, ordering and hashing
+
+| Type | `==` `!=` | `<` `<=` `>` `>=` | hashable |
+|---|---|---|---|
+| numbers, `bool`, `rune` | yes; floats by IEEE 754 | numbers and `rune`; not `bool` | yes; floats as §8.2 hashes them |
+| `string`, `bytes` | bytewise | bytewise | yes |
+| `()` | yes | no | yes |
+| arrays, tuples | element by element, when the elements have it | no | when the elements are |
+| `List[T]` | element by element | no | no |
+| `Option`, `Result`, user enums | variant, then payload, when the payloads have it | no | when the payloads are |
+| structs | field by field, when every field has it, or `equals()` | only with `compare()` | when every field is, or with `hash()` |
+| `Map`, `Set`, handles, channels, function values, interfaces | no (`equals()` on an interface's type does not give the interface `==`) | no | no |
+
+Comparing a value with a variant that carries nothing tests the
+variant alone, whatever the rest holds (§3.1). Equality on floats is
+IEEE's: `NaN` is not equal to itself, and an aggregate holding one is
+not equal to itself either. `<` and its kin take two operands of the
+same type and give a `bool`; they associate left, so `a < b == c`
+compares a `bool` with `c`. There is no comparison of handles by
+identity; a program that needs one compares a field it gives each
+object.
+
+### 11.7 Recursive types
+
+A type may not contain itself by value, directly or through other
+types held by value: a field, a tuple or array element, a variant's
+payload, an `Option` of it. It may contain itself behind anything that
+is a handle or a heap allocation: `ref`, `ref mut`, `weak`, `List`,
+`Map`, `Set`, a channel, an interface. `struct Node { next:
+Option[Node] }` is an error that says to write `Option[ref Node]`.
+
+Implementation status: not yet. The checker accepts such a type and the
+C compiler then refuses it.
+
+### 11.8 Method calls and interfaces
+
+A method is declared in the package of its receiver's type, with a
+receiver mode: borrowed, `mut` or `own`. At a call `x.m(...)`:
+
+- a borrowed receiver borrows `x`, whatever `x` is;
+- a `mut` receiver needs `x` to be a place the caller may change: a
+  `let mut` variable, a `mut` parameter, a field or an element of one, or
+  a temporary; the call writes no `&`. Through a `ref mut` handle it
+  changes the object; through a `ref` it is refused;
+- an `own` receiver moves `x`, or copies it when it is trivial;
+- a method is found through a handle with nothing written: `h.m()` on
+  a `ref T` is `T`'s `m`.
+
+A call looks for a method of that name first, then for a field that
+holds a function (SYNTAX §6). On a generic type the receiver's brackets
+declare the type's parameters under new names: `fn (b: Box[T]) m()`.
+There are no methods for one instantiation, `fn (b: Box[int]) m()`
+declaring a parameter named `int`.
+
+A type satisfies an interface when it has each of the interface's
+methods with the same name, parameter types and modes, and result, and
+a receiver that fits the mode the interface asks for: a borrowed
+receiver fits `fn m()` and `fn m(mut)`, a `mut` receiver fits only
+`fn m(mut)`, and an `own` receiver fits only `fn m(own)`. A method that
+is not `pub` belongs to its package: it satisfies interfaces declared
+in that package and no other, so that a private method cannot be
+called from outside through an interface.
+
+Implementation status: in, except the last rule: an unexported method
+satisfies an interface declared in another package today.
+
+An exported function may name an unexported type in its signature;
+callers outside use values of it and its `pub` methods and fields but
+cannot name it. Struct fields are private unless `pub`, and a struct
+literal outside its package needs every field visible.
+
+### 11.9 The methods behind operators
+
+| Operator | Method | Signature on a type `T` |
+|---|---|---|
+| `==`, `!=` | `equals` | `fn (a: T) equals(b: T) -> bool` |
+| `<`, `<=`, `>`, `>=` | `compare` | `fn (a: T) compare(b: T) -> int`: negative, zero or positive as `a` is below, equal to or above `b` |
+| a `Map` or `Set` key | `hash` | `fn (a: T) hash() -> u64`, with `a.equals(b)` implying `a.hash() == b.hash()` |
+| `+ - * / %` | `add sub mul div rem` | `fn (a: T) add(b: T) -> T` (§3.1) |
+| unary `-` | `neg` | `fn (a: T) neg() -> T` |
+| `{x}` | `format` | `fn (a: T) format() -> string` |
+
+A method with one of these names and another signature is not an
+operator method, and using the operator says which signature it needs.
+
+Implementation status: in, except that the checker only tests that
+`equals` and `compare` exist; another signature reaches the C compiler.
+
+### 11.10 Arithmetic
+
+The operands of a binary arithmetic or bitwise operator have one type,
+the result's, except the count of a shift (below). On integers:
+
+- `+`, `-`, `*` trap when the true result does not fit (§4.3).
+- `/` truncates toward zero: `-7 / 2` is -3. `%` is the remainder of
+  that division, so `(a / b) * b + a % b == a` and the remainder takes
+  the sign of the dividend: `-7 % 2` is -1, `7 % -2` is 1. A divisor
+  of zero traps for both. `T.min / -1` traps; `T.min % -1` is 0.
+- `&`, `|`, `^` and `~` operate on the two's complement bits.
+- `x << n` and `x >> n` take a count of any integer type. A count that
+  is negative, or not below the width of `x`'s type, traps. `<<` drops
+  the bits shifted out and never traps otherwise, as in C, Rust and
+  Go: it is a bit operation, and `u64.checked_mul(x, 1 << n)` is the
+  arithmetic form. `>>` is arithmetic on a signed type, filling with
+  the sign, and logical on an unsigned one.
+- Unary `-` on an unsigned type is an error; there is no unary `+`.
+
+On floats, `+ - * /` are IEEE 754 operations in round-to-nearest-even,
+never contracted (§4.3), and never trap: a division by zero is an
+infinity or a NaN, NaN propagates, and the sign of zero is kept. `%`
+is not defined on floats; `math.fmod` is. There is no access to the
+floating-point environment: rounding mode and exception flags are
+always the defaults.
+
+`&&` and `||` take `bool` operands and evaluate the right one only
+when the left does not decide (SYNTAX §14). `!` is on `bool` only.
+
+### 11.11 Conversions
+
+Every conversion is written. `T(x)` converts to `T`:
+
+| From → to | Rule |
+|---|---|
+| integer → integer | exact; traps when the value does not fit |
+| integer → float | rounds to nearest even; a value beyond the float's range is an infinity; never traps |
+| float → integer | truncates toward zero, then traps when the truncated value does not fit or the source is NaN: `u8(255.9)` is 255 and `u8(-0.9)` is 0 |
+| `f64` → `f32` | rounds to nearest even; a finite value beyond `f32.max` becomes an infinity, NaN stays NaN |
+| `f32` → `f64` | exact |
+| `bool` → integer | 0 or 1 (§4.4) |
+| integer → `rune` | traps outside the scalar values (§11.1) |
+| `rune` → integer | the code point, checked like any integer conversion |
+| fieldless enum → integer | the ordinal (§3.2) |
+| `U` ↔ `type T = U` | a move (§3.3) |
+| `string` ↔ `bytes` | `strings.to_bytes(s)` and `strings.from_bytes(b)`, not `T(x)` (§5.1) |
+
+Anything else, `bool(x)`, `string(n)`, `string(r)`, a pointer to an
+integer, is an error; text is made with f-strings or `strings`. The
+non-trapping forms are `T.truncate(x)` for integers, `T.saturate(x)`
+for integers and floats (NaN to zero), and `T.from_ordinal(n)` for
+enums (§3.2, §4.4).
+
+A constant converted is checked when the program is compiled: an
+untyped float constant never becomes an integer, `int(2.0)` and `let
+n: int = 1e3` included, and an integer constant becoming a float is
+rounded to the nearest, `let f: f64 = 9007199254740993` being
+9007199254740992.
+
+Implementation status: in, except that the float to integer bound is
+checked before the truncation (`u8(-0.9)` traps) and that integer to
+`rune` accepts any value.
+
+### 11.12 Constant expressions
+
+A **constant expression** is made of untyped literals (integer, float,
+rune), the names of package-level `let`s whose initialiser is one, the
+limits `T.max`, `T.min` and `T.epsilon`, parentheses, unary `-` and
+`~`, the binary arithmetic, bitwise and shift operators, and the
+comparisons between them. It is evaluated when the program is compiled
+with the exact arithmetic of §4.2, in every context the expression
+stands in, a `bool` one included, and an error in it (a division by
+zero, a shift count out of range, a value that does not fit where it
+lands) is a compile error, never a trap.
+
+An untyped constant takes its type from where it is used; with nothing
+to say, an integer constant is an `int`, a float constant an `f64`, a
+rune constant a `rune`. A named constant, `let K = 1 << 20`, has the
+type it was given or took, and is no longer untyped; `let M: u8 = 200`
+makes `M + 100` an addition of `u8`s, which does not fit. A rune
+constant is one character: there is no arithmetic on runes, so `'a' +
+1` is refused and the way is `rune(u32('a') + 1)`. A rune constant
+outside the scalar values is an error.
+
+Implementation status: not yet in full. Constants are folded only where
+they land in a number: in a `bool` context, `1 << 70 > 0` is computed at
+run time and traps. A named constant does not take part in the exact
+arithmetic, and a rune constant is not range-checked.
+
+### 11.13 Ranges and `for`
+
+`lo..hi` and `lo..=hi` are written in three places only: as what a
+`for` walks, as the index of a slice expression (`xs[1..n]`, `xs[..]`,
+`xs[k..]`), and as a pattern (SYNTAX §8). A range is not a
+value: it is not bound to a name, passed or returned. Its type is the
+type of its bounds, which have one type, `size` when either is a
+length.
+
+`for v in lo..hi` runs `hi - lo` rounds, none when `lo >= hi`;
+`lo..=hi` runs `hi - lo + 1`, none when `lo > hi`, and ends after
+`hi` without computing `hi + 1`, so `0..=u8.max` is 256 rounds.
+
+`for` walks: a range; an array, a slice or a `List`, each element
+borrowed; a `Map` or `OrderedMap`, `(key, value)` pairs borrowed; a
+`Set`, members borrowed; a channel, values received and owned until it
+is closed and empty; `fields[T]` (§3.1); any value with a method
+`next(mut) -> Option[T]`, each `T` owned. A string is not iterable:
+`strings.runes(s)` and indices are. The loop variable is fresh in each
+round and cannot be assigned. What the loop walks is borrowed for the
+loop (§2.9).
+
+Implementation status: not yet. `..=` up to `T.max` never ends, and the
+checker accepts a range bound to a name, which code generation then
+fails on.
+
+### 11.14 Drop order and `defer`
+
+When a scope ends, what it owns is dropped, and its `defer`s run, in
+the reverse of the order they were declared, interleaved: a `defer`
+written after `let a` and before `let b` runs after `b` is dropped and
+before `a` is. This is true on every exit: falling off the end,
+`return`, `break`, `continue`, `?`, and a panic's unwinding (§7.6).
+
+- A struct drops its fields in declaration order, after its own `drop`
+  has run; a tuple and an array drop their elements first to last; a
+  `List` its elements first to last; an enum the fields of the variant
+  it holds, in order.
+- An assignment drops the value it replaces when the assignment
+  happens, after the right side is evaluated.
+- `let _ = e` and a `_` in a destructuring pattern drop what they match
+  at once.
+- A temporary is dropped at the end of its statement (§2.9).
+- A value moved out is not dropped where it was.
+
+A `defer` or `errdefer` statement is run as it is written when the
+scope exits: its operands are read then, not when the `defer` is
+reached, so `let mut x = 1; defer print(f"{x}"); x = 2` prints 2. This is
+where deox departs from Go. What a pending `defer` names is borrowed by
+it until it runs: such a variable may be assigned but not moved from.
+
+A panic while unwinding, in a destructor or a `defer`, prints its own
+message and aborts the process at once. `os.exit(n)` ends the process
+without running a `defer` or a destructor.
+
+Implementation status: in, except the rule on moves: a variable named
+by a pending `defer` can be moved, and the `defer` then reads what was
+dropped.
+
+### 11.15 Program execution
+
+A program is a package with a function `main`, which takes no
+parameters and returns nothing or `Result[(), E]`. Before `main` runs,
+every package-level value of the program is initialised (§8, §11.17).
+The process ends:
+
+- with status 0 when `main` returns, or returns `Ok`;
+- with status 1 when `main` returns `Err(e)`, after printing `error:`
+  and `e.message()` on standard error, through the whole context of a
+  boxed `Error` (§7.3);
+- by `SIGABRT`, after the panic's message and trace (§7.6), when any
+  task panics;
+- with status `n % 256` when a task calls `os.exit(n)`.
+
+When `main` returns, the process ends whatever the other tasks are
+doing: they are not waited for, and nothing of theirs is dropped. A
+program that must wait for its tasks waits for them, with a channel or
+a `sync.WaitGroup`.
+
+Implementation status: in, except that an `E` other than `Error` prints
+`error` alone, without its `message()`.
+
+### 11.16 Runtime panics
+
+These are all the conditions that panic in safe code, with the message
+that opens the report (§7.6):
+
+| Condition | Message |
+|---|---|
+| index outside an array, a slice, a `List` or a string | `index out of range` |
+| slice bounds outside, or reversed | `slice bounds out of range` |
+| `m[k]` read on a key that is not there | `key not found` |
+| `+ - *` or negation that does not fit | `integer overflow in OP` |
+| integer division or remainder by zero | `division by zero` |
+| `T.min / -1` | `integer overflow in /` |
+| shift count negative or too large | `shift count out of range` |
+| `T(x)` that does not fit, NaN to an integer | `value does not fit in conversion` |
+| send on a closed channel | `send on closed channel` |
+| closing a closed channel | `close of closed channel` (not yet: see below) |
+| every task waiting and nothing able to wake one | `every task is waiting, and nothing can wake one: a deadlock` |
+| a change through one handle while a borrow through another lives (§2.9) | `exclusivity violation: ...` |
+| `copy()` of a lent interface value whose type cannot be copied (§3.1) | `copy of an interface value that borrows a value whose type cannot be copied: ...` |
+| a `sync.WaitGroup` count below zero | `wait group count went negative` |
+| a C callback that would wait | `a callback from C cannot wait: ...` |
+| no memory for a new task's stack | `cannot allocate a task stack` |
+| stack exhausted | `stack overflow` |
+| memory exhausted | `out of memory` |
+| `panic(msg)`, `x or panic(msg)`, `assert(c, msg)` | the message given |
+
+Implementation status: in, except two: closing a closed channel does
+nothing, and a program whose only task is `main`, waiting on a channel
+no one else holds, hangs instead of reporting the deadlock. A frame
+larger than the stack's guard margin (64 KiB) is not probed, so it
+overflows the stack without the `stack overflow` panic.
+
+### 11.17 Initialisation inside a package
+
+§8 orders packages: a package is initialised after everything it
+imports, and two packages that do not import each other in any order.
+Inside a package, the package-level values are initialised in the
+order of their files' names, bytewise, and in each file in the order
+they are declared. A value that is static data or a constant (§8) is
+there before any initialiser runs.
+
+An initialiser may read only values initialised before it: one
+declared above it in its file, or in a file whose name sorts before.
+It may call functions, and what those functions read, through any
+chain of calls, is held to the same rule. A read of a value not yet
+initialised is a compile error that names the value and the chain of
+calls that reaches it. There is no `init` function; a value whose
+initialiser has to do work calls a function.
+
+Implementation status: not yet. Only a read written in the initialiser
+itself is refused; one through a function reads memory that is not yet
+a value of its type.
+
+### 11.18 Memory model
+
+A task sees its own operations in the order written. Between tasks,
+an operation is ordered before another, and so is seen by it, only
+through one of these edges:
+
+- `spawn` is before the start of the task it spawns;
+- a send on a channel is before the receive that takes that value
+  completes;
+- `close` of a channel is before a receive that yields `None` because
+  of it;
+- a receive from an unbuffered channel is before the send it pairs
+  with completes;
+- `sync.Mutex`: the end of one `lock` call's closure is before the
+  start of the next one's;
+- `WaitGroup.done()` is before the return of the `wait()` it releases;
+- `sync.Once`: the call that runs is before every call's return;
+- `sync.atomic` operations are sequentially consistent with each
+  other.
+
+Safe code cannot race on owned data: a value is in one task at a time
+(§6.3). The one place two tasks reach the same memory without one of
+these edges is a package-level `let mut` of a trivially copyable type
+(§8). Each machine word of it is read and written atomically, with no
+ordering, so a reader sees for each word some value that was written to
+it, and a value of several words may mix two writes; nothing is
+undefined, and a program that needs more uses a channel, a lock or an
+atomic.
+
+Implementation status: not yet. A package-level `let mut` is an ordinary C
+global, and a race on it is undefined behaviour for the C compiler,
+which hoists a load out of a loop that waits on another task's store.
+
+### 11.19 Unsafe code
+
+Inside `unsafe`, and only there, a program may: dereference a raw
+pointer `*p`, read and write a field through one, `p.f`; take `&x` as a
+raw pointer; write `nil` and compare a pointer with it; call an
+`extern` function or a C function pointer; and convert pointer types
+with `ffi.as_ptr` and `ffi.as_void`. There is no pointer arithmetic, no
+indexing of a pointer and no conversion between a pointer and an
+integer: an array is passed as a pointer to its first element and a
+length, and a C helper does what more is needed.
+
+The behaviour is undefined, and the language promises nothing about
+the rest of the program, when unsafe code: dereferences a pointer that
+is `nil`, dangling, misaligned or out of its object; writes through a
+pointer to something reached by a live borrow; races with another task
+on memory one of them writes; or makes a value its type does not
+allow, a `bool` other than 0 or 1, a `rune` that is not a scalar
+value, an enum tag that names no variant, a handle or string not made
+by the runtime. A C function called is held to what its own
+documentation allows.
+
+The generated C is compiled with `-fno-strict-aliasing`, so that a
+pointer converted with `ffi.as_ptr` may read what another type wrote.
+
+Implementation status: in, except the last paragraph: the flag is not
+passed today. There is no way yet to ask a type's size, alignment or a
+field's offset, which FFI code needs; until there is, it is spelled as
+a number (SYNTAX §12).
+
+### 11.20 Layout and foreign types
+
+Only these types have a layout the language fixes, and only they may
+appear in an `@c` struct, as a parameter or result of an `extern "c"`
+function, or behind a raw pointer passed to C: the integer and float
+types (as the C types of the same width), `bool` (as C's `_Bool`),
+`rune` (as `uint32_t`), the types of `ffi`, raw pointers, `extern "c"`
+function pointers, `@c` structs, and fixed arrays of these, which C
+receives as a pointer. An `@c` struct is laid out as C lays out the
+struct with the same members in the same order. Everything else,
+strings, collections, handles, enums, tuples, plain structs, has a
+layout of the implementation's choosing, which a program cannot
+observe in safe code and may not depend on in unsafe code.
+
+Implementation status: not yet. The checker accepts any type in an `@c`
+struct and in an `extern "c"` signature. A package cannot yet be built
+as a library with a C interface (§9.1).
+
+### 11.21 Implementation limits
+
+A conforming implementation accepts at least the following, and
+reports an error, never a crash or a hang, beyond what it accepts:
+
+| Limit | At least |
+|---|---|
+| bits of an untyped constant during evaluation | 512 |
+| decimal exponent of a float literal | ±10000 |
+| frames printed by a panic | 64 |
+| frame of one function | any; a frame larger than the stack's guard margin is probed |
+
+The depth to which generic instantiations may nest is limited, and an
+implementation says what its limit is; going past it is an error at
+the call that does.
+
+Implementation status: not yet in full. Polymorphic recursion, `fn
+f[T](x: own T) { f((x, 1)) }`, instantiates without end instead of
+reporting the depth.
+
+### 11.22 What the language does not have
+
+So that no implementation adds them by accident: `goto`; `fallthrough`
+between `match` arms; a switch on the type of an interface value
+(an interface value is not taken apart; a function that needs the
+concrete type takes it); `loop` or a block with a label as a value, and
+`break` with a value; labels on anything but a loop; `++` and `--`;
+assignment as an expression; the ternary operator; implicit numeric
+conversions; null outside `unsafe`; exceptions and catching a panic;
+inheritance; function overloading; default method bodies in
+interfaces; methods on another package's types; macros.
+
+Every value computed must be used: an expression statement whose
+value is not `()` or `never` is an error, a `Result` among them (§7.5),
+and `discard e` says that it is meant.
+
+## 12. Open questions
 
 Every inner-workings question raised so far is settled. Four real
 programs, the word counter, the HTTP server, the Lisp interpreter and

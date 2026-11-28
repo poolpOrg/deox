@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>encoding/base64 · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package base64</h1>
+<p><code>import &quot;encoding/base64&quot;</code></p>
+<p>Base64 text for bytes, the standard alphabet with padding (RFC 4648).</p>
+<pre><code>base64.encode(&#34;hi&#34;)        // &#34;aGk=&#34;
+base64.decode(&#34;aGk=&#34;)      // Some(&#34;hi&#34;)</code></pre>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#encode"><code>pub fn encode(s: string) -&gt; string</code></a></li>
+<li><a href="#decode"><code>pub fn decode(s: string) -&gt; Option[string]</code></a></li>
+</ul>
+<h2>Functions</h2>
+<h3 id="encode"><a href="#encode">fn encode</a></h3>
+<pre>pub fn encode(s: string) -&gt; string</pre>
+<p>The base64 text of the bytes of s, padded with <code>=</code> to a multiple of
+four characters, without line breaks. An empty s gives &#34;&#34;.</p>
+<h3 id="decode"><a href="#decode">fn decode</a></h3>
+<pre>pub fn decode(s: string) -&gt; <a href="prelude.html#Option">Option</a>[string]</pre>
+<p>The bytes of a base64 string; None when the text is not valid,
+including a length that is not a multiple of four.</p>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

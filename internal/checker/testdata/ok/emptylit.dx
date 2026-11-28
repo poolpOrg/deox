@@ -1,11 +1,11 @@
 fn total(xs: []int) -> int {
-    mut n = 0
+    let mut n = 0
     for x in xs { n += x }
     return n
 }
 
 fn join(parts: []string, sep: string) -> string {
-    mut out = ""
+    let mut out = ""
     for p in parts {
         if out.len() > 0 { out = out + sep }
         out = out + p
@@ -28,7 +28,7 @@ fn empty() -> [0]string {
 
 fn main() {
     let e: [0]int = []
-    mut v: [0]int = [0]int{}
+    let mut v: [0]int = [0]int{}
     v = []
     let h = Holder{ none: [], n: 2 }
     print(f"{e.len()} {v.len()} {total(e)} {total([])} {total([1, 2])} {h.none.len()} {h.n}")

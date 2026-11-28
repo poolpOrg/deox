@@ -33,7 +33,7 @@ fn next_id(n: mut int) -> int {
 }
 
 fn index_forms() {
-    mut m = Map[int, Stats]()
+    let mut m = Map[int, Stats]()
     m[1] = Stats{ served: 0, names: List[string]() }
     m[1].served += 1
     m[1].served += 1
@@ -45,7 +45,7 @@ fn index_forms() {
     print(f"{s.names[1]} {s.served}")
 
     // The key of a lookup is borrowed; the key of a store moves in.
-    mut counts = Map[string, int]()
+    let mut counts = Map[string, int]()
     for w in ["a", "b", "a", "c", "a"] {
         if counts.contains(w) { counts[w] += 1 } else { counts[w.copy()] = 1 }
     }
@@ -53,8 +53,8 @@ fn index_forms() {
     print(f"{counts["a"]} {counts["b"]} {counts["c"]} {counts[f"{"b"}"]} {counts.len()}")
 
     // An index is evaluated once.
-    mut n = 0
-    mut byn = Map[int, int]()
+    let mut n = 0
+    let mut byn = Map[int, int]()
     byn[1] = 100
     byn[2] = 200
     byn[next_id(&n)] += 5
@@ -62,12 +62,12 @@ fn index_forms() {
     print(f"{byn[1]} {byn[2]} {n}")
 
     // A map of maps, and a map in a struct behind mut.
-    mut grid = Map[int, Map[int, int]]()
+    let mut grid = Map[int, Map[int, int]]()
     grid[3] = Map[int, int]()
     grid[3][4] = 1
     grid[3][4] += 41
     print(f"{grid[3][4]} {grid[3].len()}")
-    mut r = Registry{ by_id: Map[int, Stats]() }
+    let mut r = Registry{ by_id: Map[int, Stats]() }
     r.by_id[5] = Stats{ served: 0, names: List[string]() }
     r.serve(5, "zed")
     r.serve(5, "yan")
@@ -82,7 +82,7 @@ fn index_forms() {
 }
 
 fn drops() {
-    mut louds = Map[string, Loud]()
+    let mut louds = Map[string, Loud]()
     louds["x"] = Loud{ name: "first" }
     louds["x"] = Loud{ name: "second" }
     louds["x"].name = "third"
@@ -101,11 +101,11 @@ fn drops() {
 }
 
 fn method_forms() {
-    mut m = Map[string, Stats]()
+    let mut m = Map[string, Stats]()
     print(f"{m.update("a", fn(s) { s.served += 1 })}")
     m.upsert("a", Stats{ served: 0, names: List[string]() }, fn(s) { s.served += 1 })
     m.upsert("a", Stats{ served: 50, names: List[string]() }, fn(s) { s.served += 1 })
-    mut seen = 0
+    let mut seen = 0
     let ok = m.update("a", fn(s) {
         s.names.push("x")
         seen = s.served
@@ -113,11 +113,11 @@ fn method_forms() {
     print(f"{ok} {seen} {m["a"].names.len()} {m.len()}")
 
     // Growth while counting: every value survives the rehashes.
-    mut counts = Map[int, int]()
+    let mut counts = Map[int, int]()
     for i in 0..3000 {
         counts.upsert(i % 1000, 0, fn(c) { c += 1 })
     }
-    mut total = 0
+    let mut total = 0
     for v in counts.values() { total += v }
     print(f"{counts.len()} {total} {counts[999]}")
     counts.clear()
@@ -125,7 +125,7 @@ fn method_forms() {
     counts[1] = 1
     print(f"{counts[1]}")
 
-    mut om = ordered_map[string, Stats]()
+    let mut om = ordered_map[string, Stats]()
     print(f"{om.update("k", fn(s) { s.served += 1 })}")
     om.upsert("k", Stats{ served: 0, names: List[string]() }, fn(s) { s.served += 1 })
     om.upsert("j", Stats{ served: 10, names: List[string]() }, fn(s) { s.names.push("jay") })
@@ -138,17 +138,17 @@ fn method_forms() {
 }
 
 fn list_forms() {
-    mut xs = List[string]()
+    let mut xs = List[string]()
     print(f"{xs.first() or "none"} {xs.last() or "none"}")
     for w in ["a", "b", "c", "d", "e"] { xs.push(w.copy()) }
     print(f"{xs.first() or "none"} {xs.last() or "none"} {xs.index_of("c") or 99} {xs.index_of("z") or 99}")
     xs.reverse()
-    mut more = List[string]()
+    let mut more = List[string]()
     more.push("x")
     more.push("y")
     xs.extend(more)
     xs.extend(List[string]())
-    mut line = strbuf()
+    let mut line = strbuf()
     for x in xs { line.push(x) }
     print(line.into_string())
     xs.truncate(3)

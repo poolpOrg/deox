@@ -28,7 +28,7 @@ fn run_value[F: fn(own R, own chan int) + shareable + copyable](f: own F, r: own
 
 fn main() {
     let out = chan int(8)
-    mut r = R{ parts: List[string](), n: 7 }
+    let mut r = R{ parts: List[string](), n: 7 }
     r.parts.push("x".copy())
     run_value(show, r, out.copy())
     print(f"{<-out or -1}")
@@ -38,7 +38,7 @@ fn main() {
     // The function is still the caller's after the spawn.
     f(R{ parts: List[string](), n: 21 }, out.copy())
     print(f"{<-out or -1}")
-    mut n = 30
+    let mut n = 30
     let g = twice
     spawn g(n, out.copy())
     n = 99

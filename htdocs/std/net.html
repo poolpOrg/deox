@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>net · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package net</h1>
+<p><code>import &quot;net&quot;</code></p>
+<p>TCP and UDP sockets. An address is &#34;host:port&#34;, the host a name, an
+IPv4 address, or an IPv6 address in brackets as a URL writes it,
+&#34;[::1]:8080&#34;; an empty host is every IPv4 interface and &#34;[::]&#34; every
+IPv6 one. Without brackets nothing says which colon of an IPv6
+address ends it, so a bare one is refused, with or without a port,
+as is anything else in brackets. The port is decimal, 0 to 65535.
+Addresses come back in the same form, so what addr() prints can be
+dialed. A malformed address fails with Other(EINVAL), &#34;Invalid
+argument&#34;; a name that does not resolve is NotFound.</p>
+<p>Waiting for a connection or for data parks the task, never its
+worker thread. A host name is looked up with the system&#39;s resolver,
+which blocks, on a thread of its own: the task parks for that too,
+and dial_until&#39;s stop channel ends the wait for a name server that
+does not answer.</p>
+<pre><code>let l = net.listen(&#34;127.0.0.1:8080&#34;)?
+let conn = l.accept()?
+let c = net.dial(&#34;example.com:80&#34;)?
+let six = net.dial(&#34;[2001:db8::1]:80&#34;)?</code></pre>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#split_host_port"><code>pub fn split_host_port(addr: string) -&gt; Option[(string, string)]</code></a></li>
+<li><a href="#join_host_port"><code>pub fn join_host_port(host: string, port: int) -&gt; string</code></a></li>
+<li><a href="#listen"><code>pub fn listen(addr: string) -&gt; Result[Listener, io.Error]</code></a></li>
+<li><a href="#retry_pause"><code>pub fn retry_pause(last: time.Duration) -&gt; time.Duration</code></a></li>
+<li><a href="#dial"><code>pub fn dial(addr: string) -&gt; Result[Conn, io.Error]</code></a></li>
+<li><a href="#dial_until"><code>pub fn dial_until(addr: string, stop: chan ()) -&gt; Result[Conn, io.Error]</code></a></li>
+<li><a href="#dial_ctx"><code>pub fn dial_ctx(addr: string, ctx: context.Context) -&gt; Result[Conn, io.Error]</code></a></li>
+<li><a href="#bind_udp"><code>pub fn bind_udp(addr: string) -&gt; Result[Udp, io.Error]</code></a></li>
+<li><a href="#Listener"><code>pub struct Listener { }</code></a>
+<ul>
+<li><a href="#Listener.accept"><code>pub fn (l: Listener) accept() -&gt; Result[Conn, io.Error]</code></a></li>
+<li><a href="#Listener.accept_retry"><code>pub fn (l: Listener) accept_retry() -&gt; Result[Conn, io.Error]</code></a></li>
+<li><a href="#Listener.addr"><code>pub fn (l: Listener) addr() -&gt; string</code></a></li>
+<li><a href="#Listener.set_stop"><code>pub fn (l: mut Listener) set_stop(stop: chan ())</code></a></li>
+</ul>
+</li>
+<li><a href="#Conn"><code>pub struct Conn { }</code></a>
+<ul>
+<li><a href="#Conn.read"><code>pub fn (c: Conn) read(max: size) -&gt; Result[string, io.Error]</code></a></li>
+<li><a href="#Conn.write"><code>pub fn (c: Conn) write(data: string) -&gt; Result[(), io.Error]</code></a></li>
+<li><a href="#Conn.set_stop"><code>pub fn (c: mut Conn) set_stop(stop: chan ())</code></a></li>
+<li><a href="#Conn.close_write"><code>pub fn (c: Conn) close_write()</code></a></li>
+<li><a href="#Conn.close"><code>pub fn (c: own Conn) close()</code></a></li>
+</ul>
+</li>
+<li><a href="#Udp"><code>pub struct Udp { }</code></a>
+<ul>
+<li><a href="#Udp.addr"><code>pub fn (u: Udp) addr() -&gt; string</code></a></li>
+<li><a href="#Udp.send_to"><code>pub fn (u: Udp) send_to(data: string, addr: string) -&gt; Result[(), io.Error]</code></a></li>
+<li><a href="#Udp.recv_from"><code>pub fn (u: Udp) recv_from(max: size) -&gt; Result[(string, string), io.Error]</code></a></li>
+<li><a href="#Udp.close"><code>pub fn (u: own Udp) close()</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Functions</h2>
+<h3 id="split_host_port"><a href="#split_host_port">fn split_host_port</a></h3>
+<pre>pub fn split_host_port(addr: string) -&gt; <a href="prelude.html#Option">Option</a>[(string, string)]</pre>
+<p>The host and the port of &#34;host:port&#34;, as text, the host without the
+brackets of an IPv6 address. None for what listen and dial refuse:
+no colon, an IPv6 address without brackets, brackets around
+something else, or a port that is not a number up to 65535. The
+port may be empty, which listen takes as 0.</p>
+<h3 id="join_host_port"><a href="#join_host_port">fn join_host_port</a></h3>
+<pre>pub fn join_host_port(host: string, port: int) -&gt; string</pre>
+<p>&#34;host:port&#34; from its parts, with brackets around a host that holds
+a colon, an IPv6 address: what listen and dial read.</p>
+<h3 id="listen"><a href="#listen">fn listen</a></h3>
+<pre>pub fn listen(addr: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Listener">Listener</a>, <a href="io.html#Error">io.Error</a>]</pre>
+<p>Listens on &#34;host:port&#34;, or &#34;[v6]:port&#34;. Port 0 picks a free port;
+addr() tells which.</p>
+<h3 id="retry_pause"><a href="#retry_pause">fn retry_pause</a></h3>
+<pre>pub fn retry_pause(last: <a href="time.html#Duration">time.Duration</a>) -&gt; <a href="time.html#Duration">time.Duration</a></pre>
+<p>The pause before trying again after a temporary failure, given the
+last one: 5 ms after none, then twice as long each time, a second
+at most.</p>
+<h3 id="dial"><a href="#dial">fn dial</a></h3>
+<pre>pub fn dial(addr: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Conn">Conn</a>, <a href="io.html#Error">io.Error</a>]</pre>
+<p>Connects to &#34;host:port&#34;, or &#34;[v6]:port&#34;.</p>
+<h3 id="dial_until"><a href="#dial_until">fn dial_until</a></h3>
+<pre>pub fn dial_until(addr: string, stop: chan ()) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Conn">Conn</a>, <a href="io.html#Error">io.Error</a>]</pre>
+<p>Connects, giving up with io.Error.Cancelled once stop receives or
+closes; the connection keeps watching stop (set_stop).</p>
+<h3 id="dial_ctx"><a href="#dial_ctx">fn dial_ctx</a></h3>
+<pre>pub fn dial_ctx(addr: string, ctx: <a href="context.html#Context">context.Context</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Conn">Conn</a>, <a href="io.html#Error">io.Error</a>]</pre>
+<p>dial_until with a context&#39;s done channel.</p>
+<h3 id="bind_udp"><a href="#bind_udp">fn bind_udp</a></h3>
+<pre>pub fn bind_udp(addr: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Udp">Udp</a>, <a href="io.html#Error">io.Error</a>]</pre>
+<p>Binds a UDP socket to &#34;host:port&#34; or &#34;[v6]:port&#34;; port 0 picks a
+free one.</p>
+<h2>Types</h2>
+<h3 id="Listener"><a href="#Listener">struct Listener</a></h3>
+<pre>@shareable
+pub struct Listener { }</pre>
+<p>A listening TCP socket; closed when dropped.</p>
+<h4 id="Listener.accept"><a href="#Listener.accept">fn (Listener) accept</a></h4>
+<div class="method">
+<pre>pub fn (l: <a href="#Listener">Listener</a>) accept() -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Conn">Conn</a>, <a href="io.html#Error">io.Error</a>]</pre>
+<p>Waits for a connection; one accepted watches the listener&#39;s stop
+channel too. A connection that its peer gave up before it was
+accepted is passed over, not reported. An error that is_temporary()
+(the process is out of file descriptors, say) leaves the listener
+as good as it was: accept_retry is the accept of a loop that should
+outlive it.</p>
+</div>
+<h4 id="Listener.accept_retry"><a href="#Listener.accept_retry">fn (Listener) accept_retry</a></h4>
+<div class="method">
+<pre>pub fn (l: <a href="#Listener">Listener</a>) accept_retry() -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Conn">Conn</a>, <a href="io.html#Error">io.Error</a>]</pre>
+<p>accept for a loop that serves until it is stopped: a temporary
+failure (io.Error.is_temporary) is waited out, with the pauses of
+retry_pause, and what is returned is a connection or the error that
+ends the loop: Cancelled once the stop channel has fired, which is
+noticed between two tries, or whatever says the listener is broken.</p>
+</div>
+<h4 id="Listener.addr"><a href="#Listener.addr">fn (Listener) addr</a></h4>
+<div class="method">
+<pre>pub fn (l: <a href="#Listener">Listener</a>) addr() -&gt; string</pre>
+<p>The address the listener is bound to, as &#34;ip:port&#34; with the real
+port when 0 was asked for and an IPv6 address in brackets, so it
+can be dialed as it is; &#34;&#34; if the system cannot tell.</p>
+</div>
+<h4 id="Listener.set_stop"><a href="#Listener.set_stop">fn (Listener) set_stop</a></h4>
+<div class="method">
+<pre>pub fn (l: mut <a href="#Listener">Listener</a>) set_stop(stop: chan ())</pre>
+<p>From now on accept() fails with io.Error.Cancelled once stop
+receives or closes; a context&#39;s done() is the usual channel.</p>
+</div>
+<h3 id="Conn"><a href="#Conn">struct Conn</a></h3>
+<pre>@shareable
+pub struct Conn { }</pre>
+<p>A TCP connection; closed when dropped.</p>
+<h4 id="Conn.read"><a href="#Conn.read">fn (Conn) read</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Conn">Conn</a>) read(max: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
+<p>Reads up to max bytes, parking the task until some arrive; an
+empty string means the peer closed. A max of 0 reads nothing and
+returns &#34;&#34; at once, closed or not (io.Reader).</p>
+</div>
+<h4 id="Conn.write"><a href="#Conn.write">fn (Conn) write</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Conn">Conn</a>) write(data: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
+<p>Sends all of data, parking the task while the peer is slow to take
+it. An error leaves an unknown part of data sent.</p>
+</div>
+<h4 id="Conn.set_stop"><a href="#Conn.set_stop">fn (Conn) set_stop</a></h4>
+<div class="method">
+<pre>pub fn (c: mut <a href="#Conn">Conn</a>) set_stop(stop: chan ())</pre>
+<p>From now on a read or write that would wait fails with
+io.Error.Cancelled once stop receives or closes.</p>
+</div>
+<h4 id="Conn.close_write"><a href="#Conn.close_write">fn (Conn) close_write</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Conn">Conn</a>) close_write()</pre>
+<p>Ends this side&#39;s sending and keeps the connection: the peer reads
+what was written and then the end, and what it still sends can be
+read. A side that has said its last word while the peer is still
+talking does this, reads until the peer is done, and closes: a
+close over bytes nobody read makes the system reset the connection,
+and a reset can destroy the last word on its way.</p>
+</div>
+<h4 id="Conn.close"><a href="#Conn.close">fn (Conn) close</a></h4>
+<div class="method">
+<pre>pub fn (c: own <a href="#Conn">Conn</a>) close()</pre>
+<p>Closes the connection now instead of when it is dropped.</p>
+</div>
+<h3 id="Udp"><a href="#Udp">struct Udp</a></h3>
+<pre>@shareable
+pub struct Udp { }</pre>
+<p>A UDP socket; closed when dropped.</p>
+<h4 id="Udp.addr"><a href="#Udp.addr">fn (Udp) addr</a></h4>
+<div class="method">
+<pre>pub fn (u: <a href="#Udp">Udp</a>) addr() -&gt; string</pre>
+<p>The address the socket is bound to, as &#34;ip:port&#34; with the real port
+when 0 was asked for and an IPv6 address in brackets; &#34;&#34; if the
+system cannot tell.</p>
+</div>
+<h4 id="Udp.send_to"><a href="#Udp.send_to">fn (Udp) send_to</a></h4>
+<div class="method">
+<pre>pub fn (u: <a href="#Udp">Udp</a>) send_to(data: string, addr: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
+<p>Sends one datagram to &#34;host:port&#34; or &#34;[v6]:port&#34;.</p>
+</div>
+<h4 id="Udp.recv_from"><a href="#Udp.recv_from">fn (Udp) recv_from</a></h4>
+<div class="method">
+<pre>pub fn (u: <a href="#Udp">Udp</a>) recv_from(max: size) -&gt; <a href="prelude.html#Result">Result</a>[(string, string), <a href="io.html#Error">io.Error</a>]</pre>
+<p>Receives one datagram of up to max bytes, with the sender&#39;s
+&#34;ip:port&#34;, in the form send_to takes; a longer datagram is cut. A
+max of 0 is taken as 1: a datagram is always received.</p>
+</div>
+<h4 id="Udp.close"><a href="#Udp.close">fn (Udp) close</a></h4>
+<div class="method">
+<pre>pub fn (u: own <a href="#Udp">Udp</a>) close()</pre>
+<p>Closes the socket now instead of when it is dropped.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

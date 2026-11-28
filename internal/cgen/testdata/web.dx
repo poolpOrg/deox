@@ -19,7 +19,7 @@ import "sync"
 import "net/websocket"
 
 fn echo(conn: own websocket.Conn) {
-    mut c = conn
+    let mut c = conn
     loop {
         let m = c.read() or break
         c.write(m) or break
@@ -29,14 +29,14 @@ fn echo(conn: own websocket.Conn) {
 fn handle(req: http.Request) -> http.Response {
     let p = req.path()
     if p == "/ws" {
-        mut o = websocket.options()
+        let mut o = websocket.options()
         o.compression = true
         o.max_message = 8 << 20
         o.max_frame = 8 << 20
         return websocket.upgrade(req, o, echo)
     }
     if p == "/echo" {
-        mut r = http.typed(200, "application/octet-stream", req.body)
+        let mut r = http.typed(200, "application/octet-stream", req.body)
         r.headers.set("X-Proto", req.proto)
         return r
     }
@@ -47,7 +47,7 @@ fn handle(req: http.Request) -> http.Response {
 fn serve() -> Result[(), Error] {
     let l = net.listen("127.0.0.1:0")?
     print(f"listening {l.addr()}")
-    mut cfg = http2.server()
+    let mut cfg = http2.server()
     cfg.http.limits.max_body = 8 << 20
     cfg.serve(l, http.fn_handler(handle))?
     return Ok(())
@@ -65,18 +65,18 @@ fn show(m: websocket.Message) -> string {
 }
 
 fn ws(target: string) -> Result[(), Error] {
-    mut o = websocket.options()
+    let mut o = websocket.options()
     o.compression = true
     o.max_message = 8 << 20
     o.max_frame = 8 << 20
-    mut c = websocket.dial(target, o)?
+    let mut c = websocket.dial(target, o)?
     check("compressed", c.is_compressed())
     c.write_text("hello, κόσμε")?
     check("text", show(c.read()?) == "T:hello, κόσμε")
     let blob = rand.bytes(300000) + strings.repeat("z", 700000)
     c.write_binary(blob)?
     check("binary of 1 MB", show(c.read()?) == "B:" + blob)
-    mut w = c.text_writer()?
+    let mut w = c.text_writer()?
     for _ in 0..40 { w.write("a part of a longer message; ")? }
     w.close()?
     check("a message in 40 frames", show(c.read()?) == "T:" + strings.repeat("a part of a longer message; ", 40))
@@ -84,7 +84,7 @@ fn ws(target: string) -> Result[(), Error] {
     c.write_text("after the ping")?
     check("ping answered", show(c.read()?) == "T:after the ping" && c.pongs() == 1)
     for i in 0..100 { c.write_text(f"m{i}")? }
-    mut in_order = true
+    let mut in_order = true
     for i in 0..100 {
         if show(c.read()?) != f"T:m{i}" { in_order = false }
     }

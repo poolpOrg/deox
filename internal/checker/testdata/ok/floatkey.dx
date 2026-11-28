@@ -10,23 +10,23 @@ struct Point {
 fn main() {
     let zero = 0.0
     let neg = -zero
-    mut m = Map[f64, string]()
+    let mut m = Map[f64, string]()
     m.insert(zero, "zero")
     print(f"{m.get(neg) or "missing"} {m.contains(neg)} {neg == zero}")
     m.insert(neg, "negative zero")
     print(f"{m.len()} {m.get(zero) or "missing"}")
 
-    mut pairs = Map[(f64, int), int]()
+    let mut pairs = Map[(f64, int), int]()
     pairs.insert((zero, 1), 10)
     pairs.insert((neg, 1), 11)
     print(f"{pairs.len()} {pairs.get((zero, 1)) or 0}")
 
-    mut points = Set[Point]()
+    let mut points = Set[Point]()
     points.insert(Point{ x: zero, y: neg })
     points.insert(Point{ x: neg, y: zero })
     print(f"{points.len()} {points.contains(Point{ x: 0.0, y: 0.0 })}")
 
-    mut small = Map[f32, int]()
+    let mut small = Map[f32, int]()
     small.insert(f32(zero), 1)
     small.insert(f32(neg), 2)
     print(f"{small.len()} {small.get(0.0) or 0}")
@@ -35,7 +35,7 @@ fn main() {
     m.insert(nan, "first")
     m.insert(nan, "second")
     print(f"{m.len()} {m.contains(nan)} {m.get(nan) or "never found"}")
-    mut nans = 0
+    let mut nans = 0
     for (k, _) in m {
         if k != k { nans += 1 }
     }

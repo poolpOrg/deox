@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>examples/http.dx · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../index.html">deox</a> › examples › <b>http.dx</b></nav>
+<main>
+<p class="actions"><a class="btn" href="http.dx" download>Download</a></p>
+<pre class="code source" data-lang="dx">// An HTTP server and a client for it, in one program. The server hands
+// each request to a copy of the handler, so the hit counter lives in a
+// task of its own that answers over channels: that is how shared state
+// crosses tasks here.
+import "net/http"
+import "net"
+import "strings"
+
+enum Msg {
+    Hit
+    Get(chan int)
+}
+
+fn stats(inbox: own chan Msg) {
+    mut hits = 0
+    loop {
+        let m = &lt;-inbox or break
+        match m {
+            Hit        =&gt; { hits += 1 }
+            Get(reply) =&gt; { reply &lt;- hits }
+        }
+    }
+}
+
+struct Site : http.Handler {
+    inbox: chan Msg
+}
+
+fn (s: Site) handle(req: http.Request) -&gt; http.Response {
+    s.inbox &lt;- Hit
+    let p = req.path()
+    if req.method == "POST" {
+        return http.response(200, strings.to_upper(req.body))
+    }
+    if p == "/" {
+        return http.response(200, "hello from deoxlang")
+    }
+    if strings.starts_with(p, "/echo/") {
+        return http.response(200, p[6..])
+    }
+    if p == "/stats" {
+        let reply = chan int(1)
+        s.inbox &lt;- Get(reply.copy())
+        return http.response(200, f"{&lt;-reply or 0}")
+    }
+    return http.response(404, "not found")
+}
+
+fn main() -&gt; Result[(), Error] {
+    let inbox = chan Msg(64)
+    spawn stats(inbox.copy())
+    let l = net.listen("127.0.0.1:0")?
+    let base = "http://" + l.addr()
+    spawn http.serve(l, Site{ inbox: inbox.copy() })
+
+    for path in ["/", "/echo/ping", "/nope", "/stats"] {
+        let r = http.get(base + path)?
+        print(f"{r.status} {r.reason}: {r.body}")
+    }
+    let r = http.post(base + "/shout", "text/plain", "quiet words")?
+    print(f"{r.status} {r.reason}: {r.body} ({r.headers.get("content-type") or "?"})")
+    return Ok
+}
+</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

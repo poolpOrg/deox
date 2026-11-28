@@ -273,6 +273,9 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "prelude..swap":
 		// Bits change places: nothing is copied, nothing is dropped.
 		body = fmt.Sprintf("%s t = *p_a; *p_a = *p_b; *p_b = t;", g.cType(sig.Params[0].Type))
+	case "prelude..declassify":
+		// A secret has the representation of what it holds.
+		body = "return p_s;"
 	case "prelude..replace":
 		body = fmt.Sprintf("%s old = *p_place; *p_place = p_v; return old;", g.cType(sig.Params[0].Type))
 	case "prelude.List.swap":
@@ -346,7 +349,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = fmt.Sprintf("int fd; int e = dx_rt_open_with(p_path, p_o.m_read, p_o.m_write, p_o.m_append, p_o.m_create, p_o.m_create_new, p_o.m_truncate, p_o.m_mode, &fd);\n\t%s\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = (%s){ fd } } };", g.errReturn(rt), g.cType(rt), g.cType(rt.Args[0]))
 	case "os.File.seek":
 		rt := sig.Result.(*types.Named)
-		body = fmt.Sprintf("dx_u64 pos; int e = dx_rt_seek(self.fd, p_offset, (int)p_whence.tag, &pos);\n\t%s\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = pos } };", g.errReturn(rt), g.cType(rt))
+		body = fmt.Sprintf("dx_u64 pos; int e = dx_rt_seek(self.fd, p_off, (int)p_whence.tag, &pos);\n\t%s\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = pos } };", g.errReturn(rt), g.cType(rt))
 	case "os.File.read_at":
 		rt := sig.Result.(*types.Named)
 		body = fmt.Sprintf("dx_string s; int e = dx_rt_pread(self.fd, p_max, p_offset, &s);\n\t%s\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = s } };", g.errReturn(rt), g.cType(rt))

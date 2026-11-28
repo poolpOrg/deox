@@ -59,8 +59,8 @@ fn le_len(xs: List[int], i: size) -> int {
     return 0
 }
 fn walk(xs: List[int]) -> int {
-    mut i: size = 0
-    mut sum = 0
+    let mut i: size = 0
+    let mut sum = 0
     while i < xs.len() {
         sum += xs[i]                            // proven
         i += 1
@@ -69,8 +69,8 @@ fn walk(xs: List[int]) -> int {
     return sum
 }
 fn grows(n: size) -> int {
-    mut xs = List.filled(n, 1)
-    mut sum = 0
+    let mut xs = List.filled(n, 1)
+    let mut sum = 0
     for i in 0..xs.len() {
         sum += xs[i]                            // checked
         xs.push(2)
@@ -78,8 +78,8 @@ fn grows(n: size) -> int {
     return sum
 }
 fn shrinks(n: size) -> int {
-    mut xs = List.filled(n, 1)
-    mut i: size = 0
+    let mut xs = List.filled(n, 1)
+    let mut i: size = 0
     if i < xs.len() {
         xs.clear()
         return xs[i]                            // checked
@@ -87,15 +87,15 @@ fn shrinks(n: size) -> int {
     return 0
 }
 fn writes(n: size) -> int {
-    mut xs = List.filled(n, 1)
+    let mut xs = List.filled(n, 1)
     for i in 0..xs.len() {
         xs[i] = 2                               // proven
     }
     return xs[0]                                // checked
 }
 fn passed(n: size) -> int {
-    mut xs = List.filled(n, 1)
-    mut i: size = 0
+    let mut xs = List.filled(n, 1)
+    let mut i: size = 0
     if i < xs.len() {
         bump(&i)
         return xs[i]                            // checked
@@ -104,7 +104,7 @@ fn passed(n: size) -> int {
 }
 fn bump(i: mut size) { i += 1 }
 fn closure(xs: List[int]) -> int {
-    mut i: size = 0
+    let mut i: size = 0
     let f = fn() { i += 100 }
     if i < xs.len() {
         f()
@@ -114,7 +114,7 @@ fn closure(xs: List[int]) -> int {
 }
 fn arrays(i: size) -> int {
     let a = [1, 2, 3, 4]
-    mut s = a[3]                                // proven
+    let mut s = a[3]                            // proven
     s += a[i & 3]                               // proven
     s += a[i % 4]                               // proven
     s += a[i % 5]                               // checked
@@ -139,12 +139,12 @@ fn deferred(xs: List[int], i: size) -> int {
     return 0
 }
 fn and_then_changed(xs: List[int], i: size) -> int {
-    mut j = i
+    let mut j = i
     if j < xs.len() && bumped(&j) { return xs[j] }  // checked
     return 0
 }
 fn or_then_changed(xs: List[int], i: size) -> int {
-    mut j = i
+    let mut j = i
     if j >= xs.len() || bumped(&j) { return 0 }
     return xs[j]                                // checked
 }
@@ -153,8 +153,8 @@ fn bumped(i: mut size) -> bool {
     return false
 }
 fn pairs(xs: List[int]) -> int {
-    mut i: size = 0
-    mut s = 0
+    let mut i: size = 0
+    let mut s = 0
     while i + 1 < xs.len() {
         s += xs[i] + xs[i + 1]                  // proven
         s += xs[i + 2]                          // checked
@@ -169,7 +169,7 @@ fn minus(xs: List[int], i: size) -> int {
     return 0
 }
 fn windows(xs: List[int]) -> int {
-    mut s = 0
+    let mut s = 0
     for i in 0..xs.len() - 1 { s += xs[i + 1] - xs[i] }   // proven
     for i in 0..=xs.len() - 3 { s += xs[i + 2] }          // proven
     for i in 0..xs.len() - 1 { s += xs[i + 2] }           // checked
@@ -178,7 +178,7 @@ fn windows(xs: List[int]) -> int {
 fn copied(xs: List[int], i: size) -> int {
     if i < xs.len() {
         let j = i
-        mut k: size = 0
+        let mut k: size = 0
         k = j
         return xs[j] + xs[k]                    // proven
     }
@@ -186,14 +186,14 @@ fn copied(xs: List[int], i: size) -> int {
 }
 fn copied_then_changed(xs: List[int], i: size) -> int {
     if i < xs.len() {
-        mut j = i
+        let mut j = i
         j += 1
         return xs[j]                            // checked
     }
     return 0
 }
 fn copy_outlives(xs: List[int], i: size) -> int {
-    mut n = i
+    let mut n = i
     if n < xs.len() {
         let j = n
         n += 5
@@ -203,6 +203,11 @@ fn copy_outlives(xs: List[int], i: size) -> int {
 }
 fn offset_low(xs: List[int], i: size) -> int {
     if i + 3 < xs.len() { return xs[i + 4] }    // checked
+    return 0
+}
+fn signed(xs: List[int], o: offset) -> int {
+    if o < xs.len() { return xs[o] }            // checked
+    if o >= 0 && o < xs.len() { return xs[o] }  // checked
     return 0
 }
 fn main() { }
@@ -259,7 +264,7 @@ func TestBoundsErrors(t *testing.T) {
     for i in size(0)..5 { print(f"{a[i]}") }
     for i in 0..=xs.len() { print(f"{xs[i]}") }
     let s = a[1..5]
-    mut j: size = 0
+    let mut j: size = 0
     if j >= xs.len() { print(f"{xs[j]}") }
     if j > 3 { print(f"{a[j]}") }
     for i in size(0)..5 { if i < 3 { print(f"{a[i]}") } }

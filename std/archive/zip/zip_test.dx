@@ -40,7 +40,7 @@ fn same(got: string, want: string) {
 
 // sum is a short fingerprint of a member's bytes.
 fn sum(data: string) -> string {
-    mut acc: u64 = 0
+    let mut acc: u64 = 0
     for i in 0..data.len() { acc = u64.wrapping_add(acc, u64(data[i]) * u64(i + 1)) }
     return f"{data.len()}:{acc}"
 }
@@ -52,7 +52,7 @@ fn listing(data: string) -> string {
         Ok(a)  => a
         Err(e) => return e.message() + "\n"
     }
-    mut out = strbuf()
+    let mut out = strbuf()
     for i in 0..a.entries.len() {
         let e = a.entries[i]
         let kind = if e.is_dir { "d" } else if e.is_symlink { "l" } else { "-" }
@@ -89,8 +89,8 @@ fn listing(data: string) -> string {
 }
 
 fn sample() -> Result[string, Error] {
-    mut w = writer(Mem{ sb: strbuf() })
-    mut dated = member("top/hello.txt")
+    let mut w = writer(Mem{ sb: strbuf() })
+    let mut dated = member("top/hello.txt")
     dated.modified = 1700000000
     dated.mode = 0o640
     dated.comment = "a comment"
@@ -100,13 +100,13 @@ fn sample() -> Result[string, Error] {
     w.add(member("top/noise"), "\x01\x02\x03")?
     w.add_symlink(member("top/link"), "hello.txt")?
     w.add(member("top/naïve"), "utf8\n")?
-    mut plain = member("top/stored")
+    let mut plain = member("top/stored")
     plain.method = stored
     w.add(plain, strings.repeat("s", 100))?
     w.begin(member("top/streamed"))?
     for _ in 0..50 { w.write_some("a piece of a stream\n")? }
     w.end()?
-    mut raw = member("top/streamed-stored")
+    let mut raw = member("top/streamed-stored")
     raw.method = stored
     w.begin(raw)?
     w.write_some("kept as it is")?
@@ -128,7 +128,7 @@ let sample_listing: string = "-0640 8 15/220 1700000000 top/hello.txt (a comment
 }
 
 @test fn writes_zip64_for_many_members() -> Result[(), Error] {
-    mut w = writer(Mem{ sb: strbuf() })
+    let mut w = writer(Mem{ sb: strbuf() })
     for i in 0..70000 { w.add(member(f"m{i}"), "")? }
     w.close()?
     let archive = built(w)
@@ -146,9 +146,9 @@ fn refusal(r: Result[(), Error]) -> string {
 }
 
 @test fn a_writer_refuses_misuse() -> Result[(), Error] {
-    mut w = writer(Mem{ sb: strbuf() })
+    let mut w = writer(Mem{ sb: strbuf() })
     same(refusal(w.add(member(""), "x")), "zip: a member without a name")
-    mut odd = member("o")
+    let mut odd = member("o")
     odd.method = 12
     same(refusal(w.add(odd, "x")), "zip: o: compression method 12 is not written")
     same(refusal(w.write_some("x")), "zip: no member has been begun")
@@ -199,7 +199,7 @@ fn twice() -> string {
     let cd = strings.index(good, "PK\x01\x02") or 0
     let eocd = good.len() - 22
     let entry = good[cd..eocd]
-    mut end = strbuf()
+    let mut end = strbuf()
     end.push("PK\x05\x06\x00\x00\x00\x00\x02\x00\x02\x00")
     binary.push_u32_le(&end, u32(2 * entry.len()))
     binary.push_u32_le(&end, u32(cd))
@@ -219,7 +219,7 @@ fn scratch(name: string) -> Result[string, io.Error] {
 }
 
 fn failures(rep: Report) -> string {
-    mut out = strbuf()
+    let mut out = strbuf()
     for f in rep.failed { out.push(f"{f.name}: {f.why}\n") }
     return out.into_string()
 }
@@ -227,7 +227,7 @@ fn failures(rep: Report) -> string {
 // tree describes a directory: every path below it with its kind, mode,
 // time and content, and where each link points.
 fn tree(root: string) -> Result[string, io.Error] {
-    mut out = strbuf()
+    let mut out = strbuf()
     for p in os.walk(root)? {
         let info = os.lstat(p)?
         let rel = p[root.len() + 1..]
@@ -245,10 +245,10 @@ fn tree(root: string) -> Result[string, io.Error] {
 // hostile is an archive of the given members: ('f' file, 'd'
 // directory, 'l' link; name; link target).
 fn hostile(members: [](u8, string, string)) -> Result[string, Error] {
-    mut w = writer(Mem{ sb: strbuf() })
+    let mut w = writer(Mem{ sb: strbuf() })
     for (kind, name, link) in members {
         if kind == 'd' {
-            mut m = member(name)
+            let mut m = member(name)
             m.mode = 0o700
             w.add_dir(m)?
         } else if kind == 'l' {
@@ -264,7 +264,7 @@ fn hostile(members: [](u8, string, string)) -> Result[string, Error] {
 fn attempt(base: string, members: [](u8, string, string)) -> Result[string, Error] {
     os.remove_all(base + "/jail")?
     let rep = extract(read(hostile(members)?)?, base + "/jail", options())?
-    mut names = os.list_dir(base)?
+    let mut names = os.list_dir(base)?
     names.sort(fn(a, b) { return a < b })
     return Ok(f"{rep.entries} written; {failures(rep)}beside: {strings.join(names, " ")}")
 }
@@ -278,18 +278,18 @@ fn refusal_of(r: Result[Report, Error]) -> string {
 
 @test fn extraction_is_capped() -> Result[(), Error] {
     let base = scratch("caps")?
-    mut w = writer(Mem{ sb: strbuf() })
+    let mut w = writer(Mem{ sb: strbuf() })
     for i in 0..5 { w.add(member(f"f{i}"), strings.repeat("z", 1000))? }
     w.close()?
     let a = read(built(w))?
-    mut few = options()
+    let mut few = options()
     few.max_entries = 3
     same(refusal_of(extract(a, base + "/a", few)), "zip: the archive has 5 members, over the limit of 3")
-    mut small = options()
+    let mut small = options()
     small.max_bytes = 2500
     same(refusal_of(extract(a, base + "/b", small)), "zip: the archive announces more than 2500 bytes")
     assert(!os.exists(base + "/a") && !os.exists(base + "/b"), "nothing was written")
-    mut tight = options()
+    let mut tight = options()
     tight.max_ratio = 50
     same(refusal_of(extract(a, base + "/c", tight)), "accepted, 0 members; f0: it expands more than 50 times\nf1: it expands more than 50 times\nf2: it expands more than 50 times\nf3: it expands more than 50 times\nf4: it expands more than 50 times\n")
     // A hundred thousand zeros in 113 bytes, read with a cap.
@@ -309,7 +309,7 @@ fn survive(data: string) -> size {
         Ok(a)  => a
         Err(_) => return 0
     }
-    mut n: size = 0
+    let mut n: size = 0
     for i in 0..a.entries.len() {
         if let Ok(_) = a.read_entry_max(i, 1 << 20) { n += 1 }
     }
@@ -317,7 +317,7 @@ fn survive(data: string) -> size {
 }
 
 fn fuzz_inputs() -> Result[List[string], Error] {
-    mut out = List[string]()
+    let mut out = List[string]()
     out.push(sample()?)
     out.push(unhex(by_zip))
     out.push(unhex(by_zip_zip64))
@@ -328,12 +328,12 @@ fn fuzz_inputs() -> Result[List[string], Error] {
 }
 
 @test fn every_smashed_byte_and_every_truncation_is_survived() -> Result[(), Error] {
-    mut runs: size = 0
+    let mut runs: size = 0
     for good in fuzz_inputs()? {
         assert(survive(good) > 0, "the input itself reads")
         for i in 0..good.len() {
             for flip in [0xFF, 0x80, 0x01] {
-                mut bad = strbuf()
+                let mut bad = strbuf()
                 bad.push(good[..i])
                 bad.push_byte(good[i] ^ u8(flip))
                 bad.push(good[i + 1..])
@@ -364,7 +364,7 @@ fn (g: mut Rng) next(n: size) -> size {
 // mutate changes a few bytes of good, or cuts or repeats a piece.
 fn mutate(g: mut Rng, good: string) -> string {
     let n = good.len()
-    mut sb = strbuf()
+    let mut sb = strbuf()
     match g.next(8) {
         0 => {
             let a = g.next(n)
@@ -379,12 +379,12 @@ fn mutate(g: mut Rng, good: string) -> string {
             sb.push(good[a..])
         }
         _ => {
-            mut bytes = List[u8]()
+            let mut bytes = List[u8]()
             for i in 0..n { bytes.push(good[i]) }
             for _ in 0..1 + g.next(4) {
                 // The directory and the end record are at the back:
                 // aim there more.
-                mut at = g.next(n)
+                let mut at = g.next(n)
                 if g.next(2) == 0 && n > 120 { at = n - 1 - g.next(120) }
                 bytes[at] = match g.next(4) {
                     0 => u8.truncate(g.next(256))
@@ -400,7 +400,7 @@ fn mutate(g: mut Rng, good: string) -> string {
 }
 
 @test fn random_mutations_are_survived() -> Result[(), Error] {
-    mut g = Rng{ state: 2026 }
+    let mut g = Rng{ state: 2026 }
     let inputs = fuzz_inputs()?
     for _ in 0..4000 {
         discard survive(mutate(&g, inputs[g.next(inputs.len())]))
@@ -410,7 +410,7 @@ fn mutate(g: mut Rng, good: string) -> string {
 
 @test fn mutated_archives_extract_inside() -> Result[(), Error] {
     let base = scratch("fuzz")?
-    mut g = Rng{ state: 7 }
+    let mut g = Rng{ state: 7 }
     let good = hostile([
         ('d', "d", ""),
         ('f', "d/f", ""),
@@ -418,7 +418,7 @@ fn mutate(g: mut Rng, good: string) -> string {
         ('f', "g", ""),
         ('f', "../h", ""),
     ])?
-    mut small = options()
+    let mut small = options()
     small.max_bytes = 1 << 20
     small.max_entries = 100
     for _ in 0..200 {
@@ -431,7 +431,7 @@ fn mutate(g: mut Rng, good: string) -> string {
 
 // What an archive lists and holds, as one string.
 fn summary(a: Archive) -> string {
-    mut sb = strbuf()
+    let mut sb = strbuf()
     sb.push(f"[{a.comment}]")
     for i in 0..a.entries.len() {
         let e = a.entries[i]
@@ -497,7 +497,7 @@ fn summary(a: Archive) -> string {
 @test fn io_writer_carries_the_reason() {
     // Bytes written through io.Writer with no member begun: the
     // refusal is an io.Error.Data that says so.
-    mut w = writer(Mem{ sb: strbuf() })
+    let mut w = writer(Mem{ sb: strbuf() })
     match w.write("stray") {
         Err(Data(why)) => {
             assert(strings.starts_with(why, "zip: "), why)

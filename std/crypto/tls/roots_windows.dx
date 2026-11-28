@@ -35,9 +35,9 @@ fn load_system_roots(ctx: *mut SSL_CTX) -> bool {
         let name = ffi.to_cstring("ROOT")
         let system = CertOpenSystemStoreA(nil, name.ptr())
         if system == nil { return false }
-        mut cert = CertEnumCertificatesInStore(system, nil)
+        let mut cert = CertEnumCertificatesInStore(system, nil)
         while cert != nil {
-            mut p = cert.encoded
+            let mut p = cert.encoded
             let root = d2i_X509(nil, &p, ffi.c_long(cert.len))
             if root != nil {
                 // The store counts the certificate; this count is ours.

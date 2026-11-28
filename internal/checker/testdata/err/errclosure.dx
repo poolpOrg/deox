@@ -1,0 +1,16 @@
+// A closure that only returns Err leaves the T of its Result open: the
+// call cannot infer it, which was once a binding of T to the prelude's
+// own T and an internal error in the backends.
+fn run[T](f: fn() -> Result[T, string]) -> Result[T, string] { return f() }
+
+fn main() {
+    let r = run(fn() { return Err("no") })  // ERROR "cannot infer T for run"
+    discard r
+    let k = fn() { return Err("only") }  // ERROR "cannot infer the T of this closure's result"
+    discard k
+    let m = fn(n: int) {
+        if n < 0 { return Err("x") }  // ERROR "cannot use a value of type Result[T, string] as Result[T, int]"
+        return Err(3)
+    }
+    discard m
+}

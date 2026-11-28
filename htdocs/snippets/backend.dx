@@ -33,7 +33,7 @@ fn misc(body: string) -> Result[(), Error] {
 }
 
 fn main() -> Result[(), Error] {
-    mut lite = sqlite.open("app.db")?
+    let mut lite = sqlite.open("app.db")?
     rename(&lite, 1, "widget")?
     let pg = postgres.open("postgres://app:secret@host/db?sslmode=verify-full")?
     return Ok

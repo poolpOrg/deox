@@ -386,7 +386,7 @@ func (p *printer) decl(d ast.Decl) {
 		pre := p.attrs(d.Attrs, d.At.Line)
 		kw := "let"
 		if d.Mutable {
-			kw = "mut"
+			kw = "let mut"
 		}
 		// The comments above the declaration go out before its value is
 		// rendered: a list in the value takes the comments it finds.
@@ -418,7 +418,7 @@ func (p *printer) decl(d ast.Decl) {
 			return
 		}
 		field := func(f *ast.Field) string {
-			s := pub(f.Pub)
+			s := p.attrs(f.Attrs, f.At.Line) + pub(f.Pub)
 			if f.Mut {
 				s += "mut "
 			}
@@ -647,6 +647,12 @@ func (p *printer) typ(t ast.Type) string {
 	switch t := t.(type) {
 	case *ast.BorrowType:
 		return "borrow " + p.typ(t.Elem)
+	case *ast.BoundParam:
+		var bs []string
+		for _, b := range t.Bounds {
+			bs = append(bs, p.typ(b))
+		}
+		return t.Name + ": " + strings.Join(bs, " + ")
 	case *ast.BoundSet:
 		var alts []string
 		for _, alt := range t.Alts {
@@ -832,7 +838,7 @@ func (p *printer) stmt(s ast.Stmt) string {
 	case *ast.LetStmt:
 		kw := "let"
 		if s.Mutable {
-			kw = "mut"
+			kw = "let mut"
 		}
 		out := kw + " " + p.pattern(s.Pattern)
 		if s.Type != nil {
@@ -851,6 +857,8 @@ func (p *printer) stmt(s ast.Stmt) string {
 			return "return " + p.expr(s.Value)
 		}
 		return "return"
+	case *ast.FillStmt:
+		return s.Name + ": " + p.expr(s.Value)
 	case *ast.BreakStmt:
 		if s.Label != "" {
 			return "break " + s.Label
@@ -1158,6 +1166,20 @@ func (p *printer) args(c *ast.CallExpr) string {
 }
 
 func (p *printer) structFields(e *ast.StructLit) string {
+	if e.Fill != nil {
+		// T{ for f in fields[T] { ... } }: the loop, as a statement.
+		if p.oneLine(e.At, e.End) {
+			return "{ " + p.stmt(e.Fill) + " }"
+		}
+		body := p.capture(func() {
+			p.indent++
+			p.lastLine = e.At.Line
+			p.stmtItem(e.Fill)
+			p.flushCommentsBefore(e.End.Line)
+			p.indent--
+		})
+		return "{\n" + body + p.pad() + "}"
+	}
 	if len(e.Fields) == 0 {
 		return "{}"
 	}

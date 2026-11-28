@@ -24,7 +24,7 @@ fn (c: mut Counter) next() -> Option[int] {
 }
 
 fn largest[T: HasArea + copyable](xs: []T) -> Option[T] {
-    mut best: Option[T] = None
+    let mut best: Option[T] = None
     for x in xs {
         let better = match best {
             Some(b) => x.area() > b.area()
@@ -36,14 +36,14 @@ fn largest[T: HasArea + copyable](xs: []T) -> Option[T] {
 }
 
 fn collect[I, T](it: own I) -> List[T] where I: Iterator, I.Item == T {
-    mut out = List[T]()
-    mut iter = it
+    let mut out = List[T]()
+    let mut iter = it
     while let Some(x) = iter.next() { out.push(x) }
     return out
 }
 
 fn sum_areas[T: HasArea](xs: []T) -> f64 {
-    mut total = 0.0
+    let mut total = 0.0
     for x in xs { total += x.area() }
     return total
 }

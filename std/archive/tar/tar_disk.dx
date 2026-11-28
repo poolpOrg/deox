@@ -11,7 +11,7 @@ import "strings"
 
 fn (w: mut Writer[W]) add_path(p: string, name: string, o: CreateOptions) -> Result[size, Error] {
     let info = os.lstat(p)?
-    mut h = file(name, 0)
+    let mut h = file(name, 0)
     h.mode = info.mode & 0o7777
     // A system without numeric owners (Windows) reports -1, which no
     // header can hold: the ids given stand in.
@@ -41,9 +41,9 @@ fn (w: mut Writer[W]) add_path(p: string, name: string, o: CreateOptions) -> Res
     if info.is_dir {
         h.kind = Dir
         w.write_header(h)?
-        mut names = os.list_dir(p)?
+        let mut names = os.list_dir(p)?
         names.sort(fn(a, b) { return a < b })
-        mut count: size = 1
+        let mut count: size = 1
         for n in names {
             count += w.add_path(p + "/" + n, strings.trim_right(name, "/") + "/" + n, o)?
         }
@@ -65,9 +65,9 @@ fn (w: mut Writer[W]) add_path(p: string, name: string, o: CreateOptions) -> Res
     }
     h.size = info.size
     w.write_header(h)?
-    mut f = os.open(p)?
+    let mut f = os.open(p)?
     defer f.close()
-    mut rest = info.size
+    let mut rest = info.size
     while rest > 0 {
         let chunk = f.read(if rest < piece { rest } else { piece })?
         if chunk.len() == 0 { return Err(Entry(why: f"{p} shrank while it was read")) }
@@ -82,9 +82,9 @@ fn (w: mut Writer[W]) add_path(p: string, name: string, o: CreateOptions) -> Res
 /// member. The archive is not closed.
 pub fn create[W: io.Writer](w: mut Writer[W], dir: string, o: CreateOptions) -> Result[size, Error] {
     let root = strings.trim_right(dir, "/")
-    mut names = os.list_dir(root)?
+    let mut names = os.list_dir(root)?
     names.sort(fn(a, b) { return a < b })
-    mut count: size = 0
+    let mut count: size = 0
     for n in names { count += w.add_path(root + "/" + n, n, o)? }
     return Ok(count)
 }
@@ -171,7 +171,7 @@ fn place[R: io.Reader](r: mut Reader[R], dest: string, h: Header, o: Options, re
             // rename when there is one: the member never appears
             // under its name half described. The owner first, since
             // giving a file away clears its setuid bits.
-            mut why = ""
+            let mut why = ""
             if o.preserve_owner {
                 if let Err(w) = archive.give(at, h.uid, h.gid) { why = w }
             }
@@ -212,10 +212,10 @@ fn place[R: io.Reader](r: mut Reader[R], dest: string, h: Header, o: Options, re
 /// was written before stays.
 pub fn extract[R: io.Reader](r: mut Reader[R], dest: string, o: Options) -> Result[Report, Error] {
     os.mkdir_all(dest)?
-    mut rep = Report{ entries: 0, bytes: 0, failed: List[Failure]() }
-    mut dirs = List[(string, int, int)]()
-    mut touched = Set[string]()
-    mut seen: size = 0
+    let mut rep = Report{ entries: 0, bytes: 0, failed: List[Failure]() }
+    let mut dirs = List[(string, int, int)]()
+    let mut touched = Set[string]()
+    let mut seen: size = 0
     while let Some(h) = r.next()? {
         seen += 1
         if seen > o.max_entries { return Err(Limit(why: f"the archive has more than {o.max_entries} members")) }

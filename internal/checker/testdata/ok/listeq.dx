@@ -6,9 +6,9 @@ struct Big {
 }
 
 fn main() {
-    mut x = List[u32]()
+    let mut x = List[u32]()
     x.push(1)
-    mut y = List[u32]()
+    let mut y = List[u32]()
     y.push(1)
     print(f"{x == y}")
     print(f"{Big{ limbs: x } == Big{ limbs: y }}")

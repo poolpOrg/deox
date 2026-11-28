@@ -114,7 +114,7 @@ typedef struct dx_stat_info {
 /* fd >= 0 describes that open file and path is ignored. */
 int dx_rt_stat_full(dx_string path, int fd, bool follow, dx_stat_info *out);
 int dx_rt_open_with(dx_string path, bool rd, bool wr, bool append, bool create, bool create_new, bool trunc, dx_int mode, int *fd_out);
-int dx_rt_seek(int fd, dx_int offset, int whence, dx_u64 *pos); /* whence: 0 start, 1 current, 2 end */
+int dx_rt_seek(int fd, dx_offset offset, int whence, dx_u64 *pos); /* whence: 0 start, 1 current, 2 end */
 int dx_rt_pread(int fd, dx_size max, dx_u64 offset, dx_string *out); /* short only at the end of the file */
 int dx_rt_pwrite(int fd, dx_string data, dx_u64 offset);
 int dx_rt_ftruncate(int fd, dx_u64 len);

@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>crypto/scrypt · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package scrypt</h1>
+<p><code>import &quot;crypto/scrypt&quot;</code></p>
+<p>scrypt (RFC 7914): a memory-hard function for deriving a key from a
+password.</p>
+<pre><code>let salt = rand.bytes(16)
+let key = scrypt.derive(password, salt, 32768, 8, 1, 32)?   // N = 2^15, r = 8, p = 1: 32 MiB</code></pre>
+<p>To store and check the passwords of users, use <code>password</code>, which
+hashes with Argon2id and still verifies the scrypt hashes an
+application already holds. This package is the function itself, for
+a key derived from a passphrase or for a file format or protocol
+that names scrypt and its parameters.</p>
+<p>The cost is three numbers. N, a power of two, is the number of
+blocks of memory that are filled and then read back in an order the
+password decides; r is the size of a block in units of 128 bytes; p
+is how many times the whole is run. A call needs 128 * r * N bytes,
+32 MiB at N = 32768 and r = 8, and time in proportion to N * r * p.
+Raise N to raise the cost; r = 8 and p = 1 are the usual choice.</p>
+<p>A parameter out of range is an error value: N a power of two above
+1 and below 2^(16 r), r and p at least 1 with r * p below 2^30, an
+output of 1 to 32 * (2^32 - 1) bytes. So is a request for more
+memory than a cap, since the parameters may come from a file or a
+peer: <code>derive</code> refuses beyond <code>default_max_memory</code>, a little over
+1 GiB, and <code>derive_within</code> takes the cap as an argument, to raise it
+or to lower it.</p>
+<p>It is PBKDF2-HMAC-SHA256 around the mixing function ROMix, whose
+core is eight rounds of Salsa20. The p runs are computed one after
+the other over the same memory, not in parallel.</p>
+<p>Timing: the Salsa20 core is additions, rotations and xors, with no
+branch or index that depends on data. ROMix reads its memory at
+addresses derived from the password: that is the design, as in
+Argon2d, and what makes the function memory-hard. What is wiped
+before a call returns: the whole memory and the working blocks.
+What is not: the password, the salt and the key, which are strings
+and immutable, and the block that PBKDF2 expands the password into,
+which is a string too.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#default_max_memory"><code>pub let default_max_memory: size = 1025 &lt;&lt; 20</code></a></li>
+<li><a href="#memory"><code>pub fn memory(n: size, r: size, p: size) -&gt; size</code></a></li>
+<li><a href="#check"><code>pub fn check(n: size, r: size, p: size, len: size, max_memory: size) -&gt; Result[(), Error]</code></a></li>
+<li><a href="#derive"><code>pub fn derive(password: string, salt: string, n: size, r: size, p: size, len: size) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#derive_within"><code>pub fn derive_within(password: string, salt: string, n: size, r: size, p: size, len: size, max_memory: size) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#Error"><code>pub enum Error { ... }</code></a>
+<ul>
+<li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Constants</h2>
+<h3 id="default_max_memory"><a href="#default_max_memory">let default_max_memory</a></h3>
+<pre>pub let default_max_memory: size = 1025 &lt;&lt; 20</pre>
+<p>The most memory <code>derive</code> will use, in bytes: 1 GiB and 1 MiB, which
+is room for N = 2^20 at r = 8, the largest parameters in common
+use, and nothing beyond. <code>derive_within</code> takes another cap.</p>
+<h2>Functions</h2>
+<h3 id="memory"><a href="#memory">fn memory</a></h3>
+<pre>pub fn memory(n: size, r: size, p: size) -&gt; size</pre>
+<p>The bytes of memory a call with these parameters allocates:
+128 r (N + 2 + 2 p), for the table of N blocks, two working blocks
+and the p blocks before and after mixing; saturating at the largest
+size.</p>
+<h3 id="check"><a href="#check">fn check</a></h3>
+<pre>pub fn check(n: size, r: size, p: size, len: size, max_memory: size) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<p>Whether the parameters and an output of <code>len</code> bytes are in range
+and need no more than max_memory bytes, without computing anything:
+what <code>derive_within</code> checks first.</p>
+<h3 id="derive"><a href="#derive">fn derive</a></h3>
+<pre>pub fn derive(password: string, salt: string, n: size, r: size, p: size, len: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>len bytes of key from password and salt by scrypt with the cost N,
+the block size r and the parallelism p: <code>scrypt.derive(password,
+salt, 32768, 8, 1, 32)</code>. A parameter out of range, or one that
+needs more than <code>default_max_memory</code> bytes, is an error.</p>
+<h3 id="derive_within"><a href="#derive_within">fn derive_within</a></h3>
+<pre>pub fn derive_within(password: string, salt: string, n: size, r: size, p: size, len: size, max_memory: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>derive with the cap on memory given, in bytes: more than the
+default for parameters known to be wanted, less for parameters read
+from somewhere that is not trusted. The call allocates
+<code>memory(n, r, p)</code> bytes.</p>
+<h2>Types</h2>
+<h3 id="Error"><a href="#Error">enum Error</a></h3>
+<pre>pub enum Error {
+    /// N is not a power of two above 1, or is not below 2^(16 r).
+    Cost(n: size, r: size)
+    /// r is zero.
+    BlockSize
+    /// p is zero, or r * p is 2^30 or more.
+    Parallelism(r: size, p: size)
+    /// An output of zero bytes, or of more than 32 * (2^32 - 1).
+    OutputLength(got: size)
+    /// The parameters need `needed` bytes of memory, more than the
+    /// cap `max`.
+    Memory(needed: size, max: size)
+}</pre>
+<p>What can be wrong with a request.</p>
+<h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
+<p>The error as one line.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

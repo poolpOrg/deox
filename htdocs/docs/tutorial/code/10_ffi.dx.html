@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>docs/tutorial/code/10_ffi.dx · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../../../index.html"><img src="../../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../../index.html#features">Features</a>
+    <a href="../../../personas.html">Who for</a>
+    <a href="../../../docs/README.html">Docs</a>
+    <a href="../../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../../index.html">deox</a> › docs › tutorial › code › <b>10_ffi.dx</b></nav>
+<main>
+<p class="actions"><a class="btn" href="10_ffi.dx" download>Download</a></p>
+<pre class="code source" data-lang="dx">import "ffi"
+link "m"
+
+extern "c" fn hypot(x: f64, y: f64) -&gt; f64
+extern "c" fn strlen(s: *ffi.c_char) -&gt; ffi.c_size_t
+extern "c" fn toupper(c: ffi.c_int) -&gt; ffi.c_int
+extern "c" fn getenv(name: *ffi.c_char) -&gt; *ffi.c_char
+extern "c" fn qsort(base: *ffi.c_void, n: size, width: size, cmp: extern "c" fn(*ffi.c_void, *ffi.c_void) -&gt; ffi.c_int)
+
+// A struct with C's layout, for a C function that returns one by value.
+@c struct Div {
+    quot: ffi.c_int
+    rem: ffi.c_int
+}
+
+extern "c" fn div(a: ffi.c_int, b: ffi.c_int) -&gt; Div
+
+// C calls this back: its parameters and result have C's representation.
+fn descending(a: *ffi.c_void, b: *ffi.c_void) -&gt; ffi.c_int {
+    unsafe {
+        let x = *ffi.as_ptr[ffi.c_int](a)
+        let y = *ffi.as_ptr[ffi.c_int](b)
+        if x &lt; y { return 1 }
+        if x &gt; y { return -1 }
+        return 0
+    }
+}
+
+// The safe face of an unsafe call: callers of env never see a pointer.
+fn env(name: string) -&gt; Option[string] {
+    let cname = ffi.to_cstring(name)
+    unsafe {
+        let p = getenv(cname.ptr())
+        if p == nil { return None }
+        return Some(ffi.from_cstring(p))
+    }
+}
+
+fn main() {
+    unsafe {
+        print(f"hypot(3, 4) = {hypot(3.0, 4.0)}")
+
+        let text = ffi.to_cstring("hello")  // owned, NUL-terminated
+        print(f"strlen = {strlen(text.ptr())}")
+        print(f"toupper('a') = {toupper(97)}")
+
+        let d = div(17, 5)
+        print(f"17 / 5 = {d.quot} remainder {d.rem}")
+
+        mut xs: [5]ffi.c_int = [3, 1, 4, 1, 5]  // a literal adapts to the named type
+        qsort(ffi.as_void[ffi.c_int](&amp;xs[0]), 5, 4, descending)
+        print(f"sorted by C: {xs[0]} {xs[1]} {xs[2]} {xs[3]} {xs[4]}")
+    }
+    print(f"NO_SUCH_VARIABLE is set: {if let Some(_) = env("NO_SUCH_VARIABLE") { "yes" } else { "no" }}")
+}
+</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../../main.js" defer></script>
+</body>
+</html>

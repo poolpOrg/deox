@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Debugging · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../docs/README.html" aria-current="page">Docs</a>
+    <a href="../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>debugging.md</b></nav>
+<main>
+<h1 id="debugging"><a href="#debugging">Debugging</a></h1>
+<p><code>deox build -g</code> makes a program gdb and lldb follow in its <code>.dx</code>
+source. The build is the C backend's, unoptimised, with frame pointers;
+it also carries what a debugger needs to show the program as its source
+reads, not as the C generated for it, and a script for each debugger
+that uses it. Everything on this page was run with gdb 15 and lldb 18 on
+Linux x86-64; the transcripts are of
+[<code>cmd/deox/testdata/dbgtypes.dx</code>](../cmd/deox/testdata/dbgtypes.dx),
+which the tests of <code>cmd/deox</code> debug the same way.</p>
+<h2 id="setting-up"><a href="#setting-up">Setting up</a></h2>
+<p><strong>gdb.</strong> A <code>-g</code> build holds gdb's script (in its <code>.debug_gdb_scripts</code>
+section), and gdb loads it by itself when the program is under a
+directory it trusts. Say which once, in <code>~/.config/gdb/gdbinit</code>:</p>
+<pre class="code">add-auto-load-safe-path /home/me/src</pre>
+<p>Without it gdb prints the line to add and goes on without the script.
+The other way is to load the script for every session, whatever the
+program:</p>
+<pre class="code">echo "source $(deox gdb-script)" &gt;&gt; ~/.gdbinit</pre>
+<p><code>deox gdb-script</code> writes the script into the cache and prints its
+path; <code>deox gdb-script -print</code> prints the script. Loading it twice is
+harmless.</p>
+<p><strong>lldb</strong> loads nothing by itself:</p>
+<pre class="code">echo "command script import $(deox lldb-script)" &gt;&gt; ~/.lldbinit</pre>
+<h2 id="values"><a href="#values">Values</a></h2>
+<pre class="code">(gdb) break dbgtypes.dx:107
+(gdb) run
+(gdb) deox-locals
+s = "h\u{E9}llo\n\"q\""
+empty = ""
+sb = strbuf("abc")
+xs = List[int] (len 3, cap 8) = {10, 20, 30}
+names = List[string] (len 2, cap 8) = {"ann", "bob"}
+arr = [4]int = {1, 2, 3, 4}
+sl = []int (len 2) = {2, 3}
+m = Map[string, int] (len 2) = {["one"] = 1, ["two"] = 2}
+seen = Set[int] (len 1) = {7}
+some = Some(42)
+none = None
+good = Ok(5)
+bad = Err("broken")
+circle = Circle{r: 1.5}
+rect = Rect{w: 3, h: 4}
+label = Label("tag")
+nothing = Empty
+p = Point{x: 3, y: 4}
+pair = (7, "seven")
+shared = ref Point{x: 5, y: 6} (count 2, weak 1)
+node = ref Node{value: 9, next: None} (count 1)
+c = chan(len 2, cap 4)
+f = fn main.double
+add = &lt;closure 1&gt;
+dur = 1m30.5s
+date = 1970-01-02T02:01:01+01:00
+letter = 'x'</pre>
+<p>A string shows its text with the source's escapes; in a terminal that
+is not UTF-8 a character outside ASCII is written <code>\u{...}</code>, and a long
+string is cut with its length after it. A List, a Map, a Set, an array
+and a slice show their type and length and then their elements, which a
+front end can fold. An enum shows the variant its tag says and that
+variant's payload, an <code>Option</code> and a <code>Result</code> included. A struct shows
+its fields under their own names. A handle shows the value it points at
+with the counts of the box, <code>&lt;dropped&gt;</code> for a <code>weak</code> whose object is
+gone, and the handle that closes a cycle as <code>&lt;cycle&gt;</code>. A channel shows
+how full it is, whether it is closed, and how many tasks wait to send or
+to receive on it. A function value names the function, a closure is
+<code>&lt;closure N&gt;</code>. An interface value shows its dynamic type and value:
+<code>Named(Dog{age: 3})</code>. A <code>time.Duration</code> and a <code>time.Date</code> are written as
+they print.</p>
+<p><code>deox-locals</code> lists the arguments and locals of the selected frame
+under their source names, without the compiler's temporaries; of two
+locals with one name it shows the innermost in scope, one that was moved
+out of as <code>&lt;moved&gt;</code>, and one declared further down not at all. gdb's own
+<code>info locals</code> and <code>print</code> work on the C names, and print the same
+values:</p>
+<pre class="code">(gdb) print p_20
+$1 = Point{x: 3, y: 4}
+(gdb) print/r p_20
+$2 = {m_x = 3, m_y = 4}
+(gdb) print f_.xs_4
+$3 = List[int] (len 3, cap 8) = {10, 20, 30}</pre>
+<p>A local is its name and a number, in order of declaration (<code>p_20</code>); one
+that owns something is a field of the frame struct <code>f_</code>; a parameter is
+<code>p_</code> and its name; a field is <code>m_</code> and its name. <code>print/r</code> shows any
+value as C has it. SPEC §10 has the whole scheme.</p>
+<h2 id="frames-breakpoints-stepping"><a href="#frames-breakpoints-stepping">Frames, breakpoints, stepping</a></h2>
+<pre class="code">(gdb) break main.parse
+(gdb) run
+Thread 4 "prog" hit Breakpoint 1, dxe_main_f_parse (p_text="abc", p_limit=200) at dbgtypes.dx:51
+(gdb) bt
+#0  main.parse (text="abc", limit=200) at dbgtypes.dx:51
+#1  0x0000555555599d52 in main.main () at dbgtypes.dx:152</pre>
+<p>A backtrace names functions as the source and a panic trace do,
+<code>package.function</code>, <code>package.Type.method</code>, <code>&lt;closure N&gt;</code>, <code>&lt;spawn N&gt;</code>
+for the entry of a spawned task, and leaves out the runtime's frames
+and the glue between two functions; <code>bt -no-filters</code> shows everything.
+<code>bt -full</code> lists each frame's locals as <code>deox-locals</code> does. The line
+gdb prints when the program stops is gdb's own and has the C names.</p>
+<p><code>break FILE.dx:LINE</code> works as in any program. <code>break main.parse</code> and
+<code>break main.Dog.name</code> work too: a debug build gives every function a
+second symbol that is its source name. A package below a directory is
+named by its path, which gdb wants quoted (<code>break 'net/http.get'</code>), and
+a generic function has one symbol per instance; <code>deox-break NAME</code>
+takes any of them, sets the breakpoint on every instance, and completes
+names.</p>
+<p><code>next</code> and <code>step</code> go by source line. <code>step</code> goes into the function
+called and not into the runtime's helpers on the way (the script tells
+gdb to skip them), so it also steps over a method called through an
+interface and over a <code>spawn</code>: set a breakpoint in the method or the
+task.</p>
+<h2 id="tasks"><a href="#tasks">Tasks</a></h2>
+<pre class="code">(gdb) break dbgtypes.dx:147
+(gdb) run
+(gdb) info tasks
+  Id   State                                  Where
+* 1    running on worker 0 (thread 1)         main.tasks at dbgtypes.dx:147
+  2    parked: chan send on 0x5555555ff2e0    main.sender at dbgtypes.dx:113
+  3    parked: chan receive on 0x5555555ff380 main.receiver at dbgtypes.dx:117
+  4    parked: sleep                          time.sleep at time.dx:44
+  5    parked: select on 2 channel operations main.chooser at dbgtypes.dx:126
+  6    parked: chan receive on 0x5555555ff380 &lt;spawn 6&gt; at dbgtypes.dx:142
+(gdb) task 2
+#3  0x0000555555598ac2 in dxe_main_f_sender (p_c=chan(len 0, cap 0, 1 task sending)) at dbgtypes.dx:113
+113	    c &lt;- 2  // blocks: nobody receives the second
+(gdb) bt
+#3  0x0000555555598ac2 in main.sender (c=chan(len 0, cap 0, 1 task sending)) at dbgtypes.dx:113
+#4  0x00005555555992bf in &lt;spawn 2&gt; () at dbgtypes.dx:137
+(gdb) deox-locals
+c = chan(len 0, cap 0, 1 task sending)
+(gdb) task off</pre>
+<p><code>info tasks</code> (also <code>deox-tasks</code>) lists every task: running and on
+which worker and thread, in a foreign call, runnable, or parked and on
+what, a channel to send or receive on, a <code>select</code>, a sleep, a descriptor
+to read or write, a <code>WaitGroup</code>, a mutex. The numbers are the script's:
+1 is the main task and the others are numbered by the stack they run
+on, so a task keeps its number while it lives.</p>
+<p>A running task is the thread of its worker, and <code>task N</code> selects that
+thread. A parked or runnable task has no thread. <code>task N</code> then shows its
+stack in place of the selected thread's: <code>bt</code>, <code>frame</code>, <code>up</code>, <code>down</code>,
+<code>deox-locals</code> and <code>print</code> work in its frames as in any, read from the
+registers the task was switched out with. The frame numbers start
+above 0 because frame 0 is still the thread's own, which the backtrace
+leaves out. <code>task off</code> goes back to the thread, and so does letting the
+program run. <code>task</code> alone says which task is selected. <code>task apply all
+bt</code> runs a command for every task, <code>task apply 2 5 bt</code> for some.</p>
+<p><code>info tasks</code> and <code>task</code> are gdb's words for Ada's tasks; they are
+deox's once a program built by deox is loaded, and <code>deox-tasks</code>
+and <code>deox-task</code> always are.</p>
+<p>This reads the runtime's own structures, so it needs the runtime's
+debug information: a <code>-g</code> build. The view is a view: <code>step</code>, <code>next</code> and
+<code>finish</code> act on the thread, not on the task shown. A task in a foreign
+call runs C on its thread's own stack, and its backtrace is that
+thread's, which ends where the C library's frames have no unwinding
+information. The saved registers are read for x86-64 and arm64; arm64
+was not run.</p>
+<h2 id="after-a-panic"><a href="#after-a-panic">After a panic</a></h2>
+<p>A panic aborts, and where the system keeps core files the core has the
+whole program: the stack of the task that panicked and of every other.</p>
+<pre class="code">ulimit -c unlimited
+./prog                # panic: shadow ... Aborted (core dumped)
+gdb ./prog core</pre>
+<pre class="code">(gdb) bt
+#7  0x000056553408c06a in main.main () at dbgtypes.dx:158
+(gdb) info tasks
+(gdb) task 2
+(gdb) deox-locals
+c = chan(len 0, cap 0, 1 task sending)</pre>
+<p>Everything above works on a core except running. Where the core goes is
+the system's choice (<code>/proc/sys/kernel/core_pattern</code> on Linux; many
+distributions hand it to a collector such as <code>coredumpctl</code>).</p>
+<h2 id="lldb"><a href="#lldb">lldb</a></h2>
+<p>The script gives lldb the same values, as summaries, and the elements
+of the collections as children:</p>
+<pre class="code">(lldb) breakpoint set -f dbgtypes.dx -l 107
+(lldb) run
+(lldb) frame variable p_20 f_.circle_15 f_.xs_4
+(dxt_Point) p_20 = Point{x: 3, y: 4}
+(dxt_Shape) f_.circle_15 = Circle{r: 1.5}
+(dxt_List_int) f_.xs_4 = List[int] (len 3, cap 8) {
+  [0] = 10
+  [1] = 20
+  [2] = 30
+}
+(lldb) deox-locals
+(lldb) deox-tasks
+(lldb) deox-task 4
+Task 4 (parked: sleep):
+  #0 time.sleep at time.dx:44
+  #1 main.sleeper at dbgtypes.dx:122
+  #2 &lt;spawn 4&gt; at dbgtypes.dx:139</pre>
+<p><code>deox-locals</code>, <code>deox-tasks</code> and <code>deox-break NAME</code> are as in gdb.
+lldb has no way to show another stack in place of a thread's, so
+<code>deox-task N</code> (or <code>all</code>) prints a task's stack, functions and lines,
+walked by its frame pointers, without the locals; a running task is a
+thread, to <code>thread select</code>. lldb's backtraces and its <code>breakpoint set
+-n</code> use the C names, and <code>breakpoint set -n</code> can pick an address in the
+stack check a function opens with, which the function passes without
+stopping: use <code>deox-break</code>, or a file and a line.</p>
+<h2 id="what-a-debug-build-adds"><a href="#what-a-debug-build-adds">What a debug build adds</a></h2>
+<p>Besides <code>#line</code> directives, a <code>-g</code> build writes, per translation unit, a
+JSON text into the section <code>.deox_debug</code> (<code>__DATA,__deox_dbg</code> on
+macOS): each C type name with the source type it stands for, a struct's
+fields, an enum's variants in tag order with their payloads' fields, the
+source name of every function, and the type behind every interface
+method table. The scripts read it from the executable. It gives every
+function with external linkage a weak symbol that is its source name,
+on ELF, and puts a marker in the C block of each local that lives in the
+frame struct, so that a debugger knows where the local is in scope. None
+of it is in a release build, and nothing reads it at run time.
+<code>internal/cgen/debuginfo.go</code> writes it and <code>internal/debugger</code> holds the
+scripts.</p>
+<h2 id="a-debug-build-that-is-the-same-everywhere"><a href="#a-debug-build-that-is-the-same-everywhere">A debug build that is the same everywhere</a></h2>
+<p>A <code>-g</code> build names its sources by their full paths, which is what lets
+a breakpoint and a panic trace find them from any directory, and what
+makes the build differ from one checkout to the next. <code>deox build -g
+-trimpath</code> names them relative to the module's root instead (or to the
+directory of a lone file), and the standard library's under
+<code>deox/std</code>: the executable is then the same bytes wherever it is
+built. Start the debugger at the module's root, where the relative
+names lead; a panic trace reads <code>at main.parse (./cmd/app/main.dx:12)</code>.
+A release build needs none of this: it holds no path at all.</p>
+<h2 id="the-llvm-backend"><a href="#the-llvm-backend">The LLVM backend</a></h2>
+<p><code>deox build -g -backend=llvm</code> is debugged the same way, with the
+same scripts. The IR carries its own debug information: the source
+names as the names of the functions, a line on every instruction, and
+every parameter and local, named as the C backend names them
+(<code>p_text</code>, <code>total_2</code>) and typed by the names of the C unit's types. So
+everything above holds: <code>break main.parse</code>, <code>break FILE.dx:LINE</code>,
+<code>next</code>, <code>step</code>, backtraces with arguments, <code>deox-locals</code>, <code>print
+p_20</code> and <code>print/r p_20</code>, <code>info tasks</code>, <code>task N</code>, and the panic trace
+with files and lines.</p>
+<pre class="code">(gdb) break main.parse
+(gdb) run
+Breakpoint 1, ll_dxe_main_f_parse (p_text="abc", p_limit=200) at dbgtypes.dx:50
+(gdb) bt 1
+#0  main.parse (text="abc", limit=200) at dbgtypes.dx:50
+(gdb) deox-locals
+text = "abc"
+limit = 200</pre>
+<p>A function goes by its IR symbol where gdb names it itself:
+<code>ll_dxe_main_f_parse</code> for the C backend's <code>dxe_main_f_parse</code>. In lldb,
+<code>breakpoint set -n main.parse</code> works as it is: the breakpoint lands
+after the stack check, on the line of the <code>fn</code>, with the arguments in
+place.</p>
+<p>What differs from the C backend:</p>
+<ul>
+<li>A local that was moved out of, or not yet set, shows what its memory
+holds: there is no <code>&lt;moved&gt;</code>. The C backend reads that from its frame
+struct, which the IR does not have.</li>
+<li>A local is in its own alloca or in the function's frame, so there is
+no <code>f_.xs_4</code>: it is <code>xs_4</code>.</li>
+<li>The frame of a stack overflow is named without its line: the stack
+check is on no line, so that a breakpoint on the function is not put
+in it.</li>
+<li>A closure written as one expression, <code>fn(x) =&gt; x * 2</code>, and a spawned
+call have no prologue to skip: a breakpoint by line inside them is as
+anywhere, one on their first instruction is before their parameters
+are in place.</li>
+</ul>
+<p>Generic instances and the runtime stay C and are debugged as C.</p>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

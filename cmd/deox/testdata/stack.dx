@@ -45,7 +45,7 @@ fn round(tasks: int, depth: int) -> int {
             }
         }
     }
-    mut sum = 0
+    let mut sum = 0
     for _ in 0..tasks { sum += <-done or 0 }
     return sum
 }
@@ -74,7 +74,7 @@ fn main() {
         print(f"{runtime.with_stack_get(1, fn() => down(n))}")
     } else if mode == "borrow" {
         // The closure borrows a local of the frame that called it.
-        mut out = List[int]()
+        let mut out = List[int]()
         runtime.with_stack(32 << 20, fn() { out.push(down(n)) })
         print(f"{out.get(0) or -1} {down(100)}")
     } else if mode == "park" {
@@ -87,7 +87,7 @@ fn main() {
             close(w)
         }
         let total = runtime.with_stack_get(32 << 20, fn() {
-            mut sum = 0
+            let mut sum = 0
             for v in work { sum += v + down(n) }
             return sum
         })
@@ -95,7 +95,7 @@ fn main() {
     } else if mode == "mixed" {
         // n rounds; the mapping is measured once the pools are warm and
         // again at the end.
-        mut sum = 0
+        let mut sum = 0
         for _ in 0..8 { sum += round(64, 8000) }
         let warm = mapped_pages()
         for _ in 0..n { sum += round(64, 8000) }

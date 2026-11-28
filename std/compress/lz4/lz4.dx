@@ -5,7 +5,7 @@
 //
 //   let packed = lz4.compress(data)
 //   let data = lz4.decompress(packed)?
-//   mut r = lz4.reader(file)
+//   let mut r = lz4.reader(file)
 //
 // Frames are read with every option they can carry: blocks that depend
 // on the ones before them or stand alone, block sizes from 64 KiB to
@@ -90,13 +90,13 @@ fn run_message(code: int) -> string {
 // returns one of the codes above.
 fn run(out: mut strbuf, floor: size, blk: string, most: size) -> int {
     let n = blk.len()
-    mut p: size = 0
-    mut made: size = 0
+    let mut p: size = 0
+    let mut made: size = 0
     loop {
         if p >= n { return run_end }
         let token = size(blk[p])
         p += 1
-        mut llen = token >> 4
+        let mut llen = token >> 4
         if llen == 15 {
             loop {
                 if p >= n { return run_short }
@@ -120,7 +120,7 @@ fn run(out: mut strbuf, floor: size, blk: string, most: size) -> int {
         let offset = size(binary.u16_le(blk, p))
         p += 2
         if offset == 0 { return run_zero }
-        mut mlen = (token & 15) + 4
+        let mut mlen = (token & 15) + 4
         if mlen == 19 {
             loop {
                 if p >= n { return run_short }
@@ -144,7 +144,7 @@ fn run(out: mut strbuf, floor: size, blk: string, most: size) -> int {
 /// at most max bytes. A block does not say how long its content is:
 /// the caller knows, or sets a cap.
 pub fn decompress_block(data: string, max: size) -> Result[string, Error] {
-    mut out = strbuf()
+    let mut out = strbuf()
     let code = run(&out, 0, data, max)
     if code == run_large { return Err(TooLarge(limit: max)) }
     if code != run_ok { return corrupt(0, run_message(code)) }
@@ -162,7 +162,7 @@ struct Matcher {
 }
 
 fn matcher() -> Matcher {
-    mut head = List[u32]()
+    let mut head = List[u32]()
     for _ in 0..size(65536) { head.push(0) }
     return Matcher{ head: head, origin: 0, hist: "" }
 }
@@ -170,7 +170,7 @@ fn matcher() -> Matcher {
 // push_length writes what is left of a length after the 15 the token
 // holds: bytes of 255 and one below 255.
 fn push_length(out: mut strbuf, n: size) {
-    mut rest = n
+    let mut rest = n
     while rest >= 255 {
         out.push_byte(255)
         rest -= 255
@@ -181,21 +181,21 @@ fn push_length(out: mut strbuf, n: size) {
 // pack compresses buf[from..to) as one block, with matches reaching
 // back to `low` at most.
 fn (m: mut Matcher) pack(out: mut strbuf, buf: string, low: size, from: size, to: size) {
-    mut anchor = from
+    let mut anchor = from
     let org = m.origin
     // The format keeps the last five bytes as literals and starts no
     // match within twelve bytes of the end.
     if to - from >= 13 {
         let stop = to - 12
         let limit = to - 5
-        mut i = from
+        let mut i = from
         while i < stop {
             let v = binary.u32_le(buf, i)
             let h = size(u32.wrapping_mul(v, 2654435761) >> 16)
             let e = size(m.head[h])
             m.head[h] = u32.truncate(org + i + 1)
-            mut found = false
-            mut cand: size = 0
+            let mut found = false
+            let mut cand: size = 0
             if e > org && e - 1 - org < i && i - (e - 1 - org) <= 65535 && e - 1 - org >= low {
                 cand = e - 1 - org
                 found = binary.u32_le(buf, cand) == v
@@ -205,7 +205,7 @@ fn (m: mut Matcher) pack(out: mut strbuf, buf: string, low: size, from: size, to
                 i += 1 + ((i - anchor) >> 6)
                 continue
             }
-            mut at = i
+            let mut at = i
             while at > anchor && cand > low && buf[at - 1] == buf[cand - 1] {
                 at -= 1
                 cand -= 1
@@ -246,8 +246,8 @@ fn (m: mut Matcher) forget() {
 /// Compresses data into one block, the bare format without a frame:
 /// no length, no checksum. data must be shorter than 2 GiB.
 pub fn compress_block(data: string) -> string {
-    mut m = matcher()
-    mut out = strbuf()
+    let mut m = matcher()
+    let mut out = strbuf()
     m.pack(&out, data, 0, 0, data.len())
     return out.into_string()
 }
@@ -302,7 +302,7 @@ struct Framer {
 }
 
 fn framer(o: Options) -> Framer {
-    mut fixed = o.copy()
+    let mut fixed = o.copy()
     if fixed.block_size < 4 || fixed.block_size > 7 { fixed.block_size = 7 }
     return Framer{ o: fixed, m: matcher(), started: false, sum: xxhash.new32(0) }
 }
@@ -312,8 +312,8 @@ fn framer(o: Options) -> Framer {
 fn (f: mut Framer) header(out: mut strbuf, known: Option[size]) {
     f.started = true
     out.push("\x04\x22\x4d\x18")
-    mut desc = strbuf()
-    mut flags: u8 = 0x40
+    let mut desc = strbuf()
+    let mut flags: u8 = 0x40
     if f.o.independent { flags |= 0x20 }
     if f.o.block_checksum { flags |= 0x10 }
     if f.o.content_checksum { flags |= 0x04 }
@@ -339,19 +339,19 @@ fn (f: mut Framer) add(out: mut strbuf, data: string, last: bool) {
     let buf = if f.m.hist.len() == 0 { data.copy() } else { f.m.hist + data }
     let n = buf.len()
     let step = block_bytes(f.o.block_size)
-    mut from = f.m.hist.len()
+    let mut from = f.m.hist.len()
     while from < n {
         let to = if n - from > step { from + step } else { n }
-        mut low: size = 0
+        let mut low: size = 0
         if f.o.independent {
             // Nothing before the block may be matched, and the table
             // must not offer it.
             for i in 0..f.m.head.len() { f.m.head[i] = 0 }
             low = from
         }
-        mut packed = strbuf()
+        let mut packed = strbuf()
         f.m.pack(&packed, buf, low, from, to)
-        mut body = packed.into_string()
+        let mut body = packed.into_string()
         if body.len() >= to - from {
             body = buf[from..to].copy()
             push_u32(&out, u32(body.len()) | 0x80000000)
@@ -380,12 +380,12 @@ pub fn compress(data: string) -> string {
 /// compress with the block size, the dependence of blocks and the
 /// checksums chosen.
 pub fn compress_with(data: string, o: Options) -> string {
-    mut f = framer(o)
-    mut out = strbuf()
+    let mut f = framer(o)
+    let mut out = strbuf()
     f.header(&out, Some(data.len()))
     // In pieces, so that positions fit the 32 bits the table keeps.
     let piece: size = 1 << 30
-    mut at: size = 0
+    let mut at: size = 0
     loop {
         let end = if data.len() - at > piece { at + piece } else { data.len() }
         f.add(&out, data[at..end], end == data.len())
@@ -426,7 +426,7 @@ fn frame_header(data: string, at: size) -> Result[Option[Frame], Error] {
     let len: size = 7 + (if flags & 8 != 0 { 8 } else { 0 }) + (if flags & 1 != 0 { 4 } else { 0 })
     if n < len { return Ok(None) }
     if u8.truncate(xxhash.sum32(data[at + 4..at + len - 1], 0) >> 8) != data[at + len - 1] { return Err(Checksum(of: "header")) }
-    mut content: u64 = 0
+    let mut content: u64 = 0
     if flags & 8 != 0 {
         for k in 0..size(8) { content |= u64(data[at + 6 + k]) << (8 * u64(k)) }
     }
@@ -456,7 +456,7 @@ pub fn decompress(data: string) -> Result[string, Error] {
 /// decompress with a limit of max bytes of output in all. The frames
 /// are decoded into one buffer, which becomes the string returned.
 pub fn decompress_max(data: string, max: size) -> Result[string, Error] {
-    mut r = reader(Whole{ data: data.copy(), pos: 0 })
+    let mut r = reader(Whole{ data: data.copy(), pos: 0 })
     r.whole = true
     while r.state != at_end {
         r.step()?
@@ -484,7 +484,7 @@ struct Whole {
 }
 
 fn (w: mut Whole) read(max: size) -> Result[string, io.Error] {
-    mut n = w.data.len() - w.pos
+    let mut n = w.data.len() - w.pos
     if n > max { n = max }
     let out = w.data[w.pos..w.pos + n].copy()
     w.pos += n
@@ -598,7 +598,7 @@ fn (r: Reader[R]) truncated() -> Error {
 fn (r: mut Reader[R]) step() -> Result[(), Error] {
     let have = r.buf.len() - r.pos
     let here = r.taken + r.pos
-    mut want: size = 0
+    let mut want: size = 0
     if r.skip > 0 {
         let n = if have < r.skip { have } else { r.skip }
         r.pos += n
@@ -613,7 +613,7 @@ fn (r: mut Reader[R]) step() -> Result[(), Error] {
             return Ok
         }
         if have >= 4 {
-            mut found = false
+            let mut found = false
             if is_legacy(r.buf, r.pos) {
                 r.frame = legacy_frame()
                 r.pos += 4
@@ -792,7 +792,7 @@ pub fn writer_with[W: io.Writer](w: own W, o: Options) -> Writer[W] {
 }
 
 fn (w: mut Writer[W]) emit(last: bool) -> Result[(), io.Error] {
-    mut out = strbuf()
+    let mut out = strbuf()
     let data = strings.join(w.pending, "")
     w.pending.clear()
     w.held = 0
@@ -835,6 +835,6 @@ pub fn (w: Writer[W]) sink() -> borrow W {
 /// called, discarding any error.
 pub fn (w: own Writer[W]) drop() {
     if w.closed { return }
-    mut last = w
+    let mut last = w
     discard last.close()
 }

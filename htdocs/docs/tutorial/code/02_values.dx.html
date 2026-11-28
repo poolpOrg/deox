@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>docs/tutorial/code/02_values.dx · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../../../index.html"><img src="../../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../../index.html#features">Features</a>
+    <a href="../../../personas.html">Who for</a>
+    <a href="../../../docs/README.html">Docs</a>
+    <a href="../../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../../index.html">deox</a> › docs › tutorial › code › <b>02_values.dx</b></nav>
+<main>
+<p class="actions"><a class="btn" href="02_values.dx" download>Download</a></p>
+<pre class="code source" data-lang="dx">fn classify(n: int) -&gt; string {
+    if n == 0 {
+        return "zero"
+    }
+    return match n {
+        x if x &lt; 0 =&gt; "negative"
+        1 | 2 | 3  =&gt; "small"
+        4..=99     =&gt; "medium"
+        _          =&gt; "large"
+    }
+}
+
+fn main() {
+    let limit = 5  // immutable, inferred int
+    mut total = 0  // mutable
+    for i in 0..limit {
+        total += i * i
+    }
+    print(f"sum of squares below {limit}: {total}")
+
+    let ratio = 2.0 / 3.0  // f64
+    let small: u8 = 200
+    let wide = int(small) + 100  // a conversion is a call
+    let wrapped = u8.wrapping_add(small, 100)
+    print(f"{ratio:.3f} {wide} {wrapped} {255:08b} {0xff_ff}")
+
+    let pair = (3, "three")  // a tuple
+    let (n, word) = pair
+    print(f"{n} is spelled {word}")
+
+    mut x = 27
+    mut steps = 0
+    while x != 1 {
+        x = if x % 2 == 0 { x / 2 } else { 3 * x + 1 }
+        steps += 1
+    }
+    print(f"27 reaches 1 in {steps} steps")
+
+    for v in [-4, 0, 2, 50, 1000] {
+        print(f"{v} is {classify(v)}")
+    }
+
+    mut countdown = 3
+    loop {
+        if countdown == 0 { break }
+        countdown -= 1
+    }
+}
+</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../../main.js" defer></script>
+</body>
+</html>

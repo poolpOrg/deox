@@ -204,7 +204,22 @@ type Field struct {
 	Name string
 	Type Type
 	Pub  bool
-	Mut  bool // a mut field of an @arena struct: assigned whole through a borrow (docs/arenas.md)
+	Mut  bool  // a mut field of an @arena struct: assigned whole through a borrow (docs/arenas.md)
+	Tags []Tag // @tag(KEY, VALUE), in the order written
+}
+
+// Tag is @tag(KEY, VALUE) on a field: data only the library that reads
+// KEY understands, which reflective code reads as f.tag(KEY).
+type Tag struct{ Key, Value string }
+
+// Tag returns the value of the field's tag key, if it has one.
+func (f *Field) Tag(key string) (string, bool) {
+	for _, t := range f.Tags {
+		if t.Key == key {
+			return t.Value, true
+		}
+	}
+	return "", false
 }
 
 // Struct is the underlying type of a struct declaration.
@@ -246,6 +261,24 @@ type Interface struct {
 	AssocParams map[string]*TypeParam
 	AssocOrder  []string
 	Marker      string
+	// Statics are the functions a type that satisfies the interface
+	// declares on itself, `fn Self.decode(...)`: called on a type
+	// parameter, not on a value, so an interface that has them bounds
+	// type parameters and is not the type of a value. Self stands for
+	// the type in their signatures.
+	Statics []*Method
+	Self    *TypeParam
+}
+
+// Static returns the function named name a satisfying type declares on
+// itself, or nil.
+func (i *Interface) Static(name string) *Method {
+	for _, m := range i.Statics {
+		if m.Name == name {
+			return m
+		}
+	}
+	return nil
 }
 
 // Lookup returns the method named name, or nil.
@@ -785,7 +818,7 @@ func Subst(t Type, m map[*TypeParam]Type) Type {
 	case *Struct:
 		st := &Struct{}
 		for _, f := range x.Fields {
-			st.Fields = append(st.Fields, &Field{Name: f.Name, Pub: f.Pub, Type: Subst(f.Type, m)})
+			st.Fields = append(st.Fields, &Field{Name: f.Name, Pub: f.Pub, Type: Subst(f.Type, m), Tags: f.Tags})
 		}
 		return st
 	case *Enum:
@@ -793,15 +826,18 @@ func Subst(t Type, m map[*TypeParam]Type) Type {
 		for _, v := range x.Variants {
 			nv := &Variant{Name: v.Name, Index: v.Index}
 			for _, f := range v.Fields {
-				nv.Fields = append(nv.Fields, &Field{Name: f.Name, Pub: f.Pub, Type: Subst(f.Type, m)})
+				nv.Fields = append(nv.Fields, &Field{Name: f.Name, Pub: f.Pub, Type: Subst(f.Type, m), Tags: f.Tags})
 			}
 			en.Variants = append(en.Variants, nv)
 		}
 		return en
 	case *Interface:
-		it := &Interface{AssocParams: x.AssocParams, AssocOrder: x.AssocOrder, Marker: x.Marker}
+		it := &Interface{AssocParams: x.AssocParams, AssocOrder: x.AssocOrder, Marker: x.Marker, Self: x.Self}
 		for _, me := range x.Methods {
 			it.Methods = append(it.Methods, &Method{Name: me.Name, Sig: Subst(me.Sig, m).(*Signature)})
+		}
+		for _, me := range x.Statics {
+			it.Statics = append(it.Statics, &Method{Name: me.Name, Sig: Subst(me.Sig, m).(*Signature)})
 		}
 		return it
 	}
@@ -1022,9 +1058,9 @@ func isTrivial(t Type, seen map[*Named]bool) bool {
 		// A slice is a borrow; copying the view is free. Ownership tracking
 		// treats it as borrowed regardless.
 		return true
-	case *FieldHandle:
-		// Never a value at run time: a name for the field a round of an
-		// unrolled loop is about.
+	case *FieldHandle, *VariantHandle:
+		// Never a value at run time: a name for the field or the
+		// variant a round of an unrolled loop is about.
 		return true
 	case *Array:
 		return isTrivial(x.Elem, seen)
@@ -1215,6 +1251,10 @@ func isEquatable(t Type, seen map[*Named]bool) bool {
 	case *TypeParam:
 		return hasMarker(x, "equatable") || hasMarker(x, "ordered") || hasMarker(x, "numeric")
 	case *Named:
+		if IsSecret(x) {
+			// Equality stops at the first difference (docs/secrets.md).
+			return false
+		}
 		if seen[x] {
 			return true
 		}
@@ -1272,6 +1312,9 @@ func isHashable(t Type, seen map[*Named]bool) bool {
 		}
 		return true
 	case *Named:
+		if IsSecret(x) {
+			return false
+		}
 		if seen[x] {
 			return true
 		}
@@ -1317,12 +1360,63 @@ func IsOrdered(t Type) bool {
 	case *TypeParam:
 		return hasMarker(x, "ordered") || hasMarker(x, "numeric")
 	case *Named:
+		if IsSecret(x) {
+			return false
+		}
 		if x.Method("compare") != nil {
 			return true
 		}
 		if b, ok := x.Underlying().(*Basic); ok {
 			return b.IsOrdered()
 		}
+	}
+	return false
+}
+
+// SecretElem returns T when t is the prelude's Secret[T], and nil for
+// any other type. A secret has T's representation, as any named type
+// has what it is declared over; the checker keeps its bits out of the
+// program's timing and output (docs/secrets.md).
+func SecretElem(t Type) Type {
+	n, ok := t.(*Named)
+	if !ok || len(n.Args) != 1 || n.Obj == nil || n.Obj.Name() != "Secret" || n.Obj.Pkg == nil || n.Obj.Pkg.Name != "prelude" {
+		return nil
+	}
+	return n.Args[0]
+}
+
+// IsSecret reports whether t is a Secret[T].
+func IsSecret(t Type) bool { return SecretElem(t) != nil }
+
+// HoldsSecret reports whether a value of type t holds a secret by
+// value: a secret, or an array, tuple or struct with one inside.
+func HoldsSecret(t Type) bool { return holdsSecret(t, map[*Named]bool{}) }
+
+func holdsSecret(t Type, seen map[*Named]bool) bool {
+	switch x := t.(type) {
+	case *Array:
+		return holdsSecret(x.Elem, seen)
+	case *Tuple:
+		for _, e := range x.Elems {
+			if holdsSecret(e, seen) {
+				return true
+			}
+		}
+	case *Struct:
+		for _, f := range x.Fields {
+			if holdsSecret(f.Type, seen) {
+				return true
+			}
+		}
+	case *Named:
+		if IsSecret(x) {
+			return true
+		}
+		if seen[x] {
+			return false
+		}
+		seen[x] = true
+		return holdsSecret(x.Underlying(), seen)
 	}
 	return false
 }

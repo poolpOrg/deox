@@ -64,7 +64,7 @@ import "strings"
     assert((all.get(4) or "") == root + "/sub/deep", "the nested directory")
     let lines = read_lines(root + "/a.txt")?
     assert(lines.len() == 2 && (lines.get(1) or "") == "two", "read_lines strips the newlines")
-    mut out = List[string]()
+    let mut out = List[string]()
     out.push("x")
     out.push("y")
     write_lines(root + "/l.txt", out)?
@@ -186,7 +186,7 @@ fn code_of[T](r: Result[T, io.Error]) -> int {
 @test fn open_with_says_what_may_be_done() -> Result[(), io.Error] {
     let root = scratch("open")?
     let path = root + "/f"
-    mut o = open_options()
+    let mut o = open_options()
     assert(code_of(open_with(path, o)) == einval(), "neither read nor write is refused")
     o.read = true
     assert(code_of(open_with(path, o)) == -2, "a file that is not there")
@@ -200,7 +200,7 @@ fn code_of[T](r: Result[T, io.Error]) -> int {
     assert(stat(path)?.mode & (0o777 ^ mode_kept(0o640, false)) == 0, "the mode asked for, less the umask")
     f.close()
     // create_new must make the file: one that is there is an error.
-    mut n = open_options()
+    let mut n = open_options()
     n.write = true
     n.create_new = true
     assert(code_of(open_with(path, n)) == eexist(), "create_new on a file that exists")
@@ -213,19 +213,19 @@ fn code_of[T](r: Result[T, io.Error]) -> int {
     assert(code_of(fresh.read(1)) != 0, "a File opened for writing only cannot be read")
     fresh.close()
     // Append: every write lands at the end, wherever the position is.
-    mut a = open_options()
+    let mut a = open_options()
     a.append = true
     let g = open_with(path, a)?
     discard g.seek(0, io.Whence.Start)?
     g.write("!")?
     g.close()
     assert(read_file(path)? == "hello world!", "append goes to the end")
-    mut t = open_options()
+    let mut t = open_options()
     t.write = true
     t.truncate = true
     open_with(path, t)?.close()
     assert(stat(path)?.size == 0, "truncate empties the file")
-    mut ro = open_options()
+    let mut ro = open_options()
     ro.read = true
     ro.truncate = true
     assert(code_of(open_with(root + "/fresh", ro)) == einval() && read_file(root + "/fresh")? == "x", "truncate without write is refused and cuts nothing")
@@ -235,7 +235,7 @@ fn code_of[T](r: Result[T, io.Error]) -> int {
 @test fn positions_offsets_and_lengths() -> Result[(), io.Error] {
     let root = scratch("seek")?
     let path = root + "/f"
-    mut o = open_options()
+    let mut o = open_options()
     o.read = true
     o.write = true
     o.create = true

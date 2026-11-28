@@ -17,7 +17,7 @@ fn (b: Box) len() -> size { return b.name.len() }
 fn quote(s: string) -> string { return f"[{s}]" }
 
 fn count(s: string, c: u8) -> int {
-    mut n = 0
+    let mut n = 0
     for i in 0..s.len() {
         if s[i] == c { n += 1 }
     }

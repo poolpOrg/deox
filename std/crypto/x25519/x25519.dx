@@ -74,13 +74,13 @@ pub fn (e: Error) message() -> string {
 
 fn array(s: string) -> Result[[32]u8, Error] {
     if s.len() != key_size { return Err(KeyLength(got: s.len())) }
-    mut out = [32]u8{}
+    let mut out = [32]u8{}
     for i in 0..size(32) { out[i] = s[i] }
     return Ok(out)
 }
 
 fn text(b: [32]u8) -> string {
-    mut sb = strbuf()
+    let mut sb = strbuf()
     for i in 0..size(32) { sb.push_byte(b[i]) }
     return sb.into_string()
 }

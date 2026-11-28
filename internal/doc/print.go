@@ -226,6 +226,18 @@ func (p *printer) typeList(ts []ast.Type, sep string) {
 
 func (p *printer) typ(t ast.Type) {
 	switch t := t.(type) {
+	case *ast.BoundSet:
+		// fields[int | Encode + copyable]
+		for i, alt := range t.Alts {
+			if i > 0 {
+				p.text(" | ")
+			}
+			p.typeList(alt, " + ")
+		}
+	case *ast.BoundParam:
+		// List[E: Encode]
+		p.text(t.Name + ": ")
+		p.typeList(t.Bounds, " + ")
 	case *ast.NamedType:
 		name := strings.Join(t.Path, ".")
 		switch {

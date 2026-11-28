@@ -255,7 +255,7 @@ fn ecdh_run(f: List[string]) -> Result[string, pkey.Error] {
 }
 
 fn list(s: string) -> List[string] {
-    mut items = List[string]()
+    let mut items = List[string]()
     if s == "-" { return items }
     for part in strings.split(s, ",") { items.push(bytes(part) or "") }
     return items
@@ -282,7 +282,7 @@ fn describe(c: x509.Certificate) -> string {
         hex.encode(c.public_key_der()),
         f"{c.version}",
     ]
-    mut sb = strbuf()
+    let mut sb = strbuf()
     for i in 0..fields.len() {
         if i > 0 { sb.push("|") }
         sb.push(fields[i])
@@ -305,7 +305,7 @@ fn x509_run(f: List[string]) -> Result[string, x509.Error] {
         "parse"        => return Ok(f"ok {describe(x509.parse(a)?)}")
         // x509 parse-pem TEXT: every certificate, one description each, joined by ;
         "parse-pem"    => {
-            mut sb = strbuf()
+            let mut sb = strbuf()
             for c in x509.parse_pem_all(a)? {
                 if sb.len() > 0 { sb.push(";") }
                 sb.push(describe(c))
@@ -327,7 +327,7 @@ fn x509_run(f: List[string]) -> Result[string, x509.Error] {
         // x509 request NAME KEY
         "request"      => {
             let key = pkey.private_from_der(bytes(f[3]) or "")?
-            mut t = x509.server_template(a, 0)
+            let mut t = x509.server_template(a, 0)
             t.email_addresses.push("ops@example.test")
             return Ok(out(x509.request(t, key)?.der()))
         }
@@ -348,11 +348,11 @@ fn x509_run(f: List[string]) -> Result[string, x509.Error] {
         // x509 verify CERT ROOTS INTERMEDIATES NAME AT USAGE: ROOTS may be `system`
         "verify"       => {
             let cert = x509.parse(a)?
-            mut roots = if f[3] == "system" { x509.system_roots() } else { x509.pool() }
+            let mut roots = if f[3] == "system" { x509.system_roots() } else { x509.pool() }
             if f[3] != "system" {
                 for der in list(f[3]) { roots.add(x509.parse(der)?) }
             }
-            mut o = x509.verify_options(roots, bytes(f[5]) or "")
+            let mut o = x509.verify_options(roots, bytes(f[5]) or "")
             for der in list(f[4]) { o.intermediates.push(x509.parse(der)?) }
             o.at = number(f[6]) or 0
             o.usage = match f[7] {
@@ -368,7 +368,7 @@ fn x509_run(f: List[string]) -> Result[string, x509.Error] {
 }
 
 fn run(line: string) -> Result[string, string] {
-    mut f = strings.split(line, " ")
+    let mut f = strings.split(line, " ")
     if f.len() < 3 { return Err(f"not an operation: {line}") }
     // Missing arguments read as empty.
     while f.len() < 9 { f.push("-") }
@@ -404,7 +404,7 @@ fn main() {
             os.exit(1)
         }
     }
-    mut answers = strbuf()
+    let mut answers = strbuf()
     for line in strings.split(input, "\n") {
         if line == "" { continue }
         match run(line) {

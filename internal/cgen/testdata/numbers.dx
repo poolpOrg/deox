@@ -155,7 +155,7 @@ fn main() -> Result[(), Error] {
         os.exit(2)
     }
     let text = os.read_file(args[1])?
-    mut out = strbuf()
+    let mut out = strbuf()
     for line in strings.lines(text) {
         if line.len() == 0 { continue }
         let f = strings.split(line, " ")

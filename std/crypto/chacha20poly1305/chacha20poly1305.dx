@@ -91,12 +91,12 @@ fn le64(out: mut strbuf, v: u64) {
 fn tag(c: mut chacha20.Cipher, ciphertext: string, aad: string) -> Result[string, aead.Error] {
     c.seek(0)
     let key = convert(c.keystream(poly1305.key_size))?
-    mut m = poly1305.new(key) or panic("the Poly1305 key is 32 bytes")
+    let mut m = poly1305.new(key) or panic("the Poly1305 key is 32 bytes")
     m.update(aad)
     m.update(zeros[..(16 - aad.len() % 16) % 16])
     m.update(ciphertext)
     m.update(zeros[..(16 - ciphertext.len() % 16) % 16])
-    mut lengths = strbuf()
+    let mut lengths = strbuf()
     le64(&lengths, u64(aad.len()))
     le64(&lengths, u64(ciphertext.len()))
     m.update(lengths.into_string())
@@ -130,7 +130,7 @@ fn open_with(c: mut chacha20.Cipher, sealed: string, aad: string) -> Result[stri
 /// used for another message under the same key; it is too short to be
 /// drawn at random for many messages, for which there is `seal_x`.
 pub fn seal(key: string, nonce: string, plaintext: string, aad: string) -> Result[string, aead.Error] {
-    mut c = convert(chacha20.new(key, nonce, 1))?
+    let mut c = convert(chacha20.new(key, nonce, 1))?
     return seal_with(&c, plaintext, aad)
 }
 
@@ -138,21 +138,21 @@ pub fn seal(key: string, nonce: string, plaintext: string, aad: string) -> Resul
 /// and aad. Anything that is not as it was when the message was sealed
 /// is the error `Authentication`, and no plaintext is returned.
 pub fn open(key: string, nonce: string, sealed: string, aad: string) -> Result[string, aead.Error] {
-    mut c = convert(chacha20.new(key, nonce, 1))?
+    let mut c = convert(chacha20.new(key, nonce, 1))?
     return open_with(&c, sealed, aad)
 }
 
 /// `seal` for XChaCha20-Poly1305: a 32-byte key and a 24-byte nonce,
 /// which may be drawn at random for every message.
 pub fn seal_x(key: string, nonce: string, plaintext: string, aad: string) -> Result[string, aead.Error] {
-    mut c = convert(chacha20.new_x(key, nonce, 1))?
+    let mut c = convert(chacha20.new_x(key, nonce, 1))?
     return seal_with(&c, plaintext, aad)
 }
 
 /// `open` for XChaCha20-Poly1305: the plaintext of what `seal_x`
 /// returned, or `Authentication`.
 pub fn open_x(key: string, nonce: string, sealed: string, aad: string) -> Result[string, aead.Error] {
-    mut c = convert(chacha20.new_x(key, nonce, 1))?
+    let mut c = convert(chacha20.new_x(key, nonce, 1))?
     return open_with(&c, sealed, aad)
 }
 

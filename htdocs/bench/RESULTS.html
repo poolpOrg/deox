@@ -1,0 +1,1738 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Benchmark results · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../docs/README.html" aria-current="page">Docs</a>
+    <a href="../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../index.html">deox</a> › bench › <b>RESULTS.md</b></nav>
+<main>
+<h1 id="benchmark-results"><a href="#benchmark-results">Benchmark results</a></h1>
+<p>Program: <code>wordcount</code>, one task per file, count whitespace-separated fields,
+print per-file counts and a total. The deoxlang source is
+<code>examples/wordcount.dx</code>; each other version is its idiomatic transliteration
+in <code>bench/wordcount/&lt;lang&gt;/</code>.</p>
+<p>Corpus: 8 files, 256 MiB of pseudo-random words (<code>bench/gen</code>, seed 42).
+Machine: Apple M4 Pro, 64 GiB, macOS (Darwin 25.6). Toolchains: Apple clang
+21.0.0, rustc 1.92.0, go 1.26.10.</p>
+<p>Compile time is a cold build (fresh <code>GOCACHE</code> for Go, single <code>rustc -O</code>
+invocation, <code>cc -O2</code>). Run time is the best of 5 wall-clock measurements
+around the whole process. Peak RSS is the worst of 5 from <code>/usr/bin/time -l</code>.</p>
+<h2 id="2026-11-28-a-lisp-over-arenas"><a href="#2026-11-28-a-lisp-over-arenas">2026-11-28, a Lisp over arenas</a></h2>
+<p><code>examples/lisp.dx</code> now lives in an arena (docs/arenas.md, step 4): its
+code as it is read, the values it computes and its environments, with
+lists as pairs of an <code>@arena enum</code> and bindings set through <code>mut</code>
+fields. <code>bench/lisp/arena</code> is that interpreter, and <code>bench/lisp/deox</code>
+the same one over counted boxes, <code>ref Value</code> pairs and <code>ref mut Env</code>,
+so that the two differ in where their values live and nothing else.
+The workload is <code>(fib 25)</code> and the sum of the squares of a list of
+2500 built by <code>range</code> and <code>map</code>. There is no C or other language here,
+and no LLVM column: the LLVM backend miscompiles <code>bench/lisp/deox</code>,
+whose <code>(fib 25)</code> comes out as <code>error: not a number: ()</code> (bench/suite.py
+leaves it out, saying why).</p>
+<p><code>python3 bench/suite.py --only lisp</code>, on Linux (x86-64, 32 threads,
+gcc 16.2) while the machine was busy with other work:</p>
+<table>
+<thead>
+<tr><th>language</th><th style="text-align:right">compile (s)</th><th style="text-align:right">stripped (KiB)</th><th style="text-align:right">run (ms, best of 5)</th><th style="text-align:right">peak RSS (MiB)</th></tr>
+</thead>
+<tbody>
+<tr><td>deoxlang (C backend)</td><td style="text-align:right">0.08</td><td style="text-align:right">129</td><td style="text-align:right">218.4</td><td style="text-align:right">78</td></tr>
+<tr><td>deoxlang, arenas (C backend)</td><td style="text-align:right">0.07</td><td style="text-align:right">121</td><td style="text-align:right">90.4</td><td style="text-align:right">176</td></tr>
+</tbody>
+</table>
+<p>Allocations, counted by the heap profile with every one sampled
+(<code>DEOX_MEMPROFILE_RATE=1</code>), and the cycle collector's work, counted by
+gdb on a <code>-g</code> build of each (a breakpoint on <code>dx_collect_cycles</code> that
+adds up the candidates it is given):</p>
+<table>
+<thead>
+<tr><th></th><th style="text-align:right">allocations</th><th style="text-align:right">cycle collections</th></tr>
+</thead>
+<tbody>
+<tr><td>counted boxes</td><td style="text-align:right">3,544,344, all but 53 of them boxes</td><td style="text-align:right">15, over 2,097,103 candidates</td></tr>
+<tr><td>arenas</td><td style="text-align:right">63: 25 chunks, the rest strings and lists</td><td style="text-align:right">none</td></tr>
+</tbody>
+</table>
+<p>Over arenas the interpreter runs in 0.41 of the time and the collector
+has nothing to do: the lambda that its own environment holds, the
+cycle the boxes leave to it, is two pointers in one arena. It peaks at
+twice the memory, though. Nothing an arena makes is given back before
+the arena is, and an evaluator makes temporaries, the numbers of each
+step and the lists of arguments of each call, that die long before the
+program does; the boxes free them as they go. An arena fits what dies
+together, which a syntax tree does and an evaluator's work does not.
+For comparison, the old <code>examples/lisp.dx</code>, whose lists were <code>List</code>s
+copied whole at every step, took 424 ms and 10 MiB on its six programs
+with <code>(fib 25)</code> for <code>(fib 20)</code>, one run each, against 73 ms and 176 MiB
+for the version over arenas, with 3,277,859 deep copies of a <code>Value</code>
+among its 4.9 million allocations.</p>
+<h2 id="2026-11-28-the-llvm-backend-level-with-the-c-backend"><a href="#2026-11-28-the-llvm-backend-level-with-the-c-backend">2026-11-28, the LLVM backend level with the C backend</a></h2>
+<p>Three things the LLVM backend did that the C backend does not, found by
+timing each phase of strings, sieve and zstd under both:</p>
+<ul>
+<li>**<code>buf.push(f"...")</code> built a string to push it.** The C backend
+formats an f-string that is the argument of a strbuf's push straight
+into the buffer; the LLVM backend made a temporary
+buffer, a counted string, pushed it and freed it. It now formats in
+place too (<code>llGen.fstringInto</code>): strings' building phase goes from
+102 ms to 16, and the 5% the entry below put on clang's <code>split</code> was
+this, not that.</li>
+<li><strong>A small aggregate was copied as one vector.</strong> A string or a slice
+whose three words had just been stored one by one, as <code>data[at..at +
+32]</code> is each round of XXH64, was copied with <code>llvm.memcpy</code>, which
+clang lowers to a 16-byte load across two of those stores: a
+store-forwarding stall, a third of XXH64's time. Values of up to 32
+bytes are now copied word by word.</li>
+<li><strong>A range loop's counter was in the frame</strong> the panic handler walks,
+which escapes, so it lived in memory; it is a plain alloca now, and a
+register. sieve's filling loop goes from 29 ms to 15.</li>
+</ul>
+<p>Best of 5 (ms), the LLVM backend of e437f62 and of this commit, beside
+the C backend:</p>
+<table>
+<thead>
+<tr><th>benchmark</th><th style="text-align:right">LLVM before</th><th style="text-align:right">LLVM after</th><th style="text-align:right">C backend</th></tr>
+</thead>
+<tbody>
+<tr><td>strings</td><td style="text-align:right">338</td><td style="text-align:right">251</td><td style="text-align:right">248</td></tr>
+<tr><td>dispatch</td><td style="text-align:right">166</td><td style="text-align:right">123</td><td style="text-align:right">135</td></tr>
+<tr><td>nbody</td><td style="text-align:right">154</td><td style="text-align:right">155</td><td style="text-align:right">199</td></tr>
+<tr><td>binarytrees</td><td style="text-align:right">443</td><td style="text-align:right">434</td><td style="text-align:right">395</td></tr>
+<tr><td>hashmap</td><td style="text-align:right">253</td><td style="text-align:right">221</td><td style="text-align:right">211</td></tr>
+<tr><td>sieve</td><td style="text-align:right">153</td><td style="text-align:right">132</td><td style="text-align:right">130</td></tr>
+<tr><td>mandelbrot</td><td style="text-align:right">164</td><td style="text-align:right">164</td><td style="text-align:right">165</td></tr>
+</tbody>
+</table>
+<p>zstd decompression of 64 MiB at level 3 under the LLVM backend: 1033
+MB/s on text (823 before, the C backend 1009) and 672 on executables
+(584 before, the C backend 639).</p>
+<h2 id="2026-11-28-the-llvm-backend-links-its-c-unit-in-and-a-bulk-count-of-fields"><a href="#2026-11-28-the-llvm-backend-links-its-c-unit-in-and-a-bulk-count-of-fields">2026-11-28, the LLVM backend links its C unit in, and a bulk count of fields</a></h2>
+<p><strong>One module for the LLVM backend.</strong> Its program was two units: the IR,
+and a C unit with the standard library's generic instances, the
+builtins and the bridges the IR calls through. Every call across was a
+call: <code>Map.get</code> and <code>Map.contains</code> of the hashmap benchmark, <code>strbuf</code>'s
+push and <code>copy_within</code> and <code>binary.u32_le</code> in zstd. The C unit is now
+compiled by the IR's clang to bitcode and linked into the IR's module
+before it is optimised (<code>-mlink-bitcode-file</code>), and clang inlines across.
+That took one more step: clang inlines one function into another only
+when their attributes agree, and <code>-fno-builtin-sin</code> and the rest
+(target.MathFlags) put <code>"no-builtin-sin"</code> on every C function and on
+none of the IR's; the IR's functions now carry the same
+(<code>cgen.FunctionAttrs</code>). The C entry of an IR function is <code>noinline</code>, so
+that main's is not folded into <code>dx_main_task</code> and a panic's trace still
+names it. Should clang refuse the C (a flag of another compiler in
+<code>$DEOX_CFLAGS</code>), the unit is an object of its own, as before.</p>
+<p><strong>Alias classes in the IR.</strong> The IR had no type-based alias information,
+so a store into a list's element could, for LLVM, be a store into the
+list's own pointer and length, which were loaded again after every
+store; C's rules tell gcc they cannot. A list's, a slice's and a
+string's header loads where one is indexed or pushed onto, and the
+loads and stores of a scalar element through that index, now carry two
+TBAA classes that cannot alias; everything else stays untagged.
+sieve's inner loop keeps the list in registers, as the C backend's does.</p>
+<p>**<code>strings.Fields.count()</code>**, the bulk count that "Weak points that remain" (item 2) on
+wordcount called for: a field starts at a byte that is not white space
+after one that is, and the loop over the text has no branch that
+depends on it, so the C compiler vectorises it. The benchmark's
+deoxlang program now counts with it, as Rust's counts
+<code>split_whitespace()</code>.</p>
+<p><code>python3 bench/suite.py --only wordcount,sieve,hashmap,strings,dispatch</code>,
+same machine and method (V's wordcount and strings stalled again, as in
+the seven-compiler run):</p>
+<table>
+<thead>
+<tr><th>benchmark</th><th style="text-align:right">C</th><th style="text-align:right">Rust</th><th style="text-align:right">Go</th><th style="text-align:right">Zig</th><th style="text-align:right">V</th><th style="text-align:right">deoxlang C backend</th><th style="text-align:right">deoxlang LLVM backend</th></tr>
+</thead>
+<tbody>
+<tr><td>wordcount</td><td style="text-align:right">60.7</td><td style="text-align:right">51.8</td><td style="text-align:right">90.7</td><td style="text-align:right">45.7</td><td style="text-align:right">(2439.4)</td><td style="text-align:right">16.1</td><td style="text-align:right">16.8</td></tr>
+<tr><td>sieve</td><td style="text-align:right">115.4</td><td style="text-align:right">134.0</td><td style="text-align:right">143.7</td><td style="text-align:right">123.2</td><td style="text-align:right">281.1</td><td style="text-align:right">127.8</td><td style="text-align:right">143.8</td></tr>
+<tr><td>hashmap</td><td style="text-align:right">183.1</td><td style="text-align:right">326.9</td><td style="text-align:right">341.7</td><td style="text-align:right">165.8</td><td style="text-align:right">238.8</td><td style="text-align:right">211.8</td><td style="text-align:right">226.1</td></tr>
+<tr><td>strings</td><td style="text-align:right">231.2</td><td style="text-align:right">83.1</td><td style="text-align:right">225.6</td><td style="text-align:right">524.8</td><td style="text-align:right">(&gt;120 s)</td><td style="text-align:right">244.1</td><td style="text-align:right">347.1</td></tr>
+<tr><td>dispatch</td><td style="text-align:right">152.3</td><td style="text-align:right">66.0</td><td style="text-align:right">168.5</td><td style="text-align:right">84.9</td><td style="text-align:right">167.3</td><td style="text-align:right">133.7</td><td style="text-align:right">129.8</td></tr>
+</tbody>
+</table>
+<p>The LLVM backend before and after, built from the same sources by the
+compiler of e437f62 and by this one, best of 5 (ms):</p>
+<table>
+<thead>
+<tr><th>benchmark</th><th style="text-align:right">before</th><th style="text-align:right">after</th></tr>
+</thead>
+<tbody>
+<tr><td>dispatch</td><td style="text-align:right">165</td><td style="text-align:right">130</td></tr>
+<tr><td>hashmap</td><td style="text-align:right">246</td><td style="text-align:right">220</td></tr>
+<tr><td>sieve</td><td style="text-align:right">151</td><td style="text-align:right">144</td></tr>
+<tr><td>binarytrees</td><td style="text-align:right">443</td><td style="text-align:right">436</td></tr>
+<tr><td>nbody</td><td style="text-align:right">154</td><td style="text-align:right">154</td></tr>
+<tr><td>strings</td><td style="text-align:right">328</td><td style="text-align:right">344</td></tr>
+</tbody>
+</table>
+<p>zstd decompression of 64 MiB at level 3 under the LLVM backend goes
+from 523 to 576 MB/s on executables and from 759 to 835 on text (the C
+backend: 607 and 1002). strings is 5% slower, three runs out of three:
+its <code>split</code> is C of the unit, compiled by clang where gcc compiled it
+before, and its bridge goes from 4.4% to 6.3% of the profile (the
+cause was elsewhere: see the entry above).
+wordcount is 2.4 times faster with <code>count()</code> (39 ms to 16 here),
+under a third of C's time, whose loop with an in-word flag the compiler
+does not vectorise.</p>
+<p>Two items of the earlier notes were measured again and are closed:
+BLAKE3 under clang is level with gcc (2026-11-27, above), and the
+C backend's sieve, which was 20 ms behind C, is within 10% after the
+bounds pass removed its checks. A literal copy of up to sixteen bytes
+inline in <code>strbuf.push</code>, tried for zstd's executor, was within noise
+and is not kept: what the executor costs is still its instructions and
+the copy of each match.</p>
+<h2 id="2026-11-28-binarytrees-over-arenas"><a href="#2026-11-28-binarytrees-over-arenas">2026-11-28, binarytrees over arenas</a></h2>
+<p><code>bench/binarytrees/arena</code> is the benchmark's deoxlang program written
+over arenas (docs/arenas.md): <code>@arena struct Node</code> with
+<code>Option[borrow Node]</code> links, each tree made in an arena that is reset
+after it is checked, and the long-lived tree in an arena of its own.
+The suite has a column for it, "deoxlang arenas", where a benchmark has
+such a version. Three changes to the arena made it pay:</p>
+<ul>
+<li>a reset kept only the first chunk and freed the others, so every
+large tree had its memory from the system again, page by page; it
+now keeps them all for the rounds after it;</li>
+<li>the bump is inline where <code>make</code> is called, and the zeroing goes
+since the value is written whole right after;</li>
+<li><code>Option[borrow T]</code> is a pointer that is null for <code>None</code>, as
+<code>Option[ref T]</code> is, where it was a tag beside the pointer: a node is
+16 bytes, as in C.</li>
+</ul>
+<p><code>python3 bench/suite.py --only binarytrees</code>, same machine and method:</p>
+<table>
+<thead>
+<tr><th>language</th><th style="text-align:right">compile (s)</th><th style="text-align:right">stripped (KiB)</th><th style="text-align:right">run (ms, best of 5)</th><th style="text-align:right">peak RSS (MiB)</th></tr>
+</thead>
+<tbody>
+<tr><td>C (cc -O2)</td><td style="text-align:right">0.13</td><td style="text-align:right">18</td><td style="text-align:right">701.2</td><td style="text-align:right">34</td></tr>
+<tr><td>Rust (rustc -O)</td><td style="text-align:right">0.08</td><td style="text-align:right">333</td><td style="text-align:right">1102.4</td><td style="text-align:right">33</td></tr>
+<tr><td>Go (go build)</td><td style="text-align:right">1.58</td><td style="text-align:right">1496</td><td style="text-align:right">712.1</td><td style="text-align:right">47</td></tr>
+<tr><td>Zig (ReleaseFast)</td><td style="text-align:right">11.89</td><td style="text-align:right">563</td><td style="text-align:right">904.8</td><td style="text-align:right">16</td></tr>
+<tr><td>V (-prod)</td><td style="text-align:right">2.04</td><td style="text-align:right">139</td><td style="text-align:right">1094.1</td><td style="text-align:right">183</td></tr>
+<tr><td>deoxlang (C backend)</td><td style="text-align:right">0.17</td><td style="text-align:right">87</td><td style="text-align:right">395.0</td><td style="text-align:right">66</td></tr>
+<tr><td>deoxlang (LLVM backend)</td><td style="text-align:right">0.14</td><td style="text-align:right">87</td><td style="text-align:right">442.1</td><td style="text-align:right">66</td></tr>
+<tr><td>deoxlang, arenas (C backend)</td><td style="text-align:right">0.04</td><td style="text-align:right">87</td><td style="text-align:right">172.8</td><td style="text-align:right">20</td></tr>
+</tbody>
+</table>
+<p>Over arenas the program runs in a quarter of C's time and in 20 MiB, a
+little over Zig's 16, where its counted boxes take 66: no header, no
+count and no free per node, and a tree released by one reset. Before
+the three changes the same program ran in 674 ms and 36 MiB.</p>
+<h2 id="2026-11-28-a-cache-of-boxes-for-each-thread"><a href="#2026-11-28-a-cache-of-boxes-for-each-thread">2026-11-28, a cache of boxes for each thread</a></h2>
+<p>A box of up to 128 bytes, <code>ref T</code>, now comes from a cache of the thread
+it is made on (<code>dx_box_new</code>, internal/cgen/runtime/deox.c): a free list
+for each size in steps of 16 bytes, filled from chunks of 64 KiB, and a
+freed box goes on the list of the thread that frees it. The C library
+took a lock on every malloc and free once the scheduler's workers had
+started, and kept too few freed blocks of a size for a tree's worth to
+come back; that was 67% of <code>binarytrees</code>, with an atomic count of live
+boxes on every allocation and free besides. The count is now each
+thread's own. Under the address sanitizer, and while the memory profiler
+records, a box is still the C library's.</p>
+<p>Same machine, toolchains and method as the section below, one run of
+<code>python3 bench/suite.py --runs 5</code>.</p>
+<h3 id="summary-run-time-ms"><a href="#summary-run-time-ms">Summary (run time, ms)</a></h3>
+<table>
+<thead>
+<tr><th>benchmark</th><th style="text-align:right">C</th><th style="text-align:right">Rust</th><th style="text-align:right">Go</th><th style="text-align:right">Zig</th><th style="text-align:right">V</th><th style="text-align:right">deoxlang C backend</th><th style="text-align:right">deoxlang LLVM backend</th><th style="text-align:right">C backend / C</th><th style="text-align:right">LLVM backend / C</th><th style="text-align:right">LLVM / C backend</th></tr>
+</thead>
+<tbody>
+<tr><td>wordcount</td><td style="text-align:right">60.5</td><td style="text-align:right">49.4</td><td style="text-align:right">95.5</td><td style="text-align:right">46.8</td><td style="text-align:right">2452.7</td><td style="text-align:right">36.9</td><td style="text-align:right">49.3</td><td style="text-align:right">0.61×</td><td style="text-align:right">0.82×</td><td style="text-align:right">1.33×</td></tr>
+<tr><td>binarytrees</td><td style="text-align:right">684.3</td><td style="text-align:right">1083.8</td><td style="text-align:right">652.4</td><td style="text-align:right">900.1</td><td style="text-align:right">1093.1</td><td style="text-align:right">382.6</td><td style="text-align:right">436.7</td><td style="text-align:right">0.56×</td><td style="text-align:right">0.64×</td><td style="text-align:right">1.14×</td></tr>
+<tr><td>nbody</td><td style="text-align:right">197.2</td><td style="text-align:right">140.8</td><td style="text-align:right">271.5</td><td style="text-align:right">128.1</td><td style="text-align:right">205.6</td><td style="text-align:right">196.0</td><td style="text-align:right">151.9</td><td style="text-align:right">0.99×</td><td style="text-align:right">0.77×</td><td style="text-align:right">0.77×</td></tr>
+<tr><td>mandelbrot</td><td style="text-align:right">164.5</td><td style="text-align:right">162.3</td><td style="text-align:right">159.0</td><td style="text-align:right">159.5</td><td style="text-align:right">162.4</td><td style="text-align:right">163.1</td><td style="text-align:right">161.5</td><td style="text-align:right">0.99×</td><td style="text-align:right">0.98×</td><td style="text-align:right">0.99×</td></tr>
+<tr><td>sieve</td><td style="text-align:right">111.1</td><td style="text-align:right">132.9</td><td style="text-align:right">139.8</td><td style="text-align:right">120.4</td><td style="text-align:right">278.1</td><td style="text-align:right">128.4</td><td style="text-align:right">148.5</td><td style="text-align:right">1.16×</td><td style="text-align:right">1.34×</td><td style="text-align:right">1.16×</td></tr>
+<tr><td>hashmap</td><td style="text-align:right">177.6</td><td style="text-align:right">313.0</td><td style="text-align:right">316.4</td><td style="text-align:right">162.8</td><td style="text-align:right">227.3</td><td style="text-align:right">196.5</td><td style="text-align:right">238.3</td><td style="text-align:right">1.11×</td><td style="text-align:right">1.34×</td><td style="text-align:right">1.21×</td></tr>
+<tr><td>strings</td><td style="text-align:right">230.2</td><td style="text-align:right">82.7</td><td style="text-align:right">226.0</td><td style="text-align:right">523.0</td><td style="text-align:right">&gt;120 s</td><td style="text-align:right">251.0</td><td style="text-align:right">326.6</td><td style="text-align:right">1.09×</td><td style="text-align:right">1.42×</td><td style="text-align:right">1.30×</td></tr>
+<tr><td>dispatch</td><td style="text-align:right">149.4</td><td style="text-align:right">66.0</td><td style="text-align:right">155.8</td><td style="text-align:right">83.4</td><td style="text-align:right">165.2</td><td style="text-align:right">134.5</td><td style="text-align:right">195.1</td><td style="text-align:right">0.90×</td><td style="text-align:right">1.31×</td><td style="text-align:right">1.45×</td></tr>
+<tr><td>tasks</td><td style="text-align:right">1667.4</td><td style="text-align:right">1340.7</td><td style="text-align:right">96.3</td><td style="text-align:right">517.6</td><td style="text-align:right">&gt;120 s (see below)</td><td style="text-align:right">309.9</td><td style="text-align:right">280.5</td><td style="text-align:right">0.19×</td><td style="text-align:right">0.17×</td><td style="text-align:right">0.90×</td></tr>
+</tbody>
+</table>
+<ul>
+<li><strong>binarytrees</strong> went from 2319.7 ms to 382.6 ms (C backend) and from
+2348.6 ms to 436.7 ms (LLVM backend): from 3.3× C to 0.56×, the
+fastest of the seven. C, Rust and Zig each call malloc for every
+node. Peak RSS went from 98 MiB to 66 MiB, still twice C's: each node
+carries a 16-byte counted header beside its two pointers. No arena is
+used; <code>docs/arenas.md</code> is still the answer to that last factor.</li>
+<li>The other benchmarks are within noise of the section below.
+<code>dispatch</code> on the LLVM backend read 195.1 ms in this run, against
+164.5 ms before; best of 10, the build of this commit and of the one
+before it both run in 166 ms, so it is noise, and <code>dispatch</code> makes no
+<code>ref</code> box.</li>
+<li>**V's <code>tasks</code>** was stopped at 120 s in this run; run again three
+times on its own it takes 8.8 to 10.0 s, as in the section below. One
+run of 100,000 OS threads stalled.</li>
+</ul>
+<h3 id="binarytrees"><a href="#binarytrees">binarytrees</a></h3>
+<table>
+<thead>
+<tr><th>language</th><th style="text-align:right">compile (s)</th><th style="text-align:right">stripped (KiB)</th><th style="text-align:right">run (ms, best of 5)</th><th style="text-align:right">peak RSS (MiB)</th></tr>
+</thead>
+<tbody>
+<tr><td>C (cc -O2)</td><td style="text-align:right">0.09</td><td style="text-align:right">18</td><td style="text-align:right">684.3</td><td style="text-align:right">34</td></tr>
+<tr><td>Rust (rustc -O)</td><td style="text-align:right">0.07</td><td style="text-align:right">333</td><td style="text-align:right">1083.8</td><td style="text-align:right">33</td></tr>
+<tr><td>Go (go build)</td><td style="text-align:right">0.08</td><td style="text-align:right">1496</td><td style="text-align:right">652.4</td><td style="text-align:right">43</td></tr>
+<tr><td>Zig (ReleaseFast)</td><td style="text-align:right">11.37</td><td style="text-align:right">563</td><td style="text-align:right">900.1</td><td style="text-align:right">16</td></tr>
+<tr><td>V (-prod)</td><td style="text-align:right">1.99</td><td style="text-align:right">139</td><td style="text-align:right">1093.1</td><td style="text-align:right">191</td></tr>
+<tr><td>deoxlang (C backend)</td><td style="text-align:right">0.05</td><td style="text-align:right">87</td><td style="text-align:right">382.6</td><td style="text-align:right">66</td></tr>
+<tr><td>deoxlang (LLVM backend)</td><td style="text-align:right">0.04</td><td style="text-align:right">87</td><td style="text-align:right">436.7</td><td style="text-align:right">66</td></tr>
+</tbody>
+</table>
+<h2 id="2026-11-28-seven-compilers-c-rust-go-zig-v-and-both-deoxlang-backends"><a href="#2026-11-28-seven-compilers-c-rust-go-zig-v-and-both-deoxlang-backends">2026-11-28, seven compilers: C, Rust, Go, Zig, V and both deoxlang backends</a></h2>
+<p>Every benchmark in <code>bench/</code> now has a Zig and a V version beside the C,
+Rust, Go and deoxlang ones, each the idiomatic program in its language
+that reads the same input and prints the same output; the suite checks
+the outputs agree before it reports a time. <code>python3 bench/suite.py
+--runs 5 --micro</code>, with <code>$ZIG</code> and <code>$V</code> naming the compilers.</p>
+<p>Machine: AMD Ryzen AI MAX+ 395 (16 cores, 32 threads), 125 GiB, Arch
+Linux (kernel 7.2), load average under 1. Toolchains: gcc 16.2.1 as
+<code>cc -O2</code>, rustc 1.100.1 <code>-O</code>, go 1.27.1, zig 0.17.1 <code>-O ReleaseFast</code>,
+V 0.5.2 <code>-prod</code> (its C at <code>-O3</code>, with its default garbage collector),
+deoxlang at this commit, release builds. Run time is the best of 5
+wall-clock runs of the whole process; peak RSS is the worst of 5, read
+from <code>wait4</code>; a run over 120 s is stopped. Compile time is one cold
+build: an empty cache for Go and for Zig, whose standard library is
+compiled each time, which is most of its 11 s.</p>
+<h3 id="summary-run-time-ms-1"><a href="#summary-run-time-ms-1">Summary (run time, ms)</a></h3>
+<table>
+<thead>
+<tr><th>benchmark</th><th style="text-align:right">C</th><th style="text-align:right">Rust</th><th style="text-align:right">Go</th><th style="text-align:right">Zig</th><th style="text-align:right">V</th><th style="text-align:right">deoxlang C backend</th><th style="text-align:right">deoxlang LLVM backend</th><th style="text-align:right">C backend / C</th><th style="text-align:right">LLVM backend / C</th><th style="text-align:right">LLVM / C backend</th></tr>
+</thead>
+<tbody>
+<tr><td>wordcount</td><td style="text-align:right">59.5</td><td style="text-align:right">64.1</td><td style="text-align:right">94.1</td><td style="text-align:right">47.0</td><td style="text-align:right">2402.5</td><td style="text-align:right">38.9</td><td style="text-align:right">49.6</td><td style="text-align:right">0.65×</td><td style="text-align:right">0.83×</td><td style="text-align:right">1.28×</td></tr>
+<tr><td>binarytrees</td><td style="text-align:right">701.4</td><td style="text-align:right">1095.0</td><td style="text-align:right">696.4</td><td style="text-align:right">902.5</td><td style="text-align:right">1060.5</td><td style="text-align:right">2319.7</td><td style="text-align:right">2348.6</td><td style="text-align:right">3.31×</td><td style="text-align:right">3.35×</td><td style="text-align:right">1.01×</td></tr>
+<tr><td>nbody</td><td style="text-align:right">196.0</td><td style="text-align:right">139.7</td><td style="text-align:right">270.5</td><td style="text-align:right">126.2</td><td style="text-align:right">204.9</td><td style="text-align:right">195.7</td><td style="text-align:right">151.9</td><td style="text-align:right">1.00×</td><td style="text-align:right">0.77×</td><td style="text-align:right">0.78×</td></tr>
+<tr><td>mandelbrot</td><td style="text-align:right">162.4</td><td style="text-align:right">159.9</td><td style="text-align:right">161.6</td><td style="text-align:right">159.7</td><td style="text-align:right">162.8</td><td style="text-align:right">162.9</td><td style="text-align:right">162.0</td><td style="text-align:right">1.00×</td><td style="text-align:right">1.00×</td><td style="text-align:right">0.99×</td></tr>
+<tr><td>sieve</td><td style="text-align:right">111.5</td><td style="text-align:right">133.2</td><td style="text-align:right">142.4</td><td style="text-align:right">120.1</td><td style="text-align:right">275.7</td><td style="text-align:right">128.7</td><td style="text-align:right">148.7</td><td style="text-align:right">1.15×</td><td style="text-align:right">1.33×</td><td style="text-align:right">1.15×</td></tr>
+<tr><td>hashmap</td><td style="text-align:right">174.1</td><td style="text-align:right">307.2</td><td style="text-align:right">309.0</td><td style="text-align:right">162.0</td><td style="text-align:right">224.0</td><td style="text-align:right">196.7</td><td style="text-align:right">245.0</td><td style="text-align:right">1.13×</td><td style="text-align:right">1.41×</td><td style="text-align:right">1.25×</td></tr>
+<tr><td>strings</td><td style="text-align:right">231.7</td><td style="text-align:right">83.0</td><td style="text-align:right">224.9</td><td style="text-align:right">523.9</td><td style="text-align:right">&gt;120 s</td><td style="text-align:right">248.5</td><td style="text-align:right">331.7</td><td style="text-align:right">1.07×</td><td style="text-align:right">1.43×</td><td style="text-align:right">1.34×</td></tr>
+<tr><td>dispatch</td><td style="text-align:right">146.8</td><td style="text-align:right">64.9</td><td style="text-align:right">158.1</td><td style="text-align:right">82.0</td><td style="text-align:right">166.4</td><td style="text-align:right">127.8</td><td style="text-align:right">164.5</td><td style="text-align:right">0.87×</td><td style="text-align:right">1.12×</td><td style="text-align:right">1.29×</td></tr>
+<tr><td>tasks</td><td style="text-align:right">1728.3</td><td style="text-align:right">1428.4</td><td style="text-align:right">134.1</td><td style="text-align:right">545.8</td><td style="text-align:right">8560.0</td><td style="text-align:right">305.8</td><td style="text-align:right">236.8</td><td style="text-align:right">0.18×</td><td style="text-align:right">0.14×</td><td style="text-align:right">0.77×</td></tr>
+</tbody>
+</table>
+<h3 id="reading-it"><a href="#reading-it">Reading it</a></h3>
+<ul>
+<li><strong>deoxlang</strong> runs at C's speed in <code>nbody</code> and <code>mandelbrot</code>, within
+15% of it in <code>sieve</code> and <code>hashmap</code>, and ahead of it in <code>wordcount</code> and
+<code>dispatch</code> (where Rust and Zig are ahead of both). <code>binarytrees</code> is its one
+outlier, 3.3× C: every node is a counted box, allocated, counted and
+freed one at a time, where C frees a tree in one walk and Go collects
+it; <code>docs/arenas.md</code> is the answer to that shape. In <code>tasks</code> its
+scheduler is the second fastest, after Go's, for ping-pong it is the
+fastest (26 ms for 200,000 round trips).</li>
+<li><strong>Zig</strong> is the fastest or close in the numeric benchmarks and in
+<code>wordcount</code>. Its <code>dispatch</code> is a tagged union switched on, which is
+how Zig writes polymorphism (it has no interfaces), stored inline;
+the others dispatch through a pointer per object. Its <code>strings</code> is
+the slowest of those that finish: <code>std.ascii.allocUpperString</code> and
+<code>std.mem.join</code> are plain loops.</li>
+<li><strong>V</strong> finishes every benchmark but one. <code>strings</code> runs past the
+limit: <code>[]string.join</code> over 2,000,001 parts, linear in its source,
+is quadratic in a <code>-prod</code> build with the garbage collector (49 s for
+200,000 parts, 3 s for 50,000; 0 ms with <code>-gc none</code>, and 0 ms in a
+build without <code>-prod</code>). <code>wordcount</code> takes 2.4 s and 2.6 GiB because
+<code>string.fields()</code> copies every word into a string of its own for the
+collector to free. A V <code>spawn</code> is an OS thread, so the storm of
+100,000 takes 8.9 s; its channels are fast (86 ms of ping-pong). V's
+<code>int</code> is 32 bits: the V versions use <code>i64</code> where a sum or a square
+would overflow it, as the others use 64-bit integers.</li>
+<li><strong>tasks</strong> compares different models and is not a race on equal
+terms: C makes an OS thread per task and hands off through a mutex
+and a condition variable; Rust uses <code>std::thread</code> and <code>mpsc</code>; Go its
+goroutines; Zig <code>std.Io</code>'s concurrent tasks and queues; V OS threads
+and its channels; deoxlang its own scheduler. Its output is the
+program's own timing.</li>
+</ul>
+<h3 id="details"><a href="#details">Details</a></h3>
+<h4 id="wordcount"><a href="#wordcount">wordcount</a></h4>
+<table>
+<thead>
+<tr><th>language</th><th style="text-align:right">compile (s)</th><th style="text-align:right">stripped (KiB)</th><th style="text-align:right">run (ms, best of 5)</th><th style="text-align:right">peak RSS (MiB)</th></tr>
+</thead>
+<tbody>
+<tr><td>C (cc -O2)</td><td style="text-align:right">0.06</td><td style="text-align:right">14</td><td style="text-align:right">59.5</td><td style="text-align:right">257</td></tr>
+<tr><td>Rust (rustc -O)</td><td style="text-align:right">0.16</td><td style="text-align:right">370</td><td style="text-align:right">64.1</td><td style="text-align:right">257</td></tr>
+<tr><td>Go (go build)</td><td style="text-align:right">1.56</td><td style="text-align:right">1577</td><td style="text-align:right">94.1</td><td style="text-align:right">1001</td></tr>
+<tr><td>Zig (ReleaseFast)</td><td style="text-align:right">11.74</td><td style="text-align:right">576</td><td style="text-align:right">47.0</td><td style="text-align:right">271</td></tr>
+<tr><td>V (-prod)</td><td style="text-align:right">2.56</td><td style="text-align:right">168</td><td style="text-align:right">2402.5</td><td style="text-align:right">2610</td></tr>
+<tr><td>deoxlang (C backend)</td><td style="text-align:right">0.05</td><td style="text-align:right">95</td><td style="text-align:right">38.9</td><td style="text-align:right">257</td></tr>
+<tr><td>deoxlang (LLVM backend)</td><td style="text-align:right">0.21</td><td style="text-align:right">95</td><td style="text-align:right">49.6</td><td style="text-align:right">258</td></tr>
+</tbody>
+</table>
+<p>outputs agree: <code>total: 35799047</code></p>
+<h4 id="binarytrees-1"><a href="#binarytrees-1">binarytrees</a></h4>
+<table>
+<thead>
+<tr><th>language</th><th style="text-align:right">compile (s)</th><th style="text-align:right">stripped (KiB)</th><th style="text-align:right">run (ms, best of 5)</th><th style="text-align:right">peak RSS (MiB)</th></tr>
+</thead>
+<tbody>
+<tr><td>C (cc -O2)</td><td style="text-align:right">0.10</td><td style="text-align:right">18</td><td style="text-align:right">701.4</td><td style="text-align:right">34</td></tr>
+<tr><td>Rust (rustc -O)</td><td style="text-align:right">0.07</td><td style="text-align:right">333</td><td style="text-align:right">1095.0</td><td style="text-align:right">33</td></tr>
+<tr><td>Go (go build)</td><td style="text-align:right">0.09</td><td style="text-align:right">1496</td><td style="text-align:right">696.4</td><td style="text-align:right">42</td></tr>
+<tr><td>Zig (ReleaseFast)</td><td style="text-align:right">11.24</td><td style="text-align:right">563</td><td style="text-align:right">902.5</td><td style="text-align:right">16</td></tr>
+<tr><td>V (-prod)</td><td style="text-align:right">1.98</td><td style="text-align:right">139</td><td style="text-align:right">1060.5</td><td style="text-align:right">183</td></tr>
+<tr><td>deoxlang (C backend)</td><td style="text-align:right">0.16</td><td style="text-align:right">87</td><td style="text-align:right">2319.7</td><td style="text-align:right">98</td></tr>
+<tr><td>deoxlang (LLVM backend)</td><td style="text-align:right">0.15</td><td style="text-align:right">87</td><td style="text-align:right">2348.6</td><td style="text-align:right">98</td></tr>
+</tbody>
+</table>
+<p>outputs agree: <code>long lived tree of depth 18	 check: 524287</code></p>
+<h4 id="nbody"><a href="#nbody">nbody</a></h4>
+<table>
+<thead>
+<tr><th>language</th><th style="text-align:right">compile (s)</th><th style="text-align:right">stripped (KiB)</th><th style="text-align:right">run (ms, best of 5)</th><th style="text-align:right">peak RSS (MiB)</th></tr>
+</thead>
+<tbody>
+<tr><td>C (cc -O2)</td><td style="text-align:right">0.06</td><td style="text-align:right">14</td><td style="text-align:right">196.0</td><td style="text-align:right">16</td></tr>
+<tr><td>Rust (rustc -O)</td><td style="text-align:right">0.10</td><td style="text-align:right">360</td><td style="text-align:right">139.7</td><td style="text-align:right">16</td></tr>
+<tr><td>Go (go build)</td><td style="text-align:right">0.08</td><td style="text-align:right">1496</td><td style="text-align:right">270.5</td><td style="text-align:right">16</td></tr>
+<tr><td>Zig (ReleaseFast)</td><td style="text-align:right">11.20</td><td style="text-align:right">580</td><td style="text-align:right">126.2</td><td style="text-align:right">16</td></tr>
+<tr><td>V (-prod)</td><td style="text-align:right">2.93</td><td style="text-align:right">226</td><td style="text-align:right">204.9</td><td style="text-align:right">16</td></tr>
+<tr><td>deoxlang (C backend)</td><td style="text-align:right">0.17</td><td style="text-align:right">91</td><td style="text-align:right">195.7</td><td style="text-align:right">16</td></tr>
+<tr><td>deoxlang (LLVM backend)</td><td style="text-align:right">0.15</td><td style="text-align:right">91</td><td style="text-align:right">151.9</td><td style="text-align:right">16</td></tr>
+</tbody>
+</table>
+<p>outputs agree: <code>-0.169083134</code></p>
+<h4 id="mandelbrot"><a href="#mandelbrot">mandelbrot</a></h4>
+<table>
+<thead>
+<tr><th>language</th><th style="text-align:right">compile (s)</th><th style="text-align:right">stripped (KiB)</th><th style="text-align:right">run (ms, best of 5)</th><th style="text-align:right">peak RSS (MiB)</th></tr>
+</thead>
+<tbody>
+<tr><td>C (cc -O2)</td><td style="text-align:right">0.03</td><td style="text-align:right">14</td><td style="text-align:right">162.4</td><td style="text-align:right">16</td></tr>
+<tr><td>Rust (rustc -O)</td><td style="text-align:right">0.07</td><td style="text-align:right">332</td><td style="text-align:right">159.9</td><td style="text-align:right">16</td></tr>
+<tr><td>Go (go build)</td><td style="text-align:right">0.08</td><td style="text-align:right">1492</td><td style="text-align:right">161.6</td><td style="text-align:right">16</td></tr>
+<tr><td>Zig (ReleaseFast)</td><td style="text-align:right">11.24</td><td style="text-align:right">560</td><td style="text-align:right">159.7</td><td style="text-align:right">16</td></tr>
+<tr><td>V (-prod)</td><td style="text-align:right">1.86</td><td style="text-align:right">131</td><td style="text-align:right">162.8</td><td style="text-align:right">16</td></tr>
+<tr><td>deoxlang (C backend)</td><td style="text-align:right">0.14</td><td style="text-align:right">83</td><td style="text-align:right">162.9</td><td style="text-align:right">16</td></tr>
+<tr><td>deoxlang (LLVM backend)</td><td style="text-align:right">0.14</td><td style="text-align:right">83</td><td style="text-align:right">162.0</td><td style="text-align:right">16</td></tr>
+</tbody>
+</table>
+<p>outputs agree: <code>2000x2000 iterations: 97631088</code></p>
+<h4 id="sieve"><a href="#sieve">sieve</a></h4>
+<table>
+<thead>
+<tr><th>language</th><th style="text-align:right">compile (s)</th><th style="text-align:right">stripped (KiB)</th><th style="text-align:right">run (ms, best of 5)</th><th style="text-align:right">peak RSS (MiB)</th></tr>
+</thead>
+<tbody>
+<tr><td>C (cc -O2)</td><td style="text-align:right">0.03</td><td style="text-align:right">14</td><td style="text-align:right">111.5</td><td style="text-align:right">49</td></tr>
+<tr><td>Rust (rustc -O)</td><td style="text-align:right">0.07</td><td style="text-align:right">332</td><td style="text-align:right">133.2</td><td style="text-align:right">49</td></tr>
+<tr><td>Go (go build)</td><td style="text-align:right">0.08</td><td style="text-align:right">1492</td><td style="text-align:right">142.4</td><td style="text-align:right">126</td></tr>
+<tr><td>Zig (ReleaseFast)</td><td style="text-align:right">11.42</td><td style="text-align:right">573</td><td style="text-align:right">120.1</td><td style="text-align:right">48</td></tr>
+<tr><td>V (-prod)</td><td style="text-align:right">1.87</td><td style="text-align:right">131</td><td style="text-align:right">275.7</td><td style="text-align:right">50</td></tr>
+<tr><td>deoxlang (C backend)</td><td style="text-align:right">0.05</td><td style="text-align:right">87</td><td style="text-align:right">128.7</td><td style="text-align:right">50</td></tr>
+<tr><td>deoxlang (LLVM backend)</td><td style="text-align:right">0.04</td><td style="text-align:right">83</td><td style="text-align:right">148.7</td><td style="text-align:right">50</td></tr>
+</tbody>
+</table>
+<p>outputs agree: <code>primes up to 50000000: 3001134</code></p>
+<h4 id="hashmap"><a href="#hashmap">hashmap</a></h4>
+<table>
+<thead>
+<tr><th>language</th><th style="text-align:right">compile (s)</th><th style="text-align:right">stripped (KiB)</th><th style="text-align:right">run (ms, best of 5)</th><th style="text-align:right">peak RSS (MiB)</th></tr>
+</thead>
+<tbody>
+<tr><td>C (cc -O2)</td><td style="text-align:right">0.08</td><td style="text-align:right">14</td><td style="text-align:right">174.1</td><td style="text-align:right">145</td></tr>
+<tr><td>Rust (rustc -O)</td><td style="text-align:right">0.14</td><td style="text-align:right">351</td><td style="text-align:right">307.2</td><td style="text-align:right">104</td></tr>
+<tr><td>Go (go build)</td><td style="text-align:right">0.08</td><td style="text-align:right">1496</td><td style="text-align:right">309.0</td><td style="text-align:right">114</td></tr>
+<tr><td>Zig (ReleaseFast)</td><td style="text-align:right">11.71</td><td style="text-align:right">585</td><td style="text-align:right">162.0</td><td style="text-align:right">102</td></tr>
+<tr><td>V (-prod)</td><td style="text-align:right">2.20</td><td style="text-align:right">151</td><td style="text-align:right">224.0</td><td style="text-align:right">115</td></tr>
+<tr><td>deoxlang (C backend)</td><td style="text-align:right">0.22</td><td style="text-align:right">91</td><td style="text-align:right">196.7</td><td style="text-align:right">106</td></tr>
+<tr><td>deoxlang (LLVM backend)</td><td style="text-align:right">0.20</td><td style="text-align:right">91</td><td style="text-align:right">245.0</td><td style="text-align:right">106</td></tr>
+</tbody>
+</table>
+<p>outputs agree: <code>strings: 250000 hits 31249875000</code></p>
+<h4 id="strings"><a href="#strings">strings</a></h4>
+<table>
+<thead>
+<tr><th>language</th><th style="text-align:right">compile (s)</th><th style="text-align:right">stripped (KiB)</th><th style="text-align:right">run (ms, best of 5)</th><th style="text-align:right">peak RSS (MiB)</th></tr>
+</thead>
+<tbody>
+<tr><td>C (cc -O2)</td><td style="text-align:right">0.06</td><td style="text-align:right">14</td><td style="text-align:right">231.7</td><td style="text-align:right">139</td></tr>
+<tr><td>Rust (rustc -O)</td><td style="text-align:right">0.13</td><td style="text-align:right">348</td><td style="text-align:right">83.0</td><td style="text-align:right">77</td></tr>
+<tr><td>Go (go build)</td><td style="text-align:right">0.08</td><td style="text-align:right">1514</td><td style="text-align:right">224.9</td><td style="text-align:right">90</td></tr>
+<tr><td>Zig (ReleaseFast)</td><td style="text-align:right">11.60</td><td style="text-align:right">583</td><td style="text-align:right">523.9</td><td style="text-align:right">75</td></tr>
+<tr><td>V (-prod)</td><td style="text-align:right">2.18</td><td style="text-align:right">152</td><td style="text-align:right">over 120 s</td><td style="text-align:right">—</td></tr>
+<tr><td>deoxlang (C backend)</td><td style="text-align:right">0.21</td><td style="text-align:right">99</td><td style="text-align:right">248.5</td><td style="text-align:right">91</td></tr>
+<tr><td>deoxlang (LLVM backend)</td><td style="text-align:right">0.19</td><td style="text-align:right">95</td><td style="text-align:right">331.7</td><td style="text-align:right">90</td></tr>
+</tbody>
+</table>
+<p>outputs agree: <code>14888890 2000001 12888890 14888890 14888890 100</code></p>
+<h4 id="dispatch"><a href="#dispatch">dispatch</a></h4>
+<table>
+<thead>
+<tr><th>language</th><th style="text-align:right">compile (s)</th><th style="text-align:right">stripped (KiB)</th><th style="text-align:right">run (ms, best of 5)</th><th style="text-align:right">peak RSS (MiB)</th></tr>
+</thead>
+<tbody>
+<tr><td>C (cc -O2)</td><td style="text-align:right">0.04</td><td style="text-align:right">14</td><td style="text-align:right">146.8</td><td style="text-align:right">55</td></tr>
+<tr><td>Rust (rustc -O)</td><td style="text-align:right">0.15</td><td style="text-align:right">364</td><td style="text-align:right">64.9</td><td style="text-align:right">63</td></tr>
+<tr><td>Go (go build)</td><td style="text-align:right">0.12</td><td style="text-align:right">1512</td><td style="text-align:right">158.1</td><td style="text-align:right">83</td></tr>
+<tr><td>Zig (ReleaseFast)</td><td style="text-align:right">12.40</td><td style="text-align:right">617</td><td style="text-align:right">82.0</td><td style="text-align:right">33</td></tr>
+<tr><td>V (-prod)</td><td style="text-align:right">2.95</td><td style="text-align:right">226</td><td style="text-align:right">166.4</td><td style="text-align:right">68</td></tr>
+<tr><td>deoxlang (C backend)</td><td style="text-align:right">0.21</td><td style="text-align:right">91</td><td style="text-align:right">127.8</td><td style="text-align:right">73</td></tr>
+<tr><td>deoxlang (LLVM backend)</td><td style="text-align:right">0.20</td><td style="text-align:right">87</td><td style="text-align:right">164.5</td><td style="text-align:right">74</td></tr>
+</tbody>
+</table>
+<p>outputs agree: <code>34962334951.7 181 2147482401 431054001</code></p>
+<h4 id="tasks"><a href="#tasks">tasks</a></h4>
+<table>
+<thead>
+<tr><th>language</th><th style="text-align:right">compile (s)</th><th style="text-align:right">stripped (KiB)</th><th style="text-align:right">run (ms, best of 5)</th><th style="text-align:right">peak RSS (MiB)</th></tr>
+</thead>
+<tbody>
+<tr><td>C (cc -O2)</td><td style="text-align:right">0.04</td><td style="text-align:right">14</td><td style="text-align:right">1728.3</td><td style="text-align:right">808</td></tr>
+<tr><td>Rust (rustc -O)</td><td style="text-align:right">0.19</td><td style="text-align:right">406</td><td style="text-align:right">1428.4</td><td style="text-align:right">16</td></tr>
+<tr><td>Go (go build)</td><td style="text-align:right">0.09</td><td style="text-align:right">1496</td><td style="text-align:right">134.1</td><td style="text-align:right">276</td></tr>
+<tr><td>Zig (ReleaseFast)</td><td style="text-align:right">11.35</td><td style="text-align:right">576</td><td style="text-align:right">545.8</td><td style="text-align:right">19</td></tr>
+<tr><td>V (-prod)</td><td style="text-align:right">2.32</td><td style="text-align:right">152</td><td style="text-align:right">8560.0</td><td style="text-align:right">1284</td></tr>
+<tr><td>deoxlang (C backend)</td><td style="text-align:right">0.23</td><td style="text-align:right">87</td><td style="text-align:right">305.8</td><td style="text-align:right">413</td></tr>
+<tr><td>deoxlang (LLVM backend)</td><td style="text-align:right">0.17</td><td style="text-align:right">87</td><td style="text-align:right">236.8</td><td style="text-align:right">412</td></tr>
+</tbody>
+</table>
+<p>C (cc -O2):</p>
+<pre class="code">pingpong 200000 round trips: 717 ms
+spawn storm 100000 tasks: 1231 ms (sum 100000)</pre>
+<p>Rust (rustc -O):</p>
+<pre class="code">pingpong 200000 round trips: 795 ms
+spawn storm 100000 tasks: 965 ms (sum 100000)</pre>
+<p>Go (go build):</p>
+<pre class="code">pingpong 200000 round trips: 51 ms
+spawn storm 100000 tasks: 88 ms (sum 100000)</pre>
+<p>Zig (ReleaseFast):</p>
+<pre class="code">pingpong 200000 round trips: 891 ms
+spawn storm 100000 tasks: 107 ms (sum 100000)</pre>
+<p>V (-prod):</p>
+<pre class="code">pingpong 200000 round trips: 86 ms
+spawn storm 100000 tasks: 8943 ms (sum 100000)</pre>
+<p>deoxlang (C backend):</p>
+<pre class="code">pingpong 200000 round trips: 26 ms
+spawn storm 100000 tasks: 269 ms (sum 100000)</pre>
+<p>deoxlang (LLVM backend):</p>
+<pre class="code">pingpong 200000 round trips: 28 ms
+spawn storm 100000 tasks: 243 ms (sum 100000)</pre>
+<h4 id="library-micro-benchmarks-c-backend"><a href="#library-micro-benchmarks-c-backend">Library micro-benchmarks (C backend)</a></h4>
+<table>
+<thead>
+<tr><th>function</th><th style="text-align:right">ns/op</th><th style="text-align:right">iterations</th></tr>
+</thead>
+<tbody>
+<tr><td>sha256_1k</td><td style="text-align:right">1,859</td><td style="text-align:right">320,000</td></tr>
+<tr><td>md5_64k</td><td style="text-align:right">67,244</td><td style="text-align:right">8,000</td></tr>
+<tr><td>sha1_64k</td><td style="text-align:right">50,487</td><td style="text-align:right">16,000</td></tr>
+<tr><td>sha256_64k</td><td style="text-align:right">102,606</td><td style="text-align:right">6,400</td></tr>
+<tr><td>sha512_64k</td><td style="text-align:right">72,611</td><td style="text-align:right">8,000</td></tr>
+<tr><td>sha3_256_64k</td><td style="text-align:right">346,017</td><td style="text-align:right">1,600</td></tr>
+<tr><td>hmac_sha256_64_bytes</td><td style="text-align:right">777</td><td style="text-align:right">800,000</td></tr>
+<tr><td>pbkdf2_sha256_1000_iterations</td><td style="text-align:right">263,232</td><td style="text-align:right">3,200</td></tr>
+<tr><td>blake3_1k</td><td style="text-align:right">905</td><td style="text-align:right">640,000</td></tr>
+<tr><td>blake3_64k</td><td style="text-align:right">52,448</td><td style="text-align:right">16,000</td></tr>
+<tr><td>blake2b_64k</td><td style="text-align:right">42,492</td><td style="text-align:right">16,000</td></tr>
+<tr><td>blake2s_64k</td><td style="text-align:right">67,696</td><td style="text-align:right">8,000</td></tr>
+<tr><td>argon2id_1_mib_3_passes</td><td style="text-align:right">1,365,928</td><td style="text-align:right">640</td></tr>
+<tr><td>argon2id_1_mib_3_passes_4_lanes</td><td style="text-align:right">561,842</td><td style="text-align:right">1,600</td></tr>
+<tr><td>scrypt_n_1024_r_8</td><td style="text-align:right">1,049,233</td><td style="text-align:right">640</td></tr>
+<tr><td>bcrypt_cost_8</td><td style="text-align:right">9,413,103</td><td style="text-align:right">80</td></tr>
+<tr><td>password_verify_refused</td><td style="text-align:right">390</td><td style="text-align:right">1,600,000</td></tr>
+<tr><td>hex_encode_1k</td><td style="text-align:right">1,034</td><td style="text-align:right">640,000</td></tr>
+<tr><td>split_join_100</td><td style="text-align:right">2,022</td><td style="text-align:right">320,000</td></tr>
+<tr><td>to_upper_1k</td><td style="text-align:right">68</td><td style="text-align:right">8,000,000</td></tr>
+<tr><td>map_insert_get_1k</td><td style="text-align:right">20,010</td><td style="text-align:right">32,000</td></tr>
+<tr><td>list_sort_1k</td><td style="text-align:right">5,724</td><td style="text-align:right">160,000</td></tr>
+<tr><td>regex_find_all_1k</td><td style="text-align:right">73,800</td><td style="text-align:right">12,800</td></tr>
+<tr><td>regex_find_all_sparse_64k</td><td style="text-align:right">18,513</td><td style="text-align:right">32,000</td></tr>
+<tr><td>json_parse_1k</td><td style="text-align:right">39,046</td><td style="text-align:right">16,000</td></tr>
+<tr><td>chacha20poly1305_seal_64k</td><td style="text-align:right">87,048</td><td style="text-align:right">8,000</td></tr>
+<tr><td>aes256gcm_seal_64k</td><td style="text-align:right">458,523</td><td style="text-align:right">1,600</td></tr>
+<tr><td>aes256_ctr_64k</td><td style="text-align:right">318,246</td><td style="text-align:right">1,600</td></tr>
+<tr><td>x25519_shared</td><td style="text-align:right">55,415</td><td style="text-align:right">16,000</td></tr>
+<tr><td>ed25519_sign_64_bytes</td><td style="text-align:right">18,036</td><td style="text-align:right">32,000</td></tr>
+<tr><td>ed25519_verify_64_bytes</td><td style="text-align:right">62,123</td><td style="text-align:right">16,000</td></tr>
+<tr><td>zstd_decompress_1m</td><td style="text-align:right">1,391,551</td><td style="text-align:right">512</td></tr>
+<tr><td>zstd_compress_1m_level_1</td><td style="text-align:right">10,600,345</td><td style="text-align:right">64</td></tr>
+<tr><td>zstd_compress_1m_level_3</td><td style="text-align:right">8,937,946</td><td style="text-align:right">64</td></tr>
+<tr><td>lz4_decompress_1m</td><td style="text-align:right">1,009,645</td><td style="text-align:right">640</td></tr>
+<tr><td>lz4_compress_1m</td><td style="text-align:right">5,127,132</td><td style="text-align:right">160</td></tr>
+<tr><td>xz_decompress_1m</td><td style="text-align:right">8,222,503</td><td style="text-align:right">64</td></tr>
+<tr><td>bzip2_decompress_1m</td><td style="text-align:right">10,976,152</td><td style="text-align:right">64</td></tr>
+<tr><td>xxh64_1m</td><td style="text-align:right">39,465</td><td style="text-align:right">16,000</td></tr>
+<tr><td>tar_write_read_1m</td><td style="text-align:right">1,085,782</td><td style="text-align:right">640</td></tr>
+<tr><td>zip_write_read_1m</td><td style="text-align:right">18,095,911</td><td style="text-align:right">32</td></tr>
+</tbody>
+</table>
+<h2 id="2026-11-27-compile-time-fast-builds-and-parallel-units"><a href="#2026-11-27-compile-time-fast-builds-and-parallel-units">2026-11-27, compile time: fast builds and parallel units</a></h2>
+<p><code>cc -O2</code> was nearly all of a build. A build is now fast (<code>-fast</code>, the
+default of <code>run</code> and <code>test</code>: the C at <code>-O0</code>) or release (<code>-O</code>, the
+default of <code>build</code>: <code>-O2</code>), and the units of a build, the runtime with
+them, are compiled side by side, <code>-j</code> at a time (SPEC §10).</p>
+<p>Machine: AMD Ryzen AI MAX+ 395 (16 cores, 32 threads), 125 GiB, Arch
+Linux (kernel 7.2), gcc 16.2.1 as <code>cc</code>, load average 1 to 2 from other
+work. <code>deox build</code> end to end, best of 5, in seconds. Cold is an
+empty cache, the runtime included; edit is the main package changed
+(one string literal) with everything else cached, the loop of editing
+and running; no-op is the same sources again.</p>
+<table>
+<thead>
+<tr><th></th><th>program</th><th style="text-align:right">before (<code>-O2</code>, one at a time)</th><th style="text-align:right">fast <code>-O1</code>, one at a time</th><th style="text-align:right">fast <code>-O0</code>, one at a time</th><th style="text-align:right">fast <code>-O0</code>, side by side</th><th style="text-align:right"><code>-O2</code>, side by side</th></tr>
+</thead>
+<tbody>
+<tr><td>cold</td><td>wordcount</td><td style="text-align:right">3.31</td><td style="text-align:right">1.92</td><td style="text-align:right">0.89</td><td style="text-align:right">0.38</td><td style="text-align:right">1.74</td></tr>
+<tr><td></td><td>lisp</td><td style="text-align:right">3.25</td><td style="text-align:right">1.82</td><td style="text-align:right">0.78</td><td style="text-align:right">0.37</td><td style="text-align:right">1.74</td></tr>
+<tr><td></td><td>kv</td><td style="text-align:right">5.14</td><td style="text-align:right">2.91</td><td style="text-align:right">1.34</td><td style="text-align:right">0.40</td><td style="text-align:right">1.77</td></tr>
+<tr><td></td><td>mk</td><td style="text-align:right">6.34</td><td style="text-align:right">3.63</td><td style="text-align:right">1.67</td><td style="text-align:right">0.42</td><td style="text-align:right">1.79</td></tr>
+<tr><td>edit</td><td>wordcount</td><td style="text-align:right">0.24</td><td style="text-align:right">0.18</td><td style="text-align:right">0.12</td><td style="text-align:right">0.12</td><td style="text-align:right">0.23</td></tr>
+<tr><td></td><td>lisp</td><td style="text-align:right">0.78</td><td style="text-align:right">0.41</td><td style="text-align:right">0.19</td><td style="text-align:right">0.19</td><td style="text-align:right">0.77</td></tr>
+<tr><td></td><td>kv</td><td style="text-align:right">0.84</td><td style="text-align:right">0.43</td><td style="text-align:right">0.21</td><td style="text-align:right">0.21</td><td style="text-align:right">0.84</td></tr>
+<tr><td></td><td>mk</td><td style="text-align:right">1.16</td><td style="text-align:right">0.62</td><td style="text-align:right">0.28</td><td style="text-align:right">0.28</td><td style="text-align:right">1.16</td></tr>
+<tr><td>no-op</td><td>all four</td><td style="text-align:right">0.04–0.06</td><td style="text-align:right">0.04–0.07</td><td style="text-align:right">0.04–0.06</td><td style="text-align:right">0.04–0.06</td><td style="text-align:right">0.04–0.07</td></tr>
+</tbody>
+</table>
+<p>A cold build is now 8 to 15 times faster in fast mode. At <code>-O2</code> side by
+side it is 1.7 to 1.8 s whatever the program, which is the runtime
+compiled at <code>-O2</code> alone (1.7 s): the units finish while it runs. A
+cold build is rare, though, since the runtime is compiled once per
+compiler and flags. An edit build recompiles one unit and links, so
+running units side by side gains nothing there; <code>-O0</code> makes it 2 to 4
+times faster than before. <code>-O0</code> compiles in half the time <code>-O1</code> takes.</p>
+<p>tcc was not measured: it could not be installed on this machine, and
+it would not have built anything. <code>deox.h</code> and the generated range checks
+use <code>__int128</code>, which tcc lacks, so a fast build that finds tcc falls
+back to <code>cc -O0</code> with a line saying why.</p>
+<p>What <code>-O0</code> costs is the program's speed, which matters to <code>deox
+test</code>, which runs what it builds. With each std package's tests built
+and run one package at a time, <code>-O0</code> against the <code>-O1</code> that test used
+before is faster for 59 of the 82 packages (median 0.71×, http 6.4 s
+against 9.1), and slower for those that compute: bigint 20.9 s against
+6.0, sha512 3.9 against 1.1, argon2 3.9 against 1.5. The whole tree
+with 32 packages at a time, where compiling is spread over the
+processors and the slowest package is the length of the run, takes
+24 s against 13. <code>-O</code> builds those at <code>-O2</code>.</p>
+<p>Where the time of a build goes, from a <code>cc</code> that logs its runs: the
+compiler and the linker against the rest, which is the front end
+(parse, check, generate) and the driver's hashing and file writing.
+Edit builds:</p>
+<table>
+<thead>
+<tr><th></th><th style="text-align:right">wordcount</th><th style="text-align:right">lisp</th><th style="text-align:right">kv</th><th style="text-align:right">mk</th></tr>
+</thead>
+<tbody>
+<tr><td>before</td><td style="text-align:right">46 of 238 ms (19%)</td><td style="text-align:right">47 of 781 (6%)</td><td style="text-align:right">56 of 837 (7%)</td><td style="text-align:right">64 of 1161 (6%)</td></tr>
+<tr><td>fast <code>-O0</code>, side by side</td><td style="text-align:right">42 of 125 (34%)</td><td style="text-align:right">40 of 187 (21%)</td><td style="text-align:right">55 of 212 (26%)</td><td style="text-align:right">48 of 278 (17%)</td></tr>
+<tr><td>no-op, fast</td><td style="text-align:right">35 of 41 (85%)</td><td style="text-align:right">39 of 44</td><td style="text-align:right">54 of 60</td><td style="text-align:right">50 of 56 (89%)</td></tr>
+</tbody>
+</table>
+<p><code>deox check</code> alone is 24 ms of wordcount and 35 of mk, and <code>deox
+emit</code> 31 and 48, so checking is three quarters of the front end and
+generating the rest. A hello world checks in 4 ms, prelude included:
+nearly all the checking is of the imported packages, which are the
+same from one build to the next. One more cost turned up: every build
+for Linux on glibc runs the preprocessor once (5 ms) to learn that the
+C library is glibc, and fast builds ran it twice until 3ab7098.</p>
+<h3 id="what-a-front-end-cache-would-take"><a href="#what-a-front-end-cache-would-take">What a front-end cache would take</a></h3>
+<p>The front end is a fifth to a third of a fast edit build and nearly
+all of a no-op one, so caching it is worth weighing. The object cache
+is keyed on the generated C, so today every build parses, checks and
+generates every package. SPEC §8.7 keys a package by its sources, the
+target and the hashes of its imports, and that key would do for two
+caches of different cost.</p>
+<ul>
+<li><strong>The generated C of a package, by that key.</strong> A package's unit is
+already the same text in every program that imports it: of
+wordcount's six units, the five that are not main are the same bytes
+in mk's build. The key would also need the generator's options:
+debug, cover and its mode, profile, backend, test, and the
+compiler's version. With it, generating an unchanged package is
+skipped, a quarter of the front end at most (13 of mk's 48 ms). But
+the generator reads the checked tree, so this cache saves nothing
+unless checking is skipped too.</li>
+<li><strong>The checked package itself.</strong> This is the larger part, and the
+hard one. A package that imports another needs, from it, its
+exported names and their types, the methods of its types, the
+ownership modes of its parameters, its constants and its interface
+sets. Because generic instantiations are compiled where they are
+used (§8.7), it also needs the bodies of its generic functions and
+types, which the importing unit instantiates from the tree. So the
+cache needs a serialised form of <code>types.Package</code> with those bodies,
+what Go calls export data: a reader and writer for every type and
+declaration the checker has, versioned with the compiler, and the
+checker would have to check against imported types it did not
+build. That is a new format and a second way into the checker, a
+larger piece of work than steps 1 and 2 together. It saves at most
+the checking of the imports, about 30 ms of mk's 48.</li>
+</ul>
+<p>Together they would bring an edit build of mk from 278 ms to about
+235, 15% faster, and a no-op build from 56 to about 15. Doing neither
+for now is right: the edit loop is bound by the one unit cc compiles,
+86 ms for wordcount's main and 200 for mk's. Two cheaper things come
+first. One is remembering the glibc probe per compiler (5 ms of every
+build). The other is a resident checker, which <code>deox lsp</code> already
+is, to hand <code>run</code> its checked packages without a format on disk.</p>
+<h2 id="2026-11-27-the-llvm-backends-leaves-are-internal-and-its-short-loops-unrolled"><a href="#2026-11-27-the-llvm-backends-leaves-are-internal-and-its-short-loops-unrolled">2026-11-27, the LLVM backend's leaves are internal, and its short loops unrolled</a></h2>
+<p>The C backend has made the main package's leaves static since
+0440380, so that clang inlines n-body's advance into its one caller;
+the IR kept external linkage for every function, and advance stayed
+out of line there. Every IR function has a C thunk, for the generated
+C that calls it, and the thunk names it. A leaf whose thunk no C calls
+now loses the thunk and is <code>internal</code> to the IR unit. On this machine
+(32-core x86-64 Linux, AMD clang 22, gcc 16.2), <code>perf stat</code> cycles of
+nbody 5000000:</p>
+<table>
+<thead>
+<tr><th></th><th style="text-align:right">cycles</th></tr>
+</thead>
+<tbody>
+<tr><td>LLVM backend, before</td><td style="text-align:right">943 M</td></tr>
+<tr><td>LLVM backend, now</td><td style="text-align:right">746 M</td></tr>
+<tr><td>C backend, clang</td><td style="text-align:right">814 M</td></tr>
+<tr><td>C backend, gcc</td><td style="text-align:right">975 M</td></tr>
+<tr><td>C, <code>gcc -O2</code></td><td style="text-align:right">991 M</td></tr>
+</tbody>
+</table>
+<p>The loops the C backend marks DX_UNROLL_FULL now carry
+<code>llvm.loop.unroll.full</code> in the IR, up to 16 trips: Keccak's 24 rounds
+unrolled in full were 1.31 times slower than the loop clang unrolls by
+its own measure. Against the same compiler without the metadata, two
+runs of <code>bench/micro</code> each: ed25519 sign 0.86, BLAKE3 0.93 to 0.96,
+scrypt 0.94; the rest within the 5% the two baseline runs differ by,
+but for hex_encode_1k at 1.10, which has no such loop.</p>
+<p>The 2026-11-24 note that nbody's C backend build ran 1.9 times slower
+since 0623581 no longer holds here: with gcc it is 10% slower than the
+compiler before that commit (975 M against 882 M), and the cause is
+gcc's, not the pointer temporaries the commit writes: inlined into
+main, gcc no longer vectorizes advance, and marked noinline by hand
+the same C runs in 894 M. With clang the build beats the C program.</p>
+<p>Two things tried on zstd's sequence executor were measured and left
+out. Decoding eight sequences ahead of executing them, with a prefetch
+of each match's source when it is decoded, was 10% slower on
+executables and 20% on text: L1 misses were the same with and without
+the prefetch, the executor runs at 3.9 instructions a cycle, and what
+it costs is instructions, not loads. Wrapping additions in place of
+the checked ones on the bit fields gained 1%.</p>
+<p>BLAKE3 with clang as the C compiler, 336 µs against gcc's 135 in the
+2026-11-19 entry, which was not looked into, is level with gcc here:
+53.9 µs for 64 KiB against 52.2.</p>
+<h2 id="2026-11-27-operands-that-run-no-code-are-not-pinned"><a href="#2026-11-27-operands-that-run-no-code-are-not-pinned">2026-11-27, operands that run no code are not pinned</a></h2>
+<p>Since d0418ee the C backend computed an operand into a temporary
+whenever the operand after it was anything but a variable or a field,
+so <code>zr * zr - zi * zi + cr</code> was three statements. The order of two
+operands can be told only when one of them runs code, which may
+change what the other reads or happen before the other's panic, or
+when both may trap, as the first panic is the one reported. Two that
+run no code (built-in arithmetic, comparisons, an element of an
+array, a slice or a string) of which one at most may trap are now
+left as C computes them. A new program, <code>ordertraps.dx</code>, ends in
+<code>xs[j] + 10 / zero</code> and is held by the order test to one panic under
+gcc and clang at -O0 and -O2; with the trap half of the rule taken
+out they report two.</p>
+<p>What it changes is the C, not the time, as the 2026-11-24 entry
+foresaw: mandelbrot's inner loop is the two lines it is in the
+source, its temporaries 2 where they were 7, nbody's 24 where they
+were 57. C backend, best of five, alternated, ms:</p>
+<table>
+<thead>
+<tr><th></th><th style="text-align:right">before</th><th style="text-align:right">after</th></tr>
+</thead>
+<tbody>
+<tr><td>binarytrees</td><td style="text-align:right">2320.6</td><td style="text-align:right">2323.8</td></tr>
+<tr><td>nbody</td><td style="text-align:right">197.1</td><td style="text-align:right">197.1</td></tr>
+<tr><td>mandelbrot</td><td style="text-align:right">166.4</td><td style="text-align:right">164.1</td></tr>
+<tr><td>sieve</td><td style="text-align:right">130.1</td><td style="text-align:right">130.9</td></tr>
+<tr><td>hashmap</td><td style="text-align:right">225.8</td><td style="text-align:right">220.4</td></tr>
+<tr><td>strings</td><td style="text-align:right">245.0</td><td style="text-align:right">240.9</td></tr>
+<tr><td>dispatch</td><td style="text-align:right">128.9</td><td style="text-align:right">127.3</td></tr>
+</tbody>
+</table>
+<p>hashmap is from a second pass of nine; the first had it 2.7% the
+other way, and its own baseline moved by a tenth between the two.</p>
+<h2 id="2026-11-27-zstd-decodes-the-four-huffman-streams-together"><a href="#2026-11-27-zstd-decodes-the-four-huffman-streams-together">2026-11-27, zstd decodes the four Huffman streams together</a></h2>
+<p>A literals section of four streams was decoded one stream after the
+other, each a chain of a table load, a shift and the next load that
+waits on it. The four are now decoded together, two symbols of each
+in turn while all have the bytes for it, so that the four chains
+overlap; streams two to four are gathered beside the output and
+appended, and each stream's end goes through the one-stream code as
+before. 64 MiB, compressed by <code>zstd</code> 1.5.7 with <code>--check</code>, decoded in
+memory, the checksum verified; MB/s, best of 5, on the 32-core x86-64
+Linux machine of the entries above, against <code>zstd -b</code> there:</p>
+<table>
+<thead>
+<tr><th></th><th style="text-align:right">C backend before</th><th style="text-align:right">after</th><th style="text-align:right">LLVM backend before</th><th style="text-align:right">after</th><th style="text-align:right"><code>zstd -b</code></th></tr>
+</thead>
+<tbody>
+<tr><td>Go's source, level 1</td><td style="text-align:right">900</td><td style="text-align:right">1012</td><td style="text-align:right">679</td><td style="text-align:right">759</td><td style="text-align:right"></td></tr>
+<tr><td>Go's source, level 3</td><td style="text-align:right">994</td><td style="text-align:right">1036</td><td style="text-align:right">731</td><td style="text-align:right">760</td><td style="text-align:right">2533</td></tr>
+<tr><td><code>/usr/bin</code>'s executables, level 1</td><td style="text-align:right">514</td><td style="text-align:right">663</td><td style="text-align:right">430</td><td style="text-align:right">564</td><td style="text-align:right"></td></tr>
+<tr><td><code>/usr/bin</code>'s executables, level 3</td><td style="text-align:right">552</td><td style="text-align:right">650</td><td style="text-align:right">449</td><td style="text-align:right">532</td><td style="text-align:right">1606</td></tr>
+</tbody>
+</table>
+<p>On executables the Huffman decoder went from 37% of the time to 27%.
+What is left is the sequence decoder, <code>run</code>: 55% on executables and
+75% on text, of which the largest single part is the 16-byte copy of
+a match, reading back what was written, and the rest the loop's own
+state, more than the registers hold. Decoding the sequences of a
+block ahead of executing them, as the reference's long-offset decoder
+does, would let the copies' loads be issued early; that is a larger
+change than this one. <code>List.filled</code> in place of the pushes that build
+an FSE table was tried and is slower, 628 MB/s on executables against
+653.</p>
+<h2 id="2026-11-27-the-regex-machine-skips-to-where-a-match-can-start"><a href="#2026-11-27-the-regex-machine-skips-to-where-a-match-can-start">2026-11-27, the regex machine skips to where a match can start</a></h2>
+<p>The Pike VM began a thread at every position of the text, matches or
+none: 33 ns a byte to find nothing. A Regex now knows at compile time
+where a match can start, the bytes every match begins with (<code>error: </code>
+in <code>error: \d+</code>, found with <code>strings.index</code>, whose first-byte search
+is <code>memchr</code>) or failing that which bytes one can begin with (a table
+of 256), and while no thread is in flight both <code>find_all</code> and
+<code>is_match</code> skip to the next such place. A pattern that can match the
+empty string, or reaches <code>^</code>, <code>$</code> or <code>.</code> before its first byte, tries
+every position as before. A test runs eighteen patterns on fourteen
+texts from every offset with the filter and without, and finds the
+same matches and groups.</p>
+<p>64 KiB of prose with a match every 8 KiB, 32-core x86-64 Linux, gcc
+16 and clang 22, ns per search, best of 5:</p>
+<table>
+<thead>
+<tr><th></th><th>backend</th><th style="text-align:right">find_all before</th><th style="text-align:right">after</th><th style="text-align:right">is_match before</th><th style="text-align:right">after</th></tr>
+</thead>
+<tbody>
+<tr><td><code>error: \d+</code>, a prefix</td><td>C</td><td style="text-align:right">2 198 017</td><td style="text-align:right">7 857</td><td style="text-align:right">158 663</td><td style="text-align:right">758</td></tr>
+<tr><td></td><td>LLVM</td><td style="text-align:right">2 058 807</td><td style="text-align:right">7 249</td><td style="text-align:right">117 928</td><td style="text-align:right">679</td></tr>
+<tr><td><code>\d+-\d+</code>, a first byte</td><td>C</td><td style="text-align:right">2 453 366</td><td style="text-align:right">19 149</td><td style="text-align:right">195 182</td><td style="text-align:right">2 075</td></tr>
+<tr><td></td><td>LLVM</td><td style="text-align:right">1 997 416</td><td style="text-align:right">18 151</td><td style="text-align:right">109 513</td><td style="text-align:right">1 968</td></tr>
+<tr><td><code>[a-z]+[0-9]+</code> on <code>bench/micro</code>'s words, dense</td><td>C</td><td style="text-align:right">113 041</td><td style="text-align:right">106 979</td><td style="text-align:right"></td><td style="text-align:right"></td></tr>
+<tr><td></td><td>LLVM</td><td style="text-align:right">89 606</td><td style="text-align:right">85 262</td><td style="text-align:right"></td><td style="text-align:right"></td></tr>
+</tbody>
+</table>
+<p>The dense row is where every word starts a match and only the spaces
+are skipped; what it costs is the machine, <code>add</code> and <code>step</code>, which
+the filter does not touch. <code>bench/micro</code> has the sparse case as
+<code>regex_find_all_sparse_64k</code>.</p>
+<h2 id="2026-11-26-the-llvm-backend-open-codes-listget-and-listpop"><a href="#2026-11-26-the-llvm-backend-open-codes-listget-and-listpop">2026-11-26, the LLVM backend open-codes List.get and List.pop</a></h2>
+<p>The LLVM backend reached <code>List.get</code> and <code>List.pop</code> through their C
+bridges: a call, and the whole <code>Option</code> copied out through a pointer,
+for every element a loop reads. A profile of the regex workload under
+it had 53% in the bridge of <code>List[Inst].get</code> and 6% in that of <code>pop</code>.
+Both are open-coded now, as <code>push</code> and <code>len</code> were: a bounds check or
+a test for empty, the element copied into the <code>Some</code> (a borrow for
+<code>get</code>, moved out for <code>pop</code>), and the <code>Option</code> in a slot the optimiser
+takes apart. Measured against 0440380 on a 32-core x86-64 Linux
+machine, near idle, AMD's clang 22 for the IR and gcc 16 for the C,
+<code>deox test -bench -backend=llvm bench/micro</code>, ns/op, best of two
+runs of the whole set:</p>
+<table>
+<thead>
+<tr><th></th><th style="text-align:right">before</th><th style="text-align:right">after</th><th style="text-align:right"></th></tr>
+</thead>
+<tbody>
+<tr><td><code>regex_find_all_1k</code></td><td style="text-align:right">219 569</td><td style="text-align:right">87 730</td><td style="text-align:right">0.40x</td></tr>
+<tr><td><code>map_insert_get_1k</code></td><td style="text-align:right">45 397</td><td style="text-align:right">29 478</td><td style="text-align:right">0.65x</td></tr>
+<tr><td><code>bcrypt_cost_8</code></td><td style="text-align:right">13 425 236</td><td style="text-align:right">9 932 091</td><td style="text-align:right">0.74x</td></tr>
+<tr><td><code>json_parse_1k</code></td><td style="text-align:right">33 284</td><td style="text-align:right">31 160</td><td style="text-align:right">0.94x</td></tr>
+</tbody>
+</table>
+<p>The other 36 are within 1% either way, but for argon2id with four
+lanes, whose own runs before the change spread from 580 to 813 µs,
+and the decompressors, which read 2 to 4% slower in one run of the
+set and level with the old build when the two are alternated, best
+of four. Seven programs of the suite, all but wordcount and tasks,
+are unchanged under the LLVM backend, best of three, alternated
+where a first pass differed. On the regex workload the LLVM backend now runs in 88 µs
+where the C backend, under gcc, takes 113: it was twice that.</p>
+<p>Writing a test for the two found that an owned <code>Option[ref T]</code> result
+of a call, the shape <code>pop</code> of a list of handles returns, failed to
+compile under the LLVM backend: the slot it was kept in for its drop
+was a plain alloca, which the panic handler, a function of its own
+over the frame, cannot name. It is a slot of the frame now, as an
+owned handle in a variable is.</p>
+<h2 id="2026-11-19-bulk-bytes-one-buffer-word-loads-positioned-reads"><a href="#2026-11-19-bulk-bytes-one-buffer-word-loads-positioned-reads">2026-11-19, bulk bytes: one buffer, word loads, positioned reads</a></h2>
+<p>The decoders, ciphers and archives were written against a library that
+moved one byte at a time: a strbuf could not copy from itself, a word
+was four or eight checked byte loads, <code>into_string</code> copied the builder,
+and a file could not be read at an offset. Measured against the commit
+before the change (<code>f3bd940</code>), C backend, same 4-core x86-64 Linux VM,
+gcc 13, <code>-O2</code>.</p>
+<p>Three other jobs were running on the machine (load average 8 on four
+cores), so every figure is the best of five to seven runs in one
+process, the two builds were run one after the other, and a second
+pass moved single figures by up to 20%. Read the ratios, not the last
+digit.</p>
+<p>Decompression of 64 MiB, in memory, a fresh output each run (so every
+run pays for 64 MiB of new pages, about 29 ms here), content checksum
+verified. <code>text</code> is Go's source tree, <code>bin</code> executables.</p>
+<table>
+<thead>
+<tr><th></th><th style="text-align:right">before, MB/s</th><th style="text-align:right">after, MB/s</th><th style="text-align:right"></th><th style="text-align:right">reference, in memory</th><th style="text-align:right">reference, command</th></tr>
+</thead>
+<tbody>
+<tr><td>lz4 -1 frame, text</td><td style="text-align:right">223</td><td style="text-align:right">634</td><td style="text-align:right">2.8x</td><td style="text-align:right"><code>lz4 -b</code>: 2597</td><td style="text-align:right"><code>lz4 -dc</code>: 480 to 820</td></tr>
+<tr><td>lz4 -1 frame, bin</td><td style="text-align:right">213</td><td style="text-align:right">605</td><td style="text-align:right">2.8x</td><td style="text-align:right">2537</td><td style="text-align:right">890</td></tr>
+<tr><td>lz4 -1, no content checksum, text</td><td style="text-align:right">232</td><td style="text-align:right">708</td><td style="text-align:right">3.1x</td><td style="text-align:right"></td><td style="text-align:right"></td></tr>
+<tr><td>zstd -1, text</td><td style="text-align:right">178</td><td style="text-align:right">349</td><td style="text-align:right">2.0x</td><td style="text-align:right"><code>zstd -b</code>: 1250</td><td style="text-align:right"></td></tr>
+<tr><td>zstd -3, text</td><td style="text-align:right">178</td><td style="text-align:right">366</td><td style="text-align:right">2.1x</td><td style="text-align:right">1114</td><td style="text-align:right"><code>zstd -dc</code>: 730 to 880</td></tr>
+<tr><td>zstd -19, text</td><td style="text-align:right">192</td><td style="text-align:right">383</td><td style="text-align:right">2.0x</td><td style="text-align:right"></td><td style="text-align:right"></td></tr>
+<tr><td>zstd -1, bin</td><td style="text-align:right">148</td><td style="text-align:right">240</td><td style="text-align:right">1.6x</td><td style="text-align:right">865</td><td style="text-align:right"></td></tr>
+<tr><td>zstd -3, bin</td><td style="text-align:right">136</td><td style="text-align:right">246</td><td style="text-align:right">1.8x</td><td style="text-align:right">750</td><td style="text-align:right">660</td></tr>
+<tr><td>inflate, level 6, 8 MiB of text</td><td style="text-align:right">235</td><td style="text-align:right">381</td><td style="text-align:right">1.6x</td><td style="text-align:right"></td><td style="text-align:right"><code>gzip -dc</code>: 174</td></tr>
+<tr><td>xz -6, text (unchanged)</td><td style="text-align:right">64</td><td style="text-align:right">66</td><td style="text-align:right"></td><td style="text-align:right"></td><td style="text-align:right"><code>xz -dc</code>: 99 to 116</td></tr>
+</tbody>
+</table>
+<p>zstd is now at three times the reference's in-memory figure (2.8 to
+3.6), where it was six; lz4 is at four times <code>lz4 -b</code>, where it was
+twelve. <code>lz4 -b</code> decodes into a buffer it keeps and verifies no
+checksum: of the 100 ms a run of ours takes on text, about 29 are page
+faults on the new output and 17 the XXH32 pass, which leaves the
+decoder itself at about 1200 MB/s, half the reference. Against the
+commands, which allocate and verify as we do, lz4 is within a factor
+of 1.5 and zstd of 2.7. What remains in zstd, on binaries, is the
+sequence decoder (54% of the time) and one Huffman stream at a time
+where the reference interleaves four (27%). xz and bzip2 were measured and left alone: the
+range decoder and the inverse transform are their cost, not the copies.</p>
+<p>The rest:</p>
+<table>
+<thead>
+<tr><th></th><th style="text-align:right">before</th><th style="text-align:right">after</th><th style="text-align:right"></th></tr>
+</thead>
+<tbody>
+<tr><td>XXH64, 64 MiB</td><td style="text-align:right">2180 MB/s</td><td style="text-align:right">5230 MB/s</td><td style="text-align:right">2.4x</td></tr>
+<tr><td>XXH32, 64 MiB</td><td style="text-align:right">2150 MB/s</td><td style="text-align:right">4180 MB/s</td><td style="text-align:right">1.9x</td></tr>
+<tr><td>ChaCha20, 16 MiB</td><td style="text-align:right">142 MB/s</td><td style="text-align:right">439 MB/s</td><td style="text-align:right">3.1x</td></tr>
+<tr><td>ChaCha20-Poly1305 seal, 16 MiB</td><td style="text-align:right">102 MB/s</td><td style="text-align:right">251 MB/s</td><td style="text-align:right">2.5x</td></tr>
+<tr><td>AES-256-CTR, 16 MiB</td><td style="text-align:right">63 MB/s</td><td style="text-align:right">93 MB/s</td><td style="text-align:right">1.5x</td></tr>
+<tr><td>AES-256-GCM seal, 16 MiB</td><td style="text-align:right">45 MB/s</td><td style="text-align:right">62 MB/s</td><td style="text-align:right">1.4x</td></tr>
+<tr><td>SHAKE256 output, 16 MiB</td><td style="text-align:right">168 MB/s</td><td style="text-align:right">249 MB/s</td><td style="text-align:right">1.5x</td></tr>
+<tr><td>BLAKE3 output, 16 MiB</td><td style="text-align:right">255 MB/s</td><td style="text-align:right">491 MB/s</td><td style="text-align:right">1.9x</td></tr>
+<tr><td>lz4 compression, text</td><td style="text-align:right">99 MB/s</td><td style="text-align:right">258 MB/s</td><td style="text-align:right">2.6x</td></tr>
+<tr><td>lz4 compression, bin</td><td style="text-align:right">83 MB/s</td><td style="text-align:right">144 MB/s</td><td style="text-align:right">1.7x</td></tr>
+<tr><td>zstd compression level 3, text</td><td style="text-align:right">52 MB/s</td><td style="text-align:right">73 MB/s</td><td style="text-align:right">1.4x</td></tr>
+<tr><td>deflate level 6, 8 MiB of text</td><td style="text-align:right">18.1 MB/s</td><td style="text-align:right">19.9 MB/s</td><td style="text-align:right"></td></tr>
+<tr><td>a zip of 1000 members of 1 KiB</td><td style="text-align:right">120 ms</td><td style="text-align:right">57 ms</td><td style="text-align:right">2.1x</td></tr>
+<tr><td>a Deflater made and used for 16 bytes</td><td style="text-align:right">68 µs</td><td style="text-align:right">14 µs</td><td style="text-align:right">4.8x</td></tr>
+<tr><td><code>zip.open</code> of a 128 MiB archive and one small member, peak memory</td><td style="text-align:right">133.5 MiB</td><td style="text-align:right">2.6 MiB</td><td style="text-align:right"></td></tr>
+</tbody>
+</table>
+<p>Compressed output is byte for byte what it was at every level tried
+(lz4, zstd 3, deflate 1, 6 and 9, whole and in pieces).</p>
+<p>The XXH figures before are with the constants copied into locals by
+hand, as the source then had them. With the package-level constants
+written where they are used, the commit before read 2100 MB/s for both
+sums and the constants change alone 2270, a difference inside the
+noise: the gain the earlier report described, 900 to 1400 MB/s, was
+not reproduced on this machine, where gcc kept the two loads out of
+the loop either way. The word loads are what moved the sums.</p>
+<p>Where the time went in a strbuf: a store through its <code>char *</code> may
+alias the builder itself, so the C compiler reloaded pointer, length
+and capacity after every byte. <code>copy_within</code> and <code>push</code> reload them
+once per match or run, and copy sixteen bytes at a time: a push of 32
+bytes or fewer and a match at a distance of 8 or more are fixed-size
+copies done inline, inside the capacity of the builder and, for the
+source of a push, inside the buffer its string shares.</p>
+<h2 id="2026-11-19-what-a-call-costs-leaves-large-borrows-helpers"><a href="#2026-11-19-what-a-call-costs-leaves-large-borrows-helpers">2026-11-19, what a call costs: leaves, large borrows, helpers</a></h2>
+<p>Four changes to generated code, measured together against the commit
+before them (<code>bd7a940</code>): a leaf function goes without a stack check; a
+borrowed parameter of more than 32 bytes is passed by address; an index
+the source proves in range is not checked; and a function that is one
+expression weighs nothing of its own when a loop is considered for
+unrolling. <code>@inline</code> and <code>@cold</code> now reach the C compiler as well.</p>
+<p>Same 4-core x86-64 Linux VM as below, gcc 13 and clang 18, <code>-O2</code>.
+Instructions are counted under <code>valgrind --tool=cachegrind</code> with one
+worker, per operation as the difference between two run lengths, which
+cancels the setup. Time is the best of fourteen such differences and is
+there to show direction only: other work was running on the machine,
+and a benchmark whose instruction count did not move by one in a
+thousand still read 10 to 15% either way between runs (SHA-256 in the
+C backend read 290 to 302 µs before and 278 to 285 µs after in three
+alternating rounds, against the 236 and 261 of the table). A count for
+<code>json</code>, <code>Map</code> and <code>hashmap</code> moves by a few percent from run to run on
+its own, since the tables are keyed per process.</p>
+<table>
+<thead>
+<tr><th>operation</th><th style="text-align:right">C backend, instructions</th><th style="text-align:right"></th><th style="text-align:right">LLVM backend, instructions</th><th style="text-align:right"></th><th style="text-align:right">C backend, µs</th><th style="text-align:right">LLVM backend, µs</th></tr>
+</thead>
+<tbody>
+<tr><td>SHA-256, 64 KiB</td><td style="text-align:right">3,901,582 → 3,927,168</td><td style="text-align:right">+1%</td><td style="text-align:right">3,719,712 → 3,817,447</td><td style="text-align:right">+3%</td><td style="text-align:right">235.6 → 261.1</td><td style="text-align:right">222.1 → 254.8</td></tr>
+<tr><td>SHA-512, 64 KiB</td><td style="text-align:right">2,770,655 → 2,786,162</td><td style="text-align:right">+1%</td><td style="text-align:right">2,500,283 → 2,587,378</td><td style="text-align:right">+3%</td><td style="text-align:right">176.1 → 177.9</td><td style="text-align:right">158.6 → 137.2</td></tr>
+<tr><td>SHA3-256, 64 KiB</td><td style="text-align:right">3,844,808 → 3,844,308</td><td style="text-align:right">-0%</td><td style="text-align:right">3,439,453 → 3,347,310</td><td style="text-align:right">-3%</td><td style="text-align:right">239.2 → 253.8</td><td style="text-align:right">206.9 → 207.7</td></tr>
+<tr><td>BLAKE3, 64 KiB</td><td style="text-align:right">1,995,580 → 1,892,366</td><td style="text-align:right">-5%</td><td style="text-align:right">2,829,298 → 2,710,793</td><td style="text-align:right">-4%</td><td style="text-align:right">310.1 → 147.6</td><td style="text-align:right">171.1 → 150.0</td></tr>
+<tr><td>BLAKE2b, 64 KiB</td><td style="text-align:right">1,300,363 → 1,374,036</td><td style="text-align:right">+6%</td><td style="text-align:right">985,883 → 1,053,590</td><td style="text-align:right">+7%</td><td style="text-align:right">144.6 → 106.8</td><td style="text-align:right">88.0 → 77.8</td></tr>
+<tr><td>MD5, 64 KiB</td><td style="text-align:right">1,064,689 → 1,060,554</td><td style="text-align:right">-0%</td><td style="text-align:right">852,008 → 852,080</td><td style="text-align:right">+0%</td><td style="text-align:right">145.9 → 128.6</td><td style="text-align:right">140.9 → 126.9</td></tr>
+<tr><td>ChaCha20-Poly1305 seal, 64 KiB</td><td style="text-align:right">4,555,048 → 4,278,376</td><td style="text-align:right">-6%</td><td style="text-align:right">5,040,212 → 4,889,295</td><td style="text-align:right">-3%</td><td style="text-align:right">474.6 → 540.3</td><td style="text-align:right">411.7 → 436.9</td></tr>
+<tr><td>AES-256-GCM seal, 64 KiB</td><td style="text-align:right">18,609,537 → 13,535,862</td><td style="text-align:right">-27%</td><td style="text-align:right">15,284,762 → 13,249,226</td><td style="text-align:right">-13%</td><td style="text-align:right">1508.8 → 711.3</td><td style="text-align:right">990.4 → 1113.0</td></tr>
+<tr><td>AES-256-CTR, 64 KiB</td><td style="text-align:right">13,025,676 → 9,672,881</td><td style="text-align:right">-26%</td><td style="text-align:right">11,037,690 → 9,653,960</td><td style="text-align:right">-13%</td><td style="text-align:right">973.1 → 624.8</td><td style="text-align:right">745.1 → 536.7</td></tr>
+<tr><td>X25519 shared secret</td><td style="text-align:right">1,045,061 → 594,718</td><td style="text-align:right">-43%</td><td style="text-align:right">832,825 → 627,539</td><td style="text-align:right">-25%</td><td style="text-align:right">83.3 → 49.6</td><td style="text-align:right">80.4 → 49.8</td></tr>
+<tr><td>Ed25519 sign</td><td style="text-align:right">420,169 → 278,087</td><td style="text-align:right">-34%</td><td style="text-align:right">411,921 → 351,186</td><td style="text-align:right">-15%</td><td style="text-align:right">32.5 → 22.4</td><td style="text-align:right">34.7 → 26.1</td></tr>
+<tr><td>Ed25519 verify</td><td style="text-align:right">1,423,324 → 856,256</td><td style="text-align:right">-40%</td><td style="text-align:right">1,170,886 → 937,846</td><td style="text-align:right">-20%</td><td style="text-align:right">112.6 → 77.7</td><td style="text-align:right">82.0 → 66.0</td></tr>
+<tr><td>Argon2id, 1 MiB, 3 passes</td><td style="text-align:right">37,436,401 → 37,392,935</td><td style="text-align:right">-0%</td><td style="text-align:right">35,930,246 → 36,758,722</td><td style="text-align:right">+2%</td><td style="text-align:right">2275.2 → 2225.9</td><td style="text-align:right">2187.8 → 2396.0</td></tr>
+<tr><td>json parse, 1 KiB</td><td style="text-align:right">432,815 → 408,438</td><td style="text-align:right">-6%</td><td style="text-align:right">440,017 → 423,474</td><td style="text-align:right">-4%</td><td style="text-align:right">65.0 → 63.4</td><td style="text-align:right">57.9 → 58.9</td></tr>
+<tr><td>Map insert and get, 1000 keys</td><td style="text-align:right">601,936 → 576,024</td><td style="text-align:right">-4%</td><td style="text-align:right">650,604 → 652,954</td><td style="text-align:right">+0%</td><td style="text-align:right">96.8 → 93.2</td><td style="text-align:right">144.1 → 138.7</td></tr>
+<tr><td>List sort, 1000</td><td style="text-align:right">181,831 → 181,831</td><td style="text-align:right">+0%</td><td style="text-align:right">322,605 → 322,605</td><td style="text-align:right">+0%</td><td style="text-align:right">13.0 → 14.9</td><td style="text-align:right">38.8 → 37.5</td></tr>
+<tr><td>regex find_all, 1 KiB</td><td style="text-align:right">3,232,783 → 3,148,009</td><td style="text-align:right">-3%</td><td style="text-align:right">3,612,265 → 3,612,305</td><td style="text-align:right">+0%</td><td style="text-align:right">267.8 → 266.4</td><td style="text-align:right">574.5 → 520.5</td></tr>
+<tr><td>hex encode, 1 KiB</td><td style="text-align:right">37,047 → 37,042</td><td style="text-align:right">-0%</td><td style="text-align:right">58,543 → 54,452</td><td style="text-align:right">-7%</td><td style="text-align:right"></td><td style="text-align:right"></td></tr>
+</tbody>
+</table>
+<p>The public-key code gained most, 25 to 43%: field arithmetic is made
+of small functions on five-word values, each of which paid a compare
+and a branch on entry and was copied in and out. AES gained from the
+key schedule, 968 bytes, no longer being copied at each block. BLAKE3
+at <code>-O2</code> with gcc was 1.9 times slower than at <code>-O1</code> (334 µs against
+201 on the generated C of the commit before); taking the stack check
+out of its six leaf functions alone, by hand in that C, gave 135 µs at
+<code>-O2</code> and 149 at <code>-O1</code>. Inlined into the rounds, each copy of <code>mix</code>
+carried its own check, whose cold path is a call written in assembly,
+and gcc kept the sixteen state words in memory around it. With clang
+as the C compiler BLAKE3 is still at 336 µs, which was not looked
+into. BLAKE2b executes 6% more instructions in less time: the array of
+sixteen message words built for each call was placed straight in the
+outgoing arguments and is now built once and pointed at.</p>
+<table>
+<thead>
+<tr><th>program</th><th style="text-align:right">C backend, instructions</th><th style="text-align:right"></th><th style="text-align:right">LLVM backend, instructions</th><th style="text-align:right"></th></tr>
+</thead>
+<tbody>
+<tr><td><code>binarytrees</code> 13</td><td style="text-align:right">422,927,826 → 422,927,854</td><td style="text-align:right">+0%</td><td style="text-align:right">420,283,249 → 420,284,506</td><td style="text-align:right">+0%</td></tr>
+<tr><td><code>nbody</code> 200000</td><td style="text-align:right">90,843,290 → 90,842,809</td><td style="text-align:right">-0%</td><td style="text-align:right">102,205,770 → 102,204,217</td><td style="text-align:right">-0%</td></tr>
+<tr><td><code>mandelbrot</code> 300</td><td style="text-align:right">39,485,724 → 39,485,073</td><td style="text-align:right">-0%</td><td style="text-align:right">36,162,151 → 36,162,193</td><td style="text-align:right">+0%</td></tr>
+<tr><td><code>sieve</code> 3000000</td><td style="text-align:right">101,640,800 → 101,642,085</td><td style="text-align:right">+0%</td><td style="text-align:right">121,076,113 → 121,076,150</td><td style="text-align:right">+0%</td></tr>
+<tr><td><code>hashmap</code> 200000</td><td style="text-align:right">100,476,962 → 100,748,331</td><td style="text-align:right">+0%</td><td style="text-align:right">115,008,767 → 115,024,500</td><td style="text-align:right">+0%</td></tr>
+<tr><td><code>strings</code> 200000</td><td style="text-align:right">755,887,349 → 755,575,399</td><td style="text-align:right">-0%</td><td style="text-align:right">840,980,107 → 840,980,145</td><td style="text-align:right">+0%</td></tr>
+<tr><td><code>dispatch</code> 100000</td><td style="text-align:right">98,457,473 → 85,792,458</td><td style="text-align:right">-13%</td><td style="text-align:right">136,929,012 → 129,928,637</td><td style="text-align:right">-5%</td></tr>
+<tr><td><code>lisp</code></td><td style="text-align:right">387,649,794 → 389,262,401</td><td style="text-align:right">+0%</td><td style="text-align:right">392,737,860 → 392,618,410</td><td style="text-align:right">-0%</td></tr>
+<tr><td><code>lru</code></td><td style="text-align:right">415,239 → 413,630</td><td style="text-align:right">-0%</td><td style="text-align:right">418,044 → 416,405</td><td style="text-align:right">-0%</td></tr>
+</tbody>
+</table>
+<p>The programs do not move, but for <code>dispatch</code>, whose methods are
+leaves. Bounds checks: the C of the micro benchmark program held 1371
+and holds 354. gcc had removed every one of those already at <code>-O2</code>,
+so the count of instructions in the C backend did not change with
+that; in the LLVM backend it moved by -4% to +7% as the loop passes
+chose differently.</p>
+<p>Whether the plain form now costs what the hand-tuned one does was
+measured on the SHA-256 that <code>std/crypto/sha256</code> was before its rounds were
+written out (<code>c290dbb^</code>), with its <code>add</code> and <code>rotr</code> helpers, against
+the same file with every call of them expanded by hand, 64 KiB per
+operation:</p>
+<table>
+<thead>
+<tr><th></th><th style="text-align:right">with helpers</th><th style="text-align:right">written out</th><th style="text-align:right">ratio</th></tr>
+</thead>
+<tbody>
+<tr><td>C backend, before</td><td style="text-align:right">20,541,205 instr., 1495 µs</td><td style="text-align:right">4,717,255 instr., 308 µs</td><td style="text-align:right">4.35</td></tr>
+<tr><td>C backend, after</td><td style="text-align:right">4,473,299 instr., 285 µs</td><td style="text-align:right">4,479,448 instr., 288 µs</td><td style="text-align:right">1.00</td></tr>
+<tr><td>LLVM backend, before</td><td style="text-align:right">8,449,590 instr., 500 µs</td><td style="text-align:right">5,159,211 instr., 354 µs</td><td style="text-align:right">1.64</td></tr>
+<tr><td>LLVM backend, after</td><td style="text-align:right">5,060,942 instr., 367 µs</td><td style="text-align:right">5,061,227 instr., 381 µs</td><td style="text-align:right">1.00</td></tr>
+</tbody>
+</table>
+<p>Leaf checks alone brought the C backend to 1.41: the helpers were
+inlined, but the loop of 64 rounds was no longer unrolled, each call
+of a one-line function having counted as three statements against the
+unrolling budget. With that weighed as the expression it is, the two
+forms compile to the same code.</p>
+<p>Cold builds, a fresh cache each time, best of three, and the size of the
+binary: <code>examples/lisp.dx</code> 3.84 s before and 3.92 s after in the C
+backend (238 and 234 KiB), 2.81 and 2.74 s in the LLVM backend;
+<code>examples/kv.dx</code> 6.53 and 6.33 s (354 and 342 KiB); the micro benchmark
+program, most of the library, 21.6 and 20.1 s (1105 and 1017 KiB).
+<code>go test ./internal/testrun</code>, every package's tests, 85.7 s before and
+88.7 s after, with two packages' worth of tests added.</p>
+<h2 id="2026-11-24-nbody-and-mandelbrot-linkage-and-fused-multiply-add"><a href="#2026-11-24-nbody-and-mandelbrot-linkage-and-fused-multiply-add">2026-11-24, nbody and mandelbrot: linkage and fused multiply-add</a></h2>
+<p>The two slowdowns of the table below, bisected to 0623581 and d0418ee,
+were neither of them the operand temporaries those commits emit. The
+generated C of nbody as of 3cc8d75, compiled by hand as one unit, runs
+in 150 ms; the driver's build of the same C in 230. Separate
+compilation (4a5655b) gives every plain function external linkage, and
+clang inlines a function the size of <code>advance</code> into its one caller
+only when it is static: inlined into main's loop, the five bodies stay
+in registers between steps. 0623581 merely tipped the inline cost over
+the edge. The main package is imported by nothing, so its leaves, the
+plain functions that call nothing with a body of its own and touch no
+channel, are static now, under the same names (SPEC §8.1): a leaf can
+never be the frame a task is parked in, and is where inlining pays.
+Every other function, and every function of a <code>-profile</code> build, keeps
+external linkage, so that a release trace, a task dump and an exact
+profile name them; static for all of them, gcc folded whole programs
+into main. A release build's CPU or heap profile puts an inlined
+leaf's time under its caller, as the LLVM backend's always has.</p>
+<table>
+<thead>
+<tr><th></th><th style="text-align:right">ms, best of 3</th></tr>
+</thead>
+<tbody>
+<tr><td>nbody, C backend, 3cc8d75</td><td style="text-align:right">237.0</td></tr>
+<tr><td>nbody, C backend, now</td><td style="text-align:right">158.9</td></tr>
+<tr><td>C</td><td style="text-align:right">163.4</td></tr>
+</tbody>
+</table>
+<p>mandelbrot stays at 136 ms against C's 112, by design: since b93afcd
+every build passes <code>-ffp-contract=off</code>, so <code>a*b + c</code> is two roundings
+on every target and in both backends (SPEC §4.3), where the C program
+fuses them. Under that flag the temporaries d0418ee emits cost nothing
+(0.53 s against 0.54 at 4000); they cost 20% only while contraction
+was allowed, since clang fuses within one statement and the split
+spread the product and the sum over two. The other rows of the suite
+are unchanged by the linkage: no other program has a hot function of
+its own called from one place.</p>
+<h2 id="2026-11-24-the-suite-against-the-other-languages-and-regex"><a href="#2026-11-24-the-suite-against-the-other-languages-and-regex">2026-11-24, the suite against the other languages, and regex</a></h2>
+<p><code>python3 bench/suite.py --runs 3</code> on this Mac (M4 Pro, Apple clang 21,
+rustc 1.92, go 1.26.10), at dd33846. Run time in ms, best of 3; the
+2026-11-18 column is that day's table, best of 5 on the same machine.</p>
+<table>
+<thead>
+<tr><th>benchmark</th><th style="text-align:right">C</th><th style="text-align:right">Rust</th><th style="text-align:right">Go</th><th style="text-align:right">C backend, 11-18</th><th style="text-align:right">C backend</th><th style="text-align:right">LLVM backend</th><th style="text-align:right">C backend / C</th></tr>
+</thead>
+<tbody>
+<tr><td>wordcount</td><td style="text-align:right">33.2</td><td style="text-align:right">63.1</td><td style="text-align:right">104.1</td><td style="text-align:right">47.3</td><td style="text-align:right">44.5</td><td style="text-align:right">54.5</td><td style="text-align:right">1.34×</td></tr>
+<tr><td>binarytrees</td><td style="text-align:right">965.3</td><td style="text-align:right">1114.5</td><td style="text-align:right">803.5</td><td style="text-align:right">1116.1</td><td style="text-align:right">1114.3</td><td style="text-align:right">1166.1</td><td style="text-align:right">1.15×</td></tr>
+<tr><td>nbody</td><td style="text-align:right">163.2</td><td style="text-align:right">116.5</td><td style="text-align:right">168.5</td><td style="text-align:right">124.8</td><td style="text-align:right">237.0</td><td style="text-align:right">162.7</td><td style="text-align:right">1.45×</td></tr>
+<tr><td>mandelbrot</td><td style="text-align:right">110.6</td><td style="text-align:right">175.3</td><td style="text-align:right">127.9</td><td style="text-align:right">114.1</td><td style="text-align:right">135.7</td><td style="text-align:right">129.1</td><td style="text-align:right">1.23×</td></tr>
+<tr><td>sieve</td><td style="text-align:right">157.6</td><td style="text-align:right">170.9</td><td style="text-align:right">165.1</td><td style="text-align:right">181.4</td><td style="text-align:right">163.7</td><td style="text-align:right">189.5</td><td style="text-align:right">1.04×</td></tr>
+<tr><td>hashmap</td><td style="text-align:right">184.5</td><td style="text-align:right">218.7</td><td style="text-align:right">252.5</td><td style="text-align:right">147.2</td><td style="text-align:right">160.4</td><td style="text-align:right">173.3</td><td style="text-align:right">0.87×</td></tr>
+<tr><td>strings</td><td style="text-align:right">797.9</td><td style="text-align:right">232.0</td><td style="text-align:right">452.1</td><td style="text-align:right">272.5</td><td style="text-align:right">276.8</td><td style="text-align:right">374.5</td><td style="text-align:right">0.35×</td></tr>
+<tr><td>dispatch</td><td style="text-align:right">98.5</td><td style="text-align:right">46.8</td><td style="text-align:right">164.0</td><td style="text-align:right">86.8</td><td style="text-align:right">74.9</td><td style="text-align:right">94.2</td><td style="text-align:right">0.76×</td></tr>
+</tbody>
+</table>
+<p>tasks: 19 ms of ping-pong (Go 32, Rust 777, C 992) and 344 ms of storm
+(Go 68, Rust 650, C 28 100), as before within the storm's noise.
+hashmap pays the keyed hash its 9%, as measured on 2026-11-19.</p>
+<p>Two programs are slower than on 2026-11-18, both from the C backend
+and neither from this week's work: nbody 125 to 237 ms, 1.9 times, and
+mandelbrot 114 to 136. Bisected with the driver built at each commit
+and the program timed, nbody turns at 0623581 (a change beside a
+borrow: <code>x[i] op= r</code> is now a pointer temporary written through, where
+it was the place itself) and mandelbrot at d0418ee (left-to-right
+evaluation: an operand is computed into an <code>__auto_type</code> temporary
+when a later operand could change what it reads, and <code>a &amp;&amp; b</code> becomes
+a flag set in two statements). Both are correctness fixes; what they
+cost is the C compiler's view of a loop of pure arithmetic, which the
+LLVM backend, unaffected, now runs faster on both. The temporaries
+are not needed where no later operand changes anything, which is the
+whole of both inner loops; that is the next piece of work.</p>
+<p>The regex micro-benchmark against other engines, same workload (200
+matches of <code>[a-z]+[0-9]+</code> in 1.4 KB, <code>find_all</code>), ns per pass, best
+of 3, sources in the session's scratch and not kept:</p>
+<table>
+<thead>
+<tr><th>engine</th><th style="text-align:right">ns/op</th></tr>
+</thead>
+<tbody>
+<tr><td>Rust <code>regex</code> 1</td><td style="text-align:right">1 900</td></tr>
+<tr><td>C, PCRE2 10 (no JIT)</td><td style="text-align:right">5 900</td></tr>
+<tr><td>Go <code>regexp</code></td><td style="text-align:right">19 000</td></tr>
+<tr><td>deoxlang <code>regex</code>, C backend</td><td style="text-align:right">56 000</td></tr>
+<tr><td>C, libc POSIX <code>regexec</code></td><td style="text-align:right">85 000</td></tr>
+<tr><td>deoxlang <code>regex</code>, LLVM backend</td><td style="text-align:right">108 000</td></tr>
+<tr><td>deoxlang <code>regex</code> before today</td><td style="text-align:right">187 000</td></tr>
+</tbody>
+</table>
+<p>Rust and PCRE2 find the literal class with vector instructions and
+run a DFA or a backtracker on the rest; Go runs a one-pass NFA. Ours
+is a Pike VM in the language itself, interpreting one instruction per
+thread per byte, 3 times Go. The LLVM backend takes twice the C
+backend's time on it: <code>List.get</code> and <code>push</code> are reached through the C
+bridges, a call each where the C backend inlines them, 28% of its
+profile.</p>
+<h2 id="2026-11-24-the-regex-machine-allocates-nothing-per-step"><a href="#2026-11-24-the-regex-machine-allocates-nothing-per-step">2026-11-24, the regex machine allocates nothing per step</a></h2>
+<p><code>bench/micro</code>'s <code>regex_find_all_1k</code>, 200 matches of <code>[a-z]+[0-9]+</code> in
+1.4 KB, took 190 µs since it was written. The Pike VM gave every
+thread a capture list of its own, copied when the thread was made:
+three threads a byte, so three allocations and three frees a byte,
+57% of the profile in malloc and free. The captures of the threads of
+a step now lie end to end in one list the thread names its place in,
+and the sets a Save makes on the way in another; both are cleared and
+refilled in the storage they have. Then <code>find_all</code>, which built the
+two thread lists anew for each of its 200 searches, keeps one pair
+over all of them, with the step count going on so that <code>seen</code> is never
+reset. On this Mac (M4 Pro), the benchmark's own loop standalone:</p>
+<table>
+<thead>
+<tr><th></th><th style="text-align:right">ns/op</th></tr>
+</thead>
+<tbody>
+<tr><td>as of 6598f1d</td><td style="text-align:right">187 000</td></tr>
+<tr><td>one list of captures</td><td style="text-align:right">90 000</td></tr>
+<tr><td>and the thread lists kept over find_all</td><td style="text-align:right">57 000</td></tr>
+</tbody>
+</table>
+<p><code>bench/micro</code> itself: <code>regex_find_all_1k</code> 196 µs to 53 µs. What
+remains is the machine: <code>add</code> following the empty transitions and the
+threads waiting on each byte, a quarter each. The behaviour is the
+same, and a new test checks that <code>find_all</code> finds what repeated
+<code>find_from</code> finds, groups and empty matches included.</p>
+<h2 id="2026-11-23-short-keys"><a href="#2026-11-23-short-keys">2026-11-23, short keys</a></h2>
+<p>The keyed hash (next section) cost <code>bench/micro</code>'s <code>map_insert_get_1k</code>
+more than the rounds account for: 16.2 µs on 2026-11-18, 31.3 µs on
+2026-11-20, for 1 000 inserts and 1 000 lookups of keys five and six
+bytes long. A profile put 26% of the time in the string hash and 18%
+in memmove. The last block of a SipHash message is under eight bytes,
+and a memcpy of a length known only at run time is a call into libc
+(<code>___memcpy_chk</code> on macOS), one per key hashed, which also had the hash
+save five registers around it. The tail is now read by a switch over
+its bytes, and the hash is a leaf. Then <code>dx_str_eq</code>, which the probe
+calls on each candidate: a memcmp call per compare, 34% of what was
+left. Up to 16 bytes are now compared in place, a word at a time.</p>
+<p>On this Mac (M4 Pro), a standalone copy of the benchmark, same
+program, three runs each:</p>
+<table>
+<thead>
+<tr><th></th><th style="text-align:right">ns/op</th></tr>
+</thead>
+<tbody>
+<tr><td>as of 60e40a0</td><td style="text-align:right">27 500</td></tr>
+<tr><td>tail read without memcpy</td><td style="text-align:right">21 100</td></tr>
+<tr><td>and strings compared in place</td><td style="text-align:right">19 700</td></tr>
+</tbody>
+</table>
+<p><code>bench/micro</code> itself: <code>map_insert_get_1k</code> 31.3 µs to 19.6 µs,
+<code>json_parse_1k</code> 26.2 µs to 24.1 µs. What remains over 2026-11-18 is
+the rounds of SipHash-1-3, a third of the profile, which short keys
+pay for the key. The 500 000 <code>key-N</code> loop below, formatting its keys
+each time, goes from 475 to 460 ms. TestHashFlood passes as before:
+the message hashed is the same, read differently.</p>
+<h2 id="2026-11-19-a-keyed-hash-for-map-and-set"><a href="#2026-11-19-a-keyed-hash-for-map-and-set">2026-11-19, a keyed hash for Map and Set</a></h2>
+<p>The tables hashed with FNV-1a and no key, byte by byte, integers
+included, and probe linearly: keys chosen to share their low hash bits
+made n inserts cost n squared, 20 000 names in a JSON object taking
+3.2 s to parse. The hash is keyed now, per process (SPEC §8.2). Three
+ways to do it were measured on <code>bench/hashmap</code> (2 000 000 integer
+keys inserted, found and missed, then 250 000 short strings), same
+4-core x86-64 Linux VM as below: wall time in ms, best of 7, and
+instructions under cachegrind with one worker for 200 000 keys.</p>
+<table>
+<thead>
+<tr><th>hash</th><th style="text-align:right">C backend, ms</th><th style="text-align:right">LLVM backend, ms</th><th style="text-align:right">instructions, C</th><th style="text-align:right">LLVM</th></tr>
+</thead>
+<tbody>
+<tr><td>FNV-1a, no key (before)</td><td style="text-align:right">454.1</td><td style="text-align:right">493.9</td><td style="text-align:right">145 102 080</td><td style="text-align:right">155 162 895</td></tr>
+<tr><td>SipHash-1-3 for every key</td><td style="text-align:right">617.4</td><td style="text-align:right">597.3</td><td style="text-align:right">181 071 136</td><td style="text-align:right">197 547 508</td></tr>
+<tr><td>multiply-add-shift for one word, SipHash-1-3 for the rest (kept)</td><td style="text-align:right">296.8</td><td style="text-align:right">349.2</td><td style="text-align:right">94 759 692</td><td style="text-align:right">104 238 096</td></tr>
+</tbody>
+</table>
+<p>SipHash-1-3 for an integer is five rounds, about ninety instructions
+where FNV's eight multiplications were twenty-four: 25% more
+instructions and 36% more time over the whole benchmark. An integer,
+and any other key that is one word, was hashed instead by the high half
+of a·x + b in 128 bits: two multiplications, 35% fewer instructions
+than the unkeyed hash had. That one did not last: it keeps a
+progression of keys a progression of hashes, and under about one
+secret in a hundred such keys fell in runs of slots and cost 20 to 70
+times as much. The word hash is now two folded multiplications (the
+128-bit product's halves XORed, twice), still two multiplications;
+600 random secrets showed no progression above 3 times the cost of
+random keys. The benchmark itself pays for it, 311 ms to 431 ms on the
+C backend: its keys are consecutive integers, which the first hash
+laid in consecutive slots, and a hash that scatters them misses the
+cache as any real hash does. One folded round was no faster (418 ms)
+and still had outliers of 10 to 27 times.</p>
+<p>Strings pay for the key. Three loops outside the suite, 500 000 keys
+inserted and each found four times, best of 3:</p>
+<table>
+<thead>
+<tr><th>keys</th><th style="text-align:right">before, ms</th><th style="text-align:right">after, ms</th></tr>
+</thead>
+<tbody>
+<tr><td><code>key-N</code>, ten bytes</td><td style="text-align:right">669</td><td style="text-align:right">759</td></tr>
+<tr><td>a 52-byte path and a number</td><td style="text-align:right">158</td><td style="text-align:right">124</td></tr>
+<tr><td><code>(int, int)</code></td><td style="text-align:right">166</td><td style="text-align:right">149</td></tr>
+</tbody>
+</table>
+<p>A long string gains, eight bytes a round against one byte a
+multiplication. A short one loses 13%, and not to the rounds: the
+loop's instruction count rises 5%, and the rest is that FNV sent
+<code>key-1</code>, <code>key-2</code>, ... to slots a regular stride apart, which a
+prefetcher follows, and a keyed hash sends them anywhere in a table
+larger than the cache, as it would any keys that are not consecutive.</p>
+<p>The flood itself, <code>json.parse</code> of 20 000 keys chosen to collide under
+the old hash against 20 000 that were not: 3053 ms and 13 ms before,
+10 ms and 11 ms after.</p>
+<h2 id="2026-11-19-the-profiler"><a href="#2026-11-19-the-profiler">2026-11-19, the profiler</a></h2>
+<p>The runtime gained a sampling CPU profiler, a heap profiler and a task
+dump (SPEC §10). What they cost when off is one load and one branch
+around every allocation and release (the heap profiler's switch), a
+store per task for the dump to find it by, and nothing for the CPU
+profiler: no timer, no handler. Same shared 4-core x86-64 Linux VM as
+the section below, busy with other work while this ran, so times are
+the minimum CPU time (user plus system) of 9 interleaved runs and good
+to about 3 %; the instruction counts are valgrind's and exact.</p>
+<table>
+<thead>
+<tr><th>program (C backend)</th><th style="text-align:right">before</th><th style="text-align:right">off</th><th style="text-align:right">CPU profile on</th><th style="text-align:right">heap profile on</th><th style="text-align:right"><code>-profile</code> build</th><th style="text-align:right"><code>-profile</code>, CPU profile on</th></tr>
+</thead>
+<tbody>
+<tr><td>binarytrees 18, ms</td><td style="text-align:right">3711</td><td style="text-align:right">3774</td><td style="text-align:right">3680</td><td style="text-align:right">4031</td><td style="text-align:right">3722</td><td style="text-align:right">3694</td></tr>
+<tr><td>strings 2000000, ms</td><td style="text-align:right">624</td><td style="text-align:right">627</td><td style="text-align:right">620</td><td style="text-align:right">613</td><td style="text-align:right">662</td><td style="text-align:right">670</td></tr>
+<tr><td>tasks, ms</td><td style="text-align:right">424</td><td style="text-align:right">438</td><td style="text-align:right">424</td><td style="text-align:right">457</td><td style="text-align:right">448</td><td style="text-align:right">441</td></tr>
+<tr><td>binarytrees 14, instructions</td><td style="text-align:right">991.9 M</td><td style="text-align:right">1011.3 M</td><td style="text-align:right"></td><td style="text-align:right"></td><td style="text-align:right">1033.9 M</td><td style="text-align:right"></td></tr>
+<tr><td>strings 200000, instructions</td><td style="text-align:right">753.6 M</td><td style="text-align:right">755.9 M</td><td style="text-align:right"></td><td style="text-align:right"></td><td style="text-align:right">770.1 M</td><td style="text-align:right"></td></tr>
+</tbody>
+</table>
+<p>Off, the allocation check is 2.0 % more instructions in binarytrees,
+which does little but allocate and free, and 0.3 % in strings; neither
+shows in the times. Sampling at 100 Hz is not measurable. The heap
+profile at its default rate costs binarytrees 8 %: every allocation
+counts its bytes down in a call, and every release looks its address up
+in a filter. Frame pointers (<code>deox build -profile</code>) are 2 % more
+instructions on both, and between nothing and 6 % of the time.</p>
+<h2 id="2026-11-19-frame-pointers-in-release-builds"><a href="#2026-11-19-frame-pointers-in-release-builds">2026-11-19, frame pointers in release builds</a></h2>
+<p>A release build's panic printed no frames on x86-64 with musl, nor on a
+BSD: the trace used glibc's <code>backtrace()</code>. Two ways out were measured
+on the 4-core x86-64 Linux VM of the next section (gcc 13.3, clang 18):
+frame pointers in every release build, walked as a debug build's are,
+or an unwinder over the unwind tables. Wall time in ms, best of 7
+(binarytrees 16, dispatch 1000000, nbody 5000000), and instructions
+under cachegrind with one worker (binarytrees 14, dispatch 300000,
+nbody 200000):</p>
+<table>
+<thead>
+<tr><th>program</th><th style="text-align:right">ms</th><th style="text-align:right">with frame pointers</th><th style="text-align:right">instructions</th><th style="text-align:right">with frame pointers</th><th style="text-align:right"></th></tr>
+</thead>
+<tbody>
+<tr><td>binarytrees, C backend</td><td style="text-align:right">805.9</td><td style="text-align:right">819.5</td><td style="text-align:right">991 948 553</td><td style="text-align:right">1 014 504 983</td><td style="text-align:right">+2.3%</td></tr>
+<tr><td>dispatch, C backend</td><td style="text-align:right">229.8</td><td style="text-align:right">227.1</td><td style="text-align:right">299 822 011</td><td style="text-align:right">305 777 794</td><td style="text-align:right">+2.0%</td></tr>
+<tr><td>nbody, C backend</td><td style="text-align:right">281</td><td style="text-align:right">281</td><td style="text-align:right">90 780 976</td><td style="text-align:right">91 181 832</td><td style="text-align:right">+0.4%</td></tr>
+<tr><td>binarytrees, LLVM backend</td><td style="text-align:right">790.5</td><td style="text-align:right">789.1</td><td style="text-align:right">979 172 458</td><td style="text-align:right">998 504 846</td><td style="text-align:right">+2.0%</td></tr>
+<tr><td>dispatch, LLVM backend</td><td style="text-align:right">276.2</td><td style="text-align:right">276.9</td><td style="text-align:right">422 700 265</td><td style="text-align:right">449 204 546</td><td style="text-align:right">+6.3%</td></tr>
+<tr><td>nbody, LLVM backend</td><td style="text-align:right">293.6</td><td style="text-align:right">287.9</td><td style="text-align:right">102 145 388</td><td style="text-align:right">102 744 653</td><td style="text-align:right">+0.6%</td></tr>
+</tbody>
+</table>
+<p>The times are inside the noise of that machine; the instructions are
+not, and they are the push, the move and the pop of every call.
+Omitting the frame pointer of leaf functions only
+(<code>-momit-leaf-frame-pointer</code>, <code>"frame-pointer"="non-leaf"</code>) changes
+none of the counts by more than a few thousand. The unwinder costs
+nothing until a panic, but only glibc is sure to have one a C program
+links: <code>_Unwind_Backtrace</code> through Debian's <code>musl-gcc</code> fails to link
+(its <code>libgcc_eh.a</code> is glibc's and wants <code>_dl_find_object</code>), and OpenBSD
+keeps its unwinder in the C++ runtime. So a release build with glibc
+keeps the tables and its speed, through libgcc's <code>_Unwind_Backtrace</code>
+called directly and bounded by the task's stack, and a release build
+for x86-64 with musl or for a BSD is compiled with frame pointers and
+pays the column above. arm64 and macOS always had them.</p>
+<h2 id="2026-11-19-stack-sizes"><a href="#2026-11-19-stack-sizes">2026-11-19, stack sizes</a></h2>
+<p>The main task now has an 8 MiB stack and <code>runtime.with_stack</code> hands out
+larger ones (SPEC §6.1); stacks still do not grow. The prologue check is
+the same mask and compare, and what it calls when it fires may now
+return, because inside a larger stack it also fires at every 256 KiB
+stride. Measured on a different machine from the rest of this file, a
+shared 4-core x86-64 Linux VM (gcc 13.3 for the C backend, clang 18 for
+the IR), so the numbers compare with each other and with nothing above.
+Wall time in ms, best of 11, and instructions executed under cachegrind
+with one worker (dispatch 300000, binarytrees 14), which do not depend
+on what else the machine is doing:</p>
+<table>
+<thead>
+<tr><th>program</th><th style="text-align:right">before (ms)</th><th style="text-align:right">after (ms)</th><th style="text-align:right">instructions before</th><th style="text-align:right">after</th></tr>
+</thead>
+<tbody>
+<tr><td>binarytrees, C backend</td><td style="text-align:right">3811.5</td><td style="text-align:right">3850.3</td><td style="text-align:right">991 945 402</td><td style="text-align:right">991 951 482</td></tr>
+<tr><td>binarytrees, LLVM backend</td><td style="text-align:right">3851.1</td><td style="text-align:right">3860.6</td><td style="text-align:right">979 164 913</td><td style="text-align:right">979 171 575</td></tr>
+<tr><td>dispatch, C backend</td><td style="text-align:right">222.2</td><td style="text-align:right">226.9</td><td style="text-align:right">297 855 121</td><td style="text-align:right">299 826 688</td></tr>
+<tr><td>dispatch, LLVM backend</td><td style="text-align:right">283.1</td><td style="text-align:right">282.6</td><td style="text-align:right">422 694 436</td><td style="text-align:right">422 699 404</td></tr>
+<tr><td>tasks, C backend</td><td style="text-align:right">353.4</td><td style="text-align:right">349.9</td><td style="text-align:right"></td><td style="text-align:right"></td></tr>
+<tr><td>tasks, LLVM backend</td><td style="text-align:right">372.0</td><td style="text-align:right">367.2</td><td style="text-align:right"></td><td style="text-align:right"></td></tr>
+</tbody>
+</table>
+<p>The times are within the noise of that machine. The instruction counts
+are equal but for dispatch under gcc, 0.7% more: its sort has the
+comparison closure inlined into its loops with the closure's own check,
+and with a path that comes back from the check gcc allocates the
+registers of the insertion loop a little differently. The code of a
+function that is not inlined is the same instruction for instruction
+up to the branch.</p>
+<p>Three other ways to give a task a larger stack were measured or ruled
+out first:</p>
+<ul>
+<li><strong>A per-task limit in a thread-local</strong>, compared with the stack
+pointer. This is the check that fired on healthy stacks (2026-11-17):
+a caller may hold the thread-local's address across a park. It was
+built anyway to see what it would buy: dispatch 303 761 715
+instructions, 2.0% more than the mask; binarytrees the same.</li>
+<li><strong>The call that may return made as an ordinary call.</strong> Every function
+then keeps its arguments in callee-saved registers across a call it
+never makes, which it pushes and pops on the path it does take:
+dispatch 314 546 339 instructions, 5.6% more; binarytrees 0.2% more.
+Hence the assembly entry that keeps the registers, and telling the
+compiler so. Without also telling it that the call writes no memory,
+a check inlined into a loop was reloaded and retested every turn:
+dispatch 312 036 025 under gcc, 4.8% more, and 7.2% more with clang
+as the C compiler.</li>
+<li><strong>One period for every stack</strong>, the largest size, with each stack at
+the bottom of a slot that big. The check stays exact and can only
+panic, but a 256 KiB task then holds 8 MiB of address space and a
+page-table page of its own, which is a second page per task where
+finding 5 of 2026-11-17 already counts one.</li>
+</ul>
+<p>What a larger stack pays: the call at a stride boundary, for each
+function entered while the stack pointer is in the lowest quarter of a
+stride. Two hundred recursions 600 000 deep on a 32 MiB stack take
+1955 ms over 256 KiB strides and 1914 ms with the default raised to
+32 MiB, where there is no boundary to find (C backend; 1904 and 1948
+under the LLVM backend): nothing that shows next to the cache misses of
+a recursion that deep.</p>
+<h2 id="2026-11-18-the-two-backends"><a href="#2026-11-18-the-two-backends">2026-11-18, the two backends</a></h2>
+<p><code>bench/suite.py</code> now builds every deoxlang program with both
+backends. Run time in ms, best of 5, same machine and toolchains; the
+C backend is <code>deox build</code>, the LLVM backend <code>deox build
+-backend=llvm</code> (clang 21 on the IR).</p>
+<table>
+<thead>
+<tr><th>benchmark</th><th style="text-align:right">C</th><th style="text-align:right">Rust</th><th style="text-align:right">Go</th><th style="text-align:right">C backend</th><th style="text-align:right">LLVM backend, first run</th><th style="text-align:right">LLVM backend, now</th><th style="text-align:right">now / C backend</th></tr>
+</thead>
+<tbody>
+<tr><td>wordcount</td><td style="text-align:right">34.4</td><td style="text-align:right">65.7</td><td style="text-align:right">102.7</td><td style="text-align:right">45.7</td><td style="text-align:right">58.3</td><td style="text-align:right">56.7</td><td style="text-align:right">1.24×</td></tr>
+<tr><td>binarytrees</td><td style="text-align:right">996.7</td><td style="text-align:right">1174.8</td><td style="text-align:right">865.3</td><td style="text-align:right">1134.8</td><td style="text-align:right">1784.6</td><td style="text-align:right">1184.7</td><td style="text-align:right">1.04×</td></tr>
+<tr><td>nbody</td><td style="text-align:right">169.6</td><td style="text-align:right">122.7</td><td style="text-align:right">177.7</td><td style="text-align:right">213.4</td><td style="text-align:right">186.4</td><td style="text-align:right">164.6</td><td style="text-align:right">0.77×</td></tr>
+<tr><td>mandelbrot</td><td style="text-align:right">115.7</td><td style="text-align:right">185.0</td><td style="text-align:right">137.7</td><td style="text-align:right">117.1</td><td style="text-align:right">152.2</td><td style="text-align:right">131.5</td><td style="text-align:right">1.12×</td></tr>
+<tr><td>sieve</td><td style="text-align:right">172.8</td><td style="text-align:right">186.0</td><td style="text-align:right">185.3</td><td style="text-align:right">174.7</td><td style="text-align:right">349.2</td><td style="text-align:right">195.4</td><td style="text-align:right">1.12×</td></tr>
+<tr><td>hashmap</td><td style="text-align:right">209.4</td><td style="text-align:right">244.4</td><td style="text-align:right">293.3</td><td style="text-align:right">146.2</td><td style="text-align:right">270.1</td><td style="text-align:right">168.4</td><td style="text-align:right">1.15×</td></tr>
+<tr><td>strings</td><td style="text-align:right">817.4</td><td style="text-align:right">245.7</td><td style="text-align:right">473.6</td><td style="text-align:right">296.0</td><td style="text-align:right">372.1</td><td style="text-align:right">355.7</td><td style="text-align:right">1.20×</td></tr>
+<tr><td>dispatch</td><td style="text-align:right">103.4</td><td style="text-align:right">49.5</td><td style="text-align:right">176.5</td><td style="text-align:right">80.1</td><td style="text-align:right">187.5</td><td style="text-align:right">97.7</td><td style="text-align:right">1.22×</td></tr>
+<tr><td>tasks</td><td style="text-align:right">31049.6</td><td style="text-align:right">2033.8</td><td style="text-align:right">112.0</td><td style="text-align:right">237.1</td><td style="text-align:right">229.4</td><td style="text-align:right">233.0</td><td style="text-align:right">0.98×</td></tr>
+</tbody>
+</table>
+<p>The first run of the LLVM backend was up to twice as slow as the C
+backend, for three reasons, each found by sampling: every alloca was a
+slot of one frame that escapes through the panic pad, which kept loop
+counters and float temporaries out of registers (sieve halved once
+only what the panic handler reads lives in the frame); a pad was
+pushed and popped, through a thread-local read, in every function
+with a parameter, so <code>Circle.area</code> paid for a cleanup it did not have
+(dispatch halved once a pad is pushed only when a panic would have
+something to run); and the float arithmetic carried no contract flag,
+so LLVM could not fuse the multiply-adds that clang fuses for C
+(mandelbrot and nbody). Interface calls whose signature travels in
+word-sized scalars are now made in IR through the table, and a sort
+with a closure literal gets a sort of its own whose comparison calls
+the closure's IR body directly, as the C backend's sort calls the
+closure's C code.</p>
+<p>What remains is the boundary: everything in the C unit (the
+collections, the strings, the runtime) is reached by a call the IR
+cannot inline, where the C backend sees it all in one translation
+unit. Linking the two units with <code>-flto</code> did not change the numbers
+on hashmap, so the rest is codegen detail rather than call overhead;
+the C backend also unrolls small literal loops, which the IR does not
+ask for yet. Peak memory is the same under both backends.</p>
+<h2 id="2026-11-18-the-suite-after-the-fixes"><a href="#2026-11-18-the-suite-after-the-fixes">2026-11-18, the suite after the fixes</a></h2>
+<p>The same nine programs, rerun once every weak point but the last had
+been worked on. Run time in ms, best of 5, same machine and toolchains.</p>
+<table>
+<thead>
+<tr><th>benchmark</th><th style="text-align:right">C</th><th style="text-align:right">Rust</th><th style="text-align:right">Go</th><th style="text-align:right">deoxlang before</th><th style="text-align:right">deoxlang now</th><th style="text-align:right">now / C</th></tr>
+</thead>
+<tbody>
+<tr><td>wordcount</td><td style="text-align:right">33.4</td><td style="text-align:right">67.9</td><td style="text-align:right">108.1</td><td style="text-align:right">59.6</td><td style="text-align:right">47.3</td><td style="text-align:right">1.42×</td></tr>
+<tr><td>binarytrees</td><td style="text-align:right">968.4</td><td style="text-align:right">1152.1</td><td style="text-align:right">843.2</td><td style="text-align:right">1186.9</td><td style="text-align:right">1116.1</td><td style="text-align:right">1.15×</td></tr>
+<tr><td>nbody</td><td style="text-align:right">164.5</td><td style="text-align:right">117.4</td><td style="text-align:right">170.2</td><td style="text-align:right">170.0</td><td style="text-align:right">124.8</td><td style="text-align:right">0.76×</td></tr>
+<tr><td>mandelbrot</td><td style="text-align:right">114.7</td><td style="text-align:right">180.0</td><td style="text-align:right">131.3</td><td style="text-align:right">112.9</td><td style="text-align:right">114.1</td><td style="text-align:right">0.99×</td></tr>
+<tr><td>sieve</td><td style="text-align:right">173.0</td><td style="text-align:right">184.8</td><td style="text-align:right">187.3</td><td style="text-align:right">181.2</td><td style="text-align:right">181.4</td><td style="text-align:right">1.05×</td></tr>
+<tr><td>hashmap</td><td style="text-align:right">206.2</td><td style="text-align:right">243.6</td><td style="text-align:right">292.4</td><td style="text-align:right">188.1</td><td style="text-align:right">147.2</td><td style="text-align:right">0.71×</td></tr>
+<tr><td>strings</td><td style="text-align:right">813.5</td><td style="text-align:right">241.2</td><td style="text-align:right">464.8</td><td style="text-align:right">868.0</td><td style="text-align:right">272.5</td><td style="text-align:right">0.34×</td></tr>
+<tr><td>dispatch</td><td style="text-align:right">102.2</td><td style="text-align:right">47.4</td><td style="text-align:right">168.6</td><td style="text-align:right">152.8</td><td style="text-align:right">86.8</td><td style="text-align:right">0.85×</td></tr>
+<tr><td>tasks</td><td style="text-align:right">30351.6</td><td style="text-align:right">1800.6</td><td style="text-align:right">125.4</td><td style="text-align:right">257.1</td><td style="text-align:right">289.5</td><td style="text-align:right">—</td></tr>
+</tbody>
+</table>
+<p>Peak RSS moved where the layout did: binarytrees 98 → 66 MiB (C 17,
+Rust 18, Go 40), hashmap 205 → 149 (C 197, Rust 144, Go 134). The
+tasks row is 18 ms of ping-pong (Go 34, Rust 800, C 999) and 254 ms
+of storm (Go 74, Rust 788, C 29 124); the storm varies by ±40 ms
+between runs since it is bound by page faults for a hundred thousand
+stacks, the one weak point not worked on. Warm compile time is 0.11 to
+0.15 s against clang's 0.05 to 0.07 on the C program.</p>
+<p>Against C, every program but the two allocation-bound ones is now
+within 10%, and four are faster than C's idiomatic version because
+the runtime's map, sort and search are better than a hand-rolled table,
+<code>qsort</code> and <code>strstr</code>, and the fixed-count loops of nbody are unrolled.
+Rust still wins dispatch (its sort inlines the comparison) and nbody
+by 6%; Go still wins binarytrees (bulk freeing) and the spawn storm.</p>
+<p>Rust's nbody lead was verified against its assembly: its hot loop has
+no branches at all, the five-body pair loops are unrolled in full and
+the square roots and divisions run two to a vector lane, which LLVM
+does for a <code>&amp;mut [Body; 5]</code> with its known length. Our generated C
+kept the three-deep loop nest and went through memory for every body,
+and <code>restrict</code> on the parameter changed nothing; a full-unroll pragma
+on the loops alone took it from 0.15 s to 0.12, Rust's 0.11. The
+backend now emits that hint for a loop over a literal range or a
+fixed-length array of at most 64 elements, as long as what unrolling
+makes of the loop stays small: the hint is an order, and through a nest
+of four such loops around a call it made 360 copies of the callee.</p>
+<h2 id="2026-11-17-the-suite-nine-programs-four-languages"><a href="#2026-11-17-the-suite-nine-programs-four-languages">2026-11-17, the suite: nine programs, four languages</a></h2>
+<p><code>bench/suite.py</code> builds and runs every program in <code>bench/&lt;name&gt;/&lt;lang&gt;/</code>,
+best of 5, and checks that the four implementations print the same
+checksum. Apple M4 Pro, macOS, 14 workers; Apple clang 21, rustc 1.92,
+go 1.26. Compile times are warm except Go's first, which builds the
+standard library.</p>
+<table>
+<thead>
+<tr><th>benchmark</th><th>what it stresses</th><th style="text-align:right">C</th><th style="text-align:right">Rust</th><th style="text-align:right">Go</th><th style="text-align:right">deoxlang</th><th style="text-align:right">deox / C</th></tr>
+</thead>
+<tbody>
+<tr><td>wordcount</td><td>I/O, field scanning, tasks</td><td style="text-align:right">32.0</td><td style="text-align:right">64.2</td><td style="text-align:right">100.2</td><td style="text-align:right">59.6</td><td style="text-align:right">1.86×</td></tr>
+<tr><td>binarytrees</td><td>allocation and release</td><td style="text-align:right">971</td><td style="text-align:right">1154</td><td style="text-align:right">824</td><td style="text-align:right">1187</td><td style="text-align:right">1.22×</td></tr>
+<tr><td>nbody</td><td>f64 on an array of structs</td><td style="text-align:right">164</td><td style="text-align:right">120</td><td style="text-align:right">174</td><td style="text-align:right">170</td><td style="text-align:right">1.04×</td></tr>
+<tr><td>mandelbrot</td><td>pure arithmetic</td><td style="text-align:right">118</td><td style="text-align:right">180</td><td style="text-align:right">132</td><td style="text-align:right">113</td><td style="text-align:right">0.96×</td></tr>
+<tr><td>sieve</td><td>a 50M-element list, checked indexing</td><td style="text-align:right">170</td><td style="text-align:right">179</td><td style="text-align:right">182</td><td style="text-align:right">181</td><td style="text-align:right">1.06×</td></tr>
+<tr><td>hashmap</td><td>int and string keys</td><td style="text-align:right">212</td><td style="text-align:right">233</td><td style="text-align:right">290</td><td style="text-align:right">188</td><td style="text-align:right">0.89×</td></tr>
+<tr><td>strings</td><td>build, split, join, upper, search</td><td style="text-align:right">798</td><td style="text-align:right">239</td><td style="text-align:right">460</td><td style="text-align:right">628</td><td style="text-align:right">0.79×</td></tr>
+<tr><td>dispatch</td><td>interface calls, sort with a closure</td><td style="text-align:right">100</td><td style="text-align:right">47</td><td style="text-align:right">167</td><td style="text-align:right">83</td><td style="text-align:right">0.84×</td></tr>
+<tr><td>tasks</td><td>ping-pong, 100k-task storm</td><td style="text-align:right">30147</td><td style="text-align:right">1478</td><td style="text-align:right">102</td><td style="text-align:right">257</td><td style="text-align:right">—</td></tr>
+</tbody>
+</table>
+<p>Run time in ms. Peak RSS, where it differs: binarytrees 17 / 18 / 40 /
+98 MiB; hashmap 199 / 144 / 133 / 205; tasks 1565 / 10 / 266 / 1584;
+sieve 49 / 49 / 126 / 51. Stripped binaries: C 32 KiB, Rust 345–397,
+Go 2.3 MiB, deoxlang 69. Warm compile: C 0.06 s, Rust 0.11–0.19, Go
+0.11–0.33, deoxlang 0.08–0.10.</p>
+<p>The C rows are what a C programmer gets from the platform: <code>qsort</code>,
+<code>strstr</code>, a hand-rolled open-addressing map, pthreads with a condition
+variable per hand-off. The tasks row shows a thread per task costing
+30 s in C and 1.5 s in Rust; deoxlang's 257 ms is 14 ms of ping-pong
+and 160 ms of storm, against Go's 35 and 63.</p>
+<h3 id="what-the-suite-found-and-what-was-fixed"><a href="#what-the-suite-found-and-what-was-fixed">What the suite found and what was fixed</a></h3>
+<p>Three bugs, each found by a program that printed the wrong thing or
+failed to build:</p>
+<ul>
+<li><strong>Indexing through a mut array copied the array.</strong> <code>bodies[i].vx -=
+…</code> with <code>bodies: mut [5]Body</code> wrote into a 280-byte temporary copy
+made for every element access; n-body printed the same energy before
+and after. Places (variables, fields of places, elements of places)
+are now indexed in place. This was also the biggest hidden cost in
+any program that indexes an array it was given.</li>
+<li><strong>The stack check fired on healthy stacks at -O1.</strong> The prologue
+compared the stack pointer with a thread-local limit; a task that
+parks and resumes on another thread continues in a caller that may
+hold the old thread's address of that variable. Stacks are now a
+power of two in size and aligned to it, and the check masks the stack
+pointer: no thread-local, one <code>and</code>, one compare.</li>
+<li><strong>A match arm of a concrete type was not boxed</strong> when the match was
+the value of a <code>let s: Shape = …</code>; the checker accepted it and the C
+compiler did not.</li>
+</ul>
+<p>Four costs, each measured before and after:</p>
+<table>
+<thead>
+<tr><th>cost</th><th style="text-align:right">before</th><th style="text-align:right">after</th><th>how</th></tr>
+</thead>
+<tbody>
+<tr><td><code>List.sort</code> of 1M ints with a closure</td><td style="text-align:right">117 ms</td><td style="text-align:right">45 ms</td><td>typed merge sort per element type instead of <code>memcpy</code> of a runtime size</td></tr>
+<tr><td><code>strings.contains</code>, 100 searches in 15 MB</td><td style="text-align:right">678 ms</td><td style="text-align:right">407 ms</td><td>Horspool instead of a byte loop (macOS <code>memmem</code> was slower than both, 1131 ms)</td></tr>
+<tr><td>every <code>deox build</code></td><td style="text-align:right">0.23–0.42 s</td><td style="text-align:right">0.08–0.10 s</td><td>the runtime is compiled once per toolchain into <code>~/.cache/deox</code></td></tr>
+<tr><td>freeing an unshared box</td><td style="text-align:right">3 atomics</td><td style="text-align:right">none</td><td>the fast path checks the flags and the weak count with plain loads</td></tr>
+<tr><td>wordcount (after this report)</td><td style="text-align:right">59.6 ms</td><td style="text-align:right">44.5 ms</td><td>field ends found a word at a time; no copy or drop of a discarded element</td></tr>
+<tr><td>2M <code>buf.push(f"{i},")</code> (after this report)</td><td style="text-align:right">144 ms</td><td style="text-align:right">27 ms</td><td>formatted straight into the receiver; decimal conversion by hand</td></tr>
+<tr><td>100 searches in 15 MB (after this report)</td><td style="text-align:right">403 ms</td><td style="text-align:right">225 ms</td><td>sixteen positions tested at once for the first and last needle byte</td></tr>
+<tr><td>strings benchmark (after this report)</td><td style="text-align:right">868 ms</td><td style="text-align:right">274 ms</td><td>the three rows above together; Rust is at 240, C with <code>strstr</code> at 817</td></tr>
+<tr><td><code>to_upper</code> of 15 MB (after this report)</td><td style="text-align:right">46 ms</td><td style="text-align:right">1 ms</td><td>sixteen bytes per step, no <code>toupper</code> call</td></tr>
+<tr><td>hashmap peak RSS (after this report)</td><td style="text-align:right">205 MiB</td><td style="text-align:right">149 MiB</td><td>occupancy flags in a byte array; growth at three quarters full</td></tr>
+<tr><td>nbody (after this report)</td><td style="text-align:right">163 ms</td><td style="text-align:right">125 ms</td><td>loops over small literal ranges unrolled in full, as Rust's are; Rust is at 118</td></tr>
+</tbody>
+</table>
+<p>And one gap: there was no square root. <code>std/math</code> now wraps libm.</p>
+<h3 id="weak-points-that-remain-in-order-of-cost"><a href="#weak-points-that-remain-in-order-of-cost">Weak points that remain, in order of cost</a></h3>
+<ol>
+<li>**Allocation-heavy code pays twice: a bigger node and a slower
+free.** binarytrees was 1.22× C and used 98 MiB where C uses 17. A
+<code>Node</code> with two <code>Option[ref Node]</code> fields was 48 bytes plus malloc's
+16 (the box header is 16, each <code>Option[ref]</code> was a tag plus a
+pointer, 16), against C's 16 plus 16. <code>Option</code> over a handle is now
+the nullable handle itself (done after this report: 1095 ms, 1.14×
+C, 66 MiB), which also shrinks every optional handle in every
+struct. What remains is the 16-byte box header against C's bare
+node, and the free path: a recursive drop helper and a global
+atomic allocation counter for the cycle collector's threshold,
+20 ms for 2M nodes against C's 13. Go wins this benchmark outright
+(824 ms) by bump-allocating and freeing in bulk; that is the price
+of deterministic release and it is worth paying.</li>
+<li><strong>A field iterator pays a branch misprediction per field.</strong>
+wordcount was 1.86× C. Two things were suspected and measured: the
+<code>Option[string]</code> built and dropped per field, with its count pair
+on the shared buffer, and the scanner itself. Eliding the copy and
+the drop when the loop binds <code>_</code> (a <code>_skip</code> form of the builtin
+iterator) bought 4 ms of 27. The rest is the shape of the loop: C's
+single pass with an in-word flag compiles to branchless code and
+runs at 4.8 GB/s, while an iterator must stop at every field and
+mispredicts the exit of its inner loop once per field, 0.85 GB/s
+in plain C with the same two-loop shape. Finding the end of a field
+eight bytes at a time cut the iterations per field and brought the
+scan to 1.35× C (44.5 ms, done after this report). What remains is
+inherent to stopping per field; a bulk <code>count()</code> would be
+branchless, and nothing else will be.</li>
+<li><strong>String formatting into a buffer allocated twice.</strong> <code>buf.push(f"{i},")</code>
+built a temporary strbuf, turned it into a counted string, pushed it,
+and freed it: 144 ms for 2M pieces, where Rust's <code>write!</code> into the
+buffer is about 40. Done after this report: an f-string that is the
+argument of <code>push</code> is formatted straight into the receiver's buffer
+(83 ms), and integers are converted to decimal by hand instead of
+through <code>snprintf</code>, which parses a format and consults the locale
+per call (27 ms).</li>
+<li><strong>Substring search was scalar.</strong> Horspool ran at 4 GB/s here; Rust's
+two-way search with SIMD prefilters is at 15. Done after this
+report: the search tests sixteen positions at once for the needle's
+first and last byte (NEON on arm64, SSE2 on x86-64) and compares
+only where both match, 403 ms to 225 for the hundred searches; ASCII
+case mapping does sixteen bytes per step, 46 ms to 1. The remaining
+gap to Rust is its rarer-byte choice for the prefilter, which matters
+for needles whose first and last bytes are common.</li>
+<li><strong>A task costs a page.</strong> The storm's 100k tasks peak at 1.6 GB of
+resident memory because each fixed 256 KiB stack touches at least one
+16 KiB page on Apple Silicon (4 KiB on Linux); Go's goroutines start
+at 8 KiB and share pages, 266 MiB. Nothing short of growable stacks
+changes this; a smaller default stack would not, since the page is
+the unit. The storm itself is 160 ms against Go's 63: a map and a
+free-list lookup per spawn where Go has a bump allocator. Decided
+after this report: stacks stay fixed, for the reasons SPEC §6.1 now
+gives (no copying under a C backend, no safe margin in a sub-page
+segment); the pages of surplus free stacks are returned to the OS
+after a burst.</li>
+<li><strong>The hash map spent memory for its speed.</strong> It was the fastest of
+the four, but at 205 MiB against Go's 133: entries carried a <code>used</code>
+flag padded to 8 bytes and the table doubled at half load, so 2M
+int pairs sat in a 4M-slot table of 24-byte entries. Done after this
+report: the flags are a byte array beside the entries, which are
+now the key and the value alone, and the table grows at three
+quarters full; 149 MiB and 156 ms, still the fastest of the four.</li>
+<li><strong>Checked indexing and overflow checks cost about 5%</strong> on sieve and
+nbody; mandelbrot, with neither, is at parity. That is the price the
+spec chose and it is low; nothing to do.</li>
+</ol>
+<p>Interface dispatch, generic instantiation, closures passed to sort,
+hash maps, float arithmetic and the scheduler are at or better than
+C's idiomatic equivalents, and the compile time with the runtime cached
+is within 2× of clang on the C program.</p>
+<h2 id="2026-11-17-scheduler-pass"><a href="#2026-11-17-scheduler-pass">2026-11-17, scheduler pass</a></h2>
+<p>Two changes to the runtime: the single shared run queue became a
+next-slot and a ring per worker, a global queue, and stealing, with
+unlocked idle and spinning counters so a push rarely touches the global
+lock; and task stacks come from slabs of 32 with no guard pages, overflow
+being caught by a compare in every generated prologue. <code>bench/tasks/
+pingpong.dx</code> and its Go transliteration measure a channel ping-pong
+between two tasks and a storm of a hundred thousand one-shot tasks, all
+workers (14 on this machine), best of 3:</p>
+<table>
+<thead>
+<tr><th>program</th><th style="text-align:right">before (ms)</th><th style="text-align:right">after (ms)</th><th style="text-align:right">Go (ms)</th></tr>
+</thead>
+<tbody>
+<tr><td>ping-pong, 200 000 round trips</td><td style="text-align:right">1606</td><td style="text-align:right">14</td><td style="text-align:right">33</td></tr>
+<tr><td>spawn storm, 100 000 tasks, first run</td><td style="text-align:right">974</td><td style="text-align:right">209</td><td style="text-align:right">72</td></tr>
+<tr><td>spawn storm, same process, second run</td><td style="text-align:right">—</td><td style="text-align:right">111</td><td style="text-align:right">—</td></tr>
+</tbody>
+</table>
+<p>The ping-pong was a hundred times slower than on one worker because every
+hand-off went through the global lock and a condition variable; the
+next-slot keeps it on one thread. The storm's first run pays for mapping
+a hundred thousand stacks, the second reuses them. On <code>wordcount</code> the
+prologue checks are free: 58.0 ms, 258 MiB, 69 KiB stripped, 0.34 s
+compile. Moving foreign calls onto the thread's system stack, done next,
+changed none of these numbers: no program here calls C.</p>
+<h2 id="2026-11-16-full-runtime"><a href="#2026-11-16-full-runtime">2026-11-16, full runtime</a></h2>
+<p>With the scheduler, readiness poller, cycle collector, and unwinding
+panics all in: 59.6 ms, 258 MiB, 68 KiB stripped, 0.34 s compile. The
+frame each owning function now registers for its panic handler costs
+about 5 ms on this program; still under Rust's 61.9 ms.</p>
+<h2 id="2026-11-16-scheduler"><a href="#2026-11-16-scheduler">2026-11-16, scheduler</a></h2>
+<p>Same program, with tasks now multiplexed by the runtime's scheduler
+instead of one OS thread each: 54.0 ms, 258 MiB, 51 KiB stripped. The
+switch costs nothing on this program and lets <code>internal/checker/testdata/
+ok/tasks.dx</code> chain two thousand tasks through unbuffered channels in
+30 ms.</p>
+<h2 id="2026-11-16-first-c-backend"><a href="#2026-11-16-first-c-backend">2026-11-16, first C backend</a></h2>
+<table>
+<thead>
+<tr><th>language</th><th style="text-align:right">compile (s)</th><th style="text-align:right">binary (KiB)</th><th style="text-align:right">stripped (KiB)</th><th style="text-align:right">run (ms, best of 5)</th><th style="text-align:right">peak RSS (MiB)</th></tr>
+</thead>
+<tbody>
+<tr><td>C (clang -O2)</td><td style="text-align:right">0.08</td><td style="text-align:right">33</td><td style="text-align:right">33</td><td style="text-align:right">32.3</td><td style="text-align:right">257</td></tr>
+<tr><td>Rust (rustc -O)</td><td style="text-align:right">0.50</td><td style="text-align:right">484</td><td style="text-align:right">364</td><td style="text-align:right">62.9</td><td style="text-align:right">257</td></tr>
+<tr><td>Go (go build)</td><td style="text-align:right">1.60</td><td style="text-align:right">2467</td><td style="text-align:right">2361</td><td style="text-align:right">95.9</td><td style="text-align:right">1002</td></tr>
+<tr><td>deoxlang (deox build)</td><td style="text-align:right">0.42</td><td style="text-align:right">53</td><td style="text-align:right">51</td><td style="text-align:right">55.5</td><td style="text-align:right">257</td></tr>
+</tbody>
+</table>
+<p>The deoxlang row is <code>examples/wordcount.dx</code> compiled by the first C
+backend (<code>internal/cgen</code>) with the version 0 runtime: reference counting
+with a per-object shared flag, tasks as OS threads, channels as mutex and
+condition variable. Against the targets set in the baseline:</p>
+<ul>
+<li><strong>RSS at the C floor: met.</strong> 257 MiB is the corpus. The lazily iterated
+<code>strings.fields</code> and substrings that share the buffer are what keep it
+there; Go's transliteration sits at 3.9× because <code>strings.Fields</code>
+allocates a header per word.</li>
+<li><strong>Run time within 1.5× of C: close, at 1.7×, and under Rust.</strong> The hot
+loop does, per word: scan, construct an <code>Option[string]</code> by value, one
+non-atomic count increment on the shared buffer and one decrement. The
+remaining gap to C is the <code>Option</code> return and the count pair, both of
+which a later optimisation pass can elide for a <code>for _ in</code> loop whose
+element is never bound.</li>
+<li><strong>Binary under 500 KiB stripped: met, at 51 KiB.</strong> The runtime is small
+because there is no collector and no scheduler yet; the scheduler will
+add some.</li>
+<li><strong>Compile under Rust's: met, at 0.42 s</strong>, of which the Go-written checker
+and generator are about a tenth and clang on the generated C is the rest.</li>
+</ul>
+<p>Compile time measures <code>deox build</code> end to end: check, generate, and
+<code>cc -O2</code>. The deox binary itself is built beforehand and not timed.</p>
+<h2 id="2026-11-16-baseline-before-any-deoxlang-backend-exists"><a href="#2026-11-16-baseline-before-any-deoxlang-backend-exists">2026-11-16, baseline before any deoxlang backend exists</a></h2>
+<table>
+<thead>
+<tr><th>language</th><th style="text-align:right">compile (s)</th><th style="text-align:right">binary (KiB)</th><th style="text-align:right">stripped (KiB)</th><th style="text-align:right">run (ms, best of 5)</th><th style="text-align:right">peak RSS (MiB)</th></tr>
+</thead>
+<tbody>
+<tr><td>C (clang -O2)</td><td style="text-align:right">0.10</td><td style="text-align:right">33</td><td style="text-align:right">33</td><td style="text-align:right">35.6</td><td style="text-align:right">257</td></tr>
+<tr><td>Rust (rustc -O)</td><td style="text-align:right">0.17</td><td style="text-align:right">484</td><td style="text-align:right">364</td><td style="text-align:right">68.2</td><td style="text-align:right">257</td></tr>
+<tr><td>Go (go build)</td><td style="text-align:right">1.65</td><td style="text-align:right">2467</td><td style="text-align:right">2361</td><td style="text-align:right">99.4</td><td style="text-align:right">969</td></tr>
+<tr><td>deoxlang</td><td style="text-align:right">—</td><td style="text-align:right">—</td><td style="text-align:right">—</td><td style="text-align:right">—</td><td style="text-align:right">—</td></tr>
+</tbody>
+</table>
+<p>Reading the baseline:</p>
+<ul>
+<li><strong>Peak RSS of 257 MiB for C and Rust is the corpus itself</strong>: every file is
+read whole and all eight are in memory at once. That is the floor for this
+program shape. deoxlang's target is to sit on that floor.</li>
+<li><strong>Go uses 3.8× that</strong> because the transliteration calls <code>strings.Fields</code>,
+which allocates a slice header for every word, and because <code>string(data)</code>
+copies the file. The deoxlang source has the same <code>strings.fields</code> call,
+so whether it lands at 257 or 969 MiB depends on whether that function
+returns a lazily iterated view or an allocated list. The spec's borrow
+rules make the lazy form the natural one; this row will tell.</li>
+<li><strong>Rust is 2× slower than C</strong> here because <code>read_to_string</code> validates
+UTF-8 over the whole buffer before counting. deoxlang strings are not
+validated (SPEC §5.1), so it should not pay this.</li>
+<li><strong>Go's compile time</strong> includes building the standard library from a cold
+cache; its warm rebuild of just this file is around a tenth of that. The
+deoxlang column will report the same cold number for fairness.</li>
+</ul>
+<p>Targets for the deoxlang row, in order of importance: RSS at the C floor,
+run time within 1.5× of C, binary under 500 KiB stripped, compile time under
+Rust's.</p>
+<h2 id="how-to-reproduce"><a href="#how-to-reproduce">How to reproduce</a></h2>
+<pre class="code">python3 bench/suite.py            # all nine, best of 5, report in bench/out/report.md
+python3 bench/suite.py --only nbody,strings --runs 3
+python3 bench/suite.py --only micro   # the library micro-benchmarks, ns/op
+cd bench &amp;&amp; ./run.sh              # the word-count table alone</pre>
+<p>The corpus is generated on first run into <code>bench/data/</code> (ignored by git).</p>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

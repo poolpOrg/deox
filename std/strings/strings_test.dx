@@ -1,5 +1,5 @@
 @test fn fields_splits_on_whitespace() {
-    mut it = fields("  one two\tthree\n")
+    let mut it = fields("  one two\tthree\n")
     assert((it.next() or "") == "one", "first field")
     assert((it.next() or "") == "two", "second field")
     assert((it.next() or "") == "three", "third field")
@@ -12,7 +12,7 @@
 // The third field of a text that only this function holds.
 fn third_field(n: size) -> string {
     let text = repeat("alpha beta gamma delta\n", n)
-    mut it = fields(text)
+    let mut it = fields(text)
     discard it.next()
     discard it.next()
     return it.next() or ""
@@ -26,7 +26,7 @@ fn third_field(n: size) -> string {
     assert(f == "gamma" && f.len() == 5 && f[4] == 'a', f)
     let b = to_bytes(third_field(3))
     assert(from_bytes(b) == "gamma" && b.len() == 5, "and so is a bytes view of one")
-    mut n = 0
+    let mut n = 0
     for _ in fields(repeat("a b ", 1000)) { n += 1 }
     assert(n == 2000, "discarded fields are still counted")
 }
@@ -36,9 +36,9 @@ fn third_field(n: size) -> string {
     // tab, a letter and a byte past ASCII, from every offset an
     // iterator can be at.
     let alphabet = [" ", "\t", "\x0b", "a", "\xff"]
-    mut texts = List[string]()
+    let mut texts = List[string]()
     texts.push("")
-    mut from: size = 0
+    let mut from: size = 0
     for _ in 0..6 {
         let upto = texts.len()
         for i in from..upto {
@@ -47,8 +47,8 @@ fn third_field(n: size) -> string {
         from = upto
     }
     for t in texts {
-        mut it = fields(t)
-        mut left = 0
+        let mut it = fields(t)
+        let mut left = 0
         for _ in fields(t) { left += 1 }
         loop {
             let c = it.copy().count()
@@ -144,11 +144,11 @@ fn at(s: string, sub: string) -> int {
 }
 
 @test fn runes_decode_and_encode() {
-    mut it = runes("aé😀\xff!")
+    let mut it = runes("aé😀\xff!")
     assert((it.next() or ' ') == 'a' && (it.next() or ' ') == 'é' && (it.next() or ' ') == rune(0x1F600), "decoded runes")
     assert((it.next() or ' ') == rune(0xFFFD) && (it.next() or ' ') == '!', "invalid byte becomes U+FFFD")
     assert(rune_count("aé😀") == 3 && rune_len('😀') == 4 && rune_len('é') == 2 && rune_len('a') == 1, "counts and lengths")
-    mut rs = List[rune]()
+    let mut rs = List[rune]()
     rs.push('o')
     rs.push('k')
     assert(from_runes(rs) == "ok", "from_runes")

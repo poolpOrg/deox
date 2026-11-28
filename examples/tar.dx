@@ -61,7 +61,7 @@ fn (h: mut Head) read(max: size) -> Result[string, io.Error] {
 // open_archive reads an archive whatever it is compressed with.
 fn open_archive(name: string) -> Result[tar.Reader[io.Reader], TarError] {
     let f = os.open(name)?
-    mut first = strbuf()
+    let mut first = strbuf()
     while first.len() < 512 {
         let piece = f.read(512 - first.len())?
         if piece.len() == 0 { break }
@@ -82,9 +82,9 @@ fn open_archive(name: string) -> Result[tar.Reader[io.Reader], TarError] {
 // back: a compressor in front of the file is then closed by the
 // caller, who sees whether its last bytes were written.
 fn pack[W: io.Writer](out: own W, paths: List[string]) -> Result[W, TarError] {
-    mut w = tar.writer(out)
+    let mut w = tar.writer(out)
     // Each file's own time; the owner is whoever extracts.
-    mut o = tar.create_options()
+    let mut o = tar.create_options()
     o.mtime = None
     for p in paths {
         let member = strings.trim_left(path.clean(p), "/")
@@ -96,10 +96,10 @@ fn pack[W: io.Writer](out: own W, paths: List[string]) -> Result[W, TarError] {
 fn create(name: string, paths: List[string]) -> Result[(), TarError] {
     let f = os.create(name)?
     if strings.ends_with(name, ".gz") || strings.ends_with(name, ".tgz") {
-        mut gz = pack(gzip.writer(f, 6), paths)?
+        let mut gz = pack(gzip.writer(f, 6), paths)?
         gz.close()?
     } else if strings.ends_with(name, ".zst") {
-        mut zst = pack(zstd.writer(f, 3), paths)?
+        let mut zst = pack(zstd.writer(f, 3), paths)?
         zst.close()?
     } else {
         discard pack(f, paths)?
@@ -117,10 +117,10 @@ fn list(name: string) -> Result[List[string], TarError] {
 // whether a file may be written), so the listing reads the same on
 // every system.
 fn list_with(name: string, pinned: bool) -> Result[List[string], TarError] {
-    mut r = open_archive(name)?
-    mut lines = List[string]()
+    let mut r = open_archive(name)?
+    let mut lines = List[string]()
     while let Some(h) = r.next()? {
-        mut mode = h.mode
+        let mut mode = h.mode
         if pinned && h.kind != tar.Kind.Symlink {
             let dir = h.kind == tar.Kind.Dir
             let set = if dir { 0o755 } else if h.name == "src/sub/run.sh" { 0o750 } else if h.name == "src/empty" { 0o600 } else { 0o644 }
@@ -138,8 +138,8 @@ fn list_with(name: string, pinned: bool) -> Result[List[string], TarError] {
 // extract writes the archive under dir, as the files' modes say and
 // no further: the umask is not applied on top.
 fn extract(name: string, dir: string) -> Result[tar.Report, TarError] {
-    mut r = open_archive(name)?
-    mut o = tar.options()
+    let mut r = open_archive(name)?
+    let mut o = tar.options()
     o.umask = 0
     return Ok(tar.extract(&r, dir, o)?)
 }
@@ -187,12 +187,12 @@ fn verdict(r: Result[tar.Report, TarError]) -> string {
 // hostile writes an archive of members given as (kind, name, link
 // target): 'f' a file, 'd' a directory of mode 000, 'l' a link.
 fn hostile(name: string, members: [](u8, string, string)) -> Result[(), TarError] {
-    mut w = tar.writer(os.create(name)?)
+    let mut w = tar.writer(os.create(name)?)
     for (kind, member, target) in members {
         if kind == 'l' {
             w.write_header(tar.symlink(member, target))?
         } else if kind == 'd' {
-            mut h = tar.dir(member)
+            let mut h = tar.dir(member)
             h.mode = 0
             w.write_header(h)?
         } else {
@@ -210,7 +210,7 @@ fn selftest() -> Result[(), TarError] {
     os.mkdir_all(path.join(dir, path.dir(long)))?
     os.mkdir_all(path.join(dir, "src/sub/deep"))?
     os.chdir(dir)?
-    mut every = strbuf()
+    let mut every = strbuf()
     for i in 0..768 { every.push_byte(u8.truncate(i)) }
     os.write_file("src/hello.txt", "hello, tar\n")?
     os.write_file("src/empty", "")?
@@ -226,7 +226,7 @@ fn selftest() -> Result[(), TarError] {
     // The modes a fresh file gets depend on the umask; pin them. Times
     // are pinned too, each to a second of its own in 2023, so that the
     // comparison below can tell a restored time from a fresh one.
-    mut tick = 1_700_000_000
+    let mut tick = 1_700_000_000
     for p in os.walk("src")? {
         if !os.is_link(p) { os.chmod(p, if os.is_dir(p) { 0o755 } else { 0o644 })? }
         tick += 3600
@@ -236,7 +236,7 @@ fn selftest() -> Result[(), TarError] {
     os.chmod("src/empty", 0o600)?
     discard os.set_modified("src", 1_700_000_000 * 1_000_000_000)
 
-    mut roots = List[string]()
+    let mut roots = List[string]()
     roots.push("src")
     create("a.tar", roots)?
     let plain = os.read_file("a.tar")?
@@ -260,7 +260,7 @@ fn selftest() -> Result[(), TarError] {
     print(f"renamed.bin: {list("renamed.bin")?.len()} members listed")
 
     // One flipped bit in the second header.
-    mut bad = strbuf()
+    let mut bad = strbuf()
     bad.push(plain[..512 + 2])
     bad.push_byte(plain[512 + 2] ^ 0x01)
     bad.push(plain[512 + 3..])
@@ -316,7 +316,7 @@ fn main() -> Result[(), Error] {
     if cmd == "selftest" && args.len() == 2 {
         selftest()?
     } else if cmd == "c" && args.len() >= 4 {
-        mut paths = List[string]()
+        let mut paths = List[string]()
         for i in 3..args.len() { paths.push((args.get(i) or "").copy()) }
         create(args.get(2) or "", paths)?
     } else if cmd == "t" && args.len() == 3 {

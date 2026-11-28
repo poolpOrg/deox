@@ -3,10 +3,10 @@
 // atomicity under contention is sync's tests, over AtomicInt.
 
 @test fn load_and_store() {
-    mut x: u8 = 0
-    mut y: i16 = 0
-    mut z: u32 = 0
-    mut w: int = 0
+    let mut x: u8 = 0
+    let mut y: i16 = 0
+    let mut z: u32 = 0
+    let mut w: int = 0
     unsafe {
         store(&x, 200, Order.Relaxed)
         store(&y, -300, Order.Release)
@@ -21,7 +21,7 @@
 }
 
 @test fn swap_returns_what_it_replaced() {
-    mut x: u64 = 7
+    let mut x: u64 = 7
     unsafe {
         assert(swap(&x, 9, Order.AcqRel) == 7, "the old value")
         assert(swap(&x, 11, Order.Relaxed) == 9, "and again")
@@ -30,9 +30,9 @@
 }
 
 @test fn fetch_add_returns_the_old_value_and_wraps() {
-    mut n: i32 = 40
-    mut b: u8 = 250
-    mut m: int = int.max
+    let mut n: i32 = 40
+    let mut b: u8 = 250
+    let mut m: int = int.max
     unsafe {
         assert(fetch_add(&n, 2, Order.SeqCst) == 40, "old")
         assert(fetch_add(&n, -50, Order.Relaxed) == 42, "a negative step")
@@ -45,7 +45,7 @@
 }
 
 @test fn compare_swap_stores_only_on_a_match() {
-    mut x: size = 3
+    let mut x: size = 3
     unsafe {
         assert(!compare_swap(&x, 4, 10, Order.SeqCst), "no match")
         assert(x == 3, "untouched")

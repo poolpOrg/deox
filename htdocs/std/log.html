@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>log · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package log</h1>
+<p><code>import &quot;log&quot;</code></p>
+<p>Logging: lines with a level, a time and a prefix, to stderr through
+the package&#39;s functions or to any io.Writer through a Logger.</p>
+<pre><code>log.info(&#34;listening on :8080&#34;)
+log.set_level(log.Level.Debug)
+mut l = log.new(file, &#34;worker&#34;)
+l.warn(&#34;retrying&#34;)</code></pre>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#format"><code>pub fn format(level: Level, prefix: string, msg: string, stamped: bool) -&gt; string</code></a></li>
+<li><a href="#new"><code>pub fn new[W: io.Writer](w: own W, prefix: string) -&gt; Logger[W]</code></a></li>
+<li><a href="#set_level"><code>pub fn set_level(level: Level)</code></a></li>
+<li><a href="#set_stamped"><code>pub fn set_stamped(on: bool)</code></a></li>
+<li><a href="#log"><code>pub fn log(level: Level, msg: string)</code></a></li>
+<li><a href="#debug"><code>pub fn debug(msg: string)</code></a></li>
+<li><a href="#info"><code>pub fn info(msg: string)</code></a></li>
+<li><a href="#warn"><code>pub fn warn(msg: string)</code></a></li>
+<li><a href="#error"><code>pub fn error(msg: string)</code></a></li>
+<li><a href="#Level"><code>pub enum Level { ... }</code></a>
+<ul>
+<li><a href="#Level.rank"><code>pub fn (l: Level) rank() -&gt; int</code></a></li>
+<li><a href="#Level.name"><code>pub fn (l: Level) name() -&gt; string</code></a></li>
+</ul>
+</li>
+<li><a href="#Logger"><code>pub struct Logger[W: io.Writer] { ... }</code></a>
+<ul>
+<li><a href="#Logger.log"><code>pub fn (l: mut Logger[W]) log(level: Level, msg: string)</code></a></li>
+<li><a href="#Logger.debug"><code>pub fn (l: mut Logger[W]) debug(msg: string)</code></a></li>
+<li><a href="#Logger.info"><code>pub fn (l: mut Logger[W]) info(msg: string)</code></a></li>
+<li><a href="#Logger.warn"><code>pub fn (l: mut Logger[W]) warn(msg: string)</code></a></li>
+<li><a href="#Logger.error"><code>pub fn (l: mut Logger[W]) error(msg: string)</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Functions</h2>
+<h3 id="format"><a href="#format">fn format</a></h3>
+<pre>pub fn format(level: <a href="#Level">Level</a>, prefix: string, msg: string, stamped: bool) -&gt; string</pre>
+<p>One line: the time in RFC 3339 when stamped, the level, the prefix
+and the message.</p>
+<h3 id="new"><a href="#new">fn new</a></h3>
+<pre>pub fn new[W: <a href="io.html#Writer">io.Writer</a>](w: own W, prefix: string) -&gt; <a href="#Logger">Logger</a>[W]</pre>
+<p>A logger writing to w at Info and above, stamped.</p>
+<h3 id="set_level"><a href="#set_level">fn set_level</a></h3>
+<pre>pub fn set_level(level: <a href="#Level">Level</a>)</pre>
+<p>Sets the level the package&#39;s functions log from.</p>
+<h3 id="set_stamped"><a href="#set_stamped">fn set_stamped</a></h3>
+<pre>pub fn set_stamped(on: bool)</pre>
+<p>Whether the package&#39;s functions stamp lines with the time.</p>
+<h3 id="log"><a href="#log">fn log</a></h3>
+<pre>pub fn log(level: <a href="#Level">Level</a>, msg: string)</pre>
+<p>Writes a line to stderr when level is at or above the package&#39;s.
+The line goes to the descriptor itself, in one write: nothing is
+opened for it, so it is not lost when the process has run out of
+file descriptors, which is when a server has most to say.</p>
+<h3 id="debug"><a href="#debug">fn debug</a></h3>
+<pre>pub fn debug(msg: string)</pre>
+<p>Logs msg to stderr at Debug, which the package drops until
+set_level(Level.Debug).</p>
+<h3 id="info"><a href="#info">fn info</a></h3>
+<pre>pub fn info(msg: string)</pre>
+<p>Logs msg to stderr at Info.</p>
+<h3 id="warn"><a href="#warn">fn warn</a></h3>
+<pre>pub fn warn(msg: string)</pre>
+<p>Logs msg to stderr at Warn.</p>
+<h3 id="error"><a href="#error">fn error</a></h3>
+<pre>pub fn error(msg: string)</pre>
+<p>Logs msg to stderr at Error. It does not exit or panic.</p>
+<h2>Types</h2>
+<h3 id="Level"><a href="#Level">enum Level</a></h3>
+<pre>pub enum Level {
+    /// Detail for whoever is debugging; dropped unless asked for.
+    Debug
+    /// What the program is doing, in normal running.
+    Info
+    /// Something is off, and the program carries on.
+    Warn
+    /// Something failed.
+    Error
+}</pre>
+<p>How much a line matters, least first. A logger drops the lines below
+the level it is set to.</p>
+<h4 id="Level.rank"><a href="#Level.rank">fn (Level) rank</a></h4>
+<div class="method">
+<pre>pub fn (l: <a href="#Level">Level</a>) rank() -&gt; int</pre>
+<p>The level&#39;s rank: Debug is 0, Error 3.</p>
+</div>
+<h4 id="Level.name"><a href="#Level.name">fn (Level) name</a></h4>
+<div class="method">
+<pre>pub fn (l: <a href="#Level">Level</a>) name() -&gt; string</pre>
+<p>The level in capitals, as a line shows it: &#34;DEBUG&#34;, &#34;INFO&#34;, &#34;WARN&#34;,
+&#34;ERROR&#34;.</p>
+</div>
+<h3 id="Logger"><a href="#Logger">struct Logger</a></h3>
+<pre>pub struct Logger[W: <a href="io.html#Writer">io.Writer</a>] {
+    /// Where the lines go.
+    pub dst: W
+    /// Printed after the level, followed by a colon; nothing when empty.
+    pub prefix: string
+    /// The lowest level written.
+    pub level: <a href="#Level">Level</a>
+    /// Whether a line starts with the UTC time in RFC 3339.
+    pub stamped: bool
+}</pre>
+<p>A logger over a Writer: lines below its level are dropped.</p>
+<h4 id="Logger.log"><a href="#Logger.log">fn (Logger) log</a></h4>
+<div class="method">
+<pre>pub fn (l: mut <a href="#Logger">Logger</a>[W]) log(level: <a href="#Level">Level</a>, msg: string)</pre>
+<p>Writes the line when level is at or above the logger&#39;s. A failed
+write is dropped: a log has nowhere to report one.</p>
+</div>
+<h4 id="Logger.debug"><a href="#Logger.debug">fn (Logger) debug</a></h4>
+<div class="method">
+<pre>pub fn (l: mut <a href="#Logger">Logger</a>[W]) debug(msg: string)</pre>
+<p>Logs msg at Debug.</p>
+</div>
+<h4 id="Logger.info"><a href="#Logger.info">fn (Logger) info</a></h4>
+<div class="method">
+<pre>pub fn (l: mut <a href="#Logger">Logger</a>[W]) info(msg: string)</pre>
+<p>Logs msg at Info.</p>
+</div>
+<h4 id="Logger.warn"><a href="#Logger.warn">fn (Logger) warn</a></h4>
+<div class="method">
+<pre>pub fn (l: mut <a href="#Logger">Logger</a>[W]) warn(msg: string)</pre>
+<p>Logs msg at Warn.</p>
+</div>
+<h4 id="Logger.error"><a href="#Logger.error">fn (Logger) error</a></h4>
+<div class="method">
+<pre>pub fn (l: mut <a href="#Logger">Logger</a>[W]) error(msg: string)</pre>
+<p>Logs msg at Error.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

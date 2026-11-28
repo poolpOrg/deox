@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>crypto/ecdh · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package ecdh</h1>
+<p><code>import &quot;crypto/ecdh&quot;</code></p>
+<p>Elliptic-curve Diffie-Hellman on the NIST curves P-256, P-384 and
+P-521, through the system&#39;s libcrypto: two parties each make a key,
+exchange public keys and compute the same secret.</p>
+<pre><code>let key = ecdh.generate(ecdh.Curve.P256)?
+let mine = key.public_key()?                    // 65 bytes to send
+let shared = key.shared(theirs)?                // 32 bytes</code></pre>
+<p>Choose it when the protocol does: TLS, JOSE&#39;s ECDH-ES, a peer in a
+browser or a hardware token. For a protocol of your own, <code>x25519</code> is
+the key agreement to use: it needs no library, any 32 bytes are a
+key and there is nothing to validate.</p>
+<p>A public key travels as a point in the forms of SEC 1: uncompressed,
+0x04 then x and y (65, 97 or 133 bytes), which is what <code>public_key</code>
+gives and every protocol takes, or compressed, 0x02 or 0x03 then x.
+<code>shared</code> takes the peer&#39;s point in either form and refuses, with the
+library&#39;s reason, one that is not on the curve: a point elsewhere is
+how an attacker extracts a private key bit by bit.</p>
+<p>The shared secret is the x coordinate of the shared point, at the
+size of the curve: 32, 48 or 66 bytes. It is not a key: pass it
+through <code>hkdf</code>, with both public keys in the info. Nothing here
+authenticates the peer.</p>
+<p>Keys read and write as <code>ecdsa</code>&#39;s do: PKCS #8 and SEC 1 for a private
+key, DER or PEM, and its scalar. A key is a key of its curve, good
+for either package, but one key should not do both jobs.</p>
+<p>A PrivateKey owns a key of the library and frees it when it is
+dropped. Errors are <code>pkey.Error</code> and carry the library&#39;s own reason.
+The arithmetic, its timing and the wiping of its memory are
+OpenSSL&#39;s.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#generate"><code>pub fn generate(curve: Curve) -&gt; Result[PrivateKey, pkey.Error]</code></a></li>
+<li><a href="#private_from_key"><code>pub fn private_from_key(key: own pkey.Key) -&gt; Result[PrivateKey, pkey.Error]</code></a></li>
+<li><a href="#private_from_der"><code>pub fn private_from_der(der: string) -&gt; Result[PrivateKey, pkey.Error]</code></a></li>
+<li><a href="#private_from_pem"><code>pub fn private_from_pem(text: string, passphrase: string) -&gt; Result[PrivateKey, pkey.Error]</code></a></li>
+<li><a href="#private_from_scalar"><code>pub fn private_from_scalar(curve: Curve, scalar: string) -&gt; Result[PrivateKey, pkey.Error]</code></a></li>
+<li><a href="#point_from_der"><code>pub fn point_from_der(der: string) -&gt; Result[(Curve, string), pkey.Error]</code></a></li>
+<li><a href="#Curve"><code>pub enum Curve { ... }</code></a>
+<ul>
+<li><a href="#Curve.name"><code>pub fn (c: Curve) name() -&gt; string</code></a></li>
+<li><a href="#Curve.size"><code>pub fn (c: Curve) size() -&gt; size</code></a></li>
+</ul>
+</li>
+<li><a href="#PrivateKey"><code>pub struct PrivateKey { ... }</code></a>
+<ul>
+<li><a href="#PrivateKey.curve"><code>pub fn (k: PrivateKey) curve() -&gt; Curve</code></a></li>
+<li><a href="#PrivateKey.scalar"><code>pub fn (k: PrivateKey) scalar() -&gt; Result[string, pkey.Error]</code></a></li>
+<li><a href="#PrivateKey.der"><code>pub fn (k: PrivateKey) der() -&gt; Result[string, pkey.Error]</code></a></li>
+<li><a href="#PrivateKey.pem"><code>pub fn (k: PrivateKey) pem(passphrase: string) -&gt; Result[string, pkey.Error]</code></a></li>
+<li><a href="#PrivateKey.public_key"><code>pub fn (k: PrivateKey) public_key() -&gt; Result[string, pkey.Error]</code></a></li>
+<li><a href="#PrivateKey.public_key_compressed"><code>pub fn (k: PrivateKey) public_key_compressed() -&gt; Result[string, pkey.Error]</code></a></li>
+<li><a href="#PrivateKey.public_der"><code>pub fn (k: PrivateKey) public_der() -&gt; Result[string, pkey.Error]</code></a></li>
+<li><a href="#PrivateKey.shared"><code>pub fn (k: PrivateKey) shared(peer_public: string) -&gt; Result[string, pkey.Error]</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Functions</h2>
+<h3 id="generate"><a href="#generate">fn generate</a></h3>
+<pre>pub fn generate(curve: <a href="#Curve">Curve</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#PrivateKey">PrivateKey</a>, <a href="crypto.pkey.html#Error">pkey.Error</a>]</pre>
+<p>A fresh private key on the curve.</p>
+<h3 id="private_from_key"><a href="#private_from_key">fn private_from_key</a></h3>
+<pre>pub fn private_from_key(key: own <a href="crypto.pkey.html#Key">pkey.Key</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#PrivateKey">PrivateKey</a>, <a href="crypto.pkey.html#Error">pkey.Error</a>]</pre>
+<p>The PrivateKey of a key of the library, which must be a private
+key on one of the three curves.</p>
+<h3 id="private_from_der"><a href="#private_from_der">fn private_from_der</a></h3>
+<pre>pub fn private_from_der(der: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#PrivateKey">PrivateKey</a>, <a href="crypto.pkey.html#Error">pkey.Error</a>]</pre>
+<p>The private key of DER that is not encrypted: PKCS #8, or SEC 1
+(the &#34;EC PRIVATE KEY&#34; form).</p>
+<h3 id="private_from_pem"><a href="#private_from_pem">fn private_from_pem</a></h3>
+<pre>pub fn private_from_pem(text: string, passphrase: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#PrivateKey">PrivateKey</a>, <a href="crypto.pkey.html#Error">pkey.Error</a>]</pre>
+<p>The private key of a PEM text: &#34;PRIVATE KEY&#34;, &#34;EC PRIVATE KEY&#34;, or
+&#34;ENCRYPTED PRIVATE KEY&#34;, which the passphrase opens. Pass &#34;&#34; for a
+key that is not encrypted.</p>
+<h3 id="private_from_scalar"><a href="#private_from_scalar">fn private_from_scalar</a></h3>
+<pre>pub fn private_from_scalar(curve: <a href="#Curve">Curve</a>, scalar: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#PrivateKey">PrivateKey</a>, <a href="crypto.pkey.html#Error">pkey.Error</a>]</pre>
+<p>The private key of a scalar, as big-endian bytes of the curve&#39;s
+size. Zero and numbers not below the order of the curve are
+refused.</p>
+<h3 id="point_from_der"><a href="#point_from_der">fn point_from_der</a></h3>
+<pre>pub fn point_from_der(der: string) -&gt; <a href="prelude.html#Result">Result</a>[(<a href="#Curve">Curve</a>, string), <a href="crypto.pkey.html#Error">pkey.Error</a>]</pre>
+<p>The point of a public key in SubjectPublicKeyInfo DER, in the
+uncompressed form, and its curve: what <code>shared</code> takes, from what
+<code>openssl pkey -pubout</code> writes.</p>
+<h2>Types</h2>
+<h3 id="Curve"><a href="#Curve">enum Curve</a></h3>
+<pre>pub enum Curve {
+    /// P-256, also secp256r1 and prime256v1: the one nearly everything
+    /// uses.
+    P256
+    /// P-384, also secp384r1.
+    P384
+    /// P-521, also secp521r1.
+    P521
+}</pre>
+<p>One of the NIST prime curves.</p>
+<h4 id="Curve.name"><a href="#Curve.name">fn (Curve) name</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Curve">Curve</a>) name() -&gt; string</pre>
+<p>The name of the curve: &#34;P-256&#34;.</p>
+</div>
+<h4 id="Curve.size"><a href="#Curve.size">fn (Curve) size</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Curve">Curve</a>) size() -&gt; size</pre>
+<p>The size in bytes of a coordinate, of a scalar and of a shared
+secret: 32, 48 or 66.</p>
+</div>
+<h3 id="PrivateKey"><a href="#PrivateKey">struct PrivateKey</a></h3>
+<pre>pub struct PrivateKey {
+    // private fields omitted
+}</pre>
+<p>A private key for key agreement.</p>
+<h4 id="PrivateKey.curve"><a href="#PrivateKey.curve">fn (PrivateKey) curve</a></h4>
+<div class="method">
+<pre>pub fn (k: <a href="#PrivateKey">PrivateKey</a>) curve() -&gt; <a href="#Curve">Curve</a></pre>
+<p>The curve the key is on.</p>
+</div>
+<h4 id="PrivateKey.scalar"><a href="#PrivateKey.scalar">fn (PrivateKey) scalar</a></h4>
+<div class="method">
+<pre>pub fn (k: <a href="#PrivateKey">PrivateKey</a>) scalar() -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="crypto.pkey.html#Error">pkey.Error</a>]</pre>
+<p>The scalar of the private key, as big-endian bytes of the curve&#39;s
+size.</p>
+</div>
+<h4 id="PrivateKey.der"><a href="#PrivateKey.der">fn (PrivateKey) der</a></h4>
+<div class="method">
+<pre>pub fn (k: <a href="#PrivateKey">PrivateKey</a>) der() -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="crypto.pkey.html#Error">pkey.Error</a>]</pre>
+<p>The private key as DER: PKCS #8, not encrypted.</p>
+</div>
+<h4 id="PrivateKey.pem"><a href="#PrivateKey.pem">fn (PrivateKey) pem</a></h4>
+<div class="method">
+<pre>pub fn (k: <a href="#PrivateKey">PrivateKey</a>) pem(passphrase: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="crypto.pkey.html#Error">pkey.Error</a>]</pre>
+<p>The private key as PEM: a &#34;PRIVATE KEY&#34; block, or an &#34;ENCRYPTED
+PRIVATE KEY&#34; block under the passphrase when it is not empty.</p>
+</div>
+<h4 id="PrivateKey.public_key"><a href="#PrivateKey.public_key">fn (PrivateKey) public_key</a></h4>
+<div class="method">
+<pre>pub fn (k: <a href="#PrivateKey">PrivateKey</a>) public_key() -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="crypto.pkey.html#Error">pkey.Error</a>]</pre>
+<p>The public key to send to the peer: the point in the uncompressed
+form of SEC 1, 0x04 then x and y.</p>
+</div>
+<h4 id="PrivateKey.public_key_compressed"><a href="#PrivateKey.public_key_compressed">fn (PrivateKey) public_key_compressed</a></h4>
+<div class="method">
+<pre>pub fn (k: <a href="#PrivateKey">PrivateKey</a>) public_key_compressed() -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="crypto.pkey.html#Error">pkey.Error</a>]</pre>
+<p>The public key in the compressed form of SEC 1: 0x02 or 0x03, then
+x.</p>
+</div>
+<h4 id="PrivateKey.public_der"><a href="#PrivateKey.public_der">fn (PrivateKey) public_der</a></h4>
+<div class="method">
+<pre>pub fn (k: <a href="#PrivateKey">PrivateKey</a>) public_der() -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="crypto.pkey.html#Error">pkey.Error</a>]</pre>
+<p>The public key as DER, a SubjectPublicKeyInfo, for the protocols
+and tools that carry one.</p>
+</div>
+<h4 id="PrivateKey.shared"><a href="#PrivateKey.shared">fn (PrivateKey) shared</a></h4>
+<div class="method">
+<pre>pub fn (k: <a href="#PrivateKey">PrivateKey</a>) shared(peer_public: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="crypto.pkey.html#Error">pkey.Error</a>]</pre>
+<p>The secret shared with the holder of the peer&#39;s public key, a point
+of the same curve in either form of SEC 1: the x coordinate of the
+shared point, at the size of the curve. A point that is not on the
+curve is an error.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

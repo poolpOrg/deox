@@ -18,7 +18,7 @@
 // how hmac, hkdf and pbkdf2 take any of them:
 //
 //   fn fingerprint[H: hash.Hash + copyable](h: H, parts: List[string]) -> string {
-//       mut state = h.copy()
+//       let mut state = h.copy()
 //       for p in parts { state.update(p) }
 //       return state.sum()
 //   }
@@ -37,9 +37,9 @@
 // The CRC-32 table for the reflected polynomial 0xEDB88320: entry n is
 // the CRC of the single byte n.
 fn crc32_table() -> [256]u32 {
-    mut table = [256]u32{}
+    let mut table = [256]u32{}
     for n in 0..size(256) {
-        mut c = u32(n)
+        let mut c = u32(n)
         for _ in 0..8 { c = if c & 1 == 1 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 } }
         table[n] = c
     }
@@ -51,10 +51,10 @@ let crc32_of: [256]u32 = crc32_table()
 // Eight tables side by side, for eight bytes at a step: table k, at
 // k * 256, is the CRC of a byte followed by k zero bytes.
 fn crc32_by8() -> [2048]u32 {
-    mut t = [2048]u32{}
+    let mut t = [2048]u32{}
     let first = crc32_table()
     for n in 0..size(256) {
-        mut c = first[n]
+        let mut c = first[n]
         t[n] = c
         for k in 1..size(8) {
             c = first[size(c & 0xFF)] ^ (c >> 8)
@@ -75,9 +75,9 @@ pub fn crc32(s: string) -> u32 {
 /// Continues a CRC-32 over more bytes: crc32_update(crc32(a), b) is
 /// crc32(a + b), and 0 is the CRC of nothing.
 pub fn crc32_update(crc: u32, s: string) -> u32 {
-    mut c = ~crc
+    let mut c = ~crc
     let n = s.len()
-    mut i: size = 0
+    let mut i: size = 0
     // Eight bytes at a step: the lookups of one step do not wait on
     // each other, where byte by byte each waits on the one before.
     while n - i >= 8 {
@@ -95,9 +95,9 @@ pub fn crc32_update(crc: u32, s: string) -> u32 {
 }
 
 fn crc64_table() -> [256]u64 {
-    mut t = [256]u64{}
+    let mut t = [256]u64{}
     for i in 0..size(256) {
-        mut c = u64(i)
+        let mut c = u64(i)
         for _ in 0..8 { c = if c & 1 != 0 { 0xC96C5795D7870F42 ^ (c >> 1) } else { c >> 1 } }
         t[i] = c
     }
@@ -108,10 +108,10 @@ let crc64_of: [256]u64 = crc64_table()
 
 // As crc32_by8, for the 64-bit sum.
 fn crc64_by8() -> [2048]u64 {
-    mut t = [2048]u64{}
+    let mut t = [2048]u64{}
     let first = crc64_table()
     for n in 0..size(256) {
-        mut c = first[n]
+        let mut c = first[n]
         t[n] = c
         for k in 1..size(8) {
             c = first[size(c & 0xFF)] ^ (c >> 8)
@@ -132,9 +132,9 @@ pub fn crc64(s: string) -> u64 {
 /// Continues a CRC-64 over more bytes: crc64_update(crc64(a), b) is
 /// crc64(a + b), and 0 is the sum of nothing.
 pub fn crc64_update(crc: u64, s: string) -> u64 {
-    mut c = ~crc
+    let mut c = ~crc
     let n = s.len()
-    mut i: size = 0
+    let mut i: size = 0
     while n - i >= 8 {
         let w = s[i..i + 8]
         let a = c ^ (u64(w[0]) | u64(w[1]) << 8 | u64(w[2]) << 16 | u64(w[3]) << 24 | u64(w[4]) << 32 | u64(w[5]) << 40 | u64(w[6]) << 48 | u64(w[7]) << 56)
@@ -157,9 +157,9 @@ pub fn adler32(s: string) -> u32 {
 /// Continues an Adler-32 over more bytes: adler32_update(adler32(a), b)
 /// is adler32(a + b), and 1 is the sum of nothing.
 pub fn adler32_update(adler: u32, s: string) -> u32 {
-    mut a = adler & 0xFFFF
-    mut b = adler >> 16
-    mut at: size = 0
+    let mut a = adler & 0xFFFF
+    let mut b = adler >> 16
+    let mut at: size = 0
     while at < s.len() {
         // 5552 is the most bytes whose sums cannot pass 32 bits before
         // the remainder is taken.

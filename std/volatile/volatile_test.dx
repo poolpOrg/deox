@@ -2,11 +2,11 @@
 // the compiler keeps each access is cgen's TestMemOpsCode.
 
 @test fn writes_then_reads_every_width() {
-    mut a: u8 = 0
-    mut b: u16 = 0
-    mut c: u32 = 0
-    mut d: u64 = 0
-    mut e: i32 = 0
+    let mut a: u8 = 0
+    let mut b: u16 = 0
+    let mut c: u32 = 0
+    let mut d: u64 = 0
+    let mut e: i32 = 0
     unsafe {
         write(&a, u8(0xA5))
         write(&b, u16(0xBEEF))
@@ -23,8 +23,8 @@
 }
 
 @test fn floats() {
-    mut x: f64 = 0.0
-    mut y: f32 = 0.0
+    let mut x: f64 = 0.0
+    let mut y: f32 = 0.0
     unsafe {
         write(&x, 2.5)
         write(&y, f32(-0.25))
@@ -36,7 +36,7 @@
 @test fn every_write_lands() {
     // A loop of writes to one place is as many writes, and the last
     // one stays.
-    mut r: u32 = 0
+    let mut r: u32 = 0
     unsafe {
         for i in 0..100 {
             write(&r, u32(i))

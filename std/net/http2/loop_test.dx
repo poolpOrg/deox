@@ -17,7 +17,7 @@ struct Site : http.Handler {
 fn (s: Site) handle(req: http.Request) -> http.Response {
     let p = req.path()
     if p == "/echo" {
-        mut r = http.typed(200, "text/x-echo", f"{req.method} {req.proto} {req.headers.get("x-tag") or "-"} [{req.body}]")
+        let mut r = http.typed(200, "text/x-echo", f"{req.method} {req.proto} {req.headers.get("x-tag") or "-"} [{req.body}]")
         r.headers.set("X-Seen", req.headers.get("Host") or "-")
         return r
     }
@@ -59,7 +59,7 @@ fn fetch_into(cc: own ClientConn, target: own string, body: own string, out: own
     let addr = l.addr()
     let base = "http://" + addr
     let over = chan ()(1)
-    mut cfg = server()
+    let mut cfg = server()
     cfg.http.limits.max_body = 4 << 20
     spawn serve_site(l, site.copy(), cfg, ctx.copy(), over.copy())
 
@@ -67,7 +67,7 @@ fn fetch_into(cc: own ClientConn, target: own string, body: own string, out: own
     let home = fetch(cc, "GET", base + "/echo", "")?
     assert(home.status == 200 && home.body == "GET HTTP/2 - []" && home.reason == "OK", home.body)
     assert((home.headers.get("content-type") or "") == "text/x-echo" && (home.headers.get("x-seen") or "") == addr, "the response's headers, and the authority as Host")
-    mut tagged = http.request("POST", base + "/echo", "a body")?
+    let mut tagged = http.request("POST", base + "/echo", "a body")?
     tagged.headers.set("X-Tag", "t1")
     assert(cc.send(http.client().outgoing(tagged)?, never())?.body == "POST HTTP/2 t1 [a body]", "a request's headers and body")
     assert(fetch(cc, "GET", base + "/nowhere", "")?.status == 404, "a status that is no error")
@@ -108,7 +108,7 @@ fn fetch_into(cc: own ClientConn, target: own string, body: own string, out: own
     assert(plain.body == "GET HTTP/1.1 - []", plain.body)
 
     // More than the server allows at once wait their turn.
-    mut narrow = server()
+    let mut narrow = server()
     narrow.limits.max_streams = 3
     let nl = net.listen("127.0.0.1:0") or panic("listen")
     let naddr = nl.addr()
@@ -161,7 +161,7 @@ fn give_up(cc: own ClientConn, target: own string, stop: own chan (), out: own c
     // answered, and the connection takes no new one.
     ctx.cancel()
     discard <-over
-    mut refused = false
+    let mut refused = false
     for _ in 0..200 {
         if !cc.usable() {
             refused = true
@@ -195,7 +195,7 @@ fn serve_h1(l: own net.Listener, site: own Site) {
     }
     // A client that says nothing is closed after the header timeout,
     // and one that sends something else is told so.
-    mut quick = server()
+    let mut quick = server()
     quick.http.header_timeout = 60 * time.millisecond
     let ql = net.listen("127.0.0.1:0") or panic("listen")
     let qaddr = ql.addr()
@@ -203,7 +203,7 @@ fn serve_h1(l: own net.Listener, site: own Site) {
     spawn serve_site(ql, Site{ arrived: chan int(1), release: chan ()() }, quick, ctx.copy(), chan ()(1))
     let silent = net.dial(qaddr) or panic("dial")
     silent.write(preface + settings_frame(List[(u16, u32)]())) or panic("write")
-    mut wire = ""
+    let mut wire = ""
     loop {
         let piece = silent.read(4096) or ""
         if piece.len() == 0 { break }

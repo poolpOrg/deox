@@ -35,8 +35,8 @@ fn rfc_case[H: hash.Hash + copyable](h: H, c: Rfc, i: size) {
 // The test input: n bytes of a 32-bit linear congruential generator,
 // the same that the script behind vectors_test.dx runs.
 fn input(n: size) -> string {
-    mut sb = strbuf()
-    mut x: u32 = 0x20261119
+    let mut sb = strbuf()
+    let mut x: u32 = 0x20261119
     for _ in 0..n {
         x = u32.wrapping_add(u32.wrapping_mul(x, 1664525), 1013904223)
         sb.push_byte(u8.truncate(x >> 24))
@@ -52,7 +52,7 @@ fn grid[H: hash.Hash + copyable](h: H, data: string) -> string {
     let salts: [3]size = [0, 8, 100]
     let counts: [4]size = [1, 2, 3, 10]
     let outs = [1, hlen - 1, hlen, hlen + 1, 2 * hlen + 5]
-    mut acc = sha256.new()
+    let mut acc = sha256.new()
     // One loop over every combination, and not four nested ones: the C
     // compiler unrolls nested loops over small arrays into hundreds of
     // copies of the body.

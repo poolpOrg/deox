@@ -4,8 +4,8 @@ import "os"
 import "io"
 
 fn main() -> Result[(), Error] {
-    mut r = io.buffered(os.stdin())
-    mut n = 0
+    let mut r = io.buffered(os.stdin())
+    let mut n = 0
     while let Some(line) = r.read_line()? {
         n += 1
         print(f"{n}: {line}")

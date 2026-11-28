@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>crypto/rand · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package rand</h1>
+<p><code>import &quot;crypto/rand&quot;</code></p>
+<p>Cryptographic randomness: bytes and numbers from the operating
+system&#39;s generator, for keys, nonces, salts, tokens and anything
+else an attacker must not guess.</p>
+<pre><code>let key = rand.bytes(32)
+let token = rand.hex(16)             // 32 hex digits
+let n = rand.below(6)                // 0 to 5, each as likely
+let id = rand.uint64()
+
+mut salt = [16]u8{}
+rand.fill(&amp;salt)</code></pre>
+<p>Every byte is the kernel&#39;s: getrandom(2) on Linux, with /dev/urandom
+for a kernel too old to have it, and arc4random_buf on macOS and the
+BSDs. Nothing in the program is seeded and nothing makes the output
+repeat. On Linux a request of up to 64 bytes is served from a page
+of the kernel&#39;s bytes that each thread keeps, a system call for
+every thousand bytes instead of one for each request: a byte is
+zeroed in the page as it is handed out, and the kernel empties the
+page in a child of fork, so a child never draws what its parent
+drew.</p>
+<p>It cannot fail in a way the caller sees. If the operating system
+gives no random bytes the program ends with a message that says so:
+there is no fallback to the clock or to a seeded generator, because
+a key made from a weak source is worse than no key.</p>
+<p>It is not for simulations, games, shuffles in tests or anything that
+wants a sequence it can replay: that is <code>random</code>, a seeded generator
+that is faster per number and must never make a secret.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#bytes"><code>pub fn bytes(n: size) -&gt; string</code></a></li>
+<li><a href="#fill"><code>pub fn fill[N: size](buf: mut [N]u8)</code></a></li>
+<li><a href="#uint32"><code>pub fn uint32() -&gt; u32</code></a></li>
+<li><a href="#uint64"><code>pub fn uint64() -&gt; u64</code></a></li>
+<li><a href="#below"><code>pub fn below(n: u64) -&gt; u64</code></a></li>
+<li><a href="#hex"><code>pub fn hex(n: size) -&gt; string</code></a></li>
+<li><a href="#reader"><code>pub fn reader() -&gt; Reader</code></a></li>
+<li><a href="#Reader"><code>pub struct Reader { }</code></a>
+<ul>
+<li><a href="#Reader.read"><code>pub fn (r: mut Reader) read(max: size) -&gt; Result[string, io.Error]</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Functions</h2>
+<h3 id="bytes"><a href="#bytes">fn bytes</a></h3>
+<pre>pub fn bytes(n: size) -&gt; string</pre>
+<p>n bytes from the operating system&#39;s cryptographic generator, as a
+string of exactly n bytes: any byte values, not text.</p>
+<h3 id="fill"><a href="#fill">fn fill</a></h3>
+<pre>pub fn fill[N: size](buf: mut [N]u8)</pre>
+<p>Fills an array of bytes of any length with random bytes.</p>
+<h3 id="uint32"><a href="#uint32">fn uint32</a></h3>
+<pre>pub fn uint32() -&gt; u32</pre>
+<p>32 random bits.</p>
+<h3 id="uint64"><a href="#uint64">fn uint64</a></h3>
+<pre>pub fn uint64() -&gt; u64</pre>
+<p>64 random bits.</p>
+<h3 id="below"><a href="#below">fn below</a></h3>
+<pre>pub fn below(n: u64) -&gt; u64</pre>
+<p>A number in 0..n, every one equally likely; n must be positive.
+There is no modulo bias: a draw that would favour the small
+numbers is thrown away and taken again.</p>
+<h3 id="hex"><a href="#hex">fn hex</a></h3>
+<pre>pub fn hex(n: size) -&gt; string</pre>
+<p>n random bytes as 2n lowercase hex digits: a token that is safe
+to print, put in a URL or use as a file name.</p>
+<h3 id="reader"><a href="#reader">fn reader</a></h3>
+<pre>pub fn reader() -&gt; <a href="#Reader">Reader</a></pre>
+<p>A Reader over the operating system&#39;s generator. All Readers are the
+same one: there is nothing to seed or to share.</p>
+<h2>Types</h2>
+<h3 id="Reader"><a href="#Reader">struct Reader</a></h3>
+<pre>pub struct Reader { }</pre>
+<p>The generator as an io.Reader, for code that takes its randomness
+from one. It never ends and never fails: every read returns
+exactly as many bytes as were asked for, so read a counted number
+and do not hand it to <code>io.read_all</code>.</p>
+<h4 id="Reader.read"><a href="#Reader.read">fn (Reader) read</a></h4>
+<div class="method">
+<pre>pub fn (r: mut <a href="#Reader">Reader</a>) read(max: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
+<p>max random bytes, as the io.Reader interface spells it.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

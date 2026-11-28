@@ -23,8 +23,8 @@ fn unhex(s: string) -> string {
 // generator; the fixtures hold the same text.
 fn prose(seed: u64, n: size) -> string {
     let words = strings.split("the of and a to in is it that was he for on are with as his they be at one have this from or had by word but what some we can out other were all there when up use your how said an each she which do their time if will way about many then them", " ")
-    mut state = seed
-    mut sb = strbuf()
+    let mut state = seed
+    let mut sb = strbuf()
     while sb.len() < n {
         state = u64.wrapping_add(u64.wrapping_mul(state, 6364136223846793005), 1442695040888963407)
         sb.push(words[size(state >> 33) % words.len()])
@@ -34,8 +34,8 @@ fn prose(seed: u64, n: size) -> string {
 }
 
 fn noise(seed: u64, n: size) -> string {
-    mut state = seed
-    mut sb = strbuf()
+    let mut state = seed
+    let mut sb = strbuf()
     for _ in 0..n {
         state = u64.wrapping_add(u64.wrapping_mul(state, 6364136223846793005), 1442695040888963407)
         sb.push_byte(u8.truncate(state >> 56))
@@ -55,7 +55,7 @@ fn same(got: string, want: string) {
 }
 
 fn every_byte() -> string {
-    mut sb = strbuf()
+    let mut sb = strbuf()
     for i in 0..256 { sb.push_byte(u8.truncate(i)) }
     return sb.into_string()
 }
@@ -95,7 +95,7 @@ fn every_byte() -> string {
 }
 
 fn inputs() -> List[string] {
-    mut out = List[string]()
+    let mut out = List[string]()
     out.push("")
     out.push("A")
     out.push("abcdefghijkl")
@@ -143,7 +143,7 @@ struct Src {
 }
 
 fn (s: mut Src) read(max: size) -> Result[string, io.Error] {
-    mut n = s.data.len() - s.pos
+    let mut n = s.data.len() - s.pos
     if n > max { n = max }
     if n > s.step { n = s.step }
     let out = s.data[s.pos..s.pos + n].copy()
@@ -162,7 +162,7 @@ fn (m: mut Mem) write(data: string) -> Result[(), io.Error] {
 }
 
 fn read_all(r: mut Reader[Src]) -> Result[string, Error] {
-    mut sb = strbuf()
+    let mut sb = strbuf()
     loop {
         let piece = r.read_some(5000)?
         if piece.len() == 0 { break }
@@ -173,22 +173,22 @@ fn read_all(r: mut Reader[Src]) -> Result[string, Error] {
 
 @test fn a_reader_decodes_what_trickles_in() -> Result[(), Error] {
     let text = strings.repeat(prose(8, 40000) + noise(4, 3000), 5)
-    mut small = options()
+    let mut small = options()
     small.block_size = 4
     let packed = compress_with(text, small) + unhex(by_lz4_linked) + compress("")
     for step in [1, 13, 4096, 1 << 30] {
-        mut r = reader(Src{ data: packed.copy(), pos: 0, step: size(step) })
+        let mut r = reader(Src{ data: packed.copy(), pos: 0, step: size(step) })
         assert(read_all(&r)? == text + strings.repeat(prose(3, 500), 300), f"in steps of {step}")
         assert(r.read_some(10)? == "", "the end stays the end")
     }
-    mut r = reader(Src{ data: unhex(by_lz4_1), pos: 0, step: 3 })
+    let mut r = reader(Src{ data: unhex(by_lz4_1), pos: 0, step: 3 })
     assert(io.read_all(&r)? == prose(1, 1500), "through io.read_all")
     assert(r.read_some(0)? == "", "a read of nothing")
     // A frame cut after its first block still gives that block.
     let first = compress_with(text, small)
-    mut cut = reader(Src{ data: first[..first.len() * 2 / 3].copy(), pos: 0, step: 1 << 30 })
-    mut got: size = 0
-    mut failed = false
+    let mut cut = reader(Src{ data: first[..first.len() * 2 / 3].copy(), pos: 0, step: 1 << 30 })
+    let mut got: size = 0
+    let mut failed = false
     loop {
         match cut.read_some(1 << 20) {
             Ok(piece) => {
@@ -207,11 +207,11 @@ fn read_all(r: mut Reader[Src]) -> Result[string, Error] {
 
 @test fn a_writer_makes_one_frame() -> Result[(), Error] {
     let text = prose(13, 3000000)
-    mut o = options()
+    let mut o = options()
     o.block_size = 5
-    mut w = writer_with(Mem{ sb: strbuf() }, o)
-    mut at: size = 0
-    mut step: size = 1
+    let mut w = writer_with(Mem{ sb: strbuf() }, o)
+    let mut at: size = 0
+    let mut step: size = 1
     while at < text.len() {
         let end = if at + step < text.len() { at + step } else { text.len() }
         w.write(text[at..end])?
@@ -225,12 +225,12 @@ fn read_all(r: mut Reader[Src]) -> Result[string, Error] {
     let packed = w.sink().sb.copy().into_string()
     assert(decompress(packed)? == text, "what a Writer wrote")
     assert(packed.len() < text.len() * 2 / 3, "and it shrank")
-    mut f = writer(Mem{ sb: strbuf() })
+    let mut f = writer(Mem{ sb: strbuf() })
     f.write("first")?
     f.flush()?
-    mut r = reader(Src{ data: f.sink().sb.copy().into_string(), pos: 0, step: 1 << 30 })
+    let mut r = reader(Src{ data: f.sink().sb.copy().into_string(), pos: 0, step: 1 << 30 })
     assert(r.read_some(100)? == "first", "after a flush")
-    mut e = writer(Mem{ sb: strbuf() })
+    let mut e = writer(Mem{ sb: strbuf() })
     e.close()?
     assert(decompress(e.sink().sb.copy().into_string())? == "", "nothing written")
     return Ok
@@ -238,7 +238,7 @@ fn read_all(r: mut Reader[Src]) -> Result[string, Error] {
 
 // patched is data with the byte at `at` changed.
 fn patched(data: string, at: size, flip: u8) -> string {
-    mut sb = strbuf()
+    let mut sb = strbuf()
     sb.push(data[..at])
     sb.push_byte(data[at] ^ flip)
     sb.push(data[at + 1..])
@@ -266,13 +266,13 @@ fn patched(data: string, at: size, flip: u8) -> string {
     // The size the header announces is checked.
     let sized = compress("hello")
     let wrong = sized[..6] + "\x06" + sized[7..14]
-    mut fixed = strbuf()
+    let mut fixed = strbuf()
     fixed.push(wrong)
     fixed.push_byte(u8.truncate(xxhash.sum32(wrong[4..], 0) >> 8))
     fixed.push(sized[15..])
     same(outcome(decompress(fixed.into_string())), "lz4: the frame holds 5 bytes and announces 6 (at byte 24)")
     same(outcome(decompress_max(good, 1499)), "lz4: the output passes the limit of 1499 bytes")
-    mut bad = reader(Src{ data: patched(good, good.len() - 1, 1), pos: 0, step: 1 << 30 })
+    let mut bad = reader(Src{ data: patched(good, good.len() - 1, 1), pos: 0, step: 1 << 30 })
     assert(match io.read_all(&bad) {
         Err(Data(why)) => why == "lz4: the checksum of the content does not match"
         _              => false
@@ -290,13 +290,13 @@ fn survive(data: string) -> bool {
 }
 
 fn fuzz_inputs() -> List[string] {
-    mut out = List[string]()
+    let mut out = List[string]()
     out.push(unhex(by_lz4_1))
     out.push(unhex(by_lz4_9))
     out.push(unhex(by_lz4_linked))
     out.push(unhex(by_lz4_legacy))
     out.push(unhex(by_lz4_stored))
-    mut o = options()
+    let mut o = options()
     o.block_size = 4
     o.block_checksum = true
     out.push(compress_with(prose(20, 1500) + strings.repeat("z", 300) + noise(5, 100), o))
@@ -304,7 +304,7 @@ fn fuzz_inputs() -> List[string] {
 }
 
 @test fn every_smashed_byte_and_every_truncation_is_survived() {
-    mut runs: size = 0
+    let mut runs: size = 0
     for good in fuzz_inputs() {
         assert(survive(good), "the input itself decodes")
         for i in 0..good.len() {
@@ -336,7 +336,7 @@ fn (g: mut Rng) next(n: size) -> size {
 // mutate changes a few bytes of good, or cuts or repeats a piece.
 fn mutate(g: mut Rng, good: string) -> string {
     let n = good.len()
-    mut sb = strbuf()
+    let mut sb = strbuf()
     match g.next(8) {
         0 => {
             let a = g.next(n)
@@ -351,10 +351,10 @@ fn mutate(g: mut Rng, good: string) -> string {
             sb.push(good[a..])
         }
         _ => {
-            mut bytes = List[u8]()
+            let mut bytes = List[u8]()
             for i in 0..n { bytes.push(good[i]) }
             for _ in 0..1 + g.next(4) {
-                mut at = g.next(n)
+                let mut at = g.next(n)
                 if g.next(2) == 0 { at = g.next(if n < 30 { n } else { 30 }) }
                 bytes[at] = match g.next(4) {
                     0 => u8.truncate(g.next(256))
@@ -370,7 +370,7 @@ fn mutate(g: mut Rng, good: string) -> string {
 }
 
 @test fn random_mutations_are_survived() {
-    mut g = Rng{ state: 2026 }
+    let mut g = Rng{ state: 2026 }
     let inputs = fuzz_inputs()
     // Bare blocks have no checksum in front of the decoder: most of
     // the mutants go there.

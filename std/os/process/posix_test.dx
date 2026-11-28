@@ -9,10 +9,10 @@ import "os"
 import "strings"
 
 @test fn directory_and_environment() -> Result[(), Error] {
-    mut args = List[string]()
+    let mut args = List[string]()
     args.push("-c")
     args.push("pwd; echo $DEOX_TEST_VAR; echo $HOME")
-    mut c = command("sh", args)
+    let mut c = command("sh", args)
     c.dir = os.temp_dir()
     c.env.push("DEOX_TEST_VAR=forty-two")
     c.env.push("HOME=/nowhere")
@@ -28,7 +28,7 @@ import "strings"
 
 @test fn signals_arrive_on_the_channel() -> Result[(), Error] {
     let ch = os.notify(os.Signal.User1)
-    mut args = List[string]()
+    let mut args = List[string]()
     args.push("-USR1")
     args.push(f"{os.pid()}")
     let out = run("kill", args)?

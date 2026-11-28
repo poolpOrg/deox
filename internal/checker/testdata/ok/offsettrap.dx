@@ -1,0 +1,18 @@
+// A negative offset is out of range as an index, and a size moved by an
+// offset traps where it would leave size's range: below zero, or past
+// size.max.
+import "os"
+
+fn main() {
+    let xs = List.filled(3, 0)
+    let args = os.args()
+    let what = if args.len() > 1 { args[1].copy() } else { "" }
+    let at: size = 1
+    let two: offset = 2
+    let one: offset = 1
+    if what == "sub" { print(f"{at - two}") }
+    if what == "add" { print(f"{size.max + one}") }
+    if what == "addneg" { print(f"{at + (-two)}") }
+    let back: offset = -2
+    print(f"{xs[back]}")
+}

@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>crypto/blake3 · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package blake3</h1>
+<p><code>import &quot;crypto/blake3&quot;</code></p>
+<p>BLAKE3: a cryptographic hash with a 32-byte digest by default, an
+output of any length, a keyed mode and a key derivation mode. A
+one-shot sum, and a streaming Hasher that is also an io.Writer.</p>
+<pre><code>blake3.hex_sum(&#34;abc&#34;)
+mut h = blake3.new()
+h.update(chunk)
+let digest = h.sum()
+
+let tag = blake3.keyed(key, msg)?                 // a MAC; key is 32 bytes
+let sub = blake3.derive_key(&#34;app 2026 disk encryption&#34;, master)</code></pre>
+<p>The keyed mode is a MAC: <code>keyed(key, msg)</code> under a secret 32-byte key
+is what a program should use where it would have reached for HMAC,
+and tags are compared with <code>hmac.equal</code>, which takes the same time
+whatever differs. <code>derive_key(context, material)</code> derives a key from
+key material that is already secret and high in entropy, with a
+context string that is hardcoded and unique to the use; it is not for
+passwords, which need a hash that is slow on purpose.</p>
+<p>The output of any length is one stream: <code>sum_len(n)</code> is its first n
+bytes, <code>sum()</code> its first 32, and <code>xof()</code> reads it piece by piece and
+from any offset. A shorter output is a prefix of a longer one, so the
+length is not part of what is hashed.</p>
+<p>This is the portable scalar algorithm, written after the reference
+implementation and checked against the official test vectors. It
+uses no SIMD and one thread, so it runs several times slower than
+the optimised BLAKE3 libraries, which hash many chunks at once. Its
+control flow and memory access depend on the length of the input and
+never on its bytes or on the key, as the algorithm is only additions,
+rotations and xors of 32-bit words; nothing further has been done to
+make it constant-time, and the key and the state are not wiped from
+memory.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#digest_size"><code>pub let digest_size: size = 32</code></a></li>
+<li><a href="#key_size"><code>pub let key_size: size = 32</code></a></li>
+<li><a href="#block_size"><code>pub let block_size: size = 64</code></a></li>
+<li><a href="#chunk_size"><code>pub let chunk_size: size = 1024</code></a></li>
+<li><a href="#hash"><code>pub let hash: Hasher = new()</code></a></li>
+<li><a href="#new"><code>pub fn new() -&gt; Hasher</code></a></li>
+<li><a href="#new_keyed"><code>pub fn new_keyed(key: string) -&gt; Result[Hasher, Error]</code></a></li>
+<li><a href="#new_derive_key"><code>pub fn new_derive_key(context: string) -&gt; Hasher</code></a></li>
+<li><a href="#sum"><code>pub fn sum(data: string) -&gt; string</code></a></li>
+<li><a href="#hex_sum"><code>pub fn hex_sum(data: string) -&gt; string</code></a></li>
+<li><a href="#keyed"><code>pub fn keyed(key: string, data: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#derive_key"><code>pub fn derive_key(context: string, material: string) -&gt; string</code></a></li>
+<li><a href="#derive_key_len"><code>pub fn derive_key_len(context: string, material: string, n: size) -&gt; string</code></a></li>
+<li><a href="#Error"><code>pub enum Error { ... }</code></a>
+<ul>
+<li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
+</ul>
+</li>
+<li><a href="#Hasher"><code>pub struct Hasher { ... }</code></a>
+<ul>
+<li><a href="#Hasher.update"><code>pub fn (h: mut Hasher) update(data: string)</code></a></li>
+<li><a href="#Hasher.update_bytes"><code>pub fn (h: mut Hasher) update_bytes(data: []u8)</code></a></li>
+<li><a href="#Hasher.write"><code>pub fn (h: mut Hasher) write(data: string) -&gt; Result[(), io.Error]</code></a></li>
+<li><a href="#Hasher.sum"><code>pub fn (h: Hasher) sum() -&gt; string</code></a></li>
+<li><a href="#Hasher.sum_into"><code>pub fn (h: Hasher) sum_into(out: mut [64]u8)</code></a></li>
+<li><a href="#Hasher.hex_sum"><code>pub fn (h: Hasher) hex_sum() -&gt; string</code></a></li>
+<li><a href="#Hasher.block_size"><code>pub fn (h: Hasher) block_size() -&gt; size</code></a></li>
+<li><a href="#Hasher.digest_size"><code>pub fn (h: Hasher) digest_size() -&gt; size</code></a></li>
+<li><a href="#Hasher.sum_len"><code>pub fn (h: Hasher) sum_len(n: size) -&gt; string</code></a></li>
+<li><a href="#Hasher.xof"><code>pub fn (h: Hasher) xof() -&gt; Output</code></a></li>
+</ul>
+</li>
+<li><a href="#Output"><code>pub struct Output { ... }</code></a>
+<ul>
+<li><a href="#Output.take"><code>pub fn (o: mut Output) take(n: size) -&gt; string</code></a></li>
+<li><a href="#Output.read"><code>pub fn (o: mut Output) read(max: size) -&gt; Result[string, io.Error]</code></a></li>
+<li><a href="#Output.seek"><code>pub fn (o: mut Output) seek(to: u64)</code></a></li>
+<li><a href="#Output.position"><code>pub fn (o: Output) position() -&gt; u64</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Constants</h2>
+<h3 id="digest_size"><a href="#digest_size">let digest_size</a></h3>
+<pre>pub let digest_size: size = 32</pre>
+<p>The size of the default digest in bytes.</p>
+<h3 id="key_size"><a href="#key_size">let key_size</a></h3>
+<pre>pub let key_size: size = 32</pre>
+<p>The size of a key for the keyed mode in bytes.</p>
+<h3 id="block_size"><a href="#block_size">let block_size</a></h3>
+<pre>pub let block_size: size = 64</pre>
+<p>The size in bytes of the blocks the compression function works on.</p>
+<h3 id="chunk_size"><a href="#chunk_size">let chunk_size</a></h3>
+<pre>pub let chunk_size: size = 1024</pre>
+<p>The size in bytes of the chunks at the leaves of the hash tree.</p>
+<h3 id="hash"><a href="#hash">let hash</a></h3>
+<pre>pub let hash: <a href="#Hasher">Hasher</a> = new()</pre>
+<p>The plain hash as a value, for the functions that take any hash:
+<code>hmac.sum(blake3.hash, key, msg)</code>. It is a fresh hasher, which they
+copy and never change. Where the choice is free, the keyed mode is
+the better MAC and derive_key the better key derivation.</p>
+<h2>Functions</h2>
+<h3 id="new"><a href="#new">fn new</a></h3>
+<pre>pub fn new() -&gt; <a href="#Hasher">Hasher</a></pre>
+<p>A fresh hasher for the plain hash.</p>
+<h3 id="new_keyed"><a href="#new_keyed">fn new_keyed</a></h3>
+<pre>pub fn new_keyed(key: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Hasher">Hasher</a>, <a href="#Error">Error</a>]</pre>
+<p>A fresh hasher for the keyed hash, a MAC under key, which must be
+exactly 32 bytes: any other length is an error.</p>
+<h3 id="new_derive_key"><a href="#new_derive_key">fn new_derive_key</a></h3>
+<pre>pub fn new_derive_key(context: string) -&gt; <a href="#Hasher">Hasher</a></pre>
+<p>A fresh hasher for key derivation: what is fed to it is the key
+material, and its output is a key for the purpose that context
+names. The context should be hardcoded, unique to the application
+and the use, and not chosen by a user.</p>
+<h3 id="sum"><a href="#sum">fn sum</a></h3>
+<pre>pub fn sum(data: string) -&gt; string</pre>
+<p>The digest of data, as 32 raw bytes.</p>
+<h3 id="hex_sum"><a href="#hex_sum">fn hex_sum</a></h3>
+<pre>pub fn hex_sum(data: string) -&gt; string</pre>
+<p>The digest of data in lowercase hex.</p>
+<h3 id="keyed"><a href="#keyed">fn keyed</a></h3>
+<pre>pub fn keyed(key: string, data: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>The keyed hash of data under key, as 32 raw bytes: a MAC. The key
+must be exactly 32 bytes. Compare tags with <code>hmac.equal</code>.</p>
+<h3 id="derive_key"><a href="#derive_key">fn derive_key</a></h3>
+<pre>pub fn derive_key(context: string, material: string) -&gt; string</pre>
+<p>A 32-byte key derived from material for the purpose that context
+names. The material must already be secret and high in entropy,
+such as another key: this is not a password hash.</p>
+<h3 id="derive_key_len"><a href="#derive_key_len">fn derive_key_len</a></h3>
+<pre>pub fn derive_key_len(context: string, material: string, n: size) -&gt; string</pre>
+<p>derive_key with an output of n bytes.</p>
+<h2>Types</h2>
+<h3 id="Error"><a href="#Error">enum Error</a></h3>
+<pre>pub enum Error {
+    /// The key is not 32 bytes long; `got` is its length.
+    KeyLength(got: size)
+}</pre>
+<p>What can be wrong with a key.</p>
+<h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
+<p>The error as one line.</p>
+</div>
+<h3 id="Hasher"><a href="#Hasher">struct Hasher</a></h3>
+<pre>pub struct Hasher {
+    // private fields omitted
+}</pre>
+<p>A hash in progress, in one of the three modes.</p>
+<h4 id="Hasher.update"><a href="#Hasher.update">fn (Hasher) update</a></h4>
+<div class="method">
+<pre>pub fn (h: mut <a href="#Hasher">Hasher</a>) update(data: string)</pre>
+<p>Feeds data to the hash.</p>
+</div>
+<h4 id="Hasher.update_bytes"><a href="#Hasher.update_bytes">fn (Hasher) update_bytes</a></h4>
+<div class="method">
+<pre>pub fn (h: mut <a href="#Hasher">Hasher</a>) update_bytes(data: []u8)</pre>
+<p>Feeds the bytes of an array or of a slice to the hash, as update
+feeds those of a string: for a digest or a key held in an array.</p>
+</div>
+<h4 id="Hasher.write"><a href="#Hasher.write">fn (Hasher) write</a></h4>
+<div class="method">
+<pre>pub fn (h: mut <a href="#Hasher">Hasher</a>) write(data: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
+<p>update, as the io.Writer interface spells it.</p>
+</div>
+<h4 id="Hasher.sum"><a href="#Hasher.sum">fn (Hasher) sum</a></h4>
+<div class="method">
+<pre>pub fn (h: <a href="#Hasher">Hasher</a>) sum() -&gt; string</pre>
+<p>The digest of everything fed so far, as 32 raw bytes. The hasher
+is unchanged and can take more.</p>
+</div>
+<h4 id="Hasher.sum_into"><a href="#Hasher.sum_into">fn (Hasher) sum_into</a></h4>
+<div class="method">
+<pre>pub fn (h: <a href="#Hasher">Hasher</a>) sum_into(out: mut [64]u8)</pre>
+<p>Writes the 32-byte digest of everything fed so far to the front
+of out and leaves the rest of out as it was, allocating nothing.
+The hasher is unchanged.</p>
+</div>
+<h4 id="Hasher.hex_sum"><a href="#Hasher.hex_sum">fn (Hasher) hex_sum</a></h4>
+<div class="method">
+<pre>pub fn (h: <a href="#Hasher">Hasher</a>) hex_sum() -&gt; string</pre>
+<p>sum in lowercase hex.</p>
+</div>
+<h4 id="Hasher.block_size"><a href="#Hasher.block_size">fn (Hasher) block_size</a></h4>
+<div class="method">
+<pre>pub fn (h: <a href="#Hasher">Hasher</a>) block_size() -&gt; size</pre>
+<p>The size in bytes of the blocks the compression function works on:
+64. It is what HMAC pads its key to.</p>
+</div>
+<h4 id="Hasher.digest_size"><a href="#Hasher.digest_size">fn (Hasher) digest_size</a></h4>
+<div class="method">
+<pre>pub fn (h: <a href="#Hasher">Hasher</a>) digest_size() -&gt; size</pre>
+<p>The size in bytes of the digest <code>sum</code> returns: 32.</p>
+</div>
+<h4 id="Hasher.sum_len"><a href="#Hasher.sum_len">fn (Hasher) sum_len</a></h4>
+<div class="method">
+<pre>pub fn (h: <a href="#Hasher">Hasher</a>) sum_len(n: size) -&gt; string</pre>
+<p>The first n bytes of the output for everything fed so far, for any
+n: <code>sum_len(32)</code> is <code>sum()</code>, and a shorter output is the start of a
+longer one. The hasher is unchanged and can take more.</p>
+</div>
+<h4 id="Hasher.xof"><a href="#Hasher.xof">fn (Hasher) xof</a></h4>
+<div class="method">
+<pre>pub fn (h: <a href="#Hasher">Hasher</a>) xof() -&gt; <a href="#Output">Output</a></pre>
+<p>The output for everything fed so far as a stream to read from, of
+which <code>sum()</code> is the first 32 bytes. It is a snapshot: the hasher
+is unchanged, and what it is fed later does not reach this Output.</p>
+</div>
+<h3 id="Output"><a href="#Output">struct Output</a></h3>
+<pre>pub struct Output {
+    // private fields omitted
+}</pre>
+<p>The extendable output of a hash: a stream of bytes read in pieces
+and from any offset. It is also an io.Reader, one that never ends
+of its own accord, so read a counted number of bytes from it and
+do not hand it to <code>io.read_all</code>.</p>
+<h4 id="Output.take"><a href="#Output.take">fn (Output) take</a></h4>
+<div class="method">
+<pre>pub fn (o: mut <a href="#Output">Output</a>) take(n: size) -&gt; string</pre>
+<p>The next n bytes of the output. The stream ends 2^64 - 1 bytes
+from its start, and only there is the result shorter than n.</p>
+</div>
+<h4 id="Output.read"><a href="#Output.read">fn (Output) read</a></h4>
+<div class="method">
+<pre>pub fn (o: mut <a href="#Output">Output</a>) read(max: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
+<p>take, as the io.Reader interface spells it: max bytes each time,
+never fewer before the end of the stream and never an error.</p>
+</div>
+<h4 id="Output.seek"><a href="#Output.seek">fn (Output) seek</a></h4>
+<div class="method">
+<pre>pub fn (o: mut <a href="#Output">Output</a>) seek(to: u64)</pre>
+<p>Moves to the byte at offset <code>to</code> from the start of the stream, so
+that the next read begins there. Any offset costs the same.</p>
+</div>
+<h4 id="Output.position"><a href="#Output.position">fn (Output) position</a></h4>
+<div class="method">
+<pre>pub fn (o: <a href="#Output">Output</a>) position() -&gt; u64</pre>
+<p>The offset in the stream of the next byte to be read.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

@@ -25,9 +25,11 @@ set -uo pipefail
 # and the grammar by ./editors. The programs under docs/
 # (docs/**/code/*.dx) are inputs of the backends' suite and are not
 # here, nor are README.md and SPEC.md, which the driver's and the
-# backends' tests read.
+# backends' tests read. The website under htdocs/ is checked by
+# `scripts/test.sh ci-job prose`, which rebuilds it from the tree.
 patterns='docs/**/*.md
 editors/**
+htdocs/**
 CONTRIBUTING.md
 SYNTAX.md
 LICENSE

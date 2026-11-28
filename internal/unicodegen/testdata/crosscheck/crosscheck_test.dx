@@ -19,13 +19,13 @@ fn classes(r: rune) -> u32 {
 
 @test fn sums() {
     print(f"version {unicode.version}")
-    mut block: u32 = 0
+    let mut block: u32 = 0
     while block < 0x110000 {
-        mut up: u64 = 0xcbf29ce484222325
-        mut lo = up
-        mut ti = up
-        mut fo = up
-        mut cl = up
+        let mut up: u64 = 0xcbf29ce484222325
+        let mut lo = up
+        let mut ti = up
+        let mut fo = up
+        let mut cl = up
         for c in block..block + 256 {
             // The surrogates are not runes.
             if c >= 0xD800 && c <= 0xDFFF { continue }

@@ -2,7 +2,6 @@ package checker
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/poolpOrg/deox/internal/ast"
 	"github.com/poolpOrg/deox/internal/token"
@@ -233,6 +232,8 @@ func (c *Checker) stmt(s ast.Stmt) {
 		c.guardExit(s.At, "return")
 		c.checkReturn(s.Value, s.At)
 		c.fn.terminated = true
+	case *ast.FillStmt:
+		c.fillStmt(s)
 	case *ast.BreakStmt:
 		c.checkLoopControl(token.BREAK, s.Label, s.At)
 		c.fn.terminated = true
@@ -257,6 +258,8 @@ func (c *Checker) stmt(s ast.Stmt) {
 		op := c.expr(s.X, nil)
 		if op.mode == novalue {
 			c.errorf(s.At, "discard needs a value; this call returns nothing")
+		} else if isOpen(op) {
+			c.reportOpen(s.X.Pos(), op, bindOpenFix)
 		}
 	case *ast.SpawnStmt:
 		c.hosted(s.At, "spawn")
@@ -306,12 +309,12 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 	}
 	if s.Value == nil {
 		if want == nil {
-			c.errorf(s.At, "mut without a value needs a type: mut name: T")
+			c.errorf(s.At, "let mut without a value needs a type: let mut name: T")
 			want = types.Typ[types.Invalid]
 		}
 		bp, ok := s.Pattern.(*ast.BindPat)
 		if !ok {
-			c.errorf(s.At, "a destructuring mut needs a value")
+			c.errorf(s.At, "a destructuring let mut needs a value")
 			return
 		}
 		v := types.NewVar(bp.Name, bp.At, want)
@@ -340,9 +343,14 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 	}
 	c.fixOpen(op, want)
 	if want == nil && isOpen(op) {
-		// Nothing after this statement settles what the constructor
-		// left open (SPEC: no inference across statements).
-		c.errorf(s.Value.Pos(), "%s", openLetMessage(s, op))
+		kw, name := "let", "x"
+		if s.Mutable {
+			kw = "mut"
+		}
+		if bp, ok := s.Pattern.(*ast.BindPat); ok {
+			name = bp.Name
+		}
+		op.typ = c.reportOpen(s.Value.Pos(), op, "annotate the variable, "+kw+" "+name+": %s = ...")
 	}
 	if op.mutRef && !op.rawPtr {
 		c.errorf(op.pos, "& is only used to pass a mutable borrow to a mut parameter; in an unsafe block it makes a raw pointer")
@@ -410,10 +418,12 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 	c.pattern(s.Pattern, t, op.borrowed, c.placesOf(op))
 	c.patDerefs = nil
 	if s.Mutable {
-		c.errorf(s.At, "mut cannot destructure; use let, or declare each name with mut")
+		c.errorf(s.At, "let mut cannot destructure; use let, or declare each name with let mut")
 	}
 }
 
+// declarePatternInvalid declares the names a pattern binds as invalid,
+// for a subject that was: what is done with them is not reported again.
 func (c *Checker) declarePatternInvalid(p ast.Pattern) {
 	switch p := p.(type) {
 	case *ast.BindPat:
@@ -424,6 +434,22 @@ func (c *Checker) declarePatternInvalid(p ast.Pattern) {
 		for _, e := range p.Elems {
 			c.declarePatternInvalid(e)
 		}
+	case *ast.VariantPat:
+		for _, e := range p.Args {
+			c.declarePatternInvalid(e)
+		}
+	case *ast.StructPat:
+		for _, f := range p.Fields {
+			c.declarePatternInvalid(f.Pat) // a BindPat for the shorthand { name }
+		}
+	case *ast.OrPat:
+		if len(p.Alts) > 0 {
+			// Every alternative binds the same names.
+			c.declarePatternInvalid(p.Alts[0])
+		}
+	case *ast.AtPat:
+		c.declarePatternInvalid(p.Bind)
+		c.declarePatternInvalid(p.Pat)
 	}
 }
 
@@ -482,7 +508,7 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 		}
 		c.info.Uses[id] = v
 		if !v.Mutable && !(v.IsParam && v.Mode == ast.Mut) {
-			c.fixf(id.At, c.mutFix(v), "cannot assign to %s: it was declared with let; declare it with mut", id.Name)
+			c.fixf(id.At, c.mutFix(v), "cannot assign to %s: it was declared with let; declare it with let mut", id.Name)
 		}
 		c.checkMutable(v, "assign to", id.At)
 		if v.Depth < c.fn.depth && v.Pkg == nil {
@@ -539,7 +565,7 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 			if sel := c.arenaSelection(s.LHS); sel != nil {
 				c.errorf(s.At, "cannot assign to %s: a value an arena made is changed only in its mut fields, and %s is not one. Declare it mut %s: %s in %s, if it is a borrow or a plain value (docs/arenas.md)", sel.Field.Name, sel.Field.Name, sel.Field.Name, sel.Field.Type, types.ArenaPtr(sel.Recv).Elem)
 			} else if lhs.v != nil {
-				c.fixf(s.At, c.mutFix(lhs.v), "cannot assign through %s: it is immutable; declare it with mut", lhs.v.Name())
+				c.fixf(s.At, c.mutFix(lhs.v), "cannot assign through %s: it is immutable; declare it with let mut", lhs.v.Name())
 			} else {
 				c.errorf(s.At, "cannot assign here: the target is immutable")
 			}
@@ -565,6 +591,10 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 		return
 	}
 	c.fixOpen(rhs, lhs.typ)
+	if s.Op != token.ASSIGN && (types.IsSecret(lhs.typ) || types.IsSecret(rhs.typ)) {
+		c.secretAssignOp(s, lhs, rhs)
+		return
+	}
 	if s.Op != token.ASSIGN {
 		if name := OperatorMethod(s.Op); name != "" {
 			if fn, _ := c.operatorMethod(lhs.typ, name, 2); fn != nil {
@@ -590,7 +620,9 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 			// as % and the others are in an expression.
 			c.errorf(s.At, "%s needs an integer target, not %s", s.Op, lhs.typ)
 		}
-		if !c.assignable(rhs, lhs.typ) {
+		if (s.Op == token.ADD_ASSIGN || s.Op == token.SUB_ASSIGN) && sizeAndOffset(lhs.typ, rhs.typ) {
+			c.info.SizeOffsets[s] = true
+		} else if !c.assignable(rhs, lhs.typ) {
 			c.errorf(rhs.pos, "cannot use %s with %s of type %s", c.describe(rhs), s.Op, lhs.typ)
 		} else if rhs.isUntyped() {
 			c.recordType(rhs, lhs.typ)
@@ -642,9 +674,26 @@ func (c *Checker) checkReturn(e ast.Expr, pos token.Pos) {
 		if op.mode == value && !op.isUnit {
 			if c.fn.inferResult {
 				c.fixOpenFrom(op, c.fn.resultHint)
-				sig.Result = c.assignTo(op, nil, "return", op.pos)
-				c.fn.inferResult = false
 				c.checkReturnOwnership(op, pos)
+				if isOpen(op) {
+					if merged := mergeOpen(c.fn.openResult, op.typ.(*types.Named)); merged != nil {
+						c.fn.openReturns = append(c.fn.openReturns, op)
+						c.fn.openResult = merged
+						if !isOpenType(merged) {
+							c.settleResult(merged)
+						}
+						return
+					}
+				}
+				if c.fn.openResult != nil {
+					// A return that says what the open ones left out.
+					if n, ok := op.typ.(*types.Named); ok {
+						if merged := mergeOpen(c.fn.openResult, n); merged != nil {
+							c.fixOpenFrom(op, merged)
+						}
+					}
+				}
+				c.settleResult(c.assignTo(op, nil, "return", op.pos))
 				return
 			}
 			c.errorf(pos, "this function returns nothing; remove the value or declare a result type")
@@ -828,7 +877,9 @@ func (c *Checker) ifHeader(s *ast.IfStmt) {
 	}
 	cond := c.valueExpr(s.Cond, types.Typ[types.Bool], "if condition")
 	if cond.mode == value && !isBool(cond.typ) {
-		c.errorf(cond.pos, "if condition must be bool, not %s", cond.typ)
+		if !c.secretBranch(cond, "if") {
+			c.errorf(cond.pos, "if condition must be bool, not %s", cond.typ)
+		}
 	}
 }
 
@@ -1001,7 +1052,7 @@ func (c *Checker) iterElem(iter *operand, pos token.Pos) *IterInfo {
 		}
 		if rn, ok := sig.Result.(*types.Named); ok && rn.Origin() == c.optionType && len(sig.Params) == 0 {
 			if iter.v != nil && !iter.mutable {
-				c.fixf(pos, c.mutFix(iter.v), "cannot iterate %s: next() takes its receiver by mut and %s is immutable; declare it with mut", iter.v.Name(), iter.v.Name())
+				c.fixf(pos, c.mutFix(iter.v), "cannot iterate %s: next() takes its receiver by mut and %s is immutable; declare it with let mut", iter.v.Name(), iter.v.Name())
 			}
 			return &IterInfo{Kind: IterNext, Elem: rn.Args[0], Borrowed: sig.ResultBorrow, NextSig: sig, NextFn: m.fn}
 		}
@@ -1054,7 +1105,9 @@ func (c *Checker) whileStmt(s *ast.WhileStmt) {
 	} else {
 		cond := c.valueExpr(s.Cond, types.Typ[types.Bool], "while condition")
 		if cond.mode == value && !isBool(cond.typ) {
-			c.errorf(cond.pos, "while condition must be bool, not %s", cond.typ)
+			if !c.secretBranch(cond, "while") {
+				c.errorf(cond.pos, "while condition must be bool, not %s", cond.typ)
+			}
 		}
 	}
 	c.block(s.Body, c.fn.scope)
@@ -1338,29 +1391,30 @@ func (c *Checker) stmtTerminates(s ast.Stmt) bool {
 	return false
 }
 
-// openLetMessage words the error for a let or mut without a type whose
-// value is a variant constructor that left a type parameter of its enum
-// open: let x = Err("e") says the E of Result but not its T.
-func openLetMessage(s *ast.LetStmt, op *operand) string {
+// reportOpen reports a variant constructor that left a type parameter of
+// its enum open where nothing in the statement settles it, since no
+// later statement will (SPEC: no inference across statements): let x =
+// Err("e") says the E of Result but not its T. fix says how to give the
+// value a type, %s standing for it. It returns the value's type with
+// what is open made invalid, so that what is bound from the value, the
+// v of a while let Some(v), is not reported again where it is used.
+func (c *Checker) reportOpen(pos token.Pos, op *operand, fix string) types.Type {
 	n := op.typ.(*types.Named)
-	var open []string
-	for i, a := range n.Args {
-		if tp, ok := a.(*types.TypeParam); ok && tp == n.Origin().TypeParams[i] {
-			open = append(open, tp.Name)
-		}
-	}
 	ctor := op.variant.Name
 	if len(op.variant.Fields) > 0 {
 		ctor += "(...)"
 	}
-	kw := "let"
-	if s.Mutable {
-		kw = "mut"
+	c.errorf(pos, "cannot infer the %s of %s here; %s", openParams(n), ctor, fmt.Sprintf(fix, n))
+	args := make([]types.Type, len(n.Args))
+	for i, a := range n.Args {
+		args[i] = a
+		if isOpenArg(n, i) {
+			args[i] = types.Typ[types.Invalid]
+		}
 	}
-	name := "x"
-	if bp, ok := s.Pattern.(*ast.BindPat); ok {
-		name = bp.Name
-	}
-	return fmt.Sprintf("cannot infer the %s of %s here; annotate the variable, %s %s: %s = ...",
-		strings.Join(open, " and "), ctor, kw, name, n)
+	return n.Origin().Instantiate(args)
 }
+
+// bindOpenFix is reportOpen's fix for a value that is not bound to a
+// variable: a match, if let or while let subject, or a discard.
+const bindOpenFix = "bind it to a variable with a type first, let x: %s = ..."

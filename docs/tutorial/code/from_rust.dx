@@ -54,14 +54,14 @@ fn consume(s: own string) -> size { return s.len() }
 fn first(xs: []string) -> borrow string { return xs[0] }
 
 fn total[T: Area](xs: []T) -> f64 {
-    mut sum = 0.0
+    let mut sum = 0.0
     for x in xs { sum += x.area() }
     return sum
 }
 
 fn largest[T: ordered + copyable](xs: []T) -> Option[T] {
     if xs.len() == 0 { return None }
-    mut m = xs[0].copy()
+    let mut m = xs[0].copy()
     for x in xs {
         if x > m { m = x.copy() }
     }
@@ -70,7 +70,7 @@ fn largest[T: ordered + copyable](xs: []T) -> Option[T] {
 
 fn digits(s: string) -> Result[int, ParseError] {
     if s.len() == 0 { return Err(Empty) }
-    mut n = 0
+    let mut n = 0
     for i in 0..s.len() {
         if s[i] < '0' || s[i] > '9' { return Err(BadDigit(at: i)) }
         n = n * 10 + int(s[i] - '0')
@@ -91,16 +91,16 @@ struct Node {
 
 fn main() {
     let x = 5
-    mut count = 0
+    let mut count = 0
     let ratio: f64 = 0.5
 
     let s = "hello".copy()
     let t = s.copy()
-    mut buf = strbuf()
+    let mut buf = strbuf()
     append(&buf, s)
     print(f"{length(t)} {consume(s)} {buf.len()}")
 
-    mut p = Point{ x: 3.0, y: 4.0 }
+    let mut p = Point{ x: 3.0, y: 4.0 }
     p.scale(ratio)
     let (px, py) = p.into_tuple()
 
@@ -120,7 +120,7 @@ fn main() {
     let big = digits("7") or panic("7 is a number")
     print(f"{n} {m} {k} {count} {big}")
 
-    mut xs = List[int]()
+    let mut xs = List[int]()
     xs.push(1)
     let doubled = xs.map(fn(v) => v * 2)
     for v in xs { count += v }
@@ -145,7 +145,7 @@ fn dial(addr: string, timeout: int = 30) -> int {
 }
 
 fn join(parts: ..string) -> string {
-    mut sb = strbuf()
+    let mut sb = strbuf()
     for p in parts { sb.push(p) }
     return sb.into_string()
 }

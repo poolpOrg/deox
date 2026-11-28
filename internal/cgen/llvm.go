@@ -1759,6 +1759,13 @@ func (l *llGen) assign(s *ast.AssignStmt) {
 		return
 	}
 	// A compound assignment: read, operate, write.
+	if l.g.info.SizeOffsets[s] {
+		rhs := l.expr(s.RHS, nil)
+		ptr := l.place(target)
+		cur := llVal{t: t, v: l.load(t, ptr)}
+		l.store(t, ptr, l.sizeOffset(s.Op, cur, rhs).v)
+		return
+	}
 	rhs := l.expr(s.RHS, t)
 	ptr := l.place(target)
 	cur := llVal{t: t, v: l.load(t, ptr)}
@@ -3110,6 +3117,13 @@ func (l *llGen) binaryExpr(x *ast.BinaryExpr, want types.Type) llVal {
 		}
 		return llVal{t: types.Typ[types.Bool], v: is}
 	}
+	if l.g.info.MixedCompares[x] {
+		return l.mixedCompare(x)
+	}
+	if l.g.info.SizeOffsets[x] {
+		a := l.expr(x.X, nil)
+		return l.sizeOffset(x.Op, a, l.expr(x.Y, nil))
+	}
 	// The operand type: the typed side, else the context, else int.
 	rt := l.typeOf(x)
 	lt, rtt := l.rawType(x.X), l.rawType(x.Y)
@@ -3181,6 +3195,9 @@ func (l *llGen) binaryExpr(x *ast.BinaryExpr, want types.Type) llVal {
 	}
 	a := l.coerce(l.expr(x.X, opT), opT)
 	b := l.coerce(l.expr(x.Y, opT), opT)
+	if elem := types.SecretElem(rt); elem != nil && isComparison(x.Op) {
+		return l.secretCmp(x.Op, elem, rt, a, b)
+	}
 	if isComparison(x.Op) && userCompares(opT, x.Op) {
 		// A named number with its own equals() or compare(): the method
 		// decides, as in the C backend. The helpers take their operands
@@ -3204,6 +3221,173 @@ func (l *llGen) binaryExpr(x *ast.BinaryExpr, want types.Type) llVal {
 		return llVal{t: types.Typ[types.Bool], v: c}
 	}
 	return l.binary(x.Op, a, b, opT, x.At)
+}
+
+// mixedCompare compares two integers of different types by their
+// values, as the C backend does (mixedCompare there): both widened to
+// i128, signed, or unsigned when one is a u128 and the other unsigned;
+// a u128 against a signed value is decided by the sign first.
+func (l *llGen) mixedCompare(x *ast.BinaryExpr) llVal {
+	a := l.expr(x.X, nil)
+	b := l.expr(x.Y, nil)
+	at, bt := basicOf(a.t), basicOf(b.t)
+	wide := func(v llVal, t *types.Basic) string {
+		if intBits(t) == 128 {
+			return v.v
+		}
+		r := l.tmp()
+		ext := "zext"
+		if isSignedKind(t) {
+			ext = "sext"
+		}
+		l.emit("%s = %s %s %s to i128", r, ext, l.scalar(t), v.v)
+		return r
+	}
+	wa, wb := wide(a, at), wide(b, bt)
+	pred := map[token.Kind]string{token.EQL: "eq", token.NEQ: "ne", token.LSS: "lt", token.LEQ: "le", token.GTR: "gt", token.GEQ: "ge"}[x.Op]
+	ord := x.Op != token.EQL && x.Op != token.NEQ
+	r := l.tmp()
+	u128 := at.Kind == types.U128 || bt.Kind == types.U128
+	signedSide := (at.Kind == types.U128 && isSignedKind(bt)) || (bt.Kind == types.U128 && isSignedKind(at))
+	if ord {
+		if u128 {
+			pred = "u" + pred
+		} else {
+			pred = "s" + pred
+		}
+	}
+	l.emit("%s = icmp %s i128 %s, %s", r, pred, wa, wb)
+	if !signedSide {
+		return llVal{t: types.Typ[types.Bool], v: r}
+	}
+	// A negative signed side is below every u128.
+	neg, signedLeft := wb, false
+	if bt.Kind == types.U128 {
+		neg, signedLeft = wa, true
+	}
+	below := map[token.Kind]bool{token.LSS: true, token.LEQ: true, token.NEQ: true}[x.Op]
+	above := map[token.Kind]bool{token.GTR: true, token.GEQ: true, token.NEQ: true}[x.Op]
+	k := above
+	if signedLeft {
+		k = below
+	}
+	isNeg := l.tmp()
+	l.emit("%s = icmp slt i128 %s, 0", isNeg, neg)
+	out := l.tmp()
+	l.emit("%s = select i1 %s, i1 %t, i1 %s", out, isNeg, k, r)
+	return llVal{t: types.Typ[types.Bool], v: out}
+}
+
+// sizeOffset is size + offset or size - offset, an operator or its
+// compound assignment: the wrapped result, and a trap when the true
+// one is not a size. Moving by a non-negative amount, it wraps
+// forward past a and below it; moving by a negative amount, backward
+// above it.
+func (l *llGen) sizeOffset(op token.Kind, a, b llVal) llVal {
+	sub := op == token.SUB || op == token.SUB_ASSIGN
+	r := l.tmp()
+	name, sym := "add", "+"
+	if sub {
+		name, sym = "sub", "-"
+	}
+	l.emit("%s = %s i64 %s, %s", r, name, a.v, b.v)
+	neg, lt, gt, ov := l.tmp(), l.tmp(), l.tmp(), l.tmp()
+	l.emit("%s = icmp slt i64 %s, 0", neg, b.v)
+	l.emit("%s = icmp ult i64 %s, %s", lt, r, a.v)
+	l.emit("%s = icmp ugt i64 %s, %s", gt, r, a.v)
+	if sub {
+		l.emit("%s = select i1 %s, i1 %s, i1 %s", ov, neg, lt, gt)
+	} else {
+		l.emit("%s = select i1 %s, i1 %s, i1 %s", ov, neg, gt, lt)
+	}
+	l.check(ov, "integer overflow in "+sym)
+	return llVal{t: types.Typ[types.Size], v: r}
+}
+
+// secretCmp is a comparison of secrets of the integer type elem, a mask
+// of type t, all ones or zero, made by arithmetic as the C backend's
+// dx_ct_ helpers make it: no icmp, which an optimiser may turn into a
+// branch (docs/secrets.md). The operands are widened to keys of 64 or
+// 128 bits, a signed one sign-extended with its top bit flipped.
+func (l *llGen) secretCmp(op token.Kind, elem, t types.Type, a, b llVal) llVal {
+	bt := basicOf(elem)
+	ty := l.scalar(t)
+	bits := intBits(bt)
+	kt, kbits := "i64", 64
+	if bits == 128 {
+		kt, kbits = "i128", 128
+	}
+	top := "-9223372036854775808"
+	if kbits == 128 {
+		top = "-170141183460469231731687303715884105728"
+	}
+	key := func(v string) string {
+		k := v
+		if bits < kbits {
+			k = l.tmp()
+			ext := "zext"
+			if !bt.IsUnsigned() {
+				ext = "sext"
+			}
+			l.emit("%s = %s %s %s to %s", k, ext, ty, v, kt)
+		}
+		if !bt.IsUnsigned() {
+			f := l.tmp()
+			l.emit("%s = xor %s %s, %s", f, kt, k, top)
+			k = f
+		}
+		return k
+	}
+	ka, kb := key(a.v), key(b.v)
+	eq := func(x, y string) string {
+		d, n, o, s, r := l.tmp(), l.tmp(), l.tmp(), l.tmp(), l.tmp()
+		l.emit("%s = xor %s %s, %s", d, kt, x, y)
+		l.emit("%s = sub %s 0, %s", n, kt, d)
+		l.emit("%s = or %s %s, %s", o, kt, d, n)
+		l.emit("%s = lshr %s %s, %d", s, kt, o, kbits-1)
+		l.emit("%s = xor %s %s, 1", r, kt, s)
+		return r
+	}
+	lt := func(x, y string) string {
+		// Hacker's Delight 2-12: the borrow out of x - y.
+		nx, t1, t2, d, t3, t4, r := l.tmp(), l.tmp(), l.tmp(), l.tmp(), l.tmp(), l.tmp(), l.tmp()
+		l.emit("%s = xor %s %s, -1", nx, kt, x)
+		l.emit("%s = and %s %s, %s", t1, kt, nx, y)
+		l.emit("%s = or %s %s, %s", t2, kt, nx, y)
+		l.emit("%s = sub %s %s, %s", d, kt, x, y)
+		l.emit("%s = and %s %s, %s", t3, kt, t2, d)
+		l.emit("%s = or %s %s, %s", t4, kt, t1, t3)
+		l.emit("%s = lshr %s %s, %d", r, kt, t4, kbits-1)
+		return r
+	}
+	not := func(v string) string {
+		r := l.tmp()
+		l.emit("%s = xor %s %s, 1", r, kt, v)
+		return r
+	}
+	var bit string
+	switch op {
+	case token.EQL:
+		bit = eq(ka, kb)
+	case token.NEQ:
+		bit = not(eq(ka, kb))
+	case token.LSS:
+		bit = lt(ka, kb)
+	case token.GTR:
+		bit = lt(kb, ka)
+	case token.LEQ:
+		bit = not(lt(kb, ka))
+	case token.GEQ:
+		bit = not(lt(ka, kb))
+	}
+	m := l.tmp()
+	l.emit("%s = sub %s 0, %s", m, kt, bit)
+	if bits < kbits {
+		r := l.tmp()
+		l.emit("%s = trunc %s %s to %s", r, kt, m, ty)
+		m = r
+	}
+	return llVal{t: t, v: m}
 }
 
 // cmpBridge returns the IR-callable form of the compare() helper of t,

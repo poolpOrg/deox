@@ -74,7 +74,7 @@ fn place(a: Archive, i: size, dest: string, o: Options, rep: mut Report, dirs: m
     // Content, owner, mode and time on the file as written, then the
     // rename when there is one. The owner before the mode: giving a
     // file away clears its setuid bits.
-    mut why = ""
+    let mut why = ""
     if let Err(err) = f.write(content) { why = f"cannot write the file: {err.message()}" }
     if why.len() == 0 && owned {
         if let Err(w) = archive.give(at, e.uid, e.gid) { why = w }
@@ -118,15 +118,15 @@ fn place(a: Archive, i: size, dest: string, o: Options, rep: mut Report, dirs: m
 /// the Report with the reason, and the extraction goes on.
 pub fn extract(a: Archive, dest: string, o: Options) -> Result[Report, Error] {
     if a.entries.len() > o.max_entries { return Err(Limit(why: f"the archive has {a.entries.len()} members, over the limit of {o.max_entries}")) }
-    mut total: size = 0
+    let mut total: size = 0
     for e in a.entries {
         total = size.checked_add(total, e.size) or return Err(Limit(why: f"the archive announces more than {o.max_bytes} bytes"))
         if total > o.max_bytes { return Err(Limit(why: f"the archive announces more than {o.max_bytes} bytes")) }
     }
     os.mkdir_all(dest)?
-    mut rep = Report{ entries: 0, bytes: 0, failed: List[Failure]() }
-    mut dirs = List[(string, int, int)]()
-    mut touched = Set[string]()
+    let mut rep = Report{ entries: 0, bytes: 0, failed: List[Failure]() }
+    let mut dirs = List[(string, int, int)]()
+    let mut touched = Set[string]()
     for i in 0..a.entries.len() {
         let why = place(a, i, dest, o, &rep, &dirs, &touched)
         if why.len() == 0 {

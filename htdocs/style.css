@@ -94,6 +94,9 @@ main { max-width: 1080px; margin: 0 auto; padding: 0 16px; }
 .title { margin: 0 0 20px; font-family: var(--pixel); font-weight: 600; font-size: clamp(72px, 12vw, 132px); line-height: .95; letter-spacing: -.02em; }
 .t-shadow { display: none; }
 .t-main { display: block; }
+.title-row { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 8px 28px; margin: 0 0 20px; }
+.title-row .title { margin: 0; }
+.mascot { width: 168px; height: auto; margin-bottom: 6px; filter: drop-shadow(4px 4px 0 var(--rule)); }
 .tagline { font-size: 19px; margin: 0 0 28px; max-width: 36ch; }
 .tagline em { font-style: normal; background: linear-gradient(transparent 60%, var(--soft) 60%); }
 .tagline strong { font-weight: 600; }
@@ -255,9 +258,46 @@ h1, h2, h3, h4, .brand, .continue, .sprite, .step b { font-variant-ligatures: no
   .claim .code { font-size: 12.5px; padding: 12px; }
 }
 
+/* ---------- generated pages: docs, the standard library, examples (build.py) ---------- */
+.doc main { max-width: 900px; padding-top: 24px; }
+.doc > nav { max-width: 900px; margin: 18px auto 0; padding: 0 16px; font-size: 13px; color: var(--dim); }
+.doc > nav a { color: var(--dim); }
+.doc > nav b { color: var(--ink); font-weight: 600; }
+.doc h1 { font-family: var(--pixel); font-weight: 600; font-size: clamp(30px, 5vw, 44px); line-height: 1.1; margin: 8px 0 20px; }
+.doc h2 { font-family: var(--pixel); font-weight: 600; font-size: 26px; line-height: 1.2; margin: 44px 0 12px; padding-bottom: 6px; border-bottom: var(--px) solid var(--rule); }
+.doc h3 { font-family: var(--pixel); font-weight: 600; font-size: 20px; margin: 32px 0 8px; }
+.doc h4 { font-size: 16px; margin: 24px 0 6px; }
+.doc h1 a, .doc h2 a, .doc h3 a, .doc h4 a { color: inherit; text-decoration: none; }
+.doc h2 a:hover::after, .doc h3 a:hover::after, .doc h4 a:hover::after { content: " #"; color: var(--dim); }
+.doc p, .doc li { max-width: 76ch; }
+.doc p { margin: 0 0 16px; }
+.doc pre {
+  margin: 0 0 20px; padding: 16px 18px; overflow-x: auto;
+  border: var(--px) solid var(--rule); background: var(--code-bg); box-shadow: 4px 4px 0 var(--rule);
+  font-family: var(--mono); font-size: 14px; line-height: 1.5; tab-size: 4;
+}
+.doc pre code { background: none; padding: 0; font-size: inherit; }
+.doc pre.source { font-size: 13.5px; }
+.doc table { border-collapse: collapse; margin: 0 0 20px; font-size: 14.5px; display: block; overflow-x: auto; max-width: 100%; }
+.doc th, .doc td { border: 1px solid var(--rule); padding: 6px 12px; vertical-align: top; text-align: left; }
+.doc th { font-weight: 600; background: var(--soft); }
+.doc blockquote { margin: 0 0 16px; padding: 4px 0 4px 16px; border-left: 6px solid var(--rule); color: var(--dim); }
+.doc blockquote p:last-child { margin-bottom: 0; }
+.doc hr { border: 0; height: 8px; background: var(--dither); opacity: .5; margin: 32px 0; }
+.doc ul, .doc ol { padding-left: 24px; margin: 0 0 16px; }
+.doc li { margin-bottom: 4px; }
+.doc .index, .doc .files { list-style: none; padding-left: 0; }
+.doc .index ul { list-style: none; padding-left: 24px; margin: 0; }
+.doc .method { margin-left: 24px; }
+.doc .files li { padding: 8px 0; margin: 0; max-width: none; border-bottom: 1px solid var(--soft); }
+.doc .files li a { font-weight: 600; }
+.doc .files span { display: block; color: var(--dim); font-size: 14px; }
+.doc .actions { display: flex; flex-wrap: wrap; gap: 14px; margin: 0 0 22px; }
+
 /* ---------- small screens ---------- */
 @media (max-width: 860px) {
   .hero, .install { grid-template-columns: 1fr; gap: 32px; }
+  .mascot { width: 120px; }
   .hero { padding-top: 48px; }
   .topbar nav a:not(.nav-gh):not([href="personas.html"]) { display: none; }
   .row { grid-template-columns: 24px 1fr 64px 48px; }

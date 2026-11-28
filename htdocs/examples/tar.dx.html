@@ -1,0 +1,375 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>examples/tar.dx · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../index.html">deox</a> › examples › <b>tar.dx</b></nav>
+<main>
+<p class="actions"><a class="btn" href="tar.dx" download>Download</a></p>
+<pre class="code source" data-lang="dx">// tar: an archiver over std/archive/tar.
+//
+//   tar c ARCHIVE PATH...   write the paths, walking directories
+//   tar t ARCHIVE           list the archive: mode, size, name
+//   tar x ARCHIVE DIR       extract under DIR
+//   tar selftest            archive a throwaway tree, list it, extract it,
+//                           compare, and feed it bad and hostile archives
+//
+// The package does the work: tar.Writer and tar.Reader for the format
+// (ustar, with PAX headers where ustar falls short, and on reading the
+// GNU extensions too), tar.extract for getting members onto disk
+// without letting an archive write outside the directory it is
+// extracted into. What is left here is the command line and the
+// compression around the archive. On writing, the name decides:
+// .tar.gz or .tgz is gzipped, .tar.zst is Zstandard, anything else is
+// plain. On reading, the first bytes decide, whatever the name:
+// gzip, Zstandard, xz and bzip2 are recognised by archive.detect.
+import "archive"
+import "compress/bzip2"
+import "compress/gzip"
+import "io"
+import "os"
+import "path"
+import "strings"
+import "archive/tar"
+import "compress/xz"
+import "compress/zstd"
+
+enum TarError {
+    Io(io.Error)
+    Tar(tar.Error)
+    Bad(msg: string)
+}
+
+fn (e: TarError) message() -&gt; string {
+    return match e {
+        Io(err)  =&gt; err.message()
+        Tar(err) =&gt; err.message()
+        Bad(msg) =&gt; msg.copy()
+    }
+}
+
+// Head gives back the bytes read to recognise the format, then the
+// rest of the file.
+struct Head {
+    first: string
+    f: os.File
+}
+
+fn (h: mut Head) read(max: size) -&gt; Result[string, io.Error] {
+    if max == 0 { return Ok("") }
+    if h.first.len() &gt; 0 {
+        let n = if max &lt; h.first.len() { max } else { h.first.len() }
+        let out = h.first[..n].copy()
+        h.first = h.first[n..].copy()
+        return Ok(out)
+    }
+    return h.f.read(max)
+}
+
+// open_archive reads an archive whatever it is compressed with.
+fn open_archive(name: string) -&gt; Result[tar.Reader[io.Reader], TarError] {
+    let f = os.open(name)?
+    mut first = strbuf()
+    while first.len() &lt; 512 {
+        let piece = f.read(512 - first.len())?
+        if piece.len() == 0 { break }
+        first.push(piece)
+    }
+    let head = Head{ first: first.into_string(), f: f }
+    let src: io.Reader = match archive.detect(head.first) {
+        Gzip  =&gt; gzip.reader(head)
+        Zstd  =&gt; zstd.reader(head)
+        Xz    =&gt; xz.reader(head)
+        Bzip2 =&gt; bzip2.reader(head)
+        _     =&gt; head
+    }
+    return Ok(tar.reader(src))
+}
+
+// pack writes the archive of paths to out, ends it, and gives out
+// back: a compressor in front of the file is then closed by the
+// caller, who sees whether its last bytes were written.
+fn pack[W: io.Writer](out: own W, paths: List[string]) -&gt; Result[W, TarError] {
+    mut w = tar.writer(out)
+    // Each file's own time; the owner is whoever extracts.
+    mut o = tar.create_options()
+    o.mtime = None
+    for p in paths {
+        let member = strings.trim_left(path.clean(p), "/")
+        discard w.add_tree(p, member, o)?
+    }
+    return Ok(w.into_inner()?)
+}
+
+fn create(name: string, paths: List[string]) -&gt; Result[(), TarError] {
+    let f = os.create(name)?
+    if strings.ends_with(name, ".gz") || strings.ends_with(name, ".tgz") {
+        mut gz = pack(gzip.writer(f, 6), paths)?
+        gz.close()?
+    } else if strings.ends_with(name, ".zst") {
+        mut zst = pack(zstd.writer(f, 3), paths)?
+        zst.close()?
+    } else {
+        discard pack(f, paths)?
+    }
+    return Ok
+}
+
+fn list(name: string) -&gt; Result[List[string], TarError] {
+    return list_with(name, false)
+}
+
+// The listing; with pinned set, of the selftest's own tree, a mode is
+// shown as the selftest set it when the archive has what the system
+// keeps of that (os.mode_kept: all of it on Unix, on Windows only
+// whether a file may be written), so the listing reads the same on
+// every system.
+fn list_with(name: string, pinned: bool) -&gt; Result[List[string], TarError] {
+    mut r = open_archive(name)?
+    mut lines = List[string]()
+    while let Some(h) = r.next()? {
+        mut mode = h.mode
+        if pinned &amp;&amp; h.kind != tar.Kind.Symlink {
+            let dir = h.kind == tar.Kind.Dir
+            let set = if dir { 0o755 } else if h.name == "src/sub/run.sh" { 0o750 } else if h.name == "src/empty" { 0o600 } else { 0o644 }
+            if mode == os.mode_kept(set, dir) { mode = set }
+        }
+        if h.kind == tar.Kind.Symlink {
+            lines.push(f"{mode:04o} {h.size:8} {h.name} -&gt; {h.link}")
+        } else {
+            lines.push(f"{mode:04o} {h.size:8} {h.name}")
+        }
+    }
+    return Ok(lines)
+}
+
+// extract writes the archive under dir, as the files' modes say and
+// no further: the umask is not applied on top.
+fn extract(name: string, dir: string) -&gt; Result[tar.Report, TarError] {
+    mut r = open_archive(name)?
+    mut o = tar.options()
+    o.umask = 0
+    return Ok(tar.extract(&amp;r, dir, o)?)
+}
+
+// same_tree compares two directories: names, kinds, modes, contents,
+// modification times to the second, and where links point. A link's
+// own mode and time are not compared: systems differ on whether a link
+// has them.
+fn same_tree(a: string, b: string) -&gt; Result[bool, TarError] {
+    let left = os.walk(a)?
+    let right = os.walk(b)?
+    if left.len() != right.len() { return Ok(false) }
+    for i in 0..left.len() {
+        let l = left.get(i) or break
+        let r = right.get(i) or break
+        if l[a.len()..] != r[b.len()..] { return Ok(false) }
+        let li = os.lstat(l)?
+        let ri = os.lstat(r)?
+        if li.is_dir != ri.is_dir || li.is_file != ri.is_file || li.is_link != ri.is_link { return Ok(false) }
+        if li.is_link {
+            if os.read_link(l)? != os.read_link(r)? { return Ok(false) }
+            continue
+        }
+        if li.mode &amp; 0o7777 != ri.mode &amp; 0o7777 { return Ok(false) }
+        if li.modified / 1_000_000_000 != ri.modified / 1_000_000_000 { return Ok(false) }
+        if li.is_file &amp;&amp; os.read_file(l)? != os.read_file(r)? { return Ok(false) }
+    }
+    return Ok(true)
+}
+
+// verdict says what an extraction did: how many members it wrote and,
+// when it refused any, the first and why.
+fn verdict(r: Result[tar.Report, TarError]) -&gt; string {
+    return match r {
+        Ok(rep) =&gt; {
+            match rep.failed.first() {
+                Some(f) =&gt; f"extracted {rep.entries} members, refused {rep.failed.len()}: {f.name}: {f.why}"
+                None    =&gt; f"extracted {rep.entries} members"
+            }
+        }
+        Err(e)  =&gt; f"rejected: {e.message()}"
+    }
+}
+
+// hostile writes an archive of members given as (kind, name, link
+// target): 'f' a file, 'd' a directory of mode 000, 'l' a link.
+fn hostile(name: string, members: [](u8, string, string)) -&gt; Result[(), TarError] {
+    mut w = tar.writer(os.create(name)?)
+    for (kind, member, target) in members {
+        if kind == 'l' {
+            w.write_header(tar.symlink(member, target))?
+        } else if kind == 'd' {
+            mut h = tar.dir(member)
+            h.mode = 0
+            w.write_header(h)?
+        } else {
+            w.add(tar.file(member, 0), "gotcha\n")?
+        }
+    }
+    w.close()?
+    return Ok
+}
+
+fn selftest() -&gt; Result[(), TarError] {
+    let dir = path.join(os.temp_dir(), f"deox-tar-{os.pid()}")
+    os.remove_all(dir)?
+    let long = "src/" + strings.repeat("long-directory-name/", 6) + "a-file-whose-full-name-needs-the-prefix-field"
+    os.mkdir_all(path.join(dir, path.dir(long)))?
+    os.mkdir_all(path.join(dir, "src/sub/deep"))?
+    os.chdir(dir)?
+    mut every = strbuf()
+    for i in 0..768 { every.push_byte(u8.truncate(i)) }
+    os.write_file("src/hello.txt", "hello, tar\n")?
+    os.write_file("src/empty", "")?
+    os.write_file("src/bytes.bin", every.into_string())?
+    os.write_file("src/sub/deep/block", strings.repeat("x", 512))?
+    os.write_file("src/sub/run.sh", "#!/bin/sh\necho ran\n")?
+    os.write_file(long, "deep\n")?
+    // Links: to a file, to a directory, upwards, and to nothing.
+    os.symlink("hello.txt", "src/greeting")?
+    os.symlink("sub/deep", "src/shortcut")?
+    os.symlink("../empty", "src/sub/up")?
+    os.symlink("nowhere", "src/dangling")?
+    // The modes a fresh file gets depend on the umask; pin them. Times
+    // are pinned too, each to a second of its own in 2023, so that the
+    // comparison below can tell a restored time from a fresh one.
+    mut tick = 1_700_000_000
+    for p in os.walk("src")? {
+        if !os.is_link(p) { os.chmod(p, if os.is_dir(p) { 0o755 } else { 0o644 })? }
+        tick += 3600
+        discard os.set_modified(p, tick * 1_000_000_000)
+    }
+    os.chmod("src/sub/run.sh", 0o750)?
+    os.chmod("src/empty", 0o600)?
+    discard os.set_modified("src", 1_700_000_000 * 1_000_000_000)
+
+    mut roots = List[string]()
+    roots.push("src")
+    create("a.tar", roots)?
+    let plain = os.read_file("a.tar")?
+    print(f"archive: {plain.len()} bytes, {plain.len() / 512} blocks")
+    for line in list_with("a.tar", true)? { print(line) }
+    print(verdict(extract("a.tar", "out")))
+    print(f"extracted tree matches: {same_tree("src", "out/src")?}")
+    print(f"a time restored: {os.stat("out/src/hello.txt")?.modified == os.stat("src/hello.txt")?.modified}, to 2023: {os.stat("out/src/sub")?.modified / 1_000_000_000 / 86400 == 19676}")
+    print(f"a link restored: greeting -&gt; {os.read_link("out/src/greeting")?}, {os.read_file("out/src/greeting")?.len()} bytes through it")
+
+    // Compressed, by the name on writing and by the first bytes on
+    // reading: the last archive is gzip under a name that says nothing.
+    for name in ["a.tar.gz", "a.tgz", "a.tar.zst"] {
+        create(name, roots)?
+        let packed = os.read_file(name)?
+        let dest = "out-" + name
+        let got = verdict(extract(name, dest))
+        print(f"{name}: {archive.detect(packed).name()}, smaller: {packed.len() &lt; plain.len()}, {got}, tree matches: {same_tree("src", dest + "/src")?}")
+    }
+    os.write_file("renamed.bin", os.read_file("a.tar.gz")?)?
+    print(f"renamed.bin: {list("renamed.bin")?.len()} members listed")
+
+    // One flipped bit in the second header.
+    mut bad = strbuf()
+    bad.push(plain[..512 + 2])
+    bad.push_byte(plain[512 + 2] ^ 0x01)
+    bad.push(plain[512 + 3..])
+    os.write_file("flipped.tar", bad.into_string())?
+    print(f"flipped bit: {verdict(extract("flipped.tar", "out2"))}")
+    os.write_file("short.tar", plain[..plain.len() - 2 * 512 - 100])?
+    print(f"cut short: {verdict(extract("short.tar", "out3"))}")
+    os.write_file("text.tar", strings.repeat("this is not an archive\n", 40))?
+    print(f"not an archive: {verdict(extract("text.tar", "out4"))}")
+    let zst = os.read_file("a.tar.zst")?
+    os.write_file("short.tar.zst", zst[..zst.len() / 2])?
+    print(f"a compressed archive cut short: {verdict(extract("short.tar.zst", "out5"))}")
+
+    // Archives whose names try to leave the directory.
+    for name in ["../escaped", "/tmp/deox-tar-absolute", "ok/../../escaped"] {
+        hostile("evil.tar", [('f', name.copy(), "")])?
+        print(f"{name}: {verdict(extract("evil.tar", "jail"))}")
+    }
+    // Archives that plant a link and then write through it: to a
+    // directory beside the jail, to an absolute path, and one level down.
+    os.mkdir_all("beside")?
+    // Its mode, to see that none lands on it (0 where there are none: WASI).
+    let beside_before = os.stat("beside")?.mode &amp; 0o777
+    for target in ["../beside", "/tmp", "../../beside"] {
+        let planted = if target == "../../beside" { "ok/door" } else { "door" }
+        hostile("evil.tar", [
+            ('l', planted.copy(), target.copy()),
+            ('f', planted + "/deox-tar-through", ""),
+        ])?
+        os.remove_all("jail")?
+        print(f"{planted} -&gt; {target}: {verdict(extract("evil.tar", "jail"))}")
+    }
+    // A link, then a directory of the same name whose mode would land
+    // on the link's target, then a file of the same name, which takes
+    // the link's place instead of being written where it points.
+    os.write_file("beside/victim", "intact\n")?
+    hostile("evil.tar", [('l', "door", "../beside"), ('d', "door/", "")])?
+    os.remove_all("jail")?
+    print(f"door -&gt; ../beside, then door/: {verdict(extract("evil.tar", "jail"))}")
+    hostile("evil.tar", [('l', "door", "../beside/victim"), ('f', "door", "")])?
+    os.remove_all("jail")?
+    print(f"door -&gt; ../beside/victim, then door: {verdict(extract("evil.tar", "jail"))}; door is a file: {os.is_file("jail/door") &amp;&amp; !os.is_link("jail/door")}; victim {strings.trim_space(os.read_file("beside/victim")?)}")
+    let beside_mode = os.stat("beside")?.mode &amp; 0o777
+    print(f"anything escaped: {os.exists("escaped") || os.exists("/tmp/deox-tar-absolute") || os.exists("beside/deox-tar-through") || os.exists("/tmp/deox-tar-through") || beside_mode != beside_before}")
+    os.chdir("/")?
+    os.remove_all(dir)?
+    return Ok
+}
+
+fn main() -&gt; Result[(), Error] {
+    let args = os.args()
+    let cmd = (args.get(1) or "").copy()
+    if cmd == "selftest" &amp;&amp; args.len() == 2 {
+        selftest()?
+    } else if cmd == "c" &amp;&amp; args.len() &gt;= 4 {
+        mut paths = List[string]()
+        for i in 3..args.len() { paths.push((args.get(i) or "").copy()) }
+        create(args.get(2) or "", paths)?
+    } else if cmd == "t" &amp;&amp; args.len() == 3 {
+        for line in list(args.get(2) or "")? { print(line) }
+    } else if cmd == "x" &amp;&amp; args.len() == 4 {
+        let rep = extract(args.get(2) or "", args.get(3) or "")?
+        for f in rep.failed { eprint(f"tar: {f.name}: {f.why}") }
+        if rep.failed.len() &gt; 0 { os.exit(1) }
+    } else {
+        eprint("usage: tar c ARCHIVE PATH... | tar t ARCHIVE | tar x ARCHIVE DIR | tar selftest")
+        os.exit(2)
+    }
+    return Ok
+}
+</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>hash · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package hash</h1>
+<p><code>import &quot;hash&quot;</code></p>
+<p>Hashing: FNV-1a over bytes, the runtime&#39;s own hash of any value a
+Map can key on, and the checksums of the compression formats,
+CRC-32, CRC-64 and Adler-32. None of them is cryptographic.</p>
+<p>fnv64, crc32, crc64 and adler32 are the named algorithms and give the same
+value everywhere. of is the hash the Map uses, which is keyed with
+what the process drew from the system&#39;s entropy when it started: it
+is for tables of one&#39;s own, in one run, and nothing to store or to
+send.</p>
+<pre><code>hash.crc32(&#34;hello&#34;)
+hash.crc32_update(hash.crc32(&#34;hel&#34;), &#34;lo&#34;)     // the same value
+hash.fnv64(key)</code></pre>
+<p>The cryptographic hashes are packages of their own: sha256, sha512,
+sha3, blake3, and sha1 and md5 for old protocols. What this package
+holds for them is Hash, the interface their hashers share, which is
+how hmac, hkdf and pbkdf2 take any of them:</p>
+<pre><code>fn fingerprint[H: hash.Hash + copyable](h: H, parts: List[string]) -&gt; string {
+    mut state = h.copy()
+    for p in parts { state.update(p) }
+    return state.sum()
+}
+fingerprint(sha256.hash, parts)</code></pre>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#max_digest_size"><code>pub let max_digest_size: size = 64</code></a></li>
+<li><a href="#max_block_size"><code>pub let max_block_size: size = 256</code></a></li>
+<li><a href="#fnv64"><code>pub fn fnv64(s: string) -&gt; u64</code></a></li>
+<li><a href="#of"><code>pub fn of[T: hashable](x: T) -&gt; u64</code></a></li>
+<li><a href="#crc32"><code>pub fn crc32(s: string) -&gt; u32</code></a></li>
+<li><a href="#crc32_update"><code>pub fn crc32_update(crc: u32, s: string) -&gt; u32</code></a></li>
+<li><a href="#crc64"><code>pub fn crc64(s: string) -&gt; u64</code></a></li>
+<li><a href="#crc64_update"><code>pub fn crc64_update(crc: u64, s: string) -&gt; u64</code></a></li>
+<li><a href="#adler32"><code>pub fn adler32(s: string) -&gt; u32</code></a></li>
+<li><a href="#adler32_update"><code>pub fn adler32_update(adler: u32, s: string) -&gt; u32</code></a></li>
+<li><a href="#Hash"><code>pub interface Hash { ... }</code></a></li>
+</ul>
+<h2>Constants</h2>
+<h3 id="max_digest_size"><a href="#max_digest_size">let max_digest_size</a></h3>
+<pre>pub let max_digest_size: size = 64</pre>
+<p>The longest digest a Hash may have, in bytes: what <code>sum_into</code>
+writes into.</p>
+<h3 id="max_block_size"><a href="#max_block_size">let max_block_size</a></h3>
+<pre>pub let max_block_size: size = 256</pre>
+<p>The largest block a Hash may work on, in bytes.</p>
+<h2>Functions</h2>
+<h3 id="fnv64"><a href="#fnv64">fn fnv64</a></h3>
+<pre>pub fn fnv64(s: string) -&gt; u64</pre>
+<p>FNV-1a, 64 bits, over the bytes of s.</p>
+<h3 id="of"><a href="#of">fn of</a></h3>
+<pre>pub fn of[T: hashable](x: T) -&gt; u64</pre>
+<p>The hash a Map would use for x. Equal values hash equally, in one
+run of the program: the hash is keyed, and the key is new in every
+process, unless DEOX_HASH_SEED fixes it (SPEC §8.2). So the
+value differs from run to run, and cannot be found by someone who
+only chooses x.</p>
+<h3 id="crc32"><a href="#crc32">fn crc32</a></h3>
+<pre>pub fn crc32(s: string) -&gt; u32</pre>
+<p>CRC-32 of the bytes of s: the IEEE 802.3 polynomial, as gzip, zip
+and PNG use it.</p>
+<h3 id="crc32_update"><a href="#crc32_update">fn crc32_update</a></h3>
+<pre>pub fn crc32_update(crc: u32, s: string) -&gt; u32</pre>
+<p>Continues a CRC-32 over more bytes: crc32_update(crc32(a), b) is
+crc32(a + b), and 0 is the CRC of nothing.</p>
+<h3 id="crc64"><a href="#crc64">fn crc64</a></h3>
+<pre>pub fn crc64(s: string) -&gt; u64</pre>
+<p>CRC-64 of the bytes of s as xz computes it (CRC-64/XZ: the ECMA-182
+polynomial, reflected).</p>
+<h3 id="crc64_update"><a href="#crc64_update">fn crc64_update</a></h3>
+<pre>pub fn crc64_update(crc: u64, s: string) -&gt; u64</pre>
+<p>Continues a CRC-64 over more bytes: crc64_update(crc64(a), b) is
+crc64(a + b), and 0 is the sum of nothing.</p>
+<h3 id="adler32"><a href="#adler32">fn adler32</a></h3>
+<pre>pub fn adler32(s: string) -&gt; u32</pre>
+<p>Adler-32 of the bytes of s (RFC 1950), the checksum of zlib.</p>
+<h3 id="adler32_update"><a href="#adler32_update">fn adler32_update</a></h3>
+<pre>pub fn adler32_update(adler: u32, s: string) -&gt; u32</pre>
+<p>Continues an Adler-32 over more bytes: adler32_update(adler32(a), b)
+is adler32(a + b), and 1 is the sum of nothing.</p>
+<h2>Types</h2>
+<h3 id="Hash"><a href="#Hash">interface Hash</a></h3>
+<pre>pub interface Hash {
+    /// Feeds data to the hash.
+    fn update(mut, data: string)
+    /// Feeds the bytes of an array or of a slice to the hash.
+    fn update_bytes(mut, data: []u8)
+    /// The digest of everything fed so far, as raw bytes. The hash is
+    /// unchanged and can take more.
+    fn sum() -&gt; string
+    /// Writes that digest to the front of out, allocating nothing,
+    /// and leaves the rest of out as it was.
+    fn sum_into(out: mut [64]u8)
+    /// The size in bytes of the blocks the hash works on, at most
+    /// max_block_size. HMAC pads its key to it.
+    fn block_size() -&gt; size
+    /// The size of the digest in bytes, at most max_digest_size.
+    fn digest_size() -&gt; size
+}</pre>
+<p>A cryptographic hash in progress, as the code that works over any
+hash sees it: HMAC, HKDF, PBKDF2, signatures. The Hasher of each
+hash package is one, and each package exports a fresh one under
+the name <code>hash</code> (<code>sha256.hash</code>, <code>sha512.hash384</code>, <code>sha3.hash512</code>)
+to stand for the function itself: a generic function takes it as
+<code>h: H</code> with <code>H: hash.Hash + copyable</code>, copies it for every hash it
+computes and never changes it. Nothing is allocated for the choice
+of hash, and the code is compiled for each hash it is used with.</p>
+<p>A value passed this way must be fresh, with nothing fed to it;
+one that has been fed is that prefix hashed before everything
+else.</p>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

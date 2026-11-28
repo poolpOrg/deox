@@ -1,6 +1,7 @@
 # Secret types: a design sketch
 
-Status: a sketch, not a decision. Nothing of it is implemented. It is
+Status: a sketch, not a decision. The first step is built (below,
+"How it would be built"); the rest is not implemented. It is
 written to find out whether the checker can hold code that handles
 keys to the rules constant-time code is written by today, so that a
 branch on a secret is a compile error rather than a finding in an
@@ -119,13 +120,13 @@ Today's code in `std/crypto/poly1305` already has the shape. With
 
 ```
 // h is below 2^130 and may still be 2^130 - 5 or more.
-mut g0 = u64.wrapping_add(h0, 5)
+let mut g0 = u64.wrapping_add(h0, 5)
 c = g0 >> 44
 g0 = g0 & mask44
-mut g1 = u64.wrapping_add(h1, c)
+let mut g1 = u64.wrapping_add(h1, c)
 c = g1 >> 44
 g1 = g1 & mask44
-mut g2 = u64.wrapping_sub(u64.wrapping_add(h2, c), 1 << 42)
+let mut g2 = u64.wrapping_sub(u64.wrapping_add(h2, c), 1 << 42)
 // All ones when g is not negative, zero when it is.
 let keep_g = u64.wrapping_sub(g2 >> 63, 1)
 h0 = subtle.select(keep_g, g0, h0)
@@ -318,6 +319,36 @@ Each step stands alone, with its own test:
    the messages; `TestSecretOps` in internal/cgen/cgen_test.go runs
    every comparison and wrapping form on secrets under both backends
    and compares with the public results.
+
+   *Done.* `Secret[T]` is `pub type Secret[T] = T` in std/prelude, so
+   both backends give it `T`'s layout with nothing added, and
+   `types.SecretElem` recognises it; `declassify` is a prelude builtin
+   whose body returns its argument. The rules are in
+   internal/checker/secret.go, called from the places in `expr.go` and
+   `stmt.go` that check operators, conversions, the wrapping forms,
+   conditions, guards, patterns, range bounds, indices, compound
+   assignments and f-strings, and from `assignable`, which takes a
+   public `T` where a `Secret[T]` is wanted. `types.IsEquatable`,
+   `IsHashable` and `IsOrdered` are false for a secret, and the checker
+   holds the `numeric` and `formattable` markers from it. A comparison
+   of secrets is a mask in the operands' type: the C backend calls
+   `dx_ct_eq_u64`, `dx_ct_lt_u64` and their 128-bit forms in
+   `deox_core.h` on keys widened to 64 or 128 bits (a signed operand
+   sign-extended with its top bit flipped, so that one unsigned
+   comparison orders both) and negates the bit; the LLVM backend emits
+   the same arithmetic in IR, with no `icmp`. `TestSecrets` holds one
+   case for each rule, each refusal with its whole message;
+   `TestSecretOps` runs every comparison, beside a secret and beside a
+   public value on either side, every wrapping form, the bitwise
+   operators, shifts, widening, truncation and a compound assignment,
+   on every integer type over pairs of edge values, under both
+   backends, against the public results. Two choices the sketch left
+   open were settled on the safe side: every division of a secret is
+   refused, by a constant power of two too (its message says the shift
+   and the mask to write), and `U(s)` of a `Secret[U]` is refused as
+   `declassify` spelled otherwise, though a wider `T(s)` is a secret.
+   Until step 3, the messages name the mask `(m & a) | (~m & b)` where
+   the sketch names `subtle.select`.
 2. **Value barriers.** `dx_ct_barrier_*` in `deox_core.h`, the inline
    assembly in the LLVM backend (`internal/cgen/llvm*.go`), at every
    mask made and taken. Test: `TestSecretNoBranch` in

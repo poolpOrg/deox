@@ -24,7 +24,7 @@ fn kind(e: pkey.Error) -> string {
 // A scalar as Wycheproof writes one, the contents of an INTEGER, at
 // the width of the curve.
 fn scalar(h: string, n: size) -> string {
-    mut s = raw(h)
+    let mut s = raw(h)
     while s.len() > n && s[0] == 0 { s = s[1..].copy() }
     return strings.repeat("\x00", n - s.len()) + s
 }
@@ -34,9 +34,9 @@ fn scalar(h: string, n: size) -> string {
 // a point at all, is an error. The one "acceptable" case is a
 // compressed point, which this takes.
 @test fn wycheproof_points() -> Result[(), pkey.Error] {
-    mut valid = 0
-    mut invalid = 0
-    mut acceptable = 0
+    let mut valid = 0
+    let mut invalid = 0
+    let mut acceptable = 0
     for line in ecpoint {
         let f = strings.split(line, " ")
         let what = f"case {f[0]} ({f[2]})"
@@ -94,7 +94,7 @@ fn scalar(h: string, n: size) -> string {
     let key = generate(P256)?
     let other = generate(P384)?
     let point = generate(P256)?.public_key()?
-    mut off = strbuf()
+    let mut off = strbuf()
     off.push(point[0..64])
     off.push_byte(point[64] ^ 1)
     for bad in [

@@ -1,8 +1,10 @@
 // The Conn, Rows, Row and Tx of this package over a driver made for
 // the test, which records what it is asked: no database is needed
-// here. std/database/sqlite's tests run the same calls against a real one.
+// here. std/database/sqlite's tests run the same calls against a real one,
+// and the example of Conn.transaction runs on sqlite, which it imports.
 
 import "context"
+import "database/sqlite"
 import dec "math/decimal"
 import "strings"
 
@@ -37,22 +39,22 @@ fn (s: own FakeStmt) drop() {
 fn (c: mut FakeConn) prepare(query: string) -> Result[DriverStmt, Error] {
     if strings.starts_with(query, "syntax") { return Err(Error{ kind: Database, code: 1, state: "42601", text: "syntax error" }) }
     c.log.prepared += 1
-    mut names = List[string]()
-    mut i: size = 0
+    let mut names = List[string]()
+    let mut i: size = 0
     while i < query.len() {
         if query[i] == '?' {
             names.push("")
         } else if query[i] == ':' {
-            mut j = i + 1
+            let mut j = i + 1
             while j < query.len() && query[j] >= 'a' && query[j] <= 'z' { j += 1 }
             names.push(query[i + 1..j].copy())
         }
         i += 1
     }
-    mut total = 0
+    let mut total = 0
     if strings.starts_with(query, "echo") { total = 1 }
     if strings.starts_with(query, "count ") { total = strings.parse_int(query[6..]) or 0 }
-    mut bound = List[Value]()
+    let mut bound = List[Value]()
     for _ in 0..names.len() { bound.push(Null) }
     return Ok(FakeStmt{ log: c.log.copy(), query: query.copy(), names: names, bound: bound, at: 0, total: total, started: false })
 }
@@ -90,7 +92,7 @@ fn (s: mut FakeStmt) step(ctx: Option[context.Context]) -> Result[bool, Error] {
     }
     if !s.started {
         s.started = true
-        mut line = strbuf()
+        let mut line = strbuf()
         line.push(s.query)
         for i in 0..s.bound.len() { line.push(f" {shown(s.bound[i])}") }
         s.log.lines.push(line.into_string())
@@ -169,7 +171,7 @@ fn joined(log: ref mut Log) -> string {
     assert(outcome(db.exec_named("update :name :id", [named("id", int(5))])) == "arguments", "one missing")
     assert(outcome(db.exec_named("update :id", [named("nope", int(5))])) == "arguments", "one unknown")
     assert(outcome(db.exec_named("update :id", [named("id", int(5)), named("id", int(6))])) == "arguments", "one twice")
-    mut rows = db.query_named("echo :b :a", [named("a", int(1)), named("b", int(2))])?
+    let mut rows = db.query_named("echo :b :a", [named("a", int(1)), named("b", int(2))])?
     let row = rows.next()? or panic("a row")
     assert((row.int_by("a") or 0) == 1 && (row.int_by("B") or 0) == 2 && outcome(row.int_by("c")) == "column", "columns by name, whatever the case")
     return Ok
@@ -177,13 +179,13 @@ fn joined(log: ref mut Log) -> string {
 
 @test fn rows_and_typed_columns() -> Result[(), Error] {
     let (db, _) = fake()
-    mut rows = db.query("count 3", [])?
+    let mut rows = db.query("count 3", [])?
     assert(rows.columns().len() == 1 && rows.columns()[0] == "C0", "the names of the columns")
-    mut seen = List[i64]()
+    let mut seen = List[i64]()
     while let Some(row) = rows.next()? { seen.push(row.int(0)?) }
     assert(seen.len() == 3 && seen[0] == 1 && seen[2] == 3, "one row at a time")
     assert(outcome(rows.next()) == "ok", "and None for good after the last")
-    mut again = db.query("count 5", [])?
+    let mut again = db.query("count 5", [])?
     assert((again.collect()?).len() == 5, "collect")
 
     let price = dec.parse("19.99") or dec.zero()
@@ -215,8 +217,8 @@ fn joined(log: ref mut Log) -> string {
     for i in 0..10 { discard db.exec("insert ?", [int(i)])? }
     assert(log.prepared == 1 && db.cached_statements() == 1, "prepared once, run ten times")
     // Two Rows over one text: the second gets a statement of its own.
-    mut a = db.query("count 2", [])?
-    mut b = db.query("count 2", [])?
+    let mut a = db.query("count 2", [])?
+    let mut b = db.query("count 2", [])?
     assert(log.prepared == 3, "a busy statement is not reused")
     assert((a.next()? or panic("row")).int(0)? == 1 && (b.next()? or panic("row")).int(0)? == 1 && (a.next()? or panic("row")).int(0)? == 2, "and the two do not disturb each other")
     db.set_statement_cache(2)
@@ -229,7 +231,7 @@ fn joined(log: ref mut Log) -> string {
     assert(db.cached_statements() == 0, "and none are kept at 0")
     let st = db.prepare("echo ?")?
     assert(st.param_count() == 1, "a statement to keep")
-    mut rows = st.query([int(1)])?
+    let mut rows = st.query([int(1)])?
     assert(outcome(st.exec([int(2)])) == "arguments", "is one Rows at a time")
     discard rows.next()?
     return Ok
@@ -238,7 +240,7 @@ fn joined(log: ref mut Log) -> string {
 @test fn everything_is_freed() -> Result[(), Error] {
     let (db, log) = fake()
     discard db.exec("insert ?", [int(1)])?
-    mut rows = db.query("count 2", [])?
+    let mut rows = db.query("count 2", [])?
     discard rows.next()?
     let st = db.prepare("echo ?")?
     db.close()
@@ -305,7 +307,7 @@ fn nested_count(db: Conn) -> Result[size, Error] {
 
 @test fn savepoints_nest() -> Result[(), Error] {
     let (db, log) = fake()
-    mut reached = 0
+    let mut reached = 0
     db.transaction(fn(tx) {
         discard tx.exec("a", [])?
         tx.nested(fn(sp) {
@@ -330,7 +332,7 @@ fn nested_count(db: Conn) -> Result[size, Error] {
     let (db, _) = fake()
     let ctx = context.with_cancel(context.background())
     discard db.exec_ctx(ctx, "insert ?", [int(1)])?
-    mut rows = db.query_ctx(ctx, "count 3", [])?
+    let mut rows = db.query_ctx(ctx, "count 3", [])?
     discard rows.next()?
     ctx.cancel()
     assert(outcome(rows.next()) == "cancelled" && outcome(db.exec_ctx(ctx, "insert ?", [int(1)])) == "cancelled", "between rows, and before a statement")

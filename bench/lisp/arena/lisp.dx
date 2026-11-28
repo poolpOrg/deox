@@ -42,8 +42,8 @@ fn show(v: borrow Value) -> string {
         Bool(b)         => if b { "#t" } else { "#f" }
         Nil             => "()"
         Pair(_, _)      => {
-            mut parts = List[string]()
-            mut at = v
+            let mut parts = List[string]()
+            let mut at = v
             while let Pair(x, rest) = at {
                 parts.push(show(x))
                 at = rest
@@ -60,8 +60,8 @@ fn show(v: borrow Value) -> string {
 
 fn tokenize(src: string) -> List[string] {
     let spaced = strings.replace(strings.replace(src, "(", " ( "), ")", " ) ")
-    mut out = List[string]()
-    mut it = strings.fields(spaced)
+    let mut out = List[string]()
+    let mut it = strings.fields(spaced)
     while let Some(t) = it.next() { out.push(t) }
     return out
 }
@@ -98,7 +98,7 @@ fn parse_list(a: arena.Arena, tokens: List[string], pos: mut size) -> borrow Val
 // ---- environments
 
 fn lookup(env: borrow Env, name: string) -> Option[borrow Value] {
-    mut b = env.vars
+    let mut b = env.vars
     while let Some(x) = b {
         if x.name == name { return Some(x.value) }
         b = x.next
@@ -124,8 +124,8 @@ fn fail(a: arena.Arena, msg: own string) -> borrow Value {
 }
 
 fn nth(v: borrow Value, n: int) -> Option[borrow Value] {
-    mut at = v
-    mut i = 0
+    let mut at = v
+    let mut i = 0
     while let Pair(x, rest) = at {
         if i == n { return Some(x) }
         i += 1
@@ -135,8 +135,8 @@ fn nth(v: borrow Value, n: int) -> Option[borrow Value] {
 }
 
 fn length(v: borrow Value) -> int {
-    mut n = 0
-    mut at = v
+    let mut n = 0
+    let mut at = v
     while let Pair(_, rest) = at {
         n += 1
         at = rest
@@ -146,9 +146,9 @@ fn length(v: borrow Value) -> int {
 
 fn apply_builtin(a: arena.Arena, name: string, args: borrow Value) -> borrow Value {
     if name == "+" || name == "*" || name == "-" {
-        mut acc = if name == "*" { 1 } else { 0 }
-        mut first = true
-        mut at = args
+        let mut acc = if name == "*" { 1 } else { 0 }
+        let mut first = true
+        let mut at = args
         while let Pair(x, rest) = at {
             let n = match x {
                 Num(n) => n
@@ -267,8 +267,8 @@ fn eval(a: arena.Arena, expr: borrow Value, env: borrow Env) -> borrow Value {
                     return a.make(Lambda(params: params, body: body, env: env))
                 }
                 if form == "begin" {
-                    mut last = a.make(Nil)
-                    mut at = rest
+                    let mut last = a.make(Nil)
+                    let mut at = rest
                     while let Pair(x, more) = at {
                         last = eval(a, x, env)
                         if let Fail(_) = last { return last }
@@ -289,8 +289,8 @@ fn eval(a: arena.Arena, expr: borrow Value, env: borrow Env) -> borrow Value {
                         return fail(a, f"expected {length(params)} arguments, got {length(args)}")
                     }
                     let frame = child_env(a, closed)
-                    mut p = params
-                    mut v = args
+                    let mut p = params
+                    let mut v = args
                     while let Pair(name, more) = p {
                         if let Pair(x, vs) = v {
                             if let Sym(s) = name { define(a, frame, s, x) }
@@ -320,8 +320,8 @@ fn run(src: string) -> string {
     with a = arena.new() {
         let env = global_env(a)
         let tokens = tokenize(src)
-        mut pos: size = 0
-        mut last = ""
+        let mut pos: size = 0
+        let mut last = ""
         while pos < tokens.len() {
             let expr = parse(a, tokens, &pos)
             if let Fail(_) = expr { return show(expr) }

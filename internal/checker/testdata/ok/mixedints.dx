@@ -1,0 +1,46 @@
+// Integers of different types compare by value, an offset indexes and
+// slices, and a size moves by an offset (SPEC §4.3).
+
+fn yes(b: bool) -> string {
+    if b { return "y" }
+    return "n"
+}
+
+fn main() {
+    let xs = List.filled(4, 0)
+    let neg: offset = -1
+    let two: offset = 2
+    let n: int = -5
+    let big: u64 = u64.max
+    let small: i8 = -128
+    let huge: u128 = u128.max
+    let low: i64 = i64.min
+    let wide: i128 = -3
+    // A negative value is below every size, and no conversion wraps it.
+    print(f"{yes(neg < xs.len())} {yes(two < xs.len())} {yes(n < xs.len())} {yes(xs.len() > neg)}")
+    print(f"{yes(small < big)} {yes(big > small)} {yes(small == big)} {yes(small != big)}")
+    print(f"{yes(low < huge)} {yes(huge > low)} {yes(huge <= low)} {yes(low >= huge)}")
+    let one: i64 = 1
+    let unit: u128 = 1
+    print(f"{yes(one == unit)} {yes(unit <= one)} {yes(wide < unit)} {yes(wide < big)}")
+    let b: u8 = 200
+    let c: i16 = 200
+    print(f"{yes(b == c)} {yes(c >= b)}")
+    // An offset indexes and slices.
+    let mut ys = List[int]()
+    for i in 0..5 { ys.push(i * 10) }
+    print(f"{ys[two]} {ys[two..two + 2].len()}")
+    // A size moved by an offset is a size.
+    let at: size = 3
+    print(f"{at + two} {at + neg} {at - two} {at - neg}")
+    let mut pos: size = 1
+    pos += two
+    pos -= neg
+    pos += neg
+    print(f"{pos} {ys[at + neg]}")
+    if two >= 0 && two < ys.len() { print(f"{ys[two]}") }
+    // The extremes: offset.min moves a size by 2^63 either way.
+    let half: size = 1 << 63
+    let zero: size = 0
+    print(f"{half + offset.min} {zero - offset.min} {yes(offset.min < zero)} {yes(offset.max < half)}")
+}

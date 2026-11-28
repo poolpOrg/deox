@@ -31,9 +31,9 @@ fn classify(code: int) -> string {
 }
 
 fn loops(n: size) -> size {
-    mut total: size = 0
+    let mut total: size = 0
     for i in 0..n { total += i }
-    mut k = 0
+    let mut k = 0
     while k < 10 { k += 1 }
 
     outer:
@@ -49,7 +49,7 @@ fn loops(n: size) -> size {
 
 fn values() {
     let p = Point{ x: 1.0, y: 2.0 }
-    mut q = Point{ x: 0.0, y: 0.0 }
+    let mut q = Point{ x: 0.0, y: 0.0 }
     q.scale(2.0)
     let (a, b) = q.into_tuple()
     let sign = if p.x < 0.0 { -1 } else { 1 }

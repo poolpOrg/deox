@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>path/winpath · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package winpath</h1>
+<p><code>import &quot;path/winpath&quot;</code></p>
+<p>Windows paths, as strings; nothing here touches the file system, so
+it works the same on every system and a program on Linux can take a
+Windows path apart.</p>
+<p>A Windows path may begin with a volume: a drive (<code>C:</code>), a share
+(<code>\\host\share</code>), or a device (<code>\\.\NUL</code>, <code>\\?\C:</code>). Its elements are
+separated by backslashes or by slashes, and what these functions
+return has backslashes. Letters are compared without regard to case
+where Windows does (ASCII letters here).</p>
+<p>The rules are those of Go&#39;s path/filepath on Windows, which is where
+they differ from <code>path</code>: join cleans its result and an element that
+begins with a separator does not start over; dir cleans too; split
+keeps the separator on the directory; base of &#34;&#34; is &#34;.&#34;.</p>
+<pre><code>winpath.clean(r&#34;C:\a\.\b\..\c&#34;)          // C:\a\c
+winpath.join(r&#34;C:\Windows&#34;, &#34;System32&#34;)  // C:\Windows\System32
+winpath.volume(&#34;//host/share/x&#34;)         // \\host\share
+winpath.is_abs(r&#34;C:x&#34;)                   // false: relative to the drive&#39;s directory</code></pre>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#is_sep"><code>pub fn is_sep(c: u8) -&gt; bool</code></a></li>
+<li><a href="#volume"><code>pub fn volume(p: string) -&gt; string</code></a></li>
+<li><a href="#from_slash"><code>pub fn from_slash(p: string) -&gt; string</code></a></li>
+<li><a href="#to_slash"><code>pub fn to_slash(p: string) -&gt; string</code></a></li>
+<li><a href="#is_abs"><code>pub fn is_abs(p: string) -&gt; bool</code></a></li>
+<li><a href="#clean"><code>pub fn clean(p: string) -&gt; string</code></a></li>
+<li><a href="#join"><code>pub fn join(elems: ..string) -&gt; string</code></a></li>
+<li><a href="#base"><code>pub fn base(p: string) -&gt; string</code></a></li>
+<li><a href="#dir"><code>pub fn dir(p: string) -&gt; string</code></a></li>
+<li><a href="#split"><code>pub fn split(p: string) -&gt; (string, string)</code></a></li>
+<li><a href="#ext"><code>pub fn ext(p: string) -&gt; string</code></a></li>
+<li><a href="#rel"><code>pub fn rel(base_dir: string, target: string) -&gt; Option[string]</code></a></li>
+</ul>
+<h2>Functions</h2>
+<h3 id="is_sep"><a href="#is_sep">fn is_sep</a></h3>
+<pre>pub fn is_sep(c: u8) -&gt; bool</pre>
+<p>Whether c separates the elements of a path: a backslash or a slash.</p>
+<h3 id="volume"><a href="#volume">fn volume</a></h3>
+<pre>pub fn volume(p: string) -&gt; string</pre>
+<p>The volume p begins with, with backslashes: <code>C:</code> of <code>C:\x</code>,
+<code>\\host\share</code> of <code>//host/share/x</code>, <code>\\?\C:</code> of <code>\\?\C:\x</code>; &#34;&#34; when
+p has none.</p>
+<h3 id="from_slash"><a href="#from_slash">fn from_slash</a></h3>
+<pre>pub fn from_slash(p: string) -&gt; string</pre>
+<p>p with every slash made a backslash.</p>
+<h3 id="to_slash"><a href="#to_slash">fn to_slash</a></h3>
+<pre>pub fn to_slash(p: string) -&gt; string</pre>
+<p>p with every backslash made a slash.</p>
+<h3 id="is_abs"><a href="#is_abs">fn is_abs</a></h3>
+<pre>pub fn is_abs(p: string) -&gt; bool</pre>
+<p>Whether p names the same file whatever the current directory and
+the current drive are: a drive followed by a separator, or a share
+or device. <code>C:x</code> is relative to the directory of drive C, and <code>\x</code>
+to the current drive: neither is absolute.</p>
+<h3 id="clean"><a href="#clean">fn clean</a></h3>
+<pre>pub fn clean(p: string) -&gt; string</pre>
+<p>The shortest equivalent path, with backslashes: repeated
+separators, <code>.</code> elements and <code>..</code> elements folded away, the volume
+kept as it is. A <code>..</code> that would climb above a root is dropped; one
+that leads out of a relative path stays. &#34;.&#34; for an empty result,
+after the volume if there is one: <code>C:</code> cleans to <code>C:.</code>.</p>
+<p>A relative result whose first element holds a colon, and that the
+cleaning brought to the front (<code>a\..\c:</code>), is given a leading <code>.\</code>,
+so that cleaning never turns part of a path into a drive; likewise
+<code>\??</code>, which Windows reads as a device, gets <code>\.</code> before it.</p>
+<h3 id="join"><a href="#join">fn join</a></h3>
+<pre>pub fn join(elems: ..string) -&gt; string</pre>
+<p>Joins any number of elements with backslashes and cleans the
+result; an empty element is ignored, and &#34;&#34; is returned when all
+are. A list is spread: join(..parts).</p>
+<h3 id="base"><a href="#base">fn base</a></h3>
+<pre>pub fn base(p: string) -&gt; string</pre>
+<p>The last element of p, trailing separators and the volume set
+aside; <code>\</code> when nothing is left of p but those, &#34;.&#34; for &#34;&#34;.</p>
+<h3 id="dir"><a href="#dir">fn dir</a></h3>
+<pre>pub fn dir(p: string) -&gt; string</pre>
+<p>Everything but the last element, cleaned, with the volume in front
+as it was written; &#34;.&#34; when there is nothing else.</p>
+<h3 id="split"><a href="#split">fn split</a></h3>
+<pre>pub fn split(p: string) -&gt; (string, string)</pre>
+<p>p cut after its last separator: the directory, with that separator,
+and the file. A path with no separator after its volume is all
+file, but for the volume.</p>
+<h3 id="ext"><a href="#ext">fn ext</a></h3>
+<pre>pub fn ext(p: string) -&gt; string</pre>
+<p>The extension of the last element: from its last dot on; &#34;&#34; when
+it has none.</p>
+<h3 id="rel"><a href="#rel">fn rel</a></h3>
+<pre>pub fn rel(base_dir: string, target: string) -&gt; <a href="prelude.html#Option">Option</a>[string]</pre>
+<p>target relative to base_dir, both cleaned: joined to base_dir it
+names what target names. None when that cannot be known without the
+current directory or drive: one is rooted and the other is not, the
+volumes differ, or base_dir begins with a <code>..</code> that target does not
+share. Names are compared without regard to case.</p>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

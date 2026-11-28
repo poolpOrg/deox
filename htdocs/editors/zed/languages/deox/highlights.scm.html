@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>editors/zed/languages/deox/highlights.scm · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../../../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../../../../index.html"><img src="../../../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../../../index.html#features">Features</a>
+    <a href="../../../../personas.html">Who for</a>
+    <a href="../../../../docs/README.html">Docs</a>
+    <a href="../../../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../../../index.html">deox</a> › editors › zed › languages › deox › <b>highlights.scm</b></nav>
+<main>
+<pre class="code source">; Highlights for deoxlang. Where two patterns match a node the later
+; one wins, so the general ones come first.
+
+; ---------------------------------------------------------------------
+; Names
+
+(identifier) @variable
+
+; A capitalised name in an expression is a type or a variant: Point{..},
+; Shape.Circle(..), List[int]().
+((identifier) @type
+  (#match? @type "^[A-Z]"))
+
+((binding_pattern) @variable)
+
+((binding_pattern) @constructor
+  (#match? @constructor "^[A-Z]"))
+
+(type_identifier) @type
+
+(field_identifier) @property
+
+((selector_expression
+  field: (field_identifier) @constructor)
+  (#match? @constructor "^[A-Z]"))
+
+(tuple_index) @number
+
+; The numeric and built-in types, also where they convert: u8(x), u32.max.
+((type_identifier) @type.builtin
+  (#any-of? @type.builtin
+    "int" "uint" "size" "offset"
+    "i8" "i16" "i32" "i64" "i128"
+    "u8" "u16" "u32" "u64" "u128"
+    "f32" "f64" "bool" "rune" "string" "bytes" "strbuf"))
+
+((identifier) @type.builtin
+  (#any-of? @type.builtin
+    "int" "uint" "size" "offset"
+    "i8" "i16" "i32" "i64" "i128"
+    "u8" "u16" "u32" "u64" "u128"
+    "f32" "f64" "bool" "rune" "string" "bytes" "strbuf"))
+
+(qualified_type
+  path: (identifier) @module)
+
+(qualified_identifier
+  path: (identifier) @type)
+
+(qualified_identifier
+  name: (identifier) @constructor)
+
+(variant_pattern
+  variant: (identifier) @constructor)
+
+(struct_pattern
+  type: (identifier) @type)
+
+(enum_variant
+  name: (identifier) @constructor)
+
+((identifier) @constructor
+  (#any-of? @constructor "Some" "None" "Ok" "Err"))
+
+((binding_pattern) @constructor
+  (#any-of? @constructor "None"))
+
+(import_declaration
+  alias: (identifier) @module)
+
+; ---------------------------------------------------------------------
+; Functions
+
+(call_expression
+  function: (identifier) @function)
+
+(call_expression
+  function: (selector_expression
+    field: (field_identifier) @function.method))
+
+; Type(x), Shape.Circle(r: 1.0): a conversion or a variant, not a call.
+((call_expression
+  function: (identifier) @type)
+  (#match? @type "^[A-Z]"))
+
+((call_expression
+  function: (selector_expression
+    field: (field_identifier) @constructor))
+  (#match? @constructor "^[A-Z]"))
+
+((call_expression
+  function: (identifier) @constructor)
+  (#any-of? @constructor "Some" "Ok" "Err"))
+
+((call_expression
+  function: (identifier) @function.builtin)
+  (#any-of? @function.builtin "print" "panic" "close" "swap" "replace"))
+
+((call_expression
+  function: (identifier) @type.builtin)
+  (#any-of? @type.builtin
+    "int" "uint" "size" "offset"
+    "i8" "i16" "i32" "i64" "i128"
+    "u8" "u16" "u32" "u64" "u128"
+    "f32" "f64" "bool" "rune" "string" "bytes" "strbuf"))
+
+(function_declaration
+  name: (identifier) @function)
+
+(function_declaration
+  receiver: (receiver)
+  name: (identifier) @function.method)
+
+(function_declaration
+  owner: (type_identifier)
+  name: (identifier) @function.method)
+
+(parameter
+  name: (identifier) @variable.parameter)
+
+(closure_parameter
+  name: (identifier) @variable.parameter)
+
+(function_type_parameter
+  name: (identifier) @variable.parameter)
+
+(named_argument
+  name: (identifier) @variable.parameter)
+
+(with_binding
+  name: (identifier) @variable)
+
+(from_clause
+  source: (identifier) @variable.parameter)
+
+; ---------------------------------------------------------------------
+; Attributes and labels
+
+(attribute
+  "@" @attribute
+  name: (identifier) @attribute)
+
+(label) @label
+
+; ---------------------------------------------------------------------
+; Literals
+
+(integer_literal) @number
+(float_literal) @number
+(boolean_literal) @boolean
+(nil_literal) @constant.builtin
+(rune_literal) @character
+
+(string_literal) @string
+(raw_string_literal) @string
+(fstring_literal) @string
+(escape_sequence) @string.escape
+(format_spec) @string.special
+
+(import_declaration
+  path: (string_literal) @string.special)
+
+(link_declaration
+  library: (string_literal) @string.special)
+
+; ---------------------------------------------------------------------
+; Comments
+
+(comment) @comment
+(shebang) @keyword.directive
+
+((comment) @comment.documentation
+  (#match? @comment.documentation "^///([^/]|$)"))
+
+; ---------------------------------------------------------------------
+; Keywords
+
+[
+  "fn"
+  "let"
+  "struct"
+  "enum"
+  "interface"
+  "type"
+  "extern"
+  "unsafe"
+  "chan"
+  "ref"
+  "mut"
+  "weak"
+  "with"
+  "where"
+  "from"
+  "in"
+  "defer"
+  "errdefer"
+  "discard"
+  "spawn"
+] @keyword
+
+[
+  "import"
+  "link"
+] @keyword.import
+
+[
+  "if"
+  "else"
+  "match"
+  "select"
+  "case"
+  "default"
+] @keyword.conditional
+
+[
+  "for"
+  "while"
+  "loop"
+  "break"
+  "continue"
+] @keyword.repeat
+
+"return" @keyword.return
+
+"or" @keyword.operator
+
+(visibility_modifier) @keyword.modifier
+(mode) @keyword.modifier
+(subject_mode) @keyword.modifier
+(borrow_modifier) @keyword.modifier
+
+(wildcard_pattern) @variable.builtin
+
+; ---------------------------------------------------------------------
+; Operators and punctuation
+
+[
+  "+" "-" "*" "/" "%"
+  "&lt;&lt;" "&gt;&gt;" "&amp;" "|" "^" "~"
+  "!" "&amp;&amp;" "||"
+  "==" "!=" "&lt;" "&lt;=" "&gt;" "&gt;="
+  "=" ":="
+  "+=" "-=" "*=" "/=" "%=" "&lt;&lt;=" "&gt;&gt;=" "&amp;=" "|=" "^="
+  "&lt;-" "-&gt;" "=&gt;" ".." "..=" "?"
+] @operator
+
+(at_pattern
+  "@" @operator)
+
+(variadic_marker) @punctuation.special
+
+[ "(" ")" "[" "]" "{" "}" ] @punctuation.bracket
+
+[ "," "." ":" ";" ] @punctuation.delimiter
+
+; The braces of an f-string's interpolation, after the brackets above.
+(interpolation
+  "{" @punctuation.special
+  "}" @punctuation.special)
+
+(interpolation
+  ":" @punctuation.special)
+
+(variadic_modifier) @operator
+</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../../../main.js" defer></script>
+</body>
+</html>

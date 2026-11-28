@@ -8,15 +8,15 @@
 // with paths relative to the page:
 //
 //	```dx file=code/01_hello.dx        the whole file, byte for byte; it must check
-//	```dx part=code/11_urlcheck.dx     a run of whole lines of the file
-//	```dx fails=code/04_moved.dx       the whole file; it must not check, and the
+//	```dx part=code/14_urlcheck.dx     a run of whole lines of the file
+//	```dx fails=code/07_moved.dx       the whole file; it must not check, and the
 //	                                   next block, ```text error, is what the
 //	                                   compiler prints for it
 //	```dx fragment                     a sketch that is not compiled
-//	```text output=code/02_values.dx   what the built program prints (args=... are
+//	```text output=code/05_control.dx  what the built program prints (args=... are
 //	                                   its arguments)
-//	```text stderr=code/02_overflow.dx what a program that fails prints on standard error
-//	```text test=code/09_modules/textkit/slug   what deox test prints, times aside
+//	```text stderr=code/04_overflow.dx what a program that fails prints on standard error
+//	```text test=code/12_modules/textkit/slug   what deox test prints, times aside
 //	```text git=deox.sum             a file deox get writes for the git example
 //
 // A file that sits in a package directory of its own, below a code/

@@ -70,20 +70,20 @@ fn is_scheme_rune(r: rune, first: bool) -> bool {
 /// optional, so are the authority and every part after it.
 pub fn parse(s: string) -> Result[Url, Error] {
     if s.len() == 0 { return Err(Empty) }
-    mut rest = s.copy()
-    mut fragment = ""
+    let mut rest = s.copy()
+    let mut fragment = ""
     match strings.index(rest, "#") {
         Some(i) => { fragment = rest[i + 1..].copy(); rest = rest[..i].copy() }
         None    => { }
     }
-    mut query = ""
+    let mut query = ""
     match strings.index(rest, "?") {
         Some(i) => { query = rest[i + 1..].copy(); rest = rest[..i].copy() }
         None    => { }
     }
-    mut scheme = ""
+    let mut scheme = ""
     {
-        mut i: size = 0
+        let mut i: size = 0
         while i < rest.len() {
             let r = rune(rest[i])
             if r == ':' {
@@ -100,11 +100,11 @@ pub fn parse(s: string) -> Result[Url, Error] {
             i += 1
         }
     }
-    mut user = ""
-    mut host = ""
-    mut port = 0
+    let mut user = ""
+    let mut host = ""
+    let mut port = 0
     if strings.starts_with(rest, "//") {
-        mut authority = rest[2..].copy()
+        let mut authority = rest[2..].copy()
         rest = ""
         match strings.index(authority, "/") {
             Some(i) => { rest = authority[i..].copy(); authority = authority[..i].copy() }
@@ -147,7 +147,7 @@ pub fn parse(s: string) -> Result[Url, Error] {
 // after a percent sign. Whether the groups add up is the resolver's
 // business.
 fn is_ipv6_literal(s: string) -> bool {
-    mut colons = 0
+    let mut colons = 0
     for i in 0..s.len() {
         let b = s[i]
         if b == '%' { return colons > 0 && i + 1 < s.len() }
@@ -174,7 +174,7 @@ fn parse_port(s: string) -> Result[int, Error] {
 /// and the fragment what could not stand in a URL: spaces, control
 /// characters and bytes past ASCII.
 pub fn (u: Url) to_string() -> string {
-    mut sb = strbuf()
+    let mut sb = strbuf()
     if u.scheme.len() > 0 {
         sb.push(u.scheme)
         sb.push(":")
@@ -205,12 +205,12 @@ pub fn (u: Url) to_string() -> string {
 // ASCII is percent-encoded, so that no URL written out can end the
 // line or the word it is written into.
 fn as_written(s: string) -> string {
-    mut clean = true
+    let mut clean = true
     for i in 0..s.len() {
         if s[i] <= 0x20 || s[i] >= 0x7f { clean = false; break }
     }
     if clean { return s.copy() }
-    mut sb = strbuf()
+    let mut sb = strbuf()
     for i in 0..s.len() {
         let b = s[i]
         if b <= 0x20 || b >= 0x7f {
@@ -247,7 +247,7 @@ pub fn (u: Url) host_port() -> string {
 /// spaces, control characters and bytes past ASCII, which are escaped
 /// too: the result is one word whatever the URL held.
 pub fn (u: Url) request_uri() -> string {
-    mut out = if u.path.len() == 0 { "/" } else { escape_path(u.path) }
+    let mut out = if u.path.len() == 0 { "/" } else { escape_path(u.path) }
     if u.query.len() > 0 { out = out + "?" + as_written(u.query) }
     return out
 }
@@ -269,7 +269,7 @@ pub fn (u: Url) query_get(key: string) -> Option[string] {
 /// Decodes a query string into its pairs; malformed escapes are kept
 /// as written.
 pub fn parse_query(q: string) -> List[(string, string)] {
-    mut out = List[(string, string)]()
+    let mut out = List[(string, string)]()
     if q.len() == 0 { return out }
     for part in strings.split(q, "&") {
         if part.len() == 0 { continue }
@@ -283,7 +283,7 @@ pub fn parse_query(q: string) -> List[(string, string)] {
 
 /// Pairs joined as a query string, with every key and value escaped.
 pub fn encode_query(pairs: List[(string, string)]) -> string {
-    mut sb = strbuf()
+    let mut sb = strbuf()
     for (k, v) in pairs {
         if sb.len() > 0 { sb.push("&") }
         sb.push(query_escape(k))
@@ -297,7 +297,7 @@ pub fn encode_query(pairs: List[(string, string)]) -> string {
 /// or a client a redirect: absolute references replace it, others
 /// replace from the authority, the path or the query down.
 pub fn (u: Url) resolve(reference: string) -> Result[Url, Error] {
-    mut out = parse(reference)?
+    let mut out = parse(reference)?
     if out.scheme.len() > 0 { return Ok(out) }
     out.scheme = u.scheme.copy()
     if out.host.len() > 0 { return Ok(out) }
@@ -310,7 +310,7 @@ pub fn (u: Url) resolve(reference: string) -> Result[Url, Error] {
         return Ok(out)
     }
     if !strings.starts_with(out.path, "/") {
-        mut base = u.path.copy()
+        let mut base = u.path.copy()
         match strings.last_index(base, "/") {
             Some(i) => { base = base[..i + 1].copy() }
             None    => { base = "/" }
@@ -322,7 +322,7 @@ pub fn (u: Url) resolve(reference: string) -> Result[Url, Error] {
 }
 
 fn remove_dot_segments(p: string) -> string {
-    mut parts = List[string]()
+    let mut parts = List[string]()
     let segs = strings.split(p, "/")
     for i in 0..segs.len() {
         let seg = segs.get(i) or ""
@@ -357,7 +357,7 @@ fn hexval(r: rune) -> Option[int] {
 }
 
 fn escape_with(s: string, keep: string, plus: bool) -> string {
-    mut sb = strbuf()
+    let mut sb = strbuf()
     for i in 0..s.len() {
         let b = s[i]
         let r = rune(b)
@@ -396,8 +396,8 @@ pub fn query_escape(s: string) -> string {
 
 fn unescape_with(s: string, plus: bool) -> Result[string, Error] {
     if !strings.contains(s, "%") && !(plus && strings.contains(s, "+")) { return Ok(s.copy()) }
-    mut sb = strbuf()
-    mut i: size = 0
+    let mut sb = strbuf()
+    let mut i: size = 0
     while i < s.len() {
         let b = s[i]
         if b == 37 {

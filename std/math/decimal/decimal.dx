@@ -184,7 +184,7 @@ pub fn from_u128(x: u128) -> Result[Decimal, Error] {
 /// Overflow when the coefficient has more than 38 digits or the scale
 /// is above 38.
 pub fn from_parts(coeff: i128, scale: u32) -> Result[Decimal, Error] {
-    mut m = u128.truncate(coeff)
+    let mut m = u128.truncate(coeff)
     if coeff < 0 { m = u128.wrapping_sub(0, m) }
     if m >= limit || scale > 38 { return Err(Overflow) }
     return Ok(make(coeff < 0, m, scale))
@@ -214,7 +214,7 @@ fn rounds_away(mode: Rounding, odd: bool, half: int, exact: bool, neg: bool) -> 
 fn round_div(num: u128, den: u128, neg: bool, mode: Rounding) -> u128 {
     let q = num / den
     let r = num % den
-    mut half = 0
+    let mut half = 0
     // r against den - r is 2r against den, without the overflow.
     if r > den - r {
         half = 1
@@ -246,8 +246,8 @@ fn round_div_big(num: bigint.Int, den: bigint.Int, neg: bool, mode: Rounding) ->
 // at the end of the fraction are dropped while there are too many
 // digits, and what still does not fit is Overflow.
 fn fit(neg: bool, m: bigint.Int, scale: u64) -> Result[Decimal, Error] {
-    mut v = m.copy()
-    mut s = scale
+    let mut v = m.copy()
+    let mut s = scale
     let ten = bigint.from_u64(10)
     let top = big(limit)
     while s > 0 && (s > 38 || v.compare(top) >= 0) {
@@ -311,8 +311,8 @@ pub fn (d: Decimal) abs() -> Decimal {
 /// d without the zeros at the end of its fraction: 1.500 becomes 1.5
 /// and 2.00 becomes 2. The value is the same.
 pub fn (d: Decimal) normalize() -> Decimal {
-    mut c = d.coeff
-    mut s = d.scale
+    let mut c = d.coeff
+    let mut s = d.scale
     if c == 0 { return zero() }
     while s > 0 && c % 10 == 0 {
         c = c / 10
@@ -338,7 +338,7 @@ fn aligned(a: Decimal, b: Decimal) -> Option[(u128, u128, u32)] {
 
 // The same over integers of any size.
 fn aligned_big(a: Decimal, b: Decimal) -> (bigint.Int, bigint.Int, u32) {
-    mut s = a.scale
+    let mut s = a.scale
     if b.scale > s { s = b.scale }
     return (big(a.coeff).mul(big_pow10(s - a.scale)), big(b.coeff).mul(big_pow10(s - b.scale)), s)
 }
@@ -586,7 +586,7 @@ fn float_digits(x: f64, p: int) -> string {
 /// even. NotFinite for a NaN or an infinity; Overflow from 10^38 up.
 pub fn from_f64(x: f64) -> Result[Decimal, Error] {
     if math.is_nan(x) || math.is_inf(x) { return Err(NotFinite) }
-    mut text = float_digits(x, 16)
+    let mut text = float_digits(x, 16)
     for p in 0..16 {
         let t = float_digits(x, p)
         if (strings.parse_float(t) or 0.0) == x {
@@ -618,23 +618,23 @@ pub fn parse(s: string) -> Result[Decimal, Error] {
 let exponent_cap: int = 100000
 
 fn parse_rounding(s: string, round: bool) -> Result[Decimal, Error] {
-    mut i: size = 0
+    let mut i: size = 0
     let n = s.len()
-    mut neg = false
+    let mut neg = false
     if i < n && (s[i] == '-' || s[i] == '+') {
         neg = s[i] == '-'
         i += 1
     }
     // The coefficient: its first 38 digits past the leading zeros, how
     // many more there were, and whether any of those was not a zero.
-    mut coeff: u128 = 0
-    mut kept: int = 0
-    mut dropped: int = 0
-    mut dropped_nonzero = false
-    mut first_dropped: u8 = 0
-    mut frac: int = 0
-    mut seen_point = false
-    mut digits: size = 0
+    let mut coeff: u128 = 0
+    let mut kept: int = 0
+    let mut dropped: int = 0
+    let mut dropped_nonzero = false
+    let mut first_dropped: u8 = 0
+    let mut frac: int = 0
+    let mut seen_point = false
+    let mut digits: size = 0
     while i < n {
         let b = s[i]
         if b == '.' {
@@ -660,10 +660,10 @@ fn parse_rounding(s: string, round: bool) -> Result[Decimal, Error] {
         i += 1
     }
     if digits == 0 { return Err(Syntax(i)) }
-    mut exp: int = 0
+    let mut exp: int = 0
     if i < n && (s[i] == 'e' || s[i] == 'E') {
         i += 1
-        mut exp_neg = false
+        let mut exp_neg = false
         if i < n && (s[i] == '-' || s[i] == '+') {
             exp_neg = s[i] == '-'
             i += 1
@@ -687,13 +687,13 @@ fn parse_rounding(s: string, round: bool) -> Result[Decimal, Error] {
         return Err(Overflow)
     }
     // The value is coeff * 10^(dropped - frac + exp).
-    mut scale = frac - exp - dropped
+    let mut scale = frac - exp - dropped
     if dropped > 0 {
         // More than 38 digits: only zeros may go, unless rounding.
         if !round && (first_dropped != 0 || dropped_nonzero) { return Err(Overflow) }
         if scale < 0 || scale > 38 { return Err(Overflow) }
         if round {
-            mut half = -1
+            let mut half = -1
             if first_dropped > 5 || (first_dropped == 5 && dropped_nonzero) {
                 half = 1
             } else if first_dropped == 5 {
@@ -738,7 +738,7 @@ fn zero_at(scale: int) -> Decimal {
 pub fn (d: Decimal) format() -> string {
     let digits = f"{d.coeff}"
     let s = size(d.scale)
-    mut sb = strbuf()
+    let mut sb = strbuf()
     if d.neg { sb.push_byte('-') }
     if s == 0 {
         sb.push(digits)
@@ -763,7 +763,7 @@ pub fn (d: Decimal) format() -> string {
 /// is "0E-2" at scale 2.
 pub fn (d: Decimal) to_scientific() -> string {
     let digits = f"{d.coeff}"
-    mut sb = strbuf()
+    let mut sb = strbuf()
     if d.neg { sb.push_byte('-') }
     sb.push(digits[..1])
     if digits.len() > 1 {

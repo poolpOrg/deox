@@ -46,11 +46,11 @@ fn run(args: List[string]) -> Result[string, Problem] {
         Err(e) => return problem(e.message())
     }
     let arg = args.get(4) or ""
-    mut whole = hasher(mode, arg)?
+    let mut whole = hasher(mode, arg)?
     whole.update(data)
-    mut pieces = hasher(mode, arg)?
-    mut at: size = 0
-    mut step: size = 1
+    let mut pieces = hasher(mode, arg)?
+    let mut at: size = 0
+    let mut step: size = 1
     while at < data.len() {
         let end = if at + step > data.len() { data.len() } else { at + step }
         pieces.update(data[at..end])
@@ -59,9 +59,9 @@ fn run(args: List[string]) -> Result[string, Problem] {
     }
     let out = whole.sum_len(size(n))
     if pieces.sum_len(size(n)) != out { return problem("hashing in pieces gave another output") }
-    mut stream = pieces.xof()
-    mut read = strbuf()
-    mut want: size = 1
+    let mut stream = pieces.xof()
+    let mut read = strbuf()
+    let mut want: size = 1
     while read.len() < size(n) {
         let left = size(n) - read.len()
         read.push(stream.take(if want < left { want } else { left }))

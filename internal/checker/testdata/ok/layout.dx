@@ -39,8 +39,8 @@ struct Holder {
 
 @noinline fn count(h: Holder) -> int { return h.n + 1 }
 
-@align(4096) mut table: [512]u64 = [512]u64{}
-@section(".data.boot") @export("boot_flag") mut flag: u32 = 7
+@align(4096) let mut table: [512]u64 = [512]u64{}
+@section(".data.boot") @export("boot_flag") let mut flag: u32 = 7
 @export("answer") let answer: i32 = 42
 
 @export("add_one") @section(".text.boot")
@@ -54,10 +54,10 @@ fn add_one(x: ffi.c_int) -> ffi.c_int { return x + 1 }
 }
 
 fn main() {
-    mut g = Gdtr{ limit: 0x17, base: 0x1000 }
+    let mut g = Gdtr{ limit: 0x17, base: 0x1000 }
     g.base += 1
     g.limit = g.limit * 2
-    mut es = [
+    let mut es = [
         Entry{ kind: 1, ptr: g, tail: [3]u8{} },
         Entry{ kind: 2, ptr: Gdtr{ limit: 1, base: 2 }, tail: [3]u8{} },
     ]

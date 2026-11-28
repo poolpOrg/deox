@@ -786,6 +786,11 @@ func (p *boundsPass) slice(x *ast.IndexExpr, r *ast.RangeExpr) {
 }
 
 func (p *boundsPass) prove(x *ast.IndexExpr) {
+	if b, ok := p.c.info.Types[x.Index[0]].(*types.Basic); ok && !b.IsUnsigned() && !b.IsUntyped() {
+		// The facts are upper bounds: a signed index below them may
+		// still be negative, and keeps its check.
+		return
+	}
 	if p.c.info.InBounds == nil {
 		p.c.info.InBounds = map[*ast.IndexExpr]bool{}
 	}

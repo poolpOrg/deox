@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>volatile · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package volatile</h1>
+<p><code>import &quot;volatile&quot;</code></p>
+<p>Volatile access through a raw pointer: the reads and writes of a
+device register, of memory another agent changes behind the
+program&#39;s back (a DMA buffer, a page shared with another process,
+/dev/mem), which the compiler must neither merge, remove nor reorder
+against each other (docs/freestanding.md).</p>
+<pre><code>const UART: size = 0x0900_0000
+unsafe {
+    let tx = ffi.as_ptr[u32](...)          // the register&#39;s address
+    volatile.write(tx, u32(b))
+    while volatile.read(status) &amp; 0x20 == 0 { }
+}</code></pre>
+<p>Each call is one access of the pointee&#39;s width, as C&#39;s volatile
+gives it: no other access is merged into it, none is invented, and
+two volatile accesses stay in the order they are written. That is
+all: volatile orders nothing against ordinary loads and stores, and
+nothing against another processor. Ordering memory for other
+processors is the atomic package&#39;s.</p>
+<p>Both functions take a raw pointer and are called in unsafe. The
+pointee is a number of at most 64 bits: what one access can move.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#read"><code>pub fn read[T: numeric](p: *T) -&gt; T</code></a></li>
+<li><a href="#write"><code>pub fn write[T: numeric](p: *mut T, v: T)</code></a></li>
+</ul>
+<h2>Functions</h2>
+<h3 id="read"><a href="#read">fn read</a></h3>
+<pre>pub fn read[T: numeric](p: *T) -&gt; T</pre>
+<p>Reads the number at p, once, as one access the compiler keeps.</p>
+<h3 id="write"><a href="#write">fn write</a></h3>
+<pre>pub fn write[T: numeric](p: *mut T, v: T)</pre>
+<p>Writes v to p, once, as one access the compiler keeps.</p>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

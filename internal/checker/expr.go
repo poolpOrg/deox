@@ -3,6 +3,7 @@ package checker
 import (
 	"fmt"
 	"math/big"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -40,6 +41,13 @@ type funcState struct {
 	// says outright (the error of a Result[T, Fail]) settles what the
 	// first return leaves open.
 	resultHint types.Type
+	// openReturns are the returns of a closure being inferred that said
+	// only part of its result, a bare Err("no") with no T, and
+	// openResult what they say together: the first return that says
+	// the rest fixes the result, Err("no") then Ok(1.5) a
+	// Result[f64, string], and the open ones are then checked against it.
+	openReturns []*operand
+	openResult  *types.Named
 	// runOnce marks a spawned closure, which may move its captures.
 	runOnce bool
 	// borrows are the live borrow locals, innermost scope last;
@@ -122,6 +130,7 @@ type operand struct {
 	fn       *types.Func
 	binds    map[*types.TypeParam]types.Type // explicit instantiation
 	sig      *types.Signature                // for funcref: the (possibly generic) signature
+	static   *StaticRef                      // for funcref: T.name, a function an interface asks T to declare
 	recv     *operand                        // bound method receiver
 	method   *methodRef
 	builtin  string
@@ -443,8 +452,22 @@ func (c *Checker) assignTo(op *operand, want types.Type, what string, pos token.
 	if literalAdapts(op, want) {
 		return want
 	}
-	c.errorf(pos, "cannot use %s as %s in %s%s", c.describe(op), want, what, c.sliceHint(op, want))
+	if c.secretOutOf(op, want, what, pos) {
+		return want
+	}
+	c.errorf(pos, "cannot use %s as %s in %s%s%s", c.describe(op), want, what, c.sliceHint(op, want), staticsHint(want))
 	return want
+}
+
+// staticsHint says why nothing is boxed into an interface with functions
+// on Self.
+func staticsHint(want types.Type) string {
+	if n, ok := want.(*types.Named); ok {
+		if it, ok := n.Underlying().(*types.Interface); ok && len(it.Statics) > 0 {
+			return fmt.Sprintf("; %s asks for fn Self.%s, which is called on a type, so it bounds a type parameter, [T: %s], and is not the type of a value", n, it.Statics[0].Name, n)
+		}
+	}
+	return ""
 }
 
 // cFunctionPointer checks that a referenced function can be handed to C
@@ -522,6 +545,10 @@ func (c *Checker) describeNonValue(op *operand, what string) {
 	case funcref:
 		if op.method != nil || op.recv != nil {
 			c.errorf(op.pos, "%s is a method; wrap it in a closure to pass it", op.fn.Name())
+			return
+		}
+		if op.static != nil {
+			c.errorf(op.pos, "%s.%s is a function; call it", op.static.Of, op.static.Name)
 			return
 		}
 		c.errorf(op.pos, "%s is a function; call it, or declare the parameter with a fn type to pass it", op.fn.Name())
@@ -634,6 +661,11 @@ func (c *Checker) assignable(op *operand, want types.Type) bool {
 	if types.Identical(op.typ, want) {
 		return true
 	}
+	// A public value is taken as secret where a secret is wanted: going
+	// up loses nothing (docs/secrets.md).
+	if elem := types.SecretElem(want); elem != nil && types.Identical(op.typ, elem) {
+		return true
+	}
 	// A mutable raw pointer may be used where an immutable one is wanted.
 	if wp, ok := want.(*types.Ptr); ok {
 		if op.rawPtr && types.Identical(wp.Elem, op.typ) && (!wp.Mut || op.mutable) {
@@ -643,9 +675,10 @@ func (c *Checker) assignable(op *operand, want types.Type) bool {
 			return true
 		}
 	}
-	// Boxing into an interface.
+	// Boxing into an interface: not one with functions on Self, which
+	// a value cannot carry.
 	if wn, ok := want.(*types.Named); ok {
-		if _, isIface := wn.Underlying().(*types.Interface); isIface {
+		if it, isIface := wn.Underlying().(*types.Interface); isIface && len(it.Statics) == 0 {
 			if _, ok := c.implements(op.typ, wn); ok {
 				return true
 			}
@@ -819,8 +852,16 @@ func (c *Checker) ident(e *ast.Ident, want types.Type) *operand {
 			c.errorf(e.At, "%s is used before its declaration is complete", e.Name)
 			return c.invalidOp(e.At)
 		}
+		if o.Type == types.Typ[types.Invalid] {
+			// What made it invalid was reported where it was declared.
+			return c.invalidOp(e.At)
+		}
 		if _, ok := o.Type.(*types.FieldHandle); ok {
-			c.errorf(e.At, "%s is a field handle, not a value: use %s.name, %s.index or %s.get(v)", e.Name, e.Name, e.Name, e.Name)
+			c.errorf(e.At, "%s is a field handle, not a value: use %s.name, %s.index, %s.get(v) or %s.tag(key)", e.Name, e.Name, e.Name, e.Name, e.Name)
+			return c.invalidOp(e.At)
+		}
+		if _, ok := o.Type.(*types.VariantHandle); ok {
+			c.errorf(e.At, "%s is a variant handle, not a value: use %s.name, %s.index, %s.is(x), fields[%s] or %s{ for p in fields[%s] { ... } }", e.Name, e.Name, e.Name, e.Name, e.Name, e.Name, e.Name)
 			return c.invalidOp(e.At)
 		}
 		if o.Depth < c.fn.depth && o.Pkg == nil {
@@ -908,7 +949,9 @@ func (c *Checker) fstring(e *ast.FString) *operand {
 		if b, ok := t.(*types.Basic); ok && b.IsUntyped() {
 			t = types.Default(b)
 		}
-		if !c.formattable(t) {
+		if types.HoldsSecret(t) {
+			c.errorf(part.X.Pos(), "%s is a %s, and formatting it writes the secret out; declassify(%s) first, where it is meant to be seen", secretText(part.X), t, secretText(part.X))
+		} else if !c.formattable(t) {
 			c.errorf(part.X.Pos(), "cannot format a value of type %s in an f-string; give %s a format() -> string method", t, t)
 		} else if b, ok := types.Underlying(t).(*types.Basic); ok && part.Spec != "" && (b.Kind == types.I128 || b.Kind == types.U128) {
 			// The runtime formats 64 bits under a spec: a wider value
@@ -929,6 +972,10 @@ func (c *Checker) formattable(t types.Type) bool {
 	case *types.Ref:
 		return c.formattable(x.Elem)
 	case *types.Named:
+		if types.IsSecret(x) {
+			// Formatting writes the bits out.
+			return false
+		}
 		if b, ok := x.Underlying().(*types.Basic); ok && x.Method("format") == nil {
 			return c.formattable(b)
 		}
@@ -960,7 +1007,7 @@ func (c *Checker) unary(e *ast.UnaryExpr, want types.Type) *operand {
 		}
 		if !x.place || !x.mutable {
 			if x.v != nil && !x.mutable {
-				c.fixf(e.At, c.mutFix(x.v), "cannot borrow %s mutably: it is immutable; declare it with mut", x.v.Name())
+				c.fixf(e.At, c.mutFix(x.v), "cannot borrow %s mutably: it is immutable; declare it with let mut", x.v.Name())
 			} else {
 				c.errorf(e.At, "& needs a mutable variable, field, or element")
 			}
@@ -1011,6 +1058,9 @@ func (c *Checker) unary(e *ast.UnaryExpr, want types.Type) *operand {
 	if x.mode == invalid {
 		return x
 	}
+	if types.IsSecret(x.typ) {
+		return c.secretUnary(e, x)
+	}
 	switch e.Op {
 	case token.SUB:
 		if op := c.userOperator(e, e.X, nil, x.typ, "neg", before, want); op != nil {
@@ -1045,7 +1095,7 @@ func (c *Checker) binary(e *ast.BinaryExpr, want types.Type) *operand {
 		x := c.valueExpr(e.X, nil, "operand")
 		y := c.valueExpr(e.Y, nil, "operand")
 		for _, op := range []*operand{x, y} {
-			if op.mode == value && !isBool(op.typ) {
+			if op.mode == value && !isBool(op.typ) && !c.secretBranch(op, e.Op.String()) {
 				c.errorf(op.pos, "%s needs bool operands, not %s", e.Op, op.typ)
 			}
 		}
@@ -1055,6 +1105,9 @@ func (c *Checker) binary(e *ast.BinaryExpr, want types.Type) *operand {
 		y := c.valueExpr(e.Y, nil, "shift count")
 		if x.mode == invalid || y.mode == invalid {
 			return c.invalidOp(e.At)
+		}
+		if types.IsSecret(x.typ) || types.IsSecret(y.typ) {
+			return c.secretShift(e, x, y)
 		}
 		if !types.IsInteger(x.typ) {
 			c.errorf(x.pos, "cannot shift %s", x.typ)
@@ -1081,6 +1134,9 @@ func (c *Checker) binary(e *ast.BinaryExpr, want types.Type) *operand {
 	if x.mode == invalid || y.mode == invalid {
 		return c.invalidOp(e.At)
 	}
+	if types.IsSecret(x.typ) || types.IsSecret(y.typ) {
+		return c.secretBinary(e, x, y)
+	}
 	if name := OperatorMethod(e.Op); name != "" && !x.isUntyped() && !y.isUntyped() && types.Identical(x.typ, y.typ) {
 		// Arithmetic on a type of the program's own is a call of its
 		// method, and is checked as that call and nothing else.
@@ -1099,6 +1155,31 @@ func (c *Checker) binary(e *ast.BinaryExpr, want types.Type) *operand {
 		c.fixLiteralPayload(y, x.typ)
 		c.fixLiteralPayload(x, y.typ)
 	}
+	isCmp := e.Op == token.EQL || e.Op == token.NEQ || e.Op == token.LSS || e.Op == token.LEQ || e.Op == token.GTR || e.Op == token.GEQ
+	if isCmp && mixedIntegers(x.typ, y.typ) {
+		// Two integers of different types compare as values: nothing is
+		// converted, so -1 < xs.len() is true (SPEC §4.3).
+		c.info.MixedCompares[e] = true
+		c.holdOps(XlOp{Expr: e}, []xlItem{
+			{op: x, expr: e.X, typ: x.typ, chg: [2]int{m0, m1}},
+			{op: y, expr: e.Y, typ: y.typ, chg: [2]int{m1, m2}},
+		}, false, true)
+		return &operand{mode: value, typ: types.Typ[types.Bool], pos: e.At}
+	}
+	if (e.Op == token.ADD || e.Op == token.SUB) && sizeAndOffset(x.typ, y.typ) {
+		// A size moved by a signed amount is a size, and traps where it
+		// would leave size's range.
+		c.info.SizeOffsets[e] = true
+		c.holdOps(XlOp{Expr: e}, []xlItem{
+			{op: x, expr: e.X, typ: x.typ, chg: [2]int{m0, m1}},
+			{op: y, expr: e.Y, typ: y.typ, chg: [2]int{m1, m2}},
+		}, false, true)
+		return &operand{mode: value, typ: types.Typ[types.Size], pos: e.At}
+	}
+	if e.Op == token.ADD && sizeAndOffset(y.typ, x.typ) {
+		c.errorf(e.At, "offset + size is written size + offset: the size is what moves, and the sum is a size")
+		return c.invalidOp(e.At)
+	}
 	t, ok := c.sameType(x, y, e)
 	if !ok {
 		return c.invalidOp(e.At)
@@ -1110,7 +1191,9 @@ func (c *Checker) binary(e *ast.BinaryExpr, want types.Type) *operand {
 		{op: x, expr: e.X, typ: x.typ, chg: [2]int{m0, m1}},
 		{op: y, expr: e.Y, typ: y.typ, chg: [2]int{m1, m2}},
 	}, false, basic)
-	isCmp := e.Op == token.EQL || e.Op == token.NEQ || e.Op == token.LSS || e.Op == token.LEQ || e.Op == token.GTR || e.Op == token.GEQ
+	if isCmp && c.secretCompare(e, t) {
+		return &operand{mode: value, typ: types.Typ[types.Bool], pos: e.At}
+	}
 	if isCmp {
 		switch e.Op {
 		case token.EQL, token.NEQ:
@@ -1323,6 +1406,20 @@ func (c *Checker) howToCompare(t types.Type, marker, method string) string {
 	return fmt.Sprintf("give %s %s method", t, method)
 }
 
+// mixedIntegers reports whether a and b are two different predeclared
+// integer types, which a comparison takes as they are. A type declared
+// over an integer is its own type, and compares only with itself.
+func mixedIntegers(a, b types.Type) bool {
+	x, ok1 := a.(*types.Basic)
+	y, ok2 := b.(*types.Basic)
+	return ok1 && ok2 && x.IsInteger() && y.IsInteger() && !x.IsUntyped() && !y.IsUntyped() && x.Kind != y.Kind
+}
+
+// sizeAndOffset reports whether a is size and b is offset.
+func sizeAndOffset(a, b types.Type) bool {
+	return types.Identical(a, types.Typ[types.Size]) && types.Identical(b, types.Typ[types.Offset])
+}
+
 // sameType unifies the operand types of a binary expression.
 func (c *Checker) sameType(x, y *operand, e *ast.BinaryExpr) (types.Type, bool) {
 	xb, xu := x.typ.(*types.Basic)
@@ -1374,7 +1471,7 @@ func (c *Checker) rangeExpr(e *ast.RangeExpr) *operand {
 	}
 	var elem types.Type
 	for _, b := range []*operand{lo, hi} {
-		if b == nil || b.mode == invalid {
+		if b == nil || b.mode == invalid || c.secretRangeBound(b) {
 			continue
 		}
 		if !types.IsInteger(b.typ) {
@@ -1411,6 +1508,9 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 	if op, ok := c.fieldSelector(e); ok {
 		return op
 	}
+	if op, ok := c.variantSelector(e); ok {
+		return op
+	}
 	x := c.expr(e.X, nil)
 	switch x.mode {
 	case invalid:
@@ -1442,6 +1542,11 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 		c.errorf(e.At, "%s.%s is not a value", x.pkg.Name, e.Sel)
 		return c.invalidOp(e.At)
 	case typexpr:
+		if tp, ok := x.typ.(*types.TypeParam); ok {
+			if op := c.staticRef(tp, e); op != nil {
+				return op
+			}
+		}
 		n, ok := x.typ.(*types.Named)
 		if ok && n.AssocFunc(e.Sel) != nil {
 			return c.assocRef(n, n.AssocFunc(e.Sel), e)
@@ -1462,7 +1567,13 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 				op := &operand{mode: variant, enum: n, variant: v, pos: e.At}
 				c.info.Selections[e] = &Selection{Kind: SelVariant, Variant: &VariantInfo{Enum: n, Variant: v}}
 				if len(v.Fields) == 0 {
-					val := c.variantValue(op, nil, nil)
+					// Option[string].None is of the type written: its
+					// arguments are not left to be inferred.
+					var want types.Type
+					if len(n.Args) > 0 {
+						want = n
+					}
+					val := c.variantValue(op, nil, want)
 					c.info.Variants[e] = &VariantInfo{Enum: val.enum, Variant: val.variant}
 					return val
 				}
@@ -1494,6 +1605,10 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 				return c.invalidOp(e.At)
 			}
 			c.errorf(e.At, "%s has no function %s; one is declared as fn %s.%s(...) in the package of %s", n, e.Sel, n.Obj.Name(), e.Sel, n.Obj.Name())
+			return c.invalidOp(e.At)
+		}
+		if tp, ok := x.typ.(*types.TypeParam); ok {
+			c.errorf(e.At, "%s.%s calls a function %s declares on itself, and none of %s's bounds asks for one; bound it by an interface that declares fn Self.%s(...)", tp.Name, e.Sel, tp.Name, tp.Name, e.Sel)
 			return c.invalidOp(e.At)
 		}
 		c.errorf(e.At, "%s.%s: %s is not an enum", x.typ, e.Sel, x.typ)
@@ -1785,6 +1900,9 @@ func (c *Checker) index(e *ast.IndexExpr, want types.Type) *operand {
 	if ix.mode == invalid {
 		return ix
 	}
+	if c.secretIndex(e, ix) {
+		return c.invalidOp(e.At)
+	}
 	c.checkHeldAcross(x, "the collection being indexed", e.Index[0])
 	c.holdOps(XlOp{Expr: e}, []xlItem{
 		{op: x, expr: e.X, typ: x.typ},
@@ -1813,7 +1931,7 @@ func (c *Checker) index(e *ast.IndexExpr, want types.Type) *operand {
 		return c.invalidOp(e.At)
 	}
 	if r, ok := ix.typ.(*types.Range); ok {
-		if !types.Identical(r.Elem, types.Typ[types.Size]) && !types.Identical(r.Elem, types.Typ[types.Int]) {
+		if !types.Identical(r.Elem, types.Typ[types.Size]) && !types.Identical(r.Elem, types.Typ[types.Int]) && !types.Identical(r.Elem, types.Typ[types.Offset]) {
 			c.errorf(ix.pos, "slice bounds must be size, not %s", r.Elem)
 		}
 		var st types.Type = &types.Slice{Elem: elem}
@@ -1824,7 +1942,11 @@ func (c *Checker) index(e *ast.IndexExpr, want types.Type) *operand {
 		op.endPath(x)
 		return op
 	}
-	c.assignTo(ix, types.Typ[types.Size], "index", ix.pos)
+	if !types.Identical(ix.typ, types.Typ[types.Offset]) {
+		// An offset indexes too: a negative one is out of range, and the
+		// one check that catches an index past the end catches it.
+		c.assignTo(ix, types.Typ[types.Size], "index", ix.pos)
+	}
 	op := &operand{mode: value, typ: elem, pos: e.At, place: true, mutable: x.mutable,
 		borrowed: !types.IsTrivial(elem), v: x.v, field: true, tempRef: !types.IsTrivial(elem) && isTemp(x)}
 	// Two indices cannot be told apart: an element is all of x.
@@ -2099,6 +2221,9 @@ func (c *Checker) call(e *ast.CallExpr, want types.Type) *operand {
 }
 
 func (c *Checker) call0(e *ast.CallExpr, want types.Type) *operand {
+	if op, ok := c.variantIs(e); ok {
+		return op
+	}
 	if op, ok := c.fieldGet(e); ok {
 		return op
 	}
@@ -2194,10 +2319,20 @@ func (c *Checker) intOp(callee *operand, e *ast.CallExpr) *operand {
 		return c.invalidOp(e.At)
 	}
 	args := make([]ast.Expr, 2)
+	secret := false
 	for i, a := range e.Args {
 		x := c.valueExpr(a.Value, t, "operand")
 		if x.mode == invalid {
 			return x
+		}
+		if types.IsSecret(x.typ) {
+			// Straight-line code, which a secret goes through.
+			if !c.secretIntOp(callee, e, mode, x) {
+				return c.invalidOp(e.At)
+			}
+			secret = true
+			args[i] = a.Value
+			continue
 		}
 		c.assignTo(x, t, fmt.Sprintf("operand of %s.%s", t, callee.conv), x.pos)
 		if x.isUntyped() {
@@ -2206,6 +2341,9 @@ func (c *Checker) intOp(callee *operand, e *ast.CallExpr) *operand {
 		args[i] = a.Value
 	}
 	c.info.Calls[e] = &CallInfo{Kind: CallIntOp, ConvType: t, Args: args, Conv: callee.conv}
+	if secret {
+		return &operand{mode: value, typ: c.secretOf(t), pos: e.At}
+	}
 	if mode == "checked" {
 		return &operand{mode: value, typ: c.optionType.Instantiate([]types.Type{t}), pos: e.At}
 	}
@@ -2250,6 +2388,9 @@ func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) 
 	x := c.valueExpr(e.Args[0].Value, nil, "conversion")
 	if x.mode == invalid {
 		return x
+	}
+	if types.IsSecret(x.typ) {
+		return c.secretConversion(callee, e, x)
 	}
 	switch {
 	case isBool(x.typ) && callee.conv != "":
@@ -2408,6 +2549,11 @@ func (c *Checker) variantValue(callee *operand, e *ast.CallExpr, want types.Type
 	pos := callee.pos
 	if e != nil {
 		pos = e.At
+	}
+	if params := en.Origin().TypeParams; len(params) > 0 && len(en.Args) == len(params) && en != en.Origin() {
+		// Named through an instance, Result[int, string].Err("e"): the
+		// arguments are written, not inferred.
+		return c.variantValueWant(callee, e, en, pos)
 	}
 	if wn, ok := want.(*types.Named); ok && wn.Origin() == en.Origin() && len(wn.Args) == len(en.TypeParams) && len(en.TypeParams) > 0 {
 		return c.variantValueWant(callee, e, wn, pos)
@@ -2703,7 +2849,7 @@ func (c *Checker) fixOpenFrom(op *operand, hint types.Type) {
 	changed := false
 	for i, a := range n.Args {
 		args[i] = a
-		if tp, ok := a.(*types.TypeParam); ok && tp == n.Origin().TypeParams[i] && !containsParam(hn.Args[i]) {
+		if tp, ok := a.(*types.TypeParam); ok && tp == n.Origin().TypeParams[i] && !c.hasFreeParam(hn.Args[i]) {
 			args[i] = hn.Args[i]
 			changed = true
 		}
@@ -2729,15 +2875,7 @@ func isOpen(op *operand) bool {
 		return false
 	}
 	n, ok := op.typ.(*types.Named)
-	if !ok || len(n.Args) == 0 || len(n.Origin().TypeParams) != len(n.Args) {
-		return false
-	}
-	for i, a := range n.Args {
-		if tp, ok := a.(*types.TypeParam); ok && tp == n.Origin().TypeParams[i] {
-			return true
-		}
-	}
-	return false
+	return ok && isOpenType(n)
 }
 
 // unifyOpen unifies a parameter type with an open variant during
@@ -3030,6 +3168,16 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 	}
 	pass(true)
 	if generic {
+		// A closure that never says what a parameter is, one that only
+		// returns Err say, takes a type that still has a parameter in it
+		// from the call or from Err itself: T then stands for a type
+		// parameter of no function being checked, which is no more
+		// inferred than unbound.
+		for _, tp := range sig.TypeParams {
+			if b, ok := binds[tp]; ok && c.hasFreeParam(b) {
+				delete(binds, tp)
+			}
+		}
 		for _, tp := range sig.TypeParams {
 			if _, ok := binds[tp]; !ok {
 				if fn := callee.fn; fn != nil && fn.Recv != nil && fn.Sig != nil && fn.Sig.Recv == nil && tp.Index < len(fn.Recv.TypeParams) {
@@ -3171,6 +3319,8 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 		ci.Recv = callee.recv.expr
 		ci.Dynamic = callee.method.dynamic
 		ci.Derefs = callee.method.derefs
+	} else if callee.static != nil {
+		ci.Static = callee.static
 	} else if callee.fn == nil {
 		ci.Kind = CallValue
 	}
@@ -3437,6 +3587,141 @@ func isMutHandle(t types.Type) bool {
 	return ok && r.Mut
 }
 
+// hasFreeParam reports whether t names a type parameter that is not in
+// scope where it is checked: one of a callee still to be inferred, or
+// of a generic type, as the T of a bare Err("no"). The type parameters
+// of the functions being checked, the innermost and those around it,
+// and of their receivers' types, are in scope: there T is a type like
+// any other, so a closure written inside fn f[T] may return
+// Result[T, E] as it is.
+func (c *Checker) hasFreeParam(t types.Type) bool {
+	if !containsParam(t) {
+		return false
+	}
+	return mentionsParam(t, func(p *types.TypeParam) bool {
+		for fs := c.fn; fs != nil; fs = fs.outer {
+			if fs.sig != nil && slices.Contains(fs.sig.TypeParams, p) {
+				return false
+			}
+			if fs.fn != nil && fs.fn.Recv != nil && slices.Contains(fs.fn.Recv.TypeParams, p) {
+				return false
+			}
+		}
+		return true
+	})
+}
+
+// settleResult fixes the result of the closure being inferred, and
+// checks against it the returns that left part of it open.
+func (c *Checker) settleResult(t types.Type) {
+	fs := c.fn
+	fs.sig.Result = t
+	fs.inferResult = false
+	for _, op := range fs.openReturns {
+		c.fixOpenFrom(op, t)
+		c.assignTo(op, t, "return", op.pos)
+	}
+	fs.openReturns, fs.openResult = nil, nil
+}
+
+// mergeOpen is what two returns of an open variant say together, each
+// argument the one of them that is not left open; nil when they are of
+// different types or say different things. A nil a is b.
+func mergeOpen(a, b *types.Named) *types.Named {
+	if a == nil {
+		return b
+	}
+	if a.Origin() != b.Origin() || len(a.Args) != len(b.Args) {
+		return nil
+	}
+	params := a.Origin().TypeParams
+	args := make([]types.Type, len(a.Args))
+	for i := range a.Args {
+		openA := a.Args[i] == types.Type(params[i])
+		openB := b.Args[i] == types.Type(params[i])
+		switch {
+		case openA:
+			args[i] = b.Args[i]
+		case openB || types.Identical(a.Args[i], b.Args[i]):
+			args[i] = a.Args[i]
+		default:
+			return nil
+		}
+	}
+	return a.Origin().Instantiate(args)
+}
+
+// isOpenType reports whether an instance of a generic type leaves one of
+// its own parameters open, as the Result of a bare Err does.
+func isOpenType(n *types.Named) bool {
+	if len(n.Origin().TypeParams) != len(n.Args) {
+		return false
+	}
+	for i := range n.Args {
+		if isOpenArg(n, i) {
+			return true
+		}
+	}
+	return false
+}
+
+// openParams names the parameters n leaves open, "T" or "T and E".
+func openParams(n *types.Named) string {
+	var names []string
+	for i := range n.Args {
+		if isOpenArg(n, i) {
+			names = append(names, n.Origin().TypeParams[i].Name)
+		}
+	}
+	return strings.Join(names, " and ")
+}
+
+// isOpenArg reports whether argument i of n is the type's own parameter,
+// left open.
+func isOpenArg(n *types.Named, i int) bool {
+	params := n.Origin().TypeParams
+	return i < len(n.Args) && i < len(params) && n.Args[i] == types.Type(params[i])
+}
+
+// mentionsParam reports whether t names a type parameter for which in
+// holds, itself or through an associated type of it.
+func mentionsParam(t types.Type, in func(*types.TypeParam) bool) bool {
+	switch x := t.(type) {
+	case *types.TypeParam:
+		return in(x)
+	case *types.AssocRef:
+		return in(x.Param)
+	case *types.Named:
+		for _, a := range x.Args {
+			if mentionsParam(a, in) {
+				return true
+			}
+		}
+	case *types.Slice:
+		return mentionsParam(x.Elem, in)
+	case *types.Array:
+		return mentionsParam(x.Elem, in) || (x.LenParam != nil && in(x.LenParam))
+	case *types.Ref:
+		return mentionsParam(x.Elem, in)
+	case *types.Chan:
+		return mentionsParam(x.Elem, in)
+	case *types.Tuple:
+		for _, e := range x.Elems {
+			if mentionsParam(e, in) {
+				return true
+			}
+		}
+	case *types.Signature:
+		for _, p := range x.Params {
+			if mentionsParam(p.Type, in) {
+				return true
+			}
+		}
+		return x.Result != nil && mentionsParam(x.Result, in)
+	}
+	return false
+}
+
 func containsParam(t types.Type) bool {
 	switch x := t.(type) {
 	case *types.TypeParam, *types.AssocRef:
@@ -3529,7 +3814,7 @@ func (c *Checker) checkReceiver(callee *operand, recv *types.Param) {
 			if x.v == nil && !x.borrowed {
 				return // a temporary may be mutated by its own methods
 			}
-			c.fixf(x.pos, c.mutFix(x.v), "cannot call %s on %s: the method takes its receiver by mut and %s is immutable; declare it with mut", mname, name, name)
+			c.fixf(x.pos, c.mutFix(x.v), "cannot call %s on %s: the method takes its receiver by mut and %s is immutable; declare it with let mut", mname, name, name)
 			return
 		}
 		if x.borrowed && !x.viaRef && !ownedRoot(x.v) {
@@ -3561,6 +3846,11 @@ func exprString(e ast.Expr) string {
 // Literals
 
 func (c *Checker) structLit(e *ast.StructLit, want types.Type) *operand {
+	if e.Fill != nil {
+		if v, h := c.variantHandle(e.Type); v != nil {
+			return c.variantFillLit(e, v, h)
+		}
+	}
 	tx := c.expr(e.Type, nil)
 	if tx.mode == invalid {
 		return tx
@@ -3568,6 +3858,9 @@ func (c *Checker) structLit(e *ast.StructLit, want types.Type) *operand {
 	if tx.mode != typexpr {
 		c.errorf(e.At, "a struct literal needs a type before the brace")
 		return c.invalidOp(e.At)
+	}
+	if e.Fill != nil {
+		return c.fillLit(e, tx.typ)
 	}
 	n, ok := tx.typ.(*types.Named)
 	var st *types.Struct
@@ -3770,6 +4063,9 @@ func (c *Checker) subjectExpr(e ast.Expr, own bool, what string) *operand {
 	}
 	op := c.valueExpr(e, nil, what)
 	c.subjectTuple = nil
+	if isOpen(op) {
+		op.typ = c.reportOpen(e.Pos(), op, bindOpenFix)
+	}
 	return op
 }
 
@@ -3795,7 +4091,7 @@ func (c *Checker) mutSubject(e ast.Expr, subj *operand, st types.Type, form stri
 		return true
 	case !subj.place || !subj.mutable:
 		if subj.v != nil && subj.place && !subj.mutable {
-			c.fixf(pos, c.mutFix(subj.v), "%s changes %s in place, and %s is immutable; declare it with mut, or take it as a mut parameter", form, subj.v.Name(), subj.v.Name())
+			c.fixf(pos, c.mutFix(subj.v), "%s changes %s in place, and %s is immutable; declare it with let mut, or take it as a mut parameter", form, subj.v.Name(), subj.v.Name())
 		} else {
 			c.errorf(pos, "%s needs a place to change: a mutable variable, a field or an element of one; to take apart a value that is computed here, match it without mut and own what it binds", form)
 		}
@@ -4007,7 +4303,7 @@ func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 	}
 	if e.Result != nil {
 		sig.Result = c.typeOf(e.Result, scope)
-	} else if wsig != nil && !containsParam(wsig.Result) {
+	} else if wsig != nil && !c.hasFreeParam(wsig.Result) {
 		sig.Result = wsig.Result
 	} else {
 		fs.inferResult = true
@@ -4021,6 +4317,9 @@ func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 			c.fixOpenFrom(op, fs.resultHint)
 		}
 		if sig.Result == nil && op.mode == value && !op.isUnit {
+			if fs.resultHint == nil && isOpen(op) {
+				c.errorf(op.pos, "cannot infer the %s of this closure's result; write the result type, fn(...) -> %s", openParams(op.typ.(*types.Named)), op.typ)
+			}
 			sig.Result = c.assignTo(op, nil, "closure body", op.pos)
 		} else if sig.Result != nil {
 			c.assignTo(op, sig.Result, "closure result", op.pos)
@@ -4029,6 +4328,15 @@ func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 		c.checkReturnOwnership(op, e.Expr.Pos())
 	} else {
 		c.block(e.Body, scope)
+		if sig.Result == nil && fs.openResult != nil {
+			// Every return left part of the result open: it is what
+			// they say, and the call infers the rest or says it cannot.
+			// With no call to say it, nothing will.
+			if fs.resultHint == nil {
+				c.errorf(fs.openReturns[0].pos, "cannot infer the %s of this closure's result; write the result type, fn(...) -> %s", openParams(fs.openResult), fs.openResult)
+			}
+			c.settleResult(fs.openResult)
+		}
 		if sig.Result != nil && !c.terminates(e.Body) {
 			c.errorf(e.Body.End, "closure must return a %s on every path; add a return", sig.Result)
 		}
@@ -4290,7 +4598,9 @@ func (c *Checker) armGuard(arm *ast.MatchArm) {
 	cond := c.valueExpr(arm.Guard, types.Typ[types.Bool], "guard")
 	c.fn.inGuard = false
 	if cond.mode == value && !isBool(cond.typ) {
-		c.errorf(cond.pos, "a guard must be bool, not %s", cond.typ)
+		if !c.secretBranch(cond, "a guard") {
+			c.errorf(cond.pos, "a guard must be bool, not %s", cond.typ)
+		}
 	}
 	for v, pos := range c.fn.moved {
 		if _, was := before.moved[v]; !was {
@@ -4340,13 +4650,25 @@ func (c *Checker) matchExpr(e *ast.MatchExpr, want types.Type) *operand {
 	c.closeXl()
 	if subj.mode == invalid {
 		for _, arm := range e.Arms {
+			c.pushScope()
+			c.declarePatternInvalid(arm.Pattern)
+			if arm.Guard != nil {
+				c.expr(arm.Guard, nil)
+			}
 			c.expr(arm.Body, nil)
+			c.popScope()
 		}
 		return subj
 	}
 	st := subj.typ
 	if subj.isUntyped() {
 		st = types.Default(st.(*types.Basic))
+	}
+	if c.secretMatch(subj) {
+		for _, arm := range e.Arms {
+			c.expr(arm.Body, nil)
+		}
+		return c.invalidOp(e.At)
 	}
 	// Bindings borrow from a subject that is a place; only a temporary
 	// subject hands its payloads over as owned values, and `match own x`
@@ -4541,8 +4863,15 @@ func (c *Checker) tryExpr(e *ast.TryExpr) *operand {
 		// for a fn(Tx) -> Result[T, Error]: a ? before its first return
 		// propagates into what the closure is wanted to return, whose
 		// error is known though T is not yet.
-		if hn, ok := c.fn.resultHint.(*types.Named); ok && hn.Origin() == n.Origin() && (hn.Origin() == c.optionType || !containsParam(hn.Args[1])) {
+		if hn, ok := c.fn.resultHint.(*types.Named); ok && hn.Origin() == n.Origin() && (hn.Origin() == c.optionType || !c.hasFreeParam(hn.Args[1])) {
 			fnRes = hn
+		}
+	}
+	if fnRes == nil && c.fn.inferResult && c.fn.openResult != nil {
+		// After a return that said only part of the result, Err("no")
+		// before a ?: the error it says is the one the ? converts into.
+		if pr := c.fn.openResult; pr.Origin() == n.Origin() && (pr.Origin() == c.optionType || !isOpenArg(pr, 1)) {
+			fnRes = pr
 		}
 	}
 	fr, _ := fnRes.(*types.Named)
@@ -4700,6 +5029,9 @@ func (c *Checker) constPattern(p *ast.BindPat, t types.Type) *ast.Ident {
 	if !ok || pv.Pkg == nil || pv.Mutable || !types.Identical(pv.Type, t) {
 		return nil
 	}
+	if c.secretPattern(p.At, t) {
+		return nil
+	}
 	if _, basic := types.Underlying(t).(*types.Basic); !basic {
 		return nil
 	}
@@ -4760,6 +5092,9 @@ func (c *Checker) pattern(p ast.Pattern, t types.Type, borrowed bool, from []bor
 		}
 		return inner + 1
 	case *ast.LitPat:
+		if c.secretPattern(p.At, t) {
+			return 0
+		}
 		lit := c.basicLit(p.Lit)
 		if lit.mode == value && !c.assignable(lit, t) {
 			c.errorf(p.At, "pattern %s does not match a value of type %s", p.Lit.Lit, t)
@@ -4769,6 +5104,9 @@ func (c *Checker) pattern(p ast.Pattern, t types.Type, borrowed bool, from []bor
 		}
 		return 0
 	case *ast.RangePat:
+		if c.secretPattern(p.At, t) {
+			return 0
+		}
 		if !types.IsInteger(t) && !isRune(t) {
 			c.errorf(p.At, "a range pattern needs an integer or rune subject, not %s", t)
 		} else {

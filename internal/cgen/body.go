@@ -103,7 +103,11 @@ type cvar struct {
 	ptr        bool   // a mut parameter: accessed through *name
 	inFrame    bool   // lives in the frame struct as f_.name
 	structural bool   // the receiver of its own drop method: drop fields only
-	cond       string // a temporary dropped only when this flag is set
+	// made, for a struct a loop fills, is the C lvalue of how many of
+	// its fields are made, the first ones in declaration order: only
+	// they are dropped.
+	made string
+	cond string // a temporary dropped only when this flag is set
 }
 
 type scope struct {
@@ -200,6 +204,9 @@ func (g *Gen) emitCleanup(c cleanup) {
 	drop := g.dropStmt(c.v.typ, c.v.name)
 	if c.v.structural {
 		drop = g.structuralDropStmt(c.v.typ, c.v.name)
+	}
+	if c.v.made != "" {
+		drop = fmt.Sprintf("%s(&%s, %s);", g.dropMadeFn(c.v.typ.(*types.Named)), c.v.name, c.v.made)
 	}
 	g.w("if (%s) { %s %s = 0; }", c.v.live, drop, c.v.live)
 }
@@ -534,6 +541,8 @@ func (g *Gen) genStmt(s ast.Stmt) {
 
 func (g *Gen) genStmt0(s ast.Stmt) {
 	switch s := s.(type) {
+	case *ast.FillStmt:
+		g.genFillStmt(s)
 	case *ast.ExprStmt:
 		g.genExprStmt(s.X)
 	case *ast.LetStmt:
@@ -760,6 +769,10 @@ func (g *Gen) genAssign(s *ast.AssignStmt) {
 			// first.
 			r := g.tmp("r")
 			g.w("%s %s = %s;", g.cType(g.typeOf(s.RHS)), r, g.genExpr(s.RHS, false))
+			if g.info.SizeOffsets[s] {
+				g.w("%s = %s(%s, %s);", target, sizeOffsetFn(s.Op), target, r)
+				return
+			}
 			g.w("%s = %s;", target, g.arith(opOf(s.Op), cv.typ, target, r))
 			return
 		}
@@ -793,6 +806,10 @@ func (g *Gen) genAssign(s *ast.AssignStmt) {
 		rhs := g.genExpr(s.RHS, false)
 		g.w("%s %s = %s;", g.cType(g.typeOf(s.RHS)), r, rhs)
 		g.w("%s *%s = &%s;", pt, p, g.genPlace(s.LHS))
+		if g.info.SizeOffsets[s] {
+			g.w("*%s = %s(*%s, %s);", p, sizeOffsetFn(s.Op), p, r)
+			return
+		}
 		g.w("*%s = %s;", p, g.arith(opOf(s.Op), t, "(*"+p+")", r))
 		return
 	}
@@ -1137,6 +1154,10 @@ func (g *Gen) genFor(s *ast.ForStmt) {
 	ii := g.info.Iters[s]
 	if ii == nil {
 		g.unsupported("this for loop")
+		return
+	}
+	if ii.Kind == checker.IterVariants {
+		g.genVariantsFor(s, ii)
 		return
 	}
 	if ii.Kind == checker.IterFields {
@@ -2224,6 +2245,9 @@ func (g *Gen) genExpr0(e ast.Expr, consume bool) string {
 	if op := g.info.FieldOps[e]; op != nil {
 		return g.genFieldOp(op)
 	}
+	if op := g.info.VariantOps[e]; op != nil {
+		return g.genVariantOp(op)
+	}
 	if c, ok := e.(*ast.CallExpr); ok {
 		if am := g.info.ArenaMakes[c]; am != nil {
 			return g.genArenaMake(c, am)
@@ -2257,6 +2281,9 @@ func (g *Gen) genExpr0(e ast.Expr, consume bool) string {
 	case *ast.TryExpr:
 		return g.genTry(x, consume)
 	case *ast.OrExpr:
+		if v, ok := g.tagOr(x, consume); ok {
+			return v
+		}
 		return g.genOr(x, consume)
 	case *ast.MatchExpr:
 		return g.genMatch(x, consume)
@@ -2274,7 +2301,9 @@ func (g *Gen) genExpr0(e ast.Expr, consume bool) string {
 		return g.branchResult(res, t, flag, consume)
 	case *ast.BlockExpr:
 		t := g.typeOf(x)
-		if isUnit(t) {
+		if isUnit(t) || isNever(t) {
+			// A block that leaves, such as `{ print(...); return }`,
+			// has no value to hold: it runs as a statement.
 			g.genStmt0(x.Block)
 			return ""
 		}
@@ -2944,6 +2973,45 @@ func userCompares(t types.Type, op token.Kind) bool {
 	return n.Method("compare") != nil
 }
 
+// sizeOffsetFn is the runtime function of size + offset or size -
+// offset, an operator or its compound assignment.
+func sizeOffsetFn(op token.Kind) string {
+	if op == token.SUB || op == token.SUB_ASSIGN {
+		return "dx_sub_size_offset"
+	}
+	return "dx_add_size_offset"
+}
+
+// mixedCompare compares two integers of different types by their
+// values. Both widen to a 128-bit type that holds each exactly, except
+// a u128 against a signed type, which no type holds: there a negative
+// value decides the comparison alone.
+func (g *Gen) mixedCompare(x *ast.BinaryExpr) string {
+	xt, yt := basicOf(g.typeOf(x.X)), basicOf(g.typeOf(x.Y))
+	a := g.pin(g.genExpr(x.X, false), x.X, x.Y)
+	b := g.genExpr(x.Y, false)
+	switch {
+	case xt.Kind == types.U128 && !yt.IsUnsigned(), yt.Kind == types.U128 && !xt.IsUnsigned():
+		ta, tb := g.tmp("ca"), g.tmp("cb")
+		g.w("%s %s = %s; %s %s = %s;", g.cType(xt), ta, a, g.cType(yt), tb, b)
+		neg, signedLeft := tb, false
+		if yt.Kind == types.U128 {
+			neg, signedLeft = ta, true
+		}
+		// A negative signed side is below every u128.
+		below := map[token.Kind]bool{token.LSS: true, token.LEQ: true, token.NEQ: true}[x.Op]
+		above := map[token.Kind]bool{token.GTR: true, token.GEQ: true, token.NEQ: true}[x.Op]
+		k := above
+		if signedLeft {
+			k = below
+		}
+		return fmt.Sprintf("(%s < 0 ? %t : ((dx_u128)%s %s (dx_u128)%s))", neg, k, ta, x.Op, tb)
+	case xt.Kind == types.U128 || yt.Kind == types.U128:
+		return fmt.Sprintf("((dx_u128)(%s) %s (dx_u128)(%s))", a, x.Op, b)
+	}
+	return fmt.Sprintf("((dx_i128)(%s) %s (dx_i128)(%s))", a, x.Op, b)
+}
+
 func (g *Gen) genBinary(x *ast.BinaryExpr, consume bool) string {
 	t := g.typeOf(x)
 	switch x.Op {
@@ -2971,6 +3039,13 @@ func (g *Gen) genBinary(x *ast.BinaryExpr, consume bool) string {
 		}
 		return is
 	}
+	if g.info.MixedCompares[x] {
+		return g.mixedCompare(x)
+	}
+	if g.info.SizeOffsets[x] {
+		a := g.pin(g.genExpr(x.X, false), x.X, x.Y)
+		return fmt.Sprintf("%s(%s, %s)", sizeOffsetFn(x.Op), a, g.genExpr(x.Y, false))
+	}
 	a := g.pin(g.genExprHint(x.X, t, false), x.X, x.Y)
 	b := g.genExprHint(x.Y, t, false)
 	ot := g.typeOf(x.X)
@@ -2979,6 +3054,9 @@ func (g *Gen) genBinary(x *ast.BinaryExpr, consume bool) string {
 	}
 	switch x.Op {
 	case token.EQL, token.NEQ, token.LSS, token.LEQ, token.GTR, token.GEQ:
+		if elem := types.SecretElem(t); elem != nil {
+			return g.secretCmp(x.Op, elem, t, a, b)
+		}
 		// A named string or number with its own equals() or compare().
 		namedStr := userCompares(ot, x.Op)
 		if bt, ok := types.Underlying(ot).(*types.Basic); ok && (bt.Kind == types.String || bt.Kind == types.Bytes) && !namedStr {
@@ -3212,6 +3290,9 @@ func (g *Gen) genIndex(x *ast.IndexExpr, consume bool) string {
 }
 
 func (g *Gen) genStructLit(x *ast.StructLit, consume bool) string {
+	if x.Fill != nil {
+		return g.genFill(x, consume)
+	}
 	n := g.subst(g.info.StructLits[x]).(*types.Named)
 	st := n.Underlying().(*types.Struct)
 	// The fields are evaluated in the order they are written.
@@ -3506,7 +3587,7 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 	var xlHandle string  // a ref mut receiver held exclusively for the call
 	var xlField ast.Expr // the handle a field receiver is reached through
 	if ci.Kind == checker.CallMethod {
-		sel := x.Fun.(*ast.SelectorExpr)
+		sel := methodSel(x)
 		recvT := g.typeOf(ci.Recv)
 		if ci.Dynamic {
 			if n, ok := recvT.(*types.Named); ok {
@@ -3558,6 +3639,12 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 			}
 		}
 		args = append(args, recv)
+	} else if ci.Static != nil {
+		fn, binds := g.staticFunc(ci.Static)
+		if fn == nil {
+			return "0"
+		}
+		inst = g.instance(fn, binds)
 	} else {
 		inst = g.instance(ci.Fn, ci.Binds)
 	}
@@ -4901,4 +4988,43 @@ func (g *Gen) skipsElements(next *fnInst) bool {
 func isNicheOption(g *Gen, t types.Type) bool {
 	_, ok := g.optNiche(t)
 	return ok
+}
+
+// secretCmp is a comparison of secrets of the integer type elem, which
+// is a mask of type t: all ones when it holds, zero when it does not,
+// computed by the arithmetic of deox_core.h's dx_ct_ helpers and never
+// by C's comparison operators (docs/secrets.md).
+func (g *Gen) secretCmp(op token.Kind, elem, t types.Type, a, b string) string {
+	bt := basicOf(elem)
+	wide := bt.Kind == types.I128 || bt.Kind == types.U128
+	ut, it, w := "uint64_t", "int64_t", "u64"
+	if wide {
+		ut, it, w = "unsigned __int128", "__int128", "u128"
+	}
+	key := func(v string) string {
+		if bt.IsUnsigned() {
+			return fmt.Sprintf("((%s)(%s))", ut, v)
+		}
+		// Sign-extended, then the top bit flipped: one unsigned order
+		// for every signed value.
+		return fmt.Sprintf("((%s)(%s)(%s) ^ ((%s)1 << (sizeof(%s) * 8 - 1)))", ut, it, v, ut, ut)
+	}
+	ka, kb := g.tmp("ka"), g.tmp("kb")
+	g.w("%s %s = %s; %s %s = %s;", ut, ka, key(a), ut, kb, key(b))
+	var bit string
+	switch op {
+	case token.EQL:
+		bit = fmt.Sprintf("dx_ct_eq_%s(%s, %s)", w, ka, kb)
+	case token.NEQ:
+		bit = fmt.Sprintf("(dx_ct_eq_%s(%s, %s) ^ 1)", w, ka, kb)
+	case token.LSS:
+		bit = fmt.Sprintf("dx_ct_lt_%s(%s, %s)", w, ka, kb)
+	case token.GTR:
+		bit = fmt.Sprintf("dx_ct_lt_%s(%s, %s)", w, kb, ka)
+	case token.LEQ:
+		bit = fmt.Sprintf("(dx_ct_lt_%s(%s, %s) ^ 1)", w, kb, ka)
+	case token.GEQ:
+		bit = fmt.Sprintf("(dx_ct_lt_%s(%s, %s) ^ 1)", w, ka, kb)
+	}
+	return fmt.Sprintf("((%s)((%s)0 - %s))", g.cType(t), ut, bit)
 }

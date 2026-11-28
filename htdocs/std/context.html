@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>context · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package context</h1>
+<p><code>import &quot;context&quot;</code></p>
+<p>Cancellation and deadlines for a tree of tasks. A Context is done
+when it is cancelled, when its deadline passes, or when its parent
+is done; a task selects on done() to find out. A Context copies and
+crosses tasks: every copy is the same context.</p>
+<pre><code>let ctx = context.with_timeout(context.background(), time.seconds(5))
+select { case &lt;-ctx.done(): return }
+ctx.cancel()</code></pre>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#background"><code>pub fn background() -&gt; Context</code></a></li>
+<li><a href="#with_cancel"><code>pub fn with_cancel(parent: Context) -&gt; Context</code></a></li>
+<li><a href="#with_deadline"><code>pub fn with_deadline(parent: Context, at_ns: int) -&gt; Context</code></a></li>
+<li><a href="#with_timeout"><code>pub fn with_timeout(parent: Context, d: time.Duration) -&gt; Context</code></a></li>
+<li><a href="#Error"><code>pub enum Error { ... }</code></a>
+<ul>
+<li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
+</ul>
+</li>
+<li><a href="#Context"><code>pub struct Context { ... }</code></a>
+<ul>
+<li><a href="#Context.done"><code>pub fn (c: Context) done() -&gt; chan ()</code></a></li>
+<li><a href="#Context.is_done"><code>pub fn (c: Context) is_done() -&gt; bool</code></a></li>
+<li><a href="#Context.err"><code>pub fn (c: Context) err() -&gt; Option[Error]</code></a></li>
+<li><a href="#Context.deadline"><code>pub fn (c: Context) deadline() -&gt; Option[int]</code></a></li>
+<li><a href="#Context.remaining"><code>pub fn (c: Context) remaining() -&gt; Option[time.Duration]</code></a></li>
+<li><a href="#Context.cancel"><code>pub fn (c: Context) cancel()</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Functions</h2>
+<h3 id="background"><a href="#background">fn background</a></h3>
+<pre>pub fn background() -&gt; <a href="#Context">Context</a></pre>
+<p>A context that is never done on its own: the root of a tree.</p>
+<h3 id="with_cancel"><a href="#with_cancel">fn with_cancel</a></h3>
+<pre>pub fn with_cancel(parent: <a href="#Context">Context</a>) -&gt; <a href="#Context">Context</a></pre>
+<p>A child that is done when parent is, or when cancel() is called on
+it; its deadline is the parent&#39;s.</p>
+<h3 id="with_deadline"><a href="#with_deadline">fn with_deadline</a></h3>
+<pre>pub fn with_deadline(parent: <a href="#Context">Context</a>, at_ns: int) -&gt; <a href="#Context">Context</a></pre>
+<p>A child that is also done once the Unix time in nanoseconds at_ns
+passes; an earlier deadline of the parent&#39;s stands.</p>
+<h3 id="with_timeout"><a href="#with_timeout">fn with_timeout</a></h3>
+<pre>pub fn with_timeout(parent: <a href="#Context">Context</a>, d: <a href="time.html#Duration">time.Duration</a>) -&gt; <a href="#Context">Context</a></pre>
+<p>A child that is also done once d has passed.</p>
+<h2>Types</h2>
+<h3 id="Error"><a href="#Error">enum Error</a></h3>
+<pre>pub enum Error {
+    /// cancel() was called on the context or on one of its ancestors.
+    Cancelled
+    /// The deadline of the context, or of an ancestor, passed.
+    DeadlineExceeded
+}</pre>
+<p>Why a context is done.</p>
+<h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
+<p>The reason as text: &#34;context cancelled&#34; or &#34;context deadline
+exceeded&#34;.</p>
+</div>
+<h3 id="Context"><a href="#Context">struct Context</a></h3>
+<pre>pub struct Context {
+    // private fields omitted
+}</pre>
+<p>One node of the tree. A copy is the same context, not a child: make
+children with with_cancel, with_deadline and with_timeout.</p>
+<h4 id="Context.done"><a href="#Context.done">fn (Context) done</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Context">Context</a>) done() -&gt; chan ()</pre>
+<p>The channel that closes when the context is done: a select arm.</p>
+</div>
+<h4 id="Context.is_done"><a href="#Context.is_done">fn (Context) is_done</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Context">Context</a>) is_done() -&gt; bool</pre>
+<p>Whether the context is done, without waiting.</p>
+</div>
+<h4 id="Context.err"><a href="#Context.err">fn (Context) err</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Context">Context</a>) err() -&gt; <a href="prelude.html#Option">Option</a>[<a href="#Error">Error</a>]</pre>
+<p>Why the context is done, or None while it is not.</p>
+</div>
+<h4 id="Context.deadline"><a href="#Context.deadline">fn (Context) deadline</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Context">Context</a>) deadline() -&gt; <a href="prelude.html#Option">Option</a>[int]</pre>
+<p>The deadline as Unix nanoseconds, if one is set.</p>
+</div>
+<h4 id="Context.remaining"><a href="#Context.remaining">fn (Context) remaining</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Context">Context</a>) remaining() -&gt; <a href="prelude.html#Option">Option</a>[<a href="time.html#Duration">time.Duration</a>]</pre>
+<p>How long until the deadline; None without one, zero once past.</p>
+</div>
+<h4 id="Context.cancel"><a href="#Context.cancel">fn (Context) cancel</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Context">Context</a>) cancel()</pre>
+<p>Marks the context done as Cancelled; later calls do nothing. Every
+child becomes done too.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

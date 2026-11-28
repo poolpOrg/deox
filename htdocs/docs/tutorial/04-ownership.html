@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>4. Ownership, told by the compiler · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../../index.html"><img src="../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../index.html#features">Features</a>
+    <a href="../../personas.html">Who for</a>
+    <a href="../../docs/README.html" aria-current="page">Docs</a>
+    <a href="../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../index.html">deox</a> › docs › tutorial › <b>04-ownership.md</b></nav>
+<main>
+<h1 id="4-ownership-told-by-the-compiler"><a href="#4-ownership-told-by-the-compiler">4. Ownership, told by the compiler</a></h1>
+<p>There is no garbage collector. Every value has one owner, and it is
+freed when its owner goes out of scope. The compiler keeps track, and
+when it objects, the message says what to change. This chapter is those
+messages. Each program below is wrong in one way, and what follows it
+is what <code>deox check</code> prints.</p>
+<p>If you know Rust, the model is the same with two differences: there are
+no lifetime annotations, because a borrow never outlives the block it
+was made in, and a copy is always written out.</p>
+<h2 id="a-value-moves-once"><a href="#a-value-moves-once">A value moves once</a></h2>
+<p>A parameter marked <code>own</code> takes the value. After the call the caller no
+longer has it.</p>
+<pre class="code" data-lang="dx">struct Conn {
+    name: string
+}
+
+fn finish(c: own Conn) {
+    print(f"closing {c.name}")
+}
+
+fn main() {
+    let c = Conn{ name: "db" }
+    finish(c)
+    print(c.name)
+}</pre>
+<pre class="code">code/04_moved.dx:12:11: c was moved at line 11 and cannot be used again; call c.copy() at line 11 if both uses are needed
+1 error(s)</pre>
+<p>The fix is in the message: <code>finish(c.copy())</code> if both uses are needed,
+or use <code>c</code> before giving it away. A plain <code>let b = a</code> moves as well.
+Numbers, booleans and other small plain values are simply copied; the
+rule is about values that own something, such as a string, a list or a
+struct holding one.</p>
+<h2 id="parameters-borrow-unless-they-say-otherwise"><a href="#parameters-borrow-unless-they-say-otherwise">Parameters borrow unless they say otherwise</a></h2>
+<p>A parameter with no keyword is a read-only borrow: the function looks,
+the caller keeps the value and nothing is copied. A function that
+changes its argument declares it <code>mut</code>, and the call marks the
+argument with <code>&amp;</code> so that the change is visible where it happens.</p>
+<pre class="code" data-lang="dx">fn add_header(buf: mut strbuf, key: string, value: string) {
+    buf.push(f"{key}: {value}\n")
+}
+
+fn main() {
+    mut buf = strbuf()
+    add_header(buf, "Host", "example.org")
+    print(buf.into_string())
+}</pre>
+<pre class="code">code/04_mut.dx:7:16: parameter buf of add_header is mut; pass it as &amp;buf
+1 error(s)</pre>
+<h2 id="arguments-left-out-and-any-number-of-them"><a href="#arguments-left-out-and-any-number-of-them">Arguments left out, and any number of them</a></h2>
+<p>A parameter may have a default, and the last one may take any number
+of arguments.</p>
+<pre class="code" data-lang="dx">import "path"
+
+fn banner(text: string, width: size = 20, fill: string = "-") -&gt; string {
+    mut sb = strbuf()
+    sb.push(text)
+    sb.push(" ")
+    while sb.len() &lt; width { sb.push(fill) }
+    return sb.into_string()
+}
+
+fn longest(first: string, rest: ..string) -&gt; size {
+    mut best = first.len()
+    for s in rest {
+        if s.len() &gt; best { best = s.len() }
+    }
+    return best
+}
+
+fn main() {
+    print(banner("defaults"))
+    print(banner("narrow", 10))
+    print(banner("named", fill: "="))
+
+    let home = "/home/ada"
+    let project = "notes"
+    print(path.join(home, project, "todo.txt"))
+    print(f"{home} and {project} are still here")
+
+    let words = ["a", "list", "spread"]
+    print(f"{longest("one")} {longest("one", "three")} {longest("", ..words)}")
+}</pre>
+<pre class="code">defaults -----------
+narrow ---
+named ==============
+/home/ada/notes/todo.txt
+/home/ada and notes are still here
+3 5 6</pre>
+<p><code>width: size = 20</code> gives the parameter a default: a call that leaves
+the argument out gets it, and <code>fill: "="</code> passes a later one by name
+without writing the ones before. The default is an expression, run
+for each call that needs it; it can call a function, and it sees the
+package's names, not the other parameters.</p>
+<p><code>rest: ..string</code> is a variadic parameter. Inside, <code>rest</code> is a slice,
+<code>[]string</code>. A call passes its elements one after the other, or none,
+or spreads a list with <code>..words</code>. The elements are borrowed like any
+other argument: <code>path.join(home, project, "todo.txt")</code> leaves <code>home</code>
+and <code>project</code> with their owner, which is why the next line can still
+print them.</p>
+<p>Both are for borrowed parameters. A <code>mut</code> or <code>own</code> argument is
+always written: the call is where a reader sees what may change and
+what is given away.</p>
+<h2 id="let-is-not-mut"><a href="#let-is-not-mut">let is not mut</a></h2>
+<pre class="code" data-lang="dx">fn main() {
+    let total = 0
+    for i in 0..10 {
+        total += i
+    }
+    print(f"{total}")
+}</pre>
+<pre class="code">code/04_assign.dx:4:9: cannot assign to total: it was declared with let; declare it with mut
+1 error(s)</pre>
+<h2 id="a-borrow-cannot-be-kept"><a href="#a-borrow-cannot-be-kept">A borrow cannot be kept</a></h2>
+<p>Inside <code>for w in words</code>, <code>w</code> borrows an element of the list. Storing it
+in a variable that outlives the loop body would keep a borrow alive, so
+it is refused. The compiler reports it from both sides, the variable
+and the value:</p>
+<pre class="code" data-lang="dx">fn longest(words: List[string]) -&gt; string {
+    mut best = ""
+    for w in words {
+        if w.len() &gt; best.len() {
+            best = w
+        }
+    }
+    return best
+}
+
+fn main() {
+    mut words = List[string]()
+    words.push("borrow")
+    words.push("own")
+    print(longest(words))
+}</pre>
+<pre class="code">code/04_keep.dx:5:20: cannot store a borrow in best; call .copy() for an owned value
+code/04_keep.dx:5:20: cannot assign to best with a borrow of w; call w.copy() to get an owned value, or pass ownership of w with own
+2 error(s)</pre>
+<p><code>best = w.copy()</code> makes an owned string. The same holds for a struct
+field: a struct owns what it holds, so it cannot hold a slice, which is
+a borrow of someone else's storage.</p>
+<pre class="code" data-lang="dx">struct View {
+    window: []u8
+}
+
+fn main() {
+    let data: [4]u8 = [1, 2, 3, 4]
+    let v = View{ window: data[1..3] }
+    print(f"{v.window.len()}")
+}</pre>
+<pre class="code">code/04_field.dx:2:13: field window is a slice, which is a borrow; a struct cannot hold a borrow (SPEC §2.2). Store a List or an owned array instead
+code/04_field.dx:7:31: a slice is a borrow of the storage it views and cannot be kept in a struct (SPEC §2.2); keep a List or an array, or the bounds, and slice where the view is used
+2 error(s)</pre>
+<h2 id="what-is-borrowed-cannot-change-underneath"><a href="#what-is-borrowed-cannot-change-underneath">What is borrowed cannot change underneath</a></h2>
+<p>While <code>n</code> borrows from <code>names</code>, the list is read-only. A <code>push</code> could
+move its storage and leave <code>n</code> pointing nowhere.</p>
+<pre class="code" data-lang="dx">fn main() {
+    mut names = List[string]()
+    names.push("ada")
+    names.push("grace")
+    for n in names {
+        if n == "ada" {
+            names.push("ada again")
+        }
+    }
+    print(f"{names.len()}")
+}</pre>
+<pre class="code">code/04_loop.dx:7:13: cannot call push on names while n borrows from it (declared at line 5); names is read-only until n goes out of scope
+1 error(s)</pre>
+<p>Collect what to add in a second list and append after the loop, or
+loop over indices.</p>
+<p>The same rule covers one call: a value cannot be passed both to change
+and to read.</p>
+<pre class="code" data-lang="dx">fn append_all(dst: mut List[int], src: List[int]) {
+    for x in src {
+        dst.push(x)
+    }
+}
+
+fn main() {
+    mut xs = List[int]()
+    xs.push(1)
+    append_all(&amp;xs, xs)
+    print(f"{xs.len()}")
+}</pre>
+<pre class="code">code/04_alias.dx:10:21: xs is borrowed mutably and used again in the same call; evaluate the other use into a variable first
+1 error(s)</pre>
+<h2 id="a-result-is-not-ignored"><a href="#a-result-is-not-ignored">A result is not ignored</a></h2>
+<p>Not ownership, but the same compiler: a <code>Result</code> must be used.</p>
+<pre class="code" data-lang="dx">import "os"
+
+fn main() {
+    os.remove("/tmp/scratch.txt")
+    print("done")
+}</pre>
+<pre class="code">code/04_discard.dx:4:14: this Result is unused; propagate it with ?, match on it, use or, or write discard in front of it
+1 error(s)</pre>
+<h2 id="the-three-modes-together"><a href="#the-three-modes-together">The three modes together</a></h2>
+<pre class="code" data-lang="dx">struct Conn {
+    name: string
+    sent: int
+}
+
+// Borrow, the default: the function reads and the caller keeps the value.
+fn label(c: Conn) -&gt; string { return f"{c.name} ({c.sent} sent)" }
+
+// mut: the function changes the caller's value. The call says so with &amp;.
+fn send(c: mut Conn, msg: string) {
+    c.sent += int(msg.len())
+}
+
+// own: the function takes the value. The caller cannot use it afterwards.
+fn finish(c: own Conn) {
+    print(f"closing {c.name}")
+}
+
+// A result that is a borrow says so; it borrows from the one parameter.
+fn longest(words: List[string]) -&gt; borrow string {
+    mut best: size = 0
+    for i in 0..words.len() {
+        if words[i].len() &gt; words[best].len() { best = i }
+    }
+    return words[best]
+}
+
+fn main() {
+    mut c = Conn{ name: "db", sent: 0 }
+    send(&amp;c, "hello")
+    print(label(c))
+
+    let spare = c.copy()  // an explicit copy: two values now
+    finish(c)             // c is gone
+    print(label(spare))   // spare is not
+
+    mut words = List[string]()
+    words.push("borrow")
+    words.push("own")
+    {
+        let w = longest(words)  // a borrow of words, until the block ends
+        print(w)
+    }
+    let kept = longest(words).copy()  // an owned string
+    words.push("mut")                 // fine: nothing borrows words any more
+    print(f"{kept} is still here; {words.len()} words")
+}</pre>
+<pre class="code">db (5 sent)
+closing db
+db (5 sent)
+borrow
+borrow is still here; 3 words</pre>
+<p>A function that returns a borrow says <code>-&gt; borrow T</code>. The caller's
+borrow lasts until the end of the block it was made in, which is why
+<code>w</code> sits in a block of its own here: once that block ends, <code>words</code> may
+change again. <code>longest(words).copy()</code> is the other way out.</p>
+<p>The rules in one place:</p>
+<ul>
+<li>A value has one owner. Passing it to an <code>own</code> parameter, assigning it
+to another name, or returning it moves it.</li>
+<li>A parameter borrows by default, changes with <code>mut</code> (and <code>&amp;</code> at the
+call), takes with <code>own</code>.</li>
+<li>A borrow lasts until the end of its block. While it lasts, what it
+borrows from is read-only.</li>
+<li>A struct, a list or a channel holds owned values, never borrows.</li>
+<li><code>.copy()</code> is the only thing that copies, and you always see it.</li>
+</ul>
+<p>When data really has several owners, or points back at its parent, you
+want a handle: <a href="07-handles.html">chapter 7</a>.</p>
+<p>Next: <a href="05-collections.html">collections, strings and slices</a>.</p>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../main.js" defer></script>
+</body>
+</html>
