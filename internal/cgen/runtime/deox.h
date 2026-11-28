@@ -190,6 +190,8 @@ __attribute__((pure)) int dx_stack_strip(void);
 /* Runs fn(arg) on a fresh stack of at least bytes (rounded up to a power
  * of two, never less than the default) and returns when it does. */
 void dx_with_stack(dx_size bytes, void (*fn)(void *), void *arg);
+void dx_main_thread(void (*fn)(void *), void *arg);
+bool dx_is_main_thread(void);
 
 /* Foreign calls run on the worker thread's own stack, not the task's
  * (SPEC §6.1): fn(arg) runs there and returns here. A callback from C

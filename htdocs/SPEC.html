@@ -2005,6 +2005,27 @@ thread C called it on, under C's frames. It runs without a worker's
 queues, since those may have been given away while C ran: a task it
 spawns or wakes goes to the global queue, and it cannot park, as before
 (§6.1).</p>
+<p><strong>The main thread.</strong> The process's first thread is not a worker. It is
+kept for <code>runtime.main_thread(f)</code>, which a GUI toolkit needs (AppKit
+makes windows nowhere else; GTK and Win32 keep their objects on the
+thread that made them): the calling task moves there, runs <code>f</code>, and
+moves back to the workers when <code>f</code> returns; <code>main_thread_get(f)</code>
+returns what <code>f</code> returns. Until then the task runs on that thread and
+nowhere else, parks included, and nothing else runs there; every
+foreign call it makes and every callback C makes into it is on that
+thread, on the stack the system gave the process. The thread holds no
+worker's queues, so a long call there, an event loop, keeps no task
+waiting. One task holds it at a time: another that asks waits its
+turn, in order, and a call inside <code>f</code> runs at once.
+<code>runtime.is_main_thread()</code> is true while the task holds it. A program
+that never asks has a first thread that sleeps. Under simulation every
+task is on the first thread already, and one at a time holds it as
+here. The first thread is also where the process ends: the thread
+that begins the end joins the others and hands over to it, as before
+to worker 0. The main task itself runs on the workers like any other.
+A library (<code>-buildmode=c-archive</code>) has no first thread of its own,
+since the program that links it holds that thread and runs its event
+loop there: <code>main_thread</code> in a library panics, saying so.</p>
 <h3 id="63-sharing-across-tasks"><a href="#63-sharing-across-tasks">6.3 Sharing across tasks</a></h3>
 <p>The compiler infers, per type, whether a value may cross a task boundary.
 Roughly: a value is <strong>shareable</strong> if everything it contains is shareable, and

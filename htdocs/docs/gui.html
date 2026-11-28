@@ -28,8 +28,9 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>gui.md</b></nav>
 <main>
 <h1 id="desktop-guis-a-design-sketch"><a href="#desktop-guis-a-design-sketch">Desktop GUIs: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. Nothing of "How it would be built"
-is done. It was written to find out what a desktop program with
+<p>Status: a sketch, not a decision. Step 1 of "How it would be built"
+is done, and its <em>Done</em> paragraph says what was built and how it is
+tested; the rest is not. It was written to find out what a desktop program with
 windows, buttons and text fields needs from deoxlang, which of it
 belongs in the language, the runtime and the driver, and which in a
 library outside std, and to pick the first toolkit to bind.</p>
@@ -271,7 +272,8 @@ window.</li>
 <h2 id="how-it-would-be-built"><a href="#how-it-would-be-built">How it would be built</a></h2>
 <p>Each step stands alone, with its own test:</p>
 <ol>
-<li>**<code>runtime.main_thread</code>, <code>main_thread_get</code> and <code>is_main_thread</code>.**
+<li>
+<p>**<code>runtime.main_thread</code>, <code>main_thread_get</code> and <code>is_main_thread</code>.**
 The first thread stops being worker 0 and becomes the host of the
 task that asks for it: <code>dx_run</code> starts every worker on a thread of
 its own, and the first thread waits on a condition variable for a
@@ -291,7 +293,31 @@ other tasks progress while <code>f</code> is in a long foreign call; platform
 test files that check the thread against the system's own answer
 (<code>pthread_main_np</code> on darwin, <code>gettid() == getpid()</code> on linux,
 <code>GetCurrentThreadId</code> against the id <code>main</code> saw on windows); and a
-program in both backends' tables.</li>
+program in both backends' tables.</p>
+<p><em>Done.</em> The first thread runs <code>dx_host_loop</code> once the workers are
+started, each on a thread of its own (thread 0 in <code>dx_stop.threads</code>
+is the first thread, the workers 1 to n, then the poller and the
+timer). A task that asks is queued in <code>dx_host</code> and parks; the
+first thread runs it with no proc, and <code>dx_ready</code> of a task whose
+<code>host</code> count is set wakes the first thread instead of a queue. A
+yield there offers nothing, a foreign call that left no proc loses
+none, and the release switches back so that the task is pushed to
+the global queue once it is off the first thread's stack. Under
+<code>DX_SIM</code> the turns are kept by a queue of its own (<code>dx_sim_host</code>).
+A library built with <code>-buildmode=c-archive</code> (#84) has no host
+thread, and <code>main_thread</code> there panics, saying the program that
+links it runs its own loop.
+The task dump says "waiting for the main thread"; the debugger
+scripts' table is unchanged and they say "parked". Tests: std/
+runtime's <code>main_thread_test.dx</code> (inside and outside, across a
+receive, a sleep, a lock and a nested call, <code>main_thread_get</code>, six
+tasks taking turns, another task running while the first thread
+spins), and <code>main_thread_darwin_test.dx</code> and <code>main_thread_linux_test.dx</code>
+against <code>pthread_main_np</code> and <code>gettid() == getpid()</code>, also after a
+long foreign call. Not done: the Windows check against the system,
+and a program in the backends' tables, which std/runtime's tests
+under <code>-backend=llvm</code> stand in for.</p>
+</li>
 <li>**<code>link "pkg-config:NAME"</code> and <code>link "framework:NAME"</code>.** In
 <code>cmd/deox</code> (the flags, the cache key), <code>internal/bind</code> and the
 header import (the include path), the checker (the target check and
