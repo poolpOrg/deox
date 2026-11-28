@@ -1782,6 +1782,34 @@ there is a stack boundary there.</li>
 <p>Consequences: a task can call C and block in it, recursion works, debuggers
 show an ordinary backtrace, and there are no coloured functions. Stackless
 state machines (Rust async) are explicitly rejected.</p>
+<p><strong>A task scope gives tasks a lexical lifetime</strong> (std/task,
+docs/scopes.md). A <code>task.Scope[E]</code> is bound by <code>with</code>, and the tasks
+started through it are its children; <code>task.scope()</code> is a
+<code>Scope[Error]</code>. <code>s.start(f)</code>, the scope's spawn (<code>spawn</code> itself is a
+keyword), runs the closure <code>f</code>, a <code>fn() -&gt; Result[T, E]</code>, as a task and
+returns a <code>task.Handle[T]</code>. The closure captures as a spawned one does:
+by move, each capture shareable, and a function value with an
+environment is refused; the captured values are marked shared when
+the closure is made. Unlike a spawned closure's, its body cannot move
+a capture out, since its environment drops what it captured: it
+returns a copy. <code>s.wait()</code> takes the scope by own, parks until
+every child has ended, and returns <code>Ok</code> or the first error a child
+returned; the first child to fail cancels its siblings, and the errors
+after it are dropped. <code>h.take()</code> takes the handle by own and returns the
+child's value; it panics when the child failed or has not ended, so it
+is called after <code>s.wait()?</code>. A block left without <code>wait</code>, by <code>?</code>,
+<code>return</code>, <code>break</code> or <code>continue</code>, runs the scope's destructor, which
+cancels the children, waits for them and drops what they returned.
+Cancellation is seen by asking: <code>task.check()</code> returns
+<code>Err(task.Error.Cancelled)</code> in a task of a cancelled scope and
+<code>task.cancelled()</code> says so as a bool, both false outside a scope; no
+parking operation observes it yet. A child's result and error need not
+be shareable: a child is taken off its scope's count only once it has
+returned, collected its cycles and dropped its closure, so when <code>wait</code>
+returns nothing of the child refers to what it handed over. Not built
+yet: the static checks on <code>wait</code> and <code>take</code>, cancellation at park
+points, deadlines and nesting, and borrowing from the enclosing frame
+(docs/scopes.md, steps 2 to 7).</p>
 <p>**<code>@noblock</code> is a checked promise that a function never parks.** A
 function declared <code>@noblock</code> (SYNTAX.md §16) may reach nothing that
 parks the task or waits for another thread: a send, a receive, a
@@ -2126,7 +2154,19 @@ constant of the program: every use of it, in its package or another,
 compiles to the value itself, never to a read of memory, so a named
 constant costs what the literal would.
 A <code>mut</code> is laid out this way only while no initialiser of its package
-has run, so a store made by one is never kept past the variable's own.</li>
+has run, so a store made by one is never kept past the variable's own.
+A <code>let</code> whose initialiser calls functions is computed by the compiler
+when what it reaches is pure and it is given constants
+(docs/consteval.md): integer arithmetic of up to 64 bits with the
+traps of §4.3 and its named forms, <code>bool</code>, <code>rune</code>, and arrays, tuples,
+structs and enums of them, through loops, matches, methods and generic
+functions. Its value is static data as above, the same on every
+target. Anything else the evaluation reaches (a builtin, a foreign
+function, a package-level <code>mut</code>, a value that is not itself a
+constant, a float, a string), a trap, or more than ten million steps
+of evaluation leaves the value to its initialiser, which computes it
+at start-up, and traps there if it traps: the compiler changes when
+the value is computed, never what it is.</li>
 <li><strong>Package-level values</strong> own their data and cannot be moved; copy them.
 Every task can reach one, so its type is held to what may cross a task
 boundary. A package-level <code>let</code> must be shareable (§6.3), as what a
@@ -2351,6 +2391,8 @@ for answers; a message that can be read two ways is refused, as is
 one to send that holds a line break, and a redirect to another origin
 goes without the request's credentials); <code>sync</code> (Mutex, AtomicInt, WaitGroup, and Once: a function run once
 however many tasks ask; AtomicInt is built on <code>atomic</code>);
+<code>task</code> (task scopes, §6.1: Scope bound by <code>with</code>, start, wait, a
+Handle's take, and check and cancelled for the task that asks);
 <code>atomic</code> (load, store, swap, compare_swap and fetch_add on an integer
 through a raw pointer, and fence, each with a memory order written at
 the call, §2.7) and <code>volatile</code> (read and write of a number through a
@@ -4173,8 +4215,8 @@ task panics;</li>
 </ul>
 <p>When <code>main</code> returns, the process ends whatever the other tasks are
 doing: they are not waited for, and nothing of theirs is dropped. A
-program that must wait for its tasks waits for them, with a channel or
-a <code>sync.WaitGroup</code>.</p>
+program that must wait for its tasks waits for them, in a task scope
+(§6.1), with a channel or with a <code>sync.WaitGroup</code>.</p>
 <p>Implementation status: in, except that an <code>E</code> other than <code>Error</code> prints
 <code>error</code> alone, without its <code>message()</code>.</p>
 <h3 id="1116-runtime-panics"><a href="#1116-runtime-panics">11.16 Runtime panics</a></h3>
