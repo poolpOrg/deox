@@ -439,6 +439,97 @@ err SyntaxError: `
 			t.Errorf("the program went on after a throw it does not catch:\n%s", got)
 		}
 	})
+	// js.Value and std/js (docs/js.md, step 3): values across both ways,
+	// the dynamic API, a throw of a call as its error, and a million
+	// values made, copied and dropped, which leave the host's table as
+	// it was.
+	t.Run("js values", func(t *testing.T) {
+		pkg := filepath.Join(dir, "jsvalues")
+		if err := os.MkdirAll(pkg, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		src := filepath.Join(pkg, "app_wasi.dx")
+		text := `import "js"
+
+extern "js" fn make(n: f64) -> js.Value
+extern "js" fn total(v: js.Value) -> f64
+extern "js" fn maybe(ok: bool) -> Result[js.Value, js.Error]
+
+fn num(v: js.Value) -> f64 {
+    return v.as_f64() or -1.0
+}
+
+fn show(r: Result[js.Value, js.Error]) -> string {
+    return match r { Ok(v) => f"ok {v.kind()} {num(v)}", Err(e) => f"err {e.message()}" }
+}
+
+fn main() {
+    let none = List[js.Value]()
+    let mut o = js.null()
+    unsafe {
+        o = make(3.0)
+        print(f"{total(o)} {o.kind()}")
+        print(show(maybe(true)))
+        print(show(maybe(false)))
+    }
+    let m = js.global().get("Math")
+    print(show(m.call("max", [js.Value.from_f64(2.0), js.Value.from_f64(7.0)][..])))
+    print(show(m.call("nope", none[..])))
+    match js.global().get("Date").new([js.Value.from_f64(5.0)][..]) {
+        Ok(d) => print(show(d.call("getTime", none[..])))
+        Err(e) => print(e.message())
+    }
+    let s = js.Value.from_string("héllo")
+    let text = s.as_string() or ""
+    print(f"{text} {s.as_f64() == None} {s.as_bool() == None} {js.Value.from_bool(true).as_bool() or false}")
+    let back = js.Value.from_bytes([1 as u8, 2, 3][..]).bytes() or List[u8]()
+    print(f"{back.len()} {back[2]} {s.bytes() == None}")
+    let a = js.array()
+    a.push(o.copy())
+    a.push(js.Value.from_f64(4.0))
+    o.set("n", js.Value.from_f64(5.0))
+    print(f"{num(a.index(0).get("n"))} {num(a.index(1))} {num(a.get("length"))}")
+    print(f"{js.null().kind()} {js.undefined().kind()} {a.kind()} {m.get("max").kind()} {js.global().kind()}")
+    let before = js.live_values()
+    for i in 0..1000000 {
+        let v = js.Value.from_f64(i as f64)
+        let w = v.copy()
+        a.push(w)
+        let _ = a.call("pop", none[..])
+    }
+    print(f"live {js.live_values() - before} of {before}")
+}
+`
+		js := `export function make(n) { return { n, items: [1, 2, 3] }; }
+export function total(v) { return v.items.reduce((a, x) => a + x, 0) * v.n; }
+export function maybe(ok) { if (!ok) throw new RangeError("not ok"); return 1; }
+`
+		for name, content := range map[string]string{src: text, filepath.Join(pkg, "app_wasi.js"): js} {
+			if err := os.WriteFile(name, []byte(content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		s := site(t, src, "jsvalues")
+		if _, err := os.Stat(filepath.Join(s, "js", "js", "js_wasi.js")); err != nil {
+			t.Fatalf("deox web did not copy std/js's JavaScript: %v", err)
+		}
+		got, err := node(s)
+		want := `18 object
+ok number 1
+err RangeError: not ok
+ok number 7
+err TypeError: nope is not a function
+ok number 5
+héllo true true true
+3 3 true
+5 4 2
+null undefined array function object
+live 0 of 4
+`
+		if err != nil || got != want {
+			t.Fatalf("under node: %v\n%s\nwant:\n%s", err, got, want)
+		}
+	})
 	// A program with no tasks that sleeps and fetches (step 3): deox web
 	// links it with the scheduler, whose waits are the page's, so it
 	// runs without JSPI and the page's timer ticks meanwhile. Built for

@@ -1,0 +1,185 @@
+// The page's values (docs/js.md): a Value is any JavaScript value the
+// program holds, a slot of the host's table that its drop releases.
+// Each function here crosses to JavaScript once or twice, through the
+// functions of js_wasi.js beside this file.
+//
+//   let doc = js.global().get("document")
+//   doc.set("title", js.Value.from_string("hello"))
+//   let ps = doc.call("querySelectorAll", [js.Value.from_string("p")][..])?
+//   let n = ps.get("length").as_f64() or 0.0
+//
+// What a property access or a call throws is a panic, but for call and
+// new, whose Result holds it.
+
+/// A JavaScript value: an object, a function, a number, anything. It is
+/// owned, and dropping it lets the page collect what it holds; copy()
+/// holds the same value a second time.
+pub struct Value {
+    slot: i32
+}
+
+@builtin fn release(slot: i32)
+@builtin fn dup(slot: i32) -> i32
+
+/// How many Values the program holds, every one not yet dropped: what a
+/// test of a loop checks returns to where it was.
+@builtin pub fn live_values() -> int
+
+/// Releases the value's slot.
+pub fn (v: own Value) drop() {
+    release(v.slot)
+}
+
+/// The same JavaScript value, held a second time: an object is not
+/// cloned.
+pub fn (v: Value) copy() -> Value {
+    return Value{ slot: dup(v.slot) }
+}
+
+extern "js" fn js_global() -> Value
+extern "js" fn js_null() -> Value
+extern "js" fn js_undefined() -> Value
+extern "js" fn js_number(x: f64) -> Value
+extern "js" fn js_string(s: string) -> Value
+extern "js" fn js_bool(b: bool) -> Value
+extern "js" fn js_bytes(b: []u8) -> Value
+extern "js" fn js_array() -> Value
+extern "js" fn js_push(a: Value, x: Value)
+extern "js" fn js_get(v: Value, name: string) -> Value
+extern "js" fn js_set(v: Value, name: string, x: Value)
+extern "js" fn js_index(v: Value, i: f64) -> Value
+extern "js" fn js_call(v: Value, name: string, args: Value) -> Result[Value, Error]
+extern "js" fn js_new(v: Value, args: Value) -> Result[Value, Error]
+extern "js" fn js_kind(v: Value) -> string
+extern "js" fn js_f64(v: Value) -> f64
+extern "js" fn js_text(v: Value) -> string
+extern "js" fn js_truth(v: Value) -> bool
+extern "js" fn js_byte_len(v: Value) -> i32
+extern "js" fn js_copy_bytes(v: Value, dst: mut []u8)
+
+/// globalThis: the window, in a page.
+pub fn global() -> Value {
+    unsafe { return js_global() }
+}
+
+/// JavaScript's null.
+pub fn null() -> Value {
+    unsafe { return js_null() }
+}
+
+/// JavaScript's undefined.
+pub fn undefined() -> Value {
+    unsafe { return js_undefined() }
+}
+
+/// A new, empty array.
+pub fn array() -> Value {
+    unsafe { return js_array() }
+}
+
+/// A number.
+pub fn Value.from_f64(x: f64) -> Value {
+    unsafe { return js_number(x) }
+}
+
+/// A string, decoded from the UTF-8.
+pub fn Value.from_string(s: string) -> Value {
+    unsafe { return js_string(s) }
+}
+
+/// A boolean.
+pub fn Value.from_bool(b: bool) -> Value {
+    unsafe { return js_bool(b) }
+}
+
+/// A Uint8Array of a copy of the bytes.
+pub fn Value.from_bytes(b: []u8) -> Value {
+    unsafe { return js_bytes(b) }
+}
+
+/// The property name of the value: v[name]. A property of null or
+/// undefined panics, as in JavaScript it throws.
+pub fn (v: Value) get(name: string) -> Value {
+    unsafe { return js_get(v, name) }
+}
+
+/// Sets the property name of the value to x: v[name] = x.
+pub fn (v: Value) set(name: string, x: Value) {
+    unsafe { js_set(v, name, x) }
+}
+
+/// The element i of the value: v[i].
+pub fn (v: Value) index(i: int) -> Value {
+    unsafe { return js_index(v, i as f64) }
+}
+
+/// Appends x to the value, an array: v.push(x).
+pub fn (v: Value) push(x: Value) {
+    unsafe { js_push(v, x) }
+}
+
+/// Calls the value's method name with args: v[name](...args). What it
+/// throws is the error.
+pub fn (v: Value) call(name: string, args: []Value) -> Result[Value, Error] {
+    let a = arguments(args)
+    unsafe { return js_call(v, name, a) }
+}
+
+/// Constructs a new object of the value, a constructor, with args: new
+/// v(...args). What it throws is the error.
+pub fn (v: Value) new(args: []Value) -> Result[Value, Error] {
+    let a = arguments(args)
+    unsafe { return js_new(v, a) }
+}
+
+fn arguments(args: []Value) -> Value {
+    let a = array()
+    for x in args {
+        a.push(x)
+    }
+    return a
+}
+
+/// JavaScript's typeof, but that null is "null" and an array "array":
+/// "undefined", "null", "boolean", "number", "bigint", "string",
+/// "symbol", "function", "array" or "object".
+pub fn (v: Value) kind() -> string {
+    unsafe { return js_kind(v) }
+}
+
+/// The number, or None when the value is not one.
+pub fn (v: Value) as_f64() -> Option[f64] {
+    if v.kind() != "number" {
+        return None
+    }
+    unsafe { return Some(js_f64(v)) }
+}
+
+/// The string, encoded as UTF-8, or None when the value is not one.
+pub fn (v: Value) as_string() -> Option[string] {
+    if v.kind() != "string" {
+        return None
+    }
+    unsafe { return Some(js_text(v)) }
+}
+
+/// The boolean, or None when the value is not one.
+pub fn (v: Value) as_bool() -> Option[bool] {
+    if v.kind() != "boolean" {
+        return None
+    }
+    unsafe { return Some(js_truth(v)) }
+}
+
+/// A copy of the bytes of a Uint8Array, an ArrayBuffer or another typed
+/// array or view, or None when the value is none of them.
+pub fn (v: Value) bytes() -> Option[List[u8]] {
+    let mut n: i32 = 0
+    unsafe { n = js_byte_len(v) }
+    if n < 0 {
+        return None
+    }
+    let mut b = List[u8].filled(n as size, 0)
+    unsafe { js_copy_bytes(v, &b[..]) }
+    return Some(b)
+}
