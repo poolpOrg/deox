@@ -2865,7 +2865,9 @@ and what those declarations use from elsewhere. A C typedef is an alias
 of its type, so it is written out as that type, and only a struct keeps
 a name. A C enum is an int: its constants become `ffi.c_int` constants.
 A struct that cannot be laid out here, with a union, a bit-field or an
-anonymous member, becomes opaque. What cannot be said at all, `long
+anonymous member, becomes opaque, and so does one that is packed, under
+`#pragma pack` or given an alignment, when clang lays it out other than
+as a `@c` struct is laid out. What cannot be said at all, `long
 double` or an inline function, is left out with a comment, never
 guessed.
 
