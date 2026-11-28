@@ -1,7 +1,7 @@
 # Secret types: a design sketch
 
-Status: a sketch, not a decision. The first step is built (below,
-"How it would be built"); the rest is not implemented. It is
+Status: a sketch, not a decision. The first two steps are built
+(below, "How it would be built"); the rest is not implemented. It is
 written to find out whether the checker can hold code that handles
 keys to the rules constant-time code is written by today, so that a
 branch on a secret is a compile error rather than a finding in an
@@ -357,6 +357,37 @@ Each step stands alone, with its own test:
    function that selects by mask is free of conditional branches, and
    the same function built without barriers is the control that shows
    the test can fail.
+
+   *Done.* `dx_ct_barrier_u64` in `deox_core.h` is `__asm__("" :
+   "+r"(x))`, and `dx_ct_barrier_u128` passes each half through it; the
+   LLVM backend's `ctBarrier` emits `call i64 asm "", "=r,0"`, and an
+   i128 as two halves. Every mask a comparison of secrets makes passes
+   one, in both backends, after `0 - bit` and before the mask is
+   narrowed to the operands' type. The mask a select takes is step 3's,
+   since `subtle.select` is where a mask is taken. A barrier is no
+   instruction, and none is emitted under `__wasm__`, where no promise
+   is made; `DX_CT_NO_BARRIER` takes the C ones out. `TestSecretNoBranch`
+   (internal/cgen/secret_test.go, beside `TestSecretOps`) compiles
+   functions that select by a mask, over every width and signedness,
+   with expensive arms, with loaded arms, a sixteen-entry lookup that
+   reads every entry, and a swap, none with a loop, at `-O2`: by gcc
+   for the machine's architecture, and by clang for amd64 and arm64,
+   through the C backend, and by clang for both through the LLVM
+   backend. The C is that of `-target none/ARCH`, which needs no C
+   library's headers, so arm64 is built on any machine with clang. The
+   test reads the assembly, `-S`, rather than an object, so it needs no
+   disassembler, and fails on a conditional branch (`j`cc, `b.`cc,
+   `cbz`, `tbz` and their kin) and on a conditional move or select
+   (`cmov`cc, `csel`, `csinc`, `csinv`, `csneg`): what a compiler makes
+   of a mask it has seen through. A set from the flags (`set`cc,
+   `cset`) is no branch and is allowed. The control builds the same
+   code without the barriers (`-DDX_CT_NO_BARRIER`, and the IR with the
+   barriers replaced by the value), and fails when it finds nothing to
+   refuse. Without barriers, gcc makes the swap five `cmov`s; clang
+   makes every select a `cmp` and a `cmov` on amd64, or a `csel` on
+   arm64, and the lookup sixteen `jne`, a branch on the secret index for
+   each entry; through the LLVM backend clang makes `cmov`s and
+   `csel`s too.
 3. **`subtle`'s secret forms.** `select`, `equal` over arrays of
    secrets giving a mask, and `lookup`, in std/crypto/subtle; the
    existing functions unchanged. Test:
