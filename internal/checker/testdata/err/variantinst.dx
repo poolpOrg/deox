@@ -1,0 +1,10 @@
+// A variant named through an instance checks its payload against that
+// instance, and is of that type.
+fn main() {
+    let a = Result[int, string].Err(3)                       // ERROR "as string in Result[int, string].Err"
+    let b = Result[int, string].Ok(1.5)                      // ERROR "as int in Result[int, string].Ok"
+    let c: Result[int, bool] = Result[int, string].Err("e")  // ERROR "Result[int, string] as Result[int, bool]"
+    discard a
+    discard b
+    discard c
+}

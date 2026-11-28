@@ -827,6 +827,10 @@ func (c *Checker) ident(e *ast.Ident, want types.Type) *operand {
 			c.errorf(e.At, "%s is used before its declaration is complete", e.Name)
 			return c.invalidOp(e.At)
 		}
+		if o.Type == types.Typ[types.Invalid] {
+			// What made it invalid was reported where it was declared.
+			return c.invalidOp(e.At)
+		}
 		if _, ok := o.Type.(*types.FieldHandle); ok {
 			c.errorf(e.At, "%s is a field handle, not a value: use %s.name, %s.index or %s.get(v)", e.Name, e.Name, e.Name, e.Name)
 			return c.invalidOp(e.At)
@@ -2417,6 +2421,11 @@ func (c *Checker) variantValue(callee *operand, e *ast.CallExpr, want types.Type
 	if e != nil {
 		pos = e.At
 	}
+	if params := en.Origin().TypeParams; len(params) > 0 && len(en.Args) == len(params) && en != en.Origin() {
+		// Named through an instance, Result[int, string].Err("e"): the
+		// arguments are written, not inferred.
+		return c.variantValueWant(callee, e, en, pos)
+	}
 	if wn, ok := want.(*types.Named); ok && wn.Origin() == en.Origin() && len(wn.Args) == len(en.TypeParams) && len(en.TypeParams) > 0 {
 		return c.variantValueWant(callee, e, wn, pos)
 	}
@@ -3916,7 +3925,7 @@ func (c *Checker) subjectExpr(e ast.Expr, own bool, what string) *operand {
 	op := c.valueExpr(e, nil, what)
 	c.subjectTuple = nil
 	if isOpen(op) {
-		c.reportOpen(e.Pos(), op, bindOpenFix)
+		op.typ = c.reportOpen(e.Pos(), op, bindOpenFix)
 	}
 	return op
 }
@@ -4500,7 +4509,13 @@ func (c *Checker) matchExpr(e *ast.MatchExpr, want types.Type) *operand {
 	c.closeXl()
 	if subj.mode == invalid {
 		for _, arm := range e.Arms {
+			c.pushScope()
+			c.declarePatternInvalid(arm.Pattern)
+			if arm.Guard != nil {
+				c.expr(arm.Guard, nil)
+			}
 			c.expr(arm.Body, nil)
+			c.popScope()
 		}
 		return subj
 	}

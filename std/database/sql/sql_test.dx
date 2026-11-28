@@ -1,8 +1,10 @@
 // The Conn, Rows, Row and Tx of this package over a driver made for
 // the test, which records what it is asked: no database is needed
-// here. std/database/sqlite's tests run the same calls against a real one.
+// here. std/database/sqlite's tests run the same calls against a real one,
+// and the example of Conn.transaction runs on sqlite, which it imports.
 
 import "context"
+import "database/sqlite"
 import dec "math/decimal"
 import "strings"
 
