@@ -1,0 +1,376 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Desktop GUIs: a design sketch · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../docs/README.html" aria-current="page">Docs</a>
+    <a href="../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>gui.md</b></nav>
+<main>
+<h1 id="desktop-guis-a-design-sketch"><a href="#desktop-guis-a-design-sketch">Desktop GUIs: a design sketch</a></h1>
+<p>Status: a sketch, not a decision. Step 1 of "How it would be built"
+is done, and its <em>Done</em> paragraph says what was built and how it is
+tested; the rest is not. It was written to find out what a desktop program with
+windows, buttons and text fields needs from deoxlang, which of it
+belongs in the language, the runtime and the driver, and which in a
+library outside std, and to pick the first toolkit to bind.</p>
+<h2 id="why"><a href="#why">Why</a></h2>
+<p>The website lists desktop GUIs among the things deoxlang does not
+cover. Nothing stops a program from calling a toolkit through the FFI
+(SPEC §9): <code>import "gtk/gtk.h"</code> reads the header, and a top-level
+function with C's types is a callback. Three things stop it from
+working:</p>
+<ul>
+<li><strong>The main thread.</strong> Cocoa refuses to make a window anywhere but on
+the process's first thread, and AppKit asserts on it. GTK and Win32
+are less strict, but a toolkit's objects belong to the thread that
+made them, and its event loop must run there. A deoxlang task runs
+on whichever worker takes it from a queue and may be on another after
+any park or long foreign call (SPEC §6.2: "What a task may assume
+about threads"), and the main task is pushed to the global queue like
+any other (<code>dx_run</code>), so no task can promise a toolkit a thread, let
+alone the first one.</li>
+<li><strong>Finding the library.</strong> <code>link "z"</code> becomes <code>-lz</code>, and a header is
+looked for where the C compiler finds <code>#include &lt;zlib.h&gt;</code>. GTK's
+headers are under <code>/usr/include/gtk-4.0</code> and need GLib's beside them,
+which only <code>pkg-config --cflags gtk4</code> says; Cocoa is a framework,
+<code>-framework Cocoa</code>, which <code>link</code> cannot spell.</li>
+<li><strong>A program with no console.</strong> On Windows a program linked as it is
+now opens a console window beside its own.</li>
+</ul>
+<p>And one thing makes it awkward: every toolkit hands a callback a <code>void
+*user_data</code> and nothing else, while a callback here is a top-level
+function. The binding needs a way to get from that pointer back to a
+deoxlang value it owns.</p>
+<h2 id="how-others-do-it"><a href="#how-others-do-it">How others do it</a></h2>
+<ul>
+<li><strong>Go</strong> has no GUI in its library. Programs bind a toolkit through
+cgo (gotk4 for GTK, the Fyne and Gio toolkits draw their own widgets
+over OpenGL), or a webview (Wails). Every one of them calls
+<code>runtime.LockOSThread()</code> in an <code>init</code> function, which pins the main
+goroutine to the thread it started on, the first one: the rule is
+enforced by convention, and a program that forgets it crashes on
+macOS only.</li>
+<li><strong>Rust</strong> has no runtime between a program and its threads, so <code>main</code>
+is on the first thread. Its options are bindings (gtk-rs, objc2 for
+AppKit, windows-rs), toolkits of its own that draw everything (egui,
+iced, Slint), and Tauri's webview. winit, under most of them, panics
+when its event loop is made off the main thread.</li>
+<li><strong>Swift</strong> has <code>@MainActor</code>: a type or function marked so runs on the
+main thread, and the compiler inserts the hop.</li>
+<li><strong>Python</strong> binds Tk (in its library), Qt or GTK; its interpreter's
+main thread is the process's.</li>
+<li><strong>Zig, Odin, C</strong> programs bind a C toolkit directly, or an immediate
+mode library, Dear ImGui (through cimgui), Nuklear or microui, over
+a window and a GPU context from GLFW or SDL.</li>
+</ul>
+<p>Three shapes, then:</p>
+<ol>
+<li><strong>Bind a native toolkit</strong>: GTK 4 (C), AppKit (Objective-C, through
+its C runtime), Win32 (C). Native widgets, accessibility, input
+methods, text that renders as the system's. One platform each,
+except GTK, which runs on the three but looks native on one.</li>
+<li><strong>A webview</strong>: the window is the system's web engine (WKWebView,
+WebKitGTK, WebView2), the interface is HTML, and the program talks
+to it through strings. Tauri and Wails do this; the <code>webview/webview</code>
+library wraps the three engines in a C API of twenty functions.</li>
+<li><strong>A toolkit of one's own</strong>, drawing every widget: Fyne, Gio, egui,
+Slint, Flutter. The look is the same everywhere and the work is
+enormous: text shaping, input methods, accessibility, clipboard,
+drag and drop, scaling. Immediate-mode libraries (Dear ImGui) are
+the cheap end of this, good for tools and games, without
+accessibility or input methods.</li>
+</ol>
+<h2 id="the-decision"><a href="#the-decision">The decision</a></h2>
+<p><strong>No GUI in std, and no toolkit of deoxlang's own.</strong> A toolkit is
+larger than the compiler and is not what the compiler or the runtime
+needs (SPEC §1, non-goals); a deoxlang toolkit that draws its own
+widgets would be years of work behind Fyne and egui, and would not have
+accessibility. What deoxlang owes a GUI program is what no library can
+add: a thread that is the first thread, linking a library that
+pkg-config or a framework describes, and a program without a console.
+Those are the first four steps, and they serve #80 (games: SDL and
+raylib want the main thread on macOS too) as much as this.</p>
+<p><strong>The first binding is GTK 4, as a module outside std,</strong> for three
+reasons:</p>
+<ul>
+<li>It is C. <code>import "gtk/gtk.h"</code> reads it, and what <code>deox bind</code> gets
+wrong on a header of that size (GObject's casts are macros,
+<code>g_signal_connect</code> is a macro over <code>g_signal_connect_data</code>, property
+setters are variadic) is worth finding for every C library, not only
+this one. A webview library is C++ inside, which the driver cannot
+build, and AppKit is Objective-C, whose <code>objc_msgSend</code> must be called
+through a typed pointer per signature.</li>
+<li>It is a real toolkit: accessibility, input methods, high-DPI, text
+editing, on all three systems.</li>
+<li>It runs where CI runs, Linux, under Xvfb, so the sample app is
+tested, not only built.</li>
+</ul>
+<p>The cost is the look on macOS and Windows, and an install there (<code>brew
+install gtk4</code>, MSYS2). A webview binding is the likely second module,
+for programs that want the system's look on all three with one
+interface; it is an open question below, and nothing in the first four
+steps depends on which comes first.</p>
+<h2 id="the-main-thread"><a href="#the-main-thread">The main thread</a></h2>
+<pre class="code">import "runtime"
+
+fn main() {
+    // Anything before: on any worker.
+    runtime.main_thread(fn() {
+        // On the process's first thread, until this returns.
+        unsafe { gtk.gtk_init() }
+        ...
+        app.run()                  // the event loop, one long foreign call
+    })
+}</pre>
+<ul>
+<li>**<code>runtime.main_thread(f)</code>** runs <code>f</code> on the process's first thread
+and returns when <code>f</code> does; <code>runtime.main_thread_get(f)</code> returns what
+<code>f</code> returns, as <code>with_stack_get</code> does. The task is the caller's: <code>f</code>
+borrows the caller's locals, and a panic in it is the task's.
+Between the call and its return the task runs on the first thread
+and nowhere else: it may park (a channel, a sleep, a lock), and when
+it is woken it is run there again. Every foreign call it makes is on
+that thread, whose stack is the one the system gave the process.</li>
+<li><strong>The first thread is not a worker.</strong> <code>dx_run</code> starts its workers
+on threads of their own and keeps the first one for this: it waits
+until a task asks for it, runs that task until <code>main_thread</code> returns,
+and waits again. A program that never calls <code>main_thread</code> has a
+thread that sleeps, which costs a stack's address space and nothing
+else. Nothing else runs on it, so the task is never kept waiting by
+another, and no worker is lost while the event loop runs; the
+scheduler's monitor has nothing to take from it, since it holds no
+queues.</li>
+<li><strong>One task at a time.</strong> A second task that calls <code>main_thread</code> while
+another holds the thread waits for it, as for a lock. A call inside
+<code>f</code> (or anywhere on the task while it holds the thread) runs its
+function at once.</li>
+<li>**<code>runtime.is_main_thread()</code>** is true while the task holds it: what
+a binding's safe wrapper checks before touching the toolkit, to
+panic with "call this inside runtime.main_thread" rather than let
+AppKit abort the process.</li>
+<li><strong>Callbacks.</strong> An event loop is one foreign call that calls back:
+each callback runs on the first thread, on the task's stack, as
+every callback does (SPEC §9). It cannot park (§6.1), so a handler
+that has to wait spawns a task or sends on a channel with room, and
+the result comes back to the interface through the toolkit's own
+way of running something on its thread (<code>g_idle_add</code>,
+<code>dispatch_async_f</code>, <code>PostMessage</code>).</li>
+<li><strong>Under simulation</strong> (<code>-DDX_SIM</code>) every task is on the first thread
+already, and under WebAssembly there is one thread: <code>main_thread</code>
+calls <code>f</code>.</li>
+</ul>
+<p>Why a function and not an attribute on <code>main</code> (<code>@main_thread fn
+main()</code>, Swift's <code>@MainActor</code>): the attribute set is closed (SYNTAX.md
+§1), a function needs no checker, and the scope is visible: the thread
+is held for exactly what <code>f</code> does, like a stack from <code>with_stack</code>.
+Why not Go's <code>LockOSThread</code>: a lock and an unlock are two calls to keep
+paired, and pinning to "the thread the task is on" is not the first
+thread unless the task happens to be the main one and nothing has moved
+it yet.</p>
+<h2 id="linking-what-pkg-config-and-frameworks-describe"><a href="#linking-what-pkg-config-and-frameworks-describe">Linking what pkg-config and frameworks describe</a></h2>
+<pre class="code">link "pkg-config:gtk4"        // the flags of pkg-config --cflags --libs gtk4
+link "framework:Cocoa"        // -framework Cocoa, on darwin</pre>
+<p>A <code>link</code> string with a prefix says where the flags come from; without
+one it is a library name as now. <code>pkg-config:</code> runs <code>pkg-config</code> once
+per build for the packages named across the program, gives its
+<code>--cflags</code> to clang when a header is imported and to the C compiler of
+each unit, and its <code>--libs</code> to the link. A missing package is an error
+at the <code>link</code> that names it, with pkg-config's own message and the
+install command for the system the driver knows (<code>apt install
+libgtk-4-dev</code>, <code>brew install gtk4</code>). <code>framework:</code> is refused on a
+target other than darwin and ios, with the edit to move the <code>link</code> into
+a <code>_darwin.dx</code> file (§8.5). The output of pkg-config is part of the
+build cache's key, so an upgraded library rebuilds.</p>
+<p>A string keeps the grammar as it is: <code>link</code> already takes one, and
+the parser, the formatter and the tree-sitter grammar do not change.</p>
+<h2 id="a-program-without-a-console"><a href="#a-program-without-a-console">A program without a console</a></h2>
+<p><code>deox build -gui</code> links a Windows program for the GUI subsystem
+(<code>-mwindows</code>): no console opens, and <code>print</code> goes nowhere, as for any
+such program. On the other systems the flag changes nothing. A macOS
+program is a plain executable, which AppKit runs as an application
+when it calls <code>setActivationPolicy:</code> itself; an <code>.app</code> bundle with an
+<code>Info.plist</code> is an open question.</p>
+<h2 id="handles-for-user_data"><a href="#handles-for-user_data">Handles for <code>user_data</code></a></h2>
+<pre class="code">let h = ffi.Handle.new(counter)          // owns the value
+g_signal_connect_data(button, "clicked", on_click, h.ptr(), ...)
+
+fn on_click(w: *ffi.c_void, data: *ffi.c_void) {
+    let counter = ffi.Handle[Counter].get(data)   // a borrow of it
+    ...
+}</pre>
+<p><code>ffi.Handle[T]</code> is Go's <code>cgo.Handle</code>: it owns a value and gives C an
+opaque pointer that names it, a number, never the value's address, so C
+holding it longer than the program does finds nothing rather than freed
+memory. <code>get</code> checks the number against a table and the type against
+<code>T</code>, and panics on a handle that was dropped or made for another type.
+It is deoxlang over a <code>Map</code> and a lock, in <code>std/ffi</code>; the toolkit's
+destroy notify (<code>GClosureNotify</code>) is where a binding drops it.</p>
+<h2 id="the-binding-and-the-sample"><a href="#the-binding-and-the-sample">The binding and the sample</a></h2>
+<p>A module, <code>github.com/poolpOrg/deox-gtk</code>, fetched with <code>deox get</code>
+(§8.3): <code>import "gtk/gtk.h"</code> with <code>link "pkg-config:gtk4"</code>, and over it
+a safe layer for what a first program uses (an application, a window,
+a box, a label, a button, an entry, signals as closures through
+<code>Handle</code>), each wrapper checking <code>is_main_thread</code>. The sample is a
+counter and a text field that fetches a URL in a task and shows the
+answer, which uses the hop back through <code>g_idle_add</code>. This repository
+keeps a copy of the sample under <code>examples/gtk/</code>, built in CI and run
+under Xvfb, so that a change to the FFI that breaks a real toolkit is
+seen here; it skips, saying so, where GTK 4 is not installed.</p>
+<h2 id="errors"><a href="#errors">Errors</a></h2>
+<ul>
+<li><code>runtime.main_thread</code> has no errors of the checker's: it is a
+function.</li>
+<li>A toolkit called off the thread is the binding's panic, through
+<code>is_main_thread</code>, with the edit: "call this inside
+runtime.main_thread(fn() { ... })".</li>
+<li><code>link "pkg-config:NAME"</code> with pkg-config missing: "pkg-config is not
+installed; install it (apt install pkg-config, brew install
+pkg-config) or link the library by name: link "gtk-4"". With the
+package missing: pkg-config's message and the install line.</li>
+<li><code>link "framework:NAME"</code> in a file built for linux: "a framework is
+linked only on darwin: move this link into a file named
+NAME_darwin.dx".</li>
+<li>A <code>link</code> with a prefix the driver does not know: the two it knows.</li>
+</ul>
+<h2 id="alternatives-not-taken"><a href="#alternatives-not-taken">Alternatives not taken</a></h2>
+<ul>
+<li><strong>A toolkit of deoxlang's own</strong> (Fyne, egui): above. Not now and
+likely never in this repository.</li>
+<li><strong>Dear ImGui first</strong>: C++ under cimgui, a GPU backend to choose and
+bind, no accessibility or input methods. It suits tools and games,
+and #80's framework is the place for it.</li>
+<li><strong>AppKit first</strong>: one platform, and every call an <code>objc_msgSend</code>
+through a pointer cast to its signature, plus classes defined at run
+time for delegates. A binding generator for Objective-C would come
+before it.</li>
+<li><strong>Main thread by default</strong>: running the main task on the first
+thread always and keeping it there would give every program a worker
+less while <code>main</code> waits, and change §6.2 for programs that have no
+window.</li>
+</ul>
+<h2 id="how-it-would-be-built"><a href="#how-it-would-be-built">How it would be built</a></h2>
+<p>Each step stands alone, with its own test:</p>
+<ol>
+<li>
+<p>**<code>runtime.main_thread</code>, <code>main_thread_get</code> and <code>is_main_thread</code>.**
+The first thread stops being worker 0 and becomes the host of the
+task that asks for it: <code>dx_run</code> starts every worker on a thread of
+its own, and the first thread waits on a condition variable for a
+request; a task that calls <code>main_thread</code> puts itself in the request
+and parks, the first thread runs it on its own stack with no proc
+(as a thread back from a foreign call that was taken from), and
+while the task holds the thread <code>dx_ready</code> hands it back to the
+first thread instead of a queue. The end of the process, done by
+worker 0 today (<code>handoff</code>), moves to the first thread. <code>DX_SIM</code> and
+WebAssembly call <code>f</code>. Touches <code>runtime/deox.c</code>, <code>deox.h</code>,
+<code>std/runtime/runtime.dx</code> (<code>@builtin</code>), <code>internal/cgen/builtins.go</code>,
+SPEC §6.2. Test: std/runtime's tests, from the main task and from
+spawned ones, that <code>is_main_thread</code> is true inside and false
+outside, that it stays true across a sleep, a channel receive and a
+lock taken inside <code>f</code>, that a second task waits its turn, and that
+other tasks progress while <code>f</code> is in a long foreign call; platform
+test files that check the thread against the system's own answer
+(<code>pthread_main_np</code> on darwin, <code>gettid() == getpid()</code> on linux,
+<code>GetCurrentThreadId</code> against the id <code>main</code> saw on windows); and a
+program in both backends' tables.</p>
+<p><em>Done.</em> The first thread runs <code>dx_host_loop</code> once the workers are
+started, each on a thread of its own (thread 0 in <code>dx_stop.threads</code>
+is the first thread, the workers 1 to n, then the poller and the
+timer). A task that asks is queued in <code>dx_host</code> and parks; the
+first thread runs it with no proc, and <code>dx_ready</code> of a task whose
+<code>host</code> count is set wakes the first thread instead of a queue. A
+yield there offers nothing, a foreign call that left no proc loses
+none, and the release switches back so that the task is pushed to
+the global queue once it is off the first thread's stack. Under
+<code>DX_SIM</code> the turns are kept by a queue of its own (<code>dx_sim_host</code>).
+The task dump says "waiting for the main thread"; the debugger
+scripts' table is unchanged and they say "parked". Tests: std/
+runtime's <code>main_thread_test.dx</code> (inside and outside, across a
+receive, a sleep, a lock and a nested call, <code>main_thread_get</code>, six
+tasks taking turns, another task running while the first thread
+spins), and <code>main_thread_darwin_test.dx</code> and <code>main_thread_linux_test.dx</code>
+against <code>pthread_main_np</code> and <code>gettid() == getpid()</code>, also after a
+long foreign call. Not done: the Windows check against the system,
+and a program in the backends' tables, which std/runtime's tests
+under <code>-backend=llvm</code> stand in for.</p>
+</li>
+<li>**<code>link "pkg-config:NAME"</code> and <code>link "framework:NAME"</code>.** In
+<code>cmd/deox</code> (the flags, the cache key), <code>internal/bind</code> and the
+header import (the include path), the checker (the target check and
+its error), SPEC §8.6, SYNTAX.md §12. Test: a fake <code>pkg-config</code> on
+<code>PATH</code> in the driver's tests, a header that only its <code>--cflags</code>
+find, every error above, and <code>framework:Foundation</code> linked on
+darwin.</li>
+<li>**<code>deox build -gui</code>.** In <code>cmd/deox</code>, SPEC §10. Test: the
+windows-cross job checks the subsystem in the PE header.</li>
+<li>**<code>ffi.Handle[T]</code>.** In <code>std/ffi</code>. Test: std/ffi's tests (a round
+trip through a C callback, a dropped handle and a wrong type each
+panic), and <code>examples/callbacks.dx</code> given a context.</li>
+<li>**GTK 4 through <code>import "gtk/gtk.h"</code>.** Whatever the header shows
+<code>deox bind</code> gets wrong, fixed in <code>internal/bind</code>, one commit each.
+Test: <code>internal/bind</code>'s tests on the reduced cases, and a program
+that opens a window and closes it, under Xvfb, in the cgen tables,
+skipped without GTK 4.</li>
+<li><strong>The module and the sample</strong>, <code>deox-gtk</code> in a repository of its
+own and <code>examples/gtk/</code> here, with a CI job that installs GTK 4 and
+Xvfb and drives the sample (a click through <code>gtk_widget_activate</code>,
+the label read back). A page, <code>docs/gui.md</code> turned from a sketch
+into how to write one, beside docs/macos.md.</li>
+</ol>
+<h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
+<ul>
+<li><strong>#80's main thread.</strong> docs/games.md (#80) first proposed the
+main task on the first thread and <code>runtime.lock_thread()</code>, a guard
+that keeps a task on its thread; it now builds on <code>main_thread</code>
+instead, and keeps <code>lock_thread</code> among its alternatives, for the
+thread-local C state (a GL context) of a task that is not on the
+first thread.</li>
+<li><strong>A webview module</strong>, and when: over <code>webview/webview</code> (C++, so a
+library the user builds and links, since the driver builds no C++),
+or over the three engines directly. It would give the system's look
+everywhere, and the interface in HTML.</li>
+<li>**<code>.app</code> bundles** on macOS: <code>deox build -gui</code> could write
+<code>NAME.app</code> with an <code>Info.plist</code> and the icon, as <code>go</code> does not and
+Fyne's tool does. Not needed for a window to open.</li>
+<li><strong>Where the module lives</strong>: <code>github.com/poolpOrg/deox-gtk</code>, or a
+directory of this repository outside std, as long as <code>deox get</code> has
+no registry.</li>
+<li>**The spelling of <code>link</code>'s prefixes**: a string keeps the grammar;
+<code>link pkg "gtk4"</code> would be a contextual keyword more.</li>
+<li><strong>Callbacks that wait</strong>: a handler that could park, by running each
+callback as a task the event loop waits for, would let a click
+handler read a channel. It needs the toolkit's loop to be re-entered
+while it waits, which only some toolkits allow.</li>
+</ul>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>
