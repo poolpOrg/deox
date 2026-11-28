@@ -2558,7 +2558,13 @@ system's TZif files by load_zone, or made by posix_zone, fixed_zone
 and utc_zone: offset_at, abbrev_at and is_dst_at an instant, in_zone
 to show one, format_zone to print it with the zone's abbreviation, and
 zoned and resolve to go from a wall clock back to an instant, with the
-gap and the overlap of a clock change told apart); `net` (TCP and UDP, with a stop channel on a listener or connection
+gap and the overlap of a clock change told apart; and Day, a calendar
+day with no time and no zone (docs/business-days.md), a count of days
+since 1970-01-01, equal, ordered and hashed by it: day, which refuses a
+day that does not exist, its fields, add_days, days_since, add_months
+and add_years, which clamp to the end of a shorter month, ISO 8601's
+2026-11-28 by format and parse_day, and at and Date.to_day between a
+day and an instant); `net` (TCP and UDP, with a stop channel on a listener or connection
 that wakes a blocked accept, read or write; an address is `host:port`
 with an IPv6 address in brackets, `[::1]:8080`, read and printed that
 way, and split_host_port and join_host_port for its parts);

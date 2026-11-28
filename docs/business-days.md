@@ -1,10 +1,12 @@
 # Business days: a design sketch
 
-Status: a sketch, not a decision. None of "How it would be built" is
-done. It is written to find out what a program that settles trades,
-accrues interest or counts days to a deadline needs from std/time, what
-belongs in std and what does not, and how holiday calendars can be
-data a program loads rather than tables the toolchain carries.
+Status: a sketch, not a decision. Step 1 of "How it would be built"
+is done, and its *Done* paragraph says what was built and how it is
+tested; the rest is not. It is written to find out what a program
+that settles trades, accrues interest or counts days to a deadline
+needs from std/time, what belongs in std and what does not, and how
+holiday calendars can be data a program loads rather than tables the
+toolchain carries.
 
 ## Why
 
@@ -248,6 +250,20 @@ Each step stands alone, with its own test:
    every month end of a leap and a common year, days before 1970 and
    before year 0, `parse_day` refusing every other form, and a day
    through `at` and `to_day` back at offsets either side of midnight.
+
+   *Done.* `time.Day` is in std/time/day.dx, a struct whose one private
+   field counts the days since 1970-01-01, with the API above and two
+   more: `time.day_from_days(n)` and `d.days()`, the count both ways,
+   for a program that stores days as integers. `format` writes a year
+   of at least four digits with a minus sign before year 0, and
+   `parse_day` reads back exactly that, so every day round-trips; a
+   year of five digits or more has no leading zero. Tested by
+   std/time/day_test.dx: the refused days, fields across year 0 and
+   800,000 days either side of the epoch against `time.day`,
+   weekdays against `Date.weekday()`, every month end of a leap and a
+   common year, `add_months` from every month end by -14 to 14 months,
+   the leap day under `add_years`, a list of refused texts, `at` and
+   `to_day` at offsets either side of midnight, and days as set keys.
 2. **Calendars** in std/time/business: `Calendar`, `calendar`,
    `weekends`, `parse`, `join`, `covers`, `is_business`, `holidays`, and
    `CalendarError` with the messages above. Test: each error of
