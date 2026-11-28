@@ -31,5 +31,25 @@ const view = (v) =>
   v instanceof ArrayBuffer ? new Uint8Array(v)
   : ArrayBuffer.isView(v) ? new Uint8Array(v.buffer, v.byteOffset, v.byteLength)
   : null;
+export function js_events(target, name, cap) {
+  const q = { target, name, cap, items: [], waiting: null };
+  q.listener = (ev) => {
+    if (q.waiting) {
+      const w = q.waiting;
+      q.waiting = null;
+      w(ev);
+      return;
+    }
+    q.items.push(ev);
+    if (q.items.length > q.cap) q.items.shift();
+  };
+  target.addEventListener(name, q.listener);
+  return q;
+}
+export function js_next(q) {
+  if (q.items.length > 0) return Promise.resolve(q.items.shift());
+  return new Promise((r) => { q.waiting = r; });
+}
+export function js_unlisten(q) { q.target.removeEventListener(q.name, q.listener); }
 export function js_byte_len(v) { return view(v)?.length ?? -1; }
 export function js_copy_bytes(v, dst) { dst.set(view(v)); }

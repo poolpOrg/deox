@@ -1,0 +1,51 @@
+// x ** y (SPEC §4.3): on an integer the power that traps, T.pow; on a
+// float the library's pow, called at run time; on a type of the
+// program's own its method pow(n: u64). ** binds tighter than * and
+// looser than as, and the operands are evaluated as written.
+import "math"
+import "os"
+
+// A residue modulo 7: its pow is the method behind x ** n.
+struct Mod7 { v: u64 }
+
+fn (a: Mod7) mul(b: Mod7) -> Mod7 { return Mod7{ v: a.v * b.v % 7 } }
+
+fn (x: Mod7) pow(n: u64) -> Mod7 {
+    let mut r = Mod7{ v: 1 }
+    for _ in 0..n { r = r * x }
+    return r
+}
+
+fn say(name: string, n: u64) -> u64 {
+    print(name)
+    return n
+}
+
+@noinline fn hidden(x: f64) -> f64 { return x * os.args().len() as f64 }
+
+fn main() {
+    if os.args().len() > 1 {
+        let n: u64 = 7
+        let b: i8 = 2
+        print(f"{b ** n}")
+        return
+    }
+    let n: u64 = 10
+    let k: int = 3
+    let x: i64 = -3
+    // Integers: the exponent a u64, a signed one converted.
+    print(f"{2 ** n} {x ** 3} {x ** k as u64} {2 * 3 ** 2} {(2 * 3) ** 2} {-(2 ** 3)} {(-2) ** 3}")
+    let small: u8 = 3 ** 5
+    print(f"{small} {u8.pow(3, 5) == small} {0 ** 0} {i64.pow(x, n) == x ** n}")
+    // Floats: math.pow, not repeated multiplication.
+    let f = hidden(1.7)
+    print(f"{f ** 9.3 == math.pow(f, 9.3)} {2.0 ** 0.5 == math.pow(2.0, 0.5)} {hidden(3.0) ** 2 == math.pow(3.0, 2.0)} {9.0 ** 0.5}")
+    let g: f32 = 1.5
+    print(f"{g ** 2.0 as f32} {(2.0 as f32) ** 10.0}")
+    // A type of the program's own.
+    let m = Mod7{ v: 3 }
+    print(f"{(m ** 6).v} {(m ** n).v} {(m ** 3).v == m.pow(3).v}")
+    // Operands in the order written.
+    let p = say("base", 2) ** say("exponent", 5)
+    print(f"{p}")
+}

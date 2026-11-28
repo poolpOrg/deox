@@ -18,14 +18,61 @@ import "log"
 import "net"
 import "time"
 
-// One request in a task of its own. gone closes when the connection
-// is, and nobody waits for the response any more. The connection's
-// task is in a read: the nudge ends it.
-fn run_handler[H: http.Handler](h: own H, id: u32, req: own http.Request, results: own chan (u32, http.Response), gone: own chan (), w: own http.Watch) {
-    let resp = h.handle(req)
+// What a handler's task tells the connection's: a response, the head
+// of a streaming one with the channel that says when to make the next
+// piece, a piece, and the end of the body, whole or failed.
+enum Out {
+    Whole(id: u32, resp: http.Response)
+    Head(id: u32, resp: http.Response, more: chan ())
+    Piece(id: u32, data: string)
+    End(id: u32, failed: bool)
+}
+
+// Sends a message to the connection's task; false when it is gone.
+// The connection's task is in a read: the nudge ends it.
+fn tell(results: chan Out, gone: chan (), w: http.Watch, out: own Out) -> bool {
     select {
-        case results <- (id, resp): w.nudge()
-        case <-gone:                { }
+        case results <- out:
+            w.nudge()
+            return true
+        case <-gone:
+            return false
+    }
+}
+
+// One request in a task of its own. gone closes when the connection
+// is, and nobody waits for the response any more. A streaming
+// response's pieces are made here, each once more receives, which
+// the connection's task sends when the one before is out and closes
+// when the stream is over.
+fn run_handler[H: http.Handler](h: own H, id: u32, req: own http.Request, results: own chan Out, gone: own chan (), w: own http.Watch) {
+    let resp = h.handle(req)
+    if !resp.is_streaming() {
+        discard tell(results, gone, w, Whole(id: id, resp: resp))
+        return
+    }
+    let more = chan ()(1)
+    if !tell(results, gone, w, Head(id: id, resp: resp.copy(), more: more.copy())) { return }
+    loop {
+        select {
+            case go := <-more:
+                if go == None { return }
+            case <-gone:
+                return
+        }
+        let piece = match resp.produce(w.stop()) {
+            Ok(got) => got
+            Err(e)  => {
+                log.warn(f"http2: a streaming response failed: {e.message()}")
+                discard tell(results, gone, w, End(id: id, failed: true))
+                return
+            }
+        }
+        let data = piece or {
+            discard tell(results, gone, w, End(id: id, failed: false))
+            return
+        }
+        if !tell(results, gone, w, Piece(id: id, data: data)) { return }
     }
 }
 
@@ -80,7 +127,10 @@ fn wind_down(w: own http.Watch, gone: own chan ()) {
 pub fn (cfg: Server) serve_conn[S: http.Stream, H: http.Handler + shareable + copyable](stream: own S, h: H, w: own http.Watch, first: string) {
     let mut s = stream
     let mut c = new_core(true, cfg)
-    let results = chan (u32, http.Response)(16)
+    let results = chan Out(16)
+    // The streams whose body a handler's task makes, and the channel
+    // that tells it to make the next piece.
+    let mut feeds = Map[u32, chan ()]()
     let gone = chan ()(1)
     let wake = w.reading()
     let patience = if cfg.http.write_timeout > 0 as time.Duration { cfg.http.write_timeout } else { 30 * time.second }
@@ -99,11 +149,44 @@ pub fn (cfg: Server) serve_conn[S: http.Stream, H: http.Handler + shareable + co
         loop {
             select {
                 case r := <-results:
-                    let (id, resp) = r or break
-                    running -= 1
-                    c.respond(id, resp)
+                    match own (r or break) {
+                        Whole(id, resp)      => {
+                            running -= 1
+                            c.respond(id, resp)
+                        }
+                        Head(id, resp, more) => {
+                            feeds.insert(id, more)
+                            c.respond(id, resp)
+                        }
+                        Piece(id, data)      => {
+                            if feeds.contains(id) { discard c.give(id, data) }
+                        }
+                        End(id, failed)      => {
+                            if let Some(more) = feeds.remove(id) {
+                                close(more)
+                                running -= 1
+                                c.finish_feed(id, failed)
+                            }
+                        }
+                    }
                 default:
                     break
+            }
+        }
+        // A stream that is over stops its maker; one whose piece is
+        // out has the next made.
+        while let Some(id) = c.starved.pop_front() {
+            if let Some(more) = feeds.remove(id) {
+                close(more)
+                running -= 1
+            }
+        }
+        while let Some(id) = c.hungry.pop_front() {
+            if feeds.contains(id) {
+                select {
+                    case feeds[id] <- (): { }
+                    default:              { }
+                }
             }
         }
         while let Some((id, req)) = c.ready.pop_front() {
@@ -123,7 +206,7 @@ pub fn (cfg: Server) serve_conn[S: http.Stream, H: http.Handler + shareable + co
             c.pump()
         }
         if c.finished() && !c.has_output() { break }
-        if c.has_output() || c.ready.len() > 0 { continue }
+        if c.has_output() || c.ready.len() > 0 || c.hungry.len() > 0 || c.starved.len() > 0 { continue }
         if winding_down {
             c.now = time.now()
             c.tick()
@@ -138,8 +221,17 @@ pub fn (cfg: Server) serve_conn[S: http.Stream, H: http.Handler + shareable + co
             continue
         }
         if running > 0 {
-            // The peer, a handler's response, or the server's stop.
-            if look(&s, &c, wake) < 0 { break }
+            // The peer, a handler's response, or the server's stop;
+            // and the deadlines of the streams, a fed one's write
+            // timeout among them.
+            let due = if c.streams.len() > 0 { c.patience() } else { 0 as time.Duration }
+            if due > 0 as time.Duration && !w.arm(due) {
+                winding_down = true
+                continue
+            }
+            let seen = look(&s, &c, wake)
+            if due > 0 as time.Duration && !w.disarm() { winding_down = true }
+            if seen < 0 { break }
             continue
         }
         // Nothing runs and nothing waits to be written: the next thing
