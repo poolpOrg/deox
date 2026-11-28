@@ -2599,7 +2599,16 @@ and compiled to a parsing machine; Grammar.parse, which must consume
 the whole input and runs with an explicit stack, max_depth calls deep
 and max_steps long, into a flat Tree of rule nodes and labelled
 children, or a ParseError at the farthest byte reached with what was
-expected there; docs/parsers.md);
+expected there; decode[T] and from_node[T], a struct from a node, each
+field from the children labelled with its peg tag or its name, a
+string as the one child's text, a bool as whether there is one, an
+Option or a List of them, or a type with a Decode function;
+from_choice[T], an enum from a node, the variant named by the label of
+its first child that names one, a named payload field from that
+child's labelled children and an unnamed one from the child itself;
+an Error.Mismatch with the path from the node, "rest[1].op", when a
+child is missing or given more times than the field takes;
+docs/parsers.md);
 `io` (Error, the Reader
 and Writer interfaces, BufReader with read_line, read_until, which
 stops at a length, and read_all, BufWriter that flushes when dropped,
