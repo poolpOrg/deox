@@ -1,0 +1,293 @@
+// The f32 and f64 kernels of kernels.dx held, bit for bit, to scalar
+// loops that add in the order kernels.dx describes, for sizes that are
+// and are not multiples of the lanes: what a test can do because the
+// kernels fix their order (docs/tensors.md, "Kernels").
+
+import "math"
+
+// Numbers of mixed signs and magnitudes from a fixed seed, so that the
+// order of a sum shows in its last bits.
+fn noise(n: size, seed: u64) -> List[f64] {
+    let mut s = seed
+    let mut out = List[f64].with_capacity(n)
+    for _ in 0..n {
+        s = u64.wrapping_add(u64.wrapping_mul(s, 6364136223846793005), 1442695040888963407)
+        let r = ((s >> 33) % 20001) as f64 - 10000.0
+        out.push(r / 37.0 * math.exp2(((s >> 20) % 9) as f64 - 4.0))
+    }
+    return out
+}
+
+// --- f32 -------------------------------------------------------------
+
+fn bits_f32(x: f32) -> u32 { return Simd[f32, 1].splat(x).to_bits()[0] }
+
+fn noise_f32(n: size, seed: u64) -> List[f32] {
+    let mut out = List[f32].with_capacity(n)
+    for x in noise(n, seed) { out.push(x as f32) }
+    return out
+}
+
+// The lanes added as reduce_sum adds them: adjacent pairs, as a tree.
+fn tree_f32(lanes: own List[f32]) -> f32 {
+    let mut t = lanes
+    let mut w = t.len()
+    while w > 1 {
+        for i in 0..w / 2 { t[i] = t[2 * i] + t[2 * i + 1] }
+        w /= 2
+    }
+    return t[0]
+}
+
+fn zero_lanes_f32() -> List[f32] {
+    let mut l = List[f32]()
+    for _ in 0..(8 as size) { l.push(0.0) }
+    return l
+}
+
+fn dot_ref_f32(a: []f32, b: []f32) -> f32 {
+    let whole = a.len() / 8 * 8
+    let mut lanes = zero_lanes_f32()
+    for i in 0..whole { lanes[i % 8] = fma_f32(a[i], b[i], lanes[i % 8]) }
+    let mut s = tree_f32(lanes)
+    for i in whole..a.len() { s = fma_f32(a[i], b[i], s) }
+    return s
+}
+
+fn sum_ref_f32(xs: []f32) -> f32 {
+    let whole = xs.len() / 8 * 8
+    let mut lanes = zero_lanes_f32()
+    for i in 0..whole { lanes[i % 8] = lanes[i % 8] + xs[i] }
+    let mut s = tree_f32(lanes)
+    for i in whole..xs.len() { s = s + xs[i] }
+    return s
+}
+
+fn max1_f32(x: f32, y: f32) -> f32 { return Simd[f32, 1].splat(x).max(Simd[f32, 1].splat(y))[0] }
+
+fn max_ref_f32(xs: []f32) -> f32 {
+    let whole = xs.len() / 8 * 8
+    if whole == 0 {
+        let mut m = xs[0]
+        for i in 1..xs.len() { m = max1_f32(m, xs[i]) }
+        return m
+    }
+    let mut lanes = List[f32]()
+    for l in 0..(8 as size) { lanes.push(xs[l]) }
+    for i in 8..whole { lanes[i % 8] = max1_f32(lanes[i % 8], xs[i]) }
+    let mut m = lanes[0]
+    for l in 1..(8 as size) { m = max1_f32(m, lanes[l]) }
+    for i in whole..xs.len() { m = max1_f32(m, xs[i]) }
+    return m
+}
+
+fn same_f32(got: f32, want: f32, what: string) {
+    if bits_f32(got) != bits_f32(want) {
+        panic(f"{what}: got {got} ({bits_f32(got)}), want {want} ({bits_f32(want)})")
+    }
+}
+
+@test fn dot_f32_in_order() {
+    for n in [0 as size, 1, 8 - 1, 8, 8 + 1, 2 * 8 - 1, 2 * 8, 2 * 8 + 3, 100, 1027] {
+        let a = noise_f32(n, 1 + n as u64)
+        let b = noise_f32(n, 1000 + n as u64)
+        same_f32(dot_f32(a[..], b[..]), dot_ref_f32(a[..], b[..]), f"dot of {n}")
+    }
+}
+
+@test fn sum_max_f32_in_order() {
+    for n in [1 as size, 2, 8 - 1, 8, 8 + 1, 3 * 8, 3 * 8 + 5, 999] {
+        let xs = noise_f32(n, 7 + n as u64)
+        let t = from(xs[..], [n])
+        same_f32(t.sum(), sum_ref_f32(xs[..]), f"sum of {n}")
+        same_f32(t.max(), max_ref_f32(xs[..]), f"max of {n}")
+    }
+    same_f32(zeros[f32]([0]).sum(), 0.0, "an empty sum")
+    // A NaN is passed over, wherever it is, and -0.0 is below 0.0.
+    let mut xs = noise_f32(2 * 8 + 3, 5)
+    xs[0] = math.nan() as f32
+    xs[8 + 1] = math.nan() as f32
+    same_f32(from(xs[..], [xs.len()]).max(), max_ref_f32(xs[..]), "a max over NaNs")
+    assert(!math.is_nan(from(xs[..], [xs.len()]).max() as f64), "a NaN is passed over")
+    let z = from[f32]([-0.0, 0.0, -0.0], [3])
+    same_f32(z.max(), 0.0, "0.0 is above -0.0")
+}
+
+// Every element of the product is dot_ref of a row of a by a column of
+// b; shapes with columns past a block, rows not a multiple of four, a
+// vector on the right, and one large enough to be split across tasks.
+@test fn matmul_f32_in_order() {
+    for shape in [[1 as size, 1, 1], [3, 5, 7], [4, 8, 8], [5, 17, 9], [2, 8 + 1, 130], [7, 3, 0], [0, 4, 3], [64, 256, 128]] {
+        let (m, k, n) = (shape[0], shape[1], shape[2])
+        let a = from(noise_f32(m * k, 11)[..], [m, k])
+        let b = from(noise_f32(k * n, 12)[..], [k, n])
+        let c = a.matmul(b)
+        assert(c.shape_text() == f"[{m}, {n}]", "the shape")
+        let bt = b.transpose()
+        for i in 0..m {
+            for j in 0..n {
+                let want = dot_ref_f32(a.data()[i * k..i * k + k], bt.data()[j * k..j * k + k])
+                same_f32(c.data()[i * n + j], want, f"element [{i}, {j}] of {m}x{k} by {k}x{n}")
+            }
+        }
+    }
+    let a = from(noise_f32(6 * 19, 13)[..], [6, 19])
+    let v = from(noise_f32(19, 14)[..], [19])
+    let c = a.matmul(v)
+    assert(c.shape_text() == "[6]", "a matrix by a vector")
+    for i in 0..(6 as size) { same_f32(c.data()[i], dot_ref_f32(a.data()[i * 19..i * 19 + 19], v.data()), f"element {i} of the vector") }
+}
+
+// Along the last axis, each line is exp(x - max) over its sum, the max
+// and the sum as above and the division in f32.
+@test fn softmax_f32_in_order() {
+    for n in [1 as size, 8, 8 + 3, 37] {
+        let xs = noise_f32(3 * n, 21 + n as u64)
+        let s = from(xs[..], [3, n]).softmax(1)
+        for o in 0..(3 as size) {
+            let line = xs[o * n..o * n + n]
+            let top = max_ref_f32(line)
+            let mut e = List[f32]()
+            for x in line { e.push(math.exp((x - top) as f64) as f32) }
+            let total = sum_ref_f32(e[..])
+            for k in 0..n { same_f32(s.data()[o * n + k], e[k] / total, f"softmax [{o}, {k}] of {n}") }
+        }
+    }
+}
+
+// --- f64 -------------------------------------------------------------
+
+fn bits_f64(x: f64) -> u64 { return Simd[f64, 1].splat(x).to_bits()[0] }
+
+fn noise_f64(n: size, seed: u64) -> List[f64] {
+    let mut out = List[f64].with_capacity(n)
+    for x in noise(n, seed) { out.push(x as f64) }
+    return out
+}
+
+// The lanes added as reduce_sum adds them: adjacent pairs, as a tree.
+fn tree_f64(lanes: own List[f64]) -> f64 {
+    let mut t = lanes
+    let mut w = t.len()
+    while w > 1 {
+        for i in 0..w / 2 { t[i] = t[2 * i] + t[2 * i + 1] }
+        w /= 2
+    }
+    return t[0]
+}
+
+fn zero_lanes_f64() -> List[f64] {
+    let mut l = List[f64]()
+    for _ in 0..(4 as size) { l.push(0.0) }
+    return l
+}
+
+fn dot_ref_f64(a: []f64, b: []f64) -> f64 {
+    let whole = a.len() / 4 * 4
+    let mut lanes = zero_lanes_f64()
+    for i in 0..whole { lanes[i % 4] = fma_f64(a[i], b[i], lanes[i % 4]) }
+    let mut s = tree_f64(lanes)
+    for i in whole..a.len() { s = fma_f64(a[i], b[i], s) }
+    return s
+}
+
+fn sum_ref_f64(xs: []f64) -> f64 {
+    let whole = xs.len() / 4 * 4
+    let mut lanes = zero_lanes_f64()
+    for i in 0..whole { lanes[i % 4] = lanes[i % 4] + xs[i] }
+    let mut s = tree_f64(lanes)
+    for i in whole..xs.len() { s = s + xs[i] }
+    return s
+}
+
+fn max1_f64(x: f64, y: f64) -> f64 { return Simd[f64, 1].splat(x).max(Simd[f64, 1].splat(y))[0] }
+
+fn max_ref_f64(xs: []f64) -> f64 {
+    let whole = xs.len() / 4 * 4
+    if whole == 0 {
+        let mut m = xs[0]
+        for i in 1..xs.len() { m = max1_f64(m, xs[i]) }
+        return m
+    }
+    let mut lanes = List[f64]()
+    for l in 0..(4 as size) { lanes.push(xs[l]) }
+    for i in 4..whole { lanes[i % 4] = max1_f64(lanes[i % 4], xs[i]) }
+    let mut m = lanes[0]
+    for l in 1..(4 as size) { m = max1_f64(m, lanes[l]) }
+    for i in whole..xs.len() { m = max1_f64(m, xs[i]) }
+    return m
+}
+
+fn same_f64(got: f64, want: f64, what: string) {
+    if bits_f64(got) != bits_f64(want) {
+        panic(f"{what}: got {got} ({bits_f64(got)}), want {want} ({bits_f64(want)})")
+    }
+}
+
+@test fn dot_f64_in_order() {
+    for n in [0 as size, 1, 4 - 1, 4, 4 + 1, 2 * 4 - 1, 2 * 4, 2 * 4 + 3, 100, 1027] {
+        let a = noise_f64(n, 1 + n as u64)
+        let b = noise_f64(n, 1000 + n as u64)
+        same_f64(dot_f64(a[..], b[..]), dot_ref_f64(a[..], b[..]), f"dot of {n}")
+    }
+}
+
+@test fn sum_max_f64_in_order() {
+    for n in [1 as size, 2, 4 - 1, 4, 4 + 1, 3 * 4, 3 * 4 + 5, 999] {
+        let xs = noise_f64(n, 7 + n as u64)
+        let t = from(xs[..], [n])
+        same_f64(t.sum(), sum_ref_f64(xs[..]), f"sum of {n}")
+        same_f64(t.max(), max_ref_f64(xs[..]), f"max of {n}")
+    }
+    same_f64(zeros[f64]([0]).sum(), 0.0, "an empty sum")
+    // A NaN is passed over, wherever it is, and -0.0 is below 0.0.
+    let mut xs = noise_f64(2 * 4 + 3, 5)
+    xs[0] = math.nan()
+    xs[4 + 1] = math.nan()
+    same_f64(from(xs[..], [xs.len()]).max(), max_ref_f64(xs[..]), "a max over NaNs")
+    assert(!math.is_nan(from(xs[..], [xs.len()]).max()), "a NaN is passed over")
+    let z = from[f64]([-0.0, 0.0, -0.0], [3])
+    same_f64(z.max(), 0.0, "0.0 is above -0.0")
+}
+
+// Every element of the product is dot_ref of a row of a by a column of
+// b; shapes with columns past a block, rows not a multiple of four, a
+// vector on the right, and one large enough to be split across tasks.
+@test fn matmul_f64_in_order() {
+    for shape in [[1 as size, 1, 1], [3, 5, 7], [4, 8, 8], [5, 17, 9], [2, 4 + 1, 130], [7, 3, 0], [0, 4, 3], [64, 256, 128]] {
+        let (m, k, n) = (shape[0], shape[1], shape[2])
+        let a = from(noise_f64(m * k, 11)[..], [m, k])
+        let b = from(noise_f64(k * n, 12)[..], [k, n])
+        let c = a.matmul(b)
+        assert(c.shape_text() == f"[{m}, {n}]", "the shape")
+        let bt = b.transpose()
+        for i in 0..m {
+            for j in 0..n {
+                let want = dot_ref_f64(a.data()[i * k..i * k + k], bt.data()[j * k..j * k + k])
+                same_f64(c.data()[i * n + j], want, f"element [{i}, {j}] of {m}x{k} by {k}x{n}")
+            }
+        }
+    }
+    let a = from(noise_f64(6 * 19, 13)[..], [6, 19])
+    let v = from(noise_f64(19, 14)[..], [19])
+    let c = a.matmul(v)
+    assert(c.shape_text() == "[6]", "a matrix by a vector")
+    for i in 0..(6 as size) { same_f64(c.data()[i], dot_ref_f64(a.data()[i * 19..i * 19 + 19], v.data()), f"element {i} of the vector") }
+}
+
+// Along the last axis, each line is exp(x - max) over its sum, the max
+// and the sum as above and the division in f64.
+@test fn softmax_f64_in_order() {
+    for n in [1 as size, 4, 4 + 3, 37] {
+        let xs = noise_f64(3 * n, 21 + n as u64)
+        let s = from(xs[..], [3, n]).softmax(1)
+        for o in 0..(3 as size) {
+            let line = xs[o * n..o * n + n]
+            let top = max_ref_f64(line)
+            let mut e = List[f64]()
+            for x in line { e.push(math.exp(x - top)) }
+            let total = sum_ref_f64(e[..])
+            for k in 0..n { same_f64(s.data()[o * n + k], e[k] / total, f"softmax [{o}, {k}] of {n}") }
+        }
+    }
+}

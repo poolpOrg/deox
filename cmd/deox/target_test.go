@@ -631,7 +631,7 @@ func crossBuildRuns(t *testing.T, tg target.Target) {
 		t.Errorf("sum selftest for %s under %s: %v\n%s", tg, filepath.Base(runner), err, got)
 	}
 	// The same programs, built for this machine, say what the output must be.
-	for _, ex := range []string{"sum", "pipe", "sim", "debug", "inlineasm", "floatstructs"} {
+	for _, ex := range []string{"sum", "pipe", "sim", "debug", "inlineasm", "floatstructs", "tensorkernels"} {
 		src := "../../examples/" + ex + ".dx"
 		switch ex {
 		case "debug":
@@ -646,6 +646,10 @@ func crossBuildRuns(t *testing.T, tg target.Target) {
 			// docs/games.md, step 3: structs of floats by value against
 			// the other architecture's libm.
 			src = "../../internal/checker/testdata/ok/floatstructs.dx"
+		case "tensorkernels":
+			// docs/tensors.md, step 4: std/tensor's vector kernels give
+			// this machine's bits on the other architecture.
+			src = "../../internal/checker/testdata/ok/tensorkernels.dx"
 		}
 		native, cross := filepath.Join(dir, ex+"-native"), filepath.Join(dir, ex+"-cross")
 		if out, err := deox(t, cache, nil, "build", "-o", native, src); err != nil {

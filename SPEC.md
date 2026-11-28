@@ -3108,7 +3108,13 @@ every array library has: `at` and `set` with an index per axis,
 `scale_by`, `sum`, `max`, `mean` and `argmax` over all elements and
 `_along` an axis, `map`, `exp`, `log`, `tanh`, `sqrt` and `softmax`
 computed in `f64`, `relu`, `to[U]()`, and formatting as NumPy prints.
-Its kernels are scalar, written once over `T`.
+Its kernels are scalar, written once over `T`, but for `f32` and `f64`,
+whose `matmul`, `sum`, `max` and `softmax` along the last axis are in
+`Simd[f32, 8]` and `Simd[f64, 4]` lanes, with `fma`, in an order the
+package fixes, so their bits are the same on every target; a large
+`matmul` splits its rows across the tasks of a scope, which changes
+where an element is computed and never its bits. `max` of those types
+passes over a NaN, as `math.fmax` does.
 `sql` is a small interface to SQL databases, the same over every
 driver, in the spirit of Go's `database/sql` without a pool: a `Conn`
 with `exec`, `query`, `query_row` and `prepare`, their `_named` forms
