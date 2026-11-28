@@ -1,8 +1,10 @@
 # Checked effects: a design sketch
 
-Status: a sketch, being built step by step. Step 1 of "How it would be
-built" is done, the rest is not decided; the *Done* paragraphs say
-what was built and how it is tested. It is
+Status: a sketch, being built step by step. Steps 1 and 2 of "How it
+would be built", the attributes with the inference of `@noblock`, and
+`@noalloc`, are done, and their *Done* paragraphs say what was built
+and how it is tested; steps 3 to 9 are not built, and `@nopanic` and
+`@realtime` are refused with the step that will check them. It is
 written to find out whether a function can promise not to allocate,
 not to panic, not to block, or all three and more, and have the
 checker hold it to that through every call it makes, including the
@@ -266,7 +268,7 @@ A header imported as a package (`import "zlib.h"`) gives no effects;
 system stack around a foreign call (§6.1) makes no system call and
 keeps every effect. A callback C calls is checked as any function is.
 
-The standard library's 286 `@builtin` declarations are the runtime's
+The standard library's 352 `@builtin` declarations are the runtime's
 foreign functions, annotated the same way by hand: `@noalloc @nopanic
 @builtin pub fn (l: List[T]) len() -> size`. A wrong one is a bug in
 the runtime, which the sanitizer mode (below) is there to catch.
@@ -379,6 +381,45 @@ Each step stands alone, with its own test:
    std/strings, std/encoding/binary and std/math annotated. Test:
    `TestEffects` for each source; std/prelude's tests for
    `push_within`.
+
+   *Done.* `effects.go` infers each effect apart over the same call
+   graph: a source names the effects it breaks, and the fixed point
+   keeps a set per function, so a `spawn` keeps `@noblock` and breaks
+   `@noalloc`. The allocations it finds are a `ref` made, a channel
+   made, a `spawn`, a value moved into an interface (recorded by the
+   checker in `Info.IfaceBoxes` where it boxes; one lent to a borrowed
+   parameter is not), a closure that escapes with captures
+   (`ClosureInfo.Escapes`), an f-string that interpolates, a string
+   `+` or `+=`, a `?` or `or` whose conversion is `ConvBox`, an
+   arena's `make` (`Info.ArenaMakes`), `m[k] = v` (`Info.MapStores`),
+   the `copy()` of a value that holds heap storage, and each builtin,
+   C function or function of another package not declared `@noalloc`;
+   `List.push` is named with `push_within` as the fix. The releases are
+   a variable or an `own` parameter of a type that may free (a string,
+   a handle, a list, a map, a channel, an interface value, a closure,
+   or an aggregate holding one, `mayFree`), the result of a call
+   dropped as a temporary, and the old value a plain assignment
+   replaces; they are judged by type, not by count, and an error names
+   an allocation in the reach before any release. Operators on user
+   types are followed to their methods (`Info.OpCalls`), for
+   `@noblock` too. `List.push_within(x) -> Result[(), T]` is a builtin
+   of the C runtime, which both backends call. Declared `@noalloc`:
+   the prelude's `assert`, `panic`, `close`, `swap`, `replace`,
+   `List.get`, `len`, `pop`, `remove`, `swap`, `Map.len`,
+   `strbuf.len`, `get`, `truncate`, `as_bytes`, and every `Simd` and
+`Mask` builtin but `format`; strings' searches,
+   `trim_space`, `fields` and its iterator, `parse_int`, `to_bytes` and
+   `from_bytes`, whose results share the string's buffer; binary's
+   readers and `put_` writers; all of math. `contains`, `index_of`
+   and the `Map` lookups are not, since they run `T`'s equality and
+   hash, whose effects are step 6; nor is `parse_float`, which may copy
+   a long string to terminate it. Tested by
+   `internal/checker/testdata/err/effects.dx` (one function per
+   source, the chain through two calls, what is accepted: arrays,
+   borrowed loops, `push_within`, a lent interface value) and by
+   `TestEffects`, which reads both effects of every function there and
+   of four prelude builtins; std/prelude's `push_within` test runs a
+   `@noalloc` caller under both backends.
 3. **`@nopanic`.** The bounds pass gains facts about divisors, shift
    counts and `mut` slice parameters never assigned whole; unproven
    traps, recursion and unknown callees are refused; both backends

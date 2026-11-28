@@ -2964,3 +2964,16 @@ void dx_dump_tasks(void) {
 	fprintf(stderr, "deox: the task dump is not supported on Windows\n");
 	fflush(stderr);
 }
+
+/* The CPU's features on arm64: one answer for AES, PMULL, SHA1 and
+ * SHA2 together, and the newer ones for SHA3 and SHA512, numbered here
+ * for the SDKs that do not name them. */
+#if defined(__aarch64__)
+static uint64_t dx_os_cpu_arm64(void) {
+	uint64_t w = 0;
+	if (IsProcessorFeaturePresent(30)) w |= DX_CPU_AES | DX_CPU_CLMUL | DX_CPU_SHA1 | DX_CPU_SHA2;
+	if (IsProcessorFeaturePresent(64)) w |= DX_CPU_SHA3;
+	if (IsProcessorFeaturePresent(65)) w |= DX_CPU_SHA512;
+	return w;
+}
+#endif

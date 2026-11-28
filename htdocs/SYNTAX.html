@@ -111,7 +111,7 @@ escapes, may span lines, cannot hold a <code>"</code>; <code>f"..."</code> with 
 interpolation (§19).</li>
 <li>Keywords (reserved): <code>fn let mut pub if else for while loop match
 return break continue spawn select case chan defer errdefer unsafe
-extern own ref weak discard or true false nil</code>. Using one
+asm extern own ref weak discard or true false nil</code>. Using one
 as a name is an error that says so. <code>var</code> is reserved too, so that a
 <code>var x = ...</code> is told it is written <code>let mut x = ...</code>.</li>
 <li>Contextual keywords: <code>with from in link borrow default where</code>, and
@@ -208,7 +208,7 @@ let t = a as (int, string)            // or converted back
 let q = Quad([1, 2, 3, 4]) as [4]u8</pre>
 <h2 id="4-types"><a href="#4-types">4. Types</a></h2>
 <pre class="code">int  uint  size  offset
-i8 i16 i32 i64 i128  u8 u16 u32 u64 u128  f32 f64
+i8 i16 i32 i64 i128  u8 u16 u32 u64 u128  f32 f64  f16 bf16
 f64[m / s]  i64[eur_cent]   // a number with a unit of measure: a type of its own,
                  // erased before code generation (SPEC §3.3, docs/units.md);
                  // the brackets hold names of units, *, /, ** with an integer, 1
@@ -275,6 +275,9 @@ there is one borrowed parameter or a receiver. Otherwise it is named:</p>
 fn first(xs: []string) -&gt; borrow string                     // from xs: a slice is a borrowed parameter
 fn pick(a: Table, b: Table, k: Key) -&gt; borrow Row from a   // from a
 fn (s: Shape) area() -&gt; f64                                // owned result</pre>
+<p><code>-&gt; borrow mut E</code> is a mutable borrow from a <code>mut</code> receiver, and only
+<code>index_mut</code> returns one, for <code>m[i] = x</code> (§14, SPEC §3.1):</p>
+<pre class="code">fn (m: mut Matrix) index_mut(i: size, j: size) -&gt; borrow mut f64</pre>
 <h2 id="5b-arguments-by-name-defaults-and-a-variadic-part"><a href="#5b-arguments-by-name-defaults-and-a-variadic-part">5b. Arguments by name, defaults, and a variadic part</a></h2>
 <p>An argument may be passed by name, in any order, after the ones passed
 by position: <code>connect(addr, retries: 5)</code>.</p>
@@ -480,7 +483,7 @@ is the field's type, on which a function its bound asks for is called:</p>
         for f in fields[T] {
             let v = raw.get(f.tag("json") or f.name) or return Err(missing(f.name))
             f: match type f.type {
-                int    =&gt; int(v.as_number() or return Err(wrong(f.name)))
+                int    =&gt; (v.as_number() or return Err(wrong(f.name))) as int
                 string =&gt; v.as_string() or return Err(wrong(f.name))
                 Decode =&gt; f.type.decode(v)?
             }
@@ -495,7 +498,7 @@ the bounds, named <code>E</code> in the arm:</p>
     for f in fields[T] {
         n += match type f.type {
             int           =&gt; 1
-            List[E: Show] =&gt; int(f.get(v).len())
+            List[E: Show] =&gt; f.get(v).len() as int
         }
     }
     return n
@@ -755,13 +758,53 @@ let UART: size = 0x0900_0000
 unsafe {
     let fr = ffi.ptr_at[u32](UART + 0x18)
     while (volatile.read(fr) &amp; 0x20) != 0 { }       // the FIFO is full
-    volatile.write(ffi.ptr_at[u32](UART), u32(b))
+    volatile.write(ffi.ptr_at[u32](UART), b as u32)
 
     atomic.store(&amp;ready, 1, atomic.Order.Release)
     let old = atomic.fetch_add(&amp;count, 1, atomic.Order.Relaxed)
     if atomic.compare_swap(&amp;owner, 0, me, atomic.Order.AcqRel) { ... }
 }
 atomic.fence(atomic.Order.SeqCst)                   // no pointer: no unsafe</pre>
+<p>Built for <code>wasi/wasm32</code> and run in a page, a program declares the
+page's JavaScript the same way, <code>extern "js" fn now_ms() -&gt; f64</code>, and
+implements it in the file beside the declaring one, <code>app_wasi.js</code> for
+<code>app_wasi.dx</code>, as <code>export function now_ms() { return performance.now(); }</code>;
+the parameters and result are bools and numbers (SPEC §9, docs/js.md).</p>
+<p>Inline assembly is an <code>asm</code> statement, in <code>unsafe</code>, with a block per
+architecture, <code>amd64</code>, <code>arm64</code> or <code>riscv64</code> (docs/asm.md). A block is
+its template, one or more strings joined by newlines and written
+first, then a line per operand, a <code>clobber(...)</code> of the registers it
+changes and does not output, and its <code>options(...)</code>:</p>
+<pre class="code">let mut t: u64
+unsafe {
+    asm {
+        amd64 {
+            "rdtsc"
+            "shl rdx, 32"
+            "or rax, rdx"
+            out("rax") t
+            clobber("rdx")
+            options(nomem, nostack)
+        }
+        arm64 {
+            "mrs {t}, cntvct_el0"
+            t = out(reg) t
+            options(nomem, nostack, preserves_flags)
+        }
+    }
+}</pre>
+<p>An operand is <code>in(R) e</code>, <code>out(R) p</code>, <code>lateout(R) p</code>, <code>inout(R) p</code> or
+<code>inout(R) e =&gt; p</code>, where <code>R</code> is a register class, <code>reg</code> or the float
+class (<code>xmm_reg</code>, <code>vreg</code>, <code>freg</code>), or one register by its whole name,
+<code>"rax"</code>, <code>"x0"</code>, <code>"a0"</code>, and <code>p</code> is a mutable local, a field of one, or
+<code>_</code> for a register the block loses. <code>name = in(reg) e</code> names an
+operand for the template, which writes <code>{name}</code>, or <code>{name:e}</code> with a
+modifier, and <code>{{</code> for a brace. The options are <code>nomem</code>, <code>readonly</code>,
+<code>nostack</code>, <code>preserves_flags</code> and <code>noreturn</code>; without them a block is
+taken to read and write memory, change the flags and use the stack.
+Every block is checked whatever the target; a target whose
+architecture has no block is an error. The instructions are Intel's
+on amd64. Labels are numeric, <code>1:</code> and <code>jnz 1b</code>.</p>
 <p>A C header is imported as a package: its path ends in <code>.h</code>, and what it
 declares is read by clang when the program is built (SPEC §9), so no
 declaration is written by hand.</p>
@@ -855,7 +898,9 @@ panic on a key that is not; <code>m[k] = v</code> inserts or replaces
 (SPEC §8.2). On a type of the program's own, <code>m[i]</code> and <code>m[i, j]</code>
 call its method <code>fn (m: Matrix) index(i: size, j: size) -&gt; borrow
 f64</code>, with as many indices as it takes; the result is a borrow of
-<code>m</code>, read and not assigned (SPEC §3.1).</li>
+<code>m</code>. Where the element is changed (<code>m[i, j] = x</code>, <code>m[i, j] += x</code>,
+<code>&amp;m[i, j]</code>, a <code>mut</code> method on it) they call <code>fn (m: mut Matrix)
+index_mut(i: size, j: size) -&gt; borrow mut f64</code> instead (SPEC §3.1).</li>
 <li><code>t.0</code>, <code>t.1</code> select a tuple's elements by position, counted from
 zero: places to read, to assign through a mutable tuple (<code>t.0 = 1</code>),
 and to borrow, each on its own (<code>f(&amp;t.0, &amp;t.1)</code>). They nest, <code>t.1.0</code>,
@@ -963,7 +1008,7 @@ struct User { @tag("json", "id") id: int }    // data on a field, for reflective
 @c @size(24) struct point { @offset(8) weight: f64 }  // C's layout, asserted: an error with the real figures when it differs
 @bits(u64) struct Pte { present: bool, _: u11, frame: u40, _: u12 }  // one integer, its fields bits from bit 0 up
 @noblock fn poll(q: Queue) -&gt; Option[Job] { } // nothing it reaches parks the task (docs/effects.md)
-@noalloc fn fill(buf: mut []f32) { }          // nothing it reaches allocates; not checked yet
+@noalloc fn fill(buf: mut []f32) { }          // nothing it reaches allocates or frees (docs/effects.md)
 @nopanic fn step(x: f32) -&gt; f32 { }           // nothing it reaches can panic; not checked yet
 @realtime fn render(buf: mut []f32) { }       // all three, and no count, lock or system call; not checked yet
 interface Filter { @noblock fn run(mut, buf: mut []f32) }  // promised on the interface, for every type that claims it
@@ -1028,12 +1073,12 @@ and of everything it reaches, and the checker holds it to the promise
 through every call, the ones the compiler inserts included. They go
 before a function, a method, a builtin or C declaration, which is
 trusted, or a method of an interface, which every type that claims the
-interface must keep. <code>@noblock</code> is checked today (SPEC §6.1): within a
-package the effect is inferred over the call graph, so a function
-without the attribute may be called by one with it when its own reach
-keeps it; across packages only what is written counts. The other three
-are reserved and refused with the step of the sketch that will check
-them.</p>
+interface must keep. <code>@noblock</code> and <code>@noalloc</code> are checked today (SPEC
+§6.1): within a package each effect is inferred over the call graph,
+so a function without the attribute may be called by one with it when
+its own reach keeps it; across packages only what is written counts.
+<code>@nopanic</code> and <code>@realtime</code> are reserved and refused with the step of
+the sketch that will check them.</p>
 <p>The set is closed: unknown attributes are errors, and new ones are added
 to this document, not invented in code. An attribute before a
 declaration it says nothing about, <code>@noinline struct</code>, is an error too.</p>
@@ -1095,7 +1140,7 @@ in declaration order (SPEC §3.2): an integer conversion reads one,
     Jump
 }
 
-let code = u8(Op.Jump)                    // 2
+let code = Op.Jump as u8                  // 2
 let op = Op.from_ordinal(code)            // Option[Op]: None when out of range
 for i in 0..Op.count() { ... }            // 3 variants</pre>
 <p>A value is compared with a variant that carries nothing whatever its

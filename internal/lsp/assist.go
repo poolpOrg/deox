@@ -914,7 +914,7 @@ var attributes = [][2]string{
 	{"deprecated", "@deprecated(\"use other\")"},
 	{"export", "@export(\"name\"): a function or a package-level value under a C symbol"},
 	{"inline", "inline every call"},
-	{"noalloc", "nothing it reaches allocates (docs/effects.md; not checked yet)"},
+	{"noalloc", "nothing it reaches allocates or frees: checked through every call (docs/effects.md)"},
 	{"noblock", "nothing it reaches parks the task: checked through every call (docs/effects.md)"},
 	{"noinline", "never inline"},
 	{"nonexhaustive", "an enum that may gain variants: callers need a wildcard arm"},

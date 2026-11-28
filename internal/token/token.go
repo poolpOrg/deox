@@ -104,6 +104,7 @@ const (
 	DEFER
 	ERRDEFER
 	UNSAFE
+	ASM
 	EXTERN
 	LINK
 	OWN
@@ -143,7 +144,7 @@ var names = [...]string{
 	FOR: "for", WHILE: "while", LOOP: "loop", MATCH: "match", RETURN: "return",
 	BREAK: "break", CONTINUE: "continue", SPAWN: "spawn", SELECT: "select",
 	CASE: "case", DEFAULT: "default", CHAN: "chan", WITH: "with",
-	DEFER: "defer", ERRDEFER: "errdefer", UNSAFE: "unsafe", EXTERN: "extern",
+	DEFER: "defer", ERRDEFER: "errdefer", UNSAFE: "unsafe", ASM: "asm", EXTERN: "extern",
 	LINK: "link", OWN: "own", BORROW: "borrow", REF: "ref", MUT: "mut", WEAK: "weak",
 	FROM: "from", DISCARD: "discard", ORKW: "or", IN: "in", WHERE: "where",
 	TRUE: "true", FALSE: "false", NIL: "nil",
@@ -185,6 +186,16 @@ func Lookup(ident string) Kind {
 		return k
 	}
 	return IDENT
+}
+
+// Words returns every keyword as it is spelled, the contextual ones
+// included, in the order of the Kind constants.
+func Words() []string {
+	var out []string
+	for k := keywordBeg + 1; k < keywordEnd; k++ {
+		out = append(out, names[k])
+	}
+	return out
 }
 
 // IsKeyword reports whether k is a keyword.

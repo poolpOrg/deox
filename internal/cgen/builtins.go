@@ -39,6 +39,10 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "prelude.List.push":
 		elem := sig.Recv.Type.(*types.Named).Args[0]
 		body = fmt.Sprintf("if (self->len == self->cap) %s((dx_list_raw *)self, sizeof(%s));\n\tself->items[self->len++] = p_x;", listGrowFn(elem), g.cType(elem))
+	case "prelude.List.push_within":
+		// push without the growth: a full list hands the value back.
+		rt := g.cType(sig.Result)
+		body = fmt.Sprintf("if (self->len == self->cap) return (%s){ .tag = 1, .u.v_Err = { ._0 = p_x } };\n\tself->items[self->len++] = p_x;\n\treturn (%s){ .tag = 0 };", rt, rt)
 	case "prelude.List.get":
 		rt := g.cType(sig.Result)
 		body = fmt.Sprintf("if (p_i >= self.len) return %s;\n\treturn %s;", g.optNone(sig.Result), g.optSome(sig.Result, "self.items[p_i]"))
@@ -330,6 +334,9 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 			fmt.Fprintf(&sb, "\tbool zero = %s;\n\tl.items = zero ? calloc(p_n, sizeof(%s)) : malloc(p_n * sizeof(%s));\n\tif (l.items == NULL) dx_panic_cstr(\"out of memory\");\n\tl.cap = p_n;\n\tif (!zero) for (dx_size i = 0; i < p_n; i++) l.items[i] = %s(&p_value);\n\tl.len = p_n;\n\treturn l;", zero, et, et, g.copyFn(lt.Args[0]))
 		}
 		body = sb.String()
+	case "cpu..aes", "cpu..clmul", "cpu..sha1", "cpu..sha2", "cpu..sha512", "cpu..sha3":
+		// The runtime's word of features (docs/hwcrypto.md).
+		body = fmt.Sprintf("return (dx_cpu_word() & DX_CPU_%s) != 0;", strings.ToUpper(fn.Name()))
 	case "random..entropy":
 		body = "return dx_rt_entropy();"
 	case "rand..bytes":

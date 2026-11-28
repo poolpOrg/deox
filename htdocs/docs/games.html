@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A game framework through the FFI: a design sketch · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../docs/README.html" aria-current="page">Docs</a>
+    <a href="../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>games.md</b></nav>
+<main>
+<h1 id="a-game-framework-through-the-ffi-a-design-sketch"><a href="#a-game-framework-through-the-ffi-a-design-sketch">A game framework through the FFI: a design sketch</a></h1>
+<p>Status: a sketch, nothing of it built. The main thread is
+docs/gui.md's (#85). It is written to find out whether a C
+game framework can be used from deoxlang as it is written, through
+<code>import "SDL3/SDL.h"</code>, by a small game that CI plays without a screen,
+and to fix what that finds wrong with the FFI. It is issue
+#80, from the website's persona page: "not yet a fit if you need
+bindings to a game engine".</p>
+<h2 id="why"><a href="#why">Why</a></h2>
+<p>A game is the program that leans on every part of the FFI at once. It
+calls thousands of C functions a second, passes small structs (a
+point, a rectangle, a colour) by value, hands C function pointers that
+are called back with a <code>void *</code> of the program's, reads events out of a
+C union, and must do most of it on one particular thread. SPEC §9 has
+each piece: foreign calls on the system stack, <code>@c</code> structs by value,
+callbacks through a trampoline, <code>deox bind</code> and header imports. None of
+them has been used together on a library of real size. What breaks
+when they are is what this sketch is for; the bindings themselves are
+a by-product.</p>
+<p>Reading <code>internal/bind</code> and the runtime against SDL3's headers already
+finds four things that would break:</p>
+<ol>
+<li><strong>An umbrella header binds nothing.</strong> <code>SDL3/SDL.h</code> declares nothing
+itself; it includes <code>SDL3/SDL_video.h</code> and fifty more. <code>deox bind</code>
+binds what a header declares and the headers "under a directory
+named after it" (<code>ours</code> in internal/bind/bind.go): for
+<code>.../SDL3/SDL.h</code> that is <code>.../SDL3/SDL/</code>, which does not exist. The
+binding is empty and every name is undefined.</li>
+<li><strong>The event is a union.</strong> <code>SDL_Event</code> is a union of thirty structs,
+and a game reads one every frame. A union becomes an opaque struct,
+usable through pointers only (SPEC §9): no <code>SDL_Event</code> can be
+made, so there is nothing to hand <code>SDL_PollEvent</code>.
+Several structs that hold a union by value go opaque with it.</li>
+<li><strong>Most flags are lost.</strong> <code>SDL_WINDOW_RESIZABLE</code> is
+<code>SDL_UINT64_C(0x0000000000000020)</code>, a function-like macro around the
+literal. <code>macroValue</code> reads the macro's text as written, a literal
+or a string, so every 64-bit flag of SDL3 is left out without a word.</li>
+<li><strong>The main thread.</strong> On macOS, Cocoa takes windows and events only
+on the process's first thread, and SDL says the same of its video
+and event functions everywhere. A GL or Metal context is per thread.
+The runtime pushes the main task on the global queue
+(<code>dx_run</code> in runtime/deox.c), so any worker may take it first, and
+SPEC §6.2 promises a task nothing about its thread between two
+foreign calls. A game whose <code>main</code> calls <code>SDL_CreateWindow</code> works or
+aborts by the scheduler's luck, and may move to another thread after
+any receive or any call to C that lasted a hundred microseconds.</li>
+</ol>
+<p>The other two pain points the issue names are smaller than they look.
+Structs by value are in (examples/ffi.dx); SDL3 passes most rectangles
+by pointer, and the ones it passes by value, <code>SDL_FPoint</code> and
+<code>SDL_FColor</code>, are floats only, which arm64 passes in floating-point
+registers (a homogeneous aggregate): that wants a test on both
+backends, not a design. Callbacks are in too; what they lack is a safe
+way back from the <code>void *userdata</code> C hands them to the deoxlang value
+behind it, which the game below can do without (its state is a
+package-level value), so it is an open question rather than a step.</p>
+<h2 id="how-other-languages-do-it"><a href="#how-other-languages-do-it">How other languages do it</a></h2>
+<ul>
+<li><strong>Zig</strong> imports <code>SDL3/SDL.h</code> with <code>@cImport</code>, unions included (Zig has
+<code>extern union</code>), and macros through its translator, which evaluates
+what it can and drops the rest. The main thread is the program's
+problem: Zig's <code>main</code> is the process's main thread, since there is no
+scheduler.</li>
+<li><strong>Go</strong> (<code>go-sdl2</code>, <code>raylib-go</code>) is the closest case: a scheduler that
+moves goroutines between threads. Every such binding tells the
+program to call <code>runtime.LockOSThread()</code> in an <code>init</code> function, which
+wires the main goroutine to the main thread for good, and some
+(<code>go-sdl2</code>'s <code>sdl.Main</code>, <code>mainthread</code>) run every call through a
+channel to that thread. cgo has no unions: a union is a byte array
+of its size, which the binding casts. Callbacks with user data go
+through <code>cgo.Handle</code>, an integer that names a Go value in a table.</li>
+<li><strong>Rust</strong> (<code>sdl3-sys</code>, <code>raylib-sys</code>) generates with bindgen, which
+writes C unions as Rust <code>union</code>s, read in <code>unsafe</code>. The safe layer
+(<code>sdl3</code>) keeps the main thread with a token, <code>Sdl</code>, that is <code>!Send</code>,
+so the checker refuses video calls from another thread.</li>
+<li><strong>Odin</strong> ships SDL3 and raylib in its <code>vendor</code> collection, written by
+hand and kept current by its authors.</li>
+</ul>
+<p>The choice of library is between raylib, SDL3 and sokol, which all have
+a C ABI and are used from every language above. SDL3 is the one taken:</p>
+<ul>
+<li><strong>It runs headless with pixels.</strong> <code>SDL_VIDEO_DRIVER=offscreen</code> with the
+software renderer draws into memory, and <code>SDL_RenderReadPixels</code> hands
+the frame back, so CI can play a game and compare what it drew.
+raylib needs a GL context, and sokol's dummy backend draws nothing.</li>
+<li><strong>It is the hardest of the three for the FFI.</strong> Unions, 64-bit flag
+macros, an umbrella header, callbacks with user data
+(<code>SDL_AppIterate</code>, audio streams, event watches), and the main-thread
+rule. What makes SDL3 bind will make raylib bind; the converse is not
+true. raylib's many small structs by value are covered by the
+aggregate test above.</li>
+<li><strong>Its ABI is stable</strong> within 3.x, so bindings written once keep.</li>
+</ul>
+<p>sokol is header-only, which would need a C file compiled into the
+build; that is a driver feature of its own and not one the others need.
+Neither SDL3 nor raylib is packaged for Ubuntu 24.04, CI's image, so
+either is built from a release there (step 4).</p>
+<h2 id="the-design"><a href="#the-design">The design</a></h2>
+<h3 id="binding-sdl3"><a href="#binding-sdl3">Binding SDL3</a></h3>
+<p><code>import "SDL3/SDL.h"</code> should give a package <code>SDL</code> whose every name a
+game needs is there, with no file written by hand. Three changes to
+<code>internal/bind</code>, each a rule rather than a special case:</p>
+<ul>
+<li><strong>A header in a directory binds the directory.</strong> When a header is
+imported, or given to <code>deox bind</code>, by a path with a directory part,
+<code>SDL3/SDL.h</code>, the headers in that directory of the include root,
+<code>.../SDL3/*.h</code>, are the binding's own, as the header's are. A path
+without one, <code>zlib.h</code> or <code>stdio.h</code>, binds as now, so <code>stdio.h</code> does
+not bind all of <code>/usr/include</code>. <code>deox bind</code> takes the directory as
+<code>-dir</code>, for a header given by its full path.</li>
+<li>
+<p><strong>A union is its bytes.</strong> A union clang can lay out becomes an <code>@c</code>
+struct of its size and alignment holding one byte array, with the
+<code>@size</code> the binding already writes:</p>
+<pre class="code" data-lang="dx">// A union: each member is bound as its own struct; read one through
+// a pointer to this.
+@c @align(8) @size(128) struct SDL_Event {
+    @offset(0) bytes: [128]u8
+}</pre>
+<p>It can be declared, zeroed, passed by value and held in a struct, so
+the structs that hold a union bind with their fields. Its members are
+bound as the structs they are, and a member is read as cgo reads one:</p>
+<pre class="code" data-lang="dx">let mut ev = SDL.SDL_Event()
+unsafe {
+    while SDL.SDL_PollEvent(&amp;ev) {
+        let kind = *ffi.as_ptr[u32](ffi.as_void[SDL.SDL_Event](&amp;ev))
+        if kind == SDL.SDL_EVENT_KEY_DOWN as u32 {
+            let key = ffi.as_ptr[SDL.SDL_KeyboardEvent](ffi.as_void[SDL.SDL_Event](&amp;ev))
+            game.press((*key).key)
+        }
+    }
+}</pre>
+<p>An anonymous union member of a struct is bound the same way, as a
+field of a union type the binding names after the struct and the
+field. A union of a bit-field, or one clang cannot lay out, stays
+opaque.</p>
+</li>
+<li><strong>A macro's value is what the preprocessor makes of it.</strong> The binding
+already runs <code>clang -E -dD</code>. A second pass preprocesses one line per
+macro it found, <code>NAME</code>, and reads the expansion instead of the
+definition, so <code>SDL_UINT64_C(0x20)</code> is read as <code>0x20ULL</code>, a literal.
+An expansion that is a literal with a cast, <code>((Uint32)0x1u)</code>, is the
+literal. An expansion of other macros joined by <code>|</code>, <code>&lt;&lt;</code> and
+parentheses is written as the same constant expression over the names
+bound, which deoxlang evaluates (SPEC §11.12). What is still not a
+constant is left out with a comment, as an inline function is.</li>
+</ul>
+<p>What none of these does: a member of a union by name (<code>ev.key.key</code>) is
+not written; a C enum is still <code>ffi.c_int</code> constants; a function that
+takes a <code>va_list</code> is left out. A safe package over the bindings, owned
+types whose drops call <code>SDL_DestroyWindow</code>, is a library's to write,
+outside std (below).</p>
+<h3 id="the-main-thread"><a href="#the-main-thread">The main thread</a></h3>
+<p>This sketch takes the design of docs/gui.md (#85), which meets the
+same rule for windows, and adds nothing of its own: two mechanisms for
+one rule would be one too many. <code>runtime.main_thread(f)</code> runs <code>f</code> on
+the process's first thread, which stops being a worker and hosts
+whichever task asks for it, until <code>f</code> returns; the task may park inside
+and is run there again when woken.</p>
+<pre class="code" data-lang="dx">fn main() {
+    runtime.main_thread(fn() {
+        unsafe { discard SDL.SDL_Init(SDL.SDL_INIT_VIDEO as u32) }
+        game.run()        // every frame on the first thread
+    })
+}</pre>
+<p>A game wants nothing more. Its loop is on the first thread for as
+long as it runs; a task that computes the next level or loads a file
+runs anywhere and hands its result over a channel, which the loop
+reads between frames with <code>select</code> and <code>default</code>. A GL or Metal
+context, per thread, is made and used inside <code>f</code>, so it is the first
+thread's. SDL's callbacks, an event watch or <code>SDL_AppIterate</code>, run on
+the thread SDL calls them on, which is the first one when SDL is
+driven from <code>f</code>.</p>
+<p>What the game would add to gui.md is a test: the headless run of step 4
+on macOS-15, where the window is a real Cocoa one and a call off the
+first thread aborts.</p>
+<h3 id="the-game-played-headless"><a href="#the-game-played-headless">The game, played headless</a></h3>
+<p><code>examples/grid/</code> is a small game of the snake kind on a grid, with
+SDL's renderer and keyboard. Its state and its rules are deoxlang with
+no C in them, a <code>step(state, input)</code> at a fixed tick, so <code>deox test</code>
+checks them without SDL. The C side is one file: open the window, read
+the events into inputs, draw the grid with <code>SDL_RenderFillRect</code>.</p>
+<p>CI plays it. Run with <code>SDL_VIDEO_DRIVER=offscreen</code>,
+<code>SDL_RENDER_DRIVER=software</code> and <code>-script=FILE</code>, the game takes its
+inputs from the file, one line a tick, instead of the keyboard (and,
+to test the event path, pushes them as <code>SDL_EVENT_KEY_DOWN</code> with
+<code>SDL_PushEvent</code>), plays a fixed number of ticks, reads the last frame
+back with <code>SDL_RenderReadPixels</code>, and prints the score and a SHA-256 of
+the pixels. The test compares both with what was recorded. Nothing
+reads the clock, so the frame is the same on every machine the software
+renderer runs on.</p>
+<h3 id="where-the-bindings-live"><a href="#where-the-bindings-live">Where the bindings live</a></h3>
+<p>Not in std: SPEC §1 rules out a library beyond what the compiler and
+the runtime need, and SDL is a dependency no other package should
+have. The example imports the header directly, which is the point: no
+generated file to keep. A safe SDL package, once the example shows its
+shape, is a module of its own outside this repository, fetched with
+<code>deox get</code> (SPEC §8.3). Godot's GDExtension, whose interface is a
+table of C function pointers handed over at load, is later, and asks
+for a shared-library build mode (SPEC §9.1) first.</p>
+<h2 id="what-the-checker-says"><a href="#what-the-checker-says">What the checker says</a></h2>
+<p>Nothing new: the bindings are declarations the checker already reads,
+and the main thread is a library function.</p>
+<h2 id="alternatives-not-taken"><a href="#alternatives-not-taken">Alternatives not taken</a></h2>
+<ul>
+<li>**A <code>union</code> in the language.** Rust and Zig have one; reading a member
+is unsafe in both. A byte array of the right size and alignment is
+what cgo does and is enough to declare, pass and read the value; a
+union type is a language feature to want once a program needs member
+access by name, which a pointer cast covers until then.</li>
+<li><strong>Every call on the main thread through a channel</strong>, as Go's
+<code>mainthread</code> does. It puts a channel round trip on every draw call;
+<code>main_thread</code> puts the whole loop there instead.</li>
+<li>**<code>runtime.lock_thread()</code>**, Go's <code>LockOSThread</code> with a guard that
+unlocks on drop, which this sketch proposed first. It keeps a task on
+whatever thread it is on, which is the first one only if the task is
+<code>main</code> and nothing has moved it yet; gui.md's function names the
+thread that matters. A library with thread-local state on another
+thread is a case for it, and none has come up.</li>
+<li><strong>raylib</strong>, for its smaller and flatter API. Above: it would test less
+of the FFI and needs a GL context in CI.</li>
+</ul>
+<h2 id="how-it-would-be-built"><a href="#how-it-would-be-built">How it would be built</a></h2>
+<p>Each step is one pull request with its tests.</p>
+<ol>
+<li><strong>Bind SDL3's headers.</strong> The three rules of "Binding SDL3" in
+internal/bind and the header import (internal/checker/header.go):
+a directory with the header, unions as their bytes, macros by their
+expansion. Test: a new testdata/umbrella/ of a few headers laid out
+as SDL3's are (an umbrella header including its siblings, an event
+union with a struct holding it and an anonymous member, flags under
+a <code>UINT64_C</code> macro, flags joined by <code>|</code>), bound by <code>TestBind</code>'s
+checks, imported as a header by a program that declares the union,
+passes it to C and reads a member, in <code>TestPrograms</code> and
+<code>TestLLVMBackend</code>; demo.h's expectations change for its union.</li>
+<li><strong>The main thread</strong> is docs/gui.md's step 1 (#85), built there.
+This step waits for it and adds what a game needs of it: a program
+that calls <code>SDL_Init</code> and makes a window inside <code>main_thread</code>, run
+on macOS-15 in step 4's job. It is not built twice.</li>
+<li><strong>Small float structs by value.</strong> A C file of the test's that takes
+and returns <code>struct { float x, y; }</code> and <code>{ float r, g, b, a; }</code>,
+both ways across a callback too. Test: in <code>TestPrograms</code> and
+<code>TestLLVMBackend</code>, under arm64's qemu as well. If it passes as it is,
+this step is the test alone.</li>
+<li><strong>The game.</strong> examples/grid/, its rules under <code>deox test</code>, its
+headless run in the cgen tests, skipping without SDL3; a CI job that
+builds a pinned SDL3 release on ubuntu-24.04 (cached as <code>ci-apt.sh</code>
+caches packages) and takes Homebrew's on macOS-15, where the window
+is a real Cocoa one and the main-thread rule bites; its skip
+allowed nowhere else. The bindings' remaining gaps found by writing
+it are fixed here or listed in this sketch.</li>
+<li><strong>The SPEC.</strong> §9 for what step 3 and 4 settle, §11.20 for the
+union's layout, and the
+persona page's line, which the website's owner changes.</li>
+</ol>
+<h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
+<ul>
+<li><strong>Which main-thread design.</strong> This sketch first proposed
+<code>runtime.lock_thread()</code> and now takes gui.md's <code>main_thread(f)</code>; the
+choice between them is asked on #85 and decides step 2. If a binding
+should also say which of its functions need the first thread,
+<code>@main_thread</code> on an <code>extern "c"</code> declaration could make the runtime
+check it at the call (<code>is_main_thread</code>, one comparison) and panic
+rather than let Cocoa abort.</li>
+<li><strong>User data in callbacks.</strong> A callback reaches the program's state
+through the <code>void *</code> C gives back. Today that is <code>ffi.as_void(&amp;x)</code>
+in <code>unsafe</code>, with nothing keeping <code>x</code> alive. gui.md's step 4,
+<code>ffi.Handle[T]</code> after <code>cgo.Handle</code>, a table of owned values named by
+integers, makes the round trip safe at the cost of a lookup; a borrow
+that C holds for the length of one call (<code>SDL_qsort_r</code>) needs nothing
+more than today. The game needs neither.</li>
+<li><strong>Union members by name.</strong> Whether a bound union should carry a method
+per member (<code>ev.as_key() -&gt; *SDL_KeyboardEvent</code>), written by the
+binding, so that a program does not spell the cast.</li>
+<li>**SDL's own <code>main</code>.** <code>SDL_main.h</code> renames <code>main</code> on some platforms
+(iOS, Android, the GDK). A desktop game never includes it; the mobile
+targets of #84 will, and should meet the same <code>main_thread</code> rather
+than another.</li>
+</ul>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

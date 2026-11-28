@@ -359,8 +359,18 @@ func (c *Checker) checkFuncPlacement(fd *funcDecl) {
 				c.errorf(a.At, "@export: parameter %s of %s is mut, and C passes by value: take a raw pointer, *mut T", p.Name, d.Name)
 				return
 			}
+			if b, ok := types.Underlying(p.Type).(*types.Basic); ok && b.IsHalf() {
+				c.refuseHalfInC(a.At, p.Type, "parameter "+p.Name)
+				return
+			}
 			if !types.IsTrivial(p.Type) {
 				c.errorf(a.At, "@export: parameter %s of %s is %s, which C cannot hold: a parameter has C's representation, a number, a raw pointer or a @c struct", p.Name, d.Name, p.Type)
+				return
+			}
+		}
+		if sig.Result != nil {
+			if b, ok := types.Underlying(sig.Result).(*types.Basic); ok && b.IsHalf() {
+				c.refuseHalfInC(a.At, sig.Result, "the result")
 				return
 			}
 		}

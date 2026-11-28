@@ -133,7 +133,7 @@ func (c *Checker) checkCaps(p *pkg) {
 		case fd.decl.Body != nil:
 			cp.collect(fc, fd.file, fd.decl)
 		case fd.decl.Extern != "" && !cp.std:
-			fc.Own = append(fc.Own, CapSite{fd.file, fd.decl.At, CapFFI, "extern \"c\" fn " + fd.decl.Name})
+			fc.Own = append(fc.Own, CapSite{fd.file, fd.decl.At, CapFFI, "extern \"" + fd.decl.Extern + "\" fn " + fd.decl.Name})
 		}
 		for _, s := range fc.Own {
 			fc.Set |= s.Cap
@@ -238,6 +238,17 @@ func (cp *capsPass) walk(fc *FuncCaps, file string, n any) {
 		case *ast.UnsafeStmt:
 			if !cp.std {
 				fc.Own = append(fc.Own, CapSite{file, x.At, CapUnsafe, "unsafe"})
+			}
+		case *ast.AsmStmt:
+			// Inside an unsafe block, which is charged already: the
+			// block is a site of its own so that an audit lists it
+			// with its architectures (docs/asm.md).
+			if !cp.std {
+				what := "asm"
+				for _, b := range x.Blocks {
+					what += " " + b.Arch
+				}
+				fc.Own = append(fc.Own, CapSite{file, x.At, CapUnsafe, what})
 			}
 		}
 		if e, ok := n.(ast.Expr); ok {

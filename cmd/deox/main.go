@@ -9,6 +9,7 @@
 //	deox build PATH                  compile the package at PATH to an executable (-o NAME; -g for a debugger; -profile for exact profiles)
 //	                                 check, emit and build take -target OS/ARCH to work for another platform
 //	deox run PATH [ARG...]           build the package at PATH into the cache and run it with the arguments
+//	deox repl                        read declarations, statements and expressions one input at a time, check each and show its type
 //	deox test DIR                    build the test binary of the package at DIR and run its @test functions; DIR/... for every package below DIR
 //	                                 -cover reports the share of the package's statements the tests ran,
 //	                                 -coverprofile=FILE writes the profile, -coverpkg=PATH,... instruments other packages
@@ -42,8 +43,8 @@
 //
 // The target is this machine unless -target OS/ARCH says otherwise
 // ($DEOX_OS and $DEOX_ARCH set the default): linux, darwin, openbsd,
-// freebsd, netbsd or windows on amd64 or arm64, and linux-musl for Linux
-// with musl. It selects the platform files and @build conditions (SPEC
+// freebsd, netbsd or windows on amd64 or arm64, linux on riscv64, and
+// linux-musl for Linux with musl. It selects the platform files and @build conditions (SPEC
 // §8.5) and the C toolchain (SPEC §10): for another target, $CC when
 // set, else the mingw-w64 gcc for Windows, else `zig cc` when zig is
 // installed, else `clang --target=TRIPLE`, with -sysroot DIR or
@@ -122,6 +123,9 @@ func generate(name string, src []byte) (string, []string) {
 var (
 	tgt     = target.Host()
 	sysroot string
+	// inPlace is set by deox run: build returns the cached executable
+	// to run instead of writing a copy of it.
+	inPlace bool
 )
 
 // backend is the code generator: "c" (one C unit per package) or
@@ -134,6 +138,10 @@ var trimPath bool
 
 // jobs is -j of build and run, 0 for the default (compileJobs).
 var jobs int
+
+// library is -buildmode=c-archive: build writes a static library and
+// its header instead of a program (docs/mobile.md).
+var library bool
 
 // debugFlags are what a debug build (-g) compiles with. -O0 rather than
 // -Og: at -Og the compiler still keeps locals in registers it reuses and
@@ -184,14 +192,22 @@ func buildMode(cmd, flag string) (string, error) {
 // build compiles the C units at target.FastLevel, with tcc when there
 // is one that can (fastCompiler); the LLVM backend's are compiled as
 // they always are.
-func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFlags) {
+//
+// With inPlace set, as `deox run` sets it, out is only where the link
+// writes: build returns the file to run, which is the cached executable
+// itself, so that a program that did not change is the same file from
+// one run to the next. Otherwise build writes out and returns it.
+func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFlags) string {
+	if library && (tgt.FreeRuntime() || cov != nil || profile) {
+		libraryRefusal(cov != nil || profile)
+	}
 	if tgt.IsWasm() {
 		if cov != nil || profile {
 			fmt.Fprintf(os.Stderr, "deox build -target %s: -cover and -profile need the hosted runtime\n", tgt)
 			os.Exit(2)
 		}
 		buildWasm(name, out, src, debug)
-		return
+		return out
 	}
 	if tgt.IsFreestanding() {
 		if cov != nil || profile {
@@ -199,13 +215,24 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 			os.Exit(2)
 		}
 		buildFreestanding(name, out, src, debug)
-		return
+		return out
 	}
 	if backend == "llvm" && tgt.Resolve().OS == "windows" {
 		fmt.Fprintln(os.Stderr, "the LLVM backend does not build for Windows: its IR passes arguments as the System V convention does; build with the C backend (drop -backend=llvm)")
 		os.Exit(2)
 	}
+	if backend == "llvm" && tgt.Resolve().Arch == "riscv64" {
+		fmt.Fprintln(os.Stderr, "the LLVM backend does not build for riscv64 yet (docs/targets.md, step 2); build with the C backend (drop -backend=llvm)")
+		os.Exit(2)
+	}
 	info := check(name, src)
+	if library {
+		if err := libraryProgram(name, info); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		info.Library = true
+	}
 	var units []cgen.Unit
 	ll := ""
 	if cov != nil {
@@ -296,10 +323,13 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 			os.Exit(1)
 		}
 	}
-	if out == "" {
+	if out == "" && library {
+		abs, _ := filepath.Abs(name)
+		out = "lib" + strings.TrimSuffix(filepath.Base(abs), ".dx") + ".a"
+	} else if out == "" {
 		abs, _ := filepath.Abs(name)
 		out = strings.TrimSuffix(filepath.Base(abs), ".dx") + tgt.ExeSuffix()
-	} else if tgt.ExeSuffix() != "" && filepath.Ext(out) == "" {
+	} else if !library && tgt.ExeSuffix() != "" && filepath.Ext(out) == "" {
 		// The linker for Windows gives a name without an extension
 		// one: the file is called here what it will be called, so
 		// that what is cached, and what a cached copy is written to,
@@ -340,7 +370,14 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 		// object is never linked into a release build or the reverse.
 		cflags = append([]string{"-std=gnu11"}, append(debugFlags, cflags[2:]...)...)
 	} else if profile {
-		cflags = append(cflags, profileFlags...)
+		for _, f := range profileFlags {
+			// GCC for RISC-V does not know the leaf flag (12 does not), so
+			// a leaf there keeps no record and a sample in it is
+			// attributed to its caller's caller.
+			if f != "-mno-omit-leaf-frame-pointer" || tc.target.Arch != "riscv64" {
+				cflags = append(cflags, f)
+			}
+		}
 	}
 	// A release build leaves out what the program does not reach: its
 	// objects are cut in sections and the link drops the unused ones.
@@ -348,6 +385,11 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 	if !debug {
 		sectionFlags, gcFlags = tc.target.SectionFlags(), tc.target.GCFlags()
 		cflags = append(cflags, sectionFlags...)
+	}
+	if library {
+		// The runtime of a library starts on the first call into it
+		// (dx_lib_start), and its objects are never a program's.
+		cflags = append(cflags, "-DDX_LIB=1")
 	}
 	if cov != nil {
 		// Nothing reads the macro: it is in the flags, and so in every
@@ -398,7 +440,9 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 	var tccOnce sync.Once
 	warnTCC := func(err error) { tccOnce.Do(func() { tccWarning(err) }) }
 	// (profile is set by now where the target needs frame pointers.)
-	if fast && !profile && cov == nil && sysroot == "" && !tc.cross && target.TCCTarget(tc.target) {
+	// Not for a library: what tcc compiles needs its libtcc1.a, which
+	// the host's link would not have.
+	if fast && !library && !profile && cov == nil && sysroot == "" && !tc.cross && target.TCCTarget(tc.target) {
 		if tcc := target.TCC(os.Getenv, target.OnPath); tcc != "" {
 			tflags := target.TCCFlags(cflags)
 			if obj, err := tccRuntime(tc, tcc, tflags, dir, h, rt); err != nil {
@@ -585,12 +629,24 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 		// have (OpenSSL on macOS), or where the user says it is.
 		libFlags = target.HostLibraryFlags(libs)
 	}
+	if library {
+		if err := writeLibrary(tc, info, out, objects, libs); err != nil {
+			fatal(err)
+		}
+		return out
+	}
 	// The executable itself is cached by its objects and libraries.
-	cached := filepath.Join(cache, "bin", objectKey(tc.target, cc, append(append([]string{}, cflags...), tc.link...), strings.Join(objects, " "), strings.Join(append(append([]string{}, libFlags...), libs...), " ")))
+	// Named as the system runs a program by, since deox run runs it
+	// where it lies: .exe on Windows.
+	cached := filepath.Join(cache, "bin", objectKey(tc.target, cc, append(append([]string{}, cflags...), tc.link...), strings.Join(objects, " "), strings.Join(append(append([]string{}, libFlags...), libs...), " "))+tc.target.ExeSuffix())
 	os.MkdirAll(filepath.Join(cache, "bin"), 0o755)
-	if data, err := os.ReadFile(cached); err == nil && os.WriteFile(out, data, 0o755) == nil {
+	if inPlace {
+		if _, err := os.Stat(cached); err == nil {
+			return cached
+		}
+	} else if data, err := os.ReadFile(cached); err == nil && os.WriteFile(out, data, 0o755) == nil {
 		debugBundle(tc, out, cache, debug)
-		return
+		return out
 	}
 	// On macOS the link has a place and a form of its own (machlink.go).
 	lk := newMachLink(tc, out, cache, debug && trimPath)
@@ -623,12 +679,22 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 		os.Exit(1)
 	}
 	debugBundle(tc, out, cache, debug)
+	if inPlace {
+		// out is in the cache's directory, so this is a rename. It
+		// fails on Windows while another run executes the cached file,
+		// and that run's file stays: this one runs its own.
+		if os.Rename(out, cached) == nil {
+			return cached
+		}
+		return out
+	}
 	if data, err := os.ReadFile(out); err == nil {
 		tmp := fmt.Sprintf("%s.%d", cached, os.Getpid())
 		if os.WriteFile(tmp, data, 0o755) == nil {
 			os.Rename(tmp, cached)
 		}
 	}
+	return out
 }
 
 // debugBundle gives a debug build on macOS its .dSYM bundle. The linker
@@ -1167,6 +1233,7 @@ func main() {
 		os.Exit(2)
 	}
 	backend, tgt, sysroot, trimPath, jobs = flags.backend, flags.target, flags.sysroot, flags.trimPath, flags.cjobs
+	library = flags.buildmode == "c-archive"
 	out, debug, profile, cov := flags.out, flags.debug, flags.profile, flags.cov
 	verbose, bench, pkgJobs, targetSet := flags.verbose, flags.bench, flags.jobs, flags.targetSet
 	mode, err := buildMode(cmd, flags.mode)

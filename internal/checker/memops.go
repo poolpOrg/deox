@@ -75,7 +75,10 @@ func (c *Checker) checkMemPointee(op string, t types.Type, at token.Pos) {
 }
 
 func floatBits(b *types.Basic) int {
-	if b.Kind == types.F32 {
+	switch {
+	case b.IsHalf():
+		return 16
+	case b.Kind == types.F32:
 		return 32
 	}
 	return 64

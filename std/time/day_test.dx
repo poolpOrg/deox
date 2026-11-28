@@ -1,0 +1,128 @@
+fn must(y: int, m: int, d: int) -> Day {
+    return day(y, m, d) or panic(f"no day {y}-{m}-{d}")
+}
+
+@test fn days_are_checked() {
+    assert(day(2026, 2, 29) == None && day(2024, 2, 29) != None, "leap day")
+    assert(day(2026, 0, 1) == None && day(2026, 13, 1) == None, "months")
+    assert(day(2026, 4, 31) == None && day(2026, 4, 0) == None, "days")
+    assert(day(1900, 2, 29) == None && day(2000, 2, 29) != None, "centuries")
+    let d = must(2026, 11, 28)
+    assert(d.year() == 2026 && d.month() == 11 && d.day() == 28, f"{d}")
+    assert(must(1970, 1, 1).days() == 0 && day_from_days(0) == must(1970, 1, 1), "epoch")
+    assert(must(1969, 12, 31).days() == -1, "before the epoch")
+}
+
+@test fn fields_before_the_epoch_and_year_zero() {
+    let d = must(0, 3, 1)
+    assert(d.year() == 0 && d.month() == 3 && d.day() == 1, f"{d}")
+    let e = d.add_days(-1)
+    assert(e.year() == 0 && e.month() == 2 && e.day() == 29, "year 0 is leap")
+    let f = must(-1, 12, 31).add_days(1)
+    assert(f == must(0, 1, 1), f"{f}")
+    for n in -800000..800000 {
+        if n % 997 != 0 { continue }
+        let x = day_from_days(n)
+        let back = must(x.year(), x.month(), x.day())
+        assert(back.days() == n, f"{n} came back as {back.days()}")
+    }
+}
+
+@test fn weekdays_and_yeardays() {
+    assert(must(2026, 11, 27).weekday() == 5, "a Friday")
+    assert(must(1970, 1, 1).weekday() == 4, "a Thursday")
+    assert(must(1969, 12, 28).weekday() == 0, "a Sunday")
+    let d = datetime(2026, 11, 27, 10, 0, 0)
+    assert(d.weekday() == d.to_day().weekday(), "as Date counts")
+    assert(must(2026, 1, 1).yearday() == 1 && must(2024, 12, 31).yearday() == 366, "yeardays")
+}
+
+@test fn month_ends() {
+    for leap in [false, true] {
+        let y = if leap { 2024 } else { 2026 }
+        for m in 1..13 {
+            let last = must(y, m, days_in_month(y, m))
+            assert(last.is_month_end(), f"{last}")
+            assert(!last.add_days(-1).is_month_end(), f"{last} minus a day")
+            assert(last.add_days(1).day() == 1, f"{last} plus a day")
+        }
+    }
+}
+
+@test fn adding_days() {
+    let d = must(2026, 11, 28)
+    assert(d.add_days(3) == must(2026, 12, 1), "forward")
+    assert(d.add_days(-28) == must(2026, 10, 31), "back")
+    assert(d.add_days(400).days_since(d) == 400 && d.days_since(d.add_days(7)) == -7, "days_since")
+    assert(d < d.add_days(1) && d.add_days(-1) < d && d <= d && !(d > d), "order")
+}
+
+@test fn adding_months_clamps() {
+    assert(must(2026, 1, 31).add_months(1) == must(2026, 2, 28), "common February")
+    assert(must(2024, 1, 31).add_months(1) == must(2024, 2, 29), "leap February")
+    assert(must(2026, 3, 31).add_months(1) == must(2026, 4, 30), "April")
+    assert(must(2026, 3, 31).add_months(-1) == must(2026, 2, 28), "back")
+    assert(must(2026, 11, 15).add_months(2) == must(2027, 1, 15), "into the next year")
+    assert(must(2026, 1, 15).add_months(-13) == must(2024, 12, 15), "into an earlier year")
+    assert(must(2026, 5, 31).add_months(0) == must(2026, 5, 31), "zero")
+    assert(must(0, 1, 31).add_months(-1) == must(-1, 12, 31), "before year 0")
+    assert(must(2024, 2, 29).add_years(1) == must(2025, 2, 28), "leap day, common year")
+    assert(must(2024, 2, 29).add_years(4) == must(2028, 2, 29), "leap day, leap year")
+    assert(must(2026, 2, 28).add_years(-2) == must(2024, 2, 28), "back a year")
+    for leap in [false, true] {
+        let y = if leap { 2024 } else { 2026 }
+        for m in 1..13 {
+            for k in -14..15 {
+                let from = must(y, m, days_in_month(y, m))
+                let to = from.add_months(k)
+                let want = (y * 12 + m - 1 + k)
+                assert(to.year() * 12 + to.month() - 1 == want, f"{from} plus {k} months is {to}")
+                let short = days_in_month(to.year(), to.month())
+                assert(to.day() == if from.day() < short { from.day() } else { short }, f"{from} plus {k} months is {to}")
+            }
+        }
+    }
+}
+
+@test fn format_and_parse() {
+    assert(f"{must(2026, 11, 28)}" == "2026-11-28", "plain")
+    assert(must(7, 3, 4).format() == "0007-03-04", "padded")
+    assert(must(-44, 3, 15).format() == "-0044-03-15", "before year 0")
+    assert(must(12345, 6, 7).format() == "12345-06-07", "five digits")
+    for s in ["2026-11-28", "0007-03-04", "-0044-03-15", "12345-06-07", "0000-02-29"] {
+        let d = parse_day(s) or panic(f"refused {s}")
+        assert(d.format() == s, f"{s} came back as {d}")
+    }
+    let bad = [
+        "", "2026", "2026-11", "26-11-28", "2026-1-28", "2026-11-8", "2026/11/28",
+        "2026-11-28T00:00:00Z", "2026-11-28 ", " 2026-11-28", "2026-02-29", "2026-13-01",
+        "2026-00-10", "2026-11-00", "02026-11-28", "-", "--2026-11-28", "2026-11-2x", "+2026-11-28",
+    ]
+    for s in bad {
+        match parse_day(s) {
+            Some(d) => panic(f"accepted \"{s}\" as {d}")
+            None    => { }
+        }
+    }
+}
+
+@test fn days_and_instants() {
+    let d = must(2026, 11, 28)
+    let noon = d.at(12, 0, 0, 3600)
+    assert(noon.format() == "2026-11-28T12:00:00+01:00", noon.format())
+    assert(noon.to_day() == d, "back")
+    let late = must(2026, 11, 1).at(23, 30, 0, -18000)
+    assert(late.to_day() == must(2026, 11, 1), "its own offset")
+    assert(late.utc().to_day() == must(2026, 11, 2), "the 2nd in UTC")
+    let early = must(2026, 11, 2).at(0, 30, 0, 3600)
+    assert(early.utc().to_day() == must(2026, 11, 1), "the 1st in UTC")
+    assert(from_unix(0).to_day().days() == 0 && from_unix(-1).to_day().days() == -1, "unix")
+}
+
+@test fn days_are_keys() {
+    let mut seen = Set[Day]()
+    seen.insert(must(2026, 1, 1))
+    seen.insert(day_from_days(must(2026, 1, 1).days()))
+    seen.insert(must(2026, 1, 2))
+    assert(seen.len() == 2, f"{seen.len()}")
+}

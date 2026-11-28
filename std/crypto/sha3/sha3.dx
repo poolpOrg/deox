@@ -40,8 +40,11 @@
 // no SIMD. Its control flow and memory access depend on the lengths of
 // its inputs and never on their bytes: the permutation is xors,
 // rotations and bitwise logic, with no table indexed by data and no
-// branch on data. The state, which holds the key of a KMAC, is not
-// wiped from memory.
+// branch on data. The state is held as secrets (`Secret[u64]` lanes),
+// so the checker holds the permutation to that, and is wiped where a
+// hasher, a Shake or an Output ends; the `_secret` forms feed it and
+// read it without the secret ever being public. The public outputs
+// leave through one `declassify`, in `public_lane`.
 import "encoding/binary"
 import "encoding/hex"
 import "io"
@@ -83,7 +86,7 @@ let round_constants: [24]u64 = [
 // written out: the column parities and what theta xors into each
 // column; each lane xored, rotated and moved to its place (theta, rho
 // and pi in one step); chi along each row; the round constant.
-fn keccak(a: mut [25]u64) {
+fn keccak(a: mut [25]Secret[u64]) {
     let mut a0 = a[0]
     let mut a1 = a[1]
     let mut a2 = a[2]
@@ -226,9 +229,9 @@ fn keccak(a: mut [25]u64) {
 // A sponge that is absorbing: the state, the bytes of the block not
 // yet xored into it, and what kind of sponge it is.
 struct Sponge {
-    a: [25]u64
+    a: [25]Secret[u64]
     // Fewer than rate bytes; 168 is the largest rate, SHAKE128's.
-    buf: [168]u8
+    buf: [168]Secret[u8]
     held: size
     rate: size
     // The byte that follows the message: the bits that tell the
@@ -237,13 +240,13 @@ struct Sponge {
 }
 
 fn sponge(rate: size, suffix: u8) -> Sponge {
-    return Sponge{ a: [25]u64{}, buf: [168]u8{}, held: 0, rate: rate, suffix: suffix }
+    return Sponge{ a: [25]Secret[u64]{}, buf: [168]Secret[u8]{}, held: 0, rate: rate, suffix: suffix }
 }
 
 // Xors a block of rate bytes into the state, as little-endian lanes.
-fn xor_block(a: mut [25]u64, b: [168]u8, rate: size) {
+fn xor_block(a: mut [25]Secret[u64], b: [168]Secret[u8], rate: size) {
     for i in 0..rate / 8 {
-        let mut w: u64 = 0
+        let mut w: Secret[u64] = 0
         for j in 0..8 as size { w = w | (b[8 * i + j] as u64 << (8 * j) as u64) }
         a[i] = a[i] ^ w
     }
@@ -295,6 +298,24 @@ fn (s: mut Sponge) absorb_bytes(data: []u8) {
     }
 }
 
+fn (s: mut Sponge) absorb_secret(data: []Secret[u8]) {
+    for i in 0..data.len() {
+        s.buf[s.held] = data[i]
+        s.held += 1
+        if s.held == s.rate {
+            xor_block(&s.a, s.buf, s.rate)
+            keccak(&s.a)
+            s.held = 0
+        }
+    }
+}
+
+// Lane i of a state, made public: the one place the package lets its
+// state be seen, for the outputs of the public functions.
+fn public_lane(a: [25]Secret[u64], i: size) -> u64 {
+    return declassify(a[i])
+}
+
 // Zeros up to the end of the block, as bytepad of SP 800-185 wants
 // after a prefix.
 fn (s: mut Sponge) fill_block() {
@@ -307,9 +328,9 @@ fn (s: mut Sponge) fill_block() {
 
 // The state once the message is padded and absorbed, ready to be
 // squeezed: its first rate bytes are the first of the output.
-fn (s: Sponge) finish() -> [25]u64 {
+fn (s: Sponge) finish() -> [25]Secret[u64] {
     let mut a = s.a
-    let mut last = [168]u8{}
+    let mut last = [168]Secret[u8]{}
     for i in 0..s.held { last[i] = s.buf[i] }
     last[s.held] = s.suffix
     last[s.rate - 1] = last[s.rate - 1] | 0x80
@@ -424,6 +445,12 @@ pub fn (h: mut Hasher) update_bytes(data: []u8) {
     h.s.absorb_bytes(data)
 }
 
+/// Feeds secret bytes to the hash, as update does public ones; the
+/// two may be mixed in any order.
+pub fn (h: mut Hasher) update_secret(data: []Secret[u8]) {
+    h.s.absorb_secret(data)
+}
+
 /// update, as the io.Writer interface spells it.
 pub fn (h: mut Hasher) write(data: string) -> Result[(), io.Error] {
     h.s.absorb(data)
@@ -446,6 +473,13 @@ pub fn (h: Hasher) sum() -> string {
 /// that hashes digests wants. The hasher is unchanged.
 pub fn (h: Hasher) sum_into(out: mut [64]u8) {
     // A digest is never longer than the rate, so one block holds it.
+    let a = h.s.finish()
+    for i in 0..h.out { out[i] = u8.truncate(public_lane(a, i / 8) >> (8 * (i % 8)) as u64) }
+}
+
+/// sum_into, for a digest that stays secret: a key derived from a
+/// seed, say. Nothing of it is made public.
+pub fn (h: Hasher) sum_secret_into(out: mut [64]Secret[u8]) {
     let a = h.s.finish()
     for i in 0..h.out { out[i] = u8.truncate(a[i / 8] >> (8 * (i % 8)) as u64) }
 }
@@ -540,6 +574,12 @@ pub fn (x: mut Shake) update(data: string) {
     x.s.absorb(data)
 }
 
+/// Feeds secret bytes to the function, as update does public ones;
+/// the two may be mixed in any order.
+pub fn (x: mut Shake) update_secret(data: []Secret[u8]) {
+    x.s.absorb_secret(data)
+}
+
 /// update, as the io.Writer interface spells it.
 pub fn (x: mut Shake) write(data: string) -> Result[(), io.Error] {
     x.s.absorb(data)
@@ -595,7 +635,7 @@ pub fn cshake256(data: string, n: size, name: string, custom: string) -> string 
 /// is also an io.Reader, one that never ends, so read a counted number
 /// of bytes from it and do not hand it to `io.read_all`.
 pub struct Output {
-    a: [25]u64
+    a: [25]Secret[u64]
     rate: size
     // How many bytes of the block the state now holds are read.
     at: size
@@ -615,11 +655,11 @@ pub fn (o: mut Output) take(n: size) -> string {
         // The rate is a whole number of lanes, so a lane that starts
         // here is in this block.
         if o.at % 8 == 0 && left >= 8 {
-            binary.push_u64_le(&out, o.a[o.at / 8])
+            binary.push_u64_le(&out, public_lane(o.a, o.at / 8))
             o.at += 8
             left -= 8
         } else {
-            out.push_byte(u8.truncate(o.a[o.at / 8] >> (8 * (o.at % 8)) as u64))
+            out.push_byte(u8.truncate(public_lane(o.a, o.at / 8) >> (8 * (o.at % 8)) as u64))
             o.at += 1
             left -= 1
         }
@@ -632,6 +672,21 @@ pub fn (o: mut Output) take(n: size) -> string {
 /// never fewer and never an error.
 pub fn (o: mut Output) read(max: size) -> Result[string, io.Error] {
     return Ok(o.take(max))
+}
+
+/// The next out.len() bytes of the output, as secrets, into out: take
+/// for an output that stays secret, a key or a mask. It continues
+/// where the last read of either kind stopped.
+pub fn (o: mut Output) read_secret(out: mut []Secret[u8]) {
+    for i in 0..out.len() {
+        if o.at == o.rate {
+            keccak(&o.a)
+            o.at = 0
+        }
+        out[i] = u8.truncate(o.a[o.at / 8] >> (8 * (o.at % 8)) as u64)
+        o.at += 1
+    }
+    o.pos = u64.wrapping_add(o.pos, out.len() as u64)
 }
 
 /// How many bytes of the output have been read.

@@ -263,6 +263,19 @@ fence's is in `unsafe`, and the pointee is a number of at most 64
 bits, an integer for an atomic. `ffi.ptr_at[T](addr)` is the pointer
 to an address, and `ffi.address(p)` the address a pointer holds.
 
+What neither reaches, a special register, port I/O, a barrier or an
+instruction with no portable form, is written as inline assembly: an
+`asm` statement inside `unsafe`, with a block per architecture whose
+operands name the values it reads, the places it writes and the
+registers it changes (SYNTAX §12, docs/asm.md). The checker holds a
+block to its operands: their types fit their registers, outputs are
+mutable locals, a local is assigned after the statement when every
+block writes it, a block that reads a `Secret` writes only secrets
+(§4.6), and a build for an architecture with no block is an error.
+What the instructions do is the author's, as a C function's is.
+Implementation status: checked; neither backend compiles it yet
+(docs/asm.md, step 2).
+
 ### 2.8 Deterministic cleanup
 
 Because destruction happens when the last owner leaves scope, resource cleanup
@@ -396,6 +409,17 @@ the call the result borrows what the argument does, the array or the
 list that was passed. Inside, the result must be reached from the
 parameter itself, `xs[i]` or `xs[a..b]`: a slice first held in a local
 is refused, since what a local slice views is not tracked.
+
+A returned borrow is shared, with one exception: `-> borrow mut E` is
+the result of a method `index_mut` from a `mut` receiver, and of no
+other function (§3.1). It is a place in the receiver, reached from it
+by fields and built-in indexing (or through another type's
+`index_mut`), and it is never bound to a name: `m[i, j]` calls it
+where an element is changed, and the borrow ends with that statement,
+as the place `m[k]` of a `Map` does. While it lives, the receiver is
+borrowed mutably under the rules above, so `swap(&m[0], &m[1])` is
+refused as two mutable borrows of `m`. A call of `index_mut` by name
+is refused.
 
 This is Rust's lifetime elision rule with the lifetimes removed. There are no
 lifetime variables, no generic lifetime parameters, no variance, and no
@@ -925,6 +949,10 @@ the opposite of C++'s, and what makes generic code mean what it says.
 shareable across tasks are nameable as bounds. A channel of `T` requires `T`
 shareable; a function that duplicates its argument requires it copyable.
 Inferred for concrete types, checked for generic ones, declared nowhere.
+`numeric` implies the three, since every type that meets it is a
+built-in number or a named one over a number, and a `numeric` parameter
+is the one type parameter with a default value (§11.2): `T()` is its
+zero, so `let mut acc = T()` starts a sum over any number type.
 
 **A bound can ask about fields.** `fields[B]` is satisfied by a struct
 each of whose fields, those the bound's package can name, satisfies
@@ -1048,12 +1076,21 @@ one index and a returned borrow (§2.9), makes `m[i, j]` the call
 is that borrow, so `let e = m[i, j]` borrows from `m` as `let v =
 xs[i]` borrows from a list, and `index` may return any borrow, a row
 `-> borrow []f64` among them, so that `m[i][j]` indexes the row. A
-range is refused there, since the method takes indices, and so is an
-assignment to `m[i, j]`: a method returns no mutable borrow, so a user
-type's element is read and not assigned, and the refusal names the
-method that would be needed. The checks are the method's: §2.6's
-proofs leave out the built-in collections' checks only. A named type
-over an array, a slice or a string keeps the built-in indexing.
+range is refused there, since the method takes indices. **An element
+changed**, assigned (`m[i, j] = x`), changed by a compound assignment
+(`m[i, j] += x`), passed by `&`, the receiver of a `mut` method or
+matched by `mut`, is reached through `fn (m: mut T) index_mut(i: I, j:
+J) -> borrow mut E` instead, the one function that returns a mutable
+borrow (§2.9): it takes the indices of `index` and gives its element,
+and a type that declares it declares `index` too. `m[i, j] += x`
+evaluates `x`, then calls `index_mut` once and changes the place it
+returns, so the element is located once. Without `index_mut` an
+element is read and not changed, and the refusal names the method to
+declare. Through a `ref mut` handle `h[i, j] = x` changes the object
+behind it, under the handle's exclusivity flag as a `mut` method does.
+The checks are the methods': §2.6's proofs leave out the built-in
+collections' checks only. A named type over an array, a slice or a
+string keeps the built-in indexing.
 
 One comparison asks nothing of what a value holds: `x == V` and `x != V`
 with a variant `V` that carries nothing test which variant `x` is, so
@@ -1432,7 +1469,15 @@ operators, conversions and constants in full.
 - Fixed-width integers: `i8 i16 i32 i64 i128` and `u8 u16 u32 u64 u128`.
   The 128-bit types are cheap in both backends and useful for hashes,
   timestamps and the double-width products of 64-bit limbs.
-- Floats: `f32` and `f64`, IEEE 754. No `f16` for now.
+- Floats: `f32` and `f64`, IEEE 754, and the 16-bit `f16` (IEEE 754
+  binary16: 11 bits of precision, up to 65504) and `bf16` (bfloat16:
+  an `f32`'s range with 8 bits of precision), with every rule of a
+  float (docs/f16.md). Each operation on a 16-bit float is correctly
+  rounded in its own type, whatever the processor has: it is computed
+  in `f32` and rounded back, which gives the same bits, and `a + b + c`
+  is two roundings, as for any float. A 16-bit float is two bytes,
+  aligned at two. It is not yet a `Simd` lane, nor passed to or from C
+  by value: `f16.to_bits(x)` is.
 - **`int`** and **`uint`**: the default arithmetic integers, always 64 bits.
   All supported targets are 64-bit, so there is no platform-sized ambiguity
   to model. `int` is a distinct type, not an alias of `i64`, so that it means
@@ -1450,7 +1495,8 @@ operators, conversions and constants in full.
 - **Limits are constants of the type.** `T.max` and `T.min` are the
   largest and the smallest value of an integer type; of a float type
   they are the largest finite value and its negation, and `T.epsilon`
-  is the gap between 1 and the next value. Each is the literal it
+  is the gap between 1 and the next value (2^-10 for `f16`, 2^-7 for
+  `bf16`). Each is the literal it
   stands for, typed, so `u8.max - b` is a `u8` and a table of them is
   static data. A type declared over a number has them too
   (`Port.max`).
@@ -1673,6 +1719,10 @@ both backends to the results and the traps.
   wanted at that point.
 - Float to integer traps on NaN or out of range; a saturating variant
   exists.
+- **A float's bits.** `T.to_bits(x)` is the encoding of a float `x` of
+  type `T` as the unsigned integer of its width, `u16`, `u32` or `u64`,
+  and `T.from_bits(u)` the float whose encoding `u` is; neither
+  changes a bit.
 - A `bool` converts to any integer type: `b as T` is 0 for `false` and 1
   for `true`. It is a widening of one bit, with no branch in it, so a
   comparison becomes a number and from there a mask:
@@ -1969,8 +2019,34 @@ drop of a value the function owns is a call of its type's `drop`. The
 error names the chain of calls from the annotated function to the
 operation that parks, and what to write instead. An effect is a
 property, not a colour: a function without one calls one with one
-freely. `@noalloc`, `@nopanic` and `@realtime` are reserved for the
-same treatment (docs/effects.md) and are refused until checked.
+freely.
+
+**`@noalloc` is a checked promise that a function neither allocates
+nor frees.** It is inferred and declared as `@noblock` is, over the
+same call graph, and the two are kept apart: a `spawn` keeps
+`@noblock` and breaks `@noalloc`. What breaks it includes what the
+compiler allocates on the source's behalf (§1, "no hidden
+allocation"): a `ref` or `ref mut` made, a channel made, a `spawn`, a
+value moved into an interface (one lent to a borrowed parameter is
+not boxed), a closure that outlives the call it is passed to and
+captures something, an f-string that interpolates, a string
+concatenation, a `?` or `or` that boxes its error into `Error`, a
+value made in an arena, `m[k] = v` on a map, the `copy()` of a value
+that holds heap storage, and every builtin not declared `@noalloc`:
+`List.push`, which may grow the list, among them. It also refuses the
+release of anything that may free: a variable or an `own` parameter of
+a type holding a string, a handle, a list, a map, a channel, an
+interface value or a closure, dropped at the end of its scope; the
+result of a call dropped as a temporary; the old value an assignment
+replaces. The check is of types, not of counts: a string the function
+owns may be one another owner keeps alive, and it is refused all the
+same. Borrows of anything, arithmetic, arrays and structs of scalars,
+indexing and the builtins that only read keep it, and
+`List.push_within(x) -> Result[(), T]` pushes into the room the list
+already has and hands `x` back when there is none. The error names the
+allocation before any release on the way. `@nopanic` and `@realtime`
+are reserved for the same treatment (docs/effects.md) and are refused
+until checked.
 
 ### 6.2 Scheduler
 
@@ -2289,8 +2365,9 @@ off. On Linux x86-64 with glibc a release build is walked through its
 unwind tables, by the unwinder of libgcc; every other build is walked
 through the frame pointers, inside the task's stack and never past it:
 a debug build, every build on arm64 and macOS, and a release build for
-x86-64 with musl or on a BSD, which the driver compiles with frame
-pointers because no unwinder is sure to be there. Elsewhere than Linux
+x86-64 with musl or on a BSD, or for riscv64, which the driver compiles
+with frame pointers because no unwinder is sure to be there. RISC-V's
+frame pointer is the caller's stack pointer, with the record below it. Elsewhere than Linux
 the names come from the dynamic linker and there are no lines.
 
 ### 7.7 Scope exit
@@ -2366,10 +2443,12 @@ visibility, and import.
   (docs/consteval.md): integer arithmetic of up to 64 bits with the
   traps of §4.3 and its named forms, `bool`, `rune`, and arrays, tuples,
   structs and enums of them, through loops, matches, methods and generic
-  functions. Its value is static data as above, the same on every
+  functions. A `Secret[T]` may be made, from a constant or as a
+  default, and copied, but not operated on: its operators are not the
+  public ones (§4.6). Its value is static data as above, the same on every
   target. Anything else the evaluation reaches (a builtin, a foreign
   function, a package-level `mut`, a value that is not itself a
-  constant, a float, a string), a trap, or more than ten million steps
+  constant, a float, a string, an operator on a secret), a trap, or more than ten million steps
   of evaluation leaves the value to its initialiser, which computes it
   at start-up, and traps there if it traps: the compiler changes when
   the value is computed, never what it is.
@@ -2455,10 +2534,10 @@ manifest.
 
 The library is laid out as Go's is: `crypto/` (every hash, cipher, key
 and protocol, those Go keeps in golang.org/x/crypto included),
-`encoding/` (`base64`, `hex`, `binary`, `json`, `pem`), `compress/`,
+`encoding/` (`base64`, `hex`, `binary`, `csv`, `json`, `pem`), `compress/`,
 `archive/tar` and `archive/zip`, `hash/`, `math/` (`bigint`, `decimal`,
 `random`), `literal` (the shapes a type takes a literal in, §4.2),
-`net/` (`http`, `https`, `http2`, `url`, `websocket`, `wss`),
+`net/` (`http`, `https`, `http2`, `quic`, `url`, `websocket`, `wss`),
 `os/` (`process`, `pty`, `term`), `path/winpath` and `database/`, the
 rest at the top. A package is named by the last element of its path, so
 `import "crypto/sha256"` is used as `sha256`; where Go's name differs
@@ -2510,6 +2589,14 @@ only with it set is wrong. `regex` (compile, is_match, find, find_from, find_all
 replace, replace_with and split over a Pike VM with capture groups;
 nesting is limited to max_nesting and matching does not recurse, so
 no pattern overflows the stack);
+`peg` (compile, a parsing expression grammar in a string checked for
+undefined and duplicate rules, left recursion, repetitions of what
+matches nothing and labels given twice, each refusal naming the fix,
+and compiled to a parsing machine; Grammar.parse, which must consume
+the whole input and runs with an explicit stack, max_depth calls deep
+and max_steps long, into a flat Tree of rule nodes and labelled
+children, or a ParseError at the farthest byte reached with what was
+expected there; docs/parsers.md);
 `io` (Error, the Reader
 and Writer interfaces, BufReader with read_line, read_until, which
 stops at a length, and read_all, BufWriter that flushes when dropped,
@@ -2577,7 +2664,13 @@ system's TZif files by load_zone, or made by posix_zone, fixed_zone
 and utc_zone: offset_at, abbrev_at and is_dst_at an instant, in_zone
 to show one, format_zone to print it with the zone's abbreviation, and
 zoned and resolve to go from a wall clock back to an instant, with the
-gap and the overlap of a clock change told apart); `net` (TCP and UDP, with a stop channel on a listener or connection
+gap and the overlap of a clock change told apart; and Day, a calendar
+day with no time and no zone (docs/business-days.md), a count of days
+since 1970-01-01, equal, ordered and hashed by it: day, which refuses a
+day that does not exist, its fields, add_days, days_since, add_months
+and add_years, which clamp to the end of a shorter month, ISO 8601's
+2026-11-28 by format and parse_day, and at and Date.to_day between a
+day and an instant); `net` (TCP and UDP, with a stop channel on a listener or connection
 that wakes a blocked accept, read or write; an address is `host:port`
 with an IPv6 address in brackets, `[::1]:8080`, read and printed that
 way, and split_host_port and join_host_port for its parts);
@@ -2607,7 +2700,10 @@ and body size, the client gives up after its timeout and the server
 after its header, body and write timeouts, with 431, 414, 413 and 408
 for answers; a message that can be read two ways is refused, as is
 one to send that holds a line break, and a redirect to another origin
-goes without the request's credentials); `sync` (Mutex, AtomicInt, WaitGroup, and Once: a function run once
+goes without the request's credentials; `read_response_head` stops at
+the end of the headers and gives the body as a `Body`, an `io.Reader`
+that reads it as it arrives, framed as the headers say and refused as
+a whole body is, in constant memory and without `max_body`); `sync` (Mutex, AtomicInt, WaitGroup, and Once: a function run once
 however many tasks ask; AtomicInt is built on `atomic`);
 `task` (task scopes, §6.1: Scope bound by `with`, start, wait, a
 Handle's take, and check and cancelled for the task that asks);
@@ -2647,7 +2743,12 @@ copy over elements that are plain bytes, as one memory operation);
 `json` (a Value tree, an encoder, and a parser for untrusted text: it
 does not recurse, refuses nesting past max_depth, numbers no f64
 holds, invalid UTF-8 and lone surrogates, and returns an error for
-anything that is not RFC 8259); `flate` (DEFLATE in the language itself: inflate with an output
+anything that is not RFC 8259); `csv` (RFC 4180 records read from an
+io.Reader and written to an io.Writer, strict by default with every
+error naming its line and column, the bytes of a quoted field kept as
+they are so that every record written reads back as itself, and
+records as structs through `fields[T]`, a column by its csv tag or its
+field's name); `flate` (DEFLATE in the language itself: inflate with an output
 limit, 1 GiB by default, and every malformed stream an error value;
 deflate at levels 0 to 9 with hash chains over a 32 KiB window and a
 Huffman code per block; an Inflater and a Deflater fed in pieces, the
@@ -2695,7 +2796,11 @@ one connection per origin, and HTTP/1.1 otherwise); `http2` (RFC 9113
 with HPACK: what https speaks, a cleartext server for clients that
 start with it, and a ClientConn that many tasks send requests over;
 header blocks, streams, resets, control frames and windows are
-bounded, and server push is refused); `websocket` (RFC 6455 over a
+bounded, and server push is refused); `quic` (RFC 9000's wire
+format so far, docs/quic.md: variable-length integers, packet headers
+up to the packet number, every frame and the transport parameters,
+each encoded and parsed, a malformed one refused with the code a
+connection closes with); `websocket` (RFC 6455 over a
 connection an http handler takes over, or one dialed: accept and
 upgrade with an Origin check and subprotocols, dial, a Conn that
 reads messages while any number of tasks write through its Sender,
@@ -2750,7 +2855,12 @@ with `exec`, `query`, `query_row` and `prepare`, their `_named` forms
 for parameters given by name and `_ctx` forms that a context stops;
 `Rows` read one `Row` at a time, with typed columns by position and
 by name (`int`, `float`, `text`, `blob`, `bool`, `decimal`, `time`,
-`is_null`, and `opt_` forms that give None for NULL); a `Value` enum
+`is_null`, and `opt_` forms that give None for NULL), or as a
+struct by `scan[T]`, each field from the column its `sql` tag or its
+name names; `exec_struct` and `query_struct`, on a `Conn`, a `Tx` and a
+`Stmt`, bind each `:name` parameter of the statement from that field of
+a struct, ignore the fields it does not name and refuse a parameter no
+field gives, with an error of kind `Arguments`; a `Value` enum
 with Null; and errors as values that carry a `Kind`, the driver's
 code and the SQLSTATE. A value never becomes part of the text of a
 query: it travels beside it, bound by its type, and no function takes
@@ -2818,9 +2928,11 @@ counter is `if !m.update(w, fn(n) { n += 1 }) { m[w.copy()] = 1 }`,
 which copies the key only the first time. There is no `add(k, delta)`:
 a method cannot bound its receiver's `V` by `numeric`. Indexing is
 built in for arrays, slices, lists, strings and `Map`; a type written
-in the language reads `m[i]` through its `index` method (§3.1), but
-cannot be assigned through it, because a method cannot return a
-mutable borrow, so `OrderedMap` has `update` and `upsert` only. Through a `ref mut` handle, `h.m[k]` reads, and
+in the language has it through its `index` and `index_mut` methods
+(§3.1), and `OrderedMap` has both: `m[k]` reads the value of a key
+that is there and changes it in place (`m[k] = v`, `m[k] += 1`,
+`m[k].push(x)`), and panics on a key that is not. Unlike a `Map`'s,
+`m[k] = v` on an absent key does not insert; `insert(k, v)` does. Through a `ref mut` handle, `h.m[k]` reads, and
 changes a number in place; anything else there goes through the
 methods, which take the exclusivity flag. `values()` asks for values
 that can be copied, and so do `keys()` of its keys and a `Set`'s
@@ -2879,7 +2991,10 @@ MACs, key derivation, AEADs and curve25519 are deoxlang; RSA, the
 NIST curves and X.509 go through the system's libcrypto, alongside
 `tls`. What exists: `sha256` (with SHA-224), `sha512` (with SHA-384,
 SHA-512/256 and SHA-512/224), `sha3` (SHA3-224 to 512, SHAKE128 and
-SHAKE256 with an output read as a stream, cSHAKE and KMAC), `blake3`,
+SHAKE256 with an output read as a stream, cSHAKE and KMAC; its state
+is `Secret[u64]` lanes, wiped where a hasher ends, and `update_secret`,
+`sum_secret_into` and `read_secret` feed and read it with secrets),
+`blake3`,
 `blake2` (BLAKE2b and BLAKE2s of RFC 7693, with any digest length, a
 key, a salt and a personalisation), and `sha1` and `md5`, which are
 broken for collision resistance and kept for the protocols that name
@@ -2910,7 +3025,13 @@ that value, as in `hmac.sum(sha256.hash, key, msg)`,
 choice of hash costs no allocation and no indirect call. A length or
 a count out of range is an error value. The hashes are portable
 scalar code, with no assembly and no SIMD; none branches or indexes
-memory on the bytes it is given. The password hashes do index memory
+memory on the bytes it is given. `internal/cpu`, which only the
+library imports, says which of the CPU's instructions for cryptography
+the machine has (`aes`, `clmul`, `sha1`, `sha2`, `sha512`, `sha3`),
+as the runtime reads them once; `DEOX_CPU`, a comma-separated list of
+`-aes` and its kin or `none`, takes features away, never adds one, for
+a run on the portable code on a machine that has them. No package
+uses it yet (docs/hwcrypto.md). The password hashes do index memory
 by the password, by design: Argon2d and Argon2id, scrypt, and bcrypt
 through Blowfish's S-boxes. `subtle.wipe` overwrites an array, a
 struct of numbers, a List's elements, a strbuf or, with `wipe_bytes`,
@@ -3197,8 +3318,9 @@ and what stands before `_test` selects it like any other file:
 `pipe_windows_test.dx` holds tests for Windows alone.
 
 The systems are `darwin`, `linux`, `openbsd`, `freebsd`, `netbsd`,
-`windows`, `none` and `wasi`, the architectures `amd64`, `arm64` and
-`wasm32`, which pairs with `wasi` alone; any other word after an underscore is
+`windows`, `none` and `wasi`, the architectures `amd64`, `arm64`,
+`riscv64`, which pairs with `linux` alone for now, and `wasm32`, which
+pairs with `wasi` alone; any other word after an underscore is
 part of the file's name. `wasi/wasm32` is WebAssembly under a WASI
 runtime: files, clocks, the environment and randomness as WASI gives
 them, and tasks and channels on one thread, switched by binaryen's
@@ -3419,6 +3541,20 @@ struct that should be opaque), `deox bind` writes them to a file to
 edit instead. V's `#include`, by contrast, reaches the C compiler only,
 and V asks for each C function and struct to be declared again by hand.
 
+**A page's JavaScript.** Built for `wasi/wasm32` and run in a page
+(`deox web`), a program calls JavaScript through `extern "js" fn`
+declarations (docs/js.md). Each is a WebAssembly import from the module
+named by the package's path and the JS file beside the declaring one,
+`app/app_wasi.js` for `app_wasi.dx`, whose export of the same name is
+the implementation; `deox web` copies the file under `js/` and the host
+refuses to start a program whose file lacks one. A parameter and the
+result are a `bool`, a fixed-width integer of up to 64 bits, `int`,
+`uint`, `f32` or `f64`, passed as the WebAssembly JS API passes them (a
+64-bit integer is a `bigint`); a result narrower than 32 bits is
+narrowed as it comes back. The call is foreign, in `unsafe`, and
+charged `ffi` (docs/capabilities.md). A declaration is refused for any
+other target, and a file for the page goes under the `_wasi` suffix.
+
 ### 9.1 Other languages
 
 The goal is to tap into existing libraries wherever they are written. The
@@ -3443,10 +3579,25 @@ that reads C headers is a later tool, not a language feature.
 
 Going the other way, a deoxlang package can be built as a C-ABI library so
 that other languages can call it. Exported functions get C-compatible
-signatures and C-layout types at the boundary. `@export("name")` is the
-part of this that is in: a function or a value under a C symbol of its
-own, which a freestanding build's host calls and reads (docs/
-freestanding.md); the build mode that writes a library is not.
+signatures and C-layout types at the boundary. `@export("name")` gives a
+function or a value a C symbol of its own, which a freestanding build's
+host calls and reads (docs/freestanding.md), and `deox build
+-buildmode=c-archive -o libNAME.a` writes a static library of the
+program's objects and the runtime's, with `libNAME.h` beside it, which
+declares each export with C's standard types (`int32_t`, `double`, the
+`@c` structs it names) and says in a comment what to link with. The
+package has no `main`, and exports something; a parameter the header
+cannot spell in C (a tuple, a slice, a plain struct) is refused at the
+build, with what it can take. The runtime starts on the first call into
+the library, from whichever thread makes it: the scheduler's workers
+each on a thread of its own, the packages' initialisers run as a task
+and waited for, and nothing ends the process when no task is left. A
+call from a thread the runtime did not start becomes a task, and the
+calling thread waits for it, so what it calls may park, spawn and wait
+on sockets as any task does; a call from a task that is in a foreign
+call is a callback, as above. A panic in a library aborts the process,
+as in a program. A shared library (`c-shared`) and the targets of
+phones are docs/mobile.md's later steps.
 
 ## 10. Compiler and toolchain
 
@@ -3556,7 +3707,21 @@ freestanding.md); the build mode that writes a library is not.
   leak check cannot follow from a parked task (`ASAN_OPTIONS` turns it
   back on). `runtime.stack_remaining()` is the room a recursion has in
   the build it runs in. `deox run PATH ARGS` builds for this machine into
-  the cache and runs the program, whose exit status is its own.
+  the cache and runs the program, whose exit status is its own. It
+  runs the cached executable where it lies, which the cache writes only
+  by renaming a whole file into place, so that a program that did not
+  change is one file from run to run (on macOS the system assesses
+  each new executable before its first run, docs/startup.md).
+  `deox repl` reads a session one input at a time (docs/repl.md):
+  declarations join the session's package, statements are the body of
+  its `fn main() -> Result[(), Error]`, and an input whose `let` names
+  a name of an earlier input is a block nested in the one before, so
+  that it hides that name (§11.4). An input that is one expression is
+  shown with its type, through a borrow, so that naming a value does
+  not move it. An input with an error leaves the session as it was; a
+  declaration replaces the earlier one of its name when the session
+  still checks with it. Errors are at the input's line and column,
+  `[n]:L:C`. Implementation status: inputs are checked, not yet run.
   A build is fast or release. A release build compiles the C at `-O2`;
   a fast one at `-O0`, where the C compiler spends a quarter of the
   time (bench/RESULTS.md), and with tcc when `$DEOX_TCC` names one,
@@ -3927,7 +4092,7 @@ freestanding.md); the build mode that writes a library is not.
   from `-sysroot DIR` (`$DEOX_SYSROOT`), passed as `--sysroot`, and
   links with lld when lld is installed and the target's own `ld` is not.
   The triples are `x86_64-linux-gnu`, `aarch64-linux-gnu`,
-  `arm64-apple-macos`, `x86_64-apple-macos`,
+  `riscv64-linux-gnu` (rv64gc, lp64d), `arm64-apple-macos`, `x86_64-apple-macos`,
   `ARCH-unknown-openbsd|freebsd|netbsd` and `ARCH-w64-mingw32`.
   Windows is built with mingw-w64, since the generated C is GNU C and
   Microsoft's compiler does not read it: on Windows `$CC`, else `gcc`,
@@ -3958,7 +4123,7 @@ freestanding.md); the build mode that writes a library is not.
   `deox_os.h`: a context switch, memory for task stacks, a readiness
   poller, random bytes, process spawning, and the frames and names of
   a panic's trace. One file provides it for Linux, macOS and the BSDs
-  (epoll or kqueue, an x86-64 or arm64 switch, an ELF executable or
+  (epoll or kqueue, an x86-64, arm64 or riscv64 switch, an ELF executable or
   `dladdr`); for Windows another does, together with the POSIX calls
   the rest of the runtime is written in, over Win32.
   Status: from Linux amd64, `linux/arm64` is built with clang, lld and
@@ -3980,6 +4145,7 @@ freestanding.md); the build mode that writes a library is not.
   |---|---|---|
   | `linux/amd64` | natively | run in CI: the whole suite |
   | `linux/arm64` | from `linux/amd64` (clang, lld) | cross-built, and run under qemu in CI; a native job runs when the repository is public |
+  | `linux/riscv64` | from `linux/amd64` (clang, lld, or `riscv64-linux-gnu-gcc` as `$CC`) | cross-built, and run under qemu in CI by `TestCrossBuildRuns`: sum's, pipe's and sim's selftests and a panic's trace, under the C backend; the LLVM backend refuses it (docs/targets.md) |
   | `linux-musl/amd64` | natively (`musl-gcc`) | built and run in CI |
   | `darwin/arm64` | natively | run in CI for a push to the `platforms` branch (last run green at commit 533bdca), failing the workflow when it fails: build, check, the tests of every standard package, the examples' selftests; the driver's and the backends' Go suites weekly, reporting without failing the workflow (docs/macos.md) |
   | `freebsd/amd64` | natively, in a virtual machine | run in CI weekly: build, check, hello and a hundred tasks run repeatedly, the standard library's tests; reports without failing the workflow, and has not passed yet (docs/freebsd.md) |
@@ -4106,6 +4272,7 @@ implementation's (§11.20).
 | `size` | unsigned, 64 bits: lengths, indices, capacities | 8 | `0` |
 | `offset` | signed, 64 bits: differences, file offsets | 8 | `0` |
 | `f32 f64` | IEEE 754 binary32 and binary64 | 4, 8 | `0.0` |
+| `f16 bf16` | IEEE 754 binary16, and bfloat16 (docs/f16.md) | 2, 2 | `0.0` |
 | `rune` | a Unicode scalar value, 0 to 0x10FFFF less 0xD800 to 0xDFFF | 4 | `'\0'` |
 | `string` | immutable bytes, UTF-8 by convention (§5) | — | `""` |
 | `bytes` | immutable bytes that are not text (§5) | — | empty |
@@ -4386,6 +4553,8 @@ Every conversion is written. `x as T` converts to `T`:
 | float → integer | truncates toward zero, then traps when the truncated value does not fit or the source is NaN: `255.9 as u8` is 255 and `-0.9 as u8` is 0 |
 | `f64` → `f32` | rounds to nearest even; a finite value beyond `f32.max` becomes an infinity, NaN stays NaN |
 | `f32` → `f64` | exact |
+| `f16`, `bf16` → `f32`, `f64` | exact |
+| float or integer → `f16`, `bf16`; `f16` ↔ `bf16` | rounds once, to nearest even, from the source's exact value (not through `f32` first, which would round twice); a finite value beyond the range is an infinity |
 | `bool` → integer | 0 or 1 (§4.4) |
 | integer → `rune` | traps outside the scalar values (§11.1) |
 | `rune` → integer | the code point, checked like any integer conversion |
@@ -4427,7 +4596,7 @@ rune constant a `rune`. A named constant, `let K = 1 << 20`, has the
 type it was given or took, and is no longer untyped; `let M: u8 = 200`
 makes `M + 100` an addition of `u8`s, which does not fit. A rune
 constant is one character: there is no arithmetic on runes, so `'a' +
-1` is refused and the way is `rune(u32('a') + 1)`. A rune constant
+1` is refused and the way is `('a' as u32 + 1) as rune`. A rune constant
 outside the scalar values is an error.
 
 Implementation status: not yet in full. Constants are folded only where

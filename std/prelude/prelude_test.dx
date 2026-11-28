@@ -254,6 +254,20 @@ struct Tally {
     assert(order == "apple fig kiwi ", "still in key order")
 }
 
+@test fn ordered_map_index() {
+    let mut m = ordered_map[string, int]()
+    for w in ["pear", "apple", "fig"] { m.insert(w.copy(), 0) }
+    m["fig"] = 7
+    m["apple"] += 2
+    m["apple"] += m["fig"]
+    assert(m["apple"] == 9 && m["fig"] == 7 && m["pear"] == 0, "m[k] reads, assigns and adds in place")
+    let mut lists = ordered_map[int, List[string]]()
+    lists.insert(1, List[string]())
+    lists[1].push("one")
+    lists[1].push("uno")
+    assert(lists[1].len() == 2 && lists[1][1] == "uno", "a mut method on m[k]")
+}
+
 @test fn list_ends_and_order() {
     let mut xs = List[string]()
     assert((xs.first() or "none") == "none" && (xs.last() or "none") == "none", "ends of an empty list")
@@ -503,5 +517,33 @@ fn pattern(len: size, salt: u64) -> string {
             let got = sb.into_string()
             assert(got.len() == 33 + 2 * k && got[32..32 + k] == text[at..at + k] && got[32 + k..32 + 2 * k] == text[at..at + k] && got[32 + 2 * k] == 124, f"push of {k} bytes at {at}")
         }
+    }
+}
+
+// push_within fills a list up to the room it was given and hands back
+// what does not fit, without growing it; an element that owns storage
+// comes back whole.
+@noalloc
+fn fill(xs: mut List[int], n: int) -> int {
+    let mut refused = 0
+    for i in 0..n {
+        if let Err(v) = xs.push_within(i) { refused += v }
+    }
+    return refused
+}
+
+@test fn push_within() {
+    let mut xs = List[int].with_capacity(3)
+    assert(fill(&xs, 5) == 3 + 4, "the two that do not fit come back")
+    assert(xs.len() == 3 && (xs.get(2) or 0) == 2, "the three that fit are pushed")
+    let _ = xs.pop()
+    assert(fill(&xs, 1) == 0 && xs.len() == 3, "a pop makes room for one")
+    let mut empty = List[int]()
+    assert(fill(&empty, 2) == 1 && empty.len() == 0, "a list with no room takes nothing")
+    let mut names = List[string].with_capacity(1)
+    assert(names.push_within("a") == Ok(()), "room for one")
+    match names.push_within("b") {
+        Ok(_)  => assert(false, "full")
+        Err(s) => assert(s == "b", "the string comes back")
     }
 }

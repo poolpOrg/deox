@@ -1,8 +1,8 @@
 # Operators with a scalar: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 and 2 of "How it
-would be built" are done, the rest is not decided; the *Done* paragraphs say
-what was built and how it is tested. It is written to find out how far
+Status: a sketch, being built step by step. Steps 1 to 3 of "How it
+would be built" are done, steps 4 to 7 are not built and not decided;
+the *Done* paragraphs say what was built and how it is tested. It is written to find out how far
 the arithmetic operators of user types can reach, for vectors, matrices
 and exact numbers, while a reader still knows what `*` means from one
 declaration and the language still has no overloading.
@@ -20,15 +20,15 @@ That rule leaves out the four things the people who most want operators
 write most often:
 
 - **Games and physics** scale vectors by numbers on every line:
-  `p.vel += p.acc * dt`. Today that is `p.vel += p.acc.scale(dt)`, and
-  `p.acc * dt` is refused with `mismatched types Vec3 and f32;
-  there are no implicit conversions, convert one side explicitly`,
-  advice that cannot be followed.
+  `p.vel += p.acc * dt`. Before step 1 that was `p.vel +=
+  p.acc.scale(dt)`, and `p.acc * dt` was refused with `mismatched types
+  Vec3 and f32; there are no implicit conversions, convert one side
+  explicitly`, advice that cannot be followed.
 - **ML and numerical code** index matrices and tensors, `m[i, j]`.
-  `m[i]` on a user type is `cannot index M; use its get() method if it
-  has one`: indexing stays built in because a method cannot return a
-  mutable borrow (§3.1, §8.2), and that is also why `OrderedMap` has no
-  `m[k]`.
+  Before step 2, `m[i]` on a user type was `cannot index M; use its
+  get() method if it has one`: indexing stayed built in because a
+  method cannot return a mutable borrow (§3.1, §8.2), and that is also
+  why `OrderedMap` has no `m[k]`.
 - **Mathematicians** write powers, and there is no exponent operator:
   `2 ** 3` parses today as `2 * *3`, a dereference.
 - **Generic algorithms** over exact numbers: a polynomial evaluated, a
@@ -113,8 +113,9 @@ The rules that make it narrow:
   `equals` or the derived equality, `v == k` is refused, and there is no
   unary `+`.
 
-The hint the checker prints today already tells users to write
-`v.scale(k)`. Code that followed it gets the operator without a change.
+The hint the checker printed before step 1 already told users to
+write `v.scale(k)`. Code that followed it gets the operator without a
+change.
 
 ## Powers
 
@@ -277,12 +278,12 @@ Each says what to write:
 error: Vec3 has no scale(k: f32), which v * k calls; a method
        fn (v: Vec3) scale(k: f32) -> Vec3 defines v * k and k * v on it
 error: Vec3 is scaled by f32, its scale's parameter, not f64; convert
-       the number: v * f32(k)
+       the number: v * k as f32
 error: k / v: unscale divides a Vec3 by a number, v / k, and nothing
        divides a number by a Vec3; call the method k / v stands for
 error: -x ** 2 reads two ways; write -(x ** 2) or (-x) ** 2
 error: a ** b ** c reads two ways; write a ** (b ** c) or (a ** b) ** c
-error: the exponent of ** on i64 is a u64; convert it, x ** u64(n),
+error: the exponent of ** on i64 is a u64; convert it, x ** n as u64,
        which traps on a negative n
 error: a**p is now a power; for a product with a dereference write a * *p
 error: cannot index Matrix; a method fn (m: Matrix) index(i: size) ->
@@ -378,6 +379,43 @@ Each step stands alone, with its own test:
    `let` of it, two at once and a result not reached from the receiver
    refused; through a `ref mut` handle. The prelude's `OrderedMap`
    gains `m[k]`, and SPEC §8.2 loses the sentence that says it cannot.
+
+   *Done.* The parser reads `-> borrow mut E` (`ResultMut` in ast and
+   types), and the checker allows it on a method `index_mut` from a
+   `mut` receiver only (`checkBorrowResult`); `checkIndexMutMethod`
+   holds the method to the shape above and to an `index` beside it
+   with the same indices and element. An `m[i, j]` is checked as the
+   read, `index`, and where its place is then changed (an assignment's
+   target, `&`, the receiver of a `mut` method, a `match mut`
+   subject), `changeIndex` in internal/checker/expr.go walks the place
+   down through fields and built-in indexing and records the index in
+   `IndexMuts` as the call of `index_mut`, typed as the raw pointer
+   `*mut E` it is to the backends, with the arguments the read was
+   checked with, so nothing is evaluated or moved twice. The
+   borrows are the read's, a place derived from the receiver, so two
+   at once are refused as two mutable borrows of it. In the body,
+   `placeReturn` asks that the result be reached from the receiver by
+   fields and built-in indexing (or another type's `index_mut`), and
+   records it in `PlaceReturns`; a call of `index_mut` by name is
+   refused. Both backends see an `index_mut` instance as returning
+   `*mut E` (`methodInstance` in internal/cgen/gen.go), return the
+   place's address, and take the pointed-to place where the index is
+   changed (`genPlace` in body.go; `place` in llvm.go), so `m[i, j] +=
+   x` evaluates `x`, calls `index_mut` once and changes the place, and
+   through a `ref mut` handle the change takes the handle's
+   exclusivity flag. The prelude's `OrderedMap` gains `index` and
+   `index_mut`: `m[k]` reads and changes the value of a key that is
+   there, and panics on one that is not (`m[k] = v` does not insert,
+   as a `Map`'s does). Tested by ok/operators.dx under both backends
+   (assignment, a compound assignment whose right side prints before
+   its indices, `&w[1, 0]`, a `List` element pushed to and replaced,
+   and a `ref mut` handle), err/operators.dx (a call by name, two at
+   once, a local returned, `-> borrow mut` elsewhere, `index_mut`
+   without `index` or disagreeing with it, a change through `ref`),
+   `TestContextualKeywords` in internal/parser, and
+   `ordered_map_index` in std/prelude. SPEC §2.9, §3.1 and §8.2 and
+   SYNTAX.md §5 and §14 say the rule. The tree-sitter grammar reads
+   `-> borrow mut`.
 4. **The named powers.** `T.pow`, `checked_pow`, `wrapping_pow` and
    `saturating_pow` on every integer type, in the checker and both
    backends; `math.ipow` kept as a call of `int.pow`. Test: every width,

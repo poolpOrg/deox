@@ -377,7 +377,7 @@
         },
         {
           "name": "storage.type.deox",
-          "match": "\\b(?:fn|let|extern|unsafe)\\b"
+          "match": "\\b(?:fn|let|extern|unsafe|asm)\\b"
         },
         {
           "name": "storage.modifier.deox",
@@ -393,7 +393,7 @@
       "patterns": [
         {
           "name": "support.type.primitive.deox",
-          "match": "\\b(?:int|uint|size|offset|i8|i16|i32|i64|i128|u8|u16|u32|u64|u128|f32|f64|bool|rune|string|bytes|strbuf|never)\\b"
+          "match": "\\b(?:int|uint|size|offset|i8|i16|i32|i64|i128|u8|u16|u32|u64|u128|f32|f64|f16|bf16|bool|rune|string|bytes|strbuf|never)\\b"
         },
         {
           "name": "support.constant.deox",

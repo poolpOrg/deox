@@ -270,6 +270,8 @@ func (c *Checker) stmt(s ast.Stmt) {
 		c.fn.unsafe++
 		c.block(s.Body, c.fn.scope)
 		c.fn.unsafe--
+	case *ast.AsmStmt:
+		c.asmStmt(s)
 	case *ast.SelectStmt:
 		c.hosted(s.At, "select")
 		c.selectStmt(s)
@@ -550,14 +552,17 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 			}
 			target = p.X
 		}
-		c.targetIndex, _ = target.(*ast.IndexExpr)
 		if s.Op == token.ASSIGN {
 			// m[k] = v on a Map inserts: mapIndex is told it is the target.
-			c.storeIndex = c.targetIndex
+			c.storeIndex, _ = target.(*ast.IndexExpr)
 		}
 		lhs = c.valueExpr(s.LHS, nil, "assignment target")
-		c.storeIndex, c.targetIndex = nil, nil
+		c.storeIndex = nil
 		if lhs.mode == invalid {
+			c.expr(s.RHS, nil)
+			return
+		}
+		if !c.changeIndex(s.LHS, "assigned") {
 			c.expr(s.RHS, nil)
 			return
 		}
@@ -745,6 +750,10 @@ func (c *Checker) checkReturn(e ast.Expr, pos token.Pos) {
 		return
 	}
 	c.fixOpen(op, sig.Result)
+	if sig.ResultMut {
+		c.placeReturn(e, op)
+		return
+	}
 	c.assignTo(op, sig.Result, "return", op.pos)
 	if sig.ResultBorrow && op.mode == value && boxes(op.typ, sig.Result) {
 		// The interface value would borrow a box in this function's
@@ -1414,6 +1423,8 @@ func (c *Checker) stmtTerminates(s ast.Stmt) bool {
 		return !hasBreak(s.Body, s.Label)
 	case *ast.UnsafeStmt:
 		return c.terminates(s.Body)
+	case *ast.AsmStmt:
+		return asmNoReturn(s)
 	case *ast.SelectStmt:
 		// A select runs exactly one of its cases.
 		for _, cs := range s.Cases {

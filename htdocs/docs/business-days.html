@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Business days: a design sketch · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../docs/README.html" aria-current="page">Docs</a>
+    <a href="../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>business-days.md</b></nav>
+<main>
+<h1 id="business-days-a-design-sketch"><a href="#business-days-a-design-sketch">Business days: a design sketch</a></h1>
+<p>Status: a sketch, not a decision. Step 1 of "How it would be built"
+is done, and its <em>Done</em> paragraph says what was built and how it is
+tested; the rest is not. It is written to find out what a program
+that settles trades, accrues interest or counts days to a deadline
+needs from std/time, what belongs in std and what does not, and how
+holiday calendars can be data a program loads rather than tables the
+toolchain carries.</p>
+<h2 id="why"><a href="#why">Why</a></h2>
+<p>std/time has instants (<code>time.Date</code>, a moment shown at an offset), zones
+read from the IANA database, and durations in nanoseconds. It has no
+calendar day: a <code>Date</code> at midnight UTC stands for one, and adding
+<code>24 * time.hour</code> to it is a day later only until a zone with summer
+time is involved. Above that day there is nothing. A payments service
+that settles "T+2" counts two business days after the trade, skipping
+weekends and the target market's holidays. A loan accrues interest for
+a year fraction that a convention fixes, ACT/360 or 30/360, and a
+payment date that falls on a holiday moves by a roll convention,
+modified following being the usual one. Each program writes these
+again today, and each gets the edge cases wrong in its own way: the
+31st under 30/360, the end of the month under modified following, a
+date past the last year the holiday table covers.</p>
+<p>The ways other languages offer this:</p>
+<ul>
+<li><strong>Nothing in the standard library.</strong> Go, Rust, Java and Python have
+civil dates (Go only in <code>cloud.google.com/go/civil</code>; Java's
+<code>LocalDate</code>, Python's <code>datetime.date</code>, Rust's chrono <code>NaiveDate</code>) and
+no business days. The finance libraries do it: QuantLib (C++, with
+Python bindings) and OpenGamma Strata (Java) have calendars, rolls,
+day counts and schedules.</li>
+<li><strong>Holidays as code.</strong> QuantLib writes each market's calendar as a C++
+function of the year: Easter, "the first Monday of May", a closure
+decreed for one year. Python's <code>holidays</code> package does the same for
+countries. A new closure needs a new release.</li>
+<li><strong>Holidays as data.</strong> Strata's <code>HolidayCalendar</code> is built from a list
+of dates with a weekend and a range it covers, and asking about a
+date outside the range is an error rather than a guess. Banks buy the
+lists (Copp Clark, Bloomberg's CDR); exchanges publish theirs a year
+or two ahead. NumPy's <code>busday_offset</code> and <code>busday_count</code> take a week
+mask and an array of holidays, and nothing else.</li>
+<li><strong>Day counts</strong> are ISDA's 2006 definitions (§4.16) in every library
+that has them, returned as a <code>double</code>. Strata and QuantLib both
+compute ACT/360 as <code>days / 360.0</code>.</li>
+</ul>
+<h2 id="decision-what-goes-where"><a href="#decision-what-goes-where">Decision: what goes where</a></h2>
+<ul>
+<li>**<code>time.Day</code>, a civil date, goes in std/time.** It is not finance:
+a birthday, a due date, a log's day are days, not instants, and every
+program above needs one.</li>
+<li>**Calendars, rolls and business-day arithmetic go in std, as
+<code>time/business</code>**, with no holiday data in it. The mechanism is small,
+fixed, and the same for a bank, a logistics service counting delivery
+days and a payroll: a weekend, a sorted list of holidays, the range
+the list covers. This is NumPy's division, and Strata's.</li>
+<li>**Day counts go in std, as <code>time/daycount</code>.** They are a closed set,
+unchanged since ISDA 2006, a few lines each, and std already holds
+<code>math/decimal</code> "for money" (SPEC §8.2): a <code>Decimal</code> without a year
+fraction is half of the interest computation.</li>
+<li><strong>Holiday data does not go in std.</strong> The zones are the system's
+(zone_load.dx reads <code>/usr/share/zoneinfo</code>), and no system has a
+database of business holidays. Data in std would change with
+governments and exchanges, not with the toolchain, and a program
+built with an older toolchain would settle on a day a newer one knows
+to be closed. A program loads its calendars: a file read at start, or
+a file it embeds (<code>@embed</code>, SPEC §8.5), which <code>deox get</code> fetches and
+hashes with the module that carries it. Who publishes such a module
+is an open question below; nothing in std waits for it.</li>
+<li><strong>Schedules</strong> (the coupon dates of a bond or a swap, stubs, IMM
+dates, end-of-month rules) stay out of this sketch. They are built
+from the pieces above and are a library of their own.</li>
+</ul>
+<h2 id="the-design"><a href="#the-design">The design</a></h2>
+<h3 id="a-day"><a href="#a-day">A day</a></h3>
+<pre class="code">let d = time.day(2026, 11, 27) or panic("no such day")
+print(f"{d}")                         // 2026-11-27
+print(f"{d.weekday()}")               // 5, a Friday, Sunday being 0
+let e = d.add_days(3)                 // 2026-11-30
+let m = time.day(2026, 1, 31)?.add_months(1)   // 2026-02-28
+assert(e.days_since(d) == 3 &amp;&amp; d &lt; e, "")
+let noon = d.at(12, 0, 0, 3600)       // a time.Date, 12:00+01:00
+let today = time.now_utc().to_day()   // the day of an instant, at its offset</pre>
+<p><code>Day</code> is a struct with one private field, the number of days since
+1970-01-01, so it is a plain value that copies like an integer, is
+equal, ordered (<code>compare</code>) and hashed by that number, and is a map key.
+<code>time.day(year, month, day)</code> checks its arguments and is <code>None</code> for the
+31st of February, unlike <code>time.date</code>, which stores its fields as given
+(a choice std/time made for instants and cannot take back).</p>
+<ul>
+<li><strong>Fields</strong> are methods: <code>year()</code>, <code>month()</code> (1 to 12), <code>day()</code>,
+<code>weekday()</code> (0 for Sunday, as <code>Date.weekday()</code>), <code>yearday()</code>,
+<code>is_month_end()</code>.</li>
+<li><strong>Arithmetic</strong> is <code>add_days(n)</code>, <code>days_since(other)</code>, and
+<code>add_months(n)</code> and <code>add_years(n)</code>, which keep the day of the month
+and clamp it to the month's last: January 31st plus a month is
+February 28th or 29th, February 29th plus a year is February 28th.
+This is Java's, Strata's and chrono's, and what a tenor of "1M"
+means before a roll moves it. There is no <code>d + 1</code>: an operator's
+method takes two operands of one type (SPEC §11.9), and a day plus a
+day is nothing.</li>
+<li><strong>Text</strong> is ISO 8601's <code>2026-11-27</code>: <code>format()</code>, and
+<code>time.parse_day(s)</code>, an <code>Option[Day]</code>, which takes exactly that form.</li>
+<li><strong>Between a day and an instant</strong>: <code>d.at(hour, minute, second, offset)</code>
+is a <code>Date</code>, and <code>date.to_day()</code> the day its fields show, at its own
+offset. A zone's midnight is <code>time.zoned(d.at(0, 0, 0, 0), zone)</code>,
+which resolves a wall time that summer time skips.</li>
+</ul>
+<h3 id="a-calendar"><a href="#a-calendar">A calendar</a></h3>
+<pre class="code">@embed("calendars/target.txt")
+let target_text: string
+
+let target = business.parse(target_text)?
+let t2 = target.add_business_days(trade, 2)?
+let pay = target.adjust(coupon, business.Roll.ModifiedFollowing)?</pre>
+<p>A <code>business.Calendar</code> is a name, the days of the week that are not
+business days, the holidays in order, and the first and last day the
+holidays are known for. A day is a business day when it is not a
+weekend day and not a holiday.</p>
+<ul>
+<li>
+<p><strong>Made from data</strong>: <code>business.parse(text)</code> reads</p>
+<pre class="code"># TARGET, the ECB's settlement calendar
+calendar TARGET
+weekend sat sun
+covers 2000-01-01 2030-12-31
+2026-01-01 New Year's Day
+2026-04-03 Good Friday</pre>
+<p>one holiday a line, its name optional, <code>#</code> to the end of a line a
+comment, the days in any order and each once. A day outside <code>covers</code>
+is an error, a weekend day listed as a holiday is not (a closure on
+a Saturday is still a closure in a file someone else writes).
+<code>business.calendar(name, weekend, holidays, first, last)</code> makes the
+same from values, and <code>business.weekends(weekend)</code> a calendar with no
+holidays, which covers every day.</p>
+</li>
+<li><strong>Joined</strong>: <code>a.join(b)</code> is closed when either is, over the range both
+cover: the calendar of a payment in euros between a London and a
+Frankfurt account. Its name is <code>TARGET+GBLO</code>.</li>
+<li><strong>Out of range is an error, not a guess.</strong> Every question about a day
+outside <code>first..last</code> returns <code>Err(OutOfRange(...))</code>, so a schedule
+running past the data says so instead of treating Christmas 2031 as
+a business day. That makes <code>is_business(d)</code> a
+<code>Result[bool, CalendarError]</code>; a program that wants a bool over a
+range it has checked writes <code>cal.covers(d)</code> first, or <code>?</code>.</li>
+</ul>
+<h3 id="rolls-and-arithmetic"><a href="#rolls-and-arithmetic">Rolls and arithmetic</a></h3>
+<p><code>business.Roll</code> is <code>Unadjusted</code>, <code>Following</code>, <code>ModifiedFollowing</code>,
+<code>Preceding</code> and <code>ModifiedPreceding</code> (ISDA 2006 §4.12, with
+<code>ModifiedPreceding</code> as Strata has it). <code>cal.adjust(d, roll)</code> moves a
+day that is not a business day: forward, back, or forward unless that
+leaves the month and then back (and the mirror).</p>
+<p><code>cal.add_business_days(d, n)</code> is the <code>n</code>th business day after <code>d</code>, <code>d</code>
+itself not counted whether or not it is one, and before <code>d</code> for a
+negative <code>n</code>; <code>n == 0</code> is <code>adjust(d, Following)</code>. This is QuantLib's
+<code>advance</code> and what "T+2" means: a trade on a Saturday settles on the
+Tuesday. NumPy's <code>busday_offset</code> rolls the start first and then counts,
+which settles that trade on the Wednesday; the doc comment says so,
+since a reader porting code from Python will meet it.</p>
+<p><code>cal.business_days_between(a, b)</code> counts the business days in <code>a..b</code>,
+<code>a</code> counted and <code>b</code> not (NumPy's <code>busday_count</code>); negative when <code>b</code> is
+before <code>a</code>. Excel's <code>NETWORKDAYS</code> counts both ends, and the doc comment
+says that too. Neither walks the days: whole weeks are counted at
+once and the holidays found with <code>binary_search</code>, so thirty years cost
+the same as a week.</p>
+<h3 id="day-counts"><a href="#day-counts">Day counts</a></h3>
+<pre class="code">let yf = daycount.Act360.fraction(start, end)        // a daycount.Fraction
+let interest = yf.of(notional.mul(rate)?, 2, decimal.Rounding.HalfEven)?</pre>
+<p><code>daycount.Convention</code> is <code>Act360</code>, <code>Act365Fixed</code>, <code>ActActISDA</code>,
+<code>Thirty360</code> (the bond basis of ISDA 2006 §4.16(f)), <code>ThirtyE360</code>
+(§4.16(g), Eurobond) and <code>ThirtyE360ISDA</code> (§4.16(h)), with
+<code>c.fraction(start, end)</code>. The last needs to know whether <code>end</code> is the
+termination date, for its February rule, and takes it:
+<code>ThirtyE360ISDA.fraction_to(start, end, maturity)</code>; calling
+<code>fraction</code> on it is an error value saying so. <code>ActActICMA</code> needs the
+coupon period and its frequency, <code>daycount.act_act_icma(start, end,
+period_start, period_end, per_year)</code>.</p>
+<p>A year fraction is not a float. <code>Fraction</code> is a numerator and a
+denominator, both <code>int</code>: ACT/360 over 91 days is 91/360, ACT/ACT ISDA
+across a year end is <code>(a * 365 + b * 366) / (365 * 366)</code>. <code>to_f64()</code>
+gives the float, and <code>of(amount, scale, rounding)</code> multiplies a
+<code>Decimal</code> by it and rounds once, at the end, as <code>Decimal.div</code> does,
+so interest on a notional is exact up to the one rounding the program
+names. Strata and QuantLib round twice, the fraction to a double and
+the product after.</p>
+<h2 id="errors"><a href="#errors">Errors</a></h2>
+<p>Library errors are values with messages that say what to do:</p>
+<pre class="code">business: 2031-01-02 is past the data of calendar TARGET, which
+          ends 2030-12-31; load a calendar that covers 2031
+business: line 7: 2026-02-30 is not a day
+business: line 9: 2026-05-01 is listed twice
+business: line 3: weekend takes day names, mon to sun: got "saturday"
+daycount: ThirtyE360ISDA needs the maturity for its February rule;
+          call fraction_to(start, end, maturity)</pre>
+<p>No checker error is new: every piece is a library.</p>
+<h2 id="alternatives-not-taken"><a href="#alternatives-not-taken">Alternatives not taken</a></h2>
+<ul>
+<li>**<code>Day</code> as <code>type Day = int</code>**, as <code>Duration</code> is: <code>d + 1</code> would read
+as tomorrow, and <code>a + b</code> and <code>a * 7</code> would compile and mean nothing.
+A struct's methods say what each operation is.</li>
+<li><strong>Holiday rules in std</strong> (Easter, "the last Monday of May", the
+observed Monday of a Sunday holiday) with calendars written as
+functions, QuantLib's way: one release per decree. The rules are
+offered as helpers for a program that generates its data (step 5),
+not as the calendars.</li>
+<li><strong>Holidays in std as data</strong>, as a tzdata: no system ships it, so std
+would be its only source and its release the only update.</li>
+<li>**<code>is_business</code> as a bool that panics out of range**: a panic is a
+bug (SPEC §7.6), and a schedule longer than the data is not one.</li>
+<li>**Year fractions as <code>f64</code>**: the double rounding above, in the one
+place money code cannot have it.</li>
+</ul>
+<h2 id="how-it-would-be-built"><a href="#how-it-would-be-built">How it would be built</a></h2>
+<p>Each step stands alone, with its own test:</p>
+<ol>
+<li>
+<p>**<code>time.Day</code>** in std/time (a new day.dx): <code>time.day</code>,
+<code>time.parse_day</code>, the fields, <code>add_days</code>, <code>days_since</code>, <code>add_months</code>,
+<code>add_years</code>, <code>is_month_end</code>, <code>format</code>, <code>compare</code>, <code>at</code> and
+<code>Date.to_day</code>. Test: std/time's tests for each, the clamping at
+every month end of a leap and a common year, days before 1970 and
+before year 0, <code>parse_day</code> refusing every other form, and a day
+through <code>at</code> and <code>to_day</code> back at offsets either side of midnight.</p>
+<p><em>Done.</em> <code>time.Day</code> is in std/time/day.dx, a struct whose one private
+field counts the days since 1970-01-01, with the API above and two
+more: <code>time.day_from_days(n)</code> and <code>d.days()</code>, the count both ways,
+for a program that stores days as integers. <code>format</code> writes a year
+of at least four digits with a minus sign before year 0, and
+<code>parse_day</code> reads back exactly that, so every day round-trips; a
+year of five digits or more has no leading zero. Tested by
+std/time/day_test.dx: the refused days, fields across year 0 and
+800,000 days either side of the epoch against <code>time.day</code>,
+weekdays against <code>Date.weekday()</code>, every month end of a leap and a
+common year, <code>add_months</code> from every month end by -14 to 14 months,
+the leap day under <code>add_years</code>, a list of refused texts, <code>at</code> and
+<code>to_day</code> at offsets either side of midnight, and days as set keys.</p>
+</li>
+<li><strong>Calendars</strong> in std/time/business: <code>Calendar</code>, <code>calendar</code>,
+<code>weekends</code>, <code>parse</code>, <code>join</code>, <code>covers</code>, <code>is_business</code>, <code>holidays</code>, and
+<code>CalendarError</code> with the messages above. Test: each error of
+<code>parse</code>, a joined calendar's range and days, <code>OutOfRange</code> at both
+ends.</li>
+<li><strong>Rolls and business-day arithmetic</strong>: <code>Roll</code>, <code>adjust</code>,
+<code>add_business_days</code>, <code>business_days_between</code>. Test: each roll at a
+month end and over a holiday; <code>add_business_days</code> and
+<code>business_days_between</code> against a day-by-day walk over every start
+in four years and <code>n</code> from -30 to 30; and vectors drawn by a script
+from NumPy's <code>busday_offset</code> and <code>busday_count</code>
+(<code>scripts/busday_vectors.py</code>, checked in with its output, as
+<code>scripts/decimal_vectors.py</code> is), so the test needs no Python.</li>
+<li><strong>Day counts</strong> in std/time/daycount: <code>Convention</code>, <code>Fraction</code> with
+<code>to_f64</code> and <code>of</code>, and <code>act_act_icma</code>. Test: the worked examples of
+ISDA's 2006 definitions and of its "EMU and market conventions"
+note for every convention, the 31st and February ends of 30/360's
+three forms, ACT/ACT ISDA across one and several year ends, and
+<code>of</code> against <code>Decimal.div</code> at the same scale and rounding.</li>
+<li><strong>Rules for building data</strong>: <code>business.easter(year)</code> (the Gregorian
+computus), <code>nth_weekday(year, month, weekday, n)</code>,
+<code>last_weekday(year, month, weekday)</code> and <code>observed(d, rule)</code> for a
+holiday moved off a weekend, and an example under examples/ that
+writes TARGET's file for a range of years from its six rules. Test:
+<code>easter</code> against a published table of 1900 to 2100, and the example's
+output in <code>TestPrograms</code>.</li>
+</ol>
+<h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
+<ul>
+<li><strong>A module of holiday data.</strong> Whether the project publishes one (a
+repository of calendar files a program requires and embeds), who
+keeps it current, and which calendars it starts with. Nothing in the
+steps waits for it.</li>
+<li><strong>Weekdays as an enum.</strong> <code>Date.weekday()</code> is an <code>int</code> and <code>Day</code>
+follows it; <code>time.Weekday.Friday</code> would read better in a weekend and
+in <code>nth_weekday</code>. Changing <code>Date</code> is a change to existing code.</li>
+<li><strong>Cut-off times.</strong> A payment after 17:00 in New York is the next
+business day's. That is a question about an instant in a zone, above
+<code>Day</code>, and not in these steps.</li>
+<li>**<code>d + 1</code>.** docs/operators.md proposes a scalar for a type (#12);
+if <code>Day</code> took <code>int</code> as its scalar, <code>d + 1</code> would be written and
+<code>a + b</code> still refused.</li>
+<li><strong>Bus/252</strong>, Brazil's convention, counts business days over 252, and
+so needs a calendar: it would be <code>daycount.bus_252(start, end, cal)</code>
+in daycount, which would then import business.</li>
+</ul>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

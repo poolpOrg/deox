@@ -241,11 +241,58 @@ static void dx_hash_seed(void) {
 	dx_random_seeding = false;
 }
 
+/* The CPU's features as the hardware or the system gives them, less
+ * those DEOX_CPU takes away: a comma-separated list of names, each with
+ * a -, or none. It cannot add one, which would be an illegal
+ * instruction. A fast build's tcc compiles no @cpu function, so it has
+ * none of them. */
+static const struct { const char *name; uint64_t bit; } dx_cpu_names[] = {
+	{ "aes", DX_CPU_AES }, { "clmul", DX_CPU_CLMUL }, { "sha1", DX_CPU_SHA1 },
+	{ "sha2", DX_CPU_SHA2 }, { "sha512", DX_CPU_SHA512 }, { "sha3", DX_CPU_SHA3 },
+};
+
+uint64_t dx_cpu_probe(void) {
+#if defined(__TINYC__)
+	uint64_t w = 0;
+#elif defined(__x86_64__)
+	uint64_t w = dx_cpu_x86();
+#elif defined(__aarch64__)
+	uint64_t w = dx_os_cpu_arm64();
+#else
+	uint64_t w = 0;
+#endif
+	const char *env = getenv("DEOX_CPU");
+	if (env == NULL) return w;
+	for (const char *p = env; *p != '\0';) {
+		const char *end = strchr(p, ',');
+		size_t n = end != NULL ? (size_t)(end - p) : strlen(p);
+		bool known = n == 0;
+		if (n == 4 && memcmp(p, "none", 4) == 0) {
+			w = 0;
+			known = true;
+		} else if (n > 1 && p[0] == '-') {
+			for (size_t i = 0; i < sizeof dx_cpu_names / sizeof dx_cpu_names[0]; i++) {
+				if (strlen(dx_cpu_names[i].name) == n - 1 && memcmp(p + 1, dx_cpu_names[i].name, n - 1) == 0) {
+					w &= ~dx_cpu_names[i].bit;
+					known = true;
+				}
+			}
+		}
+		if (!known) fprintf(stderr, "deox: DEOX_CPU: \"%.*s\" is not -aes, -clmul, -sha1, -sha2, -sha512, -sha3 or none; it is ignored\n", (int)n, p);
+		p += n;
+		if (*p == ',') p++;
+	}
+	return w;
+}
+
 void dx_init(int argc, char **argv) {
 	dx_argc = argc;
 	dx_argv = argv;
 	dx_hash_seed();
 	dx_os_init();
+	/* Read now when it is set, so that a word it does not know is said
+	 * at the start and not at the first question. */
+	if (getenv("DEOX_CPU") != NULL) dx_cpu_word();
 #ifdef DX_SIM
 	/* DEOX_SCHED is the seed, a zero included; unset, it is zero. Two
 	 * streams are split from it, the schedule's and select's, so that
@@ -803,6 +850,8 @@ static inline void dx_cpu_relax(void) {
 	__asm__ volatile("pause");
 #elif defined(__aarch64__)
 	__asm__ volatile("yield");
+#elif defined(__riscv)
+	__asm__ volatile(".insn i 0x0F, 0, x0, x0, 0x010"); /* Zihintpause's pause, a fence that orders nothing on older cores */
 #endif
 }
 
@@ -1526,9 +1575,24 @@ void dx_foreign_call(void (*fn)(void *), void *arg) {
 	if (call != 0 && !dx_proc_retake(w, call) && t->callback == 0) dx_proc_lost(w, t);
 }
 
+#if defined(DX_LIB) && !defined(DX_SIM)
+static void dx_lib_enter(void);
+static void dx_lib_handoff(void (*fn)(void *), void *arg);
+#endif
+
 void dx_callback_call(void (*fn)(void *), void *arg) {
+#if defined(DX_LIB) && !defined(DX_SIM)
+	dx_lib_enter();
+#endif
 	dx_worker *w = dx_worker_now();
 	dx_task *t = w == NULL ? NULL : w->current;
+#if defined(DX_LIB) && !defined(DX_SIM)
+	if (t == NULL) {
+		/* A thread of the host's: the call becomes a task. */
+		dx_lib_handoff(fn, arg);
+		return;
+	}
+#endif
 	if (t == NULL) {
 		/* A thread of C's own, outside any task. Generated code needs an
 		 * aligned task-sized stack for its prologue checks, so the thread
@@ -2075,6 +2139,10 @@ void dx_main_thread(void (*fn)(void *), void *arg) {
 		return;
 	}
 	if (t->callback > 0) dx_panic_cstr("a callback from C cannot move to the main thread: call runtime.main_thread before the foreign call");
+#ifdef DX_LIB
+	/* The first thread is the host program's, which runs its own loop. */
+	dx_panic_cstr("a library has no main thread of its own: the program that links it runs its event loop, and calls into the library from there");
+#endif
 	pthread_mutex_lock(&dx_host.mu);
 	if (dx_host.tail != NULL) dx_host.tail->host_next = t;
 	else dx_host.head = t;
@@ -2101,7 +2169,9 @@ bool dx_is_main_thread(void) {
 	return t != NULL && t->host > 0;
 }
 
-void dx_run(void (*fn)(void *), void *arg) {
+/* The sizes of a task's stack and of the main task's, which dx_run and
+ * a library's start (dx_lib_start) both need first. */
+static dx_size dx_stack_sizes(void) {
 	dx_valgrind = DX_VALGRIND_REQUEST(0, DX_VG_RUNNING_ON_VALGRIND, 0, 0) != 0;
 	/* A power of two, at least twice the check margin: DEOX_STACK
 	 * rounds up. */
@@ -2126,9 +2196,15 @@ void dx_run(void (*fn)(void *), void *arg) {
 		long long v = atoll(env);
 		if (v > 0) main_stack = dx_stack_round((dx_size)v, dx_sched.stack_size);
 	}
-#ifdef DX_SIM
-	dx_sim_run(fn, arg, main_stack);
-#else
+	return main_stack;
+}
+
+#ifndef DX_SIM
+/* The procs and their workers, the poller and the timer: the scheduler
+ * with nothing to run yet. The workers are returned for the caller to
+ * give threads to; none is running. */
+static dx_worker **dx_sched_init(void) {
+	const char *env;
 	int n = dx_os_ncpu();
 	env = getenv("DEOX_WORKERS");
 	if (env != NULL) {
@@ -2171,22 +2247,36 @@ void dx_run(void (*fn)(void *), void *arg) {
 	if (dx_mon.seen == NULL || dx_mon.streak == NULL || dx_stop.threads == NULL) dx_panic_cstr("out of memory");
 	dx_poll_init();
 	dx_timer_init();
+	return workers;
+}
+
+/* Gives a worker a thread of its own, at its place in dx_stop.threads. */
+static void dx_worker_start(dx_worker *w) {
+	int i = w->id;
+	pthread_attr_t attr;
+	pthread_attr_init(&attr);
+	/* Foreign code runs on this stack: give it what a C program's main
+	 * thread would have. */
+	pthread_attr_setstacksize(&attr, 8 << 20);
+	if (pthread_create(&dx_stop.threads[i].th, &attr, dx_worker_main, w) != 0) dx_panic_cstr("cannot start a worker thread");
+	dx_stop.threads[i].started = true;
+	pthread_attr_destroy(&attr);
+}
+#endif
+
+void dx_run(void (*fn)(void *), void *arg) {
+	dx_size main_stack = dx_stack_sizes();
+#ifdef DX_SIM
+	dx_sim_run(fn, arg, main_stack);
+#else
+	dx_worker **workers = dx_sched_init();
+	int n = dx_sched.nworkers;
 	dx_task *main_task = dx_task_new(fn, arg, main_stack);
 	main_task->is_main = true;
 	dx_main_task_ptr = main_task;
 	dx_prof_init();
 	dx_global_push(main_task);
-	for (int i = 0; i < n; i++) {
-		dx_worker *w = workers[i];
-		pthread_attr_t attr;
-		pthread_attr_init(&attr);
-		/* Foreign code runs on this stack: give it what a C program's main
-		 * thread would have. */
-		pthread_attr_setstacksize(&attr, 8 << 20);
-		if (pthread_create(&dx_stop.threads[w->id].th, &attr, dx_worker_main, w) != 0) dx_panic_cstr("cannot start a worker thread");
-		dx_stop.threads[w->id].started = true;
-		pthread_attr_destroy(&attr);
-	}
+	for (int i = 0; i < n; i++) dx_worker_start(workers[i]);
 	free(workers);
 	dx_host_loop();
 	/* The end of the process was begun elsewhere and its beginner will
@@ -2195,6 +2285,71 @@ void dx_run(void (*fn)(void *), void *arg) {
 	for (;;) dx_os_pause();
 #endif
 }
+
+#if defined(DX_LIB) && !defined(DX_SIM)
+/* A library (-buildmode=c-archive, docs/mobile.md) has no main: its
+ * runtime starts on the first call into it, from whatever thread made
+ * the call, with every worker on a thread of its own and no main task,
+ * and nothing ends the process when no task is left. */
+
+/* The program's: its packages' initialisers, in order. */
+void dx_lib_inits(void);
+
+/* A call handed to the scheduler, and the calling thread's wait for it. */
+typedef struct {
+	void (*fn)(void *);
+	void *arg;
+	pthread_mutex_t mu;
+	pthread_cond_t cv;
+	bool done;
+} dx_lib_job;
+
+static void dx_lib_job_run(void *p) {
+	dx_lib_job *j = p;
+	j->fn(j->arg);
+	/* The caller frees j once it sees done, which it cannot before the
+	 * unlock: nothing touches j after it. */
+	pthread_mutex_lock(&j->mu);
+	j->done = true;
+	pthread_cond_signal(&j->cv);
+	pthread_mutex_unlock(&j->mu);
+}
+
+/* Runs fn(arg) as a task and waits, on the calling thread, for it to
+ * end: what it calls may park, spawn and use the poller like any task. */
+static void dx_lib_handoff(void (*fn)(void *), void *arg) {
+	dx_lib_job j = {.fn = fn, .arg = arg, .done = false};
+	pthread_mutex_init(&j.mu, NULL);
+	pthread_cond_init(&j.cv, NULL);
+	dx_ready(dx_task_new(dx_lib_job_run, &j, dx_sched.stack_size));
+	pthread_mutex_lock(&j.mu);
+	while (!j.done) pthread_cond_wait(&j.cv, &j.mu);
+	pthread_mutex_unlock(&j.mu);
+	pthread_cond_destroy(&j.cv);
+	pthread_mutex_destroy(&j.mu);
+}
+
+static void dx_lib_inits_task(void *arg) {
+	(void)arg;
+	dx_lib_inits();
+}
+
+static void dx_lib_start(void) {
+	dx_init(0, NULL);
+	dx_stack_sizes();
+	dx_worker **workers = dx_sched_init();
+	dx_prof_init();
+	for (int i = 0; i < dx_sched.nworkers; i++) dx_worker_start(workers[i]);
+	free(workers);
+	dx_lib_handoff(dx_lib_inits_task, NULL);
+}
+
+static pthread_once_t dx_lib_once = PTHREAD_ONCE_INIT;
+
+static void dx_lib_enter(void) {
+	pthread_once(&dx_lib_once, dx_lib_start);
+}
+#endif
 
 /* ------------------------------------------------------------------ */
 /* Panic stack traces                                                  */
@@ -2207,6 +2362,16 @@ void dx_run(void (*fn)(void *), void *arg) {
  * DEOX_BACKTRACE=0 turns it off. */
 
 #define DX_BT_MAX 64
+
+/* Where a frame pointer leads: a record of the caller's frame pointer
+ * and then the return address, at it on x86-64 and arm64, and just
+ * below it on RISC-V, whose frame pointer is the caller's stack
+ * pointer. */
+#if defined(__riscv)
+#define DX_FP_RECORD(fp) ((uintptr_t)(fp) - 2 * sizeof(uintptr_t))
+#else
+#define DX_FP_RECORD(fp) ((uintptr_t)(fp))
+#endif
 
 /* Frames are found through the frame-pointer chain where the compiler
  * keeps one: a build with -g (which says so with DX_FRAME_POINTERS),
@@ -2262,7 +2427,7 @@ static __attribute__((noinline)) int dx_bt_capture(void **pcs, int max) {
 	dx_worker *w = dx_worker_now();
 	dx_task *t = w == NULL ? NULL : w->current;
 	if (t == NULL) return 0;
-	uintptr_t *fp = __builtin_frame_address(0);
+	uintptr_t *fp = (uintptr_t *)DX_FP_RECORD(__builtin_frame_address(0));
 	uintptr_t lo = (uintptr_t)fp;
 	uintptr_t hi = (uintptr_t)t->stack + t->stack_size;
 	if (lo < (uintptr_t)t->stack || lo >= hi) return 0;
@@ -2272,8 +2437,8 @@ static __attribute__((noinline)) int dx_bt_capture(void **pcs, int max) {
 		uintptr_t next = fp[0], pc = fp[1];
 		if (pc == 0) break;
 		pcs[n++] = (void *)pc;
-		if (next <= a) break;
-		fp = (uintptr_t *)next;
+		if (DX_FP_RECORD(next) <= a) break;
+		fp = (uintptr_t *)DX_FP_RECORD(next);
 	}
 #elif defined(DX_BT_UNWIND)
 	dx_worker *w = dx_worker_now();
@@ -6118,6 +6283,11 @@ static struct {
 #include <ucontext.h>
 #define DX_UC(uc, pc, sp, fp) (pc = (uintptr_t)(uc)->uc_mcontext.pc, sp = (uintptr_t)(uc)->uc_mcontext.sp, fp = (uintptr_t)(uc)->uc_mcontext.regs[29])
 #define DX_UC_LR(uc) ((uintptr_t)(uc)->uc_mcontext.regs[30])
+#elif defined(__linux__) && defined(__riscv)
+#include <ucontext.h>
+/* __gregs is x0 to x31 with the pc in x0's place: 1 is ra, 2 sp, 8 s0. */
+#define DX_UC(uc, pc, sp, fp) (pc = (uintptr_t)(uc)->uc_mcontext.__gregs[0], sp = (uintptr_t)(uc)->uc_mcontext.__gregs[2], fp = (uintptr_t)(uc)->uc_mcontext.__gregs[8])
+#define DX_UC_LR(uc) ((uintptr_t)(uc)->uc_mcontext.__gregs[1])
 #elif defined(__APPLE__) && defined(__x86_64__)
 #include <sys/ucontext.h>
 #define DX_UC(uc, pc, sp, fp) (pc = (uintptr_t)(uc)->uc_mcontext->__ss.__rip, sp = (uintptr_t)(uc)->uc_mcontext->__ss.__rsp, fp = (uintptr_t)(uc)->uc_mcontext->__ss.__rbp)
@@ -6181,6 +6351,7 @@ static const char *dx_prof_asm(uintptr_t pc) {
  * yields an address that names nothing. Async-signal-safe. */
 static int dx_prof_chain(uintptr_t fp, uintptr_t lo, uintptr_t hi, uintptr_t *pcs, int n, int max) {
 	if (hi < 2 * sizeof(uintptr_t)) return n;
+	fp = DX_FP_RECORD(fp);
 	while (n < max) {
 		if (fp < lo || fp > hi - 2 * sizeof(uintptr_t) || (fp & (sizeof(uintptr_t) - 1)) != 0) break;
 		uintptr_t next = ((const uintptr_t *)fp)[0], ret = ((const uintptr_t *)fp)[1];
@@ -6188,9 +6359,9 @@ static int dx_prof_chain(uintptr_t fp, uintptr_t lo, uintptr_t hi, uintptr_t *pc
 		 * holds as one is the address the task was started at. */
 		if (ret < 4096 || ret == (uintptr_t)dx_task_entry) break;
 		pcs[n++] = ret - 1;
-		if (next <= fp) break;
+		if (DX_FP_RECORD(next) <= fp) break;
 		lo = fp + 2 * sizeof(uintptr_t);
-		fp = next;
+		fp = DX_FP_RECORD(next);
 	}
 	return n;
 }
@@ -6241,7 +6412,7 @@ static int dx_prof_walk(dx_prof_thread *pt, uintptr_t pc, uintptr_t sp, uintptr_
 		/* In C, or in a callback from it: the C frames in between are on
 		 * the thread's stack and keep no frame pointers; the task's own
 		 * resume at the frame of the foreign call. */
-		uintptr_t tfp = t->task_fp;
+		uintptr_t tfp = DX_FP_RECORD(t->task_fp);
 		if (tfp >= lo && tfp <= hi - 2 * sizeof(uintptr_t) && (tfp & (sizeof(uintptr_t) - 1)) == 0 && (!on_task || tfp > sp)) {
 			/* Unless the walk above already came through it (the task is
 			 * between entering the call and leaving its stack). */
@@ -6251,7 +6422,7 @@ static int dx_prof_walk(dx_prof_thread *pt, uintptr_t pc, uintptr_t sp, uintptr_
 				if (pcs[i] == ret - 1) seen = true;
 			if (!seen) {
 				pcs[n++] = DX_SYN_FOREIGN;
-				n = dx_prof_chain(tfp, lo, hi, pcs, n, max);
+				n = dx_prof_chain(t->task_fp, lo, hi, pcs, n, max);
 			}
 		} else if (!on_task) {
 			pcs[n++] = DX_SYN_FOREIGN;
@@ -7451,6 +7622,9 @@ static void dx_dump_parked(dx_task *t, dx_dump_task *d) {
 #if defined(__aarch64__)
 	ret = (uintptr_t)t->ctx.x30;
 	fp = (uintptr_t)t->ctx.x29;
+#elif defined(__riscv)
+	ret = (uintptr_t)t->ctx.ra;
+	fp = (uintptr_t)t->ctx.s0_s11[0];
 #else
 	ret = *(const uintptr_t *)sp;
 	fp = (uintptr_t)t->ctx.rbp;

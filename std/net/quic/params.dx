@@ -1,0 +1,253 @@
+// Transport parameters (RFC 9000 §18): what each end tells the other
+// in the TLS handshake about the limits it sets and the IDs it used.
+
+import "encoding/binary"
+
+/// A server's preferred address, to migrate to after the handshake
+/// (§9.6): an IPv4 address of 4 bytes and an IPv6 address of 16, each
+/// all zeros for none, with their ports, and the connection ID and
+/// stateless reset token to use there.
+pub struct PreferredAddress {
+    /// 4 bytes, all zeros for none.
+    pub ipv4: string
+    /// The IPv4 port.
+    pub ipv4_port: u16
+    /// 16 bytes, all zeros for none.
+    pub ipv6: string
+    /// The IPv6 port.
+    pub ipv6_port: u16
+    /// The connection ID to use at the address, 1 to 20 bytes.
+    pub cid: string
+    /// Its stateless reset token, 16 bytes.
+    pub reset_token: string
+}
+
+/// The transport parameters of one end, as params() makes them with
+/// the defaults of §18.2. Times are in milliseconds, sizes in bytes.
+pub struct Params {
+    /// The destination ID of the client's first Initial; a server's only.
+    pub original_dcid: Option[string]
+    /// 0 for no idle timeout.
+    pub max_idle_timeout: u64
+    /// A server's only, 16 bytes.
+    pub stateless_reset_token: Option[string]
+    /// 65527 by default, and never below 1200.
+    pub max_udp_payload_size: u64
+    /// How much the peer may send on the connection.
+    pub initial_max_data: u64
+    /// How much the peer may send on a bidirectional stream this end opens.
+    pub initial_max_stream_data_bidi_local: u64
+    /// How much the peer may send on a bidirectional stream it opens.
+    pub initial_max_stream_data_bidi_remote: u64
+    /// How much the peer may send on a unidirectional stream it opens.
+    pub initial_max_stream_data_uni: u64
+    /// How many bidirectional streams the peer may open, 2^60 at most.
+    pub initial_max_streams_bidi: u64
+    /// How many unidirectional streams the peer may open, 2^60 at most.
+    pub initial_max_streams_uni: u64
+    /// 3 by default, 20 at most.
+    pub ack_delay_exponent: u64
+    /// 25 by default, below 2^14.
+    pub max_ack_delay: u64
+    /// The sender does not move to another address on its own.
+    pub disable_active_migration: bool
+    /// A server's only.
+    pub preferred_address: Option[PreferredAddress]
+    /// 2 by default, and never below.
+    pub active_connection_id_limit: u64
+    /// The source ID of the sender's first packet; required of both.
+    pub initial_scid: Option[string]
+    /// The source ID of the server's Retry; a server's only, after one.
+    pub retry_scid: Option[string]
+}
+
+/// The parameters of an end that sets no limit of its own: §18.2's
+/// defaults, which allow the peer to open no stream and send nothing.
+pub fn params() -> Params {
+    return Params{
+        original_dcid: None,
+        max_idle_timeout: 0,
+        stateless_reset_token: None,
+        max_udp_payload_size: 65527,
+        initial_max_data: 0,
+        initial_max_stream_data_bidi_local: 0,
+        initial_max_stream_data_bidi_remote: 0,
+        initial_max_stream_data_uni: 0,
+        initial_max_streams_bidi: 0,
+        initial_max_streams_uni: 0,
+        ack_delay_exponent: 3,
+        max_ack_delay: 25,
+        disable_active_migration: false,
+        preferred_address: None,
+        active_connection_id_limit: 2,
+        initial_scid: None,
+        retry_scid: None,
+    }
+}
+
+fn put_param(sb: mut strbuf, id: u64, value: string) {
+    put_varint(&sb, id)
+    put_varint(&sb, value.len() as u64)
+    sb.push(value)
+}
+
+fn put_int_param(sb: mut strbuf, id: u64, v: u64, default: u64) {
+    if v == default { return }
+    let mut b = strbuf()
+    put_varint(&b, v)
+    put_param(&sb, id, b.into_string())
+}
+
+fn put_cid_param(sb: mut strbuf, id: u64, cid: Option[string]) {
+    match cid {
+        Some(c) => {
+            if c.len() > max_cid_len { panic(f"quic: a connection ID of {c.len()} bytes, past 20") }
+            put_param(&sb, id, c)
+        }
+        None    => { }
+    }
+}
+
+/// The parameters as the quic_transport_parameters extension carries
+/// them, leaving out those at their defaults. Panics on a value the
+/// wire cannot carry: a connection ID past 20 bytes, a token that is
+/// not 16, an address of the wrong size.
+pub fn encode_params(p: Params) -> string {
+    let mut sb = strbuf()
+    put_cid_param(&sb, 0x00, p.original_dcid)
+    put_int_param(&sb, 0x01, p.max_idle_timeout, 0)
+    match p.stateless_reset_token {
+        Some(t) => {
+            if t.len() != 16 { panic(f"quic: a stateless reset token of {t.len()} bytes, not 16") }
+            put_param(&sb, 0x02, t)
+        }
+        None    => { }
+    }
+    put_int_param(&sb, 0x03, p.max_udp_payload_size, 65527)
+    put_int_param(&sb, 0x04, p.initial_max_data, 0)
+    put_int_param(&sb, 0x05, p.initial_max_stream_data_bidi_local, 0)
+    put_int_param(&sb, 0x06, p.initial_max_stream_data_bidi_remote, 0)
+    put_int_param(&sb, 0x07, p.initial_max_stream_data_uni, 0)
+    put_int_param(&sb, 0x08, p.initial_max_streams_bidi, 0)
+    put_int_param(&sb, 0x09, p.initial_max_streams_uni, 0)
+    put_int_param(&sb, 0x0a, p.ack_delay_exponent, 3)
+    put_int_param(&sb, 0x0b, p.max_ack_delay, 25)
+    if p.disable_active_migration { put_param(&sb, 0x0c, "") }
+    match p.preferred_address {
+        Some(a) => {
+            if a.ipv4.len() != 4 || a.ipv6.len() != 16 { panic("quic: a preferred address of the wrong size: 4 bytes of IPv4, 16 of IPv6") }
+            if a.cid.len() < 1 || a.cid.len() > max_cid_len { panic(f"quic: a preferred address's connection ID of {a.cid.len()} bytes, not 1 to 20") }
+            if a.reset_token.len() != 16 { panic(f"quic: a stateless reset token of {a.reset_token.len()} bytes, not 16") }
+            let mut b = strbuf()
+            b.push(a.ipv4)
+            binary.push_u16_be(&b, a.ipv4_port)
+            b.push(a.ipv6)
+            binary.push_u16_be(&b, a.ipv6_port)
+            b.push_byte(a.cid.len() as u8)
+            b.push(a.cid)
+            b.push(a.reset_token)
+            put_param(&sb, 0x0d, b.into_string())
+        }
+        None    => { }
+    }
+    put_int_param(&sb, 0x0e, p.active_connection_id_limit, 2)
+    put_cid_param(&sb, 0x0f, p.initial_scid)
+    put_cid_param(&sb, 0x10, p.retry_scid)
+    return sb.into_string()
+}
+
+// The one integer a parameter's value holds, filling it.
+fn int_value(value: string, id: u64) -> Result[u64, Error] {
+    match read_varint(value, 0) {
+        Some((v, end)) => {
+            if end == value.len() { return Ok(v) }
+        }
+        None           => { }
+    }
+    return Err(fail(transport_parameter_error, 0, f"parameter 0x{id:x} is not one variable-length integer"))
+}
+
+fn cid_value(value: string, id: u64) -> Result[Option[string], Error] {
+    if value.len() > max_cid_len { return Err(fail(transport_parameter_error, 0, f"parameter 0x{id:x} is a connection ID of {value.len()} bytes, past 20")) }
+    return Ok(Some(value.copy()))
+}
+
+/// The parameters of the extension's bytes, from a server's end if
+/// from_server, else a client's. Refused with TRANSPORT_PARAMETER_ERROR:
+/// a parameter that does not parse, one given twice, a value out of
+/// §18.2's range, and one of a server's from a client. A parameter
+/// this package does not know is passed over, as §18.1 says.
+pub fn decode_params(ext: string, from_server: bool) -> Result[Params, Error] {
+    let mut c = cursor(ext, transport_parameter_error)
+    let mut p = params()
+    let mut seen = Set[u64]()
+    while c.left() > 0 {
+        let id = c.varint("a parameter's ID")?
+        let n = c.varint(f"the length of parameter 0x{id:x}")?
+        let value = c.bytes(n, f"parameter 0x{id:x}")?
+        if !seen.insert(id) { return Err(c.fail(f"parameter 0x{id:x} is given twice")) }
+        if !from_server && (id == 0x00 || id == 0x02 || id == 0x0d || id == 0x10) {
+            return Err(c.fail(f"parameter 0x{id:x} is a server's, and came from a client"))
+        }
+        if id == 0x00 {
+            p.original_dcid = cid_value(value, id)?
+        } else if id == 0x01 {
+            p.max_idle_timeout = int_value(value, id)?
+        } else if id == 0x02 {
+            if value.len() != 16 { return Err(c.fail(f"a stateless reset token of {value.len()} bytes, not 16")) }
+            p.stateless_reset_token = Some(value.copy())
+        } else if id == 0x03 {
+            p.max_udp_payload_size = int_value(value, id)?
+            if p.max_udp_payload_size < 1200 { return Err(c.fail(f"max_udp_payload_size {p.max_udp_payload_size}, below 1200")) }
+        } else if id == 0x04 {
+            p.initial_max_data = int_value(value, id)?
+        } else if id == 0x05 {
+            p.initial_max_stream_data_bidi_local = int_value(value, id)?
+        } else if id == 0x06 {
+            p.initial_max_stream_data_bidi_remote = int_value(value, id)?
+        } else if id == 0x07 {
+            p.initial_max_stream_data_uni = int_value(value, id)?
+        } else if id == 0x08 || id == 0x09 {
+            let v = int_value(value, id)?
+            if v > max_streams { return Err(c.fail(f"{v} streams, past 2^60")) }
+            if id == 0x08 { p.initial_max_streams_bidi = v } else { p.initial_max_streams_uni = v }
+        } else if id == 0x0a {
+            p.ack_delay_exponent = int_value(value, id)?
+            if p.ack_delay_exponent > 20 { return Err(c.fail(f"ack_delay_exponent {p.ack_delay_exponent}, past 20")) }
+        } else if id == 0x0b {
+            p.max_ack_delay = int_value(value, id)?
+            if p.max_ack_delay >= 0x4000 { return Err(c.fail(f"max_ack_delay {p.max_ack_delay}, not below 2^14")) }
+        } else if id == 0x0c {
+            if value.len() != 0 { return Err(c.fail("disable_active_migration with a value")) }
+            p.disable_active_migration = true
+        } else if id == 0x0d {
+            p.preferred_address = Some(preferred_address(value)?)
+        } else if id == 0x0e {
+            p.active_connection_id_limit = int_value(value, id)?
+            if p.active_connection_id_limit < 2 { return Err(c.fail(f"active_connection_id_limit {p.active_connection_id_limit}, below 2")) }
+        } else if id == 0x0f {
+            p.initial_scid = cid_value(value, id)?
+        } else if id == 0x10 {
+            p.retry_scid = cid_value(value, id)?
+        }
+    }
+    return Ok(p)
+}
+
+fn preferred_address(value: string) -> Result[PreferredAddress, Error] {
+    let mut c = cursor(value, transport_parameter_error)
+    let ipv4 = c.bytes(4, "the IPv4 address")?
+    if c.left() < 2 { return Err(c.fail("it ends inside the IPv4 port")) }
+    let ipv4_port = binary.u16_be(c.buf, c.at)
+    c.at += 2
+    let ipv6 = c.bytes(16, "the IPv6 address")?
+    if c.left() < 2 { return Err(c.fail("it ends inside the IPv6 port")) }
+    let ipv6_port = binary.u16_be(c.buf, c.at)
+    c.at += 2
+    let n = c.byte("the connection ID's length")?
+    if n < 1 || n as size > max_cid_len { return Err(c.fail(f"a preferred address's connection ID of {n} bytes, not 1 to 20")) }
+    let cid = c.bytes(n as u64, "the connection ID")?
+    let token = c.bytes(16, "the stateless reset token")?
+    if c.left() != 0 { return Err(c.fail(f"{c.left()} bytes after the preferred address")) }
+    return Ok(PreferredAddress{ ipv4: ipv4, ipv4_port: ipv4_port, ipv6: ipv6, ipv6_port: ipv6_port, cid: cid, reset_token: token })
+}

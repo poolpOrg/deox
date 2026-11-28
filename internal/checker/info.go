@@ -13,6 +13,10 @@ type Info struct {
 	// Target is the platform the program was checked for, with the
 	// host's names filled in; code generation builds for it.
 	Target target.Target
+	// Library is set by the driver for a library build
+	// (-buildmode=c-archive, docs/mobile.md): the main package has no
+	// main, and the code generators write the library's entry instead.
+	Library bool
 	// Embeds are the files @embed values were read from, by absolute
 	// path: what a build depends on besides the sources.
 	Embeds map[string]bool
@@ -150,13 +154,31 @@ type Info struct {
 	// assignment a = a + b recorded here.
 	OpCalls   map[ast.Expr]*ast.CallExpr
 	OpAssigns map[*ast.AssignStmt]*ast.AssignStmt
+	// IndexMuts are the m[i, j] on a user type whose element is
+	// changed: assigned, passed by &, the receiver of a mut method. The
+	// call recorded here is m.index_mut(i, j), typed as the raw pointer
+	// *mut E it returns in the backends, and the place is what it
+	// points to; OpCalls keeps the index call for the reads.
+	IndexMuts map[*ast.IndexExpr]*ast.CallExpr
+	// PlaceReturns are the values returned by an index_mut, which
+	// returns -> borrow mut E: the backends return the place's address.
+	PlaceReturns map[ast.Expr]bool
 	// Effects records what each function keeps (docs/effects.md):
 	// inferred over its package's call graph for a function with a
 	// body, declared for a builtin or a C function.
 	Effects map[*types.Func]Effect
+	// IfaceBoxes marks each value used where an interface is wanted:
+	// boxed into an interface value, which allocates the box unless
+	// the value is lent to a borrowed parameter (effects.go). Unlike
+	// Boxes it holds a value of a type parameter too, which is boxed
+	// in every instance.
+	IfaceBoxes map[ast.Expr]*types.Named
 	// Caps records what each function and each package uses of the
 	// world outside the program (docs/capabilities.md, caps.go).
 	Caps *Caps
+	// JS holds where each extern "js" function is implemented
+	// (docs/js.md, js.go).
+	JS map[*types.Func]JSImport
 	// Boxes are the values of a concrete type taken where an interface
 	// is wanted, with the interface: the conversion names the methods
 	// of the type that the interface has.
@@ -369,6 +391,8 @@ func newInfo() *Info {
 		SizeOffsets:   map[ast.Node]bool{},
 		OpCalls:       map[ast.Expr]*ast.CallExpr{},
 		OpAssigns:     map[*ast.AssignStmt]*ast.AssignStmt{},
+		IndexMuts:     map[*ast.IndexExpr]*ast.CallExpr{},
+		PlaceReturns:  map[ast.Expr]bool{},
 		Closures:      map[*ast.FuncLit]*ClosureInfo{},
 		Conversions:   map[ast.Expr]*ErrConversion{},
 		Iters:         map[*ast.ForStmt]*IterInfo{},
@@ -394,7 +418,9 @@ func newInfo() *Info {
 		XlHeld:        map[ast.Expr]int{},
 		MapStores:     map[*ast.IndexExpr]*types.Named{},
 		Effects:       map[*types.Func]Effect{},
+		IfaceBoxes:    map[ast.Expr]*types.Named{},
 		Boxes:         map[ast.Expr]*types.Named{},
+		JS:            map[*types.Func]JSImport{},
 		Caps:          &Caps{Funcs: map[*types.Func]*FuncCaps{}, Packages: map[*types.Package]*FuncCaps{}},
 		Erased:        map[ast.Expr]ast.Expr{},
 	}

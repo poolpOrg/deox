@@ -28,9 +28,9 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>operators.md</b></nav>
 <main>
 <h1 id="operators-with-a-scalar-a-design-sketch"><a href="#operators-with-a-scalar-a-design-sketch">Operators with a scalar: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Steps 1 and 2 of "How it
-would be built" are done, the rest is not decided; the <em>Done</em> paragraphs say
-what was built and how it is tested. It is written to find out how far
+<p>Status: a sketch, being built step by step. Steps 1 to 3 of "How it
+would be built" are done, steps 4 to 7 are not built and not decided;
+the <em>Done</em> paragraphs say what was built and how it is tested. It is written to find out how far
 the arithmetic operators of user types can reach, for vectors, matrices
 and exact numbers, while a reader still knows what <code>*</code> means from one
 declaration and the language still has no overloading.</p>
@@ -45,15 +45,15 @@ a scaling in the next.</p>
 write most often:</p>
 <ul>
 <li><strong>Games and physics</strong> scale vectors by numbers on every line:
-<code>p.vel += p.acc * dt</code>. Today that is <code>p.vel += p.acc.scale(dt)</code>, and
-<code>p.acc * dt</code> is refused with <code>mismatched types Vec3 and f32;
-there are no implicit conversions, convert one side explicitly</code>,
-advice that cannot be followed.</li>
+<code>p.vel += p.acc * dt</code>. Before step 1 that was <code>p.vel +=
+p.acc.scale(dt)</code>, and <code>p.acc * dt</code> was refused with <code>mismatched types
+Vec3 and f32; there are no implicit conversions, convert one side
+explicitly</code>, advice that cannot be followed.</li>
 <li><strong>ML and numerical code</strong> index matrices and tensors, <code>m[i, j]</code>.
-<code>m[i]</code> on a user type is <code>cannot index M; use its get() method if it
-has one</code>: indexing stays built in because a method cannot return a
-mutable borrow (§3.1, §8.2), and that is also why <code>OrderedMap</code> has no
-<code>m[k]</code>.</li>
+Before step 2, <code>m[i]</code> on a user type was <code>cannot index M; use its
+get() method if it has one</code>: indexing stayed built in because a
+method cannot return a mutable borrow (§3.1, §8.2), and that is also
+why <code>OrderedMap</code> has no <code>m[k]</code>.</li>
 <li><strong>Mathematicians</strong> write powers, and there is no exponent operator:
 <code>2 ** 3</code> parses today as <code>2 * *3</code>, a dereference.</li>
 <li><strong>Generic algorithms</strong> over exact numbers: a polynomial evaluated, a
@@ -127,8 +127,9 @@ no operator, and <code>p * 2.0</code> on its type says so.</li>
 <code>equals</code> or the derived equality, <code>v == k</code> is refused, and there is no
 unary <code>+</code>.</li>
 </ul>
-<p>The hint the checker prints today already tells users to write
-<code>v.scale(k)</code>. Code that followed it gets the operator without a change.</p>
+<p>The hint the checker printed before step 1 already told users to
+write <code>v.scale(k)</code>. Code that followed it gets the operator without a
+change.</p>
 <h2 id="powers"><a href="#powers">Powers</a></h2>
 <p><code>a ** b</code> is the exponent, for the three cases that have one meaning:</p>
 <ul>
@@ -266,12 +267,12 @@ type, as it binds a field's type for each round of a fields loop
 <pre class="code">error: Vec3 has no scale(k: f32), which v * k calls; a method
        fn (v: Vec3) scale(k: f32) -&gt; Vec3 defines v * k and k * v on it
 error: Vec3 is scaled by f32, its scale's parameter, not f64; convert
-       the number: v * f32(k)
+       the number: v * k as f32
 error: k / v: unscale divides a Vec3 by a number, v / k, and nothing
        divides a number by a Vec3; call the method k / v stands for
 error: -x ** 2 reads two ways; write -(x ** 2) or (-x) ** 2
 error: a ** b ** c reads two ways; write a ** (b ** c) or (a ** b) ** c
-error: the exponent of ** on i64 is a u64; convert it, x ** u64(n),
+error: the exponent of ** on i64 is a u64; convert it, x ** n as u64,
        which traps on a negative n
 error: a**p is now a power; for a product with a dereference write a * *p
 error: cannot index Matrix; a method fn (m: Matrix) index(i: size) -&gt;
@@ -359,13 +360,51 @@ print to show the order; and by err/operators.dx, where a borrow of
 <code>names[0]</code> held while <code>names</code> is moved is refused. SPEC §3.1 and
 §8.2 and SYNTAX.md §14 say the rule.</p>
 </li>
-<li>**<code>index_mut</code> and the returned mutable borrow.** <code>-&gt; borrow mut E</code>
+<li>
+<p>**<code>index_mut</code> and the returned mutable borrow.** <code>-&gt; borrow mut E</code>
 on a <code>mut</code> receiver, in the checker (borrow.go and the returned
 borrows of §2.9), a pointer in both backends. Test: assignment,
 compound assignment, <code>&amp;m[i, j]</code> and a <code>mut</code> method through it; a
 <code>let</code> of it, two at once and a result not reached from the receiver
 refused; through a <code>ref mut</code> handle. The prelude's <code>OrderedMap</code>
-gains <code>m[k]</code>, and SPEC §8.2 loses the sentence that says it cannot.</li>
+gains <code>m[k]</code>, and SPEC §8.2 loses the sentence that says it cannot.</p>
+<p><em>Done.</em> The parser reads <code>-&gt; borrow mut E</code> (<code>ResultMut</code> in ast and
+types), and the checker allows it on a method <code>index_mut</code> from a
+<code>mut</code> receiver only (<code>checkBorrowResult</code>); <code>checkIndexMutMethod</code>
+holds the method to the shape above and to an <code>index</code> beside it
+with the same indices and element. An <code>m[i, j]</code> is checked as the
+read, <code>index</code>, and where its place is then changed (an assignment's
+target, <code>&amp;</code>, the receiver of a <code>mut</code> method, a <code>match mut</code>
+subject), <code>changeIndex</code> in internal/checker/expr.go walks the place
+down through fields and built-in indexing and records the index in
+<code>IndexMuts</code> as the call of <code>index_mut</code>, typed as the raw pointer
+<code>*mut E</code> it is to the backends, with the arguments the read was
+checked with, so nothing is evaluated or moved twice. The
+borrows are the read's, a place derived from the receiver, so two
+at once are refused as two mutable borrows of it. In the body,
+<code>placeReturn</code> asks that the result be reached from the receiver by
+fields and built-in indexing (or another type's <code>index_mut</code>), and
+records it in <code>PlaceReturns</code>; a call of <code>index_mut</code> by name is
+refused. Both backends see an <code>index_mut</code> instance as returning
+<code>*mut E</code> (<code>methodInstance</code> in internal/cgen/gen.go), return the
+place's address, and take the pointed-to place where the index is
+changed (<code>genPlace</code> in body.go; <code>place</code> in llvm.go), so <code>m[i, j] +=
+x</code> evaluates <code>x</code>, calls <code>index_mut</code> once and changes the place, and
+through a <code>ref mut</code> handle the change takes the handle's
+exclusivity flag. The prelude's <code>OrderedMap</code> gains <code>index</code> and
+<code>index_mut</code>: <code>m[k]</code> reads and changes the value of a key that is
+there, and panics on one that is not (<code>m[k] = v</code> does not insert,
+as a <code>Map</code>'s does). Tested by ok/operators.dx under both backends
+(assignment, a compound assignment whose right side prints before
+its indices, <code>&amp;w[1, 0]</code>, a <code>List</code> element pushed to and replaced,
+and a <code>ref mut</code> handle), err/operators.dx (a call by name, two at
+once, a local returned, <code>-&gt; borrow mut</code> elsewhere, <code>index_mut</code>
+without <code>index</code> or disagreeing with it, a change through <code>ref</code>),
+<code>TestContextualKeywords</code> in internal/parser, and
+<code>ordered_map_index</code> in std/prelude. SPEC §2.9, §3.1 and §8.2 and
+SYNTAX.md §5 and §14 say the rule. The tree-sitter grammar reads
+<code>-&gt; borrow mut</code>.</p>
+</li>
 <li><strong>The named powers.</strong> <code>T.pow</code>, <code>checked_pow</code>, <code>wrapping_pow</code> and
 <code>saturating_pow</code> on every integer type, in the checker and both
 backends; <code>math.ipow</code> kept as a call of <code>int.pow</code>. Test: every width,
