@@ -114,6 +114,53 @@ func (t Target) LDFlags() []string {
 	return nil
 }
 
+// HardenFlags are the exploit mitigations every build of a hosted
+// target is compiled with (docs/hardening.md): position-independent
+// code, stack canaries, and on Linux amd64 and arm64 probes that keep a
+// large frame from stepping over the guard page. Optimised says whether
+// the build is optimised, which _FORTIFY_SOURCE needs: glibc's checked
+// copies of memcpy and its kin, by the sizes the compiler knows. Not
+// for Windows, whose stack protector needs a libssp that mingw-w64
+// does not always ship, nor for wasi and none.
+func (t Target) HardenFlags(optimised bool) []string {
+	r := t.Resolve()
+	if t.FreeRuntime() || r.OS == "windows" {
+		return nil
+	}
+	if r.OS == "darwin" {
+		// PIE is the platform's.
+		return []string{"-fstack-protector-strong"}
+	}
+	flags := []string{"-fPIE", "-fstack-protector-strong"}
+	if r.OS == "linux" {
+		if r.Arch == "amd64" || r.Arch == "arm64" {
+			flags = append(flags, "-fstack-clash-protection")
+		}
+		if optimised {
+			// Undefined first: a compiler that defines it already
+			// (Ubuntu's gcc) warns of a redefinition.
+			flags = append(flags, "-U_FORTIFY_SOURCE", "-D_FORTIFY_SOURCE=2")
+		}
+	}
+	return flags
+}
+
+// HardenLDFlags are the link's half of HardenFlags: a position-
+// independent executable, its relocations resolved at start-up and the
+// table they live in read-only after (full RELRO), and a stack that is
+// not executable. On Windows, ASLR with high entropy and DEP, which
+// binutils 2.36 and later give by default.
+func (t Target) HardenLDFlags() []string {
+	r := t.Resolve()
+	switch {
+	case t.FreeRuntime(), r.OS == "darwin":
+		return nil
+	case r.OS == "windows":
+		return []string{"-Wl,--dynamicbase,--high-entropy-va,--nxcompat"}
+	}
+	return []string{"-pie", "-Wl,-z,relro,-z,now", "-Wl,-z,noexecstack"}
+}
+
 // SectionFlags make the compiler put every function and every table in
 // a section of its own, so that the linker can leave out what nothing
 // reaches (GCFlags): a package-level table the program never reads, a
