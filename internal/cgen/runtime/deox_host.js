@@ -20,15 +20,17 @@
 // Files live in memory, under the one preopened directory, /, from the
 // files option on; they are gone when the run ends, and `run` returns
 // them with the status, as result.files. Standard input is the stdin
-// option. A module with tasks is entered through dx_web_start in place
-// of _start: when no task is ready its scheduler returns, saying how
-// long until the first sleeper wakes, and a timer calls dx_web_resume,
-// so the page goes on while its tasks sleep, in any browser
-// (docs/web-event-loop.md). A module without tasks sleeps, and any
-// module fetches, by suspending through JavaScript Promise Integration
-// (WebAssembly.Suspending); where JSPI is missing that sleep waits in a
-// loop and fetch is an error. What WASI asks that a page has no notion
-// of is ENOSYS.
+// option. A module with tasks, and every module that fetches, is
+// entered through dx_web_start in place of _start: when no task is
+// ready its scheduler returns, saying how long until the first sleeper
+// wakes, or that it waits on a fetch, and a timer or the fetch's
+// settling calls dx_web_resume, so the page goes on while its tasks
+// sleep and fetch, in any browser (docs/web-event-loop.md). A fetch
+// parks only the task that made it. deox web gives a program that
+// sleeps the scheduler even when it has no tasks: a page cannot block,
+// so a module that asks the host itself to sleep (poll_oneoff) stops
+// with an error that says to build it so. What WASI asks that a page
+// has no notion of is ENOSYS.
 
 const ERR = {
   SUCCESS: 0, ACCES: 2, BADF: 8, EXIST: 20, INVAL: 28, IO: 29, ISDIR: 31, LOOP: 32,
@@ -66,7 +68,6 @@ export async function run(wasm, opts = {}) {
   const decoders = { 1: new TextDecoder(), 2: new TextDecoder() };
   const stdin = bytesOf(opts.stdin ?? "");
   let stdinPos = 0;
-  const jspi = typeof WebAssembly.Suspending === "function" && typeof WebAssembly.promising === "function";
 
   // The file system: a tree under /, preopened as descriptor 3.
   const root = dir();
@@ -180,13 +181,9 @@ export async function run(wasm, opts = {}) {
     return n;
   }
 
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  function spin(ms) {
-    const end = Date.now() + ms;
-    while (Date.now() < end) { /* no JSPI: nothing else can run */ }
-  }
-
-  async function pollOneoff(inPtr, outPtr, nsubs, neventsPtr) {
+  // A wait of no time is answered; any other would hold the page, which
+  // is the scheduler's to wait on, between two calls of the module.
+  function pollOneoff(inPtr, outPtr, nsubs, neventsPtr) {
     const v = view();
     let wait = 0n;
     for (let i = 0; i < nsubs; i++) {
@@ -196,9 +193,7 @@ export async function run(wasm, opts = {}) {
       if (v.getUint16(s + 40, true) & 1) t = t > now() ? t - now() : 0n; // an absolute time
       if (t > wait) wait = t;
     }
-    const ms = Number(wait / 1000000n);
-    if (jspi) await sleep(ms);
-    else spin(ms);
+    if (wait > 0n) throw new Error("the program sleeps, and a page cannot block: build it with deox web, which links the scheduler, whose waits are the page's");
     const w = view();
     for (let i = 0; i < nsubs; i++) {
       const s = inPtr + 48 * i, e = outPtr + 32 * i;
@@ -210,8 +205,15 @@ export async function run(wasm, opts = {}) {
     return ERR.SUCCESS;
   }
 
-  let fetched = new Uint8Array(0);
-  async function webFetch(mPtr, mLen, uPtr, uLen, cPtr, cLen, bPtr, bLen, statusPtr) {
+  // The fetches: each has a number, which the module's task parks on.
+  // A response that is in waits here, its status and body, until the
+  // task takes it; its settling waits in settled until the driver below
+  // tells the module, between two runs of its scheduler.
+  const responses = new Map();
+  const settled = [];
+  let nextFetch = 1;
+  let wake = null;
+  function webFetch(mPtr, mLen, uPtr, uLen, cPtr, cLen, bPtr, bLen) {
     if (typeof fetch !== "function") return -ERR.NOTSUP;
     const method = str(mPtr, mLen) || "GET";
     const init = { method };
@@ -220,16 +222,21 @@ export async function run(wasm, opts = {}) {
       const type = str(cPtr, cLen);
       if (type) init.headers = { "content-type": type };
     }
-    try {
-      const r = await fetch(str(uPtr, uLen), init);
-      fetched = new Uint8Array(await r.arrayBuffer());
-      view().setInt32(statusPtr, r.status, true);
-      return fetched.length;
-    } catch (e) {
+    const id = nextFetch++;
+    fetch(str(uPtr, uLen), init)
+      .then(async (r) => {
+        const body = new Uint8Array(await r.arrayBuffer());
+        responses.set(id, { status: r.status, body });
+        return body.length;
+      })
       // What the page will not say (a refused connection, CORS): an
       // error with no more than that.
-      return -ERR.IO;
-    }
+      .catch(() => -ERR.IO)
+      .then((len) => {
+        settled.push([id, len]);
+        wake?.();
+      });
+    return id;
   }
 
   const wasi = {
@@ -563,20 +570,16 @@ export async function run(wasm, opts = {}) {
       to.parent.entries.set(to.name, from.node);
       return 0;
     },
-    poll_oneoff: jspi ? new WebAssembly.Suspending(pollOneoff) : (...a) => {
-      // Without JSPI the promise cannot be waited on: pollOneoff spins,
-      // and returns a settled promise whose value is read here.
-      let r;
-      pollOneoff(...a).then((v) => { r = v; });
-      return r ?? ERR.SUCCESS;
-    },
+    poll_oneoff: pollOneoff,
   };
 
   const web = {
-    fetch: jspi ? new WebAssembly.Suspending(webFetch) : () => -ERR.NOTSUP,
-    take(dst) {
-      u8().set(fetched, dst);
-      fetched = new Uint8Array(0);
+    fetch: webFetch,
+    take(id, dst) {
+      const r = responses.get(id);
+      responses.delete(id);
+      u8().set(r.body, dst);
+      return r.status;
     },
   };
 
@@ -691,19 +694,28 @@ export async function run(wasm, opts = {}) {
   const instance = await WebAssembly.instantiate(module, imports);
   memory = instance.exports.memory;
   exports = instance.exports;
-  const enter = (f) => (jspi ? WebAssembly.promising(f) : f);
   const ex = instance.exports;
   let code = 0;
   try {
     if (typeof ex.dx_web_start === "function") {
       // The scheduler's idle is the page's: it returns the nanoseconds
-      // to wait, and ends the program through proc_exit, which throws.
-      const resume = enter(ex.dx_web_resume);
-      for (let wait = await enter(ex.dx_web_start)(); ; wait = await resume()) {
-        await sleep(Number(wait) / 1e6);
+      // to wait, or -1 to wait on a fetch alone, and ends the program
+      // through proc_exit, which throws. A fetch that settles wakes it
+      // early; the module hears of it only here, off its stack.
+      for (let wait = ex.dx_web_start(); ; wait = ex.dx_web_resume()) {
+        if (settled.length === 0) {
+          let timer;
+          await new Promise((r) => {
+            wake = r;
+            if (wait >= 0n) timer = setTimeout(r, Number(wait) / 1e6);
+          });
+          clearTimeout(timer);
+          wake = null;
+        }
+        for (const [id, len] of settled.splice(0)) ex.dx_web_settle(id, len);
       }
     }
-    await enter(ex._start)();
+    ex._start();
   } catch (e) {
     if (e instanceof Exit) code = e.code;
     else if (e instanceof WebAssembly.RuntimeError) code = 134; // a panic's abort, as on a system
@@ -723,5 +735,5 @@ export async function run(wasm, opts = {}) {
     }
   };
   walk(root, "");
-  return { code, files, jspi };
+  return { code, files };
 }

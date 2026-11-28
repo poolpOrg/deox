@@ -24,6 +24,7 @@ type Options struct {
 	Sysroot string   // wasi-libc's; Sysroot() when empty
 	CFlags  []string // more flags for every unit ($DEOX_CFLAGS)
 	Debug   bool     // -O0 -g rather than -O2
+	Page    bool     // for a web page (deox web): a program that sleeps gets the scheduler
 }
 
 // Sysroot is where wasi-libc is found when nothing names it: named by
@@ -101,7 +102,9 @@ func Build(o Options) error {
 		}
 	}
 	// The host twice: without tasks, for a program that has none, which
-	// then needs no Asyncify and no binaryen; and with them.
+	// then needs no Asyncify and no binaryen; and with them, for one
+	// that has tasks or fetches (a fetch parks its task, and only the
+	// host with tasks defines it).
 	if err := compile("host.c", "host_plain.o", false, "-DDX_WASM_NO_TASKS=1"); err != nil {
 		return err
 	}
@@ -125,13 +128,23 @@ func Build(o Options) error {
 			"-Wl,-z,stack-size=8388608", "-Wl,--stack-first", "-lwasi-emulated-getpid")
 		return exec.Command(clang, args...).CombinedOutput()
 	}
+	// A page cannot block: a program for one that sleeps, even with no
+	// tasks, is linked with the scheduler, whose idle is the page's
+	// (docs/web-event-loop.md). One that fetches already is, since only
+	// the host with tasks defines the fetch.
 	plain := filepath.Join(tmp, "plain.wasm")
 	if _, err := link("host_plain.o", plain); err == nil {
 		data, err := os.ReadFile(plain)
 		if err != nil {
 			return err
 		}
-		return os.WriteFile(o.Out, data, 0o755)
+		sleeps, err := importsFunc(data, "wasi_snapshot_preview1", "poll_oneoff")
+		if err != nil {
+			return err
+		}
+		if !o.Page || !sleeps {
+			return os.WriteFile(o.Out, data, 0o755)
+		}
 	}
 	linked := filepath.Join(tmp, "linked.wasm")
 	if out, err := link("host_tasks.o", linked); err != nil {
@@ -152,7 +165,7 @@ func asyncify(in, out, tmp string) error {
 	}
 	async := filepath.Join(tmp, "async.wasm")
 	if o, err := exec.Command("wasm-opt", "-g", "--asyncify", "--pass-arg=asyncify-imports@dx.park",
-		"--pass-arg=asyncify-removelist@dx_wasm_schedule,dx_web_start,dx_web_resume,main,__main_argc_argv,__original_main,_start",
+		"--pass-arg=asyncify-removelist@dx_wasm_schedule,dx_web_start,dx_web_resume,dx_web_settle,main,__main_argc_argv,__original_main,_start",
 		in, "-o", async).CombinedOutput(); err != nil {
 		return fmt.Errorf("asyncify failed:\n%s", o)
 	}
@@ -189,4 +202,112 @@ func takesNoWasmOpt(clang string) bool {
 	v := exec.Command(clang, "--no-wasm-opt", "--version").Run() == nil
 	noWasmOpt[clang] = v
 	return v
+}
+
+// importsFunc reports whether a module imports the function mod.name,
+// from its import section.
+func importsFunc(data []byte, mod, name string) (bool, error) {
+	bad := fmt.Errorf("the linked module is not WebAssembly that can be read")
+	if len(data) < 8 || string(data[:4]) != "\x00asm" {
+		return false, bad
+	}
+	p := data[8:]
+	uleb := func() (uint32, bool) {
+		var v uint32
+		for shift := 0; shift < 35 && len(p) > 0; shift += 7 {
+			b := p[0]
+			p = p[1:]
+			v |= uint32(b&0x7f) << shift
+			if b < 0x80 {
+				return v, true
+			}
+		}
+		return 0, false
+	}
+	str := func() (string, bool) {
+		n, ok := uleb()
+		if !ok || int(n) > len(p) {
+			return "", false
+		}
+		s := string(p[:n])
+		p = p[n:]
+		return s, true
+	}
+	limits := func() bool {
+		if len(p) == 0 {
+			return false
+		}
+		flags := p[0]
+		p = p[1:]
+		if _, ok := uleb(); !ok {
+			return false
+		}
+		if flags&1 != 0 {
+			_, ok := uleb()
+			return ok
+		}
+		return true
+	}
+	for len(p) > 0 {
+		id := p[0]
+		p = p[1:]
+		size, ok := uleb()
+		if !ok || int(size) > len(p) {
+			return false, bad
+		}
+		if id != 2 {
+			p = p[size:]
+			continue
+		}
+		p = p[:size]
+		count, ok := uleb()
+		if !ok {
+			return false, bad
+		}
+		for i := uint32(0); i < count; i++ {
+			m, ok1 := str()
+			f, ok2 := str()
+			if !ok1 || !ok2 || len(p) == 0 {
+				return false, bad
+			}
+			kind := p[0]
+			p = p[1:]
+			if kind == 0 && m == mod && f == name {
+				return true, nil
+			}
+			// What follows the kind: a function's type index, a table's
+			// element type and limits, a memory's limits, a global's
+			// type and mutability, a tag's attribute and type.
+			switch kind {
+			case 0:
+				_, ok = uleb()
+			case 1:
+				if len(p) == 0 {
+					return false, bad
+				}
+				p = p[1:]
+				ok = limits()
+			case 2:
+				ok = limits()
+			case 3:
+				if len(p) < 2 {
+					return false, bad
+				}
+				p = p[2:]
+			case 4:
+				if len(p) == 0 {
+					return false, bad
+				}
+				p = p[1:]
+				_, ok = uleb()
+			default:
+				return false, bad
+			}
+			if !ok {
+				return false, bad
+			}
+		}
+		return false, nil
+	}
+	return false, nil
 }

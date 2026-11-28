@@ -28,10 +28,10 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>web-event-loop.md</b></nav>
 <main>
 <h1 id="webassembly-without-jspi-a-design-sketch"><a href="#webassembly-without-jspi-a-design-sketch">WebAssembly without JSPI: a design sketch</a></h1>
-<p>Status: a sketch, not built (issue #83). It finds out whether a
-deoxlang program can run in a page that has no JavaScript Promise
-Integration (JSPI), sleeping and fetching without freezing it, and
-what that costs.</p>
+<p>Status: a sketch, being built step by step (issue #83): steps 1 to 3
+are done. It finds out whether a deoxlang program can run in a page
+that has no JavaScript Promise Integration (JSPI), sleeping and
+fetching without freezing it, and what that costs.</p>
 <h2 id="why"><a href="#why">Why</a></h2>
 <p><code>deox web</code> (docs/freestanding.md, WebAssembly step 4) writes a module,
 <code>deox_host.js</code> and a page. Two things there wait on the page: a sleep
@@ -131,12 +131,14 @@ through Asyncify, and the waits become the scheduler's. One host path
 for every browser is one path to test. The cost moves to the programs
 that wait and have no tasks: they gain Asyncify, half again in code
 size (<code>pipe</code>'s figure, docs/freestanding.md), where JSPI gave them the
-wait for nothing. Open question 1 asks whether that cost is wanted.</p>
+wait for nothing. That cost was wanted (Decided, below), and measured
+in step 3 it is an eighth.</p>
 <h2 id="what-stays-the-same"><a href="#what-stays-the-same">What stays the same</a></h2>
 <ul>
 <li>A computation that does not park still holds the page while it runs,
 with or without JSPI: nothing preempts a task. A program that
-computes for long in a page wants a Worker, which is open question 3.</li>
+computes for long in a page wants a Worker, which is the open question
+below.</li>
 <li>A deadlock is still a panic. In a page the scheduler returns to wait
 for the page only when a fetch is in flight; when every task waits on
 another and there is neither a sleeper nor a fetch, nothing can wake
@@ -151,6 +153,11 @@ does today, still runs the program, its scheduler sleeping in
 <code>poll_oneoff</code> as under wasmtime; but no fetch can settle there, so the
 runtime refuses one with ENOTSUP unless the module was entered through
 <code>dx_web_start</code>, the error <code>std/web</code> reports today without JSPI.</p>
+<p><em>Since step 3</em> the host has one error of its own: a module that asks it
+to sleep (<code>poll_oneoff</code> with a time to wait), which a module built by
+<code>deox build</code> without tasks does, stops with "the program sleeps, and a
+page cannot block: build it with deox web, which links the scheduler,
+whose waits are the page's". A wait of no time is answered.</p>
 <h2 id="alternatives-not-taken"><a href="#alternatives-not-taken">Alternatives not taken</a></h2>
 <ul>
 <li><strong>Asyncify to the bottom</strong>, as Emscripten does: unwind the scheduler
@@ -160,8 +167,8 @@ two unwinds would share Asyncify's one state. Returning from the
 scheduler does the same with nothing to unwind.</li>
 <li><strong>Keep JSPI where it is, the event loop elsewhere.</strong> Two ways to
 wait in the same host, each tested only in the browsers that pick it.
-It saves Asyncify for the programs that wait and have no tasks; open
-question 1.</li>
+It saves Asyncify for the programs that wait and have no tasks; it
+was decided against (Decided, below).</li>
 <li><strong>A restricted mode with no waiting</strong>: refuse sleep and fetch when
 building for a page. That is what a page without JSPI has today, in
 effect, and it leaves out the one thing <code>std/web</code> is for.</li>
@@ -218,18 +225,56 @@ the scheduler's host defines and every wasi build compiles, so no
 program built for wasi since task scopes came; that header has it
 now.</p>
 </li>
-<li><strong>A fetch parks its task.</strong> <code>deox_web.fetch</code> returns a number, and
+<li>
+<p><strong>A fetch parks its task.</strong> <code>deox_web.fetch</code> returns a number, and
 <code>dx_web_settle</code> readies the task; a program that fetches links the
 scheduler. Test: <code>TestWeb</code>'s program that fetches, without JSPI; two
 tasks that fetch from a server that answers only once both requests
-have arrived both finish, which a module waiting whole cannot do.</li>
-<li><strong>Programs that wait and have no tasks.</strong> <code>deox web</code> links the
+have arrived both finish, which a module waiting whole cannot do.</p>
+<p><em>Done.</em> <code>deox_web.fetch</code> starts the request and returns a number for
+it at once, under JSPI or not; the task parks on that number, on a
+list the scheduler counts as waiting on the page. The host keeps the
+response's status and body under the number and queues its
+settling; between two runs of the scheduler, off the module's stack,
+it calls <code>dx_web_settle(number, length)</code> (a negative errno for what
+the page refused), which readies the task, and resumes. The task
+then copies the body out with <code>deox_web.take(number, buffer)</code>, which
+gives the status. With nothing ready and no sleeper, but a fetch in
+flight, <code>dx_web_resume</code> returns -1, to wait on the page alone, where
+it was a deadlock; the host waits for a settling or the deadline,
+whichever comes first. Only the host built with the scheduler defines
+the fetch, so a program that fetches fails the plain link and is
+linked with the scheduler and Asyncify, and is entered through
+<code>dx_web_start</code>; entered through <code>_start</code>, a fetch is ENOTSUP, as
+the Errors section says. <code>TestWeb/page</code> now runs with and without
+JSPI, and <code>TestWeb/parks</code> runs two tasks whose fetches the server
+answers only once both are in, both ways.</p>
+</li>
+<li>
+<p><strong>Programs that wait and have no tasks.</strong> <code>deox web</code> links the
 scheduler when the plain module imports <code>poll_oneoff</code> or
 <code>deox_web</code>; the JSPI path and the spinning sleep leave the host, and
 <code>run</code>'s result loses <code>jspi</code>. Test: a program with no tasks that
 sleeps and fetches, without JSPI, and the module's size with and
 without the scheduler written down here. (Depends on open
-question 1.)</li>
+question 1.)</p>
+<p><em>Done.</em> JSPI is gone from the host: no <code>Suspending</code>, no <code>promising</code>,
+no spinning sleep, and <code>run</code>'s result has no <code>jspi</code>; the page
+<code>deox web</code> writes no longer says what a browser without it cannot
+do. For a page (<code>wasmbuild.Options.Page</code>, set by <code>deox web</code> alone)
+a plain module that imports <code>poll_oneoff</code> is linked again with the
+scheduler and Asyncify, and its <code>main</code> is the main task; one that
+fetches already was, since step 2. <code>deox build -target wasi/wasm32</code>
+links as before, and wasmtime still blocks in <code>poll_oneoff</code>. The
+host refuses a sleep it would have to block for (Errors, above).
+<code>TestWeb/plain</code> runs a program with no tasks that sleeps and then
+fetches, with and without JSPI, and the same program that only
+sleeps, built by <code>deox build</code>, which the host refuses. A program
+that only sleeps is 27,797 bytes with the scheduler and 24,753
+without (<code>-O2</code>, wasi-libc of the Homebrew wasi-sysroot), an eighth
+more rather than the half again <code>pipe</code>'s figure suggested: a small
+program's Asyncify instruments little beyond the path to the park.</p>
+</li>
 <li><strong>A browser without JSPI.</strong> The page <code>deox web</code> writes, run in a
 browser that has none, by a test that skips and says so where that
 browser is missing. Test: the programs of steps 1 to 3 print in that
@@ -237,22 +282,19 @@ browser what they print under node. (Depends on open question 2.)</li>
 </ol>
 <p>SPEC.md §8.5's sentence on <code>wasi/wasm32</code> and docs/freestanding.md's
 step 4 change with the steps that make them wrong.</p>
+<h2 id="decided"><a href="#decided">Decided</a></h2>
+<p>Settled on the issue:</p>
+<ul>
+<li><strong>JSPI is dropped entirely</strong> (open question 1): one way to wait, in
+every browser. Programs that sleep or fetch and have no tasks pay for
+Asyncify (an eighth more, measured in step 3); programs with tasks
+paid it already, and programs that do neither do not.</li>
+<li><strong>Step 4's test is node with JSPI hidden</strong> (open question 2), as
+every step already runs it, and the page in Safari is checked by
+hand, as Chrome is. No browser driver comes into CI.</li>
+</ul>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ol>
-<li><strong>Drop JSPI entirely?</strong> The recommendation is yes: one way to wait,
-in every browser. The price is Asyncify, half again in code size,
-for programs that sleep or fetch and have no tasks; programs with
-tasks pay it already, and programs that do neither do not. The
-other answer keeps JSPI for those programs where the browser has it
-and the event loop for the rest, two paths in the host. Steps 1 and
-2 are the same either way; step 3 depends on it.</li>
-<li><strong>Which browser for step 4.</strong> Safari is the one that matters, and on
-macOS <code>safaridriver</code> comes with it but must be enabled once by an
-administrator; WebKit through Playwright is a download of its own.
-Either is a new tool for CI, and a skip where it is missing, as the
-repository does for its other reference tools. Or the test stays
-node with JSPI hidden, and the browser is checked by hand, as Chrome
-is today.</li>
 <li><strong>A Worker mode</strong>, for programs that compute for long in a page: a
 separate flag, later, or never. Not needed for this issue.</li>
 </ol>

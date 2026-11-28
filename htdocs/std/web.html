@@ -31,8 +31,9 @@
 <p><code>import &quot;web&quot;</code></p>
 <p>What a WebAssembly program has of the web page that runs it
 (<code>deox web</code>, runtime/deox_host.js): the page&#39;s fetch.</p>
-<p>A request suspends the whole module until the response is in, the
-page going on meanwhile; the program&#39;s other tasks wait with it. The
+<p>A request parks the task that makes it until the response is in; the
+program&#39;s other tasks run, and the page goes on, meanwhile, with or
+without JavaScript Promise Integration (docs/web-event-loop.md). The
 page&#39;s rules apply: a request to another origin is answered only as
 that origin allows (CORS), and what the page is refused is an error
 that says no more. Under a WASI runtime that is not a page, such as
