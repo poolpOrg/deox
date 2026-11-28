@@ -1,8 +1,8 @@
 # Crypto at hardware speed: a design sketch
 
-Status: a sketch, not a decision. Step 1 of "How it would be built"
-is done, and its *Done* paragraph says what was built and how it is
-tested; the rest is not implemented. It is
+Status: a sketch, not a decision. Steps 1 and 2 of "How it would be
+built" are done, and their *Done* paragraphs say what was built and
+how it is tested; the rest is not implemented. It is
 written to find out whether the standard library's hashes and ciphers
 can use the instructions processors have for them, SHA-NI, AES-NI and
 PCLMULQDQ on amd64 and the ARMv8 cryptographic extensions on arm64,
@@ -396,6 +396,29 @@ unit until then.
    the portable code, and its section of bench/RESULTS.md. Test: the
    harness's check of the outputs; it runs in CI's bench job like the
    rest of the suite.
+
+   *Done.* bench/crypto has the two programs, deox/crypto.dx over
+   std/crypto and c/crypto.c over OpenSSL's EVP (one-shot
+   `EVP_Digest` with a fetched `EVP_MD`, and a GCM context keyed once
+   and given the nonce again for each message, as `Cipher.seal` is),
+   with the same inputs and two modes: `check` prints each SHA-256
+   digest and the SHA-256 of each sealed message, `bench MS` times
+   each for MS milliseconds and prints its bytes a second.
+   `bench/crypto/run.py` builds the C program and the deoxlang one
+   with both backends, stops unless all three print the same `check`,
+   and then keeps each figure's best of `--runs`. There is no bench
+   job in CI, so the suite is not where the check runs: it is
+   `TestCryptoBenchAgrees` (internal/cgen), which builds both and
+   compares their `check` in the cgen job, which has OpenSSL's headers,
+   and `TestLLVMBackend` runs `crypto.dx check` under both backends.
+   The figures are bench/RESULTS.md's section of 2026-11-28: on an
+   Apple M5, OpenSSL is five to twenty times the portable SHA-256 from
+   1 KiB up, and twenty to ninety times the portable AES-GCM, so the
+   gap is the factor the text above expects, and larger for AES-GCM.
+   The two backends are within the noise of each other. They were
+   measured on a machine shared with dozens of builds, so the ranges
+   are wide; a quiet run, and the amd64 figures, are for step 4 to
+   take when it moves a number.
 3. **`@cpu` and the intrinsics.** The attribute in the parser, the
    formatter and SYNTAX.md §16; the checker's rules and every error
    above in internal/checker/testdata/err/cpu.dx; the entry test and
