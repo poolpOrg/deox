@@ -29,12 +29,14 @@
 <main>
 <h1 id="checked-effects-a-design-sketch"><a href="#checked-effects-a-design-sketch">Checked effects: a design sketch</a></h1>
 <p>Status: a sketch, being built step by step. Step 1 of "How it would be
-built" is done, the rest is not decided; the <em>Done</em> paragraphs say
-what was built and how it is tested. It is
-written to find out whether a function can promise not to allocate,
-not to panic, not to block, or all three and more, and have the
-checker hold it to that through every call it makes, including the
-calls the compiler makes on its behalf.</p>
+built", the attributes and the inference of <code>@noblock</code>, is done, and
+its <em>Done</em> paragraph says what was built and how it is tested; steps 2
+to 9 are not built, and <code>@noalloc</code>, <code>@nopanic</code> and <code>@realtime</code> are
+refused with the step that will check them. It is written to find
+out whether a function can promise not to allocate, not to panic, not
+to block, or all three and more, and have the checker hold it to that
+through every call it makes, including the calls the compiler makes on
+its behalf.</p>
 <h2 id="why"><a href="#why">Why</a></h2>
 <p>Some code has a deadline or a context that forbids most of what a
 program does. An interrupt handler runs with interrupts off, on
@@ -255,7 +257,7 @@ extern "c" fn memchr(s: *ffi.c_void, c: ffi.c_int, n: size) -&gt; *ffi.c_void</p
 <code>deox bind</code> writes declarations to edit instead. The switch to the
 system stack around a foreign call (§6.1) makes no system call and
 keeps every effect. A callback C calls is checked as any function is.</p>
-<p>The standard library's 286 <code>@builtin</code> declarations are the runtime's
+<p>The standard library's 352 <code>@builtin</code> declarations are the runtime's
 foreign functions, annotated the same way by hand: <code>@noalloc @nopanic
 @builtin pub fn (l: List[T]) len() -&gt; size</code>. A wrong one is a bug in
 the runtime, which the sanitizer mode (below) is there to catch.</p>

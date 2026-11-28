@@ -29,10 +29,13 @@
 <main>
 <h1 id="commands-as-literals-a-design-sketch"><a href="#commands-as-literals-a-design-sketch">Commands as literals: a design sketch</a></h1>
 <p>Status: a sketch, not a decision. Step 1 of "How it would be built",
-the library, is implemented; the literal is not. It is written to find out whether deoxlang can replace a shell script for
-the work shell scripts are used for, running other programs and wiring
-them together, with shell injection impossible by construction and a
-failed command an error that <code>?</code> can carry.</p>
+streams and pipelines in the library, is done; steps 2 to 6, the
+literal, script mode, the script cache, reaping without polling and
+the lint, are not. It is written to find out whether deoxlang can
+replace a shell script for the work shell scripts are used for,
+running other programs and wiring them together, with shell injection
+impossible by construction and a failed command an error that <code>?</code> can
+carry.</p>
 <h2 id="why"><a href="#why">Why</a></h2>
 <p>Sysadmins, DevOps and the authors of command-line tools spend much of
 their code running other programs. In a shell that is short and
@@ -48,7 +51,7 @@ args.push("-czf")
 args.push(out.copy())
 for f in files { args.push(f.copy()) }
 let o = process.run("tar", args)?
-if o.status != 0 { return Err(Tar(o.stderr)) }</pre>
+if o.status != 0 { return Err(Tar(o.stderr.copy())) }</pre>
 <p>What other languages do:</p>
 <ul>
 <li><strong>Julia</strong>'s backticks make a <code>Cmd</code> and never run a shell. <code>$x</code> is one
@@ -331,7 +334,7 @@ statement, a call or a method already, and would bring sh's rules.</li>
 <p>**Streams and pipelines in <code>std/os/process</code>, without the literal.**
 <code>Command</code> gets <code>stdin</code>, <code>stdout</code> and <code>stderr</code> (inherit, null, a pipe
 to the program, a file); the runtime's start takes three
-descriptors instead of always making three pipes (<code>dx_rt_start</code> in
+descriptors instead of always making three pipes (<code>dx_rt_spawn</code> in
 internal/cgen/runtime/deox_os_posix.c, its Windows twin, and the
 glue in internal/cgen/builtins.go). <code>Pipeline</code>, <code>Error</code> and the
 methods above are deoxlang in process.dx. Its tests write

@@ -15,7 +15,7 @@ import (
 // optional C library. An empty OS or Arch stands for the host's.
 type Target struct {
 	OS   string // darwin, linux, openbsd, freebsd, netbsd, windows, wasi, or none
-	Arch string // amd64, arm64, or wasm32 (with wasi alone)
+	Arch string // amd64, arm64, riscv64 (with linux alone), or wasm32 (with wasi alone)
 	// Libc is "" for the system's usual C library (glibc on Linux) or
 	// "musl". It chooses the C toolchain's triple and separates the
 	// object cache; file selection and @build do not see it, because no
@@ -25,11 +25,17 @@ type Target struct {
 }
 
 var knownOS = map[string]bool{"darwin": true, "linux": true, "openbsd": true, "freebsd": true, "netbsd": true, "windows": true, "none": true, "wasi": true}
-var knownArch = map[string]bool{"amd64": true, "arm64": true, "wasm32": true}
+var knownArch = map[string]bool{"amd64": true, "arm64": true, "riscv64": true, "wasm32": true}
 
 // Pairs says whether an OS and an architecture make a target: WASI is
-// WebAssembly's, and WebAssembly has no other system here.
-func Pairs(os, arch string) bool { return (os == "wasi") == (arch == "wasm32") }
+// WebAssembly's, and WebAssembly has no other system here; riscv64 is
+// Linux's alone so far (docs/targets.md).
+func Pairs(os, arch string) bool {
+	if arch == "riscv64" {
+		return os == "linux"
+	}
+	return (os == "wasi") == (arch == "wasm32")
+}
 
 // KnownOS reports whether name is an operating system a file suffix or
 // a build condition may name.
@@ -134,6 +140,9 @@ func Parse(s string) (Target, error) {
 		return Target{}, fmt.Errorf("target %q: unknown architecture %q (known: %s)", s, arch, strings.Join(ArchNames(), ", "))
 	}
 	if !Pairs(osName, arch) {
+		if arch == "riscv64" {
+			return Target{}, fmt.Errorf("target %q: riscv64 is built for linux only (linux/riscv64)", s)
+		}
 		return Target{}, fmt.Errorf("target %q: %s does not run on %s (WebAssembly is wasi/wasm32)", s, osName, arch)
 	}
 	switch {
@@ -159,7 +168,7 @@ func knownList() string {
 // wasm32's 32. Every architecture is little-endian.
 func (t Target) PointerBits() int {
 	switch t.Resolve().Arch {
-	case "amd64", "arm64":
+	case "amd64", "arm64", "riscv64":
 		return 64
 	case "wasm32":
 		return 32
@@ -187,8 +196,8 @@ func (t Target) cArch() string {
 	if t.Arch == "arm64" {
 		return "aarch64"
 	}
-	if t.Arch == "wasm32" {
-		return "wasm32"
+	if t.Arch == "wasm32" || t.Arch == "riscv64" {
+		return t.Arch
 	}
 	return "x86_64"
 }
