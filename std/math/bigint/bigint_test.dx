@@ -192,6 +192,9 @@ fn sum_of(s: string) -> u64 {
 
 @test fn powers_and_roots() {
     assert(from_int(2).pow(100) == one().shl(100) && from_int(-3).pow(3) == from_int(-27) && zero().pow(0) == one(), "pow")
+    let x = from_int(-7)
+    let k: u64 = 100
+    assert(x ** 100 == x.pow(100) && x ** k == x.pow(k) && x ** 3 == from_int(-343), "x ** n is x.pow(n)")
     assert(from_int(10).pow(30).nth_root(3) == Some(from_int(10).pow(10)), "an exact cube root")
     assert(f"{(n("1").shl(0).mul(from_int(10).pow(100)).sub(one()).sqrt() or zero())}" == "99999999999999999999999999999999999999999999999999", "the root just under a square")
     assert((from_int(10).pow(100).sqrt() or zero()) == from_int(10).pow(50) && from_int(10).pow(100).is_square(), "and of the square")
