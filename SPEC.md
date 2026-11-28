@@ -925,6 +925,10 @@ the opposite of C++'s, and what makes generic code mean what it says.
 shareable across tasks are nameable as bounds. A channel of `T` requires `T`
 shareable; a function that duplicates its argument requires it copyable.
 Inferred for concrete types, checked for generic ones, declared nowhere.
+`numeric` implies the three, since every type that meets it is a
+built-in number or a named one over a number, and a `numeric` parameter
+is the one type parameter with a default value (§11.2): `T()` is its
+zero, so `let mut acc = T()` starts a sum over any number type.
 
 **A bound can ask about fields.** `fields[B]` is satisfied by a struct
 each of whose fields, those the bound's package can name, satisfies
@@ -2518,6 +2522,14 @@ only with it set is wrong. `regex` (compile, is_match, find, find_from, find_all
 replace, replace_with and split over a Pike VM with capture groups;
 nesting is limited to max_nesting and matching does not recurse, so
 no pattern overflows the stack);
+`peg` (compile, a parsing expression grammar in a string checked for
+undefined and duplicate rules, left recursion, repetitions of what
+matches nothing and labels given twice, each refusal naming the fix,
+and compiled to a parsing machine; Grammar.parse, which must consume
+the whole input and runs with an explicit stack, max_depth calls deep
+and max_steps long, into a flat Tree of rule nodes and labelled
+children, or a ParseError at the farthest byte reached with what was
+expected there; docs/parsers.md);
 `io` (Error, the Reader
 and Writer interfaces, BufReader with read_line, read_until, which
 stops at a length, and read_all, BufWriter that flushes when dropped,
@@ -2932,7 +2944,13 @@ that value, as in `hmac.sum(sha256.hash, key, msg)`,
 choice of hash costs no allocation and no indirect call. A length or
 a count out of range is an error value. The hashes are portable
 scalar code, with no assembly and no SIMD; none branches or indexes
-memory on the bytes it is given. The password hashes do index memory
+memory on the bytes it is given. `internal/cpu`, which only the
+library imports, says which of the CPU's instructions for cryptography
+the machine has (`aes`, `clmul`, `sha1`, `sha2`, `sha512`, `sha3`),
+as the runtime reads them once; `DEOX_CPU`, a comma-separated list of
+`-aes` and its kin or `none`, takes features away, never adds one, for
+a run on the portable code on a machine that has them. No package
+uses it yet (docs/hwcrypto.md). The password hashes do index memory
 by the password, by design: Argon2d and Argon2id, scrypt, and bcrypt
 through Blowfish's S-boxes. `subtle.wipe` overwrites an array, a
 struct of numbers, a List's elements, a strbuf or, with `wipe_bytes`,

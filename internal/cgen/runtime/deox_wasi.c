@@ -14,6 +14,7 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
+#include <wasi/api.h>
 
 /* The runtime's types and the declarations of the system's builtins
  * (deox_sys.h). Below this, malloc and free are the core's, as they are
@@ -832,7 +833,9 @@ int dx_rt_web_fetch(dx_string method, dx_string url, dx_string content_type, dx_
 	return 0;
 }
 
-int main(int argc, char **argv) {
+/* What main does before the program: the arguments, the stack's limit
+ * and the tables' hash keys. Nonzero when the program cannot start. */
+static int dx_wasi_init(int argc, char **argv) {
 	dx_argc = argc;
 	dx_argv = argv;
 	dx_stack_limit = (uintptr_t)&__stack_low;
@@ -851,10 +854,16 @@ int main(int argc, char **argv) {
 		}
 		for (int i = 0; i < 6; i++) *keys[i] = words[i];
 	}
-	/* The program, or its tests, is the first task: when it ends, the
-	 * program ends, whatever the others are doing, as a hosted one does. */
 	dx_wasm_argc = argc;
 	dx_wasm_argv = argv;
+	return 0;
+}
+
+int main(int argc, char **argv) {
+	int r = dx_wasi_init(argc, argv);
+	if (r != 0) return r;
+	/* The program, or its tests, is the first task: when it ends, the
+	 * program ends, whatever the others are doing, as a hosted one does. */
 #if !defined(DX_WASM_NO_TASKS)
 	dx_wasm_run_main(dx_wasm_main_task, NULL);
 #else
@@ -862,3 +871,36 @@ int main(int argc, char **argv) {
 #endif
 	return dx_wasm_status;
 }
+
+#if !defined(DX_WASM_NO_TASKS)
+/* A page's way in (docs/web-event-loop.md), in place of _start: the
+ * page's event loop is the scheduler's idle. dx_web_start runs the
+ * program until no task is ready, and returns the nanoseconds until the
+ * first sleeper's deadline; the page calls dx_web_resume when they have
+ * passed, which runs it again until the next. When the main task ends
+ * the program exits, as from main, through proc_exit. Between two calls
+ * the module is off the stack and the page goes on. */
+int64_t dx_web_resume(void) __attribute__((export_name("dx_web_resume")));
+int64_t dx_web_resume(void) {
+	int64_t d = dx_wasm_schedule();
+	if (d < 0) exit(dx_wasm_status);
+	return d;
+}
+
+int64_t dx_web_start(void) __attribute__((export_name("dx_web_start")));
+int64_t dx_web_start(void) {
+	size_t argc = 0, size = 0;
+	char **argv = NULL, *buf = NULL;
+	if (__wasi_args_sizes_get(&argc, &size) == 0 && argc > 0) {
+		argv = calloc(argc + 1, sizeof *argv);
+		buf = malloc(size);
+		if (argv == NULL || buf == NULL || __wasi_args_get((uint8_t **)argv, (uint8_t *)buf) != 0) exit(2);
+	}
+	int r = dx_wasi_init((int)argc, argv);
+	if (r != 0) exit(r);
+	dx_wasm_in_page = true;
+	dx_wasm_main = dx_task_new(dx_wasm_main_task, NULL);
+	dx_ready(dx_wasm_main);
+	return dx_web_resume();
+}
+#endif

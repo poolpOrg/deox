@@ -28,15 +28,15 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>effects.md</b></nav>
 <main>
 <h1 id="checked-effects-a-design-sketch"><a href="#checked-effects-a-design-sketch">Checked effects: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Steps 1 and 2 of "How it
-would be built", the attributes with the inference of <code>@noblock</code>, and
-<code>@noalloc</code>, are done, and their <em>Done</em> paragraphs say what was built
-and how it is tested; steps 3 to 9 are not built, and <code>@nopanic</code> and
-<code>@realtime</code> are refused with the step that will check them. It is
-written to find out whether a function can promise not to allocate,
-not to panic, not to block, or all three and more, and have the
-checker hold it to that through every call it makes, including the
-calls the compiler makes on its behalf.</p>
+<p>Status: a sketch, being built step by step. Step 1 of "How it would be
+built", the attributes and the inference of <code>@noblock</code>, is done, and
+its <em>Done</em> paragraph says what was built and how it is tested; steps 2
+to 9 are not built, and <code>@noalloc</code>, <code>@nopanic</code> and <code>@realtime</code> are
+refused with the step that will check them. It is written to find
+out whether a function can promise not to allocate, not to panic, not
+to block, or all three and more, and have the checker hold it to that
+through every call it makes, including the calls the compiler makes on
+its behalf.</p>
 <h2 id="why"><a href="#why">Why</a></h2>
 <p>Some code has a deadline or a context that forbids most of what a
 program does. An interrupt handler runs with interrupts off, on
@@ -349,52 +349,12 @@ which reads <code>Info.Effects</code>; <code>TestInterfaceMethodAttrs</code> in
 internal/parser. The tree-sitter grammar does not yet read an
 attribute before an interface method.</p>
 </li>
-<li>
-<p>**<code>@noalloc</code>, with the builtins declared.** The implicit
+<li>**<code>@noalloc</code>, with the builtins declared.** The implicit
 allocations above, read from <code>Info</code>; <code>List.push_within</code> in
 std/prelude; the <code>@builtin</code> declarations of std/prelude,
 std/strings, std/encoding/binary and std/math annotated. Test:
 <code>TestEffects</code> for each source; std/prelude's tests for
-<code>push_within</code>.</p>
-<p><em>Done.</em> <code>effects.go</code> infers each effect apart over the same call
-graph: a source names the effects it breaks, and the fixed point
-keeps a set per function, so a <code>spawn</code> keeps <code>@noblock</code> and breaks
-<code>@noalloc</code>. The allocations it finds are a <code>ref</code> made, a channel
-made, a <code>spawn</code>, a value moved into an interface (recorded by the
-checker in <code>Info.IfaceBoxes</code> where it boxes; one lent to a borrowed
-parameter is not), a closure that escapes with captures
-(<code>ClosureInfo.Escapes</code>), an f-string that interpolates, a string
-<code>+</code> or <code>+=</code>, a <code>?</code> or <code>or</code> whose conversion is <code>ConvBox</code>, an
-arena's <code>make</code> (<code>Info.ArenaMakes</code>), <code>m[k] = v</code> (<code>Info.MapStores</code>),
-the <code>copy()</code> of a value that holds heap storage, and each builtin,
-C function or function of another package not declared <code>@noalloc</code>;
-<code>List.push</code> is named with <code>push_within</code> as the fix. The releases are
-a variable or an <code>own</code> parameter of a type that may free (a string,
-a handle, a list, a map, a channel, an interface value, a closure,
-or an aggregate holding one, <code>mayFree</code>), the result of a call
-dropped as a temporary, and the old value a plain assignment
-replaces; they are judged by type, not by count, and an error names
-an allocation in the reach before any release. Operators on user
-types are followed to their methods (<code>Info.OpCalls</code>), for
-<code>@noblock</code> too. <code>List.push_within(x) -&gt; Result[(), T]</code> is a builtin
-of the C runtime, which both backends call. Declared <code>@noalloc</code>:
-the prelude's <code>assert</code>, <code>panic</code>, <code>close</code>, <code>swap</code>, <code>replace</code>,
-<code>List.get</code>, <code>len</code>, <code>pop</code>, <code>remove</code>, <code>swap</code>, <code>Map.len</code>,
-<code>strbuf.len</code>, <code>get</code>, <code>truncate</code>, <code>as_bytes</code>, and every <code>Simd</code> and
-<code>Mask</code> builtin but <code>format</code>; strings' searches,
-<code>trim_space</code>, <code>fields</code> and its iterator, <code>parse_int</code>, <code>to_bytes</code> and
-<code>from_bytes</code>, whose results share the string's buffer; binary's
-readers and <code>put_</code> writers; all of math. <code>contains</code>, <code>index_of</code>
-and the <code>Map</code> lookups are not, since they run <code>T</code>'s equality and
-hash, whose effects are step 6; nor is <code>parse_float</code>, which may copy
-a long string to terminate it. Tested by
-<code>internal/checker/testdata/err/effects.dx</code> (one function per
-source, the chain through two calls, what is accepted: arrays,
-borrowed loops, <code>push_within</code>, a lent interface value) and by
-<code>TestEffects</code>, which reads both effects of every function there and
-of four prelude builtins; std/prelude's <code>push_within</code> test runs a
-<code>@noalloc</code> caller under both backends.</p>
-</li>
+<code>push_within</code>.</li>
 <li>**<code>@nopanic</code>.** The bounds pass gains facts about divisors, shift
 counts and <code>mut</code> slice parameters never assigned whole; unproven
 traps, recursion and unknown callees are refused; both backends
