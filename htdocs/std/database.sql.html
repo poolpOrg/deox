@@ -18,7 +18,6 @@
   <nav aria-label="Main">
     <a href="../index.html#features">Features</a>
     <a href="../personas.html">Who for</a>
-    <a href="../playground.html">Playground</a>
     <a href="../docs/README.html">Docs</a>
     <a href="../std/index.html" aria-current="page">Std</a>
     <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
@@ -35,18 +34,9 @@ queries with parameters, rows with typed columns, prepared
 statements, transactions that cannot be left open, errors as values.
 A driver is another package: <code>sqlite</code> binds the system&#39;s SQLite,
 <code>postgres</code> speaks PostgreSQL&#39;s protocol. Each has an <code>open</code> that
-returns the Conn of this package.</p>
-<pre><code>let db = sqlite.open(&#34;app.db&#34;)?
-db.exec(&#34;create table if not exists item (id integer primary key, name text, price text)&#34;, [])?
-db.exec(&#34;insert into item (name, price) values (?, ?)&#34;, [sql.text(name), sql.decimal(price)])?
-mut rows = db.query(&#34;select id, name from item where name like ?&#34;, [sql.text(&#34;a%&#34;)])?
-while let Some(row) = rows.next()? {
-    print(f&#34;{row.int(0)?} {row.text(1)?}&#34;)
-}
-db.transaction(fn(tx) {
-    tx.exec(&#34;update item set price = ? where id = ?&#34;, [sql.decimal(p), sql.int(id)])?
-    return Ok
-})?</code></pre>
+returns the Conn of this package. The example of Conn.transaction
+opens a database, runs statements, commits one transaction and
+rolls another back, and is run as a test of this package.</p>
 <p>A value never becomes part of the text of a query. The text is
 written by the programmer, with <code>?</code> (or the driver&#39;s <code>$1</code>, <code>:name</code>)
 where a value goes, and the values travel beside it, each bound by
@@ -408,6 +398,29 @@ back when it returns Err, and rolled back if f panics or the
 commit fails. An error of f is returned as it is, and what f
 works out is the result: <code>let id = db.transaction(fn(tx) { ...
 return Ok(id) })?</code>.</p>
+<p>Example:
+let db = sqlite.open_memory() or panic(&#34;no database&#34;)
+discard db.exec(&#34;create table item (id integer primary key, name text, price integer)&#34;, []) or panic(&#34;create&#34;)
+let id = db.transaction(fn(tx) {
+let r = tx.exec(&#34;insert into item (name, price) values (?, ?)&#34;, [sql.text(&#34;apple&#34;), sql.int(120)])?
+discard tx.exec(&#34;update item set price = ? where id = ?&#34;, [sql.int(110), sql.int64(r.last_insert_id)])?
+return Ok(r.last_insert_id)
+}) or panic(&#34;transaction&#34;)</p>
+<pre><code>// An Err from f rolls back what f did.
+let failed: Result[(), sql.Error] = db.transaction(fn(tx) {
+    discard tx.exec(&#34;delete from item&#34;, [])?
+    return Err(sql.error(sql.Kind.Constraint, &#34;changed my mind&#34;))
+})
+match failed {
+    Err(e) =&gt; assert(e.text == &#34;changed my mind&#34;, &#34;the error of f is returned&#34;)
+    Ok(_) =&gt; panic(&#34;f failed&#34;)
+}
+
+mut rows = db.query(&#34;select name, price from item where id = ?&#34;, [sql.int64(id)]) or panic(&#34;query&#34;)
+match rows.next() {
+    Ok(Some(row)) =&gt; assert(row.text(0) == Ok(&#34;apple&#34;) &amp;&amp; row.int(1) == Ok(110), &#34;the update was committed&#34;)
+    _ =&gt; panic(&#34;the row was rolled back&#34;)
+}</code></pre>
 </div>
 <h3 id="Stmt"><a href="#Stmt">struct Stmt</a></h3>
 <pre>pub struct Stmt {
