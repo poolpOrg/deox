@@ -488,15 +488,32 @@ Each step stands alone, with its own test:
    there, adds a module's line beside a narrower one, and the build then
    passes. `TestAuditGrants` covers the headings and the exit status.
    SPEC §8.3 has it.
-
-   Calling into a package granted `ffi` or `unsafe` still charges the
-   caller both until step 5, so a program that grants a C wrapper `ffi
-   unsafe` must, for now, grant them to its callers too.
 5. **Grants of `ffi` and `unsafe` as trust boundaries.** Their callers
    charged only the other capabilities of the line. Test: a safe
    wrapper over a C library granted `ffi unsafe`, used by a package
    granted none; the same wrapper granted `ffi unsafe fs` charging its
    callers `fs`.
+
+   *Done.* After a package's sets are computed, a function of a package
+   whose line grants `ffi` or `unsafe`, and that uses what the line
+   grants of them, gets the line as its `FuncCaps.Trust`, and
+   `FuncCaps.Charged` is what a caller in another package is charged
+   for naming it: its set without the trusted two, with the line's other
+   capabilities added. A caller in its own package is charged its set,
+   so the package is still checked against its line as before, and what
+   a line does not grant of the two, `unsafe` under `allow PREFIX ffi`,
+   is refused in the wrapper and charged to its callers. The caller's
+   fixed point (caps.go), the refusal's chain (grants.go), which ends at
+   the wrapper with the line that trusts it, and `deox audit`, whose
+   root no longer shows `ffi` and `unsafe` for a call into a trusted
+   wrapper, all use `Charged`. The boundary holds whether the grants are
+   checked or not (`IgnoreGrants`), as it decides what the sets are.
+   `TestTrustBoundary`, in internal/checker/module_test.go: a wrapper
+   over `strlen` granted `ffi unsafe` used by a package granted none,
+   with the root not charged either; the same granted `ffi unsafe fs`,
+   its caller refused for `fs` with the trusting line in the chain; and
+   granted `ffi` alone, the wrapper refused for `unsafe` and its caller
+   too. `TestAuditGrants` checks the root's report. SPEC §8.3 has it.
 6. **`clock` and `random`.** Their roots, and the decision below on
    whether they are granted unless denied. Test: `log` with timestamps
    charged `clock`; `math/random.seed` charged nothing.

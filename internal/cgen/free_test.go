@@ -1,12 +1,16 @@
 package cgen
 
 import (
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/poolpOrg/deox/internal/checker"
 )
 
 // freeMath are the functions of std/math the freestanding runtime
@@ -91,7 +95,7 @@ static void fma_one(double x, double y, double z) {
 	}
 }
 
-int main(void) {
+int main(int argc, char **argv) {
 	double v[4096];
 	int n = 0;
 	double special[] = { 0.0, -0.0, 0.5, -0.5, 1.5, -1.5, 2.5, -2.5, 0.49999999999999994, -0.49999999999999994,
@@ -100,6 +104,27 @@ int main(void) {
 		0.1, 0.7, 123456.789, -98765.4321, 6.0, 7.0, 1e22, 1e-22, 3.141592653589793 };
 	for (unsigned i = 0; i < sizeof special / sizeof *special; i++) v[n++] = special[i];
 	while (n < 4096) v[n++] = any_double();
+	if (argc > 1 && strcmp(argv[1], "dump") == 0) {
+		/* What the runtime gives, for the compiler's evaluator to
+		 * match: name, arguments and result, as bits. */
+		for (int i = 0; i < n; i++) {
+			double x = v[i];
+			printf("sqrt %llx 0 0 %llx\n", (unsigned long long)bits(x), (unsigned long long)bits(dxt_sqrt(x)));
+			printf("floor %llx 0 0 %llx\n", (unsigned long long)bits(x), (unsigned long long)bits(dxt_floor(x)));
+			printf("ceil %llx 0 0 %llx\n", (unsigned long long)bits(x), (unsigned long long)bits(dxt_ceil(x)));
+			printf("trunc %llx 0 0 %llx\n", (unsigned long long)bits(x), (unsigned long long)bits(dxt_trunc(x)));
+			printf("round %llx 0 0 %llx\n", (unsigned long long)bits(x), (unsigned long long)bits(dxt_round(x)));
+			printf("fabs %llx 0 0 %llx\n", (unsigned long long)bits(x), (unsigned long long)bits(dxt_fabs(x)));
+			for (int j = 0; j < 16; j++) {
+				double y = v[(i * 31 + j * 17) % n], z = v[(i * 13 + j * 7) % n];
+				printf("fmin %llx %llx 0 %llx\n", (unsigned long long)bits(x), (unsigned long long)bits(y), (unsigned long long)bits(dxt_fmin(x, y)));
+				printf("fmax %llx %llx 0 %llx\n", (unsigned long long)bits(x), (unsigned long long)bits(y), (unsigned long long)bits(dxt_fmax(x, y)));
+				printf("fmod %llx %llx 0 %llx\n", (unsigned long long)bits(x), (unsigned long long)bits(y), (unsigned long long)bits(dxt_fmod(x, y)));
+				printf("fma %llx %llx %llx %llx\n", (unsigned long long)bits(x), (unsigned long long)bits(y), (unsigned long long)bits(z), (unsigned long long)bits(dxt_fma(x, y, z)));
+			}
+		}
+		return 0;
+	}
 	uint64_t s = 88172645463325252ull;
 	for (int i = 0; i < n; i++) {
 		double x = v[i];
@@ -278,5 +303,41 @@ func TestFreestandingMath(t *testing.T) {
 	out, err := exec.Command(bin).CombinedOutput()
 	if err != nil || !strings.HasSuffix(strings.TrimSpace(string(out)), "0 disagreements") {
 		t.Errorf("the freestanding math differs from the C library's: %v\n%s", err, out)
+	}
+	// The compiler's evaluator computes the same functions at build
+	// time (docs/consteval.md, step 3), and must give the runtime's
+	// bits: NaNs aside, whose bits it does not keep.
+	out, err = exec.Command(bin, "dump").Output()
+	if err != nil {
+		t.Fatalf("dumping the runtime's math: %v", err)
+	}
+	bad := 0
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		f := strings.Fields(line)
+		if len(f) != 5 {
+			t.Fatalf("a malformed line: %q", line)
+		}
+		var v [4]float64
+		for i := range v {
+			u, err := strconv.ParseUint(f[i+1], 16, 64)
+			if err != nil {
+				t.Fatalf("a malformed line: %q", line)
+			}
+			v[i] = math.Float64frombits(u)
+		}
+		args := map[string]int{"fmin": 2, "fmax": 2, "fmod": 2, "fma": 3}[f[0]]
+		if args == 0 {
+			args = 1
+		}
+		got, ok := checker.EvalMath(f[0], v[:args]...)
+		if !ok {
+			t.Fatalf("the evaluator has no %s", f[0])
+		}
+		if got != got && v[3] != v[3] || math.Float64bits(got) == math.Float64bits(v[3]) {
+			continue
+		}
+		if bad++; bad <= 20 {
+			t.Errorf("%s%v: the evaluator gives %x, the runtime %x", f[0], v[:args], math.Float64bits(got), math.Float64bits(v[3]))
+		}
 	}
 }

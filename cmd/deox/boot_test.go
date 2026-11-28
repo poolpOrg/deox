@@ -130,6 +130,7 @@ func TestBoot(t *testing.T) {
 			run("ld.lld", "-nostdlib", "-static", "-T", filepath.Join(boot, "link_"+c.arch+".ld"), "-o", kernel, bootObj, hostObj, obj)
 
 			checkPlacement(t, kernel, c.table)
+			checkAsm(t, kernel, c.arch)
 
 			args := []string{"-m", "128", "-display", "none", "-serial", "stdio", "-monitor", "none", "-no-reboot"}
 			switch c.arch {
@@ -188,6 +189,39 @@ func TestBoot(t *testing.T) {
 				t.Errorf("the serial port said:\n%s\nwant:\n%s", got, want)
 			}
 		})
+	}
+}
+
+// checkAsm reads the linked kernel for what inline assembly took over
+// from C and the boot code (docs/asm.md, step 4): the x86-64 port I/O
+// is no C function, and the arm64 boot code calls the deoxlang half's
+// mmu_on to turn the MMU on.
+func checkAsm(t *testing.T, kernel, arch string) {
+	t.Helper()
+	f, err := elf.Open(kernel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	syms, err := f.Symbols()
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := map[string]bool{}
+	for _, s := range syms {
+		found[s.Name] = true
+	}
+	switch arch {
+	case "amd64":
+		for _, name := range []string{"port_out8", "port_in8"} {
+			if found[name] {
+				t.Errorf("the kernel has a symbol %s: the port I/O is inline assembly in boot_amd64.dx", name)
+			}
+		}
+	case "arm64":
+		if !found["mmu_on"] {
+			t.Error("the kernel has no symbol mmu_on")
+		}
 	}
 }
 
