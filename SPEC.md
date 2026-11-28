@@ -2491,6 +2491,14 @@ only with it set is wrong. `regex` (compile, is_match, find, find_from, find_all
 replace, replace_with and split over a Pike VM with capture groups;
 nesting is limited to max_nesting and matching does not recurse, so
 no pattern overflows the stack);
+`peg` (compile, a parsing expression grammar in a string checked for
+undefined and duplicate rules, left recursion, repetitions of what
+matches nothing and labels given twice, each refusal naming the fix,
+and compiled to a parsing machine; Grammar.parse, which must consume
+the whole input and runs with an explicit stack, max_depth calls deep
+and max_steps long, into a flat Tree of rule nodes and labelled
+children, or a ParseError at the farthest byte reached with what was
+expected there; docs/parsers.md);
 `io` (Error, the Reader
 and Writer interfaces, BufReader with read_line, read_until, which
 stops at a length, and read_all, BufWriter that flushes when dropped,

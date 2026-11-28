@@ -1,7 +1,8 @@
 # Parser generators, and the macros question: a design sketch
 
-Status: a sketch, not a decision; nothing of "How it would be built" is
-done. It is written to find out how a deoxlang program turns a grammar
+Status: a sketch, not a decision. Step 1 of "How it would be built"
+is done, and its *Done* paragraph says what was built and how it is
+tested; the rest is not implemented. It is written to find out how a deoxlang program turns a grammar
 into a parser without a second language in the build and without
 macros, and to say once, with the cases, what deoxlang offers in
 macros' place.
@@ -121,7 +122,7 @@ and run by a machine. The grammar is a **parsing expression grammar**:
 
 ```
 # A sum of integers: "1 + 22 - 3".
-Sum    <- _ first:Num (op:Op rest:Num)* !.
+Sum    <- _ first:Num (op:Op rest:Num)*
 Op     <- ('+' / '-') _
 Num    <- [0-9]+ _
 _      <- [ \t\n]*
@@ -196,7 +197,10 @@ The notation is Ford's, as LPeg and pest write it, with labels:
 | `# ...` | a comment, to the end of the line |
 
 Matching is over bytes, as in `std/regex`: a UTF-8 sequence in a
-literal matches itself, and `.` is one byte.
+literal matches itself, and `.` is one byte. A parse must consume the
+whole input, so a grammar does not end its first rule with `!.`, and
+`''` is the empty string, written so on purpose: an empty alternative
+is refused.
 
 Each rule that matches makes a node, whose children are the nodes of
 the rules it called. A rule whose name starts with `_` makes none: its
@@ -232,6 +236,7 @@ pub fn (t: Tree) span(n: size) -> (size, size)     // byte offsets in the input
 pub fn (t: Tree) text(n: size, input: string) -> string
 pub fn (t: Tree) children(n: size) -> List[size]
 pub fn (t: Tree) child(n: size, label: string) -> Option[size]
+pub fn (t: Tree) children_labelled(n: size, label: string) -> List[size]
 ```
 
 **A failed parse** says where, and what would have continued it, as
@@ -239,11 +244,14 @@ the farthest position any alternative reached, which is where people
 look for the mistake:
 
 ```
-peg: 1:6: expected [0-9] after "+", found "x"
+peg: 1:3: expected [0-9], found "x"
 ```
 
 The expected set is the literals and classes tried at that position,
-and the name of a rule tried there whose name does not start with `_`.
+as the grammar writes them, and "the end of the input" when the parse
+could have stopped there; what a look-ahead tries is not in it. Rule
+names are not in it: a rule tried at the position is reported by the
+literals and classes it tried.
 
 ## The machine
 
@@ -253,11 +261,11 @@ parsing machine: `Char`, `Set`, `Any`, `Choice`, `Commit`, `Fail`,
 the input with an explicit stack of backtrack entries and calls, so no
 grammar and no input can overflow the task's stack, as in `std/regex`.
 
-- **Depth**: the stack holds at most `max_depth` calls (a field of
-  `Options`, 10 000 by default), and a deeper input is a
+- **Depth**: the stack holds at most `max_depth` calls (an argument
+  of `parse`, 10 000 by default), and a deeper input is a
   `ParseError.TooDeep` that says so.
 - **Work**: a parse runs at most `max_steps` instructions (by default
-  1000 times the input's length plus a constant), so a grammar that
+  1000 times the input's length plus 100 000), so a grammar that
   backtracks badly on some input gives an error, not a hang. A
   service that parses what strangers send keeps the default; a test of
   a grammar can lift it.
@@ -391,6 +399,50 @@ Each step is one pull request.
    `max_depth` and a grammar that backtracks exponentially, each an
    error and not a crash; the expected-set message on a few wrong
    inputs.
+
+   *Done.* `std/peg` is deoxlang only, with no builtin. `compile` parses
+   the notation, with a grammar nested at most `max_nesting` (64) deep
+   through parentheses and stacked repetitions, so that its recursive
+   parser, checks and compiler stay on a task's stack. It then refuses,
+   in this order, a rule called and not defined (suggesting a name
+   within two edits), a label given twice in one sequence (through
+   nested sequences and `?`, not through a choice or a repetition), a
+   `*` or `+` over what can match nothing (nullability computed to a
+   fixed point over the rules), and left recursion, found by a search
+   over the rules each one can call before consuming and reported with
+   the path, `A calls B, which calls C, which calls A`. A rule defined
+   twice, an empty alternative, an unknown escape and an unclosed
+   literal, class or parenthesis are refused while parsing. Every
+   message names the place as `line:col` and the edit.
+
+   The instructions are LPeg's: `Choice`, `Commit`, `PartialCommit`
+   for loops, `BackCommit` and `FailTwice` for `&` and `!`, `Call` and
+   `Ret`, and `Open` and `Close`, which append to a log of events that
+   a backtrack truncates. The tree is built from the log once the
+   parse succeeds, so an alternative that failed leaves no node. A
+   `Quiet` instruction inside a look-ahead keeps its failures out of
+   the expected set, and the backtrack entry restores it. The program
+   starts by calling the first rule inside a node of its own, so the
+   root exists even when that rule is silent, and ends with `!.`.
+   `Grammar` holds no `Map`, no closure and no pointer into itself:
+   lists of instructions, rule names, labels, classes and messages, so
+   that step 3 can freeze it. `Tree` is a list of nodes with children
+   as indices, with `root`, `len`, `rule`, `label`, `span`, `text`,
+   `children`, `child`, `children_labelled` and `dump`, an indented
+   text form the tests compare.
+
+   The tests are in `std/peg/peg_test.dx`, run by `TestStdPackages`:
+   each form of the table, matching and failing; every refusal, word for
+   word; expected sets, positions over lines, and look-ahead kept out;
+   a grammar nested a hundred deep, refused, a parse past `max_depth`
+   (given, and the default against 200 000 open parentheses), and a
+   grammar that backtracks exponentially stopped by the default budget;
+   a JSON grammar that accepts and refuses what `std/encoding/json`
+   does on eighteen documents and makes a `Value` node for each value
+   `json.parse` finds; and one grammar shared by four tasks. On a
+   document of 1.1 MB, 20 000 objects, the JSON grammar takes 2.7 s
+   where `json.parse` takes 0.6 s, four and a half times: step 5's
+   measurement starts from there.
 2. **Typed trees.** `peg.decode[T]`, `peg.Decode`, enums from labelled
    choices, `Mismatch` with its path. Files: `std/peg/typed.dx` and
    its test. Test: a small language's AST decoded from its grammar;
