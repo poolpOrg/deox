@@ -13,6 +13,10 @@ type Info struct {
 	// Target is the platform the program was checked for, with the
 	// host's names filled in; code generation builds for it.
 	Target target.Target
+	// Library is set by the driver for a library build
+	// (-buildmode=c-archive, docs/mobile.md): the main package has no
+	// main, and the code generators write the library's entry instead.
+	Library bool
 	// Embeds are the files @embed values were read from, by absolute
 	// path: what a build depends on besides the sources.
 	Embeds map[string]bool

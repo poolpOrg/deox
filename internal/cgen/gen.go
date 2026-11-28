@@ -201,7 +201,7 @@ func generatePackages(info *checker.Info, tests, debug, exact bool, cov *coverPl
 			for _, f := range info.Fuzzes {
 				g.instance(f, nil)
 			}
-		} else if p.IsMain && mainFn == nil {
+		} else if p.IsMain && mainFn == nil && !info.Library {
 			return nil, &Error{"no main function"}
 		}
 		g.seedExports()
@@ -365,7 +365,7 @@ func generate(info *checker.Info, tests bool, cov *coverPlan) (string, error) {
 		for _, f := range info.Fuzzes {
 			g.instance(f, nil)
 		}
-	} else if mainFn == nil {
+	} else if mainFn == nil && !info.Library {
 		return "", &Error{"no main function"}
 	}
 	g.seedExports()
@@ -2147,9 +2147,23 @@ func (g *Gen) declareParam(v *types.Var, cname string, p *types.Param) *cvar {
 	return cv
 }
 
+// emitLibEntry writes a library's entry in place of main
+// (docs/mobile.md): dx_lib_inits, which the runtime runs as a task on
+// the first call into the library, before the call itself.
+func (g *Gen) emitLibEntry(out *strings.Builder) {
+	g.emitInits(out)
+	out.WriteString("\nvoid dx_lib_inits(void) {\n")
+	g.callInits(out)
+	out.WriteString("}\n")
+}
+
 // emitMain writes the C entry point: the main function runs as the first
 // task of the scheduler, and its Result decides the exit code.
 func (g *Gen) emitMain(out *strings.Builder, mainFn *types.Func) {
+	if g.info.Library {
+		g.emitLibEntry(out)
+		return
+	}
 	inst := g.fnInsts[g.instKey(mainFn, nil)]
 	g.emitInits(out)
 	if g.info.Target.FreeRuntime() {

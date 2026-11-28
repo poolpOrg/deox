@@ -135,6 +135,10 @@ var trimPath bool
 // jobs is -j of build and run, 0 for the default (compileJobs).
 var jobs int
 
+// library is -buildmode=c-archive: build writes a static library and
+// its header instead of a program (docs/mobile.md).
+var library bool
+
 // debugFlags are what a debug build (-g) compiles with. -O0 rather than
 // -Og: at -Og the compiler still keeps locals in registers it reuses and
 // merges statements, so a debugger answers "optimized out" and skips
@@ -185,6 +189,9 @@ func buildMode(cmd, flag string) (string, error) {
 // is one that can (fastCompiler); the LLVM backend's are compiled as
 // they always are.
 func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFlags) {
+	if library && (tgt.FreeRuntime() || cov != nil || profile) {
+		libraryRefusal(cov != nil || profile)
+	}
 	if tgt.IsWasm() {
 		if cov != nil || profile {
 			fmt.Fprintf(os.Stderr, "deox build -target %s: -cover and -profile need the hosted runtime\n", tgt)
@@ -206,6 +213,13 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 		os.Exit(2)
 	}
 	info := check(name, src)
+	if library {
+		if err := libraryProgram(name, info); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		info.Library = true
+	}
 	var units []cgen.Unit
 	ll := ""
 	if cov != nil {
@@ -296,10 +310,13 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 			os.Exit(1)
 		}
 	}
-	if out == "" {
+	if out == "" && library {
+		abs, _ := filepath.Abs(name)
+		out = "lib" + strings.TrimSuffix(filepath.Base(abs), ".dx") + ".a"
+	} else if out == "" {
 		abs, _ := filepath.Abs(name)
 		out = strings.TrimSuffix(filepath.Base(abs), ".dx") + tgt.ExeSuffix()
-	} else if tgt.ExeSuffix() != "" && filepath.Ext(out) == "" {
+	} else if !library && tgt.ExeSuffix() != "" && filepath.Ext(out) == "" {
 		// The linker for Windows gives a name without an extension
 		// one: the file is called here what it will be called, so
 		// that what is cached, and what a cached copy is written to,
@@ -348,6 +365,11 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 	if !debug {
 		sectionFlags, gcFlags = tc.target.SectionFlags(), tc.target.GCFlags()
 		cflags = append(cflags, sectionFlags...)
+	}
+	if library {
+		// The runtime of a library starts on the first call into it
+		// (dx_lib_start), and its objects are never a program's.
+		cflags = append(cflags, "-DDX_LIB=1")
 	}
 	if cov != nil {
 		// Nothing reads the macro: it is in the flags, and so in every
@@ -398,7 +420,9 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 	var tccOnce sync.Once
 	warnTCC := func(err error) { tccOnce.Do(func() { tccWarning(err) }) }
 	// (profile is set by now where the target needs frame pointers.)
-	if fast && !profile && cov == nil && sysroot == "" && !tc.cross && target.TCCTarget(tc.target) {
+	// Not for a library: what tcc compiles needs its libtcc1.a, which
+	// the host's link would not have.
+	if fast && !library && !profile && cov == nil && sysroot == "" && !tc.cross && target.TCCTarget(tc.target) {
 		if tcc := target.TCC(os.Getenv, target.OnPath); tcc != "" {
 			tflags := target.TCCFlags(cflags)
 			if obj, err := tccRuntime(tc, tcc, tflags, dir, h, rt); err != nil {
@@ -584,6 +608,12 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 		// Where this machine keeps a library the default path does not
 		// have (OpenSSL on macOS), or where the user says it is.
 		libFlags = target.HostLibraryFlags(libs)
+	}
+	if library {
+		if err := writeLibrary(tc, info, out, objects, libs); err != nil {
+			fatal(err)
+		}
+		return
 	}
 	// The executable itself is cached by its objects and libraries.
 	cached := filepath.Join(cache, "bin", objectKey(tc.target, cc, append(append([]string{}, cflags...), tc.link...), strings.Join(objects, " "), strings.Join(append(append([]string{}, libFlags...), libs...), " ")))
@@ -1167,6 +1197,7 @@ func main() {
 		os.Exit(2)
 	}
 	backend, tgt, sysroot, trimPath, jobs = flags.backend, flags.target, flags.sysroot, flags.trimPath, flags.cjobs
+	library = flags.buildmode == "c-archive"
 	out, debug, profile, cov := flags.out, flags.debug, flags.profile, flags.cov
 	verbose, bench, pkgJobs, targetSet := flags.verbose, flags.bench, flags.jobs, flags.targetSet
 	mode, err := buildMode(cmd, flags.mode)

@@ -21,6 +21,9 @@ type buildFlags struct {
 	debug    bool   // build -g
 	trimPath bool   // build -trimpath
 	profile  bool   // build -profile
+	// buildmode is build -buildmode: "exe", or "c-archive" for a
+	// static library C calls (docs/mobile.md).
+	buildmode string
 
 	cov *coverFlags // build and test
 
@@ -80,6 +83,16 @@ func parseBuildFlags(cmd string, rest []string, f *buildFlags) ([]string, error)
 				return rest, fmt.Errorf("-o is given twice: %s and %s", f.out, v)
 			}
 			f.out = v
+			rest = rest[n:]
+		} else if v, n, ok := flagValue(rest, "-buildmode"); build && ok {
+			switch v {
+			case "exe", "c-archive":
+			case "c-shared":
+				return rest, fmt.Errorf("-buildmode=c-shared is not built yet (docs/mobile.md, step 3); build a static library with -buildmode=c-archive")
+			default:
+				return rest, fmt.Errorf("unknown -buildmode %q; use exe (a program) or c-archive (a static library C calls)", v)
+			}
+			f.buildmode = v
 			rest = rest[n:]
 		} else if v, n, ok := flagValue(rest, "-j"); build && ok {
 			j, err := strconv.Atoi(v)
