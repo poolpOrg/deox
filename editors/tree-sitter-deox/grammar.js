@@ -84,6 +84,8 @@ module.exports = grammar({
     // `T[3]` is a type argument, or a unit that starts with a factor;
     // the checker allows a factor in a unit declaration only.
     [$.unit_factor, $.type_arguments],
+    // `f64[si.m` is a unit of a package, or a qualified type argument.
+    [$.unit_name, $.qualified_type],
     // `if x {`: x{...} is a struct literal or x is the condition and the
     // brace opens the block. Both are tried; the one that parses stays.
     [$._expression, $._struct_type],
@@ -168,7 +170,12 @@ module.exports = grammar({
       $.unit_parenthesized_expression,
     ),
 
-    unit_name: $ => prec.right(seq(optional(seq(field('package', $.identifier), '.')), field('name', $.identifier))),
+    // si.m has qualified_type's precedence, so that f64[si.m / si.s] is
+    // tried as both; where both parse, T[io.Error], the type stays.
+    unit_name: $ => choice(
+      field('name', $.identifier),
+      prec.dynamic(-2, prec.right(2, seq(prec(2, seq(field('package', $.identifier), '.')), field('name', $.identifier)))),
+    ),
 
     unit_one: _ => '1',
 
