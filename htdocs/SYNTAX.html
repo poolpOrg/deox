@@ -1086,6 +1086,7 @@ struct User { @tag("json", "id") id: int }    // data on a field, for reflective
 @c @size(24) struct point { @offset(8) weight: f64 }  // C's layout, asserted: an error with the real figures when it differs
 @bits(u64) struct Pte { present: bool, _: u11, frame: u40, _: u12 }  // one integer, its fields bits from bit 0 up
 @wire(be) @size(8) struct Udp { src: u16, dst: u16, len: u16, @le sum: u16 }  // a byte form: Udp.get(xs, at), u.put(&amp;xs, at)
+@mmio struct Timer { @rw load: u32, @ro value: u32, @wo clear: u32 }  // a device's registers, through volatile.Regs[Timer]
 @noblock fn poll(q: Queue) -&gt; Option[Job] { } // nothing it reaches parks the task (docs/effects.md)
 @noalloc fn fill(buf: mut []f32) { }          // nothing it reaches allocates or frees (docs/effects.md)
 @nopanic fn step(x: f32) -&gt; f32 { }           // nothing it reaches can panic, nor allocates (docs/effects.md)
@@ -1194,6 +1195,14 @@ integer of 8 to 64 bits, <code>f32</code>, <code>f64</code>, a <code>@bits</code
 <code>T.read(s, at)</code>, <code>v.put(&amp;xs, at)</code> and <code>v.push(&amp;sb)</code> are derived.
 <code>@size(n)</code> and <code>@offset(n)</code> state the byte form, and <code>@be</code> and <code>@le</code>
 are refused on a field of any other struct.</p>
+<p><code>@mmio</code> before a struct makes it a map of a device's registers (SPEC
+§3.7), placed one after the other as written, gaps being fields named
+<code>_</code>. Every other field says how it is reached, <code>@ro</code>, <code>@wo</code> or <code>@rw</code>,
+which are refused on a field of any other struct. A register is an
+unsigned integer of 8 to 64 bits, a <code>@bits</code> struct, or an array of
+these, at an offset that is a multiple of its width. <code>@size(n)</code> and
+<code>@offset(n)</code> state the map. <code>regs.f.read()</code> and <code>regs.f.write(v)</code>,
+<code>regs</code> a <code>volatile.Regs[T]</code>, are the only uses of a register.</p>
 <p><code>@noblock</code>, <code>@noalloc</code>, <code>@nopanic</code> and <code>@realtime</code> are the checked
 effects of docs/effects.md: each promises something of the function
 and of everything it reaches, and the checker holds it to the promise

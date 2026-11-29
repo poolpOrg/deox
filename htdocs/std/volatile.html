@@ -58,6 +58,8 @@ pointee is a number of at most 64 bits: what one access can move.</p>
 <ul class="index">
 <li><a href="#read"><code>pub fn read[T: numeric](p: *T) -&gt; T</code></a></li>
 <li><a href="#write"><code>pub fn write[T: numeric](p: *mut T, v: T)</code></a></li>
+<li><a href="#at"><code>pub fn at[T](addr: size) -&gt; Regs[T]</code></a></li>
+<li><a href="#Regs"><code>pub struct Regs[T] { ... }</code></a></li>
 </ul>
 <h2>Functions</h2>
 <h3 id="read"><a href="#read">fn read</a></h3>
@@ -66,6 +68,23 @@ pointee is a number of at most 64 bits: what one access can move.</p>
 <h3 id="write"><a href="#write">fn write</a></h3>
 <pre>pub fn write[T: numeric](p: *mut T, v: T)</pre>
 <p>Writes v to p, once, as one access the compiler keeps.</p>
+<h3 id="at"><a href="#at">fn at</a></h3>
+<pre>pub fn at[T](addr: size) -&gt; <a href="#Regs">Regs</a>[T]</pre>
+<p>The registers of the device T at addr: the claim that a device of
+that shape is mapped there, made once and inside unsafe, after
+which every access through them is safe.</p>
+<h2>Types</h2>
+<h3 id="Regs"><a href="#Regs">struct Regs</a></h3>
+<pre>pub struct Regs[T] {
+    // private fields omitted
+}</pre>
+<p>The registers of a device whose register map is the @mmio struct
+T, at the address volatile.at was given: <code>regs.f.read()</code> is one
+volatile load of the register f, <code>regs.f.write(v)</code> one volatile
+store, each at the register&#39;s width, and <code>regs.f</code> alone is not a
+value. It is an address, and so is copied freely and never shared
+between tasks: two of them changing one register race in a way no
+type can see.</p>
 </main>
 
 </div>

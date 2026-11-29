@@ -1468,6 +1468,40 @@ docs/layout.md. Both backends call the four functions as C the C
 generator writes beside the derived equality: an unaligned load or
 store of the runtime for each word, swapped where the order is not the
 target's.</p>
+<h3 id="37-register-blocks"><a href="#37-register-blocks">3.7 Register blocks</a></h3>
+<p><code>@mmio struct T { ... }</code> is the register map of a device
+(docs/layout.md): its registers placed one after the other from offset
+0, in the order written, gaps being fields named <code>_</code> of any size. It
+is never a value: it cannot be made, copied or borrowed, and is reached
+only through <code>volatile.Regs[T]</code>, which <code>volatile.at[T](addr)</code> makes
+from the device's address. That call is the one claim the program
+makes, that a device of this shape is mapped there, so it is refused
+outside <code>unsafe</code>, and on a <code>T</code> that is not <code>@mmio</code>; every access after
+it is safe, since a register holds bits and nothing a device puts there
+invalidates a value of the program.</p>
+<p>Each register says its mode, <code>@ro</code>, <code>@wo</code> or <code>@rw</code>, and one that says
+none is refused. A register is an unsigned integer of 8 to 64 bits, a
+<code>@bits</code> struct of at most 64 bits (§3.5), or an array of these, whose
+elements are registers; its offset is a multiple of its width, which
+the checker holds it to with the offset in the refusal. <code>@size(n)</code>
+states the map's size and <code>@offset(n)</code> a register's offset. An <code>@mmio</code>
+struct takes neither <code>@c</code>, <code>@packed</code>, <code>@align</code>, <code>@arena</code>, <code>@bits</code>,
+<code>@wire</code> nor type parameters.</p>
+<p><code>regs.f.read()</code> is one volatile load of the register <code>f</code> at its width,
+and <code>regs.f.write(v)</code> one volatile store; a register of an array is
+indexed first, <code>regs.f[i].read()</code>, with a bounds check. <code>read</code> on a
+<code>@wo</code> register and <code>write</code> on an <code>@ro</code> one are refused with the mode
+and where it is written, and <code>regs.f</code> used any other way is refused:
+it is not a value, so a read that pops a FIFO is seen where it
+happens. A change of one field of a <code>@bits</code> register is written out, a
+<code>read</code>, an assignment and a <code>write</code>. The backends emit exactly one
+access a call, never merged, split or reordered against another
+volatile access. <code>volatile.Regs[T]</code> is an address: trivially copyable,
+and not shareable (§6.3), since two tasks changing one register race
+in a way no type can see.</p>
+<p>Implementation status: in. A register's access is a load or a store
+through a volatile pointer of its width in C, <code>load volatile</code> and
+<code>store volatile</code> in the IR; a <code>@bits</code> register is its word.</p>
 <h2 id="4-numerics"><a href="#4-numerics">4. Numerics</a></h2>
 <p>The type names are settled (SYNTAX §4); §11.10 to §11.12 give the
 operators, conversions and constants in full.</p>

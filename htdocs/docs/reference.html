@@ -248,7 +248,8 @@ and <code>&lt;</code> call <code>equals</code> and <code>compare</code>. SYNTAX 
 match with <code>_</code>), <code>@embed("file")</code> (a <code>let</code> holding a file's bytes),
 <code>@tag("json", "id")</code> (on a field, for reflective code), <code>@c</code>,
 <code>@packed</code>, <code>@align(n)</code>, <code>@size(n)</code>, <code>@offset(n)</code>, <code>@bits(u64)</code>,
-<code>@wire(be)</code>, <code>@be</code>, <code>@le</code> (C, bit and byte layouts), <code>@section("name")</code>, <code>@export("name")</code>, <code>@arena</code>,
+<code>@wire(be)</code>, <code>@be</code>, <code>@le</code>, <code>@mmio</code>, <code>@ro</code>, <code>@wo</code>, <code>@rw</code> (C, bit, byte and
+register layouts), <code>@section("name")</code>, <code>@export("name")</code>, <code>@arena</code>,
 <code>@noblock</code>, <code>@noalloc</code>, <code>@nopanic</code>, <code>@realtime</code> (checked effects),
 <code>@cpu("aes")</code> (compiled for CPU features, docs/hwcrypto.md),
 <code>@clones("x86-64-v3")</code> (also compiled for that level, chosen at start, docs/simd.md),
