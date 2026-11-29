@@ -1176,6 +1176,8 @@ static inline void dx_cpu_relax(void) {
 	__asm__ volatile("yield");
 #elif defined(__riscv)
 	__asm__ volatile(".insn i 0x0F, 0, x0, x0, 0x010"); /* Zihintpause's pause, a fence that orders nothing on older cores */
+#elif defined(__arm__)
+	__asm__ volatile("yield");
 #endif
 }
 
@@ -3100,17 +3102,24 @@ static bool dx_bt_demangle(const char *sym, dx_bt_buf *b) {
 	return false;
 }
 
-#if defined(__linux__) && defined(__ELF__) && UINTPTR_MAX == UINT64_MAX
+#if defined(__linux__) && defined(__ELF__)
 #include <elf.h>
 #include <link.h>
 #define DX_BT_ELF 1
+/* The executable's own class: ELF64, or ELF32 on a 32-bit target
+ * (ElfW is link.h's). */
+#if UINTPTR_MAX == UINT64_MAX
+#define DX_ELFCLASS ELFCLASS64
+#else
+#define DX_ELFCLASS ELFCLASS32
+#endif
 
 /* The executable, mapped read-only, and the sections a trace needs. */
 typedef struct dx_bt_image {
 	const uint8_t *map;
 	size_t size;
 	uintptr_t base; /* load address: 0 unless position-independent */
-	const Elf64_Sym *syms;
+	const ElfW(Sym) *syms;
 	size_t nsyms;
 	const char *str;
 	size_t strsz;
@@ -3129,7 +3138,7 @@ static bool dx_bt_open(dx_bt_image *im) {
 	int fd = open("/proc/self/exe", O_RDONLY | O_CLOEXEC);
 	if (fd < 0) return false;
 	struct stat st;
-	if (fstat(fd, &st) != 0 || st.st_size < (off_t)sizeof(Elf64_Ehdr)) {
+	if (fstat(fd, &st) != 0 || st.st_size < (off_t)sizeof(ElfW(Ehdr))) {
 		close(fd);
 		return false;
 	}
@@ -3138,26 +3147,26 @@ static bool dx_bt_open(dx_bt_image *im) {
 	if (m == MAP_FAILED) return false;
 	im->map = m;
 	im->size = (size_t)st.st_size;
-	const Elf64_Ehdr *eh = m;
-	if (memcmp(eh->e_ident, ELFMAG, SELFMAG) != 0 || eh->e_ident[EI_CLASS] != ELFCLASS64 ||
-	    eh->e_shentsize != sizeof(Elf64_Shdr) || eh->e_shoff > im->size ||
-	    (size_t)eh->e_shnum > (im->size - eh->e_shoff) / sizeof(Elf64_Shdr) || eh->e_shstrndx >= eh->e_shnum)
+	const ElfW(Ehdr) *eh = m;
+	if (memcmp(eh->e_ident, ELFMAG, SELFMAG) != 0 || eh->e_ident[EI_CLASS] != DX_ELFCLASS ||
+	    eh->e_shentsize != sizeof(ElfW(Shdr)) || eh->e_shoff > im->size ||
+	    (size_t)eh->e_shnum > (im->size - eh->e_shoff) / sizeof(ElfW(Shdr)) || eh->e_shstrndx >= eh->e_shnum)
 		return false;
-	const Elf64_Shdr *sh = (const Elf64_Shdr *)(im->map + eh->e_shoff);
-	const Elf64_Shdr *names = &sh[eh->e_shstrndx];
+	const ElfW(Shdr) *sh = (const ElfW(Shdr) *)(im->map + eh->e_shoff);
+	const ElfW(Shdr) *names = &sh[eh->e_shstrndx];
 	if (names->sh_offset > im->size || names->sh_size > im->size - names->sh_offset) return false;
 	for (size_t i = 0; i < eh->e_shnum; i++) {
-		const Elf64_Shdr *s = &sh[i];
+		const ElfW(Shdr) *s = &sh[i];
 		if (s->sh_type == SHT_NOBITS || s->sh_offset > im->size || s->sh_size > im->size - s->sh_offset) continue;
 		if (s->sh_name >= names->sh_size) continue;
 		const char *name = (const char *)im->map + names->sh_offset + s->sh_name;
 		size_t room = names->sh_size - s->sh_name;
 		const uint8_t *data = im->map + s->sh_offset;
 		if (s->sh_type == SHT_SYMTAB && s->sh_link < eh->e_shnum) {
-			const Elf64_Shdr *str = &sh[s->sh_link];
+			const ElfW(Shdr) *str = &sh[s->sh_link];
 			if (str->sh_offset > im->size || str->sh_size > im->size - str->sh_offset) continue;
-			im->syms = (const Elf64_Sym *)data;
-			im->nsyms = s->sh_size / sizeof(Elf64_Sym);
+			im->syms = (const ElfW(Sym) *)data;
+			im->nsyms = s->sh_size / sizeof(ElfW(Sym));
 			im->str = (const char *)im->map + str->sh_offset;
 			im->strsz = str->sh_size;
 		} else if (s->sh_flags & SHF_COMPRESSED) {
@@ -3189,7 +3198,7 @@ static const char *dx_bt_symbol(const dx_bt_image *im, uintptr_t addr) {
 	 * function's own, wherever the alias sits in the table. */
 	const char *weak = NULL;
 	for (size_t i = 0; i < im->nsyms; i++) {
-		const Elf64_Sym *s = &im->syms[i];
+		const ElfW(Sym) *s = &im->syms[i];
 		if (ELF64_ST_TYPE(s->st_info) != STT_FUNC || s->st_shndx == SHN_UNDEF) continue;
 		if (addr < s->st_value || addr - s->st_value >= s->st_size) continue;
 		if (s->st_name >= im->strsz) return NULL;
@@ -8177,6 +8186,11 @@ static struct {
 #include <ucontext.h>
 #define DX_UC(uc, pc, sp, fp) (pc = (uintptr_t)(uc)->uc_mcontext.pc, sp = (uintptr_t)(uc)->uc_mcontext.sp, fp = (uintptr_t)(uc)->uc_mcontext.regs[29])
 #define DX_UC_LR(uc) ((uintptr_t)(uc)->uc_mcontext.regs[30])
+#elif defined(__linux__) && defined(__arm__)
+#include <ucontext.h>
+/* Thumb code's frame pointer is r7. */
+#define DX_UC(uc, pc, sp, fp) (pc = (uintptr_t)(uc)->uc_mcontext.arm_pc, sp = (uintptr_t)(uc)->uc_mcontext.arm_sp, fp = (uintptr_t)(uc)->uc_mcontext.arm_r7)
+#define DX_UC_LR(uc) ((uintptr_t)(uc)->uc_mcontext.arm_lr)
 #elif defined(__linux__) && defined(__riscv)
 #include <ucontext.h>
 /* __gregs is x0 to x31 with the pc in x0's place: 1 is ra, 2 sp, 8 s0. */
@@ -8748,7 +8762,7 @@ static void dx_prof_symbolize(const uintptr_t *addrs, size_t n, dx_prof_loc *loc
 	if (open && im.strsz > 0 && im.str[im.strsz - 1] == '\0') {
 		fns = malloc((im.nsyms + 1) * sizeof *fns);
 		for (size_t i = 0; fns != NULL && i < im.nsyms; i++) {
-			const Elf64_Sym *s = &im.syms[i];
+			const ElfW(Sym) *s = &im.syms[i];
 			if (ELF64_ST_TYPE(s->st_info) != STT_FUNC || s->st_shndx == SHN_UNDEF || s->st_name >= im.strsz) continue;
 			fns[nfns].lo = s->st_value;
 			fns[nfns].hi = s->st_value + (s->st_size ? s->st_size : 1);
@@ -9528,6 +9542,9 @@ static void dx_dump_parked(dx_task *t, dx_dump_task *d) {
 #elif defined(__riscv)
 	ret = (uintptr_t)t->ctx.ra;
 	fp = (uintptr_t)t->ctx.s0_s11[0];
+#elif defined(__arm__)
+	ret = (uintptr_t)t->ctx.lr;
+	fp = (uintptr_t)t->ctx.r4_r11[3]; /* r7 */
 #else
 	ret = *(const uintptr_t *)sp;
 	fp = (uintptr_t)t->ctx.rbp;
