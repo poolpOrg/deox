@@ -518,6 +518,20 @@ Each step stands alone, with its own test:
    vectors drawn by a Python script against `fractions`, as `bigint`'s
    are (`scripts/bigint_vectors.py`).
 
+   *Done.* The two packages were built under docs/rational-complex.md
+   (#81): std/math/rational, a `Rational` over `bigint.Int` with the
+   operator methods and `Rational.zero()` and `Rational.one()`, and
+   std/math/complex, a `Complex[T: numeric]` with them too, `scale` by
+   `T` and `/`. Both are fields by step 6. std/math/rational/gauss_test.dx
+   holds one `solve[T: field + equatable + copyable]`, elimination with
+   the first pivot that is not zero and back substitution, and runs it
+   over the 60 systems of gauss_vectors_test.dx, drawn by
+   `scripts/gauss_vectors.py` with their exact solutions from Python's
+   `fractions`, 13 of them singular: exactly over `Rational`, to a
+   relative 1e-9 over `f64`, and over `Complex[f64]` for the same
+   systems multiplied by 2 - 3i, plus a system whose solution is
+   complex. `r ** 3` on a `Rational` is its `pow`.
+
 ## Open questions
 
 - **A matrix times a vector.** `m * v` with two user types is the next
