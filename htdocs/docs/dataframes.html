@@ -34,8 +34,7 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>dataframes.md</b></nav>
 <main>
 <h1 id="dataframes-a-design-sketch"><a href="#dataframes-a-design-sketch">Dataframes: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. Steps 1 to 9 of "How it would be
-built" are done; their <em>Done</em> paragraphs say what was built and how it
+<p>Status: built. Steps 1 to 10 of "How it would be built" are done; their <em>Done</em> paragraphs say what was built and how it
 is tested. It is written to find out whether deoxlang can offer columnar
 tables, in the spirit of Polars rather than pandas, whose columns are
 typed, whose Decimal arithmetic is as exact as <code>math/decimal</code>'s, whose
@@ -707,8 +706,40 @@ files cut short, all errors and never a panic; and two fuzz targets,
 parquet_test.dx, the small table read back into a struct, two
 columns by name, and the errors; under both backends.</p>
 </li>
-<li><strong>Parquet writing</strong> and <code>frame.write_parquet</code>. Test: a round trip,
-and pyarrow reading what was written, skipped under <code>-short</code>.</li>
+<li>
+<p><strong>Parquet writing</strong> and <code>frame.write_parquet</code>. Test: a round trip,
+and pyarrow reading what was written, skipped under <code>-short</code>.</p>
+<p><em>Done.</em> std/encoding/parquet's writer.dx: <code>column(name, kind,
+optional)</code> and <code>chunk(column, values, valid)</code> make what <code>encode</code>
+and <code>write</code> take, the same <code>Chunk</code> that <code>read_column</code> returns, so
+a file read can be written again. Each column of each row group,
+a million rows to a group by default, is one data page v1: the
+definition levels bit-packed, then the values PLAIN, but for
+BYTE_ARRAY, whose distinct values go into a dictionary page in
+order of first use and whose rows are bit-packed indices. The
+codec is <code>Plain</code>, <code>Snappy</code> (step 8) or <code>Zstd</code> at level 3. The
+footer is written by a Thrift compact writer of its own, with the
+logical and converted types of STRING, DECIMAL, DATE, TIMESTAMP and
+unsigned INTEGER; a decimal on bytes takes its column's width, 16
+for a new column. INT96 is refused, and so are columns of other
+lengths, nulls in a required column, values of another
+representation than the kind's and a value its physical type does
+not hold. <code>frame.to_parquet(codec: Snappy)</code> and <code>write_parquet(dst,
+codec)</code> write every column OPTIONAL: <code>I64</code> as INT64, <code>F64</code> as
+DOUBLE, <code>Bool</code> as BOOLEAN, <code>Str</code> as a STRING, <code>Dec</code> as
+DECIMAL(38, scale) in 16 bytes, <code>Time</code> as a TIMESTAMP of
+nanoseconds in UTC. Tested by writer_test.dx: every column of the
+twelve files pyarrow wrote, written again under each codec, with
+row groups of 7 rows and of a million, and read back value for
+value; every kind with nulls, a timestamp not in UTC, an empty file,
+and every error; by frame's parquet_test.dx, a frame of every type
+through <code>to_parquet</code> and <code>read_parquet</code> under each codec, and
+pyarrow's file written again; and by internal/cgen's
+<code>TestParquetPyarrow</code>, which has pyarrow read 2 500 rows of every
+frame type, with nulls, under each codec, as the program wrote them,
+skipped under <code>-short</code>; CI's interop job installs pyarrow for it
+(scripts/ci-requirements.txt).</p>
+</li>
 </ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>

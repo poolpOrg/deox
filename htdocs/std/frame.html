@@ -178,6 +178,8 @@ overview says what a field may be.</p>
 <li><a href="#Frame.group_by"><code>pub fn (f: Frame) group_by(keys: []string) -&gt; GroupBy</code></a></li>
 <li><a href="#Frame.sort"><code>pub fn (f: Frame) sort(keys: []string, descending: bool = false, nulls_last: bool = true) -&gt; Result[Frame, Error]</code></a></li>
 <li><a href="#Frame.join"><code>pub fn (f: Frame) join(other: Frame, on: []string, how: How = Inner) -&gt; Result[Frame, Error]</code></a></li>
+<li><a href="#Frame.to_parquet"><code>pub fn (f: Frame) to_parquet(codec: parquet.Codec = parquet.Codec.Snappy) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#Frame.write_parquet"><code>pub fn (f: Frame) write_parquet[W: io.Writer](dst: mut W, codec: parquet.Codec = parquet.Codec.Snappy) -&gt; Result[(), Error]</code></a></li>
 <li><a href="#Frame.rows"><code>pub fn (fr: Frame) rows[T: fields[int | i64 | i32 | i16 | i8 | f64 | f32 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[i32] | Option[i16] | Option[i8] | Option[f64] | Option[f32] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]]() -&gt; Result[List[T], Error]</code></a></li>
 </ul>
 </li>
@@ -565,6 +567,20 @@ on hold the same values in both: of the same type in both, a Dec of
 the same scale. The rows come in f&#39;s order, and for each in other&#39;s.
 The result has f&#39;s columns, then other&#39;s that are not keys, a name f
 has as well taking &#34;_right&#34;; Semi and Anti keep f&#39;s alone.</p>
+</div>
+<h4 id="Frame.to_parquet"><a href="#Frame.to_parquet">fn (Frame) to_parquet</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#Frame">Frame</a>) to_parquet(codec: <a href="encoding.parquet.html#Codec">parquet.Codec</a> = parquet.Codec.Snappy) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>The frame as a Parquet file, compressed by codec: every column
+OPTIONAL, I64 as INT64, F64 as DOUBLE, Bool as BOOLEAN, Str as a
+STRING in a dictionary, Dec as a DECIMAL(38, scale) in 16 bytes,
+Time as a TIMESTAMP of nanoseconds in UTC; a row group per million
+rows. What read_parquet reads back as this frame.</p>
+</div>
+<h4 id="Frame.write_parquet"><a href="#Frame.write_parquet">fn (Frame) write_parquet</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#Frame">Frame</a>) write_parquet[W: <a href="io.html#Writer">io.Writer</a>](dst: mut W, codec: <a href="encoding.parquet.html#Codec">parquet.Codec</a> = parquet.Codec.Snappy) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<p>Writes the frame to dst as to_parquet makes it.</p>
 </div>
 <h4 id="Frame.rows"><a href="#Frame.rows">fn (Frame) rows</a></h4>
 <div class="method">

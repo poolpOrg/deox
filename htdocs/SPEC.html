@@ -3135,7 +3135,9 @@ nulls skipped; <code>join</code> on key columns, <code>Inner</code>, <code>Left<
 nothing; <code>read_csv</code> with a schema, <code>read_csv_infer</code>, which reads a
 number with a point as a decimal and never a float, and <code>to_csv</code> and
 <code>write_csv</code>, floats written to read back to the last bit;
-<code>read_parquet</code>); <code>parquet</code> (flat Parquet files read from an
+<code>read_parquet</code>, <code>to_parquet</code> and <code>write_parquet</code>); <code>parquet</code> (flat
+Parquet files written, PLAIN and a dictionary for strings, under no
+codec, SNAPPY or ZSTD, and read from an
 io.ReaderAt a column at a time, every type and logical type, PLAIN and
 dictionary values in data pages v1 and v2, under no codec, SNAPPY,
 GZIP, ZSTD or LZ4, the footer read by a bounded Thrift reader and
