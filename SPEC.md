@@ -3896,11 +3896,15 @@ condition handles combinations the suffix cannot express. A file with a
 and what stands before `_test` selects it like any other file:
 `pipe_windows_test.dx` holds tests for Windows alone.
 
-The systems are `darwin`, `linux`, `openbsd`, `freebsd`, `netbsd`,
-`windows`, `none` and `wasi`, the architectures `amd64`, `arm64`,
-`riscv64`, which pairs with `linux`, the BSDs and `none`, and `wasm32`, which
-pairs with `wasi` alone; any other word after an underscore is
-part of the file's name. `wasi/wasm32` is WebAssembly under a WASI
+The systems are `darwin`, `linux`, `android`, `openbsd`, `freebsd`,
+`netbsd`, `windows`, `none` and `wasi`, the architectures `amd64`,
+`arm64`, `riscv64`, which pairs with `linux`, the BSDs and `none`, and
+`wasm32`, which pairs with `wasi` alone; `android` pairs with `amd64`
+and `arm64`. Any other word after an underscore is part of the file's
+name. `android` is Linux with Bionic for its C library, and is `linux`
+as well, as in Go: a `_linux` file builds for it, `@build(os ==
+"linux")` holds there, and a `_android` file or `os == "android"`
+selects it alone. `wasi/wasm32` is WebAssembly under a WASI
 runtime: files, clocks, the environment and randomness as WASI gives
 them, and tasks and channels on one thread, switched by binaryen's
 Asyncify; it builds a `.wasm` module whose tests `deox test -target
@@ -4862,7 +4866,15 @@ later steps.
   links with lld when lld is installed and the target's own `ld` is not.
   The triples are `x86_64-linux-gnu`, `aarch64-linux-gnu`,
   `riscv64-linux-gnu` (rv64gc, lp64d), `arm64-apple-macos`, `x86_64-apple-macos`,
-  `ARCH-unknown-openbsd|freebsd|netbsd` and `ARCH-w64-mingw32`.
+  `ARCH-unknown-openbsd|freebsd|netbsd`, `ARCH-w64-mingw32` and
+  `ARCH-linux-android29`. Android is built with the NDK's clang, from
+  `$ANDROID_NDK_HOME`, for API 29 (Android 10), the first with ELF
+  thread-local storage; the level is fixed (docs/mobile.md). Its
+  executables and shared libraries link liblog, which a panic's
+  message goes to as well as to standard error, and `deox test -target
+  android/ARCH` runs each test through adb on the device or emulator it
+  reaches, in a copy of the package's directory under
+  `/data/local/tmp`.
   Windows is built with mingw-w64, since the generated C is GNU C and
   Microsoft's compiler does not read it: on Windows `$CC`, else `gcc`,
   else `clang` from `PATH`, there being no `cc`; for Windows from
@@ -4921,6 +4933,7 @@ later steps.
   | `darwin/arm64` | natively | run in CI for a push to the `platforms` branch (last run green at commit 533bdca), failing the workflow when it fails: build, check, the tests of every standard package, the examples' selftests; the driver's and the backends' Go suites weekly, reporting without failing the workflow (docs/macos.md) |
   | `freebsd/amd64` | natively, in a virtual machine | run in CI weekly: build, check, hello and a hundred tasks run repeatedly, the standard library's tests; reports without failing the workflow, and has not passed yet (docs/freebsd.md) |
   | `windows/amd64` | natively (mingw-w64 gcc or clang), and from Linux (mingw-w64) | run in CI for a push to the `platforms` branch (last run green at commit 533bdca), failing the workflow when it fails, natively and cross-built on Linux then run on Windows: build, check, a panic's trace, the tests of every standard package, the examples' selftests; the driver's Go suite and the backends' programs weekly, reporting without failing the workflow (docs/windows.md) |
+  | `android/arm64`, `android/amd64` | from `linux/amd64` (the NDK's clang) | every example and a shared library built for both, and the tests of every standard package and the examples' selftests run in an x86-64 emulator, in CI; reports without failing the workflow (docs/mobile.md) |
   | `darwin/amd64` | not yet | type-checks, and its units compile to objects on a Mac; nothing is linked or run |
   | `linux-musl/arm64`, `linux-musl/riscv64` | from `linux/amd64` (zig cc, with the musl it carries) | cross-built and run under qemu by `TestCrossBuildRuns` where zig and qemu are installed, under both backends: sum's, pipe's and sim's selftests and a panic's trace; not in CI |
   | `freebsd/arm64`, `freebsd/riscv64`, `openbsd`, `netbsd`, `windows/arm64` | not yet | type-checks only (`deox check -target`); `TestCrossObjects` compiles their objects where clang has the system's headers (`-sysroot`), which CI does not |
