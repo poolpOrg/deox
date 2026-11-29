@@ -621,6 +621,11 @@ Each step stands alone, with its own test:
    driver API's `cuModuleLoadData`, for the cards where Vulkan is
    slower. Only when a user needs it; nothing in CI can run it.
 
+   *Deferred.* Only when a user needs it: there is no CUDA hardware in
+   CI, or on the machines the steps were built on, to run a kernel.
+   The user decided on #78 to close the issue with steps 1 to 8 and
+   this one left for when a program asks for it.
+
 ## Open questions
 
 - **Asynchrony.** `run` waits. Overlapping uploads with dispatches, or
