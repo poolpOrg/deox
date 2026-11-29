@@ -34,7 +34,7 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>assurance.md</b></nav>
 <main>
 <h1 id="cryptographic-assurance-a-design-sketch"><a href="#cryptographic-assurance-a-design-sketch">Cryptographic assurance: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. Steps 1 to 4 of "How it would be
+<p>Status: a sketch, not a decision. Steps 1 to 5 of "How it would be
 built" are done; the rest is not built. It is written to find out what the standard library's cryptography can show
 an auditor before one is hired: which published vectors run over
 which primitive, what is measured of time and what is checked of the
@@ -475,10 +475,37 @@ absolute directory with a relative root and refused every internal
 import of std under it, as testrun's tests name the library; it
 compares absolute paths now (<code>TestStdInternal</code>).</p>
 </li>
-<li><strong>Differential fuzzing against libcrypto.</strong> The fuzz functions of
+<li>
+<p><strong>Differential fuzzing against libcrypto.</strong> The fuzz functions of
 piece 4's last kind, skipped as <code>TestPublicKeyOpenSSL</code> is where
 there is no libcrypto to link. Test: their corpora, which hold the
-edge cases of the vector files as seeds.</li>
+edge cases of the vector files as seeds.</p>
+<p><em>Done.</em> std/crypto/pkey/differential_test.dx, in <code>pkey</code> because it
+links libcrypto already: its tests are skipped where there is none,
+and the file binds what <code>pkey.dx</code> does not, EVP's one-shot digest,
+<code>HMAC</code>, <code>PKCS5_PBKDF2_HMAC</code>, HKDF through <code>EVP_PKEY_CTX</code>, the AEAD
+cipher contexts and raw X25519 and Ed25519 keys. Seven fuzz
+functions, each panicking on the first difference with both
+answers in hex: <code>digests_agree</code> (SHA-1, the six SHA-2, the four
+SHA-3), <code>hmac_agrees</code> (over SHA-1, SHA-256, SHA-384, SHA-512 and
+SHA3-256), <code>hkdf_agrees</code> (over SHA-256 and SHA-512, up to 160
+bytes; libcrypto refuses a key of no bytes, which std derives from,
+so that input is left out), <code>pbkdf2_agrees</code> (over SHA-1 and SHA-256,
+1 to 4 iterations), <code>aead_agrees</code> (AES-128-GCM, AES-256-GCM and
+ChaCha20-Poly1305: the sealed bytes, ciphertext and tag),
+<code>x25519_agrees</code> (the public key, and the shared secret with a peer of
+any 32 bytes, where both must agree or both refuse) and
+<code>ed25519_agrees</code> (the public key, and the signature byte for byte:
+Ed25519 is deterministic). Their seeds are the vector files' edge
+cases: lengths around SHA-2's blocks and SHA-3's rates, HMAC keys
+shorter and longer than a block, Wycheproof's X25519 peers of low
+order, past the field and with the top bit set, and RFC 8032's first
+two seeds. Each was fuzzed for a minute on a desk against OpenSSL
+4.1, 13,000 to 35,000 runs; nothing differed. SHAKE, KMAC, BLAKE2
+and XChaCha20 are left out: the first three need other EVP calls
+than these (an output length, a MAC context), and OpenSSL has no
+XChaCha20.</p>
+</li>
 <li>**<code>@ct_test</code> coverage.** Waits for docs/secrets.md step 5. A
 <code>@ct_test</code> for each promise of piece 3, and <code>TestCtCoverage</code>.
 Test: <code>deox test -ct</code> over std/crypto passing on a quiet machine,

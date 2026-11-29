@@ -3678,8 +3678,9 @@ sig, ctx)</code> and the method on a public key answer a bool, false for
 anything malformed. The arithmetic is over <code>Secret[u32]</code>, with
 Montgomery multiplication, so the checker holds signing to constant
 time but for what FIPS 204 lets be known: how many candidates signing
-tried, one declassified bit each, and which sampled bytes were
-rejected. Decompose divides by 2γ2 with a multiplication and a shift.
+tried, one declassified bit each, and which bytes key generation
+rejected for s1 and s2; the challenge is sampled by masks, and a
+<code>@ct_test</code> times one attempt. Decompose divides by 2γ2 with a multiplication and a shift.
 The matrix is expanded from its seed where it is used and the key's
 vectors live in lists, so signing with ML-DSA-87 fits a task's stack.
 It is tested against every case of NIST's ACVP files but HashML-DSA's,
@@ -4613,7 +4614,16 @@ round, as one fix lets the check go further, until a round fixes
 nothing, then writes the files of that package and no other; <code>-n</code>
 lists the fixes and <code>-d</code> prints a diff, both exiting 1 when there is
 one. A fix that is a choice, the arms a match lacks, is only offered
-by the language server.</li>
+by the language server. <code>deox fix -effects PATH</code> writes instead,
+before each <code>pub</code> function with a body, the checked effects (§6.1)
+the checker infers for it and its declaration does not say: the
+strongest that hold, <code>@realtime</code>, or <code>@nopanic</code> or <code>@noalloc</code> with
+<code>@noblock</code>. Across packages only what is written counts, so this is
+what makes them part of the package's API. <code>deox check -why EFFECT
+PATH NAME</code> prints why the function <code>NAME</code> (<code>fn</code> or <code>Type.method</code>) of
+the package at <code>PATH</code> does not keep <code>EFFECT</code>: every operation in its
+reach that breaks it, each at its file and line, under the calls of
+the package that reach it, from <code>Info.EffectSteps</code>.</li>
 <li><strong>Warnings.</strong> The checker reports errors, which stop the build, and
 warnings, which do not: what may be a mistake but is not one in
 every program. They are in <code>Info.Warnings</code>, and <code>deox check</code>,

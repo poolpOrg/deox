@@ -257,7 +257,9 @@ changes the errors spell out when there is one change to make (<code>let
 mut</code> for <code>var</code> and for a bare <code>mut</code>, <code>let mut</code> for a <code>let</code> that is
 assigned, <code>&amp;</code> on a mut argument, an unused import removed), checking
 again until nothing is left to fix;
-<code>-n</code> lists and <code>-d</code> diffs. <code>deox completion bash|zsh|fish</code> prints a
+<code>-n</code> lists and <code>-d</code> diffs; <code>deox fix -effects</code> writes on <code>pub</code> functions
+the checked effects the checker infers, and <code>deox check -why noalloc
+PATH NAME</code> prints the tree of what breaks one. <code>deox completion bash|zsh|fish</code> prints a
 completion script.</p>
 <h2 id="debugging-and-profiling"><a href="#debugging-and-profiling">Debugging and profiling</a></h2>
 <p><code>deox build -g</code> makes a program a debugger can follow in its <code>.dx</code>

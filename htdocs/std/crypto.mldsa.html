@@ -69,16 +69,22 @@ the checker refuses a branch, an index or a division on a secret in
 this package. Signing tries candidates until one is small enough,
 and how many it took is public, as it is in every implementation:
 each attempt computes its four checks by masks and makes one bit
-public, whether the candidate is kept. Sampling the secret vectors
-and the challenge rejects bytes, and which bytes were rejected is
-public too: a rejected byte is thrown away, and the values kept are
-independent of where the rejections fell. Decompose divides by 2γ2,
+public, whether the candidate is kept; an attempt takes the same time
+whatever the key holds, which <code>an_attempt_takes_the_same_time</code>, a
+<code>@ct_test</code>, measures. The challenge of an attempt is sampled by
+masks over two blocks of SHAKE256, which hold it but with a
+probability below 2^-200, and only whether they did is made public.
+Key generation samples s1 and s2 by rejecting bytes, and which were
+rejected is public: a rejected byte is thrown away, and the values
+kept are independent of where the rejections fell. Decompose divides by 2γ2,
 and is a multiplication and a shift. The matrix Â and the public key
 are public, and sampling Â from its seed branches on public bytes.
-Verification works on public values, through the same arithmetic.
+Verification works on public values, through the same arithmetic,
+and samples the challenge of the c̃ it is given with branches.
 A secret is made public in eight functions, the package&#39;s only
-<code>declassify</code> calls: in <code>rejected</code>, whether a sampled byte is thrown
-away; in <code>accepted</code>, whether a candidate signature is kept; in
+<code>declassify</code> calls: in <code>rejected</code>, whether a byte sampled for s1 or
+s2 is thrown away, or whether a challenge needed a third block; in
+<code>accepted</code>, whether a candidate signature is kept; in
 <code>keygen</code> of ρ, and in <code>public_t1</code> of t1, the two halves of the
 public key; in <code>consistent</code>, whether an expanded key is one; in
 <code>pack_hint</code>, the hint of a signature that was kept, as it is packed;
