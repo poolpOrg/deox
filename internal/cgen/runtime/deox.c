@@ -4164,6 +4164,7 @@ int dx_rt_open(dx_string path, int *fd_out) {
 /* read(2) that parks the task while a non-blocking descriptor has
  * nothing: the count, or -1 with *err set (ECANCELED when stop fired). */
 static ssize_t dx_read_parked(int fd, char *p, dx_size n, dx_chan *stop, int *err) {
+	bool hung = false;
 	for (;;) {
 		int e;
 		ssize_t r = dx_block_read(fd, p, n, &e);
@@ -4173,7 +4174,16 @@ static ssize_t dx_read_parked(int fd, char *p, dx_size n, dx_chan *stop, int *er
 			*err = e;
 			return -1;
 		}
-		if ((*err = dx_wait_fd_or(fd, DX_WAIT_READ, stop)) != 0) return -1;
+		if (hung) {
+			*err = EIO;
+			return -1;
+		}
+		/* The poller only says that the descriptor failed (a reset
+		 * connection); one more read says how, as one more write does
+		 * (dx_rt_write). */
+		*err = dx_wait_fd_or(fd, DX_WAIT_READ, stop);
+		if (*err == EIO) hung = true;
+		else if (*err != 0) return -1;
 	}
 }
 
@@ -4997,27 +5007,17 @@ int dx_rt_read(int fd, dx_size max, dx_string *out, dx_chan *stop) {
 	}
 	dx_strbuf *b = malloc(sizeof(dx_strbuf) + max + 1);
 	if (b == NULL) dx_panic_cstr("out of memory");
-	for (;;) {
-		int err;
-		ssize_t n = dx_block_read(fd, b->data, max, &err);
-		if (n >= 0) {
-			dx_hdr_init(&b->hdr);
-			b->len = (dx_size)n;
-			b->data[n] = 0;
-			*out = (dx_string){b, 0, (dx_size)n};
-			return 0;
-		}
-		if (err == EINTR) continue;
-		if (err != EAGAIN && err != EWOULDBLOCK) {
-			free(b);
-			return err;
-		}
-		int e = dx_wait_fd_or(fd, DX_WAIT_READ, stop);
-		if (e) {
-			free(b);
-			return e;
-		}
+	int err;
+	ssize_t n = dx_read_parked(fd, b->data, max, stop, &err);
+	if (n < 0) {
+		free(b);
+		return err;
 	}
+	dx_hdr_init(&b->hdr);
+	b->len = (dx_size)n;
+	b->data[n] = 0;
+	*out = (dx_string){b, 0, (dx_size)n};
+	return 0;
 }
 
 /* Writes all of data. A descriptor that would block (a full pipe, a
@@ -5148,6 +5148,7 @@ int dx_rt_recv_from(int fd, dx_size max, dx_string *out, dx_string *from, dx_cha
 	if (max == 0) max = 1;
 	dx_strbuf *b = malloc(sizeof(dx_strbuf) + max + 1);
 	if (b == NULL) dx_panic_cstr("out of memory");
+	bool hung = false;
 	for (;;) {
 		struct sockaddr_storage ss;
 		socklen_t len = sizeof ss;
@@ -5166,8 +5167,16 @@ int dx_rt_recv_from(int fd, dx_size max, dx_string *out, dx_string *from, dx_cha
 			free(b);
 			return e;
 		}
+		if (hung) {
+			free(b);
+			return EIO;
+		}
+		/* The poller only says that the socket failed (an ICMP error
+		 * queued on it); one more receive says which (dx_read_parked). */
 		int e = dx_wait_fd_or(fd, DX_WAIT_READ, stop);
-		if (e) {
+		if (e == EIO) {
+			hung = true;
+		} else if (e) {
 			free(b);
 			return e;
 		}
