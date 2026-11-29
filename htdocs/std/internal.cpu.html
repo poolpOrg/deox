@@ -67,6 +67,9 @@ instruction encodes is a literal.</p>
 <li><a href="#sha2"><code>pub fn sha2() -&gt; bool</code></a></li>
 <li><a href="#sha512"><code>pub fn sha512() -&gt; bool</code></a></li>
 <li><a href="#sha3"><code>pub fn sha3() -&gt; bool</code></a></li>
+<li><a href="#vaes"><code>pub fn vaes() -&gt; bool</code></a></li>
+<li><a href="#vclmul"><code>pub fn vclmul() -&gt; bool</code></a></li>
+<li><a href="#avx512"><code>pub fn avx512() -&gt; bool</code></a></li>
 <li><a href="#aesenc"><code>pub fn aesenc(s: Simd[u8, 16], k: Simd[u8, 16]) -&gt; Simd[u8, 16]</code></a></li>
 <li><a href="#aesenclast"><code>pub fn aesenclast(s: Simd[u8, 16], k: Simd[u8, 16]) -&gt; Simd[u8, 16]</code></a></li>
 <li><a href="#aesdec"><code>pub fn aesdec(s: Simd[u8, 16], k: Simd[u8, 16]) -&gt; Simd[u8, 16]</code></a></li>
@@ -74,6 +77,12 @@ instruction encodes is a literal.</p>
 <li><a href="#aesimc"><code>pub fn aesimc(k: Simd[u8, 16]) -&gt; Simd[u8, 16]</code></a></li>
 <li><a href="#aeskeygenassist"><code>pub fn aeskeygenassist(k: Simd[u8, 16], rcon: u8) -&gt; Simd[u8, 16]</code></a></li>
 <li><a href="#clmul64"><code>pub fn clmul64(a: Simd[u64, 2], b: Simd[u64, 2], which: u8) -&gt; Simd[u64, 2]</code></a></li>
+<li><a href="#aesenc256"><code>pub fn aesenc256(s: Simd[u8, 32], k: Simd[u8, 32]) -&gt; Simd[u8, 32]</code></a></li>
+<li><a href="#aesenclast256"><code>pub fn aesenclast256(s: Simd[u8, 32], k: Simd[u8, 32]) -&gt; Simd[u8, 32]</code></a></li>
+<li><a href="#aesenc512"><code>pub fn aesenc512(s: Simd[u8, 64], k: Simd[u8, 64]) -&gt; Simd[u8, 64]</code></a></li>
+<li><a href="#aesenclast512"><code>pub fn aesenclast512(s: Simd[u8, 64], k: Simd[u8, 64]) -&gt; Simd[u8, 64]</code></a></li>
+<li><a href="#clmul256"><code>pub fn clmul256(a: Simd[u64, 4], b: Simd[u64, 4], which: u8) -&gt; Simd[u64, 4]</code></a></li>
+<li><a href="#clmul512"><code>pub fn clmul512(a: Simd[u64, 8], b: Simd[u64, 8], which: u8) -&gt; Simd[u64, 8]</code></a></li>
 <li><a href="#sha256rnds2"><code>pub fn sha256rnds2(cdgh: Simd[u32, 4], abef: Simd[u32, 4], wk: Simd[u32, 4]) -&gt; Simd[u32, 4]</code></a></li>
 <li><a href="#sha256msg1"><code>pub fn sha256msg1(a: Simd[u32, 4], b: Simd[u32, 4]) -&gt; Simd[u32, 4]</code></a></li>
 <li><a href="#sha256msg2"><code>pub fn sha256msg2(a: Simd[u32, 4], b: Simd[u32, 4]) -&gt; Simd[u32, 4]</code></a></li>
@@ -113,6 +122,25 @@ state saved by the system on amd64, FEAT_SHA512 on arm64.</p>
 pub fn sha3() -&gt; bool</pre>
 <p>Whether the CPU has SHA-3&#39;s three-way xor, rotate and bit-clear:
 FEAT_SHA3 on arm64. amd64 has none.</p>
+<h3 id="vaes"><a href="#vaes">fn vaes</a></h3>
+<pre>@nopanic @noblock
+pub fn vaes() -&gt; bool</pre>
+<p>Whether the CPU has AES rounds on 256-bit registers, two blocks an
+instruction: VAES with AVX2 and its state saved by the system, on
+amd64. With avx512(), four blocks on 512-bit registers.</p>
+<h3 id="vclmul"><a href="#vclmul">fn vclmul</a></h3>
+<pre>@nopanic @noblock
+pub fn vclmul() -&gt; bool</pre>
+<p>Whether the CPU multiplies carry-less on 256-bit registers, two
+products an instruction: VPCLMULQDQ with AVX2, on amd64. With
+avx512(), four on 512-bit registers.</p>
+<h3 id="avx512"><a href="#avx512">fn avx512</a></h3>
+<pre>@nopanic @noblock
+pub fn avx512() -&gt; bool</pre>
+<p>Whether the CPU has 512-bit registers for vaes() and vclmul(): the
+foundation of AVX-512 with its byte and word forms and its shorter
+encodings (F, BW, VL), and the zmm state saved by the system, on
+amd64.</p>
 <h3 id="aesenc"><a href="#aesenc">fn aesenc</a></h3>
 <pre>@cpu(&#34;aes&#34;) @noalloc @nopanic @noblock
 pub fn aesenc(s: <a href="prelude.html#Simd">Simd</a>[u8, 16], k: <a href="prelude.html#Simd">Simd</a>[u8, 16]) -&gt; <a href="prelude.html#Simd">Simd</a>[u8, 16]</pre>
@@ -147,6 +175,34 @@ pub fn clmul64(a: <a href="prelude.html#Simd">Simd</a>[u64, 2], b: <a href="prel
 which is a literal, 0x00, 0x01, 0x10 or 0x11, whose bit 0 picks a&#39;s
 and bit 4 b&#39;s (PCLMULQDQ). The query clmul() says whether the
 CPU has it.</p>
+<h3 id="aesenc256"><a href="#aesenc256">fn aesenc256</a></h3>
+<pre>@cpu(&#34;vaes&#34;) @noalloc @nopanic @noblock
+pub fn aesenc256(s: <a href="prelude.html#Simd">Simd</a>[u8, 32], k: <a href="prelude.html#Simd">Simd</a>[u8, 32]) -&gt; <a href="prelude.html#Simd">Simd</a>[u8, 32]</pre>
+<p>An AES encryption round on each of the two blocks of s, under the
+round key of the same lane in k (VAESENC on a ymm register).</p>
+<h3 id="aesenclast256"><a href="#aesenclast256">fn aesenclast256</a></h3>
+<pre>@cpu(&#34;vaes&#34;) @noalloc @nopanic @noblock
+pub fn aesenclast256(s: <a href="prelude.html#Simd">Simd</a>[u8, 32], k: <a href="prelude.html#Simd">Simd</a>[u8, 32]) -&gt; <a href="prelude.html#Simd">Simd</a>[u8, 32]</pre>
+<p>The last round of each of the two blocks of s (VAESENCLAST).</p>
+<h3 id="aesenc512"><a href="#aesenc512">fn aesenc512</a></h3>
+<pre>@cpu(&#34;vaes&#34;, &#34;avx512&#34;) @noalloc @nopanic @noblock
+pub fn aesenc512(s: <a href="prelude.html#Simd">Simd</a>[u8, 64], k: <a href="prelude.html#Simd">Simd</a>[u8, 64]) -&gt; <a href="prelude.html#Simd">Simd</a>[u8, 64]</pre>
+<p>An AES encryption round on each of the four blocks of s (VAESENC on
+a zmm register).</p>
+<h3 id="aesenclast512"><a href="#aesenclast512">fn aesenclast512</a></h3>
+<pre>@cpu(&#34;vaes&#34;, &#34;avx512&#34;) @noalloc @nopanic @noblock
+pub fn aesenclast512(s: <a href="prelude.html#Simd">Simd</a>[u8, 64], k: <a href="prelude.html#Simd">Simd</a>[u8, 64]) -&gt; <a href="prelude.html#Simd">Simd</a>[u8, 64]</pre>
+<p>The last round of each of the four blocks of s (VAESENCLAST).</p>
+<h3 id="clmul256"><a href="#clmul256">fn clmul256</a></h3>
+<pre>@cpu(&#34;vclmul&#34;) @noalloc @nopanic @noblock
+pub fn clmul256(a: <a href="prelude.html#Simd">Simd</a>[u64, 4], b: <a href="prelude.html#Simd">Simd</a>[u64, 4], which: u8) -&gt; <a href="prelude.html#Simd">Simd</a>[u64, 4]</pre>
+<p>clmul64 on each 128-bit half of a and b, which as clmul64&#39;s picks
+the word of each half (VPCLMULQDQ on a ymm register).</p>
+<h3 id="clmul512"><a href="#clmul512">fn clmul512</a></h3>
+<pre>@cpu(&#34;vclmul&#34;, &#34;avx512&#34;) @noalloc @nopanic @noblock
+pub fn clmul512(a: <a href="prelude.html#Simd">Simd</a>[u64, 8], b: <a href="prelude.html#Simd">Simd</a>[u64, 8], which: u8) -&gt; <a href="prelude.html#Simd">Simd</a>[u64, 8]</pre>
+<p>clmul64 on each of the four 128-bit quarters of a and b (VPCLMULQDQ
+on a zmm register).</p>
 <h3 id="sha256rnds2"><a href="#sha256rnds2">fn sha256rnds2</a></h3>
 <pre>@cpu(&#34;sha2&#34;) @noalloc @nopanic @noblock
 pub fn sha256rnds2(cdgh: <a href="prelude.html#Simd">Simd</a>[u32, 4], abef: <a href="prelude.html#Simd">Simd</a>[u32, 4], wk: <a href="prelude.html#Simd">Simd</a>[u32, 4]) -&gt; <a href="prelude.html#Simd">Simd</a>[u32, 4]</pre>

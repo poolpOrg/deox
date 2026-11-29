@@ -2930,7 +2930,7 @@ the standard library, resolved from the toolchain installation. <code>io</code>,
 manifest.</p>
 <p>The library is laid out as Go's is: <code>crypto/</code> (every hash, cipher, key
 and protocol, those Go keeps in golang.org/x/crypto included),
-<code>encoding/</code> (<code>base64</code>, <code>hex</code>, <code>binary</code>, <code>csv</code>, <code>json</code>, <code>pem</code>, <code>protobuf</code>), <code>compress/</code>,
+<code>encoding/</code> (<code>base64</code>, <code>hex</code>, <code>binary</code>, <code>csv</code>, <code>json</code>, <code>pem</code>, <code>protobuf</code>, <code>toml</code>, <code>yaml</code>), <code>compress/</code>,
 <code>archive/tar</code> and <code>archive/zip</code>, <code>hash/</code>, <code>math/</code> (<code>bigint</code>, <code>complex</code>, <code>decimal</code>,
 <code>random</code>, <code>rational</code>), <code>tensor</code> and <code>tensor/grad</code>, <code>time/business</code>, <code>time/daycount</code>, <code>literal</code> (the shapes a type takes a literal in, §4.2), <code>frame</code>
 (dataframes),
@@ -3217,7 +3217,20 @@ io.Reader and written to an io.Writer, strict by default with every
 error naming its line and column, the bytes of a quoted field kept as
 they are so that every record written reads back as itself, and
 records as structs through <code>fields[T]</code>, a column by its csv tag or its
-field's name); <code>frame</code> (dataframes: tables of named columns typed I64,
+field's name); <code>toml</code> (all of TOML 1.0.0: a Value whose tables keep
+the document's order, a Datetime of TOML's four kinds, a parser for
+untrusted text that refuses everything the specification calls
+invalid with an error naming its line and column, an encoder whose
+output parses back to the same Value, and structs through <code>fields[T]</code>,
+a key by its toml tag or its field's name, a nested struct as a
+<code>[table]</code> and a List of them as <code>[[tables]]</code>); <code>yaml</code> (the part of
+YAML 1.2 that configuration files use, read by the core schema only,
+so that yes and on are strings: block and flow collections, every
+scalar style, documents, and anchors whose aliases are copies within a
+budget the text's size sets; any other tag, %TAG, an explicit, complex
+or empty key and a duplicate key refused with an error naming its line
+and column; an encoder whose plain scalars a 1.1 reader reads the same,
+and structs through <code>fields[T]</code>, a key by its yaml tag); <code>frame</code> (dataframes: tables of named columns typed I64,
 F64, Bool, Str, Dec of one scale and Time, with nulls, made from a
 slice of structs and read back as them through <code>fields[T]</code>, the
 struct checked against the frame before the first row with every

@@ -1,0 +1,358 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>encoding/toml · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../for-you.html">Your job</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package toml</h1>
+<p><code>import &quot;encoding/toml&quot;</code></p>
+<p>TOML 1.0.0: a Value tree, a parser that accepts exactly the
+specification, and an encoder whose output parses back to the same
+Value (docs/config-formats.md).</p>
+<pre><code>let doc = toml.parse(text)?
+let port = doc.get(&#34;server&#34;)?.get(&#34;port&#34;)?.as_int()
+let out = doc.encode()</code></pre>
+<p>The parser is meant for text from anywhere. Whatever the input, it
+returns a Value or an Error and never panics. Time is linear in the
+text. Nesting is refused past max_depth, because a Value is dropped,
+copied and encoded by recursion. Everything the specification calls
+invalid is an Error: a key or a table defined twice, a table extended
+after it was closed, an integer outside i64, a date that does not
+exist, a control character, text that is not UTF-8.</p>
+<p>A Table keeps its keys in the order the document gives them, and the
+encoder writes them in that order, so a file read and written back
+keeps its layout of keys. Its comments are not kept.</p>
+<p>An Error says where: the line and the column, both from 1, the
+column counted in characters.</p>
+<p>Encoding: a Value as TOML text that parses back to it, keys in the
+same order. A document writes a table&#39;s keys in order as key = value
+lines, and the tables and arrays of tables that end it under [header]s
+and [[header]]s: the lines after a header belong to its table, so a
+table followed by a plain key is written inline, to keep the order.</p>
+<p>Typed TOML: a struct written as a table and read back from one, field
+by field, by code the compiler unrolls for each struct
+(docs/reflection.md), as encoding/json does.</p>
+<pre><code>struct Server {
+    host: string
+    port: int
+    @tag(&#34;toml&#34;, &#34;max-conns&#34;)
+    max_conns: Option[int]
+}
+
+struct Config {
+    title: string
+    owner: Owner                 // a [owner] table
+    servers: List[Server]        // [[servers]] tables
+}
+
+let cfg = toml.decode[Config](text)?
+let back = toml.encode(cfg)</code></pre>
+<p>A field is the key its toml tag names, @tag(&#34;toml&#34;, &#34;name&#34;), or the
+field&#39;s own name; a tag of &#34;-&#34; leaves it out. Each format reads only
+its own tag: a json tag does not name a TOML key.</p>
+<p>A field&#39;s type is int, i64, f64, bool, string, Value, Datetime,
+time.Date (an offset date-time) or time.Day (a local date), an Option
+or a List of one of those, or a type that encodes and decodes itself:
+a nested struct says so with a line each,</p>
+<pre><code>fn (o: Owner) encode_toml(out: mut toml.Writer) { toml.encode_to(o, &amp;out) }
+fn Owner.decode_toml(v: toml.Value) -&gt; Result[Owner, toml.Error] { return toml.from_value(v) }</code></pre>
+<p>and is written as a [table], and a List of such a type as an array of
+[[tables]]. Encoding writes the plain fields first, as key = value
+lines, then the tables, because the lines after a header belong to
+its table. An Option that is None is left out: TOML has no null.
+Decoding takes an Option field from a key that is absent, as None,
+and a List from one that is absent as empty; every other field&#39;s key
+must be there, of its type, and so a struct with a field the tag leaves
+out, other than an Option or a List, cannot be decoded. An int or an
+i64 takes an Integer, and an
+f64 a Float or an Integer an f64 holds exactly. Keys the struct has
+no field for are ignored. An error names the key&#39;s path and its line.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#max_depth"><code>pub let max_depth: size = 128</code></a></li>
+<li><a href="#table"><code>pub fn table() -&gt; Table</code></a></li>
+<li><a href="#parse"><code>pub fn parse(s: string) -&gt; Result[Value, Error]</code></a></li>
+<li><a href="#encode"><code>pub fn encode[T: fields[int | i64 | f64 | bool | string | Value | Datetime | time.Date | time.Day | Encode | Option[E: Encode] | List[E: Encode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | Option[time.Date] | Option[time.Day] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](v: T) -&gt; string</code></a></li>
+<li><a href="#encode_to"><code>pub fn encode_to[T: fields[int | i64 | f64 | bool | string | Value | Datetime | time.Date | time.Day | Encode | Option[E: Encode] | List[E: Encode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | Option[time.Date] | Option[time.Day] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](v: T, out: mut Writer)</code></a></li>
+<li><a href="#decode"><code>pub fn decode[T: fields[int | i64 | f64 | bool | string | Value | Datetime | time.Date | time.Day | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | Option[time.Date] | Option[time.Day] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](text: string) -&gt; Result[T, Error]</code></a></li>
+<li><a href="#from_value"><code>pub fn from_value[T: fields[int | i64 | f64 | bool | string | Value | Datetime | time.Date | time.Day | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | Option[time.Date] | Option[time.Day] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](v: Value) -&gt; Result[T, Error]</code></a></li>
+<li><a href="#Value"><code>pub enum Value { ... }</code></a>
+<ul>
+<li><a href="#Value.get"><code>pub fn (v: Value) get(key: string) -&gt; borrow Option[Value]</code></a></li>
+<li><a href="#Value.at"><code>pub fn (v: Value) at(i: size) -&gt; borrow Option[Value]</code></a></li>
+<li><a href="#Value.len"><code>pub fn (v: Value) len() -&gt; size</code></a></li>
+<li><a href="#Value.as_string"><code>pub fn (v: Value) as_string() -&gt; Option[string]</code></a></li>
+<li><a href="#Value.as_int"><code>pub fn (v: Value) as_int() -&gt; Option[i64]</code></a></li>
+<li><a href="#Value.as_float"><code>pub fn (v: Value) as_float() -&gt; Option[f64]</code></a></li>
+<li><a href="#Value.as_bool"><code>pub fn (v: Value) as_bool() -&gt; Option[bool]</code></a></li>
+<li><a href="#Value.as_datetime"><code>pub fn (v: Value) as_datetime() -&gt; Option[Datetime]</code></a></li>
+<li><a href="#Value.encode"><code>pub fn (v: Value) encode() -&gt; string</code></a></li>
+</ul>
+</li>
+<li><a href="#Table"><code>pub struct Table { ... }</code></a>
+<ul>
+<li><a href="#Table.insert"><code>pub fn (t: mut Table) insert(key: string, v: own Value)</code></a></li>
+<li><a href="#Table.get"><code>pub fn (t: Table) get(key: string) -&gt; borrow Option[Value]</code></a></li>
+<li><a href="#Table.len"><code>pub fn (t: Table) len() -&gt; size</code></a></li>
+<li><a href="#Table.keys"><code>pub fn (t: Table) keys() -&gt; List[string]</code></a></li>
+<li><a href="#Table.line"><code>pub fn (t: Table) line(key: string) -&gt; size</code></a></li>
+<li><a href="#Table.encode"><code>pub fn (t: Table) encode() -&gt; string</code></a></li>
+</ul>
+</li>
+<li><a href="#Kind"><code>pub enum Kind { ... }</code></a></li>
+<li><a href="#Datetime"><code>pub struct Datetime { ... }</code></a>
+<ul>
+<li><a href="#Datetime.format"><code>pub fn (d: Datetime) format() -&gt; string</code></a></li>
+</ul>
+</li>
+<li><a href="#Error"><code>pub enum Error { ... }</code></a>
+<ul>
+<li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
+</ul>
+</li>
+<li><a href="#Writer"><code>pub struct Writer { ... }</code></a></li>
+<li><a href="#Encode"><code>pub interface Encode { ... }</code></a></li>
+<li><a href="#Decode"><code>pub interface Decode { ... }</code></a></li>
+</ul>
+<h2>Constants</h2>
+<h3 id="max_depth"><a href="#max_depth">let max_depth</a></h3>
+<pre>pub let max_depth: size = 128</pre>
+<p>The deepest nesting of tables and arrays that parse accepts, the
+document itself counting as 0. Far more than configuration has, and
+shallow enough for the recursion that drops, copies and encodes a
+Value.</p>
+<h2>Functions</h2>
+<h3 id="table"><a href="#table">fn table</a></h3>
+<pre>pub fn table() -&gt; <a href="#Table">Table</a></pre>
+<p>An empty Table.</p>
+<h3 id="parse"><a href="#parse">fn parse</a></h3>
+<pre>pub fn parse(s: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Value">Value</a>, <a href="#Error">Error</a>]</pre>
+<p>Parses a TOML document into the Table it defines. Never panics,
+whatever the text.</p>
+<h3 id="encode"><a href="#encode">fn encode</a></h3>
+<pre>pub fn encode[T: fields[int | i64 | f64 | bool | string | <a href="#Value">Value</a> | <a href="#Datetime">Datetime</a> | <a href="time.html#Date">time.Date</a> | <a href="time.html#Day">time.Day</a> | <a href="#Encode">Encode</a> | <a href="prelude.html#Option">Option</a>[E: <a href="#Encode">Encode</a>] | <a href="prelude.html#List">List</a>[E: <a href="#Encode">Encode</a>] | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#Option">Option</a>[<a href="time.html#Date">time.Date</a>] | <a href="prelude.html#Option">Option</a>[<a href="time.html#Day">time.Day</a>] | <a href="prelude.html#List">List</a>[int] | <a href="prelude.html#List">List</a>[i64] | <a href="prelude.html#List">List</a>[f64] | <a href="prelude.html#List">List</a>[bool] | <a href="prelude.html#List">List</a>[string]]](v: T) -&gt; string</pre>
+<p>The TOML document for v: its fields as keys, each named by its toml
+tag or its own name, a tag of &#34;-&#34; leaving it out.</p>
+<h3 id="encode_to"><a href="#encode_to">fn encode_to</a></h3>
+<pre>pub fn encode_to[T: fields[int | i64 | f64 | bool | string | <a href="#Value">Value</a> | <a href="#Datetime">Datetime</a> | <a href="time.html#Date">time.Date</a> | <a href="time.html#Day">time.Day</a> | <a href="#Encode">Encode</a> | <a href="prelude.html#Option">Option</a>[E: <a href="#Encode">Encode</a>] | <a href="prelude.html#List">List</a>[E: <a href="#Encode">Encode</a>] | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#Option">Option</a>[<a href="time.html#Date">time.Date</a>] | <a href="prelude.html#Option">Option</a>[<a href="time.html#Day">time.Day</a>] | <a href="prelude.html#List">List</a>[int] | <a href="prelude.html#List">List</a>[i64] | <a href="prelude.html#List">List</a>[f64] | <a href="prelude.html#List">List</a>[bool] | <a href="prelude.html#List">List</a>[string]]](v: T, out: mut <a href="#Writer">Writer</a>)</pre>
+<p>encode, written into out as the body of the table it is in.</p>
+<h3 id="decode"><a href="#decode">fn decode</a></h3>
+<pre>pub fn decode[T: fields[int | i64 | f64 | bool | string | <a href="#Value">Value</a> | <a href="#Datetime">Datetime</a> | <a href="time.html#Date">time.Date</a> | <a href="time.html#Day">time.Day</a> | <a href="#Decode">Decode</a> | <a href="prelude.html#Option">Option</a>[E: <a href="#Decode">Decode</a>] | <a href="prelude.html#List">List</a>[E: <a href="#Decode">Decode</a>] | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#Option">Option</a>[<a href="time.html#Date">time.Date</a>] | <a href="prelude.html#Option">Option</a>[<a href="time.html#Day">time.Day</a>] | <a href="prelude.html#List">List</a>[int] | <a href="prelude.html#List">List</a>[i64] | <a href="prelude.html#List">List</a>[f64] | <a href="prelude.html#List">List</a>[bool] | <a href="prelude.html#List">List</a>[string]]](text: string) -&gt; <a href="prelude.html#Result">Result</a>[T, <a href="#Error">Error</a>]</pre>
+<p>The T that the TOML document text describes: parse, then from_value.</p>
+<h3 id="from_value"><a href="#from_value">fn from_value</a></h3>
+<pre>pub fn from_value[T: fields[int | i64 | f64 | bool | string | <a href="#Value">Value</a> | <a href="#Datetime">Datetime</a> | <a href="time.html#Date">time.Date</a> | <a href="time.html#Day">time.Day</a> | <a href="#Decode">Decode</a> | <a href="prelude.html#Option">Option</a>[E: <a href="#Decode">Decode</a>] | <a href="prelude.html#List">List</a>[E: <a href="#Decode">Decode</a>] | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#Option">Option</a>[<a href="time.html#Date">time.Date</a>] | <a href="prelude.html#Option">Option</a>[<a href="time.html#Day">time.Day</a>] | <a href="prelude.html#List">List</a>[int] | <a href="prelude.html#List">List</a>[i64] | <a href="prelude.html#List">List</a>[f64] | <a href="prelude.html#List">List</a>[bool] | <a href="prelude.html#List">List</a>[string]]](v: <a href="#Value">Value</a>) -&gt; <a href="prelude.html#Result">Result</a>[T, <a href="#Error">Error</a>]</pre>
+<p>The T that a Table describes, each field from the key its toml tag or
+its own name names. A key that is missing or of another type is a
+Mismatch that names its path from v, &#34;owner.dob&#34;, and its line.</p>
+<h2>Types</h2>
+<h3 id="Value"><a href="#Value">enum Value</a></h3>
+<pre>pub enum Value {
+    /// A string, unescaped. Parsed, it is valid UTF-8.
+    String(string)
+    /// An integer: TOML&#39;s are 64-bit.
+    Integer(i64)
+    /// A float, including inf and nan.
+    Float(f64)
+    /// `true` or `false`.
+    Bool(bool)
+    /// One of TOML&#39;s four date and time types.
+    Datetime(<a href="#Datetime">Datetime</a>)
+    /// The elements in order. TOML 1.0 lets them be of mixed types.
+    Array(<a href="prelude.html#List">List</a>[<a href="#Value">Value</a>])
+    /// The keys and their values, in the order the document gives them.
+    Table(<a href="#Table">Table</a>)
+}</pre>
+<p>One TOML value.</p>
+<h4 id="Value.get"><a href="#Value.get">fn (Value) get</a></h4>
+<div class="method">
+<pre>pub fn (v: <a href="#Value">Value</a>) get(key: string) -&gt; borrow <a href="prelude.html#Option">Option</a>[<a href="#Value">Value</a>]</pre>
+<p>The value of key in a Table, or None for anything else.</p>
+</div>
+<h4 id="Value.at"><a href="#Value.at">fn (Value) at</a></h4>
+<div class="method">
+<pre>pub fn (v: <a href="#Value">Value</a>) at(i: size) -&gt; borrow <a href="prelude.html#Option">Option</a>[<a href="#Value">Value</a>]</pre>
+<p>The element of an Array, or None for anything else.</p>
+</div>
+<h4 id="Value.len"><a href="#Value.len">fn (Value) len</a></h4>
+<div class="method">
+<pre>pub fn (v: <a href="#Value">Value</a>) len() -&gt; size</pre>
+<p>The number of elements or keys; 0 for anything else.</p>
+</div>
+<h4 id="Value.as_string"><a href="#Value.as_string">fn (Value) as_string</a></h4>
+<div class="method">
+<pre>pub fn (v: <a href="#Value">Value</a>) as_string() -&gt; <a href="prelude.html#Option">Option</a>[string]</pre>
+<p>A copy of the text of a String; None for anything else.</p>
+</div>
+<h4 id="Value.as_int"><a href="#Value.as_int">fn (Value) as_int</a></h4>
+<div class="method">
+<pre>pub fn (v: <a href="#Value">Value</a>) as_int() -&gt; <a href="prelude.html#Option">Option</a>[i64]</pre>
+<p>The value of an Integer; None for anything else, a Float included.</p>
+</div>
+<h4 id="Value.as_float"><a href="#Value.as_float">fn (Value) as_float</a></h4>
+<div class="method">
+<pre>pub fn (v: <a href="#Value">Value</a>) as_float() -&gt; <a href="prelude.html#Option">Option</a>[f64]</pre>
+<p>The value of a Float, or of an Integer that an f64 holds exactly;
+None for anything else.</p>
+</div>
+<h4 id="Value.as_bool"><a href="#Value.as_bool">fn (Value) as_bool</a></h4>
+<div class="method">
+<pre>pub fn (v: <a href="#Value">Value</a>) as_bool() -&gt; <a href="prelude.html#Option">Option</a>[bool]</pre>
+<p>The value of a Bool; None for anything else.</p>
+</div>
+<h4 id="Value.as_datetime"><a href="#Value.as_datetime">fn (Value) as_datetime</a></h4>
+<div class="method">
+<pre>pub fn (v: <a href="#Value">Value</a>) as_datetime() -&gt; <a href="prelude.html#Option">Option</a>[<a href="#Datetime">Datetime</a>]</pre>
+<p>The value of a Datetime; None for anything else.</p>
+</div>
+<h4 id="Value.encode"><a href="#Value.encode">fn (Value) encode</a></h4>
+<div class="method">
+<pre>pub fn (v: <a href="#Value">Value</a>) encode() -&gt; string</pre>
+<p>The TOML document for a Table, or the TOML text of any other value
+on one line. Parsing the document gives the Table back: keys in the
+same order, values of the same types.</p>
+</div>
+<h3 id="Table"><a href="#Table">struct Table</a></h3>
+<pre>pub struct Table {
+    // private fields omitted
+}</pre>
+<p>The keys of a table and their values, in order, with a lookup by
+key. Build one with table() and insert().</p>
+<h4 id="Table.insert"><a href="#Table.insert">fn (Table) insert</a></h4>
+<div class="method">
+<pre>pub fn (t: mut <a href="#Table">Table</a>) insert(key: string, v: own <a href="#Value">Value</a>)</pre>
+<p>Sets key to v: in its place when the table has it, else last.</p>
+</div>
+<h4 id="Table.get"><a href="#Table.get">fn (Table) get</a></h4>
+<div class="method">
+<pre>pub fn (t: <a href="#Table">Table</a>) get(key: string) -&gt; borrow <a href="prelude.html#Option">Option</a>[<a href="#Value">Value</a>]</pre>
+<p>The value of key, or None.</p>
+</div>
+<h4 id="Table.len"><a href="#Table.len">fn (Table) len</a></h4>
+<div class="method">
+<pre>pub fn (t: <a href="#Table">Table</a>) len() -&gt; size</pre>
+<p>The number of keys.</p>
+</div>
+<h4 id="Table.keys"><a href="#Table.keys">fn (Table) keys</a></h4>
+<div class="method">
+<pre>pub fn (t: <a href="#Table">Table</a>) keys() -&gt; <a href="prelude.html#List">List</a>[string]</pre>
+<p>The keys, in order.</p>
+</div>
+<h4 id="Table.line"><a href="#Table.line">fn (Table) line</a></h4>
+<div class="method">
+<pre>pub fn (t: <a href="#Table">Table</a>) line(key: string) -&gt; size</pre>
+<p>The line of the document that defines key, from 1; 0 when the table
+was not parsed or has no such key.</p>
+</div>
+<h4 id="Table.encode"><a href="#Table.encode">fn (Table) encode</a></h4>
+<div class="method">
+<pre>pub fn (t: <a href="#Table">Table</a>) encode() -&gt; string</pre>
+<p>The TOML document for t.</p>
+</div>
+<h3 id="Kind"><a href="#Kind">enum Kind</a></h3>
+<pre>pub enum Kind {
+    /// A date, a time and an offset: 1979-05-27T07:32:00Z.
+    Offset
+    /// A date and a time, with no offset: 1979-05-27T07:32:00.
+    Local
+    /// A date alone: 1979-05-27.
+    LocalDate
+    /// A time of day alone: 07:32:00.
+    LocalTime
+}</pre>
+<p>Which of TOML&#39;s date and time types a Datetime is.</p>
+<h3 id="Datetime"><a href="#Datetime">struct Datetime</a></h3>
+<pre>pub struct Datetime {
+    /// Which of the four types this is.
+    pub kind: <a href="#Kind">Kind</a>
+    /// The fields, as a time.Date.
+    pub date: <a href="time.html#Date">time.Date</a>
+}</pre>
+<p>A TOML date or time. date holds its fields: the year, month and day
+are 0 for a LocalTime, the time 0 for a LocalDate, and the offset 0
+unless kind is Offset.</p>
+<h4 id="Datetime.format"><a href="#Datetime.format">fn (Datetime) format</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Datetime">Datetime</a>) format() -&gt; string</pre>
+<p>The Datetime as TOML writes it, in its own kind: a LocalDate stays a
+date, 1979-05-27.</p>
+</div>
+<h3 id="Error"><a href="#Error">enum Error</a></h3>
+<pre>pub enum Error {
+    /// What was wrong, and where it was noticed: the line and the column
+    /// from 1, the column in characters, and the byte offset.
+    Syntax(line: size, column: size, at: size, msg: string)
+    /// An array or a table at that place would be nested deeper than
+    /// limit.
+    TooDeep(line: size, column: size, at: size, limit: size)
+    /// The text is TOML, and not of the type decode wants: the path of
+    /// the key, &#34;servers[1].port&#34;, the line it is defined on (0 when not
+    /// known), and what is wrong.
+    Mismatch(path: string, line: size, msg: string)
+}</pre>
+<p>Why a text is not TOML, or not the type decode was asked for.</p>
+<h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
+<p>The error as one line: &#34;toml: line 3, column 7: MSG&#34;.</p>
+</div>
+<h3 id="Writer"><a href="#Writer">struct Writer</a></h3>
+<pre>pub struct Writer {
+    // private fields omitted
+}</pre>
+<p>What encode writes into: the text, and the path of the table it is
+in, which a nested table&#39;s header is written from.</p>
+<h3 id="Encode"><a href="#Encode">interface Encode</a></h3>
+<pre>pub interface Encode {
+    /// Writes the value as the body of the table out is in.
+    fn encode_toml(out: mut <a href="#Writer">Writer</a>)
+}</pre>
+<p>A type that writes itself as a TOML table, which encode then takes as
+a field: fn (o: Owner) encode_toml(out: mut toml.Writer) { toml.encode_to(o, &amp;out) }.</p>
+<h3 id="Decode"><a href="#Decode">interface Decode</a></h3>
+<pre>pub interface Decode {
+    /// The value v describes, or a Mismatch whose path is from v.
+    fn Self.decode_toml(v: <a href="#Value">Value</a>) -&gt; <a href="prelude.html#Result">Result</a>[Self, <a href="#Error">Error</a>]
+}</pre>
+<p>A type that reads itself from a Value, which decode then takes as a
+field: fn Owner.decode_toml(v: toml.Value) -&gt; Result[Owner, toml.Error] { return toml.from_value(v) }.</p>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

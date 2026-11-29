@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>crypto/aeskw · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../for-you.html">Your job</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package aeskw</h1>
+<p><code>import &quot;crypto/aeskw&quot;</code></p>
+<p>AES key wrap (RFC 3394) and AES key wrap with padding (RFC 5649):
+a key, or any short secret, encrypted and authenticated under a
+key-encryption key, deterministically, with no nonce.</p>
+<pre><code>let wrapped = aeskw.wrap(kek, key)?          // key: 16 bytes or more, a multiple of 8
+let key = aeskw.unwrap(kek, wrapped)?
+let wrapped = aeskw.wrap_pad(kek, secret)?   // secret: 1 byte or more
+let secret = aeskw.unwrap_pad(kek, wrapped)?</code></pre>
+<p>The key-encryption key is an AES key of 16, 24 or 32 bytes. <code>wrap</code>
+takes what RFC 3394 does, a whole number of 64-bit blocks and at
+least two, and returns 8 bytes more; <code>wrap_pad</code> takes any length from
+1 byte up and returns it padded to a multiple of 8, and 8 bytes more.
+The two are not interchangeable: their check values differ, and each
+unwrap refuses the other&#39;s output. A wrapped value that is not what
+the wrap made under the same key is <code>Integrity</code>, and nothing it
+decrypted is returned.</p>
+<p>Key wrap is for keys: it is deterministic, so the same key wrapped
+twice under one key-encryption key gives the same output, which says
+that the two are equal. That is what it is for, and why it needs no
+nonce; it is not a way to encrypt data, for which see <code>aesgcm</code>.</p>
+<p>Timing: AES is the <code>aes</code> package&#39;s, the processor&#39;s instructions or
+its constant-time bitsliced code. The checks of an unwrap, the check
+value and, for the padded form, the length it carries and the zeros
+of the padding, are gathered in one word without a branch on what
+was decrypted, so the time taken does not say which of them failed;
+that one failed is the answer, and the length of what is returned is
+public. The keys and what is wrapped are strings and are not wiped
+from memory.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#wrap"><code>pub fn wrap(kek: string, key: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#unwrap"><code>pub fn unwrap(kek: string, wrapped: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#wrap_pad"><code>pub fn wrap_pad(kek: string, secret: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#unwrap_pad"><code>pub fn unwrap_pad(kek: string, wrapped: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#Error"><code>pub enum Error { ... }</code></a>
+<ul>
+<li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Functions</h2>
+<h3 id="wrap"><a href="#wrap">fn wrap</a></h3>
+<pre>pub fn wrap(kek: string, key: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>The key wrapped under kek (RFC 3394): key is 16 bytes or more and a
+multiple of 8, and the result is 8 bytes longer, in time that depends
+on the length of the key alone.</p>
+<h3 id="unwrap"><a href="#unwrap">fn unwrap</a></h3>
+<pre>pub fn unwrap(kek: string, wrapped: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>The key that wrap wrapped under kek, or Integrity, in time that does
+not depend on what the wrapped value decrypts to.</p>
+<h3 id="wrap_pad"><a href="#wrap_pad">fn wrap_pad</a></h3>
+<pre>pub fn wrap_pad(kek: string, secret: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>secret wrapped under kek with padding (RFC 5649): secret is 1 byte
+or more, and the result is its length rounded up to a multiple of 8,
+plus 8, in time that depends on the length of the secret alone.</p>
+<h3 id="unwrap_pad"><a href="#unwrap_pad">fn unwrap_pad</a></h3>
+<pre>pub fn unwrap_pad(kek: string, wrapped: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>The secret that wrap_pad wrapped under kek, or Integrity, in time
+that does not depend on what the wrapped value decrypts to nor on
+which of its checks failed.</p>
+<h2>Types</h2>
+<h3 id="Error"><a href="#Error">enum Error</a></h3>
+<pre>pub enum Error {
+    /// The key-encryption key is not 16, 24 or 32 bytes; `got` is its
+    /// length.
+    KeyLength(got: size)
+    /// The input is not a length the operation takes: for `wrap`, 16
+    /// bytes or more and a multiple of 8; for `wrap_pad`, 1 byte or
+    /// more; for the unwraps, what the wraps return. `got` is its
+    /// length.
+    InputLength(got: size)
+    /// The wrapped value is not one the wrap made under this key: the
+    /// key, the form or the value is wrong. Which check failed is not
+    /// said.
+    Integrity
+}</pre>
+<p>What wrapping or unwrapping refused.</p>
+<h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
+<p>A sentence that says what went wrong.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

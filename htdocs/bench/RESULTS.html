@@ -44,6 +44,38 @@ Machine: Apple M4 Pro, 64 GiB, macOS (Darwin 25.6). Toolchains: Apple clang
 <p>Compile time is a cold build (fresh <code>GOCACHE</code> for Go, single <code>rustc -O</code>
 invocation, <code>cc -O2</code>). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from <code>/usr/bin/time -l</code>.</p>
+<h2 id="2026-11-29-crypto-aes-gcm-on-512-bit-registers"><a href="#2026-11-29-crypto-aes-gcm-on-512-bit-registers">2026-11-29, crypto: AES-GCM on 512-bit registers</a></h2>
+<p>#456 step 1 (docs/hwcrypto.md, step 8): AES-CTR on VAES and GHASH on
+VPCLMULQDQ, sixteen blocks a turn on four zmm registers, or eight ymm
+where the CPU has no AVX-512. <code>bench/crypto/run.py --runs 5 --ms 300</code>,
+AMD Ryzen AI Max+ 395, Linux, gcc 16.2, load average 5 rising to 23 by
+the end, then the same with <code>DEOX_CPU=-avx512</code>, the 256-bit kernels:</p>
+<table>
+<thead>
+<tr><th>algorithm</th><th style="text-align:right">size</th><th style="text-align:right">OpenSSL (MB/s)</th><th style="text-align:right">C backend (MB/s)</th><th style="text-align:right">LLVM backend (MB/s)</th><th style="text-align:right">OpenSSL / C</th><th style="text-align:right">256-bit C backend (MB/s)</th><th style="text-align:right">256-bit LLVM backend (MB/s)</th></tr>
+</thead>
+<tbody>
+<tr><td>AES-128-GCM seal</td><td style="text-align:right">64 B</td><td style="text-align:right">843.6</td><td style="text-align:right">136.3</td><td style="text-align:right">104.2</td><td style="text-align:right">6.2×</td><td style="text-align:right">138.5</td><td style="text-align:right">112.6</td></tr>
+<tr><td>AES-128-GCM seal</td><td style="text-align:right">1 KiB</td><td style="text-align:right">7,937.5</td><td style="text-align:right">1,772.9</td><td style="text-align:right">1,632.1</td><td style="text-align:right">4.5×</td><td style="text-align:right">1,706.5</td><td style="text-align:right">1,648.0</td></tr>
+<tr><td>AES-128-GCM seal</td><td style="text-align:right">16 KiB</td><td style="text-align:right">24,901.2</td><td style="text-align:right">7,605.6</td><td style="text-align:right">7,497.6</td><td style="text-align:right">3.3×</td><td style="text-align:right">5,788.7</td><td style="text-align:right">7,122.1</td></tr>
+<tr><td>AES-128-GCM seal</td><td style="text-align:right">1 MiB</td><td style="text-align:right">28,738.8</td><td style="text-align:right">3,980.3</td><td style="text-align:right">2,145.9</td><td style="text-align:right">7.2×</td><td style="text-align:right">3,606.7</td><td style="text-align:right">2,176.0</td></tr>
+<tr><td>AES-256-GCM seal</td><td style="text-align:right">64 B</td><td style="text-align:right">801.5</td><td style="text-align:right">129.3</td><td style="text-align:right">110.2</td><td style="text-align:right">6.2×</td><td style="text-align:right">138.0</td><td style="text-align:right">111.9</td></tr>
+<tr><td>AES-256-GCM seal</td><td style="text-align:right">1 KiB</td><td style="text-align:right">7,369.5</td><td style="text-align:right">1,750.0</td><td style="text-align:right">1,625.0</td><td style="text-align:right">4.2×</td><td style="text-align:right">1,657.5</td><td style="text-align:right">1,580.4</td></tr>
+<tr><td>AES-256-GCM seal</td><td style="text-align:right">16 KiB</td><td style="text-align:right">22,703.2</td><td style="text-align:right">7,346.4</td><td style="text-align:right">7,329.8</td><td style="text-align:right">3.1×</td><td style="text-align:right">5,356.9</td><td style="text-align:right">6,423.9</td></tr>
+<tr><td>AES-256-GCM seal</td><td style="text-align:right">1 MiB</td><td style="text-align:right">25,023.5</td><td style="text-align:right">4,001.0</td><td style="text-align:right">2,130.2</td><td style="text-align:right">6.3×</td><td style="text-align:right">3,405.1</td><td style="text-align:right">2,118.0</td></tr>
+</tbody>
+</table>
+<p>On the 128-bit kernels of the section below the same seal was 1.7 GB/s
+at 16 KiB, 15.7 times behind OpenSSL; it is now 3.3. AES-128 CTR alone
+over 1 MiB runs at 24 to 28 GB/s on the 512-bit kernel under gcc, clang
+and the LLVM backend. What is left is step 2's: OpenSSL interleaves
+the two passes, and <code>seal</code> copies the message more than once, which
+bounds it at 1 MiB, where the copies leave the caches. Two things the
+kernels had to learn, both in their comments: a helper gcc does not
+inline costs a <code>vzeroupper</code> and a call per use, so the counter blocks
+and the loads are written in the kernels; and a helper that is not
+<code>@cpu</code> goes to the LLVM unit under the LLVM backend, away from the
+kernel, which is why its first figures were a third of these.</p>
 <h2 id="2026-11-29-crypto-aes-gcm-on-the-cpus-instructions"><a href="#2026-11-29-crypto-aes-gcm-on-the-cpus-instructions">2026-11-29, crypto: AES-GCM on the CPU's instructions</a></h2>
 <p>docs/hwcrypto.md steps 5 and 6: std/crypto/aes encrypts on AES-NI and
 std/crypto/aesgcm hashes on PCLMULQDQ, four blocks to a reduction. Also

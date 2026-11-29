@@ -34,8 +34,9 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>config-formats.md</b></nav>
 <main>
 <h1 id="yaml-and-toml-a-design-sketch"><a href="#yaml-and-toml-a-design-sketch">YAML and TOML: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. None of "How it would be built" is
-done. It says what <code>std/encoding/toml</code> and <code>std/encoding/yaml</code> read
+<p>Status: a sketch, not a decision. Steps 1 to 3 of "How it would be
+built" are done, and the <em>Done</em> paragraphs of steps 2 and 3 say what
+was built and how it is tested; step 4 is not done. It says what <code>std/encoding/toml</code> and <code>std/encoding/yaml</code> read
 and write, which part of YAML that is and why, where an error points,
 and how <code>@tag("toml", ...)</code> and <code>@tag("yaml", ...)</code> name a struct's
 fields, before either is written.</p>
@@ -353,13 +354,97 @@ each is an error today.</li>
 <h2 id="how-it-would-be-built"><a href="#how-it-would-be-built">How it would be built</a></h2>
 <ol>
 <li><strong>The sketch:</strong> this document.</li>
-<li>**<code>std/encoding/toml</code>:** parse, Value and its methods, encode,
+<li>
+<p>**<code>std/encoding/toml</code>:** parse, Value and its methods, encode,
 typed decode and encode, Datetime, the Writer, the vendored
-toml-test cases, a fuzz target.</li>
-<li>**<code>std/encoding/yaml</code>:** the subset above, parse and parse_all,
+toml-test cases, a fuzz target.</p>
+<p><em>Done.</em> <code>std/encoding/toml</code> has <code>parse</code>, <code>Value</code> with <code>get</code>, <code>at</code>,
+<code>len</code> and the <code>as_</code> methods, <code>Table</code> (<code>table()</code>, <code>insert</code>, <code>get</code>,
+<code>keys</code>, <code>line</code>), <code>Datetime</code> of the four kinds, <code>encode</code> for a Value
+or a Table, and <code>encode[T]</code>, <code>encode_to[T]</code>, <code>decode[T]</code> and
+<code>from_value[T]</code> with the <code>Encode</code> and <code>Decode</code> interfaces and the
+<code>Writer</code>. Where it differs from the sketch above:</p>
+<ul>
+<li>A Value does not carry a position for every node. A Table keeps
+the line each of its keys is defined on (<code>Table.line</code>), and a
+decode error gives the line of the key it names. So <code>Mismatch</code> is
+<code>(path, line, msg)</code>, with the line 0 for a Value built by hand.</li>
+<li><code>Value.encode</code> keeps the order of every key, not only within
+the plain keys. A table's keys are written in order, and only
+the tables and arrays of tables that end it get headers. A table
+followed by a plain key is written inline, because a header would
+move it after that key. A parsed document always has that shape,
+so its tables keep their headers.</li>
+<li>A field that the tag leaves out, other than an Option or a List,
+cannot be decoded, as with json.</li>
+</ul>
+<p>It is tested by the 679 cases toml-test 2.2.0 lists for TOML 1.0.0
+(205 valid, 474 invalid), vendored under
+<code>std/encoding/toml/testdata/toml-test</code> with its licence
+(<code>suite_test.dx</code>). Each valid case must parse to the value its
+<code>.json</code> gives, and parse back to it from what <code>encode</code> writes. Each
+invalid case must be refused. All 679 pass. <code>toml_test.dx</code> holds the
+specification's examples, each invalid rule with its message, error
+positions, the depth limit and the encoder's layout.
+<code>typed_test.dx</code> reads a Cargo.toml into structs, writes it back
+byte for byte, and checks each decode error's path and line. Two
+fuzz targets check that <code>parse</code> never panics and that what <code>encode</code>
+writes reads back to the same Value.</p>
+</li>
+<li>
+<p>**<code>std/encoding/yaml</code>:** the subset above, parse and parse_all,
 Mapping, aliases with their limit, encode, typed decode and encode,
 the vendored yaml-test-suite cases with the list left out, a fuzz
-target.</li>
+target.</p>
+<p><em>Done.</em> <code>std/encoding/yaml</code> has <code>parse</code> and <code>parse_all</code>, <code>Value</code>
+with <code>get</code>, <code>at</code>, <code>len</code>, <code>is_null</code> and the <code>as_</code> methods, <code>Mapping</code>
+(<code>mapping()</code>, <code>insert</code>, <code>get</code>, <code>keys</code>, <code>line</code>), <code>encode</code> and
+<code>encode_all</code>, and <code>encode[T]</code>, <code>to_value[T]</code>, <code>decode[T]</code> and
+<code>from_value[T]</code> with the <code>Encode</code> and <code>Decode</code> interfaces. The
+scanner follows libyaml's and PyYAML's: tokens, with a simple key
+inserted when its colon is found. A recursive-descent parser builds
+the Value from the tokens, copying aliases within the budget. Where
+it differs from the sketch above:</p>
+<ul>
+<li><code>Mismatch</code> is <code>(path, line, msg)</code>, as in TOML. A Mapping keeps the
+line of each key, not a position per node.</li>
+<li>An empty key (<code>: value</code>, or a null one such as <code>!!null : value</code>) is
+refused, as a key names something. The key <code>""</code>, quoted or
+<code>!!str</code>, is a key.</li>
+<li><code>%YAML</code> takes any 1.x version, read as 1.2, as the suite's case
+for 1.3 wants.</li>
+<li><code>Encode</code> is <code>fn to_yaml() -&gt; Value</code>, not a function that writes
+text. A struct is encoded by building its Value and writing that,
+because YAML has no headers to place the way TOML's Writer does.</li>
+<li>A <code>Value</code> field is Null when its key is absent, as an Option is
+None.</li>
+<li>The alias budget is <code>len(text) + 1024</code> nodes for the whole stream.</li>
+</ul>
+<p>It is tested by the 402 cases of yaml-test-suite's data-2022-01-17
+release (<code>suite_test.dx</code>), vendored under
+<code>std/encoding/yaml/testdata/yaml-test-suite</code> with its MIT licence.
+Each case keeps its name (<code>===</code>), <code>in.yaml</code>, <code>in.json</code> and <code>error</code>
+mark. <code>testdata/excluded.txt</code> lists the 64 cases left out, each
+with its rule: a tag beyond the core schema, a directive other than
+<code>%YAML</code>, an explicit key, a key that is not a scalar, an empty key.
+The list was generated from each case's events and text. Of the 244
+cases in the subset, 243 have an <code>in.json</code>. Each must parse to the
+documents of its <code>in.json</code>, and parse back to them from what
+<code>encode_all</code> writes, and the one without must parse. All 94 error
+cases and all 64 cases left out must be refused. All 402 pass.
+<code>yaml_test.dx</code> holds a Kubernetes Deployment, the core schema's
+readings (<code>yes</code>, <code>on</code>, <code>NO</code> and <code>0755</code> among them), block and
+quoted scalars, anchors, the billion laughs refused, documents, each
+left-out feature with its message, error positions, the depth limit
+and the encoder's quoting. <code>typed_test.dx</code> reads a GitHub Actions
+workflow, its <code>on:</code> key included, into structs, writes one back, and
+checks each decode error's path and line. Two fuzz targets check
+that <code>parse_all</code> never panics and that what <code>encode</code> writes reads
+back to the same Value. The second found a string that starts with
+<code>...</code>, which the encoder wrote plain and a reader took for a
+document marker. That string is now quoted, and the input is kept
+in the fuzz corpus.</p>
+</li>
 <li><strong>On the site:</strong> the sysadmin and DevOps sections of
 htdocs/personas.html say what is there, with a snippet, and the
 "not yet a fit" line loses its YAML and TOML.</li>

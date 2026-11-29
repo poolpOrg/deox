@@ -594,10 +594,10 @@ handler in a task scope whose context has the call's deadline and
 is cancelled when the client goes away. A sleeping handler,
 <code>task.check()</code>, and what the handler calls with <code>task.context()</code>
 then end with the call. For that, http2 now stops a streaming
-response's producer when its stream is reset (#448). A cancel
-that comes before the server's first message still reaches the
-handler only at its next send or receive: http2 does not tell a
-<code>StreamHandler</code> of a reset while there is no response yet.</li>
+response's producer when its stream is reset (#448), and tells a
+<code>StreamHandler</code> by its body's <code>ended()</code> when its stream is over,
+before it has any response too (#457). So a client's cancel ends
+a handler that has not sent anything yet.</li>
 <li><strong>gzip.</strong> A client always takes compressed replies, and
 <code>compression = "gzip"</code> compresses its messages. A server takes
 gzip, refuses any other encoding with UNIMPLEMENTED and what it

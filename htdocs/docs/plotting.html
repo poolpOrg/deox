@@ -34,7 +34,9 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>plotting.md</b></nav>
 <main>
 <h1 id="plotting-a-design-sketch"><a href="#plotting-a-design-sketch">Plotting: a design sketch</a></h1>
-<p>Status: a sketch (#460, step 1). Nothing in it is built yet. It is
+<p>Status: steps 1 and 2 of "How it would be built" are done: <code>std/plot</code>
+draws the four kinds of chart as SVG, and step 2's <em>Done</em> paragraph
+says how it is tested. PNG and the notebook are not built yet. It is
 written to find out what deoxlang needs so that someone who has just
 computed something, a column of a frame, a tensor or a list of
 numbers, can look at it without leaving the language: a line, scatter,
@@ -111,11 +113,8 @@ for i in 0..100 {
     xs.push(i as f64 / 10.0)
     ys.push(math.sin(i as f64 / 10.0))
 }
-let c = plot.line(xs, ys)
-    .title("sin x")
-    .x_label("x")
-    .y_label("sin x")
-c.write("sin.svg")?            // or sin.png: chosen by the extension</pre>
+let c = plot.line(xs, ys).title("sin x").x_label("x").y_label("sin x")
+c.write("sin.svg")?            // or sin.png, once step 3 is in: chosen by the extension</pre>
 <p><code>plot.line</code>, <code>plot.scatter</code>, <code>plot.bar</code> and <code>plot.histogram</code> each make
 a <code>Chart</code> with one series. <code>chart.line(xs, ys)</code> and the others add a
 series to a chart that has one already: two lines on one pair of
@@ -129,12 +128,12 @@ given. A NaN in <code>ys</code> breaks the line, as in matplotlib, so a gap in a
 measurement stays a gap.</li>
 <li><strong>Scatter</strong>: <code>scatter(xs: []f64, ys: []f64)</code>. One marker per point:
 a circle by default, or <code>.marker(Marker.Square)</code> and the others, and
-<code>.size(r)</code>.</li>
+<code>.radius(r)</code>.</li>
 <li><strong>Bar</strong>: <code>bar(labels: []string, values: []f64)</code>. A category axis,
 one bar per label, in the order given. Several bar series stand side
 by side in each category. <code>.stacked()</code> piles them up instead.</li>
 <li><strong>Histogram</strong>: <code>histogram(values: []f64, bins: Bins)</code>. <code>Bins</code> is
-<code>Bins.count(n)</code>, <code>Bins.width(w)</code> or <code>Bins.edges(e)</code>, and <code>Bins.auto()</code>
+<code>Bins.Count(n)</code>, <code>Bins.Width(w)</code> or <code>Bins.Edges(e)</code>, and <code>Bins.Auto</code>
 by default, which is the Freedman–Diaconis rule, falling back to
 Sturges' when the interquartile range is zero. A bin is closed on the
 left and open on the right, as NumPy's are, and the last bin is
@@ -171,12 +170,12 @@ that it never depends on how the C library prints a float.</p>
 <h2 id="over-frames-and-tensors"><a href="#over-frames-and-tensors">Over frames and tensors</a></h2>
 <p>The slices are the core API. The adapters are thin:</p>
 <pre class="code" data-lang="dx">let f = frame.read_csv_infer(os.open("runs.csv")?)?
-let c = plot.line_of(f, "step", "loss")?        // Result: the columns are checked at run time
-    .line_of(f, "step", "val_loss")?
-    .y_log()
+// A Result: the columns are checked at run time.
+let c = plot.line_of(f, "step", "loss")?.line_of(f, "step", "val_loss")?.y_log()
 
 let t: Tensor[f64] = ...                          // shape [n] or [n, 2]
-let h = plot.histogram(t.data(), plot.Bins.auto())</pre>
+let h = plot.histogram(t.data(), plot.Bins.Auto)
+let l = plot.line_of_tensor(t)?</pre>
 <ul>
 <li><code>line_of(f: Frame, x: string, y: string)</code>, <code>scatter_of</code> and
 <code>bar_of</code> read two columns. <code>histogram_of</code> reads one. A column of
@@ -194,21 +193,24 @@ input (two slices, two columns, a tensor) cover what the users above
 hold.</p>
 <h2 id="layout-and-text"><a href="#layout-and-text">Layout and text</a></h2>
 <p>A chart has a size in pixels, 640 by 480 by default, set with
-<code>.size(w, h)</code>. In SVG the pixel is the user unit, and in PNG <code>.scale(k)</code>
+<code>.resize(w, h)</code>. In SVG the pixel is the user unit, and in PNG <code>.scale(k)</code>
 multiplies it, 2 for a screen with dense pixels. The plot area is what
 is left after the title, the axis labels, the tick labels and the
 legend are placed. Their sizes come from the text's width.</p>
 <p>Text is the hard part of a chart library, and this sketch keeps it
 small:</p>
 <ul>
-<li><strong>One font</strong>, a sans serif embedded in <code>plot</code>: its advance widths for
-layout, and its outlines for PNG. It is the DejaVu Sans subset for
-Latin-1 and the Greek letters (μ, σ, Δ and the rest), about 40 KB.
-DejaVu's license, the Bitstream Vera license, allows embedding and
-redistribution. Fetching it is a download, which step 3 asks for.
-The SVG names it in its <code>font-family</code>, falling back to <code>sans-serif</code>.
-Its widths are what layout measured, so that a viewer without the
-font still fits the text.</li>
+<li><strong>One font</strong>, Liberation Sans Regular, embedded in <code>plot</code>: its
+advance widths for layout (step 2), and its outlines for PNG (step
+3), for printable ASCII, Latin-1, the Greek letters (μ, σ, Δ and the
+rest) and the minus sign. It is under the SIL Open Font License 1.1,
+which allows embedding and redistribution. It replaces DejaVu Sans,
+which the first draft named, for two reasons: it is metric-compatible
+with Arial and Helvetica, so an SVG viewer that falls back to either
+lays the text out as <code>plot</code> measured it; and it is installed with
+most Linux desktops, so its widths were read without a download.
+The SVG names it first in its <code>font-family</code>, then Arial, Helvetica
+and <code>sans-serif</code>.</li>
 <li><strong>No shaping.</strong> Characters outside the subset are drawn as a box, and
 the SVG keeps them, so a viewer with the font shows them. Right to
 left text is out of scope.</li>
@@ -217,12 +219,13 @@ label of the x axis that would overlap its neighbor is rotated 45°.</li>
 </ul>
 <h2 id="output"><a href="#output">Output</a></h2>
 <ul>
-<li><strong>SVG</strong>: <code>chart.svg() -&gt; string</code>. It is SVG 1.1 text that is the
-same for the same chart: coordinates printed with two decimals by
-<code>plot</code>'s own writer, elements in drawing order, no identifiers drawn
-from a counter or the clock, and no metadata. A line is one <code>&lt;path&gt;</code>
-per run between NaNs, and a scatter is one <code>&lt;circle&gt;</code> per point or
-one <code>&lt;use&gt;</code> of a marker. A chart of a million points is still
+<li><strong>SVG</strong>: <code>chart.svg() -&gt; Result[string, Error]</code>. It is SVG 1.1 text
+that is the same for the same chart: coordinates printed with at
+most two decimals by <code>plot</code>'s own writer, elements in drawing order,
+no identifiers drawn from a counter or the clock, and no metadata.
+The one identifier, the clip path's, is made of the plot area's
+rectangle. A line is one <code>&lt;path&gt;</code> per run between NaNs, and a scatter
+is one element per point. A chart of a million points is still
 written, but slowly. Thinning a series is an open question.</li>
 <li><strong>PNG</strong>: <code>chart.png() -&gt; bytes</code>. An 8-bit RGBA image, drawn by a
 scanline rasterizer with exact area coverage per pixel, in the
@@ -252,10 +255,10 @@ charts, so a frame could show as an HTML table the same way, later.</p>
 <h2 id="errors"><a href="#errors">Errors</a></h2>
 <p>New errors, each with the fix:</p>
 <pre class="code">plot.line: xs has 100 values and ys has 99: a line needs one y for each x
-plot.Chart.y_log: series "loss" has 0 at index 12, which a log axis cannot show; drop the values at or below zero, or keep the axis linear
-plot.line_of: no column "steps" in the frame (it has step, loss, val_loss)
-plot.Chart.write: out.jpg: plot writes .svg and .png
-plot.histogram: all 0 values are NaN: there is nothing to count</pre>
+plot.Chart.y_log: series "loss" has a value at or below 0 at index 12, which a log axis cannot show; drop the values at or below zero, or keep the axis linear
+frame: no column "steps"; the columns are step, loss, val_loss
+plot.Chart.write: out.jpg: plot writes .svg
+plot.histogram: all 4 values are NaN: there is nothing to count</pre>
 <p>The first four are errors in the <code>Result</code> of <code>write</code>, <code>svg</code> and <code>png</code>,
 or of the adapters, and not panics. A chart is often built from data
 that just arrived.</p>
@@ -280,7 +283,8 @@ for a description under it later.</li>
 <p>Each step stands alone, with its own test, and is one pull request:</p>
 <ol>
 <li><strong>This sketch.</strong> <code>docs/plotting.md</code>.</li>
-<li><strong>SVG output for the four kinds.</strong> <code>std/plot</code>: <code>Chart</code>, the
+<li>
+<p><strong>SVG output for the four kinds.</strong> <code>std/plot</code>: <code>Chart</code>, the
 series, the scales, the extended Wilkinson ticks, the layout with
 the font's advance widths, and <code>svg()</code>. Tests: golden SVG files in
 <code>std/plot/testdata</code> for each kind, one with two series and a
@@ -290,10 +294,45 @@ and the steps that the algorithm picks; the adapters over a frame
 read from CSV and a tensor of each shape; and each error above.
 The golden files are checked to parse as XML by <code>TestPlotSvg</code> in
 internal/cgen, with Go's encoding/xml, and viewed by hand once.
-The advance widths go in as a table, before the outlines do.</li>
+The advance widths go in as a table, before the outlines do.</p>
+<p><em>Done.</em> <code>std/plot</code> has <code>Chart</code> and its four kinds (<code>line</code>,
+<code>scatter</code>, <code>bar</code>, <code>histogram</code>, each a function and a method that
+adds a series), the options above as methods that return the chart
+changed, linear and log axes, a category axis for bars, the
+extended Wilkinson ticks (std/plot/ticks.dx), Freedman-Diaconis
+bins, the Okabe-Ito palette, a legend when two series or more have
+one name at least, and <code>svg</code>, <code>write</code> and <code>mime_bundle</code>. The
+adapters are <code>line_of</code>, <code>scatter_of</code>, <code>bar_of</code> and <code>histogram_of</code>
+over a frame, and <code>line_of_tensor</code> and <code>scatter_of_tensor</code>. <code>write</code>
+is in a file of its own, under <code>@build(os != "none")</code>, so the rest of
+<code>plot</code> checks for a kernel's target too. The
+widths of Liberation Sans 2.1.5 are a table read from its <code>hmtx</code>
+(std/plot/font.dx). Labels and coordinates are written digit by
+digit (<code>fixed</code>, <code>num</code>), and the data of the tests comes from an LCG
+and polynomials, so that no libm function stands between a chart
+and its bytes. A scatter's data gets 4% of room on each side, so
+that no marker is cut in half at an edge.</p>
+<p>Tests: std/plot/plot_test.dx compares seven charts with
+std/plot/testdata byte for byte: two lines with a legend, two
+scatters with circles and crosses, bars side by side with a
+negative value, stacked bars of a size given, two histograms (one
+with <code>Bins.Auto</code> and one with <code>Bins.Width</code>), a log axis, and a line
+broken by NaNs and clipped by <code>x_range</code>. They pass under both
+backends, and <code>PLOT_UPDATE=dir deox test std/plot</code> writes them out
+again. The other tests cover the ticks of six ranges (one of a
+single value) and of three log ranges, the writing of numbers, the
+font's widths, the bins and what they drop, each error's message,
+the adapters over a frame read from CSV (a null, a decimal, a
+missing column, a str column) and over a tensor of each shape, and
+<code>format</code> and <code>mime_bundle</code>. <code>TestPlotSvg</code> in internal/cgen reads
+the golden files as XML. They were looked at as PNGs through
+rsvg-convert.</p>
+</li>
 <li><strong>PNG output.</strong> The embedded font's outlines (TrueType <code>glyf</code>,
 quadratic curves flattened to lines), the rasterizer, strokes, and
-the PNG writer. Ask before fetching the font. Tests: golden PNG
+the PNG writer. The outlines are Liberation Sans's <code>glyf</code>, read
+from the copy installed with the system's fonts, as its widths were;
+no download. Tests: golden PNG
 files for the same charts as step 2; the PNG decoded by Go's
 image/png in internal/cgen, to check that it reads and that its
 pixels match a few probes (the background, a bar's fill, the axis
