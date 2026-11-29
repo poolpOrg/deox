@@ -329,8 +329,30 @@ pub fn (t: Tensor[T]) expand(shape: []size) -> Tensor[T] {
 
 /// The tensor converted to element type U, each element as `x as U`
 /// converts it: a float to an integer truncates, and a value U cannot
-/// hold panics.
+/// hold panics. Between f32 and f16 or bf16, in vector lanes.
 pub fn (t: Tensor[T]) to[U: numeric]() -> Tensor[U] {
+    match type T {
+        f16  => {
+            match type U {
+                f32 => return Tensor[U]{ dims: t.dims.copy(), elems: widen_f16(t.elems[..]) }
+                _   => { }
+            }
+        }
+        bf16 => {
+            match type U {
+                f32 => return Tensor[U]{ dims: t.dims.copy(), elems: widen_bf16(t.elems[..]) }
+                _   => { }
+            }
+        }
+        f32  => {
+            match type U {
+                f16  => return Tensor[U]{ dims: t.dims.copy(), elems: narrow_f16(t.elems[..]) }
+                bf16 => return Tensor[U]{ dims: t.dims.copy(), elems: narrow_bf16(t.elems[..]) }
+                _    => { }
+            }
+        }
+        _    => { }
+    }
     let mut elems = List[U].with_capacity(t.elems.len())
     for x in t.elems { elems.push(x as U) }
     return Tensor[U]{ dims: t.dims.copy(), elems: elems }
@@ -436,8 +458,9 @@ pub fn (a: Tensor[T]) add_rows(b: Tensor[T]) -> Tensor[T] {
 /// The product of matrices, [m, k] by [k, n] giving [m, n], or of a
 /// matrix by a vector, [m, k] by [k] giving [m]. Each element is the sum
 /// of its k products in order; for f32 and f64, in vector lanes, with
-/// fma, in the order kernels.dx gives, the same on every target. Panics
-/// when the shapes do not multiply.
+/// fma, in the order kernels.dx gives, the same on every target; for
+/// f16 and bf16, the f32 product of the operands widened, each element
+/// rounded back once. Panics when the shapes do not multiply.
 ///
 /// Example:
 ///     let a = tensor.from[int]([1, 2, 3, 4], [2, 2])
@@ -452,9 +475,17 @@ pub fn (a: Tensor[T]) matmul(b: Tensor[T]) -> Tensor[T] {
     dims.push(m)
     if b.dims.len() == 2 { dims.push(n) }
     match type T {
-        f32 => return Tensor[T]{ dims: dims, elems: matmul_f32(a.elems[..], b.elems[..], m, k, n, b.dims.len() == 1) }
-        f64 => return Tensor[T]{ dims: dims, elems: matmul_f64(a.elems[..], b.elems[..], m, k, n, b.dims.len() == 1) }
-        _   => return Tensor[T]{ dims: dims, elems: matmul_any(a.elems[..], b.elems[..], m, k, n) }
+        f32  => return Tensor[T]{ dims: dims, elems: matmul_f32(a.elems[..], b.elems[..], m, k, n, b.dims.len() == 1) }
+        f64  => return Tensor[T]{ dims: dims, elems: matmul_f64(a.elems[..], b.elems[..], m, k, n, b.dims.len() == 1) }
+        f16  => {
+            let c = matmul_f32(widen_f16(a.elems[..])[..], widen_f16(b.elems[..])[..], m, k, n, b.dims.len() == 1)
+            return Tensor[T]{ dims: dims, elems: narrow_f16(c[..]) }
+        }
+        bf16 => {
+            let c = matmul_f32(widen_bf16(a.elems[..])[..], widen_bf16(b.elems[..])[..], m, k, n, b.dims.len() == 1)
+            return Tensor[T]{ dims: dims, elems: narrow_bf16(c[..]) }
+        }
+        _    => return Tensor[T]{ dims: dims, elems: matmul_any(a.elems[..], b.elems[..], m, k, n) }
     }
 }
 
@@ -477,27 +508,32 @@ fn matmul_any[T: numeric](a: []T, b: []T, m: size, k: size, n: size) -> List[T] 
 // --- Reductions -----------------------------------------------------
 
 /// The sum of the elements, in order; zero for none. For f32 and f64,
-/// in vector lanes, in the order kernels.dx gives.
+/// in vector lanes, in the order kernels.dx gives; for f16 and bf16,
+/// the f32 sum of the elements widened, rounded back once.
 pub fn (t: Tensor[T]) sum() -> T {
     match type T {
-        f32 => return sum_f32(t.elems[..])
-        f64 => return sum_f64(t.elems[..])
-        _   => { }
+        f32  => return sum_f32(t.elems[..])
+        f64  => return sum_f64(t.elems[..])
+        f16  => return sum_f32(widen_f16(t.elems[..])[..]) as f16
+        bf16 => return sum_f32(widen_bf16(t.elems[..])[..]) as bf16
+        _    => { }
     }
     let mut s = T()
     for x in t.elems { s = s + x }
     return s
 }
 
-/// The largest element. Panics on a tensor with none. For f32 and f64
-/// it is computed in vector lanes and passes over a NaN, as math.fmax
-/// does, unless every element is one.
+/// The largest element. Panics on a tensor with none. For f32, f64,
+/// f16 and bf16 it is computed in vector lanes and passes over a NaN,
+/// as math.fmax does, unless every element is one.
 pub fn (t: Tensor[T]) max() -> T {
     if t.elems.len() > 0 {
         match type T {
-            f32 => return max_f32(t.elems[..])
-            f64 => return max_f64(t.elems[..])
-            _   => { }
+            f32  => return max_f32(t.elems[..])
+            f64  => return max_f64(t.elems[..])
+            f16  => return max_f32(widen_f16(t.elems[..])[..]) as f16
+            bf16 => return max_f32(widen_bf16(t.elems[..])[..]) as bf16
+            _    => { }
         }
     }
     return t.elems[t.argmax()]
@@ -630,7 +666,8 @@ pub fn (t: Tensor[T]) relu() -> Tensor[T] {
 /// of the exponentials along the axis, the largest subtracted first so
 /// that none overflows. Each line along the axis sums to one. Along the
 /// last axis of an f32 or f64 tensor, the max, the sum and the division
-/// are in vector lanes and in T, and only the exponentials in f64.
+/// are in vector lanes and in T, and only the exponentials in f64; an
+/// f16 or bf16 tensor's is the f32 one's of it widened, rounded back.
 pub fn (t: Tensor[T]) softmax(axis: size) -> Tensor[T] {
     check_axis("softmax", t.dims[..], axis)
     let outer = count(t.dims[..axis])
@@ -638,9 +675,11 @@ pub fn (t: Tensor[T]) softmax(axis: size) -> Tensor[T] {
     let inner = count(t.dims[axis + 1..])
     if inner == 1 {
         match type T {
-            f32 => return Tensor[T]{ dims: t.dims.copy(), elems: softmax_f32(t.elems[..], n) }
-            f64 => return Tensor[T]{ dims: t.dims.copy(), elems: softmax_f64(t.elems[..], n) }
-            _   => { }
+            f32  => return Tensor[T]{ dims: t.dims.copy(), elems: softmax_f32(t.elems[..], n) }
+            f64  => return Tensor[T]{ dims: t.dims.copy(), elems: softmax_f64(t.elems[..], n) }
+            f16  => return Tensor[T]{ dims: t.dims.copy(), elems: narrow_f16(softmax_f32(widen_f16(t.elems[..])[..], n)[..]) }
+            bf16 => return Tensor[T]{ dims: t.dims.copy(), elems: narrow_bf16(softmax_f32(widen_bf16(t.elems[..])[..], n)[..]) }
+            _    => { }
         }
     }
     let mut elems = List[T].with_capacity(t.elems.len())

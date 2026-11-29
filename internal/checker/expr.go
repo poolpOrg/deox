@@ -467,7 +467,13 @@ func (c *Checker) assignTo(op *operand, want types.Type, what string, pos token.
 	}
 	hint, handled := c.literalHint(op, want)
 	if handled {
-		c.errorf(pos, "%s", hint)
+		if hint == "" {
+			n := want.(*types.Named)
+			fn := n.Origin().AssocFunc("from_literal")
+			c.literalOf(op, n, fn, c.literalShape(fn.Sig.Params[0].Type))
+		} else {
+			c.errorf(pos, "%s", hint)
+		}
 		return want
 	}
 	if hint == "" && !op.isUntyped() {
@@ -715,6 +721,16 @@ func (c *Checker) assignable(op *operand, want types.Type) bool {
 	if elem := types.SecretElem(want); elem != nil && types.Identical(op.typ, elem) {
 		return true
 	}
+	// So is an array of them, which is copied: [32]u8 where a
+	// [32]Secret[u8] is wanted. Not a slice, which views memory that
+	// stays public.
+	if wa, ok := want.(*types.Array); ok {
+		if oa, ok := op.typ.(*types.Array); ok && wa.LenParam == nil && oa.LenParam == nil && wa.Len == oa.Len {
+			if elem := types.SecretElem(wa.Elem); elem != nil && types.Identical(oa.Elem, elem) {
+				return true
+			}
+		}
+	}
 	// A mutable raw pointer may be used where an immutable one is wanted.
 	if wp, ok := want.(*types.Ptr); ok {
 		if op.rawPtr && types.Identical(wp.Elem, op.typ) && (!wp.Mut || op.mutable) {
@@ -926,6 +942,13 @@ func (c *Checker) ident(e *ast.Ident, want types.Type) *operand {
 	c.info.Uses[e] = obj
 	switch o := obj.(type) {
 	case *types.Var:
+		if o.Type == nil && c.lens != nil && len(c.lens.stack) > 0 {
+			// A body checked early for a const that is a length reads a
+			// value its own pass has not reached (evallen.go).
+			if vd, p := c.valueDeclOf(o); vd != nil {
+				c.ensureValue(p, vd)
+			}
+		}
 		if o.Type == nil {
 			c.errorf(e.At, "%s is used before its declaration is complete", e.Name)
 			return c.invalidOp(e.At)
@@ -1700,7 +1723,7 @@ func (c *Checker) sameType(x, y *operand, e *ast.BinaryExpr) (types.Type, bool) 
 	case xu:
 		if !types.Representable(xb, y.typ) {
 			if hint, handled := c.literalHint(x, y.typ); handled {
-				c.errorf(x.pos, "%s", hint)
+				c.errorf(x.pos, "%s", besideHint(hint, x, y.typ))
 			} else if len(xb.Unit) > 0 && types.IsNumeric(y.typ) {
 				c.errorf(e.At, "%s", c.unitMismatch(e.Op, x.typ, y.typ))
 			} else {
@@ -1713,7 +1736,7 @@ func (c *Checker) sameType(x, y *operand, e *ast.BinaryExpr) (types.Type, bool) 
 	case yu:
 		if !types.Representable(yb, x.typ) {
 			if hint, handled := c.literalHint(y, x.typ); handled {
-				c.errorf(y.pos, "%s", hint)
+				c.errorf(y.pos, "%s", besideHint(hint, y, x.typ))
 			} else if len(yb.Unit) > 0 && types.IsNumeric(x.typ) {
 				c.errorf(e.At, "%s", c.unitMismatch(e.Op, x.typ, y.typ))
 			} else {
@@ -2673,6 +2696,7 @@ func (c *Checker) typeArg(ix ast.Expr) types.Type {
 			if !ok {
 				c.errorf(a.Pos(), "the constant %s is not a size", a.Lit)
 			}
+			c.info.Types[a] = types.Typ[types.Size] // for hover
 			return &types.ConstValue{Val: v}
 		}
 		c.errorf(a.Pos(), "a type argument must be a type or an integer constant")
@@ -4182,6 +4206,8 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 		}
 		if !types.IsTrivial(op.typ) {
 			c.errorf(op.pos, "cannot pass a value of type %s in the variadic part of %s: C takes only values with C's representation", op.typ, name)
+		} else if b, ok := types.Underlying(op.typ).(*types.Basic); ok && b.IsHalf() {
+			c.errorf(op.pos, "cannot pass %s, %s, in the variadic part of %s, where C promotes a 16-bit float to a double: write %s as f64", exprString(x), b, name, exprString(x))
 		}
 	}
 	if callee.fn != nil && callee.recv != nil && callee.fn.Pkg != nil && callee.fn.Pkg.Name == "prelude" {
@@ -5065,11 +5091,12 @@ func (c *Checker) arrayLit(e *ast.ArrayLit, want types.Type) *operand {
 	var elem types.Type
 	var length int64 = -1
 	var lenParam *types.TypeParam
+	var pending *types.PendingLen
 	if e.Type != nil {
 		t := c.typeOf(e.Type, c.fn.scope)
 		switch u := t.(type) {
 		case *types.Array:
-			elem, length, lenParam = u.Elem, u.Len, u.LenParam
+			elem, length, lenParam, pending = u.Elem, u.Len, u.LenParam, u.Pending
 		case *types.Slice:
 			c.errorf(e.At, "a slice is a borrow and cannot be built from a literal; use an array or a List")
 			return c.invalidOp(e.At)
@@ -5158,6 +5185,13 @@ func (c *Checker) arrayLit(e *ast.ArrayLit, want types.Type) *operand {
 	}
 	if length < 0 {
 		length = int64(len(e.Elems))
+	}
+	if pending != nil {
+		// A length still being computed: only in the cycle that a
+		// length's const reports (evallen.go).
+		a := &types.Array{Elem: elem, Pending: pending}
+		pending.Arrays = append(pending.Arrays, a)
+		return &operand{mode: value, typ: a, pos: e.At}
 	}
 	if e.Type == nil {
 		return &operand{mode: value, typ: literalType(want, &types.Array{Len: length, Elem: elem}), pos: e.At}

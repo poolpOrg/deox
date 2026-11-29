@@ -156,6 +156,8 @@ var valuesWant = []string{
 	`speed = 2.5 meter/second`,
 	`letter = 'x'`,
 	`small = 200`,
+	`half = 0.0999756`,
+	`brain = 0.100098`,
 }
 
 // TestGDBValues checks the pretty-printers: every kind of value, as the
@@ -540,7 +542,7 @@ func TestLLDBLLVM(t *testing.T) {
 // one, and a panic trace with files and lines.
 func TestGDBLLVM(t *testing.T) {
 	bin, src := typesProgramLLVM(t)
-	if trace := runPanic(t, bin, nil); !strings.Contains(trace, "panic: shadow\n  at main.main ("+src+":158)\n") {
+	if trace := runPanic(t, bin, nil); !strings.Contains(trace, "panic: shadow\n  at main.main ("+src+":160)\n") {
 		t.Errorf("the panic trace of the debug build does not name the line of the panic:\n%s", trace)
 	}
 	out := gdbBatch(t, bin, nil,
@@ -560,12 +562,12 @@ func TestGDBLLVM(t *testing.T) {
 		}
 	}
 	wantMatches(t, out,
-		`^#1 +0x[0-9a-f]+ in main\.main \(\) at .*dbgtypes\.dx:152$`,
+		`^#1 +0x[0-9a-f]+ in main\.main \(\) at .*dbgtypes\.dx:154$`,
 		`^\* 1 +running on worker [0-9]+ \(thread [0-9]+\) +main\.tasks at dbgtypes\.dx:[0-9]+$`,
 		`^  5 +parked: select on 2 channel operations +main\.chooser at dbgtypes\.dx:[0-9]+$`,
 		// A parked task's frames have their arguments too.
-		`^#[0-9]+ +0x[0-9a-f]+ in main\.chooser \(a=chan\(len 0, cap 0, 1 task receiving\), b=chan\(.*\)\) at .*dbgtypes\.dx:126$`,
-		`^#[0-9]+ +0x[0-9a-f]+ in <spawn [0-9]+> \(\) at .*dbgtypes\.dx:140$`,
+		`^#[0-9]+ +0x[0-9a-f]+ in main\.chooser \(a=chan\(len 0, cap 0, 1 task receiving\), b=chan\(.*\)\) at .*dbgtypes\.dx:128$`,
+		`^#[0-9]+ +0x[0-9a-f]+ in <spawn [0-9]+> \(\) at .*dbgtypes\.dx:142$`,
 	)
 	// The C functions that lead into the IR are on the generated file's
 	// own lines, and a backtrace of the program leaves them out.

@@ -33,7 +33,7 @@ func (c *Checker) checkLink(d *ast.LinkDecl) {
 	}
 	switch prefix {
 	case "framework":
-		if t.OS != "darwin" {
+		if !t.IsOS("darwin") {
 			c.errorf(d.At, "link %q: frameworks are macOS's, and this build is for %s; move the line into a file of the package named with _darwin.dx (SPEC §8.5), beside what it declares of %s", d.Lib, t.OS, name)
 		}
 	case "pkg-config":

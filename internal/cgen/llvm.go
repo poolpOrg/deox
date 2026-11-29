@@ -2182,6 +2182,10 @@ func (l *llGen) coerce(v llVal, want types.Type) llVal {
 }
 
 func (l *llGen) expr(e ast.Expr, want types.Type) llVal {
+	if lit := l.g.info.Literals[e]; lit != nil {
+		l.g.literalNotYet(lit)
+		return llVal{t: lit.Type, v: "zeroinitializer"}
+	}
 	if l.g.info.XlTemps[e] {
 		if _, fs := e.(*ast.FString); !fs {
 			// An operand counts a borrow until e has been evaluated.
@@ -4260,18 +4264,18 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	hasResult := rt != nil && !isUnit(rt) && !isNeverT(rt)
 	if l.g.llEligible(fn) {
 		// A direct call in IR.
-		l.noPanicCall(fn)
+		np := l.noPanicCall(fn)
 		if hasResult && !l.isScalar(rt) {
 			out := l.allocaFor(rt, "ret")
-			l.emit("call void @ll_%s(%s)", inst.name, strings.Join(append([]string{"ptr " + out}, args...), ", "))
+			l.emit("call void @ll_%s(%s)%s", inst.name, strings.Join(append([]string{"ptr " + out}, args...), ", "), np)
 			return l.resultVal(rt, out, sig.ResultBorrow)
 		}
 		if hasResult {
 			r := l.tmp()
-			l.emit("%s = call %s @ll_%s(%s)", r, l.scalar(rt), inst.name, strings.Join(args, ", "))
+			l.emit("%s = call %s @ll_%s(%s)%s", r, l.scalar(rt), inst.name, strings.Join(args, ", "), np)
 			return l.scalarResult(rt, r, sig.ResultBorrow)
 		}
-		l.emit("call void @ll_%s(%s)", inst.name, strings.Join(args, ", "))
+		l.emit("call void @ll_%s(%s)%s", inst.name, strings.Join(args, ", "), np)
 		if rt != nil && isNeverT(rt) {
 			l.emit("unreachable")
 			l.deadBlock("after.never")

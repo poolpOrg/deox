@@ -1164,6 +1164,7 @@ pub fn (w: mut Writer[W]) close() -> Result[(), io.Error] {
 }
 
 /// The writer the frame goes to.
+@realtime
 pub fn (w: Writer[W]) sink() -> borrow W {
     return w.dst
 }

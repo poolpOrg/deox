@@ -124,8 +124,9 @@ jobs:
           name: driver
       # gcc and clang (both backends, cross objects); gdb and lldb for
       # the debugger tests; valgrind; musl-tools for the linux-musl
-      # target; the arm64 and riscv64 cross C libraries, lld and
-      # qemu-user-static to build for linux/arm64 and linux/riscv64 and
+      # target; the arm64, riscv64, armhf and i686 cross C libraries,
+      # lld and qemu-user-static to build for linux/arm64, linux/riscv64,
+      # linux/arm and linux/386 and
       # run them; qemu-system-x86, qemu-system-arm and
       # qemu-system-misc with opensbi, riscv64's, to boot TestBoot's
       # kernels; the bare-metal gcc of arm and of riscv, for the libgcc
@@ -140,6 +141,8 @@ jobs:
             gcc clang lld gdb lldb valgrind musl-tools
             gcc-aarch64-linux-gnu libc6-dev-arm64-cross libgcc-13-dev-arm64-cross
             gcc-riscv64-linux-gnu libc6-dev-riscv64-cross libgcc-13-dev-riscv64-cross
+            gcc-arm-linux-gnueabihf libc6-dev-armhf-cross libgcc-13-dev-armhf-cross
+            gcc-i686-linux-gnu libc6-dev-i386-cross libgcc-13-dev-i386-cross libatomic1-i386-cross
             qemu-user-static qemu-system-x86 qemu-system-arm qemu-system-misc opensbi file libssl-dev
             gcc-arm-none-eabi gcc-riscv64-unknown-elf
             clang-20 lld-20 libclang-rt-20-dev-wasm32
@@ -189,7 +192,7 @@ jobs:
           ls -l "$want"
       - name: What is installed
         run: |
-          for tool in cc gcc clang ld.lld wasm-ld gdb lldb valgrind musl-gcc qemu-aarch64-static qemu-riscv64-static qemu-system-x86_64 qemu-system-aarch64 qemu-system-riscv64 qemu-arm-static qemu-riscv32-static arm-none-eabi-gcc riscv64-unknown-elf-gcc aarch64-linux-gnu-gcc riscv64-linux-gnu-gcc file wasmtime wasm-opt wasm-merge node; do
+          for tool in cc gcc clang ld.lld wasm-ld gdb lldb valgrind musl-gcc qemu-aarch64-static qemu-riscv64-static qemu-system-x86_64 qemu-system-aarch64 qemu-system-riscv64 qemu-arm-static qemu-riscv32-static arm-linux-gnueabihf-gcc i686-linux-gnu-gcc arm-none-eabi-gcc riscv64-unknown-elf-gcc aarch64-linux-gnu-gcc riscv64-linux-gnu-gcc file wasmtime wasm-opt wasm-merge node; do
             command -v "$tool"
           done
           clang --version
@@ -296,7 +299,7 @@ jobs:
             command -v "$tool"
           done
           venv="$RUNNER_TEMP/venv"
-          modules='import cryptography, cryptography_vectors, nacl, blake3, argon2, bcrypt, passlib, websockets, h2, hpack, httpx, zlib, pyarrow'
+          modules='import cryptography, cryptography_vectors, nacl, blake3, argon2, bcrypt, passlib, websockets, h2, hpack, httpx, zlib, pyarrow, aioquic'
           if ! "$venv/bin/python3" -I -c "$modules" 2> /dev/null; then
             rm -rf "$venv"
             python3 -m venv "$venv"
@@ -752,6 +755,44 @@ jobs:
             emulator.log
           retention-days: 7
 
+  ios:
+    name: iOS (builds, and the tests in a simulator)
+    # docs/mobile.md, step 5: every example built for ios/arm64 and
+    # iossimulator/arm64 with the runner's Xcode, then std's tests and
+    # the examples' selftests run in an iPhone simulator. It reports
+    # without failing the workflow until it has been seen to pass.
+    runs-on: macos-15
+    timeout-minutes: 90
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/go
+        with:
+          name: ios
+      - name: What is installed
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-path
+          xcrun --sdk iphonesimulator --show-sdk-path
+      - run: scripts/test.sh ci-job ios
+      - name: Boot an iPhone simulator
+        run: |
+          set -eu
+          udid=$(xcrun simctl list devices available | grep -m1 -E '^ +iPhone' | grep -oE '[0-9A-F-]{36}')
+          echo "booting $udid"
+          xcrun simctl bootstatus "$udid" -b
+      - run: scripts/test.sh ci-job ios-simulator
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-ios-log
+          path: |
+            test-*.log
+            selftests-ios.log
+          retention-days: 7
+
   linux-arm64:
     name: Linux arm64 (all but the driver and the backends)
     # GitHub hosts arm64 Linux runners for public repositories. While
@@ -790,7 +831,7 @@ jobs:
   all:
     name: all checks
     if: ${{ always() }}
-    needs: [lint, fast, driver, backends, sdl, macos, windows-cross, windows, linux-arm64, android]
+    needs: [lint, fast, driver, backends, sdl, macos, windows-cross, windows, linux-arm64, android, ios]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

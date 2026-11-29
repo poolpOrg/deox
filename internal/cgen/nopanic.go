@@ -1,7 +1,11 @@
 package cgen
 
 import (
+	"sort"
+	"strconv"
+
 	"github.com/poolpOrg/deox/internal/ast"
+	"github.com/poolpOrg/deox/internal/checker"
 	"github.com/poolpOrg/deox/internal/types"
 )
 
@@ -197,10 +201,15 @@ func (g *Gen) noPanicDirect(inst *fnInst) bool {
 
 // noPanicCall checks, in IR, the bound of a @nopanic body before a
 // function that is not one of them calls it directly: DX_STACK_NEED,
-// with the mask and the margin of the prologue's check.
-func (l *llGen) noPanicCall(fn *types.Func) {
+// with the mask and the margin of the prologue's check. It returns what
+// the call is written with: noinline when the bound is more than a
+// leaf's, since the body inlined into its caller would take its frame
+// in the caller's prologue, before either check, and step over the
+// stack's end before it could panic. A smaller one runs in the margin,
+// as a leaf does, inlined or not.
+func (l *llGen) noPanicCall(fn *types.Func) string {
 	if l.fn.noPanic || !l.g.noPanicFn(fn) {
-		return
+		return ""
 	}
 	need := l.g.noPanicNeed(fn, nil)
 	l.declare("dx_stack_mask", "@dx_stack_mask = external global i64")
@@ -223,4 +232,41 @@ func (l *llGen) noPanicCall(fn *types.Func) {
 	l.emit("call void @dx_stack_overflow()")
 	l.emit("unreachable")
 	l.block(ok)
+	if need > leafBudget {
+		return " noinline"
+	}
+	return ""
+}
+
+// StackBound is the stack an exported @nopanic function and every call
+// under it may use: what its caller, C as an interrupt calls it, must
+// leave below its frame, since nothing on the way checks.
+type StackBound struct {
+	Symbol string // the C symbol, @export's
+	Bytes  int
+}
+
+// StackBounds lists the bounds of the program's exported @nopanic
+// functions (docs/effects.md, "Stacks"), by symbol.
+func StackBounds(info *checker.Info) []StackBound {
+	g := newGen(info)
+	var out []StackBound
+	for _, fn := range info.Funcs {
+		if !g.noPanicFn(fn) || len(fn.Sig.TypeParams) > 0 || (fn.Recv != nil && len(fn.Recv.TypeParams) > 0) {
+			continue
+		}
+		for _, a := range fn.Decl.Attrs {
+			if a.Name == "export" && len(a.Args) == 1 {
+				if lit, ok := a.Args[0].(*ast.BasicLit); ok {
+					sym := lit.Lit // the string's contents
+					if u, err := strconv.Unquote(sym); err == nil {
+						sym = u
+					}
+					out = append(out, StackBound{sym, g.noPanicNeed(fn, nil)})
+				}
+			}
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Symbol < out[j].Symbol })
+	return out
 }

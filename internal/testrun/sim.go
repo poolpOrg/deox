@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -184,7 +185,23 @@ func runSimulated(bin, dir, name string, seeds []uint64, strict bool, env []stri
 			mode = ",strict"
 		}
 		fmt.Fprintf(out, "     rerun: deox test -sched=seed:%d%s %s\n", first.seed, mode, dir)
+		if !first.timedOut {
+			if file, sw, faults := shrink(bin, dir, name, first.seed, strict, env, timeout); file != "" {
+				rel, err := filepath.Rel(dir, file)
+				if err != nil {
+					rel = file
+				}
+				fmt.Fprintf(out, "     shrunk to %d switch%s and %d fault%s: %s\n", sw, plural(sw, "es"), faults, plural(faults, "s"), rel)
+			}
+		}
 	}
+}
+
+func plural(n int, suffix string) string {
+	if n == 1 {
+		return ""
+	}
+	return suffix
 }
 
 // foreignLine begins what a simulated run prints when it called foreign

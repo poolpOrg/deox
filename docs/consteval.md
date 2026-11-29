@@ -636,6 +636,40 @@ In order, each step shipping on its own:
    `internal/checker/checker.go`, `cmd/deox/expandcmd.go`. Test: a
    length from a `const`, a cycle refused, `deox expand` on
    `crc32_of`.
+
+   *Done.* An array length may name a `const` of an integer type, of
+   its package or of an import (`internal/checker/evallen.go`). Where
+   the package's own types and signatures are still being resolved,
+   the array is made with a pending length (`types.Array.Pending`,
+   which `Subst` carries to its copies), and once they are, before
+   any struct is laid out, each pending const is computed and every
+   array of it given its length. Anywhere else the const is computed
+   where it is met. The evaluation checks on demand what it reaches:
+   the const's own declaration, the bodies it calls and the values
+   they read, which their passes then skip (`funcDecl.checked`,
+   `valueDecl.checked`); a body that is being checked when the
+   evaluation calls it, or a length met while its own const is being
+   computed, is a cycle, refused at the length with the chain (`n
+   needs make needs [n]`). A const that is not an integer, a value out
+   of 0 to 2^40 and a `let` are refused with what to write.
+
+   `deox expand PATH NAME` of a const prints `const NAME: T = ...`, the
+   value the compiler computed as source (`internal/expand/constlit.go`):
+   numbers of every width, bools, runes, strings byte by byte with the
+   lexer's escapes, arrays eight to a line, tuples, structs, enums and
+   boxes. A list, a NaN and an infinity have no literal and say so; a
+   `let` is refused with the `const` that would have a value to print.
+
+   Tests: `constlen.dx` sizes a struct's fields, a parameter, a local
+   and a literal by consts, one of which calls a function that reads a
+   `let` declared after it, under both backends;
+   `testdata/err/constlen.dx` refuses a cycle through a struct and a
+   function, one through a function's own body, a string, a `let` and
+   a negative value. `TestExpandConst` expands a tuple of a struct with
+   a string to escape, an enum and an array, writes it back and expands
+   it again to the same text, refuses a `let`, and expands `std/hash`'s
+   `crc32_of`, whose text, put in a program, gives the table's last
+   entry.
 7. **Unicode tables.** `std/unicode` computes its tables at build time
    from the pinned UCD files, moved beside it, read with `@embed` and
    gunzipped by `std/compress/gzip`; it needs step 5, and UCD files for

@@ -706,6 +706,11 @@ func (sn *snapshot) objTargetPlain(obj types.Object, name, cur string) *target {
 		}
 	case *types.VariantName:
 		return sn.variantTarget(o.Enum, o.Variant.Name)
+	case *types.UnitSym:
+		if di := sn.info.Units[o]; di != nil {
+			return sn.declTarget(di, name)
+		}
+		return &target{name: name, code: "unit " + name}
 	}
 	return nil
 }
@@ -997,6 +1002,8 @@ func declNamePos(toks []token.Token, d ast.Decl) (token.Pos, bool) {
 		return nameAfter(toks, d.At, d.Name, token.INTERFACE)
 	case *ast.TypeDecl:
 		return nameAfter(toks, d.At, d.Name, token.TYPE)
+	case *ast.UnitDecl:
+		return nameAfter(toks, d.At, d.Name, token.UNIT)
 	}
 	return token.Pos{}, false
 }

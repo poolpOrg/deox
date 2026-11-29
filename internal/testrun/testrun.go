@@ -76,8 +76,8 @@ type Options struct {
 	// Target is the platform the tests are built for: the host when
 	// zero, wasi/wasm32, whose module wasmtime runs ($DEOX_WASMTIME,
 	// else wasmtime on PATH), against the wasi-libc of Sysroot, or an
-	// android target, built with CC and CFlags and run through adb
-	// (android.go).
+	// android or iossimulator target, built with CC and CFlags and run
+	// through adb or simctl (device.go).
 	Target  target.Target
 	Sysroot string
 
@@ -175,8 +175,8 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 	if opts.Fuzz != "" {
 		return fuzz(opts, dir, info, out)
 	}
-	if opts.Target.Resolve().OS == "android" {
-		return runAndroid(opts, dir, info, out)
+	if t := opts.Target.Resolve(); t.OS == "android" || t.IsOS("ios") {
+		return runOnDevice(opts, dir, info, out)
 	}
 	if opts.Target.IsWasm() {
 		if opts.simulated() {
@@ -348,12 +348,17 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 			continue
 		}
 		res.Names = append(res.Names, name)
-		if len(seeds[name]) > 0 {
-			if simBin == "" {
-				if simBin, err = link("test-sim", "-DDX_SIM"); err != nil {
-					return nil, err
-				}
+		kept := schedCorpus(dir, name)
+		if (len(seeds[name]) > 0 || len(kept) > 0) && simBin == "" {
+			if simBin, err = link("test-sim", "-DDX_SIM"); err != nil {
+				return nil, err
 			}
+		}
+		// The shrunk runs kept for it first (docs/simulation.md, step 7).
+		if len(kept) > 0 && !replayCorpus(simBin, dir, name, kept, opts.SchedStrict, env, timeout, res, out) {
+			continue
+		}
+		if len(seeds[name]) > 0 {
 			runSimulated(simBin, dir, name, seeds[name], opts.SchedStrict, env, timeout, opts.Verbose, res, out)
 			continue
 		}

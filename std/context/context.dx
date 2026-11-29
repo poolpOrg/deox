@@ -8,7 +8,6 @@
 //   ctx.cancel()
 
 @build(os != "none")
-import "sync"
 import "time"
 
 /// Why a context is done.
@@ -31,33 +30,46 @@ pub fn (e: Error) message() -> string {
 /// One node of the tree. A copy is the same context, not a child: make
 /// children with with_cancel, with_deadline and with_timeout.
 pub struct Context {
-    done_ch: chan ()
-    state: sync.AtomicInt
+    node: Node
     deadline_ns: int
 }
 
-fn fresh(deadline_ns: int) -> Context {
-    return Context{ done_ch: chan ()(1), state: sync.atomic(0), deadline_ns: deadline_ns }
-}
+// The node of the context in the runtime's tree of cancellation, which
+// task scopes are made of too (deox.h, dx_scope): cancelling one
+// cancels the tree below it, from the root down, with no task to carry
+// it, and a child made under a node that is done is done at once.
+@builtin @shareable @copyable
+struct Node { }
+
+// root makes a node with no parent; child one under parent.
+@builtin fn root() -> Node
+@builtin fn child(parent: Node) -> Node
+// cancel makes the node and the tree below it done for reason, 1 for
+// Cancelled and 2 for DeadlineExceeded: true for the call that did.
+@builtin fn (n: Node) cancel(reason: int) -> bool
+// reason is 0 while the node is not done, else why it is.
+@builtin fn (n: Node) reason() -> int
+// stop is the channel closed when the node is done.
+@builtin fn (n: Node) stop() -> chan ()
 
 /// A context that is never done on its own: the root of a tree.
 pub fn background() -> Context {
-    return fresh(0)
+    return Context{ node: root(), deadline_ns: 0 }
 }
 
 /// The channel that closes when the context is done: a select arm.
 pub fn (c: Context) done() -> chan () {
-    return c.done_ch.copy()
+    return c.node.stop()
 }
 
 /// Whether the context is done, without waiting.
 pub fn (c: Context) is_done() -> bool {
-    return c.state.load() != 0
+    return c.node.reason() != 0
 }
 
 /// Why the context is done, or None while it is not.
 pub fn (c: Context) err() -> Option[Error] {
-    return match c.state.load() {
+    return match c.node.reason() {
         1 => Some(Cancelled)
         2 => Some(DeadlineExceeded)
         _ => None
@@ -77,10 +89,10 @@ pub fn (c: Context) remaining() -> Option[time.Duration] {
     return Some(time.nanoseconds(if left < 0 { 0 } else { left }))
 }
 
-// finish marks the context done for reason, once: the first caller
-// closes the channel and the rest find it closed.
+// finish marks the context and its children done for reason, once:
+// the first call wins and the rest find it done.
 fn (c: Context) finish(reason: int) {
-    if c.state.compare_swap(0, reason) { close(c.done_ch) }
+    discard c.node.cancel(reason)
 }
 
 /// Marks the context done as Cancelled; later calls do nothing. Every
@@ -89,34 +101,20 @@ pub fn (c: Context) cancel() {
     c.finish(1)
 }
 
-// propagate finishes child when parent is done, with parent's reason,
-// and ends when child is done first.
-fn propagate(parent: own Context, child: own Context) {
-    select {
-        case <-parent.done(): child.finish(parent.state.load())
-        case <-child.done():  { }
-    }
-}
-
 // expire finishes child as DeadlineExceeded when the deadline passes,
 // unless child is done first.
 fn expire(child: own Context, d: time.Duration) {
     // Nothing is left asleep until the deadline when the child is done
     // before it: a request that ends in a millisecond does not hold a
     // task for its thirty-second timeout.
-    if time.sleep_or(d, child.done_ch) { child.finish(2) }
+    if time.sleep_or(d, child.done()) { child.finish(2) }
 }
 
 /// A child that is done when parent is, or when cancel() is called on
-/// it; its deadline is the parent's.
+/// it; its deadline is the parent's. It costs a node in the tree, and
+/// no task.
 pub fn with_cancel(parent: Context) -> Context {
-    let child = fresh(parent.deadline_ns)
-    if parent.is_done() {
-        child.finish(parent.state.load())
-        return child
-    }
-    spawn propagate(parent.copy(), child.copy())
-    return child
+    return Context{ node: child(parent.node), deadline_ns: parent.deadline_ns }
 }
 
 /// A child that is also done once the Unix time in nanoseconds at_ns

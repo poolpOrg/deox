@@ -1,6 +1,8 @@
 package checker
 
 import (
+	"fmt"
+	"math/big"
 	"strings"
 	"testing"
 )
@@ -22,5 +24,172 @@ func TestLiteralPub(t *testing.T) {
 	}
 	if !found {
 		t.Errorf("expected an error containing %q", want)
+	}
+}
+
+// TestLiteralConversion checks that a literal of a type with
+// from_literal is converted when the program is built (docs/literals.md,
+// step 3): each shape is handed the constant as it was written or as
+// it folds, a Decimal of 38 digits is accepted through std/math/decimal
+// and one of 39 refused with its message, and a const that reads a
+// literal gets the converted value.
+func TestLiteralConversion(t *testing.T) {
+	src := `import "literal"
+import "math/decimal"
+
+struct Fault {
+    text: string
+}
+
+fn (f: Fault) message() -> string {
+    return f.text.copy()
+}
+
+struct Int {
+    neg: bool
+}
+
+pub fn Int.from_literal(lit: literal.Integer) -> Result[Int, Fault] {
+    return Ok(Int{ neg: lit.neg })
+}
+
+struct Dec {
+    scale: u32
+}
+
+pub fn Dec.from_literal(lit: literal.Decimal) -> Result[Dec, Fault] {
+    return Ok(Dec{ scale: lit.scale })
+}
+
+struct Rat {
+    neg: bool
+}
+
+pub fn Rat.from_literal(lit: literal.Rational) -> Result[Rat, Fault] {
+    return Ok(Rat{ neg: lit.neg })
+}
+
+struct Text {
+    n: size
+}
+
+pub fn Text.from_literal(lit: string) -> Result[Text, Fault] {
+    return Ok(Text{ n: lit.len() })
+}
+
+struct Price {
+    d: decimal.Decimal
+}
+
+pub fn Price.from_literal(lit: literal.Decimal) -> Result[Price, decimal.Error] {
+    let d = decimal.parse(f"{lit.digits}e-{lit.scale}")?
+    return Ok(Price{ d: if lit.neg { d.neg() } else { d } })
+}
+
+fn scale_of() -> u32 {
+    let w: Dec = 1.250
+    return w.scale
+}
+
+const written: u32 = scale_of()
+
+fn main() {
+    let a: Int = -(1 << 200)
+    let b: Int = 0
+    let c: Dec = 1.50
+    let d: Dec = -0.05
+    let e: Dec = 19.99 * 3
+    let f: Dec = 1 / 4
+    let g: Dec = 1.5e3
+    let h: Dec = 7
+    let i: Rat = -2 / 6
+    let j: Rat = 0.25
+    let k: Text = "a+b"
+    let m: Price = 12345678901234567890123456789012345678
+    let n: Price = -1234567890123456789012345678.9012345678
+}
+`
+	info, errs := Check(Config{StdRoot: stdRoot}, "lit.dx", []byte(src))
+	for _, e := range errs {
+		t.Fatalf("%v", e)
+	}
+	lineOf := func(name string) int {
+		for i, l := range strings.Split(src, "\n") {
+			if strings.Contains(l, "let "+name+": ") {
+				return i + 1
+			}
+		}
+		return 0
+	}
+	byLine := map[int]*Literal{}
+	for _, lit := range info.Literals {
+		byLine[lit.pos.Line] = lit
+	}
+	shape := func(v *Value) string {
+		var parts []string
+		for _, el := range v.Elems {
+			if el.S != "" {
+				parts = append(parts, el.S)
+			} else {
+				parts = append(parts, fmt.Sprint(el.Bits))
+			}
+		}
+		return strings.Join(parts, " ")
+	}
+	for _, c := range []struct {
+		name string
+		arg  string
+	}{
+		{"a", "1 1606938044258990275541962092341162602522202993782792835301376"},
+		{"b", "0 0"},
+		{"c", "0 150 2"},
+		{"d", "1 5 2"},
+		{"e", "0 5997 2"},
+		{"f", "0 25 2"},
+		{"g", "0 1500 0"},
+		{"h", "0 7 0"},
+		{"i", "1 1 3"},
+		{"j", "0 1 4"},
+		{"m", "0 12345678901234567890123456789012345678 0"},
+		{"n", "1 12345678901234567890123456789012345678 10"},
+	} {
+		lit := byLine[lineOf(c.name)]
+		if lit == nil {
+			t.Errorf("%s: no literal recorded", c.name)
+			continue
+		}
+		if got := shape(lit.Arg); got != c.arg {
+			t.Errorf("%s: %s is handed %q, want %q", c.name, lit.Text, got, c.arg)
+		}
+		if lit.Value == nil {
+			t.Errorf("%s: %s was not converted", c.name, lit.Text)
+		}
+	}
+	if k := byLine[lineOf("k")]; k == nil || k.Arg.S != "a+b" || k.Value == nil || k.Value.Elems[0].Bits != 3 {
+		t.Errorf("the string literal is not handed as written: %+v", k)
+	}
+	if c := byLine[lineOf("c")]; c != nil && c.Value != nil && c.Value.Elems[0].Bits != 2 {
+		t.Errorf("1.50 converts to scale %d, want 2", c.Value.Elems[0].Bits)
+	}
+	if m := byLine[lineOf("m")]; m != nil && m.Value != nil {
+		// Decimal{neg, coeff: u128, scale}, the coefficient in two words.
+		got := new(big.Int).Lsh(new(big.Int).SetUint64(m.Value.Elems[0].Elems[1].Hi), 64)
+		got.Or(got, new(big.Int).SetUint64(m.Value.Elems[0].Elems[1].Bits))
+		if got.String() != "12345678901234567890123456789012345678" {
+			t.Errorf("the 38-digit Decimal's coefficient is %s", got)
+		}
+	}
+	var found bool
+	for _, v := range info.Values {
+		found = found || v.Bits == 3
+	}
+	if !found {
+		t.Errorf("the const written is not 3, the scale of 1.250 converted inside scale_of")
+	}
+
+	_, errs = Check(Config{StdRoot: stdRoot}, "lit.dx", []byte(strings.Replace(src, "let m: Price = 12345678901234567890123456789012345678", "let m: Price = 123456789012345678901234567890123456789", 1)))
+	want := "123456789012345678901234567890123456789 is not a Price: decimal: the result needs more than 38 digits; Price.from_literal converts the literal when the program is built"
+	if len(errs) != 1 || !strings.Contains(errs[0].Msg, want) || errs[0].Pos.Line != lineOf("m") {
+		t.Errorf("a Decimal of 39 digits: got %v, want one error at its line containing %q", errs, want)
 	}
 }
