@@ -59,7 +59,7 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [Deterministic simulation](simulation.md): a seeded schedule and a virtual clock | [#18](https://github.com/poolpOrg/deox/issues/18) | 1, 2, under `-DDX_SIM` | 3–8, `deox test -sched` first |
 | [Capabilities per package](capabilities.md): what each dependency may reach | [#19](https://github.com/poolpOrg/deox/issues/19) | 1, 2: what each function uses | 3–7, `deox audit` first; nothing enforced |
 | [Commands as literals](commands.md): `cmd"..."` split at compile time, and scripts | [#20](https://github.com/poolpOrg/deox/issues/20) | 1, streams and pipelines in `process` | 2–6, the literal first |
-| [Hardened builds](hardening.md): OpenBSD's mitigations, by default where they fit | [#146](https://github.com/poolpOrg/deox/issues/146) | 1–3: the default flags, landing pads, OpenBSD guards | 4–8, pledge first |
+| [Hardened builds](hardening.md): OpenBSD's mitigations, by default where they fit | [#146](https://github.com/poolpOrg/deox/issues/146) | 1–4: the default flags, landing pads, OpenBSD guards, `-sandbox` (experimental) | 5–8, `os.unveil` first |
 
 Every program, compiler error and output shown in the tutorial and in
 the language pages is checked by `go test ./internal/tutorial`.

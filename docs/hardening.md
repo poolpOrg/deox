@@ -1,10 +1,12 @@
 # Hardened builds: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 to 3 are done: a
+Status: a sketch, being built step by step. Steps 1 to 4 are done, 4
+experimentally: a
 program is built with stack canaries, landing pads for indirect
 branches and, on the ELF systems, as a PIE with full RELRO, whatever
-the C compiler defaults to, and the runtime is checked for what
-OpenBSD kills a process for; their *Done* paragraphs say how each is
+the C compiler defaults to, the runtime is checked for what OpenBSD
+kills a process for, and `-sandbox` pledges a program's capabilities
+there; their *Done* paragraphs say how each is
 tested. The rest is not built. It is
 written to find out which of the exploit mitigations OpenBSD built
 into its compiler, linker and loader fit deox, what each costs, and
@@ -310,31 +312,42 @@ open question below.
 ### pledge and unveil from the capabilities
 
 docs/capabilities.md step 2 computes, for every function, the
-capabilities it can exercise; `main`'s set is the program's. Under
-`-sandbox` the generated `main` calls, on OpenBSD, before the
-program's first line:
+capabilities it can exercise. The program's set is `main`'s and that
+of every package's initialisers, which run before it. Under
+`-sandbox` the runtime calls, on OpenBSD, before the program's first
+line:
 
 ```
-pledge("stdio" + promises(caps(main)), NULL)
+pledge("stdio" + promises(caps(program)), NULL)
 ```
 
 | capability | promises |
 |---|---|
-| (always) | `stdio`, and `rpath` for what the runtime reads at start-up |
-| `fs` | `rpath wpath cpath dpath fattr chown flock` and `unix` (a socket is a path) |
-| `net` | `inet dns unix` |
+| (always) | `stdio`: memory, threads, the poller, signals, the clock, `getentropy` |
+| `fs` | `rpath wpath cpath dpath fattr chown flock` |
+| `net` | `inet dns unix`; `dns` covers `/etc/resolv.conf` and `/etc/hosts` |
 | `process` | `proc exec`, and `execpromises` left out: a child is not confined |
-| `clock`, `random` | nothing: `stdio` has `clock_gettime` and `getentropy` |
-| `ffi` from outside std | **no pledge at all**: what C does is unknown |
-| `os/term` | `tty` |
+| `env`, `clock`, `random` | nothing: `getenv` reads memory, and the local zone is read before the pledge |
+| `ffi` from outside std | **refused**: what C does is unknown |
+| `os/term`, `os/pty` imported | `tty` |
+
+What is read outside `main` and charged to no capability is opened
+before the pledge, not promised `rpath` for. That is
+little: the local time zone, which libc reads at the first
+`localtime`, so the runtime calls `tzset` first; a named zone
+(`time.load_zone`) and the CA bundle (`crypto/tls`) are charged `fs`
+already and so get `rpath` honestly; the resolver's files are the
+`dns` promise's; and a panic's trace on OpenBSD names functions with
+`dladdr`, from memory, and opens no file.
 
 What makes this safe enough to try is that the set is an
 over-approximation: every root that the table lists is charged, and a
 call through a function value is charged to whoever named the
 function. What makes it risky is that a promise left out is a
 `SIGABRT` in production, on OpenBSD alone, for a mistake in the
-roots table. So it is behind a flag, and the test is a program per
-capability that exercises it under `-sandbox` on OpenBSD.
+roots table. So it is behind a flag, experimental, and held to a
+golden list of the promises of a program per capability until those
+programs have been run under it on OpenBSD.
 
 The mapping is coarse: `fs` is one capability, so a program that only
 reads still gets `wpath cpath`. Splitting `fs` into reading and
@@ -472,6 +485,21 @@ Each step stands alone, with its own test:
    chain, when `main` reaches `ffi` outside std. Tests: the promises
    for one program per capability (a golden list); and on OpenBSD,
    the same programs run under `-sandbox`.
+
+   *Done,* experimental. `deox build -sandbox` (cmd/deox/sandbox.go)
+   computes the program's set (`programCaps`: `main`'s and the
+   package initialisers'), maps it by the table above (`pledgeOf`),
+   and compiles the runtime with `DX_SANDBOX` set to the promises;
+   `dx_init` then calls `dx_sandbox_enter`, which calls `tzset` and
+   pledges, and exits 70 with pledge's error if it fails. It is
+   refused, with the reason, for a target other than OpenBSD, for a
+   program that declares C of its own (naming the first declaration),
+   for a library, and with `-cover`, whose profile is written where
+   the promises do not reach. `TestSandboxPromises` checks nine
+   programs, one per capability and one that calls C, against
+   cmd/deox/testdata/sandbox/promises.golden; `TestSandboxRefusals`
+   the refusal for another system. Not done: running them on OpenBSD,
+   and compiling the runtime for it, which needs OpenBSD's headers.
 5. **`os.unveil`.** In std/os with the platform files, and its
    capability (`fs`). Test: on OpenBSD, a path outside the unveiled
    one is not found.
@@ -496,11 +524,10 @@ Each step stands alone, with its own test:
 
 ## Open questions
 
-- **Testing on OpenBSD.** No CI job runs on OpenBSD, and
-  docs/implementation.md says OpenBSD is a target not yet built.
-  Steps 3 to 5 can be checked by cross builds and readelf, but not
-  run. A job in a VM (an OpenBSD image under qemu on a Linux runner)
-  would take minutes per run.
+- **Testing on OpenBSD.** Decided (#146): `-sandbox` is checked
+  against a golden list of the promises per capability, and is
+  experimental in its help and here until a program has been run
+  under it on OpenBSD. No CI job runs there.
 - **Shadow stacks for tasks.** CET's shadow stack and arm64's shadow
   call stack both need a second stack per task and a switch that moves
   both. Is return-address protection worth that in the runtime, given
@@ -509,9 +536,6 @@ Each step stands alone, with its own test:
   OpenBSD once step 4 has run there for a while, as OpenBSD's own
   programs pledge by default? A missed promise would then kill
   programs that ran before.
-- **Who reads at start-up.** The runtime and std read files before
-  `main` or in places the checker charges to no one: the zone files,
-  the CA bundle, `/etc/resolv.conf`, and the executable itself, which
-  a panic opens to name the functions of its trace (`dx_bt_open`).
-  Promising `rpath` always is the simple answer; opening them before
-  the pledge is the tight one.
+- **Who reads at start-up.** Decided (#146): what is read outside
+  `main` is opened before the pledge, not promised `rpath`; see
+  "pledge and unveil from the capabilities" for what that came to.

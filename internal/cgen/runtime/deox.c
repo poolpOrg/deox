@@ -343,6 +343,25 @@ __attribute__((constructor(101), target("arch=x86-64"))) static void dx_cpu_leve
 }
 #endif
 
+#if defined(DX_SANDBOX)
+/* deox build -sandbox (docs/hardening.md, step 4): the program pledges
+ * DX_SANDBOX, the promises of what its code can reach, before its first
+ * line, its packages' initialisers included. What libc reads on its
+ * own and the checker charges to no capability is read first: the
+ * local time zone, which localtime reads at its first call. A panic's
+ * trace names functions with dladdr, from memory, and opens nothing. */
+#if !defined(__OpenBSD__)
+#error "DX_SANDBOX is pledge(2), which only OpenBSD has"
+#endif
+static void dx_sandbox_enter(void) {
+	tzset();
+	if (pledge(DX_SANDBOX, NULL) != 0) {
+		fprintf(stderr, "deox: pledge(\"%s\"): %s\n", DX_SANDBOX, strerror(errno));
+		exit(70);
+	}
+}
+#endif
+
 void dx_init(int argc, char **argv) {
 	dx_argc = argc;
 	dx_argv = argv;
@@ -362,6 +381,9 @@ void dx_init(int argc, char **argv) {
 		uint32_t v = (uint32_t)strtoul(seed, NULL, 10);
 		if (v != 0) dx_rand_state = v;
 	}
+#endif
+#if defined(DX_SANDBOX)
+	dx_sandbox_enter();
 #endif
 }
 

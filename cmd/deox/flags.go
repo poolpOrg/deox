@@ -23,6 +23,7 @@ type buildFlags struct {
 	trimPath bool   // build -trimpath
 	profile  bool   // build -profile
 	noHarden bool   // build -hardening=off
+	sandbox  bool   // build -sandbox
 	gui      bool   // build -gui
 	cpu      string // build -cpu: an x86-64 level, or "" for the baseline
 	// buildmode is build -buildmode: "exe", or "c-archive" or
@@ -102,6 +103,9 @@ func parseBuildFlags(cmd string, rest []string, f *buildFlags) ([]string, error)
 			}
 			f.out = v
 			rest = rest[n:]
+		} else if build && rest[0] == "-sandbox" {
+			f.sandbox = true
+			rest = rest[1:]
 		} else if v, n, ok := flagValue(rest, "-hardening"); build && ok {
 			if v != "off" && v != "on" {
 				return rest, fmt.Errorf("-hardening takes off, to build without the default exploit mitigations (docs/hardening.md), or on; got %q", v)

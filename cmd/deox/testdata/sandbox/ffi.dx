@@ -1,0 +1,9 @@
+extern "c" fn getpid() -> i32
+
+fn main() {
+    let mut pid: i32 = 0
+    unsafe {
+        pid = getpid()
+    }
+    print(f"{pid > 0}")
+}

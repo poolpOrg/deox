@@ -1,0 +1,5 @@
+import "crypto/rand"
+
+fn main() {
+    print(f"{rand.bytes(16).len()}")
+}

@@ -1,0 +1,6 @@
+import "os"
+import "os/term"
+
+fn main() {
+    print(f"{term.is_terminal(os.stdout())}")
+}

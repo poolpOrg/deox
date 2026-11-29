@@ -1,0 +1,8 @@
+import "net"
+
+fn main() {
+    match net.dial("127.0.0.1:1") {
+        Ok(_)  => print("connected")
+        Err(e) => print(e.message())
+    }
+}

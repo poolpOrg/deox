@@ -1,0 +1,8 @@
+import "os/process"
+
+fn main() {
+    match process.run("true", List[string]()) {
+        Ok(_)  => print("ran")
+        Err(e) => print(e.message())
+    }
+}

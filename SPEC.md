@@ -4915,7 +4915,11 @@ later steps.
   and its module the flags, that the IR's clang gives C compiled so,
   read from what it writes for an empty function. They
   lead the compiler's flags, so `$DEOX_CFLAGS` can take one back;
-  `deox build -hardening=off` leaves them all out. A library
+  `deox build -hardening=off` leaves them all out. `deox build -sandbox`,
+  experimental and for OpenBSD alone, makes the program pledge(2),
+  before its first line, the promises of the capabilities its code
+  reaches (`stdio`, and for `fs`, `net`, `process` and the terminal
+  packages theirs), and refuses a program that declares C of its own. A library
   (`-buildmode=c-archive`) gets the compile flags alone, `-fPIC`
   for `-fPIE`; a shared one (`c-shared`) the link's too, but for
   `-pie`; and the tests

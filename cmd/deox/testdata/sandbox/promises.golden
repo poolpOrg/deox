@@ -1,0 +1,9 @@
+clock: stdio
+env: stdio
+ffi: refused: -sandbox: the program calls C of its own (testdata/sandbox/ffi.dx:1: extern "c" fn getpid), and what C does cannot be pledged; build without -sandbox, or call pledge(2) through the C yourself
+fs: stdio rpath wpath cpath dpath fattr chown flock
+net: stdio inet dns unix
+none: stdio
+process: stdio rpath wpath cpath dpath fattr chown flock proc exec
+random: stdio
+tty: stdio tty

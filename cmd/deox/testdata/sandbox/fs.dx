@@ -1,0 +1,8 @@
+import "os"
+
+fn main() {
+    match os.remove("/nonexistent/x") {
+        Ok(_)  => print("removed")
+        Err(e) => print(e.message())
+    }
+}

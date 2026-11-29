@@ -1,0 +1,5 @@
+import "time"
+
+fn main() {
+    print(f"{time.unix() > 0}")
+}

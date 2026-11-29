@@ -257,6 +257,10 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 	}
 	info := check(name, src)
 	lastInfo = info
+	var sandboxFlags []string
+	if sandbox {
+		sandboxFlags = sandboxCFlags(info, cov != nil)
+	}
 	if library {
 		if err := libraryProgram(name, info); err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -395,6 +399,7 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 		level = target.FastLevel
 	}
 	cflags := append(append([]string{"-std=gnu11", level}, tc.target.ThreadFlags()...), "-Wno-unused", "-Wno-parentheses-equality")
+	cflags = append(cflags, sandboxFlags...)
 	cflags = append(cflags, tc.target.CFlags()...)
 	if debug {
 		// The flags are part of every object's cache key below, so a debug
@@ -1392,6 +1397,7 @@ func main() {
 	}
 	backend, tgt, sysroot, trimPath, jobs = flags.backend, flags.target, flags.sysroot, flags.trimPath, flags.cjobs
 	hardening = !flags.noHarden
+	sandbox = flags.sandbox
 	gui = flags.gui
 	if cpuLevel = flags.cpu; cpuLevel != "" {
 		if r := tgt.Resolve(); r.Arch != "amd64" || tgt.IsFreestanding() || tgt.IsWasm() {
