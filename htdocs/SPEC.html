@@ -1635,8 +1635,12 @@ error at the literal with the error's <code>message()</code>. A <code>from_liter
 that does what only the running program can, such as printing, is an
 error at its declaration; one that traps or does not end within its
 step budget is an error at the literal. A literal stands where its
-type is wanted: in a <code>let</code>, an argument, a field, a result. Beside a
-value in an operator it does not take the other operand's type yet.
+type is wanted: in a <code>let</code>, an argument, a field, a result, and beside
+a value of the type in an operator, where it takes that type before
+the operator is looked up, so <code>big * 3</code> is <code>big.mul(3)</code> and <code>n == 0</code>
+is <code>n.equals(0)</code> with the literal converted; a <code>mul</code> that returns a
+<code>Result</code> is still no operator, and <code>price * 3</code> is refused as any
+<code>price * other</code> is.
 The value is read-only data, as a <code>const</code>'s is: no code of the type
 runs for it when the program does, its strings are immortal, and a
 list in it is copied from read-only items at each evaluation of the

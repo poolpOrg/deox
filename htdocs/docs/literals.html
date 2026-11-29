@@ -34,8 +34,8 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>literals.md</b></nav>
 <main>
 <h1 id="literals-for-user-types-a-design-sketch"><a href="#literals-for-user-types-a-design-sketch">Literals for user types: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Steps 1 to 4 of "How it
-would be built" are done, steps 5 and 6 are not built and not decided;
+<p>Status: a sketch, being built step by step. Steps 1 to 5 of "How it
+would be built" are done, step 6 is not built and not decided;
 the <em>Done</em> paragraphs say what was built and how it is tested. It is
 written to find out whether a literal can become a value of a library's
 type, a decimal, a big integer, a rational, exactly and with its
@@ -459,11 +459,35 @@ times in a loop and one passed to a function, under both backends
 (<code>TestPrograms</code>, <code>TestLLVMBackend</code>); <code>TestConstHeap</code> runs it under
 AddressSanitizer's leak checker.</p>
 </li>
-<li><strong>Literals beside values.</strong> <code>big * 3</code>, <code>n == 0</code>: the literal takes
+<li>
+<p><strong>Literals beside values.</strong> <code>big * 3</code>, <code>n == 0</code>: the literal takes
 the other operand's type before <code>userOperator</code> is tried. Touches
 internal/checker/expr.go. Test: <code>TestLiteralOperands</code>, over
 <code>bigint.Int</code>, and <code>price * 3</code> on a <code>Decimal</code> still refused with the
-message §3.1 gives.</li>
+message §3.1 gives.</p>
+<p><em>Done.</em> <code>binary</code> gives a constant beside a value of a type with
+<code>from_literal</code> that type before anything else looks at the
+operator (<code>literalBeside</code>, internal/checker/literals.go): the
+constant is converted as in a <code>let</code>, of the wrong kind it is refused
+with step 2's message, and the operator is then one of two values
+of the type, the call of its method for arithmetic and its <code>equals</code>
+or <code>compare</code> for a comparison. A literal on the left, <code>2 * big</code>, is
+the receiver of the call; the checker reads a converted literal as
+its type when the call is checked again. A join of a literal with
+such a value, the branches of an <code>if</code>, takes the type the same way
+(<code>sameType</code>). A <code>mul</code> that returns a <code>Result</code> is refused as before,
+with §3.1's message, and a type with no <code>mul</code> as any type with no
+<code>*</code> is. <code>bigint.Int</code> has no <code>from_literal</code> until step 6, so the
+tests use a type over it.</p>
+<p>Tests: <code>TestLiteralOperands</code> checks that each literal operand of
+<code>ok/literaloperands.dx</code> is converted to its <code>Big</code>, and that each
+arithmetic operator is the call of <code>Big</code>'s method; the program
+prints <code>big * 3 + 1</code>, <code>2 * big</code>, comparisons with literals on either
+side and a sum in a loop, under both backends (<code>TestPrograms</code>,
+<code>TestLLVMBackend</code>). <code>err/literal.dx</code> refuses a fallible <code>mul</code> with a
+literal on either side, a <code>*</code> on a type that has none, and a
+constant of the wrong kind beside a value.</p>
+</li>
 <li><strong>The library.</strong> <code>Decimal.from_literal</code> and <code>Int.from_literal</code> in
 std/math/decimal and std/math/bigint, their doc examples written
 with literals, and the tests' constants that are text today only
