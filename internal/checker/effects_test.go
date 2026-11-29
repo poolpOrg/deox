@@ -56,6 +56,8 @@ func TestEffects(t *testing.T) {
 		"escapes": NoBlock,
 		"upper":   NoBlock,
 		"spawner": NoBlock,
+		"finds":   both, // memchr is declared with all four
+		"rfinds":  0,    // memrchr with none
 	}
 	seen := map[string]bool{}
 	for d, f := range info.Funcs {
