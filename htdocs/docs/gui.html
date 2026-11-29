@@ -354,8 +354,17 @@ unknown package) and <code>TestLinkFramework</code> (<code>framework:Foundation<
 darwin). The prefixes are spelled in the string, so the grammar,
 the formatter and the tree-sitter grammar are unchanged.</p>
 </li>
-<li>**<code>deox build -gui</code>.** In <code>cmd/deox</code>, SPEC §10. Test: the
-windows-cross job checks the subsystem in the PE header.</li>
+<li>
+<p>**<code>deox build -gui</code>.** In <code>cmd/deox</code>, SPEC §10. Test: the
+windows-cross job checks the subsystem in the PE header.</p>
+<p><em>Done.</em> <code>-gui</code> adds <code>-mwindows</code> to the link of a Windows program,
+and to the executable's cache key; for another system it adds
+nothing. With <code>-buildmode=c-archive</code> or <code>c-shared</code> it is refused,
+since the host's link decides. Tests: <code>TestWindowsGUI</code>, run by the
+windows-cross job, reads the PE header
+with <code>debug/pe</code>: the console subsystem without the flag, the GUI
+one with it. <code>TestGUILibraryRefused</code> covers the refusal.</p>
+</li>
 <li>**<code>ffi.Handle[T]</code>.** In <code>std/ffi</code>. Test: std/ffi's tests (a round
 trip through a C callback, a dropped handle and a wrong type each
 panic), and <code>examples/callbacks.dx</code> given a context.</li>

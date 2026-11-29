@@ -4468,6 +4468,12 @@ first feature missing. Another target is refused. A wasi/wasm32
 build has WebAssembly's 128-bit vectors (<code>-msimd128</code>), and a build
 whose target has no vector registers (<code>-mgeneral-regs-only</code>) the
 lanes of the portable form.</li>
+<li><strong>A program without a console</strong> (docs/gui.md). <code>deox build -gui</code>
+links a Windows program for the GUI subsystem (<code>-mwindows</code>): no
+console opens when it starts, and what it prints goes nowhere. The
+flag is in the executable's cache key, and changes nothing for
+another system. A library (<code>-buildmode=c-archive</code>, <code>c-shared</code>) is
+refused it: the host's link decides.</li>
 <li><strong>Language server</strong> (<code>internal/lsp</code>, <code>deox lsp</code>). The Language
 Server Protocol over standard input and output, with the JSON-RPC
 framing and the protocol's types written by hand, since the toolchain
