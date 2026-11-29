@@ -1,0 +1,9 @@
+// A library that asks for the main thread (docs/gui.md, step 1): the
+// program that links it owns that thread, so the call panics.
+// TestCArchiveMainThread builds it with -buildmode=c-archive.
+import "runtime"
+
+@export("lib_on_main")
+fn on_main() {
+    runtime.main_thread(fn() { print("ran on the main thread") })
+}
