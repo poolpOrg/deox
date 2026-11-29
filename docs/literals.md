@@ -1,7 +1,7 @@
 # Literals for user types: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 to 4 of "How it
-would be built" are done, steps 5 and 6 are not built and not decided;
+Status: a sketch, being built step by step. Steps 1 to 5 of "How it
+would be built" are done, step 6 is not built and not decided;
 the *Done* paragraphs say what was built and how it is tested. It is
 written to find out whether a literal can become a value of a library's
 type, a decimal, a big integer, a rational, exactly and with its
@@ -490,6 +490,30 @@ Each step stands alone, with its own test:
    internal/checker/expr.go. Test: `TestLiteralOperands`, over
    `bigint.Int`, and `price * 3` on a `Decimal` still refused with the
    message §3.1 gives.
+
+   *Done.* `binary` gives a constant beside a value of a type with
+   `from_literal` that type before anything else looks at the
+   operator (`literalBeside`, internal/checker/literals.go): the
+   constant is converted as in a `let`, of the wrong kind it is refused
+   with step 2's message, and the operator is then one of two values
+   of the type, the call of its method for arithmetic and its `equals`
+   or `compare` for a comparison. A literal on the left, `2 * big`, is
+   the receiver of the call; the checker reads a converted literal as
+   its type when the call is checked again. A join of a literal with
+   such a value, the branches of an `if`, takes the type the same way
+   (`sameType`). A `mul` that returns a `Result` is refused as before,
+   with §3.1's message, and a type with no `mul` as any type with no
+   `*` is. `bigint.Int` has no `from_literal` until step 6, so the
+   tests use a type over it.
+
+   Tests: `TestLiteralOperands` checks that each literal operand of
+   `ok/literaloperands.dx` is converted to its `Big`, and that each
+   arithmetic operator is the call of `Big`'s method; the program
+   prints `big * 3 + 1`, `2 * big`, comparisons with literals on either
+   side and a sum in a loop, under both backends (`TestPrograms`,
+   `TestLLVMBackend`). `err/literal.dx` refuses a fallible `mul` with a
+   literal on either side, a `*` on a type that has none, and a
+   constant of the wrong kind beside a value.
 6. **The library.** `Decimal.from_literal` and `Int.from_literal` in
    std/math/decimal and std/math/bigint, their doc examples written
    with literals, and the tests' constants that are text today only

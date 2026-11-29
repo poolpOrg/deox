@@ -3,8 +3,12 @@ package checker
 import (
 	"fmt"
 	"math/big"
+	"os"
+	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/poolpOrg/deox/internal/ast"
 )
 
 // TestLiteralPub checks that a literal becomes a type of another
@@ -191,5 +195,80 @@ fn main() {
 	want := "123456789012345678901234567890123456789 is not a Price: decimal: the result needs more than 38 digits; Price.from_literal converts the literal when the program is built"
 	if len(errs) != 1 || !strings.Contains(errs[0].Msg, want) || errs[0].Pos.Line != lineOf("m") {
 		t.Errorf("a Decimal of 39 digits: got %v, want one error at its line containing %q", errs, want)
+	}
+}
+
+// TestLiteralOperands checks that a literal beside a value of a type
+// that takes literals takes that type before the operator is looked up
+// (docs/literals.md, step 5): each literal operand of ok/literaloperands.dx
+// is converted to a Big, and each arithmetic operator is the call of
+// Big's method. err/literal.dx holds the refusals, a fallible mul among
+// them.
+func TestLiteralOperands(t *testing.T) {
+	path := "testdata/ok/literaloperands.dx"
+	src, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, errs := Check(Config{StdRoot: stdRoot}, path, src)
+	for _, e := range errs {
+		t.Fatalf("%v", e)
+	}
+	// The binary expressions of the file's own functions.
+	var bins []*ast.BinaryExpr
+	seen := map[*ast.BinaryExpr]bool{}
+	var walk func(v reflect.Value)
+	walk = func(v reflect.Value) {
+		switch v.Kind() {
+		case reflect.Interface, reflect.Ptr:
+			if v.IsNil() {
+				return
+			}
+			if x, ok := v.Interface().(*ast.BinaryExpr); ok && !seen[x] && (numberLit(x.X) == nil || numberLit(x.Y) == nil) {
+				// An operator with a value on one side at least.
+				seen[x] = true
+				bins = append(bins, x)
+			}
+			walk(v.Elem())
+		case reflect.Struct:
+			for i := 0; i < v.NumField(); i++ {
+				if v.Type().Field(i).IsExported() {
+					walk(v.Field(i))
+				}
+			}
+		case reflect.Slice:
+			for i := 0; i < v.Len(); i++ {
+				walk(v.Index(i))
+			}
+		}
+	}
+	for _, p := range info.Packages {
+		if p.IsMain {
+			for _, d := range info.Decls[p] {
+				walk(reflect.ValueOf(d.Decl))
+			}
+		}
+	}
+	operands, ops := 0, 0
+	for _, x := range bins {
+		for _, side := range []ast.Expr{x.X, x.Y} {
+			if numberLit(side) == nil {
+				continue
+			}
+			operands++
+			lit := info.Literals[side]
+			if lit == nil || lit.Type.Obj.Name() != "Big" || lit.Value == nil {
+				t.Errorf("%v: the operand %s is not converted to a Big", side.Pos(), constString(side))
+			}
+		}
+		if OperatorMethod(x.Op) != "" {
+			ops++
+			if info.OpCalls[x] == nil {
+				t.Errorf("%v: %s is not the call of Big's method", x.At, x.Op)
+			}
+		}
+	}
+	if operands != 8 || ops != 4 {
+		t.Errorf("%d literal operands and %d operators, want 8 and 4", operands, ops)
 	}
 }
