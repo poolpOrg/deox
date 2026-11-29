@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -356,6 +357,10 @@ fn main() -> Result[(), Error] {
 	if err == nil || !strings.HasPrefix(out, want) {
 		t.Errorf("under simulation: %v\n%s\nwant it to begin:\n%s", err, out, want)
 	}
+	// A child process is foreign code (step 6).
+	if child := "simulation: this run called foreign code (the child process sleep 1 time): "; !strings.Contains(out, child) {
+		t.Errorf("under simulation the output lacks %q:\n%s", child, out)
+	}
 }
 
 // TestSimStdNet runs std/net's and std/net/http's tests under the
@@ -524,6 +529,51 @@ fn main() {
 				at += i + len(w)
 			}
 		})
+	}
+}
+
+// TestSimSqlite is docs/simulation.md's test of step 6:
+// std/database/sqlite's tests under the simulator report the C
+// functions they call, and under -sched=strict the first call fails
+// each. Two of them do not pass under the simulator at all, which is
+// what the report warns of: sqlite's busy timeout sleeps on the real
+// clock, and a progress handler that reads the clock in a loop never
+// lets the virtual one move.
+func TestSimSqlite(t *testing.T) {
+	std, err := filepath.Abs("../../std")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func(sched string) string {
+		t.Helper()
+		cmd := exec.Command(driver(t), "test", "-sched="+sched, filepath.Join(std, "database/sqlite"))
+		cmd.Env = append(os.Environ(), "DEOX_CACHE="+sharedCache(t), "DEOX_STD="+std)
+		out, _ := cmd.CombinedOutput()
+		if !strings.Contains(string(out), "the_library_is_there") {
+			t.Skipf("std/database/sqlite does not build here:\n%s", out)
+		}
+		return string(out)
+	}
+	out := run("seed:1")
+	for _, re := range []*regexp.Regexp{
+		regexp.MustCompile(`(?m)^ok   every_type_both_ways \(seed 1, [^)]*\)\n     simulation: this run called foreign code \(sqlite3_open_v2 1 time, .*\): the schedule of its tasks repeats, what the C code did need not$`),
+		regexp.MustCompile(`(?m)^ok   the_library_is_there \(seed 1, [^)]*\)\n     simulation: this run called foreign code \(sqlite3_libversion [0-9]+ times?\): `),
+	} {
+		if !re.MatchString(out) {
+			t.Errorf("under -sched=seed:1 the output lacks %s:\n%s", re, out)
+		}
+	}
+	out = run("strict")
+	for _, w := range []string{
+		"FAIL the_library_is_there (seed 1, ",
+		"     panic: this test called foreign code, sqlite3_libversion, under -sched=strict: ",
+		"FAIL every_type_both_ways (seed 1, ",
+		"     panic: this test called foreign code, sqlite3_open_v2, under -sched=strict: ",
+		"     rerun: deox test -sched=seed:1,strict ",
+	} {
+		if !strings.Contains(out, w) {
+			t.Errorf("under -sched=strict the output lacks %q:\n%s", w, out)
+		}
 	}
 }
 
