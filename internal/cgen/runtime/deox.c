@@ -774,7 +774,7 @@ void dx_eprint(dx_string s) {
 typedef struct dx_box_cache {
 	void *free[DX_BOX_STEPS];
 	char *bump, *end;
-	int64_t live;
+	_Alignas(8) int64_t live; /* aligned for a lock-free atomic on i386 too */
 	struct dx_box_cache *next;
 } dx_box_cache;
 
@@ -1264,7 +1264,7 @@ __attribute__((noinline, used)) int dx_stack_strip_c(uintptr_t sp) {
 }
 
 static inline void dx_cpu_relax(void) {
-#if defined(__x86_64__)
+#if defined(__x86_64__) || defined(__i386__)
 	__asm__ volatile("pause");
 #elif defined(__aarch64__)
 	__asm__ volatile("yield");
@@ -4434,7 +4434,7 @@ static void dx_sim_close_write(int fd);
 static dx_string dx_sim_local_addr(int fd);
 static int dx_sim_bind_udp(dx_string addr, int *fd_out);
 static int dx_sim_send_to(int fd, dx_string data, dx_string addr);
-static int dx_sim_recv_from(int fd, dx_size max, dx_string *out, dx_string *from);
+static int dx_sim_recv_from(int fd, dx_size max, dx_string *out, dx_string *from, dx_chan *stop);
 #endif
 
 /* Closes fd. The tasks waiting on it are woken first, with EBADF: the
@@ -5099,9 +5099,9 @@ int dx_rt_send_to(int fd, dx_string data, dx_string addr) {
 	}
 }
 
-int dx_rt_recv_from(int fd, dx_size max, dx_string *out, dx_string *from) {
+int dx_rt_recv_from(int fd, dx_size max, dx_string *out, dx_string *from, dx_chan *stop) {
 #ifdef DX_SIM
-	return dx_sim_recv_from(fd, max, out, from);
+	return dx_sim_recv_from(fd, max, out, from, stop);
 #endif
 	if (max == 0) max = 1;
 	dx_strbuf *b = malloc(sizeof(dx_strbuf) + max + 1);
@@ -5124,7 +5124,7 @@ int dx_rt_recv_from(int fd, dx_size max, dx_string *out, dx_string *from) {
 			free(b);
 			return e;
 		}
-		int e = dx_wait_fd_or(fd, DX_WAIT_READ, NULL);
+		int e = dx_wait_fd_or(fd, DX_WAIT_READ, stop);
 		if (e) {
 			free(b);
 			return e;
@@ -6018,7 +6018,7 @@ static int dx_sim_send_to(int fd, dx_string data, dx_string addr) {
 	return 0;
 }
 
-static int dx_sim_recv_from(int fd, dx_size max, dx_string *out, dx_string *from) {
+static int dx_sim_recv_from(int fd, dx_size max, dx_string *out, dx_string *from, dx_chan *stop) {
 	dx_simsock *s = dx_ss_get(fd);
 	if (s == NULL || s->kind != DX_SS_UDP) return EBADF;
 	if (max == 0) max = 1;
@@ -6040,7 +6040,7 @@ static int dx_sim_recv_from(int fd, dx_size max, dx_string *out, dx_string *from
 			free(d);
 			break;
 		}
-		if ((e = dx_ss_wait(s, NULL)) != 0) break;
+		if ((e = dx_ss_wait(s, stop)) != 0) break;
 	}
 	dx_ss_unref(s);
 	return e;
@@ -8199,7 +8199,7 @@ void dx_cov_flush(void) {
 		for (uint32_t i = 0; i < u->n; i++) {
 			const dx_cov_block *b = &u->blocks[i];
 			unsigned long long c = u->count
-				? (unsigned long long)__atomic_load_n(&((const uint64_t *)u->counters)[i], __ATOMIC_RELAXED)
+				? (unsigned long long)__atomic_load_n(&((const dx_u64_aligned *)u->counters)[i], __ATOMIC_RELAXED)
 				: (unsigned long long)((const unsigned char *)u->counters)[i];
 			fprintf(f, "%s:%u.%u,%u.%u %u %llu\n", u->files[b->file],
 				(unsigned)b->line0, (unsigned)b->col0, (unsigned)b->line1, (unsigned)b->col1, (unsigned)b->stmts, c);
@@ -8332,6 +8332,9 @@ static struct {
 #include <ucontext.h>
 #define DX_UC(uc, pc, sp, fp) (pc = (uintptr_t)(uc)->uc_mcontext.pc, sp = (uintptr_t)(uc)->uc_mcontext.sp, fp = (uintptr_t)(uc)->uc_mcontext.regs[29])
 #define DX_UC_LR(uc) ((uintptr_t)(uc)->uc_mcontext.regs[30])
+#elif defined(__linux__) && defined(__i386__)
+#include <ucontext.h>
+#define DX_UC(uc, pc, sp, fp) (pc = (uintptr_t)(uc)->uc_mcontext.gregs[REG_EIP], sp = (uintptr_t)(uc)->uc_mcontext.gregs[REG_ESP], fp = (uintptr_t)(uc)->uc_mcontext.gregs[REG_EBP])
 #elif defined(__linux__) && defined(__arm__)
 #include <ucontext.h>
 /* Thumb code's frame pointer is r7. */
@@ -9691,6 +9694,10 @@ static void dx_dump_parked(dx_task *t, dx_dump_task *d) {
 #elif defined(__arm__)
 	ret = (uintptr_t)t->ctx.lr;
 	fp = (uintptr_t)t->ctx.r4_r11[3]; /* r7 */
+#elif defined(__i386__)
+	ret = *(const uintptr_t *)sp;
+	fp = (uintptr_t)t->ctx.ebp;
+	sp += sizeof(uintptr_t);
 #else
 	ret = *(const uintptr_t *)sp;
 	fp = (uintptr_t)t->ctx.rbp;
