@@ -34,11 +34,12 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>effects.md</b></nav>
 <main>
 <h1 id="checked-effects-a-design-sketch"><a href="#checked-effects-a-design-sketch">Checked effects: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Steps 1 to 6 of "How it
+<p>Status: a sketch, being built step by step. Steps 1 to 7 of "How it
 would be built", the attributes with the inference of <code>@noblock</code>,
-<code>@noalloc</code>, <code>@nopanic</code> and <code>@realtime</code>, the sanitizer, and generics,
-function values and interfaces, are done, and their <em>Done</em> paragraphs
-say what was built and how it is tested; steps 7 to 9 are not built. It is
+<code>@noalloc</code>, <code>@nopanic</code> and <code>@realtime</code>, the sanitizer, generics,
+function values and interfaces, and foreign functions, are done, and
+their <em>Done</em> paragraphs say what was built and how it is tested;
+steps 8 and 9 are not built. It is
 written to find out whether a function can promise not to allocate,
 not to panic, not to block, or all three and more, and have the
 checker hold it to that through every call it makes, including the
@@ -515,10 +516,12 @@ under <code>@noalloc</code> and another run on its thread, and per thread for
 code outside a task; <code>dx_malloc</code>, <code>dx_calloc</code>, <code>dx_realloc</code>,
 <code>dx_free</code>, <code>dx_box_new</code> and <code>dx_box_free</code> check <code>@noalloc</code>,
 <code>dx_park</code> <code>@noblock</code>, <code>dx_panic</code> and <code>dx_panic_cstr</code> <code>@nopanic</code>, and
-the atomic path of <code>dx_inc</code> and <code>dx_dec</code>, <code>dx_foreign_call</code>, <code>print</code>
-and <code>eprint</code> <code>@realtime</code>. One that finds the effect in force writes
+the atomic path of <code>dx_inc</code> and <code>dx_dec</code>, <code>print</code> and <code>eprint</code>
+<code>@realtime</code> (<code>dx_foreign_call</code> did too, until step 7: the switch to
+the system stack keeps every effect, and a C function is trusted as
+declared). One that finds the effect in force writes
 <code>effects: NAME is @EFFECT, but it allocates</code> (or <code>frees</code>, <code>parks</code>,
-<code>panics</code>, <code>moves a shared count</code>, <code>calls C</code>, <code>writes to a file</code>)
+<code>panics</code>, <code>moves a shared count</code>, <code>writes to a file</code>)
 and aborts, so the test fails with it. A panic outside <code>@nopanic</code>
 empties the stack first: what its unwinding frees is the test's,
 so a failing <code>assert</code>, declared <code>@noalloc</code>, is reported as the
@@ -586,9 +589,29 @@ prints refused as the interface, an undeclared one refused under
 function that prints; <code>TestNopanicStack</code> emits a generic <code>@nopanic</code>
 instance without its check.</p>
 </li>
-<li><strong>Foreign functions.</strong> Attributes on <code>extern "c"</code> declarations, and
+<li>
+<p><strong>Foreign functions.</strong> Attributes on <code>extern "c"</code> declarations, and
 <code>deox bind -effects</code> leaving a place for them. Test: <code>TestEffects</code>,
-a declared <code>memchr</code> accepted and an undeclared one refused.</li>
+a declared <code>memchr</code> accepted and an undeclared one refused.</p>
+<p><em>Done.</em> The attributes were read on <code>extern "c"</code> declarations since
+step 1, and trusted as a builtin's are: a C function keeps an effect
+only when its declaration says so, and the error for one that does
+not now says to declare it, with no step to wait for. The sanitizer
+no longer checks <code>dx_foreign_call</code> under <code>@realtime</code>: the switch to
+the system stack makes no system call and keeps every effect, and
+what the C function does is beyond what the runtime can see. <code>deox
+bind -effects</code> (<code>bind.Options.Effects</code>) writes
+<code>// @noalloc @nopanic @noblock @realtime</code> above each function it
+binds, and says at the top of the file what the line is for: the
+author uncomments those the library promises and deletes the rest.
+Tested by <code>internal/checker/testdata/err/effects.dx</code>, a <code>@realtime</code>
+function calling a <code>memchr</code> declared with all four and a <code>@noalloc</code>
+one refused for an undeclared <code>memrchr</code>, whose effects <code>TestEffects</code>
+reads; by <code>TestBindEffects</code> in internal/bind, the place above every
+function of <code>demo.h</code> with the flag and none without; and by
+<code>TestEffectsSanitizer</code>, a <code>@realtime</code> function calling C's <code>abs</code>
+under <code>-effects</code>.</p>
+</li>
 <li>**<code>deox check -why</code> and <code>deox fix -effects</code>.** In cmd/deox. Test:
 cmd/deox's CLI tests print the tree for a fixture and write the
 attributes a package's <code>pub</code> functions could carry.</li>

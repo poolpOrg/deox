@@ -4081,7 +4081,9 @@ task's stack of effects, and the runtime, compiled with <code>-DDX_EFFECTS</code
 aborts the test with <code>effects: NAME is @EFFECT, but it ...</code> naming the
 innermost function that declared the effect, when it allocates or frees
 under <code>@noalloc</code>, parks under <code>@noblock</code>, panics under <code>@nopanic</code>, or
-moves a shared count, calls C or writes to a file under <code>@realtime</code>.
+moves a shared count or writes to a file under <code>@realtime</code>. A C
+function is trusted as declared, and the switch to the system stack
+around its call keeps every effect.
 Under the LLVM backend a function declared with an effect is compiled
 by the C one, so that its entry is seen. A pass shows that no
 declaration lied on the paths the tests took. It does not combine with
@@ -4265,7 +4267,12 @@ long as the process runs, by the header's path, size and time, so a
 language server reads each header once. Where the declarations need
 editing (a pointer that is a buffer, an int that is a flag set, a
 struct that should be opaque), <code>deox bind</code> writes them to a file to
-edit instead. V's <code>#include</code>, by contrast, reaches the C compiler only,
+edit instead. A C function keeps no checked effect (§6.1) unless its
+declaration says so, <code>@noalloc @nopanic @noblock extern "c" fn
+memchr(...)</code>, which is trusted as the signature is; a header imported
+as a package gives none, and <code>deox bind -effects</code> writes the four
+effects, commented, above each function, for the author to keep those
+the library's documentation promises. V's <code>#include</code>, by contrast, reaches the C compiler only,
 and V asks for each C function and struct to be declared again by hand.</p>
 <p><strong>A page's JavaScript.</strong> Built for <code>wasi/wasm32</code> and run in a page
 (<code>deox web</code>), a program calls JavaScript through <code>extern "js" fn</code>
