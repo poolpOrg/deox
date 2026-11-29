@@ -9,7 +9,7 @@
 //	deox build PATH                  compile the package at PATH to an executable (-o NAME; -g for a debugger; -profile for exact profiles)
 //	                                 check, emit and build take -target OS/ARCH to work for another platform
 //	deox run PATH [ARG...]           build the package at PATH into the cache and run it with the arguments
-//	deox repl                        read declarations, statements and expressions one input at a time, check each and show its type
+//	deox repl [-json]                read declarations, statements and expressions one input at a time, run each and show its value and type
 //	deox test DIR                    build the test binary of the package at DIR and run its @test functions; DIR/... for every package below DIR
 //	                                 -cover reports the share of the package's statements the tests ran,
 //	                                 -coverprofile=FILE writes the profile, -coverpkg=PATH,... instruments other packages
@@ -1481,7 +1481,7 @@ func main() {
 		}
 		opts := testrun.Options{StdRoot: stdRootFor(name), CC: os.Getenv("CC"), CFlags: strings.Fields(os.Getenv("DEOX_CFLAGS")), Verbose: verbose, Bench: bench,
 			Backend: backend, Clang: os.Getenv("DEOX_CLANG"), Mode: mode,
-			Fuzz: flags.fuzz, FuzzTime: flags.fuzzTime, CT: flags.ct, CTTime: flags.ctTime, FuzzCache: filepath.Join(cacheDir(), "fuzz"), Sched: flags.schedSeeds, Effects: flags.effects}
+			Fuzz: flags.fuzz, FuzzTime: flags.fuzzTime, CT: flags.ct, CTTime: flags.ctTime, FuzzCache: filepath.Join(cacheDir(), "fuzz"), Sched: flags.schedSeeds, SchedStrict: flags.schedStrict, Effects: flags.effects}
 		if tgt.IsWasm() {
 			opts.Target, opts.Sysroot = tgt, sysroot
 		}

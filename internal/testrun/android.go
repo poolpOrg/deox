@@ -28,7 +28,7 @@ func runAndroid(opts Options, dir string, info *checker.Info, out io.Writer) (*R
 		fmt.Fprintf(out, "no tests in %s\n", dir)
 		return &Result{}, nil
 	}
-	if (opts.Backend != "" && opts.Backend != "c") || opts.Cover || opts.Bench || opts.Sched != nil {
+	if (opts.Backend != "" && opts.Backend != "c") || opts.Cover || opts.Bench || opts.simulated() {
 		return nil, fmt.Errorf("tests for %s are built by the C backend, without -cover, -bench or -sched", opts.Target)
 	}
 	adb := os.Getenv("DEOX_ADB")

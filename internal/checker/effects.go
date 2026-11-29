@@ -618,7 +618,7 @@ func (e *effectsPass) callee(ef *effectFunc, pos token.Pos, fn *types.Func, verb
 			fix = fmt.Sprintf("declare it @%s if it returns at once", ce.attr)
 		case fn.Extern != "":
 			what = fmt.Sprintf("%s, a C function that is not declared @%s", called, ce.attr)
-			fix = fmt.Sprintf("declare it @%s if it keeps the promise (docs/effects.md step 7)", ce.attr)
+			fix = fmt.Sprintf("declare it @%s if it keeps the promise", ce.attr)
 		default:
 			pkg := "this package"
 			if fn.Pkg != nil {

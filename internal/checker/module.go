@@ -641,8 +641,8 @@ func (c *Checker) inStd(path string) bool {
 	if p == nil || c.cfg.StdRoot == "" {
 		return false
 	}
-	// Both absolute: a std package checked as the entry, from a
-	// relative root, has an absolute directory (CheckDir).
+	// Both absolute: Rel cannot relate an absolute directory to a
+	// relative root, which is how a test names the library.
 	root, err := filepath.Abs(c.cfg.StdRoot)
 	if err != nil {
 		return false

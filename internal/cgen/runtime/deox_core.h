@@ -303,7 +303,9 @@ void dx_box_free(dx_hdr *h);
 void dx_box_live_dec(void);
 dx_size dx_box_live(void);
 #else
-extern dx_size dx_live_boxes; /* boxes allocated and not yet dead */
+/* Boxes allocated and not yet dead: no more than addresses, so a
+ * pointer's width, which a 32-bit target's atomics have. */
+extern uintptr_t dx_live_boxes;
 static inline dx_hdr *dx_box_new(size_t n) {
 	dx_hdr *h = malloc(n);
 	if (h == NULL) dx_panic_cstr("out of memory");
@@ -313,7 +315,7 @@ static inline dx_hdr *dx_box_new(size_t n) {
 }
 static inline void dx_box_free(dx_hdr *h) { free(h); }
 static inline void dx_box_live_dec(void) { __atomic_fetch_sub(&dx_live_boxes, 1, __ATOMIC_RELAXED); }
-static inline dx_size dx_box_live(void) { return __atomic_load_n(&dx_live_boxes, __ATOMIC_RELAXED); }
+static inline dx_size dx_box_live(void) { return (dx_size)__atomic_load_n(&dx_live_boxes, __ATOMIC_RELAXED); }
 #endif
 /* Called once the strong count of a box has hit zero and its value has
  * been dropped: frees the memory, or keeps it for weak handles. */

@@ -2564,14 +2564,19 @@ under it, true at a rate drawn once per run (never, 1%, 10% or 25%).
 A simulated run that panics or exits with a code other than 0 ends its
 output with its seed, its switches, the faults it injected and its
 virtual time, and the first fifty faults with the time of each.
+Foreign code is outside the guarantee: a simulated run counts each C
+function it calls, by name, and each child process it starts, and one
+that called any ends with a line that names the first ten and says
+that the schedule repeats and what the C code did need not.
 
 Threads are made as they are needed and kept: there are never more
 than the workers plus the calls that were taken from at one time, and
-never more than `DEOX_MAX_THREADS` (256) besides the poller's and the
-timer's. At the limit a call keeps its worker, as every call did before
-this existed, until a thread is free. A call that computes in C for a
-long time is given up like one that sleeps, so a program can run more
-threads than it has workers for a while; the limit is what bounds it.
+never more than `DEOX_MAX_THREADS` (256) besides the first thread's,
+the poller's and the timer's. At the limit a call keeps its worker, as
+every call did before this existed, until a thread is free. A call that
+computes in C for a long time is given up like one that sleeps, so a
+program can run more threads than it has workers for a while; the limit
+is what bounds it.
 
 What a task may assume about threads: nothing between two foreign
 calls, and one thread for the length of a call. A task runs on
@@ -3359,7 +3364,9 @@ nulls skipped; `join` on key columns, `Inner`, `Left`, `Semi` or
 nothing; `read_csv` with a schema, `read_csv_infer`, which reads a
 number with a point as a decimal and never a float, and `to_csv` and
 `write_csv`, floats written to read back to the last bit;
-`read_parquet`); `parquet` (flat Parquet files read from an
+`read_parquet`, `to_parquet` and `write_parquet`); `parquet` (flat
+Parquet files written, PLAIN and a dictionary for strings, under no
+codec, SNAPPY or ZSTD, and read from an
 io.ReaderAt a column at a time, every type and logical type, PLAIN and
 dictionary values in data pages v1 and v2, under no codec, SNAPPY,
 GZIP, ZSTD or LZ4, the footer read by a bounded Thrift reader and
@@ -3796,7 +3803,14 @@ the machine has (`aes`, `clmul`, `sha1`, `sha2`, `sha512`, `sha3`),
 as the runtime reads them once; `DEOX_CPU`, a comma-separated list of
 `-aes` and its kin or `none`, takes features away, never adds one, for
 a run on the portable code on a machine that has them. No package
-uses it yet (docs/hwcrypto.md). The password hashes do index memory
+uses it yet (docs/hwcrypto.md). `internal/ct`, which only the
+library imports and only its tests use, marks bytes and values
+undefined and defined to Valgrind's Memcheck (`poison`, `unpoison`,
+`undefined`, `defined`), so that a test run under it reports every
+branch and address that depends on a secret (docs/assurance.md). The
+marks are compiled in only with `-DDX_CT_VALGRIND`, and in that build
+`declassify` and `subtle.equal` mark their answers defined; elsewhere
+they are nothing. The password hashes do index memory
 by the password, by design: Argon2d and Argon2id, scrypt, and bcrypt
 through Blowfish's S-boxes. `subtle.wipe` overwrites an array, a
 struct of numbers, a List's elements, a strbuf or, with `wipe_bytes`,
@@ -4176,8 +4190,9 @@ and what stands before `_test` selects it like any other file:
 
 The systems are `darwin`, `linux`, `android`, `openbsd`, `freebsd`,
 `netbsd`, `windows`, `none` and `wasi`, the architectures `amd64`,
-`arm64`, `riscv64`, which pairs with `linux`, the BSDs and `none`, and
-`wasm32`, which pairs with `wasi` alone; `android` pairs with `amd64`
+`arm64`, `riscv64`, which pairs with `linux`, the BSDs and `none`,
+`arm` (a Cortex-M4) and `riscv32` (rv32imac), which pair with `none`
+alone, and `wasm32`, which pairs with `wasi` alone; `android` pairs with `amd64`
 and `arm64`. Any other word after an underscore is part of the file's
 name. `android` is Linux with Bionic for its C library, and is `linux`
 as well, as in Go: a `_linux` file builds for it, `@build(os ==
@@ -4313,7 +4328,11 @@ ended first, with that run's output and the command that reruns it,
 run. The same seed, test binary and inputs give the same run, so the
 command gives the same failure. A test's timeout is real time, a
 seed's run each. Benchmarks are not simulated, and neither are the
-tests of `-target wasi/wasm32` yet, where `-sched` is refused.
+tests of `-target wasi/wasm32` yet, where `-sched` is refused. A test
+whose runs called foreign code passes with the line that names it
+beneath. `-sched=strict`, alone (each test under its own seeds or the
+seed 1) or after a comma (`-sched=seeds:K,strict`), makes the first
+foreign call or child process of a run a panic that names it.
 
 `deox test -effects DIR` runs the tests under the sanitizer of the
 checked effects (§6.1), which checks at run time what the checker
@@ -4324,7 +4343,9 @@ task's stack of effects, and the runtime, compiled with `-DDX_EFFECTS`,
 aborts the test with `effects: NAME is @EFFECT, but it ...` naming the
 innermost function that declared the effect, when it allocates or frees
 under `@noalloc`, parks under `@noblock`, panics under `@nopanic`, or
-moves a shared count, calls C or writes to a file under `@realtime`.
+moves a shared count or writes to a file under `@realtime`. A C
+function is trusted as declared, and the switch to the system stack
+around its call keeps every effect.
 Under the LLVM backend a function declared with an effect is compiled
 by the C one, so that its entry is seen. A pass shows that no
 declaration lied on the paths the tests took. It does not combine with
@@ -4523,7 +4544,12 @@ long as the process runs, by the header's path, size and time, so a
 language server reads each header once. Where the declarations need
 editing (a pointer that is a buffer, an int that is a flag set, a
 struct that should be opaque), `deox bind` writes them to a file to
-edit instead. V's `#include`, by contrast, reaches the C compiler only,
+edit instead. A C function keeps no checked effect (§6.1) unless its
+declaration says so, `@noalloc @nopanic @noblock extern "c" fn
+memchr(...)`, which is trusted as the signature is; a header imported
+as a package gives none, and `deox bind -effects` writes the four
+effects, commented, above each function, for the author to keep those
+the library's documentation promises. V's `#include`, by contrast, reaches the C compiler only,
 and V asks for each C function and struct to be declared again by hand.
 
 **A page's JavaScript.** Built for `wasi/wasm32` and run in a page
@@ -4755,8 +4781,8 @@ later steps.
   not move it. An input with an error leaves the session as it was; a
   declaration replaces the earlier one of its name when the session
   still checks with it. Errors are at the input's line and column,
-  `[n]:L:C`. On Linux, macOS and the BSDs the inputs are run, in a
-  host process that holds the session's values: each input of
+  `[n]:L:C`. On Linux, macOS, the BSDs and Windows the inputs are
+  run, in a host process that holds the session's values: each input of
   statements is a function whose parameters are the values of earlier
   inputs that it sees, `let mut` ones as `mut` and the others
   borrowed, compiled at `-O0` into a shared object the host loads; it
@@ -4793,10 +4819,12 @@ later steps.
   kernel (editors/jupyter): JSON requests and replies, one a line,
   the program's output among the replies (docs/repl.md, step 6).
   `^C` while an input runs ends the host: the session restarts, as
-  after a panic. Implementation status: a generic function is reached that way only by the
-  inputs that use it, and a `@nopanic` one not at all; an imported
-  package's `let mut` values are each input's own; on Windows inputs
-  are checked and not run (docs/repl.md, step 7).
+  after a panic. Implementation status: a redefined generic function
+  is reached by earlier values only when the latest input uses it, and
+  a redefined `@nopanic` one not at all; an imported package's
+  `let mut` values are each input's own; on Windows, where each input
+  is a DLL linked against the host's import library, sessions have
+  not been run yet (docs/repl.md, step 7).
   A build is fast or release. A release build compiles the C at `-O2`;
   a fast one at `-O0`, where the C compiler spends a quarter of the
   time (bench/RESULTS.md), and with tcc when `$DEOX_TCC` names one,
@@ -5298,6 +5326,7 @@ later steps.
   | `linux/riscv64` | from `linux/amd64` (clang, lld, or `riscv64-linux-gnu-gcc` as `$CC`) | cross-built, and run under qemu in CI by `TestCrossBuildRuns`: sum's, pipe's and sim's selftests and a panic's trace, under both backends (docs/targets.md) |
   | `linux-musl/amd64` | natively (`musl-gcc`) | built and run in CI |
   | `none/amd64`, `none/arm64`, `none/riscv64` | from `linux/amd64` (clang, lld) | objects linked with a host of system calls and run under qemu in CI by `TestFreestanding`, and booted as kernels under qemu's system emulators by `TestBoot`, riscv64's through OpenSBI (docs/freestanding.md, docs/targets.md) |
+  | `none/arm`, `none/riscv32` | from `linux/amd64` (clang, lld, and the bare-metal gcc's libgcc for the host to link) | objects linked with a host of system calls and libgcc and run under qemu's user-mode emulation in CI by `TestFreestanding` (docs/targets.md, step 7) |
   | `darwin/arm64` | natively | run in CI for a push to the `platforms` branch (last run green at commit 533bdca), failing the workflow when it fails: build, check, the tests of every standard package, the examples' selftests; the driver's and the backends' Go suites weekly, reporting without failing the workflow (docs/macos.md) |
   | `freebsd/amd64` | natively, in a virtual machine | run in CI weekly: build, check, hello and a hundred tasks run repeatedly, the standard library's tests; reports without failing the workflow, and has not passed yet (docs/freebsd.md) |
   | `windows/amd64` | natively (mingw-w64 gcc or clang), and from Linux (mingw-w64) | run in CI for a push to the `platforms` branch (last run green at commit 533bdca), failing the workflow when it fails, natively and cross-built on Linux then run on Windows: build, check, a panic's trace, the tests of every standard package, the examples' selftests; the driver's Go suite and the backends' programs weekly, reporting without failing the workflow (docs/windows.md) |
