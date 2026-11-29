@@ -198,9 +198,11 @@ func (g *Gen) unalignedC(t types.Type) string {
 // and one that reaches into a @packed struct, whose fields may lie at
 // any address: the IR's loads and stores assume their type's
 // alignment, and the C compiler knows better. The struct's layout is
-// the same in both units, which the C unit asserts.
+// the same in both units, which the C unit asserts. A @cpu or a
+// @clones function is compiled for its features or its levels by the
+// C compiler's target attribute (cpu.go, clones.go).
 func (g *Gen) llKeepsInC(fn *types.Func) bool {
-	if fnAttr(fn, "section") || fnAttr(fn, "export") || g.cpuFeatures(fn) != 0 {
+	if fnAttr(fn, "section") || fnAttr(fn, "export") || g.cpuFeatures(fn) != 0 || len(g.info.Clones[fn]) > 0 {
 		return true
 	}
 	if g.packedFns == nil {

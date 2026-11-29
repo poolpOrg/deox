@@ -665,6 +665,8 @@ extern "c" fn vkDestroyInstance(instance: *mut VkInstance_T, pAllocator: *VkAllo
 
 extern "c" fn vkEnumeratePhysicalDevices(instance: *mut VkInstance_T, pPhysicalDeviceCount: *mut u32, pPhysicalDevices: *mut *mut VkPhysicalDevice_T) -> ffi.c_int
 
+extern "c" fn vkGetPhysicalDeviceFeatures(physicalDevice: *mut VkPhysicalDevice_T, pFeatures: *mut VkPhysicalDeviceFeatures)
+
 extern "c" fn vkGetPhysicalDeviceProperties(physicalDevice: *mut VkPhysicalDevice_T, pProperties: *mut VkPhysicalDeviceProperties)
 
 extern "c" fn vkGetPhysicalDeviceQueueFamilyProperties(physicalDevice: *mut VkPhysicalDevice_T, pQueueFamilyPropertyCount: *mut u32, pQueueFamilyProperties: *mut VkQueueFamilyProperties)

@@ -1,0 +1,19 @@
+// What units refuse at the C boundary (docs/units.md): a value with a
+// unit for a C parameter that has none, and one with none for a
+// parameter whose binding gives a unit, each with the cast that fixes it.
+link "m"
+
+unit m
+
+extern "c" fn hypot(x: f64[m], y: f64[m]) -> f64[m]
+extern "c" fn fabs(x: f64) -> f64
+
+fn main() {
+    let d: f64[m] = 3.0
+    let plain = 4.0
+    unsafe {
+        discard fabs(d)                    // ERROR "cannot use a value of type f64[m] as f64 in argument x of fabs; strip the unit with d as f64"
+        discard hypot(d, plain)            // ERROR "cannot use a value of type f64 as f64[m] in argument y of hypot; attach the unit with plain as f64[m]"
+        discard hypot(d, 4.0)
+    }
+}

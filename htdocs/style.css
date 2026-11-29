@@ -56,6 +56,13 @@ code { font-family: var(--mono); font-size: .92em; background: var(--soft); padd
   box-shadow: 4px 4px 0 var(--rule);
 }
 
+/* ---------- work-in-progress banner, on every page ---------- */
+.wip-banner {
+  background: #c8102e; color: #ffffff;
+  font-weight: 600; text-align: center; letter-spacing: 0.02em;
+  padding: 8px 16px; font-size: 15px;
+}
+
 /* ---------- top bar ---------- */
 .topbar {
   position: sticky; top: 0; z-index: 50;
