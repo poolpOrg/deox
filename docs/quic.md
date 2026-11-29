@@ -730,6 +730,35 @@ Each step stands alone, with its own test:
     HTTP/3 with one handler; a client that falls back when UDP is
     blocked.
 
+    *Done.* `std/net/https/h3.dx`. `listen_quic(addr, config)` makes
+    the QUIC listener of a TLS Config's certificate and key;
+    `Server.serve_all(l, q, h)` serves HTTP/1.1 and HTTP/2 on the TLS
+    listener and HTTP/3 on the QUIC one with one handler, each over
+    its own server, and every response over TCP says `Alt-Svc:
+    h3=":PORT"; ma=86400` unless the handler said otherwise;
+    `listen_and_serve_all` binds both on one port. The client keeps
+    what an origin's Alt-Svc says (its first h3 alternative, its
+    lifetime, `clear`), and sends the next requests there over HTTP/3,
+    on a connection it keeps for the origin as it keeps HTTP/2's; a
+    QUIC handshake that does not finish within `Client.http3_timeout`,
+    one second, sends the request over TCP and keeps the origin there
+    for as long as the advertisement holds, which is what a network
+    that drops UDP gets; `Client.http3` turns it off. A Config whose
+    roots QUIC cannot read, a directory of them, or that carries a
+    client certificate, stays on TCP. `Client.open` stays on TCP too:
+    its body is read as it arrives, and HTTP/3's is whole. The client's
+    calls now use `random`, which a QUIC connection's IDs and handshake
+    need. `net.Udp.send_to` now takes, of the addresses a name
+    resolves to, the first of the socket's own family, where it took
+    the first: a socket on 0.0.0.0 sent nothing to "localhost", which
+    may resolve to ::1 first. Tested by `std/net/https/h3_test.dx`:
+    one server on one port answering HTTP/1.1 (with its Alt-Svc),
+    HTTP/2 to the default client's first request, HTTP/3 to its next
+    and to a POST and trailers, and http3's own client over UDP; a
+    client whose Alt-Svc names a UDP socket that answers nothing,
+    which waits out 300 ms once, answers over HTTP/2, and does not try
+    again; and Alt-Svc values read.
+
 Later, each its own step once the above is used: 0-RTT and session
 resumption, connection migration and path validation (§9), datagrams
 (RFC 9221), QUIC version 2 (RFC 9369), CUBIC, ECN, and the socket

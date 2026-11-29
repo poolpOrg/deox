@@ -3517,7 +3517,11 @@ agrees on it, the server with the same Handler and the client over
 one connection per origin, and HTTP/1.1 otherwise; `Client.open`, with
 `open_ctx` and `open_until`, returns an `https.Incoming` at the end of
 the last head, as http's does, whose `Body` is read as it arrives over
-either, and a handler's streaming response streams over either); `http2` (RFC 9113
+either, and a handler's streaming response streams over either;
+`serve_all` and `listen_and_serve_all` answer HTTP/3 too, over QUIC on
+the same port, and say so in Alt-Svc, and the client sends its
+requests to an origin that advertised HTTP/3 over it, back to TCP when
+the QUIC handshake does not finish within `http3_timeout`); `http2` (RFC 9113
 with HPACK: what https speaks, a cleartext server for clients that
 start with it, and a ClientConn that many tasks send requests over;
 header blocks, streams, resets, control frames and windows are
