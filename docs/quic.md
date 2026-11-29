@@ -1,8 +1,8 @@
 # QUIC and HTTP/3: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 and 2 of "How it
-would be built" are done, and their *Done* paragraphs say what was
-built and how it is tested; the rest is not decided. It is
+Status: built. Steps 1 to 10 of "How it would be built" are done, and
+their *Done* paragraphs say what was built and how it is tested; what
+comes later is listed after them. It is
 written to decide how deoxlang should get QUIC (RFC 9000, 9001, 9002)
 and HTTP/3 (RFC 9114, with QPACK, RFC 9204): written in the language
 or bound from C, how its streams meet tasks and `io`, and how its loss

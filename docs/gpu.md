@@ -1,8 +1,8 @@
 # GPU compute: a design sketch
 
-Status: a sketch, not a decision. Steps 1 to 8 of "How it would be
-built" are done, and their *Done* paragraphs say what was built and
-how it is tested; step 9 is deferred. It is written to find out whether a deoxlang program can use
+Status: built but for step 9. Steps 1 to 8 of "How it would be built"
+are done, and their *Done* paragraphs say what was built and how it is
+tested; step 9, CUDA, is deferred until a program needs it (#78). It is written to find out whether a deoxlang program can use
 the GPU, first by driving one through the FFI and then by writing its
 kernels in deoxlang, and whether those kernels can keep what SPEC §1
 promises: no undefined behaviour, no data race, checks that cannot be

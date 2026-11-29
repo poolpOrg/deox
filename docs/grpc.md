@@ -1,8 +1,10 @@
 # gRPC and protobuf: a design sketch
 
-Status: a sketch, not a decision. Steps 1 and 2 of "How it would be
-built" are done, and their *Done* paragraphs say what was built and how
-it is tested. It is written to find out what deoxlang needs for gRPC
+Status: built, but for `oneof` as an enum. Steps 1 to 7 of "How it
+would be built" are done, steps 3 to 7 in the deox-grpc module, and
+their *Done* paragraphs say what was built and how it is tested; step
+7's `oneof` as an enum waits for tags on enum variants, which is #442.
+It is written to find out what deoxlang needs for gRPC
 clients and servers that work with grpc-go, and where each piece
 belongs: in std or in a module of its own, as the PostgreSQL driver
 went (SPEC §8.2). QUIC and HTTP/3 are #66; a streaming HTTP body is

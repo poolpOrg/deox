@@ -1,7 +1,8 @@
 # Post-quantum cryptography: a design sketch
 
-Status: a sketch, not a decision. Steps 1 to 5 of "How it would be
-built" are done, and their *Done* paragraphs say what was built. It is
+Status: built but for step 6. Steps 1 to 5 of "How it would be built"
+are done, and their *Done* paragraphs say what was built; step 6, the
+optional SLH-DSA, is deferred until someone needs it (#71). It is
 written to find out whether ML-KEM (FIPS 203) and ML-DSA (FIPS 204)
 can be written in deoxlang under `Secret[T]` (docs/secrets.md), so that
 the checker holds them to constant time, and checked against NIST's
