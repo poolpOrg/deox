@@ -563,9 +563,13 @@ Each step stands alone, with its own test:
    with nothing past its standard library (7e-6 apart on arm64), and
    the tokens equal; breaking the sign of the rotation fails it. The
    Q8_0 model is held to llama.cpp's `llama-completion` or
-   `llama-cli`, with an `f32` cache of keys and values, and skipped,
-   saying so, when neither is installed, which was the case where it
-   was written, so that comparison has not been run yet. The Q8_0
+   `llama-cli`, with an `f32` cache of keys and values, on the CPU and
+   without flash attention, and skipped, saying so, when neither is
+   installed or the `llama-cli` is one that only chats. Against
+   llama.cpp at ad6c668 its sixteen tokens are equal, and so are the
+   F32 model's; with flash attention on, llama.cpp's default on the
+   CPU, the Q8_0 model's sixth token differs, its softmax summed in
+   another order picking the other side of a near tie. The Q8_0
    model is not held to Python: the reference's activations, in
    `f64`, round to other integers than the example's `f32` ones at a
    few places, which changes the logits by a few hundredths and soon

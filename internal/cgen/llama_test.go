@@ -103,11 +103,20 @@ func TestLlama(t *testing.T) {
 		if tool == "" {
 			t.Skip("llama.cpp is not installed (no llama-completion or llama-cli), so the Q8_0 tokens are not held to it")
 		}
+		// On the CPU (-ngl 0) and without flash attention, whose online
+		// softmax sums in another order than the example's: on this
+		// model a near tie then picks another token at the sixth step.
 		cmd := exec.Command(tool, "-m", models["q8"], "-p", llamaPrompt, "-n", "16", "--temp", "0", "-s", "1",
-			"-ctk", "f32", "-ctv", "f32", "-t", "1", "--no-display-prompt", "-no-cnv", "--no-warmup")
+			"-ctk", "f32", "-ctv", "f32", "-t", "1", "-ngl", "0", "-fa", "off",
+			"--no-display-prompt", "-no-cnv", "--no-warmup")
+		var stderr strings.Builder
+		cmd.Stderr = &stderr
 		out, err := cmd.Output()
 		if err != nil {
-			t.Fatalf("%s: %v", tool, err)
+			if strings.Contains(stderr.String(), "invalid argument: -no-cnv") {
+				t.Skipf("%s is a llama-cli that only chats; the Q8_0 tokens are held to llama.cpp by llama-completion, which is not on the PATH", tool)
+			}
+			t.Fatalf("%s: %v\n%s", tool, err, stderr.String())
 		}
 		text := strings.TrimSuffix(strings.TrimRight(string(out), "\n"), " [end of text]")
 		got := llamaLines(t, run(t, bins["c"], models["q8"], llamaPrompt)).text
