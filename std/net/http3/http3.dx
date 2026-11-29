@@ -1,0 +1,385 @@
+// HTTP/3 (RFC 9114) over std/net/quic, as docs/quic.md builds it:
+// requests and responses are net/http's, a handler serves them as
+// net/http2's does, and the fields go in QPACK (RFC 9204) without a
+// dynamic table, which every peer accepts.
+//
+//   http3.serve(quic.listen(":443", quic.load_server_config("cert.pem", "key.pem", http3.alpn())?)?, handler)?
+//
+//   let cc = http3.dial("example.com:443", quic.config(http3.alpn()))?
+//   let resp = cc.send(http.request("GET", "https://example.com/", "")?)?
+//
+// A connection has a control stream each way, which carries SETTINGS
+// first and GOAWAY when a side goes away; each request is a
+// bidirectional stream of a HEADERS frame, DATA frames and the
+// trailers' HEADERS. A peer that breaks the protocol closes the
+// connection with an H3 error code; a malformed request is reset with
+// H3_MESSAGE_ERROR and gets no response.
+
+@build(os != "none" && os != "wasi")
+
+import "io"
+import "net/http"
+import "net/quic"
+import "strings"
+
+/// The ALPN protocol of HTTP/3, for a QUIC configuration.
+pub fn alpn() -> List[string] {
+    let mut l = List[string]()
+    l.push("h3")
+    return l
+}
+
+/// No error: a graceful close.
+pub let h3_no_error: u64 = 0x100
+/// A breach of the protocol that no more specific code covers.
+pub let h3_general_protocol_error: u64 = 0x101
+/// An error in this side itself.
+pub let h3_internal_error: u64 = 0x102
+/// A stream the peer should not have opened, or a second of its kind.
+pub let h3_stream_creation_error: u64 = 0x103
+/// A control or QPACK stream closed.
+pub let h3_closed_critical_stream: u64 = 0x104
+/// A frame where it does not belong.
+pub let h3_frame_unexpected: u64 = 0x105
+/// A frame that does not parse.
+pub let h3_frame_error: u64 = 0x106
+/// More than this side takes.
+pub let h3_excessive_load: u64 = 0x107
+/// A stream or push ID that is wrong.
+pub let h3_id_error: u64 = 0x108
+/// SETTINGS that are wrong.
+pub let h3_settings_error: u64 = 0x109
+/// A control stream whose first frame is not SETTINGS.
+pub let h3_missing_settings: u64 = 0x10a
+/// A request the server did not process.
+pub let h3_request_rejected: u64 = 0x10b
+/// A request the client gave up on.
+pub let h3_request_cancelled: u64 = 0x10c
+/// A stream that ended before its message did.
+pub let h3_request_incomplete: u64 = 0x10d
+/// A malformed request or response.
+pub let h3_message_error: u64 = 0x10e
+/// QPACK could not decode a field section.
+pub let qpack_decompression_failed: u64 = 0x200
+/// The peer's QPACK encoder stream is wrong.
+pub let qpack_encoder_stream_error: u64 = 0x201
+/// The peer's QPACK decoder stream is wrong.
+pub let qpack_decoder_stream_error: u64 = 0x202
+
+/// The name of an HTTP/3 or QPACK error code as RFC 9114 and 9204
+/// spell it, or the number in hex.
+pub fn code_name(code: u64) -> string {
+    return match code {
+        0x100 => "H3_NO_ERROR"
+        0x101 => "H3_GENERAL_PROTOCOL_ERROR"
+        0x102 => "H3_INTERNAL_ERROR"
+        0x103 => "H3_STREAM_CREATION_ERROR"
+        0x104 => "H3_CLOSED_CRITICAL_STREAM"
+        0x105 => "H3_FRAME_UNEXPECTED"
+        0x106 => "H3_FRAME_ERROR"
+        0x107 => "H3_EXCESSIVE_LOAD"
+        0x108 => "H3_ID_ERROR"
+        0x109 => "H3_SETTINGS_ERROR"
+        0x10a => "H3_MISSING_SETTINGS"
+        0x10b => "H3_REQUEST_REJECTED"
+        0x10c => "H3_REQUEST_CANCELLED"
+        0x10d => "H3_REQUEST_INCOMPLETE"
+        0x10e => "H3_MESSAGE_ERROR"
+        0x200 => "QPACK_DECOMPRESSION_FAILED"
+        0x201 => "QPACK_ENCODER_STREAM_ERROR"
+        0x202 => "QPACK_DECODER_STREAM_ERROR"
+        _     => f"error 0x{code:x}"
+    }
+}
+
+/// Why an exchange failed.
+pub enum Error {
+    /// The connection failed or was closed.
+    Quic(err: quic.ConnError)
+    /// What http says of a request or a response.
+    Http(err: http.Error)
+    /// The peer broke the protocol, which closed the connection with
+    /// this code.
+    Protocol(code: u64, reason: string)
+    /// The peer reset the request's stream: its code and what it means.
+    Reset(code: u64, reason: string)
+}
+
+/// The error as one line starting with "http3: ".
+pub fn (e: Error) message() -> string {
+    return match e {
+        Quic(err)           => f"http3: {err.message()}"
+        Http(err)           => f"http3: {err.message()}"
+        Protocol(code, why) => f"http3: {code_name(code)}: {why}"
+        Reset(code, why)    => f"http3: the stream was reset with {code_name(code)}{if why.len() > 0 { f": {why}" } else { "" }}"
+    }
+}
+
+/// How much of a message a side reads from its peer: net/http's limits,
+/// and the largest field section, which SETTINGS announces.
+pub struct Limits {
+    /// The most header fields, and the largest body.
+    pub http: http.Limits
+    /// SETTINGS_MAX_FIELD_SECTION_SIZE: the fields of a HEADERS frame,
+    /// each counted as its name, its value and 32 bytes.
+    pub max_field_section: size
+}
+
+/// The limits of net/http, and field sections of 64 KB.
+pub fn limits() -> Limits {
+    return Limits{ http: http.limits(), max_field_section: 65536 }
+}
+
+// ---------------------------------------------------------------------------
+// Frames (RFC 9114 §7.2)
+
+let frame_data: u64 = 0x00
+let frame_headers: u64 = 0x01
+let frame_cancel_push: u64 = 0x03
+let frame_settings: u64 = 0x04
+let frame_push_promise: u64 = 0x05
+let frame_goaway: u64 = 0x07
+let frame_max_push_id: u64 = 0x0d
+
+// The types of unidirectional streams (§6.2, RFC 9204 §4.2).
+let stream_control: u64 = 0x00
+let stream_push: u64 = 0x01
+let stream_qpack_encoder: u64 = 0x02
+let stream_qpack_decoder: u64 = 0x03
+
+// The settings this side reads (§7.2.4.1, RFC 9204 §5).
+let setting_qpack_max_table_capacity: u64 = 0x01
+let setting_max_field_section_size: u64 = 0x06
+let setting_qpack_blocked_streams: u64 = 0x07
+
+fn put_frame(sb: mut strbuf, kind: u64, payload: string) {
+    quic.put_varint(&sb, kind)
+    quic.put_varint(&sb, payload.len() as u64)
+    sb.push(payload)
+}
+
+fn frame(kind: u64, payload: string) -> string {
+    let mut sb = strbuf()
+    put_frame(&sb, kind, payload)
+    return sb.into_string()
+}
+
+// The SETTINGS this side sends: a field section of up to max bytes,
+// and no dynamic table, the defaults it leaves out.
+fn settings_frame(max: size) -> string {
+    let mut p = strbuf()
+    quic.put_varint(&p, setting_max_field_section_size)
+    quic.put_varint(&p, max as u64)
+    return frame(frame_settings, p.into_string())
+}
+
+// The peer's SETTINGS: the largest field section it takes, None for no
+// limit. An Err is the code to close with and why.
+fn read_settings(payload: string) -> Result[Option[u64], (u64, string)] {
+    let mut at: size = 0
+    let mut seen = List[u64]()
+    let mut max: Option[u64] = None
+    while at < payload.len() {
+        let (id, a) = quic.read_varint(payload, at) or return Err((h3_frame_error, "SETTINGS that end inside an identifier"))
+        let (v, b) = quic.read_varint(payload, a) or return Err((h3_frame_error, "SETTINGS that end inside a value"))
+        at = b
+        if seen.contains(id) { return Err((h3_settings_error, f"setting 0x{id:x} twice")) }
+        seen.push(id)
+        // HTTP/2's settings have no meaning here (§7.2.4.1).
+        if id >= 0x02 && id <= 0x05 { return Err((h3_settings_error, f"HTTP/2's setting 0x{id:x}")) }
+        if id == setting_max_field_section_size { max = Some(v) }
+        // A dynamic table offered is one this side does not use, which
+        // the peer may not use either until it is told: nothing to do.
+    }
+    return Ok(max)
+}
+
+// A reader of frames from a stream: what came and is not yet a frame.
+struct Frames[S: io.Reader] {
+    s: S
+    buf: string
+    ended: bool
+}
+
+fn frames[S: io.Reader](s: own S) -> Frames[S] {
+    return Frames[S]{ s: s, buf: "", ended: false }
+}
+
+// Reads until buf holds n bytes, or the stream ends: false then.
+fn (f: mut Frames[S]) fill(n: size) -> Result[bool, io.Error] {
+    while f.buf.len() < n && !f.ended {
+        let more = f.s.read(65536)?
+        if more.len() == 0 { f.ended = true } else { f.buf = f.buf + more }
+    }
+    return Ok(f.buf.len() >= n)
+}
+
+// A variable-length integer from the stream, or None at its end before
+// one starts. An Err is a stream that ends inside one.
+fn (f: mut Frames[S]) varint() -> Result[Option[u64], (u64, string)] {
+    match f.fill(1) {
+        Ok(got) => {
+            if !got { return Ok(None) }
+        }
+        Err(e)  => return Err((h3_request_incomplete, e.message()))
+    }
+    let n = (1 as size) << (f.buf[0] >> 6) as size
+    match f.fill(n) {
+        Ok(got) => {
+            if !got { return Err((h3_frame_error, "a stream that ends inside an integer")) }
+        }
+        Err(e)  => return Err((h3_request_incomplete, e.message()))
+    }
+    let (v, end) = quic.read_varint(f.buf, 0) or return Err((h3_frame_error, "an integer"))
+    f.buf = f.buf[end..].copy()
+    return Ok(Some(v))
+}
+
+// The next frame, its type and payload, or None at the end of the
+// stream. A payload past max is H3_EXCESSIVE_LOAD; one cut short by
+// the end, H3_FRAME_ERROR.
+fn (f: mut Frames[S]) next(max: size) -> Result[Option[(u64, string)], (u64, string)] {
+    let kind = match f.varint()? {
+        Some(k) => k
+        None    => return Ok(None)
+    }
+    let len = match f.varint()? {
+        Some(n) => n
+        None    => return Err((h3_frame_error, "a stream that ends inside a frame header"))
+    }
+    if len > max as u64 { return Err((h3_excessive_load, f"a frame of type 0x{kind:x} of {len} bytes, past {max}")) }
+    match f.fill(len as size) {
+        Ok(got) => {
+            if !got { return Err((h3_frame_error, f"a stream that ends inside a frame of type 0x{kind:x}")) }
+        }
+        Err(e)  => return Err((h3_request_incomplete, e.message()))
+    }
+    let payload = f.buf[..len as size].copy()
+    f.buf = f.buf[len as size..].copy()
+    return Ok(Some((kind, payload)))
+}
+
+// Whether a frame type is reserved (§7.2.8): 0x1f * N + 0x21, which a
+// peer sends to be passed over.
+fn reserved(kind: u64) -> bool {
+    return kind >= 0x21 && (kind - 0x21) % 0x1f == 0
+}
+
+// Whether a frame type is one of HTTP/2's that HTTP/3 has none of
+// (§7.2.8): an error wherever it is.
+fn http2_only(kind: u64) -> bool {
+    return kind == 0x02 || kind == 0x06 || kind == 0x08 || kind == 0x09
+}
+
+// ---------------------------------------------------------------------------
+// Fields
+
+// Whether name may be a field's name in HTTP/3: a token, in lower case
+// (§4.2).
+fn valid_name(name: string) -> bool {
+    if name.len() == 0 { return false }
+    for i in 0..name.len() {
+        let b = name[i]
+        let ok = (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || strings.contains("!#$%&'*+-.^_`|~", name[i..i + 1])
+        if !ok { return false }
+    }
+    return true
+}
+
+// Whether value may be a field's value: no control character but the
+// tab, and no white space at either end.
+fn valid_value(value: string) -> bool {
+    for i in 0..value.len() {
+        let b = value[i]
+        if (b < 0x20 && b != '\t') || b == 0x7f { return false }
+    }
+    if value.len() == 0 { return true }
+    let first = value[0]
+    let last = value[value.len() - 1]
+    return first != ' ' && first != '\t' && last != ' ' && last != '\t'
+}
+
+// The fields of HTTP/1.1 that belong to one connection, which HTTP/3
+// has none of (§4.2).
+fn connection_specific(name: string) -> bool {
+    return name == "connection" || name == "keep-alive" || name == "proxy-connection" || name == "transfer-encoding" || name == "upgrade"
+}
+
+// The fields of a message as they go out: names in lower case, and
+// none of those that belong to a connection.
+fn regular_fields(out: mut List[Field], h: http.Headers) {
+    h.each(fn(name, value) {
+        let n = strings.to_lower(name)
+        if connection_specific(n) || n == "host" { return }
+        if n == "te" && strings.to_lower(value) != "trailers" { return }
+        out.push(Field{ name: n, value: value.copy() })
+    })
+}
+
+// A field section split into its pseudo-fields, which come first and
+// once each, and its headers. An Err is a malformed one.
+struct Head {
+    pseudo: List[Field]
+    headers: http.Headers
+}
+
+fn (h: Head) get(name: string) -> Option[string] {
+    for f in h.pseudo {
+        if f.name == name { return Some(f.value.copy()) }
+    }
+    return None
+}
+
+fn read_head(fields: List[Field], allowed: string, max_headers: size) -> Result[Head, string] {
+    let mut pseudo = List[Field]()
+    let mut headers = http.headers()
+    let mut regular = false
+    for f in fields {
+        if !valid_value(f.value) { return Err(f"a field {f.name} whose value is not one") }
+        if strings.starts_with(f.name, ":") {
+            if regular { return Err(f"pseudo-field {f.name} after a regular field") }
+            if !strings.contains(allowed, f" {f.name} ") { return Err(f"pseudo-field {f.name}") }
+            for p in pseudo {
+                if p.name == f.name { return Err(f"pseudo-field {f.name} twice") }
+            }
+            pseudo.push(f.copy())
+            continue
+        }
+        regular = true
+        if !valid_name(f.name) { return Err(f"field name {f.name:?}") }
+        if connection_specific(f.name) { return Err(f"connection field {f.name}") }
+        if f.name == "te" && f.value != "trailers" { return Err("a TE other than trailers") }
+        headers.add(f.name, f.value)
+        if headers.len() > max_headers { return Err(f"more than {max_headers} fields") }
+    }
+    return Ok(Head{ pseudo: pseudo, headers: headers })
+}
+
+// Whether s may be an authority: no white space, nothing that would
+// end it, nothing that names a user.
+fn is_host(s: string) -> bool {
+    if s.len() == 0 { return false }
+    for i in 0..s.len() {
+        let b = s[i]
+        if b <= 0x20 || b >= 0x7f || strings.contains("/?#@\\\"<>,", s[i..i + 1]) { return false }
+    }
+    return true
+}
+
+// The Content-Length a message says, -1 for none; an Err for one that
+// is not a number, or two that differ.
+fn declared_length(h: http.Headers) -> Result[int, string] {
+    let all = h.get_all("content-length")
+    let mut n = -1
+    for v in all {
+        if v.len() == 0 || v.len() > 18 { return Err("a content-length that is not a number") }
+        let mut x = 0
+        for i in 0..v.len() {
+            if v[i] < '0' || v[i] > '9' { return Err("a content-length that is not a number") }
+            x = x * 10 + (v[i] - '0') as int
+        }
+        if n >= 0 && x != n { return Err("two content-lengths") }
+        n = x
+    }
+    return Ok(n)
+}

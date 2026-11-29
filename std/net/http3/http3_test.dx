@@ -1,0 +1,322 @@
+// HTTP/3 and QPACK without a dynamic table: RFC 9204's example that
+// uses none, field sections and their refusals, SETTINGS, and requests
+// and responses between this library's two ends over the loopback,
+// with what a peer sends wrong closing or resetting with its code.
+
+import "crypto/ed25519"
+import "crypto/pkey"
+import "crypto/x509"
+import "encoding/hex"
+import "net/http"
+import "net/quic"
+import "sync"
+import "task"
+import "time"
+
+fn hx(s: string) -> string {
+    return hex.decode(s) or panic(f"hex {s}")
+}
+
+fn field(n: string, v: string) -> Field {
+    return Field{ name: n.copy(), value: v.copy() }
+}
+
+@test fn rfc_9204s_section_without_a_dynamic_table_decodes() {
+    // Appendix B.1: :path=/index.html as a literal with a static name.
+    let fs = decode_section(huffman(), hx("0000510b2f696e6465782e68746d6c"), 4096) or panic("B.1")
+    assert(fs.len() == 1 && fs[0].name == ":path" && fs[0].value == "/index.html", "B.1's field")
+}
+
+@test fn field_sections_round_trip() {
+    let mut fs = List[Field]()
+    fs.push(field(":method", "GET"))
+    fs.push(field(":path", "/index.html"))
+    fs.push(field(":authority", "www.example.test"))
+    fs.push(field("content-type", "application/json"))
+    fs.push(field("x-custom", "a value with spaces"))
+    fs.push(field("x-empty", ""))
+    fs.push(field("x-bytes", "\x01 not huffman-friendly \xff"))
+    let block = encode_section(fs)
+    assert(block[0] == 0 && block[1] == 0, "a Required Insert Count of 0 and a Base of 0")
+    // :method GET is entry 17, an indexed line of one byte.
+    assert(block[2] == (0xc0 | 17) as u8, f"{block[2]}")
+    let back = decode_section(huffman(), block, 4096) or panic("decode")
+    assert(back.len() == fs.len(), "as many fields")
+    for i in 0..fs.len() {
+        assert(back[i].name == fs[i].name && back[i].value == fs[i].value, f"field {i}: {back[i].name}: {back[i].value}")
+    }
+    // Every entry of the static table by itself.
+    for i in 0..(99 as size) {
+        let mut one = List[Field]()
+        one.push(field(static_names[i], static_values[i]))
+        let b = encode_section(one)
+        let d = decode_section(huffman(), b, 4096) or panic("an entry")
+        assert(d[0].name == static_names[i] && d[0].value == static_values[i], f"entry {i}")
+    }
+}
+
+@test fn huffman_round_trips_every_byte() {
+    let h = huffman()
+    let mut sb = strbuf()
+    for i in 0..(256 as size) { sb.push_byte(i as u8) }
+    let all = sb.into_string()
+    let mut enc = strbuf()
+    huffman_encode(&enc, all)
+    let coded = enc.into_string()
+    assert(coded.len() == huffman_len(all), "huffman_len")
+    assert((h.decode(coded) or "") == all, "every byte back")
+}
+
+fn refused(block: string, max: size, what: string) {
+    match decode_section(huffman(), block, max) {
+        Ok(_)  => assert(false, f"{what}: decoded")
+        Err(_) => { }
+    }
+}
+
+@test fn sections_that_need_a_dynamic_table_or_do_not_parse_are_refused() {
+    refused(hx("0100d1"), 4096, "a Required Insert Count of 1")
+    refused(hx("000081"), 4096, "an indexed line into the dynamic table")
+    refused(hx("000041"), 4096, "a name from the dynamic table")
+    refused(hx("000010"), 4096, "an indexed post-base line")
+    refused(hx("000000"), 4096, "a literal with a post-base name")
+    refused(hx("0000ff24"), 4096, "a static index past 98")
+    refused(hx("0000510b2f696e"), 4096, "a value cut short")
+    refused(hx("00"), 4096, "a prefix cut short")
+    refused(hx("0000510b2f696e6465782e68746d6c"), 40, "a section past its limit")
+    // A Huffman string with padding that is not ones.
+    refused(hx("000051818a"), 4096, "bad Huffman padding")
+}
+
+@test fn settings_are_read_and_refused() {
+    let f = settings_frame(4096)
+    let (kind, a) = quic.read_varint(f, 0) or panic("type")
+    let (len, b) = quic.read_varint(f, a) or panic("length")
+    assert(kind == frame_settings && len as size == f.len() - b, "a SETTINGS frame")
+    assert(read_settings(f[b..]) == Ok(Some(4096)), "the field section limit")
+    let mut twice = strbuf()
+    quic.put_varint(&twice, 6)
+    quic.put_varint(&twice, 1)
+    quic.put_varint(&twice, 6)
+    quic.put_varint(&twice, 2)
+    match read_settings(twice.into_string()) {
+        Ok(_)          => assert(false, "a setting twice")
+        Err((code, _)) => assert(code == h3_settings_error, code_name(code))
+    }
+    let mut h2 = strbuf()
+    quic.put_varint(&h2, 0x04)
+    quic.put_varint(&h2, 65535)
+    match read_settings(h2.into_string()) {
+        Ok(_)          => assert(false, "HTTP/2's SETTINGS_INITIAL_WINDOW_SIZE")
+        Err((code, _)) => assert(code == h3_settings_error, code_name(code))
+    }
+    // Unknown settings are passed over, as are reserved ones.
+    let mut other = strbuf()
+    quic.put_varint(&other, 0x21)
+    quic.put_varint(&other, 7)
+    assert(read_settings(other.into_string()) == Ok(None), "an unknown setting")
+    assert(reserved(0x21) && reserved(0x21 + 0x1f * 3) && !reserved(0x22), "reserved frame types")
+}
+
+// ---------------------------------------------------------------------------
+// Two ends over the loopback
+
+struct Tls {
+    leaf: string
+    key: string
+    root: string
+}
+
+fn tls() -> Tls {
+    let (seed, _) = ed25519.generate()
+    let root_key = x509.ed25519_key(seed) or panic("a key")
+    let root = x509.self_signed(x509.ca_template("H3 Root", 30), root_key) or panic("the root")
+    let (lseed, _) = ed25519.generate()
+    let leaf_key = x509.ed25519_key(lseed) or panic("a key")
+    let leaf = x509.sign(x509.server_template("www.example.test", 30), leaf_key.public_key() or panic("public"), root, root_key) or panic("the leaf")
+    return Tls{ leaf: leaf.der(), key: leaf_key.private_der() or panic("der"), root: root.der() }
+}
+
+fn server_cfg(t: Tls) -> quic.ServerConfig {
+    let mut chain = List[x509.Certificate]()
+    chain.push(x509.parse(t.leaf) or panic("the leaf"))
+    let key = pkey.private_from_der(t.key) or panic("the key")
+    return quic.ServerConfig{ chain: chain, key: key, alpn: alpn(), params: quic.params() }
+}
+
+fn client_cfg(t: Tls) -> quic.ClientConfig {
+    let mut roots = x509.pool()
+    roots.add(x509.parse(t.root) or panic("the root"))
+    let mut c = quic.config(alpn())
+    c.name = "www.example.test"
+    c.roots = roots
+    return c
+}
+
+// A handler that says what it was asked.
+struct Echo {
+    seen: sync.AtomicInt
+}
+
+fn (e: Echo) handle(req: http.Request) -> http.Response {
+    discard e.seen.add(1)
+    if req.url.path == "/missing" { return http.response(404, "not here\n") }
+    if req.url.path == "/big" {
+        let mut sb = strbuf()
+        for i in 0..(500000 as size) { sb.push_byte(u8.truncate(i * 31)) }
+        return http.typed(200, "application/octet-stream", sb.into_string())
+    }
+    let mut resp = http.typed(200, "text/plain", f"{req.method} {req.url.request_uri()} {req.proto} host={req.headers.get("host") or ""} x={req.headers.get("x-test") or ""} body={req.body}")
+    if req.url.path == "/trailed" { resp.trailers.add("x-checksum", "1234") }
+    return resp
+}
+
+fn serve_task(l: own quic.Listener, h: own Echo) {
+    discard serve(l, h)
+}
+
+fn start_server(t: Tls) -> (quic.Listener, Echo) {
+    let l = quic.listen("127.0.0.1:0", server_cfg(t)) or panic("listen")
+    let h = Echo{ seen: sync.atomic(0) }
+    spawn serve_task(l.copy(), h.copy())
+    return (l, h)
+}
+
+fn url_of(l: quic.Listener, path: string) -> string {
+    return f"https://{l.addr()}{path}"
+}
+
+@test fn requests_and_responses_between_two_ends() {
+    let t = tls()
+    let (l, h) = start_server(t)
+    let cc = match dial(l.addr(), client_cfg(t)) {
+        Ok(cc) => cc
+        Err(e) => panic(e.message())
+    }
+    let mut get = http.request("GET", url_of(l, "/hello?a=b"), "") or panic("a request")
+    get.headers.add("X-Test", "Yes")
+    let r = cc.send(get) or panic("GET")
+    assert(r.status == 200, f"status {r.status}")
+    assert(r.body == f"GET /hello?a=b HTTP/3 host={l.addr()} x=Yes body=", r.body)
+    assert(r.headers.get("content-type") == Some("text/plain"), "content-type")
+    let post = http.request("POST", url_of(l, "/up"), "payload") or panic("a request")
+    let r2 = cc.send(post) or panic("POST")
+    assert(r2.body == f"POST /up HTTP/3 host={l.addr()} x= body=payload", r2.body)
+    let head = http.request("HEAD", url_of(l, "/hello"), "") or panic("a request")
+    let r3 = cc.send(head) or panic("HEAD")
+    assert(r3.status == 200 && r3.body == "", "HEAD has no body")
+    let r4 = cc.send(http.request("GET", url_of(l, "/missing"), "") or panic("a request")) or panic("404")
+    assert(r4.status == 404 && r4.body == "not here\n", "404")
+    let r5 = cc.send(http.request("GET", url_of(l, "/trailed"), "") or panic("a request")) or panic("trailers")
+    assert(r5.trailers.get("x-checksum") == Some("1234"), "trailers")
+    let r6 = cc.send(http.request("GET", url_of(l, "/big"), "") or panic("a request")) or panic("big")
+    assert(r6.body.len() == 500000 && r6.body[499999] == u8.truncate(499999 * 31), "a body of 500 KB in many DATA frames")
+    // Ten at once, from as many tasks.
+    let ok = sync.atomic(0)
+    with sc = task.scope() {
+        for k in 0..10 {
+            let c2 = cc.copy()
+            let target = url_of(l, f"/n/{k}")
+            let n = ok.copy()
+            sc.start(fn() -> Result[int, prelude.Error] {
+                let req = http.request("POST", target, f"body {k}") or panic("a request")
+                let resp = c2.send(req)?
+                if resp.body == f"POST /n/{k} HTTP/3 host={l.addr()} x= body=body {k}" { discard n.add(1) }
+                return Ok(0)
+            })
+        }
+        sc.wait() or panic("a request failed")
+    }
+    assert(ok.load() == 10, f"{ok.load()} of 10 answered")
+    assert(h.seen.load() == 16, f"the handler saw {h.seen.load()} requests")
+    cc.close()
+    l.close()
+}
+
+// A raw QUIC connection to a server, for what a peer sends wrong.
+fn raw(t: Tls, l: quic.Listener) -> quic.Conn {
+    return quic.dial(l.addr(), client_cfg(t)) or panic("dial")
+}
+
+fn closed_with(c: quic.Conn, code: u64, what: string) {
+    // The server's close comes in within a moment.
+    for _ in 0..200 {
+        if c.closure() != None { break }
+        time.sleep(5 * time.millisecond)
+    }
+    match c.closure() {
+        Some(e) => match e {
+            PeerClosed(got, reason, app) => assert(got == code && app, f"{what}: {code_name(got)}: {reason}")
+            _ => assert(false, f"{what}: {e.message()}")
+        }
+        None    => assert(false, f"{what}: not closed")
+    }
+}
+
+fn control_with(c: quic.Conn, rest: string) -> quic.SendStream {
+    let mut s = c.open_uni() or panic("a uni stream")
+    let mut sb = strbuf()
+    quic.put_varint(&sb, stream_control)
+    sb.push(rest)
+    s.write(sb.into_string()) or panic("written")
+    return s
+}
+
+@test fn what_a_client_sends_wrong_is_refused_with_its_code() {
+    let t = tls()
+    let (l, _) = start_server(t)
+    // Two control streams.
+    let c1 = raw(t, l)
+    let a = control_with(c1, settings_frame(1000))
+    let b = control_with(c1, settings_frame(1000))
+    closed_with(c1, h3_stream_creation_error, "a second control stream")
+    discard a
+    discard b
+    // A control stream that does not start with SETTINGS.
+    let c2 = raw(t, l)
+    let s2 = control_with(c2, frame(frame_goaway, "\x00"))
+    closed_with(c2, h3_missing_settings, "a control stream without SETTINGS first")
+    discard s2
+    // DATA on the control stream.
+    let c3 = raw(t, l)
+    let s3 = control_with(c3, settings_frame(1000) + frame(frame_data, "x"))
+    closed_with(c3, h3_frame_unexpected, "DATA on the control stream")
+    discard s3
+    // An insertion on the QPACK encoder stream.
+    let c4 = raw(t, l)
+    let mut e4 = c4.open_uni() or panic("a uni stream")
+    e4.write("\x02\x3f\xe1\x1f") or panic("written")
+    closed_with(c4, qpack_encoder_stream_error, "a dynamic table capacity")
+    discard e4
+    // DATA before a request's HEADERS.
+    let c5 = raw(t, l)
+    let mut r5 = c5.open_stream() or panic("a stream")
+    r5.write(frame(frame_data, "body")) or panic("written")
+    r5.close_write()
+    closed_with(c5, h3_frame_unexpected, "DATA before HEADERS")
+    discard r5
+    // A request whose field name is in capitals: reset, H3_MESSAGE_ERROR.
+    let c6 = raw(t, l)
+    let mut r6 = c6.open_stream() or panic("a stream")
+    let mut fs = List[Field]()
+    fs.push(field(":method", "GET"))
+    fs.push(field(":scheme", "https"))
+    fs.push(field(":authority", "www.example.test"))
+    fs.push(field(":path", "/"))
+    fs.push(field("Bad-Name", "x"))
+    r6.write(frame(frame_headers, encode_section(fs))) or panic("written")
+    r6.close_write()
+    match r6.read(100) {
+        Ok(d)  => assert(false, f"a response of {d.len()} bytes to a malformed request")
+        Err(e) => assert(quic.reset_code(e) == Some(h3_message_error), e.message())
+    }
+    // A section that needs a dynamic table: QPACK_DECOMPRESSION_FAILED.
+    let c7 = raw(t, l)
+    let mut r7 = c7.open_stream() or panic("a stream")
+    r7.write(frame(frame_headers, hx("0100d1"))) or panic("written")
+    r7.close_write()
+    closed_with(c7, qpack_decompression_failed, "a reference to a dynamic table")
+    discard r7
+    c6.close(0, "")
+    l.close()
+}

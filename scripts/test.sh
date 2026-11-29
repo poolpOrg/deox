@@ -75,8 +75,9 @@ skips_cross='^TestCrossObjects/windows_arm64: clang has no usable C library head
 # builds it in a job of its own, which allows no skip. Ubuntu 24.04's
 # OpenSSL is 3.0, and ML-KEM and ML-DSA came with 3.5: the tests that
 # compare std/crypto/mlkem and std/crypto/mldsa with the openssl command
-# run on macOS, whose OpenSSL is Homebrew's.
-skips_cgen='^(TestSDLMainThread|TestGrid): no SDL3|^TestMLKEMOpenSSL: this openssl has no ML-KEM|^TestMLDSAOpenSSL: this openssl has no ML-DSA'
+# run on macOS, whose OpenSSL is Homebrew's. Ubuntu's curl has no
+# HTTP/3, so TestHTTP3Interop's curl half has none to talk to.
+skips_cgen='^(TestSDLMainThread|TestGrid): no SDL3|^TestMLKEMOpenSSL: this openssl has no ML-KEM|^TestMLDSAOpenSSL: this openssl has no ML-DSA|^TestHTTP3Interop/curl: curl with HTTP/3 is not installed'
 
 usage() {
 	sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//' >&2
