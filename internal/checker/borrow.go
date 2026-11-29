@@ -434,6 +434,9 @@ func (c *Checker) checkMutableOp(op *operand, what string, pos token.Pos) bool {
 func (c *Checker) checkMutablePlaces(places []borrowPlace, what string, pos token.Pos) bool {
 	for _, p := range places {
 		c.noteMutated(p.root)
+		if len(c.scopes.holds) > 0 {
+			c.scopeUse(p.root, pos, true)
+		}
 		b, q := c.borrowedBy(p)
 		if b == nil {
 			continue

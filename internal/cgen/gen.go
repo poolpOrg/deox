@@ -26,6 +26,9 @@ func (e *Error) Error() string { return e.Msg }
 
 // Gen holds the state of one generation.
 type Gen struct {
+	// staticN numbers the objects frozen values are laid out in:
+	// the items of a list, a box.
+	staticN int
 	// effects builds for the sanitizer of `deox test -effects`
 	// (effects.go): every function declared with an effect is entered
 	// through a C entry that tells the runtime so.
@@ -87,7 +90,7 @@ type Gen struct {
 	// leaves says, per function, whether it goes without a stack check
 	// (leaf.go).
 	leaves  map[*types.Func]*leafInfo
-	npNeeds map[*types.Func]int // the stack bounds of nopanic.go
+	npNeeds map[string]int // the stack bounds of nopanic.go, by instance
 	fnQueue []*fnInst
 	fnDone  map[string]bool
 
@@ -322,6 +325,13 @@ func externalName(fn *types.Func) string {
 // success and 1 when the test returns an error. A panic aborts.
 func GenerateTests(info *checker.Info) (string, error) { return generate(info, true, nil) }
 
+// GenerateTestsLines is GenerateTests with the #line directives of a
+// debug build, which a report names the .dx file and line by
+// (TestCtValgrind). It is compiled from a file named prog.c.
+func GenerateTestsLines(info *checker.Info) (string, error) {
+	return generateWith(info, true, nil, false, true)
+}
+
 // newGen prepares a generator over a checked program, finding the main
 // package and the prelude's types.
 func newGen(info *checker.Info) *Gen {
@@ -362,8 +372,16 @@ func newGen(info *checker.Info) *Gen {
 }
 
 func generate(info *checker.Info, tests bool, cov *coverPlan, effects ...bool) (string, error) {
+	return generateWith(info, tests, cov, len(effects) > 0 && effects[0], false)
+}
+
+func generateWith(info *checker.Info, tests bool, cov *coverPlan, effects, lines bool) (string, error) {
 	g := newGen(info)
-	g.effects = len(effects) > 0 && effects[0]
+	g.effects = effects
+	if lines {
+		g.debug = true
+		g.genFile = "prog.c"
+	}
 	g.cov = cov.unit(nil)
 	if g.main == nil {
 		return "", &Error{"no main package"}
@@ -414,6 +432,9 @@ func generate(info *checker.Info, tests bool, cov *coverPlan, effects ...bool) (
 		g.emitTestMain(&out, info.Tests)
 	} else {
 		g.emitMain(&out, mainFn)
+	}
+	if g.debug {
+		return resolveLineResets(out.String(), g.genFile), nil
 	}
 	return out.String(), nil
 }
@@ -2189,7 +2210,7 @@ func (g *Gen) emitFunc(inst *fnInst) {
 	}
 	fs := newFnState(inst)
 	fs.ptrParams = true
-	fs.noPanic = len(inst.binds) == 0 && g.noPanicFn(inst.fn)
+	fs.noPanic = g.noPanicFn(inst.fn)
 	fs.noCheck = fs.noPanic || g.uncheckedLeaf(inst)
 	if fs.noCheck && !fs.noPanic && leafSink != nil {
 		need, _ := g.leafNeed(inst.fn)
@@ -2242,7 +2263,7 @@ func (g *Gen) emitFunc(inst *fnInst) {
 		header := g.signatureC(inst)
 		suffix, need := "_fx", 0
 		if fs.noPanic {
-			suffix, need = "_np", g.noPanicNeed(inst.fn)
+			suffix, need = "_np", g.noPanicNeed(inst.fn, inst.binds)
 		}
 		body := bodyHeader(header, inst, suffix)
 		fmt.Fprintf(&g.protos, "%s;\n", body)

@@ -683,6 +683,13 @@ static bool dx_spawn_has_nul(dx_string cmd, dx_list_raw *args, dx_string dir, dx
  * descriptor given, which stays the caller's; or, for standard error,
  * where standard output goes. fds[i] is -1 for a stream not a pipe. */
 int dx_rt_spawn(dx_string cmd, dx_list_raw *args, dx_string dir, dx_list_raw *env, const int streams[3], int *pid, int fds[3]) {
+#ifdef DX_SIM
+	{
+		char what[300];
+		snprintf(what, sizeof what, "the child process %.*s", (int)(cmd.len < 200 ? cmd.len : 200), dx_str_data(cmd));
+		dx_sim_foreign_at(NULL, what);
+	}
+#endif
 	if (dx_spawn_has_nul(cmd, args, dir, env)) return EINVAL;
 	dx_string *items = args->items;
 	char **argv = calloc(args->len + 2, sizeof(char *));

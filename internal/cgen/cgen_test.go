@@ -207,12 +207,38 @@ func TestPrograms(t *testing.T) {
 			wantOut: "2 -3 -1 1 4 255 127 -1 -16 52 -128 15 \n2 -3 -1 1 4 255 127 -1 -16 52 -128 15 \n461924429 16 55\n461924429 16 55\n0 75 -4200 3 \n0 75 -4200 3 \n1,-1 11,-2 21,-3 \n1,-1 11,-2 21,-3 \ntrue true true true \ntrue true true true \n907060870 907060870 755167117 755167117\n9 9\nhalt other 128 128\n17134975606245761295 1311768467463790320 16304872122928831454 18282773015276577825 9223372036854775807 0 1 9879256270586670968 228635 18446744073709551615 8589934590 1885667171979196544 \n17134975606245761295 1311768467463790320 16304872122928831454 18282773015276577825 9223372036854775807 0 1 9879256270586670968 228635 18446744073709551615 8589934590 1885667171979196544 \n",
 		},
 		{
+			// Strings, lists and a box computed by the compiler, each line
+			// next to the same computation at run time.
+			file:    "evalheap.dx",
+			wantOut: "hello 6 w2 x true\nhello 6 w2 x true\nw0w1w2w3w4end!\nw0=40 w1=41 w2=40 w3=353 w4=1 end!=60 \nw0=40 w1=41 w2=40 w3=353 w4=1 end!=60 \n1 0 4 9 16 25 7 8 7 \n1 0 4 9 16 25 7 8 7 \n7 6 more\n7 seven seven\n",
+		},
+		{
 			// What the compiler cannot compute runs at start-up, and
 			// traps there.
 			file:      "evaltrap.dx",
 			wantOut:   "computing 1\n",
 			wantExit:  -1,
 			wantPanic: "integer overflow in *",
+		},
+		{
+			// ffi.Handle (docs/gui.md): a released handle, one asked
+			// for as another type, and one reached from another task.
+			file:      "handlereleased.dx",
+			wantOut:   "released\n",
+			wantExit:  -1,
+			wantPanic: "ffi.Handle.get: no handle 1; it was released, or the pointer is not one that Handle.ptr gave",
+		},
+		{
+			file:      "handletype.dx",
+			wantOut:   "made\n",
+			wantExit:  -1,
+			wantPanic: "ffi.Handle.get: handle 1 was made for another type than the one asked for",
+		},
+		{
+			file:      "handletask.dx",
+			wantOut:   "made\n",
+			wantExit:  -1,
+			wantPanic: "ffi.from_raw: the value belongs to the task that made it, and a ref mut never crosses to another (SPEC 6.3): call back into it from that task, as a toolkit does on the main thread",
 		},
 		{
 			file:    "matchmutelem.dx",
@@ -383,6 +409,10 @@ func TestPrograms(t *testing.T) {
 		{
 			file:    "half.dx",
 			wantOut: halfWant,
+		},
+		{
+			file:    "simdhalf.dx",
+			wantOut: simdHalfWant,
 		},
 		{
 			file:    "floatbits.dx",
@@ -1137,7 +1167,7 @@ func TestPrograms(t *testing.T) {
 		{
 			file:    "callbacks.dx",
 			dir:     "../../examples",
-			wantOut: "1 3 5 7 9 true -1\n",
+			wantOut: "1 3 5 7 9 true -1\nclicks 3\n",
 		},
 		{
 			file:    "xlok.dx",
@@ -1442,6 +1472,12 @@ func TestPrograms(t *testing.T) {
 			workers: 1,
 		},
 		{
+			file:    "vectors.dx",
+			dir:     "../gpugen/testdata",
+			vulkan:  true,
+			wantOut: "histogram: true\n19 operations of 4 lanes over 300 pairs, 2 of 2 lanes over 200: 0 differ\n",
+		},
+		{
 			file:    "floats.dx",
 			dir:     "../gpugen/testdata",
 			vulkan:  true,
@@ -1712,10 +1748,12 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "testdata/inlineasm.dx", must: true},
 		{file: "testdata/clones.dx", must: true},
 		{file: "../checker/testdata/ok/half.dx", must: true},
+		{file: "../checker/testdata/ok/simdhalf.dx", must: true},
 		{file: "../checker/testdata/ok/floatbits.dx", must: true},
 		{file: "../checker/testdata/ok/evalorder2.dx", must: true},
 		{file: "../checker/testdata/ok/mathsame.dx", must: true},
 		{file: "../checker/testdata/ok/evalsame.dx", must: true},
+		{file: "../checker/testdata/ok/evalheap.dx", must: true},
 		{file: "../checker/testdata/ok/memops.dx", must: true},
 		{file: "../checker/testdata/ok/layout.dx", must: true},
 		{file: "../checker/testdata/ok/exittemps.dx", must: true},
@@ -2049,8 +2087,11 @@ func TestNopanicStack(t *testing.T) {
 	if b := body(c, "_huge_np("); !strings.Contains(b, "_fold_np(") {
 		t.Errorf("C: huge does not call fold's body directly:\n%s", b)
 	}
-	if b := body(c, "_mix_np("); !strings.Contains(b, "_Biquad_m_run_np(") {
-		t.Errorf("C: mix does not call run's body directly:\n%s", b)
+	if b := body(c, "_mix_np("); !strings.Contains(b, "_Biquad_m_run_np(") || !strings.Contains(b, "_pick__f32_np(") {
+		t.Errorf("C: mix does not call the bodies of run and of pick's instance directly:\n%s", b)
+	}
+	if b := body(c, "_pick__f32_np("); strings.Contains(b, "DX_STACK_CHECK") {
+		t.Errorf("C: the instance of pick checks the stack:\n%s", b)
 	}
 	run("C", compileC(t, c, Links(info)...))
 

@@ -54,21 +54,31 @@ func CPULevel(level string) bool {
 // program that computes with floats does not compile. On riscv64, the
 // hosted target's rv64gc and lp64d rather than a bare-metal compiler's
 // rv64imac and soft floats, and the medany code model, since a kernel
-// is linked above the 2 GiB that the default model reaches.
+// is linked above the 2 GiB that the default model reaches. On arm, a
+// Cortex-M4 with its single-precision FPU, the hard-float convention;
+// on riscv32, rv32imac with soft floats (docs/targets.md, step 7).
 func FreestandingFlags(t Target) []string {
 	flags := []string{"-ffreestanding", "-fno-builtin", "-nostdlib", "-fno-stack-protector", "-fno-omit-frame-pointer", "-DDX_FREESTANDING=1", "-DDX_NO_VEC=1"}
-	switch t.Resolve().Arch {
-	case "amd64":
+	if t.Resolve().Arch == "amd64" {
 		flags = append(flags, "-mno-red-zone")
-	case "riscv64":
-		flags = append(flags, RiscvFreeFlags...)
 	}
-	return flags
+	return append(flags, FreeArchFlags(t)...)
 }
 
-// RiscvFreeFlags are what code linked with a none/riscv64 object is
-// compiled with, the object's own included.
-var RiscvFreeFlags = []string{"-march=rv64gc", "-mabi=lp64d", "-mcmodel=medany"}
+// FreeArchFlags are what code linked with a none/ARCH object is compiled
+// with, the object's own included: the architecture's level and its
+// calling convention, which the linker checks object by object.
+func FreeArchFlags(t Target) []string {
+	switch t.Resolve().Arch {
+	case "riscv64":
+		return []string{"-march=rv64gc", "-mabi=lp64d", "-mcmodel=medany"}
+	case "riscv32":
+		return []string{"-march=rv32imac", "-mabi=ilp32", "-mcmodel=medany"}
+	case "arm":
+		return []string{"-mthumb", "-mcpu=cortex-m4", "-mfloat-abi=hard", "-mfpu=fpv4-sp-d16"}
+	}
+	return nil
+}
 
 // libmCalls are the functions of the C library that std/math calls and
 // that IEEE 754 does not require to be correctly rounded: the target's

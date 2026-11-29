@@ -1,0 +1,106 @@
+// Handles for C's user_data (docs/gui.md): an opaque pointer that names
+// a deoxlang value, never its address, as Go's cgo.Handle.
+//
+//   let h = ffi.Handle[Counter].new(ref mut Counter{ n: 0 })
+//   g_signal_connect_data(button, "clicked", on_click, h.ptr(), ...)
+//
+//   fn on_click(w: *ffi.c_void, data: *ffi.c_void) {
+//       let c = ffi.Handle[Counter].get(data)
+//       c.n += 1
+//   }
+import "sync"
+
+/// A number for the type T, the same in every package of a program
+/// and from one build to the next: a hash of the type's full name.
+@builtin pub fn type_key[T]() -> u64
+/// The address of a record that holds the handle's count, and the task
+/// that made it: h is not dropped, so what it points at lives until
+/// from_raw takes the count back.
+@builtin pub fn into_raw[T](h: own ref mut T) -> size
+/// Takes back the count into_raw kept at addr, and frees the record.
+/// Unsafe: addr must come from into_raw of a ref mut T, once. It panics
+/// in a task other than the one that called into_raw, since the count
+/// of a ref mut is not atomic (SPEC §6.3).
+@builtin pub fn from_raw[T](addr: size) -> ref mut T
+
+/// A ref mut T kept for C, which holds the number of h.ptr() as a void
+/// pointer and gives it back to a callback. Handle[T].get finds the
+/// value again; release lets it go, and a get after that panics. A
+/// handle is a number: nothing is released when one goes out of scope,
+/// since C may still hold it.
+pub struct Handle[T] {
+    id: u64
+}
+
+// What a handle names: the type key and the record of into_raw. Numbers
+// alone, so the table is shareable.
+let handles = sync.mutex(Map[u64, (u64, size)]())
+let next = sync.atomic(0)
+
+/// Keeps v for C and returns the handle that names it.
+pub fn Handle[T].new(v: own ref mut T) -> Handle[T] {
+    let id = next.add(1) as u64
+    let entry = (type_key[T](), into_raw[T](v))
+    handles.lock(fn(t) { t.insert(id, entry) })
+    return Handle[T]{ id: id }
+}
+
+/// The pointer to give C: the handle's number, which is never an
+/// address.
+pub fn (h: Handle[T]) ptr() -> *c_void {
+    unsafe { return ptr_at[c_void](h.id as size) }
+}
+
+/// The value a pointer from ptr() names, as another count of it. It
+/// panics on a pointer whose handle was released or that no handle gave,
+/// on one made for a type other than T, and in a task other than the
+/// one that made the handle.
+pub fn Handle[T].get(p: *c_void) -> ref mut T {
+    let id = address[c_void](p) as u64
+    let key = type_key[T]()
+    let found = handles.get(fn(t) -> Option[(u64, size)] {
+        match t.get(id) {
+            Some(e) => { return Some(e) }
+            None    => { return None }
+        }
+    })
+    let (k, raw) = match found {
+        Some(e) => e
+        None    => panic(f"ffi.Handle.get: no handle {id}; it was released, or the pointer is not one that Handle.ptr gave")
+    }
+    if k != key {
+        panic(f"ffi.Handle.get: handle {id} was made for another type than the one asked for")
+    }
+    // The count goes back to the table under a record of its own.
+    unsafe {
+        let v = from_raw[T](raw)
+        let out = v.copy()
+        let again = into_raw[T](v)
+        handles.lock(fn(t) { t.insert(id, (k, again)) })
+        return out
+    }
+}
+
+/// The handle a pointer from ptr() is the number of, for the toolkit's
+/// destroy notify, which is given the pointer alone.
+pub fn Handle[T].from_ptr(p: *c_void) -> Handle[T] {
+    return Handle[T]{ id: address[c_void](p) as u64 }
+}
+
+/// Lets the value go: C must not call back with the pointer after
+/// this. A binding releases it in the toolkit's destroy notify.
+pub fn (h: Handle[T]) release() {
+    let id = h.id
+    let found = handles.get(fn(t) -> Option[(u64, size)] { return t.remove(id) })
+    match found {
+        Some(e) => {
+            let (k, raw) = e
+            if k != type_key[T]() {
+                handles.lock(fn(t) { t.insert(id, e) })
+                panic(f"ffi.Handle.release: handle {id} was made for another type than the one asked for")
+            }
+            unsafe { discard from_raw[T](raw) }
+        }
+        None    => panic(f"ffi.Handle.release: no handle {id}; it was released already, or the pointer is not one that Handle.ptr gave")
+    }
+}

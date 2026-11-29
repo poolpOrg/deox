@@ -50,10 +50,12 @@ type buildFlags struct {
 
 	cjobs int // build -j: how many compilers at once; 0 is the default
 
-	// sched is test -sched=seed:N or -sched=seeds:K, as written, and
-	// schedSeeds the seeds it names (docs/simulation.md).
-	sched      string
-	schedSeeds []uint64
+	// sched is test -sched=seed:N, -sched=seeds:K or either with
+	// ",strict", as written, schedSeeds the seeds it names and
+	// schedStrict whether it says strict (docs/simulation.md).
+	sched       string
+	schedSeeds  []uint64
+	schedStrict bool
 }
 
 // parseBuildFlags reads the flags at the head of rest into f and
@@ -170,11 +172,11 @@ func parseBuildFlags(cmd string, rest []string, f *buildFlags) ([]string, error)
 			f.fuzzTime = d
 			rest = rest[n:]
 		} else if v, n, ok := flagValue(rest, "-sched"); test && ok {
-			seeds, err := testrun.ParseSched(v)
+			seeds, strict, err := testrun.ParseSched(v)
 			if err != nil {
 				return rest, err
 			}
-			f.sched, f.schedSeeds = v, seeds
+			f.sched, f.schedSeeds, f.schedStrict = v, seeds, strict
 			rest = rest[n:]
 		} else if (build || test) && rest[0] == "-fast" {
 			if err := setMode("fast", rest[0]); err != nil {

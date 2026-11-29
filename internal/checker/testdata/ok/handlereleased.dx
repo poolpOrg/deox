@@ -1,0 +1,14 @@
+// A callback after the handle was released panics (docs/gui.md).
+import "ffi"
+
+struct Counter {
+    n: int
+}
+
+fn main() {
+    let h = ffi.Handle[Counter].new(ref mut Counter{ n: 1 })
+    let p = h.ptr()
+    h.release()
+    print("released")
+    discard ffi.Handle[Counter].get(p)
+}

@@ -1,0 +1,17 @@
+// Under Memcheck (TestCtValgrind, docs/assurance.md): the secrets
+// poisoned, what is public made defined before it is compared.
+import "internal/ct"
+
+@test fn memcheck_digests() {
+    for n in [0, 1, 64, 65, 128, 129, 300] {
+        let msg = ct.bytes(3, n as size)
+        let key = ct.bytes(1, 32)
+        ct.poison(msg)
+        ct.poison(key)
+        let a = keyed_b(key, msg, 64) or panic("keyed BLAKE2b")
+        let b = keyed_s(key, msg, 32) or panic("keyed BLAKE2s")
+        for out in [sum_b(msg), sum_s(msg), a, b] { ct.unpoison(out) }
+        ct.unpoison(msg)
+        ct.unpoison(key)
+    }
+}

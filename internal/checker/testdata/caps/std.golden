@@ -107,7 +107,11 @@ net/http.serve_fn clock
 net/http2.Server.serve clock
 net/http2.Server.serve_conn clock
 net/http2.Server.serve_ctx clock
+net/http2.Server.serve_stream_conn clock
+net/http2.Server.serve_streams clock
+net/http2.Server.serve_streams_ctx clock
 net/http2.serve clock
+net/http2.serve_streams clock
 net/https.Client.get net
 net/https.Client.get_ctx net
 net/https.Client.head net

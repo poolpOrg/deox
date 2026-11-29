@@ -148,6 +148,9 @@ type loop struct{ merge, cont uint32 }
 // is signed: a bool, or an integer of 32 or 64 bits. Integers are all
 // declared unsigned; the instructions say how the bits are read.
 func (g *gen) scalar(t types.Type) (id uint32, bits int, signed bool) {
+	if isVec(t) {
+		return g.vector(t)
+	}
 	b, ok := types.Underlying(t).(*types.Basic)
 	if !ok {
 		refuse("%s is not a kernel's value on a GPU yet (docs/gpu.md: @c structs, arrays and enums come after step 6)", t)
@@ -187,6 +190,11 @@ func (g *gen) scalar(t types.Type) (id uint32, bits int, signed bool) {
 }
 
 // isFloat reports whether t is f32 or f64.
+// gpuAtomic reports whether fn is one of std/gpu's atomics.
+func gpuAtomic(fn *types.Func) bool {
+	return fn != nil && fn.Builtin && fn.Recv == nil && fn.Pkg != nil && fn.Pkg.Path == "gpu" && strings.HasPrefix(fn.Name(), "atomic_")
+}
+
 func isFloat(t types.Type) bool {
 	b, ok := types.Underlying(t).(*types.Basic)
 	return ok && (b.Kind == types.F32 || b.Kind == types.F64)
@@ -281,9 +289,12 @@ func (g *gen) module() {
 			continue
 		}
 		id, bits, _ := g.scalar(p.Type)
-		size := bits / 8
+		size := g.sizeOf(p.Type)
 		if bits == 1 {
-			id, size = g.u32, 4
+			if isVec(p.Type) {
+				refuse("a Mask parameter does not run on a GPU yet: pass a Simd of 0 and 1")
+			}
+			id = g.u32
 		}
 		off = (off + size - 1) / size * size
 		g.args[v] = len(members)
@@ -337,7 +348,7 @@ func (g *gen) bufferVar(elem types.Type, binding uint32, readonly bool) *buffer 
 	}
 	arr := m.id()
 	inst(&m.types, opTypeRuntimeArray, arr, id)
-	m.decorate(arr, decArrayStride, uint32(bits/8))
+	m.decorate(arr, decArrayStride, uint32(g.sizeOf(elem)))
 	st := m.id()
 	inst(&m.types, opTypeStruct, st, arr)
 	m.decorate(st, decBlock)
@@ -485,12 +496,8 @@ func (g *gen) leave() {
 		g.terminate(opReturn)
 		return
 	}
-	id, bits, _ := g.scalar(g.fn.result)
-	if bits == 1 {
-		g.terminate(opReturnValue, g.m.constBool(false))
-		return
-	}
-	g.terminate(opReturnValue, g.m.constInt(id, bits, 0))
+	id, _, _ := g.scalar(g.fn.result)
+	g.terminate(opReturnValue, g.m.constNull(id))
 }
 
 // ---------------------------------------------------------------------
@@ -891,6 +898,15 @@ func (g *gen) expr(e ast.Expr) uint32 {
 	case *ast.UnaryExpr:
 		return g.unary(x, want)
 	case *ast.IndexExpr:
+		if t := g.info.Types[x.X]; t != nil && isVec(t) && len(x.Index) == 1 {
+			// A lane, its index checked.
+			_, n := vecShape(t)
+			v := g.expr(x.X)
+			i := g.toU64(x.Index[0])
+			g.check(g.value(opUGreaterThanEqual, g.boolT, i, g.m.constInt(g.u64, 64, uint64(n))), "index out of range", x.At)
+			id, _, _ := g.scalar(laneType(t))
+			return g.value(opVectorExtractDynamic, id, v, i)
+		}
 		b, i := g.element(x)
 		return g.value(opLoad, g.elemType(b), g.value(opAccessChain, b.ptr, b.v, g.c32(0), i))
 	case *ast.CallExpr:
@@ -998,6 +1014,11 @@ func (g *gen) toU64(e ast.Expr) uint32 {
 }
 
 func (g *gen) assign(x *ast.AssignStmt) {
+	if repl := g.info.OpAssigns[x]; repl != nil {
+		// v += w on a vector is v = v + w.
+		g.assign(repl)
+		return
+	}
 	ops := map[token.Kind]token.Kind{
 		token.ADD_ASSIGN: token.ADD, token.SUB_ASSIGN: token.SUB, token.MUL_ASSIGN: token.MUL,
 		token.QUO_ASSIGN: token.QUO, token.REM_ASSIGN: token.REM, token.SHL_ASSIGN: token.SHL,
@@ -1038,6 +1059,9 @@ func (g *gen) assign(x *ast.AssignStmt) {
 }
 
 func (g *gen) binary(x *ast.BinaryExpr) uint32 {
+	if call := g.info.OpCalls[x]; call != nil && isVec(g.typeOf(x.X)) {
+		return g.call(call)
+	}
 	if g.info.OpCalls[x] != nil || g.info.MixedCompares[x] {
 		refuse("this operator does not run on a GPU yet")
 	}
@@ -1228,6 +1252,12 @@ func (g *gen) arith(op token.Kind, t types.Type, a, b uint32, bt types.Type, n a
 }
 
 func (g *gen) unary(x *ast.UnaryExpr, want types.Type) uint32 {
+	if call := g.info.OpCalls[x]; call != nil {
+		if isVec(g.typeOf(x.X)) {
+			return g.call(call)
+		}
+		refuse("this operator does not run on a GPU yet")
+	}
 	t := g.typed(x, want)
 	v := g.exprAs(x.X, t)
 	id, bits, signed := g.scalar(t)
@@ -1267,6 +1297,9 @@ func (g *gen) call(x *ast.CallExpr) uint32 {
 		}
 		refuse("%s does not run on a GPU yet", ci.Builtin)
 	case checker.CallConversion:
+		if isVec(ci.ConvType) || ci.Conv == "bits" || ci.Conv == "shuffle" {
+			return g.vecConvert(ci, x.At)
+		}
 		if len(ci.Args) == 1 && (ci.Conv == "float_to_bits" || ci.Conv == "float_from_bits") {
 			id, _, _ := g.scalar(ci.ConvType)
 			g.scalar(g.typeOf(ci.Args[0]))
@@ -1285,11 +1318,20 @@ func (g *gen) call(x *ast.CallExpr) uint32 {
 		a, b := g.exprAs(ci.Args[0], ci.ConvType), g.exprAs(ci.Args[1], ci.ConvType)
 		o := map[string]uint32{"add": opIAdd, "sub": opISub, "mul": opIMul}[op]
 		return g.value(o, id, a, b)
-	case checker.CallFunc:
+	case checker.CallFunc, checker.CallMethod:
+		if v, ok := g.vecCall(x, ci); ok {
+			return v
+		}
+		if ci.Kind == checker.CallMethod {
+			refuse("a method does not run on a GPU yet: call a function")
+		}
 	default:
 		refuse("this call does not run on a GPU yet")
 	}
 	fn := ci.Fn
+	if gpuAtomic(fn) {
+		return g.atomic(fn.Name(), ci, x.At)
+	}
 	if fn != nil && fn.Builtin && fn.Pkg != nil && fn.Recv == nil {
 		switch {
 		case fn.Pkg.Path == "math" && fn.Name() == "sqrt":
@@ -1313,7 +1355,7 @@ func (g *gen) call(x *ast.CallExpr) uint32 {
 	}
 	if fn == nil || fn.Builtin || fn.Decl == nil || fn.Decl.Body == nil {
 		if fn != nil && fn.Pkg != nil && fn.Pkg.Path == "gpu" {
-			refuse("gpu.%s does not run on a GPU yet (docs/gpu.md, step 6): run the kernel on gpu.cpu()", fn.Name())
+			refuse("gpu.%s does not run on a GPU", fn.Name())
 		}
 		refuse("a builtin does not run on a GPU yet")
 	}
@@ -1330,8 +1372,11 @@ func (g *gen) call(x *ast.CallExpr) uint32 {
 // convert emits x as t: an integer of another width or signedness,
 // checked to fit unless truncated.
 func (g *gen) convert(e ast.Expr, to types.Type, truncate bool, pos token.Pos) uint32 {
-	from := g.typeOf(e)
-	v := g.expr(e)
+	return g.convertValue(g.expr(e), g.typeOf(e), to, truncate, pos)
+}
+
+// convertValue emits v, of type from, as to.
+func (g *gen) convertValue(v uint32, from, to types.Type, truncate bool, pos token.Pos) uint32 {
 	if isFloat(from) || isFloat(to) {
 		return g.floatConvert(v, from, to, pos)
 	}
