@@ -506,3 +506,60 @@ fn summary(a: Archive) -> string {
         _              => assert(false, "a misuse through io.Writer is an io.Error.Data")
     }
 }
+
+// A central directory of count members, for the benchmarks, which
+// time what they set up too: written directly, as it costs little.
+fn directory_of(count: int) -> string {
+    let mut sb = strbuf()
+    for i in 0..count {
+        let name = f"dir/member-{i}.txt"
+        CentralHeader{
+            sig: sig_central, made_by: 3 << 8 | 30, needed: 20, flags: 0, method: 8, clock: 0, date: 0x21,
+            crc: i as u32, csize: 100, usize: 200, name_len: name.len() as u16, extra_len: 0, comment_len: 0,
+            disk: 0, internal: 0, external: 0o100644 << 16, offset: (i * 130) as u32,
+        }.push(&sb)
+        sb.push(name)
+    }
+    return sb.into_string()
+}
+
+// The directory walked as parse walks it, its headers read as @wire
+// structs: one length check a header.
+@bench fn central_headers(n: int) {
+    let cd = directory_of(1000)
+    let mut sum: u64 = 0
+    for _ in 0..n {
+        let mut p: size = 0
+        while p < cd.len() {
+            let h = CentralHeader.read(cd, p) or panic("cut short")
+            sum += h.crc as u64 + h.csize as u64 + h.usize as u64 + h.offset as u64 + h.external as u64 + h.made_by as u64 + h.flags as u64 + h.method as u64 + h.clock as u64 + h.date as u64
+            p += CentralHeader.wire_size + h.name_len as size + h.extra_len as size + h.comment_len as size
+        }
+    }
+    discard sum
+}
+
+// The same walk with the fourteen reads parse made before @wire, each
+// checked on its own.
+@bench fn central_headers_by_hand(n: int) {
+    let cd = directory_of(1000)
+    let mut sum: u64 = 0
+    for _ in 0..n {
+        let mut p: size = 0
+        while p < cd.len() {
+            if cd.len() - p < 46 || binary.u32_le(cd, p) != 0x02014b50 { panic("cut short") }
+            sum += binary.u32_le(cd, p + 16) as u64 + binary.u32_le(cd, p + 20) as u64 + binary.u32_le(cd, p + 24) as u64 + binary.u32_le(cd, p + 42) as u64 + binary.u32_le(cd, p + 38) as u64 + binary.u16_le(cd, p + 4) as u64 + binary.u16_le(cd, p + 8) as u64 + binary.u16_le(cd, p + 10) as u64 + binary.u16_le(cd, p + 12) as u64 + binary.u16_le(cd, p + 14) as u64
+            p += 46 + binary.u16_le(cd, p + 28) as size + binary.u16_le(cd, p + 30) as size + binary.u16_le(cd, p + 32) as size
+        }
+    }
+    discard sum
+}
+
+// A whole archive of a thousand members opened from memory.
+@bench fn read_directory(n: int) {
+    let mut w = writer(Mem{ sb: strbuf() })
+    for i in 0..1000 { w.add(member(f"dir/member-{i}.txt"), "x") or panic("cannot add") }
+    w.close() or panic("cannot close")
+    let data = built(w)
+    for _ in 0..n { discard read(data) or panic("cannot read") }
+}

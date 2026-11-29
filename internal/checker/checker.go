@@ -108,6 +108,13 @@ type Checker struct {
 
 	fn *funcState // current function, nil at package level
 
+	// scriptFn is the main written for a script, scriptReturn the
+	// `return Ok` that ends it, and scriptLets the names its top-level
+	// lets bind, which a function of the script does not see (script.go).
+	scriptFn     *ast.FuncDecl
+	scriptReturn *ast.ReturnStmt
+	scriptLets   map[string]bool
+
 	// cmdArgs are the interpolations of command literals that are one
 	// argument each, and cmdSpreads the {..xs}, with their text, for
 	// the errors their checks give (cmdlit.go).
@@ -323,6 +330,7 @@ func (c *Checker) checkEntry(dir string, files []*ast.File) {
 	p.Scope = types.NewScope(c.universe)
 	p.files = files
 	c.pkgs[path] = p
+	c.scriptMain(files)
 	c.checkPackage(p)
 	c.checkBuilds()
 	if c.cfg.Test {
@@ -887,6 +895,9 @@ type deferredImport struct {
 }
 
 func (c *Checker) collectFile(p *pkg, f *ast.File) {
+	if len(f.Stmts) > 0 && !p.IsMain {
+		c.errorf(f.Stmts[0].Pos(), "%s is a script, whose statements at the top level are its main, and a script is run, not imported; put what is shared in a package of its own", f.Name)
+	}
 	for _, d := range f.Decls {
 		c.checkBuiltinAttr(p, d)
 		switch d := d.(type) {

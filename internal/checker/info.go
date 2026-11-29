@@ -204,6 +204,9 @@ type Info struct {
 	// JS holds where each extern "js" function is implemented
 	// (docs/js.md, js.go).
 	JS map[*types.Func]JSImport
+	// JSExports names each function exported to JavaScript by @export
+	// in a WebAssembly build (docs/js.md): its export's name.
+	JSExports map[*types.Func]string
 	// Boxes are the values of a concrete type taken where an interface
 	// is wanted, with the interface: the conversion names the methods
 	// of the type that the interface has.
@@ -454,6 +457,7 @@ func newInfo() *Info {
 		IfaceBoxes:    map[ast.Expr]*types.Named{},
 		Boxes:         map[ast.Expr]*types.Named{},
 		JS:            map[*types.Func]JSImport{},
+		JSExports:     map[*types.Func]string{},
 		Caps:          &Caps{Funcs: map[*types.Func]*FuncCaps{}, Packages: map[*types.Package]*FuncCaps{}},
 		Erased:        map[ast.Expr]ast.Expr{},
 	}

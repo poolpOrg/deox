@@ -1,0 +1,60 @@
+// The parsers of the package read what a peer sends: a key, a
+// certificate's SubjectPublicKeyInfo, a signature. None may panic, and
+// what they accept must be what they write.
+
+fn curve_of(b: u8) -> Curve {
+    return match b % 3 {
+        0 => P256
+        1 => P384
+        _ => P521
+    }
+}
+
+@fuzz fn tlv_stays_inside(data: string) {
+    let mut at: size = 0
+    while true {
+        match tlv(data, at) {
+            Some(t) => {
+                assert(at + 2 <= t.start && t.start <= t.end && t.end <= data.len(), f"tlv at {at}: {t.start}..{t.end} of {data.len()}")
+                at = t.end
+            }
+            None    => break
+        }
+    }
+}
+
+@fuzz fn spki_never_panics(data: string) {
+    discard spki(data)
+}
+
+// A DER signature that is read is written back the same: DER has one
+// encoding of each pair, and a reader that took a second would let a
+// signature be altered and still verify.
+@fuzz fn signature_round_trips(data: string) {
+    if data.len() == 0 { return }
+    let curve = curve_of(data[0])
+    let rest = data[1..]
+    match signature_to_raw(curve, rest) {
+        Some(raw) => {
+            assert(raw.len() == 2 * curve.size(), f"{raw.len()} bytes of raw signature on {curve.name()}")
+            assert(signature_to_der(curve, raw) == Some(rest.copy()), "a DER signature read is written back the same")
+        }
+        None      => { }
+    }
+    match signature_to_der(curve, rest) {
+        Some(der) => assert(signature_to_raw(curve, der) == Some(rest.copy()), "a raw signature written is read back the same")
+        None      => assert(rest.len() != 2 * curve.size(), "a raw signature of the curve's size is written")
+    }
+}
+
+@fuzz fn keys_never_panic(data: string) {
+    discard public_from_der(data)
+    discard private_from_der(data)
+    discard public_from_pem(data)
+    discard compress(data)
+    if data.len() > 0 {
+        let curve = curve_of(data[0])
+        discard public_from_point(curve, data[1..])
+        discard private_from_scalar(curve, data[1..])
+    }
+}

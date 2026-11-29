@@ -3106,33 +3106,57 @@ func sizeOffsetFn(op token.Kind) string {
 }
 
 // mixedCompare compares two integers of different types by their
-// values. Both widen to a 128-bit type that holds each exactly, except
-// a u128 against a signed type, which no type holds: there a negative
-// value decides the comparison alone.
+// values. Both widen to a type that holds each exactly: a 64-bit one
+// when neither is wider (docs/targets.md, step 5), else a 128-bit one.
+// No type holds both an unsigned type of the widest width and a signed
+// one: there a negative value decides the comparison alone.
 func (g *Gen) mixedCompare(x *ast.BinaryExpr) string {
 	xt, yt := basicOf(g.typeOf(x.X)), basicOf(g.typeOf(x.Y))
 	a := g.pin(g.genExpr(x.X, false), x.X, x.Y)
 	b := g.genExpr(x.Y, false)
+	xbits, _, _ := intLimits(xt)
+	ybits, _, _ := intLimits(yt)
+	if xbits <= 64 && ybits <= 64 {
+		widest := func(t *types.Basic) bool {
+			bits, _, _ := intLimits(t)
+			return t.IsUnsigned() && bits == 64
+		}
+		switch {
+		case widest(xt) && !yt.IsUnsigned(), widest(yt) && !xt.IsUnsigned():
+			return g.signTestCompare(x, xt, yt, a, b, "dx_u64")
+		case xt.IsUnsigned() && yt.IsUnsigned():
+			return fmt.Sprintf("((dx_u64)(%s) %s (dx_u64)(%s))", a, x.Op, b)
+		}
+		return fmt.Sprintf("((dx_i64)(%s) %s (dx_i64)(%s))", a, x.Op, b)
+	}
 	switch {
 	case xt.Kind == types.U128 && !yt.IsUnsigned(), yt.Kind == types.U128 && !xt.IsUnsigned():
-		ta, tb := g.tmp("ca"), g.tmp("cb")
-		g.w("%s %s = %s; %s %s = %s;", g.cType(xt), ta, a, g.cType(yt), tb, b)
-		neg, signedLeft := tb, false
-		if yt.Kind == types.U128 {
-			neg, signedLeft = ta, true
-		}
-		// A negative signed side is below every u128.
-		below := map[token.Kind]bool{token.LSS: true, token.LEQ: true, token.NEQ: true}[x.Op]
-		above := map[token.Kind]bool{token.GTR: true, token.GEQ: true, token.NEQ: true}[x.Op]
-		k := above
-		if signedLeft {
-			k = below
-		}
-		return fmt.Sprintf("(%s < 0 ? %t : ((dx_u128)%s %s (dx_u128)%s))", neg, k, ta, x.Op, tb)
+		return g.signTestCompare(x, xt, yt, a, b, "dx_u128")
 	case xt.Kind == types.U128 || yt.Kind == types.U128:
 		return fmt.Sprintf("((dx_u128)(%s) %s (dx_u128)(%s))", a, x.Op, b)
 	}
 	return fmt.Sprintf("((dx_i128)(%s) %s (dx_i128)(%s))", a, x.Op, b)
+}
+
+// signTestCompare compares a signed integer with an unsigned one that
+// no signed type of the comparison's width holds: a negative signed
+// side decides, and otherwise both are compared as the unsigned type
+// wide.
+func (g *Gen) signTestCompare(x *ast.BinaryExpr, xt, yt *types.Basic, a, b, wide string) string {
+	ta, tb := g.tmp("ca"), g.tmp("cb")
+	g.w("%s %s = %s; %s %s = %s;", g.cType(xt), ta, a, g.cType(yt), tb, b)
+	neg, signedLeft := tb, false
+	if yt.IsUnsigned() {
+		neg, signedLeft = ta, true
+	}
+	// A negative signed side is below every unsigned value.
+	below := map[token.Kind]bool{token.LSS: true, token.LEQ: true, token.NEQ: true}[x.Op]
+	above := map[token.Kind]bool{token.GTR: true, token.GEQ: true, token.NEQ: true}[x.Op]
+	k := above
+	if signedLeft {
+		k = below
+	}
+	return fmt.Sprintf("(%s < 0 ? %t : ((%s)%s %s (%s)%s))", neg, k, wide, ta, x.Op, wide, tb)
 }
 
 func (g *Gen) genBinary(x *ast.BinaryExpr, consume bool) string {
@@ -3951,6 +3975,17 @@ func (g *Gen) currentBinds() map[*types.TypeParam]types.Type {
 }
 
 func (g *Gen) genBuiltinCall(x *ast.CallExpr, ci *checker.CallInfo, consume bool) string {
+	if ci.Builtin == "pow" {
+		// x ** y on floats: the library's pow, called at run time
+		// (target.MathFlags).
+		fn := "pow"
+		if types.Underlying(g.subst(ci.ConvType)).(*types.Basic).Kind == types.F32 {
+			fn = "powf"
+		}
+		a := g.genExpr(ci.Args[0], false)
+		b := g.genExpr(ci.Args[1], false)
+		return fmt.Sprintf("%s(%s, %s)", fn, a, b)
+	}
 	recvT := g.typeOf(ci.Recv)
 	switch ci.Builtin {
 	case "len":
@@ -4985,8 +5020,16 @@ func intLit(n int64) string {
 }
 
 // intBounds spells the minimum and maximum of an integer kind as C
-// expressions, in 128-bit arithmetic so that every width is covered.
+// expressions: in 64-bit arithmetic up to 64 bits, which every C
+// compiler has, and in 128-bit arithmetic for the 128-bit kinds.
 func intBounds(bits int, signed bool) (lo, hi string) {
+	if bits <= 64 {
+		if signed {
+			hi = fmt.Sprintf("((int64_t)(~(uint64_t)0 >> %d))", 65-bits)
+			return "(-" + hi + " - 1)", hi
+		}
+		return "0", fmt.Sprintf("(~(uint64_t)0 >> %d)", 64-bits)
+	}
 	if signed {
 		hi = fmt.Sprintf("((__int128)(~(unsigned __int128)0 >> %d))", 129-bits)
 		return "(-" + hi + " - 1)", hi
@@ -5160,7 +5203,19 @@ func (g *Gen) convExprMode(from, to types.Type, v string, mode string) string {
 	if fsigned && !tsigned {
 		conds = append(conds, "v_ < 0")
 	}
-	if tbits < 128 {
+	if fbits <= 64 {
+		// Both fit 64 bits: the target's range in 64-bit arithmetic,
+		// after the sign test above. A 64-bit target of the other
+		// signedness only needs that test.
+		switch {
+		case tsigned && fsigned:
+			conds = append(conds, fmt.Sprintf("(dx_i64)v_ < -((dx_i64)1 << %d)", tbits-1), fmt.Sprintf("(dx_i64)v_ > ((dx_i64)1 << %d) - 1", tbits-1))
+		case tsigned:
+			conds = append(conds, fmt.Sprintf("(dx_u64)v_ > (((dx_u64)1 << %d) - 1)", tbits-1))
+		case tbits < 64:
+			conds = append(conds, fmt.Sprintf("(dx_u64)v_ > (((dx_u64)1 << %d) - 1)", tbits))
+		}
+	} else if tbits < 128 {
 		// The target's range in 128-bit arithmetic; a 128-bit source of
 		// the other signedness only needs the sign test above.
 		if tsigned {
@@ -5223,18 +5278,24 @@ func (g *Gen) saturate(fb, tb *types.Basic, ct, v string) string {
 	if fits {
 		return fmt.Sprintf("((%s)(%s))", ct, v)
 	}
+	// Compared in 64-bit arithmetic when the source fits it, which
+	// then holds the target's bounds too; else in 128-bit arithmetic.
+	st, ut := "__int128", "unsigned __int128"
+	if fbits <= 64 {
+		st, ut = "dx_i64", "dx_u64"
+	}
 	var low, high string
 	if fsigned {
-		low = fmt.Sprintf("(__int128)v_ < %s", lo)
+		low = fmt.Sprintf("(%s)v_ < %s", st, lo)
 	}
 	switch {
 	case !fsigned:
 		// Never below; above when the value exceeds the maximum.
-		high = fmt.Sprintf("(unsigned __int128)v_ > (unsigned __int128)%s", hi)
+		high = fmt.Sprintf("(%s)v_ > (%s)%s", ut, ut, hi)
 	case tsigned || fbits > tbits:
 		// A signed source checked against a signed target, or against
 		// a narrower unsigned one after the sign test.
-		high = fmt.Sprintf("(__int128)v_ > (__int128)%s", hi)
+		high = fmt.Sprintf("(%s)v_ > (%s)%s", st, st, hi)
 	}
 	r := fmt.Sprintf("(%s)v_", ct)
 	if high != "" {

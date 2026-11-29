@@ -43,6 +43,7 @@ GITHUB = "https://github.com/poolpOrg/deox"
 
 # The hand-written site, which a build never touches and .gitignore keeps.
 SOURCES = {"README.md", "build.py", "check.py", "index.html", "personas.html",
+           "security.html",
            "main.js", "style.css", "404.html", "CNAME", "assets", "snippets",
            ".gitignore"}
 
@@ -52,6 +53,7 @@ SEEDS = ["README.md", "SPEC.md", "SYNTAX.md", "CONTRIBUTING.md", "LICENSE", "doc
          "bench/RESULTS.md", "editors"]
 
 NAV = [("index.html#features", "Features"), ("personas.html", "Who for"),
+       ("security.html", "Security"),
        ("docs/README.html", "Docs"), ("std/index.html", "Std")]
 
 MAX_TEXT = 1 << 20  # a file larger than this is copied, not shown

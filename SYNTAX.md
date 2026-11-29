@@ -51,8 +51,11 @@ are spelled. Last updated: 2026-11-28.
   indented further, blank comment lines among them, are code run as a
   test of the package (SPEC §8.5). The first line of a file may be a `#!`
   line, `#!/usr/bin/env deox`, which is a comment: a file that has one
-  and is executable is a script, and `deox FILE.dx ARG...` is `deox run
-  FILE.dx ARG...`.
+  is a script, and `deox FILE ARG...` is `deox run FILE ARG...`. In a
+  script, a statement may stand at the top level, where any other file
+  has only declarations, and a `let` there is a statement, a local of
+  the script's implicit `main` (SPEC §11.15). Whether a file is a
+  script is its first two bytes, so the grammar stays context-free.
 - Integer literals: `42`, `0xff`, `0o755`, `0b1010`, with `_` separators.
   Untyped until context types them (SPEC §4.2). Grammar:
 
@@ -872,6 +875,17 @@ comes after the `wait`. A scope is not bound by `let` nor kept in a
 field, and a function that starts tasks in its caller's scope takes it
 by borrow: `fn fan(s: task.Scope[Error])`.
 
+A task of a cancelled scope does not wait: a receive gives `None`, so
+`let j = <-jobs or break` ends its loop, a sleep returns early, and a
+`select` takes the arm that receives from `task.done()`:
+
+```
+select {
+    case j := <-jobs:      handle(j)    // None once jobs is closed
+    case <-task.done():    return Err(task.Error.Cancelled)
+}
+```
+
 ## 12. Unsafe and foreign code
 
 ```
@@ -956,7 +970,8 @@ implements it in the file beside the declaring one, `app_wasi.js` for
 `app_wasi.dx`, as `export function now_ms() { return performance.now(); }`;
 the parameters and result are bools, numbers, strings, `[]u8` and
 `js.Value`, a result may be a `js.Promise[T]` that a task waits for,
-and
+`@export("greet") fn greet(name: string) -> string` is called from
+the page, and
 a result `Result[T, js.Error]` catches a throw, `extern "js" fn
 parse(s: string) -> Result[f64, js.Error]` (SPEC §9, docs/js.md).
 
@@ -1085,6 +1100,7 @@ postfix   x.f   t.0   x[i]   f(x)   x?
 unary     -x   !x   ~x   &x   *p   <-ch   ref x   ref mut x   weak h
                                         (& only at a call site; * only in unsafe)
 as        x as T                        (-x as u8 converts -x; a * b as f64 converts b)
+power     **                            (-x ** 2 and a ** b ** c refused)
 mul       *   /   %   <<   >>   &
 add       +   -   |   ^
 compare   ==   !=   <   <=   >   >=
@@ -1165,6 +1181,16 @@ fallback  or
   `i32.checked_sub(a, b)`, each for `add`, `sub` and `mul`. The power
   is named the same way, `i64.pow(x, n)`, which traps, and
   `wrapping_pow`, `saturating_pow` and `checked_pow`, with `n` a `u64`.
+- `x ** n` is the power (SPEC §4.3): `T.pow(x, n)` on an integer, with
+  `n` a `u64` (`x ** k as u64` for a signed `k`), the library's `pow`
+  on two floats of one type, and the method `fn (x: T) pow(n: u64) ->
+  T` on a type of the program's own. It binds tighter than `*` and
+  looser than `as` and the prefix operators, and the two readings
+  other languages disagree on are refused rather than chosen: `-x ** 2`
+  asks for `-(x ** 2)` or `(-x) ** 2`, and `a ** b ** c` for the
+  parentheses. There is no `**=`. Where a type or an operand begins,
+  `**` is two stars: `**T` is a pointer to a pointer and `**pp`
+  dereferences twice, but `a**p` is a power, and `a * *p` the product.
 - A conversion is written `x as T`, not as a call: `x as i32` widens
   or traps on narrowing (SPEC §4.4). The two that change the value are
   calls on the type: `i8.truncate(x)` chops bits; `u8.saturate(x)` clamps,
@@ -1244,7 +1270,7 @@ struct User { @tag("json", "id") id: int }    // data on a field, for reflective
 @noblock fn poll(q: Queue) -> Option[Job] { } // nothing it reaches parks the task (docs/effects.md)
 @noalloc fn fill(buf: mut []f32) { }          // nothing it reaches allocates or frees (docs/effects.md)
 @nopanic fn step(x: f32) -> f32 { }           // nothing it reaches can panic, nor allocates (docs/effects.md)
-@realtime fn render(buf: mut []f32) { }       // all three, and no count, lock or system call; not checked yet
+@realtime fn render(buf: mut []f32) { }       // all three, and no count, lock or system call (docs/effects.md)
 @kernel fn saxpy(i: size, a: f32, xs: []f32, ys: mut []f32) { }  // run by a device, an invocation an index (docs/gpu.md)
 interface Filter { @noblock fn run(mut, buf: mut []f32) }  // promised on the interface, for every type that claims it
 
@@ -1342,12 +1368,11 @@ and of everything it reaches, and the checker holds it to the promise
 through every call, the ones the compiler inserts included. They go
 before a function, a method, a builtin or C declaration, which is
 trusted, or a method of an interface, which every type that claims the
-interface must keep. `@noblock`, `@noalloc` and `@nopanic` are
-checked today (SPEC §6.1): within a package each effect is inferred
-over the call graph, so a function without the attribute may be called
-by one with it when its own reach keeps it; across packages only what
-is written counts. `@nopanic` implies `@noalloc`. `@realtime` is
-reserved and refused with the step of the sketch that will check it.
+interface must keep. All four are checked (SPEC §6.1): within a
+package each effect is inferred over the call graph, so a function
+without the attribute may be called by one with it when its own reach
+keeps it; across packages only what is written counts. `@nopanic`
+implies `@noalloc`, and `@realtime` the three others.
 
 `@kernel` goes before a top-level function whose first parameter is
 the invocation's index, `i: size`: `gpu.Device.run(saxpy, n, a, xs,

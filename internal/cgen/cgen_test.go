@@ -724,6 +724,17 @@ func TestPrograms(t *testing.T) {
 			wantOut: "lower space lower space zero other backslash \n2 120 120 true true true 66 1\ntrue false 233 97 122\n",
 		},
 		{
+			// x ** y on integers, floats and a type with pow.
+			file:    "powop.dx",
+			wantOut: "1024 -27 -27 18 36 -8 -8\n243 true 1 true\ntrue true true 3\n2.25 1024\n1 4 true\nbase\nexponent\n32\n",
+		},
+		{
+			file:      "powop.dx",
+			args:      []string{"trap"},
+			wantExit:  -1,
+			wantPanic: "integer overflow in pow",
+		},
+		{
 			// The named integer powers at every width's boundary, the
 			// compiler's values against the run time's.
 			file:    "powers.dx",
@@ -1782,6 +1793,8 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/panicflags.dx", must: true},
 		{file: "../checker/testdata/ok/tuplematch.dx", must: true},
 		{file: "../checker/testdata/ok/intops.dx", must: true},
+		{file: "../checker/testdata/ok/powop.dx", must: true},
+		{file: "../checker/testdata/ok/powop.dx", args: []string{"trap"}, must: true},
 		{file: "../checker/testdata/ok/powers.dx", must: true},
 		{file: "../checker/testdata/ok/powers.dx", args: []string{"i8"}, must: true},
 		{file: "../checker/testdata/ok/powers.dx", args: []string{"i16"}, must: true},

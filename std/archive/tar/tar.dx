@@ -35,6 +35,7 @@
 // broken archive, a failing source, and the caps on entries and on
 // bytes written (decompression bombs) end the extraction with an
 // Error.
+import "bytes"
 import "io"
 import "strings"
 
@@ -43,6 +44,55 @@ import "strings"
 pub let meta_max: size = 1048576
 
 let block: size = 512
+
+// A header block, as POSIX lays it out: text fields, numbers among
+// them written in octal.
+@wire @size(512) struct Ustar {
+    name: [100]u8
+    mode: [8]u8
+    uid: [8]u8
+    gid: [8]u8
+    size: [12]u8
+    mtime: [12]u8
+    @offset(148) chksum: [8]u8
+    typeflag: u8
+    linkname: [100]u8
+    @offset(257) magic: [6]u8
+    version: [2]u8
+    uname: [32]u8
+    gname: [32]u8
+    devmajor: [8]u8
+    devminor: [8]u8
+    @offset(345) prefix: [155]u8
+    pad: [12]u8  // star's times end with "tar\0" in its last four bytes
+}
+
+// One piece of an old GNU sparse map.
+@wire @size(24) struct SparsePiece {
+    offset: [12]u8
+    numbytes: [12]u8
+}
+
+// What GNU tar keeps where ustar keeps the prefix.
+@wire @size(512) struct GnuTail {
+    head: [345]u8  // the fields of Ustar up to its prefix
+    atime: [12]u8
+    ctime: [12]u8
+    offset: [12]u8
+    longnames: [4]u8
+    unused: u8
+    @offset(386) sparse: [4]SparsePiece
+    extended: u8
+    @offset(483) realsize: [12]u8
+    pad: [17]u8
+}
+
+// A block of an old GNU sparse map that did not fit in the header.
+@wire @size(512) struct SparseBlock {
+    pieces: [21]SparsePiece
+    @offset(504) extended: u8
+    pad: [7]u8
+}
 
 /// Why an archive could not be read or written.
 pub enum Error {
@@ -190,21 +240,32 @@ fn flag_of(h: Header) -> u8 {
 }
 
 // text is a header field up to its first NUL.
-fn text(h: string, at: size, width: size) -> string {
-    let mut end = at
-    while end < at + width && h[end] != 0 { end += 1 }
-    return h[at..end].copy()
+fn text(h: []u8) -> string {
+    let mut end: size = 0
+    while end < h.len() && h[end] != 0 { end += 1 }
+    return bytes.to_string(h[..end])
 }
 
-// number reads a numeric field: octal digits between spaces and NULs,
-// or GNU's base-256 when the first byte has its high bit set.
-fn number(h: string, at: size, width: size, start: size) -> Result[int, Error] {
-    if h[at] & 0x80 != 0 {
+// is reports whether a header field holds s.
+fn is(h: []u8, s: string) -> bool {
+    if h.len() != s.len() { return false }
+    for i in 0..s.len() {
+        if h[i] != s[i] { return false }
+    }
+    return true
+}
+
+// number reads a numeric field, the one at offset at of the header:
+// octal digits between spaces and NULs, or GNU's base-256 when the
+// first byte has its high bit set.
+fn number(h: []u8, at: size, start: size) -> Result[int, Error] {
+    let width = h.len()
+    if h[0] & 0x80 != 0 {
         // Two's complement, big-endian; 0xFF in front means negative.
-        let negative = h[at] & 0x40 != 0
+        let negative = h[0] & 0x40 != 0
         let mut acc: u64 = 0
         for i in 0..width {
-            let mut b = h[at + i]
+            let mut b = h[i]
             if negative { b = ~b }
             if i == 0 { b &= 0x7F }
             if acc >> 55 != 0 { return Err(Header(at: start, why: f"the number at offset {at} does not fit in 64 bits")) }
@@ -213,8 +274,8 @@ fn number(h: string, at: size, width: size, start: size) -> Result[int, Error] {
         if negative { return Ok(-(acc as int) - 1) }
         return Ok(acc as int)
     }
-    let mut from = at
-    let mut to = at + width
+    let mut from: size = 0
+    let mut to = width
     while from < to && h[from] == ' ' { from += 1 }
     while to > from && (h[to - 1] == ' ' || h[to - 1] == 0) { to -= 1 }
     let mut v = 0
@@ -374,7 +435,7 @@ fn (r: mut Reader[R]) meta(n: size, start: size) -> Result[string, Error] {
 
 // check_sum verifies the header's checksum, which old tars computed
 // over signed bytes.
-fn check_sum(b: string, start: size) -> Result[(), Error] {
+fn check_sum(b: string, hd: Ustar, start: size) -> Result[(), Error] {
     let mut unsigned = 0
     let mut signed = 0
     for i in 0..block {
@@ -382,8 +443,8 @@ fn check_sum(b: string, start: size) -> Result[(), Error] {
         unsigned += c as int
         signed += if c >= 128 { c as int - 256 } else { c as int }
     }
-    if b[148] & 0x80 != 0 { return Err(Header(at: start, why: "the checksum is not an octal number")) }
-    let want = match number(b, 148, 8, start) {
+    if hd.chksum[0] & 0x80 != 0 { return Err(Header(at: start, why: "the checksum is not an octal number")) }
+    let want = match number(hd.chksum[..], 148, start) {
         Ok(v)  => v
         Err(_) => return Err(Header(at: start, why: "the checksum is not an octal number"))
     }
@@ -405,26 +466,28 @@ fn add_piece(pieces: mut List[(size, size)], off: size, len: size, start: size) 
 
 // old_sparse reads GNU's sparse map from the header block and the
 // extension blocks behind it.
-fn (r: mut Reader[R]) old_sparse(b: string, start: size) -> Result[(), Error] {
-    let mut blk = b.copy()
-    let mut at: size = 386
-    let mut count: size = 4
-    let mut more_at: size = 482
-    loop {
-        for i in 0..count {
-            let p = at + 24 * i
-            if blk[p] == 0 { break }
-            let off = number(blk, p, 12, start)?
-            let len = number(blk, p + 12, 12, start)?
-            if off < 0 || len < 0 { return Err(Header(at: start, why: "a negative number in the sparse map")) }
-            add_piece(&r.pieces, off as size, len as size, start)?
-        }
-        if blk[more_at] == 0 { break }
-        blk = r.take(block)?
-        if blk.len() < block { return Err(Truncated(at: r.at)) }
-        at = 0
-        count = 21
-        more_at = 504
+fn (r: mut Reader[R]) old_sparse(gnu: GnuTail, start: size) -> Result[(), Error] {
+    r.sparse_pieces(gnu.sparse[..], 386, start)?
+    let mut extended = gnu.extended
+    while extended != 0 {
+        let blk = r.take(block)?
+        let ext = SparseBlock.read(blk, 0) or return Err(Truncated(at: r.at))
+        r.sparse_pieces(ext.pieces[..], 0, start)?
+        extended = ext.extended
+    }
+    return Ok
+}
+
+// sparse_pieces adds the pieces of an old sparse map up to the first
+// empty one; at is the offset of the first in its block.
+fn (r: mut Reader[R]) sparse_pieces(pieces: []SparsePiece, at: size, start: size) -> Result[(), Error] {
+    for i in 0..pieces.len() {
+        let p = pieces[i]
+        if p.offset[0] == 0 { break }
+        let off = number(p.offset[..], at + 24 * i, start)?
+        let len = number(p.numbytes[..], at + 24 * i + 12, start)?
+        if off < 0 || len < 0 { return Err(Header(at: start, why: "a negative number in the sparse map")) }
+        add_piece(&r.pieces, off as size, len as size, start)?
     }
     return Ok
 }
@@ -516,9 +579,10 @@ pub fn (r: mut Reader[R]) next() -> Result[Option[Header], Error] {
             r.done = true
             return Ok(None)
         }
-        check_sum(b, start)?
-        let flag = b[156]
-        let stored = number(b, 124, 12, start)?
+        let hd = Ustar.read(b, 0) or return Err(Truncated(at: r.at))
+        check_sum(b, hd, start)?
+        let flag = hd.typeflag
+        let stored = number(hd.size[..], 124, start)?
         if stored < 0 { return Err(Header(at: start, why: "a negative size")) }
         if flag == 'x' || flag == 'g' {
             let data = r.meta(stored as size, start)?
@@ -537,7 +601,9 @@ pub fn (r: mut Reader[R]) next() -> Result[Option[Header], Error] {
         }
         if flag == 'L' || flag == 'K' {
             let data = r.meta(stored as size, start)?
-            let name = text(data, 0, data.len())
+            let mut end: size = 0
+            while end < data.len() && data[end] != 0 { end += 1 }
+            let name = data[..end].copy()
             if flag == 'L' {
                 long_name = name
                 has_name = true
@@ -548,34 +614,35 @@ pub fn (r: mut Reader[R]) next() -> Result[Option[Header], Error] {
             pending = true
             continue
         }
-        let gnu = b[257..265] == "ustar  \0"
-        let ustar = b[257..262] == "ustar" && !gnu
-        let mut h = file(text(b, 0, 100), stored as size)
+        let gnu = is(hd.magic[..], "ustar ") && is(hd.version[..], " \0")
+        let ustar = is(hd.magic[..5], "ustar") && !gnu
+        let tail = GnuTail.read(b, 0) or return Err(Truncated(at: r.at))
+        let mut h = file(text(hd.name[..]), stored as size)
         h.typeflag = flag
         h.kind = kind_of(flag)
-        h.link = text(b, 157, 100)
-        h.mode = number(b, 100, 8, start)? & 0o7777
-        h.uid = number(b, 108, 8, start)?
-        h.gid = number(b, 116, 8, start)?
-        h.mtime = number(b, 136, 12, start)?
+        h.link = text(hd.linkname[..])
+        h.mode = number(hd.mode[..], 100, start)? & 0o7777
+        h.uid = number(hd.uid[..], 108, start)?
+        h.gid = number(hd.gid[..], 116, start)?
+        h.mtime = number(hd.mtime[..], 136, start)?
         if ustar || gnu {
-            h.uname = text(b, 265, 32)
-            h.gname = text(b, 297, 32)
+            h.uname = text(hd.uname[..])
+            h.gname = text(hd.gname[..])
             if h.kind == Kind.Char || h.kind == Kind.Block {
-                h.dev_major = number(b, 329, 8, start)?
-                h.dev_minor = number(b, 337, 8, start)?
+                h.dev_major = number(hd.devmajor[..], 329, start)?
+                h.dev_minor = number(hd.devminor[..], 337, start)?
             }
         }
         if ustar {
             // star keeps times in the last 24 bytes of the prefix.
-            let prefix = text(b, 345, if b[508..512] == "tar\0" { 131 } else { 155 })
+            let prefix = text(hd.prefix[..if is(hd.pad[8..], "tar\0") { 131 } else { 155 }])
             if prefix.len() > 0 { h.name = prefix + "/" + h.name }
-        } else if gnu && b[345] != 0 {
+        } else if gnu && hd.prefix[0] != 0 {
             // GNU tar keeps times where ustar keeps the prefix. Some
             // writers put the GNU magic on a header with a prefix:
             // what is there and is no number is one.
-            if let Err(_) = number(b, 345, 12, start) {
-                let prefix = text(b, 345, 155)
+            if let Err(_) = number(tail.atime[..], 345, start) {
+                let prefix = text(hd.prefix[..])
                 if ascii(prefix) { h.name = prefix + "/" + h.name }
             }
         }
@@ -590,10 +657,10 @@ pub fn (r: mut Reader[R]) next() -> Result[Option[Header], Error] {
         let mut off: size = 0
         if flag == 'S' {
             if !gnu { return Err(Header(at: start, why: "a sparse member outside a GNU archive")) }
-            let v = number(b, 483, 12, start)?
+            let v = number(tail.realsize[..], 483, start)?
             if v < 0 { return Err(Header(at: start, why: "a negative size")) }
             real = Some(v as size)
-            r.old_sparse(b, start)?
+            r.old_sparse(tail, start)?
         }
         for (k, v) in pax {
             if k == "path" {
@@ -744,18 +811,20 @@ pub fn writer[W: io.Writer](w: own W) -> Writer[W] {
     return Writer[W]{ dst: w, left: 0, pad: 0, closed: false, why: "", linked: Map[string, string]() }
 }
 
-fn put_str(b: mut [512]u8, at: size, s: string, width: size) {
-    let n = if s.len() < width { s.len() } else { width }
-    for i in 0..n { b[at + i] = s[i] }
+// put_str writes s into a field, cut to its width.
+fn put_str(f: mut []u8, s: string) {
+    let n = if s.len() < f.len() { s.len() } else { f.len() }
+    for i in 0..n { f[i] = s[i] }
 }
 
-// put_octal writes v as width-1 octal digits and a NUL.
-fn put_octal(b: mut [512]u8, at: size, width: size, v: int) {
+// put_octal writes v as the field's width less one octal digits and a
+// NUL.
+fn put_octal(f: mut []u8, v: int) {
     let mut rest = v
-    let mut i = width - 1
+    let mut i = f.len() - 1
     while i > 0 {
         i -= 1
-        b[at + i] = '0' + (rest % 8) as u8
+        f[i] = '0' + (rest % 8) as u8
         rest /= 8
     }
 }
@@ -789,30 +858,34 @@ fn split_name(name: string) -> Option[(string, string)] {
 
 // raw_block is one header block.
 fn raw_block(h: Header, flag: u8, prefix: string, name: string, link: string, stored: size, mtime: int) -> string {
-    let mut b = [512]u8{}
-    put_str(&b, 0, name, 100)
-    put_octal(&b, 100, 8, h.mode & 0o7777)
-    put_octal(&b, 108, 8, if h.uid > 0o7777777 { 0 } else { h.uid })
-    put_octal(&b, 116, 8, if h.gid > 0o7777777 { 0 } else { h.gid })
-    put_octal(&b, 124, 12, if stored > 0o77777777777 { 0 } else { stored as int })
-    put_octal(&b, 136, 12, mtime)
-    put_str(&b, 148, "        ", 8)
-    b[156] = flag
-    put_str(&b, 157, link, 100)
-    put_str(&b, 257, "ustar\x0000", 8)
-    put_str(&b, 265, h.uname, 32)
-    put_str(&b, 297, h.gname, 32)
+    let mut u = Ustar()
+    put_str(&u.name[..], name)
+    put_octal(&u.mode[..], h.mode & 0o7777)
+    put_octal(&u.uid[..], if h.uid > 0o7777777 { 0 } else { h.uid })
+    put_octal(&u.gid[..], if h.gid > 0o7777777 { 0 } else { h.gid })
+    put_octal(&u.size[..], if stored > 0o77777777777 { 0 } else { stored as int })
+    put_octal(&u.mtime[..], mtime)
+    put_str(&u.chksum[..], "        ")
+    u.typeflag = flag
+    put_str(&u.linkname[..], link)
+    put_str(&u.magic[..], "ustar\0")
+    put_str(&u.version[..], "00")
+    put_str(&u.uname[..], h.uname)
+    put_str(&u.gname[..], h.gname)
     if flag == '3' || flag == '4' {
-        put_octal(&b, 329, 8, h.dev_major & 0o7777777)
-        put_octal(&b, 337, 8, h.dev_minor & 0o7777777)
+        put_octal(&u.devmajor[..], h.dev_major & 0o7777777)
+        put_octal(&u.devminor[..], h.dev_minor & 0o7777777)
     }
-    put_str(&b, 345, prefix, 155)
+    put_str(&u.prefix[..], prefix)
+    // The checksum counts its own field as spaces.
+    let mut b = [512]u8{}
+    u.put(&b[..], 0)
     let mut sum = 0
     for i in 0..block { sum += b[i] as int }
-    put_octal(&b, 148, 7, sum)
-    b[155] = ' '
+    put_octal(&u.chksum[..7], sum)
+    u.chksum[7] = ' '
     let mut sb = strbuf()
-    for i in 0..block { sb.push_byte(b[i]) }
+    u.push(&sb)
     return sb.into_string()
 }
 

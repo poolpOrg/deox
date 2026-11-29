@@ -90,7 +90,9 @@ func (g *Gen) seedExports() {
 			if !ok || d.Func == nil || d.Func.Sig == nil {
 				continue
 			}
-			if name := exportName(fd.Attrs); name != "" {
+			if name, ok := g.info.JSExports[d.Func]; ok {
+				g.jsExport(g.instance(d.Func, nil), name)
+			} else if name := exportName(fd.Attrs); name != "" {
 				g.exportFunc(g.instance(d.Func, nil), name, fd.Attrs, g.info.Effects[d.Func]&checker.NoBlock != 0)
 			}
 		}

@@ -25,6 +25,7 @@ const (
 	ADD    // +
 	SUB    // -
 	MUL    // *
+	POW    // **
 	QUO    // /
 	REM    // %
 	SHL    // <<
@@ -130,7 +131,7 @@ var names = [...]string{
 	IDENT: "identifier", INT: "integer", FLOAT: "float", STRING: "string",
 	RAWSTRING: "raw string", FSTRING: "f-string", CMDSTRING: "cmd literal", RUNE: "rune",
 
-	ADD: "+", SUB: "-", MUL: "*", QUO: "/", REM: "%", SHL: "<<", SHR: ">>",
+	ADD: "+", SUB: "-", MUL: "*", POW: "**", QUO: "/", REM: "%", SHL: "<<", SHR: ">>",
 	AND: "&", OR: "|", XOR: "^", TILDE: "~", NOT: "!", LAND: "&&", LOR: "||",
 	EQL: "==", NEQ: "!=", LSS: "<", LEQ: "<=", GTR: ">", GEQ: ">=",
 	ASSIGN: "=", DEFINE: ":=",
@@ -239,6 +240,8 @@ func (t Token) String() string {
 // Highest binds tightest. See SYNTAX.md §14.
 func (k Kind) Precedence() int {
 	switch k {
+	case POW:
+		return 9
 	case MUL, QUO, REM, SHL, SHR, AND:
 		return 8
 	case ADD, SUB, OR, XOR:

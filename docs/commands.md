@@ -454,6 +454,35 @@ Each step stands alone, with its own test:
    exits 1 with the error; a top-level `let` used from a function is
    refused with its fix; a script without the `.dx` suffix runs from
    PATH.
+   *Done.* The parser reads a statement at the top level of a file
+   whose first two bytes are `#!` into the file's `Stmts`, beside its
+   `Decls`; a `let` there is a statement, and a word that opens a
+   declaration, `fn`, `import`, `const` and the rest, still opens one.
+   In any other file a statement at the top level is the error that
+   says to put it in `fn main` or make the file a script, with the edit
+   that adds the `#!` line. internal/checker/script.go writes the
+   script's main, `fn main() -> Result[(), prelude.Error]`, of the
+   statements in order and a `return Ok` unless the last one never
+   falls through, and adds it to the file's declarations, so the
+   backends compile it as any main; `prelude.Error` is the boxed one
+   however the script names its own types. A name a top-level `let`
+   binds, used from a function, is the error that says to pass it as a
+   parameter; a closure within the top level sees it. A `fn main`
+   beside the statements, a script checked with other files of its
+   directory, and a script imported are errors. The formatter prints
+   the statements where they stand among the declarations, and the
+   tree-sitter grammar reads them. `deox FILE` runs a file of any name
+   that starts with `#!` and is not named as a command is. Tests:
+   `TestScript` (cmd/deox) runs a script without the suffix through
+   its `#!` line, its arguments passed on, under both backends, where
+   a `?` that fails at the top level prints `error: not found` and
+   exits 1 and a `return Ok` there ends it with 0, and a function that
+   uses a top-level `let` is refused with the message; testdata/err
+   has scriptlet.dx, scriptmain.dx and toplevelstmt.dx;
+   `TestScriptAlone` (internal/checker) refuses a script among other
+   files; the corpus of the grammar has a script. A script's panic
+   trace shows only the frames of `.dx` files, so one without the
+   suffix has none yet (internal/cgen/runtime/deox.c).
 4. **The script cache.** In cmd/deox/runcmd.go, the key above and an
    exec from the cache. Test: a second run of an unchanged script does
    not run the front end, an edit or another `DEOX_CFLAGS` does; the
