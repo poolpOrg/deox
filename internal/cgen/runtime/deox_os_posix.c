@@ -295,6 +295,28 @@ __asm__(
 	"	add r2, r1, #40\n"
 	"	vldmia r2, {d8-d15}\n"
 	"	bx lr\n");
+#elif defined(__i386__)
+/* cdecl: from at 4(%esp), to at 8(%esp); the saved stack pointer is at
+ * the return address, which ret pops on the way back. */
+__asm__(
+	".text\n"
+	".globl " DX_SYM(dx_ctx_switch) "\n"
+	".type " DX_SYM(dx_ctx_switch) ", @function\n"
+	".p2align 4\n"
+	DX_SYM(dx_ctx_switch) ":\n"
+	"	movl 4(%esp), %eax\n"
+	"	movl 8(%esp), %edx\n"
+	"	movl %ebx, 0(%eax)\n"
+	"	movl %esi, 4(%eax)\n"
+	"	movl %edi, 8(%eax)\n"
+	"	movl %ebp, 12(%eax)\n"
+	"	movl %esp, 16(%eax)\n"
+	"	movl 0(%edx), %ebx\n"
+	"	movl 4(%edx), %esi\n"
+	"	movl 8(%edx), %edi\n"
+	"	movl 12(%edx), %ebp\n"
+	"	movl 16(%edx), %esp\n"
+	"	ret\n");
 #elif defined(__x86_64__)
 __asm__(
 	".text\n"
@@ -374,6 +396,28 @@ __asm__(
 	"	blx r1\n"
 	"	mov sp, r7\n"
 	"	pop {r7, pc}\n");
+#elif defined(__i386__)
+/* An ebp frame record, as on x86-64; the callee's argument on the new
+ * stack, which is 16-byte aligned at the call as cdecl wants. */
+__asm__(
+	".text\n"
+	".globl " DX_SYM(dx_call_on_stack) "\n"
+	".type " DX_SYM(dx_call_on_stack) ", @function\n"
+	".p2align 4\n"
+	DX_SYM(dx_call_on_stack) ":\n"
+	"	pushl %ebp\n"
+	"	movl %esp, %ebp\n"
+	"	movl 8(%ebp), %eax\n"
+	"	movl 12(%ebp), %ecx\n"
+	"	movl 16(%ebp), %edx\n"
+	"	movl %eax, %esp\n"
+	"	andl $-16, %esp\n"
+	"	subl $12, %esp\n"
+	"	pushl %edx\n"
+	"	calll *%ecx\n"
+	"	movl %ebp, %esp\n"
+	"	popl %ebp\n"
+	"	ret\n");
 #elif defined(__x86_64__)
 __asm__(
 	".text\n"
@@ -436,6 +480,24 @@ __asm__(
 	DX_SYM(dx_stack_strip) ":\n"
 	"	mov r0, sp\n"
 	"	b " DX_SYM(dx_stack_strip_c) "\n");
+#elif defined(__i386__)
+/* An ordinary call, as on RISC-V: the caller's stack pointer, above
+ * the return address, is the argument. */
+__asm__(
+	".text\n"
+	".globl " DX_SYM(dx_stack_strip) "\n"
+	".type " DX_SYM(dx_stack_strip) ", @function\n"
+	".p2align 4\n"
+	DX_SYM(dx_stack_strip) ":\n"
+	"	pushl %ebp\n"
+	"	movl %esp, %ebp\n"
+	"	leal 8(%ebp), %eax\n"
+	"	subl $4, %esp\n"
+	"	pushl %eax\n"
+	"	calll " DX_SYM(dx_stack_strip_c) "\n"
+	"	movl %ebp, %esp\n"
+	"	popl %ebp\n"
+	"	ret\n");
 #elif defined(__x86_64__)
 __asm__(
 	".text\n"

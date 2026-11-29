@@ -1,0 +1,102 @@
+// The QUIC interop test's program (quic_test.go): an echo server over
+// std/net/quic, and a client that checks one.
+//
+//   quic serve ADDR CERT KEY     echoes every stream; prints "listening ADDR"
+//   quic echo ADDR CA NAME       four streams through a server; "ok N" each
+
+import "crypto/x509"
+import "io"
+import "net/quic"
+import "os"
+
+fn alpn() -> List[string] {
+    let mut l = List[string]()
+    l.push("deox-test")
+    return l
+}
+
+fn pattern(k: int, n: int) -> string {
+    let mut sb = strbuf()
+    for i in 0..n { sb.push_byte(u8.truncate((i * 7 + k) % 251)) }
+    return sb.into_string()
+}
+
+fn echo(s: own quic.Stream) {
+    let mut st = s
+    match io.read_all(&st) {
+        Ok(data) => {
+            discard st.write(data)
+            st.close_write()
+        }
+        Err(_)   => { }
+    }
+}
+
+fn serve_conn(c: own quic.Conn) {
+    loop {
+        match c.accept_stream() {
+            Ok(s)  => { spawn echo(s) }
+            Err(_) => return
+        }
+    }
+}
+
+fn serve(addr: string, cert: string, key: string) {
+    let cfg = quic.load_server_config(cert, key, alpn()) or panic("the server's certificate")
+    let l = quic.listen(addr, cfg) or panic("listen")
+    print(f"listening {l.addr()}")
+    loop {
+        match l.accept() {
+            Ok(c)  => { spawn serve_conn(c) }
+            Err(e) => {
+                print(f"FAIL accept: {e.message()}")
+                return
+            }
+        }
+    }
+}
+
+fn one(c: quic.Conn, k: int) -> Result[int, io.Error] {
+    let mut s = c.open_stream() or return Err(io.Error.data("no stream"))
+    let msg = pattern(k, 20000 + 1000 * k)
+    s.write(msg)?
+    s.close_write()
+    let back = io.read_all(&s)?
+    if back != msg { return Err(io.Error.data(f"{back.len()} bytes back, not {msg.len()}")) }
+    return Ok(back.len() as int)
+}
+
+fn client(addr: string, ca: string, name: string) {
+    let pem = os.read_file(ca) or panic("the CA file")
+    let mut roots = x509.pool()
+    discard roots.add_pem(pem)
+    let mut cfg = quic.config(alpn())
+    cfg.name = name.copy()
+    cfg.roots = roots
+    let c = match quic.dial(addr, cfg) {
+        Ok(c)  => c
+        Err(e) => {
+            print(f"FAIL dial: {e.message()}")
+            os.exit(1)
+        }
+    }
+    for k in 0..4 {
+        match one(c, k) {
+            Ok(n)  => print(f"ok {n}")
+            Err(e) => print(f"FAIL stream {k}: {e.message()}")
+        }
+    }
+    c.close(0, "done")
+}
+
+fn main() {
+    let args = os.args()
+    if args.len() == 5 && args[1] == "serve" {
+        serve(args[2], args[3], args[4])
+    } else if args.len() == 5 && args[1] == "echo" {
+        client(args[2], args[3], args[4])
+    } else {
+        print("usage: quic serve ADDR CERT KEY | quic echo ADDR CA NAME")
+        os.exit(2)
+    }
+}

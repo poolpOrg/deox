@@ -275,7 +275,7 @@ fn (s: Space) ack_frame(now: int, exponent: u64) -> Frame {
 }
 
 // One stream (§2, §3): what goes out and what comes in.
-struct Stream {
+struct StreamState {
     id: u64
     can_send: bool
     can_recv: bool
@@ -306,8 +306,8 @@ struct Stream {
     signaled: bool
 }
 
-fn stream(id: u64, can_send: bool, can_recv: bool, send_max: u64, recv_max: u64) -> Stream {
-    return Stream{
+fn stream(id: u64, can_send: bool, can_recv: bool, send_max: u64, recv_max: u64) -> StreamState {
+    return StreamState{
         id: id, can_send: can_send, can_recv: can_recv,
         out: List[string](), out_len: 0, sent: 0, send_max: send_max, fin_queued: false, fin_sent: false,
         unacked: 0, reset_sent: false, stopped: None,
@@ -316,12 +316,12 @@ fn stream(id: u64, can_send: bool, can_recv: bool, send_max: u64, recv_max: u64)
     }
 }
 
-fn (s: Stream) send_done() -> bool {
+fn (s: StreamState) send_done() -> bool {
     if !s.can_send || s.reset_sent { return true }
     return s.fin_sent && s.unacked == 0 && s.out_len == 0
 }
 
-fn (s: Stream) recv_done() -> bool {
+fn (s: StreamState) recv_done() -> bool {
     if !s.can_recv { return true }
     if s.peer_reset != None { return s.reset_seen }
     return match s.final_size {
@@ -368,6 +368,13 @@ struct Machine {
     odcid: string
     peer_scid: string
     started: bool
+    // Retry (§8.1.2): the token a client's Initials carry after one and
+    // the ID the Retry came from; a server's, the ID a retried client's
+    // Initials go to.
+    retried: bool
+    token: string
+    retry_scid: string
+    initial_dcid: string
     // A server's address validation (§8.1).
     validated: bool
     bytes_recv: u64
@@ -383,7 +390,7 @@ struct Machine {
     consumed: u64
     max_data_pending: bool
     // Streams (§2): this side's opened, the peer's allowed and opened.
-    streams: Map[u64, Stream]
+    streams: Map[u64, StreamState]
     opened_bidi: u64
     opened_uni: u64
     peer_max_bidi: u64
@@ -436,10 +443,10 @@ fn machine(is_client: bool, lim: Limits, hs: own Handshake, random: own fn(size)
         is_client: is_client, lim: lim.copy(), hs: hs, random: random, state: State.Handshaking,
         complete: false, confirmed: false, now: now, peer: "", spaces: spaces,
         local_cids: List[Cid](), next_local_seq: 0, peer_cids: List[Cid](), retire_prior_to: 0,
-        dcid: "", odcid: "", peer_scid: "", started: false,
+        dcid: "", odcid: "", peer_scid: "", started: false, retried: false, token: "", retry_scid: "", initial_dcid: "",
         validated: is_client, bytes_recv: 0, bytes_sent: 0, params_checked: false, peer_params: None, peer_ack_exponent: 3,
         send_max_data: 0, sent_data: 0, recv_max_data: lim.conn_window, recv_data: 0, consumed: 0, max_data_pending: false,
-        streams: Map[u64, Stream](), opened_bidi: 0, opened_uni: 0, peer_max_bidi: 0, peer_max_uni: 0,
+        streams: Map[u64, StreamState](), opened_bidi: 0, opened_uni: 0, peer_max_bidi: 0, peer_max_uni: 0,
         allow_bidi: lim.max_streams_bidi, allow_uni: lim.max_streams_uni, peer_bidi: 0, peer_uni: 0,
         max_streams_pending: false, blocked_pending: false, next_rr: 0, control: List[Frame](), events: List[ConnEvent](),
         closure: None, close_send: false, close_deadline: 0,
@@ -823,7 +830,9 @@ fn (m: mut Machine) feed(datagram: string, from: string, now: int) {
         m.close_send = true
         return
     }
-    if m.peer.len() > 0 && from != m.peer { return }
+    // A server's peer is the address the first Initial came from; a
+    // client hears from whatever its dialed name resolved to.
+    if !m.is_client && m.peer.len() > 0 && from != m.peer { return }
     if !m.is_client && !m.started {
         // A client's first datagram is padded to 1200 bytes (§14.1).
         if datagram.len() < datagram_size { return }
@@ -848,6 +857,10 @@ fn (m: mut Machine) packet(datagram: string, h: Header, from: string) -> bool {
         Initial            => 0
         Handshake          => 1
         OneRtt             => 2
+        Retry              => {
+            m.on_retry(datagram, h)
+            return false
+        }
         VersionNegotiation => {
             // Version 1 is all this side speaks (§6.2).
             if m.is_client && !m.spaces[1].read.is_some() && h.versions.index_of(version1) == None {
@@ -938,9 +951,44 @@ fn (m: mut Machine) packet(datagram: string, h: Header, from: string) -> bool {
     return true
 }
 
+// A Retry for this client's first Initials (§17.2.5.2): its tag
+// checked, the IDs and the Initial keys change, and the ClientHello
+// goes again carrying the token.
+fn (m: mut Machine) on_retry(datagram: string, h: Header) {
+    if !m.is_client || m.retried || m.peer_scid != "" { return }
+    if h.token.len() == 0 || h.scid == m.dcid { return }
+    if !retry_valid(m.odcid, datagram[h.start..h.end]) { return }
+    m.retried = true
+    m.retry_scid = h.scid.copy()
+    m.token = h.token.copy()
+    m.dcid = h.scid.copy()
+    let (client, server) = initial_keys(h.scid)
+    m.spaces[0].write = Some(client)
+    m.spaces[0].read = Some(server)
+    let mut again = List[Frame]()
+    for p in m.spaces[0].sent {
+        m.in_flight -= p.size as u64
+        for f in p.frames { again.push(f.copy()) }
+    }
+    m.spaces[0].sent.clear()
+    m.spaces[0].loss_time = None
+    for f in again { m.requeue(0, f) }
+}
+
+/// A server's end for a client that a Retry made prove its address:
+/// odcid is the ID of its first Initial, retry_scid the ID the Retry
+/// came from, which its Initials now go to.
+fn (m: mut Machine) retried_from(odcid: string, retry_scid: string) {
+    m.retried = true
+    m.odcid = odcid.copy()
+    m.retry_scid = retry_scid.copy()
+    m.validated = true
+}
+
 fn (m: mut Machine) start_server(h: Header, from: string) {
     let scid = (m.random)(local_cid_len)
-    m.odcid = h.dcid.copy()
+    if !m.retried { m.odcid = h.dcid.copy() }
+    m.initial_dcid = h.dcid.copy()
     m.peer_scid = h.scid.copy()
     m.dcid = h.scid.copy()
     m.peer = from.copy()
@@ -949,7 +997,8 @@ fn (m: mut Machine) start_server(h: Header, from: string) {
     m.local_cids.push(Cid{ seq: 0, cid: scid.copy(), token: token.copy() })
     m.next_local_seq = 1
     let mut p = local_params(m.lim, scid)
-    p.original_dcid = Some(h.dcid.copy())
+    p.original_dcid = Some(m.odcid.copy())
+    if m.retried { p.retry_scid = Some(m.retry_scid.copy()) }
     p.stateless_reset_token = Some(token)
     m.hs.set_params(p)
     let (client, server) = initial_keys(h.dcid)
@@ -964,7 +1013,7 @@ fn (m: Machine) dcid_is_ours(h: Header) -> bool {
     for c in m.local_cids {
         if c.cid == h.dcid { return true }
     }
-    return !m.is_client && h.kind == PacketType.Initial && h.dcid == m.odcid
+    return !m.is_client && h.kind == PacketType.Initial && h.dcid == m.initial_dcid
 }
 
 // A 1-RTT packet opened under the keys of the current phase, of the
@@ -1252,7 +1301,11 @@ fn (m: mut Machine) check_params() -> Result[(), Error] {
     if p.initial_scid != Some(m.peer_scid.copy()) { return Err(fail(transport_parameter_error, 0, "initial_source_connection_id is not the ID the peer's packets came from")) }
     if m.is_client {
         if p.original_dcid != Some(m.odcid.copy()) { return Err(fail(transport_parameter_error, 0, "original_destination_connection_id is not the ID this client chose")) }
-        if p.retry_scid != None { return Err(fail(transport_parameter_error, 0, "retry_source_connection_id without a Retry")) }
+        if m.retried {
+            if p.retry_scid != Some(m.retry_scid.copy()) { return Err(fail(transport_parameter_error, 0, "retry_source_connection_id is not the ID the Retry came from")) }
+        } else if p.retry_scid != None {
+            return Err(fail(transport_parameter_error, 0, "retry_source_connection_id without a Retry"))
+        }
         if let Some(t) = p.stateless_reset_token {
             if m.peer_cids.len() > 0 { m.peer_cids[0].token = t.copy() }
         }
@@ -1557,6 +1610,18 @@ fn (m: mut Machine) stop_sending(id: u64, code: u64) -> Result[(), StreamError] 
     return Ok(())
 }
 
+/// A stream its handle let go of before it was finished: what this
+/// side sends is reset, and the peer asked to stop sending, with code
+/// 0, so that the peer does not wait for it.
+fn (m: mut Machine) release(id: u64) {
+    if !m.streams.contains(id) { return }
+    let s = m.streams[id].copy()
+    if s.can_send && !s.fin_queued && !s.reset_sent { discard m.reset(id, 0) }
+    if !m.streams.contains(id) { return }
+    let r = m.streams[id].copy()
+    if r.can_recv && !r.recv_done() && !r.stop_sent && r.peer_reset == None { discard m.stop_sending(id, 0) }
+}
+
 /// Up to max bytes of a stream, in order: Some("") at its end, None
 /// while nothing is there yet.
 fn (m: mut Machine) read(id: u64, max: size) -> Result[Option[string], StreamError] {
@@ -1697,7 +1762,8 @@ fn (m: Machine) header_len(i: size) -> size {
     let n = pn_len(m.spaces[i].next_pn, m.spaces[i].largest_acked)
     if i == 2 { return 1 + m.dcid.len() + n }
     let scid = m.local_cids[0].cid.len()
-    return 1 + 4 + 1 + m.dcid.len() + 1 + scid + (if i == 0 { 1 } else { 0 }) + 2 + n
+    let token = if i == 0 { varint_len(m.token.len() as u64) + m.token.len() } else { 0 }
+    return 1 + 4 + 1 + m.dcid.len() + 1 + scid + token + 2 + n
 }
 
 fn (m: Machine) close_frames(i: size) -> List[Frame] {
@@ -1879,7 +1945,7 @@ fn (m: mut Machine) seal(i: size, frames: List[Frame], eliciting: bool) -> strin
         short_header(m.dcid, false, m.phase, pn, n)
     } else {
         let kind = if i == 0 { PacketType.Initial } else { PacketType.Handshake }
-        long_header(kind, version1, m.dcid, m.local_cids[0].cid, "", pn, n, payload.len() + seal_len)
+        long_header(kind, version1, m.dcid, m.local_cids[0].cid, if i == 0 { m.token.copy() } else { "" }, pn, n, payload.len() + seal_len)
     }
     let keys = m.spaces[i].write.copy() or panic("quic: write keys")
     let packet = protect(keys, header, pn, payload)
