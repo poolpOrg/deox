@@ -1,0 +1,12 @@
+// Where the CPU has no SHA-512 instructions deoxlang compiles for, the
+// portable compression is the only one. amd64 is among them for now:
+// Intel's SHA512 instructions (VSHA512RNDS2) have no intrinsic yet.
+@build(arch != "arm64")
+
+fn blocks_fast(st: mut [8]u64, data: string, at: size, n: size) -> bool {
+    return false
+}
+
+fn compress1(st: mut [8]u64, m: [16]u64) {
+    compress(&st, m)
+}
