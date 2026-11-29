@@ -1,0 +1,160 @@
+import "js"
+
+/// An element of the document.
+pub struct Element {
+    v: js.Value
+}
+
+/// The document's element called this, as js.Value calls it, its
+/// result kept when it is not null or undefined.
+fn element(r: Result[js.Value, js.Error]) -> Option[Element] {
+    match r {
+        Ok(v)  => {
+            let k = v.kind()
+            if k == "null" || k == "undefined" {
+                return None
+            }
+            return Some(Element{ v: v.copy() })
+        }
+        Err(_) => return None
+    }
+}
+
+@noblock fn document() -> js.Value {
+    return js.global().get("document")
+}
+
+@noblock fn text_value(s: string) -> List[js.Value] {
+    let mut l = List[js.Value]()
+    l.push(js.Value.from_string(s))
+    return l
+}
+
+/// The element whose id is id, or None.
+pub fn by_id(id: string) -> Option[Element] {
+    let args = text_value(id)
+    return element(document().call("getElementById", args[..]))
+}
+
+/// The first element the CSS selector sel matches, or None, as when sel
+/// is not a selector.
+pub fn query(sel: string) -> Option[Element] {
+    let args = text_value(sel)
+    return element(document().call("querySelector", args[..]))
+}
+
+/// A new element of the tag, in no place of the document yet.
+pub fn create(tag: string) -> Element {
+    let args = text_value(tag)
+    return element(document().call("createElement", args[..])) or panic(f"dom: no element <{tag}> can be made")
+}
+
+/// The document's body.
+pub fn body() -> Element {
+    return Element{ v: document().get("body") }
+}
+
+/// The element's text: its textContent.
+pub fn (e: Element) text() -> string {
+    return e.v.get("textContent").as_string() or ""
+}
+
+/// Replaces what the element holds with the text s.
+pub fn (e: Element) set_text(s: string) {
+    e.v.set("textContent", js.Value.from_string(s))
+}
+
+/// The element's attribute name, or None when it has none.
+pub fn (e: Element) attr(name: string) -> Option[string] {
+    let args = text_value(name)
+    match e.v.call("getAttribute", args[..]) {
+        Ok(v)  => return v.as_string()
+        Err(_) => return None
+    }
+}
+
+/// Sets the element's attribute name to value. A name that is not one
+/// is a panic.
+pub fn (e: Element) set_attr(name: string, value: string) {
+    let mut args = text_value(name)
+    args.push(js.Value.from_string(value))
+    match e.v.call("setAttribute", args[..]) {
+        Ok(_)    => { }
+        Err(err) => panic(f"dom: set_attr {name}: {err.message()}")
+    }
+}
+
+/// Puts child last in the element, moving it from where it was.
+pub fn (e: Element) append(child: Element) {
+    let mut args = List[js.Value]()
+    args.push(child.v.copy())
+    match e.v.call("appendChild", args[..]) {
+        Ok(_)    => { }
+        Err(err) => panic(f"dom: append: {err.message()}")
+    }
+}
+
+/// Takes the element out of the document.
+pub fn (e: Element) remove() {
+    let none = List[js.Value]()
+    let _ = e.v.call("remove", none[..])
+}
+
+/// The element's events named name, as js.events receives them: up to
+/// cap wait, the oldest dropped when more come.
+pub fn (e: Element) events(name: string, cap: int) -> js.Events {
+    return js.events(e.v, name, cap)
+}
+
+/// The element as a JavaScript value, held a second time.
+pub fn (e: Element) value() -> js.Value {
+    return e.v.copy()
+}
+
+/// The page's address: location.href.
+pub fn location() -> string {
+    return js.global().get("location").get("href").as_string() or ""
+}
+
+/// The page's localStorage, which outlives the page.
+pub struct Storage {
+    v: js.Value
+}
+
+/// The page's localStorage.
+pub fn storage() -> Storage {
+    return Storage{ v: js.global().get("localStorage") }
+}
+
+/// The value stored under key, or None.
+pub fn (s: Storage) get(key: string) -> Option[string] {
+    let args = text_value(key)
+    match s.v.call("getItem", args[..]) {
+        Ok(v)  => return v.as_string()
+        Err(_) => return None
+    }
+}
+
+/// Stores value under key. A store that is full is a panic.
+pub fn (s: Storage) set(key: string, value: string) {
+    let mut args = text_value(key)
+    args.push(js.Value.from_string(value))
+    match s.v.call("setItem", args[..]) {
+        Ok(_)    => { }
+        Err(err) => panic(f"dom: storage set {key}: {err.message()}")
+    }
+}
+
+/// Removes what is stored under key.
+pub fn (s: Storage) remove(key: string) {
+    let args = text_value(key)
+    let _ = s.v.call("removeItem", args[..])
+}
+
+extern "js" fn next_frame() -> js.Promise[f64]
+
+/// The next animation frame: a promise of its time, in milliseconds,
+/// which a task waits for alone.
+pub fn frame() -> js.Promise[f64] {
+    unsafe { return next_frame() }
+}

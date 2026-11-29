@@ -194,6 +194,14 @@ jobs:
           node --version
           clang-20 --version
           ls "$WASI_SYSROOT/lib"
+      # TestWebBrowser drives examples/web in a headless Chromium: the
+      # runner image's Google Chrome, which the test then requires
+      # rather than skips without.
+      - name: A headless browser
+        run: |
+          chrome=$(command -v google-chrome || command -v chromium || command -v chromium-browser)
+          "$chrome" --version
+          echo "DEOX_BROWSER=$chrome" >> "$GITHUB_ENV"
       - run: scripts/test.sh ci-job driver
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

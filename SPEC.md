@@ -3047,7 +3047,9 @@ released by its drop, with `global()`, `get`, `set`, `index`, `call`,
 `wait` parks the calling task alone until the promise settles;
 `js.promise(f)`, a promise that f, run as a task, settles; `js.func(f)`,
 a JavaScript function of a closure; and `js.events`, the events of an
-`EventTarget` a for loop receives);
+`EventTarget` a for loop receives); `dom` (a page's document over
+`js`: elements found, made, changed and listened to, the page's
+address, its localStorage and its animation frames);
 `random` (a seeded generator: integers, floats, gaussian, bytes,
 shuffle and pick, not for secrets; and `uuid()` and `entropy_bytes(n)`,
 which take no generator and every byte from the system's); `rand`

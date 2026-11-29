@@ -170,7 +170,8 @@ it, and `deox doc -html -o site std` builds a site of all of it.
   `time/business` (holiday calendars, from data), `context`, `sync`,
   `task` (task scopes),
   and `atomic` and `volatile` for unsafe code; `js` for a page's
-  JavaScript, called from a program built for WebAssembly.
+  JavaScript, called from a program built for WebAssembly, and `dom`
+  for its document.
 - **Network:** TCP and UDP, HTTP/1.1, HTTP/2, TLS (through OpenSSL 3),
   WebSocket, and QUIC's wire format.
 - **Data:** `strings`, `unicode`, `regex`, `bytes`, `slices`, and JSON,
