@@ -4428,10 +4428,14 @@ later steps.
   `deox doc -html -o DIR PATH...` writes a static site, a page per
   package with links between the types they name; `std` as a path is
   the whole standard library, and a standard package is named by its
-  import path alone. It reads the parser's tree and checks nothing, so
+  import path alone. It reads the parser's tree, so
   it documents the files the platform selects (§8.5), by name and by
   `@build`, without the tests; `-target OS/ARCH` documents another
-  platform's.
+  platform's. The text, the full and the `-brief` forms of one package
+  also check it, and say after each function what it uses of the world
+  outside the program (`// uses fs`, `Uses fs.`, §8.3's capabilities);
+  a package that does not check is documented without them, and the
+  site does not check.
   The standard library is documented throughout, and its tests keep it
   so: a package without an overview, or an exported name without its
   comment, fails `go test ./internal/doc`.
@@ -4556,7 +4560,8 @@ later steps.
   and refused, with the reason, when the name is declared outside the
   workspace, when a use of it is, or when the document's package would
   no longer check as it did. Code actions are the edits the compiler's
-  messages spell out, and no others. The setting `target` (`OS/ARCH`,
+  messages spell out, and no others. A hover on a function ends with
+  the capabilities it uses (§8.3). The setting `target` (`OS/ARCH`,
   default `$DEOX_OS/$DEOX_ARCH`, else the host) is the platform
   packages are checked for (§8.5), as `-target` is for a build and for
   `deox doc`. Messages are read ahead of the handler, so a request
