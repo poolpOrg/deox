@@ -73,7 +73,8 @@ var stdRoots = map[string]map[Cap]string{
 			SSL_CTX_set_session_id_context SSL_CTX_set_verify SSL_ctrl
 			SSL_do_handshake SSL_free SSL_get0_alpn_selected SSL_get0_param
 			SSL_get1_peer_certificate SSL_get_current_cipher SSL_get_error
-			SSL_get_verify_result SSL_get_version SSL_key_update SSL_new
+			SSL_get_verify_result SSL_get_version SSL_group_to_name
+			SSL_key_update SSL_new
 			SSL_read SSL_select_next_proto SSL_set1_host
 			SSL_set_accept_state SSL_set_bio SSL_set_connect_state
 			SSL_set_hostflags SSL_shutdown SSL_write TLS_client_method
