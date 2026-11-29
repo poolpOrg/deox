@@ -3282,7 +3282,9 @@ nulls skipped; `join` on key columns, `Inner`, `Left`, `Semi` or
 nothing; `read_csv` with a schema, `read_csv_infer`, which reads a
 number with a point as a decimal and never a float, and `to_csv` and
 `write_csv`, floats written to read back to the last bit;
-`read_parquet`); `parquet` (flat Parquet files read from an
+`read_parquet`, `to_parquet` and `write_parquet`); `parquet` (flat
+Parquet files written, PLAIN and a dictionary for strings, under no
+codec, SNAPPY or ZSTD, and read from an
 io.ReaderAt a column at a time, every type and logical type, PLAIN and
 dictionary values in data pages v1 and v2, under no codec, SNAPPY,
 GZIP, ZSTD or LZ4, the footer read by a bounded Thrift reader and

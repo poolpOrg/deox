@@ -1,0 +1,523 @@
+// Writing Parquet: chunks of columns into a file, PLAIN values but for
+// text, which goes into a dictionary, a data page v1 for each column
+// of each row group, under no codec, SNAPPY or ZSTD.
+
+import "compress/snappy"
+import "compress/zstd"
+import "io"
+
+/// How the pages of a written file are compressed.
+pub enum Codec {
+    /// Not at all.
+    Plain
+    /// SNAPPY, what pyarrow and Spark write by default.
+    Snappy
+    /// ZSTD at level 3.
+    Zstd
+}
+
+/// A column to write: name, kind and whether it may be null. Every
+/// kind but Int96, which nothing writes any more.
+pub fn column(name: string, kind: Kind, optional: bool) -> Column {
+    let (physical, width) = match kind {
+        Bool                       => (0 as i64, 0 as size)
+        Int32(_) | Date            => (1, 0)
+        Int64(_) | Timestamp(_, _) => (2, 0)
+        Int96                      => (3, 0)
+        Float                      => (4, 0)
+        Double                     => (5, 0)
+        Text | Bytes               => (6, 0)
+        Decimal(_, _)              => (7, 16)
+    }
+    return Column{ name: name.copy(), kind: kind, optional: optional, nested: false, physical: physical, width: width, leaf: 0 }
+}
+
+// Thrift's compact protocol, written.
+struct Tw {
+    out: strbuf
+    last: List[i64]
+}
+
+fn (w: own Tw) text() -> string {
+    let Tw{ out, last: _ } = w
+    return out.into_string()
+}
+
+fn tw() -> Tw {
+    let mut last = List[i64]()
+    last.push(0)
+    return Tw{ out: strbuf(), last: last }
+}
+
+fn (w: mut Tw) varint(x: u64) {
+    let mut v = x
+    while v >= 128 {
+        w.out.push_byte(u8.truncate(v | 128))
+        v = v >> 7
+    }
+    w.out.push_byte(v as u8)
+}
+
+fn (w: mut Tw) zigzag(x: i64) {
+    w.varint(((x << 1) ^ (x >> 63)) as u64)
+}
+
+fn (w: mut Tw) field(id: i64, kind: u8) {
+    let k = w.last.len() - 1
+    let d = id - w.last[k]
+    if d > 0 && d <= 15 {
+        w.out.push_byte(((d as u8) << 4) | kind)
+    } else {
+        w.out.push_byte(kind)
+        w.zigzag(id)
+    }
+    w.last[k] = id
+}
+
+fn (w: mut Tw) int32(id: i64, x: i64) {
+    w.field(id, 5)
+    w.zigzag(x)
+}
+
+fn (w: mut Tw) int64(id: i64, x: i64) {
+    w.field(id, 6)
+    w.zigzag(x)
+}
+
+fn (w: mut Tw) bin(id: i64, s: string) {
+    w.field(id, 8)
+    w.varint(s.len() as u64)
+    w.out.push(s)
+}
+
+fn (w: mut Tw) flag(id: i64, x: bool) {
+    w.field(id, if x { 1 } else { 2 })
+}
+
+// A struct field, then its own fields, then end.
+fn (w: mut Tw) open(id: i64) {
+    w.field(id, 12)
+    w.last.push(0)
+}
+
+// A struct as a list's element.
+fn (w: mut Tw) element() {
+    w.last.push(0)
+}
+
+fn (w: mut Tw) end() {
+    w.out.push_byte(0)
+    discard w.last.pop()
+}
+
+fn (w: mut Tw) list(id: i64, kind: u8, n: size) {
+    w.field(id, 9)
+    if n < 15 {
+        w.out.push_byte(((n as u8) << 4) | kind)
+    } else {
+        w.out.push_byte(0xF0 | kind)
+        w.varint(n as u64)
+    }
+}
+
+// xs as one bit-packed run of the hybrid, of width bits each.
+fn packed(xs: []u32, width: u32, out: mut strbuf) {
+    let groups = (xs.len() + 7) / 8
+    let mut h = ((groups as u64) << 1) | 1
+    while h >= 128 {
+        out.push_byte(u8.truncate(h | 128))
+        h = h >> 7
+    }
+    out.push_byte(h as u8)
+    let mut acc: u64 = 0
+    let mut bits: u32 = 0
+    for i in 0..groups * 8 {
+        let x = if i < xs.len() { xs[i] as u64 } else { 0 }
+        acc = acc | (x << bits)
+        bits += width
+        while bits >= 8 {
+            out.push_byte(u8.truncate(acc))
+            acc = acc >> 8
+            bits -= 8
+        }
+    }
+    if bits > 0 { out.push_byte(u8.truncate(acc)) }
+}
+
+fn push_le(out: mut strbuf, x: u64, k: size) {
+    for i in 0..k { out.push_byte(u8.truncate(x >> (8 * i))) }
+}
+
+fn squeeze(codec: Codec, data: string) -> string {
+    return match codec {
+        Plain  => data.copy()
+        Snappy => snappy.encode(data)
+        Zstd   => zstd.compress(data, 3)
+    }
+}
+
+fn codec_id(codec: Codec) -> i64 {
+    return match codec {
+        Plain  => 0
+        Snappy => 1
+        Zstd   => 6
+    }
+}
+
+fn (c: Chunk) is_valid(i: size) -> bool {
+    return c.valid.len() == 0 || c.valid[i]
+}
+
+fn (c: Chunk) rows() -> size {
+    return match c.values {
+        Bools(xs)   => xs.len()
+        Ints(xs)    => xs.len()
+        Floats(xs)  => xs.len()
+        Text(_, os) => os.len() - 1
+        Wide(xs)    => xs.len()
+    }
+}
+
+// The PLAIN bytes of the values of rows from..to that are not null.
+fn (c: Chunk) plain_values(from: size, to: size) -> Result[string, Error] {
+    let mut out = strbuf()
+    match c.values {
+        Bools(xs)        => {
+            let mut acc: u8 = 0
+            let mut k: u8 = 0
+            for i in from..to {
+                if c.is_valid(i) {
+                    if xs[i] { acc = acc | (1 << k) }
+                    k += 1
+                    if k == 8 {
+                        out.push_byte(acc)
+                        acc = 0
+                        k = 0
+                    }
+                }
+            }
+            if k > 0 { out.push_byte(acc) }
+        }
+        Ints(xs)         => {
+            let k: size = if c.column.physical == 1 { 4 } else { 8 }
+            for i in from..to {
+                if c.is_valid(i) {
+                    if k == 4 && (xs[i] < -2147483648 || xs[i] > 4294967295) { return Err(Unsupported(why: f"column \"{c.column.name}\" holds {xs[i]} at row {i}, which INT32 does not")) }
+                    push_le(&out, u64.truncate(xs[i]), k)
+                }
+            }
+        }
+        Floats(xs)       => {
+            for i in from..to {
+                if c.is_valid(i) {
+                    if c.column.physical == 4 { push_le(&out, f32.to_bits(xs[i] as f32) as u64, 4) } else { push_le(&out, f64.to_bits(xs[i]), 8) }
+                }
+            }
+        }
+        Text(text, offs) => {
+            let fixed = c.column.physical == 7
+            for i in from..to {
+                if c.is_valid(i) {
+                    let s = text[offs[i] as size..offs[i + 1] as size]
+                    if fixed {
+                        if s.len() != c.column.width { return Err(Unsupported(why: f"column \"{c.column.name}\" holds {s.len()} bytes at row {i}, where its values are {c.column.width} bytes")) }
+                    } else {
+                        push_le(&out, s.len() as u64, 4)
+                    }
+                    out.push(s)
+                }
+            }
+        }
+        Wide(xs)         => {
+            for i in from..to {
+                if c.is_valid(i) {
+                    // The column's width in bytes, big-endian.
+                    let w = c.column.width
+                    if w == 0 || w > 16 { return Err(Unsupported(why: f"column \"{c.column.name}\" is a decimal of {w} bytes; it is written in 1 to 16")) }
+                    if w < 16 {
+                        let lim = (1 as i128) << (8 * w - 1)
+                        if xs[i] >= lim || xs[i] < -lim { return Err(Unsupported(why: f"column \"{c.column.name}\" holds a decimal at row {i} that {w} bytes do not")) }
+                    }
+                    for k in 0..w { out.push_byte(u8.truncate(xs[i] >> (8 * (w - 1 - k)))) }
+                }
+            }
+        }
+    }
+    return Ok(out.into_string())
+}
+
+// A page: its header, then its body compressed.
+fn page(out: mut strbuf, kind: i64, body: string, codec: Codec, n: size, encoding: i64) -> size {
+    let data = squeeze(codec, body)
+    let mut w = tw()
+    w.int32(1, kind)
+    w.int32(2, body.len() as i64)
+    w.int32(3, data.len() as i64)
+    if kind == 2 {
+        w.open(7)
+        w.int32(1, n as i64)
+        w.int32(2, 0)
+        w.end()
+    } else {
+        w.open(5)
+        w.int32(1, n as i64)
+        w.int32(2, encoding)
+        w.int32(3, 3)
+        w.int32(4, 3)
+        w.end()
+    }
+    w.out.push_byte(0)
+    let header = w.text()
+    out.push(header)
+    out.push(data)
+    return header.len() + body.len()
+}
+
+struct Written {
+    start: size
+    dict: Option[size]
+    data: size
+    compressed: size
+    uncompressed: size
+    dictionary: bool
+}
+
+// Rows from..to of c as a column chunk at the end of out.
+fn (c: Chunk) write_chunk(out: mut strbuf, from: size, to: size, codec: Codec) -> Result[Written, Error] {
+    let start = out.len()
+    let mut uncompressed: size = 0
+    let n = to - from
+    let mut body = strbuf()
+    if c.column.optional {
+        let mut defs = List[u32].with_capacity(n)
+        for i in from..to { defs.push(if c.is_valid(i) { 1 } else { 0 }) }
+        let mut levels = strbuf()
+        packed(defs, 1, &levels)
+        push_le(&body, levels.len() as u64, 4)
+        body.push(levels.into_string())
+    }
+    let mut dict: Option[size] = None
+    let mut encoding: i64 = 0
+    let mut keyed = false
+    match c.values {
+        Text(_, _) => keyed = c.column.physical == 6
+        _          => { }
+    }
+    match c.values {
+        Text(text, offs) if keyed => {
+            // A dictionary of the distinct values, in order of first use.
+            let mut seen = Map[string, u32]()
+            let mut entries = strbuf()
+            let mut idx = List[u32]()
+            for i in from..to {
+                if c.is_valid(i) {
+                    let s = text[offs[i] as size..offs[i + 1] as size]
+                    let k = match seen.get(s) {
+                        Some(k) => k
+                        None    => {
+                            let k = seen.len() as u32
+                            seen.insert(s.copy(), k)
+                            push_le(&entries, s.len() as u64, 4)
+                            entries.push(s)
+                            k
+                        }
+                    }
+                    idx.push(k)
+                }
+            }
+            dict = Some(out.len())
+            uncompressed += page(&out, 2, entries.into_string(), codec, seen.len(), 0)
+            let mut width: u32 = 1
+            while ((1 as u64) << width) < seen.len() as u64 { width += 1 }
+            body.push_byte(width as u8)
+            if idx.len() > 0 { packed(idx, width, &body) }
+            encoding = 8
+        }
+        _                         => body.push(c.plain_values(from, to)?)
+    }
+    let data = out.len()
+    uncompressed += page(&out, 0, body.into_string(), codec, n, encoding)
+    return Ok(Written{ start: start, dict: dict, data: data, compressed: out.len() - start, uncompressed: uncompressed, dictionary: dict.is_some() })
+}
+
+// The schema element of a column.
+fn (c: Column) element(w: mut Tw) {
+    w.element()
+    w.int32(1, c.physical)
+    if c.physical == 7 { w.int32(2, c.width as i64) }
+    w.int32(3, if c.optional { 1 } else { 0 })
+    w.bin(4, c.name)
+    match c.kind {
+        Text              => {
+            w.int32(6, 0)
+            w.open(10)
+            w.open(1)
+            w.end()
+            w.end()
+        }
+        Decimal(p, s)     => {
+            w.int32(6, 5)
+            w.int32(7, s as i64)
+            w.int32(8, p as i64)
+            w.open(10)
+            w.open(5)
+            w.int32(1, s as i64)
+            w.int32(2, p as i64)
+            w.end()
+            w.end()
+        }
+        Date              => {
+            w.int32(6, 6)
+            w.open(10)
+            w.open(6)
+            w.end()
+            w.end()
+        }
+        Timestamp(u, utc) => {
+            if utc && u == 1000000 { w.int32(6, 9) }
+            if utc && u == 1000 { w.int32(6, 10) }
+            w.open(10)
+            w.open(8)
+            w.flag(1, utc)
+            w.open(2)
+            w.open(if u == 1000000 { 1 } else if u == 1000 { 2 } else { 3 })
+            w.end()
+            w.end()
+            w.end()
+            w.end()
+        }
+        Int32(false)      => {
+            w.int32(6, 13)
+            w.open(10)
+            w.open(10)
+            w.field(1, 3)
+            w.out.push_byte(32)
+            w.flag(2, false)
+            w.end()
+            w.end()
+        }
+        Int64(false)      => {
+            w.int32(6, 14)
+            w.open(10)
+            w.open(10)
+            w.field(1, 3)
+            w.out.push_byte(64)
+            w.flag(2, false)
+            w.end()
+            w.end()
+        }
+        _                 => { }
+    }
+    w.end()
+}
+
+/// The file of the chunks, columns of one length, rows_per_group rows
+/// to a row group.
+pub fn encode(chunks: []Chunk, codec: Codec, rows_per_group: size = 1048576) -> Result[string, Error] {
+    let rows = if chunks.len() > 0 { chunks[0].rows() } else { 0 }
+    for c in chunks {
+        if c.rows() != rows { return Err(Unsupported(why: f"column \"{c.column.name}\" has {c.rows()} rows where the first has {rows}; give every column one length")) }
+        if c.valid.len() != 0 && c.valid.len() != rows { return Err(Unsupported(why: f"column \"{c.column.name}\" has {c.valid.len()} validity flags for {rows} rows")) }
+        match c.column.kind {
+            Int96 => return Err(Unsupported(why: f"column \"{c.column.name}\" is INT96, which is read and not written; write a Timestamp"))
+            _     => { }
+        }
+        if c.nulls > 0 && !c.column.optional { return Err(Unsupported(why: f"column \"{c.column.name}\" has nulls and is not optional")) }
+        let rep_ok = match (c.column.physical, c.values) {
+            (0, Bools(_)) => true
+            (1, Ints(_)) | (2, Ints(_))       => true
+            (4, Floats(_)) | (5, Floats(_))   => true
+            (6, Text(_, _)) | (7, Text(_, _)) => true
+            (7, Wide(_))  => true
+            _             => false
+        }
+        if !rep_ok { return Err(Unsupported(why: f"column \"{c.column.name}\" holds values its kind does not take")) }
+    }
+    let per = if rows_per_group == 0 { 1048576 } else { rows_per_group }
+    let mut out = strbuf()
+    out.push("PAR1")
+    let mut groups = List[(size, List[Written])]()
+    let mut from: size = 0
+    while from < rows || (rows == 0 && groups.len() == 0) {
+        let to = if rows - from > per { from + per } else { rows }
+        let mut ws = List[Written]()
+        for c in chunks { ws.push(c.write_chunk(&out, from, to, codec)?) }
+        groups.push((to - from, ws))
+        from = to
+        if rows == 0 { break }
+    }
+    let mut w = tw()
+    w.int32(1, 1)
+    w.list(2, 12, chunks.len() + 1)
+    w.element()
+    w.bin(4, "schema")
+    w.int32(5, chunks.len() as i64)
+    w.end()
+    for c in chunks { c.column.element(&w) }
+    w.int64(3, rows as i64)
+    w.list(4, 12, groups.len())
+    for (n, ws) in groups {
+        w.element()
+        w.list(1, 12, ws.len())
+        let mut total: size = 0
+        for k in 0..ws.len() {
+            let x = ws[k]
+            let c = chunks[k]
+            total += x.uncompressed
+            w.element()
+            w.int64(2, x.start as i64)
+            w.open(3)
+            w.int32(1, c.column.physical)
+            if x.dictionary {
+                w.list(2, 5, 3)
+                for e in [0 as i64, 3, 8] { w.zigzag(e) }
+            } else {
+                w.list(2, 5, 2)
+                for e in [0 as i64, 3] { w.zigzag(e) }
+            }
+            w.list(3, 8, 1)
+            w.varint(c.column.name.len() as u64)
+            w.out.push(c.column.name)
+            w.int32(4, codec_id(codec))
+            w.int64(5, n as i64)
+            w.int64(6, x.uncompressed as i64)
+            w.int64(7, x.compressed as i64)
+            w.int64(9, x.data as i64)
+            match x.dict {
+                Some(d) => w.int64(11, d as i64)
+                None    => { }
+            }
+            w.end()
+            w.end()
+        }
+        w.int64(2, total as i64)
+        w.int64(3, n as i64)
+        w.end()
+    }
+    w.bin(6, "deoxlang std/encoding/parquet")
+    w.out.push_byte(0)
+    let footer = w.text()
+    out.push(footer)
+    push_le(&out, footer.len() as u64, 4)
+    out.push("PAR1")
+    return Ok(out.into_string())
+}
+
+/// Writes the file of the chunks to dst, as encode makes it.
+pub fn write[W: io.Writer](dst: mut W, chunks: []Chunk, codec: Codec, rows_per_group: size = 1048576) -> Result[(), Error] {
+    let data = encode(chunks, codec, rows_per_group)?
+    return match dst.write(data) {
+        Ok(_)  => Ok(())
+        Err(e) => Err(Io(err: e))
+    }
+}
+
+/// A chunk to write: the column, its values, and for each row whether
+/// it holds a value, empty when every row does.
+pub fn chunk(c: Column, values: own Values, valid: own List[bool]) -> Chunk {
+    let mut nulls: size = 0
+    for v in valid {
+        if !v { nulls += 1 }
+    }
+    return Chunk{ column: c.copy(), valid: valid, nulls: nulls, values: values }
+}
