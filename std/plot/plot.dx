@@ -1,0 +1,398 @@
+// Package plot draws line, scatter, bar and histogram charts and
+// writes them as SVG (docs/plotting.md). A chart is a value: its
+// series, its axes and its labels, built by calls that each return it
+// changed. Drawing is a function of that value alone, so the same
+// chart is the same text on every machine and under either backend,
+// and can be a test's golden file.
+//
+//     let c = plot.line(xs, ys).title("sin x").x_label("x")
+//     c.write("sin.svg")?
+
+import "math"
+
+/// What a series draws.
+pub enum Kind {
+    /// Its points joined in order; a NaN breaks the line.
+    Line
+    /// A marker at each point; a point with a NaN is left out.
+    Scatter
+    /// A bar for each label, on a category axis.
+    Bar
+    /// A bar for each bin of the values counted.
+    Histogram
+}
+
+/// The kind's name: line, scatter, bar or histogram.
+pub fn (k: Kind) name() -> string {
+    return match k {
+        Line      => "line"
+        Scatter   => "scatter"
+        Bar       => "bar"
+        Histogram => "histogram"
+    }
+}
+
+/// The shape of a scatter's markers.
+pub enum Marker {
+    /// A filled circle, the default.
+    Circle
+    /// A filled square.
+    Square
+    /// A filled triangle, point up.
+    Triangle
+    /// A diagonal cross, stroked.
+    Cross
+}
+
+/// How a histogram's values are put into bins. A bin is closed on the
+/// left and open on the right, as NumPy's are, and the last is closed
+/// on both sides.
+pub enum Bins {
+    /// The Freedman-Diaconis rule, or Sturges' when the interquartile
+    /// range is zero.
+    Auto
+    /// n bins of one width from the least value to the greatest.
+    Count(n: size)
+    /// Bins of width w from the least value.
+    Width(w: f64)
+    /// The bins between consecutive edges, which must increase; a
+    /// value outside them is not counted.
+    Edges(e: List[f64])
+}
+
+/// What keeps a chart from being drawn, and the edit that fixes it.
+pub enum Error {
+    /// A series whose xs and ys (or labels and values) differ in
+    /// length; what is the call that made it.
+    Lengths(what: string, xs: size, ys: size)
+    /// A value at or below zero on a log axis: the first in series.
+    LogAxis(axis: string, series: string, index: size)
+    /// Nothing to draw: why says what is missing, the whole message.
+    Empty(why: string)
+    /// An argument that does not fit: why says which, and the fix,
+    /// the whole message.
+    Invalid(why: string)
+    /// A file name whose extension plot does not write.
+    Extension(path: string)
+    /// The file could not be written.
+    Write(path: string, why: string)
+}
+
+/// What went wrong, and the edit that fixes it.
+pub fn (e: Error) message() -> string {
+    return match e {
+        Lengths(what, xs, ys)        => f"plot.{what}: xs has {xs} values and ys has {ys}: a {what} needs one y for each x"
+        LogAxis(axis, series, index) => f"plot.Chart.{axis}_log: series \"{series}\" has a value at or below 0 at index {index}, which a log axis cannot show; drop the values at or below zero, or keep the axis linear"
+        Empty(why)                   => why.copy()
+        Invalid(why)                 => why.copy()
+        Extension(path)              => f"plot.Chart.write: {path}: plot writes .svg"
+        Write(path, why)             => f"plot.Chart.write: {path}: {why}"
+    }
+}
+
+/// The message.
+pub fn (e: Error) format() -> string {
+    return e.message()
+}
+
+/// One series of a chart: its points, or its labels and values, and
+/// how it is drawn.
+pub struct Series {
+    kind: Kind
+    label: string
+    paint: string
+    xs: List[f64]
+    ys: List[f64]
+    names: List[string]
+    shape: Marker
+    radius: f64
+}
+
+/// A chart: series on one pair of axes, with a title, axis labels and
+/// a legend when more than one series has a name. Make one with line,
+/// scatter, bar or histogram, and add to it with the methods of the
+/// same names.
+pub struct Chart {
+    series: List[Series]
+    heading: string
+    xname: string
+    yname: string
+    xlog: bool
+    ylog: bool
+    xlimits: Option[(f64, f64)]
+    ylimits: Option[(f64, f64)]
+    w: int
+    h: int
+    piled: bool
+    nans: size
+    err: Option[Error]
+}
+
+fn empty_chart() -> Chart {
+    return Chart{ series: List[Series](), heading: "", xname: "", yname: "", xlog: false, ylog: false, xlimits: None, ylimits: None, w: 640, h: 480, piled: false, nans: 0, err: None }
+}
+
+fn to_list(xs: []f64) -> List[f64] {
+    let mut out = List[f64]()
+    for x in xs { out.push(x) }
+    return out
+}
+
+fn new_series(kind: Kind, xs: own List[f64], ys: own List[f64]) -> Series {
+    return Series{ kind: kind, label: "", paint: "", xs: xs, ys: ys, names: List[string](), shape: Circle, radius: 3.0 }
+}
+
+/// A chart of one line through the points (xs[i], ys[i]), in order.
+pub fn line(xs: []f64, ys: []f64) -> Chart {
+    return empty_chart().line(xs, ys)
+}
+
+/// A chart of one marker at each point (xs[i], ys[i]).
+pub fn scatter(xs: []f64, ys: []f64) -> Chart {
+    return empty_chart().scatter(xs, ys)
+}
+
+/// A chart of one bar for each label, as high as its value.
+pub fn bar(labels: []string, values: []f64) -> Chart {
+    return empty_chart().bar(labels, values)
+}
+
+/// A chart of the values counted into bins.
+pub fn histogram(values: []f64, bins: Bins) -> Chart {
+    return empty_chart().histogram(values, bins)
+}
+
+// The chart, with err kept if it has none yet: the first error is the
+// one svg and write return.
+fn (c: own Chart) fail(e: own Error) -> Chart {
+    let mut d = c
+    if d.err.is_none() { d.err = Some(e) }
+    return d
+}
+
+/// The chart, with a line through (xs[i], ys[i]) added.
+pub fn (c: own Chart) line(xs: []f64, ys: []f64) -> Chart {
+    if xs.len() != ys.len() { return c.fail(Lengths(what: "line", xs: xs.len(), ys: ys.len())) }
+    let mut d = c
+    d.series.push(new_series(Line, to_list(xs), to_list(ys)))
+    return d
+}
+
+/// The chart, with a marker at each (xs[i], ys[i]) added.
+pub fn (c: own Chart) scatter(xs: []f64, ys: []f64) -> Chart {
+    if xs.len() != ys.len() { return c.fail(Lengths(what: "scatter", xs: xs.len(), ys: ys.len())) }
+    let mut d = c
+    d.series.push(new_series(Scatter, to_list(xs), to_list(ys)))
+    return d
+}
+
+/// The chart, with a bar for each label added: beside the bars of the
+/// series before it, or on them once stacked is called.
+pub fn (c: own Chart) bar(labels: []string, values: []f64) -> Chart {
+    if labels.len() != values.len() { return c.fail(Invalid(f"plot.bar: labels has {labels.len()} values and values has {values.len()}: a bar needs one value for each label")) }
+    let mut s = new_series(Bar, List[f64](), to_list(values))
+    for l in labels { s.names.push(l.copy()) }
+    let mut d = c
+    d.series.push(s)
+    return d
+}
+
+/// The chart, with the values counted into bins added. A NaN is not
+/// counted, nor is a value outside Bins.Edges; dropped says how many
+/// were left out.
+pub fn (c: own Chart) histogram(values: []f64, bins: Bins) -> Chart {
+    let mut d = c
+    match count_bins(values, bins) {
+        Ok(hb) => {
+            let Binned{ edges, counts, dropped } = hb
+            d.nans += dropped
+            d.series.push(new_series(Histogram, edges, counts))
+            return d
+        }
+        Err(e) => return d.fail(e)
+    }
+}
+
+/// The chart, its last series named name, which is its entry in the
+/// legend.
+pub fn (c: own Chart) name(name: string) -> Chart {
+    let mut d = c
+    let n = d.series.len()
+    if n == 0 { return d.fail(Invalid("plot.Chart.name: the chart has no series to name")) }
+    d.series[n - 1].label = name.copy()
+    return d
+}
+
+/// The chart, its last series drawn in color, written #rrggbb. A
+/// series without one takes the next of the Okabe-Ito palette.
+pub fn (c: own Chart) color(color: string) -> Chart {
+    let mut d = c
+    let n = d.series.len()
+    if n == 0 { return d.fail(Invalid("plot.Chart.color: the chart has no series to color")) }
+    if !is_hex_color(color) { return d.fail(Invalid(f"plot.Chart.color: \"{color}\" is not a color; write it #rrggbb, as #0072b2")) }
+    d.series[n - 1].paint = strings_lower(color)
+    return d
+}
+
+/// The chart, its last series drawn with markers of shape m.
+pub fn (c: own Chart) marker(m: Marker) -> Chart {
+    let mut d = c
+    let n = d.series.len()
+    if n == 0 { return d.fail(Invalid("plot.Chart.marker: the chart has no series")) }
+    d.series[n - 1].shape = m
+    return d
+}
+
+/// The chart, its last series' markers r pixels in radius (3 by
+/// default).
+pub fn (c: own Chart) radius(r: f64) -> Chart {
+    let mut d = c
+    let n = d.series.len()
+    if n == 0 { return d.fail(Invalid("plot.Chart.radius: the chart has no series")) }
+    if !(r > 0.0) { return d.fail(Invalid(f"plot.Chart.radius: a radius of {r}; give one above 0")) }
+    d.series[n - 1].radius = r
+    return d
+}
+
+/// The chart, with title above it.
+pub fn (c: own Chart) title(title: string) -> Chart {
+    let mut d = c
+    d.heading = title.copy()
+    return d
+}
+
+/// The chart, with label under its x axis.
+pub fn (c: own Chart) x_label(label: string) -> Chart {
+    let mut d = c
+    d.xname = label.copy()
+    return d
+}
+
+/// The chart, with label beside its y axis.
+pub fn (c: own Chart) y_label(label: string) -> Chart {
+    let mut d = c
+    d.yname = label.copy()
+    return d
+}
+
+/// The chart, its x axis in powers of ten. A value at or below zero
+/// on it is an error.
+pub fn (c: own Chart) x_log() -> Chart {
+    let mut d = c
+    d.xlog = true
+    return d
+}
+
+/// The chart, its y axis in powers of ten. A value at or below zero
+/// on it is an error.
+pub fn (c: own Chart) y_log() -> Chart {
+    let mut d = c
+    d.ylog = true
+    return d
+}
+
+/// The chart, its x axis from lo to hi whatever the data; what falls
+/// outside is clipped.
+pub fn (c: own Chart) x_range(lo: f64, hi: f64) -> Chart {
+    if !(lo < hi) { return c.fail(Invalid(f"plot.Chart.x_range: from {lo} to {hi}; give lo below hi")) }
+    let mut d = c
+    d.xlimits = Some((lo, hi))
+    return d
+}
+
+/// The chart, its y axis from lo to hi whatever the data; what falls
+/// outside is clipped.
+pub fn (c: own Chart) y_range(lo: f64, hi: f64) -> Chart {
+    if !(lo < hi) { return c.fail(Invalid(f"plot.Chart.y_range: from {lo} to {hi}; give lo below hi")) }
+    let mut d = c
+    d.ylimits = Some((lo, hi))
+    return d
+}
+
+/// The chart, width by height pixels (640 by 480 by default).
+pub fn (c: own Chart) resize(width: int, height: int) -> Chart {
+    if width < 100 || height < 100 { return c.fail(Invalid(f"plot.Chart.resize: {width}x{height} leaves no room to draw; give at least 100x100")) }
+    let mut d = c
+    d.w = width
+    d.h = height
+    return d
+}
+
+/// The chart, its bar series piled on each other in each category
+/// instead of side by side.
+pub fn (c: own Chart) stacked() -> Chart {
+    let mut d = c
+    d.piled = true
+    return d
+}
+
+/// How many values the chart's histograms left out: NaNs, and values
+/// outside Bins.Edges.
+pub fn (c: Chart) dropped() -> size {
+    return c.nans
+}
+
+/// The chart as one line: its kind, its series and its size.
+pub fn (c: Chart) format() -> string {
+    let kind = if c.series.len() == 0 { "empty" } else { c.series[0].kind.name() }
+    return f"Chart({kind}, {c.series.len()} series, {c.w}x{c.h})"
+}
+
+/// The chart as an SVG 1.1 document, or why it cannot be drawn.
+pub fn (c: Chart) svg() -> Result[string, Error] {
+    return render(c)
+}
+
+/// The chart as Jupyter's display data: the SVG under image/svg+xml,
+/// and format's line under text/plain. A chart that cannot be drawn
+/// is its error, as text.
+pub fn (c: Chart) mime_bundle() -> Map[string, string] {
+    let mut m = Map[string, string]()
+    m.insert("text/plain", c.format())
+    match c.svg() {
+        Ok(s)  => m.insert("image/svg+xml", s)
+        Err(e) => m.insert("text/plain", e.message())
+    }
+    return m
+}
+
+fn is_hex_color(s: string) -> bool {
+    if s.len() != 7 || s[0] != '#' { return false }
+    for i in 1..7 as size {
+        let b = s[i]
+        let ok = (b >= '0' && b <= '9') || (b >= 'a' && b <= 'f') || (b >= 'A' && b <= 'F')
+        if !ok { return false }
+    }
+    return true
+}
+
+fn strings_lower(s: string) -> string {
+    let mut sb = strbuf()
+    for i in 0..s.len() {
+        let b = s[i]
+        if b >= 'A' && b <= 'Z' { sb.push_byte(b + 32) } else { sb.push_byte(b) }
+    }
+    return sb.into_string()
+}
+
+// The palette of Okabe and Ito, readable by the common forms of color
+// blindness, in the order series take it.
+let palette: [8]string = [
+    "#0072b2",
+    "#e69f00",
+    "#009e73",
+    "#d55e00",
+    "#cc79a7",
+    "#56b4e9",
+    "#f0e442",
+    "#000000",
+]
+
+fn (s: Series) color_at(i: size) -> string {
+    if s.paint != "" { return s.paint.copy() }
+    return palette[i % 8].copy()
+}
+
+fn finite(x: f64) -> bool {
+    return !math.is_nan(x) && !math.is_inf(x)
+}
