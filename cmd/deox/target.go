@@ -250,10 +250,11 @@ func lldFor(t target.Target, e toolEnv) []string {
 // (bench/RESULTS.md).
 func (tc toolchain) needsFramePointers() bool {
 	t := tc.target
-	if t.Arch == "riscv64" || t.Arch == "arm" {
+	if t.Arch == "riscv64" || t.Arch == "arm" || t.Arch == "386" {
 		// The C compiler omits them there at -O2, and the runtime walks
-		// the frame records: RISC-V's, and clang's in Thumb code, r7 at
-		// the saved r7 and the return address (docs/targets.md).
+		// the frame records: RISC-V's, clang's in Thumb code, r7 at the
+		// saved r7 and the return address, and i386's ebp chain
+		// (docs/targets.md).
 		return true
 	}
 	if t.Arch != "amd64" || t.OS == "darwin" {

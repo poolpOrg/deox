@@ -31,7 +31,7 @@ func TestFileSelectionMatrix(t *testing.T) {
 		t.Fatalf("the matrix has %d targets, of %d pairs", len(all), pairs)
 	}
 	for _, tg := range all {
-		for _, name := range []string{"a.dx", "snake_case.dx", "a_plan9.dx", "a_windows_386.dx"} {
+		for _, name := range []string{"a.dx", "snake_case.dx", "a_plan9.dx", "a_windows_ppc64.dx"} {
 			if !FileSelectedFor(tg, name) {
 				t.Errorf("%s: %s must be selected: it names no known platform", tg, name)
 			}

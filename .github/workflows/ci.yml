@@ -124,9 +124,9 @@ jobs:
           name: driver
       # gcc and clang (both backends, cross objects); gdb and lldb for
       # the debugger tests; valgrind; musl-tools for the linux-musl
-      # target; the arm64, riscv64 and armhf cross C libraries, lld and
-      # qemu-user-static to build for linux/arm64, linux/riscv64 and
-      # linux/arm and
+      # target; the arm64, riscv64, armhf and i686 cross C libraries,
+      # lld and qemu-user-static to build for linux/arm64, linux/riscv64,
+      # linux/arm and linux/386 and
       # run them; qemu-system-x86, qemu-system-arm and
       # qemu-system-misc with opensbi, riscv64's, to boot TestBoot's
       # kernels; the bare-metal gcc of arm and of riscv, for the libgcc
@@ -142,6 +142,7 @@ jobs:
             gcc-aarch64-linux-gnu libc6-dev-arm64-cross libgcc-13-dev-arm64-cross
             gcc-riscv64-linux-gnu libc6-dev-riscv64-cross libgcc-13-dev-riscv64-cross
             gcc-arm-linux-gnueabihf libc6-dev-armhf-cross libgcc-13-dev-armhf-cross
+            gcc-i686-linux-gnu libc6-dev-i386-cross libgcc-13-dev-i386-cross libatomic1-i386-cross
             qemu-user-static qemu-system-x86 qemu-system-arm qemu-system-misc opensbi file libssl-dev
             gcc-arm-none-eabi gcc-riscv64-unknown-elf
             clang-20 lld-20 libclang-rt-20-dev-wasm32
@@ -191,7 +192,7 @@ jobs:
           ls -l "$want"
       - name: What is installed
         run: |
-          for tool in cc gcc clang ld.lld wasm-ld gdb lldb valgrind musl-gcc qemu-aarch64-static qemu-riscv64-static qemu-system-x86_64 qemu-system-aarch64 qemu-system-riscv64 qemu-arm-static qemu-riscv32-static arm-linux-gnueabihf-gcc arm-none-eabi-gcc riscv64-unknown-elf-gcc aarch64-linux-gnu-gcc riscv64-linux-gnu-gcc file wasmtime wasm-opt wasm-merge node; do
+          for tool in cc gcc clang ld.lld wasm-ld gdb lldb valgrind musl-gcc qemu-aarch64-static qemu-riscv64-static qemu-system-x86_64 qemu-system-aarch64 qemu-system-riscv64 qemu-arm-static qemu-riscv32-static arm-linux-gnueabihf-gcc i686-linux-gnu-gcc arm-none-eabi-gcc riscv64-unknown-elf-gcc aarch64-linux-gnu-gcc riscv64-linux-gnu-gcc file wasmtime wasm-opt wasm-merge node; do
             command -v "$tool"
           done
           clang --version

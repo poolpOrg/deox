@@ -490,6 +490,39 @@ Each step stands alone, with its own test:
 9. **`linux/386`,** if asked for. Test: the same, natively on an
    x86-64 runner.
 
+   *Done.* `linux/386` is a target, i686 with SSE2's floats rather than
+   the x87's wider ones, so that a double rounds as on every other
+   target (`-march=i686 -msse2 -mfpmath=sse`, and 64-bit files and
+   times), with the triple `i686-linux-gnu`. The layout is the i386
+   System V ABI's: the 8-byte numbers are aligned to 4 in a struct
+   (`target.MaxScalarAlign`, `types.LayoutForABI`), which the checker
+   holds `@size` and `@offset` to; `i128` keeps the 16 of its
+   two-word struct. The runtime: `dx_ctx` keeps `ebx`, `esi`, `edi`,
+   `ebp` and `esp`, which `dx_ctx_switch` saves and loads; a fresh
+   context's stack holds the entry under a return address of 0, 16-byte
+   aligned as after a call; `dx_call_on_stack` makes an `ebp` record and
+   aligns the new stack for cdecl; `dx_stack_strip` is a plain call,
+   the caller's stack pointer its argument; `DX_UC` reads `REG_EIP`,
+   `REG_ESP` and `REG_EBP`; `dx_cpu_relax` is `pause`. A release build
+   keeps frame pointers, the `ebp` chain the trace walks. An 8-byte
+   atomic on a number a struct aligns to 4 is libatomic's call there,
+   so linux/386 links `-latomic`, and the runtime's own two 8-byte
+   atomics are on words it declares 8-aligned (`dx_u64_aligned`), which
+   the compiler then makes `cmpxchg8b`. Tested by
+   `TestCrossBuildRuns/linux/386`, natively on CI's x86-64 runner
+   through the cross C library's dynamic linker (`ld-linux.so.2
+   --library-path`), and under `qemu-i386` elsewhere: sum's, pipe's,
+   sim's and simd's selftests, half's and simdhalf's output, debug's
+   panic trace and the LLVM backend's refusal. floatstructs.dx is left
+   out, since i386 returns C's `float _Complex` in `edx:eax` and a
+   struct of two floats through memory, so the one does not stand for
+   the other there; tensorkernels.dx too, since i386's libm has an
+   `exp` of its own, within an ulp of the others' and not their bits.
+   And by `TestLayout386`: the checker takes i386's figures for
+   linux/386 and refuses them for linux/amd64, and clang for i686 lays
+   the C struct out so. CI's driver job installs the i686 cross
+   packages.
+
 ## Open questions
 
 - **The size model of 32-bit targets**: settled, A (#63, 2026-11-29):

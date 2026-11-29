@@ -78,6 +78,11 @@ typedef struct dx_ctx {
 	uint32_t sp;        /* 32 */
 	uint32_t lr;        /* 36 */
 	uint64_t d8_d15[8]; /* 40 */
+#elif defined(__i386__)
+	/* i386 System V: what cdecl says a call preserves (docs/targets.md,
+	 * step 9). */
+	uint32_t ebx, esi, edi, ebp; /* 0..12 */
+	uint32_t esp;                /* 16    */
 #else
 #error "deoxlang runtime: unsupported architecture"
 #endif
@@ -85,6 +90,8 @@ typedef struct dx_ctx {
 
 #if defined(__aarch64__) || defined(__riscv) || defined(__arm__)
 #define DX_CTX_SP(c) ((uintptr_t)(c)->sp)
+#elif defined(__i386__)
+#define DX_CTX_SP(c) ((uintptr_t)(c)->esp)
 #else
 #define DX_CTX_SP(c) ((uintptr_t)(c)->rsp)
 #endif
@@ -104,6 +111,13 @@ static inline void dx_ctx_init(dx_ctx *c, void *stack, size_t size, uintptr_t to
 #elif defined(__arm__)
 	c->sp = (uint32_t)top;
 	c->lr = (uint32_t)(uintptr_t)entry; /* a Thumb address: bx enters it as Thumb */
+#elif defined(__i386__)
+	/* ret pops the entry, which then finds a return address of 0 at its
+	 * stack pointer, 4 below a 16-byte boundary, as after a call. */
+	uint32_t *sp = (uint32_t *)(top - 8);
+	sp[0] = (uint32_t)(uintptr_t)entry;
+	sp[1] = 0;
+	c->esp = (uint32_t)(uintptr_t)sp;
 #elif defined(__x86_64__)
 	uint64_t *sp = (uint64_t *)(top - 16);
 	sp[0] = (uint64_t)(uintptr_t)entry; /* popped by ret */
