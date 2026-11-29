@@ -1,0 +1,196 @@
+# The front end in deox: a design sketch
+
+Status: a sketch (#474). Step 1 of "How it would be built" is this
+file; the other steps are not started.
+
+The sketch is for a lexer, a parser and a formatter written in deox.
+They are checked against the Go front end over every `.dx` file in the
+repository, as conformance tests of each other. This is not
+self-hosting. SPEC §1 makes self-hosting a non-goal until the language
+is stable, and nothing here replaces the Go front end or feeds the
+checker. The checker and the code generators stay out of it: porting
+them means redesigning types and scopes around IDs, since a handle can
+be neither hashed nor compared by identity (SPEC §11.6). That waits for
+the language to settle.
+
+## Why
+
+- **Two implementations find each other's bugs.** The Go parser and
+  formatter are tested by examples, golden files and the tree staying
+  formatted (`TestTreeIsFormatted`). A second front end, written from
+  SYNTAX.md and the error tests rather than from the Go code, disagrees
+  wherever one of them is wrong or SYNTAX.md is unclear. Every
+  disagreement is either a bug or a sentence SYNTAX.md is missing.
+- **deox on a large program.** std's packages run to a few thousand
+  lines each. A front end is ten thousand lines of one program, with
+  deep recursion, a large sum type and many small allocations. That is
+  the first measure of deox's time and memory on code of that size, and
+  the first place its limits show at scale: recursive types, defaults,
+  big matches.
+- **It costs the Go side nothing.** The Go front end stays the one
+  every command uses. The deox one is a tool that only CI runs.
+
+## What there is
+
+- `internal/lexer` (724 lines) makes tokens, and collects comments on
+  the side (`lexer.Comment`: a position, the text, whether it is a
+  block comment).
+- `internal/parser` (2,472 lines) is recursive descent. It reports an
+  `ErrorList`, each error a position, a message and at times a `Fix`
+  that rewrites the source, and it recovers to report more than one.
+- `internal/ast` (1,146 lines) is 102 node structs under five
+  interfaces: `Decl`, `Type`, `Stmt`, `Expr` and `UnitExpr`.
+  `ast.Fprint` dumps a tree as an indented S-expression, driven by
+  reflection: each node is its Go type name and its non-zero fields by
+  their Go names, positions left out. `deox parse FILE` prints it.
+- `internal/format` (1,623 lines) prints a file from its tree and its
+  comments. Its tests are 12 golden pairs (`testdata/golden`, an
+  `.input` and its `.dx`), and the rule that the tree is formatted.
+- The repository holds about 1,200 `.dx` files.
+
+## The design
+
+### Where it lives
+
+`tools/frontend`, a deox module of its own (`deox.mod`), not a std
+package. Nothing in std or in a program imports it, so std's API, its
+capability audit and its docs stay as they are. It is one package,
+`frontend`, and a command, `tools/frontend/cmd/dxfront`, with three
+subcommands:
+
+```
+dxfront dump FILE      the tree, as `deox parse FILE` prints it
+dxfront errors FILE    the errors, one a line, as the Go parser reports them
+dxfront fmt FILE       the file formatted, as `deox fmt -` prints it
+```
+
+The comparison is a Go test, in `tools/frontend/compare_test.go`, in
+the repository's Go module. It builds `dxfront` with the driver,
+then runs both sides on each file and diffs their outputs. A Go test,
+rather than a script, gives the per-file subtests, the `-run` filters
+and the skips that the rest of the suite has.
+
+### The tree
+
+The AST is enums with payloads, one per interface of `internal/ast`,
+and a struct per node, so that the two trees have the same shape and
+names:
+
+```
+pub enum Expr {
+    Ident(IdentExpr)
+    Binary(BinaryExpr)
+    Call(CallExpr)
+    ...
+}
+
+pub struct BinaryExpr {
+    pub op: Token
+    pub x: ref Expr
+    pub y: ref Expr
+}
+```
+
+A child is a `ref Expr`, a shared immutable box, since an enum can't
+hold itself by value (SPEC §11.7). A list of children is a `List`. The
+parser builds the tree bottom up, and nothing changes a node once it is
+made, so `ref` is enough and no `ref mut` is needed. A position is a
+byte offset and a line and column, kept on each node for the errors,
+and left out of the dump as the Go printer leaves it out.
+
+### The parser
+
+Hand-written recursive descent, function for function as the Go
+parser goes, with its precedence table and its recovery points. Each
+error message is the Go parser's text, written again, not shared: a
+message that SYNTAX.md would word differently is a finding. The Fix
+edits are compared with the messages.
+
+### Comparing the trees
+
+The dump is the comparison: `dxfront dump` prints what `ast.Fprint`
+prints, byte for byte. The Go printer names things after Go's types
+and fields, so the deox printer carries a table from each variant and
+field to the Go name it prints. To keep that table from going stale
+unnoticed, a Go test lists every node type and field `ast.Fprint` can
+print, by reflection, and checks the table names each of them. A node
+added in Go then fails that test until the deox side has it.
+
+The printer leaves out zero-valued fields as the Go one does: an empty
+string, false, 0, nil and an empty list.
+
+### Comparing errors
+
+The parser's error tests are inline strings in `parser_test.go` today
+(`TestMessages`, `TestErrorsAndRecovery` and their kin). Step 2 moves
+the inputs into `internal/parser/testdata/errors/*.dx`, each with its
+expected errors in a file beside it. The Go tests then read those
+files, and the deox parser is compared on the same ones. Over the rest
+of the repository, a file that the Go parser refuses must be refused by
+the deox one with the same errors.
+
+### The formatter
+
+It's a port of `internal/format` over the deox tree and the comments.
+That covers its alignment runs and the tiers `alignSpan` sets, its
+layout of long lines, and comments kept where they were. Its check is
+`deox fmt`'s output, byte for byte, on the golden inputs and on every
+file of the repository (the repository is formatted, so for those the
+output is the file itself).
+
+## What it is likely to hit
+
+- **Recursive types** (SPEC §11.7): written with `ref` from the start,
+  so none should appear. A place that needs one anyway gets an issue.
+- **Defaults** (SPEC §11.2): the AST's structs are built whole, never
+  by `T()`, so the zeroed-`Option` hole should not be met. If it is, an
+  issue rather than a workaround.
+- **A large enum and large matches**: the token kinds and the
+  expression variants. Their compile time and code size are a finding
+  in themselves.
+- **Depth.** Recursive descent on deeply nested expressions goes as
+  deep as the Go parser does, and the tree's printers as deep again.
+  Task stack size is a finding if it is too small.
+
+Each one that blocks a step becomes its own issue, as the guidance of
+#474 asks, and the step waits for it rather than working around it.
+
+## Alternatives not taken
+
+- **A parser generator** (#76's PEG). It would test the generator more
+  than the front end, and its errors would not be the Go parser's.
+- **Comparing JSON or a new dump format.** `ast.Fprint` already exists,
+  is what `deox parse` prints, and follows the Go nodes by reflection.
+  A second format would need a second printer on the Go side to keep
+  in step.
+- **std's `deox/parser` package.** Putting it in std would make it API,
+  with capability audit, docs and stability, for a tool only CI runs.
+
+## How it would be built
+
+1. **The sketch.** This file. Test: the prose job.
+2. **Lexer and parser.** `tools/frontend` with the tokens, the tree,
+   the parser and `dxfront dump` and `dxfront errors`. The parser's
+   error tests move to `internal/parser/testdata/errors` (Go reads them
+   from there), and the Go test that checks the printer's name table
+   goes in. Test: `compare_test.go`'s dump and error comparisons,
+   passing over every `.dx` file and every error case.
+3. **Formatter.** `dxfront fmt`. Test: byte-identical to `deox fmt` on
+   the 12 golden inputs and over the repository.
+4. **In CI.** A job of its own in `scripts/test.sh`, `frontend`, run by
+   ci.yml on Linux. It runs both comparisons, and records `dxfront`'s
+   time and peak memory on the whole tree beside the Go parser's, as
+   the job's output: the first numbers for deox on a program this size.
+   Test: the job passes on a pull request.
+
+## Open questions
+
+- **How strict the dump is about positions.** Positions are left out
+  of the dump, so a parser that puts a node at the wrong place passes.
+  The errors' positions are compared, which covers the parser's
+  `Pos()` where an error is reported. A dump with positions, as an
+  option of `ast.Fprint`, would cover the rest, at the cost of a second
+  mode of the Go printer.
+- **Where `tools/` sits in CI's change filter.** The `frontend` job only
+  needs to run when the front end, SYNTAX.md or `tools/` changes, or on
+  main. scripts/ci-changes.sh would learn that list.
