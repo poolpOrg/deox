@@ -1,10 +1,11 @@
 # Deterministic simulation testing: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 to 6 of "How it
+Status: a sketch, being built step by step. Steps 1 to 7 of "How it
 would be built", the scheduler, the virtual clock, `deox test -sched`,
-the network, the faults and the report of foreign code, are done, and
-their *Done* paragraphs say what was built and how it is tested; steps
-7 and 8 are not built, so a failure is not shrunk yet. It is
+the network, the faults, the report of foreign code and shrinking, are
+done, and their *Done* paragraphs say what was built and how it is
+tested; step 8 is not built, so a lock, an atomic or a spawn is no
+yield point yet and `-target wasi/wasm32` is not simulated. It is
 written to find out whether `deox test` can run a concurrent
 program's tests so that a failing interleaving of its tasks is found
 by a seed, reproduced from it, and made small, and how much of the
@@ -697,6 +698,53 @@ Each step stands alone, with its own test:
 7. **Traces and shrinking.** `DEOX_SCHED_TRACE`, `DEOX_SCHED_REPLAY`,
    the three passes, `testdata/sched`. Test: step 3's test shrinks to
    the two switches that lose the update, and its file replays.
+   *Done.* Every decision of a simulated run goes through one function
+   of the runtime, `dx_sim_decide(kind, n, raw)`, which takes `raw % n`
+   from the purpose's stream as before, so that a seed's run is what it
+   was: the next task (`s`), a select's first case (`c`), a latency
+   (`l`), whether a fault falls (`f`, 1 when it does), how it falls
+   (`a`: how many bytes a short write or a partial read keeps, EIO or
+   ENOSPC) and buggify's rate for the run (`b`). `DEOX_SCHED_TRACE=FILE`
+   writes each as a line, `KIND INDEX N`, after a comment naming the
+   seed, and flushes them when the run ends, a panic included;
+   `DEOX_SCHED_REPLAY=FILE` takes the decisions from the file in order,
+   and the first candidate, 0, where the file has none, names another
+   kind or one out of range. The streams are drawn from either way, so
+   what the file does not decide, the hash keys and the entropy, is
+   the seed's. The first candidate of a schedule's decision is the task
+   readied longest ago, so a run of first candidates is the queue's
+   order, the same under every seed. On a failure the runner
+   (`internal/testrun/shrink.go`) runs the seed again with a trace and
+   keeps the first line the run printed; it then replays changed
+   traces, keeping each change after which the test still fails with
+   that first line and taking the replay's own trace as the new one:
+   each fault that fell, made not to fall; then each decision of the
+   schedule that is not the first candidate, made the first, again
+   until a pass changes nothing; and what follows the failure is not in
+   any trace, since a run ends there. A shrink makes at most 300 runs.
+   The result is written to `testdata/sched/NAME/SEED` beside the
+   package, and the report says "shrunk to N switches and F faults",
+   counting the switches to a task other than the first candidate, the
+   preemptions in CHESS's sense, and the faults that still fall.
+   `DEOX_SCHED_SAVE=0` shrinks without writing, for a tree that must
+   not change, as the tests of std do. Every later run of the package's
+   tests replays a test's files first, in the order of their seeds,
+   whether or not the test is simulated otherwise, and a file whose
+   replay fails fails the test, "replaying testdata/sched/NAME/SEED",
+   before it runs any other way; the file stays, as a fuzz input does,
+   and passes once the bug is fixed. Tested by `TestSimLostUpdate` in
+   internal/testrun, over a copy of `testdata/lostupdate`: the failure
+   the seeds 1 to 200 find, out of seven switches, is shrunk to one
+   switch away from the queue's order and no fault (the sketch's two
+   switches counted every switch between the deposits, not the
+   preemptions), the file says so, and the next run without `-sched`
+   replays it and fails with the same panic; by `TestSimReplay` in
+   cmd/deox, where seed 7's trace replayed under seed 8 gives seed 7's
+   run, a replay traces what it replayed, and an empty file, or one of
+   decisions out of range, gives the queue's order under any seed. The
+   tests whose packages fail on purpose (`testdata/seeded`,
+   `testdata/wal`, `testdata/foreign`, std/database/sqlite) set
+   `DEOX_SCHED_SAVE=0`.
 8. **Yield points** at locks, atomics and spawns, then the same
    simulator under `-target wasi/wasm32`. Test: a lost update between
    two `AtomicInt` loads and stores with no park between them, found
