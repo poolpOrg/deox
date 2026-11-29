@@ -545,6 +545,36 @@ Each step stands alone, with its own test:
    its vectors and `chacha20poly1305`'s unchanged; a benchmark against
    the scalar path, and the same rounds with trapping `+`, to put a
    number on the overflow section. `blake3`'s four chunks follow.
+
+   *Done.* `Cipher.xor` takes whole blocks four at a time while four
+   are left (`blocks4` in std/crypto/chacha20/chacha20.dx): sixteen
+   `Simd[u32, 4]`, word i of the four states in one, their counters
+   `next` to `next + 3`, and `quarter4`, the scalar quarter-round's
+   text over a vector with `Simd[u32, 4].wrapping_add`, on the columns
+   and the diagonals; word i of block k is lane k of the result. The
+   rest goes one block at a time, as before. The fourth block's counter
+   is never past the last, which `left()` checks, so no lane's counter
+   wraps. Writing it found two costs in step 5's lowering, fixed
+   here: a vector result, and a local vector or array of vectors, was
+   a slot of the frame that the panic handler reaches, which LLVM
+   could not keep in a register. A value of lanes alone has nothing to
+   drop, and is a plain alloca now (`lanesOnly` in
+   internal/cgen/llvmsimd.go), unless a `defer` mentions it; under the
+   LLVM backend the four-block path had been ten times slower than C.
+   Tested by the vectors of chacha20 and chacha20poly1305, unchanged,
+   under both backends, and by `four_blocks_at_once_are_four_blocks`,
+   which holds the four-block path to the one-block one at every
+   length around the step and from counters that put the fourth block
+   on the last. Measured by the benchmarks of chacha20_test.dx, on an
+   arm64 laptop with NEON, best of ten under load: 1 MiB XORed at 309
+   MB/s one block at a time and 594 MB/s four at a time with the C
+   backend, 324 and 511 MB/s with the LLVM backend. The overflow
+   section's number, `rounds4_trapping_add` against
+   `rounds4_wrapping_add`, the rounds with every add trapping or
+   wrapping over the same masked operands: 338 against 275 ns with C
+   (23% more), 342 against 248 ns with LLVM (38%), and in the C
+   compiler's code five instructions an add, the branch among them,
+   on both NEON and SSE2. `blake3` is not done.
 8. **mandelbrot and nbody** as above, nbody's pairs in `Simd[f64, 2]`
    or `4`. Test: `bench/suite.py`, which checks their output, and a
    section of bench/RESULTS.md against C, Rust and Zig.
