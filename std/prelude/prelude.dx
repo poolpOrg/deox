@@ -70,7 +70,7 @@ pub type Secret[T] = T
 /// The value inside a secret, made public. Every place a package lets
 /// a secret be seen is a call of this function, which `grep -n
 /// declassify` lists, as `grep -n unsafe` lists unsafe code.
-@builtin pub fn declassify[T](s: Secret[T]) -> T
+@noalloc @nopanic @noblock @realtime @builtin pub fn declassify[T](s: Secret[T]) -> T
 
 /// Exchanges the values of two places: `swap(&a, &b)`, two fields,
 /// `swap(&p.left, &p.right)`, or two fields of the object behind a
