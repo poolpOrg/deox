@@ -174,7 +174,7 @@ fn serve(c: own quic.Conn) -> Result[(), quic.Error] {
 
 `quic.Machine` is the protocol without I/O: `feed(datagram, from,
 now)`, `poll_send(now) -> Option[(string, string)]` (a datagram and its
-destination), `next_timeout() -> Option[time.Instant]`, `on_timeout(now)`,
+destination), `next_timeout() -> Option[int]` (nanoseconds of a monotonic clock), `on_timeout(now)`,
 and the stream operations. Time is passed in, never read, so a test
 gives it whatever clock it likes; randomness (connection IDs, the
 stateless reset token) comes from a source the config holds,
@@ -432,6 +432,70 @@ Each step stands alone, with its own test:
    link without loss complete a handshake and move a megabyte each way
    on many streams; each Limit is hit by a peer that exceeds it and
    closes the connection with its code.
+
+   *Done.* `std/net/quic/conn.dx`, the package's own: the machine is
+   internal, as the last open question settled, and step 6's `dial`,
+   `listen`, `Conn` and `Stream` will be what is public. Time is
+   nanoseconds of a monotonic clock, given to `feed`, `poll_send` and
+   `on_timeout`, and `next_timeout` says when to call the last;
+   randomness for connection IDs and reset tokens comes from a
+   function the machine is given. `client_machine` sends the first
+   Initial, padded to 1200 bytes; `server_machine` starts on a client's
+   first Initial of 1200 bytes or more, to an ID of 8 bytes or more,
+   and sends at most three times what it received until a Handshake
+   packet proves the client's address (§8.1). The handshake goes in
+   CRYPTO frames, reassembled per level; the three packet number
+   spaces each have their keys, ACK ranges (32 kept) and what was sent;
+   the Initial keys go when a client first sends a Handshake packet and
+   a server first receives one, and the Handshake keys when the
+   handshake is confirmed, a server's at once with HANDSHAKE_DONE. The
+   peer's transport parameters are checked against the connection IDs
+   of its packets (§7.3). Streams are opened by `open_stream`, the
+   peer's implicitly up to the one named, and worked on with `write`,
+   `close_write`, `read`, `reset` and `stop_sending`, which `poll_event`
+   follows with Opened, Readable and Stopped; a stream over on both
+   sides is forgotten, and a peer's gives it room for another with
+   MAX_STREAMS. Flow control gives a stream or the connection another
+   window when half of it is read. Each side issues up to four
+   connection IDs, retires what retire_prior_to says, and closes with
+   CONNECTION_ID_LIMIT_ERROR past active_connection_id_limit. A closing
+   end sends CONNECTION_CLOSE for each packet that comes, for three
+   retransmission timeouts; a draining one sends nothing; the
+   application's code is APPLICATION_ERROR in the handshake's packets.
+   The idle timeout is the lower of the two ends'; a datagram that does
+   not open and ends in a token of the peer's is a stateless reset. In
+   1-RTT, a packet is opened under the keys of its key phase, the next
+   phase's being the peer's key update; this side updates after
+   `Limits.key_update_after` packets, once the last update was
+   acknowledged, and closes with AEAD_LIMIT_REACHED after
+   `integrity_limit` packets that did not open; a packet with its
+   reserved bits set closes with PROTOCOL_VIOLATION. `Limits` bounds the
+   streams of each kind, the windows, the ranges of an ACK, the CRYPTO
+   data held ahead, the connection IDs, and PATH_CHALLENGE and empty
+   frames a second. Loss recovery is the stub: what an ack-eliciting
+   packet carried goes again after `retransmit_after`, 300 ms, or a PING
+   if nothing is left. Not yet: Retry and Version Negotiation sent
+   (a server's listener's, step 6), migration and path validation, and
+   0-RTT. Tested by `std/net/quic/conn_test.dx`, over an in-memory link
+   with the test's clock: a handshake that completes and is confirmed
+   with its keys discarded and IDs issued; a megabyte each way on
+   sixteen streams, the streams forgotten and MAX_STREAMS given; streams
+   past the limit Blocked and then opened; windows of 4 KB given again
+   on 100 KB a stream; key updates every 40 packets with the data
+   whole; a lost flight sent again; streams reset and stopped, and a
+   uni stream read to its end; the application's close heard, closing
+   and draining ended, and the idle timeout; a stateless reset, and
+   garbage without the token dropped; the amplification limit, and a
+   first datagram under 1200 bytes; and, sealed under the client's own
+   keys, a stream past the limit, data past a stream's and the
+   connection's window, connection IDs past the limit, floods of
+   PATH_CHALLENGE and of empty frames, an ACK of too many ranges,
+   CRYPTO data past the buffer, packets that fail to open up to the
+   integrity limit, reserved bits, data on a stream in the wrong state,
+   HANDSHAKE_DONE and NEW_TOKEN from a client, an ACK of a packet never
+   sent, data past the final size, and a retirement of an ID never
+   issued, each closing the connection with its code, which the client
+   hears.
 5. **Loss recovery and congestion control**, RFC 9002 with NewReno and
    pacing. Test: the seeded lossy link of "Loss recovery and
    congestion" under loss of 0 to 30 %, duplication and reordering,
@@ -482,7 +546,7 @@ MTU discovery needs, which `net.Udp` does not set today.
   One task per socket driving every machine on it is cheaper and
   serialises them. The first is simpler and is what step 6 builds; the
   second is a measurement away.
-- **The machine's interface for other users.** A library that brings
-  its own datagrams (over a tunnel, or a simulated link of its own)
-  could use `quic.Machine` directly. Whether it is `pub` from step 4,
-  or kept internal until its interface has settled, is open.
+- ~~**The machine's interface for other users**~~: settled (#66), the
+  machine is internal until its interface has settled. `quic.dial`,
+  `quic.listen`, `Conn` and `Stream`, from step 6, are what is public,
+  and the machine may change through steps 5 to 7.

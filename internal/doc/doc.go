@@ -22,6 +22,7 @@ import (
 
 	"github.com/poolpOrg/deox/internal/ast"
 	"github.com/poolpOrg/deox/internal/checker"
+	"github.com/poolpOrg/deox/internal/format"
 	"github.com/poolpOrg/deox/internal/lexer"
 	"github.com/poolpOrg/deox/internal/parser"
 	platform "github.com/poolpOrg/deox/internal/target"
@@ -52,8 +53,9 @@ type Options struct {
 type Package struct {
 	Name       string // the last element of ImportPath
 	ImportPath string
-	Dir        string // the directory, or the file of a one-file package
-	Doc        string // the overview
+	Dir        string   // the directory, or the file of a one-file package
+	Doc        string   // the overview
+	Units      []*Value // unit declarations, unit m and unit N = kg * m / s**2
 	Consts     []*Value
 	Vars       []*Value
 	Funcs      []*Func
@@ -525,6 +527,15 @@ func (b *builder) file(s *source) {
 			full.attrs(d.Attrs)
 			b.addType(&Type{Name: d.Name, Kind: "type", Exported: d.Pub, Summary: summary,
 				Decl: append(full.out, summary...), Doc: s.docAbove(firstLine(d.At.Line, d.Attrs))})
+		case *ast.UnitDecl:
+			if !d.Pub && !b.opts.All {
+				continue
+			}
+			text := pub(d.Pub) + "unit " + d.Name
+			if d.Expr != nil {
+				text += " = " + format.UnitExpr(d.Expr)
+			}
+			b.pkg.Units = append(b.pkg.Units, &Value{Name: d.Name, Exported: d.Pub, Decl: Decl{{Text: text}}, Doc: s.docAbove(d.At.Line)})
 		case *ast.ImportDecl, *ast.LinkDecl:
 		default:
 			b.problem("%s: a declaration of a kind this generator does not know (%T)", s.file.Name, d)
@@ -777,6 +788,11 @@ func (p *Package) Find(name string) []Item {
 		}
 		return items
 	}
+	for _, v := range p.Units {
+		if v.Name == name {
+			items = append(items, v)
+		}
+	}
 	for _, v := range p.Consts {
 		if v.Name == name {
 			items = append(items, v)
@@ -838,7 +854,7 @@ func (p *Package) Undocumented() []string {
 // variant's name often says all there is to say; Variants lists those.
 func (p *Package) Missing() []string {
 	var names []string
-	for _, vs := range [][]*Value{p.Consts, p.Vars} {
+	for _, vs := range [][]*Value{p.Units, p.Consts, p.Vars} {
 		for _, v := range vs {
 			if v.Exported && v.Doc == "" {
 				names = append(names, v.Name)

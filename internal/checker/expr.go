@@ -2935,6 +2935,9 @@ func (c *Checker) call0(e *ast.CallExpr, want types.Type) *operand {
 		if isGPU(callee.fn, "Device", "run") && callee.recv != nil {
 			return c.kernelRun(callee, e, want)
 		}
+		if f := callee.fn; f != nil && f.Builtin && f.Pkg != nil && f.Pkg.Path == "units" && f.Name() == "name" {
+			return c.unitName(e)
+		}
 		op := c.callSig(callee, e, want)
 		c.scopeCall(callee, e, op)
 		return op

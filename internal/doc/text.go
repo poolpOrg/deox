@@ -22,6 +22,10 @@ func WriteText(w io.Writer, p *Package) error {
 			sb.WriteString("\n")
 		}
 	}
+	group(len(p.Units))
+	for _, v := range p.Units {
+		sb.WriteString(v.Decl.String() + "\n")
+	}
 	group(len(p.Consts))
 	for _, v := range p.Consts {
 		sb.WriteString(lastLine(v.Decl.String()) + "\n")

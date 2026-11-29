@@ -10,8 +10,9 @@
 // invariant to keep. `+`, `-`, `*`, `/` and unary `-` are its
 // operations, through add, sub, mul, div and neg; `z * k`, `k * z` and
 // `z / k`, with k of the part type, scale both parts, through scale
-// and unscale. `==` compares the parts, so over floats a number that
-// holds a NaN is not equal to itself, as in IEEE 754.
+// and unscale; `z ** n`, with n a u64, is pow. `==` compares the
+// parts, so over floats a number that holds a NaN is not equal to
+// itself, as in IEEE 754.
 //
 // The parts are of any numeric type: Complex[f64] and Complex[f32] for
 // computing, Complex[int] for the Gaussian integers. Each operation is
@@ -109,6 +110,25 @@ pub fn (a: Complex[T]) scale(k: T) -> Complex[T] {
 /// parts truncate, and a zero k traps.
 pub fn (a: Complex[T]) unscale(k: T) -> Complex[T] {
     return Complex[T]{ re: a.re / k, im: a.im / k }
+}
+
+/// a to the n, which is `a ** n`: products by squaring, so exact over
+/// the integers, where it traps as `*` does, and a ** 0 is one. For a
+/// complex exponent, complex.pow over the floats.
+pub fn (a: Complex[T]) pow(n: u64) -> Complex[T] {
+    let mut acc = Complex[T].one()
+    let mut base = a
+    let mut e = n
+    while e > 0 {
+        if e & 1 == 1 {
+            acc = acc.mul(base)
+        }
+        e >>= 1
+        if e > 0 {
+            base = base.mul(base)
+        }
+    }
+    return acc
 }
 
 /// The text: "1+2i", "1-2i", "0+0i", the parts as an f-string writes
