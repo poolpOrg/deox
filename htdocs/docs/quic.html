@@ -189,11 +189,12 @@ stream is moved into the child that serves it, and the scope's end is
 the connection's. A cancelled child's stream is dropped, and so
 reset. The connection's stop channel, as <code>net.Conn.set_stop</code>, ends
 every wait on it with <code>Cancelled</code>.</li>
-<li><strong>Errors</strong> are <code>quic.Error</code>: the connection was closed by the peer
-(its code and reason), by this side, by the idle timeout, or reset
-statelessly; a stream was reset or stopped (its code). <code>as_io()</code>
+<li><strong>Errors</strong> are <code>quic.ConnError</code>: the connection was closed by the
+peer (its code and reason), by this side, by the idle timeout, or
+reset statelessly; a stream was reset or stopped (its code). <code>as_io()</code>
 makes it the <code>io.Error</code> an <code>io.Reader</code> returns, <code>Cancelled</code> for a
-stop, <code>Other</code> for the rest with the message.</li>
+stop, <code>Data</code> for the rest with the message. (<code>quic.Error</code> was
+already the error of the wire format, step 1's, and keeps that name.)</li>
 </ul>
 <h2 id="the-machine"><a href="#the-machine">The machine</a></h2>
 <p><code>quic.Machine</code> is the protocol without I/O: <code>feed(datagram, from,
@@ -264,10 +265,11 @@ of what the interop tests cover; the runner itself needs Docker, and
 is for a manual run, not for CI.</li>
 </ul>
 <h2 id="capabilities-and-the-checker"><a href="#capabilities-and-the-checker">Capabilities and the checker</a></h2>
-<p><code>quic.listen</code> and <code>quic.dial</code> call <code>net.bind_udp</code>, so they use <code>net</code>
-and nothing more; the machine uses nothing, and is usable by a library
-that is given datagrams. No new <code>extern "c"</code>, <code>@builtin</code> or root of
-docs/capabilities.md's table. This sketch adds no syntax and no
+<p><code>quic.listen</code> and <code>quic.dial</code> call <code>net.bind_udp</code>, so they use <code>net</code>,
+and <code>random</code> for the connection IDs and the handshake's keys;
+<code>quic.load_server_config</code> reads its files, <code>fs</code>. The machine uses
+<code>random</code> and nothing else. Step 6 added one <code>@builtin</code>, <code>net.Udp.set_stop</code>,
+which acquires nothing, and no root of docs/capabilities.md's table. This sketch adds no syntax and no
 checker error: it is library code, and its errors are values.</p>
 <h2 id="alternatives-not-taken"><a href="#alternatives-not-taken">Alternatives not taken</a></h2>
 <ul>
@@ -559,12 +561,69 @@ recovered by the probe timeout; a four-second black hole that
 collapses the window as persistent congestion; and the RTT estimate
 and NewReno against RFC 9002's arithmetic.</p>
 </li>
-<li><strong>Over UDP, with tasks.</strong> <code>quic.dial</code>, <code>quic.listen</code>, <code>Conn</code>,
+<li>
+<p><strong>Over UDP, with tasks.</strong> <code>quic.dial</code>, <code>quic.listen</code>, <code>Conn</code>,
 <code>Stream</code> as <code>io.Reader</code> and <code>io.Writer</code>, the stop channel, Retry
 under load, and the demultiplexing of a listener's socket. Test: an
 echo server and client over loopback on many streams under a task
 scope; a stream dropped before FIN reset at the peer; interop with
-aioquic in both directions, skipped where it is not installed.</li>
+aioquic in both directions, skipped where it is not installed.</p>
+<p><em>Done.</em> <code>std/net/quic/endpoint.dx</code>. <code>dial(addr, cfg)</code> binds a
+socket, takes the name to verify from addr's host unless <code>cfg.name</code>
+says it, and returns once the handshake is done, or why it failed;
+<code>dial_until</code> gives up when a stop channel says so. <code>listen(addr,
+cfg)</code> binds one socket for every connection, and <code>accept</code> hands
+over each connection whose handshake is done. <code>config(alpn)</code> is a
+client's configuration, the system's roots trusted, and
+<code>load_server_config</code> a server's from a PEM chain and key. One task
+owns each socket and both sends and receives on it: <code>net.Udp</code> gained
+<code>set_stop</code>, which ends a wait for a datagram as <code>net.Conn.set_stop</code>
+ends a read, and is how a task that has datagrams to send wakes the
+socket's. One task owns each connection's machine, which it makes
+itself, since the machine does not cross tasks: it feeds the
+machine what the socket brings, sends what it makes, keeps its
+timers with <code>time.timer</code>, and answers the handles, which reach it
+by a channel. <code>Conn</code> copies and crosses tasks; <code>open_stream</code>,
+<code>open_uni</code>, <code>accept_stream</code> and <code>accept_uni</code> wait as their names
+say, <code>close(code, reason)</code> is the application's close and waits for
+the task to end, and <code>set_stop</code> ends a wait on that copy with
+Cancelled. <code>Stream</code> is an <code>io.Reader</code> and an <code>io.Writer</code>: <code>read</code>
+waits until data is in order and returns "" at the peer's FIN,
+<code>write</code> waits while the peer's window is shut, <code>close_write</code> sends
+FIN, and <code>reset</code> and <code>stop_sending</code> are RFC 9000's; dropped before
+both ends are finished, a stream is reset and the peer asked to stop
+sending, with code 0. <code>SendStream</code> and <code>RecvStream</code> are the two
+halves of a unidirectional stream. Errors are <code>ConnError</code>, as "The
+idea" now says. A listener's socket task hands each datagram to its
+connection by its destination ID, from a table the connections keep
+current as they issue and retire IDs; a client's first Initial,
+1200 bytes or more, makes a connection, and once more than 64
+handshakes are in progress a client must first prove its address
+with a Retry, whose token is an HMAC of the client's address, its
+first destination ID, the Retry's ID and the time, good for ten
+seconds. The machine now takes a Retry, a client's (its tag
+checked, its IDs and Initial keys changed, the ClientHello sent
+again with the token, retry_source_connection_id checked), and a
+retried client, a server's. A long header of another version is
+answered with a Version Negotiation. A client takes datagrams from
+whatever address its name resolved to. Not yet: a stateless reset
+sent for a connection the listener no longer has, which needs reset
+tokens a listener can make again, and connection migration. Tested
+by <code>std/net/quic/endpoint_test.dx</code> over the loopback: an echo server
+whose streams run in the children of a task scope, and twenty
+streams of 20 to 39 KB from as many children of the client's, each
+echoed whole; a stream the server drops reset at the client's read,
+and its writes refused once the STOP_SENDING is in; a client made
+to prove its address with a Retry; a wait ended by the stop channel,
+and the application's close heard with its code and reason; and a
+dial to a server whose root the client does not trust failing with
+CRYPTO_ERROR(unknown_ca). <code>net</code>'s tests add a wait for a datagram
+ended by its stop. Interop is <code>TestQuicInterop</code> in internal/cgen,
+over testdata/quic.dx: aioquic's client against this library's
+server, and this library's client against aioquic's server, four
+streams each way, with a certificate for localhost made by the test;
+skipped, saying so, where python3 has no aioquic, which CI installs.</p>
+</li>
 <li><strong>Under the simulator</strong>, once docs/simulation.md's step 4 simulates
 UDP. Test: step 6's tests under a hundred seeds, with loss,
 latency and a partition healed, each run equal for its seed.</li>

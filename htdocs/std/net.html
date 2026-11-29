@@ -85,6 +85,7 @@ let six = net.dial(&#34;[2001:db8::1]:80&#34;)?</code></pre>
 <li><a href="#Udp.addr"><code>pub fn (u: Udp) addr() -&gt; string</code></a></li>
 <li><a href="#Udp.send_to"><code>pub fn (u: Udp) send_to(data: string, addr: string) -&gt; Result[(), io.Error]</code></a></li>
 <li><a href="#Udp.recv_from"><code>pub fn (u: Udp) recv_from(max: size) -&gt; Result[(string, string), io.Error]</code></a></li>
+<li><a href="#Udp.set_stop"><code>pub fn (u: mut Udp) set_stop(stop: chan ())</code></a></li>
 <li><a href="#Udp.close"><code>pub fn (u: own Udp) close()</code></a></li>
 </ul>
 </li>
@@ -221,6 +222,13 @@ system cannot tell.</p>
 <p>Receives one datagram of up to max bytes, with the sender&#39;s
 &#34;ip:port&#34;, in the form send_to takes; a longer datagram is cut. A
 max of 0 is taken as 1: a datagram is always received.</p>
+</div>
+<h4 id="Udp.set_stop"><a href="#Udp.set_stop">fn (Udp) set_stop</a></h4>
+<div class="method">
+<pre>pub fn (u: mut <a href="#Udp">Udp</a>) set_stop(stop: chan ())</pre>
+<p>Has recv_from end with Cancelled when stop receives or closes, as
+Conn.set_stop has a read: a task that waits for datagrams can be
+told to stop.</p>
 </div>
 <h4 id="Udp.close"><a href="#Udp.close">fn (Udp) close</a></h4>
 <div class="method">

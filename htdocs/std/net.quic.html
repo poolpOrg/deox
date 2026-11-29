@@ -58,8 +58,9 @@ number past max_varint, a connection ID longer than 20 bytes.</p>
 system only: its certificates and signatures are the system&#39;s
 libcrypto, so under none and wasi this package is the wire format
 and the protection alone. The connection, conn.dx, is a machine
-without I/O, the package&#39;s own until docs/quic.md&#39;s step 6 puts
-dial and listen over it.</p>
+without I/O and the package&#39;s own; endpoint.dx puts dial, listen,
+Conn and Stream over it, with a task for each socket and each
+connection.</p>
 <p>One end of a QUIC connection as a machine without I/O (RFC 9000):
 datagrams go in through feed, datagrams for the peer come out
 through poll_send, time is given and never read, and the streams are
@@ -71,6 +72,21 @@ are a later step of docs/quic.md.</p>
 <p>The machine is the package&#39;s own until its interface has settled:
 quic.dial, quic.listen, Conn and Stream are what a program will use.
 Times are nanoseconds of a monotonic clock.</p>
+<p>QUIC over UDP, with tasks: dial and listen, a connection&#39;s handle
+and its streams, the readers and writers of std/io. One task owns
+each connection&#39;s machine (conn.dx) and the others reach it through
+a Conn, which copies and crosses tasks; one task reads each socket,
+and a listener&#39;s hands each datagram to its connection by its
+destination ID.</p>
+<pre><code>let conn = quic.dial(&#34;example.com:443&#34;, quic.config([&#34;h3&#34;]))?
+let mut s = conn.open_stream()?
+s.write(&#34;hello&#34;)?
+s.close_write()
+let reply = io.read_all(&amp;s)?
+
+let l = quic.listen(&#34;:4433&#34;, quic.load_server_config(&#34;cert.pem&#34;, &#34;key.pem&#34;, [&#34;myproto&#34;])?)?
+let c = l.accept()?
+let mut s = c.accept_stream()?</code></pre>
 <p>Frames (RFC 9000 §19): what a packet&#39;s payload is made of, once
 its protection is removed.</p>
 <p>The TLS 1.3 handshake as QUIC carries it (RFC 9001 §4, RFC 8446):
@@ -134,6 +150,11 @@ are nanoseconds, as there.</p>
 <li><a href="#varint_len"><code>pub fn varint_len(v: u64) -&gt; size</code></a></li>
 <li><a href="#put_varint"><code>pub fn put_varint(sb: mut strbuf, v: u64)</code></a></li>
 <li><a href="#read_varint"><code>pub fn read_varint(s: string, at: size) -&gt; Option[(u64, size)]</code></a></li>
+<li><a href="#config"><code>pub fn config(alpn: List[string]) -&gt; ClientConfig</code></a></li>
+<li><a href="#load_server_config"><code>pub fn load_server_config(cert_file: string, key_file: string, alpn: List[string]) -&gt; Result[ServerConfig, ConnError]</code></a></li>
+<li><a href="#dial"><code>pub fn dial(addr: string, cfg: own ClientConfig) -&gt; Result[Conn, ConnError]</code></a></li>
+<li><a href="#dial_until"><code>pub fn dial_until(addr: string, cfg: own ClientConfig, stop: chan ()) -&gt; Result[Conn, ConnError]</code></a></li>
+<li><a href="#listen"><code>pub fn listen(addr: string, cfg: own ServerConfig) -&gt; Result[Listener, ConnError]</code></a></li>
 <li><a href="#encode_frames"><code>pub fn encode_frames(frames: List[Frame]) -&gt; string</code></a></li>
 <li><a href="#parse_frames"><code>pub fn parse_frames(payload: string) -&gt; Result[List[Frame], Error]</code></a></li>
 <li><a href="#crypto_error"><code>pub fn crypto_error(alert: u64) -&gt; u64</code></a></li>
@@ -164,6 +185,58 @@ are nanoseconds, as there.</p>
 <li><a href="#Error"><code>pub struct Error { ... }</code></a>
 <ul>
 <li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
+</ul>
+</li>
+<li><a href="#ConnError"><code>pub enum ConnError { ... }</code></a>
+<ul>
+<li><a href="#ConnError.message"><code>pub fn (e: ConnError) message() -&gt; string</code></a></li>
+<li><a href="#ConnError.as_io"><code>pub fn (e: ConnError) as_io() -&gt; io.Error</code></a></li>
+</ul>
+</li>
+<li><a href="#Conn"><code>pub struct Conn { ... }</code></a>
+<ul>
+<li><a href="#Conn.set_stop"><code>pub fn (c: mut Conn) set_stop(stop: chan ())</code></a></li>
+<li><a href="#Conn.alpn"><code>pub fn (c: Conn) alpn() -&gt; string</code></a></li>
+<li><a href="#Conn.remote_addr"><code>pub fn (c: Conn) remote_addr() -&gt; string</code></a></li>
+<li><a href="#Conn.closure"><code>pub fn (c: Conn) closure() -&gt; Option[ConnError]</code></a></li>
+<li><a href="#Conn.open_stream"><code>pub fn (c: Conn) open_stream() -&gt; Result[Stream, ConnError]</code></a></li>
+<li><a href="#Conn.open_uni"><code>pub fn (c: Conn) open_uni() -&gt; Result[SendStream, ConnError]</code></a></li>
+<li><a href="#Conn.accept_stream"><code>pub fn (c: Conn) accept_stream() -&gt; Result[Stream, ConnError]</code></a></li>
+<li><a href="#Conn.accept_uni"><code>pub fn (c: Conn) accept_uni() -&gt; Result[RecvStream, ConnError]</code></a></li>
+<li><a href="#Conn.close"><code>pub fn (c: Conn) close(code: u64, reason: string)</code></a></li>
+</ul>
+</li>
+<li><a href="#Stream"><code>pub struct Stream { ... }</code></a>
+<ul>
+<li><a href="#Stream.id"><code>pub fn (s: Stream) id() -&gt; u64</code></a></li>
+<li><a href="#Stream.read"><code>pub fn (s: mut Stream) read(max: size) -&gt; Result[string, io.Error]</code></a></li>
+<li><a href="#Stream.write"><code>pub fn (s: mut Stream) write(data: string) -&gt; Result[(), io.Error]</code></a></li>
+<li><a href="#Stream.close_write"><code>pub fn (s: mut Stream) close_write()</code></a></li>
+<li><a href="#Stream.reset"><code>pub fn (s: mut Stream) reset(code: u64)</code></a></li>
+<li><a href="#Stream.stop_sending"><code>pub fn (s: mut Stream) stop_sending(code: u64)</code></a></li>
+</ul>
+</li>
+<li><a href="#SendStream"><code>pub struct SendStream { ... }</code></a>
+<ul>
+<li><a href="#SendStream.id"><code>pub fn (s: SendStream) id() -&gt; u64</code></a></li>
+<li><a href="#SendStream.write"><code>pub fn (s: mut SendStream) write(data: string) -&gt; Result[(), io.Error]</code></a></li>
+<li><a href="#SendStream.close_write"><code>pub fn (s: mut SendStream) close_write()</code></a></li>
+<li><a href="#SendStream.reset"><code>pub fn (s: mut SendStream) reset(code: u64)</code></a></li>
+</ul>
+</li>
+<li><a href="#RecvStream"><code>pub struct RecvStream { ... }</code></a>
+<ul>
+<li><a href="#RecvStream.id"><code>pub fn (s: RecvStream) id() -&gt; u64</code></a></li>
+<li><a href="#RecvStream.read"><code>pub fn (s: mut RecvStream) read(max: size) -&gt; Result[string, io.Error]</code></a></li>
+<li><a href="#RecvStream.stop_sending"><code>pub fn (s: mut RecvStream) stop_sending(code: u64)</code></a></li>
+</ul>
+</li>
+<li><a href="#Listener"><code>pub struct Listener { ... }</code></a>
+<ul>
+<li><a href="#Listener.addr"><code>pub fn (l: Listener) addr() -&gt; string</code></a></li>
+<li><a href="#Listener.set_stop"><code>pub fn (l: mut Listener) set_stop(stop: chan ())</code></a></li>
+<li><a href="#Listener.accept"><code>pub fn (l: Listener) accept() -&gt; Result[Conn, ConnError]</code></a></li>
+<li><a href="#Listener.close"><code>pub fn (l: Listener) close()</code></a></li>
 </ul>
 </li>
 <li><a href="#AckRange"><code>pub struct AckRange { ... }</code></a></li>
@@ -294,6 +367,28 @@ bytes. Panics past max_varint.</p>
 <p>The variable-length integer at s[at] and where it ends, or None if
 s ends inside it. A value is taken in any of its lengths, as §16
 allows; a frame&#39;s type is the one place that must be shortest.</p>
+<h3 id="config"><a href="#config">fn config</a></h3>
+<pre>pub fn config(alpn: <a href="prelude.html#List">List</a>[string]) -&gt; <a href="#ClientConfig">ClientConfig</a></pre>
+<p>A client&#39;s configuration for dial: the application protocols it
+offers, and the system&#39;s roots. Its name, &#34;&#34; here, is the host of
+the address dialed unless set.</p>
+<h3 id="load_server_config"><a href="#load_server_config">fn load_server_config</a></h3>
+<pre>pub fn load_server_config(cert_file: string, key_file: string, alpn: <a href="prelude.html#List">List</a>[string]) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#ServerConfig">ServerConfig</a>, <a href="#ConnError">ConnError</a>]</pre>
+<p>A server&#39;s configuration from a PEM file of its chain and one of its
+key, and the application protocols it serves.</p>
+<h3 id="dial"><a href="#dial">fn dial</a></h3>
+<pre>pub fn dial(addr: string, cfg: own <a href="#ClientConfig">ClientConfig</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Conn">Conn</a>, <a href="#ConnError">ConnError</a>]</pre>
+<p>Dials a server at &#34;host:port&#34; and waits for the handshake: the
+connection, or why it failed. The name its certificate must be for
+is cfg.name, or the host of addr when it is &#34;&#34;.</p>
+<h3 id="dial_until"><a href="#dial_until">fn dial_until</a></h3>
+<pre>pub fn dial_until(addr: string, cfg: own <a href="#ClientConfig">ClientConfig</a>, stop: chan ()) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Conn">Conn</a>, <a href="#ConnError">ConnError</a>]</pre>
+<p>dial that gives up with Cancelled when stop receives or closes.</p>
+<h3 id="listen"><a href="#listen">fn listen</a></h3>
+<pre>pub fn listen(addr: string, cfg: own <a href="#ServerConfig">ServerConfig</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Listener">Listener</a>, <a href="#ConnError">ConnError</a>]</pre>
+<p>Listens on &#34;host:port&#34; (port 0 for any) with a server&#39;s
+configuration. A client&#39;s first Initial makes a connection, which
+accept hands over once its handshake is done.</p>
 <h3 id="encode_frames"><a href="#encode_frames">fn encode_frames</a></h3>
 <pre>pub fn encode_frames(frames: <a href="prelude.html#List">List</a>[<a href="#Frame">Frame</a>]) -&gt; string</pre>
 <p>The frames, one after the other, as a payload.</p>
@@ -449,6 +544,200 @@ frame being read (0 when it is not a frame), and what was wrong.</p>
 <div class="method">
 <pre>pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
 <p>The error as one line starting with &#34;quic: &#34;.</p>
+</div>
+<h3 id="ConnError"><a href="#ConnError">enum ConnError</a></h3>
+<pre>pub enum ConnError {
+    /// The peer closed the connection: its code and reason, and whether
+    /// the code is its application&#39;s (CONNECTION_CLOSE of type 0x1d).
+    PeerClosed(code: u64, reason: string, app: bool)
+    /// This side closed it: with a transport error the protocol called
+    /// for, or with the application&#39;s code.
+    LocalClosed(code: u64, reason: string, app: bool)
+    /// Nothing came for the idle timeout.
+    IdleTimeout
+    /// The peer reset the connection statelessly: it has lost it.
+    StatelessReset
+    /// The stop channel received or closed.
+    Cancelled
+    /// The socket failed.
+    Io(err: <a href="io.html#Error">io.Error</a>)
+}</pre>
+<p>Why a connection, or a wait on it, ended.</p>
+<h4 id="ConnError.message"><a href="#ConnError.message">fn (ConnError) message</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#ConnError">ConnError</a>) message() -&gt; string</pre>
+<p>The error as one line starting with &#34;quic: &#34;.</p>
+</div>
+<h4 id="ConnError.as_io"><a href="#ConnError.as_io">fn (ConnError) as_io</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#ConnError">ConnError</a>) as_io() -&gt; <a href="io.html#Error">io.Error</a></pre>
+<p>The error as a Reader or a Writer returns it: Cancelled for a stop,
+Data with the message for the rest.</p>
+</div>
+<h3 id="Conn"><a href="#Conn">struct Conn</a></h3>
+<pre>pub struct Conn {
+    // private fields omitted
+}</pre>
+<p>A connection. It copies and crosses tasks, and every copy is the
+same connection; the task behind it owns the protocol, and ends when
+the connection does.</p>
+<h4 id="Conn.set_stop"><a href="#Conn.set_stop">fn (Conn) set_stop</a></h4>
+<div class="method">
+<pre>pub fn (c: mut <a href="#Conn">Conn</a>) set_stop(stop: chan ())</pre>
+<p>Has every wait on this copy of the connection end with Cancelled
+when stop receives or closes, as net.Conn.set_stop does a read.</p>
+</div>
+<h4 id="Conn.alpn"><a href="#Conn.alpn">fn (Conn) alpn</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Conn">Conn</a>) alpn() -&gt; string</pre>
+<p>The application protocol agreed by ALPN.</p>
+</div>
+<h4 id="Conn.remote_addr"><a href="#Conn.remote_addr">fn (Conn) remote_addr</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Conn">Conn</a>) remote_addr() -&gt; string</pre>
+<p>The peer&#39;s address.</p>
+</div>
+<h4 id="Conn.closure"><a href="#Conn.closure">fn (Conn) closure</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Conn">Conn</a>) closure() -&gt; <a href="prelude.html#Option">Option</a>[<a href="#ConnError">ConnError</a>]</pre>
+<p>Why the connection ended, or None while it has not.</p>
+</div>
+<h4 id="Conn.open_stream"><a href="#Conn.open_stream">fn (Conn) open_stream</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Conn">Conn</a>) open_stream() -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Stream">Stream</a>, <a href="#ConnError">ConnError</a>]</pre>
+<p>Opens a bidirectional stream, waiting while the peer allows no more.</p>
+</div>
+<h4 id="Conn.open_uni"><a href="#Conn.open_uni">fn (Conn) open_uni</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Conn">Conn</a>) open_uni() -&gt; <a href="prelude.html#Result">Result</a>[<a href="#SendStream">SendStream</a>, <a href="#ConnError">ConnError</a>]</pre>
+<p>Opens a stream this side only sends on.</p>
+</div>
+<h4 id="Conn.accept_stream"><a href="#Conn.accept_stream">fn (Conn) accept_stream</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Conn">Conn</a>) accept_stream() -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Stream">Stream</a>, <a href="#ConnError">ConnError</a>]</pre>
+<p>Waits for a bidirectional stream the peer opened; an Error once the
+connection is over.</p>
+</div>
+<h4 id="Conn.accept_uni"><a href="#Conn.accept_uni">fn (Conn) accept_uni</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Conn">Conn</a>) accept_uni() -&gt; <a href="prelude.html#Result">Result</a>[<a href="#RecvStream">RecvStream</a>, <a href="#ConnError">ConnError</a>]</pre>
+<p>Waits for a stream the peer opened and only it sends on.</p>
+</div>
+<h4 id="Conn.close"><a href="#Conn.close">fn (Conn) close</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Conn">Conn</a>) close(code: u64, reason: string)</pre>
+<p>Closes the connection with the application&#39;s code and a reason
+(§10.2), and waits until the task is gone.</p>
+</div>
+<h3 id="Stream"><a href="#Stream">struct Stream</a></h3>
+<pre>pub struct Stream {
+    // private fields omitted
+}</pre>
+<p>A bidirectional stream, an io.Reader and an io.Writer. Dropped before
+both of its ends are finished, it is reset and the peer asked to stop
+sending, so that the peer does not wait for it.</p>
+<h4 id="Stream.id"><a href="#Stream.id">fn (Stream) id</a></h4>
+<div class="method">
+<pre>pub fn (s: <a href="#Stream">Stream</a>) id() -&gt; u64</pre>
+<p>The stream&#39;s ID (§2.1).</p>
+</div>
+<h4 id="Stream.read"><a href="#Stream.read">fn (Stream) read</a></h4>
+<div class="method">
+<pre>pub fn (s: mut <a href="#Stream">Stream</a>) read(max: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
+<p>Up to max bytes, waiting until at least one is there; &#34;&#34; at the
+peer&#39;s FIN. A reset stream is an error.</p>
+</div>
+<h4 id="Stream.write"><a href="#Stream.write">fn (Stream) write</a></h4>
+<div class="method">
+<pre>pub fn (s: mut <a href="#Stream">Stream</a>) write(data: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
+<p>Writes all of data, waiting while the peer&#39;s flow control window is
+shut. A stream the peer stopped is an error.</p>
+</div>
+<h4 id="Stream.close_write"><a href="#Stream.close_write">fn (Stream) close_write</a></h4>
+<div class="method">
+<pre>pub fn (s: mut <a href="#Stream">Stream</a>) close_write()</pre>
+<p>Ends what this side sends: FIN after what was written.</p>
+</div>
+<h4 id="Stream.reset"><a href="#Stream.reset">fn (Stream) reset</a></h4>
+<div class="method">
+<pre>pub fn (s: mut <a href="#Stream">Stream</a>) reset(code: u64)</pre>
+<p>Abandons what this side sends, with a code (RESET_STREAM).</p>
+</div>
+<h4 id="Stream.stop_sending"><a href="#Stream.stop_sending">fn (Stream) stop_sending</a></h4>
+<div class="method">
+<pre>pub fn (s: mut <a href="#Stream">Stream</a>) stop_sending(code: u64)</pre>
+<p>Asks the peer to stop sending, with a code (STOP_SENDING).</p>
+</div>
+<h3 id="SendStream"><a href="#SendStream">struct SendStream</a></h3>
+<pre>pub struct SendStream {
+    // private fields omitted
+}</pre>
+<p>A stream this side only sends on: an io.Writer.</p>
+<h4 id="SendStream.id"><a href="#SendStream.id">fn (SendStream) id</a></h4>
+<div class="method">
+<pre>pub fn (s: <a href="#SendStream">SendStream</a>) id() -&gt; u64</pre>
+<p>The stream&#39;s ID.</p>
+</div>
+<h4 id="SendStream.write"><a href="#SendStream.write">fn (SendStream) write</a></h4>
+<div class="method">
+<pre>pub fn (s: mut <a href="#SendStream">SendStream</a>) write(data: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
+<p>Writes all of data, as Stream.write.</p>
+</div>
+<h4 id="SendStream.close_write"><a href="#SendStream.close_write">fn (SendStream) close_write</a></h4>
+<div class="method">
+<pre>pub fn (s: mut <a href="#SendStream">SendStream</a>) close_write()</pre>
+<p>Ends the stream: FIN.</p>
+</div>
+<h4 id="SendStream.reset"><a href="#SendStream.reset">fn (SendStream) reset</a></h4>
+<div class="method">
+<pre>pub fn (s: mut <a href="#SendStream">SendStream</a>) reset(code: u64)</pre>
+<p>Abandons the stream, with a code.</p>
+</div>
+<h3 id="RecvStream"><a href="#RecvStream">struct RecvStream</a></h3>
+<pre>pub struct RecvStream {
+    // private fields omitted
+}</pre>
+<p>A stream only the peer sends on: an io.Reader.</p>
+<h4 id="RecvStream.id"><a href="#RecvStream.id">fn (RecvStream) id</a></h4>
+<div class="method">
+<pre>pub fn (s: <a href="#RecvStream">RecvStream</a>) id() -&gt; u64</pre>
+<p>The stream&#39;s ID.</p>
+</div>
+<h4 id="RecvStream.read"><a href="#RecvStream.read">fn (RecvStream) read</a></h4>
+<div class="method">
+<pre>pub fn (s: mut <a href="#RecvStream">RecvStream</a>) read(max: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
+<p>Up to max bytes, as Stream.read.</p>
+</div>
+<h4 id="RecvStream.stop_sending"><a href="#RecvStream.stop_sending">fn (RecvStream) stop_sending</a></h4>
+<div class="method">
+<pre>pub fn (s: mut <a href="#RecvStream">RecvStream</a>) stop_sending(code: u64)</pre>
+<p>Asks the peer to stop sending, with a code.</p>
+</div>
+<h3 id="Listener"><a href="#Listener">struct Listener</a></h3>
+<pre>pub struct Listener {
+    // private fields omitted
+}</pre>
+<p>A server&#39;s socket and the connections that come to it.</p>
+<h4 id="Listener.addr"><a href="#Listener.addr">fn (Listener) addr</a></h4>
+<div class="method">
+<pre>pub fn (l: <a href="#Listener">Listener</a>) addr() -&gt; string</pre>
+<p>The address the listener is bound to.</p>
+</div>
+<h4 id="Listener.set_stop"><a href="#Listener.set_stop">fn (Listener) set_stop</a></h4>
+<div class="method">
+<pre>pub fn (l: mut <a href="#Listener">Listener</a>) set_stop(stop: chan ())</pre>
+<p>Has accept end with Cancelled when stop receives or closes.</p>
+</div>
+<h4 id="Listener.accept"><a href="#Listener.accept">fn (Listener) accept</a></h4>
+<div class="method">
+<pre>pub fn (l: <a href="#Listener">Listener</a>) accept() -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Conn">Conn</a>, <a href="#ConnError">ConnError</a>]</pre>
+<p>Waits for the next connection whose handshake is done.</p>
+</div>
+<h4 id="Listener.close"><a href="#Listener.close">fn (Listener) close</a></h4>
+<div class="method">
+<pre>pub fn (l: <a href="#Listener">Listener</a>) close()</pre>
+<p>Stops listening: the socket is closed, and so are the connections
+that came to it.</p>
 </div>
 <h3 id="AckRange"><a href="#AckRange">struct AckRange</a></h3>
 <pre>pub struct AckRange {
