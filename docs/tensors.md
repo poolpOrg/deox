@@ -442,7 +442,9 @@ Each step stands alone, with its own test:
    the row once for four and leaves each element's order as `dot`'s;
    takes 64 columns to a block; and above `m * k * n` of 2^21 splits the
    rows into at most 16 parts across a task scope, which shares the
-   operands through one `ref` and copies nothing per task. `sum` is
+   operands through one `ref` and copies nothing per task
+   (kernels_tasks.dx; on `os = "none"`, which has no tasks,
+   kernels_flat.dx computes the rows in one pass). `sum` is
    the same with `+`; `max` takes the lanes' max and then one lane's
    with each element of the tail, so a NaN is passed over and `-0.0`
    is below `0.0` on every target, where the scalar `max` keeps the

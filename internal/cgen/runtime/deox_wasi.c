@@ -30,7 +30,25 @@ __attribute__((weak)) int dx_test_main(int argc, char **argv);
 /* What wasm-ld places at the bottom of the stack, which grows down to
  * it: linear memory has no guard page, so the prologue's check is what
  * stops an overflow from writing over the data below. */
-extern char __stack_low;
+extern char __stack_low, __stack_high;
+
+/* A call from JavaScript into the program (docs/js.md), an export's or
+ * a js.Func's: on the module's own stack when the page called while the
+ * program waits, whose limit is then that stack's rather than the last
+ * task's, or on a task's when JavaScript the task called calls back.
+ * Nothing parks under it. */
+uintptr_t dx_js_enter(void) {
+	uintptr_t old = dx_stack_limit;
+	char here;
+	if ((uintptr_t)&here < (uintptr_t)&__stack_high) dx_stack_limit = (uintptr_t)&__stack_low;
+	dx_js_depth++;
+	return old;
+}
+
+void dx_js_leave(uintptr_t old) {
+	dx_js_depth--;
+	dx_stack_limit = old;
+}
 
 void *dx_host_alloc(size_t n, size_t align) {
 	(void)align; /* malloc's alignment, 16, is all the runtime asks */

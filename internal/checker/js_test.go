@@ -135,3 +135,61 @@ fn main() {
 		})
 	}
 }
+
+// TestJSExport checks what a function exported to JavaScript may be
+// (docs/js.md, step 5): parameters it borrows and a result that crosses
+// back, and nothing it reaches parks, but what js.promise runs.
+func TestJSExport(t *testing.T) {
+	t.Run("ok", func(t *testing.T) {
+		info, errs := checkJS(t, `import "js"
+import "time"
+
+@export("greet") fn greet(name: string, n: f64, v: js.Value, b: []u8) -> string {
+    return f"{name} {n} {v.kind()} {b.len()}"
+}
+
+@export("later") fn later() -> js.Promise[string] {
+    return js.promise(fn() -> Result[string, Error] {
+        time.sleep(time.milliseconds(1))
+        return Ok("later")
+    })
+}
+
+fn main() { }
+`, "")
+		if len(errs) > 0 {
+			t.Fatalf("errors: %v", errs)
+		}
+		names := map[string]bool{}
+		for _, n := range info.JSExports {
+			names[n] = true
+		}
+		if !names["greet"] || !names["later"] {
+			t.Errorf("exports to JavaScript: %v", info.JSExports)
+		}
+	})
+	for _, tc := range []struct {
+		name, src, want string
+	}{
+		{"parks", "import \"time\"\n@export(\"f\") fn f(s: string) {\n    time.sleep(time.milliseconds(1))\n}",
+			`f is exported to JavaScript, which calls it on a stack of its own where nothing may park, but it calls time.sleep, which is not declared @noblock (package time); declare it there, or return a js.Promise[T] of js.promise(f), whose task may park`},
+		{"receives", "@export(\"f\") fn f(s: string) -> int {\n    let c = chan int()\n    return <-c or 0\n}",
+			`f is exported to JavaScript, which calls it on a stack of its own where nothing may park, but it receives from a channel`},
+		{"own", `@export("f") fn f(s: own string) { }`,
+			`@export: parameter s of f is own, and JavaScript lends what it passes for the call: drop the own, and copy what is kept`},
+		{"promise parameter", "import \"js\"\n@export(\"f\") fn f(p: js.Promise[string]) { }",
+			`@export: parameter p of f is js.Promise[string], and a promise crosses only to JavaScript: take a js.Value`},
+		{"bytes result", "@export(\"f\") fn f(s: string) -> []u8 {\n    return s.bytes()\n}",
+			`@export: f returns []u8, which does not cross to JavaScript`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, errs := checkJS(t, tc.src+"\n\nfn main() { }\n", "")
+			for _, e := range errs {
+				if strings.Contains(e.Msg, tc.want) {
+					return
+				}
+			}
+			t.Errorf("want an error containing %q, got %v", tc.want, errs)
+		})
+	}
+}
