@@ -415,8 +415,11 @@ fn parked(n: sync.AtomicInt) -> Result[int, Fail] {
         s.start(fn() -> Result[int, Fail] {
             let ctx = context()
             assert(ctx.deadline() != None, "the scope's deadline")
-            let _ = <-ctx.done()
-            if ctx.is_done() { n.add(1) }
+            // A receive of the task's own is cut short when the scope
+            // is cancelled, which may be before the context hears of it:
+            // wait for the context itself.
+            while !ctx.is_done() { time.sleep(time.millisecond) }
+            n.add(1)
             return Ok(0)
         })
         discard s.wait()
