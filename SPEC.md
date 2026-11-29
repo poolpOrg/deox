@@ -4861,7 +4861,16 @@ later steps.
   nothing, then writes the files of that package and no other; `-n`
   lists the fixes and `-d` prints a diff, both exiting 1 when there is
   one. A fix that is a choice, the arms a match lacks, is only offered
-  by the language server.
+  by the language server. `deox fix -effects PATH` writes instead,
+  before each `pub` function with a body, the checked effects (§6.1)
+  the checker infers for it and its declaration does not say: the
+  strongest that hold, `@realtime`, or `@nopanic` or `@noalloc` with
+  `@noblock`. Across packages only what is written counts, so this is
+  what makes them part of the package's API. `deox check -why EFFECT
+  PATH NAME` prints why the function `NAME` (`fn` or `Type.method`) of
+  the package at `PATH` does not keep `EFFECT`: every operation in its
+  reach that breaks it, each at its file and line, under the calls of
+  the package that reach it, from `Info.EffectSteps`.
 - **Warnings.** The checker reports errors, which stop the build, and
   warnings, which do not: what may be a mistake but is not one in
   every program. They are in `Info.Warnings`, and `deox check`,
