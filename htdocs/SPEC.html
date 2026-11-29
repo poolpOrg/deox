@@ -2153,7 +2153,8 @@ bound, or call a generic function, and what it reaches has no stack
 check of its own: it is entered through a check that the stack its
 whole chain may use, bounded from the source, is there, which a
 <code>@nopanic</code> caller does not repeat. The builtins that cannot panic are
-declared <code>@nopanic</code>.</p>
+declared <code>@nopanic</code>. What the checker trusts, a builtin's or another
+package's declaration, <code>deox test -effects</code> checks at run time (§10).</p>
 <p>**<code>@realtime</code> is a checked promise for code with a deadline.** It
 implies the three others, and refuses, beyond them, what makes the
 time a call takes depend on another thread or the system: a <code>copy()</code>
@@ -3882,6 +3883,20 @@ run. The same seed, test binary and inputs give the same run, so the
 command gives the same failure. A test's timeout is real time, a
 seed's run each. Benchmarks are not simulated, and neither are the
 tests of <code>-target wasi/wasm32</code> yet, where <code>-sched</code> is refused.</p>
+<p><code>deox test -effects DIR</code> runs the tests under the sanitizer of the
+checked effects (§6.1), which checks at run time what the checker
+trusts: the declarations of builtins and of other packages. Every
+function and builtin declared with an effect is entered through a C
+entry that pushes what it declares, with its name, on the running
+task's stack of effects, and the runtime, compiled with <code>-DDX_EFFECTS</code>,
+aborts the test with <code>effects: NAME is @EFFECT, but it ...</code> naming the
+innermost function that declared the effect, when it allocates or frees
+under <code>@noalloc</code>, parks under <code>@noblock</code>, panics under <code>@nopanic</code>, or
+moves a shared count, calls C or writes to a file under <code>@realtime</code>.
+Under the LLVM backend a function declared with an effect is compiled
+by the C one, so that its entry is seen. A pass shows that no
+declaration lied on the paths the tests took. It does not combine with
+<code>-cover</code>, <code>-fuzz</code>, <code>-sched</code> or another target.</p>
 <p>A package may carry data files: <code>@embed("PATH")</code> before a package-level
 <code>let NAME: string</code> makes the contents of the file at PATH its value
 (SYNTAX §16). PATH is below the directory of the declaring file, so a

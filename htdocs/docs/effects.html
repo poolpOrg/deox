@@ -34,11 +34,11 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>effects.md</b></nav>
 <main>
 <h1 id="checked-effects-a-design-sketch"><a href="#checked-effects-a-design-sketch">Checked effects: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Steps 1 to 4 of "How it
+<p>Status: a sketch, being built step by step. Steps 1 to 5 of "How it
 would be built", the attributes with the inference of <code>@noblock</code>,
-<code>@noalloc</code>, <code>@nopanic</code> and <code>@realtime</code>, are done, and their <em>Done</em>
-paragraphs say what was built and how it is tested; steps 5 to 9 are
-not built. It is
+<code>@noalloc</code>, <code>@nopanic</code> and <code>@realtime</code>, and the sanitizer, are done,
+and their <em>Done</em> paragraphs say what was built and how it is tested;
+steps 6 to 9 are not built. It is
 written to find out whether a function can promise not to allocate,
 not to panic, not to block, or all three and more, and have the
 checker hold it to that through every call it makes, including the
@@ -493,10 +493,48 @@ filter refused once it copies a string, an atomic accepted, a
 select, a <code>Mutex</code>, <code>print</code>, <code>time.sleep</code> and an overflow refused;
 <code>TestEffectsRealtime</code> reads the inferred effects and the reach.</p>
 </li>
-<li><strong>The sanitizer mode.</strong> <code>deox test -effects</code>, in internal/testrun,
+<li>
+<p><strong>The sanitizer mode.</strong> <code>deox test -effects</code>, in internal/testrun,
 the runtime and both backends. Test: the standard library's tests
 pass under it in both; a builtin wrongly declared <code>@noalloc</code> in a
-fixture aborts with its name.</li>
+fixture aborts with its name.</p>
+<p><em>Done.</em> <code>deox test -effects</code> (<code>testrun.Options.Effects</code>) generates
+the tests with <code>cgen.GenerateTestsEffects</code>, or its LLVM twin, and
+compiles the program and the runtime with <code>-DDX_EFFECTS</code>. Every
+function and builtin whose declaration carries an effect is emitted
+as a body, <code>NAME_fx</code> (<code>NAME_np</code> for a <code>@nopanic</code> one), behind an
+entry under its name that calls <code>DX_FX_ENTER(mask, "NAME")</code>, the
+body and <code>DX_FX_LEAVE()</code> (<code>internal/cgen/effects.go</code>); the mask is
+what the declaration promises, implications included
+(<code>checker.DeclaredEffects</code>). Calls between <code>@nopanic</code> bodies go
+through the entries too, and under the LLVM backend a function
+declared with an effect is left to the C one, which the IR calls
+through its bridge, so that both backends see every entry. The
+runtime keeps the stack of effects per task, since a task may park
+under <code>@noalloc</code> and another run on its thread, and per thread for
+code outside a task; <code>dx_malloc</code>, <code>dx_calloc</code>, <code>dx_realloc</code>,
+<code>dx_free</code>, <code>dx_box_new</code> and <code>dx_box_free</code> check <code>@noalloc</code>,
+<code>dx_park</code> <code>@noblock</code>, <code>dx_panic</code> and <code>dx_panic_cstr</code> <code>@nopanic</code>, and
+the atomic path of <code>dx_inc</code> and <code>dx_dec</code>, <code>dx_foreign_call</code>, <code>print</code>
+and <code>eprint</code> <code>@realtime</code>. One that finds the effect in force writes
+<code>effects: NAME is @EFFECT, but it allocates</code> (or <code>frees</code>, <code>parks</code>,
+<code>panics</code>, <code>moves a shared count</code>, <code>calls C</code>, <code>writes to a file</code>)
+and aborts, so the test fails with it. A panic outside <code>@nopanic</code>
+empties the stack first: what its unwinding frees is the test's,
+so a failing <code>assert</code>, declared <code>@noalloc</code>, is reported as the
+panic it is. A builtin inlined at its call
+site has no entry, and is seen only through the annotated function
+that calls it; a system call other than these is not seen. Without
+the flag nothing is emitted for it. Tested by <code>TestEffectsSanitizer</code> in internal/testrun,
+which runs <code>internal/testrun/testdata/effects</code> over a copy of std
+whose prelude declares <code>List.push</code> <code>@noalloc</code>: under both backends
+the test whose <code>@noalloc</code> function pushes aborts with
+<code>List.push is @noalloc, but it allocates</code>, and the one that uses
+<code>push_within</code> passes, and a failing <code>assert</code> is a plain panic; and by <code>TestStdPackagesEffects</code>, every std
+package's tests under the C backend, and under the LLVM backend the
+packages that declare effects (prelude, math, strings,
+encoding/binary, sync, atomic).</p>
+</li>
 <li><strong>Generics, function values and interfaces.</strong> Effects as marker
 bounds, <code>fn(...) + realtime</code> bounds, interface methods with
 effects checked at conversion, transparent borrowed <code>fn</code>

@@ -312,7 +312,7 @@ the global queue once it is off the first thread's stack. Under
 <code>DX_SIM</code> the turns are kept by a queue of its own (<code>dx_sim_host</code>).
 A library built with <code>-buildmode=c-archive</code> (#84) has no host
 thread, and <code>main_thread</code> there panics, saying the program that
-links it runs its own loop.
+links it runs its own loop (cmd/deox's <code>TestCArchiveMainThread</code>).
 The task dump says "waiting for the main thread"; the debugger
 scripts' table is unchanged and they say "parked". Tests: std/
 runtime's <code>main_thread_test.dx</code> (inside and outside, across a
