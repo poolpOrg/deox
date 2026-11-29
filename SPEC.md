@@ -3334,6 +3334,30 @@ for the three sets, Wycheproof's, CCTV's for the modulus check and
 for a comparison that stops at a zero byte, Go's `crypto/mlkem` over
 ten thousand rounds, and the openssl command both ways.
 
+`mldsa` is ML-DSA (FIPS 204), the post-quantum signature, at
+ML-DSA-44, 65 and 87, in the same shape: a key type pair for each set
+over one implementation generic over the matrix's dimensions. It is
+pure ML-DSA, a message signed as it is in a context of up to 255
+bytes, `""` for none; HashML-DSA and the external μ form are not
+offered. A private key is its 32-byte seed ξ (`seed()`,
+`private_key65(seed)`), and reads and writes the expanded form of FIPS
+204 §7.2 too; reading it checks what the standard does not ask, that
+s1 and s2 are in range and that t0 and tr are what the rest of the key
+gives, and a key that fails is the error `PrivateKey`. `sign` is
+hedged with 32 bytes of `rand` and `sign_deterministic` uses none; a
+longer context is the error `ContextLength`. `verify65(public, msg,
+sig, ctx)` and the method on a public key answer a bool, false for
+anything malformed. The arithmetic is over `Secret[u32]`, with
+Montgomery multiplication, so the checker holds signing to constant
+time but for what FIPS 204 lets be known: how many candidates signing
+tried, one declassified bit each, and which sampled bytes were
+rejected. Decompose divides by 2γ2 with a multiplication and a shift.
+The matrix is expanded from its seed where it is used and the key's
+vectors live in lists, so signing with ML-DSA-87 fits a task's stack.
+It is tested against every case of NIST's ACVP files but HashML-DSA's,
+the external μ form's through private functions, Wycheproof's, and
+the openssl command both ways.
+
 `rsa` (PSS and PKCS #1 v1.5 signatures, OAEP encryption), `ecdsa` and
 `ecdh` (P-256, P-384, P-521) and `x509` are for interoperability, and
 go through the system's libcrypto by way of `pkey`, the binding they
