@@ -3230,7 +3230,9 @@ ends them and a read of the body; `streaming` is a Response whose body a `Produc
 makes after the head, a piece at a time, each piece one chunk asked
 for only once the one before is written, under its own write timeout,
 unframed to HTTP/1.0 and cut short when the producer fails or the
-server stops, and answered with 500 over HTTP/2; a
+server stops, and answered with 500 over HTTP/2;
+`streaming_trailed` takes a `Trailing`, a producer that gives the
+trailers to send after the body once it has ended; a
 Response's trailers are read after a chunked body, a `Body`'s by its
 `trailers`, and sent after one when a handler sets them, except to
 HTTP/1.0); `sync` (Mutex, AtomicInt, WaitGroup, and Once: a function run once

@@ -26,7 +26,7 @@ enum Out {
     Whole(id: u32, resp: http.Response)
     Head(id: u32, resp: http.Response, more: chan ())
     Piece(id: u32, data: string)
-    End(id: u32, failed: bool)
+    End(id: u32, failed: bool, trailers: http.Headers)
 }
 
 // Sends a message to the connection's task; false when it is gone.
@@ -140,12 +140,12 @@ fn reply(resp: own http.Response, id: u32, results: own chan Out, gone: own chan
             Ok(got) => got
             Err(e)  => {
                 log.warn(f"http2: a streaming response failed: {e.message()}")
-                discard tell(results, gone, w, End(id: id, failed: true))
+                discard tell(results, gone, w, End(id: id, failed: true, trailers: http.headers()))
                 return
             }
         }
         let data = piece or {
-            discard tell(results, gone, w, End(id: id, failed: false))
+            discard tell(results, gone, w, End(id: id, failed: false, trailers: resp.produced_trailers()))
             return
         }
         if !tell(results, gone, w, Piece(id: id, data: data)) { return }
@@ -243,22 +243,22 @@ fn (cfg: Server) serve_with[S: http.Stream, D: Dispatch](stream: own S, d: D, w:
             select {
                 case r := <-results:
                     match own (r or break) {
-                        Whole(id, resp)      => {
+                        Whole(id, resp)           => {
                             running -= 1
                             c.respond(id, resp)
                         }
-                        Head(id, resp, more) => {
+                        Head(id, resp, more)      => {
                             feeds.insert(id, more)
                             c.respond(id, resp)
                         }
-                        Piece(id, data)      => {
+                        Piece(id, data)           => {
                             if feeds.contains(id) { discard c.give(id, data) }
                         }
-                        End(id, failed)      => {
+                        End(id, failed, trailers) => {
                             if let Some(more) = feeds.remove(id) {
                                 close(more)
                                 running -= 1
-                                c.finish_feed(id, failed)
+                                c.finish_feed(id, failed, trailers)
                             }
                         }
                     }
