@@ -492,11 +492,53 @@ console are skipped there, by name, in <code>scripts/test.sh</code>, and
 with the Android path forced on.</li>
 </ol>
 </li>
-<li>**<code>ios/arm64</code> and <code>iossimulator/arm64</code>.** The targets, the
+<li>
+<p>**<code>ios/arm64</code> and <code>iossimulator/arm64</code>.** The targets, the
 <code>xcrun</code> toolchain and its preflight, the runtime's iOS corners,
 <code>deox test</code> through <code>simctl</code>. Test: the tables of step 4; on the
 macOS runner, std's tests and the examples' selftests run in a
-simulator, and the device archive is built and linked.</li>
+simulator, and the device archive is built and linked.</p>
+<p><em>Done.</em> <code>ios</code> and <code>iossimulator</code> are systems of <code>internal/target</code>,
+arm64 alone: <code>ios</code> implies <code>darwin</code> and <code>iossimulator</code> implies
+<code>ios</code>, so <code>IsOS</code> follows the chain and <code>Family</code> is where it ends,
+which is what the object format and the linker's flags go by
+(Mach-O, <code>-dead_strip</code>, a dylib, no <code>-pie</code>). <code>deox check</code> says of
+each package of std for both what it says for <code>darwin/arm64</code>. The
+triples are <code>arm64-apple-ios15.0</code> and its <code>-simulator</code>,
+<code>target.IOSVersion</code> fixed. The driver builds with <code>xcrun --sdk
+iphoneos|iphonesimulator clang</code> (<code>iosSDK</code>, <code>cmd/deox/target.go</code>) and
+archives with the SDK's <code>ar</code>; its preflight asks xcrun for the SDK
+and says, when there is none, that the Command Line Tools have no
+iOS SDK and how to get Xcode's iOS platform, then checks the headers
+are iOS's or the simulator's (<code>TARGET_OS_SIMULATOR</code>). The iOS SDK
+marks posix_spawn's chdir action unavailable, so a child given a
+directory is forked there as on Android (<code>dx_fork_spawn</code>, now under
+<code>DX_SPAWN_NO_CHDIR</code> for both, and with <code>pipe</code> and <code>FD_CLOEXEC</code>,
+<code>pipe2</code> being iOS 27's); the sandbox of an app on a device refuses
+to spawn at all, and that is the error then. A shared library is
+linked without <code>-undefined dynamic_lookup</code>, which iOS deprecates:
+what it calls is linked with it. <code>deox test -target
+iossimulator/arm64</code> runs each test in the booted simulator through
+<code>xcrun simctl spawn</code> (<code>internal/testrun/device.go</code>, where the
+Android runner now shares the build and the loop), which starts it
+elsewhere than the package's directory: a test binary enters
+<code>$DEOX_TEST_DIR</code> first when it is set (<code>emitTestMain</code>), and simctl
+passes it as <code>SIMCTL_CHILD_DEOX_TEST_DIR</code>. No booted simulator is
+an error that says how to boot one; a test of <code>ios/arm64</code> itself is
+refused, as a device is not reached. Tested by the tables of step 4
+(<code>TestTriples</code>, <code>TestSelectToolchain</code>, <code>TestTargetErrors</code>,
+<code>TestFileSelectionMatrix</code>, <code>TestBuildConditionMatrix</code>) and by
+<code>TestIOSExamples</code> (<code>cmd/deox/ios_test.go</code>), which builds every
+example for both targets, <code>testdata/carchive/greet</code> as an archive
+and <code>testdata/cshared/tally</code> as a dylib, and checks that each is
+arm64 Mach-O whose <code>LC_BUILD_VERSION</code> names the target's platform
+and iOS 15.0. The <code>ios</code> job of <code>ci.yml</code>, on the macOS runner, runs
+that test, boots an iPhone simulator and runs std's tests and the
+examples' selftests there (<code>scripts/test.sh ci-job ios</code>, then
+<code>ci-job ios-simulator</code>); it reports without failing the workflow
+until it has been seen to pass. This machine had no simulator
+runtime installed, so the simulator half is known only from CI.</p>
+</li>
 <li><strong>The sample apps.</strong> <code>examples/mobile/ios</code> and
 <code>examples/mobile/android</code> as above, and their CI jobs. Test: the
 apps' own tests, run in the simulator and the emulator.</li>
