@@ -475,8 +475,9 @@ targets and <code>testdata/carchive/greet</code> as a shared and a static
 library, and checks each file's machine and loader. The <code>android</code>
 job of <code>ci.yml</code> runs that test with the runner's NDK, starts an
 x86-64 emulator of API 29 from its SDK, and runs std's tests and the
-examples' selftests there (<code>scripts/test.sh ci-job android</code>); it
-reports without failing the workflow until it has been seen to pass.</li>
+examples' selftests there (<code>scripts/test.sh ci-job android</code>, then
+<code>ci-job android-emulator</code>); it reports without failing the workflow
+until it has been seen to pass.</li>
 </ol>
 </li>
 <li>**<code>ios/arm64</code> and <code>iossimulator/arm64</code>.** The targets, the
