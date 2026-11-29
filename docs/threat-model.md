@@ -51,7 +51,7 @@ responsible for what crosses it: freeing each handle once, never
 reading past a buffer libcrypto filled, clearing libcrypto's error
 queue, and refusing what libcrypto would read leniently.
 
-In the language: `aes`, `aesgcm`, `argon2`, `bcrypt`, `blake2`,
+In the language: `aes`, `aesgcm`, `aeskw`, `argon2`, `bcrypt`, `blake2`,
 `blake3`, `chacha20`, `chacha20poly1305`, `curve25519`, `ed25519`,
 `hkdf`, `hmac`, `md5`, `mldsa`, `mlkem`, `password`, `pbkdf2`,
 `poly1305`, `scrypt`, `sha1`, `sha256`, `sha3`, `sha512`, `subtle` and
@@ -85,6 +85,10 @@ fail it.
 |---|---|---|
 | `crypto/aesgcm` | `open` | `open_refuses_a_forgery_in_the_same_time` |
 | `crypto/aesgcm` | `Cipher.open` | `a_cipher_refuses_a_forgery_in_the_same_time` |
+| `crypto/aeskw` | `wrap` | `wrap_takes_the_same_time_whatever_the_key` |
+| `crypto/aeskw` | `unwrap` | `unwrap_takes_the_same_time_whatever_the_input` |
+| `crypto/aeskw` | `wrap_pad` | `wrap_pad_takes_the_same_time_whatever_the_secret` |
+| `crypto/aeskw` | `unwrap_pad` | `unwrap_pad_takes_the_same_time_whatever_the_input` |
 | `crypto/bcrypt` | `verify` | `verify_takes_the_same_time_whatever_the_password` |
 | `crypto/chacha20poly1305` | `open` | `open_refuses_a_forgery_in_the_same_time` |
 | `crypto/curve25519` | `x25519` | `x25519_takes_the_same_time_whatever_the_scalar`, `x25519_takes_the_same_time_whatever_the_point` |
@@ -131,17 +135,17 @@ By promise, the timing tests in the table. Beyond them, by kind:
 - **Vectors.** Project Wycheproof at commit 65ca4947
   (`TestWycheproof`, `TestWycheproofPublicKey`, `TestWycheproofMacs`,
   `TestWycheproofChaCha20Counter`), with `TestWycheproofLedger`
-  listing every file run and every file not run with its reason, 150
-  and 209 at that commit. NIST's ACVP-Server at commit 975de31e
+  listing every file run and every file not run with its reason, 152
+  and 207 at that commit. NIST's ACVP-Server at commit 975de31e
   (`TestACVP`): 24,181 of 35,043 cases, Monte Carlo tests included,
   and the reasons for the rest logged per file. All of these are in
   internal/cgen and run in CI's job that fetches the files.
 - **The machine code.** `TestSecretNoBranch` (internal/cgen) looks for
   a branch on a secret in the compiled code of the functions it is
   given (docs/secrets.md). `TestCtValgrind` (internal/testrun) runs the
-  `memcheck_` tests of sixteen packages under Valgrind's Memcheck with
+  `memcheck_` tests of seventeen packages under Valgrind's Memcheck with
   the secrets marked undefined, and fails on any branch or address
-  that depends on one: `aes`, `aesgcm`, `blake2`, `blake3`, `chacha20`,
+  that depends on one: `aes`, `aesgcm`, `aeskw`, `blake2`, `blake3`, `chacha20`,
   `chacha20poly1305`, `ed25519`, `hkdf`, `hmac`, `pbkdf2`, `poly1305`,
   `sha256`, `sha3`, `sha512`, `subtle` and `x25519`.
 - **Fuzzing.** The `@fuzz` functions in the `fuzz_test.dx` of

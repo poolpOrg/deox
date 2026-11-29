@@ -1,7 +1,8 @@
 # Crypto at hardware speed: a design sketch
 
-Status: built. Steps 1 to 7 of "How it would be built" are done, and
-their *Done* paragraphs say what was built and how it is tested. It is
+Status: built. Steps 1 to 9 of "How it would be built" are done, and
+their *Done* paragraphs say what was built and how it is tested; step
+10, #456's last, is not. It is
 written to find out whether the standard library's hashes and ciphers
 can use the instructions processors have for them, SHA-NI, AES-NI and
 PCLMULQDQ on amd64 and the ARMv8 cryptographic extensions on arm64,
@@ -139,6 +140,9 @@ idea:
 | `sha2` | SHA (`CPUID.7.0:EBX[29]`), the SHA-256 half | FEAT_SHA256 |
 | `sha512` | SHA512 (`CPUID.7.1:EAX[0]`, with AVX's state saved by the OS) | FEAT_SHA512 |
 | `sha3` | none | FEAT_SHA3 (`eor3`, `rax1`, `xar`, `bcax`) |
+| `vaes` | VAES (`CPUID.7.0:ECX[9]`) with AVX2 and its state saved | none |
+| `vclmul` | VPCLMULQDQ (`CPUID.7.0:ECX[10]`) with AVX2 and its state saved | none |
+| `avx512` | AVX-512 F, BW and VL (`CPUID.7.0:EBX[16, 30, 31]`), with the zmm state saved (`XCR0[7:5]`) | none |
 
 A name also implies what its kernels need beside it: on amd64, `sha1`
 and `sha2` imply SSSE3 and SSE4.1 (`pshufb`, `palignr`, `pblendw`),
@@ -645,14 +649,110 @@ unit until then.
    arm64 figures, which qemu's mean nothing of; CI's Linux arm64 job,
    on cores with SHA512 and SHA3, runs the packages' tests there.
 
+After #72, #456 carries three more steps:
+
+8. **Wide kernels.** AES-CTR and GHASH on VAES and VPCLMULQDQ, on 256-
+   and 512-bit registers, chosen at run time by feature, beside the
+   128-bit kernels. Test: the paths tests and fuzz targets of steps 5
+   and 6 over the wide paths, under each mask; the object code.
+
+   *Done.* Three features join the runtime's word on amd64: `vaes` and
+   `vclmul`, VAES and VPCLMULQDQ with AVX2 and the ymm state saved, and
+   `avx512`, AVX-512's foundation with its byte and word forms and its
+   shorter encodings, with the zmm state saved (`dx_cpu_x86`), each in
+   `DEOX_CPU`, as a `cpu.vaes()`, `cpu.vclmul()` and `cpu.avx512()`, and
+   in the C compiler's target words of a `@cpu` function. std/internal/cpu
+   has `aesenc256`, `aesenclast256`, `aesenc512`, `aesenclast512`,
+   `clmul256` and `clmul512`, compiled to builtins gcc and clang name
+   apart (`DX_VAESENC512` and kin in deox_core.h), and tested against
+   the 128-bit instructions part by part. std/crypto/aes's `ctr512` and
+   `ctr256` (aes_amd64.dx) take sixteen counter blocks a turn, four zmm
+   or eight ymm registers, with the round keys repeated in every lane,
+   made at `new` into `Keys`; `ctr_hw` gives them the whole groups and
+   goes on from where they stop. The counter blocks are made on the
+   lanes, the counter broadcast, the offsets added and each word's
+   bytes turned around, where the low word cannot wrap within the
+   group, and in scalar code where it can; the data is read 64 bytes at
+   a time through a pointer, which the loops keep 64 bytes short of the
+   end, the one `unsafe` of the package. std/crypto/aesgcm's `ghash512`
+   and `ghash256` (ghash_amd64.dx) multiply sixteen blocks by H^16 down
+   to H, add the products lane by lane, fold the lanes and reduce once
+   by `reduce`, so the state is the portable `mix`'s to the bit; a block
+   is read as two big-endian words without moving them, high then low,
+   and the powers, made at `new` and kept on the heap behind an
+   `Option[ref Wide]`, are stored in that order, so the selectors of the
+   products are the other way round. Each kernel asks for exactly what
+   it uses, and the wider is chosen first. The open question on the
+   wide instructions is settled below. Tested by the intrinsics' test
+   (wide_amd64_test.dx), by the paths tests of steps 5 and 6, which now
+   reach the wide kernels and run at every length up to forty blocks,
+   under `TestCpuKernels` with the machine's features, `-avx512`,
+   `-vaes`, `-vaes,-vclmul`, `-aes`, `-clmul` and `none`, each wide
+   kernel broken in one operation failing them; and by
+   `TestWideKernelsRegisters` (internal/cgen), which finds each
+   kernel's instruction on its zmm or ymm registers in clang's code.
+   The kernels' helpers carry their kernel's very features, so that
+   they stay with it in the C unit under the LLVM backend, and what gcc
+   would not inline is written in the kernels. On an AMD Ryzen AI Max+
+   395, AES-128 CTR over 1 MiB runs at 24 to 28 GB/s on the 512-bit
+   kernel under gcc, clang and the LLVM backend, against 2.4 GB/s on
+   AES-NI, and AES-128-GCM seal at 7.6 GB/s at 16 KiB, against 1.7 on
+   the 128-bit kernels, with OpenSSL's stitched 512-bit path 3.3 times
+   ahead where it was 15.7 (bench/RESULTS.md, "AES-GCM on 512-bit
+   registers"). Not in this step: the stitching of step 9, and the copies
+   `seal` makes of the message, which bound it from 1 MiB up.
+9. **Stitching.** CTR and GHASH in one loop over the wide registers, as
+   OpenSSL does. Measured in bench/RESULTS.md against OpenSSL on the
+   same machine.
+
+   *Done.* The wide kernels of step 8 are std/crypto/internal/aesgcm_hw
+   now, with the stitched one, so that std/crypto/aes's CTR and
+   std/crypto/aesgcm's seal, open and GHASH share them without a public
+   API, as the user chose on #456: an internal package, which only
+   std/crypto and below may import. It expands its own round keys from
+   the key, the FIPS 197 expansion with AESKEYGENASSIST's S-box, so
+   neither package reads the other's; `keys` and `powers` make opaque
+   `Keys` and `Powers`, None without the instructions, and `reduce`,
+   the end of every GHASH of std, is its. `seal512` encrypts sixteen
+   counter blocks a turn and, between the first four rounds, multiplies
+   the sixteen ciphertext blocks before them by H^16 down to H, then
+   reduces once, so that the AES and the carry-less units work at
+   once; it stops before the low 32 bits of GCM's counter would wrap,
+   and the reduction and the appends are written in it, four groups to
+   an append, since a call costs a `vzeroupper`. aesgcm's `seal` from
+   256 bytes up encrypts the tag's mask block alone and writes the
+   ciphertext straight into its result, which the tag ends, where it
+   copied the message twice; below that, one pass of CTR over the zero
+   block and the message is still cheaper. `open` keeps its two passes,
+   GHASH over the ciphertext and then CTR, each on the wide kernels, so
+   that nothing is decrypted before the tag is checked. Tested by
+   aesgcm_hw's own tests, the key expansion against FIPS 197's appendix
+   A in every lane and the stitched seal against `ctr` then `ghash` at
+   every number of groups to eight; by aesgcm's
+   `seal_agrees_with_two_passes`, the seal against the construction it
+   replaced at 46 lengths to 1,100 bytes, four lengths of associated
+   data, both kinds of nonce and the three key sizes, and
+   `seal_stops_where_the_counter_wraps`; the stitched kernel without
+   the fold of the state fails them; under `TestCpuKernels` with
+   `-avx512` and `none` too; and by `TestWideKernelsRegisters`, which
+   finds `seal512`'s VAESENC and VPCLMULQDQ on zmm registers. AES-128-GCM
+   seal runs at 8.0 GB/s at 16 KiB under gcc and 9.5 under the LLVM
+   backend, from 7.6 and 7.5, and at 5.1 and 5.7 GB/s at 1 MiB, from 4.0
+   and 2.1, with OpenSSL 3.3 times ahead at 16 KiB and 5.3 to 5.9 at
+   1 MiB (bench/RESULTS.md, "AES-GCM stitched").
+10. **SHA-512 on Intel.** VSHA512RNDS2, once an intrinsic or the inline
+   assembly of #64 can reach it, tested as step 7.
+
 ## Open questions
 
-- **The wide instructions.** VAES and VPCLMULQDQ do four blocks per
-  instruction on 512-bit registers, which is how OpenSSL's newest
-  AES-GCM path is twice its 128-bit one. They need `Simd[u8, 64]`
-  lowered to one register, which docs/simd.md step 6's `-cpu` levels
-  give, and an AVX-512 frequency story per core. Worth a step after
-  step 6 if the numbers of step 2 ask for it.
+- **The wide instructions.** *Settled by #456, step 8:* VAES and
+  VPCLMULQDQ on 256- and 512-bit registers, as three features of their
+  own, `vaes`, `vclmul` and `avx512`, each kernel asking for what it
+  uses, the wider chosen first where the CPU has both. `Simd[u8, 64]`
+  needed nothing new: a `@cpu` function is compiled with its features as
+  the C compiler's target, which makes a 64-byte vector one register.
+  The frequency story is the CPU's: no core this was measured on slows
+  for them, and a program that wants none of it says `DEOX_CPU=-avx512`.
 - **Stitching.** AES-GCM interleaves the AES rounds of one group of
   blocks with the GHASH of the previous one, which is where OpenSSL's
   last factor of two lies. It is a kernel to write, not a language

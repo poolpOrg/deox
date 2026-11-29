@@ -274,12 +274,12 @@ import &quot;crypto/subtle&quot;</pre><p class="src">Source: <a href="docs/imple
   </ul>
   <h3 class="ph">On the roadmap</h3>
   <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/456">#456</a> AES-GCM on VAES and VPCLMULQDQ, 512 bits at a time, and SHA-512 on Intel's instructions; AES, GHASH, SHA-1 and SHA-256 run on the CPU's instructions today, SHA-512 and SHA-3 on ARMv8.2's, and <code>DEOX_CPU</code> turns them off.</li>
+<li><a href="https://github.com/poolpOrg/deox/issues/456">#456</a> AES-GCM's two passes stitched into one loop, and SHA-512 on Intel's instructions; AES and GHASH run on 512-bit registers today, SHA-1 and SHA-256 on the CPU's instructions, SHA-512 and SHA-3 on ARMv8.2's, and <code>DEOX_CPU</code> turns them off.</li>
 <li><a href="docs/threat-model.html#the-audit">docs/threat-model.md</a> An audit, which has not been done; the threat model it would start from is written.</li>
 <li><a href="docs/secrets.html#open-questions">docs/secrets.md</a> Secrets in <code>Simd</code> lanes, for ChaCha20's four-block path, which declassifies its state there today.</li>
   </ul>
   
-  <p class="notfit"><b>Not yet a fit if</b> you need audited implementations: none is, though <a href="docs/threat-model.html">the threat model</a> says what an auditor would check and std/crypto is fuzzed every week. Or AES-GCM at OpenSSL's speed: on AES-NI and PCLMULQDQ it is eight to ten times the portable code, and OpenSSL's wider path is still twenty times ahead at 1 MiB (<a href="https://github.com/poolpOrg/deox/issues/456">#456</a>). <code>mlkem</code> and <code>mldsa</code>, at their three parameter sets each, are held to constant time by the checker and timed by <code>@ct_test</code>, and <code>tls</code> asks for X25519MLKEM768 by name and says which group it used.</p>
+  <p class="notfit"><b>Not yet a fit if</b> you need audited implementations: none is, though <a href="docs/threat-model.html">the threat model</a> says what an auditor would check and std/crypto is fuzzed every week. Or AES-GCM at OpenSSL's speed: on VAES and VPCLMULQDQ a seal of 16 KiB is 7.6 GB/s, and OpenSSL, which stitches its two passes into one, is still 3.3 times ahead, 7 times at 1 MiB (<a href="https://github.com/poolpOrg/deox/issues/456">#456</a>). <code>mlkem</code> and <code>mldsa</code>, at their three parameter sets each, are held to constant time by the checker and timed by <code>@ct_test</code>, and <code>tls</code> asks for X25519MLKEM768 by name and says which group it used.</p>
   <p class="starthere"><b>Start here:</b> <a href="examples/sum.dx.html">examples/sum.dx: SHA-256 or BLAKE3 over a tree of files, hashed by a pool of tasks</a></p>
   <p class="back"><a href="#who">↑ All personas</a></p>
 </section>
