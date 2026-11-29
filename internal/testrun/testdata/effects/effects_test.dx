@@ -1,0 +1,27 @@
+// The sanitizer of deox test -effects (docs/effects.md, step 5), run
+// against a copy of std/prelude that declares List.push @noalloc, which
+// it is not: a push may grow the list. The checker trusts the
+// declaration and accepts fill; at run time the push allocates under
+// fill's promise, and the run aborts naming the builtin that lied.
+
+@noalloc
+fn fill(xs: mut List[int]) {
+    xs.push(1)
+}
+
+@noalloc
+fn keep(xs: mut List[int]) -> bool {
+    if let Err(_) = xs.push_within(2) { return false }
+    return true
+}
+
+@test fn a_lying_builtin_aborts() {
+    let mut xs = List[int]()
+    fill(&xs)
+}
+
+@test fn an_honest_one_runs() {
+    let mut xs = List[int].with_capacity(4)
+    assert(keep(&xs))
+    assert(xs.len() == 1)
+}

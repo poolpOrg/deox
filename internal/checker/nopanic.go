@@ -328,7 +328,7 @@ func (e *effectsPass) noPanicReach(order []*effectFunc) {
 	var queue []*effectFunc
 	seen := map[*effectFunc]bool{}
 	for _, ef := range order {
-		if declaredEffects(ef.fd.decl.Attrs)&NoPanic != 0 && ef.keeps&NoPanic != 0 {
+		if DeclaredEffects(ef.fd.decl.Attrs)&NoPanic != 0 && ef.keeps&NoPanic != 0 {
 			seen[ef] = true
 			queue = append(queue, ef)
 		}

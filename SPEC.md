@@ -2253,7 +2253,8 @@ bound, or call a generic function, and what it reaches has no stack
 check of its own: it is entered through a check that the stack its
 whole chain may use, bounded from the source, is there, which a
 `@nopanic` caller does not repeat. The builtins that cannot panic are
-declared `@nopanic`.
+declared `@nopanic`. What the checker trusts, a builtin's or another
+package's declaration, `deox test -effects` checks at run time (§10).
 
 **`@realtime` is a checked promise for code with a deadline.** It
 implies the three others, and refuses, beyond them, what makes the
@@ -3955,6 +3956,21 @@ run. The same seed, test binary and inputs give the same run, so the
 command gives the same failure. A test's timeout is real time, a
 seed's run each. Benchmarks are not simulated, and neither are the
 tests of `-target wasi/wasm32` yet, where `-sched` is refused.
+
+`deox test -effects DIR` runs the tests under the sanitizer of the
+checked effects (§6.1), which checks at run time what the checker
+trusts: the declarations of builtins and of other packages. Every
+function and builtin declared with an effect is entered through a C
+entry that pushes what it declares, with its name, on the running
+task's stack of effects, and the runtime, compiled with `-DDX_EFFECTS`,
+aborts the test with `effects: NAME is @EFFECT, but it ...` naming the
+innermost function that declared the effect, when it allocates or frees
+under `@noalloc`, parks under `@noblock`, panics under `@nopanic`, or
+moves a shared count, calls C or writes to a file under `@realtime`.
+Under the LLVM backend a function declared with an effect is compiled
+by the C one, so that its entry is seen. A pass shows that no
+declaration lied on the paths the tests took. It does not combine with
+`-cover`, `-fuzz`, `-sched` or another target.
 
 A package may carry data files: `@embed("PATH")` before a package-level
 `let NAME: string` makes the contents of the file at PATH its value

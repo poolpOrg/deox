@@ -165,10 +165,20 @@ static inline void dx_xl_check(dx_hdr *h) {
 	if (__builtin_expect(h->xl != 0, 0)) dx_xl_panic();
 }
 
+/* The sanitizer of `deox test -effects` (docs/effects.md): a count
+ * moved atomically, on an object that has crossed a task, breaks
+ * @realtime. Nothing in a build without it. */
+#ifdef DX_EFFECTS
+void dx_fx_check(unsigned eff, const char *what);
+#define DX_FX_COUNT() dx_fx_check(8, "moves a shared count")
+#else
+#define DX_FX_COUNT() ((void)0)
+#endif
+
 static inline void dx_inc(dx_hdr *h) {
 	if (h->flags & DX_IMMORTAL) return;
 	if (__builtin_expect(h->flags & DX_SHARED, 0))
-		__atomic_fetch_add(&h->count, 1, __ATOMIC_RELAXED);
+		DX_FX_COUNT(), __atomic_fetch_add(&h->count, 1, __ATOMIC_RELAXED);
 	else
 		h->count++;
 }
@@ -177,7 +187,7 @@ static inline void dx_inc(dx_hdr *h) {
 static inline bool dx_dec(dx_hdr *h) {
 	if (h->flags & DX_IMMORTAL) return false;
 	if (__builtin_expect(h->flags & DX_SHARED, 0))
-		return __atomic_fetch_sub(&h->count, 1, __ATOMIC_ACQ_REL) == 1;
+		return DX_FX_COUNT(), __atomic_fetch_sub(&h->count, 1, __ATOMIC_ACQ_REL) == 1;
 	return --h->count == 0;
 }
 

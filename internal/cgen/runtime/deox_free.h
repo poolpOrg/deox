@@ -44,6 +44,9 @@ __attribute__((noreturn)) void dx_stack_overflow(void);
 /* The check before entering what a @nopanic function reaches, which
  * has none of its own (docs/effects.md): need bytes, with the margin
  * under them. */
+/* The sanitizer of deox test -effects is a hosted one. */
+#define DX_FX_ENTER(mask, name) ((void)0)
+#define DX_FX_LEAVE() ((void)0)
 #define DX_STACK_NEED(need) do { if (__builtin_expect((uintptr_t)__builtin_frame_address(0) < dx_stack_limit + DX_STACK_MARGIN + (need), 0)) dx_stack_overflow(); } while (0)
 
 #if defined(__clang__)

@@ -26,6 +26,10 @@ func (e *Error) Error() string { return e.Msg }
 
 // Gen holds the state of one generation.
 type Gen struct {
+	// effects builds for the sanitizer of `deox test -effects`
+	// (effects.go): every function declared with an effect is entered
+	// through a C entry that tells the runtime so.
+	effects bool
 	// fieldRounds names, for the handle of each fields[T] loop being
 	// unrolled, the field its round is about (reflect.go).
 	fieldRounds map[*types.Var]*fieldRound
@@ -352,8 +356,9 @@ func newGen(info *checker.Info) *Gen {
 	return g
 }
 
-func generate(info *checker.Info, tests bool, cov *coverPlan) (string, error) {
+func generate(info *checker.Info, tests bool, cov *coverPlan, effects ...bool) (string, error) {
 	g := newGen(info)
+	g.effects = len(effects) > 0 && effects[0]
 	g.cov = cov.unit(nil)
 	if g.main == nil {
 		return "", &Error{"no main package"}
@@ -2203,12 +2208,19 @@ func (g *Gen) emitFunc(inst *fnInst) {
 		g.endOfValueFn(sig)
 	}
 	g.fn = nil
-	if fs.noPanic {
+	if mask := g.fxMask(inst.fn); fs.noPanic || mask != 0 {
+		// A body behind an entry: for the check of a @nopanic chain's
+		// stack (nopanic.go), for the sanitizer's push of the effects
+		// (effects.go), or both.
 		header := g.signatureC(inst)
-		body := noPanicBody(header, inst)
+		suffix, need := "_fx", 0
+		if fs.noPanic {
+			suffix, need = "_np", g.noPanicNeed(inst.fn)
+		}
+		body := bodyHeader(header, inst, suffix)
 		fmt.Fprintf(&g.protos, "%s;\n", body)
 		g.funcs.WriteString(g.assemble(body, fs, inst.name))
-		g.funcs.WriteString(g.noPanicEntryC(inst, header))
+		g.funcs.WriteString(g.entryC(inst, header, suffix, need, mask))
 		return
 	}
 	fs.prologue = g.replSlot(inst)
