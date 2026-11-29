@@ -962,6 +962,15 @@ extern "c" fn qsort(base: *ffi.c_void, n: size, width: size,
 unsafe { qsort(ffi.as_void[ffi.c_int](&xs[0]), 5, 4, compare) }
 ```
 
+The type may carry effects, written before `extern`: a call through a
+value of `@noblock extern "c" fn(...)` keeps `@noblock`, and a function
+converted to the type must keep it (SPEC §6.1). A named type over one
+takes a function by name as the type itself does.
+
+```
+type NewStringUTF = @noblock extern "c" fn(*ffi.c_void, *ffi.c_char) -> *ffi.c_void
+```
+
 Device registers and memory shared with another processor are reached
 through `volatile` and `atomic`, in `unsafe` (SPEC §2.7). The order of an
 atomic is written at the call, as a variant of `atomic.Order`.
@@ -1299,6 +1308,7 @@ struct User { @tag("json", "id") id: int }    // data on a field, for reflective
 @clones("x86-64-v3") fn dot(xs: []f32, ys: []f32) -> f32 { }  // also compiled for that level, the copy run chosen at start (docs/simd.md)
 @cpu("aes", "clmul") fn seal_blocks(...) { }  // compiled for those CPU features, in a file for one architecture (docs/hwcrypto.md)
 interface Filter { @noblock fn run(mut, buf: mut []f32) }  // promised on the interface, for every type that claims it
+type Hook = @noblock extern "c" fn(*ffi.c_void)  // promised on a C function pointer type, for every function converted to it (§12)
 
 @build(os == "openbsd" || arch == "arm64")   // file-level build condition, above the first declaration
 ```
@@ -1439,6 +1449,15 @@ the invocation's index, `i: size`: `gpu.Device.run(saxpy, n, a, xs,
 `gpu.Buffer[T]` and a `mut []T` one `&b` of one (SPEC §6.5). The checker
 holds it, and what it calls, to what a device runs, and writes its
 `mut []T` parameters at `ys[i]` alone or through `std/gpu`'s atomics.
+`@kernel(workgroup: 64)` runs its invocations in groups of 64, and a
+parameter written `tile: shared [64]f32` is the group's memory, which
+`run` takes no argument for. `shared` is a word only there, before an
+array type, after a parameter's colon; `gpu.barrier()` and
+`gpu.local_index()` go with it (SPEC §6.5).
+
+```
+@kernel(workgroup: 64) fn sums(i: size, xs: []f32, out: mut []f32, tile: shared [64]f32) { }
+```
 
 The set is closed: unknown attributes are errors, and new ones are added
 to this document, not invented in code. An attribute before a

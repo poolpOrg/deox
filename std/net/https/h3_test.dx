@@ -1,0 +1,102 @@
+// HTTP/3 beside HTTP/1.1 and HTTP/2: one server and one handler for
+// all three on one port, the Alt-Svc that says so, a client that takes
+// it, and one that goes back to TCP when UDP goes nowhere.
+import "crypto/tls"
+import "crypto/x509"
+import "net"
+import "net/http"
+import "net/http3"
+import "net/quic"
+import "os"
+import "time"
+
+fn serve_all_task(l: own tls.Listener, q: own quic.Listener, h: own Versions) {
+    discard serve_all(l, q, h)
+}
+
+@test fn one_server_answers_http1_http2_and_http3() -> Result[(), Error] {
+    let dir = pki() or return Ok
+    let cfg = tls.server_config(dir + "/server.pem", dir + "/server.key")
+    let l = listen("127.0.0.1:0", cfg)?
+    let port = port_of(l.addr())
+    let q = listen_quic(f"127.0.0.1:{port}", cfg)?
+    let site = Versions{ arrived: chan int(64), release: chan ()() }
+    spawn serve_all_task(l, q, site.copy())
+    let base = f"https://localhost:{port}"
+
+    // HTTP/1.1, told where HTTP/3 is.
+    let mut old = tls.config()
+    old.roots_file = dir + "/ca.pem"
+    old.alpn.push("http/1.1")
+    let h1 = client_with(old)?
+    let r1 = h1.get(base + "/")?
+    assert(r1.body == f"HTTP/1.1 GET localhost:{port} []", r1.body)
+    assert(r1.headers.get("Alt-Svc") == Some(f"h3=\":{port}\"; ma=86400"), r1.headers.get("Alt-Svc") or "no Alt-Svc")
+
+    // The default client: HTTP/2 first, which says where HTTP/3 is, and
+    // HTTP/3 from then on, with nothing in the calls to say so.
+    let c = trusting(dir)?
+    assert(c.get(base + "/")?.body == f"HTTP/2 GET localhost:{port} []", "the first request over HTTP/2")
+    assert(c.get(base + "/")?.body == f"HTTP/3 GET localhost:{port} []", "the next over HTTP/3")
+    assert(c.post(base + "/", "text/plain", "over three")?.body == f"HTTP/3 POST localhost:{port} [over three]", "a POST over HTTP/3")
+    let trailed = c.get(base + "/trailers")?
+    assert((trailed.trailers.get("x-proto") or "-") == "HTTP/3", "trailers over HTTP/3")
+    c.close()
+
+    // http3's own client, on the same port over UDP.
+    let mut qc = quic.config(http3.alpn())
+    qc.name = "localhost"
+    let mut roots = x509.pool()
+    discard roots.add_pem(os.read_file(dir + "/ca.pem") or panic("the CA"))
+    qc.roots = roots
+    let cc = match http3.dial(f"127.0.0.1:{port}", qc) {
+        Ok(cc) => cc
+        Err(e) => return Err(Http3(err: e))
+    }
+    let r3 = match cc.send(http.request("GET", base + "/", "") or panic("a request")) {
+        Ok(r)  => r
+        Err(e) => return Err(Http3(err: e))
+    }
+    assert(r3.body == f"HTTP/3 GET localhost:{port} []" && r3.headers.get("Alt-Svc") == None, "HTTP/3 has no Alt-Svc of its own")
+    cc.close()
+    return Ok
+}
+
+fn serve_alt(l: own tls.Listener, h: own AltSvc[Versions]) {
+    discard serve(l, h)
+}
+
+@test fn a_client_goes_back_to_tcp_when_udp_goes_nowhere() -> Result[(), Error] {
+    let dir = pki() or return Ok
+    let cfg = tls.server_config(dir + "/server.pem", dir + "/server.key")
+    let l = listen("127.0.0.1:0", cfg)?
+    let port = port_of(l.addr())
+    // A UDP socket that takes every datagram and answers none, which the
+    // server's Alt-Svc names: what a network that drops UDP looks like.
+    let hole = net.bind_udp("127.0.0.1:0") or panic("a UDP socket")
+    let site = Versions{ arrived: chan int(64), release: chan ()() }
+    let alt = AltSvc[Versions]{ inner: site.copy(), value: alt_svc_value(hole.addr()) }
+    spawn serve_alt(l, alt)
+    let base = f"https://localhost:{port}"
+    let mut c = trusting(dir)?
+    c.http3_timeout = 300 * time.millisecond
+    assert(c.get(base + "/")?.body == f"HTTP/2 GET localhost:{port} []", "the first request over HTTP/2")
+    // The next tries HTTP/3, waits out the handshake, and goes over TCP.
+    let t0 = time.now()
+    assert(c.get(base + "/")?.body == f"HTTP/2 GET localhost:{port} []", "over HTTP/2 after HTTP/3 failed")
+    assert(time.now() - t0 >= 300000000, "after the handshake's timeout")
+    // And HTTP/3 is not tried again while the advertisement holds.
+    let t1 = time.now()
+    assert(c.get(base + "/")?.body == f"HTTP/2 GET localhost:{port} []", "straight over HTTP/2")
+    assert(time.now() - t1 < 300000000, "without waiting again")
+    c.close()
+    discard hole
+    return Ok
+}
+
+@test fn alt_svc_values_are_read() {
+    assert(parse_alt_svc("h3=\":443\"; ma=3600") == Some((":443", 3600)), "a port and a lifetime")
+    assert(parse_alt_svc("h2=\"alt.example:443\", h3=\"alt.example:8443\"") == Some(("alt.example:8443", 86400)), "the h3 one, with the default lifetime")
+    assert(parse_alt_svc("clear") == Some(("", 0)), "clear")
+    assert(parse_alt_svc("h2=\":443\"") == None, "no h3")
+}

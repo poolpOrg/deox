@@ -209,6 +209,16 @@ func TestWindowsExamples(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if name == mobileExample {
+				// A phone's library, which a Windows host links as an archive.
+				cmd := exec.Command(bin, "build", "-buildmode=c-archive", "-target", "windows/amd64", "-o", filepath.Join(t.TempDir(), "libgreet.a"), mobileLibrary(t))
+				cmd.Env = append(os.Environ(), "DEOX_CACHE="+cache, "DEOX_STD="+std, "CC=")
+				if msg, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("deox build -buildmode=c-archive -target windows/amd64 %s: %v\n%s", name, err, firstLines(string(msg), 30))
+				}
+				built.Add(1)
+				return
+			}
 			libs := exampleLibs(t, std, src)
 			if len(libs) > 0 && !mingwLinks(t, cc, libs) {
 				t.Skipf("links %v, which this machine has no Windows build of", libs)

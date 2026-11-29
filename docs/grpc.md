@@ -479,6 +479,44 @@ Each step is one pull request with its own tests.
    `empty_stream`, `cancel_after_begin`, `cancel_after_first_response`
    and `timeout_on_sleeping_server`, and no task left behind after a
    cancelled call (`TestTimeoutsLeaveNothing` is the model).
+
+   *Done,* in deox-grpc (the `streaming` branch). A service's `call`
+   now takes a `grpc.ServerStream`, the encoded messages of one call
+   each way, in place of the request's message, and returns how the
+   call ended. Each arm hands the stream to `unary_call`,
+   `server_stream_call`, `client_stream_call` or `bidi_call`, which
+   decode into `Recv[T]` and encode from `Send[T]`. Both copy and cross
+   tasks, every copy the same stream. A bidirectional method that reads
+   and writes at once reads in a task of its own, in a `task.scope`,
+   so that no task outlives its call. `grpc.serve` runs a service as an
+   `http2.StreamHandler` (step 4), so that messages go each way as they
+   are made, with the status in trailers given at the end
+   (`http.streaming_trailed`). `grpc.serve_tls` still runs it as an
+   `http.Handler` over `https`, which reads a request whole and sends a
+   response whole: every kind of call works there, but a message is not
+   answered while the next is on its way. On the client, `grpc.stream`
+   and `grpc.server_stream` open a `ClientStream`, whose requests go
+   out through `http.streaming_request` while its replies are read.
+   `cancel()` resets the stream with CANCEL, after which every send and
+   receive on either side is CANCELLED. A deadline ends the call with
+   DEADLINE_EXCEEDED on both sides, whatever its handler is doing.
+   Tested by `grpc/stream_test.dx`: replies streamed and held at the
+   window, a mebibyte of requests in a thousand messages, an empty
+   stream, ping-pong, cancellation before anything was sent and after
+   the first reply of a server that would send for ever, a deadline
+   mid-stream and on a sleeping server, then a unary call on the same
+   connection. After each one, the server's count of live calls goes
+   back to zero, which is this module's form of
+   `TestTimeoutsLeaveNothing`. `interop/interop_test.dx` runs every
+   interop case, unary and streaming, between the module's own client
+   and server. `scripts/interop.sh` runs grpc-go v1.67.1's fourteen
+   cases (step 3's unary ones, `unimplemented_service`, and this step's
+   seven) both ways, and all of them pass, including
+   `status_code_and_message` and `custom_metadata` from grpc-go's
+   client, whose second halves are streams. The test that died without output, in about one run in
+   thirty, was the `sync.Mutex` sharing bug that #422 fixed: the heap
+   was corrupted. On a deox with the fix it passes 60 runs out of 60,
+   and 15 out of 15 under ASan and UBSan.
 6. **The generator.** proto3 to `.dx`: messages, enums, nested types,
    `oneof` as optional fields, services with their client and
    registration, well-known types (`Timestamp`, `Duration`, `Empty`)

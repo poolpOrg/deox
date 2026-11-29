@@ -9,7 +9,7 @@
 //   unsafe { dev.run_spirv(&code[0], code.len(), "main", 4, xs.binding(), ys.binding())? }
 //   print(f"{ys.read()?.len()}")
 //
-// A kernel is a function marked @kernel, which run calls once an
+// A kernel is a function marked `@kernel`, which run calls once an
 // invocation, with the invocation's index first (SPEC §6.5):
 //
 //   @kernel fn saxpy(i: size, a: f32, xs: []f32, ys: mut []f32) {
@@ -325,12 +325,13 @@ fn (d: Device) is_cpu() -> bool {
 
 // What run does on a Vulkan device with a kernel the compiler wrote
 // SPIR-V for (internal/gpugen): the module's words, the bytes of the
-// argument buffer, n invocations of 64 a workgroup, the kernel's
-// buffers, and the message of each of its checks. The status buffer is
+// argument buffer, n invocations in workgroups of local (64 when the
+// kernel names none, as 0 says), the kernel's buffers, and the
+// message of each of its checks. The status buffer is
 // binding 0 and the arguments binding 1; when a check failed, its site
 // and the invocation are in the status, and the program panics with
 // them, as the check would have on the processor.
-fn (d: Device) kernel_dispatch(code: *u32, words: size, args: *u8, nargs: size, n: size, buffers: []Binding, sites: []string, floats: bool, float64: bool) -> Result[(), Error] {
+fn (d: Device) kernel_dispatch(code: *u32, words: size, args: *u8, nargs: size, n: size, buffers: []Binding, sites: []string, floats: bool, float64: bool, local: size) -> Result[(), Error] {
     if floats && !d.core.flushing {
         return Err(Error.Unsupported(why: "a kernel on floats runs on a device opened with gpu.open_flushing(), which accepts that the device may flush a subnormal float to zero; gpu.cpu() runs it as the processor does"))
     }
@@ -340,10 +341,12 @@ fn (d: Device) kernel_dispatch(code: *u32, words: size, args: *u8, nargs: size, 
     if !d.core.int64 {
         return Err(Error.Unsupported(why: f"{d.core.name} has no 64-bit integers (shaderInt64), and a kernel's index is a size: run it on gpu.cpu()"))
     }
+    if local > 0 && n % local != 0 { return d.kernel_uneven(n, local) }
     if n == 0 { return Ok(()) }
-    let groups = (n + 63) / 64
+    let group: size = if local > 0 { local } else { 64 }
+    let groups = (n + group - 1) / group
     if groups > 65535 {
-        return Err(Error.Unsupported(why: f"{n} invocations are more than the 65535 workgroups of 64 a device is sure to run: split the dispatch"))
+        return Err(Error.Unsupported(why: f"{n} invocations are more than the 65535 workgroups of {group} a device is sure to run: split the dispatch"))
     }
     let status = d.zeroed[u32](4)?
     let argbuf = d.zeroed[u8](nargs)?
@@ -365,13 +368,19 @@ fn (d: Device) kernel_dispatch(code: *u32, words: size, args: *u8, nargs: size, 
     return Ok(())
 }
 
+// What run does with a `@kernel(workgroup: local)` given n invocations
+// that do not make whole groups.
+fn (d: Device) kernel_uneven(n: size, local: size) -> Result[(), Error] {
+    return Err(Error.Unsupported(why: f"run's kernel runs in workgroups of {local}, and {n} invocations are not a whole number of them: round n up to a multiple of {local}, and have the invocations past the end do nothing but reach the barriers"))
+}
+
 // What run does on a Vulkan device with a kernel the compiler cannot
 // write SPIR-V for yet: why not.
 fn (d: Device) kernel_unsupported(why: string) -> Result[(), Error] {
     return Err(Error.Unsupported(why: why.copy()))
 }
 
-/// Runs kernel, a function marked @kernel, n times, each invocation
+/// Runs kernel, a function marked `@kernel`, n times, each invocation
 /// with its index first, and waits for the last. The arguments after n
 /// are the kernel's after the index: a number, a bool or a @c struct
 /// as itself, a []T parameter a Buffer[T], a mut []T one &b of a
@@ -785,3 +794,25 @@ pub fn (d: Device) run_spirv(code: *u32, words: size, entry: string, groups: u32
 @noalloc @noblock @builtin pub fn atomic_load[T: numeric](xs: mut []T, k: size) -> T
 /// v into xs[k].
 @noalloc @noblock @builtin pub fn atomic_store[T: numeric](xs: mut []T, k: size, v: T)
+
+// ---------------------------------------------------------------------
+// Workgroups
+
+// A `@kernel(workgroup: N)` runs its invocations in groups of N, which n
+// is a multiple of: invocation i is the (i % N)-th of the group i / N.
+// A parameter tile: shared [N]T is the group's memory, zero when the
+// group starts, which run takes no argument for. Between two barriers
+// an invocation writes it only at tile[gpu.local_index()], and reads
+// any element. These are called in the kernel's own body (SPEC §6.5).
+
+/// The invocation's place in its group: from 0 to N - 1.
+@noalloc @nopanic @noblock @builtin pub fn local_index() -> size
+/// The group's number: from 0 to n / N - 1.
+@noalloc @nopanic @noblock @builtin pub fn group_index() -> size
+/// Waits until every invocation of the group is here, and makes what
+/// each wrote to its shared parameters before it visible to all after
+/// it. Every invocation reaches each barrier: one is written at the
+/// top level of the kernel, or in for loops over ranges of the group's
+/// own bounds. On gpu.cpu() the group's invocations run as tasks, each
+/// to the barrier, then each on to the next.
+@noalloc @nopanic @builtin pub fn barrier()

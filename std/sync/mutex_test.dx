@@ -76,3 +76,36 @@ fn hog(cell: own Mutex[u64], over: own AtomicInt, done: own WaitGroup) {
     done.wait()
     assert(longest < 250 * time.millisecond, f"waited {longest.format()} for a lock three tasks keep taking")
 }
+
+fn write_names(names: own Mutex[List[string]], rounds: int, done: own WaitGroup) {
+    for i in 0..rounds {
+        // A string made by this task, which others copy out.
+        let s = f"name number {i} made by the writer"
+        names.lock(fn(l) {
+            l.push(s.copy())
+            if l.len() > 8 { discard l.remove(0) }
+        })
+    }
+    done.done()
+}
+
+fn copy_names(names: own Mutex[List[string]], rounds: int, done: own WaitGroup) {
+    for _ in 0..rounds {
+        // Copied out under the lock, dropped outside it.
+        let got = names.get(fn(l) -> List[string] { return l.copy() })
+        assert(got.len() <= 8, "at most eight names")
+    }
+    done.done()
+}
+
+// What one task leaves in a lock and another copies out is counted by
+// both: its counts are atomic, or the two tasks' updates race and the
+// string is freed while a copy holds it.
+@test fn strings_left_in_a_lock_are_shared() {
+    let names = mutex(List[string]())
+    let done = wait_group()
+    done.add(5)
+    spawn write_names(names.copy(), 20000, done.copy())
+    for _ in 0..4 { spawn copy_names(names.copy(), 20000, done.copy()) }
+    done.wait()
+}

@@ -1,0 +1,63 @@
+// jni: the few functions of a JNIEnv that greet's exports call, from
+// deoxlang through the environment's function table, with no C between
+// them (docs/mobile.md, "The sample apps").
+//
+// A JNIEnv * points at a pointer to the table, jni.h's
+// JNINativeInterface_, whose slots are C function pointers. An
+// environment is its thread's: what calls these must run on the thread
+// Java called it on, which a @noblock export does.
+import "ffi"
+
+/// A JNIEnv *, as a native method is given it.
+pub struct Env {
+    p: *ffi.c_void
+}
+
+/// The environment at p.
+@noblock
+pub fn env(p: *ffi.c_void) -> Env {
+    return Env{ p: p }
+}
+
+// The table as far as the slots this package calls, 167 to 170. None
+// of them waits for another thread, so each is declared @noblock, and
+// what calls them may be too (docs/effects.md).
+@c struct Table {
+    before: [167]*ffi.c_void
+    new_string_utf: @noblock extern "c" fn(*ffi.c_void, *ffi.c_char) -> *ffi.c_void
+    get_string_utf_length: @noblock extern "c" fn(*ffi.c_void, *ffi.c_void) -> i32
+    get_string_utf_chars: @noblock extern "c" fn(*ffi.c_void, *ffi.c_void, *mut u8) -> *ffi.c_void
+    release_string_utf_chars: @noblock extern "c" fn(*ffi.c_void, *ffi.c_void, *ffi.c_void)
+}
+
+@noblock
+fn (e: Env) table() -> *mut Table {
+    unsafe {
+        return ffi.as_ptr[Table](*ffi.as_ptr[*ffi.c_void](e.p))
+    }
+}
+
+/// The jstring s as a string: its bytes in Java's modified UTF-8,
+/// which is UTF-8 for any text without a NUL or a character beyond
+/// U+FFFF.
+@noblock
+pub fn (e: Env) string(s: *ffi.c_void) -> string {
+    unsafe {
+        let t = e.table()
+        let n = (*t).get_string_utf_length(e.p, s)
+        let p = (*t).get_string_utf_chars(e.p, s, ffi.ptr_at[u8](0))
+        let out = ffi.string_from(p, n as size)
+        (*t).release_string_utf_chars(e.p, s, p)
+        return out
+    }
+}
+
+/// A new jstring holding s, a local reference Java frees when the
+/// native method returns.
+@noblock
+pub fn (e: Env) new_string(s: string) -> *ffi.c_void {
+    unsafe {
+        let c = ffi.to_cstring(s)
+        return (*e.table()).new_string_utf(e.p, c.ptr())
+    }
+}

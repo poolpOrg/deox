@@ -66,6 +66,8 @@ const (
 	opUDiv                  = 134
 	opSDiv                  = 135
 	opUMod                  = 137
+	opTypeArray             = 28
+	opControlBarrier        = 224
 	opSRem                  = 138
 	opIAddCarry             = 149
 	opISubBorrow            = 150
@@ -110,6 +112,7 @@ const (
 	glslSqrt = 31
 
 	storageInput         = 1
+	storageWorkgroup     = 4
 	storagePrivate       = 6
 	storageFunction      = 7
 	storageStorageBuffer = 12
@@ -127,6 +130,10 @@ const (
 	execGLCompute             = 5
 	modeLocalSize             = 17
 	scopeDevice               = 1
+	scopeWorkgroup            = 2
+	// AcquireRelease | WorkgroupMemory: a barrier's writes to the
+	// group's memory before it are seen after it.
+	semanticsGroup = 0x8 | 0x100
 )
 
 // module is a SPIR-V module being written: its sections, each a list of
