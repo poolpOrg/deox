@@ -95,6 +95,19 @@ pub struct Cipher {
     // the CPU's carry-less multiplication where it has one
     // (ghash_amd64.dx, ghash_arm64.dx), and zeros where it has not.
     hp: [4]Simd[u64, 2]
+    // H^16 down to H for the 512- and 256-bit carry-less
+    // multiplication where the CPU has it (ghash_amd64.dx, #456), on
+    // the heap so that a Cipher stays small in the frames that hold it.
+    wide: Option[ref Wide]
+}
+
+// The powers of H as the wide kernels take them: vector v of p512 holds
+// H^(16 - 4v) to H^(13 - 4v), and of p256 H^(16 - 2v) and H^(15 - 2v),
+// each as its high word and then its low one, the order a block's bytes
+// read as two big-endian words without moving them.
+struct Wide {
+    p512: [4]Simd[u64, 8]
+    p256: [8]Simd[u64, 4]
 }
 
 fn convert[T](r: own Result[T, aes.Error]) -> Result[T, aead.Error] {
@@ -169,7 +182,7 @@ pub fn new(key: string) -> Result[Cipher, aead.Error] {
     let h0 = word(h, 8)
     let h0r = rev(h0)
     let h1r = rev(h1)
-    return Ok(Cipher{ block: block, h0: h0, h1: h1, h0r: h0r, h1r: h1r, h2: h0 ^ h1, h2r: h0r ^ h1r, hp: powers(h1, h0) })
+    return Ok(Cipher{ block: block, h0: h0, h1: h1, h0r: h0r, h1r: h1r, h2: h0 ^ h1, h2r: h0r ^ h1r, hp: powers(h1, h0), wide: powers_wide(h1, h0) })
 }
 
 // mix folds one block, given as two big-endian words, into the GHASH
@@ -227,7 +240,8 @@ fn (c: Cipher) absorb(y: mut [2]u64, data: string) {
     let n = data.len()
     let mut at: size = 0
     if clmul_hw() {
-        ghash_hw(c.hp, &y, data, 0, n / 16)
+        let wide = ghash_wide(c.wide, &y, data, 0, n / 16)
+        ghash_hw(c.hp, &y, data, 16 * wide, n / 16 - wide)
         at = n - n % 16
     }
     while n - at >= 16 {

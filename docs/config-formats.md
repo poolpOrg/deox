@@ -1,7 +1,8 @@
 # YAML and TOML: a design sketch
 
-Status: a sketch, not a decision. None of "How it would be built" is
-done. It says what `std/encoding/toml` and `std/encoding/yaml` read
+Status: a sketch, not a decision. Steps 1 and 2 of "How it would be
+built" are done, and step 2's *Done* paragraph says what was built and
+how it is tested; the rest is not implemented. It says what `std/encoding/toml` and `std/encoding/yaml` read
 and write, which part of YAML that is and why, where an error points,
 and how `@tag("toml", ...)` and `@tag("yaml", ...)` name a struct's
 fields, before either is written.
@@ -363,6 +364,39 @@ names its path, and the Writer knows that path.
 2. **`std/encoding/toml`:** parse, Value and its methods, encode,
    typed decode and encode, Datetime, the Writer, the vendored
    toml-test cases, a fuzz target.
+
+   *Done.* `std/encoding/toml` has `parse`, `Value` with `get`, `at`,
+   `len` and the `as_` methods, `Table` (`table()`, `insert`, `get`,
+   `keys`, `line`), `Datetime` of the four kinds, `encode` for a Value
+   or a Table, and `encode[T]`, `encode_to[T]`, `decode[T]` and
+   `from_value[T]` with the `Encode` and `Decode` interfaces and the
+   `Writer`. Where it differs from the sketch above:
+
+   - A Value does not carry a position for every node. A Table keeps
+     the line each of its keys is defined on (`Table.line`), and a
+     decode error gives the line of the key it names. So `Mismatch` is
+     `(path, line, msg)`, with the line 0 for a Value built by hand.
+   - `Value.encode` keeps the order of every key, not only within
+     the plain keys. A table's keys are written in order, and only
+     the tables and arrays of tables that end it get headers. A table
+     followed by a plain key is written inline, because a header would
+     move it after that key. A parsed document always has that shape,
+     so its tables keep their headers.
+   - A field that the tag leaves out, other than an Option or a List,
+     cannot be decoded, as with json.
+
+   It is tested by the 679 cases toml-test 2.2.0 lists for TOML 1.0.0
+   (205 valid, 474 invalid), vendored under
+   `std/encoding/toml/testdata/toml-test` with its licence
+   (`suite_test.dx`). Each valid case must parse to the value its
+   `.json` gives, and parse back to it from what `encode` writes. Each
+   invalid case must be refused. All 679 pass. `toml_test.dx` holds the
+   specification's examples, each invalid rule with its message, error
+   positions, the depth limit and the encoder's layout.
+   `typed_test.dx` reads a Cargo.toml into structs, writes it back
+   byte for byte, and checks each decode error's path and line. Two
+   fuzz targets check that `parse` never panics and that what `encode`
+   writes reads back to the same Value.
 3. **`std/encoding/yaml`:** the subset above, parse and parse_all,
    Mapping, aliases with their limit, encode, typed decode and encode,
    the vendored yaml-test-suite cases with the list left out, a fuzz
