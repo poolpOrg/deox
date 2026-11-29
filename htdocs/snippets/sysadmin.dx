@@ -14,6 +14,14 @@ fn head() -> Result[string, Error] {
     return Ok(out.stdout.copy())
 }
 
+// Command literals: split into words when built, each {x} exactly one
+// argument, whatever it holds. No shell runs.
+fn backup(out: string, dir: string, files: List[string]) -> Result[string, Error] {
+    cmd"tar -czf {out} -C {dir} {..files}".run()?
+    let head = cmd"git rev-parse --short HEAD".output()?
+    return Ok(head)
+}
+
 fn unpack(path: string) -> Result[(), Error] {
     let f = os.open(path)?
     let mut r = tar.reader(f)

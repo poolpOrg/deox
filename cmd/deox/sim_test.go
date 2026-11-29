@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -428,8 +429,13 @@ func TestSimStdNet(t *testing.T) {
 	for _, pkg := range []string{"net", "net/http"} {
 		t.Run(pkg, func(t *testing.T) {
 			t.Parallel()
-			cmd := exec.Command(driver(t), "test", "-sched=seeds:100", filepath.Join(std, pkg))
+			// A test that hangs holds every seed for the minutes of its
+			// own timeout: fail here first, with what passed so far.
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, driver(t), "test", "-sched=seeds:100", filepath.Join(std, pkg))
 			cmd.Env = append(os.Environ(), "DEOX_CACHE="+sharedCache(t), "DEOX_STD="+std, "DEOX_SCHED_SAVE=0")
+			cmd.WaitDelay = 10 * time.Second
 			out, err := cmd.CombinedOutput()
 			if err != nil || !strings.Contains(string(out), "ok: ") {
 				t.Errorf("std/%s under -sched=seeds:100: %v\n%s", pkg, err, out)
@@ -548,7 +554,10 @@ fn main() {
     print("after the dump")
 }
 `, false, []string{
-			"task dump: 2 tasks, 1 worker\n\ntask 1 (main) [runnable]:\n  at main.main\n\ntask 2 [sleep]:\n  at time.sleep\n",
+			// Which frames of the sleeper are left depends on the C
+			// compiler: napper and time.sleep end in a call, which gcc
+			// makes a jump, and clang may inline napper into its spawn.
+			"task dump: 2 tasks, 1 worker\n\ntask 1 (main) [runnable]:\n  at main.main\n\ntask 2 [sleep]:\n  at ",
 			"after the dump\n",
 		}},
 		{"host", `import "runtime/sim"

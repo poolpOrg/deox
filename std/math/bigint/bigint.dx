@@ -1,9 +1,10 @@
 // Integers of any size: Int, a sign and as many limbs of 64 bits as
 // the value needs.
 //
-//   let a = bigint.parse("123456789012345678901234567890")?
+//   let a: bigint.Int = 123456789012345678901234567890
+//   let p: bigint.Int = (1 << 255) - 19       // the prime of curve25519
 //   let b = bigint.from_int(42).pow(100)
-//   print(f"{a * b + bigint.one()}")
+//   print(f"{a * b + 1}")
 //   a.mod_pow(e, m)                      // a^e mod m
 //   a.is_prime()
 //
@@ -35,8 +36,14 @@
 // more than a multiplication of its size, so a long hostile text does
 // not cost its length squared; writing one in a base that is not a
 // power of two does cost the square of its length.
+//
+// A literal is an Int where one is wanted, and beside one in an
+// operator: the compiler converts it when the program is built, so
+// `n * 3 + 1` and `n == 0` read as written, and no literal parses at
+// run time.
 
 import "hash"
+import "literal"
 import "math"
 
 /// An integer of any size.
@@ -231,6 +238,15 @@ pub fn parse_base(s: string, base: int) -> Result[Int, Error] {
     let (chunk, per) = chunk_of(base as u64)
     let m = parse_digits(s, from, s.len(), base as u64, chunk, per)?
     return Ok(make(neg, m))
+}
+
+/// A literal of an Int, where one is wanted: `let p: Int = (1 << 255)
+/// - 19`. The compiler calls this when the program is built
+/// (docs/literals.md); an integer constant is any size, up to the 512
+/// bits a constant holds.
+pub fn Int.from_literal(lit: literal.Integer) -> Result[Int, Error] {
+    let x = parse(lit.digits)?
+    return Ok(if lit.neg { x.neg() } else { x })
 }
 
 /// The Int a decimal text names: an optional sign, then digits.

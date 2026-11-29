@@ -31,7 +31,7 @@ func TestFileSelectionMatrix(t *testing.T) {
 		t.Fatalf("the matrix has %d targets, of %d pairs", len(all), pairs)
 	}
 	for _, tg := range all {
-		for _, name := range []string{"a.dx", "snake_case.dx", "a_plan9.dx", "a_windows_386.dx"} {
+		for _, name := range []string{"a.dx", "snake_case.dx", "a_plan9.dx", "a_windows_ppc64.dx"} {
 			if !FileSelectedFor(tg, name) {
 				t.Errorf("%s: %s must be selected: it names no known platform", tg, name)
 			}
@@ -68,6 +68,16 @@ func TestFileSelectionMatrix(t *testing.T) {
 		if !FileSelectedFor(musl, "a_"+tg.OS+"_"+tg.Arch+".dx") {
 			t.Errorf("%s: the C library changed file selection", musl)
 		}
+	}
+	// The simulator builds ios's files and darwin's, and its own.
+	sim := target.Target{OS: "iossimulator", Arch: "arm64"}
+	for name, want := range map[string]bool{"a_darwin.dx": true, "a_ios.dx": true, "a_iossimulator.dx": true, "a_ios_arm64.dx": true, "a_darwin_arm64.dx": true, "a_linux.dx": false} {
+		if got := FileSelectedFor(sim, name); got != want {
+			t.Errorf("iossimulator/arm64: %s selected=%v, want %v", name, got, want)
+		}
+	}
+	if FileSelectedFor(target.Target{OS: "ios", Arch: "arm64"}, "a_iossimulator.dx") || FileSelectedFor(target.Target{OS: "darwin", Arch: "arm64"}, "a_ios.dx") {
+		t.Errorf("a device builds the simulator's files, or a Mac iOS's")
 	}
 	// What android is, spelt out.
 	for name, want := range map[string]bool{"a_linux.dx": true, "a_android.dx": true, "a_linux_arm64.dx": true, "a_android_arm64.dx": true, "a_linux_amd64.dx": false, "a_darwin.dx": false} {
@@ -139,6 +149,22 @@ func TestBuildConditionMatrix(t *testing.T) {
 			}
 		}
 	}
+	// What ios and its simulator are, spelt out.
+	for _, c := range []struct {
+		tg   string
+		want map[string]bool
+	}{
+		{"ios/arm64", map[string]bool{`os == "darwin"`: true, `os == "ios"`: true, `os == "iossimulator"`: false, `os != "darwin"`: false}},
+		{"iossimulator/arm64", map[string]bool{`os == "darwin"`: true, `os == "ios"`: true, `os == "iossimulator"`: true, `os == "ios" && os != "iossimulator"`: false}},
+		{"darwin/arm64", map[string]bool{`os == "darwin"`: true, `os == "ios"`: false, `os == "iossimulator"`: false}},
+	} {
+		tg, _ := target.Parse(c.tg)
+		for cond, want := range c.want {
+			if got, err := evalBuild(t, tg, cond); err != nil || got != want {
+				t.Errorf("%s: @build(%s) = %v (%v), want %v", tg, cond, got, err, want)
+			}
+		}
+	}
 	// What android is, spelt out.
 	android, linux := target.Target{OS: "android", Arch: "amd64"}, target.Target{OS: "linux", Arch: "amd64"}
 	for cond, want := range map[string][2]bool{
@@ -160,16 +186,16 @@ func TestBuildConditionMatrix(t *testing.T) {
 // reason, for every target alike, so a typo never silently drops a file.
 func TestBuildConditionErrors(t *testing.T) {
 	cases := map[string]string{
-		`os == "linx"`:                   `unknown operating system "linx"`,
-		`arch == "x86_64"`:               `unknown architecture "x86_64"`,
-		`libc == "musl"`:                 "unknown name libc",
-		`os == arch`:                     "not a build condition",
-		`os`:                             "not a build condition",
-		`"linux"`:                        "not a build condition",
-		`os < "linux"`:                   "not a build condition",
-		`true`:                           "not a build condition",
-		`os == "linux" || arch == "arm"`: `unknown architecture "arm"`,
-		`os == "darwin" && os == "beos"`: `unknown operating system "beos"`,
+		`os == "linx"`:                     `unknown operating system "linx"`,
+		`arch == "x86_64"`:                 `unknown architecture "x86_64"`,
+		`libc == "musl"`:                   "unknown name libc",
+		`os == arch`:                       "not a build condition",
+		`os`:                               "not a build condition",
+		`"linux"`:                          "not a build condition",
+		`os < "linux"`:                     "not a build condition",
+		`true`:                             "not a build condition",
+		`os == "linux" || arch == "sparc"`: `unknown architecture "sparc"`,
+		`os == "darwin" && os == "beos"`:   `unknown operating system "beos"`,
 	}
 	for _, tg := range target.All() {
 		for cond, want := range cases {

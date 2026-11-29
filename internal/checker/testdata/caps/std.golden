@@ -138,6 +138,10 @@ net/https.serve_ctx clock
 net/https.serve_fn clock
 net/quic.Handshake.feed random
 net/quic.client_handshake random
+net/quic.dial net random
+net/quic.dial_until net random
+net/quic.listen net random
+net/quic.load_server_config fs
 net/websocket.Conn.close random
 net/websocket.Conn.ping random
 net/websocket.Conn.read random

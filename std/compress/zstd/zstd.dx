@@ -949,6 +949,7 @@ pub struct Dict {
 }
 
 /// No dictionary: what decompress_with takes when there is none.
+@realtime
 pub fn no_dict() -> Dict {
     return Dict{ id: 0, content: "", start: tables(), formatted: false }
 }
@@ -957,6 +958,7 @@ pub fn no_dict() -> Dict {
 /// number (0xEC30A437) has an id, entropy tables and content, and
 /// Corrupt says what is wrong with them; anything else is content as
 /// it is.
+@noblock
 pub fn dict(data: string) -> Result[Dict, Error] {
     if data.len() < 8 || !strings.starts_with(data, "\x37\xa4\x30\xec") {
         return Ok(Dict{ id: 0, content: data.copy(), start: tables(), formatted: false })
@@ -1418,6 +1420,7 @@ pub fn (r: mut Reader[R]) read(max: size) -> Result[string, io.Error] {
 }
 
 /// Why the last read failed; empty when none has.
+@noblock
 pub fn (r: Reader[R]) failure() -> string {
     return r.why.copy()
 }

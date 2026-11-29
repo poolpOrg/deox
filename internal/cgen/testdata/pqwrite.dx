@@ -40,7 +40,11 @@ fn main() {
         })
     }
     let f = frame.from_rows[Row](rows) or panic("from_rows")
-    let codecs: [3](string, parquet.Codec) = [("plain", parquet.Codec.Plain), ("snappy", parquet.Codec.Snappy), ("zstd", parquet.Codec.Zstd)]
+    let codecs: [3](string, parquet.Codec) = [
+        ("plain", parquet.Codec.Plain),
+        ("snappy", parquet.Codec.Snappy),
+        ("zstd", parquet.Codec.Zstd),
+    ]
     for (name, codec) in codecs {
         let data = match f.to_parquet(codec) {
             Ok(d)  => d

@@ -54,6 +54,12 @@ func isTaskSpawn(fn *types.Func) bool {
 	return fn != nil && fn.Pkg != nil && fn.Pkg.Path == "task" && fn.Recv != nil && fn.Recv.Obj.Name() == "Scope" && fn.Name() == "start"
 }
 
+// isTaskLaunch reports whether fn is std/task's launch, which runs its
+// closure as a new task: what the closure captures crosses to it.
+func isTaskLaunch(fn *types.Func) bool {
+	return fn != nil && fn.Pkg != nil && fn.Pkg.Path == "task" && fn.Recv == nil && fn.Name() == "launch"
+}
+
 // unparenExpr strips the parentheses around an expression.
 func unparenExpr(e ast.Expr) ast.Expr {
 	for {

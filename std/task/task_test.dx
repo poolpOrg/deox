@@ -408,23 +408,24 @@ fn parked(n: sync.AtomicInt) -> Result[int, Fail] {
     // Outside a scope, task.context() is never done.
     let bg = context()
     assert(!bg.is_done() && bg.deadline() == None, "outside a scope")
-    let saw = sync.atomic(0)
+    // The task hands its context out: its own receive would be cut
+    // short when the scope is cancelled, maybe before the context hears
+    // of it, and its sleeps too, so it is waited on out here.
+    let mut got = List[Handle[ctxs.Context]]()
     with s = Scope[Fail].new() {
         s.within(20 * time.millisecond)
-        let n = saw.copy()
-        s.start(fn() -> Result[int, Fail] {
+        got.push(s.start(fn() -> Result[ctxs.Context, Fail] {
             let ctx = context()
             assert(ctx.deadline() != None, "the scope's deadline")
-            // A receive of the task's own is cut short when the scope
-            // is cancelled, which may be before the context hears of it:
-            // wait for the context itself.
-            while !ctx.is_done() { time.sleep(time.millisecond) }
-            n.add(1)
-            return Ok(0)
-        })
+            let _ = <-ctx.done()
+            return Ok(ctx)
+        }))
         discard s.wait()
     }
-    assert(saw.load() == 1, "the scope's context was done at its deadline")
+    let ctx0 = got.pop() or panic("the handle")
+    let scoped = ctx0.take()
+    let _ = <-scoped.done()
+    assert(scoped.is_done(), "the scope's context was done at its deadline")
 
     let ctx = ctxs.with_cancel(ctxs.background())
     with s = Scope[Fail].new() {

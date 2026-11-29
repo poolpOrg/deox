@@ -371,3 +371,61 @@ fn softmax_f64(xs: []f64, n: size) -> List[f64] {
     }
     return out
 }
+
+// --- f16 and bf16 ----------------------------------------------------
+//
+// A tensor of 16-bit floats is storage: its kernels widen it to f32
+// eight lanes at a time, which is exact, compute with the f32 kernels
+// above, and round the result back once, eight lanes at a time.
+
+fn widen_f16(xs: []f16) -> List[f32] {
+    let n = xs.len()
+    let mut out = List[f32].with_capacity(n)
+    for _ in 0..n { out.push(0.0) }
+    let mut i: size = 0
+    while i + 8 <= n {
+        (Simd[f16, 8].load(xs, i) as Simd[f32, 8]).store(&out[..], i)
+        i += 8
+    }
+    for j in i..n { out[j] = xs[j] as f32 }
+    return out
+}
+
+fn widen_bf16(xs: []bf16) -> List[f32] {
+    let n = xs.len()
+    let mut out = List[f32].with_capacity(n)
+    for _ in 0..n { out.push(0.0) }
+    let mut i: size = 0
+    while i + 8 <= n {
+        (Simd[bf16, 8].load(xs, i) as Simd[f32, 8]).store(&out[..], i)
+        i += 8
+    }
+    for j in i..n { out[j] = xs[j] as f32 }
+    return out
+}
+
+fn narrow_f16(xs: []f32) -> List[f16] {
+    let n = xs.len()
+    let mut out = List[f16].with_capacity(n)
+    for _ in 0..n { out.push(f16()) }
+    let mut i: size = 0
+    while i + 8 <= n {
+        (Simd[f32, 8].load(xs, i) as Simd[f16, 8]).store(&out[..], i)
+        i += 8
+    }
+    for j in i..n { out[j] = xs[j] as f16 }
+    return out
+}
+
+fn narrow_bf16(xs: []f32) -> List[bf16] {
+    let n = xs.len()
+    let mut out = List[bf16].with_capacity(n)
+    for _ in 0..n { out.push(bf16()) }
+    let mut i: size = 0
+    while i + 8 <= n {
+        (Simd[f32, 8].load(xs, i) as Simd[bf16, 8]).store(&out[..], i)
+        i += 8
+    }
+    for j in i..n { out[j] = xs[j] as bf16 }
+    return out
+}

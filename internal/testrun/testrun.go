@@ -76,8 +76,8 @@ type Options struct {
 	// Target is the platform the tests are built for: the host when
 	// zero, wasi/wasm32, whose module wasmtime runs ($DEOX_WASMTIME,
 	// else wasmtime on PATH), against the wasi-libc of Sysroot, or an
-	// android target, built with CC and CFlags and run through adb
-	// (android.go).
+	// android or iossimulator target, built with CC and CFlags and run
+	// through adb or simctl (device.go).
 	Target  target.Target
 	Sysroot string
 
@@ -175,12 +175,12 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 	if opts.Fuzz != "" {
 		return fuzz(opts, dir, info, out)
 	}
-	if opts.Target.Resolve().OS == "android" {
-		return runAndroid(opts, dir, info, out)
+	if t := opts.Target.Resolve(); t.OS == "android" || t.IsOS("ios") {
+		return runOnDevice(opts, dir, info, out)
 	}
 	if opts.Target.IsWasm() {
-		if opts.simulated() {
-			return nil, fmt.Errorf("-sched runs the tests on this machine: the simulator does not run under %s yet (docs/simulation.md, step 8)", opts.Target)
+		if opts.SchedStrict {
+			return nil, fmt.Errorf("-sched=strict watches a native run's foreign calls: under %s give seed:N or seeds:K alone", opts.Target)
 		}
 		return runWasm(opts, dir, info, out)
 	}
@@ -359,7 +359,7 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 			continue
 		}
 		if len(seeds[name]) > 0 {
-			runSimulated(simBin, dir, name, seeds[name], opts.SchedStrict, env, timeout, opts.Verbose, res, out)
+			runSimulated(simBin, dir, name, seeds[name], opts.SchedStrict, env, timeout, opts.Verbose, nil, res, out)
 			continue
 		}
 		start := time.Now()
@@ -922,9 +922,50 @@ func runWasm(opts Options, dir string, info *checker.Info, out io.Writer) (*Resu
 	if timeout == 0 {
 		timeout = 60 * time.Second
 	}
+	abs, _ := filepath.Abs(dir)
+	// The simulator (docs/simulation.md, step 8): the same tests over
+	// the runtime compiled with -DDX_SIM, each seed a run of wasmtime
+	// with DEOX_SCHED set.
+	var seeds map[string][]uint64
+	simBin := ""
+	if opts.simulated() || len(info.TestSeeds) > 0 {
+		simBin = filepath.Join(tmp, "test-sim.wasm")
+		cflags := append(append([]string{}, opts.CFlags...), "-DDX_SIM")
+		if err := wasmbuild.Build(wasmbuild.Options{C: c, Out: simBin, Clang: opts.Clang, Sysroot: opts.Sysroot, CFlags: cflags}); err != nil {
+			return nil, err
+		}
+		listed, err := exec.Command(wasmtime, "run", simBin, "--list-seeds").Output()
+		if err != nil {
+			return nil, fmt.Errorf("listing the tests' seeds: %v", err)
+		}
+		if seeds, err = seedsOf(listed, opts.Sched, false); err != nil {
+			return nil, err
+		}
+	}
 	res := &Result{}
 	for _, name := range strings.Fields(string(list)) {
 		res.Names = append(res.Names, name)
+		if len(seeds[name]) > 0 {
+			name := name
+			runOne := func(seed uint64) simRun {
+				ctx, cancel := context.WithTimeout(context.Background(), timeout)
+				defer cancel()
+				scratch, err := os.MkdirTemp(tmp, "tmp-")
+				if err != nil {
+					return simRun{seed: seed, output: err.Error(), failed: true}
+				}
+				cmd := exec.CommandContext(ctx, wasmtime, "run", "--env", "DEOX_SCHED="+strconv.FormatUint(seed, 10), "--dir="+abs+"::.", "--dir="+scratch+"::/tmp", simBin, "--run", name)
+				cmd.Dir = dir
+				var output bytes.Buffer
+				cmd.Stdout = &output
+				cmd.Stderr = &output
+				err = cmd.Run()
+				return simRun{seed: seed, output: output.String(), failed: err != nil, timedOut: ctx.Err() == context.DeadlineExceeded}
+			}
+			// Its rerun names the target.
+			runSimulated(simBin, fmt.Sprintf("-target %s %s", opts.Target, dir), name, seeds[name], false, nil, timeout, opts.Verbose, runOne, res, out)
+			continue
+		}
 		start := time.Now()
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		// The package's directory is the test's, as a hosted test runs
@@ -934,7 +975,6 @@ func runWasm(opts Options, dir string, info *checker.Info, out io.Writer) (*Resu
 			cancel()
 			return nil, err
 		}
-		abs, _ := filepath.Abs(dir)
 		cmd := exec.CommandContext(ctx, wasmtime, "run", "--dir="+abs+"::.", "--dir="+scratch+"::/tmp", bin, "--run", name)
 		cmd.Dir = dir
 		var output bytes.Buffer

@@ -41,8 +41,17 @@ func (g *Gen) simdDef(n *types.Named, name string) string {
 		return halfSimdDef(lt, name, count)
 	}
 	ls := types.LaneBits(lane) / 8
-	return fmt.Sprintf("\n#if DX_SIMD_VECTORS\ntypedef %s %s_v __attribute__((vector_size(%d), aligned(%d)));\nstruct %s { %s_v a; };\n#else\nstruct %s { %s a[%d]; };\n#endif\n",
-		lt, name, ls*count, ls, name, name, name, lt, count)
+	member := name + "_v a;"
+	if ls*count > 16 {
+		// gcc passes a struct of one vector wider than 16 bytes in a
+		// register where the target has them (AVX, AVX-512) and in
+		// memory elsewhere, so a @clones copy and the baseline helper
+		// it calls would disagree; with the lanes beside it, it is in
+		// memory under every target.
+		member = fmt.Sprintf("union { %s_v a; %s lanes_[%d]; };", name, lt, count)
+	}
+	return fmt.Sprintf("\n#if DX_SIMD_VECTORS\ntypedef %s %s_v __attribute__((vector_size(%d), aligned(%d)));\nstruct %s { %s };\n#else\nstruct %s { %s a[%d]; };\n#endif\n",
+		lt, name, ls*count, ls, name, member, name, lt, count)
 }
 
 // laneSuffix is the name the runtime's arithmetic helpers carry for a

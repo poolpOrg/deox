@@ -1,8 +1,8 @@
 # Structured concurrency: a design sketch
 
-Status: a sketch, not a decision. Steps 1 to 6 of "How it would be
-built" are done, and their *Done* paragraphs say what was built and
-how it is tested; step 7 is not. The scope's spawn, first
+Status: built. The seven steps of "How it would be built" are done,
+and their *Done* paragraphs say what was built and how it is tested;
+the open questions at the end remain open. The scope's spawn, first
 sketched as `s.spawn(f)`, is built as `s.start(f)`, since `spawn` is a
 keyword; the text below uses the built name. The sketch was written to
 find out whether a task can be given a lexical lifetime in deoxlang,
@@ -640,6 +640,51 @@ Each step stands alone, with its own test:
    the children's reads as a heap use after free.
 7. **Users.** argon2's lanes, `std/context`'s propagation and
    `http`'s per-connection tasks moved onto scopes, measured.
+
+   *Done.* Three users moved onto scopes.
+   - **argon2.** `run_tasks` in `std/crypto/argon2/argon2_tasks.dx` starts
+     each slice's lanes as tasks of a scope, which borrow the pieces of
+     memory and the shape from its frame (step 5). The wait group
+     counted by hand, and the copy of the pieces' handles each task
+     took, are gone.
+   - **std/context.** A context is a node of the runtime's tree
+     (`dx_scope_child`, a node under a given parent rather than the
+     current task's), seen through std/context's own opaque `Node`,
+     since std/task imports std/context and not the reverse.
+     `with_cancel` makes a child node, and a cancel walks the tree
+     below it. The task that `with_cancel` spawned to watch its parent
+     is gone, as the sketch asked. A deadline still sleeps in a task of
+     its own, as a scope's does (step 4). A node that is dropped leaves
+     the tree without closing its channel, so a `done()` channel kept
+     after its context is not closed by the context's going; a scope's
+     node is still ended, and its channel closed, by `wait` and the
+     destructor.
+   - **http.** `Server.serve` accepts into a scope. Each connection is a
+     task of it, handed the connection through a cell, since a task's
+     closure cannot move a capture out. It always returns `Ok`, as the
+     sketch suggests while supervision is open, so a connection's
+     failure takes nothing else down. When accept fails for good, the
+     loop stops the keeper and waits for the connections, which end at
+     their next wait, so `serve` returns once they have; before, they
+     ran on after it. A server whose task is cancelled, as a task of a
+     scope of its own, has its accept and its connections cancelled.
+
+   Measured on a machine under a load average of about 130, so each
+   figure is several runs' range, not a precise ratio:
+   - `context.with_cancel` and its cancel went from 26–27 µs to
+     0.9–1.3 µs. 10,000 to 800,000 children that are never cancelled
+     went from 39–51 µs each to 2.2–2.3 µs, the time of a task's start
+     and of its stack against a node.
+   - Argon2id with 4 lanes: at 1 MiB, 3 passes, 8.7–28 ms per hash on
+     main against 11.9–19 ms; at 16 MiB, 246–520 ms against 150–167 ms.
+     The scope costs nothing that shows.
+   - An http server answering one request per connection took 3.5–5.6
+     ms a request on main against 4.4–8.9 ms, a spread the load makes
+     wider than any difference.
+
+   Tested by std/context's, std/task's, std/time's, std/database/sql's,
+   std/crypto/argon2's and std/crypto/password's tests, and by those of
+   std/net/http, https, http2, websocket and wss, all unchanged.
 
 ## Open questions
 

@@ -165,5 +165,9 @@ pub struct Udp { }
 /// "ip:port", in the form send_to takes; a longer datagram is cut. A
 /// max of 0 is taken as 1: a datagram is always received.
 @builtin pub fn (u: Udp) recv_from(max: size) -> Result[(string, string), io.Error]
+/// Has recv_from end with Cancelled when stop receives or closes, as
+/// Conn.set_stop has a read: a task that waits for datagrams can be
+/// told to stop.
+@builtin pub fn (u: mut Udp) set_stop(stop: chan ())
 /// Closes the socket now instead of when it is dropped.
 @builtin pub fn (u: own Udp) close()

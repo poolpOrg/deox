@@ -68,7 +68,7 @@ func TestCoreIsFreestanding(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			var args []string
 			if b.no128 {
-				args = append(args, "-DDX_NO_INT128", "-D__int128=dx_no_int128")
+				args = append(args, no128Flags...)
 			}
 			if b.target != "" {
 				args = append(args, "--target="+b.target)

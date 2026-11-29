@@ -1,0 +1,44 @@
+// Literals beside values (docs/literals.md, step 5): a literal that is
+// the operand of an operator takes the type of the value beside it,
+// through the type's from_literal, and the operator is then the
+// type's method: big * 3 is big.mul(3 as a Big), n == 0 is
+// n.equals(0 as a Big).
+import "literal"
+import "math/bigint"
+
+struct Big {
+    x: bigint.Int
+}
+
+pub fn Big.from_literal(lit: literal.Integer) -> Result[Big, bigint.Error] {
+    let x = bigint.parse(lit.digits)?
+    return Ok(Big{ x: if lit.neg { x.neg() } else { x } })
+}
+
+fn (a: Big) add(b: Big) -> Big {
+    return Big{ x: a.x.add(b.x) }
+}
+
+fn (a: Big) mul(b: Big) -> Big {
+    return Big{ x: a.x.mul(b.x) }
+}
+
+fn (a: Big) equals(b: Big) -> bool {
+    return a.x.equals(b.x)
+}
+
+fn main() {
+    let big: Big = 1 << 200
+    let n = big * 3 + 1
+    print(n.x.format())
+    let m = 2 * big
+    print(m.x.format())
+    let zero: Big = 0
+    print(f"{zero == 0} {big == 0} {0 != big} {n == 4820814132776970826625886277023487807566608981348378505904129}")
+    let mut sum: Big = 0
+    for i in 0..10 {
+        sum = sum + 340282366920938463463374607431768211456
+        discard i
+    }
+    print(sum.x.format())
+}
