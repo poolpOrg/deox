@@ -113,28 +113,32 @@ net/http2.Server.serve_streams_ctx clock
 net/http2.serve clock
 net/http2.serve_streams clock
 net/http3.dial net random
-net/https.Client.get net
-net/https.Client.get_ctx net
-net/https.Client.head net
+net/https.Client.get net random
+net/https.Client.get_ctx net random
+net/https.Client.head net random
 net/https.Client.open net
 net/https.Client.open_ctx net
 net/https.Client.open_until net
-net/https.Client.post net
-net/https.Client.post_ctx net
-net/https.Client.send net
-net/https.Client.send_ctx net
-net/https.Client.send_until net
+net/https.Client.post net random
+net/https.Client.post_ctx net random
+net/https.Client.send net random
+net/https.Client.send_ctx net random
+net/https.Client.send_until net random
 net/https.Server.serve clock
+net/https.Server.serve_all clock
 net/https.Server.serve_ctx clock
 net/https.client fs
 net/https.client_with fs
-net/https.get fs net
-net/https.get_ctx fs net
+net/https.get fs net random
+net/https.get_ctx fs net random
 net/https.listen fs net
 net/https.listen_and_serve fs net clock
+net/https.listen_and_serve_all fs net clock random
 net/https.listen_and_serve_fn fs net clock
-net/https.post fs net
+net/https.listen_quic fs net random
+net/https.post fs net random
 net/https.serve clock
+net/https.serve_all clock
 net/https.serve_ctx clock
 net/https.serve_fn clock
 net/quic.Handshake.feed random
