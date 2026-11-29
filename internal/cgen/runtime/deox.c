@@ -7,6 +7,10 @@
 #include "deox_os.h"
 #ifdef DX_SIM
 #include <stdarg.h>
+#if !defined(_WIN32)
+#include <dlfcn.h>
+#pragma weak dladdr
+#endif
 #endif
 
 /* errno of the thread this task is on now. The C library declares the
@@ -130,6 +134,15 @@ __attribute__((noinline)) static int dx_errno(void) { return errno; }
  * Valgrind. */
 static bool dx_valgrind;
 
+/* std/internal/ct's poison and unpoison. A request is a no-op natively,
+ * so neither asks whether Valgrind runs. */
+void dx_rt_ct_poison(const void *p, dx_size n) {
+	if (n > 0) (void)DX_VALGRIND_REQUEST(0, DX_VG_MAKE_MEM_UNDEFINED, (uintptr_t)p, n);
+}
+void dx_rt_ct_unpoison(const void *p, dx_size n) {
+	if (n > 0) (void)DX_VALGRIND_REQUEST(0, DX_VG_MAKE_MEM_DEFINED, (uintptr_t)p, n);
+}
+
 /* Tells Valgrind of a stack, and returns the name it gives it; natively
  * nothing and 0. */
 static unsigned long dx_vg_stack_register(void *stack, dx_size size) {
@@ -210,6 +223,9 @@ static struct {
 	uint64_t switches; /* how many times a task was given the thread */
 	int nfaults;       /* the faults injected */
 	char **flog;       /* the first DX_SIM_FAULT_LOG of them, worded */
+	bool strict;       /* DEOX_SCHED_STRICT: a foreign call fails the run */
+	struct dx_sim_ffi { const void *fp; char *name; uint64_t n; } *ffi; /* the foreign code called, in the order first called */
+	int nffi;
 	int64_t lat_min, lat_max; /* the bounds of a latency, sim.Network.latency */
 	dx_task **runq;
 	int n, cap;
@@ -321,6 +337,8 @@ static void dx_sim_seed(void) {
 	dx_sim.entropy = dx_rt_splitmix(&state);
 	dx_sim.net = dx_rt_splitmix(&state);
 	dx_sim.faults = dx_rt_splitmix(&state);
+	const char *strict = getenv("DEOX_SCHED_STRICT");
+	dx_sim.strict = strict != NULL && strict[0] != 0 && strcmp(strict, "0") != 0;
 	/* buggify: off in a quarter of the runs, and else true at a rate
 	 * of one in a hundred, one in ten or one in four. */
 	static const double rates[4] = { 0, 0.01, 0.1, 0.25 };
@@ -385,6 +403,63 @@ __attribute__((format(printf, 1, 2))) static void dx_sim_log_fault(const char *f
 	dx_sim.flog[i] = strdup(line);
 }
 
+/* Foreign code (docs/simulation.md, step 6): what a C function does,
+ * the threads it starts, the clock it reads, is outside the
+ * simulation. Each one called is counted, by its address, and named by
+ * the dynamic linker where it can be, which it can for a library's;
+ * one in the program itself is named by its offset there, the same in
+ * every run. A child process is foreign code too, by its command. Under
+ * DEOX_SCHED_STRICT the first of either ends the run. */
+#define DX_SIM_FFI_SHOWN 10
+static void dx_sim_foreign_at(const void *fp, const char *what) {
+	for (int i = 0; i < dx_sim.nffi; i++) {
+		if (fp != NULL ? dx_sim.ffi[i].fp == fp : dx_sim.ffi[i].fp == NULL && strcmp(dx_sim.ffi[i].name, what) == 0) {
+			dx_sim.ffi[i].n++;
+			return;
+		}
+	}
+	char name[300];
+	if (what != NULL) {
+		snprintf(name, sizeof name, "%s", what);
+	} else {
+		snprintf(name, sizeof name, "a C function");
+#if !defined(_WIN32)
+		Dl_info info;
+		if (dladdr != NULL && dladdr(fp, &info) != 0) {
+			if (info.dli_sname != NULL) snprintf(name, sizeof name, "%s", info.dli_sname);
+			else if (info.dli_fbase != NULL) snprintf(name, sizeof name, "the C function at +0x%llx", (unsigned long long)((uintptr_t)fp - (uintptr_t)info.dli_fbase));
+		}
+#endif
+	}
+	if (dx_sim.strict) {
+		static char msg[512];
+		snprintf(msg, sizeof msg, "this test called foreign code, %s, under -sched=strict: what C code does is outside the simulation, so a seed need not repeat it; run the test without strict, or keep the call out of it (DEOX_SCHED=%llu)", name, (unsigned long long)dx_sim.seed);
+		dx_panic_cstr(msg);
+	}
+	struct dx_sim_ffi *grown = realloc(dx_sim.ffi, sizeof *grown * (dx_size)(dx_sim.nffi + 1));
+	if (grown == NULL) dx_panic_cstr("out of memory");
+	dx_sim.ffi = grown;
+	dx_sim.ffi[dx_sim.nffi].fp = fp;
+	dx_sim.ffi[dx_sim.nffi].name = strdup(name);
+	dx_sim.ffi[dx_sim.nffi].n = 1;
+	dx_sim.nffi++;
+}
+
+/* dx_foreign_call's: the carrier of every foreign call cgen makes
+ * begins with the C function's pointer. */
+static void dx_sim_foreign(const void *arg) { dx_sim_foreign_at(*(void *const *)arg, NULL); }
+
+/* The line that says a run called foreign code, and what. */
+static void dx_sim_foreign_report(void) {
+	if (dx_sim.nffi == 0) return;
+	fprintf(stderr, "simulation: this run called foreign code (");
+	for (int i = 0; i < dx_sim.nffi && i < DX_SIM_FFI_SHOWN; i++)
+		fprintf(stderr, "%s%s %llu time%s", i > 0 ? ", " : "", dx_sim.ffi[i].name, (unsigned long long)dx_sim.ffi[i].n, dx_sim.ffi[i].n == 1 ? "" : "s");
+	if (dx_sim.nffi > DX_SIM_FFI_SHOWN) fprintf(stderr, ", and %d more", dx_sim.nffi - DX_SIM_FFI_SHOWN);
+	fprintf(stderr, "): the schedule of its tasks repeats, what the C code did need not\n");
+	fflush(stderr);
+}
+
 /* What a failed run says of itself, after its own report: the seed,
  * how many switches it made, the virtual time, and the faults injected. */
 static void dx_sim_report(void) {
@@ -395,6 +470,7 @@ static void dx_sim_report(void) {
 		if (dx_sim.flog != NULL && dx_sim.flog[i] != NULL) fprintf(stderr, "  fault at %s\n", dx_sim.flog[i]);
 	if (dx_sim.nfaults > DX_SIM_FAULT_LOG) fprintf(stderr, "  and %d more\n", dx_sim.nfaults - DX_SIM_FAULT_LOG);
 	fflush(stderr);
+	dx_sim_foreign_report();
 }
 
 /* Disk faults (sim.disk) on the runtime's calls on files. A descriptor
@@ -1921,6 +1997,9 @@ static __attribute__((noinline)) ssize_t dx_block_write(int fd, const void *p, s
  * call lasts; a call that returns to find it taken continues on another
  * thread. A call made from a callback has no proc to leave. */
 void dx_foreign_call(void (*fn)(void *), void *arg) {
+#ifdef DX_SIM
+	dx_sim_foreign(arg);
+#endif
 	dx_worker *w = dx_worker_now();
 	dx_task *t = w == NULL ? NULL : w->current;
 	if (t == NULL) {
@@ -6278,6 +6357,7 @@ static void dx_dump_run(void);
 __attribute__((noreturn)) static void dx_sim_exit(int code) {
 	fflush(stdout);
 	if (code != 0) dx_sim_report();
+	else dx_sim_foreign_report();
 	exit(code);
 }
 

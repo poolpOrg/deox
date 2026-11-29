@@ -1,0 +1,29 @@
+// Under Memcheck (TestCtValgrind, docs/assurance.md): the comparisons
+// and the secret forms over poisoned inputs. Built with
+// -DDX_CT_NO_BARRIER, the lookup's selections become branches on the
+// index, and TestCtValgrind holds that build to a report in this
+// package.
+import "internal/ct"
+
+@test fn memcheck_secret_forms() {
+    let a = ct.bytes(1, 32)
+    let b = ct.bytes(2, 32)
+    ct.poison(a)
+    ct.poison(b)
+    assert(!equal(a, b) && equal(a, a), "equal answers, and the answer is public")
+    ct.unpoison(a)
+    ct.unpoison(b)
+    let mut table = List[Secret[u64]]()
+    for r in 0..16 as u64 {
+        for k in 0..3 as u64 { table.push(100 * r + k) }
+    }
+    for r in 0..16 as size {
+        let i = ct.undefined(r as Secret[size])
+        let mut out: [3]Secret[u64] = [0, 0, 0]
+        lookup(table[..], 3, i, &out[..])
+        let x = ct.undefined(r as Secret[u64])
+        let y = ct.undefined(7 as Secret[u64])
+        let low = choose_secret(x < y, x, y)
+        assert(declassify(out[1]) == 100 * r as u64 + 1 && declassify(low) == (if r < 7 { r as u64 } else { 7 }), f"row {r}")
+    }
+}

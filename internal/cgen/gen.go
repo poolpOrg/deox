@@ -325,6 +325,13 @@ func externalName(fn *types.Func) string {
 // success and 1 when the test returns an error. A panic aborts.
 func GenerateTests(info *checker.Info) (string, error) { return generate(info, true, nil) }
 
+// GenerateTestsLines is GenerateTests with the #line directives of a
+// debug build, which a report names the .dx file and line by
+// (TestCtValgrind). It is compiled from a file named prog.c.
+func GenerateTestsLines(info *checker.Info) (string, error) {
+	return generateWith(info, true, nil, false, true)
+}
+
 // newGen prepares a generator over a checked program, finding the main
 // package and the prelude's types.
 func newGen(info *checker.Info) *Gen {
@@ -365,8 +372,16 @@ func newGen(info *checker.Info) *Gen {
 }
 
 func generate(info *checker.Info, tests bool, cov *coverPlan, effects ...bool) (string, error) {
+	return generateWith(info, tests, cov, len(effects) > 0 && effects[0], false)
+}
+
+func generateWith(info *checker.Info, tests bool, cov *coverPlan, effects, lines bool) (string, error) {
 	g := newGen(info)
-	g.effects = len(effects) > 0 && effects[0]
+	g.effects = effects
+	if lines {
+		g.debug = true
+		g.genFile = "prog.c"
+	}
 	g.cov = cov.unit(nil)
 	if g.main == nil {
 		return "", &Error{"no main package"}
@@ -417,6 +432,9 @@ func generate(info *checker.Info, tests bool, cov *coverPlan, effects ...bool) (
 		g.emitTestMain(&out, info.Tests)
 	} else {
 		g.emitMain(&out, mainFn)
+	}
+	if g.debug {
+		return resolveLineResets(out.String(), g.genFile), nil
 	}
 	return out.String(), nil
 }
