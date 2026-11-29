@@ -178,6 +178,7 @@ __asm__(
 	".globl " DX_SYM(dx_ctx_switch) "\n"
 	".p2align 2\n"
 	DX_SYM(dx_ctx_switch) ":\n"
+	DX_LANDING
 	"	stp x19, x20, [x0, #0]\n"
 	"	stp x21, x22, [x0, #16]\n"
 	"	stp x23, x24, [x0, #32]\n"
@@ -211,6 +212,7 @@ __asm__(
 	".globl " DX_SYM(dx_ctx_switch) "\n"
 	".p2align 2\n"
 	DX_SYM(dx_ctx_switch) ":\n"
+	DX_LANDING
 	"	sd ra, 0(a0)\n"
 	"	sd sp, 8(a0)\n"
 	"	sd s0, 16(a0)\n"
@@ -274,6 +276,7 @@ __asm__(
 	".globl " DX_SYM(dx_ctx_switch) "\n"
 	".p2align 4\n"
 	DX_SYM(dx_ctx_switch) ":\n"
+	DX_LANDING
 	"	movq %rbx, 0(%rdi)\n"
 	"	movq %rbp, 8(%rdi)\n"
 	"	movq %r12, 16(%rdi)\n"
@@ -297,6 +300,7 @@ __asm__(
 	".globl " DX_SYM(dx_call_on_stack) "\n"
 	".p2align 2\n"
 	DX_SYM(dx_call_on_stack) ":\n"
+	DX_LANDING
 	"	stp x29, x30, [sp, #-16]!\n"
 	"	mov x29, sp\n"
 	"	mov sp, x0\n"
@@ -313,6 +317,7 @@ __asm__(
 	".globl " DX_SYM(dx_call_on_stack) "\n"
 	".p2align 2\n"
 	DX_SYM(dx_call_on_stack) ":\n"
+	DX_LANDING
 	"	addi sp, sp, -16\n"
 	"	sd ra, 8(sp)\n"
 	"	sd s0, 0(sp)\n"
@@ -331,6 +336,7 @@ __asm__(
 	".globl " DX_SYM(dx_call_on_stack) "\n"
 	".p2align 4\n"
 	DX_SYM(dx_call_on_stack) ":\n"
+	DX_LANDING
 	"	pushq %rbp\n"
 	"	movq %rsp, %rbp\n"
 	"	movq %rdi, %rsp\n"
@@ -347,6 +353,7 @@ __asm__(
 	".globl " DX_SYM(dx_stack_strip) "\n"
 	".p2align 2\n"
 	DX_SYM(dx_stack_strip) ":\n"
+	DX_LANDING
 	"	stp x29, x30, [sp, #-80]!\n"
 	"	mov x29, sp\n"
 	"	stp x9, x10, [sp, #16]\n"
@@ -369,6 +376,7 @@ __asm__(
 	".globl " DX_SYM(dx_stack_strip) "\n"
 	".p2align 2\n"
 	DX_SYM(dx_stack_strip) ":\n"
+	DX_LANDING
 	"	mv a0, sp\n"
 	"	tail " DX_SYM(dx_stack_strip_c) "\n");
 #elif defined(__x86_64__)
@@ -377,6 +385,7 @@ __asm__(
 	".globl " DX_SYM(dx_stack_strip) "\n"
 	".p2align 4\n"
 	DX_SYM(dx_stack_strip) ":\n"
+	DX_LANDING
 	"	pushq %rbp\n"
 	"	movq %rsp, %rbp\n"
 	"	pushq %rcx\n"

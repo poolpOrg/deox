@@ -595,11 +595,11 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 					irFlags = append(irFlags, "-Wno-pass-failed", "-Xclang", "-mlink-bitcode-file", "-Xclang", wholeBC)
 				}
 			}
-			attrs := hardenAttrs(unitOwn)
+			attrs, modFlags := irHardening(tc, unitOwn, cache)
 			if wholeBC != "" {
 				attrs = append(attrs, builtinAttrs(unitOwn)...)
 			}
-			text := cgen.FunctionAttrs(ll, attrs)
+			text := cgen.ModuleFlags(cgen.FunctionAttrs(ll, attrs), modFlags)
 			irObj = filepath.Join(cache, "obj", objectKey(tc.target, tc.ir[0], append(append([]string{}, tc.ir[1:]...), irFlags...), "", text)+".o")
 			if _, err := os.Stat(irObj); err == nil {
 				return
@@ -995,37 +995,6 @@ func builtinAttrs(flags []string) []string {
 		case strings.HasPrefix(f, "-fno-builtin-"):
 			attrs = append(attrs, `"no-builtin-`+strings.TrimPrefix(f, "-fno-builtin-")+`"`)
 		}
-	}
-	return attrs
-}
-
-// hardenAttrs are the function attributes clang gives C compiled with
-// the hardening flags among flags, which it does not give IR: the
-// LLVM backend's functions get them from here. The last of
-// -fstack-protector-strong and -fno-stack-protector wins, as in clang.
-func hardenAttrs(flags []string) []string {
-	var ssp string
-	var probe bool
-	for _, f := range flags {
-		switch f {
-		case "-fstack-protector-strong":
-			ssp = "sspstrong"
-		case "-fstack-protector":
-			ssp = "ssp"
-		case "-fno-stack-protector":
-			ssp = ""
-		case "-fstack-clash-protection":
-			probe = true
-		case "-fno-stack-clash-protection":
-			probe = false
-		}
-	}
-	var attrs []string
-	if ssp != "" {
-		attrs = append(attrs, ssp)
-	}
-	if probe {
-		attrs = append(attrs, `"probe-stack"="inline-asm"`)
 	}
 	return attrs
 }
