@@ -84,7 +84,7 @@ func TestNarrowNeedsNo128(t *testing.T) {
 	if string(out) != narrowWant {
 		t.Errorf("got:\n%s\nwant:\n%s", out, narrowWant)
 	}
-	no128 := compileCWith(t, target.HostCC(target.OnPath), []string{"-DDX_NO_INT128", "-D__int128=dx_no_int128"}, c)
+	no128 := compileCWith(t, target.HostCC(target.OnPath), no128Flags, c)
 	out, err = exec.Command(no128).CombinedOutput()
 	if err != nil || string(out) != narrowWant {
 		t.Errorf("without __int128: %v\n%s\nwant:\n%s", err, out, narrowWant)

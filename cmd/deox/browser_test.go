@@ -1,12 +1,16 @@
 package main
 
 import (
+	"bytes"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strings"
+	"sync"
 	"testing"
 )
 
@@ -59,11 +63,33 @@ func TestWebBrowser(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(site, "greeting.txt"), []byte("hello from the server\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(http.FileServer(http.Dir(site)))
+	// What the page asked for, and what Chromium logged, its console
+	// included: all a page that never ran leaves to go on.
+	var mu sync.Mutex
+	var asked []string
+	files := http.FileServer(http.Dir(site))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rec := &statusOf{ResponseWriter: w, code: http.StatusOK}
+		files.ServeHTTP(rec, r)
+		mu.Lock()
+		asked = append(asked, fmt.Sprintf("%s %d %s", r.URL.RequestURI(), rec.code, w.Header().Get("Content-Type")))
+		mu.Unlock()
+	}))
 	defer srv.Close()
-	out, err := exec.Command(chrome, "--headless", "--disable-gpu", "--no-sandbox", "--no-first-run",
+	cmd := exec.Command(chrome, "--headless", "--disable-gpu", "--no-sandbox", "--no-first-run",
 		"--user-data-dir="+filepath.Join(dir, "profile"), "--virtual-time-budget=20000",
-		"--dump-dom", srv.URL+"/?arg=selftest").Output()
+		"--enable-logging=stderr", "--v=0",
+		"--dump-dom", srv.URL+"/?arg=selftest")
+	var logged bytes.Buffer
+	cmd.Stderr = &logged
+	out, err := cmd.Output()
+	defer func() {
+		if t.Failed() {
+			mu.Lock()
+			defer mu.Unlock()
+			t.Logf("the page asked for:\n%s\nChromium logged:\n%s", strings.Join(asked, "\n"), logged.String())
+		}
+	}()
 	// Chromium may exit nonzero after a dump it completed (a profile it
 	// could not write back, say): the DOM is what counts.
 	if len(out) == 0 {
@@ -78,4 +104,15 @@ func TestWebBrowser(t *testing.T) {
 	if status := regexp.MustCompile(`<div id="status">[^<]*</div>`).FindString(dom); status != `<div id="status">exited with status 0</div>` {
 		t.Errorf("the page's status: %s\nthe whole DOM:\n%s", status, dom)
 	}
+}
+
+// statusOf keeps the status a handler answered with.
+type statusOf struct {
+	http.ResponseWriter
+	code int
+}
+
+func (s *statusOf) WriteHeader(code int) {
+	s.code = code
+	s.ResponseWriter.WriteHeader(code)
 }

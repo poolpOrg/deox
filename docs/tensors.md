@@ -503,6 +503,31 @@ Each step stands alone, with its own test:
    converting a block of lanes at a time. Test: round trips over every
    bit pattern of `f16`; `matmul` of f16 inputs equal to the `f32`
    product of their conversions.
+
+   *Done.* `Tensor[f16]` and `Tensor[bf16]` needed nothing of their
+   own, since `numeric` holds both and every generic method computes
+   on them as the scalar does, widened and rounded per operation. What
+   is new is in kernels.dx: `widen_f16` and `widen_bf16` load eight
+   lanes and convert them with `as Simd[f32, 8]`, `narrow_f16` and
+   `narrow_bf16` the other way, the tail as the scalar `as`. `to[U]()`
+   takes them between `f32` and either format, through a `match type
+   U` inside the `match type T`. `matmul`, `sum`, `max` and `softmax`
+   along the last axis widen their operands once, call the `f32`
+   kernel, and round each result once, so a `matmul` is the `f32`
+   product of its operands' conversions, by construction, and a `sum`
+   is rounded once rather than at each addition as the scalar loop
+   would; the cost is an `f32` copy of the operands, small beside the
+   `m * k * n` of a product. Tested by std/tensor/half_test.dx: every
+   bit pattern of `f16` and of `bf16` to `f32` and back, each lane bit
+   for bit the scalar's, a NaN as a NaN; every point halfway between
+   neighbouring `f16`s and the `f32`s beside it, a sample of `bf16`'s,
+   narrowed as the scalar narrows; `matmul` of both formats, by a
+   matrix and by a vector, for the step 4 shapes, `sum`, `max` and
+   `softmax` against the `f32` kernels of the conversions; and a
+   `max` past NaNs. ok/tensorkernels.dx gains checksums of an `f16`
+   and a `bf16` product and of the conversions, which `TestPrograms`,
+   `TestLLVMBackend`, both forms of `TestSimdLowerings` and
+   `TestCrossBuildRuns` compare. SPEC §8.2 says so.
 7. **`examples/llama`.** The GGUF reader, the model, the tokenizer and
    the sampler, with an expected output in internal/cgen/cgen_test.go.
    Test: a GGUF of a tiny model with weights from a fixed seed, written

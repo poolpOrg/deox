@@ -129,6 +129,7 @@ var basicC = map[types.BasicKind]string{
 	types.I8: "int8_t", types.I16: "int16_t", types.I32: "int32_t", types.I64: "int64_t",
 	types.U8: "uint8_t", types.U16: "uint16_t", types.U32: "uint32_t", types.U64: "uint64_t",
 	types.F32: "float", types.F64: "double", types.Rune: "int32_t",
+	types.F16: "_Float16", types.BF16: "__bf16",
 }
 
 const notSpelt = "which a C header cannot spell: use a number, a bool, a raw pointer, an extern \"c\" fn or a @c struct"

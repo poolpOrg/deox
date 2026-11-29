@@ -35,7 +35,7 @@ if [ -z "$strict" ]; then
 fi
 
 jobs="lint fast driver windows-cross cgen-c cgen-llvm sdl"
-other_jobs="prose native sanitizer android android-emulator"
+other_jobs="prose native sanitizer android android-emulator ios ios-simulator"
 
 # The tests that need the mingw-w64 cross compiler run in the
 # windows-cross job and nowhere else: one pattern, given to -run there
@@ -46,6 +46,7 @@ cgen_cross='^TestWindowsRuntimeWarnings$'
 # The tests that build for android with the NDK run in the android job,
 # as the Windows ones do in theirs.
 driver_android='^TestAndroidExamples$'
+driver_ios='^TestIOSExamples$'
 # SDL3 has no Android build on the runner, so the example that imports
 # its header is not built for android.
 skips_android='^TestAndroidExamples/android/(amd64|arm64)/grid: imports a C header there is none of here'
@@ -202,7 +203,7 @@ job_fast() {
 }
 
 job_driver() {
-	run_tests driver "$skips_driver" ./cmd/deox -timeout 20m -skip "$driver_cross|$driver_android"
+	run_tests driver "$skips_driver" ./cmd/deox -timeout 20m -skip "$driver_cross|$driver_android|$driver_ios"
 }
 
 # What is built for Windows on Linux: the tests that cross-compile and
@@ -286,6 +287,38 @@ job_android_emulator() {
 	return $status
 }
 
+# The iOS targets (docs/mobile.md, step 5): every example built for the
+# device and the simulator with Xcode's clang.
+skips_ios='^TestIOSExamples/(ios|iossimulator)/arm64/grid: imports SDL3'
+job_ios() {
+	run_tests ios "$skips_ios" ./cmd/deox -timeout 20m -run "$driver_ios"
+}
+
+# The std packages whose tests do not run in the simulator, and why:
+# iOS has no OpenSSL to link.
+ios_simulator_skip='crypto/(ecdh|ecdsa|pkey|rsa|tls|x509)|net/(https|quic|wss)'
+
+# std's tests and the examples' selftests for iossimulator/arm64, run in
+# the booted simulator.
+job_ios_simulator() {
+	local driver status=0 dir
+	if ! xcrun simctl list devices booted 2> /dev/null | grep -q '(Booted)'; then
+		echo "no simulator is booted" >&2
+		return 1
+	fi
+	driver=$(build_driver)
+	for dir in $(find std -name '*_test.dx' -not -path '*/testdata/*' -exec dirname {} \; | LC_ALL=C sort -u); do
+		if printf '%s\n' "${dir#std/}" | grep -Eq "^($ios_simulator_skip)\$"; then
+			echo "=== $dir: skipped (scripts/test.sh, ios_simulator_skip)"
+			continue
+		fi
+		echo "=== $dir"
+		"$driver" test -target iossimulator/arm64 "$dir" || status=1
+	done
+	SELFTEST_RUN=scripts/simctl-run.sh scripts/selftests.sh "$driver" -target iossimulator/arm64 2>&1 | tee selftests-ios.log || status=1
+	return $status
+}
+
 job_cgen_c() {
 	run_tests cgen-c "$skips_cgen" ./internal/cgen -timeout 30m -skip "TestLLVMBackend|$cgen_cross"
 }
@@ -358,6 +391,8 @@ run_job() {
 	native) job_native ;;
 	android) job_android ;;
 	android-emulator) job_android_emulator ;;
+	ios) job_ios ;;
+	ios-simulator) job_ios_simulator ;;
 	*)
 		echo "no job $1; the jobs are: $jobs $other_jobs" >&2
 		exit 2

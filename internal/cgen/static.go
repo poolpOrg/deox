@@ -264,6 +264,13 @@ func (g *Gen) constValue(val *checker.Value, t types.Type) *constVal {
 	return nil
 }
 
+// literalNotYet reports a literal of a type with from_literal, whose
+// value the checker computed and the backends do not emit yet
+// (docs/literals.md, step 4).
+func (g *Gen) literalNotYet(lit *checker.Literal) {
+	g.errorf("%s: the literal %s of %s was converted when the program was built, and emitting its value is not built yet (docs/literals.md, step 4); call a function of the type's package instead", lit.Pos(), lit.Text, lit.Type)
+}
+
 // cFloatValue spells a float the checker computed, which may be an
 // infinity or a NaN (the one quiet NaN: docs/consteval.md, step 3).
 func cFloatValue(f float64) string {
@@ -294,6 +301,9 @@ func allZero(v *checker.Value) bool {
 // constExpr evaluates e as a constant of type want, nil when it is not
 // one this backend can lay out.
 func (g *Gen) constExpr(e ast.Expr, want types.Type) *constVal {
+	if g.info.Literals[e] != nil {
+		return nil
+	}
 	if f := g.info.Consts[e]; f != nil {
 		// Folded by the checker in the type it took (SPEC §4.2).
 		if b, ok := want.(*types.Basic); ok {

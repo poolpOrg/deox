@@ -25,14 +25,16 @@ const fixRounds = 8
 // the fixes and -d prints them as a diff, writing nothing; both exit 1
 // when there is anything to fix.
 func fixCommand(args []string, stdout, stderr io.Writer) int {
-	const use = "usage: deox fix [-n|-d] PATH...\n       deox fix [-n|-d] DIR/..."
-	list, diff := false, false
+	const use = "usage: deox fix [-n|-d] [-effects] PATH...\n       deox fix [-n|-d] [-effects] DIR/..."
+	list, diff, effects := false, false, false
 	for len(args) > 0 && len(args[0]) > 1 && strings.HasPrefix(args[0], "-") {
 		switch args[0] {
 		case "-n":
 			list = true
 		case "-d":
 			diff = true
+		case "-effects":
+			effects = true
 		default:
 			fmt.Fprintf(stderr, "deox fix: unknown flag %s\n%s\n", args[0], use)
 			return 2
@@ -72,7 +74,11 @@ func fixCommand(args []string, stdout, stderr io.Writer) int {
 	}
 	status, changed := 0, false
 	for _, u := range units {
-		files, notes, err := u.fix()
+		fix := u.fix
+		if effects {
+			fix = func() (map[string]*fixedFile, []string, error) { return fixEffects(u) }
+		}
+		files, notes, err := fix()
 		if err != nil {
 			fmt.Fprintf(stderr, "deox fix: %v\n", err)
 			status = 1

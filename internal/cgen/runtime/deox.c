@@ -329,79 +329,9 @@ uint64_t dx_cpu_probe(void) {
  * hash keys' and the entropy's, so that a program that selects or
  * draws once more shifts that stream's draws and not the schedule.
  * DEOX_SEED and DEOX_HASH_SEED are not read. */
-/* The decisions of a run (docs/simulation.md, step 7): every choice the
- * seed makes, which runnable task runs, the case a select starts from,
- * a latency, whether a fault falls and how, is an index among n
- * candidates, drawn from that purpose's stream. DEOX_SCHED_TRACE=FILE
- * writes them as they are made, a line each, "KIND INDEX N", with KIND
- * s for the schedule, c for select, l for a latency, f for whether a
- * fault falls (1) or not, a for how it falls, b for buggify's rate;
- * DEOX_SCHED_REPLAY=FILE takes them from a file instead, in order,
- * and the first candidate, 0, where the file has none, names another
- * kind or an index out of range. The streams are drawn from either
- * way, so what is not decided by the file is what the seed gives. */
-static struct {
-	FILE *trace;
-	char *kind;
-	uint64_t *idx;
-	size_t n, at;
-	bool replay;
-} dx_simdec;
-
-static uint64_t dx_sim_decide(char kind, uint64_t n, uint64_t raw) {
-	uint64_t i = raw % n;
-	if (dx_simdec.replay) {
-		size_t k = dx_simdec.at++;
-		i = k < dx_simdec.n && dx_simdec.kind[k] == kind && dx_simdec.idx[k] < n ? dx_simdec.idx[k] : 0;
-	}
-	if (dx_simdec.trace != NULL) fprintf(dx_simdec.trace, "%c %llu %llu\n", kind, (unsigned long long)i, (unsigned long long)n);
-	return i;
-}
-
-static void dx_sim_trace_flush(void) {
-	if (dx_simdec.trace != NULL) fflush(dx_simdec.trace);
-}
-
-static void dx_sim_decisions_open(uint64_t seed) {
-	const char *path = getenv("DEOX_SCHED_REPLAY");
-	if (path != NULL && path[0] != 0) {
-		FILE *f = fopen(path, "r");
-		if (f == NULL) {
-			fprintf(stderr, "deox: DEOX_SCHED_REPLAY: cannot read %s: %s\n", path, strerror(errno));
-			exit(2);
-		}
-		dx_simdec.replay = true;
-		size_t cap = 0;
-		char line[128];
-		while (fgets(line, sizeof line, f) != NULL) {
-			char k;
-			unsigned long long i, n;
-			if (line[0] == '#' || sscanf(line, "%c %llu %llu", &k, &i, &n) != 3) continue;
-			if (dx_simdec.n == cap) {
-				cap = cap ? cap * 2 : 1024;
-				dx_simdec.kind = realloc(dx_simdec.kind, cap);
-				dx_simdec.idx = realloc(dx_simdec.idx, cap * sizeof *dx_simdec.idx);
-				if (dx_simdec.kind == NULL || dx_simdec.idx == NULL) dx_panic_cstr("out of memory");
-			}
-			dx_simdec.kind[dx_simdec.n] = k;
-			dx_simdec.idx[dx_simdec.n++] = i;
-		}
-		fclose(f);
-	}
-	path = getenv("DEOX_SCHED_TRACE");
-	if (path != NULL && path[0] != 0) {
-		if ((dx_simdec.trace = fopen(path, "w")) == NULL) {
-			fprintf(stderr, "deox: DEOX_SCHED_TRACE: cannot write %s: %s\n", path, strerror(errno));
-			exit(2);
-		}
-		fprintf(dx_simdec.trace, "# the decisions of DEOX_SCHED=%llu (docs/simulation.md)\n", (unsigned long long)seed);
-	}
-}
-
 static void dx_sim_seed(void) {
 	const char *seed = getenv("DEOX_SCHED");
 	dx_sim.seed = seed != NULL ? (uint64_t)strtoull(seed, NULL, 0) : 0;
-	dx_sim_decisions_open(dx_sim.seed);
 	uint64_t state = dx_sim.seed;
 	dx_sim.sched = dx_rt_splitmix(&state);
 	dx_sim.choice = dx_rt_splitmix(&state);
@@ -419,7 +349,7 @@ static void dx_sim_seed(void) {
 	/* buggify: off in a quarter of the runs, and else true at a rate
 	 * of one in a hundred, one in ten or one in four. */
 	static const double rates[4] = { 0, 0.01, 0.1, 0.25 };
-	dx_sim.buggify = rates[dx_sim_decide('b', 4, dx_rt_splitmix(&dx_sim.faults))];
+	dx_sim.buggify = rates[dx_rt_splitmix(&dx_sim.faults) % 4];
 	dx_sim.lat_min = DX_SIM_LAT_MIN;
 	dx_sim.lat_max = DX_SIM_LAT_MAX;
 	uint64_t *keys[6] = { &dx_hash_k0, &dx_hash_k1, &dx_hash_a0, &dx_hash_a1, &dx_hash_b0, &dx_hash_b1 };
@@ -434,8 +364,9 @@ static void dx_sim_seed(void) {
  * macros, -march=x86-64-v3 or $DEOX_CFLAGS's own, and this asks the
  * CPU before main, rather than let the program die of an illegal
  * instruction. It and dx_cpu_x86_level are built for the baseline:
- * nothing they run may need the level. A constructor of the first
- * priority, it runs before the others. */
+ * nothing they run may need the level, nor call what the C library
+ * inlines, as _FORTIFY_SOURCE's fprintf, which is built for the level.
+ * A constructor of the first priority, it runs before the others. */
 #if defined(__x86_64__) && defined(__SSE4_2__)
 #if defined(__AVX512F__)
 #define DX_CPU_LEVEL 4
@@ -447,7 +378,11 @@ static void dx_sim_seed(void) {
 __attribute__((constructor(101), target("arch=x86-64"))) static void dx_cpu_level(void) {
 	const char *lacks = NULL;
 	if (dx_cpu_x86_level(&lacks) < DX_CPU_LEVEL) {
-		fprintf(stderr, "panic: this program is built for x86-64-v%d (deox build -cpu), and this CPU has no %s\n", DX_CPU_LEVEL, lacks);
+		fputs("panic: this program is built for x86-64-v", stderr);
+		fputc('0' + DX_CPU_LEVEL, stderr);
+		fputs(" (deox build -cpu), and this CPU has no ", stderr);
+		fputs(lacks, stderr);
+		fputc('\n', stderr);
 		fflush(stderr);
 		abort();
 	}
@@ -458,14 +393,10 @@ __attribute__((constructor(101), target("arch=x86-64"))) static void dx_cpu_leve
 /* A draw from the faults' stream. */
 static uint64_t dx_sim_fault_draw(void) { return dx_rt_splitmix(&dx_sim.faults); }
 
-/* How a fault falls: one of n ways. */
-static uint64_t dx_sim_fault_arg(uint64_t n) { return dx_sim_decide('a', n, dx_sim_fault_draw()); }
-
 /* Whether a fault of probability p is injected now. */
 static bool dx_sim_fault(double p) {
 	if (p <= 0) return false;
-	bool hit = (double)(dx_sim_fault_draw() >> 11) * 0x1p-53 < p;
-	return dx_sim_decide('f', 2, hit ? 1 : 0) == 1;
+	return (double)(dx_sim_fault_draw() >> 11) * 0x1p-53 < p;
 }
 
 /* Logs a fault that was injected, at the virtual time it was. */
@@ -544,7 +475,6 @@ static void dx_sim_foreign_report(void) {
 /* What a failed run says of itself, after its own report: the seed,
  * how many switches it made, the virtual time, and the faults injected. */
 static void dx_sim_report(void) {
-	dx_sim_trace_flush();
 	int64_t t = dx_sim.now - DX_SIM_EPOCH_NS;
 	fprintf(stderr, "simulation: DEOX_SCHED=%llu, %llu switch%s, %d fault%s, %lld.%03lld s virtual\n", (unsigned long long)dx_sim.seed,
 		(unsigned long long)dx_sim.switches, dx_sim.switches == 1 ? "" : "es", dx_sim.nfaults, dx_sim.nfaults == 1 ? "" : "s", (long long)(t / 1000000000), (long long)(t % 1000000000 / 1000000));
@@ -572,7 +502,7 @@ static int dx_sim_disk_fault(int op, int fd) {
 	if (p <= 0 || (fd >= 0 && !dx_sim_is_file(fd))) return 0;
 	if (!dx_sim_fault(p)) return 0;
 	static const char *ops[] = { "an open", "a read", "a write", "a rename", "a sync" };
-	int e = op == DX_DISK_WRITE && dx_sim_fault_arg(2) == 1 ? ENOSPC : EIO;
+	int e = op == DX_DISK_WRITE && (dx_sim_fault_draw() & 1) ? ENOSPC : EIO;
 	dx_sim_log_fault("%s failed with %s", ops[op], e == EIO ? "EIO" : "ENOSPC");
 	return e;
 }
@@ -581,7 +511,7 @@ static int dx_sim_disk_fault(int op, int fd) {
  * ENOSPC, at sim.disk's rate of short writes; n when it is not cut. */
 static dx_size dx_sim_short_write(int fd, dx_size n) {
 	if (n < 2 || dx_sim.disk_short <= 0 || !dx_sim_is_file(fd) || !dx_sim_fault(dx_sim.disk_short)) return n;
-	dx_size k = 1 + (dx_size)dx_sim_fault_arg((uint64_t)(n - 1));
+	dx_size k = 1 + (dx_size)(dx_sim_fault_draw() % (uint64_t)(n - 1));
 	dx_sim_log_fault("a write of %zu bytes stopped after %zu, with ENOSPC", (size_t)n, (size_t)k);
 	return k;
 }
@@ -849,8 +779,15 @@ dx_size dx_box_live(void) {
 
 #include "deox_core.c"
 
-/* Floats are formatted by the C library, which the core has none of. */
+/* Floats are formatted by the C library, which the core has none of,
+ * but for a NaN: its sign is the target's, not the program's, so every
+ * NaN is "nan" (SYNTAX §19), where glibc writes "-nan" for x86's
+ * default NaN. */
 void dx_sb_push_f64(dx_sb *sb, dx_f64 v) {
+	if (v != v) {
+		dx_sb_push_bytes(sb, "nan", 3);
+		return;
+	}
 	char tmp[64];
 	int n = snprintf(tmp, sizeof tmp, "%g", v);
 	dx_sb_push_bytes(sb, tmp, (dx_size)n);
@@ -1823,12 +1760,13 @@ static bool dx_scope_cancel_locked(dx_scope *s, int reason) {
 	return true;
 }
 
-dx_scope *dx_scope_new(dx_size stop_elem) {
+dx_scope *dx_scope_new(dx_size stop_elem) { return dx_scope_child(dx_task_scope(), stop_elem); }
+
+dx_scope *dx_scope_child(dx_scope *p, dx_size stop_elem) {
 	dx_scope *s = calloc(1, sizeof *s);
 	if (s == NULL) dx_panic_cstr("out of memory");
 	dx_hdr_init(&s->hdr);
 	s->stop = dx_chan_new(stop_elem, 0, NULL);
-	dx_scope *p = dx_task_scope();
 	if (p == NULL) return s;
 	pthread_mutex_lock(&dx_scope_mu);
 	s->parent = p;
@@ -1871,23 +1809,25 @@ void dx_scope_shorten(dx_scope *s, int64_t at_ns) {
 	pthread_mutex_unlock(&dx_scope_mu);
 }
 
-void dx_scope_end(dx_scope *s) {
+/* Takes s out of its parent's children; with close, also closes its
+ * stop unless a cancel did. A drop only unlinks: a channel from done()
+ * that outlives a context is not closed by its going. */
+static void dx_scope_leave(dx_scope *s, bool close) {
 	pthread_mutex_lock(&dx_scope_mu);
 	dx_scope *p = s->parent;
-	if (s->ended) p = NULL;
-	if (!s->ended) {
-		s->ended = true;
-		if (s->reason == 0) dx_chan_close(s->stop);
-		if (p != NULL) {
-			if (s->prev != NULL) s->prev->next = s->next;
-			else p->kids = s->next;
-			if (s->next != NULL) s->next->prev = s->prev;
-			s->parent = s->next = s->prev = NULL;
-		}
+	if (close && !s->ended && s->reason == 0) dx_chan_close(s->stop);
+	if (close) s->ended = true;
+	if (p != NULL) {
+		if (s->prev != NULL) s->prev->next = s->next;
+		else p->kids = s->next;
+		if (s->next != NULL) s->next->prev = s->prev;
+		s->parent = s->next = s->prev = NULL;
 	}
 	pthread_mutex_unlock(&dx_scope_mu);
 	if (p != NULL) dx_scope_drop(p);
 }
+
+void dx_scope_end(dx_scope *s) { dx_scope_leave(s, true); }
 
 dx_chan *dx_scope_stop(dx_scope *s) { return s->stop; }
 
@@ -1903,7 +1843,7 @@ void dx_scope_share(dx_scope *s) {
 
 void dx_scope_drop(dx_scope *s) {
 	if (!dx_dec(&s->hdr)) return;
-	dx_scope_end(s);
+	dx_scope_leave(s, false);
 	dx_chan_drop(s->stop);
 	free(s);
 }
@@ -2101,6 +2041,7 @@ static __attribute__((noinline)) ssize_t dx_block_write(int fd, const void *p, s
  * call lasts; a call that returns to find it taken continues on another
  * thread. A call made from a callback has no proc to leave. */
 void dx_foreign_call(void (*fn)(void *), void *arg) {
+	DX_FX_CHECK(8, "calls C");
 #ifdef DX_SIM
 	dx_sim_foreign(arg);
 #endif
@@ -3989,11 +3930,7 @@ static int dx_select_in(dx_sel_case *cases, int n, bool has_default, dx_chan *st
 	nl = m;
 	for (int i = 0; i < nl; i++) pthread_mutex_lock(&locks[i]->mu);
 
-#ifdef DX_SIM
-	int start = n > 1 ? (int)dx_sim_decide('c', (uint64_t)n, dx_rand()) : 0;
-#else
 	int start = n > 1 ? (int)(dx_rand() % (uint32_t)n) : 0;
-#endif
 	for (int k = 0; k < n; k++) {
 		int i = (start + k) % n;
 		dx_sel_case *sc = &cases[i];
@@ -5312,7 +5249,7 @@ static dx_simsock *dx_ss_get(int fd) {
 static int64_t dx_sim_latency(void) {
 	int64_t lo = dx_sim.lat_min, hi = dx_sim.lat_max;
 	if (hi <= lo) return lo;
-	return lo + (int64_t)dx_sim_decide('l', (uint64_t)(hi - lo + 1), dx_rt_splitmix(&dx_sim.net));
+	return lo + (int64_t)(dx_rt_splitmix(&dx_sim.net) % (uint64_t)(hi - lo + 1));
 }
 
 static bool dx_simev_before(const dx_simev *a, const dx_simev *b) {
@@ -5818,7 +5755,7 @@ static int dx_sim_read(int fd, dx_size max, dx_string *out, dx_chan *stop) {
 		if (s->in_len > 0) {
 			dx_size n = s->in_len < max ? s->in_len : max;
 			if (n > 1 && dx_simnet.partial_read > 0 && dx_sim_fault(dx_simnet.partial_read)) {
-				dx_size k = 1 + (dx_size)dx_sim_fault_arg((uint64_t)(n - 1));
+				dx_size k = 1 + (dx_size)(dx_sim_fault_draw() % (uint64_t)(n - 1));
 				dx_sim_log_fault("a read on %s:%d returned %zu of %zu bytes", s->host, s->port, (size_t)k, (size_t)n);
 				n = k;
 			}
@@ -6464,7 +6401,6 @@ static void dx_dump_run(void);
  * is no other thread to join. */
 __attribute__((noreturn)) static void dx_sim_exit(int code) {
 	fflush(stdout);
-	dx_sim_trace_flush();
 	if (code != 0) dx_sim_report();
 	else dx_sim_foreign_report();
 	exit(code);
@@ -6506,7 +6442,7 @@ __attribute__((noreturn)) static void dx_sim_schedule(dx_worker *w) {
 			dx_panic_cstr(msg);
 		}
 		int i = 0;
-		if (dx_sim.n > 1) i = (int)dx_sim_decide('s', (uint64_t)dx_sim.n, dx_rt_splitmix(&dx_sim.sched));
+		if (dx_sim.n > 1) i = (int)(dx_rt_splitmix(&dx_sim.sched) % (uint64_t)dx_sim.n);
 		dx_task *t = dx_sim.runq[i];
 		memmove(&dx_sim.runq[i], &dx_sim.runq[i + 1], sizeof *dx_sim.runq * (dx_size)(dx_sim.n - i - 1));
 		dx_sim.n--;
@@ -6581,6 +6517,10 @@ void dx_sb_push_fmt_f64(dx_sb *sb, dx_f64 v, const char *spec, dx_size speclen) 
 	dx_spec sp = dx_parse_spec(spec, speclen);
 	char fmt[16], buf[128];
 	char type = sp.type == 'e' ? 'e' : sp.type == 'f' ? 'f' : 'g';
+	if (v != v) {
+		dx_pad_push_text(sb, "nan", 3, &sp, true);
+		return;
+	}
 	if (sp.prec >= 0) snprintf(fmt, sizeof fmt, "%%.%d%c", sp.prec, type);
 	else snprintf(fmt, sizeof fmt, "%%%c", type);
 	dx_size n = (dx_size)snprintf(buf, sizeof buf, fmt, v);
@@ -7432,12 +7372,24 @@ static void dx_ct_add(dx_ct_class *k, double x) {
 	k->m2 += d * (x - k->mean);
 }
 
+/* The square root of x > 0 by Newton's method from above, which
+ * decreases to it: sqrt is libm's, which the runtime does not link. */
+static double dx_ct_sqrt(double x) {
+	if (!(x < INFINITY)) return x;
+	double y = x < 1 ? 1 : x;
+	for (;;) {
+		double z = (y + x / y) / 2;
+		if (!(z < y)) return y;
+		y = z;
+	}
+}
+
 /* Welch's t of the two classes. */
 static double dx_ct_t(const dx_ct_class *a, const dx_ct_class *b) {
 	if (a->n < 2 || b->n < 2) return 0;
 	double se = a->m2 / (a->n - 1) / a->n + b->m2 / (b->n - 1) / b->n;
 	if (se == 0) return a->mean == b->mean ? 0 : INFINITY;
-	return (a->mean - b->mean) / sqrt(se);
+	return (a->mean - b->mean) / dx_ct_sqrt(se);
 }
 
 static int dx_ct_cmp(const void *a, const void *b) {
@@ -8093,6 +8045,11 @@ bool dx_rt_parse_float(dx_string s, dx_f64 *out) {
 	if (buf != small) free(buf);
 	return ok;
 }
+
+/* The narrow floats' parse (docs/f16.md, step 5): a float read exactly
+ * and rounded to odd, with each thread's big numbers. */
+#define DX_PARSE_STATE static __thread
+#include "deox_parse.c"
 
 
 /* The system's half of the runtime: what deox_os.h declares. */

@@ -66,6 +66,8 @@ func TestTriples(t *testing.T) {
 		"wasi/wasm32":        {"wasm32-wasip1", "wasm32-wasi"},
 		"android/amd64":      {"x86_64-linux-android29", ""},
 		"android/arm64":      {"aarch64-linux-android29", ""},
+		"ios/arm64":          {"arm64-apple-ios15.0", ""},
+		"iossimulator/arm64": {"arm64-apple-ios15.0-simulator", ""},
 	}
 	for s, w := range want {
 		tg, err := target.Parse(s)
@@ -89,10 +91,30 @@ func TestTriples(t *testing.T) {
 	if tg, err := target.Parse("linux-gnu/arm64"); err != nil || tg.String() != "linux/arm64" {
 		t.Errorf("linux-gnu/arm64: %v %v", tg, err)
 	}
-	for _, bad := range []string{"", "linux", "linux/", "/arm64", "linux/arm64/v8", "plan9/amd64", "windows-msvc/amd64", "linux/386", "darwin-musl/arm64", "linux-/amd64", "linux-uclibc/amd64", "darwin/riscv64", "windows/riscv64", "wasi/riscv64", "linux/riscv32", "android/riscv64", "android/wasm32", "android-musl/arm64"} {
+	for _, bad := range []string{"", "linux", "linux/", "/arm64", "linux/arm64/v8", "plan9/amd64", "windows-msvc/amd64", "linux/386", "darwin-musl/arm64", "linux-/amd64", "linux-uclibc/amd64", "darwin/riscv64", "windows/riscv64", "wasi/riscv64", "linux/riscv32", "android/riscv64", "android/wasm32", "android-musl/arm64", "ios/amd64", "iossimulator/amd64", "ios-musl/arm64"} {
 		if tg, err := target.Parse(bad); err == nil {
 			t.Errorf("%q was accepted as %s", bad, tg)
 		}
+	}
+}
+
+// TestCCIncludeDirs reads the search list of musl-gcc -v, without
+// gcc's own directory.
+func TestCCIncludeDirs(t *testing.T) {
+	out := `ignoring nonexistent directory "/usr/lib/gcc/x86_64-linux-gnu/13/../../../../x86_64-linux-gnu/include"
+#include "..." search starts here:
+#include <...> search starts here:
+ /usr/include/x86_64-linux-musl
+ /usr/lib/gcc/x86_64-linux-gnu/13/include
+End of search list.
+`
+	own := map[string]bool{"/usr/lib/gcc/x86_64-linux-gnu/13/include": true}
+	got := strings.Join(ccIncludeDirs(out, own), " ")
+	if got != "/usr/include/x86_64-linux-musl" {
+		t.Errorf("got %q", got)
+	}
+	if got := ccIncludeDirs("no list\n", own); got != nil {
+		t.Errorf("without a list: got %q", got)
 	}
 }
 
@@ -136,6 +158,9 @@ func TestSelectToolchain(t *testing.T) {
 		{name: "ndk", target: "android/arm64", env: map[string]string{"ANDROID_NDK_HOME": "/ndk"}, path: []string{"zig", "ld.lld"}, kind: "ndk", cc: ndk + " --target=aarch64-linux-android29", ir: ndk + " --target=aarch64-linux-android29"},
 		{name: "ndk with a sysroot", target: "android/amd64", sysroot: "/sr", env: map[string]string{"ANDROID_NDK_HOME": "/ndk"}, kind: "ndk", cc: ndk + " --target=x86_64-linux-android29 --sysroot=/sr", ir: ndk + " --target=x86_64-linux-android29 --sysroot=/sr"},
 		{name: "no ndk", target: "android/arm64", kind: "ndk", cc: " --target=aarch64-linux-android29", ir: " --target=aarch64-linux-android29"},
+		// Xcode's clang, through xcrun and the SDK of the device or the simulator.
+		{name: "xcode", target: "ios/arm64", path: []string{"zig", "ld64.lld"}, kind: "xcode", cc: "xcrun --sdk iphoneos clang --target=arm64-apple-ios15.0", ir: "xcrun --sdk iphoneos clang --target=arm64-apple-ios15.0"},
+		{name: "xcode simulator", target: "iossimulator/arm64", sysroot: "/sdk", kind: "xcode", cc: "xcrun --sdk iphonesimulator clang --target=arm64-apple-ios15.0-simulator --sysroot=/sdk", ir: "xcrun --sdk iphonesimulator clang --target=arm64-apple-ios15.0-simulator --sysroot=/sdk"},
 		{name: "CC for android", target: "android/arm64", env: map[string]string{"ANDROID_NDK_HOME": "/ndk", "CC": "/opt/clang"}, kind: "clang", cc: "/opt/clang --target=aarch64-linux-android29", ir: "/opt/clang --target=aarch64-linux-android29"},
 		{name: "CC and a sysroot", target: "freebsd/amd64", sysroot: "/fb", env: map[string]string{"CC": "mycc"}, kind: "cc", cc: "mycc --sysroot=/fb", ir: "clang --target=x86_64-unknown-freebsd --sysroot=/fb"},
 	}
@@ -396,7 +421,8 @@ func countCompiles(t *testing.T, log string) int {
 // with one compiler that takes any target and the same flags for both:
 // nothing but the target distinguishes the objects, and still the second
 // build compiles every unit again and neither build disturbs the other's
-// objects.
+// objects. Without the mitigations, whose flags are the target's own
+// (-mbranch-protection for arm64), which the system compiler refuses.
 func TestCacheIsPerTarget(t *testing.T) {
 	t.Parallel()
 	h := target.Host()
@@ -415,7 +441,7 @@ func TestCacheIsPerTarget(t *testing.T) {
 		os.Remove(log)
 		os.WriteFile(log, nil, 0o644)
 		bin := filepath.Join(t.TempDir(), name)
-		if out, err := deox(t, cache, env, "build", "-target", tg.String(), "-o", bin, "testdata/debug.dx"); err != nil {
+		if out, err := deox(t, cache, env, "build", "-hardening=off", "-target", tg.String(), "-o", bin, "testdata/debug.dx"); err != nil {
 			t.Fatalf("build for %s: %v\n%s", tg, err, out)
 		}
 		data, err := os.ReadFile(bin)
@@ -512,7 +538,7 @@ func TestTargetErrors(t *testing.T) {
 		{args: []string{"build", "-target", "linux/riscv32", "testdata/debug.dx"}, want: []string{"riscv32 is built freestanding only", "none/riscv32"}},
 		{args: []string{"build", "-target", "linux", "testdata/debug.dx"}, want: []string{"is not OS/ARCH", "linux/arm64"}},
 		{args: []string{"check", "testdata/debug.dx"}, env: []string{"DEOX_ARCH=mips"}, want: []string{"DEOX_ARCH", `unknown architecture "mips"`}},
-		{args: []string{"test", "-target", f, "../../std/encoding/hex"}, want: []string{"deox test builds the tests and runs them", f, target.Host().String(), "android, through adb", "deox check -target " + f}},
+		{args: []string{"test", "-target", f, "../../std/encoding/hex"}, want: []string{"deox test builds the tests and runs them", f, target.Host().String(), "android, through adb", "iossimulator, through simctl", "deox check -target " + f}},
 		{args: []string{"test", "-v", "-target=" + f, "../../std/encoding/hex"}, want: []string{"deox test builds the tests and runs them"}},
 		{args: []string{"test", "../../std/encoding/hex"}, env: []string{"DEOX_OS=openbsd"}, want: []string{"deox test builds the tests and runs them", "openbsd/"}},
 	}

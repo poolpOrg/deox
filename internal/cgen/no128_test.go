@@ -14,8 +14,10 @@ import (
 
 // no128Flags build the runtime and a program as a C compiler without
 // __int128 would: the runtime's own switch, and the keyword made a name
-// nothing declares, so that any use left is an error.
-var no128Flags = []string{"-DDX_NO_INT128", "-D__int128=dx_no_int128"}
+// nothing declares, so that any use left is an error. Such a compiler
+// has no __SIZEOF_INT128__ either, which the system's headers test
+// (linux/types.h's __s128) before they use the keyword.
+var no128Flags = []string{"-DDX_NO_INT128", "-U__SIZEOF_INT128__", "-D__int128=dx_no_int128"}
 
 // TestProgramsWithoutInt128 builds the programs of TestPrograms that
 // compute with i128 and u128 a second time with no128Flags, where the

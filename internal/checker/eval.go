@@ -107,6 +107,9 @@ const (
 	EvalSteps
 	// EvalLimit is the memory or the depth of calls spent.
 	EvalLimit
+	// EvalRefused is a literal its type's from_literal refused, with
+	// the library's message (evallit.go).
+	EvalRefused
 )
 
 // EvalCall is one call on the chain of an EvalError: the function
@@ -161,11 +164,16 @@ type evalGlobal struct {
 }
 
 type evaluator struct {
-	info    *Info
-	decls   map[*types.Var]*ast.ValueDecl
-	files   map[*ast.FuncDecl]string // where each function is, for the chain
-	globals map[*types.Var]*evalGlobal
-	lits    map[*ast.BasicLit]*big.Int // integer literals, parsed once
+	// ensureFunc and ensureVar, when set, check on demand a body the
+	// evaluation calls and a value it reads (evallen.go).
+	ensureFunc func(*types.Func) bool
+	ensureVar  func(*types.Var) *ast.ValueDecl
+	info       *Info
+	decls      map[*types.Var]*ast.ValueDecl
+	files      map[*ast.FuncDecl]string // where each function is, for the chain
+	globals    map[*types.Var]*evalGlobal
+	conv       map[*Literal]*evalGlobal   // literals of types with from_literal (evallit.go)
+	lits       map[*ast.BasicLit]*big.Int // integer literals, parsed once
 
 	steps, mem int64
 	maxSteps   int64
@@ -177,7 +185,7 @@ type evaluator struct {
 }
 
 func newEvaluator(info *Info) *evaluator {
-	ev := &evaluator{info: info, decls: map[*types.Var]*ast.ValueDecl{}, files: map[*ast.FuncDecl]string{}, globals: map[*types.Var]*evalGlobal{}, lits: map[*ast.BasicLit]*big.Int{}, maxSteps: evalMaxSteps}
+	ev := &evaluator{info: info, decls: map[*types.Var]*ast.ValueDecl{}, files: map[*ast.FuncDecl]string{}, globals: map[*types.Var]*evalGlobal{}, conv: map[*Literal]*evalGlobal{}, lits: map[*ast.BasicLit]*big.Int{}, maxSteps: evalMaxSteps}
 	for _, p := range info.Packages {
 		for _, d := range info.Decls[p] {
 			if vd, ok := d.Decl.(*ast.ValueDecl); ok && d.Var != nil {
@@ -196,6 +204,7 @@ func newEvaluator(info *Info) *evaluator {
 // compute. A const it could not compute is an error.
 func (c *Checker) evalGlobals() {
 	ev := newEvaluator(c.info)
+	c.convertLiterals(ev)
 	for _, p := range c.info.Packages {
 		for _, d := range c.info.Decls[p] {
 			vd, ok := d.Decl.(*ast.ValueDecl)
@@ -809,6 +818,13 @@ func (ev *evaluator) expr(e ast.Expr, want types.Type) *Value {
 	if !ev.step(e) {
 		return nil
 	}
+	if lit := ev.info.Literals[e]; lit != nil {
+		v, err := ev.literal(lit)
+		if err != nil {
+			return ev.fail(e, "%s is not a %s: %s", lit.Text, lit.Type, err.Msg)
+		}
+		return ev.copyOf(e, v)
+	}
 	if f := ev.info.Consts[e]; f != nil {
 		t := ev.typeOf(e, want)
 		if f.IsFloat {
@@ -901,6 +917,8 @@ func (ev *evaluator) expr(e ast.Expr, want types.Type) *Value {
 			ev.ctl, ev.label = ctlContinue, x.Label
 		}
 		return nil
+	case *ast.TryExpr:
+		return ev.try(x)
 	}
 	return ev.fail(e, "this expression is not evaluated at build time yet")
 }
@@ -988,6 +1006,11 @@ func (ev *evaluator) varValue(n ast.Node, v *types.Var) *Value {
 			return ev.fail(n, "%s is read before it is assigned", v.Name())
 		}
 		return x
+	}
+	if _, ok := ev.decls[v]; !ok && ev.ensureVar != nil {
+		if d := ev.ensureVar(v); d != nil {
+			ev.decls[v] = d
+		}
 	}
 	if _, ok := ev.decls[v]; !ok {
 		return ev.fail(n, "%s is not a value the evaluator holds", v.Name())
@@ -1668,6 +1691,9 @@ func (ev *evaluator) callFunc(x *ast.CallExpr, ci *CallInfo) *Value {
 	fn := ci.Fn
 	if ci.Dynamic || ci.Static != nil || fn == nil {
 		return ev.fail(x, "a call dispatched by type is not evaluated at build time yet")
+	}
+	if ev.ensureFunc != nil && fn.Decl != nil && fn.Decl.Body != nil && !ev.ensureFunc(fn) {
+		return ev.fail(x, "%s is being checked", fn.Name())
 	}
 	if fn.Builtin || fn.Extern != "" || fn.Decl == nil || fn.Decl.Body == nil {
 		if fn.Builtin && fn.Recv == nil && fn.Pkg != nil && fn.Pkg.Path == "math" {

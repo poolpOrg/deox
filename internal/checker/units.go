@@ -29,6 +29,7 @@ func (c *Checker) collectUnit(p *pkg, d *ast.UnitDecl) {
 		c.unitDecls = map[*types.UnitSym]*ast.UnitDecl{}
 	}
 	c.unitDecls[u] = d
+	c.info.Units[u] = &DeclInfo{File: c.file, Decl: d}
 	c.declare(p.Scope, d.Name, u, d.At)
 }
 

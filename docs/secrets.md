@@ -1,12 +1,11 @@
 # Secret types: a design sketch
 
-Status: a sketch, not a decision. Steps 1 to 6 of "How it would be
-built" are done (the type and its rules, value barriers, `subtle`'s
-secret forms, the wipe, `@ct_test`, `poly1305` over secrets), and
-their *Done* paragraphs say what was built and how it is tested;
-so is step 8 (secrets in foreign declarations); step 7 is done but
-for `chacha20`, which waits on an open question (secrets in
-vectors). It is
+Status: a sketch, not a decision. All eight steps of "How it would
+be built" are done (the type and its rules, value barriers,
+`subtle`'s secret forms, the wipe, `@ct_test`, the constant-time
+packages over secrets, secrets in foreign declarations), and their
+*Done* paragraphs say what was built and how it is tested. What is
+left is under "Open questions", secrets in vectors first. It is
 written to find out whether the checker can hold code that handles
 keys to the rules constant-time code is written by today, so that a
 branch on a secret is a compile error rather than a finding in an
@@ -560,7 +559,7 @@ Each step stands alone, with its own test:
    docs make, and the count of `declassify` calls in each package
    written in its doc comment, where review starts.
 
-   *Done, but for `chacha20`.* `aes` holds its bitsliced state, key
+   *Done.* `aes` holds its bitsliced state, key
    schedule and round keys as `Secret[u64]` and `Secret[u32]`: the
    circuit took the types unchanged; the CTR counter, public, is read
    as two big-endian words rather than through the secret byte swap;
@@ -610,10 +609,22 @@ Each step stands alone, with its own test:
    `TestSecrets` holds the array rule, `TestSecretArrays` runs it
    under both backends, and `TestEvalSecrets` the evaluation.
 
-   Not done: `chacha20` gained a path of four blocks at once in
-   `Simd[u32, 4]` (docs/simd.md) while this step was made, and a
-   secret is of an integer type: its state cannot reach the lanes as a
-   secret. See "Secrets in vectors" below.
+   `chacha20` came last, in a change of its own: it had gained a path
+   of four blocks at once in `Simd[u32, 4]` (docs/simd.md) while this
+   step was made, and a secret is of an integer type, so its state
+   cannot reach the lanes as a secret. Its state, keystream and
+   scalar rounds are `Secret[u32]`, as the sketch had it; `blocks4`
+   takes the state as secrets and lets each word into its vector
+   through a `declassify`, and the vector rounds are constant time by
+   discipline, as the whole package was before. Five `declassify`
+   calls: that one, three where the scalar keystream leaves as
+   ciphertext, and `hchacha20`'s subkey. Tests: its vectors, those of
+   `chacha20poly1305` and `quic`, under both backends; two
+   `@ct_test`s, by key and by data, over lengths that take the vector
+   path and the scalar one, pass under `-ct` in both. The
+   instructions of 64 KiB and of one block are as they were (200
+   times 64 KiB and 20000 single blocks: 175.4 million before, 173.2
+   after, under the C backend).
 8. **Foreign declarations.** `*Secret[T]` in `extern "c"`
    signatures, `ffi.as_void` of one refused. Test: `TestSecrets`.
 
@@ -641,7 +652,9 @@ Each step stands alone, with its own test:
   lanes. `Simd[Secret[u32], 4]`, a `Secret` of a vector, or a vector
   path that declassifies the state in and out, are the choices; the
   first keeps the checker on the lanes, the last leaves them to
-  discipline.
+  discipline. The last is what `chacha20` does for now (step 7), with
+  one `declassify` where the state enters the lanes; vectors of
+  secrets would take it out.
 
 - **Scalars and the stack.** Wiping aggregates and not scalars leaves
   spilled registers in frames below. A stack scrub at the boundary of

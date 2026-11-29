@@ -578,19 +578,23 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "dx_spawn_scoped((dx_task_closure){ p_f.env, p_f.fn, p_f.drop }, p_running.p, p_node.p);"
 	case "task..node":
 		body = fmt.Sprintf("return (%s){ dx_scope_new(sizeof(%s)) };", g.cType(sig.Result), g.cType(types.Unit))
+	case "context..root":
+		body = fmt.Sprintf("return (%s){ dx_scope_child(NULL, sizeof(%s)) };", g.cType(sig.Result), g.cType(types.Unit))
+	case "context..child":
+		body = fmt.Sprintf("return (%s){ dx_scope_child(p_parent.p, sizeof(%s)) };", g.cType(sig.Result), g.cType(types.Unit))
 	case "task..current":
 		body = fmt.Sprintf("dx_scope *s = dx_task_scope();\n\treturn (%s){ s != NULL ? dx_scope_copy(s) : NULL };", g.cType(sig.Result))
-	case "task.Node.cancel":
+	case "task.Node.cancel", "context.Node.cancel":
 		body = "return self.p != NULL && dx_scope_cancel(self.p, (int)p_reason);"
-	case "task.Node.reason":
+	case "task.Node.reason", "context.Node.reason":
 		body = "return self.p != NULL ? dx_scope_reason(self.p) : 0;"
-	case "task.Node.deadline":
+	case "task.Node.deadline", "context.Node.deadline":
 		body = "return self.p != NULL ? (dx_int)dx_scope_deadline(self.p) : 0;"
-	case "task.Node.shorten":
+	case "task.Node.shorten", "context.Node.shorten":
 		body = "if (self.p != NULL) dx_scope_shorten(self.p, (int64_t)p_at_ns);"
-	case "task.Node.end":
+	case "task.Node.end", "context.Node.end":
 		body = "if (self.p != NULL) dx_scope_end(self.p);"
-	case "task.Node.stop":
+	case "task.Node.stop", "context.Node.stop":
 		// Outside a scope, a channel nobody closes.
 		body = fmt.Sprintf("return self.p != NULL ? dx_chan_copy(dx_scope_stop(self.p)) : dx_chan_new(sizeof(%s), 0, NULL);", g.cType(types.Unit))
 	case "task..lift":
@@ -834,6 +838,12 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "strings..parse_float":
 		rt := g.cType(sig.Result)
 		body = fmt.Sprintf("dx_f64 v;\n\tif (dx_rt_parse_float(p_s, &v)) return (%s){ .tag = 0, .u.v_Some = { ._0 = v } };\n\treturn (%s){ .tag = 1 };", rt, rt)
+	case "strings..parse_f16", "strings..parse_bf16", "strings..parse_f32":
+		// Read exactly and rounded to odd at 53 bits, from which the
+		// narrow format rounds once (deox_parse.c).
+		rt := g.cType(sig.Result)
+		round := map[string]string{"parse_f16": "dx_f16_from_f64(v)", "parse_bf16": "dx_bf16_from_f64(v)", "parse_f32": "(dx_f32)v"}[fn.Name()]
+		body = fmt.Sprintf("dx_f64 v;\n\tif (dx_rt_parse_odd(p_s, &v)) return (%s){ .tag = 0, .u.v_Some = { ._0 = %s } };\n\treturn (%s){ .tag = 1 };", rt, round, rt)
 	case "strings..parse_int":
 		rt := g.cType(sig.Result)
 		body = fmt.Sprintf("dx_int v;\n\tif (dx_rt_parse_int(p_s, &v)) return (%s){ .tag = 0, .u.v_Some = { ._0 = v } };\n\treturn (%s){ .tag = 1 };", rt, rt)
@@ -887,8 +897,19 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "return dx_rt_local_offset(p_unix);"
 	case "math..abs":
 		body = "return fabs(p_x);"
-	case "math..pow", "math..fmin", "math..fmax":
+	case "math..pow":
 		body = fmt.Sprintf("return %s(p_x, p_y);", fn.Name())
+	case "math..fmin", "math..fmax":
+		// Written out rather than the C library's, which may return
+		// either zero of two: a NaN gives way to the other operand, and
+		// -0 is the smaller zero, as the compiler computes it
+		// (checker.EvalMath) and as laneMinMax does.
+		pick, other := "p_x", "p_y"
+		cmp := "<"
+		if fn.Name() == "fmax" {
+			pick, other, cmp = "p_y", "p_x", ">"
+		}
+		body = fmt.Sprintf("if (p_x != p_x) return p_y;\n\tif (p_y != p_y) return p_x;\n\tif (p_x == p_y) {\n\t\tunion { dx_f64 f; dx_u64 u; } b_ = { p_x };\n\t\treturn (b_.u >> 63) ? %s : %s;\n\t}\n\treturn p_x %s p_y ? p_x : p_y;", pick, other, cmp)
 	case "math..atan2":
 		body = "return atan2(p_y, p_x);"
 	case "math..nan":

@@ -51,6 +51,7 @@ pub struct Hasher {
 }
 
 /// A fresh SHA-256 hasher.
+@realtime
 pub fn new() -> Hasher {
     return Hasher{
         h: [
@@ -65,6 +66,7 @@ pub fn new() -> Hasher {
 }
 
 /// A fresh SHA-224 hasher.
+@realtime
 pub fn new224() -> Hasher {
     return Hasher{
         h: [
@@ -87,6 +89,7 @@ pub let hash: Hasher = new()
 pub let hash224: Hasher = new224()
 
 /// The SHA-256 digest of s, as 32 raw bytes.
+@noblock
 pub fn sum(s: string) -> string {
     let mut h = new()
     h.update(s)
@@ -99,6 +102,7 @@ pub fn hex_sum(s: string) -> string {
 }
 
 /// The SHA-224 digest of s, as 28 raw bytes.
+@noblock
 pub fn sum224(s: string) -> string {
     let mut h = new224()
     h.update(s)
@@ -402,6 +406,7 @@ fn words(b: [64]u8) -> [16]u32 {
 }
 
 /// Feeds data to the hash.
+@noalloc @noblock
 pub fn (h: mut Hasher) update(data: string) {
     let n = data.len()
     h.total = u64.wrapping_add(h.total, n as u64)
@@ -453,6 +458,7 @@ pub fn (h: mut Hasher) update(data: string) {
 
 /// Feeds the bytes of an array or of a slice to the hash, as update
 /// feeds those of a string: for a digest or a key held in an array.
+@noalloc @noblock
 pub fn (h: mut Hasher) update_bytes(data: []u8) {
     h.total = u64.wrapping_add(h.total, data.len() as u64)
     for i in 0..data.len() {
@@ -466,6 +472,7 @@ pub fn (h: mut Hasher) update_bytes(data: []u8) {
 }
 
 /// update, as the io.Writer interface spells it.
+@noalloc @noblock
 pub fn (h: mut Hasher) write(data: string) -> Result[(), io.Error] {
     h.update(data)
     return Ok
@@ -473,6 +480,7 @@ pub fn (h: mut Hasher) write(data: string) -> Result[(), io.Error] {
 
 /// The digest of everything fed so far, as raw bytes: 32, or 28 from
 /// a SHA-224 hasher. The hasher is unchanged and can take more.
+@noblock
 pub fn (h: Hasher) sum() -> string {
     let mut d = [64]u8{}
     h.sum_into(&d)
@@ -484,6 +492,7 @@ pub fn (h: Hasher) sum() -> string {
 /// Writes the digest of everything fed so far to the front of out and
 /// leaves the rest of out as it was, allocating nothing: what a loop
 /// that hashes digests wants. The hasher is unchanged.
+@noalloc @noblock
 pub fn (h: Hasher) sum_into(out: mut [64]u8) {
     // The padding: a 1 bit, zeros, and the length in bits as 64 bits
     // at the end of a block, which is the next block when fewer than
@@ -508,12 +517,14 @@ pub fn (h: Hasher) hex_sum() -> string {
 }
 
 /// The size in bytes of the blocks this hash works on: 64.
+@realtime
 pub fn (h: Hasher) block_size() -> size {
     return block_size
 }
 
 /// The size in bytes of the digest `sum` returns: 32, or 28 from a
 /// SHA-224 hasher.
+@realtime
 pub fn (h: Hasher) digest_size() -> size {
     return h.out
 }

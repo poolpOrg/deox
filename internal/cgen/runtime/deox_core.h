@@ -1572,6 +1572,22 @@ DX_HALF_OPS(dx_f16)
 DX_HALF_OPS(dx_bf16)
 #undef DX_HALF_OPS
 
+/* A 16-bit float by value across C's ABI (docs/f16.md, step 4): a
+ * _Float16 or a __bf16, which amd64 and arm64 pass in a vector
+ * register, where a struct of two bytes would go in an integer one.
+ * The checker refuses them on any other target. */
+#if !defined(__TINYC__) && (defined(__x86_64__) || defined(__aarch64__)) && defined(__FLT16_MANT_DIG__) && (defined(__clang__) || defined(__BFLT16_MANT_DIG__))
+#define DX_HALF_ABI 1
+typedef _Float16 dx_cf16;
+typedef __bf16 dx_cbf16;
+static inline dx_cf16 dx_f16_to_c(dx_f16 h) { dx_cf16 c; __builtin_memcpy(&c, &h.bits, 2); return c; }
+static inline dx_f16 dx_f16_of_c(dx_cf16 c) { dx_f16 h; __builtin_memcpy(&h.bits, &c, 2); return h; }
+static inline dx_cbf16 dx_bf16_to_c(dx_bf16 h) { dx_cbf16 c; __builtin_memcpy(&c, &h.bits, 2); return c; }
+static inline dx_bf16 dx_bf16_of_c(dx_cbf16 c) { dx_bf16 h; __builtin_memcpy(&h.bits, &c, 2); return h; }
+#else
+#define DX_HALF_ABI 0
+#endif
+
 typedef struct dx_hasher {
 	uint64_t v0, v1, v2, v3;
 	uint64_t words;
@@ -1740,6 +1756,7 @@ bool dx_rt_parse_int(dx_string s, dx_int *out);
 bool dx_rt_parse_int_base(dx_string s, dx_int base, dx_int *out);
 /* A float read from text: the C library's strtod in a hosted build. */
 bool dx_rt_parse_float(dx_string s, dx_f64 *out);
+bool dx_rt_parse_odd(dx_string s, dx_f64 *out);
 
 /* FNV-1a of a string's bytes (hash.fnv64), and splitmix64, which
  * seeds a generator from one word. */
