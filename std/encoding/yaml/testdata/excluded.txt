@@ -1,0 +1,67 @@
+# The yaml-test-suite cases left out of the subset docs/config-formats.md sets,
+# each with the rule that excludes it. Each one must be refused, not misread.
+# Cases marked as errors are refused anyway and are not listed.
+2JQS an empty key
+2LFX a directive other than %YAML
+2XXW a tag beyond the core schema; an explicit key, ? 
+35KP an explicit key, ? 
+4FJ6 a key that is not a scalar
+52DL a tag beyond the core schema
+565N a tag beyond the core schema
+5TYM a directive other than %YAML; a tag beyond the core schema
+5WE3 an explicit key, ? 
+6BFJ a key that is not a scalar
+6CK3 a directive other than %YAML; a tag beyond the core schema
+6LVF a directive other than %YAML
+6M2F an empty key
+6PBE a key that is not a scalar
+6WLZ a directive other than %YAML; a tag beyond the core schema
+7FWL a verbatim tag; a tag beyond the core schema
+7W2P an explicit key, ? 
+8MK2 a tag beyond the core schema
+9MMW a key that is not a scalar
+9WXW a directive other than %YAML; a tag beyond the core schema
+A2M4 an explicit key, ? 
+C4HZ a directive other than %YAML; a tag beyond the core schema
+CC74 a directive other than %YAML; a tag beyond the core schema
+CFD4 an empty key
+CT4Q an explicit key, ? 
+CUP7 a tag beyond the core schema
+DFF7 an empty key
+FH7J an empty key
+FRK4 an empty key
+GH63 an explicit key, ? 
+J7PZ a tag beyond the core schema
+JTV5 an explicit key, ? 
+KK5P a key that is not a scalar
+L94M an explicit key, ? 
+LX3P a key that is not a scalar
+M2N8/00 a key that is not a scalar; an empty key
+M2N8/01 a key that is not a scalar
+M5C3 a tag beyond the core schema
+M5DY a key that is not a scalar
+MUS6/05 a directive other than %YAML
+MUS6/06 a directive other than %YAML
+NHX8 an empty key
+NKF9 an empty key
+P76L a directive other than %YAML; a tag beyond the core schema
+PW8X an empty key
+Q9WF a key that is not a scalar
+RR7F an explicit key, ? 
+RZP5 a key that is not a scalar
+S3PD an empty key
+S4JQ a tag beyond the core schema
+S9E8 an explicit key, ? 
+SBG9 a key that is not a scalar
+SM9W/01 an empty key
+U3C3 a directive other than %YAML
+UGM3 a verbatim tag; a tag beyond the core schema
+UKK6/00 an empty key
+UKK6/02 a tag beyond the core schema
+V9D5 a key that is not a scalar
+X38W a key that is not a scalar
+X8DW an explicit key, ? 
+XW4D a key that is not a scalar
+Z67P a tag beyond the core schema
+Z9M4 a directive other than %YAML; a tag beyond the core schema
+ZWK4 an explicit key, ? 

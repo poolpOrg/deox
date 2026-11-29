@@ -1,0 +1,20 @@
+// What holds on every architecture: no key but AES's has round keys,
+// and without the wide instructions none has (hw_other.dx); and the
+// reduction GCM's GHASHes end with, on an element it leaves as it is.
+
+@test fn keys_of_other_lengths_are_none() {
+    for n in [0, 15, 17, 33] {
+        let mut s = strbuf()
+        for _ in 0..n { s.push_byte(1) }
+        assert(keys(s.into_string()).is_none(), f"a key of {n} bytes")
+    }
+}
+
+// x^0 times x^0 is the 255-bit product 1, which GHASH's reflected order
+// holds as the top bit of z3; moved up and reduced, it is the element 1,
+// whose reflected form is the top bit of the high word.
+@test fn reduce_keeps_one() {
+    let mut y: [2]u64 = [0, 0]
+    reduce(&y, 0, 0, 0, 1 << 62)
+    assert(y[0] == 0 && y[1] == 1 << 63, "1 times 1 is 1")
+}

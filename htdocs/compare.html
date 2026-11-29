@@ -153,7 +153,7 @@
   <h2 class="h2"><span>07</span> What deox does not have yet</h2>
   <span class="tag road">Planned</span>
   <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/456">#456</a> AES-GCM on 512-bit vectors, where OpenSSL is still twenty times ahead at 1 MiB; AES, GHASH and the SHA family run on the CPU's 128-bit instructions today.</li>
+<li><a href="https://github.com/poolpOrg/deox/issues/456">#456</a> AES-GCM's two passes stitched into one loop, where OpenSSL is still 3.3 times ahead at 16 KiB; AES and GHASH run on 512-bit registers today, and the SHA family on the CPU's instructions.</li>
 <li><a href="https://github.com/poolpOrg/deox/issues/442">#442</a> A protobuf <code>oneof</code> as an enum, once enum variants take tags.</li>
 <li><a href="docs/threat-model.html#the-audit">docs/threat-model.md</a> An outside audit of std/crypto; the threat model and weekly fuzzing are in.</li>
 <li>No macros, by design, and no package ecosystem, a non-goal for now (<a href="SPEC.html#1-goals">SPEC §1</a>).</li>
