@@ -3655,11 +3655,15 @@ condition handles combinations the suffix cannot express. A file with a
 <code>_test</code> suffix belongs to the package's test build and nothing else,
 and what stands before <code>_test</code> selects it like any other file:
 <code>pipe_windows_test.dx</code> holds tests for Windows alone.</p>
-<p>The systems are <code>darwin</code>, <code>linux</code>, <code>openbsd</code>, <code>freebsd</code>, <code>netbsd</code>,
-<code>windows</code>, <code>none</code> and <code>wasi</code>, the architectures <code>amd64</code>, <code>arm64</code>,
-<code>riscv64</code>, which pairs with <code>linux</code>, the BSDs and <code>none</code>, and <code>wasm32</code>, which
-pairs with <code>wasi</code> alone; any other word after an underscore is
-part of the file's name. <code>wasi/wasm32</code> is WebAssembly under a WASI
+<p>The systems are <code>darwin</code>, <code>linux</code>, <code>android</code>, <code>openbsd</code>, <code>freebsd</code>,
+<code>netbsd</code>, <code>windows</code>, <code>none</code> and <code>wasi</code>, the architectures <code>amd64</code>,
+<code>arm64</code>, <code>riscv64</code>, which pairs with <code>linux</code>, the BSDs and <code>none</code>, and
+<code>wasm32</code>, which pairs with <code>wasi</code> alone; <code>android</code> pairs with <code>amd64</code>
+and <code>arm64</code>. Any other word after an underscore is part of the file's
+name. <code>android</code> is Linux with Bionic for its C library, and is <code>linux</code>
+as well, as in Go: a <code>_linux</code> file builds for it, <code>@build(os ==
+"linux")</code> holds there, and a <code>_android</code> file or <code>os == "android"</code>
+selects it alone. <code>wasi/wasm32</code> is WebAssembly under a WASI
 runtime: files, clocks, the environment and randomness as WASI gives
 them, and tasks and channels on one thread, switched by binaryen's
 Asyncify; it builds a <code>.wasm</code> module whose tests <code>deox test -target
@@ -4599,7 +4603,15 @@ from <code>-sysroot DIR</code> (<code>$DEOX_SYSROOT</code>), passed as <code>--s
 links with lld when lld is installed and the target's own <code>ld</code> is not.
 The triples are <code>x86_64-linux-gnu</code>, <code>aarch64-linux-gnu</code>,
 <code>riscv64-linux-gnu</code> (rv64gc, lp64d), <code>arm64-apple-macos</code>, <code>x86_64-apple-macos</code>,
-<code>ARCH-unknown-openbsd|freebsd|netbsd</code> and <code>ARCH-w64-mingw32</code>.
+<code>ARCH-unknown-openbsd|freebsd|netbsd</code>, <code>ARCH-w64-mingw32</code> and
+<code>ARCH-linux-android29</code>. Android is built with the NDK's clang, from
+<code>$ANDROID_NDK_HOME</code>, for API 29 (Android 10), the first with ELF
+thread-local storage; the level is fixed (docs/mobile.md). Its
+executables and shared libraries link liblog, which a panic's
+message goes to as well as to standard error, and <code>deox test -target
+android/ARCH</code> runs each test through adb on the device or emulator it
+reaches, in a copy of the package's directory under
+<code>/data/local/tmp</code>.
 Windows is built with mingw-w64, since the generated C is GNU C and
 Microsoft's compiler does not read it: on Windows <code>$CC</code>, else <code>gcc</code>,
 else <code>clang</code> from <code>PATH</code>, there being no <code>cc</code>; for Windows from
@@ -4659,6 +4671,7 @@ the continuous integration runs on Windows what Linux built.</p>
 <tr><td><code>darwin/arm64</code></td><td>natively</td><td>run in CI for a push to the <code>platforms</code> branch (last run green at commit 533bdca), failing the workflow when it fails: build, check, the tests of every standard package, the examples' selftests; the driver's and the backends' Go suites weekly, reporting without failing the workflow (docs/macos.md)</td></tr>
 <tr><td><code>freebsd/amd64</code></td><td>natively, in a virtual machine</td><td>run in CI weekly: build, check, hello and a hundred tasks run repeatedly, the standard library's tests; reports without failing the workflow, and has not passed yet (docs/freebsd.md)</td></tr>
 <tr><td><code>windows/amd64</code></td><td>natively (mingw-w64 gcc or clang), and from Linux (mingw-w64)</td><td>run in CI for a push to the <code>platforms</code> branch (last run green at commit 533bdca), failing the workflow when it fails, natively and cross-built on Linux then run on Windows: build, check, a panic's trace, the tests of every standard package, the examples' selftests; the driver's Go suite and the backends' programs weekly, reporting without failing the workflow (docs/windows.md)</td></tr>
+<tr><td><code>android/arm64</code>, <code>android/amd64</code></td><td>from <code>linux/amd64</code> (the NDK's clang)</td><td>every example and a shared library built for both, and the tests of every standard package and the examples' selftests run in an x86-64 emulator, in CI; reports without failing the workflow (docs/mobile.md)</td></tr>
 <tr><td><code>darwin/amd64</code></td><td>not yet</td><td>type-checks, and its units compile to objects on a Mac; nothing is linked or run</td></tr>
 <tr><td><code>linux-musl/arm64</code>, <code>linux-musl/riscv64</code></td><td>from <code>linux/amd64</code> (zig cc, with the musl it carries)</td><td>cross-built and run under qemu by <code>TestCrossBuildRuns</code> where zig and qemu are installed, under both backends: sum's, pipe's and sim's selftests and a panic's trace; not in CI</td></tr>
 <tr><td><code>freebsd/arm64</code>, <code>freebsd/riscv64</code>, <code>openbsd</code>, <code>netbsd</code>, <code>windows/arm64</code></td><td>not yet</td><td>type-checks only (<code>deox check -target</code>); <code>TestCrossObjects</code> compiles their objects where clang has the system's headers (<code>-sysroot</code>), which CI does not</td></tr>
