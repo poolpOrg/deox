@@ -352,7 +352,7 @@ Each step stands alone, with its own test:
    and to the executable's cache key; for another system it adds
    nothing. With `-buildmode=c-archive` or `c-shared` it is refused,
    since the host's link decides. Tests: `TestWindowsGUI`, run by the
-   windows-cross job (and natively on Windows), reads the PE header
+   windows-cross job, reads the PE header
    with `debug/pe`: the console subsystem without the flag, the GUI
    one with it. `TestGUILibraryRefused` covers the refusal.
 4. **`ffi.Handle[T]`.** In `std/ffi`. Test: std/ffi's tests (a round
