@@ -1,0 +1,106 @@
+// A write-ahead log under the disk's faults (docs/simulation.md, step 5).
+// A record is a line, its payload and the payload's checksum. It is
+// acknowledged once it is written and synced; after any error the log
+// is opened again, which keeps the records that check and cuts off what
+// follows them, a torn write's bytes. Whatever the faults, every record
+// acknowledged is there at the end, in order, and every error the log
+// reported is one a failing disk gives.
+import "hash"
+import "io"
+import "os"
+import "runtime/sim"
+import "strings"
+
+struct Wal {
+    file: os.File
+}
+
+fn line_of(payload: string) -> string {
+    return f"{payload}|{hash.fnv64(payload)}\n"
+}
+
+// The records at the start of data that check, and how many bytes they
+// fill.
+fn scan(data: string) -> (List[string], size) {
+    let mut out = List[string]()
+    let mut good: size = 0
+    for i in 0..data.len() {
+        if data[i] != '\n' { continue }
+        let line = data[good..i].copy()
+        let bar = strings.last_index(line, "|") or break
+        let payload = line[0..bar].copy()
+        if line[bar + 1..].copy() != f"{hash.fnv64(payload)}" { break }
+        out.push(payload)
+        good = i + 1
+    }
+    return (out, good)
+}
+
+fn open_wal(path: string) -> Result[Wal, io.Error] {
+    let data = os.read_file(path)?
+    let (_, good) = scan(data)
+    let mut o = os.open_options()
+    o.write = true
+    o.append = true
+    let f = os.open_with(path, o)?
+    if good < data.len() { f.truncate(good as u64)? }
+    return Ok(Wal{ file: f })
+}
+
+fn (w: Wal) append(payload: string) -> Result[(), io.Error] {
+    w.file.write(line_of(payload))?
+    w.file.sync()?
+    return Ok
+}
+
+// Opens the log until it opens: its reads can fail too.
+fn reopen(path: string) -> Wal {
+    loop {
+        if let Ok(w) = open_wal(path) { return w }
+    }
+}
+
+fn injected(e: io.Error) -> bool {
+    return e.message() == "Input/output error" || e.message() == "No space left on device"
+}
+
+@test(seeds: 100)
+fn every_acknowledged_record_survives() -> Result[(), Error] {
+    let dir = os.mkdir_temp("", "wal-*")?
+    let path = dir + "/log"
+    os.write_file(path, "")?
+    sim.disk(sim.DiskFaults{ error: 0.02, short_write: 0.02, fsync: 0.02 })
+    let mut acked = List[string]()
+    let mut failed = 0
+    let mut w = reopen(path)
+    for i in 0..200 {
+        let rec = f"record {i}"
+        match w.append(rec) {
+            Ok(_)  => acked.push(rec)
+            Err(e) => {
+                assert(injected(e), f"the log reported {e.message()}")
+                failed += 1
+                w = reopen(path)
+            }
+        }
+    }
+    sim.disk(sim.DiskFaults{ error: 0.0, short_write: 0.0, fsync: 0.0 })
+    let (got, _) = scan(os.read_file(path)?)
+    let mut j: size = 0
+    for r in got {
+        if j < acked.len() && r == acked[j] { j += 1 }
+    }
+    assert(j == acked.len(), f"{acked.len() - j} of {acked.len()} acknowledged records are lost")
+    assert(failed > 0, "no fault was injected")
+    os.remove_all(dir)?
+    return Ok
+}
+
+// A test that trusts the disk fails, and the run lists what was injected.
+@test(seeds: 3)
+fn trusts_the_disk() -> Result[(), Error] {
+    let dir = os.mkdir_temp("", "wal-*")?
+    sim.disk(sim.DiskFaults{ error: 1.0, short_write: 0.0, fsync: 0.0 })
+    os.write_file(dir + "/log", "x")?
+    return Ok
+}

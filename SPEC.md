@@ -2338,9 +2338,22 @@ function of another package, a builtin or a C function keeps the
 effect only when its declaration says `@noblock`, whatever its body
 does, so that a change to a dependency breaks its own package and not
 its users. A closure written in the body is part of the function's
-reach, called or not; what a `spawn` starts is not. A call through a
-function value, an interface or a bound keeps nothing yet, and the
-drop of a value the function owns is a call of its type's `drop`. The
+reach, called or not; what a `spawn` starts is not. The drop of a
+value the function owns is a call of its type's `drop`. A generic
+function is checked once, where it is written, so what it does with a
+`T` keeps an effect only when `T`'s bounds say so: the effects are
+markers, `T: copyable + noalloc`, under which dropping, copying and
+comparing a `T` keep the effect, and `F: fn(f32) -> f32 + realtime`
+is a function value whose call keeps it. Each instance is checked
+where it is made: a type argument whose `drop`, `equals`, `compare` or
+`hash` breaks the effect is refused, as is a function or a closure
+passed for such an `F` that does not keep it. A method of an interface
+keeps what the interface declares on it, `@realtime fn run(...)`, and a
+type used as the interface must keep it in its method. A borrowed
+parameter of a plain `fn` type is transparent: a call of it keeps every
+effect, and each call of the function is checked with what it passes,
+since a borrowed function value cannot be stored (§2.2). Any other
+call of a function value keeps nothing. The
 error names the chain of calls from the annotated function to the
 operation that parks, and what to write instead. An effect is a
 property, not a colour: a function without one calls one with one
@@ -2522,6 +2535,25 @@ whichever comes first; a dial takes a round trip. A connection holds
 256 KiB that its peer has not read, beyond which a write waits for the
 peer to read. A wait on any other descriptor, a pipe or a terminal,
 panics, saying that only sockets are simulated.
+Every task runs as a host, the one of the task that spawned it, and
+127.0.0.1 for the main task; `sim.host(name, f)` runs `f`, and what it
+spawns, as `name`, a name or an IPv4 address. A dial comes from the
+task's host, a listener on every interface is bound on it, and
+`localhost` is it. A dial returns when the listener's answer arrives,
+a round trip. `sim.Network.partition(a, b)` holds back what is
+delivered between two hosts, both ways, until `heal()`, which delivers
+it in the order it was sent; a dial across a partition waits for the
+heal or its stop channel. The faults of `sim.Network.faults` and
+`sim.disk` are drawn from a sixth stream of the seed: a delivery that
+resets its connection (ECONNRESET at both ends, after what they hold),
+a read that returns part of what is there; and on the runtime's calls
+on regular files, an open, read, write or rename that fails with EIO (a
+write as often with ENOSPC), a write cut short with ENOSPC, a sync that
+fails with EIO. `sim.buggify()` is false outside the simulator and,
+under it, true at a rate drawn once per run (never, 1%, 10% or 25%).
+A simulated run that panics or exits with a code other than 0 ends its
+output with its seed, its switches, the faults it injected and its
+virtual time, and the first fifty faults with the time of each.
 
 Threads are made as they are needed and kept: there are never more
 than the workers plus the calls that were taken from at one time, and
@@ -3374,7 +3406,8 @@ with_stack_get, which run a closure on a larger stack, §6.1,
 stack_remaining, the bytes of stack a recursion still has, and
 start_cpu_profile, stop_cpu_profile, write_heap_profile and dump_tasks,
 §10); `runtime/sim` (what a test sees of the simulator, §6.2:
-network, and the latency of its deliveries); `ffi`;
+network, with the latency of its deliveries, its faults and its
+partitions, the task's host, the disk's faults, and buggify); `ffi`;
 `tls` (a binding to the system's OpenSSL: a Config, whose groups name
 the key exchanges to offer, X25519MLKEM768 among them from OpenSSL
 3.5, a Context made from it once, client, server, dial, dial_ctx and
@@ -4735,9 +4768,8 @@ later steps.
   `deox repl -json` is the same session for a program, a notebook's
   kernel (editors/jupyter): JSON requests and replies, one a line,
   the program's output among the replies (docs/repl.md, step 6).
-  Implementation status:
-  `^C` while an input runs ends the host, which is an open question of
-  docs/repl.md; a generic function is reached that way only by the
+  `^C` while an input runs ends the host: the session restarts, as
+  after a panic. Implementation status: a generic function is reached that way only by the
   inputs that use it, and a `@nopanic` one not at all; an imported
   package's `let mut` values are each input's own; on Windows inputs
   are checked and not run (docs/repl.md, step 7).

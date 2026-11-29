@@ -494,6 +494,33 @@ unit until then.
    function. Test: the package's vectors under both masks, the
    differential `@fuzz`, the arm64 qemu run without `sha2`, and
    bench/crypto's number.
+
+   *Done.* std/crypto/sha256 has `blocks_ni` in sha256_amd64.dx, on
+   `sha256rnds2`, `sha256msg1` and `sha256msg2`, the state as abef and
+   cdgh, and in sha256_arm64.dx, on `sha256h`, `sha256h2`, `sha256su0`
+   and `sha256su1`, the state as abcd and efgh; each keeps the state in
+   two registers across the blocks, and `compress_ni` is the same
+   rounds over one block of words, for the buffered block and the
+   padding. The message words come from `binary.u32_be`, one load and
+   one byte swap each, so no kernel needs a byte shuffle; on amd64 the
+   word before the shuffle of the schedule is a portable
+   `shuffle_with`, which the C compiler makes `palignr`. `update`
+   gives every whole block to `blocks_fast`, and the buffered blocks
+   go through `compress1`; both ask `cpu.sha2()` and fall back to the
+   portable code, which other.dx is alone on other architectures.
+   SHA-224 is the same function from its own state. Tested by the
+   package's vectors, run by `TestCpuKernels` (internal/testrun) as
+   the machine has them, with `DEOX_CPU=-sha2` and with `none`; by
+   paths_test.dx, whose `@fuzz` and `@test` hold the instructions to
+   the portable code at every length up to 1100 bytes and every offset
+   up to 3, and `compress1` to `compress`; on an Apple M5 under clang,
+   linux/arm64 under gcc and linux/amd64 under gcc and qemu. The
+   figures are bench/RESULTS.md's section of 2026-11-29: three to four
+   times the portable code under the C backend, within twice OpenSSL's
+   from 1 KiB up, measured on a machine under heavy load. Not in this
+   step: the qemu run on arm64 without `sha2`, since CI's arm64 job runs
+   on arm64 itself and `DEOX_CPU` takes the feature away there, and a
+   quiet amd64 measurement.
 5. **AES.** Block encryption and decryption on AES-NI and on ARMv8's
    AES, the round keys from the portable key schedule, the decryption
    keys through `aesimc`; CTR and CBC decryption eight blocks
