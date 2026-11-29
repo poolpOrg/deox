@@ -139,9 +139,11 @@ fn tock(n: u64) -> u64 {
 }
 
 // What its reach calls must be seen, and declared across packages.
+struct Hook { f: fn() -> int }
+
 @nopanic
-fn through(f: fn() -> int) -> int {
-    return f()                                      // ERROR "through is @nopanic, but it calls a function value, whose effects are not known"
+fn through(h: Hook) -> int {
+    return h.f()                                    // ERROR "through is @nopanic, but it calls a function value, whose effects are not known"
 }
 
 @nopanic
@@ -149,11 +151,12 @@ fn finds(s: string) -> size {
     return strings.index(s, "c") or 0               // ERROR "finds is @nopanic, but it calls strings.index, a builtin that is not declared @nopanic"
 }
 
+// A generic function is bounded per instance (step 6).
 fn first[T](xs: []T) -> size { return xs.len() }
 
 @nopanic
 fn generic(xs: []int) -> size {
-    return first(xs)                                // ERROR "generic is @nopanic, but it calls first, a generic function, whose stack is known only per instance"
+    return first(xs)
 }
 
 // @nopanic implies @noalloc: running out of memory is a panic.

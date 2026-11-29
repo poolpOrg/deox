@@ -28,33 +28,50 @@ import (
 // compiler inlines into its caller: the check moves to the caller.
 
 // noPanicFn reports whether fn is emitted without a stack check, behind
-// an entry that checks its bound.
+// an entry that checks its bound: a function with a body that a
+// @nopanic function reaches, generic or not.
 func (g *Gen) noPanicFn(fn *types.Func) bool {
-	if fn == nil {
+	if fn == nil || fn.Pkg == nil || fn.Builtin || fn.Extern != "" || fn.Decl == nil || fn.Decl.Body == nil {
 		return false
 	}
 	_, ok := g.info.NoPanicCalls[fn]
-	return ok && plainFunc(fn)
+	return ok
 }
 
-// noPanicNeed is the stack a function of the set, and the deepest chain
+// noPanicNeed is the stack an instance of the set, and the deepest chain
 // of calls under it, may use: its own frame and the most any callee
-// needs. Builtins run in the margin below the bound, as they do below
-// a checked function.
-func (g *Gen) noPanicNeed(fn *types.Func) int {
+// needs, with the instance's type arguments in place of its type
+// parameters. Builtins run in the margin below the bound, as they do
+// below a checked function.
+func (g *Gen) noPanicNeed(fn *types.Func, binds map[*types.TypeParam]types.Type) int {
 	if g.npNeeds == nil {
-		g.npNeeds = map[*types.Func]int{}
+		g.npNeeds = map[string]int{}
 	}
-	if n, ok := g.npNeeds[fn]; ok {
+	key := g.instKey(fn, binds)
+	if n, ok := g.npNeeds[key]; ok {
 		return n
 	}
-	g.npNeeds[fn] = 0 // no cycle: the checker refused recursion
+	g.npNeeds[key] = 0 // no cycle: the checker refused recursion
+	// The type arguments of each call of a generic function, as this
+	// instance makes it.
+	callBinds := map[*types.Func]map[*types.TypeParam]types.Type{}
+	walkNodes(fn.Decl.Body, func(n any) {
+		if x, ok := n.(*ast.CallExpr); ok {
+			if ci := g.info.Calls[x]; ci != nil && ci.Fn != nil && len(ci.Binds) > 0 {
+				sub := map[*types.TypeParam]types.Type{}
+				for tp, t := range ci.Binds {
+					sub[tp] = types.Subst(t, binds)
+				}
+				callBinds[ci.Fn] = sub
+			}
+		}
+	})
 	deepest := 0
 	for _, callee := range g.info.NoPanicCalls[fn] {
 		n := 0
 		switch {
 		case g.noPanicFn(callee):
-			n = g.noPanicNeed(callee)
+			n = g.noPanicNeed(callee, callBinds[callee])
 		default:
 			if need, ok := g.leafNeed(callee); ok {
 				n = need
@@ -64,32 +81,34 @@ func (g *Gen) noPanicNeed(fn *types.Func) int {
 		}
 		deepest = max(deepest, n)
 	}
-	need := g.noPanicFrame(fn) + deepest
-	g.npNeeds[fn] = need
+	need := g.noPanicFrame(fn, binds) + deepest
+	g.npNeeds[key] = need
 	return need
 }
 
-// noPanicFrame bounds fn's own frame from its source, as leafScan does.
-func (g *Gen) noPanicFrame(fn *types.Func) int {
+// noPanicFrame bounds an instance's own frame from its source, as
+// leafScan does.
+func (g *Gen) noPanicFrame(fn *types.Func, binds map[*types.TypeParam]types.Type) int {
+	size := func(t types.Type) int { return boundSize(types.Subst(t, binds)) }
 	own := leafBase
 	if fn.Sig.Recv != nil {
-		own += 2 * boundSize(fn.Sig.Recv.Type)
+		own += 2 * size(fn.Sig.Recv.Type)
 	}
 	for _, p := range fn.Sig.Params {
-		own += 2 * boundSize(p.Type)
+		own += 2 * size(p.Type)
 	}
 	if fn.Sig.Result != nil {
-		own += 2 * boundSize(fn.Sig.Result)
+		own += 2 * size(fn.Sig.Result)
 	}
 	walkNodes(fn.Decl.Body, func(n any) {
 		switch x := n.(type) {
 		case *ast.BindPat:
 			if v := g.info.Defs[x]; v != nil {
-				own += 2 * boundSize(v.Type)
+				own += 2 * size(v.Type)
 			}
 		case *ast.LetStmt:
 			if v := g.info.Defs[x]; v != nil {
-				own += 2 * boundSize(v.Type)
+				own += 2 * size(v.Type)
 			}
 		}
 		if e, isExpr := n.(ast.Expr); isExpr {
@@ -97,7 +116,7 @@ func (g *Gen) noPanicFrame(fn *types.Func) int {
 			switch e.(type) {
 			case *ast.CallExpr, *ast.StructLit, *ast.TupleLit, *ast.ArrayLit, *ast.IfExpr, *ast.MatchExpr, *ast.BlockExpr, *ast.IndexExpr:
 				if t := g.info.Types[e]; t != nil {
-					own += 4 * boundSize(t)
+					own += 4 * size(t)
 				}
 			}
 		}
@@ -155,6 +174,10 @@ func boundSize1(t types.Type, seen map[*types.Named]bool) int {
 		return widest + 8
 	case *types.Slice, *types.Ref, *types.Weak, *types.Chan, *types.Signature, *types.Interface:
 		return 16
+	case *types.TypeParam:
+		// Not bound where the instance is not known: a drop of a
+		// generic type, reached without its type arguments.
+		return 4096
 	}
 	return 32
 }
@@ -163,7 +186,7 @@ func boundSize1(t types.Type, seen map[*types.Named]bool) int {
 // unchecked body directly: both are of the set, and the callee's body
 // is in this unit and this backend.
 func (g *Gen) noPanicDirect(inst *fnInst) bool {
-	if g.effects || g.fn == nil || !g.fn.noPanic || inst == nil || len(inst.binds) > 0 || !g.noPanicFn(inst.fn) {
+	if g.effects || g.fn == nil || !g.fn.noPanic || inst == nil || !g.noPanicFn(inst.fn) {
 		return false
 	}
 	if inst.external && inst.fn.Pkg != g.pkg {
@@ -179,7 +202,7 @@ func (l *llGen) noPanicCall(fn *types.Func) {
 	if l.fn.noPanic || !l.g.noPanicFn(fn) {
 		return
 	}
-	need := l.g.noPanicNeed(fn)
+	need := l.g.noPanicNeed(fn, nil)
 	l.declare("dx_stack_mask", "@dx_stack_mask = external global i64")
 	l.declare("dx_stack_remaining", "declare i64 @dx_stack_remaining()")
 	l.declare("dx_stack_overflow", "declare void @dx_stack_overflow()")

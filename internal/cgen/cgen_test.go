@@ -1452,6 +1452,12 @@ func TestPrograms(t *testing.T) {
 			workers: 1,
 		},
 		{
+			file:    "vectors.dx",
+			dir:     "../gpugen/testdata",
+			vulkan:  true,
+			wantOut: "histogram: true\n19 operations of 4 lanes over 300 pairs, 2 of 2 lanes over 200: 0 differ\n",
+		},
+		{
 			file:    "floats.dx",
 			dir:     "../gpugen/testdata",
 			vulkan:  true,
@@ -2061,8 +2067,11 @@ func TestNopanicStack(t *testing.T) {
 	if b := body(c, "_huge_np("); !strings.Contains(b, "_fold_np(") {
 		t.Errorf("C: huge does not call fold's body directly:\n%s", b)
 	}
-	if b := body(c, "_mix_np("); !strings.Contains(b, "_Biquad_m_run_np(") {
-		t.Errorf("C: mix does not call run's body directly:\n%s", b)
+	if b := body(c, "_mix_np("); !strings.Contains(b, "_Biquad_m_run_np(") || !strings.Contains(b, "_pick__f32_np(") {
+		t.Errorf("C: mix does not call the bodies of run and of pick's instance directly:\n%s", b)
+	}
+	if b := body(c, "_pick__f32_np("); strings.Contains(b, "DX_STACK_CHECK") {
+		t.Errorf("C: the instance of pick checks the stack:\n%s", b)
 	}
 	run("C", compileC(t, c, Links(info)...))
 

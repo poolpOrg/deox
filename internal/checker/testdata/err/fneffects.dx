@@ -1,0 +1,119 @@
+// Checked effects, step 6 (docs/effects.md): generics, function values
+// and interfaces. A generic function is checked once, where it is
+// written: what it does with a T keeps an effect when T's bounds say
+// so, and each instance is checked for the bounds where it is made.
+
+// A function value is a type parameter bounded by a fn type with the
+// effect; the call keeps what the bound says.
+@realtime
+fn gain[F: fn(f32) -> f32 + realtime](buf: mut []f32, curve: F) {
+    for i in 0..buf.len() { buf[i] = curve(buf[i]) }
+}
+
+@realtime
+fn half(x: f32) -> f32 { return x * 0.5 }
+
+fn loud(x: f32) -> f32 {
+    print("loud")
+    return x
+}
+
+fn mixes(buf: mut []f32) {
+    gain(&buf, half)
+    gain(&buf, fn(x: f32) -> f32 => x * 2.0)
+    gain(&buf, loud)                                // ERROR "loud is passed to gain for F, which is bounded by realtime, and it does not keep @realtime; pass a function that keeps it, or take the bound off F"
+    gain(&buf, fn(x: f32) -> f32 {                  // ERROR "the closure is passed to gain for F, which is bounded by realtime, and it does not keep @realtime"
+        print("in a closure")
+        return x
+    })
+}
+
+// List.sort asks malloc for its buffer, and is not declared @noalloc.
+@noalloc
+fn sorts(xs: mut List[int]) {
+    xs.sort(fn(a: int, b: int) -> bool => a < b)    // ERROR "sorts is @noalloc, but it calls List.sort, a builtin that is not declared @noalloc"
+}
+
+// An effect is a marker bound: dropping a T, comparing two, keeps what
+// the bounds name.
+@noalloc
+fn keep[T: noalloc](x: own T) -> size { return 1 }
+
+@noalloc
+fn drops[T](x: own T) -> size { return 1 }          // ERROR "drops is @noalloc, but it owns a T in x, and dropping it may free it"
+
+@noalloc
+fn same[T: equatable + noalloc](a: T, b: T) -> bool { return a == b }
+
+@noalloc
+fn alike[T: equatable](a: T, b: T) -> bool {
+    return a == b                                   // ERROR "alike is @noalloc, but it compares two T, whose equality or order may do what it refuses"
+}
+
+struct Noisy { n: int }
+fn (n: own Noisy) drop() { print("dropped") }
+
+fn instances() {
+    let a = keep(3)
+    let b = keep("text")                            // ERROR "dropping a string may free memory, which noalloc refuses"
+    let c = keep(Noisy{ n: 1 })                     // ERROR "Noisy is bound to T for keep, which is bounded by noalloc, and Noisy.drop does not keep @noalloc"
+    let d = same(1, 2)
+}
+
+// A method of an interface keeps what the interface declares on it, and
+// every type used as the interface must keep it.
+interface Filter {
+    @realtime fn run(mut, buf: mut []f32)
+}
+
+interface Plain {
+    fn run(mut, buf: mut []f32)
+}
+
+struct Quiet { k: f32 }
+@realtime
+fn (q: mut Quiet) run(buf: mut []f32) {
+    for i in 0..buf.len() { buf[i] = buf[i] * q.k }
+}
+
+struct Chatty { k: f32 }
+fn (c: mut Chatty) run(buf: mut []f32) { print("run") }
+
+@realtime
+fn process(f: mut Filter, buf: mut []f32) {
+    f.run(&buf)
+}
+
+@noalloc
+fn plainly(f: mut Plain, buf: mut []f32) {
+    f.run(&buf)                                     // ERROR "plainly is @noalloc, but it calls run through an interface or a bound, which does not declare it"
+}
+
+fn filters(buf: mut []f32) {
+    let mut q: Filter = Quiet{ k: 0.5 }
+    process(&q, &buf)
+    let mut c: Filter = Chatty{ k: 2.0 }            // ERROR "Chatty is used as Filter, whose run is @realtime, and Chatty.run does not keep @realtime"
+    process(&c, &buf)
+}
+
+// A borrowed parameter of a plain fn type is transparent: the call of
+// each is checked with what it passes.
+fn each(xs: []int, f: fn(int)) {
+    for x in xs { f(x) }
+}
+
+fn shout(x: int) {
+    print("shout")                                  // ERROR "shouts is @noalloc, but it passes shout, which it calls (line 118), which calls print, a builtin that is not declared @noalloc"
+}
+
+@noalloc
+fn sums(xs: []int) -> int {
+    let mut n = 0
+    each(xs, fn(x: int) { n += x })
+    return n
+}
+
+@noalloc
+fn shouts(xs: []int) {
+    each(xs, shout)
+}

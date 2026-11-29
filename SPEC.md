@@ -2338,9 +2338,22 @@ function of another package, a builtin or a C function keeps the
 effect only when its declaration says `@noblock`, whatever its body
 does, so that a change to a dependency breaks its own package and not
 its users. A closure written in the body is part of the function's
-reach, called or not; what a `spawn` starts is not. A call through a
-function value, an interface or a bound keeps nothing yet, and the
-drop of a value the function owns is a call of its type's `drop`. The
+reach, called or not; what a `spawn` starts is not. The drop of a
+value the function owns is a call of its type's `drop`. A generic
+function is checked once, where it is written, so what it does with a
+`T` keeps an effect only when `T`'s bounds say so: the effects are
+markers, `T: copyable + noalloc`, under which dropping, copying and
+comparing a `T` keep the effect, and `F: fn(f32) -> f32 + realtime`
+is a function value whose call keeps it. Each instance is checked
+where it is made: a type argument whose `drop`, `equals`, `compare` or
+`hash` breaks the effect is refused, as is a function or a closure
+passed for such an `F` that does not keep it. A method of an interface
+keeps what the interface declares on it, `@realtime fn run(...)`, and a
+type used as the interface must keep it in its method. A borrowed
+parameter of a plain `fn` type is transparent: a call of it keeps every
+effect, and each call of the function is checked with what it passes,
+since a borrowed function value cannot be stored (§2.2). Any other
+call of a function value keeps nothing. The
 error names the chain of calls from the annotated function to the
 operation that parks, and what to write instead. An effect is a
 property, not a colour: a function without one calls one with one
@@ -2702,7 +2715,8 @@ it: the process is ending (§7.6). `gpu.cpu()` is a device that runs the
 invocations one after another on the processor, the reference a GPU's
 results are compared with. The compiler writes a kernel's SPIR-V
 (internal/gpugen) for what docs/gpu.md's steps have reached: integers
-of 32 and 64 bits, bools, `f32` and `f64`, and control flow so far. On
+of 32 and 64 bits, bools, `f32` and `f64`, `Simd` and `Mask` of 2 and
+4 lanes of those, the atomics, and control flow so far. On
 a Vulkan device a kernel beyond them is an `Error` of `run` that says
 what it uses and which step brings it, and it runs on `gpu.cpu()`.
 

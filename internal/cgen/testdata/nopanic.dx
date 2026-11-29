@@ -18,12 +18,19 @@ fn (f: mut Biquad) run(buf: mut []f32) {
     }
 }
 
+// A generic one goes without its check in each instance.
+@nopanic
+fn pick[T: trivial](a: T, b: T, first: bool) -> T {
+    if first { return a }
+    return b
+}
+
 @nopanic
 fn mix(f: mut Biquad, buf: mut []f32) -> f32 {
     f.run(&buf)
     let mut s: f32 = 0.0
     for i in 0..buf.len() { s = s + buf[i] }
-    return s
+    return pick(s, 0.0, true)
 }
 
 @nopanic
