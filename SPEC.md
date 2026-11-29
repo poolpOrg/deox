@@ -2766,8 +2766,8 @@ visibility, and import.
   has run, so a store made by one is never kept past the variable's own.
   A `let` whose initialiser calls functions is computed by the compiler
   when what it reaches is pure and it is given constants
-  (docs/consteval.md): integer arithmetic of up to 64 bits with the
-  traps of §4.3 and its named forms, `bool`, `rune`, `f32` and `f64`,
+  (docs/consteval.md): integer arithmetic of every width, the 128-bit
+  types included, with the traps of §4.3 and its named forms, `bool`, `rune`, `f32` and `f64`,
   and arrays, tuples, structs and enums of them, through loops,
   matches, methods and generic functions. A float is computed with the
   operations §4.3 calls exact, each rounded to its type as the target
@@ -2791,7 +2791,8 @@ visibility, and import.
   a `let` to start-up is an error for a `const`, at its initialiser,
   that says what stopped the evaluation and what to do about it, with
   the chain of calls that led there, innermost last: a spent budget, a
-  trap (an overflow, an index out of bounds), something only the
+  trap (an overflow, an index out of bounds, an `assert` that fails or
+  a `panic`, with its message when it is a literal), something only the
   running program can do (a builtin that reaches the system or the
   process, a foreign function, a package-level `let mut`, an inexact
   function of `math`), or what the evaluator does not compute yet
@@ -3618,9 +3619,10 @@ signatures, with Ed25519ctx and Ed25519ph) are written in the
 language over `curve25519`, a low-level package that holds the field
 modulo 2^255 - 19 in five 51-bit limbs with 128-bit products, the
 Montgomery ladder, the Edwards curve and the scalars modulo the group
-order; its constants and its table of base multiples are generated
-(`scripts/curve25519_tables.py`), and its arithmetic is tested against
-Python's integers. They are the ones to use by default: any 32 bytes
+order; its constants and its table of base multiples are `const`s
+computed at build time by that same arithmetic (§8, docs/consteval.md),
+with checks that fail the build if one is wrong, and the arithmetic is
+tested against Python's integers. They are the ones to use by default: any 32 bytes
 are a key, there is no parameter to choose, and nothing links. Making
 a key, signing and agreeing on a secret take the same time whatever
 the secrets hold: no branch and no table index depends on one, the

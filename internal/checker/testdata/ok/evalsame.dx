@@ -198,6 +198,37 @@ fn show_ints(xs: [12]i64) -> string {
     return out
 }
 
+// The 128-bit integers (step 4): products of words, shifts both ways,
+// the named forms, and the conversions back to a word.
+fn wide(a: u64, b: u64) -> [12]u64 {
+    let p = u128.wrapping_mul(a as u128, b as u128)
+    let mut q: i128 = -(p as i128)
+    q >>= 3
+    let s = i128.saturating_mul(q, q)
+    let c: u64 = match u128.checked_add(p, u128.max) {
+        Some(_) => 1
+        None    => 0
+    }
+    let mixed: u64 = if p > a && q < 0 && q < a { 1 } else { 0 }
+    let d = p / 7 % 1_000_003
+    let qt = u128.truncate(q)
+    let mut acc: u128 = 0
+    for i in 0..4 as u64 { acc += (p >> (i * 32)) & 0xFFFF_FFFF }
+    return [
+        u64.truncate(p), u64.truncate(p >> 64), u64.truncate(qt), u64.truncate(qt >> 64),
+        u64.truncate(s as u128 >> 64), c, mixed, u64.truncate(~p >> 1), u64.truncate(d),
+        u64.saturate(p), u64.truncate(acc), u64.truncate(u128.wrapping_sub(0, p) << 7),
+    ]
+}
+
+const wide_results: [12]u64 = wide(0xFFFF_FFFF_FFFF_FFFF, 0x1234_5678_9ABC_DEF1)
+
+fn show_words(xs: [12]u64) -> string {
+    let mut out = ""
+    for x in xs { out = out + f"{x} " }
+    return out
+}
+
 fn show_bools(xs: [4]bool) -> string {
     let mut out = ""
     for x in xs { out = out + f"{x} " }
@@ -220,4 +251,6 @@ fn main() {
     print(f"{hello} {crc_of(['h', 'e', 'l', 'l', 'o'])} {table[255]} {crc_table()[255]}")
     print(f"{norm} {Point{ x: -7, y: 2 }.norm1()}")
     print(f"{op_name(halt_code())} {op_name(0)} {halt_pair.1} {halt_code() + 1}")
+    print(show_words(wide_results))
+    print(show_words(wide(0xFFFF_FFFF_FFFF_FFFF, 0x1234_5678_9ABC_DEF1)))
 }
