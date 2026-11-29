@@ -420,6 +420,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: simdHalfWant,
 		},
 		{
+			file:    "halfparse.dx",
+			wantOut: "3c01 3c00\n3f81 3f800001\ntrue true true inf -0\nsame\n",
+		},
+		{
 			file:    "floatbits.dx",
 			wantOut: "13835058055282163712 4607182418800017408 3217031168 0\n-2 -1.5\n-123.25\n9223372036854775808 3217031168 1\n",
 		},
@@ -1754,6 +1758,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "testdata/clones.dx", must: true},
 		{file: "../checker/testdata/ok/half.dx", must: true},
 		{file: "../checker/testdata/ok/simdhalf.dx", must: true},
+		{file: "../checker/testdata/ok/halfparse.dx", must: true},
 		{file: "../checker/testdata/ok/floatbits.dx", must: true},
 		{file: "../checker/testdata/ok/evalorder2.dx", must: true},
 		{file: "../checker/testdata/ok/mathsame.dx", must: true},

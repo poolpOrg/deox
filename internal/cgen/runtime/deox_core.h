@@ -1756,6 +1756,7 @@ bool dx_rt_parse_int(dx_string s, dx_int *out);
 bool dx_rt_parse_int_base(dx_string s, dx_int base, dx_int *out);
 /* A float read from text: the C library's strtod in a hosted build. */
 bool dx_rt_parse_float(dx_string s, dx_f64 *out);
+bool dx_rt_parse_odd(dx_string s, dx_f64 *out);
 
 /* FNV-1a of a string's bytes (hash.fnv64), and splitmix64, which
  * seeds a generator from one word. */
@@ -1907,6 +1908,16 @@ extern int dx_js_depth;
 char *dx_js_ret(dx_string s);
 uintptr_t dx_js_enter(void);
 void dx_js_leave(uintptr_t old);
+#endif
+
+/* Before each atomic operation of the program: under the simulator a
+ * point where another task may run (docs/simulation.md, step 8), and
+ * nothing in any other build. */
+#ifdef DX_SIM
+void dx_sim_yield_point(void);
+#define DX_SIM_YIELD_POINT() dx_sim_yield_point()
+#else
+#define DX_SIM_YIELD_POINT() ((void)0)
 #endif
 
 #endif /* DX_CORE_H */

@@ -290,8 +290,13 @@ var stdRoots = map[string]map[Cap]string{
 	"strings": {
 		0: `Fields.count Fields.next ascii_lower ascii_upper common_prefix
 			contains ends_with fields from_bytes index join last_index
-			parse_float parse_int parse_int_base repeat replace split
+			parse_bf16 parse_f16 parse_f32 parse_float parse_int
+			parse_int_base repeat replace split
 			starts_with to_bytes trim_space`,
+	},
+	"context": {
+		// A context's node in the runtime's tree, as a task scope's.
+		0: `Node.cancel Node.reason Node.stop child root`,
 	},
 	"sync": {
 		0: `AtomicInt.cell Mutex.get Mutex.lock Mutex.swap WaitGroup.add

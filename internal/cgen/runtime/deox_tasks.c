@@ -141,12 +141,13 @@ static bool dx_scope_cancel_locked(dx_scope *s, int reason) {
 	return true;
 }
 
-dx_scope *dx_scope_new(dx_size stop_elem) {
+dx_scope *dx_scope_new(dx_size stop_elem) { return dx_scope_child(dx_task_scope(), stop_elem); }
+
+dx_scope *dx_scope_child(dx_scope *p, dx_size stop_elem) {
 	dx_scope *s = calloc(1, sizeof *s);
 	if (s == NULL) dx_panic_cstr("out of memory");
 	dx_hdr_init(&s->hdr);
 	s->stop = dx_chan_new(stop_elem, 0, NULL);
-	dx_scope *p = dx_task_scope();
 	if (p == NULL) return s;
 	(void)dx_scope_mu;
 	s->parent = p;
@@ -189,23 +190,25 @@ void dx_scope_shorten(dx_scope *s, int64_t at_ns) {
 	(void)dx_scope_mu;
 }
 
-void dx_scope_end(dx_scope *s) {
+/* Takes s out of its parent's children; with close, also closes its
+ * stop unless a cancel did. A drop only unlinks: a channel from done()
+ * that outlives a context is not closed by its going. */
+static void dx_scope_leave(dx_scope *s, bool close) {
 	(void)dx_scope_mu;
 	dx_scope *p = s->parent;
-	if (s->ended) p = NULL;
-	if (!s->ended) {
-		s->ended = true;
-		if (s->reason == 0) dx_chan_close(s->stop);
-		if (p != NULL) {
-			if (s->prev != NULL) s->prev->next = s->next;
-			else p->kids = s->next;
-			if (s->next != NULL) s->next->prev = s->prev;
-			s->parent = s->next = s->prev = NULL;
-		}
+	if (close && !s->ended && s->reason == 0) dx_chan_close(s->stop);
+	if (close) s->ended = true;
+	if (p != NULL) {
+		if (s->prev != NULL) s->prev->next = s->next;
+		else p->kids = s->next;
+		if (s->next != NULL) s->next->prev = s->prev;
+		s->parent = s->next = s->prev = NULL;
 	}
 	(void)dx_scope_mu;
 	if (p != NULL) dx_scope_drop(p);
 }
+
+void dx_scope_end(dx_scope *s) { dx_scope_leave(s, true); }
 
 dx_chan *dx_scope_stop(dx_scope *s) { return s->stop; }
 
@@ -221,7 +224,7 @@ void dx_scope_share(dx_scope *s) {
 
 void dx_scope_drop(dx_scope *s) {
 	if (!dx_dec(&s->hdr)) return;
-	dx_scope_end(s);
+	dx_scope_leave(s, false);
 	dx_chan_drop(s->stop);
 	free(s);
 }

@@ -753,6 +753,44 @@ jobs:
             emulator.log
           retention-days: 7
 
+  ios:
+    name: iOS (builds, and the tests in a simulator)
+    # docs/mobile.md, step 5: every example built for ios/arm64 and
+    # iossimulator/arm64 with the runner's Xcode, then std's tests and
+    # the examples' selftests run in an iPhone simulator. It reports
+    # without failing the workflow until it has been seen to pass.
+    runs-on: macos-15
+    timeout-minutes: 90
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/go
+        with:
+          name: ios
+      - name: What is installed
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-path
+          xcrun --sdk iphonesimulator --show-sdk-path
+      - run: scripts/test.sh ci-job ios
+      - name: Boot an iPhone simulator
+        run: |
+          set -eu
+          udid=$(xcrun simctl list devices available | grep -m1 -E '^ +iPhone' | grep -oE '[0-9A-F-]{36}')
+          echo "booting $udid"
+          xcrun simctl bootstatus "$udid" -b
+      - run: scripts/test.sh ci-job ios-simulator
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-ios-log
+          path: |
+            test-*.log
+            selftests-ios.log
+          retention-days: 7
+
   linux-arm64:
     name: Linux arm64 (all but the driver and the backends)
     # GitHub hosts arm64 Linux runners for public repositories. Were
@@ -790,7 +828,7 @@ jobs:
   all:
     name: all checks
     if: ${{ always() }}
-    needs: [lint, fast, driver, backends, sdl, macos, windows-cross, windows, linux-arm64, android]
+    needs: [lint, fast, driver, backends, sdl, macos, windows-cross, windows, linux-arm64, android, ios]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

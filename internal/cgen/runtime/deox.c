@@ -226,6 +226,8 @@ static struct {
 	bool strict;       /* DEOX_SCHED_STRICT: a foreign call fails the run */
 	struct dx_sim_ffi { const void *fp; char *name; uint64_t n; } *ffi; /* the foreign code called, in the order first called */
 	int nffi;
+	uint64_t yields;  /* the yield points' stream */
+	double yield;     /* how often a yield point yields in this run */
 	int64_t lat_min, lat_max; /* the bounds of a latency, sim.Network.latency */
 	dx_task **runq;
 	int n, cap;
@@ -337,6 +339,11 @@ static void dx_sim_seed(void) {
 	dx_sim.entropy = dx_rt_splitmix(&state);
 	dx_sim.net = dx_rt_splitmix(&state);
 	dx_sim.faults = dx_rt_splitmix(&state);
+	dx_sim.yields = dx_rt_splitmix(&state);
+	/* The yield points (dx_sim_yield_point): none in a quarter of the
+	 * runs, and in the others one in fifty, ten or three yields. */
+	static const double yrates[4] = { 0, 0.02, 0.1, 0.3 };
+	dx_sim.yield = yrates[dx_sim_decide('p', 4, dx_rt_splitmix(&dx_sim.yields))];
 	const char *strict = getenv("DEOX_SCHED_STRICT");
 	dx_sim.strict = strict != NULL && strict[0] != 0 && strcmp(strict, "0") != 0;
 	/* buggify: off in a quarter of the runs, and else true at a rate
@@ -357,8 +364,9 @@ static void dx_sim_seed(void) {
  * macros, -march=x86-64-v3 or $DEOX_CFLAGS's own, and this asks the
  * CPU before main, rather than let the program die of an illegal
  * instruction. It and dx_cpu_x86_level are built for the baseline:
- * nothing they run may need the level. A constructor of the first
- * priority, it runs before the others. */
+ * nothing they run may need the level, nor call what the C library
+ * inlines, as _FORTIFY_SOURCE's fprintf, which is built for the level.
+ * A constructor of the first priority, it runs before the others. */
 #if defined(__x86_64__) && defined(__SSE4_2__)
 #if defined(__AVX512F__)
 #define DX_CPU_LEVEL 4
@@ -370,7 +378,11 @@ static void dx_sim_seed(void) {
 __attribute__((constructor(101), target("arch=x86-64"))) static void dx_cpu_level(void) {
 	const char *lacks = NULL;
 	if (dx_cpu_x86_level(&lacks) < DX_CPU_LEVEL) {
-		fprintf(stderr, "panic: this program is built for x86-64-v%d (deox build -cpu), and this CPU has no %s\n", DX_CPU_LEVEL, lacks);
+		fputs("panic: this program is built for x86-64-v", stderr);
+		fputc('0' + DX_CPU_LEVEL, stderr);
+		fputs(" (deox build -cpu), and this CPU has no ", stderr);
+		fputs(lacks, stderr);
+		fputc('\n', stderr);
 		fflush(stderr);
 		abort();
 	}
@@ -1702,8 +1714,27 @@ static dx_task *dx_task_new(void (*fn)(void *), void *arg, dx_size stack_size) {
 	return t;
 }
 
+#ifdef DX_SIM
+/* A yield point (docs/simulation.md, step 8): a lock, an unlock, a
+ * spawn and an atomic operation of the program's may let another task
+ * run, at the run's rate, decision y. Between parks two tasks of a
+ * parallel run can interleave at any of them, and so here. Not in C's
+ * frames (a foreign call, a callback), where a task cannot switch. */
+void dx_sim_yield_point(void) {
+	if (dx_sim.yield <= 0) return;
+	dx_worker *w = dx_cur_worker;
+	dx_task *t = w == NULL ? NULL : w->current;
+	if (t == NULL || t->callback > 0 || t->foreign > 0) return;
+	bool hit = (double)(dx_rt_splitmix(&dx_sim.yields) >> 11) * 0x1p-53 < dx_sim.yield;
+	if (dx_sim_decide('y', 2, hit ? 1 : 0) == 1) dx_yield();
+}
+#endif
+
 void dx_spawn(void (*fn)(void *), void *ctx) {
 	dx_ready(dx_task_new(fn, ctx, dx_sched.stack_size));
+#ifdef DX_SIM
+	dx_sim_yield_point();
+#endif
 }
 
 /* A task scope's node (deox.h). The links of the tree are under one
@@ -1729,12 +1760,13 @@ static bool dx_scope_cancel_locked(dx_scope *s, int reason) {
 	return true;
 }
 
-dx_scope *dx_scope_new(dx_size stop_elem) {
+dx_scope *dx_scope_new(dx_size stop_elem) { return dx_scope_child(dx_task_scope(), stop_elem); }
+
+dx_scope *dx_scope_child(dx_scope *p, dx_size stop_elem) {
 	dx_scope *s = calloc(1, sizeof *s);
 	if (s == NULL) dx_panic_cstr("out of memory");
 	dx_hdr_init(&s->hdr);
 	s->stop = dx_chan_new(stop_elem, 0, NULL);
-	dx_scope *p = dx_task_scope();
 	if (p == NULL) return s;
 	pthread_mutex_lock(&dx_scope_mu);
 	s->parent = p;
@@ -1777,23 +1809,25 @@ void dx_scope_shorten(dx_scope *s, int64_t at_ns) {
 	pthread_mutex_unlock(&dx_scope_mu);
 }
 
-void dx_scope_end(dx_scope *s) {
+/* Takes s out of its parent's children; with close, also closes its
+ * stop unless a cancel did. A drop only unlinks: a channel from done()
+ * that outlives a context is not closed by its going. */
+static void dx_scope_leave(dx_scope *s, bool close) {
 	pthread_mutex_lock(&dx_scope_mu);
 	dx_scope *p = s->parent;
-	if (s->ended) p = NULL;
-	if (!s->ended) {
-		s->ended = true;
-		if (s->reason == 0) dx_chan_close(s->stop);
-		if (p != NULL) {
-			if (s->prev != NULL) s->prev->next = s->next;
-			else p->kids = s->next;
-			if (s->next != NULL) s->next->prev = s->prev;
-			s->parent = s->next = s->prev = NULL;
-		}
+	if (close && !s->ended && s->reason == 0) dx_chan_close(s->stop);
+	if (close) s->ended = true;
+	if (p != NULL) {
+		if (s->prev != NULL) s->prev->next = s->next;
+		else p->kids = s->next;
+		if (s->next != NULL) s->next->prev = s->prev;
+		s->parent = s->next = s->prev = NULL;
 	}
 	pthread_mutex_unlock(&dx_scope_mu);
 	if (p != NULL) dx_scope_drop(p);
 }
+
+void dx_scope_end(dx_scope *s) { dx_scope_leave(s, true); }
 
 dx_chan *dx_scope_stop(dx_scope *s) { return s->stop; }
 
@@ -1809,7 +1843,7 @@ void dx_scope_share(dx_scope *s) {
 
 void dx_scope_drop(dx_scope *s) {
 	if (!dx_dec(&s->hdr)) return;
-	dx_scope_end(s);
+	dx_scope_leave(s, false);
 	dx_chan_drop(s->stop);
 	free(s);
 }
@@ -1846,6 +1880,9 @@ void dx_spawn_scoped(dx_task_closure f, dx_wg *running, dx_scope *scope) {
 	t->scope = dx_scope_copy(scope);
 	t->stop = scope->stop;
 	dx_ready(t);
+#ifdef DX_SIM
+	dx_sim_yield_point();
+#endif
 }
 
 dx_scope *dx_task_scope(void) {
@@ -7335,12 +7372,24 @@ static void dx_ct_add(dx_ct_class *k, double x) {
 	k->m2 += d * (x - k->mean);
 }
 
+/* The square root of x > 0 by Newton's method from above, which
+ * decreases to it: sqrt is libm's, which the runtime does not link. */
+static double dx_ct_sqrt(double x) {
+	if (!(x < INFINITY)) return x;
+	double y = x < 1 ? 1 : x;
+	for (;;) {
+		double z = (y + x / y) / 2;
+		if (!(z < y)) return y;
+		y = z;
+	}
+}
+
 /* Welch's t of the two classes. */
 static double dx_ct_t(const dx_ct_class *a, const dx_ct_class *b) {
 	if (a->n < 2 || b->n < 2) return 0;
 	double se = a->m2 / (a->n - 1) / a->n + b->m2 / (b->n - 1) / b->n;
 	if (se == 0) return a->mean == b->mean ? 0 : INFINITY;
-	return (a->mean - b->mean) / sqrt(se);
+	return (a->mean - b->mean) / dx_ct_sqrt(se);
 }
 
 static int dx_ct_cmp(const void *a, const void *b) {
@@ -7481,6 +7530,7 @@ void dx_mutex_init(dx_mutex *m) {
  * bound is a millisecond of real time, which a run that must repeat
  * cannot read. */
 void dx_mutex_lock(dx_mutex *m) {
+	dx_sim_yield_point();
 	if (m->state == 0) {
 		m->state = DX_MU_LOCKED;
 		return;
@@ -7495,11 +7545,12 @@ void dx_mutex_unlock(dx_mutex *m) {
 	dx_waiter *w = m->head;
 	if (w == NULL) {
 		m->state = 0;
-		return;
+	} else {
+		m->head = w->next;
+		if (m->tail == w) m->tail = NULL;
+		dx_ready(w->task);
 	}
-	m->head = w->next;
-	if (m->tail == w) m->tail = NULL;
-	dx_ready(w->task);
+	dx_sim_yield_point();
 }
 #else
 static inline bool dx_mu_cas(dx_mutex *m, int32_t *old, int32_t new) {
@@ -7994,6 +8045,11 @@ bool dx_rt_parse_float(dx_string s, dx_f64 *out) {
 	if (buf != small) free(buf);
 	return ok;
 }
+
+/* The narrow floats' parse (docs/f16.md, step 5): a float read exactly
+ * and rounded to odd, with each thread's big numbers. */
+#define DX_PARSE_STATE static __thread
+#include "deox_parse.c"
 
 
 /* The system's half of the runtime: what deox_os.h declares. */

@@ -4,8 +4,8 @@ Status: a sketch, being built step by step. Steps 1 to 7 of "How it
 would be built", the scheduler, the virtual clock, `deox test -sched`,
 the network, the faults, the report of foreign code and shrinking, are
 done, and their *Done* paragraphs say what was built and how it is
-tested; step 8 is not built, so a lock, an atomic or a spawn is no
-yield point yet and `-target wasi/wasm32` is not simulated. It is
+tested; of step 8 the yield points are built and `-target
+wasi/wasm32` is not simulated yet. It is
 written to find out whether `deox test` can run a concurrent
 program's tests so that a failing interleaving of its tasks is found
 by a seed, reproduced from it, and made small, and how much of the
@@ -749,6 +749,28 @@ Each step stands alone, with its own test:
    simulator under `-target wasi/wasm32`. Test: a lost update between
    two `AtomicInt` loads and stores with no park between them, found
    under some seed.
+
+   *Done, the yield points.* Under `DX_SIM` a `sync` lock, before it
+   is taken, an unlock, after it, a spawn, after the new task is
+   readied, and every atomic operation of the program, before it, call
+   `dx_sim_yield_point`, which yields at the run's rate: none in a
+   quarter of the runs and one in fifty, ten or three in the others,
+   drawn once (decision `p`) from a seventh stream of the seed, from
+   which each point's draw comes too (decision `y`, 1 when it yields).
+   The C backend writes `DX_SIM_YIELD_POINT()` before each `std/atomic`
+   operation but a fence, which `deox_core.h` defines as that call
+   under `DX_SIM` and as nothing otherwise; the simulator's binary
+   compiles the program with `-DDX_SIM` as well as the runtime, so no
+   other build has it. The LLVM backend open-codes atomics without one.
+   A point in C's frames, a foreign call or a callback, does not
+   yield. The shrinker treats a yield taken as a switch: it undoes it
+   in its second pass and counts it among the switches it reports.
+   Tested by `TestSimAtomicRace` in internal/testrun, over
+   `testdata/atomicrace`: two tasks of fifty increments of an
+   `AtomicInt` by a load and a store pass on one worker of the hosted
+   scheduler, lose some under one of the seeds 1 to 200, and lose them
+   again under that seed alone. The simulator under `-target
+   wasi/wasm32` is the rest of this step.
 
 ## Open questions
 

@@ -371,6 +371,9 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 	if err := tc.preflight(dir); err != nil {
 		fatal(err)
 	}
+	if ll != "" {
+		tc = tc.withCCHeaders()
+	}
 	cc := tc.cc[0]
 	if !debug && !profile && tc.needsFramePointers() {
 		// Where a panic has nothing but the frame-pointer chain to find
@@ -453,7 +456,7 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 		cflags = append(hf, cflags...)
 		hardLD = tc.target.HardenLDFlags()
 	}
-	if shared && tc.target.Resolve().OS != "darwin" && !slices.Contains(cflags, "-fPIC") {
+	if shared && !tc.target.IsOS("darwin") && !slices.Contains(cflags, "-fPIC") {
 		// Every object of a shared library is position-independent,
 		// the runtime's too, hardened or not; on Darwin all code is.
 		cflags = append([]string{"-fPIC"}, cflags...)
@@ -817,7 +820,7 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 // map names the objects from the cache's directory (machlink.go), so
 // dsymutil is told where that is.
 func debugBundle(tc toolchain, out, cache string, debug bool) {
-	if !debug || tc.cross || tc.target.OS != "darwin" {
+	if !debug || tc.cross || !tc.target.IsOS("darwin") {
 		return
 	}
 	if _, err := exec.LookPath("dsymutil"); err != nil {
@@ -1419,8 +1422,8 @@ func main() {
 		case "test":
 			// A test is run, not only built, and this machine runs only
 			// its own programs.
-			if !tgt.IsHost() && !tgt.IsWasm() && tgt.Resolve().OS != "android" {
-				fmt.Fprintf(os.Stderr, "deox test builds the tests and runs them, so its target can only be this machine (%s), wasi/wasm32, under wasmtime, or android, through adb, not %s; run the tests on the target, or check that they compile with `deox check -target %s`\n", target.Host(), tgt, tgt)
+			if !tgt.IsHost() && !tgt.IsWasm() && tgt.Resolve().OS != "android" && tgt.Resolve().OS != "iossimulator" {
+				fmt.Fprintf(os.Stderr, "deox test builds the tests and runs them, so its target can only be this machine (%s), wasi/wasm32, under wasmtime, android, through adb, or iossimulator, through simctl, not %s; run the tests on the target, or check that they compile with `deox check -target %s`\n", target.Host(), tgt, tgt)
 				os.Exit(2)
 			}
 		default:
@@ -1485,7 +1488,7 @@ func main() {
 		if tgt.IsWasm() {
 			opts.Target, opts.Sysroot = tgt, sysroot
 		}
-		if tgt.Resolve().OS == "android" {
+		if o := tgt.Resolve().OS; o == "android" || o == "iossimulator" {
 			tc := selectToolchain(tgt, sysroot, hostEnv())
 			dir, err := os.MkdirTemp("", "deox-probe-")
 			if err != nil {

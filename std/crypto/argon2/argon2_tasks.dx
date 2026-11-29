@@ -5,6 +5,7 @@
 
 import "crypto/subtle"
 import "sync"
+import "task"
 
 // When tasks share the memory it is held in pieces, one per lane and
 // slice, each behind a lock, and the pieces travel together.
@@ -26,7 +27,7 @@ fn fetch(m: Shared, s: Shape, lane: size, column: size, out: mut [128]u64) {
 // its lock for as long as it fills it, since no other lane may refer
 // to a slice that is being written, and reads every other block it
 // needs through `fetch`.
-fn fill_piece(m: own Shared, s: Shape, pass: size, slice: size, lane: size, done: own sync.WaitGroup) {
+fn fill_piece(m: Shared, s: Shape, pass: size, slice: size, lane: size) {
     let mut mine = m.pieces[4 * lane + slice].swap(List[u64]())
     let counted = independent(s, pass, slice)
     let mut input = address_input(s, pass, lane, slice)
@@ -74,11 +75,10 @@ fn fill_piece(m: own Shared, s: Shape, pass: size, slice: size, lane: size, done
     subtle.wipe(&other)
     subtle.wipe(&r)
     discard m.pieces[4 * lane + slice].swap(mine)
-    done.done()
 }
 
-// The lanes of each slice by as many tasks, the memory in one piece
-// per lane and slice.
+// The lanes of each slice by as many tasks of a scope, which borrow the
+// memory, in one piece per lane and slice, from this frame.
 fn run_tasks(s: Shape, h0: mut [72]u8, n: size) -> string {
     let mut m = Shared{ pieces: List() }
     for lane in 0..s.lanes {
@@ -93,10 +93,16 @@ fn run_tasks(s: Shape, h0: mut [72]u8, n: size) -> string {
     }
     for pass in 0..s.passes {
         for slice in 0..4 as size {
-            let done = sync.wait_group()
-            done.add(s.lanes as int)
-            for lane in 0..s.lanes { spawn fill_piece(m.copy(), s, pass, slice, lane, done.copy()) }
-            done.wait()
+            with lanes = task.scope() {
+                for lane in 0..s.lanes {
+                    lanes.start(fn() {
+                        fill_piece(m, s, pass, slice, lane)
+                        return Ok
+                    })
+                }
+                // A lane cannot fail, and nothing cancels the scope.
+                discard lanes.wait()
+            }
         }
     }
     let mut last = [128]u64{}

@@ -51,7 +51,7 @@ var mapTime = time.Unix(1000000000, 0)
 // driver stands.
 func newMachLink(tc toolchain, out, cache string, trimmed bool) machLink {
 	l := machLink{out: out, dest: out}
-	if tc.target.Resolve().OS != "darwin" {
+	if !tc.target.IsOS("darwin") {
 		return l
 	}
 	abs, err := filepath.Abs(out)

@@ -1,11 +1,12 @@
 # Checked effects: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 to 8 of "How it
-would be built", the attributes with the inference of `@noblock`,
-`@noalloc`, `@nopanic` and `@realtime`, the sanitizer, generics,
-function values and interfaces, foreign functions, and `deox check
--why` with `deox fix -effects`, are done, and their *Done* paragraphs
-say what was built and how it is tested; step 9 is not built. It is
+Status: built. The nine steps of "How it would be built" are done,
+and their *Done* paragraphs say what was built and how it is tested:
+the attributes with the inference of `@noblock`, `@noalloc`,
+`@nopanic` and `@realtime`, the sanitizer, generics, function values
+and interfaces, foreign functions, `deox check -why` with `deox fix
+-effects`, and the standard library's computation packages annotated.
+The open questions below remain open. It is
 written to find out whether a function can promise not to allocate,
 not to panic, not to block, or all three and more, and have the
 checker hold it to that through every call it makes, including the
@@ -658,6 +659,27 @@ Each step stands alone, with its own test:
    freestanding interrupt handler uses them. Test: `TestFreestanding`
    (cmd/deox) gains a handler marked `@nopanic @noblock`, called from
    the host's C, with its reported stack bound.
+
+   *Done.* `deox fix -effects` wrote what inference finds on the `pub`
+   functions of std/crypto/sha256 (`new` and `new224` `@realtime`, the
+   `Hasher`'s `update`, `write` and `sum_into` `@noalloc @noblock`),
+   chacha20, poly1305, curve25519 (its point arithmetic `@realtime`,
+   the scalar functions `@noalloc @noblock`) and compress/zstd; a second
+   run finds nothing more. std/encoding/binary is builtins, declared
+   since step 2, and zstd's decoder core is private, where inference
+   needs no attribute: what is written is what its `pub` functions
+   keep. Few are `@nopanic`, since most of this code indexes with what
+   the bounds pass cannot prove and adds with `+`, which is the first
+   open question below. An exported `@nopanic` function's stack bound
+   is `cgen.StackBounds`, which a freestanding `deox build` prints on
+   standard error: `deox: on_tick is @nopanic and checks no stack: it
+   and its calls use at most N bytes below its caller`. Tested by
+   `TestFreestanding`: `prog.dx` exports `on_tick`, `@nopanic
+   @noblock`, which calls sha256's `@realtime` `new` and `block_size`;
+   the host calls it through a weak symbol before `dx_start`, as an
+   interrupt may come before the program starts, and prints
+   `irq 78`; the test reads the bound the build reported. The
+   annotated packages' tests pass, under `-effects` too.
 
 ## Open questions
 

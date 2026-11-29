@@ -181,9 +181,9 @@ func isCompositeLit(e ast.Expr) bool {
 // anything runs: literal.Integer takes integer constants, literal.Decimal
 // those with an ending decimal expansion, literal.Rational any numeric
 // constant, and string a string literal. The conversion itself runs
-// when the program is built, by the evaluator of docs/consteval.md,
-// which is not built yet: a literal of the right kind is refused
-// saying so, where one of the wrong kind is refused for its kind.
+// when the program is built, by the evaluator of docs/consteval.md
+// (evallit.go); a literal of the wrong kind is refused for its kind,
+// before anything runs.
 
 // literalShape names the shape a from_literal's parameter has, or
 // nothing for a type that is none of the four.
@@ -234,10 +234,11 @@ func (c *Checker) checkFromLiteral(named *types.Named, d *ast.FuncDecl, sig *typ
 
 // literalHint says what to report when a constant op stands where a
 // type want of the program's own is wanted and cannot take it. With
-// handled the message is the whole error: want takes literals through
-// from_literal, and op is of the wrong kind, or of the right one, which
-// the evaluator that converts it does not exist for yet. Without it the
-// message is a hint to add to the usual error, or nothing.
+// handled want takes literals through from_literal, and the message is
+// the whole error: op is of the wrong kind, or its from_literal is not
+// pub; an empty one means op is of the right kind, and is converted.
+// Without handled the message is a hint to add to the usual error, or
+// nothing.
 func (c *Checker) literalHint(op *operand, want types.Type) (msg string, handled bool) {
 	n, ok := want.(*types.Named)
 	if !ok || n.Obj == nil || types.IsNumeric(n) {
@@ -279,17 +280,23 @@ func (c *Checker) literalHint(op *operand, want types.Type) (msg string, handled
 		return fmt.Sprintf("%s is a rune, and %s takes %s literals (its from_literal takes a %s); write a number", text, n, kind, shape), true
 	case shape == "literal.Integer" && b.Kind != types.UntypedInt:
 		return fmt.Sprintf("%s is not an integer, and %s takes integer literals (its from_literal takes a literal.Integer); write an integer, or divide at run time", text, n), true
-	case shape == "literal.Decimal":
-		// The rational kind: 1 / 3 is a third here, whatever an int
-		// would make of it, and a third has no ending expansion.
-		if v, st := c.fold(op.expr, true, types.Typ[types.F64]); st == folded && !finiteDecimal(v.r) {
-			return fmt.Sprintf("%s has no exact decimal, and %s takes decimal literals (its from_literal takes a literal.Decimal); write the digits you mean, or divide at run time", text, n), true
-		}
 	}
 	if !fn.Pub && c.fn != nil && c.fn.scope != nil && c.currentPkg() != n.Obj.Pkg {
 		return fmt.Sprintf("%s.from_literal is not pub, so a literal becomes a %s in its own package only; declare it pub there", n, n), true
 	}
-	return fmt.Sprintf("%s takes this literal through %s.from_literal, which converts it when the program is built, and that conversion is not built yet (docs/literals.md, step 3); call a function of the type's package instead", n, n), true
+	// Of the right kind: converted when the program is built, where
+	// a decimal with no ending expansion is refused (literalArg).
+	return "", true
+}
+
+// besideHint is the error for the constant op beside a value of t, a
+// type that takes literals: the hint, or, for a constant of the right
+// kind, that a literal does not take the other operand's type yet.
+func besideHint(hint string, op *operand, t types.Type) string {
+	if hint != "" {
+		return hint
+	}
+	return fmt.Sprintf("%s takes literals through %s.from_literal, but a literal beside a value does not take its type yet (docs/literals.md, step 5); declare it first, let k: %s = %s, and use k", t, t, t, constString(op.expr))
 }
 
 // finiteDecimal reports whether r has an ending decimal expansion: its

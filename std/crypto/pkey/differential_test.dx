@@ -146,8 +146,10 @@ fn lib_hkdf(name: string, ikm: string, salt: string, info: string, n: size) -> s
 fn lib_pbkdf2(name: string, password: string, salt: string, iterations: size, n: size) -> string {
     let b = out_buf(n)
     unsafe {
-        if PKCS5_PBKDF2_HMAC(ffi.string_data(password), password.len() as ffi.c_int, ffi.string_data(salt), salt.len() as ffi.c_int,
-            iterations as ffi.c_int, md_of(name), n as ffi.c_int, b.p) != 1 as ffi.c_int {
+        if PKCS5_PBKDF2_HMAC(
+            ffi.string_data(password), password.len() as ffi.c_int, ffi.string_data(salt), salt.len() as ffi.c_int,
+            iterations as ffi.c_int,   md_of(name),                 n as ffi.c_int,        b.p,
+        ) != 1 as ffi.c_int {
             panic(f"libcrypto's PBKDF2 over {name} failed")
         }
         return ffi.string_from(b.p, n)
@@ -240,10 +242,10 @@ fn raw_public(k: Key) -> string {
     differ("X25519 public key", x25519.public_key(secret) or panic("a secret of 32 bytes"), raw_public(k))
     let theirs = k.derive(raw_key(nid_x25519, false, peer))
     match (x25519.shared(secret, peer), theirs) {
-        (Ok(a), Ok(b)) => differ("X25519", a, b)
-        (Err(_), Err(_)) => {}
-        (Ok(_), Err(e)) => panic(f"X25519: std agrees on a secret libcrypto refuses: {e.message()}")
-        (Err(e), Ok(_)) => panic(f"X25519: std refuses what libcrypto agrees on: {e.message()}")
+        (Ok(a), Ok(b))   => differ("X25519", a, b)
+        (Err(_), Err(_)) => { }
+        (Ok(_), Err(e))  => panic(f"X25519: std agrees on a secret libcrypto refuses: {e.message()}")
+        (Err(e), Ok(_))  => panic(f"X25519: std refuses what libcrypto agrees on: {e.message()}")
     }
 }
 

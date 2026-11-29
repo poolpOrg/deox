@@ -548,7 +548,10 @@ fn main() {
     print("after the dump")
 }
 `, false, []string{
-			"task dump: 2 tasks, 1 worker\n\ntask 1 (main) [runnable]:\n  at main.main\n\ntask 2 [sleep]:\n  at time.sleep\n",
+			// Which frames of the sleeper are left depends on the C
+			// compiler: napper and time.sleep end in a call, which gcc
+			// makes a jump, and clang may inline napper into its spawn.
+			"task dump: 2 tasks, 1 worker\n\ntask 1 (main) [runnable]:\n  at main.main\n\ntask 2 [sleep]:\n  at ",
 			"after the dump\n",
 		}},
 		{"host", `import "runtime/sim"
