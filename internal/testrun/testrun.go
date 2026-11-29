@@ -348,12 +348,17 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 			continue
 		}
 		res.Names = append(res.Names, name)
-		if len(seeds[name]) > 0 {
-			if simBin == "" {
-				if simBin, err = link("test-sim", "-DDX_SIM"); err != nil {
-					return nil, err
-				}
+		kept := schedCorpus(dir, name)
+		if (len(seeds[name]) > 0 || len(kept) > 0) && simBin == "" {
+			if simBin, err = link("test-sim", "-DDX_SIM"); err != nil {
+				return nil, err
 			}
+		}
+		// The shrunk runs kept for it first (docs/simulation.md, step 7).
+		if len(kept) > 0 && !replayCorpus(simBin, dir, name, kept, opts.SchedStrict, env, timeout, res, out) {
+			continue
+		}
+		if len(seeds[name]) > 0 {
 			runSimulated(simBin, dir, name, seeds[name], opts.SchedStrict, env, timeout, opts.Verbose, res, out)
 			continue
 		}
