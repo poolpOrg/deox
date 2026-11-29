@@ -4754,9 +4754,8 @@ later steps.
   `deox repl -json` is the same session for a program, a notebook's
   kernel (editors/jupyter): JSON requests and replies, one a line,
   the program's output among the replies (docs/repl.md, step 6).
-  Implementation status:
-  `^C` while an input runs ends the host, which is an open question of
-  docs/repl.md; a generic function is reached that way only by the
+  `^C` while an input runs ends the host: the session restarts, as
+  after a panic. Implementation status: a generic function is reached that way only by the
   inputs that use it, and a `@nopanic` one not at all; an imported
   package's `let mut` values are each input's own; on Windows inputs
   are checked and not run (docs/repl.md, step 7).
