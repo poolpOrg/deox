@@ -35,8 +35,8 @@
 <main>
 <h1 id="a-repl-a-design-sketch"><a href="#a-repl-a-design-sketch">A REPL: a design sketch</a></h1>
 <p>Status: a sketch, not a decision; steps 1 to 6 of "How it would be
-built" are done, and their <em>Done</em> paragraphs say what was built and
-how it is tested. It is
+built" are done, and step 7 is built and waits on a run on Windows.
+Their <em>Done</em> paragraphs say what was built and how it is tested. It is
 written to find out whether a compiled language with ownership can
 offer <code>deox repl</code>: evaluate declarations, statements and expressions
 one input at a time, keep what they define, and show each value with
@@ -632,9 +632,41 @@ streams and result and a cell with an error, skipped, saying so,
 where <code>jupyter_client</code> and <code>ipykernel</code> are not installed. That skip
 is <code>TestJupyter</code>'s own, which CI does not allow.</p>
 </li>
-<li><strong>Windows.</strong> A DLL cannot leave symbols undefined: the host exports
+<li>
+<p><strong>Windows.</strong> A DLL cannot leave symbols undefined: the host exports
 an import library that each input links against. Test: the step 2
-sessions under the Windows job.</li>
+sessions under the Windows job.</p>
+<p><em>Done</em>, but not yet run on Windows: no Windows machine was at hand,
+and the Windows job runs on the <code>platforms</code> workflow, not on pull
+requests, so the sessions wait on a <code>platforms</code> run. With MinGW,
+the host is linked with <code>-Wl,--export-all-symbols</code> and
+<code>-Wl,--out-implib</code>, and each input is a DLL linked with <code>-shared</code>
+against that import library, which names the executable as the
+module it imports from. So both are linked under their final names
+in a directory of their own and renamed into place, the library
+first. The host loads the DLL with <code>LoadLibraryA</code> and finds
+<code>dx_repl_enter</code> with <code>GetProcAddress</code>. A Windows process inherits
+no descriptor beyond its standard three, so the two command pipes
+are inherited handles (<code>AdditionalInheritedHandles</code>), named in
+<code>DEOX_REPL_IN</code> and <code>DEOX_REPL_OUT</code>, which the host turns into
+descriptors with <code>_open_osfhandle</code> (<code>internal/repl/pipes_windows.go</code>,
+<code>runtime/deox_repl.c</code>). An interrupt ends the host with
+<code>TerminateProcess</code>, since Windows sends no signal to another
+process. At the console, <code>^C</code> reaches every process attached to it:
+the runtime's default handler ends the host, and the driver's own
+handler keeps it alive. Nothing else differs from the other systems.
+An interrupt that comes while an input is still checked or compiled,
+which on a busy machine is seconds, used to find no input running
+and be lost, leaving a loop to run forever: it now marks the input,
+which is dropped before it runs (<code>[n]: interrupted before it ran</code>),
+and an interrupt between inputs does nothing.</p>
+<p>Tests: the <code>platforms</code> workflow's Windows suite now runs
+<code>./internal/repl</code>, every session of steps 2 to 6, and its
+<code>./cmd/deox</code> entry runs <code>TestRepl</code> and <code>TestJupyter</code> with their
+inputs run. Until a run of it passes, this step is not ticked on
+#82. <code>TestInterruptPhases</code> in <code>internal/repl</code> checks the interrupt of
+an input being built.</p>
+</li>
 </ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>
