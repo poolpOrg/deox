@@ -17,6 +17,12 @@ context.with_timeout clock
 crypto/bcrypt.hash random
 crypto/bcrypt.hash_truncated random
 crypto/ed25519.generate random
+crypto/mldsa.PrivateKey44.sign random
+crypto/mldsa.PrivateKey65.sign random
+crypto/mldsa.PrivateKey87.sign random
+crypto/mldsa.generate44 random
+crypto/mldsa.generate65 random
+crypto/mldsa.generate87 random
 crypto/mlkem.EncapsulationKey1024.encapsulate random
 crypto/mlkem.EncapsulationKey512.encapsulate random
 crypto/mlkem.EncapsulationKey768.encapsulate random
@@ -99,11 +105,15 @@ net/http.serve clock
 net/http.serve_ctx clock
 net/http.serve_fn clock
 net/http2.Server.serve clock
+net/http2.Server.serve_conn clock
 net/http2.Server.serve_ctx clock
 net/http2.serve clock
 net/https.Client.get net
 net/https.Client.get_ctx net
 net/https.Client.head net
+net/https.Client.open net
+net/https.Client.open_ctx net
+net/https.Client.open_until net
 net/https.Client.post net
 net/https.Client.post_ctx net
 net/https.Client.send net
@@ -208,6 +218,8 @@ os/term.colors env
 os/term.window_changes process
 runtime.start_cpu_profile fs
 runtime.write_heap_profile fs
+task.Scope.within clock
+task.context clock
 time.load_zone fs env
 time.local clock
 time.now_local clock

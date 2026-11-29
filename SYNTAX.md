@@ -506,7 +506,9 @@ fn read[T: Parse](s: string) -> Option[T] { return T.parse(s) }
 
 Marker bounds use the inferred property names: `T: copyable`,
 `T: shareable`, `T: trivial`, `T: equatable`, `T: hashable`, `T: ordered`,
-`T: numeric`, `T: float` (the float types, which are numeric), and `T: formattable`, what an f-string can interpolate: the
+`T: numeric`, `T: float` (the float types, which are numeric), `T: ring` and
+`T: field` (+ - * and unary -, and / for a field, with `T.zero()` and
+`T.one()`, over numbers and types with those methods; SPEC §11.1), and `T: formattable`, what an f-string can interpolate: the
 built-in types and any type with `format()`. Several bounds join with `+`: `[T: HasArea + copyable]`. A
 bare `T` can only be moved (SPEC §3.1), so a generic function that copies,
 compares, hashes or shares a `T` says so in the bound. A key of a `Map`
@@ -886,6 +888,18 @@ select {
 }
 ```
 
+A scope made in a task of another scope is cancelled with it, and
+`s.within(d)` gives it a deadline its nested scopes inherit:
+
+```
+with s = task.scope() {
+    s.within(time.seconds(5))
+    let rows = s.start(fn() { return db.query_ctx(task.context(), q, []) })
+    s.wait()?                           // DeadlineExceeded after five seconds
+    show(rows.take())
+}
+```
+
 ## 12. Unsafe and foreign code
 
 ```
@@ -918,7 +932,9 @@ receives, and `ffi.from_cstring(p)` copies back. For bytes that are not
 text, `ffi.string_data(s)` is a pointer to the bytes of `s` themselves,
 to pass with `s.len()`, and `ffi.string_from(p, n)` copies `n` bytes at
 `p` into a string. A `link "m"` anywhere in the program adds `-lm` to
-the link.
+the link; `link "pkg-config:gtk4"` adds what pkg-config says of gtk4,
+and `link "framework:Cocoa"`, in a `_darwin.dx` file, `-framework
+Cocoa` (SPEC §8.6).
 
 A trailing `...` makes a C function variadic: `extern "c" fn printf(fmt:
 *ffi.c_char, ...) -> ffi.c_int`. The extra arguments are values with C's
@@ -1272,6 +1288,8 @@ struct User { @tag("json", "id") id: int }    // data on a field, for reflective
 @nopanic fn step(x: f32) -> f32 { }           // nothing it reaches can panic, nor allocates (docs/effects.md)
 @realtime fn render(buf: mut []f32) { }       // all three, and no count, lock or system call (docs/effects.md)
 @kernel fn saxpy(i: size, a: f32, xs: []f32, ys: mut []f32) { }  // run by a device, an invocation an index (docs/gpu.md)
+@clones("x86-64-v3") fn dot(xs: []f32, ys: []f32) -> f32 { }  // also compiled for that level, the copy run chosen at start (docs/simd.md)
+@cpu("aes", "clmul") fn seal_blocks(...) { }  // compiled for those CPU features, in a file for one architecture (docs/hwcrypto.md)
 interface Filter { @noblock fn run(mut, buf: mut []f32) }  // promised on the interface, for every type that claims it
 
 @build(os == "openbsd" || arch == "arm64")   // file-level build condition, above the first declaration
@@ -1287,6 +1305,30 @@ in a profile and a panic trace, and a benchmark measures the call it
 is about. `@cold` says the function is rarely called: it is kept out
 of line and its callers are laid out for the path that does not call
 it. `@inline` beside `@noinline` or `@cold` is an error.
+
+`@cpu("name", ...)` compiles a function for instructions the CPU may
+lack: `aes`, `clmul`, `sha1`, `sha2` and `sha512` on amd64, and those and
+`sha3` on arm64, the features std/internal/cpu asks about
+(docs/hwcrypto.md). The function is declared in a file that builds for
+one architecture, by its name (`_amd64.dx`) or by `@build`, and is a
+function by name: not a method, a value, `@inline`, `@test`, `@bench`,
+`@fuzz`, `@ct_test` or `@export`, nor `main`. Inside, it calls the
+intrinsics of std/internal/cpu that need its features, and other `@cpu`
+functions whose features it has, with no test; a closure in it is
+compiled without them. A call from a function that lacks one of the
+callee's features tests the CPU first and panics if the CPU lacks it
+(SPEC §2.6), unless it is under `if cpu.X()` for each one. A build
+whose C compiler cannot compile them, tcc's or the portable form,
+compiles each as its panic, and std/internal/cpu answers that the CPU
+has none.
+
+`@clones("x86-64-v3")` compiles the function for the baseline and for
+each x86-64 level named, `"x86-64-v2"`, `"x86-64-v3"` or `"x86-64-v4"`,
+once each, and a call runs the copy for the highest of them the CPU
+has, chosen before `main` from what `cpuid` says, else the baseline's:
+every copy gives the same result, since no level changes what an
+operation means. On another architecture the function is compiled once.
+A clone cannot be `@inline`, `@cpu` or `@kernel`, and has a body.
 
 `@test` takes one optional argument, by name as a call's is (§5b):
 `@test(seeds: N)`, N an integer literal of 1 or more, runs the test

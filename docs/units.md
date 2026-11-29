@@ -512,6 +512,31 @@ Each step stands alone, with its own test:
    fields; the type's name with its unit in the debug information
    (internal/cgen/debuginfo.go). Test: a C function called with a unit
    and refused without one; gdb printing `f64[m/s]` for a local.
+
+   *Done.* Units on an `extern "c"` declaration's parameters and
+   result and on an `@c` struct's fields are checked as anywhere else
+   and erased as anywhere else, so the struct has C's layout and the
+   call passes the number. A number with a unit used where the same
+   number without one is wanted, or the reverse, is refused with the
+   cast that fixes it (`unitOnlyHint` in internal/checker/units.go),
+   `strip the unit with d as f64`. In a debug build `cType` spells a
+   number with a unit as a typedef of the number, `typedef dx_f64
+   dxu_f64_m_per_s;` (`unitTypedef` in internal/cgen/debuginfo.go),
+   which the unit's description names `f64[m/s]` with the kind `unit`,
+   and the LLVM backend's debug information is the same typedef over
+   the number; the scripts of internal/debugger print the number and
+   then its unit, `speed = 2.5 meter/second`. A build without `-g`
+   spells the number `dx_f64`, so the code with and without units is
+   still the same. Tested by ok/unitc.dx under both backends in
+   `TestPrograms` and `TestLLVMBackend` (libm's `hypot` declared over
+   `f64[m]`, `fabs` passed `b as f64`, `cabsf` taking an `@c` struct of
+   `f32[m]` fields by value), by err/unitc.dx for the two refusals and
+   their edits, by `TestUnitDebug` in internal/cgen (the typedef, the
+   field of an `@c` struct declared with it, its description, the IR's
+   typedef, and nothing of it without `-g`), and by a local `speed` in
+   cmd/deox/testdata/dbgtypes.dx, which `TestGDBValues`,
+   `TestGDBLLVMValues`, `TestLLDBValues` and `TestLLDBLLVM` see as
+   `speed = 2.5 meter/second`.
 6. **`std/units/si`, `units.name`, and a program.** The SI units, the
    constant string, `deox doc` printing units as written; a physics
    example in examples/ written with them. Test: the example's

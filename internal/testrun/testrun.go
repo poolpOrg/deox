@@ -73,8 +73,10 @@ type Options struct {
 	// written to the package's testdata/fuzz/NAME, the function's
 	// corpus, which every run of the tests then goes through.
 	// Target is the platform the tests are built for: the host when
-	// zero, or wasi/wasm32, whose module wasmtime runs ($DEOX_WASMTIME,
-	// else wasmtime on PATH), against the wasi-libc of Sysroot.
+	// zero, wasi/wasm32, whose module wasmtime runs ($DEOX_WASMTIME,
+	// else wasmtime on PATH), against the wasi-libc of Sysroot, or an
+	// android target, built with CC and CFlags and run through adb
+	// (android.go).
 	Target  target.Target
 	Sysroot string
 
@@ -142,6 +144,9 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 	}
 	if opts.Fuzz != "" {
 		return fuzz(opts, dir, info, out)
+	}
+	if opts.Target.Resolve().OS == "android" {
+		return runAndroid(opts, dir, info, out)
 	}
 	if opts.Target.IsWasm() {
 		if opts.Sched != nil {
@@ -248,10 +253,15 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 		args = append(args, "-I", tmp, "-lm")
 		libs := cgen.Links(info)
 		args = append(args, target.HostLibraryFlags(libs)...)
-		for _, l := range libs {
+		pkgCFlags, linkArgs, err := target.LinkFlags(libs)
+		if err != nil {
+			return "", err
+		}
+		args = append(args, pkgCFlags...)
+		for _, a := range linkArgs {
 			// Named already, for the runtime.
-			if l != "m" {
-				args = append(args, "-l"+l)
+			if a != "-lm" {
+				args = append(args, a)
 			}
 		}
 		args = append(args, host.LDFlags()...)
@@ -745,9 +755,13 @@ func fuzz(opts Options, dir string, info *checker.Info, out io.Writer) (*Result,
 	args = append(append(args, objs...), "-lm")
 	libs := cgen.Links(info)
 	args = append(args, target.HostLibraryFlags(libs)...)
-	for _, l := range libs {
-		if l != "m" {
-			args = append(args, "-l"+l)
+	_, linkArgs, err := target.LinkFlags(libs)
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range linkArgs {
+		if a != "-lm" {
+			args = append(args, a)
 		}
 	}
 	args = append(args, host.LDFlags()...)

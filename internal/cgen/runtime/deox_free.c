@@ -162,7 +162,9 @@ void dx_print(dx_string s) { dx_print_to(1, s); }
 void dx_eprint(dx_string s) { dx_print_to(2, s); }
 
 /* Floats to text and back, exactly, as glibc's printf and strtod. */
+#if !defined(DX_GENERAL_REGS_ONLY)
 #include "deox_float.c"
+#endif
 
 
 void dx_rt_wipe(void *p, dx_size n) {
@@ -187,6 +189,7 @@ __attribute__((weak)) const char *dx_rt_strerror(int code) {
 /* The exact half of std/math, on the bits. Each is weak, for a host
  * that links a C math library. */
 
+#if !defined(DX_GENERAL_REGS_ONLY)
 typedef union { double f; uint64_t u; } dx_bits;
 
 __attribute__((weak)) double fabs(double x) {
@@ -289,7 +292,7 @@ static int dx_fma_split(dx_bits b, uint64_t *m) {
 }
 
 /* x * y + z rounded once, to nearest even: the product is exact in 128
- * bits, z is aligned with it (what is shifted out is kept as a sticky
+ * bits (two words, dx_w128), z is aligned with it (what is shifted out is kept as a sticky
  * bit, far below where the result rounds) and the sum is rounded as a
  * double is. */
 __attribute__((weak)) double fma(double x, double y, double z) {
@@ -301,43 +304,43 @@ __attribute__((weak)) double fma(double x, double y, double z) {
 	uint64_t mx, my, mz;
 	int ep = dx_fma_split(bx, &mx) + dx_fma_split(by, &my) - 20;
 	int ez = dx_fma_split(bz, &mz) - 73;
-	dx_u128 p = ((dx_u128)mx * my) << 20; /* in [2^124, 2^126) */
-	dx_u128 q = (dx_u128)mz << 73;        /* in [2^125, 2^126) */
+	dx_w128 p = dx_w128_shl(dx_w128_mul(mx, my), 20); /* in [2^124, 2^126) */
+	dx_w128 q = dx_w128_shl(dx_w128_of(mz), 73);       /* in [2^125, 2^126) */
 	int e = ep;
 	if (ez > ep) {
 		int d = ez - ep;
-		p = d >= 128 ? 1 : (p >> d) | ((p & (((dx_u128)1 << d) - 1)) != 0);
+		p = d >= 128 ? dx_w128_of(1) : dx_w128_or(dx_w128_shr(p, d), dx_w128_of(!dx_w128_is_zero(dx_w128_and(p, dx_w128_mask(d)))));
 		e = ez;
 	} else if (ep > ez) {
 		int d = ep - ez;
-		q = d >= 128 ? 1 : (q >> d) | ((q & (((dx_u128)1 << d) - 1)) != 0);
+		q = d >= 128 ? dx_w128_of(1) : dx_w128_or(dx_w128_shr(q, d), dx_w128_of(!dx_w128_is_zero(dx_w128_and(q, dx_w128_mask(d)))));
 	}
 	uint64_t sp = (bx.u ^ by.u) >> 63, sz = bz.u >> 63, sign;
-	dx_u128 r;
+	dx_w128 r;
 	if (sp == sz) {
-		r = p + q;
+		r = dx_w128_add(p, q);
 		sign = sp;
-	} else if (p >= q) {
-		r = p - q;
+	} else if (dx_w128_cmp(p, q) >= 0) {
+		r = dx_w128_sub(p, q);
 		sign = sp;
 	} else {
-		r = q - p;
+		r = dx_w128_sub(q, p);
 		sign = sz;
 	}
-	if (r == 0) return 0.0; /* an exact cancellation is +0 */
-	int t = 127;
-	while (!(r >> t)) t--;
+	if (dx_w128_is_zero(r)) return 0.0; /* an exact cancellation is +0 */
+	int t = dx_w128_bits(r) - 1;
 	/* Keep 53 bits, or fewer where the result is subnormal. */
 	int s = t - 52;
 	if (e + s < -1074) s = -1074 - e;
 	uint64_t m;
 	if (s <= 0) {
-		m = (uint64_t)(r << -s);
+		m = dx_w128_shl(r, -s).lo;
 	} else {
-		dx_u128 rem = s >= 128 ? r : r & (((dx_u128)1 << s) - 1);
-		dx_u128 half = (dx_u128)1 << (s - 1);
-		m = s >= 128 ? 0 : (uint64_t)(r >> s);
-		if (rem > half || (rem == half && (m & 1))) m++;
+		dx_w128 rem = dx_w128_and(r, dx_w128_mask(s));
+		dx_w128 half = dx_w128_shl(dx_w128_of(1), s - 1);
+		m = dx_w128_shr(r, s).lo;
+		int c = dx_w128_cmp(rem, half);
+		if (c > 0 || (c == 0 && (m & 1))) m++;
 	}
 	int e2 = e + s;
 	if (m >> 53) {
@@ -408,4 +411,5 @@ __attribute__((weak)) double fmod(double a, double b) {
 	ux.u = uxi;
 	return ux.f;
 }
+#endif /* DX_GENERAL_REGS_ONLY */
 

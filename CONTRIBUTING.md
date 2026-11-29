@@ -25,6 +25,7 @@ always read `std/` from the tree.
 | `internal/token`, `lexer`, `ast`, `parser` | the front end |
 | `internal/types`, `checker` | types, and the type and ownership checker |
 | `internal/cgen` | the C backend (`gen.go`, `body.go`, `builtins.go`), the LLVM backend (`llvm*.go`), and the C runtime under `runtime/` |
+| `internal/gpugen` | a `@kernel`'s SPIR-V module, which `gpu.Device.run` hands to a Vulkan device (docs/gpu.md) |
 | `internal/format`, `doc`, `lsp`, `testrun`, `cover`, `prof`, `modget`, `bind` | `deox fmt`, `doc`, `lsp`, `test`, `cover`, `prof`, `get`, `bind` |
 | `internal/debugger` | the gdb and lldb scripts for `-g` builds, in Python; `deox gdb-script`, `lldb-script` |
 | `std/` | the standard library, in deoxlang; each package's `_test.dx` files are its tests |

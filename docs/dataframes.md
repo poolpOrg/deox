@@ -1,6 +1,6 @@
 # Dataframes: a design sketch
 
-Status: a sketch, not a decision. Steps 1 to 6 of "How it would be
+Status: a sketch, not a decision. Steps 1 to 8 of "How it would be
 built" are done; their *Done* paragraphs say what was built and how it
 is tested. It is written to find out whether deoxlang can offer columnar
 tables, in the spirit of Polars rather than pandas, whose columns are
@@ -594,9 +594,62 @@ Each step stands alone, with its own test:
    Test: inference on each kind of column, a decimal column never read
    as `F64`, a file of a million rows read without a `string` per
    value (counted by the allocator's statistics).
+
+   *Done.* std/frame/csv.dx, and `csv.Record` with
+   `Reader.read_record`, which reads a record into one string and the
+   offsets of its fields, `field(i)` borrowing each, where `read`
+   makes a string per field; `read` and `read_record` share the code
+   that finds a record and counts its fields. `read_csv(src, schema,
+   delimiter: ',')` takes the header and then a record at a time into
+   it, each field parsed or pushed into its column's buffers, so a
+   `Str` column is filled without a string per value; the columns are
+   the schema's, by name and in its order, others left out. An empty
+   field is a null. A `Dec` of scale 0, as `schema[T]` gives, takes the
+   largest scale of its values, the values read before a longer one
+   gaining zeros; one of another scale refuses a value with more
+   digits, with the `round_dec` to write. `read_csv_infer(src, rows:
+   1000)` guesses from the first rows as the CSV section says, a
+   column of empty fields `Str` and a bool mixed with anything `Str`,
+   and refuses a later row that does not fit with the rows it saw and
+   the edit. `to_csv` and `write_csv(dst)` write a header and a record
+   a row, a float in the shortest of 15, 16 and 17 digits that reads
+   back as itself, an instant as `csv.encode` writes a Date, a null as
+   an empty field; `write_csv` a thousand rows at a time. A field that
+   does not fit is `Unreadable`, with its line and column. Tested by
+   frame's csv_test.dx: a struct with commas, quotes, line ends,
+   nulls, floats to the last bit and instants through `to_csv`,
+   `write_csv` and `read_csv` and back, inference on each kind, money
+   read as a `Dec` and never an `F64`, the rows inference did not see,
+   every error, a delimiter, and 100 000 rows; and by csv_test.dx,
+   whose every case also runs through `read_record`, whole and a byte
+   at a time. std has no count of the allocations a program makes, so
+   "without a string per value" is held by `read_record`'s
+   construction, not by a test that counts them.
 8. **`compress/snappy`.** Test: the format's own test vectors, a
    round trip under fuzzing, and against Python's `snappy` where
    present.
+
+   *Done.* std/compress/snappy: `encode`, `decode`, `decode_max`,
+   `decoded_len` and `max_encoded_len`, over the block format, which
+   is what Parquet stores; the framing format of .sz files is left out,
+   since nothing reads it yet. The decoder reads the stated length
+   first and refuses one past its cap, 1 GiB by default, before it
+   allocates, and every element after it: literals of every length
+   form, copies with 1-, 2- and 4-byte offsets, overlapping ones as
+   repeats, and an error that names its byte for a copy at offset zero
+   or before the start, more or less data than stated, and an input
+   that ends inside an element. The encoder is the reference's method:
+   blocks of 64 KiB, a table of 16 384 hashes of four bytes, the steps
+   growing while nothing matches, matches cut into copies of at most
+   64 bytes. Tested by snappy_test.dx: blocks written by hand from the
+   format's description, each element and length form, a 1-byte
+   offset with its high bits in the tag, every error, round trips of
+   runs, noise, words across blocks and short repeats within
+   `max_encoded_len`, and two fuzz targets, `decode_never_panics` and
+   `encode_round_trips`, under both backends. Python's `snappy` is not
+   on the machines the tests run on, so there is no comparison with
+   it; step 9's files written by pyarrow are the check against another
+   encoder.
 9. **`encoding/parquet`, reading,** and `frame.read_parquet`. Test:
    files written by pyarrow for every type, encoding and codec above,
    kept in testdata with the script that made them; a nested schema

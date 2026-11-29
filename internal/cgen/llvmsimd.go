@@ -40,6 +40,29 @@ func (l *llGen) vecShape(t types.Type) vecShape {
 	return vecShape{vt: fmt.Sprintf("<%d x %s>", n, et), et: et, lane: lane, n: n, size: types.LaneBits(lane) / 8}
 }
 
+// vecAlloca is memory for a vector value: a plain alloca, not a slot
+// of the frame (lanesOnly).
+func (l *llGen) vecAlloca(t types.Type, what string) string {
+	return l.allocaFor(t, what)
+}
+
+// lanesOnly reports whether t is a Simd, a Mask, or an array of them:
+// lanes and nothing else, with nothing to drop and nothing the panic
+// handler reads. A frame slot is reachable from the handler, which
+// kept LLVM from holding a vector in a register.
+func lanesOnly(t types.Type) bool {
+	for {
+		switch x := t.(type) {
+		case *types.Array:
+			t = x.Elem
+			continue
+		case *types.Named:
+			return types.IsSimd(x) || types.IsMask(x)
+		}
+		return false
+	}
+}
+
 // vload loads the vector at p.
 func (l *llGen) vload(s vecShape, p string) string {
 	v := l.tmp()
@@ -49,7 +72,7 @@ func (l *llGen) vload(s vecShape, p string) string {
 
 // vresult stores v, a vector of shape s, in a new value of type t.
 func (l *llGen) vresult(t types.Type, s vecShape, v string) llVal {
-	out := l.allocaFor(t, "vec")
+	out := l.vecAlloca(t, "vec")
 	l.emit("store %s %s, ptr %s, align %d", s.vt, v, out, s.size)
 	return llVal{t: t, v: out}
 }
@@ -478,7 +501,7 @@ func (l *llGen) simdStore(x *ast.CallExpr, s vecShape, v, hdr, i string) {
 // order.
 func (l *llGen) simdLit(x *ast.ArrayLit, t types.Type) llVal {
 	lane, _ := l.g.simdShape(t)
-	p := l.allocaFor(t, "vec")
+	p := l.vecAlloca(t, "vec")
 	size := types.LaneBits(lane) / 8
 	for i, e := range x.Elems {
 		v := l.coerce(l.expr(e, lane), lane)
@@ -493,7 +516,7 @@ func (l *llGen) simdLit(x *ast.ArrayLit, t types.Type) llVal {
 func (l *llGen) simdConvert(ci *checker.CallInfo, to types.Type, at token.Pos) llVal {
 	from := l.g.subst(l.typeOf(ci.Args[0]))
 	v := l.expr(ci.Args[0], from)
-	out := l.allocaFor(to, "conv")
+	out := l.allocaPlain(fmt.Sprintf("[%d x i8]", l.layoutOf(to).size), l.layoutOf(to).align, "conv")
 	if ci.Conv == "bits" {
 		l.memcpy(out, v.v, to)
 		return llVal{t: to, v: out}

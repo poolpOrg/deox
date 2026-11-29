@@ -13,6 +13,47 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-11-29, mandelbrot and nbody over Simd
+
+`bench/mandelbrot/simd` and `bench/nbody/simd` are the two programs
+over portable vectors (docs/simd.md, step 8), built by each backend
+(`simd` and `simd-llvm` in bench/suite.py). mandelbrot counts four
+pixels of a row at once, a lane each, as the sketch's `escape4`; nbody
+holds a body's position and velocity in a `Simd[f64, 4]`, x, y, z and
+a zero. Each lane does the scalar program's operations in its order,
+so both print what every language prints, which the suite checks.
+There is no Rust or Zig here: neither is on this machine.
+
+`python3 bench/suite.py --only mandelbrot,nbody --runs 7`, on an Apple
+M5 (10 cores, NEON) while the machine ran other builds, its load
+between 20 and 60:
+
+| mandelbrot 2000 | run (ms, best of 7) |
+|---|---:|
+| C (cc -O2) | 1116.0 |
+| Go | 810.0 |
+| deoxlang (C backend) | 878.9 |
+| deoxlang (LLVM backend) | 1374.5 |
+| deoxlang, Simd (C backend) | 246.4 |
+| deoxlang, Simd (LLVM backend) | 276.7 |
+
+Four lanes of `f64` in two NEON registers, and the loop left when no
+lane is live: 3.6 times the scalar program's speed with the C backend
+and 5 times with the LLVM one, and 4.5 times C's.
+
+nbody gains nothing. The best of ten runs of each, for 5,000,000 steps
+(the suite's own runs were too noisy to read): the scalar program 0.19
+s with the C backend and 0.21 s with the LLVM one, the one over `Simd`
+0.22 s and 0.26 s. Three coordinates in four lanes waste one, a
+`Simd[f64, 4]` is two registers on NEON, and the squared distance is
+a sum across the lanes, a shuffle where the scalar program adds
+registers it already has. The pairs' magnitudes two at a time in
+`Simd[f64, 2]`, with the velocities changed one pair at a time, did no
+better: 0.39 s against 0.44 s with the C backend and 0.51 s against
+0.41 s with the LLVM one, at a busier hour. An nbody that wins over
+vectors lays the bodies out by coordinate and approximates the
+reciprocal square root, which a strict IEEE `sqrt` does not allow.
+
 ## 2026-11-29, a child is reaped through the poller
 
 `dx_rt_wait` used to poll `waitpid` with a backoff that tops out at
@@ -132,6 +173,30 @@ twenty times the portable SHA-256 from 1 KiB up, and twenty to ninety
 times the portable AES-GCM. Neither backend is ahead of the other
 outside the noise. A quiet run, and amd64's, belong to step 4, which
 is the first step to move a number.
+
+## 2026-11-29, ML-DSA-65 against OpenSSL
+
+std/crypto/mldsa (docs/postquantum.md, step 3) is portable deoxlang
+over `Secret[u32]` with no SIMD. Each figure is one run of `deox test
+-bench std/crypto/mldsa` and of `openssl speed -seconds 2 ML-DSA-65`
+(OpenSSL 4.1, with its NEON code), one after the other on the M4 Pro
+above at a load average of 80 to 115, so read the ratios and not the
+figures. Go's ML-DSA is in its FIPS module, `crypto/internal/fips140/mldsa`,
+which nothing outside the standard library can import, and has no
+benchmark of the three operations to run.
+
+| ML-DSA-65, µs per operation | deoxlang | OpenSSL |
+|---|---:|---:|
+| key generation | 263 | 184 |
+| signing | 2301 | 1054 |
+| verification | 234 | 199 |
+
+Signing is hedged and tries some five candidates on average; each
+attempt finds the challenge's coefficients by reading every place
+under a mask, and expands the matrix again from ρ rather than keeping
+its 30 KiB, which OpenSSL does not do. Those are the costs of the
+constant-time challenge and of the stack, and where to look first if
+signing is to be faster.
 
 ## 2026-11-28, ML-KEM-768 against OpenSSL and Go
 

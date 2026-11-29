@@ -70,6 +70,46 @@ func FrameRecords(ll string) string {
 	return strings.Join(lines, "\n")
 }
 
+// ModuleFlags returns the IR unit with flags added to its
+// !llvm.module.flags, each written as inside a flag's node
+// (`i32 8, !"cf-protection-branch", i32 1`), in nodes numbered after
+// the unit's own.
+func ModuleFlags(ll string, flags []string) string {
+	if len(flags) == 0 {
+		return ll
+	}
+	next := 0
+	for _, line := range strings.Split(ll, "\n") {
+		if rest, ok := strings.CutPrefix(line, "!"); ok {
+			if n, err := strconv.Atoi(rest[:max(strings.IndexByte(rest, ' '), 0)]); err == nil && n >= next {
+				next = n + 1
+			}
+		}
+	}
+	var refs, nodes []string
+	for i, f := range flags {
+		refs = append(refs, fmt.Sprintf("!%d", next+i))
+		nodes = append(nodes, fmt.Sprintf("!%d = !{%s}", next+i, f))
+	}
+	const list = "!llvm.module.flags = !{"
+	lines := strings.Split(strings.TrimRight(ll, "\n"), "\n")
+	found := false
+	for i, line := range lines {
+		if strings.HasPrefix(line, list) && strings.HasSuffix(line, "}") {
+			sep := ", "
+			if line == list+"}" {
+				sep = ""
+			}
+			lines[i] = strings.TrimSuffix(line, "}") + sep + strings.Join(refs, ", ") + "}"
+			found = true
+		}
+	}
+	if !found {
+		lines = append(lines, list+strings.Join(refs, ", ")+"}")
+	}
+	return strings.Join(append(lines, nodes...), "\n") + "\n"
+}
+
 // FunctionAttrs returns the IR unit with attrs, LLVM function
 // attributes written as in a define ("no-builtin-sin"), added to every
 // function it defines. clang inlines one function into another only
@@ -864,6 +904,12 @@ func (l *llGen) allocaFor(t types.Type, what string) string {
 		return l.allocaPlain(l.mem(t), a, what)
 	}
 	lo := l.layoutOf(t)
+	if lanesOnly(t) {
+		// Vectors, which have nothing to drop and which the panic
+		// handler never reads: kept out of the frame, where LLVM
+		// could not hold them in registers (llvmsimd.go).
+		return l.allocaPlain(fmt.Sprintf("[%d x i8]", lo.size), lo.align, what)
+	}
 	return l.alloca(fmt.Sprintf("[%d x i8]", lo.size), lo.align, what)
 }
 
@@ -874,6 +920,11 @@ func (l *llGen) allocaVar(t types.Type, v *types.Var, what string) string {
 	if l.isScalar(t) && (!isTrivial(t) || (v != nil && l.fn.deferVars[v])) {
 		_, a := l.scalarLayout(t)
 		return l.alloca(l.mem(t), a, what)
+	}
+	if v != nil && l.fn.deferVars[v] && !l.isScalar(t) {
+		// A defer's, which the handler reaches: in the frame.
+		lo := l.layoutOf(t)
+		return l.alloca(fmt.Sprintf("[%d x i8]", lo.size), lo.align, what)
 	}
 	return l.allocaFor(t, what)
 }
@@ -4059,6 +4110,11 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	if fn == nil {
 		l.errorf("%s: the llvm backend does not support calls through values yet", x.At)
 		return llVal{t: types.Typ[types.Invalid], v: "undef"}
+	}
+	if m := l.g.info.CpuTests[x]; m != 0 {
+		// A @cpu function, which is in the C unit (cpu.go).
+		l.declare("dx_cpu_need", "declare void @dx_cpu_need(i64, ptr)")
+		l.emit("call void @dx_cpu_need(i64 %d, ptr %s)", m, l.cstr(cpuNeedMsg(fn.Name(), m)))
 	}
 	// The handle a mut method on a field goes through: the object
 	// behind it is held for the call, as the C backend holds it, so

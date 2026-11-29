@@ -64,7 +64,13 @@ fn main() {
 // about its main package, and that unit's C.
 func debugOf(t *testing.T) (debugUnit, string) {
 	t.Helper()
-	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "prog.dx", []byte(debugProgram))
+	return debugOfSource(t, debugProgram)
+}
+
+// debugOfSource is debugOf for the program src.
+func debugOfSource(t *testing.T, src string) (debugUnit, string) {
+	t.Helper()
+	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "prog.dx", []byte(src))
 	if len(errs) > 0 {
 		t.Fatalf("check: %v", errs[0])
 	}

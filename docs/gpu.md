@@ -387,6 +387,49 @@ Each step stands alone, with its own test:
    Test: each program of step 3 under lavapipe against `gpu.cpu()`,
    value for value; `spirv-val` over every module when SPIRV-Tools is
    installed; `TestKernelTraps` for an index and an overflow.
+
+   *Done.* internal/gpugen writes a kernel's module from the checked
+   tree: a GLCompute entry point of 64 invocations a workgroup that
+   returns past `n`, the status buffer at binding 0, the arguments at
+   binding 1 (`n` as a u64, then the scalar parameters at their natural
+   alignment, a bool as a u32), and the buffers from binding 2, each a
+   runtime array decorated `NonWritable` when its parameter is a `[]T`.
+   Integers are of 32 and 64 bits, all declared unsigned, the
+   instructions reading them signed or not as the deoxlang type is;
+   locals are Function variables, loaded and stored, so no phi is
+   written. The checks are the C backend's, and the ones the checker
+   proved (`Info.InBounds`, `Info.SafeOps`) are left out: `+` and `-`
+   by `OpIAddCarry` and `OpISubBorrow` unsigned and the sign test
+   signed, `*` by `OpUMulExtended` and `OpSMulExtended`, a division by
+   zero and `min / -1`, a shift count past the width, a negation, a
+   conversion that does not fit, and an index. A function a kernel
+   calls, of scalars, is a function of the module, not inlined: SPIR-V
+   calls functions, and refuses only recursion, which the checker has.
+   A check that fails in a callee sets a Private flag that each call
+   site tests and returns on. The device's `shaderInt64` is enabled
+   when it has it, and a device without it refuses kernels: the index
+   is a `size`. The C backend writes the module as static data at the
+   dispatch, the argument buffer's bytes, the bindings and the sites'
+   messages, and calls `Device.kernel_dispatch`, which runs the module
+   through `run_spirv`, reads the status and panics with the site and
+   the invocation. A kernel of what gpugen does not write yet (a float,
+   a struct, an array, an atomic, a narrow integer, a buffer of bools)
+   is `Error.Unsupported` on a Vulkan device, naming the step that brings
+   it, and runs on `gpu.cpu()`. Tested by integers.dx in `TestPrograms`,
+   two kernels (one with a loop, a call, a match, a conditional
+   expression, shifts, a bool parameter and 64-bit signed arithmetic)
+   run on the device and on `gpu.cpu()` for 1, 63, 64, 65 and 1000
+   invocations and compared element for element; by
+   `TestModulesValidate`, `spirv-val --target-env vulkan1.1` over every
+   kernel of internal/gpugen/testdata, which the fast and arm64 jobs
+   install SPIRV-Tools for; by `TestKernelTraps`, an index past the end
+   in the kernel and an overflow in a function it calls, each panicking
+   with its message, its line and an invocation; and by std/gpu's test
+   of a kernel on the device. Found on the way: the status needs no
+   compare-and-swap loop, one `OpAtomicCompareExchange` of 0 for 1 says
+   which invocation is first; and a shader module a dispatch, rather
+   than one a device, costs a millisecond on lavapipe, so it waits for
+   a benchmark (step 7).
 5. **Floats.** `+ - *` with `NoContraction`, the denormal check, and
    `/`, `sqrt` and `math` as the first open question settles. Test:
    mathsame.dx's operations as a kernel, the same bits as the CPU on

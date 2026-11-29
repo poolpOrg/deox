@@ -528,7 +528,7 @@ func (c *Checker) declareUniverse() {
 		_ = k
 		c.universe.Insert(b.Name, tn)
 	}
-	for _, marker := range []string{"copyable", "shareable", "trivial", "equatable", "hashable", "ordered", "numeric", "float", "formattable"} {
+	for _, marker := range []string{"copyable", "shareable", "trivial", "equatable", "hashable", "ordered", "numeric", "float", "ring", "field", "formattable"} {
 		tn := types.NewTypeName(marker, token.Pos{}, nil)
 		n := types.NewNamed(tn, nil)
 		n.SetUnderlying(&types.Interface{Marker: marker})
@@ -911,7 +911,8 @@ func (c *Checker) collectFile(p *pkg, f *ast.File) {
 			}
 			c.importInto(p, f, d)
 		case *ast.LinkDecl:
-			// Linking is a backend concern.
+			c.file = f.Name
+			c.checkLink(d)
 		case *ast.UnitDecl:
 			c.file = f.Name
 			c.collectUnit(p, d)
@@ -953,6 +954,8 @@ func (c *Checker) collectFile(p *pkg, f *ast.File) {
 			p.funcs = append(p.funcs, &funcDecl{obj: fo, decl: d, file: f.Name})
 			c.file = f.Name
 			c.checkABI(p, d, f.Name)
+			c.checkCpuAttr(f, d, fo)
+			c.checkClonesAttr(d, fo)
 		case *ast.StructDecl:
 			c.checkAttrs(d.Attrs, "a struct")
 			c.collectType(p, d, d.Name, d.Pub, d.TypeParams, d.Attrs)
@@ -999,6 +1002,8 @@ var attrKinds = map[string]string{
 	"le":            "a field",
 	"offset":        "a field",
 	"noalloc":       "a function",
+	"cpu":           "a function",
+	"clones":        "a function",
 	"nopanic":       "a function",
 	"noblock":       "a function",
 	"realtime":      "a function",
@@ -1026,7 +1031,7 @@ func (c *Checker) checkAttrs(attrs []*ast.Attr, what string) {
 		kind, ok := attrKinds[a.Name]
 		switch {
 		case !ok:
-			c.errorf(a.At, "unknown attribute @%s; the attributes are @inline, @noinline, @cold, @deprecated, @test, @bench, @fuzz, @ct_test, @c, @packed, @align, @section, @export, @arena, @nonexhaustive, @embed, @tag, @size, @offset, @bits, @wire, @be, @le, @noalloc, @nopanic, @noblock, @realtime, @kernel, @steps and @build", a.Name)
+			c.errorf(a.At, "unknown attribute @%s; the attributes are @inline, @noinline, @cold, @deprecated, @test, @bench, @fuzz, @ct_test, @c, @packed, @align, @section, @export, @arena, @nonexhaustive, @embed, @tag, @size, @offset, @bits, @wire, @be, @le, @noalloc, @nopanic, @noblock, @realtime, @kernel, @cpu, @clones, @steps and @build", a.Name)
 		case kind != "" && kind != what && !strings.Contains(kind, " or "+what) && !strings.HasPrefix(kind, what+" or "):
 			c.errorf(a.At, "@%s belongs before %s, not before %s; remove it", a.Name, kind, what)
 		case seen[a.Name] && a.Name != "tag":
@@ -2285,6 +2290,11 @@ func (c *Checker) implements(t types.Type, iface *types.Named) (missing string, 
 			sat = types.IsNumericMarker(t) && !types.IsSecret(t)
 		case "float":
 			sat = types.IsFloatMarker(t)
+		case "ring", "field":
+			if why := c.notRing(t, it.Marker == "field"); why != "" {
+				return why, false
+			}
+			sat = true
 		case "formattable":
 			sat = c.formattable(t)
 		}

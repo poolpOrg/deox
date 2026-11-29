@@ -37,6 +37,20 @@
 #define DX_SYM(x) #x
 #endif
 
+/* DX_LANDING opens each routine of deox_os_posix.c: the landing pad an
+ * indirect branch must reach when the compiler enforces them, endbr64
+ * under -fcf-protection=branch (IBT) and bti c under
+ * -mbranch-protection (BTI), so that a routine stays a valid target if
+ * it is ever called through a pointer (docs/hardening.md, step 2). Both
+ * are hints that hardware without the feature runs as no-ops. */
+#if defined(__x86_64__) && defined(__CET__) && (__CET__ & 1)
+#define DX_LANDING "\tendbr64\n"
+#elif defined(__aarch64__) && defined(__ARM_FEATURE_BTI_DEFAULT)
+#define DX_LANDING "\tbti c\n"
+#else
+#define DX_LANDING ""
+#endif
+
 /* What a task that is not running keeps of the processor: the registers
  * the C calling convention says a call preserves, and the stack
  * pointer. */
