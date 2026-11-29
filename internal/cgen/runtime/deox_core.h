@@ -166,8 +166,17 @@ enum {
 	                   * the lender's frame, never counted, never dropped (SPEC 3.1) */
 };
 
+/* A box's count of handles is a pointer's width: no more handles than
+ * addresses can exist, and a 32-bit target has its atomics of that
+ * width and perhaps no wider (docs/targets.md, step 6). */
+#if UINTPTR_MAX > 0xffffffffu
+typedef int64_t dx_count;
+#else
+typedef int32_t dx_count;
+#endif
+
 typedef struct dx_hdr {
-	int64_t count;
+	dx_count count;
 	uint16_t flags;
 	uint16_t xl;   /* exclusivity: live borrows through ref mut handles, or DX_XL_EXCL */
 	uint32_t weak; /* number of weak handles */
@@ -327,6 +336,14 @@ typedef struct dx_roots {
 	dx_size nroots, croots, threshold;
 } dx_roots;
 dx_roots *dx_current_roots(void);
+
+/* What ffi.into_raw keeps of a ref mut handle for C (docs/gui.md): its
+ * box, whose count it holds, and the task the count belongs to, by the
+ * task's roots. ffi.from_raw takes the count back in that task only. */
+typedef struct dx_raw_ref {
+	void *box;
+	dx_roots *task;
+} dx_raw_ref;
 
 /* ------------------------------------------------------------------ */
 /* Panics and checks (SPEC §7.6)                                       */
@@ -1806,6 +1823,20 @@ static inline unsigned __int128 dx_ct_barrier_u128(unsigned __int128 x) {
 	return ((unsigned __int128)hi << 64) | lo;
 }
 #endif
+
+/* The wipe of a local that holds secrets (docs/secrets.md): a memset
+ * the compiler inlines, kept by an assembly statement it must assume
+ * reads the zeros, so that it cannot drop them as dead stores. It is
+ * dx_rt_wipe without the call, which a field element of curve25519,
+ * wiped thousands of times a ladder, cannot afford. */
+static inline void dx_ct_wipe(void *p, dx_size n) {
+#if defined(__wasm__)
+	dx_rt_wipe(p, n);
+#else
+	__builtin_memset(p, 0, n);
+	__asm__ __volatile__("" : : "r"(p) : "memory");
+#endif
+}
 
 /* Comparisons of secrets (docs/secrets.md). Each gives 1 when the
  * comparison holds and 0 when it does not, by arithmetic alone: the

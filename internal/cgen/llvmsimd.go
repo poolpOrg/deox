@@ -174,6 +174,16 @@ func (l *llGen) simdOp(x *ast.CallExpr, inst *fnInst, args []string) (llVal, boo
 	if recv == "Mask" {
 		return l.maskOp(name, s, rt, vec, arg)
 	}
+	if s.lane.IsHalf() {
+		if v, ok := l.halfSimdOp(name, s, rt, vec); ok {
+			return v, true
+		}
+		switch name {
+		case "splat", "load", "store", "reverse":
+		default:
+			return llVal{}, false
+		}
+	}
 	isFloat := s.lane.IsFloat()
 	signed := isSignedKind(s.lane)
 	binop := func(op string) llVal {

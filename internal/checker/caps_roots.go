@@ -148,8 +148,8 @@ var stdRoots = map[string]map[Cap]string{
 			u64_be u64_le`,
 	},
 	"ffi": {
-		0: `address as_ptr as_void cstring.ptr from_cstring ptr_at
-			string_data string_from to_cstring`,
+		0: `address as_ptr as_void cstring.ptr from_cstring from_raw
+			into_raw ptr_at string_data string_from to_cstring type_key`,
 	},
 	"gpu": {
 		// Opening a device names no file and no address: the loader's
@@ -276,7 +276,8 @@ var stdRoots = map[string]map[Cap]string{
 			with_stack with_stack_get`,
 	},
 	"runtime/sim": {
-		0: `set_latency`,
+		0: `buggify heal_all host_enter host_leave set_disk set_latency
+			set_net_faults set_partition`,
 	},
 	"slices": {
 		0: `copy fill`,

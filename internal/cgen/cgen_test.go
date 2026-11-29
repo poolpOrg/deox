@@ -221,6 +221,26 @@ func TestPrograms(t *testing.T) {
 			wantPanic: "integer overflow in *",
 		},
 		{
+			// ffi.Handle (docs/gui.md): a released handle, one asked
+			// for as another type, and one reached from another task.
+			file:      "handlereleased.dx",
+			wantOut:   "released\n",
+			wantExit:  -1,
+			wantPanic: "ffi.Handle.get: no handle 1; it was released, or the pointer is not one that Handle.ptr gave",
+		},
+		{
+			file:      "handletype.dx",
+			wantOut:   "made\n",
+			wantExit:  -1,
+			wantPanic: "ffi.Handle.get: handle 1 was made for another type than the one asked for",
+		},
+		{
+			file:      "handletask.dx",
+			wantOut:   "made\n",
+			wantExit:  -1,
+			wantPanic: "ffi.from_raw: the value belongs to the task that made it, and a ref mut never crosses to another (SPEC 6.3): call back into it from that task, as a toolkit does on the main thread",
+		},
+		{
 			file:    "matchmutelem.dx",
 			wantOut: "drop two\npair a1x!b2a1x? b2a1x?\nnest y2? x1! t3x1!\nnest new2 y bare\nkept fresh3 one\nnum 42\nround 0\ndrop one\npair a1x!b2a1x?x!b2a1x?a1x!b2a1x?x? b2a1x?a1x!b2a1x?x?\nnest x1!? y2?! t3x1!y2?!\nnest y? new2! barenew2!\nkept fresh3 fresh3\nnum 43\nround 1\npair d2? c1!d2?\nnum 46\nend\ndrop fresh3\ndrop fresh3\n",
 		},
@@ -389,6 +409,10 @@ func TestPrograms(t *testing.T) {
 		{
 			file:    "half.dx",
 			wantOut: halfWant,
+		},
+		{
+			file:    "simdhalf.dx",
+			wantOut: simdHalfWant,
 		},
 		{
 			file:    "floatbits.dx",
@@ -1143,7 +1167,7 @@ func TestPrograms(t *testing.T) {
 		{
 			file:    "callbacks.dx",
 			dir:     "../../examples",
-			wantOut: "1 3 5 7 9 true -1\n",
+			wantOut: "1 3 5 7 9 true -1\nclicks 3\n",
 		},
 		{
 			file:    "xlok.dx",
@@ -1448,6 +1472,12 @@ func TestPrograms(t *testing.T) {
 			workers: 1,
 		},
 		{
+			file:    "vectors.dx",
+			dir:     "../gpugen/testdata",
+			vulkan:  true,
+			wantOut: "histogram: true\n19 operations of 4 lanes over 300 pairs, 2 of 2 lanes over 200: 0 differ\n",
+		},
+		{
 			file:    "floats.dx",
 			dir:     "../gpugen/testdata",
 			vulkan:  true,
@@ -1718,6 +1748,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "testdata/inlineasm.dx", must: true},
 		{file: "testdata/clones.dx", must: true},
 		{file: "../checker/testdata/ok/half.dx", must: true},
+		{file: "../checker/testdata/ok/simdhalf.dx", must: true},
 		{file: "../checker/testdata/ok/floatbits.dx", must: true},
 		{file: "../checker/testdata/ok/evalorder2.dx", must: true},
 		{file: "../checker/testdata/ok/mathsame.dx", must: true},
@@ -2056,8 +2087,11 @@ func TestNopanicStack(t *testing.T) {
 	if b := body(c, "_huge_np("); !strings.Contains(b, "_fold_np(") {
 		t.Errorf("C: huge does not call fold's body directly:\n%s", b)
 	}
-	if b := body(c, "_mix_np("); !strings.Contains(b, "_Biquad_m_run_np(") {
-		t.Errorf("C: mix does not call run's body directly:\n%s", b)
+	if b := body(c, "_mix_np("); !strings.Contains(b, "_Biquad_m_run_np(") || !strings.Contains(b, "_pick__f32_np(") {
+		t.Errorf("C: mix does not call the bodies of run and of pick's instance directly:\n%s", b)
+	}
+	if b := body(c, "_pick__f32_np("); strings.Contains(b, "DX_STACK_CHECK") {
+		t.Errorf("C: the instance of pick checks the stack:\n%s", b)
 	}
 	run("C", compileC(t, c, Links(info)...))
 

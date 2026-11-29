@@ -51,8 +51,9 @@ func (l *llGen) runCleanup(c llCleanup) {
 			// The wipe of a local holding secrets (docs/secrets.md),
 			// by every path out of its scope; the panic handler,
 			// which reads fn.all, has no use for it.
-			l.declare("dx_rt_wipe", "declare void @dx_rt_wipe(ptr, i64)")
-			l.emit("call void @dx_rt_wipe(ptr %s, i64 %d)", c.v.ptr, l.layoutOf(c.v.t).size)
+			// A volatile memset, which LLVM never drops and inlines.
+			l.declare("llvm.memset", "declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)")
+			l.emit("call void @llvm.memset.p0.i64(ptr %s, i8 0, i64 %d, i1 true)", c.v.ptr, l.layoutOf(c.v.t).size)
 		}
 	case c.defer_ != nil:
 		if c.onErr && !l.fn.errExit {
@@ -1137,6 +1138,7 @@ type llCapture struct {
 	src *llVar
 	t   types.Type
 	off int64
+	ref bool // the environment points at the variable (ClosureInfo.ByRef)
 }
 
 // captures collects the closure's captured variables and their sources.
@@ -1163,7 +1165,7 @@ func (l *llGen) fillEnv(env string, lo *llLayout, caps []llCapture, move bool, b
 		caps[i].off = lo.fields[i].off
 		c := caps[i]
 		dst := l.gep(env, c.off)
-		if byRef {
+		if byRef || c.ref {
 			l.emit("store ptr %s, ptr %s", c.src.ptr, dst)
 			continue
 		}
@@ -1195,10 +1197,12 @@ func (l *llGen) closureValue(lit *ast.FuncLit) llVal {
 	irBody := fmt.Sprintf("dxc_fnll%d", n)
 	l.lastClosureBody = irBody
 	caps, typs := l.captures(ci.Captures)
-	if !ci.Escapes {
+	for i, t := range typs {
 		// A closure the callee cannot keep captures by borrow: the
-		// environment points at the variables (SPEC §2.9).
-		for i, t := range typs {
+		// environment points at the variables (SPEC §2.9). So does a
+		// task of a scope at what it borrows from the with's frame.
+		if _, ref := ci.ByRef[caps[i].v]; ref || !ci.Escapes {
+			caps[i].ref = true
 			typs[i] = &types.Ptr{Elem: t}
 		}
 	}
@@ -1220,7 +1224,13 @@ func (l *llGen) closureValue(lit *ast.FuncLit) llVal {
 	if ci.Task && ci.Escapes {
 		// The body of a task of a scope: what it captures crosses.
 		for i, c := range caps {
-			if fn := l.g.shareFn(c.t); fn != "" && !c.v.Borrowed {
+			fn := l.g.shareFn(c.t)
+			switch {
+			case fn == "":
+			case c.ref:
+				// Borrowed from the with's frame: what it reads crosses.
+				l.emit("call void @%s(ptr %s)", l.shareBridge(c.t, fn), c.src.ptr)
+			default:
 				l.emit("call void @%s(ptr %s)", l.shareBridge(c.t, fn), l.gep(env, lo.fields[i].off))
 			}
 		}
@@ -1231,6 +1241,14 @@ func (l *llGen) closureValue(lit *ast.FuncLit) llVal {
 		var d strings.Builder
 		fmt.Fprintf(&d, "void %s(void *p) { struct %s *env = p;", dropName, envName)
 		for i, c := range caps {
+			if c.ref {
+				// What a task changed in the with's frame was made by
+				// it: marked shared before its scope's wait returns.
+				if fn := l.g.shareFn(c.t); fn != "" && ci.ByRef[c.v] {
+					fmt.Fprintf(&d, " %s(env->c%d);", fn, i)
+				}
+				continue
+			}
 			if !c.v.Borrowed {
 				if ds := l.g.dropStmt(c.t, fmt.Sprintf("env->c%d", i)); ds != "" {
 					d.WriteString(" " + ds)
@@ -1360,7 +1378,7 @@ func (l *llGen) emitClosureBody(name string, sig *types.Signature, lit *ast.Func
 	// Captures: borrowed in a closure, owned in a task.
 	for _, cp := range caps {
 		var lv *llVar
-		if byRef {
+		if byRef || cp.ref {
 			p := l.tmp()
 			l.emit("%s = load ptr, ptr %s", p, l.gep("%env", cp.off))
 			lv = &llVar{t: cp.t, ptr: p}
@@ -1870,13 +1888,15 @@ func (l *llGen) selectStmt(s *ast.SelectStmt) {
 			slots[i] = slot
 		}
 	}
-	l.flushTemps()
 	chosen := l.tmp()
 	hd := "0"
 	if hasDefault {
 		hd = "1"
 	}
 	l.emit("%s = call i64 @dxb_rt_select(ptr %s, i64 %d, i64 %s)", chosen, tbl, len(cases), hd)
+	// The channels the cases made, <-task.done() say, live through the
+	// select, and are dropped once it has chosen.
+	l.flushTemps()
 	// A value offered by a send case that was not the one taken went
 	// nowhere: it was moved into its slot, so it is dropped from there.
 	for i, cs := range cases {

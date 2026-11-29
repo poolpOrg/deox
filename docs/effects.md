@@ -1,10 +1,10 @@
 # Checked effects: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 to 5 of "How it
+Status: a sketch, being built step by step. Steps 1 to 6 of "How it
 would be built", the attributes with the inference of `@noblock`,
-`@noalloc`, `@nopanic` and `@realtime`, and the sanitizer, are done,
-and their *Done* paragraphs say what was built and how it is tested;
-steps 6 to 9 are not built. It is
+`@noalloc`, `@nopanic` and `@realtime`, the sanitizer, and generics,
+function values and interfaces, are done, and their *Done* paragraphs
+say what was built and how it is tested; steps 7 to 9 are not built. It is
 written to find out whether a function can promise not to allocate,
 not to panic, not to block, or all three and more, and have the
 checker hold it to that through every call it makes, including the
@@ -556,6 +556,51 @@ Each step stands alone, with its own test:
    effects checked at conversion, transparent borrowed `fn`
    parameters. Test: `TestEffects` for `gain` above; `sort` refused
    under `@noalloc` because of `dx_sort`'s buffer.
+
+   *Done.* The four effects are marker bounds of the universe, which
+   `T: copyable + noalloc` and `F: fn(f32) -> f32 + realtime` name,
+   `realtime` implying the three others and `nopanic` `noalloc` as the
+   attributes do (`types.MarkerImplies`). `internal/checker/fneffects.go`
+   reads them in the effects pass: a call of a value of a type parameter
+   keeps what its bounds name, a comparison of two `T` too, a `T` with
+   `noalloc` is no longer a value whose drop may free (`mayFree`), and
+   `T.name()` keeps what the bound interface declares on `name`. A type
+   argument is checked twice: where the bound is satisfied, a type
+   whose drop may free satisfies no effect but `noblock`; once the
+   package's effects are known, its `drop` and its `equals`, `compare`
+   and `hash` methods must keep the marker, and a function passed for
+   an `F` must keep it, a named function by what it keeps (declared,
+   across packages) and a closure by its own reach, which the pass now
+   infers for every closure as for a function. An interface method
+   carries the effects written before it (`types.Method.Effects`): a
+   call through the interface or a bound keeps them, and each value
+   used as the interface (`Info.IfaceBoxes`, lent or boxed) is refused
+   when its type's method does not keep them; a claim,
+   `struct Biquad : Filter`, is not checked yet. A borrowed parameter of
+   a plain `fn` type is transparent: calling it adds nothing, and each
+   call of the function adds what the argument reaches, a named
+   function as a call of it, a closure written there already in the
+   reach, a value of a bounded type parameter what its bound says, any
+   other function value nothing kept. A call of a function value kept
+   anywhere else keeps nothing, as before. A generic function is no
+   longer refused under `@nopanic`: both backends emit each instance a
+   `@nopanic` function reaches without a stack check, its bound
+   computed from its source with the instance's type arguments in
+   place. A call through an `F`, an interface or a closure enters the
+   callee through its checking entry, which is safe and is the one
+   place a `@nopanic` chain still checks the stack. `List.sort` stays
+   refused under `@noalloc`: it is not declared so, since it asks
+   `malloc` for its buffer. Tested by
+   `internal/checker/testdata/err/fneffects.dx`: `gain` accepted with a
+   `@realtime` function and a closure and refused with one that prints,
+   `sort` refused, a `T: noalloc` dropped and a bare `T` refused,
+   `T: equatable + noalloc` compared and a bare `equatable` refused, a
+   `string` and a type with a printing `drop` refused for `T: noalloc`,
+   an interface method declared `@realtime` called and a type that
+   prints refused as the interface, an undeclared one refused under
+   `@noalloc`, and a transparent `fn` parameter given a closure and a
+   function that prints; `TestNopanicStack` emits a generic `@nopanic`
+   instance without its check.
 7. **Foreign functions.** Attributes on `extern "c"` declarations, and
    `deox bind -effects` leaving a place for them. Test: `TestEffects`,
    a declared `memchr` accepted and an undeclared one refused.

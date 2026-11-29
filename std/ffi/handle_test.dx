@@ -1,0 +1,52 @@
+import "runtime"
+
+struct Counter {
+    n: int
+    name: string
+}
+
+// What C calls back with the user_data it was given.
+fn bump(data: *c_void) {
+    let c = Handle[Counter].get(data)
+    c.n += 1
+}
+
+fn call_back(cb: extern "c" fn(*c_void), data: *c_void) {
+    unsafe { cb(data) }
+}
+
+@test fn handle_round_trip_through_c() {
+    let h = Handle[Counter].new(ref mut Counter{ n: 0, name: "clicks" })
+    for _ in 0..3 {
+        call_back(bump, h.ptr())
+    }
+    let c = Handle[Counter].get(h.ptr())
+    assert(c.n == 3, "each callback changed the one value")
+    assert(c.name == "clicks", "the rest of it is there")
+    h.release()
+    assert(c.n == 3, "a count taken by get outlives the release")
+}
+
+@test fn handles_are_numbers() {
+    let h = Handle[Counter].new(ref mut Counter{ n: 7, name: "" })
+    let other = Handle[Counter].new(ref mut Counter{ n: 8, name: "" })
+    assert(address[c_void](h.ptr()) != address[c_void](other.ptr()), "two handles, two numbers")
+    assert(Handle[Counter].from_ptr(h.ptr()).ptr() == h.ptr(), "from_ptr finds the handle again")
+    Handle[Counter].from_ptr(other.ptr()).release()
+    h.release()
+}
+
+@test fn handle_releases_its_value() {
+    let before = runtime.live_boxes()
+    let h = Handle[Counter].new(ref mut Counter{ n: 1, name: "boxed" })
+    assert(runtime.live_boxes() > before, "the table keeps the value")
+    h.release()
+    assert(runtime.live_boxes() == before, "release drops the table's count")
+}
+
+@test fn type_keys() {
+    assert(type_key[int]() == type_key[int](), "one type, one key")
+    assert(type_key[int]() != type_key[string](), "two types, two keys")
+    assert(type_key[List[int]]() != type_key[List[string]](), "the arguments count")
+    assert(type_key[Counter]() != type_key[int](), "a struct is not int")
+}
