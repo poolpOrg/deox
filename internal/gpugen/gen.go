@@ -123,13 +123,17 @@ type gen struct {
 	funcs   map[*types.Func]uint32
 	pending []*types.Func
 	fn      *fnState
+	group   int // the kernel's `@kernel(workgroup: N)`, 0 for none
 }
 
-// buffer is a slice parameter's storage buffer.
+// buffer is a slice parameter's storage buffer, or a shared
+// parameter's workgroup memory, of n elements.
 type buffer struct {
-	v    uint32 // the variable
-	elem types.Type
-	ptr  uint32 // a pointer to an element
+	v      uint32 // the variable
+	elem   types.Type
+	ptr    uint32 // a pointer to an element
+	shared bool
+	n      int
 }
 
 type fnState struct {
@@ -282,6 +286,10 @@ func (g *gen) module() {
 	binding := uint32(2)
 	for i, p := range sig.Params[1:] {
 		v := g.info.Defs[decl.Params[i+1]]
+		if p.Shared {
+			g.bufs[v] = g.sharedVar(p.Type.(*types.Array))
+			continue
+		}
 		if st, ok := p.Type.(*types.Slice); ok {
 			g.bufs[v] = g.bufferVar(st.Elem, binding, p.Mode != ast.Mut)
 			g.out.Buffers = append(g.out.Buffers, i+1)
@@ -329,7 +337,12 @@ func (g *gen) module() {
 	main := m.id()
 	m.name(main, "main")
 	inst(&m.entry, opEntryPoint, append(append([]uint32{execGLCompute, main}, str("main")...), g.gid)...)
-	inst(&m.modes, opExecutionMode, main, modeLocalSize, LocalSize, 1, 1)
+	g.group = checker.KernelWorkgroup(g.kernel)
+	local := uint32(LocalSize)
+	if g.group > 0 {
+		local = uint32(g.group)
+	}
+	inst(&m.modes, opExecutionMode, main, modeLocalSize, local, 1, 1)
 	g.funcs[g.kernel] = main
 	g.kernelBody(main)
 	for len(g.pending) > 0 {
@@ -337,6 +350,15 @@ func (g *gen) module() {
 		g.pending = g.pending[1:]
 		g.function(fn)
 	}
+}
+
+// sharedVar declares the workgroup memory of a shared parameter.
+func (g *gen) sharedVar(at *types.Array) *buffer {
+	m := g.m
+	id, _, _ := g.scalar(at.Elem)
+	arr := m.typ(fmt.Sprintf("arr.%d.%d", id, at.Len), opTypeArray, id, m.constInt(g.u32, 32, uint64(at.Len)))
+	v := m.global(m.ptr(storageWorkgroup, arr), storageWorkgroup)
+	return &buffer{v: v, elem: at.Elem, ptr: m.ptr(storageWorkgroup, id), shared: true, n: int(at.Len)}
 }
 
 // bufferVar declares the storage buffer of a slice parameter.
@@ -432,8 +454,15 @@ func (g *gen) kernelBody(main uint32) {
 	i := g.value(opUConvert, g.u64, x)
 	g.emit(opStore, g.inv, i)
 	n := g.value(opLoad, g.u64, g.value(opAccessChain, m.ptr(storageStorageBuffer, g.u64), g.argsVar, g.c32(0)))
-	past := g.value(opUGreaterThanEqual, g.boolT, i, n)
-	g.ifThen(past, func() { g.terminate(opReturn) })
+	if g.group == 0 {
+		// The last group's invocations past n. A kernel of groups of
+		// its own is run with whole groups (Device.kernel_dispatch),
+		// each of which reaches every barrier.
+		past := g.value(opUGreaterThanEqual, g.boolT, i, n)
+		g.ifThen(past, func() { g.terminate(opReturn) })
+	} else {
+		_ = n
+	}
 	g.fn.values[g.info.Defs[g.kernel.Decl.Params[0]]] = i
 	for _, v := range g.argOrder {
 		k := g.args[v]
@@ -908,7 +937,7 @@ func (g *gen) expr(e ast.Expr) uint32 {
 			return g.value(opVectorExtractDynamic, id, v, i)
 		}
 		b, i := g.element(x)
-		return g.value(opLoad, g.elemType(b), g.value(opAccessChain, b.ptr, b.v, g.c32(0), i))
+		return g.value(opLoad, g.elemType(b), g.at(b, i))
 	case *ast.CallExpr:
 		return g.call(x)
 	case *ast.IfExpr:
@@ -989,8 +1018,19 @@ func (g *gen) element(x *ast.IndexExpr) (*buffer, uint32) {
 	return b, i
 }
 
+// at is the pointer to b's element i.
+func (g *gen) at(b *buffer, i uint32) uint32 {
+	if b.shared {
+		return g.value(opAccessChain, b.ptr, b.v, i)
+	}
+	return g.value(opAccessChain, b.ptr, b.v, g.c32(0), i)
+}
+
 // length is a buffer's number of elements, a u64.
 func (g *gen) length(b *buffer) uint32 {
+	if b.shared {
+		return g.m.constInt(g.u64, 64, uint64(b.n))
+	}
 	n := g.value(opArrayLength, g.u32, b.v, 0)
 	return g.value(opUConvert, g.u64, n)
 }
@@ -1037,7 +1077,7 @@ func (g *gen) assign(x *ast.AssignStmt) {
 		t, _, _ = g.scalar(vt)
 	case *ast.IndexExpr:
 		b, i := g.element(l)
-		ptr, vt, t = g.value(opAccessChain, b.ptr, b.v, g.c32(0), i), b.elem, g.elemType(b)
+		ptr, vt, t = g.at(b, i), b.elem, g.elemType(b)
 	default:
 		refuse("this assignment does not run on a GPU yet")
 	}
@@ -1331,6 +1371,22 @@ func (g *gen) call(x *ast.CallExpr) uint32 {
 	fn := ci.Fn
 	if gpuAtomic(fn) {
 		return g.atomic(fn.Name(), ci, x.At)
+	}
+	if fn != nil && fn.Builtin && fn.Pkg != nil && fn.Pkg.Path == "gpu" && fn.Recv == nil {
+		switch fn.Name() {
+		case "local_index", "group_index":
+			// The index is the group's number times N plus the place in
+			// it, along x, as the dispatch numbers them.
+			i := g.value(opLoad, g.u64, g.inv)
+			op := uint32(opUMod)
+			if fn.Name() == "group_index" {
+				op = opUDiv
+			}
+			return g.value(op, g.u64, i, g.m.constInt(g.u64, 64, uint64(g.group)))
+		case "barrier":
+			g.emit(opControlBarrier, g.c32(scopeWorkgroup), g.c32(scopeWorkgroup), g.c32(semanticsGroup))
+			return 0
+		}
 	}
 	if fn != nil && fn.Builtin && fn.Pkg != nil && fn.Recv == nil {
 		switch {

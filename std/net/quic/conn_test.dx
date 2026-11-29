@@ -230,6 +230,34 @@ fn (p: mut Pair) settle() {
     assert(p.c.sent_data == 1 << 20 && p.s.sent_data == 1 << 20, f"sent {p.c.sent_data} and {p.s.sent_data}")
 }
 
+@test fn the_end_of_a_stream_is_read_after_its_last_bytes() {
+    // The server answers and closes, reads the client's last bytes, and
+    // then the client acks the answer, which ends the stream on both
+    // sides: the read after still says where it ended, not NoStream.
+    let mut p = connected()
+    let id = p.c.open_stream(true) or panic("a stream")
+    let msg = pattern(id, 1000, false)
+    p.c.write(id, msg) or panic("written")
+    p.c.close_write(id) or panic("closed")
+    p.run_until(fn(p: Pair) -> bool { return p.s.streams.contains(id) && p.s.streams[id].final_size == Some(1000) }, 1000)
+    assert(p.s.streams.contains(id) && p.s.streams[id].ready_len == 1000, "the server has it all")
+    p.s.write(id, msg) or panic("answered")
+    p.s.close_write(id) or panic("the server closes")
+    match p.s.read(id, 1000) {
+        Ok(r)  => assert((r or "") == msg, "the client's bytes")
+        Err(_) => assert(false, "the client's bytes: an error")
+    }
+    p.settle()
+    match p.s.read(id, 1000) {
+        Ok(r)  => assert(r == Some(""), "the end")
+        Err(_) => assert(false, "the end: an error, where the stream was forgotten")
+    }
+    let mut at_client = strbuf()
+    assert(read_all(&p.c, id, &at_client) && at_client.into_string() == msg, "the client has the answer")
+    p.settle()
+    assert(p.c.streams.len() == 0 && p.s.streams.len() == 0, f"streams left: {p.c.streams.len()} and {p.s.streams.len()}")
+}
+
 @test fn streams_past_the_limit_wait_for_max_streams() {
     let mut sl = limits()
     sl.max_streams_bidi = 3

@@ -180,3 +180,172 @@ func freeUDPPort(t *testing.T) string {
 	}
 	return port
 }
+
+// aioquic's HTTP/3 client: a GET and a POST, each answered with the
+// method, the path and the body.
+const aioquicH3ClientPy = `
+import asyncio, sys
+from aioquic.asyncio import connect
+from aioquic.asyncio.protocol import QuicConnectionProtocol
+from aioquic.h3.connection import H3_ALPN, H3Connection
+from aioquic.h3.events import HeadersReceived, DataReceived
+from aioquic.quic.configuration import QuicConfiguration
+
+class Client(QuicConnectionProtocol):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.h3 = H3Connection(self._quic)
+        self.waiting = {}
+        self.got = {}
+    def quic_event_received(self, event):
+        for ev in self.h3.handle_event(event):
+            r = self.got.setdefault(ev.stream_id, {"headers": None, "body": b""})
+            if isinstance(ev, HeadersReceived) and r["headers"] is None:
+                r["headers"] = dict(ev.headers)
+            elif isinstance(ev, DataReceived):
+                r["body"] += ev.data
+            if getattr(ev, "stream_ended", False) and ev.stream_id in self.waiting:
+                self.waiting.pop(ev.stream_id).set_result(r)
+    async def request(self, method, path, body=b""):
+        sid = self._quic.get_next_available_stream_id()
+        self.h3.send_headers(sid, [(b":method", method), (b":scheme", b"https"), (b":authority", b"localhost"), (b":path", path)], end_stream=not body)
+        if body:
+            self.h3.send_data(sid, body, end_stream=True)
+        fut = self._loop.create_future()
+        self.waiting[sid] = fut
+        self.transmit()
+        return await asyncio.wait_for(fut, 20)
+
+async def main():
+    cfg = QuicConfiguration(is_client=True, alpn_protocols=H3_ALPN, server_name="localhost")
+    cfg.load_verify_locations(sys.argv[3])
+    async with connect(sys.argv[1], int(sys.argv[2]), configuration=cfg, create_protocol=Client) as c:
+        r = await c.request(b"GET", b"/hello")
+        assert r["headers"][b":status"] == b"200", r["headers"]
+        assert r["body"] == b"GET /hello ", r["body"]
+        body = b"y" * 30000
+        r = await c.request(b"POST", b"/echo", body)
+        assert r["body"] == b"POST /echo " + body, len(r["body"])
+    print("ok", flush=True)
+
+asyncio.run(main())
+`
+
+// aioquic's HTTP/3 server: every request answered with its method, its
+// path and its body.
+const aioquicH3ServerPy = `
+import asyncio, sys
+from aioquic.asyncio import serve, QuicConnectionProtocol
+from aioquic.h3.connection import H3_ALPN, H3Connection
+from aioquic.h3.events import HeadersReceived, DataReceived
+from aioquic.quic.configuration import QuicConfiguration
+from aioquic.quic.events import ProtocolNegotiated
+
+class Server(QuicConnectionProtocol):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.h3 = None
+        self.reqs = {}
+    def quic_event_received(self, event):
+        if isinstance(event, ProtocolNegotiated):
+            self.h3 = H3Connection(self._quic)
+        if self.h3 is None:
+            return
+        for ev in self.h3.handle_event(event):
+            if isinstance(ev, HeadersReceived):
+                self.reqs[ev.stream_id] = [dict(ev.headers), b""]
+            elif isinstance(ev, DataReceived):
+                self.reqs[ev.stream_id][1] += ev.data
+            if getattr(ev, "stream_ended", False):
+                h, body = self.reqs.pop(ev.stream_id)
+                out = h[b":method"] + b" " + h[b":path"] + b" " + body
+                self.h3.send_headers(ev.stream_id, [(b":status", b"200"), (b"content-type", b"text/plain"), (b"content-length", str(len(out)).encode())])
+                self.h3.send_data(ev.stream_id, out, end_stream=True)
+                self.transmit()
+
+async def main():
+    cfg = QuicConfiguration(is_client=False, alpn_protocols=H3_ALPN)
+    cfg.load_cert_chain(sys.argv[2], sys.argv[3])
+    await serve("127.0.0.1", int(sys.argv[1]), configuration=cfg, create_protocol=Server)
+    print("ready", flush=True)
+    await asyncio.Future()
+
+asyncio.run(main())
+`
+
+// TestHTTP3Interop checks std/net/http3 against aioquic's HTTP/3 in
+// both directions, and against curl's client where curl has HTTP/3,
+// over the loopback with a certificate for localhost made here. Each
+// half is skipped, saying so, where its tool is missing.
+func TestHTTP3Interop(t *testing.T) {
+	slow(t, "talks HTTP/3 with aioquic and curl")
+	needCC(t)
+	src, err := os.ReadFile("testdata/http3.dx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := compile(t, "http3.dx", src)
+	dir := t.TempDir()
+	cert, key := localhostCert(t, dir)
+	run := func(name string, args ...string) (string, error) {
+		cmd := exec.Command(name, args...)
+		done := time.AfterFunc(60*time.Second, func() { cmd.Process.Kill() })
+		defer done.Stop()
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			return string(out), fmt.Errorf("%s: %w\n%s", filepath.Base(name), err, out)
+		}
+		return string(out), nil
+	}
+	addr := strings.TrimSpace(startLine(t, exec.Command(bin, "serve", "127.0.0.1:0", cert, key), "listening "))
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	python := pythonWith("aioquic.h3.connection")
+
+	t.Run("aioquic-client", func(t *testing.T) {
+		if python == "" {
+			t.Skip("python3 with the aioquic module is not installed")
+		}
+		out, err := run(python, "-c", aioquicH3ClientPy, host, port, cert)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out, "ok") {
+			t.Errorf("aioquic's HTTP/3 client against the server:\n%s", out)
+		}
+	})
+	t.Run("aioquic-server", func(t *testing.T) {
+		if python == "" {
+			t.Skip("python3 with the aioquic module is not installed")
+		}
+		p := freeUDPPort(t)
+		startLine(t, exec.Command(python, "-c", aioquicH3ServerPy, p, cert, key), "ready")
+		out, err := run(bin, "get", "127.0.0.1:"+p, cert, "localhost")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(out, "FAIL") || strings.Count(out, "ok ") != 2 {
+			t.Errorf("the client against aioquic's HTTP/3 server:\n%s", out)
+		}
+	})
+	t.Run("curl", func(t *testing.T) {
+		curl, err := exec.LookPath("curl")
+		if err == nil {
+			if v, verr := exec.Command(curl, "-V").Output(); verr != nil || !strings.Contains(string(v), "HTTP3") {
+				err = fmt.Errorf("no HTTP/3")
+			}
+		}
+		if err != nil {
+			t.Skip("curl with HTTP/3 is not installed")
+		}
+		out, err := run(curl, "-sS", "--http3-only", "--cacert", cert, "--resolve", "localhost:"+port+":127.0.0.1", "https://localhost:"+port+"/hello")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out != "GET /hello " {
+			t.Errorf("curl's GET: %q", out)
+		}
+	})
+}

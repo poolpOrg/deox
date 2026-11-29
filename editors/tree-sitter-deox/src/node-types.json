@@ -1765,6 +1765,16 @@
           }
         ]
       },
+      "effect": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "attribute",
+            "named": true
+          }
+        ]
+      },
       "result": {
         "multiple": false,
         "required": false,
@@ -2514,6 +2524,10 @@
       "types": [
         {
           "type": "mode",
+          "named": true
+        },
+        {
+          "type": "shared_mode",
           "named": true
         },
         {
@@ -4282,6 +4296,10 @@
   {
     "type": "select",
     "named": false
+  },
+  {
+    "type": "shared_mode",
+    "named": true
   },
   {
     "type": "shebang",

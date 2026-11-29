@@ -1,3 +1,4 @@
+import "internal/ct"
 import "crypto/aead"
 import "encoding/hex"
 import "strings"
@@ -306,4 +307,19 @@ let key = "\x80\x81\x82\x83\x84\x85\x86\x87\x88\x89\x8a\x8b\x8c\x8d\x8e\x8f\x90\
     let data = strings.repeat("x", 64)
     let nonce = noise(1, nonce_size_x)
     for _ in 0..n { discard seal_x(key, nonce, data, "") }
+}
+
+// A forged tag is refused in the same time, however many of its bytes
+// are right (deox test -ct): x of zeros makes the tag right but for its
+// last byte, random bytes one wrong from its first. Both are refused.
+@ct_test(15)
+fn open_refuses_a_forgery_in_the_same_time(x: string) {
+    let key = "a key of thirty-two public bytes"
+    let sealed = seal(key, "twelve bytes", "a message of public bytes", "aad") or panic("the key and nonce have the lengths")
+    let n = sealed.len() - 16
+    let refused = match open(key, "twelve bytes", sealed[..n] + ct.forged(sealed[n..], x), "aad") {
+        Ok(_)  => false
+        Err(_) => true
+    }
+    assert(refused, "a forged tag is refused")
 }

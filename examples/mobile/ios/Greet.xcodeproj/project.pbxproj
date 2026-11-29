@@ -1,0 +1,354 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		D0E00000000000000000000B /* GreetApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0E000000000000000000004 /* GreetApp.swift */; };
+		D0E00000000000000000000C /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0E000000000000000000005 /* ContentView.swift */; };
+		D0E00000000000000000000D /* Greet.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0E000000000000000000006 /* Greet.swift */; };
+		D0E00000000000000000000E /* GreetTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0E000000000000000000007 /* GreetTests.swift */; };
+		D0E00000000000000000000F /* Greet.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = D0E000000000000000000008 /* Greet.xcframework */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		D0E00000000000000000001B /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = D0E000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = D0E000000000000000000002;
+			remoteInfo = Greet;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		D0E000000000000000000004 /* GreetApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GreetApp.swift; sourceTree = "<group>"; };
+		D0E000000000000000000005 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		D0E000000000000000000006 /* Greet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Greet.swift; sourceTree = "<group>"; };
+		D0E000000000000000000007 /* GreetTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GreetTests.swift; sourceTree = "<group>"; };
+		D0E000000000000000000008 /* Greet.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = build/Greet.xcframework; sourceTree = "<group>"; };
+		D0E000000000000000000009 /* Greet.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Greet.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		D0E00000000000000000000A /* GreetTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = GreetTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		D0E000000000000000000015 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D0E00000000000000000000F,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D0E000000000000000000016 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		D0E000000000000000000010 = {
+			isa = PBXGroup;
+			children = (
+				D0E000000000000000000011,
+				D0E000000000000000000012,
+				D0E000000000000000000013,
+				D0E000000000000000000014,
+			);
+			sourceTree = "<group>";
+		};
+		D0E000000000000000000011 = {
+			isa = PBXGroup;
+			children = (
+				D0E000000000000000000004,
+				D0E000000000000000000005,
+				D0E000000000000000000006,
+			);
+			path = Greet;
+			sourceTree = "<group>";
+		};
+		D0E000000000000000000012 = {
+			isa = PBXGroup;
+			children = (
+				D0E000000000000000000007,
+			);
+			path = GreetTests;
+			sourceTree = "<group>";
+		};
+		D0E000000000000000000013 = {
+			isa = PBXGroup;
+			children = (
+				D0E000000000000000000008,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		D0E000000000000000000014 = {
+			isa = PBXGroup;
+			children = (
+				D0E000000000000000000009,
+				D0E00000000000000000000A,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		D0E000000000000000000002 /* Greet */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D0E00000000000000000001E;
+			buildPhases = (
+				D0E000000000000000000017,
+				D0E000000000000000000015,
+				D0E000000000000000000019,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = Greet;
+			productName = Greet;
+			productReference = D0E000000000000000000009;
+			productType = "com.apple.product-type.application";
+		};
+		D0E000000000000000000003 /* GreetTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D0E00000000000000000001F;
+			buildPhases = (
+				D0E000000000000000000018,
+				D0E000000000000000000016,
+				D0E00000000000000000001A,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				D0E00000000000000000001C,
+			);
+			name = GreetTests;
+			productName = GreetTests;
+			productReference = D0E00000000000000000000A;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		D0E000000000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					D0E000000000000000000002 = {
+						CreatedOnToolsVersion = 16.0;
+					};
+					D0E000000000000000000003 = {
+						CreatedOnToolsVersion = 16.0;
+						TestTargetID = D0E000000000000000000002;
+					};
+				};
+			};
+			buildConfigurationList = D0E00000000000000000001D;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = D0E000000000000000000010;
+			productRefGroup = D0E000000000000000000014 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				D0E000000000000000000002,
+				D0E000000000000000000003,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		D0E000000000000000000019 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D0E00000000000000000001A /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		D0E000000000000000000017 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D0E00000000000000000000B,
+				D0E00000000000000000000C,
+				D0E00000000000000000000D,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D0E000000000000000000018 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D0E00000000000000000000E,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		D0E00000000000000000001C /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = D0E000000000000000000002 /* Greet */;
+			targetProxy = D0E00000000000000000001B /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		D0E000000000000000000020 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = arm64;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_STYLE = Automatic;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		D0E000000000000000000021 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = arm64;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_STYLE = Automatic;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		D0E000000000000000000022 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = Greet;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks");
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = org.deox.greet;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Debug;
+		};
+		D0E000000000000000000023 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = Greet;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks");
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = org.deox.greet;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Release;
+		};
+		D0E000000000000000000024 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = org.deox.greet.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Greet.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Greet";
+			};
+			name = Debug;
+		};
+		D0E000000000000000000025 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = org.deox.greet.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Greet.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Greet";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		D0E00000000000000000001D = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D0E000000000000000000020 /* Debug */,
+				D0E000000000000000000021 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		D0E00000000000000000001E = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D0E000000000000000000022 /* Debug */,
+				D0E000000000000000000023 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		D0E00000000000000000001F = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D0E000000000000000000024 /* Debug */,
+				D0E000000000000000000025 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = D0E000000000000000000001 /* Project object */;
+}

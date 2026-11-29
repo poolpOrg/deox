@@ -53,6 +53,7 @@ type Gen struct {
 	halfABI     bool                       // a 16-bit float crosses into C by value (halfabi.go)
 	packedFns   map[*ast.FuncDecl]bool     // llKeepsInC's answers
 	gpuModules  map[*types.Func]*gpuModule // each kernel's SPIR-V, or why there is none (kernel.go)
+	groupThunks map[string]bool            // the gpu.cpu() group thunks written (kernel.go)
 	plainThunks map[*fnInst]string         // closure code of named functions used as values
 	lastThunk   string                     // the C function of the closure genClosure built last
 	testErrs    map[*types.Func]string     // per @test function: the C that formats the error it returned
@@ -1163,6 +1164,13 @@ func (g *Gen) ensureType(t types.Type) string {
 			// that type's layout, so converting between them is free.
 			g.typeDone[key] = true
 			under := g.cType(u)
+			// A C function pointer's typedef is among the definitions,
+			// written by the cType just above, and so after g.pre: the
+			// name over it goes after it.
+			if s, ok := u.(*types.Signature); ok && s.Extern != "" {
+				fmt.Fprintf(&g.typeDefs, "typedef %s %s;\n", under, name)
+				return name
+			}
 			fmt.Fprintf(&g.pre, "typedef %s %s;\n", under, name)
 			return name
 		}
@@ -1890,10 +1898,13 @@ func (g *Gen) shareBody(sb *strings.Builder, t types.Type, path string) {
 	case *types.Chan:
 		fmt.Fprintf(sb, "\tdx_chan_share(%s);\n", path)
 	case *types.Ref:
-		fmt.Fprintf(sb, "\tdx_share(&%s->hdr);\n", path)
+		// A box already shared had what it holds shared with it, and
+		// what a ref holds does not change: the walk stops there.
+		fmt.Fprintf(sb, "\tif (!(%s->hdr.flags & DX_SHARED)) {\n\tdx_share(&%s->hdr);\n", path, path)
 		if fn := g.shareFn(x.Elem); fn != "" {
 			fmt.Fprintf(sb, "\t%s(&%s->val);\n", fn, path)
 		}
+		sb.WriteString("\t}\n")
 	case *types.Named:
 		if pt, ok := g.optNiche(x); ok {
 			if fn := g.shareFn(pt); fn != "" {

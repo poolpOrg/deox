@@ -60,6 +60,10 @@ type Config struct {
 
 // Checker holds the state of one check run.
 type Checker struct {
+	// fnPtrConvs are the functions converted to a C function pointer
+	// type that declares effects, in the package being checked; its
+	// effects pass checks each keeps them (fneffects.go).
+	fnPtrConvs []fnPtrConv
 	// lens are the consts computed as array lengths (evallen.go).
 	lens     *lenState
 	cfg      Config
@@ -1094,6 +1098,8 @@ func (c *Checker) checkAttrs(attrs []*ast.Attr, what string) {
 			c.errorf(a.At, "@%s is written twice; remove one", a.Name)
 		case a.Name == "test":
 			c.checkTestAttr(a)
+		case a.Name == "kernel":
+			c.checkKernelAttr(a)
 		default:
 			for i, n := range a.ArgNames {
 				if n != "" {
@@ -1553,6 +1559,9 @@ func (c *Checker) typeOf(t ast.Type, scope *types.Scope) types.Type {
 		return &types.Ptr{Mut: t.Mut, Elem: c.typeOf(t.Elem, scope)}
 	case *ast.FuncType:
 		sig := &types.Signature{Extern: t.Extern, Variadic: t.Variadic}
+		if len(t.Attrs) > 0 {
+			sig.Effects = uint8(c.typeEffects(t.Attrs))
+		}
 		if t.Variadic && t.Extern == "" {
 			c.errorf(t.At, "only a C function pointer type can be variadic")
 		}
@@ -1879,7 +1888,10 @@ func (c *Checker) signatureOf(d *ast.FuncDecl, scope *types.Scope, tps []*types.
 			}
 			pt = &types.Slice{Elem: pt}
 		}
-		sig.Params = append(sig.Params, &types.Param{Name: prm.Name, Mode: prm.Mode, Type: pt, Variadic: prm.Variadic})
+		sig.Params = append(sig.Params, &types.Param{Name: prm.Name, Mode: prm.Mode, Type: pt, Variadic: prm.Variadic, Shared: prm.Shared})
+		if prm.Shared && !hasAttr(d.Attrs, "kernel") {
+			c.errorf(prm.At, "%s: shared is a kernel's workgroup memory, which only a @kernel(workgroup: N) function has: write %s: mut %s, or make %s a kernel", prm.Name, prm.Name, pt, d.Name)
+		}
 		if isView(pt) && prm.Mode == ast.Own && !prm.Variadic {
 			c.errorf(prm.At, "parameter %s is a slice, which is a borrow; it cannot be passed by own", prm.Name)
 		}
