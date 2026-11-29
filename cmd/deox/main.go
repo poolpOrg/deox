@@ -23,7 +23,8 @@
 //	deox web PATH                    build the program for wasi/wasm32 into a directory with a page that runs it in a browser: app.wasm, deox_host.js, index.html
 //	deox get DIR                     fetch the git dependencies of the module above DIR and write deox.lock and deox.sum
 //	deox mod tidy DIR                drop the requirements nothing imports, then fetch; mod verify DIR checks deox.sum;
-//	                                 mod download fetches what deox.lock pins, mod vendor copies it under vendor/, mod graph and mod why PKG explain it
+//	                                 mod download fetches what deox.lock pins, mod vendor copies it under vendor/, mod graph and mod why PKG explain it,
+//	                                 mod allow writes an allow line for each dependency with what it uses
 //	deox audit DIR                   list what each module of the build of the package at DIR uses: files, network, processes, C, unsafe; -json
 //	deox doc PATH                    print the documentation of the package at PATH, or of one NAME in it; -html -o DIR writes a site
 //	deox prof FILE                   print a profile the program wrote (DEOX_CPUPROFILE, DEOX_MEMPROFILE): -tree, -collapsed, -html OUT
@@ -1278,6 +1279,8 @@ func modCommand(args []string) int {
 		err = modget.Download(dir, os.Stdout)
 	case "vendor":
 		err = modget.Vendor(dir, os.Stdout)
+	case "allow":
+		err = modget.Allow(dir, stdRoot(), os.Stdout)
 	default:
 		usage()
 	}
@@ -1384,8 +1387,8 @@ func main() {
 		case "test":
 			// A test is run, not only built, and this machine runs only
 			// its own programs.
-			if !tgt.IsHost() && !tgt.IsWasm() {
-				fmt.Fprintf(os.Stderr, "deox test builds the tests and runs them, so its target can only be this machine (%s) or wasi/wasm32, under wasmtime, not %s; run the tests on the target, or check that they compile with `deox check -target %s`\n", target.Host(), tgt, tgt)
+			if !tgt.IsHost() && !tgt.IsWasm() && tgt.Resolve().OS != "android" {
+				fmt.Fprintf(os.Stderr, "deox test builds the tests and runs them, so its target can only be this machine (%s), wasi/wasm32, under wasmtime, or android, through adb, not %s; run the tests on the target, or check that they compile with `deox check -target %s`\n", target.Host(), tgt, tgt)
 				os.Exit(2)
 			}
 		default:
@@ -1449,6 +1452,20 @@ func main() {
 			Fuzz: flags.fuzz, FuzzTime: flags.fuzzTime, CT: flags.ct, CTTime: flags.ctTime, FuzzCache: filepath.Join(cacheDir(), "fuzz"), Sched: flags.schedSeeds}
 		if tgt.IsWasm() {
 			opts.Target, opts.Sysroot = tgt, sysroot
+		}
+		if tgt.Resolve().OS == "android" {
+			tc := selectToolchain(tgt, sysroot, hostEnv())
+			dir, err := os.MkdirTemp("", "deox-probe-")
+			if err != nil {
+				fatal(err)
+			}
+			err = tc.preflight(dir)
+			os.RemoveAll(dir)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+			opts.Target, opts.CC, opts.CFlags = tgt, tc.cc[0], append(append([]string{}, tc.cc[1:]...), opts.CFlags...)
 		}
 		if cov != nil {
 			opts.Cover, opts.CoverCount, opts.CoverPkg, opts.CoverProfile = true, cov.mode == "count", cov.pkgs, cov.profile

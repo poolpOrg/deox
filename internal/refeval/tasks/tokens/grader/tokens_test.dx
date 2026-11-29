@@ -1,0 +1,46 @@
+fn kind_name(k: Kind) -> string {
+    return match k {
+        Number => "num"
+        Ident  => "id"
+        Op     => "op"
+        LParen => "("
+        RParen => ")"
+    }
+}
+
+fn show(src: string) -> string {
+    let toks = tokenize(src) or return "error"
+    let mut b = strbuf()
+    for t in toks {
+        b.push(f"{kind_name(t.kind)}:{t.text}@{t.at} ")
+    }
+    return b.into_string()
+}
+
+@test fn splits() {
+    let got = show("12 + x_1*(y-3)")
+    assert(got == "num:12@0 op:+@3 id:x_1@5 op:*@8 (:(@9 id:y@10 op:-@11 num:3@12 ):)@13 ", got)
+}
+
+@test fn white_space() {
+    let got = show("  \t7\n%  _a ")
+    assert(got == "num:7@3 op:%@5 id:_a@8 ", got)
+    assert(show("") == "", "empty")
+    assert(show("   ") == "", "blank")
+}
+
+@test fn digits_then_letters() {
+    let got = show("3x")
+    assert(got == "num:3@0 id:x@1 ", got)
+}
+
+@test fn unexpected() {
+    match tokenize("1 + $") {
+        Ok(_)  => panic("$ is not a token")
+        Err(e) => assert(e.message() == "unexpected '$' at 4", e.message())
+    }
+    match tokenize("a.b") {
+        Ok(_)  => panic(". is not a token")
+        Err(e) => assert(e.message() == "unexpected '.' at 1", e.message())
+    }
+}

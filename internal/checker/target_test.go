@@ -14,7 +14,9 @@ import (
 
 // TestFileSelectionMatrix selects files by suffix for every known
 // OS/architecture pair: a file suffixed for a system, an architecture or
-// both belongs to exactly the targets its suffix names.
+// both belongs to exactly the targets its suffix names, a system
+// naming also those that imply it (an android target builds _linux
+// files).
 func TestFileSelectionMatrix(t *testing.T) {
 	all := target.All()
 	pairs := 0
@@ -40,12 +42,12 @@ func TestFileSelectionMatrix(t *testing.T) {
 			}
 		}
 		for _, o := range target.OSNames() {
-			if got, want := FileSelectedFor(tg, "a_"+o+".dx"), o == tg.OS; got != want {
+			if got, want := FileSelectedFor(tg, "a_"+o+".dx"), tg.IsOS(o); got != want {
 				t.Errorf("%s: a_%s.dx selected=%v, want %v", tg, o, got, want)
 			}
 			for _, a := range target.ArchNames() {
 				name := "a_" + o + "_" + a + ".dx"
-				if got, want := FileSelectedFor(tg, name), o == tg.OS && a == tg.Arch; got != want {
+				if got, want := FileSelectedFor(tg, name), tg.IsOS(o) && a == tg.Arch; got != want {
 					t.Errorf("%s: %s selected=%v, want %v", tg, name, got, want)
 				}
 			}
@@ -65,6 +67,15 @@ func TestFileSelectionMatrix(t *testing.T) {
 		musl.Libc = "musl"
 		if !FileSelectedFor(musl, "a_"+tg.OS+"_"+tg.Arch+".dx") {
 			t.Errorf("%s: the C library changed file selection", musl)
+		}
+	}
+	// What android is, spelt out.
+	for name, want := range map[string]bool{"a_linux.dx": true, "a_android.dx": true, "a_linux_arm64.dx": true, "a_android_arm64.dx": true, "a_linux_amd64.dx": false, "a_darwin.dx": false} {
+		if got := FileSelectedFor(target.Target{OS: "android", Arch: "arm64"}, name); got != want {
+			t.Errorf("android/arm64: %s selected=%v, want %v", name, got, want)
+		}
+		if got := FileSelectedFor(target.Target{OS: "linux", Arch: "arm64"}, name); got != (want && !strings.Contains(name, "android")) {
+			t.Errorf("linux/arm64: %s selected=%v", name, got)
 		}
 	}
 	// The zero target is the host.
@@ -91,30 +102,32 @@ func evalBuild(t *testing.T, tg target.Target, cond string) (bool, *Error) {
 // OS/architecture pair against the answer computed from the pair.
 func TestBuildConditionMatrix(t *testing.T) {
 	for _, tg := range target.All() {
-		o, a := tg.OS, tg.Arch
-		bsd := o == "openbsd" || o == "freebsd" || o == "netbsd"
+		a := tg.Arch
+		// os == "linux" holds on android, which is linux too.
+		is := tg.IsOS
+		bsd := is("openbsd") || is("freebsd") || is("netbsd")
 		cases := map[string]bool{
-			`os == "linux"`:                      o == "linux",
-			`"linux" == os`:                      o == "linux",
-			`os != "linux"`:                      o != "linux",
+			`os == "linux"`:                      is("linux"),
+			`"linux" == os`:                      is("linux"),
+			`os != "linux"`:                      !is("linux"),
 			`arch == "arm64"`:                    a == "arm64",
 			`arch != "arm64"`:                    a != "arm64",
-			`os == "openbsd" || arch == "arm64"`: o == "openbsd" || a == "arm64",
-			`os == "darwin" && arch == "arm64"`:  o == "darwin" && a == "arm64",
-			`!(os == "darwin")`:                  o != "darwin",
-			`!(os == "linux" || os == "darwin")`: o != "linux" && o != "darwin",
-			`os == r"netbsd"`:                    o == "netbsd",
+			`os == "openbsd" || arch == "arm64"`: is("openbsd") || a == "arm64",
+			`os == "darwin" && arch == "arm64"`:  is("darwin") && a == "arm64",
+			`!(os == "darwin")`:                  !is("darwin"),
+			`!(os == "linux" || os == "darwin")`: !is("linux") && !is("darwin"),
+			`os == r"netbsd"`:                    is("netbsd"),
 
 			// Apart, so that gofmt aligns the keys alike in every version.
 			`os == "openbsd" || os == "freebsd" || os == "netbsd"`: bsd,
-			`(os == "linux" || os == "darwin") && arch == "amd64"`: (o == "linux" || o == "darwin") && a == "amd64",
+			`(os == "linux" || os == "darwin") && arch == "amd64"`: (is("linux") || is("darwin")) && a == "amd64",
 
-			`os == "linux" && arch == "amd64" || os == "darwin" && arch == "arm64"`: (o == "linux" && a == "amd64") || (o == "darwin" && a == "arm64"),
+			`os == "linux" && arch == "amd64" || os == "darwin" && arch == "arm64"`: (is("linux") && a == "amd64") || (is("darwin") && a == "arm64"),
 		}
 		for _, o2 := range target.OSNames() {
 			for _, a2 := range target.ArchNames() {
-				cases[fmt.Sprintf(`os == %q && arch == %q`, o2, a2)] = o == o2 && a == a2
-				cases[fmt.Sprintf(`os != %q || arch != %q`, o2, a2)] = o != o2 || a != a2
+				cases[fmt.Sprintf(`os == %q && arch == %q`, o2, a2)] = is(o2) && a == a2
+				cases[fmt.Sprintf(`os != %q || arch != %q`, o2, a2)] = !is(o2) || a != a2
 			}
 		}
 		for cond, want := range cases {
@@ -123,6 +136,21 @@ func TestBuildConditionMatrix(t *testing.T) {
 				t.Errorf("%s: @build(%s): %v", tg, cond, err.Msg)
 			} else if got != want {
 				t.Errorf("%s: @build(%s) = %v, want %v", tg, cond, got, want)
+			}
+		}
+	}
+	// What android is, spelt out.
+	android, linux := target.Target{OS: "android", Arch: "amd64"}, target.Target{OS: "linux", Arch: "amd64"}
+	for cond, want := range map[string][2]bool{
+		`os == "linux"`:                      {true, true},
+		`os == "android"`:                    {true, false},
+		`os != "linux"`:                      {false, false},
+		`os == "linux" && os != "android"`:   {false, true},
+		`os == "android" && arch == "amd64"`: {true, false},
+	} {
+		for i, tg := range []target.Target{android, linux} {
+			if got, err := evalBuild(t, tg, cond); err != nil || got != want[i] {
+				t.Errorf("%s: @build(%s) = %v (%v), want %v", tg, cond, got, err, want[i])
 			}
 		}
 	}
@@ -209,7 +237,8 @@ func TestTargetSelectsPackageFiles(t *testing.T) {
 		}
 		sort.Strings(files)
 		want := "main platform word"
-		if tg.OS == "linux" && tg.Arch == "arm64" {
+		if tg.IsOS("linux") && tg.Arch == "arm64" {
+			// android/arm64 is linux/arm64 too.
 			want = "main only_linux_arm64 platform word"
 		}
 		if got := strings.Join(files, " "); got != want {

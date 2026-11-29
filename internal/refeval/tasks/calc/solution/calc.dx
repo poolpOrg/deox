@@ -1,0 +1,85 @@
+struct Fail { msg: string }
+
+fn (f: Fail) message() -> string { return f.msg.copy() }
+
+fn fail(msg: string) -> Error { return Fail{ msg: msg.copy() } }
+
+struct Parser {
+    src: string
+    i: size
+}
+
+fn (p: mut Parser) skip() {
+    while p.i < p.src.len() && (p.src[p.i] == ' ' || p.src[p.i] == '\t') { p.i += 1 }
+}
+
+fn (p: mut Parser) peek() -> Option[u8] {
+    p.skip()
+    if p.i >= p.src.len() { return None }
+    return Some(p.src[p.i])
+}
+
+fn (p: Parser) unexpected() -> Error {
+    let mut b = strbuf()
+    b.push_byte(p.src[p.i])
+    return fail(f"unexpected '{b.into_string()}' at {p.i}")
+}
+
+fn (p: mut Parser) expr() -> Result[int, Error] {
+    let mut v = p.term()?
+    loop {
+        let c = p.peek() or break
+        if c != '+' && c != '-' { break }
+        p.i += 1
+        let r = p.term()?
+        v = if c == '+' { v + r } else { v - r }
+    }
+    return Ok(v)
+}
+
+fn (p: mut Parser) term() -> Result[int, Error] {
+    let mut v = p.unary()?
+    loop {
+        let c = p.peek() or break
+        if c != '*' && c != '/' && c != '%' { break }
+        p.i += 1
+        let r = p.unary()?
+        if c == '*' {
+            v = v * r
+        } else {
+            if r == 0 { return Err(fail("division by zero")) }
+            v = if c == '/' { v / r } else { v % r }
+        }
+    }
+    return Ok(v)
+}
+
+fn (p: mut Parser) unary() -> Result[int, Error] {
+    let c = p.peek() or return Err(fail("unexpected end"))
+    if c == '-' {
+        p.i += 1
+        return Ok(-p.unary()?)
+    }
+    if c == '(' {
+        p.i += 1
+        let v = p.expr()?
+        let close = p.peek() or return Err(fail("unexpected end"))
+        if close != ')' { return Err(p.unexpected()) }
+        p.i += 1
+        return Ok(v)
+    }
+    if c < '0' || c > '9' { return Err(p.unexpected()) }
+    let mut v = 0
+    while p.i < p.src.len() && p.src[p.i] >= '0' && p.src[p.i] <= '9' {
+        v = v * 10 + ((p.src[p.i] - '0') as int)
+        p.i += 1
+    }
+    return Ok(v)
+}
+
+pub fn eval(src: string) -> Result[int, Error] {
+    let mut p = Parser{ src: src.copy(), i: 0 }
+    let v = p.expr()?
+    if p.peek().is_some() { return Err(p.unexpected()) }
+    return Ok(v)
+}

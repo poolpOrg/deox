@@ -13,6 +13,43 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-11-29, a child is reaped through the poller
+
+`dx_rt_wait` used to poll `waitpid` with a backoff that tops out at
+10 ms; it now parks the task on a descriptor that turns readable when
+the child exits, a pidfd on Linux and a kqueue watching `EVFILT_PROC`
+elsewhere (docs/commands.md, step 5). Measured on the M4 Pro with
+`bench/reap/reap.dx`, a script that runs `true` 1000 times one after
+the other, built with `-O` by the driver before and after, the two run
+alternately three times under a load average of 160 to 220 from other
+builds, which is why each run costs milliseconds: a shell loop of
+`/usr/bin/true` took 6.99 s then. `/usr/bin/time -l` gives the rest.
+
+| 1000 runs of `true` | before | after |
+|---|---:|---:|
+| best wall time | 6.76 s | 5.63 s |
+| user + system, best | 3.34 s | 2.99 s |
+| involuntary context switches, fewest | 138,483 | 86,903 |
+
+Waiting for one `sleep 1`, the program before switched 6155 times and
+the one after 557.
+
+## 2026-11-29, poly1305 over secrets
+
+`std/crypto/poly1305` now holds its limbs, key halves and block as
+`Secret[T]` and picks its last reduction through `subtle.choose_secret`
+(docs/secrets.md, step 6). Measured on the M4 Pro with
+`deox test -bench`, the package before and after run alternately four
+times, best run, under a load average of 150 to 230 from other
+builds, which is why the figures are many times those of a quiet
+machine: they show that nothing was lost, not what it costs.
+
+| bench | before | after |
+|---|---:|---:|
+| poly1305 sum_64k | 2,490,461 ns | 1,750,846 ns |
+| poly1305 sum_64 | 5,171 ns | 3,993 ns |
+| chacha20poly1305 seal_64k | 5,563,600 ns | 5,121,380 ns |
+
 ## 2026-11-28, hardened builds by default
 
 A program is now built with stack canaries and, on ELF systems, as a

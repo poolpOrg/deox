@@ -159,10 +159,10 @@ func TestMarksAvoidSource(t *testing.T) {
 
 // treeRoots are the directories whose .dx files are expected to be in
 // canonical form: the library, the examples, the benchmarks, and the
-// test data of every package.
+// test data of every package, and the tasks of the reference eval.
 func treeRoots(t *testing.T) []string {
 	t.Helper()
-	roots := []string{"../../std", "../../examples", "../../bench"}
+	roots := []string{"../../std", "../../examples", "../../bench", "../refeval/tasks"}
 	data, err := filepath.Glob("../*/testdata")
 	if err != nil {
 		t.Fatal(err)

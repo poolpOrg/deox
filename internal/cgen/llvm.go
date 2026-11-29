@@ -124,6 +124,10 @@ func (g *Gen) llEligible(fn *types.Func) bool {
 			return false
 		}
 	}
+	if g.kernelRunIn(fn) {
+		// A dispatch is built by the C generator (kernel.go).
+		return false
+	}
 	return !g.llKeepsInC(fn)
 }
 
@@ -1563,9 +1567,7 @@ func (l *llGen) stmt0(s ast.Stmt) {
 	case *ast.UnsafeStmt:
 		l.blockStmt(s.Body)
 	case *ast.AsmStmt:
-		// llKeepsInC keeps a function with asm in the C unit until
-		// docs/asm.md's step 3.
-		l.errorf("%s: internal: inline assembly reached the llvm backend", s.Pos())
+		l.asmStmt(s)
 	default:
 		l.errorf("%s: the llvm backend does not support this statement yet", s.Pos())
 	}
@@ -3988,6 +3990,20 @@ func (l *llGen) call(x *ast.CallExpr, want types.Type) llVal {
 
 func (l *llGen) builtinCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	switch ci.Builtin {
+	case "pow":
+		// x ** y on floats: the C library's pow, as the C backend calls
+		// it, and no intrinsic, which LLVM would fold on constants.
+		t := l.g.subst(ci.ConvType)
+		ty, fn := "double", "pow"
+		if types.Underlying(t).(*types.Basic).Kind == types.F32 {
+			ty, fn = "float", "powf"
+		}
+		l.declare(fn, fmt.Sprintf("declare %s @%s(%s, %s)", ty, fn, ty, ty))
+		a := l.coerce(l.expr(ci.Args[0], t), t)
+		b := l.coerce(l.expr(ci.Args[1], t), t)
+		r := l.tmp()
+		l.emit("%s = call %s @%s(%s %s, %s %s)", r, ty, fn, ty, a.v, ty, b.v)
+		return llVal{t: t, v: r}
 	case "len":
 		recv := ci.Recv
 		rt := l.typeOf(recv)

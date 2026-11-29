@@ -59,6 +59,15 @@ fn (c: mut FakeConn) prepare(query: string) -> Result[DriverStmt, Error] {
     return Ok(FakeStmt{ log: c.log.copy(), query: query.copy(), names: names, bound: bound, at: 0, total: total, started: false })
 }
 
+fn (c: FakeConn) split(text: string) -> Result[List[string], Error] {
+    let mut out = List[string]()
+    for piece in strings.split(text, ";") {
+        let t = strings.trim(piece, " \t\n")
+        if t.len() > 0 { out.push(t.copy()) }
+    }
+    return Ok(out)
+}
+
 fn (s: FakeStmt) param_count() -> size { return s.names.len() }
 
 fn (s: FakeStmt) param_index(name: string) -> Option[size] {

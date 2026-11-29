@@ -1,0 +1,34 @@
+import "flag"
+import "os"
+import "strings"
+
+struct Negative { }
+
+fn (n: Negative) message() -> string { return "count must not be negative" }
+
+pub fn run(args: List[string]) -> Result[string, Error] {
+    let mut f = flag.set("greet", "greets someone")
+    f.string("name", "n", "world", "the name to greet")
+    f.int("count", "c", 1, "how many lines to write")
+    f.bool("shout", "", "write in upper case")
+    f.parse(args)?
+    let count = f.get_int("count")
+    if count < 0 { return Err(Negative{}) }
+    let name = f.get_string("name")
+    let mut out = strbuf()
+    for _ in 0..count {
+        let line = f"hello, {name}\n"
+        out.push(if f.get_bool("shout") { strings.to_upper(line) } else { line })
+    }
+    for a in f.rest() {
+        let line = f"and {a}\n"
+        out.push(if f.get_bool("shout") { strings.to_upper(line) } else { line })
+    }
+    return Ok(out.into_string())
+}
+
+fn main() -> Result[(), Error] {
+    let text = run(os.args())?
+    print(strings.trim_suffix(text, "\n"))
+    return Ok
+}
