@@ -1,0 +1,70 @@
+// Effects on a C function pointer type (docs/effects.md, "C function
+// pointers"): a call through a value of the type keeps what the type
+// declares and nothing else, and a function converted to the type must
+// keep it.
+import "ffi"
+
+type Unary = @noblock extern "c" fn(ffi.c_int) -> ffi.c_int
+type Quiet = @nopanic extern "c" fn(ffi.c_int) -> ffi.c_int
+
+struct Ops {
+    neg: Unary
+    quiet: Quiet
+    plain: extern "c" fn(ffi.c_int) -> ffi.c_int
+}
+
+fn neg(x: ffi.c_int) -> ffi.c_int {
+    return -x
+}
+
+fn parks(x: ffi.c_int) -> ffi.c_int {
+    let c = chan int(1)
+    c <- 1
+    let _ = <-c
+    return x
+}
+
+fn panics(x: ffi.c_int) -> ffi.c_int {
+    if x == 0 { panic("zero") }
+    return x
+}
+
+// What the type declares is kept.
+@noblock
+fn through(o: Ops, x: ffi.c_int) -> ffi.c_int {
+    unsafe { return o.neg(x) }
+}
+
+// A type without effects keeps none.
+@noblock
+fn through_plain(o: Ops, x: ffi.c_int) -> ffi.c_int {
+    unsafe { return o.plain(x) }                    // ERROR "through_plain is @noblock, but it calls a value of extern"
+}
+
+// And one with others keeps only those.
+@noblock
+fn through_quiet(o: Ops, x: ffi.c_int) -> ffi.c_int {
+    unsafe { return o.quiet(x) }                    // ERROR "through_quiet is @noblock, but it calls a value of Quiet, whose type does not declare it"
+}
+
+fn make() -> Ops {
+    return Ops{
+        neg: parks,                                 // ERROR "parks is converted to Unary, which is @noblock, and parks does not keep @noblock; make it keep it, or take the effect off the type"
+        quiet: panics,                              // ERROR "panics is converted to Quiet, which is @nopanic, and panics does not keep @nopanic; make it keep it, or take the effect off the type"
+        plain: parks,
+    }
+}
+
+type Twice = @noblock @noblock extern "c" fn()      // ERROR "@noblock is written twice: remove one"
+type Odd = @inline extern "c" fn()                  // ERROR "@inline is not an effect: a C function pointer type takes @noblock, @noalloc, @nopanic or @realtime"
+type Args = @noblock(1) extern "c" fn()             // ERROR "@noblock takes nothing: remove the parentheses"
+
+fn flip(x: ffi.c_int) -> ffi.c_int {
+    return x ^ 1
+}
+
+fn main() {
+    let o = make()
+    let ok = Ops{ neg: neg, quiet: flip, plain: neg }
+    print(f"{through(o, 1)} {through_plain(ok, 2)} {through_quiet(ok, 3)}")
+}

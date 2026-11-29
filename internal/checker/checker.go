@@ -60,6 +60,10 @@ type Config struct {
 
 // Checker holds the state of one check run.
 type Checker struct {
+	// fnPtrConvs are the functions converted to a C function pointer
+	// type that declares effects, in the package being checked; its
+	// effects pass checks each keeps them (fneffects.go).
+	fnPtrConvs []fnPtrConv
 	// lens are the consts computed as array lengths (evallen.go).
 	lens     *lenState
 	cfg      Config
@@ -1555,6 +1559,9 @@ func (c *Checker) typeOf(t ast.Type, scope *types.Scope) types.Type {
 		return &types.Ptr{Mut: t.Mut, Elem: c.typeOf(t.Elem, scope)}
 	case *ast.FuncType:
 		sig := &types.Signature{Extern: t.Extern, Variadic: t.Variadic}
+		if len(t.Attrs) > 0 {
+			sig.Effects = uint8(c.typeEffects(t.Attrs))
+		}
 		if t.Variadic && t.Extern == "" {
 			c.errorf(t.At, "only a C function pointer type can be variadic")
 		}

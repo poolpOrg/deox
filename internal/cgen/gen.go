@@ -1164,6 +1164,13 @@ func (g *Gen) ensureType(t types.Type) string {
 			// that type's layout, so converting between them is free.
 			g.typeDone[key] = true
 			under := g.cType(u)
+			// A C function pointer's typedef is among the definitions,
+			// written by the cType just above, and so after g.pre: the
+			// name over it goes after it.
+			if s, ok := u.(*types.Signature); ok && s.Extern != "" {
+				fmt.Fprintf(&g.typeDefs, "typedef %s %s;\n", under, name)
+				return name
+			}
 			fmt.Fprintf(&g.pre, "typedef %s %s;\n", under, name)
 			return name
 		}

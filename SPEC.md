@@ -2400,8 +2400,14 @@ keeps what the interface declares on it, `@realtime fn run(...)`, and a
 type used as the interface must keep it in its method. A borrowed
 parameter of a plain `fn` type is transparent: a call of it keeps every
 effect, and each call of the function is checked with what it passes,
-since a borrowed function value cannot be stored (§2.2). Any other
-call of a function value keeps nothing. The
+since a borrowed function value cannot be stored (§2.2). A C function
+pointer type keeps what is written on it, `@noblock extern "c"
+fn(...)`: a call through a value of the type keeps those effects, a
+promise about C as a C function's declaration is, and a function
+converted to the type, by name, must keep them, checked once the
+effects of its package are known; the effects are part of the type,
+so `@noblock extern "c" fn(int)` and `extern "c" fn(int)` are two.
+Any other call of a function value keeps nothing. The
 error names the chain of calls from the annotated function to the
 operation that parks, and what to write instead. An effect is a
 property, not a colour: a function without one calls one with one
