@@ -190,8 +190,48 @@ dispatch is thousands of invocations at once. Three rules keep that:
   parameter is one or the other, never both.
 
 Work that needs invocations to share partial results, a reduction or a
-tiled matrix product, needs workgroup memory and barriers, which are
-step 7 and an open question.
+tiled matrix product, needs workgroup memory and barriers (step 7),
+settled on the issue (#78) as follows:
+
+```
+/// Each invocation's sums[i] is the total of its group of 64.
+@kernel(workgroup: 64) fn partial(i: size, xs: []f32, sums: mut []f32, tile: shared [64]f32) {
+    let l = gpu.local_index()
+    tile[l] = if i < xs.len() { xs[i] } else { 0.0 }
+    gpu.barrier()
+    for step in 0..6 {
+        let half = 32 >> step
+        if l < half { tile[l] = tile[l] + tile[l + half] }
+        gpu.barrier()
+    }
+    if i < sums.len() { sums[i] = tile[0] }
+}
+```
+
+- **The group.** `@kernel(workgroup: N)` takes N by name, as `@test`
+  takes `seeds`: a literal power of two up to 1024. The first
+  parameter stays the dispatch's index; `gpu.local_index()` is the
+  invocation's place in its group and `gpu.group_index()` the group's,
+  both `size`s, called in a kernel alone. `run`'s `n` is a multiple of
+  N, or `run` is an `Error`.
+- **Shared memory.** A parameter `tile: shared [N]T`, an array of a
+  kernel's plain values, is the group's memory, which `run` takes no
+  argument for: zero at the start of the dispatch, one per group.
+- **Barriers.** `gpu.barrier()` makes every write before it visible to
+  the group after it. The checker requires every invocation of a group
+  to reach each one: a barrier is a statement at the top level of the
+  kernel's body, or of a `for` over a range whose bounds are parameters
+  or constants, nested so as deep as wanted, and nowhere else; a
+  kernel with a barrier has no `return` and calls no function that has
+  one.
+- **No races.** Between two barriers an invocation writes a `shared`
+  parameter only at `tile[gpu.local_index()]`, or a name bound to it,
+  and reads it at any index, as a `mut []T` is written at the
+  invocation's own index.
+- **On `gpu.cpu()`.** A group's invocations run phase by phase, each
+  cut at each barrier: all of them up to the first, then all of them up
+  to the next, so that `gpu.cpu()` stays the reference a GPU's results
+  are compared with.
 
 **Checks.** A bounds check and an overflow trap are kept, as on the
 CPU, and proven away by the same pass (internal/checker/bounds.go): in
@@ -511,8 +551,8 @@ Each step stands alone, with its own test:
    each on lavapipe and on `gpu.cpu()`, the same lane for lane. Found on
    the way: an early return after a failed check, out of a function
    that returns a vector, takes `OpConstantNull`, which any type has.
-7. **Workgroups.** Shared memory and barriers, as the second open
-   question settles. Test: a reduction and a tiled matrix product
+7. **Workgroups.** Shared memory and barriers, as "Kernels" above
+   says. Test: a reduction and a tiled matrix product
    against `gpu.cpu()`, and a benchmark of the product against the CPU
    with `Simd`.
 8. **macOS through MoltenVK.** Whatever MoltenVK's translation to Metal
@@ -525,11 +565,6 @@ Each step stands alone, with its own test:
 
 ## Open questions
 
-- **Workgroup memory and barriers.** A `@kernel(workgroup = 64)` with
-  a `shared` parameter, and a `gpu.barrier()` the checker requires
-  every invocation to reach (no barrier under a branch on the index)?
-  The race rules for shared memory, between two barriers, are those of
-  `mut []T` with the local index. Blocks step 7.
 - **Asynchrony.** `run` waits. Overlapping uploads with dispatches, or
   two dispatches, wants a queue whose submissions are values the
   program waits on, which may be tasks of a scope (docs/scopes.md).
