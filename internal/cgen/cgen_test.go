@@ -351,6 +351,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: "3.5 1 4 5 26.5\n1.75 8 0\ndt 1\n",
 		},
 		{
+			file:    "unitc.dx",
+			wantOut: "5 4 10 293.5 7\n",
+		},
+		{
 			file:      "rescale.dx",
 			args:      []string{"overflow"},
 			wantExit:  -1,
@@ -1667,6 +1671,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/rescale.dx", args: []string{"overflow"}, must: true},
 		{file: "../checker/testdata/ok/unitparams.dx", must: true},
 		{file: "../checker/testdata/ok/unittypes.dx", must: true},
+		{file: "../checker/testdata/ok/unitc.dx", must: true},
 		{file: "../checker/testdata/ok/simd.dx", must: true},
 		{file: "testdata/inlineasm.dx", must: true},
 		{file: "../checker/testdata/ok/half.dx", must: true},
