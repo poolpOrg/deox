@@ -65,9 +65,9 @@ datagrams go in through feed, datagrams for the peer come out
 through poll_send, time is given and never read, and the streams are
 worked on through open_stream, write, read and their kin. The
 handshake is handshake.dx&#39;s, carried in CRYPTO frames; the packets
-are protected as protect.dx has it. Loss recovery is a stub that
-sends again what a fixed time left unacknowledged: RFC 9002 is a
-later step of docs/quic.md, as are the tasks that own a socket.</p>
+are protected as protect.dx has it; loss detection and congestion
+control are RFC 9002&#39;s, over recovery.dx. The tasks that own a socket
+are a later step of docs/quic.md.</p>
 <p>The machine is the package&#39;s own until its interface has settled:
 quic.dial, quic.listen, Conn and Stream are what a program will use.
 Times are nanoseconds of a monotonic clock.</p>
@@ -104,6 +104,10 @@ in the TLS handshake about the limits it sets and the IDs it used.</p>
 packet&#39;s payload sealed under them and its header masked, the
 packet number shortened and recovered (RFC 9000 §17.1), the Retry
 integrity tag (§5.8) and the keys of the next phase (§6).</p>
+<p>Loss detection and congestion control (RFC 9002): the round-trip
+estimate, NewReno&#39;s window, and a pacer that spreads the window over
+the round trip. conn.dx keeps what was sent and calls these; times
+are nanoseconds, as there.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#version1"><code>pub let version1: u32 = 1</code></a></li>

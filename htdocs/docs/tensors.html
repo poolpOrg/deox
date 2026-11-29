@@ -496,11 +496,37 @@ parameters; and the messages of the refusals, read from the
 function that makes them. ok/gradstale.dx, under <code>TestPrograms</code>, is
 a program that dies of a stale <code>Var</code>. SPEC §8.2 lists the package.</p>
 </li>
-<li>**<code>f16</code> and <code>bf16</code> elements**, after #79: <code>Tensor[f16]</code> and
+<li>
+<p>**<code>f16</code> and <code>bf16</code> elements**, after #79: <code>Tensor[f16]</code> and
 <code>Tensor[bf16]</code> as storage, <code>to[f32]()</code> and back, and the kernels
 converting a block of lanes at a time. Test: round trips over every
 bit pattern of <code>f16</code>; <code>matmul</code> of f16 inputs equal to the <code>f32</code>
-product of their conversions.</li>
+product of their conversions.</p>
+<p><em>Done.</em> <code>Tensor[f16]</code> and <code>Tensor[bf16]</code> needed nothing of their
+own, since <code>numeric</code> holds both and every generic method computes
+on them as the scalar does, widened and rounded per operation. What
+is new is in kernels.dx: <code>widen_f16</code> and <code>widen_bf16</code> load eight
+lanes and convert them with <code>as Simd[f32, 8]</code>, <code>narrow_f16</code> and
+<code>narrow_bf16</code> the other way, the tail as the scalar <code>as</code>. <code>to[U]()</code>
+takes them between <code>f32</code> and either format, through a <code>match type
+U</code> inside the <code>match type T</code>. <code>matmul</code>, <code>sum</code>, <code>max</code> and <code>softmax</code>
+along the last axis widen their operands once, call the <code>f32</code>
+kernel, and round each result once, so a <code>matmul</code> is the <code>f32</code>
+product of its operands' conversions, by construction, and a <code>sum</code>
+is rounded once rather than at each addition as the scalar loop
+would; the cost is an <code>f32</code> copy of the operands, small beside the
+<code>m * k * n</code> of a product. Tested by std/tensor/half_test.dx: every
+bit pattern of <code>f16</code> and of <code>bf16</code> to <code>f32</code> and back, each lane bit
+for bit the scalar's, a NaN as a NaN; every point halfway between
+neighbouring <code>f16</code>s and the <code>f32</code>s beside it, a sample of <code>bf16</code>'s,
+narrowed as the scalar narrows; <code>matmul</code> of both formats, by a
+matrix and by a vector, for the step 4 shapes, <code>sum</code>, <code>max</code> and
+<code>softmax</code> against the <code>f32</code> kernels of the conversions; and a
+<code>max</code> past NaNs. ok/tensorkernels.dx gains checksums of an <code>f16</code>
+and a <code>bf16</code> product and of the conversions, which <code>TestPrograms</code>,
+<code>TestLLVMBackend</code>, both forms of <code>TestSimdLowerings</code> and
+<code>TestCrossBuildRuns</code> compare. SPEC §8.2 says so.</p>
+</li>
 <li>**<code>examples/llama</code>.** The GGUF reader, the model, the tokenizer and
 the sampler, with an expected output in internal/cgen/cgen_test.go.
 Test: a GGUF of a tiny model with weights from a fixed seed, written

@@ -302,7 +302,12 @@ done unsigned, where wrapping is defined, with the overflow test beside
 it; shuffles are <code>__builtin_shufflevector</code>, lane casts
 <code>__builtin_convertvector</code>, loads <code>__builtin_memcpy</code>. gcc warns
 (<code>-Wpsabi</code>) that a vector wider than the registers is passed in memory;
-every unit is built with the same flags, so the warning is turned off.</p>
+every unit is built with the same flags, so the warning is turned off.
+A vector wider than 16 bytes shares its struct with an array of its
+lanes, in a union: a struct of one such vector is passed in a register
+where the function's target has them (AVX, AVX-512), and a <code>@clones</code>
+copy calling a helper built for the baseline would disagree with it,
+while the union is passed in memory under every target.</p>
 <p><strong>The LLVM backend</strong> uses <code>&lt;8 x float&gt;</code>, masks as <code>&lt;8 x i1&gt;</code>, <code>fadd</code>
 with no flags, <code>select</code>, <code>shufflevector</code>, <code>llvm.fma</code>, <code>llvm.minnum</code>, and
 <code>llvm.sadd.with.overflow.v4i32</code> with <code>llvm.vector.reduce.or</code> before the

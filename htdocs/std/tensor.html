@@ -275,7 +275,7 @@ to [2, 3], a [2, 1] to [2, 4]. Copies. Panics when t does not fit.</p>
 <pre>pub fn (t: <a href="#Tensor">Tensor</a>[T]) to[U: numeric]() -&gt; <a href="#Tensor">Tensor</a>[U]</pre>
 <p>The tensor converted to element type U, each element as <code>x as U</code>
 converts it: a float to an integer truncates, and a value U cannot
-hold panics.</p>
+hold panics. Between f32 and f16 or bf16, in vector lanes.</p>
 </div>
 <h4 id="Tensor.add"><a href="#Tensor.add">fn (Tensor) add</a></h4>
 <div class="method">
@@ -349,8 +349,9 @@ each row of a batch. b has the shape [n] where a&#39;s last axis is n.</p>
 <p>The product of matrices, [m, k] by [k, n] giving [m, n], or of a
 matrix by a vector, [m, k] by [k] giving [m]. Each element is the sum
 of its k products in order; for f32 and f64, in vector lanes, with
-fma, in the order kernels.dx gives, the same on every target. Panics
-when the shapes do not multiply.</p>
+fma, in the order kernels.dx gives, the same on every target; for
+f16 and bf16, the f32 product of the operands widened, each element
+rounded back once. Panics when the shapes do not multiply.</p>
 <p>Example:
 let a = tensor.from[int]([1, 2, 3, 4], [2, 2])
 let i = tensor.from[int]([1, 0, 0, 1], [2, 2])
@@ -360,14 +361,15 @@ assert(a.matmul(i) == a, &#34;the identity&#34;)</p>
 <div class="method">
 <pre>pub fn (t: <a href="#Tensor">Tensor</a>[T]) sum() -&gt; T</pre>
 <p>The sum of the elements, in order; zero for none. For f32 and f64,
-in vector lanes, in the order kernels.dx gives.</p>
+in vector lanes, in the order kernels.dx gives; for f16 and bf16,
+the f32 sum of the elements widened, rounded back once.</p>
 </div>
 <h4 id="Tensor.max"><a href="#Tensor.max">fn (Tensor) max</a></h4>
 <div class="method">
 <pre>pub fn (t: <a href="#Tensor">Tensor</a>[T]) max() -&gt; T</pre>
-<p>The largest element. Panics on a tensor with none. For f32 and f64
-it is computed in vector lanes and passes over a NaN, as math.fmax
-does, unless every element is one.</p>
+<p>The largest element. Panics on a tensor with none. For f32, f64,
+f16 and bf16 it is computed in vector lanes and passes over a NaN,
+as math.fmax does, unless every element is one.</p>
 </div>
 <h4 id="Tensor.mean"><a href="#Tensor.mean">fn (Tensor) mean</a></h4>
 <div class="method">
@@ -443,7 +445,8 @@ no elements.</p>
 of the exponentials along the axis, the largest subtracted first so
 that none overflows. Each line along the axis sums to one. Along the
 last axis of an f32 or f64 tensor, the max, the sum and the division
-are in vector lanes and in T, and only the exponentials in f64.</p>
+are in vector lanes and in T, and only the exponentials in f64; an
+f16 or bf16 tensor&#39;s is the f32 one&#39;s of it widened, rounded back.</p>
 </div>
 <h4 id="Tensor.format"><a href="#Tensor.format">fn (Tensor) format</a></h4>
 <div class="method">

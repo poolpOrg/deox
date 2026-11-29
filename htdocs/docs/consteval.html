@@ -615,14 +615,47 @@ is read-only static data, the list over an array of its own and the
 box immortal. <code>testdata/err/consteval.dx</code> refuses a <code>Map</code> in a
 result, a loop over a map, <code>keys()</code>, and a key that is not there.</p>
 </li>
-<li><strong>Constants where they are required.</strong> An array length may name a
+<li>
+<p><strong>Constants where they are required.</strong> An array length may name a
 <code>const</code> of an integer type, <code>[block_size]u8</code>, which means
 evaluating while declarations are typed and refusing a cycle with a
 message that lists it. <code>deox expand PATH NAME</code> prints a <code>const</code>'s
 value as a literal that <code>deox check</code> accepts. Files:
 <code>internal/checker/checker.go</code>, <code>cmd/deox/expandcmd.go</code>. Test: a
 length from a <code>const</code>, a cycle refused, <code>deox expand</code> on
-<code>crc32_of</code>.</li>
+<code>crc32_of</code>.</p>
+<p><em>Done.</em> An array length may name a <code>const</code> of an integer type, of
+its package or of an import (<code>internal/checker/evallen.go</code>). Where
+the package's own types and signatures are still being resolved,
+the array is made with a pending length (<code>types.Array.Pending</code>,
+which <code>Subst</code> carries to its copies), and once they are, before
+any struct is laid out, each pending const is computed and every
+array of it given its length. Anywhere else the const is computed
+where it is met. The evaluation checks on demand what it reaches:
+the const's own declaration, the bodies it calls and the values
+they read, which their passes then skip (<code>funcDecl.checked</code>,
+<code>valueDecl.checked</code>); a body that is being checked when the
+evaluation calls it, or a length met while its own const is being
+computed, is a cycle, refused at the length with the chain (<code>n
+needs make needs [n]</code>). A const that is not an integer, a value out
+of 0 to 2^40 and a <code>let</code> are refused with what to write.</p>
+<p><code>deox expand PATH NAME</code> of a const prints <code>const NAME: T = ...</code>, the
+value the compiler computed as source (<code>internal/expand/constlit.go</code>):
+numbers of every width, bools, runes, strings byte by byte with the
+lexer's escapes, arrays eight to a line, tuples, structs, enums and
+boxes. A list, a NaN and an infinity have no literal and say so; a
+<code>let</code> is refused with the <code>const</code> that would have a value to print.</p>
+<p>Tests: <code>constlen.dx</code> sizes a struct's fields, a parameter, a local
+and a literal by consts, one of which calls a function that reads a
+<code>let</code> declared after it, under both backends;
+<code>testdata/err/constlen.dx</code> refuses a cycle through a struct and a
+function, one through a function's own body, a string, a <code>let</code> and
+a negative value. <code>TestExpandConst</code> expands a tuple of a struct with
+a string to escape, an enum and an array, writes it back and expands
+it again to the same text, refuses a <code>let</code>, and expands <code>std/hash</code>'s
+<code>crc32_of</code>, whose text, put in a program, gives the table's last
+entry.</p>
+</li>
 <li><strong>Unicode tables.</strong> <code>std/unicode</code> computes its tables at build time
 from the pinned UCD files, moved beside it, read with <code>@embed</code> and
 gunzipped by <code>std/compress/gzip</code>; it needs step 5, and UCD files for

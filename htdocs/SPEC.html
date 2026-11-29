@@ -1595,7 +1595,13 @@ variable stands: <code>[1, x]</code> is an array of what <code>x</code> is. The 
 array literal that nothing else types take one type together, as the two
 sides of an operator do: <code>[1, 2.5]</code> is a <code>[2]f64</code>. A tuple's elements
 are typed one by one, so <code>(1, 2.5)</code> stays an <code>(int, f64)</code>. An array length is
-an integer literal in any base, <code>[0x10]u8</code>.</p>
+an integer literal in any base, <code>[0x10]u8</code>, a constant parameter, or the
+name of a <code>const</code> of an integer type, <code>[block_size]u8</code> or
+<code>[sizes.block]u8</code> (§8, docs/consteval.md). The compiler computes such a
+const while it types the declarations that name it, before any is laid
+out, and it may be declared anywhere in its package; its value must be
+between 0 and 2^40. A const whose value needs the array type it sizes,
+through the functions it calls, is refused with that chain.</p>
 <p><code>[]</code> is the empty array literal. It has no element to take a type from,
 so its type is the one wanted of it: a <code>[0]T</code>, or the <code>[]T</code> of a
 borrowed parameter, <code>total([])</code>. With nothing wanted it is an error.
@@ -1915,11 +1921,13 @@ secrets: <code>choose_secret</code> by a mask, <code>equal_secrets</code> giving
 of a row of a table, and the <code>barrier</code> and <code>mask_of</code> they are made of,
 which both backends write in place of a call. The wipe of secret
 storage is in, in both backends, and so is the statistical test of
-time, <code>@ct_test</code> (§8.5). <code>poly1305</code>, the bitsliced <code>aes</code>,
-<code>curve25519</code>, <code>x25519</code> and <code>ed25519</code>'s signing are written over
+time, <code>@ct_test</code> (§8.5). <code>poly1305</code>, <code>chacha20</code>, the bitsliced
+<code>aes</code>, <code>curve25519</code>, <code>x25519</code> and <code>ed25519</code>'s signing are written over
 secrets, and each package's doc counts its <code>declassify</code> calls, and
-secrets cross into foreign code by pointers to them; <code>chacha20</code> is
-not yet (docs/secrets.md, step 7).</p>
+secrets cross into foreign code by pointers to them. <code>chacha20</code>'s
+rounds on four blocks in <code>Simd[u32, 4]</code> take its state through a
+<code>declassify</code>: a vector holds no secrets yet (docs/secrets.md, open
+questions).</p>
 <h2 id="5-strings"><a href="#5-strings">5. Strings</a></h2>
 <p>The deciding question is whether <code>string</code> guarantees valid UTF-8. Rust says
 yes and pays with <code>OsStr</code>, <code>Path</code>, <code>CStr</code>, and the conversions between them,
@@ -3254,7 +3262,8 @@ machine without I/O, internal until step 6's dial and listen: the
 handshake over CRYPTO frames, the packet number spaces and their ACKs,
 streams with their states and flow control, connection IDs, closing,
 draining, the idle timeout, stateless reset and key update, and limits
-on what a peer may make it hold, each refused with its code); <code>websocket</code> (RFC 6455 over a
+on what a peer may make it hold, each refused with its code; RFC 9002's
+loss detection, probe timeout and NewReno with pacing); <code>websocket</code> (RFC 6455 over a
 connection an http handler takes over, or one dialed: accept and
 upgrade with an Origin check and subprotocols, dial, a Conn that
 reads messages while any number of tasks write through its Sender,
@@ -3329,7 +3338,12 @@ whose <code>matmul</code>, <code>sum</code>, <code>max</code> and <code>softmax<
 package fixes, so their bits are the same on every target; a large
 <code>matmul</code> splits its rows across the tasks of a scope, which changes
 where an element is computed and never its bits. <code>max</code> of those types
-passes over a NaN, as <code>math.fmax</code> does. <code>tensor.randn(shape, &amp;rng)</code>
+passes over a NaN, as <code>math.fmax</code> does. A tensor of <code>f16</code> or <code>bf16</code>
+is storage: its <code>matmul</code>, <code>sum</code>, <code>max</code> and <code>softmax</code> along the last
+axis are the <code>f32</code> kernels' of its elements widened, which is exact,
+each result rounded back once, and <code>to[f32]()</code> and <code>to[f16]()</code> or
+<code>to[bf16]()</code> from <code>f32</code> convert eight lanes at a time, bit for bit as
+<code>as</code> does. <code>tensor.randn(shape, &amp;rng)</code>
 draws a tensor from the standard normal distribution with a
 <code>random.Rng</code>.
 <code>tensor/grad</code> takes gradients in reverse mode on a tape,
