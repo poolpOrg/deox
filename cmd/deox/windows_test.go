@@ -95,12 +95,12 @@ func foreignUnix() target.Target { return target.Target{OS: "openbsd", Arch: "am
 // TestLibraryFlags: where OpenSSL is looked for when the default path
 // does not have it.
 func TestLibraryFlags(t *testing.T) {
-	dirs := map[string]bool{"/x/ssl/lib": true, "/brew/opt/openssl@3/lib": true}
+	dirs := map[string]bool{"/x/ssl/lib": true, "/brew/opt/openssl@3/lib": true, "/brew/opt/vulkan-loader/lib": true}
 	isDir := func(d string) bool { return dirs[d] }
 	noBrew := func(string, ...string) (string, error) { return "", errors.New("no brew") }
 	brew := func(name string, args ...string) (string, error) {
-		if name == "brew" && slices.Equal(args, []string{"--prefix", "openssl@3"}) {
-			return "/brew/opt/openssl@3\n", nil
+		if name == "brew" && len(args) == 2 && args[0] == "--prefix" && (args[1] == "openssl@3" || args[1] == "vulkan-loader") {
+			return "/brew/opt/" + args[1] + "\n", nil
 		}
 		return "", errors.New("unexpected command")
 	}
@@ -121,6 +121,16 @@ func TestLibraryFlags(t *testing.T) {
 		}
 	} else if got != nil {
 		t.Errorf("only macOS asks Homebrew: %v", got)
+	}
+	// The Vulkan loader, which macOS has from Homebrew alone, beside
+	// OpenSSL from $DEOX_OPENSSL_DIR.
+	got = target.LibraryFlags([]string{"vulkan", "ssl"}, env(map[string]string{"DEOX_OPENSSL_DIR": "/x/ssl"}), brew, isDir)
+	if target.Host().OS == "darwin" {
+		if !slices.Equal(got, []string{"-L/x/ssl/lib", "-L/brew/opt/vulkan-loader/lib"}) {
+			t.Errorf("Homebrew's vulkan-loader: %v", got)
+		}
+	} else if !slices.Equal(got, []string{"-L/x/ssl/lib"}) {
+		t.Errorf("only macOS asks Homebrew for the Vulkan loader: %v", got)
 	}
 }
 

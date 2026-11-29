@@ -435,6 +435,15 @@ jobs:
           "$(brew --prefix openssl@3)/bin/openssl" version
           printf 'int main(void) { return 0; }\n' > "$RUNNER_TEMP/probe.c"
           cc -o "$RUNNER_TEMP/probe" "$RUNNER_TEMP/probe.c" -L"$(brew --prefix openssl@3)/lib" -lssl -lcrypto
+      - name: Vulkan, through MoltenVK
+        # Metal under Vulkan (docs/gpu.md, step 8): Homebrew's loader,
+        # which the driver finds under its prefix as it does OpenSSL,
+        # and MoltenVK, the driver the loader lists to an instance that
+        # enables VK_KHR_portability_enumeration.
+        run: |
+          brew install molten-vk vulkan-loader
+          ls "$(brew --prefix vulkan-loader)/lib"
+          ls "$(brew --prefix molten-vk)"/etc/vulkan/icd.d "$(brew --prefix)"/etc/vulkan/icd.d 2> /dev/null || true
       - name: Build the driver
         run: go build -o deox ./cmd/deox
       - name: Check the standard library and the examples
@@ -453,11 +462,23 @@ jobs:
         if: ${{ !cancelled() }}
         env:
           CI_TEST_LOG: test-macos.log
-          # std/gpu links the Vulkan loader, which macOS has only with
-          # MoltenVK (docs/gpu.md, step 8).
           # Valgrind does not run on macOS (TestCtValgrind).
-          ALLOW_SKIPS: '^TestStdPackages/gpu: |^TestCtValgrind: no valgrind'
+          ALLOW_SKIPS: '^TestCtValgrind: no valgrind'
         run: scripts/ci-test.sh ./internal/testrun -timeout 20m
+      - name: Kernels on MoltenVK
+        # docs/gpu.md's steps 4 to 7 on Metal: std/gpu's tests, which
+        # dispatch on gpu.open() and compare with gpu.cpu(), and the
+        # integer and workgroup programs of internal/gpugen/testdata.
+        # Its float and vector programs compute on f64, which Metal
+        # has none of; std/gpu's a_float_kernel_rounds_each_operation
+        # is the f32 one, which tells whether MoltenVK fused a * b + c.
+        if: ${{ !cancelled() }}
+        run: |
+          ./deox test std/gpu
+          go test ./internal/cgen -run 'TestPrograms$/(integers|workgroups)\.dx$' -v > programs.log 2>&1 || { cat programs.log; exit 1; }
+          grep -E -- '--- (PASS|SKIP|FAIL)' programs.log
+          # A skip here is a device that was not found.
+          ! grep -q -- '--- SKIP' programs.log
       - name: The examples' selftests
         if: ${{ !cancelled() }}
         run: scripts/selftests.sh ./deox 2>&1 | tee selftests-macos.log
