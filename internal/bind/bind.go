@@ -146,22 +146,29 @@ func decodeOrdered(dec *json.Decoder) (any, error) {
 }
 
 // files walks v in the order clang wrote it and gives each top-level
-// declaration of root the file its location is in.
-func files(root *node) map[*node]string {
-	out := map[*node]string{}
+// declaration of root the file its location is in, and each file that
+// clang says was included the file that included it.
+func files(root *node) (map[*node]string, map[string]string) {
+	out, includer := map[*node]string{}, map[string]string{}
 	cur := ""
 	var walk func(v any)
 	walk = func(v any) {
 		switch v := v.(type) {
 		case *node:
+			file := ""
 			for i, k := range v.keys {
 				if k == "includedFrom" {
 					// The file that included this one, not where it is.
+					if from, ok := v.vals[i].(*node); ok && file != "" {
+						if s, ok := from.get("file").(string); ok {
+							includer[file] = s
+						}
+					}
 					continue
 				}
 				if k == "file" {
 					if s, ok := v.vals[i].(string); ok {
-						cur = s
+						cur, file = s, s
 					}
 					continue
 				}
@@ -182,7 +189,7 @@ func files(root *node) map[*node]string {
 			}
 		}
 	}
-	return out
+	return out, includer
 }
 
 type record struct {
@@ -269,6 +276,7 @@ type binder struct {
 	typedefs map[string]*typedef
 	funcs    []*function
 	macros   []macro
+	includer map[string]string // a file by the one that included it
 
 	// What is written, by deoxlang name, and the queue of what the
 	// declarations written need.
@@ -347,12 +355,31 @@ func (b *binder) ours(file string) bool {
 	return strings.HasPrefix(file, sub) || b.dir != "" && strings.HasPrefix(file, b.dir)
 }
 
+// declares says whether the functions a file declares are bound: the
+// files that are ours, and the parts of them in a directory named bits,
+// as glibc's math.h declares sqrt in bits/mathcalls.h. What those parts
+// declare that is not a function is bound only where a function needs
+// it.
+func (b *binder) declares(file string) bool {
+	for seen := 0; file != "" && seen < 64; seen++ {
+		if b.ours(file) {
+			return true
+		}
+		if filepath.Base(filepath.Dir(file)) != "bits" {
+			return false
+		}
+		file = b.includer[file]
+	}
+	return false
+}
+
 func (b *binder) named(name string) bool {
 	return b.opts.Prefix == "" || strings.HasPrefix(name, b.opts.Prefix)
 }
 
 func (b *binder) collect(root *node) {
-	where := files(root)
+	where, includer := files(root)
+	b.includer = includer
 	anon := map[string]string{} // id of an anonymous tag -> the typedef that names it
 	for _, d := range root.inner() {
 		if d.str("kind") != "TypedefDecl" {
@@ -418,7 +445,7 @@ func (b *binder) collect(root *node) {
 			}
 			t, err := parseType(d.obj("type").str("qualType"))
 			if err != nil || t.kind != cFunc {
-				if b.ours(file) && b.named(d.str("name")) {
+				if b.declares(file) && b.named(d.str("name")) {
 					b.skipped = append(b.skipped, fmt.Sprintf("%s is not bound: %v", d.str("name"), err))
 				}
 				continue
@@ -935,7 +962,7 @@ func (b *binder) write(w io.Writer) error {
 	var notes []string
 	// The roots: what the header's files declare.
 	for _, f := range b.funcs {
-		if !b.ours(f.file) || !b.named(f.name) {
+		if !b.declares(f.file) || !b.named(f.name) {
 			continue
 		}
 		text, err := b.function(f)
