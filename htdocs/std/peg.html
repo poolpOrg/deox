@@ -56,6 +56,19 @@ consuming, <code>&#39;text&#39;</code> or <code>&#34;text&#34;</code> a literal 
 <code>(e)</code> grouping, <code>label:e</code> a labelled child, and <code>#</code> a comment to the
 end of the line. Matching is over bytes: a UTF-8 sequence in a
 literal matches itself.</p>
+<p><code>%prec(Operand; ops; ops...)</code> is binary operators by precedence, the
+loosest level first, each level its operators in the order they are
+tried, associating left, or right when the level starts with the word
+right:</p>
+<pre><code>Expr    &lt;- %prec(Operand; &#39;||&#39;; &#39;&amp;&amp;&#39;; &#39;==&#39; &#39;!=&#39;; &#39;+&#39; &#39;-&#39;; &#39;*&#39; &#39;/&#39;; right &#39;**&#39;)
+Operand &lt;- _ ([0-9]+ / &#39;(&#39; Expr &#39;)&#39;) _</code></pre>
+<p>Each operator that applies makes a node of the rule the form is in,
+whose children are labelled left, op (the operator) and right, each
+operand a node of the rule as well; a node with no operator holds the
+operand&#39;s own nodes. So 1 - 2 + 3 is the tree of (1 - 2) + 3, the
+tree a left-recursive Expr &lt;- left:Expr op:&#39;-&#39; right:Expr / Operand
+would give. Spacing belongs to the operand, so that op is the
+operator&#39;s text alone.</p>
 <p>Each rule that matches makes a node of the tree, whose children are
 the nodes of the rules it called; a rule whose name starts with <code>_</code>
 makes none, and its children become its caller&#39;s. A label always
@@ -102,6 +115,9 @@ field by its name. An unnamed field, Let(LetStmt), is decoded from
 the child itself, and a variant with no payload, Nil, needs nothing
 more than the label. Children with other labels, and children with
 none, are not read by any field.</p>
+<p>A node that %prec made for an operator is read by from_binary, which
+gives its operands decoded and the operator&#39;s text, for a decode_peg
+written by hand, since an AST holds its operands behind a ref.</p>
 <p>What the tree does not give is a Mismatch naming the path to it,
 &#34;rest[1].op&#34;, and saying which label to add to the grammar or how to
 change the field.</p>
@@ -114,6 +130,7 @@ change the field.</p>
 <li><a href="#decode"><code>pub fn decode[T: fields[string | bool | Decode | Option[string] | List[string] | Option[E: Decode] | List[E: Decode]]](t: Tree, input: string) -&gt; Result[T, Error]</code></a></li>
 <li><a href="#from_node"><code>pub fn from_node[T: fields[string | bool | Decode | Option[string] | List[string] | Option[E: Decode] | List[E: Decode]]](t: Tree, n: size, input: string) -&gt; Result[T, Error]</code></a></li>
 <li><a href="#from_choice"><code>pub fn from_choice[T: variants[string | bool | Decode | Option[string] | List[string] | Option[E: Decode] | List[E: Decode]]](t: Tree, n: size, input: string) -&gt; Result[T, Error]</code></a></li>
+<li><a href="#from_binary"><code>pub fn from_binary[E: Decode](t: Tree, n: size, input: string) -&gt; Result[Option[(E, string, E)], Error]</code></a></li>
 <li><a href="#check"><code>pub fn check[T: fields[string | bool | Decode | Option[string] | List[string] | Option[E: Decode] | List[E: Decode]]](g: Grammar, rule: string) -&gt; bool</code></a></li>
 <li><a href="#check_choice"><code>pub fn check_choice[T: variants[string | bool | Decode | Option[string] | List[string] | Option[E: Decode] | List[E: Decode]]](g: Grammar, rule: string) -&gt; bool</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
@@ -183,6 +200,17 @@ n&#39;s first child that names one, its payload decoded from that child,
 a named field from the child&#39;s children with its name, an unnamed
 one from the child itself. A node with no such child is a Mismatch
 that lists the labels it wants.</p>
+<h3 id="from_binary"><a href="#from_binary">fn from_binary</a></h3>
+<pre>pub fn from_binary[E: <a href="#Decode">Decode</a>](t: <a href="#Tree">Tree</a>, n: size, input: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#Option">Option</a>[(E, string, E)], <a href="#Error">Error</a>]</pre>
+<p>For a node that %prec made for an operator, the left operand, the
+operator&#39;s text and the right operand, each operand decoded as E;
+None for a node that holds an operand alone, which E decodes in its
+own way. An AST holds its operands behind a ref, which decode cannot
+make, so E&#39;s decode_peg is written by hand around this:</p>
+<pre><code>fn Expr.decode_peg(t: peg.Tree, n: size, input: string) -&gt; Result[Expr, peg.Error] {
+    if let Some((l, op, r)) = peg.from_binary[Expr](t, n, input)? { return Ok(Binary(left: ref l, op: op, right: ref r)) }
+    return Ok(Operand(peg.from_choice[Operand](t, n, input)?))
+}</code></pre>
 <h3 id="check"><a href="#check">fn check</a></h3>
 <pre>pub fn check[T: fields[string | bool | <a href="#Decode">Decode</a> | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#List">List</a>[string] | <a href="prelude.html#Option">Option</a>[E: <a href="#Decode">Decode</a>] | <a href="prelude.html#List">List</a>[E: <a href="#Decode">Decode</a>]]](g: <a href="#Grammar">Grammar</a>, rule: string) -&gt; bool</pre>
 <p>True when each field of the struct T reads a label that the rule
@@ -259,7 +287,9 @@ bounded time and memory.</p>
     // private fields omitted
 }</pre>
 <p>A successful parse. Nodes are numbered from 0, in the order they
-open; the root, 0, is the start rule&#39;s node and spans the input.</p>
+open, but for the left operand of a %prec operator, numbered when
+the operator matches; the root, 0, is the start rule&#39;s node and
+spans the input.</p>
 <h4 id="Tree.root"><a href="#Tree.root">fn (Tree) root</a></h4>
 <div class="method">
 <pre>pub fn (t: <a href="#Tree">Tree</a>) root() -&gt; size</pre>

@@ -2999,7 +2999,15 @@ is a build error; check[T] and check_choice[T], which panic when a
 field of T reads a label the rule does not give, or takes it a number
 of times the rule does not, or a variant has no alternative labelled
 with its name, so that <code>const _ = peg.check[T](g, "Rule")</code> holds the
-types to the grammar at build time; docs/parsers.md);
+types to the grammar at build time; <code>%prec(Operand; ops; ops...)</code>, binary
+operators by precedence, loosest level first, a level associating
+right when it starts with <code>right</code>, each operator a node of the rule
+with children labelled left, op and right, and the operand's own
+children when no operator applies, refused when the operand or an
+operator can match nothing, when an operator follows one that starts
+it in its level or is given twice; from_binary[E], an operator's node
+as its left operand, the operator's text and its right operand;
+docs/parsers.md);
 <code>io</code> (Error, the Reader
 and Writer interfaces, BufReader with read_line, read_until, which
 stops at a length, and read_all, BufWriter that flushes when dropped,

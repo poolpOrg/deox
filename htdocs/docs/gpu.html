@@ -34,9 +34,9 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>gpu.md</b></nav>
 <main>
 <h1 id="gpu-compute-a-design-sketch"><a href="#gpu-compute-a-design-sketch">GPU compute: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. Steps 1 to 7 of "How it would be
+<p>Status: a sketch, not a decision. Steps 1 to 8 of "How it would be
 built" are done, and their <em>Done</em> paragraphs say what was built and
-how it is tested; the rest is not implemented. It is written to find out whether a deoxlang program can use
+how it is tested; step 9 is deferred. It is written to find out whether a deoxlang program can use
 the GPU, first by driving one through the FFI and then by writing its
 kernels in deoxlang, and whether those kernels can keep what SPEC §1
 promises: no undefined behaviour, no data race, checks that cannot be
@@ -620,13 +620,46 @@ with barriers is slow, a task an invocation: 2 seconds at 256 by</p>
 <li>It is the reference, not a fallback to time.</li>
 </ol>
 </li>
-<li><strong>macOS through MoltenVK.</strong> Whatever MoltenVK's translation to Metal
+<li>
+<p><strong>macOS through MoltenVK.</strong> Whatever MoltenVK's translation to Metal
 needs, and whether <code>NoContraction</code> survives it. Test: steps 4 to 7
-on the macOS job when MoltenVK is installed.</li>
-<li><strong>CUDA.</strong> The LLVM backend's IR for a kernel with the
+on the macOS job when MoltenVK is installed.</p>
+<p><em>Done.</em> MoltenVK needed two extensions, both enabled by <code>open</code> when
+they are offered:</p>
+<ul>
+<li><code>VK_KHR_portability_enumeration</code> on the instance, with its flag,
+without which a current loader does not list MoltenVK;</li>
+<li><code>VK_KHR_portability_subset</code> on the device, which a portability
+driver's device is created with.</li>
+</ul>
+<p><code>target.LibraryFlags</code> finds Homebrew's <code>vulkan-loader</code> on macOS as
+it does <code>openssl@3</code>. <code>NoContraction</code> survives the translation to
+Metal. std/gpu's <code>a_float_kernel_rounds_each_operation</code> runs
+<code>a * b + c</code> on f32s, with one triple whose fused result (2^-24)
+differs from the twice-rounded one (0) and 4096 more. On MoltenVK,
+as on RADV, every result is <code>gpu.cpu()</code>'s, bit for bit.</p>
+<p>Metal has no f64, so a kernel on f64s is the <code>Error</code> it is on any
+device without <code>shaderFloat64</code>. The fast forms' test leaves its f64
+half to such a device, and gpugen's float and vector programs,
+which compute on f64, are not run on macOS.</p>
+<p>The macOS job installs <code>molten-vk</code> and <code>vulkan-loader</code>. It runs
+std/gpu's tests, which it no longer allows to be skipped, and the
+integer and workgroup programs of internal/gpugen/testdata. All
+passed on macOS 15 (run 46290621556), so steps 4 to 7 run on Metal,
+barriers and shared memory included.</p>
+</li>
+</ol>
+<ol>
+<li>
+<p><strong>CUDA.</strong> The LLVM backend's IR for a kernel with the
 <code>nvptx64-nvidia-cuda</code> triple, through an upstream clang, and the
 driver API's <code>cuModuleLoadData</code>, for the cards where Vulkan is
-slower. Only when a user needs it; nothing in CI can run it.</li>
+slower. Only when a user needs it; nothing in CI can run it.</p>
+<p><em>Deferred.</em> Only when a user needs it: there is no CUDA hardware in
+CI, or on the machines the steps were built on, to run a kernel.
+The user decided on #78 to close the issue with steps 1 to 8 and
+this one left for when a program asks for it.</p>
+</li>
 </ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>
