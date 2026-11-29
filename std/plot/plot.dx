@@ -85,7 +85,7 @@ pub fn (e: Error) message() -> string {
         LogAxis(axis, series, index) => f"plot.Chart.{axis}_log: series \"{series}\" has a value at or below 0 at index {index}, which a log axis cannot show; drop the values at or below zero, or keep the axis linear"
         Empty(why)                   => why.copy()
         Invalid(why)                 => why.copy()
-        Extension(path)              => f"plot.Chart.write: {path}: plot writes .svg"
+        Extension(path)              => f"plot.Chart.write: {path}: plot writes .svg and .png"
         Write(path, why)             => f"plot.Chart.write: {path}: {why}"
     }
 }
@@ -341,6 +341,14 @@ pub fn (c: Chart) format() -> string {
 /// The chart as an SVG 1.1 document, or why it cannot be drawn.
 pub fn (c: Chart) svg() -> Result[string, Error] {
     return render(c)
+}
+
+/// The chart as a PNG: 8-bit RGB, the SVG's pixels, drawn by plot
+/// itself so that the bytes depend on the chart alone.
+pub fn (c: Chart) png() -> Result[string, Error] {
+    let svg = render(c)?
+    let img = rasterize(svg, c.w, c.h)
+    return Ok(encode_png(img.w, img.h, img.pix))
 }
 
 /// The chart as Jupyter's display data: the SVG under image/svg+xml,
