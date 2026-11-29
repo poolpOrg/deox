@@ -108,6 +108,7 @@ value at a time, so that a null&#39;s slot, which holds zero and may
 overflow (0 - i64.min), is skipped and the first row that does is
 found. Validity is combined a word at a time, and a column with no
 nulls carries no bitmap.</p>
+<p>Frames from Parquet files, through encoding/parquet.</p>
 <p>Frames from structs and back, a column for each field, by code the
 compiler unrolls for each struct (docs/reflection.md). The package
 overview says what a field may be.</p>
@@ -124,6 +125,8 @@ overview says what a field may be.</p>
 <li><a href="#lit_bool"><code>pub fn lit_bool(x: bool) -&gt; Expr</code></a></li>
 <li><a href="#lit_dec"><code>pub fn lit_dec(text: string) -&gt; Result[Expr, decimal.Error]</code></a></li>
 <li><a href="#when"><code>pub fn when(mask: Expr) -&gt; When</code></a></li>
+<li><a href="#read_parquet"><code>pub fn read_parquet[R: io.ReaderAt](src: own R, size: u64) -&gt; Result[Frame, Error]</code></a></li>
+<li><a href="#read_parquet_columns"><code>pub fn read_parquet_columns[R: io.ReaderAt](src: own R, size: u64, columns: []string) -&gt; Result[Frame, Error]</code></a></li>
 <li><a href="#from_rows"><code>pub fn from_rows[T: fields[int | i64 | i32 | i16 | i8 | f64 | f32 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[i32] | Option[i16] | Option[i8] | Option[f64] | Option[f32] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]](rows: []T) -&gt; Result[Frame, Error]</code></a></li>
 <li><a href="#schema"><code>pub fn schema[T: fields[int | i64 | i32 | i16 | i8 | f64 | f32 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[i32] | Option[i16] | Option[i8] | Option[f64] | Option[f32] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]]() -&gt; List[Field]</code></a></li>
 <li><a href="#Type"><code>pub enum Type { ... }</code></a>
@@ -283,6 +286,19 @@ decimal[38,2].</p>
 <h3 id="when"><a href="#when">fn when</a></h3>
 <pre>pub fn when(mask: <a href="#Expr">Expr</a>) -&gt; <a href="#When">When</a></pre>
 <p>a where mask is true and b where it is false or null.</p>
+<h3 id="read_parquet"><a href="#read_parquet">fn read_parquet</a></h3>
+<pre>pub fn read_parquet[R: <a href="io.html#ReaderAt">io.ReaderAt</a>](src: own R, size: u64) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Frame">Frame</a>, <a href="#Error">Error</a>]</pre>
+<p>The frame of every column of the Parquet file of size bytes that
+src reads. A column of a Parquet type maps to: BOOLEAN to Bool, the
+integers to I64, FLOAT and DOUBLE to F64, strings and bytes to Str,
+a DECIMAL of up to 38 digits to Dec at its scale, and DATE,
+TIMESTAMP and INT96 to Time, a timestamp not adjusted to UTC read
+as if it were. A nested column is Unreadable, naming it; pick the
+others with read_parquet_columns.</p>
+<h3 id="read_parquet_columns"><a href="#read_parquet_columns">fn read_parquet_columns</a></h3>
+<pre>pub fn read_parquet_columns[R: <a href="io.html#ReaderAt">io.ReaderAt</a>](src: own R, size: u64, columns: []string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Frame">Frame</a>, <a href="#Error">Error</a>]</pre>
+<p>The frame of the columns named, in that order, of a Parquet file:
+only their chunks are read.</p>
 <h3 id="from_rows"><a href="#from_rows">fn from_rows</a></h3>
 <pre>pub fn from_rows[T: fields[int | i64 | i32 | i16 | i8 | f64 | f32 | bool | string | decimal.Decimal | time.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[i32] | <a href="prelude.html#Option">Option</a>[i16] | <a href="prelude.html#Option">Option</a>[i8] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[f32] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#Option">Option</a>[decimal.Decimal] | <a href="prelude.html#Option">Option</a>[time.Date]]](rows: []T) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Frame">Frame</a>, <a href="#Error">Error</a>]</pre>
 <p>The frame of rows, a column for each field of T that is not tagged

@@ -1530,14 +1530,20 @@ is two roundings, as for any float. A 16-bit float is two bytes,
 aligned at two. It is not yet a <code>Simd</code> lane, nor passed to or from C
 by value: <code>f16.to_bits(x)</code> is.</li>
 <li>**<code>int</code>** and **<code>uint</code>**: the default arithmetic integers, always 64 bits.
-All supported targets are 64-bit, so there is no platform-sized ambiguity
-to model. <code>int</code> is a distinct type, not an alias of <code>i64</code>, so that it means
+<code>int</code> is a distinct type, not an alias of <code>i64</code>, so that it means
 "an ordinary number" and never "exactly this C type".</li>
 <li>**<code>size</code>**: unsigned 64-bit, distinct. The type of every length, capacity,
 index, and allocation size. Equivalent of <code>size_t</code>.</li>
 <li>**<code>offset</code>**: signed 64-bit, distinct. File offsets, seek positions,
 pointer differences, anything relative that may be negative. Equivalent of
-<code>off_t</code> and <code>ptrdiff_t</code>, both 64-bit on all targets. It is the signed
+<code>off_t</code> and <code>ptrdiff_t</code>.</li>
+<li><strong>The three are 64 bits on every target</strong>, a 32-bit one included
+(wasm32 now, the 32-bit machines of docs/targets.md after it), so that a
+program means the same everywhere: an overflow that traps on one target
+traps on all, a constant that fits fits everywhere. A pointer, a handle
+and a C function pointer are the target's pointer width in memory; a
+length of anything in memory fits a <code>size</code> whatever the width, and a
+<code>size</code> above the address space is an allocation that fails. It is the signed
 partner of <code>size</code>: it compares with one, indexes and slices as one
 does (a negative offset is out of range), and moves one,
 <code>pos + delta</code> being a <code>size</code> (§4.3).</li>
@@ -1553,7 +1559,11 @@ static data. A type declared over a number has them too
 (<code>Port.max</code>).</li>
 <li>C's own integer types (<code>c_int</code>, <code>c_long</code>, <code>c_char</code>, <code>c_ssize_t</code>, ...) exist
 only under C names in the FFI package, so a foreign signature reads like
-its header. There is no signed-size type in safe code: a call that returns
+its header. <code>c_size_t</code>, <code>c_ssize_t</code>, <code>c_ptrdiff_t</code>, <code>c_intptr_t</code> and
+<code>c_uintptr_t</code> are the pointer's width: <code>size</code> and <code>offset</code> on a 64-bit
+target, <code>u32</code> and <code>i32</code> on wasm32, as <code>c_long</code> is 32 bits on Windows
+and wasm32. A binding is written against them, and a <code>size</code> passed to
+C is converted with <code>as</code>, which traps where it does not fit. There is no signed-size type in safe code: a call that returns
 a count or fails returns a <code>Result</code>, not minus one.</li>
 </ul>
 <h3 id="42-literals"><a href="#42-literals">4.2 Literals</a></h3>
@@ -2655,9 +2665,14 @@ has run, so a store made by one is never kept past the variable's own.
 A <code>let</code> whose initialiser calls functions is computed by the compiler
 when what it reaches is pure and it is given constants
 (docs/consteval.md): integer arithmetic of every width, the 128-bit
-types included, with the traps of §4.3 and its named forms, <code>bool</code>, <code>rune</code>, <code>f32</code> and <code>f64</code>,
-and arrays, tuples, structs and enums of them, through loops,
-matches, methods and generic functions. A float is computed with the
+types included, with the traps of §4.3 and its named forms,
+<code>bool</code>, <code>rune</code>, <code>f32</code> and <code>f64</code>, strings, <code>strbuf</code>, <code>List[T]</code>,
+<code>Map[K, V]</code> and <code>ref T</code>, and arrays, tuples, structs and enums of
+them, through loops, matches, methods and generic functions. A
+string, a list or a <code>ref</code> in the result is frozen as an immortal
+object, never counted nor freed; a <code>Map</code> may be used while the value
+is computed, but not iterated over and not kept in the result, since
+its layout and its order are those of the process's hash key (§8.2). A float is computed with the
 operations §4.3 calls exact, each rounded to its type as the target
 rounds it and none fused, so the value is the bits the program would
 compute at start-up; the inexact functions of <code>math</code> are never
@@ -2668,8 +2683,8 @@ default, and copied, but not operated on: its operators are not the
 public ones (§4.6). Its value is static data as above, the same on every
 target. Anything else the evaluation reaches (a builtin, a foreign
 function, a package-level <code>mut</code>, a value that is not itself a
-constant, an inexact function of <code>math</code>, a 16-bit float, a string,
-an operator on a secret), a trap, or more than ten million steps
+constant, an inexact function of <code>math</code>, a 16-bit float, a <code>Map</code> in
+the result or iterated over, an operator on a secret), a trap, or more than ten million steps
 of evaluation leaves the value to its initialiser, which computes it
 at start-up, and traps there if it traps: the compiler changes when
 the value is computed, never what it is.
@@ -2683,8 +2698,9 @@ trap (an overflow, an index out of bounds, an <code>assert</code> that fails or
 a <code>panic</code>, with its message when it is a literal), something only the
 running program can do (a builtin that reaches the system or the
 process, a foreign function, a package-level <code>let mut</code>, an inexact
-function of <code>math</code>), or what the evaluator does not compute yet
-(16-bit floats, strings, most builtins). Its
+function of <code>math</code>, a <code>Map</code> in the result or iterated over), or what
+the evaluator does not compute yet (16-bit floats, closures, most
+builtins). Its
 budget is a hundred million steps, which <code>@steps(n)</code> before it
 replaces (SYNTAX.md §16), so that what a package means depends on its
 sources and on no flag; a <code>let</code> it reads is evaluated on a <code>let</code>'s
@@ -3051,7 +3067,12 @@ nulls skipped; <code>join</code> on key columns, <code>Inner</code>, <code>Left<
 <code>Anti</code>, the rows in this frame's order and a null key matching
 nothing; <code>read_csv</code> with a schema, <code>read_csv_infer</code>, which reads a
 number with a point as a decimal and never a float, and <code>to_csv</code> and
-<code>write_csv</code>, floats written to read back to the last bit); <code>protobuf</code> (protocol buffers: a wire Writer and Reader a
+<code>write_csv</code>, floats written to read back to the last bit;
+<code>read_parquet</code>); <code>parquet</code> (flat Parquet files read from an
+io.ReaderAt a column at a time, every type and logical type, PLAIN and
+dictionary values in data pages v1 and v2, under no codec, SNAPPY,
+GZIP, ZSTD or LZ4, the footer read by a bounded Thrift reader and
+every offset checked against the file); <code>protobuf</code> (protocol buffers: a wire Writer and Reader a
 field at a time, and a struct as a message through <code>fields[T]</code>, each
 field numbered by its proto tag, <code>@tag("proto", "3,zigzag")</code>, with
 <code>zigzag</code>, <code>fixed</code> and <code>unpacked</code> saying what the type does not; a

@@ -34,7 +34,7 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>dataframes.md</b></nav>
 <main>
 <h1 id="dataframes-a-design-sketch"><a href="#dataframes-a-design-sketch">Dataframes: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. Steps 1 to 8 of "How it would be
+<p>Status: a sketch, not a decision. Steps 1 to 9 of "How it would be
 built" are done; their <em>Done</em> paragraphs say what was built and how it
 is tested. It is written to find out whether deoxlang can offer columnar
 tables, in the spirit of Polars rather than pandas, whose columns are
@@ -663,11 +663,50 @@ on the machines the tests run on, so there is no comparison with
 it; step 9's files written by pyarrow are the check against another
 encoder.</p>
 </li>
-<li>**<code>encoding/parquet</code>, reading,** and <code>frame.read_parquet</code>. Test:
+<li>
+<p>**<code>encoding/parquet</code>, reading,** and <code>frame.read_parquet</code>. Test:
 files written by pyarrow for every type, encoding and codec above,
 kept in testdata with the script that made them; a nested schema
 refused by name; a fuzzed footer that ends in an error, never a
-panic.</li>
+panic.</p>
+<p><em>Done.</em> std/encoding/parquet reads a file from an <code>io.ReaderAt</code>
+and its size: <code>open</code> reads the footer, checks every row group and
+column chunk against the file, and lists the columns with their
+<code>Kind</code>, a nested one marked and refused by name when it is read;
+<code>read_column</code> reads that column's chunks only, every row group of
+it, as a <code>Chunk</code>: a slot for each row, the validity, and <code>Values</code>
+of bools, <code>i64</code>s (INT96, dates and timestamps as stored, decimals
+on integers as coefficients), <code>f64</code>s, bytes and their offsets, or
+<code>i128</code> coefficients of decimals on bytes. The footer and the page
+headers are read by a Thrift compact reader of its own that builds
+a tree, nests at most 32 deep and allows no list longer than the
+bytes left. A logical type that its physical type cannot hold is
+refused, as is a chunk whose value count is not its row group's
+rows; pages decompress to exactly the size they state, at most
+1 GiB, under no codec, SNAPPY (step 8), GZIP, ZSTD, LZ4_RAW and the
+old LZ4 in Hadoop's frames or bare. Values are PLAIN, from a
+dictionary, or booleans in RLE as data pages v2 write them; the
+DELTA encodings and BYTE_STREAM_SPLIT are refused by name.
+<code>frame.read_parquet(src, size)</code> and <code>read_parquet_columns(src,
+size, columns)</code> map the kinds to the column types: integers to
+<code>I64</code>, floats to <code>F64</code>, strings and bytes to <code>Str</code>, a decimal of up
+to 38 digits to <code>Dec</code> at its scale, dates, timestamps and INT96 to
+<code>Time</code>, a timestamp not adjusted to UTC read as if it were.
+scripts/parquet_files.py writes the test files with pyarrow: one
+table of every type, nulls in each optional column, under each of
+the five codecs and both page versions with a dictionary, and
+plain under both versions, several pages and two row groups each,
+with values.txt, what each holds; INT96 instants; a nested column;
+and for frame, a small table of each type. Tested by
+parquet_test.dx: every value of every column of the twelve files
+against values.txt, floats to the bit; each column's kind; INT96;
+the nested column refused and its neighbour read; broken files,
+every byte of a footer changed in turn, bytes of the pages changed,
+files cut short, all errors and never a panic; and two fuzz targets,
+<code>footer_never_panics</code> and <code>file_never_panics</code>; and by frame's
+parquet_test.dx, the small table read back into a struct, two
+columns by name, and the errors; under both backends.</p>
+</li>
 <li><strong>Parquet writing</strong> and <code>frame.write_parquet</code>. Test: a round trip,
 and pyarrow reading what was written, skipped under <code>-short</code>.</li>
 </ol>

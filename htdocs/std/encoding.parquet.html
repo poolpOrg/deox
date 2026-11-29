@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>encoding/parquet · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../for-you.html">Your job</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package parquet</h1>
+<p><code>import &quot;encoding/parquet&quot;</code></p>
+<p>Parquet, the columnar file format of Spark, pyarrow, DuckDB and
+Polars: reading flat files, a column at a time.</p>
+<pre><code>let mut f = parquet.open(os.open(&#34;trades.parquet&#34;)?, size)?
+for c in f.columns() { print(f&#34;{c.name} {c.kind}&#34;) }
+let qty = f.read_column(&#34;qty&#34;)?</code></pre>
+<p>A file is read from an io.ReaderAt: the footer first, then only the
+column chunks asked for. A schema is flat: each column REQUIRED or
+OPTIONAL. A nested column, a list or a group, is listed and refused
+by name when it is read. The types are BOOLEAN, INT32, INT64, FLOAT,
+DOUBLE, BYTE_ARRAY, FIXED_LEN_BYTE_ARRAY and the old INT96
+timestamps, with the logical types STRING, DECIMAL (on INT32, INT64,
+BYTE_ARRAY and FIXED_LEN_BYTE_ARRAY), DATE and TIMESTAMP. Values are
+PLAIN or in a dictionary (PLAIN_DICTIONARY, RLE_DICTIONARY), levels
+in the RLE and bit-packed hybrid, in data pages v1 and v2, under no
+codec, SNAPPY, GZIP, ZSTD or LZ4_RAW.</p>
+<p>Nothing here trusts the file: the footer is read by a bounded reader,
+every offset and length is checked against the file and the chunk it
+is in, a page decompresses to the size it states or is an error, and
+an error names the byte at fault.</p>
+<p>The pages of a column chunk: their headers, their codecs, the levels
+that say which rows are null, and the values, plain or by a
+dictionary.</p>
+<p>Thrift&#39;s compact protocol, read into a tree, for the footer and the
+page headers. The reader is bounded: it nests at most max_depth
+structs and lists deep, no list claims more elements than bytes are
+left, and every read checks the end, so that no input makes it
+recurse or allocate past its size.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#open"><code>pub fn open[R: io.ReaderAt](src: own R, size: u64) -&gt; Result[File[R], Error]</code></a></li>
+<li><a href="#Error"><code>pub enum Error { ... }</code></a>
+<ul>
+<li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
+</ul>
+</li>
+<li><a href="#Kind"><code>pub enum Kind { ... }</code></a></li>
+<li><a href="#Column"><code>pub struct Column { ... }</code></a></li>
+<li><a href="#Values"><code>pub enum Values { ... }</code></a></li>
+<li><a href="#Chunk"><code>pub struct Chunk { ... }</code></a></li>
+<li><a href="#File"><code>pub struct File[R: io.ReaderAt] { ... }</code></a>
+<ul>
+<li><a href="#File.num_rows"><code>pub fn (f: File[R]) num_rows() -&gt; i64</code></a></li>
+<li><a href="#File.columns"><code>pub fn (f: File[R]) columns() -&gt; borrow List[Column]</code></a></li>
+<li><a href="#File.read_column"><code>pub fn (f: File[R]) read_column(name: string) -&gt; Result[Chunk, Error]</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Functions</h2>
+<h3 id="open"><a href="#open">fn open</a></h3>
+<pre>pub fn open[R: <a href="io.html#ReaderAt">io.ReaderAt</a>](src: own R, size: u64) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#File">File</a>[R], <a href="#Error">Error</a>]</pre>
+<p>The file of size bytes that src reads: its footer is read and
+checked, and nothing else yet.</p>
+<h2>Types</h2>
+<h3 id="Error"><a href="#Error">enum Error</a></h3>
+<pre>pub enum Error {
+    /// The file breaks the format at about byte at: why says how.
+    Corrupt(at: size, why: string)
+    /// The file uses what is not read here: why names it.
+    Unsupported(why: string)
+    /// The file has no column name; columns lists those it has.
+    NoColumn(name: string, columns: string)
+    /// The source failed.
+    Io(err: <a href="io.html#Error">io.Error</a>)
+}</pre>
+<p>Why a file could not be read.</p>
+<h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
+<p>The error as one line starting with &#34;parquet: &#34;.</p>
+</div>
+<h3 id="Kind"><a href="#Kind">enum Kind</a></h3>
+<pre>pub enum Kind {
+    /// BOOLEAN.
+    Bool
+    /// INT32, or a narrower INTEGER on it; unsigned when not signed.
+    Int32(signed: bool)
+    /// INT64; unsigned when not signed.
+    Int64(signed: bool)
+    /// FLOAT.
+    Float
+    /// DOUBLE.
+    Double
+    /// BYTE_ARRAY as STRING.
+    Text
+    /// BYTE_ARRAY, or FIXED_LEN_BYTE_ARRAY of width bytes.
+    Bytes
+    /// DECIMAL: an integer of precision digits, scale of them after
+    /// the point.
+    Decimal(precision: u32, scale: u32)
+    /// DATE: days since 1970.
+    Date
+    /// TIMESTAMP: units since 1970, unit nanoseconds each; utc when
+    /// the file says the instants are adjusted to UTC.
+    Timestamp(unit: i64, utc: bool)
+    /// INT96: an instant as old Spark and Impala wrote it.
+    Int96
+}</pre>
+<p>What a column&#39;s values are.</p>
+<h3 id="Column"><a href="#Column">struct Column</a></h3>
+<pre>pub struct Column {
+    /// Its name.
+    pub name: string
+    /// What its values are.
+    pub kind: <a href="#Kind">Kind</a>
+    /// Whether a value may be null.
+    pub optional: bool
+    /// Whether it is a list or a group, which is not read.
+    pub nested: bool
+    // private fields omitted
+}</pre>
+<p>A column of the file&#39;s schema.</p>
+<h3 id="Values"><a href="#Values">enum Values</a></h3>
+<pre>pub enum Values {
+    /// Of a Bool column.
+    Bools(xs: <a href="prelude.html#List">List</a>[bool])
+    /// Of Int32, Int64, Date, Timestamp and Int96 columns, the last as
+    /// nanoseconds since 1970; of a Decimal on INT32 or INT64, its
+    /// coefficients.
+    Ints(xs: <a href="prelude.html#List">List</a>[i64])
+    /// Of Float and Double columns.
+    Floats(xs: <a href="prelude.html#List">List</a>[f64])
+    /// Of Text and Bytes columns: value i is text[offsets[i]..offsets[i + 1]].
+    Text(text: string, offsets: <a href="prelude.html#List">List</a>[u32])
+    /// Of a Decimal on bytes: its coefficients.
+    Wide(xs: <a href="prelude.html#List">List</a>[i128])
+}</pre>
+<p>The values of a column, a slot for each row, a null&#39;s slot zero.</p>
+<h3 id="Chunk"><a href="#Chunk">struct Chunk</a></h3>
+<pre>pub struct Chunk {
+    /// The column.
+    pub column: <a href="#Column">Column</a>
+    /// For each row, whether it holds a value; empty when every row
+    /// does.
+    pub valid: <a href="prelude.html#List">List</a>[bool]
+    /// The number of nulls.
+    pub nulls: size
+    /// The values.
+    pub values: <a href="#Values">Values</a>
+}</pre>
+<p>A column read whole.</p>
+<h3 id="File"><a href="#File">struct File</a></h3>
+<pre>pub struct File[R: <a href="io.html#ReaderAt">io.ReaderAt</a>] {
+    // private fields omitted
+}</pre>
+<p>An open file: its schema and where its column chunks are.</p>
+<h4 id="File.num_rows"><a href="#File.num_rows">fn (File) num_rows</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#File">File</a>[R]) num_rows() -&gt; i64</pre>
+<p>The number of rows.</p>
+</div>
+<h4 id="File.columns"><a href="#File.columns">fn (File) columns</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#File">File</a>[R]) columns() -&gt; borrow <a href="prelude.html#List">List</a>[<a href="#Column">Column</a>]</pre>
+<p>The columns, in the schema&#39;s order.</p>
+</div>
+<h4 id="File.read_column"><a href="#File.read_column">fn (File) read_column</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#File">File</a>[R]) read_column(name: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Chunk">Chunk</a>, <a href="#Error">Error</a>]</pre>
+<p>The column named name, every row group of it.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>
