@@ -150,6 +150,7 @@ func (c *Checker) checkCpuAttr(f *ast.File, d *ast.FuncDecl, fo *types.Func) {
 			ok = false
 			continue
 		}
+		c.info.Types[lit] = types.Typ[types.String] // for hover
 		name := strings.Trim(lit.Lit, `"`)
 		bit := cpuBit(name)
 		switch {

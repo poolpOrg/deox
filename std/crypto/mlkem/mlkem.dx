@@ -42,7 +42,9 @@
 // in this package: compression is Barrett's multiplication and a
 // shift rather than a division by q, and decapsulation picks its
 // result with `subtle.choose_secret` on the mask that
-// `subtle.equal_secrets` gives for the two ciphertexts. The matrix and
+// `subtle.equal_secrets` gives for the two ciphertexts, and
+// `decapsulation_takes_the_same_time`, a `@ct_test`, measures it for
+// ciphertexts as made and tampered with. The matrix and
 // the encapsulation key are public, and sampling the matrix from its
 // seed rejects candidates by branches on public bytes. A secret is
 // made public at three places, the package's only `declassify` calls:

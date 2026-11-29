@@ -893,8 +893,19 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "return dx_rt_local_offset(p_unix);"
 	case "math..abs":
 		body = "return fabs(p_x);"
-	case "math..pow", "math..fmin", "math..fmax":
+	case "math..pow":
 		body = fmt.Sprintf("return %s(p_x, p_y);", fn.Name())
+	case "math..fmin", "math..fmax":
+		// Written out rather than the C library's, which may return
+		// either zero of two: a NaN gives way to the other operand, and
+		// -0 is the smaller zero, as the compiler computes it
+		// (checker.EvalMath) and as laneMinMax does.
+		pick, other := "p_x", "p_y"
+		cmp := "<"
+		if fn.Name() == "fmax" {
+			pick, other, cmp = "p_y", "p_x", ">"
+		}
+		body = fmt.Sprintf("if (p_x != p_x) return p_y;\n\tif (p_y != p_y) return p_x;\n\tif (p_x == p_y) {\n\t\tunion { dx_f64 f; dx_u64 u; } b_ = { p_x };\n\t\treturn (b_.u >> 63) ? %s : %s;\n\t}\n\treturn p_x %s p_y ? p_x : p_y;", pick, other, cmp)
 	case "math..atan2":
 		body = "return atan2(p_y, p_x);"
 	case "math..nan":

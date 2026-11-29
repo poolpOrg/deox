@@ -936,6 +936,13 @@ func (c *Checker) ident(e *ast.Ident, want types.Type) *operand {
 	c.info.Uses[e] = obj
 	switch o := obj.(type) {
 	case *types.Var:
+		if o.Type == nil && c.lens != nil && len(c.lens.stack) > 0 {
+			// A body checked early for a const that is a length reads a
+			// value its own pass has not reached (evallen.go).
+			if vd, p := c.valueDeclOf(o); vd != nil {
+				c.ensureValue(p, vd)
+			}
+		}
 		if o.Type == nil {
 			c.errorf(e.At, "%s is used before its declaration is complete", e.Name)
 			return c.invalidOp(e.At)
@@ -2683,6 +2690,7 @@ func (c *Checker) typeArg(ix ast.Expr) types.Type {
 			if !ok {
 				c.errorf(a.Pos(), "the constant %s is not a size", a.Lit)
 			}
+			c.info.Types[a] = types.Typ[types.Size] // for hover
 			return &types.ConstValue{Val: v}
 		}
 		c.errorf(a.Pos(), "a type argument must be a type or an integer constant")
@@ -5077,11 +5085,12 @@ func (c *Checker) arrayLit(e *ast.ArrayLit, want types.Type) *operand {
 	var elem types.Type
 	var length int64 = -1
 	var lenParam *types.TypeParam
+	var pending *types.PendingLen
 	if e.Type != nil {
 		t := c.typeOf(e.Type, c.fn.scope)
 		switch u := t.(type) {
 		case *types.Array:
-			elem, length, lenParam = u.Elem, u.Len, u.LenParam
+			elem, length, lenParam, pending = u.Elem, u.Len, u.LenParam, u.Pending
 		case *types.Slice:
 			c.errorf(e.At, "a slice is a borrow and cannot be built from a literal; use an array or a List")
 			return c.invalidOp(e.At)
@@ -5170,6 +5179,13 @@ func (c *Checker) arrayLit(e *ast.ArrayLit, want types.Type) *operand {
 	}
 	if length < 0 {
 		length = int64(len(e.Elems))
+	}
+	if pending != nil {
+		// A length still being computed: only in the cycle that a
+		// length's const reports (evallen.go).
+		a := &types.Array{Elem: elem, Pending: pending}
+		pending.Arrays = append(pending.Arrays, a)
+		return &operand{mode: value, typ: a, pos: e.At}
 	}
 	if e.Type == nil {
 		return &operand{mode: value, typ: literalType(want, &types.Array{Len: length, Elem: elem}), pos: e.At}
