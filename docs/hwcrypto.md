@@ -537,7 +537,12 @@ unit until then.
    blocks overlap. The round keys are the portable key schedule's
    words as blocks, and the decryption's are those of the equivalent
    inverse cipher (FIPS 197 §5.3.5), the middle ones through
-   `aesimc`, both made at `new` and only where `cpu.aes()` holds.
+   `aesimc`, both made at `new` and only where `cpu.aes()` holds, and
+   kept on the heap behind an `Option[ref Keys]`: a Cipher is held in
+   a task's frame and in those of what holds it (aesgcm's, QUIC's
+   keys), and 480 bytes more in each overflowed QUIC's connection
+   task, which `TestQuicInterop` found; `new`'s frame is smaller than
+   before the step.
    Since std/crypto/aes is written over secrets (docs/secrets.md,
    step 7) and a vector holds no secrets yet, the words go through a
    `declassify` where they enter the lanes, as chacha20's state does,

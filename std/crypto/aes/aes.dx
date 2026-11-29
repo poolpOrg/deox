@@ -507,8 +507,15 @@ pub struct Cipher {
     // bit repeated for the four blocks of a state.
     sk: [120]Secret[u64]
     // The round keys as blocks, for the CPU's instructions where it has
-    // them (aes_amd64.dx, aes_arm64.dx), and those of the equivalent
-    // inverse cipher, the middle ones through InvMixColumns.
+    // them (aes_amd64.dx, aes_arm64.dx), and None where it has not. They
+    // are on the heap: a Cipher is often held in a task's frame, and
+    // in the frames of what holds it, which they would grow by a third.
+    hw: Option[ref Keys]
+}
+
+// The round keys as blocks, and those of the equivalent inverse
+// cipher, the middle ones through InvMixColumns.
+struct Keys {
     rk: [15]Simd[u8, 16]
     dk: [15]Simd[u8, 16]
 }
@@ -544,31 +551,38 @@ pub fn new(key: string) -> Result[Cipher, Error] {
             k += 1
         }
     }
+    // Filled where it is, rather than copied from a literal.
+    let mut c = Cipher()
+    c.rounds = rounds
     // Each round key, as a state of four equal blocks.
-    let mut sk = [120]Secret[u64]{}
     for r in 0..rounds + 1 {
         let mut q = [8]Secret[u64]{}
         let mut four = [16]Secret[u32]{}
         for i in 0..16 as size { four[i] = w[4 * r + i % 4] }
         load(&q, four)
-        for i in 0..8 as size { sk[8 * r + i] = q[i] }
+        for i in 0..8 as size { c.sk[8 * r + i] = q[i] }
     }
     // The round keys as blocks, where the CPU has the instructions. A
     // vector holds no secrets yet (docs/secrets.md, open questions), so
     // the words leave the secrets where they enter the lanes, as
     // chacha20's state does, and these copies are not wiped.
-    let mut rk = [15]Simd[u8, 16]{}
-    let mut dk = [15]Simd[u8, 16]{}
     if hw() {
-        let mut four = [4]u32{}
-        for r in 0..rounds + 1 {
-            for i in 0..4 as size { four[i] = declassify(w[4 * r + i]) }
-            let v: Simd[u32, 4] = [four[0], four[1], four[2], four[3]]
-            rk[r] = Simd[u8, 16].from_bits(v)
-        }
-        dk = hw_keys(rk, rounds)
+        c.hw = Some(block_keys(w, rounds))
     }
-    return Ok(Cipher{ rounds: rounds, sk: sk, rk: rk, dk: dk })
+    return Ok(c)
+}
+
+// The round keys as blocks, on the heap, from the key schedule's words.
+fn block_keys(w: [60]Secret[u32], rounds: size) -> ref Keys {
+    let mut k = Keys()
+    let mut four = [4]u32{}
+    for r in 0..rounds + 1 {
+        for i in 0..4 as size { four[i] = declassify(w[4 * r + i]) }
+        let v: Simd[u32, 4] = [four[0], four[1], four[2], four[3]]
+        k.rk[r] = Simd[u8, 16].from_bits(v)
+    }
+    hw_keys(&k, rounds)
+    return ref k
 }
 
 // Encrypts the four blocks of a bitsliced state.
