@@ -63,6 +63,9 @@ strings.parse_int(&#34;42&#34;)        // Some(42)</code></pre>
 <li><a href="#parse_int"><code>pub fn parse_int(s: string) -&gt; Option[int]</code></a></li>
 <li><a href="#parse_int_base"><code>pub fn parse_int_base(s: string, base: int) -&gt; Option[int]</code></a></li>
 <li><a href="#parse_float"><code>pub fn parse_float(s: string) -&gt; Option[f64]</code></a></li>
+<li><a href="#parse_f16"><code>pub fn parse_f16(s: string) -&gt; Option[f16]</code></a></li>
+<li><a href="#parse_bf16"><code>pub fn parse_bf16(s: string) -&gt; Option[bf16]</code></a></li>
+<li><a href="#parse_f32"><code>pub fn parse_f32(s: string) -&gt; Option[f32]</code></a></li>
 <li><a href="#to_bytes"><code>pub fn to_bytes(s: string) -&gt; bytes</code></a></li>
 <li><a href="#from_bytes"><code>pub fn from_bytes(b: bytes) -&gt; string</code></a></li>
 <li><a href="#decode_rune"><code>pub fn decode_rune(s: string, i: size) -&gt; (rune, size)</code></a></li>
@@ -176,6 +179,21 @@ is otherwise 10.</p>
 pub fn parse_float(s: string) -&gt; <a href="prelude.html#Option">Option</a>[f64]</pre>
 <p>A float in the usual syntax, including exponents, inf and nan; the
 whole string must be the number.</p>
+<h3 id="parse_f16"><a href="#parse_f16">fn parse_f16</a></h3>
+<pre>@noalloc @noblock
+pub fn parse_f16(s: string) -&gt; <a href="prelude.html#Option">Option</a>[f16]</pre>
+<p>A float in parse_float&#39;s syntax rounded once into an f16, to
+nearest even: <code>parse_float(s)? as f16</code> rounds twice, to an f64 and
+then to 11 bits, and is one unit off for a decimal just past a
+halfway point of f16 (docs/f16.md).</p>
+<h3 id="parse_bf16"><a href="#parse_bf16">fn parse_bf16</a></h3>
+<pre>@noalloc @noblock
+pub fn parse_bf16(s: string) -&gt; <a href="prelude.html#Option">Option</a>[bf16]</pre>
+<p>A float in parse_float&#39;s syntax rounded once into a bf16.</p>
+<h3 id="parse_f32"><a href="#parse_f32">fn parse_f32</a></h3>
+<pre>@noalloc @noblock
+pub fn parse_f32(s: string) -&gt; <a href="prelude.html#Option">Option</a>[f32]</pre>
+<p>A float in parse_float&#39;s syntax rounded once into an f32.</p>
 <h3 id="to_bytes"><a href="#to_bytes">fn to_bytes</a></h3>
 <pre>@noalloc @noblock
 pub fn to_bytes(s: string) -&gt; bytes</pre>

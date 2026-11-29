@@ -34,7 +34,7 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>f16.md</b></nav>
 <main>
 <h1 id="f16-and-bf16-a-design-sketch"><a href="#f16-and-bf16-a-design-sketch">f16 and bf16: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Steps 1 to 4 of "How it
+<p>Status: a sketch, being built step by step. Steps 1 to 5 of "How it
 would be built" are done, and their <em>Done</em> paragraphs say what was
 built and how it is tested; the rest is not. One spelling differs from the text
 below: a float's bits are named on the type, <code>f16.to_bits(x)</code>, as
@@ -398,12 +398,34 @@ that do not, and err/half.dx; <code>TestHalfLibraryHeader</code>;
 now holds an <code>f16</code> and a <code>bf16</code>, under lldb on both backends here
 and gdb in CI, with the scripts' own checks of the decoding.</p>
 </li>
-<li><strong>Parsing.</strong> <code>strings.parse_f16</code>, <code>parse_bf16</code> and <code>parse_f32</code>,
+<li>
+<p><strong>Parsing.</strong> <code>strings.parse_f16</code>, <code>parse_bf16</code> and <code>parse_f32</code>,
 each rounding the decimal once into its type, which
 <code>strings.parse_float(s)? as f16</code> does not, and formatting that
 prints the shortest digits that read back, if the open question
 below settles that way. Test: the halfway decimals of each format,
-and every <code>f16</code> formatted and parsed back.</li>
+and every <code>f16</code> formatted and parsed back.</p>
+<p><em>Done.</em> <code>strings.parse_f16</code>, <code>parse_bf16</code> and <code>parse_f32</code> read
+parse_float's syntax, decimal or hexadecimal, exactly on big
+numbers, round to odd at 53 bits, and round that once into the
+type, which is the text rounded once (Boldo and Melquiond). The
+exact reader was the freestanding runtime's (deox_float.c); it is
+now runtime/deox_parse.c, which the hosted runtime includes too,
+with each thread's big numbers, and <code>dx_make_double</code> rounds to
+nearest or to odd. Formatting is unchanged: the open question on
+the shortest digits is still open, and <code>f"{h}"</code>'s six digits read
+back to the same bits for every <code>f16</code> and <code>bf16</code>. Tested by
+<code>TestParseNarrow</code>, which holds the three to the exact value rounded
+once, written with <code>math/big</code>: every halfway point between two
+<code>f16</code>, a third of those of <code>bf16</code>, twenty thousand of <code>f32</code>'s with
+its subnormals and the end of its range, each written exactly and
+with a digit above and below, and texts that are no float; it
+fails when the double is rounded to nearest instead. And by
+ok/halfparse.dx in <code>TestPrograms</code> and <code>TestLLVMBackend</code>: every
+<code>f16</code> and <code>bf16</code> printed and read back, and a decimal past a
+halfway point of each type that <code>parse_float(s)? as T</code> rounds
+twice.</p>
+</li>
 <li><strong>A user.</strong> <code>std/encoding/gguf</code>'s reader, or the tensor type of #86,
 reading <code>f16</code> and <code>bf16</code> weights; a dot product in <code>bench/</code> in
 <code>f16</code>, <code>bf16</code> and <code>f32</code> lanes against C, Rust and Zig. Test: the
