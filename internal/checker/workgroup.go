@@ -10,7 +10,7 @@ import (
 	"github.com/poolpOrg/deox/internal/types"
 )
 
-// Workgroups (docs/gpu.md, "Kernels"): @kernel(workgroup: N) runs the
+// Workgroups (docs/gpu.md, "Kernels"): `@kernel(workgroup: N)` runs the
 // kernel's invocations in groups of N. A parameter tile: shared [N]T is
 // the group's memory, which gpu.Device.run takes no argument for;
 // gpu.local_index() and gpu.group_index() say where an invocation is;
@@ -26,7 +26,7 @@ import (
 // and 1024 on every desktop device; a smaller one refuses the dispatch).
 const MaxWorkgroup = 1024
 
-// KernelWorkgroup is the N of fn's @kernel(workgroup: N), or 0 when the
+// KernelWorkgroup is the N of fn's `@kernel(workgroup: N)`, or 0 when the
 // kernel names none or fn is no kernel.
 func KernelWorkgroup(fn *types.Func) int {
 	if fn == nil || fn.Decl == nil {
@@ -59,7 +59,7 @@ func workgroupSize(x ast.Expr) int {
 	return int(n)
 }
 
-// checkKernelAttr checks @kernel's arguments: none, or workgroup: N.
+// checkKernelAttr checks `@kernel`'s arguments: none, or workgroup: N.
 func (c *Checker) checkKernelAttr(a *ast.Attr) {
 	for i, x := range a.Args {
 		name := ""
