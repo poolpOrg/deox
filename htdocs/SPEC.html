@@ -4079,7 +4079,19 @@ tests of <code>-target wasi/wasm32</code> yet, where <code>-sched</code> is refu
 whose runs called foreign code passes with the line that names it
 beneath. <code>-sched=strict</code>, alone (each test under its own seeds or the
 seed 1) or after a comma (<code>-sched=seeds:K,strict</code>), makes the first
-foreign call or child process of a run a panic that names it.</p>
+foreign call or child process of a run a panic that names it.
+A run's decisions, which task runs next, a select's first case, a
+latency, whether a fault falls and how, are written by
+<code>DEOX_SCHED_TRACE=FILE</code> and read back by <code>DEOX_SCHED_REPLAY=FILE</code>, which
+takes the first candidate (the task readied longest ago, no fault, the
+least latency) wherever the file says nothing or something out of
+range. A failure is shrunk: of its faults and of its switches to
+another task than the first candidate, each that the failure, the same
+first line of output, does not need is removed, and the result is
+written to <code>testdata/sched/NAME/SEED</code> (<code>DEOX_SCHED_SAVE=0</code> writes
+nothing). Every later run of the tests replays those files first, a
+test's in the order of their seeds, and one that fails fails the
+test.</p>
 <p><code>deox test -effects DIR</code> runs the tests under the sanitizer of the
 checked effects (§6.1), which checks at run time what the checker
 trusts: the declarations of builtins and of other packages. Every
