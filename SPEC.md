@@ -4403,6 +4403,18 @@ SDL's video functions and AppKit must, is called inside
 that thread. examples/grid is a game on SDL3 so written, whose rules
 are deoxlang tested without SDL and whose frames CI checks by their
 pixels, headless and in a Cocoa window (docs/games.md).
+A callback that needs a context gets it as C's `user_data`, an
+`ffi.Handle[T]` (docs/gui.md): `Handle[T].new(v)` keeps a `ref mut T`
+in a process-wide table and `h.ptr()` is the handle's number as a void
+pointer, never an address. `Handle[T].get(p)` returns another count
+of the value, and panics when the handle was released, when it was made
+for another type (`ffi.type_key[T]()`, a hash of the type's full name),
+or when the task asking is not the one that made it, since a `ref mut`
+never crosses tasks (§6.3). `h.release()` lets the value go, and
+`Handle[T].from_ptr(p)` finds the handle for a destroy notify. The table
+holds numbers alone: `ffi.into_raw[T]` moves a handle's count into a
+record that notes its task, and `ffi.from_raw[T]`, which is unsafe,
+takes it back.
 
 `deox bind HEADER` writes the declarations of a C header from what clang
 reads of it (`-ast-dump=json`, and `-E -dD` for the macros). It binds

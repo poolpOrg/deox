@@ -337,6 +337,14 @@ typedef struct dx_roots {
 } dx_roots;
 dx_roots *dx_current_roots(void);
 
+/* What ffi.into_raw keeps of a ref mut handle for C (docs/gui.md): its
+ * box, whose count it holds, and the task the count belongs to, by the
+ * task's roots. ffi.from_raw takes the count back in that task only. */
+typedef struct dx_raw_ref {
+	void *box;
+	dx_roots *task;
+} dx_raw_ref;
+
 /* ------------------------------------------------------------------ */
 /* Panics and checks (SPEC §7.6)                                       */
 /*                                                                     */

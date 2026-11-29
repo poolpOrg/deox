@@ -350,3 +350,16 @@ func (c *Checker) checkMmioAt(fn *types.Func, binds map[*types.TypeParam]types.T
 		c.errorf(at, "volatile.at[%s] claims that a device of this shape is mapped at the address, which nothing can check: call it in unsafe, once, unsafe { volatile.at[%s](addr) }", t, t)
 	}
 }
+
+// checkFromRaw checks ffi.from_raw[T](addr): the claim that addr is a
+// record into_raw made for a ref mut T, which nothing can check, is in
+// unsafe (docs/gui.md).
+func (c *Checker) checkFromRaw(fn *types.Func, binds map[*types.TypeParam]types.Type, at token.Pos) {
+	if fn == nil || fn.Pkg == nil || fn.Pkg.Path != "ffi" || fn.Name() != "from_raw" || fn.Recv != nil || len(fn.Sig.TypeParams) != 1 {
+		return
+	}
+	if c.fn.unsafe == 0 {
+		t := binds[fn.Sig.TypeParams[0]]
+		c.errorf(at, "ffi.from_raw[%s] claims that the address is what ffi.into_raw gave for a ref mut %s, which nothing can check: call it in unsafe, unsafe { ffi.from_raw[%s](addr) }, or keep the value with ffi.Handle, which checks", t, t, t)
+	}
+}
