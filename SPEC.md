@@ -2082,8 +2082,9 @@ time, `@ct_test` (§8.5). `poly1305`, `chacha20`, the bitsliced
 secrets, and each package's doc counts its `declassify` calls, and
 secrets cross into foreign code by pointers to them. `chacha20`'s
 rounds on four blocks in `Simd[u32, 4]` take its state through a
-`declassify`: a vector holds no secrets yet (docs/secrets.md, open
-questions).
+`declassify`, and so do `aes`'s round keys where they enter the
+lanes of the CPU's instructions (docs/hwcrypto.md): a vector holds
+no secrets yet (docs/secrets.md, open questions).
 
 ## 5. Strings
 
@@ -3224,7 +3225,15 @@ is a build error; check[T] and check_choice[T], which panic when a
 field of T reads a label the rule does not give, or takes it a number
 of times the rule does not, or a variant has no alternative labelled
 with its name, so that `const _ = peg.check[T](g, "Rule")` holds the
-types to the grammar at build time; docs/parsers.md);
+types to the grammar at build time; `%prec(Operand; ops; ops...)`, binary
+operators by precedence, loosest level first, a level associating
+right when it starts with `right`, each operator a node of the rule
+with children labelled left, op and right, and the operand's own
+children when no operator applies, refused when the operand or an
+operator can match nothing, when an operator follows one that starts
+it in its level or is given twice; from_binary[E], an operator's node
+as its left operand, the operator's text and its right operand;
+docs/parsers.md);
 `io` (Error, the Reader
 and Writer interfaces, BufReader with read_line, read_until, which
 stops at a length, and read_all, BufWriter that flushes when dropped,

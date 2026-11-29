@@ -126,7 +126,7 @@ func (g *Gen) genKernelRun(x *ast.CallExpr, kr *checker.KernelRun, consume bool)
 	return g.ownedTemp(rt, r, consume)
 }
 
-// cpuGroups emits the dispatch of a @kernel(workgroup: N) on
+// cpuGroups emits the dispatch of a `@kernel(workgroup: N)` on
 // gpu.cpu(): n must be a multiple of N, and each group runs with its
 // shared parameters zeroed. A kernel without a barrier calls its
 // invocations one after the other; one with a barrier runs them as

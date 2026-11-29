@@ -35,7 +35,7 @@ if [ -z "$strict" ]; then
 fi
 
 jobs="lint fast driver windows-cross cgen-c cgen-llvm sdl"
-other_jobs="prose native sanitizer android android-emulator android-app ios ios-simulator ios-app"
+other_jobs="prose native sanitizer fuzz android android-emulator android-app ios ios-simulator ios-app"
 
 # The tests that need the mingw-w64 cross compiler run in the
 # windows-cross job and nowhere else: one pattern, given to -run there
@@ -385,6 +385,46 @@ job_sanitizer() {
 	DEOX_CFLAGS="-fsanitize=address,undefined" "$driver" test -p 2 std/...
 }
 
+# Every `@fuzz` function of std/crypto fuzzed for FUZZTIME
+# (default 2m) after another, as .github/workflows/fuzz.yml runs them on
+# a schedule (docs/assurance.md, step 8). The inputs that reach new code
+# are kept in $DEOX_CACHE/fuzz, which the workflow keeps between runs;
+# an input that fails is written to the package's testdata/fuzz/NAME.
+# FUZZ_PACKAGES names other directories instead (std for the whole
+# library's). The job goes on
+# past a failure and fails at the end, naming each.
+job_fuzz() {
+	local driver dir name failed=
+	driver=$(build_driver)
+	local packages="${FUZZ_PACKAGES:-}"
+	if [ -z "$packages" ]; then
+		packages=std/crypto
+	fi
+	# The directories under them that hold a `@fuzz` function.
+	# shellcheck disable=SC2086 # one word per directory
+	packages=$(grep -rl --include='*_test.dx' '^@fuzz' $packages | xargs -n1 dirname | sort -u)
+	if [ -z "$packages" ]; then
+		echo "no fuzz function under ${FUZZ_PACKAGES:-std/crypto}" >&2
+		return 1
+	fi
+	for dir in $packages; do
+		# A `@fuzz` function is declared on the line after its attribute,
+		# or on the same line.
+		# The names are read on descriptor 3, so that what the loop runs
+		# cannot read them from its standard input.
+		while read -r name <&3; do
+			echo "+ $driver test -fuzz=$name -fuzztime=${FUZZTIME:-2m} $dir" >&2
+			if ! "$driver" test -fuzz="$name" -fuzztime="${FUZZTIME:-2m}" "$dir"; then
+				failed="$failed $dir:$name"
+			fi
+		done 3< <(awk '/^@fuzz/ { if ($0 ~ /fn /) { sub(/.*fn /, ""); sub(/\(.*/, ""); print } else { f = 1 } ; next } f && /^fn / { sub(/^fn /, ""); sub(/\(.*/, ""); print; f = 0 }' "$dir"/*_test.dx)
+	done
+	if [ -n "$failed" ]; then
+		echo "fuzzing failed:$failed" >&2
+		return 1
+	fi
+}
+
 # What a system the suite is not run on in full is shown to do (macOS
 # and Windows in CI): the driver builds, checks the library and the
 # examples, builds and runs hello, runs the library's tests and the
@@ -419,6 +459,7 @@ run_job() {
 	cgen-llvm) job_cgen_llvm ;;
 	sdl) job_sdl ;;
 	sanitizer) job_sanitizer ;;
+	fuzz) job_fuzz ;;
 	native) job_native ;;
 	android) job_android ;;
 	android-emulator) job_android_emulator ;;

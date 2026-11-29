@@ -555,6 +555,60 @@ Each step is one pull request.
    `decode` reads as `left`, `op`, `right`. Test: deoxlang's own
    precedence table (SYNTAX.md §14) as a grammar, against the
    compiler's parse of the same expressions.
+
+   *Done.* `%prec(Operand; ops; ops...)` is a primary expression of
+   the notation: the operand, then after each `;` a level of
+   operators, loosest first, each an item tried in the order written; a
+   level that starts with the word `right` associates right. Each level
+   compiles to a routine of its own, numbered after the rules and
+   jumped over where the form is written: the operand (the next level's
+   routine, or the operand itself for the tightest), then a loop of an
+   operator and a right operand, or for a right level one operator and
+   a call of the level itself. That is precedence climbing written as
+   PEG, with ordered choice and backtracking unchanged. Three
+   instructions build the node per operator: `Mark` remembers where a
+   level's left operand starts in the log, `Wrap`, once the operator
+   after it matches, makes what the log holds since then a node, and
+   `Unmark` drops the place. The tree is built from the log as before,
+   a `Wrap` moving the parent's newest children under a node of their
+   own, so a left operand is numbered after the nodes inside it.
+
+   An operator applied is a node of the rule the form is in, whose
+   children are labelled `left`, `op` and `right`, each operand a node
+   of that rule too, and a node with no operator holds the operand's own
+   nodes: `1 - 2 + 3` gives the tree the left-recursive
+   `E <- left:E op:'-' right:E / Operand` would give, which is what
+   the form stands in for. Spacing belongs to the operand, so that `op`
+   is the operator's text. `compile` refuses an operand or an operator
+   that can match nothing (the loop would not end), a literal operator
+   that one before it in its level starts (`'<'` before `'<='`, which
+   then never matches: "write '<=' first"), and a literal operator
+   given twice, in one level or two; a `%prec` with no level, an empty
+   level, a form other than `%prec` and an unclosed one are refused
+   while parsing. Left recursion through the operand is the error it
+   always was, and `check` sees the labels `left`, `op` and `right` as
+   ones a node of the rule may have.
+
+   One thing the sketch did not say. `decode` cannot read the
+   operator's node on its own: an AST holds its operands behind a
+   `ref`, and `decode` makes no `ref`. So `from_binary[E]` gives an
+   operator's node as `(E, string, E)`, the operands decoded as `E`,
+   or `None` for a node with no operator, and `E.decode_peg` is two
+   lines written by hand around it (the module comment of `typed.dx`
+   shows them).
+
+   The tests are in `std/peg/prec_test.dx`. SYNTAX.md §14's binary
+   levels, from `||` to a right `**`, with unary `-`, `!` and `~` and
+   groups in the operand, are a grammar compiled by a `const`, and
+   twenty-one expressions are evaluated from its trees and by the test
+   itself, as the compiler parsed them, and must agree: shifts and `&`
+   at the level of `*`, `|` and `^` at that of `+`, comparisons that
+   associate left, and the rest. The range and fallback levels are left
+   out, since neither combines with numbers. There is also each
+   association, as a tree, and the expected set when an operator has
+   no right operand; an AST decoded through `from_binary`, with
+   `check_choice` on its operands at build time; and each refusal, word
+   for word. They pass under `deox test` and `deox test -backend=llvm`.
 5. **The proof, and the measurement.** An example under `examples/`:
    a small language with its grammar, typed AST and evaluator, run by
    `TestPrograms`; and a benchmark of `std/peg`'s JSON grammar against

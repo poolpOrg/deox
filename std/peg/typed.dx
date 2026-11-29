@@ -38,6 +38,10 @@
 // more than the label. Children with other labels, and children with
 // none, are not read by any field.
 //
+// A node that %prec made for an operator is read by from_binary, which
+// gives its operands decoded and the operator's text, for a decode_peg
+// written by hand, since an AST holds its operands behind a ref.
+//
 // What the tree does not give is a Mismatch naming the path to it,
 // "rest[1].op", and saying which label to add to the grammar or how to
 // change the field.
@@ -165,6 +169,31 @@ pub fn from_choice[T: variants[string | bool | Decode | Option[string] | List[st
         alts.push(f"{names.get(i) or ""}:...")
     }
     return Err(Mismatch(path: "", msg: f"is {what(t, n)}, with no child labelled {one_of(names)}; label each alternative of its rule with a variant's name, {alts.into_string()}"))
+}
+
+/// For a node that %prec made for an operator, the left operand, the
+/// operator's text and the right operand, each operand decoded as E;
+/// None for a node that holds an operand alone, which E decodes in its
+/// own way. An AST holds its operands behind a ref, which decode cannot
+/// make, so E's decode_peg is written by hand around this:
+///
+///   fn Expr.decode_peg(t: peg.Tree, n: size, input: string) -> Result[Expr, peg.Error] {
+///       if let Some((l, op, r)) = peg.from_binary[Expr](t, n, input)? { return Ok(Binary(left: ref l, op: op, right: ref r)) }
+///       return Ok(Operand(peg.from_choice[Operand](t, n, input)?))
+///   }
+pub fn from_binary[E: Decode](t: Tree, n: size, input: string) -> Result[Option[(E, string, E)], Error] {
+    let op = t.child(n, "op") or return Ok(None)
+    let l = single(t, n, "left", "left", t.children_labelled(n, "left"))?
+    let r = single(t, n, "right", "right", t.children_labelled(n, "right"))?
+    let left = match E.decode_peg(t, l, input) {
+        Ok(x)  => x
+        Err(e) => return Err(within("left", e))
+    }
+    let right = match E.decode_peg(t, r, input) {
+        Ok(x)  => x
+        Err(e) => return Err(within("right", e))
+    }
+    return Ok(Some((left, t.text(op, input), right)))
 }
 
 // Whether a payload field is positional, _0, _1, and so has no name a

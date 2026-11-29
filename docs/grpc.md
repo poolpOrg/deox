@@ -479,12 +479,90 @@ Each step is one pull request with its own tests.
    `empty_stream`, `cancel_after_begin`, `cancel_after_first_response`
    and `timeout_on_sleeping_server`, and no task left behind after a
    cancelled call (`TestTimeoutsLeaveNothing` is the model).
+
+   *Done,* in deox-grpc (the `streaming` branch). A service's `call`
+   now takes a `grpc.ServerStream`, the encoded messages of one call
+   each way, in place of the request's message, and returns how the
+   call ended. Each arm hands the stream to `unary_call`,
+   `server_stream_call`, `client_stream_call` or `bidi_call`, which
+   decode into `Recv[T]` and encode from `Send[T]`. Both copy and cross
+   tasks, every copy the same stream. A bidirectional method that reads
+   and writes at once reads in a task of its own, in a `task.scope`,
+   so that no task outlives its call. `grpc.serve` runs a service as an
+   `http2.StreamHandler` (step 4), so that messages go each way as they
+   are made, with the status in trailers given at the end
+   (`http.streaming_trailed`). `grpc.serve_tls` still runs it as an
+   `http.Handler` over `https`, which reads a request whole and sends a
+   response whole: every kind of call works there, but a message is not
+   answered while the next is on its way. On the client, `grpc.stream`
+   and `grpc.server_stream` open a `ClientStream`, whose requests go
+   out through `http.streaming_request` while its replies are read.
+   `cancel()` resets the stream with CANCEL, after which every send and
+   receive on either side is CANCELLED. A deadline ends the call with
+   DEADLINE_EXCEEDED on both sides, whatever its handler is doing.
+   Tested by `grpc/stream_test.dx`: replies streamed and held at the
+   window, a mebibyte of requests in a thousand messages, an empty
+   stream, ping-pong, cancellation before anything was sent and after
+   the first reply of a server that would send for ever, a deadline
+   mid-stream and on a sleeping server, then a unary call on the same
+   connection. After each one, the server's count of live calls goes
+   back to zero, which is this module's form of
+   `TestTimeoutsLeaveNothing`. `interop/interop_test.dx` runs every
+   interop case, unary and streaming, between the module's own client
+   and server. `scripts/interop.sh` runs grpc-go v1.67.1's fourteen
+   cases (step 3's unary ones, `unimplemented_service`, and this step's
+   seven) both ways, and all of them pass, including
+   `status_code_and_message` and `custom_metadata` from grpc-go's
+   client, whose second halves are streams. The test that died without output, in about one run in
+   thirty, was the `sync.Mutex` sharing bug that #422 fixed: the heap
+   was corrupted. On a deox with the fix it passes 60 runs out of 60,
+   and 15 out of 15 under ASan and UBSan.
 6. **The generator.** proto3 to `.dx`: messages, enums, nested types,
    `oneof` as optional fields, services with their client and
    registration, well-known types (`Timestamp`, `Duration`, `Empty`)
    as structs. Test: grpc's interop `test.proto` and `messages.proto`
    generated and compared with a committed golden file, then used by
    steps 3 and 5's tests in place of the hand-written structs.
+
+   *Done,* in deox-grpc (the `generator` branch), as a protoc plugin,
+   which settles the open choice above. `cmd/protoc-gen-deox` decodes
+   protoc's `CodeGeneratorRequest` with `encoding/protobuf`, through
+   hand-written structs for the part of `descriptor.proto` it reads
+   (`protogen`), and answers with a `.pb.dx` file per `.proto`. The
+   directory protoc writes into is one deox package, so a run writes
+   one proto package, and a type of another package is refused, except
+   `google.protobuf`'s `Timestamp`, `Duration` and `Empty`. Those are
+   structs in a new `wkt` package, with conversions to and from `time`.
+   A message is a struct tagged for the codec, with `Name.new()` for
+   its zero value, since a struct literal names every field. A nested
+   type is `Outer_Inner`. An enum is a named `i32` with a constant per
+   value, in lower case, after the snake-case names of the messages it
+   is declared in. A message field, a proto3 `optional` and each member
+   of a `oneof` are `Option`s, and `repeated` is a `List`. A map is a
+   `Map` where the codec has one for its key and value. Otherwise, for
+   instance with a `sint32` key, it is a `List` of its entry struct,
+   which is the same wire format. A field named like a deox keyword
+   gets an underscore after it (`type_`). A service `Greeter` gives an
+   interface `GreeterServer`, a method per call taking the
+   `grpc.Call`. `greeter(impl)` is the `grpc.Service` that calls each
+   method of `impl` by its name, and `greeter_client(conn)` is a client
+   with a method per call. Leading comments become doc comments, and
+   the output is as `deox fmt` writes it, match arms aligned as it
+   aligns them. proto2 files, groups, and a message that holds itself
+   through an `Option`, which would make a struct of infinite size, are
+   refused with the reason. Through a `List` or a `Map` it is not.
+   grpc's `test.proto`, `messages.proto` and `empty.proto` are committed
+   in `protogen/testdata`, from grpc-proto at 50ff5a33, the revision
+   grpc-go v1.67.1's interop code was generated from. protoc's
+   descriptors for them equal the ones grpc-go embeds, byte for byte.
+   The interop package's messages and `TestService` are now generated
+   from them. `protogen`'s tests check that the generator writes the
+   committed files from the committed descriptor set, and, where
+   protoc is installed, that protoc makes that set from the `.proto`
+   files. They also cover each rule of the mapping and each refusal.
+   With the generated code, `scripts/interop.sh` passes all fourteen
+   cases both ways against grpc-go v1.67.1. `oneof` stays a set of
+   `Option` fields until variants take tags (step 7).
 7. **The rest that servers expect.** Deadlines from the task's
    context once scopes carry them, gzip compression,
    `grpc.health.v1`, keepalive pings, and `oneof` as an enum once

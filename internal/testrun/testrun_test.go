@@ -90,6 +90,10 @@ func stdPackages(t *testing.T, root string) (tested, untested []string) {
 // checker keeps no state between checks, the C sources and the binary
 // go to a temporary directory of the run, and the tests run in their
 // own package's directory.
+// stdTestTimeout is how long one test of the standard library may run
+// in TestStdPackages and TestStdPackagesEffects.
+const stdTestTimeout = 6 * time.Minute
+
 func TestStdPackages(t *testing.T) {
 	if _, err := exec.LookPath(hostCC()); err != nil {
 		t.Skip("no C compiler")
@@ -112,8 +116,10 @@ func TestStdPackages(t *testing.T) {
 			// The time a test may take is there to end one that hangs.
 			// It was thirty seconds, which the slowest test of the
 			// library (bigint against python, eight seconds alone)
-			// went over on four cores busy with the rest of the suite.
-			res, err := Run(Options{StdRoot: root, Timeout: 3 * time.Minute}, filepath.Join(root, pkg), &out)
+			// went over on four cores busy with the rest of the suite,
+			// then three minutes, which the same test, twenty seconds
+			// alone on amd64, went over on the arm64 runner.
+			res, err := Run(Options{StdRoot: root, Timeout: stdTestTimeout}, filepath.Join(root, pkg), &out)
 			if err != nil {
 				t.Fatalf("%v\n%s", err, out.String())
 			}
@@ -421,7 +427,7 @@ func TestStdPackagesEffects(t *testing.T) {
 				}
 				t.Parallel()
 				var out strings.Builder
-				res, err := Run(Options{StdRoot: root, Effects: true, Backend: backend, Timeout: 3 * time.Minute}, filepath.Join(root, pkg), &out)
+				res, err := Run(Options{StdRoot: root, Effects: true, Backend: backend, Timeout: stdTestTimeout}, filepath.Join(root, pkg), &out)
 				if err != nil {
 					t.Fatalf("%v\n%s", err, out.String())
 				}

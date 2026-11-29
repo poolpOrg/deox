@@ -1,8 +1,8 @@
 # GPU compute: a design sketch
 
-Status: a sketch, not a decision. Steps 1 to 7 of "How it would be
+Status: a sketch, not a decision. Steps 1 to 8 of "How it would be
 built" are done, and their *Done* paragraphs say what was built and
-how it is tested; the rest is not implemented. It is written to find out whether a deoxlang program can use
+how it is tested; step 9 is deferred. It is written to find out whether a deoxlang program can use
 the GPU, first by driving one through the FFI and then by writing its
 kernels in deoxlang, and whether those kernels can keep what SPEC §1
 promises: no undefined behaviour, no data race, checks that cannot be
@@ -616,10 +616,41 @@ Each step stands alone, with its own test:
 8. **macOS through MoltenVK.** Whatever MoltenVK's translation to Metal
    needs, and whether `NoContraction` survives it. Test: steps 4 to 7
    on the macOS job when MoltenVK is installed.
+
+   *Done.* MoltenVK needed two extensions, both enabled by `open` when
+   they are offered:
+   - `VK_KHR_portability_enumeration` on the instance, with its flag,
+     without which a current loader does not list MoltenVK;
+   - `VK_KHR_portability_subset` on the device, which a portability
+     driver's device is created with.
+
+   `target.LibraryFlags` finds Homebrew's `vulkan-loader` on macOS as
+   it does `openssl@3`. `NoContraction` survives the translation to
+   Metal. std/gpu's `a_float_kernel_rounds_each_operation` runs
+   `a * b + c` on f32s, with one triple whose fused result (2^-24)
+   differs from the twice-rounded one (0) and 4096 more. On MoltenVK,
+   as on RADV, every result is `gpu.cpu()`'s, bit for bit.
+
+   Metal has no f64, so a kernel on f64s is the `Error` it is on any
+   device without `shaderFloat64`. The fast forms' test leaves its f64
+   half to such a device, and gpugen's float and vector programs,
+   which compute on f64, are not run on macOS.
+
+   The macOS job installs `molten-vk` and `vulkan-loader`. It runs
+   std/gpu's tests, which it no longer allows to be skipped, and the
+   integer and workgroup programs of internal/gpugen/testdata. All
+   passed on macOS 15 (run 46290621556), so steps 4 to 7 run on Metal,
+   barriers and shared memory included.
+
 9. **CUDA.** The LLVM backend's IR for a kernel with the
    `nvptx64-nvidia-cuda` triple, through an upstream clang, and the
    driver API's `cuModuleLoadData`, for the cards where Vulkan is
    slower. Only when a user needs it; nothing in CI can run it.
+
+   *Deferred.* Only when a user needs it: there is no CUDA hardware in
+   CI, or on the machines the steps were built on, to run a kernel.
+   The user decided on #78 to close the issue with steps 1 to 8 and
+   this one left for when a program asks for it.
 
 ## Open questions
 

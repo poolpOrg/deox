@@ -1,0 +1,86 @@
+name: fuzz
+
+# std/crypto's `@fuzz` functions, each fuzzed for a few minutes once a
+# week, the inputs that reach new code kept between runs
+# (docs/assurance.md, step 8). What runs is `scripts/test.sh ci-job
+# fuzz`, the same on a desk. Linux only, one runner: some seventy
+# minutes a week of the free minutes of a public repository.
+on:
+  schedule:
+    # Mondays, 04:17 UTC.
+    - cron: '17 4 * * 1'
+  workflow_dispatch:
+    inputs:
+      fuzztime:
+        description: How long each function is fuzzed (a Go duration, 30s, 2m)
+        default: 2m
+  # A change to this file fuzzes each function for ten seconds, so that
+  # the pull request shows the workflow runs.
+  pull_request:
+    paths:
+      - '.github/workflows/fuzz.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fuzz-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  fuzz:
+    name: fuzz std/crypto
+    # A fork's schedule would spend its own minutes on this.
+    if: ${{ github.event_name != 'schedule' || github.repository == 'poolpOrg/deox' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    env:
+      DEOX_CACHE: ${{ github.workspace }}/../deox-cache
+      FUZZTIME: ${{ github.event_name == 'pull_request' && '10s' || inputs.fuzztime || '2m' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/go
+        with:
+          name: fuzz
+      # A C compiler with AddressSanitizer, which -fuzz builds with, and
+      # OpenSSL's headers for pkey's fuzz functions, which link libcrypto.
+      - uses: ./.github/actions/apt
+        with:
+          name: fuzz
+          packages: gcc libssl-dev
+      # The inputs the last run kept: the newest corpus, by its prefix.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.DEOX_CACHE }}/fuzz
+          key: fuzz-corpus-${{ github.run_id }}
+          restore-keys: fuzz-corpus-
+      - run: scripts/test.sh ci-job fuzz
+      # Kept whether or not an input failed, since what the run found is
+      # where the next one starts; not from a pull request, whose
+      # ten-second run would replace a week's corpus.
+      - if: ${{ always() && github.event_name != 'pull_request' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.DEOX_CACHE }}/fuzz
+          key: fuzz-corpus-${{ github.run_id }}
+      # An input that fails is written to its package's testdata/fuzz,
+      # where `deox test` runs it from then on: committing it is what
+      # keeps the bug fixed.
+      - if: failure()
+        name: Gather the inputs that failed
+        run: |
+          mkdir -p "$RUNNER_TEMP/fuzz-failures"
+          git ls-files --others --exclude-standard -- 'std/**/testdata/fuzz/**' |
+            while read -r f; do
+              mkdir -p "$RUNNER_TEMP/fuzz-failures/$(dirname "$f")"
+              cp "$f" "$RUNNER_TEMP/fuzz-failures/$f"
+            done
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-failures
+          path: ${{ runner.temp }}/fuzz-failures
+          if-no-files-found: ignore
+          retention-days: 30
