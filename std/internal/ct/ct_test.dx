@@ -1,0 +1,68 @@
+// The marks change no value. Under Memcheck the two `leaks_` tests are
+// the fixtures of TestCtValgrind (internal/testrun): each must be
+// reported, and the others must not.
+
+fn secret() -> string {
+    return bytes(7, 32)
+}
+
+@test fn marks_change_no_value() {
+    let s = secret()
+    let before = s.copy()
+    poison(s)
+    let n = s.len()
+    unpoison(s)
+    assert(s == before && n == 32, "poison and unpoison leave the bytes as they were")
+    poison("")
+    unpoison("")
+    assert(defined(true) && defined(42) == 42 && defined(undefined(42)) == 42, "defined and undefined give their value back")
+    assert(bytes(1, 5) == bytes(1, 5) && bytes(1, 5) != bytes(2, 5) && bytes(3, 0) == "", "bytes depend on the seed alone")
+}
+
+// A secret masked and combined without a branch, then made public: no
+// report.
+@test fn masked_is_quiet() {
+    let s = secret()
+    poison(s)
+    let mut acc: u8 = 0
+    for i in 0..s.len() { acc |= s[i] ^ 0x5a }
+    let public = defined(acc)
+    unpoison(s)
+    assert(public != 0, "some byte differs from 0x5a")
+    // Not x + 1, whose check for overflow is a branch.
+    let x = undefined(41)
+    assert(defined(x ^ 3) == 42, "a value marked, computed on and made public")
+}
+
+// A branch on a poisoned byte, with a call on one side, which the
+// compiler cannot turn into a conditional move.
+@test fn leaks_by_branch() {
+    let s = secret()
+    poison(s)
+    let mut sb = strbuf()
+    if s[3] > 100 { sb.push("big") }
+    unpoison(s)
+    assert(sb.len() == 0 || sb.len() == 3, "either way")
+}
+
+// A table indexed by a poisoned byte.
+@test fn leaks_by_index() {
+    let s = secret()
+    let mut table = List[u8]()
+    for i in 0..256 as size { table.push(u8.truncate(i * 7)) }
+    poison(s)
+    let v = table[s[5] as size]
+    unpoison(s)
+    assert(defined(v) == defined(v), "the lookup is done")
+}
+
+@test fn forged_differs_where_x_says() {
+    let want = "0123456789abcdef"
+    let late = forged(want, "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00")
+    assert(late[..15] == want[..15])
+    assert(late[15] != want[15])
+    let early = forged(want, "\x01")
+    assert(early[0] != want[0])
+    assert(early[1..15] == want[1..15])
+    assert(early[15] != want[15])
+}

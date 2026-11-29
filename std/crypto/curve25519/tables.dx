@@ -7,28 +7,47 @@
 // a scalar is five limbs of 52 bits. Each is checked as it is made,
 // and a check that fails is an error of the build.
 
+// The limbs of a constant, which the arithmetic over secrets makes: a
+// constant of the curve is public, and these three functions are the
+// file's only `declassify` calls, all of them run by the build.
+fn public5(v: [5]Secret[u64]) -> [5]u64 {
+    let mut out = [5]u64{}
+    for i in 0..5 as size { out[i] = declassify(v[i]) }
+    return out
+}
+
+// Whether a mask of 1 or 0 made over constants holds.
+fn holds(m: Secret[u64]) -> bool {
+    return declassify(m) == 1
+}
+
+// A limb of a table entry.
+fn public_limb(x: Secret[u64]) -> u64 {
+    return declassify(x)
+}
+
 fn fe_small(n: u64) -> Fe {
     return Fe{ v: [n, 0, 0, 0, 0] }
 }
 
 fn make_d() -> [5]u64 {
     let d = fe_canonical(fe_mul(fe_neg(fe_small(121665)), fe_invert(fe_small(121666))))
-    assert(fe_eq(fe_mul_small(d, 121666), fe_neg(fe_small(121665))) == 1, "d times 121666 is not -121665")
-    return d.v
+    assert(holds(fe_eq(fe_mul_small(d, 121666), fe_neg(fe_small(121665)))), "d times 121666 is not -121665")
+    return public5(d.v)
 }
 
 // d = -121665/121666, the constant of the curve -x^2 + y^2 = 1 + d x^2 y^2.
 const const_d: [5]u64 = make_d()
 
 // 2d.
-const const_2d: [5]u64 = fe_canonical(fe_add(Fe{ v: const_d }, Fe{ v: const_d })).v
+const const_2d: [5]u64 = public5(fe_canonical(fe_add(Fe{ v: const_d }, Fe{ v: const_d })).v)
 
 // 2^((p - 1)/4), which is (2^((p - 5)/8))^2 * 2.
 fn make_sqrt_m1() -> [5]u64 {
     let two = fe_small(2)
     let s = fe_canonical(fe_mul(fe_sq(fe_pow_p58(two)), two))
-    assert(fe_eq(fe_sq(s), fe_neg(fe_one())) == 1, "sqrt(-1) squared is not -1")
-    return s.v
+    assert(holds(fe_eq(fe_sq(s), fe_neg(fe_one()))), "sqrt(-1) squared is not -1")
+    return public5(s.v)
 }
 
 // A square root of -1: 2^((p - 1)/4).
@@ -53,7 +72,7 @@ const const_l: [5]u64 = make_l()
 // 2^n modulo L, by doublings.
 fn sc_pow2(n: int) -> [5]u64 {
     let mut r: [5]u64 = [1, 0, 0, 0, 0]
-    for _ in 0..n { r = sc_add(r, r) }
+    for _ in 0..n { r = public5(sc_add(r, r)) }
     return r
 }
 
@@ -63,7 +82,7 @@ const const_r: [5]u64 = sc_pow2(260)
 fn make_rr() -> [5]u64 {
     let rr = sc_pow2(520)
     // R^2 / R is R.
-    let r = sc_montgomery_mul(rr, [1, 0, 0, 0, 0])
+    let r = public5(sc_montgomery_mul(rr, [1, 0, 0, 0, 0]))
     for i in 0..5 as size { assert(r[i] == const_r[i], "R^2 / R is not R") }
     return rr
 }
@@ -90,7 +109,7 @@ const const_lfactor: u64 = make_lfactor()
 // it, then checked to be of order L.
 fn base_point() -> Point {
     let y = fe_mul(fe_small(4), fe_invert(fe_small(5)))
-    let b = match decode(fe_to_bytes(y)) {
+    let b = match decode(public32(fe_to_bytes(y))) {
         Some(p) => p
         None    => panic("4/5 is not the y of a point")
     }
@@ -118,7 +137,7 @@ fn put_niels(t: mut [3840]u64, at: size, p: Point, zinv: Fe) {
         fe_canonical(fe_mul(fe_mul(x, y), Fe{ v: const_2d })),
     ]
     for r in 0..3 as size {
-        for k in 0..5 as size { t[15 * at + 5 * r + k] = rows[r].v[k] }
+        for k in 0..5 as size { t[15 * at + 5 * r + k] = public_limb(rows[r].v[k]) }
     }
 }
 

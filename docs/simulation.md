@@ -1,10 +1,8 @@
 # Deterministic simulation testing: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 to 4 of "How it
-would be built", the scheduler, the virtual clock, `deox test -sched`
-and the network, are done, and their *Done* paragraphs say what was
-built and how it is tested; steps 5 to 8 are not built, so nothing
-injects faults and a failure is not shrunk yet. It is
+Status: built. The eight steps of "How it would be built" are done,
+and their *Done* paragraphs say what was built and how it is tested;
+the open questions at the end remain open. It is
 written to find out whether `deox test` can run a concurrent
 program's tests so that a failing interleaving of its tasks is found
 by a seed, reproduced from it, and made small, and how much of the
@@ -192,6 +190,23 @@ nobody registered is `io.Error.NotFound`. Nothing leaves the process.
 Several nodes of a cluster are tasks of one process, each with
 addresses of its own.
 
+Which host a connection comes from is the task's (settled on #18):
+every task runs as a host, the one of the task that spawned it, and
+`127.0.0.1` for the main task. `sim.host("a", f)` runs `f`, and every
+task it spawns, as host `a`; a dial from them comes from `a`, a listener
+on every interface, `listen(":7000")`, is bound on `a:7000`, and
+`localhost` is `a`. Code under test needs no change to be a node:
+
+```
+sim.host("a", fn() { start_node(net, ":7000") })
+sim.host("b", fn() { start_node(net, ":7000") })
+```
+
+A dial that names its source (`sim.dial_from`) was not taken, since it
+changes the code under test as a clock passed as an argument does; nor
+was a partition by the listeners a task holds, which says nothing of a
+task with none or with several.
+
 ### Files
 
 Files are real, and the runtime's calls on them are synchronous system
@@ -206,7 +221,7 @@ deterministic for the same files. What the simulator adds is failure.
 sim.disk(sim.DiskFaults{ error: 0.001, short_write: 0.001, fsync: 0.0005 })
 let net = sim.network()
 net.latency(1 * time.millisecond, 50 * time.millisecond)
-net.faults(sim.NetFaults{ reset: 0.001, partial_read: 0.05 })
+net.faults(sim.NetFaults{ reset: 0.001, partial_read: 0.05, loss: 0.01 })
 net.partition("a", "b")
 net.heal()
 if sim.buggify() { return Err(Timeout) }    // false outside the simulator
@@ -216,6 +231,8 @@ if sim.buggify() { return Err(Timeout) }    // false outside the simulator
   ENOSPC), from the runtime's wrappers of open, read, write, rename and
   `sync`, so the code under test sees what a failing disk would give.
   A short write writes part and fails.
+- A partition is between hosts, the tasks' (above): `partition("a",
+  "b")` holds back everything delivered between the two.
 - A reset ends a connection with ECONNRESET at both ends; a partial
   read returns fewer bytes than were available; a partition holds back
   deliveries between two addresses until `heal`.
@@ -566,15 +583,219 @@ Each step stands alone, with its own test:
    `runtime/sim`. Test: a write-ahead log that checks its fsyncs,
    under faults, recovers or reports every injected error as an
    `io.Error`; the fault list printed on failure.
+   *Done.* Every task runs as a simulated host, an id in the task that
+   the runtime gives a spawned task from the one that spawns it, 0 for
+   127.0.0.1 and the main task. `sim.host(name, f)` sets the running
+   task's for the call of `f` and puts it back after; a name or an IPv4
+   address is taken, and anything else (`"a:7000"`, an empty string)
+   panics with what to give. Under a host other than 127.0.0.1 a dial's
+   end is that host, a listener or a UDP socket on every interface is
+   bound on it, and `localhost` is it; the host is known to the network
+   from its first use. Every event of the network says which two hosts
+   it goes between: a connection's bytes and its end between the two
+   ends' hosts, its arrival from the dialer's to the dialed one, and a
+   datagram from its sender's host to the one it was sent to. A dial is
+   now an arrival at the listener and an answer back, each after a
+   latency, and it returns when the answer arrives, so a dial across a
+   partition waits for the heal, or for its stop channel; a listener
+   closed meanwhile is ECONNREFUSED. `sim.Network.partition(a, b)` cuts
+   the two hosts both ways: an event between them that falls due is
+   held back, in the order it fell due, and `heal()` ends every
+   partition and gives the held events back to the clock at the present
+   time with their place in the order events were made, which is before
+   anything sent since, so a stream stays in order. Faults are drawn
+   from a sixth stream of the seed. `sim.Network.faults(NetFaults{
+   reset, partial_read })` makes a delivery of a connection's bytes
+   reset it instead, at the rate `reset`: both ends read what they hold
+   and then ECONNRESET, and their writes fail with it; and a read that
+   could return n bytes, n of 2 or more, returns from 1 to n - 1 at the
+   rate `partial_read`. Datagrams had no faults of their own beyond
+   being lost when nobody is bound; docs/quic.md's step 7 added
+   `NetFaults.loss`, the rate at which a datagram is lost on its way,
+   drawn from the same stream and logged as the others are. `sim.disk(DiskFaults{ error,
+   short_write, fsync })` falls on the runtime's calls on regular
+   files: an open, `open_with` or `create`, a read, `read_all` or
+   `pread`, a write, `write_all` or `pwrite`, and a rename fail at the
+   rate `error` with EIO, a write as often with ENOSPC; a write is cut
+   at the rate `short_write`, its first 1 to n - 1 bytes written and
+   ENOSPC returned; and a sync fails with EIO at the rate `fsync`. A
+   descriptor that is not a regular file, a pipe or a terminal, never
+   fails, so the program's own output is not the disk. `sim.buggify()`
+   is false outside the simulator, a call into the runtime that returns
+   it, and under it true at a rate drawn once per run from the faults'
+   stream: never in a quarter of the runs, and in the others one call
+   in a hundred, in ten or in four; FoundationDB's choice per site is
+   not made, since nothing in a run names a site the same way twice
+   but its address, which differs between runs. Every fault injected,
+   a true buggify included, is counted and the first fifty are worded
+   with their virtual time; a run that panics, or exits with a code
+   other than 0, which a failed test does, ends its output with a line
+   saying its seed, how many switches the scheduler made, how many
+   faults it injected and the virtual time, then the faults, which the
+   runner shows with the rest of the run. Outside the simulator every
+   call of `runtime/sim` does nothing. Tested by `TestSimDiskFaults` in
+   internal/testrun (`sim_test.go`), over `testdata/wal`: a log of
+   lines, each a payload and its checksum, acknowledges a record once
+   it is written and synced, and after any error opens the file again,
+   keeping the records that check and cutting off a torn write's
+   bytes; under 2% of each disk fault, 200 records under each of the
+   seeds 1 to 100 lose none that was acknowledged, every error the log
+   reports is EIO or ENOSPC, and some are injected under every seed. A
+   log that does not open the file again after an error loses most of
+   its records under the first seed. A test there that trusts the disk
+   fails, and its run's report lists the open that failed. In cmd/deox
+   (`sim_test.go`), `TestSimPartition` runs two hosts with a latency of
+   exactly 5 ms: a listener on `:7000` in host `a` is `a:7000`, `b`
+   dials it in 10 ms, and what `b` writes at 110 ms, while the two are
+   partitioned from 50 ms to 550 ms, arrives at 550; `TestSimFaults`
+   injects a partial read and a reset, holds their outcome and
+   buggify's count to the seed, finds buggify off under some of eight
+   seeds and on under others, and reads the report of the failed run;
+   and `TestSimReports` holds `sim.host`'s refusal to its words. Two
+   things of step 4 changed on the way: a wait on a socket with no
+   stop channel of its own stops with the task's scope, as a hosted
+   wait now does, and the first write to a peer that closed is taken
+   and lost, as on a host, and only the next fails with EPIPE, which
+   std/net's `a_scope_stops_accept_and_read` relies on.
 6. **Foreign code reported**, and `-sched=strict`. Test: std/database/sqlite's
    tests report their calls; under `strict` the first call fails.
+   *Done.* Every foreign call cgen makes goes through
+   `dx_foreign_call` with a carrier whose first word is the C
+   function's pointer (the LLVM backend's bridge of a variadic call
+   gained the word to match), and under `DX_SIM` the runtime counts the
+   call by that pointer and names it through the dynamic linker, which
+   names a library's functions (`sqlite3_step`); one linked into the
+   program itself, which exports none, is named by its offset there,
+   the same in every run. A child process started by `std/os/process`
+   is counted too, as "the child process CMD". A run that called any
+   ends with "simulation: this run called foreign code (sqlite3_open_v2
+   1 time, sqlite3_step 9 times, and 16 more): the schedule of its
+   tasks repeats, what the C code did need not", the first ten in the
+   order they were first called, after the rest of the failure report
+   when it fails; the runner shows the line under a test that passed,
+   from the run of its last seed. `-sched` takes `strict`, alone or
+   joined to a seed's part by a comma (`-sched=seeds:100,strict`); alone
+   each test runs under its own `@test(seeds:)` or the seed 1. The
+   runner then sets `DEOX_SCHED_STRICT=1`, and the first foreign call
+   or child process panics with its name and the instruction to run
+   without strict or keep the call out of the test; the rerun command
+   keeps `,strict`. The runtime's own calls of the system, files and
+   `print`, are not foreign. Tested by `TestSimForeign` in
+   internal/testrun, over `testdata/foreign`: a test that calls `abs`
+   41 times is reported as "abs 41 times" and one that calls nothing
+   is not, and under strict the first fails with the panic and a rerun
+   that keeps strict; `TestParseSched` holds the flag's new forms and
+   errors; in cmd/deox, `TestSimSqlite` runs std/database/sqlite's
+   tests under `-sched=seed:1`, where they report `sqlite3_open_v2`
+   and the rest, and under `-sched=strict`, where each fails at its
+   first call; and `TestSimRefusesPipes` finds its child process
+   reported. Two of sqlite's tests fail under the simulator, which is
+   what the report is there to say: its busy timeout sleeps in C, on
+   the real clock, so the test that measures it sees no virtual time
+   pass, and a progress handler that reads the clock in a loop inside
+   a statement never lets the virtual one move.
 7. **Traces and shrinking.** `DEOX_SCHED_TRACE`, `DEOX_SCHED_REPLAY`,
    the three passes, `testdata/sched`. Test: step 3's test shrinks to
    the two switches that lose the update, and its file replays.
+   *Done.* Every decision of a simulated run goes through one function
+   of the runtime, `dx_sim_decide(kind, n, raw)`, which takes `raw % n`
+   from the purpose's stream as before, so that a seed's run is what it
+   was: the next task (`s`), a select's first case (`c`), a latency
+   (`l`), whether a fault falls (`f`, 1 when it does), how it falls
+   (`a`: how many bytes a short write or a partial read keeps, EIO or
+   ENOSPC) and buggify's rate for the run (`b`). `DEOX_SCHED_TRACE=FILE`
+   writes each as a line, `KIND INDEX N`, after a comment naming the
+   seed, and flushes them when the run ends, a panic included;
+   `DEOX_SCHED_REPLAY=FILE` takes the decisions from the file in order,
+   and the first candidate, 0, where the file has none, names another
+   kind or one out of range. The streams are drawn from either way, so
+   what the file does not decide, the hash keys and the entropy, is
+   the seed's. The first candidate of a schedule's decision is the task
+   readied longest ago, so a run of first candidates is the queue's
+   order, the same under every seed. On a failure the runner
+   (`internal/testrun/shrink.go`) runs the seed again with a trace and
+   keeps the first line the run printed; it then replays changed
+   traces, keeping each change after which the test still fails with
+   that first line and taking the replay's own trace as the new one:
+   each fault that fell, made not to fall; then each decision of the
+   schedule that is not the first candidate, made the first, again
+   until a pass changes nothing; and what follows the failure is not in
+   any trace, since a run ends there. A shrink makes at most 300 runs.
+   The result is written to `testdata/sched/NAME/SEED` beside the
+   package, and the report says "shrunk to N switches and F faults",
+   counting the switches to a task other than the first candidate, the
+   preemptions in CHESS's sense, and the faults that still fall.
+   `DEOX_SCHED_SAVE=0` shrinks without writing, for a tree that must
+   not change, as the tests of std do. Every later run of the package's
+   tests replays a test's files first, in the order of their seeds,
+   whether or not the test is simulated otherwise, and a file whose
+   replay fails fails the test, "replaying testdata/sched/NAME/SEED",
+   before it runs any other way; the file stays, as a fuzz input does,
+   and passes once the bug is fixed. Tested by `TestSimLostUpdate` in
+   internal/testrun, over a copy of `testdata/lostupdate`: the failure
+   the seeds 1 to 200 find, out of seven switches, is shrunk to one
+   switch away from the queue's order and no fault (the sketch's two
+   switches counted every switch between the deposits, not the
+   preemptions), the file says so, and the next run without `-sched`
+   replays it and fails with the same panic; by `TestSimReplay` in
+   cmd/deox, where seed 7's trace replayed under seed 8 gives seed 7's
+   run, a replay traces what it replayed, and an empty file, or one of
+   decisions out of range, gives the queue's order under any seed. The
+   tests whose packages fail on purpose (`testdata/seeded`,
+   `testdata/wal`, `testdata/foreign`, std/database/sqlite) set
+   `DEOX_SCHED_SAVE=0`.
 8. **Yield points** at locks, atomics and spawns, then the same
    simulator under `-target wasi/wasm32`. Test: a lost update between
    two `AtomicInt` loads and stores with no park between them, found
    under some seed.
+
+   *Done, the yield points.* Under `DX_SIM` a `sync` lock, before it
+   is taken, an unlock, after it, a spawn, after the new task is
+   readied, and every atomic operation of the program, before it, call
+   `dx_sim_yield_point`, which yields at the run's rate: none in a
+   quarter of the runs and one in fifty, ten or three in the others,
+   drawn once (decision `p`) from a seventh stream of the seed, from
+   which each point's draw comes too (decision `y`, 1 when it yields).
+   The C backend writes `DX_SIM_YIELD_POINT()` before each `std/atomic`
+   operation but a fence, which `deox_core.h` defines as that call
+   under `DX_SIM` and as nothing otherwise; the simulator's binary
+   compiles the program with `-DDX_SIM` as well as the runtime, so no
+   other build has it. The LLVM backend open-codes atomics without one.
+   A point in C's frames, a foreign call or a callback, does not
+   yield. The shrinker treats a yield taken as a switch: it undoes it
+   in its second pass and counts it among the switches it reports.
+   Tested by `TestSimAtomicRace` in internal/testrun, over
+   `testdata/atomicrace`: two tasks of fifty increments of an
+   `AtomicInt` by a load and a store pass on one worker of the hosted
+   scheduler, lose some under one of the seeds 1 to 200, and lose them
+   again under that seed alone.
+
+   *Done, under WebAssembly.* `deox test -target wasi/wasm32 -sched=…`,
+   and a test written `@test(seeds:)`, run under the scheduler of
+   `deox_tasks.c` compiled with `-DDX_SIM`, in a second module of the
+   same tests, each seed a run of wasmtime with `DEOX_SCHED` set
+   (`--env`). Its streams are split from the seed in a native
+   simulated build's order: the next task is drawn from the ready ones
+   in the order they were readied, select's first case from its own
+   stream, the hash keys and every random byte (`random_get` no more)
+   from theirs, and the yield points, with the same rates, at a lock,
+   an unlock, a spawn and an atomic operation, though not where
+   JavaScript is below, which no unwind saves; the same seed gives the
+   same numbers natively and under WebAssembly, so `testdata/atomicrace`
+   loses the same increments under seed 1 in both. The clock is virtual
+   from 2025-01-01T00:00:00Z and moves to the first sleeper when nothing
+   can run, where the hosted WebAssembly scheduler slept the thread; a
+   deadlock says the seed. What the native simulator has beyond that
+   is not here: WASI has no sockets, so no network; no faults are
+   injected; nothing is traced, so a failure is not shrunk, and the
+   runner reports the smallest seed that fails and the rerun, which
+   names the target; the reads of the clock are not bounded; and
+   `-sched=strict`, which watches a native run's foreign calls, is
+   refused. The freestanding test main gained `--list-seeds`. Tested by
+   `TestWasmSim` in cmd/deox (`free_test.go`): `testdata/atomicrace`
+   passes under wasmtime without `-sched` and fails under one of the
+   seeds 1 to 200, with the rerun that names the target; std/time's
+   tests pass under three seeds; and strict is refused.
 
 ## Open questions
 

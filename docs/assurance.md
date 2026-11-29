@@ -1,7 +1,8 @@
 # Cryptographic assurance: a design sketch
 
-Status: a sketch, not a decision. Steps 1 to 3 of "How it would be
-built" are done; the rest is not built. It is written to find out what the standard library's cryptography can show
+Status: built. Steps 1 to 8 of "How it would be built" are done, and
+their *Done* paragraphs say what was built and how it is tested; the
+audit itself is not, and docs/threat-model.md says what it would take. It is written to find out what the standard library's cryptography can show
 an auditor before one is hired: which published vectors run over
 which primitive, what is measured of time and what is checked of the
 machine code, what is fuzzed and against what, and what the code
@@ -407,21 +408,167 @@ Each step is one pull request, with its tests:
    and one with a table indexed by one, both reported; the
    `DX_CT_NO_BARRIER` build of docs/secrets.md step 2 reported where
    the barriers kept a select.
+
+   *Done.* std/internal/ct has `poison(s)` and `unpoison(s)` for the
+   bytes of a string, and `undefined(x)` and `defined(x)` for a value
+   held in a register, over two functions of the runtime that issue
+   Memcheck's client requests as the runtime does for its stacks. They
+   are compiled in only when the C is compiled with
+   `-DDX_CT_VALGRIND`; everywhere else each is nothing, and a program
+   cannot import the package. In that build `declassify` marks what it
+   returns defined too, and `subtle.equal` and `equal_bytes` mark their
+   answer: the places where a secret's answer is public by the API are
+   the places Memcheck is told so.
+
+   The drivers did not move. Steps 1 and 2 run every case of the
+   Wycheproof and ACVP files through programs fed by Go over standard
+   input, and the full files stay there, unmarked; a `@test` cannot be
+   fed so, and internal/cgen's tests cannot build a package's test
+   binary without an import cycle between the two Go packages. What
+   moved is the marking: each of sixteen packages has a
+   `memcheck_test.dx` whose `memcheck_` test runs its operations with
+   the secrets poisoned and the answers unpoisoned before they are
+   compared, at the lengths around its blocks where the vector files
+   put their edge cases: AES (CTR, CBC, a block), AES-GCM,
+   ChaCha20 and XChaCha20, ChaCha20-Poly1305 and XChaCha20-Poly1305,
+   Poly1305, HMAC over SHA-256, SHA-512 and SHA3-256, HKDF, PBKDF2,
+   SHA-2, SHA-3 with SHAKE and KMAC, BLAKE2b and 2s keyed, BLAKE3
+   keyed and `derive_key`, X25519, Ed25519 signing, and subtle's
+   `equal`, `lookup` and `choose_secret`. Nonces and counters are not
+   poisoned: they are public.
+
+   `TestCtValgrind` (internal/testrun) runs each package's `memcheck_`
+   tests at -O2 with `-g` and `#line` directives (testrun's `Exec`,
+   `Run` and `Lines`, and `cgen.GenerateTestsLines`), each under
+   Memcheck, and fails on any report, naming the first frame of
+   deoxlang source: in a package it is a leak, in a test a missing
+   mark. It ran clean on the sixteen after two changes in std, the two
+   reports it made: AES-CBC's decryption branched on the padding's
+   verdict and sliced by the length, which the result makes public and
+   which it now marks defined; and Ed25519's `signer` compared the
+   public half of a 64-byte private key with `!=` against the one
+   computed from the seed, and now compares with `subtle.equal`. The
+   whole run takes under a minute; CI's fast job and the arm64 job
+   install valgrind for it. The fixtures are std/internal/ct's own
+   tests, a branch on a poisoned byte and a table indexed by one, each
+   reported in ct_test.dx, and two marked computations that are not;
+   with AES-CBC's mark taken out the aes test fails at the branch.
+   subtle built with `-DDX_CT_NO_BARRIER` is run as well and what it
+   reports logged rather than required: gcc 13 at -O2 keeps the masks'
+   arithmetic without the barriers, as `TestSecretNoBranch` found, and
+   a conditional move is no report. Under the LLVM backend the marks
+   are the bridging C's, untested here.
+
+   The checker's rule for internal imports compared a package's
+   absolute directory with a relative root and refused every internal
+   import of std under it, as testrun's tests name the library; it
+   compares absolute paths now (`TestStdInternal`).
 5. **Differential fuzzing against libcrypto.** The fuzz functions of
    piece 4's last kind, skipped as `TestPublicKeyOpenSSL` is where
    there is no libcrypto to link. Test: their corpora, which hold the
    edge cases of the vector files as seeds.
+
+   *Done.* std/crypto/pkey/differential_test.dx, in `pkey` because it
+   links libcrypto already: its tests are skipped where there is none,
+   and the file binds what `pkey.dx` does not, EVP's one-shot digest,
+   `HMAC`, `PKCS5_PBKDF2_HMAC`, HKDF through `EVP_PKEY_CTX`, the AEAD
+   cipher contexts and raw X25519 and Ed25519 keys. Seven fuzz
+   functions, each panicking on the first difference with both
+   answers in hex: `digests_agree` (SHA-1, the six SHA-2, the four
+   SHA-3), `hmac_agrees` (over SHA-1, SHA-256, SHA-384, SHA-512 and
+   SHA3-256), `hkdf_agrees` (over SHA-256 and SHA-512, up to 160
+   bytes; libcrypto refuses a key of no bytes, which std derives from,
+   so that input is left out), `pbkdf2_agrees` (over SHA-1 and SHA-256,
+   1 to 4 iterations), `aead_agrees` (AES-128-GCM, AES-256-GCM and
+   ChaCha20-Poly1305: the sealed bytes, ciphertext and tag),
+   `x25519_agrees` (the public key, and the shared secret with a peer of
+   any 32 bytes, where both must agree or both refuse) and
+   `ed25519_agrees` (the public key, and the signature byte for byte:
+   Ed25519 is deterministic). Their seeds are the vector files' edge
+   cases: lengths around SHA-2's blocks and SHA-3's rates, HMAC keys
+   shorter and longer than a block, Wycheproof's X25519 peers of low
+   order, past the field and with the top bit set, and RFC 8032's first
+   two seeds. Each was fuzzed for a minute on a desk against OpenSSL
+   4.1, 13,000 to 35,000 runs; nothing differed. SHAKE, KMAC, BLAKE2
+   and XChaCha20 are left out: the first three need other EVP calls
+   than these (an output length, a MAC context), and OpenSSL has no
+   XChaCha20.
 6. **`@ct_test` coverage.** Waits for docs/secrets.md step 5. A
    `@ct_test` for each promise of piece 3, and `TestCtCoverage`.
    Test: `deox test -ct` over std/crypto passing on a quiet machine,
    its figures in the pull request.
+
+   *Done.* `TestCtCoverage` (internal/doc/ct_coverage_test.go) reads
+   the doc comments of every exported function and method under
+   std/crypto through internal/doc. A promise is "constant time",
+   "takes the same time", "in time that does not depend on" or "in
+   time that depends on ... alone", and "not constant time" is not
+   one. Each promise must be called by a `@ct_test` of its package,
+   found by walking the test's body for the call. The fifteen
+   promises this piece names are kept in a list the test also checks,
+   so that rewording one of those doc comments fails rather than
+   dropping its test. The new timing tests are `subtle.equal`, `hmac`'s
+   `verify`, `Mac.verify` and `equal`, the `open` of `aesgcm` (both
+   forms) and `chacha20poly1305` on a forged tag, `bcrypt.verify`,
+   `password.verify` over an Argon2id, a scrypt, a bcrypt and a PBKDF2
+   string, `curve25519`'s `Point.plus` and `ed25519`'s `Signer.sign`.
+   Those of a comparison take their input through `ct.forged` in
+   std/internal/ct: from zero bytes a forgery right but for its last
+   byte, from random bytes one wrong from its first, so that a
+   comparison stopping at the first difference is slower on the first
+   class. The AEADs' `open` now says that a forged tag is refused in
+   time that does not depend on how many of its bytes are right.
+   `deox test -ct DIR/...` did not reach the packages' runs, so it
+   timed nothing: it now gives them `-ct` and `-cttime`, and times one
+   package at a time unless `-p` says otherwise (TestTestTreeTimes).
+   Run as `deox test -ct -cttime=10s std/crypto/...` on an AMD Ryzen
+   AI MAX+ 395 under Linux with GCC 16.2, a desktop with other work
+   on it, all 37 timing tests passed, |t| at most 5.3
+   (`scalar_mul_add`) and 3.6 (`poly1305.verify`), the rest at most 2.0.
+   That is one machine and one backend; a self-hosted quiet runner
+   (the first open question) is still where it should run.
 7. **The threat model page.** `docs/threat-model.md` as above,
    with the evidence of steps 1 to 6 by name, and the audit's scope.
    Test: internal/tutorial over it; `TestCtCoverage` reading its
    table.
+
+   *Done.* docs/threat-model.md has the adversary, what is secret,
+   the packages in the language and over libcrypto with what the glue
+   answers for, the targets the promises hold on, and a table of the
+   23 functions whose doc comments promise constant time with the
+   timing tests that call each. It then gives the evidence by kind:
+   the Wycheproof and ACVP commits and their tests, `TestSecretNoBranch`,
+   `TestCtValgrind` and its sixteen packages, the fuzz and differential
+   fuzz functions, and the `declassify` calls by package. It ends with
+   the trust base, the known gaps (the scalars on the stack first) and
+   the scope it proposes for an audit: the packages in the language,
+   `pkey`'s glue, `subtle`, and the barriers and wipe, not libcrypto.
+   `TestCtCoverage` now reads that table: a promise without a row, a
+   row whose function no longer promises, and a test named that does
+   not exist or does not call the function each fail it. The page is
+   one of internal/tutorial's like every page under docs/. No audit is
+   done or commissioned.
 8. **Scheduled fuzzing**, if the author wants the job: a workflow on
    a schedule that fuzzes each function for a few minutes and keeps
    the corpus between runs. Test: one run, by hand.
+
+   *Done.* .github/workflows/fuzz.yml runs `scripts/test.sh ci-job
+   fuzz` on one `ubuntu-24.04` runner, Mondays at 04:17 UTC, and not
+   on a fork's schedule. The job fuzzes each of the 30 `@fuzz`
+   functions of std/crypto, in thirteen packages, for `FUZZTIME` (two
+   minutes) one after another, goes on past a failure and fails at the
+   end naming each; `FUZZ_PACKAGES` gives it other directories. The
+   inputs that reach new code, under `$DEOX_CACHE/fuzz`, are restored
+   from the Actions cache before a run and saved after it, failed or
+   not, so a run starts where the last stopped. An input that fails is
+   written to its package's `testdata/fuzz` and uploaded as the
+   `fuzz-failures` artifact, to be committed so that the tests run it
+   from then on. At two minutes a function the run is some seventy
+   minutes a week of a public repository's free Linux minutes.
+   `workflow_dispatch` takes the time per function, and a pull request
+   that changes the workflow runs it at ten seconds a function: that
+   was the run by hand, on the pull request of this step, in eleven
+   minutes, each function 1,024 to 308,224 runs and none failing.
 
 ## Open questions
 
@@ -431,12 +578,11 @@ Each step is one pull request, with its tests:
   author's call, and neither blocks steps 1 to 5.
 - **cryptofuzz and OSS-Fuzz.** Whether to apply, after step 5, once
   a package can be built as a C library.
-- **Where the poison builtin lives.** `std/internal/ct` would keep it
-  out of programs' reach (SPEC §8.4), but the drivers of steps 1 and 2
-  are programs under internal/cgen/testdata, which may not import it.
-  Either `subtle` exports it, documented as doing nothing outside
-  Valgrind, or the drivers become `@test` files of the packages they
-  test. It blocks step 4 only, and is asked on the issue then.
+- **Where the poison builtin lives.** *Settled on the issue:* in
+  `std/internal/ct`, out of programs' reach (SPEC §8.4), and what marks
+  secrets is `@test` files of the packages they test, which
+  `TestCtValgrind` runs under Memcheck. Step 4 says how far the drivers
+  of steps 1 and 2 moved.
 - **The ACVP files' licence and size.** They are public domain, as
   NIST's works are; the job fetches a sparse checkout of the
   directories it reads.

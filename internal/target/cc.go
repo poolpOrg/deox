@@ -30,6 +30,20 @@ func (t Target) CFlags() []string {
 	if t.Resolve().OS == "windows" {
 		flags = append(flags, "-D__USE_MINGW_ANSI_STDIO=1", "-D_WIN32_WINNT=0x0A00")
 	}
+	if r := t.Resolve(); r.OS == "linux" && r.Arch == "386" {
+		// i686 with SSE2's floats, not the x87's wider ones, so that a
+		// double is rounded as everywhere else; 64-bit files and times.
+		flags = append(flags, "-march=i686", "-msse2", "-mfpmath=sse", "-D_FILE_OFFSET_BITS=64", "-D_TIME_BITS=64")
+	}
+	if r := t.Resolve(); r.OS == "linux" && r.Arch == "arm" {
+		// armv7 with VFPv3 and the hard-float convention, Thumb-2:
+		// Debian's armhf, whatever level a compiler defaults to.
+		flags = append(flags, "-march=armv7-a", "-mfpu=vfpv3-d16", "-mfloat-abi=hard", "-mthumb")
+		// A 32-bit C library's off_t and time_t are 32 bits unless asked:
+		// files past 2 GiB and times past 2038 are a size's and an
+		// offset's, as SPEC 4.1 says.
+		flags = append(flags, "-D_FILE_OFFSET_BITS=64", "-D_TIME_BITS=64")
+	}
 	return flags
 }
 
@@ -54,21 +68,31 @@ func CPULevel(level string) bool {
 // program that computes with floats does not compile. On riscv64, the
 // hosted target's rv64gc and lp64d rather than a bare-metal compiler's
 // rv64imac and soft floats, and the medany code model, since a kernel
-// is linked above the 2 GiB that the default model reaches.
+// is linked above the 2 GiB that the default model reaches. On arm, a
+// Cortex-M4 with its single-precision FPU, the hard-float convention;
+// on riscv32, rv32imac with soft floats (docs/targets.md, step 7).
 func FreestandingFlags(t Target) []string {
 	flags := []string{"-ffreestanding", "-fno-builtin", "-nostdlib", "-fno-stack-protector", "-fno-omit-frame-pointer", "-DDX_FREESTANDING=1", "-DDX_NO_VEC=1"}
-	switch t.Resolve().Arch {
-	case "amd64":
+	if t.Resolve().Arch == "amd64" {
 		flags = append(flags, "-mno-red-zone")
-	case "riscv64":
-		flags = append(flags, RiscvFreeFlags...)
 	}
-	return flags
+	return append(flags, FreeArchFlags(t)...)
 }
 
-// RiscvFreeFlags are what code linked with a none/riscv64 object is
-// compiled with, the object's own included.
-var RiscvFreeFlags = []string{"-march=rv64gc", "-mabi=lp64d", "-mcmodel=medany"}
+// FreeArchFlags are what code linked with a none/ARCH object is compiled
+// with, the object's own included: the architecture's level and its
+// calling convention, which the linker checks object by object.
+func FreeArchFlags(t Target) []string {
+	switch t.Resolve().Arch {
+	case "riscv64":
+		return []string{"-march=rv64gc", "-mabi=lp64d", "-mcmodel=medany"}
+	case "riscv32":
+		return []string{"-march=rv32imac", "-mabi=ilp32", "-mcmodel=medany"}
+	case "arm":
+		return []string{"-mthumb", "-mcpu=cortex-m4", "-mfloat-abi=hard", "-mfpu=fpv4-sp-d16"}
+	}
+	return nil
+}
 
 // libmCalls are the functions of the C library that std/math calls and
 // that IEEE 754 does not require to be correctly rounded: the target's
@@ -122,7 +146,8 @@ func (t Target) ThreadFlags() []string {
 // no DLL but the system's; Winsock and the system's random generator;
 // and a main thread stack of 8 MiB, which is what the other systems
 // give and foreign code is promised (SPEC §6.1), where Windows gives
-// 1 MiB. On macOS: no folding of functions whose code is the same,
+// 1 MiB. On i386: libatomic, for the 8-byte atomics. On macOS: no
+// folding of functions whose code is the same,
 // which the linker there does to an optimised program. A folded
 // function keeps one of its names, and a panic's trace, a profile and
 // a task dump name functions by address: the pieces the compiler moves
@@ -133,11 +158,16 @@ func (t Target) LDFlags() []string {
 	switch t.Resolve().OS {
 	case "windows":
 		return []string{"-Wl,-Bstatic", "-lwinpthread", "-Wl,-Bdynamic", "-lws2_32", "-lbcrypt", "-static-libgcc", "-Wl,--stack,8388608"}
-	case "darwin":
+	case "darwin", "ios", "iossimulator":
 		return []string{"-Wl,-no_deduplicate"}
 	case "android":
 		// A panic's message goes to logcat too (deox.c, dx_panic_log).
 		return []string{"-llog"}
+	}
+	if t.Resolve().Arch == "386" {
+		// An 8-byte atomic on i386, whose 8-byte numbers are aligned to
+		// 4 in a struct, is libatomic's call (cmpxchg8b within).
+		return []string{"-latomic"}
 	}
 	return nil
 }
@@ -156,7 +186,7 @@ func (t Target) HardenFlags(optimised bool) []string {
 	if t.FreeRuntime() || r.OS == "windows" {
 		return nil
 	}
-	if r.OS == "darwin" {
+	if t.IsOS("darwin") {
 		// PIE is the platform's.
 		return []string{"-fstack-protector-strong"}
 	}
@@ -192,7 +222,7 @@ func (t Target) HardenFlags(optimised bool) []string {
 func (t Target) HardenLDFlags() []string {
 	r := t.Resolve()
 	switch {
-	case t.FreeRuntime(), r.OS == "darwin":
+	case t.FreeRuntime(), t.IsOS("darwin"):
 		return nil
 	case r.OS == "windows":
 		return []string{"-Wl,--dynamicbase,--high-entropy-va,--nxcompat"}
@@ -206,7 +236,7 @@ func (t Target) HardenLDFlags() []string {
 // function of the runtime it never calls. Mach-O needs none: its
 // linker strips by symbol. Windows gets none either, see GCFlags.
 func (t Target) SectionFlags() []string {
-	switch t.Resolve().OS {
+	switch t.Family() {
 	case "darwin", "windows":
 		return nil
 	}
@@ -225,7 +255,7 @@ func (t Target) SectionFlags() []string {
 // the file. Measured with binutils 2.41, a hello that imports unicode
 // lost 1% of its code and its stripped file grew by 8%.
 func (t Target) GCFlags() []string {
-	switch t.Resolve().OS {
+	switch t.Family() {
 	case "darwin":
 		return []string{"-Wl,-dead_strip"}
 	case "windows":
@@ -256,53 +286,69 @@ func OnPath(name string) bool {
 }
 
 // LibraryFlags returns the -L flags the linker needs to find libs, for
-// a program built on this machine to run on it. Only OpenSSL needs
-// any: macOS ships no libssl a program may link, and Homebrew, which
-// most people get one from, keeps its own off the default path because
-// the system has an older library of the same name. So when libs has
-// ssl or crypto: the lib directory of $DEOX_OPENSSL_DIR when that is
-// set, on any system; else, on macOS, of `brew --prefix openssl@3`, or
-// of where Homebrew puts it when brew itself is not on PATH.
+// a program built on this machine to run on it. Only Homebrew's
+// libraries on macOS need any, since Homebrew keeps them off the
+// default path: OpenSSL, as macOS ships no libssl a program may link
+// and the system has an older library of the same name, and the Vulkan
+// loader, which macOS has only from Homebrew, with MoltenVK (docs/gpu.md,
+// step 8). So when libs has ssl or crypto: the lib directory of
+// $DEOX_OPENSSL_DIR when that is set, on any system; else, on macOS, of
+// `brew --prefix openssl@3`, or of where Homebrew puts it when brew
+// itself is not on PATH. When libs has vulkan, on macOS, that of
+// `brew --prefix vulkan-loader`, found the same way.
 //
 // getenv reads the environment, run runs a command and returns what it
 // printed, isDir reports whether a directory exists.
 func LibraryFlags(libs []string, getenv func(string) string, run func(name string, args ...string) (string, error), isDir func(string) bool) []string {
-	need := false
+	ssl, vulkan := false, false
 	for _, l := range libs {
-		if l == "ssl" || l == "crypto" {
-			need = true
+		switch l {
+		case "ssl", "crypto":
+			ssl = true
+		case "vulkan":
+			vulkan = true
 		}
 	}
-	if !need {
-		return nil
-	}
-	if dir := getenv("DEOX_OPENSSL_DIR"); dir != "" {
-		var out []string
-		for _, sub := range []string{"lib", "lib64"} {
-			if d := dir + "/" + sub; isDir(d) {
-				out = append(out, "-L"+d)
+	var out []string
+	if ssl {
+		if dir := getenv("DEOX_OPENSSL_DIR"); dir != "" {
+			found := false
+			for _, sub := range []string{"lib", "lib64"} {
+				if d := dir + "/" + sub; isDir(d) {
+					out = append(out, "-L"+d)
+					found = true
+				}
 			}
+			if !found {
+				// Named and not there: the linker's complaint then says so.
+				out = append(out, "-L"+dir+"/lib")
+			}
+			ssl = false
 		}
-		if len(out) == 0 {
-			// Named and not there: the linker's complaint then says so.
-			out = append(out, "-L"+dir+"/lib")
-		}
-		return out
 	}
 	if Host().OS != "darwin" {
-		return nil
+		return out
 	}
-	var prefixes []string
-	if out, err := run("brew", "--prefix", "openssl@3"); err == nil {
-		prefixes = append(prefixes, strings.TrimSpace(out))
-	}
-	prefixes = append(prefixes, "/opt/homebrew/opt/openssl@3", "/usr/local/opt/openssl@3")
-	for _, p := range prefixes {
-		if p != "" && isDir(p+"/lib") {
-			return []string{"-L" + p + "/lib"}
+	brew := func(formula string) {
+		var prefixes []string
+		if p, err := run("brew", "--prefix", formula); err == nil {
+			prefixes = append(prefixes, strings.TrimSpace(p))
+		}
+		prefixes = append(prefixes, "/opt/homebrew/opt/"+formula, "/usr/local/opt/"+formula)
+		for _, p := range prefixes {
+			if p != "" && isDir(p+"/lib") {
+				out = append(out, "-L"+p+"/lib")
+				return
+			}
 		}
 	}
-	return nil
+	if ssl {
+		brew("openssl@3")
+	}
+	if vulkan {
+		brew("vulkan-loader")
+	}
+	return out
 }
 
 // HostLibraryFlags is LibraryFlags asking the real machine.

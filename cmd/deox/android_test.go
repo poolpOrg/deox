@@ -54,7 +54,15 @@ func TestAndroidExamples(t *testing.T) {
 			}
 			t.Run(tg+"/"+strings.TrimSuffix(name, ".dx"), func(t *testing.T) {
 				t.Parallel()
+				skipGTKExample(t, name, tg)
 				src, _ := filepath.Abs(filepath.Join("../../examples", name))
+				if name == mobileExample {
+					so := filepath.Join(t.TempDir(), "libgreet.so")
+					build(t, "-buildmode=c-shared", "-target", tg, "-o", so, mobileLibrary(t))
+					checkAndroidELF(t, so, machine, elf.ET_DYN, false)
+					built.Add(1)
+					return
+				}
 				for _, l := range exampleLibs(t, std, src) {
 					if l != "m" && l != "z" && l != "dl" {
 						t.Skipf("links %s, which the NDK has no build of", l)

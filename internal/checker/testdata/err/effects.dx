@@ -73,10 +73,13 @@ fn fine(xs: mut List[int], ch: chan int) -> size {
     return n
 }
 
-// A function value's effects are not known, and so are not kept.
+// A function value kept in a field has effects no one knows, and so
+// keeps none; a borrowed fn parameter is checked where it is passed.
+struct Hook { f: fn() -> int }
+
 @noblock
-fn through(f: fn() -> int) -> int {
-    return f()                                      // ERROR "through is @noblock, but it calls a function value, whose effects are not known; call a named function (a function value with a declared effect is docs/effects.md step 6), or remove @noblock"
+fn through(h: Hook) -> int {
+    return h.f()                                    // ERROR "through is @noblock, but it calls a function value, whose effects are not known; call a named function, a borrowed fn parameter, or a value of a type parameter bounded by fn(...) + the effect, or remove @noblock"
 }
 
 fn apply(f: fn() -> int) -> int {
@@ -95,7 +98,7 @@ struct Waiter {
 }
 
 fn (w: own Waiter) drop() {
-    w.ch <- 1                                       // ERROR "waits is @noblock, but it drops a Waiter, which calls Waiter.drop (line 103), which sends on a channel"
+    w.ch <- 1                                       // ERROR "waits is @noblock, but it drops a Waiter, which calls Waiter.drop (line 106), which sends on a channel"
 }
 
 @noblock
@@ -147,7 +150,7 @@ fn grows(xs: mut List[int]) {
 
 // The chain names each call down to the one that allocates.
 fn deep(n: int) -> ref int {
-    return ref n                                    // ERROR "boxes is @noalloc, but it calls middle2 (line 160), which calls deep (line 154), which makes a ref, which allocates its box"
+    return ref n                                    // ERROR "boxes is @noalloc, but it calls middle2 (line 163), which calls deep (line 157), which makes a ref, which allocates its box"
 }
 
 fn middle2(n: int) -> int {
@@ -238,3 +241,22 @@ fn upper(s: string) -> size {
 
 // @noblock and @noalloc are inferred apart: spawning keeps @noblock.
 fn spawner() { spawn quiet() }
+
+// A C function keeps an effect when its declaration says so, and none
+// otherwise (step 7); the switch to the system stack keeps every one.
+import "ffi"
+
+@noalloc @nopanic @noblock @realtime
+extern "c" fn memchr(s: *ffi.c_void, c: ffi.c_int, n: size) -> *ffi.c_void
+
+extern "c" fn memrchr(s: *ffi.c_void, c: ffi.c_int, n: size) -> *ffi.c_void
+
+@realtime
+fn finds(p: *ffi.c_void, n: size) -> *ffi.c_void {
+    unsafe { return memchr(p, 0, n) }
+}
+
+@noalloc
+fn rfinds(p: *ffi.c_void, n: size) -> *ffi.c_void {
+    unsafe { return memrchr(p, 0, n) }              // ERROR "rfinds is @noalloc, but it calls memrchr, a C function that is not declared @noalloc; declare it @noalloc if it keeps the promise, or remove @noalloc"
+}

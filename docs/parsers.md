@@ -1,8 +1,7 @@
 # Parser generators, and the macros question: a design sketch
 
-Status: a sketch, not a decision. Steps 1 and 2 of "How it would be
-built" are done, and their *Done* paragraphs say what was built and
-how it is tested; the rest is not implemented. It is written to find out how a deoxlang program turns a grammar
+Status: built. Steps 1 to 5 of "How it would be built" are done, and
+their *Done* paragraphs say what was built and how it is tested. It is written to find out how a deoxlang program turns a grammar
 into a parser without a second language in the build and without
 macros, and to say once, with the cases, what deoxlang offers in
 macros' place.
@@ -86,7 +85,7 @@ Case by case:
 | a table computed before the program runs | `lazy_static!`, C's X-macros, `build.rs` writing a `.rs` file | a package-level `let` computed by pure functions is static data; `const` makes it an error when it is not | step 1 done, `const` next (#9) |
 | a file in the binary | `include_bytes!`, `include_str!` | `@embed("PATH")` | done |
 | a literal of a library's type | `dec!(19.99)`, C++'s `19.99_d` | the literal itself, `let p: Decimal = 19.99` | in progress (#10) |
-| a little language in a string, checked at build time | `regex!`, `sqlx::query!`, `html!` | a `const` that calls the language's own parser: an error in the text is a build error that names it (below, "Grammars at build time") | after #9 step 5 |
+| a little language in a string, checked at build time | `regex!`, `sqlx::query!`, `html!` | a `const` that calls the language's own parser: an error in the text is a build error that names it (below, "Grammars at build time") | done for `std/peg` (#76) |
 | a command line | `cmd!` (xshell, duct) | `cmd"..."`, split at compile time | sketched (#20) |
 | code for one platform | `#ifdef`, `cfg!` | `@build(...)` and platform file names (SPEC §8.5) | done |
 | a generic function over numbers | `MAX(a, b)`, `impl Trait for` each integer type by `macro_rules!` | a generic function with a bound (SPEC §3.1) | done |
@@ -341,7 +340,7 @@ const sum = peg.must(sum_grammar)       // must panics with compile's message; a
 ```
 
 ```
-app/sum.dx:2:13: sum is not a constant: evaluating peg.must(sum_grammar) panicked: peg: Sum at 2:23 calls Nmu, which is not defined; did you mean Num?
+app/sum.dx:2:13: sum is not a constant: its evaluation traps: it panics: peg: Sum at 2:23 calls Nmu, which is not defined; did you mean Num?; ...
 ```
 
 - The compiled `Grammar` is static data: in ROM on firmware, and no
@@ -495,6 +494,59 @@ Each step is one pull request.
    compiled by a `const` is static data and gives the trees the
    run-time one gives; a grammar error and a type mismatch, each a
    build error with its message, held in `internal/checker/testdata`.
+
+   *Done.* `compile` runs in the evaluator unchanged. What it asked of
+   the evaluator was `?` (an `Err` converted as the checker said, lifted
+   into a variant or kept; boxing into `Error` is refused), `or`, a
+   variant whose payload is `()` written without it (`return Ok`), a
+   `match`, `if let` and `while let` through a `ref` to an enum, and
+   struct patterns, in a `let` and in a match. `check[T]` asked for
+   compile-time reflection: fields and variants loops run once per
+   field or variant of the type bound in the frame, binding the
+   field's type parameter as cgen does, with `f.name`, `f.index`,
+   `f.tag(KEY)`, `f.get(v)`, `v.name`, `v.index` and `match type
+   f.type` (`internal/checker/evalreflect.go`; a loop over a variant's
+   fields and a literal a loop fills are left for later and say so).
+   A `panic` in a `const` now gives its message whatever computes it,
+   `e.message()` here, where it gave it only for a literal. And
+   `const _ = expr` is evaluated, where it was skipped: it names
+   nothing and is never emitted, and its trap reads "this check at
+   build time fails: it panics: MSG".
+
+   `peg.must` is `compile` or a panic with its message. A `Grammar`
+   keeps, for each rule, the labels its node's children can have and
+   how many times, from none to more than one, computed from the rule
+   at `compile` (a silent rule's labels are its caller's; one reached
+   from itself repeats them). `check[T](g, rule)` panics on a field of
+   T whose label the rule never gives ("label one in the grammar"),
+   gives more than once when the field takes one ("make the field a
+   List"), or may leave out when it takes exactly one ("make the field
+   an Option"), and on a rule the grammar does not have;
+   `check_choice[T]` on a variant whose name labels no alternative.
+   Each returns `true`, so that `const _ = peg.check[T](g, "Rule")` has
+   a value. A field that only the grammar can say the shape of, a
+   nested type from the rule its label calls, is checked by a `check`
+   of its own against that rule; `check` cannot follow it, since
+   `Decode` is not a fields bound. As for `decode`, only the fields
+   `peg` can see are checked, so the AST's fields are `pub` outside the
+   package.
+
+   Compiling the JSON grammar of step 1 takes between 100 000 and
+   300 000 steps of the evaluator's budget of a hundred million.
+
+   Tests: `internal/checker/testdata/ok/evalreflect.dx` computes a
+   summary through each new form of the evaluator and prints it next
+   to the same computation at run time; `evalpeg.dx` declares
+   `const sums = peg.must(...)` and `const _ = peg.check[...]` for its
+   three types, and parses five inputs with it and with the grammar
+   compiled at run time, trees and errors alike. Both run under both
+   backends (`TestPrograms`, `TestLLVMBackend`), and `TestStaticData`
+   checks that `at_build` and `sums` are static data, not computed at
+   start-up. `testdata/err/pegconst.dx` holds a grammar error in a
+   `const`, each of `check`'s refusals and `check_choice`'s, word for
+   word. In `std/peg`, the JSON grammar compiled by a `const` parses
+   as the run-time one, and `typed_test.dx` checks each of its types
+   against its rule with a `const _`.
 4. **Expressions.** A form for binary operators by precedence, the
    place left recursion is wanted:
    `Expr <- %prec(Atom; '||'; '&&'; '==' '!='; '+' '-'; '*' '/' '%'; right '**')`,
@@ -502,22 +554,119 @@ Each step is one pull request.
    `decode` reads as `left`, `op`, `right`. Test: deoxlang's own
    precedence table (SYNTAX.md §14) as a grammar, against the
    compiler's parse of the same expressions.
+
+   *Done.* `%prec(Operand; ops; ops...)` is a primary expression of
+   the notation: the operand, then after each `;` a level of
+   operators, loosest first, each an item tried in the order written; a
+   level that starts with the word `right` associates right. Each level
+   compiles to a routine of its own, numbered after the rules and
+   jumped over where the form is written: the operand (the next level's
+   routine, or the operand itself for the tightest), then a loop of an
+   operator and a right operand, or for a right level one operator and
+   a call of the level itself. That is precedence climbing written as
+   PEG, with ordered choice and backtracking unchanged. Three
+   instructions build the node per operator: `Mark` remembers where a
+   level's left operand starts in the log, `Wrap`, once the operator
+   after it matches, makes what the log holds since then a node, and
+   `Unmark` drops the place. The tree is built from the log as before,
+   a `Wrap` moving the parent's newest children under a node of their
+   own, so a left operand is numbered after the nodes inside it.
+
+   An operator applied is a node of the rule the form is in, whose
+   children are labelled `left`, `op` and `right`, each operand a node
+   of that rule too, and a node with no operator holds the operand's own
+   nodes: `1 - 2 + 3` gives the tree the left-recursive
+   `E <- left:E op:'-' right:E / Operand` would give, which is what
+   the form stands in for. Spacing belongs to the operand, so that `op`
+   is the operator's text. `compile` refuses an operand or an operator
+   that can match nothing (the loop would not end), a literal operator
+   that one before it in its level starts (`'<'` before `'<='`, which
+   then never matches: "write '<=' first"), and a literal operator
+   given twice, in one level or two; a `%prec` with no level, an empty
+   level, a form other than `%prec` and an unclosed one are refused
+   while parsing. Left recursion through the operand is the error it
+   always was, and `check` sees the labels `left`, `op` and `right` as
+   ones a node of the rule may have.
+
+   One thing the sketch did not say. `decode` cannot read the
+   operator's node on its own: an AST holds its operands behind a
+   `ref`, and `decode` makes no `ref`. So `from_binary[E]` gives an
+   operator's node as `(E, string, E)`, the operands decoded as `E`,
+   or `None` for a node with no operator, and `E.decode_peg` is two
+   lines written by hand around it (the module comment of `typed.dx`
+   shows them).
+
+   The tests are in `std/peg/prec_test.dx`. SYNTAX.md §14's binary
+   levels, from `||` to a right `**`, with unary `-`, `!` and `~` and
+   groups in the operand, are a grammar compiled by a `const`, and
+   twenty-one expressions are evaluated from its trees and by the test
+   itself, as the compiler parsed them, and must agree: shifts and `&`
+   at the level of `*`, `|` and `^` at that of `+`, comparisons that
+   associate left, and the rest. The range and fallback levels are left
+   out, since neither combines with numbers. There is also each
+   association, as a tree, and the expected set when an operator has
+   no right operand; an AST decoded through `from_binary`, with
+   `check_choice` on its operands at build time; and each refusal, word
+   for word. They pass under `deox test` and `deox test -backend=llvm`.
 5. **The proof, and the measurement.** An example under `examples/`:
    a small language with its grammar, typed AST and evaluator, run by
    `TestPrograms`; and a benchmark of `std/peg`'s JSON grammar against
    `std/encoding/json` on the same documents, recorded here. Whether
    memoization is needed, and for which rules, is decided from it.
 
+   *Done.* `examples/mini.dx` is a language of `let`, assignment,
+   `print`, `if`/`else` and `while` over integers, booleans and
+   strings, with deoxlang's operators from `||` to `*` through
+   `%prec` and unary `-` and `!`. Its grammar is a `const`, compiled
+   while the example is built, and a `const _ = peg.check...` holds
+   each AST type to its rule. `decode` makes the AST, with
+   `from_binary` for the operators, and an evaluator walks it under a
+   budget of statements. It runs a program (the primes below 30, a few
+   expressions, strings joined) and six broken ones: a syntax error
+   reported with its expected set, a name defined twice, a name not
+   defined, an operand of the wrong type, a loop that does not end, and
+   a division by zero. `TestPrograms` and `TestLLVMBackend` run it, and
+   `docs/implementation.md` lists it with the other parsers.
+
+   The benchmark is two `@bench` functions in `std/peg/peg_test.dx`
+   (`deox test -bench std/peg`). Each parses one document of 20 000
+   objects, 1.6 MB, best of three runs, on an AMD Ryzen AI Max+ 395
+   with clang 23:
+
+   | backend | `json.parse` | the JSON grammar | ratio |
+   |---|---:|---:|---:|
+   | C | 25.8 ms | 116.2 ms | 4.5 |
+   | LLVM | 21.3 ms | 73.6 ms | 3.5 |
+
+   That is the factor step 1 found (4.5 on another machine and
+   document) and the one the sketch expected of a parsing machine. The
+   parse takes 7 instructions of the machine per byte, and the
+   instructions per byte stay the same from 800 bytes to 1.6 MB. They
+   stay the same for `%prec` expressions too, about 11 a byte in a flat
+   sum of products and about 50 per level of nested parentheses through
+   six levels, from 2 to 1 000 levels deep. Nothing backtracks over
+   more than a token. So memoization is not added: none of these
+   grammars has a rule a choice retries at the same position over more
+   than a few bytes, and the budget of steps already turns the grammars
+   that would (exponential backtracking, step 1's test) into an error.
+   `a_parse_takes_steps_in_proportion_to_its_input` holds the steps
+   per byte to those bounds, so that a change that makes the machine
+   backtrack more fails a test. Spacing was no trouble in the example:
+   `_` after each token, and `__` where a keyword needs a space, read
+   as plainly as an implicit rule would, so that question stays closed.
+
 ## Open questions
 
 - **Memoization.** Full packrat makes time linear and memory rules
   times input. Memoizing only rules that a choice can retry at the same
   position, found by the grammar compiler, may give most of it for
-  little. Step 5 measures before anything is added.
+  little. Step 5 measured and added nothing: the grammars here take a
+  constant number of steps a byte. A grammar that shows the need
+  reopens it.
 - **Spacing.** Every token rule ends with `_` in the examples. pest
   inserts an implicit `WHITESPACE` between items of rules it marks;
   that saves typing and costs a rule that acts at a distance. Left
-  out until the examples of step 5 say it hurts.
+  out: step 5's example did not need it.
 - **Error recovery.** A compiler wants more than the first error, and
   an editor wants a tree for broken input. Labelled failures with
   recovery expressions (Medeiros and Mascarenhas) fit PEG; tree-sitter

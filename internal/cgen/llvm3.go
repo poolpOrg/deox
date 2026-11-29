@@ -432,11 +432,14 @@ func (l *llGen) variadicCall(x *ast.CallExpr, ci *checker.CallInfo, inst *fnInst
 	sig := inst.sig
 	l.bridgeN++
 	name := fmt.Sprintf("dxb_var%d", l.bridgeN)
-	var fields, pass, cParams, irParams, cInits []string
+	// The callee leads the struct, as in every carrier of a foreign
+	// call: the simulator names the call by it (dx_foreign_call).
+	fields, cInits := []string{" void *fp;"}, []string{"(void *)" + inst.name}
+	var pass, cParams, irParams []string
 	for i, p := range sig.Params {
 		ct := l.g.cType(p.Type)
 		fields = append(fields, fmt.Sprintf(" %s a%d;", ct, i))
-		pass = append(pass, fmt.Sprintf("a->a%d", i))
+		pass = append(pass, toCABI(p.Type, fmt.Sprintf("a->a%d", i)))
 		cT, irT := l.bridgeScalar(p.Type)
 		cParams = append(cParams, fmt.Sprintf("%s a%d", cT, i))
 		irParams = append(irParams, irT)
@@ -471,7 +474,11 @@ func (l *llGen) variadicCall(x *ast.CallExpr, ci *checker.CallInfo, inst *fnInst
 		assign, result = "a->r = ", fmt.Sprintf(" return (%s)a.r;", cRet)
 	}
 	fmt.Fprintf(&l.g.funcs, "struct %s_args {%s };\n", name, strings.Join(fields, ""))
-	fmt.Fprintf(&l.g.funcs, "static void %s_thunk(void *p) { struct %s_args *a = p; %s%s(%s); }\n", name, name, assign, inst.name, joinComma(pass))
+	call := fmt.Sprintf("%s(%s)", inst.name, joinComma(pass))
+	if hasResult {
+		call = fromCABI(rt, call)
+	}
+	fmt.Fprintf(&l.g.funcs, "static void %s_thunk(void *p) { struct %s_args *a = p; %s%s; }\n", name, name, assign, call)
 	fmt.Fprintf(&l.g.funcs, "%s %s(%s) { struct %s_args a = { %s }; dx_foreign_call(%s_thunk, &a);%s }\n", cRet, name, joinComma(cParams), name, joinComma(cInits), name, result)
 	l.declare(name, fmt.Sprintf("declare %s @%s(%s)", irRet, name, joinComma(irParams)))
 	var args []string
@@ -886,6 +893,14 @@ func (l *llGen) assemble(ret, name string, params []string, linkage string) {
 	}
 	if l.g.debug {
 		body = dbgPrologueInEntry(body)
+	}
+	if ret == "i1" {
+		// The C ABI returns a bool as a byte that is 0 or 1, and a C
+		// caller (gcc tests the whole of al) relies on it. Without
+		// zeroext LLVM leaves bits 1 to 7 as they happen to be, which
+		// clang 18 zeroed and clang 23 does not: every function here
+		// may be called from the C unit.
+		ret = "zeroext i1"
 	}
 	fmt.Fprintf(&l.funcs, "define %s%s @%s(%s)%s {\nentry:\n\t%%frame = alloca [%d x i8], align 16\n%s%s}\n\n", linkage, ret, name, strings.Join(params, ", "), fn.attrs+l.dbgDefine(name), size, fn.entry.String(), body)
 	if hasPad {

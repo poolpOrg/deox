@@ -1,6 +1,6 @@
 # Compile-time reflection: a design sketch
 
-Status: a sketch, not a decision, whose steps are all in (below, "How
+Status: built, whose steps are all in (below, "How
 it would be built"); what remains of constant evaluation is tracked by
 docs/consteval.md. It is written to
 find out how much of what macros are used for in other languages
@@ -186,6 +186,21 @@ struct User {
 interpret tags: they are strings, read by the library they are for. A
 tag nothing reads is not an error, as in Go; a lint could list the
 keys that no imported package reads.
+
+An enum's variant carries tags too (#442), written the same way before
+it, so that a library can name each variant on its wire, as protobuf
+names each member of a oneof:
+
+```
+enum Body {
+    @tag("proto", "4") Text(string)
+    @tag("proto", "5") Blob(bytes)
+}
+```
+
+A variant takes `@tag` and `@deprecated`, and no other attribute, and
+`v.tag("proto")` reads its tag in a variants loop, as `f.tag` does a
+field's.
 
 ## Building values
 
@@ -467,7 +482,11 @@ Each step stands alone, with its own test:
    variant without a payload is made by a loop of no rounds. `deox
    expand` writes `v.is(x)` and `p.get(x)` as matches, and the literal
    as the variant's constructor. `TestVariants` in the checker and
-   `TestVariantsLoops` in cmd/deox hold it.
+   `TestVariantsLoops` in cmd/deox hold it. Later, for #442,
+   `v.tag(KEY)` reads the tags of a variant, which carries them as a
+   field does: an `Option[string]` the build fixes, and `v.tag(KEY) or
+   FALLBACK` folded to one of the two, at run time, at build time and
+   in `deox expand` alike (`TestVariantTagReads`, `TestVariantTagLoops`).
 7. **Typed `json.encode`/`json.decode` and `sql` row mapping** on top of
    it, measured for compile time against hand-written equivalents.
 

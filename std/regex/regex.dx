@@ -295,34 +295,52 @@ fn (prog: mut Program) emit(i: own Inst) -> int {
 }
 
 // compile and compile_ref recurse once per level of the tree, so each
-// keeps its frame small: what an alternation or a repeat needs lives
-// in compile_alt and compile_repeat.
+// keeps its frame small: they only dispatch, and what a leaf, an
+// alternation or a repeat needs lives in compile_leaf, compile_alt and
+// compile_repeat. Unoptimized, every arm of a match has stack slots of
+// its own: with the leaves' arms in them, compile and compile_ref took
+// three times the stack, and on arm64 max_nesting levels overflowed a
+// task.
 
 fn (prog: mut Program) compile(n: Node) {
     match n {
-        Lit(b)                  => { discard prog.emit(Byte(b: b)) }
-        Any                     => { discard prog.emit(Any) }
-        Class(rs, neg)          => { discard prog.emit(Class(ranges: rs.copy(), negate: neg)) }
-        Start                   => { discard prog.emit(Start) }
-        End                     => { discard prog.emit(End) }
         Group(inner, index)     => prog.compile_group(inner, index)
         Concat(parts)           => { for part in parts { prog.compile(part) } }
         Alt(parts)              => prog.compile_alt(parts)
         Repeat(inner, min, max) => prog.compile_repeat(inner, min, max)
+        _                       => prog.compile_leaf(n)
     }
 }
 
 fn (prog: mut Program) compile_ref(n: ref Node) {
     match n {
-        Lit(b)                  => { discard prog.emit(Byte(b: b)) }
-        Any                     => { discard prog.emit(Any) }
-        Class(rs, neg)          => { discard prog.emit(Class(ranges: rs.copy(), negate: neg)) }
-        Start                   => { discard prog.emit(Start) }
-        End                     => { discard prog.emit(End) }
         Group(inner, index)     => prog.compile_group(inner, index)
         Concat(parts)           => { for part in parts { prog.compile(part) } }
         Alt(parts)              => prog.compile_alt(parts)
         Repeat(inner, min, max) => prog.compile_repeat(inner, min, max)
+        _                       => prog.compile_leaf_ref(n)
+    }
+}
+
+fn (prog: mut Program) compile_leaf(n: Node) {
+    match n {
+        Lit(b)         => { discard prog.emit(Byte(b: b)) }
+        Any            => { discard prog.emit(Any) }
+        Class(rs, neg) => { discard prog.emit(Class(ranges: rs.copy(), negate: neg)) }
+        Start          => { discard prog.emit(Start) }
+        End            => { discard prog.emit(End) }
+        _              => { }
+    }
+}
+
+fn (prog: mut Program) compile_leaf_ref(n: ref Node) {
+    match n {
+        Lit(b)         => { discard prog.emit(Byte(b: b)) }
+        Any            => { discard prog.emit(Any) }
+        Class(rs, neg) => { discard prog.emit(Class(ranges: rs.copy(), negate: neg)) }
+        Start          => { discard prog.emit(Start) }
+        End            => { discard prog.emit(End) }
+        _              => { }
     }
 }
 

@@ -1,8 +1,8 @@
 # GPU compute: a design sketch
 
-Status: a sketch, not a decision. Steps 1 and 2 of "How it would be
-built" are done, and their *Done* paragraphs say what was built and
-how it is tested; the rest is not implemented. It is written to find out whether a deoxlang program can use
+Status: built but for step 9. Steps 1 to 8 of "How it would be built"
+are done, and their *Done* paragraphs say what was built and how it is
+tested; step 9, CUDA, is deferred until a program needs it (#78). It is written to find out whether a deoxlang program can use
 the GPU, first by driving one through the FFI and then by writing its
 kernels in deoxlang, and whether those kernels can keep what SPEC §1
 promises: no undefined behaviour, no data race, checks that cannot be
@@ -190,8 +190,48 @@ dispatch is thousands of invocations at once. Three rules keep that:
   parameter is one or the other, never both.
 
 Work that needs invocations to share partial results, a reduction or a
-tiled matrix product, needs workgroup memory and barriers, which are
-step 7 and an open question.
+tiled matrix product, needs workgroup memory and barriers (step 7),
+settled on the issue (#78) as follows:
+
+```
+/// Each invocation's sums[i] is the total of its group of 64.
+@kernel(workgroup: 64) fn partial(i: size, xs: []f32, sums: mut []f32, tile: shared [64]f32) {
+    let l = gpu.local_index()
+    tile[l] = if i < xs.len() { xs[i] } else { 0.0 }
+    gpu.barrier()
+    for step in 0..6 {
+        let half = 32 >> step
+        if l < half { tile[l] = tile[l] + tile[l + half] }
+        gpu.barrier()
+    }
+    if i < sums.len() { sums[i] = tile[0] }
+}
+```
+
+- **The group.** `@kernel(workgroup: N)` takes N by name, as `@test`
+  takes `seeds`: a literal power of two up to 1024. The first
+  parameter stays the dispatch's index; `gpu.local_index()` is the
+  invocation's place in its group and `gpu.group_index()` the group's,
+  both `size`s, called in a kernel alone. `run`'s `n` is a multiple of
+  N, or `run` is an `Error`.
+- **Shared memory.** A parameter `tile: shared [N]T`, an array of a
+  kernel's plain values, is the group's memory, which `run` takes no
+  argument for: zero at the start of the dispatch, one per group.
+- **Barriers.** `gpu.barrier()` makes every write before it visible to
+  the group after it. The checker requires every invocation of a group
+  to reach each one: a barrier is a statement at the top level of the
+  kernel's body, or of a `for` over a range whose bounds are parameters
+  or constants, nested so as deep as wanted, and nowhere else; a
+  kernel with a barrier has no `return`. A function it calls may
+  return: the barriers are the kernel's own.
+- **No races.** Between two barriers an invocation writes a `shared`
+  parameter only at `tile[gpu.local_index()]`, or a name bound to it,
+  and reads it at any index, as a `mut []T` is written at the
+  invocation's own index.
+- **On `gpu.cpu()`.** A group's invocations run phase by phase, each
+  cut at each barrier: all of them up to the first, then all of them up
+  to the next, so that `gpu.cpu()` stays the reference a GPU's results
+  are compared with.
 
 **Checks.** A bounds check and an overflow trap are kept, as on the
 CPU, and proven away by the same pass (internal/checker/bounds.go): in
@@ -214,13 +254,23 @@ it: the process is ending (§7.6).
 **Floats.** §4.3 makes a float result the same on every target. Vulkan
 gives `OpFAdd`, `OpFSub` and `OpFMul` correctly rounded, and the
 `NoContraction` decoration forbids fusing them, so `+ - *` keep the
-rule exactly, on a device that also keeps denormals
-(`shaderDenormPreserveFloat32`, Vulkan 1.2); `gpu.open` reports that,
-and a kernel that uses floats on a device that flushes is an error at
-`run` that says so. `/` and `sqrt` are not: Vulkan allows 2.5 ULP for
-a division and less for a square root, and the transcendental functions
-are what each driver makes them. What deoxlang does with them is the
-first open question.
+rule exactly. `/` and `sqrt` would not: Vulkan allows 2.5 ULP for a
+division and less for a square root, and the transcendental functions
+are what each driver makes them. So a kernel's `/` and `math.sqrt` are
+correctly rounded in software on a device, written with integers,
+which every device computes exactly (std/gpu/soft.dx), and the fast
+forms are named, `gpu.fast_div(a, b)` and `gpu.fast_sqrt(x)`, so that
+a program that wants the hardware's says so. The rest of `math` is
+refused in a kernel on a GPU until it is written the same way, and
+runs on `gpu.cpu()`.
+
+A device may flush a subnormal float to zero, in an operand or a
+result, which is where its answer differs from the processor's; most
+GPUs do, Mesa's lavapipe among them (`shaderDenormPreserveFloat32` is
+false). A program accepts that by name: `gpu.open_flushing()` is the
+device `open` takes, and a float kernel runs only on a device opened
+so; on another, `run` is an `Error` that says to. CI tests floats
+through it, on lavapipe.
 
 **Lowering.** A new generator, internal/gpugen, writes one SPIR-V module
 for the kernels a program passes to `run`, from the checked tree as
@@ -434,44 +484,186 @@ Each step stands alone, with its own test:
    `/`, `sqrt` and `math` as the first open question settles. Test:
    mathsame.dx's operations as a kernel, the same bits as the CPU on
    lavapipe.
+
+   *Done.* The two open questions were settled on the issue (#78): `/`
+   and `sqrt` correctly rounded in software with the fast forms named,
+   the rest of `math` refused on a GPU; flushing accepted by name. The
+   design's "Floats" says so. internal/gpugen writes f32s and f64s
+   (`Float64` and the device's `shaderFloat64`, enabled when it has
+   it): `+ - *` and the conversions decorated `NoContraction`, the
+   comparisons ordered but `!=`, which is unordered, a float to an
+   integer checked to fit, truncated toward zero, a NaN fitting
+   nothing, `to_bits` and `from_bits` as `OpBitcast`. `/` is a call of
+   std/gpu's `div_f32` or `div_f64` and `math.sqrt` of `sqrt_f64`
+   (std/gpu/soft.dx), which compute on the bits with integers alone: the
+   significands divided one bit a round, the root two bits a round,
+   then rounded to nearest, ties to even, to a subnormal, a normal
+   number or infinity, NaNs, infinities and zeros as IEEE 754 has them.
+   `fast_div` is `OpFDiv` and `fast_sqrt` GLSL.std.450's `Sqrt`; both
+   are the hardware's on the processor too. A module that uses floats
+   says so, and `kernel_dispatch` refuses it on a device not opened by
+   `open_flushing`, and an f64 one on a device without `shaderFloat64`.
+   Tested by floats.dx in `TestPrograms`, eighteen of mathsame.dx's
+   operations, the f32 ones and the conversions among them, over 512
+   pairs on lavapipe and on `gpu.cpu()`, the same bits; by soft_test.dx,
+   300,000 random divisions and square roots of each width against the
+   processor's, whose are correctly rounded, and every pair of the
+   edges; and by std/gpu's tests of the refusal, of `open_flushing` and
+   of the fast forms. Found on the way: lavapipe turns a float made an
+   integer and back into a truncation, which keeps the sign of a zero,
+   unless the conversions are decorated `NoContraction`, which a driver
+   takes as exact; so every float instruction is. A device that keeps
+   subnormals (`shaderDenormPreserveFloat32`) still needs
+   `open_flushing` for floats: asking it to keep them takes the
+   `DenormPreserve` execution mode and `VK_KHR_shader_float_controls`
+   enabled at the device, which no device of CI has to test it on.
 6. **Atomics and vectors.** `gpu.atomic_*` on `u32` and `i32`, and
    `Simd` parameters and values as SPIR-V vectors. Test: a histogram
    of a million values against the CPU's; ok/simd.dx's operations in
    a kernel.
-7. **Workgroups.** Shared memory and barriers, as the second open
-   question settles. Test: a reduction and a tiled matrix product
+
+   *Done.* An atomic is the device's own, `OpAtomicIAdd` to
+   `OpAtomicXor`, `OpAtomicExchange`, `OpAtomicLoad` and `OpAtomicStore`,
+   signed or unsigned for `min` and `max` as the buffer's element is, at
+   device scope with no order: an invocation's other writes are its own
+   elements, which no other reads in the dispatch. Its index is checked.
+   A `Simd[T, N]` is a SPIR-V vector and a `Mask[T, N]` one of bools,
+   for N of 2 and 4 and lanes of 32 and 64 bits, in a buffer at the
+   stride C lays them out at and as a parameter at their size. An
+   operation is written lane by lane through the scalar code and put
+   back together, so that each lane keeps its check and its rounding
+   (a vector's `/` is the software division of each lane); the
+   operators, `splat`, `load` from a buffer, the comparisons into a
+   `Mask`, `choose`, `any`, `all`, `count`, the masks' and the
+   integers' bitwise operations, `reverse`, `shuffle`, a lane by index,
+   `min` and `max` and the reductions with the C backend's order for a
+   NaN and a zero's sign, `reduce_sum` of floats in its tree of
+   adjacent pairs, `abs`, `sqrt`, `to_bits`, `from_bits`, the wrapping
+   forms and the conversions of each lane. Not yet: three lanes, lanes
+   of 8 and 16 bits, `fma` (Vulkan does not promise a fused one),
+   `floor`, `ceil`, `trunc` and `round`, the saturating and checked
+   forms, the shifts, `store`, `first`, `bits`, `reduce_sum` of 64-bit
+   lanes and a `Mask` as a parameter, each refused on a device by what
+   it is. Tested by vectors.dx in `TestPrograms`: a histogram of a
+   million values into 97 bins, with an atomic minimum and maximum
+   beside it, and nineteen of simd.dx's operations on `Simd[f32, 4]`
+   over 300 pairs and a kernel of `Simd[f64, 2]` and `Simd[i64, 2]`,
+   each on lavapipe and on `gpu.cpu()`, the same lane for lane. Found on
+   the way: an early return after a failed check, out of a function
+   that returns a vector, takes `OpConstantNull`, which any type has.
+7. **Workgroups.** Shared memory and barriers, as "Kernels" above
+   says. Test: a reduction and a tiled matrix product
    against `gpu.cpu()`, and a benchmark of the product against the CPU
    with `Simd`.
+
+   *Done.* The parser reads `shared` as a parameter's mode before an
+   array type (`ast.Param.Shared`, a `mut` parameter to the rest of the
+   compiler). `checker/workgroup.go` holds the rules:
+   - `@kernel(workgroup: N)` takes N by name, a literal power of two up
+     to 1024.
+   - A shared parameter is a `[N]T` of a kernel's values, in a kernel
+     with a group, and `run` takes no argument for it.
+   - `gpu.local_index()`, `group_index()` and `barrier()` are called
+     in a kernel's own body, in a kernel with a group.
+   - A barrier is a statement at the top level, or of `for` loops
+     whose bounds are the group's (constants, parameters other than
+     the index, lengths, enclosing such loops' variables), with no
+     `break` or `continue`.
+   - A kernel with a barrier has no `return`.
+   - A tile is written only at `tile[gpu.local_index()]` or a `let`
+     bound to it, and used only indexed or measured.
+
+   The decision recorded on #78 says nothing of the functions a kernel
+   calls, so a callee may return; the barriers are the kernel's own.
+   Invocation `i` is the `(i % N)`-th of group `i / N`, which is how
+   both backends write the two indices: cgen writes them where they
+   are called, and leaves a grouped kernel to C under LLVM.
+
+   On `gpu.cpu()`, `run` refuses an n that is not a multiple of N. It
+   zeroes each group's tiles and calls the invocations one after
+   another, or, when the kernel has a barrier, runs them as tasks
+   (`dx_gpu_group_run`). `dx_gpu_barrier` parks each until every
+   invocation still running is there. In internal/gpugen, a shared
+   parameter is a `Workgroup` array, the barrier is
+   `OpControlBarrier` of the workgroup with acquire-release on its
+   memory, the local size is N, and a grouped kernel is dispatched
+   with whole groups and so has no early return for the invocations
+   past n.
+
+   A check that fails in a kernel with a barrier still returns from
+   its invocation. RADV goes on without it (tested by hand), and `run`
+   panics with the check's message as before. Vulkan does not promise
+   that, so a device that waited would hang the dispatch.
+
+   Tests:
+   - the checker's `err/workgroup.dx`: every error, and the kernels
+     that pass;
+   - std/gpu's `workgroup_test.dx`: a reduction whose rounds are a
+     parameter, a barrier that shows a neighbour's write, and the
+     refused n, each on `gpu.cpu()` and a device;
+   - gpugen's `testdata/workgroups.dx`, run by cgen's `TestPrograms`
+     on lavapipe in CI: a reduction of 4096 values in groups of 64, and
+     a 64 by 64 product in tiles of 16 by 16 through two tiles of
+     shared memory, each the same on the device as on `gpu.cpu()`. The
+     product's small whole numbers keep every sum exact, so it is also
+     the processor's plain product. spirv-val passes them.
+
+   `bench/matmul/gpu` times the product against std/tensor's `Simd`
+   kernel. On an AMD Radeon 8060S (RADV), at 1024 by 1024, the device
+   takes 12 ms and the processor 252 ms (bench/RESULTS.md). `gpu.cpu()`
+   with barriers is slow, a task an invocation: 2 seconds at 256 by
+   256. It is the reference, not a fallback to time.
 8. **macOS through MoltenVK.** Whatever MoltenVK's translation to Metal
    needs, and whether `NoContraction` survives it. Test: steps 4 to 7
    on the macOS job when MoltenVK is installed.
+
+   *Done.* MoltenVK needed two extensions, both enabled by `open` when
+   they are offered:
+   - `VK_KHR_portability_enumeration` on the instance, with its flag,
+     without which a current loader does not list MoltenVK;
+   - `VK_KHR_portability_subset` on the device, which a portability
+     driver's device is created with.
+
+   `target.LibraryFlags` finds Homebrew's `vulkan-loader` on macOS as
+   it does `openssl@3`. `NoContraction` survives the translation to
+   Metal. std/gpu's `a_float_kernel_rounds_each_operation` runs
+   `a * b + c` on f32s, with one triple whose fused result (2^-24)
+   differs from the twice-rounded one (0) and 4096 more. On MoltenVK,
+   as on RADV, every result is `gpu.cpu()`'s, bit for bit.
+
+   Metal has no f64, so a kernel on f64s is the `Error` it is on any
+   device without `shaderFloat64`. The fast forms' test leaves its f64
+   half to such a device, and gpugen's float and vector programs,
+   which compute on f64, are not run on macOS.
+
+   The macOS job installs `molten-vk` and `vulkan-loader`. It runs
+   std/gpu's tests, which it no longer allows to be skipped, and the
+   integer and workgroup programs of internal/gpugen/testdata. All
+   passed on macOS 15 (run 46290621556), so steps 4 to 7 run on Metal,
+   barriers and shared memory included.
+
 9. **CUDA.** The LLVM backend's IR for a kernel with the
    `nvptx64-nvidia-cuda` triple, through an upstream clang, and the
    driver API's `cuModuleLoadData`, for the cards where Vulkan is
    slower. Only when a user needs it; nothing in CI can run it.
 
+   *Deferred.* Only when a user needs it: there is no CUDA hardware in
+   CI, or on the machines the steps were built on, to run a kernel.
+   The user decided on #78 to close the issue with steps 1 to 8 and
+   this one left for when a program asks for it.
+
 ## Open questions
 
-- **Division, square root and the rest of `math`** on the device.
-  Correctly rounded in software (an `f32` division refined with a
-  correction step, or computed in `f64` where the device has it; Apple's
-  GPUs do not) keeps §4.3 and costs several instructions; the
-  hardware's approximations are fast and differ by vendor. A
-  recommendation: `/` and `sqrt` correctly rounded, and the fast forms
-  named, `gpu.fast_div(a, b)`, so that a program that wants them says
-  so. Blocks step 5.
-- **Workgroup memory and barriers.** A `@kernel(workgroup = 64)` with
-  a `shared` parameter, and a `gpu.barrier()` the checker requires
-  every invocation to reach (no barrier under a branch on the index)?
-  The race rules for shared memory, between two barriers, are those of
-  `mut []T` with the local index. Blocks step 7.
 - **Asynchrony.** `run` waits. Overlapping uploads with dispatches, or
   two dispatches, wants a queue whose submissions are values the
   program waits on, which may be tasks of a scope (docs/scopes.md).
 - **Two and three dimensions.** `i: size` is one dimension; an image
   filter wants `(x, y)`. A `gpu.Index2` first parameter would be the
   same rule with two components.
+- **Devices that keep subnormals.** One whose
+  `shaderDenormPreserveFloat32` is true could run floats without
+  `open_flushing`, its module asking for `DenormPreserve` with
+  `VK_KHR_shader_float_controls` enabled at the device; that waits for
+  a device to test it on.
 - **`f16`** (#79) in buffers and kernels, which machine learning (#86)
   wants first, behind Vulkan's `shaderFloat16`.
-- **Devices that flush denormals**: refuse floats on them, as the
-  design says, or let a program accept the difference by name.

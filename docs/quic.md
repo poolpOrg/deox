@@ -1,8 +1,8 @@
 # QUIC and HTTP/3: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 and 2 of "How it
-would be built" are done, and their *Done* paragraphs say what was
-built and how it is tested; the rest is not decided. It is
+Status: built. Steps 1 to 10 of "How it would be built" are done, and
+their *Done* paragraphs say what was built and how it is tested; what
+comes later is listed after them. It is
 written to decide how deoxlang should get QUIC (RFC 9000, 9001, 9002)
 and HTTP/3 (RFC 9114, with QPACK, RFC 9204): written in the language
 or bound from C, how its streams meet tasks and `io`, and how its loss
@@ -164,17 +164,18 @@ fn serve(c: own quic.Conn) -> Result[(), quic.Error] {
   the connection's. A cancelled child's stream is dropped, and so
   reset. The connection's stop channel, as `net.Conn.set_stop`, ends
   every wait on it with `Cancelled`.
-- **Errors** are `quic.Error`: the connection was closed by the peer
-  (its code and reason), by this side, by the idle timeout, or reset
-  statelessly; a stream was reset or stopped (its code). `as_io()`
+- **Errors** are `quic.ConnError`: the connection was closed by the
+  peer (its code and reason), by this side, by the idle timeout, or
+  reset statelessly; a stream was reset or stopped (its code). `as_io()`
   makes it the `io.Error` an `io.Reader` returns, `Cancelled` for a
-  stop, `Other` for the rest with the message.
+  stop, `Data` for the rest with the message. (`quic.Error` was
+  already the error of the wire format, step 1's, and keeps that name.)
 
 ## The machine
 
 `quic.Machine` is the protocol without I/O: `feed(datagram, from,
 now)`, `poll_send(now) -> Option[(string, string)]` (a datagram and its
-destination), `next_timeout() -> Option[time.Instant]`, `on_timeout(now)`,
+destination), `next_timeout() -> Option[int]` (nanoseconds of a monotonic clock), `on_timeout(now)`,
 and the stream operations. Time is passed in, never read, so a test
 gives it whatever clock it likes; randomness (connection IDs, the
 stateless reset token) comes from a source the config holds,
@@ -249,10 +250,11 @@ this stack's other end. Against another implementation:
 
 ## Capabilities and the checker
 
-`quic.listen` and `quic.dial` call `net.bind_udp`, so they use `net`
-and nothing more; the machine uses nothing, and is usable by a library
-that is given datagrams. No new `extern "c"`, `@builtin` or root of
-docs/capabilities.md's table. This sketch adds no syntax and no
+`quic.listen` and `quic.dial` call `net.bind_udp`, so they use `net`,
+and `random` for the connection IDs and the handshake's keys;
+`quic.load_server_config` reads its files, `fs`. The machine uses
+`random` and nothing else. Step 6 added one `@builtin`, `net.Udp.set_stop`,
+which acquires nothing, and no root of docs/capabilities.md's table. This sketch adds no syntax and no
 checker error: it is library code, and its errors are values.
 
 ## Alternatives not taken
@@ -432,34 +434,330 @@ Each step stands alone, with its own test:
    link without loss complete a handshake and move a megabyte each way
    on many streams; each Limit is hit by a peer that exceeds it and
    closes the connection with its code.
+
+   *Done.* `std/net/quic/conn.dx`, the package's own: the machine is
+   internal, as the last open question settled, and step 6's `dial`,
+   `listen`, `Conn` and `Stream` will be what is public. Time is
+   nanoseconds of a monotonic clock, given to `feed`, `poll_send` and
+   `on_timeout`, and `next_timeout` says when to call the last;
+   randomness for connection IDs and reset tokens comes from a
+   function the machine is given. `client_machine` sends the first
+   Initial, padded to 1200 bytes; `server_machine` starts on a client's
+   first Initial of 1200 bytes or more, to an ID of 8 bytes or more,
+   and sends at most three times what it received until a Handshake
+   packet proves the client's address (§8.1). The handshake goes in
+   CRYPTO frames, reassembled per level; the three packet number
+   spaces each have their keys, ACK ranges (32 kept) and what was sent;
+   the Initial keys go when a client first sends a Handshake packet and
+   a server first receives one, and the Handshake keys when the
+   handshake is confirmed, a server's at once with HANDSHAKE_DONE. The
+   peer's transport parameters are checked against the connection IDs
+   of its packets (§7.3). Streams are opened by `open_stream`, the
+   peer's implicitly up to the one named, and worked on with `write`,
+   `close_write`, `read`, `reset` and `stop_sending`, which `poll_event`
+   follows with Opened, Readable and Stopped; a stream over on both
+   sides is forgotten, and a peer's gives it room for another with
+   MAX_STREAMS. Flow control gives a stream or the connection another
+   window when half of it is read. Each side issues up to four
+   connection IDs, retires what retire_prior_to says, and closes with
+   CONNECTION_ID_LIMIT_ERROR past active_connection_id_limit. A closing
+   end sends CONNECTION_CLOSE for each packet that comes, for three
+   retransmission timeouts; a draining one sends nothing; the
+   application's code is APPLICATION_ERROR in the handshake's packets.
+   The idle timeout is the lower of the two ends'; a datagram that does
+   not open and ends in a token of the peer's is a stateless reset. In
+   1-RTT, a packet is opened under the keys of its key phase, the next
+   phase's being the peer's key update; this side updates after
+   `Limits.key_update_after` packets, once the last update was
+   acknowledged, and closes with AEAD_LIMIT_REACHED after
+   `integrity_limit` packets that did not open; a packet with its
+   reserved bits set closes with PROTOCOL_VIOLATION. `Limits` bounds the
+   streams of each kind, the windows, the ranges of an ACK, the CRYPTO
+   data held ahead, the connection IDs, and PATH_CHALLENGE and empty
+   frames a second. Loss recovery was a stub here, which step 5
+   replaced: what an ack-eliciting packet carried went again after a
+   fixed 300 ms, or a PING if nothing was left. Not yet: Retry and Version Negotiation sent
+   (a server's listener's, step 6), migration and path validation, and
+   0-RTT. Tested by `std/net/quic/conn_test.dx`, over an in-memory link
+   with the test's clock: a handshake that completes and is confirmed
+   with its keys discarded and IDs issued; a megabyte each way on
+   sixteen streams, the streams forgotten and MAX_STREAMS given; streams
+   past the limit Blocked and then opened; windows of 4 KB given again
+   on 100 KB a stream; key updates every 40 packets with the data
+   whole; a lost flight sent again; streams reset and stopped, and a
+   uni stream read to its end; the application's close heard, closing
+   and draining ended, and the idle timeout; a stateless reset, and
+   garbage without the token dropped; the amplification limit, and a
+   first datagram under 1200 bytes; and, sealed under the client's own
+   keys, a stream past the limit, data past a stream's and the
+   connection's window, connection IDs past the limit, floods of
+   PATH_CHALLENGE and of empty frames, an ACK of too many ranges,
+   CRYPTO data past the buffer, packets that fail to open up to the
+   integrity limit, reserved bits, data on a stream in the wrong state,
+   HANDSHAKE_DONE and NEW_TOKEN from a client, an ACK of a packet never
+   sent, data past the final size, and a retirement of an ID never
+   issued, each closing the connection with its code, which the client
+   hears.
 5. **Loss recovery and congestion control**, RFC 9002 with NewReno and
    pacing. Test: the seeded lossy link of "Loss recovery and
    congestion" under loss of 0 to 30 %, duplication and reordering,
    for two hundred seeds, every transfer complete and equal; RFC 9002's
    cases as named tests; a failing seed printed so the test can be
    rerun with it.
+
+   *Done.* `std/net/quic/recovery.dx` and the stub of step 4 replaced
+   in `conn.dx`. The round trip is RFC 9002 §5's: latest_rtt,
+   min_rtt, smoothed_rtt and rttvar, 333 ms before the first sample,
+   the peer's ack delay taken off in 1-RTT and bounded by its
+   max_ack_delay once the handshake is confirmed. A packet is lost three
+   packets after one acknowledged, or 9/8 of a round trip before it,
+   the loss time armed for those not yet; the probe timeout is
+   smoothed_rtt + max(4 rttvar, 1 ms), with max_ack_delay in 1-RTT and
+   doubled at each probe, the 1-RTT space waiting for the handshake to
+   be confirmed, and a client that has not proved its address keeps a
+   timer of its own so that the handshake does not stall on the
+   server's amplification limit. A probe sends two ack-eliciting
+   packets past the window, carrying what the oldest unacknowledged one
+   did, or a PING. NewReno starts at ten datagrams of 1200 bytes, grows
+   by what is acknowledged in slow start and by a datagram a window in
+   congestion avoidance, halves once per round of losses, and falls to
+   two datagrams on persistent congestion: lost packets spanning three
+   probe timeouts after the first sample. Bytes in flight are those of
+   ack-eliciting packets, given back when a level's keys are discarded;
+   acknowledgements alone are neither counted nor held back. The pacer
+   gives the window at 5/4 of its rate over smoothed_rtt, with a burst
+   of ten datagrams, and next_timeout wakes the connection when it
+   allows what waits. Only an ack-eliciting packet is acknowledged by
+   itself (§13.2.1 of RFC 9000). `Stats` counts losses by each
+   threshold, probes, persistent congestion and datagrams. Not yet:
+   ECN, CUBIC, and the ack frequency extension. Tested by
+   `std/net/quic/recovery_test.dx`, over a link that drops by a seeded
+   xorshift64*, duplicates 2 %, delays 10 ms and up to 8 ms more so
+   that datagrams overtake one another, with a clock of the test's own:
+   two hundred seeds at 0 to 30 % lost, each a transfer of three
+   streams each way, complete and equal, and a failure that names its
+   seed and loss for `lossy(seed, loss, p)`; a clean link with nothing
+   lost, slow start growing the window and the round trip measured at
+   20 ms; a packet lost by the packet threshold before any timer, and
+   one by the time threshold, each stream whole after; a tail loss
+   recovered by the probe timeout; a four-second black hole that
+   collapses the window as persistent congestion; and the RTT estimate
+   and NewReno against RFC 9002's arithmetic.
 6. **Over UDP, with tasks.** `quic.dial`, `quic.listen`, `Conn`,
    `Stream` as `io.Reader` and `io.Writer`, the stop channel, Retry
    under load, and the demultiplexing of a listener's socket. Test: an
    echo server and client over loopback on many streams under a task
    scope; a stream dropped before FIN reset at the peer; interop with
    aioquic in both directions, skipped where it is not installed.
+
+   *Done.* `std/net/quic/endpoint.dx`. `dial(addr, cfg)` binds a
+   socket, takes the name to verify from addr's host unless `cfg.name`
+   says it, and returns once the handshake is done, or why it failed;
+   `dial_until` gives up when a stop channel says so. `listen(addr,
+   cfg)` binds one socket for every connection, and `accept` hands
+   over each connection whose handshake is done. `config(alpn)` is a
+   client's configuration, the system's roots trusted, and
+   `load_server_config` a server's from a PEM chain and key. One task
+   owns each socket and both sends and receives on it: `net.Udp` gained
+   `set_stop`, which ends a wait for a datagram as `net.Conn.set_stop`
+   ends a read, and is how a task that has datagrams to send wakes the
+   socket's. One task owns each connection's machine, which it makes
+   itself, since the machine does not cross tasks: it feeds the
+   machine what the socket brings, sends what it makes, keeps its
+   timers with `time.timer`, and answers the handles, which reach it
+   by a channel. `Conn` copies and crosses tasks; `open_stream`,
+   `open_uni`, `accept_stream` and `accept_uni` wait as their names
+   say, `close(code, reason)` is the application's close and waits for
+   the task to end, and `set_stop` ends a wait on that copy with
+   Cancelled. `Stream` is an `io.Reader` and an `io.Writer`: `read`
+   waits until data is in order and returns "" at the peer's FIN,
+   `write` waits while the peer's window is shut, `close_write` sends
+   FIN, and `reset` and `stop_sending` are RFC 9000's; dropped before
+   both ends are finished, a stream is reset and the peer asked to stop
+   sending, with code 0. `SendStream` and `RecvStream` are the two
+   halves of a unidirectional stream. Errors are `ConnError`, as "The
+   idea" now says. A listener's socket task hands each datagram to its
+   connection by its destination ID, from a table the connections keep
+   current as they issue and retire IDs; a client's first Initial,
+   1200 bytes or more, makes a connection, and once more than 64
+   handshakes are in progress a client must first prove its address
+   with a Retry, whose token is an HMAC of the client's address, its
+   first destination ID, the Retry's ID and the time, good for ten
+   seconds. The machine now takes a Retry, a client's (its tag
+   checked, its IDs and Initial keys changed, the ClientHello sent
+   again with the token, retry_source_connection_id checked), and a
+   retried client, a server's. A long header of another version is
+   answered with a Version Negotiation. A client takes datagrams from
+   whatever address its name resolved to. Not yet: a stateless reset
+   sent for a connection the listener no longer has, which needs reset
+   tokens a listener can make again, and connection migration. Tested
+   by `std/net/quic/endpoint_test.dx` over the loopback: an echo server
+   whose streams run in the children of a task scope, and twenty
+   streams of 20 to 39 KB from as many children of the client's, each
+   echoed whole; a stream the server drops reset at the client's read,
+   and its writes refused once the STOP_SENDING is in; a client made
+   to prove its address with a Retry; a wait ended by the stop channel,
+   and the application's close heard with its code and reason; and a
+   dial to a server whose root the client does not trust failing with
+   CRYPTO_ERROR(unknown_ca). `net`'s tests add a wait for a datagram
+   ended by its stop. Interop is `TestQuicInterop` in internal/cgen,
+   over testdata/quic.dx: aioquic's client against this library's
+   server, and this library's client against aioquic's server, four
+   streams each way, with a certificate for localhost made by the test;
+   skipped, saying so, where python3 has no aioquic, which CI installs.
 7. **Under the simulator**, once docs/simulation.md's step 4 simulates
    UDP. Test: step 6's tests under a hundred seeds, with loss,
    latency and a partition healed, each run equal for its seed.
+
+   *Done.* The simulator lost a datagram only when nobody was bound to
+   its port, so `sim.NetFaults` gained `loss`, the rate at which a
+   datagram is lost on its way, drawn from the faults' stream of the
+   seed and logged with them; the struct's other uses give it 0.
+   Nothing else changed for QUIC: under a host other than 127.0.0.1 a
+   socket on every interface is bound on that host, so a listener on
+   "0.0.0.0:4433" under `sim.host("server", ...)` is "server:4433" and
+   a client's datagrams come from its own host, whose name the server
+   answers to. `std/net/quic/sim_test.dx`, under `@test(seeds: 100)`:
+   a server on host "server" and a client on host "client", a latency
+   of 2 to 20 ms, 5 % of datagrams lost, and the two hosts partitioned
+   for two seconds from 150 ms; eight streams of 20 to 27 KB each echo
+   whole after the heal, for every seed. The certificate is made at the
+   virtual time, which libcrypto does not read, so the client verifies
+   it at that time (`ClientConfig.verify_at`); its leaf and root are
+   Ed25519, whose signatures are deterministic, and every random byte
+   of the handshake and the connection IDs is the seed's.
+   `TestSimQuic` in cmd/deox builds the same exchange over the public
+   API under `-DDX_SIM` and runs it under three seeds, each twice: six
+   streams come back whole, a seed's two runs print the same virtual
+   times, and the seeds print different ones.
 8. **HTTP/3 and QPACK without a dynamic table.** `std/net/http3`,
    `serve` and a client connection, with `net/http`'s handlers. Test:
    requests and responses between this library's two ends; RFC 9204's
    examples that use no dynamic table; interop with aioquic's HTTP/3
    and with curl where it has HTTP/3.
+
+   *Done.* `std/net/http3`. `serve(l, h)` serves a QUIC listener whose
+   ALPN is `alpn()` ("h3") with `net/http`'s handlers, as
+   `http2.serve` does: each request stream in a task of its own, the
+   request whole (its body held to `http.Limits.max_body`, past which
+   413), the response written as HEADERS, DATA of 16 KB at most, and
+   the trailers' HEADERS, a streaming response's pieces as they come.
+   `dial(addr, cfg)` and `connect(conn)` make a `ClientConn` that any
+   number of tasks `send` over, each request on a stream of its own,
+   interim responses passed over. Each side opens its control stream
+   with SETTINGS, its largest field section and no dynamic table, and
+   keeps it for the connection; the peer's control stream must start
+   with SETTINGS (else H3_MISSING_SETTINGS), carries no DATA, HEADERS
+   or second SETTINGS (H3_FRAME_UNEXPECTED), and a server's GOAWAY
+   stops new requests; a second control or QPACK stream is
+   H3_STREAM_CREATION_ERROR, a push stream H3_STREAM_CREATION_ERROR or
+   H3_ID_ERROR, and the end of either H3_CLOSED_CRITICAL_STREAM.
+   Reserved and unknown frame types and settings are passed over, and
+   HTTP/2's are errors. QPACK has the static table of Appendix A and
+   HPACK's Huffman code: a field is an index, a literal with a static
+   name, or a literal with its name, Huffman-coded when shorter; a
+   section that refers to a dynamic table is QPACK_DECOMPRESSION_FAILED,
+   and the peer's encoder and decoder streams may only set a capacity
+   of 0 and cancel streams. A request is checked as `net/http2`'s is:
+   pseudo-fields first and once, lower-case names, no field of a
+   connection, the authority and Host that agree, a Content-Length that
+   matches its DATA; one that does not is reset with H3_MESSAGE_ERROR
+   and gets no response. `quic.reset_code` tells a reset's code from
+   the error of a read. Tested by `std/net/http3/http3_test.dx`: RFC
+   9204's B.1, the one example without a dynamic table, decoded; field
+   sections, every entry of the static table and every byte through
+   Huffman round-tripped; ten sections that need a dynamic table or do
+   not parse refused; SETTINGS read, and one given twice and one of
+   HTTP/2's refused; GET, POST, HEAD, a 404, trailers, a body of 500 KB
+   and ten requests at once from as many tasks between the two ends
+   over the loopback; and, from a raw QUIC client, two control
+   streams, a control stream without SETTINGS first, DATA on it, an
+   insertion on the encoder stream, DATA before a request's HEADERS
+   and a reference to a dynamic table, each closing the connection
+   with its code, and a field name in capitals reset with
+   H3_MESSAGE_ERROR. `TestHTTP3Interop` in internal/cgen, over
+   testdata/http3.dx: aioquic's HTTP/3 client against this server, this
+   client against aioquic's server, a GET and a POST of 30 KB each way,
+   and curl's `--http3-only` where curl has HTTP/3, which Ubuntu's does
+   not.
 9. **QPACK's dynamic table**, its encoder and decoder streams and the
    blocked streams limit. Test: RFC 9204 Appendix B; a peer that
    exceeds the blocked streams or the table's capacity closed with its
    code.
+
+   *Done.* `std/net/http3/qpack.dx` gained the dynamic table and
+   `conn.dx` the streams that fill it. Each side announces
+   `Limits.qpack_capacity`, 4 KB, and `qpack_blocked`, 16, in its
+   SETTINGS, and opens its encoder and decoder streams, each written by
+   a task of its own from a channel. The decoder applies the peer's
+   encoder stream (Set Dynamic Table Capacity, Insert With Name
+   Reference, static or dynamic, Insert With Literal Name, Duplicate)
+   as its instructions become whole, evicting the oldest entries, and
+   refuses a capacity past its own, an entry larger than the table and
+   an index past it with QPACK_ENCODER_STREAM_ERROR. A section decodes
+   its Required Insert Count as §4.5.1.1 has it, its Base, and its
+   references before and after the Base; one that needs insertions
+   that have not come waits for them, woken when they do, and more
+   streams waiting than `qpack_blocked` is QPACK_DECOMPRESSION_FAILED.
+   A decoded section with dynamic references is acknowledged, and new
+   insertions with an Insert Count Increment. The encoder takes the
+   lower of the peer's capacity and its own, sets it, and inserts what
+   it sends while the table has room, never evicting; it refers to an
+   entry only once the peer acknowledged it, so no section of its ever
+   blocks the peer, and the instructions are queued under the lock
+   that fills the table, so the peer applies them in that order. An
+   Insert Count Increment past what was inserted is
+   QPACK_DECODER_STREAM_ERROR. Not yet: Stream Cancellation sent when a
+   blocked request is reset, which RFC 9204 says a decoder SHOULD do,
+   and eviction by the encoder. Tested by
+   `std/net/http3/qpack_test.dx`: RFC 9204's B.2 to B.5 through the
+   decoder, every table size, its eviction, the Section
+   Acknowledgment, the Insert Count Increment and the Stream
+   Cancellation they show byte for byte; a section that waits for its
+   insertions, and an instruction cut in two; the Required Insert Count
+   round-tripped for counts that wrap; this side's encoder decoded by
+   its decoder, its sections referring to the table once acknowledged;
+   and a capacity past the maximum, an entry larger than the table, a
+   duplicate of nothing, a reference past the Required Insert Count and
+   an increment of nothing refused. `http3_test.dx` adds eight requests
+   whose fields both sides insert and then refer to, a request that
+   waits for its insertion and is answered once it comes, two streams
+   blocked where one is allowed closing the connection with
+   QPACK_DECOMPRESSION_FAILED, and a capacity of 8 KB past the 4 KB
+   allowed with QPACK_ENCODER_STREAM_ERROR.
 10. **`net/https` serves HTTP/3**, with Alt-Svc, and its client uses
     an advertised one. Test: one server answering HTTP/1.1, HTTP/2 and
     HTTP/3 with one handler; a client that falls back when UDP is
     blocked.
+
+    *Done.* `std/net/https/h3.dx`. `listen_quic(addr, config)` makes
+    the QUIC listener of a TLS Config's certificate and key;
+    `Server.serve_all(l, q, h)` serves HTTP/1.1 and HTTP/2 on the TLS
+    listener and HTTP/3 on the QUIC one with one handler, each over
+    its own server, and every response over TCP says `Alt-Svc:
+    h3=":PORT"; ma=86400` unless the handler said otherwise;
+    `listen_and_serve_all` binds both on one port. The client keeps
+    what an origin's Alt-Svc says (its first h3 alternative, its
+    lifetime, `clear`), and sends the next requests there over HTTP/3,
+    on a connection it keeps for the origin as it keeps HTTP/2's; a
+    QUIC handshake that does not finish within `Client.http3_timeout`,
+    one second, sends the request over TCP and keeps the origin there
+    for as long as the advertisement holds, which is what a network
+    that drops UDP gets; `Client.http3` turns it off. A Config whose
+    roots QUIC cannot read, a directory of them, or that carries a
+    client certificate, stays on TCP. `Client.open` stays on TCP too:
+    its body is read as it arrives, and HTTP/3's is whole. The client's
+    calls now use `random`, which a QUIC connection's IDs and handshake
+    need. `net.Udp.send_to` now takes, of the addresses a name
+    resolves to, the first of the socket's own family, where it took
+    the first: a socket on 0.0.0.0 sent nothing to "localhost", which
+    may resolve to ::1 first. Tested by `std/net/https/h3_test.dx`:
+    one server on one port answering HTTP/1.1 (with its Alt-Svc),
+    HTTP/2 to the default client's first request, HTTP/3 to its next
+    and to a POST and trailers, and http3's own client over UDP; a
+    client whose Alt-Svc names a UDP socket that answers nothing,
+    which waits out 300 ms once, answers over HTTP/2, and does not try
+    again; and Alt-Svc values read.
 
 Later, each its own step once the above is used: 0-RTT and session
 resumption, connection migration and path validation (§9), datagrams
@@ -482,7 +780,7 @@ MTU discovery needs, which `net.Udp` does not set today.
   One task per socket driving every machine on it is cheaper and
   serialises them. The first is simpler and is what step 6 builds; the
   second is a measurement away.
-- **The machine's interface for other users.** A library that brings
-  its own datagrams (over a tunnel, or a simulated link of its own)
-  could use `quic.Machine` directly. Whether it is `pub` from step 4,
-  or kept internal until its interface has settled, is open.
+- ~~**The machine's interface for other users**~~: settled (#66), the
+  machine is internal until its interface has settled. `quic.dial`,
+  `quic.listen`, `Conn` and `Stream`, from step 6, are what is public,
+  and the machine may change through steps 5 to 7.

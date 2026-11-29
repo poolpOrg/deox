@@ -1,0 +1,147 @@
+// QPACK's dynamic table against RFC 9204's Appendix B, the Required
+// Insert Count both ways, this side's encoder decoded by its decoder,
+// and what a peer's encoder or decoder stream does wrong refused.
+
+fn fields_of(d: Decoded) -> List[Field] {
+    return match d {
+        Fields(fs, _) => fs.copy()
+        Blocked(_)    => panic("a section blocked")
+    }
+}
+
+fn ric_of(d: Decoded) -> u64 {
+    return match d {
+        Fields(_, r) => r
+        Blocked(r)   => r
+    }
+}
+
+fn names(fs: List[Field]) -> string {
+    let mut sb = strbuf()
+    for f in fs {
+        sb.push(f.name)
+        sb.push("=")
+        sb.push(f.value)
+        sb.push(";")
+    }
+    return sb.into_string()
+}
+
+@test fn rfc_9204s_appendix_b_decodes() {
+    let mut d = qdecoder(220, 16)
+    // B.2: the capacity set to 220, two insertions with static names.
+    d.on_encoder(hx("3fbd01c00f7777772e6578616d706c652e636f6dc10c2f73616d706c652f70617468")) or panic("B.2's encoder stream")
+    assert(d.table.capacity == 220 && d.table.inserted == 2 && d.table.size == 106, f"B.2's table: {d.table.size}")
+    let s4 = d.decode(hx("03811011"), 4096) or panic("B.2's section")
+    assert(ric_of(s4) == 2, "a Required Insert Count of 2")
+    assert(names(fields_of(s4)) == ":authority=www.example.com;:path=/sample/path;", names(fields_of(s4)))
+    assert(d.section_ack(4, 2) == hx("84"), "B.2's Section Acknowledgment")
+    assert(d.increment() == "", "nothing more to acknowledge")
+    // B.3: a speculative insertion with a literal name.
+    d.on_encoder(hx("4a637573746f6d2d6b65790c637573746f6d2d76616c7565")) or panic("B.3's encoder stream")
+    assert(d.table.size == 160, f"B.3's table: {d.table.size}")
+    assert(d.increment() == hx("01"), "B.3's Insert Count Increment")
+    // B.4: a duplicate, and a section on stream 8 that the decoder cancels.
+    d.on_encoder(hx("02")) or panic("B.4's encoder stream")
+    assert(d.table.size == 217 && d.table.inserted == 4, f"B.4's table: {d.table.size}")
+    let s8 = d.decode(hx("050080c181"), 4096) or panic("B.4's section")
+    assert(names(fields_of(s8)) == ":authority=www.example.com;:path=/;custom-key=custom-value;", names(fields_of(s8)))
+    assert(stream_cancellation(8) == hx("48"), "B.4's Stream Cancellation")
+    // B.5: an insertion with a dynamic name, which evicts the oldest.
+    d.on_encoder(hx("810d637573746f6d2d76616c756532")) or panic("B.5's encoder stream")
+    assert(d.table.size == 215 && d.table.dropped == 1 && d.table.inserted == 5, f"B.5's table: {d.table.size}")
+    let last = d.table.at(4) or panic("entry 4")
+    assert(last.name == "custom-key" && last.value == "custom-value2", "custom-key=custom-value2")
+    assert(d.table.at(0) == None, "entry 0 evicted")
+}
+
+@test fn a_section_waits_for_its_insertions() {
+    let mut d = qdecoder(220, 16)
+    // B.2's section before its encoder stream: blocked on two insertions.
+    match d.decode(hx("03811011"), 4096) or panic("a section") {
+        Blocked(r)   => assert(r == 2, f"blocked on {r}")
+        Fields(_, _) => assert(false, "decoded before its insertions")
+    }
+    // Half the encoder stream, then the rest: instructions wait to be whole.
+    let enc = hx("3fbd01c00f7777772e6578616d706c652e636f6dc10c2f73616d706c652f70617468")
+    d.on_encoder(enc[..10]) or panic("half")
+    assert(d.table.inserted == 0, "an instruction cut short waits")
+    d.on_encoder(enc[10..]) or panic("the rest")
+    assert(d.table.inserted == 2, "both insertions")
+    assert(names(fields_of(d.decode(hx("03811011"), 4096) or panic("now"))) == ":authority=www.example.com;:path=/sample/path;", "decoded once they came")
+}
+
+@test fn the_required_insert_count_wraps() {
+    // §4.5.1.1 with a capacity of 100: three entries at most, a range of six.
+    for ric in 0..(40 as u64) {
+        let enc = encode_ric(ric, 100)
+        let back = decode_ric(enc, 100, ric) or panic(f"{ric}")
+        assert(back == ric, f"{ric} came back as {back}")
+    }
+    match decode_ric(7, 100, 0) {
+        Ok(_)  => assert(false, "an encoded count past the range")
+        Err(_) => { }
+    }
+}
+
+@test fn this_sides_encoder_decodes_with_its_decoder() {
+    let mut e = qencoder()
+    e.allow(4096, 4096)
+    let mut d = qdecoder(4096, 16)
+    let mut fs = List[Field]()
+    fs.push(field(":method", "GET"))
+    fs.push(field(":authority", "www.example.test"))
+    fs.push(field("x-session", "abcdef0123456789"))
+    fs.push(field("user-agent", "deox"))
+    for round in 0..(3 as size) {
+        let (ins, section) = e.encode(fs)
+        d.on_encoder(ins) or panic("the encoder stream")
+        let got = d.decode(section, 4096) or panic(f"round {round}")
+        assert(names(fields_of(got)) == names(fs), f"round {round}: {names(fields_of(got))}")
+        // The decoder acknowledges; the encoder refers to the entries from
+        // then on, and its sections get shorter.
+        let inc = d.increment()
+        if inc.len() > 0 { discard e.on_decoder(inc) or panic("the decoder stream") }
+        if round == 0 { assert(ric_of(got) == 0, "the first section refers to nothing unacknowledged") }
+        if round == 2 { assert(ric_of(got) == 3 && section.len() < 10, f"the third refers to the table: {section.len()} bytes, RIC {ric_of(got)}") }
+    }
+}
+
+@test fn what_a_peers_qpack_streams_do_wrong_is_refused() {
+    let mut d = qdecoder(220, 16)
+    match d.on_encoder(hx("3fe101")) {
+        Ok(_)  => assert(false, "a capacity of 256, past 220")
+        Err(_) => { }
+    }
+    let mut d2 = qdecoder(220, 16)
+    d2.on_encoder(hx("3f45")) or panic("a capacity of 100")
+    // An entry of 150 bytes in a table of 100.
+    let mut big = strbuf()
+    big.push(hx("4a637573746f6d2d6b6579"))
+    big.push_byte(0x7f)
+    big.push_byte(0x29)
+    for _ in 0..(0x7f + 0x29) { big.push_byte('v') }
+    match d2.on_encoder(big.into_string()) {
+        Ok(_)  => assert(false, "an entry larger than the table")
+        Err(_) => { }
+    }
+    let mut d3 = qdecoder(220, 16)
+    match d3.on_encoder(hx("05")) {
+        Ok(_)  => assert(false, "a duplicate of an entry that is not there")
+        Err(_) => { }
+    }
+    // A section that refers to an evicted entry, or past its count.
+    let mut d4 = qdecoder(220, 16)
+    d4.on_encoder(hx("3fbd01c00f7777772e6578616d706c652e636f6dc10c2f73616d706c652f70617468")) or panic("B.2")
+    match d4.decode(hx("038112"), 4096) {
+        Ok(_)  => assert(false, "a post-base index at the Required Insert Count")
+        Err(_) => { }
+    }
+    // The encoder side: an increment past what was inserted.
+    let mut e = qencoder()
+    e.allow(4096, 4096)
+    match e.on_decoder(hx("01")) {
+        Ok(_)  => assert(false, "an increment of nothing inserted")
+        Err(_) => { }
+    }
+}

@@ -64,6 +64,18 @@ fn Arith.decode_peg(t: Tree, n: size, input: string) -> Result[Arith, Error] { r
 fn Tail.decode_peg(t: Tree, n: size, input: string) -> Result[Tail, Error] { return from_node(t, n, input) }
 fn Atom.decode_peg(t: Tree, n: size, input: string) -> Result[Atom, Error] { return from_choice(t, n, input) }
 
+// Each type held to its rule while the tests are built: a field whose
+// label the grammar lacks, or gives more often than the field takes, is
+// a build error (docs/parsers.md, step 3).
+const lang_at_build = must(lang)
+const _ = check[Program](lang_at_build, "Program")
+const _ = check_choice[Stmt](lang_at_build, "Stmt")
+const _ = check[LetStmt](lang_at_build, "LetStmt")
+const _ = check[PrintStmt](lang_at_build, "PrintStmt")
+const _ = check[Arith](lang_at_build, "Expr")
+const _ = check[Tail](lang_at_build, "Tail")
+const _ = check_choice[Atom](lang_at_build, "Atom")
+
 // The AST written back, with every node shown.
 fn show_expr(e: Arith) -> string {
     let mut sb = strbuf()

@@ -2,16 +2,17 @@ name: ci
 
 # What each job runs is in scripts/test.sh (`scripts/test.sh ci-job
 # NAME`, on a runner and on a desk alike); a job here installs what its
-# tests use and calls it. The repository is private: a Linux minute is
-# billed as one, a Windows minute as two and a macOS minute as ten, each
-# job rounded up, so a job that can share a runner with another does.
+# tests use and calls it. The repository is public, so its Actions
+# minutes are free; a job that can share a runner with another still
+# does, to keep pull requests quick.
 on:
   push:
-    # Actions is not run on every push for now: the Linux jobs run for a
-    # push to the branch `ci`, the macOS and Windows jobs for a push to
-    # `platforms`. Both are pushed to on purpose (git push origin main:ci).
+    # The Linux jobs run for every pull request and for every push to
+    # main, so that a merge that breaks main is seen at that merge; also
+    # for a push to the branch `ci`. The macOS and Windows jobs run for a
+    # push to `platforms` (git push origin main:platforms).
     # scripts/test.sh runs the same jobs on a developer's machine.
-    branches: [ci, platforms]
+    branches: [main, ci, platforms]
     # A push that changes nothing a test of these jobs reads runs
     # prose.yml instead: the same list, kept in scripts/ci-changes.sh
     # (`scripts/test.sh ci-job lint` holds the three to one another).
@@ -69,9 +70,9 @@ jobs:
 
   fast:
     name: test (all but the driver and the backends)
-    if: ${{ github.ref_name == 'ci' }}
+    if: ${{ github.ref_name != 'platforms' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -83,11 +84,12 @@ jobs:
       # and the tutorial's; OpenSSL's and SQLite's headers, the Vulkan
       # loader and Mesa's lavapipe, a Vulkan device on the processor, so
       # that the packages that bind them are tested and not skipped;
-      # SPIRV-Tools, whose spirv-val checks internal/gpugen's modules.
+      # SPIRV-Tools, whose spirv-val checks internal/gpugen's modules;
+      # valgrind, which TestCtValgrind runs std/crypto's tests under.
       - uses: ./.github/actions/apt
         with:
           name: fast
-          packages: gcc git libssl-dev libsqlite3-dev python3 libvulkan-dev mesa-vulkan-drivers spirv-tools
+          packages: gcc git libssl-dev libsqlite3-dev python3 libvulkan-dev mesa-vulkan-drivers spirv-tools valgrind
       - name: Install tree-sitter, and look at what is there
         # The grammar under editors/ is generated and parsed over every
         # .dx file in the tree by go test ./editors.
@@ -108,7 +110,7 @@ jobs:
 
   driver:
     name: test ./cmd/deox
-    if: ${{ github.ref_name == 'ci' }}
+    if: ${{ github.ref_name != 'platforms' }}
     runs-on: ubuntu-24.04
     # The tests take five minutes here. The job once took 38: not the
     # tests but `apt-get`, silent on a stalled mirror for half an hour,
@@ -123,14 +125,16 @@ jobs:
           name: driver
       # gcc and clang (both backends, cross objects); gdb and lldb for
       # the debugger tests; valgrind; musl-tools for the linux-musl
-      # target; the arm64 and riscv64 cross C libraries, lld and
-      # qemu-user-static to build for linux/arm64 and linux/riscv64 and
+      # target; the arm64, riscv64, armhf and i686 cross C libraries,
+      # lld and qemu-user-static to build for linux/arm64, linux/riscv64,
+      # linux/arm and linux/386 and
       # run them; qemu-system-x86, qemu-system-arm and
       # qemu-system-misc with opensbi, riscv64's, to boot TestBoot's
-      # kernels; file(1) to look at
-      # what was built; the Vulkan loader, Mesa's lavapipe and
-      # SPIRV-Tools for TestVulkan. What is built for Windows is the
-      # windows-cross job's.
+      # kernels; the bare-metal gcc of arm and of riscv, for the libgcc
+      # TestFreestanding links none/arm and none/riscv32 with; file(1)
+      # to look at what was built; the Vulkan loader, Mesa's lavapipe and
+      # SPIRV-Tools for TestVulkan; python3-venv for TestJupyter's
+      # modules. What is built for Windows is the windows-cross job's.
       - uses: ./.github/actions/apt
         with:
           name: driver
@@ -138,9 +142,12 @@ jobs:
             gcc clang lld gdb lldb valgrind musl-tools
             gcc-aarch64-linux-gnu libc6-dev-arm64-cross libgcc-13-dev-arm64-cross
             gcc-riscv64-linux-gnu libc6-dev-riscv64-cross libgcc-13-dev-riscv64-cross
+            gcc-arm-linux-gnueabihf libc6-dev-armhf-cross libgcc-13-dev-armhf-cross
+            gcc-i686-linux-gnu libc6-dev-i386-cross libgcc-13-dev-i386-cross libatomic1-i386-cross
             qemu-user-static qemu-system-x86 qemu-system-arm qemu-system-misc opensbi file libssl-dev
+            gcc-arm-none-eabi gcc-riscv64-unknown-elf
             clang-20 lld-20 libclang-rt-20-dev-wasm32
-            libvulkan-dev mesa-vulkan-drivers spirv-tools
+            libvulkan-dev mesa-vulkan-drivers spirv-tools python3-venv
       # The wasi/wasm32 tests: wasmtime runs the modules; the wasi-sdk
       # 26 sysroot is wasi-libc for wasm32-wasip1 (Ubuntu's predates
       # it), built with LLVM 20, so clang-20 and its wasm-ld build for
@@ -186,7 +193,7 @@ jobs:
           ls -l "$want"
       - name: What is installed
         run: |
-          for tool in cc gcc clang ld.lld wasm-ld gdb lldb valgrind musl-gcc qemu-aarch64-static qemu-riscv64-static qemu-system-x86_64 qemu-system-aarch64 qemu-system-riscv64 aarch64-linux-gnu-gcc riscv64-linux-gnu-gcc file wasmtime wasm-opt wasm-merge node; do
+          for tool in cc gcc clang ld.lld wasm-ld gdb lldb valgrind musl-gcc qemu-aarch64-static qemu-riscv64-static qemu-system-x86_64 qemu-system-aarch64 qemu-system-riscv64 qemu-arm-static qemu-riscv32-static arm-linux-gnueabihf-gcc i686-linux-gnu-gcc arm-none-eabi-gcc riscv64-unknown-elf-gcc aarch64-linux-gnu-gcc riscv64-linux-gnu-gcc file wasmtime wasm-opt wasm-merge node; do
             command -v "$tool"
           done
           clang --version
@@ -203,6 +210,28 @@ jobs:
           chrome=$(command -v google-chrome || command -v chromium || command -v chromium-browser)
           "$chrome" --version
           echo "DEOX_BROWSER=$chrome" >> "$GITHUB_ENV"
+      - name: Restore the Jupyter modules
+        id: jupyter
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/jupyter
+          key: jupyter-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci-jupyter.txt') }}
+      - name: The Jupyter modules TestJupyter drives the kernel with
+        # TestJupyter runs `python3 -I`, which ignores user
+        # site-packages, so the modules go into a virtual environment
+        # whose python3 comes first on the PATH. A restored one that no
+        # longer works (the runner's python changed under it) is made
+        # again.
+        run: |
+          venv="$RUNNER_TEMP/jupyter"
+          modules='import jupyter_client, ipykernel'
+          if ! "$venv/bin/python3" -I -c "$modules" 2> /dev/null; then
+            rm -rf "$venv"
+            python3 -m venv "$venv"
+            "$venv/bin/pip" install --quiet -r scripts/ci-jupyter.txt
+          fi
+          echo "$venv/bin" >> "$GITHUB_PATH"
+          "$venv/bin/python3" -I -c "$modules"
       - run: scripts/test.sh ci-job driver
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -213,7 +242,7 @@ jobs:
 
   backends:
     name: test ./internal/cgen (${{ matrix.half }})
-    if: ${{ github.ref_name == 'ci' }}
+    if: ${{ github.ref_name != 'platforms' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:
@@ -226,16 +255,20 @@ jobs:
           # compressors, curl, nghttp2, protoc and SQLite for the
           # interop tests; valgrind; python3; the Vulkan loader, which
           # a program that imports gpu links, and lavapipe, which runs
-          # its kernels.
+          # its kernels; GTK 4 and Xvfb, for the program that opens a
+          # window through gtk/gtk.h (docs/gui.md, step 5).
           - half: c
             packages: >-
               gcc clang libssl-dev openssl gzip b3sum tzdata python3 python3-venv
               zstd lz4 xz-utils bzip2 zip unzip libarchive-tools curl nghttp2-client nghttp2-server
               libsqlite3-dev valgrind protobuf-compiler libvulkan-dev mesa-vulkan-drivers
+              libgtk-4-dev xvfb xauth
           # The LLVM half is the same programs under the LLVM backend,
           # compared with the C backend's, then the standard library's
           # tests and every example and tutorial program built by it.
-          # It needs clang 15 or later (ubuntu-24.04 has 18) and the
+          # It needs clang 17 or later (ubuntu-24.04 has 18), the first
+          # to link the C unit into the IR's module, as the driver does
+          # only then (15 and 16 compile it apart), and the
           # libraries the programs link, with a Vulkan driver for
           # std/gpu's tests, and none of the tools.
           - half: llvm
@@ -269,7 +302,7 @@ jobs:
             command -v "$tool"
           done
           venv="$RUNNER_TEMP/venv"
-          modules='import cryptography, cryptography_vectors, nacl, blake3, argon2, bcrypt, passlib, websockets, h2, hpack, httpx, zlib'
+          modules='import cryptography, cryptography_vectors, nacl, blake3, argon2, bcrypt, passlib, websockets, h2, hpack, httpx, zlib, pyarrow, aioquic'
           if ! "$venv/bin/python3" -I -c "$modules" 2> /dev/null; then
             rm -rf "$venv"
             python3 -m venv "$venv"
@@ -311,7 +344,14 @@ jobs:
           done
           test -d /usr/share/zoneinfo
           clang --version
-      - run: scripts/test.sh ci-job cgen-${{ matrix.half }}
+      - name: scripts/test.sh ci-job cgen-${{ matrix.half }}
+        # The C half runs under Xvfb, so that gtkwindow.dx has a display.
+        run: |
+          if [ "${{ matrix.half }}" = c ]; then
+            xvfb-run -a scripts/test.sh ci-job cgen-c
+          else
+            scripts/test.sh ci-job cgen-llvm
+          fi
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -361,9 +401,9 @@ jobs:
   macos:
     name: macOS (build, check, std tests, selftests)
     # Billed at a multiple of a Linux minute: runs for a push to the
-    # `platforms` branch, or on every push once the repository variable
+    # `platforms` branch or main, or on every push once the repository variable
     # CI_PLATFORMS is set to `on`.
-    if: ${{ github.ref_name == 'platforms' || vars.CI_PLATFORMS == 'on' }}
+    if: ${{ github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms') || vars.CI_PLATFORMS == 'on' }}
     runs-on: macos-15
     timeout-minutes: 30
     steps:
@@ -395,12 +435,24 @@ jobs:
           "$(brew --prefix openssl@3)/bin/openssl" version
           printf 'int main(void) { return 0; }\n' > "$RUNNER_TEMP/probe.c"
           cc -o "$RUNNER_TEMP/probe" "$RUNNER_TEMP/probe.c" -L"$(brew --prefix openssl@3)/lib" -lssl -lcrypto
+      - name: Vulkan, through MoltenVK
+        # Metal under Vulkan (docs/gpu.md, step 8): Homebrew's loader,
+        # which the driver finds under its prefix as it does OpenSSL,
+        # and MoltenVK, the driver the loader lists to an instance that
+        # enables VK_KHR_portability_enumeration.
+        run: |
+          brew install molten-vk vulkan-loader
+          ls "$(brew --prefix vulkan-loader)/lib"
+          ls "$(brew --prefix molten-vk)"/etc/vulkan/icd.d "$(brew --prefix)"/etc/vulkan/icd.d 2> /dev/null || true
       - name: Build the driver
         run: go build -o deox ./cmd/deox
       - name: Check the standard library and the examples
         run: |
           status=0
-          for unit in std/*/ examples/*.dx examples/hello; do
+          # Every package of the library: std is laid out in packages
+          # under packages (crypto/sha256), so a directory of std/*/ may
+          # hold none of its own.
+          for unit in $(find std -name '*.dx' ! -name '*_test.dx' | sed 's|/[^/]*$||' | sort -u) examples/*.dx examples/hello; do
             ./deox check "$unit" > /dev/null || { echo "deox check $unit failed"; status=1; }
           done
           exit $status
@@ -413,10 +465,23 @@ jobs:
         if: ${{ !cancelled() }}
         env:
           CI_TEST_LOG: test-macos.log
-          # std/gpu links the Vulkan loader, which macOS has only with
-          # MoltenVK (docs/gpu.md, step 8).
-          ALLOW_SKIPS: '^TestStdPackages/gpu: '
+          # Valgrind does not run on macOS (TestCtValgrind).
+          ALLOW_SKIPS: '^TestCtValgrind: no valgrind'
         run: scripts/ci-test.sh ./internal/testrun -timeout 20m
+      - name: Kernels on MoltenVK
+        # docs/gpu.md's steps 4 to 7 on Metal: std/gpu's tests, which
+        # dispatch on gpu.open() and compare with gpu.cpu(), and the
+        # integer and workgroup programs of internal/gpugen/testdata.
+        # Its float and vector programs compute on f64, which Metal
+        # has none of; std/gpu's a_float_kernel_rounds_each_operation
+        # is the f32 one, which tells whether MoltenVK fused a * b + c.
+        if: ${{ !cancelled() }}
+        run: |
+          ./deox test std/gpu
+          go test ./internal/cgen -run 'TestPrograms$/(integers|workgroups)\.dx$' -v > programs.log 2>&1 || { cat programs.log; exit 1; }
+          grep -E -- '--- (PASS|SKIP|FAIL)' programs.log
+          # A skip here is a device that was not found.
+          ! grep -q -- '--- SKIP' programs.log
       - name: The examples' selftests
         if: ${{ !cancelled() }}
         run: scripts/selftests.sh ./deox 2>&1 | tee selftests-macos.log
@@ -484,7 +549,7 @@ jobs:
     runs-on: windows-latest
     needs: windows-cross
     # Billed at a multiple of a Linux minute: runs for a push to the
-    # `platforms` branch, or on every push once the repository variable
+    # `platforms` branch or main, or on every push once the repository variable
     # CI_PLATFORMS is set to `on`.
     if: ${{ !cancelled() && (github.ref_name == 'platforms' || vars.CI_PLATFORMS == 'on') }}
     timeout-minutes: 45
@@ -594,7 +659,8 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           status=0
-          for unit in std/*/ examples/*.dx examples/hello; do
+          # Every package of the library, as on macOS.
+          for unit in $(find std -name '*.dx' ! -name '*_test.dx' | sed 's|/[^/]*$||' | sort -u) examples/*.dx examples/hello; do
             ./deox.exe check "$unit" > /dev/null || { echo "deox check $unit failed"; ./deox.exe check "$unit" 2>&1 | head -5; status=1; }
           done
           exit $status
@@ -714,6 +780,13 @@ jobs:
           "$adb" shell getprop sys.boot_completed
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
       - run: scripts/test.sh ci-job android-emulator
+      # docs/mobile.md, step 6: the sample app built with Gradle and its
+      # instrumented test run in the same emulator.
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          gradle-version: '8.14.3'
+          add-job-summary: never
+      - run: scripts/test.sh ci-job android-app
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -722,18 +795,65 @@ jobs:
             test-*.log
             selftests-android.log
             emulator.log
+            examples/mobile/android/app/build/reports/
+          retention-days: 7
+
+  ios:
+    name: iOS (builds, and the tests in a simulator)
+    # docs/mobile.md, step 5: every example built for ios/arm64 and
+    # iossimulator/arm64 with the runner's Xcode, then std's tests and
+    # the examples' selftests run in an iPhone simulator. It reports
+    # without failing the workflow until it has been seen to pass.
+    # Like the macOS job, it runs on a macOS runner, of which a public
+    # repository has only a few: on every pull request it held the
+    # required check for an hour in the queue. It runs for a push to main
+    # or `platforms`, or everywhere once CI_PLATFORMS is `on`.
+    if: ${{ github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms') || vars.CI_PLATFORMS == 'on' }}
+    runs-on: macos-15
+    timeout-minutes: 90
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/go
+        with:
+          name: ios
+      - name: What is installed
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-path
+          xcrun --sdk iphonesimulator --show-sdk-path
+      - run: scripts/test.sh ci-job ios
+      - name: Boot an iPhone simulator
+        run: |
+          set -eu
+          udid=$(xcrun simctl list devices available | grep -m1 -E '^ +iPhone' | grep -oE '[0-9A-F-]{36}')
+          echo "booting $udid"
+          xcrun simctl bootstatus "$udid" -b
+      - run: scripts/test.sh ci-job ios-simulator
+      # docs/mobile.md, step 6: the sample app built with xcodebuild for
+      # a device and the simulator, and its XCTest run in the simulator.
+      - run: scripts/test.sh ci-job ios-app
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-ios-log
+          path: |
+            test-*.log
+            selftests-ios.log
+            examples/mobile/ios/build/derived/Logs/
           retention-days: 7
 
   linux-arm64:
     name: Linux arm64 (all but the driver and the backends)
-    # GitHub hosts arm64 Linux runners for public repositories. While
-    # this one is private the job is skipped; linux/arm64 is then
-    # covered by the driver job, which cross-builds for it and runs the
-    # result under qemu.
+    # GitHub hosts arm64 Linux runners for public repositories. Were
+    # this one private the job would be skipped, and linux/arm64 covered
+    # by the driver job, which cross-builds for it and runs the result
+    # under qemu. A failure here fails "all checks".
     if: ${{ github.event.repository.private == false }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
-    continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -744,7 +864,7 @@ jobs:
       - uses: ./.github/actions/apt
         with:
           name: fast
-          packages: gcc git libssl-dev libsqlite3-dev libvulkan-dev mesa-vulkan-drivers spirv-tools
+          packages: gcc git libssl-dev libsqlite3-dev libvulkan-dev mesa-vulkan-drivers spirv-tools valgrind
       - name: go test
         env:
           ALLOW_SKIPS_EXTRA: '^TestTreeSitter[A-Za-z]+: tree-sitter is not installed'
@@ -762,7 +882,7 @@ jobs:
   all:
     name: all checks
     if: ${{ always() }}
-    needs: [lint, fast, driver, backends, sdl, macos, windows-cross, windows, linux-arm64, android]
+    needs: [lint, fast, driver, backends, sdl, macos, windows-cross, windows, linux-arm64, android, ios]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

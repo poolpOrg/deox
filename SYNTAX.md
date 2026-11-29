@@ -183,7 +183,9 @@ whose value the compiler must compute when the program is built, by
 running the functions it calls (docs/consteval.md): it is read-only
 static data, and what keeps the compiler from computing it is an error
 that says why (SPEC §8). It has a value written; `const mut` is
-refused with the `let mut` that replaces it. Every task can reach them: a `let` must be shareable, so not a
+refused with the `let mut` that replaces it. `const _ = check(...)`
+is a check made when the program is built, whose panic is a build
+error. Every task can reach them: a `let` must be shareable, so not a
 `ref mut` nor anything that holds one, and a `mut` trivially copyable. Names share one namespace and an inner declaration hides an
 outer one, except where a type is written: there a name means the
 nearest type of that name, so `fn u64() -> u64` is allowed and hides
@@ -219,6 +221,8 @@ bool  rune  string  bytes  strbuf
 never            // no value: the type of return, break, continue, panic(...)
 
 [4]u8            // fixed array, length is part of the type
+[block_size]u8   // the length a const of an integer type, computed by the compiler,
+                 // of this package or another, [sizes.block]u8 (SPEC §4.2)
 []u8             // slice: a borrow of contiguous elements; a[..] borrows all of a,
                  // and an array or a List passed to a []T parameter is borrowed so.
                  // A parameter, a local or a `-> borrow []T` result may be a slice;
@@ -509,7 +513,10 @@ Marker bounds use the inferred property names: `T: copyable`,
 `T: numeric`, `T: float` (the float types, which are numeric), `T: ring` and
 `T: field` (+ - * and unary -, and / for a field, with `T.zero()` and
 `T.one()`, over numbers and types with those methods; SPEC §11.1), and `T: formattable`, what an f-string can interpolate: the
-built-in types and any type with `format()`. Several bounds join with `+`: `[T: HasArea + copyable]`. A
+built-in types and any type with `format()`. The checked effects are markers too,
+`T: noblock`, `T: noalloc`, `T: nopanic` and `T: realtime` (docs/effects.md): dropping,
+copying and comparing a `T` keep the effect, and `F: fn(f32) -> f32 + realtime` is a
+function value whose call keeps it. Several bounds join with `+`: `[T: HasArea + copyable]`. A
 bare `T` can only be moved (SPEC §3.1), so a generic function that copies,
 compares, hashes or shares a `T` says so in the bound. A key of a `Map`
 or a `Set` is `hashable + equatable`:
@@ -628,7 +635,9 @@ made.
 `variants[B]` is the bound for an enum: each field of each variant's
 payload satisfies `B`. `for v in variants[T]` walks the variants, in
 declaration order. `v.name` is the variant's name, `v.index` its
-position, `v.is(x)` whether `x` is that variant. `for p in fields[v]`
+position, `v.is(x)` whether `x` is that variant, `v.tag("proto")` its
+tag of that key, an `Option[string]` the build fixes, as a field's
+is (§16). `for p in fields[v]`
 walks its payload, the fields named as declared or `_0`, `_1` by
 position. `p.get(x)` borrows that field of `x`, and panics when `x` is
 another variant. `v{ for p in fields[v] { p: value } }` makes the
@@ -953,6 +962,15 @@ fn compare(a: *ffi.c_void, b: *ffi.c_void) -> ffi.c_int { ... }
 extern "c" fn qsort(base: *ffi.c_void, n: size, width: size,
                     cmp: extern "c" fn(*ffi.c_void, *ffi.c_void) -> ffi.c_int)
 unsafe { qsort(ffi.as_void[ffi.c_int](&xs[0]), 5, 4, compare) }
+```
+
+The type may carry effects, written before `extern`: a call through a
+value of `@noblock extern "c" fn(...)` keeps `@noblock`, and a function
+converted to the type must keep it (SPEC §6.1). A named type over one
+takes a function by name as the type itself does.
+
+```
+type NewStringUTF = @noblock extern "c" fn(*ffi.c_void, *ffi.c_char) -> *ffi.c_void
 ```
 
 Device registers and memory shared with another processor are reached
@@ -1280,9 +1298,11 @@ A file-level attribute is the first non-comment line of the file.
 @section(".text.boot") fn early() { }        // in that section of the object
 @export("kernel_main") fn kmain() { }        // a C symbol of that name, which C calls
 struct User { @tag("json", "id") id: int }    // data on a field, for reflective code (§7)
+enum Body { @tag("proto", "4") Text(string) }  // and on a variant
 @c @size(24) struct point { @offset(8) weight: f64 }  // C's layout, asserted: an error with the real figures when it differs
 @bits(u64) struct Pte { present: bool, _: u11, frame: u40, _: u12 }  // one integer, its fields bits from bit 0 up
 @wire(be) @size(8) struct Udp { src: u16, dst: u16, len: u16, @le sum: u16 }  // a byte form: Udp.get(xs, at), u.put(&xs, at)
+@mmio struct Timer { @rw load: u32, @ro value: u32, @wo clear: u32 }  // a device's registers, through volatile.Regs[Timer]
 @noblock fn poll(q: Queue) -> Option[Job] { } // nothing it reaches parks the task (docs/effects.md)
 @noalloc fn fill(buf: mut []f32) { }          // nothing it reaches allocates or frees (docs/effects.md)
 @nopanic fn step(x: f32) -> f32 { }           // nothing it reaches can panic, nor allocates (docs/effects.md)
@@ -1291,6 +1311,7 @@ struct User { @tag("json", "id") id: int }    // data on a field, for reflective
 @clones("x86-64-v3") fn dot(xs: []f32, ys: []f32) -> f32 { }  // also compiled for that level, the copy run chosen at start (docs/simd.md)
 @cpu("aes", "clmul") fn seal_blocks(...) { }  // compiled for those CPU features, in a file for one architecture (docs/hwcrypto.md)
 interface Filter { @noblock fn run(mut, buf: mut []f32) }  // promised on the interface, for every type that claims it
+type Hook = @noblock extern "c" fn(*ffi.c_void)  // promised on a C function pointer type, for every function converted to it (§12)
 
 @build(os == "openbsd" || arch == "arm64")   // file-level build condition, above the first declaration
 ```
@@ -1351,10 +1372,19 @@ source, so that no flag changes what a package means. Before a `let`,
 which is evaluated as an optimization with a budget of its own, it is
 an error.
 
-`@tag(KEY, VALUE)` goes before a struct's field, on its line or on one
-of its own, and nowhere else: two string literals, the key not empty, a
-key once per field. The compiler does not read tags; a fields loop does,
-with `f.tag(KEY)` (§7). A tag no code reads is not an error.
+`@tag(KEY, VALUE)` goes before a struct's field or an enum's variant,
+on its line or on one of its own, and nowhere else: two string
+literals, the key not empty, a key once per field or variant. The
+compiler does not read tags; a fields loop does, with `f.tag(KEY)`
+(§7). A tag no code reads is not an error. A variant carries `@tag` and
+`@deprecated`, and no other attribute:
+
+```deox
+enum Body {
+    @tag("proto", "4") Text(string)
+    @tag("proto", "5") Blob(bytes)
+}
+```
 
 `@packed` and `@align(n)` lay out a `@c` struct (docs/freestanding.md):
 `@packed` puts every field at the next byte and the struct at any
@@ -1404,6 +1434,15 @@ integer of 8 to 64 bits, `f32`, `f64`, a `@bits` struct, another
 `@size(n)` and `@offset(n)` state the byte form, and `@be` and `@le`
 are refused on a field of any other struct.
 
+`@mmio` before a struct makes it a map of a device's registers (SPEC
+§3.7), placed one after the other as written, gaps being fields named
+`_`. Every other field says how it is reached, `@ro`, `@wo` or `@rw`,
+which are refused on a field of any other struct. A register is an
+unsigned integer of 8 to 64 bits, a `@bits` struct, or an array of
+these, at an offset that is a multiple of its width. `@size(n)` and
+`@offset(n)` state the map. `regs.f.read()` and `regs.f.write(v)`,
+`regs` a `volatile.Regs[T]`, are the only uses of a register.
+
 `@noblock`, `@noalloc`, `@nopanic` and `@realtime` are the checked
 effects of docs/effects.md: each promises something of the function
 and of everything it reaches, and the checker holds it to the promise
@@ -1422,6 +1461,15 @@ the invocation's index, `i: size`: `gpu.Device.run(saxpy, n, a, xs,
 `gpu.Buffer[T]` and a `mut []T` one `&b` of one (SPEC §6.5). The checker
 holds it, and what it calls, to what a device runs, and writes its
 `mut []T` parameters at `ys[i]` alone or through `std/gpu`'s atomics.
+`@kernel(workgroup: 64)` runs its invocations in groups of 64, and a
+parameter written `tile: shared [64]f32` is the group's memory, which
+`run` takes no argument for. `shared` is a word only there, before an
+array type, after a parameter's colon; `gpu.barrier()` and
+`gpu.local_index()` go with it (SPEC §6.5).
+
+```
+@kernel(workgroup: 64) fn sums(i: size, xs: []f32, out: mut []f32, tile: shared [64]f32) { }
+```
 
 The set is closed: unknown attributes are errors, and new ones are added
 to this document, not invented in code. An attribute before a
@@ -1481,8 +1529,9 @@ print it, in plain notation when its exponent is between -4 and 20 and
 with `e` otherwise; `NaN`, `+Inf` and `-Inf` are spelled so. With
 `.prec`, rounding is to nearest, ties to even. (Implementation status:
 not yet. A float prints as C's `%g`, six significant digits, so
-`{1.0 / 3.0}` is `0.333333` and does not read back; NaN and the
-infinities are spelled as the C library spells them.)
+`{1.0 / 3.0}` is `0.333333` and does not read back; the infinities are
+`inf` and `-inf`, and every NaN is `nan`, whatever its sign, which is
+the target's and not the program's.)
 
 ## 19b. Command literals
 

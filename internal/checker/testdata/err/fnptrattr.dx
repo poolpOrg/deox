@@ -1,0 +1,5 @@
+// An effect in a type is written on a C function pointer type alone.
+fn main() {
+    let x: @noblock int = 1                         // ERROR "an attribute in a type is an effect of a C function pointer type: write it before extern"
+    print(f"{x}")
+}

@@ -1,0 +1,19 @@
+// Foreign code under the simulator (docs/simulation.md, step 6): a test
+// that calls C is reported, with what it called and how often, and
+// under -sched=strict its first call fails it; one that calls none is
+// not.
+import "ffi"
+
+extern "c" fn abs(x: ffi.c_int) -> ffi.c_int
+
+@test fn calls_c() {
+    let mut sum = 0 as ffi.c_int
+    unsafe {
+        for _ in 0..41 { sum += abs(0 as ffi.c_int - 1 as ffi.c_int) }
+    }
+    assert(sum == 41 as ffi.c_int, "abs summed to 41")
+}
+
+@test fn calls_none() {
+    assert(1 + 1 == 2, "arithmetic")
+}

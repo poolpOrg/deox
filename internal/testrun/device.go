@@ -1,0 +1,222 @@
+package testrun
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/poolpOrg/deox/internal/cgen"
+	"github.com/poolpOrg/deox/internal/checker"
+)
+
+// The tests of a phone's target (docs/mobile.md) are built on this
+// machine with the target's compiler (Options.CC, Options.CFlags
+// carrying --target) and each runs in a process of its own on a device
+// or a simulator: android through adb, as Go's go_android_exec does,
+// iossimulator through `xcrun simctl spawn`.
+
+// device runs a test binary somewhere else.
+type device interface {
+	// setup readies the binary and the package's directory there.
+	setup(bin, dir string) error
+	// run runs the binary with args, with a $TMPDIR of the test's own.
+	run(ctx context.Context, test string, args ...string) ([]byte, error)
+	// cleanup removes what setup made.
+	cleanup()
+}
+
+// runOnDevice builds the package's tests for opts.Target and runs them
+// on the device that target's runner reaches.
+func runOnDevice(opts Options, dir string, info *checker.Info, out io.Writer) (*Result, error) {
+	if len(info.Tests) == 0 {
+		fmt.Fprintf(out, "no tests in %s\n", dir)
+		return &Result{}, nil
+	}
+	if (opts.Backend != "" && opts.Backend != "c") || opts.Cover || opts.Bench || opts.simulated() {
+		return nil, fmt.Errorf("tests for %s are built by the C backend, without -cover, -bench or -sched", opts.Target)
+	}
+	var dev device
+	switch opts.Target.Resolve().OS {
+	case "android":
+		a, err := newADB(opts)
+		if err != nil {
+			return nil, err
+		}
+		dev = a
+	case "iossimulator":
+		dev = &simulator{}
+	default:
+		return nil, fmt.Errorf("the tests for %s run on a device, which deox does not reach yet; build them for the simulator, -target iossimulator/%s", opts.Target, opts.Target.Resolve().Arch)
+	}
+	c, err := cgen.GenerateTests(info)
+	if err != nil {
+		return nil, err
+	}
+	tmp, err := os.MkdirTemp("", "deox-devicetest-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(tmp)
+	h, rt := cgen.Runtime()
+	for name, content := range map[string]string{"deox.h": h, "deox.c": rt, "prog.c": c} {
+		if err := os.WriteFile(filepath.Join(tmp, name), []byte(content), 0o644); err != nil {
+			return nil, err
+		}
+	}
+	bin := filepath.Join(tmp, "test")
+	args := append(append([]string{}, opts.CFlags...), "-std=gnu11", "-O1", "-fno-omit-frame-pointer", "-DDX_FRAME_POINTERS")
+	args = append(args, opts.Target.ThreadFlags()...)
+	args = append(args, opts.Target.CFlags()...)
+	args = append(args, "-Wno-unused", "-Wno-parentheses-equality", "-o", bin, filepath.Join(tmp, "prog.c"), filepath.Join(tmp, "deox.c"), "-I", tmp, "-lm")
+	for _, l := range cgen.Links(info) {
+		if l != "m" {
+			args = append(args, "-l"+l)
+		}
+	}
+	args = append(args, opts.Target.LDFlags()...)
+	if ccOut, err := exec.Command(opts.CC, args...).CombinedOutput(); err != nil {
+		return nil, fmt.Errorf("C compilation failed:\n%s", ccOut)
+	}
+	abs, _ := filepath.Abs(dir)
+	if err := dev.setup(bin, abs); err != nil {
+		return nil, err
+	}
+	defer dev.cleanup()
+	bg := context.Background()
+	list, err := dev.run(bg, "", "--list")
+	if err != nil {
+		return nil, fmt.Errorf("listing tests: %v\n%s", err, list)
+	}
+	timeout := opts.Timeout
+	if timeout == 0 {
+		timeout = 60 * time.Second
+	}
+	res := &Result{}
+	for _, name := range strings.Fields(string(list)) {
+		res.Names = append(res.Names, name)
+		start := time.Now()
+		ctx, cancel := context.WithTimeout(bg, timeout)
+		output, runErr := dev.run(ctx, name, "--run", name)
+		cancel()
+		elapsed := time.Since(start).Round(time.Millisecond)
+		switch {
+		case ctx.Err() == context.DeadlineExceeded:
+			res.Failed++
+			fmt.Fprintf(out, "FAIL %s (timed out after %s)\n", name, timeout)
+		case runErr != nil:
+			res.Failed++
+			fmt.Fprintf(out, "FAIL %s (%s)\n", name, elapsed)
+		default:
+			res.Passed++
+			fmt.Fprintf(out, "ok   %s (%s)\n", name, elapsed)
+		}
+		if runErr != nil || opts.Verbose {
+			for _, line := range strings.Split(strings.TrimRight(string(bytes.ReplaceAll(output, []byte("\r\n"), []byte("\n"))), "\n"), "\n") {
+				if line != "" {
+					fmt.Fprintf(out, "     %s\n", line)
+				}
+			}
+		}
+	}
+	if res.Failed > 0 {
+		fmt.Fprintf(out, "FAIL: %d passed, %d failed\n", res.Passed, res.Failed)
+	} else {
+		fmt.Fprintf(out, "ok: %d passed\n", res.Passed)
+	}
+	return res, nil
+}
+
+// adb is an Android device or emulator: the binary and the package's
+// directory are pushed under /data/local/tmp, each test runs in that
+// copy of the directory, and the copy is removed after.
+type adb struct {
+	adb, remote string
+}
+
+func newADB(opts Options) (*adb, error) {
+	path := os.Getenv("DEOX_ADB")
+	if path == "" {
+		path = "adb"
+		if home := os.Getenv("ANDROID_HOME"); home != "" {
+			if p := filepath.Join(home, "platform-tools", "adb"); fileExists(p) {
+				path = p
+			}
+		}
+	}
+	if _, err := exec.LookPath(path); err != nil {
+		return nil, fmt.Errorf("the tests for %s run through adb, on a device or an emulator, and there is no adb (set $DEOX_ADB, or $ANDROID_HOME to the SDK that has platform-tools): %v", opts.Target, err)
+	}
+	var id [6]byte
+	rand.Read(id[:])
+	return &adb{adb: path, remote: "/data/local/tmp/deox-test-" + hex.EncodeToString(id[:])}, nil
+}
+
+func (a *adb) shell(ctx context.Context, cmd string) ([]byte, error) {
+	return exec.CommandContext(ctx, a.adb, "shell", cmd).CombinedOutput()
+}
+
+func (a *adb) setup(bin, dir string) error {
+	if msg, err := a.shell(context.Background(), "mkdir -p "+a.remote+"/tmp"); err != nil {
+		return fmt.Errorf("adb shell: %v\n%s", err, msg)
+	}
+	for _, push := range [][2]string{{bin, a.remote + "/test"}, {dir, a.remote + "/pkg"}} {
+		if msg, err := exec.Command(a.adb, "push", push[0], push[1]).CombinedOutput(); err != nil {
+			return fmt.Errorf("adb push %s: %v\n%s", push[0], err, msg)
+		}
+	}
+	return nil
+}
+
+func (a *adb) run(ctx context.Context, test string, args ...string) ([]byte, error) {
+	scratch := a.remote + "/tmp/" + test
+	return a.shell(ctx, fmt.Sprintf("mkdir -p %s && cd %s/pkg && TMPDIR=%s %s/test %s", scratch, a.remote, scratch, a.remote, strings.Join(args, " ")))
+}
+
+func (a *adb) cleanup() { a.shell(context.Background(), "rm -rf "+a.remote) }
+
+// simulator is the booted iOS simulator, which sees this machine's
+// files: the binary runs where it was built, told the package's
+// directory by $DEOX_TEST_DIR (simctl starts it elsewhere), with a
+// scratch $TMPDIR of its own. simctl passes the variables it is given
+// with SIMCTL_CHILD_ before their names.
+type simulator struct {
+	bin, dir, tmp string
+}
+
+func (s *simulator) setup(bin, dir string) error {
+	booted, err := exec.Command("xcrun", "simctl", "list", "devices", "booted").Output()
+	if err != nil || !strings.Contains(string(booted), "(Booted)") {
+		return fmt.Errorf("the tests for iossimulator run in a booted simulator, and none is: boot one with `xcrun simctl boot NAME` (`xcrun simctl list devices available` names them) or open Simulator.app")
+	}
+	tmp, err := os.MkdirTemp("", "deox-simtest-")
+	if err != nil {
+		return err
+	}
+	s.bin, s.dir, s.tmp = bin, dir, tmp
+	return nil
+}
+
+func (s *simulator) run(ctx context.Context, test string, args ...string) ([]byte, error) {
+	scratch := filepath.Join(s.tmp, test)
+	if err := os.MkdirAll(scratch, 0o755); err != nil {
+		return nil, err
+	}
+	cmd := exec.CommandContext(ctx, "xcrun", append([]string{"simctl", "spawn", "booted", s.bin}, args...)...)
+	cmd.Env = append(os.Environ(), "SIMCTL_CHILD_DEOX_TEST_DIR="+s.dir, "SIMCTL_CHILD_TMPDIR="+scratch)
+	return cmd.CombinedOutput()
+}
+
+func (s *simulator) cleanup() { os.RemoveAll(s.tmp) }
+
+func fileExists(p string) bool {
+	_, err := os.Stat(p)
+	return err == nil
+}

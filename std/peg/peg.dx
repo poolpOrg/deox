@@ -22,6 +22,22 @@
 // end of the line. Matching is over bytes: a UTF-8 sequence in a
 // literal matches itself.
 //
+// `%prec(Operand; ops; ops...)` is binary operators by precedence, the
+// loosest level first, each level its operators in the order they are
+// tried, associating left, or right when the level starts with the word
+// right:
+//
+//   Expr    <- %prec(Operand; '||'; '&&'; '==' '!='; '+' '-'; '*' '/'; right '**')
+//   Operand <- _ ([0-9]+ / '(' Expr ')') _
+//
+// Each operator that applies makes a node of the rule the form is in,
+// whose children are labelled left, op (the operator) and right, each
+// operand a node of the rule as well; a node with no operator holds the
+// operand's own nodes. So 1 - 2 + 3 is the tree of (1 - 2) + 3, the
+// tree a left-recursive Expr <- left:Expr op:'-' right:Expr / Operand
+// would give. Spacing belongs to the operand, so that op is the
+// operator's text alone.
+//
 // Each rule that matches makes a node of the tree, whose children are
 // the nodes of the rules it called; a rule whose name starts with `_`
 // makes none, and its children become its caller's. A label always
@@ -112,6 +128,17 @@ enum Expr {
     Rep(inner: ref Expr, op: u8, at: size)
     Pred(inner: ref Expr, not: bool)
     Label(name: string, inner: ref Expr, at: size)
+    // %prec(operand; level; level...): binary operators by precedence,
+    // the loosest level first.
+    Prec(operand: ref Expr, levels: List[Level], at: size)
+}
+
+// One level of a %prec: its operators, in the order they are tried,
+// each with where it is written, and whether they associate right.
+struct Level {
+    right: bool
+    ops: List[ref Expr]
+    ats: List[size]
 }
 
 struct Rule {
@@ -304,6 +331,7 @@ fn (p: mut Parser) primary() -> Result[ref Expr, Error] {
         p.depth -= 1
         return Ok(inner)
     }
+    if c == '%' { return p.prec() }
     if c == '\'' || c == '"' { return p.literal() }
     if c == '[' { return p.class() }
     if c == '.' {
@@ -313,6 +341,54 @@ fn (p: mut Parser) primary() -> Result[ref Expr, Error] {
     if let Some(n) = p.name() { return Ok(ref Ref(name: n, at: at)) }
     if p.at_end() { return fail(p.src, at, "the grammar ends where an expression was wanted; finish the rule") }
     return fail(p.src, at, f"unexpected {p.src[at..at + 1]} at {pos_text(p.src, at)}; an expression is a name, a literal, a class, . or (...)")
+}
+
+// %prec(Operand; ops; ops...): the operand, then a level of operators
+// after each ;, loosest first, each level optionally starting with the
+// word right.
+fn (p: mut Parser) prec() -> Result[ref Expr, Error] {
+    let at = p.pos
+    p.pos += 1
+    let form = p.name() or return fail(p.src, at, f"a % at {pos_text(p.src, at)} starts a form, and the one there is is %prec(Operand; '+' '-'; '*' '/')")
+    if form != "prec" { return fail(p.src, at, f"%{form} at {pos_text(p.src, at)} is not a form; the one there is is %prec(Operand; '+' '-'; '*' '/')") }
+    if p.peek() != '(' { return fail(p.src, at, f"%prec at {pos_text(p.src, at)} takes its operand and operators in parentheses: %prec(Operand; '+' '-'; '*' '/')") }
+    p.enter(at)?
+    p.pos += 1
+    let operand = p.choice()?
+    p.skip()
+    let mut levels = List[Level]()
+    while p.peek() == ';' {
+        p.pos += 1
+        p.skip()
+        let lat = p.pos
+        let mut right = false
+        if let Some(k) = p.name() {
+            if k == "right" && p.peek() != ':' { right = true } else { p.pos = lat }
+        }
+        let mut ops = List[ref Expr]()
+        let mut ats = List[size]()
+        loop {
+            p.skip()
+            let c = p.peek()
+            if p.at_end() || c == ';' || c == ')' || p.rule_starts() { break }
+            ats.push(p.pos)
+            ops.push(p.item()?)
+        }
+        if ops.len() == 0 {
+            return fail(p.src, lat, f"the level of %prec at {pos_text(p.src, lat)} has no operator; write its operators, '+' '-', or remove the ;")
+        }
+        levels.push(Level{ right: right, ops: ops, ats: ats })
+    }
+    if p.peek() != ')' {
+        if p.at_end() || p.rule_starts() { return fail(p.src, at, f"the %prec at {pos_text(p.src, at)} is not closed; add a )") }
+        return fail(p.src, p.pos, f"unexpected {p.src[p.pos..p.pos + 1]} at {pos_text(p.src, p.pos)}; %prec's operand is followed by ; and a level of operators")
+    }
+    if levels.len() == 0 {
+        return fail(p.src, at, f"%prec at {pos_text(p.src, at)} has an operand and no operators; add a level, %prec(Operand; '+' '-'), or write the operand alone")
+    }
+    p.pos += 1
+    p.depth -= 1
+    return Ok(ref Prec(operand: operand, levels: levels, at: at))
 }
 
 fn (p: mut Parser) item() -> Result[ref Expr, Error] {
@@ -355,7 +431,7 @@ fn (p: mut Parser) sequence() -> Result[ref Expr, Error] {
     loop {
         p.skip()
         let c = p.peek()
-        if p.at_end() || c == '/' || c == ')' || p.rule_starts() { break }
+        if p.at_end() || c == '/' || c == ')' || c == ';' || p.rule_starts() { break }
         items.push(p.item()?)
     }
     if items.len() == 0 {
@@ -455,13 +531,19 @@ fn undefined(src: string, rules: List[Rule], name: string, at: size, caller: str
 
 fn check_refs(src: string, rules: List[Rule], e: ref Expr, caller: string) -> Result[(), Error] {
     match e {
-        Ref(name, at)      => { if rule_index(rules, name) < 0 { return undefined(src, rules, name, at, caller) } }
-        Seq(items)         => { for x in items { check_refs(src, rules, x, caller)? } }
-        Choice(alts)       => { for x in alts { check_refs(src, rules, x, caller)? } }
-        Rep(inner, _, _)   => check_refs(src, rules, inner, caller)?
-        Pred(inner, _)     => check_refs(src, rules, inner, caller)?
-        Label(_, inner, _) => check_refs(src, rules, inner, caller)?
-        _                  => { }
+        Ref(name, at)            => { if rule_index(rules, name) < 0 { return undefined(src, rules, name, at, caller) } }
+        Seq(items)               => { for x in items { check_refs(src, rules, x, caller)? } }
+        Choice(alts)             => { for x in alts { check_refs(src, rules, x, caller)? } }
+        Rep(inner, _, _)         => check_refs(src, rules, inner, caller)?
+        Pred(inner, _)           => check_refs(src, rules, inner, caller)?
+        Label(_, inner, _)       => check_refs(src, rules, inner, caller)?
+        Prec(operand, levels, _) => {
+            check_refs(src, rules, operand, caller)?
+            for l in levels {
+                for x in l.ops { check_refs(src, rules, x, caller)? }
+            }
+        }
+        _                        => { }
     }
     return Ok
 }
@@ -469,27 +551,28 @@ fn check_refs(src: string, rules: List[Rule], e: ref Expr, caller: string) -> Re
 // Whether e can succeed without consuming input, given that for each rule.
 fn nullable(rules: List[Rule], nul: List[bool], e: ref Expr) -> bool {
     return match e {
-        Lit(text, _)       => text.len() == 0
-        Set(_, _)          => false
-        Any                => false
-        Ref(name, _)       => nul.get(rule_index(rules, name) as size) or false
-        Seq(items)         => {
+        Lit(text, _)        => text.len() == 0
+        Set(_, _)           => false
+        Any                 => false
+        Ref(name, _)        => nul.get(rule_index(rules, name) as size) or false
+        Seq(items)          => {
             let mut all = true
             for x in items {
                 if !nullable(rules, nul, x) { all = false }
             }
             all
         }
-        Choice(alts)       => {
+        Choice(alts)        => {
             let mut some = false
             for x in alts {
                 if nullable(rules, nul, x) { some = true }
             }
             some
         }
-        Rep(inner, op, _)  => op != '+' || nullable(rules, nul, inner)
-        Pred(_, _)         => true
-        Label(_, inner, _) => nullable(rules, nul, inner)
+        Rep(inner, op, _)   => op != '+' || nullable(rules, nul, inner)
+        Pred(_, _)          => true
+        Label(_, inner, _)  => nullable(rules, nul, inner)
+        Prec(operand, _, _) => nullable(rules, nul, operand)
     }
 }
 
@@ -510,17 +593,67 @@ fn nullables(rules: List[Rule]) -> List[bool] {
 
 fn check_reps(src: string, rules: List[Rule], nul: List[bool], e: ref Expr) -> Result[(), Error] {
     match e {
-        Seq(items)         => { for x in items { check_reps(src, rules, nul, x)? } }
-        Choice(alts)       => { for x in alts { check_reps(src, rules, nul, x)? } }
-        Rep(inner, op, at) => {
+        Seq(items)                => { for x in items { check_reps(src, rules, nul, x)? } }
+        Choice(alts)              => { for x in alts { check_reps(src, rules, nul, x)? } }
+        Rep(inner, op, at)        => {
             if op != '?' && nullable(rules, nul, inner) {
                 return fail(src, at, f"the body of {src[at..at + 1]} at {pos_text(src, at)} can match nothing, so it would repeat forever; make it consume input, or write it without the {src[at..at + 1]}")
             }
             check_reps(src, rules, nul, inner)?
         }
-        Pred(inner, _)     => check_reps(src, rules, nul, inner)?
-        Label(_, inner, _) => check_reps(src, rules, nul, inner)?
-        _                  => { }
+        Pred(inner, _)            => check_reps(src, rules, nul, inner)?
+        Label(_, inner, _)        => check_reps(src, rules, nul, inner)?
+        Prec(operand, levels, at) => {
+            check_prec(src, rules, nul, operand, levels, at)?
+            check_reps(src, rules, nul, operand)?
+            for l in levels {
+                for x in l.ops { check_reps(src, rules, nul, x)? }
+            }
+        }
+        _                         => { }
+    }
+    return Ok
+}
+
+// A %prec whose operand or an operator can match nothing would loop
+// forever, and an operator that another one before it starts, or that
+// two levels give, would never be reached.
+fn check_prec(src: string, rules: List[Rule], nul: List[bool], operand: ref Expr, levels: List[Level], at: size) -> Result[(), Error] {
+    if nullable(rules, nul, operand) {
+        return fail(src, at, f"the operand of the %prec at {pos_text(src, at)} can match nothing, so its operators could repeat forever; make it consume input")
+    }
+    // The literal operators met so far, as text and as written.
+    let mut texts = List[string]()
+    let mut descs = List[string]()
+    let mut ats = List[size]()
+    for l in levels {
+        let first = texts.len()
+        for i in 0..l.ops.len() {
+            let x = l.ops.get(i) or panic("op")
+            let xat = l.ats.get(i) or 0
+            if nullable(rules, nul, x) {
+                return fail(src, xat, f"the operator at {pos_text(src, xat)} can match nothing; an operator of %prec must consume input")
+            }
+            let (text, desc) = match x {
+                Lit(t, d) => (t.copy(), d.copy())
+                _         => ("", "")
+            }
+            if text == "" { continue }
+            for j in 0..texts.len() {
+                let other = texts.get(j) or ""
+                let odesc = descs.get(j) or ""
+                let oat = ats.get(j) or 0
+                if other == text {
+                    return fail(src, xat, f"the operator {desc} at {pos_text(src, xat)} is given twice, first at {pos_text(src, oat)}; an operator has one place in %prec: remove one")
+                }
+                if j >= first && has_at(text, 0, other) {
+                    return fail(src, oat, f"the operator {odesc} at {pos_text(src, oat)} comes before {desc}, which starts with it, so {desc} would never match; write {desc} first")
+                }
+            }
+            texts.push(text)
+            descs.push(desc)
+            ats.push(xat)
+        }
     }
     return Ok
 }
@@ -538,7 +671,7 @@ fn seq_labels(e: ref Expr, out: mut List[(string, size)]) {
 
 fn check_labels(src: string, e: ref Expr) -> Result[(), Error] {
     match e {
-        Seq(items)         => {
+        Seq(items)               => {
             let mut seen = List[(string, size)]()
             seq_labels(e, &seen)
             for i in 0..seen.len() {
@@ -552,11 +685,17 @@ fn check_labels(src: string, e: ref Expr) -> Result[(), Error] {
             }
             for x in items { check_labels(src, x)? }
         }
-        Choice(alts)       => { for x in alts { check_labels(src, x)? } }
-        Rep(inner, _, _)   => check_labels(src, inner)?
-        Pred(inner, _)     => check_labels(src, inner)?
-        Label(_, inner, _) => check_labels(src, inner)?
-        _                  => { }
+        Choice(alts)             => { for x in alts { check_labels(src, x)? } }
+        Rep(inner, _, _)         => check_labels(src, inner)?
+        Pred(inner, _)           => check_labels(src, inner)?
+        Label(_, inner, _)       => check_labels(src, inner)?
+        Prec(operand, levels, _) => {
+            check_labels(src, operand)?
+            for l in levels {
+                for x in l.ops { check_labels(src, x)? }
+            }
+        }
+        _                        => { }
     }
     return Ok
 }
@@ -564,18 +703,19 @@ fn check_labels(src: string, e: ref Expr) -> Result[(), Error] {
 // The rules e can call before it has consumed anything.
 fn first_calls(rules: List[Rule], nul: List[bool], e: ref Expr, out: mut List[size]) {
     match e {
-        Ref(name, _)       => out.push(rule_index(rules, name) as size)
-        Seq(items)         => {
+        Ref(name, _)        => out.push(rule_index(rules, name) as size)
+        Seq(items)          => {
             for x in items {
                 first_calls(rules, nul, x, &out)
                 if !nullable(rules, nul, x) { break }
             }
         }
-        Choice(alts)       => { for x in alts { first_calls(rules, nul, x, &out) } }
-        Rep(inner, _, _)   => first_calls(rules, nul, inner, &out)
-        Pred(inner, _)     => first_calls(rules, nul, inner, &out)
-        Label(_, inner, _) => first_calls(rules, nul, inner, &out)
-        _                  => { }
+        Choice(alts)        => { for x in alts { first_calls(rules, nul, x, &out) } }
+        Rep(inner, _, _)    => first_calls(rules, nul, inner, &out)
+        Pred(inner, _)      => first_calls(rules, nul, inner, &out)
+        Label(_, inner, _)  => first_calls(rules, nul, inner, &out)
+        Prec(operand, _, _) => first_calls(rules, nul, operand, &out)
+        _                   => { }
     }
 }
 
@@ -658,6 +798,13 @@ enum Inst {
     // rule, label -1 for none.
     Open(rule: int, label: int)
     Close
+    // A %prec level: Mark remembers where its left operand starts, Wrap
+    // makes what the log holds since then a node, the left operand of
+    // the operator that follows, and Unmark forgets the place.
+    Mark
+    Wrap(rule: int, label: int)
+    Unmark
+    Jump(to: int)
     End
 }
 
@@ -671,6 +818,8 @@ pub struct Grammar {
     labels: List[string]
     sets: List[List[bool]]
     descs: List[string]
+    // The labels each rule gives its node's children, for check.
+    shapes: List[List[Shape]]
 }
 
 struct Compiler {
@@ -678,6 +827,12 @@ struct Compiler {
     labels: List[string]
     sets: List[List[bool]]
     descs: List[string]
+    // The rule being compiled, the number of rules, and the first
+    // instruction of each routine of a %prec level, numbered from the
+    // number of rules.
+    rule: int
+    nrules: size
+    levels: List[int]
 }
 
 fn (c: mut Compiler) emit(i: own Inst) -> int {
@@ -718,19 +873,74 @@ fn (c: mut Compiler) call(rules: List[Rule], r: int, label: int) {
 
 fn (c: mut Compiler) compile(rules: List[Rule], e: ref Expr) {
     match e {
-        Lit(text, desc)       => { if text.len() > 0 { discard c.emit(Str(text: text.copy(), desc: c.desc(desc))) } }
-        Set(bits, desc)       => {
+        Lit(text, desc)          => { if text.len() > 0 { discard c.emit(Str(text: text.copy(), desc: c.desc(desc))) } }
+        Set(bits, desc)          => {
             c.sets.push(bits.copy())
             let s = c.sets.len() - 1
             discard c.emit(Set(set: s, desc: c.desc(desc)))
         }
-        Any                   => { discard c.emit(Any(desc: c.desc("any byte"))) }
-        Ref(name, _)          => c.call(rules, rule_index(rules, name), -1)
-        Seq(items)            => { for x in items { c.compile(rules, x) } }
-        Choice(alts)          => c.compile_choice(rules, alts)
-        Rep(inner, op, _)     => c.compile_rep(rules, inner, op)
-        Pred(inner, not)      => c.compile_pred(rules, inner, not)
-        Label(name, inner, _) => c.compile_label(rules, name, inner)
+        Any                      => { discard c.emit(Any(desc: c.desc("any byte"))) }
+        Ref(name, _)             => c.call(rules, rule_index(rules, name), -1)
+        Seq(items)               => { for x in items { c.compile(rules, x) } }
+        Choice(alts)             => c.compile_choice(rules, alts)
+        Rep(inner, op, _)        => c.compile_rep(rules, inner, op)
+        Pred(inner, not)         => c.compile_pred(rules, inner, not)
+        Label(name, inner, _)    => c.compile_label(rules, name, inner)
+        Prec(operand, levels, _) => c.compile_prec(rules, operand, levels)
+    }
+}
+
+// A call of the loosest level's routine, and the routines, one a level,
+// jumped over:
+//
+//   Mark; operand; Choice done
+//   loop: Wrap left; Open op; ops; Close; Open right; operand; Close; PartialCommit loop
+//   done: Unmark; Ret
+//
+// where the operand is the call of the next level, or for the tightest
+// the operand itself, and a right level calls itself for its right
+// operand and ends with Commit done in place of the loop.
+fn (c: mut Compiler) compile_prec(rules: List[Rule], operand: ref Expr, levels: List[Level]) {
+    let rule = c.rule
+    let base = c.nrules + c.levels.len()
+    for _ in 0..levels.len() { c.levels.push(0) }
+    discard c.emit(Call(rule: base))
+    let jump = c.emit(Jump(to: 0))
+    let left = c.label("left")
+    let op = c.label("op")
+    let right = c.label("right")
+    for i in 0..levels.len() {
+        let l = levels.get(i) or panic("level")
+        c.levels[base - c.nrules + i] = c.here()
+        discard c.emit(Mark)
+        c.prec_operand(rules, base, i, levels.len(), operand)
+        let ch = c.emit(Choice(alt: 0))
+        let body = c.here()
+        discard c.emit(Wrap(rule: rule, label: left))
+        discard c.emit(Open(rule: -1, label: op))
+        c.compile_choice(rules, l.ops)
+        discard c.emit(Close)
+        discard c.emit(Open(rule: rule, label: right))
+        if l.right { discard c.emit(Call(rule: base + i)) } else { c.prec_operand(rules, base, i, levels.len(), operand) }
+        discard c.emit(Close)
+        if l.right {
+            let cm = c.emit(Commit(to: 0))
+            c.insts[cm as size] = Commit(to: c.here())
+        } else {
+            discard c.emit(PartialCommit(to: body))
+        }
+        c.insts[ch as size] = Choice(alt: c.here())
+        discard c.emit(Unmark)
+        discard c.emit(Ret)
+    }
+    c.insts[jump as size] = Jump(to: c.here())
+}
+
+fn (c: mut Compiler) prec_operand(rules: List[Rule], base: size, i: size, n: size, operand: ref Expr) {
+    if i + 1 < n {
+        discard c.emit(Call(rule: base + i + 1))
+    } else {
+        c.compile(rules, operand)
     }
 }
 
@@ -816,7 +1026,7 @@ pub fn compile(grammar: string) -> Result[Grammar, Error] {
     check_left_recursion(grammar, rules, nul)?
     let mut names = List[string]()
     for r in rules { names.push(r.name.copy()) }
-    let mut c = Compiler{ insts: List[Inst](), labels: List[string](), sets: List[List[bool]](), descs: List[string]() }
+    let mut c = Compiler{ insts: List[Inst](), labels: List[string](), sets: List[List[bool]](), descs: List[string](), rule: 0, nrules: rules.len(), levels: List[int]() }
     // The start rule's node is the root, silent or not, and the input
     // must end where it does.
     discard c.emit(Open(rule: 0, label: -1))
@@ -829,13 +1039,173 @@ pub fn compile(grammar: string) -> Result[Grammar, Error] {
     c.insts[ch as size] = Choice(alt: c.here())
     discard c.emit(End)
     let mut entry = List[int]()
-    for r in rules {
+    for i in 0..rules.len() {
         entry.push(c.here())
-        c.compile(rules, r.body)
+        c.rule = i as int
+        c.compile(rules, (rules.get(i) or panic("rule")).body)
         discard c.emit(Ret)
     }
-    let Compiler{ insts, labels, sets, descs } = c
-    return Ok(Grammar{ insts: insts, entry: entry, rules: names, labels: labels, sets: sets, descs: descs })
+    for x in c.levels { entry.push(x) }
+    let mut shapes = List[List[Shape]]()
+    for i in 0..rules.len() {
+        let mut busy = List.filled(rules.len(), false)
+        let mut again = List.filled(rules.len(), false)
+        shapes.push(shape(rules, (rules.get(i) or panic("rule")).body, &busy, &again))
+    }
+    let Compiler{ insts, labels, sets, descs, rule: _, nrules: _, levels: _ } = c
+    return Ok(Grammar{ insts: insts, entry: entry, rules: names, labels: labels, sets: sets, descs: descs, shapes: shapes })
+}
+
+/// The grammar compiled, or a panic with compile's message: for a
+/// grammar known when the program is written, const g = peg.must(text),
+/// where the panic is a build error.
+pub fn must(grammar: string) -> Grammar {
+    return match compile(grammar) {
+        Ok(g)  => g
+        Err(e) => panic(e.message())
+    }
+}
+
+// ---------------------------------------------------------------------
+// Shapes: the labels a rule gives the children of its node
+
+// A label that a rule's node has from min to max children with, where
+// a max of many_times is any number more than one.
+struct Shape {
+    label: string
+    min: size
+    max: size
+}
+
+let many_times: size = 2
+
+fn find_shape(xs: List[Shape], label: string) -> int {
+    for i in 0..xs.len() {
+        if (xs.get(i) or panic("shape")).label == label { return i as int }
+    }
+    return -1
+}
+
+fn cap(n: size) -> size {
+    return if n > many_times { many_times } else { n }
+}
+
+// What e gives the node of the rule it is in. A silent rule's labels
+// are its caller's; busy marks the silent rules being walked, and again
+// those that are reached from themselves, whose labels repeat.
+fn shape(rules: List[Rule], e: ref Expr, busy: mut List[bool], again: mut List[bool]) -> List[Shape] {
+    return match e {
+        Ref(name, _)        => {
+            let i = rule_index(rules, name)
+            if i < 0 { return List[Shape]() }
+            let r = rules.get(i as size) or panic("rule")
+            if r.name[0] != '_' { return List[Shape]() }
+            if busy[i as size] {
+                again[i as size] = true
+                return List[Shape]()
+            }
+            busy[i as size] = true
+            let mut xs = shape(rules, r.body, &busy, &again)
+            busy[i as size] = false
+            if again[i as size] { xs = repeat(xs, false) }
+            xs
+        }
+        Seq(items)          => {
+            let mut xs = List[Shape]()
+            for x in items { xs = both(xs, shape(rules, x, &busy, &again)) }
+            xs
+        }
+        Choice(alts)        => {
+            let mut xs = List[Shape]()
+            let mut first = true
+            for x in alts {
+                let ys = shape(rules, x, &busy, &again)
+                xs = if first { ys } else { either(xs, ys) }
+                first = false
+            }
+            xs
+        }
+        Rep(inner, op, _)   => {
+            let xs = shape(rules, inner, &busy, &again)
+            if op == '?' { optional_shape(xs) } else { repeat(xs, op == '+') }
+        }
+        Label(name, _, _)   => {
+            let mut xs = List[Shape]()
+            xs.push(Shape{ label: name.copy(), min: 1, max: 1 })
+            xs
+        }
+        Prec(operand, _, _) => {
+            // The operand alone, or an operator's three children.
+            let mut op = List[Shape]()
+            op.push(Shape{ label: "left", min: 1, max: 1 })
+            op.push(Shape{ label: "op", min: 1, max: 1 })
+            op.push(Shape{ label: "right", min: 1, max: 1 })
+            either(shape(rules, operand, &busy, &again), op)
+        }
+        _                   => List[Shape]()
+    }
+}
+
+// xs then ys: the counts add up.
+fn both(xs: List[Shape], ys: List[Shape]) -> List[Shape] {
+    let mut out = xs.copy()
+    for y in ys {
+        let i = find_shape(out, y.label)
+        if i < 0 {
+            out.push(y.copy())
+        } else {
+            let (lo, hi) = match out.get(i as size) {
+                Some(x) => (x.min, x.max)
+                None    => (0, 0)
+            }
+            out[i as size] = Shape{ label: y.label.copy(), min: cap(lo + y.min), max: cap(hi + y.max) }
+        }
+    }
+    return out
+}
+
+// xs or ys: a label one of them lacks may be missing.
+fn either(xs: List[Shape], ys: List[Shape]) -> List[Shape] {
+    let mut out = List[Shape]()
+    for x in xs {
+        let j = find_shape(ys, x.label)
+        if j < 0 {
+            out.push(Shape{ label: x.label.copy(), min: 0, max: x.max })
+        } else {
+            let y = ys.get(j as size) or panic("shape")
+            let lo = if x.min < y.min { x.min } else { y.min }
+            let hi = if x.max > y.max { x.max } else { y.max }
+            out.push(Shape{ label: x.label.copy(), min: lo, max: hi })
+        }
+    }
+    for y in ys {
+        if find_shape(xs, y.label) < 0 { out.push(Shape{ label: y.label.copy(), min: 0, max: y.max }) }
+    }
+    return out
+}
+
+fn optional_shape(xs: List[Shape]) -> List[Shape] {
+    let mut out = List[Shape]()
+    for x in xs { out.push(Shape{ label: x.label.copy(), min: 0, max: x.max }) }
+    return out
+}
+
+// xs any number of times, or at least once.
+fn repeat(xs: List[Shape], once: bool) -> List[Shape] {
+    let mut out = List[Shape]()
+    for x in xs {
+        out.push(Shape{ label: x.label.copy(), min: if once { x.min } else { 0 }, max: if x.max > 0 { many_times } else { 0 } })
+    }
+    return out
+}
+
+// The labels the rule named rule gives the children of its node, or a
+// panic that lists the rules there are.
+fn (g: Grammar) shape_of(rule: string) -> List[Shape] {
+    for i in 0..g.rules.len() {
+        if (g.rules.get(i) or "") == rule { return (g.shapes.get(i) or panic("shape")).copy() }
+    }
+    panic(f"peg: the grammar has no rule {rule}; check names one of {one_of(g.rules)}")
 }
 
 /// The names of the grammar's rules, in the order they are written; the
@@ -847,9 +1217,11 @@ pub fn (g: Grammar) rule_names() -> List[string] {
 // ---------------------------------------------------------------------
 // The machine
 
-// A backtrack entry (ret false) or a return address (ret true).
+// A backtrack entry, a return address (ret), or where a %prec level's
+// left operand starts (mark): its log and its pos.
 struct Frame {
     ret: bool
+    mark: bool
     pc: int
     pos: size
     log: size
@@ -863,6 +1235,9 @@ struct Event {
     rule: int
     label: int
     pos: size
+    // For a Wrap, the log's length and the position at its Mark.
+    from: int
+    start: size
 }
 
 struct Machine {
@@ -890,6 +1265,7 @@ fn (m: mut Machine) backtrack(pos: mut size) -> int {
             m.calls -= 1
             continue
         }
+        if f.mark { continue }
         pos = f.pos
         m.log.truncate(f.log)
         m.quiet = f.quiet
@@ -945,7 +1321,7 @@ pub fn (g: Grammar) parse(text: string, max_depth: size = default_depth, max_ste
                     ok = false
                 }
             }
-            Choice(alt)       => m.stack.push(Frame{ ret: false, pc: alt, pos: pos, log: m.log.len(), quiet: m.quiet })
+            Choice(alt)       => m.stack.push(Frame{ ret: false, mark: false, pc: alt, pos: pos, log: m.log.len(), quiet: m.quiet })
             Commit(to)        => {
                 discard m.stack.pop()
                 pc = to
@@ -976,7 +1352,7 @@ pub fn (g: Grammar) parse(text: string, max_depth: size = default_depth, max_ste
             Call(r)           => {
                 if m.calls >= max_depth { return Err(TooDeep(at: pos, limit: max_depth)) }
                 m.calls += 1
-                m.stack.push(Frame{ ret: true, pc: pc + 1, pos: pos, log: 0, quiet: 0 })
+                m.stack.push(Frame{ ret: true, mark: false, pc: pc + 1, pos: pos, log: 0, quiet: 0 })
                 pc = g.entry.get(r) or 0
                 continue
             }
@@ -987,8 +1363,22 @@ pub fn (g: Grammar) parse(text: string, max_depth: size = default_depth, max_ste
                 continue
             }
             Quiet             => m.quiet += 1
-            Open(r, l)        => m.log.push(Event{ open: true, rule: r, label: l, pos: pos })
-            Close             => m.log.push(Event{ open: false, rule: -1, label: -1, pos: pos })
+            Open(r, l)        => m.log.push(Event{ open: true, rule: r, label: l, pos: pos, from: -1, start: 0 })
+            Close             => m.log.push(Event{ open: false, rule: -1, label: -1, pos: pos, from: -1, start: 0 })
+            Mark              => m.stack.push(Frame{ ret: false, mark: true, pc: -1, pos: pos, log: m.log.len(), quiet: 0 })
+            Wrap(r, l)        => {
+                let mut i = m.stack.len()
+                while i > 0 && !m.stack[i - 1].mark { i -= 1 }
+                if i == 0 { panic("peg: a Wrap with no Mark") }
+                let from = m.stack[i - 1].log
+                let start = m.stack[i - 1].pos
+                m.log.push(Event{ open: true, rule: r, label: l, pos: pos, from: from as int, start: start })
+            }
+            Unmark            => { discard m.stack.pop() }
+            Jump(to)          => {
+                pc = to
+                continue
+            }
             End               => return Ok(g.tree(m.log))
         }
         if ok {
@@ -1017,7 +1407,9 @@ struct Node {
 }
 
 /// A successful parse. Nodes are numbered from 0, in the order they
-/// open; the root, 0, is the start rule's node and spans the input.
+/// open, but for the left operand of a %prec operator, numbered when
+/// the operator matches; the root, 0, is the start rule's node and
+/// spans the input.
 pub struct Tree {
     nodes: List[Node]
     rules: List[string]
@@ -1027,8 +1419,28 @@ pub struct Tree {
 fn (g: Grammar) tree(log: List[Event]) -> Tree {
     let mut nodes = List[Node]()
     let mut open = List[size]()
-    for ev in log {
+    // The index in the log of the event that made each node.
+    let mut made = List[size]()
+    for k in 0..log.len() {
+        let ev = log.get(k) or panic("peg: event")
+        if ev.open && ev.from >= 0 {
+            // A %prec's left operand: the parent's children made since
+            // its Mark become the children of a node of their own.
+            let parent = open.last() or panic("peg: a wrap outside a node")
+            let n = nodes[parent].children.len()
+            let mut cut = n
+            while cut > 0 && (made.get(nodes[parent].children[cut - 1]) or 0) >= ev.from as size { cut -= 1 }
+            let mut kids = List[size]()
+            for j in cut..n { kids.push(nodes[parent].children[j]) }
+            nodes[parent].children.truncate(cut)
+            let i = nodes.len()
+            nodes[parent].children.push(i)
+            nodes.push(Node{ rule: ev.rule, label: ev.label, start: ev.start, end: ev.pos, children: kids })
+            made.push(ev.from as size)
+            continue
+        }
         if ev.open {
+            made.push(k)
             let i = nodes.len()
             if let Some(parent) = open.last() { nodes[parent].children.push(i) }
             nodes.push(Node{ rule: ev.rule, label: ev.label, start: ev.pos, end: ev.pos, children: List[size]() })

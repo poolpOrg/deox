@@ -144,10 +144,14 @@ func (s *site) page(p *Package) string {
 	sb.WriteString("<p><code>import &quot;" + esc(p.ImportPath) + "&quot;</code></p>\n")
 	docHTML(&sb, p.Doc)
 
-	if len(p.Consts)+len(p.Vars)+len(p.Funcs)+len(p.Types) > 0 {
+	if len(p.Units)+len(p.Consts)+len(p.Vars)+len(p.Funcs)+len(p.Types) > 0 {
 		sb.WriteString("<h2>Index</h2>\n<ul class=\"index\">\n")
 		entry := func(id, text string) {
 			fmt.Fprintf(&sb, "<li><a href=\"#%s\"><code>%s</code></a>", esc(url.PathEscape(id)), esc(text))
+		}
+		for _, v := range p.Units {
+			entry(v.Name, v.Decl.String())
+			sb.WriteString("</li>\n")
 		}
 		for _, v := range p.Consts {
 			entry(v.Name, lastLine(v.Decl.String()))
@@ -187,13 +191,17 @@ func (s *site) page(p *Package) string {
 		sb.WriteString("<h2>" + title + "</h2>\n")
 		for _, v := range vs {
 			kw := "let "
-			if title == "Variables" {
+			switch title {
+			case "Variables":
 				kw = "let mut "
+			case "Units":
+				kw = "unit "
 			}
 			anchor(&sb, "h3", v.Name, kw+v.Name)
 			s.declBlock(&sb, p, v.Decl, v.Doc)
 		}
 	}
+	values("Units", p.Units)
 	values("Constants", p.Consts)
 	values("Variables", p.Vars)
 	if len(p.Funcs) > 0 {

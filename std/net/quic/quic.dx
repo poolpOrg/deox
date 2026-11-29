@@ -23,8 +23,10 @@
 // The TLS 1.3 handshake that makes the keys is handshake.dx's, on a
 // system only: its certificates and signatures are the system's
 // libcrypto, so under none and wasi this package is the wire format
-// and the protection alone. The connection is a later step of
-// docs/quic.md.
+// and the protection alone. The connection, conn.dx, is a machine
+// without I/O and the package's own; endpoint.dx puts dial, listen,
+// Conn and Stream over it, with a task for each socket and each
+// connection.
 
 import "encoding/binary"
 

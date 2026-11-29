@@ -35,9 +35,10 @@ the [README](../README.md) and the [tutorial](tutorial/README.md).
   hashed by a pool of tasks and checked against a list), `md.dx` (a subset of
   Markdown to HTML, scanned by byte) and `maze.dx` (a maze carved from a
   seed and solved with A* over a heap, checked by a breadth-first
-  search); each has a `selftest`. Twelve more of the same kind:
-  `calc.dx`, `csv.dx`, `tpl.dx` (parsing: a Pratt calculator, a CSV
-  query tool, a template engine over JSON), `chat.dx`, `pipe.dx`,
+  search); each has a `selftest`. Thirteen more of the same kind:
+  `calc.dx`, `csv.dx`, `tpl.dx`, `mini.dx` (parsing: a Pratt
+  calculator, a CSV query tool, a template engine over JSON, a small
+  language from a std/peg grammar compiled at build time), `chat.dx`, `pipe.dx`,
   `fetch.dx` (tasks and sockets: a chat broker, a cancellable pipeline,
   an HTTP checker with retries), `lru.dx`, `sim.dx`, `big.dx` (generic
   containers on counted handles, a discrete-event simulation, big
@@ -200,6 +201,7 @@ go build -o deox ./cmd/deox
 ./deox test -fuzz=NAME -fuzztime=1m DIR                            # feed a @fuzz function inputs; a failing one is kept
 ./deox test -ct -cttime=30s DIR                                    # time each @ct_test function on two classes of input
 ./deox test -sched=seeds:200 DIR                                   # each test under the simulator, seeds 1 to 200; a failure names its seed
+./deox test -effects DIR                                           # the declared effects checked at run time; a lie aborts naming its function
 ./deox test -cover -coverprofile=cover.out std/encoding/json                # and the share of its statements they ran
 ./deox test -cover std/...                                         # every package below a directory, a line each
 ./deox cover -func=cover.out                                       # per function; -html=cover.out -o cover.html for a page
@@ -230,7 +232,9 @@ changes the errors spell out when there is one change to make (`let
 mut` for `var` and for a bare `mut`, `let mut` for a `let` that is
 assigned, `&` on a mut argument, an unused import removed), checking
 again until nothing is left to fix;
-`-n` lists and `-d` diffs. `deox completion bash|zsh|fish` prints a
+`-n` lists and `-d` diffs; `deox fix -effects` writes on `pub` functions
+the checked effects the checker infers, and `deox check -why noalloc
+PATH NAME` prints the tree of what breaks one. `deox completion bash|zsh|fish` prints a
 completion script.
 
 ## Debugging and profiling

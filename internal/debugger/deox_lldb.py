@@ -14,7 +14,7 @@ _dx_info = DeoxInfo()
 _dx_formatter = DeoxFormatter(_dx_info)
 _dx_loaded = set()
 
-_DX_KNOWN = ("dx_string", "dx_rune", "dx_unit_", "dx_chan", "dx_u8", "dx_i8")
+_DX_KNOWN = ("dx_string", "dx_rune", "dx_unit_", "dx_chan", "dx_u8", "dx_i8", "dx_f16", "dx_bf16")
 
 
 def _dx_load(target):
@@ -58,6 +58,8 @@ class LldbValue(object):
                 continue
             if t.GetTypeClass() in (lldb.eTypeClassStruct, lldb.eTypeClassUnion):
                 return n or None
+            if n in ("f16", "bf16") and t.GetByteSize() == 2:
+                return n
             return None
         return None
 
@@ -131,6 +133,13 @@ class LldbValue(object):
         if t.GetTypeFlags() & lldb.eTypeIsSigned:
             return self.v.GetValueAsSigned(0)
         return self.v.GetValueAsUnsigned(0)
+
+    def bits16(self):
+        err = lldb.SBError()
+        bits = self.v.GetData().GetUnsignedInt16(err, 0)
+        if not err.Success():
+            raise ValueError("cannot read the bits of a 16-bit float")
+        return bits
 
     def native(self):
         return self.v.GetValue() or self.v.GetSummary() or "{...}"
@@ -553,7 +562,7 @@ def _dx_text(v):
 def __lldb_init_module(debugger, internal_dict):
     module = __name__
     for command in (
-        'type summary add -w deox -x "^(dxt_.*|dxu_.*|dx_string|dx_rune|dx_unit_|dx_u8|dx_i8)$" -F %s.deox_summary' % module,
+        'type summary add -w deox -x "^(dxt_.*|dxu_.*|dx_string|dx_rune|dx_unit_|dx_u8|dx_i8|dx_f16|dx_bf16|f16|bf16)$" -F %s.deox_summary' % module,
         'type summary add -w deox -x "^(dxt_box_.*|dx_chan) \\*$" -F %s.deox_summary' % module,
         'type summary add -w deox -e -x "^dxt_(List|Map|Set|slice|arr[0-9]+)_.*$" -F %s.deox_summary' % module,
         'type synthetic add -w deox -x "^dxt_(List|Map|Set|slice|arr[0-9]+)_.*$" -l %s.DeoxChildren' % module,

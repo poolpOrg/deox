@@ -1,0 +1,152 @@
+// Tensors of f16 and bf16 (docs/tensors.md, step 6): the conversions
+// to and from f32 in vector lanes held, bit for bit, to the scalar
+// `as`, over every bit pattern of each format, and the kernels held to
+// the f32 kernels of the operands widened, rounded back once.
+
+import "math"
+
+fn small(n: size, seed: u64) -> List[f32] {
+    let mut s = seed
+    let mut out = List[f32].with_capacity(n)
+    for _ in 0..n {
+        s = u64.wrapping_add(u64.wrapping_mul(s, 6364136223846793005), 1442695040888963407)
+        let r = ((s >> 33) % 20001) as f64 - 10000.0
+        out.push((r / 3000.0 * math.exp2(((s >> 20) % 5) as f64 - 2.0)) as f32)
+    }
+    return out
+}
+
+fn same_wide(got: f32, want: f32, what: string) {
+    if want != want {
+        assert(got != got, f"{what}: {got}, want a NaN")
+        return
+    }
+    assert(f32.to_bits(got) == f32.to_bits(want), f"{what}: {got}, want {want}")
+}
+
+fn same_f16(got: f16, want: f16, what: string) {
+    if want != want {
+        assert(got != got, f"{what}: {got}, want a NaN")
+        return
+    }
+    assert(f16.to_bits(got) == f16.to_bits(want), f"{what}: {got}, want {want}")
+}
+
+fn same_bf16(got: bf16, want: bf16, what: string) {
+    if want != want {
+        assert(got != got, f"{what}: {got}, want a NaN")
+        return
+    }
+    assert(bf16.to_bits(got) == bf16.to_bits(want), f"{what}: {got}, want {want}")
+}
+
+@test fn every_f16_to_f32_and_back() {
+    let mut xs = List[f16].with_capacity(65536)
+    for u in 0..(65536 as u32) { xs.push(f16.from_bits(u as u16)) }
+    let wide = from(xs[..], [65536]).to[f32]()
+    let back = wide.to[f16]()
+    for i in 0..xs.len() {
+        same_wide(wide.data()[i], xs[i] as f32, f"f16 bits {i} to f32")
+        same_f16(back.data()[i], xs[i], f"f16 bits {i} to f32 and back")
+    }
+}
+
+@test fn every_bf16_to_f32_and_back() {
+    let mut xs = List[bf16].with_capacity(65536)
+    for u in 0..(65536 as u32) { xs.push(bf16.from_bits(u as u16)) }
+    let wide = from(xs[..], [65536]).to[f32]()
+    let back = wide.to[bf16]()
+    for i in 0..xs.len() {
+        same_wide(wide.data()[i], xs[i] as f32, f"bf16 bits {i} to f32")
+        same_bf16(back.data()[i], xs[i], f"bf16 bits {i} to f32 and back")
+    }
+}
+
+// Every point halfway between two neighbouring f16s, and the f32s on
+// either side of it, which round each way: the lanes round as the
+// scalar does. For bf16, the same of a sample of its neighbours.
+@test fn f32_to_f16_rounds_as_the_scalar() {
+    let mut xs = List[f32]()
+    for u in 0..(0x7c00 as u32) {
+        let lo = f16.from_bits(u as u16) as f64
+        let hi = f16.from_bits((u + 1) as u16) as f64
+        let mid = ((lo + hi) / 2.0) as f32
+        for d in [-1 as i64, 0, 1] {
+            let m = f32.from_bits((f32.to_bits(mid) as i64 + d) as u32)
+            xs.push(m)
+            xs.push(-m)
+        }
+    }
+    let t = from(xs[..], [xs.len()])
+    let h = t.to[f16]()
+    for i in 0..xs.len() { same_f16(h.data()[i], xs[i] as f16, f"{xs[i]} to f16") }
+    let mut ys = List[f32]()
+    for u in 0..(0x7f80 as u32) {
+        if u % 7 != 0 { continue }
+        let lo = bf16.from_bits(u as u16) as f64
+        let hi = bf16.from_bits((u + 1) as u16) as f64
+        let mid = ((lo + hi) / 2.0) as f32
+        for d in [-1 as i64, 0, 1] {
+            ys.push(f32.from_bits((f32.to_bits(mid) as i64 + d) as u32))
+        }
+    }
+    let b = from(ys[..], [ys.len()]).to[bf16]()
+    for i in 0..ys.len() { same_bf16(b.data()[i], ys[i] as bf16, f"{ys[i]} to bf16") }
+}
+
+@test fn half_kernels_are_the_f32_ones_rounded() {
+    for shape in [
+        [1 as size, 1, 1],
+        [3, 5, 7],
+        [4, 8, 8],
+        [5, 17, 9],
+        [2, 8 + 1, 130],
+        [7, 3, 0],
+        [0, 4, 3],
+        [33, 70, 65],
+    ] {
+        let (m, k, n) = (shape[0], shape[1], shape[2])
+        let a = from(small(m * k, 11)[..], [m, k])
+        let b = from(small(k * n, 12)[..], [k, n])
+        let ah = a.to[f16]()
+        let bh = b.to[f16]()
+        let want = ah.to[f32]().matmul(bh.to[f32]()).to[f16]()
+        let got = ah.matmul(bh)
+        assert(got.shape_text() == f"[{m}, {n}]", "the shape")
+        for i in 0..m * n { same_f16(got.data()[i], want.data()[i], f"f16 element {i} of {m}x{k} by {k}x{n}") }
+        let ab = a.to[bf16]()
+        let bb = b.to[bf16]()
+        let wantb = ab.to[f32]().matmul(bb.to[f32]()).to[bf16]()
+        let gotb = ab.matmul(bb)
+        for i in 0..m * n { same_bf16(gotb.data()[i], wantb.data()[i], f"bf16 element {i} of {m}x{k} by {k}x{n}") }
+    }
+    let a = from(small(6 * 19, 13)[..], [6, 19]).to[f16]()
+    let v = from(small(19, 14)[..], [19]).to[f16]()
+    let c = a.matmul(v)
+    assert(c.shape_text() == "[6]", "a matrix by a vector")
+    let want = a.to[f32]().matmul(v.to[f32]()).to[f16]()
+    for i in 0..(6 as size) { same_f16(c.data()[i], want.data()[i], f"element {i} of the vector") }
+
+    for n in [1 as size, 7, 8, 9, 100] {
+        let x = from(small(3 * n, 21 + n as u64)[..], [3, n])
+        let h = x.to[f16]()
+        let w = h.to[f32]()
+        same_f16(h.sum(), w.sum() as f16, f"sum of {3 * n}")
+        same_f16(h.max(), w.max() as f16, f"max of {3 * n}")
+        let s = h.softmax(1)
+        let ws = w.softmax(1).to[f16]()
+        for i in 0..3 * n { same_f16(s.data()[i], ws.data()[i], f"softmax element {i} of {3 * n}") }
+        let b = x.to[bf16]()
+        let wb = b.to[f32]()
+        same_bf16(b.sum(), wb.sum() as bf16, f"bf16 sum of {3 * n}")
+        same_bf16(b.max(), wb.max() as bf16, f"bf16 max of {3 * n}")
+    }
+}
+
+@test fn half_max_passes_over_a_nan() {
+    let nan = f16.from_bits(0x7e00)
+    let t = from([nan, 1.0 as f16, -2.0 as f16, nan, 0.5 as f16, nan, nan, nan, nan, 3.0 as f16], [
+        10,
+    ])
+    assert(t.max() == 3.0 as f16, f"{t.max()}")
+}

@@ -1,9 +1,10 @@
 # Compile-time evaluation: a design sketch
 
-Status: a sketch, not a decision; steps 1 and 2 of "How it would be
-built" are done, and their *Done* paragraphs say what was built and
-how it is tested. Steps 3 to 7 are not built: the evaluator has no
-floats, strings or lists. What it builds on was in
+Status: built but for step 7. Steps 1 to 6 of "How it would be built"
+are done, and their *Done* paragraphs say what was built and how it is
+tested. Step 7, the Unicode tables computed at build time, is deferred
+(#9): the evaluator is too slow to inflate and parse the UCD files on
+every build, and `internal/unicodegen` still writes them. What it builds on was in
 before: a package-level value whose initialiser is a constant
 expression is emitted as static data (below, "What exists today"). It
 is written to find out whether the generated tables
@@ -584,6 +585,50 @@ In order, each step shipping on its own:
    `const` list read, copied and iterated at run time under the leak
    checker; a `Map` in a result refused; a map iterated during an
    evaluation refused.
+
+   *Done.* The evaluator holds strings, `strbuf`, `List[T]`, `Map[K, V]`
+   and `ref T` (`internal/checker/evalheap.go`). A string or a builder
+   is its bytes; a list its items, as an array is; a map its entries,
+   keyed by an encoding of the key's value; a `ref x` a box that the
+   copies of the handle share. They are made by literals, f-strings
+   (strings, integers, bools and runes, without a spec), `+`, the
+   defaults, `List.with_capacity` and `List.filled`, and read and
+   changed by indexing (a string's byte or its slice, a list's item,
+   `m[k]` as a place, `m[k] = v`), the comparisons of strings, `len`
+   and `copy`, a loop over a list, fields and methods through a `ref`,
+   and the builtin methods of the three: `push`, `pop`, `get`,
+   `remove`, `swap`, `extend`, `clear`, `contains` and `index_of` on a
+   list of plain values; `insert`, `get`, `contains`, `remove`, `len`
+   and `clear` on a map keyed by one; `push`, `push_byte`,
+   `push_rune`, `push_repeat`, `get`, `truncate`, `substring`,
+   `copy_within`, `remove_front` and `into_string` on a builder. A
+   loop over a `Map` or a `Set`, and `keys()` and `values()`, are
+   refused, as their order is the table's, and so is a result that
+   holds a `Map`, with the sorted array as the fix. What takes a
+   closure (`sort`, `map`, `update`), a `ref mut` and a format spec are
+   left for later and say so.
+
+   A result is frozen into static data by `Gen.constValue`: a string
+   as a literal's immortal buffer, a list as an array of its items in
+   read-only data with the list `{ items, len, len }` over it, which
+   nothing frees since a package-level value is never dropped and a
+   copy of one copies, and a `ref T` as an immortal box, writable so
+   that a weak handle can count itself in its header. A box whose type
+   may be part of a cycle is left to the initialiser, since the
+   collector would visit it. `staticGlobal` takes a string, a `List`
+   and a `ref` as it takes an aggregate, so a `let` of a string
+   literal is static data too.
+
+   Tests: `evalheap.dx` computes a list of strings with a builder, a
+   list of structs from a map it builds, changes in place and reads,
+   a list of numbers made with `with_capacity`, `filled`, `extend` and
+   `swap`, an f-string, and a box of a struct, and prints each next to
+   the same computation at run time, under both backends; it copies a
+   frozen list and grows the copy. `TestConstHeap` runs it under
+   AddressSanitizer's leak checker. `TestStaticData` checks that each
+   is read-only static data, the list over an array of its own and the
+   box immortal. `testdata/err/consteval.dx` refuses a `Map` in a
+   result, a loop over a map, `keys()`, and a key that is not there.
 6. **Constants where they are required.** An array length may name a
    `const` of an integer type, `[block_size]u8`, which means
    evaluating while declarations are typed and refusing a cycle with a
@@ -592,6 +637,40 @@ In order, each step shipping on its own:
    `internal/checker/checker.go`, `cmd/deox/expandcmd.go`. Test: a
    length from a `const`, a cycle refused, `deox expand` on
    `crc32_of`.
+
+   *Done.* An array length may name a `const` of an integer type, of
+   its package or of an import (`internal/checker/evallen.go`). Where
+   the package's own types and signatures are still being resolved,
+   the array is made with a pending length (`types.Array.Pending`,
+   which `Subst` carries to its copies), and once they are, before
+   any struct is laid out, each pending const is computed and every
+   array of it given its length. Anywhere else the const is computed
+   where it is met. The evaluation checks on demand what it reaches:
+   the const's own declaration, the bodies it calls and the values
+   they read, which their passes then skip (`funcDecl.checked`,
+   `valueDecl.checked`); a body that is being checked when the
+   evaluation calls it, or a length met while its own const is being
+   computed, is a cycle, refused at the length with the chain (`n
+   needs make needs [n]`). A const that is not an integer, a value out
+   of 0 to 2^40 and a `let` are refused with what to write.
+
+   `deox expand PATH NAME` of a const prints `const NAME: T = ...`, the
+   value the compiler computed as source (`internal/expand/constlit.go`):
+   numbers of every width, bools, runes, strings byte by byte with the
+   lexer's escapes, arrays eight to a line, tuples, structs, enums and
+   boxes. A list, a NaN and an infinity have no literal and say so; a
+   `let` is refused with the `const` that would have a value to print.
+
+   Tests: `constlen.dx` sizes a struct's fields, a parameter, a local
+   and a literal by consts, one of which calls a function that reads a
+   `let` declared after it, under both backends;
+   `testdata/err/constlen.dx` refuses a cycle through a struct and a
+   function, one through a function's own body, a string, a `let` and
+   a negative value. `TestExpandConst` expands a tuple of a struct with
+   a string to escape, an enum and an array, writes it back and expands
+   it again to the same text, refuses a `let`, and expands `std/hash`'s
+   `crc32_of`, whose text, put in a program, gives the table's last
+   entry.
 7. **Unicode tables.** `std/unicode` computes its tables at build time
    from the pinned UCD files, moved beside it, read with `@embed` and
    gunzipped by `std/compress/gzip`; it needs step 5, and UCD files for

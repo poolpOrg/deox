@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync/atomic"
 
 	"github.com/poolpOrg/deox/internal/ast"
 	"github.com/poolpOrg/deox/internal/cgen"
@@ -49,6 +50,11 @@ type running struct {
 	host           *host
 	live           []value     // what the next input sees, in the order it is passed
 	consts         []fastValue // what the next input sees that the host does not hold yet
+
+	capture bool                 // the program's output is read, an input at a time (deox repl -json)
+	output  []Output             // what it wrote, until TakeOutput
+	current atomic.Pointer[host] // the host, for Interrupt
+	phase   atomic.Int32         // where the input in progress is
 }
 
 // Start makes the session run its inputs as well as check them: each
@@ -58,6 +64,50 @@ type running struct {
 func (s *Session) Start(cc *Compiler, stdout, stderr *os.File) {
 	s.run = &running{cc: cc, stdout: stdout, stderr: stderr}
 }
+
+// Capture makes a running session read what its program writes, which
+// TakeOutput hands over, rather than leave its output to the files
+// Start was given; the program reads no input.
+func (s *Session) Capture() {
+	if s.run != nil {
+		s.run.capture = true
+	}
+}
+
+// TakeOutput is what the program wrote since it was last called, in
+// the order of the inputs, standard output first for each.
+func (s *Session) TakeOutput() []Output {
+	if s.run == nil {
+		return nil
+	}
+	out := s.run.output
+	s.run.output = nil
+	return out
+}
+
+// Interrupt interrupts the input in progress, and may be called while
+// Eval runs. An input that runs ends the host: the session restarts, as
+// after a panic. One still being checked or compiled is dropped before
+// it runs, and the session stays as it was. Between inputs it does
+// nothing.
+func (s *Session) Interrupt() {
+	if s.run == nil || s.run.phase.CompareAndSwap(phaseBuilding, phaseInterrupted) {
+		return
+	}
+	if s.run.phase.Load() == phaseRunning {
+		if h := s.run.current.Load(); h != nil {
+			h.interrupt()
+		}
+	}
+}
+
+// Where a running session is in an input, for Interrupt.
+const (
+	phaseIdle        int32 = iota
+	phaseBuilding          // checked, generated, compiled; nothing has run
+	phaseRunning           // the host runs it
+	phaseInterrupted       // interrupted while building: it is not run
+)
 
 // Running reports whether the session runs its inputs.
 func (s *Session) Running() bool { return s.run != nil }
@@ -70,7 +120,9 @@ func (s *Session) Quit() {
 		return
 	}
 	if s.run.host != nil {
-		s.run.host.quit()
+		out, _ := s.run.host.quit()
+		s.run.output = append(s.run.output, out...)
+		s.run.current.Store(nil)
 	}
 	s.run.host, s.run.live, s.run.consts = nil, nil, nil
 }
@@ -278,6 +330,8 @@ func (s *Session) checkInput(st *stmt, p *program) (*checker.Info, []string) {
 // the session: it does not when it failed or the host ended.
 func (s *Session) runInput(st *stmt, info *checker.Info) (lines, errs []string, kept bool) {
 	r := s.run
+	r.phase.Store(phaseBuilding)
+	defer r.phase.Store(phaseIdle)
 	p := &program{params: append([]value{}, r.live...)}
 	var shown []types.Type
 	// What the input declares hides what earlier inputs did.
@@ -328,19 +382,28 @@ func (s *Session) runInput(st *stmt, info *checker.Info) (lines, errs []string, 
 	if r.host == nil {
 		exe, err := r.cc.Host()
 		if err == nil {
-			r.host, err = startHost(exe, r.stdout, r.stderr)
+			r.host, err = startHost(exe, r.stdout, r.stderr, r.capture)
 		}
 		if err != nil {
 			return nil, []string{err.Error()}, false
 		}
+		r.current.Store(r.host)
+	}
+	if !r.phase.CompareAndSwap(phaseBuilding, phaseRunning) {
+		return nil, []string{fmt.Sprintf("[%d]: interrupted before it ran; the session is as it was", st.input)}, false
 	}
 	texts, out, err := r.host.run(so)
 	if err != nil {
 		errs = append(errs, fmt.Sprintf("[%d]: %v", st.input, err))
 	}
+	if out != ended {
+		r.output = append(r.output, r.host.output()...)
+	}
 	switch out {
 	case ended:
-		r.host.quit()
+		rest, _ := r.host.quit()
+		r.output = append(r.output, rest...)
+		r.current.Store(nil)
 		errs = append(errs, s.restarted())
 		return nil, errs, false
 	case failed:

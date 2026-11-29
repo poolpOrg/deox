@@ -23,7 +23,7 @@ func libSuffix() string {
 	switch {
 	case !shared:
 		return ".a"
-	case tgt.Resolve().OS == "darwin":
+	case tgt.IsOS("darwin"):
 		return ".dylib"
 	}
 	return ".so"
@@ -125,7 +125,7 @@ func writeLibrary(tc toolchain, info *checker.Info, out string, objects, libs []
 // ELF would otherwise be the one loaded first, and a host's own dx_
 // symbol is not taken for the library's. An extern "c" function the
 // library does not define is the host's, found when the library is
-// loaded, on Darwin as on ELF.
+// loaded, on macOS as on ELF; on iOS it is linked with the library.
 func writeShared(tc toolchain, info *checker.Info, out string, link, objects, libFlags, libs, ldFlags []string) error {
 	base := strings.TrimSuffix(filepath.Base(out), filepath.Ext(out))
 	hdr, err := cgen.LibraryHeader(info, libMode, headerGuard(base), nil)
@@ -145,11 +145,16 @@ func writeShared(tc toolchain, info *checker.Info, out string, link, objects, li
 	exports := cgen.LibraryExports(info)
 	var list string
 	args := append([]string{}, link...)
-	if tc.target.Resolve().OS == "darwin" {
+	if tc.target.IsOS("darwin") {
 		for _, e := range exports {
 			list += "_" + e + "\n"
 		}
-		args = append(args, "-dynamiclib", "-Wl,-install_name,@rpath/"+filepath.Base(out), "-Wl,-undefined,dynamic_lookup", "-Wl,-exported_symbols_list,"+filepath.Join(tmp, "exports"))
+		args = append(args, "-dynamiclib", "-Wl,-install_name,@rpath/"+filepath.Base(out), "-Wl,-exported_symbols_list,"+filepath.Join(tmp, "exports"))
+		if !tc.target.IsOS("ios") {
+			// Deprecated on iOS, where what the library calls is linked
+			// with it.
+			args = append(args, "-Wl,-undefined,dynamic_lookup")
+		}
 	} else {
 		list = "{\n\tglobal:\n"
 		for _, e := range exports {
@@ -188,7 +193,8 @@ func writeShared(tc toolchain, info *checker.Info, out string, link, objects, li
 }
 
 // archiver is the program that writes the target's archives: $AR, else
-// zig's for a zig build, the NDK's llvm-ar for an NDK one, llvm-ar for
+// zig's for a zig build, the NDK's llvm-ar for an NDK one, the SDK's
+// for an iOS one, llvm-ar for
 // another target when it is installed (it writes every format), else
 // the system's ar.
 func archiver(tc toolchain) []string {
@@ -197,6 +203,9 @@ func archiver(tc toolchain) []string {
 	}
 	if tc.kind == "zig" {
 		return []string{"zig", "ar"}
+	}
+	if tc.kind == "xcode" {
+		return []string{"xcrun", "--sdk", iosSDK(tc.target), "ar"}
 	}
 	if tc.kind == "ndk" {
 		return []string{filepath.Join(filepath.Dir(tc.cc[0]), "llvm-ar")}

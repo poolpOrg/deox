@@ -1,0 +1,20 @@
+// units.name: one form for a unit, whatever the source wrote.
+
+unit m
+unit s
+unit kg
+unit N = kg * m / (s * s)
+unit km = 1000 * m
+
+@test fn names_a_unit_in_one_form() {
+    let v: f64[m / s] = 2.0
+    let f: f64[N] = 1.0
+    let d: f64[km] = 3.0
+    let n: i64[m] = 4
+    assert(name(v) == "m/s")
+    assert(name(f) == "kg*m/s**2")
+    assert(name(d) == "km")
+    assert(name(n) == "m")
+    assert(name(v * v) == "m**2/s**2")
+    assert(name(1.0 * s / (m * kg)) == "s/(kg*m)")
+}

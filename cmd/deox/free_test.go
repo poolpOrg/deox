@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"sort"
 	"strings"
@@ -16,7 +17,8 @@ import (
 
 // freeWant is what testdata/freestanding/prog.dx prints and what its
 // host is told: the panic's message after the destructor has run.
-const freeWant = `a=3 b=2 n=3
+const freeWant = `irq 78
+a=3 b=2 n=3
 len=10 last=81
 name=deox tags=2 n_is_42_5=true
 ["a","b"]
@@ -65,6 +67,11 @@ func TestFreestanding(t *testing.T) {
 		{"amd64", "amd64", "", freeWant},
 		{"arm64", "arm64", "", freeWant},
 		{"riscv64", "riscv64", "", freeWant},
+		// The microcontrollers, 32-bit, under qemu's Linux emulation,
+		// which runs a Cortex-M4's Thumb and rv32imac (docs/targets.md,
+		// step 7).
+		{"arm", "arm", "", freeWant},
+		{"riscv32", "riscv32", "", freeWant},
 		// A host that would have the panic leave every frame as it is.
 		{"no-cleanup", runtime.GOARCH, "-DDX_PANIC_NO_CLEANUP", strings.Replace(freeWant, "cleanup: the guard\n", "", 1)},
 		// More room below a checked frame is the host's to give, less is
@@ -84,6 +91,7 @@ func TestFreestanding(t *testing.T) {
 			}
 			native := arch == runtime.GOARCH
 			var cc, ld, run []string
+			libgcc := ""
 			if native {
 				cc = []string{"cc"}
 			} else {
@@ -93,22 +101,32 @@ func TestFreestanding(t *testing.T) {
 					}
 				}
 				if arch == "amd64" {
-					t.Skip("this test runs arm64 and riscv64 under qemu, and not amd64")
+					t.Skip("this test runs the other architectures under qemu, and not amd64")
 				}
-				linux := target.Target{OS: "linux", Arch: arch}
+				free := target.Target{OS: "none", Arch: arch}
 				// qemu-ARCH, or Debian's qemu-ARCH-static.
-				emu := crossRunner(linux)
+				emu := qemuUser(map[string]string{"arm64": "aarch64", "riscv64": "riscv64", "arm": "arm", "riscv32": "riscv32"}[arch])
 				if emu == "" {
-					t.Skipf("no qemu-%s to build and run for %s", linux.CArch(), arch)
+					t.Skipf("no qemu user emulator to build and run for %s", arch)
 				}
-				probe := exec.Command("clang", "--target="+target.Target{OS: "none", Arch: arch}.Triple(), "-ffreestanding", "-c", "-o", os.DevNull, "-x", "c", "-")
+				probe := exec.Command("clang", append([]string{"--target=" + free.Triple(), "-ffreestanding", "-c", "-o", os.DevNull, "-x", "c", "-"}, target.FreeArchFlags(free)...)...)
 				probe.Stdin = strings.NewReader("int x;\n")
 				if probe.Run() != nil {
 					t.Skipf("this clang has no backend for %s", arch)
 				}
-				cc = []string{"clang", "--target=" + linux.Triple()}
-				if arch == "riscv64" {
-					cc = append(cc, target.RiscvFreeFlags...)
+				if free.PointerBits() == 32 {
+					// Built for no system, as the object is; the 64-bit
+					// floats and divisions are libgcc's, from the
+					// bare-metal gcc of the architecture.
+					gcc := map[string]string{"arm": "arm-none-eabi-gcc", "riscv32": "riscv64-unknown-elf-gcc"}[arch]
+					lib, err := exec.Command(gcc, append(target.FreeArchFlags(free), "-print-libgcc-file-name")...).Output()
+					if err != nil || !filepath.IsAbs(strings.TrimSpace(string(lib))) {
+						t.Skipf("no %s for the libgcc of %s", gcc, arch)
+					}
+					libgcc = strings.TrimSpace(string(lib))
+					cc = append([]string{"clang", "--target=" + free.Triple()}, target.FreeArchFlags(free)...)
+				} else {
+					cc = append([]string{"clang", "--target=" + target.Target{OS: "linux", Arch: arch}.Triple()}, target.FreeArchFlags(free)...)
 				}
 				ld = []string{"ld.lld", "-static"}
 				run = []string{emu}
@@ -120,11 +138,14 @@ func TestFreestanding(t *testing.T) {
 			}
 			// build builds src for none/ARCH, checks what its object
 			// leaves undefined, links it with the host and runs it.
+			buildErrs := ""
 			build := func(src, name, undefined string) (string, error) {
 				obj := filepath.Join(dir, name+".o")
-				if out, errs, code := cli(t, cache, dir, "", "build", "-target", "none/"+arch, "-o", obj, src); code != 0 {
-					t.Fatalf("deox build -target none/%s %s: exit %d\n%s%s", arch, filepath.Base(src), code, out, errs)
+				bout, errs, code := cli(t, cache, dir, "", "build", "-target", "none/"+arch, "-o", obj, src)
+				if code != 0 {
+					t.Fatalf("deox build -target none/%s %s: exit %d\n%s%s", arch, filepath.Base(src), code, bout, errs)
 				}
+				buildErrs = errs
 				nm := "nm"
 				if p, err := exec.LookPath("llvm-nm"); err == nil {
 					nm = p
@@ -139,6 +160,17 @@ func TestFreestanding(t *testing.T) {
 						names = append(names, f[len(f)-1])
 					}
 				}
+				if libgcc != "" {
+					// What the compiler calls on its own, which the link
+					// with libgcc must resolve.
+					var own []string
+					for _, n := range names {
+						if !strings.HasPrefix(n, "__") {
+							own = append(own, n)
+						}
+					}
+					names = own
+				}
 				if got := strings.Join(names, " "); got != undefined {
 					t.Errorf("the object of %s leaves undefined %s, and should leave only %s", filepath.Base(src), got, undefined)
 				}
@@ -147,7 +179,11 @@ func TestFreestanding(t *testing.T) {
 				if native {
 					link = exec.Command("cc", "-nostdlib", "-static", "-no-pie", "-o", bin, hostObj, obj, "-lgcc")
 				} else {
-					link = exec.Command(ld[0], append(ld[1:], "-o", bin, hostObj, obj)...)
+					args := append(ld[1:], "-o", bin, hostObj, obj)
+					if libgcc != "" {
+						args = append(args, libgcc)
+					}
+					link = exec.Command(ld[0], args...)
 				}
 				if out, err := link.CombinedOutput(); err != nil {
 					t.Fatalf("linking: %v\n%s", err, out)
@@ -172,6 +208,10 @@ func TestFreestanding(t *testing.T) {
 			out, err := build(prog, c.name, hooks)
 			if ee, ok := err.(*exec.ExitError); !ok || ee.ExitCode() != 3 {
 				t.Errorf("the program ended with %v, want the host's exit 3 for a panic", err)
+			}
+			// The handler's bound, which the host's stack must have.
+			if !regexp.MustCompile(`deox: on_tick is @nopanic and checks no stack: it and its calls use at most [1-9][0-9]* bytes below its caller\n`).MatchString(buildErrs) {
+				t.Errorf("the build does not report on_tick's stack:\n%s", buildErrs)
 			}
 			if out != c.want {
 				t.Errorf("the program printed:\n%s\nwant:\n%s", out, c.want)
@@ -229,7 +269,9 @@ func TestWasm(t *testing.T) {
 	if ee, ok := err.(*exec.ExitError); !ok || ee.ExitCode() == 0 {
 		t.Errorf("the panic did not end the program: %v", err)
 	}
-	want := strings.TrimSuffix(freeWant, "host: panic: integer overflow in +\n")
+	// No host.c here: nothing calls on_tick, and the panic goes to stderr.
+	want := strings.TrimPrefix(freeWant, "irq 78\n")
+	want = strings.TrimSuffix(want, "host: panic: integer overflow in +\n")
 	if stdout.String() != want {
 		t.Errorf("the program printed:\n%s\nwant:\n%s", stdout.String(), want)
 	}
@@ -259,6 +301,34 @@ func TestWasmTests(t *testing.T) {
 	if code != 1 || !strings.Contains(out, "ok   doubles") || !strings.Contains(out, "FAIL fails") ||
 		!strings.Contains(out, "twice one is not three") || !strings.Contains(out, "FAIL: 1 passed, 1 failed") {
 		t.Errorf("deox test -target wasi/wasm32: exit %d\n%s%s", code, out, errs)
+	}
+}
+
+// TestWasmSim runs the simulator under wasmtime (docs/simulation.md,
+// step 8): the lost update between two atomic operations of
+// internal/testrun/testdata/atomicrace passes without -sched and is
+// found under one of the seeds 1 to 200, whose rerun names the target;
+// std/time's tests pass under three seeds on the virtual clock; and
+// strict, which watches foreign calls, is refused.
+func TestWasmSim(t *testing.T) {
+	wasmReady(t)
+	cache, dir := t.TempDir(), t.TempDir()
+	race, _ := filepath.Abs("../../internal/testrun/testdata/atomicrace")
+	std, _ := filepath.Abs("../../std")
+	if out, errs, code := cli(t, cache, dir, "", "test", "-target", "wasi/wasm32", race); code != 0 || !strings.Contains(out, "ok   keeps_every_increment") {
+		t.Errorf("without -sched: exit %d\n%s%s", code, out, errs)
+	}
+	out, errs, code := cli(t, cache, dir, "", "test", "-target", "wasi/wasm32", "-sched=seeds:200", race)
+	m := regexp.MustCompile(`(?m)^FAIL keeps_every_increment \(seed ([0-9]+) of 200, `).FindStringSubmatch(out)
+	if code != 1 || m == nil || !strings.Contains(out, "panic: two tasks of fifty increments left ") ||
+		!strings.Contains(out, "rerun: deox test -sched=seed:"+m[1]+" -target wasi/wasm32 "+race+"\n") {
+		t.Errorf("-sched=seeds:200: exit %d\n%s%s", code, out, errs)
+	}
+	if out, errs, code := cli(t, cache, dir, "", "test", "-target", "wasi/wasm32", "-sched=seeds:3", filepath.Join(std, "time")); code != 0 || !strings.Contains(out, "ok: ") {
+		t.Errorf("std/time under -sched=seeds:3: exit %d\n%s%s", code, out, errs)
+	}
+	if _, errs, code := cli(t, cache, dir, "", "test", "-target", "wasi/wasm32", "-sched=strict", race); code == 0 || !strings.Contains(errs, "-sched=strict watches a native run's foreign calls") {
+		t.Errorf("-sched=strict under wasi/wasm32: exit %d\n%s", code, errs)
 	}
 }
 
@@ -521,4 +591,56 @@ fn main() {
 			t.Errorf("a deadlock under wasmtime: %v\n%s", err, out)
 		}
 	})
+}
+
+// qemuUser is qemu's user-mode emulator of a CPU, or Debian's static
+// one, or "".
+func qemuUser(cpu string) string {
+	for _, name := range []string{"qemu-" + cpu + "-static", "qemu-" + cpu} {
+		if p, err := exec.LookPath(name); err == nil {
+			return p
+		}
+	}
+	return ""
+}
+
+// TestLoop32 puts a number on the size model of the 32-bit targets
+// (docs/targets.md, step 7): a sum over a slice indexed by a size,
+// 64 bits there as everywhere, against the same loop counted in u32,
+// built for none/arm and none/riscv32. It logs how many instructions
+// each function is, with llvm-objdump, and fails only where a build
+// does.
+func TestLoop32(t *testing.T) {
+	if _, err := exec.LookPath("clang"); err != nil {
+		t.Skip("no clang")
+	}
+	cache, dir := t.TempDir(), t.TempDir()
+	src, _ := filepath.Abs("testdata/freestanding/loop32.dx")
+	for _, arch := range []string{"arm", "riscv32"} {
+		free := target.Target{OS: "none", Arch: arch}
+		probe := exec.Command("clang", "--target="+free.Triple(), "-ffreestanding", "-c", "-o", os.DevNull, "-x", "c", "-")
+		probe.Stdin = strings.NewReader("int x;\n")
+		if probe.Run() != nil {
+			t.Logf("this clang has no backend for %s", arch)
+			continue
+		}
+		obj := filepath.Join(dir, arch+".o")
+		if out, errs, code := cli(t, cache, dir, "", "build", "-target", "none/"+arch, "-o", obj, src); code != 0 {
+			t.Fatalf("deox build -target none/%s: exit %d\n%s%s", arch, code, out, errs)
+		}
+		for _, fn := range []string{"sum_size", "sum_u32"} {
+			out, err := exec.Command("llvm-objdump", "-d", "--no-show-raw-insn", "--disassemble-symbols="+fn, obj).Output()
+			if err != nil {
+				t.Logf("no llvm-objdump to count %s's instructions: %v", fn, err)
+				break
+			}
+			n := 0
+			for _, line := range strings.Split(string(out), "\n") {
+				if f := strings.Fields(line); len(f) > 1 && strings.HasSuffix(f[0], ":") && !strings.HasPrefix(f[0], "0000") {
+					n++
+				}
+			}
+			t.Logf("none/%s %s: %d instructions", arch, fn, n)
+		}
+	}
 }

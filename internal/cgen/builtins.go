@@ -2,6 +2,7 @@ package cgen
 
 import (
 	"fmt"
+	"hash/fnv"
 	"strings"
 
 	"github.com/poolpOrg/deox/internal/ast"
@@ -29,7 +30,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	key := pkg + "." + recv + "." + fn.Name()
 	if r, op, ok := isSimdKey(key); ok {
 		// The prelude's vectors (simd.go).
-		fmt.Fprintf(&g.funcs, "%s {\n\t%s\n}\n\n", g.signatureC(inst), g.simdBuiltin(inst, r, op))
+		g.writeBuiltin(inst, g.simdBuiltin(inst, r, op))
 		return
 	}
 	var body string
@@ -307,8 +308,10 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "subtle..mask_of":
 		body = "return " + g.ctMaskOfC(sig.Result, "p_m") + ";"
 	case "prelude..declassify":
-		// A secret has the representation of what it holds.
-		body = "return p_s;"
+		// A secret has the representation of what it holds. What is
+		// declassified is public: defined to Memcheck in TestCtValgrind's
+		// build (docs/assurance.md), and nothing more anywhere else.
+		body = fmt.Sprintf("%s v = p_s;\n#if defined(DX_CT_VALGRIND)\n\tdx_rt_ct_unpoison(&v, sizeof v);\n#endif\n\treturn v;", g.cType(sig.Result))
 	case "prelude..replace":
 		body = fmt.Sprintf("%s old = *p_place; *p_place = p_v; return old;", g.cType(sig.Params[0].Type))
 	case "prelude.List.swap":
@@ -346,6 +349,16 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "return dx_rt_entropy();"
 	case "rand..bytes":
 		body = "return dx_rt_random_bytes(p_n);"
+	case "ct..poison", "ct..unpoison":
+		// Memcheck's marks (docs/assurance.md), compiled in only for
+		// TestCtValgrind's build: elsewhere each is nothing.
+		body = "\n#if defined(DX_CT_VALGRIND)\n\tif (p_s.len > 0) dx_rt_ct_" + fn.Name() + "(dx_str_data(p_s), p_s.len);\n#endif\n"
+	case "ct..undefined", "ct..defined":
+		mark := "poison"
+		if fn.Name() == "defined" {
+			mark = "unpoison"
+		}
+		body = fmt.Sprintf("%s v = p_x;\n#if defined(DX_CT_VALGRIND)\n\tdx_rt_ct_%s(&v, sizeof v);\n#endif\n\treturn v;", g.cType(sig.Result), mark)
 	case "subtle..wipe":
 		// T is trivial: it holds no pointer, and all zeros is a value.
 		body = "dx_rt_wipe(p_x, sizeof *p_x);"
@@ -524,7 +537,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		rt := sig.Result.(*types.Named)
 		body = fmt.Sprintf("int fd; int e = dx_rt_accept(self.fd, &fd, self.stop);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = (%s){ fd, self.stop ? dx_chan_copy(self.stop) : NULL } } };",
 			g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.cType(rt.Args[0]))
-	case "net.Conn.set_stop", "net.Listener.set_stop", "os.File.set_stop":
+	case "net.Conn.set_stop", "net.Listener.set_stop", "net.Udp.set_stop", "os.File.set_stop":
 		body = "if (self->stop) dx_chan_drop(self->stop);\n\tself->stop = dx_chan_copy(p_stop);"
 	case "net.Listener.addr", "net.Udp.addr":
 		body = "return dx_rt_local_addr(self.fd);"
@@ -537,19 +550,23 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = fmt.Sprintf("int e = dx_rt_send_to(self.fd, p_data, p_addr);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
 	case "net.Udp.recv_from":
 		rt := sig.Result.(*types.Named)
-		body = fmt.Sprintf("dx_string s, from; int e = dx_rt_recv_from(self.fd, p_max, &s, &from);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = (%s){ ._0 = s, ._1 = from } } };",
+		body = fmt.Sprintf("dx_string s, from; int e = dx_rt_recv_from(self.fd, p_max, &s, &from, self.stop);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = (%s){ ._0 = s, ._1 = from } } };",
 			g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.cType(rt.Args[0]))
 	case "net.Udp.close":
 		body = "if (self.fd >= 0) dx_rt_close(self.fd);\n\tif (self.stop) dx_chan_drop(self.stop);"
 	case "sync..mutex", "task..cell":
+		// What a lock holds is reached by every task that has the lock,
+		// so every counted object in it counts atomically (SPEC §6.2):
+		// what it is made with, what lock and get leave in it, what get
+		// hands out of it and what swap puts in.
 		rt := g.cType(sig.Result)
-		body = fmt.Sprintf("%s_cell *c = malloc(sizeof *c); dx_hdr_init(&c->hdr); dx_mutex_init(&c->mu); c->val = p_v; return (%s){ c };", rt, rt)
+		body = fmt.Sprintf("%s_cell *c = malloc(sizeof *c); dx_hdr_init(&c->hdr); dx_mutex_init(&c->mu); c->val = p_v;%s return (%s){ c };", rt, g.shareCall(mutexElem(sig.Result), "&c->val"), rt)
 	case "sync.Mutex.lock":
-		body = "dx_mutex_lock(&self.p->mu); p_f.fn(p_f.env, &self.p->val); dx_mutex_unlock(&self.p->mu);"
+		body = fmt.Sprintf("dx_mutex_lock(&self.p->mu); p_f.fn(p_f.env, &self.p->val);%s dx_mutex_unlock(&self.p->mu);", g.shareCall(mutexElem(sig.Recv.Type), "&self.p->val"))
 	case "sync.Mutex.get":
-		body = fmt.Sprintf("dx_mutex_lock(&self.p->mu); %s r = p_f.fn(p_f.env, &self.p->val); dx_mutex_unlock(&self.p->mu); return r;", g.cType(sig.Result))
+		body = fmt.Sprintf("dx_mutex_lock(&self.p->mu); %s r = p_f.fn(p_f.env, &self.p->val);%s%s dx_mutex_unlock(&self.p->mu); return r;", g.cType(sig.Result), g.shareCall(mutexElem(sig.Recv.Type), "&self.p->val"), g.shareCall(sig.Result, "&r"))
 	case "sync.Mutex.swap":
-		body = fmt.Sprintf("dx_mutex_lock(&self.p->mu); %s old = self.p->val; self.p->val = p_v; dx_mutex_unlock(&self.p->mu); return old;", g.cType(sig.Result))
+		body = fmt.Sprintf("dx_mutex_lock(&self.p->mu);%s %s old = self.p->val; self.p->val = p_v; dx_mutex_unlock(&self.p->mu); return old;", g.shareCall(sig.Result, "&p_v"), g.cType(sig.Result))
 	case "sync..atomic":
 		body = fmt.Sprintf("dx_atomic *a = malloc(sizeof *a); dx_hdr_init(&a->hdr); __atomic_store_n(&a->v, p_v, __ATOMIC_SEQ_CST); return (%s){ a };", g.cType(sig.Result))
 	case "atomic..fence":
@@ -565,19 +582,23 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "dx_spawn_scoped((dx_task_closure){ p_f.env, p_f.fn, p_f.drop }, p_running.p, p_node.p);"
 	case "task..node":
 		body = fmt.Sprintf("return (%s){ dx_scope_new(sizeof(%s)) };", g.cType(sig.Result), g.cType(types.Unit))
+	case "context..root":
+		body = fmt.Sprintf("return (%s){ dx_scope_child(NULL, sizeof(%s)) };", g.cType(sig.Result), g.cType(types.Unit))
+	case "context..child":
+		body = fmt.Sprintf("return (%s){ dx_scope_child(p_parent.p, sizeof(%s)) };", g.cType(sig.Result), g.cType(types.Unit))
 	case "task..current":
 		body = fmt.Sprintf("dx_scope *s = dx_task_scope();\n\treturn (%s){ s != NULL ? dx_scope_copy(s) : NULL };", g.cType(sig.Result))
-	case "task.Node.cancel":
+	case "task.Node.cancel", "context.Node.cancel":
 		body = "return self.p != NULL && dx_scope_cancel(self.p, (int)p_reason);"
-	case "task.Node.reason":
+	case "task.Node.reason", "context.Node.reason":
 		body = "return self.p != NULL ? dx_scope_reason(self.p) : 0;"
-	case "task.Node.deadline":
+	case "task.Node.deadline", "context.Node.deadline":
 		body = "return self.p != NULL ? (dx_int)dx_scope_deadline(self.p) : 0;"
-	case "task.Node.shorten":
+	case "task.Node.shorten", "context.Node.shorten":
 		body = "if (self.p != NULL) dx_scope_shorten(self.p, (int64_t)p_at_ns);"
-	case "task.Node.end":
+	case "task.Node.end", "context.Node.end":
 		body = "if (self.p != NULL) dx_scope_end(self.p);"
-	case "task.Node.stop":
+	case "task.Node.stop", "context.Node.stop":
 		// Outside a scope, a channel nobody closes.
 		body = fmt.Sprintf("return self.p != NULL ? dx_chan_copy(dx_scope_stop(self.p)) : dx_chan_new(sizeof(%s), 0, NULL);", g.cType(types.Unit))
 	case "task..lift":
@@ -679,6 +700,20 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "dx_dump_tasks();"
 	case "sim..set_latency":
 		body = "dx_rt_sim_latency(p_min, p_max);"
+	case "sim..set_net_faults":
+		body = "dx_rt_sim_net_faults(p_reset, p_partial_read, p_loss);"
+	case "sim..set_partition":
+		body = "dx_rt_sim_partition(p_a, p_b);"
+	case "sim..heal_all":
+		body = "dx_rt_sim_heal();"
+	case "sim..set_disk":
+		body = "dx_rt_sim_disk(p_error, p_short_write, p_fsync);"
+	case "sim..buggify":
+		body = "return dx_rt_sim_buggify();"
+	case "sim..host_enter":
+		body = "return dx_rt_sim_host_enter(p_name);"
+	case "sim..host_leave":
+		body = "dx_rt_sim_host_leave(p_old);"
 	case "ffi..as_ptr":
 		body = fmt.Sprintf("return (%s)p_p;", g.cType(sig.Result))
 	case "ffi..as_void":
@@ -687,8 +722,34 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = fmt.Sprintf("return (%s)(uintptr_t)p_addr;", g.cType(sig.Result))
 	case "ffi..address":
 		body = "return (dx_size)(uintptr_t)p_p;"
+	case "ffi..type_key":
+		// The same number in every unit of a program and every build:
+		// FNV-1a of the type's full name.
+		h := fnv.New64a()
+		h.Write([]byte(g.typeKey(inst.binds[fn.Sig.TypeParams[0]])))
+		body = fmt.Sprintf("return UINT64_C(%d);", h.Sum64())
+	case "ffi..into_raw":
+		// The handle's count moves into the record, with the task whose
+		// count it is: a ref mut's count is not atomic (SPEC §6.3).
+		body = "dx_raw_ref *r = malloc(sizeof *r);\n\tif (r == NULL) dx_panic_cstr(\"out of memory\");\n\tr->box = (void *)p_h;\n\tr->task = dx_current_roots();\n\treturn (dx_size)(uintptr_t)r;"
+	case "ffi..from_raw":
+		body = fmt.Sprintf("dx_raw_ref *r = (dx_raw_ref *)(uintptr_t)p_addr;\n\tif (r->task != dx_current_roots()) dx_panic_cstr(\"ffi.from_raw: the value belongs to the task that made it, and a ref mut never crosses to another (SPEC 6.3): call back into it from that task, as a toolkit does on the main thread\");\n\t%s h = (%s)r->box;\n\tfree(r);\n\treturn h;", g.cType(sig.Result), g.cType(sig.Result))
 	case "gpu..size_of":
 		body = "(void)p_p; return (dx_size)sizeof(*p_p);"
+	case "gpu..fast_div":
+		body = "return p_a / p_b;"
+	case "gpu..fast_sqrt":
+		if b, ok := sig.Result.(*types.Basic); ok && b.Kind == types.F32 {
+			body = "return __builtin_sqrtf(p_x);"
+		} else {
+			body = "return __builtin_sqrt(p_x);"
+		}
+	case "gpu..local_index", "gpu..group_index":
+		// Written where they are called, from the kernel's index
+		// (kernel.go); the functions themselves are never called.
+		body = "abort();"
+	case "gpu..barrier":
+		body = "dx_gpu_barrier();"
 	case "gpu.Device.run":
 		// Each call is a dispatch emitted where it is written
 		// (kernel.go); the function itself is never called.
@@ -787,6 +848,12 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "strings..parse_float":
 		rt := g.cType(sig.Result)
 		body = fmt.Sprintf("dx_f64 v;\n\tif (dx_rt_parse_float(p_s, &v)) return (%s){ .tag = 0, .u.v_Some = { ._0 = v } };\n\treturn (%s){ .tag = 1 };", rt, rt)
+	case "strings..parse_f16", "strings..parse_bf16", "strings..parse_f32":
+		// Read exactly and rounded to odd at 53 bits, from which the
+		// narrow format rounds once (deox_parse.c).
+		rt := g.cType(sig.Result)
+		round := map[string]string{"parse_f16": "dx_f16_from_f64(v)", "parse_bf16": "dx_bf16_from_f64(v)", "parse_f32": "(dx_f32)v"}[fn.Name()]
+		body = fmt.Sprintf("dx_f64 v;\n\tif (dx_rt_parse_odd(p_s, &v)) return (%s){ .tag = 0, .u.v_Some = { ._0 = %s } };\n\treturn (%s){ .tag = 1 };", rt, round, rt)
 	case "strings..parse_int":
 		rt := g.cType(sig.Result)
 		body = fmt.Sprintf("dx_int v;\n\tif (dx_rt_parse_int(p_s, &v)) return (%s){ .tag = 0, .u.v_Some = { ._0 = v } };\n\treturn (%s){ .tag = 1 };", rt, rt)
@@ -840,8 +907,19 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "return dx_rt_local_offset(p_unix);"
 	case "math..abs":
 		body = "return fabs(p_x);"
-	case "math..pow", "math..fmin", "math..fmax":
+	case "math..pow":
 		body = fmt.Sprintf("return %s(p_x, p_y);", fn.Name())
+	case "math..fmin", "math..fmax":
+		// Written out rather than the C library's, which may return
+		// either zero of two: a NaN gives way to the other operand, and
+		// -0 is the smaller zero, as the compiler computes it
+		// (checker.EvalMath) and as laneMinMax does.
+		pick, other := "p_x", "p_y"
+		cmp := "<"
+		if fn.Name() == "fmax" {
+			pick, other, cmp = "p_y", "p_x", ">"
+		}
+		body = fmt.Sprintf("if (p_x != p_x) return p_y;\n\tif (p_y != p_y) return p_x;\n\tif (p_x == p_y) {\n\t\tunion { dx_f64 f; dx_u64 u; } b_ = { p_x };\n\t\treturn (b_.u >> 63) ? %s : %s;\n\t}\n\treturn p_x %s p_y ? p_x : p_y;", pick, other, cmp)
 	case "math..atan2":
 		body = "return atan2(p_y, p_x);"
 	case "math..nan":
@@ -877,7 +955,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		g.unsupported("the builtin " + strings.TrimPrefix(key, "."))
 		body = "abort();"
 	}
-	fmt.Fprintf(&g.funcs, "%s {\n\t%s\n}\n\n", g.signatureC(inst), body)
+	g.writeBuiltin(inst, body)
 }
 
 // dropLocal returns the statement dropping an own parameter at the end of
@@ -1121,4 +1199,22 @@ func (g *Gen) gpuAtomic(name string, sig *types.Signature) string {
 		"atomic_exchange": "p_v",
 	}[name]
 	return fmt.Sprintf("%s%s old = %s;\n\t%s = %s;\n\treturn old;", check, ct, at, at, nv)
+}
+
+// mutexElem is T of a sync.Mutex[T].
+func mutexElem(t types.Type) types.Type {
+	return t.(*types.Named).Args[0]
+}
+
+// shareCall is a call of the function that marks what *at reaches as
+// shared, " f(at);", or "" when nothing in t is counted.
+func (g *Gen) shareCall(t types.Type, at string) string {
+	fn := ""
+	if t != nil {
+		fn = g.shareFn(t)
+	}
+	if fn == "" {
+		return ""
+	}
+	return fmt.Sprintf(" %s(%s);", fn, at)
 }

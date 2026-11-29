@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -75,8 +76,8 @@ type Options struct {
 	// Target is the platform the tests are built for: the host when
 	// zero, wasi/wasm32, whose module wasmtime runs ($DEOX_WASMTIME,
 	// else wasmtime on PATH), against the wasi-libc of Sysroot, or an
-	// android target, built with CC and CFlags and run through adb
-	// (android.go).
+	// android or iossimulator target, built with CC and CFlags and run
+	// through adb or simctl (device.go).
 	Target  target.Target
 	Sysroot string
 
@@ -87,6 +88,28 @@ type Options struct {
 	// The first seed that fails, the smallest, is reported with the
 	// command that reruns it.
 	Sched []uint64
+	// SchedStrict makes a simulated run's first foreign call a failure
+	// (-sched=strict); with Sched nil every test is simulated, under its
+	// own seeds or the seed 1.
+	SchedStrict bool
+
+	// Exec, when not empty, is a command each test runs under: the
+	// test binary and its arguments follow Exec's, as for valgrind
+	// (TestCtValgrind). Only the tests: not the fuzz functions' corpora,
+	// the simulated runs, the benchmarks or the @ct_test timings.
+	Exec []string
+	// Run, when not empty, runs only the tests whose name it matches.
+	Run *regexp.Regexp
+	// Lines generates the C with #line directives, so that what names
+	// a place in the binary names the .dx file and line (TestCtValgrind).
+	Lines bool
+
+	// Effects builds for the sanitizer of the declared effects
+	// (docs/effects.md, step 5): the program with an entry for every
+	// function declared with one, which tells the runtime what it
+	// declares, and the runtime with -DDX_EFFECTS, which aborts naming
+	// the function when it breaks what it declared.
+	Effects bool
 
 	Fuzz       string
 	FuzzTime   time.Duration
@@ -111,6 +134,10 @@ type BenchResult struct {
 	Iters   int64
 	NsPerOp int64
 }
+
+// simulated reports whether -sched asked for every test to run under
+// the simulator.
+func (o Options) simulated() bool { return o.Sched != nil || o.SchedStrict }
 
 // Run builds the test binary for the package at dir and runs its tests,
 // reporting to out. It returns the summary and any build error.
@@ -142,15 +169,18 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 		}
 		return nil, fmt.Errorf("%d error(s)", len(errs))
 	}
+	if opts.Effects && (opts.Cover || opts.Fuzz != "" || opts.Target.IsWasm() || opts.simulated()) {
+		return nil, fmt.Errorf("-effects builds the tests for this machine on their own: it does not combine with -cover, -fuzz, -sched or another target")
+	}
 	if opts.Fuzz != "" {
 		return fuzz(opts, dir, info, out)
 	}
-	if opts.Target.Resolve().OS == "android" {
-		return runAndroid(opts, dir, info, out)
+	if t := opts.Target.Resolve(); t.OS == "android" || t.IsOS("ios") {
+		return runOnDevice(opts, dir, info, out)
 	}
 	if opts.Target.IsWasm() {
-		if opts.Sched != nil {
-			return nil, fmt.Errorf("-sched runs the tests on this machine: the simulator does not run under %s yet (docs/simulation.md, step 8)", opts.Target)
+		if opts.SchedStrict {
+			return nil, fmt.Errorf("-sched=strict watches a native run's foreign calls: under %s give seed:N or seeds:K alone", opts.Target)
 		}
 		return runWasm(opts, dir, info, out)
 	}
@@ -166,10 +196,18 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 	switch {
 	case opts.Cover:
 		c, ll, err = generateCover(opts, dir, info, out)
+	case opts.Effects && opts.Backend == "llvm":
+		c, ll, err = cgen.GenerateLLVMTestsEffects(info)
+	case opts.Effects:
+		c, err = cgen.GenerateTestsEffects(info)
 	case opts.Backend == "llvm":
 		c, ll, err = cgen.GenerateLLVMTests(info)
 	default:
-		c, err = cgen.GenerateTests(info)
+		if opts.Lines {
+			c, err = cgen.GenerateTestsLines(info)
+		} else {
+			c, err = cgen.GenerateTests(info)
+		}
 	}
 	if err != nil {
 		return nil, err
@@ -270,7 +308,11 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 		}
 		return bin, nil
 	}
-	bin, err := link("test")
+	var fx []string
+	if opts.Effects {
+		fx = []string{"-DDX_EFFECTS"}
+	}
+	bin, err := link("test", fx...)
 	if err != nil {
 		return nil, err
 	}
@@ -295,26 +337,35 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 		env = append(os.Environ(), "DEOX_COVERDIR="+coverDir)
 	}
 	var seeds map[string][]uint64
-	if opts.Sched != nil || len(info.TestSeeds) > 0 {
-		if seeds, err = testSeeds(bin, opts.Sched); err != nil {
+	if opts.simulated() || len(info.TestSeeds) > 0 {
+		if seeds, err = testSeeds(bin, opts.Sched, opts.SchedStrict); err != nil {
 			return nil, err
 		}
 	}
 	simBin := ""
 	for _, name := range strings.Fields(string(list)) {
+		if opts.Run != nil && !opts.Run.MatchString(name) {
+			continue
+		}
 		res.Names = append(res.Names, name)
-		if len(seeds[name]) > 0 {
-			if simBin == "" {
-				if simBin, err = link("test-sim", "-DDX_SIM"); err != nil {
-					return nil, err
-				}
+		kept := schedCorpus(dir, name)
+		if (len(seeds[name]) > 0 || len(kept) > 0) && simBin == "" {
+			if simBin, err = link("test-sim", "-DDX_SIM"); err != nil {
+				return nil, err
 			}
-			runSimulated(simBin, dir, name, seeds[name], env, timeout, opts.Verbose, res, out)
+		}
+		// The shrunk runs kept for it first (docs/simulation.md, step 7).
+		if len(kept) > 0 && !replayCorpus(simBin, dir, name, kept, opts.SchedStrict, env, timeout, res, out) {
+			continue
+		}
+		if len(seeds[name]) > 0 {
+			runSimulated(simBin, dir, name, seeds[name], opts.SchedStrict, env, timeout, opts.Verbose, nil, res, out)
 			continue
 		}
 		start := time.Now()
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
-		cmd := exec.CommandContext(ctx, bin, "--run", name)
+		argv := append(append(append([]string{}, opts.Exec...), bin), "--run", name)
+		cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 		cmd.Dir = dir
 		cmd.Env = env
 		var output bytes.Buffer
@@ -871,9 +922,50 @@ func runWasm(opts Options, dir string, info *checker.Info, out io.Writer) (*Resu
 	if timeout == 0 {
 		timeout = 60 * time.Second
 	}
+	abs, _ := filepath.Abs(dir)
+	// The simulator (docs/simulation.md, step 8): the same tests over
+	// the runtime compiled with -DDX_SIM, each seed a run of wasmtime
+	// with DEOX_SCHED set.
+	var seeds map[string][]uint64
+	simBin := ""
+	if opts.simulated() || len(info.TestSeeds) > 0 {
+		simBin = filepath.Join(tmp, "test-sim.wasm")
+		cflags := append(append([]string{}, opts.CFlags...), "-DDX_SIM")
+		if err := wasmbuild.Build(wasmbuild.Options{C: c, Out: simBin, Clang: opts.Clang, Sysroot: opts.Sysroot, CFlags: cflags}); err != nil {
+			return nil, err
+		}
+		listed, err := exec.Command(wasmtime, "run", simBin, "--list-seeds").Output()
+		if err != nil {
+			return nil, fmt.Errorf("listing the tests' seeds: %v", err)
+		}
+		if seeds, err = seedsOf(listed, opts.Sched, false); err != nil {
+			return nil, err
+		}
+	}
 	res := &Result{}
 	for _, name := range strings.Fields(string(list)) {
 		res.Names = append(res.Names, name)
+		if len(seeds[name]) > 0 {
+			name := name
+			runOne := func(seed uint64) simRun {
+				ctx, cancel := context.WithTimeout(context.Background(), timeout)
+				defer cancel()
+				scratch, err := os.MkdirTemp(tmp, "tmp-")
+				if err != nil {
+					return simRun{seed: seed, output: err.Error(), failed: true}
+				}
+				cmd := exec.CommandContext(ctx, wasmtime, "run", "--env", "DEOX_SCHED="+strconv.FormatUint(seed, 10), "--dir="+abs+"::.", "--dir="+scratch+"::/tmp", simBin, "--run", name)
+				cmd.Dir = dir
+				var output bytes.Buffer
+				cmd.Stdout = &output
+				cmd.Stderr = &output
+				err = cmd.Run()
+				return simRun{seed: seed, output: output.String(), failed: err != nil, timedOut: ctx.Err() == context.DeadlineExceeded}
+			}
+			// Its rerun names the target.
+			runSimulated(simBin, fmt.Sprintf("-target %s %s", opts.Target, dir), name, seeds[name], false, nil, timeout, opts.Verbose, runOne, res, out)
+			continue
+		}
 		start := time.Now()
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		// The package's directory is the test's, as a hosted test runs
@@ -883,7 +975,6 @@ func runWasm(opts Options, dir string, info *checker.Info, out io.Writer) (*Resu
 			cancel()
 			return nil, err
 		}
-		abs, _ := filepath.Abs(dir)
 		cmd := exec.CommandContext(ctx, wasmtime, "run", "--dir="+abs+"::.", "--dir="+scratch+"::/tmp", bin, "--run", name)
 		cmd.Dir = dir
 		var output bytes.Buffer

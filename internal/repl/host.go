@@ -29,13 +29,10 @@ type Compiler struct {
 
 // HostCompiler is the Compiler for this machine, keeping what it builds
 // under cache, or an error saying why a session cannot run its inputs
-// here: Linux, macOS and the BSDs load shared objects; Windows is step 7
-// of docs/repl.md.
+// here: Linux, macOS and the BSDs load shared objects, and Windows
+// DLLs, each linked against the import library of the host.
 func HostCompiler(cache string) (*Compiler, error) {
 	t := target.Host()
-	if t.OS == "windows" {
-		return nil, fmt.Errorf("inputs are not run on Windows yet (docs/repl.md, step 7)")
-	}
 	cc := os.Getenv("CC")
 	if cc == "" {
 		cc = target.HostCC(target.OnPath)
@@ -43,7 +40,11 @@ func HostCompiler(cache string) (*Compiler, error) {
 	if _, err := exec.LookPath(cc); err != nil {
 		return nil, fmt.Errorf("inputs are run through a C compiler, and %s is not on PATH", cc)
 	}
-	flags := append(append([]string{"-std=gnu11", target.FastLevel}, t.ThreadFlags()...), "-Wno-unused", "-Wno-parentheses-equality", "-fPIC")
+	flags := append(append([]string{"-std=gnu11", target.FastLevel}, t.ThreadFlags()...), "-Wno-unused", "-Wno-parentheses-equality")
+	if t.OS != "windows" {
+		// A DLL's code is relocated when it is loaded.
+		flags = append(flags, "-fPIC")
+	}
 	flags = append(flags, t.CFlags()...)
 	return &Compiler{CC: []string{cc}, Flags: flags, Dir: filepath.Join(cache, "repl"), os: t.OS}, nil
 }
@@ -86,6 +87,9 @@ func (c *Compiler) Host() (string, error) {
 	h, rt := cgen.Runtime()
 	loop := cgen.REPLHost()
 	exe := filepath.Join(c.Dir, "host-"+c.key(h, rt, loop))
+	if c.os == "windows" {
+		exe += ".exe"
+	}
 	if _, err := os.Stat(exe); err == nil {
 		return exe, nil
 	}
@@ -104,9 +108,12 @@ func (c *Compiler) Host() (string, error) {
 		}
 	}
 	args := []string{"-I", inc, filepath.Join(src, "deox.c"), filepath.Join(src, "deox_repl.c"), "-lm"}
-	if c.os == "darwin" {
+	switch c.os {
+	case "darwin":
 		args = append(args, target.Host().LDFlags()...)
-	} else {
+	case "windows":
+		return exe, c.windowsHost(exe, src, args)
+	default:
 		args = append(args, "-rdynamic", "-ldl")
 	}
 	if err := c.build(exe, args); err != nil {
@@ -115,11 +122,44 @@ func (c *Compiler) Host() (string, error) {
 	return exe, nil
 }
 
+// windowsHost links the host for Windows, with the import library of
+// what it exports, implib(exe), which each input's DLL links against: a
+// DLL leaves no symbol undefined. The library names the module it is of
+// by the name it was linked under, so both are made under their own
+// names in src, and the library is renamed into place before the
+// executable, whose being there says both are.
+func (c *Compiler) windowsHost(exe, src string, args []string) error {
+	out := filepath.Join(src, filepath.Base(exe))
+	lib := filepath.Join(src, filepath.Base(implib(exe)))
+	args = append(args, target.Host().LDFlags()...)
+	args = append(args, "-Wl,--export-all-symbols", "-Wl,--out-implib,"+lib)
+	argv := append(append(append(append([]string{}, c.CC[1:]...), c.Flags...), "-o", out), args...)
+	if msg, err := exec.Command(c.CC[0], argv...).CombinedOutput(); err != nil {
+		return fmt.Errorf("building the session's host: %s: %v\n%s", c.CC[0], err, msg)
+	}
+	if err := os.Rename(lib, implib(exe)); err != nil {
+		return err
+	}
+	return os.Rename(out, exe)
+}
+
+// implib is the import library of the Windows host at exe.
+func implib(exe string) string { return exe + ".a" }
+
 // Input builds the shared object of an input's C unit, linked against
 // libs, whose symbols of the runtime the host gives it when it loads.
 func (c *Compiler) Input(unit string, libs []string) (string, error) {
 	h, _ := cgen.Runtime()
-	so := filepath.Join(c.Dir, "in-"+c.key(append([]string{h, unit}, libs...)...)+".so")
+	ext, parts := ".so", append([]string{h, unit}, libs...)
+	var host string
+	if c.os == "windows" {
+		var err error
+		if host, err = c.Host(); err != nil {
+			return "", err
+		}
+		ext, parts = ".dll", append(parts, host)
+	}
+	so := filepath.Join(c.Dir, "in-"+c.key(parts...)+ext)
 	if _, err := os.Stat(so); err == nil {
 		return so, nil
 	}
@@ -127,7 +167,7 @@ func (c *Compiler) Input(unit string, libs []string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	src := tmpName(strings.TrimSuffix(so, ".so")) + ".c"
+	src := tmpName(strings.TrimSuffix(so, ext)) + ".c"
 	if err := os.WriteFile(src, []byte(unit), 0o644); err != nil {
 		return "", err
 	}
@@ -138,12 +178,22 @@ func (c *Compiler) Input(unit string, libs []string) (string, error) {
 	}
 	args := append([]string{"-I", inc}, pkgCFlags...)
 	args = append(args, src)
-	if c.os == "darwin" {
+	switch c.os {
+	case "darwin":
 		args = append(args, "-bundle", "-undefined", "dynamic_lookup")
-	} else {
-		args = append(args, "-shared")
+	case "windows":
+		// What the unit calls of the runtime is the host's, through its
+		// import library; dx_repl_enter is what the host looks up.
+		args = append(args, "-shared", implib(host), "-Wl,--export-all-symbols")
+	default:
+		// libm is the input's own: the host, linked --as-needed, need
+		// not load it.
+		args = append(args, "-shared", "-lm")
 	}
 	args = append(args, linkArgs...)
+	if c.os == "windows" {
+		args = append(args, target.Host().LDFlags()...)
+	}
 	if err := c.build(so, args); err != nil {
 		return "", fmt.Errorf("building the input: %w", err)
 	}
@@ -174,11 +224,116 @@ type host struct {
 	w   *os.File
 	r   *bufio.Reader
 	rf  *os.File
+
+	// streams are the program's standard output and error when the
+	// session captures them (deox repl -json), nil otherwise.
+	streams []*stream
+}
+
+// Output is what the program wrote on one of its streams, "stdout" or
+// "stderr", during an input.
+type Output struct {
+	Stream string
+	Text   string
+}
+
+// outputMark is what a capturing host writes on its standard output and
+// error after each input, once it has flushed them, and before its
+// reply: what came before it is the input's.
+const outputMark = "\x1edeox-repl\x1e"
+
+// stream is one of the program's streams, read as it is written, and
+// handed over an input at a time.
+type stream struct {
+	name string
+	ch   chan chunk
+	done bool
+}
+
+type chunk struct {
+	text string
+	eof  bool
+}
+
+func readStream(f *os.File, ch chan<- chunk) {
+	var buf []byte
+	tmp := make([]byte, 32<<10)
+	for {
+		n, err := f.Read(tmp)
+		buf = append(buf, tmp[:n]...)
+		for {
+			i := strings.Index(string(buf), outputMark)
+			if i < 0 {
+				break
+			}
+			ch <- chunk{text: string(buf[:i])}
+			buf = buf[i+len(outputMark):]
+		}
+		if err != nil {
+			ch <- chunk{text: string(buf), eof: true}
+			f.Close()
+			return
+		}
+	}
+}
+
+// output is what the program wrote since the last input: up to the
+// mark on each stream, or to its end when the host ended.
+func (h *host) output() []Output {
+	var out []Output
+	for _, st := range h.streams {
+		if st.done {
+			continue
+		}
+		c := <-st.ch
+		st.done = c.eof
+		if c.text != "" {
+			out = append(out, Output{Stream: st.name, Text: c.text})
+		}
+	}
+	return out
+}
+
+// rest is what the program wrote until its streams ended.
+func (h *host) rest() []Output {
+	var out []Output
+	for _, st := range h.streams {
+		for !st.done {
+			c := <-st.ch
+			st.done = c.eof
+			if c.text != "" {
+				out = append(out, Output{Stream: st.name, Text: c.text})
+			}
+		}
+	}
+	return out
 }
 
 // startHost starts the host at exe, its standard output and error those
-// given.
-func startHost(exe string, stdout, stderr *os.File) (*host, error) {
+// given, or, when capture, pipes the session reads (host.output), with
+// no standard input: the driver's is the protocol's.
+func startHost(exe string, stdout, stderr *os.File, capture bool) (*host, error) {
+	var streams []*stream
+	stdin := os.Stdin
+	if capture {
+		var err error
+		if stdin, err = os.Open(os.DevNull); err != nil {
+			return nil, err
+		}
+		defer stdin.Close()
+		ends := []**os.File{&stdout, &stderr}
+		for i, name := range []string{"stdout", "stderr"} {
+			r, w, err := os.Pipe()
+			if err != nil {
+				return nil, err
+			}
+			defer w.Close()
+			*ends[i] = w
+			st := &stream{name: name, ch: make(chan chunk, 16)}
+			streams = append(streams, st)
+			go readStream(r, st.ch)
+		}
+	}
 	cr, cw, err := os.Pipe()
 	if err != nil {
 		return nil, err
@@ -190,9 +345,14 @@ func startHost(exe string, stdout, stderr *os.File) (*host, error) {
 		return nil, err
 	}
 	cmd := exec.Command(exe)
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, stdout, stderr
-	cmd.ExtraFiles = []*os.File{cr, rw}
-	err = cmd.Start()
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr
+	if capture {
+		cmd.Env = append(os.Environ(), "DEOX_REPL_MARK=1")
+	}
+	err = passPipes(cmd, cr, rw)
+	if err == nil {
+		err = cmd.Start()
+	}
 	cr.Close()
 	rw.Close()
 	if err != nil {
@@ -200,7 +360,7 @@ func startHost(exe string, stdout, stderr *os.File) (*host, error) {
 		rr.Close()
 		return nil, fmt.Errorf("starting the session's host: %w", err)
 	}
-	return &host{cmd: cmd, w: cw, r: bufio.NewReader(rr), rf: rr}, nil
+	return &host{cmd: cmd, w: cw, r: bufio.NewReader(rr), rf: rr, streams: streams}, nil
 }
 
 // outcome is what running an input came to.
@@ -250,10 +410,18 @@ func (h *host) run(so string) ([]string, outcome, error) {
 
 // quit ends the session: every input returns, the last first, dropping
 // its values, and the host exits.
-func (h *host) quit() error {
+func (h *host) quit() ([]Output, error) {
 	fmt.Fprintln(h.w, "quit")
 	h.w.Close()
+	out := h.rest()
 	err := h.cmd.Wait()
 	h.rf.Close()
-	return err
+	return out, err
+}
+
+// interrupt sends the host an interrupt, which ends it.
+func (h *host) interrupt() {
+	if h.cmd.Process != nil {
+		interruptProcess(h.cmd.Process)
+	}
 }

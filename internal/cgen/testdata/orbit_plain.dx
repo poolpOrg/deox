@@ -1,0 +1,111 @@
+// examples/orbit.dx without its units, for TestUnitsCompileTime: every
+// f64[...] an f64, every rescale the multiplication it stands for, and
+// every units.name the string it gives. It prints what orbit.dx prints.
+import "math"
+import "os"
+
+let gm: f64 = 3.986004418e14
+let radius: f64 = 6371.0
+
+struct Vec2 {
+    x: f64
+    y: f64
+}
+
+fn (a: Vec2) add(b: Vec2) -> Vec2 {
+    return Vec2{ x: a.x + b.x, y: a.y + b.y }
+}
+
+fn (a: Vec2) sub(b: Vec2) -> Vec2 {
+    return Vec2{ x: a.x - b.x, y: a.y - b.y }
+}
+
+fn (a: Vec2) mul(k: f64) -> Vec2 {
+    return Vec2{ x: a.x * k, y: a.y * k }
+}
+
+fn (a: Vec2) dot(b: Vec2) -> f64 {
+    return a.x * b.x + a.y * b.y
+}
+
+fn (a: Vec2) norm() -> f64 {
+    return math.sqrt(a.dot(a))
+}
+
+fn gravity(r: Vec2) -> Vec2 {
+    let d = r.norm()
+    return r.mul(-gm / (d * d * d))
+}
+
+fn energy(r: Vec2, v: Vec2) -> f64 {
+    return 0.5 * v.dot(v) - gm / r.norm()
+}
+
+fn step(r: Vec2, v: Vec2, dt: f64) -> (Vec2, Vec2) {
+    let a = gravity(r)
+    let next = r.add(v.mul(dt)).add(a.mul(0.5 * dt * dt))
+    return (next, v.add(a.add(gravity(next)).mul(0.5 * dt)))
+}
+
+fn orbit(altitude: f64) {
+    let r0: f64 = (radius + altitude) * 1000.0
+    let speed: f64 = math.sqrt(gm / r0)
+    let period: f64 = 2.0 * math.pi * math.sqrt(r0 * r0 * r0 / gm)
+    let dt: f64 = 1.0
+    let mut r = Vec2{ x: r0, y: 0.0 }
+    let mut v = Vec2{ x: 0.0, y: speed }
+    let start = r
+    let e0 = energy(r, v)
+    let steps = (period / dt) as int
+    let mut wobble: f64 = 0.0
+    for i in 0..steps + 1 {
+        let h = if i < steps { dt } else { period - (steps as f64) * dt }
+        let (nr, nv) = step(r, v, h)
+        r = nr
+        v = nv
+        let off = r.norm() - r0
+        if off > wobble || -off > wobble {
+            wobble = if off < 0.0 { -off } else { off }
+        }
+    }
+    let back: f64 = r.sub(start).norm()
+    let drift = (energy(r, v) - e0) / e0
+    let minutes: f64 = period * (1.0 / 60.0)
+    print(f"orbit at {altitude:.0f} km: {speed:.1f} m/s, once every {minutes:.2f} min")
+    print(f"  after {steps + 1} steps: back within {back:.1f} m of the start, never more than {wobble:.1f} m off the circle")
+    let kept = if math.abs(drift) < 1e-9 { "kept to a part in a billion" } else { f"drifted by {drift:.1e}" }
+    print(f"  energy {e0:.4e} m**2/s**2, {kept}")
+}
+
+fn throw(speed: f64, angle: f64) {
+    let theta: f64 = angle * (math.pi / 180.0)
+    let v0 = Vec2{ x: speed * math.cos(theta), y: speed * math.sin(theta) }
+    let down = Vec2{ x: 0.0, y: -9.80665 }
+    let dt: f64 = 1.0
+    let step: f64 = dt * 0.001
+    let mut r = Vec2{ x: 0.0, y: 0.0 }
+    let mut v = v0
+    let mut top: f64 = 0.0
+    let mut flight: f64 = 0.0
+    while r.y >= 0.0 {
+        r = r.add(v.mul(step)).add(down.mul(0.5 * step * step))
+        v = v.add(down.mul(step))
+        flight += step
+        if r.y > top {
+            top = r.y
+        }
+    }
+    let formula: f64 = speed * speed * math.sin(2.0 * theta) / 9.80665
+    print(f"throw at {speed:.0f} m/s, {angle:.0f} deg: lands {r.x:.2f} m away after {flight:.3f} s, {top:.2f} m at the top")
+    print(f"  the formula says {formula:.2f} m")
+}
+
+fn main() {
+    let args = os.args()
+    if args.len() > 2 || (args.len() == 2 && (args.get(1) or "") != "selftest") {
+        eprint("usage: orbit [selftest]")
+        os.exit(2)
+    }
+    orbit(408.0)
+    throw(20.0, 45.0)
+}

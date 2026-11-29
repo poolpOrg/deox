@@ -1,0 +1,73 @@
+// SHA-1 on ARMv8's SHA1 instructions (docs/hwcrypto.md, step 7). abcd
+// holds a, b, c and d in lanes 0 to 3, e is a word of its own, and the
+// message words of four rounds go in lanes 0 to 3, the first in lane 0.
+import "internal/cpu"
+
+// The constants of rounds 0-19, 20-39, 40-59 and 60-79 (FIPS 180-4, 4.2.1).
+let k: [4]u32 = [0x5A827999, 0x6ED9EBA1, 0x8F1BBCDC, 0xCA62C1D6]
+
+// blocks_fast folds the n blocks from data[at] into st with the CPU's
+// instructions, if it has them, and says whether it did.
+fn blocks_fast(st: mut [5]u32, data: string, at: size, n: size) -> bool {
+    if cpu.sha1() {
+        blocks_ce(&st, data, at, n, k)
+        return true
+    }
+    return false
+}
+
+// compress1 folds one block of words into st, with the instructions if
+// the CPU has them.
+fn compress1(st: mut [5]u32, m: [16]u32) {
+    if cpu.sha1() {
+        let mut abcd: Simd[u32, 4] = [st[0], st[1], st[2], st[3]]
+        let mut e = st[4]
+        rounds(&abcd, &e, quad(m, 0), quad(m, 1), quad(m, 2), quad(m, 3), k)
+        store(&st, abcd, e)
+    } else {
+        compress(&st, m)
+    }
+}
+
+fn store(st: mut [5]u32, abcd: Simd[u32, 4], e: u32) {
+    for i in 0..4 as size { st[i] = abcd[i] }
+    st[4] = e
+}
+
+@cpu("sha1") fn blocks_ce(st: mut [5]u32, data: string, at: size, n: size, kk: [4]u32) {
+    let mut abcd: Simd[u32, 4] = [st[0], st[1], st[2], st[3]]
+    let mut e = st[4]
+    for b in 0..n {
+        let p = at + 64 * b
+        rounds(&abcd, &e, load4(data, p), load4(data, p + 16), load4(data, p + 32), load4(data, p + 48), kk)
+    }
+    store(&st, abcd, e)
+}
+
+// The 80 rounds of one block, four at a time, and the state added back.
+// Group g is rounds 4g to 4g + 3: choose for the first five, parity,
+// majority, parity again; its e is a of the group before rotated
+// (sha1h), and the schedule makes the words of group g + 4 from those
+// of g to g + 3.
+@cpu("sha1") fn rounds(abcd: mut Simd[u32, 4], e: mut u32, w0: Simd[u32, 4], w1: Simd[u32, 4], w2: Simd[u32, 4], w3: Simd[u32, 4], kk: [4]u32) {
+    let abcd0 = abcd
+    let e0 = e
+    let mut m: [4]Simd[u32, 4] = [w0, w1, w2, w3]
+    let mut x = abcd
+    let mut ee = e
+    for g in 0..20 as size {
+        let c = g % 4
+        let kv: Simd[u32, 4] = [kk[g / 5], kk[g / 5], kk[g / 5], kk[g / 5]]
+        let wk = Simd[u32, 4].wrapping_add(m[c], kv)
+        let next = cpu.sha1h(x[0])
+        x = match g / 5 {
+            0 => cpu.sha1c(x, ee, wk)
+            2 => cpu.sha1m(x, ee, wk)
+            _ => cpu.sha1p(x, ee, wk)
+        }
+        ee = next
+        if g < 16 { m[c] = cpu.sha1su1(cpu.sha1su0(m[c], m[(c + 1) % 4], m[(c + 2) % 4]), m[(c + 3) % 4]) }
+    }
+    abcd = Simd[u32, 4].wrapping_add(x, abcd0)
+    e = u32.wrapping_add(ee, e0)
+}

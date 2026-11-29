@@ -1,0 +1,8 @@
+enum Body {
+    @tag("proto", "4") Text(string)
+    @tag("proto", "5")
+    @deprecated
+    Blob(bytes)
+    Empty  // none
+}
+enum Small { @tag("proto", "1") A, B }

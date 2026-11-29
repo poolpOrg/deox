@@ -36,7 +36,7 @@
 </header>
 
 <div class="ticker" aria-label="Latest">
-  <p><b>Latest</b> rationals, CSV, PEG parsers, <code>f16</code>, <code>@noalloc</code>, <code>m[i, j] = x</code>, <code>extern "js"</code>, <code>deox repl</code> and linux/riscv64 are in, and a design sketch for each of issues #63 to #86. <a href="personas.html">Who they are for →</a></p>
+  <p><b>Latest</b> HTTP/3 in <code>std/net/http3</code> and <code>net/https</code>, AES-GCM on AES-NI and PCLMULQDQ, a threat model for std/crypto and weekly fuzzing, GPU kernels on macOS through MoltenVK, sample apps for iOS and Android, gRPC streaming in <code>deox-grpc</code>, and <code>mini</code>, a language from a grammar, are in. <a href="personas.html">Who they are for →</a></p>
 </div>
 
 <main id="top">
@@ -105,7 +105,7 @@ hello, world
     <article class="card c-green">
       <div class="sprite" aria-hidden="true">&amp;</div>
       <h3>TASKS</h3>
-      <p>Go's model: <code>spawn</code>, channels and <code>select</code>, and task scopes that join. A task is cheap, and one that waits on a channel, timer or socket costs nothing.</p>
+      <p>Go's model: <code>spawn</code>, channels and <code>select</code>, and task scopes that join, cancel, carry deadlines and lend their frame. A task is cheap, one that waits on a channel, timer or socket costs nothing, and a test can run them under a seed it replays.</p>
     </article>
     <article class="card c-cyan">
       <div class="sprite" aria-hidden="true">?</div>
@@ -321,7 +321,7 @@ fn (f: Figure) area() -> f64 {
         <code id="build-cmd">deox build hello.dx &amp;&amp; ./hello</code>
         <button type="button" data-copy="build-cmd" class="btn btn-small">Copy</button>
       </div>
-      <p class="fine">Linux and macOS, amd64 and arm64; <a href="targets.html">every target, and how each is tested</a>. deox compiles through C, so the machine needs <code>cc</code>; <code>-backend=llvm</code> wants clang 15 or later. <a href="install.sh"><code>install.sh</code></a> is here, and at the root of <a href="https://github.com/poolpOrg/deox">the repository</a>.</p>
+      <p class="fine">Linux and macOS, amd64 and arm64; <a href="targets.html">every target, and how each is tested</a>. deox compiles through C, so the machine needs <code>cc</code>; <code>-backend=llvm</code> wants clang 15 or later, 17 or later at its best. <a href="install.sh"><code>install.sh</code></a> is here, and at the root of <a href="https://github.com/poolpOrg/deox">the repository</a>.</p>
     </div>
     <div class="guides">
       <h3>Coming from…</h3>

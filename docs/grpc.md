@@ -1,8 +1,10 @@
 # gRPC and protobuf: a design sketch
 
-Status: a sketch, not a decision. Steps 1 and 2 of "How it would be
-built" are done, and their *Done* paragraphs say what was built and how
-it is tested. It is written to find out what deoxlang needs for gRPC
+Status: built, but for `oneof` as an enum. Steps 1 to 7 of "How it
+would be built" are done, steps 3 to 7 in the deox-grpc module, and
+their *Done* paragraphs say what was built and how it is tested; step
+7's `oneof` as an enum waits for tags on enum variants, which is #442.
+It is written to find out what deoxlang needs for gRPC
 clients and servers that work with grpc-go, and where each piece
 belongs: in std or in a module of its own, as the PostgreSQL driver
 went (SPEC §8.2). QUIC and HTTP/3 are #66; a streaming HTTP body is
@@ -435,6 +437,43 @@ Each step is one pull request with its own tests.
    a body larger than the connection window passed through in both
    directions, a slow reader stalling only its own stream, a reset
    mid-body.
+
+   *Done.* The issue settled its open question: a handler reads a
+   request body through a handler of its own, not through `Request`.
+   `http2.StreamHandler`'s `open(req, body)` takes the request at its
+   head, its `body` "", and the body as an `http2.Body`, the reader
+   that `ClientConn.open` returns, now fed on either side. Servers are
+   `serve_streams`, `serve_streams_ctx` and `serve_stream_conn`, which
+   speak HTTP/2 only and close a connection that does not start with
+   the preface. A streamed request is not held to `max_body` or to the
+   body timeout. Its window comes back as the handler reads, and a
+   handler that drops the body lets the rest go unread, with the
+   window given back as it arrives. A handler may answer before the
+   body has ended. A streaming response whose producer owns the body
+   answers each message with one. On the client,
+   `http.streaming_request(method, target, content_type, p)` is a
+   `Request` with a `Producer`, a private field beside `Response`'s.
+   `http.request_to` builds a request from a `url.Url` where code
+   wrote the struct out before. Over HTTP/2 the producer is pulled in
+   a task of its own, a piece each time the one before is within the
+   window, as a server's streaming response is: the core's feeding
+   streams are now either side's. A failing producer resets the
+   stream with INTERNAL_ERROR, and a stream that ends first, by a
+   reset, an early answer or a caller's stop, stops it. HTTP/1.1 does
+   not send one: `write_request` refuses it, and `check_request`
+   refuses one with a body or a Content-Length of its own.
+   `ClientConn.open` returns the head as soon as it arrives, even
+   while the request is still going out. Tested by
+   `std/net/http2/request_stream_test.dx` over cleartext h2. A
+   mebibyte goes up in sixteen windows to a handler that reads it,
+   and so do an empty body and a whole body past `max_body`. Three
+   pings are each made only once the pong of the one before is read.
+   A handler that reads nothing holds its client's producer under a
+   hundred KiB while a mebibyte passes on another stream. A failing
+   producer is read by the handler as a reset, and so is a caller's
+   stop mid-body, after which the producer is asked no more. An early
+   answer stops the producer. The HTTP/1.1 refusals are tested too.
+   The tests of http, http2, https, websocket, wss and sse pass.
 5. **Streaming calls.** `Send[T]`, `Recv[T]`, server, client and
    bidirectional streams, a bidirectional handler on a task scope,
    cancellation as RST_STREAM CANCEL both ways. Test: the interop
@@ -442,16 +481,136 @@ Each step is one pull request with its own tests.
    `empty_stream`, `cancel_after_begin`, `cancel_after_first_response`
    and `timeout_on_sleeping_server`, and no task left behind after a
    cancelled call (`TestTimeoutsLeaveNothing` is the model).
+
+   *Done,* in deox-grpc (the `streaming` branch). A service's `call`
+   now takes a `grpc.ServerStream`, the encoded messages of one call
+   each way, in place of the request's message, and returns how the
+   call ended. Each arm hands the stream to `unary_call`,
+   `server_stream_call`, `client_stream_call` or `bidi_call`, which
+   decode into `Recv[T]` and encode from `Send[T]`. Both copy and cross
+   tasks, every copy the same stream. A bidirectional method that reads
+   and writes at once reads in a task of its own, in a `task.scope`,
+   so that no task outlives its call. `grpc.serve` runs a service as an
+   `http2.StreamHandler` (step 4), so that messages go each way as they
+   are made, with the status in trailers given at the end
+   (`http.streaming_trailed`). `grpc.serve_tls` still runs it as an
+   `http.Handler` over `https`, which reads a request whole and sends a
+   response whole: every kind of call works there, but a message is not
+   answered while the next is on its way. On the client, `grpc.stream`
+   and `grpc.server_stream` open a `ClientStream`, whose requests go
+   out through `http.streaming_request` while its replies are read.
+   `cancel()` resets the stream with CANCEL, after which every send and
+   receive on either side is CANCELLED. A deadline ends the call with
+   DEADLINE_EXCEEDED on both sides, whatever its handler is doing.
+   Tested by `grpc/stream_test.dx`: replies streamed and held at the
+   window, a mebibyte of requests in a thousand messages, an empty
+   stream, ping-pong, cancellation before anything was sent and after
+   the first reply of a server that would send for ever, a deadline
+   mid-stream and on a sleeping server, then a unary call on the same
+   connection. After each one, the server's count of live calls goes
+   back to zero, which is this module's form of
+   `TestTimeoutsLeaveNothing`. `interop/interop_test.dx` runs every
+   interop case, unary and streaming, between the module's own client
+   and server. `scripts/interop.sh` runs grpc-go v1.67.1's fourteen
+   cases (step 3's unary ones, `unimplemented_service`, and this step's
+   seven) both ways, and all of them pass, including
+   `status_code_and_message` and `custom_metadata` from grpc-go's
+   client, whose second halves are streams. The test that died without output, in about one run in
+   thirty, was the `sync.Mutex` sharing bug that #422 fixed: the heap
+   was corrupted. On a deox with the fix it passes 60 runs out of 60,
+   and 15 out of 15 under ASan and UBSan.
 6. **The generator.** proto3 to `.dx`: messages, enums, nested types,
    `oneof` as optional fields, services with their client and
    registration, well-known types (`Timestamp`, `Duration`, `Empty`)
    as structs. Test: grpc's interop `test.proto` and `messages.proto`
    generated and compared with a committed golden file, then used by
    steps 3 and 5's tests in place of the hand-written structs.
+
+   *Done,* in deox-grpc (the `generator` branch), as a protoc plugin,
+   which settles the open choice above. `cmd/protoc-gen-deox` decodes
+   protoc's `CodeGeneratorRequest` with `encoding/protobuf`, through
+   hand-written structs for the part of `descriptor.proto` it reads
+   (`protogen`), and answers with a `.pb.dx` file per `.proto`. The
+   directory protoc writes into is one deox package, so a run writes
+   one proto package, and a type of another package is refused, except
+   `google.protobuf`'s `Timestamp`, `Duration` and `Empty`. Those are
+   structs in a new `wkt` package, with conversions to and from `time`.
+   A message is a struct tagged for the codec, with `Name.new()` for
+   its zero value, since a struct literal names every field. A nested
+   type is `Outer_Inner`. An enum is a named `i32` with a constant per
+   value, in lower case, after the snake-case names of the messages it
+   is declared in. A message field, a proto3 `optional` and each member
+   of a `oneof` are `Option`s, and `repeated` is a `List`. A map is a
+   `Map` where the codec has one for its key and value. Otherwise, for
+   instance with a `sint32` key, it is a `List` of its entry struct,
+   which is the same wire format. A field named like a deox keyword
+   gets an underscore after it (`type_`). A service `Greeter` gives an
+   interface `GreeterServer`, a method per call taking the
+   `grpc.Call`. `greeter(impl)` is the `grpc.Service` that calls each
+   method of `impl` by its name, and `greeter_client(conn)` is a client
+   with a method per call. Leading comments become doc comments, and
+   the output is as `deox fmt` writes it, match arms aligned as it
+   aligns them. proto2 files, groups, and a message that holds itself
+   through an `Option`, which would make a struct of infinite size, are
+   refused with the reason. Through a `List` or a `Map` it is not.
+   grpc's `test.proto`, `messages.proto` and `empty.proto` are committed
+   in `protogen/testdata`, from grpc-proto at 50ff5a33, the revision
+   grpc-go v1.67.1's interop code was generated from. protoc's
+   descriptors for them equal the ones grpc-go embeds, byte for byte.
+   The interop package's messages and `TestService` are now generated
+   from them. `protogen`'s tests check that the generator writes the
+   committed files from the committed descriptor set, and, where
+   protoc is installed, that protoc makes that set from the `.proto`
+   files. They also cover each rule of the mapping and each refusal.
+   With the generated code, `scripts/interop.sh` passes all fourteen
+   cases both ways against grpc-go v1.67.1. `oneof` stays a set of
+   `Option` fields until variants take tags (step 7).
 7. **The rest that servers expect.** Deadlines from the task's
    context once scopes carry them, gzip compression,
    `grpc.health.v1`, keepalive pings, and `oneof` as an enum once
    variants take tags.
+
+   *Done,* in deox-grpc (the `deadlines`, `gzip`, `health` and
+   `keepalive` branches), but for `oneof` as an enum. That one needs
+   tags on variants, a language feature of its own, and is #442.
+   - **Deadlines.** A client call takes the calling task's deadline,
+     by the new `task.deadline()` (#443), when it is sooner than the
+     options' timeout. A call made after that deadline is
+     DEADLINE_EXCEEDED, and nothing is sent. A server runs each
+     handler in a task scope whose context has the call's deadline and
+     is cancelled when the client goes away. A sleeping handler,
+     `task.check()`, and what the handler calls with `task.context()`
+     then end with the call. For that, http2 now stops a streaming
+     response's producer when its stream is reset (#448). A cancel
+     that comes before the server's first message still reaches the
+     handler only at its next send or receive: http2 does not tell a
+     `StreamHandler` of a reset while there is no response yet.
+   - **gzip.** A client always takes compressed replies, and
+     `compression = "gzip"` compresses its messages. A server takes
+     gzip, refuses any other encoding with UNIMPLEMENTED and what it
+     offers, and compresses for a client that reads gzip when the
+     handler calls `set_compression`. `send_compressed` decides it for
+     one message, and `request_compressed()` and `Recv.compressed()`
+     say how a message came. A compressed message is held to the limit
+     once decompressed. grpc's four compression cases pass between the
+     module's own client and server. grpc-go v1.67.1's interop client
+     has none of them, and its programs register no compressor. So
+     `scripts/interop.sh` builds a program of grpc-go's own test
+     service and cases with gzip registered, and gzip passes both ways
+     against it.
+   - **Health.** `health` is generated from grpc-proto's
+     `health.proto`, at the interop protos' revision. A `Checker`
+     holds each service's status. `Check` answers it, or NOT_FOUND,
+     and `Watch` follows it until the call ends, SERVICE_UNKNOWN
+     included. `shutdown` sets every status NOT_SERVING. The interop
+     server serves health, and the script checks it both ways against
+     grpc-go's health server and client.
+   - **Keepalive.** http2 has `ClientConn.ping`, and a server's
+     `min_ping_interval` closes a client that pings sooner, past two
+     strikes, with ENHANCE_YOUR_CALM. A deox-grpc client's
+     `keepalive` pings every `time` and closes the connection when a
+     PING goes unanswered for `timeout`. `h2c` and `h2` hold clients
+     to grpc-go's five minutes.
 
 ## Open questions
 

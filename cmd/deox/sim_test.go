@@ -1,9 +1,11 @@
 package main
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -191,6 +193,197 @@ example.com:80: not found
 	}
 }
 
+// simPartitionProgram is two hosts, a listening on every interface
+// and b dialing it, with a latency of exactly 5 ms; a partition between
+// them from 50 ms to 550 ms holds back what b writes at 110 ms.
+const simPartitionProgram = `import "net"
+import "runtime/sim"
+import "time"
+
+fn serve(l: own net.Listener, t0: int) {
+    let c = l.accept() or panic("accept")
+    loop {
+        let msg = c.read(64) or break
+        if msg.len() == 0 { break }
+        print(f"a got {msg} at {(time.now() - t0) / 1000000} ms")
+    }
+}
+
+fn client(t0: int, done: own chan ()) {
+    let c = net.dial("a:7000") or panic("dial")
+    print(f"b dialed a at {(time.now() - t0) / 1000000} ms")
+    discard c.write("one")
+    time.sleep(100 * time.millisecond)
+    discard c.write("two")
+    time.sleep(1000 * time.millisecond)
+    c.close()
+    close(done)
+}
+
+fn main() {
+    let nw = sim.network()
+    nw.latency(5 * time.millisecond, 5 * time.millisecond)
+    let t0 = time.now()
+    sim.host("a", fn() {
+        let l = net.listen(":7000") or panic("listen")
+        print(f"a listens on {l.addr()}")
+        spawn serve(l, t0)
+    })
+    let done = chan ()()
+    sim.host("b", fn() { spawn client(t0, done.copy()) })
+    time.sleep(50 * time.millisecond)
+    nw.partition("a", "b")
+    time.sleep(500 * time.millisecond)
+    nw.heal()
+    print(f"healed at {(time.now() - t0) / 1000000} ms")
+    discard <-done
+}
+`
+
+// TestSimPartition holds sim.host and sim.Network.partition
+// (docs/simulation.md, step 5) to their times: a listener on every
+// interface inside host a is bound on a, b's connection reaches it in a
+// round trip, and what b writes while the two are partitioned arrives
+// when they heal, under every seed.
+func TestSimPartition(t *testing.T) {
+	bin := buildSim(t, simPartitionProgram)
+	want := `a listens on a:7000
+b dialed a at 10 ms
+a got one at 15 ms
+healed at 550 ms
+a got two at 550 ms
+`
+	for _, seed := range []string{"1", "2"} {
+		out, err := simRun(bin, seed)
+		if err != nil || out != want {
+			t.Errorf("DEOX_SCHED=%s: %v\n%s\nwant:\n%s", seed, err, out, want)
+		}
+	}
+}
+
+// simFaultsProgram injects each of the network's faults at a rate of
+// one, draws buggify a thousand times, and fails, so that the run lists
+// the faults it injected.
+const simFaultsProgram = `import "net"
+import "os"
+import "runtime/sim"
+import "time"
+
+fn main() -> Result[(), Error] {
+    let nw = sim.network()
+    let l = net.listen("127.0.0.1:0")?
+    let c = net.dial(l.addr())?
+    let srv = l.accept()?
+    nw.faults(sim.NetFaults{ reset: 0.0, partial_read: 1.0, loss: 0.0 })
+    c.write("abcdef")?
+    time.sleep(10 * time.millisecond)
+    let part = srv.read(64)?
+    print(f"a partial read: {part.len() < 6 && part.len() > 0}")
+    nw.faults(sim.NetFaults{ reset: 1.0, partial_read: 0.0, loss: 0.0 })
+    c.write("lost")?
+    time.sleep(10 * time.millisecond)
+    discard srv.read(64)  // what the partial read left
+    match srv.read(64) {
+        Ok(s)  => print(f"read {s.len()} bytes after a reset")
+        Err(e) => print(f"after a reset: {e.message()}")
+    }
+    match c.write("more") {
+        Ok(_)  => print("wrote after a reset")
+        Err(e) => print(f"and a write: {e.message()}")
+    }
+    let mut taken = 0
+    for _ in 0..1000 {
+        if sim.buggify() { taken += 1 }
+    }
+    print(f"buggify: {taken}")
+    os.exit(1)
+}
+`
+
+// TestSimFaults holds the network's faults and buggify
+// (docs/simulation.md, step 5) to the seed: a partial read, a reset at
+// both ends, and buggify's count are the same for one seed run twice;
+// buggify is off under some seeds and on under others; and the run,
+// which fails, ends with the faults it injected.
+func TestSimFaults(t *testing.T) {
+	bin := buildSim(t, simFaultsProgram)
+	counts := map[bool]bool{}
+	for _, seed := range []string{"1", "2", "3", "4", "5", "6", "7", "8"} {
+		out, err := simRun(bin, seed)
+		if err == nil {
+			t.Fatalf("DEOX_SCHED=%s: the run did not fail:\n%s", seed, out)
+		}
+		for _, w := range []string{
+			"a partial read: true\n",
+			"after a reset: Connection reset by peer\nand a write: Connection reset by peer\n",
+			"simulation: DEOX_SCHED=" + seed + ", ",
+			"  fault at 0.0",
+			": a read on 127.0.0.1:49152 returned ",
+			": reset the connection between 127.0.0.1 and 127.0.0.1\n",
+		} {
+			if !strings.Contains(out, w) {
+				t.Errorf("DEOX_SCHED=%s: the output lacks %q:\n%s", seed, w, out)
+			}
+		}
+		if again, _ := simRun(bin, seed); again != out {
+			t.Errorf("DEOX_SCHED=%s twice:\n%s\n--- and ---\n%s", seed, out, again)
+		}
+		counts[strings.Contains(out, "buggify: 0\n")] = true
+	}
+	if !counts[true] || !counts[false] {
+		t.Errorf("buggify: want it off under some of the seeds 1 to 8 and on under others")
+	}
+}
+
+// TestSimReplay holds DEOX_SCHED_TRACE and DEOX_SCHED_REPLAY
+// (docs/simulation.md, step 7) to their meaning over simProgram: the
+// decisions seed 7 traces, replayed under seed 8, give seed 7's
+// interleaving; an empty file, or one whose decisions are all out of
+// range, takes the first candidate everywhere, the same under any
+// seed; and a replay traces what it decided.
+func TestSimReplay(t *testing.T) {
+	bin := buildSim(t, simProgram)
+	dir := t.TempDir()
+	run := func(seed string, env ...string) string {
+		t.Helper()
+		cmd := exec.Command(bin)
+		cmd.Env = append(append(os.Environ(), "DEOX_SCHED="+seed), env...)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("DEOX_SCHED=%s %v: %v\n%s", seed, env, err, out)
+		}
+		return string(out)
+	}
+	trace := filepath.Join(dir, "trace")
+	seven := run("7", "DEOX_SCHED_TRACE="+trace)
+	if got := run("8", "DEOX_SCHED_REPLAY="+trace); got != seven {
+		t.Errorf("seed 7's decisions under seed 8 do not give seed 7's run:\n%s\n--- and ---\n%s", seven, got)
+	}
+	again := filepath.Join(dir, "again")
+	run("8", "DEOX_SCHED_REPLAY="+trace, "DEOX_SCHED_TRACE="+again)
+	a, _ := os.ReadFile(trace)
+	b, _ := os.ReadFile(again)
+	if strings.SplitN(string(a), "\n", 2)[1] != strings.SplitN(string(b), "\n", 2)[1] {
+		t.Errorf("a replay traces other decisions than it replayed")
+	}
+	empty, wild := filepath.Join(dir, "empty"), filepath.Join(dir, "wild")
+	if err := os.WriteFile(empty, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(wild, []byte("s 99 2\nx 0 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	first := run("7", "DEOX_SCHED_REPLAY="+empty)
+	for _, c := range []struct{ seed, file string }{{"8", empty}, {"7", wild}} {
+		if got := run(c.seed, "DEOX_SCHED_REPLAY="+c.file); got != first {
+			t.Errorf("DEOX_SCHED=%s replaying %s: not the first candidates' run:\n%s\n--- and ---\n%s", c.seed, filepath.Base(c.file), first, got)
+		}
+	}
+	if first == seven {
+		t.Errorf("the first candidates' run is seed 7's")
+	}
+}
+
 // TestSimRefusesPipes holds the one wait that is still refused under
 // simulation to its message: a descriptor that is not a socket, here
 // the pipe of a child's output, has no poller to wait on.
@@ -214,6 +407,10 @@ fn main() -> Result[(), Error] {
 	if err == nil || !strings.HasPrefix(out, want) {
 		t.Errorf("under simulation: %v\n%s\nwant it to begin:\n%s", err, out, want)
 	}
+	// A child process is foreign code (step 6).
+	if child := "simulation: this run called foreign code (the child process sleep 1 time): "; !strings.Contains(out, child) {
+		t.Errorf("under simulation the output lacks %q:\n%s", child, out)
+	}
 }
 
 // TestSimStdNet runs std/net's and std/net/http's tests under the
@@ -232,8 +429,13 @@ func TestSimStdNet(t *testing.T) {
 	for _, pkg := range []string{"net", "net/http"} {
 		t.Run(pkg, func(t *testing.T) {
 			t.Parallel()
-			cmd := exec.Command(driver(t), "test", "-sched=seeds:100", filepath.Join(std, pkg))
-			cmd.Env = append(os.Environ(), "DEOX_CACHE="+sharedCache(t), "DEOX_STD="+std)
+			// A test that hangs holds every seed for the minutes of its
+			// own timeout: fail here first, with what passed so far.
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, driver(t), "test", "-sched=seeds:100", filepath.Join(std, pkg))
+			cmd.Env = append(os.Environ(), "DEOX_CACHE="+sharedCache(t), "DEOX_STD="+std, "DEOX_SCHED_SAVE=0")
+			cmd.WaitDelay = 10 * time.Second
 			out, err := cmd.CombinedOutput()
 			if err != nil || !strings.Contains(string(out), "ok: ") {
 				t.Errorf("std/%s under -sched=seeds:100: %v\n%s", pkg, err, out)
@@ -352,8 +554,20 @@ fn main() {
     print("after the dump")
 }
 `, false, []string{
-			"task dump: 2 tasks, 1 worker\n\ntask 1 (main) [runnable]:\n  at main.main\n\ntask 2 [sleep]:\n  at time.sleep\n",
+			// Which frames of the sleeper are left depends on the C
+			// compiler: napper and time.sleep end in a call, which gcc
+			// makes a jump, and clang may inline napper into its spawn.
+			"task dump: 2 tasks, 1 worker\n\ntask 1 (main) [runnable]:\n  at main.main\n\ntask 2 [sleep]:\n  at ",
 			"after the dump\n",
+		}},
+		{"host", `import "runtime/sim"
+
+fn main() {
+    sim.host("a:7000", fn() { print("ran") })
+}
+`, true, []string{
+			"panic: sim.host: \"a:7000\" is not a host; give a name (\"a\") or an IPv4 address (\"10.0.0.1\")\n",
+			"simulation: DEOX_SCHED=12, 1 switch, 0 faults, 0.000 s virtual\n",
 		}},
 	}
 	for _, c := range cases {
@@ -373,6 +587,52 @@ fn main() {
 				at += i + len(w)
 			}
 		})
+	}
+}
+
+// TestSimSqlite is docs/simulation.md's test of step 6:
+// std/database/sqlite's tests under the simulator report the C
+// functions they call, and under -sched=strict the first call fails
+// each. Two of them do not pass under the simulator at all, which is
+// what the report warns of: sqlite's busy timeout sleeps on the real
+// clock, and a progress handler that reads the clock in a loop never
+// lets the virtual one move.
+func TestSimSqlite(t *testing.T) {
+	std, err := filepath.Abs("../../std")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func(sched string) string {
+		t.Helper()
+		cmd := exec.Command(driver(t), "test", "-sched="+sched, filepath.Join(std, "database/sqlite"))
+		// Its failures are shrunk, and kept nowhere: not in std.
+		cmd.Env = append(os.Environ(), "DEOX_CACHE="+sharedCache(t), "DEOX_STD="+std, "DEOX_SCHED_SAVE=0")
+		out, _ := cmd.CombinedOutput()
+		if !strings.Contains(string(out), "the_library_is_there") {
+			t.Skipf("std/database/sqlite does not build here:\n%s", out)
+		}
+		return string(out)
+	}
+	out := run("seed:1")
+	for _, re := range []*regexp.Regexp{
+		regexp.MustCompile(`(?m)^ok   every_type_both_ways \(seed 1, [^)]*\)\n     simulation: this run called foreign code \(sqlite3_open_v2 1 time, .*\): the schedule of its tasks repeats, what the C code did need not$`),
+		regexp.MustCompile(`(?m)^ok   the_library_is_there \(seed 1, [^)]*\)\n     simulation: this run called foreign code \(sqlite3_libversion [0-9]+ times?\): `),
+	} {
+		if !re.MatchString(out) {
+			t.Errorf("under -sched=seed:1 the output lacks %s:\n%s", re, out)
+		}
+	}
+	out = run("strict")
+	for _, w := range []string{
+		"FAIL the_library_is_there (seed 1, ",
+		"     panic: this test called foreign code, sqlite3_libversion, under -sched=strict: ",
+		"FAIL every_type_both_ways (seed 1, ",
+		"     panic: this test called foreign code, sqlite3_open_v2, under -sched=strict: ",
+		"     rerun: deox test -sched=seed:1,strict ",
+	} {
+		if !strings.Contains(out, w) {
+			t.Errorf("under -sched=strict the output lacks %q:\n%s", w, out)
+		}
 	}
 }
 
@@ -447,5 +707,125 @@ fn main() {
 		if four[i] == three[i] {
 			t.Errorf("seeds 3 and 4 gave the same %s: %s", what, three[i])
 		}
+	}
+}
+
+// simQuicProgram is std/net/quic's echo between two hosts under the
+// simulator: a latency of 2 to 20 ms, 5 % of the datagrams lost, and a
+// partition of two seconds from 150 ms. The times it prints are the
+// virtual clock's.
+const simQuicProgram = `import "crypto/pkey"
+import "crypto/x509"
+import "io"
+import "net/quic"
+import "runtime/sim"
+import "time"
+
+fn alpn() -> List[string] {
+    let mut l = List[string]()
+    l.push("sim")
+    return l
+}
+
+fn echo(s: own quic.Stream) {
+    let mut st = s
+    let data = io.read_all(&st) or return
+    discard st.write(data)
+    st.close_write()
+}
+
+fn serve_conn(c: own quic.Conn) {
+    loop {
+        let s = c.accept_stream() or return
+        spawn echo(s)
+    }
+}
+
+fn server(leaf: own string, key: own string, ready: own chan string) {
+    let mut chain = List[x509.Certificate]()
+    chain.push(x509.parse(leaf) or panic("the certificate"))
+    let k = pkey.private_from_der(key) or panic("the key")
+    let cfg = quic.ServerConfig{ chain: chain, key: k, alpn: alpn(), params: quic.params() }
+    let l = quic.listen("0.0.0.0:4433", cfg) or panic("listen")
+    ready <- l.addr()
+    loop {
+        let c = l.accept() or return
+        spawn serve_conn(c)
+    }
+}
+
+fn client(addr: own string, root: own string, t0: int, done: own chan ()) {
+    let mut roots = x509.pool()
+    roots.add(x509.parse(root) or panic("the root"))
+    let mut cfg = quic.config(alpn())
+    cfg.name = "server.test"
+    cfg.roots = roots
+    cfg.verify_at = time.unix()
+    let c = quic.dial(addr, cfg) or panic("dial")
+    print(f"connected after {(time.now() - t0) / 1000} us")
+    for k in 0..6 {
+        let mut s = c.open_stream() or panic("a stream")
+        let mut sb = strbuf()
+        for i in 0..(10000 + 3000 * k) { sb.push_byte(u8.truncate(i * 7 + k)) }
+        let msg = sb.into_string()
+        s.write(msg) or panic("write")
+        s.close_write()
+        let back = io.read_all(&s) or panic("read")
+        assert(back == msg, "echoed whole")
+        print(f"stream {k}: {back.len()} bytes back after {(time.now() - t0) / 1000} us")
+    }
+    c.close(0, "done")
+    close(done)
+}
+
+fn main() {
+    let nw = sim.network()
+    nw.latency(2 * time.millisecond, 20 * time.millisecond)
+    nw.faults(sim.NetFaults{ reset: 0.0, partial_read: 0.0, loss: 0.05 })
+    let root_key = x509.ed25519_key("\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1a\x1b\x1c\x1d\x1e\x1f\x20") or panic("a key")
+    let root = x509.self_signed(x509.ca_template("Sim Root", 30), root_key) or panic("the root")
+    let leaf_key = x509.ed25519_key("\x21\x22\x23\x24\x25\x26\x27\x28\x29\x2a\x2b\x2c\x2d\x2e\x2f\x30\x31\x32\x33\x34\x35\x36\x37\x38\x39\x3a\x3b\x3c\x3d\x3e\x3f\x40") or panic("a key")
+    let leaf = x509.sign(x509.server_template("server.test", 30), leaf_key.public_key() or panic("public"), root, root_key) or panic("the leaf")
+    let key_der = leaf_key.private_der() or panic("der")
+    let leaf_der = leaf.der()
+    let root_der = root.der()
+    let ready = chan string(1)
+    sim.host("server", fn() { spawn server(leaf_der.copy(), key_der.copy(), ready.copy()) })
+    let addr = (<-ready) or panic("no address")
+    let done = chan ()(1)
+    let t0 = time.now()
+    sim.host("client", fn() { spawn client(addr.copy(), root_der.copy(), t0, done.copy()) })
+    time.sleep(150 * time.millisecond)
+    nw.partition("client", "server")
+    time.sleep(2 * time.second)
+    nw.heal()
+    discard <-done
+    print("done")
+}
+`
+
+// TestSimQuic runs std/net/quic under the simulator with loss, latency
+// and a partition healed (docs/quic.md, step 7): every stream comes
+// back whole, a seed run twice prints the same virtual times, and two
+// seeds print different ones.
+func TestSimQuic(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipped with -short: QUIC under the simulator")
+	}
+	bin := buildSim(t, simQuicProgram)
+	outs := map[string]string{}
+	for _, seed := range []string{"1", "2", "3"} {
+		out, err := simRun(bin, seed)
+		if err != nil || strings.Count(out, " bytes back after ") != 6 || !strings.Contains(out, "\ndone\n") {
+			t.Fatalf("DEOX_SCHED=%s: %v\n%s", seed, err, out)
+		}
+		again, err := simRun(bin, seed)
+		if err != nil || again != out {
+			t.Errorf("DEOX_SCHED=%s run twice gave two runs:\n%s\n--- and ---\n%s", seed, out, again)
+		}
+		outs[seed] = out
+	}
+	if outs["1"] == outs["2"] && outs["2"] == outs["3"] {
+		t.Errorf("three seeds gave the same run:\n%s", outs["1"])
 	}
 }

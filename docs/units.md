@@ -1,8 +1,7 @@
 # Units of measure: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 to 3 of "How it
-would be built" are done, steps 4 to 6 are not built and not decided;
-the *Done* paragraphs say what was built and how it is tested. It is
+Status: built. Steps 1 to 6 of "How it would be built" are done; the
+*Done* paragraphs say what was built and how it is tested. It is
 written to find out whether dimensions can be checked at compile time
 on deoxlang's numbers, metres apart from seconds and euros apart from
 dollars, at no cost at run time and at a bounded cost to the checker.
@@ -542,6 +541,30 @@ Each step stands alone, with its own test:
    example in examples/ written with them. Test: the example's
    selftest under both backends, and its compile time against the same
    program without units.
+
+   *Done.* std/units/si declares the seven base units, a radian, the
+   derived units with names, scales from `g` to `h` and `deg`, and
+   `g0`, `c` and `G` with their units, all `pub unit`; its tests check
+   that derived units are their definitions, that scales are rescaled,
+   and the constants. std/units has `units.name`, a `@builtin` the
+   checker folds where it is called (`unitName` in
+   internal/checker/units.go) to the unit's text as `UnitVec.String`
+   writes it, compiled as that string (`Info.Erased`) without
+   evaluating its argument; it refuses a number with no unit, a value
+   that is not a number, and an `f64[U]`, whose function has one
+   instance for every unit. `deox doc` lists a package's units,
+   `pub unit N = kg * m / s**2`, in its text and HTML (`Package.Units`
+   in internal/doc). examples/orbit.dx integrates the ISS's orbit for
+   one period and a throw at 45 degrees with a `Vec2[U: unit]`, a
+   method generic in a second unit, `mul[V: unit](k: f64[V]) ->
+   Vec2[U * V]`, rescales and `units.name`. Tested by its selftest under
+   both backends in `TestPrograms` and `TestLLVMBackend`; by
+   internal/cgen/testdata/orbit_plain.dx, the same program without
+   units, which prints the same; by `TestUnitsCompileTime`, which holds
+   the example's compile time to that of its twin, about 110 ms against
+   106 ms here; and by err/unitname.dx for the refusals. In a value,
+   `**` is a power of the number, so an exponent is written
+   `s * s` there and `s**2` in a type.
 
 ## Open questions
 

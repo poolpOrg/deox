@@ -474,7 +474,7 @@ func (p *printer) decl(d ast.Decl) {
 			return
 		}
 		variant := func(v *ast.Variant) string {
-			t := v.Name
+			t := p.attrs(v.Attrs, v.At.Line) + v.Name
 			if len(v.Fields) > 0 {
 				var fs []string
 				for _, f := range v.Fields {
@@ -640,7 +640,9 @@ func (p *printer) funcDecl(d *ast.FuncDecl, inInterface bool) string {
 
 func (p *printer) param(prm *ast.Param) string {
 	mode := ""
-	if prm.Mode != ast.Borrow {
+	if prm.Shared {
+		mode = "shared "
+	} else if prm.Mode != ast.Borrow {
 		mode = prm.Mode.String() + " "
 	}
 	if prm.Type == nil {
@@ -751,6 +753,9 @@ func (p *printer) typ(t ast.Type) string {
 		return "*" + p.typ(t.Elem)
 	case *ast.FuncType:
 		var sb strings.Builder
+		for _, a := range t.Attrs {
+			sb.WriteString(p.attr(a) + " ")
+		}
 		if t.Extern != "" {
 			fmt.Fprintf(&sb, "extern %q ", t.Extern)
 		}

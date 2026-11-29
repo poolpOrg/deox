@@ -90,6 +90,10 @@ func stdPackages(t *testing.T, root string) (tested, untested []string) {
 // checker keeps no state between checks, the C sources and the binary
 // go to a temporary directory of the run, and the tests run in their
 // own package's directory.
+// stdTestTimeout is how long one test of the standard library may run
+// in TestStdPackages and TestStdPackagesEffects.
+const stdTestTimeout = 6 * time.Minute
+
 func TestStdPackages(t *testing.T) {
 	if _, err := exec.LookPath(hostCC()); err != nil {
 		t.Skip("no C compiler")
@@ -112,8 +116,10 @@ func TestStdPackages(t *testing.T) {
 			// The time a test may take is there to end one that hangs.
 			// It was thirty seconds, which the slowest test of the
 			// library (bigint against python, eight seconds alone)
-			// went over on four cores busy with the rest of the suite.
-			res, err := Run(Options{StdRoot: root, Timeout: 3 * time.Minute}, filepath.Join(root, pkg), &out)
+			// went over on four cores busy with the rest of the suite,
+			// then three minutes, which the same test, twenty seconds
+			// alone on amd64, went over on the arm64 runner.
+			res, err := Run(Options{StdRoot: root, Timeout: stdTestTimeout}, filepath.Join(root, pkg), &out)
 			if err != nil {
 				t.Fatalf("%v\n%s", err, out.String())
 			}
@@ -322,4 +328,113 @@ func stdDirs(t *testing.T, root string) []string {
 		t.Fatalf("reading the standard library: %v", err)
 	}
 	return dirs
+}
+
+// copyStd copies the standard library under dir, with the prelude's
+// declaration of List.push given @noalloc, which it does not keep.
+func copyStd(t *testing.T, dir string) string {
+	t.Helper()
+	root := filepath.Join(dir, "std")
+	err := filepath.WalkDir("../../std", func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel("../../std", path)
+		to := filepath.Join(root, rel)
+		if d.IsDir() {
+			return os.MkdirAll(to, 0o755)
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if rel == filepath.Join("prelude", "prelude.dx") {
+			const push = "@noblock @builtin pub fn (l: mut List[T]) push(x: own T)"
+			if !strings.Contains(string(b), push) {
+				t.Fatalf("the prelude no longer declares %q", push)
+			}
+			b = []byte(strings.Replace(string(b), push, "@noalloc "+push, 1))
+		}
+		return os.WriteFile(to, b, 0o644)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
+// TestEffectsSanitizer runs testdata/effects under deox test -effects,
+// over a standard library whose List.push is wrongly declared @noalloc:
+// the checker trusts it, and the sanitizer aborts the test that pushes,
+// naming the builtin, while the one that keeps the promise passes, and a
+// failing assert, declared @noalloc, is the panic it is. Both backends.
+func TestEffectsSanitizer(t *testing.T) {
+	if _, err := exec.LookPath(hostCC()); err != nil {
+		t.Skip("no C compiler")
+	}
+	std := copyStd(t, t.TempDir())
+	backends := []string{"c"}
+	if _, err := exec.LookPath("clang"); err == nil {
+		backends = append(backends, "llvm")
+	} else {
+		t.Log("no clang: the LLVM backend is not run")
+	}
+	for _, backend := range backends {
+		var out strings.Builder
+		res, err := Run(Options{StdRoot: std, Effects: true, Backend: backend, Timeout: time.Minute}, "testdata/effects", &out)
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", backend, err, out.String())
+		}
+		if res.Passed != 2 || res.Failed != 2 {
+			t.Errorf("%s: want 2 passed, 2 failed; got %d, %d:\n%s", backend, res.Passed, res.Failed, out.String())
+		}
+		for _, want := range []string{"FAIL a_lying_builtin_aborts", "effects: List.push is @noalloc, but it allocates", "ok   an_honest_one_runs",
+			"FAIL a_failing_assert_is_a_panic", "panic: a plain failure", "ok   a_declared_c_function_runs"} {
+			if !strings.Contains(out.String(), want) {
+				t.Errorf("%s: output lacks %q:\n%s", backend, want, out.String())
+			}
+		}
+		if strings.Contains(out.String(), "assert is @noalloc") {
+			t.Errorf("%s: a failing assert is reported as breaking its effect:\n%s", backend, out.String())
+		}
+	}
+}
+
+// TestStdPackagesEffects runs the standard library's tests under the
+// sanitizer: no builtin of it breaks what it declares on the paths its
+// tests take. Every package under the C backend; under the LLVM backend
+// the packages that declare effects.
+func TestStdPackagesEffects(t *testing.T) {
+	if _, err := exec.LookPath(hostCC()); err != nil {
+		t.Skip("no C compiler")
+	}
+	if testing.Short() {
+		t.Skip("-short: the library's tests a second time, under the sanitizer of the effects")
+	}
+	const root = "../../std"
+	tested, _ := stdPackages(t, root)
+	declares := map[string]bool{"prelude": true, "math": true, "strings": true, "encoding/binary": true, "sync": true, "atomic": true}
+	_, err := exec.LookPath("clang")
+	for _, pkg := range tested {
+		backends := []string{"c"}
+		if declares[pkg] && err == nil {
+			backends = append(backends, "llvm")
+		}
+		for _, backend := range backends {
+			t.Run(backend+"/"+pkg, func(t *testing.T) {
+				if libs := needsLibrary[pkg]; len(libs) > 0 && !haveLibraries(libs) {
+					t.Skipf("std/%s binds a library of the system and this machine has no lib%s to link", pkg, strings.Join(libs, " and lib"))
+				}
+				t.Parallel()
+				var out strings.Builder
+				res, err := Run(Options{StdRoot: root, Effects: true, Backend: backend, Timeout: stdTestTimeout}, filepath.Join(root, pkg), &out)
+				if err != nil {
+					t.Fatalf("%v\n%s", err, out.String())
+				}
+				if res.Failed != 0 || res.Passed == 0 {
+					t.Errorf("%d passed, %d failed:\n%s", res.Passed, res.Failed, out.String())
+				}
+			})
+		}
+	}
 }

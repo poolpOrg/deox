@@ -9,7 +9,7 @@
 //	deox build PATH                  compile the package at PATH to an executable (-o NAME; -g for a debugger; -profile for exact profiles)
 //	                                 check, emit and build take -target OS/ARCH to work for another platform
 //	deox run PATH [ARG...]           build the package at PATH into the cache and run it with the arguments
-//	deox repl                        read declarations, statements and expressions one input at a time, check each and show its type
+//	deox repl [-json]                read declarations, statements and expressions one input at a time, run each and show its value and type
 //	deox test DIR                    build the test binary of the package at DIR and run its @test functions; DIR/... for every package below DIR
 //	                                 -cover reports the share of the package's statements the tests ran,
 //	                                 -coverprofile=FILE writes the profile, -coverpkg=PATH,... instruments other packages
@@ -61,6 +61,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -94,10 +95,13 @@ func check(name string, src []byte) *checker.Info {
 	var info *checker.Info
 	var errs []*checker.Error
 	if src == nil {
-		info, errs = checker.CheckDir(checker.Config{StdRoot: stdRoot(), Target: tgt}, name)
+		// A package of a standard library source tree is checked
+		// against that tree, whose @builtin declarations are its own.
+		info, errs = checker.CheckDir(checker.Config{StdRoot: stdRootFor(name), Target: tgt}, name)
 	} else {
 		info, errs = checker.Check(checker.Config{StdRoot: stdRoot(), Target: tgt}, name, src)
 	}
+	printWarnings(info)
 	for _, e := range errs {
 		fmt.Fprintln(os.Stderr, e)
 	}
@@ -106,6 +110,17 @@ func check(name string, src []byte) *checker.Info {
 		os.Exit(1)
 	}
 	return info
+}
+
+// printWarnings prints what the checker warned of, which fails nothing
+// (SPEC §10, Warnings).
+func printWarnings(info *checker.Info) {
+	if info == nil {
+		return
+	}
+	for _, w := range info.Warnings {
+		fmt.Fprintf(os.Stderr, "%s:%s: warning: %s\n", w.File, w.Pos, w.Msg)
+	}
 }
 
 // generate checks the package at name and returns the whole program as
@@ -242,6 +257,10 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 		fmt.Fprintln(os.Stderr, "the LLVM backend does not build for Windows: its IR passes arguments as the System V convention does; build with the C backend (drop -backend=llvm)")
 		os.Exit(2)
 	}
+	if backend == "llvm" && tgt.PointerBits() == 32 {
+		fmt.Fprintf(os.Stderr, "the LLVM backend does not build for %s: its IR lays memory out with 64-bit pointers (docs/targets.md); build with the C backend (drop -backend=llvm)\n", tgt)
+		os.Exit(2)
+	}
 	info := check(name, src)
 	lastInfo = info
 	if library {
@@ -358,6 +377,9 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 	if err := tc.preflight(dir); err != nil {
 		fatal(err)
 	}
+	if ll != "" {
+		tc = tc.withCCHeaders()
+	}
 	cc := tc.cc[0]
 	if !debug && !profile && tc.needsFramePointers() {
 		// Where a panic has nothing but the frame-pointer chain to find
@@ -440,7 +462,7 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 		cflags = append(hf, cflags...)
 		hardLD = tc.target.HardenLDFlags()
 	}
-	if shared && tc.target.Resolve().OS != "darwin" && !slices.Contains(cflags, "-fPIC") {
+	if shared && !tc.target.IsOS("darwin") && !slices.Contains(cflags, "-fPIC") {
 		// Every object of a shared library is position-independent,
 		// the runtime's too, hardened or not; on Darwin all code is.
 		cflags = append([]string{"-fPIC"}, cflags...)
@@ -541,9 +563,10 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 	// it is optimised, so that a call from the IR into a bridge, a
 	// map's get or a string's hash, can be inlined as it is within the
 	// C backend's unit. Should clang not take the C so (flags of
-	// another compiler in $DEOX_CFLAGS), the unit is an object of its
-	// own, as before.
-	whole := ll != "" && !debug && len(units) == 1
+	// another compiler in $DEOX_CFLAGS), or should it be older than
+	// clang 17, which ignores the bitcode given an IR file, the unit is
+	// an object of its own, as before.
+	whole := ll != "" && !debug && len(units) == 1 && linksBitcode(tc)
 	wholeBC := ""
 	compileUnit := func(i int) {
 		u := units[i]
@@ -803,7 +826,7 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 // map names the objects from the cache's directory (machlink.go), so
 // dsymutil is told where that is.
 func debugBundle(tc toolchain, out, cache string, debug bool) {
-	if !debug || tc.cross || tc.target.OS != "darwin" {
+	if !debug || tc.cross || !tc.target.IsOS("darwin") {
 		return
 	}
 	if _, err := exec.LookPath("dsymutil"); err != nil {
@@ -1095,6 +1118,34 @@ func unitBitcode(tc toolchain, flags []string, dir, cache, h, c string) string {
 	return bc
 }
 
+// linksBitcode reports whether the IR's clang links -mlink-bitcode-file
+// into a module it reads from an IR file: clang 17 does, 16 and earlier
+// ignore it and leave the unit's functions undefined. A version it does
+// not recognise is taken to.
+func linksBitcode(tc toolchain) bool {
+	out, err := exec.Command(tc.ir[0], append(append([]string{}, tc.ir[1:]...), "--version")...).Output()
+	if err != nil {
+		return true
+	}
+	return clangLinksBitcode(string(out))
+}
+
+// clangLinksBitcode reads clang's --version: LLVM 17, or Apple clang 16,
+// which is LLVM 17, or later.
+func clangLinksBitcode(version string) bool {
+	m := clangVersion.FindStringSubmatch(version)
+	if m == nil {
+		return true
+	}
+	major, _ := strconv.Atoi(m[2])
+	if m[1] != "" {
+		return major >= 16
+	}
+	return major >= 17
+}
+
+var clangVersion = regexp.MustCompile(`(Apple )?clang version (\d+)\.`)
+
 // compileJobs is how many compilers a build runs at once: -j, else
 // $DEOX_JOBS, else the number of processors.
 func compileJobs() int {
@@ -1377,8 +1428,8 @@ func main() {
 		case "test":
 			// A test is run, not only built, and this machine runs only
 			// its own programs.
-			if !tgt.IsHost() && !tgt.IsWasm() && tgt.Resolve().OS != "android" {
-				fmt.Fprintf(os.Stderr, "deox test builds the tests and runs them, so its target can only be this machine (%s), wasi/wasm32, under wasmtime, or android, through adb, not %s; run the tests on the target, or check that they compile with `deox check -target %s`\n", target.Host(), tgt, tgt)
+			if !tgt.IsHost() && !tgt.IsWasm() && tgt.Resolve().OS != "android" && tgt.Resolve().OS != "iossimulator" {
+				fmt.Fprintf(os.Stderr, "deox test builds the tests and runs them, so its target can only be this machine (%s), wasi/wasm32, under wasmtime, android, through adb, or iossimulator, through simctl, not %s; run the tests on the target, or check that they compile with `deox check -target %s`\n", target.Host(), tgt, tgt)
 				os.Exit(2)
 			}
 		default:
@@ -1406,7 +1457,7 @@ func main() {
 			fmt.Fprintln(os.Stderr, "deox test: -fuzz fuzzes one function of one package; name its directory, not a tree")
 			os.Exit(2)
 		}
-		os.Exit(testTree(root, pkgJobs, verbose, bench, mode, flags.sched, cov, os.Stdout, os.Stderr))
+		os.Exit(testTree(root, pkgJobs, verbose, bench, timing{on: flags.ct, time: flags.ctTime}, mode, flags.sched, cov, os.Stdout, os.Stderr))
 	}
 	var st os.FileInfo
 	st, err = os.Stat(name)
@@ -1439,11 +1490,11 @@ func main() {
 		}
 		opts := testrun.Options{StdRoot: stdRootFor(name), CC: os.Getenv("CC"), CFlags: strings.Fields(os.Getenv("DEOX_CFLAGS")), Verbose: verbose, Bench: bench,
 			Backend: backend, Clang: os.Getenv("DEOX_CLANG"), Mode: mode,
-			Fuzz: flags.fuzz, FuzzTime: flags.fuzzTime, CT: flags.ct, CTTime: flags.ctTime, FuzzCache: filepath.Join(cacheDir(), "fuzz"), Sched: flags.schedSeeds}
+			Fuzz: flags.fuzz, FuzzTime: flags.fuzzTime, CT: flags.ct, CTTime: flags.ctTime, FuzzCache: filepath.Join(cacheDir(), "fuzz"), Sched: flags.schedSeeds, SchedStrict: flags.schedStrict, Effects: flags.effects}
 		if tgt.IsWasm() {
 			opts.Target, opts.Sysroot = tgt, sysroot
 		}
-		if tgt.Resolve().OS == "android" {
+		if o := tgt.Resolve().OS; o == "android" || o == "iossimulator" {
 			tc := selectToolchain(tgt, sysroot, hostEnv())
 			dir, err := os.MkdirTemp("", "deox-probe-")
 			if err != nil {
@@ -1497,19 +1548,7 @@ func main() {
 			os.Exit(1)
 		}
 	case "check":
-		var errs []*checker.Error
-		if src == nil {
-			_, errs = checker.CheckDir(checker.Config{StdRoot: stdRoot(), Target: tgt}, name)
-		} else {
-			_, errs = checker.Check(checker.Config{StdRoot: stdRoot(), Target: tgt}, name, src)
-		}
-		for _, e := range errs {
-			fmt.Fprintln(os.Stderr, e)
-		}
-		if len(errs) > 0 {
-			fmt.Fprintf(os.Stderr, "%d error(s)\n", len(errs))
-			os.Exit(1)
-		}
+		check(name, src)
 		fmt.Println("ok")
 	case "emit":
 		if backend == "llvm" {

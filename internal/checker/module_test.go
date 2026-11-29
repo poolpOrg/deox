@@ -141,6 +141,12 @@ func TestStdInternal(t *testing.T) {
 	if len(errs) == 0 || !strings.Contains(errs[0].Msg, "packages under internal are importable only from the standard library's own packages") {
 		t.Fatalf("a program importing internal/probe: %v, want the internal rule", errs)
 	}
+	// The library named by a relative root, as testrun's tests name it,
+	// against its packages' absolute directories: a test file of
+	// chacha20poly1305 imports internal/ct.
+	if _, errs := CheckDir(Config{StdRoot: stdRoot, Test: true}, filepath.Join(stdRoot, "crypto", "chacha20poly1305")); len(errs) != 0 {
+		t.Fatalf("a std test importing internal/ct under a relative root: %v, want no errors", errs)
+	}
 }
 
 // TestPrivateMethods checks that a method without pub is called only in

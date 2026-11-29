@@ -9,7 +9,7 @@
 //   unsafe { dev.run_spirv(&code[0], code.len(), "main", 4, xs.binding(), ys.binding())? }
 //   print(f"{ys.read()?.len()}")
 //
-// A kernel is a function marked @kernel, which run calls once an
+// A kernel is a function marked `@kernel`, which run calls once an
 // invocation, with the invocation's index first (SPEC §6.5):
 //
 //   @kernel fn saxpy(i: size, a: f32, xs: []f32, ys: mut []f32) {
@@ -103,6 +103,11 @@ struct Core {
     // Whether the device computes on 64-bit integers, which a
     // kernel's index is (shaderInt64, enabled when it does).
     int64: bool
+    // Whether it computes on f64s (shaderFloat64, enabled when it
+    // does), and whether the program accepted that its floats may
+    // flush a subnormal to zero (open_flushing).
+    float64: bool
+    flushing: bool
 }
 
 fn (c: own Core) drop() {
@@ -128,7 +133,7 @@ struct Candidate {
 // A Core of an instance and nothing else yet.
 fn core_of(inst: *mut VkInstance_T) -> Core {
     unsafe {
-        return Core{ instance: inst, phys: nil, device: nil, queue: nil, family: 0, name: "", memory: VkPhysicalDeviceMemoryProperties(), allocated: 0, int64: false }
+        return Core{ instance: inst, phys: nil, device: nil, queue: nil, family: 0, name: "", memory: VkPhysicalDeviceMemoryProperties(), allocated: 0, int64: false, float64: false, flushing: false }
     }
 }
 
@@ -144,6 +149,10 @@ fn instance() -> Result[*mut VkInstance_T, Error] {
             engineVersion: 0,
             apiVersion: (1 << 22) | (1 << 12),  // VK_API_VERSION_1_1
         }
+        // A loader that knows of portability drivers (MoltenVK) lists
+        // them only when asked to.
+        let portable = ffi.to_cstring("VK_KHR_portability_enumeration")
+        let mut names: [1]*ffi.c_char = [portable.ptr()]
         let mut ici = VkInstanceCreateInfo{
             sType: VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO,
             pNext: nil,
@@ -154,12 +163,57 @@ fn instance() -> Result[*mut VkInstance_T, Error] {
             enabledExtensionCount: 0,
             ppEnabledExtensionNames: nil,
         }
+        if offered(instance_extensions()[..], "VK_KHR_portability_enumeration") {
+            ici.flags = VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR
+            ici.enabledExtensionCount = 1
+            ici.ppEnabledExtensionNames = &names[0]
+        }
         let mut raw: *mut VkInstance_T = nil
         let r = vkCreateInstance(&ici, nil, &raw)
         if r == VK_ERROR_INCOMPATIBLE_DRIVER || r == VK_ERROR_INITIALIZATION_FAILED { return Err(Error.NoDriver) }
         if r != VK_SUCCESS { return Err(failed("vkCreateInstance", r)) }
         return Ok(raw)
     }
+}
+
+// The extensions the loader offers an instance, or none when it does not
+// say.
+fn instance_extensions() -> List[VkExtensionProperties] {
+    let mut out = List[VkExtensionProperties]()
+    unsafe {
+        let mut n: u32 = 0
+        if vkEnumerateInstanceExtensionProperties(nil, &n, nil) != VK_SUCCESS || n == 0 { return out }
+        for _ in 0..n { out.push(VkExtensionProperties()) }
+        let r = vkEnumerateInstanceExtensionProperties(nil, &n, &out[0])
+        if r != VK_SUCCESS && r != VK_INCOMPLETE { return List[VkExtensionProperties]() }
+        while out.len() > n as size { discard out.pop() }
+    }
+    return out
+}
+
+// The extensions a physical device offers, or none when it does not say.
+fn device_extensions(phys: *mut VkPhysicalDevice_T) -> List[VkExtensionProperties] {
+    let mut out = List[VkExtensionProperties]()
+    unsafe {
+        let mut n: u32 = 0
+        if vkEnumerateDeviceExtensionProperties(phys, nil, &n, nil) != VK_SUCCESS || n == 0 { return out }
+        for _ in 0..n { out.push(VkExtensionProperties()) }
+        let r = vkEnumerateDeviceExtensionProperties(phys, nil, &n, &out[0])
+        if r != VK_SUCCESS && r != VK_INCOMPLETE { return List[VkExtensionProperties]() }
+        while out.len() > n as size { discard out.pop() }
+    }
+    return out
+}
+
+// Whether name is among the extensions props.
+fn offered(props: []VkExtensionProperties, name: string) -> bool {
+    for k in 0..props.len() {
+        let mut e = props[k]
+        unsafe {
+            if ffi.from_cstring(&e.extensionName[0]) == name { return true }
+        }
+    }
+    return false
 }
 
 // The physical devices of an instance, each with its first queue family
@@ -240,6 +294,18 @@ pub fn open() -> Result[Device, Error] {
     return open_device(None)
 }
 
+/// The device open takes, for kernels that compute on floats, which
+/// accepts that it may flush a subnormal float to zero, in an operand
+/// or a result, as many GPUs do, Mesa's lavapipe among them: SPEC §4.3
+/// gives a float one result on every target, and a subnormal is where
+/// such a device's differs. Without it a Vulkan device runs no float
+/// kernel (docs/gpu.md).
+pub fn open_flushing() -> Result[Device, Error] {
+    let d = open_device(None)?
+    d.core.flushing = true
+    return Ok(d)
+}
+
 /// The device of that name, as devices() lists it.
 pub fn open_named(name: string) -> Result[Device, Error] {
     return open_device(Some(name.copy()))
@@ -267,6 +333,12 @@ fn open_device(name: Option[string]) -> Result[Device, Error] {
         let mut want = VkPhysicalDeviceFeatures()
         want.shaderInt64 = have.shaderInt64
         core.int64 = have.shaderInt64 != 0
+        want.shaderFloat64 = have.shaderFloat64
+        core.float64 = have.shaderFloat64 != 0
+        // A portability driver's device (MoltenVK's) is created with
+        // the extension that says the program knows it is one.
+        let subset = ffi.to_cstring("VK_KHR_portability_subset")
+        let mut exts: [1]*ffi.c_char = [subset.ptr()]
         let mut dci = VkDeviceCreateInfo{
             sType: VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
             pNext: nil,
@@ -278,6 +350,10 @@ fn open_device(name: Option[string]) -> Result[Device, Error] {
             enabledExtensionCount: 0,
             ppEnabledExtensionNames: nil,
             pEnabledFeatures: &want,
+        }
+        if offered(device_extensions(core.phys)[..], "VK_KHR_portability_subset") {
+            dci.enabledExtensionCount = 1
+            dci.ppEnabledExtensionNames = &exts[0]
         }
         let r = vkCreateDevice(core.phys, &dci, nil, &core.device)
         if r != VK_SUCCESS { return Err(failed("vkCreateDevice", r)) }
@@ -306,19 +382,28 @@ fn (d: Device) is_cpu() -> bool {
 
 // What run does on a Vulkan device with a kernel the compiler wrote
 // SPIR-V for (internal/gpugen): the module's words, the bytes of the
-// argument buffer, n invocations of 64 a workgroup, the kernel's
-// buffers, and the message of each of its checks. The status buffer is
+// argument buffer, n invocations in workgroups of local (64 when the
+// kernel names none, as 0 says), the kernel's buffers, and the
+// message of each of its checks. The status buffer is
 // binding 0 and the arguments binding 1; when a check failed, its site
 // and the invocation are in the status, and the program panics with
 // them, as the check would have on the processor.
-fn (d: Device) kernel_dispatch(code: *u32, words: size, args: *u8, nargs: size, n: size, buffers: []Binding, sites: []string) -> Result[(), Error] {
+fn (d: Device) kernel_dispatch(code: *u32, words: size, args: *u8, nargs: size, n: size, buffers: []Binding, sites: []string, floats: bool, float64: bool, local: size) -> Result[(), Error] {
+    if floats && !d.core.flushing {
+        return Err(Error.Unsupported(why: "a kernel on floats runs on a device opened with gpu.open_flushing(), which accepts that the device may flush a subnormal float to zero; gpu.cpu() runs it as the processor does"))
+    }
+    if float64 && !d.core.float64 {
+        return Err(Error.Unsupported(why: f"{d.core.name} has no f64s (shaderFloat64): compute in f32, or run the kernel on gpu.cpu()"))
+    }
     if !d.core.int64 {
         return Err(Error.Unsupported(why: f"{d.core.name} has no 64-bit integers (shaderInt64), and a kernel's index is a size: run it on gpu.cpu()"))
     }
+    if local > 0 && n % local != 0 { return d.kernel_uneven(n, local) }
     if n == 0 { return Ok(()) }
-    let groups = (n + 63) / 64
+    let group: size = if local > 0 { local } else { 64 }
+    let groups = (n + group - 1) / group
     if groups > 65535 {
-        return Err(Error.Unsupported(why: f"{n} invocations are more than the 65535 workgroups of 64 a device is sure to run: split the dispatch"))
+        return Err(Error.Unsupported(why: f"{n} invocations are more than the 65535 workgroups of {group} a device is sure to run: split the dispatch"))
     }
     let status = d.zeroed[u32](4)?
     let argbuf = d.zeroed[u8](nargs)?
@@ -340,13 +425,19 @@ fn (d: Device) kernel_dispatch(code: *u32, words: size, args: *u8, nargs: size, 
     return Ok(())
 }
 
+// What run does with a `@kernel(workgroup: local)` given n invocations
+// that do not make whole groups.
+fn (d: Device) kernel_uneven(n: size, local: size) -> Result[(), Error] {
+    return Err(Error.Unsupported(why: f"run's kernel runs in workgroups of {local}, and {n} invocations are not a whole number of them: round n up to a multiple of {local}, and have the invocations past the end do nothing but reach the barriers"))
+}
+
 // What run does on a Vulkan device with a kernel the compiler cannot
 // write SPIR-V for yet: why not.
 fn (d: Device) kernel_unsupported(why: string) -> Result[(), Error] {
     return Err(Error.Unsupported(why: why.copy()))
 }
 
-/// Runs kernel, a function marked @kernel, n times, each invocation
+/// Runs kernel, a function marked `@kernel`, n times, each invocation
 /// with its index first, and waits for the last. The arguments after n
 /// are the kernel's after the index: a number, a bool or a @c struct
 /// as itself, a []T parameter a Buffer[T], a mut []T one &b of a
@@ -728,6 +819,18 @@ pub fn (d: Device) run_spirv(code: *u32, words: size, entry: string, groups: u32
 // the instruction does. On gpu.cpu() the invocations run one after
 // another, and these are the plain operations.
 
+// ---------------------------------------------------------------------
+// The device's own float operations
+
+/// a / b as the device divides: on a Vulkan device within the 2.5 ULP
+/// Vulkan allows, faster than a kernel's /, which is correctly rounded
+/// there; on the processor, a / b. T is f32 or f64.
+@noalloc @nopanic @noblock @builtin pub fn fast_div[T: float](a: T, b: T) -> T
+/// The square root of x as the device takes it: on a Vulkan device
+/// what its driver makes it, faster than math.sqrt, which is correctly
+/// rounded there; on the processor, math.sqrt(x). T is f32 or f64.
+@noalloc @nopanic @noblock @builtin pub fn fast_sqrt[T: float](x: T) -> T
+
 /// Adds v to xs[k]; what xs[k] was.
 @noalloc @noblock @builtin pub fn atomic_add[T: numeric](xs: mut []T, k: size, v: T) -> T
 /// Subtracts v from xs[k]; what xs[k] was.
@@ -748,3 +851,25 @@ pub fn (d: Device) run_spirv(code: *u32, words: size, entry: string, groups: u32
 @noalloc @noblock @builtin pub fn atomic_load[T: numeric](xs: mut []T, k: size) -> T
 /// v into xs[k].
 @noalloc @noblock @builtin pub fn atomic_store[T: numeric](xs: mut []T, k: size, v: T)
+
+// ---------------------------------------------------------------------
+// Workgroups
+
+// A `@kernel(workgroup: N)` runs its invocations in groups of N, which n
+// is a multiple of: invocation i is the (i % N)-th of the group i / N.
+// A parameter tile: shared [N]T is the group's memory, zero when the
+// group starts, which run takes no argument for. Between two barriers
+// an invocation writes it only at tile[gpu.local_index()], and reads
+// any element. These are called in the kernel's own body (SPEC §6.5).
+
+/// The invocation's place in its group: from 0 to N - 1.
+@noalloc @nopanic @noblock @builtin pub fn local_index() -> size
+/// The group's number: from 0 to n / N - 1.
+@noalloc @nopanic @noblock @builtin pub fn group_index() -> size
+/// Waits until every invocation of the group is here, and makes what
+/// each wrote to its shared parameters before it visible to all after
+/// it. Every invocation reaches each barrier: one is written at the
+/// top level of the kernel, or in for loops over ranges of the group's
+/// own bounds. On gpu.cpu() the group's invocations run as tasks, each
+/// to the barrier, then each on to the next.
+@noalloc @nopanic @builtin pub fn barrier()

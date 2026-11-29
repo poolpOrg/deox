@@ -1,0 +1,141 @@
+// Keccak-f[1600] on ARMv8.2's SHA3 instructions (docs/hwcrypto.md,
+// step 7), as Linux's sha3-ce-core.S has it: each lane in lane 0 of a
+// vector of its own, the column parities two EOR3 each, theta's D by
+// RAX1, theta, rho and pi in one XAR a lane, and chi in one BCAX a lane.
+// The round is the portable keccak's, generated from it, lane for lane.
+import "internal/cpu"
+
+// keccak applies Keccak-f[1600] to the state, with the CPU's
+// instructions where it has them.
+fn keccak(a: mut [25]Secret[u64]) {
+    if cpu.sha3() {
+        keccak_ce(&a, round_constants)
+    } else {
+        keccak_portable(&a)
+    }
+}
+
+// Lane i of the state in lane 0 of a vector. A vector holds no secrets
+// yet (docs/secrets.md, open questions): the lanes leave the secrets
+// here, where they enter the instructions, and go back into them at the
+// end of keccak_ce.
+fn lane(a: [25]Secret[u64], i: size) -> Simd[u64, 2] {
+    return [declassify(a[i]), 0]
+}
+
+@cpu("sha3") fn keccak_ce(a: mut [25]Secret[u64], rc: [24]u64) {
+    let mut a0 = lane(a, 0)
+    let mut a1 = lane(a, 1)
+    let mut a2 = lane(a, 2)
+    let mut a3 = lane(a, 3)
+    let mut a4 = lane(a, 4)
+    let mut a5 = lane(a, 5)
+    let mut a6 = lane(a, 6)
+    let mut a7 = lane(a, 7)
+    let mut a8 = lane(a, 8)
+    let mut a9 = lane(a, 9)
+    let mut a10 = lane(a, 10)
+    let mut a11 = lane(a, 11)
+    let mut a12 = lane(a, 12)
+    let mut a13 = lane(a, 13)
+    let mut a14 = lane(a, 14)
+    let mut a15 = lane(a, 15)
+    let mut a16 = lane(a, 16)
+    let mut a17 = lane(a, 17)
+    let mut a18 = lane(a, 18)
+    let mut a19 = lane(a, 19)
+    let mut a20 = lane(a, 20)
+    let mut a21 = lane(a, 21)
+    let mut a22 = lane(a, 22)
+    let mut a23 = lane(a, 23)
+    let mut a24 = lane(a, 24)
+    for r in 0..24 as size {
+        let c0 = cpu.eor3(cpu.eor3(a0, a5, a10), a15, a20)
+        let c1 = cpu.eor3(cpu.eor3(a1, a6, a11), a16, a21)
+        let c2 = cpu.eor3(cpu.eor3(a2, a7, a12), a17, a22)
+        let c3 = cpu.eor3(cpu.eor3(a3, a8, a13), a18, a23)
+        let c4 = cpu.eor3(cpu.eor3(a4, a9, a14), a19, a24)
+        let d0 = cpu.rax1(c4, c1)
+        let d1 = cpu.rax1(c0, c2)
+        let d2 = cpu.rax1(c1, c3)
+        let d3 = cpu.rax1(c2, c4)
+        let d4 = cpu.rax1(c3, c0)
+        let b0 = a0 ^ d0
+        let b1 = cpu.xar(a6, d1, 20)
+        let b2 = cpu.xar(a12, d2, 21)
+        let b3 = cpu.xar(a18, d3, 43)
+        let b4 = cpu.xar(a24, d4, 50)
+        let b5 = cpu.xar(a3, d3, 36)
+        let b6 = cpu.xar(a9, d4, 44)
+        let b7 = cpu.xar(a10, d0, 61)
+        let b8 = cpu.xar(a16, d1, 19)
+        let b9 = cpu.xar(a22, d2, 3)
+        let b10 = cpu.xar(a1, d1, 63)
+        let b11 = cpu.xar(a7, d2, 58)
+        let b12 = cpu.xar(a13, d3, 39)
+        let b13 = cpu.xar(a19, d4, 56)
+        let b14 = cpu.xar(a20, d0, 46)
+        let b15 = cpu.xar(a4, d4, 37)
+        let b16 = cpu.xar(a5, d0, 28)
+        let b17 = cpu.xar(a11, d1, 54)
+        let b18 = cpu.xar(a17, d2, 49)
+        let b19 = cpu.xar(a23, d3, 8)
+        let b20 = cpu.xar(a2, d2, 2)
+        let b21 = cpu.xar(a8, d3, 9)
+        let b22 = cpu.xar(a14, d4, 25)
+        let b23 = cpu.xar(a15, d0, 23)
+        let b24 = cpu.xar(a21, d1, 62)
+        a0 = cpu.bcax(b0, b2, b1)
+        a1 = cpu.bcax(b1, b3, b2)
+        a2 = cpu.bcax(b2, b4, b3)
+        a3 = cpu.bcax(b3, b0, b4)
+        a4 = cpu.bcax(b4, b1, b0)
+        a5 = cpu.bcax(b5, b7, b6)
+        a6 = cpu.bcax(b6, b8, b7)
+        a7 = cpu.bcax(b7, b9, b8)
+        a8 = cpu.bcax(b8, b5, b9)
+        a9 = cpu.bcax(b9, b6, b5)
+        a10 = cpu.bcax(b10, b12, b11)
+        a11 = cpu.bcax(b11, b13, b12)
+        a12 = cpu.bcax(b12, b14, b13)
+        a13 = cpu.bcax(b13, b10, b14)
+        a14 = cpu.bcax(b14, b11, b10)
+        a15 = cpu.bcax(b15, b17, b16)
+        a16 = cpu.bcax(b16, b18, b17)
+        a17 = cpu.bcax(b17, b19, b18)
+        a18 = cpu.bcax(b18, b15, b19)
+        a19 = cpu.bcax(b19, b16, b15)
+        a20 = cpu.bcax(b20, b22, b21)
+        a21 = cpu.bcax(b21, b23, b22)
+        a22 = cpu.bcax(b22, b24, b23)
+        a23 = cpu.bcax(b23, b20, b24)
+        a24 = cpu.bcax(b24, b21, b20)
+        let k: Simd[u64, 2] = [rc[r], 0]
+        a0 = a0 ^ k
+    }
+    a[0] = a0[0]
+    a[1] = a1[0]
+    a[2] = a2[0]
+    a[3] = a3[0]
+    a[4] = a4[0]
+    a[5] = a5[0]
+    a[6] = a6[0]
+    a[7] = a7[0]
+    a[8] = a8[0]
+    a[9] = a9[0]
+    a[10] = a10[0]
+    a[11] = a11[0]
+    a[12] = a12[0]
+    a[13] = a13[0]
+    a[14] = a14[0]
+    a[15] = a15[0]
+    a[16] = a16[0]
+    a[17] = a17[0]
+    a[18] = a18[0]
+    a[19] = a19[0]
+    a[20] = a20[0]
+    a[21] = a21[0]
+    a[22] = a22[0]
+    a[23] = a23[0]
+    a[24] = a24[0]
+}

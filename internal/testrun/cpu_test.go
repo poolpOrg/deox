@@ -3,6 +3,7 @@ package testrun
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -135,5 +136,56 @@ func TestCpuWord(t *testing.T) {
 				t.Errorf("the output lacks %q:\n%s", c.stderr, out.String())
 			}
 		})
+	}
+}
+
+// cpuKernels are the packages with kernels on the CPU's instructions,
+// and the DEOX_CPU masks their tests run under: as the machine has
+// them, and with each feature the package chooses by taken away, so
+// that on a machine with the instructions both paths run on the same
+// vectors (docs/hwcrypto.md, "Testing both paths").
+var cpuKernels = []struct {
+	pkg   string
+	masks []string
+}{
+	{"crypto/sha256", []string{"", "-sha2", "none"}},
+	{"crypto/sha1", []string{"", "-sha1", "none"}},
+	{"crypto/sha512", []string{"", "-sha512", "none"}},
+	{"crypto/sha3", []string{"", "-sha3", "none"}},
+	{"crypto/aes", []string{"", "-aes", "none"}},
+	{"crypto/aesgcm", []string{"", "-aes", "-clmul", "-aes,-clmul"}},
+}
+
+// TestCpuKernels runs each package of cpuKernels under each of its
+// masks.
+func TestCpuKernels(t *testing.T) {
+	if testing.Short() {
+		t.Skip("the std packages run in the long tests")
+	}
+	if _, err := exec.LookPath(hostCC()); err != nil {
+		t.Skip("no C compiler")
+	}
+	t.Setenv("CC", hostCC())
+	t.Setenv("DEOX_TCC", "")
+	for _, k := range cpuKernels {
+		for _, mask := range k.masks {
+			t.Run(k.pkg+"/DEOX_CPU="+mask, func(t *testing.T) {
+				t.Setenv("DEOX_CPU", mask)
+				var out strings.Builder
+				// Absolute, so that the package is seen to be std's and
+				// may import internal/cpu.
+				std, err := filepath.Abs("../../std")
+				if err != nil {
+					t.Fatal(err)
+				}
+				res, err := Run(Options{StdRoot: std, Timeout: 5 * time.Minute}, filepath.Join(std, k.pkg), &out)
+				if err != nil {
+					t.Fatalf("%v\n%s", err, out.String())
+				}
+				if res.Failed != 0 || res.Passed == 0 {
+					t.Errorf("%d passed, %d failed:\n%s", res.Passed, res.Failed, out.String())
+				}
+			})
+		}
 	}
 }

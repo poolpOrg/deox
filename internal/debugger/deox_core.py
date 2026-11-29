@@ -255,13 +255,32 @@ def deox_date(year, month, day, hour, minute, second, nanos, offset):
     return out + "%s%02d:%02d" % (sign, offset // 3600, offset % 3600 // 60)
 
 
+def deox_half(bits, brain):
+    """The number a 16-bit float's bits hold, an f16's or a bf16's
+    (docs/f16.md): DWARF calls both a float of 16 bits, and a debugger
+    reads one as IEEE 754's half."""
+    bits &= 0xFFFF
+    if brain:
+        return struct.unpack("<f", struct.pack("<I", bits << 16))[0]
+    return struct.unpack("<e", struct.pack("<H", bits))[0]
+
+
+def deox_float_text(x):
+    """A float as the source prints one, f"{x}": six digits, as %g."""
+    return "%g" % x
+
+
+DEOX_HALVES = {"dx_f16": False, "dx_bf16": True, "f16": False, "bf16": True}
+
+
 class DeoxFormatter(object):
     """Writes values as the source would. A value is an adapter object
     with: type_name() (the C typedef or struct name, None for a pointer or
     a plain C type), is_pointer(), pointee_name(), is_null(), address(),
     deref(), location() (where the value lies), field(name),
     has_field(name), field_names(), index(i) (the i-th element after a
-    pointer or of an array), to_int(), native() (the
+    pointer or of an array), to_int(), bits16() (the two bytes of a
+    16-bit float, as an integer), native() (the
     debugger's own text), cast_pointer(struct_name), read(addr, n) and
     symbol_at(addr)."""
 
@@ -278,7 +297,7 @@ class DeoxFormatter(object):
     def handles(self, v):
         """Whether this formatter has anything to say about v."""
         name = v.type_name()
-        if name in ("dx_string", "dx_rune", "dx_unit_", "dx_u8", "dx_i8"):
+        if name in ("dx_string", "dx_rune", "dx_unit_", "dx_u8", "dx_i8") or name in DEOX_HALVES:
             return True
         if name and name in self.info.types:
             return True
@@ -306,6 +325,11 @@ class DeoxFormatter(object):
         if name in ("dx_u8", "dx_i8"):
             # A number, which C's debug information calls a character.
             return str(v.to_int())
+        if name in DEOX_HALVES:
+            # The C backend's struct of the bits, or the LLVM backend's
+            # float of 16 bits, which may be a bf16.
+            bits = v.field("bits").to_int() if v.has_field("bits") else v.bits16()
+            return deox_float_text(deox_half(bits, DEOX_HALVES[name]))
         d = self.info.types.get(name) if name else None
         if d is None:
             if v.is_pointer():

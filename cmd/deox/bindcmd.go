@@ -14,7 +14,7 @@ import (
 // bindCommand is `deox bind`: the declarations of a C header as
 // deoxlang, written by internal/bind and formatted as deox fmt would.
 func bindCommand(args []string, stdout, stderr io.Writer) int {
-	const use = "usage: deox bind [-l LIB] [-prefix NAME] [-all] [-dir DIR] [-I DIR] [-D NAME[=VALUE]] [-o FILE] HEADER"
+	const use = "usage: deox bind [-l LIB] [-prefix NAME] [-all] [-effects] [-dir DIR] [-I DIR] [-D NAME[=VALUE]] [-o FILE] HEADER"
 	opts := bind.Options{Clang: os.Getenv("DEOX_CLANG")}
 	out := ""
 	for len(args) > 0 && strings.HasPrefix(args[0], "-") {
@@ -28,6 +28,8 @@ func bindCommand(args []string, stdout, stderr io.Writer) int {
 			out, args = v, args[n:]
 		} else if args[0] == "-all" {
 			opts.All, args = true, args[1:]
+		} else if args[0] == "-effects" {
+			opts.Effects, args = true, args[1:]
 		} else if strings.HasPrefix(args[0], "-I") || strings.HasPrefix(args[0], "-D") || strings.HasPrefix(args[0], "--target=") {
 			// The compiler's own, as it takes them: -I DIR or -IDIR.
 			if (args[0] == "-I" || args[0] == "-D") && len(args) > 1 {

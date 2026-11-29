@@ -35,7 +35,7 @@ if [ -z "$strict" ]; then
 fi
 
 jobs="lint fast driver windows-cross cgen-c cgen-llvm sdl"
-other_jobs="prose native sanitizer android android-emulator"
+other_jobs="prose native sanitizer fuzz android android-emulator android-app ios ios-simulator ios-app"
 
 # The tests that need the mingw-w64 cross compiler run in the
 # windows-cross job and nowhere else: one pattern, given to -run there
@@ -46,6 +46,10 @@ cgen_cross='^TestWindowsRuntimeWarnings$'
 # The tests that build for android with the NDK run in the android job,
 # as the Windows ones do in theirs.
 driver_android='^TestAndroidExamples$'
+driver_ios='^TestIOSExamples$'
+# SDL3 and llama.cpp have no Android build on the runner, so the
+# examples that import their headers are not built for android.
+skips_android='^TestAndroidExamples/android/(amd64|arm64)/(grid|llamacpp): imports a C header there is none of here|^TestAndroidExamples/android/(amd64|arm64)/gtk: a GTK 4 window, which android/(amd64|arm64) has no GTK for'
 
 # The unicode tables are checked against Go's own only when both are
 # the same Unicode version.
@@ -55,24 +59,32 @@ skips_fast=': the tables are Unicode '
 # which a runner whose core_pattern pipes to a collector does not.
 # TestCrossObjects compiles with a bare `clang --target=TRIPLE`, which
 # finds a target's C library headers only for glibc on arm64 and
-# riscv64 there (libc6-dev-arm64-cross, libc6-dev-riscv64-cross): macOS and the BSDs have none, and musl's are
-# found by musl-gcc, not by clang (for wasm32 as for the others).
+# riscv64 there (libc6-dev-arm64-cross, libc6-dev-riscv64-cross): macOS,
+# iOS, Android and the BSDs have none, and musl's are found by musl-gcc,
+# not by clang (for wasm32 as for the others).
 # Ubuntu has no musl toolchain for arm64 or riscv64, so TestCrossBuildRuns
 # cannot build linux-musl/arm64 or linux-musl/riscv64. The wasi/wasm32 tests run: the job installs
-# wasmtime, a WASI sysroot, binaryen and node.
-skips_driver='^TestGDBCore: (the kernel does not write a core file|the panic left no core file)|^TestCrossObjects/(darwin|openbsd|freebsd|netbsd|linux-musl)_(amd64|arm64|riscv64|wasm32): clang has no usable C library headers|^TestCrossBuildRuns/linux-musl/(arm64|riscv64): no cross toolchain for linux-musl/(arm64|riscv64)'
+# wasmtime, a WASI sysroot, binaryen and node. No job installs zig, which
+# TestBuildWithoutCC builds with when it is there, and frameworks are
+# macOS's.
+skips_driver='^TestGDBCore: (the kernel does not write a core file|the panic left no core file)|^TestCrossObjects/(darwin|ios|iossimulator|android|openbsd|freebsd|netbsd|linux-musl)_(amd64|arm64|riscv64|wasm32|386|arm|riscv32): clang has no usable C library headers|^TestCrossBuildRuns/linux-musl/(arm64|riscv64): no cross toolchain for linux-musl/(arm64|riscv64)|^TestBuildWithoutCC: zig is not installed|^TestLinkFramework: frameworks are macOS'
 # windows/arm64 is refused by the driver, which has no context switch
 # for it. There is no Windows build of OpenSSL or SQLite on the runner,
 # so the examples and the std packages that bind them are compiled for
-# Windows and not linked. examples/grid imports SDL3's headers, which
-# no Windows toolchain there has.
-skips_cross='^TestCrossObjects/windows_arm64: clang has no usable C library headers|^TestWindowsExamples/grid: imports a C header there is none of here|^TestWindowsExamples/[A-Za-z0-9_/]+: links .* no Windows build of|^TestWindowsStdTests/[A-Za-z0-9_/]+: compiled; not linked: '
+# Windows and not linked. examples/grid imports SDL3's headers and
+# examples/llamacpp llama.cpp's, which no Windows toolchain there has,
+# and examples/gtk is a GTK 4 window.
+skips_cross='^TestCrossObjects/windows_arm64: clang has no usable C library headers|^TestWindowsExamples/(grid|llamacpp): imports a C header there is none of here|^TestWindowsExamples/gtk: a GTK 4 window, which windows/amd64 has no GTK for|^TestWindowsExamples/[A-Za-z0-9_/]+: links .* no Windows build of|^TestWindowsStdTests/[A-Za-z0-9_/]+: compiled; not linked: '
 # SDL3 is not packaged for the runner's Ubuntu; docs/games.md's step 4
 # builds it in a job of its own, which allows no skip. Ubuntu 24.04's
 # OpenSSL is 3.0, and ML-KEM and ML-DSA came with 3.5: the tests that
 # compare std/crypto/mlkem and std/crypto/mldsa with the openssl command
-# run on macOS, whose OpenSSL is Homebrew's.
-skips_cgen='^(TestSDLMainThread|TestGrid): no SDL3|^TestMLKEMOpenSSL: this openssl has no ML-KEM|^TestMLDSAOpenSSL: this openssl has no ML-DSA'
+# run on macOS, whose OpenSSL is Homebrew's. No job installs llama.cpp,
+# which examples/llama's Q8_0 model is held to when it is there
+# (docs/tensors.md, step 7) and examples/llamacpp runs on (step 8).
+# Ubuntu's curl has no HTTP/3, so TestHTTP3Interop's curl half has none
+# to talk to.
+skips_cgen='^(TestSDLMainThread|TestGrid): no SDL3|^TestMLKEMOpenSSL: this openssl has no ML-KEM|^TestMLDSAOpenSSL: this openssl has no ML-DSA|^TestLlama/llama\.cpp: llama\.cpp is not installed|^TestLlamaCpp: no llama\.cpp|^TestHTTP3Interop/curl: curl with HTTP/3 is not installed'
 
 usage() {
 	sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//' >&2
@@ -190,16 +202,18 @@ check_htdocs() {
 	fi
 }
 
-# Everything but the driver and the backends.
+# Everything but the driver and the backends. internal/testrun builds
+# and runs every std package's tests, which takes more than go test's
+# default 10 minutes on a runner.
 job_fast() {
 	local pkgs
 	pkgs=$(go list ./... | grep -v -e '/cmd/deox$' -e '/internal/cgen$')
 	# shellcheck disable=SC2086 # one word per package
-	run_tests fast "$skips_fast" $pkgs
+	run_tests fast "$skips_fast" $pkgs -timeout 25m
 }
 
 job_driver() {
-	run_tests driver "$skips_driver" ./cmd/deox -timeout 20m -skip "$driver_cross|$driver_android"
+	run_tests driver "$skips_driver" ./cmd/deox -timeout 20m -skip "$driver_cross|$driver_android|$driver_ios"
 }
 
 # What is built for Windows on Linux: the tests that cross-compile and
@@ -252,8 +266,16 @@ job_windows_cross() {
 # The android targets (docs/mobile.md, step 4): every example built for
 # both with the NDK at $ANDROID_NDK_HOME.
 job_android() {
-	run_tests android '' ./cmd/deox -timeout 20m -run "$driver_android"
+	run_tests android "$skips_android" ./cmd/deox -timeout 20m -run "$driver_android"
 }
+
+# The std packages whose tests do not run in the emulator, and why:
+# OpenSSL and SQLite have no Android build to link (net/http3 links it
+# through net/quic); a shell's process
+# may not make hard links under /data/local/tmp (os, archive/tar); the
+# emulator's Vulkan, SwiftShader, has no 64-bit integers (gpu); and its
+# console gets no SIGWINCH (os/term).
+android_emulator_skip='crypto/(ecdh|ecdsa|pkey|rsa|tls|x509)|database/(sql|sqlite)|net/(http3|https|quic|wss)|os|archive/tar|gpu|os/term'
 
 # std's tests and the examples' selftests for android/amd64, run on the
 # device or emulator adb reaches.
@@ -265,11 +287,67 @@ job_android_emulator() {
 	fi
 	driver=$(build_driver)
 	for dir in $(find std -name '*_test.dx' -not -path '*/testdata/*' -exec dirname {} \; | LC_ALL=C sort -u); do
+		if printf '%s\n' "${dir#std/}" | grep -Eq "^($android_emulator_skip)\$"; then
+			echo "=== $dir: skipped (scripts/test.sh, android_emulator_skip)"
+			continue
+		fi
 		echo "=== $dir"
 		"$driver" test -target android/amd64 "$dir" || status=1
 	done
 	SELFTEST_RUN=scripts/adb-run.sh scripts/selftests.sh "$driver" -target android/amd64 2>&1 | tee selftests-android.log || status=1
 	return $status
+}
+
+# The iOS targets (docs/mobile.md, step 5): every example built for the
+# device and the simulator with Xcode's clang.
+skips_ios='^TestIOSExamples/(ios|iossimulator)/arm64/(grid|llamacpp): imports a C header|^TestIOSExamples/(ios|iossimulator)/arm64/gtk: a GTK 4 window, which (ios|iossimulator)/arm64 has no GTK for'
+job_ios() {
+	run_tests ios "$skips_ios" ./cmd/deox -timeout 20m -run "$driver_ios"
+}
+
+# The std packages whose tests do not run in the simulator, and why:
+# iOS has no OpenSSL to link; the simulator's processes find no sh,
+# echo or sleep to start (os/process, os/pty) and get no SIGWINCH
+# (os/term); and iOS has no Vulkan to link (gpu).
+ios_simulator_skip='crypto/(ecdh|ecdsa|pkey|rsa|tls|x509)|net/(http3|https|quic|wss)|os/(process|pty|term)|gpu'
+
+# std's tests and the examples' selftests for iossimulator/arm64, run in
+# the booted simulator.
+job_ios_simulator() {
+	local driver status=0 dir
+	if ! xcrun simctl list devices booted 2> /dev/null | grep -q '(Booted)'; then
+		echo "no simulator is booted" >&2
+		return 1
+	fi
+	driver=$(build_driver)
+	for dir in $(find std -name '*_test.dx' -not -path '*/testdata/*' -exec dirname {} \; | LC_ALL=C sort -u); do
+		if printf '%s\n' "${dir#std/}" | grep -Eq "^($ios_simulator_skip)\$"; then
+			echo "=== $dir: skipped (scripts/test.sh, ios_simulator_skip)"
+			continue
+		fi
+		echo "=== $dir"
+		"$driver" test -target iossimulator/arm64 "$dir" || status=1
+	done
+	SELFTEST_RUN=scripts/simctl-run.sh scripts/selftests.sh "$driver" -target iossimulator/arm64 2>&1 | tee selftests-ios.log || status=1
+	return $status
+}
+
+# The sample apps (docs/mobile.md, step 6): examples/mobile's library
+# built for both of a system's targets, the app built with its own
+# tools, and the app's tests run on the device or emulator adb reaches,
+# or in the booted simulator.
+job_android_app() {
+	local driver
+	driver=$(build_driver)
+	"$driver" test examples/mobile/greet
+	examples/mobile/android/build.sh "$driver" test
+}
+
+job_ios_app() {
+	local driver
+	driver=$(build_driver)
+	"$driver" test examples/mobile/greet
+	examples/mobile/ios/build.sh "$driver" test
 }
 
 job_cgen_c() {
@@ -307,6 +385,46 @@ job_sanitizer() {
 	DEOX_CFLAGS="-fsanitize=address,undefined" "$driver" test -p 2 std/...
 }
 
+# Every `@fuzz` function of std/crypto fuzzed for FUZZTIME
+# (default 2m) after another, as .github/workflows/fuzz.yml runs them on
+# a schedule (docs/assurance.md, step 8). The inputs that reach new code
+# are kept in $DEOX_CACHE/fuzz, which the workflow keeps between runs;
+# an input that fails is written to the package's testdata/fuzz/NAME.
+# FUZZ_PACKAGES names other directories instead (std for the whole
+# library's). The job goes on
+# past a failure and fails at the end, naming each.
+job_fuzz() {
+	local driver dir name failed=
+	driver=$(build_driver)
+	local packages="${FUZZ_PACKAGES:-}"
+	if [ -z "$packages" ]; then
+		packages=std/crypto
+	fi
+	# The directories under them that hold a `@fuzz` function.
+	# shellcheck disable=SC2086 # one word per directory
+	packages=$(grep -rl --include='*_test.dx' '^@fuzz' $packages | xargs -n1 dirname | sort -u)
+	if [ -z "$packages" ]; then
+		echo "no fuzz function under ${FUZZ_PACKAGES:-std/crypto}" >&2
+		return 1
+	fi
+	for dir in $packages; do
+		# A `@fuzz` function is declared on the line after its attribute,
+		# or on the same line.
+		# The names are read on descriptor 3, so that what the loop runs
+		# cannot read them from its standard input.
+		while read -r name <&3; do
+			echo "+ $driver test -fuzz=$name -fuzztime=${FUZZTIME:-2m} $dir" >&2
+			if ! "$driver" test -fuzz="$name" -fuzztime="${FUZZTIME:-2m}" "$dir"; then
+				failed="$failed $dir:$name"
+			fi
+		done 3< <(awk '/^@fuzz/ { if ($0 ~ /fn /) { sub(/.*fn /, ""); sub(/\(.*/, ""); print } else { f = 1 } ; next } f && /^fn / { sub(/^fn /, ""); sub(/\(.*/, ""); print; f = 0 }' "$dir"/*_test.dx)
+	done
+	if [ -n "$failed" ]; then
+		echo "fuzzing failed:$failed" >&2
+		return 1
+	fi
+}
+
 # What a system the suite is not run on in full is shown to do (macOS
 # and Windows in CI): the driver builds, checks the library and the
 # examples, builds and runs hello, runs the library's tests and the
@@ -341,9 +459,14 @@ run_job() {
 	cgen-llvm) job_cgen_llvm ;;
 	sdl) job_sdl ;;
 	sanitizer) job_sanitizer ;;
+	fuzz) job_fuzz ;;
 	native) job_native ;;
 	android) job_android ;;
 	android-emulator) job_android_emulator ;;
+	android-app) job_android_app ;;
+	ios) job_ios ;;
+	ios-simulator) job_ios_simulator ;;
+	ios-app) job_ios_app ;;
 	*)
 		echo "no job $1; the jobs are: $jobs $other_jobs" >&2
 		exit 2

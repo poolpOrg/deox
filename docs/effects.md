@@ -1,10 +1,12 @@
 # Checked effects: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 to 4 of "How it
-would be built", the attributes with the inference of `@noblock`,
-`@noalloc`, `@nopanic` and `@realtime`, are done, and their *Done*
-paragraphs say what was built and how it is tested; steps 5 to 9 are
-not built. It is
+Status: built. The nine steps of "How it would be built" are done,
+and their *Done* paragraphs say what was built and how it is tested:
+the attributes with the inference of `@noblock`, `@noalloc`,
+`@nopanic` and `@realtime`, the sanitizer, generics, function values
+and interfaces, foreign functions, `deox check -why` with `deox fix
+-effects`, and the standard library's computation packages annotated.
+The open questions below remain open. It is
 written to find out whether a function can promise not to allocate,
 not to panic, not to block, or all three and more, and have the
 checker hold it to that through every call it makes, including the
@@ -137,7 +139,7 @@ explicit atomics (`AtomicInt`, and the orders of docs/freestanding.md),
 which a lock-free queue between the audio thread and the rest is
 built on.
 
-## @nopanic and the checks that cannot be disabled
+## `@nopanic` and the checks that cannot be disabled
 
 SPEC §2.6 is not weakened. No check is turned off, and no build flag
 appears. `@nopanic` asks instead that every check in its reach be one
@@ -262,6 +264,23 @@ the declaration is trusted as its signature is (§9):
 @noalloc @nopanic @noblock
 extern "c" fn memchr(s: *ffi.c_void, c: ffi.c_int, n: size) -> *ffi.c_void
 ```
+
+A C function pointer type carries effects the same way, written before
+`extern`, so that a call through a pointer read from memory keeps them
+where a value of a plain `extern "c" fn` type keeps none:
+
+```
+type NewStringUTF = @noblock extern "c" fn(*ffi.c_void, *ffi.c_char) -> *ffi.c_void
+```
+
+A call of a value of the type is trusted to keep what the type says,
+as a declaration's is. A deoxlang function converted to the type by
+name is checked to keep it once its package's effects are inferred:
+`parks is converted to Unary, which is @noblock, and parks does not
+keep @noblock`. The effects are part of the type. This is what a JNI
+export needs (docs/mobile.md, step 6): it must run on the thread Java
+called it on, so it is `@noblock`, and the functions it calls are
+read from the `JNIEnv`'s table.
 
 A header imported as a package (`import "zlib.h"`) gives no effects;
 `deox bind` writes declarations to edit instead. The switch to the
@@ -514,23 +533,170 @@ Each step stands alone, with its own test:
    the runtime and both backends. Test: the standard library's tests
    pass under it in both; a builtin wrongly declared `@noalloc` in a
    fixture aborts with its name.
+
+   *Done.* `deox test -effects` (`testrun.Options.Effects`) generates
+   the tests with `cgen.GenerateTestsEffects`, or its LLVM twin, and
+   compiles the program and the runtime with `-DDX_EFFECTS`. Every
+   function and builtin whose declaration carries an effect is emitted
+   as a body, `NAME_fx` (`NAME_np` for a `@nopanic` one), behind an
+   entry under its name that calls `DX_FX_ENTER(mask, "NAME")`, the
+   body and `DX_FX_LEAVE()` (`internal/cgen/effects.go`); the mask is
+   what the declaration promises, implications included
+   (`checker.DeclaredEffects`). Calls between `@nopanic` bodies go
+   through the entries too, and under the LLVM backend a function
+   declared with an effect is left to the C one, which the IR calls
+   through its bridge, so that both backends see every entry. The
+   runtime keeps the stack of effects per task, since a task may park
+   under `@noalloc` and another run on its thread, and per thread for
+   code outside a task; `dx_malloc`, `dx_calloc`, `dx_realloc`,
+   `dx_free`, `dx_box_new` and `dx_box_free` check `@noalloc`,
+   `dx_park` `@noblock`, `dx_panic` and `dx_panic_cstr` `@nopanic`, and
+   the atomic path of `dx_inc` and `dx_dec`, `print` and `eprint`
+   `@realtime` (`dx_foreign_call` did too, until step 7: the switch to
+   the system stack keeps every effect, and a C function is trusted as
+   declared). One that finds the effect in force writes
+   `effects: NAME is @EFFECT, but it allocates` (or `frees`, `parks`,
+   `panics`, `moves a shared count`, `writes to a file`)
+   and aborts, so the test fails with it. A panic outside `@nopanic`
+   empties the stack first: what its unwinding frees is the test's,
+   so a failing `assert`, declared `@noalloc`, is reported as the
+   panic it is. A builtin inlined at its call
+   site has no entry, and is seen only through the annotated function
+   that calls it; a system call other than these is not seen. Without
+   the flag nothing is emitted for it. Tested by `TestEffectsSanitizer` in internal/testrun,
+   which runs `internal/testrun/testdata/effects` over a copy of std
+   whose prelude declares `List.push` `@noalloc`: under both backends
+   the test whose `@noalloc` function pushes aborts with
+   `List.push is @noalloc, but it allocates`, and the one that uses
+   `push_within` passes, and a failing `assert` is a plain panic; and by `TestStdPackagesEffects`, every std
+   package's tests under the C backend, and under the LLVM backend the
+   packages that declare effects (prelude, math, strings,
+   encoding/binary, sync, atomic).
 6. **Generics, function values and interfaces.** Effects as marker
    bounds, `fn(...) + realtime` bounds, interface methods with
    effects checked at conversion, transparent borrowed `fn`
    parameters. Test: `TestEffects` for `gain` above; `sort` refused
    under `@noalloc` because of `dx_sort`'s buffer.
+
+   *Done.* The four effects are marker bounds of the universe, which
+   `T: copyable + noalloc` and `F: fn(f32) -> f32 + realtime` name,
+   `realtime` implying the three others and `nopanic` `noalloc` as the
+   attributes do (`types.MarkerImplies`). `internal/checker/fneffects.go`
+   reads them in the effects pass: a call of a value of a type parameter
+   keeps what its bounds name, a comparison of two `T` too, a `T` with
+   `noalloc` is no longer a value whose drop may free (`mayFree`), and
+   `T.name()` keeps what the bound interface declares on `name`. A type
+   argument is checked twice: where the bound is satisfied, a type
+   whose drop may free satisfies no effect but `noblock`; once the
+   package's effects are known, its `drop` and its `equals`, `compare`
+   and `hash` methods must keep the marker, and a function passed for
+   an `F` must keep it, a named function by what it keeps (declared,
+   across packages) and a closure by its own reach, which the pass now
+   infers for every closure as for a function. An interface method
+   carries the effects written before it (`types.Method.Effects`): a
+   call through the interface or a bound keeps them, and each value
+   used as the interface (`Info.IfaceBoxes`, lent or boxed) is refused
+   when its type's method does not keep them; a claim,
+   `struct Biquad : Filter`, is not checked yet. A borrowed parameter of
+   a plain `fn` type is transparent: calling it adds nothing, and each
+   call of the function adds what the argument reaches, a named
+   function as a call of it, a closure written there already in the
+   reach, a value of a bounded type parameter what its bound says, any
+   other function value nothing kept. A call of a function value kept
+   anywhere else keeps nothing, as before. A generic function is no
+   longer refused under `@nopanic`: both backends emit each instance a
+   `@nopanic` function reaches without a stack check, its bound
+   computed from its source with the instance's type arguments in
+   place. A call through an `F`, an interface or a closure enters the
+   callee through its checking entry, which is safe and is the one
+   place a `@nopanic` chain still checks the stack. `List.sort` stays
+   refused under `@noalloc`: it is not declared so, since it asks
+   `malloc` for its buffer. Tested by
+   `internal/checker/testdata/err/fneffects.dx`: `gain` accepted with a
+   `@realtime` function and a closure and refused with one that prints,
+   `sort` refused, a `T: noalloc` dropped and a bare `T` refused,
+   `T: equatable + noalloc` compared and a bare `equatable` refused, a
+   `string` and a type with a printing `drop` refused for `T: noalloc`,
+   an interface method declared `@realtime` called and a type that
+   prints refused as the interface, an undeclared one refused under
+   `@noalloc`, and a transparent `fn` parameter given a closure and a
+   function that prints; `TestNopanicStack` emits a generic `@nopanic`
+   instance without its check.
 7. **Foreign functions.** Attributes on `extern "c"` declarations, and
    `deox bind -effects` leaving a place for them. Test: `TestEffects`,
    a declared `memchr` accepted and an undeclared one refused.
+
+   *Done.* The attributes were read on `extern "c"` declarations since
+   step 1, and trusted as a builtin's are: a C function keeps an effect
+   only when its declaration says so, and the error for one that does
+   not now says to declare it, with no step to wait for. The sanitizer
+   no longer checks `dx_foreign_call` under `@realtime`: the switch to
+   the system stack makes no system call and keeps every effect, and
+   what the C function does is beyond what the runtime can see. `deox
+   bind -effects` (`bind.Options.Effects`) writes
+   `// @noalloc @nopanic @noblock @realtime` above each function it
+   binds, and says at the top of the file what the line is for: the
+   author uncomments those the library promises and deletes the rest.
+   Tested by `internal/checker/testdata/err/effects.dx`, a `@realtime`
+   function calling a `memchr` declared with all four and a `@noalloc`
+   one refused for an undeclared `memrchr`, whose effects `TestEffects`
+   reads; by `TestBindEffects` in internal/bind, the place above every
+   function of `demo.h` with the flag and none without; and by
+   `TestEffectsSanitizer`, a `@realtime` function calling C's `abs`
+   under `-effects`.
 8. **`deox check -why` and `deox fix -effects`.** In cmd/deox. Test:
    cmd/deox's CLI tests print the tree for a fixture and write the
    attributes a package's `pub` functions could carry.
+
+   *Done.* The effects pass keeps what it judged of each function in
+   `Info.EffectSteps`, the operations that break an effect and the
+   calls of the package's functions in the order written, and the file
+   of each in `Info.FuncFiles`. `deox check -why EFFECT PATH NAME`
+   (`cmd/deox/effectscmd.go`) checks the package, finds `NAME`, a
+   function or `Type.method`, and prints the tree: the function at its
+   declaration, under it each call of a function of the package that
+   does not keep the effect, at the call, and each operation that
+   breaks it, at its line, with what it does. A function that keeps
+   the effect says so, and one that is not there is named with those
+   that are. A call of another package's function is a leaf, the
+   undeclared callee named, as the error names it. `deox fix -effects`
+   writes, on its own line before each `pub` function with a body
+   outside the test files, the strongest effects inference finds and
+   the declaration does not say, `@realtime`, or `@nopanic` or
+   `@noalloc` and `@noblock`, at the declaration's indentation; `-n`
+   and `-d` list and diff as for `deox fix`. Tested by
+   `TestEffectsCommands` in cmd/deox: the tree of a renderer that
+   pushes through a helper and joins strings, a function that keeps
+   `@noalloc`, an effect that is not one refused; the three attributes
+   written on three `pub` functions and none on the private one, what
+   is written checking, and a second run with nothing to do.
 9. **The standard library annotated.** The computation packages
    (`sha256`, `chacha20`, `poly1305`, `curve25519`, `binary`,
    `zstd`'s decoder core) carry the effects they keep, and a
    freestanding interrupt handler uses them. Test: `TestFreestanding`
    (cmd/deox) gains a handler marked `@nopanic @noblock`, called from
    the host's C, with its reported stack bound.
+
+   *Done.* `deox fix -effects` wrote what inference finds on the `pub`
+   functions of std/crypto/sha256 (`new` and `new224` `@realtime`, the
+   `Hasher`'s `update`, `write` and `sum_into` `@noalloc @noblock`),
+   chacha20, poly1305, curve25519 (its point arithmetic `@realtime`,
+   the scalar functions `@noalloc @noblock`) and compress/zstd; a second
+   run finds nothing more. std/encoding/binary is builtins, declared
+   since step 2, and zstd's decoder core is private, where inference
+   needs no attribute: what is written is what its `pub` functions
+   keep. Few are `@nopanic`, since most of this code indexes with what
+   the bounds pass cannot prove and adds with `+`, which is the first
+   open question below. An exported `@nopanic` function's stack bound
+   is `cgen.StackBounds`, which a freestanding `deox build` prints on
+   standard error: `deox: on_tick is @nopanic and checks no stack: it
+   and its calls use at most N bytes below its caller`. Tested by
+   `TestFreestanding`: `prog.dx` exports `on_tick`, `@nopanic
+   @noblock`, which calls sha256's `@realtime` `new` and `block_size`;
+   the host calls it through a weak symbol before `dx_start`, as an
+   interrupt may come before the program starts, and prints
+   `irq 78`; the test reads the bound the build reported. The
+   annotated packages' tests pass, under `-effects` too.
 
 ## Open questions
 

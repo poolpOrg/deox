@@ -6,16 +6,18 @@ import "sync"
 import "time"
 
 // What the producers of these tests share with the test: turn lets
-// "/lines" make its next piece, asked counts the pieces asked for, and
-// stopped receives when "/sleep" saw the server's stop.
+// "/lines" make its next piece, asked counts the pieces asked for,
+// waiting receives when "/sleep" waits for the server's stop, and
+// stopped when it saw it.
 struct Rig {
     turn: chan ()
     asked: sync.AtomicInt
+    waiting: chan ()
     stopped: chan ()
 }
 
 fn rig() -> Rig {
-    return Rig{ turn: chan ()(1), asked: sync.atomic(0), stopped: chan ()(1) }
+    return Rig{ turn: chan ()(1), asked: sync.atomic(0), waiting: chan ()(1), stopped: chan ()(1) }
 }
 
 // The body of one streaming response, made as the path says.
@@ -50,6 +52,7 @@ fn (p: mut Pieces) next(stop: chan ()) -> Result[Option[string], Error] {
         // One line, then a wait for the server's stop.
         "/sleep" => {
             if p.made > 1 {
+                p.rig.waiting <- ()
                 select {
                     case <-stop:
                         p.rig.stopped <- ()
@@ -171,6 +174,14 @@ fn start(cfg: own Server) -> Result[(string, Rig), Error] {
     let resp = client().open(request("GET", f"http://{addr}/sleep", "")?)?
     let mut body = io.buffered(resp.into_body())
     assert((body.read_line()? or "") == "tick", "the first piece")
+    // Stopped between two pieces, the server asks for no further one:
+    // the producer must be waiting before the stop comes.
+    select {
+        case <-r.waiting:
+            { }
+        case <-time.after(5 * time.second):
+            panic("the producer was not asked for a second piece")
+    }
     ctx.cancel()
     select {
         case <-r.stopped:
@@ -205,5 +216,43 @@ fn start(cfg: own Server) -> Result[(string, Rig), Error] {
             Err(e) => assert(e.message() == want, e.message())
         }
     }
+    return Ok
+}
+
+// A body that says how it went once it has ended: its trailers count
+// its pieces.
+struct Counted : Trailing {
+    made: int
+}
+
+fn (c: mut Counted) next(stop: chan ()) -> Result[Option[string], Error] {
+    if c.made == 3 { return Ok(None) }
+    c.made = c.made + 1
+    return Ok(Some(f"piece {c.made}\n"))
+}
+
+fn (c: Counted) trailers() -> Headers {
+    let mut h = headers()
+    h.set("X-Count", f"{c.made}")
+    return h
+}
+
+struct Trailed : Handler { }
+
+fn (t: Trailed) handle(req: Request) -> Response {
+    let mut resp = streaming_trailed(200, "text/plain", Counted{ made: 0 })
+    resp.trailers.set("X-Own", "yes")
+    return resp
+}
+
+@test fn a_producer_gives_the_trailers_at_the_end() -> Result[(), Error] {
+    let l = net.listen("127.0.0.1:0")?
+    let addr = l.addr()
+    spawn serve(l, Trailed{})
+    let resp = client().get(f"http://{addr}/")?
+    assert(resp.body == "piece 1\npiece 2\npiece 3\n", resp.body)
+    assert((resp.trailers.get("x-own") or "?") == "yes" && (resp.trailers.get("x-count") or "?") == "3", "the response's trailers, then the producer's")
+    let plain = response(200, "")
+    assert(plain.produced_trailers().len() == 0, "none for a response that does not stream")
     return Ok
 }

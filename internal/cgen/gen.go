@@ -26,6 +26,13 @@ func (e *Error) Error() string { return e.Msg }
 
 // Gen holds the state of one generation.
 type Gen struct {
+	// staticN numbers the objects frozen values are laid out in:
+	// the items of a list, a box.
+	staticN int
+	// effects builds for the sanitizer of `deox test -effects`
+	// (effects.go): every function declared with an effect is entered
+	// through a C entry that tells the runtime so.
+	effects bool
 	// neon says the unit calls an intrinsic of arm64's (cpu.go).
 	neon bool
 	// fieldRounds names, for the handle of each fields[T] loop being
@@ -43,8 +50,10 @@ type Gen struct {
 	bridge      bool                 // the LLVM backend: user functions are IR, this unit bridges to them
 	ll          *llGen
 	callbacks   map[*fnInst]string         // C-callable trampolines by target
+	halfABI     bool                       // a 16-bit float crosses into C by value (halfabi.go)
 	packedFns   map[*ast.FuncDecl]bool     // llKeepsInC's answers
 	gpuModules  map[*types.Func]*gpuModule // each kernel's SPIR-V, or why there is none (kernel.go)
+	groupThunks map[string]bool            // the gpu.cpu() group thunks written (kernel.go)
 	plainThunks map[*fnInst]string         // closure code of named functions used as values
 	lastThunk   string                     // the C function of the closure genClosure built last
 	testErrs    map[*types.Func]string     // per @test function: the C that formats the error it returned
@@ -83,7 +92,7 @@ type Gen struct {
 	// leaves says, per function, whether it goes without a stack check
 	// (leaf.go).
 	leaves  map[*types.Func]*leafInfo
-	npNeeds map[*types.Func]int // the stack bounds of nopanic.go
+	npNeeds map[string]int // the stack bounds of nopanic.go, by instance
 	fnQueue []*fnInst
 	fnDone  map[string]bool
 
@@ -98,9 +107,12 @@ type Gen struct {
 	// their initialisers evaluate to, nil for one that is not constant.
 	valueDecls   map[*types.Var]*ast.ValueDecl
 	constGlobals map[*types.Var]*constVal
-	seeded       bool   // bridge mode: the entry package's functions are queued; later instances come from bodies
-	initFn       string // the globals initialiser, "" when there are none
-	shallow      bool   // emitting a shallow drop: skip candidate children
+	// litGlobals are the read-only objects holding the values of
+	// literals converted by from_literal, "" for one that has none.
+	litGlobals map[*checker.Literal]string
+	seeded     bool   // bridge mode: the entry package's functions are queued; later instances come from bodies
+	initFn     string // the globals initialiser, "" when there are none
+	shallow    bool   // emitting a shallow drop: skip candidate children
 	// structuralTop makes the next Named drop skip the type's own drop
 	// method, for the receiver inside that method.
 	structuralTop bool
@@ -318,6 +330,13 @@ func externalName(fn *types.Func) string {
 // success and 1 when the test returns an error. A panic aborts.
 func GenerateTests(info *checker.Info) (string, error) { return generate(info, true, nil) }
 
+// GenerateTestsLines is GenerateTests with the #line directives of a
+// debug build, which a report names the .dx file and line by
+// (TestCtValgrind). It is compiled from a file named prog.c.
+func GenerateTestsLines(info *checker.Info) (string, error) {
+	return generateWith(info, true, nil, false, true)
+}
+
 // newGen prepares a generator over a checked program, finding the main
 // package and the prelude's types.
 func newGen(info *checker.Info) *Gen {
@@ -357,8 +376,17 @@ func newGen(info *checker.Info) *Gen {
 	return g
 }
 
-func generate(info *checker.Info, tests bool, cov *coverPlan) (string, error) {
+func generate(info *checker.Info, tests bool, cov *coverPlan, effects ...bool) (string, error) {
+	return generateWith(info, tests, cov, len(effects) > 0 && effects[0], false)
+}
+
+func generateWith(info *checker.Info, tests bool, cov *coverPlan, effects, lines bool) (string, error) {
 	g := newGen(info)
+	g.effects = effects
+	if lines {
+		g.debug = true
+		g.genFile = "prog.c"
+	}
 	g.cov = cov.unit(nil)
 	if g.main == nil {
 		return "", &Error{"no main package"}
@@ -409,6 +437,9 @@ func generate(info *checker.Info, tests bool, cov *coverPlan) (string, error) {
 		g.emitTestMain(&out, info.Tests)
 	} else {
 		g.emitMain(&out, mainFn)
+	}
+	if g.debug {
+		return resolveLineResets(out.String(), g.genFile), nil
 	}
 	return out.String(), nil
 }
@@ -555,6 +586,9 @@ func (g *Gen) emitTestMain(out *strings.Builder, tests []*types.Func) {
 	g.emitFuzz(out)
 	g.emitInits(out)
 	out.WriteString("\nstatic void dx_main_task(void *arg) {\n\t(void)arg;\n")
+	// The package's directory, for a runner that cannot start the test
+	// in it: the iOS simulator's (internal/testrun/ios.go).
+	out.WriteString("\t{\n\t\tconst char *dir = getenv(\"DEOX_TEST_DIR\");\n\t\tif (dir != NULL && *dir != 0 && chdir(dir) != 0) {\n\t\t\tfprintf(stderr, \"cannot enter %s: %s\\n\", dir, strerror(errno));\n\t\t\tdx_exit_code = 2;\n\t\t\treturn;\n\t\t}\n\t}\n")
 	g.callInits(out)
 	out.WriteString("\tif (dx_argc == 2 && strcmp(dx_argv[1], \"--list\") == 0) {\n\t\tfor (int i = 0; dx_test_names[i]; i++) printf(\"%s\\n\", dx_test_names[i]);\n\t\treturn;\n\t}\n")
 	out.WriteString("\tif (dx_argc == 2 && strcmp(dx_argv[1], \"--list-seeds\") == 0) {\n\t\tfor (int i = 0; dx_test_names[i]; i++) printf(\"%s %d\\n\", dx_test_names[i], dx_test_seeds[i]);\n\t\treturn;\n\t}\n")
@@ -670,6 +704,13 @@ func (g *Gen) emitTestMainNoTasks(out *strings.Builder, tests []*types.Func) {
 		fmt.Fprintf(out, " \"%s\",", t.Name())
 	}
 	out.WriteString(" NULL };\n")
+	// What @test(seeds: N) asks, as text, for --list-seeds
+	// (docs/simulation.md): this main has no printf.
+	out.WriteString("static const char *dx_test_seeds[] = {")
+	for _, t := range tests {
+		fmt.Fprintf(out, " \" %d\",", g.info.TestSeeds[t])
+	}
+	out.WriteString(" NULL };\n")
 	out.WriteString(`static bool dx_test_eq(const char *a, const char *b) {
 	while (*a != 0 && *a == *b) {
 		a++;
@@ -714,10 +755,21 @@ static int dx_run_test(const char *name) {
 		for (int i = 0; dx_test_names[i]; i++) dx_test_say(0, dx_test_names[i], "");
 		return 0;
 	}
+	if (argc == 2 && dx_test_eq(argv[1], "--list-seeds")) {
+		for (int i = 0; dx_test_names[i]; i++) {
+			dx_sb sb = dx_sb_new();
+			dx_sb_push_bytes(&sb, dx_test_names[i], dx_test_len(dx_test_names[i]));
+			dx_sb_push_bytes(&sb, dx_test_seeds[i], dx_test_len(dx_test_seeds[i]));
+			dx_string s = dx_sb_into_string(&sb);
+			dx_print(s);
+			dx_str_drop(s);
+		}
+		return 0;
+	}
 	if (argc == 3 && dx_test_eq(argv[1], "--run")) return dx_run_test(argv[2]);
 	/* No benches and no fuzzing here: they need the hosted runtime. */
 	if (argc == 2 && (dx_test_eq(argv[1], "--list-benches") || dx_test_eq(argv[1], "--list-fuzz"))) return 0;
-	dx_test_say(1, "usage: --list | --run NAME", "");
+	dx_test_say(1, "usage: --list | --list-seeds | --run NAME", "");
 	return 2;
 }
 `)
@@ -1076,6 +1128,13 @@ func (g *Gen) typeKey(t types.Type) string { return types.KeyString(t) }
 
 // ensureType emits a definition for a composite type and returns its name.
 func (g *Gen) ensureType(t types.Type) string {
+	// An array of secrets is the C type of the array of what they wrap,
+	// so that a public array converts to it (docs/secrets.md).
+	if a, ok := t.(*types.Array); ok {
+		if e := types.SecretElem(a.Elem); e != nil {
+			t = &types.Array{Len: a.Len, LenParam: a.LenParam, Elem: e}
+		}
+	}
 	key := g.typeKey(t)
 	if name, ok := g.typeNames[key]; ok {
 		if !g.typeDone[key] && !g.typeActive[key] {
@@ -1105,6 +1164,13 @@ func (g *Gen) ensureType(t types.Type) string {
 			// that type's layout, so converting between them is free.
 			g.typeDone[key] = true
 			under := g.cType(u)
+			// A C function pointer's typedef is among the definitions,
+			// written by the cType just above, and so after g.pre: the
+			// name over it goes after it.
+			if s, ok := u.(*types.Signature); ok && s.Extern != "" {
+				fmt.Fprintf(&g.typeDefs, "typedef %s %s;\n", under, name)
+				return name
+			}
 			fmt.Fprintf(&g.pre, "typedef %s %s;\n", under, name)
 			return name
 		}
@@ -1177,12 +1243,12 @@ func (g *Gen) defineType(t types.Type, key, name string) {
 		if x.Extern != "" {
 			// A C function pointer. The typedef replaces the forward
 			// struct declaration the name already received.
-			fmt.Fprintf(&sb, "typedef %s (*%s_fp)(", g.resultCType(x), name)
+			fmt.Fprintf(&sb, "typedef %s (*%s_fp)(", g.resultCABIType(x), name)
 			for i, p := range x.Params {
 				if i > 0 {
 					sb.WriteString(", ")
 				}
-				sb.WriteString(g.cType(p.Type))
+				sb.WriteString(g.cABIType(p.Type))
 			}
 			if len(x.Params) == 0 {
 				sb.WriteString("void")
@@ -1204,16 +1270,18 @@ func (g *Gen) defineType(t types.Type, key, name string) {
 				ct := g.cType(p.Type)
 				fields = append(fields, fmt.Sprintf(" %s a%d;", ct, i))
 				params = append(params, fmt.Sprintf(", %s a%d", ct, i))
-				args = append(args, fmt.Sprintf("a->a%d", i))
+				args = append(args, toCABI(p.Type, fmt.Sprintf("a->a%d", i)))
 			}
 			rt := g.resultCType(x)
 			assign, ret := "", ""
+			call := fmt.Sprintf("a->fp(%s)", strings.Join(args, ", "))
 			if x.Result != nil {
 				fields = append(fields, fmt.Sprintf(" %s r;", rt))
 				assign, ret = "a->r = ", " return a.r;"
+				call = fromCABI(x.Result, call)
 			}
 			fmt.Fprintf(&sb, "struct %s_args { %s_fp fp;%s };\n", name, name, strings.Join(fields, ""))
-			fmt.Fprintf(&sb, "static void %s_thunk(void *p) { struct %s_args *a = p; %sa->fp(%s); }\n", name, name, assign, strings.Join(args, ", "))
+			fmt.Fprintf(&sb, "static void %s_thunk(void *p) { struct %s_args *a = p; %s%s; }\n", name, name, assign, call)
 			var inits []string
 			for i := range x.Params {
 				inits = append(inits, fmt.Sprintf(", a%d", i))
@@ -1830,10 +1898,13 @@ func (g *Gen) shareBody(sb *strings.Builder, t types.Type, path string) {
 	case *types.Chan:
 		fmt.Fprintf(sb, "\tdx_chan_share(%s);\n", path)
 	case *types.Ref:
-		fmt.Fprintf(sb, "\tdx_share(&%s->hdr);\n", path)
+		// A box already shared had what it holds shared with it, and
+		// what a ref holds does not change: the walk stops there.
+		fmt.Fprintf(sb, "\tif (!(%s->hdr.flags & DX_SHARED)) {\n\tdx_share(&%s->hdr);\n", path, path)
 		if fn := g.shareFn(x.Elem); fn != "" {
 			fmt.Fprintf(sb, "\t%s(&%s->val);\n", fn, path)
 		}
+		sb.WriteString("\t}\n")
 	case *types.Named:
 		if pt, ok := g.optNiche(x); ok {
 			if fn := g.shareFn(pt); fn != "" {
@@ -2039,7 +2110,7 @@ func (g *Gen) externSignature(inst *fnInst) string {
 	sig := inst.sig
 	var params []string
 	for _, p := range sig.Params {
-		params = append(params, g.cType(p.Type))
+		params = append(params, g.cABIType(p.Type))
 	}
 	if len(params) == 0 {
 		params = []string{"void"}
@@ -2047,7 +2118,7 @@ func (g *Gen) externSignature(inst *fnInst) string {
 	if sig.Variadic {
 		params = append(params, "...")
 	}
-	return fmt.Sprintf("%s %s(%s)", g.resultCType(sig), inst.name, strings.Join(params, ", "))
+	return fmt.Sprintf("%s %s(%s)", g.resultCABIType(sig), inst.name, strings.Join(params, ", "))
 }
 
 // Links returns the libraries every package asked to link against.
@@ -2181,7 +2252,7 @@ func (g *Gen) emitFunc(inst *fnInst) {
 	}
 	fs := newFnState(inst)
 	fs.ptrParams = true
-	fs.noPanic = len(inst.binds) == 0 && g.noPanicFn(inst.fn)
+	fs.noPanic = g.noPanicFn(inst.fn)
 	fs.noCheck = fs.noPanic || g.uncheckedLeaf(inst)
 	if fs.noCheck && !fs.noPanic && leafSink != nil {
 		need, _ := g.leafNeed(inst.fn)
@@ -2227,12 +2298,19 @@ func (g *Gen) emitFunc(inst *fnInst) {
 		g.endOfValueFn(sig)
 	}
 	g.fn = nil
-	if fs.noPanic {
+	if mask := g.fxMask(inst.fn); fs.noPanic || mask != 0 {
+		// A body behind an entry: for the check of a @nopanic chain's
+		// stack (nopanic.go), for the sanitizer's push of the effects
+		// (effects.go), or both.
 		header := g.signatureC(inst)
-		body := noPanicBody(header, inst)
+		suffix, need := "_fx", 0
+		if fs.noPanic {
+			suffix, need = "_np", g.noPanicNeed(inst.fn, inst.binds)
+		}
+		body := bodyHeader(header, inst, suffix)
 		fmt.Fprintf(&g.protos, "%s;\n", body)
 		g.funcs.WriteString(g.cpuBody(inst, body, g.assemble(body, fs, inst.name)))
-		g.funcs.WriteString(g.noPanicEntryC(inst, header))
+		g.funcs.WriteString(g.entryC(inst, header, suffix, need, mask))
 		return
 	}
 	fs.prologue = g.replSlot(inst)
@@ -2418,6 +2496,9 @@ func (g *Gen) eqExpr(t types.Type, a, b string) string {
 		if x.IsHalf() {
 			return fmt.Sprintf("(dx_%s_to_f32(%s) == dx_%s_to_f32(%s))", x.Name, a, x.Name, b)
 		}
+		if k := wideKind(x); k != "" {
+			return fmt.Sprintf("(dx_%s_cmp(%s, %s) == 0)", k, a, b)
+		}
 		return fmt.Sprintf("(%s == %s)", a, b)
 	case *types.Ptr:
 		return fmt.Sprintf("(%s == %s)", a, b)
@@ -2566,8 +2647,9 @@ func (g *Gen) hashBody(sb *strings.Builder, t types.Type, path string) {
 		case x.Kind == types.I128 || x.Kind == types.U128:
 			// Both halves: one word would make every pair of keys that
 			// differ above bit 63 collide.
-			mix(path)
-			mix(fmt.Sprintf("(unsigned __int128)%s >> 64", path))
+			k := wideKind(x)
+			mix(fmt.Sprintf("dx_%s_lo(%s)", k, path))
+			mix(fmt.Sprintf("dx_%s_hi(%s)", k, path))
 		default:
 			mix(path)
 		}
@@ -2781,6 +2863,12 @@ func (g *Gen) emitGlobals() {
 		// Not among the forward declarations: a variable of a struct
 		// type that is not complete yet is an error in ISO C when its
 		// linkage is internal, and clang says so.
+		if vd.Value != nil && !strings.Contains(attrs, "used") {
+			// The value lives until the process exits. A static that
+			// nothing reads would lose its store to the C compiler,
+			// and what the initialiser allocated would leak.
+			attrs += " __attribute__((used))"
+		}
 		fmt.Fprintf(&g.vars, "%s%s %s%s;\n", link, g.cType(v.Type), name, attrs)
 		if vd.Value == nil {
 			continue

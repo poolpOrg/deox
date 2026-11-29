@@ -3,7 +3,17 @@ name: automerge
 # Every pull request is set to merge itself once main's ruleset is
 # satisfied, which is the check "all checks" (ci.yml, prose.yml). A
 # draft is left alone until it is marked ready. `gh pr merge --disable-auto`
-# takes a pull request back out.
+# takes a pull request back out. A pull request whose auto-merge is
+# already set (a squash with a message of its own, say) keeps it: marking
+# it ready must not turn it into a plain merge.
+#
+# Auto-merge merges as the account whose token enabled it. A merge made
+# with github.token starts no workflow (GitHub's rule for that token), so
+# ci.yml would not run for the push to main. The repository secret
+# AUTOMERGE_TOKEN, a fine-grained token of the repository's owner with
+# Contents, Pull requests and Workflows read and write, makes it that
+# account's merge, which does. Until the secret is set, github.token is
+# used and main-ci.yml catches the commits no run has tested.
 on:
   pull_request:
     types: [opened, reopened, ready_for_review]
@@ -21,6 +31,11 @@ jobs:
     steps:
       - name: Enable auto-merge
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.AUTOMERGE_TOKEN || github.token }}
           PR: ${{ github.event.pull_request.html_url }}
-        run: gh pr merge --auto --merge "$PR"
+        run: |
+          if [ -n "$(gh pr view "$PR" --json autoMergeRequest --jq '.autoMergeRequest // empty')" ]; then
+            echo "auto-merge is already set; left as it is"
+            exit 0
+          fi
+          gh pr merge --auto --merge "$PR"

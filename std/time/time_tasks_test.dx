@@ -33,8 +33,10 @@
     assert(sleep_or(milliseconds(20), never), "the time passed")
     assert(since(from).millis() >= 20, "and not before")
     let stop = chan ()()
-    spawn stop_after(milliseconds(20), stop.copy())
+    // Read before the spawn: the task may start its 20 ms on another
+    // worker before this one reads the clock.
     let again = now()
+    spawn stop_after(milliseconds(20), stop.copy())
     assert(!sleep_or(seconds(30), stop), "the channel ended it")
     let took = since(again).millis()
     assert(took >= 20 && took < 5000, f"when it closed, not at the time ({took} ms)")
@@ -65,8 +67,10 @@
 }
 
 @test fn a_timer_fires_unless_stopped() {
-    let t = timer(milliseconds(10))
+    // Read before the timer: its task may start its 10 ms on another
+    // worker before this one reads the clock.
     let from = now()
+    let t = timer(milliseconds(10))
     discard <-t.c
     assert(since(from).millis() >= 10, "after its time")
     t.stop()

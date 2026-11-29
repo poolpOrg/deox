@@ -17,9 +17,8 @@ import (
 // not in Info.SafeOps, a conversion that may not fit, an index not in
 // Info.InBounds, a slice, a map read by key, a borrow through a ref mut
 // handle, a send. Recursion is refused because the stack check it
-// needs can panic, and so is a call of a generic function, whose stack
-// bound depends on the instance. The backends emit what a @nopanic
-// function reaches without a stack check (Info.NoPanicCalls).
+// needs can panic. The backends emit what a @nopanic function reaches
+// without a stack check (Info.NoPanicCalls), a generic one per instance.
 
 // trap records an operation that may panic.
 func (ef *effectFunc) trap(pos token.Pos, what, fix string) {
@@ -29,7 +28,7 @@ func (ef *effectFunc) trap(pos token.Pos, what, fix string) {
 // traps walks a function's body for the checks that may fail.
 func (e *effectsPass) traps(ef *effectFunc) {
 	c := e.c
-	walkChildren(ef.fd.decl.Body, func(n any) bool {
+	walkChildren(ef.body(), func(n any) bool {
 		switch x := n.(type) {
 		case *ast.BinaryExpr:
 			if c.info.OpCalls[x] == nil && c.info.Consts[x] == nil {
@@ -172,13 +171,6 @@ func (e *effectsPass) trapCall(ef *effectFunc, x *ast.CallExpr) {
 			fix = fmt.Sprintf("write %s.saturate(%s)", to, operandText(ci.Args[0]))
 		}
 		ef.trap(x.At, fmt.Sprintf("converts %s to %s, which traps when it does not fit", operandText(ci.Args[0]), to), fix)
-	case CallFunc, CallMethod:
-		fn := ci.Fn
-		if fn == nil || fn.Builtin || fn.Decl == nil || fn.Decl.Body == nil || len(ci.Binds) == 0 {
-			return
-		}
-		ef.trap(x.At, fmt.Sprintf("calls %s, a generic function, whose stack is known only per instance", e.name(fn)),
-			"call a function that is not generic (effects on generic functions are docs/effects.md step 6)")
 	}
 	if ci.Derefs > 0 && ci.Recv != nil && isRefMut(c.info.Types[ci.Recv]) {
 		ef.trap(x.At, fmt.Sprintf("calls a method through the ref mut handle %s, whose borrow count panics on a conflict", exprString(ci.Recv)),
@@ -338,7 +330,7 @@ func (e *effectsPass) noPanicReach(order []*effectFunc) {
 	var queue []*effectFunc
 	seen := map[*effectFunc]bool{}
 	for _, ef := range order {
-		if declaredEffects(ef.fd.decl.Attrs)&NoPanic != 0 && ef.keeps&NoPanic != 0 {
+		if DeclaredEffects(ef.fd.decl.Attrs)&NoPanic != 0 && ef.keeps&NoPanic != 0 {
 			seen[ef] = true
 			queue = append(queue, ef)
 		}

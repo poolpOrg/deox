@@ -56,6 +56,7 @@ import "log"
 import "net"
 import "strings"
 import "sync"
+import "task"
 import "time"
 import "net/url"
 
@@ -319,12 +320,48 @@ pub struct Request {
     pub headers: Headers
     /// The body, whole and decoded from chunks; "" for none.
     pub body: string
+    // What makes the body as it is sent: streaming_request sets it.
+    producer: Option[Making]
 }
 
 /// A request to send: the target is an absolute URL.
 pub fn request(method: string, target: string, body: string) -> Result[Request, Error] {
     let u = url.parse(target)?
-    return Ok(Request{ method: strings.to_upper(method), url: u, proto: "HTTP/1.1", headers: headers(), body: body.copy() })
+    return Ok(request_to(strings.to_upper(method), u, body))
+}
+
+/// A request of method to u, as a server reads one or a client builds
+/// it from a URL it has: proto "HTTP/1.1", no headers.
+pub fn request_to(method: string, u: url.Url, body: string) -> Request {
+    return Request{ method: method.copy(), url: u.copy(), proto: "HTTP/1.1", headers: headers(), body: body.copy(), producer: None }
+}
+
+/// A request whose body p makes as it is sent, for as long as it
+/// likes: the messages of a call that streams them. Over HTTP/2
+/// (http2.ClientConn) each piece goes out in DATA frames once the one
+/// before is within the stream's window, an empty piece sends nothing,
+/// and None ends the body; a producer that fails resets the stream.
+/// The response may come before the body has ended, and ClientConn's
+/// open returns its head as soon as it arrives. HTTP/1.1 does not send
+/// one: write_request refuses it.
+pub fn streaming_request[P: Producer + shareable](method: string, target: string, content_type: string, p: own P) -> Result[Request, Error] {
+    let mut r = request(method, target, "")?
+    r.headers.set("Content-Type", content_type)
+    r.producer = Some(Making{ p: Some(p), t: None })
+    return Ok(r)
+}
+
+/// Whether the body of the request is made as it is sent
+/// (streaming_request).
+pub fn (r: Request) is_streaming() -> bool {
+    return r.producer != None
+}
+
+/// The next piece of a streaming request's body, asked of its
+/// producer, or None at its end; None at once for a request that does
+/// not stream. Copies of the request share the producer.
+pub fn (r: Request) produce(stop: chan ()) -> Result[Option[string], Error] {
+    return (r.producer or return Ok(None)).next(stop)
 }
 
 /// The decoded path of the target.
@@ -362,22 +399,66 @@ pub struct Response {
     producer: Option[Making]
 }
 
-// A Producer held in a Response, which crosses tasks. An interface
-// value is not shareable whatever it holds; this one holds what
-// streaming bounded to be.
+// A Producer, or a Trailing, held in a Response or a Request, which
+// cross tasks. An interface value is not shareable whatever it holds;
+// this one holds what streaming bounded to be. One of the two is set.
 @shareable
 struct Making {
-    p: Producer
+    p: Option[Producer]
+    t: Option[Trailing]
 }
 
-/// What makes the body of a streaming response a piece at a time, as
-/// it is sent: see streaming.
+fn (m: Making) next(stop: chan ()) -> Result[Option[string], Error] {
+    if let Some(p) = m.p {
+        let mut q = p.copy()
+        return q.next(stop)
+    }
+    if let Some(t) = m.t {
+        let mut q = t.copy()
+        return q.next(stop)
+    }
+    return Ok(None)
+}
+
+/// What makes the body of a streaming response or request a piece at
+/// a time, as it is sent: see streaming and streaming_request.
 pub interface Producer {
     /// The next piece of the body, or None at its end. The server asks
     /// for a piece only once the one before is written, so a producer
     /// goes at the speed its client reads. stop closes when the server
     /// stops: a producer that waits for what to send waits on it too.
     fn next(mut, stop: chan ()) -> Result[Option[string], Error]
+}
+
+/// A Producer that says, once its body has ended, the trailers that
+/// follow it: for a body whose outcome is known only at its end, as a
+/// gRPC call's status is. See streaming_trailed.
+pub interface Trailing {
+    /// The next piece of the body, or None at its end, as Producer's.
+    fn next(mut, stop: chan ()) -> Result[Option[string], Error]
+    /// The trailers that follow the body, after the response's own,
+    /// asked for once next has returned None.
+    fn trailers() -> Headers
+}
+
+/// streaming, with trailers that p gives once its body has ended,
+/// after the response's own. Over HTTP/1.1 they follow the last chunk,
+/// over HTTP/2 they are the last header block; an HTTP/1.0 client, a
+/// HEAD, a 204 and a 304 get none.
+pub fn streaming_trailed[P: Trailing + shareable](status: int, content_type: string, p: own P) -> Response {
+    let mut r = typed(status, content_type, "")
+    r.producer = Some(Making{ p: None, t: Some(p) })
+    return r
+}
+
+/// The trailers a streaming_trailed response's producer gives, to send
+/// after the body and the response's own trailers; none for any other
+/// response. Asked for once produce has returned None.
+pub fn (r: Response) produced_trailers() -> Headers {
+    if let Some(m) = r.producer {
+        if let Some(t) = m.t { return t.trailers() }
+    }
+    return headers()
 }
 
 /// A response whose body p makes after the head is written, for as
@@ -392,7 +473,7 @@ pub interface Producer {
 /// the response follow the last chunk.
 pub fn streaming[P: Producer + shareable](status: int, content_type: string, p: own P) -> Response {
     let mut r = typed(status, content_type, "")
-    r.producer = Some(Making{ p: p })
+    r.producer = Some(Making{ p: Some(p), t: None })
     return r
 }
 
@@ -407,8 +488,7 @@ pub fn (r: Response) is_streaming() -> bool {
 /// for each piece once the one before is sent; copies of the response
 /// share the producer.
 pub fn (r: Response) produce(stop: chan ()) -> Result[Option[string], Error] {
-    let mut p = (r.producer or return Ok(None)).p.copy()
-    return p.next(stop)
+    return (r.producer or return Ok(None)).next(stop)
 }
 
 /// A response with the standard reason phrase for the status.
@@ -763,7 +843,10 @@ fn read_request_head[R: io.Reader](r: mut io.BufReader[R], lim: Limits) -> Resul
     // Chunks came with 1.1: a 1.0 peer that names them is not one.
     if proto == "HTTP/1.0" && h.contains("Transfer-Encoding") { return Err(Malformed(what: "Transfer-Encoding in an HTTP/1.0 request")) }
     let f = framing(h, lim, false)?
-    return Ok(Some((Request{ method: method, url: u, proto: proto, headers: h, body: "" }, f)))
+    let mut req = request_to(method, u, "")
+    req.proto = proto
+    req.headers = h
+    return Ok(Some((req, f)))
 }
 
 /// Reads one request under limits(); None when the peer closed before
@@ -874,6 +957,9 @@ pub fn check_request(req: Request) -> Result[(), Error] {
     if !is_token(req.method) { return Err(Malformed(what: f"method {shown(req.method)}")) }
     check_headers(req.headers)?
     if req.headers.contains("Transfer-Encoding") { return Err(Unsupported(what: "Transfer-Encoding on a request to send")) }
+    if req.is_streaming() && (req.body.len() > 0 || req.headers.contains("Content-Length")) {
+        return Err(Malformed(what: "a streaming request with a body or a Content-Length of its own"))
+    }
     let lengths = req.headers.get_all("Content-Length")
     if lengths.len() > 1 || (lengths.len() == 1 && (parse_length(lengths.get(0) or "") or req.body.len() + 1) != req.body.len()) {
         return Err(Malformed(what: "Content-Length that is not the length of the body"))
@@ -891,6 +977,7 @@ pub fn check_request(req: Request) -> Result[(), Error] {
 /// Writes format_request(req), once check_request has passed it.
 pub fn write_request[W: io.Writer](w: mut W, req: Request) -> Result[(), Error] {
     check_request(req)?
+    if req.is_streaming() { return Err(Unsupported(what: "a streaming request over HTTP/1.1")) }
     w.write(format_request(req))?
     return Ok
 }
@@ -1058,7 +1145,7 @@ pub fn is_timeout(e: Error) -> bool {
 /// by check_request, so that a request that cannot be sent is an error
 /// before anybody is connected to.
 pub fn (c: Client) outgoing(req: Request) -> Result[Request, Error] {
-    let mut out = Request{ method: req.method.copy(), url: req.url.copy(), proto: req.proto.copy(), headers: req.headers.copy(), body: req.body.copy() }
+    let mut out = req.copy()
     if !out.headers.contains("User-Agent") && c.user_agent.len() > 0 { out.headers.add("User-Agent", c.user_agent) }
     if !out.headers.contains("Connection") { out.headers.add("Connection", "close") }
     check_request(out)?
@@ -1127,7 +1214,8 @@ pub fn redirected(req: Request, resp: Response) -> Result[Option[Request], Error
     let is_redirect = resp.status == 301 || resp.status == 302 || resp.status == 303 || resp.status == 307 || resp.status == 308
     if !is_redirect { return Ok(None) }
     let location = resp.headers.get("Location") or return Ok(None)
-    let mut next = Request{ method: req.method.copy(), url: req.url.resolve(location)?, proto: req.proto.copy(), headers: req.headers.copy(), body: req.body.copy() }
+    let mut next = req.copy()
+    next.url = req.url.resolve(location)?
     if resp.status == 303 || ((resp.status == 301 || resp.status == 302) && req.method == "POST") {
         next.method = "GET"
         next.body = ""
@@ -1260,8 +1348,10 @@ fn (r: own Release) drop() {
 /// A redirect to another scheme, host or port goes without the
 /// request's Authorization, Proxy-Authorization, Cookie and Host. The
 /// whole call ends with Timeout once the client's timeout has passed.
+/// Inside a task scope it ends with Cancelled when the scope is
+/// cancelled, by its deadline or a sibling's error (task.done()).
 pub fn (c: Client) send(req: own Request) -> Result[Response, Error] {
-    return c.send_until(req, chan ()(1))
+    return c.send_until(req, task.done())
 }
 
 /// send, given up with Cancelled once ctx is done.
@@ -1333,9 +1423,11 @@ pub fn (r: own Incoming[S]) text() -> Result[string, Error] {
 /// send follows them. The client's timeout covers the connections, the
 /// redirects and the head, and not the body, which may rightly stay
 /// open for an hour: the body ends with the server, or when it is
-/// dropped.
+/// dropped. Inside a task scope the call and a read of the body that
+/// waits end with Cancelled when the scope is cancelled, by its
+/// deadline or a sibling's error (task.done()).
 pub fn (c: Client) open(req: own Request) -> Result[Incoming[net.Conn], Error] {
-    return c.open_until(req, chan ()(1))
+    return c.open_until(req, task.done())
 }
 
 /// open, given up with Cancelled once ctx is done: a read of the body
@@ -1750,6 +1842,7 @@ fn stream_body[S: io.Reader + io.Writer](r: mut io.BufReader[S], resp: Response,
     let mut sb = strbuf()
     sb.push("0\r\n")
     resp.trailers.write_to(&sb)
+    resp.produced_trailers().write_to(&sb)
     sb.push("\r\n")
     if !w.arm(cfg.write_timeout) { return false }
     let sent = io.write_source(&r, sb.into_string())
@@ -2208,26 +2301,43 @@ fn (s: Server) tick() -> time.Duration {
 /// as a warning, and accept is tried again after 5 ms, then twice as
 /// long each time up to a second, until a connection is accepted. When
 /// accept fails otherwise, as it does once the listener's stop channel
-/// fires, every connection's next wait ends too.
+/// fires, every connection's next wait ends too. The connections are
+/// tasks of a scope (std/task): serve returns once every one of them
+/// has ended, and when the task that serves is cancelled, as a task of
+/// a scope of its own, accept fails and the connections are cancelled.
 pub fn (s: Server) serve[H: Handler + shareable + copyable](l: own net.Listener, h: own H) -> Result[(), Error] {
     let keeper = s.keeper()
     let mut pause = 0 as time.Duration
-    loop {
-        let conn = match l.accept() {
-            Ok(c)  => c
-            Err(e) => {
-                if e.is_temporary() {
-                    pause = net.retry_pause(pause)
-                    log.warn(f"http: accept: {e.message()}; trying again in {pause.format()}")
-                    time.sleep(pause)
-                    continue
+    with conns = task.scope() {
+        loop {
+            let conn = match l.accept() {
+                Ok(c)  => c
+                Err(e) => {
+                    if e.is_temporary() {
+                        pause = net.retry_pause(pause)
+                        log.warn(f"http: accept: {e.message()}; trying again in {pause.format()}")
+                        time.sleep(pause)
+                        continue
+                    }
+                    keeper.stop()
+                    // The connections end at their next wait: joined.
+                    discard conns.wait()
+                    return Err(Io(err: e))
                 }
-                keeper.stop()
-                return Err(Io(err: e))
             }
+            pause = 0 as time.Duration
+            // The task's closure cannot move what it captured out, so
+            // the connection is handed over in a cell it is taken from.
+            let held = sync.mutex(Some(conn))
+            let watch = keeper.watch()
+            // A connection's failure is its own: it does not take the
+            // server, nor the other connections, down.
+            conns.start(fn() -> Result[(), prelude.Error] {
+                let c = held.swap(None) or return Ok
+                connection(c, h.copy(), s.copy(), watch.copy())
+                return Ok
+            })
         }
-        pause = 0 as time.Duration
-        spawn connection(conn, h.copy(), s.copy(), keeper.watch())
     }
 }
 

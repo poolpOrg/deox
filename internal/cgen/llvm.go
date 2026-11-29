@@ -149,6 +149,9 @@ func (g *Gen) llEligible(fn *types.Func) bool {
 	if fn.Builtin || fn.Extern != "" || fn.Decl == nil || fn.Decl.Body == nil {
 		return false
 	}
+	if g.effects && checker.DeclaredEffects(fn.Decl.Attrs) != 0 {
+		return false // entered through its C entry (effects.go)
+	}
 	if fn.Recv != nil {
 		switch fn.Name() {
 		case "drop", "equals", "format", "message", "hash":
@@ -166,6 +169,11 @@ func (g *Gen) llEligible(fn *types.Func) bool {
 	}
 	if g.kernelRunIn(fn) {
 		// A dispatch is built by the C generator (kernel.go).
+		return false
+	}
+	if checker.KernelWorkgroup(fn) > 0 {
+		// gpu.local_index() and group_index() are the C generator's
+		// (kernel.go).
 		return false
 	}
 	return !g.llKeepsInC(fn)
@@ -342,6 +350,9 @@ func (l *llGen) isScalar(t types.Type) bool {
 	case *types.Signature:
 		return x.Extern != ""
 	}
+	if isExternFn(t) {
+		return true
+	}
 	b := basicOf(t)
 	if b == nil {
 		return false
@@ -351,6 +362,16 @@ func (l *llGen) isScalar(t types.Type) bool {
 		return false
 	}
 	return true
+}
+
+// isExternFn reports whether t is a named type over a C function
+// pointer, `type T = extern "c" fn(...)`, which travels as the pointer.
+func isExternFn(t types.Type) bool {
+	if _, ok := t.(*types.Named); !ok {
+		return false
+	}
+	s, ok := types.Underlying(t).(*types.Signature)
+	return ok && s.Extern != ""
 }
 
 // scalar returns the register type of a scalar.
@@ -365,6 +386,9 @@ func (l *llGen) scalar(t types.Type) string {
 		if x.Extern != "" {
 			return "ptr"
 		}
+	}
+	if isExternFn(t) {
+		return "ptr"
 	}
 	b := basicOf(t)
 	if b == nil {
@@ -1136,7 +1160,7 @@ func (l *llGen) cThunkFor(inst *fnInst) {
 	}
 	if l.g.noPanicFn(inst.fn) {
 		// The entry of a @nopanic body checks its bound (nopanic.go).
-		body = fmt.Sprintf("DX_STACK_NEED(%d); %s", l.g.noPanicNeed(inst.fn), body)
+		body = fmt.Sprintf("DX_STACK_NEED(%d); %s", l.g.noPanicNeed(inst.fn, inst.binds), body)
 	}
 	proto := fmt.Sprintf("%s ll_%s(%s);\n", irRet, inst.name, ps)
 	// The entry stays a frame of its own: the build may link the C unit
@@ -2179,6 +2203,30 @@ func (l *llGen) coerce(v llVal, want types.Type) llVal {
 }
 
 func (l *llGen) expr(e ast.Expr, want types.Type) llVal {
+	if lit := l.g.info.Literals[e]; lit != nil {
+		// The object the C unit defines: read in place where the type
+		// is trivial, copied into a temporary of its own where it owns
+		// something, as genLiteral does.
+		name, ok := l.g.literalGlobal(lit, true)
+		if !ok {
+			return llVal{t: types.Typ[types.Invalid], v: "undef"}
+		}
+		t := lit.Type
+		if l.isScalar(t) {
+			l.declare(name, fmt.Sprintf("@%s = external global %s", name, l.mem(t)))
+		} else {
+			l.declare(name, fmt.Sprintf("@%s = external global i8", name))
+		}
+		if isTrivial(t) {
+			return llVal{t: t, v: l.load(t, "@"+name), place: true}
+		}
+		out := l.allocaFor(t, "lit")
+		l.emit("call void @%s(ptr %s, ptr @%s)", l.copyBridge(t), out, name)
+		if l.isScalar(t) {
+			return llVal{t: t, v: l.load(t, out), tmp: l.newTemp(t, out)}
+		}
+		return llVal{t: t, v: out, tmp: l.newTemp(t, out)}
+	}
 	if l.g.info.XlTemps[e] {
 		if _, fs := e.(*ast.FString); !fs {
 			// An operand counts a borrow until e has been evaluated.
@@ -4004,6 +4052,8 @@ func (l *llGen) call(x *ast.CallExpr, want types.Type) llVal {
 		return l.enumOp(x, ci)
 	case checker.CallBitsOp:
 		return l.bitsOp(x, ci)
+	case checker.CallMmio:
+		return l.mmio(x, ci)
 	case checker.CallDefault:
 		t := l.g.subst(ci.ConvType)
 		if l.isScalar(t) {
@@ -4255,18 +4305,18 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	hasResult := rt != nil && !isUnit(rt) && !isNeverT(rt)
 	if l.g.llEligible(fn) {
 		// A direct call in IR.
-		l.noPanicCall(fn)
+		np := l.noPanicCall(fn)
 		if hasResult && !l.isScalar(rt) {
 			out := l.allocaFor(rt, "ret")
-			l.emit("call void @ll_%s(%s)", inst.name, strings.Join(append([]string{"ptr " + out}, args...), ", "))
+			l.emit("call void @ll_%s(%s)%s", inst.name, strings.Join(append([]string{"ptr " + out}, args...), ", "), np)
 			return l.resultVal(rt, out, sig.ResultBorrow)
 		}
 		if hasResult {
 			r := l.tmp()
-			l.emit("%s = call %s @ll_%s(%s)", r, l.scalar(rt), inst.name, strings.Join(args, ", "))
+			l.emit("%s = call %s @ll_%s(%s)%s", r, l.scalar(rt), inst.name, strings.Join(args, ", "), np)
 			return l.scalarResult(rt, r, sig.ResultBorrow)
 		}
-		l.emit("call void @ll_%s(%s)", inst.name, strings.Join(args, ", "))
+		l.emit("call void @ll_%s(%s)%s", inst.name, strings.Join(args, ", "), np)
 		if rt != nil && isNeverT(rt) {
 			l.emit("unreachable")
 			l.deadBlock("after.never")

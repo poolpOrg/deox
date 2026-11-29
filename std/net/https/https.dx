@@ -30,6 +30,11 @@
 // it arrives, over either protocol, as http's does; a handler's
 // streaming response (http.streaming) streams over either.
 //
+// HTTP/3 (h3.dx): serve_all answers over QUIC too, on the same port,
+// and says so in Alt-Svc; the client sends to an origin that said so
+// over HTTP/3, and over TCP when the QUIC handshake does not finish in
+// time.
+//
 // Everything http bounds is bounded here by the same code: the
 // client's limits and timeout, the server's limits and its header,
 // body and write timeouts, the refusal of a message that can be read
@@ -42,14 +47,18 @@
 import "context"
 import "net/http"
 import "net/http2"
+import "net/http3"
+import "net/quic"
 import "io"
 import "log"
 import "net"
 import "sync"
+import "task"
 import "time"
 import "crypto/tls"
 
-/// Why an exchange failed: http's reasons, TLS's own, and HTTP/2's.
+/// Why an exchange failed: http's reasons, TLS's own, HTTP/2's and
+/// HTTP/3's.
 pub enum Error {
     /// What http reports: the connection, the URL, the message.
     Http(err: http.Error)
@@ -59,6 +68,8 @@ pub enum Error {
     /// What only HTTP/2 can report: the server reset the request's
     /// stream, or ended the connection under it.
     Http2(err: http2.Error)
+    /// What only HTTP/3 can report: its connection or its stream.
+    Http3(err: http3.Error)
 }
 
 /// The error as one line: http's, tls's or http2's message.
@@ -67,6 +78,7 @@ pub fn (e: Error) message() -> string {
         Http(err)  => err.message()
         Tls(err)   => err.message()
         Http2(err) => err.message()
+        Http3(err) => err.message()
     }
 }
 
@@ -77,6 +89,7 @@ pub fn (e: Error) is_cancelled() -> bool {
         Http(err) => http.is_cancelled(err)
         Tls(err)  => err.is_cancelled()
         Http2(_)  => false
+        Http3(_)  => false
     }
 }
 
@@ -113,6 +126,20 @@ pub struct Client {
     // Whether HTTP/1.1 is among the protocols offered: when it is
     // not, a server that does not agree on "h2" is not spoken to.
     http1: bool
+    /// Whether a request goes over HTTP/3 to an origin that advertised
+    /// it (Alt-Svc): true by default, for a Config whose roots QUIC can
+    /// read (roots_file, or the system's) and that has no certificate
+    /// of the client's.
+    pub http3: bool
+    /// How long the QUIC handshake to an advertised origin has before
+    /// the request goes over TCP, and HTTP/3 is not tried there again
+    /// for as long as the advertisement holds: UDP may be blocked on
+    /// the way.
+    pub http3_timeout: time.Duration
+    // What origins advertised, and the HTTP/3 connections to them.
+    alts: sync.Mutex[Map[string, Alt]]
+    h3pool: sync.Mutex[Map[string, http3.ClientConn]]
+    quic: Option[quic.ClientConfig]
 }
 
 // The protocols this package speaks, most wanted first, for a Config
@@ -139,7 +166,11 @@ pub fn client() -> Result[Client, Error] {
 pub fn client_with(config: tls.Config) -> Result[Client, Error] {
     let offered = with_alpn(config)
     let ctx = tls.client_context(offered)?
-    return Ok(Client{ http: http.client(), ctx: ctx, pool: sync.mutex(Map[string, http2.ClientConn]()), http1: offered.alpn.contains("http/1.1") })
+    return Ok(Client{
+        http: http.client(),       ctx: ctx,                   pool: sync.mutex(Map[string, http2.ClientConn]()), http1: offered.alpn.contains("http/1.1"),
+        http3: true,               http3_timeout: time.second, alts: sync.mutex(Map[string, Alt]()),              h3pool: sync.mutex(Map[string, http3.ClientConn]()),
+        quic: quic_config(config),
+    })
 }
 
 /// Ends the HTTP/2 connections the client keeps, each once its
@@ -147,6 +178,10 @@ pub fn client_with(config: tls.Config) -> Result[Client, Error] {
 /// them until they have been idle for a minute and a half.
 pub fn (c: Client) close() {
     c.pool.lock(fn(open) {
+        for (_, cc) in open { cc.close() }
+        open.clear()
+    })
+    c.h3pool.lock(fn(open) {
         for (_, cc) in open { cc.close() }
         open.clear()
     })
@@ -172,6 +207,8 @@ fn (c: Client) exchange(req: http.Request, stop: chan ()) -> Result[http.Respons
     // Before the connection: a request that cannot be sent reaches nobody.
     let out = c.http.outgoing(req)?
     let origin = req.url.host_port()
+    // Over HTTP/3 where the origin said so, unless that failed.
+    if let Some(result) = c.over_h3(origin, req.url.host, out) { return result }
     if let Some(cc) = c.pooled(origin) {
         match cc.send(out, stop) {
             Ok(resp) => return Ok(resp)
@@ -229,6 +266,7 @@ fn (c: Client) follow(req: own http.Request, stop: chan ()) -> Result[http.Respo
     let mut hops = 0
     loop {
         let resp = c.exchange(current, stop)?
+        if current.url.scheme == "https" { c.note_alt(current.url.host_port(), current.url.host, resp) }
         let next = http.redirected(current, resp)? or return Ok(resp)
         if hops >= c.http.max_redirects { return Err(Http(err: http.Error.TooManyRedirects)) }
         hops += 1
@@ -240,9 +278,11 @@ fn (c: Client) follow(req: own http.Request, stop: chan ()) -> Result[http.Respo
 /// schemes as well: a redirect to another scheme, host or port goes
 /// without the request's Authorization, Proxy-Authorization, Cookie
 /// and Host. The whole call ends with http's Timeout once the client's
-/// timeout has passed.
+/// timeout has passed. Inside a task scope it ends with Cancelled when
+/// the scope is cancelled, by its deadline or a sibling's error
+/// (task.done()).
 pub fn (c: Client) send(req: own http.Request) -> Result[http.Response, Error] {
-    return c.send_until(req, chan ()(1))
+    return c.send_until(req, task.done())
 }
 
 /// send, given up once ctx is done.
@@ -527,9 +567,11 @@ fn (c: Client) follow_head(req: own http.Request, stop: chan ()) -> Result[(http
 /// send would speak it. Redirects are followed as send follows them.
 /// The client's timeout covers the connections, the redirects and the
 /// head, and not the body, which ends with the server or when it is
-/// dropped.
+/// dropped. Inside a task scope the call and a read of the body that
+/// waits end with Cancelled when the scope is cancelled, by its
+/// deadline or a sibling's error (task.done()).
 pub fn (c: Client) open(req: own http.Request) -> Result[Incoming, Error] {
-    return c.open_until(req, chan ()(1))
+    return c.open_until(req, task.done())
 }
 
 /// open, given up with Cancelled once ctx is done: a read of the body

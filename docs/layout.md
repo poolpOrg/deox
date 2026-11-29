@@ -1,7 +1,6 @@
 # Declarative binary layout: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 to 5 of "How it
-would be built" are done, step 6 is not built and not decided;
+Status: built. Steps 1 to 6 of "How it would be built" are done;
 the *Done* paragraphs say what was built and how it is tested. What it
 builds on is: `@c @packed`, `@c @align(n)`, `@section`, `@export`,
 `volatile` and `atomic` are docs/freestanding.md's step 4, and SYNTAX
@@ -509,6 +508,31 @@ In order, each step shipping on its own:
    generated C and IR for exactly one volatile access per call; the
    PL011 above printing from the arm64 `virt` kernel of
    freestanding.md's step 5.
+
+   *Done.* `@mmio`, `@ro`, `@wo` and `@rw` join the closed set.
+   std/volatile has `Regs[T]`, a raw pointer, and `at[T](addr)`, which
+   the checker refuses outside `unsafe` and on a `T` that is not
+   `@mmio`. internal/checker/mmio.go gives an `@mmio` struct an opaque
+   type, so it is never a value, and `types.MmioLayout`
+   (internal/types/mmio.go): its registers placed as written, `_`
+   fields as gaps, each with a mode, an unsigned integer or a `@bits`
+   struct of at most 64 bits or an array of them, at a multiple of its
+   width, `@size` and `@offset` held to the map. `regs.f` is
+   selectable only as the receiver of `read()` or `write(v)`, which
+   the selector learns before it checks the receiver; the two are a
+   call kind of their own (`CallMmio`) that internal/cgen/mmio.go
+   lowers to one volatile load or store of the register's width, a
+   `@bits` register its word and an element of an array of registers
+   checked first. Tested by err/mmio.dx and ok/mmio.dx in
+   internal/checker/testdata, the latter, a PL011 and an array of
+   registers over memory standing for a device, run under both
+   backends by `TestPrograms` and `TestLLVMBackend`; by `TestMmioCode`
+   in internal/cgen, which reads the C and the IR of four functions
+   for exactly one volatile access of the register's width per call;
+   and by `TestBoot`, whose arm64 kernel now drives its PL011 as the
+   `Pl011` above, `console().cr.write(0x301)` and `uart.fr.read()`
+   until `tx_full` clears, then `uart.dr.write(c)`, its output on the
+   serial port and its panic reaching it as before.
 
 ## Open questions
 

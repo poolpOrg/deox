@@ -5,6 +5,13 @@
 #include <math.h>
 #include <time.h>
 #include "deox_os.h"
+#ifdef DX_SIM
+#include <stdarg.h>
+#if !defined(_WIN32)
+#include <dlfcn.h>
+#pragma weak dladdr
+#endif
+#endif
 
 /* errno of the thread this task is on now. The C library declares the
  * function behind errno const, so a compiler may ask for the address
@@ -127,6 +134,15 @@ __attribute__((noinline)) static int dx_errno(void) { return errno; }
  * Valgrind. */
 static bool dx_valgrind;
 
+/* std/internal/ct's poison and unpoison. A request is a no-op natively,
+ * so neither asks whether Valgrind runs. */
+void dx_rt_ct_poison(const void *p, dx_size n) {
+	if (n > 0) (void)DX_VALGRIND_REQUEST(0, DX_VG_MAKE_MEM_UNDEFINED, (uintptr_t)p, n);
+}
+void dx_rt_ct_unpoison(const void *p, dx_size n) {
+	if (n > 0) (void)DX_VALGRIND_REQUEST(0, DX_VG_MAKE_MEM_DEFINED, (uintptr_t)p, n);
+}
+
 /* Tells Valgrind of a stack, and returns the name it gives it; natively
  * nothing and 0. */
 static unsigned long dx_vg_stack_register(void *stack, dx_size size) {
@@ -201,6 +217,17 @@ static struct {
 	uint64_t choice; /* select's */
 	uint64_t entropy; /* random.entropy's, os.entropy's and rand.bytes' */
 	uint64_t net;     /* the network's latencies */
+	uint64_t faults;  /* every fault's draw, and buggify's */
+	double disk_error, disk_short, disk_fsync; /* sim.disk */
+	double buggify;   /* how often sim.buggify is true in this run */
+	uint64_t switches; /* how many times a task was given the thread */
+	int nfaults;       /* the faults injected */
+	char **flog;       /* the first DX_SIM_FAULT_LOG of them, worded */
+	bool strict;       /* DEOX_SCHED_STRICT: a foreign call fails the run */
+	struct dx_sim_ffi { const void *fp; char *name; uint64_t n; } *ffi; /* the foreign code called, in the order first called */
+	int nffi;
+	uint64_t yields;  /* the yield points' stream */
+	double yield;     /* how often a yield point yields in this run */
 	int64_t lat_min, lat_max; /* the bounds of a latency, sim.Network.latency */
 	dx_task **runq;
 	int n, cap;
@@ -216,6 +243,8 @@ static struct {
  * them: 10 microseconds to a millisecond. */
 #define DX_SIM_LAT_MIN 10000LL
 #define DX_SIM_LAT_MAX 1000000LL
+/* How many injected faults a failed run lists; the rest are counted. */
+#define DX_SIM_FAULT_LOG 50
 #endif
 
 
@@ -300,15 +329,97 @@ uint64_t dx_cpu_probe(void) {
  * hash keys' and the entropy's, so that a program that selects or
  * draws once more shifts that stream's draws and not the schedule.
  * DEOX_SEED and DEOX_HASH_SEED are not read. */
+/* The decisions of a run (docs/simulation.md, step 7): every choice the
+ * seed makes, which runnable task runs, the case a select starts from,
+ * a latency, whether a fault falls and how, is an index among n
+ * candidates, drawn from that purpose's stream. DEOX_SCHED_TRACE=FILE
+ * writes them as they are made, a line each, "KIND INDEX N", with KIND
+ * s for the schedule, c for select, l for a latency, f for whether a
+ * fault falls (1) or not, a for how it falls, b for buggify's rate;
+ * DEOX_SCHED_REPLAY=FILE takes them from a file instead, in order,
+ * and the first candidate, 0, where the file has none, names another
+ * kind or an index out of range. The streams are drawn from either
+ * way, so what is not decided by the file is what the seed gives. */
+static struct {
+	FILE *trace;
+	char *kind;
+	uint64_t *idx;
+	size_t n, at;
+	bool replay;
+} dx_simdec;
+
+static uint64_t dx_sim_decide(char kind, uint64_t n, uint64_t raw) {
+	uint64_t i = raw % n;
+	if (dx_simdec.replay) {
+		size_t k = dx_simdec.at++;
+		i = k < dx_simdec.n && dx_simdec.kind[k] == kind && dx_simdec.idx[k] < n ? dx_simdec.idx[k] : 0;
+	}
+	if (dx_simdec.trace != NULL) fprintf(dx_simdec.trace, "%c %llu %llu\n", kind, (unsigned long long)i, (unsigned long long)n);
+	return i;
+}
+
+static void dx_sim_trace_flush(void) {
+	if (dx_simdec.trace != NULL) fflush(dx_simdec.trace);
+}
+
+static void dx_sim_decisions_open(uint64_t seed) {
+	const char *path = getenv("DEOX_SCHED_REPLAY");
+	if (path != NULL && path[0] != 0) {
+		FILE *f = fopen(path, "r");
+		if (f == NULL) {
+			fprintf(stderr, "deox: DEOX_SCHED_REPLAY: cannot read %s: %s\n", path, strerror(errno));
+			exit(2);
+		}
+		dx_simdec.replay = true;
+		size_t cap = 0;
+		char line[128];
+		while (fgets(line, sizeof line, f) != NULL) {
+			char k;
+			unsigned long long i, n;
+			if (line[0] == '#' || sscanf(line, "%c %llu %llu", &k, &i, &n) != 3) continue;
+			if (dx_simdec.n == cap) {
+				cap = cap ? cap * 2 : 1024;
+				dx_simdec.kind = realloc(dx_simdec.kind, cap);
+				dx_simdec.idx = realloc(dx_simdec.idx, cap * sizeof *dx_simdec.idx);
+				if (dx_simdec.kind == NULL || dx_simdec.idx == NULL) dx_panic_cstr("out of memory");
+			}
+			dx_simdec.kind[dx_simdec.n] = k;
+			dx_simdec.idx[dx_simdec.n++] = i;
+		}
+		fclose(f);
+	}
+	path = getenv("DEOX_SCHED_TRACE");
+	if (path != NULL && path[0] != 0) {
+		if ((dx_simdec.trace = fopen(path, "w")) == NULL) {
+			fprintf(stderr, "deox: DEOX_SCHED_TRACE: cannot write %s: %s\n", path, strerror(errno));
+			exit(2);
+		}
+		fprintf(dx_simdec.trace, "# the decisions of DEOX_SCHED=%llu (docs/simulation.md)\n", (unsigned long long)seed);
+	}
+}
+
 static void dx_sim_seed(void) {
 	const char *seed = getenv("DEOX_SCHED");
 	dx_sim.seed = seed != NULL ? (uint64_t)strtoull(seed, NULL, 0) : 0;
+	dx_sim_decisions_open(dx_sim.seed);
 	uint64_t state = dx_sim.seed;
 	dx_sim.sched = dx_rt_splitmix(&state);
 	dx_sim.choice = dx_rt_splitmix(&state);
 	uint64_t hash = dx_rt_splitmix(&state);
 	dx_sim.entropy = dx_rt_splitmix(&state);
 	dx_sim.net = dx_rt_splitmix(&state);
+	dx_sim.faults = dx_rt_splitmix(&state);
+	dx_sim.yields = dx_rt_splitmix(&state);
+	/* The yield points (dx_sim_yield_point): none in a quarter of the
+	 * runs, and in the others one in fifty, ten or three yields. */
+	static const double yrates[4] = { 0, 0.02, 0.1, 0.3 };
+	dx_sim.yield = yrates[dx_sim_decide('p', 4, dx_rt_splitmix(&dx_sim.yields))];
+	const char *strict = getenv("DEOX_SCHED_STRICT");
+	dx_sim.strict = strict != NULL && strict[0] != 0 && strcmp(strict, "0") != 0;
+	/* buggify: off in a quarter of the runs, and else true at a rate
+	 * of one in a hundred, one in ten or one in four. */
+	static const double rates[4] = { 0, 0.01, 0.1, 0.25 };
+	dx_sim.buggify = rates[dx_sim_decide('b', 4, dx_rt_splitmix(&dx_sim.faults))];
 	dx_sim.lat_min = DX_SIM_LAT_MIN;
 	dx_sim.lat_max = DX_SIM_LAT_MAX;
 	uint64_t *keys[6] = { &dx_hash_k0, &dx_hash_k1, &dx_hash_a0, &dx_hash_a1, &dx_hash_b0, &dx_hash_b1 };
@@ -323,8 +434,9 @@ static void dx_sim_seed(void) {
  * macros, -march=x86-64-v3 or $DEOX_CFLAGS's own, and this asks the
  * CPU before main, rather than let the program die of an illegal
  * instruction. It and dx_cpu_x86_level are built for the baseline:
- * nothing they run may need the level. A constructor of the first
- * priority, it runs before the others. */
+ * nothing they run may need the level, nor call what the C library
+ * inlines, as _FORTIFY_SOURCE's fprintf, which is built for the level.
+ * A constructor of the first priority, it runs before the others. */
 #if defined(__x86_64__) && defined(__SSE4_2__)
 #if defined(__AVX512F__)
 #define DX_CPU_LEVEL 4
@@ -336,11 +448,168 @@ static void dx_sim_seed(void) {
 __attribute__((constructor(101), target("arch=x86-64"))) static void dx_cpu_level(void) {
 	const char *lacks = NULL;
 	if (dx_cpu_x86_level(&lacks) < DX_CPU_LEVEL) {
-		fprintf(stderr, "panic: this program is built for x86-64-v%d (deox build -cpu), and this CPU has no %s\n", DX_CPU_LEVEL, lacks);
+		fputs("panic: this program is built for x86-64-v", stderr);
+		fputc('0' + DX_CPU_LEVEL, stderr);
+		fputs(" (deox build -cpu), and this CPU has no ", stderr);
+		fputs(lacks, stderr);
+		fputc('\n', stderr);
 		fflush(stderr);
 		abort();
 	}
 }
+#endif
+
+#ifdef DX_SIM
+/* A draw from the faults' stream. */
+static uint64_t dx_sim_fault_draw(void) { return dx_rt_splitmix(&dx_sim.faults); }
+
+/* How a fault falls: one of n ways. */
+static uint64_t dx_sim_fault_arg(uint64_t n) { return dx_sim_decide('a', n, dx_sim_fault_draw()); }
+
+/* Whether a fault of probability p is injected now. */
+static bool dx_sim_fault(double p) {
+	if (p <= 0) return false;
+	bool hit = (double)(dx_sim_fault_draw() >> 11) * 0x1p-53 < p;
+	return dx_sim_decide('f', 2, hit ? 1 : 0) == 1;
+}
+
+/* Logs a fault that was injected, at the virtual time it was. */
+__attribute__((format(printf, 1, 2))) static void dx_sim_log_fault(const char *fmt, ...) {
+	int i = dx_sim.nfaults++;
+	if (i >= DX_SIM_FAULT_LOG) return;
+	if (dx_sim.flog == NULL && (dx_sim.flog = calloc(DX_SIM_FAULT_LOG, sizeof *dx_sim.flog)) == NULL) return;
+	char what[320];
+	va_list ap;
+	va_start(ap, fmt);
+	vsnprintf(what, sizeof what, fmt, ap);
+	va_end(ap);
+	int64_t t = dx_sim.now - DX_SIM_EPOCH_NS;
+	char line[400];
+	snprintf(line, sizeof line, "%lld.%06lld s: %s", (long long)(t / 1000000000), (long long)(t % 1000000000 / 1000), what);
+	dx_sim.flog[i] = strdup(line);
+}
+
+/* Foreign code (docs/simulation.md, step 6): what a C function does,
+ * the threads it starts, the clock it reads, is outside the
+ * simulation. Each one called is counted, by its address, and named by
+ * the dynamic linker where it can be, which it can for a library's;
+ * one in the program itself is named by its offset there, the same in
+ * every run. A child process is foreign code too, by its command. Under
+ * DEOX_SCHED_STRICT the first of either ends the run. */
+#define DX_SIM_FFI_SHOWN 10
+static void dx_sim_foreign_at(const void *fp, const char *what) {
+	for (int i = 0; i < dx_sim.nffi; i++) {
+		if (fp != NULL ? dx_sim.ffi[i].fp == fp : dx_sim.ffi[i].fp == NULL && strcmp(dx_sim.ffi[i].name, what) == 0) {
+			dx_sim.ffi[i].n++;
+			return;
+		}
+	}
+	char name[300];
+	if (what != NULL) {
+		snprintf(name, sizeof name, "%s", what);
+	} else {
+		snprintf(name, sizeof name, "a C function");
+#if !defined(_WIN32)
+		Dl_info info;
+		if (dladdr != NULL && dladdr(fp, &info) != 0) {
+			if (info.dli_sname != NULL) snprintf(name, sizeof name, "%s", info.dli_sname);
+			else if (info.dli_fbase != NULL) snprintf(name, sizeof name, "the C function at +0x%llx", (unsigned long long)((uintptr_t)fp - (uintptr_t)info.dli_fbase));
+		}
+#endif
+	}
+	if (dx_sim.strict) {
+		static char msg[512];
+		snprintf(msg, sizeof msg, "this test called foreign code, %s, under -sched=strict: what C code does is outside the simulation, so a seed need not repeat it; run the test without strict, or keep the call out of it (DEOX_SCHED=%llu)", name, (unsigned long long)dx_sim.seed);
+		dx_panic_cstr(msg);
+	}
+	struct dx_sim_ffi *grown = realloc(dx_sim.ffi, sizeof *grown * (dx_size)(dx_sim.nffi + 1));
+	if (grown == NULL) dx_panic_cstr("out of memory");
+	dx_sim.ffi = grown;
+	dx_sim.ffi[dx_sim.nffi].fp = fp;
+	dx_sim.ffi[dx_sim.nffi].name = strdup(name);
+	dx_sim.ffi[dx_sim.nffi].n = 1;
+	dx_sim.nffi++;
+}
+
+/* dx_foreign_call's: the carrier of every foreign call cgen makes
+ * begins with the C function's pointer. */
+static void dx_sim_foreign(const void *arg) { dx_sim_foreign_at(*(void *const *)arg, NULL); }
+
+/* The line that says a run called foreign code, and what. */
+static void dx_sim_foreign_report(void) {
+	if (dx_sim.nffi == 0) return;
+	fprintf(stderr, "simulation: this run called foreign code (");
+	for (int i = 0; i < dx_sim.nffi && i < DX_SIM_FFI_SHOWN; i++)
+		fprintf(stderr, "%s%s %llu time%s", i > 0 ? ", " : "", dx_sim.ffi[i].name, (unsigned long long)dx_sim.ffi[i].n, dx_sim.ffi[i].n == 1 ? "" : "s");
+	if (dx_sim.nffi > DX_SIM_FFI_SHOWN) fprintf(stderr, ", and %d more", dx_sim.nffi - DX_SIM_FFI_SHOWN);
+	fprintf(stderr, "): the schedule of its tasks repeats, what the C code did need not\n");
+	fflush(stderr);
+}
+
+/* What a failed run says of itself, after its own report: the seed,
+ * how many switches it made, the virtual time, and the faults injected. */
+static void dx_sim_report(void) {
+	dx_sim_trace_flush();
+	int64_t t = dx_sim.now - DX_SIM_EPOCH_NS;
+	fprintf(stderr, "simulation: DEOX_SCHED=%llu, %llu switch%s, %d fault%s, %lld.%03lld s virtual\n", (unsigned long long)dx_sim.seed,
+		(unsigned long long)dx_sim.switches, dx_sim.switches == 1 ? "" : "es", dx_sim.nfaults, dx_sim.nfaults == 1 ? "" : "s", (long long)(t / 1000000000), (long long)(t % 1000000000 / 1000000));
+	for (int i = 0; i < dx_sim.nfaults && i < DX_SIM_FAULT_LOG; i++)
+		if (dx_sim.flog != NULL && dx_sim.flog[i] != NULL) fprintf(stderr, "  fault at %s\n", dx_sim.flog[i]);
+	if (dx_sim.nfaults > DX_SIM_FAULT_LOG) fprintf(stderr, "  and %d more\n", dx_sim.nfaults - DX_SIM_FAULT_LOG);
+	fflush(stderr);
+	dx_sim_foreign_report();
+}
+
+/* Disk faults (sim.disk) on the runtime's calls on files. A descriptor
+ * that is not a regular file, a pipe or a terminal, never fails here:
+ * the program's output is not the disk. */
+enum { DX_DISK_OPEN, DX_DISK_READ, DX_DISK_WRITE, DX_DISK_RENAME, DX_DISK_SYNC };
+
+static bool dx_sim_is_file(int fd) {
+	struct stat st;
+	return fd >= 0 && fstat(fd, &st) == 0 && S_ISREG(st.st_mode);
+}
+
+/* The error to fail op with, or 0: EIO, or for a write ENOSPC as
+ * often, at sim.disk's rate of errors, or of failed syncs for a sync. */
+static int dx_sim_disk_fault(int op, int fd) {
+	double p = op == DX_DISK_SYNC ? dx_sim.disk_fsync : dx_sim.disk_error;
+	if (p <= 0 || (fd >= 0 && !dx_sim_is_file(fd))) return 0;
+	if (!dx_sim_fault(p)) return 0;
+	static const char *ops[] = { "an open", "a read", "a write", "a rename", "a sync" };
+	int e = op == DX_DISK_WRITE && dx_sim_fault_arg(2) == 1 ? ENOSPC : EIO;
+	dx_sim_log_fault("%s failed with %s", ops[op], e == EIO ? "EIO" : "ENOSPC");
+	return e;
+}
+
+/* How much of a write of n bytes to fd is made before it fails with
+ * ENOSPC, at sim.disk's rate of short writes; n when it is not cut. */
+static dx_size dx_sim_short_write(int fd, dx_size n) {
+	if (n < 2 || dx_sim.disk_short <= 0 || !dx_sim_is_file(fd) || !dx_sim_fault(dx_sim.disk_short)) return n;
+	dx_size k = 1 + (dx_size)dx_sim_fault_arg((uint64_t)(n - 1));
+	dx_sim_log_fault("a write of %zu bytes stopped after %zu, with ENOSPC", (size_t)n, (size_t)k);
+	return k;
+}
+
+void dx_rt_sim_disk(double error, double short_write, double fsync) {
+	dx_sim.disk_error = error;
+	dx_sim.disk_short = short_write;
+	dx_sim.disk_fsync = fsync;
+}
+
+bool dx_rt_sim_buggify(void) {
+	if (!dx_sim_fault(dx_sim.buggify)) return false;
+	dx_sim_log_fault("buggify");
+	return true;
+}
+#else
+void dx_rt_sim_disk(double error, double short_write, double fsync) {
+	DX_UNUSED(error);
+	DX_UNUSED(short_write);
+	DX_UNUSED(fsync);
+}
+
+bool dx_rt_sim_buggify(void) { return false; }
 #endif
 
 void dx_init(int argc, char **argv) {
@@ -353,9 +622,11 @@ void dx_init(int argc, char **argv) {
 	dx_hash_seed();
 #endif
 	dx_os_init();
-	/* Read now when it is set, so that a word it does not know is said
-	 * at the start and not at the first question. */
-	if (getenv("DEOX_CPU") != NULL) dx_cpu_word();
+	/* The CPU's word is read now: a word of DEOX_CPU it does not know
+	 * is said at the start and not at the first question, and that
+	 * question, asked from a @noalloc function, does not read the
+	 * environment, which allocates on Windows. */
+	dx_cpu_word();
 #ifndef DX_SIM
 	const char *seed = getenv("DEOX_SEED");
 	if (seed != NULL) {
@@ -405,11 +676,16 @@ static void dx_panic_log(const char *msg, int len) {
 #endif
 
 __attribute__((noreturn)) void dx_panic_cstr(const char *msg) {
+	DX_FX_CHECK(4, "panics");
+	DX_FX_PANICKING();
 	fflush(stdout);
 	fprintf(stderr, "panic: %s\n", msg);
 	dx_panic_log(msg, (int)strlen(msg));
 	fflush(stderr);
 	dx_backtrace();
+#ifdef DX_SIM
+	dx_sim_report();
+#endif
 	dx_unwind();
 	fflush(stdout);
 	dx_cov_flush();
@@ -418,11 +694,16 @@ __attribute__((noreturn)) void dx_panic_cstr(const char *msg) {
 }
 
 __attribute__((noreturn)) void dx_panic(dx_string msg) {
+	DX_FX_CHECK(4, "panics");
+	DX_FX_PANICKING();
 	fflush(stdout);
 	fprintf(stderr, "panic: %.*s\n", (int)msg.len, dx_str_data(msg));
 	dx_panic_log(dx_str_data(msg), (int)msg.len);
 	fflush(stderr);
 	dx_backtrace();
+#ifdef DX_SIM
+	dx_sim_report();
+#endif
 	dx_unwind();
 	fflush(stdout);
 	dx_cov_flush();
@@ -466,8 +747,14 @@ static void dx_print_fd(int fd, dx_string s) {
 	dx_block_end(call);
 }
 
-void dx_print(dx_string s) { dx_print_fd(1, s); }
-void dx_eprint(dx_string s) { dx_print_fd(2, s); }
+void dx_print(dx_string s) {
+	DX_FX_CHECK(8, "writes to a file");
+	dx_print_fd(1, s);
+}
+void dx_eprint(dx_string s) {
+	DX_FX_CHECK(8, "writes to a file");
+	dx_print_fd(2, s);
+}
 
 /* The memory of boxes (deox_core.h, dx_box_new). A box of up to 128
  * bytes comes from a cache of the thread: a free list for each size, in
@@ -489,7 +776,7 @@ void dx_eprint(dx_string s) { dx_print_fd(2, s); }
 typedef struct dx_box_cache {
 	void *free[DX_BOX_STEPS];
 	char *bump, *end;
-	int64_t live;
+	_Alignas(8) int64_t live; /* aligned for a lock-free atomic on i386 too */
 	struct dx_box_cache *next;
 } dx_box_cache;
 
@@ -512,6 +799,7 @@ static inline dx_box_cache *dx_bcache_get(void) {
 }
 
 dx_hdr *dx_box_new(size_t n) {
+	DX_FX_CHECK(2, "allocates a box");
 	dx_box_cache *c = dx_bcache_get();
 	__atomic_store_n(&c->live, c->live + 1, __ATOMIC_RELAXED);
 	dx_hdr *h;
@@ -543,6 +831,7 @@ dx_hdr *dx_box_new(size_t n) {
 }
 
 void dx_box_free(dx_hdr *h) {
+	DX_FX_CHECK(2, "frees a box");
 	unsigned k = (h->flags & DX_CLASS_MASK) >> DX_CLASS_SHIFT;
 	if (k == 0) {
 		free(h);
@@ -567,8 +856,15 @@ dx_size dx_box_live(void) {
 
 #include "deox_core.c"
 
-/* Floats are formatted by the C library, which the core has none of. */
+/* Floats are formatted by the C library, which the core has none of,
+ * but for a NaN: its sign is the target's, not the program's, so every
+ * NaN is "nan" (SYNTAX §19), where glibc writes "-nan" for x86's
+ * default NaN. */
 void dx_sb_push_f64(dx_sb *sb, dx_f64 v) {
+	if (v != v) {
+		dx_sb_push_bytes(sb, "nan", 3);
+		return;
+	}
 	char tmp[64];
 	int n = snprintf(tmp, sizeof tmp, "%g", v);
 	dx_sb_push_bytes(sb, tmp, (dx_size)n);
@@ -654,11 +950,20 @@ struct dx_task {
 	 * host_next links the waiters. */
 	int host;
 	dx_task *host_next;
+	/* gpu.cpu(): the group of a kernel's invocation the task runs, or
+	 * NULL (dx_gpu_group_run). */
+	struct dx_gpu_group *gpu;
+#ifdef DX_SIM
+	int sim_host; /* the simulated host it runs as (sim.host), 0 for 127.0.0.1 */
+#endif
 #ifdef DX_ASAN
 	void *asan_fake; /* the sanitizer's fake frames of this task while it is off a thread */
 #endif
 #ifdef DX_TSAN
 	void *tsan_fiber; /* ThreadSanitizer's state of this task, made when it first runs */
+#endif
+#ifdef DX_EFFECTS
+	struct dx_fx_stack *fx; /* the effects in force (dx_fx_enter), made on first use */
 #endif
 };
 
@@ -717,7 +1022,7 @@ typedef struct dx_worker {
 	dx_task *current;
 	int id; /* the thread's number: its place in dx_stop.threads */
 	/* The proc this thread holds, or left when it entered foreign code;
-	 * NULL once it found that one taken (dx_proc_lost), until it is
+	 * NULL once it found that one taken (dx_proc_retake), until it is
 	 * given another. Only the thread itself reads it, and writes it but
 	 * for the monitor's gift to a spare. */
 	dx_proc *p;
@@ -930,6 +1235,58 @@ static inline bool dx_stopping(void) { return atomic_load_explicit(&dx_stop.on, 
 
 static inline dx_task *dx_current(void) { return dx_worker_now()->current; }
 
+#ifdef DX_EFFECTS
+/* The sanitizer's stack of effects (docs/effects.md, step 5): one per
+ * task, since a task may park inside a @noalloc function and another
+ * run on its thread; one per thread for code that runs on none. Frames
+ * past DX_FX_MAX are counted and not kept. */
+#define DX_FX_MAX 64
+struct dx_fx_stack {
+	unsigned mask[DX_FX_MAX];
+	const char *name[DX_FX_MAX];
+	int depth;
+};
+static __thread struct dx_fx_stack dx_fx_thread;
+
+static struct dx_fx_stack *dx_fx_now(void) {
+	dx_worker *w = dx_cur_worker;
+	dx_task *t = w == NULL ? NULL : w->current;
+	if (t == NULL) return &dx_fx_thread;
+	/* The C library's: dx_calloc would check, and come back here. */
+	if (t->fx == NULL) t->fx = (calloc)(1, sizeof *t->fx);
+	return t->fx == NULL ? &dx_fx_thread : t->fx;
+}
+
+void dx_fx_enter(unsigned mask, const char *name) {
+	struct dx_fx_stack *s = dx_fx_now();
+	if (s->depth < DX_FX_MAX) {
+		s->mask[s->depth] = mask;
+		s->name[s->depth] = name;
+	}
+	s->depth++;
+}
+
+void dx_fx_leave(void) { dx_fx_now()->depth--; }
+
+/* A panic outside @nopanic ends the test: the cleanups that unwinding
+ * runs are its own, not those of the functions that were running. */
+void dx_fx_panicking(void) { dx_fx_now()->depth = 0; }
+
+void dx_fx_check(unsigned eff, const char *what) {
+	struct dx_fx_stack *s = dx_fx_now();
+	int top = s->depth < DX_FX_MAX ? s->depth : DX_FX_MAX;
+	for (int i = top - 1; i >= 0; i--) {
+		if (!(s->mask[i] & eff)) continue;
+		const char *attr = eff == 1 ? "noblock" : eff == 2 ? "noalloc" : eff == 4 ? "nopanic" : "realtime";
+		s->depth = 0; /* what follows may do what it checks */
+		fflush(stdout);
+		fprintf(stderr, "effects: %s is @%s, but it %s\n", s->name[i], attr, what);
+		fflush(stderr);
+		abort();
+	}
+}
+#endif
+
 /* Whether a prologue check that fired at sp found the end of the stack
  * (1) or only a stride boundary inside a larger one (0). Called from
  * dx_stack_strip, which keeps the general registers; nothing here may
@@ -949,12 +1306,14 @@ __attribute__((noinline, used)) int dx_stack_strip_c(uintptr_t sp) {
 }
 
 static inline void dx_cpu_relax(void) {
-#if defined(__x86_64__)
+#if defined(__x86_64__) || defined(__i386__)
 	__asm__ volatile("pause");
 #elif defined(__aarch64__)
 	__asm__ volatile("yield");
 #elif defined(__riscv)
 	__asm__ volatile(".insn i 0x0F, 0, x0, x0, 0x010"); /* Zihintpause's pause, a fence that orders nothing on older cores */
+#elif defined(__arm__)
+	__asm__ volatile("yield");
 #endif
 }
 
@@ -1466,11 +1825,35 @@ static dx_task *dx_task_new(void (*fn)(void *), void *arg, dx_size stack_size) {
 	uintptr_t top = ((uintptr_t)t->stack + t->stack_size - 16) & ~(uintptr_t)15;
 	dx_ctx_init(&t->ctx, t->stack, t->stack_size, top, dx_task_entry);
 	*DX_STACK_OWNER(t->stack, t->stack_size) = t;
+#ifdef DX_SIM
+	/* A task runs as the host of the task that spawned it. */
+	dx_worker *w = dx_worker_now();
+	if (w != NULL && w->current != NULL) t->sim_host = w->current->sim_host;
+#endif
 	return t;
 }
 
+#ifdef DX_SIM
+/* A yield point (docs/simulation.md, step 8): a lock, an unlock, a
+ * spawn and an atomic operation of the program's may let another task
+ * run, at the run's rate, decision y. Between parks two tasks of a
+ * parallel run can interleave at any of them, and so here. Not in C's
+ * frames (a foreign call, a callback), where a task cannot switch. */
+void dx_sim_yield_point(void) {
+	if (dx_sim.yield <= 0) return;
+	dx_worker *w = dx_cur_worker;
+	dx_task *t = w == NULL ? NULL : w->current;
+	if (t == NULL || t->callback > 0 || t->foreign > 0) return;
+	bool hit = (double)(dx_rt_splitmix(&dx_sim.yields) >> 11) * 0x1p-53 < dx_sim.yield;
+	if (dx_sim_decide('y', 2, hit ? 1 : 0) == 1) dx_yield();
+}
+#endif
+
 void dx_spawn(void (*fn)(void *), void *ctx) {
 	dx_ready(dx_task_new(fn, ctx, dx_sched.stack_size));
+#ifdef DX_SIM
+	dx_sim_yield_point();
+#endif
 }
 
 /* A task scope's node (deox.h). The links of the tree are under one
@@ -1496,12 +1879,13 @@ static bool dx_scope_cancel_locked(dx_scope *s, int reason) {
 	return true;
 }
 
-dx_scope *dx_scope_new(dx_size stop_elem) {
+dx_scope *dx_scope_new(dx_size stop_elem) { return dx_scope_child(dx_task_scope(), stop_elem); }
+
+dx_scope *dx_scope_child(dx_scope *p, dx_size stop_elem) {
 	dx_scope *s = calloc(1, sizeof *s);
 	if (s == NULL) dx_panic_cstr("out of memory");
 	dx_hdr_init(&s->hdr);
 	s->stop = dx_chan_new(stop_elem, 0, NULL);
-	dx_scope *p = dx_task_scope();
 	if (p == NULL) return s;
 	pthread_mutex_lock(&dx_scope_mu);
 	s->parent = p;
@@ -1544,23 +1928,25 @@ void dx_scope_shorten(dx_scope *s, int64_t at_ns) {
 	pthread_mutex_unlock(&dx_scope_mu);
 }
 
-void dx_scope_end(dx_scope *s) {
+/* Takes s out of its parent's children; with close, also closes its
+ * stop unless a cancel did. A drop only unlinks: a channel from done()
+ * that outlives a context is not closed by its going. */
+static void dx_scope_leave(dx_scope *s, bool close) {
 	pthread_mutex_lock(&dx_scope_mu);
 	dx_scope *p = s->parent;
-	if (s->ended) p = NULL;
-	if (!s->ended) {
-		s->ended = true;
-		if (s->reason == 0) dx_chan_close(s->stop);
-		if (p != NULL) {
-			if (s->prev != NULL) s->prev->next = s->next;
-			else p->kids = s->next;
-			if (s->next != NULL) s->next->prev = s->prev;
-			s->parent = s->next = s->prev = NULL;
-		}
+	if (close && !s->ended && s->reason == 0) dx_chan_close(s->stop);
+	if (close) s->ended = true;
+	if (p != NULL) {
+		if (s->prev != NULL) s->prev->next = s->next;
+		else p->kids = s->next;
+		if (s->next != NULL) s->next->prev = s->prev;
+		s->parent = s->next = s->prev = NULL;
 	}
 	pthread_mutex_unlock(&dx_scope_mu);
 	if (p != NULL) dx_scope_drop(p);
 }
+
+void dx_scope_end(dx_scope *s) { dx_scope_leave(s, true); }
 
 dx_chan *dx_scope_stop(dx_scope *s) { return s->stop; }
 
@@ -1569,14 +1955,18 @@ dx_scope *dx_scope_copy(dx_scope *s) {
 	return s;
 }
 
+/* A node that crosses may be dropped over there, and its drop drops its
+ * parent's count: the ancestors are shared too, up to one that is. */
 void dx_scope_share(dx_scope *s) {
-	dx_share(&s->hdr);
 	dx_share(&s->stop->hdr);
+	pthread_mutex_lock(&dx_scope_mu);
+	for (; s != NULL && !(s->hdr.flags & DX_SHARED); s = s->parent) dx_share(&s->hdr);
+	pthread_mutex_unlock(&dx_scope_mu);
 }
 
 void dx_scope_drop(dx_scope *s) {
 	if (!dx_dec(&s->hdr)) return;
-	dx_scope_end(s);
+	dx_scope_leave(s, false);
 	dx_chan_drop(s->stop);
 	free(s);
 }
@@ -1613,6 +2003,9 @@ void dx_spawn_scoped(dx_task_closure f, dx_wg *running, dx_scope *scope) {
 	t->scope = dx_scope_copy(scope);
 	t->stop = scope->stop;
 	dx_ready(t);
+#ifdef DX_SIM
+	dx_sim_yield_point();
+#endif
 }
 
 dx_scope *dx_task_scope(void) {
@@ -1713,26 +2106,22 @@ static inline bool dx_proc_retake(dx_worker *w, uint32_t call) {
 	return false;
 }
 
-/* The task's thread lost its proc while the task was in foreign code,
- * and the task is back on its own stack: it goes to the global queue,
- * for a thread that has a proc, and this thread waits for one
- * (dx_schedule). Returns when the task runs again, on whatever thread. */
-static __attribute__((noinline)) void dx_proc_lost(dx_worker *w, dx_task *t) {
-	t->state = DX_RUNNABLE;
-	/* Told to the sanitizer as every switch is: without it, the thread's
-	 * loop finished a switch it had not been told had started. */
-	dx_san_to_worker(t, false);
-	dx_ctx_switch(&t->ctx, &w->ctx);
-	dx_san_in_task(t);
-}
+/* A task whose thread lost its proc while it was in foreign code goes
+ * on, on that thread and without a proc, until it parks or yields;
+ * only then does it go to a queue and the thread wait for a proc
+ * (dx_schedule). Requeueing it at once would move it to another thread
+ * between two foreign calls, and what C keeps per thread (OpenSSL's
+ * error queue, read by the call after the one that failed) would stay
+ * behind (SPEC §6). The proc meanwhile serves what waited for it. */
 
 /* Around a system call of the runtime's own that may block (a read or
  * write of a file, fsync, a write to a terminal or a pipe that is
  * full): to the monitor the same as a foreign call, without the change
  * of stack. Between the two the thread makes the call and reads errno,
  * nothing else; after dx_block_end the task may be on another thread,
- * so errno is read before it. Off a task, and under frames of C (a
- * callback), nothing moves. */
+ * so errno is read before it, though the task stays on the thread
+ * until it parks. Off a task, and under frames of C (a callback),
+ * nothing moves. */
 static inline uint32_t dx_block_begin(void) {
 	dx_worker *w = dx_cur_worker;
 	return w != NULL && w->current != NULL ? dx_proc_release(w) : 0;
@@ -1740,11 +2129,8 @@ static inline uint32_t dx_block_begin(void) {
 
 static __attribute__((noinline)) void dx_block_end(uint32_t call) {
 	if (call == 0) return;
-	dx_worker *w = dx_worker_now();
-	if (dx_proc_retake(w, call)) return;
-	dx_task *t = w->current;
-	if (t->callback > 0) return;
-	dx_proc_lost(w, t);
+	/* A proc that was taken is not waited for: see dx_proc_retake. */
+	(void)dx_proc_retake(dx_worker_now(), call);
 }
 
 /* The system calls made that way. Each returns what the call returned
@@ -1768,9 +2154,13 @@ static __attribute__((noinline)) ssize_t dx_block_write(int fd, const void *p, s
 /* The system stack is the worker thread's own: below the scheduler loop
  * suspended in dx_ctx_switch, or below the innermost callback when one is
  * in progress. The thread's proc is left for the monitor to take if the
- * call lasts; a call that returns to find it taken continues on another
- * thread. A call made from a callback has no proc to leave. */
+ * call lasts; a call that returns to find it taken goes on without
+ * one, on this thread, until the task parks. A call made from a
+ * callback has no proc to leave. */
 void dx_foreign_call(void (*fn)(void *), void *arg) {
+#ifdef DX_SIM
+	dx_sim_foreign(arg);
+#endif
 	dx_worker *w = dx_worker_now();
 	dx_task *t = w == NULL ? NULL : w->current;
 	if (t == NULL) {
@@ -1790,7 +2180,7 @@ void dx_foreign_call(void (*fn)(void *), void *arg) {
 	t->task_sp = saved_sp;
 	t->task_fp = saved_fp;
 	/* A thread that left no proc (the first one, dx_host_loop) lost none. */
-	if (call != 0 && !dx_proc_retake(w, call) && t->callback == 0) dx_proc_lost(w, t);
+	if (call != 0) (void)dx_proc_retake(w, call);
 }
 
 #if defined(DX_LIB) && !defined(DX_SIM)
@@ -1904,6 +2294,7 @@ void dx_callback_noblock(void (*fn)(void *), void *arg) {
 /* dx_park switches to the worker; the worker releases the given mutexes
  * once the task is off its stack. Returns when another task readies it. */
 static void dx_park(int why, void *on, pthread_mutex_t **unlock, int n) {
+	DX_FX_CHECK(1, "parks");
 	dx_task *t = dx_current();
 	t->wait = why;
 	t->wait_on = on;
@@ -2263,6 +2654,9 @@ static void dx_schedule(void) {
 			}
 			free(t->gc.roots);
 			dx_tsan_gone(t);
+#ifdef DX_EFFECTS
+			(free)(t->fx);
+#endif
 			*DX_STACK_OWNER(t->stack, t->stack_size) = NULL;
 			dx_stack_free(t->stack, t->stack_size);
 			free(t);
@@ -2272,7 +2666,7 @@ static void dx_schedule(void) {
 			 * another worker can take it. The next slot would run it
 			 * again at once. */
 			if (w->p == NULL) {
-				/* Back from foreign code to a proc that was taken. */
+				/* It ran on after its proc was taken in foreign code. */
 				dx_global_push(t);
 				break;
 			}
@@ -2867,17 +3261,24 @@ static bool dx_bt_demangle(const char *sym, dx_bt_buf *b) {
 	return false;
 }
 
-#if defined(__linux__) && defined(__ELF__) && UINTPTR_MAX == UINT64_MAX
+#if defined(__linux__) && defined(__ELF__)
 #include <elf.h>
 #include <link.h>
 #define DX_BT_ELF 1
+/* The executable's own class: ELF64, or ELF32 on a 32-bit target
+ * (ElfW is link.h's). */
+#if UINTPTR_MAX == UINT64_MAX
+#define DX_ELFCLASS ELFCLASS64
+#else
+#define DX_ELFCLASS ELFCLASS32
+#endif
 
 /* The executable, mapped read-only, and the sections a trace needs. */
 typedef struct dx_bt_image {
 	const uint8_t *map;
 	size_t size;
 	uintptr_t base; /* load address: 0 unless position-independent */
-	const Elf64_Sym *syms;
+	const ElfW(Sym) *syms;
 	size_t nsyms;
 	const char *str;
 	size_t strsz;
@@ -2891,12 +3292,35 @@ static int dx_bt_base(struct dl_phdr_info *info, size_t size, void *data) {
 	return 1; /* the first object is the executable */
 }
 
+/* Opens the file whose mapping holds this code, as /proc/self/maps
+ * names it: the executable, even when the dynamic linker was run as a
+ * command (ld-linux.so.2 PROGRAM) and /proc/self/exe is the linker. */
+static int dx_bt_open_self(void) {
+	FILE *f = fopen("/proc/self/maps", "re");
+	if (f == NULL) return -1;
+	uintptr_t here = (uintptr_t)dx_bt_base;
+	char line[1024];
+	int fd = -1;
+	while (fgets(line, sizeof line, f) != NULL) {
+		unsigned long lo, hi;
+		int off = 0;
+		if (sscanf(line, "%lx-%lx %*s %*s %*s %*s %n", &lo, &hi, &off) != 2 || off == 0) continue;
+		if (here < lo || here >= hi || line[off] != '/') continue;
+		line[off + strcspn(line + off, "\n")] = '\0';
+		fd = open(line + off, O_RDONLY | O_CLOEXEC);
+		break;
+	}
+	fclose(f);
+	return fd;
+}
+
 static bool dx_bt_open(dx_bt_image *im) {
 	memset(im, 0, sizeof *im);
-	int fd = open("/proc/self/exe", O_RDONLY | O_CLOEXEC);
+	int fd = dx_bt_open_self();
+	if (fd < 0) fd = open("/proc/self/exe", O_RDONLY | O_CLOEXEC);
 	if (fd < 0) return false;
 	struct stat st;
-	if (fstat(fd, &st) != 0 || st.st_size < (off_t)sizeof(Elf64_Ehdr)) {
+	if (fstat(fd, &st) != 0 || st.st_size < (off_t)sizeof(ElfW(Ehdr))) {
 		close(fd);
 		return false;
 	}
@@ -2905,26 +3329,26 @@ static bool dx_bt_open(dx_bt_image *im) {
 	if (m == MAP_FAILED) return false;
 	im->map = m;
 	im->size = (size_t)st.st_size;
-	const Elf64_Ehdr *eh = m;
-	if (memcmp(eh->e_ident, ELFMAG, SELFMAG) != 0 || eh->e_ident[EI_CLASS] != ELFCLASS64 ||
-	    eh->e_shentsize != sizeof(Elf64_Shdr) || eh->e_shoff > im->size ||
-	    (size_t)eh->e_shnum > (im->size - eh->e_shoff) / sizeof(Elf64_Shdr) || eh->e_shstrndx >= eh->e_shnum)
+	const ElfW(Ehdr) *eh = m;
+	if (memcmp(eh->e_ident, ELFMAG, SELFMAG) != 0 || eh->e_ident[EI_CLASS] != DX_ELFCLASS ||
+	    eh->e_shentsize != sizeof(ElfW(Shdr)) || eh->e_shoff > im->size ||
+	    (size_t)eh->e_shnum > (im->size - eh->e_shoff) / sizeof(ElfW(Shdr)) || eh->e_shstrndx >= eh->e_shnum)
 		return false;
-	const Elf64_Shdr *sh = (const Elf64_Shdr *)(im->map + eh->e_shoff);
-	const Elf64_Shdr *names = &sh[eh->e_shstrndx];
+	const ElfW(Shdr) *sh = (const ElfW(Shdr) *)(im->map + eh->e_shoff);
+	const ElfW(Shdr) *names = &sh[eh->e_shstrndx];
 	if (names->sh_offset > im->size || names->sh_size > im->size - names->sh_offset) return false;
 	for (size_t i = 0; i < eh->e_shnum; i++) {
-		const Elf64_Shdr *s = &sh[i];
+		const ElfW(Shdr) *s = &sh[i];
 		if (s->sh_type == SHT_NOBITS || s->sh_offset > im->size || s->sh_size > im->size - s->sh_offset) continue;
 		if (s->sh_name >= names->sh_size) continue;
 		const char *name = (const char *)im->map + names->sh_offset + s->sh_name;
 		size_t room = names->sh_size - s->sh_name;
 		const uint8_t *data = im->map + s->sh_offset;
 		if (s->sh_type == SHT_SYMTAB && s->sh_link < eh->e_shnum) {
-			const Elf64_Shdr *str = &sh[s->sh_link];
+			const ElfW(Shdr) *str = &sh[s->sh_link];
 			if (str->sh_offset > im->size || str->sh_size > im->size - str->sh_offset) continue;
-			im->syms = (const Elf64_Sym *)data;
-			im->nsyms = s->sh_size / sizeof(Elf64_Sym);
+			im->syms = (const ElfW(Sym) *)data;
+			im->nsyms = s->sh_size / sizeof(ElfW(Sym));
 			im->str = (const char *)im->map + str->sh_offset;
 			im->strsz = str->sh_size;
 		} else if (s->sh_flags & SHF_COMPRESSED) {
@@ -2956,7 +3380,7 @@ static const char *dx_bt_symbol(const dx_bt_image *im, uintptr_t addr) {
 	 * function's own, wherever the alias sits in the table. */
 	const char *weak = NULL;
 	for (size_t i = 0; i < im->nsyms; i++) {
-		const Elf64_Sym *s = &im->syms[i];
+		const ElfW(Sym) *s = &im->syms[i];
 		if (ELF64_ST_TYPE(s->st_info) != STT_FUNC || s->st_shndx == SHN_UNDEF) continue;
 		if (addr < s->st_value || addr - s->st_value >= s->st_size) continue;
 		if (s->st_name >= im->strsz) return NULL;
@@ -3653,7 +4077,11 @@ static int dx_select_in(dx_sel_case *cases, int n, bool has_default, dx_chan *st
 	nl = m;
 	for (int i = 0; i < nl; i++) pthread_mutex_lock(&locks[i]->mu);
 
+#ifdef DX_SIM
+	int start = n > 1 ? (int)dx_sim_decide('c', (uint64_t)n, dx_rand()) : 0;
+#else
 	int start = n > 1 ? (int)(dx_rand() % (uint32_t)n) : 0;
+#endif
 	for (int k = 0; k < n; k++) {
 		int i = (start + k) % n;
 		dx_sel_case *sc = &cases[i];
@@ -3756,6 +4184,10 @@ int dx_select(dx_sel_case *cases, int n, bool has_default) {
 /* os                                                                  */
 
 int dx_rt_open(dx_string path, int *fd_out) {
+#ifdef DX_SIM
+	int fe = dx_sim_disk_fault(DX_DISK_OPEN, -1);
+	if (fe) return fe;
+#endif
 	char *cpath = malloc(path.len + 1);
 	memcpy(cpath, dx_str_data(path), path.len);
 	cpath[path.len] = 0;
@@ -3784,6 +4216,10 @@ static ssize_t dx_read_parked(int fd, char *p, dx_size n, dx_chan *stop, int *er
 }
 
 int dx_rt_read_all(int fd, dx_string *out, dx_chan *stop) {
+#ifdef DX_SIM
+	int fe = dx_sim_disk_fault(DX_DISK_READ, fd);
+	if (fe) return fe;
+#endif
 	int e = 0;
 	struct stat st;
 	dx_size cap = 0;
@@ -4062,7 +4498,7 @@ static void dx_sim_close_write(int fd);
 static dx_string dx_sim_local_addr(int fd);
 static int dx_sim_bind_udp(dx_string addr, int *fd_out);
 static int dx_sim_send_to(int fd, dx_string data, dx_string addr);
-static int dx_sim_recv_from(int fd, dx_size max, dx_string *out, dx_string *from);
+static int dx_sim_recv_from(int fd, dx_size max, dx_string *out, dx_string *from, dx_chan *stop);
 #endif
 
 /* Closes fd. The tasks waiting on it are woken first, with EBADF: the
@@ -4587,6 +5023,10 @@ int dx_rt_read(int fd, dx_size max, dx_string *out, dx_chan *stop) {
 #ifdef DX_SIM
 	if (DX_SIM_FD(fd)) return dx_sim_read(fd, max, out, stop);
 #endif
+#ifdef DX_SIM
+	int fe = dx_sim_disk_fault(DX_DISK_READ, fd);
+	if (fe) return fe;
+#endif
 	/* Nothing asked, nothing read: the descriptor is not touched, so
 	 * this empty string is not the one that means end of input. */
 	if (max == 0) {
@@ -4626,6 +5066,12 @@ int dx_rt_write(int fd, dx_string data, dx_chan *stop) {
 #ifdef DX_SIM
 	if (DX_SIM_FD(fd)) return dx_sim_write(fd, data, stop);
 #endif
+#ifdef DX_SIM
+	int fe = dx_sim_disk_fault(DX_DISK_WRITE, fd);
+	if (fe) return fe;
+	dx_size whole = data.len;
+	data.len = dx_sim_short_write(fd, data.len);
+#endif
 	const char *p = dx_str_data(data);
 	dx_size left = data.len;
 	bool hung = false;
@@ -4647,6 +5093,9 @@ int dx_rt_write(int fd, dx_string data, dx_chan *stop) {
 		if (e == EIO) hung = true;
 		else if (e) return e;
 	}
+#ifdef DX_SIM
+	if (data.len < whole) return ENOSPC;
+#endif
 	return 0;
 }
 
@@ -4701,10 +5150,26 @@ int dx_rt_send_to(int fd, dx_string data, dx_string addr) {
 #ifdef DX_SIM
 	return dx_sim_send_to(fd, data, addr);
 #endif
-	struct sockaddr_storage ss;
-	socklen_t len;
-	int e = dx_resolve(addr, &ss, &len);
+	/* Of the addresses a name has, the first of the socket's own family:
+	 * a socket on 0.0.0.0 cannot send to ::1, which localhost may name
+	 * first. */
+	struct addrinfo *res;
+	int e = dx_resolve_all(addr, &res, NULL);
 	if (e) return e;
+	struct sockaddr_storage mine;
+	socklen_t mlen = sizeof mine;
+	int family = getsockname(fd, (struct sockaddr *)&mine, &mlen) == 0 ? mine.ss_family : AF_UNSPEC;
+	struct addrinfo *pick = res;
+	for (struct addrinfo *r = res; r != NULL; r = r->ai_next) {
+		if (r->ai_family == family) {
+			pick = r;
+			break;
+		}
+	}
+	struct sockaddr_storage ss;
+	memcpy(&ss, pick->ai_addr, pick->ai_addrlen);
+	socklen_t len = pick->ai_addrlen;
+	freeaddrinfo(res);
 	for (;;) {
 		ssize_t n = sendto(fd, dx_str_data(data), data.len, 0, (struct sockaddr *)&ss, len);
 		if (n >= 0) return 0;
@@ -4714,9 +5179,9 @@ int dx_rt_send_to(int fd, dx_string data, dx_string addr) {
 	}
 }
 
-int dx_rt_recv_from(int fd, dx_size max, dx_string *out, dx_string *from) {
+int dx_rt_recv_from(int fd, dx_size max, dx_string *out, dx_string *from, dx_chan *stop) {
 #ifdef DX_SIM
-	return dx_sim_recv_from(fd, max, out, from);
+	return dx_sim_recv_from(fd, max, out, from, stop);
 #endif
 	if (max == 0) max = 1;
 	dx_strbuf *b = malloc(sizeof(dx_strbuf) + max + 1);
@@ -4739,7 +5204,7 @@ int dx_rt_recv_from(int fd, dx_size max, dx_string *out, dx_string *from) {
 			free(b);
 			return e;
 		}
-		int e = dx_wait_fd_or(fd, DX_WAIT_READ, NULL);
+		int e = dx_wait_fd_or(fd, DX_WAIT_READ, stop);
 		if (e) {
 			free(b);
 			return e;
@@ -4768,9 +5233,18 @@ int dx_rt_recv_from(int fd, dx_size max, dx_string *out, dx_string *from) {
 /* A task that leaves something for another waiter sends once more.    */
 /*                                                                     */
 /* Names resolve from the table: a name is known once something listens */
-/* or binds on it, an address is itself, localhost is 127.0.0.1 and    */
-/* then ::1. A dial to an address nobody listens on is refused, as on  */
-/* a host, and a name nobody bound is not found.                       */
+/* or binds on it, or a task runs as it, an address is itself, and     */
+/* localhost is the task's host, or 127.0.0.1 and then ::1. A dial to   */
+/* an address nobody listens on is refused, as on a host, and a name   */
+/* nobody bound is not found.                                          */
+/*                                                                     */
+/* Every task runs as a host (sim.host), the one of the task that      */
+/* spawned it, and 127.0.0.1 for the main task: a dial comes from it,  */
+/* and a listener on every interface is bound on it. A partition holds */
+/* back what is delivered between two hosts until it heals, and the    */
+/* faults of sim.Network.faults and sim.disk are drawn from a stream of */
+/* the seed of their own; every fault injected is logged, and the log  */
+/* is printed when the run fails (dx_sim_report).                      */
 
 /* What a connection holds that its peer has not read, delivered or on
  * the way: a write past it waits for the peer to read. A delivery is
@@ -4795,7 +5269,7 @@ typedef struct dx_simsock {
 	int kind;
 	int refs; /* the table's, each event's that names it, the peer's */
 	int fd;
-	char host[INET6_ADDRSTRLEN]; /* bound to, or connected to */
+	char host[256]; /* bound to, or connected to */
 	int port;
 	bool v6, wild;
 	bool closed;
@@ -4811,22 +5285,26 @@ typedef struct dx_simsock {
 	int64_t last;   /* the time of this end's last delivery */
 	bool eof;       /* the peer's end of stream has arrived */
 	bool shut;      /* this end's sending half is closed */
-	bool reset;     /* the peer was closed before it was accepted */
+	bool reset;     /* ECONNRESET: refused when dialed, or a fault */
+	bool connected; /* a dialer's: the listener's answer has arrived */
+	bool orphan;    /* a write went to a peer that had closed */
 	/* A UDP socket: the datagrams delivered and not received. */
 	dx_simdgram *dq, *dq_tail;
 	int ndq;
 } dx_simsock;
 
-enum { DX_SE_DATA, DX_SE_EOF, DX_SE_ARRIVE, DX_SE_DGRAM };
+enum { DX_SE_DATA, DX_SE_EOF, DX_SE_ARRIVE, DX_SE_CONNECTED, DX_SE_DGRAM };
 
 typedef struct dx_simev {
 	int64_t at;
 	uint64_t seq;
 	int kind;
+	int src, dst; /* the hosts it goes between (dx_sim_host_id) */
 	dx_simsock *to, *from;
 	char *data;
 	dx_size n;
 	dx_simdgram *dg;
+	struct dx_simev *next; /* held back by a partition */
 } dx_simev;
 
 static struct {
@@ -4838,12 +5316,47 @@ static struct {
 	int next_port;
 	char **names; /* the names something was bound on */
 	int nnames;
+	char **hosts; /* every host named, by id less one; 0 is 127.0.0.1 */
+	int nhosts;
+	int *cut; /* the partitions, as pairs of host ids */
+	int ncut;
+	dx_simev *held, *held_tail; /* what partitions hold back, in order */
+	double reset, partial_read, loss; /* sim.Network.faults */
 } dx_simnet = { .next_port = DX_SIM_PORT0 };
 
 static void *dx_sim_alloc(dx_size n) {
 	void *p = calloc(1, n);
 	if (p == NULL) dx_panic_cstr("out of memory");
 	return p;
+}
+
+/* A host's id: 0 for 127.0.0.1, and one more than its place in the
+ * table for any other, which is added the first time it is named. */
+static int dx_sim_host_id(const char *h) {
+	if (strcmp(h, "127.0.0.1") == 0) return 0;
+	for (int i = 0; i < dx_simnet.nhosts; i++)
+		if (strcmp(dx_simnet.hosts[i], h) == 0) return i + 1;
+	char **grown = realloc(dx_simnet.hosts, sizeof *grown * (dx_size)(dx_simnet.nhosts + 1));
+	if (grown == NULL) dx_panic_cstr("out of memory");
+	dx_simnet.hosts = grown;
+	if ((dx_simnet.hosts[dx_simnet.nhosts] = strdup(h)) == NULL) dx_panic_cstr("out of memory");
+	return ++dx_simnet.nhosts;
+}
+
+static const char *dx_sim_host_name(int id) {
+	return id == 0 ? "127.0.0.1" : dx_simnet.hosts[id - 1];
+}
+
+/* The host the running task is. */
+static const char *dx_sim_task_host(void) {
+	dx_worker *w = dx_worker_now();
+	return dx_sim_host_name(w != NULL && w->current != NULL ? w->current->sim_host : 0);
+}
+
+static bool dx_sim_cut(int a, int b) {
+	for (int i = 0; i < dx_simnet.ncut; i += 2)
+		if ((dx_simnet.cut[i] == a && dx_simnet.cut[i + 1] == b) || (dx_simnet.cut[i] == b && dx_simnet.cut[i + 1] == a)) return true;
+	return false;
 }
 
 static void dx_ss_unref(dx_simsock *s) {
@@ -4903,22 +5416,33 @@ static dx_simsock *dx_ss_get(int fd) {
 static int64_t dx_sim_latency(void) {
 	int64_t lo = dx_sim.lat_min, hi = dx_sim.lat_max;
 	if (hi <= lo) return lo;
-	return lo + (int64_t)(dx_rt_splitmix(&dx_sim.net) % (uint64_t)(hi - lo + 1));
+	return lo + (int64_t)dx_sim_decide('l', (uint64_t)(hi - lo + 1), dx_rt_splitmix(&dx_sim.net));
 }
 
 static bool dx_simev_before(const dx_simev *a, const dx_simev *b) {
 	return a->at < b->at || (a->at == b->at && a->seq < b->seq);
 }
 
-static dx_simev *dx_simev_push(int64_t at, int kind, dx_simsock *to, dx_simsock *from) {
+static void dx_simev_insert(dx_simev *e);
+
+/* An event from host src to host dst, which a partition between the
+ * two holds back. */
+static dx_simev *dx_simev_push(int64_t at, int kind, dx_simsock *to, dx_simsock *from, const char *src, const char *dst) {
 	dx_simev *e = dx_sim_alloc(sizeof *e);
 	e->at = at;
-	e->seq = dx_simnet.seq++;
 	e->kind = kind;
 	e->to = to;
 	e->from = from;
+	e->src = dx_sim_host_id(src);
+	e->dst = dx_sim_host_id(dst);
+	e->seq = dx_simnet.seq++;
 	to->refs++;
 	if (from) from->refs++;
+	dx_simev_insert(e);
+	return e;
+}
+
+static void dx_simev_insert(dx_simev *e) {
 	if (dx_simnet.nev == dx_simnet.capev) {
 		dx_simnet.capev = dx_simnet.capev ? dx_simnet.capev * 2 : 64;
 		dx_simev **grown = realloc(dx_simnet.ev, sizeof *grown * (dx_size)dx_simnet.capev);
@@ -4931,7 +5455,6 @@ static dx_simev *dx_simev_push(int64_t at, int kind, dx_simsock *to, dx_simsock 
 		i = (i - 1) / 2;
 	}
 	dx_simnet.ev[i] = e;
-	return e;
 }
 
 static dx_simev *dx_simev_pop(void) {
@@ -4992,16 +5515,34 @@ static void dx_ss_enqueue_dgram(dx_simsock *s, dx_simdgram *d) {
 
 static void dx_ss_refuse(dx_simsock *c);
 
-/* Fires one event. */
+/* ECONNRESET for s from here on, what it holds read first. */
+static void dx_ss_reset(dx_simsock *s) {
+	s->reset = true;
+	dx_ss_kick(s);
+}
+
+/* Fires one event, or holds it back while a partition is between its
+ * hosts. */
 static void dx_simev_fire(dx_simev *e) {
+	if (e->src != e->dst && dx_sim_cut(e->src, e->dst)) {
+		e->next = NULL;
+		if (dx_simnet.held_tail) dx_simnet.held_tail->next = e; else dx_simnet.held = e;
+		dx_simnet.held_tail = e;
+		return;
+	}
 	dx_simsock *to = e->to;
 	switch (e->kind) {
 	case DX_SE_DATA:
 		e->from->flight -= e->n;
-		if (!to->closed) {
-			dx_ss_append(to, e->data, e->n);
-			dx_ss_kick(to);
+		if (to->closed || to->reset) break;
+		if (dx_simnet.reset > 0 && dx_sim_fault(dx_simnet.reset)) {
+			dx_sim_log_fault("reset the connection between %s and %s", dx_sim_host_name(e->src), dx_sim_host_name(e->dst));
+			dx_ss_reset(to);
+			dx_ss_reset(e->from);
+			break;
 		}
+		dx_ss_append(to, e->data, e->n);
+		dx_ss_kick(to);
 		break;
 	case DX_SE_EOF:
 		to->eof = true;
@@ -5022,6 +5563,12 @@ static void dx_simev_fire(dx_simev *e) {
 		to->backlog[to->nback++] = e->from;
 		e->from->refs++;
 		dx_ss_kick(to);
+		/* The dialer hears after another latency: a round trip. */
+		if (e->from->peer != NULL) dx_simev_push(dx_ss_when(e->from), DX_SE_CONNECTED, e->from->peer, NULL, dx_sim_host_name(e->dst), dx_sim_host_name(e->src));
+		break;
+	case DX_SE_CONNECTED:
+		to->connected = true;
+		dx_ss_kick(to);
 		break;
 	case DX_SE_DGRAM:
 		dx_ss_enqueue_dgram(to, e->dg);
@@ -5030,8 +5577,39 @@ static void dx_simev_fire(dx_simev *e) {
 	}
 	dx_ss_unref(to);
 	if (e->from) dx_ss_unref(e->from);
+	if (e->dg != NULL) {
+		dx_str_drop(e->dg->from);
+		free(e->dg);
+	}
 	free(e->data);
 	free(e);
+}
+
+/* sim.Network.partition: what is delivered between hosts a and b, both
+ * ways, is held back from here on. */
+static void dx_sim_partition(const char *a, const char *b) {
+	int x = dx_sim_host_id(a), y = dx_sim_host_id(b);
+	if (x == y || dx_sim_cut(x, y)) return;
+	int *grown = realloc(dx_simnet.cut, sizeof *grown * (dx_size)(dx_simnet.ncut + 2));
+	if (grown == NULL) dx_panic_cstr("out of memory");
+	dx_simnet.cut = grown;
+	dx_simnet.cut[dx_simnet.ncut++] = x;
+	dx_simnet.cut[dx_simnet.ncut++] = y;
+}
+
+/* sim.Network.heal: every partition ends, and what they held back is
+ * delivered now, in the order it was sent: each keeps its place in
+ * the order events were made, which is before anything sent since. */
+static void dx_sim_heal(void) {
+	dx_simnet.ncut = 0;
+	dx_simev *e = dx_simnet.held;
+	dx_simnet.held = dx_simnet.held_tail = NULL;
+	while (e != NULL) {
+		dx_simev *next = e->next;
+		if (e->at < dx_sim.now) e->at = dx_sim.now;
+		dx_simev_insert(e);
+		e = next;
+	}
 }
 
 /* The scheduler's: fires every event whose time has come. */
@@ -5136,6 +5714,15 @@ static bool dx_sim_port_used(int kind, int port) {
 /* Binds s to a, a port of 0 being the next free one from DX_SIM_PORT0,
  * the same in every run. */
 static int dx_sim_bind(dx_simsock *s, dx_simaddr *a) {
+	/* Every interface of a task's host is that host: the main task's,
+	 * 127.0.0.1, has them all. */
+	const char *me = dx_sim_task_host();
+	if (a->wild && strcmp(me, "127.0.0.1") != 0) {
+		strcpy(a->host, me);
+		a->wild = false;
+		a->v6 = strchr(me, ':') != NULL;
+		a->name = !a->v6 && strspn(me, "0123456789.") != strlen(me);
+	}
 	int port = a->port;
 	if (port == 0) {
 		for (int tries = 0;; tries++) {
@@ -5173,6 +5760,12 @@ static dx_string dx_sim_format(const char *host, bool v6, int port) {
  * names what nobody bound (ENOENT). */
 static int dx_sim_hosts(dx_simaddr *a, const char *hosts[2]) {
 	if (a->name && strcmp(a->host, "localhost") == 0) {
+		/* A task's own host, or the loopback's two addresses. */
+		const char *me = dx_sim_task_host();
+		if (strcmp(me, "127.0.0.1") != 0) {
+			hosts[0] = me;
+			return 1;
+		}
 		hosts[0] = "127.0.0.1";
 		hosts[1] = "::1";
 		return 2;
@@ -5182,22 +5775,17 @@ static int dx_sim_hosts(dx_simaddr *a, const char *hosts[2]) {
 	return 1;
 }
 
-/* Waits for s to change, or for stop to fire: ECANCELED then. The
- * caller holds a reference to s across the wait. */
+/* Waits for s to change, or for stop to fire, or with none the task's
+ * scope: ECANCELED then. Only that stop is watched, as dx_wait_fd_or
+ * does: a select would watch the scope's stop too and, once it fired,
+ * answer as if s had changed, and the caller would spin. The caller
+ * holds a reference to s across the wait. */
 static int dx_ss_wait(dx_simsock *s, dx_chan *stop) {
+	if (stop == NULL) stop = dx_task_stop();
 	if (dx_stop_fired(stop)) return ECANCELED;
 	char got;
-	if (stop == NULL) {
-		dx_chan_recv(s->kick, &got);
-		return 0;
-	}
-	char tmp[64];
-	void *sbuf = stop->elem <= sizeof tmp ? (void *)tmp : malloc(stop->elem);
-	dx_sel_case cases[2] = { { s->kick, 0, &got, false }, { stop, 0, sbuf, false } };
-	int i = dx_select(cases, 2, false);
-	if (i == 1 && cases[1].ok && stop->drop_elem) stop->drop_elem(sbuf);
-	if (sbuf != tmp) free(sbuf);
-	return i == 1 ? ECANCELED : 0;
+	dx_sel_case kick = { s->kick, 0, &got, false };
+	return dx_select_in(&kick, 1, false, stop) == 1 ? ECANCELED : 0;
 }
 
 static int dx_sim_listen(dx_string addr, int *fd_out) {
@@ -5274,8 +5862,12 @@ static int dx_sim_dial(dx_string addr, int *fd_out, dx_chan *stop) {
 	strcpy(srv->host, host);
 	srv->port = a.port;
 	srv->v6 = v6;
-	strcpy(c->host, v6 ? "::1" : "127.0.0.1");
-	c->v6 = v6;
+	/* The dialer is the task's host, or the loopback of the dialed
+	 * address's family. */
+	const char *me = dx_sim_task_host();
+	if (strcmp(me, "127.0.0.1") == 0 && v6) me = "::1";
+	strcpy(c->host, me);
+	c->v6 = strchr(me, ':') != NULL;
 	c->port = dx_simnet.next_port++;
 	if (dx_simnet.next_port > 65535) dx_simnet.next_port = DX_SIM_PORT0;
 	c->peer = srv;
@@ -5283,19 +5875,24 @@ static int dx_sim_dial(dx_string addr, int *fd_out, dx_chan *stop) {
 	srv->refs++;
 	c->refs++;
 	/* The connection reaches the listener after a latency, and the
-	 * dialer hears so after another: a round trip. What either end
-	 * writes meanwhile follows. */
+	 * listener's answer the dialer after another (DX_SE_CONNECTED): a
+	 * round trip, which a partition between the two holds back. What
+	 * either end writes meanwhile follows. */
 	int64_t at = dx_ss_when(c);
 	srv->last = at;
-	dx_simev_push(at, DX_SE_ARRIVE, l, srv);
+	dx_simev_push(at, DX_SE_ARRIVE, l, srv, c->host, srv->host);
 	dx_ss_unref(srv);
-	int64_t rtt = at - dx_sim.now + dx_sim_latency();
-	bool passed = true;
-	if (stop != NULL) passed = dx_sleep_or(rtt, stop);
-	else dx_sleep_ns(rtt);
-	if (!passed) {
+	for (;;) {
+		if (c->reset) {
+			e = ECONNREFUSED;
+			break;
+		}
+		if (c->connected) break;
+		if ((e = dx_ss_wait(c, stop)) != 0) break;
+	}
+	if (e != 0) {
 		dx_sim_close(c->fd);
-		return ECANCELED;
+		return e;
 	}
 	*fd_out = c->fd;
 	return 0;
@@ -5317,6 +5914,11 @@ static int dx_sim_read(int fd, dx_size max, dx_string *out, dx_chan *stop) {
 		}
 		if (s->in_len > 0) {
 			dx_size n = s->in_len < max ? s->in_len : max;
+			if (n > 1 && dx_simnet.partial_read > 0 && dx_sim_fault(dx_simnet.partial_read)) {
+				dx_size k = 1 + (dx_size)dx_sim_fault_arg((uint64_t)(n - 1));
+				dx_sim_log_fault("a read on %s:%d returned %zu of %zu bytes", s->host, s->port, (size_t)k, (size_t)n);
+				n = k;
+			}
 			*out = dx_str_from(s->in + s->in_off, n);
 			s->in_off += n;
 			s->in_len -= n;
@@ -5358,8 +5960,14 @@ static int dx_sim_write(int fd, dx_string data, dx_chan *stop) {
 			e = ECONNRESET;
 			break;
 		}
-		if (s->shut || peer == NULL || peer->closed) {
+		if (s->shut || ((peer == NULL || peer->closed) && s->orphan)) {
 			e = EPIPE;
+			break;
+		}
+		if (peer == NULL || peer->closed) {
+			/* As on a host, the first write after the peer closed is
+			 * taken and lost, and the next fails. */
+			s->orphan = true;
 			break;
 		}
 		dx_size used = s->flight + peer->in_len;
@@ -5370,7 +5978,7 @@ static int dx_sim_write(int fd, dx_string data, dx_chan *stop) {
 		}
 		dx_size n = left < room ? left : room;
 		if (n > DX_SIM_SEGMENT) n = DX_SIM_SEGMENT;
-		dx_simev *ev = dx_simev_push(dx_ss_when(s), DX_SE_DATA, peer, s);
+		dx_simev *ev = dx_simev_push(dx_ss_when(s), DX_SE_DATA, peer, s, s->host, peer->host);
 		ev->data = malloc(n);
 		if (ev->data == NULL) dx_panic_cstr("out of memory");
 		memcpy(ev->data, p, n);
@@ -5389,7 +5997,7 @@ static int dx_sim_write(int fd, dx_string data, dx_chan *stop) {
 static void dx_ss_send_eof(dx_simsock *s) {
 	if (s->shut) return;
 	s->shut = true;
-	if (s->peer != NULL && !s->peer->closed) dx_simev_push(dx_ss_when(s), DX_SE_EOF, s->peer, NULL);
+	if (s->peer != NULL && !s->peer->closed) dx_simev_push(dx_ss_when(s), DX_SE_EOF, s->peer, NULL, s->host, s->peer->host);
 }
 
 static void dx_sim_close_write(int fd) {
@@ -5463,8 +6071,18 @@ static int dx_sim_send_to(int fd, dx_string data, dx_string addr) {
 	int nh = dx_sim_hosts(&a, hosts);
 	if (nh == 0) return ENOENT;
 	dx_simsock *to = NULL;
-	for (int i = 0; i < nh && to == NULL; i++) to = dx_sim_find(DX_SS_UDP, hosts[i], a.port, false);
+	const char *dst = NULL;
+	for (int i = 0; i < nh && to == NULL; i++) {
+		to = dx_sim_find(DX_SS_UDP, hosts[i], a.port, false);
+		dst = hosts[i];
+	}
 	if (to == NULL) return 0;
+	/* A datagram the network loses on its way, at the rate of
+	 * sim.NetFaults.loss: sent, as far as the sender knows. */
+	if (dx_simnet.loss > 0 && dx_sim_fault(dx_simnet.loss)) {
+		dx_sim_log_fault("a datagram of %zu bytes to %s:%d lost", (size_t)data.len, dst, a.port);
+		return 0;
+	}
 	dx_simdgram *d = malloc(sizeof *d + data.len);
 	if (d == NULL) dx_panic_cstr("out of memory");
 	d->next = NULL;
@@ -5474,12 +6092,12 @@ static int dx_sim_send_to(int fd, dx_string data, dx_string addr) {
 	const char *from = s->host;
 	if (s->wild) from = s->v6 ? "::1" : "127.0.0.1";
 	d->from = dx_sim_format(from, s->v6, s->port);
-	dx_simev *ev = dx_simev_push(dx_sim.now + dx_sim_latency(), DX_SE_DGRAM, to, NULL);
+	dx_simev *ev = dx_simev_push(dx_sim.now + dx_sim_latency(), DX_SE_DGRAM, to, NULL, from, dst);
 	ev->dg = d;
 	return 0;
 }
 
-static int dx_sim_recv_from(int fd, dx_size max, dx_string *out, dx_string *from) {
+static int dx_sim_recv_from(int fd, dx_size max, dx_string *out, dx_string *from, dx_chan *stop) {
 	dx_simsock *s = dx_ss_get(fd);
 	if (s == NULL || s->kind != DX_SS_UDP) return EBADF;
 	if (max == 0) max = 1;
@@ -5501,26 +6119,84 @@ static int dx_sim_recv_from(int fd, dx_size max, dx_string *out, dx_string *from
 			free(d);
 			break;
 		}
-		if ((e = dx_ss_wait(s, NULL)) != 0) break;
+		if ((e = dx_ss_wait(s, stop)) != 0) break;
 	}
 	dx_ss_unref(s);
 	return e;
 }
 
-/* sim.Network.latency: the bounds of the latencies drawn from here on. */
+/* A host's name as sim.host and sim.Network.partition take it: a name,
+ * or an address written as the system writes it. */
+static void dx_sim_host_arg(dx_string name, char out[256], const char *what) {
+	if (name.len == 0 || name.len >= 256 || memchr(dx_str_data(name), 0, name.len) != NULL || memchr(dx_str_data(name), ':', name.len) != NULL) {
+		static char msg[512];
+		snprintf(msg, sizeof msg, "%s: \"%.*s\" is not a host; give a name (\"a\") or an IPv4 address (\"10.0.0.1\")", what, (int)(name.len < 200 ? name.len : 200), dx_str_data(name));
+		dx_panic_cstr(msg);
+	}
+	memcpy(out, dx_str_data(name), name.len);
+	out[name.len] = 0;
+	unsigned char bin[4];
+	if (inet_pton(AF_INET, out, bin) == 1) inet_ntop(AF_INET, bin, out, 256);
+}
+
+/* The runtime's side of runtime/sim. */
 void dx_rt_sim_latency(int64_t lo, int64_t hi) {
 	if (lo < 0) lo = 0;
 	if (hi < lo) hi = lo;
 	dx_sim.lat_min = lo;
 	dx_sim.lat_max = hi;
 }
+
+void dx_rt_sim_net_faults(double reset, double partial_read, double loss) {
+	dx_simnet.reset = reset;
+	dx_simnet.partial_read = partial_read;
+	dx_simnet.loss = loss;
+}
+
+void dx_rt_sim_partition(dx_string a, dx_string b) {
+	char x[256], y[256];
+	dx_sim_host_arg(a, x, "sim.Network.partition");
+	dx_sim_host_arg(b, y, "sim.Network.partition");
+	dx_sim_partition(x, y);
+}
+
+void dx_rt_sim_heal(void) { dx_sim_heal(); }
+
+/* sim.host: the running task is host name from here on, and what it
+ * spawns too; the host it was is returned, for sim_host_leave. */
+dx_int dx_rt_sim_host_enter(dx_string name) {
+	char h[256];
+	dx_sim_host_arg(name, h, "sim.host");
+	if (strspn(h, "0123456789.") != strlen(h)) dx_sim_register(h);
+	dx_task *t = dx_current();
+	int old = t->sim_host;
+	t->sim_host = dx_sim_host_id(h);
+	return old;
+}
+
+void dx_rt_sim_host_leave(dx_int old) { dx_current()->sim_host = (int)old; }
 #else
-/* Outside the simulator the network is the host's, and its latencies
- * are its own. */
+/* Outside the simulator the network is the host's: its latencies, its
+ * faults and its hosts are its own. */
 void dx_rt_sim_latency(int64_t lo, int64_t hi) {
 	DX_UNUSED(lo);
 	DX_UNUSED(hi);
 }
+void dx_rt_sim_net_faults(double reset, double partial_read, double loss) {
+	DX_UNUSED(reset);
+	DX_UNUSED(partial_read);
+	DX_UNUSED(loss);
+}
+void dx_rt_sim_partition(dx_string a, dx_string b) {
+	DX_UNUSED(a);
+	DX_UNUSED(b);
+}
+void dx_rt_sim_heal(void) {}
+dx_int dx_rt_sim_host_enter(dx_string name) {
+	DX_UNUSED(name);
+	return 0;
+}
+void dx_rt_sim_host_leave(dx_int old) { DX_UNUSED(old); }
 #endif /* DX_SIM */
 
 
@@ -5893,6 +6569,9 @@ static void dx_dump_run(void);
  * is no other thread to join. */
 __attribute__((noreturn)) static void dx_sim_exit(int code) {
 	fflush(stdout);
+	dx_sim_trace_flush();
+	if (code != 0) dx_sim_report();
+	else dx_sim_foreign_report();
 	exit(code);
 }
 
@@ -5932,10 +6611,11 @@ __attribute__((noreturn)) static void dx_sim_schedule(dx_worker *w) {
 			dx_panic_cstr(msg);
 		}
 		int i = 0;
-		if (dx_sim.n > 1) i = (int)(dx_rt_splitmix(&dx_sim.sched) % (uint64_t)dx_sim.n);
+		if (dx_sim.n > 1) i = (int)dx_sim_decide('s', (uint64_t)dx_sim.n, dx_rt_splitmix(&dx_sim.sched));
 		dx_task *t = dx_sim.runq[i];
 		memmove(&dx_sim.runq[i], &dx_sim.runq[i + 1], sizeof *dx_sim.runq * (dx_size)(dx_sim.n - i - 1));
 		dx_sim.n--;
+		dx_sim.switches++;
 		w->current = t;
 		t->state = DX_RUNNING;
 		dx_san_to_task(w, t);
@@ -5955,6 +6635,9 @@ __attribute__((noreturn)) static void dx_sim_schedule(dx_worker *w) {
 			if (t->is_main) dx_sim_exit(dx_exit_code);
 			free(t->gc.roots);
 			dx_tsan_gone(t);
+#ifdef DX_EFFECTS
+			(free)(t->fx);
+#endif
 			*DX_STACK_OWNER(t->stack, t->stack_size) = NULL;
 			dx_stack_free(t->stack, t->stack_size);
 			free(t);
@@ -6002,6 +6685,10 @@ __attribute__((noreturn)) static void dx_sim_run(void (*fn)(void *), void *arg, 
 
 void dx_sb_push_fmt_f64(dx_sb *sb, dx_f64 v, const char *spec, dx_size speclen) {
 	dx_spec sp = dx_parse_spec(spec, speclen);
+	if (v != v) {
+		dx_pad_push_text(sb, "nan", 3, &sp, true);
+		return;
+	}
 	char fmt[16], buf[128];
 	char type = sp.type == 'e' ? 'e' : sp.type == 'f' ? 'f' : 'g';
 	if (sp.prec >= 0) snprintf(fmt, sizeof fmt, "%%.%d%c", sp.prec, type);
@@ -6244,6 +6931,10 @@ int dx_rt_rmdir(dx_string path) {
 }
 
 int dx_rt_rename(dx_string from, dx_string to) {
+#ifdef DX_SIM
+	int fe = dx_sim_disk_fault(DX_DISK_RENAME, -1);
+	if (fe) return fe;
+#endif
 	char *a = dx_cstr(from), *b = dx_cstr(to);
 	int r = rename(a, b);
 	int e = errno;
@@ -6318,6 +7009,10 @@ int dx_rt_stat_full(dx_string path, int fd, bool follow, dx_stat_info *out) {
 }
 
 int dx_rt_open_with(dx_string path, bool rd, bool wr, bool append, bool create, bool create_new, bool trunc, dx_int mode, int *fd_out) {
+#ifdef DX_SIM
+	int fe = dx_sim_disk_fault(DX_DISK_OPEN, -1);
+	if (fe) return fe;
+#endif
 	if (append) wr = true;
 	/* Nothing to do with the file, or a change asked of one opened
 	 * only for reading: refused here, where the system would either
@@ -6350,6 +7045,10 @@ int dx_rt_seek(int fd, dx_offset offset, int whence, dx_u64 *pos) {
  * beyond its length is not allocated: a caller may ask for "the rest"
  * with a large max. */
 int dx_rt_pread(int fd, dx_size max, dx_u64 offset, dx_string *out) {
+#ifdef DX_SIM
+	int fe = dx_sim_disk_fault(DX_DISK_READ, fd);
+	if (fe) return fe;
+#endif
 	if (offset > (dx_u64)INT64_MAX) return EINVAL;
 	struct stat st;
 	if (max != 0 && fstat(fd, &st) == 0 && S_ISREG(st.st_mode)) {
@@ -6389,6 +7088,12 @@ int dx_rt_pread(int fd, dx_size max, dx_u64 offset, dx_string *out) {
 }
 
 int dx_rt_pwrite(int fd, dx_string data, dx_u64 offset) {
+#ifdef DX_SIM
+	int fe = dx_sim_disk_fault(DX_DISK_WRITE, fd);
+	if (fe) return fe;
+	dx_size whole = data.len;
+	data.len = dx_sim_short_write(fd, data.len);
+#endif
 	if (offset > (dx_u64)INT64_MAX || data.len > (dx_u64)INT64_MAX - offset) return EFBIG;
 	const char *p = dx_str_data(data);
 	dx_size done = 0;
@@ -6403,6 +7108,9 @@ int dx_rt_pwrite(int fd, dx_string data, dx_u64 offset) {
 		}
 		done += (dx_size)n;
 	}
+#ifdef DX_SIM
+	if (data.len < whole) return ENOSPC;
+#endif
 	return 0;
 }
 
@@ -6415,6 +7123,10 @@ int dx_rt_ftruncate(int fd, dx_u64 len) {
 }
 
 int dx_rt_fsync(int fd, bool data_only) {
+#ifdef DX_SIM
+	int fe = dx_sim_disk_fault(DX_DISK_SYNC, fd);
+	if (fe) return fe;
+#endif
 	for (;;) {
 		uint32_t call = dx_block_begin();
 #if defined(__linux__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__)
@@ -6830,12 +7542,24 @@ static void dx_ct_add(dx_ct_class *k, double x) {
 	k->m2 += d * (x - k->mean);
 }
 
+/* The square root of x > 0 by Newton's method from above, which
+ * decreases to it: sqrt is libm's, which the runtime does not link. */
+static double dx_ct_sqrt(double x) {
+	if (!(x < INFINITY)) return x;
+	double y = x < 1 ? 1 : x;
+	for (;;) {
+		double z = (y + x / y) / 2;
+		if (!(z < y)) return y;
+		y = z;
+	}
+}
+
 /* Welch's t of the two classes. */
 static double dx_ct_t(const dx_ct_class *a, const dx_ct_class *b) {
 	if (a->n < 2 || b->n < 2) return 0;
 	double se = a->m2 / (a->n - 1) / a->n + b->m2 / (b->n - 1) / b->n;
 	if (se == 0) return a->mean == b->mean ? 0 : INFINITY;
-	return (a->mean - b->mean) / sqrt(se);
+	return (a->mean - b->mean) / dx_ct_sqrt(se);
 }
 
 static int dx_ct_cmp(const void *a, const void *b) {
@@ -6976,6 +7700,7 @@ void dx_mutex_init(dx_mutex *m) {
  * bound is a millisecond of real time, which a run that must repeat
  * cannot read. */
 void dx_mutex_lock(dx_mutex *m) {
+	dx_sim_yield_point();
 	if (m->state == 0) {
 		m->state = DX_MU_LOCKED;
 		return;
@@ -6990,11 +7715,12 @@ void dx_mutex_unlock(dx_mutex *m) {
 	dx_waiter *w = m->head;
 	if (w == NULL) {
 		m->state = 0;
-		return;
+	} else {
+		m->head = w->next;
+		if (m->tail == w) m->tail = NULL;
+		dx_ready(w->task);
 	}
-	m->head = w->next;
-	if (m->tail == w) m->tail = NULL;
-	dx_ready(w->task);
+	dx_sim_yield_point();
 }
 #else
 static inline bool dx_mu_cas(dx_mutex *m, int32_t *old, int32_t new) {
@@ -7160,6 +7886,83 @@ void dx_wg_wait(dx_wg *w) {
 void dx_wg_free(dx_wg *w) {
 	pthread_mutex_destroy(&w->mu);
 	free(w);
+}
+
+/* gpu.cpu()'s workgroups (docs/gpu.md, step 7): the invocations of a
+ * group of a kernel that calls gpu.barrier() run as tasks, and a
+ * barrier parks each until every invocation still running is there,
+ * then wakes them all: each phase between two barriers runs for the
+ * whole group before the next begins. An invocation that ends counts
+ * as there from then on. */
+typedef struct dx_gpu_group {
+	pthread_mutex_t mu;
+	dx_size alive, arrived;
+	dx_waiter *head, *tail;
+	dx_wg *done;
+} dx_gpu_group;
+
+typedef struct {
+	dx_gpu_group *g;
+	void (*fn)(void *);
+	void *env;
+} dx_gpu_inv;
+
+/* Under mu: once every invocation still running is at the barrier,
+ * wakes them. */
+static void dx_gpu_release(dx_gpu_group *g) {
+	if (g->arrived == 0 || g->arrived < g->alive) return;
+	g->arrived = 0;
+	dx_waiter *x;
+	while ((x = dx_wq_claim(&g->head, &g->tail)) != NULL) dx_ready(x->task);
+}
+
+static void dx_gpu_inv_main(void *p) {
+	dx_gpu_inv *inv = p;
+	dx_gpu_group *g = inv->g;
+	dx_current()->gpu = g;
+	inv->fn(inv->env);
+	dx_current()->gpu = NULL;
+	pthread_mutex_lock(&g->mu);
+	g->alive--;
+	dx_gpu_release(g);
+	pthread_mutex_unlock(&g->mu);
+	dx_wg_add(g->done, -1);
+}
+
+void dx_gpu_group_run(dx_size n, void (*fn)(void *), void *envs, dx_size env_size) {
+	dx_gpu_group g;
+	pthread_mutex_init(&g.mu, NULL);
+	g.alive = n;
+	g.arrived = 0;
+	g.head = g.tail = NULL;
+	g.done = dx_wg_new();
+	dx_wg_add(g.done, (dx_int)n);
+	dx_gpu_inv *invs = malloc(n * sizeof *invs);
+	if (invs == NULL) dx_panic_cstr("out of memory");
+	for (dx_size k = 0; k < n; k++) {
+		invs[k] = (dx_gpu_inv){ &g, fn, (char *)envs + k * env_size };
+		dx_spawn(dx_gpu_inv_main, &invs[k]);
+	}
+	dx_wg_wait(g.done);
+	dx_wg_free(g.done);
+	free(invs);
+	pthread_mutex_destroy(&g.mu);
+}
+
+void dx_gpu_barrier(void) {
+	dx_gpu_group *g = dx_current()->gpu;
+	if (g == NULL) return; /* a kernel called as a function: a group of one */
+	pthread_mutex_lock(&g->mu);
+	g->arrived++;
+	if (g->arrived >= g->alive) {
+		dx_gpu_release(g);
+		pthread_mutex_unlock(&g->mu);
+		return;
+	}
+	dx_waiter x = { dx_current(), NULL, NULL, 0, false, NULL };
+	dx_wq_push(&g->head, &g->tail, &x);
+	pthread_mutex_t *mu = &g->mu;
+	dx_park(DX_WAIT_WG, g, &mu, 1);
 }
 
 /* ------------------------------------------------------------------ */
@@ -7412,6 +8215,10 @@ int dx_rt_term_winch(void) {
 /* ================================================================== */
 
 int dx_rt_create(dx_string path, int *fd_out) {
+#ifdef DX_SIM
+	int fe = dx_sim_disk_fault(DX_DISK_OPEN, -1);
+	if (fe) return fe;
+#endif
 	char *c = dx_cstr(path);
 	int fd = open(c, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
 	int e = errno;
@@ -7422,6 +8229,12 @@ int dx_rt_create(dx_string path, int *fd_out) {
 }
 
 int dx_rt_write_all(int fd, dx_string data) {
+#ifdef DX_SIM
+	int fe = dx_sim_disk_fault(DX_DISK_WRITE, fd);
+	if (fe) return fe;
+	dx_size whole = data.len;
+	data.len = dx_sim_short_write(fd, data.len);
+#endif
 	const char *p = dx_str_data(data);
 	dx_size left = data.len;
 	while (left > 0) {
@@ -7434,6 +8247,9 @@ int dx_rt_write_all(int fd, dx_string data) {
 		p += n;
 		left -= (dx_size)n;
 	}
+#ifdef DX_SIM
+	if (data.len < whole) return ENOSPC;
+#endif
 	return 0;
 }
 
@@ -7476,6 +8292,11 @@ bool dx_rt_parse_float(dx_string s, dx_f64 *out) {
 	if (buf != small) free(buf);
 	return ok;
 }
+
+/* The narrow floats' parse (docs/f16.md, step 5): a float read exactly
+ * and rounded to odd, with each thread's big numbers. */
+#define DX_PARSE_STATE static __thread
+#include "deox_parse.c"
 
 
 /* The system's half of the runtime: what deox_os.h declares. */
@@ -7537,7 +8358,7 @@ void dx_cov_flush(void) {
 		for (uint32_t i = 0; i < u->n; i++) {
 			const dx_cov_block *b = &u->blocks[i];
 			unsigned long long c = u->count
-				? (unsigned long long)__atomic_load_n(&((const uint64_t *)u->counters)[i], __ATOMIC_RELAXED)
+				? (unsigned long long)__atomic_load_n(&((const dx_u64_aligned *)u->counters)[i], __ATOMIC_RELAXED)
 				: (unsigned long long)((const unsigned char *)u->counters)[i];
 			fprintf(f, "%s:%u.%u,%u.%u %u %llu\n", u->files[b->file],
 				(unsigned)b->line0, (unsigned)b->col0, (unsigned)b->line1, (unsigned)b->col1, (unsigned)b->stmts, c);
@@ -7670,6 +8491,14 @@ static struct {
 #include <ucontext.h>
 #define DX_UC(uc, pc, sp, fp) (pc = (uintptr_t)(uc)->uc_mcontext.pc, sp = (uintptr_t)(uc)->uc_mcontext.sp, fp = (uintptr_t)(uc)->uc_mcontext.regs[29])
 #define DX_UC_LR(uc) ((uintptr_t)(uc)->uc_mcontext.regs[30])
+#elif defined(__linux__) && defined(__i386__)
+#include <ucontext.h>
+#define DX_UC(uc, pc, sp, fp) (pc = (uintptr_t)(uc)->uc_mcontext.gregs[REG_EIP], sp = (uintptr_t)(uc)->uc_mcontext.gregs[REG_ESP], fp = (uintptr_t)(uc)->uc_mcontext.gregs[REG_EBP])
+#elif defined(__linux__) && defined(__arm__)
+#include <ucontext.h>
+/* Thumb code's frame pointer is r7. */
+#define DX_UC(uc, pc, sp, fp) (pc = (uintptr_t)(uc)->uc_mcontext.arm_pc, sp = (uintptr_t)(uc)->uc_mcontext.arm_sp, fp = (uintptr_t)(uc)->uc_mcontext.arm_r7)
+#define DX_UC_LR(uc) ((uintptr_t)(uc)->uc_mcontext.arm_lr)
 #elif defined(__linux__) && defined(__riscv)
 #include <ucontext.h>
 /* __gregs is x0 to x31 with the pc in x0's place: 1 is ra, 2 sp, 8 s0. */
@@ -8241,7 +9070,7 @@ static void dx_prof_symbolize(const uintptr_t *addrs, size_t n, dx_prof_loc *loc
 	if (open && im.strsz > 0 && im.str[im.strsz - 1] == '\0') {
 		fns = malloc((im.nsyms + 1) * sizeof *fns);
 		for (size_t i = 0; fns != NULL && i < im.nsyms; i++) {
-			const Elf64_Sym *s = &im.syms[i];
+			const ElfW(Sym) *s = &im.syms[i];
 			if (ELF64_ST_TYPE(s->st_info) != STT_FUNC || s->st_shndx == SHN_UNDEF || s->st_name >= im.strsz) continue;
 			fns[nfns].lo = s->st_value;
 			fns[nfns].hi = s->st_value + (s->st_size ? s->st_size : 1);
@@ -9021,6 +9850,13 @@ static void dx_dump_parked(dx_task *t, dx_dump_task *d) {
 #elif defined(__riscv)
 	ret = (uintptr_t)t->ctx.ra;
 	fp = (uintptr_t)t->ctx.s0_s11[0];
+#elif defined(__arm__)
+	ret = (uintptr_t)t->ctx.lr;
+	fp = (uintptr_t)t->ctx.r4_r11[3]; /* r7 */
+#elif defined(__i386__)
+	ret = *(const uintptr_t *)sp;
+	fp = (uintptr_t)t->ctx.ebp;
+	sp += sizeof(uintptr_t);
 #else
 	ret = *(const uintptr_t *)sp;
 	fp = (uintptr_t)t->ctx.rbp;

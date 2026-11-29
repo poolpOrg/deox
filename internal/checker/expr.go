@@ -104,6 +104,9 @@ type operand struct {
 	mode opMode
 	typ  types.Type
 	pos  token.Pos
+	// mmio is set on a register on the way to its read() or write(v)
+	// (mmio.go).
+	mmio *mmioRef
 
 	// Ownership.
 	borrowed bool       // the value is a borrow
@@ -407,12 +410,18 @@ func (c *Checker) assignTo(op *operand, want types.Type, what string, pos token.
 		return types.Typ[types.Invalid]
 	}
 	if op.mode == funcref && want != nil {
-		if ws, ok := want.(*types.Signature); ok && ws.Extern != "" {
+		// A C function pointer type, or a named type over one.
+		if ws, ok := types.Underlying(want).(*types.Signature); ok && ws.Extern != "" {
 			if c.cFunctionPointer(op, ws) {
 				c.info.FuncRefs[op.expr] = op.fn
-				c.recordType(op, ws)
+				c.recordType(op, want)
 				op.mode = value
-				return ws
+				if ws.Effects != 0 {
+					// Held to the type's effects once the package's
+					// are known (fneffects.go).
+					c.fnPtrConvs = append(c.fnPtrConvs, fnPtrConv{file: c.file, at: op.pos, fn: op.fn, to: want, effects: Effect(ws.Effects)})
+				}
+				return want
 			}
 			return types.Typ[types.Invalid]
 		}
@@ -464,7 +473,13 @@ func (c *Checker) assignTo(op *operand, want types.Type, what string, pos token.
 	}
 	hint, handled := c.literalHint(op, want)
 	if handled {
-		c.errorf(pos, "%s", hint)
+		if hint == "" {
+			n := want.(*types.Named)
+			fn := n.Origin().AssocFunc("from_literal")
+			c.literalOf(op, n, fn, c.literalShape(fn.Sig.Params[0].Type))
+		} else {
+			c.errorf(pos, "%s", hint)
+		}
 		return want
 	}
 	if hint == "" && !op.isUntyped() {
@@ -712,6 +727,16 @@ func (c *Checker) assignable(op *operand, want types.Type) bool {
 	if elem := types.SecretElem(want); elem != nil && types.Identical(op.typ, elem) {
 		return true
 	}
+	// So is an array of them, which is copied: [32]u8 where a
+	// [32]Secret[u8] is wanted. Not a slice, which views memory that
+	// stays public.
+	if wa, ok := want.(*types.Array); ok {
+		if oa, ok := op.typ.(*types.Array); ok && wa.LenParam == nil && oa.LenParam == nil && wa.Len == oa.Len {
+			if elem := types.SecretElem(wa.Elem); elem != nil && types.Identical(oa.Elem, elem) {
+				return true
+			}
+		}
+	}
 	// A mutable raw pointer may be used where an immutable one is wanted.
 	if wp, ok := want.(*types.Ptr); ok {
 		if op.rawPtr && types.Identical(wp.Elem, op.typ) && (!wp.Mut || op.mutable) {
@@ -743,6 +768,11 @@ func (c *Checker) assignable(op *operand, want types.Type) bool {
 
 // expr checks e with an optional expected type.
 func (c *Checker) expr(e ast.Expr, want types.Type) *operand {
+	if lit := c.info.Literals[e]; lit != nil {
+		// Checked again, as an operator's operand is in the call it
+		// becomes: the type it took through its from_literal.
+		return &operand{mode: value, typ: lit.Type, pos: e.Pos(), expr: e}
+	}
 	op := c.expr0(e, want)
 	if op.pos.Line == 0 {
 		op.pos = e.Pos()
@@ -780,7 +810,7 @@ func (c *Checker) valueExpr(e ast.Expr, want types.Type, what string) *operand {
 	if op.mode == funcref {
 		// A function name becomes a value where a C function pointer is
 		// wanted; assignTo does the conversion.
-		if ws, ok := want.(*types.Signature); ok && ws.Extern != "" {
+		if ws, ok := types.Underlying(want).(*types.Signature); ok && ws.Extern != "" {
 			return op
 		}
 		if c.funcValue(op, want) {
@@ -923,6 +953,13 @@ func (c *Checker) ident(e *ast.Ident, want types.Type) *operand {
 	c.info.Uses[e] = obj
 	switch o := obj.(type) {
 	case *types.Var:
+		if o.Type == nil && c.lens != nil && len(c.lens.stack) > 0 {
+			// A body checked early for a const that is a length reads a
+			// value its own pass has not reached (evallen.go).
+			if vd, p := c.valueDeclOf(o); vd != nil {
+				c.ensureValue(p, vd)
+			}
+		}
 		if o.Type == nil {
 			c.errorf(e.At, "%s is used before its declaration is complete", e.Name)
 			return c.invalidOp(e.At)
@@ -930,6 +967,9 @@ func (c *Checker) ident(e *ast.Ident, want types.Type) *operand {
 		if o.Type == types.Typ[types.Invalid] {
 			// What made it invalid was reported where it was declared.
 			return c.invalidOp(e.At)
+		}
+		if len(c.scopes.holds) > 0 {
+			c.scopeUse(o, e.At, false)
 		}
 		if _, ok := o.Type.(*types.FieldHandle); ok {
 			c.errorf(e.At, "%s is a field handle, not a value: use %s.name, %s.index, %s.get(v) or %s.tag(key)", e.Name, e.Name, e.Name, e.Name, e.Name)
@@ -1252,6 +1292,11 @@ func (c *Checker) binary(e *ast.BinaryExpr, want types.Type) *operand {
 	if op, done := c.simdBinary(e, x, y, before, want); done {
 		// A vector's operator: the call of its method (simd.go).
 		return op
+	}
+	// A literal beside a value of a type that takes literals takes the
+	// value's type first: big * 3 is big.mul(<3 as a bigint.Int>).
+	if !c.literalBeside(x, y) || !c.literalBeside(y, x) {
+		return c.invalidOp(e.At)
 	}
 	if name := OperatorMethod(e.Op); name != "" && !x.isUntyped() && !y.isUntyped() && types.Identical(x.typ, y.typ) {
 		// Arithmetic on a type of the program's own is a call of its
@@ -1694,7 +1739,9 @@ func (c *Checker) sameType(x, y *operand, e *ast.BinaryExpr) (types.Type, bool) 
 	case xu:
 		if !types.Representable(xb, y.typ) {
 			if hint, handled := c.literalHint(x, y.typ); handled {
-				c.errorf(x.pos, "%s", hint)
+				if c.literalBeside(x, y) {
+					return y.typ, true
+				}
 			} else if len(xb.Unit) > 0 && types.IsNumeric(y.typ) {
 				c.errorf(e.At, "%s", c.unitMismatch(e.Op, x.typ, y.typ))
 			} else {
@@ -1707,7 +1754,9 @@ func (c *Checker) sameType(x, y *operand, e *ast.BinaryExpr) (types.Type, bool) 
 	case yu:
 		if !types.Representable(yb, x.typ) {
 			if hint, handled := c.literalHint(y, x.typ); handled {
-				c.errorf(y.pos, "%s", hint)
+				if c.literalBeside(y, x) {
+					return x.typ, true
+				}
 			} else if len(yb.Unit) > 0 && types.IsNumeric(x.typ) {
 				c.errorf(e.At, "%s", c.unitMismatch(e.Op, x.typ, y.typ))
 			} else {
@@ -1788,6 +1837,9 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 	// share a name, and the call means the method (SPEC §3).
 	called := c.calleeSel == e
 	c.calleeSel = nil
+	if called && (e.Sel == "read" || e.Sel == "write") {
+		c.markMmioRecv(e.X)
+	}
 	if op, ok := c.fieldSelector(e); ok {
 		return op
 	}
@@ -1926,6 +1978,18 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 	default:
 		c.describeNonValue(x, "selector")
 		return c.invalidOp(e.At)
+	}
+	if x.mmio != nil {
+		if called && (e.Sel == "read" || e.Sel == "write") {
+			return c.mmioMethod(e, x)
+		}
+		c.errorf(e.At, "%s is a register, reached by %s.read() and %s.write(v) and nothing else", exprString(x.mmio.sel), exprString(x.mmio.sel), exprString(x.mmio.sel))
+		return c.invalidOp(e.At)
+	}
+	if dev := types.RegsOf(x.typ); dev != nil {
+		if op := c.mmioSelector(e, x, dev); op != nil {
+			return op
+		}
 	}
 	if called && types.IsSimd(x.typ) && simdLaneOp(e.Sel) {
 		// A shuffle, or a float's encoding, whose result type the
@@ -2237,6 +2301,9 @@ func (c *Checker) index(e *ast.IndexExpr, want types.Type) *operand {
 	default:
 		c.describeNonValue(x, "index")
 		return c.invalidOp(e.At)
+	}
+	if x.mmio != nil {
+		return c.mmioIndex(e, x)
 	}
 	if op, done := c.userIndex(e, x, before, want); done {
 		return op
@@ -2649,6 +2716,7 @@ func (c *Checker) typeArg(ix ast.Expr) types.Type {
 			if !ok {
 				c.errorf(a.Pos(), "the constant %s is not a size", a.Lit)
 			}
+			c.info.Types[a] = types.Typ[types.Size] // for hover
 			return &types.ConstValue{Val: v}
 		}
 		c.errorf(a.Pos(), "a type argument must be a type or an integer constant")
@@ -2914,6 +2982,9 @@ func (c *Checker) call0(e *ast.CallExpr, want types.Type) *operand {
 		if isGPU(callee.fn, "Device", "run") && callee.recv != nil {
 			return c.kernelRun(callee, e, want)
 		}
+		if f := callee.fn; f != nil && f.Builtin && f.Pkg != nil && f.Pkg.Path == "units" && f.Name() == "name" {
+			return c.unitName(e)
+		}
 		op := c.callSig(callee, e, want)
 		c.scopeCall(callee, e, op)
 		return op
@@ -3050,6 +3121,8 @@ func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) 
 		return c.enumOp(callee, e)
 	}
 	switch callee.conv {
+	case "mmio_read", "mmio_write":
+		return c.mmioCall(callee, e)
 	case "zero", "one":
 		return c.numberUnit(callee, e)
 	case "from_bits":
@@ -3929,10 +4002,19 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 				// one does (spawn.go).
 				spawning := c.spawning
 				c.spawning, c.startingTask = true, true
+				c.startScope, c.startInLoop = c.startedOn(callee)
 				ops[i] = c.valueExpr(bound[i], argWant, "argument "+p.Name)
 				c.spawning, c.startingTask = spawning, false
+				c.startScope, c.startInLoop = nil, false
 			} else {
 				ops[i] = c.valueExpr(bound[i], argWant, "argument "+p.Name)
+				if lit, ok := unparenExpr(bound[i]).(*ast.FuncLit); ok && isTaskLaunch(callee.fn) {
+					// launch's closure is a task's body: its builder
+					// marks what it captures shared.
+					if ci := c.info.Closures[lit]; ci != nil {
+						ci.Task = true
+					}
+				}
 			}
 			opChg[i][1] = c.xlMark()
 			c.escaping = true
@@ -4102,7 +4184,10 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 		case ast.Borrow, ast.Own:
 			if pt, isPtr := p.Type.(*types.Ptr); isPtr && op.rawPtr {
 				// &x to a raw pointer parameter of a C function.
-				if !types.Identical(pt.Elem, op.typ) {
+				if !types.Identical(pt.Elem, op.typ) && types.HoldsSecret(op.typ) && !types.HoldsSecret(pt.Elem) && i < len(e.Args) {
+					// C would read the secrets as what the parameter says.
+					c.errorf(op.pos, "%s points at a %s, and C reads parameter %s of %s, a %s, as public data; declare it *%s, which C is trusted with as its signature is, or declassify the values into a public buffer first, where they are meant to be seen", secretText(e.Args[i].Value), op.typ, p.Name, name, p.Type, op.typ)
+				} else if !types.Identical(pt.Elem, op.typ) {
 					c.errorf(op.pos, "cannot pass &%s of type %s as %s", exprString(bound[i]), op.typ, p.Type)
 				} else if pt.Mut && !op.mutable {
 					c.errorf(op.pos, "cannot pass &%s as %s: %s is immutable", exprString(bound[i]), p.Type, exprString(bound[i]))
@@ -4148,6 +4233,8 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 		}
 		if !types.IsTrivial(op.typ) {
 			c.errorf(op.pos, "cannot pass a value of type %s in the variadic part of %s: C takes only values with C's representation", op.typ, name)
+		} else if b, ok := types.Underlying(op.typ).(*types.Basic); ok && b.IsHalf() {
+			c.errorf(op.pos, "cannot pass %s, %s, in the variadic part of %s, where C promotes a 16-bit float to a double: write %s as f64", exprString(x), b, name, exprString(x))
 		}
 	}
 	if callee.fn != nil && callee.recv != nil && callee.fn.Pkg != nil && callee.fn.Pkg.Name == "prelude" {
@@ -4156,8 +4243,13 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 	if op := MemOp(callee.fn); op != "" {
 		c.checkMemOp(op, callee.fn, binds, bound, e.At)
 	}
+	c.checkMmioAt(callee.fn, binds, e.At)
+	c.checkFromRaw(callee.fn, binds, e.At)
 	if gpuAtomic(callee.fn) {
 		c.checkGPUAtomic(callee.fn, binds, e.At)
+	}
+	if gpuFast(callee.fn) {
+		c.checkGPUFast(callee.fn, binds, e.At)
 	}
 	c.checkCallConflicts(callee, asig, ops, bound)
 	c.holdCall(e, callee, asig, ops, bound, recvChg, opChg)
@@ -4183,6 +4275,9 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 		ci.Kind = CallValue
 	}
 	c.info.Calls[e] = ci
+	if c.secretVoid(callee.fn, sig, e) {
+		return c.invalidOp(e.At)
+	}
 	if arenaParams(sig) > 1 {
 		name := "this function"
 		if callee.fn != nil {
@@ -5023,11 +5118,12 @@ func (c *Checker) arrayLit(e *ast.ArrayLit, want types.Type) *operand {
 	var elem types.Type
 	var length int64 = -1
 	var lenParam *types.TypeParam
+	var pending *types.PendingLen
 	if e.Type != nil {
 		t := c.typeOf(e.Type, c.fn.scope)
 		switch u := t.(type) {
 		case *types.Array:
-			elem, length, lenParam = u.Elem, u.Len, u.LenParam
+			elem, length, lenParam, pending = u.Elem, u.Len, u.LenParam, u.Pending
 		case *types.Slice:
 			c.errorf(e.At, "a slice is a borrow and cannot be built from a literal; use an array or a List")
 			return c.invalidOp(e.At)
@@ -5117,6 +5213,13 @@ func (c *Checker) arrayLit(e *ast.ArrayLit, want types.Type) *operand {
 	if length < 0 {
 		length = int64(len(e.Elems))
 	}
+	if pending != nil {
+		// A length still being computed: only in the cycle that a
+		// length's const reports (evallen.go).
+		a := &types.Array{Elem: elem, Pending: pending}
+		pending.Arrays = append(pending.Arrays, a)
+		return &operand{mode: value, typ: a, pos: e.At}
+	}
 	if e.Type == nil {
 		return &operand{mode: value, typ: literalType(want, &types.Array{Len: length, Elem: elem}), pos: e.At}
 	}
@@ -5154,9 +5257,11 @@ func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 	escaping := c.escaping
 	spawning := c.spawning
 	startingTask := c.startingTask
+	startScope, startInLoop := c.startScope, c.startInLoop
 	c.escaping = true
 	c.spawning = false
 	c.startingTask = false
+	c.startScope, c.startInLoop = nil, false
 	var wsig *types.Signature
 	if want != nil {
 		wsig, _ = types.Underlying(want).(*types.Signature)
@@ -5257,6 +5362,9 @@ func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 		}
 		if !escaping {
 			c.checkNotMoved(v, pos)
+			continue
+		}
+		if startingTask && startScope != nil && c.scopeBorrow(ci, startScope, v, pos, fs.mutated[v], startInLoop, outer.depth) {
 			continue
 		}
 		if v.Borrowed || (v.IsParam && v.Mode != ast.Own && !types.IsTrivial(v.Type)) {

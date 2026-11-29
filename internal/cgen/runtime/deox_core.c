@@ -12,11 +12,21 @@
 #define DX_CPU_READ ((uint64_t)1 << 63)
 static uint64_t dx_cpu_bits;
 
+/* Where 64-bit atomics are a library's (Cortex-M, rv32), the word is
+ * read and written plainly: only a target without tasks lacks them. */
+#if __GCC_ATOMIC_LLONG_LOCK_FREE == 2
+#define DX_CPU_LOAD() __atomic_load_n(&dx_cpu_bits, __ATOMIC_RELAXED)
+#define DX_CPU_STORE(w) __atomic_store_n(&dx_cpu_bits, w, __ATOMIC_RELAXED)
+#else
+#define DX_CPU_LOAD() (*(volatile uint64_t *)&dx_cpu_bits)
+#define DX_CPU_STORE(w) (*(volatile uint64_t *)&dx_cpu_bits = (w))
+#endif
+
 uint64_t dx_cpu_word(void) {
-	uint64_t w = __atomic_load_n(&dx_cpu_bits, __ATOMIC_RELAXED);
+	uint64_t w = DX_CPU_LOAD();
 	if (w == 0) {
 		w = dx_cpu_probe() | DX_CPU_READ;
-		__atomic_store_n(&dx_cpu_bits, w, __ATOMIC_RELAXED);
+		DX_CPU_STORE(w);
 	}
 	return w & ~DX_CPU_READ;
 }
@@ -318,26 +328,41 @@ void dx_sb_push_int(dx_sb *sb, dx_int v) {
 	dx_sb_push_uint(sb, (dx_uint)v);
 }
 
-#if defined(DX_HAS_INT128)
+/* A digit at a time. A division by the constant 10 is a multiplication
+ * with __int128, where a wider divisor would call __udivti3, which a
+ * freestanding host may not link; without it, the four 32-bit limbs
+ * are divided in turn. */
 void dx_sb_push_u128(dx_sb *sb, dx_u128 v) {
 	char tmp[40];
 	int i = sizeof tmp;
+#if defined(DX_HAS_INT128)
 	do {
 		tmp[--i] = (char)('0' + (int)(v % 10));
 		v /= 10;
 	} while (v != 0);
+#else
+	uint32_t l[4] = { (uint32_t)(v.hi >> 32), (uint32_t)v.hi, (uint32_t)(v.lo >> 32), (uint32_t)v.lo };
+	do {
+		uint64_t r = 0;
+		for (int k = 0; k < 4; k++) {
+			uint64_t cur = (r << 32) | l[k];
+			l[k] = (uint32_t)(cur / 10);
+			r = cur % 10;
+		}
+		tmp[--i] = (char)('0' + (int)r);
+	} while (l[0] | l[1] | l[2] | l[3]);
+#endif
 	dx_sb_push_bytes(sb, tmp + i, (dx_size)(sizeof tmp - (dx_size)i));
 }
 
 void dx_sb_push_i128(dx_sb *sb, dx_i128 v) {
-	if (v < 0) {
+	if (dx_i128_neg(v)) {
 		dx_sb_push_bytes(sb, "-", 1);
-		dx_sb_push_u128(sb, (dx_u128)0 - (dx_u128)v);
+		dx_sb_push_u128(sb, dx_u128_wneg(dx_u128_of_i128(v)));
 		return;
 	}
-	dx_sb_push_u128(sb, (dx_u128)v);
+	dx_sb_push_u128(sb, dx_u128_of_i128(v));
 }
-#endif
 
 void dx_sb_push_bool(dx_sb *sb, dx_bool v) {
 	dx_sb_push_cstr(sb, v ? "true" : "false");
@@ -545,7 +570,7 @@ void dx_sb_push_fmt_str(dx_sb *sb, dx_string v, const char *spec, dx_size specle
 /* Boxes and the cycle collector                                       */
 
 #ifndef DX_BOX_CACHE
-dx_size dx_live_boxes;
+uintptr_t dx_live_boxes;
 #endif
 
 void dx_box_dead(dx_hdr *h) {
@@ -570,7 +595,7 @@ void dx_weak_drop(dx_hdr *h) {
 }
 
 bool dx_weak_upgrade(dx_hdr *h) {
-	int64_t c = __atomic_load_n(&h->count, __ATOMIC_ACQUIRE);
+	dx_count c = __atomic_load_n(&h->count, __ATOMIC_ACQUIRE);
 	for (;;) {
 		if (c <= 0) return false;
 		if (__atomic_compare_exchange_n(&h->count, &c, c + 1, true, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) return true;

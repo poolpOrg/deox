@@ -36,6 +36,11 @@ const (
 	constArray
 	constStruct
 	constEnum
+	// constList is a List frozen by the checker: its items an immortal
+	// array in read-only data (docs/consteval.md, step 5).
+	constList
+	// constBox is a ref T frozen by the checker: an immortal box.
+	constBox
 )
 
 // constVal is a value known at compile time.
@@ -48,9 +53,13 @@ type constVal struct {
 	elems   []*constVal // elements, fields in declaration order, or a variant's payload
 	names   []string    // the C names of a struct's or a payload's fields
 	variant *types.Variant
+	// elem is the type of a list's items or of a box's value.
+	elem types.Type
 	// agg is set when the value holds an aggregate somewhere, which
 	// decides how an array of it is laid out on the page.
 	agg bool
+	// wide is the kind of a 128-bit integer, i128 or u128.
+	wide string
 }
 
 // staticGlobal returns the constant a package-level value is emitted as,
@@ -64,7 +73,21 @@ func (g *Gen) staticGlobal(v *types.Var) *constVal {
 			return nil
 		}
 	case *types.Named:
-		if _, ok := t.Underlying().(*types.Struct); !ok {
+		switch u := t.Underlying().(type) {
+		case *types.Struct:
+		case *types.Opaque:
+			if u.Name != "List" {
+				return nil
+			}
+		default:
+			return nil
+		}
+	case *types.Basic:
+		if t.Kind != types.String {
+			return nil
+		}
+	case *types.Ref:
+		if t.Mut {
 			return nil
 		}
 	default:
@@ -126,6 +149,10 @@ func (g *Gen) constGlobal(v *types.Var) *constVal {
 		return nil
 	}
 	c := g.constExpr(vd.Value, v.Type)
+	if lit := g.info.Literals[vd.Value]; c == nil && lit != nil && lit.Value != nil {
+		// Converted by its type's from_literal (docs/literals.md).
+		c = g.constValue(lit.Value, v.Type)
+	}
 	if c == nil {
 		if val := g.info.Values[vd.Value]; val != nil {
 			// Computed by the checker (docs/consteval.md).
@@ -144,15 +171,23 @@ func (g *Gen) constValue(val *checker.Value, t types.Type) *constVal {
 		if u.Kind == types.Bool {
 			return &constVal{kind: constBool, b: val.Bits != 0}
 		}
+		if u.Kind == types.String {
+			return &constVal{kind: constString, s: val.S}
+		}
 		if u.Kind == types.F32 || u.Kind == types.F64 {
 			return &constVal{kind: constFloat, f: cFloatValue(math.Float64frombits(val.Bits))}
 		}
 		bits, signed, ok := intLimits(u)
-		if !ok || bits > 64 {
+		if !ok {
 			return nil
 		}
 		n := new(big.Int).SetUint64(val.Bits)
-		if signed {
+		if bits == 128 {
+			n.Or(n, new(big.Int).Lsh(new(big.Int).SetUint64(val.Hi), 64))
+			if signed && val.Hi>>63 != 0 {
+				n.Sub(n, new(big.Int).Lsh(big.NewInt(1), 128))
+			}
+		} else if signed {
 			n.SetInt64(int64(val.Bits))
 		}
 		return constInteger(n, u)
@@ -193,6 +228,29 @@ func (g *Gen) constValue(val *checker.Value, t types.Type) *constVal {
 			c.names = append(c.names, fieldC(f.Name))
 		}
 		return c
+	case *types.Opaque:
+		n, ok := t.(*types.Named)
+		if !ok || u.Name != "List" || len(n.Args) != 1 {
+			return nil
+		}
+		c := &constVal{kind: constList, elem: n.Args[0], agg: true}
+		for _, el := range val.Elems {
+			if !c.add(g.constValue(el, n.Args[0])) {
+				return nil
+			}
+		}
+		return c
+	case *types.Ref:
+		// A box that may be part of a cycle is one the collector
+		// visits, and an immortal one must never be.
+		if u.Mut || val.Ref == nil || types.CanCycle(u.Elem) {
+			return nil
+		}
+		c := &constVal{kind: constBox, elem: u.Elem}
+		if !c.add(g.constValue(val.Ref, u.Elem)) {
+			return nil
+		}
+		return c
 	case *types.Enum:
 		en, ok := t.(*types.Named)
 		if !ok || val.Tag < 0 || val.Tag >= len(u.Variants) {
@@ -215,6 +273,56 @@ func (g *Gen) constValue(val *checker.Value, t types.Type) *constVal {
 		return c
 	}
 	return nil
+}
+
+// literalGlobal is the read-only object holding the value of lit, a
+// literal its type's from_literal converted when the program was built
+// (docs/literals.md): defined once in the unit, with external linkage
+// for the LLVM backend, which reads it from there. Its strings are
+// immortal and its lists' items read-only arrays, as a const's are.
+func (g *Gen) literalGlobal(lit *checker.Literal, external bool) (string, bool) {
+	if name, ok := g.litGlobals[lit]; ok {
+		return name, name != ""
+	}
+	if g.litGlobals == nil {
+		g.litGlobals = map[*checker.Literal]string{}
+	}
+	var c *constVal
+	if lit.Value != nil {
+		c = g.constValue(lit.Value, lit.Type)
+	}
+	if c == nil {
+		g.litGlobals[lit] = ""
+		g.errorf("%s: the literal %s of %s has a value the backends cannot lay out as static data (docs/literals.md); call a function of the type's package instead", lit.Pos(), lit.Text, lit.Type)
+		return "", false
+	}
+	g.staticN++
+	name := fmt.Sprintf("dxv_%d", g.staticN)
+	link := "static "
+	if external {
+		link = ""
+	}
+	ct := g.cType(lit.Type)
+	fmt.Fprintf(&g.data, "%sconst %s %s = %s;\n", link, ct, name, g.constInit(c))
+	g.litGlobals[lit] = name
+	return name, true
+}
+
+// genLiteral is the value of lit: its object, read where the type is
+// trivial, and copied where it owns something, so that what the copy
+// owns is its own: a list of the literal is items of its own, made
+// from the read-only ones.
+func (g *Gen) genLiteral(lit *checker.Literal, consume bool) string {
+	name, ok := g.literalGlobal(lit, false)
+	if !ok {
+		return "0"
+	}
+	ct := g.cType(lit.Type)
+	obj := fmt.Sprintf("(*((%s *)&%s))", ct, name)
+	if isTrivial(lit.Type) {
+		return obj
+	}
+	return g.ownedTemp(lit.Type, fmt.Sprintf("%s(&%s)", g.copyFn(lit.Type), obj), consume)
 }
 
 // cFloatValue spells a float the checker computed, which may be an
@@ -247,6 +355,9 @@ func allZero(v *checker.Value) bool {
 // constExpr evaluates e as a constant of type want, nil when it is not
 // one this backend can lay out.
 func (g *Gen) constExpr(e ast.Expr, want types.Type) *constVal {
+	if g.info.Literals[e] != nil {
+		return nil
+	}
 	if f := g.info.Consts[e]; f != nil {
 		// Folded by the checker in the type it took (SPEC §4.2).
 		if b, ok := want.(*types.Basic); ok {
@@ -483,9 +594,6 @@ func constInteger(n *big.Int, b *types.Basic) *constVal {
 	if !ok || b.IsUntyped() {
 		return nil
 	}
-	if bits > 64 {
-		bits = 64
-	}
 	lo, hi := big.NewInt(0), new(big.Int).Lsh(big.NewInt(1), uint(bits))
 	if signed {
 		hi.Rsh(hi, 1)
@@ -494,7 +602,7 @@ func constInteger(n *big.Int, b *types.Basic) *constVal {
 	if n.Cmp(lo) < 0 || n.Cmp(hi) >= 0 {
 		return nil
 	}
-	return &constVal{kind: constInt, i: n}
+	return &constVal{kind: constInt, i: n, wide: wideKind(b)}
 }
 
 func (g *Gen) constUnary(x *ast.UnaryExpr, want types.Type) *constVal {
@@ -670,6 +778,8 @@ func (g *Gen) writeConst(sb *strings.Builder, c *constVal, depth int) {
 	switch c.kind {
 	case constInt:
 		switch {
+		case c.wide != "":
+			sb.WriteString(wideLit(c.wide, c.i))
 		case c.i.IsInt64() && c.i.Int64() == math.MinInt64:
 			sb.WriteString("(-9223372036854775807LL - 1)")
 		case c.i.IsInt64():
@@ -700,6 +810,29 @@ func (g *Gen) writeConst(sb *strings.Builder, c *constVal, depth int) {
 			return
 		}
 		g.writeConstList(sb, c, depth, false)
+	case constList:
+		if len(c.elems) == 0 {
+			sb.WriteString("{ 0, 0, 0 }")
+			return
+		}
+		// The items, an array of their own that nothing frees: a
+		// package-level value is never dropped, and a copy of it copies.
+		var items strings.Builder
+		g.writeConstList(&items, c, 1, true)
+		g.staticN++
+		name := fmt.Sprintf("dxi_%d", g.staticN)
+		fmt.Fprintf(&g.lits, "static const %s %s[%d] = %s;\n", g.cType(c.elem), name, len(c.elems), items.String())
+		fmt.Fprintf(sb, "{ (%s *)%s, %d, %d }", g.cTypeRef(c.elem), name, len(c.elems), len(c.elems))
+	case constBox:
+		// Immortal, so never counted or freed; writable, since a weak
+		// handle on it counts itself in the header.
+		var val strings.Builder
+		g.writeConst(&val, c.elems[0], depth+1)
+		g.staticN++
+		name := fmt.Sprintf("dxb_%d", g.staticN)
+		box := g.boxName(c.elem)
+		fmt.Fprintf(&g.lits, "static %s %s = { { 1, DX_IMMORTAL, 0, 0 }, %s };\n", box, name, val.String())
+		fmt.Fprintf(sb, "&%s", name)
 	case constEnum:
 		fmt.Fprintf(sb, "{ .tag = %d", c.variant.Index)
 		if len(c.elems) > 0 {

@@ -12,3 +12,5 @@ websockets
 h2
 hpack
 httpx
+pyarrow
+aioquic

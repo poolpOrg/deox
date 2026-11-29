@@ -261,6 +261,13 @@ func (x *expander) collect(fd *ast.FuncDecl) {
 					}
 					return ""
 				}})
+			} else if op := x.info.VariantOps[e.X]; op != nil && op.Op == "tag" {
+				x.sites = append(x.sites, site{off: start(e.X), end: start(e.Fallback), make: func() string {
+					if v, ok := x.rounds[op.Handle].variant.Tag(op.Key); ok {
+						return "Some(" + strconv.Quote(v) + ") or "
+					}
+					return ""
+				}})
 			}
 		case *ast.MatchExpr:
 			if mi := x.info.MatchTypes[e]; mi != nil {
@@ -670,6 +677,13 @@ func (x *expander) variantOp(off, end int, op *checker.VariantOp) {
 		s.make = func() string { return strconv.Quote(x.rounds[op.Handle].variant.Name) }
 	case "index":
 		s.make = func() string { return strconv.Itoa(x.rounds[op.Handle].variant.Index) }
+	case "tag":
+		s.make = func() string {
+			if v, ok := x.rounds[op.Handle].variant.Tag(op.Key); ok {
+				return "Some(" + strconv.Quote(v) + ")"
+			}
+			return "Option[string].None"
+		}
 	case "is":
 		arg := op.Arg
 		s.make = func() string {

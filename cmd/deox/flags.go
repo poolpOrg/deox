@@ -43,15 +43,19 @@ type buildFlags struct {
 	fuzz     string        // test -fuzz=NAME: the @fuzz function to fuzz
 	fuzzTime time.Duration // test -fuzztime=D; 0 is until it fails or is stopped
 
+	effects bool // test -effects: the sanitizer of the declared effects (docs/effects.md)
+
 	ct     bool          // test -ct: time the @ct_test functions
 	ctTime time.Duration // test -cttime=D; 0 is the runner's 10s
 
 	cjobs int // build -j: how many compilers at once; 0 is the default
 
-	// sched is test -sched=seed:N or -sched=seeds:K, as written, and
-	// schedSeeds the seeds it names (docs/simulation.md).
-	sched      string
-	schedSeeds []uint64
+	// sched is test -sched=seed:N, -sched=seeds:K or either with
+	// ",strict", as written, schedSeeds the seeds it names and
+	// schedStrict whether it says strict (docs/simulation.md).
+	sched       string
+	schedSeeds  []uint64
+	schedStrict bool
 }
 
 // parseBuildFlags reads the flags at the head of rest into f and
@@ -150,6 +154,9 @@ func parseBuildFlags(cmd string, rest []string, f *buildFlags) ([]string, error)
 		} else if test && rest[0] == "-ct" {
 			f.ct = true
 			rest = rest[1:]
+		} else if test && rest[0] == "-effects" {
+			f.effects = true
+			rest = rest[1:]
 		} else if v, n, ok := flagValue(rest, "-cttime"); test && ok {
 			d, err := time.ParseDuration(v)
 			if err != nil || d <= 0 {
@@ -165,11 +172,11 @@ func parseBuildFlags(cmd string, rest []string, f *buildFlags) ([]string, error)
 			f.fuzzTime = d
 			rest = rest[n:]
 		} else if v, n, ok := flagValue(rest, "-sched"); test && ok {
-			seeds, err := testrun.ParseSched(v)
+			seeds, strict, err := testrun.ParseSched(v)
 			if err != nil {
 				return rest, err
 			}
-			f.sched, f.schedSeeds = v, seeds
+			f.sched, f.schedSeeds, f.schedStrict = v, seeds, strict
 			rest = rest[n:]
 		} else if (build || test) && rest[0] == "-fast" {
 			if err := setMode("fast", rest[0]); err != nil {

@@ -7,7 +7,9 @@
  * answers on descriptor 4: "show N" and N bytes for each value an input
  * shows, then "ok" when the input ran, "err" when it failed through an
  * error, which it has printed, or "load TEXT" when it could not be
- * loaded.
+ * loaded. Before each answer, with DEOX_REPL_MARK in its environment,
+ * it writes a mark on its standard output and error, which the driver
+ * then reads through pipes: what came before the mark is the input's.
  *
  * An input that runs calls dx_repl_wait at its end, with the addresses
  * of the values the next input sees, so the next input runs inside it
@@ -17,13 +19,55 @@
 
 #include "deox.h"
 
-#include <dlfcn.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
+#ifdef _WIN32
+/* A Windows process inherits no descriptor but its standard three: the
+ * driver passes the two pipes as inherited handles, named in the
+ * environment, and each input is a DLL linked against the import
+ * library of this executable. */
+#include <windows.h>
+#include <fcntl.h>
+#include <io.h>
+
+static int DX_REPL_IN = -1, DX_REPL_OUT = -1;
+
+static int dx_repl_handle(const char *name, int flags) {
+	const char *v = getenv(name);
+	if (v == NULL) return -1;
+	return _open_osfhandle((intptr_t)_strtoui64(v, NULL, 10), flags | _O_BINARY);
+}
+
+static void dx_repl_open(void) {
+	DX_REPL_IN = dx_repl_handle("DEOX_REPL_IN", _O_RDONLY);
+	DX_REPL_OUT = dx_repl_handle("DEOX_REPL_OUT", _O_WRONLY);
+}
+
+static void *dx_repl_load(const char *path) { return (void *)LoadLibraryA(path); }
+
+static void *dx_repl_sym(void *h, const char *name) { return (void *)GetProcAddress((HMODULE)h, name); }
+
+static const char *dx_repl_error(void) {
+	static char msg[64];
+	snprintf(msg, sizeof msg, "LoadLibrary failed: error %lu", (unsigned long)GetLastError());
+	return msg;
+}
+#else
+#include <dlfcn.h>
+
 enum { DX_REPL_IN = 3, DX_REPL_OUT = 4 };
+
+static void dx_repl_open(void) {}
+
+static void *dx_repl_load(const char *path) { return dlopen(path, RTLD_NOW | RTLD_LOCAL); }
+
+static void *dx_repl_sym(void *h, const char *name) { return dlsym(h, name); }
+
+static const char *dx_repl_error(void) { return dlerror(); }
+#endif
 
 static int dx_repl_ending;
 
@@ -39,9 +83,30 @@ static void dx_repl_write(const char *p, size_t n) {
 	}
 }
 
+/* Set when the driver reads the program's output (deox repl -json): a
+ * mark on each stream ends what an input wrote. */
+static int dx_repl_mark = -1;
+
+static void dx_repl_marks(void) {
+	static const char mark[] = "\x1e" "deox-repl\x1e";
+	if (dx_repl_mark < 0) dx_repl_mark = getenv("DEOX_REPL_MARK") != NULL;
+	if (!dx_repl_mark) return;
+	for (int fd = 1; fd <= 2; fd++) {
+		const char *p = mark;
+		size_t n = sizeof mark - 1;
+		while (n > 0) {
+			ssize_t w = write(fd, p, n);
+			if (w <= 0) break;
+			p += w;
+			n -= (size_t)w;
+		}
+	}
+}
+
 static void dx_repl_reply(const char *s) {
 	fflush(stdout);
 	fflush(stderr);
+	dx_repl_marks();
 	dx_repl_write(s, strlen(s));
 }
 
@@ -134,11 +199,11 @@ dx_bool dx_repl_wait(void **slots) {
 			dx_repl_reply("load unknown command\n");
 			continue;
 		}
-		void *h = dlopen(line.buf + 4, RTLD_NOW | RTLD_LOCAL);
-		int (*enter)(void **) = h ? (int (*)(void **))dlsym(h, "dx_repl_enter") : NULL;
+		void *h = dx_repl_load(line.buf + 4);
+		int (*enter)(void **) = h ? (int (*)(void **))dx_repl_sym(h, "dx_repl_enter") : NULL;
 		if (enter == NULL) {
 			char msg[1200];
-			snprintf(msg, sizeof msg, "load %s\n", dlerror());
+			snprintf(msg, sizeof msg, "load %s\n", dx_repl_error());
 			dx_repl_reply(msg);
 			continue;
 		}
@@ -158,6 +223,7 @@ static void dx_repl_main(void *arg) {
 }
 
 int main(int argc, char **argv) {
+	dx_repl_open();
 	dx_init(argc, argv);
 	dx_run(dx_repl_main, NULL);
 }

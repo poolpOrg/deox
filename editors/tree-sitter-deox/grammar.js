@@ -84,6 +84,8 @@ module.exports = grammar({
     // `T[3]` is a type argument, or a unit that starts with a factor;
     // the checker allows a factor in a unit declaration only.
     [$.unit_factor, $.type_arguments],
+    // `f64[si.m` is a unit of a package, or a qualified type argument.
+    [$.unit_name, $.qualified_type],
     // `if x {`: x{...} is a struct literal or x is the condition and the
     // brace opens the block. Both are tried; the one that parses stays.
     [$._expression, $._struct_type],
@@ -168,7 +170,12 @@ module.exports = grammar({
       $.unit_parenthesized_expression,
     ),
 
-    unit_name: $ => prec.right(seq(optional(seq(field('package', $.identifier), '.')), field('name', $.identifier))),
+    // si.m has qualified_type's precedence, so that f64[si.m / si.s] is
+    // tried as both; where both parse, T[io.Error], the type stays.
+    unit_name: $ => choice(
+      field('name', $.identifier),
+      prec.dynamic(-2, prec.right(2, seq(prec(2, seq(field('package', $.identifier), '.')), field('name', $.identifier)))),
+    ),
 
     unit_one: _ => '1',
 
@@ -275,11 +282,15 @@ module.exports = grammar({
     parameter: $ => seq(
       field('name', $.identifier),
       ':',
-      optional($.mode),
+      optional(choice($.mode, $.shared_mode)),
       optional($.variadic_modifier),
       field('type', $._type),
       optional(seq('=', field('default', $._expression))),
     ),
+
+    // tile: shared [N]T, a kernel's workgroup memory; shared is a word
+    // only there.
+    shared_mode: _ => 'shared',
 
     variadic_modifier: _ => '..',
 
@@ -343,7 +354,9 @@ module.exports = grammar({
 
     enum_variant_list: $ => members($, $.enum_variant),
 
+    // A variant's attributes, @tag(...), as a field's.
     enum_variant: $ => seq(
+      repeat(seq($.attribute, optional('\n'))),
       field('name', $.identifier),
       optional(seq('(', commaSep($.variant_field), ')')),
     ),
@@ -451,8 +464,10 @@ module.exports = grammar({
     // borrow Node: a value of an @arena struct that an arena made.
     borrow_type: $ => prec.right(seq('borrow', field('element', $._type))),
 
+    // A C function pointer type may carry the effects a call of it
+    // keeps: @noblock extern "c" fn(...).
     function_type: $ => prec.right(1, seq(
-      optional(seq('extern', field('abi', $.string_literal))),
+      optional(seq(repeat(field('effect', $.attribute)), 'extern', field('abi', $.string_literal))),
       'fn',
       '(',
       commaSep(choice($.function_type_parameter, $.variadic_marker)),

@@ -1,8 +1,8 @@
 # Structured concurrency: a design sketch
 
-Status: a sketch, not a decision. Steps 1 to 4 of "How it would be
-built" are done, and their *Done* paragraphs say what was built and
-how it is tested; steps 5 to 7 are not implemented. The scope's spawn, first
+Status: built. The seven steps of "How it would be built" are done,
+and their *Done* paragraphs say what was built and how it is tested;
+the open questions at the end remain open. The scope's spawn, first
 sketched as `s.spawn(f)`, is built as `s.start(f)`, since `spawn` is a
 keyword; the text below uses the built name. The sketch was written to
 find out whether a task can be given a lexical lifetime in deoxlang,
@@ -555,12 +555,136 @@ Each step stands alone, with its own test:
    `TestScopedBorrows` in `internal/checker` for every accepted and
    refused case above; `checksum` and a parallel map over a borrowed
    slice under `DEOX_CFLAGS=-fsanitize=thread` and under both backends.
+
+   *Done.* The checker decides a task closure's captures in
+   `scopeBorrow` (`internal/checker/scopes.go`), called from
+   `funcLit` when the closure is passed to the `start` of a scope that a
+   `with` of the same function binds. A variable declared before the
+   `with` (by position, in the same frame) is borrowed. The closure
+   records it in `ClosureInfo.ByRef`, with whether the task changes it,
+   and both backends' closure builders (`genClosure`, `closureValue`)
+   put a pointer in the environment for it, as they already did for
+   a closure that does not escape. A borrow local declared in the body
+   is copied as the view it is, when `borrowRoot` traces it to a
+   variable declared before the `with`. A number the task only reads is
+   still copied. The scope keeps what its tasks hold
+   (`scopeState.holds`), checked at each new task (`scopeHold`) and
+   at the block's uses (`scopeUse`, from `ident` and
+   `checkMutablePlaces`). Whether the block has waited is step 2's
+   marker, so a path that has not waited is caught as for `take`, and
+   the holds go at the end of the `with`. The share walk at the start
+   runs over what the pointer reaches. The one at the join runs in the
+   environment's drop, which the runtime calls once the closure has
+   returned and before the task leaves the scope's count, so every
+   join is covered: `wait`, and the destructor's when the block is left
+   early. In generic code a borrowed type that mentions a `T` not bound
+   `shareable` is refused, as `IsShareable` leaves that to the
+   instantiation.
+   Three parts of the rules above are not built. Exclusivity is by
+   variable, not by place: two children changing `stats.a` and
+   `stats.b` are refused, with the message's fix of a variable each.
+   The scope itself is not captured by borrow: `wait` takes it apart
+   while children could still read it, so a child that starts
+   siblings needs more than a pointer. And a child started from inside
+   another child moves what it captures, by the rule above.
+   The LLVM backend's `select` dropped the temporaries its cases made
+   before the select ran: `case <-task.done():` read a freed channel
+   under AddressSanitizer. It now drops them once the select has
+   chosen.
+   Tested by `TestScopedBorrows` (`internal/checker/scopes_test.go`),
+   each refusal whole and the code its message asks for beside it:
+   - accepted: each child changes its own half; the result read after
+     the wait, inside the block; four children read one list; a loop
+     variable over a parameter's list; the block reads what children
+     read; a variable read by a child and changed after the `with`;
+     parts through handles in a loop; an owned copy of a borrow made
+     in the body; a `T: shareable` borrowed;
+   - refused: two children change one variable; one changes what
+     another reads; the block reads what a child changes, on every
+     path or on one that has not waited; the block changes what a child
+     reads; a changing child started in a loop; a borrow of what the
+     body made; a `T` without the bound.
+
+   `TestTaskScopes`' cases follow the new rule: a capture from the body
+   moves, and a borrowed parameter is captured. std/task's
+   `tasks_borrow_from_the_frame` (the sketch's `checksum` over 200,000
+   bytes, twenty times) and `a_parallel_map_over_a_borrowed_list` (64
+   tasks reading the elements where they are, and one more building a
+   list stored in the frame and copied after the wait, ten times) run
+   under both backends, five seeds of the simulated scheduler and
+   AddressSanitizer with both backends. ThreadSanitizer cannot run them
+   yet: the runtime is not TSan-clean, because a parked task's locks
+   are released by its worker after the switch. The test under
+   `-fsanitize=thread` is to be added once that is fixed, which is
+   tracked as an issue of its own.
 6. **Unwinding through a scope.** The parent's panic joins before the
    outer frames' destructors. Test: a parent that panics while children
    read a borrowed list, under AddressSanitizer, finding no use after
    free.
+
+   *Done.* Nothing had to be built. A panic runs each frame's cleanup
+   handler innermost first (`dx_unwind`) before it ends the process,
+   and the handler of the frame that holds the `with` drops the scope,
+   whose destructor cancels the children and waits for them, parking
+   the panicking task while they end. The frames above, which own what
+   the children borrowed, are unwound only after that. A child that
+   parks is woken by the cancel (step 3). One that computes without
+   parking is waited for until it ends, the cost the sketch names.
+   Tested by `TestScopePanicJoins` in `cmd/deox/scopes_test.go`, under
+   both backends with AddressSanitizer. Four children each read a list
+   borrowed from the frame above about a hundred thousand times,
+   without parking, and the parent panics a millisecond in. The test
+   checks that the process fails on the panic, that every child ends
+   before the outer frame's destructor runs, and that the sanitizer
+   reports nothing. With the destructor's wait taken out, it reports
+   the children's reads as a heap use after free.
 7. **Users.** argon2's lanes, `std/context`'s propagation and
    `http`'s per-connection tasks moved onto scopes, measured.
+
+   *Done.* Three users moved onto scopes.
+   - **argon2.** `run_tasks` in `std/crypto/argon2/argon2_tasks.dx` starts
+     each slice's lanes as tasks of a scope, which borrow the pieces of
+     memory and the shape from its frame (step 5). The wait group
+     counted by hand, and the copy of the pieces' handles each task
+     took, are gone.
+   - **std/context.** A context is a node of the runtime's tree
+     (`dx_scope_child`, a node under a given parent rather than the
+     current task's), seen through std/context's own opaque `Node`,
+     since std/task imports std/context and not the reverse.
+     `with_cancel` makes a child node, and a cancel walks the tree
+     below it. The task that `with_cancel` spawned to watch its parent
+     is gone, as the sketch asked. A deadline still sleeps in a task of
+     its own, as a scope's does (step 4). A node that is dropped leaves
+     the tree without closing its channel, so a `done()` channel kept
+     after its context is not closed by the context's going; a scope's
+     node is still ended, and its channel closed, by `wait` and the
+     destructor.
+   - **http.** `Server.serve` accepts into a scope. Each connection is a
+     task of it, handed the connection through a cell, since a task's
+     closure cannot move a capture out. It always returns `Ok`, as the
+     sketch suggests while supervision is open, so a connection's
+     failure takes nothing else down. When accept fails for good, the
+     loop stops the keeper and waits for the connections, which end at
+     their next wait, so `serve` returns once they have; before, they
+     ran on after it. A server whose task is cancelled, as a task of a
+     scope of its own, has its accept and its connections cancelled.
+
+   Measured on a machine under a load average of about 130, so each
+   figure is several runs' range, not a precise ratio:
+   - `context.with_cancel` and its cancel went from 26–27 µs to
+     0.9–1.3 µs. 10,000 to 800,000 children that are never cancelled
+     went from 39–51 µs each to 2.2–2.3 µs, the time of a task's start
+     and of its stack against a node.
+   - Argon2id with 4 lanes: at 1 MiB, 3 passes, 8.7–28 ms per hash on
+     main against 11.9–19 ms; at 16 MiB, 246–520 ms against 150–167 ms.
+     The scope costs nothing that shows.
+   - An http server answering one request per connection took 3.5–5.6
+     ms a request on main against 4.4–8.9 ms, a spread the load makes
+     wider than any difference.
+
+   Tested by std/context's, std/task's, std/time's, std/database/sql's,
+   std/crypto/argon2's and std/crypto/password's tests, and by those of
+   std/net/http, https, http2, websocket and wss, all unchanged.
 
 ## Open questions
 

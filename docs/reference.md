@@ -231,7 +231,8 @@ Attributes stand before a declaration; the set is closed:
 match with `_`), `@embed("file")` (a `let` holding a file's bytes),
 `@tag("json", "id")` (on a field, for reflective code), `@c`,
 `@packed`, `@align(n)`, `@size(n)`, `@offset(n)`, `@bits(u64)`,
-`@wire(be)`, `@be`, `@le` (C, bit and byte layouts), `@section("name")`, `@export("name")`, `@arena`,
+`@wire(be)`, `@be`, `@le`, `@mmio`, `@ro`, `@wo`, `@rw` (C, bit, byte and
+register layouts), `@section("name")`, `@export("name")`, `@arena`,
 `@noblock`, `@noalloc`, `@nopanic`, `@realtime` (checked effects),
 `@cpu("aes")` (compiled for CPU features, docs/hwcrypto.md),
 `@clones("x86-64-v3")` (also compiled for that level, chosen at start, docs/simd.md),
@@ -401,7 +402,7 @@ a;b;c; a true ada+alan
   A `List` is made with `List[T]()`, `List[T].with_capacity(n)` or
   `List.filled(n, x)`, then `push`.
 - A `Map` or `Set` is walked in no fixed order: sort the keys, or use
-  `OrderedMap`.
+  an `OrderedMap`, walked with `m.each(fn(k, v) { ... })`, not `for`.
 - A string is bytes: `for r in strings.runes(s)` decodes runes, and
   `strings.rune_count(s)` counts them. Build strings in a `strbuf`.
 - `range`, `map`, `filter`, `take`, `enumerate`, `zip` are lazy adapters
@@ -1121,5 +1122,103 @@ fn main() {
 
 ```text error
 reference/code/mistakes/dropped.dx:4:9: this Result is unused; propagate it with ?, match on it, use or, or write discard in front of it
+1 error(s)
+```
+
+`or` binds loosest: `(m.get("a") or 0) == 3`.
+
+```dx fails=reference/code/mistakes/orprec.dx
+fn main() {
+    let m = Map[string, int]()
+    if m.get("a") or 0 == 3 { print("three") }
+}
+```
+
+```text error
+reference/code/mistakes/orprec.dx:3:19: if condition must be bool, not int
+reference/code/mistakes/orprec.dx:3:24: cannot use a value of type bool as int in or fallback
+2 error(s)
+```
+
+A `Result` has no `is_err`: `if let Err(e) = half(4)`, or `match`.
+
+```dx fails=reference/code/mistakes/isresult.dx
+fn half(n: int) -> Result[int, Error] { return Ok(n / 2) }
+
+fn main() {
+    if half(4).is_err() { print("odd") }
+}
+```
+
+```text error
+reference/code/mistakes/isresult.dx:4:15: Result[int, Error] has no method is_err
+1 error(s)
+```
+
+A generic type's function is `fn Stack[T].new()`, called `Stack[int].new()`.
+
+```dx fails=reference/code/mistakes/genericnew.dx
+struct Stack[T] { items: List[T] }
+
+fn Stack.new[T]() -> Stack[T] { return Stack[T] { items: List[T]() } }
+
+fn main() {
+    let s = Stack.new[int]()
+    print(f"{s.items.len()}")
+}
+```
+
+```text error
+reference/code/mistakes/genericnew.dx:3:4: Stack has 1 type parameter(s): name each of them, as in fn Stack[T].new(...)
+reference/code/mistakes/genericnew.dx:6:18: Stack has no function new; one is declared as fn Stack.new(...) in the package of Stack
+2 error(s)
+```
+
+An array literal is not a `List`: `List[int]()`, then `push`.
+
+```dx fails=reference/code/mistakes/arraylist.dx
+fn main() {
+    let mut xs: List[int] = [1, 2, 3]
+    xs.push(4)
+    print(f"{xs.len()}")
+}
+```
+
+```text error
+reference/code/mistakes/arraylist.dx:2:29: cannot use a value of type [3]int as List[int] in let
+1 error(s)
+```
+
+A map keeps its key: `m[w.copy()] = ...` with a borrowed `w`.
+
+```dx fails=reference/code/mistakes/mapkey.dx
+fn count(words: []string) -> Map[string, int] {
+    let mut m = Map[string, int]()
+    for w in words { m[w] = (m.get(w) or 0) + 1 }
+    return m
+}
+
+fn main() { print(f"{count(["a", "a"]).len()}") }
+```
+
+```text error
+reference/code/mistakes/mapkey.dx:3:24: cannot store the key of this assignment with a borrow of w; call w.copy() to get an owned value, or pass ownership of w with own
+1 error(s)
+```
+
+A `Duration` from a number is `time.milliseconds(n)`.
+
+```dx fails=reference/code/mistakes/durvar.dx
+import "time"
+
+fn main() {
+    let n = 5
+    let d = time.Duration(n) * time.millisecond
+    print(f"{d}")
+}
+```
+
+```text error
+reference/code/mistakes/durvar.dx:5:26: a conversion is written x as time.Duration, not time.Duration(x): it is not a call
 1 error(s)
 ```

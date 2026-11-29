@@ -92,8 +92,9 @@
   <h3 class="ph">What matters to you</h3>
   <ul class="road">
 <li>Exact numbers: big integers (<a href="std/math.bigint.html">math/bigint</a>), rationals in lowest terms (<a href="std/math.rational.html">math/rational</a>), and complex numbers over any number type, Gaussian integers included (<a href="std/math.complex.html">math/complex</a>).</li>
+<li>Literals as written: <code>let x: Rational = 1 / 3</code> is a third, <code>(1 &lt;&lt; 255) - 19</code> a big integer, and <code>r * 2</code> converts the 2 when the program is built (<a href="docs/literals.html">docs/literals.md</a>).</li>
 <li>Integer arithmetic that traps on overflow instead of wrapping, and powers by name: <code>T.pow</code>, <code>checked_pow</code>, <code>wrapping_pow</code> (<a href="docs/operators.html">docs/operators.md</a>).</li>
-<li>Your own operators and <code>m[i, j]</code> indexing on your types (<a href="docs/operators.html">docs/operators.md, steps 1 to 4</a>).</li>
+<li>Your own operators, <code>m[i, j]</code> indexing and <code>**</code> on your types, and <code>ring</code> and <code>field</code> bounds, so one Gaussian elimination solves over rationals and floats (<a href="docs/operators.html">docs/operators.md</a>).</li>
 <li>A REPL that runs what you type and shows each value with its type (<a href="docs/repl.html">docs/repl.md</a>).</li>
   </ul>
   <pre class="code" data-lang="dx" data-from="htdocs/snippets/jobs.dx">// Exact: a third plus a sixth is a half, not 0.49999.
@@ -102,13 +103,7 @@ fn half() -&gt; Result[bool, Error] {
     let sixth = third / rational.from_int(2)
     return Ok(third + sixth == rational.parse(&quot;1/2&quot;)?)
 }</pre>
-  <h3 class="ph">Planned</h3>
-  <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/81">#81</a> The float functions of complex numbers, and complex division.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/10">#10</a> Exact literals: <code>1/3</code> or <code>19.99</code> written as a rational or a decimal.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/12">#12</a> <code>**</code>, and <code>ring</code> and <code>field</code> bounds for generic algebra.</li>
-  </ul>
-  <p class="notfit"><b>Not yet:</b> a computer algebra system, symbolic maths or notebooks; exact values are written through <code>parse</code> and constructors.</p>
+  <p class="notfit"><b>Not yet:</b> a computer algebra system or symbolic maths. A Jupyter kernel runs <code>deox repl</code> in a notebook.</p>
   <p class="back"><a href="personas.html#maths">The long version: mathematicians →</a> · <a href="#jobs">↑ All jobs</a></p>
 </section>
 
@@ -116,7 +111,7 @@ fn half() -&gt; Result[bool, Error] {
   <h2 class="h2">Physicist or engineer</h2>
   <h3 class="ph">What matters to you</h3>
   <ul class="road">
-<li>Units of measure checked when built and erased when run: metres plus seconds does not compile, and <code>rescale</code> converts by the exact ratio (<a href="docs/units.html">docs/units.md, steps 1 to 3</a>).</li>
+<li>Units of measure checked when built and erased when run: metres plus seconds does not compile, and <code>rescale</code> converts by the exact ratio (<a href="docs/units.html">docs/units.md</a>). Types generic in their units, <code>Vec3[m / s]</code>, and <code>std/units/si</code>.</li>
 <li>IEEE floats as written: no fused multiply-add unless you ask for <code>math.fma</code> (<a href="SPEC.html#43-arithmetic">SPEC §4.3</a>).</li>
 <li><code>Simd[f64, 4]</code> vectors, <code>f16</code>, and <code>m[i, j]</code> on your matrix type (<a href="docs/simd.html">docs/simd.md</a>, <a href="docs/f16.html">docs/f16.md</a>).</li>
 <li>Complex numbers and n-dimensional arrays (<a href="std/math.complex.html">math/complex</a>, <a href="std/tensor.html">tensor</a>).</li>
@@ -127,12 +122,7 @@ unit s
 fn speed(d: f64[m], t: f64[s]) -&gt; f64[m / s] {
     return d / t
 }</pre>
-  <h3 class="ph">Planned</h3>
-  <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/11">#11</a> Types generic in their units, and <code>std/units/si</code>.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/78">#78</a> Kernels written in deox for the GPU; today a GPU is driven through Vulkan from <code>std/gpu</code>.</li>
-  </ul>
-  <p class="notfit"><b>Not yet:</b> plotting, an ODE solver or a linear algebra library of the BLAS kind; the tensor's kernels are scalar for now.</p>
+  <p class="notfit"><b>Not yet:</b> plotting, an ODE solver or a linear algebra library of the BLAS kind; <code>std/tensor</code>'s kernels are its own loops.</p>
   <p class="back"><a href="personas.html#games">The long version: game, physics and HPC →</a> · <a href="#jobs">↑ All jobs</a></p>
 </section>
 
@@ -140,8 +130,8 @@ fn speed(d: f64[m], t: f64[s]) -&gt; f64[m / s] {
   <h2 class="h2">Data scientist</h2>
   <h3 class="ph">What matters to you</h3>
   <ul class="road">
-<li>Dataframes with typed columns, exact decimal columns, expressions checked against the schema, <code>filter</code> and <code>with_column</code>, and your structs in and out (<a href="std/frame.html">frame</a>, <a href="docs/dataframes.html">docs/dataframes.md, steps 1 to 3</a>).</li>
-<li>CSV read straight into structs, and JSON (<a href="std/encoding.csv.html">encoding/csv</a>, <a href="std/encoding.json.html">encoding/json</a>).</li>
+<li>Dataframes with typed columns, exact decimal columns, expressions checked against the schema, <code>filter</code> and <code>with_column</code>, <code>sort</code>, <code>group_by</code> with its aggregates, and <code>join</code>, kernels over <code>Simd</code>, and your structs in and out (<a href="std/frame.html">frame</a>, <a href="docs/dataframes.html">docs/dataframes.md</a>).</li>
+<li>CSV read straight into structs, Parquet read and written, and JSON (<a href="std/encoding.csv.html">encoding/csv</a>, <a href="std/encoding.parquet.html">encoding/parquet</a>, <a href="std/encoding.json.html">encoding/json</a>).</li>
 <li>SQLite and SQL rows scanned into structs (<a href="std/database.sql.html">database/sql</a>).</li>
   </ul>
   <pre class="code" data-lang="dx" data-from="htdocs/snippets/jobs.dx">// Typed columns, exact decimals, and the struct at both ends.
@@ -152,10 +142,9 @@ fn big_trades(trades: List[Trade]) -&gt; Result[frame.Frame, Error] {
 }</pre>
   <h3 class="ph">Planned</h3>
   <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/75">#75</a> <code>sort</code>, <code>group_by</code>, aggregates and <code>join</code> on frames, kernels over <code>Simd</code>, and Parquet.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/82">#82</a> A Jupyter kernel over <code>deox repl</code>.</li>
+<li><a href="docs/dataframes.html#open-questions">docs/dataframes.md</a> Open questions, not plans: narrow column types, categorical strings, lazy frames and kernels in parallel.</li>
   </ul>
-  <p class="notfit"><b>Not yet a fit if</b> you live in notebooks, or need group-by and joins today, or plots: Python and Polars are years ahead here.</p>
+  <p class="notfit"><b>Not yet a fit if</b> you need plots, or the libraries around a notebook: Python and Polars are years ahead here.</p>
   <p class="back"><a href="personas.html#fintech">The long version, for money and tables: fintech →</a> · <a href="#jobs">↑ All jobs</a></p>
 </section>
 
@@ -163,21 +152,18 @@ fn big_trades(trades: List[Trade]) -&gt; Result[frame.Frame, Error] {
   <h2 class="h2">Machine-learning engineer</h2>
   <h3 class="ph">What matters to you</h3>
   <ul class="road">
-<li><code>Tensor[T]</code>: n-dimensional arrays with the element type in the type, <code>matmul</code>, element-wise operators, <code>softmax</code> (<a href="std/tensor.html">tensor</a>, <a href="docs/tensors.html">docs/tensors.md, steps 1 to 3</a>).</li>
+<li><code>Tensor[T]</code>: n-dimensional arrays with the element type in the type, <code>matmul</code>, element-wise operators, <code>softmax</code> (<a href="std/tensor.html">tensor</a>, <a href="docs/tensors.html">docs/tensors.md</a>).</li>
 <li>Type parameters bounded by <code>numeric</code>, and <code>match type T</code> to pick a kernel per element type.</li>
-<li>No collector pausing an inference loop, <code>f16</code>, and SIMD vectors.</li>
-<li>A GPU driven through Vulkan from <code>std/gpu</code> (<a href="docs/gpu.html">docs/gpu.md, steps 1 and 2</a>).</li>
+<li>Kernels for <code>f32</code> and <code>f64</code>, <code>Tensor[f16]</code> and <code>Tensor[bf16]</code>, and gradients from a tape in <code>std/tensor/grad</code>.</li>
+<li>A llama model run from its GGUF file, F16 or Q8_0, to the same tokens as llama.cpp, in <code>examples/llama</code>; <code>examples/llamacpp</code> runs one through <code>import "llama.h"</code> (<a href="docs/tensors.html">docs/tensors.md, steps 7 and 8</a>).</li>
+<li>No collector pausing an inference loop, and SIMD vectors.</li>
+<li>GPU kernels written in deox, <code>@kernel</code> functions compiled to SPIR-V and run on a Vulkan device from <code>std/gpu</code>, on macOS through MoltenVK (<a href="docs/gpu.html">docs/gpu.md</a>).</li>
   </ul>
   <pre class="code" data-lang="dx" data-from="htdocs/snippets/jobs.dx">// The element type is in the type, the shape is a value.
 fn layer(x: tensor.Tensor[f32], w: tensor.Tensor[f32]) -&gt; tensor.Tensor[f32] {
     return x.matmul(w)
 }</pre>
-  <h3 class="ph">Planned</h3>
-  <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/86">#86</a> Vector kernels for <code>f32</code> and <code>f64</code>, automatic differentiation, <code>bf16</code> elements, and an example that runs a llama model.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/78">#78</a> GPU kernels written in deox.</li>
-  </ul>
-  <p class="notfit"><b>Not yet a fit</b> for training: there is no autodiff, no broadcasting, and the kernels are scalar. PyTorch and JAX are a different league.</p>
+  <p class="notfit"><b>Not yet a fit</b> for training at scale: shapes do not broadcast, and the GPU is not wired to the tensors. PyTorch and JAX are a different league.</p>
   <p class="back"><a href="personas.html#who">The long version: Who is deox for →</a> · <a href="#jobs">↑ All jobs</a></p>
 </section>
 
@@ -186,18 +172,15 @@ fn layer(x: tensor.Tensor[f32], w: tensor.Tensor[f32]) -&gt; tensor.Tensor[f32] 
   <h3 class="ph">What matters to you</h3>
   <ul class="road">
 <li>Exact decimals whose division names its scale and rounding (<a href="std/math.decimal.html">math/decimal</a>).</li>
-<li>Business-day calendars you load, rolls such as Modified Following, and T+2 arithmetic (<a href="std/time.business.html">time/business</a>, <a href="docs/business-days.html">docs/business-days.md, steps 1 to 3</a>).</li>
+<li>Decimal literals as written: <code>19.99</code> is 1999 at scale 2, converted when the program is built (<a href="docs/literals.html">docs/literals.md</a>).</li>
+<li>Business-day calendars you load or build from rules, rolls such as Modified Following, T+2 arithmetic, and day counts, ACT/360, 30/360 and ACT/ACT ICMA among them (<a href="std/time.business.html">time/business</a>, <a href="std/time.daycount.html">time/daycount</a>, <a href="docs/business-days.html">docs/business-days.md</a>).</li>
+<li>Frames grouped, aggregated and joined, over exact decimal columns (<a href="std/frame.html">frame</a>).</li>
 <li>Time zones from the IANA database, and calendar days with month arithmetic (<a href="std/time.html">time</a>).</li>
 <li>Stackful tasks and channels for feeds, with no collector pause on the hot path.</li>
   </ul>
   <pre class="code" data-lang="dx" data-from="htdocs/snippets/fintech.dx">fn split(total: decimal.Decimal, count: int) -&gt; Result[decimal.Decimal, Error] {
     // Division cannot be exact, so the scale and the rounding are named.
     return Ok(total.div(decimal.from_int(count), 2, decimal.Rounding.HalfEven)?)</pre>
-  <h3 class="ph">Planned</h3>
-  <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/74">#74</a> Day counts (ACT/360, 30/360 and their kin).</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/75">#75</a> Group-by and joins on frames.</li>
-  </ul>
   <p class="notfit"><b>Not yet:</b> no market-data connectors, no FIX, no pricing library; and <code>Decimal</code> has methods, not operators.</p>
   <p class="back"><a href="personas.html#fintech">The long version: fintech and money code →</a> · <a href="#jobs">↑ All jobs</a></p>
 </section>
@@ -212,10 +195,6 @@ fn layer(x: tensor.Tensor[f32], w: tensor.Tensor[f32]) -&gt; tensor.Tensor[f32] 
   </ul>
   <pre class="code" data-lang="dx" data-from="htdocs/snippets/fintech.dx">// The unit is in the type and gone at run time: an i64 either way.
 fn in_cents(price: i64[EUR]) -&gt; i64[eur_cent] {</pre>
-  <h3 class="ph">Planned</h3>
-  <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/10">#10</a> Decimal literals: <code>19.99</code> taken exactly as a <code>Decimal</code>.</li>
-  </ul>
   <p class="notfit"><b>Not yet:</b> no spreadsheet or report tooling, no accounting library; this is a language for the systems underneath.</p>
   <p class="back"><a href="personas.html#fintech">The long version: fintech and money code →</a> · <a href="#jobs">↑ All jobs</a></p>
 </section>
@@ -226,18 +205,18 @@ fn in_cents(price: i64[EUR]) -&gt; i64[eur_cent] {</pre>
   <ul class="road">
 <li><code>Secret[T]</code>: a branch, an index or a division on a secret is a compile error, and secret storage is wiped where it ends (<a href="SPEC.html#46-secrets">SPEC §4.6</a>).</li>
 <li><code>@ct_test</code>, a dudect-style timing test, run by <code>deox test -ct</code> (<a href="docs/secrets.html">docs/secrets.md, step 5</a>).</li>
-<li>Primitives written in deox, ML-KEM among them, tested against Wycheproof and NIST's ACVP in CI (<a href="security.html#vectors">the security page</a>).</li>
+<li>Primitives written in deox, ML-KEM and ML-DSA among them, tested against Wycheproof and NIST's ACVP in CI, fuzzed against libcrypto, and run under Valgrind with their keys marked (<a href="security.html#vectors">the security page</a>).</li>
+<li>AES, GHASH, SHA-1 and SHA-256 on the CPU's instructions, SHA-512 and SHA-3 on ARMv8.2's, each held to the portable code by tests, and std/crypto fuzzed every week (<a href="docs/hwcrypto.html#how-it-would-be-built">docs/hwcrypto.md</a>, <a href="docs/threat-model.html">the threat model</a>).</li>
+<li>The constant-time packages over <code>Secret[T]</code>, each with a <code>@ct_test</code> for every promise it makes, and TLS that asks for the hybrid X25519MLKEM768 group by name (<a href="docs/secrets.html">docs/secrets.md</a>, <a href="docs/postquantum.html">docs/postquantum.md</a>).</li>
   </ul>
   <pre class="code" data-lang="dx" data-from="htdocs/snippets/crypto.dx">fn min_secret(a: Secret[u64], b: Secret[u64]) -&gt; Secret[u64] {
     return subtle.choose_secret(a &lt; b, a, b)
 }</pre>
   <h3 class="ph">Planned</h3>
   <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/71">#71</a> ML-DSA and hybrid TLS groups.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/72">#72</a> SHA, AES and GHASH on the CPU's instructions.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/16">#16</a> The standard library's constant-time packages moved onto <code>Secret[T]</code>.</li>
+<li><a href="https://github.com/poolpOrg/deox/issues/456">#456</a> AES-GCM on VAES and VPCLMULQDQ, 512 bits at a time, and SHA-512 on Intel's instructions.</li>
   </ul>
-  <p class="notfit"><b>Not yet a fit if</b> you need audited code: nothing is audited (<a href="https://github.com/poolpOrg/deox/issues/73">#73</a>). Or hardware speed: the portable code is several times slower than OpenSSL.</p>
+  <p class="notfit"><b>Not yet a fit if</b> you need audited code: nothing is audited yet, though <a href="docs/threat-model.html">the threat model</a> is written for an auditor. Or AES-GCM at OpenSSL's speed: on AES-NI and PCLMULQDQ it is eight to ten times the portable code, and OpenSSL is still twenty times ahead at 1 MiB (<a href="https://github.com/poolpOrg/deox/issues/456">#456</a>).</p>
   <p class="back"><a href="personas.html#crypto">The long version: cryptographers and security engineers →</a> · <a href="#jobs">↑ All jobs</a></p>
 </section>
 
@@ -248,12 +227,12 @@ fn in_cents(price: i64[EUR]) -&gt; i64[eur_cent] {</pre>
 <li>Undefined behaviour only inside <code>unsafe</code>, which grep finds; checks that no build flag turns off (<a href="security.html">the security page</a>).</li>
 <li><code>deox audit</code>: what each module reaches, files, network, processes, C and <code>unsafe</code>, with every block and its length; <code>allow</code> lines in <code>deox.mod</code> that refuse a dependency reaching more (<a href="docs/capabilities.html">docs/capabilities.md</a>).</li>
 <li><code>@fuzz</code> functions and <code>deox test -fuzz</code>, coverage-guided, with AddressSanitizer where the compiler has it (<a href="SPEC.html#85-platform-and-test-files">SPEC §8.5</a>).</li>
-<li>Stack canaries, PIE and full RELRO by default (<a href="docs/hardening.html">docs/hardening.md</a>).</li>
+<li>Stack canaries, landing pads for indirect branches, PIE and full RELRO by default (<a href="docs/hardening.html">docs/hardening.md</a>).</li>
+<li><code>deox test -sched=seed:N</code>: a concurrent test under a seed, with a simulated network, faults and partitions, and a failure replayed and shrunk (<a href="docs/simulation.html">docs/simulation.md</a>).</li>
   </ul>
   <h3 class="ph">Planned</h3>
   <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/146">#146</a> Branch protection, <code>pledge</code> and <code>unveil</code>, Landlock.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/18">#18</a> Fault injection and a simulated network for the deterministic scheduler.</li>
+<li><a href="docs/hardening.html#how-it-would-be-built">docs/hardening.md</a> <code>-sandbox</code>: <code>pledge</code> from what <code>deox audit</code> computes, <code>unveil</code>, Landlock.</li>
   </ul>
   <p class="notfit"><b>Not yet:</b> the runtime is C, and so are the C libraries a program links; nothing of deox has had an outside audit.</p>
   <p class="back"><a href="personas.html#crypto">The long version: cryptographers and security engineers →</a> · <a href="#jobs">↑ All jobs</a></p>
@@ -263,9 +242,9 @@ fn in_cents(price: i64[EUR]) -&gt; i64[eur_cent] {</pre>
   <h2 class="h2">Kernel developer</h2>
   <h3 class="ph">What matters to you</h3>
   <ul class="road">
-<li>Freestanding builds, <code>none/amd64</code> and <code>none/arm64</code>: an object with no C library under it, booted under qemu in CI (<a href="docs/freestanding.html">docs/freestanding.md</a>, <a href="targets.html#free">the targets page</a>).</li>
-<li><code>@bits</code> structs for registers and page-table entries, <code>@c</code>, <code>@packed</code>, <code>@align</code>, <code>@section</code>, <code>@export</code> (<a href="docs/layout.html">docs/layout.md</a>).</li>
-<li><code>volatile</code>, atomics with C11's orders, and inline assembly, compiled for amd64 and arm64 by both backends (<a href="SPEC.html#27-unsafe">SPEC §2.7</a>, <a href="docs/asm.html">docs/asm.md</a>).</li>
+<li>Freestanding builds, <code>none/amd64</code>, <code>none/arm64</code> and <code>none/riscv64</code>: an object with no C library under it, booted under qemu in CI (<a href="docs/freestanding.html">docs/freestanding.md</a>, <a href="targets.html#free">the targets page</a>).</li>
+<li><code>@bits</code> structs for registers and page-table entries, <code>@mmio</code> blocks of device registers, <code>@wire</code> formats, <code>@c</code>, <code>@packed</code>, <code>@align</code>, <code>@section</code>, <code>@export</code> (<a href="docs/layout.html">docs/layout.md</a>).</li>
+<li><code>volatile</code>, atomics with C11's orders, and inline assembly, compiled for amd64, arm64 and riscv64 by both backends (<a href="SPEC.html#27-unsafe">SPEC §2.7</a>, <a href="docs/asm.html">docs/asm.md</a>).</li>
 <li>The checks stay on: an overflow in the kernel panics with its message.</li>
   </ul>
   <pre class="code" data-lang="dx" data-from="htdocs/snippets/kernel.dx">/// An x86-64 page-table entry: one u64, its fields bit ranges from bit 0.
@@ -278,12 +257,7 @@ fn in_cents(price: i64[EUR]) -&gt; i64[eur_cent] {</pre>
     _: u11
     no_execute: bool
 }</pre>
-  <h3 class="ph">Planned</h3>
-  <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/14">#14</a> <code>@mmio</code> registers and <code>@wire</code> formats.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/63">#63</a> <code>none/riscv64</code>, and 32-bit targets.</li>
-  </ul>
-  <p class="notfit"><b>Not yet a fit if</b> you target a 32-bit CPU, or riscv64 without Linux (<a href="https://github.com/poolpOrg/deox/issues/63">#63</a>).</p>
+  <p class="notfit"><b>Not yet a fit if</b> you need OpenBSD or NetBSD to run what you build: they type-check, and nothing for them has been linked yet (<a href="targets.html">the targets</a>).</p>
   <p class="back"><a href="personas.html#kernel">The long version: kernel and embedded →</a> · <a href="#jobs">↑ All jobs</a></p>
 </section>
 
@@ -292,7 +266,8 @@ fn in_cents(price: i64[EUR]) -&gt; i64[eur_cent] {</pre>
   <h3 class="ph">What matters to you</h3>
   <ul class="road">
 <li><code>@noalloc</code> and <code>@nopanic</code>, checked through every call: a function that cannot allocate or trap, and whose stack is known (<a href="docs/effects.html">docs/effects.md</a>).</li>
-<li>Freestanding objects for amd64 and arm64, <code>@bits</code> registers, <code>volatile</code> and atomics.</li>
+<li>Freestanding objects for amd64, arm64 and riscv64, and for a Cortex-M4 (<code>none/arm</code>) and rv32imac (<code>none/riscv32</code>); <code>@bits</code> and <code>@mmio</code> registers, <code>volatile</code>, atomics and inline assembly (<a href="targets.html#free">the targets</a>).</li>
+<li><code>@realtime</code> for an interrupt's code, and the stack each exported <code>@nopanic</code> function needs, printed by the build.</li>
 <li>No collector and no hidden allocation; arenas for what is freed together.</li>
   </ul>
   <pre class="code" data-lang="dx" data-from="htdocs/snippets/security.dx">@nopanic
@@ -303,13 +278,7 @@ fn checksum(xs: []u8) -&gt; u32 {
     }
     return h
 }</pre>
-  <h3 class="ph">Planned</h3>
-  <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/63">#63</a> <code>none/arm</code> for Cortex-M4 and <code>none/riscv32</code>.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/15">#15</a> <code>@realtime</code>, and the stack each <code>@nopanic</code> function needs, reported by the build.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/14">#14</a> <code>@mmio</code> registers.</li>
-  </ul>
-  <p class="notfit"><b>Not yet a fit</b> for microcontrollers: every target is 64-bit, but for wasm32 (<a href="https://github.com/poolpOrg/deox/issues/63">#63</a>).</p>
+  <p class="notfit"><b>Not yet a fit</b> for most microcontrollers: the 32-bit targets are a Cortex-M4 and rv32imac, built by the C backend alone and run under qemu, not on a board.</p>
   <p class="back"><a href="personas.html#kernel">The long version: kernel and embedded →</a> · <a href="#jobs">↑ All jobs</a></p>
 </section>
 
@@ -318,17 +287,12 @@ fn checksum(xs: []u8) -&gt; u32 {
   <h3 class="ph">What matters to you</h3>
   <ul class="road">
 <li>No collector to blow a frame budget; arenas reset once a frame (<a href="docs/arenas.html">docs/arenas.md</a>).</li>
-<li><code>Simd[f32, 8]</code>, <code>f16</code>, and <code>m[i, j]</code> on your types (<a href="docs/simd.html">docs/simd.md</a>).</li>
-<li>SDL3 through <code>import "SDL3/SDL.h"</code>, the main thread GUI toolkits ask for, and small float structs passed by value as C does (<a href="docs/games.html">docs/games.md, steps 1 to 3</a>).</li>
+<li><code>Simd[f32, 8]</code>, <code>f16</code>, <code>m[i, j]</code> and <code>**</code> on your types, and GPU kernels written in deox (<a href="docs/simd.html">docs/simd.md</a>, <a href="docs/gpu.html">docs/gpu.md</a>).</li>
+<li>SDL3 through <code>import "SDL3/SDL.h"</code>, the main thread GUI toolkits ask for, and small float structs passed by value as C does; <code>examples/grid</code>, a game CI plays without a screen (<a href="docs/games.html">docs/games.md</a>).</li>
   </ul>
   <pre class="code" data-lang="dx" data-from="htdocs/snippets/games.dx">// Eight lanes at a time; each load is one bounds check, proven here.
 fn dot(xs: []f32, ys: []f32) -&gt; f32 {
     let mut acc = Simd[f32, 8].splat(0.0)</pre>
-  <h3 class="ph">Planned</h3>
-  <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/80">#80</a> A small game played in CI.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/78">#78</a> GPU kernels in deox.</li>
-  </ul>
   <p class="notfit"><b>Not yet a fit if</b> you want an engine, an editor or consoles: there is a C framework to bind, and nothing more.</p>
   <p class="back"><a href="personas.html#games">The long version: game, physics and HPC →</a> · <a href="#jobs">↑ All jobs</a></p>
 </section>
@@ -337,11 +301,11 @@ fn dot(xs: []f32, ys: []f32) -&gt; f32 {
   <h2 class="h2">Audio or DSP engineer</h2>
   <h3 class="ph">What matters to you</h3>
   <ul class="road">
-<li><code>@nopanic</code> on the audio callback: the checker proves it allocates nothing and cannot trap, through every call (<a href="docs/effects.html">docs/effects.md, step 3</a>).</li>
+<li><code>@realtime</code> on the audio callback: the checker proves, through every call, that it allocates nothing, cannot trap, never parks, takes no lock, moves no shared count and makes no system call (<a href="docs/effects.html">docs/effects.md</a>).</li>
 <li>Floats never trap, and are not fused behind your back (<a href="SPEC.html#43-arithmetic">SPEC §4.3</a>).</li>
 <li><code>Simd</code> vectors, <code>f16</code>, and a C callback from your audio API that runs deox code.</li>
   </ul>
-  <pre class="code" data-lang="dx" data-from="htdocs/snippets/jobs.dx">@nopanic
+  <pre class="code" data-lang="dx" data-from="htdocs/snippets/jobs.dx">@realtime
 fn (f: mut Biquad) run(buf: mut []f32) {
     for i in 0..buf.len() {
         let x = buf[i]
@@ -351,10 +315,6 @@ fn (f: mut Biquad) run(buf: mut []f32) {
         buf[i] = y
     }
 }</pre>
-  <h3 class="ph">Planned</h3>
-  <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/15">#15</a> <code>@realtime</code>: no lock, no system call and no shared count either.</li>
-  </ul>
   <p class="notfit"><b>Not yet:</b> no audio I/O or plug-in format in the standard library; you bind PortAudio, CoreAudio or JACK through their C headers.</p>
   <p class="back"><a href="personas.html#games">The long version: game, physics and HPC →</a> · <a href="#jobs">↑ All jobs</a></p>
 </section>
@@ -364,19 +324,18 @@ fn (f: mut Biquad) run(buf: mut []f32) {
   <h3 class="ph">What matters to you</h3>
   <ul class="road">
 <li>Tasks that hold no thread while they wait, channels, <code>select</code>, and task scopes that join (<a href="SPEC.html#6-concurrency">SPEC §6</a>).</li>
-<li>TCP, UDP, HTTP/1.1, HTTP/2, TLS, WebSocket and protobuf in the standard library (<a href="std/index.html">std</a>).</li>
-<li>Data races refused when built, and a schedule you can replay from a seed, <code>deox test -sched</code> (<a href="docs/simulation.html">docs/simulation.md</a>).</li>
+<li>TCP, UDP, QUIC, HTTP/1.1, HTTP/2, HTTP/3, TLS, WebSocket, server-sent events and protobuf in the standard library (<a href="std/index.html">std</a>).</li>
+<li><code>@wire</code> structs for packet headers, in the byte order you name (<a href="docs/layout.html">docs/layout.md</a>).</li>
+<li>Data races refused when built, and a test run under a seed, with a simulated network, partitions and faults, and a failure replayed and shrunk: <code>deox test -sched=seed:N</code> (<a href="docs/simulation.html">docs/simulation.md</a>).</li>
   </ul>
   <pre class="code" data-lang="dx" data-from="htdocs/snippets/race_refused.dx">let hits = ref mut Counter{ n: 0 }
 spawn fn() { hits.n += 1 }</pre>
   <p class="out-label">deox check says:</p><pre class="out" data-from="htdocs/snippets/race_refused.dx">spawned task captures hits of type ref mut Counter, which is not shareable (SPEC §6.3)</pre>
   <h3 class="ph">Planned</h3>
   <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/66">#66</a> QUIC and HTTP/3; the wire format and packet protection are in.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/69">#69</a> gRPC calls.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/14">#14</a> Wire formats declared as structs.</li>
+<li><a href="https://github.com/poolpOrg/deox/issues/442">#442</a> A protobuf <code>oneof</code> as an enum, once enum variants take tags.</li>
   </ul>
-  <p class="notfit"><b>Not yet a fit if</b> you need QUIC or gRPC today.</p>
+  <p class="notfit"><b>Not yet a fit if</b> you need QUIC's 0-RTT, connection migration or datagrams: none is built yet (<a href="docs/quic.html#how-it-would-be-built">docs/quic.md</a>).</p>
   <p class="back"><a href="personas.html#network">The long version: network developers →</a> · <a href="#jobs">↑ All jobs</a></p>
 </section>
 
@@ -385,7 +344,9 @@ spawn fn() { hits.n += 1 }</pre>
   <h3 class="ph">What matters to you</h3>
   <ul class="road">
 <li>HTTP servers and clients, HTTP/2 over TLS, a server that streams what it writes (<a href="std/net.http.html">net/http</a>, <a href="docs/streaming.html">docs/streaming.md</a>).</li>
-<li>SQL with parameters bound by type, rows scanned into structs, migrations (<a href="std/database.sql.html">database/sql</a>, <a href="docs/queries.html">docs/queries.md</a>).</li>
+<li>SQL with parameters bound by type, rows scanned into structs, migrations, and queries checked against the schema by a test (<a href="std/database.sql.html">database/sql</a>, <a href="docs/queries.html">docs/queries.md</a>).</li>
+<li>Task scopes with deadlines, for the tasks of one request, and server-sent events (<a href="docs/scopes.html">docs/scopes.md</a>, <a href="std/net.sse.html">net/sse</a>).</li>
+<li>gRPC in the <a href="https://github.com/poolpOrg/deox-grpc">deox-grpc</a> module: streaming calls, services generated from proto3 by <code>protoc-gen-deox</code>, deadlines, gzip and health checks, tested against grpc-go (<a href="docs/grpc.html">docs/grpc.md</a>).</li>
 <li>JSON into structs by compile-time reflection, and errors you cannot ignore.</li>
 <li>Small static binaries, no VM and no collector to tune.</li>
   </ul>
@@ -393,9 +354,7 @@ spawn fn() { hits.n += 1 }</pre>
   <p class="out-label">deox check says:</p><pre class="out" data-from="htdocs/snippets/backend_refused.dx">this Result is unused; propagate it with ?, match on it, use or, or write discard in front of it</pre>
   <h3 class="ph">Planned</h3>
   <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/70">#70</a> Typed queries checked against the schema.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/17">#17</a> Task scopes with deadlines.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/65">#65</a> Server-sent events.</li>
+<li><a href="https://github.com/poolpOrg/deox/issues/442">#442</a> A protobuf <code>oneof</code> as an enum, once enum variants take tags.</li>
   </ul>
   <p class="notfit"><b>Not yet a fit if</b> you want an ORM or a large package ecosystem.</p>
   <p class="back"><a href="personas.html#backend">The long version: backend developers →</a> · <a href="#jobs">↑ All jobs</a></p>
@@ -405,19 +364,14 @@ spawn fn() { hits.n += 1 }</pre>
   <h2 class="h2">SRE or DevOps engineer</h2>
   <h3 class="ph">What matters to you</h3>
   <ul class="road">
-<li>Command literals: <code>cmd"..."</code> is split into words when compiled and runs with no shell, so a value is never an option or a second command (<a href="docs/commands.html">docs/commands.md</a>).</li>
+<li>Command literals: <code>cmd"..."</code> is split into words when compiled and runs with no shell, so a value is never an option or a second command; <code>sh -c {x}</code> and <code>ssh {host} {x}</code> are warned about (<a href="docs/commands.html">docs/commands.md</a>).</li>
 <li>One static binary to ship, <code>linux-musl</code> targets, and <code>deox run</code> that starts a cached script in milliseconds (<a href="docs/startup.html">docs/startup.md</a>).</li>
 <li><code>deox audit</code> and <code>allow</code> lines on what your dependencies reach; CPU and memory profiles; gdb and lldb on the source.</li>
   </ul>
   <pre class="code" data-lang="dx" data-from="htdocs/snippets/ops.dx">fn errors_today() -&gt; Result[string, Error] {
     return Ok(cmd&quot;journalctl -u app --since today | grep -c ERROR&quot;.output()?)
 }</pre>
-  <h3 class="ph">Planned</h3>
-  <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/20">#20</a> Script mode, and a lint for shells called from code.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/77">#77</a> Builds without a system C compiler.</li>
-  </ul>
-  <p class="notfit"><b>Not yet:</b> no Kubernetes or cloud SDKs, and a build needs a C compiler on the machine.</p>
+  <p class="notfit"><b>Not yet:</b> no Kubernetes or cloud SDKs, and a build needs a C compiler or zig on the machine.</p>
   <p class="back"><a href="personas.html#sysadmin">The long version: sysadmins and DevOps →</a> · <a href="#jobs">↑ All jobs</a></p>
 </section>
 
@@ -427,6 +381,7 @@ spawn fn() { hits.n += 1 }</pre>
   <ul class="road">
 <li>Scripts that do not break on a space in a file name: an interpolation in a command literal is one argument, whatever it holds.</li>
 <li>Pipelines and redirections with no shell, and a failing stage that is an error with its status (<a href="std/os.process.html">os/process</a>).</li>
+<li>Script mode: a file that starts with <code>#!/usr/bin/env deox</code> runs its statements with no <code>main</code>, and an unchanged one starts from the cache in 15 ms (<a href="docs/commands.html#script-mode">docs/commands.md</a>).</li>
 <li>Tar extraction that refuses <code>../</code> and absolute names, terminals and pseudo-terminals, files, time zones (<a href="std/index.html">std</a>).</li>
   </ul>
   <pre class="code" data-lang="dx" data-from="htdocs/snippets/ops.dx">// A command literal: split into words when compiled, run with no shell.
@@ -435,11 +390,7 @@ fn backup(db: string, file: string) -&gt; Result[(), Error] {
     cmd&quot;pg_dump {db} &gt; {file}&quot;.run()?
     return Ok
 }</pre>
-  <h3 class="ph">Planned</h3>
-  <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/20">#20</a> Script mode: a file that runs as a script with no <code>main</code>.</li>
-  </ul>
-  <p class="notfit"><b>Not yet:</b> a one-line shell command is still shorter in sh; and every machine that builds needs a C compiler (<a href="https://github.com/poolpOrg/deox/issues/77">#77</a>).</p>
+  <p class="notfit"><b>Not yet:</b> a one-line shell command is still shorter in sh; and a machine that builds an edited script needs a C compiler or zig (<a href="docs/startup.html">docs/startup.md</a>).</p>
   <p class="back"><a href="personas.html#sysadmin">The long version: sysadmins and DevOps →</a> · <a href="#jobs">↑ All jobs</a></p>
 </section>
 
@@ -449,7 +400,9 @@ fn backup(db: string, file: string) -&gt; Result[(), Error] {
   <ul class="road">
 <li>Enums with payloads and an exhaustive <code>match</code>: add a variant and every match that misses it stops compiling.</li>
 <li>Arenas for syntax trees, freed in one go (<a href="std/arena.html">arena</a>).</li>
-<li>PEG grammars compiled when the program runs, with typed trees (<a href="std/peg.html">peg</a>, <a href="docs/parsers.html">docs/parsers.md</a>).</li>
+<li>PEG grammars with typed trees, compiled when the program runs or in a <code>const</code>, where a mistake in one is a build error and <code>peg.check[T]</code> holds a type to its rule (<a href="std/peg.html">peg</a>, <a href="docs/parsers.html">docs/parsers.md</a>).</li>
+<li>Ordinary functions run by the compiler over integers, floats, strings, lists and maps, so a parser's tables are <code>const</code> data (<a href="docs/consteval.html">docs/consteval.md</a>).</li>
+<li>Operators by precedence in a grammar, and <code>examples/mini.dx</code>, a small language built on one (<a href="docs/parsers.html#how-it-would-be-built">docs/parsers.md</a>).</li>
 <li>Compile-time reflection instead of macros, and <code>deox expand</code> to see what it unrolls to (<a href="docs/reflection.html">docs/reflection.md</a>).</li>
   </ul>
   <pre class="code" data-lang="dx" data-from="htdocs/snippets/tools.dx">// The match names every variant: add one to Expr and this stops compiling.
@@ -460,11 +413,6 @@ fn eval(e: ref Expr) -&gt; int {
         Neg(inner)       =&gt; -eval(inner)
     }
 }</pre>
-  <h3 class="ph">Planned</h3>
-  <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/76">#76</a> Grammars compiled at build time, and operators by precedence.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/9">#9</a> Strings and lists computed at build time, so a parser's tables are data.</li>
-  </ul>
   <p class="notfit"><b>Not yet a fit if</b> you want macros: there are none, by design.</p>
   <p class="back"><a href="personas.html#tools">The long version: language and tool builders →</a> · <a href="#jobs">↑ All jobs</a></p>
 </section>
@@ -474,16 +422,12 @@ fn eval(e: ref Expr) -&gt; int {
   <h3 class="ph">What matters to you</h3>
   <ul class="road">
 <li><code>deox web</code> builds a WebAssembly module and the page that runs it, tasks included (<a href="README.html#commands">README</a>).</li>
-<li><code>extern "js"</code> functions, and <code>js.Value</code> with a dynamic API to reach the page's objects (<a href="docs/js.html">docs/js.md, steps 1 to 3</a>).</li>
-<li>A sleeping task hands back to the event loop, so browsers without JSPI keep painting (<a href="docs/web-event-loop.html">docs/web-event-loop.md</a>).</li>
+<li><code>extern "js"</code> functions, <code>js.Value</code> with a dynamic API to reach the page's objects, promises that park only their task, and <code>@export</code> for JavaScript to call (<a href="docs/js.html">docs/js.md</a>).</li>
+<li><code>std/dom</code>: elements, events, <code>localStorage</code> and animation frames, typed, with no JavaScript of your own (<a href="std/dom.html">dom</a>).</li>
+<li>A sleep or a fetch hands back to the event loop, so browsers without JSPI keep painting (<a href="docs/web-event-loop.html">docs/web-event-loop.md</a>).</li>
 <li>The same language for the server, with HTTP and JSON in the box.</li>
   </ul>
-  <h3 class="ph">Planned</h3>
-  <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/67">#67</a> Promises, exports to JavaScript, and <code>std/dom</code>.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/83">#83</a> A fetch that needs no JSPI.</li>
-  </ul>
-  <p class="notfit"><b>Not yet a fit</b> for a front end: no typed DOM, no components, and no browser runs in CI.</p>
+  <p class="notfit"><b>Not yet a fit</b> for a large front end: there are no components, and Safari is checked by hand; Chromium runs in CI.</p>
   <p class="back"><a href="personas.html#web">The long version: frontend and WebAssembly →</a> · <a href="#jobs">↑ All jobs</a></p>
 </section>
 
@@ -491,15 +435,13 @@ fn eval(e: ref Expr) -&gt; int {
   <h2 class="h2">Mobile or desktop app developer</h2>
   <h3 class="ph">What matters to you</h3>
   <ul class="road">
-<li><code>-buildmode=c-archive</code> and <code>c-shared</code>: a library and its C header, for Swift or Kotlin to call through the C ABI (<a href="docs/mobile.html">docs/mobile.md, steps 1 to 3</a>).</li>
-<li><code>runtime.main_thread</code>, the process's first thread that GUI toolkits ask for (<a href="docs/gui.html">docs/gui.md, step 1</a>).</li>
+<li><code>-buildmode=c-archive</code> and <code>c-shared</code>: a library and its C header, for Swift or Kotlin to call through the C ABI (<a href="docs/mobile.html">docs/mobile.md</a>).</li>
+<li>The <code>android/arm64</code>, <code>android/amd64</code>, <code>ios/arm64</code> and <code>iossimulator/arm64</code> targets, with the standard library's tests run in an emulator and a simulator (<a href="targets.html">the targets</a>).</li>
+<li><code>examples/mobile</code>: a SwiftUI app and a Kotlin app over one deox library, whose XCTest and instrumented tests pass in CI (<a href="docs/mobile.html#how-it-would-be-built">docs/mobile.md</a>).</li>
+<li><code>runtime.main_thread</code>, the process's first thread that GUI toolkits ask for, <code>deox build -gui</code>, and <code>ffi.Handle[T]</code> for a C callback's user data (<a href="docs/gui.html">docs/gui.md</a>).</li>
+<li>GTK 4 through <code>import "gtk/gtk.h"</code>, with a safe layer in the <a href="https://github.com/poolpOrg/deox-gtk">deox-gtk</a> module; its sample, a counter and a URL fetched by a task, is driven by CI under Xvfb (<a href="docs/gui.html">docs/gui.md</a>).</li>
   </ul>
-  <h3 class="ph">Planned</h3>
-  <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/84">#84</a> Android and iOS targets, and sample apps.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/85">#85</a> GTK 4 through its headers, and <code>deox build -gui</code>.</li>
-  </ul>
-  <p class="notfit"><b>Not yet a fit:</b> no iOS or Android target, and no UI toolkit of its own; deox is for the library under your app.</p>
+  <p class="notfit"><b>Not yet a fit:</b> no UI toolkit of its own beyond the GTK binding; deox is for the library under your app.</p>
   <p class="back"><a href="personas.html#who">The long version: Who is deox for →</a> · <a href="#jobs">↑ All jobs</a></p>
 </section>
 
@@ -510,14 +452,10 @@ fn eval(e: ref Expr) -&gt; int {
 <li>Errors written as instructions, with the edit that fixes them, and <code>deox fix</code> to make it (<a href="SPEC.html#1-goals">SPEC §1</a>).</li>
 <li>One formatter with no options: every student's code looks the same.</li>
 <li>A fourteen-chapter tutorial, and guides from C, Go, Rust and Python (<a href="docs/tutorial/README.html">tutorial</a>).</li>
-<li>Ownership without lifetimes, overflow that traps, and a REPL.</li>
+<li>Ownership without lifetimes, overflow that traps, and a REPL that runs, with a Jupyter kernel over it.</li>
   </ul>
   <pre class="code" data-lang="dx" data-from="htdocs/snippets/backend_refused.dx">save(&quot;draft&quot;)</pre>
   <p class="out-label">deox check says:</p><pre class="out" data-from="htdocs/snippets/backend_refused.dx">this Result is unused; propagate it with ?, match on it, use or, or write discard in front of it</pre>
-  <h3 class="ph">Planned</h3>
-  <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/82">#82</a> A Jupyter kernel.</li>
-  </ul>
   <p class="notfit"><b>Not yet:</b> no textbook, no exercises with graders for people, no online playground; the language still changes.</p>
   <p class="back"><a href="personas.html#tools">The long version: tool builders and teachers →</a> · <a href="#jobs">↑ All jobs</a></p>
 </section>

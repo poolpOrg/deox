@@ -25,43 +25,62 @@ func (g *Gen) genKernelRun(x *ast.CallExpr, kr *checker.KernelRun, consume bool)
 	dev := g.tmp("kd")
 	g.w("%s %s = %s;", g.cType(g.typeOf(ci.Recv)), dev, g.genExpr(ci.Recv, false))
 	n := g.tmp("kn")
-	var args []string
-	vals := map[int]string{} // the kernel's parameter's value, by index
-	bufs := map[int]string{} // a slice parameter's Buffer
+	// run's arguments after n are the kernel's parameters after the
+	// index, less its shared ones, which the dispatch makes.
+	var params []int
+	for i, p := range ks.Params {
+		if i > 0 && !p.Shared {
+			params = append(params, i)
+		}
+	}
+	vals := map[int]string{}  // the kernel's parameter's value, by index
+	bufs := map[int]string{}  // a slice parameter's Buffer
+	temps := map[int]string{} // what is passed for each parameter: the temporary,
+	byAddr := map[int]bool{}  // or its address
 	g.inOrder(ci.Args[1:], func(i int) string {
 		a := ci.Args[i+1]
 		if i == 0 {
 			g.w("dx_size %s = %s;", n, g.genExpr(a, false))
 			return n
 		}
-		p := ks.Params[i]
+		pi := params[i-1]
+		p := ks.Params[pi]
 		t := g.tmp("ka")
 		if st, ok := p.Type.(*types.Slice); ok {
 			buf := g.genExpr(a, false)
 			if p.Mode == ast.Mut {
 				buf = "(*" + buf + ")"
 			}
-			bufs[i] = buf
+			bufs[pi] = buf
 			et := g.cType(st.Elem)
 			g.w("%s %s = { (%s *)(uintptr_t)%s.%s, %s.%s };", g.cType(p.Type), t, et, buf, fieldC("data"), buf, fieldC("n"))
 		} else {
 			g.w("%s %s = %s;", g.cType(p.Type), t, g.genExpr(a, false))
-			vals[i] = t
+			vals[pi] = t
 		}
-		if p.Mode == ast.Mut || g.byPtr(kinst, p) {
-			args = append(args, "&"+t)
-		} else {
-			args = append(args, t)
-		}
+		temps[pi] = t
+		byAddr[pi] = p.Mode == ast.Mut || g.byPtr(kinst, p)
 		return t
 	})
 	rt := ci.Sig.Result
 	r := g.tmp("kr")
 	g.w("%s %s;", g.cType(rt), r)
-	k := g.tmp("ki")
 	g.w("if (%s) {", g.devCall(kr, "is_cpu", dev))
-	g.w("%s = (%s){ .tag = 0 };", r, g.cType(rt))
-	g.w("for (dx_size %s = 0; %s < %s; %s++) %s(%s);", k, k, n, k, kinst.name, strings.Join(append([]string{k}, args...), ", "))
+	if kr.Workgroup == 0 {
+		var args []string
+		for _, pi := range params {
+			if byAddr[pi] {
+				args = append(args, "&"+temps[pi])
+			} else {
+				args = append(args, temps[pi])
+			}
+		}
+		k := g.tmp("ki")
+		g.w("%s = (%s){ .tag = 0 };", r, g.cType(rt))
+		g.w("for (dx_size %s = 0; %s < %s; %s++) %s(%s);", k, k, n, k, kinst.name, strings.Join(append([]string{k}, args...), ", "))
+	} else {
+		g.cpuGroups(kr, kinst, dev, n, r, rt, temps, byAddr)
+	}
 	g.w("} else {")
 	mod, err := g.gpuModule(kr.Kernel)
 	if err != nil {
@@ -102,9 +121,142 @@ func (g *Gen) genKernelRun(x *ast.CallExpr, kr *checker.KernelRun, consume bool)
 	g.w("%s = %s;", r, g.devCall(kr, "kernel_dispatch", dev,
 		fmt.Sprintf("(%s)%s", g.cType(ps[0].Type), code), fmt.Sprint(len(mod.Words)),
 		fmt.Sprintf("(%s)%s", g.cType(ps[2].Type), ka), fmt.Sprint(mod.ArgsSize), n,
-		g.byValue(dinst, ps[5], bslice), g.byValue(dinst, ps[6], sslice)))
+		g.byValue(dinst, ps[5], bslice), g.byValue(dinst, ps[6], sslice), fmt.Sprint(mod.Floats), fmt.Sprint(mod.Float64), fmt.Sprint(kr.Workgroup)))
 	g.w("}")
 	return g.ownedTemp(rt, r, consume)
+}
+
+// cpuGroups emits the dispatch of a `@kernel(workgroup: N)` on
+// gpu.cpu(): n must be a multiple of N, and each group runs with its
+// shared parameters zeroed. A kernel without a barrier calls its
+// invocations one after the other; one with a barrier runs them as
+// tasks, which dx_gpu_barrier holds until every one of the group is
+// there, so that each phase between two barriers runs for the whole
+// group before the next begins (docs/gpu.md, step 7).
+func (g *Gen) cpuGroups(kr *checker.KernelRun, kinst *fnInst, dev, n, r string, rt types.Type, temps map[int]string, byAddr map[int]bool) {
+	ks := kinst.sig
+	size := kr.Workgroup
+	g.w("if (%s %% %d != 0) {", n, size)
+	g.w("%s = %s;", r, g.devCall(kr, "kernel_uneven", dev, n, fmt.Sprint(size)))
+	g.w("} else {")
+	g.w("%s = (%s){ .tag = 0 };", r, g.cType(rt))
+	grp := g.tmp("kg")
+	g.w("for (dx_size %s = 0; %s < %s / %d; %s++) {", grp, grp, n, size, grp)
+	tiles := map[int]string{}
+	for i, p := range ks.Params {
+		if p.Shared {
+			t := g.tmp("ktile")
+			g.w("%s %s; memset(&%s, 0, sizeof %s);", g.cType(p.Type), t, t, t)
+			tiles[i] = t
+		}
+	}
+	if !kr.Barriers {
+		l := g.tmp("kl")
+		args := []string{fmt.Sprintf("%s * %d + %s", grp, size, l)}
+		for i := 1; i < len(ks.Params); i++ {
+			switch {
+			case tiles[i] != "":
+				args = append(args, "&"+tiles[i])
+			case byAddr[i]:
+				args = append(args, "&"+temps[i])
+			default:
+				args = append(args, temps[i])
+			}
+		}
+		g.w("for (dx_size %s = 0; %s < %d; %s++) %s(%s);", l, l, size, l, kinst.name, strings.Join(args, ", "))
+		g.w("}")
+		g.w("}")
+		return
+	}
+	env, thunk := g.groupThunk(kinst)
+	e := g.tmp("kenv")
+	l := g.tmp("kl")
+	g.w("struct %s *%s = malloc(%d * sizeof *%s);", env, e, size, e)
+	g.w("if (%s == NULL) dx_panic_cstr(\"out of memory\");", e)
+	g.w("for (dx_size %s = 0; %s < %d; %s++) {", l, l, size, l)
+	g.w("%s[%s].i = %s * %d + %s;", e, l, grp, size, l)
+	for i := 1; i < len(ks.Params); i++ {
+		if tiles[i] != "" {
+			g.w("%s[%s].p%d = &%s;", e, l, i, tiles[i])
+		} else {
+			g.w("%s[%s].p%d = %s;", e, l, i, temps[i])
+		}
+	}
+	g.w("}")
+	g.w("dx_gpu_group_run(%d, %s, %s, sizeof *%s);", size, thunk, e, e)
+	g.w("free(%s);", e)
+	g.w("}")
+	g.w("}")
+}
+
+// groupThunk writes, once a kernel, what a task of gpu.cpu()'s group
+// runs: a struct of the kernel's arguments and a function that calls
+// the kernel with them. It returns their names.
+func (g *Gen) groupThunk(kinst *fnInst) (string, string) {
+	env, thunk := kinst.name+"_genv", kinst.name+"_ginv"
+	if g.groupThunks == nil {
+		g.groupThunks = map[string]bool{}
+	}
+	if g.groupThunks[thunk] {
+		return env, thunk
+	}
+	g.groupThunks[thunk] = true
+	ks := kinst.sig
+	var fields, args []string
+	fields = append(fields, "\tdx_size i;")
+	args = append(args, "e->i")
+	for i := 1; i < len(ks.Params); i++ {
+		p := ks.Params[i]
+		switch {
+		case p.Shared:
+			fields = append(fields, fmt.Sprintf("\t%s *p%d;", g.cType(p.Type), i))
+			args = append(args, fmt.Sprintf("e->p%d", i))
+		case p.Mode == ast.Mut || g.byPtr(kinst, p):
+			fields = append(fields, fmt.Sprintf("\t%s p%d;", g.cType(p.Type), i))
+			args = append(args, fmt.Sprintf("&e->p%d", i))
+		default:
+			fields = append(fields, fmt.Sprintf("\t%s p%d;", g.cType(p.Type), i))
+			args = append(args, fmt.Sprintf("e->p%d", i))
+		}
+	}
+	fmt.Fprintf(&g.funcs, "struct %s {\n%s\n};\n", env, strings.Join(fields, "\n"))
+	fmt.Fprintf(&g.funcs, "static void %s(void *p) {\n\tstruct %s *e = p;\n\t%s(%s);\n}\n\n", thunk, env, kinst.name, strings.Join(args, ", "))
+	return env, thunk
+}
+
+// groupIndex writes gpu.local_index() or gpu.group_index(), which a
+// kernel of workgroup N calls in its own body, from the kernel's index
+// i: i % N and i / N, as a device numbers its invocations.
+func (g *Gen) groupIndex(x *ast.CallExpr) (string, bool) {
+	ci := g.info.Calls[x]
+	if ci == nil || ci.Fn == nil || ci.Fn.Pkg == nil || ci.Fn.Pkg.Path != "gpu" || ci.Fn.Recv != nil {
+		return "", false
+	}
+	op := ""
+	switch ci.Fn.Name() {
+	case "local_index":
+		op = "%"
+	case "group_index":
+		op = "/"
+	default:
+		return "", false
+	}
+	fn := g.fn.inst.fn
+	size := checker.KernelWorkgroup(fn)
+	if size == 0 || fn.Decl == nil || len(fn.Decl.Params) == 0 {
+		g.unsupported("gpu." + ci.Fn.Name() + " outside a kernel")
+		return "0", true
+	}
+	cv := g.fn.vars[g.info.Defs[fn.Decl.Params[0]]]
+	if cv == nil {
+		g.unsupported("the kernel's index")
+		return "0", true
+	}
+	idx := cv.name
+	if cv.ptr {
+		idx = "(*" + cv.name + ")"
+	}
+	return fmt.Sprintf("(%s %s %d)", idx, op, size), true
 }
 
 // byValue is the argument v for the parameter p of inst: v, or its

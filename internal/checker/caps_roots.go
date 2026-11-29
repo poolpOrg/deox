@@ -73,7 +73,7 @@ var stdRoots = map[string]map[Cap]string{
 			SSL_CTX_set_session_id_context SSL_CTX_set_verify SSL_ctrl
 			SSL_do_handshake SSL_free SSL_get0_alpn_selected SSL_get0_param
 			SSL_get1_peer_certificate SSL_get_current_cipher SSL_get_error
-			SSL_get_verify_result SSL_get_version SSL_key_update SSL_new
+			SSL_get_verify_result SSL_get_version SSL_group_to_name SSL_key_update SSL_new
 			SSL_read SSL_select_next_proto SSL_set1_host
 			SSL_set_accept_state SSL_set_bio SSL_set_connect_state
 			SSL_set_hostflags SSL_shutdown SSL_write TLS_client_method
@@ -148,13 +148,13 @@ var stdRoots = map[string]map[Cap]string{
 			u64_be u64_le`,
 	},
 	"ffi": {
-		0: `address as_ptr as_void cstring.ptr from_cstring ptr_at
-			string_data string_from to_cstring`,
+		0: `address as_ptr as_void cstring.ptr from_cstring from_raw
+			into_raw ptr_at string_data string_from to_cstring type_key`,
 	},
 	"gpu": {
 		// Opening a device names no file and no address: the loader's
 		// drivers are the system's, as tls's default trust store is.
-		0: `Device.run atomic_add atomic_and atomic_exchange atomic_load
+		0: `Device.run barrier fast_div fast_sqrt group_index local_index atomic_add atomic_and atomic_exchange atomic_load
 			atomic_max atomic_min atomic_or atomic_store atomic_sub atomic_xor
 			calloc free memcpy memset size_of vkAllocateCommandBuffers
 			vkAllocateDescriptorSets vkAllocateMemory vkBeginCommandBuffer
@@ -167,6 +167,7 @@ var stdRoots = map[string]map[Cap]string{
 			vkDestroyDescriptorPool vkDestroyDescriptorSetLayout
 			vkDestroyDevice vkDestroyFence vkDestroyInstance vkDestroyPipeline
 			vkDestroyPipelineLayout vkDestroyShaderModule vkEndCommandBuffer
+			vkEnumerateDeviceExtensionProperties vkEnumerateInstanceExtensionProperties
 			vkEnumeratePhysicalDevices vkFreeMemory
 			vkGetBufferMemoryRequirements vkGetDeviceQueue
 			vkGetPhysicalDeviceFeatures vkGetPhysicalDeviceMemoryProperties vkGetPhysicalDeviceProperties
@@ -185,6 +186,11 @@ var stdRoots = map[string]map[Cap]string{
 			sha1msg1 sha1msg2 sha1nexte sha1p sha1rnds4 sha1su0 sha1su1
 			sha256h sha256h2 sha256msg1 sha256msg2 sha256rnds2 sha256su0
 			sha256su1 sha512h sha512h2 sha512su0 sha512su1 xar`,
+	},
+	"internal/ct": {
+		// Memcheck's marks, nothing outside TestCtValgrind's build
+		// (docs/assurance.md).
+		0: `defined poison undefined unpoison`,
 	},
 	"io": {
 		0: `describe temporary`,
@@ -213,7 +219,7 @@ var stdRoots = map[string]map[Cap]string{
 		CapNet: `listen dial dial_until bind_udp`,
 		0: `Conn.close Conn.close_write Conn.read Conn.set_stop Conn.write
 			Listener.accept Listener.addr Listener.set_stop Udp.addr
-			Udp.close Udp.recv_from Udp.send_to`,
+			Udp.close Udp.recv_from Udp.send_to Udp.set_stop`,
 	},
 	"os": {
 		CapFS: `open open_with create append read_file write_file remove stat
@@ -276,7 +282,8 @@ var stdRoots = map[string]map[Cap]string{
 			with_stack with_stack_get`,
 	},
 	"runtime/sim": {
-		0: `set_latency`,
+		0: `buggify heal_all host_enter host_leave set_disk set_latency
+			set_net_faults set_partition`,
 	},
 	"slices": {
 		0: `copy fill`,
@@ -284,8 +291,13 @@ var stdRoots = map[string]map[Cap]string{
 	"strings": {
 		0: `Fields.count Fields.next ascii_lower ascii_upper common_prefix
 			contains ends_with fields from_bytes index join last_index
-			parse_float parse_int parse_int_base repeat replace split
+			parse_bf16 parse_f16 parse_f32 parse_float parse_int
+			parse_int_base repeat replace split
 			starts_with to_bytes trim_space`,
+	},
+	"context": {
+		// A context's node in the runtime's tree, as a task scope's.
+		0: `Node.cancel Node.reason Node.stop child root`,
 	},
 	"sync": {
 		0: `AtomicInt.cell Mutex.get Mutex.lock Mutex.swap WaitGroup.add
@@ -300,6 +312,10 @@ var stdRoots = map[string]map[Cap]string{
 		// now is the monotonic clock, a timer: none.
 		CapClock: `local_offset unix_nanos`,
 		0:        `now sleep_ns sleep_or_ns`,
+	},
+	"units": {
+		// name is a constant string the checker computes.
+		0: `name`,
 	},
 	"volatile": {
 		0: `read write`,

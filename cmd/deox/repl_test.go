@@ -1,6 +1,9 @@
 package main
 
 import (
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -25,5 +28,36 @@ func TestRepl(t *testing.T) {
 	}
 	if _, errs, code := cli(t, cache, t.TempDir(), "", "repl", "x.dx"); code != 2 || !strings.Contains(errs, "takes no argument") {
 		t.Errorf("deox repl x.dx: exit %d: %s", code, errs)
+	}
+}
+
+// TestJupyter runs editors/jupyter/test_client.py with the driver:
+// the kernel's client of deox repl -json, and the kernel itself through
+// jupyter_client, which CI installs (scripts/ci-jupyter.txt). Where it
+// is not installed the kernel's test is skipped, and so is this one,
+// saying so.
+func TestJupyter(t *testing.T) {
+	py, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("no python3")
+	}
+	t.Parallel()
+	deox := driver(t)
+	script, err := filepath.Abs(filepath.Join("..", "..", "editors", "jupyter", "test_client.py"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(py, "-I", script)
+	cmd.Dir = t.TempDir()
+	cmd.Env = append(os.Environ(), "DEOX="+deox, "DEOX_CACHE="+sharedCache(t))
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("test_client.py: %v\n%s", err, out)
+	}
+	t.Logf("%s", out)
+	// The kernel's own test is a skip of this one, which CI, where the
+	// modules are installed, does not allow (scripts/test.sh).
+	if strings.Contains(string(out), "skipped 'jupyter_client and ipykernel are not installed'") {
+		t.Skip("jupyter_client and ipykernel are not installed: the client was tested, the kernel was not")
 	}
 }

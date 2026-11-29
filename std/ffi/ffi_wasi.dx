@@ -4,3 +4,14 @@ pub type c_long = i32
 pub type c_ulong = u32
 /// C's `suseconds_t`: 64 bits in wasi-libc.
 pub type c_suseconds_t = i64
+/// C's `size_t`: 32 bits on wasm32, where size is 64. A size passed
+/// to C narrows, and traps where it does not fit.
+pub type c_size_t = u32
+/// C's `ssize_t`: 32 bits on wasm32.
+pub type c_ssize_t = i32
+/// C's `ptrdiff_t`: 32 bits on wasm32.
+pub type c_ptrdiff_t = i32
+/// C's `intptr_t`: 32 bits on wasm32.
+pub type c_intptr_t = i32
+/// C's `uintptr_t`: 32 bits on wasm32.
+pub type c_uintptr_t = u32

@@ -1,18 +1,26 @@
 // What a test sees of the simulator (docs/simulation.md): the network
-// that deox test -sched runs it against.
+// that deox test -sched runs it against, its hosts and its faults.
 //
 //   let net = sim.network()
 //   net.latency(1 * time.millisecond, 50 * time.millisecond)
+//   net.faults(sim.NetFaults{ reset: 0.001, partial_read: 0.05, loss: 0.01 })
+//   sim.disk(sim.DiskFaults{ error: 0.001, short_write: 0.001, fsync: 0.0005 })
+//   sim.host("a", fn() { start_node("a:7000") })
+//   net.partition("a", "b")
+//   net.heal()
+//   if sim.buggify() { return Err(Timeout) }    // false outside the simulator
 //
 // Under the simulator every socket is in memory and nothing leaves the
 // process: a listener is an address in the network's table, and what
 // one end of a connection writes reaches the other after a latency the
 // seed draws, on the virtual clock. A name resolves once something
-// listens or binds on it ("a:7000"), localhost is 127.0.0.1 and then
-// ::1, a dial to an address nobody listens on is refused, and a name
-// nobody bound is io.Error.NotFound. Outside the simulator the network
-// is the host's, and these calls change nothing, so that a test that
-// sets them runs either way.
+// listens or binds on it ("a:7000"), or a task runs as it; a dial to an
+// address nobody listens on is refused, and a name nobody bound is
+// io.Error.NotFound. Every task runs as a host, the one of the task
+// that spawned it, 127.0.0.1 for the main task. Every fault is a draw
+// from the seed, and a run that fails lists those it injected. Outside
+// the simulator the network and the disk are the host's, and these
+// calls change nothing, so that a test that sets them runs either way.
 
 @build(os != "none" && os != "wasi")
 
@@ -37,4 +45,82 @@ pub fn (n: Network) latency(min: time.Duration, max: time.Duration) {
     set_latency(min.nanos(), max.nanos())
 }
 
+/// The rates of the network's faults, each a probability from 0 to 1.
+pub struct NetFaults {
+    /// Of a delivery of a connection's bytes ending the connection
+    /// instead: both ends read what they hold and then ECONNRESET, and
+    /// a write fails with it.
+    pub reset: f64
+    /// Of a read returning fewer of the bytes that are there than it
+    /// asked for, at least one.
+    pub partial_read: f64
+    /// Of a datagram being lost on its way, which its sender is not
+    /// told of.
+    pub loss: f64
+}
+
+/// Injects the network's faults at these rates from here on; zeros
+/// stop them.
+pub fn (n: Network) faults(f: NetFaults) {
+    assert(f.reset >= 0.0 && f.reset <= 1.0 && f.partial_read >= 0.0 && f.partial_read <= 1.0 && f.loss >= 0.0 && f.loss <= 1.0, "sim.NetFaults: a rate is from 0 to 1")
+    set_net_faults(f.reset, f.partial_read, f.loss)
+}
+
+/// Holds back everything delivered between hosts a and b, both ways,
+/// until heal: connections, their bytes and datagrams. A dial across
+/// the partition waits for it to heal, or for its stop channel. A host
+/// is a name ("a") or an IPv4 address.
+pub fn (n: Network) partition(a: string, b: string) {
+    set_partition(a, b)
+}
+
+/// Ends every partition: what they held back is delivered now, in the
+/// order it was sent.
+pub fn (n: Network) heal() {
+    heal_all()
+}
+
+/// Runs f as host name, and every task f spawns, which spawn as it in
+/// turn: a dial from them comes from name, a listener on every
+/// interface (":7000") is bound on name:7000, and localhost is name.
+/// The host is known to the network from here on. Outside the
+/// simulator f simply runs.
+pub fn host(name: string, f: fn()) {
+    let old = host_enter(name)
+    f()
+    host_leave(old)
+}
+
+/// The rates of the disk's faults, each a probability from 0 to 1. They
+/// fall on the runtime's calls on regular files: open, read, write,
+/// rename and sync; a pipe or a terminal never fails.
+pub struct DiskFaults {
+    /// Of a call failing with io.Error.Other(EIO), or for a write
+    /// ENOSPC as often.
+    pub error: f64
+    /// Of a write writing part of its bytes and failing with ENOSPC.
+    pub short_write: f64
+    /// Of a sync failing with EIO.
+    pub fsync: f64
+}
+
+/// Injects the disk's faults at these rates from here on; zeros stop
+/// them.
+pub fn disk(f: DiskFaults) {
+    assert(f.error >= 0.0 && f.error <= 1.0 && f.short_write >= 0.0 && f.short_write <= 1.0 && f.fsync >= 0.0 && f.fsync <= 1.0, "sim.DiskFaults: a rate is from 0 to 1")
+    set_disk(f.error, f.short_write, f.fsync)
+}
+
+/// Whether to take a rare path the code marks: a timeout, a retry, a
+/// cache miss. Under the simulator it is true at a rate the seed draws
+/// for the run, none, one in a hundred, one in ten or one in four, and
+/// each true is logged as a fault; outside it, it is false.
+@builtin pub fn buggify() -> bool
+
 @builtin fn set_latency(min: int, max: int)
+@builtin fn set_net_faults(reset: f64, partial_read: f64, loss: f64)
+@builtin fn set_partition(a: string, b: string)
+@builtin fn heal_all()
+@builtin fn set_disk(error: f64, short_write: f64, fsync: f64)
+@builtin fn host_enter(name: string) -> int
+@builtin fn host_leave(old: int)

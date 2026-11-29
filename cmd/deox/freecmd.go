@@ -33,6 +33,12 @@ func buildFreestanding(name, out string, src []byte, debug bool) {
 	if err != nil {
 		fatal(err)
 	}
+	// The host gives an exported @nopanic function its stack, as an
+	// interrupt runs on the one it finds: nothing below it checks, so
+	// the host is told how much (docs/effects.md, "Stacks").
+	for _, b := range cgen.StackBounds(info) {
+		fmt.Fprintf(os.Stderr, "deox: %s is @nopanic and checks no stack: it and its calls use at most %d bytes below its caller\n", b.Symbol, b.Bytes)
+	}
 	if out == "" {
 		abs, _ := filepath.Abs(name)
 		out = strings.TrimSuffix(filepath.Base(abs), ".dx") + ".o"
@@ -128,6 +134,12 @@ func buildWasm(name, out string, src []byte, debug, page bool) map[string]string
 	c, err := cgen.Generate(info)
 	if err != nil {
 		fatal(err)
+	}
+	// The host gives an exported @nopanic function its stack, as an
+	// interrupt runs on the one it finds: nothing below it checks, so
+	// the host is told how much (docs/effects.md, "Stacks").
+	for _, b := range cgen.StackBounds(info) {
+		fmt.Fprintf(os.Stderr, "deox: %s is @nopanic and checks no stack: it and its calls use at most %d bytes below its caller\n", b.Symbol, b.Bytes)
 	}
 	if out == "" {
 		abs, _ := filepath.Abs(name)

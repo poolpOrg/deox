@@ -46,3 +46,21 @@ func TestCmdLiteralArguments(t *testing.T) {
 		}
 	}
 }
+
+// TestCmdShellWarning: deox check and deox run print the warning of an
+// interpolation into sh -c as FILE:LINE:COL: warning: ..., and neither
+// fails for it.
+func TestCmdShellWarning(t *testing.T) {
+	cache, dir := t.TempDir(), t.TempDir()
+	src := "import \"os/process\"\n\nfn main() -> Result[(), Error] {\n    let x = \"true\"\n    cmd\"sh -c {x}\".run()?\n    return Ok\n}\n"
+	if err := os.WriteFile(dir+"/lint.dx", []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	const want = "lint.dx:5:15: warning: {x}: sh -c runs this argument as a script"
+	for _, args := range [][]string{{"check", "lint.dx"}, {"run", "lint.dx"}} {
+		out, errs, code := cli(t, cache, dir, "", args...)
+		if code != 0 || !strings.Contains(errs, want) {
+			t.Errorf("deox %v: exit %d\n%s%s", args, code, out, errs)
+		}
+	}
+}

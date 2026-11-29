@@ -1,4 +1,4 @@
-@build(os == "windows")
+@build(os == "windows" || os == "wasi")
 
 extern "c" fn labs(x: c_long) -> c_long
 

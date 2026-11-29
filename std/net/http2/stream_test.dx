@@ -9,10 +9,12 @@ import "sync"
 import "time"
 
 // What the producers share with the test: turn lets "/lines" make its
-// next piece, and asked counts the pieces asked for.
+// next piece, asked counts the pieces asked for, and stopped the
+// producers of "/wait" whose stop closed while they waited.
 struct Rig2 {
     turn: chan ()
     asked: sync.AtomicInt
+    stopped: sync.AtomicInt
 }
 
 struct Pieces : http.Producer {
@@ -35,6 +37,15 @@ fn (p: mut Pieces) next(stop: chan ()) -> Result[Option[string], http.Error] {
         "/big"   => if p.made > 64 { Ok(None) } else { Ok(Some(strings.repeat("y", 16384))) }
         // A kibibyte each time, without end.
         "/flood" => Ok(Some(strings.repeat("x", 1024)))
+        // One line, then a wait for nothing but stop.
+        "/wait"  => {
+            if p.made == 1 { return Ok(Some("hi\n")) }
+            select {
+                case <-stop:                         discard p.rig.stopped.add(1)
+                case <-time.after(30 * time.second): { }
+            }
+            Ok(None)
+        }
         // One line, then a failure.
         "/fail"  => if p.made > 1 { Err(http.Error.Malformed(what: "test producer")) } else { Ok(Some("one\n")) }
         _        => Ok(None)
@@ -55,7 +66,7 @@ fn (s: Streams) handle(req: http.Request) -> http.Response {
 fn start() -> Result[(ClientConn, string, Rig2), Error] {
     let l = net.listen("127.0.0.1:0") or panic("listen")
     let addr = l.addr()
-    let rig = Rig2{ turn: chan ()(1), asked: sync.atomic(0) }
+    let rig = Rig2{ turn: chan ()(1), asked: sync.atomic(0), stopped: sync.atomic(0) }
     spawn serve(l, Streams{ rig: rig.copy() })
     let conn = net.dial(addr) or panic("dial")
     // A body limit far below what is streamed here: it holds for
@@ -172,4 +183,66 @@ fn one_byte_then_drop(cc: ClientConn, base: string, path: string, rig: Rig2) -> 
 fn closer(stop: own chan ()) {
     time.sleep(100 * time.millisecond)
     close(stop)
+}
+
+// A body whose trailers its producer gives at the end.
+struct Counted : http.Trailing {
+    made: int
+}
+
+fn (c: mut Counted) next(stop: chan ()) -> Result[Option[string], http.Error] {
+    if c.made == 3 { return Ok(None) }
+    c.made = c.made + 1
+    return Ok(Some(f"piece {c.made}\n"))
+}
+
+fn (c: Counted) trailers() -> http.Headers {
+    let mut h = http.headers()
+    h.set("X-Count", f"{c.made}")
+    return h
+}
+
+struct Trailed : http.Handler { }
+
+fn (t: Trailed) handle(req: http.Request) -> http.Response {
+    let mut resp = http.streaming_trailed(200, "text/plain", Counted{ made: 0 })
+    resp.trailers.set("X-Own", "yes")
+    return resp
+}
+
+@test fn a_producer_gives_the_trailers_at_the_end() -> Result[(), Error] {
+    let l = net.listen("127.0.0.1:0") or panic("listen")
+    let addr = l.addr()
+    spawn serve(l, Trailed{})
+    let cc = connect(net.dial(addr) or panic("dial"), client())
+    let (_, body) = cc.open(req_for(f"http://{addr}", "/"), chan ()(1))?
+    let mut b = body
+    assert(rest(&b)? == "piece 1\npiece 2\npiece 3\n", "the body")
+    assert((b.trailers().get("x-own") or "?") == "yes" && (b.trailers().get("x-count") or "?") == "3", "the response's trailers, then the producer's, in the last header block")
+    cc.close()
+    return Ok
+}
+
+// Opens path, reads n bytes, and drops the body, which resets the
+// stream.
+fn read_then_drop(cc: ClientConn, base: string, path: string, n: size) -> Result[(), Error] {
+    let (_, body) = cc.open(req_for(base, path), chan ()(1))?
+    let mut b = body
+    discard b.next(n)?
+    return Ok
+}
+
+// A client that resets a stream whose producer waits for its next
+// piece stops that producer: its stop closes, rather than the
+// server's alone, so a handler that waits for what to send next hears
+// that nobody wants it any more.
+@test fn a_reset_stops_a_producer_that_waits() -> Result[(), Error] {
+    let (cc, base, rig) = start()?
+    read_then_drop(cc, base, "/wait", 3)?
+    let began = time.now()
+    while rig.stopped.load() == 0 && time.since(began) < 5 * time.second { time.sleep(10 * time.millisecond) }
+    assert(rig.stopped.load() == 1, "the waiting producer was stopped by the reset")
+    assert(time.since(began) < 5 * time.second, "promptly, not at its thirty seconds")
+    cc.close()
+    return Ok
 }

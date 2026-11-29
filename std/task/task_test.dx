@@ -408,20 +408,24 @@ fn parked(n: sync.AtomicInt) -> Result[int, Fail] {
     // Outside a scope, task.context() is never done.
     let bg = context()
     assert(!bg.is_done() && bg.deadline() == None, "outside a scope")
-    let saw = sync.atomic(0)
+    // The task hands its context out: its own receive would be cut
+    // short when the scope is cancelled, maybe before the context hears
+    // of it, and its sleeps too, so it is waited on out here.
+    let mut got = List[Handle[ctxs.Context]]()
     with s = Scope[Fail].new() {
         s.within(20 * time.millisecond)
-        let n = saw.copy()
-        s.start(fn() -> Result[int, Fail] {
+        got.push(s.start(fn() -> Result[ctxs.Context, Fail] {
             let ctx = context()
             assert(ctx.deadline() != None, "the scope's deadline")
             let _ = <-ctx.done()
-            if ctx.is_done() { n.add(1) }
-            return Ok(0)
-        })
+            return Ok(ctx)
+        }))
         discard s.wait()
     }
-    assert(saw.load() == 1, "the scope's context was done at its deadline")
+    let ctx0 = got.pop() or panic("the handle")
+    let scoped = ctx0.take()
+    let _ = <-scoped.done()
+    assert(scoped.is_done(), "the scope's context was done at its deadline")
 
     let ctx = ctxs.with_cancel(ctxs.background())
     with s = Scope[Fail].new() {
@@ -442,6 +446,110 @@ fn parked(n: sync.AtomicInt) -> Result[int, Fail] {
         match s.wait() {
             Err(Stopped(DeadlineExceeded)) => { }
             _ => panic("a scope within a context whose deadline passed")
+        }
+    }
+}
+
+fn fold(xs: []u8) -> u64 {
+    let mut h: u64 = 7
+    for b in xs { h = (h * 31 + b as u64) % 1000000007 }
+    return h
+}
+
+// checksum folds the two halves of data in two tasks, each into a
+// variable of its own, borrowing data from the frame (docs/scopes.md).
+fn checksum(data: []u8) -> Result[u64, prelude.Error] {
+    let mid = data.len() / 2
+    let mut left: u64 = 0
+    let mut right: u64 = 0
+    with s = scope() {
+        s.start(fn() { left = fold(data[..mid]); return Ok })
+        s.start(fn() { right = fold(data[mid..]); return Ok })
+        s.wait()?
+    }
+    return Ok(left * 1000000007 + right)
+}
+
+@test fn tasks_borrow_from_the_frame() -> Result[(), prelude.Error] {
+    let mut data = List[u8]()
+    for i in 0..200000 { data.push((i % 251) as u8) }
+    let mid = data.len() / 2
+    let want = fold(data[..mid]) * 1000000007 + fold(data[mid..])
+    for _ in 0..20 {
+        let got = checksum(data)?
+        assert(got == want, f"checksum {got}, want {want}")
+    }
+    return Ok
+}
+
+// A parallel map over a borrowed list: each task reads one element
+// where it is and returns its part through its handle; one more task
+// builds a list of its own and stores it in the frame.
+@test fn a_parallel_map_over_a_borrowed_list() -> Result[(), prelude.Error] {
+    let mut words = List[string]()
+    for i in 0..64 { words.push(f"word{i}") }
+    for _ in 0..10 {
+        let mut hs = List[Handle[size]]()
+        let mut shouted = List[string]()
+        with s = scope() {
+            for w in words {
+                hs.push(s.start(fn() { return Ok(w.len()) }))
+            }
+            s.start(fn() {
+                let mut out = List[string]()
+                for w in words { out.push(w.copy() + "!") }
+                shouted = out
+                return Ok
+            })
+            s.wait()?
+        }
+        let mut total: size = 0
+        while let Some(h) = hs.pop() { total += h.take() }
+        assert(total == 374, f"{total} letters")
+        // Made by the task, now the frame's: copied and dropped here.
+        let again = shouted.copy()
+        assert(again.len() == 64 && again[63] == "word63!", "the task's list")
+    }
+    return Ok
+}
+
+// A task sees its scope's deadline, the earlier of its own and the
+// one it inherits, and none outside a scope or in a scope without one.
+@test fn a_task_reads_its_deadline() {
+    assert(deadline() == None, "no deadline outside a scope")
+    with s = Scope[Fail].new() {
+        s.start(fn() -> Result[int, Fail] {
+            assert(deadline() == None, "none in a scope without one")
+            return Ok(0)
+        })
+        match s.wait() {
+            Ok(_)  => { }
+            Err(e) => panic(e.message())
+        }
+    }
+    let before = time.unix_nanos()
+    with outer = Scope[Fail].new() {
+        outer.within(time.hours(1))
+        outer.start(fn() -> Result[int, Fail] {
+            let at = deadline() or panic("the scope's deadline")
+            assert(at >= before + time.hours(1) as int && at <= time.unix_nanos() + time.hours(1) as int, "an hour from the start")
+            with inner = Scope[Fail].new() {
+                inner.within(time.minutes(1))
+                inner.start(fn() -> Result[int, Fail] {
+                    let near = deadline() or panic("the inner deadline")
+                    assert(near < at, "the inner, earlier deadline")
+                    return Ok(0)
+                })
+                match inner.wait() {
+                    Ok(_)  => { }
+                    Err(e) => panic(e.message())
+                }
+            }
+            return Ok(0)
+        })
+        match outer.wait() {
+            Ok(_)  => { }
+            Err(e) => panic(e.message())
         }
     }
 }

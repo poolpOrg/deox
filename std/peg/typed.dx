@@ -38,6 +38,10 @@
 // more than the label. Children with other labels, and children with
 // none, are not read by any field.
 //
+// A node that %prec made for an operator is read by from_binary, which
+// gives its operands decoded and the operator's text, for a decode_peg
+// written by hand, since an AST holds its operands behind a ref.
+//
 // What the tree does not give is a Mismatch naming the path to it,
 // "rest[1].op", and saying which label to add to the grammar or how to
 // change the field.
@@ -167,6 +171,31 @@ pub fn from_choice[T: variants[string | bool | Decode | Option[string] | List[st
     return Err(Mismatch(path: "", msg: f"is {what(t, n)}, with no child labelled {one_of(names)}; label each alternative of its rule with a variant's name, {alts.into_string()}"))
 }
 
+/// For a node that %prec made for an operator, the left operand, the
+/// operator's text and the right operand, each operand decoded as E;
+/// None for a node that holds an operand alone, which E decodes in its
+/// own way. An AST holds its operands behind a ref, which decode cannot
+/// make, so E's decode_peg is written by hand around this:
+///
+///   fn Expr.decode_peg(t: peg.Tree, n: size, input: string) -> Result[Expr, peg.Error] {
+///       if let Some((l, op, r)) = peg.from_binary[Expr](t, n, input)? { return Ok(Binary(left: ref l, op: op, right: ref r)) }
+///       return Ok(Operand(peg.from_choice[Operand](t, n, input)?))
+///   }
+pub fn from_binary[E: Decode](t: Tree, n: size, input: string) -> Result[Option[(E, string, E)], Error] {
+    let op = t.child(n, "op") or return Ok(None)
+    let l = single(t, n, "left", "left", t.children_labelled(n, "left"))?
+    let r = single(t, n, "right", "right", t.children_labelled(n, "right"))?
+    let left = match E.decode_peg(t, l, input) {
+        Ok(x)  => x
+        Err(e) => return Err(within("left", e))
+    }
+    let right = match E.decode_peg(t, r, input) {
+        Ok(x)  => x
+        Err(e) => return Err(within("right", e))
+    }
+    return Ok(Some((left, t.text(op, input), right)))
+}
+
 // Whether a payload field is positional, _0, _1, and so has no name a
 // label could give.
 fn is_unnamed(name: string) -> bool {
@@ -210,5 +239,67 @@ fn within(path: string, e: own Error) -> Error {
     return match own e {
         Mismatch(inner, msg) => Mismatch(path: if inner == "" { path.copy() } else if inner[0] == '[' { path + inner } else { path + "." + inner }, msg: msg)
         other                => other
+    }
+}
+
+// ---------------------------------------------------------------------
+// Checking the types against the grammar
+
+/// True when each field of the struct T reads a label that the rule
+/// named rule gives the children of its node, as many times as the
+/// field takes; otherwise a panic that says which field and what to
+/// change. Meant for a const, const _ = peg.check[Sum](sum, "Sum"),
+/// where the panic is a build error: decode then cannot fail for a
+/// label the grammar lacks. A nested type is checked by a check of its
+/// own, against its own rule.
+pub fn check[T: fields[string | bool | Decode | Option[string] | List[string] | Option[E: Decode] | List[E: Decode]]](g: Grammar, rule: string) -> bool {
+    let shapes = g.shape_of(rule)
+    for f in fields[T] {
+        // 1: exactly one child, 2: at most one, 0: any number.
+        let takes: int = match type f.type {
+            string            => 1
+            Decode            => 1
+            Option[string]    => 2
+            Option[E: Decode] => 2
+            _                 => 0
+        }
+        check_field(shapes, rule, f.name, f.tag("peg") or f.name, takes)
+    }
+    return true
+}
+
+/// True when the rule named rule labels a child with the name of each
+/// variant of the enum T, as from_choice reads them; otherwise a panic
+/// that names the variant. Meant for a const, as check is.
+pub fn check_choice[T: variants[string | bool | Decode | Option[string] | List[string] | Option[E: Decode] | List[E: Decode]]](g: Grammar, rule: string) -> bool {
+    let shapes = g.shape_of(rule)
+    for v in variants[T] {
+        if find_shape(shapes, v.name) < 0 {
+            panic(f"peg: {rule} has no alternative labelled {v.name}, which the variant {v.name} is decoded from; label one, {v.name}:...")
+        }
+    }
+    return true
+}
+
+// The field named field, reading the children labelled key and taking
+// takes of them (as in check), against the shapes of rule.
+fn check_field(shapes: List[Shape], rule: string, field: string, key: string, takes: int) {
+    if key == "-" {
+        if takes == 1 { panic(f"peg: the field {field} is left out by its peg tag, and only an Option, a List or a bool can be decoded without a node; make it one, or give it a label") }
+        return
+    }
+    let i = find_shape(shapes, key)
+    if i < 0 {
+        panic(f"peg: {rule} gives no child labelled {key}, which the field {field} reads; label one in the grammar, {key}:..., or tag the field @tag(\"peg\", \"-\")")
+    }
+    let (lo, hi) = match shapes.get(i as size) {
+        Some(s) => (s.min, s.max)
+        None    => (0, 0)
+    }
+    if takes != 0 && hi > 1 {
+        panic(f"peg: {rule} may give more than one child labelled {key}, and the field {field} takes one; make the field a List")
+    }
+    if takes == 1 && lo == 0 {
+        panic(f"peg: {rule} may give no child labelled {key}, and the field {field} takes exactly one; make the field an Option")
     }
 }

@@ -1,7 +1,9 @@
 // C's own types under C's names, and C strings, for declarations of
 // `extern "c"` functions (SPEC §4.1, §9). Each type is distinct: an int
 // does not silently become a c_int; convert with c_int(x). c_long and
-// c_ulong are 64 bits everywhere but on Windows, where C's long is 32.
+// c_ulong are 64 bits everywhere but on Windows and wasm32, where C's
+// long is 32; c_size_t and its kin are the pointer's width, 32 bits on
+// wasm32, where size stays 64 (docs/targets.md).
 //
 //   extern "c" fn strlen(s: *ffi.c_char) -> ffi.c_size_t
 //   let c = ffi.to_cstring("hello")
@@ -23,14 +25,13 @@ pub type c_uint = u32
 pub type c_longlong = i64
 /// C's `unsigned long long`: 64 bits.
 pub type c_ulonglong = u64
+/// C's `time_t`: 64 bits on every target, Windows and wasm32 included
+/// (32-bit Linux is built with _TIME_BITS=64), where a c_long is not.
+pub type c_time_t = i64
 /// C's `float`.
 pub type c_float = f32
 /// C's `double`.
 pub type c_double = f64
-/// C's `size_t`.
-pub type c_size_t = size
-/// C's `ssize_t`.
-pub type c_ssize_t = offset
 
 /// The pointee of a C void pointer: *c_void is void * in C.
 @builtin pub struct c_void { }
@@ -41,29 +42,29 @@ pub struct cstring { }
 
 /// A copy of the bytes of s with a NUL appended. A NUL inside s is
 /// copied as it is, so C sees the string end there.
-@builtin pub fn to_cstring(s: string) -> cstring
+@noblock @builtin pub fn to_cstring(s: string) -> cstring
 /// A new string holding the bytes at p up to, not including, the first
 /// NUL. p must point at a NUL-terminated string: nothing bounds the
 /// scan.
-@builtin pub fn from_cstring(p: *c_char) -> string
+@noblock @builtin pub fn from_cstring(p: *c_char) -> string
 /// A new string holding the n bytes at p, NULs included: what a C
 /// function wrote into a buffer. p must point at n readable bytes.
-@builtin pub fn string_from(p: *c_void, n: size) -> string
+@noblock @builtin pub fn string_from(p: *c_void, n: size) -> string
 /// The bytes of s as C reads them, without a copy and without a NUL
 /// after them: pass s.len() along. Valid while s lives; C must not
 /// write through it.
-@builtin pub fn string_data(s: string) -> *c_void
+@noalloc @noblock @builtin pub fn string_data(s: string) -> *c_void
 /// The pointer to pass to C; valid while the cstring lives.
-@builtin pub fn (c: cstring) ptr() -> *c_char
+@noalloc @noblock @builtin pub fn (c: cstring) ptr() -> *c_char
 
 /// A `*c_void` as a typed pointer, the address unchanged. Unsafe: the
 /// caller vouches for what the pointer really points at.
-@builtin pub fn as_ptr[T](p: *c_void) -> *mut T
+@noalloc @noblock @builtin pub fn as_ptr[T](p: *c_void) -> *mut T
 /// A typed pointer as C's untyped one, the address unchanged.
-@builtin pub fn as_void[T](p: *T) -> *c_void
+@noalloc @noblock @builtin pub fn as_void[T](p: *T) -> *c_void
 /// The pointer to the address addr: a device register's, from the
 /// datasheet, or memory a boot loader or a host handed over as a
 /// number. Unsafe as as_ptr is: the caller vouches that a T is there.
-@builtin pub fn ptr_at[T](addr: size) -> *mut T
+@noalloc @noblock @builtin pub fn ptr_at[T](addr: size) -> *mut T
 /// The address p points at, as a number.
-@builtin pub fn address[T](p: *T) -> size
+@noalloc @noblock @builtin pub fn address[T](p: *T) -> size

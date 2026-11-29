@@ -1,6 +1,6 @@
 # riscv64 and 32-bit targets: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 and 2 are done;
+Status: built. Steps 1 to 9 of "How it would be built" are done;
 their *Done* paragraphs say what was built and how it is tested. It is written to find out what it
 takes for deoxlang to run on riscv64 and on 32-bit machines (arm32,
 rv32, i386, wasm32 natively), and whether SPEC §4.1's "`int`, `size`
@@ -194,8 +194,8 @@ in-memory length is worth a second meaning of `size`.
 A. It is what SPEC §1 asks first, a program that means the same
 everywhere, it is what wasm32 already does, and its cost falls on
 arithmetic that can be measured and shrunk by the representation,
-not on programs that change meaning. The question is the author's
-(Open questions), and steps 6 on depend on its answer.
+not on programs that change meaning. The author chose A (Open
+questions).
 
 Whatever the answer, a 32-bit target needs 128-bit integers without
 `__int128`, a layout that knows a pointer is four bytes, and counts
@@ -342,29 +342,41 @@ Each step stands alone, with its own test:
    of `TestPrograms` built on the host with `-DDX_NO_INT128`, the same
    output and the same traps.
 
-   *First half.* Mixed comparisons, checked conversions, saturation and
-   the bounds the non-trapping operations clamp to are computed in
-   64-bit arithmetic when neither side is a 128-bit type, with the sign
-   test for a signed side against `u64`, `uint` or `size`; and the
-   hash's product is `dx_mul_fold`, whose `DX_NO_INT128` form multiplies
-   32-bit halves into the same bits. Tested by `TestNarrowNeedsNo128`,
-   a program of those operations whose generated C names no 128-bit
-   type and which prints what SPEC §4.3 and §4.4 say, and by
-   `TestMulFold` against Go's `bits.Mul64`, with and without
-   `__int128`.
-
-   *The runtime.* Without `__int128` (a compiler that has none, or
-   `-DDX_NO_INT128`) the runtime builds, and `DX_HAS_INT128` is what
-   holds `dx_i128`, `dx_u128` and their helpers. Its own wide
-   arithmetic, the float parser's rounding and the freestanding `fma`'s
-   exact product, is `dx_w128`, two words, with or without the
-   compiler's type. A program with no 128-bit integer builds and runs
-   that way. Tested by `TestCoreIsFreestanding` and
-   `TestFreestandingMath` built once more with `DX_NO_INT128` and
-   `__int128` defined to a name nothing declares, and by
-   `TestNarrowNeedsNo128`, whose program, the float parser included,
-   prints the same built so. What is left is `i128` and `u128` as two
-   words in the generated code.
+   *Done.* Without `__int128`, a compiler that has none or
+   `-DDX_NO_INT128`, the runtime and the generated code build, and
+   `i128` and `u128` are two words laid out and aligned as `__int128`
+   is on a 64-bit target. The generated code never applies a C
+   operator or cast to a 128-bit value: constants are `DX_I128_LIT`
+   and `DX_U128_LIT`, which a static initializer holds, and the
+   comparisons, bit operations, wrapping and checked arithmetic,
+   division, shifts, conversions, hashing, `@bits` words, patterns,
+   range loops and formatting are `dx_i128_` and `dx_u128_` functions
+   (deox_core.h), which with `__int128` are its operators. A shift's
+   count of any type goes through `DX_COUNT`. Mixed comparisons,
+   checked conversions, saturation and the bounds the non-trapping
+   operations clamp to are 64-bit arithmetic when neither side is a
+   128-bit type, with a sign test for a signed side against `u64`,
+   `uint` or `size`. The hash's product is `dx_mul_fold`, and the
+   runtime's own wide arithmetic, the float parser's rounding and the
+   freestanding `fma`'s exact product, is `dx_w128`, two words with or
+   without the compiler's type. A conversion to a float rounds the top
+   64 bits with the rest as a sticky bit, then scales exactly. Two
+   things still need `__int128`: secrets of 128 bits (the barrier and
+   the constant-time comparisons) and the LLVM backend's C side, which
+   no 32-bit target uses before step 6.
+   Tested by `TestProgramsWithoutInt128`: wide128.dx, mixedints.dx,
+   offsettrap.dx, powers.dx, convert.dx, limits.dx, intops.dx,
+   corners.dx, exactconst.dx, bits.dx, boolint.dx, ordinals.dx,
+   backendsagree.dx, clayout.dx, bignum.dx and ciphers.dx, built with
+   `DX_NO_INT128` and `__int128` defined to a name nothing declares,
+   print what the build with `__int128` prints, with the same exits and
+   traps, for each argument TestPrograms runs them with. Also by
+   `TestWideOpsWithoutInt128`, a program of the operations those do
+   not reach, a sticky bit's rounding to the floats among them; by
+   `TestNarrowNeedsNo128`, whose program of mixed integers and float
+   parsing names no 128-bit type; by `TestMulFold` against Go's
+   `bits.Mul64`; and by `TestCoreIsFreestanding` and
+   `TestFreestandingMath` built once more without `__int128`.
 6. **Layout by pointer width,** once the open question is answered.
    `types.LayoutOf` takes the target's `PointerBits`; `newGen`'s
    refusal becomes the LLVM backend's alone until it learns 32-bit
@@ -374,6 +386,29 @@ Each step stands alone, with its own test:
    tests under wasmtime, `strlen` and a callback included;
    `TestLayoutCode` for a 32-bit target, held against clang's
    `_Static_assert`s.
+
+   *Done.* Under A (Open questions) nothing of `size`, `offset` or
+   `int` changes, and `newGen`'s refusal of a `SizeBits` other than 64
+   stays as the guard it is. `types.LayoutFor(t, bits)` lays a type out
+   for a target's pointer width: a pointer, a handle, a channel, a
+   closure's words and a C function pointer are four bytes on wasm32,
+   and the checker holds `@size`, `@offset` and `@align` to the
+   target's figures (`LayoutOf` stays the 64-bit targets'). A box's
+   count is `dx_count`, `int64_t` where a pointer is 64 bits and
+   `int32_t` where it is 32. ffi's `c_size_t`, `c_ssize_t`, and the new
+   `c_ptrdiff_t`, `c_intptr_t` and `c_uintptr_t` are `size` and
+   `offset` on the 64-bit targets (ffi/size64.dx) and `u32` and `i32`
+   on wasm32 (ffi_wasi.dx), and a C function may be declared and
+   called from wasi/wasm32: its arguments are the C types, and the
+   call goes through a function pointer of the declared signature, as
+   on every target. Tested by ffi's tests under wasmtime, strlen,
+   memcpy and a callback from qsort among them, with `c_long` 32 bits
+   there; and by `TestLayout32`, three `@c` structs of pointers, a
+   `c_size_t` and a C function pointer whose `@size` and `@offset`
+   are wasm32's: the checker takes them for wasi/wasm32 and refuses
+   them for linux/amd64 with the 64-bit figures, and clang, compiling
+   for wasm32 the C the backend writes, agrees with each through a
+   `_Static_assert`.
 7. **`none/arm` and `none/riscv32`,** freestanding: Cortex-M4
    (`thumbv7em`, hard float) and `rv32imac`, no tasks, the 64-bit
    division helpers where the C compiler's library does not carry them.
@@ -381,24 +416,127 @@ Each step stands alone, with its own test:
    mps2-an386` and `qemu-system-riscv32 -M virt`; a benchmark of a loop
    over a slice under the size model of step 6, against the same loop
    written over `u32`, to put a number on the choice.
+
+   *Done.* `none/arm` and `none/riscv32` are targets, 32-bit pointers
+   and 64-bit `size` (step 6), with the triples
+   `thumbv7em-unknown-none-eabihf` and `riscv32-unknown-none`: a
+   Cortex-M4 with its single-precision FPU and the hard-float
+   convention (`-mcpu=cortex-m4 -mfpu=fpv4-sp-d16 -mfloat-abi=hard`),
+   and `rv32imac` with `ilp32`, soft floats (`target.FreeArchFlags`,
+   which a host's code is compiled with too). The runtime needed: a
+   `sqrt` without a double-precision unit, integer and correctly
+   rounded (`dx_sqrt_bits`; `DX_SOFT_SQRT` forces it, for its test);
+   the EABI's `__aeabi_memcpy` and the rest over the runtime's own,
+   weak, since clang calls them on arm and libgcc does not have them;
+   the box counter `dx_live_boxes` of a pointer's width, and the CPU's
+   feature word read and written plainly where 64-bit atomics are a
+   library's, so that the object calls no `__atomic_*_8`. Its 64-bit
+   floats and divisions are the compiler's calls (`__aeabi_dadd`,
+   `__udivdi3`, ...), which the host links from libgcc, as a bare-metal
+   program does; a 128-bit integer is two words there (step 5), the
+   C compiler having no `__int128` for 32 bits. Tested by
+   `TestFreestanding/arm` and `/riscv32`: the program, linked with a
+   host of Linux system calls and the bare-metal gcc's libgcc of the
+   same convention, under qemu's user-mode emulation (`qemu-arm`,
+   whose CPU runs a Cortex-M4's Thumb-2 and VFPv4, and
+   `qemu-riscv32`), prints what a hosted build prints, its panic
+   included, and leaves undefined nothing but the hooks and libgcc's
+   calls; the system emulators of the step's text would test the
+   same code under a boot stub of their own, which `TestBoot` is for
+   riscv64. By `TestFreestandingMath` with `DX_SOFT_SQRT`, the soft
+   `sqrt` bit for bit against the C library's on 4096 values. And by
+   `TestLoop32`, which builds cmd/deox/testdata/freestanding/loop32.dx
+   for both and logs the size of its two functions. The number, read
+   from clang 23's code at -O2: the loop over a slice indexed by a
+   `size` is 15 instructions for four elements on the Cortex-M4 (its
+   index and its bound two words, compared by `eor` and `orrs`)
+   against 11 for the loop counted in `u32`, and 13 instructions an
+   element on rv32imac (a carry out of the low word, two branches)
+   against 4. That is the cost of A where an index is a `size`; how
+   much of it a narrower representation of lengths would take back is
+   still to measure.
 8. **`linux/arm`,** hosted: armv7 hard float, the switch over `r4` to
    `r11`, `sp`, `lr` and `d8` to `d15`, 64-bit atomics where the
    program asks for them. Test: `TestCrossBuildRuns` under `qemu-arm`.
+
+   *Done.* `linux/arm` is a target, armv7 with VFPv3 and the hard-float
+   convention, as Thumb-2 (`-march=armv7-a -mfpu=vfpv3-d16
+   -mfloat-abi=hard -mthumb`), with the triple `arm-linux-gnueabihf`,
+   Debian's armhf; `none/arm` stays the Cortex-M4 of step 7, the system
+   telling the two apart. A 32-bit glibc is asked for 64-bit files and
+   times (`_FILE_OFFSET_BITS=64`, `_TIME_BITS=64`), since a file's size
+   and position are a `size` and an `offset`. The runtime: `dx_ctx`
+   keeps `r4` to `r11`, `sp`, `lr` and `d8` to `d15`, which
+   `dx_ctx_switch` saves and loads in Thumb-2 (deox_os_posix.c);
+   `dx_call_on_stack` makes the frame record clang makes, `r7` at the
+   saved `r7` and the return address above it; `dx_stack_strip` is a
+   plain call, as on RISC-V; `DX_UC` reads `arm_pc`, `arm_sp`, `arm_r7`
+   and `arm_lr`; `dx_cpu_relax` is `yield`. A release build keeps frame
+   pointers (`needsFramePointers`), which a trace walks, since glibc's
+   unwinder found no frames there; the trace's symbols and lines come
+   from the executable read as ELF32 as well as ELF64 now (`ElfW`).
+   64-bit atomics are armv7's `ldrexd` and `strexd`, which the C
+   compiler emits by itself. The LLVM backend refuses a 32-bit target,
+   saying to build with the C backend: its IR lays memory out for
+   64-bit pointers. Tested by `TestCrossBuildRuns/linux/arm`, under
+   qemu-arm in CI's driver job, which installs the armhf cross
+   packages: sum's, pipe's, sim's, floatstructs', tensorkernels' and
+   simd's selftests and half's and simdhalf's output against the
+   native build's, debug's panic trace, and the LLVM backend's refusal;
+   inlineasm.dx is left out, arm having no asm architecture yet
+   (docs/asm.md). By hand, under qemu: a `-g` build's trace with its
+   files and lines. A build with the cross gcc as `$CC` has not been
+   tried: its Thumb frames may not chain as clang's do.
 9. **`linux/386`,** if asked for. Test: the same, natively on an
    x86-64 runner.
 
+   *Done.* `linux/386` is a target, i686 with SSE2's floats rather than
+   the x87's wider ones, so that a double rounds as on every other
+   target (`-march=i686 -msse2 -mfpmath=sse`, and 64-bit files and
+   times), with the triple `i686-linux-gnu`. The layout is the i386
+   System V ABI's: the 8-byte numbers are aligned to 4 in a struct
+   (`target.MaxScalarAlign`, `types.LayoutForABI`), which the checker
+   holds `@size` and `@offset` to; `i128` keeps the 16 of its
+   two-word struct. The runtime: `dx_ctx` keeps `ebx`, `esi`, `edi`,
+   `ebp` and `esp`, which `dx_ctx_switch` saves and loads; a fresh
+   context's stack holds the entry under a return address of 0, 16-byte
+   aligned as after a call; `dx_call_on_stack` makes an `ebp` record and
+   aligns the new stack for cdecl; `dx_stack_strip` is a plain call,
+   the caller's stack pointer its argument; `DX_UC` reads `REG_EIP`,
+   `REG_ESP` and `REG_EBP`; `dx_cpu_relax` is `pause`. A release build
+   keeps frame pointers, the `ebp` chain the trace walks. An 8-byte
+   atomic on a number a struct aligns to 4 is libatomic's call there,
+   so linux/386 links `-latomic`, and the runtime's own two 8-byte
+   atomics are on words it declares 8-aligned (`dx_u64_aligned`), which
+   the compiler then makes `cmpxchg8b`. Tested by
+   `TestCrossBuildRuns/linux/386`, natively on CI's x86-64 runner
+   through the cross C library's dynamic linker (`ld-linux.so.2
+   --library-path`), and under `qemu-i386` elsewhere: sum's, pipe's,
+   sim's and simd's selftests, half's and simdhalf's output, debug's
+   panic trace and the LLVM backend's refusal. floatstructs.dx is left
+   out, since i386 returns C's `float _Complex` in `edx:eax` and a
+   struct of two floats through memory, so the one does not stand for
+   the other there; tensorkernels.dx too, since i386's libm has an
+   `exp` of its own, within an ulp of the others' and not their bits.
+   And by `TestLayout386`: the checker takes i386's figures for
+   linux/386 and refuses them for linux/amd64, and clang for i686 lays
+   the C struct out so. CI's driver job installs the i686 cross
+   packages.
+
 ## Open questions
 
-- **The size model of 32-bit targets**: A, B, or another (above).
-  This blocks steps 6 to 9 and the change to SPEC §4.1; steps 1 to 5
-  do not depend on it.
-- **Which 32-bit targets, and in which order.** Embedded and kernel
-  readers point at Cortex-M and rv32 freestanding first, a 32-bit
-  Linux second, i386 last. Is a hosted 32-bit target wanted at all?
-- **Names.** Go's `arm` and `386`, and `riscv32`, which Go lacks. A
-  Cortex-M and an armv7 Linux are both `arm` to Go, which tells them
-  apart by `GOARM`; here that would be a `-cpu` level (docs/simd.md,
-  step 6), or `thumb` for the microcontrollers.
+- **The size model of 32-bit targets**: settled, A (#63, 2026-11-29):
+  `int`, `uint`, `size` and `offset` stay 64 bits on every target, and
+  `c_size_t` and its kin are types of their own, 32 bits where C's are.
+  SPEC §4.1 says so.
+- **Which 32-bit targets, and in which order**: taken as proposed
+  (#63): Cortex-M and rv32 freestanding first (step 7), a 32-bit Linux
+  second (step 8), i386 last and if asked for (step 9).
+- **Names**: taken as proposed (#63): `arm`, Go's, and `riscv32`.
+  `none/arm` is a Cortex-M4 (`thumbv7em`, hard float) and
+  `linux/arm` will be an armv7 Linux: the system tells them apart,
+  and a `-cpu` level (docs/simd.md, step 6) may name another Cortex-M
+  later.
 - **riscv64's baseline.** `rv64gc` is what distributions build for;
   `rv64imac` boards without floats would need the `lp64` convention
   and a soft-float library, a second target.

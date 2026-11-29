@@ -21,6 +21,13 @@ static long sys3(long n, long a, long b, long c) {
 	__asm__ volatile("svc 0" : "+r"(x0) : "r"(x8), "r"(x1), "r"(x2) : "memory");
 	return x0;
 }
+#elif defined(__arm__)
+/* The EABI's: the number in r7, which Thumb code keeps the frame
+ * pointer in, so the call is assembly that saves it. */
+#define SYS_WRITE 4
+#define SYS_EXIT 1
+long sys3(long n, long a, long b, long c);
+__asm__(".globl sys3\n.type sys3, %function\n.thumb_func\nsys3:\n\tpush {r7}\n\tmov r7, r0\n\tmov r0, r1\n\tmov r1, r2\n\tmov r2, r3\n\tsvc #0\n\tpop {r7}\n\tbx lr\n");
 #elif defined(__riscv)
 #define SYS_WRITE 64
 #define SYS_EXIT 93
@@ -128,7 +135,17 @@ __attribute__((noreturn)) void dx_host_panic(const char *msg, size_t len) {
 
 void dx_start(void);
 
+/* prog.dx's interrupt handler, @nopanic @noblock: called first, before
+ * the program has started, as an interrupt may be. The other programs
+ * built with this host have none. */
+__attribute__((weak)) unsigned long long on_tick(unsigned long long n);
+
 __attribute__((noreturn)) void host_main(void) {
+	if (on_tick) {
+		put("irq ");
+		put_u(on_tick(14));
+		put("\n");
+	}
 	dx_start();
 	quit(0);
 }
@@ -139,4 +156,6 @@ __asm__(".globl _start\n_start:\n\txor %rbp, %rbp\n\tand $-16, %rsp\n\tcall host
 __asm__(".globl _start\n_start:\n\tmov x29, #0\n\tmov x30, #0\n\tbl host_main\n");
 #elif defined(__riscv)
 __asm__(".globl _start\n_start:\n\tmv fp, zero\n\tmv ra, zero\n\tcall host_main\n");
+#elif defined(__arm__)
+__asm__(".globl _start\n.type _start, %function\n.thumb_func\n_start:\n\tmovs r0, #0\n\tmov r7, r0\n\tmov lr, r0\n\tbl host_main\n");
 #endif

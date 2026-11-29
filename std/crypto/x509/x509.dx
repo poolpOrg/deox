@@ -154,7 +154,7 @@ extern "c" fn ASN1_STRING_type(s: *ASN1_STRING) -> ffi.c_int
 extern "c" fn ASN1_STRING_set(s: *mut ASN1_STRING, data: *ffi.c_void, len: ffi.c_int) -> ffi.c_int
 extern "c" fn ASN1_STRING_to_UTF8(out: *mut *ffi.c_void, s: *ASN1_STRING) -> ffi.c_int
 extern "c" fn ASN1_TIME_to_tm(t: *ASN1_STRING, tm: *mut Tm) -> ffi.c_int
-extern "c" fn ASN1_TIME_set(t: *mut ASN1_STRING, at: ffi.c_long) -> *mut ASN1_STRING
+extern "c" fn ASN1_TIME_set(t: *mut ASN1_STRING, at: ffi.c_time_t) -> *mut ASN1_STRING
 extern "c" fn ASN1_OCTET_STRING_new() -> *mut ASN1_STRING
 extern "c" fn ASN1_OCTET_STRING_free(s: *mut ASN1_STRING)
 extern "c" fn ASN1_OCTET_STRING_set(s: *mut ASN1_STRING, data: *ffi.c_void, len: ffi.c_int) -> ffi.c_int
@@ -196,7 +196,7 @@ extern "c" fn X509_STORE_CTX_free(ctx: *mut X509_STORE_CTX)
 extern "c" fn X509_STORE_CTX_init(ctx: *mut X509_STORE_CTX, store: *mut X509_STORE, cert: *mut X509, untrusted: *ffi.c_void) -> ffi.c_int
 extern "c" fn X509_STORE_CTX_get0_param(ctx: *mut X509_STORE_CTX) -> *mut X509_VERIFY_PARAM
 extern "c" fn X509_STORE_CTX_get_error(ctx: *mut X509_STORE_CTX) -> ffi.c_int
-extern "c" fn X509_VERIFY_PARAM_set_time(param: *mut X509_VERIFY_PARAM, at: ffi.c_long)
+extern "c" fn X509_VERIFY_PARAM_set_time(param: *mut X509_VERIFY_PARAM, at: ffi.c_time_t)
 extern "c" fn X509_VERIFY_PARAM_set_flags(param: *mut X509_VERIFY_PARAM, flags: ffi.c_ulong) -> ffi.c_int
 extern "c" fn X509_VERIFY_PARAM_set_purpose(param: *mut X509_VERIFY_PARAM, purpose: ffi.c_int) -> ffi.c_int
 extern "c" fn X509_VERIFY_PARAM_set1_host(param: *mut X509_VERIFY_PARAM, name: *ffi.c_char, len: ffi.c_size_t) -> ffi.c_int
@@ -1050,7 +1050,7 @@ pub fn (c: Certificate) verify(options: VerifyOptions) -> Result[(), Error] {
         }
         let param = X509_STORE_CTX_get0_param(ctx.raw)
         discard X509_VERIFY_PARAM_set_flags(param, x509_v_flag_partial_chain as ffi.c_ulong)
-        if options.at != 0 { X509_VERIFY_PARAM_set_time(param, options.at as ffi.c_long) }
+        if options.at != 0 { X509_VERIFY_PARAM_set_time(param, options.at as ffi.c_time_t) }
         let purpose = match options.usage {
             ServerAuth => x509_purpose_ssl_server
             ClientAuth => x509_purpose_ssl_client
@@ -1351,8 +1351,8 @@ fn issue(t: Template, subject: List[Attribute], alt: Option[Extension], public: 
         if ASN1_STRING_set(X509_get_serialNumber(x), ffi.string_data(serial), serial.len() as ffi.c_int) != 1 as ffi.c_int {
             return Err(library("setting the serial number"))
         }
-        if ASN1_TIME_set(X509_getm_notBefore(x), t.not_before.unix() as ffi.c_long) == nil { return Err(library("setting the validity")) }
-        if ASN1_TIME_set(X509_getm_notAfter(x), t.not_after.unix() as ffi.c_long) == nil { return Err(library("setting the validity")) }
+        if ASN1_TIME_set(X509_getm_notBefore(x), t.not_before.unix() as ffi.c_time_t) == nil { return Err(library("setting the validity")) }
+        if ASN1_TIME_set(X509_getm_notAfter(x), t.not_after.unix() as ffi.c_time_t) == nil { return Err(library("setting the validity")) }
         if X509_set_subject_name(x, name.raw) != 1 as ffi.c_int { return Err(library("setting the subject")) }
         match issuer {
             Some(ca) => {

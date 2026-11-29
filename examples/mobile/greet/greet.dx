@@ -1,0 +1,72 @@
+// greet: the library under examples/mobile's two apps (docs/mobile.md,
+// step 6), the iOS app's Greet.xcframework and the Android app's
+// libgreet.so. What the apps show is computed here; their interfaces
+// are Swift's and Kotlin's.
+//
+// Swift calls the C exports of this file through the generated header;
+// Kotlin calls the JNI ones of greet_jni.dx. A string crosses into the
+// library as a pointer and a length, and out of it into a buffer the
+// caller gives, its length the result.
+import "ffi"
+import "strings"
+
+/// What both apps show for the name typed in.
+pub fn greeting(name: string) -> string {
+    let who = strings.trim_space(name)
+    if who == "" {
+        return "hello, world"
+    }
+    return f"hello, {who}"
+}
+
+fn part(from: int, to: int, out: own chan int) {
+    let mut s = 0
+    for i in from..to {
+        s += i
+    }
+    out <- s
+}
+
+/// 0 + 1 + ... + (n - 1), in four tasks that send their parts on a
+/// channel: a call from the app's main thread is handed to the
+/// library's scheduler, and the thread waits for it.
+pub fn total(n: int) -> int {
+    let parts = chan int(4)
+    for k in 0..4 {
+        spawn part(n * k / 4, n * (k + 1) / 4, parts.copy())
+    }
+    let mut sum = 0
+    for _ in 0..4 {
+        sum += (<-parts) or 0
+    }
+    return sum
+}
+
+@noblock extern "c" fn memcpy(dst: *mut ffi.c_void, src: *ffi.c_void, n: size) -> *mut ffi.c_void
+
+@export("greet_add")
+fn add(a: ffi.c_int, b: ffi.c_int) -> ffi.c_int {
+    return a + b
+}
+
+@export("greet_sum")
+fn sum(n: int) -> int {
+    return total(n)
+}
+
+/// The greeting for the len bytes of UTF-8 at name, written into the
+/// cap bytes at out; the result is its length, so a result above cap
+/// says how large a buffer to call again with. Nothing it does parks,
+/// so it runs on the caller's thread.
+@export("greet_hello")
+@noblock
+fn hello(name: *ffi.c_void, len: size, out: *mut ffi.c_void, cap: size) -> size {
+    let g = greeting(ffi.string_from(name, len))
+    let n = g.len()
+    if n <= cap {
+        unsafe {
+            memcpy(out, ffi.string_data(g), n)
+        }
+    }
+    return n
+}

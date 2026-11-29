@@ -100,6 +100,43 @@ func TestStaticData(t *testing.T) {
 
 	t.Run("computed", testComputedData)
 	t.Run("tables", testComputedTables)
+	t.Run("literals", testLiteralData)
+}
+
+// testLiteralData: a literal of a library type, converted when the
+// program was built (docs/literals.md, step 4), is an initialiser of
+// read-only data, its 128-bit integers spelled in two words and its
+// lists over arrays of their own, and the function that uses it calls
+// neither its from_literal nor the parse that one calls.
+// literalvalues.dx in TestPrograms holds the values, and TestConstHeap
+// runs it under the leak checker.
+func testLiteralData(t *testing.T) {
+	c := generateFile(t, "../checker/testdata/ok/literalvalues.dx", "", nil)
+	for _, want := range []string{
+		`static const dxt_Price dxv_\d+ = \{ \.m_d = \{ \.m_neg = false, \.m_coeff = DX_U128_LIT\(0ULL, 1999ULL\), \.m_scale = 2 \} \};`,
+		`static const dxt_Price dxv_\d+ = \{ \.m_d = \{ \.m_neg = true, \.m_coeff = DX_U128_LIT\(0ULL, 250ULL\), \.m_scale = 2 \} \};`,
+		`static const dxt_Big dxv_\d+ = \{ \.m_x = \{ \.m_neg = false, \.m_mag = \{ \(dx_u64 \*\)dxi_\d+, 3, 3 \} \} \};`,
+		`static const dxt_Name dxv_\d+ = \{ \.m_text = \{ \(dx_strbuf \*\)&dxl_\d+, 0, 4 \} \};`,
+		`static const dxt_Price dxg_limit(_\d+)? = \{ \.m_d = \{ \.m_neg = false, \.m_coeff = DX_U128_LIT\(669260594276348691ULL, 14143994781733811022ULL\), \.m_scale = 0 \} \};`,
+		`static const dxt_Big dxg_prime = \{ \.m_x = \{ \.m_neg = false, \.m_mag = \{ \(dx_u64 \*\)dxi_\d+, 4, 4 \} \} \};`,
+	} {
+		if !regexp.MustCompile(`(?m)^` + want + `$`).MatchString(c) {
+			t.Errorf("no static data matching %s", want)
+		}
+	}
+	_, rest, ok := strings.Cut(c, "dxe_main_f_main(void) {\n")
+	if !ok {
+		t.Fatalf("the unit has no main")
+	}
+	body, _, _ := strings.Cut(rest, "\n}\n")
+	for _, call := range []string{"from_literal(", "_f_parse("} {
+		if strings.Contains(body, call) {
+			t.Errorf("main calls %s at run time:\n%s", call, body)
+		}
+	}
+	if strings.Contains(c, "void dxg_init(void) {\n") && regexp.MustCompile(`\tdxg_(limit|prime)(_\d+)? = `).MatchString(initBody(t, c, "dxg_init")) {
+		t.Errorf("a package-level literal is assigned at start-up")
+	}
 }
 
 // generateFile checks and generates one file for a target.
@@ -170,6 +207,31 @@ func testComputedData(t *testing.T) {
 	}
 	if init := staticInit(c, "root2"); init != "1.4142135623730951" {
 		t.Errorf("root2 is %q, not the double nearest the square root of 2", init)
+	}
+	// The heap (step 5): strings, lists and a box, each read-only
+	// data, the items of a list in an array of their own.
+	c = generateFile(t, "../checker/testdata/ok/evalheap.dx", "", nil)
+	body = initBody(t, c, "dxg_init")
+	for _, name := range []string{"ws", "entries", "sq", "greeting"} {
+		if staticInit(c, name) == "" || strings.Contains(body, "dxg_"+name+" = ") {
+			t.Errorf("%s is not computed by the compiler", name)
+		}
+	}
+	if init := staticInit(c, "ws"); !regexp.MustCompile(`^\{ \(dx_string \*\)dxi_\d+, 6, 6 \}$`).MatchString(init) {
+		t.Errorf("ws is not a list over static items: %s", init)
+	}
+	if !regexp.MustCompile(`(?m)^static \S+ dxb_\d+ = \{ \{ 1, DX_IMMORTAL, 0, 0 \}, `).MatchString(c) || strings.Contains(body, "dxg_pair = ") {
+		t.Errorf("pair is not an immortal box in static data")
+	}
+	// What a parser asks of the evaluator, and a grammar of std/peg
+	// compiled by a const (docs/parsers.md, step 3).
+	c = generateFile(t, "../checker/testdata/ok/evalreflect.dx", "", nil)
+	if body = initBody(t, c, "dxg_init"); staticInit(c, "at_build") == "" || strings.Contains(body, "dxg_at_build = ") {
+		t.Errorf("at_build is not computed by the compiler")
+	}
+	c = generateFile(t, "../checker/testdata/ok/evalpeg.dx", "", nil)
+	if body = initBody(t, c, "dxg_init"); staticInit(c, "sums") == "" || strings.Contains(body, "dxg_sums = ") {
+		t.Errorf("the grammar sums is not computed by the compiler")
 	}
 	c = generateFile(t, "../checker/testdata/ok/powers.dx", "", nil)
 	body = initBody(t, c, "dxg_init")

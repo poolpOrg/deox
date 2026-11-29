@@ -1,8 +1,7 @@
 # iOS and Android libraries: a design sketch
 
-Status: a sketch, not a decision. Steps 1 and 2 of "How it would be
-built" are done, and their *Done* paragraphs say what was built and
-how it is tested; the rest is not implemented. It was
+Status: built. Steps 1 to 6 of "How it would be built" are done, and
+their *Done* paragraphs say what was built and how it is tested. It was
 written to find out what it takes for a deoxlang library to run inside
 an iOS or an Android app, called from Swift or Kotlin through the C
 ABI, and how much of that is a new build mode rather than new targets.
@@ -454,9 +453,12 @@ Each step stands alone, with its own test:
    an NDK is installed, and checks that the headers are Bionic's at API
    29. What Bionic does not have at 29 is the runtime's, under
    `__ANDROID__`: the chdir action of `posix_spawn` is API 34, so a
-   child given a directory fails to spawn with `ENOTSUP` rather than
-   run in this process's (the error was dropped before, on every
-   system); a panic's message is written to liblog too
+   child given a directory is forked, and changes directory and execs
+   itself, its error before the exec coming back through a pipe
+   (`dx_android_spawn`); Bionic's `posix_spawnp` reports a command it
+   cannot run as a child that exits with 127, so the command is looked
+   for on `$PATH` first and one that is nowhere is `ENOENT`
+   (`dx_android_find`); a panic's message is written to liblog too
    (`dx_panic_log`, and `-llog` in `LDFlags`). `system_temp_dir` is
    `/data/local/tmp` there (`std/os/tempdir_android.dx`) rather than a
    question to the runtime. `getrandom`, `getauxval` and `dladdr` are
@@ -477,15 +479,108 @@ Each step stands alone, with its own test:
    x86-64 emulator of API 29 from its SDK, and runs std's tests and the
    examples' selftests there (`scripts/test.sh ci-job android`, then
    `ci-job android-emulator`); it reports without failing the workflow
-   until it has been seen to pass.
+   until it has been seen to pass. Its first runs had every example
+   built for both targets, every example's selftest and 91 of std's
+   107 packages pass in the emulator; of the others, those that link
+   OpenSSL or SQLite (no Android build of either), make hard links
+   (which a shell's process may not under `/data/local/tmp`), need
+   64-bit integers of the emulator's Vulkan or a `SIGWINCH` of its
+   console are skipped there, by name, in `scripts/test.sh`, and
+   `std/os/process` failed until the two fixes above, checked on Linux
+   with the Android path forced on.
 5. **`ios/arm64` and `iossimulator/arm64`.** The targets, the
    `xcrun` toolchain and its preflight, the runtime's iOS corners,
    `deox test` through `simctl`. Test: the tables of step 4; on the
    macOS runner, std's tests and the examples' selftests run in a
    simulator, and the device archive is built and linked.
+
+   *Done.* `ios` and `iossimulator` are systems of `internal/target`,
+   arm64 alone: `ios` implies `darwin` and `iossimulator` implies
+   `ios`, so `IsOS` follows the chain and `Family` is where it ends,
+   which is what the object format and the linker's flags go by
+   (Mach-O, `-dead_strip`, a dylib, no `-pie`). `deox check` says of
+   each package of std for both what it says for `darwin/arm64`. The
+   triples are `arm64-apple-ios15.0` and its `-simulator`,
+   `target.IOSVersion` fixed. The driver builds with `xcrun --sdk
+   iphoneos|iphonesimulator clang` (`iosSDK`, `cmd/deox/target.go`) and
+   archives with the SDK's `ar`; its preflight asks xcrun for the SDK
+   and says, when there is none, that the Command Line Tools have no
+   iOS SDK and how to get Xcode's iOS platform, then checks the headers
+   are iOS's or the simulator's (`TARGET_OS_SIMULATOR`). The iOS SDK
+   marks posix_spawn's chdir action unavailable, so a child given a
+   directory is forked there as on Android (`dx_fork_spawn`, now under
+   `DX_SPAWN_NO_CHDIR` for both, and with `pipe` and `FD_CLOEXEC`,
+   `pipe2` being iOS 27's); the sandbox of an app on a device refuses
+   to spawn at all, and that is the error then. A shared library is
+   linked without `-undefined dynamic_lookup`, which iOS deprecates:
+   what it calls is linked with it. `deox test -target
+   iossimulator/arm64` runs each test in the booted simulator through
+   `xcrun simctl spawn` (`internal/testrun/device.go`, where the
+   Android runner now shares the build and the loop), which starts it
+   elsewhere than the package's directory: a test binary enters
+   `$DEOX_TEST_DIR` first when it is set (`emitTestMain`), and simctl
+   passes it as `SIMCTL_CHILD_DEOX_TEST_DIR`. No booted simulator is
+   an error that says how to boot one; a test of `ios/arm64` itself is
+   refused, as a device is not reached. Tested by the tables of step 4
+   (`TestTriples`, `TestSelectToolchain`, `TestTargetErrors`,
+   `TestFileSelectionMatrix`, `TestBuildConditionMatrix`) and by
+   `TestIOSExamples` (`cmd/deox/ios_test.go`), which builds every
+   example for both targets, `testdata/carchive/greet` as an archive
+   and `testdata/cshared/tally` as a dylib, and checks that each is
+   arm64 Mach-O whose `LC_BUILD_VERSION` names the target's platform
+   and iOS 15.0. The `ios` job of `ci.yml`, on the macOS runner, runs
+   that test, boots an iPhone simulator and runs std's tests and the
+   examples' selftests there (`scripts/test.sh ci-job ios`, then
+   `ci-job ios-simulator`); it reports without failing the workflow
+   until it has been seen to pass. This machine had no simulator
+   runtime installed, so the simulator half is known only from CI.
 6. **The sample apps.** `examples/mobile/ios` and
    `examples/mobile/android` as above, and their CI jobs. Test: the
    apps' own tests, run in the simulator and the emulator.
+
+   *Done.* `examples/mobile/greet` is the library under both apps, a
+   package with a module of its own: C exports that Swift calls
+   through the generated header, a string in as a pointer and a length
+   and out into a buffer the caller gives, its length the result; and,
+   on Linux, Android among them, JNI exports named as JNI looks a
+   native method up (`Java_org_deox_greet_Greet_hello`), whose strings
+   cross through the `JNIEnv`'s table, read in deoxlang by
+   `greet/jni` as a `@c` struct of function pointers, with no C
+   between them. A `JNIEnv` is its thread's, so the JNI path must run
+   on the thread Java called it on, which only a `@noblock` export
+   does; its calls are values read from memory, which kept no effect,
+   and the table's fields are now `@noblock extern "c" fn` types, the
+   effects on a C function pointer type that the checker took for
+   this step (docs/effects.md, "Foreign functions and builtins"). ffi's
+   builtins are declared `@noblock`, and its casts `@noalloc` as well,
+   which none of them ever broke. A named type over a C function
+   pointer type did not build before either, under either backend.
+   `examples/mobile/ios` is a SwiftUI app and its hosted XCTest in an
+   Xcode project written by hand, linking `Greet.xcframework`, which
+   `ios/build.sh` makes with `xcodebuild -create-xcframework` from the
+   archives for `ios/arm64` and `iossimulator/arm64`, each header beside
+   a module map that names it `CGreet`; the device build is linked
+   without signing. `examples/mobile/android` is a Kotlin app with
+   plain views and its instrumented test, a Gradle build (AGP 8.13,
+   Kotlin 2.0, API 29 to 35) that packages `libgreet.so` for
+   `arm64-v8a` and `x86_64`, which `android/build.sh` builds as shared
+   libraries. `scripts/test.sh ci-job ios-app` and `ci-job
+   android-app` run the library's own tests and each app's
+   `build.sh test`, at the end of the `ios` and `android` jobs of
+   ci.yml, after the simulator's and the emulator's std tests; both
+   jobs still report without failing the workflow. Tested by the apps'
+   tests, five each, which call every export from the test's thread
+   and from eight threads of their own, and on Android through the
+   activity on the main thread as well; by `TestMobileLibrary` (cmd/deox), whose C host calls
+   the library as the apps do under both backends, and on Linux
+   counts the calls of its own `JNIEnv`'s functions made on another
+   thread than the native method's, none; and by `TestAndroidExamples`,
+   `TestIOSExamples` and `TestWindowsExamples`, which build
+   `examples/mobile` as the library it is. The first run of both apps,
+   on pull request #424, built the iOS app for a device and the
+   simulator and passed its XCTest in an iPhone simulator, and built
+   the Android app and passed its instrumented test in the x86-64
+   emulator of API 29.
 
 ## Open questions
 
@@ -514,8 +609,11 @@ Each step stands alone, with its own test:
 - **Passing more than numbers.** Strings, byte buffers and owned values
   across the boundary need a convention: a pointer and a length in, a
   value C frees with a generated `greet_free` out. Settling it is the
-  first thing a binding generator needs, and the sample apps will show
-  what hurts.
+  first thing a binding generator needs. The sample apps did without
+  one: a string goes out into a buffer the caller gives, and the
+  caller calls again with a larger one when the result says it did not
+  fit, which costs Swift a loop and the library a second computation;
+  on Android the `JNIEnv` makes the string, which no other host has.
 - **Stopping.** A library never stops its runtime. A plugin host that
   unloads a shared library (`dlclose`) would need the workers ended
   first; neither phone unloads an app's libraries, so it waits for

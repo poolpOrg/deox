@@ -1,8 +1,7 @@
 # Portable SIMD: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 to 4 of "How it
-would be built" are done, steps 5 to 9 are not built and not decided;
-the *Done* paragraphs say what was built and how it is tested. It is
+Status: built. Steps 1 to 9 of "How it would be built" are done; the
+*Done* paragraphs say what was built and how it is tested. It is
 written to find out whether deoxlang can offer fixed-width vectors that
 mean the same on every target and in both backends, keep every check of
 SPEC §2.6, and still run at the speed of the instructions they stand
@@ -311,6 +310,11 @@ it; shuffles are `__builtin_shufflevector`, lane casts
 `__builtin_convertvector`, loads `__builtin_memcpy`. gcc warns
 (`-Wpsabi`) that a vector wider than the registers is passed in memory;
 every unit is built with the same flags, so the warning is turned off.
+A vector wider than 16 bytes shares its struct with an array of its
+lanes, in a union: a struct of one such vector is passed in a register
+where the function's target has them (AVX, AVX-512), and a `@clones`
+copy calling a helper built for the baseline would disagree with it,
+while the union is passed in memory under every target.
 
 **The LLVM backend** uses `<8 x float>`, masks as `<8 x i1>`, `fadd`
 with no flags, `select`, `shufflevector`, `llvm.fma`, `llvm.minnum`, and

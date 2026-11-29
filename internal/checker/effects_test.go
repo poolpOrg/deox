@@ -32,8 +32,8 @@ func TestEffects(t *testing.T) {
 		"work":    both,
 		"fine":    NoBlock, // a push and a spawn allocate
 		"through": 0,
-		"apply":   0,
-		"closes":  0,
+		"apply":   both,    // f is transparent: checked where it is passed
+		"closes":  NoAlloc, // the closure it passes to apply receives
 		"waits":   0,
 		"quiet":   both,
 		"tick":    both,
@@ -56,6 +56,8 @@ func TestEffects(t *testing.T) {
 		"escapes": NoBlock,
 		"upper":   NoBlock,
 		"spawner": NoBlock,
+		"finds":   both, // memchr is declared with all four
+		"rfinds":  0,    // memrchr with none
 	}
 	seen := map[string]bool{}
 	for d, f := range info.Funcs {
@@ -119,12 +121,12 @@ func TestEffectsNoPanic(t *testing.T) {
 		"adds": false, "counts": false, "negates": false, "divides": false, "signed": false,
 		"shifts": false, "narrows": false, "floors": false, "picks": false, "slices": false,
 		"looks": false, "gives_up": false, "insists": false, "down": false, "tick": false,
-		"tock": false, "through": false, "finds": false, "generic": false, "boxes": false,
+		"tock": false, "through": false, "finds": false, "generic": true, "boxes": false,
 		"pushes": false, "handle": false, "sends": false,
 	}
 	// The reach of the @nopanic functions that keep it: helper is
 	// there because fine calls it.
-	reach := map[string]bool{"Biquad.run": true, "fine": true, "helper": true, "guarded": true}
+	reach := map[string]bool{"Biquad.run": true, "fine": true, "helper": true, "guarded": true, "generic": true}
 	seen := map[string]bool{}
 	for d, f := range info.Funcs {
 		if f.Pkg == nil || !f.Pkg.IsMain {

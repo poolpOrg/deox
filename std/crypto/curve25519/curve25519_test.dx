@@ -20,9 +20,10 @@ fn arr64(h: string) -> [64]u8 {
     return out
 }
 
-fn hex32(b: [32]u8) -> string {
+// Public bytes are taken as secrets here, and let out to be shown.
+fn hex32(b: [32]Secret[u8]) -> string {
     let mut sb = strbuf()
-    for i in 0..32 as size { sb.push_byte(b[i]) }
+    for i in 0..32 as size { sb.push_byte(declassify(b[i])) }
     return hex.encode(sb.into_string())
 }
 
@@ -53,7 +54,7 @@ fn scalar(h: string) -> Scalar {
         assert(fe_hex(fe_mul_small(a, 121665)) == f[8], f"121665 * {f[0]}")
         assert(fe_hex(fe_pow_p58(a)) == f[9], f"{f[0]}^((p - 5)/8)")
         // The predicates and the masked moves.
-        assert(fe_eq(a, b) == (if f[3] == fe_hex(fe_zero()) { 1 } else { 0 }) as u64, f"{f[0]} == {f[1]}")
+        assert(declassify(fe_eq(a, b)) == (if f[3] == fe_hex(fe_zero()) { 1 } else { 0 }) as u64, f"{f[0]} == {f[1]}")
         assert(fe_hex(fe_select(a, b, 0)) == fe_hex(a) && fe_hex(fe_select(a, b, 1)) == fe_hex(b), "select")
         let mut x = a
         let mut y = b
@@ -150,7 +151,7 @@ fn scalar(h: string) -> Scalar {
     let mut u = [32]u8{}
     k[0] = 9
     u[0] = 9
-    for _ in 0..n { u = x25519(k, u) }
+    for _ in 0..n { u = public32(x25519(k, u)) }
 }
 
 @bench fn base_multiplication(n: int) {
@@ -172,4 +173,66 @@ fn scalar(h: string) -> Scalar {
     let b = scalar_reduce(wide)
     let p = base_mul(a)
     for _ in 0..n { discard double_base_mul(a, p, b) }
+}
+
+fn secret_bytes32(s: string) -> [32]Secret[u8] {
+    let mut out = [32]Secret[u8]{}
+    for i in 0..32 as size { out[i] = s[i] }
+    return out
+}
+
+fn secret_bytes64(s: string) -> [64]Secret[u8] {
+    let mut out = [64]Secret[u8]{}
+    for i in 0..64 as size { out[i] = s[i] }
+    return out
+}
+
+// The functions the overview promises take the same time whatever
+// their inputs hold (deox test -ct).
+@ct_test(32)
+fn x25519_takes_the_same_time_whatever_the_scalar(k: string) {
+    let mut nine = [32]u8{}
+    nine[0] = 9
+    discard x25519(secret_bytes32(k), nine)
+}
+
+@ct_test(32)
+fn x25519_takes_the_same_time_whatever_the_point(u: string) {
+    discard x25519(secret_bytes32("a scalar of thirty-two bytes...."), secret_bytes32(u))
+}
+
+@ct_test(32)
+fn x25519_base_takes_the_same_time(k: string) {
+    discard x25519_base(secret_bytes32(k))
+}
+
+// scalar_reduce, base_mul, Point.encode and Scalar.bytes. The input
+// is XORed with a fixed byte, so that the fixed class is a scalar of
+// 0x5a bytes and not zero: the zero scalar, whose every digit is zero
+// and whose point is the identity all along, showed |t| near 10 under
+// the LLVM backend on an M4, with no branch on a secret in the code
+// (docs/secrets.md, step 7).
+@ct_test(64)
+fn base_mul_takes_the_same_time(wide: string) {
+    let mut w = secret_bytes64(wide)
+    for i in 0..64 as size { w[i] = w[i] ^ 0x5a }
+    let s = scalar_reduce(w)
+    discard base_mul(s).encode()
+    discard s.bytes()
+}
+
+@ct_test(64)
+fn scalar_mul_add_takes_the_same_time(wide: string) {
+    let a = scalar_reduce(secret_bytes64(wide))
+    let b = scalar_reduce(secret_bytes64("a fixed scalar of sixty-four bytes, which is reduced modulo L...."))
+    discard scalar_mul_add(a, b, a).bytes()
+}
+
+// The sum of two points takes the same time whatever the points, here
+// a secret multiple of the base point and a fixed one.
+@ct_test(64)
+fn plus_takes_the_same_time(wide: string) {
+    let p = base_mul(scalar_reduce(secret_bytes64(wide)))
+    let q = base_mul(scalar_reduce(secret_bytes64("a fixed scalar of sixty-four bytes, which is reduced modulo L....")))
+    discard p.plus(q).encode()
 }

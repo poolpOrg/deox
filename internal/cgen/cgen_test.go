@@ -79,9 +79,14 @@ func compileC(t *testing.T, c string, libs ...string) string {
 		args := append(append([]string{}, flags...), AsmFlags(host, c)...)
 		args = append(args, "-o", bin, src, rtObj, "-I", include, "-lm")
 		args = append(args, target.HostLibraryFlags(libs)...)
-		for _, l := range libs {
-			if l != "m" {
-				args = append(args, "-l"+l)
+		pkgCFlags, linkArgs, err := target.LinkFlags(libs)
+		if err != nil {
+			return err.Error()
+		}
+		args = append(args, pkgCFlags...)
+		for _, a := range linkArgs {
+			if a != "-lm" {
+				args = append(args, a)
 			}
 		}
 		args = append(args, host.LDFlags()...)
@@ -143,6 +148,7 @@ func TestPrograms(t *testing.T) {
 		args      []string
 		libcrypto bool // the program links libcrypto, and is skipped without it
 		vulkan    bool // the program imports gpu, which links the Vulkan loader, and is skipped without it
+		gtk       bool // the program imports gtk/gtk.h, and is skipped without GTK 4 or a display
 	}{
 		{
 			file:    "guards.dx",
@@ -207,12 +213,67 @@ func TestPrograms(t *testing.T) {
 			wantOut: "2 -3 -1 1 4 255 127 -1 -16 52 -128 15 \n2 -3 -1 1 4 255 127 -1 -16 52 -128 15 \n461924429 16 55\n461924429 16 55\n0 75 -4200 3 \n0 75 -4200 3 \n1,-1 11,-2 21,-3 \n1,-1 11,-2 21,-3 \ntrue true true true \ntrue true true true \n907060870 907060870 755167117 755167117\n9 9\nhalt other 128 128\n17134975606245761295 1311768467463790320 16304872122928831454 18282773015276577825 9223372036854775807 0 1 9879256270586670968 228635 18446744073709551615 8589934590 1885667171979196544 \n17134975606245761295 1311768467463790320 16304872122928831454 18282773015276577825 9223372036854775807 0 1 9879256270586670968 228635 18446744073709551615 8589934590 1885667171979196544 \n",
 		},
 		{
+			// Reflection, ? and or, a match through a ref and struct
+			// patterns in the evaluator: computed by the compiler, then
+			// at run time.
+			file:    "evalreflect.dx",
+			wantOut: "0:x=1 1:why=2 2:name=p 3:tags=2 items 4:note=- 0Dot 1Line ok 2 err 3 is odd lifted 3 is odd -1 5 fine negative 12 7 seven one=one\n0:x=1 1:why=2 2:name=p 3:tags=2 items 4:note=- 0Dot 1Line ok 2 err 3 is odd lifted 3 is odd -1 5 fine negative 12 7 seven one=one\n",
+		},
+		{
+			// A grammar compiled by a const parses as the same grammar
+			// compiled at run time.
+			file:    "evalpeg.dx",
+			wantOut: "11 nodes, 20\n4 nodes, 7!\npeg: 1:4: expected [ \\t\\n] or [0-9], found the end of the input\npeg: 1:1: expected [ \\t\\n] or [0-9], found the end of the input\n16 nodes, 7!\n4 rules\n",
+		},
+		{
+			// Array lengths named by a const the compiler computes.
+			file:    "constlen.dx",
+			wantOut: "16 16 3 16 120\n",
+		},
+		{
+			// Strings, lists and a box computed by the compiler, each line
+			// next to the same computation at run time.
+			file:    "evalheap.dx",
+			wantOut: "hello 6 w2 x true\nhello 6 w2 x true\nw0w1w2w3w4end!\nw0=40 w1=41 w2=40 w3=353 w4=1 end!=60 \nw0=40 w1=41 w2=40 w3=353 w4=1 end!=60 \n1 0 4 9 16 25 7 8 7 \n1 0 4 9 16 25 7 8 7 \n7 6 more\n7 seven seven\n",
+		},
+		{
+			// Literals of library types, converted when the program
+			// was built and read from static data (docs/literals.md).
+			file:    "literalvalues.dx",
+			wantOut: "19.99 -2.50 12345678901234567890123456789012345678\n57896044618658097711785492504343953926634992332820282019728792003956564819949\n-2722258935367507707706996859454145691648\n34028236692093846346337460743176821145700\ndeox\n",
+		},
+		{
+			// Literals beside values take their type (docs/literals.md).
+			file:    "literaloperands.dx",
+			wantOut: "4820814132776970826625886277023487807566608981348378505904129\n3213876088517980551083924184682325205044405987565585670602752\ntrue false true true\n3402823669209384634633746074317682114560\n",
+		},
+		{
 			// What the compiler cannot compute runs at start-up, and
 			// traps there.
 			file:      "evaltrap.dx",
 			wantOut:   "computing 1\n",
 			wantExit:  -1,
 			wantPanic: "integer overflow in *",
+		},
+		{
+			// ffi.Handle (docs/gui.md): a released handle, one asked
+			// for as another type, and one reached from another task.
+			file:      "handlereleased.dx",
+			wantOut:   "released\n",
+			wantExit:  -1,
+			wantPanic: "ffi.Handle.get: no handle 1; it was released, or the pointer is not one that Handle.ptr gave",
+		},
+		{
+			file:      "handletype.dx",
+			wantOut:   "made\n",
+			wantExit:  -1,
+			wantPanic: "ffi.Handle.get: handle 1 was made for another type than the one asked for",
+		},
+		{
+			file:      "handletask.dx",
+			wantOut:   "made\n",
+			wantExit:  -1,
+			wantPanic: "ffi.from_raw: the value belongs to the task that made it, and a ref mut never crosses to another (SPEC 6.3): call back into it from that task, as a toolkit does on the main thread",
 		},
 		{
 			file:    "matchmutelem.dx",
@@ -331,6 +392,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: "true true 484675 1985228803 true false\n1099511627775 18014398509477888 true\nfalse 2 7079658614226421240 9 -8 137\ntrue false\n13551331278757830149 -1 true\n-8 0\n7 15 127\n-1 7 247\n633825300114114700748351602688 -67108864 true\n67108863 633825300114114700748351602687 201326591\n4660 true\n5 true 2\nroot true true 9223372036854775809\n",
 		},
 		{
+			file:    "mmio.dx",
+			wantOut: "true false 65 65 769\n524295 655369 9 0\n",
+		},
+		{
 			file:    "wire.dx",
 			wantOut: "65 65\nabfeff010203048877665544332211ffffffffffffffff901f0000c03f000000000000d0bfed090001fe0001000302ffffff020380020103040500000607000008\ntrue -2 -1 8080 1.5 -0.25 493 127 -128 8\ntrue true true true\n3 0 255 255 7\n",
 		},
@@ -355,6 +420,18 @@ func TestPrograms(t *testing.T) {
 			wantOut: "5 4 10 293.5 7\n",
 		},
 		{
+			file:    "orbit.dx",
+			dir:     "../../examples",
+			args:    []string{"selftest"},
+			wantOut: orbitWant,
+		},
+		{
+			file:    "orbit_plain.dx",
+			dir:     "testdata",
+			args:    []string{"selftest"},
+			wantOut: orbitWant,
+		},
+		{
 			file:      "rescale.dx",
 			args:      []string{"overflow"},
 			wantExit:  -1,
@@ -367,6 +444,14 @@ func TestPrograms(t *testing.T) {
 		{
 			file:    "half.dx",
 			wantOut: halfWant,
+		},
+		{
+			file:    "simdhalf.dx",
+			wantOut: simdHalfWant,
+		},
+		{
+			file:    "halfparse.dx",
+			wantOut: "3c01 3c00\n3f81 3f800001\ntrue true true inf -0\nsame\n",
 		},
 		{
 			file:    "floatbits.dx",
@@ -1025,6 +1110,13 @@ func TestPrograms(t *testing.T) {
 			wantOut: "$ csv\nname      role           age  city           note\n--------  -------------  ---  -------------  -----------------\nAda       engineer        36  London         wrote \"the\" notes\nGrace     admiral         85  Arlington, VA\nLinus     engineer        54  Portland       two\\nlines\nMargaret  engineer         9  Boston\n\u00c9mile     mathematician       Paris\nKen       engineer        81  Berkeley       unix\n(6 rows)\n$ csv --sort age\nname      role           age  city           note\n--------  -------------  ---  -------------  -----------------\n\u00c9mile     mathematician       Paris\nMargaret  engineer         9  Boston\nAda       engineer        36  London         wrote \"the\" notes\nLinus     engineer        54  Portland       two\\nlines\nKen       engineer        81  Berkeley       unix\nGrace     admiral         85  Arlington, VA\n(6 rows)\n$ csv --sort age --desc --select name,age\nname      age\n--------  ---\nGrace      85\nKen        81\nLinus      54\nAda        36\nMargaret    9\n\u00c9mile\n(6 rows)\n$ csv --sort name --select name,city\nname      city\n--------  -------------\nAda       London\nGrace     Arlington, VA\nKen       Berkeley\nLinus     Portland\nMargaret  Boston\n\u00c9mile     Paris\n(6 rows)\n$ csv --where role=engineer --sort city --select city,name\ncity      name\n--------  --------\nBerkeley  Ken\nBoston    Margaret\nLondon    Ada\nPortland  Linus\n(4 rows)\n$ csv --where age=9.0\nname      role      age  city    note\n--------  --------  ---  ------  ----\nMargaret  engineer    9  Boston\n(1 row)\n$ csv --count-by role\nrole           count\n-------------  -----\nengineer           4\nadmiral            1\nmathematician      1\n(3 rows)\n$ csv --count-by role --sort count --desc\nrole           count\n-------------  -----\nengineer           4\nadmiral            1\nmathematician      1\n(3 rows)\n$ csv --where city=Paris --select note,name\nnote  name\n----  -----\n      \u00c9mile\n(1 row)\n$ csv --where name=Nobody\nname  role  age  city  note\n----  ----  ---  ----  ----\n(0 rows)\n$ csv --select name,rank\ncsv: there is no column rank\n$ csv --where role\ncsv: --where wants col=value, not role\n$ csv --sort\ncsv: flag --sort needs a value\n$ csv --limit 3\ncsv: unknown flag --limit\n$ csv < [a,b\\n1,\"open\\n2,3\\n]\ncsv: line 2: a quoted field is never closed\n$ csv < [a,b\\n1,x\"y\\n]\ncsv: line 2: a quote inside a field that is not quoted\n$ csv < [a,b\\n\"x\"y,2\\n]\ncsv: line 2: text after a closing quote\n$ csv < [a,b\\n1,2\\n3\\n4,5\\n]\ncsv: record 3: the field count is 1, the header's is 2\n$ csv < []\ncsv: no header line\n$ csv < [a,b\\r\\n\"1\"\"\",\"\"\"2\"\\r\\n]\na   b\n--  --\n1\"  \"2\n(1 row)\n",
 		},
 		{
+			// A language from a grammar: std/peg parses it, decode makes
+			// its AST, and the grammar is compiled at build time.
+			file:    "mini.dx",
+			dir:     "../../examples",
+			wantOut: "2\n3\n5\n7\n11\n13\n17\n19\n23\n29\nprimes: 10\n5 9 -4 2\ntrue false\nfew enough\n$ print 1 +;\npeg: 1:10: expected [ \\t\\n], '#', [0-9], 'true', 'false', '\\'', [a-z_], '-', '!' or '(', found \";\"\n$ let x = 1; let x = 2;\nmini: x is defined twice; assign it with x = ...;\n$ print y;\nmini: y is not defined; define it with let y = ...;\n$ print 1 + true;\nmini: + wants an int, not a bool\n$ let i = 0; while true { i = i + 1; }\nmini: the program ran out of steps\n$ print 1 / (2 - 2);\nmini: / by zero\n",
+		},
+		{
 			file:    "tpl.dx",
 			dir:     "../../examples",
 			args:    []string{"selftest"},
@@ -1121,7 +1213,15 @@ func TestPrograms(t *testing.T) {
 		{
 			file:    "callbacks.dx",
 			dir:     "../../examples",
-			wantOut: "1 3 5 7 9 true -1\n",
+			wantOut: "1 3 5 7 9 true -1\nclicks 3\n",
+		},
+		{
+			file:    "fnalias.dx",
+			wantOut: "1 2 3 4 -1 1 -5\n",
+		},
+		{
+			file:    "fnptreffects.dx",
+			wantOut: "2 5 7\n",
 		},
 		{
 			file:    "xlok.dx",
@@ -1426,6 +1526,24 @@ func TestPrograms(t *testing.T) {
 			workers: 1,
 		},
 		{
+			file:    "vectors.dx",
+			dir:     "../gpugen/testdata",
+			vulkan:  true,
+			wantOut: "histogram: true\n19 operations of 4 lanes over 300 pairs, 2 of 2 lanes over 200: 0 differ\n",
+		},
+		{
+			file:    "floats.dx",
+			dir:     "../gpugen/testdata",
+			vulkan:  true,
+			wantOut: "18 operations, 512 pairs: 0 differ\n",
+		},
+		{
+			file:    "workgroups.dx",
+			dir:     "../gpugen/testdata",
+			vulkan:  true,
+			wantOut: "reduce: 64 groups of 64, 0 differ\nmatmul: 64 by 64 in tiles of 16, 0 differ\ngpu: run's kernel runs in workgroups of 64, and 100 invocations are not a whole number of them: round n up to a multiple of 64, and have the invocations past the end do nothing but reach the barriers\n",
+		},
+		{
 			file:    "integers.dx",
 			dir:     "../gpugen/testdata",
 			vulkan:  true,
@@ -1435,6 +1553,14 @@ func TestPrograms(t *testing.T) {
 			file:    "kernels.dx",
 			vulkan:  true,
 			wantOut: "cpu\n 3 6 9 12 1\n1.5 1\n 100 100 100 100 100 100 100 100 100 100 = 1000\n4080 bytes\n",
+		},
+		{
+			// GTK 4 through its header (docs/gui.md, step 5), under Xvfb
+			// in CI.
+			file:    "gtkwindow.dx",
+			dir:     "testdata",
+			gtk:     true,
+			wantOut: "version 4\ntitle deox\nvisible true\nclosed\n",
 		},
 		{
 			file:     "ownership.dx",
@@ -1451,6 +1577,14 @@ func TestPrograms(t *testing.T) {
 			t.Parallel()
 			if tc.libcrypto && !haveLibcrypto(t) {
 				t.Skip("the program binds libcrypto and this machine has none to link")
+			}
+			if tc.gtk {
+				if exec.Command("pkg-config", "--exists", "gtk4").Run() != nil {
+					t.Skip("the program imports gtk/gtk.h, and pkg-config knows no gtk4 here")
+				}
+				if os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "" {
+					t.Skip("the program opens a window, and there is no display (run it under xvfb-run)")
+				}
 			}
 			if tc.vulkan && !haveLibrary(t, "vulkan") {
 				t.Skip("the program imports gpu, which links the Vulkan loader, and this machine has none")
@@ -1588,6 +1722,17 @@ func TestSeparateCompilation(t *testing.T) {
 	}
 }
 
+// llamaWant and llamaQ8Want are what examples/llama prints for
+// llamaPrompt over the tiny model of llamaGGUF, in F32 and in Q8_0
+// (TestLlama, docs/tensors.md step 7).
+const llamaWant = "prompt: 293 116 257 273 264 265 264 32 262 258 277 264 44 286 32 275 39 115 32 52 50\n" +
+	"tokens: 34 218 255 44 205 77 127 119 279 110 234 191 78 255 44 42\n" +
+	`text: "\xda\xff,\xcdM\x7fw in\xea\xbfN\xff,*` + "\n"
+
+const llamaQ8Want = "prompt: 293 116 257 273 264 265 264 32 262 258 277 264 44 286 32 275 39 115 32 52 50\n" +
+	"tokens: 34 218 255 44 205 149 278 284 35 226 279 39 10 77 174 70\n" +
+	`text: "\xda\xff,\xcd\x95ou h#\xe2 i'\nM\xaeF` + "\n"
+
 // clangPath is the clang that compiles IR: $DEOX_CLANG, else clang.
 func clangPath() string {
 	if c := os.Getenv("DEOX_CLANG"); c != "" {
@@ -1622,8 +1767,16 @@ func compileLLVM(t *testing.T, c, ll string, libs ...string) string {
 		// Where OpenSSL is when the system keeps none (macOS), as
 		// compileC and the driver look for it.
 		args = append(args, target.HostLibraryFlags(libs)...)
-		for _, l := range libs {
-			args = append(args, "-l"+l)
+		// pkg-config's and frameworks' lines as compileC passes them.
+		pkgCFlags, linkArgs, err := target.LinkFlags(libs)
+		if err != nil {
+			return err.Error()
+		}
+		args = append(args, pkgCFlags...)
+		for _, a := range linkArgs {
+			if a != "-lm" {
+				args = append(args, a)
+			}
 		}
 		if out, err := exec.Command("cc", args...).CombinedOutput(); err != nil {
 			return fmt.Sprintf("cc: %v\n%s\n--- generated C ---\n%s", err, out, c)
@@ -1653,6 +1806,8 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../../bench/mandelbrot/deox/mandelbrot.dx", args: []string{"120"}, must: true},
 		{file: "../../bench/nbody/deox/nbody.dx", args: []string{"2000"}, must: true},
 		{file: "../../bench/crypto/deox/crypto.dx", args: []string{"check"}, must: true},
+		{file: "../../bench/dot/deox/dot.dx", args: []string{"50"}, must: true},
+		{file: "../../bench/dot/simd/dot.dx", args: []string{"50"}, must: true},
 		{file: "../../examples/wordcount.dx", args: []string{"a", "b", "missing"}, files: map[string]string{"a": "one two three\n", "b": "four\n"}, must: true},
 		{file: "../checker/testdata/ok/basics.dx", must: true},
 		{file: "../checker/testdata/ok/opborrows.dx", must: true},
@@ -1679,6 +1834,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/bitstrap.dx", args: []string{"below"}, must: true},
 		{file: "../checker/testdata/ok/bitstrap.dx", args: []string{"literal"}, must: true},
 		{file: "../checker/testdata/ok/wire.dx", must: true},
+		{file: "../checker/testdata/ok/mmio.dx", must: true},
 		{file: "../checker/testdata/ok/units.dx", must: true},
 		{file: "../checker/testdata/ok/rescale.dx", must: true},
 		{file: "../checker/testdata/ok/rescale.dx", args: []string{"overflow"}, must: true},
@@ -1689,10 +1845,18 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "testdata/inlineasm.dx", must: true},
 		{file: "testdata/clones.dx", must: true},
 		{file: "../checker/testdata/ok/half.dx", must: true},
+		{file: "../checker/testdata/ok/simdhalf.dx", must: true},
+		{file: "../checker/testdata/ok/halfparse.dx", must: true},
 		{file: "../checker/testdata/ok/floatbits.dx", must: true},
 		{file: "../checker/testdata/ok/evalorder2.dx", must: true},
 		{file: "../checker/testdata/ok/mathsame.dx", must: true},
 		{file: "../checker/testdata/ok/evalsame.dx", must: true},
+		{file: "../checker/testdata/ok/evalheap.dx", must: true},
+		{file: "../checker/testdata/ok/evalreflect.dx", must: true},
+		{file: "../checker/testdata/ok/evalpeg.dx", must: true},
+		{file: "../checker/testdata/ok/constlen.dx", must: true},
+		{file: "../checker/testdata/ok/literalvalues.dx", must: true},
+		{file: "../checker/testdata/ok/literaloperands.dx", must: true},
 		{file: "../checker/testdata/ok/memops.dx", must: true},
 		{file: "../checker/testdata/ok/layout.dx", must: true},
 		{file: "../checker/testdata/ok/exittemps.dx", must: true},
@@ -1770,6 +1934,8 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/webstack.dx", must: true},
 		{file: "../../examples/lisp.dx", must: true},
 		{file: "../../examples/callbacks.dx", must: true},
+		{file: "../checker/testdata/ok/fnalias.dx", must: true},
+		{file: "../checker/testdata/ok/fnptreffects.dx", must: true},
 		{file: "../../examples/ffi.dx", must: true},
 		{file: "../../examples/kv.dx", lines: 2, must: true},
 		{file: "../../examples/mk.dx", args: []string{"selftest"}, must: true},
@@ -1809,11 +1975,13 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../../examples/calc.dx", args: []string{"selftest"}, must: true},
 		{file: "../../examples/csv.dx", args: []string{"selftest"}, must: true},
 		{file: "../../examples/tpl.dx", args: []string{"selftest"}, must: true},
+		{file: "../../examples/mini.dx", must: true},
 		{file: "../../examples/chat.dx", args: []string{"selftest"}, must: true},
 		{file: "../../examples/pipe.dx", args: []string{"selftest"}, must: true},
 		{file: "../../examples/fetch.dx", args: []string{"selftest"}, must: true},
 		{file: "../../examples/lru.dx", args: []string{"selftest"}, must: true},
 		{file: "../../examples/sim.dx", args: []string{"selftest"}, must: true},
+		{file: "../../examples/orbit.dx", args: []string{"selftest"}, must: true},
 		{file: "../../examples/big.dx", args: []string{"selftest"}, must: true},
 		{file: "../../examples/tar.dx", args: []string{"selftest"}, must: true},
 		{file: "../../examples/asm.dx", args: []string{"selftest"}, must: true},
@@ -2025,8 +2193,11 @@ func TestNopanicStack(t *testing.T) {
 	if b := body(c, "_huge_np("); !strings.Contains(b, "_fold_np(") {
 		t.Errorf("C: huge does not call fold's body directly:\n%s", b)
 	}
-	if b := body(c, "_mix_np("); !strings.Contains(b, "_Biquad_m_run_np(") {
-		t.Errorf("C: mix does not call run's body directly:\n%s", b)
+	if b := body(c, "_mix_np("); !strings.Contains(b, "_Biquad_m_run_np(") || !strings.Contains(b, "_pick__f32_np(") {
+		t.Errorf("C: mix does not call the bodies of run and of pick's instance directly:\n%s", b)
+	}
+	if b := body(c, "_pick__f32_np("); strings.Contains(b, "DX_STACK_CHECK") {
+		t.Errorf("C: the instance of pick checks the stack:\n%s", b)
 	}
 	run("C", compileC(t, c, Links(info)...))
 

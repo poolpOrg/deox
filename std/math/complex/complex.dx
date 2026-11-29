@@ -2,16 +2,22 @@
 // imaginary part.
 //
 //   let z = complex.of(1.0, 2.0)
-//   let w = z * z + complex.Complex[f64].one()      // -2+4i
+//   let w = z * z + 1                               // -2+4i
 //   print(f"{w} {w.conj()} {w * 0.5}")              // -2+4i -2-4i -1+2i
 //   let g = complex.of(3, 4) * complex.of(3, -4)    // 25+0i, a Gaussian integer
+//   let r: complex.Complex[f64] = 2.5               // 2.5+0i
 //
+// A real literal is a Complex where one is wanted, and beside one in
+// an operator, converted when the program is built: exact over an
+// integer part type, which refuses a fraction, and the nearest double
+// over f64.
 // A Complex is a value with two public fields, re and im, and no
 // invariant to keep. `+`, `-`, `*`, `/` and unary `-` are its
 // operations, through add, sub, mul, div and neg; `z * k`, `k * z` and
 // `z / k`, with k of the part type, scale both parts, through scale
-// and unscale. `==` compares the parts, so over floats a number that
-// holds a NaN is not equal to itself, as in IEEE 754.
+// and unscale; `z ** n`, with n a u64, is pow. `==` compares the
+// parts, so over floats a number that holds a NaN is not equal to
+// itself, as in IEEE 754.
 //
 // The parts are of any numeric type: Complex[f64] and Complex[f32] for
 // computing, Complex[int] for the Gaussian integers. Each operation is
@@ -31,8 +37,9 @@
 // is_inf and is_finite. They follow C99 Annex G at the infinities, at
 // the NaNs and on the branch cuts, where the sign of a zero part says
 // which side of the cut is meant, and are within two units in the
-// last place of Python's.
+// last place of Python's, three for tan and tanh.
 
+import "literal"
 import "strings"
 
 /// A complex number re + im·i, with parts of the number type T.
@@ -57,6 +64,57 @@ pub fn Complex[T].zero() -> Complex[T] {
 pub fn Complex[T].one() -> Complex[T] {
     let one: T = 1
     return Complex[T]{ re: one, im: T() }
+}
+
+/// Why a literal is not a Complex[T]: a real constant T does not hold.
+pub enum LiteralError {
+    /// A constant with a fraction, for a Complex over an integer type.
+    Fraction
+    /// A constant beyond what the conversion reads: more than 38
+    /// digits for an integer part, or beyond f64.
+    Range
+}
+
+/// What the compiler says of a literal Complex[T] refuses.
+pub fn (e: LiteralError) message() -> string {
+    return match e {
+        Fraction => "a Complex over an integer type has integer parts: write the constant without a fraction, or use a float part type"
+        Range    => "the constant is beyond what a Complex holds: an integer part reads at most 38 digits, and a float part at most f64's range"
+    }
+}
+
+/// A literal of a Complex, a real constant where one is wanted: `let
+/// z: Complex[f64] = 2.5` is 2.5+0i, and `z + 1` and `z == 0` read as
+/// written (docs/literals.md). The compiler calls this when the program
+/// is built. Over an integer type the constant is exact and has no
+/// fraction; over f64 it is the double nearest it, as `let x: f64 =
+/// 2.5` is, and over f32 that double rounded to f32.
+pub fn Complex[T].from_literal(lit: literal.Decimal) -> Result[Complex[T], LiteralError] {
+    let one: T = 1
+    let two: T = 2
+    if one / two != T() {
+        // A float: the nearest double, then the part type.
+        let text = if lit.neg { f"-{lit.digits}e-{lit.scale}" } else { f"{lit.digits}e-{lit.scale}" }
+        let x = strings.parse_float(text) or return Err(Range)
+        return Ok(Complex[T]{ re: x as T, im: T() })
+    }
+    let n = lit.digits.len()
+    let whole = if lit.scale as size >= n { 0 } else { n - lit.scale as size }
+    let mut v: i128 = 0
+    for i in 0..n {
+        let d = (lit.digits[i] - '0') as i128
+        if i >= whole {
+            if d != 0 { return Err(Fraction) }
+            continue
+        }
+        if v > (i128.max - d) / 10 { return Err(Range) }
+        v = v * 10 + d
+    }
+    if lit.neg { v = -v }
+    // A generic body has no saturate on T to test the fit with: a
+    // constant beyond T traps here, and the compiler reports the trap
+    // at the literal.
+    return Ok(Complex[T]{ re: v as T, im: T() })
 }
 
 /// The sum, a + b.
@@ -109,6 +167,25 @@ pub fn (a: Complex[T]) scale(k: T) -> Complex[T] {
 /// parts truncate, and a zero k traps.
 pub fn (a: Complex[T]) unscale(k: T) -> Complex[T] {
     return Complex[T]{ re: a.re / k, im: a.im / k }
+}
+
+/// a to the n, which is `a ** n`: products by squaring, so exact over
+/// the integers, where it traps as `*` does, and a ** 0 is one. For a
+/// complex exponent, complex.pow over the floats.
+pub fn (a: Complex[T]) pow(n: u64) -> Complex[T] {
+    let mut acc = Complex[T].one()
+    let mut base = a
+    let mut e = n
+    while e > 0 {
+        if e & 1 == 1 {
+            acc = acc.mul(base)
+        }
+        e >>= 1
+        if e > 0 {
+            base = base.mul(base)
+        }
+    }
+    return acc
 }
 
 /// The text: "1+2i", "1-2i", "0+0i", the parts as an f-string writes

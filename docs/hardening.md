@@ -1,9 +1,10 @@
 # Hardened builds: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 and 2 are done: a
+Status: a sketch, being built step by step. Steps 1 to 3 are done: a
 program is built with stack canaries, landing pads for indirect
 branches and, on the ELF systems, as a PIE with full RELRO, whatever
-the C compiler defaults to; their *Done* paragraphs say how each is
+the C compiler defaults to, and the runtime is checked for what
+OpenBSD kills a process for; their *Done* paragraphs say how each is
 tested. The rest is not built. It is
 written to find out which of the exploit mitigations OpenBSD built
 into its compiler, linker and loader fit deox, what each costs, and
@@ -451,6 +452,21 @@ Each step stands alone, with its own test:
    and arm64 checked for no `PT_OPENBSD_NOBTCFI` and no
    `PT_OPENBSD_WXNEEDED`. Running there waits on the open question of
    an OpenBSD runner.
+
+   *Done,* from the source, for want of a sysroot as much as of a
+   runner: no CI job has OpenBSD's headers and libraries, so the cross
+   build cannot be linked and its segments read. What decides those
+   segments is deox's own: `TestOpenBSDFlags` (internal/target) checks
+   that nothing deox gives the compiler or the linker for OpenBSD amd64
+   and arm64 is `nobtcfi`, `wxneeded`, `execstack` or turns the landing
+   pads off; and `TestRuntimeOpenBSDGuards` (internal/cgen) reads the
+   runtime and fails on a `syscall(` outside a preprocessor branch for
+   Linux, where pinsyscalls would kill the process, and on any
+   `PROT_EXEC`, which W^X refuses. Execute-only text needs nothing
+   more: the runtime reads its executable from the file, not from its
+   text, and the LLVM backend's IR gets clang's `"no-jump-tables"` for
+   OpenBSD amd64 from the probe of step 2. Running a program there still
+   waits on the open question of an OpenBSD runner.
 4. **`-sandbox` on OpenBSD.** The table above in cmd/deox or
    internal/cgen, from `Info.Caps` of `main`; a refusal, with the
    chain, when `main` reaches `ffi` outside std. Tests: the promises

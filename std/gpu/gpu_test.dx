@@ -3,6 +3,7 @@
 // each error. The tests need a Vulkan loader and a driver.
 
 import "io"
+import "math"
 import "os"
 import "os/process"
 import "strings"
@@ -305,7 +306,37 @@ fn message[T](r: Result[T, Error]) -> string {
     let gx = dev.upload(x[..])?
     let mut gy = dev.zeroed[f32](1)?
     let r = dev.run(halve, 1, gx, &gy)
-    assert(message(r) == "gpu: a kernel of f32 does not run on a GPU yet (docs/gpu.md, step 5): run it on gpu.cpu()", message(r))
+    assert(strings.starts_with(message(r), "gpu: a kernel on floats runs on a device opened with gpu.open_flushing()"), message(r))
+    let fd = open_flushing()?
+    let fx = fd.upload(x[..])?
+    let mut fy = fd.zeroed[f32](1)?
+    let ok = fd.run(halve, 1, fx, &fy)
+    assert(message(ok) == "ok" && (fy.read()?)[0] == 0.5, message(ok))
+    return Ok
+}
+
+@kernel fn quick(i: size, xs: []f64, ys: mut []f64) {
+    if i >= xs.len() || i >= ys.len() { return }
+    ys[i] = fast_div(xs[i], 3.0) + fast_sqrt(xs[i]) - xs[i] / 3.0
+}
+
+@test fn the_fast_forms_are_near_the_exact_ones() -> Result[(), Error] {
+    assert(fast_div(1.0, 4.0) == 0.25 && fast_sqrt(2.25 as f32) == 1.5, "on the processor, the hardware's")
+    let dev = open_flushing()?
+    if !dev.core.float64 {
+        // Metal, under MoltenVK, has no f64 (docs/gpu.md, step 8).
+        return Ok
+    }
+    let mut x = List[f64]()
+    for k in 1..200 { x.push(k as f64 * 0.37) }
+    let gx = dev.upload(x[..])?
+    let mut gy = dev.zeroed[f64](x.len())?
+    dev.run(quick, x.len(), gx, &gy)?
+    let got = gy.read()?
+    for k in 0..x.len() {
+        let want = math.sqrt(x[k])
+        assert(got[k] > want * 0.999999 && got[k] < want * 1.000001, f"{x[k]}: {got[k]}, near {want}")
+    }
     return Ok
 }
 
@@ -325,6 +356,50 @@ fn message[T](r: Result[T, Error]) -> string {
     for k in 0..got.len() {
         let want = if k < 129 { x[k] * 7 } else { 0 }
         assert(got[k] == want, f"element {k}: {got[k]}, not {want}")
+    }
+    return Ok
+}
+
+@kernel fn mul_add(i: size, xs: []f32, ys: []f32, zs: []f32, out: mut []f32) {
+    if i >= out.len() { return }
+    out[i] = xs[i] * ys[i] + zs[i]
+}
+
+// a * b + c rounds twice on the device, as SPEC 4.3 says: a fused
+// multiply-add would round once, and the first triple tells them apart,
+// 0 unfused and 2^-24 fused. The others are pseudo-random, each the
+// same as on the processor, bit for bit. What a translation to another
+// shading language (MoltenVK's to Metal) must keep (docs/gpu.md, step 8).
+@test fn a_float_kernel_rounds_each_operation() -> Result[(), Error] {
+    let near = f32.from_bits(0x3F80_0800)  // 1 + 2^-12
+    let mut xs = List[f32]()
+    let mut ys = List[f32]()
+    let mut zs = List[f32]()
+    xs.push(near)
+    ys.push(near)
+    zs.push(-f32.from_bits(0x3F80_1000))  // -(1 + 2^-11)
+    let mut s: u64 = 7
+    for _ in 0..4096 {
+        s = u64.wrapping_add(u64.wrapping_mul(s, 6364136223846793005), 1442695040888963407)
+        xs.push(((s >> 40) % 20001) as f32 / 1000.0 - 10.0)
+        s = u64.wrapping_add(u64.wrapping_mul(s, 6364136223846793005), 1442695040888963407)
+        ys.push(((s >> 40) % 20001) as f32 / 977.0 - 10.0)
+        s = u64.wrapping_add(u64.wrapping_mul(s, 6364136223846793005), 1442695040888963407)
+        zs.push(((s >> 40) % 20001) as f32 / 1013.0 - 10.0)
+    }
+    let mut got = List[List[f32]]()
+    for dev in [cpu(), open_flushing()?] {
+        let bx = dev.upload(xs[..])?
+        let by = dev.upload(ys[..])?
+        let bz = dev.upload(zs[..])?
+        let mut out = dev.zeroed[f32](xs.len())?
+        dev.run(mul_add, xs.len(), bx, by, bz, &out)?
+        got.push(out.read()?)
+    }
+    assert(got[0][0] == 0.0, f"the processor fused: {got[0][0]}")
+    assert(f32.to_bits(got[1][0]) == f32.to_bits(got[0][0]), f"the device fused a * b + c: {got[1][0]}, not 0")
+    for k in 0..xs.len() {
+        assert(f32.to_bits(got[0][k]) == f32.to_bits(got[1][k]), f"{xs[k]} * {ys[k]} + {zs[k]}: {got[1][k]} on the device, {got[0][k]} on the processor")
     }
     return Ok
 }

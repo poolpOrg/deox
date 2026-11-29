@@ -57,11 +57,13 @@ static double any_double(void) {
 	return d;
 }
 
-/* The runtime's text for spec, against snprintf's for its format. */
+/* The runtime's text for spec, against snprintf's for its format but
+ * for a NaN, which is "nan" whatever its sign. */
 static int bad;
 static void fmt_one(double v, const char *spec, const char *cfmt) {
 	char want[1600];
-	snprintf(want, sizeof want, cfmt, v);
+	if (v != v) strcpy(want, "nan");
+	else snprintf(want, sizeof want, cfmt, v);
 	dxt_sb sb = { 0, 0, 0 };
 	if (spec == NULL) dx_sb_push_f64(&sb, v);
 	else dx_sb_push_fmt_f64(&sb, v, spec, strlen(spec));
@@ -307,7 +309,7 @@ func TestFreestandingMath(t *testing.T) {
 	// The same without __int128, which a 32-bit target's compiler does
 	// not have (docs/targets.md, step 5): fma and the float parser
 	// compute in two words either way, and must give the same bits.
-	noArgs := append([]string{"-DDX_NO_INT128", "-D__int128=dx_no_int128"}, args...)
+	noArgs := append(append([]string(nil), no128Flags...), args...)
 	for i, a := range noArgs {
 		if a == filepath.Join(dir, "rt.o") {
 			noArgs[i] = filepath.Join(dir, "rt-no128.o")

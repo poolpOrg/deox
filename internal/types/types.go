@@ -123,6 +123,26 @@ type Array struct {
 	Len      int64
 	LenParam *TypeParam
 	Elem     Type
+	// Pending is set while the length is a const not yet computed
+	// (docs/consteval.md, step 6): Len is 0 until it is, and the
+	// checker then sets the Len of every array the record holds.
+	Pending *PendingLen
+}
+
+// PendingLen is an array length named by a const that the checker
+// computes once the declarations it reads are typed: the arrays of
+// that length made meanwhile, copies included.
+type PendingLen struct {
+	Name   string
+	Arrays []*Array
+}
+
+// Resolve gives every array of the record its length.
+func (p *PendingLen) Resolve(n int64) {
+	for _, a := range p.Arrays {
+		a.Len, a.Pending = n, nil
+	}
+	p.Arrays = nil
 }
 
 // Slice is `[]T`: a borrow of contiguous elements.
@@ -178,6 +198,10 @@ type Param struct {
 	// value is called with every argument, the variadic part as a slice.
 	Variadic bool
 	Default  *Func
+	// Shared marks a kernel's workgroup memory, tile: shared [N]T
+	// (docs/gpu.md): Mode is Mut, and gpu.Device.run takes no argument
+	// for it. It is not part of the function's type either.
+	Shared bool
 }
 
 // Signature is a function type. It is also the type of function values;
@@ -194,11 +218,39 @@ type Signature struct {
 	// its mut receiver, which the backends return as its address.
 	ResultMut bool
 	From      string
+	// Effects, on a C function pointer type, are the checked effects
+	// its declaration promises a call of it keeps (`@noblock extern
+	// "c" fn(...)`), as the checker's Effect bits; part of identity.
+	Effects uint8
 	// Plain marks the type of a value with no environment: a named
 	// function, or a closure without captures. Such a value is
 	// shareable and copyable; the flag never appears in written types
 	// and does not take part in identity.
 	Plain bool
+}
+
+// EffectsString spells the effects of a C function pointer type as
+// they are written before it, each followed by a space, leaving out
+// those another implies: @realtime implies @nopanic and @noblock, and
+// @nopanic implies @noalloc. The bits are the checker's Effect.
+func EffectsString(e uint8) string {
+	const noBlock, noAlloc, noPanic, realtime = 1, 2, 4, 8
+	var sb strings.Builder
+	if e&realtime != 0 {
+		sb.WriteString("@realtime ")
+		e &^= noBlock | noPanic | noAlloc
+	}
+	if e&noPanic != 0 {
+		sb.WriteString("@nopanic ")
+		e &^= noAlloc
+	}
+	if e&noAlloc != 0 {
+		sb.WriteString("@noalloc ")
+	}
+	if e&noBlock != 0 {
+		sb.WriteString("@noblock ")
+	}
+	return sb.String()
 }
 
 // AsPlain is the signature marked Plain.
@@ -250,6 +302,17 @@ type Variant struct {
 	Name   string
 	Index  int
 	Fields []*Field
+	Tags   []Tag // @tag(KEY, VALUE) before the variant, in the order written
+}
+
+// Tag returns the value of the variant's tag key, if it has one.
+func (v *Variant) Tag(key string) (string, bool) {
+	for _, t := range v.Tags {
+		if t.Key == key {
+			return t.Value, true
+		}
+	}
+	return "", false
 }
 
 // Enum is the underlying type of an enum declaration.
@@ -269,6 +332,11 @@ func (e *Enum) Lookup(name string) *Variant {
 type Method struct {
 	Name string
 	Sig  *Signature
+	// Effects are the checked effects the interface declares on the
+	// method (docs/effects.md), as the checker's bits: a call through
+	// the interface keeps them, and every type that satisfies the
+	// interface must keep them in its method.
+	Effects uint8
 }
 
 // Interface is the underlying type of an interface declaration. Marker
@@ -387,7 +455,10 @@ type Named struct {
 	Bits *BitsLayout
 	// Wire is the byte form of a @wire struct, nil for any other type
 	// (wire.go).
-	Wire      *WireLayout
+	Wire *WireLayout
+	// Mmio is the register map of an @mmio struct, nil for any other
+	// type (mmio.go).
+	Mmio      *MmioLayout
 	instances map[string]*Named
 	assoc     map[string]Type
 	assocFns  map[string]*Func // functions declared on the type: T.name(...)
@@ -512,6 +583,9 @@ func (t *Array) String() string {
 	if t.LenParam != nil {
 		return fmt.Sprintf("[%s]%s", t.LenParam.Name, t.Elem)
 	}
+	if t.Pending != nil {
+		return fmt.Sprintf("[%s]%s", t.Pending.Name, t.Elem)
+	}
 	return fmt.Sprintf("[%d]%s", t.Len, t.Elem)
 }
 func (t *Slice) String() string { return "[]" + t.Elem.String() }
@@ -540,6 +614,7 @@ func (t *Ptr) String() string {
 }
 func (t *Signature) String() string {
 	var sb strings.Builder
+	sb.WriteString(EffectsString(t.Effects))
 	if t.Extern != "" {
 		fmt.Fprintf(&sb, "extern %q ", t.Extern)
 	}
@@ -634,6 +709,9 @@ func keyString(t Type, units bool) string {
 		if x.LenParam != nil {
 			return "[" + keyString(x.LenParam, units) + "]" + keyString(x.Elem, units)
 		}
+		if x.Pending != nil {
+			return fmt.Sprintf("[%p]%s", x.Pending, keyString(x.Elem, units))
+		}
 		return fmt.Sprintf("[%d]%s", x.Len, keyString(x.Elem, units))
 	case *Slice:
 		return "[]" + keyString(x.Elem, units)
@@ -658,6 +736,9 @@ func keyString(t Type, units bool) string {
 		return "*" + keyString(x.Elem, units)
 	case *Signature:
 		var sb strings.Builder
+		if x.Effects != 0 {
+			fmt.Fprintf(&sb, "eff%d.", x.Effects)
+		}
 		if x.Extern != "" {
 			sb.WriteString("extern." + x.Extern + ".")
 		}
@@ -738,7 +819,7 @@ func Identical(a, b Type) bool {
 		return true
 	case *Array:
 		y, ok := b.(*Array)
-		return ok && x.Len == y.Len && x.LenParam == y.LenParam && Identical(x.Elem, y.Elem)
+		return ok && x.Len == y.Len && x.LenParam == y.LenParam && x.Pending == y.Pending && Identical(x.Elem, y.Elem)
 	case *Slice:
 		y, ok := b.(*Slice)
 		return ok && Identical(x.Elem, y.Elem)
@@ -767,7 +848,7 @@ func Identical(a, b Type) bool {
 		return ok && x.Mut == y.Mut && x.Arena == y.Arena && Identical(x.Elem, y.Elem)
 	case *Signature:
 		y, ok := b.(*Signature)
-		if !ok || len(x.Params) != len(y.Params) || x.ResultBorrow != y.ResultBorrow || x.ResultMut != y.ResultMut || x.Extern != y.Extern || x.Variadic != y.Variadic {
+		if !ok || len(x.Params) != len(y.Params) || x.ResultBorrow != y.ResultBorrow || x.ResultMut != y.ResultMut || x.Extern != y.Extern || x.Variadic != y.Variadic || x.Effects != y.Effects {
 			return false
 		}
 		for i := range x.Params {
@@ -870,7 +951,11 @@ func Subst(t Type, m map[*TypeParam]Type) Type {
 				}
 			}
 		}
-		return &Array{Len: x.Len, LenParam: x.LenParam, Elem: Subst(x.Elem, m)}
+		a := &Array{Len: x.Len, LenParam: x.LenParam, Elem: Subst(x.Elem, m), Pending: x.Pending}
+		if a.Pending != nil {
+			a.Pending.Arrays = append(a.Pending.Arrays, a)
+		}
+		return a
 	case *Slice:
 		return &Slice{Elem: Subst(x.Elem, m)}
 	case *Tuple:
@@ -891,7 +976,7 @@ func Subst(t Type, m map[*TypeParam]Type) Type {
 	case *Ptr:
 		return &Ptr{Mut: x.Mut, Arena: x.Arena, Elem: Subst(x.Elem, m)}
 	case *Signature:
-		s := &Signature{Extern: x.Extern, TypeParams: x.TypeParams, ResultBorrow: x.ResultBorrow, ResultMut: x.ResultMut, From: x.From, Variadic: x.Variadic, Plain: x.Plain}
+		s := &Signature{Extern: x.Extern, Effects: x.Effects, TypeParams: x.TypeParams, ResultBorrow: x.ResultBorrow, ResultMut: x.ResultMut, From: x.From, Variadic: x.Variadic, Plain: x.Plain}
 		if x.Recv != nil {
 			s.Recv = &Param{Name: x.Recv.Name, Mode: x.Recv.Mode, Type: Subst(x.Recv.Type, m)}
 		}
@@ -911,7 +996,7 @@ func Subst(t Type, m map[*TypeParam]Type) Type {
 	case *Enum:
 		en := &Enum{}
 		for _, v := range x.Variants {
-			nv := &Variant{Name: v.Name, Index: v.Index}
+			nv := &Variant{Name: v.Name, Index: v.Index, Tags: v.Tags}
 			for _, f := range v.Fields {
 				nv.Fields = append(nv.Fields, &Field{Name: f.Name, Pub: f.Pub, Type: Subst(f.Type, m), Tags: f.Tags})
 			}
@@ -1630,9 +1715,18 @@ func MarkerImplies(has, want string) bool {
 		return want == "numeric" || want == "ring"
 	case "field":
 		return want == "field" || want == "ring"
+	case "realtime":
+		// The checked effects (docs/effects.md): @realtime keeps the
+		// three others, @nopanic keeps @noalloc.
+		return want == "realtime" || want == "nopanic" || want == "noalloc" || want == "noblock"
+	case "nopanic":
+		return want == "nopanic" || want == "noalloc"
 	}
 	return has == want
 }
+
+// HasMarker reports whether the bounds of tp give it the marker.
+func HasMarker(tp *TypeParam, marker string) bool { return hasMarker(tp, marker) }
 
 // IsRingParam reports whether t is a type parameter whose bounds give it
 // the ring operators, + - * and unary -, and T.zero() and T.one();

@@ -1131,6 +1131,9 @@ pub fn (c: Conn) cipher() -> string {
 /// "x25519" and "secp384r1" for the classic groups. "" before the
 /// handshake, or when the key exchange had no group.
 pub fn (c: Conn) group() -> string {
+    // OpenSSL 3.0 reads the session's group, and there is no session
+    // before a handshake.
+    if !c.shaken { return "" }
     unsafe {
         let id = SSL_ctrl(c.ssl.raw, ssl_ctrl_get_negotiated_group as ffi.c_int, 0 as ffi.c_long, nil)
         if id <= 0 as ffi.c_long { return "" }

@@ -2,6 +2,7 @@ package checker
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/poolpOrg/deox/internal/ast"
@@ -66,9 +67,10 @@ var effectAttrs = map[string]int{
 	"realtime": 0,
 }
 
-// declaredEffects is what a declaration's attributes promise:
-// @nopanic promises @noalloc too, and @realtime all three.
-func declaredEffects(attrs []*ast.Attr) Effect {
+// DeclaredEffects is what a declaration's attributes promise, which
+// the sanitizer of `deox test -effects` holds the function to at run
+// time: @nopanic promises @noalloc too, and @realtime all three.
+func DeclaredEffects(attrs []*ast.Attr) Effect {
 	var e Effect
 	for _, ce := range checked {
 		if hasAttr(attrs, ce.attr) {
@@ -108,7 +110,11 @@ type effectEdge struct {
 
 // effectFunc is what the pass knows of one function of the package.
 type effectFunc struct {
-	fd    *funcDecl
+	fd *funcDecl
+	// lit is the closure this is, when it is one: its own reach, which
+	// a value passed for a bounded fn parameter is held to (step 6).
+	// fd is then the function it is written in.
+	lit   *ast.FuncLit
 	edges []effectEdge
 	// outside are the functions with a body of other packages it calls.
 	outside []*types.Func
@@ -121,23 +127,44 @@ type effectsPass struct {
 	p     *pkg
 	funcs map[*types.Func]*effectFunc
 	drops map[types.Type][]*types.Func
+	// closures are the package's closures, inferred as functions are;
+	// insts and convs the instances and the conversions to interfaces
+	// to check once the effects are known (fneffects.go).
+	closures map[*ast.FuncLit]*effectFunc
+	insts    []instantiation
+	convs    []conversion
 }
+
+// body is what the function or the closure runs.
+func (ef *effectFunc) body() any {
+	if ef.lit != nil {
+		if ef.lit.Body != nil {
+			return ef.lit.Body
+		}
+		return ef.lit.Expr
+	}
+	return ef.fd.decl.Body
+}
+
+// fileOf is the file the function or the closure is written in.
+func (ef *effectFunc) fileOf() string { return ef.fd.file }
 
 // checkEffects infers the effects of the package's functions once their
 // bodies are checked, records them in Info.Effects, and refuses each
 // function whose attributes promise what its reach does not keep.
 func (c *Checker) checkEffects(p *pkg) {
-	e := &effectsPass{c: c, p: p, funcs: map[*types.Func]*effectFunc{}, drops: map[types.Type][]*types.Func{}}
+	e := &effectsPass{c: c, p: p, funcs: map[*types.Func]*effectFunc{}, drops: map[types.Type][]*types.Func{}, closures: map[*ast.FuncLit]*effectFunc{}}
 	var order []*effectFunc
 	for _, fd := range append(append([]*funcDecl{}, p.funcs...), p.defaults...) {
 		if fd.obj == nil || fd.decl == nil {
 			continue
 		}
 		c.file = fd.file
+		c.info.FuncFiles[fd.obj] = fd.file
 		c.checkEffectAttrs(fd.decl.Attrs)
 		if fd.decl.Body == nil {
 			// A builtin, a C function: its declaration is trusted.
-			c.info.Effects[fd.obj] |= declaredEffects(fd.decl.Attrs)
+			c.info.Effects[fd.obj] |= DeclaredEffects(fd.decl.Attrs)
 			continue
 		}
 		ef := &effectFunc{fd: fd, keeps: allChecked}
@@ -147,12 +174,16 @@ func (c *Checker) checkEffects(p *pkg) {
 		e.traps(ef)
 	}
 	e.recursion(order)
+	all := append([]*effectFunc{}, order...)
+	for _, cl := range e.closures {
+		all = append(all, cl)
+	}
 	// The greatest fixed point: every function keeps every effect until
 	// one of its own operations or one of its callees shows it does
 	// not, so that functions that call each other keep it together.
 	for changed := true; changed; {
 		changed = false
-		for _, ef := range order {
+		for _, ef := range all {
 			keeps := ef.keeps
 			for _, src := range ef.sources {
 				keeps &^= src.breaks
@@ -181,7 +212,13 @@ func (c *Checker) checkEffects(p *pkg) {
 			}
 		}
 	}
+	e.instances()
+	e.conversions()
+	e.fnPtrConversions()
 	e.noPanicReach(order)
+	for _, ef := range order {
+		c.info.EffectSteps[ef.fd.obj] = ef.steps()
+	}
 }
 
 // checkEffectAttrs checks the effect attributes written on a function
@@ -234,7 +271,7 @@ func (e *effectsPass) collect(ef *effectFunc) {
 	// value borrows without a box.
 	placed := map[ast.Expr]bool{}
 	lent := map[ast.Expr]bool{}
-	walkChildren(ef.fd.decl.Body, func(n any) bool {
+	walkChildren(ef.body(), func(n any) bool {
 		switch x := n.(type) {
 		case *ast.LetStmt:
 			placed[unparenExpr(x.Value)] = true
@@ -282,7 +319,7 @@ func (e *effectsPass) collect(ef *effectFunc) {
 		}
 		return true
 	})
-	if sig := ef.fd.obj.Sig; sig != nil {
+	if sig := ef.fd.obj.Sig; sig != nil && ef.lit == nil {
 		for i, prm := range sig.Params {
 			if prm.Mode == ast.Own && mayFree(prm.Type) && i < len(ef.fd.decl.Params) {
 				ef.release(ef.fd.decl.Params[i].At, fmt.Sprintf("owns a %s in %s, and dropping it may free it", prm.Type, prm.Name), "borrow it instead")
@@ -292,7 +329,7 @@ func (e *effectsPass) collect(ef *effectFunc) {
 	// What js.promise and std/js's run are given runs as a task of its
 	// own, as what a spawn starts does: it is not this function's reach.
 	detached := map[*ast.FuncLit]bool{}
-	walkChildren(ef.fd.decl.Body, func(n any) bool {
+	walkChildren(ef.body(), func(n any) bool {
 		if fl, ok := n.(*ast.FuncLit); ok && detached[fl] {
 			return false
 		}
@@ -323,6 +360,7 @@ func (e *effectsPass) collect(ef *effectFunc) {
 			}
 			e.opCall(ef, x)
 		case *ast.BinaryExpr:
+			e.compares(ef, x)
 			if !e.opCall(ef, x) && x.Op == token.ADD && isStringType(c.info.Types[x]) && c.info.Consts[x] == nil {
 				ef.add(x.At, NoAlloc, "concatenates strings, which allocates the result", "write into a buffer the caller gives, with copy_within or binary's put functions")
 			}
@@ -388,9 +426,22 @@ func (e *effectsPass) collect(ef *effectFunc) {
 			if ci := c.info.Closures[x]; ci != nil && ci.Escapes && len(ci.Captures) > 0 {
 				ef.add(x.At, NoAlloc, "makes a closure that outlives the call, whose captures are boxed", "pass it to a parameter that only calls it, or capture nothing")
 			}
+			if x != ef.lit && e.closures[x] == nil {
+				// Its own reach, for a bounded fn parameter it is passed
+				// to (fneffects.go).
+				cl := &effectFunc{fd: ef.fd, lit: x, keeps: allChecked}
+				e.closures[x] = cl
+				e.collect(cl)
+				e.traps(cl)
+			}
 		}
-		if x, ok := n.(ast.Expr); ok && c.info.IfaceBoxes[x] != nil && !lent[unparenExpr(x)] {
-			ef.add(x.Pos(), NoAlloc, fmt.Sprintf("moves a %s into %s, which boxes it", c.info.Types[x], c.info.IfaceBoxes[x]), "pass it to a borrowed parameter, which lends it without a box")
+		if x, ok := n.(ast.Expr); ok && c.info.IfaceBoxes[x] != nil {
+			if t := c.info.Types[x]; t != nil {
+				e.convs = append(e.convs, conversion{ef: ef, at: x.Pos(), from: t, to: c.info.IfaceBoxes[x]})
+			}
+			if !lent[unparenExpr(x)] {
+				ef.add(x.Pos(), NoAlloc, fmt.Sprintf("moves a %s into %s, which boxes it", c.info.Types[x], c.info.IfaceBoxes[x]), "pass it to a borrowed parameter, which lends it without a box")
+			}
 		}
 		// A value the function owns is dropped at the end of its scope,
 		// and its type's drop is a call the source does not show: a
@@ -446,6 +497,9 @@ func mayFree(t types.Type) bool { return mayFree1(t, map[*types.Named]bool{}) }
 
 func mayFree1(t types.Type, seen map[*types.Named]bool) bool {
 	switch x := t.(type) {
+	case *types.TypeParam:
+		// Its bound says, as T: noalloc does (fneffects.go).
+		return !types.HasMarker(x, "noalloc") && !types.IsTrivial(x)
 	case *types.Named:
 		if seen[x] {
 			return false
@@ -491,7 +545,7 @@ func (e *effectsPass) call(ef *effectFunc, x *ast.CallExpr) {
 	}
 	switch ci.Kind {
 	case CallValue:
-		ef.add(x.At, allChecked, "calls a function value, whose effects are not known", "call a named function (a function value with a declared effect is docs/effects.md step 6)")
+		e.valueCall(ef, x)
 		return
 	case CallBuiltin:
 		if ci.Builtin == "copy" && ci.Recv != nil {
@@ -513,15 +567,20 @@ func (e *effectsPass) call(ef *effectFunc, x *ast.CallExpr) {
 			}
 		}
 	}
+	e.passes(ef, x, ci)
+	if ci.Fn != nil && len(ci.Binds) > 0 {
+		for tp := range ci.Binds {
+			if markerEffects(tp) != 0 {
+				e.insts = append(e.insts, instantiation{ef: ef, call: x, ci: ci})
+				break
+			}
+		}
+	}
 	switch {
 	case ci.Static != nil:
-		ef.add(x.At, allChecked, fmt.Sprintf("calls %s.%s on a type parameter, whose effects are not declared", ci.Static.Of, ci.Static.Name), "call a named function (effects on bounds are docs/effects.md step 6)")
+		e.staticCall(ef, x, ci.Static)
 	case ci.Dynamic:
-		name := "a method"
-		if sel, ok := x.Fun.(*ast.SelectorExpr); ok {
-			name = sel.Sel
-		}
-		ef.add(x.At, allChecked, fmt.Sprintf("calls %s through an interface or a bound, whose effects are not declared", name), "call a named function (effects on interface methods are docs/effects.md step 6)")
+		e.dynamicCall(ef, x, ci)
 	case ci.Fn != nil:
 		e.callee(ef, x.At, ci.Fn, "calls %s")
 	}
@@ -543,7 +602,7 @@ func (e *effectsPass) callee(ef *effectFunc, pos token.Pos, fn *types.Func, verb
 	if fn.Decl.Body != nil {
 		ef.outside = append(ef.outside, fn)
 	}
-	declared := declaredEffects(fn.Decl.Attrs)
+	declared := DeclaredEffects(fn.Decl.Attrs)
 	called := fmt.Sprintf(verb, name)
 	for _, ce := range checked {
 		if declared&ce.eff != 0 {
@@ -565,7 +624,7 @@ func (e *effectsPass) callee(ef *effectFunc, pos token.Pos, fn *types.Func, verb
 			fix = fmt.Sprintf("declare it @%s if it returns at once", ce.attr)
 		case fn.Extern != "":
 			what = fmt.Sprintf("%s, a C function that is not declared @%s", called, ce.attr)
-			fix = fmt.Sprintf("declare it @%s if it keeps the promise (docs/effects.md step 7)", ce.attr)
+			fix = fmt.Sprintf("declare it @%s if it keeps the promise", ce.attr)
 		default:
 			pkg := "this package"
 			if fn.Pkg != nil {
@@ -707,3 +766,35 @@ func (e *effectsPass) report(ef *effectFunc, eff Effect, attr string) {
 	e.c.file = ef.fd.file
 	e.c.errorf(ef.fd.decl.At, "%s is @%s, but something it reaches breaks it", e.name(ef.fd.obj), attr)
 }
+
+// EffectStep is one thing a function's body does that an effect is
+// judged by: an operation that breaks the effects in Breaks, saying
+// what it does and what to write instead, or a call of Callee, a
+// function of the same package whose own steps say what it reaches.
+type EffectStep struct {
+	File   string
+	Pos    token.Pos
+	Breaks Effect
+	What   string
+	Fix    string
+	Callee *types.Func
+	Verb   string // for a call: how it comes about, with %s for the callee
+}
+
+// steps lists what the function does, operations and calls, in the
+// order of the source.
+func (ef *effectFunc) steps() []EffectStep {
+	var out []EffectStep
+	for _, s := range ef.sources {
+		out = append(out, EffectStep{File: ef.fd.file, Pos: s.pos, Breaks: s.breaks, What: s.what, Fix: s.fix})
+	}
+	for _, e := range ef.edges {
+		out = append(out, EffectStep{File: ef.fd.file, Pos: e.pos, Callee: e.fn, Verb: e.verb})
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Pos.Offset < out[j].Pos.Offset })
+	return out
+}
+
+// EffectNames are the attribute names of the checked effects, strongest
+// last, as deox check -why reads them.
+var EffectNames = map[string]Effect{"noblock": NoBlock, "noalloc": NoAlloc, "nopanic": NoPanic, "realtime": Realtime}

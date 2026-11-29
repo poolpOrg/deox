@@ -687,6 +687,13 @@ func (p *Parser) parseParam() *ast.Param {
 	prm.Name = p.expectIdent()
 	p.expect(token.COLON)
 	prm.Mode = p.parseMode()
+	if prm.Mode == ast.Borrow && p.is(token.IDENT) && p.tok.Lit == "shared" && p.peek(1).Kind == token.LBRACK {
+		// tile: shared [N]T, a kernel's workgroup memory: shared is a
+		// word only here, before an array type.
+		p.next()
+		prm.Mode = ast.Mut
+		prm.Shared = true
+	}
 	if p.is(token.DOTDOT) {
 		// xs: ..T, the variadic part of a function of this language.
 		p.next()
@@ -904,7 +911,14 @@ func (p *Parser) parseEnum(pos token.Pos, attrs []*ast.Attr, pub bool) *ast.Enum
 	p.expect(token.LBRACE)
 	p.skipNewlines()
 	for !p.is(token.RBRACE) && !p.is(token.EOF) {
-		v := &ast.Variant{At: p.tok.Pos}
+		var attrs []*ast.Attr
+		for p.is(token.AT) {
+			// A variant's attributes, before it on its line or on
+			// lines of their own, as a field's are.
+			attrs = append(attrs, p.parseAttrs()...)
+			p.skipNewlines()
+		}
+		v := &ast.Variant{At: p.tok.Pos, Attrs: attrs}
 		v.Name = p.expectIdent()
 		if p.got(token.LPAREN) {
 			for !p.is(token.RPAREN) {
@@ -1035,6 +1049,18 @@ func (p *Parser) parseType() ast.Type {
 		p.next()
 		mut := p.got(token.MUT)
 		return &ast.PtrType{At: pos, Mut: mut, Elem: p.parseType()}
+	case token.AT:
+		// The effects of a C function pointer type, `@noblock extern
+		// "c" fn(...)`, which a call through it keeps.
+		attrs := p.parseAttrs()
+		if !p.is(token.EXTERN) {
+			p.errorf(pos, "an attribute in a type is an effect of a C function pointer type: write it before extern \"c\" fn(...)")
+			panic(bailout{})
+		}
+		ft := p.parseType().(*ast.FuncType)
+		ft.Attrs = attrs
+		ft.At = pos
+		return ft
 	case token.EXTERN:
 		p.next()
 		abi := p.expectString()
@@ -1088,7 +1114,7 @@ func (p *Parser) parseType() ast.Type {
 // startsType reports whether a token of kind k can begin a type.
 func startsType(k token.Kind) bool {
 	switch k {
-	case token.IDENT, token.LBRACK, token.LPAREN, token.REF, token.WEAK, token.CHAN, token.MUL, token.POW, token.FN, token.EXTERN:
+	case token.IDENT, token.LBRACK, token.LPAREN, token.REF, token.WEAK, token.CHAN, token.MUL, token.POW, token.FN, token.EXTERN, token.AT:
 		return true
 	}
 	return false

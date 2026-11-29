@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -47,16 +48,25 @@ const simdWant = "[1.5, 3, 4.5, 6] true 4.5\n" +
 	"[5, 7, 32767, 3, 0, 1, 1, 100] [-5, -1, -32767, 0, 0, -32767, -1, -5] [100, 7, 1, 3, 3, 1, 7, 100] true -32662 true -32767 100\n" +
 	"240 3 -120\n"
 
+// simdHalfWant is what ok/simdhalf.dx prints: a few lanes of f16 and
+// bf16, after the random lanes agreed with their scalars.
+const simdHalfWant = "[0.0999756, 1.5, -2, inf] [inf, -2, 1.5, 0.0999756] [1.5, 0.0999756] 0.800781 [11878, 15872, 49152, 31744]\n" +
+	"[nan, nan, nan, nan] [-0, -0, -0, -0] [0.0999756, 1.5, -2, inf] true\n" +
+	"same\n"
+
 // tensorKernelsWant is what ok/tensorkernels.dx prints: checksums of
 // the bits of std/tensor's f32 and f64 kernels, which fix the order of
-// their sums (docs/tensors.md, step 4) and so are the same everywhere.
+// their sums (docs/tensors.md, step 4) and so are the same everywhere,
+// and of the f16 and bf16 ones around them (step 6).
 const tensorKernelsWant = "matmul 3x5x7: 15801413559033353050 11124528859260021459\n" +
 	"matmul 5x17x9: 5433758561079570114 5735586077352583029\n" +
 	"matmul 2x9x130: 11706094075840299965 16334182942152989472\n" +
 	"matmul 64x256x128: 10656567071985681950 11941369280436084494\n" +
 	"sum 9354104958390137991 5956443836349751799\n" +
 	"max 270.162 270.162\n" +
-	"softmax 13309197716993528234 15022700282594027528\n"
+	"softmax 13309197716993528234 15022700282594027528\n" +
+	"f16 matmul 3043192038733179840 10448547605487165848\n" +
+	"f16 to f32 9041514931657505789 12231234424695069693\n"
 
 // TestSimdLowerings builds ok/simd.dx with every C compiler there is,
 // gcc and clang where they are both installed, once as GNU C vector
@@ -66,7 +76,8 @@ const tensorKernelsWant = "matmul 3x5x7: 15801413559033353050 111245288592600214
 // for bit with each other and with the scalars. The C of the vector
 // form is checked to use vectors, and each build to be the form asked
 // for. ok/tensorkernels.dx, std/tensor's vector kernels, is built the
-// same ways and prints the same bits in each.
+// same ways and prints the same bits in each, as does ok/simdhalf.dx,
+// lanes of f16 and bf16 against their scalars (docs/f16.md, step 3).
 func TestSimdLowerings(t *testing.T) {
 	needCC(t)
 	compilers := []string{target.HostCC(target.OnPath)}
@@ -78,6 +89,7 @@ func TestSimdLowerings(t *testing.T) {
 	for _, prog := range []struct{ file, want string }{
 		{"simd.dx", simdWant},
 		{"tensorkernels.dx", tensorKernelsWant},
+		{"simdhalf.dx", simdHalfWant},
 	} {
 		src, err := os.ReadFile("../checker/testdata/ok/" + prog.file)
 		if err != nil {
@@ -289,5 +301,46 @@ func TestClonesC(t *testing.T) {
 	// takes the #else, the function as written.
 	if !strings.Contains(c, "#if DX_CPU_KERNELS && defined(__x86_64__)") {
 		t.Errorf("the copies are not kept to x86-64")
+	}
+}
+
+// TestSimdHalfInIR reads the IR of ok/simdhalf.dx (docs/f16.md, step
+// 3): its functions are the IR's, a vector of f16 widens and rounds
+// through <N x half> on arm64 and through the runtime's conversions
+// elsewhere, a vector of bf16 in integer instructions on both, and
+// LLVM's bfloat is never used.
+func TestSimdHalfInIR(t *testing.T) {
+	src, err := os.ReadFile("../checker/testdata/ok/simdhalf.dx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, arch := range []string{"arm64", "amd64"} {
+		cfg := checker.Config{StdRoot: "../../std", Target: target.Target{OS: "linux", Arch: arch}}
+		info, errs := checker.Check(cfg, "simdhalf.dx", src)
+		if len(errs) > 0 {
+			t.Fatalf("check: %v", errs[0])
+		}
+		_, ll, err := GenerateLLVM(info)
+		if err != nil {
+			t.Fatalf("%s: %v", arch, err)
+		}
+		for _, f := range []string{"f_check16", "f_checkb", "f_check32"} {
+			if !regexp.MustCompile(`(?m)^define .*@ll_dxe_main_` + f + `\(`).MatchString(ll) {
+				t.Errorf("%s: %s is not in the IR", arch, f)
+			}
+		}
+		native := strings.Contains(ll, "fpext <8 x half>") && strings.Contains(ll, "fptrunc <32 x float>")
+		if arch == "arm64" && !native {
+			t.Errorf("arm64: a Simd of f16 does not convert through <N x half>")
+		}
+		if arch == "amd64" && (native || !strings.Contains(ll, "@dxb_rt_f16_from_f32(")) {
+			t.Errorf("amd64: a Simd of f16 does not convert through the runtime")
+		}
+		if !strings.Contains(ll, "shl <16 x i32>") || !strings.Contains(ll, "fadd <16 x float>") {
+			t.Errorf("%s: a Simd of bf16 is not widened in integer instructions and added as floats", arch)
+		}
+		if strings.Contains(ll, "bfloat") {
+			t.Errorf("%s: the IR uses LLVM's bfloat", arch)
+		}
 	}
 }

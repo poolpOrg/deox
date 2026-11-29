@@ -29,7 +29,7 @@ static inline dx_int dx_rt_local_offset(dx_int secs) {
 int dx_rt_append(dx_string path, int *fd_out);
 int dx_rt_bind_udp(dx_string addr, int *fd_out);
 int dx_rt_send_to(int fd, dx_string data, dx_string addr);
-int dx_rt_recv_from(int fd, dx_size max, dx_string *out, dx_string *from);
+int dx_rt_recv_from(int fd, dx_size max, dx_string *out, dx_string *from, dx_chan *stop);
 dx_u64 dx_rt_fnv64(dx_string s);
 /* What dx_rt_spawn makes of a child's standard stream, besides a
  * descriptor of this process (>= 0), which the child is given a copy
@@ -66,6 +66,11 @@ dx_string dx_rt_random_bytes(dx_size n);
 
 /* Zeros n bytes at p; the store is never optimised away. */
 void dx_rt_wipe(void *p, dx_size n);
+/* Marks n bytes at p undefined for Valgrind's Memcheck, which then
+ * reports a branch or an address that depends on them, and defined
+ * again (std/internal/ct, docs/assurance.md). Nothing outside Valgrind. */
+void dx_rt_ct_poison(const void *p, dx_size n);
+void dx_rt_ct_unpoison(const void *p, dx_size n);
 bool dx_rt_parse_int_base(dx_string s, dx_int base, dx_int *out);
 bool dx_rt_parse_float(dx_string s, dx_f64 *out);
 int dx_rt_stat(dx_string path, bool follow, dx_size *size, bool *is_dir, bool *is_file, bool *is_link, dx_int *mtime, dx_int *mode);
@@ -112,6 +117,13 @@ dx_string dx_rt_local_addr(int fd);
 /* runtime/sim: the bounds of the simulated network's latencies, in
  * nanoseconds; nothing outside the simulator. */
 void dx_rt_sim_latency(int64_t lo, int64_t hi);
+void dx_rt_sim_net_faults(double reset, double partial_read, double loss);
+void dx_rt_sim_partition(dx_string a, dx_string b);
+void dx_rt_sim_heal(void);
+void dx_rt_sim_disk(double error, double short_write, double fsync);
+bool dx_rt_sim_buggify(void); /* false outside the simulator */
+dx_int dx_rt_sim_host_enter(dx_string name); /* returns the host to give back to _leave */
+void dx_rt_sim_host_leave(dx_int old);
 
 /* os: positioned I/O, metadata, locks, directories (deox.c keeps them in
  * one block). Each returns 0, else errno. */

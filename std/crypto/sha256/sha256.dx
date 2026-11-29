@@ -19,13 +19,14 @@
 // `sum(key + msg)` can be extended by anyone who sees the digest, which
 // is what hmac is for.
 //
-// This is portable scalar code with the 64 rounds written out and the
-// state held in locals. It uses neither the SHA extensions of the
-// processor nor SIMD, so the libraries that do are several times
-// faster. Its control flow and memory access depend on the length of
-// the input and never on its bytes: the function is additions,
-// rotations and bitwise logic on 32-bit words, with no table indexed by
-// data and no branch on data. The state is not wiped from memory.
+// On amd64 and arm64, where the CPU has SHA-256's instructions (SHA-NI,
+// ARMv8's SHA2), the blocks are compressed with them; elsewhere, and
+// under DEOX_CPU=-sha2, by portable scalar code with the 64 rounds
+// written out and the state held in locals. Both give the same digest.
+// Their control flow and memory access depend on the length of the
+// input and never on its bytes: additions, rotations and bitwise logic
+// on 32-bit words, or the instructions, with no table indexed by data
+// and no branch on data. The state is not wiped from memory.
 import "encoding/hex"
 import "io"
 
@@ -50,6 +51,7 @@ pub struct Hasher {
 }
 
 /// A fresh SHA-256 hasher.
+@realtime
 pub fn new() -> Hasher {
     return Hasher{
         h: [
@@ -64,6 +66,7 @@ pub fn new() -> Hasher {
 }
 
 /// A fresh SHA-224 hasher.
+@realtime
 pub fn new224() -> Hasher {
     return Hasher{
         h: [
@@ -86,6 +89,7 @@ pub let hash: Hasher = new()
 pub let hash224: Hasher = new224()
 
 /// The SHA-256 digest of s, as 32 raw bytes.
+@noblock
 pub fn sum(s: string) -> string {
     let mut h = new()
     h.update(s)
@@ -98,6 +102,7 @@ pub fn hex_sum(s: string) -> string {
 }
 
 /// The SHA-224 digest of s, as 28 raw bytes.
+@noblock
 pub fn sum224(s: string) -> string {
     let mut h = new224()
     h.update(s)
@@ -401,6 +406,7 @@ fn words(b: [64]u8) -> [16]u32 {
 }
 
 /// Feeds data to the hash.
+@noalloc @noblock
 pub fn (h: mut Hasher) update(data: string) {
     let n = data.len()
     h.total = u64.wrapping_add(h.total, n as u64)
@@ -412,10 +418,15 @@ pub fn (h: mut Hasher) update(data: string) {
             at += 1
         }
         if h.held < 64 { return }
-        compress(&h.h, words(h.buf))
+        compress1(&h.h, words(h.buf))
         h.held = 0
     }
-    // Whole blocks are compressed straight from data.
+    // Whole blocks are compressed straight from data, by the CPU's
+    // instructions where it has them (sha256_amd64.dx, sha256_arm64.dx).
+    let whole = (n - at) / 64
+    if whole > 0 && blocks_fast(&h.h, data, at, whole) {
+        at += 64 * whole
+    }
     while n - at >= 64 {
         let p = data[at..at + 64]
         compress(&h.h, [
@@ -447,19 +458,21 @@ pub fn (h: mut Hasher) update(data: string) {
 
 /// Feeds the bytes of an array or of a slice to the hash, as update
 /// feeds those of a string: for a digest or a key held in an array.
+@noalloc @noblock
 pub fn (h: mut Hasher) update_bytes(data: []u8) {
     h.total = u64.wrapping_add(h.total, data.len() as u64)
     for i in 0..data.len() {
         h.buf[h.held] = data[i]
         h.held += 1
         if h.held == 64 {
-            compress(&h.h, words(h.buf))
+            compress1(&h.h, words(h.buf))
             h.held = 0
         }
     }
 }
 
 /// update, as the io.Writer interface spells it.
+@noalloc @noblock
 pub fn (h: mut Hasher) write(data: string) -> Result[(), io.Error] {
     h.update(data)
     return Ok
@@ -467,6 +480,7 @@ pub fn (h: mut Hasher) write(data: string) -> Result[(), io.Error] {
 
 /// The digest of everything fed so far, as raw bytes: 32, or 28 from
 /// a SHA-224 hasher. The hasher is unchanged and can take more.
+@noblock
 pub fn (h: Hasher) sum() -> string {
     let mut d = [64]u8{}
     h.sum_into(&d)
@@ -478,6 +492,7 @@ pub fn (h: Hasher) sum() -> string {
 /// Writes the digest of everything fed so far to the front of out and
 /// leaves the rest of out as it was, allocating nothing: what a loop
 /// that hashes digests wants. The hasher is unchanged.
+@noalloc @noblock
 pub fn (h: Hasher) sum_into(out: mut [64]u8) {
     // The padding: a 1 bit, zeros, and the length in bits as 64 bits
     // at the end of a block, which is the next block when fewer than
@@ -487,12 +502,12 @@ pub fn (h: Hasher) sum_into(out: mut [64]u8) {
     block[h.held] = 0x80
     for i in h.held + 1..64 as size { block[i] = 0 }
     if h.held >= 56 {
-        compress(&st, words(block))
+        compress1(&st, words(block))
         for i in 0..56 as size { block[i] = 0 }
     }
     let bits = h.total << 3
     for i in 0..8 as size { block[56 + i] = u8.truncate(bits >> (56 - 8 * i) as u64) }
-    compress(&st, words(block))
+    compress1(&st, words(block))
     for i in 0..h.out { out[i] = u8.truncate(st[i / 4] >> (24 - 8 * (i % 4)) as u32) }
 }
 
@@ -502,12 +517,14 @@ pub fn (h: Hasher) hex_sum() -> string {
 }
 
 /// The size in bytes of the blocks this hash works on: 64.
+@realtime
 pub fn (h: Hasher) block_size() -> size {
     return block_size
 }
 
 /// The size in bytes of the digest `sum` returns: 32, or 28 from a
 /// SHA-224 hasher.
+@realtime
 pub fn (h: Hasher) digest_size() -> size {
     return h.out
 }

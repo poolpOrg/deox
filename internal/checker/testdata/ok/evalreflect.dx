@@ -1,0 +1,149 @@
+// What a parser written in deoxlang asks of the evaluator
+// (docs/parsers.md, step 3): fields and variants loops with their
+// names, tags and match type, ? and or, a match through a ref, struct
+// patterns, a panic with a computed message, and const _ as a check.
+// summary is computed by the compiler and again at run time, and main
+// prints both, which must agree.
+
+struct Point {
+    x: int
+    @tag("k", "why")
+    y: int
+    name: string
+    tags: List[string]
+    note: Option[string]
+}
+
+enum Shape {
+    Dot
+    Line(len: int)
+    Box(w: int, h: int)
+}
+
+enum Tree {
+    Leaf(int)
+    Node(left: ref Tree, right: ref Tree)
+}
+
+enum Wrapped {
+    Odd(string)
+}
+
+struct Pair {
+    a: int
+    b: string
+}
+
+fn describe[T: fields[int | string | List[string] | Option[string]]](v: T) -> string {
+    let mut b = strbuf()
+    for f in fields[T] {
+        let key = f.tag("k") or f.name
+        let text = match type f.type {
+            int            => f"{f.get(v)}"
+            string         => f.get(v).copy()
+            List[string]   => f"{f.get(v).len()} items"
+            Option[string] => match f.get(v) {
+                Some(s) => s.copy()
+                None    => "-"
+            }
+        }
+        b.push(f"{f.index}:{key}={text} ")
+    }
+    return b.into_string()
+}
+
+fn names[T: variants[int]]() -> string {
+    let mut b = strbuf()
+    for v in variants[T] {
+        if v.name == "Box" { break }
+        b.push(f"{v.index}{v.name} ")
+    }
+    return b.into_string()
+}
+
+fn half(n: int) -> Result[int, string] {
+    if n % 2 != 0 { return Err(f"{n} is odd") }
+    return Ok(n / 2)
+}
+
+fn quarter(n: int) -> Result[int, string] {
+    let h = half(n)?
+    return half(h)
+}
+
+fn wrapped(n: int) -> Result[int, Wrapped] {
+    return Ok(half(n)? + 1)
+}
+
+fn first_plus(xs: List[int]) -> Option[int] {
+    let x = xs.get(0)?
+    return Some(x + 1)
+}
+
+fn check(n: int) -> Result[(), string] {
+    if n < 0 { return Err("negative") }
+    return Ok
+}
+
+fn sum(t: ref Tree) -> int {
+    return match t {
+        Leaf(n)    => n
+        Node(l, r) => sum(l) + sum(r)
+    }
+}
+
+fn result(r: Result[int, string]) -> string {
+    return match r {
+        Ok(n)  => f"ok {n}"
+        Err(e) => f"err {e}"
+    }
+}
+
+fn positive(n: int) -> bool {
+    if n <= 0 { panic(f"{n} is not positive") }
+    return true
+}
+
+fn summary() -> string {
+    let mut tags = List[string]()
+    tags.push("a")
+    tags.push("b")
+    let p = Point{ x: 1, y: 2, name: "p", tags: tags, note: None }
+    let mut b = strbuf()
+    b.push(describe(p))
+    b.push(names[Shape]())
+    b.push(f"{result(quarter(8))} {result(quarter(6))} ")
+    match wrapped(3) {
+        Ok(n)       => b.push(f"ok {n} ")
+        Err(Odd(e)) => b.push(f"lifted {e} ")
+    }
+    let mut xs = List[int]()
+    b.push(f"{first_plus(xs) or -1} ")
+    xs.push(4)
+    b.push(f"{first_plus(xs) or 0} ")
+    for n in [1, -1] {
+        match check(n) {
+            Ok(_)  => b.push("fine ")
+            Err(e) => b.push(f"{e} ")
+        }
+    }
+    let t = ref Tree.Node(left: ref Tree.Leaf(3), right: ref Tree.Node(left: ref Tree.Leaf(4), right: ref Tree.Leaf(5)))
+    b.push(f"{sum(t)} ")
+    let Pair{ a, b: s } = Pair{ a: 7, b: "seven" }
+    b.push(f"{a} {s}")
+    let one = Pair{ a: 1, b: "one" }
+    match one {
+        Pair{ a: 1, b: word } => b.push(f" one={word}")
+        _                     => b.push(" other")
+    }
+    return b.into_string()
+}
+
+const at_build = summary()
+
+const _ = positive(3)
+
+fn main() {
+    print(at_build)
+    print(summary())
+}

@@ -266,3 +266,31 @@ fn kind(e: Error) -> string {
 @bench fn key_generation(n: int) {
     for _ in 0..n { discard generate() }
 }
+
+// The time of a public key does not depend on the seed, nor that of a
+// signature on the seed or on the message (deox test -ct).
+@ct_test(32)
+fn public_key_takes_the_same_time(seed: string) -> Result[(), Error] {
+    discard public_key(seed)?
+    return Ok
+}
+
+@ct_test(32)
+fn sign_takes_the_same_time_whatever_the_seed(seed: string) -> Result[(), Error] {
+    discard sign(seed, "a message of public bytes")?
+    return Ok
+}
+
+@ct_test(64)
+fn sign_takes_the_same_time_whatever_the_message(msg: string) -> Result[(), Error] {
+    discard sign("a seed of thirty-two bytes......", msg)?
+    return Ok
+}
+
+// A Signer made once signs in the same time whatever the message.
+@ct_test(64)
+fn a_signer_signs_in_the_same_time_whatever_the_message(msg: string) -> Result[(), Error] {
+    let s = signer("a seed of thirty-two bytes......")?
+    discard s.sign(msg)
+    return Ok
+}

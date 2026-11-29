@@ -29,6 +29,7 @@ func (c *Checker) collectUnit(p *pkg, d *ast.UnitDecl) {
 		c.unitDecls = map[*types.UnitSym]*ast.UnitDecl{}
 	}
 	c.unitDecls[u] = d
+	c.info.Units[u] = &DeclInfo{File: c.file, Decl: d}
 	c.declare(p.Scope, d.Name, u, d.At)
 }
 
@@ -553,13 +554,58 @@ func unitOnlyHint(op *operand, want types.Type) string {
 		return ""
 	}
 	x := "x"
-	if op.expr != nil {
+	switch op.expr.(type) {
+	case *ast.Ident, *ast.SelectorExpr:
+		// A name, which the edit can repeat.
 		x = exprString(op.expr)
 	}
 	if len(wb.Unit) == 0 {
 		return fmt.Sprintf("strip the unit with %s as %s", x, wb)
 	}
 	return fmt.Sprintf("attach the unit with %s as %s", x, wb)
+}
+
+// unitName checks units.name(x), the unit of x as a constant string
+// (docs/units.md): it is resolved here, where the unit is known, and
+// compiled as that string (Info.Erased); x is not evaluated.
+func (c *Checker) unitName(e *ast.CallExpr) *operand {
+	if len(e.Args) != 1 || e.Args[0].Name != "" {
+		c.errorf(e.At, "units.name takes one number with a unit, units.name(x)")
+		for _, a := range e.Args {
+			c.expr(a.Value, nil)
+		}
+		return c.invalidOp(e.At)
+	}
+	x := c.expr(e.Args[0].Value, nil)
+	if x.mode == invalid {
+		return c.invalidOp(e.At)
+	}
+	u := types.UnitOf(x.typ)
+	switch {
+	case x.mode != value || !isNumber(x.typ):
+		c.errorf(x.pos, "units.name of %s: it is not a number; units.name takes a number with a unit, an f64[m]", c.describe(x))
+		return c.invalidOp(e.At)
+	case len(u) == 0:
+		c.errorf(x.pos, "units.name of %s: it has no unit; units.name takes a number with one, an f64[m]", c.describe(x))
+		return c.invalidOp(e.At)
+	case u.HasParam():
+		c.errorf(x.pos, "units.name of %s is resolved at the call, and a function generic in units has one instance for every unit; take the name as a parameter, or ask for it where the unit is known", x.typ)
+		return c.invalidOp(e.At)
+	}
+	lit := &ast.BasicLit{At: e.At, Kind: token.STRING, Lit: u.String()}
+	op := c.expr(lit, types.Typ[types.String])
+	if op.mode == invalid {
+		return op
+	}
+	c.info.Erased[e] = lit
+	return &operand{mode: value, typ: types.Typ[types.String], pos: e.At}
+}
+
+// isNumber reports whether t is a number, typed or a constant, with or
+// without a unit: what units.name may be asked of.
+func isNumber(t types.Type) bool {
+	b, ok := types.Underlying(t).(*types.Basic)
+	return ok && (b.IsNumeric() || b.Kind == types.UntypedFloat)
 }
 
 // rescale checks T.rescale(x), a change of scale (docs/units.md): x's

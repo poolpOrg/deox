@@ -186,7 +186,7 @@ func (c *Checker) checkStructLayout(p *pkg, d *ast.StructDecl) {
 		return
 	}
 	if packed == nil {
-		if nat := naturalAlign(n); want < nat {
+		if nat := naturalAlign(n, c.cfg.Target.PointerBits(), c.cfg.Target.MaxScalarAlign()); want < nat {
 			c.errorf(align.At, "@align(%d) is below the %d bytes %s needs, and @align only raises an alignment: write @align(%d) or more, or @packed to place the fields at any byte", want, nat, d.Name, nat)
 			return
 		}
@@ -254,7 +254,7 @@ func (c *Checker) checkSizeOffset(d *ast.StructDecl, n *types.Named) {
 		c.errorf(a.At, "@%s states the C layout of a @c struct, and %s has none: write @c @size(n) struct %s, or remove it", a.Name, d.Name, d.Name)
 		return
 	}
-	lo, err := types.LayoutOf(n)
+	lo, err := types.LayoutForABI(n, c.cfg.Target.PointerBits(), c.cfg.Target.MaxScalarAlign())
 	if err != nil {
 		c.errorf(d.At, "the layout of %s cannot be computed: %v", d.Name, err)
 		return
@@ -319,11 +319,11 @@ func alignOne(t types.Type) bool {
 	return false
 }
 
-// naturalAlign is a struct's alignment as C lays it out, before its own
-// @align is applied; 1 where the layout cannot be computed, which asks
-// nothing of @align.
-func naturalAlign(t types.Type) int64 {
-	lo, err := types.LayoutOf(t)
+// naturalAlign is a struct's alignment as C lays it out for a target of
+// ptrBits-wide pointers, before its own @align is applied; 1 where the
+// layout cannot be computed, which asks nothing of @align.
+func naturalAlign(t types.Type, ptrBits int, maxAlign int64) int64 {
+	lo, err := types.LayoutForABI(t, ptrBits, maxAlign)
 	if err != nil {
 		return 1
 	}
@@ -371,20 +371,14 @@ func (c *Checker) checkFuncPlacement(fd *funcDecl) {
 				c.errorf(a.At, "@export: parameter %s of %s is mut, and C passes by value: take a raw pointer, *mut T", p.Name, d.Name)
 				return
 			}
-			if b, ok := types.Underlying(p.Type).(*types.Basic); ok && b.IsHalf() {
-				c.refuseHalfInC(a.At, p.Type, "parameter "+p.Name)
-				return
-			}
+			c.refuseHalfInC(a.At, p.Type, "parameter "+p.Name)
 			if !types.IsTrivial(p.Type) {
 				c.errorf(a.At, "@export: parameter %s of %s is %s, which C cannot hold: a parameter has C's representation, a number, a raw pointer or a @c struct", p.Name, d.Name, p.Type)
 				return
 			}
 		}
 		if sig.Result != nil {
-			if b, ok := types.Underlying(sig.Result).(*types.Basic); ok && b.IsHalf() {
-				c.refuseHalfInC(a.At, sig.Result, "the result")
-				return
-			}
+			c.refuseHalfInC(a.At, sig.Result, "the result")
 		}
 		if sig.Result != nil && (!types.IsTrivial(sig.Result) || sig.ResultBorrow) {
 			c.errorf(a.At, "@export: %s returns %s, which C cannot hold: return a value with C's representation", d.Name, sig.Result)

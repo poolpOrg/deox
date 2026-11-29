@@ -1,0 +1,25 @@
+// GTK 4 through its own header (docs/gui.md, step 5): a window opened,
+// titled, shown and closed, on the main thread. Run under Xvfb.
+import "ffi"
+import "runtime"
+import "gtk/gtk.h"
+
+link "pkg-config:gtk4"
+
+fn main() {
+    runtime.main_thread(fn() {
+        unsafe {
+            gtk.gtk_init()
+            let w = gtk.gtk_window_new()
+            let win = ffi.as_ptr[gtk._GtkWindow](ffi.as_void[gtk._GtkWidget](w))
+            let title = ffi.to_cstring("deox")
+            gtk.gtk_window_set_title(win, title.ptr())
+            gtk.gtk_window_present(win)
+            print(f"version {gtk.gtk_get_major_version()}")
+            print(f"title {ffi.from_cstring(gtk.gtk_window_get_title(win))}")
+            print(f"visible {gtk.gtk_widget_get_visible(w) != 0 as ffi.c_int}")
+            gtk.gtk_window_destroy(win)
+        }
+    })
+    print("closed")
+}

@@ -60,6 +60,12 @@ type Config struct {
 
 // Checker holds the state of one check run.
 type Checker struct {
+	// fnPtrConvs are the functions converted to a C function pointer
+	// type that declares effects, in the package being checked; its
+	// effects pass checks each keeps them (fneffects.go).
+	fnPtrConvs []fnPtrConv
+	// lens are the consts computed as array lengths (evallen.go).
+	lens     *lenState
 	cfg      Config
 	pkgs     map[string]*pkg
 	universe *types.Scope
@@ -67,6 +73,11 @@ type Checker struct {
 	bitsDecls map[*types.Named]*bitsDecl
 	// wireDecls are the @wire structs, for their byte forms (wire.go).
 	wireDecls map[*types.Named]*wireDecl
+	// mmioDecls are the @mmio structs, for their registers, and
+	// mmioRecv the receivers of read() and write(v), where a register
+	// may be selected (mmio.go).
+	mmioDecls map[*types.Named]*mmioDecl
+	mmioRecv  map[ast.Expr]bool
 	// fieldNarrow is the type f.get(v) has in the arm of a match type
 	// being checked, for each handle f (reflect.go).
 	fieldNarrow map[*types.Var]types.Type
@@ -105,6 +116,9 @@ type Checker struct {
 	// joinLits gives, for the result of joining branches that were all
 	// literals, those literals (literals.go).
 	joinLits map[*operand][]ast.Expr
+	// literals are the constants that take a type through its
+	// from_literal, converted after the check (evallit.go).
+	literals []*Literal
 
 	fn *funcState // current function, nil at package level
 
@@ -148,6 +162,11 @@ type Checker struct {
 	// is held to spawn's rules but is a closure value, whose environment
 	// drops its captures, so its body may not consume them.
 	startingTask bool
+	// startScope is the scope, bound by a with of the function being
+	// checked, whose start the closure being checked is passed to, and
+	// startInLoop whether that start is in a loop inside the with.
+	startScope  *types.Var
+	startInLoop bool
 	// calleeSel is the selector being checked as the callee of a call:
 	// there a method is looked for before a field of the same name.
 	calleeSel *ast.SelectorExpr
@@ -215,12 +234,17 @@ type funcDecl struct {
 	decl  *ast.FuncDecl
 	file  string
 	scope *types.Scope // scope with type parameters
+	// checked is set once the body is: in its pass, or before it for
+	// a const computed as an array length (evallen.go); checking while
+	// it is being checked.
+	checked, checking bool
 }
 
 type valueDecl struct {
-	obj  *types.Var
-	decl *ast.ValueDecl
-	file string
+	obj     *types.Var
+	decl    *ast.ValueDecl
+	file    string
+	checked bool // as funcDecl.checked
 }
 
 // Check parses and checks the named file as the entry package and returns
@@ -482,6 +506,17 @@ func (c *Checker) errorf(pos token.Pos, format string, args ...any) {
 	c.errors = append(c.errors, &Error{File: c.file, Pos: pos, Msg: fmt.Sprintf(format, args...)})
 }
 
+// warnf records a warning, once however often the code is checked.
+func (c *Checker) warnf(pos token.Pos, format string, args ...any) {
+	w := &Error{File: c.file, Pos: pos, Msg: fmt.Sprintf(format, args...)}
+	for _, o := range c.info.Warnings {
+		if *o == *w {
+			return
+		}
+	}
+	c.info.Warnings = append(c.info.Warnings, w)
+}
+
 // fixf records an error with the fix it spells out; a nil fix records
 // the error alone.
 func (c *Checker) fixf(pos token.Pos, fix *token.Fix, format string, args ...any) {
@@ -528,7 +563,7 @@ func (c *Checker) declareUniverse() {
 		_ = k
 		c.universe.Insert(b.Name, tn)
 	}
-	for _, marker := range []string{"copyable", "shareable", "trivial", "equatable", "hashable", "ordered", "numeric", "float", "ring", "field", "formattable"} {
+	for _, marker := range []string{"copyable", "shareable", "trivial", "equatable", "hashable", "ordered", "numeric", "float", "ring", "field", "formattable", "noblock", "noalloc", "nopanic", "realtime"} {
 		tn := types.NewTypeName(marker, token.Pos{}, nil)
 		n := types.NewNamed(tn, nil)
 		n.SetUnderlying(&types.Interface{Marker: marker})
@@ -716,16 +751,24 @@ func (c *Checker) checkPackage(p *pkg) {
 	if c.cfg.Test && p.IsMain {
 		c.resolveDecls(p, true)
 	}
-	// Pass 4: package-level values.
+	// Pass 4: package-level values, but those a length's const has
+	// checked already (evallen.go).
 	for _, vd := range p.values {
 		c.file = vd.file
-		c.checkValueDecl(p, vd)
+		if !vd.checked {
+			vd.checked = true
+			c.checkValueDecl(p, vd)
+		}
 		c.checkValuePlacement(vd)
 	}
 	// Pass 5: bodies.
 	for _, fd := range p.funcs {
 		c.file = fd.file
-		c.checkBody(p, fd)
+		if !fd.checked {
+			fd.checked, fd.checking = true, true
+			c.checkBody(p, fd)
+			fd.checking = false
+		}
 	}
 	// Pass 6: kernels and what they reach (kernel.go), and effects,
 	// over the package's call graph (effects.go).
@@ -743,6 +786,13 @@ func (c *Checker) checkPackage(p *pkg) {
 				di.Func = c.info.Funcs[d]
 			case *ast.ValueDecl:
 				di.Var, _ = p.Scope.LookupLocal(d.Name).(*types.Var)
+				if d.Name == "_" {
+					for _, v := range p.values {
+						if v.decl == d {
+							di.Blank = v.obj
+						}
+					}
+				}
 			case *ast.StructDecl:
 				di.Type = c.namedOf(p, d.Name)
 			case *ast.EnumDecl:
@@ -770,6 +820,10 @@ func (c *Checker) deferredFile(p *pkg, name string) bool {
 // of the package: its own files, or (late) the test files of a test
 // build.
 func (c *Checker) resolveDecls(p *pkg, late bool) {
+	ls := c.lenState()
+	savedResolving := ls.resolving
+	ls.resolving = p
+	defer func() { ls.resolving = savedResolving }()
 	c.deferBounds, c.pendingBounds = true, nil
 	// Units first: a type may carry one (units.go).
 	c.resolveUnits(p, late)
@@ -818,6 +872,10 @@ func (c *Checker) resolveDecls(p *pkg, late bool) {
 			}
 		}
 	}
+	// Pass 3b': the consts named as array lengths, now that the types
+	// and signatures they reach exist, before anything lays an array
+	// out (evallen.go).
+	c.resolvePendingLengths(p)
 	// Pass 3c: layout and placement, now that every type has its fields
 	// and every function its signature (layout.go).
 	for _, f := range p.files {
@@ -830,6 +888,11 @@ func (c *Checker) resolveDecls(p *pkg, late bool) {
 				if n := c.namedOf(p, sd.Name); n != nil {
 					c.finishBits(n)
 					c.finishWire(n)
+					if n.Mmio != nil {
+						c.finishMmio(n)
+						c.checkMmioSizeOffset(sd, n, attrOf(sd.Attrs, "size"))
+						c.checkByteOrderAttrs(sd)
+					}
 				}
 				c.checkStructLayout(p, sd)
 			}
@@ -939,13 +1002,6 @@ func (c *Checker) collectFile(p *pkg, f *ast.File) {
 			fo.Pkg = p.Package
 			fo.Pub = d.Pub
 			fo.Extern = d.Extern
-			if d.Extern == "c" && c.cfg.Target.IsWasm() {
-				// ffi's C types are the 64-bit systems' (c_size_t is size),
-				// and wasm32's C is 32-bit: a call would pass the wrong
-				// widths.
-				c.file = f.Name
-				c.errorf(d.At, "%s is a C function, and calling C from %s is not supported yet", d.Name, c.cfg.Target)
-			}
 			fo.Builtin = hasAttr(d.Attrs, "builtin")
 			if d.Receiver == nil && d.Owner == nil {
 				c.declare(p.Scope, d.Name, fo, d.At)
@@ -994,12 +1050,16 @@ var attrKinds = map[string]string{
 	"align":         "a struct or a package-level value",
 	"section":       "a function or a package-level value",
 	"export":        "a function or a package-level value",
-	"tag":           "a field",
+	"tag":           "a field or a variant",
 	"size":          "a struct",
 	"bits":          "a struct",
 	"wire":          "a struct",
 	"be":            "a field",
 	"le":            "a field",
+	"mmio":          "a struct",
+	"ro":            "a field",
+	"wo":            "a field",
+	"rw":            "a field",
 	"offset":        "a field",
 	"noalloc":       "a function",
 	"cpu":           "a function",
@@ -1031,13 +1091,15 @@ func (c *Checker) checkAttrs(attrs []*ast.Attr, what string) {
 		kind, ok := attrKinds[a.Name]
 		switch {
 		case !ok:
-			c.errorf(a.At, "unknown attribute @%s; the attributes are @inline, @noinline, @cold, @deprecated, @test, @bench, @fuzz, @ct_test, @c, @packed, @align, @section, @export, @arena, @nonexhaustive, @embed, @tag, @size, @offset, @bits, @wire, @be, @le, @noalloc, @nopanic, @noblock, @realtime, @kernel, @cpu, @clones, @steps and @build", a.Name)
+			c.errorf(a.At, "unknown attribute @%s; the attributes are @inline, @noinline, @cold, @deprecated, @test, @bench, @fuzz, @ct_test, @c, @packed, @align, @section, @export, @arena, @nonexhaustive, @embed, @tag, @size, @offset, @bits, @wire, @be, @le, @mmio, @ro, @wo, @rw, @noalloc, @nopanic, @noblock, @realtime, @kernel, @cpu, @clones, @steps and @build", a.Name)
 		case kind != "" && kind != what && !strings.Contains(kind, " or "+what) && !strings.HasPrefix(kind, what+" or "):
 			c.errorf(a.At, "@%s belongs before %s, not before %s; remove it", a.Name, kind, what)
 		case seen[a.Name] && a.Name != "tag":
 			c.errorf(a.At, "@%s is written twice; remove one", a.Name)
 		case a.Name == "test":
 			c.checkTestAttr(a)
+		case a.Name == "kernel":
+			c.checkKernelAttr(a)
 		default:
 			for i, n := range a.ArgNames {
 				if n != "" {
@@ -1287,6 +1349,10 @@ func (c *Checker) resolveTypeDecl(p *pkg, d ast.Decl) {
 			c.resolveBitsStruct(p, d, n, scope)
 			return
 		}
+		if n.Attrs["mmio"] {
+			c.resolveMmio(p, d, n, scope)
+			return
+		}
 		st := &types.Struct{}
 		seen := map[string]bool{}
 		for _, f := range d.Fields {
@@ -1324,7 +1390,7 @@ func (c *Checker) resolveTypeDecl(p *pkg, d ast.Decl) {
 				c.errorf(v.At, "variant %s is declared twice in %s", v.Name, d.Name)
 			}
 			seen[v.Name] = true
-			tv := &types.Variant{Name: v.Name, Index: i}
+			tv := &types.Variant{Name: v.Name, Index: i, Tags: c.variantTags(v)}
 			for fi, f := range v.Fields {
 				ft := c.typeOf(f.Type, scope)
 				switch {
@@ -1391,7 +1457,7 @@ func (c *Checker) resolveTypeDecl(p *pkg, d ast.Decl) {
 			} else {
 				sig.Recv = &types.Param{Mode: ast.Borrow}
 			}
-			it.Methods = append(it.Methods, &types.Method{Name: m.Name, Sig: sig})
+			it.Methods = append(it.Methods, &types.Method{Name: m.Name, Sig: sig, Effects: uint8(DeclaredEffects(m.Attrs))})
 		}
 		if p.Name == "prelude" {
 			switch d.Name {
@@ -1458,7 +1524,11 @@ func (c *Checker) typeOf(t ast.Type, scope *types.Scope) types.Type {
 				}
 			}
 		}
-		c.errorf(t.Len.Pos(), "array length must be an integer literal or a constant parameter")
+		if v := c.lengthVar(t.Len, scope); v != nil {
+			c.noViewIn(elem, "an array", t.Elem.Pos())
+			return c.constLenArray(t.Len, v, elem)
+		}
+		c.errorf(t.Len.Pos(), "array length must be an integer literal, a const of an integer type, or a constant parameter")
 		return &types.Array{Len: 0, Elem: elem}
 	case *ast.SliceType:
 		elem := c.typeOf(t.Elem, scope)
@@ -1489,17 +1559,30 @@ func (c *Checker) typeOf(t ast.Type, scope *types.Scope) types.Type {
 		return &types.Ptr{Mut: t.Mut, Elem: c.typeOf(t.Elem, scope)}
 	case *ast.FuncType:
 		sig := &types.Signature{Extern: t.Extern, Variadic: t.Variadic}
+		if len(t.Attrs) > 0 {
+			sig.Effects = uint8(c.typeEffects(t.Attrs))
+		}
 		if t.Variadic && t.Extern == "" {
 			c.errorf(t.At, "only a C function pointer type can be variadic")
 		}
 		if t.Variadic && len(t.Params) == 0 {
 			c.errorf(t.At, "a variadic C function needs at least one fixed parameter")
 		}
-		for _, prm := range t.Params {
+		for i, prm := range t.Params {
 			sig.Params = append(sig.Params, &types.Param{Name: prm.Name, Mode: prm.Mode, Type: c.typeOf(prm.Type, scope)})
+			if t.Extern == "c" {
+				what := "parameter " + prm.Name
+				if prm.Name == "" {
+					what = fmt.Sprintf("parameter %d", i+1)
+				}
+				c.refuseHalfInC(prm.Type.Pos(), sig.Params[i].Type, what)
+			}
 		}
 		if t.Result != nil {
 			sig.Result = c.typeOf(t.Result, scope)
+			if t.Extern == "c" {
+				c.refuseHalfInC(t.Result.Pos(), sig.Result, "the result")
+			}
 		}
 		return sig
 	}
@@ -1805,7 +1888,10 @@ func (c *Checker) signatureOf(d *ast.FuncDecl, scope *types.Scope, tps []*types.
 			}
 			pt = &types.Slice{Elem: pt}
 		}
-		sig.Params = append(sig.Params, &types.Param{Name: prm.Name, Mode: prm.Mode, Type: pt, Variadic: prm.Variadic})
+		sig.Params = append(sig.Params, &types.Param{Name: prm.Name, Mode: prm.Mode, Type: pt, Variadic: prm.Variadic, Shared: prm.Shared})
+		if prm.Shared && !hasAttr(d.Attrs, "kernel") {
+			c.errorf(prm.At, "%s: shared is a kernel's workgroup memory, which only a @kernel(workgroup: N) function has: write %s: mut %s, or make %s a kernel", prm.Name, prm.Name, pt, d.Name)
+		}
 		if isView(pt) && prm.Mode == ast.Own && !prm.Variadic {
 			c.errorf(prm.At, "parameter %s is a slice, which is a borrow; it cannot be passed by own", prm.Name)
 		}
@@ -2297,6 +2383,14 @@ func (c *Checker) implements(t types.Type, iface *types.Named) (missing string, 
 			sat = true
 		case "formattable":
 			sat = c.formattable(t)
+		case "noblock", "noalloc", "nopanic", "realtime":
+			// What the type's own operations do is checked where the
+			// instance is made (effects.go, instantiation); here only
+			// what its type says.
+			if why := effectMarkerType(t, it.Marker); why != "" {
+				return why, false
+			}
+			sat = true
 		}
 		if !sat {
 			return "it is not " + it.Marker, false
@@ -2544,12 +2638,46 @@ func (c *Checker) hosted(pos token.Pos, what string) {
 	}
 }
 
-// refuseHalfInC refuses a 16-bit float passed to or from C by value:
-// C's ABIs pass a _Float16 in a vector register, and the declaration
-// that says so comes with step 4 of docs/f16.md. Through a pointer, or
-// as a field, one is its two bytes on both sides.
-func (c *Checker) refuseHalfInC(pos token.Pos, t types.Type, what string) {
-	if b, ok := types.Underlying(t).(*types.Basic); ok && b.IsHalf() {
-		c.errorf(pos, "%s of a C function is %s by value, which crosses into C from step 4 of docs/f16.md: pass %s.to_bits(x), a u16, and take a uint16_t in C", what, map[types.BasicKind]string{types.F16: "an f16", types.BF16: "a bf16"}[b.Kind], b)
+// halfInside reports whether a struct or an array holds a 16-bit float.
+func halfInside(t types.Type, depth int) bool {
+	if depth > 16 {
+		return false
 	}
+	switch u := types.Underlying(t).(type) {
+	case *types.Basic:
+		return u.IsHalf()
+	case *types.Array:
+		return halfInside(u.Elem, depth+1)
+	case *types.Struct:
+		for _, f := range u.Fields {
+			if halfInside(f.Type, depth+1) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// refuseHalfInC refuses a 16-bit float passed to or from C by value
+// where C cannot spell one: it is a _Float16 or a __bf16 there, which
+// the C ABIs of amd64 and arm64 pass in a vector register (docs/f16.md,
+// step 4), and wasm32's C, as any other target's, has neither. Through
+// a pointer, or as a field, one is its two bytes on every target.
+func (c *Checker) refuseHalfInC(pos token.Pos, t types.Type, what string) {
+	if _, isStruct := types.Underlying(t).(*types.Struct); isStruct && halfInside(t, 0) {
+		// C passes a struct of _Float16 or __bf16 in vector registers
+		// (an HFA on arm64, SSE on amd64), and the program's struct of
+		// two-byte fields would go in integer ones.
+		c.errorf(pos, "%s of a C function is %s, which holds a 16-bit float, by value: C passes such a struct in vector registers; pass a pointer to it, *%s, or its fields", what, t, t)
+		return
+	}
+	b, ok := types.Underlying(t).(*types.Basic)
+	if !ok || !b.IsHalf() {
+		return
+	}
+	switch c.cfg.Target.Resolve().Arch {
+	case "amd64", "arm64":
+		return
+	}
+	c.errorf(pos, "%s of a C function is %s by value, which C on %s cannot pass, having no _Float16 or __bf16 there: pass %s.to_bits(x), a u16, and take a uint16_t in C", what, map[types.BasicKind]string{types.F16: "an f16", types.BF16: "a bf16"}[b.Kind], c.cfg.Target.Resolve(), b)
 }
