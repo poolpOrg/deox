@@ -122,10 +122,6 @@ unit s
 fn speed(d: f64[m], t: f64[s]) -&gt; f64[m / s] {
     return d / t
 }</pre>
-  <h3 class="ph">Planned</h3>
-  <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/78">#78</a> GPU kernels on macOS and on CUDA; <code>@kernel</code> functions written in deox, in workgroups that share memory, run on a Vulkan device today.</li>
-  </ul>
   <p class="notfit"><b>Not yet:</b> plotting, an ODE solver or a linear algebra library of the BLAS kind; <code>std/tensor</code>'s kernels are its own loops.</p>
   <p class="back"><a href="personas.html#games">The long version: game, physics and HPC →</a> · <a href="#jobs">↑ All jobs</a></p>
 </section>
@@ -161,16 +157,12 @@ fn big_trades(trades: List[Trade]) -&gt; Result[frame.Frame, Error] {
 <li>Kernels for <code>f32</code> and <code>f64</code>, <code>Tensor[f16]</code> and <code>Tensor[bf16]</code>, and gradients from a tape in <code>std/tensor/grad</code>.</li>
 <li>A llama model run from its GGUF file, F16 or Q8_0, to the same tokens as llama.cpp, in <code>examples/llama</code>; <code>examples/llamacpp</code> runs one through <code>import "llama.h"</code> (<a href="docs/tensors.html">docs/tensors.md, steps 7 and 8</a>).</li>
 <li>No collector pausing an inference loop, and SIMD vectors.</li>
-<li>GPU kernels written in deox, <code>@kernel</code> functions compiled to SPIR-V and run on a Vulkan device from <code>std/gpu</code> (<a href="docs/gpu.html">docs/gpu.md</a>).</li>
+<li>GPU kernels written in deox, <code>@kernel</code> functions compiled to SPIR-V and run on a Vulkan device from <code>std/gpu</code>, on macOS through MoltenVK (<a href="docs/gpu.html">docs/gpu.md</a>).</li>
   </ul>
   <pre class="code" data-lang="dx" data-from="htdocs/snippets/jobs.dx">// The element type is in the type, the shape is a value.
 fn layer(x: tensor.Tensor[f32], w: tensor.Tensor[f32]) -&gt; tensor.Tensor[f32] {
     return x.matmul(w)
 }</pre>
-  <h3 class="ph">Planned</h3>
-  <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/78">#78</a> GPU kernels on macOS and on CUDA, and the GPU wired to the tensors.</li>
-  </ul>
   <p class="notfit"><b>Not yet a fit</b> for training at scale: shapes do not broadcast, and the GPU is not wired to the tensors. PyTorch and JAX are a different league.</p>
   <p class="back"><a href="personas.html#who">The long version: Who is deox for →</a> · <a href="#jobs">↑ All jobs</a></p>
 </section>
@@ -214,6 +206,7 @@ fn in_cents(price: i64[EUR]) -&gt; i64[eur_cent] {</pre>
 <li><code>Secret[T]</code>: a branch, an index or a division on a secret is a compile error, and secret storage is wiped where it ends (<a href="SPEC.html#46-secrets">SPEC §4.6</a>).</li>
 <li><code>@ct_test</code>, a dudect-style timing test, run by <code>deox test -ct</code> (<a href="docs/secrets.html">docs/secrets.md, step 5</a>).</li>
 <li>Primitives written in deox, ML-KEM and ML-DSA among them, tested against Wycheproof and NIST's ACVP in CI, fuzzed against libcrypto, and run under Valgrind with their keys marked (<a href="security.html#vectors">the security page</a>).</li>
+<li>AES, GHASH, SHA-1 and SHA-256 on the CPU's instructions, SHA-512 and SHA-3 on ARMv8.2's, each held to the portable code by tests, and std/crypto fuzzed every week (<a href="docs/hwcrypto.html#how-it-would-be-built">docs/hwcrypto.md</a>, <a href="docs/threat-model.html">the threat model</a>).</li>
 <li>The constant-time packages over <code>Secret[T]</code>, each with a <code>@ct_test</code> for every promise it makes, and TLS that asks for the hybrid X25519MLKEM768 group by name (<a href="docs/secrets.html">docs/secrets.md</a>, <a href="docs/postquantum.html">docs/postquantum.md</a>).</li>
   </ul>
   <pre class="code" data-lang="dx" data-from="htdocs/snippets/crypto.dx">fn min_secret(a: Secret[u64], b: Secret[u64]) -&gt; Secret[u64] {
@@ -221,10 +214,9 @@ fn in_cents(price: i64[EUR]) -&gt; i64[eur_cent] {</pre>
 }</pre>
   <h3 class="ph">Planned</h3>
   <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/72">#72</a> AES and GHASH on the CPU's instructions; SHA-256 uses them today.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/73">#73</a> A threat model, and fuzzing on a schedule.</li>
+<li><a href="https://github.com/poolpOrg/deox/issues/456">#456</a> AES-GCM on VAES and VPCLMULQDQ, 512 bits at a time, and SHA-512 on Intel's instructions.</li>
   </ul>
-  <p class="notfit"><b>Not yet a fit if</b> you need audited code: nothing is audited (<a href="https://github.com/poolpOrg/deox/issues/73">#73</a>). Or AES-GCM at hardware speed: it is portable code, many times slower than OpenSSL.</p>
+  <p class="notfit"><b>Not yet a fit if</b> you need audited code: nothing is audited yet, though <a href="docs/threat-model.html">the threat model</a> is written for an auditor. Or AES-GCM at OpenSSL's speed: on AES-NI and PCLMULQDQ it is eight to ten times the portable code, and OpenSSL is still twenty times ahead at 1 MiB (<a href="https://github.com/poolpOrg/deox/issues/456">#456</a>).</p>
   <p class="back"><a href="personas.html#crypto">The long version: cryptographers and security engineers →</a> · <a href="#jobs">↑ All jobs</a></p>
 </section>
 
@@ -301,10 +293,6 @@ fn checksum(xs: []u8) -&gt; u32 {
   <pre class="code" data-lang="dx" data-from="htdocs/snippets/games.dx">// Eight lanes at a time; each load is one bounds check, proven here.
 fn dot(xs: []f32, ys: []f32) -&gt; f32 {
     let mut acc = Simd[f32, 8].splat(0.0)</pre>
-  <h3 class="ph">Planned</h3>
-  <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/78">#78</a> GPU kernels on macOS and on CUDA.</li>
-  </ul>
   <p class="notfit"><b>Not yet a fit if</b> you want an engine, an editor or consoles: there is a C framework to bind, and nothing more.</p>
   <p class="back"><a href="personas.html#games">The long version: game, physics and HPC →</a> · <a href="#jobs">↑ All jobs</a></p>
 </section>
@@ -336,7 +324,7 @@ fn (f: mut Biquad) run(buf: mut []f32) {
   <h3 class="ph">What matters to you</h3>
   <ul class="road">
 <li>Tasks that hold no thread while they wait, channels, <code>select</code>, and task scopes that join (<a href="SPEC.html#6-concurrency">SPEC §6</a>).</li>
-<li>TCP, UDP, QUIC, HTTP/1.1, HTTP/2, TLS, WebSocket, server-sent events and protobuf in the standard library (<a href="std/index.html">std</a>).</li>
+<li>TCP, UDP, QUIC, HTTP/1.1, HTTP/2, HTTP/3, TLS, WebSocket, server-sent events and protobuf in the standard library (<a href="std/index.html">std</a>).</li>
 <li><code>@wire</code> structs for packet headers, in the byte order you name (<a href="docs/layout.html">docs/layout.md</a>).</li>
 <li>Data races refused when built, and a test run under a seed, with a simulated network, partitions and faults, and a failure replayed and shrunk: <code>deox test -sched=seed:N</code> (<a href="docs/simulation.html">docs/simulation.md</a>).</li>
   </ul>
@@ -345,10 +333,9 @@ spawn fn() { hits.n += 1 }</pre>
   <p class="out-label">deox check says:</p><pre class="out" data-from="htdocs/snippets/race_refused.dx">spawned task captures hits of type ref mut Counter, which is not shareable (SPEC §6.3)</pre>
   <h3 class="ph">Planned</h3>
   <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/66">#66</a> HTTP/3 over <code>std/net/quic</code>, which dials and listens over UDP today.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/69">#69</a> gRPC calls that stream; unary calls are in the <code>deox-grpc</code> module.</li>
+<li><a href="https://github.com/poolpOrg/deox/issues/442">#442</a> A protobuf <code>oneof</code> as an enum, once enum variants take tags.</li>
   </ul>
-  <p class="notfit"><b>Not yet a fit if</b> you need HTTP/3 or gRPC streaming today.</p>
+  <p class="notfit"><b>Not yet a fit if</b> you need QUIC's 0-RTT, connection migration or datagrams: none is built yet (<a href="docs/quic.html#how-it-would-be-built">docs/quic.md</a>).</p>
   <p class="back"><a href="personas.html#network">The long version: network developers →</a> · <a href="#jobs">↑ All jobs</a></p>
 </section>
 
@@ -359,6 +346,7 @@ spawn fn() { hits.n += 1 }</pre>
 <li>HTTP servers and clients, HTTP/2 over TLS, a server that streams what it writes (<a href="std/net.http.html">net/http</a>, <a href="docs/streaming.html">docs/streaming.md</a>).</li>
 <li>SQL with parameters bound by type, rows scanned into structs, migrations, and queries checked against the schema by a test (<a href="std/database.sql.html">database/sql</a>, <a href="docs/queries.html">docs/queries.md</a>).</li>
 <li>Task scopes with deadlines, for the tasks of one request, and server-sent events (<a href="docs/scopes.html">docs/scopes.md</a>, <a href="std/net.sse.html">net/sse</a>).</li>
+<li>gRPC in the <a href="https://github.com/poolpOrg/deox-grpc">deox-grpc</a> module: streaming calls, services generated from proto3 by <code>protoc-gen-deox</code>, deadlines, gzip and health checks, tested against grpc-go (<a href="docs/grpc.html">docs/grpc.md</a>).</li>
 <li>JSON into structs by compile-time reflection, and errors you cannot ignore.</li>
 <li>Small static binaries, no VM and no collector to tune.</li>
   </ul>
@@ -366,7 +354,7 @@ spawn fn() { hits.n += 1 }</pre>
   <p class="out-label">deox check says:</p><pre class="out" data-from="htdocs/snippets/backend_refused.dx">this Result is unused; propagate it with ?, match on it, use or, or write discard in front of it</pre>
   <h3 class="ph">Planned</h3>
   <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/69">#69</a> gRPC services generated from proto3.</li>
+<li><a href="https://github.com/poolpOrg/deox/issues/442">#442</a> A protobuf <code>oneof</code> as an enum, once enum variants take tags.</li>
   </ul>
   <p class="notfit"><b>Not yet a fit if</b> you want an ORM or a large package ecosystem.</p>
   <p class="back"><a href="personas.html#backend">The long version: backend developers →</a> · <a href="#jobs">↑ All jobs</a></p>
@@ -414,6 +402,7 @@ fn backup(db: string, file: string) -&gt; Result[(), Error] {
 <li>Arenas for syntax trees, freed in one go (<a href="std/arena.html">arena</a>).</li>
 <li>PEG grammars with typed trees, compiled when the program runs or in a <code>const</code>, where a mistake in one is a build error and <code>peg.check[T]</code> holds a type to its rule (<a href="std/peg.html">peg</a>, <a href="docs/parsers.html">docs/parsers.md</a>).</li>
 <li>Ordinary functions run by the compiler over integers, floats, strings, lists and maps, so a parser's tables are <code>const</code> data (<a href="docs/consteval.html">docs/consteval.md</a>).</li>
+<li>Operators by precedence in a grammar, and <code>examples/mini.dx</code>, a small language built on one (<a href="docs/parsers.html#how-it-would-be-built">docs/parsers.md</a>).</li>
 <li>Compile-time reflection instead of macros, and <code>deox expand</code> to see what it unrolls to (<a href="docs/reflection.html">docs/reflection.md</a>).</li>
   </ul>
   <pre class="code" data-lang="dx" data-from="htdocs/snippets/tools.dx">// The match names every variant: add one to Expr and this stops compiling.
@@ -424,10 +413,6 @@ fn eval(e: ref Expr) -&gt; int {
         Neg(inner)       =&gt; -eval(inner)
     }
 }</pre>
-  <h3 class="ph">Planned</h3>
-  <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/76">#76</a> Operators by precedence in a grammar.</li>
-  </ul>
   <p class="notfit"><b>Not yet a fit if</b> you want macros: there are none, by design.</p>
   <p class="back"><a href="personas.html#tools">The long version: language and tool builders →</a> · <a href="#jobs">↑ All jobs</a></p>
 </section>
@@ -452,14 +437,11 @@ fn eval(e: ref Expr) -&gt; int {
   <ul class="road">
 <li><code>-buildmode=c-archive</code> and <code>c-shared</code>: a library and its C header, for Swift or Kotlin to call through the C ABI (<a href="docs/mobile.html">docs/mobile.md</a>).</li>
 <li>The <code>android/arm64</code>, <code>android/amd64</code>, <code>ios/arm64</code> and <code>iossimulator/arm64</code> targets, with the standard library's tests run in an emulator and a simulator (<a href="targets.html">the targets</a>).</li>
+<li><code>examples/mobile</code>: a SwiftUI app and a Kotlin app over one deox library, whose XCTest and instrumented tests pass in CI (<a href="docs/mobile.html#how-it-would-be-built">docs/mobile.md</a>).</li>
 <li><code>runtime.main_thread</code>, the process's first thread that GUI toolkits ask for, <code>deox build -gui</code>, and <code>ffi.Handle[T]</code> for a C callback's user data (<a href="docs/gui.html">docs/gui.md</a>).</li>
 <li>GTK 4 through <code>import "gtk/gtk.h"</code>, with a safe layer in the <a href="https://github.com/poolpOrg/deox-gtk">deox-gtk</a> module; its sample, a counter and a URL fetched by a task, is driven by CI under Xvfb (<a href="docs/gui.html">docs/gui.md</a>).</li>
   </ul>
-  <h3 class="ph">Planned</h3>
-  <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/84">#84</a> Sample apps for iOS and Android.</li>
-  </ul>
-  <p class="notfit"><b>Not yet a fit:</b> no UI toolkit of its own beyond the GTK binding, and the mobile jobs in CI have not been seen to pass; deox is for the library under your app.</p>
+  <p class="notfit"><b>Not yet a fit:</b> no UI toolkit of its own beyond the GTK binding; deox is for the library under your app.</p>
   <p class="back"><a href="personas.html#who">The long version: Who is deox for →</a> · <a href="#jobs">↑ All jobs</a></p>
 </section>
 
