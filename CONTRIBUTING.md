@@ -276,7 +276,8 @@ and nowhere else.
 | Job | `ci-job` | What |
 | --- | --- | --- |
 | gofmt, vet, shellcheck | `lint` | and that the workflows' path lists agree with `scripts/ci-changes.sh` |
-| test (all but the driver and the backends) | `fast` | every package but `cmd/deox` and `internal/cgen` |
+| test (all but the driver and the backends) | `fast` | every package but `cmd/deox`, `internal/cgen` and `tools/frontend` |
+| the front end in deox | `frontend` | `tools/frontend`'s comparisons with the Go lexer, parser and formatter, then `dxfront`'s time and peak memory beside theirs, in the job's summary; on main, and where `scripts/ci-changes.sh --frontend` finds a path it compares changed |
 | test ./cmd/deox | `driver` | the driver's tests, less those that build for Windows |
 | test ./internal/cgen (c), (llvm) | `cgen-c`, `cgen-llvm` | the backends' suite in two halves; the LLVM half then runs the library's tests built by the LLVM backend, and `scripts/backends.sh` |
 | Windows, cross-built on Linux | `windows-cross` | the tests that build for Windows with mingw-w64 (`TestWindows*`, of both packages), then the examples, built for the Windows job to run |

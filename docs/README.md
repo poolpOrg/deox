@@ -61,7 +61,7 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [Commands as literals](commands.md): `cmd"..."` split at compile time, and scripts | [#20](https://github.com/poolpOrg/deox/issues/20) | 1, streams and pipelines in `process` | 2–6, the literal first |
 | [Hardened builds](hardening.md): OpenBSD's mitigations, by default where they fit | [#146](https://github.com/poolpOrg/deox/issues/146) | 1–3: the default flags, landing pads, OpenBSD guards | 4–8, pledge first |
 | [YAML and TOML](config-formats.md): all of TOML, the configuration subset of YAML, typed by `@tag` | [#458](https://github.com/poolpOrg/deox/issues/458) | 1, the sketch | 2–4, `std/encoding/toml` first |
-| [The front end in deox](front-end-in-deox.md): a lexer, parser and formatter in deox, checked against the Go ones | [#474](https://github.com/poolpOrg/deox/issues/474) | 1–3: the lexer, the parser and the formatter match the Go ones | 4, the CI job |
+| [The front end in deox](front-end-in-deox.md): a lexer, parser and formatter in deox, checked against the Go ones | [#474](https://github.com/poolpOrg/deox/issues/474) | all four steps | |
 
 Every program, compiler error and output shown in the tutorial and in
 the language pages is checked by `go test ./internal/tutorial`.
