@@ -183,7 +183,9 @@ whose value the compiler must compute when the program is built, by
 running the functions it calls (docs/consteval.md): it is read-only
 static data, and what keeps the compiler from computing it is an error
 that says why (SPEC §8). It has a value written; `const mut` is
-refused with the `let mut` that replaces it. Every task can reach them: a `let` must be shareable, so not a
+refused with the `let mut` that replaces it. `const _ = check(...)`
+is a check made when the program is built, whose panic is a build
+error. Every task can reach them: a `let` must be shareable, so not a
 `ref mut` nor anything that holds one, and a `mut` trivially copyable. Names share one namespace and an inner declaration hides an
 outer one, except where a type is written: there a name means the
 nearest type of that name, so `fn u64() -> u64` is allowed and hides

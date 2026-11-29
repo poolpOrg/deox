@@ -253,9 +253,12 @@ type XlOp struct {
 type DeclInfo struct {
 	File string
 	Decl ast.Decl
-	Func *types.Func  // for functions and methods
-	Var  *types.Var   // for package-level values
-	Type *types.Named // for type declarations
+	Func *types.Func // for functions and methods
+	Var  *types.Var  // for package-level values
+	// Blank is the value of a const _, which nothing names: it is
+	// evaluated, as a check at build time, and never emitted.
+	Blank *types.Var
+	Type  *types.Named // for type declarations
 }
 
 // SelectionKind classifies x.sel.

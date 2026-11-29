@@ -2950,7 +2950,9 @@ visibility, and import.
   types included, with the traps of §4.3 and its named forms,
   `bool`, `rune`, `f32` and `f64`, strings, `strbuf`, `List[T]`,
   `Map[K, V]` and `ref T`, and arrays, tuples, structs and enums of
-  them, through loops, matches, methods and generic functions. A
+  them, through loops, matches (through a `ref` too), struct patterns,
+  `?` and `or`, methods, generic functions and the reflection of §3.1
+  (fields and variants loops, their names, tags and `match type`). A
   string, a list or a `ref` in the result is frozen as an immortal
   object, never counted nor freed; a `Map` may be used while the value
   is computed, but not iterated over and not kept in the result, since
@@ -2977,7 +2979,7 @@ visibility, and import.
   that says what stopped the evaluation and what to do about it, with
   the chain of calls that led there, innermost last: a spent budget, a
   trap (an overflow, an index out of bounds, an `assert` that fails or
-  a `panic`, with its message when it is a literal), something only the
+  a `panic`, with its message), something only the
   running program can do (a builtin that reaches the system or the
   process, a foreign function, a package-level `let mut`, an inexact
   function of `math`, a `Map` in the result or iterated over), or what
@@ -2986,8 +2988,11 @@ visibility, and import.
   budget is a hundred million steps, which `@steps(n)` before it
   replaces (SYNTAX.md §16), so that what a package means depends on its
   sources and on no flag; a `let` it reads is evaluated on a `let`'s
-  budget. The language server does not evaluate a `const`; `deox
-  check` and every build do.
+  budget. `const _ = check(...)` names nothing and is never emitted:
+  it is a check at build time, whose trap is an error that says
+  "this check at build time fails" and gives the message, as
+  `peg.check` uses it. The language server does not evaluate a
+  `const`; `deox check` and every build do.
 - **Package-level values** own their data and cannot be moved; copy them.
   Every task can reach one, so its type is held to what may cross a task
   boundary. A package-level `let` must be shareable (§6.3), as what a
@@ -3141,8 +3146,14 @@ from_choice[T], an enum from a node, the variant named by the label of
 its first child that names one, a named payload field from that
 child's labelled children and an unnamed one from the child itself;
 an Error.Mismatch with the path from the node, "rest[1].op", when a
-child is missing or given more times than the field takes;
-docs/parsers.md);
+child is missing or given more times than the field takes; must, a
+grammar compiled or a panic with compile's message, so that
+`const g = peg.must(text)` is a grammar in static data whose mistake
+is a build error; check[T] and check_choice[T], which panic when a
+field of T reads a label the rule does not give, or takes it a number
+of times the rule does not, or a variant has no alternative labelled
+with its name, so that `const _ = peg.check[T](g, "Rule")` holds the
+types to the grammar at build time; docs/parsers.md);
 `io` (Error, the Reader
 and Writer interfaces, BufReader with read_line, read_until, which
 stops at a length, and read_all, BufWriter that flushes when dropped,

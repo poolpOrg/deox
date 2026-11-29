@@ -1,12 +1,5 @@
 import "encoding/json"
 
-fn must(grammar: string) -> Grammar {
-    return match compile(grammar) {
-        Ok(g)  => g
-        Err(e) => panic(e.message())
-    }
-}
-
 // "ok", or the grammar's error.
 fn compiles(grammar: string) -> string {
     return match compile(grammar) {
@@ -272,6 +265,18 @@ fn values_of(t: Tree) -> size {
         }
     }
     assert(parsed(g, "{\"a\": tru}") == "peg: 1:7: expected [ \\t\\n\\r], '{', '[', '\\x22', '-', '0', [1-9], 'true', 'false' or 'null', found \"t\"", parsed(g, "{\"a\": tru}"))
+}
+
+// The same grammar, compiled while the test is built: static data
+// whose trees are the run-time grammar's.
+const json_at_build = must(json_grammar)
+
+@test fn a_grammar_compiled_at_build_time_parses_as_at_run_time() {
+    let g = must(json_grammar)
+    for d in ["{\"a\": [1, 2.5, -3e2, true], \"b\": {}}", "[[]]", "{", "[1,]", "\"tab\there\""] {
+        assert(parsed(json_at_build, d) == parsed(g, d), d)
+    }
+    assert(json_at_build.rule_names() == g.rule_names(), "rule names")
 }
 
 fn match_on_a_task(g: own Grammar, text: own string, out: own chan bool) {
