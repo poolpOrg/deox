@@ -1,8 +1,7 @@
 # Parser generators, and the macros question: a design sketch
 
-Status: a sketch, not a decision. Steps 1 to 3 of "How it would be
-built" are done, and their *Done* paragraphs say what was built and
-how it is tested; the rest is not implemented. It is written to find out how a deoxlang program turns a grammar
+Status: built. Steps 1 to 5 of "How it would be built" are done, and
+their *Done* paragraphs say what was built and how it is tested. It is written to find out how a deoxlang program turns a grammar
 into a parser without a second language in the build and without
 macros, and to say once, with the cases, what deoxlang offers in
 macros' place.

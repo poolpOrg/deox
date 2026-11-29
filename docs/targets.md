@@ -1,6 +1,6 @@
 # riscv64 and 32-bit targets: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 and 2 are done;
+Status: built. Steps 1 to 9 of "How it would be built" are done;
 their *Done* paragraphs say what was built and how it is tested. It is written to find out what it
 takes for deoxlang to run on riscv64 and on 32-bit machines (arm32,
 rv32, i386, wasm32 natively), and whether SPEC §4.1's "`int`, `size`

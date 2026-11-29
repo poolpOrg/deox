@@ -1,8 +1,7 @@
 # Operators with a scalar: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 to 4 of "How it
-would be built" are done, steps 5 to 7 are not built and not decided;
-the *Done* paragraphs say what was built and how it is tested. It is written to find out how far
+Status: built. Steps 1 to 7 of "How it would be built" are done; the
+*Done* paragraphs say what was built and how it is tested. It is written to find out how far
 the arithmetic operators of user types can reach, for vectors, matrices
 and exact numbers, while a reader still knows what `*` means from one
 declaration and the language still has no overloading.
