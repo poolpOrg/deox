@@ -754,7 +754,7 @@ func (p *printer) typ(t ast.Type) string {
 	case *ast.FuncType:
 		var sb strings.Builder
 		for _, a := range t.Attrs {
-			sb.WriteString("@" + a.Name + " ")
+			sb.WriteString(p.attr(a) + " ")
 		}
 		if t.Extern != "" {
 			fmt.Fprintf(&sb, "extern %q ", t.Extern)
