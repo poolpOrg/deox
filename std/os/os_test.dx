@@ -220,6 +220,12 @@ fn code_of[T](r: Result[T, io.Error]) -> int {
     g.write("!")?
     g.close()
     assert(read_file(path)? == "hello world!", "append goes to the end")
+    // A File opened to append can be cut short, and appends after it.
+    let cut = open_with(path, a)?
+    cut.truncate(5)?
+    cut.write("!")?
+    cut.close()
+    assert(read_file(path)? == "hello!", "a File opened to append is truncated, then appends at the new end")
     let mut t = open_options()
     t.write = true
     t.truncate = true

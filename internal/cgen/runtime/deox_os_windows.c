@@ -736,7 +736,10 @@ static ssize_t dx_w_pio(int fd, void *p, size_t n, int64_t off, bool writing) {
 static ssize_t dx_w_pread(int fd, void *p, size_t n, int64_t off) { return dx_w_pio(fd, p, n, off, false); }
 static ssize_t dx_w_pwrite(int fd, const void *p, size_t n, int64_t off) { return dx_w_pio(fd, (void *)(uintptr_t)p, n, off, true); }
 
-/* The length is set without moving the position, as ftruncate does. */
+/* The length is set without moving the position, as ftruncate does. A
+ * file opened to append has FILE_APPEND_DATA and not FILE_WRITE_DATA,
+ * which setting its end needs: POSIX truncates it all the same, so it
+ * is opened again, for writing, to be truncated. */
 static int dx_w_ftruncate(int fd, int64_t size) {
 	HANDLE h = dx_w_disk(fd);
 	if (h == NULL) return -1;
@@ -746,11 +749,19 @@ static int dx_w_ftruncate(int fd, int64_t size) {
 	}
 	FILE_END_OF_FILE_INFO info;
 	info.EndOfFile.QuadPart = size;
-	if (!SetFileInformationByHandle(h, FileEndOfFileInfo, &info, sizeof info)) {
-		errno = dx_w_errno(GetLastError());
-		return -1;
+	if (SetFileInformationByHandle(h, FileEndOfFileInfo, &info, sizeof info)) return 0;
+	DWORD err = GetLastError();
+	if (err == ERROR_ACCESS_DENIED) {
+		HANDLE w = ReOpenFile(h, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, 0);
+		if (w != INVALID_HANDLE_VALUE) {
+			BOOL ok = SetFileInformationByHandle(w, FileEndOfFileInfo, &info, sizeof info);
+			err = GetLastError();
+			CloseHandle(w);
+			if (ok) return 0;
+		}
 	}
-	return 0;
+	errno = dx_w_errno(err);
+	return -1;
 }
 
 /* A descriptor opened for reading has nothing of its own to flush, and
