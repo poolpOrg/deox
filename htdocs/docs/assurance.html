@@ -34,7 +34,7 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>assurance.md</b></nav>
 <main>
 <h1 id="cryptographic-assurance-a-design-sketch"><a href="#cryptographic-assurance-a-design-sketch">Cryptographic assurance: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. Steps 1 to 3 of "How it would be
+<p>Status: a sketch, not a decision. Steps 1 to 4 of "How it would be
 built" are done; the rest is not built. It is written to find out what the standard library's cryptography can show
 an auditor before one is hired: which published vectors run over
 which primitive, what is measured of time and what is checked of the
@@ -416,12 +416,65 @@ given it an empty one. <code>tls</code> has no reader of its own to fuzz,
 since libssl reads its records and handshakes, and the PHC strings
 of Argon2 are read by <code>password</code>, not by <code>argon2</code>.</p>
 </li>
-<li><strong>The Valgrind run.</strong> <code>poison</code> and <code>unpoison</code>, the drivers
+<li>
+<p><strong>The Valgrind run.</strong> <code>poison</code> and <code>unpoison</code>, the drivers
 of steps 1 and 2 marking their inputs, <code>TestCtValgrind</code>. Test: the
 run over every driver; a fixture with a branch on a poisoned byte
 and one with a table indexed by one, both reported; the
 <code>DX_CT_NO_BARRIER</code> build of docs/secrets.md step 2 reported where
-the barriers kept a select.</li>
+the barriers kept a select.</p>
+<p><em>Done.</em> std/internal/ct has <code>poison(s)</code> and <code>unpoison(s)</code> for the
+bytes of a string, and <code>undefined(x)</code> and <code>defined(x)</code> for a value
+held in a register, over two functions of the runtime that issue
+Memcheck's client requests as the runtime does for its stacks. They
+are compiled in only when the C is compiled with
+<code>-DDX_CT_VALGRIND</code>; everywhere else each is nothing, and a program
+cannot import the package. In that build <code>declassify</code> marks what it
+returns defined too, and <code>subtle.equal</code> and <code>equal_bytes</code> mark their
+answer: the places where a secret's answer is public by the API are
+the places Memcheck is told so.</p>
+<p>The drivers did not move. Steps 1 and 2 run every case of the
+Wycheproof and ACVP files through programs fed by Go over standard
+input, and the full files stay there, unmarked; a <code>@test</code> cannot be
+fed so, and internal/cgen's tests cannot build a package's test
+binary without an import cycle between the two Go packages. What
+moved is the marking: each of sixteen packages has a
+<code>memcheck_test.dx</code> whose <code>memcheck_</code> test runs its operations with
+the secrets poisoned and the answers unpoisoned before they are
+compared, at the lengths around its blocks where the vector files
+put their edge cases: AES (CTR, CBC, a block), AES-GCM,
+ChaCha20 and XChaCha20, ChaCha20-Poly1305 and XChaCha20-Poly1305,
+Poly1305, HMAC over SHA-256, SHA-512 and SHA3-256, HKDF, PBKDF2,
+SHA-2, SHA-3 with SHAKE and KMAC, BLAKE2b and 2s keyed, BLAKE3
+keyed and <code>derive_key</code>, X25519, Ed25519 signing, and subtle's
+<code>equal</code>, <code>lookup</code> and <code>choose_secret</code>. Nonces and counters are not
+poisoned: they are public.</p>
+<p><code>TestCtValgrind</code> (internal/testrun) runs each package's <code>memcheck_</code>
+tests at -O2 with <code>-g</code> and <code>#line</code> directives (testrun's <code>Exec</code>,
+<code>Run</code> and <code>Lines</code>, and <code>cgen.GenerateTestsLines</code>), each under
+Memcheck, and fails on any report, naming the first frame of
+deoxlang source: in a package it is a leak, in a test a missing
+mark. It ran clean on the sixteen after two changes in std, the two
+reports it made: AES-CBC's decryption branched on the padding's
+verdict and sliced by the length, which the result makes public and
+which it now marks defined; and Ed25519's <code>signer</code> compared the
+public half of a 64-byte private key with <code>!=</code> against the one
+computed from the seed, and now compares with <code>subtle.equal</code>. The
+whole run takes under a minute; CI's fast job and the arm64 job
+install valgrind for it. The fixtures are std/internal/ct's own
+tests, a branch on a poisoned byte and a table indexed by one, each
+reported in ct_test.dx, and two marked computations that are not;
+with AES-CBC's mark taken out the aes test fails at the branch.
+subtle built with <code>-DDX_CT_NO_BARRIER</code> is run as well and what it
+reports logged rather than required: gcc 13 at -O2 keeps the masks'
+arithmetic without the barriers, as <code>TestSecretNoBranch</code> found, and
+a conditional move is no report. Under the LLVM backend the marks
+are the bridging C's, untested here.</p>
+<p>The checker's rule for internal imports compared a package's
+absolute directory with a relative root and refused every internal
+import of std under it, as testrun's tests name the library; it
+compares absolute paths now (<code>TestStdInternal</code>).</p>
+</li>
 <li><strong>Differential fuzzing against libcrypto.</strong> The fuzz functions of
 piece 4's last kind, skipped as <code>TestPublicKeyOpenSSL</code> is where
 there is no libcrypto to link. Test: their corpora, which hold the
@@ -446,12 +499,11 @@ runner. Scheduled fuzzing costs runner minutes. Both are the
 author's call, and neither blocks steps 1 to 5.</li>
 <li><strong>cryptofuzz and OSS-Fuzz.</strong> Whether to apply, after step 5, once
 a package can be built as a C library.</li>
-<li><strong>Where the poison builtin lives.</strong> <code>std/internal/ct</code> would keep it
-out of programs' reach (SPEC §8.4), but the drivers of steps 1 and 2
-are programs under internal/cgen/testdata, which may not import it.
-Either <code>subtle</code> exports it, documented as doing nothing outside
-Valgrind, or the drivers become <code>@test</code> files of the packages they
-test. It blocks step 4 only, and is asked on the issue then.</li>
+<li><strong>Where the poison builtin lives.</strong> <em>Settled on the issue:</em> in
+<code>std/internal/ct</code>, out of programs' reach (SPEC §8.4), and what marks
+secrets is <code>@test</code> files of the packages they test, which
+<code>TestCtValgrind</code> runs under Memcheck. Step 4 says how far the drivers
+of steps 1 and 2 moved.</li>
 <li><strong>The ACVP files' licence and size.</strong> They are public domain, as
 NIST's works are; the job fetches a sparse checkout of the
 directories it reads.</li>

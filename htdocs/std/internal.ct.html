@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>internal/ct · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../for-you.html">Your job</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package ct</h1>
+<p><code>import &quot;internal/ct&quot;</code></p>
+<p>Marks for Valgrind&#39;s Memcheck, for the test that runs the standard
+library&#39;s cryptography with its secrets marked (docs/assurance.md,
+the Valgrind run). <code>poison</code> makes bytes undefined to Memcheck, which
+then reports every branch taken and every address formed on them, or
+on anything computed from them; <code>unpoison</code> makes them defined again.</p>
+<pre><code>ct.poison(key)
+let sealed = chacha20poly1305.seal(key, nonce, msg, aad)
+ct.unpoison(sealed)            // public from here: it is compared</code></pre>
+<p>The marks are compiled in only when the C is compiled with
+-DDX_CT_VALGRIND, as TestCtValgrind compiles it; everywhere else each
+is nothing. <code>declassify</code> marks what it returns defined in that build
+too, and so does <code>subtle.equal</code>: a secret&#39;s answer that the API makes
+public.</p>
+<p>The package is internal: only the standard library imports it, and
+only its tests mark anything.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#poison"><code>pub fn poison(s: string)</code></a></li>
+<li><a href="#unpoison"><code>pub fn unpoison(s: string)</code></a></li>
+<li><a href="#undefined"><code>pub fn undefined[T](x: T) -&gt; T</code></a></li>
+<li><a href="#defined"><code>pub fn defined[T](x: T) -&gt; T</code></a></li>
+<li><a href="#bytes"><code>pub fn bytes(seed: u64, n: size) -&gt; string</code></a></li>
+</ul>
+<h2>Functions</h2>
+<h3 id="poison"><a href="#poison">fn poison</a></h3>
+<pre>@nopanic @noblock
+pub fn poison(s: string)</pre>
+<p>Makes the bytes of s undefined to Memcheck.</p>
+<h3 id="unpoison"><a href="#unpoison">fn unpoison</a></h3>
+<pre>@nopanic @noblock
+pub fn unpoison(s: string)</pre>
+<p>Makes the bytes of s defined again: what is computed from a secret
+and is public from here on, as a ciphertext or a tag.</p>
+<h3 id="undefined"><a href="#undefined">fn undefined</a></h3>
+<pre>@nopanic @noblock
+pub fn undefined[T](x: T) -&gt; T</pre>
+<p>x, undefined to Memcheck: a value held in a register rather than in
+bytes, as a number or a <code>Secret</code> of one.</p>
+<h3 id="defined"><a href="#defined">fn defined</a></h3>
+<pre>@nopanic @noblock
+pub fn defined[T](x: T) -&gt; T</pre>
+<p>x, defined to Memcheck: an answer held in a register, as a verify&#39;s
+bool.</p>
+<h3 id="bytes"><a href="#bytes">fn bytes</a></h3>
+<pre>pub fn bytes(seed: u64, n: size) -&gt; string</pre>
+<p>n bytes that depend on seed alone, the same on every run: inputs for
+the tests that mark them.</p>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

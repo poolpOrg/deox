@@ -3570,7 +3570,14 @@ the machine has (<code>aes</code>, <code>clmul</code>, <code>sha1</code>, <code>
 as the runtime reads them once; <code>DEOX_CPU</code>, a comma-separated list of
 <code>-aes</code> and its kin or <code>none</code>, takes features away, never adds one, for
 a run on the portable code on a machine that has them. No package
-uses it yet (docs/hwcrypto.md). The password hashes do index memory
+uses it yet (docs/hwcrypto.md). <code>internal/ct</code>, which only the
+library imports and only its tests use, marks bytes and values
+undefined and defined to Valgrind's Memcheck (<code>poison</code>, <code>unpoison</code>,
+<code>undefined</code>, <code>defined</code>), so that a test run under it reports every
+branch and address that depends on a secret (docs/assurance.md). The
+marks are compiled in only with <code>-DDX_CT_VALGRIND</code>, and in that build
+<code>declassify</code> and <code>subtle.equal</code> mark their answers defined; elsewhere
+they are nothing. The password hashes do index memory
 by the password, by design: Argon2d and Argon2id, scrypt, and bcrypt
 through Blowfish's S-boxes. <code>subtle.wipe</code> overwrites an array, a
 struct of numbers, a List's elements, a strbuf or, with <code>wipe_bytes</code>,
