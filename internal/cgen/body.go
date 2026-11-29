@@ -4272,6 +4272,15 @@ func (g *Gen) vtable(iface *types.Named, concrete types.Type) string {
 	} else {
 		entries = append(entries, "NULL")
 	}
+	// share: what the boxed value holds counts atomically once its box
+	// has crossed to another task (SPEC §6.2).
+	if fn := g.shareFn(concrete); fn != "" {
+		shareName := name + "_share"
+		fmt.Fprintf(&sb, "static void %s(dx_hdr *h) { %s *b = (%s *)h; %s(&b->val); }\n", shareName, box, box, fn)
+		entries = append(entries, shareName)
+	} else {
+		entries = append(entries, "NULL")
+	}
 	fmt.Fprintf(&sb, "static const struct %s_vt %s = { %s };\n\n", ifaceC, name, strings.Join(entries, ", "))
 	g.funcs.WriteString(sb.String())
 	fmt.Fprintf(&g.protos, "static const struct %s_vt %s;\n", ifaceC, name)
