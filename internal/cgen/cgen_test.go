@@ -1452,6 +1452,12 @@ func TestPrograms(t *testing.T) {
 			workers: 1,
 		},
 		{
+			file:    "vectors.dx",
+			dir:     "../gpugen/testdata",
+			vulkan:  true,
+			wantOut: "histogram: true\n19 operations of 4 lanes over 300 pairs, 2 of 2 lanes over 200: 0 differ\n",
+		},
+		{
 			file:    "floats.dx",
 			dir:     "../gpugen/testdata",
 			vulkan:  true,
