@@ -489,9 +489,9 @@ Each step is one pull request, with its tests:
    order, past the field and with the top bit set, and RFC 8032's first
    two seeds. Each was fuzzed for a minute on a desk against OpenSSL
    4.1, 13,000 to 35,000 runs; nothing differed. SHAKE, KMAC, BLAKE2
-   and XChaCha20 are left out: EVP's one-shot digest has no output
-   length for a XOF, OpenSSL has no KMAC or BLAKE2 of the lengths std
-   takes behind the same call, and no XChaCha20.
+   and XChaCha20 are left out: the first three need other EVP calls
+   than these (an output length, a MAC context), and OpenSSL has no
+   XChaCha20.
 6. **`@ct_test` coverage.** Waits for docs/secrets.md step 5. A
    `@ct_test` for each promise of piece 3, and `TestCtCoverage`.
    Test: `deox test -ct` over std/crypto passing on a quiet machine,
