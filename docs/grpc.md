@@ -568,6 +568,48 @@ Each step is one pull request with its own tests.
    `grpc.health.v1`, keepalive pings, and `oneof` as an enum once
    variants take tags.
 
+   *Done,* in deox-grpc (the `deadlines`, `gzip`, `health` and
+   `keepalive` branches), but for `oneof` as an enum. That one needs
+   tags on variants, a language feature of its own, and is #442.
+   - **Deadlines.** A client call takes the calling task's deadline,
+     by the new `task.deadline()` (#443), when it is sooner than the
+     options' timeout. A call made after that deadline is
+     DEADLINE_EXCEEDED, and nothing is sent. A server runs each
+     handler in a task scope whose context has the call's deadline and
+     is cancelled when the client goes away. A sleeping handler,
+     `task.check()`, and what the handler calls with `task.context()`
+     then end with the call. For that, http2 now stops a streaming
+     response's producer when its stream is reset (#448). A cancel
+     that comes before the server's first message still reaches the
+     handler only at its next send or receive: http2 does not tell a
+     `StreamHandler` of a reset while there is no response yet.
+   - **gzip.** A client always takes compressed replies, and
+     `compression = "gzip"` compresses its messages. A server takes
+     gzip, refuses any other encoding with UNIMPLEMENTED and what it
+     offers, and compresses for a client that reads gzip when the
+     handler calls `set_compression`. `send_compressed` decides it for
+     one message, and `request_compressed()` and `Recv.compressed()`
+     say how a message came. A compressed message is held to the limit
+     once decompressed. grpc's four compression cases pass between the
+     module's own client and server. grpc-go v1.67.1's interop client
+     has none of them, and its programs register no compressor. So
+     `scripts/interop.sh` builds a program of grpc-go's own test
+     service and cases with gzip registered, and gzip passes both ways
+     against it.
+   - **Health.** `health` is generated from grpc-proto's
+     `health.proto`, at the interop protos' revision. A `Checker`
+     holds each service's status. `Check` answers it, or NOT_FOUND,
+     and `Watch` follows it until the call ends, SERVICE_UNKNOWN
+     included. `shutdown` sets every status NOT_SERVING. The interop
+     server serves health, and the script checks it both ways against
+     grpc-go's health server and client.
+   - **Keepalive.** http2 has `ClientConn.ping`, and a server's
+     `min_ping_interval` closes a client that pings sooner, past two
+     strikes, with ENHANCE_YOUR_CALM. A deox-grpc client's
+     `keepalive` pings every `time` and closes the connection when a
+     PING goes unanswered for `timeout`. `h2c` and `h2` hold clients
+     to grpc-go's five minutes.
+
 ## Open questions
 
 - **Where it lives.** *Settled:* a module,
