@@ -191,8 +191,8 @@ fn woke(n: sync.AtomicInt, ok: bool, what: string) -> Result[int, Fail] {
             return Err(Broke(1))
         })
         match s.wait() {
-            Ok(_)          => panic("wait returned Ok after a task failed")
-            Err(Broke(n))  => assert(n == 1, f"the error of task {n}")
+            Ok(_)           => panic("wait returned Ok after a task failed")
+            Err(Broke(n))   => assert(n == 1, f"the error of task {n}")
             Err(Stopped(e)) => panic(e.message())
         }
     }

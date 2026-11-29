@@ -361,6 +361,10 @@ func (c *Checker) checkFuncPlacement(fd *funcDecl) {
 		c.errorf(a.At, "@export names a function for C, and a test is the test runner's: remove it")
 		return
 	}
+	if c.cfg.Target.IsWasm() && f.Sig != nil && jsCrosses(f.Sig) {
+		c.checkJSExport(fd, a, name)
+		return
+	}
 	if sig := f.Sig; sig != nil {
 		for _, p := range sig.Params {
 			if p.Mode == ast.Mut {
