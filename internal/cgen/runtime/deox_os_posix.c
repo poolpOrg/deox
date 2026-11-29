@@ -178,6 +178,7 @@ __asm__(
 	".globl " DX_SYM(dx_ctx_switch) "\n"
 	".p2align 2\n"
 	DX_SYM(dx_ctx_switch) ":\n"
+	DX_LANDING
 	"	stp x19, x20, [x0, #0]\n"
 	"	stp x21, x22, [x0, #16]\n"
 	"	stp x23, x24, [x0, #32]\n"
@@ -211,6 +212,7 @@ __asm__(
 	".globl " DX_SYM(dx_ctx_switch) "\n"
 	".p2align 2\n"
 	DX_SYM(dx_ctx_switch) ":\n"
+	DX_LANDING
 	"	sd ra, 0(a0)\n"
 	"	sd sp, 8(a0)\n"
 	"	sd s0, 16(a0)\n"
@@ -274,6 +276,7 @@ __asm__(
 	".globl " DX_SYM(dx_ctx_switch) "\n"
 	".p2align 4\n"
 	DX_SYM(dx_ctx_switch) ":\n"
+	DX_LANDING
 	"	movq %rbx, 0(%rdi)\n"
 	"	movq %rbp, 8(%rdi)\n"
 	"	movq %r12, 16(%rdi)\n"
@@ -297,6 +300,7 @@ __asm__(
 	".globl " DX_SYM(dx_call_on_stack) "\n"
 	".p2align 2\n"
 	DX_SYM(dx_call_on_stack) ":\n"
+	DX_LANDING
 	"	stp x29, x30, [sp, #-16]!\n"
 	"	mov x29, sp\n"
 	"	mov sp, x0\n"
@@ -313,6 +317,7 @@ __asm__(
 	".globl " DX_SYM(dx_call_on_stack) "\n"
 	".p2align 2\n"
 	DX_SYM(dx_call_on_stack) ":\n"
+	DX_LANDING
 	"	addi sp, sp, -16\n"
 	"	sd ra, 8(sp)\n"
 	"	sd s0, 0(sp)\n"
@@ -331,6 +336,7 @@ __asm__(
 	".globl " DX_SYM(dx_call_on_stack) "\n"
 	".p2align 4\n"
 	DX_SYM(dx_call_on_stack) ":\n"
+	DX_LANDING
 	"	pushq %rbp\n"
 	"	movq %rsp, %rbp\n"
 	"	movq %rdi, %rsp\n"
@@ -347,6 +353,7 @@ __asm__(
 	".globl " DX_SYM(dx_stack_strip) "\n"
 	".p2align 2\n"
 	DX_SYM(dx_stack_strip) ":\n"
+	DX_LANDING
 	"	stp x29, x30, [sp, #-80]!\n"
 	"	mov x29, sp\n"
 	"	stp x9, x10, [sp, #16]\n"
@@ -369,6 +376,7 @@ __asm__(
 	".globl " DX_SYM(dx_stack_strip) "\n"
 	".p2align 2\n"
 	DX_SYM(dx_stack_strip) ":\n"
+	DX_LANDING
 	"	mv a0, sp\n"
 	"	tail " DX_SYM(dx_stack_strip_c) "\n");
 #elif defined(__x86_64__)
@@ -377,6 +385,7 @@ __asm__(
 	".globl " DX_SYM(dx_stack_strip) "\n"
 	".p2align 4\n"
 	DX_SYM(dx_stack_strip) ":\n"
+	DX_LANDING
 	"	pushq %rbp\n"
 	"	movq %rsp, %rbp\n"
 	"	pushq %rcx\n"
@@ -540,9 +549,16 @@ static char **dx_child_env(dx_list_raw *env) {
 
 /* The chdir action of posix_spawn: POSIX 2024 named it without the _np,
  * and macOS 26 deprecated the old name for the new one, which earlier
- * releases lack; a build for one of those keeps the old. */
+ * releases lack; a build for one of those keeps the old. Bionic has it
+ * from API 34, above the android targets' 29: there a child cannot be
+ * given a directory, and the spawn fails rather than run it in this
+ * process's. */
 static int dx_spawn_addchdir(posix_spawn_file_actions_t *fa, const char *dir) {
-#if defined(__APPLE__) && defined(__ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__) && __ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__ >= 260000
+#if defined(__ANDROID__) && __ANDROID_API__ < 34
+	(void)fa;
+	(void)dir;
+	return ENOTSUP;
+#elif defined(__APPLE__) && defined(__ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__) && __ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__ >= 260000
 	return posix_spawn_file_actions_addchdir(fa, dir);
 #else
 	return posix_spawn_file_actions_addchdir_np(fa, dir);
@@ -618,9 +634,9 @@ int dx_rt_spawn(dx_string cmd, dx_list_raw *args, dx_string dir, dx_list_raw *en
 			else if (s == DX_STREAM_STDOUT && i == 2) posix_spawn_file_actions_adddup2(&fa, 1, 2);
 			else if (s >= 0) posix_spawn_file_actions_adddup2(&fa, s, i);
 		}
-		if (cdir != NULL) dx_spawn_addchdir(&fa, cdir);
+		if (cdir != NULL) e = dx_spawn_addchdir(&fa, cdir);
 		pid_t child;
-		e = posix_spawnp(&child, argv[0], &fa, &at, argv, envp);
+		if (e == 0) e = posix_spawnp(&child, argv[0], &fa, &at, argv, envp);
 		if (e == 0) *pid = (int)child;
 	}
 	posix_spawnattr_destroy(&at);

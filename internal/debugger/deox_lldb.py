@@ -553,7 +553,7 @@ def _dx_text(v):
 def __lldb_init_module(debugger, internal_dict):
     module = __name__
     for command in (
-        'type summary add -w deox -x "^(dxt_.*|dx_string|dx_rune|dx_unit_|dx_u8|dx_i8)$" -F %s.deox_summary' % module,
+        'type summary add -w deox -x "^(dxt_.*|dxu_.*|dx_string|dx_rune|dx_unit_|dx_u8|dx_i8)$" -F %s.deox_summary' % module,
         'type summary add -w deox -x "^(dxt_box_.*|dx_chan) \\*$" -F %s.deox_summary' % module,
         'type summary add -w deox -e -x "^dxt_(List|Map|Set|slice|arr[0-9]+)_.*$" -F %s.deox_summary' % module,
         'type synthetic add -w deox -x "^dxt_(List|Map|Set|slice|arr[0-9]+)_.*$" -l %s.DeoxChildren' % module,

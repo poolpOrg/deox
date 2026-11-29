@@ -1,0 +1,51 @@
+// The calls of @cpu functions that test the CPU, for TestCpuTests and
+// cgen's TestCpuProven, as a test file of std/internal/cpu for
+// linux/arm64: direct, half and other do; the rest do not.
+
+@cpu("aes") fn kernel(s: Simd[u8, 16]) -> Simd[u8, 16] {
+    return aesmc(aese(s, s))
+}
+
+@cpu("aes", "sha2") fn wide(s: Simd[u8, 16]) -> Simd[u8, 16] {
+    return kernel(s)
+}
+
+fn direct(s: Simd[u8, 16]) -> Simd[u8, 16] {
+    return kernel(s)
+}
+
+fn proven(s: Simd[u8, 16]) -> Simd[u8, 16] {
+    if aes() && sha2() {
+        return wide(kernel(s))
+    }
+    return s
+}
+
+fn half(s: Simd[u8, 16]) -> Simd[u8, 16] {
+    if aes() {
+        return wide(s)
+    }
+    return s
+}
+
+fn in_closure(s: Simd[u8, 16]) -> Simd[u8, 16] {
+    if aes() {
+        let f = fn(x: Simd[u8, 16]) -> Simd[u8, 16] => kernel(x)
+        return f(s)
+    }
+    return s
+}
+
+fn other(s: Simd[u8, 16]) -> Simd[u8, 16] {
+    if sha2() {
+        return kernel(s)
+    }
+    let v = if aes() { kernel(s) } else { s }
+    return v
+}
+
+// What the test build reaches; it is generated, never run.
+@test fn reaches() {
+    let s = Simd[u8, 16].splat(1)
+    discard direct(proven(half(in_closure(other(s)))))
+}

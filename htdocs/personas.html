@@ -13,6 +13,7 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
 
 <header class="topbar">
   <a class="brand" href="index.html"><img src="assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
@@ -284,12 +285,12 @@ import &quot;crypto/subtle&quot;</pre><p class="src">Source: <a href="docs/imple
 <li><a href="https://github.com/poolpOrg/deox/issues/16">#16</a> <code>@ct_test</code>, and the standard library's constant-time packages moved onto <code>Secret[T]</code>, starting with <code>poly1305</code>. Until then their promise is the code's discipline.</li>
 <li><a href="https://github.com/poolpOrg/deox/issues/13">#13</a> SIMD shuffles and reductions, and ChaCha20 over four blocks at once; <code>Simd[T, N]</code> is in.</li>
 <li><a href="https://github.com/poolpOrg/deox/issues/19">#19</a> What each dependency may reach, granted in <code>deox.mod</code>. <code>deox audit</code> lists today, per module, where its code reaches the file system, the network, other processes, C or <code>unsafe</code>, with its unsafe blocks and C declarations; nothing refuses a build on it yet.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/71">#71</a> ML-DSA and the hybrid groups of <code>tls</code>. ML-KEM is in: <code>mlkem</code>, at its three parameter sets, under <code>Secret[T]</code>, over SHA-3 that keeps its state as secrets.</li>
+<li><a href="https://github.com/poolpOrg/deox/issues/71">#71</a> Timing tests of ML-KEM and ML-DSA under <code>@ct_test</code>. The rest is in: <code>mlkem</code> and <code>mldsa</code>, at their three parameter sets each, under <code>Secret[T]</code>, over SHA-3 that keeps its state as secrets, and <code>tls</code> asks for X25519MLKEM768 by name and says which group it used.</li>
 <li><a href="https://github.com/poolpOrg/deox/issues/72">#72</a> SHA, AES and carry-less multiply on the CPU's instructions. The runtime reads the CPU's crypto features today, and <code>DEOX_CPU</code> turns them off; nothing uses them yet.</li>
 <li><a href="https://github.com/poolpOrg/deox/issues/73">#73</a> Published vectors over every primitive, and a path to an audit. A ledger of Wycheproof's files says which run and why each other does not, and the 2,370 cases of HMAC, HKDF, PBKDF2 and KMAC run today.</li>
   </ul>
   
-  <p class="notfit"><b>Not yet a fit if</b> you need audited implementations: none is, though the Wycheproof vectors have started (<a href="https://github.com/poolpOrg/deox/issues/73">#73</a>). Or post-quantum signatures: ML-KEM is in, ML-DSA is not yet (<a href="https://github.com/poolpOrg/deox/issues/71">#71</a>). Or the CPU's speed: SHA-256, for one, is portable scalar code, several times slower than libraries that use the SHA instructions, which the runtime detects but nothing uses yet (<a href="https://github.com/poolpOrg/deox/issues/72">#72</a>).</p>
+  <p class="notfit"><b>Not yet a fit if</b> you need audited implementations: none is, though the Wycheproof vectors have started (<a href="https://github.com/poolpOrg/deox/issues/73">#73</a>). Or post-quantum code whose constant time is measured rather than checked: <code>mlkem</code> and <code>mldsa</code> are held to it by the checker, and their timing tests wait for <code>@ct_test</code> (<a href="https://github.com/poolpOrg/deox/issues/71">#71</a>). Or the CPU's speed: SHA-256, for one, is portable scalar code, several times slower than libraries that use the SHA instructions, which the runtime detects but nothing uses yet (<a href="https://github.com/poolpOrg/deox/issues/72">#72</a>).</p>
   <p class="starthere"><b>Start here:</b> <a href="examples/sum.dx.html">examples/sum.dx: SHA-256 or BLAKE3 over a tree of files, hashed by a pool of tasks</a></p>
   <p class="back"><a href="#who">↑ All personas</a></p>
 </section>

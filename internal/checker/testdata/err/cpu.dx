@@ -1,0 +1,6 @@
+// @cpu outside a file for one architecture; the rest of its errors are
+// testdata/cpu's, checked for each architecture by TestCpuErrors.
+
+@cpu("aes") fn kernel() { }  // ERROR "is for one architecture, and cpu.dx builds for every one: move kernel to cpu_amd64.dx or cpu_arm64.dx, or add @build(arch =="
+
+fn main() { }

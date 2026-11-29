@@ -23,6 +23,8 @@ type buildFlags struct {
 	trimPath bool   // build -trimpath
 	profile  bool   // build -profile
 	noHarden bool   // build -hardening=off
+	gui      bool   // build -gui
+	cpu      string // build -cpu: an x86-64 level, or "" for the baseline
 	// buildmode is build -buildmode: "exe", or "c-archive" or
 	// "c-shared" for a static or shared library C calls
 	// (docs/mobile.md).
@@ -40,6 +42,8 @@ type buildFlags struct {
 
 	fuzz     string        // test -fuzz=NAME: the @fuzz function to fuzz
 	fuzzTime time.Duration // test -fuzztime=D; 0 is until it fails or is stopped
+
+	effects bool // test -effects: the sanitizer of the declared effects (docs/effects.md)
 
 	ct     bool          // test -ct: time the @ct_test functions
 	ctTime time.Duration // test -cttime=D; 0 is the runner's 10s
@@ -86,6 +90,9 @@ func parseBuildFlags(cmd string, rest []string, f *buildFlags) ([]string, error)
 		} else if build && rest[0] == "-trimpath" {
 			f.trimPath = true
 			rest = rest[1:]
+		} else if build && rest[0] == "-gui" {
+			f.gui = true
+			rest = rest[1:]
 		} else if build && (rest[0] == "-profile" || rest[0] == "-pg") {
 			f.profile = true
 			rest = rest[1:]
@@ -100,6 +107,12 @@ func parseBuildFlags(cmd string, rest []string, f *buildFlags) ([]string, error)
 				return rest, fmt.Errorf("-hardening takes off, to build without the default exploit mitigations (docs/hardening.md), or on; got %q", v)
 			}
 			f.noHarden = v == "off"
+			rest = rest[n:]
+		} else if v, n, ok := flagValue(rest, "-cpu"); build && ok {
+			if !target.CPULevel(v) {
+				return rest, fmt.Errorf("-cpu takes an x86-64 level a program may assume, x86-64-v2, x86-64-v3 or x86-64-v4 (docs/simd.md); got %q", v)
+			}
+			f.cpu = v
 			rest = rest[n:]
 		} else if v, n, ok := flagValue(rest, "-buildmode"); build && ok {
 			switch v {
@@ -138,6 +151,9 @@ func parseBuildFlags(cmd string, rest []string, f *buildFlags) ([]string, error)
 			rest = rest[n:]
 		} else if test && rest[0] == "-ct" {
 			f.ct = true
+			rest = rest[1:]
+		} else if test && rest[0] == "-effects" {
+			f.effects = true
 			rest = rest[1:]
 		} else if v, n, ok := flagValue(rest, "-cttime"); test && ok {
 			d, err := time.ParseDuration(v)

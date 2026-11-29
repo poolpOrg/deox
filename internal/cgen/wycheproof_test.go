@@ -57,6 +57,9 @@ const wyCounterFile = "chacha20_counter_test.json"
 // them, rather than a test of this package from the directory.
 var wyByTable = []struct{ prefix, table string }{
 	{"mlkem_", "std/crypto/mlkem/vectors_test.dx, by scripts/crypto_vectors.py pq"},
+	{"mldsa_44_sign_", "std/crypto/mldsa/vectors_test.dx, by scripts/crypto_vectors.py mldsa"},
+	{"mldsa_65_sign_", "std/crypto/mldsa/vectors_test.dx, by scripts/crypto_vectors.py mldsa"},
+	{"mldsa_87_sign_", "std/crypto/mldsa/vectors_test.dx, by scripts/crypto_vectors.py mldsa"},
 }
 
 // wyNotRun are the Wycheproof files no test runs, by the start of
@@ -86,7 +89,6 @@ var wyNotRun = []struct {
 	{[]string{"ed448_", "x448"}, "Ed448 and X448: no package"},
 	{[]string{"hpke_"}, "HPKE: no package"},
 	{[]string{"json_web_"}, "JOSE: no package"},
-	{[]string{"mldsa_"}, "ML-DSA: no package yet (#71)"},
 	{[]string{"morus"}, "MORUS: no package"},
 	{[]string{"pbes2_"}, "PBES2 (PKCS #5 encryption): std has PBKDF2 and AES-CBC, not the scheme"},
 	{[]string{"primality_"}, "a primality test: math/bigint's is_prime, not yet run"},
@@ -106,6 +108,9 @@ func wyLedger(names []string) (run, notRun int, problems []string) {
 		byName[f.name] = true
 	}
 	for _, f := range wyMacFiles {
+		byName[f.name] = true
+	}
+	for _, f := range wyMLDSAFiles {
 		byName[f.name] = true
 	}
 	present := map[string]bool{}
@@ -211,6 +216,9 @@ func TestWycheproofLedgerRefuses(t *testing.T) {
 	for _, f := range wyMacFiles {
 		all = append(all, f.name)
 	}
+	for _, f := range wyMLDSAFiles {
+		all = append(all, f.name)
+	}
 	all = append(all, wyCounterFile)
 	for _, p := range wyPublicKeyPatterns {
 		all = append(all, strings.TrimSuffix(p, "*")+"test.json")
@@ -244,6 +252,8 @@ func TestWycheproofLedgerRefuses(t *testing.T) {
 		{without("x25519_test.json"), "x25519_*test.json: TestWycheproofPublicKey reads it"},
 		{without("dsa_x_test.json"), "dsa_*: wyNotRun gives a reason for files the directory does not have"},
 		{without("mlkem_x_test.json"), "mlkem_*: std/crypto/mlkem/vectors_test.dx"},
+		{without("mldsa_65_sign_x_test.json"), "mldsa_65_sign_*: std/crypto/mldsa/vectors_test.dx"},
+		{without("mldsa_87_verify_test.json"), "mldsa_87_verify_test.json: a test runs it by name"},
 	} {
 		_, _, problems := wyLedger(c.names)
 		if len(problems) != 1 || !strings.HasPrefix(problems[0], c.want) {

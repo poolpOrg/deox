@@ -1,0 +1,7 @@
+// The package is a page's (dom_wasi.dx), tested in a headless browser
+// by cmd/deox's TestWebBrowser, which runs examples/web: built for
+// anything else it is empty, and this compiles it so.
+
+@test fn there_is_no_page_here() {
+    assert(true, "")
+}

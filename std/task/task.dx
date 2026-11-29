@@ -27,16 +27,28 @@
 // of its own returns io.Error.Cancelled. A loop that computes without
 // parking asks: check()? ends it with Cancelled, and cancelled() says
 // the same as a bool. sync.WaitGroup.wait and Mutex.lock still wait.
+//
+// A scope made in a task of another scope is that scope's child, and is
+// cancelled with it: cancelling a scope cancels the tree below it.
+// s.within(d) gives a scope a deadline, which its children inherit and
+// may shorten; when it passes the scope is cancelled with
+// DeadlineExceeded, which wait() returns lifted into the scope's error
+// type. task.context() is a context.Context done when the current
+// task's scope is, for libraries that take one, and s.within_context(ctx)
+// cancels a scope when ctx is done.
 
 @build(os != "none")
-import "sync"
+import ctxs "context"
 import "prelude"
+import "sync"
+import "time"
 
 /// Why a task of a scope was told to stop.
 pub enum Error {
-    /// A sibling failed, or the block was left without wait().
+    /// A sibling failed, the block was left without wait(), or a scope
+    /// the scope was made in was cancelled.
     Cancelled
-    /// The scope's deadline passed.
+    /// The scope's deadline, or one it inherited, passed.
     DeadlineExceeded
 }
 
@@ -48,14 +60,44 @@ pub fn (e: Error) message() -> string {
     }
 }
 
+// A scope's node in the runtime: why it was cancelled, its deadline, its
+// stop channel and its place in the tree of scopes (deox.h, dx_scope).
+// Outside a scope current() is a node of no scope, never cancelled.
+@builtin @shareable @copyable
+struct Node { }
+
+// node makes the node of a new scope, a child of the current task's.
+@builtin fn node() -> Node
+// current is the node of the current task's scope.
+@builtin fn current() -> Node
+// cancel cancels the node and the tree below it for reason, 1 for
+// Cancelled and 2 for DeadlineExceeded: true for the call that did.
+@builtin fn (n: Node) cancel(reason: int) -> bool
+// reason is 0 while the node is not cancelled, else why it was.
+@builtin fn (n: Node) reason() -> int
+// deadline is the node's deadline in Unix nanoseconds, 0 for none.
+@builtin fn (n: Node) deadline() -> int
+// shorten moves the node's deadline to at_ns when that is earlier.
+@builtin fn (n: Node) shorten(at_ns: int)
+// end takes the node out of the tree and closes its stop: its tasks
+// have all ended.
+@builtin fn (n: Node) end()
+// stop is the channel closed when the node is cancelled or ends.
+@builtin fn (n: Node) stop() -> chan ()
+
+fn why(reason: int) -> Error {
+    if reason == 2 { return DeadlineExceeded }
+    return Cancelled
+}
+
 // What a scope's children share with it: the count of those still
-// running, the flag that cancels them, the channel closed with it that
-// their parks wait on, and the first error. The task that sets the flag
-// first stores its error and closes the channel; the others drop theirs.
+// running, the node that cancels them, the count of the tasks that keep
+// its deadline and its context, and the first error. The task that
+// cancels the node first stores its error; the others drop theirs.
 struct Shared[E] {
     running: sync.WaitGroup
-    cancel: sync.AtomicInt
-    stop: chan ()
+    node: Node
+    helpers: sync.WaitGroup
     first: sync.Mutex[Option[E]]
 }
 
@@ -76,21 +118,26 @@ pub fn scope() -> Scope[prelude.Error] {
     return Scope[prelude.Error].new()
 }
 
-/// A scope whose tasks return Result[T, E] for any T.
+/// A scope whose tasks return Result[T, E] for any T. Made in a task
+/// of another scope, it is a child of that scope: cancelled when it is,
+/// and under its deadline.
 pub fn Scope[E].new() -> Scope[E] {
-    return Scope{ sh: Shared[E]{ running: sync.wait_group(), cancel: sync.atomic(0), stop: chan ()(), first: cell[Option[E]](None) } }
+    return Scope{ sh: Shared[E]{ running: sync.wait_group(), node: node(), helpers: sync.wait_group(), first: cell[Option[E]](None) } }
 }
 
 // cell is sync.mutex without its bound: what it holds is put there by a
 // task that has ended by the time the parent reads it (launch).
 @builtin fn cell[T](v: own T) -> sync.Mutex[T]
 
-// launch runs f as a new task of the scope whose wait group is running,
-// whose flag is cancel and whose stop channel is stop. The task counts
-// itself in running until it has dropped f, so that once running is
-// zero nothing of the task refers to what it stored (deox.h,
-// dx_spawn_scoped).
-@builtin fn launch(running: sync.WaitGroup, cancel: sync.AtomicInt, stop: chan (), f: own fn())
+// launch runs f as a new task of the scope whose wait group is running
+// and whose node is node. The task counts itself in running until it
+// has dropped f, so that once running is zero nothing of the task
+// refers to what it stored (deox.h, dx_spawn_scoped).
+@builtin fn launch(running: sync.WaitGroup, node: Node, f: own fn())
+
+// lift is the conversion of ? from a task.Error into E, which
+// Scope[E].new() is checked to have (§7.2).
+@builtin fn lift[E](e: own Error) -> E
 
 /// Starts f as a task of the scope and returns the handle its result
 /// comes back through. f is a closure, which captures what it uses by
@@ -99,20 +146,16 @@ pub fn Scope[E].new() -> Scope[E] {
 pub fn (s: Scope[E]) start[T](f: own fn() -> Result[T, E]) -> Handle[T] {
     let slot = cell[Option[T]](None)
     let out = slot.copy()
-    let cancel = s.sh.cancel.copy()
-    let stop = s.sh.stop.copy()
+    let node = s.sh.node.copy()
     let first = s.sh.first.copy()
     s.sh.running.add(1)
-    launch(s.sh.running, s.sh.cancel, s.sh.stop, fn() {
+    launch(s.sh.running, s.sh.node, fn() {
         match f() {
             Ok(v)  => {
                 out.swap(Some(v))
             }
             Err(e) => {
-                if cancel.compare_swap(0, 1) {
-                    first.swap(Some(e))
-                    close(stop)
-                }
+                if node.cancel(1) { first.swap(Some(e)) }
             }
         }
     })
@@ -120,25 +163,82 @@ pub fn (s: Scope[E]) start[T](f: own fn() -> Result[T, E]) -> Handle[T] {
 }
 
 /// Parks until every task of the scope has ended, and returns the
-/// first error one of them returned, or Ok when none did. It consumes
-/// the scope: after it, the handles' results may be taken.
+/// first error one of them returned, or Ok when none did. A scope
+/// cancelled by its deadline, or by the scope it was made in, returns
+/// DeadlineExceeded or Cancelled as its error type holds them. It
+/// consumes the scope: after it, the handles' results may be taken.
 pub fn (s: own Scope[E]) wait() -> Result[(), E] {
     let Scope{ sh } = s
     sh.running.wait()
-    let err = sh.first.swap(None) or return Ok
-    return Err(err)
+    let reason = sh.node.reason()
+    sh.node.end()
+    sh.helpers.wait()
+    match sh.first.swap(None) {
+        Some(err) => return Err(err)
+        None      => { }
+    }
+    if reason == 0 { return Ok }
+    return Err(lift[E](why(reason)))
 }
 
-/// Whether the scope has been cancelled: one of its tasks failed.
+/// Whether the scope has been cancelled: one of its tasks failed, its
+/// deadline passed or the scope it was made in was cancelled.
 pub fn (s: Scope[E]) is_cancelled() -> bool {
-    return s.sh.cancel.load() != 0
+    return s.sh.node.reason() != 0
+}
+
+// expire cancels node with DeadlineExceeded after d, unless it is
+// cancelled or ends first.
+fn expire(node: own Node, d: time.Duration, helpers: own sync.WaitGroup) {
+    if time.sleep_or(d, node.stop()) { discard node.cancel(2) }
+    helpers.done()
+}
+
+/// Gives the scope a deadline d from now: when it passes, the scope and
+/// the scopes made in its tasks are cancelled with DeadlineExceeded. A
+/// deadline the scope has already, of its own or inherited, that is
+/// earlier stands.
+pub fn (s: Scope[E]) within(d: time.Duration) {
+    s.sh.node.shorten(time.unix_nanos() + d as int)
+    s.sh.helpers.add(1)
+    spawn expire(s.sh.node.copy(), d, s.sh.helpers.copy())
+}
+
+// follow cancels node when ctx is done, for the reason ctx gives,
+// unless node is cancelled or ends first.
+fn follow(node: own Node, ctx: own ctxs.Context, helpers: own sync.WaitGroup) {
+    select {
+        case <-ctx.done(): {
+            let reason = match ctx.err() {
+                Some(ctxs.Error.DeadlineExceeded) => 2
+                _ => 1
+            }
+            discard node.cancel(reason)
+        }
+        case <-node.stop(): { }
+    }
+    helpers.done()
+}
+
+/// Cancels the scope when ctx is done: DeadlineExceeded when ctx's
+/// deadline passed, else Cancelled. The scope takes ctx's deadline when
+/// it is earlier than its own.
+pub fn (s: Scope[E]) within_context(ctx: ctxs.Context) {
+    match ctx.deadline() {
+        Some(at) => s.sh.node.shorten(at)
+        None     => { }
+    }
+    s.sh.helpers.add(1)
+    spawn follow(s.sh.node.copy(), ctx.copy(), s.sh.helpers.copy())
 }
 
 /// Cancels the tasks still running and waits for them: the end of a
 /// block left without wait(). Their results and errors are dropped.
 fn (s: own Scope[E]) drop() {
-    if s.sh.cancel.compare_swap(0, 1) { close(s.sh.stop) }
+    discard s.sh.node.cancel(1)
     s.sh.running.wait()
+    s.sh.node.end()
+    s.sh.helpers.wait()
 }
 
 /// The task's result. Call it after the scope's wait()? has returned:
@@ -158,10 +258,37 @@ pub fn (h: own Handle[T]) take() -> T {
 /// select takes. Outside a scope, a channel that is never closed.
 @builtin pub fn done() -> chan ()
 
-/// Err(Cancelled) when the scope the current task belongs to has been
-/// cancelled, for a loop that computes without parking:
-/// task.check()? ends the task there.
+/// Err(Cancelled), or Err(DeadlineExceeded), when the scope the current
+/// task belongs to has been cancelled, for a loop that computes without
+/// parking: task.check()? ends the task there.
 pub fn check() -> Result[(), Error] {
-    if cancelled() { return Err(Cancelled) }
-    return Ok
+    let reason = current().reason()
+    if reason == 0 { return Ok }
+    return Err(why(reason))
 }
+
+// bridge cancels ctx when node is cancelled or ends, so that nothing of
+// ctx outlives the scope; a deadline is left to ctx's own, which says
+// DeadlineExceeded at the same time.
+fn bridge(node: own Node, ctx: own ctxs.Context) {
+    select {
+        case <-node.stop(): if node.reason() != 2 { ctx.cancel() }
+        case <-ctx.done():  { }
+    }
+}
+
+/// A context.Context that is done when the current task's scope is,
+/// with the scope's deadline, for a library that takes one
+/// (sql.exec_ctx). Outside a scope, context.background(). It is
+/// cancelled when the scope ends, so it is for calls made inside it.
+pub fn context() -> ctxs.Context {
+    if !in_scope() { return ctxs.background() }
+    let node = current()
+    let at = node.deadline()
+    let ctx = if at != 0 { ctxs.with_deadline(ctxs.background(), at) } else { ctxs.with_cancel(ctxs.background()) }
+    spawn bridge(node, ctx.copy())
+    return ctx
+}
+
+// in_scope says whether the current task belongs to a scope.
+@builtin fn in_scope() -> bool

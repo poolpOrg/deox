@@ -1,0 +1,102 @@
+"""Tests of the deoxlang kernel: the client of `deox repl -json` with
+nothing but Python, and the kernel through jupyter_client when it is
+installed. DEOX names the deox to run; cmd/deox's TestJupyter runs this
+file with the driver it built.
+"""
+
+import os
+import sys
+import time
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from deox_kernel.client import Session  # noqa: E402
+
+
+def kinds(replies, key):
+    return [r[key] for r in replies if key in r]
+
+
+class ClientTest(unittest.TestCase):
+    def setUp(self):
+        self.s = Session()
+        if not self.s.running:
+            self.s.close()
+            self.skipTest("inputs are not run here: " + self.s.banner)
+
+    def tearDown(self):
+        self.s.close()
+
+    def test_cell(self):
+        r = self.s.run('fn area(r: f64) -> f64 { return 3.0 * r * r }\nlet a = area(2.0)\nprint(f"a is {a}")\na / 4.0\n')
+        self.assertEqual(kinds(r, "shown"), ["fn area(r: f64) -> f64", "a: f64 = 12", "f64 = 3"])
+        self.assertEqual(kinds(r, "text"), ["a is 12\n"])
+        self.assertTrue(r[-1]["done"])
+
+    def test_error(self):
+        r = self.s.run("let x = 1 +\n")
+        errs = [e for e in r if "error" in e]
+        self.assertEqual(len(errs), 1)
+        self.assertEqual((errs[0]["input"], errs[0]["line"]), (1, 1))
+
+    def test_command(self):
+        self.s.run("let xs = [1, 2, 3]\n")
+        r = self.s.run(":type xs[0]")
+        self.assertEqual(kinds(r, "text"), ["int\n"])
+
+    def test_interrupt(self):
+        self.s.run("let n = 3\n")
+        self.s._send({"input": "let mut i = 0\nwhile i >= 0 { i = (i + 1) % 1000 }\n"})
+        time.sleep(1.5)
+        self.s.interrupt()
+        replies = []
+        while True:
+            r = self.s._read()
+            replies.append(r)
+            if r.get("done"):
+                break
+        self.assertTrue(any("session restarted" in e for e in kinds(replies, "error")), replies)
+        r = self.s.run(":replay")
+        self.assertIn("n: int = 3", "".join(kinds(r, "text")))
+
+    def test_drops_at_the_end(self):
+        self.s.run('struct D { n: int }\nfn (d: own D) drop() { print(f"drop {d.n}") }\nlet d = D{n: 7}\n')
+        end = self.s.close()
+        self.assertIn({"stream": "stdout", "text": "drop 7\n"}, end)
+        self.s = Session()
+
+
+class KernelTest(unittest.TestCase):
+    def test_kernel(self):
+        try:
+            from jupyter_client.manager import start_new_kernel
+            import ipykernel  # noqa: F401
+        except ImportError:
+            self.skipTest("jupyter_client and ipykernel are not installed")
+        here = os.path.dirname(os.path.abspath(__file__))
+        env = dict(os.environ, PYTHONPATH=here + os.pathsep + os.environ.get("PYTHONPATH", ""))
+        import jupyter_client.kernelspec as ks
+
+        class Specs(ks.KernelSpecManager):
+            def get_kernel_spec(self, name):
+                return ks.KernelSpec.from_resource_dir(os.path.join(here, "kernelspec", "deoxlang"))
+
+        km, kc = start_new_kernel(kernel_name="deoxlang", kernel_spec_manager=Specs(), env=env)
+        try:
+            outputs = []
+            reply = kc.execute_interactive("let a = 2\nprint(\"hi\")\na * 21\n", output_hook=outputs.append, timeout=120)
+            self.assertEqual(reply["content"]["status"], "ok")
+            texts = [m["content"].get("text") for m in outputs if m["msg_type"] == "stream"]
+            results = [m["content"]["data"]["text/plain"] for m in outputs if m["msg_type"] == "execute_result"]
+            self.assertEqual(texts, ["hi\n"])
+            self.assertEqual(results, ["a: int = 2\nint = 42"])
+            reply = kc.execute_interactive("a +\n", output_hook=lambda m: None, timeout=120)
+            self.assertEqual(reply["content"]["status"], "error")
+        finally:
+            kc.stop_channels()
+            km.shutdown_kernel(now=True)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
