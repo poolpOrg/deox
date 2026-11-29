@@ -1,0 +1,44 @@
+fn show(src: string) -> string {
+    return match eval(src) {
+        Ok(v)  => f"{v}"
+        Err(e) => e.message()
+    }
+}
+
+@test fn values() {
+    let cases = [
+        ("1 + 2 * 3", "7"),
+        ("(1 + 2) * 3", "9"),
+        ("10 - 4 - 3", "3"),
+        ("100 / 10 / 5", "2"),
+        ("-7 / 2", "-3"),
+        ("-7 % 3", "-1"),
+        ("--4", "4"),
+        ("2 * -3", "-6"),
+        (" 42 ", "42"),
+        ("((3))", "3"),
+        ("1+2*3-4/2%3", "5"),
+        ("-(2 + 3) * 2", "-10"),
+    ]
+    for (src, want) in cases {
+        let got = show(src)
+        assert(got == want, f"{src}: got {got}, want {want}")
+    }
+}
+
+@test fn errors() {
+    let cases = [
+        ("1 / 0", "division by zero"),
+        ("5 % (2 - 2)", "division by zero"),
+        ("1 +", "unexpected end"),
+        ("", "unexpected end"),
+        ("(1 + 2", "unexpected end"),
+        ("1 + 2)", "unexpected ')' at 5"),
+        ("2 * x", "unexpected 'x' at 4"),
+        ("1 2", "unexpected '2' at 2"),
+    ]
+    for (src, want) in cases {
+        let got = show(src)
+        assert(got == want, f"{src}: got {got}, want {want}")
+    }
+}

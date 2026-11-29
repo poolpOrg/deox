@@ -12,3 +12,4 @@
 /test-*.log
 /selftests.log
 __pycache__/
+/refeval-report.json

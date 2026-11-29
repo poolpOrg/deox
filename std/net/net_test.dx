@@ -1,6 +1,8 @@
 import "context"
 import "io"
 import "strings"
+import "sync"
+import "task"
 import "time"
 @test fn udp_round_trip() -> Result[(), Error] {
     let a = bind_udp("127.0.0.1:0")?
@@ -68,6 +70,46 @@ fn expect_cancelled(r: Result[string, io.Error], what: string) {
     srv2.write("still fine")?
     time.sleep(10 * time.millisecond)
     assert(c2.read(16)? == "still fine", "a read that need not wait goes through")
+    return Ok
+}
+
+// A task of a scope parked in accept or read, with no stop channel of
+// its own, is stopped by the scope: a sibling's error cancels it.
+@test fn a_scope_stops_accept_and_read() -> Result[(), Error] {
+    let l = listen("127.0.0.1:0")?
+    let l2 = listen("127.0.0.1:0")?
+    let peer = dial(l2.addr())?
+    let srv = l2.accept()?
+    let woken = sync.atomic(0)
+    let t0 = time.now()
+    with s = task.scope() {
+        let n1 = woken.copy()
+        s.start(fn() -> Result[int, Error] {
+            match l.accept() {
+                Ok(_)  => panic("accepted without a peer")
+                Err(e) => assert(e.message() == "cancelled", "accept: " + e.message())
+            }
+            n1.add(1)
+            return Ok(0)
+        })
+        let n2 = woken.copy()
+        s.start(fn() -> Result[int, Error] {
+            expect_cancelled(srv.read(16), "read")
+            n2.add(1)
+            return Ok(0)
+        })
+        s.start(fn() -> Result[int, Error] {
+            time.sleep(5 * time.millisecond)
+            return Err(task.Error.Cancelled)
+        })
+        match s.wait() {
+            Ok(_)  => panic("wait returned Ok after a task failed")
+            Err(_) => { }
+        }
+    }
+    assert(woken.load() == 2, f"{woken.load()} of 2 parked tasks came back")
+    assert(time.since(t0) < 10 * time.second, "accept and read woke when the scope was cancelled")
+    peer.write("x")?
     return Ok
 }
 

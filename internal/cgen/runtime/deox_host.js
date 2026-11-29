@@ -17,6 +17,12 @@
 //
 //   await run(wasm, { js: { "app/app_wasi.js": { add: (a, b) => a + b } } });
 //
+// start, beside run, returns once the program first waits on the page,
+// with its exports to JavaScript (@export) and done, what run returns:
+//
+//   const app = await start(wasm, opts);
+//   app.exports.greet("ada");
+//
 // Files live in memory, under the one preopened directory, /, from the
 // files option on; they are gone when the run ends, and `run` returns
 // them with the status, as result.files. Standard input is the stdin
@@ -62,6 +68,16 @@ function bytesOf(v) {
 }
 
 export async function run(wasm, opts = {}) {
+  return (await start(wasm, opts)).done;
+}
+
+// start runs the program as run does, and returns once it first waits
+// on the page, or has ended, with exports, its functions exported to
+// JavaScript (@export, docs/js.md), and done, the promise of what run
+// returns. An export runs at once, on the caller's stack, and what it
+// starts (js.promise) runs when it has returned; once the program has
+// ended, an export throws.
+export async function start(wasm, opts = {}) {
   const args = opts.args ?? ["main"];
   const env = Object.entries(opts.env ?? {}).map(([k, v]) => `${k}=${v}`);
   const write = { 1: opts.stdout ?? ((t) => console.log(t)), 2: opts.stderr ?? ((t) => console.error(t)) };
@@ -583,11 +599,94 @@ export async function run(wasm, opts = {}) {
     },
   };
 
+  // The page's values a program holds, std/js's js.Value (docs/js.md):
+  // each is a slot of this table, which a value's drop releases and
+  // its copy takes again. Slot 0 is never given, and a released one is
+  // given again.
+  const slots = [undefined];
+  const free = [];
+  let live = 0;
+  const hold = (v) => {
+    const i = free.length > 0 ? free.pop() : slots.length;
+    slots[i] = v;
+    live++;
+    return i;
+  };
+  const deoxJS = {
+    release(i) {
+      slots[i] = undefined;
+      free.push(i);
+      live--;
+    },
+    dup(i) { return hold(slots[i]); },
+    live() { return live; },
+    settled(id) { return promises.get(id)?.done ? 1 : 0; },
+    forget(id) { promises.delete(id); },
+    // js.promise: a promise the program settles, numbered as one it
+    // waits on is, so that it may be both.
+    promise_new() {
+      let res, rej;
+      const id = promise(new Promise((a, b) => { res = a; rej = b; }));
+      resolvers.set(id, [res, rej]);
+      return id;
+    },
+    reject(id, msg) {
+      resolvers.get(id)?.[1](new Error(msg));
+      resolvers.delete(id);
+    },
+    // js.func: a JS function that calls a closure of the program's,
+    // through dx_js_invoke, until the js.Func is dropped.
+    func_new(c) {
+      funcs.add(c);
+      return hold((...a) => {
+        if (ended) throw new Error("the program has ended");
+        if (!funcs.has(c)) throw new Error("the program has dropped this js.Func");
+        const r = exports.dx_js_invoke(c, hold(a));
+        const v = slots[r];
+        deoxJS.release(r);
+        wake?.();
+        return v;
+      });
+    },
+    func_drop(c) { funcs.delete(c); },
+  };
+  const resolvers = new Map();
+  const funcs = new Set();
+  const resolve = (id, v) => {
+    resolvers.get(id)?.[0](v);
+    resolvers.delete(id);
+  };
+  let ended = false;
+
+  // The promises the program holds, std/js's js.Promise: each is
+  // numbered as a fetch is, and settles as one does, which readies the
+  // task that waits on it; take_ gives the value it was resolved with,
+  // or throws the rejection, for the wrapper of the take_ import of the
+  // promised type.
+  const promises = new Map();
+  const promise = (r) => {
+    const id = nextFetch++;
+    const p = { done: false, js: Promise.resolve(r) };
+    promises.set(id, p);
+    p.js.then((v) => [true, v], (e) => [false, e]).then(([ok, v]) => {
+      Object.assign(p, { done: true, ok, v });
+      settled.push([id, 0]);
+      wake?.();
+    });
+    return id;
+  };
+  const take = (id) => {
+    const p = promises.get(id);
+    promises.delete(id);
+    if (!p.ok) throw p.v;
+    return p.v;
+  };
+
   // An extern "js" function's wrapper (docs/js.md): it raises what
   // the program lowered to numbers, a string or a []u8 being an address
   // and a length, holds the result to the declared type, and gives it
   // back lowered, a string as the address of the data of a buffer from
-  // dx_js_alloc. A throw, the TypeError of a result of the wrong type
+  // dx_js_alloc, a js.Value as a slot it holds. A throw, the TypeError of a result of the wrong type
   // included, is the error of a Result, whose value is then written to
   // the address the last parameter gives, or a panic.
   const jsString = (s) => {
@@ -601,10 +700,13 @@ export async function run(wasm, opts = {}) {
       case "bool": return v !== 0;
       case "u32": return v >>> 0;
       case "u64": return BigInt.asUintN(64, v);
+      case "value": return slots[v];
     }
     return v;
   };
   const jsOut = (name, kind, r) => {
+    if (kind === "value") return hold(r);
+    if (kind === "promise") return promise(r);
     const want = kind === "string" ? "string" : kind === "bool" ? "boolean" : kind === "i64" || kind === "u64" ? "bigint" : "number";
     if (typeof r !== want) throw new TypeError(`${name} returned ${r === null ? "null" : typeof r}, and the program declares ${kind}, a ${want}`);
     if (kind === "string") return jsString(r);
@@ -616,7 +718,7 @@ export async function run(wasm, opts = {}) {
       case "bool": case "u8": d.setUint8(p, v); break;
       case "i8": d.setInt8(p, v); break;
       case "i16": case "u16": d.setInt16(p, v, true); break;
-      case "i32": case "u32": case "string": d.setInt32(p, v, true); break;
+      case "i32": case "u32": case "string": case "value": case "promise": d.setInt32(p, v, true); break;
       case "i64": d.setBigInt64(p, v, true); break;
       case "u64": d.setBigUint64(p, v, true); break;
       case "f32": d.setFloat32(p, v, true); break;
@@ -654,7 +756,7 @@ export async function run(wasm, opts = {}) {
   // option), and ENOSYS for what this host does not have. A program's
   // JS function that is not there stops the module before it starts.
   const module = await WebAssembly.compile(wasm);
-  const imports = { wasi_snapshot_preview1: {}, deox_web: {} };
+  const imports = { wasi_snapshot_preview1: {}, deox_web: {}, deox_js: {} };
   const loaded = new Map();
   const jsModule = async (name) => {
     if (opts.js?.[name]) return opts.js[name];
@@ -682,6 +784,11 @@ export async function run(wasm, opts = {}) {
     let have;
     if (imp.module === "wasi_snapshot_preview1") have = wasi[imp.name];
     else if (imp.module === "deox_web") have = web[imp.name];
+    else if (imp.module === "deox_js") {
+      have = imp.name.startsWith("take_") ? take : imp.name.startsWith("resolve_") ? resolve : deoxJS[imp.name];
+      const sig = sigs.get(imp.module + "\t" + imp.name);
+      if (sig) have = jsWrap("the promise", have, sig);
+    }
     else if (imp.module.endsWith(".js")) {
       const m = await jsModule(imp.module);
       have = m[imp.name];
@@ -695,45 +802,114 @@ export async function run(wasm, opts = {}) {
   memory = instance.exports.memory;
   exports = instance.exports;
   const ex = instance.exports;
-  let code = 0;
-  try {
-    if (typeof ex.dx_web_start === "function") {
-      // The scheduler's idle is the page's: it returns the nanoseconds
-      // to wait, or -1 to wait on a fetch alone, and ends the program
-      // through proc_exit, which throws. A fetch that settles wakes it
-      // early; the module hears of it only here, off its stack.
-      for (let wait = ex.dx_web_start(); ; wait = ex.dx_web_resume()) {
-        if (settled.length === 0) {
-          let timer;
-          await new Promise((r) => {
-            wake = r;
-            if (wait >= 0n) timer = setTimeout(r, Number(wait) / 1e6);
-          });
-          clearTimeout(timer);
-          wake = null;
+
+  // The program's exports to JavaScript, each wrapped from its line of
+  // the deox.js section, whose module is "export": the arguments
+  // lowered as an extern "js" function's results are, a string or the
+  // bytes into a buffer of dx_js_alloc, a value into a slot, and the
+  // result raised, a value or a promise taken over from the program.
+  const jsExports = {};
+  for (const [key, sig] of sigs) {
+    const [mod, name] = key.split("\t");
+    if (mod !== "export" || typeof ex[name] !== "function") continue;
+    const f = ex[name];
+    jsExports[name] = (...a) => {
+      if (ended) throw new Error(`${name}: the program has ended`);
+      const raw = sig.params.map((kind, i) => {
+        const v = a[i];
+        switch (kind) {
+          case "string": return jsString(String(v));
+          case "bytes": {
+            const b = bytesOf(v);
+            const p = exports.dx_js_alloc(b.length);
+            u8().set(b, p);
+            return p;
+          }
+          case "value": return hold(v);
+          case "bool": return v ? 1 : 0;
         }
-        for (const [id, len] of settled.splice(0)) ex.dx_web_settle(id, len);
+        return v;
+      });
+      let r = f(...raw);
+      switch (sig.result) {
+        case "-": r = undefined; break;
+        case "string": {
+          const s = str(r, ex.dx_js_ret_len());
+          ex.dx_js_ret_free();
+          r = s;
+          break;
+        }
+        case "value": {
+          const v = slots[r];
+          deoxJS.release(r);
+          r = v;
+          break;
+        }
+        case "promise": {
+          const p = promises.get(r);
+          promises.delete(r);
+          r = p.js;
+          break;
+        }
+        case "bool": r = r !== 0; break;
+        case "u32": r = r >>> 0; break;
+        case "u64": r = BigInt.asUintN(64, r); break;
       }
-    }
-    ex._start();
-  } catch (e) {
-    if (e instanceof Exit) code = e.code;
-    else if (e instanceof WebAssembly.RuntimeError) code = 134; // a panic's abort, as on a system
-    else throw e;
+      // What it started runs when the page next resumes the program.
+      wake?.();
+      return r;
+    };
   }
-  for (const fd of [1, 2]) {
-    const rest = decoders[fd].decode();
-    if (rest) write[fd](rest);
-  }
-  // The files as the program left them, for the page to show.
-  const files = {};
-  const walk = (d, prefix) => {
-    for (const [name, n] of d.entries) {
-      const p = prefix + "/" + name;
-      if (n.type === "dir") walk(n, p);
-      else if (n.type === "file") files[p] = n.data;
+
+  let first;
+  const waiting = new Promise((r) => { first = r; });
+  const done = (async () => {
+    let code = 0;
+    try {
+      if (typeof ex.dx_web_start === "function") {
+        // The scheduler's idle is the page's: it returns the nanoseconds
+        // to wait, or -1 to wait on a fetch alone, and ends the program
+        // through proc_exit, which throws. A fetch that settles wakes it
+        // early; the module hears of it only here, off its stack.
+        for (let wait = ex.dx_web_start(); ; wait = ex.dx_web_resume()) {
+          first();
+          if (settled.length === 0) {
+            let timer;
+            await new Promise((r) => {
+              wake = r;
+              if (wait >= 0n) timer = setTimeout(r, Number(wait) / 1e6);
+            });
+            clearTimeout(timer);
+            wake = null;
+          }
+          for (const [id, len] of settled.splice(0)) ex.dx_web_settle(id, len);
+        }
+      }
+      ex._start();
+    } catch (e) {
+      if (e instanceof Exit) code = e.code;
+      else if (e instanceof WebAssembly.RuntimeError) code = 134; // a panic's abort, as on a system
+      else throw e;
+    } finally {
+      ended = true;
+      first();
     }
-  };
-  walk(root, "");
-  return { code, files };
+    for (const fd of [1, 2]) {
+      const rest = decoders[fd].decode();
+      if (rest) write[fd](rest);
+    }
+    // The files as the program left them, for the page to show.
+    const files = {};
+    const walk = (d, prefix) => {
+      for (const [name, n] of d.entries) {
+        const p = prefix + "/" + name;
+        if (n.type === "dir") walk(n, p);
+        else if (n.type === "file") files[p] = n.data;
+      }
+    };
+    walk(root, "");
+    return { code, files };
+  })();
+  await waiting;
+  return { exports: jsExports, done };
 }

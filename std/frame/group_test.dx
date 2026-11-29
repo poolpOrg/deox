@@ -1,0 +1,252 @@
+import "math/decimal"
+
+struct Trade {
+    pub account: Option[string]
+    pub symbol: string
+    pub qty: i64
+    pub price: decimal.Decimal
+    pub fee: Option[f64]
+}
+
+fn trades() -> List[Trade] {
+    let accounts: [6]string = ["zed", "amy", "bob", "amy", "", "zed"]
+    let symbols: [3]string = ["EUR", "USD", "GBP"]
+    let mut out = List[Trade]()
+    let mut g = Lcg{ s: 5 }
+    for k in 0..120 as size {
+        let a = accounts[(g.next() % 6) as size]
+        out.push(Trade{
+            account: if k % 13 == 5 { None } else { Some(a.copy()) },
+            symbol: symbols[(g.next() % 3) as size].copy(),
+            qty: (g.next() % 200) as i64 - 50,
+            price: match decimal.from_parts((g.next() % 100000) as i128, 2) {
+                Ok(d)  => d
+                Err(e) => panic(e.message())
+            },
+            fee: if k % 4 == 0 { None } else { Some((g.next() % 1000) as f64 / 8.0) },
+        })
+    }
+    return out
+}
+
+fn trade_frame() -> Frame {
+    return must(from_rows[Trade](trades()))
+}
+
+fn key(a: Option[string]) -> string {
+    return match a {
+        Some(s) => f"={s}"
+        None    => "null"
+    }
+}
+
+struct Acc {
+    n: i64
+    qty: i64
+    notional: decimal.Decimal
+    fees: List[f64]
+    symbols: Set[string]
+    first: i64
+    last: i64
+    min: decimal.Decimal
+    max: decimal.Decimal
+}
+
+@test fn group_by_against_a_map() -> Result[(), Error] {
+    let rows = trades()
+    let f = trade_frame()
+    let g = f.group_by(["account"]).agg([
+        col("qty").sum(),
+        (col("qty") * col("price")).sum().alias("notional"),
+        col("fee").sum().alias("fees"),
+        col("fee").mean().alias("mean_fee"),
+        col("symbol").n_unique(),
+        col("qty").first().alias("first"),
+        col("qty").last().alias("last"),
+        col("price").min().alias("min"),
+        col("price").max().alias("max"),
+        col("fee").count().alias("n_fee"),
+    ])?
+    // The groups in the order of their first row.
+    let mut order = List[string]()
+    let mut accs = Map[string, Acc]()
+    for r in rows {
+        let k = key(r.account)
+        let notional = decimal.from_i64(r.qty).mul(r.price) or panic("qty * price")
+        if !accs.contains(k) {
+            order.push(k.copy())
+            accs.insert(k.copy(), Acc{ n: 0, qty: 0, notional: decimal.zero(), fees: List[f64](), symbols: Set[string](), first: r.qty, last: r.qty, min: r.price, max: r.price })
+        }
+        discard accs.update(k, fn(a) {
+            a.qty += r.qty
+            a.notional = a.notional.add(notional) or panic("a sum")
+            if let Some(x) = r.fee {
+                a.fees.push(x)
+                a.n += 1
+            }
+            a.symbols.insert(r.symbol.copy())
+            a.last = r.qty
+            if r.price.compare(a.min) < 0 { a.min = r.price }
+            if r.price.compare(a.max) > 0 { a.max = r.price }
+        })
+    }
+    assert(g.height() == order.len(), f"{g.height()} groups where there are {order.len()}")
+    assert(g.columns()[0] == "account" && g.columns()[1] == "qty" && g.columns()[5] == "symbol", "the names")
+    let acct = g.column("account")?
+    for i in 0..order.len() {
+        let k = if acct.null(i) { "null" } else { f"={acct.str_at(i)}" }
+        assert(k == order[i], f"group {i} is {k} where the first rows give {order[i]}")
+        let a = accs.get(k) or panic("a group the loop has not")
+        assert(g.cols[1].ival(i) == a.qty, f"the qty of {k}")
+        assert(g.cols[2].dval(i)?.equals(a.notional), f"the notional of {k}")
+        assert(f64.to_bits(g.cols[3].fval(i)) == f64.to_bits(sum_f64(a.fees)), f"the fees of {k}")
+        assert(g.cols[4].fval(i) == sum_f64(a.fees) / a.fees.len() as f64, f"the mean fee of {k}")
+        assert(g.cols[5].ival(i) == a.symbols.len() as i64, f"the symbols of {k}")
+        assert(g.cols[6].ival(i) == a.first && g.cols[7].ival(i) == a.last, f"first and last of {k}")
+        assert(g.cols[8].dval(i)?.equals(a.min) && g.cols[9].dval(i)?.equals(a.max), f"min and max of {k}")
+        assert(g.cols[10].ival(i) == a.n, f"the count of {k}")
+    }
+    return Ok(())
+}
+
+struct Pt {
+    pub a: Option[i64]
+    pub b: string
+    pub x: Option[f64]
+    pub d: Option[decimal.Decimal]
+}
+
+fn pts() -> Frame {
+    let mut rows = List[Pt]()
+    rows.push(Pt{ a: Some(1), b: "x", x: Some(2.0), d: Some(dec("1.00")) })
+    rows.push(Pt{ a: None, b: "y", x: Some(0.0 / 0.0), d: Some(dec("2.00")) })
+    rows.push(Pt{ a: Some(1), b: "y", x: None, d: None })
+    rows.push(Pt{ a: Some(2), b: "x", x: Some(-0.0), d: Some(dec("2.00")) })
+    rows.push(Pt{ a: None, b: "y", x: Some(0.0), d: Some(dec("0.01")) })
+    rows.push(Pt{ a: Some(1), b: "x", x: Some(-1.0), d: Some(dec("0.00")) })
+    return must(from_rows[Pt](rows))
+}
+
+@test fn two_keys_nulls_and_nans() -> Result[(), Error] {
+    let f = pts()
+    let g = f.group_by(["a", "b"]).agg([
+        col("x").count(),
+        col("x").min().alias("min"),
+        col("x").max().alias("max"),
+        col("d").mean_dec(2, decimal.Rounding.HalfEven).alias("mean"),
+        col("x").n_unique().alias("nx"),
+    ])?
+    // (1, x), (null, y), (1, y), (2, x): a null key is a group.
+    assert(g.height() == 4, f"{g.height()} groups")
+    let a = g.column("a")?
+    let b = g.column("b")?
+    assert(a.ival(0) == 1 && b.str_at(0) == "x" && a.null(1) && b.str_at(1) == "y" && a.ival(2) == 1 && b.str_at(2) == "y" && a.ival(3) == 2, "the keys")
+    assert(g.cols[2].ival(0) == 2 && g.cols[2].ival(2) == 0, "count skips nulls")
+    // NaN is skipped by min and max unless there is nothing else.
+    assert(g.cols[3].fval(0) == -1.0 && g.cols[4].fval(0) == 2.0, "min and max of (1, x)")
+    assert(g.cols[3].fval(1) == 0.0 && g.cols[4].fval(1) == 0.0, "NaN skipped in (null, y)")
+    assert(g.cols[3].null(2) && g.cols[4].null(2), "min of nothing is null")
+    // (1.00 + 0.00) / 2 = 0.50; (2.00 + 0.01) / 2 = 1.005, half even 1.00.
+    assert(g.cols[5].dval(0)?.format() == "0.50" && g.cols[5].dval(1)?.format() == "1.00", "mean_dec")
+    assert(g.cols[5].null(2), "mean_dec of nothing")
+    assert(g.cols[6].ival(1) == 2 && g.cols[6].ival(2) == 1, "n_unique counts NaN and null as values")
+    let up = f.group_by(["b"]).agg([col("d").mean_dec(2, decimal.Rounding.HalfUp)])?
+    assert(up.cols[1].dval(1)?.format() == "1.01", "1.005 half up")
+    // -0.0 and 0.0 are one key.
+    let z = f.filter(col("x").eq(lit_f64(0.0)))?.group_by(["x"]).agg([col("a").count()])?
+    assert(z.height() == 1 && z.cols[1].ival(0) == 1, "one group of zeros")
+    let all = f.group_by([]).agg([col("a").sum(), col("b").first()])?
+    assert(all.height() == 1 && all.cols[0].ival(0) == 5, "no keys: one group")
+    let none = f.filter(lit_bool(false))?.group_by(["a"]).agg([col("x").sum()])?
+    assert(none.height() == 0 && none.width() == 2, "no rows: no groups")
+    return Ok(())
+}
+
+@test fn sums_of_nothing_and_overflow() -> Result[(), Error] {
+    let f = pts()
+    let g = f.group_by(["b"]).agg([
+        col("a").sum(),
+        col("x").sum().alias("x"),
+        col("d").sum().alias("d"),
+    ])?
+    assert(g.cols[1].ival(0) == 4 && g.cols[1].ival(1) == 1, "sums that skip nulls")
+    let h = f.group_by(["a", "b"]).agg([col("x").sum()])?
+    assert(h.cols[2].null(2) && f64.to_bits(h.cols[2].fval(3)) == f64.to_bits(-0.0), "the sum of only nulls is null, of -0.0 is -0.0")
+    assert(g.cols[3].dval(0)?.format() == "3.00", "a decimal sum")
+    let big = f.with_column("a", lit_i64(i64.max))?
+    match big.group_by(["b"]).agg([col("a").sum()]) {
+        Ok(_)  => panic("a sum past i64.max")
+        Err(e) => assert(e.message() == "frame: the value of column \"a\" at row 0 does not fit", e.message())
+    }
+    return Ok(())
+}
+
+@test fn group_errors() {
+    let f = pts()
+    let cases: [9](Expr, string) = [
+        (col("a").sum() + lit_i64(1), "frame: col(\"a\").sum() is an aggregate, which needs groups; write it in group_by(...).agg([...])"),
+        (col("a"), "frame: col(\"a\") is not an aggregate; agg takes count, sum, min, max, mean, mean_dec, first, last or n_unique of an expression, as col(\"a\").first()"),
+        (col("b").sum(), "frame: sum of str in col(\"b\").sum(); sum takes a number, and count counts values"),
+        (col("d").mean(), "frame: mean of decimal[38,2] in col(\"d\").mean(); a decimal's mean has to be rounded: col(\"d\").mean_dec(2, decimal.Rounding.HalfEven)"),
+        (col("b").mean(), "frame: mean of str in col(\"b\").mean(); mean takes a number"),
+        (col("x").mean_dec(2, decimal.Rounding.Up), "frame: mean_dec of f64 in col(\"x\").mean_dec(2, decimal.Rounding.Up); mean_dec takes a decimal or an integer, and cast_dec makes one"),
+        (col("d").mean_dec(39, decimal.Rounding.Up), "frame: scale 39 in col(\"d\").mean_dec(39, decimal.Rounding.Up); a decimal's scale is at most 38"),
+        (col("x").gt(lit_f64(0.0)).max(), "frame: max of bool in col(\"x\").gt(lit_f64(0.0)).max(); a bool has no order, count the trues with col(\"x\").gt(lit_f64(0.0)).cast_i64().sum()"),
+        (col("a").sum().sum(), "frame: col(\"a\").sum() is an aggregate, which needs groups; write it in group_by(...).agg([...])"),
+    ]
+    for (e, want) in cases {
+        match f.group_by(["b"]).agg([e.copy()]) {
+            Ok(_)    => panic(f"{e} aggregated")
+            Err(err) => assert(err.message() == want, err.message())
+        }
+    }
+    match f.group_by(["nope"]).agg([col("a").sum()]) {
+        Ok(_)  => panic("a key that is not there")
+        Err(e) => assert(e.message() == "frame: no column \"nope\"; the columns are a, b, x, d", e.message())
+    }
+    match f.group_by(["a"]).agg([col("a").sum()]) {
+        Ok(_)  => panic("two columns named a")
+        Err(e) => assert(e.message() == "frame: two columns named \"a\"; rename one first", e.message())
+    }
+    match f.project([col("a").sum()]) {
+        Ok(_)  => panic("an aggregate without groups")
+        Err(e) => assert(e.message() == "frame: col(\"a\").sum() is an aggregate, which needs groups; write it in group_by(...).agg([...])", e.message())
+    }
+}
+
+@test fn sort_by_keys() -> Result[(), Error] {
+    let f = pts()
+    let s = f.sort(["b", "a"])?
+    // x: 1, 1, 2 (rows 0 and 5 kept in order); y: 1, then the nulls (rows 1, 4).
+    let d = s.column("d")?
+    let want: [6]string = ["1.00", "0.00", "2.00", "null", "2.00", "0.01"]
+    for i in 0..6 as size {
+        let got = if d.null(i) { "null" } else { d.dval(i)?.format() }
+        assert(got == want[i], f"row {i}: {got} where {want[i]}")
+    }
+    let first = f.sort(["a"], nulls_last: false)?
+    assert(first.column("a")?.null(0) && first.column("a")?.null(1) && first.column("b")?.str_at(0) == "y", "nulls first")
+    let down = f.sort(["a"], descending: true)?
+    let a = down.column("a")?
+    assert(a.ival(0) == 2 && a.ival(1) == 1 && a.null(5), "descending, nulls still last")
+    assert(down.column("d")?.dval(1)?.format() == "1.00" && down.column("d")?.dval(3)?.format() == "0.00", "a stable sort, descending too")
+    let x = f.sort(["x"])?.column("x")?
+    // -1, -0.0 and 0.0 in their order, 2, NaN, then null.
+    assert(x.fval(0) == -1.0 && f64.to_bits(x.fval(1)) == f64.to_bits(-0.0) && f64.to_bits(x.fval(2)) == f64.to_bits(0.0) && x.fval(3) == 2.0 && x.fval(4) != x.fval(4) && x.null(5), "floats")
+    let xd = f.sort(["x"], descending: true, nulls_last: false)?.column("x")?
+    assert(xd.null(0) && xd.fval(1) != xd.fval(1) && xd.fval(2) == 2.0, "floats descending")
+    match f.sort(["b", "nope"]) {
+        Ok(_)  => panic("a key that is not there")
+        Err(e) => assert(e.message() == "frame: no column \"nope\"; the columns are a, b, x, d", e.message())
+    }
+    // A sort over the rows by hand.
+    let rows = trades()
+    let sorted = trade_frame().sort(["symbol", "qty"], descending: true)?.rows[Trade]()?
+    let mut by_hand = trades()
+    by_hand.sort(fn(p, q) { return p.symbol > q.symbol || (p.symbol == q.symbol && p.qty > q.qty) })
+    assert(sorted.len() == rows.len(), "every row")
+    for i in 0..rows.len() {
+        assert(sorted[i].symbol == by_hand[i].symbol && sorted[i].qty == by_hand[i].qty && sorted[i].price.equals(by_hand[i].price), f"row {i}")
+    }
+    return Ok(())
+}

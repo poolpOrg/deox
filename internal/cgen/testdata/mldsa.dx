@@ -1,0 +1,92 @@
+// mldsa: std/crypto/mldsa behind standard input, for the test that
+// checks it against the openssl command (TestMLDSAOpenSSL).
+//
+// Each line of input is one operation, its fields separated by spaces
+// and bytes in hex, - for none; SET is 44, 65 or 87:
+//
+//   keys SET SEED               ok PK SK: the keys of a 32-byte seed, SK expanded
+//   sign SET SEED CTX MSG       ok SIG: a hedged signature
+//   det SET SEED CTX MSG        ok SIG: the deterministic signature
+//   verify SET PK CTX MSG SIG   ok 1 or ok 0: whether SIG verifies
+//
+// Each line of output answers one: `ok` and the results, or `err` and
+// what was wrong.
+import "encoding/hex"
+import "crypto/mldsa"
+import "os"
+import "strings"
+
+fn field(s: string) -> Result[string, mldsa.Error] {
+    if s == "-" { return Ok("") }
+    return Ok(hex.decode(s) or panic(f"not hex: {s}"))
+}
+
+fn keys(set: string, seed: string) -> Result[string, mldsa.Error] {
+    return match set {
+        "44" => {
+            let sk = mldsa.private_key44(seed)?
+            Ok(f"{hex.encode(sk.public_key().bytes())} {hex.encode(sk.bytes())}")
+        }
+        "65" => {
+            let sk = mldsa.private_key65(seed)?
+            Ok(f"{hex.encode(sk.public_key().bytes())} {hex.encode(sk.bytes())}")
+        }
+        _    => {
+            let sk = mldsa.private_key87(seed)?
+            Ok(f"{hex.encode(sk.public_key().bytes())} {hex.encode(sk.bytes())}")
+        }
+    }
+}
+
+fn sign(set: string, seed: string, ctx: string, msg: string, hedged: bool) -> Result[string, mldsa.Error] {
+    return match set {
+        "44" => {
+            let sk = mldsa.private_key44(seed)?
+            if hedged { sk.sign(msg, ctx) } else { sk.sign_deterministic(msg, ctx) }
+        }
+        "65" => {
+            let sk = mldsa.private_key65(seed)?
+            if hedged { sk.sign(msg, ctx) } else { sk.sign_deterministic(msg, ctx) }
+        }
+        _    => {
+            let sk = mldsa.private_key87(seed)?
+            if hedged { sk.sign(msg, ctx) } else { sk.sign_deterministic(msg, ctx) }
+        }
+    }
+}
+
+fn run(f: List[string]) -> Result[string, mldsa.Error] {
+    let op = f[0]
+    let set = f[1]
+    let a = field(f[2])?
+    if op == "keys" { return keys(set, a) }
+    let ctx = field(f[3])?
+    let msg = field(f[4])?
+    if op == "verify" {
+        let sig = field(f[5])?
+        let good = match set {
+            "44" => mldsa.verify44(a, msg, sig, ctx)
+            "65" => mldsa.verify65(a, msg, sig, ctx)
+            _    => mldsa.verify87(a, msg, sig, ctx)
+        }
+        return Ok(if good { "1" } else { "0" })
+    }
+    return Ok(hex.encode(sign(set, a, ctx, msg, op == "sign")?))
+}
+
+fn main() {
+    let input = match os.stdin().read_all() {
+        Ok(text) => text
+        Err(e)   => {
+            eprint(f"mldsa: {e.message()}")
+            os.exit(1)
+        }
+    }
+    for line in strings.split(input, "\n") {
+        if line == "" { continue }
+        match run(strings.split(line, " ")) {
+            Ok(a)  => print(f"ok {a}")
+            Err(e) => print(f"err {e.message()}")
+        }
+    }
+}

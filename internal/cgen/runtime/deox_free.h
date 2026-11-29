@@ -169,8 +169,9 @@ typedef struct dx_task_closure {
 	void (*fn)(void *);
 	void (*drop)(void *);
 } dx_task_closure;
-void dx_spawn_scoped(dx_task_closure f, dx_wg *running, dx_atomic *scope);
+void dx_spawn_scoped(dx_task_closure f, dx_wg *running, dx_atomic *scope, dx_chan *stop);
 dx_atomic *dx_task_scope(void);
+dx_chan *dx_task_stop(void);
 #else
 /* A channel, in a signature only: a target with no tasks makes none, so
  * one is never there to copy or drop, and making one panics. */
@@ -191,7 +192,7 @@ __attribute__((noreturn)) void dx_exit(int code);
 #endif
 
 /* std/math. What IEEE 754 defines exactly, the runtime has (weakly):
- * sqrt, the roundings, fabs, fmin, fmax, fmod and fma. The rest, sin, exp,
+ * sqrt, the roundings, fabs, copysign, fmin, fmax, fmod and fma. The rest, sin, exp,
  * log, pow and the others, is the host's, which links a C math
  * library or defines them: they are left undefined in the object, as
  * the hooks are, so that a program's results are those of the library
@@ -202,6 +203,7 @@ double ceil(double x);
 double trunc(double x);
 double round(double x);
 double fabs(double x);
+double copysign(double x, double y);
 double fmin(double a, double b);
 double fmax(double a, double b);
 double fmod(double a, double b);
@@ -224,5 +226,10 @@ double log10(double x);
 double pow(double x, double y);
 double cbrt(double x);
 double hypot(double x, double y);
+double log1p(double x);
+double expm1(double x);
+double asinh(double x);
+double acosh(double x);
+double atanh(double x);
 
 #endif /* DX_H */

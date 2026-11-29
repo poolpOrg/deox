@@ -156,6 +156,21 @@ func testComputedData(t *testing.T) {
 			t.Errorf("%s is assigned at start-up", name)
 		}
 	}
+	// Floats (step 3): the exact operations, an infinity and a NaN
+	// among them.
+	c = generateFile(t, "../checker/testdata/ok/mathsame.dx", "", nil)
+	body = initBody(t, c, "dxg_init")
+	for _, name := range []string{"exact_tenth", "exact_huge", "exact_zeros", "exact_fused", "exact_inf", "exact_nan", "root2", "third32"} {
+		if staticInit(c, name) == "" || strings.Contains(body, "dxg_"+name+" = ") {
+			t.Errorf("%s is not computed by the compiler", name)
+		}
+	}
+	if init := staticInit(c, "exact_nan"); !strings.Contains(init, "NAN") || !strings.Contains(init, "-(INFINITY)") {
+		t.Errorf("exact_nan does not spell its NaNs and infinities: %s", init)
+	}
+	if init := staticInit(c, "root2"); init != "1.4142135623730951" {
+		t.Errorf("root2 is %q, not the double nearest the square root of 2", init)
+	}
 	c = generateFile(t, "../checker/testdata/ok/powers.dx", "", nil)
 	body = initBody(t, c, "dxg_init")
 	for _, name := range []string{"built", "built_u", "built_none"} {

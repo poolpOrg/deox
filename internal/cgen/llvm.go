@@ -124,6 +124,10 @@ func (g *Gen) llEligible(fn *types.Func) bool {
 			return false
 		}
 	}
+	if g.kernelRunIn(fn) {
+		// A dispatch is built by the C generator (kernel.go).
+		return false
+	}
 	return !g.llKeepsInC(fn)
 }
 
@@ -860,6 +864,12 @@ func (l *llGen) allocaFor(t types.Type, what string) string {
 		return l.allocaPlain(l.mem(t), a, what)
 	}
 	lo := l.layoutOf(t)
+	if lanesOnly(t) {
+		// Vectors, which have nothing to drop and which the panic
+		// handler never reads: kept out of the frame, where LLVM
+		// could not hold them in registers (llvmsimd.go).
+		return l.allocaPlain(fmt.Sprintf("[%d x i8]", lo.size), lo.align, what)
+	}
 	return l.alloca(fmt.Sprintf("[%d x i8]", lo.size), lo.align, what)
 }
 
@@ -870,6 +880,11 @@ func (l *llGen) allocaVar(t types.Type, v *types.Var, what string) string {
 	if l.isScalar(t) && (!isTrivial(t) || (v != nil && l.fn.deferVars[v])) {
 		_, a := l.scalarLayout(t)
 		return l.alloca(l.mem(t), a, what)
+	}
+	if v != nil && l.fn.deferVars[v] && !l.isScalar(t) {
+		// A defer's, which the handler reaches: in the frame.
+		lo := l.layoutOf(t)
+		return l.alloca(fmt.Sprintf("[%d x i8]", lo.size), lo.align, what)
 	}
 	return l.allocaFor(t, what)
 }
@@ -1552,9 +1567,7 @@ func (l *llGen) stmt0(s ast.Stmt) {
 	case *ast.UnsafeStmt:
 		l.blockStmt(s.Body)
 	case *ast.AsmStmt:
-		// llKeepsInC keeps a function with asm in the C unit until
-		// docs/asm.md's step 3.
-		l.errorf("%s: internal: inline assembly reached the llvm backend", s.Pos())
+		l.asmStmt(s)
 	default:
 		l.errorf("%s: the llvm backend does not support this statement yet", s.Pos())
 	}
@@ -2208,6 +2221,8 @@ func (l *llGen) expr0(e ast.Expr, want types.Type) llVal {
 		return l.arrayLit(x, want)
 	case *ast.FString:
 		return l.fstring(x)
+	case *ast.CmdLit:
+		return l.expr(l.g.info.Erased[x], want) // the block that builds its Pipeline
 	case *ast.OrExpr:
 		return l.orExpr(x, want)
 	case *ast.TupleLit:
@@ -2593,6 +2608,10 @@ func (l *llGen) indexPtr(x *ast.IndexExpr) string {
 			elem = types.Typ[types.U8]
 		}
 	case *types.Opaque:
+		if lane, n, ok := types.SimdShape(l.g.subst(xt)); ok && types.IsSimd(xt) {
+			// A lane, in the vector's memory.
+			items, lenV, elem = base, strconv.FormatInt(n, 10), lane
+		}
 		if n, ok := xt.(*types.Named); ok && n.Obj.Name() == "List" {
 			items = l.tmp()
 			l.emit("%s = load ptr, ptr %s%s", items, base, l.tbaa("header"))
@@ -2789,6 +2808,9 @@ func (l *llGen) structLit(x *ast.StructLit) llVal {
 func (l *llGen) arrayLit(x *ast.ArrayLit, want types.Type) llVal {
 	t := l.g.subst(l.typeOf(x))
 	arr, ok := types.Underlying(t).(*types.Array)
+	if !ok && types.IsSimd(t) {
+		return l.simdLit(x, t)
+	}
 	if !ok {
 		l.errorf("%s: the llvm backend does not support slice literals yet", x.At)
 		return llVal{t: t, v: "undef"}
@@ -3913,6 +3935,12 @@ func (l *llGen) call(x *ast.CallExpr, want types.Type) llVal {
 		if ci.Conv == "rename" {
 			return l.rename(ci.Args[0], t)
 		}
+		if ci.Conv == "shuffle" {
+			return l.simdShuffle(ci, t)
+		}
+		if ci.Conv == "bits" || ci.Conv == "lanes" {
+			return l.simdConvert(ci, t, x.At)
+		}
 		if ci.Conv == "float_to_bits" || ci.Conv == "float_from_bits" {
 			return l.floatBits(ci.Args[0], t)
 		}
@@ -3962,6 +3990,20 @@ func (l *llGen) call(x *ast.CallExpr, want types.Type) llVal {
 
 func (l *llGen) builtinCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	switch ci.Builtin {
+	case "pow":
+		// x ** y on floats: the C library's pow, as the C backend calls
+		// it, and no intrinsic, which LLVM would fold on constants.
+		t := l.g.subst(ci.ConvType)
+		ty, fn := "double", "pow"
+		if types.Underlying(t).(*types.Basic).Kind == types.F32 {
+			ty, fn = "float", "powf"
+		}
+		l.declare(fn, fmt.Sprintf("declare %s @%s(%s, %s)", ty, fn, ty, ty))
+		a := l.coerce(l.expr(ci.Args[0], t), t)
+		b := l.coerce(l.expr(ci.Args[1], t), t)
+		r := l.tmp()
+		l.emit("%s = call %s @%s(%s %s, %s %s)", r, ty, fn, ty, a.v, ty, b.v)
+		return llVal{t: t, v: r}
 	case "len":
 		recv := ci.Recv
 		rt := l.typeOf(recv)
@@ -4163,6 +4205,11 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 		l.emit("call void @%s(ptr %s, i32 %d)", l.xlBridgeN("begin"), hv.v, l.g.info.XlHeld[x])
 		xlEnd = hv.v
 		args = append([]string{recv}, args...)
+	}
+	if xlField == nil && recvArg == "" {
+		if v, ok := l.simdOp(x, inst, args); ok {
+			return v
+		}
 	}
 	rt := sig.Result
 	hasResult := rt != nil && !isUnit(rt) && !isNeverT(rt)

@@ -1,0 +1,1333 @@
+// The TLS 1.3 handshake as QUIC carries it (RFC 9001 §4, RFC 8446):
+// handshake messages in and out by encryption level, with no records,
+// and the secrets each level is protected with, as they are made.
+//
+//   let mut c = quic.client_handshake(quic.client_config("example.com", ["h3"], params))?
+//   while let Some(ev) = c.poll() {
+//       match ev {
+//           Send(level, data)                => ...   // CRYPTO frames at level
+//           Secrets(level, suite, read, write) => ...   // quic.keys(suite, read) ...
+//           Complete                         => ...
+//       }
+//   }
+//   c.feed(level, crypto_data)?                       // what the peer's CRYPTO frames carried, in order
+//
+// Only what QUIC needs of TLS 1.3 is here: a full handshake with an
+// ephemeral key exchange on x25519 or P-256, a server authenticated by
+// its certificate, and the transport parameters and ALPN of RFC 9001
+// §8. There is no record layer, no TLS 1.2, no renegotiation, no
+// session resumption or 0-RTT, and no HelloRetryRequest: a client
+// offers a share of each group it supports, so that a server never
+// needs one. A server asked for a client's certificate is answered
+// with none. An Error is a CRYPTO_ERROR, 0x100 plus TLS's alert, or a
+// TRANSPORT_PARAMETER_ERROR for the peer's transport parameters.
+
+@build(os != "none" && os != "wasi")
+
+import "crypto/ecdh"
+import "crypto/ed25519"
+import "crypto/hkdf"
+import "crypto/hmac"
+import "crypto/pkey"
+import "crypto/rand"
+import "crypto/sha256"
+import "crypto/sha512"
+import "crypto/x25519"
+import "crypto/x509"
+import "encoding/binary"
+
+/// An encryption level of the handshake (RFC 9001 §4.1.4): which
+/// packets carry its messages and which keys protect them.
+pub enum Level {
+    /// Initial packets, under keys from the connection ID.
+    Initial
+    /// Handshake packets.
+    Handshake
+    /// 1-RTT packets, once the handshake has made their secrets.
+    Application
+}
+
+fn level_index(l: Level) -> size {
+    return match l {
+        Initial     => 0
+        Handshake   => 1
+        Application => 2
+    }
+}
+
+/// What the handshake has for the connection, in the order it came.
+pub enum Event {
+    /// Handshake bytes to send in CRYPTO frames at a level.
+    Send(level: Level, data: string)
+    /// The secrets of a level: the one the peer's packets are read with
+    /// and the one this side's are written with, for `keys`.
+    Secrets(level: Level, suite: Suite, read: string, write: string)
+    /// The handshake is complete (RFC 9001 §4.1.1): a client's when it
+    /// sent its Finished, a server's when it verified the client's.
+    Complete
+}
+
+// TLS's alerts (RFC 8446 §6), which a QUIC connection closes with as
+// CRYPTO_ERROR, 0x100 + the alert (RFC 9001 §4.8).
+let unexpected_message: u64 = 10
+let bad_certificate: u64 = 42
+let unsupported_certificate: u64 = 43
+let certificate_expired: u64 = 45
+let illegal_parameter: u64 = 47
+let unknown_ca: u64 = 48
+let decode_error: u64 = 50
+let decrypt_error: u64 = 51
+let protocol_version: u64 = 70
+let internal_alert: u64 = 80
+let missing_extension: u64 = 109
+let unsupported_extension: u64 = 110
+let no_application_protocol: u64 = 120
+let handshake_failure: u64 = 40
+
+/// The code of TLS's alert as a QUIC error, CRYPTO_ERROR (RFC 9001 §4.8).
+pub fn crypto_error(alert: u64) -> u64 {
+    return 0x100 + alert
+}
+
+fn alert(a: u64, reason: own string) -> Error {
+    return fail(crypto_error(a), 0, reason)
+}
+
+// The handshake messages (RFC 8446 §4).
+let client_hello: u8 = 1
+let server_hello: u8 = 2
+let new_session_ticket: u8 = 4
+let encrypted_extensions: u8 = 8
+let certificate: u8 = 11
+let certificate_request: u8 = 13
+let certificate_verify: u8 = 15
+let finished: u8 = 20
+let key_update: u8 = 24
+
+// The extensions this handshake reads or writes.
+let ext_server_name: u16 = 0
+let ext_supported_groups: u16 = 10
+let ext_signature_algorithms: u16 = 13
+let ext_alpn: u16 = 16
+let ext_supported_versions: u16 = 43
+let ext_key_share: u16 = 51
+let ext_quic_params: u16 = 57
+
+// The groups, and TLS 1.3's version.
+let group_x25519: u16 = 0x001d
+let group_p256: u16 = 0x0017
+let tls13: u16 = 0x0304
+
+// The signature schemes a client accepts in a CertificateVerify, in
+// the order it prefers them: RSA with PKCS #1 v1.5 is not TLS 1.3's for
+// a handshake (RFC 8446 §4.2.3).
+let schemes: [7]u16 = [0x0403, 0x0503, 0x0603, 0x0804, 0x0805, 0x0806, 0x0807]
+
+// The suites a client offers and a server takes, in that order.
+let suites: [3]u16 = [0x1301, 0x1302, 0x1303]
+
+// The random of a HelloRetryRequest (RFC 8446 §4.1.3), which this
+// handshake does not take.
+let hrr_random = "\xcf\x21\xad\x74\xe5\x9a\x61\x11\xbe\x1d\x8c\x02\x1e\x65\xb8\x91\xc2\xa2\x11\x16\x7a\xbb\x8c\x5e\x07\x9e\x09\xe2\xc8\xa8\x33\x9c"
+
+// The longest handshake message buffered, past which the peer is
+// closed with CRYPTO_BUFFER_EXCEEDED: a certificate chain fits.
+let max_message: size = 65536
+
+// The hash of the suite over data.
+fn digest(suite: Suite, data: string) -> string {
+    return match suite {
+        Aes256Gcm => sha512.sum384(data)
+        _         => sha256.sum(data)
+    }
+}
+
+fn extract(suite: Suite, salt: string, ikm: string) -> string {
+    return match suite {
+        Aes256Gcm => hkdf.extract(sha512.hash384, salt, ikm)
+        _         => hkdf.extract(sha256.hash, salt, ikm)
+    }
+}
+
+fn mac(suite: Suite, key: string, msg: string) -> string {
+    return match suite {
+        Aes256Gcm => hmac.sum(sha512.hash384, key, msg)
+        _         => hmac.sum(sha256.hash, key, msg)
+    }
+}
+
+fn zeros_of(n: size) -> string {
+    let mut sb = strbuf()
+    for _ in 0..n { sb.push_byte(0) }
+    return sb.into_string()
+}
+
+// Derive-Secret (RFC 8446 §7.1) over the hash of the transcript so far.
+fn derive_secret(suite: Suite, secret: string, label: string, transcript: string) -> string {
+    return expand_label(suite, secret, label, digest(suite, transcript), suite.secret_len())
+}
+
+/// The secrets of one handshake (RFC 8446 §7.1) as far as it went: the
+/// handshake secret and its two traffic secrets, then the master
+/// secret and the two application traffic secrets.
+struct Schedule {
+    handshake: string
+    client_hs: string
+    server_hs: string
+    master: string
+    client_ap: string
+    server_ap: string
+}
+
+// The handshake secrets from the shared secret of the key exchange
+// and the transcript through the ServerHello.
+fn handshake_secrets(suite: Suite, shared: string, hello: string) -> Schedule {
+    let n = suite.secret_len()
+    let early = extract(suite, zeros_of(n), zeros_of(n))
+    let hs = extract(suite, derive_secret(suite, early, "derived", ""), shared)
+    let c = derive_secret(suite, hs, "c hs traffic", hello)
+    let s = derive_secret(suite, hs, "s hs traffic", hello)
+    let master = extract(suite, derive_secret(suite, hs, "derived", ""), zeros_of(n))
+    return Schedule{ handshake: hs, client_hs: c, server_hs: s, master: master, client_ap: "", server_ap: "" }
+}
+
+// The application secrets, from the transcript through the server's
+// Finished.
+fn (s: mut Schedule) application(suite: Suite, transcript: string) {
+    s.client_ap = derive_secret(suite, s.master, "c ap traffic", transcript)
+    s.server_ap = derive_secret(suite, s.master, "s ap traffic", transcript)
+}
+
+// The verify_data of a Finished (RFC 8446 §4.4.4) from the traffic
+// secret of its sender and the transcript before it.
+fn finished_data(suite: Suite, base: string, transcript: string) -> string {
+    let key = expand_label(suite, base, "finished", "", suite.secret_len())
+    return mac(suite, key, digest(suite, transcript))
+}
+
+// What a CertificateVerify signs (RFC 8446 §4.4.3).
+fn signed_content(suite: Suite, server: bool, transcript: string) -> string {
+    let mut sb = strbuf()
+    for _ in 0..(64 as size) { sb.push_byte(0x20) }
+    sb.push(if server { "TLS 1.3, server CertificateVerify" } else { "TLS 1.3, client CertificateVerify" })
+    sb.push_byte(0)
+    sb.push(digest(suite, transcript))
+    return sb.into_string()
+}
+
+// The hash a signature scheme signs with, as libcrypto names it.
+fn scheme_hash(scheme: u16) -> string {
+    return match scheme {
+        0x0403 => "sha256"
+        0x0804 => "sha256"
+        0x0503 => "sha384"
+        0x0805 => "sha384"
+        _      => "sha512"
+    }
+}
+
+// Whether sig is the scheme's signature of content under the key of
+// the peer's certificate. A scheme that does not go with the key, or
+// one not offered, is refused before.
+fn signature_valid(key: x509.PublicKey, scheme: u16, content: string, sig: string) -> bool {
+    return match key {
+        Ed25519(k) => scheme == 0x0807 && ed25519.verify(k, content, sig)
+        Ecdsa(k)   => {
+            let curve_ok = match k.curve() {
+                P256 => scheme == 0x0403
+                P384 => scheme == 0x0503
+                P521 => scheme == 0x0603
+            }
+            curve_ok && (k.verify(scheme_hash(scheme), content, sig) or false)
+        }
+        Rsa(k)     => (scheme == 0x0804 || scheme == 0x0805 || scheme == 0x0806) && (k.verify_pss(scheme_hash(scheme), content, sig) or false)
+    }
+}
+
+// Appends a handshake message: its type, its length in three bytes,
+// and its body.
+fn put_message(sb: mut strbuf, kind: u8, body: string) {
+    sb.push_byte(kind)
+    put_u24(&sb, body.len())
+    sb.push(body)
+}
+
+fn put_u24(sb: mut strbuf, n: size) {
+    sb.push_byte(u8.truncate(n >> 16))
+    sb.push_byte(u8.truncate(n >> 8))
+    sb.push_byte(u8.truncate(n))
+}
+
+fn put_vec8(sb: mut strbuf, s: string) {
+    sb.push_byte(u8.truncate(s.len()))
+    sb.push(s)
+}
+
+fn put_vec16(sb: mut strbuf, s: string) {
+    binary.push_u16_be(&sb, u16.truncate(s.len()))
+    sb.push(s)
+}
+
+fn put_ext(sb: mut strbuf, kind: u16, body: string) {
+    binary.push_u16_be(&sb, kind)
+    put_vec16(&sb, body)
+}
+
+// A reader over a handshake message's body, whose failures are
+// decode_error.
+struct Reader {
+    buf: string
+    at: size
+}
+
+fn reader(buf: string) -> Reader {
+    return Reader{ buf: buf.copy(), at: 0 }
+}
+
+fn (r: Reader) left() -> size {
+    return r.buf.len() - r.at
+}
+
+fn (r: mut Reader) bytes(n: size, what: string) -> Result[string, Error] {
+    if n > r.left() { return Err(alert(decode_error, f"it ends inside {what}")) }
+    let s = r.buf[r.at..r.at + n].copy()
+    r.at += n
+    return Ok(s)
+}
+
+fn (r: mut Reader) u8(what: string) -> Result[u8, Error] {
+    if r.left() < 1 { return Err(alert(decode_error, f"it ends before {what}")) }
+    let b = r.buf[r.at]
+    r.at += 1
+    return Ok(b)
+}
+
+fn (r: mut Reader) u16(what: string) -> Result[u16, Error] {
+    if r.left() < 2 { return Err(alert(decode_error, f"it ends inside {what}")) }
+    let v = binary.u16_be(r.buf, r.at)
+    r.at += 2
+    return Ok(v)
+}
+
+fn (r: mut Reader) u24(what: string) -> Result[size, Error] {
+    if r.left() < 3 { return Err(alert(decode_error, f"it ends inside {what}")) }
+    let v = (r.buf[r.at] as size << 16) | (r.buf[r.at + 1] as size << 8) | r.buf[r.at + 2] as size
+    r.at += 3
+    return Ok(v)
+}
+
+fn (r: mut Reader) vec8(what: string) -> Result[string, Error] {
+    let n = r.u8(what)? as size
+    return r.bytes(n, what)
+}
+
+fn (r: mut Reader) vec16(what: string) -> Result[string, Error] {
+    let n = r.u16(what)? as size
+    return r.bytes(n, what)
+}
+
+fn (r: mut Reader) vec24(what: string) -> Result[string, Error] {
+    let n = r.u24(what)?
+    return r.bytes(n, what)
+}
+
+fn (r: Reader) done(what: string) -> Result[(), Error] {
+    if r.left() != 0 { return Err(alert(decode_error, f"{r.left()} bytes after {what}")) }
+    return Ok(())
+}
+
+// An extension as a hello or EncryptedExtensions carries it.
+struct Ext {
+    kind: u16
+    body: string
+}
+
+// The extensions of a block, refusing one given twice (RFC 8446 §4.2).
+fn read_exts(block: string) -> Result[List[Ext], Error] {
+    let mut r = reader(block)
+    let mut out = List[Ext]()
+    let mut seen = Set[u16]()
+    while r.left() > 0 {
+        let kind = r.u16("an extension's type")?
+        let body = r.vec16("an extension")?
+        if seen.contains(kind) { return Err(alert(illegal_parameter, f"extension {kind} twice")) }
+        seen.insert(kind)
+        out.push(Ext{ kind: kind, body: body })
+    }
+    return Ok(out)
+}
+
+fn find_ext(exts: List[Ext], kind: u16) -> Option[string] {
+    for e in exts {
+        if e.kind == kind { return Some(e.body.copy()) }
+    }
+    return None
+}
+
+// A list of u16 in a vector of two-byte length, as supported_groups,
+// signature_algorithms and the suites are.
+fn read_u16s(block: string, what: string) -> Result[List[u16], Error] {
+    let mut r = reader(block)
+    let body = r.vec16(what)?
+    r.done(what)?
+    if body.len() % 2 != 0 { return Err(alert(decode_error, f"{what} of an odd length")) }
+    let mut out = List[u16]()
+    let mut i: size = 0
+    while i < body.len() {
+        out.push(binary.u16_be(body, i))
+        i += 2
+    }
+    return Ok(out)
+}
+
+// The protocols of an ALPN extension (RFC 7301), none of them empty.
+fn read_alpn(block: string) -> Result[List[string], Error] {
+    let mut r = reader(block)
+    let mut list = reader(r.vec16("the protocol list")?)
+    r.done("the protocol list")?
+    let mut out = List[string]()
+    while list.left() > 0 {
+        let p = list.vec8("a protocol name")?
+        if p.len() == 0 { return Err(alert(decode_error, "an empty protocol name")) }
+        out.push(p)
+    }
+    if out.len() == 0 { return Err(alert(decode_error, "an empty protocol list")) }
+    return Ok(out)
+}
+
+fn alpn_ext(protocols: List[string]) -> string {
+    let mut list = strbuf()
+    for p in protocols {
+        if p.len() == 0 || p.len() > 255 { panic(f"quic: an ALPN protocol of {p.len()} bytes, not 1 to 255") }
+        put_vec8(&list, p)
+    }
+    let mut sb = strbuf()
+    put_vec16(&sb, list.into_string())
+    return sb.into_string()
+}
+
+// A ClientHello's fields, as a server reads them (RFC 8446 §4.1.2).
+struct Hello {
+    random: string
+    session_id: string
+    suites: List[u16]
+    exts: List[Ext]
+}
+
+fn read_client_hello(body: string) -> Result[Hello, Error] {
+    let mut r = reader(body)
+    discard r.u16("the legacy version")?
+    let random = r.bytes(32, "the random")?
+    let session_id = r.vec8("the session ID")?
+    if session_id.len() > 32 { return Err(alert(illegal_parameter, "a session ID past 32 bytes")) }
+    let suite_block = r.vec16("the cipher suites")?
+    if suite_block.len() % 2 != 0 { return Err(alert(decode_error, "cipher suites of an odd length")) }
+    let mut ss = List[u16]()
+    let mut i: size = 0
+    while i < suite_block.len() {
+        ss.push(binary.u16_be(suite_block, i))
+        i += 2
+    }
+    let compression = r.vec8("the compression methods")?
+    if compression != "\x00" { return Err(alert(illegal_parameter, "compression methods other than null alone")) }
+    let exts = read_exts(r.vec16("the extensions")?)?
+    r.done("the ClientHello")?
+    return Ok(Hello{ random: random, session_id: session_id, suites: ss, exts: exts })
+}
+
+/// What a client of the handshake is configured with.
+pub struct ClientConfig {
+    /// The server's DNS name or IP address: sent as server_name (a
+    /// name only, RFC 6066) and the name its certificate must be for.
+    pub name: string
+    /// The application protocols offered, most wanted first: at least
+    /// one, as QUIC requires (RFC 9001 §8.1).
+    pub alpn: List[string]
+    /// The certificates trusted to issue the server's.
+    pub roots: x509.Pool
+    /// The time the server's certificate is verified at, in Unix
+    /// seconds, or 0 for now.
+    pub verify_at: int
+    /// This side's transport parameters.
+    pub params: Params
+    // The suites offered and whether to share an x25519 key, which
+    // only a test changes.
+    suites: List[u16]
+    x25519_share: bool
+}
+
+/// A client's configuration for a server's name, the protocols it
+/// offers and its transport parameters, trusting the system's roots.
+pub fn client_config(name: string, alpn: List[string], params: Params) -> ClientConfig {
+    return ClientConfig{ name: name.copy(), alpn: alpn.copy(), roots: x509.system_roots(), verify_at: 0, params: params.copy(), suites: suite_list(), x25519_share: true }
+}
+
+fn suite_list() -> List[u16] {
+    let mut l = List[u16]()
+    for s in suites { l.push(s) }
+    return l
+}
+
+/// What a server of the handshake is configured with.
+pub struct ServerConfig {
+    /// Its certificate, then the chain up to a root, which may be left
+    /// out.
+    pub chain: List[x509.Certificate]
+    /// The private key of the first certificate: RSA, ECDSA on P-256,
+    /// P-384 or P-521, or Ed25519.
+    pub key: pkey.Key
+    /// The application protocols served, most wanted first.
+    pub alpn: List[string]
+    /// This side's transport parameters, original_dcid and
+    /// initial_scid set by the connection.
+    pub params: Params
+}
+
+/// A server's configuration from a PEM chain, its certificate first,
+/// and the PEM private key of that certificate, unencrypted.
+pub fn server_config(chain_pem: string, key_pem: string, alpn: List[string], params: Params) -> Result[ServerConfig, Error] {
+    let chain = match x509.parse_pem_all(chain_pem) {
+        Ok(c)  => c
+        Err(e) => return Err(alert(internal_alert, f"the server's chain: {e.message()}"))
+    }
+    if chain.len() == 0 { return Err(alert(internal_alert, "the server's chain has no certificate")) }
+    let key = match pkey.private_from_pem(key_pem, "") {
+        Ok(k)  => k
+        Err(e) => return Err(alert(internal_alert, f"the server's key: {e.message()}"))
+    }
+    return Ok(ServerConfig{ chain: chain, key: key, alpn: alpn.copy(), params: params.copy() })
+}
+
+// What a handshake waits for next.
+enum Expect {
+    ClientHello
+    ServerHello
+    EncryptedExtensions
+    CertificateOrRequest
+    Certificate
+    CertificateVerify
+    Finished
+    ClientCertificate
+    ClientFinished
+    Done
+}
+
+// How a server signs its CertificateVerify.
+enum Signer {
+    Ed25519(private: string)
+    Ecdsa(key: pkey.Key, scheme: u16)
+    Rsa(key: pkey.Key)
+}
+
+/// One end of a handshake, client or server, fed what the peer's
+/// CRYPTO frames carried and polled for what to send and the secrets
+/// to protect packets with.
+pub struct Handshake {
+    is_client: bool
+    expect: Expect
+    failed: Option[Error]
+    events: List[Event]
+    next_event: size
+    // What the peer sent at each level, not yet a whole message.
+    inbound: List[string]
+    transcript: string
+    suite: Suite
+    schedule: Schedule
+    // A client's.
+    name: string
+    offered_alpn: List[string]
+    offered_suites: List[u16]
+    roots: x509.Pool
+    verify_at: int
+    x25519_secret: string
+    p256: Option[ecdh.PrivateKey]
+    peer_key: Option[x509.PublicKey]
+    cert_requested: Option[string]
+    // A server's.
+    chain: List[string]
+    signer: Option[Signer]
+    server_alpn: List[string]
+    client_name: string
+    // Whether to send a CertificateRequest, which only a test does.
+    ask_certificate: bool
+    // Both's.
+    local_params: string
+    alpn: string
+    peer_params: Option[Params]
+    peer_chain: List[x509.Certificate]
+}
+
+fn handshake(is_client: bool, params: Params) -> Handshake {
+    let mut inbound = List[string]()
+    for _ in 0..(3 as size) { inbound.push("") }
+    return Handshake{
+        is_client: is_client,
+        expect: if is_client { Expect.ServerHello } else { Expect.ClientHello },
+        failed: None,
+        events: List[Event](),
+        next_event: 0,
+        inbound: inbound,
+        transcript: "",
+        suite: Suite.Aes128Gcm,
+        schedule: Schedule{ handshake: "", client_hs: "", server_hs: "", master: "", client_ap: "", server_ap: "" },
+        name: "",
+        offered_alpn: List[string](),
+        offered_suites: List[u16](),
+        roots: x509.pool(),
+        verify_at: 0,
+        x25519_secret: "",
+        p256: None,
+        peer_key: None,
+        cert_requested: None,
+        chain: List[string](),
+        signer: None,
+        server_alpn: List[string](),
+        client_name: "",
+        ask_certificate: false,
+        local_params: encode_params(params),
+        alpn: "",
+        peer_params: None,
+        peer_chain: List[x509.Certificate](),
+    }
+}
+
+/// A client's handshake, its ClientHello ready to poll. An Error is a
+/// configuration that cannot make one: no protocol offered, or a key
+/// share the library could not make.
+pub fn client_handshake(config: own ClientConfig) -> Result[Handshake, Error] {
+    if config.alpn.len() == 0 { return Err(alert(internal_alert, "a client offers at least one application protocol")) }
+    let mut h = handshake(true, config.params)
+    h.name = config.name.copy()
+    h.offered_alpn = config.alpn.copy()
+    h.offered_suites = config.suites.copy()
+    h.roots = config.roots.copy()
+    h.verify_at = config.verify_at
+    let (secret, public) = x25519.generate()
+    h.x25519_secret = secret
+    let p256 = match ecdh.generate(ecdh.Curve.P256) {
+        Ok(k)  => k
+        Err(e) => return Err(alert(internal_alert, f"a P-256 key share: {e.message()}"))
+    }
+    let p256_public = match p256.public_key() {
+        Ok(p)  => p
+        Err(e) => return Err(alert(internal_alert, f"a P-256 key share: {e.message()}"))
+    }
+    h.p256 = Some(p256)
+
+    let mut exts = strbuf()
+    if h.name.len() > 0 && x509.ip_bytes(h.name) == None {
+        let mut names = strbuf()
+        names.push_byte(0)
+        put_vec16(&names, h.name)
+        let mut sni = strbuf()
+        put_vec16(&sni, names.into_string())
+        put_ext(&exts, ext_server_name, sni.into_string())
+    }
+    let mut groups = strbuf()
+    binary.push_u16_be(&groups, 4)
+    binary.push_u16_be(&groups, group_x25519)
+    binary.push_u16_be(&groups, group_p256)
+    put_ext(&exts, ext_supported_groups, groups.into_string())
+    let mut algs = strbuf()
+    binary.push_u16_be(&algs, u16.truncate(2 * schemes.len()))
+    for s in schemes { binary.push_u16_be(&algs, s) }
+    put_ext(&exts, ext_signature_algorithms, algs.into_string())
+    put_ext(&exts, ext_alpn, alpn_ext(h.offered_alpn))
+    put_ext(&exts, ext_supported_versions, "\x02\x03\x04")
+    let mut shares = strbuf()
+    if config.x25519_share {
+        binary.push_u16_be(&shares, group_x25519)
+        put_vec16(&shares, public)
+    }
+    binary.push_u16_be(&shares, group_p256)
+    put_vec16(&shares, p256_public)
+    let mut ks = strbuf()
+    put_vec16(&ks, shares.into_string())
+    put_ext(&exts, ext_key_share, ks.into_string())
+    put_ext(&exts, ext_quic_params, h.local_params)
+
+    let mut body = strbuf()
+    binary.push_u16_be(&body, 0x0303)
+    body.push(rand.bytes(32))
+    body.push_byte(0)
+    binary.push_u16_be(&body, u16.truncate(2 * config.suites.len()))
+    for s in config.suites { binary.push_u16_be(&body, s) }
+    body.push("\x01\x00")
+    put_vec16(&body, exts.into_string())
+    let mut msg = strbuf()
+    put_message(&msg, client_hello, body.into_string())
+    let hello = msg.into_string()
+    h.transcript = hello.copy()
+    h.send(Level.Initial, hello)
+    return Ok(h)
+}
+
+/// A server's handshake, which waits for a ClientHello. An Error is
+/// a key it cannot sign with.
+pub fn server_handshake(config: own ServerConfig) -> Result[Handshake, Error] {
+    let mut h = handshake(false, config.params)
+    for c in config.chain { h.chain.push(c.der()) }
+    if h.chain.len() == 0 { return Err(alert(internal_alert, "a server has a certificate")) }
+    h.server_alpn = config.alpn.copy()
+    let kind = match config.key.kind() {
+        Ok(k)  => k
+        Err(e) => return Err(alert(internal_alert, f"the server's key: {e.message()}"))
+    }
+    let signer = match kind {
+        Ed25519 => {
+            let der = match config.key.private_der() {
+                Ok(d)  => d
+                Err(e) => return Err(alert(internal_alert, f"the server's key: {e.message()}"))
+            }
+            match ed25519.private_from_der(der) {
+                Ok(p)  => Signer.Ed25519(private: p)
+                Err(e) => return Err(alert(internal_alert, f"the server's key: {e.message()}"))
+            }
+        }
+        Ec      => {
+            let scheme: u16 = match config.key.curve() {
+                Ok(c)  => match c {
+                    P256 => 0x0403
+                    P384 => 0x0503
+                    P521 => 0x0603
+                }
+                Err(e) => return Err(alert(internal_alert, f"the server's key: {e.message()}"))
+            }
+            Signer.Ecdsa(key: config.key.clone(), scheme: scheme)
+        }
+        Rsa     => Signer.Rsa(key: config.key.clone())
+        _       => return Err(alert(internal_alert, f"a server's key of {kind.name()}, which TLS 1.3 does not sign with"))
+    }
+    h.signer = Some(signer)
+    return Ok(h)
+}
+
+fn (h: mut Handshake) send(level: Level, data: own string) {
+    h.events.push(Event.Send(level: level, data: data))
+}
+
+/// The next thing the handshake has for the connection, or None until
+/// it is fed more.
+pub fn (h: mut Handshake) poll() -> Option[Event] {
+    if h.next_event >= h.events.len() {
+        h.events.clear()
+        h.next_event = 0
+        return None
+    }
+    let ev = h.events.get(h.next_event) or panic("quic: an event")
+    h.next_event += 1
+    return Some(ev.copy())
+}
+
+/// Whether the handshake is complete (RFC 9001 §4.1.1).
+pub fn (h: Handshake) is_complete() -> bool {
+    return match h.expect {
+        Done => true
+        _    => false
+    }
+}
+
+/// The application protocol agreed, or "" before it is.
+pub fn (h: Handshake) alpn() -> string {
+    return h.alpn.copy()
+}
+
+/// The suite of the Handshake and 1-RTT keys, once agreed.
+pub fn (h: Handshake) suite() -> Suite {
+    return h.suite
+}
+
+/// The peer's transport parameters, once its hello or
+/// EncryptedExtensions carried them.
+pub fn (h: Handshake) peer_params() -> Option[Params] {
+    return h.peer_params.copy()
+}
+
+/// The server's chain as it sent it, its certificate first; a
+/// client's, once the Certificate is read.
+pub fn (h: Handshake) peer_certificates() -> List[x509.Certificate] {
+    return h.peer_chain.copy()
+}
+
+/// The name a client asked for in server_name, or "" for none; a
+/// server's.
+pub fn (h: Handshake) server_name() -> string {
+    return h.client_name.copy()
+}
+
+/// What the peer's CRYPTO frames carried at a level, in order and
+/// without gaps: the connection reassembles them. Whole messages are
+/// processed as they arrive and the rest is held. An Error closes the
+/// connection with its code, and every later feed returns it again.
+pub fn (h: mut Handshake) feed(level: Level, data: string) -> Result[(), Error] {
+    if let Some(e) = h.failed { return Err(e.copy()) }
+    match h.process(level, data) {
+        Ok(_)  => return Ok(())
+        Err(e) => {
+            h.failed = Some(e.copy())
+            return Err(e)
+        }
+    }
+}
+
+// The level the next message is expected at.
+fn (h: Handshake) expected_level() -> Level {
+    return match h.expect {
+        ClientHello => Level.Initial
+        ServerHello => Level.Initial
+        Done        => Level.Application
+        _           => Level.Handshake
+    }
+}
+
+fn (h: mut Handshake) process(level: Level, data: string) -> Result[(), Error] {
+    let i = level_index(level)
+    let mut buf = h.inbound.remove(i)
+    buf = buf + data
+    h.inbound.insert(i, "")
+    let mut at: size = 0
+    while buf.len() - at >= 4 {
+        let n = (buf[at + 1] as size << 16) | (buf[at + 2] as size << 8) | buf[at + 3] as size
+        if n > max_message { return Err(fail(crypto_buffer_exceeded, 0, f"a handshake message of {n} bytes")) }
+        if buf.len() - at < 4 + n { break }
+        if level_index(h.expected_level()) != i {
+            return Err(alert(unexpected_message, f"a handshake message at the {level_name(level)} level, which waits for {level_name(h.expected_level())}"))
+        }
+        let kind = buf[at]
+        let msg = buf[at..at + 4 + n].copy()
+        at += 4 + n
+        h.message(kind, msg)?
+    }
+    if buf.len() - at > max_message + 4 { return Err(fail(crypto_buffer_exceeded, 0, "a handshake message past the limit")) }
+    if at < buf.len() {
+        if level_index(h.expected_level()) != i {
+            return Err(alert(unexpected_message, f"handshake data at the {level_name(level)} level, which waits for {level_name(h.expected_level())}"))
+        }
+        discard h.inbound.remove(i)
+        h.inbound.insert(i, buf[at..].copy())
+    }
+    return Ok(())
+}
+
+fn level_name(l: Level) -> string {
+    return match l {
+        Initial     => "Initial"
+        Handshake   => "Handshake"
+        Application => "1-RTT"
+    }
+}
+
+// One whole message, its header included.
+fn (h: mut Handshake) message(kind: u8, msg: string) -> Result[(), Error] {
+    let body = msg[4..].copy()
+    match h.expect {
+        ClientHello          => {
+            if kind != client_hello { return Err(unexpected(kind, "a ClientHello")) }
+            return h.on_client_hello(msg, body)
+        }
+        ServerHello          => {
+            if kind != server_hello { return Err(unexpected(kind, "a ServerHello")) }
+            return h.on_server_hello(msg, body)
+        }
+        EncryptedExtensions  => {
+            if kind != encrypted_extensions { return Err(unexpected(kind, "EncryptedExtensions")) }
+            return h.on_encrypted_extensions(msg, body)
+        }
+        CertificateOrRequest => {
+            if kind == certificate_request { return h.on_certificate_request(msg, body) }
+            if kind != certificate { return Err(unexpected(kind, "a Certificate or a CertificateRequest")) }
+            return h.on_certificate(msg, body)
+        }
+        Certificate          => {
+            if kind != certificate { return Err(unexpected(kind, "a Certificate")) }
+            return h.on_certificate(msg, body)
+        }
+        CertificateVerify    => {
+            if kind != certificate_verify { return Err(unexpected(kind, "a CertificateVerify")) }
+            return h.on_certificate_verify(msg, body)
+        }
+        Finished             => {
+            if kind != finished { return Err(unexpected(kind, "a Finished")) }
+            return h.on_server_finished(msg, body)
+        }
+        ClientCertificate    => {
+            if kind != certificate { return Err(unexpected(kind, "the client's Certificate")) }
+            return h.on_client_certificate(msg, body)
+        }
+        ClientFinished       => {
+            if kind != finished { return Err(unexpected(kind, "a Finished")) }
+            return h.on_client_finished(body)
+        }
+        Done                 => {
+            // A server's NewSessionTicket is for resumption, which this
+            // handshake does not do. QUIC has no KeyUpdate (RFC 9001 §6).
+            if h.is_client && kind == new_session_ticket { return Ok(()) }
+            return Err(unexpected(kind, "nothing after the handshake"))
+        }
+    }
+}
+
+fn unexpected(kind: u8, wanted: string) -> Error {
+    return alert(unexpected_message, f"handshake message {kind} where {wanted} was due")
+}
+
+fn (h: mut Handshake) on_client_hello(msg: string, body: string) -> Result[(), Error] {
+    let hello = read_client_hello(body)?
+    // RFC 9001 §8.4: no middlebox compatibility mode in QUIC.
+    if hello.session_id.len() != 0 { return Err(fail(protocol_violation, 0, "a ClientHello with a legacy session ID")) }
+    let versions = match find_ext(hello.exts, ext_supported_versions) {
+        Some(v) => v
+        None    => return Err(alert(protocol_version, "a ClientHello without supported_versions, so not TLS 1.3"))
+    }
+    let mut vr = reader(versions)
+    let vlist = vr.vec8("the versions")?
+    vr.done("the versions")?
+    let mut has13 = false
+    let mut i: size = 0
+    while i + 1 < vlist.len() {
+        if binary.u16_be(vlist, i) == tls13 { has13 = true }
+        i += 2
+    }
+    if !has13 { return Err(alert(protocol_version, "a ClientHello that does not offer TLS 1.3")) }
+
+    let mut chosen: Option[Suite] = None
+    for s in suites {
+        if chosen == None && hello.suites.contains(s) { chosen = suite_of(s) }
+    }
+    let suite = match chosen {
+        Some(s) => s
+        None    => return Err(alert(handshake_failure, "no cipher suite in common"))
+    }
+    h.suite = suite
+
+    let algs = match find_ext(hello.exts, ext_signature_algorithms) {
+        Some(a) => read_u16s(a, "the signature algorithms")?
+        None    => return Err(alert(missing_extension, "a ClientHello without signature_algorithms"))
+    }
+    let scheme = match h.signer {
+        Some(s) => match s {
+            Ed25519(_)       => 0x0807 as u16
+            Ecdsa(_, scheme) => scheme
+            Rsa(_)           => {
+                let mut pick: u16 = 0
+                for s in [0x0804 as u16, 0x0805, 0x0806] {
+                    if pick == 0 && algs.contains(s) { pick = s }
+                }
+                pick
+            }
+        }
+        None    => panic("quic: a server without a key")
+    }
+    if !algs.contains(scheme) { return Err(alert(handshake_failure, f"the client takes no signature this server's key makes (0x{scheme:x})")) }
+
+    let alpn = match find_ext(hello.exts, ext_alpn) {
+        Some(a) => read_alpn(a)?
+        None    => return Err(alert(no_application_protocol, "a ClientHello without ALPN, which QUIC requires"))
+    }
+    for p in h.server_alpn {
+        if h.alpn == "" && alpn.contains(p) { h.alpn = p.copy() }
+    }
+    if h.alpn == "" { return Err(alert(no_application_protocol, "no application protocol in common")) }
+
+    match find_ext(hello.exts, ext_quic_params) {
+        Some(p) => h.peer_params = Some(decode_params(p, false)?)
+        None    => return Err(alert(missing_extension, "a ClientHello without quic_transport_parameters"))
+    }
+
+    match find_ext(hello.exts, ext_server_name) {
+        Some(sni) => {
+            let mut r = reader(sni)
+            let mut names = reader(r.vec16("the server names")?)
+            r.done("the server names")?
+            while names.left() > 0 {
+                let kind = names.u8("a name's type")?
+                let name = names.vec16("a server name")?
+                if kind == 0 && h.client_name == "" { h.client_name = name }
+            }
+        }
+        None      => { }
+    }
+
+    // The key share: x25519 if offered, else P-256.
+    let shares_block = match find_ext(hello.exts, ext_key_share) {
+        Some(k) => k
+        None    => return Err(alert(missing_extension, "a ClientHello without key_share"))
+    }
+    let mut kr = reader(shares_block)
+    let mut shares = reader(kr.vec16("the key shares")?)
+    kr.done("the key shares")?
+    let mut x25519_share: Option[string] = None
+    let mut p256_share: Option[string] = None
+    while shares.left() > 0 {
+        let group = shares.u16("a share's group")?
+        let key = shares.vec16("a key share")?
+        if group == group_x25519 && x25519_share == None { x25519_share = Some(key) }
+        else if group == group_p256 && p256_share == None { p256_share = Some(key) }
+    }
+    let mut group: u16 = 0
+    let mut public = ""
+    let mut shared = ""
+    match x25519_share {
+        Some(k) => {
+            let (secret, mine) = x25519.generate()
+            shared = match x25519.shared(secret, k) {
+                Ok(s)  => s
+                Err(e) => return Err(alert(illegal_parameter, f"the client's x25519 share: {e.message()}"))
+            }
+            public = mine
+            group = group_x25519
+        }
+        None    => match p256_share {
+            Some(k) => {
+                let key = match ecdh.generate(ecdh.Curve.P256) {
+                    Ok(k)  => k
+                    Err(e) => return Err(alert(internal_alert, f"a P-256 key share: {e.message()}"))
+                }
+                shared = match key.shared(k) {
+                    Ok(s)  => s
+                    Err(e) => return Err(alert(illegal_parameter, f"the client's P-256 share: {e.message()}"))
+                }
+                public = match key.public_key() {
+                    Ok(p)  => p
+                    Err(e) => return Err(alert(internal_alert, f"a P-256 key share: {e.message()}"))
+                }
+                group = group_p256
+            }
+            None    => return Err(alert(handshake_failure, "no key share on x25519 or P-256, and no HelloRetryRequest in this handshake"))
+        }
+    }
+
+    // ServerHello, at the Initial level.
+    let mut exts = strbuf()
+    let mut ks = strbuf()
+    binary.push_u16_be(&ks, group)
+    put_vec16(&ks, public)
+    put_ext(&exts, ext_key_share, ks.into_string())
+    put_ext(&exts, ext_supported_versions, "\x03\x04")
+    let mut sh = strbuf()
+    binary.push_u16_be(&sh, 0x0303)
+    sh.push(rand.bytes(32))
+    put_vec8(&sh, hello.session_id)
+    binary.push_u16_be(&sh, suite_code(suite))
+    sh.push_byte(0)
+    put_vec16(&sh, exts.into_string())
+    let mut m = strbuf()
+    put_message(&m, server_hello, sh.into_string())
+    let sh_msg = m.into_string()
+    h.transcript = h.transcript + msg
+    h.transcript = h.transcript + sh_msg
+    h.send(Level.Initial, sh_msg)
+    h.schedule = handshake_secrets(suite, shared, h.transcript)
+    h.events.push(Event.Secrets(level: Level.Handshake, suite: suite, read: h.schedule.client_hs.copy(), write: h.schedule.server_hs.copy()))
+
+    // EncryptedExtensions, Certificate, CertificateVerify and Finished,
+    // at the Handshake level.
+    let mut flight = strbuf()
+    let mut ee = strbuf()
+    let mut alpn_one = List[string]()
+    alpn_one.push(h.alpn.copy())
+    put_ext(&ee, ext_alpn, alpn_ext(alpn_one))
+    put_ext(&ee, ext_quic_params, h.local_params)
+    let mut eeb = strbuf()
+    put_vec16(&eeb, ee.into_string())
+    h.push_message(&flight, encrypted_extensions, eeb.into_string())
+    if h.ask_certificate {
+        let mut cr = strbuf()
+        cr.push_byte(0)
+        let mut algs = strbuf()
+        binary.push_u16_be(&algs, 2)
+        binary.push_u16_be(&algs, 0x0807)
+        let mut crx = strbuf()
+        put_ext(&crx, ext_signature_algorithms, algs.into_string())
+        put_vec16(&cr, crx.into_string())
+        h.push_message(&flight, certificate_request, cr.into_string())
+    }
+
+    let mut list = strbuf()
+    for der in h.chain {
+        put_u24(&list, der.len())
+        list.push(der)
+        binary.push_u16_be(&list, 0)
+    }
+    let mut cert = strbuf()
+    cert.push_byte(0)
+    let list_s = list.into_string()
+    put_u24(&cert, list_s.len())
+    cert.push(list_s)
+    h.push_message(&flight, certificate, cert.into_string())
+
+    let content = signed_content(suite, true, h.transcript)
+    let sig = h.sign(scheme, content)?
+    let mut cv = strbuf()
+    binary.push_u16_be(&cv, scheme)
+    put_vec16(&cv, sig)
+    h.push_message(&flight, certificate_verify, cv.into_string())
+
+    let verify = finished_data(suite, h.schedule.server_hs, h.transcript)
+    h.push_message(&flight, finished, verify)
+    h.send(Level.Handshake, flight.into_string())
+    h.schedule.application(suite, h.transcript)
+    h.events.push(Event.Secrets(level: Level.Application, suite: suite, read: h.schedule.client_ap.copy(), write: h.schedule.server_ap.copy()))
+    h.expect = if h.ask_certificate { Expect.ClientCertificate } else { Expect.ClientFinished }
+    return Ok(())
+}
+
+// A client's Certificate, after a CertificateRequest: this handshake
+// takes none (RFC 8446 §4.4.2.4 lets a server go on without one).
+fn (h: mut Handshake) on_client_certificate(msg: string, body: string) -> Result[(), Error] {
+    let mut r = reader(body)
+    let context = r.vec8("the request context")?
+    if context.len() != 0 { return Err(alert(illegal_parameter, "a client's Certificate for another request")) }
+    let list = r.vec24("the certificate list")?
+    r.done("the Certificate")?
+    if list.len() != 0 { return Err(alert(unsupported_certificate, "a client's certificate, which this server does not take")) }
+    h.transcript = h.transcript + msg
+    h.expect = Expect.ClientFinished
+    return Ok(())
+}
+
+fn suite_code(s: Suite) -> u16 {
+    return match s {
+        Aes128Gcm        => 0x1301
+        Aes256Gcm        => 0x1302
+        Chacha20Poly1305 => 0x1303
+    }
+}
+
+// Appends a message to a flight and to the transcript.
+fn (h: mut Handshake) push_message(flight: mut strbuf, kind: u8, body: string) {
+    let mut m = strbuf()
+    put_message(&m, kind, body)
+    let s = m.into_string()
+    h.transcript = h.transcript + s
+    flight.push(s)
+}
+
+fn (h: Handshake) sign(scheme: u16, content: string) -> Result[string, Error] {
+    let r = match h.signer {
+        Some(s) => match s {
+            Ed25519(private) => match ed25519.sign(private, content) {
+                Ok(sig) => Ok(sig)
+                Err(e)  => Err(e.message())
+            }
+            Ecdsa(key, _)    => match key.sign(scheme_hash(scheme), content, None) {
+                Ok(sig) => Ok(sig)
+                Err(e)  => Err(e.message())
+            }
+            Rsa(key)         => match key.sign(scheme_hash(scheme), content, Some(pkey.Pss{ salt_length: -1, mgf1_hash: "" })) {
+                Ok(sig) => Ok(sig)
+                Err(e)  => Err(e.message())
+            }
+        }
+        None    => Err("no key".copy())
+    }
+    return match own r {
+        Ok(sig) => Ok(sig)
+        Err(m)  => Err(alert(internal_alert, f"signing the CertificateVerify: {m}"))
+    }
+}
+
+fn (h: mut Handshake) on_client_finished(body: string) -> Result[(), Error] {
+    let want = finished_data(h.suite, h.schedule.client_hs, h.transcript)
+    if !hmac.equal(want, body) { return Err(alert(decrypt_error, "the client's Finished does not verify")) }
+    h.expect = Expect.Done
+    h.events.push(Event.Complete)
+    return Ok(())
+}
+
+fn (h: mut Handshake) on_server_hello(msg: string, body: string) -> Result[(), Error] {
+    let mut r = reader(body)
+    let version = r.u16("the legacy version")?
+    let random = r.bytes(32, "the random")?
+    if random == hrr_random { return Err(alert(handshake_failure, "a HelloRetryRequest, which this handshake does not take: the client offered x25519 and P-256")) }
+    if version != 0x0303 { return Err(alert(protocol_version, f"a ServerHello of legacy version 0x{version:x}")) }
+    let session_id = r.vec8("the session ID")?
+    if session_id.len() != 0 { return Err(alert(illegal_parameter, "a ServerHello that echoes a session ID the client did not send")) }
+    let code = r.u16("the cipher suite")?
+    let suite = match suite_of(code) {
+        Some(s) => s
+        None    => return Err(alert(illegal_parameter, f"cipher suite 0x{code:x}, which the client did not offer"))
+    }
+    if !h.offered_suites.contains(code) { return Err(alert(illegal_parameter, f"cipher suite 0x{code:x}, which the client did not offer")) }
+    if r.u8("the compression method")? != 0 { return Err(alert(illegal_parameter, "a compression method other than null")) }
+    let exts = read_exts(r.vec16("the extensions")?)?
+    r.done("the ServerHello")?
+    for e in exts {
+        if e.kind != ext_supported_versions && e.kind != ext_key_share {
+            return Err(alert(unsupported_extension, f"extension {e.kind} in a ServerHello"))
+        }
+    }
+    match find_ext(exts, ext_supported_versions) {
+        Some(v) => {
+            if v != "\x03\x04" { return Err(alert(illegal_parameter, "a ServerHello of a version other than TLS 1.3")) }
+        }
+        None    => return Err(alert(protocol_version, "a ServerHello without supported_versions, so not TLS 1.3"))
+    }
+    let share = match find_ext(exts, ext_key_share) {
+        Some(k) => k
+        None    => return Err(alert(missing_extension, "a ServerHello without key_share"))
+    }
+    let mut kr = reader(share)
+    let group = kr.u16("the share's group")?
+    let key = kr.vec16("the key share")?
+    kr.done("the key share")?
+    let shared = if group == group_x25519 {
+        match x25519.shared(h.x25519_secret, key) {
+            Ok(s)  => s
+            Err(e) => return Err(alert(illegal_parameter, f"the server's x25519 share: {e.message()}"))
+        }
+    } else if group == group_p256 {
+        let p = h.p256 or panic("quic: the client's P-256 share")
+        match p.shared(key) {
+            Ok(s)  => s
+            Err(e) => return Err(alert(illegal_parameter, f"the server's P-256 share: {e.message()}"))
+        }
+    } else {
+        return Err(alert(illegal_parameter, f"a key share on group 0x{group:x}, which the client did not offer"))
+    }
+    h.x25519_secret = ""
+    h.p256 = None
+    h.suite = suite
+    h.transcript = h.transcript + msg
+    h.schedule = handshake_secrets(suite, shared, h.transcript)
+    h.events.push(Event.Secrets(level: Level.Handshake, suite: suite, read: h.schedule.server_hs.copy(), write: h.schedule.client_hs.copy()))
+    h.expect = Expect.EncryptedExtensions
+    return Ok(())
+}
+
+fn (h: mut Handshake) on_encrypted_extensions(msg: string, body: string) -> Result[(), Error] {
+    let mut r = reader(body)
+    let exts = read_exts(r.vec16("the extensions")?)?
+    r.done("EncryptedExtensions")?
+    match find_ext(exts, ext_alpn) {
+        Some(a) => {
+            let protos = read_alpn(a)?
+            if protos.len() != 1 { return Err(alert(illegal_parameter, f"a server that chose {protos.len()} application protocols")) }
+            let p = protos.get(0) or panic("quic: a protocol")
+            if !h.offered_alpn.contains(p) { return Err(alert(illegal_parameter, f"application protocol {p:?}, which the client did not offer")) }
+            h.alpn = p.copy()
+        }
+        None    => return Err(alert(no_application_protocol, "a server that chose no application protocol, which QUIC requires"))
+    }
+    match find_ext(exts, ext_quic_params) {
+        Some(p) => h.peer_params = Some(decode_params(p, true)?)
+        None    => return Err(alert(missing_extension, "EncryptedExtensions without quic_transport_parameters"))
+    }
+    for e in exts {
+        if e.kind == ext_supported_versions || e.kind == ext_key_share || e.kind == ext_signature_algorithms {
+            return Err(alert(illegal_parameter, f"extension {e.kind} in EncryptedExtensions"))
+        }
+    }
+    h.transcript = h.transcript + msg
+    h.expect = Expect.CertificateOrRequest
+    return Ok(())
+}
+
+fn (h: mut Handshake) on_certificate_request(msg: string, body: string) -> Result[(), Error] {
+    let mut r = reader(body)
+    let context = r.vec8("the request context")?
+    discard r.vec16("the extensions")?
+    r.done("the CertificateRequest")?
+    h.cert_requested = Some(context)
+    h.transcript = h.transcript + msg
+    h.expect = Expect.Certificate
+    return Ok(())
+}
+
+// The certificates of a Certificate message's body (RFC 8446 §4.4.2),
+// as DER, the sender's first.
+fn read_certificate(body: string) -> Result[List[string], Error] {
+    let mut r = reader(body)
+    let context = r.vec8("the request context")?
+    if context.len() != 0 { return Err(alert(illegal_parameter, "a server's Certificate with a request context")) }
+    let mut list = reader(r.vec24("the certificate list")?)
+    r.done("the Certificate")?
+    let mut out = List[string]()
+    while list.left() > 0 {
+        let der = list.vec24("a certificate")?
+        if der.len() == 0 { return Err(alert(decode_error, "an empty certificate")) }
+        discard list.vec16("a certificate's extensions")?
+        out.push(der)
+    }
+    return Ok(out)
+}
+
+fn (h: mut Handshake) on_certificate(msg: string, body: string) -> Result[(), Error] {
+    let ders = read_certificate(body)?
+    if ders.len() == 0 { return Err(alert(decode_error, "a server's Certificate with no certificate")) }
+    let mut chain = List[x509.Certificate]()
+    for der in ders {
+        match x509.parse(der) {
+            Ok(c)  => chain.push(c)
+            Err(e) => return Err(alert(bad_certificate, f"the server's certificate: {e.message()}"))
+        }
+    }
+    let leaf = chain.get(0).copy() or panic("quic: a leaf")
+    let mut options = x509.verify_options(h.roots.copy(), h.name)
+    options.at = h.verify_at
+    for i in 1..chain.len() { options.intermediates.push(chain.get(i).copy() or panic("quic: a certificate")) }
+    match leaf.verify(options) {
+        Ok(_)  => { }
+        Err(e) => return Err(alert(verify_alert(e), f"the server's certificate: {e.message()}"))
+    }
+    let key = match leaf.public_key() {
+        Ok(k)  => k
+        Err(e) => return Err(alert(unsupported_certificate, f"the server's key: {e.message()}"))
+    }
+    h.peer_key = Some(key)
+    h.peer_chain = chain.copy()
+    h.transcript = h.transcript + msg
+    h.expect = Expect.CertificateVerify
+    return Ok(())
+}
+
+// The alert a certificate that does not verify is refused with.
+fn verify_alert(e: x509.Error) -> u64 {
+    return match e {
+        Expired(_)       => certificate_expired
+        NotYetValid(_)   => certificate_expired
+        UnknownIssuer(_) => unknown_ca
+        _                => bad_certificate
+    }
+}
+
+fn (h: mut Handshake) on_certificate_verify(msg: string, body: string) -> Result[(), Error] {
+    let mut r = reader(body)
+    let scheme = r.u16("the signature scheme")?
+    let sig = r.vec16("the signature")?
+    r.done("the CertificateVerify")?
+    let mut offered = false
+    for s in schemes { if s == scheme { offered = true } }
+    if !offered { return Err(alert(illegal_parameter, f"signature scheme 0x{scheme:x}, which the client did not offer")) }
+    let content = signed_content(h.suite, true, h.transcript)
+    let key = h.peer_key or panic("quic: the server's key")
+    if !signature_valid(key, scheme, content, sig) { return Err(alert(decrypt_error, "the server's CertificateVerify does not verify under its certificate's key")) }
+    h.transcript = h.transcript + msg
+    h.expect = Expect.Finished
+    return Ok(())
+}
+
+fn (h: mut Handshake) on_server_finished(msg: string, body: string) -> Result[(), Error] {
+    let want = finished_data(h.suite, h.schedule.server_hs, h.transcript)
+    if !hmac.equal(want, body) { return Err(alert(decrypt_error, "the server's Finished does not verify")) }
+    h.transcript = h.transcript + msg
+    h.schedule.application(h.suite, h.transcript)
+    let mut flight = strbuf()
+    match h.cert_requested.copy() {
+        Some(context) => {
+            // No certificate of the client's (RFC 8446 §4.4.2.4).
+            let mut c = strbuf()
+            put_vec8(&c, context)
+            put_u24(&c, 0)
+            h.push_message(&flight, certificate, c.into_string())
+        }
+        None          => { }
+    }
+    let verify = finished_data(h.suite, h.schedule.client_hs, h.transcript)
+    h.push_message(&flight, finished, verify)
+    h.send(Level.Handshake, flight.into_string())
+    h.events.push(Event.Secrets(level: Level.Application, suite: h.suite, read: h.schedule.server_ap.copy(), write: h.schedule.client_ap.copy()))
+    h.expect = Expect.Done
+    h.events.push(Event.Complete)
+    return Ok(())
+}

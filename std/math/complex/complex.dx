@@ -7,8 +7,8 @@
 //   let g = complex.of(3, 4) * complex.of(3, -4)    // 25+0i, a Gaussian integer
 //
 // A Complex is a value with two public fields, re and im, and no
-// invariant to keep. `+`, `-`, `*` and unary `-` are its ring
-// operations, through add, sub, mul and neg; `z * k`, `k * z` and
+// invariant to keep. `+`, `-`, `*`, `/` and unary `-` are its
+// operations, through add, sub, mul, div and neg; `z * k`, `k * z` and
 // `z / k`, with k of the part type, scale both parts, through scale
 // and unscale. `==` compares the parts, so over floats a number that
 // holds a NaN is not equal to itself, as in IEEE 754.
@@ -18,6 +18,20 @@
 // the part type's arithmetic, so over an integer type it traps where
 // that type overflows, and the negation of a Complex over an unsigned
 // type traps unless it is zero.
+//
+// Over the float types, f16, bf16, f32, f64 and those declared over
+// them, the package has what Python's cmath has, as functions:
+//
+//   let r = complex.sqrt(complex.of(-4.0, 0.0))     // 0+2i
+//   let w = complex.exp(complex.of(0.0, math.pi))   // -1+1.22465e-16i
+//   let (m, phi) = complex.polar(z)                 // modulus, argument
+//
+// abs, arg, polar and rect; exp, log, log10, sqrt and pow; the
+// trigonometric and hyperbolic functions and their inverses; is_nan,
+// is_inf and is_finite. They follow C99 Annex G at the infinities, at
+// the NaNs and on the branch cuts, where the sign of a zero part says
+// which side of the cut is meant, and are within two units in the
+// last place of Python's.
 
 import "strings"
 
@@ -73,6 +87,17 @@ pub fn (a: Complex[T]) conj() -> Complex[T] {
 /// The squared magnitude, re² + im², which takes no square root.
 pub fn (a: Complex[T]) norm() -> T {
     return a.re * a.re + a.im * a.im
+}
+
+/// The quotient, a / b, by the textbook formula a·conj(b) / norm(b):
+/// over the Gaussian integers each part truncates, and a zero b traps;
+/// over the floats a zero b gives NaN parts, and norm(b) overflows,
+/// making the quotient zero or NaN, once a part of b is beyond about
+/// 1e154 (Python scales b first and does not). A method is the same for
+/// every T (SPEC §11.8), which is why `/` cannot take the float
+/// algorithm.
+pub fn (a: Complex[T]) div(b: Complex[T]) -> Complex[T] {
+    return a.mul(b.conj()).unscale(b.norm())
 }
 
 /// Both parts times k, which is `a * k` and `k * a`.

@@ -69,12 +69,14 @@ program:
 
 - `fs`: naming a file or directory, to open, change or list it.
 - `net`: opening a connection or a listener by address.
+- `env`: reading the environment, where credentials live.
 - `process`: starting a process, sending a signal, installing a
-  signal handler, reading the environment.
+  signal handler.
 - `ffi`: declaring a C function, importing a header, linking a library.
 - `unsafe`: an `unsafe` block.
 - `clock` and `random`: the wall clock and the system's entropy, which
-  harm nothing but make output depend on more than input. Step 6.
+  harm nothing but make output depend on more than input. The
+  monotonic clock, `time.now`, is neither: it is a timer.
 
 The checker computes, for every function, the capabilities its code
 can exercise, and for every package the union over its functions. The
@@ -138,7 +140,8 @@ is:
 |---|---|
 | `fs` | `os`: `open`, `open_with`, `create`, `append`, `read_file`, `write_file`, `remove`, `stat`, `lstat`, `list_dir`, `read_dir`, `mkdir`, `rmdir`, `rename`, `chmod`, `chown`, `lchown`, `symlink`, `read_link`, `hard_link`, `truncate`, `set_modified`, `mkfifo`, `sync_dir`, `cwd`, `chdir`; `database/sqlite`: `open`, `open_with`; `runtime`: `start_cpu_profile`, `write_heap_profile`; `crypto/tls`: the C functions that load the files a `tls.Config` names |
 | `net` | `net`: `listen`, `dial`, `dial_until`, `bind_udp`; `web`: `request` |
-| `process` | `os/process` and `os/pty`: the builtin `rt_spawn`, which `Command.start` and `pty.start` call; `os`: `env`, `kill`, `notify`; `os/term`: `window_changes` |
+| `env` | `os`: `env` |
+| `process` | `os/process` and `os/pty`: the builtin `rt_spawn`, which `Command.start` and `pty.start` call; `os`: `kill`, `notify`; `os/term`: `window_changes` |
 | `clock` | `time`: `unix_nanos`, `local_offset` |
 | `random` | `crypto/rand`: `bytes`; `math/random`: `entropy`; `os`: `entropy` |
 
@@ -447,30 +450,144 @@ Each step stands alone, with its own test:
    refused with the chain and the line; a narrower line for one
    package; a root package confined by a line; a manifest with no line
    unchanged; `deox mod allow` followed by a build that passes.
+
+   *Done.* `ParseManifest` reads `allow PREFIX CAP...` into
+   `Module.Allow`, refusing an unknown capability, `none` beside
+   another, a capability twice and a prefix twice; `clock` and `random`
+   are unknown until step 6. `Module.GrantOf` is the rule above: the
+   longest line whose prefix matches, a dependency no line names granted
+   nothing, and a root package checked only under a line at or below
+   the root's prefix, so that `allow example.com none` does not confine
+   the program itself. After a check, internal/checker/grants.go
+   compares each package's set with its grant and reports, for each
+   capability over it, an error at the first place, by file and
+   position, where the package names a function of another package
+   that uses it, or has a site of its own. The chain then follows, by
+   the shortest way, from that function to the first function of the
+   standard library or a site, each hop with its place, and the fix is
+   the line to change, or to add for the dependency's module, granting
+   all that the package uses, so that one edit settles every error of
+   the package. The package is the unit, not the module: two packages
+   of one dependency over its line get an error each, as does a package
+   whose callee in another module is over its own line.
+   `Config.IgnoreGrants` leaves the lines unchecked, for `deox audit`,
+   which now shows each module's grant in its heading (`(allowed: fs)`,
+   `(the root, not checked)`), writes the refusals of every target that
+   builds to standard error and exits 1 when there is one. `deox mod
+   allow` (internal/modget/allow.go) checks every package of the module,
+   its tests included, for every hosted target, in parallel, and
+   appends a line for each dependency that no line covers with the
+   union of what its packages use, `none` when nothing.
+
+   Tests: `TestGrants`, in internal/checker/module_test.go, over a
+   module written to a temporary directory: a dependency over its grant
+   refused with the chain through another module to `net.dial` and the
+   line to change; the module it calls refused with the line to add; a
+   narrower line for one package; a root package confined by a line
+   while the main package is not; and the same tree with no line and
+   with every grant, which check clean. `TestAllowLines` covers the
+   manifest's refusals. `TestModAllow` writes the lines, `none` for a
+   dependency that only a test file imports, keeps a line already
+   there, adds a module's line beside a narrower one, and the build then
+   passes. `TestAuditGrants` covers the headings and the exit status.
+   SPEC §8.3 has it.
 5. **Grants of `ffi` and `unsafe` as trust boundaries.** Their callers
    charged only the other capabilities of the line. Test: a safe
    wrapper over a C library granted `ffi unsafe`, used by a package
    granted none; the same wrapper granted `ffi unsafe fs` charging its
    callers `fs`.
+
+   *Done.* After a package's sets are computed, a function of a package
+   whose line grants `ffi` or `unsafe`, and that uses what the line
+   grants of them, gets the line as its `FuncCaps.Trust`, and
+   `FuncCaps.Charged` is what a caller in another package is charged
+   for naming it: its set without the trusted two, with the line's other
+   capabilities added. A caller in its own package is charged its set,
+   so the package is still checked against its line as before, and what
+   a line does not grant of the two, `unsafe` under `allow PREFIX ffi`,
+   is refused in the wrapper and charged to its callers. The caller's
+   fixed point (caps.go), the refusal's chain (grants.go), which ends at
+   the wrapper with the line that trusts it, and `deox audit`, whose
+   root no longer shows `ffi` and `unsafe` for a call into a trusted
+   wrapper, all use `Charged`. The boundary holds whether the grants are
+   checked or not (`IgnoreGrants`), as it decides what the sets are.
+   `TestTrustBoundary`, in internal/checker/module_test.go: a wrapper
+   over `strlen` granted `ffi unsafe` used by a package granted none,
+   with the root not charged either; the same granted `ffi unsafe fs`,
+   its caller refused for `fs` with the trusting line in the chain; and
+   granted `ffi` alone, the wrapper refused for `unsafe` and its caller
+   too. `TestAuditGrants` checks the root's report. SPEC §8.3 has it.
 6. **`clock` and `random`.** Their roots, and the decision below on
    whether they are granted unless denied. Test: `log` with timestamps
    charged `clock`; `math/random.seed` charged nothing.
+
+   *Decided* (on #19): `clock` and `random` are strict, like the
+   others: a dependency that reads the wall clock or the system's
+   entropy is granted them by its line, and `deox mod allow` writes
+   them. The environment is a capability of its own, `env`, apart from
+   `process`. The monotonic `time.now` stays out of `clock`: it is a
+   timer, which says how long and not when.
+
+   *Done.* `CapEnv`, `CapClock` and `CapRandom` join the set, which is
+   a `uint16` now, written `fs net env process clock random ffi
+   unsafe`; `AllCaps` lists them in that order, for `deox audit`'s
+   columns. In caps_roots.go, `os.env` is `env`, `time.unix_nanos` and
+   `time.local_offset` are `clock`, and `crypto/rand.bytes`,
+   `math/random.entropy` and `os.entropy` are `random`, where they were
+   marked for later and none; `time.now`, `sleep_ns` and `sleep_or_ns`
+   stay none. The refusal says "the environment", "the wall clock" and
+   "the system's entropy", and `allow` reads the three words.
+
+   What the golden (internal/checker/testdata/caps/std.golden) shows:
+   `log` is `clock` throughout, as are `context`'s deadlines and the
+   HTTP servers, which stamp the `Date` header, so
+   `http.listen_and_serve` is `net clock`; the key generators, the
+   password hashes, `x509.sign` and `math/bigint.Int.is_prime` are
+   `random`; a temporary file is `fs env random`, `TMPDIR` and a random
+   name, and `time.load_zone` is `fs env`. A websocket client masks
+   every frame it sends with random bytes, so `websocket.dial` is `net
+   clock random` and the methods of a `Conn` it made are `random`: the
+   one place where using a handle is a capability, because the handle
+   draws entropy each time and not once.
+
+   Tests: `TestStdCaps` checks by name `log.format` and `log.info`
+   `clock`, `math/random.seed` none and `math/random.new` `random`,
+   `crypto/rand.bytes` `random`, `time.now` none and `time.now_utc`
+   `clock`, and `os.env` and `time.load_zone` `env`; the golden is
+   rewritten; `TestCapsTravelWithCode`'s environment cases are `env`;
+   `TestAllowLines` reads the new words. SPEC §8.3 has it.
 7. **The sets in `deox doc` and the language server.** Each public
    function's documentation says what it uses, so that an agent
    choosing a function sees it. Test: a golden `deox doc` page of
    `os`.
 
+   *Done.* `doc.Options.StdRoot` has `doc.Build` check the package
+   for its target, once, and set `Func.Uses` on each function and
+   method that uses something, matched by name and receiver or owner;
+   a package that does not check is documented as before, since the
+   documentation must not need its imports. `deox doc PATH` follows
+   each such function with `// uses fs`, `deox doc PATH NAME` ends its
+   doc with `Uses fs (docs/capabilities.md).`, and `-brief` adds `Uses
+   fs.` to the first sentence, which puts the sets on the reference
+   page the agents read (docs/reference.md, rewritten by
+   `TestReferenceLibrary`, which now checks for linux/amd64). The
+   language server's hover on a function ends with ``Uses `fs`.``,
+   from the check it already has. `deox doc -html`, which documents the
+   whole library at once, does not check, as a check per package would
+   make the site slow to build; the pages say nothing of the sets.
+   Tests: `TestDocUses`, the golden internal/doc/testdata/golden/
+   os_uses.txt of `os` for linux/amd64, with `open`, `env`, `temp_dir`
+   and `args` by name, the full and brief forms, and `os` built without
+   a check saying nothing; `TestHoverUses` in internal/lsp, a function
+   of the standard library, one of the program's own, and one that uses
+   nothing. SPEC §10 has it.
+
 ## Open questions
 
-- **The environment.** It is under `process` here, as Unix puts it.
-  It is also where credentials live, and Deno gives it a permission of
-  its own. `os.temp_dir` reads `TMPDIR`, which would charge every
-  temporary file with `process`; the table can classify it as `fs`
-  instead, but whether `env` should be a capability apart is open.
-- **Whether `clock` and `random` are granted by default.** `log`,
-  `context`'s deadlines and every TLS handshake use one or the other,
-  so a strict default makes most network grants three words long.
-- **Monotonic time.** `time.now` is left out; it is also a timer.
+Decided under step 6: the environment is `env`, a capability apart,
+as Deno has it; `clock` and `random` are strict; the monotonic
+`time.now` is none.
+
 - **A dependency's own declaration** of what it uses, for the root to
   accept wholesale. That moves the review to the author.
 - **Caching.** The sets are computed on every check. They belong with

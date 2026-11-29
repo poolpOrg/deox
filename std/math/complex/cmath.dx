@@ -1,0 +1,586 @@
+// The functions of Python's cmath over Complex[T: float], with C99
+// Annex G's values at the infinities, the NaNs and on the branch cuts.
+//
+// Each is computed in f64 and rounded once to T, as many C libraries
+// compute expf, and the f64 algorithms are CPython's (Modules/
+// cmathmodule.c): a value with an infinite or NaN part is looked up in
+// a table of Annex G's answers, indexed by what kind of number each
+// part is, and a finite one is computed by formulas chosen to keep the
+// digits near the branch cuts, near 1 and at the ends of the range.
+
+import "math"
+
+let inf = math.inf()
+let nan = math.nan()
+let pi = math.pi
+let p12 = math.pi / 2.0
+let p14 = math.pi / 4.0
+let p34 = 3.0 * math.pi / 4.0
+let ln2 = 0.6931471805599453
+let ln10 = 2.302585092994046
+// The least normal f64.
+let dbl_min = 2.2250738585072014e-308
+// Beyond large the squares overflow; the formulas there scale first.
+let large = f64.max / 4.0
+let sqrt_large = math.sqrt(large)
+let log_large = math.log(large)
+let sqrt_dbl_min = math.sqrt(dbl_min)
+// 2**53 and 2**-27, which scale a subnormal into the normal range and
+// a square root back, exactly.
+let scale_up = 9007199254740992.0
+let scale_down = 7.450580596923828e-09
+
+fn c(re: f64, im: f64) -> Complex[f64] {
+    return Complex[f64]{ re: re, im: im }
+}
+
+fn wide[T: float](z: Complex[T]) -> Complex[f64] {
+    return Complex[f64]{ re: z.re as f64, im: z.im as f64 }
+}
+
+fn narrow[T: float](z: Complex[f64]) -> Complex[T] {
+    return Complex[T]{ re: z.re as T, im: z.im as T }
+}
+
+// s * m, where a zero s stays a zero when m has overflowed: the
+// imaginary part of exp, cosh or sinh of a large real number, which
+// Annex G gives as a signed zero and 0 * inf would make NaN.
+fn times(s: f64, m: f64) -> f64 {
+    if s == 0.0 {
+        return s * math.copysign(1.0, m)
+    }
+    return s * m
+}
+
+fn finite(x: f64) -> bool {
+    return !math.is_nan(x) && !math.is_inf(x)
+}
+
+/// The modulus |z|, by hypot, so without overflow in the squares; an
+/// infinity when a part is one, even beside a NaN.
+pub fn abs[T: float](z: Complex[T]) -> T {
+    return abs64(wide(z)) as T
+}
+
+/// The argument of z, atan2(im, re), within -pi..=pi: the sign of a
+/// zero imaginary part decides the side of the cut along the negative
+/// reals.
+pub fn arg[T: float](z: Complex[T]) -> T {
+    return math.atan2(z.im as f64, z.re as f64) as T
+}
+
+/// The modulus and the argument, (abs(z), arg(z)).
+pub fn polar[T: float](z: Complex[T]) -> (T, T) {
+    return (abs(z), arg(z))
+}
+
+/// The complex number of modulus r and argument phi.
+pub fn rect[T: float](r: T, phi: T) -> Complex[T] {
+    return narrow(rect64(r as f64, phi as f64))
+}
+
+/// Whether either part is a NaN.
+pub fn is_nan[T: float](z: Complex[T]) -> bool {
+    return math.is_nan(z.re as f64) || math.is_nan(z.im as f64)
+}
+
+/// Whether either part is an infinity, the other a NaN or not.
+pub fn is_inf[T: float](z: Complex[T]) -> bool {
+    return math.is_inf(z.re as f64) || math.is_inf(z.im as f64)
+}
+
+/// Whether both parts are finite.
+pub fn is_finite[T: float](z: Complex[T]) -> bool {
+    return finite(z.re as f64) && finite(z.im as f64)
+}
+
+/// e raised to z.
+pub fn exp[T: float](z: Complex[T]) -> Complex[T] {
+    return narrow(exp64(wide(z)))
+}
+
+/// The principal natural logarithm, with the imaginary part within
+/// -pi..=pi; the cut is along the negative reals. log(0) is -inf+0i.
+pub fn log[T: float](z: Complex[T]) -> Complex[T] {
+    return narrow(log64(wide(z)))
+}
+
+/// The principal base-10 logarithm, log(z) / ln 10.
+pub fn log10[T: float](z: Complex[T]) -> Complex[T] {
+    let r = log64(wide(z))
+    return narrow(c(r.re / ln10, r.im / ln10))
+}
+
+/// The principal square root, with a real part at least 0; the cut is
+/// along the negative reals.
+pub fn sqrt[T: float](z: Complex[T]) -> Complex[T] {
+    return narrow(sqrt64(wide(z)))
+}
+
+/// z raised to w, the principal value exp(w * log(z)), as Python's
+/// `z ** w` computes it for a w that is not a whole number: 1 for a
+/// zero w, 0 for a zero z and a w of positive real part and no
+/// imaginary one, and NaN parts for a zero z and any other w, where
+/// Python raises.
+pub fn pow[T: float](z: Complex[T], w: Complex[T]) -> Complex[T] {
+    return narrow(pow64(wide(z), wide(w)))
+}
+
+/// The sine.
+pub fn sin[T: float](z: Complex[T]) -> Complex[T] {
+    // sin(z) = -i sinh(iz).
+    let s = sinh64(c(-(z.im as f64), z.re as f64))
+    return narrow(c(s.im, -s.re))
+}
+
+/// The cosine.
+pub fn cos[T: float](z: Complex[T]) -> Complex[T] {
+    // cos(z) = cosh(iz).
+    return narrow(cosh64(c(-(z.im as f64), z.re as f64)))
+}
+
+/// The tangent.
+pub fn tan[T: float](z: Complex[T]) -> Complex[T] {
+    // tan(z) = -i tanh(iz).
+    let s = tanh64(c(-(z.im as f64), z.re as f64))
+    return narrow(c(s.im, -s.re))
+}
+
+/// The principal arc sine; the cuts are along the reals beyond -1
+/// and 1.
+pub fn asin[T: float](z: Complex[T]) -> Complex[T] {
+    // asin(z) = -i asinh(iz).
+    let s = asinh64(c(-(z.im as f64), z.re as f64))
+    return narrow(c(s.im, -s.re))
+}
+
+/// The principal arc cosine, with a real part within 0..=pi; the cuts
+/// are along the reals beyond -1 and 1.
+pub fn acos[T: float](z: Complex[T]) -> Complex[T] {
+    return narrow(acos64(wide(z)))
+}
+
+/// The principal arc tangent; the cuts are along the imaginary axis
+/// beyond -i and i.
+pub fn atan[T: float](z: Complex[T]) -> Complex[T] {
+    // atan(z) = -i atanh(iz).
+    let s = atanh64(c(-(z.im as f64), z.re as f64))
+    return narrow(c(s.im, -s.re))
+}
+
+/// The hyperbolic sine.
+pub fn sinh[T: float](z: Complex[T]) -> Complex[T] {
+    return narrow(sinh64(wide(z)))
+}
+
+/// The hyperbolic cosine.
+pub fn cosh[T: float](z: Complex[T]) -> Complex[T] {
+    return narrow(cosh64(wide(z)))
+}
+
+/// The hyperbolic tangent.
+pub fn tanh[T: float](z: Complex[T]) -> Complex[T] {
+    return narrow(tanh64(wide(z)))
+}
+
+/// The principal inverse hyperbolic sine; the cuts are along the
+/// imaginary axis beyond -i and i.
+pub fn asinh[T: float](z: Complex[T]) -> Complex[T] {
+    return narrow(asinh64(wide(z)))
+}
+
+/// The principal inverse hyperbolic cosine, with a real part at least
+/// 0; the cut is along the reals below 1.
+pub fn acosh[T: float](z: Complex[T]) -> Complex[T] {
+    return narrow(acosh64(wide(z)))
+}
+
+/// The principal inverse hyperbolic tangent; the cuts are along the
+/// reals beyond -1 and 1. atanh(1) is inf+0i.
+pub fn atanh[T: float](z: Complex[T]) -> Complex[T] {
+    return narrow(atanh64(wide(z)))
+}
+
+// The kind of number x is, which indexes the tables: -inf, negative,
+// -0, +0, positive, +inf, NaN.
+fn kind(x: f64) -> size {
+    if math.is_nan(x) {
+        return 6
+    }
+    if math.is_inf(x) {
+        if x < 0.0 {
+            return 0
+        }
+        return 5
+    }
+    if x == 0.0 {
+        if math.copysign(1.0, x) < 0.0 {
+            return 2
+        }
+        return 3
+    }
+    if x < 0.0 {
+        return 1
+    }
+    return 4
+}
+
+fn special(z: Complex[f64]) -> size {
+    return kind(z.re) * 7 + kind(z.im)
+}
+
+fn abs64(z: Complex[f64]) -> f64 {
+    if math.is_inf(z.re) || math.is_inf(z.im) {
+        return inf
+    }
+    return math.hypot(z.re, z.im)
+}
+
+fn rect64(r: f64, phi: f64) -> Complex[f64] {
+    if !finite(r) || !finite(phi) {
+        if math.is_inf(r) && finite(phi) && phi != 0.0 {
+            let re = math.copysign(inf, math.cos(phi))
+            let im = math.copysign(inf, math.sin(phi))
+            if r > 0.0 {
+                return c(re, im)
+            }
+            return c(-re, -im)
+        }
+        return rect_special[kind(r) * 7 + kind(phi)]
+    }
+    if phi == 0.0 {
+        return c(r, r * phi)
+    }
+    return c(r * math.cos(phi), r * math.sin(phi))
+}
+
+fn exp64(z: Complex[f64]) -> Complex[f64] {
+    if !finite(z.re) || !finite(z.im) {
+        if math.is_inf(z.re) && finite(z.im) && z.im != 0.0 {
+            let mut m = 0.0
+            if z.re > 0.0 {
+                m = inf
+            }
+            return c(math.copysign(m, math.cos(z.im)), math.copysign(m, math.sin(z.im)))
+        }
+        return exp_special[special(z)]
+    }
+    if z.re > log_large {
+        let l = math.exp(z.re - 1.0)
+        return c(l * math.cos(z.im) * math.e, times(math.sin(z.im), l) * math.e)
+    }
+    let l = math.exp(z.re)
+    return c(l * math.cos(z.im), l * math.sin(z.im))
+}
+
+fn log64(z: Complex[f64]) -> Complex[f64] {
+    if !finite(z.re) || !finite(z.im) {
+        return log_special[special(z)]
+    }
+    let ax = math.abs(z.re)
+    let ay = math.abs(z.im)
+    let mut re = 0.0
+    if ax > large || ay > large {
+        re = math.log(math.hypot(ax / 2.0, ay / 2.0)) + ln2
+    } else if ax < dbl_min && ay < dbl_min {
+        if ax == 0.0 && ay == 0.0 {
+            return c(-inf, math.atan2(z.im, z.re))
+        }
+        // hypot(ax, ay) would be subnormal.
+        re = math.log(math.hypot(ax * scale_up, ay * scale_up)) - 53.0 * ln2
+    } else {
+        let h = math.hypot(ax, ay)
+        if 0.71 <= h && h <= 1.73 {
+            let am = math.fmax(ax, ay)
+            let an = math.fmin(ax, ay)
+            // Fused, as the C compilers CPython is built with fuse it:
+            // near the unit circle the sum cancels to its last bits.
+            re = math.log1p(math.fma(am - 1.0, am + 1.0, an * an)) / 2.0
+        } else {
+            re = math.log(h)
+        }
+    }
+    return c(re, math.atan2(z.im, z.re))
+}
+
+fn sqrt64(z: Complex[f64]) -> Complex[f64] {
+    if !finite(z.re) || !finite(z.im) {
+        return sqrt_special[special(z)]
+    }
+    if z.re == 0.0 && z.im == 0.0 {
+        return c(0.0, z.im)
+    }
+    let ax = math.abs(z.re)
+    let ay = math.abs(z.im)
+    let mut s = 0.0
+    if ax < dbl_min && ay < dbl_min {
+        // hypot(ax, ay) would be subnormal.
+        let sx = ax * scale_up
+        s = math.sqrt(sx + math.hypot(sx, ay * scale_up)) * scale_down
+    } else {
+        let sx = ax / 8.0
+        s = 2.0 * math.sqrt(sx + math.hypot(sx, ay / 8.0))
+    }
+    let d = ay / (2.0 * s)
+    if z.re >= 0.0 {
+        return c(s, math.copysign(d, z.im))
+    }
+    return c(d, math.copysign(s, z.im))
+}
+
+fn pow64(a: Complex[f64], b: Complex[f64]) -> Complex[f64] {
+    if b.re == 0.0 && b.im == 0.0 {
+        return c(1.0, 0.0)
+    }
+    if a.re == 0.0 && a.im == 0.0 {
+        if b.im != 0.0 || b.re < 0.0 {
+            return c(nan, nan)
+        }
+        return c(0.0, 0.0)
+    }
+    let vabs = math.hypot(a.re, a.im)
+    let mut len = math.pow(vabs, b.re)
+    let at = math.atan2(a.im, a.re)
+    let mut phase = at * b.re
+    if b.im != 0.0 {
+        len = len / math.exp(at * b.im)
+        phase = phase + b.im * math.log(vabs)
+    }
+    return c(len * math.cos(phase), len * math.sin(phase))
+}
+
+fn acos64(z: Complex[f64]) -> Complex[f64] {
+    if !finite(z.re) || !finite(z.im) {
+        return acos_special[special(z)]
+    }
+    if math.abs(z.re) > large || math.abs(z.im) > large {
+        // Without overflow for large arguments.
+        let re = math.atan2(math.abs(z.im), z.re)
+        let l = math.log(math.hypot(z.re / 2.0, z.im / 2.0)) + ln2 * 2.0
+        if z.re < 0.0 {
+            return c(re, -math.copysign(l, z.im))
+        }
+        return c(re, math.copysign(l, -z.im))
+    }
+    let s1 = sqrt64(c(1.0 - z.re, -z.im))
+    let s2 = sqrt64(c(1.0 + z.re, z.im))
+    return c(2.0 * math.atan2(s1.re, s2.re), math.asinh(s2.re * s1.im - s2.im * s1.re))
+}
+
+fn acosh64(z: Complex[f64]) -> Complex[f64] {
+    if !finite(z.re) || !finite(z.im) {
+        return acosh_special[special(z)]
+    }
+    if math.abs(z.re) > large || math.abs(z.im) > large {
+        return c(math.log(math.hypot(z.re / 2.0, z.im / 2.0)) + ln2 * 2.0, math.atan2(z.im, z.re))
+    }
+    let s1 = sqrt64(c(z.re - 1.0, z.im))
+    let s2 = sqrt64(c(z.re + 1.0, z.im))
+    return c(math.asinh(s1.re * s2.re + s1.im * s2.im), 2.0 * math.atan2(s1.im, s2.re))
+}
+
+fn asinh64(z: Complex[f64]) -> Complex[f64] {
+    if !finite(z.re) || !finite(z.im) {
+        return asinh_special[special(z)]
+    }
+    if math.abs(z.re) > large || math.abs(z.im) > large {
+        let l = math.log(math.hypot(z.re / 2.0, z.im / 2.0)) + ln2 * 2.0
+        let im = math.atan2(z.im, math.abs(z.re))
+        if z.im >= 0.0 {
+            return c(math.copysign(l, z.re), im)
+        }
+        return c(-math.copysign(l, -z.re), im)
+    }
+    let s1 = sqrt64(c(1.0 + z.im, -z.re))
+    let s2 = sqrt64(c(1.0 - z.im, z.re))
+    return c(math.asinh(s1.re * s2.im - s2.re * s1.im), math.atan2(z.im, s1.re * s2.re - s1.im * s2.im))
+}
+
+fn atanh64(z: Complex[f64]) -> Complex[f64] {
+    if !finite(z.re) || !finite(z.im) {
+        return atanh_special[special(z)]
+    }
+    if z.re < 0.0 {
+        // atanh(z) = -atanh(-z).
+        let r = atanh64(c(-z.re, -z.im))
+        return c(-r.re, -r.im)
+    }
+    let ay = math.abs(z.im)
+    if z.re > sqrt_large || ay > sqrt_large {
+        // atanh(z) is about 1/z ± i·pi/2 for a large z.
+        let h = math.hypot(z.re / 2.0, z.im / 2.0)
+        return c(z.re / 4.0 / h / h, -math.copysign(p12, -z.im))
+    }
+    if z.re == 1.0 && ay < sqrt_dbl_min {
+        if ay == 0.0 {
+            return c(inf, z.im)
+        }
+        let re = -math.log(math.sqrt(ay) / math.sqrt(math.hypot(ay, 2.0)))
+        return c(re, math.copysign(math.atan2(2.0, -ay) / 2.0, z.im))
+    }
+    let re = math.log1p(4.0 * z.re / ((1.0 - z.re) * (1.0 - z.re) + ay * ay)) / 4.0
+    let im = -math.atan2(-2.0 * z.im, (1.0 - z.re) * (1.0 + z.re) - ay * ay) / 2.0
+    return c(re, im)
+}
+
+fn cosh64(z: Complex[f64]) -> Complex[f64] {
+    if !finite(z.re) || !finite(z.im) {
+        if math.is_inf(z.re) && finite(z.im) && z.im != 0.0 {
+            let re = math.copysign(inf, math.cos(z.im))
+            let im = math.copysign(inf, math.sin(z.im))
+            if z.re > 0.0 {
+                return c(re, im)
+            }
+            return c(re, -im)
+        }
+        return cosh_special[special(z)]
+    }
+    if math.abs(z.re) > log_large {
+        // cosh(z.re) overflows where cosh(z) may not.
+        let x = z.re - math.copysign(1.0, z.re)
+        return c(math.cos(z.im) * math.cosh(x) * math.e, times(math.sin(z.im), math.sinh(x)) * math.e)
+    }
+    return c(math.cos(z.im) * math.cosh(z.re), math.sin(z.im) * math.sinh(z.re))
+}
+
+fn sinh64(z: Complex[f64]) -> Complex[f64] {
+    if !finite(z.re) || !finite(z.im) {
+        if math.is_inf(z.re) && finite(z.im) && z.im != 0.0 {
+            let re = math.copysign(inf, math.cos(z.im))
+            let im = math.copysign(inf, math.sin(z.im))
+            if z.re > 0.0 {
+                return c(re, im)
+            }
+            return c(-re, im)
+        }
+        return sinh_special[special(z)]
+    }
+    if math.abs(z.re) > log_large {
+        let x = z.re - math.copysign(1.0, z.re)
+        return c(math.cos(z.im) * math.sinh(x) * math.e, times(math.sin(z.im), math.cosh(x)) * math.e)
+    }
+    return c(math.cos(z.im) * math.sinh(z.re), math.sin(z.im) * math.cosh(z.re))
+}
+
+fn tanh64(z: Complex[f64]) -> Complex[f64] {
+    if !finite(z.re) || !finite(z.im) {
+        if math.is_inf(z.re) && finite(z.im) && z.im != 0.0 {
+            return c(math.copysign(1.0, z.re), math.copysign(0.0, 2.0 * math.sin(z.im) * math.cos(z.im)))
+        }
+        return tanh_special[special(z)]
+    }
+    if math.abs(z.re) > log_large {
+        // 2·z.re would overflow.
+        return c(math.copysign(1.0, z.re), 4.0 * math.sin(z.im) * math.cos(z.im) * math.exp(-2.0 * math.abs(z.re)))
+    }
+    let tx = math.tanh(z.re)
+    let ty = math.tan(z.im)
+    let cx = 1.0 / math.cosh(z.re)
+    let txty = tx * ty
+    let denom = 1.0 + txty * txty
+    return c(tx * (1.0 + ty * ty) / denom, ((ty / denom) * cx) * cx)
+}
+
+// Annex G's values, by kind(re) * 7 + kind(im); u where the kinds are
+// both finite, or where the function computes the value instead.
+let u = c(nan, nan)
+
+let acos_special: [49]Complex[f64] = [
+    c(p34, inf), c(pi, inf),  c(pi, inf),  c(pi, -inf),  c(pi, -inf),  c(p34, -inf), c(nan, inf),
+    c(p12, inf), u,           u,           u,            u,            c(p12, -inf), c(nan, nan),
+    c(p12, inf), u,           u,           u,            u,            c(p12, -inf), c(p12, nan),
+    c(p12, inf), u,           u,           u,            u,            c(p12, -inf), c(p12, nan),
+    c(p12, inf), u,           u,           u,            u,            c(p12, -inf), c(nan, nan),
+    c(p14, inf), c(0.0, inf), c(0.0, inf), c(0.0, -inf), c(0.0, -inf), c(p14, -inf), c(nan, inf),
+    c(nan, inf), c(nan, nan), c(nan, nan), c(nan, nan),  c(nan, nan),  c(nan, -inf), c(nan, nan),
+]
+let acosh_special: [49]Complex[f64] = [
+    c(inf, -p34), c(inf, -pi),  c(inf, -pi),  c(inf, pi),  c(inf, pi),  c(inf, p34), c(inf, nan),
+    c(inf, -p12), u,            u,            u,           u,           c(inf, p12), c(nan, nan),
+    c(inf, -p12), u,            u,            u,           u,           c(inf, p12), c(nan, p12),
+    c(inf, -p12), u,            u,            u,           u,           c(inf, p12), c(nan, p12),
+    c(inf, -p12), u,            u,            u,           u,           c(inf, p12), c(nan, nan),
+    c(inf, -p14), c(inf, -0.0), c(inf, -0.0), c(inf, 0.0), c(inf, 0.0), c(inf, p14), c(inf, nan),
+    c(inf, nan),  c(nan, nan),  c(nan, nan),  c(nan, nan), c(nan, nan), c(inf, nan), c(nan, nan),
+]
+let asinh_special: [49]Complex[f64] = [
+    c(-inf, -p14), c(-inf, -0.0), c(-inf, -0.0), c(-inf, 0.0), c(-inf, 0.0), c(-inf, p14), c(-inf, nan),
+    c(-inf, -p12), u,             u,             u,            u,            c(-inf, p12), c(nan, nan),
+    c(-inf, -p12), u,             u,             u,            u,            c(-inf, p12), c(nan, nan),
+    c(inf, -p12),  u,             u,             u,            u,            c(inf, p12),  c(nan, nan),
+    c(inf, -p12),  u,             u,             u,            u,            c(inf, p12),  c(nan, nan),
+    c(inf, -p14),  c(inf, -0.0),  c(inf, -0.0),  c(inf, 0.0),  c(inf, 0.0),  c(inf, p14),  c(inf, nan),
+    c(inf, nan),   c(nan, nan),   c(nan, -0.0),  c(nan, 0.0),  c(nan, nan),  c(inf, nan),  c(nan, nan),
+]
+let atanh_special: [49]Complex[f64] = [
+    c(-0.0, -p12), c(-0.0, -p12), c(-0.0, -p12), c(-0.0, p12), c(-0.0, p12), c(-0.0, p12), c(-0.0, nan),
+    c(-0.0, -p12), u,             u,             u,            u,            c(-0.0, p12), c(nan, nan),
+    c(-0.0, -p12), u,             u,             u,            u,            c(-0.0, p12), c(-0.0, nan),
+    c(0.0, -p12),  u,             u,             u,            u,            c(0.0, p12),  c(0.0, nan),
+    c(0.0, -p12),  u,             u,             u,            u,            c(0.0, p12),  c(nan, nan),
+    c(0.0, -p12),  c(0.0, -p12),  c(0.0, -p12),  c(0.0, p12),  c(0.0, p12),  c(0.0, p12),  c(0.0, nan),
+    c(0.0, -p12),  c(nan, nan),   c(nan, nan),   c(nan, nan),  c(nan, nan),  c(0.0, p12),  c(nan, nan),
+]
+let cosh_special: [49]Complex[f64] = [
+    c(inf, nan), u,           c(inf, 0.0),  c(inf, -0.0), u,           c(inf, nan), c(inf, nan),
+    c(nan, nan), u,           u,            u,            u,           c(nan, nan), c(nan, nan),
+    c(nan, 0.0), u,           u,            u,            u,           c(nan, 0.0), c(nan, 0.0),
+    c(nan, 0.0), u,           u,            u,            u,           c(nan, 0.0), c(nan, 0.0),
+    c(nan, nan), u,           u,            u,            u,           c(nan, nan), c(nan, nan),
+    c(inf, nan), u,           c(inf, -0.0), c(inf, 0.0),  u,           c(inf, nan), c(inf, nan),
+    c(nan, nan), c(nan, nan), c(nan, 0.0),  c(nan, 0.0),  c(nan, nan), c(nan, nan), c(nan, nan),
+]
+let exp_special: [49]Complex[f64] = [
+    c(0.0, 0.0), u,           c(0.0, -0.0), c(0.0, 0.0), u,           c(0.0, 0.0), c(0.0, 0.0),
+    c(nan, nan), u,           u,            u,           u,           c(nan, nan), c(nan, nan),
+    c(nan, nan), u,           u,            u,           u,           c(nan, nan), c(nan, nan),
+    c(nan, nan), u,           u,            u,           u,           c(nan, nan), c(nan, nan),
+    c(nan, nan), u,           u,            u,           u,           c(nan, nan), c(nan, nan),
+    c(inf, nan), u,           c(inf, -0.0), c(inf, 0.0), u,           c(inf, nan), c(inf, nan),
+    c(nan, nan), c(nan, nan), c(nan, -0.0), c(nan, 0.0), c(nan, nan), c(nan, nan), c(nan, nan),
+]
+let log_special: [49]Complex[f64] = [
+    c(inf, -p34), c(inf, -pi),  c(inf, -pi),  c(inf, pi),  c(inf, pi),  c(inf, p34), c(inf, nan),
+    c(inf, -p12), u,            u,            u,           u,           c(inf, p12), c(nan, nan),
+    c(inf, -p12), u,            u,            u,           u,           c(inf, p12), c(nan, nan),
+    c(inf, -p12), u,            u,            u,           u,           c(inf, p12), c(nan, nan),
+    c(inf, -p12), u,            u,            u,           u,           c(inf, p12), c(nan, nan),
+    c(inf, -p14), c(inf, -0.0), c(inf, -0.0), c(inf, 0.0), c(inf, 0.0), c(inf, p14), c(inf, nan),
+    c(inf, nan),  c(nan, nan),  c(nan, nan),  c(nan, nan), c(nan, nan), c(inf, nan), c(nan, nan),
+]
+let sinh_special: [49]Complex[f64] = [
+    c(inf, nan), u,           c(-inf, -0.0), c(-inf, 0.0), u,           c(inf, nan), c(inf, nan),
+    c(nan, nan), u,           u,             u,            u,           c(nan, nan), c(nan, nan),
+    c(0.0, nan), u,           u,             u,            u,           c(0.0, nan), c(0.0, nan),
+    c(0.0, nan), u,           u,             u,            u,           c(0.0, nan), c(0.0, nan),
+    c(nan, nan), u,           u,             u,            u,           c(nan, nan), c(nan, nan),
+    c(inf, nan), u,           c(inf, -0.0),  c(inf, 0.0),  u,           c(inf, nan), c(inf, nan),
+    c(nan, nan), c(nan, nan), c(nan, -0.0),  c(nan, 0.0),  c(nan, nan), c(nan, nan), c(nan, nan),
+]
+let sqrt_special: [49]Complex[f64] = [
+    c(inf, -inf), c(0.0, -inf), c(0.0, -inf), c(0.0, inf), c(0.0, inf), c(inf, inf), c(nan, inf),
+    c(inf, -inf), u,            u,            u,           u,           c(inf, inf), c(nan, nan),
+    c(inf, -inf), u,            u,            u,           u,           c(inf, inf), c(nan, nan),
+    c(inf, -inf), u,            u,            u,           u,           c(inf, inf), c(nan, nan),
+    c(inf, -inf), u,            u,            u,           u,           c(inf, inf), c(nan, nan),
+    c(inf, -inf), c(inf, -0.0), c(inf, -0.0), c(inf, 0.0), c(inf, 0.0), c(inf, inf), c(inf, nan),
+    c(inf, -inf), c(nan, nan),  c(nan, nan),  c(nan, nan), c(nan, nan), c(inf, inf), c(nan, nan),
+]
+let tanh_special: [49]Complex[f64] = [
+    c(-1.0, 0.0), u,           c(-1.0, -0.0), c(-1.0, 0.0), u,           c(-1.0, 0.0), c(-1.0, 0.0),
+    c(nan, nan),  u,           u,             u,            u,           c(nan, nan),  c(nan, nan),
+    c(-0.0, nan), u,           u,             u,            u,           c(-0.0, nan), c(-0.0, nan),
+    c(0.0, nan),  u,           u,             u,            u,           c(0.0, nan),  c(0.0, nan),
+    c(nan, nan),  u,           u,             u,            u,           c(nan, nan),  c(nan, nan),
+    c(1.0, 0.0),  u,           c(1.0, -0.0),  c(1.0, 0.0),  u,           c(1.0, 0.0),  c(1.0, 0.0),
+    c(nan, nan),  c(nan, nan), c(nan, -0.0),  c(nan, 0.0),  c(nan, nan), c(nan, nan),  c(nan, nan),
+]
+let rect_special: [49]Complex[f64] = [
+    c(-inf, nan), u,           c(-inf, 0.0), c(-inf, -0.0), u,           c(-inf, nan), c(inf, nan),
+    c(nan, nan),  u,           u,            u,             u,           c(nan, nan),  c(nan, nan),
+    c(0.0, 0.0),  u,           u,            u,             u,           c(0.0, 0.0),  c(0.0, 0.0),
+    c(0.0, 0.0),  u,           u,            u,             u,           c(0.0, 0.0),  c(0.0, 0.0),
+    c(nan, nan),  u,           u,            u,             u,           c(nan, nan),  c(nan, nan),
+    c(inf, nan),  u,           c(inf, -0.0), c(inf, 0.0),   u,           c(inf, nan),  c(inf, nan),
+    c(nan, nan),  c(nan, nan), c(nan, 0.0),  c(nan, 0.0),   c(nan, nan), c(nan, nan),  c(nan, nan),
+]

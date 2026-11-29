@@ -47,6 +47,17 @@ const simdWant = "[1.5, 3, 4.5, 6] true 4.5\n" +
 	"[5, 7, 32767, 3, 0, 1, 1, 100] [-5, -1, -32767, 0, 0, -32767, -1, -5] [100, 7, 1, 3, 3, 1, 7, 100] true -32662 true -32767 100\n" +
 	"240 3 -120\n"
 
+// tensorKernelsWant is what ok/tensorkernels.dx prints: checksums of
+// the bits of std/tensor's f32 and f64 kernels, which fix the order of
+// their sums (docs/tensors.md, step 4) and so are the same everywhere.
+const tensorKernelsWant = "matmul 3x5x7: 15801413559033353050 11124528859260021459\n" +
+	"matmul 5x17x9: 5433758561079570114 5735586077352583029\n" +
+	"matmul 2x9x130: 11706094075840299965 16334182942152989472\n" +
+	"matmul 64x256x128: 10656567071985681950 11941369280436084494\n" +
+	"sum 9354104958390137991 5956443836349751799\n" +
+	"max 270.162 270.162\n" +
+	"softmax 13309197716993528234 15022700282594027528\n"
+
 // TestSimdLowerings builds ok/simd.dx with every C compiler there is,
 // gcc and clang where they are both installed, once as GNU C vector
 // code and once in the portable form, a loop over the lanes, which is
@@ -54,58 +65,65 @@ const simdWant = "[1.5, 3, 4.5, 6] true 4.5\n" +
 // prints what the scalar loops say it must, so the two forms agree bit
 // for bit with each other and with the scalars. The C of the vector
 // form is checked to use vectors, and each build to be the form asked
-// for.
+// for. ok/tensorkernels.dx, std/tensor's vector kernels, is built the
+// same ways and prints the same bits in each.
 func TestSimdLowerings(t *testing.T) {
 	needCC(t)
-	src, err := os.ReadFile("../checker/testdata/ok/simd.dx")
-	if err != nil {
-		t.Fatal(err)
-	}
-	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "simd.dx", src)
-	if len(errs) > 0 {
-		t.Fatalf("check: %v", errs[0])
-	}
-	c, err := Generate(info)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(c, "vector_size(16), aligned(4)") {
-		t.Errorf("the C declares no Simd[f32, 4] as a vector aligned as its lane")
-	}
 	compilers := []string{target.HostCC(target.OnPath)}
 	for _, cc := range []string{"gcc", "clang"} {
 		if p, err := exec.LookPath(cc); err == nil && !strings.Contains(strings.Join(compilers, " "), p) {
 			compilers = append(compilers, cc)
 		}
 	}
-	for _, cc := range compilers {
-		for _, form := range []struct {
-			name    string
-			flags   []string
-			vectors int
-		}{
-			{"vectors", nil, 1},
-			{"portable", []string{"-DDX_SIMD_PORTABLE"}, 0},
-		} {
-			t.Run(filepath.Base(cc)+"/"+form.name, func(t *testing.T) {
-				t.Parallel()
-				// The build is the form asked for, or it does not build.
-				unit := c + fmt.Sprintf("\n#if DX_SIMD_VECTORS != %d\n#error \"not the %s form\"\n#endif\n", form.vectors, form.name)
-				bin := compileCWith(t, cc, form.flags, unit)
-				out, err := exec.Command(bin).CombinedOutput()
-				if err != nil {
-					t.Fatalf("run: %v\n%s", err, out)
-				}
-				if string(out) != simdWant {
-					t.Errorf("got:\n%s\nwant:\n%s", out, simdWant)
-				}
-			})
+	for _, prog := range []struct{ file, want string }{
+		{"simd.dx", simdWant},
+		{"tensorkernels.dx", tensorKernelsWant},
+	} {
+		src, err := os.ReadFile("../checker/testdata/ok/" + prog.file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, prog.file, src)
+		if len(errs) > 0 {
+			t.Fatalf("check %s: %v", prog.file, errs[0])
+		}
+		c, err := Generate(info)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if prog.file == "simd.dx" && !strings.Contains(c, "vector_size(16), aligned(4)") {
+			t.Errorf("the C declares no Simd[f32, 4] as a vector aligned as its lane")
+		}
+		for _, cc := range compilers {
+			for _, form := range []struct {
+				name    string
+				flags   []string
+				vectors int
+			}{
+				{"vectors", nil, 1},
+				{"portable", []string{"-DDX_SIMD_PORTABLE"}, 0},
+			} {
+				t.Run(strings.TrimSuffix(prog.file, ".dx")+"/"+filepath.Base(cc)+"/"+form.name, func(t *testing.T) {
+					t.Parallel()
+					// The build is the form asked for, or it does not build.
+					unit := c + fmt.Sprintf("\n#if DX_SIMD_VECTORS != %d\n#error \"not the %s form\"\n#endif\n", form.vectors, form.name)
+					bin := compileCWith(t, cc, form.flags, unit)
+					out, err := exec.Command(bin).CombinedOutput()
+					if err != nil {
+						t.Fatalf("run: %v\n%s", err, out)
+					}
+					if string(out) != prog.want {
+						t.Errorf("got:\n%s\nwant:\n%s", out, prog.want)
+					}
+				})
+			}
 		}
 	}
 }
 
 // TestSimdTraps checks that an integer lane traps as a scalar does, in
-// both forms: an overflowing add, a negation of the minimum, a shift
+// both forms of the C backend and under the LLVM backend: an
+// overflowing add, a negation of the minimum, a shift
 // past the lane's width, a lane index out of range, the abs of the
 // minimum and a sum that does not fit its lane.
 func TestSimdTraps(t *testing.T) {
@@ -130,19 +148,31 @@ func TestSimdTraps(t *testing.T) {
 		for _, form := range []struct {
 			name  string
 			flags []string
-		}{{"vectors", nil}, {"portable", []string{"-DDX_SIMD_PORTABLE"}}} {
+		}{{"vectors", nil}, {"portable", []string{"-DDX_SIMD_PORTABLE"}}, {"llvm", nil}} {
 			t.Run(tc.name+"/"+form.name, func(t *testing.T) {
 				t.Parallel()
+				if _, err := exec.LookPath(clangPath()); form.name == "llvm" && err != nil {
+					t.Skip("no clang")
+				}
 				src := "fn main() {\n    " + tc.body + "\n}\n"
 				info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "trap.dx", []byte(src))
 				if len(errs) > 0 {
 					t.Fatalf("check: %v", errs[0])
 				}
-				c, err := Generate(info)
-				if err != nil {
-					t.Fatal(err)
+				var bin string
+				if form.name == "llvm" {
+					c, ll, err := GenerateLLVM(info)
+					if err != nil {
+						t.Fatal(err)
+					}
+					bin = compileLLVM(t, c, ll)
+				} else {
+					c, err := Generate(info)
+					if err != nil {
+						t.Fatal(err)
+					}
+					bin = compileCWith(t, target.HostCC(target.OnPath), form.flags, c)
 				}
-				bin := compileCWith(t, target.HostCC(target.OnPath), form.flags, c)
 				out, err := exec.Command(bin).CombinedOutput()
 				if err == nil {
 					t.Fatalf("ran to the end:\n%s", out)

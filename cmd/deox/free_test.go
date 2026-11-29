@@ -37,16 +37,21 @@ pte present=true writable=false user=false frame=508218708140 avail=93 key=3 nx=
 11373670722939047929 11373670722939047929
 `
 
+// lanesWant is what testdata/freestanding/lanes.dx prints.
+const lanesWant = "[11, 12, 13, 14] [10, 20, 30, 40] [3, 6, 9, 12] 4\n[49, 49, 49, 49, 49, 49, 49, 49] 56 true\n"
+
 // TestFreestanding builds a program for none/ARCH and links the object
 // with a host that has no C library either (testdata/freestanding/
 // host.c: system calls by hand, a bump allocator, the five hooks) into
 // a static executable, which it runs: on this machine for its own
-// architecture, under qemu for the other when clang, lld and qemu are
-// there. The object must leave undefined only the hooks, the program
+// architecture, under qemu for arm64 and riscv64 when clang, lld and
+// qemu are there. The object must leave undefined only the hooks, the program
 // must print what a hosted build prints, and its panic must reach the
 // host's dx_host_panic with the message, after the cleanup. With the
 // same host, pte.dx, whose object leaves host_pte undefined as well,
 // must read an entry as host_pte's C shifts read it (docs/layout.md).
+// Under -mgeneral-regs-only, lanes.dx's integer vectors must build and
+// print what they print anywhere.
 func TestFreestanding(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("the host is written for Linux's system calls")
@@ -54,15 +59,22 @@ func TestFreestanding(t *testing.T) {
 	cache, dir := t.TempDir(), t.TempDir()
 	prog, _ := filepath.Abs("testdata/freestanding/prog.dx")
 	pte, _ := filepath.Abs("testdata/freestanding/pte.dx")
+	lanes, _ := filepath.Abs("testdata/freestanding/lanes.dx")
 	hostC, _ := filepath.Abs("testdata/freestanding/host.c")
 	cases := []struct{ name, arch, cflags, want string }{
 		{"amd64", "amd64", "", freeWant},
 		{"arm64", "arm64", "", freeWant},
+		{"riscv64", "riscv64", "", freeWant},
 		// A host that would have the panic leave every frame as it is.
 		{"no-cleanup", runtime.GOARCH, "-DDX_PANIC_NO_CLEANUP", strings.Replace(freeWant, "cleanup: the guard\n", "", 1)},
 		// More room below a checked frame is the host's to give, less is
 		// refused when the runtime is compiled.
 		{"margin", runtime.GOARCH, "-DDX_STACK_MARGIN=65536", freeWant},
+		// A kernel that saves no vector registers: a Simd of integers
+		// is lanes in general registers (docs/simd.md), where gcc
+		// refuses to return a vector. prog.dx computes with floats,
+		// which the flag refuses; lanes.dx is built alone.
+		{"general-regs", runtime.GOARCH, "-mgeneral-regs-only", lanesWant},
 	}
 	for _, c := range cases {
 		arch := c.arch
@@ -80,20 +92,24 @@ func TestFreestanding(t *testing.T) {
 						t.Skipf("no %s to build and run for %s", tool, arch)
 					}
 				}
-				if arch != "arm64" {
-					t.Skip("this test runs arm64 under qemu, and no other architecture")
+				if arch == "amd64" {
+					t.Skip("this test runs arm64 and riscv64 under qemu, and not amd64")
 				}
-				// qemu-aarch64, or Debian's qemu-aarch64-static.
-				emu := crossRunner(target.Target{OS: "linux", Arch: "arm64"})
+				linux := target.Target{OS: "linux", Arch: arch}
+				// qemu-ARCH, or Debian's qemu-ARCH-static.
+				emu := crossRunner(linux)
 				if emu == "" {
-					t.Skipf("no qemu-aarch64 to build and run for %s", arch)
+					t.Skipf("no qemu-%s to build and run for %s", linux.CArch(), arch)
 				}
-				probe := exec.Command("clang", "--target=aarch64-unknown-none", "-ffreestanding", "-c", "-o", os.DevNull, "-x", "c", "-")
+				probe := exec.Command("clang", "--target="+target.Target{OS: "none", Arch: arch}.Triple(), "-ffreestanding", "-c", "-o", os.DevNull, "-x", "c", "-")
 				probe.Stdin = strings.NewReader("int x;\n")
 				if probe.Run() != nil {
-					t.Skip("this clang has no backend for arm64")
+					t.Skipf("this clang has no backend for %s", arch)
 				}
-				cc = []string{"clang", "--target=aarch64-linux-gnu"}
+				cc = []string{"clang", "--target=" + linux.Triple()}
+				if arch == "riscv64" {
+					cc = append(cc, target.RiscvFreeFlags...)
+				}
 				ld = []string{"ld.lld", "-static"}
 				run = []string{emu}
 			}
@@ -146,6 +162,13 @@ func TestFreestanding(t *testing.T) {
 				return out.String(), err
 			}
 			hooks := "dx_host_alloc dx_host_free dx_host_panic dx_host_realloc dx_host_write"
+			if c.name == "general-regs" {
+				out, err := build(lanes, c.name, hooks)
+				if err != nil || out != c.want {
+					t.Errorf("lanes.dx ended with %v and printed:\n%s\nwant:\n%s", err, out, c.want)
+				}
+				return
+			}
 			out, err := build(prog, c.name, hooks)
 			if ee, ok := err.(*exec.ExitError); !ok || ee.ExitCode() != 3 {
 				t.Errorf("the program ended with %v, want the host's exit 3 for a panic", err)

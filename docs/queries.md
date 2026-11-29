@@ -1,11 +1,12 @@
 # Database access past rows: a design sketch
 
-Status: a sketch, not a decision. Steps 1 and 2 of "How it would be
-built" are done, and their *Done* paragraphs say what was built and how it is
-tested; the rest is not implemented. The sketch was written to answer the backend
-persona's "not yet a fit if you want an ORM" (htdocs/personas.html):
-what deoxlang offers past the typed rows of docs/reflection.md step 7,
-and what it leaves out on purpose.
+Status: built. Every step of "How it would be built" is done, and
+its *Done* paragraph says what was built and how it is tested; the
+PostgreSQL halves of steps 2 to 4 are deox-postgres's pull requests
+1 to 3. The sketch was
+written to answer the backend persona's "not yet a fit if you want an
+ORM" (htdocs/personas.html): what deoxlang offers past the typed rows
+of docs/reflection.md step 7, and what it leaves out on purpose.
 
 ## Why
 
@@ -321,16 +322,74 @@ Each step is one pull request, with its own tests:
    second run that does nothing; a failing migration leaving the one
    before it applied; a changed migration and a database newer than
    the list refused.
+
+   *Done* in deox, std/database/sql/migrate.dx: `migrate` and
+   `migration`, over a new `DriverConn.split(text) -> Result[List[string],
+   Error]` that every driver implements. SQLite's cuts at each `;` after
+   which `sqlite3_complete` says the statement is whole, so a `;` in a
+   string, a comment or a trigger's body cuts nothing, and drops pieces
+   that are only spaces and comments. The table is `deox_migrations
+   (version bigint primary key, name text not null, sum text not null,
+   applied timestamp not null default current_timestamp)`: the database
+   writes `applied`, so `sql` reads no clock, and the row is inserted with
+   `$1`, `$2`, `$3`, which SQLite and PostgreSQL both take. Before
+   anything is applied, the list is checked to be in increasing order,
+   and each recorded row against it: a version the list does not have,
+   `the database is at migration 2 (email), which the list does not
+   have`, and a sum that differs, `migration 1 (users) was changed after
+   it was applied`, are errors of kind `Arguments` that say what to do.
+   A failing migration keeps its error's kind, code and SQLSTATE, and its
+   text says `migration 2 (broken) failed, and the database is at the one
+   before it: ...`. Tested in std/database/sqlite by
+   `migrations_bring_a_fresh_database_to_the_last_version` (a trigger, a
+   `;` in a string and in a comment, a second run that does nothing),
+   `a_failing_migration_leaves_the_one_before_it_applied` and
+   `a_changed_migration_and_a_newer_database_are_refused`, under both
+   backends. The PostgreSQL half, its `split` and the server test, is
+   [poolpOrg/deox-postgres#2](https://github.com/poolpOrg/deox-postgres/pull/2):
+   until it is merged, deox-postgres does not build against this std,
+   since its connection lacks `split`.
 4. **`sql.Query[P, R]` and its check.** Tests: each form against
    SQLite; `check` passing, and failing on a missing column, a
    parameter no field gives and a duplicated column name, each
    message tested; `check_all` reporting all of them; the same in
    deox-postgres's server test.
+
+   *Done* in deox, std/database/sql/query.dx. `Query[P, R]` holds its
+   text, and `one`, `optional`, `all`, `rows` and `exec` take a `Db`,
+   an interface whose one method, `statement(text)`, gives the
+   connection's kept statement for a text, and which `Conn` and `Tx`
+   implement: generic bounds have no union of types outside
+   `fields[...]`, so an interface is what takes either. `checker()`
+   reads the names out of `P` and `R` where the types are known and
+   returns a `Checker` that is not generic, which is what lets
+   `check_all` take a slice of them. A duplicated column is reported
+   only when a field of `R` reads its name: a join may return two `id`s
+   that the row does not read. A query that does not prepare, a missing
+   table, is a failure too, its text the database's. The messages
+   cannot name the struct (`T.name` is not built) nor the parameter
+   (`DriverStmt` cannot ask a parameter's name), as in step 1. Tested in
+   std/database/sqlite by `queries_run_bound_to_their_types` (each form,
+   `NoParams`, `NoRow`, through a `Conn` and a `Tx`) and
+   `a_check_finds_what_does_not_fit` (a missing column, a parameter no
+   field gives, a duplicated column, a missing table, each message, and
+   `check_all` reporting all four), under both backends. The server
+   test half is
+   [poolpOrg/deox-postgres#3](https://github.com/poolpOrg/deox-postgres/pull/3).
 5. **The website and the docs.** The backend persona's "not yet a
    fit" line, which still names JSON into structs (done by #8), says
    what this is and is not, and SPEC's `sql` paragraph gains steps 1,
    3 and 4. Each earlier step moves its own semantics into SPEC.md as
    it lands; this one is htdocs/.
+
+   *Done.* The backend persona in htdocs/personas.html says "not a fit
+   if you want an ORM, and none is planned", names what there is and
+   what is left out, and links here; a claim shows `sql.migrate` and
+   `sql.query[P, R]` with `check_all` in a test, from
+   htdocs/snippets/backend.dx, which htdocs/check.py checks with the
+   compiler. SPEC's `sql` paragraph gained steps 1, 3 and 4 as each
+   landed. What this sketch leaves open, the open questions below, is
+   for issues of its own if a program needs it.
 
 ## Open questions
 

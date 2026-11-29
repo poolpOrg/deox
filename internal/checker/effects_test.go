@@ -68,8 +68,8 @@ func TestEffects(t *testing.T) {
 		}
 		seen[f.Name()] = true
 		for _, ce := range checked {
-			if ce.eff == NoPanic {
-				continue // nopanic.dx's, below
+			if ce.eff == NoPanic || ce.eff == Realtime {
+				continue // nopanic.dx's and realtime.dx's, below
 			}
 			if got := info.Effects[f]&ce.eff != 0; got != (w&ce.eff != 0) {
 				t.Errorf("%s: inferred @%s = %v, want %v", f.Name(), ce.attr, got, !got)
@@ -163,6 +163,53 @@ func TestEffectsNoPanic(t *testing.T) {
 	for _, f := range info.Funcs {
 		if f.Builtin && f.Pkg != nil && f.Pkg.Name == "math" && f.Name() == "sqrt" && info.Effects[f]&NoPanic == 0 {
 			t.Errorf("math.sqrt is not @nopanic")
+		}
+	}
+}
+
+// TestEffectsRealtime reads what @realtime inference finds in
+// realtime.dx: the Biquad and an atomic keep it, a copied string, a
+// select, a lock, a system call and a trap do not, and a @realtime
+// function is in the reach the backends emit without a stack check.
+func TestEffectsRealtime(t *testing.T) {
+	name := "testdata/err/realtime.dx"
+	src, err := os.ReadFile(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, _ := Check(Config{StdRoot: stdRoot}, name, src)
+	keeps := map[string]bool{
+		"Biquad.run": true, "bump": true, "Copier.run": false, "polls": false,
+		"locks": false, "says": false, "naps": false, "adds": false,
+	}
+	seen := map[string]bool{}
+	for d, f := range info.Funcs {
+		if f.Pkg == nil || !f.Pkg.IsMain {
+			continue
+		}
+		n := f.Name()
+		if d.Receiver != nil && f.Recv != nil {
+			n = f.Recv.Obj.Name() + "." + n
+		}
+		w, ok := keeps[n]
+		if !ok {
+			continue
+		}
+		seen[n] = true
+		if got := info.Effects[f]&Realtime != 0; got != w {
+			t.Errorf("%s: inferred @realtime = %v, want %v", n, got, w)
+		}
+		if w && info.Effects[f]&allChecked != allChecked {
+			t.Errorf("%s: keeps @realtime but not every other effect: %b", n, info.Effects[f])
+		}
+		// polls keeps @nopanic, and is there too.
+		if _, in := info.NoPanicCalls[f]; w && !in {
+			t.Errorf("%s: keeps @realtime and is not in NoPanicCalls", n)
+		}
+	}
+	for n := range keeps {
+		if !seen[n] {
+			t.Errorf("%s: not found in the entry package", n)
 		}
 	}
 }
