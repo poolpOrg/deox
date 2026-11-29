@@ -173,3 +173,41 @@ fn closer(stop: own chan ()) {
     time.sleep(100 * time.millisecond)
     close(stop)
 }
+
+// A body whose trailers its producer gives at the end.
+struct Counted : http.Trailing {
+    made: int
+}
+
+fn (c: mut Counted) next(stop: chan ()) -> Result[Option[string], http.Error] {
+    if c.made == 3 { return Ok(None) }
+    c.made = c.made + 1
+    return Ok(Some(f"piece {c.made}\n"))
+}
+
+fn (c: Counted) trailers() -> http.Headers {
+    let mut h = http.headers()
+    h.set("X-Count", f"{c.made}")
+    return h
+}
+
+struct Trailed : http.Handler { }
+
+fn (t: Trailed) handle(req: http.Request) -> http.Response {
+    let mut resp = http.streaming_trailed(200, "text/plain", Counted{ made: 0 })
+    resp.trailers.set("X-Own", "yes")
+    return resp
+}
+
+@test fn a_producer_gives_the_trailers_at_the_end() -> Result[(), Error] {
+    let l = net.listen("127.0.0.1:0") or panic("listen")
+    let addr = l.addr()
+    spawn serve(l, Trailed{})
+    let cc = connect(net.dial(addr) or panic("dial"), client())
+    let (_, body) = cc.open(req_for(f"http://{addr}", "/"), chan ()(1))?
+    let mut b = body
+    assert(rest(&b)? == "piece 1\npiece 2\npiece 3\n", "the body")
+    assert((b.trailers().get("x-own") or "?") == "yes" && (b.trailers().get("x-count") or "?") == "3", "the response's trailers, then the producer's, in the last header block")
+    cc.close()
+    return Ok
+}

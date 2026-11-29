@@ -226,6 +226,8 @@ bool dx_is_main_thread(void);
  * (SPEC §6.1): fn(arg) runs there and returns here. A callback from C
  * into generated code goes through dx_callback_call, which switches back
  * to the task's stack for the duration; a callback cannot park. */
+/* arg begins with the C function's pointer, which the simulator names
+ * the call by (docs/simulation.md, step 6). */
 void dx_foreign_call(void (*fn)(void *), void *arg);
 void dx_callback_call(void (*fn)(void *), void *arg);
 /* The same for an exported function that nothing it reaches parks

@@ -1,0 +1,24 @@
+// Under Memcheck (TestCtValgrind, docs/assurance.md): the secrets
+// poisoned, what is public made defined before it is compared.
+import "internal/ct"
+
+@test fn memcheck_sign() {
+    for n in [0, 1, 64, 300] {
+        let seed = ct.bytes(1, 32)
+        let msg = ct.bytes(3, n as size)
+        let private = private_key(seed) or panic("a seed")
+        let public = public_key(private) or panic("a key")
+        ct.poison(seed)
+        ct.poison(private)
+        let p2 = private_key(seed) or panic("a seed")
+        let pk = public_key(p2) or panic("a key")
+        let sig = sign(private, msg) or panic("a signature")
+        let sc = sign_ctx(private, msg, "ctx") or panic("a signature under a context")
+        ct.unpoison(pk)
+        ct.unpoison(sig)
+        ct.unpoison(sc)
+        assert(pk == public && verify(public, msg, sig) && verify_ctx(public, msg, sc, "ctx"), "what was signed verifies")
+        ct.unpoison(seed)
+        ct.unpoison(private)
+    }
+}

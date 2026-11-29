@@ -481,6 +481,36 @@ Each step stands alone, with its own test:
    `Simd` parameters and values as SPIR-V vectors. Test: a histogram
    of a million values against the CPU's; ok/simd.dx's operations in
    a kernel.
+
+   *Done.* An atomic is the device's own, `OpAtomicIAdd` to
+   `OpAtomicXor`, `OpAtomicExchange`, `OpAtomicLoad` and `OpAtomicStore`,
+   signed or unsigned for `min` and `max` as the buffer's element is, at
+   device scope with no order: an invocation's other writes are its own
+   elements, which no other reads in the dispatch. Its index is checked.
+   A `Simd[T, N]` is a SPIR-V vector and a `Mask[T, N]` one of bools,
+   for N of 2 and 4 and lanes of 32 and 64 bits, in a buffer at the
+   stride C lays them out at and as a parameter at their size. An
+   operation is written lane by lane through the scalar code and put
+   back together, so that each lane keeps its check and its rounding
+   (a vector's `/` is the software division of each lane); the
+   operators, `splat`, `load` from a buffer, the comparisons into a
+   `Mask`, `choose`, `any`, `all`, `count`, the masks' and the
+   integers' bitwise operations, `reverse`, `shuffle`, a lane by index,
+   `min` and `max` and the reductions with the C backend's order for a
+   NaN and a zero's sign, `reduce_sum` of floats in its tree of
+   adjacent pairs, `abs`, `sqrt`, `to_bits`, `from_bits`, the wrapping
+   forms and the conversions of each lane. Not yet: three lanes, lanes
+   of 8 and 16 bits, `fma` (Vulkan does not promise a fused one),
+   `floor`, `ceil`, `trunc` and `round`, the saturating and checked
+   forms, the shifts, `store`, `first`, `bits`, `reduce_sum` of 64-bit
+   lanes and a `Mask` as a parameter, each refused on a device by what
+   it is. Tested by vectors.dx in `TestPrograms`: a histogram of a
+   million values into 97 bins, with an atomic minimum and maximum
+   beside it, and nineteen of simd.dx's operations on `Simd[f32, 4]`
+   over 300 pairs and a kernel of `Simd[f64, 2]` and `Simd[i64, 2]`,
+   each on lavapipe and on `gpu.cpu()`, the same lane for lane. Found on
+   the way: an early return after a failed check, out of a function
+   that returns a vector, takes `OpConstantNull`, which any type has.
 7. **Workgroups.** Shared memory and barriers, as the second open
    question settles. Test: a reduction and a tiled matrix product
    against `gpu.cpu()`, and a benchmark of the product against the CPU

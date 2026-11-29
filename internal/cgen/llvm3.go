@@ -432,7 +432,10 @@ func (l *llGen) variadicCall(x *ast.CallExpr, ci *checker.CallInfo, inst *fnInst
 	sig := inst.sig
 	l.bridgeN++
 	name := fmt.Sprintf("dxb_var%d", l.bridgeN)
-	var fields, pass, cParams, irParams, cInits []string
+	// The callee leads the struct, as in every carrier of a foreign
+	// call: the simulator names the call by it (dx_foreign_call).
+	fields, cInits := []string{" void *fp;"}, []string{"(void *)" + inst.name}
+	var pass, cParams, irParams []string
 	for i, p := range sig.Params {
 		ct := l.g.cType(p.Type)
 		fields = append(fields, fmt.Sprintf(" %s a%d;", ct, i))

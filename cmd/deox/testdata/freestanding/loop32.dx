@@ -1,0 +1,26 @@
+// A sum over a slice, its index a size (64 bits everywhere, SPEC 4.1)
+// and the same loop counted in u32.
+@export("sum_size")
+fn sum_size(xs: []u32) -> u32 {
+    let mut s: u32 = 0
+    for i in 0..xs.len() {
+        s = u32.wrapping_add(s, xs[i])
+    }
+    return s
+}
+
+@export("sum_u32")
+fn sum_u32(xs: []u32, n: u32) -> u32 {
+    let mut s: u32 = 0
+    let mut i: u32 = 0
+    while i < n {
+        s = u32.wrapping_add(s, xs[i as size])
+        i = u32.wrapping_add(i, 1)
+    }
+    return s
+}
+
+fn main() {
+    let xs = [3]u32{ 1, 2, 3 }
+    print(f"{sum_size(xs[..])} {sum_u32(xs[..], 3)}")
+}

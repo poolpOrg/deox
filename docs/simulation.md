@@ -1,10 +1,10 @@
 # Deterministic simulation testing: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 to 5 of "How it
+Status: a sketch, being built step by step. Steps 1 to 6 of "How it
 would be built", the scheduler, the virtual clock, `deox test -sched`,
-the network and the faults, are done, and their *Done* paragraphs say
-what was built and how it is tested; steps 6 to 8 are not built, so
-foreign calls are not reported and a failure is not shrunk yet. It is
+the network, the faults and the report of foreign code, are done, and
+their *Done* paragraphs say what was built and how it is tested; steps
+7 and 8 are not built, so a failure is not shrunk yet. It is
 written to find out whether `deox test` can run a concurrent
 program's tests so that a failing interleaving of its tasks is found
 by a seed, reproduced from it, and made small, and how much of the
@@ -659,6 +659,41 @@ Each step stands alone, with its own test:
    std/net's `a_scope_stops_accept_and_read` relies on.
 6. **Foreign code reported**, and `-sched=strict`. Test: std/database/sqlite's
    tests report their calls; under `strict` the first call fails.
+   *Done.* Every foreign call cgen makes goes through
+   `dx_foreign_call` with a carrier whose first word is the C
+   function's pointer (the LLVM backend's bridge of a variadic call
+   gained the word to match), and under `DX_SIM` the runtime counts the
+   call by that pointer and names it through the dynamic linker, which
+   names a library's functions (`sqlite3_step`); one linked into the
+   program itself, which exports none, is named by its offset there,
+   the same in every run. A child process started by `std/os/process`
+   is counted too, as "the child process CMD". A run that called any
+   ends with "simulation: this run called foreign code (sqlite3_open_v2
+   1 time, sqlite3_step 9 times, and 16 more): the schedule of its
+   tasks repeats, what the C code did need not", the first ten in the
+   order they were first called, after the rest of the failure report
+   when it fails; the runner shows the line under a test that passed,
+   from the run of its last seed. `-sched` takes `strict`, alone or
+   joined to a seed's part by a comma (`-sched=seeds:100,strict`); alone
+   each test runs under its own `@test(seeds:)` or the seed 1. The
+   runner then sets `DEOX_SCHED_STRICT=1`, and the first foreign call
+   or child process panics with its name and the instruction to run
+   without strict or keep the call out of the test; the rerun command
+   keeps `,strict`. The runtime's own calls of the system, files and
+   `print`, are not foreign. Tested by `TestSimForeign` in
+   internal/testrun, over `testdata/foreign`: a test that calls `abs`
+   41 times is reported as "abs 41 times" and one that calls nothing
+   is not, and under strict the first fails with the panic and a rerun
+   that keeps strict; `TestParseSched` holds the flag's new forms and
+   errors; in cmd/deox, `TestSimSqlite` runs std/database/sqlite's
+   tests under `-sched=seed:1`, where they report `sqlite3_open_v2`
+   and the rest, and under `-sched=strict`, where each fails at its
+   first call; and `TestSimRefusesPipes` finds its child process
+   reported. Two of sqlite's tests fail under the simulator, which is
+   what the report is there to say: its busy timeout sleeps in C, on
+   the real clock, so the test that measures it sees no virtual time
+   pass, and a progress handler that reads the clock in a loop inside
+   a statement never lets the virtual one move.
 7. **Traces and shrinking.** `DEOX_SCHED_TRACE`, `DEOX_SCHED_REPLAY`,
    the three passes, `testdata/sched`. Test: step 3's test shrinks to
    the two switches that lose the update, and its file replays.

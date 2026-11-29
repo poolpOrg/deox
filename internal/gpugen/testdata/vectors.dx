@@ -1,0 +1,165 @@
+// Atomics and vectors on a Vulkan device (docs/gpu.md, step 6): a
+// histogram of a million values, its bins shared through the atomics,
+// and simd.dx's operations on vectors of 2 and 4 lanes, each the same
+// on the device as on gpu.cpu(), lane for lane. A NaN is any NaN.
+import "gpu"
+
+@kernel fn histogram(i: size, xs: []u32, hist: mut []u32, low: mut []i32) {
+    if i >= xs.len() { return }
+    let k = (xs[i] as size) % hist.len()
+    discard gpu.atomic_add(&hist, k, 1)
+    discard gpu.atomic_min(&low, 0, (xs[i] % 1000) as i32 - 500)
+    discard gpu.atomic_max(&low, 1, (xs[i] % 1000) as i32 - 500)
+}
+
+fn op4(op: u32, a: Simd[f32, 4], b: Simd[f32, 4]) -> Simd[f32, 4] {
+    let m = a.lt(b)
+    return match op {
+        0  => a + b
+        1  => a - b
+        2  => a * b
+        3  => a / b
+        4  => -a
+        5  => a.min(b)
+        6  => a.max(b)
+        7  => a.abs()
+        8  => b.abs().sqrt()
+        9  => Simd[f32, 4].splat(a.reduce_sum())
+        10 => Simd[f32, 4].splat(a.reduce_min() + b.reduce_max())
+        11 => a.reverse()
+        12 => a.shuffle([3, 0, 2, 1])
+        13 => m.choose(a, b)
+        14 => Simd[f32, 4].splat(if m.any() { 1.0 } else { 0.0 } + if m.all() { 2.0 } else { 0.0 } + m.count() as f32)
+        15 => Simd[f32, 4].splat(a[2] * b[(op as size) % 4])
+        16 => Simd[f32, 4].from_bits(Simd[u32, 4].wrapping_add(a.to_bits(), b.to_bits()))
+        17 => (a as Simd[i32, 4] - b as Simd[i32, 4]) as Simd[f32, 4]
+        _  => {
+            let mut c = a
+            c += b
+            c *= Simd[f32, 4].splat(0.5)
+            c
+        }
+    }
+}
+
+const OPS4: u32 = 19
+
+@kernel fn vec4(i: size, op: u32, xs: []Simd[f32, 4], ys: []Simd[f32, 4], out: mut []Simd[f32, 4]) {
+    if i >= xs.len() || i >= ys.len() || i >= out.len() { return }
+    out[i] = op4(op, xs[i], ys[i])
+}
+
+@kernel fn vec2(i: size, xs: []Simd[f64, 2], ns: []Simd[i64, 2], out: mut []Simd[f64, 2], ints: mut []Simd[i64, 2]) {
+    if i >= xs.len() || i >= ns.len() || i >= out.len() || i >= ints.len() { return }
+    let a = xs[i]
+    out[i] = (a * a + a / Simd[f64, 2].splat(3.0)).max(a.sqrt())
+    let n = ns[i]
+    ints[i] = (n * n - n).min(n.abs()) + Simd[i64, 2].splat(n.reduce_max())
+}
+
+fn same(a: f32, b: f32) -> bool {
+    return f32.to_bits(a) == f32.to_bits(b) || (a != a && b != b)
+}
+
+fn histograms(dev: gpu.Device, host: gpu.Device) -> Result[bool, gpu.Error] {
+    let mut v = List[u32]()
+    let mut s: u32 = 3
+    for _ in 0..1_000_000 {
+        s = u32.wrapping_add(u32.wrapping_mul(s, 1664525), 1013904223)
+        v.push(s >> 8)
+    }
+    let low: [2]i32 = [i32.max, i32.min]
+    let dx = dev.upload(v[..])?
+    let mut dh = dev.zeroed[u32](97)?
+    let mut dl = dev.upload(low[..])?
+    dev.run(histogram, v.len(), dx, &dh, &dl)?
+    let hx = host.upload(v[..])?
+    let mut hh = host.zeroed[u32](97)?
+    let mut hl = host.upload(low[..])?
+    host.run(histogram, v.len(), hx, &hh, &hl)?
+    let a = dh.read()?
+    let b = hh.read()?
+    let mut total: u32 = 0
+    for k in 0..a.len() {
+        if a[k] != b[k] { return Ok(false) }
+        total += a[k]
+    }
+    let c = dl.read()?
+    let d = hl.read()?
+    return Ok(total == 1_000_000 && c[0] == d[0] && c[1] == d[1] && c[0] == -500 && c[1] == 499)
+}
+
+fn main() -> Result[(), gpu.Error] {
+    let dev = gpu.open_flushing()?
+    let host = gpu.cpu()
+    print(f"histogram: {histograms(dev, host)?}")
+
+    let mut xs = List[Simd[f32, 4]]()
+    let mut ys = List[Simd[f32, 4]]()
+    let mut s: u64 = 11
+    for k in 0..300 {
+        let mut l: [8]f32 = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+        for j in 0..l.len() {
+            s = u64.wrapping_add(u64.wrapping_mul(s, 6364136223846793005), 1442695040888963407)
+            l[j] = (((s >> 40) as f32) / 16777216.0 - 0.5) * 200.0
+        }
+        if k == 0 { l[1] = -0.0; l[5] = 0.0 }
+        xs.push(Simd[f32, 4].splat(l[0]) * Simd[f32, 4].splat(1.0) + Simd[f32, 4].splat(0.0).max(Simd[f32, 4].splat(l[1])) - Simd[f32, 4].splat(l[2]) + Simd[f32, 4].splat(l[3]).reverse())
+        ys.push(Simd[f32, 4].splat(l[4] + 0.25) - Simd[f32, 4].splat(l[5]).abs() + Simd[f32, 4].splat(l[6] * l[7]))
+    }
+    // Lanes that differ within a vector, from the first lanes.
+    for k in 0..xs.len() {
+        xs[k] = xs[k] + ys[(k + 1) % ys.len()].shuffle([0, 1, 2, 3]) * Simd[f32, 4].splat(0.001 * k as f32)
+    }
+    let n = xs.len()
+    let dx = dev.upload(xs[..])?
+    let dy = dev.upload(ys[..])?
+    let hx = host.upload(xs[..])?
+    let hy = host.upload(ys[..])?
+    let mut bad = 0
+    for op in 0..OPS4 {
+        let mut dout = dev.zeroed[Simd[f32, 4]](n)?
+        let mut hout = host.zeroed[Simd[f32, 4]](n)?
+        dev.run(vec4, n, op, dx, dy, &dout)?
+        host.run(vec4, n, op, hx, hy, &hout)?
+        let d = dout.read()?
+        let h = hout.read()?
+        for i in 0..n {
+            for l in 0..(4 as size) {
+                if !same(d[i][l], h[i][l]) {
+                    if bad < 10 { print(f"op {op}, element {i}, lane {l}: {d[i][l]} on the device, {h[i][l]} on the processor") }
+                    bad += 1
+                }
+            }
+        }
+    }
+    let mut ws = List[Simd[f64, 2]]()
+    let mut ns = List[Simd[i64, 2]]()
+    for k in 0..200 {
+        ws.push(Simd[f64, 2].splat(k as f64 * 0.731 - 40.0) + Simd[f64, 2].splat(0.5).max(Simd[f64, 2].splat(k as f64)))
+        ns.push(Simd[i64, 2].splat(k as i64 - 100) - Simd[i64, 2].splat((k % 7) as i64))
+    }
+    let dw = dev.upload(ws[..])?
+    let dn = dev.upload(ns[..])?
+    let mut dwo = dev.zeroed[Simd[f64, 2]](ws.len())?
+    let mut dno = dev.zeroed[Simd[i64, 2]](ws.len())?
+    dev.run(vec2, ws.len(), dw, dn, &dwo, &dno)?
+    let hw = host.upload(ws[..])?
+    let hn = host.upload(ns[..])?
+    let mut hwo = host.zeroed[Simd[f64, 2]](ws.len())?
+    let mut hno = host.zeroed[Simd[i64, 2]](ws.len())?
+    host.run(vec2, ws.len(), hw, hn, &hwo, &hno)?
+    let a = dwo.read()?
+    let b = hwo.read()?
+    let c = dno.read()?
+    let d = hno.read()?
+    for i in 0..ws.len() {
+        for l in 0..(2 as size) {
+            let x = a[i][l]
+            let y = b[i][l]
+            if !(f64.to_bits(x) == f64.to_bits(y) || (x != x && y != y)) || c[i][l] != d[i][l] { bad += 1 }
+        }
+    }
+    print(f"{OPS4} operations of 4 lanes over {n} pairs, 2 of 2 lanes over {ws.len()}: {bad} differ")
+    return Ok(())
+}

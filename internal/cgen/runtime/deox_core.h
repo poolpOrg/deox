@@ -303,7 +303,9 @@ void dx_box_free(dx_hdr *h);
 void dx_box_live_dec(void);
 dx_size dx_box_live(void);
 #else
-extern dx_size dx_live_boxes; /* boxes allocated and not yet dead */
+/* Boxes allocated and not yet dead: no more than addresses, so a
+ * pointer's width, which a 32-bit target's atomics have. */
+extern uintptr_t dx_live_boxes;
 static inline dx_hdr *dx_box_new(size_t n) {
 	dx_hdr *h = malloc(n);
 	if (h == NULL) dx_panic_cstr("out of memory");
@@ -313,7 +315,7 @@ static inline dx_hdr *dx_box_new(size_t n) {
 }
 static inline void dx_box_free(dx_hdr *h) { free(h); }
 static inline void dx_box_live_dec(void) { __atomic_fetch_sub(&dx_live_boxes, 1, __ATOMIC_RELAXED); }
-static inline dx_size dx_box_live(void) { return __atomic_load_n(&dx_live_boxes, __ATOMIC_RELAXED); }
+static inline dx_size dx_box_live(void) { return (dx_size)__atomic_load_n(&dx_live_boxes, __ATOMIC_RELAXED); }
 #endif
 /* Called once the strong count of a box has hit zero and its value has
  * been dropped: frees the memory, or keeps it for weak handles. */
@@ -336,6 +338,14 @@ typedef struct dx_roots {
 	dx_size nroots, croots, threshold;
 } dx_roots;
 dx_roots *dx_current_roots(void);
+
+/* What ffi.into_raw keeps of a ref mut handle for C (docs/gui.md): its
+ * box, whose count it holds, and the task the count belongs to, by the
+ * task's roots. ffi.from_raw takes the count back in that task only. */
+typedef struct dx_raw_ref {
+	void *box;
+	dx_roots *task;
+} dx_raw_ref;
 
 /* ------------------------------------------------------------------ */
 /* Panics and checks (SPEC §7.6)                                       */
@@ -1831,6 +1841,20 @@ static inline unsigned __int128 dx_ct_barrier_u128(unsigned __int128 x) {
 	return ((unsigned __int128)hi << 64) | lo;
 }
 #endif
+
+/* The wipe of a local that holds secrets (docs/secrets.md): a memset
+ * the compiler inlines, kept by an assembly statement it must assume
+ * reads the zeros, so that it cannot drop them as dead stores. It is
+ * dx_rt_wipe without the call, which a field element of curve25519,
+ * wiped thousands of times a ladder, cannot afford. */
+static inline void dx_ct_wipe(void *p, dx_size n) {
+#if defined(__wasm__)
+	dx_rt_wipe(p, n);
+#else
+	__builtin_memset(p, 0, n);
+	__asm__ __volatile__("" : : "r"(p) : "memory");
+#endif
+}
 
 /* Comparisons of secrets (docs/secrets.md). Each gives 1 when the
  * comparison holds and 0 when it does not, by arithmetic alone: the

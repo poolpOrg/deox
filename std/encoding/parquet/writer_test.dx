@@ -1,0 +1,194 @@
+import "io"
+
+fn texts(c: Chunk) -> List[string] {
+    let mut out = List[string]()
+    for i in 0..c.rows() { out.push(text_at(c, i)) }
+    return out
+}
+
+// Every column of every file pyarrow wrote, read, written again under
+// each codec with small row groups, and read back as it was.
+@test fn rewrites_what_pyarrow_wrote() -> Result[(), Error] {
+    let codecs: [3]Codec = [Codec.Plain, Codec.Snappy, Codec.Zstd]
+    for (name, data) in files() {
+        let f = must_open(data)
+        let mut chunks = List[Chunk]()
+        for c in f.columns() { chunks.push(f.read_column(c.name)?) }
+        for codec in codecs {
+            for per in [7 as size, 1048576] {
+                let again = encode(chunks, codec, rows_per_group: per)?
+                let g = must_open(again)
+                assert(g.num_rows() == 150 && g.columns().len() == chunks.len(), f"{name}: {g.num_rows()} rows")
+                for c in chunks {
+                    let back = g.read_column(c.column.name)?
+                    let (want, got) = (texts(c), texts(back))
+                    for i in 0..want.len() {
+                        assert(want[i] == got[i], f"{name}, {c.column.name}, row {i}: {got[i]} where {want[i]}")
+                    }
+                }
+            }
+        }
+    }
+    return Ok(())
+}
+
+@test fn every_kind_round_trips() -> Result[(), Error] {
+    // Typed, not `as i128` on an element: the LLVM backend cuts such a
+    // literal to 64 bits.
+    let extremes: [4]i128 = [
+        -99999999999999999999999999999999999999,
+        0,
+        1,
+        99999999999999999999999999999999999999,
+    ]
+    let mut chunks = List[Chunk]()
+    let valid = [true, false, true, true]
+    let mut v = List[bool]()
+    for x in valid { v.push(x) }
+    chunks.push(chunk(column("u32", Kind.Int32(signed: false), true), Values.Ints(xs: li([
+        4294967295 as i64,
+        0,
+        7,
+        1,
+    ])), v.copy()))
+    chunks.push(chunk(column("i32", Kind.Int32(signed: true), false), Values.Ints(xs: li([
+        -2147483648 as i64,
+        2147483647,
+        0,
+        -1,
+    ])), List[bool]()))
+    chunks.push(chunk(column("f", Kind.Float, true), Values.Floats(xs: lf([0.5, 0.0, -1.25, 3.0e38])), v.copy()))
+    chunks.push(chunk(column("day", Kind.Date, true), Values.Ints(xs: li([0 as i64, 0, -1, 20000])), v.copy()))
+    chunks.push(chunk(column("ms", Kind.Timestamp(unit: 1000000, utc: true), true), Values.Ints(xs: li([
+        1 as i64,
+        0,
+        -1,
+        1700000000000,
+    ])), v.copy()))
+    chunks.push(chunk(column("us", Kind.Timestamp(unit: 1000, utc: false), true), Values.Ints(xs: li([
+        1 as i64,
+        0,
+        -1,
+        5,
+    ])), v.copy()))
+    chunks.push(chunk(column("raw", Kind.Bytes, true), Values.Text(text: "ab\x00\xff", offsets: lu([
+        0 as u32,
+        2,
+        2,
+        3,
+        4,
+    ])), v.copy()))
+    chunks.push(chunk(column("d", Kind.Decimal(precision: 38, scale: 2), true), Values.Wide(xs: lw(extremes)), v.copy()))
+    chunks.push(chunk(column("b", Kind.Bool, true), Values.Bools(xs: lb([true, false, false, true])), v.copy()))
+    let text = encode(chunks, Codec.Zstd)?
+    let f = must_open(text)
+    let want: [9]string = [
+        "4294967295 null 7 1",
+        "-2147483648 2147483647 0 -1",
+        f"{f64.to_bits(0.5)} null {f64.to_bits(-1.25)} {f64.to_bits(3.0e38 as f32 as f64)}",
+        "0 null -86400000000000 1728000000000000000",
+        "1000000 null -1000000 1700000000000000000",
+        "1000 null -1000 5000",
+        "6162 null 00 ff",
+        "-999999999999999999999999999999999999.99 null 0.01 999999999999999999999999999999999999.99",
+        "true null false true",
+    ]
+    for k in 0..chunks.len() {
+        let c = f.read_column(chunks[k].column.name)?
+        let mut parts = List[string]()
+        for i in 0..4 as size { parts.push(text_at(c, i)) }
+        let got = strings.join(parts, " ")
+        assert(got == want[k], f"{chunks[k].column.name}: {got}")
+    }
+    let kinds = f.columns()
+    assert(match kinds[5].kind {
+        Timestamp(u, utc) => u == 1000 && !utc
+        _                 => false
+    }, "a timestamp not in UTC")
+    // No rows at all.
+    let empty = encode([
+        chunk(column("x", Kind.Int64(signed: true), true), Values.Ints(xs: List[i64]()), List[bool]()),
+    ], Codec.Snappy)?
+    let e = must_open(empty)
+    assert(e.num_rows() == 0 && e.read_column("x")?.rows() == 0, "an empty file")
+    return Ok(())
+}
+
+@test fn write_errors() {
+    let cases = [
+        (cl([chunk(column("t", Kind.Int96, true), Values.Ints(xs: li([1 as i64])), List[bool]())]), "parquet: column \"t\" is INT96, which is read and not written; write a Timestamp"),
+        (cl([
+            chunk(column("a", Kind.Int64(signed: true), true), Values.Ints(xs: li([1 as i64])), List[bool]()),
+            chunk(column("b", Kind.Int64(signed: true), true), Values.Ints(xs: List[i64]()), List[bool]()),
+        ]), "parquet: column \"b\" has 0 rows where the first has 1; give every column one length"),
+        (cl([
+            chunk(column("a", Kind.Int64(signed: true), false), Values.Ints(xs: li([1 as i64])), lb([
+                false,
+            ])),
+        ]), "parquet: column \"a\" has nulls and is not optional"),
+        (cl([chunk(column("a", Kind.Text, true), Values.Ints(xs: li([1 as i64])), List[bool]())]), "parquet: column \"a\" holds values its kind does not take"),
+        (cl([
+            chunk(column("a", Kind.Int32(signed: true), true), Values.Ints(xs: li([
+                4294967296 as i64,
+            ])), List[bool]()),
+        ]), "parquet: column \"a\" holds 4294967296 at row 0, which INT32 does not"),
+    ]
+    for (chunks, want) in cases {
+        match encode(chunks, Codec.Plain) {
+            Ok(_)  => panic(want)
+            Err(e) => assert(e.message() == want, e.message())
+        }
+    }
+    let mut sink = Out{ sb: strbuf() }
+    match write(&sink, [
+        chunk(column("x", Kind.Bool, true), Values.Bools(xs: lb([true])), List[bool]()),
+    ], Codec.Snappy) {
+        Ok(_)  => assert(sink.sb.len() > 12, "written")
+        Err(e) => panic(e.message())
+    }
+}
+
+struct Out {
+    sb: strbuf
+}
+
+fn (s: mut Out) write(data: string) -> Result[(), io.Error] {
+    s.sb.push(data)
+    return Ok(())
+}
+
+fn li(xs: []i64) -> List[i64] {
+    let mut out = List[i64]()
+    for x in xs { out.push(x) }
+    return out
+}
+
+fn lf(xs: []f64) -> List[f64] {
+    let mut out = List[f64]()
+    for x in xs { out.push(x) }
+    return out
+}
+
+fn lw(xs: []i128) -> List[i128] {
+    let mut out = List[i128]()
+    for x in xs { out.push(x) }
+    return out
+}
+
+fn lb(xs: []bool) -> List[bool] {
+    let mut out = List[bool]()
+    for x in xs { out.push(x) }
+    return out
+}
+
+fn lu(xs: []u32) -> List[u32] {
+    let mut out = List[u32]()
+    for x in xs { out.push(x) }
+    return out
+}
+
+fn cl(xs: []Chunk) -> List[Chunk] {
+    let mut out = List[Chunk]()
+    for x in xs { out.push(x.copy()) }
+    return out
+}
