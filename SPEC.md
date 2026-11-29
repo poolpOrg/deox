@@ -3253,7 +3253,12 @@ nulls skipped; `join` on key columns, `Inner`, `Left`, `Semi` or
 `Anti`, the rows in this frame's order and a null key matching
 nothing; `read_csv` with a schema, `read_csv_infer`, which reads a
 number with a point as a decimal and never a float, and `to_csv` and
-`write_csv`, floats written to read back to the last bit); `protobuf` (protocol buffers: a wire Writer and Reader a
+`write_csv`, floats written to read back to the last bit;
+`read_parquet`); `parquet` (flat Parquet files read from an
+io.ReaderAt a column at a time, every type and logical type, PLAIN and
+dictionary values in data pages v1 and v2, under no codec, SNAPPY,
+GZIP, ZSTD or LZ4, the footer read by a bounded Thrift reader and
+every offset checked against the file); `protobuf` (protocol buffers: a wire Writer and Reader a
 field at a time, and a struct as a message through `fields[T]`, each
 field numbered by its proto tag, `@tag("proto", "3,zigzag")`, with
 `zigzag`, `fixed` and `unpacked` saying what the type does not; a

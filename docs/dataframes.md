@@ -1,6 +1,6 @@
 # Dataframes: a design sketch
 
-Status: a sketch, not a decision. Steps 1 to 8 of "How it would be
+Status: a sketch, not a decision. Steps 1 to 9 of "How it would be
 built" are done; their *Done* paragraphs say what was built and how it
 is tested. It is written to find out whether deoxlang can offer columnar
 tables, in the spirit of Polars rather than pandas, whose columns are
@@ -655,6 +655,44 @@ Each step stands alone, with its own test:
    kept in testdata with the script that made them; a nested schema
    refused by name; a fuzzed footer that ends in an error, never a
    panic.
+
+   *Done.* std/encoding/parquet reads a file from an `io.ReaderAt`
+   and its size: `open` reads the footer, checks every row group and
+   column chunk against the file, and lists the columns with their
+   `Kind`, a nested one marked and refused by name when it is read;
+   `read_column` reads that column's chunks only, every row group of
+   it, as a `Chunk`: a slot for each row, the validity, and `Values`
+   of bools, `i64`s (INT96, dates and timestamps as stored, decimals
+   on integers as coefficients), `f64`s, bytes and their offsets, or
+   `i128` coefficients of decimals on bytes. The footer and the page
+   headers are read by a Thrift compact reader of its own that builds
+   a tree, nests at most 32 deep and allows no list longer than the
+   bytes left. A logical type that its physical type cannot hold is
+   refused, as is a chunk whose value count is not its row group's
+   rows; pages decompress to exactly the size they state, at most
+   1 GiB, under no codec, SNAPPY (step 8), GZIP, ZSTD, LZ4_RAW and the
+   old LZ4 in Hadoop's frames or bare. Values are PLAIN, from a
+   dictionary, or booleans in RLE as data pages v2 write them; the
+   DELTA encodings and BYTE_STREAM_SPLIT are refused by name.
+   `frame.read_parquet(src, size)` and `read_parquet_columns(src,
+   size, columns)` map the kinds to the column types: integers to
+   `I64`, floats to `F64`, strings and bytes to `Str`, a decimal of up
+   to 38 digits to `Dec` at its scale, dates, timestamps and INT96 to
+   `Time`, a timestamp not adjusted to UTC read as if it were.
+   scripts/parquet_files.py writes the test files with pyarrow: one
+   table of every type, nulls in each optional column, under each of
+   the five codecs and both page versions with a dictionary, and
+   plain under both versions, several pages and two row groups each,
+   with values.txt, what each holds; INT96 instants; a nested column;
+   and for frame, a small table of each type. Tested by
+   parquet_test.dx: every value of every column of the twelve files
+   against values.txt, floats to the bit; each column's kind; INT96;
+   the nested column refused and its neighbour read; broken files,
+   every byte of a footer changed in turn, bytes of the pages changed,
+   files cut short, all errors and never a panic; and two fuzz targets,
+   `footer_never_panics` and `file_never_panics`; and by frame's
+   parquet_test.dx, the small table read back into a struct, two
+   columns by name, and the errors; under both backends.
 10. **Parquet writing** and `frame.write_parquet`. Test: a round trip,
     and pyarrow reading what was written, skipped under `-short`.
 
