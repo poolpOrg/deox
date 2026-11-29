@@ -622,9 +622,11 @@ void dx_init(int argc, char **argv) {
 	dx_hash_seed();
 #endif
 	dx_os_init();
-	/* Read now when it is set, so that a word it does not know is said
-	 * at the start and not at the first question. */
-	if (getenv("DEOX_CPU") != NULL) dx_cpu_word();
+	/* The CPU's word is read now: a word of DEOX_CPU it does not know
+	 * is said at the start and not at the first question, and that
+	 * question, asked from a @noalloc function, does not read the
+	 * environment, which allocates on Windows. */
+	dx_cpu_word();
 #ifndef DX_SIM
 	const char *seed = getenv("DEOX_SEED");
 	if (seed != NULL) {
