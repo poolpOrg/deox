@@ -1529,8 +1529,8 @@ float (docs/f16.md). Each operation on a 16-bit float is correctly
 rounded in its own type, whatever the processor has: it is computed
 in <code>f32</code> and rounded back, which gives the same bits, and <code>a + b + c</code>
 is two roundings, as for any float. A 16-bit float is two bytes,
-aligned at two. It is not yet a <code>Simd</code> lane, nor passed to or from C
-by value: <code>f16.to_bits(x)</code> is.</li>
+aligned at two. By value in a C signature it is C's <code>_Float16</code> or
+<code>__bf16</code> (§9).</li>
 <li>**<code>int</code>** and **<code>uint</code>**: the default arithmetic integers, always 64 bits.
 <code>int</code> is a distinct type, not an alias of <code>i64</code>, so that it means
 "an ordinary number" and never "exactly this C type".</li>
@@ -4212,6 +4212,17 @@ Variadic C functions are in: a trailing <code>...</code> in an <code>extern "c"<
 declaration or pointer type takes any further arguments, each a value
 with C's representation and its own type, passed with C's promotions;
 each call site gets its own carrier across the stack switch.
+A 16-bit float by value in a C signature, of a C function, a C
+function pointer type, a callback or an <code>@export</code> function, is C's
+<code>_Float16</code> for an <code>f16</code> and <code>__bf16</code> for a <code>bf16</code>, which the C ABIs of
+amd64 and arm64 pass in a vector register (docs/f16.md); on any other
+target, wasm32 among them, whose C has neither, it is refused, with
+<code>f16.to_bits(x)</code>, a <code>u16</code>, to pass instead. A <code>@c</code> struct that holds
+one is refused by value, since C passes it in vector registers as well:
+it is passed through a pointer. In the variadic part of a C call, which
+C promotes to a <code>double</code>, it is refused with the <code>as f64</code> to write.
+<code>deox bind</code> binds <code>_Float16</code> as an <code>f16</code>, <code>__bf16</code> as a <code>bf16</code>, and
+ARM's <code>__fp16</code>, a storage format, as an <code>f16</code> in memory.
 A C library that must be called on the process's first thread, as
 SDL's video functions and AppKit must, is called inside
 <code>runtime.main_thread</code> (§6.2), where every call of the task is made from

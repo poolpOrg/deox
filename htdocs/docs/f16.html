@@ -34,7 +34,7 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>f16.md</b></nav>
 <main>
 <h1 id="f16-and-bf16-a-design-sketch"><a href="#f16-and-bf16-a-design-sketch">f16 and bf16: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Steps 1 to 3 of "How it
+<p>Status: a sketch, being built step by step. Steps 1 to 4 of "How it
 would be built" are done, and their <em>Done</em> paragraphs say what was
 built and how it is tested; the rest is not. One spelling differs from the text
 below: a float's bits are named on the type, <code>f16.to_bits(x)</code>, as
@@ -358,14 +358,46 @@ and by err/half.dx. The amd64 path was also run under Rosetta on
 darwin/amd64, and the C unit's integer conversions under
 <code>-DDX_HALF_PORTABLE</code>.</p>
 </li>
-<li>**The FFI and <code>deox bind</code>.** A 16-bit float by value in a <code>@c</code>
+<li>
+<p>**The FFI and <code>deox bind</code>.** A 16-bit float by value in a <code>@c</code>
 signature is <code>_Float16</code> or <code>__bf16</code> in the declaration the C backend
 writes, which the C ABIs of amd64 and arm64 pass in a vector
 register; refused for wasm32, whose C has neither. <code>deox bind</code> maps
 <code>_Float16</code>, <code>__fp16</code> (which ARM passes as a <code>float</code>) and <code>__bf16</code>.
 gdb and lldb print a <code>bf16</code>, which DWARF cannot tell from an <code>f16</code>,
 through internal/debugger. Test: an interop test calling C both
-ways; the debugger's tests print one of each.</li>
+ways; the debugger's tests print one of each.</p>
+<p><em>Done.</em> By value in a C signature, a 16-bit float is C's <code>_Float16</code>
+or <code>__bf16</code>: in a C function's declaration, a C function pointer
+type, a callback's trampoline and an <code>@export</code> function, under
+deox_core.h's <code>dx_cf16</code> and <code>dx_cbf16</code> (<code>DX_HALF_ABI</code>, where the C
+compiler has both, on amd64 and arm64). The program keeps its struct
+of two bytes, and the thunks that cross into C and back convert the
+bits there (internal/cgen/halfabi.go); the LLVM backend calls C
+through the same thunks. A C compiler without the types stops with
+an <code>#error</code> that says so. A library's header declares them as
+<code>_Float16</code> and <code>__bf16</code>. Refused, each with its fix: a 16-bit float
+by value on any target but amd64 and arm64; a <code>@c</code> struct holding
+one by value, which C passes in vector registers where the
+program's struct would go in integer ones, with the pointer to pass;
+and one in the variadic part of a C call, which C promotes, with
+<code>as f64</code>. <code>deox bind</code> binds <code>_Float16</code> as <code>f16</code>, <code>__bf16</code> as <code>bf16</code>,
+<code>__fp16</code> as <code>f16</code> (C never passes one by value), and leaves out a
+function taking or returning such a struct by value with the reason.
+gdb and lldb print both types as the source does, from their bits,
+for the C backend's struct and the LLVM backend's 16-bit float alike
+(<code>deox_half</code> in internal/debugger/deox_core.py), so a <code>bf16</code> is no
+longer read as an <code>f16</code>. Tested by <code>TestHalfFFI</code>, which links
+testdata/halfffi's main.dx with halves.c under both backends: each
+type passed and returned, nine of each past the argument registers,
+a callback C calls, and two <code>@export</code> functions C calls; the same
+pair was also built for darwin/amd64 under both backends and run
+under Rosetta. By <code>TestHalfInC</code>, the targets that refuse and those
+that do not, and err/half.dx; <code>TestHalfLibraryHeader</code>;
+<code>TestBindHalf</code>; and the debugger's tests, whose testdata/dbgtypes.dx
+now holds an <code>f16</code> and a <code>bf16</code>, under lldb on both backends here
+and gdb in CI, with the scripts' own checks of the decoding.</p>
+</li>
 <li><strong>Parsing.</strong> <code>strings.parse_f16</code>, <code>parse_bf16</code> and <code>parse_f32</code>,
 each rounding the decimal once into its type, which
 <code>strings.parse_float(s)? as f16</code> does not, and formatting that
