@@ -557,9 +557,22 @@ fn stage_error(s: Command, workdir: string, err: io.Error) -> Error {
             // posix_spawn says the same of a directory that is missing.
             let dir = if s.dir != "" { s.dir.copy() } else { workdir.copy() }
             if dir != "" && !os.exists(dir) { return Io(program: s.cmd.copy(), err: io.Error.data(f"no directory {dir}")) }
+            // So does the opening of a redirection's file.
+            for path in [stream_path(s.stdin), stream_path(s.stdout), stream_path(s.stderr)] {
+                if path != "" && !os.exists(path) { return Io(program: s.cmd.copy(), err: io.Error.data(f"cannot open {path}")) }
+            }
             return NotFound(program: s.cmd.copy())
         }
         _                 => return Io(program: s.cmd.copy(), err: err.copy())
+    }
+}
+
+// The file a stream names, or "".
+fn stream_path(s: Stream) -> string {
+    return match s {
+        File(path)   => path.copy()
+        Append(path) => path.copy()
+        _            => ""
     }
 }
 

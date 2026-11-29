@@ -1,0 +1,182 @@
+// Queries bound to their types: the SQL text with the struct that
+// gives its parameters and the struct each row fills, so a call cannot
+// pass the wrong ones, and a test can check all three against a
+// database the migrations built (docs/queries.md).
+//
+//   struct ByEmail { pub email: string }
+//
+//   let user_by_email = sql.query[ByEmail, User]("select user_id, name, email from users where email = :email")
+//
+//   let u = user_by_email.one(db, ByEmail{ email: "ada@example.com" })?
+//
+//   @test fn queries_fit_the_schema() -> Result[(), sql.Error] {
+//       let db = sqlite.open_memory()?
+//       sql.migrate(db, &schema)?
+//       sql.check_all(db, &[user_by_email.checker(), insert_user.checker()])?
+//       return Ok
+//   }
+//
+// The check reads names, not types: each parameter of the statement
+// is given by a field of P, each field of R reads a column the
+// statement returns, and no two of those columns have one name.
+
+@build(os != "none" && os != "wasi")
+
+/// What a Query runs on: a Conn, or a Tx.
+pub interface Db {
+    /// The statement for this text, prepared once and kept by the
+    /// connection.
+    fn statement(query: string) -> Result[Stmt, Error]
+}
+
+/// The statement for this text, prepared once and kept by the
+/// connection, as exec and query keep theirs.
+pub fn (c: Conn) statement(query: string) -> Result[Stmt, Error] {
+    return Ok(Stmt{ cached: c.state.statement(query)? })
+}
+
+/// statement, inside the transaction.
+pub fn (t: Tx) statement(query: string) -> Result[Stmt, Error] {
+    return Ok(Stmt{ cached: t.state.statement(query)? })
+}
+
+/// The parameters of a query that has none.
+pub struct NoParams { }
+
+/// The row of a query that returns none.
+pub struct NoRow { }
+
+/// A query whose parameters are the fields of P and whose rows are
+/// R. It holds its text and nothing else.
+pub struct Query[P: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]], R: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]] {
+    text: string
+}
+
+/// The query of this text, its parameters given by the fields of P,
+/// `:name` taking the field whose sql tag or own name is name, and its
+/// rows read into R.
+pub fn query[P: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]], R: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]](text: string) -> Query[P, R] {
+    return Query[P, R]{ text: text.copy() }
+}
+
+/// The text of the query.
+pub fn (q: Query[P, R]) text() -> string {
+    return q.text.copy()
+}
+
+/// The first row; an error of kind NoRows when there is none.
+pub fn (q: Query[P, R]) one(db: Db, p: P) -> Result[R, Error] {
+    let mut rows = q.rows(db, p)?
+    let r = rows.scan[R]()? or return Err(error(NoRows, "the query returned no row"))
+    return Ok(r)
+}
+
+/// The first row, or None when there is none.
+pub fn (q: Query[P, R]) optional(db: Db, p: P) -> Result[Option[R], Error] {
+    let mut rows = q.rows(db, p)?
+    return rows.scan[R]()
+}
+
+/// Every row.
+pub fn (q: Query[P, R]) all(db: Db, p: P) -> Result[List[R], Error] {
+    let mut rows = q.rows(db, p)?
+    return rows.scan_all[R]()
+}
+
+/// The rows, to be read one at a time with scan[R].
+pub fn (q: Query[P, R]) rows(db: Db, p: P) -> Result[Rows, Error] {
+    let st = db.statement(q.text)?
+    return st.query_struct(p)
+}
+
+/// Runs the query for its effect.
+pub fn (q: Query[P, R]) exec(db: Db, p: P) -> Result[ExecResult, Error] {
+    let st = db.statement(q.text)?
+    return st.exec_struct(p)
+}
+
+/// What check compares, without the types: the text, the names the
+/// fields of P give and the columns the fields of R read.
+pub struct Checker {
+    text: string
+    // The parameter each field of P names, by field.
+    params: List[(string, string)]
+    // The column each field of R reads, by field.
+    columns: List[(string, string)]
+}
+
+/// The check of the query, to run with others by check_all.
+pub fn (q: Query[P, R]) checker() -> Checker {
+    let mut params = List[(string, string)]()
+    for f in fields[P] { params.push((f.name.copy(), (f.tag("sql") or f.name).copy())) }
+    let mut columns = List[(string, string)]()
+    for f in fields[R] { columns.push((f.name.copy(), (f.tag("sql") or f.name).copy())) }
+    return Checker{ text: q.text.copy(), params: params, columns: columns }
+}
+
+/// Prepares the query on db and compares it with its types: each
+/// parameter is given by a field of P, each field of R reads a column
+/// it returns, and no two of those columns have one name. Every
+/// mismatch is a line of the error, which says what to change.
+pub fn (q: Query[P, R]) check(db: Db) -> Result[(), Error] {
+    return q.checker().run(db)
+}
+
+/// Runs the check on db.
+pub fn (c: Checker) run(db: Db) -> Result[(), Error] {
+    let st = match db.statement(c.text) {
+        Ok(st) => st
+        Err(e) => {
+            let mut failed = e
+            failed.text = f"{c.text}:\n    {failed.text}"
+            return Err(failed)
+        }
+    }
+    let mut kind = Kind.Arguments
+    let mut lines = List[string]()
+    let want = st.cached.stmt.param_count()
+    let mut given = List[bool].filled(want, false)
+    for (_, name) in c.params {
+        if let Some(at) = st.cached.stmt.param_index(name) {
+            if at < want { given[at] = true }
+        }
+    }
+    for i in 0..want {
+        if !given[i] { lines.push(f"parameter {i + 1} of the statement is given by no field of the parameters: write it as :field, naming a field, or tag the field with @tag(\"sql\", ...)") }
+    }
+    for (field, name) in c.columns {
+        let mut found = 0
+        for i in 0..st.cached.stmt.column_count() {
+            if strings.to_lower(st.cached.stmt.column_name(i)) == strings.to_lower(name) { found += 1 }
+        }
+        if found == 0 {
+            if lines.len() == 0 { kind = Kind.Column }
+            lines.push(f"the query returns no column {name}, which field {field} of the row reads: select it, or tag the field with the column's name")
+        } else if found > 1 {
+            if lines.len() == 0 { kind = Kind.Column }
+            lines.push(f"the query returns {found} columns named {name}, which field {field} of the row reads: give all but one another name with as")
+        }
+    }
+    if lines.len() == 0 { return Ok }
+    return Err(error(kind, f"{c.text}:\n    " + strings.join(lines, "\n    ")))
+}
+
+/// Runs every check on db and reports every failure, in one error: for
+/// the one test a program has for its queries.
+pub fn check_all(db: Db, checks: []Checker) -> Result[(), Error] {
+    let mut failures = List[string]()
+    let mut kind = Kind.Arguments
+    for c in checks {
+        match c.run(db) {
+            Ok(_)  => { }
+            Err(e) => {
+                if failures.len() == 0 { kind = e.kind }
+                failures.push(e.text.copy())
+            }
+        }
+    }
+    if failures.len() == 0 { return Ok }
+    let n = failures.len()
+    let what = if n == 1 { "1 query does" } else { f"{n} queries do" }
+    return Err(error(kind, f"{what} not fit the database:\n" + strings.join(failures, "\n")))
+}

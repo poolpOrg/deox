@@ -435,7 +435,7 @@ func (s *Server) inlayHints(doc *document, r Range) any {
 // stands: a literal, a struct literal, a conversion.
 func spellsType(x ast.Expr) bool {
 	switch x := x.(type) {
-	case *ast.BasicLit, *ast.FString, *ast.StructLit:
+	case *ast.BasicLit, *ast.FString, *ast.CmdLit, *ast.StructLit:
 		return true
 	case *ast.ArrayLit:
 		return x.Type != nil
@@ -801,6 +801,14 @@ func qualifiers(toks []token.Token, used map[string]bool, depth int) {
 		switch {
 		case t.Kind == token.IDENT && i+1 < len(toks) && toks[i+1].Kind == token.PERIOD && !(i > 0 && toks[i-1].Kind == token.PERIOD):
 			used[t.Lit] = true
+		case t.Kind == token.CMDSTRING && depth < 8:
+			// A command literal is a use of os/process, and its
+			// interpolations are code.
+			used["process"] = true
+			for _, part := range fstringParts(t.Lit) {
+				inner, _ := lexer.All([]byte(part))
+				qualifiers(inner, used, depth+1)
+			}
 		case t.Kind == token.FSTRING && depth < 8:
 			for _, part := range fstringParts(t.Lit) {
 				inner, _ := lexer.All([]byte(part))
@@ -914,13 +922,14 @@ var attributes = [][2]string{
 	{"deprecated", "@deprecated(\"use other\")"},
 	{"export", "@export(\"name\"): a function or a package-level value under a C symbol"},
 	{"inline", "inline every call"},
+	{"kernel", "a GPU kernel: run once an invocation by gpu.Device.run, its index first (docs/gpu.md)"},
 	{"noalloc", "nothing it reaches allocates or frees: checked through every call (docs/effects.md)"},
 	{"noblock", "nothing it reaches parks the task: checked through every call (docs/effects.md)"},
 	{"noinline", "never inline"},
 	{"nonexhaustive", "an enum that may gain variants: callers need a wildcard arm"},
-	{"nopanic", "nothing it reaches can panic (docs/effects.md; not checked yet)"},
+	{"nopanic", "nothing it reaches can panic, nor allocates: checked through every call (docs/effects.md)"},
 	{"packed", "a @c struct with every field at the next byte"},
-	{"realtime", "@noalloc, @nopanic and @noblock, and no count, lock or system call (docs/effects.md; not checked yet)"},
+	{"realtime", "@noalloc, @nopanic and @noblock, and no count, lock or system call: checked through every call (docs/effects.md)"},
 	{"section", "@section(\".text.boot\"): a function or a package-level value in that section"},
 	{"shareable", "a marker the type claims"},
 	{"test", "a test, run by deox test"},

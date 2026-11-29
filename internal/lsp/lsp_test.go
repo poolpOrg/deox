@@ -1127,3 +1127,53 @@ func TestBrokenFile(t *testing.T) {
 	}
 	c.finish()
 }
+
+// TestHoverUses checks that hovering a function says what it uses of
+// the world outside the program, its own or the standard library's,
+// and says nothing for one that uses nothing.
+func TestHoverUses(t *testing.T) {
+	const src = `import "os"
+
+fn home() -> string {
+    return match os.env("HOME") {
+        Some(h) => h
+        None => ""
+    }
+}
+
+fn main() {
+    let text = match os.read_file("notes.txt") {
+        Ok(s) => s
+        Err(_) => ""
+    }
+    print(f"{home()} {os.args().len()} {text}")
+}
+`
+	dir := write(t, map[string]string{"main.dx": src})
+	path := filepath.Join(dir, "main.dx")
+	c := start(t, stdRoot(t))
+	c.initialize()
+	c.open(path, src)
+	if ds := c.diagnostics(path); len(ds) != 0 {
+		t.Fatalf("the program does not check: %+v", ds)
+	}
+	for _, tc := range []struct {
+		marker string
+		want   string
+	}{
+		{"read_file", "Uses `fs`."},
+		{"home()", "Uses `env`."},
+		{"args", ""},
+	} {
+		var h *Hover
+		c.must("textDocument/hover", where(path, at(t, src, tc.marker, 0, 0)), &h)
+		if h == nil {
+			t.Fatalf("no hover at %q", tc.marker)
+		}
+		got := h.Contents.Value
+		if tc.want == "" && strings.Contains(got, "Uses") || tc.want != "" && !strings.Contains(got, tc.want) {
+			t.Errorf("hover at %q: %q, want %q", tc.marker, got, tc.want)
+		}
+	}
+	c.finish()
+}

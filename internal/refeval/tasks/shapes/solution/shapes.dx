@@ -1,0 +1,43 @@
+import "math"
+
+pub enum Shape {
+    Circle(r: f64)
+    Rect(w: f64, h: f64)
+    Triangle(a: f64, b: f64, c: f64)
+}
+
+let pi = 3.141592653589793
+
+pub fn area(s: Shape) -> f64 {
+    return match s {
+        Circle(r)         => pi * r * r
+        Rect(w, h)        => w * h
+        Triangle(a, b, c) => heron(a, b, c)
+    }
+}
+
+fn heron(a: f64, b: f64, c: f64) -> f64 {
+    let p = (a + b + c) / 2.0
+    return math.sqrt(p * (p - a) * (p - b) * (p - c))
+}
+
+pub fn perimeter(s: Shape) -> f64 {
+    return match s {
+        Circle(r)         => 2.0 * pi * r
+        Rect(w, h)        => 2.0 * (w + h)
+        Triangle(a, b, c) => a + b + c
+    }
+}
+
+pub fn largest(shapes: []Shape) -> Option[size] {
+    let mut best: Option[size] = None
+    let mut best_area = 0.0
+    for i in 0..shapes.len() {
+        let a = area(shapes[i])
+        if best.is_none() || a > best_area {
+            best = Some(i)
+            best_area = a
+        }
+    }
+    return best
+}

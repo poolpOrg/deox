@@ -83,10 +83,10 @@ func generateLLVMWith(info *checker.Info, tests bool, cov *coverPlan, debugFile 
 	if tests {
 		g.testErrs = map[*types.Func]string{}
 		for _, t := range info.Tests {
-			g.instance(t, nil)
-			if rn, ok := t.Sig.Result.(*types.Named); ok && rn.Origin() == g.resultType && len(rn.Args) == 2 {
-				g.testErrs[t] = g.testErrorText(rn.Args[1], "r.u.v_Err._0", "sb_")
-			}
+			g.queueTest(t)
+		}
+		for _, ct := range info.CtTests {
+			g.queueTest(ct.Func)
 		}
 		for _, b := range info.Benches {
 			g.instance(b, nil)

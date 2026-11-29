@@ -161,3 +161,226 @@ fn err_of(text: string) -> string {
     let msg = match t.join(early) { Ok(_) => "joined", Err(e) => e.message() }
     assert(msg == "business: calendars TARGET, 2026-01-01 to 2027-12-31, and OLD, 2020-01-01 to 2020-12-31, cover no day in common", msg)
 }
+
+fn must(r: Result[time.Day, CalendarError]) -> time.Day {
+    return match r { Ok(d) => d, Err(e) => panic(e.message()) }
+}
+
+@test fn each_roll() {
+    let t = target()
+    let rolls: [5]Roll = [Unadjusted, Following, ModifiedFollowing, Preceding, ModifiedPreceding]
+    // A business day does not move; Good Friday, a holiday before a
+    // weekend and Easter Monday, moves over all four.
+    let cases = [
+        ("2026-04-02", ["2026-04-02", "2026-04-02", "2026-04-02", "2026-04-02", "2026-04-02"]),
+        ("2026-04-03", ["2026-04-03", "2026-04-07", "2026-04-07", "2026-04-02", "2026-04-02"]),
+        ("2026-04-05", ["2026-04-05", "2026-04-07", "2026-04-07", "2026-04-02", "2026-04-02"]),
+        // A Saturday at a month's end: following leaves the month.
+        ("2026-10-31", ["2026-10-31", "2026-11-02", "2026-10-30", "2026-10-30", "2026-10-30"]),
+        // A Sunday at a month's start: preceding leaves the month.
+        ("2026-11-01", ["2026-11-01", "2026-11-02", "2026-11-02", "2026-10-30", "2026-11-02"]),
+        // Christmas, then a Saturday holiday and a Sunday, in December.
+        ("2026-12-25", ["2026-12-25", "2026-12-28", "2026-12-28", "2026-12-24", "2026-12-24"]),
+    ]
+    for (from, wants) in cases {
+        for i in 0..rolls.len() {
+            let got = must(t.adjust(day(from), rolls[i]))
+            assert(got == day(wants[i]), f"{from} roll {i}: {got}")
+        }
+    }
+}
+
+@test fn rolls_out_of_range() {
+    let t = target()
+    let msg = fn(r: Result[time.Day, CalendarError]) -> string => match r { Ok(d) => f"{d}", Err(e) => e.message() }
+    // 2027-12-31 is a Friday and covered; the Saturday after is not,
+    // and following it walks past the data.
+    let c = calendar("X", [0, 6], [day("2027-12-31")], day("2027-12-01"), day("2027-12-31")) or panic("made")
+    assert(msg(c.adjust(day("2027-12-31"), Following)) == "business: 2028-01-01 is past the data of calendar X, which ends 2027-12-31; load a calendar that covers 2028", msg(c.adjust(day("2027-12-31"), Following)))
+    assert(msg(c.adjust(day("2027-12-31"), ModifiedFollowing)) == "2027-12-30", "modified following stays in the month")
+    assert(msg(t.adjust(day("2028-01-03"), Unadjusted)) == "business: 2028-01-03 is past the data of calendar TARGET, which ends 2027-12-31; load a calendar that covers 2028", "even unadjusted asks")
+    assert(msg(t.add_business_days(day("2027-12-30"), 2)) == "business: 2028-01-01 is past the data of calendar TARGET, which ends 2027-12-31; load a calendar that covers 2028", msg(t.add_business_days(day("2027-12-30"), 2)))
+    assert(msg(t.add_business_days(day("2026-01-02"), -1)) == "business: 2025-12-31 is before the data of calendar TARGET, which starts 2026-01-01; load a calendar that covers 2025", msg(t.add_business_days(day("2026-01-02"), -1)))
+    let far = msg(t.add_business_days(day("2026-06-01"), 10000))
+    assert(far == "business: 2028-01-01 is past the data of calendar TARGET, which ends 2027-12-31; load a calendar that covers 2028", far)
+    let back = msg(t.add_business_days(day("2026-06-01"), -10000))
+    assert(back == "business: 2025-12-31 is before the data of calendar TARGET, which starts 2026-01-01; load a calendar that covers 2025", back)
+    let count = match t.business_days_between(day("2026-06-01"), day("2028-01-02")) { Ok(n) => f"{n}", Err(e) => e.message() }
+    assert(count == "business: 2028-01-01 is past the data of calendar TARGET, which ends 2027-12-31; load a calendar that covers 2028", count)
+    let to_end = t.business_days_between(day("2027-12-01"), day("2028-01-01")) or panic("the last day is counted, the one after it is not")
+    assert(to_end == 23, f"{to_end}")
+    let closed = msg(weekends([0, 1, 2, 3, 4, 5, 6]).adjust(day("2026-06-01"), Following))
+    assert(closed == "business: calendar mon tue wed thu fri sat sun has every day of the week in its weekend, so no day is a business day; take a day out of its weekend", closed)
+    let never = msg(weekends([0, 1, 2, 3, 4, 5, 6]).add_business_days(day("2026-06-01"), 3))
+    assert(never == closed, never)
+}
+
+@test fn t_plus_two() {
+    let t = target()
+    assert(must(t.add_business_days(day("2026-11-28"), 2)) == day("2026-12-01"), "a Saturday trade settles on the Tuesday")
+    assert(must(t.add_business_days(day("2026-04-02"), 2)) == day("2026-04-08"), "over Easter")
+    assert(must(t.add_business_days(day("2026-04-08"), -2)) == day("2026-04-02"), "and back")
+    assert(must(t.add_business_days(day("2026-04-04"), 0)) == day("2026-04-07"), "0 is following")
+    let n = t.business_days_between(day("2026-01-01"), day("2027-01-01")) or panic("a year")
+    assert(n == 256, f"2026 has {n} TARGET days")
+    let m = t.business_days_between(day("2027-01-01"), day("2026-01-01")) or panic("a year back")
+    assert(m == -257, f"back, 2027-01-01 is counted and 2026-01-01 not: {m}")
+}
+
+// The days of 2024 to 2029, closed on weekends and on runs of holidays;
+// and the business days counted one at a time.
+struct Walked {
+    cal: Calendar
+    first: time.Day
+    // before[i] is how many business days come before first + i.
+    before: List[size]
+    // The business days, in order.
+    open: List[time.Day]
+}
+
+fn walked(weekend: []int) -> Walked {
+    let first = day("2024-01-01")
+    let last = day("2029-12-31")
+    let mut hs = List[time.Day]()
+    for y in 2024..2030 {
+        for (m, d) in [
+            (1, 1),
+            (5, 1),
+            (5, 8),
+            (7, 14),
+            (12, 24),
+            (12, 25),
+            (12, 26),
+            (12, 27),
+            (12, 28),
+            (12, 31),
+        ] {
+            hs.push(time.day(y, m, d) or panic("a day"))
+        }
+    }
+    let cal = calendar("W", weekend, hs, first, last) or panic("made")
+    let mut before = List[size]()
+    let mut open = List[time.Day]()
+    let mut d = first
+    while d <= last {
+        before.push(open.len())
+        if (cal.is_business(d) or panic("covered")) { open.push(d) }
+        d = d.add_days(1)
+    }
+    before.push(open.len())
+    return Walked{ cal: cal, first: first, before: before, open: open }
+}
+
+@test fn arithmetic_against_a_walk() {
+    // Saturday and Sunday, and all but Monday and Friday, as bits of
+    // the weekdays.
+    for mask in [65, 93] {
+        let mut weekend = List[int]()
+        for b in 0..7 {
+            if mask & (1 << b) != 0 { weekend.push(b) }
+        }
+        let w = walked(weekend)
+        let mut d = day("2025-01-01")
+        while d <= day("2028-12-31") {
+            let i = d.days_since(w.first) as size
+            for n in -30..31 {
+                let want = if n > 0 { w.open[w.before[i + 1] + n as size - 1] } else if n < 0 { w.open[w.before[i] - (-n) as size] } else { w.open[w.before[i]] }
+                let got = must(w.cal.add_business_days(d, n))
+                if got != want { assert(false, f"{d} + {n}: {got}, not {want}") }
+                let e = d.add_days(n)
+                let count = w.cal.business_days_between(d, e) or panic("covered")
+                let j = e.days_since(w.first) as size
+                // From d to e, d counted; back from d to e, d counted.
+                let walk = if n >= 0 { w.before[j] as int - w.before[i] as int } else { w.before[j + 1] as int - w.before[i + 1] as int }
+                if count != walk { assert(false, f"{d} to {e}: {count}, not {walk}") }
+            }
+            d = d.add_days(1)
+        }
+        let all = w.cal.business_days_between(w.first, day("2029-12-31").add_days(1)) or panic("all")
+        assert(all == w.open.len() as int, "every day")
+    }
+}
+
+@test fn arithmetic_against_numpy() {
+    let mut cals = Map[string, Calendar]()
+    for text in [target_vectors_text.copy(), drawn_vectors_text.copy()] {
+        let c = parse(text) or panic("the vectors' calendar")
+        cals.insert(c.name(), c)
+    }
+    let mut cases = 0
+    for line in strings.lines(busday_vectors) {
+        let mut f = List[string]()
+        for w in strings.fields(line) { f.push(w.copy()) }
+        if f.len() != 5 { continue }
+        let c = cals[f[1]]
+        let a = day(f[2])
+        if f[0] == "o" {
+            let n = strings.parse_int(f[3]) or panic(line)
+            let got = must(c.add_business_days(a, n))
+            assert(got == day(f[4]), f"{line}: {got}")
+        } else {
+            let got = c.business_days_between(a, day(f[3])) or panic(line)
+            assert(f"{got}" == f[4], f"{line}: {got}")
+        }
+        cases += 1
+    }
+    assert(cases == 2400, f"{cases} cases")
+}
+
+@test fn easter_against_the_census_table() {
+    let mut n = 0
+    for s in strings.fields(census_easter) {
+        let want = day(s)
+        let got = easter(want.year())
+        if got != want { assert(false, f"{want.year()}: {got}, not {want}") }
+        assert(got.weekday() == 0, f"{got} is a Sunday")
+        n += 1
+    }
+    assert(n == 500, f"{n} years")
+}
+
+@test fn weekdays_of_a_month() {
+    let some = fn(o: Option[time.Day]) -> string => match o { Some(d) => f"{d}", None => "none" }
+    assert(some(nth_weekday(2026, 5, 1, 1)) == "2026-05-04", "the first Monday of May")
+    assert(some(nth_weekday(2026, 11, 4, 4)) == "2026-11-26", "the fourth Thursday of November")
+    assert(some(nth_weekday(2026, 1, 4, 1)) == "2026-01-01", "a month that starts on the day")
+    assert(some(nth_weekday(2026, 1, 4, 5)) == "2026-01-29", "a fifth Thursday")
+    assert(some(nth_weekday(2026, 2, 1, 5)) == "none", "February 2026 has four Mondays")
+    assert(some(nth_weekday(2026, 5, 1, 0)) == "none" && some(nth_weekday(2026, 5, 1, 6)) == "none", "n is 1 to 5")
+    assert(some(nth_weekday(2026, 13, 1, 1)) == "none" && some(nth_weekday(2026, 5, 7, 1)) == "none", "month and weekday")
+    assert(some(last_weekday(2026, 5, 1)) == "2026-05-25", "the last Monday of May")
+    assert(some(last_weekday(2026, 1, 6)) == "2026-01-31", "a month that ends on the day")
+    assert(some(last_weekday(2024, 2, 4)) == "2024-02-29", "a leap day")
+    assert(some(last_weekday(2026, 0, 1)) == "none" && some(last_weekday(2026, 5, -1)) == "none", "out of range")
+    for y in 2024..2028 {
+        for m in 1..13 {
+            for w in 0..7 {
+                let last = last_weekday(y, m, w) or panic("a last day")
+                let fourth = nth_weekday(y, m, w, 4) or panic("a fourth day")
+                let fifth = nth_weekday(y, m, w, 5)
+                assert(last.weekday() == w && last.month() == m && last.add_days(7).month() != m, f"{last}")
+                assert(match fifth { Some(d) => d == last, None => fourth == last }, f"{y}-{m} {w}")
+            }
+        }
+    }
+}
+
+@test fn observances() {
+    let sat = day("2027-12-25")
+    let sun = day("2022-12-25")
+    let mon = day("2028-12-25")
+    let cases: [3]Observance = [NextMonday, NearestWeekday, SundayToMonday]
+    let wants = [
+        ["2027-12-27", "2022-12-26", "2028-12-25"],
+        ["2027-12-24", "2022-12-26", "2028-12-25"],
+        ["2027-12-25", "2022-12-26", "2028-12-25"],
+    ]
+    for i in 0..cases.len() {
+        let got = [observed(sat, cases[i]), observed(sun, cases[i]), observed(mon, cases[i])]
+        for j in 0..got.len() {
+            assert(got[j] == day(wants[i][j]), f"rule {i}, day {j}: {got[j]}")
+        }
+    }
+    let boxing = observed(sat, NextMonday).add_days(1)
+    assert(boxing == day("2027-12-28"), "Boxing Day after a Christmas moved to Monday")
+}

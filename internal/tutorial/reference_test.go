@@ -10,6 +10,7 @@ import (
 
 	"github.com/poolpOrg/deox/internal/checker"
 	"github.com/poolpOrg/deox/internal/doc"
+	"github.com/poolpOrg/deox/internal/target"
 	"github.com/poolpOrg/deox/internal/token"
 )
 
@@ -115,7 +116,7 @@ func regenerateLibrary(page string) (out string, markers int, stale, problems []
 		markers++
 		sub := libraryBlock.FindStringSubmatch(m)
 		pkg, names, shown := sub[1], strings.Fields(sub[2]), sub[3]
-		p, err := doc.Build(filepath.Join("../../std", filepath.FromSlash(pkg)), doc.Options{ImportPath: pkg})
+		p, err := doc.Build(filepath.Join("../../std", filepath.FromSlash(pkg)), doc.Options{ImportPath: pkg, StdRoot: "../../std", Target: target.Target{OS: "linux", Arch: "amd64"}})
 		if err != nil {
 			problems = append(problems, fmt.Sprintf("std %s: %v", pkg, err))
 			return m

@@ -1,10 +1,10 @@
 # Checked effects: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 to 3 of "How it
+Status: a sketch, being built step by step. Steps 1 to 4 of "How it
 would be built", the attributes with the inference of `@noblock`,
-`@noalloc` and `@nopanic`, are done, and their *Done* paragraphs say
-what was built and how it is tested; steps 4 to 9 are not built, and
-`@realtime` is refused with the step that will check it. It is
+`@noalloc`, `@nopanic` and `@realtime`, are done, and their *Done*
+paragraphs say what was built and how it is tested; steps 5 to 9 are
+not built. It is
 written to find out whether a function can promise not to allocate,
 not to panic, not to block, or all three and more, and have the
 checker hold it to that through every call it makes, including the
@@ -487,6 +487,29 @@ Each step stands alone, with its own test:
 4. **`@realtime`.** Count traffic on shareable types, locks, system
    calls. Test: `TestEffects`; `Biquad` above accepted, and refused
    once it copies a string.
+
+   *Done.* `@realtime` is the fourth effect of `effects.go`, and
+   implies the three others: every source that breaks one breaks it,
+   and a declaration that says `@realtime` keeps all four, so what it
+   reaches is in `Info.NoPanicCalls` and goes without a stack check.
+   What it adds is little, because the others already refuse most of
+   it. Count traffic is the `copy()` of a value that holds a count,
+   named as moving one ahead of the allocation `@noalloc` names; every
+   release is already refused, and the counts of borrows are elided
+   (§2.9). Locks are a `select` with a `default` arm, which keeps
+   `@noblock` and takes each channel's lock, and every builtin not
+   declared `@realtime`, `Mutex`'s among them. System calls are
+   builtins too, and none that makes one is declared `@realtime`, so
+   `print` and `time.sleep` are refused as undeclared. Declared
+   `@realtime`: the prelude builtins and std/math's that are
+   `@nopanic`, std/atomic's operations, and `sync.AtomicInt`'s `load`,
+   `store`, `add` and `compare_swap`, so an atomic is how a callback
+   talks to the rest. Loops are not refused: bounded time is still an
+   open question. Tested by `internal/checker/testdata/err/realtime.dx`,
+   whose errors `TestErrors` checks: the Biquad accepted, the same
+   filter refused once it copies a string, an atomic accepted, a
+   select, a `Mutex`, `print`, `time.sleep` and an overflow refused;
+   `TestEffectsRealtime` reads the inferred effects and the reach.
 5. **The sanitizer mode.** `deox test -effects`, in internal/testrun,
    the runtime and both backends. Test: the standard library's tests
    pass under it in both; a builtin wrongly declared `@noalloc` in a

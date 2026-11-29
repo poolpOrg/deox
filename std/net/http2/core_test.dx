@@ -172,6 +172,30 @@ fn feed_and_serve(r: mut Rig, wire: string) -> string {
         Some(_) => panic("an HTTP/2 connection was handed over")
         None    => { }
     }
+    r.c.feed(get(&r, 15, "/"))
+    discard r.c.ready.pop_front()
+    // A streaming response: its head, then each piece given once the
+    // one before is out, then the end.
+    let mut fed = http.streaming(200, "text/plain", Never{})
+    fed.trailers.set("X-Done", "yes")
+    r.c.respond(15, fed)
+    let head = said(&r)
+    assert(strings.starts_with(head, "HEADERS(15)[:status=200,content-type=text/plain") && !strings.contains(head, "content-length") && !strings.contains(head, "+END"), head)
+    assert((r.c.hungry.pop_front() or 0) == 15, "the first piece may be made")
+    assert(r.c.give(15, "more"), "a piece")
+    assert(said(&r) == "DATA(15,4)", "a piece is a DATA frame")
+    assert((r.c.hungry.pop_front() or 0) == 15, "and the next may be made")
+    assert(r.c.give(15, "") && (r.c.hungry.pop_front() or 0) == 15, "an empty piece sends nothing")
+    r.c.finish_feed(15, false)
+    assert(said(&r) == "HEADERS(15)[x-done=yes]+END", "the trailers end it")
+    assert(!r.c.give(15, "late"), "the stream is over")
+}
+
+// A producer of a body without end.
+struct Never : http.Producer { }
+
+fn (n: mut Never) next(stop: chan ()) -> Result[Option[string], http.Error] {
+    return Ok(Some("more"))
 }
 
 // How the server answers a request made of these fields: a response,

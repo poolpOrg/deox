@@ -1,0 +1,90 @@
+// @wire structs (docs/layout.md): fields with no byte form, a word
+// whose order nothing says, byte orders that say nothing, sizes and
+// offsets that disagree with the byte form, and the derived names
+// taken.
+@bits(u16) struct Flags {
+    a: u15
+    b: bool
+}
+
+@bits(u128) struct Wide {
+    lo: u64
+    hi: u64
+}
+
+@wire(be) struct Kinds {
+    ok: u8
+    flag: bool                                      // ERROR "field flag of the @wire struct Kinds is bool, whose byte read from the wire could be neither 0 nor 1: write u8, and compare it with 0"
+    n: int                                          // ERROR "field n of the @wire struct Kinds is int, an ordinary number and never a format's field: write i64, or the width the format gives, such as i32"
+    len: size                                       // ERROR "field len of the @wire struct Kinds is size, an ordinary number and never a format's field: write u64, or the width the format gives, such as u32"
+    name: string                                    // ERROR "field name of the @wire struct Kinds is string, which owns memory, and a byte form holds only bits: a field of a @wire struct is a fixed-width integer (u8 to u64, i8 to i64), f32 or f64, a @bits struct, another @wire struct, or an array of these"
+    big: u128                                       // ERROR "field big of the @wire struct Kinds is u128, and a word of a format is at most 64 bits: write two u64 fields, or [16]u8"
+    w: Wide                                         // ERROR "field w of the @wire struct Kinds is Wide, a @bits(u128) struct, and a word of a format is at most 64 bits: split it into two @bits(u64) fields"
+    t: (u8, u8)                                     // ERROR "field t of the @wire struct Kinds is (u8, u8): a field of a @wire struct is a fixed-width integer (u8 to u64, i8 to i64), f32 or f64, a @bits struct, another @wire struct, or an array of these"
+    xs: [2]bool                                     // ERROR "field xs of the @wire struct Kinds is [2]bool, whose byte read from the wire could be neither 0 nor 1: write u8, and compare it with 0"
+}
+
+@wire struct NoOrder {
+    tag: u8
+    len: u16                                        // ERROR "field len of NoOrder is u16, 2 bytes in an order the struct does not say: write @wire(be) or @wire(le) struct NoOrder, or @be or @le before the field"
+    @le n: u32
+    flags: Flags                                    // ERROR "field flags of NoOrder is Flags, 2 bytes in an order the struct does not say"
+    xs: [3]u8
+    ws: [2]u16                                      // ERROR "field ws of NoOrder is [2]u16, 2 bytes in an order the struct does not say"
+}
+
+@wire(le) struct Orders {
+    @be a: u8                                       // ERROR "field a is u8, whose bytes have no order; remove @be"
+    @be @le b: u16                                  // ERROR "field b is said to be both @be and @le; keep one"
+    @le inner: NoOrder                              // ERROR "field inner is the @wire struct NoOrder, whose fields have the order it declares; remove @le"
+}
+
+@wire(be) @size(20) struct Header {                 // ERROR "Header is 24 bytes on the wire, and @size(20) says 20; its fields are at kind 0, len 2, seq 4, src 8, dst 12, options 16, crc 20: remove the field that does not belong or correct @size"
+    kind: u16
+    len: u16
+    seq: u32
+    src: [4]u8
+    @offset(16) dst: [4]u8                          // ERROR "field dst of Header is at byte 12 on the wire, and @offset(16) says 16"
+    options: [4]u8
+    crc: u32
+}
+
+@wire(middle) struct BadOrder {                     // ERROR "@wire takes the byte order of the struct's fields: @wire(be), @wire(le), or @wire alone when every field is a byte wide"
+    a: u8
+}
+
+@wire(be) @c struct WithC {                         // ERROR "@c says nothing of a @wire struct, whose byte form is its fields one after the other with no padding, and which is an ordinary struct in memory; remove @c"
+    a: u8
+}
+
+@wire(be) struct Generic[T] {                       // ERROR "a @wire struct cannot be generic: its byte form is decided where it is declared; remove [T]"
+    a: u8
+}
+
+@wire(be) struct Gap {
+    a: u8
+    _: [3]u8                                        // ERROR "a field of a @wire struct is named, a gap too: write reserved: [n]u8 for bytes the format reserves"
+}
+
+struct Plain {
+    @be a: u16                                      // ERROR "@be orders the bytes of a field of a @wire struct, and Plain is not one: write @wire(be) struct Plain, or remove it"
+}
+
+@wire(be) struct Taken {
+    a: u8
+}
+
+fn Taken.get(xs: []u8) -> u8 {                      // ERROR "Taken is a @wire struct, and Taken.get, Taken.read, put and push are derived for it; name this function otherwise"
+    return xs[0]
+}
+
+fn (t: Taken) push(x: u8) {                         // ERROR "Taken is a @wire struct, and Taken.get, Taken.read, put and push are derived for it; name this function otherwise"
+}
+
+fn main() {
+    let t = Taken{ a: 1 }
+    let xs = [2]u8{}
+    let _ = Taken.get(xs[..])                       // ERROR "Taken.get"
+    t.put(&xs[..], 0)                               // ERROR "xs"
+    let n: u8 = Taken.wire_size                     // ERROR "size"
+}

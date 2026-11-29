@@ -40,6 +40,9 @@ BENCHES = {
     "strings": (["2000000"], True),
     "dispatch": (["1000000"], True),
     "tasks": ([], False),  # prints its own timings
+    # docs/tensors.md, step 4: std/tensor's f32 kernel, the loop it
+    # replaced, and C's; deoxlang and C only, each printing its timings.
+    "matmul": (["512"], False),
     # A Lisp interpreter (examples/lisp.dx), deoxlang only: over counted
     # boxes and over arenas.
     "lisp": (["25"], True),

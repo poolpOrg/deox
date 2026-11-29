@@ -196,17 +196,18 @@ modes the runtime:
 
 ### The targets
 
-Two new environments of systems that are already there, spelt as
-`linux-musl` is (SPEC §10): the environment is in the triple, the
-sysroot and the objects, so it is in the target's name and in every
-cache key, and it is not in file selection.
+New systems, as Go has them, each implying the one it runs on:
+`android` is `linux` too, `ios` is `darwin`, and `iossimulator` is
+`ios` and so `darwin` (decided on #84; see "Open questions"). The
+system is in the triple, the sysroot and the objects, so it is in the
+target's name and in every cache key.
 
 | Target | Triple | Toolchain |
 |---|---|---|
-| `linux-android/arm64` | `aarch64-linux-android29` | the NDK's clang, from `$ANDROID_NDK_HOME` |
-| `linux-android/amd64` | `x86_64-linux-android29` | the same, for the emulator |
-| `darwin-ios/arm64` | `arm64-apple-ios15.0` | `xcrun --sdk iphoneos clang` |
-| `darwin-iossim/arm64` | `arm64-apple-ios15.0-simulator` | `xcrun --sdk iphonesimulator clang` |
+| `android/arm64` | `aarch64-linux-android29` | the NDK's clang, from `$ANDROID_NDK_HOME` |
+| `android/amd64` | `x86_64-linux-android29` | the same, for the emulator |
+| `ios/arm64` | `arm64-apple-ios15.0` | `xcrun --sdk iphoneos clang` |
+| `iossimulator/arm64` | `arm64-apple-ios15.0-simulator` | `xcrun --sdk iphonesimulator clang` |
 
 Android is Linux with bionic: epoll, `/proc` and the system calls of
 `std/os/*_linux.dx` are the same, and what differs is the C library's,
@@ -236,9 +237,9 @@ the path to set), no Xcode or no iOS SDK (`xcode-select --install` is
 not enough: the Command Line Tools have no iOS SDK). `zig cc` is not
 used for these, since zig carries neither SDK.
 
-`deox test -target linux-android/amd64` runs the test binary in a
+`deox test -target android/amd64` runs the test binary in a
 running emulator through `adb push` and `adb shell`, as Go's
-`go_android_exec` does, and `deox test -target darwin-iossim/arm64`
+`go_android_exec` does, and `deox test -target iossimulator/arm64`
 through `xcrun simctl spawn booted`. Every other test of a target that
 does not run here stays refused.
 
@@ -290,11 +291,11 @@ should carry (strings, lists, errors, callbacks).
 
 ## Alternatives not taken
 
-- **New systems `android` and `ios`, as Go has, implying `linux` and
-  `darwin`.** The same file selection by another road, but a system that
-  implies another is a rule §8.5 does not have, and it would let
-  `@build(os == "linux")` be false on a Linux kernel. The environment
-  spelling exists already, for musl.
+- **`linux-android` and `darwin-ios`, spelt as `linux-musl` is.** The
+  same file selection by another road, but the part after the hyphen
+  has meant the C library until now, and iOS is not a C library of
+  macOS. Proposed in the first version of this sketch; Go's spelling,
+  a system that implies another, was chosen instead.
 - **New systems that do not imply the others, as Rust has.** Every
   `_linux` file of std would need an `_android` twin or a condition,
   for no difference in what they do.
@@ -406,13 +407,77 @@ Each step stands alone, with its own test:
    header. Test: a C host that `dlopen`s `libgreet.so` (`.dylib` on
    macOS) and calls the exports of step 1; two libraries built from
    different packages loaded into one host, each with its own runtime.
-4. **`linux-android/arm64` and `linux-android/amd64`.** The target, the
+
+   *Done.* `deox build -buildmode=c-shared` writes `libNAME.so`, or
+   `libNAME.dylib` on Darwin, and the header of step 1, less the
+   comment on what to link with. Its objects are those of a static
+   library, compiled with `-DDX_LIB=1`, and on ELF always with
+   `-fPIC`, hardened or not (Darwin's code always is): a hardened
+   static library already had it, so the two share their objects in
+   the cache, and a shared library built with `-hardening=off` has
+   objects of its own. `writeShared` (`cmd/deox/libcmd.go`) links them
+   with `-shared` and a soname, or `-dynamiclib` and an
+   `@rpath/` install name, and with the hardening of a program's link
+   but `-pie`. What it makes visible is the exports and nothing else,
+   a version script on ELF and an exported symbols list on Darwin
+   (`cgen.LibraryExports`): without it, a second library loaded with
+   `RTLD_GLOBAL` would have its runtime's calls bound to the first
+   one's, and its initialiser never run. A C function the library
+   declares and does not define is the host's, found when it is
+   loaded, on ELF by default and on Darwin with `-undefined
+   dynamic_lookup`. A DLL is not built: `-target windows/...` is
+   refused, with `c-archive` as the way. Tested by `TestCShared` in
+   `cmd/deox/cshared_test.go`, under both backends: the host of step 1
+   linked against `libgreet` runs as it does with the archive, and
+   `testdata/cshared/host.c` `dlopen`s `libgreet` and
+   `testdata/cshared/tally`, another package with an initialiser and an
+   export that parks, calls both from its main thread and four of its
+   own, and finds no runtime symbol in either; `TestCSharedRefused`
+   checks the refusals.
+4. **`android/arm64` and `android/amd64`.** The target, the
    NDK toolchain and its preflight, the runtime's bionic corners,
    `deox test` through adb. Test: the selection and toolchain tables
    of `cmd/deox/target_test.go`; every example cross-built where the
    NDK is installed; in CI, std's tests and the examples' selftests run
    in an x86-64 emulator.
-5. **`darwin-ios/arm64` and `darwin-iossim/arm64`.** The targets, the
+
+   *Done.* `android` is a system of `internal/target`, paired with
+   `amd64` and `arm64`, and `Implies` makes it `linux` as well:
+   `Target.IsOS` is what file selection and `@build` ask
+   (`internal/checker/module.go`), so every `_linux` file of std builds
+   for it unchanged and `deox check -target android/arm64` says of each
+   package of std what it says for `linux/arm64`. The triple is
+   `ARCH-linux-android29`, `target.AndroidAPI` fixed. The driver builds
+   with the NDK's clang (`ndkClang`, `cmd/deox/target.go`), which links
+   with lld by itself, archives with the NDK's `llvm-ar`, and its
+   preflight refuses a build with no `$ANDROID_NDK_HOME`, saying where
+   an NDK is installed, and checks that the headers are Bionic's at API
+   29. What Bionic does not have at 29 is the runtime's, under
+   `__ANDROID__`: the chdir action of `posix_spawn` is API 34, so a
+   child given a directory fails to spawn with `ENOTSUP` rather than
+   run in this process's (the error was dropped before, on every
+   system); a panic's message is written to liblog too
+   (`dx_panic_log`, and `-llog` in `LDFlags`). `system_temp_dir` is
+   `/data/local/tmp` there (`std/os/tempdir_android.dx`) rather than a
+   question to the runtime. `getrandom`, `getauxval` and `dladdr` are
+   below 29, and an amd64 build keeps frame pointers for the trace, as
+   on every x86-64 system without glibc. `deox test -target
+   android/ARCH` builds the tests with the NDK and runs each through
+   adb (`internal/testrun/android.go`) in a copy of the package's
+   directory under `/data/local/tmp`, with a `$TMPDIR` of its own;
+   `scripts/adb-run.sh` runs a program so for `scripts/selftests.sh`.
+   Tested by `TestTriples`, `TestSelectToolchain` and `TestTargetErrors`
+   in `cmd/deox/target_test.go`, `TestFileSelectionMatrix` and
+   `TestBuildConditionMatrix` in `internal/checker/target_test.go`,
+   `TestAndroidWithoutNDK`, and `TestAndroidExamples`
+   (`cmd/deox/android_test.go`), which builds every example for both
+   targets and `testdata/carchive/greet` as a shared and a static
+   library, and checks each file's machine and loader. The `android`
+   job of `ci.yml` runs that test with the runner's NDK, starts an
+   x86-64 emulator of API 29 from its SDK, and runs std's tests and the
+   examples' selftests there (`scripts/test.sh ci-job android`); it
+   reports without failing the workflow until it has been seen to pass.
+5. **`ios/arm64` and `iossimulator/arm64`.** The targets, the
    `xcrun` toolchain and its preflight, the runtime's iOS corners,
    `deox test` through `simctl`. Test: the tables of step 4; on the
    macOS runner, std's tests and the examples' selftests run in a
@@ -423,15 +488,18 @@ Each step stands alone, with its own test:
 
 ## Open questions
 
-- **Target names.** `linux-android` and `darwin-ios`/`darwin-iossim`
-  follow `linux-musl`, but the part after the hyphen has meant "the C
-  library" until now. The alternatives are above; this blocks step 4.
-- **Minimum versions.** Android API 29 (Android 10) is the first with
-  ELF thread-local storage, which the runtime's `__thread` variables
-  want in a shared library; below it the NDK emulates them, more
-  slowly. iOS 15 covers every device Apple still updates. Both are a
-  number in the triple, and a flag (`-android-api`, `-ios-version`)
-  could lower them. This blocks steps 4 and 5.
+- **Target names.** *Settled on #84:* Go's, `android/ARCH` and
+  `ios/ARCH`, new systems that imply `linux` and `darwin` for file
+  selection and `@build`, rather than `linux-android` and `darwin-ios`
+  after `linux-musl`, whose hyphen has meant the C library. The
+  simulator is `iossimulator/arm64`, a system that implies `ios`:
+  Go has no system of its own for it and tells it apart by the SDK,
+  but here the SDK is in the target's name, as it is in the triple.
+- **Minimum versions.** *Settled on #84:* fixed, Android API 29
+  (Android 10, the first with ELF thread-local storage, which the
+  runtime's `__thread` variables want in a shared library; below it
+  the NDK emulates them, more slowly) and iOS 15, which covers every
+  device Apple still updates. No flag lowers them.
 - **Running a parking call on the calling thread.** A task bound to a
   thread, whose park waits on the thread's semaphore and whose waker
   signals it, would remove the hand-off, as Go's `needm` does, at the

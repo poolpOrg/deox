@@ -18,16 +18,9 @@ extern uintptr_t dx_stack_limit;
 extern unsigned char boot_stack[];
 
 #if defined(__x86_64__)
-void port_out8(unsigned short port, unsigned char v) { __asm__ volatile("outb %0, %1" : : "a"(v), "Nd"(port)); }
-unsigned char port_in8(unsigned short port) {
-	unsigned char v;
-	__asm__ volatile("inb %1, %0" : "=a"(v) : "Nd"(port));
-	return v;
-}
-
 /* qemu's isa-debug-exit at 0xf4: qemu exits with (code << 1) | 1. */
 __attribute__((noreturn)) static void quit(int code) {
-	port_out8(0xf4, (unsigned char)code);
+	__asm__ volatile("outb %0, $0xf4" : : "a"((unsigned char)code));
 	for (;;) __asm__ volatile("cli; hlt");
 }
 #elif defined(__aarch64__)
@@ -40,6 +33,13 @@ __attribute__((noreturn)) static void quit(int code) {
 	register u64 x1 __asm__("x1") = (u64)block;
 	__asm__ volatile("hlt #0xf000" : : "r"(x0), "r"(x1) : "memory");
 	for (;;) __asm__ volatile("wfe");
+}
+#elif defined(__riscv)
+/* The virt machine's SiFive test device: a failure ends qemu with the
+ * code in the upper half, a pass with 0. */
+__attribute__((noreturn)) static void quit(int code) {
+	*(volatile u32 *)0x100000 = code == 0 ? 0x5555 : ((u32)code << 16) | 0x3333;
+	for (;;) __asm__ volatile("wfi");
 }
 #endif
 
@@ -105,14 +105,19 @@ __attribute__((noreturn)) void host_main(u32 magic, u32 info) {
 	dx_stack_limit = (uintptr_t)boot_stack;
 	uart_init();
 	find_initrd(magic, info);
-#elif defined(__aarch64__)
-/* qemu's generic loader puts the initrd at 0x44000000, after its
- * length as eight little-endian bytes. */
+#else
+/* qemu's generic loader puts the initrd at INITRD, 64 MiB into RAM,
+ * after its length as eight little-endian bytes. */
+#if defined(__aarch64__)
+#define INITRD 0x44000000
+#else
+#define INITRD 0x84000000
+#endif
 __attribute__((noreturn)) void host_main(void) {
 	dx_stack_limit = (uintptr_t)boot_stack;
 	uart_init();
-	initrd_len = *(volatile u64 *)0x44000000;
-	initrd_base = 0x44000008;
+	initrd_len = *(volatile u64 *)INITRD;
+	initrd_base = INITRD + 8;
 #endif
 	if (initrd_len == 0) {
 		out("host: no initrd\n", 16);

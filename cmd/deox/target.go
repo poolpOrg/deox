@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/poolpOrg/deox/internal/target"
@@ -17,11 +18,25 @@ import (
 type toolEnv struct {
 	getenv   func(string) string
 	lookPath func(string) (string, error)
+	// musl reports whether this machine's C library is musl, which
+	// zig is then told to build for; nil is no.
+	musl func() bool
 }
 
 // hostEnv reads the real environment.
 func hostEnv() toolEnv {
-	return toolEnv{getenv: os.Getenv, lookPath: exec.LookPath}
+	return toolEnv{getenv: os.Getenv, lookPath: exec.LookPath, musl: muslHost}
+}
+
+// muslHost reports whether this machine runs on musl: whether musl's
+// dynamic loader is where it always is. It is asked only when there is
+// no C compiler to ask.
+func muslHost() bool {
+	if target.Host().OS != "linux" {
+		return false
+	}
+	m, _ := filepath.Glob("/lib/ld-musl-*.so.1")
+	return len(m) > 0
 }
 
 // has reports whether a program is on PATH.
@@ -38,7 +53,8 @@ type toolchain struct {
 	cross bool
 	// kind says how the compiler was chosen: "native", "cc" ($CC taken
 	// as a cross compiler for the target), "mingw" (the mingw-w64 gcc
-	// for a Windows target), "clang" or "zig".
+	// for a Windows target), "ndk" (the Android NDK's clang), "clang"
+	// or "zig" (for this machine too, when it has no C compiler).
 	kind string
 	// cc is the compiler and the arguments that make it build for the
 	// target; they lead every compile and the link.
@@ -47,7 +63,14 @@ type toolchain struct {
 	ir []string
 	// link is added to the link alone.
 	link []string
+	// noCC is set for this machine when there is neither a C compiler
+	// nor zig: the preflight then says how to get one.
+	noCC bool
 }
+
+// noCCError is the build's error when this machine has no C compiler
+// and no zig.
+var noCCError = errors.New("cannot build: no C compiler: cc is not on PATH and $CC is not set. Install one (Debian and Ubuntu: apt install gcc libc6-dev; Fedora: dnf install gcc; Alpine: apk add build-base; macOS: xcode-select --install), or install zig (https://ziglang.org/download/), which deox uses when there is no cc; or build on another machine with deox build -target linux-musl/amd64 and copy the executable here")
 
 // targetFromEnv is the default target: the host, or what $DEOX_OS and
 // $DEOX_ARCH name, each standing for the host's when unset.
@@ -72,7 +95,10 @@ func targetFromEnv(getenv func(string) string) (target.Target, error) {
 
 // selectToolchain chooses the C compiler for t.
 //
-// For this machine it is $CC, else cc, as it always was. For another
+// For this machine it is $CC, else cc, else `zig cc -target` this
+// machine's triple when zig is on PATH and no sysroot was given, so that
+// a machine with zig and no compiler builds; with none of them the
+// preflight fails and says how to get one. For another
 // target: $CC when set, which gets --target only if it is a clang (a
 // cross gcc such as aarch64-linux-gnu-gcc is its target already); else
 // `zig cc -target` when zig is on PATH and no sysroot was given, because
@@ -86,6 +112,9 @@ func targetFromEnv(getenv func(string) string) (target.Target, error) {
 // LLVM-MinGW all provide one), since there is no cc there; for Windows
 // from another system the cross gcc (x86_64-w64-mingw32-gcc) when it is
 // installed, before zig and clang.
+//
+// Android is built with the NDK's clang, from $ANDROID_NDK_HOME, which
+// carries the target's sysroot; zig carries none.
 func selectToolchain(t target.Target, sysroot string, e toolEnv) toolchain {
 	t = t.Resolve()
 	clang := e.getenv("DEOX_CLANG")
@@ -95,9 +124,22 @@ func selectToolchain(t target.Target, sysroot string, e toolEnv) toolchain {
 	tc := toolchain{target: t, cross: !t.IsHost(), kind: "native"}
 	userCC := e.getenv("CC")
 	if !tc.cross {
-		tc.cc = []string{target.HostCC(e.has)}
+		hostCC := target.HostCC(e.has)
+		tc.cc = []string{hostCC}
 		if userCC != "" {
 			tc.cc = []string{userCC}
+		} else if !e.has(hostCC) {
+			zt := t
+			if e.musl != nil && e.musl() {
+				zt.Libc = "musl"
+			}
+			if z := zt.ZigTriple(); sysroot == "" && z != "" && e.has("zig") {
+				tc.kind = "zig"
+				tc.cc = []string{"zig", "cc", "-target", z}
+				tc.ir = tc.cc
+				return tc
+			}
+			tc.noCC = true
 		}
 		tc.ir = []string{clang}
 		if sysroot != "" {
@@ -128,6 +170,10 @@ func selectToolchain(t target.Target, sysroot string, e toolEnv) toolchain {
 		} else if sysroot != "" {
 			tc.cc = append(tc.cc, "--sysroot="+sysroot)
 		}
+	case t.OS == "android":
+		tc.kind = "ndk"
+		tc.cc = clangFor(ndkClang(e))
+		tc.ir = tc.cc
 	case t.OS == "windows" && sysroot == "" && e.has(t.Triple()+"-gcc"):
 		tc.kind = "mingw"
 		tc.cc = []string{t.Triple() + "-gcc"}
@@ -141,6 +187,23 @@ func selectToolchain(t target.Target, sysroot string, e toolEnv) toolchain {
 		tc.link = lldFor(t, e)
 	}
 	return tc
+}
+
+// ndkClang is the clang of the NDK at $ANDROID_NDK_HOME, which links
+// with lld by itself; "" when the variable is not set, which the
+// preflight reports.
+func ndkClang(e toolEnv) string {
+	ndk := e.getenv("ANDROID_NDK_HOME")
+	if ndk == "" {
+		return ""
+	}
+	// The NDK has one prebuilt host, x86-64, which Apple silicon runs
+	// under Rosetta; on Windows clang.exe.
+	host, exe := runtime.GOOS+"-x86_64", ""
+	if runtime.GOOS == "windows" {
+		exe = ".exe"
+	}
+	return filepath.Join(ndk, "toolchains", "llvm", "prebuilt", host, "bin", "clang"+exe)
 }
 
 // lldFor returns the flag that makes clang link with lld, when lld is
@@ -222,6 +285,8 @@ func headerProbe(t target.Target) string {
 		fmt.Fprintf(&b, "#if !(%s)\n#error \"deox-probe: these are not the C headers of %s\"\n#endif\n", cond, what)
 	}
 	switch t.OS {
+	case "android":
+		want(fmt.Sprintf("defined(__BIONIC__) && __ANDROID_API__ == %d", target.AndroidAPI), fmt.Sprintf("Android API %d", target.AndroidAPI))
 	case "linux":
 		if t.Libc == "musl" {
 			want("!defined(__GLIBC__) && defined(__linux__)", "musl")
@@ -251,8 +316,14 @@ func (tc toolchain) preflight(dir string) error {
 	if err := tc.windowsCompiler(); err != nil {
 		return err
 	}
+	if tc.noCC {
+		return noCCError
+	}
 	if !tc.cross {
 		return nil
+	}
+	if tc.kind == "ndk" && tc.cc[0] == "" {
+		return fmt.Errorf("cannot build for %s: it is built with the Android NDK's clang, and $ANDROID_NDK_HOME is not set; set it to the NDK's directory (Android Studio's SDK Manager installs it as ndk/VERSION under the SDK, ~/Library/Android/sdk on macOS and ~/Android/Sdk on Linux; or `sdkmanager \"ndk;27.2.12479018\"`)", tc.target)
 	}
 	src := filepath.Join(dir, "probe.c")
 	if err := os.WriteFile(src, []byte(headerProbe(tc.target)), 0o644); err != nil {
@@ -382,6 +453,10 @@ func (tc toolchain) explain(stage string, runErr error, out string) string {
 func (tc toolchain) howTo() string {
 	t := tc.target
 	var b strings.Builder
+	if t.OS == "android" {
+		fmt.Fprintf(&b, "Android is built with the NDK's clang, at $ANDROID_NDK_HOME/toolchains/llvm/prebuilt/%s-x86_64/bin: set $ANDROID_NDK_HOME to an NDK of r23 or later (Android Studio's SDK Manager installs one as ndk/VERSION under the SDK), or $CC to a clang that carries the NDK's sysroot.\n", runtime.GOOS)
+		return b.String()
+	}
 	b.WriteString("One of these provides what is missing:\n")
 	if t.ZigTriple() != "" {
 		fmt.Fprintf(&b, "  - install zig: with zig on PATH the build uses `zig cc -target %s`, which carries the target's C library;\n", t.ZigTriple())

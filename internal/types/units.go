@@ -243,6 +243,16 @@ type UnitArg struct{ Vec UnitVec }
 
 func (u *UnitArg) String() string { return u.Vec.String() }
 
+// ParamArg is tp passed on as its own argument, the T of List[T] in a
+// method of List: tp itself, or for a unit parameter the unit it
+// stands for, which is how a unit argument is always held.
+func ParamArg(tp *TypeParam) Type {
+	if tp.Unit != nil {
+		return &UnitArg{Vec: tp.Unit.Vec}
+	}
+	return tp
+}
+
 // NewUnitParam makes tp a unit parameter, [U: unit], with the symbol
 // that stands for it in unit expressions.
 func NewUnitParam(tp *TypeParam, pos token.Pos) *UnitSym {

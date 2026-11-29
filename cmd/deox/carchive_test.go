@@ -162,8 +162,7 @@ func TestCArchiveRefused(t *testing.T) {
 		})
 	}
 	for _, c := range []struct{ mode, want string }{
-		{"c-shared", "-buildmode=c-shared is not built yet (docs/mobile.md, step 3); build a static library with -buildmode=c-archive\n"},
-		{"plugin", "unknown -buildmode \"plugin\"; use exe (a program) or c-archive (a static library C calls)\n"},
+		{"plugin", "unknown -buildmode \"plugin\"; use exe (a program), c-archive (a static library C calls) or c-shared (a shared one)\n"},
 	} {
 		out, err := exec.Command(driver(t), "build", "-buildmode="+c.mode, "testdata/carchive/greet").CombinedOutput()
 		if err == nil || string(out) != c.want {
