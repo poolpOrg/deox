@@ -68,7 +68,10 @@ way the padding can be wrong is the one error <code>Padding</code>.</p>
 <p>There is no ECB mode: encrypting data block by block shows which
 blocks are equal. <code>encrypt_block</code> and <code>decrypt_block</code> are the cipher
 on one block, for constructions that are built from it.</p>
-<p>What is promised about timing: the cipher is bitsliced. The state
+<p>On amd64 and arm64, where the CPU has AES&#39;s instructions (AES-NI,
+ARMv8&#39;s AES), the blocks go through them, eight at a time in CTR and
+CBC decryption; the instructions take as long whatever their data.
+Elsewhere, and under DEOX_CPU=-aes, the cipher is bitsliced. The state
 of four blocks is held as eight 64-bit words, one per bit position,
 and the S-box is a fixed circuit of XOR and AND over those words,
 so there is no table indexed by a secret and no branch on one, in
@@ -81,18 +84,25 @@ its outcome, and the length of the plaintext, are visible. The state, the
 key schedule and the round keys are secrets (<code>Secret[u64]</code>,
 <code>Secret[u32]</code>), so the checker holds the cipher to this: no branch
 on them, no index by them, no operation but a bitwise one, a shift
-by a constant or a wrapping one. There are five <code>declassify</code>
+by a constant or a wrapping one. There are six <code>declassify</code>
 calls: where a word of a result leaves as a string, where CTR XORs
-a word or a byte of keystream into the data, and the outcome of the
-removal of CBC padding and the length it leaves. A Cipher held in
-a local is wiped where its scope ends. What is not promised: the
+a word or a byte of keystream into the data, the outcome of the
+removal of CBC padding and the length it leaves, and where the round
+keys enter the lanes of the CPU&#39;s instructions, which hold no
+secrets yet (docs/secrets.md, open questions). A Cipher held in a
+local is wiped where its scope ends, but for those copies of the
+round keys, made only where the CPU has the instructions. What is not promised: the
 key and the plaintext, strings, are not wiped from memory, and nothing is done against an attacker who
 measures power or can induce faults. Being portable and constant
-time costs speed: this runs at tens of megabytes a second where a
-processor&#39;s AES instructions reach gigabytes, and CBC encryption,
+time costs speed: the bitsliced cipher runs at tens of megabytes a
+second where the instructions reach gigabytes, and CBC encryption,
 which cannot use the four blocks at once, is slower still.</p>
 <p>The design is that of BearSSL&#39;s aes_ct64 by Thomas Pornin, and the
 S-box circuit is Boyar and Peralta&#39;s.</p>
+<p>AES on AES-NI (docs/hwcrypto.md): the round keys of the portable key
+schedule, the decryption&#39;s through aesimc, and up to eight blocks at
+a time, each round applied to all of them before the next, so that
+the instructions of different blocks overlap.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#block_size"><code>pub let block_size: size = 16</code></a></li>

@@ -1945,8 +1945,9 @@ time, <code>@ct_test</code> (§8.5). <code>poly1305</code>, <code>chacha20</code
 secrets, and each package's doc counts its <code>declassify</code> calls, and
 secrets cross into foreign code by pointers to them. <code>chacha20</code>'s
 rounds on four blocks in <code>Simd[u32, 4]</code> take its state through a
-<code>declassify</code>: a vector holds no secrets yet (docs/secrets.md, open
-questions).</p>
+<code>declassify</code>, and so do <code>aes</code>'s round keys where they enter the
+lanes of the CPU's instructions (docs/hwcrypto.md): a vector holds
+no secrets yet (docs/secrets.md, open questions).</p>
 <h2 id="5-strings"><a href="#5-strings">5. Strings</a></h2>
 <p>The deciding question is whether <code>string</code> guarantees valid UTF-8. Rust says
 yes and pays with <code>OsStr</code>, <code>Path</code>, <code>CStr</code>, and the conversions between them,

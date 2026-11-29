@@ -119,7 +119,9 @@ drawn at random for many messages, for which there is <code>seal_x</code>.</p>
 <pre>pub fn open(key: string, nonce: string, sealed: string, aad: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="crypto.aead.html#Error">aead.Error</a>]</pre>
 <p>The plaintext of what <code>seal</code> returned, given the same key, nonce
 and aad. Anything that is not as it was when the message was sealed
-is the error <code>Authentication</code>, and no plaintext is returned.</p>
+is the error <code>Authentication</code>, and no plaintext is returned.
+A forged tag is refused in time that does not depend on how many
+of its bytes are right.</p>
 <h3 id="seal_x"><a href="#seal_x">fn seal_x</a></h3>
 <pre>pub fn seal_x(key: string, nonce: string, plaintext: string, aad: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="crypto.aead.html#Error">aead.Error</a>]</pre>
 <p><code>seal</code> for XChaCha20-Poly1305: a 32-byte key and a 24-byte nonce,

@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Two phone apps over one deoxlang library · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../../index.html"><img src="../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../index.html#features">Features</a>
+    <a href="../../personas.html">Who for</a>
+    <a href="../../for-you.html">Your job</a>
+    <a href="../../security.html">Security</a>
+    <a href="../../performance.html">Performance</a>
+    <a href="../../targets.html">Targets</a>
+    <a href="../../compare.html">Compare</a>
+    <a href="../../docs/README.html" aria-current="page">Docs</a>
+    <a href="../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../index.html">deox</a> › examples › mobile › <b>README.md</b></nav>
+<main>
+<h1 id="two-phone-apps-over-one-deoxlang-library"><a href="#two-phone-apps-over-one-deoxlang-library">Two phone apps over one deoxlang library</a></h1>
+<p><code>greet/</code> is a deoxlang package built as a library, and <code>ios/</code> and
+<code>android/</code> are an app each over it, whose interfaces are SwiftUI's and
+Android's views (docs/mobile.md, step 6). The library computes what the
+apps show: a greeting for a name typed in, and a sum that four of its
+tasks make, so that a call from the app's main thread is handed to the
+library's scheduler and waited for.</p>
+<table>
+<thead>
+<tr><th></th><th>iOS</th><th>Android</th></tr>
+</thead>
+<tbody>
+<tr><td>library</td><td><code>libgreet.a</code> for <code>ios/arm64</code> and <code>iossimulator/arm64</code>, in <code>Greet.xcframework</code></td><td><code>libgreet.so</code> for <code>android/arm64</code> and <code>android/amd64</code>, under <code>jniLibs/</code></td></tr>
+<tr><td>called through</td><td>the generated <code>libgreet.h</code>, the module <code>CGreet</code></td><td>JNI, by the exports' names (<code>greet/greet_jni.dx</code>)</td></tr>
+<tr><td>a string in</td><td>a pointer and a length</td><td>a <code>jstring</code>, read through the <code>JNIEnv</code> (<code>greet/jni</code>)</td></tr>
+<tr><td>a string out</td><td>into a buffer the caller gives, its length the result</td><td>a new <code>jstring</code></td></tr>
+<tr><td>tests</td><td><code>GreetTests</code>, XCTest in the simulator</td><td><code>GreetTest</code>, instrumented, in the emulator</td></tr>
+</tbody>
+</table>
+<h2 id="building"><a href="#building">Building</a></h2>
+<p>With the driver built (<code>go build -o deox ./cmd/deox</code>), on a Mac with
+Xcode and a booted simulator:</p>
+<pre class="code">examples/mobile/ios/build.sh ./deox test</pre>
+<p>and with the NDK at <code>$ANDROID_NDK_HOME</code>, the SDK at <code>$ANDROID_HOME</code>,
+Gradle on the <code>PATH</code> and an emulator or a device that adb reaches:</p>
+<pre class="code">examples/mobile/android/build.sh ./deox test</pre>
+<p>Without <code>test</code>, each builds the library and the app and runs nothing.
+CI runs both, in the <code>ios</code> and <code>android</code> jobs of <code>.github/workflows/ci.yml</code>
+(<code>scripts/test.sh ci-job ios-app</code> and <code>ci-job android-app</code>).</p>
+<p><code>deox test examples/mobile/greet</code> runs the library's own tests on the
+machine at hand, and <code>TestMobileLibrary</code> in <code>cmd/deox</code> calls its
+exports from C as the apps do, the JNI ones with a <code>JNIEnv</code> of its own.</p>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../main.js" defer></script>
+</body>
+</html>

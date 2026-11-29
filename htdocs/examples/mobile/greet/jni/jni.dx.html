@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>examples/mobile/greet/jni/jni.dx · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../../../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../../../../index.html"><img src="../../../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../../../index.html#features">Features</a>
+    <a href="../../../../personas.html">Who for</a>
+    <a href="../../../../for-you.html">Your job</a>
+    <a href="../../../../security.html">Security</a>
+    <a href="../../../../performance.html">Performance</a>
+    <a href="../../../../targets.html">Targets</a>
+    <a href="../../../../compare.html">Compare</a>
+    <a href="../../../../docs/README.html">Docs</a>
+    <a href="../../../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../../../index.html">deox</a> › examples › mobile › greet › jni › <b>jni.dx</b></nav>
+<main>
+<p class="actions"><a class="btn" href="jni.dx" download>Download</a></p>
+<pre class="code source" data-lang="dx">// jni: the few functions of a JNIEnv that greet's exports call, from
+// deoxlang through the environment's function table, with no C between
+// them (docs/mobile.md, "The sample apps").
+//
+// A JNIEnv * points at a pointer to the table, jni.h's
+// JNINativeInterface_, whose slots are C function pointers. An
+// environment is its thread's: what calls these must run on the thread
+// Java called it on, which a @noblock export does.
+import "ffi"
+
+/// A JNIEnv *, as a native method is given it.
+pub struct Env {
+    p: *ffi.c_void
+}
+
+/// The environment at p.
+@noblock
+pub fn env(p: *ffi.c_void) -&gt; Env {
+    return Env{ p: p }
+}
+
+// The table as far as the slots this package calls, 167 to 170. None
+// of them waits for another thread, so each is declared @noblock, and
+// what calls them may be too (docs/effects.md).
+@c struct Table {
+    before: [167]*ffi.c_void
+    new_string_utf: @noblock extern "c" fn(*ffi.c_void, *ffi.c_char) -&gt; *ffi.c_void
+    get_string_utf_length: @noblock extern "c" fn(*ffi.c_void, *ffi.c_void) -&gt; i32
+    get_string_utf_chars: @noblock extern "c" fn(*ffi.c_void, *ffi.c_void, *mut u8) -&gt; *ffi.c_void
+    release_string_utf_chars: @noblock extern "c" fn(*ffi.c_void, *ffi.c_void, *ffi.c_void)
+}
+
+@noblock
+fn (e: Env) table() -&gt; *mut Table {
+    unsafe {
+        return ffi.as_ptr[Table](*ffi.as_ptr[*ffi.c_void](e.p))
+    }
+}
+
+/// The jstring s as a string: its bytes in Java's modified UTF-8,
+/// which is UTF-8 for any text without a NUL or a character beyond
+/// U+FFFF.
+@noblock
+pub fn (e: Env) string(s: *ffi.c_void) -&gt; string {
+    unsafe {
+        let t = e.table()
+        let n = (*t).get_string_utf_length(e.p, s)
+        let p = (*t).get_string_utf_chars(e.p, s, ffi.ptr_at[u8](0))
+        let out = ffi.string_from(p, n as size)
+        (*t).release_string_utf_chars(e.p, s, p)
+        return out
+    }
+}
+
+/// A new jstring holding s, a local reference Java frees when the
+/// native method returns.
+@noblock
+pub fn (e: Env) new_string(s: string) -&gt; *ffi.c_void {
+    unsafe {
+        let c = ffi.to_cstring(s)
+        return (*e.table()).new_string_utf(e.p, c.ptr())
+    }
+}
+</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../../../main.js" defer></script>
+</body>
+</html>

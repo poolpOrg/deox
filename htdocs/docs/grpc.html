@@ -482,13 +482,52 @@ stop mid-body, after which the producer is asked no more. An early
 answer stops the producer. The HTTP/1.1 refusals are tested too.
 The tests of http, http2, https, websocket, wss and sse pass.</p>
 </li>
-<li><strong>Streaming calls.</strong> <code>Send[T]</code>, <code>Recv[T]</code>, server, client and
+<li>
+<p><strong>Streaming calls.</strong> <code>Send[T]</code>, <code>Recv[T]</code>, server, client and
 bidirectional streams, a bidirectional handler on a task scope,
 cancellation as RST_STREAM CANCEL both ways. Test: the interop
 cases <code>client_streaming</code>, <code>server_streaming</code>, <code>ping_pong</code>,
 <code>empty_stream</code>, <code>cancel_after_begin</code>, <code>cancel_after_first_response</code>
 and <code>timeout_on_sleeping_server</code>, and no task left behind after a
-cancelled call (<code>TestTimeoutsLeaveNothing</code> is the model).</li>
+cancelled call (<code>TestTimeoutsLeaveNothing</code> is the model).</p>
+<p><em>Done,</em> in deox-grpc (the <code>streaming</code> branch). A service's <code>call</code>
+now takes a <code>grpc.ServerStream</code>, the encoded messages of one call
+each way, in place of the request's message, and returns how the
+call ended. Each arm hands the stream to <code>unary_call</code>,
+<code>server_stream_call</code>, <code>client_stream_call</code> or <code>bidi_call</code>, which
+decode into <code>Recv[T]</code> and encode from <code>Send[T]</code>. Both copy and cross
+tasks, every copy the same stream. A bidirectional method that reads
+and writes at once reads in a task of its own, in a <code>task.scope</code>,
+so that no task outlives its call. <code>grpc.serve</code> runs a service as an
+<code>http2.StreamHandler</code> (step 4), so that messages go each way as they
+are made, with the status in trailers given at the end
+(<code>http.streaming_trailed</code>). <code>grpc.serve_tls</code> still runs it as an
+<code>http.Handler</code> over <code>https</code>, which reads a request whole and sends a
+response whole: every kind of call works there, but a message is not
+answered while the next is on its way. On the client, <code>grpc.stream</code>
+and <code>grpc.server_stream</code> open a <code>ClientStream</code>, whose requests go
+out through <code>http.streaming_request</code> while its replies are read.
+<code>cancel()</code> resets the stream with CANCEL, after which every send and
+receive on either side is CANCELLED. A deadline ends the call with
+DEADLINE_EXCEEDED on both sides, whatever its handler is doing.
+Tested by <code>grpc/stream_test.dx</code>: replies streamed and held at the
+window, a mebibyte of requests in a thousand messages, an empty
+stream, ping-pong, cancellation before anything was sent and after
+the first reply of a server that would send for ever, a deadline
+mid-stream and on a sleeping server, then a unary call on the same
+connection. After each one, the server's count of live calls goes
+back to zero, which is this module's form of
+<code>TestTimeoutsLeaveNothing</code>. <code>interop/interop_test.dx</code> runs every
+interop case, unary and streaming, between the module's own client
+and server. <code>scripts/interop.sh</code> runs grpc-go v1.67.1's fourteen
+cases (step 3's unary ones, <code>unimplemented_service</code>, and this step's
+seven) both ways, and all of them pass, including
+<code>status_code_and_message</code> and <code>custom_metadata</code> from grpc-go's
+client, whose second halves are streams. The test that died without output, in about one run in
+thirty, was the <code>sync.Mutex</code> sharing bug that #422 fixed: the heap
+was corrupted. On a deox with the fix it passes 60 runs out of 60,
+and 15 out of 15 under ASan and UBSan.</p>
+</li>
 <li><strong>The generator.</strong> proto3 to <code>.dx</code>: messages, enums, nested types,
 <code>oneof</code> as optional fields, services with their client and
 registration, well-known types (<code>Timestamp</code>, <code>Duration</code>, <code>Empty</code>)

@@ -537,12 +537,52 @@ step: the qemu run on arm64 without <code>sha2</code>, since CI's arm64 job runs
 on arm64 itself and <code>DEOX_CPU</code> takes the feature away there, and a
 quiet amd64 measurement.</p>
 </li>
-<li><strong>AES.</strong> Block encryption and decryption on AES-NI and on ARMv8's
+<li>
+<p><strong>AES.</strong> Block encryption and decryption on AES-NI and on ARMv8's
 AES, the round keys from the portable key schedule, the decryption
 keys through <code>aesimc</code>; CTR and CBC decryption eight blocks
 interleaved, CBC encryption one at a time, as it must be. Test: the
 FIPS 197 and SP 800-38A vectors under both masks, the <code>@fuzz</code>, and
-the object code of the kernels with no branch on data.</li>
+the object code of the kernels with no branch on data.</p>
+<p><em>Done.</em> std/crypto/aes has <code>enc_ni</code> and <code>dec_ni</code> in aes_amd64.dx,
+on <code>aesenc</code>, <code>aesenclast</code>, <code>aesdec</code> and <code>aesdeclast</code>, and in
+aes_arm64.dx, on <code>aese</code>, <code>aesmc</code>, <code>aesd</code> and <code>aesimc</code>, where a
+round is <code>aese</code> with its key and then <code>aesmc</code> and the last key is
+added alone. Each takes up to eight blocks and applies a round to
+all of them before the next, so that the instructions of different
+blocks overlap. The round keys are the portable key schedule's
+words as blocks, and the decryption's are those of the equivalent
+inverse cipher (FIPS 197 §5.3.5), the middle ones through
+<code>aesimc</code>, both made at <code>new</code> and only where <code>cpu.aes()</code> holds, and
+kept on the heap behind an <code>Option[ref Keys]</code>: a Cipher is held in
+a task's frame and in those of what holds it (aesgcm's, QUIC's
+keys), and 480 bytes more in each overflowed QUIC's connection
+task, which <code>TestQuicInterop</code> found; <code>new</code>'s frame is smaller than
+before the step.
+Since std/crypto/aes is written over secrets (docs/secrets.md,
+step 7) and a vector holds no secrets yet, the words go through a
+<code>declassify</code> where they enter the lanes, as chacha20's state does,
+and those copies are not wiped with the Cipher: the package counts
+six declassify calls now. Block encryption and decryption, CTR on
+eight counter blocks at a time, CBC decryption on eight and CBC
+encryption one at a time ask <code>hw()</code> and fall back to the bitsliced
+cipher, which other.dx is alone on other architectures. Tested by
+the package's FIPS 197, SP 800-38A, NIST and Wycheproof vectors,
+run by <code>TestCpuKernels</code> (internal/testrun) as the machine has
+them, with <code>DEOX_CPU=-aes</code> and with <code>none</code>, and aesgcm's with and
+without <code>-aes</code>; by paths_test.dx, whose <code>@fuzz</code> and <code>@test</code> hold
+the instructions to the bitsliced cipher on four blocks and in CTR
+and CBC decryption, for every key size, at lengths up to 1000
+bytes and where the counter carries across its halves; and by
+<code>TestAesKernelsNoSelect</code> (internal/cgen), which compiles the
+kernels with clang at -O2 for amd64 and arm64 and finds their
+instructions and no conditional move or select. On an AMD Ryzen AI
+Max+ 395 under gcc, AES-128 CTR over 16 MiB runs at 2.6 GB/s
+against 0.26 GB/s for the bitsliced cipher, and CBC decryption at
+2.5 GB/s against 0.19. Not in this step: AES-GCM's numbers, whose
+GHASH is still portable (step 6), and the qemu run on arm64
+without <code>aes</code>, for the reason step 4 gives.</p>
+</li>
 <li><strong>GHASH and AES-GCM.</strong> GHASH over <code>clmul</code>, four blocks with one
 reduction, the powers of H computed at <code>new</code>; AES-GCM as CTR then
 GHASH, not yet stitched into one loop. Test: the GCM vectors under

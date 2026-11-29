@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The threat model of std/crypto · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../for-you.html">Your job</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html" aria-current="page">Docs</a>
+    <a href="../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>threat-model.md</b></nav>
+<main>
+<h1 id="the-threat-model-of-stdcrypto"><a href="#the-threat-model-of-stdcrypto">The threat model of std/crypto</a></h1>
+<p>This is the page an auditor of the standard library's cryptography
+starts from (docs/assurance.md, piece 5). It says what the packages
+defend against, what they hold secret, what each promises, what the
+evidence for each promise is, what they trust, and what the evidence
+does not cover. It describes the tree as it is: a change to a promise,
+a test or a gap changes this page in the same pull request.</p>
+<p>No audit has been done. Nothing here is a claim that the code is
+correct; it is what the tests show and where they stop.</p>
+<h2 id="the-adversary"><a href="#the-adversary">The adversary</a></h2>
+<p>In scope:</p>
+<ul>
+<li><strong>A remote adversary</strong> who sends inputs and measures how long the
+answers take, over a network, as many times as they like: forged
+tags, wrong passwords, chosen points and ciphertexts.</li>
+<li><strong>A local, unprivileged adversary</strong> on the same machine, sharing
+caches and branch predictors with the process: the attacks that
+follow a secret through a branch or through an address in memory.</li>
+</ul>
+<p>Out of scope:</p>
+<ul>
+<li>Physical access: power and electromagnetic analysis, fault
+injection, cold boot.</li>
+<li>Speculative execution beyond what branch-free code gives for free.
+No package has speculation barriers.</li>
+<li>A process that can read this one's memory, a debugger or a core
+file. The wipe of docs/secrets.md narrows what such a reader finds,
+and does not keep it out.</li>
+</ul>
+<h2 id="what-is-secret"><a href="#what-is-secret">What is secret</a></h2>
+<p>Secret: keys, the nonces that must be (ECDSA's are libcrypto's),
+plaintexts, passwords, and the state derived from them, such as round
+keys, hash states over a key and the limbs of a scalar.</p>
+<p>Not secret: lengths (docs/secrets.md, "Secret lengths": a comparison of
+two strings of different lengths answers at once), public keys,
+ciphertexts, tags once computed, signatures, the parameters of a
+password hash, and which of two values a protocol made public.</p>
+<h2 id="the-packages"><a href="#the-packages">The packages</a></h2>
+<p>Each package is written in the language or binds the system's
+libcrypto (OpenSSL 3, or a library with its API). For the second kind
+the promises are libcrypto's; the package is the glue, and the glue is
+responsible for what crosses it: freeing each handle once, never
+reading past a buffer libcrypto filled, clearing libcrypto's error
+queue, and refusing what libcrypto would read leniently.</p>
+<p>In the language: <code>aes</code>, <code>aesgcm</code>, <code>argon2</code>, <code>bcrypt</code>, <code>blake2</code>,
+<code>blake3</code>, <code>chacha20</code>, <code>chacha20poly1305</code>, <code>curve25519</code>, <code>ed25519</code>,
+<code>hkdf</code>, <code>hmac</code>, <code>md5</code>, <code>mldsa</code>, <code>mlkem</code>, <code>password</code>, <code>pbkdf2</code>,
+<code>poly1305</code>, <code>scrypt</code>, <code>sha1</code>, <code>sha256</code>, <code>sha3</code>, <code>sha512</code>, <code>subtle</code> and
+<code>x25519</code>. <code>aead</code> is the interface the AEADs share. <code>rand</code> reads the
+operating system's generator.</p>
+<p>Over libcrypto: <code>pkey</code>, the keys and signatures of every algorithm
+libcrypto has, and over it <code>ecdh</code>, <code>ecdsa</code> and <code>rsa</code>; <code>x509</code>, whose
+certificates libcrypto parses and verifies; <code>tls</code>, which is libssl.
+<code>md5</code> and <code>sha1</code> are for the formats that still need them, not for new
+designs, and promise nothing about time.</p>
+<p>The promises of constant time are made for amd64 and arm64, under both
+backends, at the release level. On wasi a 128-bit multiply is a call
+of a compiler helper and the engine promises nothing about time, so the
+wasi target keeps the checker's rules (docs/secrets.md) and makes no
+promise about the machine.</p>
+<h2 id="the-promises-of-constant-time"><a href="#the-promises-of-constant-time">The promises of constant time</a></h2>
+<p>Each function below says in its doc comment that its time does not
+depend on its secrets. Each is called by the timing tests named, which
+<code>deox test -ct</code> times (docs/secrets.md, step 5): Welch's t of the
+times of two classes of input, which fails at |t| above 10.
+<code>TestCtCoverage</code> (internal/doc) reads this table: a promise in a doc
+comment that is not here, a row whose function no longer promises,
+and a test that does not exist or does not call the function each
+fail it.</p>
+<table>
+<thead>
+<tr><th>Package</th><th>Function</th><th>Timing tests</th></tr>
+</thead>
+<tbody>
+<tr><td><code>crypto/aesgcm</code></td><td><code>open</code></td><td><code>open_refuses_a_forgery_in_the_same_time</code></td></tr>
+<tr><td><code>crypto/aesgcm</code></td><td><code>Cipher.open</code></td><td><code>a_cipher_refuses_a_forgery_in_the_same_time</code></td></tr>
+<tr><td><code>crypto/bcrypt</code></td><td><code>verify</code></td><td><code>verify_takes_the_same_time_whatever_the_password</code></td></tr>
+<tr><td><code>crypto/chacha20poly1305</code></td><td><code>open</code></td><td><code>open_refuses_a_forgery_in_the_same_time</code></td></tr>
+<tr><td><code>crypto/curve25519</code></td><td><code>x25519</code></td><td><code>x25519_takes_the_same_time_whatever_the_scalar</code>, <code>x25519_takes_the_same_time_whatever_the_point</code></td></tr>
+<tr><td><code>crypto/curve25519</code></td><td><code>x25519_base</code></td><td><code>x25519_base_takes_the_same_time</code></td></tr>
+<tr><td><code>crypto/curve25519</code></td><td><code>scalar_reduce</code></td><td><code>base_mul_takes_the_same_time</code>, <code>scalar_mul_add_takes_the_same_time</code></td></tr>
+<tr><td><code>crypto/curve25519</code></td><td><code>scalar_mul_add</code></td><td><code>scalar_mul_add_takes_the_same_time</code></td></tr>
+<tr><td><code>crypto/curve25519</code></td><td><code>base_mul</code></td><td><code>base_mul_takes_the_same_time</code></td></tr>
+<tr><td><code>crypto/curve25519</code></td><td><code>Scalar.bytes</code></td><td><code>base_mul_takes_the_same_time</code></td></tr>
+<tr><td><code>crypto/curve25519</code></td><td><code>Point.plus</code></td><td><code>plus_takes_the_same_time</code></td></tr>
+<tr><td><code>crypto/curve25519</code></td><td><code>Point.encode</code></td><td><code>base_mul_takes_the_same_time</code></td></tr>
+<tr><td><code>crypto/ed25519</code></td><td><code>public_key</code></td><td><code>public_key_takes_the_same_time</code></td></tr>
+<tr><td><code>crypto/ed25519</code></td><td><code>sign</code></td><td><code>sign_takes_the_same_time_whatever_the_seed</code>, <code>sign_takes_the_same_time_whatever_the_message</code></td></tr>
+<tr><td><code>crypto/ed25519</code></td><td><code>Signer.sign</code></td><td><code>a_signer_signs_in_the_same_time_whatever_the_message</code></td></tr>
+<tr><td><code>crypto/hmac</code></td><td><code>verify</code></td><td><code>verify_takes_the_same_time_wherever_the_tag_differs</code></td></tr>
+<tr><td><code>crypto/hmac</code></td><td><code>Mac.verify</code></td><td><code>a_mac_verifies_in_the_same_time_wherever_the_tag_differs</code></td></tr>
+<tr><td><code>crypto/hmac</code></td><td><code>equal</code></td><td><code>equal_takes_the_same_time_wherever_the_tags_differ</code></td></tr>
+<tr><td><code>crypto/password</code></td><td><code>verify</code></td><td><code>argon2id_verifies_in_the_same_time_whatever_the_password</code>, <code>scrypt_verifies_in_the_same_time_whatever_the_password</code>, <code>bcrypt_verifies_in_the_same_time_whatever_the_password</code>, <code>pbkdf2_verifies_in_the_same_time_whatever_the_password</code></td></tr>
+<tr><td><code>crypto/poly1305</code></td><td><code>verify</code></td><td><code>verify_takes_the_same_time</code></td></tr>
+<tr><td><code>crypto/subtle</code></td><td><code>equal</code></td><td><code>equal_takes_the_same_time_wherever_they_differ</code></td></tr>
+<tr><td><code>crypto/x25519</code></td><td><code>public_key</code></td><td><code>public_key_takes_the_same_time</code></td></tr>
+<tr><td><code>crypto/x25519</code></td><td><code>shared</code></td><td><code>shared_takes_the_same_time_whatever_the_secret</code>, <code>shared_takes_the_same_time_whatever_the_peer</code></td></tr>
+</tbody>
+</table>
+<p>The tests of a comparison take their input through <code>ct.forged</code>
+(std/internal/ct): zero bytes give a forgery that is right except in
+its last byte, random bytes one that is wrong from its first, so a
+comparison that stops at the first difference shows. The ciphers whose
+time is a property of the whole package rather than of one function
+have timing tests too: <code>aes</code> (the key schedule, a block either way,
+CTR and CBC), <code>chacha20</code> (by key and by data), <code>poly1305.sum</code>,
+<code>mlkem</code>'s decapsulation and <code>mldsa</code>'s signing attempt.</p>
+<p>What is verified and what is refused is each function's doc comment.
+The AEADs and <code>hmac</code> refuse a tag of the wrong length at once, since
+the length is public. <code>ed25519.verify</code> follows RFC 8032 without the
+cofactor, with canonical S and encodings and no point of small order.
+<code>x25519.shared</code> refuses an all-zero result. <code>password.verify_within</code>
+refuses a stored hash that asks for more work than its limits, before
+doing any.</p>
+<h2 id="the-evidence"><a href="#the-evidence">The evidence</a></h2>
+<p>By promise, the timing tests in the table. Beyond them, by kind:</p>
+<ul>
+<li><strong>Vectors.</strong> Project Wycheproof at commit 65ca4947
+(<code>TestWycheproof</code>, <code>TestWycheproofPublicKey</code>, <code>TestWycheproofMacs</code>,
+<code>TestWycheproofChaCha20Counter</code>), with <code>TestWycheproofLedger</code>
+listing every file run and every file not run with its reason, 150
+and 209 at that commit. NIST's ACVP-Server at commit 975de31e
+(<code>TestACVP</code>): 24,181 of 35,043 cases, Monte Carlo tests included,
+and the reasons for the rest logged per file. All of these are in
+internal/cgen and run in CI's job that fetches the files.</li>
+<li><strong>The machine code.</strong> <code>TestSecretNoBranch</code> (internal/cgen) looks for
+a branch on a secret in the compiled code of the functions it is
+given (docs/secrets.md). <code>TestCtValgrind</code> (internal/testrun) runs the
+<code>memcheck_</code> tests of sixteen packages under Valgrind's Memcheck with
+the secrets marked undefined, and fails on any branch or address
+that depends on one: <code>aes</code>, <code>aesgcm</code>, <code>blake2</code>, <code>blake3</code>, <code>chacha20</code>,
+<code>chacha20poly1305</code>, <code>ed25519</code>, <code>hkdf</code>, <code>hmac</code>, <code>pbkdf2</code>, <code>poly1305</code>,
+<code>sha256</code>, <code>sha3</code>, <code>sha512</code>, <code>subtle</code> and <code>x25519</code>.</li>
+<li><strong>Fuzzing.</strong> The <code>@fuzz</code> functions in the <code>fuzz_test.dx</code> of
+thirteen packages, with their corpora under <code>testdata/fuzz</code>: the
+parsers of <code>x509</code>, <code>pkey</code>, <code>password</code> and <code>bcrypt</code> never panic and
+refuse what they cannot read; seal then open, and a flipped bit
+refused, for the AEADs; hashes fed in pieces equal to the hash in
+one; signatures and key agreement that verify and agree. Seven
+differential fuzz functions in std/crypto/pkey/differential_test.dx
+hold the digests, HMAC, HKDF, PBKDF2, the AEADs, X25519 and Ed25519
+to libcrypto's answers byte for byte.</li>
+<li><strong>Where review starts.</strong> The <code>declassify</code> calls, where a secret
+becomes public by design: ten in <code>curve25519</code>, eight in <code>mldsa</code>,
+five in <code>aes</code> and in <code>chacha20</code>, three in <code>mlkem</code>, two in
+<code>poly1305</code> and in <code>x25519</code>, and one in <code>ed25519</code> and in <code>sha3</code>. Each
+is a claim that what it releases is public by the protocol, and is
+the first thing to read in its package.</li>
+</ul>
+<h2 id="the-trust-base"><a href="#the-trust-base">The trust base</a></h2>
+<ul>
+<li><strong>The C compiler and its flags.</strong> Release builds are <code>-O2</code> in both
+backends. The value barriers of docs/secrets.md (<code>dx_ct_barrier_*</code>
+in <code>deox_core.h</code>, and their inline assembly in LLVM IR) keep a
+compiler from turning a mask back into a branch; no flag does, and
+a compiler that saw through an empty assembly statement would break
+them.</li>
+<li><strong>The runtime.</strong> <code>dx_rt_wipe</code>, which clears the secret aggregates of
+a scope when it ends, and the barriers. Both are in the runtime's C.</li>
+<li><strong>The operating system's generator,</strong> behind <code>crypto/rand</code>:
+<code>getrandom(2)</code> on Linux (<code>/dev/urandom</code> on a kernel without it),
+<code>arc4random_buf</code> on macOS and the BSDs.</li>
+<li><strong>libcrypto and libssl</strong> for <code>pkey</code>, <code>ecdh</code>, <code>ecdsa</code>, <code>rsa</code>, <code>x509</code>
+and <code>tls</code>: their constant-time code, their parsers and their
+defaults.</li>
+<li><strong>The processor,</strong> for multiplications that take the same time
+whatever their operands, true of the amd64 and arm64 processors in
+common use and not of every one.</li>
+</ul>
+<h2 id="the-known-gaps"><a href="#the-known-gaps">The known gaps</a></h2>
+<ul>
+<li><strong>Scalars on the stack.</strong> The wipe clears aggregates, not scalars:
+a spilled register can stay in a frame below the caller after a
+function returns (docs/secrets.md, "Scalars and the stack").</li>
+<li><strong>Secrets in vectors.</strong> <code>chacha20</code>'s four-block path holds its state
+in <code>Simd[u32, 4]</code>, which has no secret type, so the checker does not
+follow it there; a <code>declassify</code> marks the crossing.</li>
+<li><strong>One machine.</strong> The timing figures of docs/assurance.md, step 6,
+are from one desktop with one backend. GitHub's shared runners are
+too noisy for <code>-ct</code>, and no quiet runner runs it.</li>
+<li><strong>What the vectors do not reach.</strong> A length in bits that is not a
+whole number of bytes (most of ACVP's SHA-3, SHAKE and KMAC cases),
+Ed448, a GCM tag of 4 bytes, and the large-data tests past the first
+are not run; <code>TestWycheproofLedger</code> lists the Wycheproof files left
+out and why.</li>
+<li><strong>Packages without a timing test</strong> because they promise nothing
+about time: <code>argon2</code>, <code>scrypt</code> and <code>pbkdf2</code> themselves (their
+verification is <code>password.verify</code>'s), the hashes, <code>hkdf</code>, <code>md5</code>,
+<code>sha1</code>, and everything over libcrypto.</li>
+<li><strong>Fuzzing in CI</strong> runs each corpus with the tests, not a fuzzer.
+Each fuzz function was run for a minute on a desk when it was
+written.</li>
+</ul>
+<h2 id="the-audit"><a href="#the-audit">The audit</a></h2>
+<p>Commissioning an audit is a scope, a budget and a firm, or one of the
+programmes that pay for audits of open-source code, such as OSTIF and
+the Sovereign Tech Agency. The scope this page proposes:</p>
+<ul>
+<li>the packages written in the language, listed above;</li>
+<li>the glue of <code>pkey</code>, where the language meets libcrypto;</li>
+<li><code>subtle</code>, and the backends' barriers and <code>dx_rt_wipe</code>.</li>
+</ul>
+<p>libcrypto and libssl are not in it: they have audits of their own.</p>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

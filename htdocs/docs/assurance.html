@@ -506,14 +506,63 @@ and XChaCha20 are left out: the first three need other EVP calls
 than these (an output length, a MAC context), and OpenSSL has no
 XChaCha20.</p>
 </li>
-<li>**<code>@ct_test</code> coverage.** Waits for docs/secrets.md step 5. A
+<li>
+<p>**<code>@ct_test</code> coverage.** Waits for docs/secrets.md step 5. A
 <code>@ct_test</code> for each promise of piece 3, and <code>TestCtCoverage</code>.
 Test: <code>deox test -ct</code> over std/crypto passing on a quiet machine,
-its figures in the pull request.</li>
-<li><strong>The threat model page.</strong> <code>docs/threat-model.md</code> as above,
+its figures in the pull request.</p>
+<p><em>Done.</em> <code>TestCtCoverage</code> (internal/doc/ct_coverage_test.go) reads
+the doc comments of every exported function and method under
+std/crypto through internal/doc. A promise is "constant time",
+"takes the same time", "in time that does not depend on" or "in
+time that depends on ... alone", and "not constant time" is not
+one. Each promise must be called by a <code>@ct_test</code> of its package,
+found by walking the test's body for the call. The fifteen
+promises this piece names are kept in a list the test also checks,
+so that rewording one of those doc comments fails rather than
+dropping its test. The new timing tests are <code>subtle.equal</code>, <code>hmac</code>'s
+<code>verify</code>, <code>Mac.verify</code> and <code>equal</code>, the <code>open</code> of <code>aesgcm</code> (both
+forms) and <code>chacha20poly1305</code> on a forged tag, <code>bcrypt.verify</code>,
+<code>password.verify</code> over an Argon2id, a scrypt, a bcrypt and a PBKDF2
+string, <code>curve25519</code>'s <code>Point.plus</code> and <code>ed25519</code>'s <code>Signer.sign</code>.
+Those of a comparison take their input through <code>ct.forged</code> in
+std/internal/ct: from zero bytes a forgery right but for its last
+byte, from random bytes one wrong from its first, so that a
+comparison stopping at the first difference is slower on the first
+class. The AEADs' <code>open</code> now says that a forged tag is refused in
+time that does not depend on how many of its bytes are right.
+<code>deox test -ct DIR/...</code> did not reach the packages' runs, so it
+timed nothing: it now gives them <code>-ct</code> and <code>-cttime</code>, and times one
+package at a time unless <code>-p</code> says otherwise (TestTestTreeTimes).
+Run as <code>deox test -ct -cttime=10s std/crypto/...</code> on an AMD Ryzen
+AI MAX+ 395 under Linux with GCC 16.2, a desktop with other work
+on it, all 37 timing tests passed, |t| at most 5.3
+(<code>scalar_mul_add</code>) and 3.6 (<code>poly1305.verify</code>), the rest at most 2.0.
+That is one machine and one backend; a self-hosted quiet runner
+(the first open question) is still where it should run.</p>
+</li>
+<li>
+<p><strong>The threat model page.</strong> <code>docs/threat-model.md</code> as above,
 with the evidence of steps 1 to 6 by name, and the audit's scope.
 Test: internal/tutorial over it; <code>TestCtCoverage</code> reading its
-table.</li>
+table.</p>
+<p><em>Done.</em> docs/threat-model.md has the adversary, what is secret,
+the packages in the language and over libcrypto with what the glue
+answers for, the targets the promises hold on, and a table of the
+23 functions whose doc comments promise constant time with the
+timing tests that call each. It then gives the evidence by kind:
+the Wycheproof and ACVP commits and their tests, <code>TestSecretNoBranch</code>,
+<code>TestCtValgrind</code> and its sixteen packages, the fuzz and differential
+fuzz functions, and the <code>declassify</code> calls by package. It ends with
+the trust base, the known gaps (the scalars on the stack first) and
+the scope it proposes for an audit: the packages in the language,
+<code>pkey</code>'s glue, <code>subtle</code>, and the barriers and wipe, not libcrypto.
+<code>TestCtCoverage</code> now reads that table: a promise without a row, a
+row whose function no longer promises, and a test named that does
+not exist or does not call the function each fail it. The page is
+one of internal/tutorial's like every page under docs/. No audit is
+done or commissioned.</p>
+</li>
 <li><strong>Scheduled fuzzing</strong>, if the author wants the job: a workflow on
 a schedule that fuzzes each function for a few minutes and keeps
 the corpus between runs. Test: one run, by hand.</li>

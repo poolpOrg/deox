@@ -57,6 +57,7 @@ only its tests mark anything.</p>
 <li><a href="#undefined"><code>pub fn undefined[T](x: T) -&gt; T</code></a></li>
 <li><a href="#defined"><code>pub fn defined[T](x: T) -&gt; T</code></a></li>
 <li><a href="#bytes"><code>pub fn bytes(seed: u64, n: size) -&gt; string</code></a></li>
+<li><a href="#forged"><code>pub fn forged(want: string, x: string) -&gt; string</code></a></li>
 </ul>
 <h2>Functions</h2>
 <h3 id="poison"><a href="#poison">fn poison</a></h3>
@@ -82,6 +83,14 @@ bool.</p>
 <pre>pub fn bytes(seed: u64, n: size) -&gt; string</pre>
 <p>n bytes that depend on seed alone, the same on every run: inputs for
 the tests that mark them.</p>
+<h3 id="forged"><a href="#forged">fn forged</a></h3>
+<pre>pub fn forged(want: string, x: string) -&gt; string</pre>
+<p>want with its first bytes xored with x and its last byte flipped,
+for a timing test of a comparison (<code>deox test -ct</code>): from x of zero
+bytes, a forgery right in all but its last byte; from random bytes,
+one wrong from its first. Both are refused, and a comparison that
+stops at the first difference takes longer on the first. x is at
+most one byte shorter than want.</p>
 </main>
 
 </div>

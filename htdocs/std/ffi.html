@@ -102,37 +102,45 @@ fn on_click(w: *ffi.c_void, data: *ffi.c_void) {
 </ul>
 <h2>Functions</h2>
 <h3 id="to_cstring"><a href="#to_cstring">fn to_cstring</a></h3>
-<pre>pub fn to_cstring(s: string) -&gt; <a href="#cstring">cstring</a></pre>
+<pre>@noblock
+pub fn to_cstring(s: string) -&gt; <a href="#cstring">cstring</a></pre>
 <p>A copy of the bytes of s with a NUL appended. A NUL inside s is
 copied as it is, so C sees the string end there.</p>
 <h3 id="from_cstring"><a href="#from_cstring">fn from_cstring</a></h3>
-<pre>pub fn from_cstring(p: *<a href="#c_char">c_char</a>) -&gt; string</pre>
+<pre>@noblock
+pub fn from_cstring(p: *<a href="#c_char">c_char</a>) -&gt; string</pre>
 <p>A new string holding the bytes at p up to, not including, the first
 NUL. p must point at a NUL-terminated string: nothing bounds the
 scan.</p>
 <h3 id="string_from"><a href="#string_from">fn string_from</a></h3>
-<pre>pub fn string_from(p: *<a href="#c_void">c_void</a>, n: size) -&gt; string</pre>
+<pre>@noblock
+pub fn string_from(p: *<a href="#c_void">c_void</a>, n: size) -&gt; string</pre>
 <p>A new string holding the n bytes at p, NULs included: what a C
 function wrote into a buffer. p must point at n readable bytes.</p>
 <h3 id="string_data"><a href="#string_data">fn string_data</a></h3>
-<pre>pub fn string_data(s: string) -&gt; *<a href="#c_void">c_void</a></pre>
+<pre>@noalloc @noblock
+pub fn string_data(s: string) -&gt; *<a href="#c_void">c_void</a></pre>
 <p>The bytes of s as C reads them, without a copy and without a NUL
 after them: pass s.len() along. Valid while s lives; C must not
 write through it.</p>
 <h3 id="as_ptr"><a href="#as_ptr">fn as_ptr</a></h3>
-<pre>pub fn as_ptr[T](p: *<a href="#c_void">c_void</a>) -&gt; *mut T</pre>
+<pre>@noalloc @noblock
+pub fn as_ptr[T](p: *<a href="#c_void">c_void</a>) -&gt; *mut T</pre>
 <p>A <code>*c_void</code> as a typed pointer, the address unchanged. Unsafe: the
 caller vouches for what the pointer really points at.</p>
 <h3 id="as_void"><a href="#as_void">fn as_void</a></h3>
-<pre>pub fn as_void[T](p: *T) -&gt; *<a href="#c_void">c_void</a></pre>
+<pre>@noalloc @noblock
+pub fn as_void[T](p: *T) -&gt; *<a href="#c_void">c_void</a></pre>
 <p>A typed pointer as C&#39;s untyped one, the address unchanged.</p>
 <h3 id="ptr_at"><a href="#ptr_at">fn ptr_at</a></h3>
-<pre>pub fn ptr_at[T](addr: size) -&gt; *mut T</pre>
+<pre>@noalloc @noblock
+pub fn ptr_at[T](addr: size) -&gt; *mut T</pre>
 <p>The pointer to the address addr: a device register&#39;s, from the
 datasheet, or memory a boot loader or a host handed over as a
 number. Unsafe as as_ptr is: the caller vouches that a T is there.</p>
 <h3 id="address"><a href="#address">fn address</a></h3>
-<pre>pub fn address[T](p: *T) -&gt; size</pre>
+<pre>@noalloc @noblock
+pub fn address[T](p: *T) -&gt; size</pre>
 <p>The address p points at, as a number.</p>
 <h3 id="type_key"><a href="#type_key">fn type_key</a></h3>
 <pre>pub fn type_key[T]() -&gt; u64</pre>
@@ -189,7 +197,8 @@ pub struct cstring { }</pre>
 <p>A NUL-terminated C string, owned; freed when dropped.</p>
 <h4 id="cstring.ptr"><a href="#cstring.ptr">fn (cstring) ptr</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#cstring">cstring</a>) ptr() -&gt; *<a href="#c_char">c_char</a></pre>
+<pre>@noalloc @noblock
+pub fn (c: <a href="#cstring">cstring</a>) ptr() -&gt; *<a href="#c_char">c_char</a></pre>
 <p>The pointer to pass to C; valid while the cstring lives.</p>
 </div>
 <h3 id="c_long"><a href="#c_long">type c_long</a></h3>
