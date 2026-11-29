@@ -88,6 +88,10 @@ type Options struct {
 	// The first seed that fails, the smallest, is reported with the
 	// command that reruns it.
 	Sched []uint64
+	// SchedStrict makes a simulated run's first foreign call a failure
+	// (-sched=strict); with Sched nil every test is simulated, under its
+	// own seeds or the seed 1.
+	SchedStrict bool
 
 	// Exec, when not empty, is a command each test runs under: the
 	// test binary and its arguments follow Exec's, as for valgrind
@@ -131,6 +135,10 @@ type BenchResult struct {
 	NsPerOp int64
 }
 
+// simulated reports whether -sched asked for every test to run under
+// the simulator.
+func (o Options) simulated() bool { return o.Sched != nil || o.SchedStrict }
+
 // Run builds the test binary for the package at dir and runs its tests,
 // reporting to out. It returns the summary and any build error.
 func Run(opts Options, dir string, out io.Writer) (*Result, error) {
@@ -161,7 +169,7 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 		}
 		return nil, fmt.Errorf("%d error(s)", len(errs))
 	}
-	if opts.Effects && (opts.Cover || opts.Fuzz != "" || opts.Target.IsWasm() || opts.Sched != nil) {
+	if opts.Effects && (opts.Cover || opts.Fuzz != "" || opts.Target.IsWasm() || opts.simulated()) {
 		return nil, fmt.Errorf("-effects builds the tests for this machine on their own: it does not combine with -cover, -fuzz, -sched or another target")
 	}
 	if opts.Fuzz != "" {
@@ -171,7 +179,7 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 		return runAndroid(opts, dir, info, out)
 	}
 	if opts.Target.IsWasm() {
-		if opts.Sched != nil {
+		if opts.simulated() {
 			return nil, fmt.Errorf("-sched runs the tests on this machine: the simulator does not run under %s yet (docs/simulation.md, step 8)", opts.Target)
 		}
 		return runWasm(opts, dir, info, out)
@@ -329,8 +337,8 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 		env = append(os.Environ(), "DEOX_COVERDIR="+coverDir)
 	}
 	var seeds map[string][]uint64
-	if opts.Sched != nil || len(info.TestSeeds) > 0 {
-		if seeds, err = testSeeds(bin, opts.Sched); err != nil {
+	if opts.simulated() || len(info.TestSeeds) > 0 {
+		if seeds, err = testSeeds(bin, opts.Sched, opts.SchedStrict); err != nil {
 			return nil, err
 		}
 	}
@@ -346,7 +354,7 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 					return nil, err
 				}
 			}
-			runSimulated(simBin, dir, name, seeds[name], env, timeout, opts.Verbose, res, out)
+			runSimulated(simBin, dir, name, seeds[name], opts.SchedStrict, env, timeout, opts.Verbose, res, out)
 			continue
 		}
 		start := time.Now()

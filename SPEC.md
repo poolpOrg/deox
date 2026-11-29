@@ -2564,6 +2564,10 @@ under it, true at a rate drawn once per run (never, 1%, 10% or 25%).
 A simulated run that panics or exits with a code other than 0 ends its
 output with its seed, its switches, the faults it injected and its
 virtual time, and the first fifty faults with the time of each.
+Foreign code is outside the guarantee: a simulated run counts each C
+function it calls, by name, and each child process it starts, and one
+that called any ends with a line that names the first ten and says
+that the schedule repeats and what the C code did need not.
 
 Threads are made as they are needed and kept: there are never more
 than the workers plus the calls that were taken from at one time, and
@@ -4322,7 +4326,11 @@ ended first, with that run's output and the command that reruns it,
 run. The same seed, test binary and inputs give the same run, so the
 command gives the same failure. A test's timeout is real time, a
 seed's run each. Benchmarks are not simulated, and neither are the
-tests of `-target wasi/wasm32` yet, where `-sched` is refused.
+tests of `-target wasi/wasm32` yet, where `-sched` is refused. A test
+whose runs called foreign code passes with the line that names it
+beneath. `-sched=strict`, alone (each test under its own seeds or the
+seed 1) or after a comma (`-sched=seeds:K,strict`), makes the first
+foreign call or child process of a run a panic that names it.
 
 `deox test -effects DIR` runs the tests under the sanitizer of the
 checked effects (§6.1), which checks at run time what the checker
