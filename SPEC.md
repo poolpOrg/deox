@@ -3555,8 +3555,8 @@ loss detection, probe timeout and NewReno with pacing; `dial`,
 each connection, Retry under load, and streams as io.Reader and
 io.Writer that a drop resets; and under the simulator, between two
 hosts with datagrams lost and a partition healed, for a hundred seeds);
-`http3` (RFC 9114 over `quic`, with QPACK, RFC 9204, without a
-dynamic table: `serve` with `net/http`'s handlers, a request a stream
+`http3` (RFC 9114 over `quic`, with QPACK, RFC 9204, and its dynamic
+table each way, whose encoder never makes the peer wait: `serve` with `net/http`'s handlers, a request a stream
 in a task of its own, and a client connection that many tasks send
 over; the control and QPACK streams held to their rules, a malformed
 request reset with H3_MESSAGE_ERROR, and what breaks the protocol

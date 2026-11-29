@@ -45,7 +45,7 @@ pub fn serve_conn[H: http.Handler + shareable + copyable](c: own quic.Conn, h: H
 }
 
 fn serve_conn_with[H: http.Handler + shareable + copyable](lim: own Limits, c: own quic.Conn, h: own H) {
-    let p = peer()
+    let p = peer(lim)
     match start(c, lim, true, p.copy()) {
         Ok(_)  => { }
         Err(_) => return
@@ -99,7 +99,7 @@ fn request_task[H: http.Handler](s: own quic.Stream, h: own H, lim: own Limits, 
             }
         }
     }
-    let fields = match decode_section(huffman(), head_block, lim.max_field_section) {
+    let fields = match p.q.decode(c, f.s.id(), head_block, lim.max_field_section) {
         Ok(fs)   => fs
         Err(why) => {
             c.close(qpack_decompression_failed, why)
@@ -191,7 +191,7 @@ fn request_task[H: http.Handler](s: own quic.Stream, h: own H, lim: own Limits, 
                             return
                         }
                     } else if kind == frame_headers {
-                        match decode_section(huffman(), payload, lim.max_field_section) {
+                        match p.q.decode(c, f.s.id(), payload, lim.max_field_section) {
                             Ok(ts)   => {
                                 for t in ts {
                                     if strings.starts_with(t.name, ":") || !valid_name(t.name) {
@@ -245,7 +245,7 @@ fn respond(f: mut Frames[quic.Stream], resp: http.Response, head_only: bool, p: 
     for fl in fields { if fl.name == "content-length" { has_length = true } }
     if !has_length && !resp.is_streaming() && !head_only && !bodiless { fields.push(Field{ name: "content-length", value: f"{resp.body.len()}" }) }
     let mut out = strbuf()
-    put_frame(&out, frame_headers, encode_section(fields))
+    put_frame(&out, frame_headers, p.q.encode(fields))
     if !bodiless && resp.body.len() > 0 { put_data(&out, resp.body) }
     match f.s.write(out.into_string()) {
         Ok(_)  => { }
@@ -278,13 +278,12 @@ fn respond(f: mut Frames[quic.Stream], resp: http.Response, head_only: bool, p: 
     if trailers.len() > 0 && !bodiless {
         let mut tf = List[Field]()
         regular_fields(&tf, trailers)
-        match f.s.write(frame(frame_headers, encode_section(tf))) {
+        match f.s.write(frame(frame_headers, p.q.encode(tf))) {
             Ok(_)  => { }
             Err(e) => return Err(read_failure(e))
         }
     }
     f.s.close_write()
-    discard p
     return Ok(())
 }
 

@@ -1,7 +1,7 @@
 // HTTP/3 (RFC 9114) over std/net/quic, as docs/quic.md builds it:
 // requests and responses are net/http's, a handler serves them as
-// net/http2's does, and the fields go in QPACK (RFC 9204) without a
-// dynamic table, which every peer accepts.
+// net/http2's does, and the fields go in QPACK (RFC 9204), with a
+// dynamic table each way.
 //
 //   http3.serve(quic.listen(":443", quic.load_server_config("cert.pem", "key.pem", http3.alpn())?)?, handler)?
 //
@@ -123,11 +123,19 @@ pub struct Limits {
     /// SETTINGS_MAX_FIELD_SECTION_SIZE: the fields of a HEADERS frame,
     /// each counted as its name, its value and 32 bytes.
     pub max_field_section: size
+    /// SETTINGS_QPACK_MAX_TABLE_CAPACITY: the dynamic table the peer may
+    /// fill for this side's decoder, and the one this side fills for
+    /// the peer's at most, in bytes; 0 for none.
+    pub qpack_capacity: size
+    /// SETTINGS_QPACK_BLOCKED_STREAMS: the requests whose fields may wait
+    /// for insertions at once, past which QPACK_DECOMPRESSION_FAILED.
+    pub qpack_blocked: u64
 }
 
-/// The limits of net/http, and field sections of 64 KB.
+/// The limits of net/http, field sections of 64 KB, a dynamic table of
+/// 4 KB and 16 streams blocked on it.
 pub fn limits() -> Limits {
-    return Limits{ http: http.limits(), max_field_section: 65536 }
+    return Limits{ http: http.limits(), max_field_section: 65536, qpack_capacity: 4096, qpack_blocked: 16 }
 }
 
 // ---------------------------------------------------------------------------
@@ -164,21 +172,35 @@ fn frame(kind: u64, payload: string) -> string {
     return sb.into_string()
 }
 
-// The SETTINGS this side sends: a field section of up to max bytes,
-// and no dynamic table, the defaults it leaves out.
-fn settings_frame(max: size) -> string {
+// The SETTINGS this side sends: its field section limit, and its
+// dynamic table and blocked streams when it has them.
+fn settings_frame(lim: Limits) -> string {
     let mut p = strbuf()
     quic.put_varint(&p, setting_max_field_section_size)
-    quic.put_varint(&p, max as u64)
+    quic.put_varint(&p, lim.max_field_section as u64)
+    if lim.qpack_capacity > 0 {
+        quic.put_varint(&p, setting_qpack_max_table_capacity)
+        quic.put_varint(&p, lim.qpack_capacity as u64)
+        quic.put_varint(&p, setting_qpack_blocked_streams)
+        quic.put_varint(&p, lim.qpack_blocked)
+    }
     return frame(frame_settings, p.into_string())
 }
 
-// The peer's SETTINGS: the largest field section it takes, None for no
-// limit. An Err is the code to close with and why.
-fn read_settings(payload: string) -> Result[Option[u64], (u64, string)] {
+// What the peer's SETTINGS say: the largest field section it takes
+// (None for no limit), and its dynamic table and blocked streams,
+// 0 by default.
+struct PeerSettings {
+    max_field_section: Option[u64]
+    qpack_capacity: u64
+    qpack_blocked: u64
+}
+
+// The peer's SETTINGS. An Err is the code to close with and why.
+fn read_settings(payload: string) -> Result[PeerSettings, (u64, string)] {
     let mut at: size = 0
     let mut seen = List[u64]()
-    let mut max: Option[u64] = None
+    let mut out = PeerSettings{ max_field_section: None, qpack_capacity: 0, qpack_blocked: 0 }
     while at < payload.len() {
         let (id, a) = quic.read_varint(payload, at) or return Err((h3_frame_error, "SETTINGS that end inside an identifier"))
         let (v, b) = quic.read_varint(payload, a) or return Err((h3_frame_error, "SETTINGS that end inside a value"))
@@ -187,11 +209,11 @@ fn read_settings(payload: string) -> Result[Option[u64], (u64, string)] {
         seen.push(id)
         // HTTP/2's settings have no meaning here (§7.2.4.1).
         if id >= 0x02 && id <= 0x05 { return Err((h3_settings_error, f"HTTP/2's setting 0x{id:x}")) }
-        if id == setting_max_field_section_size { max = Some(v) }
-        // A dynamic table offered is one this side does not use, which
-        // the peer may not use either until it is told: nothing to do.
+        if id == setting_max_field_section_size { out.max_field_section = Some(v) }
+        if id == setting_qpack_max_table_capacity { out.qpack_capacity = v }
+        if id == setting_qpack_blocked_streams { out.qpack_blocked = v }
     }
-    return Ok(max)
+    return Ok(out)
 }
 
 // A reader of frames from a stream: what came and is not yet a frame.
