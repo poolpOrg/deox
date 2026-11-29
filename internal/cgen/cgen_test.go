@@ -1735,8 +1735,16 @@ func compileLLVM(t *testing.T, c, ll string, libs ...string) string {
 		// Where OpenSSL is when the system keeps none (macOS), as
 		// compileC and the driver look for it.
 		args = append(args, target.HostLibraryFlags(libs)...)
-		for _, l := range libs {
-			args = append(args, "-l"+l)
+		// pkg-config's and frameworks' lines as compileC passes them.
+		pkgCFlags, linkArgs, err := target.LinkFlags(libs)
+		if err != nil {
+			return err.Error()
+		}
+		args = append(args, pkgCFlags...)
+		for _, a := range linkArgs {
+			if a != "-lm" {
+				args = append(args, a)
+			}
 		}
 		if out, err := exec.Command("cc", args...).CombinedOutput(); err != nil {
 			return fmt.Sprintf("cc: %v\n%s\n--- generated C ---\n%s", err, out, c)

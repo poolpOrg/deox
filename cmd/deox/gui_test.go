@@ -67,3 +67,14 @@ func TestGUILibraryRefused(t *testing.T) {
 		}
 	}
 }
+
+// skipGTKExample skips examples/gtk in a test that builds every example
+// for target: it is a GTK 4 window over a module fetched by deox get
+// (docs/gui.md, step 6), which no Windows, Android or iOS toolchain
+// here has. internal/cgen's TestGTKSample builds and drives it.
+func skipGTKExample(t *testing.T, name, target string) {
+	t.Helper()
+	if name == "gtk" {
+		t.Skipf("a GTK 4 window, which %s has no GTK for", target)
+	}
+}
