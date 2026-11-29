@@ -2831,6 +2831,12 @@ func (g *Gen) emitGlobals() {
 		// Not among the forward declarations: a variable of a struct
 		// type that is not complete yet is an error in ISO C when its
 		// linkage is internal, and clang says so.
+		if vd.Value != nil && !strings.Contains(attrs, "used") {
+			// The value lives until the process exits. A static that
+			// nothing reads would lose its store to the C compiler,
+			// and what the initialiser allocated would leak.
+			attrs += " __attribute__((used))"
+		}
 		fmt.Fprintf(&g.vars, "%s%s %s%s;\n", link, g.cType(v.Type), name, attrs)
 		if vd.Value == nil {
 			continue
