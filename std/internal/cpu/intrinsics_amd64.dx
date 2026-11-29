@@ -35,6 +35,28 @@
 /// CPU has it.
 @cpu("clmul") @noalloc @nopanic @noblock @builtin pub fn clmul64(a: Simd[u64, 2], b: Simd[u64, 2], which: u8) -> Simd[u64, 2]
 
+/// An AES encryption round on each of the two blocks of s, under the
+/// round key of the same lane in k (VAESENC on a ymm register).
+@cpu("vaes") @noalloc @nopanic @noblock @builtin pub fn aesenc256(s: Simd[u8, 32], k: Simd[u8, 32]) -> Simd[u8, 32]
+
+/// The last round of each of the two blocks of s (VAESENCLAST).
+@cpu("vaes") @noalloc @nopanic @noblock @builtin pub fn aesenclast256(s: Simd[u8, 32], k: Simd[u8, 32]) -> Simd[u8, 32]
+
+/// An AES encryption round on each of the four blocks of s (VAESENC on
+/// a zmm register).
+@cpu("vaes", "avx512") @noalloc @nopanic @noblock @builtin pub fn aesenc512(s: Simd[u8, 64], k: Simd[u8, 64]) -> Simd[u8, 64]
+
+/// The last round of each of the four blocks of s (VAESENCLAST).
+@cpu("vaes", "avx512") @noalloc @nopanic @noblock @builtin pub fn aesenclast512(s: Simd[u8, 64], k: Simd[u8, 64]) -> Simd[u8, 64]
+
+/// clmul64 on each 128-bit half of a and b, which as clmul64's picks
+/// the word of each half (VPCLMULQDQ on a ymm register).
+@cpu("vclmul") @noalloc @nopanic @noblock @builtin pub fn clmul256(a: Simd[u64, 4], b: Simd[u64, 4], which: u8) -> Simd[u64, 4]
+
+/// clmul64 on each of the four 128-bit quarters of a and b (VPCLMULQDQ
+/// on a zmm register).
+@cpu("vclmul", "avx512") @noalloc @nopanic @noblock @builtin pub fn clmul512(a: Simd[u64, 8], b: Simd[u64, 8], which: u8) -> Simd[u64, 8]
+
 /// Two rounds of SHA-256 on the state in abef and cdgh, with the
 /// message words and constants in lanes 0 and 1 of wk; the new abef
 /// (SHA256RNDS2).
