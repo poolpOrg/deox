@@ -33,7 +33,7 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>dataframes.md</b></nav>
 <main>
 <h1 id="dataframes-a-design-sketch"><a href="#dataframes-a-design-sketch">Dataframes: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. Steps 1 to 7 of "How it would be
+<p>Status: a sketch, not a decision. Steps 1 to 8 of "How it would be
 built" are done; their <em>Done</em> paragraphs say what was built and how it
 is tested. It is written to find out whether deoxlang can offer columnar
 tables, in the spirit of Polars rather than pandas, whose columns are
@@ -636,9 +636,32 @@ at a time. std has no count of the allocations a program makes, so
 "without a string per value" is held by <code>read_record</code>'s
 construction, not by a test that counts them.</p>
 </li>
-<li>**<code>compress/snappy</code>.** Test: the format's own test vectors, a
+<li>
+<p>**<code>compress/snappy</code>.** Test: the format's own test vectors, a
 round trip under fuzzing, and against Python's <code>snappy</code> where
-present.</li>
+present.</p>
+<p><em>Done.</em> std/compress/snappy: <code>encode</code>, <code>decode</code>, <code>decode_max</code>,
+<code>decoded_len</code> and <code>max_encoded_len</code>, over the block format, which
+is what Parquet stores; the framing format of .sz files is left out,
+since nothing reads it yet. The decoder reads the stated length
+first and refuses one past its cap, 1 GiB by default, before it
+allocates, and every element after it: literals of every length
+form, copies with 1-, 2- and 4-byte offsets, overlapping ones as
+repeats, and an error that names its byte for a copy at offset zero
+or before the start, more or less data than stated, and an input
+that ends inside an element. The encoder is the reference's method:
+blocks of 64 KiB, a table of 16 384 hashes of four bytes, the steps
+growing while nothing matches, matches cut into copies of at most
+64 bytes. Tested by snappy_test.dx: blocks written by hand from the
+format's description, each element and length form, a 1-byte
+offset with its high bits in the tag, every error, round trips of
+runs, noise, words across blocks and short repeats within
+<code>max_encoded_len</code>, and two fuzz targets, <code>decode_never_panics</code> and
+<code>encode_round_trips</code>, under both backends. Python's <code>snappy</code> is not
+on the machines the tests run on, so there is no comparison with
+it; step 9's files written by pyarrow are the check against another
+encoder.</p>
+</li>
 <li>**<code>encoding/parquet</code>, reading,** and <code>frame.read_parquet</code>. Test:
 files written by pyarrow for every type, encoding and codec above,
 kept in testdata with the script that made them; a nested schema

@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>compress/snappy · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../for-you.html">Your job</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package snappy</h1>
+<p><code>import &quot;compress/snappy&quot;</code></p>
+<p>Snappy: Google&#39;s block format, the bare compressed data that Parquet,
+LevelDB and Cassandra store, and what snappy::Compress makes. A block
+is the length of what it holds, as a varint, then literals and copies
+of what came before.</p>
+<pre><code>let packed = snappy.encode(data)
+let data = snappy.decode(packed)?</code></pre>
+<p>The framing format of .sz files, with its chunks and checksums, is
+not here: nothing in std writes or reads it yet.</p>
+<p>Nothing here trusts its input: a malformed block is an Error that
+names the byte at fault, the output is never longer than the length
+the block states, and decode stops at default_max_output, 1 GiB, or
+at the cap decode_max is given, before it allocates. Compression is
+the reference&#39;s: a hash table of four-byte sequences over blocks of
+64 KiB, matches never reaching across one.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#default_max_output"><code>pub let default_max_output: size = 1073741824</code></a></li>
+<li><a href="#decoded_len"><code>pub fn decoded_len(data: string) -&gt; Result[size, Error]</code></a></li>
+<li><a href="#decode"><code>pub fn decode(data: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#decode_max"><code>pub fn decode_max(data: string, max: size) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#encode"><code>pub fn encode(data: string) -&gt; string</code></a></li>
+<li><a href="#max_encoded_len"><code>pub fn max_encoded_len(n: size) -&gt; size</code></a></li>
+<li><a href="#Error"><code>pub enum Error { ... }</code></a>
+<ul>
+<li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Constants</h2>
+<h3 id="default_max_output"><a href="#default_max_output">let default_max_output</a></h3>
+<pre>pub let default_max_output: size = 1073741824</pre>
+<p>The most output decode produces before giving up with TooLarge:
+1 GiB.</p>
+<h2>Functions</h2>
+<h3 id="decoded_len"><a href="#decoded_len">fn decoded_len</a></h3>
+<pre>pub fn decoded_len(data: string) -&gt; <a href="prelude.html#Result">Result</a>[size, <a href="#Error">Error</a>]</pre>
+<p>The length of what a block holds, as it states it, without decoding
+it.</p>
+<h3 id="decode"><a href="#decode">fn decode</a></h3>
+<pre>pub fn decode(data: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>The data a block holds, at most default_max_output bytes of it.</p>
+<h3 id="decode_max"><a href="#decode_max">fn decode_max</a></h3>
+<pre>pub fn decode_max(data: string, max: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>The data a block holds; TooLarge, before anything is allocated,
+when the block states more than max bytes.</p>
+<h3 id="encode"><a href="#encode">fn encode</a></h3>
+<pre>pub fn encode(data: string) -&gt; string</pre>
+<p>The block that holds data: its length, then literals and copies.
+data is shorter than 4 GiB.</p>
+<h3 id="max_encoded_len"><a href="#max_encoded_len">fn max_encoded_len</a></h3>
+<pre>pub fn max_encoded_len(n: size) -&gt; size</pre>
+<p>The most bytes encode makes of n: the reference&#39;s bound.</p>
+<h2>Types</h2>
+<h3 id="Error"><a href="#Error">enum Error</a></h3>
+<pre>pub enum Error {
+    /// The data breaks the format at byte at of the input.
+    Corrupt(at: size, why: string)
+    /// The block states a length past the limit.
+    TooLarge(length: u64, limit: size)
+}</pre>
+<p>Why data could not be decoded.</p>
+<h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
+<p>The error as one line starting with &#34;snappy: &#34;.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

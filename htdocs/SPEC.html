@@ -2988,7 +2988,9 @@ produce or hold: <code>zstd</code> (Zstandard: every valid frame decoded,
 dictionaries included, under a window cap of 128 MiB; compression at
 levels 1 to 9, about the reference's 1 to 3; a Reader and a Writer),
 <code>lz4</code> (the block format and the frame format with all its options,
-both ways, a Reader and a Writer), <code>xz</code> (decompression of .xz with its
+both ways, a Reader and a Writer), <code>snappy</code> (the block format Parquet
+stores, both ways, the stated length capped before anything is
+allocated), <code>xz</code> (decompression of .xz with its
 checks, index and filters, and of .lzma, under a dictionary cap; a
 Reader), <code>bzip2</code> (decompression, several streams, a Reader) and
 <code>xxhash</code> (XXH32 and XXH64, the checksums of the first two; CRC-64 is
