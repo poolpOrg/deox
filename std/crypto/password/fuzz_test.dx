@@ -1,0 +1,26 @@
+// A stored hash string is read before any work is done on it: it must
+// never panic, and the limits must hold whatever the string asks for.
+// The limits here are small, so that one input costs a few
+// milliseconds whatever it names.
+
+fn fuzz_limits() -> Limits {
+    return Limits{ memory_kib: 64, time: 2, parallelism: 2, bcrypt_cost: 4, pbkdf2_rounds: 2000, bcrypt_truncate: false }
+}
+
+@fuzz fn verify_never_panics(data: string) {
+    discard verify_within("password", data, fuzz_limits())
+    discard needs_rehash(data, defaults())
+}
+
+// A hash this package makes verifies, and another password does not.
+@fuzz fn hash_then_verify(data: string) {
+    let p = Params{ memory_kib: 8, time: 1, parallelism: 1, salt_size: 16, hash_size: 16 }
+    let salt = "0123456789abcdef"
+    let stored = match hash_with_salt(data, p, salt) {
+        Ok(s)  => s
+        Err(e) => panic(f"{data.len()} bytes of password do not hash: {e.message()}")
+    }
+    assert(verify_within(data, stored, fuzz_limits()) == Ok(true), "a password verifies against its own hash")
+    assert(verify_within(data + "x", stored, fuzz_limits()) == Ok(false), "another password does not")
+    assert(!needs_rehash(stored, p), "a hash made with p needs no rehash under p")
+}

@@ -1,0 +1,117 @@
+package os
+
+    The operating system: files and directories, the arguments and the
+    environment, the standard streams, signals, and ending the process.
+    Paths are the system's own; a relative one starts at cwd().
+
+      let text = os.read_file("notes.txt")?
+      os.write_file("copy.txt", text)?
+      os.write_file_atomic("state.json", text)?
+      for arg in os.args() { ... }
+
+    A File reads and writes at its position, or at an offset that
+    leaves the position alone (read_at, write_at), and can be measured,
+    cut, locked and made durable:
+
+      let mut o = os.open_options()
+      o.read = true
+      o.write = true
+      o.create = true
+      let f = os.open_with("index.db", o)?
+      f.lock()?
+      f.write_at(page, 4096 * n)?
+      f.sync()?
+
+    A call on a regular file, a directory or a path runs on the thread
+    of the task that makes it and keeps that thread until the system
+    answers: files are not polled, and there is no pool of helper
+    threads behind them. Only a pipe, a socket or a terminal that has
+    nothing yet parks the task instead.
+
+pub fn args() -> List[string]
+pub fn open(path: string) -> Result[File, io.Error]  // uses fs
+pub fn open_options() -> OpenOptions
+pub fn open_with(path: string, o: OpenOptions) -> Result[File, io.Error]  // uses fs
+pub fn create(path: string) -> Result[File, io.Error]  // uses fs
+pub fn append(path: string) -> Result[File, io.Error]  // uses fs
+pub fn stdin() -> File
+pub fn stdout() -> File
+pub fn stderr() -> File
+pub fn read_file(path: string) -> Result[string, io.Error]  // uses fs
+pub fn write_file(path: string, data: string) -> Result[(), io.Error]  // uses fs
+pub fn remove(path: string) -> Result[(), io.Error]  // uses fs
+pub fn env(name: string) -> Option[string]  // uses env
+pub fn exit(code: int) -> never
+pub fn pid() -> int
+pub fn notify(sig: Signal) -> chan Signal  // uses process
+pub fn kill(pid: int, sig: Signal) -> Result[(), io.Error]  // uses process
+pub fn stat(path: string) -> Result[FileInfo, io.Error]  // uses fs
+pub fn lstat(path: string) -> Result[FileInfo, io.Error]  // uses fs
+pub fn is_link(path: string) -> bool  // uses fs
+pub fn set_modified(path: string, unix_nanos: int) -> Result[(), io.Error]  // uses fs
+pub fn symlink(target: string, path: string) -> Result[(), io.Error]  // uses fs
+pub fn read_link(path: string) -> Result[string, io.Error]  // uses fs
+pub fn hard_link(src: string, dst: string) -> Result[(), io.Error]  // uses fs
+pub fn truncate(path: string, size: size) -> Result[(), io.Error]  // uses fs
+pub fn chown(path: string, uid: int, gid: int) -> Result[(), io.Error]  // uses fs
+pub fn lchown(path: string, uid: int, gid: int) -> Result[(), io.Error]  // uses fs
+pub fn mkfifo(path: string, mode: int) -> Result[(), io.Error]  // uses fs
+pub fn sync_dir(path: string) -> Result[(), io.Error]  // uses fs
+pub fn exists(path: string) -> bool  // uses fs
+pub fn list_dir(path: string) -> Result[List[string], io.Error]  // uses fs
+pub fn read_dir(path: string) -> Result[List[DirEntry], io.Error]  // uses fs
+pub fn mkdir(path: string) -> Result[(), io.Error]  // uses fs
+pub fn chmod(path: string, mode: int) -> Result[(), io.Error]  // uses fs
+pub fn rmdir(path: string) -> Result[(), io.Error]  // uses fs
+pub fn rename(src: string, dst: string) -> Result[(), io.Error]  // uses fs
+pub fn cwd() -> string  // uses fs
+pub fn chdir(path: string) -> Result[(), io.Error]  // uses fs
+pub fn mkdir_all(path: string) -> Result[(), io.Error]  // uses fs
+pub fn remove_all(path: string) -> Result[(), io.Error]  // uses fs
+pub fn temp_dir() -> string  // uses env
+pub fn create_temp(dir: string, pattern: string) -> Result[(File, string), io.Error]  // uses fs env random
+pub fn mkdir_temp(dir: string, pattern: string) -> Result[string, io.Error]  // uses fs env random
+pub fn write_file_atomic(path: string, data: string) -> Result[(), io.Error]  // uses fs env random
+pub fn write_file_atomic_mode(path: string, data: string, mode: int) -> Result[(), io.Error]  // uses fs env random
+pub fn is_dir(path: string) -> bool  // uses fs
+pub fn is_file(path: string) -> bool  // uses fs
+pub fn walk(root: string) -> Result[List[string], io.Error]  // uses fs
+pub fn copy_file(src: string, dst: string) -> Result[size, io.Error]  // uses fs
+pub fn read_lines(path: string) -> Result[List[string], io.Error]  // uses fs
+pub fn write_lines(path: string, lines: List[string]) -> Result[(), io.Error]  // uses fs
+pub fn glob(pattern: string) -> Result[List[string], io.Error]  // uses fs
+pub fn glob_match(pattern: string, name: string) -> bool
+pub fn stdin_lines() -> io.BufReader[File]
+pub fn mode_kept(mode: int, is_dir: bool) -> int
+
+pub struct File { }
+    pub fn (f: File) read_all() -> Result[string, io.Error]
+    pub fn (f: File) read(max: size) -> Result[string, io.Error]
+    pub fn (f: own File) close()
+    pub fn (f: File) seek(off: offset, whence: io.Whence) -> Result[u64, io.Error]
+    pub fn (f: File) tell() -> Result[u64, io.Error]
+    pub fn (f: File) read_at(max: size, offset: u64) -> Result[string, io.Error]
+    pub fn (f: File) write_at(data: string, offset: u64) -> Result[(), io.Error]
+    pub fn (f: File) truncate(len: u64) -> Result[(), io.Error]
+    pub fn (f: File) set_len(len: u64) -> Result[(), io.Error]
+    pub fn (f: File) sync() -> Result[(), io.Error]
+    pub fn (f: File) datasync() -> Result[(), io.Error]
+    pub fn (f: File) stat() -> Result[FileInfo, io.Error]
+    pub fn (f: File) size() -> Result[u64, io.Error]
+    pub fn (f: File) try_lock() -> Result[bool, io.Error]
+    pub fn (f: File) try_lock_shared() -> Result[bool, io.Error]
+    pub fn (f: File) lock() -> Result[(), io.Error]
+    pub fn (f: File) lock_shared() -> Result[(), io.Error]
+    pub fn (f: File) unlock() -> Result[(), io.Error]
+    pub fn (f: File) write(data: string) -> Result[(), io.Error]
+    pub fn (f: mut File) set_stop(stop: chan ())
+
+pub struct OpenOptions { ... }
+
+pub enum Signal { ... }
+
+pub struct FileInfo { ... }
+
+pub enum EntryKind { ... }
+
+pub struct DirEntry { ... }

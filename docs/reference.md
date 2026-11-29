@@ -654,17 +654,17 @@ File.write File.close -->
 ```text
 package os
 fn args() -> List[string]  // The command line: the program's name as it was run, then its arguments.
-fn read_file(path: string) -> Result[string, io.Error]  // The whole file as a string.
-fn write_file(path: string, data: string) -> Result[(), io.Error]  // Writes data as the whole file.
-fn read_lines(path: string) -> Result[List[string], io.Error]  // The lines of a file, as strings.lines splits them.
-fn open(path: string) -> Result[File, io.Error]  // Opens an existing file for reading only; a write to it fails.
-fn create(path: string) -> Result[File, io.Error]  // Creates or truncates a file for writing.
-fn exists(path: string) -> bool  // Whether anything exists at path.
-fn is_dir(path: string) -> bool  // Whether path is a directory, or a symbolic link to one; false when nothing is there.
-fn list_dir(path: string) -> Result[List[string], io.Error]  // The names in a directory, sorted, without . and ..
-fn mkdir_all(path: string) -> Result[(), io.Error]  // Creates a directory and every missing parent.
-fn remove(path: string) -> Result[(), io.Error]  // Removes a file, or a symbolic link without touching what it points at.
-fn env(name: string) -> Option[string]  // The value of an environment variable; None when it is not set, Some("") when it is set and empty.
+fn read_file(path: string) -> Result[string, io.Error]  // The whole file as a string. Uses fs.
+fn write_file(path: string, data: string) -> Result[(), io.Error]  // Writes data as the whole file. Uses fs.
+fn read_lines(path: string) -> Result[List[string], io.Error]  // The lines of a file, as strings.lines splits them. Uses fs.
+fn open(path: string) -> Result[File, io.Error]  // Opens an existing file for reading only; a write to it fails. Uses fs.
+fn create(path: string) -> Result[File, io.Error]  // Creates or truncates a file for writing. Uses fs.
+fn exists(path: string) -> bool  // Whether anything exists at path. Uses fs.
+fn is_dir(path: string) -> bool  // Whether path is a directory, or a symbolic link to one; false when nothing is there. Uses fs.
+fn list_dir(path: string) -> Result[List[string], io.Error]  // The names in a directory, sorted, without . and .. Uses fs.
+fn mkdir_all(path: string) -> Result[(), io.Error]  // Creates a directory and every missing parent. Uses fs.
+fn remove(path: string) -> Result[(), io.Error]  // Removes a file, or a symbolic link without touching what it points at. Uses fs.
+fn env(name: string) -> Option[string]  // The value of an environment variable; None when it is not set, Some("") when it is set and empty. Uses env.
 fn exit(code: int) -> never  // Ends the process now; destructors of live frames do not run.
 fn stdin_lines() -> io.BufReader[File]  // Standard input wrapped for reading by line: io.buffered(stdin()).
 fn (f: File) read_all() -> Result[string, io.Error]  // Everything from the file's position to its end, which may be "".
@@ -721,7 +721,7 @@ fn now() -> int  // Monotonic nanoseconds since an arbitrary start; subtract two
 fn since(start: int) -> Duration  // The time since a reading of now().
 fn sleep(d: Duration)  // Parks the task for d; other tasks keep running.
 fn after(d: Duration) -> chan ()  // A channel that receives once, after d: a timeout arm for select.
-fn now_utc() -> Date  // The current date and time in UTC, to the nanosecond.
+fn now_utc() -> Date  // The current date and time in UTC, to the nanosecond. Uses clock.
 fn parse_duration(s: string) -> Option[Duration]  // A duration written as a signed sequence of numbers with units, such as 1h30m, 250ms, 1.5s or -2m; the units are h, m, s, ms, us and ns.
 ```
 
@@ -743,10 +743,10 @@ fn decode[T: fields[int | i64 | f64 | bool | string | Value | Decode | Option[E:
 Response.ok -->
 ```text
 package http // import "net/http"
-fn get(target: string) -> Result[Response, Error]  // GET with the default client.
-fn post(target: string, content_type: string, body: string) -> Result[Response, Error]  // POST with the default client.
+fn get(target: string) -> Result[Response, Error]  // GET with the default client. Uses net.
+fn post(target: string, content_type: string, body: string) -> Result[Response, Error]  // POST with the default client. Uses net.
 fn response(status: int, body: string) -> Response  // A response with the standard reason phrase for the status.
-fn listen_and_serve_fn[F: fn(Request) -> Response + shareable + copyable](addr: string, f: own F) -> Result[(), Error]  // listen_and_serve with a function as the handler.
+fn listen_and_serve_fn[F: fn(Request) -> Response + shareable + copyable](addr: string, f: own F) -> Result[(), Error]  // listen_and_serve with a function as the handler. Uses net clock.
 fn (r: Request) path() -> string  // The decoded path of the target.
 fn (r: Request) query(key: string) -> Option[string]  // The first value of a query key.
 fn (r: Response) ok() -> bool  // Whether the status is 2xx.
@@ -947,7 +947,7 @@ impl P {
 ```
 
 ```text error
-reference/code/mistakes/impl.dx:3:1: expected declaration, found identifier "impl"
+reference/code/mistakes/impl.dx:3:1: a statement stands in a function: put this one in fn main, or make the file a script, whose statements at the top level are its main, with a first line #!/usr/bin/env deox
 reference/code/mistakes/impl.dx:4:16: expected ':', found )
 reference/code/mistakes/impl.dx:5:1: expected declaration, found }
 3 error(s)

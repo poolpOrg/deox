@@ -30,6 +30,30 @@ enum Op {
     Or
 }
 
+enum Agg {
+    Count
+    Sum
+    Min
+    Max
+    Mean
+    First
+    Last
+    NUnique
+}
+
+fn (a: Agg) name() -> string {
+    return match a {
+        Count   => "count"
+        Sum     => "sum"
+        Min     => "min"
+        Max     => "max"
+        Mean    => "mean"
+        First   => "first"
+        Last    => "last"
+        NUnique => "n_unique"
+    }
+}
+
 enum Lit {
     I(x: i64)
     F(x: f64)
@@ -55,6 +79,8 @@ enum Node {
     DivDec(a: Expr, b: Expr, scale: u32, mode: decimal.Rounding)
     Cond(mask: Expr, a: Expr, b: Expr)
     Alias(a: Expr, name: string)
+    Aggregate(op: Agg, a: Expr)
+    MeanDec(a: Expr, scale: u32, mode: decimal.Rounding)
 }
 
 /// An expression over the columns of a frame. + - * / and unary - are
@@ -223,6 +249,56 @@ pub fn (a: Expr) alias(name: string) -> Expr {
     return mk(Alias(a: a.copy(), name: name.copy()))
 }
 
+/// The number of values that are not null, in a group.
+pub fn (a: Expr) count() -> Expr {
+    return mk(Aggregate(op: Count, a: a.copy()))
+}
+
+/// The sum of the values that are not null, in a group; null when
+/// there are none. An I64 sum that does not fit is Overflow, an F64
+/// one adds in the order the kernels fix.
+pub fn (a: Expr) sum() -> Expr {
+    return mk(Aggregate(op: Sum, a: a.copy()))
+}
+
+/// The smallest value that is not null, in a group. A float NaN is
+/// skipped unless there is nothing else.
+pub fn (a: Expr) min() -> Expr {
+    return mk(Aggregate(op: Min, a: a.copy()))
+}
+
+/// The largest value that is not null, in a group.
+pub fn (a: Expr) max() -> Expr {
+    return mk(Aggregate(op: Max, a: a.copy()))
+}
+
+/// The mean of an I64 or F64 in a group, an F64. A decimal's is
+/// mean_dec, since it has to be rounded.
+pub fn (a: Expr) mean() -> Expr {
+    return mk(Aggregate(op: Mean, a: a.copy()))
+}
+
+/// The mean of a Dec or I64 in a group, exact and then rounded to the
+/// given scale as mode says.
+pub fn (a: Expr) mean_dec(scale: u32, mode: decimal.Rounding) -> Expr {
+    return mk(MeanDec(a: a.copy(), scale: scale, mode: mode))
+}
+
+/// The value of the group's first row, null or not.
+pub fn (a: Expr) first() -> Expr {
+    return mk(Aggregate(op: First, a: a.copy()))
+}
+
+/// The value of the group's last row, null or not.
+pub fn (a: Expr) last() -> Expr {
+    return mk(Aggregate(op: Last, a: a.copy()))
+}
+
+/// The number of distinct values in a group, null one of them.
+pub fn (a: Expr) n_unique() -> Expr {
+    return mk(Aggregate(op: NUnique, a: a.copy()))
+}
+
 /// The first part of when(mask).then(a).otherwise(b).
 pub struct When {
     mask: Expr
@@ -269,6 +345,8 @@ pub fn (a: Expr) equals(b: Expr) -> bool {
         DivDec(x, y, s, m) => match b.n { DivDec(u, v, t, k) => x.equals(u) && y.equals(v) && s == t && m == k, _ => false }
         Cond(c, x, y)      => match b.n { Cond(d, u, v) => c.equals(d) && x.equals(u) && y.equals(v), _ => false }
         Alias(x, s)        => match b.n { Alias(u, t) => x.equals(u) && s == t, _ => false }
+        Aggregate(o, x)    => match b.n { Aggregate(p, u) => o == p && x.equals(u), _ => false }
+        MeanDec(x, s, m)   => match b.n { MeanDec(u, t, k) => x.equals(u) && s == t && m == k, _ => false }
     }
 }
 
@@ -347,6 +425,8 @@ pub fn (e: Expr) format() -> string {
         DivDec(a, b, s, m) => f"{a.receiver()}.div_dec({b}, {s}, decimal.Rounding.{rounding_name(m)})"
         Cond(mask, a, b)   => f"when({mask}).then({a}).otherwise({b})"
         Alias(a, name)     => f"{a.receiver()}.alias(\"{name}\")"
+        Aggregate(op, a)   => f"{a.receiver()}.{op.name()}()"
+        MeanDec(a, s, m)   => f"{a.receiver()}.mean_dec({s}, decimal.Rounding.{rounding_name(m)})"
     }
 }
 
@@ -389,6 +469,8 @@ pub fn (e: Expr) output_name() -> string {
         DivDec(a, _, _, _) => a.output_name()
         Cond(_, a, _)      => a.output_name()
         Alias(_, name)     => name.copy()
+        Aggregate(_, a)    => a.output_name()
+        MeanDec(a, _, _)   => a.output_name()
     }
 }
 
@@ -510,6 +592,8 @@ fn (e: Expr) kind_in(f: Frame) -> Result[Type, Error] {
             Ok(t)
         }
         Alias(a, _)        => a.kind_in(f)
+        Aggregate(_, _)    => Err(mistyped(f"{e} is an aggregate, which needs groups; write it in group_by(...).agg([...])"))
+        MeanDec(_, _, _)   => Err(mistyped(f"{e} is an aggregate, which needs groups; write it in group_by(...).agg([...])"))
     }
 }
 
@@ -657,6 +741,7 @@ fn (e: Expr) eval(f: Frame) -> Result[Column, Error] {
             Ok(b.finish(name, kind))
         }
         Alias(a, _)        => Ok(a.eval(f)?.named(name))
+        _                  => Err(mistyped(f"{e} is an aggregate, which needs groups; write it in group_by(...).agg([...])"))
     }
 }
 
@@ -732,71 +817,66 @@ fn binary(op: Op, a: Column, b: Column, kind: Type, name: string, n: size) -> Re
     }
     if op.order() {
         let common = unify(a.kind, b.kind) or return Err(mistyped("operands of no common type"))
+        let (valid, nulls) = both_valid(a, b, n)
+        let fast = match common {
+            I64 | Time | F64 => true
+            _                => false
+        }
+        if fast {
+            let mut buf = empty_buf()
+            buf.bits = match common {
+                F64 => floats_compare(op, a.floats_view(), b.floats_view(), n)
+                _   => ints_compare(op, a.ints_view(), b.ints_view(), n)
+            }
+            zero_nulls_bits(&buf.bits, valid)
+            return Ok(column_of(name, kind, buf, valid, n, nulls))
+        }
         for i in 0..n {
             let ok = !a.null(i) && !b.null(i)
             let x = ok && match common {
-                I64 | Time => {
-                    let (x, y) = (a.ival(i), b.ival(i))
-                    ordered(op, three_way(x < y, x == y))
-                }
-                F64        => floats(op, a.fval(i), b.fval(i))
-                Bool       => ordered(op, if a.bval(i) == b.bval(i) { 0 } else { 1 })
-                Str        => {
+                Bool   => ordered(op, if a.bval(i) == b.bval(i) { 0 } else { 1 })
+                Str    => {
                     let x = a.str_at(i)
                     let y = b.str_at(i)
                     ordered(op, three_way(x < y, x == y))
                 }
-                Dec(_)     => ordered(op, a.dec_at(i, name)?.compare(b.dec_at(i, name)?))
+                Dec(_) => ordered(op, a.dec_at(i, name)?.compare(b.dec_at(i, name)?))
+                _      => false
             }
             out.boolean(x, ok)
         }
         return Ok(out.finish(name, kind))
     }
+    let (valid, nulls) = both_valid(a, b, n)
+    let mut buf = empty_buf()
     match kind {
         I64    => {
-            for i in 0..n {
-                let ok = !a.null(i) && !b.null(i)
-                let x = if !ok { 0 as i64 } else { int_op(op, a.ival(i), b.ival(i), name, i)? }
-                out.int(x, ok)
+            match op {
+                Div => {
+                    for i in 0..n {
+                        let ok = valid_at(valid, i)
+                        buf.ints.push(if !ok { 0 as i64 } else { int_op(op, a.ival(i), b.ival(i), name, i)? })
+                    }
+                }
+                _   => {
+                    buf.ints = List.filled(n, 0 as i64)
+                    if let Some(row) = ints_kernel(op, a.ints_view(), b.ints_view(), valid, &buf.ints[..]) { return Err(Overflow(column: name.copy(), row: row)) }
+                    zero_nulls_i64(&buf.ints, valid)
+                }
             }
         }
         F64    => {
-            for i in 0..n {
-                let ok = !a.null(i) && !b.null(i)
-                let (x, y) = (a.fval(i), b.fval(i))
-                let r = if !ok { 0.0 } else {
-                    match op {
-                        Add => x + y
-                        Sub => x - y
-                        Mul => x * y
-                        _   => x / y
-                    }
-                }
-                out.float(r, ok)
-            }
+            buf.floats = List.filled(n, 0.0)
+            floats_kernel(op, a.floats_view(), b.floats_view(), &buf.floats[..])
+            zero_nulls_f64(&buf.floats, valid)
         }
         Dec(s) => {
-            for i in 0..n {
-                let ok = !a.null(i) && !b.null(i)
-                if !ok {
-                    out.coeff(0, false)
-                } else {
-                    let x = a.dec_at(i, name)?
-                    let y = b.dec_at(i, name)?
-                    let r = match op {
-                        Add => x.add(y)
-                        Sub => x.sub(y)
-                        _   => x.mul(y)
-                    }
-                    let d = r or return Err(Overflow(column: name.copy(), row: i))
-                    let q = d.quantize(s, decimal.Rounding.HalfEven) or return Err(Overflow(column: name.copy(), row: i))
-                    out.coeff(q.coefficient(), true)
-                }
-            }
+            buf.coeffs = List[i128].with_capacity(n)
+            if let Some(row) = decs_kernel(op, a, b, s, valid, &buf.coeffs) { return Err(Overflow(column: name.copy(), row: row)) }
         }
         _      => { }
     }
-    return Ok(out.finish(name, kind))
+    return Ok(column_of(name, kind, buf, valid, n, nulls))
 }
 
 fn int_op(op: Op, x: i64, y: i64, name: string, row: size) -> Result[i64, Error] {
@@ -938,10 +1018,6 @@ pub fn (f: Frame) filter(mask: Expr) -> Result[Frame, Error] {
     }
     if keep.len() == f.height { return Ok(f.copy()) }
     let mut cols = List[Column]()
-    for c in f.cols {
-        let mut b = builder()
-        for i in keep { b.push_row(c, i) }
-        cols.push(b.finish(c.name, c.kind))
-    }
+    for c in f.cols { cols.push(c.gather(keep)) }
     return Ok(Frame{ cols: cols, height: keep.len() })
 }

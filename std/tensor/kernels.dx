@@ -17,17 +17,11 @@
 //
 // matmul computes four columns of a row at a time, each in its own
 // vector, blocks of the columns for the cache, and the rows across the
-// tasks of a scope when the product is large enough. None of the three
+// tasks of a scope when the product is large enough, where there are
+// tasks (kernels_tasks.dx; kernels_flat.dx where there are none). None of the three
 // changes the order of an element's sum, only where it is computed.
 
 import "math"
-import "task"
-
-// The operands of a matmul split across tasks, which share them.
-struct Operands[T: numeric] {
-    a: List[T]
-    bt: List[T]
-}
 
 // How many columns of the transposed b a block holds: 64 rows of k
 // elements stay in the cache while every row of a passes over them.
@@ -146,25 +140,7 @@ fn matmul_f32(a: []f32, b: []f32, m: size, k: size, n: size, vector: bool) -> Li
     if m * k * n < parallel_work() || parts < 2 {
         return rows_f32(a, bt[..], k, n, 0, m)
     }
-    let ops = ref Operands[f32]{ a: copied(a), bt: bt }
-    let mut hs = List[task.Handle[List[f32]]]()
-    with s = task.scope() {
-        for p in 0..parts {
-            let lo = m * p / parts
-            let hi = m * (p + 1) / parts
-            let o = ops.copy()
-            hs.push(s.start(fn() { return Ok(rows_f32(o.a[..], o.bt[..], k, n, lo, hi)) }))
-        }
-        match s.wait() {
-            Ok(_)  => { }
-            Err(e) => panic(f"matmul: a task of the product failed: {e}")
-        }
-    }
-    let mut out = List[f32].with_capacity(m * n)
-    for h in hs.into_iter() {
-        for x in h.take() { out.push(x) }
-    }
-    return out
+    return split_rows_f32(a, bt, k, n, m, parts)
 }
 
 fn sum_f32(xs: []f32) -> f32 {
@@ -323,25 +299,7 @@ fn matmul_f64(a: []f64, b: []f64, m: size, k: size, n: size, vector: bool) -> Li
     if m * k * n < parallel_work() || parts < 2 {
         return rows_f64(a, bt[..], k, n, 0, m)
     }
-    let ops = ref Operands[f64]{ a: copied(a), bt: bt }
-    let mut hs = List[task.Handle[List[f64]]]()
-    with s = task.scope() {
-        for p in 0..parts {
-            let lo = m * p / parts
-            let hi = m * (p + 1) / parts
-            let o = ops.copy()
-            hs.push(s.start(fn() { return Ok(rows_f64(o.a[..], o.bt[..], k, n, lo, hi)) }))
-        }
-        match s.wait() {
-            Ok(_)  => { }
-            Err(e) => panic(f"matmul: a task of the product failed: {e}")
-        }
-    }
-    let mut out = List[f64].with_capacity(m * n)
-    for h in hs.into_iter() {
-        for x in h.take() { out.push(x) }
-    }
-    return out
+    return split_rows_f64(a, bt, k, n, m, parts)
 }
 
 fn sum_f64(xs: []f64) -> f64 {

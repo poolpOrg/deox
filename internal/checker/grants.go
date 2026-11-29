@@ -68,7 +68,10 @@ func capList() string {
 var capWhat = map[Cap]string{
 	CapFS:      "the file system",
 	CapNet:     "the network",
-	CapProcess: "processes or the environment",
+	CapEnv:     "the environment",
+	CapProcess: "processes and signals",
+	CapClock:   "the wall clock",
+	CapRandom:  "the system's entropy",
 	CapFFI:     "C code",
 	CapUnsafe:  "unsafe code",
 }

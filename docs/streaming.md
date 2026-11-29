@@ -1,6 +1,6 @@
 # Streaming HTTP bodies and server-sent events: a design sketch
 
-Status: a sketch, not a decision. Steps 1 to 4 of "How it would be
+Status: a sketch, not a decision. Steps 1 to 6 of "How it would be
 built" are done, and their *Done* paragraphs say what was built and
 how it is tested; the rest is not implemented. It is
 written to find out what `std/net/http` needs so that a program reads a
@@ -140,7 +140,7 @@ while let Some(line) = lines.read_line()? { print(line) }
 - **https.** `https.Client.open` is the same over a `tls.Conn` when the
   server speaks HTTP/1.1, built from what http exports:
   `read_response_head` and `Deadline.release`. Over h2 the body is a
-  stream's DATA frames, a different reader (step 5).
+  stream's DATA frames, a different reader (steps 5 and 6).
 
 ## The server
 
@@ -339,7 +339,7 @@ Each step stands alone, with its own test:
    sound because `streaming` bounds `P: shareable`. `check_response`
    refuses a streaming response with a Content-Length, a body of its
    own or a `take_over`. Over HTTP/2 a streaming response is answered
-   with 500 until its server streams too. Tested by
+   with 500 until step 5. Tested by
    `std/net/http/stream_test.dx`: three lines through `Client.open`,
    each made only once the test has read the one before, the server
    never more than one piece ahead; an empty piece, the trailers and a
@@ -349,7 +349,7 @@ Each step stands alone, with its own test:
    with fewer than 64 made and none after; a failing producer read as
    "chunked body ended early"; a producer waiting on its stop ended by
    `serve_ctx`'s cancel, the body cut short; and the three refusals.
-   `std/net/http2/core_test.dx` gets its 500. The tests of http,
+   `std/net/http2/core_test.dx` got its 500, which step 5 replaced. The tests of http,
    http2, https, websocket and wss pass.
 4. **`net/sse`.** The reader, the writer, `Limits`. Touches
    `std/net/sse/` (new) and the package list of SPEC §8.2. Test: the
@@ -378,13 +378,68 @@ Each step stands alone, with its own test:
    a leading space; and the three refusals. `std/net/sse/http_test.dx`
    streams events from `http.streaming` to `Client.open`, each made
    once the one before is read.
-5. **https.** `https.Client.open` over HTTP/1.1, and over h2 a body
-   that reads one stream's DATA frames, its window updated as the
-   caller reads, so that h2's flow control is the back-pressure.
-   Touches `std/net/https/https.dx`, `std/net/http2/client.dx`. Test:
-   the end-to-end tests of steps 2 and 4 over TLS, with ALPN h2 and
+5. **HTTP/2 streams.** Over h2, a body that reads one stream's DATA
+   frames, its window updated as the caller reads, so that h2's flow
+   control is the back-pressure; and the streaming server of step 3,
+   which step 3 answered with 500 over h2, each piece asked for once
+   the one before is within the window. Split from https (step 6),
+   since its end-to-end tests need both ends. Touches
+   `std/net/http2/`. Test: over cleartext h2, a producer streaming to
+   `ClientConn.open` with each piece read before the next is made; a
+   body of many windows read to its end; a reader that stops holding
+   the producer at a window, and its dropped body stopping it; a
+   failing producer, a HEAD and a stop.
+
+   *Done.* `ClientConn.open(req, stop)` returns the head and an
+   `http2.Body`, an `io.Reader`, as `send` returns a response: the
+   head goes on the call's reply, and the connection's task then puts
+   the stream's pieces into a feed the body reads, a list behind a
+   lock and a channel that says something came. The core holds back
+   a streamed stream's window, padding apart, until the body says it
+   has read half a window (`consumed`), so what the feed holds is one
+   window at most; the connection's window still comes back as
+   frames arrive. The body is not held to `max_body`, and dropping it
+   before its end resets the stream, as a caller that gives up on
+   `send` does. On a server, a streaming response's head goes out,
+   and its handler's task, which has returned, asks the producer for
+   each piece only when the connection's task says the one before is
+   out (`hungry`), and stops when the stream ends first (`starved`);
+   a piece has the write timeout of a response, and a failing
+   producer resets the stream with INTERNAL_ERROR. `http` gains
+   `Response.produce(stop)`, which asks a streaming response's
+   producer for its next piece, for a server over a transport of its
+   own. Tested by `std/net/http2/stream_test.dx` over cleartext h2,
+   with a client whose `max_body` is 1024: three lines, each made once
+   the one before is read, and the trailers after; a mebibyte in 16
+   KiB pieces, sixteen windows, read to its end, and the same body
+   refused whole by `send`; a reader that takes one byte holding the
+   producer to fewer than 100 KiB, and its dropped body stopping it;
+   a failing producer read as a reset; a HEAD that asks nothing; and
+   a stop that ends a read with Cancelled. `core_test.dx` checks the
+   frames of a fed stream. The tests of http, http2, https, websocket,
+   wss and sse pass.
+6. **https.** `https.Client.open` over HTTP/1.1, and over h2 with
+   step 5's body. Touches `std/net/https/https.dx`. Test: the
+   end-to-end tests of steps 2 and 4 over TLS, with ALPN h2 and
    without.
-6. **Scopes.** Once docs/scopes.md step 3 lands: a body read inside a
+
+   *Done.* `https.Incoming` is http's, but not generic: its `Body`
+   holds http's `Body` over a `tls.Conn` or over a `net.Conn` (an
+   http:// URL, which the client fetches too), or http2's, and is an
+   `io.Reader` whichever it is. `open` follows redirects as `send`
+   does, across schemes, each exchange up to its head made from what
+   http and http2 export: `write_request`, `read_response_head`,
+   `ClientConn.open`, and the client's `Deadline`, released at the
+   last head and finished when the body is dropped. `text()` reads
+   the rest under `max_body`, refusing a Content-Length past it before
+   a byte is read. Tested by `std/net/https/open_test.dx`, each test
+   with ALPN h2 and with HTTP/1.1 alone: three lines read as they
+   are made after pauses longer than the client's timeout, and their
+   trailers; server-sent events through a redirect, read by
+   `sse.reader` to "[DONE]" with the last id; `text` whole and past
+   `max_body`; and a context's deadline ending a read that waits. The
+   tests of https pass.
+7. **Scopes.** Once docs/scopes.md step 3 lands: a body read inside a
    scope ended by its deadline and by a sibling's error. Test only, if
    step 2 kept to passing no stop of its own.
 
@@ -401,9 +456,8 @@ and the package list for `sse`) says what it now does.
   Step 2 can ship without it.
 - **The producer's spelling.** Decided at step 3: an interface
   `Producer`, as `Handler` is, pulled with `next`.
-- **One `Incoming` for https over h2.** `Incoming[S]` is generic over
-  the stream of HTTP/1.1; an h2 body is not a `Body[S]`. `https` may
-  need an `Incoming` of its own whose body is either. Decided at step 5.
+- **One `Incoming` for https over h2.** Decided at step 6: `https` has
+  an `Incoming` of its own, whose `Body` is either.
 - **Reconnection.** A browser's `EventSource` reconnects after `retry`
   with `Last-Event-ID`. `sse` gives `last_id()` and `retry` and leaves
   reconnecting to the caller; a `sse.follow(client, req)` that does it

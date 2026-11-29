@@ -1,7 +1,7 @@
 # Declarative binary layout: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 to 4 of "How it
-would be built" are done, steps 5 and 6 are not built and not decided;
+Status: a sketch, being built step by step. Steps 1 to 5 of "How it
+would be built" are done, step 6 is not built and not decided;
 the *Done* paragraphs say what was built and how it is tested. What it
 builds on is: `@c @packed`, `@c @align(n)`, `@section`, `@export`,
 `volatile` and `atomic` are docs/freestanding.md's step 4, and SYNTAX
@@ -479,6 +479,29 @@ In order, each step shipping on its own:
    struct of text fields, its octal parsing unchanged. Test: the
    packages' tests unchanged, under wasmtime too, and their benchmarks
    against the hand-written reads.
+
+   *Done.* std/archive/zip reads and writes its end record, the ZIP64
+   locator and end record, each central directory header, each local
+   header and the ZIP64 data descriptor as `@wire(le)` structs with
+   their `@size`, `EndRecord.read(data, e) or return bad(...)` in
+   place of the checks and offsets before each field; the extra
+   fields, whose layout depends on their id, stay `binary` calls.
+   std/archive/tar reads a header block as `Ustar`, a `@wire @size(512)`
+   struct of text fields, and GNU's use of the prefix bytes and its
+   sparse continuation blocks as two more views of 512 bytes
+   (`GnuTail`, `SparseBlock`); `number` and `text` read a field's
+   bytes, their parsing unchanged, and the writer fills a `Ustar` and
+   puts it to sum the checksum. The packages' tests are unchanged and
+   pass, as do the archive interop tests of internal/cgen (Info-ZIP,
+   Python's zipfile, GNU tar and bsdtar archives, both backends).
+   zip_test.dx's benchmarks walk a directory of a thousand headers both
+   ways: `central_headers` with `CentralHeader.read`,
+   `central_headers_by_hand` with the fourteen `binary` reads parse
+   made before, each checked; on a busy machine the C backend gives
+   54 and 55 µs, the LLVM backend 102 and 151 µs, which calls the
+   generated C for the first and checks every read of the second.
+   The wasmtime run is CI's: this machine's clang has no wasm32
+   builtins.
 6. **`@mmio` and `volatile.Regs`.** Needs `volatile` from
    freestanding.md's step 4. Files: `internal/checker/layout.go`,
    `std/volatile`, both backends. Test: checker cases for each mode
