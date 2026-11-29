@@ -182,10 +182,16 @@ In safe code, always, in every build mode:
   exist as explicit operations. A left shift is a bit operation and
   drops what it shifts out; its count is checked (§11.10).
 - Forced unwrap of an empty `Option` traps.
+- A call of a `@cpu` function (SYNTAX §16) from a function that lacks
+  one of its features tests the CPU first, and traps when it lacks the
+  instructions, saying which and what to test.
 
 A check is left out only where the source alone proves that it cannot
 fail, which changes nothing a program can observe. The proofs are:
 
+- a call of a `@cpu` function from a function compiled with its
+  features, or under `if cpu.X()` for each one the caller lacks, `&&`
+  joining them, closures there included (docs/hwcrypto.md);
 - a constant index below the length of a fixed array, or one masked or
   reduced by a constant that keeps it below, `a[i & 15]` or `a[i % 16]`
   on a `[16]T`;
@@ -1836,7 +1842,11 @@ language pleasant to write.
   so that no result depends on the target, and an integer `abs` of the
   minimum traps. `v.to_bits()` is a float vector's encodings, a `Simd`
   of the unsigned integers of its lanes' width, and
-  `Simd[f32, 4].from_bits(u)` the floats back. The C backend lowers a
+  `Simd[f32, 4].from_bits(u)` the floats back. `Simd[T, N].from_bits(v)`
+  takes any `Simd` of the same width in bits: the same bits under other
+  lanes, lane `i` the bytes a little-endian target's memory holds there,
+  as every target has, so a `Simd[u8, 16]` is a `Simd[u32, 4]` of four
+  little-endian words. The C backend lowers a
   `Simd` to the C compiler's vectors, or to a loop over the lanes where
   it has none, and the LLVM backend to LLVM's vectors, with the same
   bits.
@@ -2232,9 +2242,21 @@ outside a scope. A task started by plain `spawn`, the main task
 included, is never cancelled, and its parks are unchanged. A child's result and error need not
 be shareable: a child is taken off its scope's count only once it has
 returned, collected its cycles and dropped its closure, so when `wait`
-returns nothing of the child refers to what it handed over. Not built
-yet: deadlines and nesting, and borrowing from the enclosing frame
-(docs/scopes.md, steps 4 to 7).
+returns nothing of the child refers to what it handed over. A scope
+made in a task of another scope is its child. Cancelling a scope
+cancels every scope below it, and a scope made in a cancelled one is
+cancelled at once. `s.within(d)` gives a scope a deadline `d` from
+now, which the scopes made in its tasks inherit and may shorten. When
+it passes, the scope is cancelled with `task.Error.DeadlineExceeded`,
+which `check()` returns. `wait` returns the first error a child
+returned. Failing that, a scope its deadline or its parent cancelled
+returns `DeadlineExceeded` or `Cancelled`, converted into `E` as `?`
+converts. `task.context()` is a `context.Context` that is done when the
+current task's scope is cancelled or ends, with the scope's deadline,
+and `context.background()` outside a scope. `s.within_context(ctx)`
+cancels the scope when `ctx` is done, with `ctx`'s reason, and takes
+`ctx`'s deadline. Not built yet: borrowing from the enclosing frame
+and the joins of a panic (docs/scopes.md, steps 5 to 7).
 
 **`@noblock` is a checked promise that a function never parks.** A
 function declared `@noblock` (SYNTAX.md §16) may reach nothing that
@@ -2901,7 +2923,7 @@ The library is laid out as Go's is: `crypto/` (every hash, cipher, key
 and protocol, those Go keeps in golang.org/x/crypto included),
 `encoding/` (`base64`, `hex`, `binary`, `csv`, `json`, `pem`, `protobuf`), `compress/`,
 `archive/tar` and `archive/zip`, `hash/`, `math/` (`bigint`, `complex`, `decimal`,
-`random`, `rational`), `tensor`, `time/business`, `time/daycount`, `literal` (the shapes a type takes a literal in, §4.2), `frame`
+`random`, `rational`), `tensor` and `tensor/grad`, `time/business`, `time/daycount`, `literal` (the shapes a type takes a literal in, §4.2), `frame`
 (dataframes),
 `net/` (`http`, `https`, `http2`, `quic`, `url`, `websocket`, `wss`),
 `os/` (`process`, `pty`, `term`), `path/winpath` and `database/`, the
@@ -3114,7 +3136,7 @@ Response's trailers are read after a chunked body, a `Body`'s by its
 HTTP/1.0); `sync` (Mutex, AtomicInt, WaitGroup, and Once: a function run once
 however many tasks ask; AtomicInt is built on `atomic`);
 `task` (task scopes, §6.1: Scope bound by `with`, start, wait, a
-Handle's take, and check, cancelled and done for the task that asks);
+Handle's take, within and within_context, and check, cancelled, done and context for the task that asks);
 `atomic` (load, store, swap, compare_swap and fetch_add on an integer
 through a raw pointer, and fence, each with a memory order written at
 the call, §2.7) and `volatile` (read and write of a number through a
@@ -3128,7 +3150,9 @@ released by its drop, with `global()`, `get`, `set`, `index`, `call`,
 `wait` parks the calling task alone until the promise settles;
 `js.promise(f)`, a promise that f, run as a task, settles; `js.func(f)`,
 a JavaScript function of a closure; and `js.events`, the events of an
-`EventTarget` a for loop receives);
+`EventTarget` a for loop receives); `dom` (a page's document over
+`js`: elements found, made, changed and listened to, the page's
+address, its localStorage and its animation frames);
 `random` (a seeded generator: integers, floats, gaussian, bytes,
 shuffle and pick, not for secrets; and `uuid()` and `entropy_bytes(n)`,
 which take no generator and every byte from the system's); `rand`
@@ -3184,7 +3208,9 @@ the order of their first row whatever the hash, with `count`, `sum`,
 `min`, `max`, `mean`, `mean_dec`, `first`, `last` and `n_unique`,
 nulls skipped; `join` on key columns, `Inner`, `Left`, `Semi` or
 `Anti`, the rows in this frame's order and a null key matching
-nothing); `protobuf` (protocol buffers: a wire Writer and Reader a
+nothing; `read_csv` with a schema, `read_csv_infer`, which reads a
+number with a point as a decimal and never a float, and `to_csv` and
+`write_csv`, floats written to read back to the last bit); `protobuf` (protocol buffers: a wire Writer and Reader a
 field at a time, and a struct as a message through `fields[T]`, each
 field numbered by its proto tag, `@tag("proto", "3,zigzag")`, with
 `zigzag`, `fixed` and `unpacked` saying what the type does not; a
@@ -3215,7 +3241,9 @@ produce or hold: `zstd` (Zstandard: every valid frame decoded,
 dictionaries included, under a window cap of 128 MiB; compression at
 levels 1 to 9, about the reference's 1 to 3; a Reader and a Writer),
 `lz4` (the block format and the frame format with all its options,
-both ways, a Reader and a Writer), `xz` (decompression of .xz with its
+both ways, a Reader and a Writer), `snappy` (the block format Parquet
+stores, both ways, the stated length capped before anything is
+allocated), `xz` (decompression of .xz with its
 checks, index and filters, and of .lzma, under a dictionary cap; a
 Reader), `bzip2` (decompression, several streams, a Reader) and
 `xxhash` (XXH32 and XXH64, the checksums of the first two; CRC-64 is
@@ -3246,7 +3274,10 @@ server over tls, with the same limits, timeouts and strictness: get,
 post, a Client that follows redirects between the two schemes, a
 Server, serve and listen_and_serve; both ends speak HTTP/2 when ALPN
 agrees on it, the server with the same Handler and the client over
-one connection per origin, and HTTP/1.1 otherwise); `http2` (RFC 9113
+one connection per origin, and HTTP/1.1 otherwise; `Client.open`, with
+`open_ctx` and `open_until`, returns an `https.Incoming` at the end of
+the last head, as http's does, whose `Body` is read as it arrives over
+either, and a handler's streaming response streams over either); `http2` (RFC 9113
 with HPACK: what https speaks, a cleartext server for clients that
 start with it, and a ClientConn that many tasks send requests over;
 header blocks, streams, resets, control frames and windows are
@@ -3343,7 +3374,24 @@ whose `matmul`, `sum`, `max` and `softmax` along the last axis are in
 package fixes, so their bits are the same on every target; a large
 `matmul` splits its rows across the tasks of a scope, which changes
 where an element is computed and never its bits. `max` of those types
-passes over a NaN, as `math.fmax` does.
+passes over a NaN, as `math.fmax` does. `tensor.randn(shape, &rng)`
+draws a tensor from the standard normal distribution with a
+`random.Rng`.
+`tensor/grad` takes gradients in reverse mode on a tape,
+`grad.Tape[T]`, which owns every tensor: a `Var` is a node's index and
+the tape's identity, a trivial value, and each operation is a method of
+the tape, `g.matmul(x, w)`, that computes the value and records its
+backward rule. `param` and `input` make the leaves, `mark()` and
+`rewind(m)` drop the nodes after the mark and every gradient so that a
+training step reuses the tape, `backward(loss)` fills the gradients of
+a loss of one element, `grad(v)` and `value(v)` borrow them, and
+`step_sgd(lr)` moves every parameter. The operations are closed: the
+element-wise ones, `scale`, `matmul`, `add_rows`, `sum`, `mean`,
+`relu`, `tanh`, `exp`, `log`, `softmax`, `cross_entropy` over class
+labels, `mse`, `reshape`, `transpose` and `concat`; `custom(inputs,
+forward, backward)` adds one from two closures. A `Var` of another
+tape, or of a node a rewind dropped, panics saying which. Its tapes'
+identities come from `sync`, so it is not built for `os = "none"`.
 `sql` is a small interface to SQL databases, the same over every
 driver, in the spirit of Go's `database/sql` without a pool: a `Conn`
 with `exec`, `query`, `query_row` and `prepare`, their `_named` forms
@@ -3652,6 +3700,30 @@ for the three sets, Wycheproof's, CCTV's for the modulus check and
 for a comparison that stops at a zero byte, Go's `crypto/mlkem` over
 ten thousand rounds, and the openssl command both ways.
 
+`mldsa` is ML-DSA (FIPS 204), the post-quantum signature, at
+ML-DSA-44, 65 and 87, in the same shape: a key type pair for each set
+over one implementation generic over the matrix's dimensions. It is
+pure ML-DSA, a message signed as it is in a context of up to 255
+bytes, `""` for none; HashML-DSA and the external μ form are not
+offered. A private key is its 32-byte seed ξ (`seed()`,
+`private_key65(seed)`), and reads and writes the expanded form of FIPS
+204 §7.2 too; reading it checks what the standard does not ask, that
+s1 and s2 are in range and that t0 and tr are what the rest of the key
+gives, and a key that fails is the error `PrivateKey`. `sign` is
+hedged with 32 bytes of `rand` and `sign_deterministic` uses none; a
+longer context is the error `ContextLength`. `verify65(public, msg,
+sig, ctx)` and the method on a public key answer a bool, false for
+anything malformed. The arithmetic is over `Secret[u32]`, with
+Montgomery multiplication, so the checker holds signing to constant
+time but for what FIPS 204 lets be known: how many candidates signing
+tried, one declassified bit each, and which sampled bytes were
+rejected. Decompose divides by 2γ2 with a multiplication and a shift.
+The matrix is expanded from its seed where it is used and the key's
+vectors live in lists, so signing with ML-DSA-87 fits a task's stack.
+It is tested against every case of NIST's ACVP files but HashML-DSA's,
+the external μ form's through private functions, Wycheproof's, and
+the openssl command both ways.
+
 `rsa` (PSS and PKCS #1 v1.5 signatures, OAEP encryption), `ecdsa` and
 `ecdh` (P-256, P-384, P-521) and `x509` are for interoperability, and
 go through the system's libcrypto by way of `pkey`, the binding they
@@ -3932,11 +4004,15 @@ condition handles combinations the suffix cannot express. A file with a
 and what stands before `_test` selects it like any other file:
 `pipe_windows_test.dx` holds tests for Windows alone.
 
-The systems are `darwin`, `linux`, `openbsd`, `freebsd`, `netbsd`,
-`windows`, `none` and `wasi`, the architectures `amd64`, `arm64`,
-`riscv64`, which pairs with `linux`, the BSDs and `none`, and `wasm32`, which
-pairs with `wasi` alone; any other word after an underscore is
-part of the file's name. `wasi/wasm32` is WebAssembly under a WASI
+The systems are `darwin`, `linux`, `android`, `openbsd`, `freebsd`,
+`netbsd`, `windows`, `none` and `wasi`, the architectures `amd64`,
+`arm64`, `riscv64`, which pairs with `linux`, the BSDs and `none`, and
+`wasm32`, which pairs with `wasi` alone; `android` pairs with `amd64`
+and `arm64`. Any other word after an underscore is part of the file's
+name. `android` is Linux with Bionic for its C library, and is `linux`
+as well, as in Go: a `_linux` file builds for it, `@build(os ==
+"linux")` holds there, and a `_android` file or `os == "android"`
+selects it alone. `wasi/wasm32` is WebAssembly under a WASI
 runtime: files, clocks, the environment and randomness as WASI gives
 them, and tasks and channels on one thread, switched by binaryen's
 Asyncify; it builds a `.wasm` module whose tests `deox test -target
@@ -4084,6 +4160,25 @@ its foreign declarations**, and the compiler aggregates the requirements
 across the build. Platform differences live in the platform-suffixed files
 that already hold the platform-specific declarations. No build script for
 the common case; a build script is a later tool for the uncommon one.
+
+```
+link "z"                      // -lz
+link "pkg-config:gtk4"        // the flags of pkg-config --cflags --libs gtk4
+link "framework:Cocoa"        // -framework Cocoa
+```
+
+A link line is a library's name, or a prefix that says where the flags
+come from and a name. `pkg-config:` asks pkg-config (`$PKG_CONFIG`, else
+`pkg-config` on `PATH`): its `--cflags` go to clang when a header is
+imported (§9) by a package that links it, and to the C compiler of each
+unit; its `--libs` go to the link. What it says is part of the build
+cache's key, so an upgraded library rebuilds. A package it does not find
+is an error at the line, with its message and the command that installs
+the package. `framework:` is a macOS framework: on another system it is
+an error, and the line belongs in a `_darwin.dx` file (§8.5). Another
+prefix, or a prefix with no name after it, is an error. A colon that
+starts the string has no prefix before it: `link ":libz.a"` is
+`-l:libz.a`.
 
 A program holds what it reaches. A release build compiles every
 function and every package-level table into a section of its own and
@@ -4489,12 +4584,20 @@ later steps.
   is reached by every later input and by the values of earlier ones
   that hold the old one, a closure, a function value or an interface's
   method, unless a type the function's parameters hold was redefined
-  in between: those values keep the old body. Implementation status:
+  in between: those values keep the old body. An input that the
+  compile-time evaluator computes (docs/consteval.md) within a budget
+  of 10^6 steps is answered without being compiled, with the text the
+  compiled input would show: an expression of integers, bools, runes,
+  floats, and tuples, arrays and the session's structs of them, or
+  immutable `let`s of those without runes or units, whose values the
+  next compiled input receives as literals. It reads only constants
+  and the values the evaluator computed; anything else is compiled.
+  Implementation status:
   `^C` while an input runs ends the host, which is an open question of
   docs/repl.md; a generic function is reached that way only by the
   inputs that use it, and a `@nopanic` one not at all; an imported
   package's `let mut` values are each input's own; on Windows inputs
-  are checked and not run (docs/repl.md, steps 5 to 7).
+  are checked and not run (docs/repl.md, steps 6 and 7).
   A build is fast or release. A release build compiles the C at `-O2`;
   a fast one at `-O0`, where the C compiler spends a quarter of the
   time (bench/RESULTS.md), and with tcc when `$DEOX_TCC` names one,
@@ -4547,10 +4650,14 @@ later steps.
   `deox doc -html -o DIR PATH...` writes a static site, a page per
   package with links between the types they name; `std` as a path is
   the whole standard library, and a standard package is named by its
-  import path alone. It reads the parser's tree and checks nothing, so
+  import path alone. It reads the parser's tree, so
   it documents the files the platform selects (§8.5), by name and by
   `@build`, without the tests; `-target OS/ARCH` documents another
-  platform's.
+  platform's. The text, the full and the `-brief` forms of one package
+  also check it, and say after each function what it uses of the world
+  outside the program (`// uses fs`, `Uses fs.`, §8.3's capabilities);
+  a package that does not check is documented without them, and the
+  site does not check.
   The standard library is documented throughout, and its tests keep it
   so: a package without an overview, or an exported name without its
   comment, fails `go test ./internal/doc`.
@@ -4659,6 +4766,22 @@ later steps.
   for `-fPIE`; a shared one (`c-shared`) the link's too, but for
   `-pie`; and the tests
   that `internal/testrun` builds get none.
+- **CPU levels** (docs/simd.md, Targets). `deox build
+  -cpu=x86-64-v2`, `-v3` or `-v4` lets an amd64 program use what that
+  level of CPU has: `-march` for the C units and the runtime,
+  `target-cpu` for the IR, in every cache key. Before `main` the
+  program checks with `cpuid` that the CPU has every feature the
+  compiler was told it may use, and panics naming the level and the
+  first feature missing. Another target is refused. A wasi/wasm32
+  build has WebAssembly's 128-bit vectors (`-msimd128`), and a build
+  whose target has no vector registers (`-mgeneral-regs-only`) the
+  lanes of the portable form.
+- **A program without a console** (docs/gui.md). `deox build -gui`
+  links a Windows program for the GUI subsystem (`-mwindows`): no
+  console opens when it starts, and what it prints goes nowhere. The
+  flag is in the executable's cache key, and changes nothing for
+  another system. A library (`-buildmode=c-archive`, `c-shared`) is
+  refused it: the host's link decides.
 - **Language server** (`internal/lsp`, `deox lsp`). The Language
   Server Protocol over standard input and output, with the JSON-RPC
   framing and the protocol's types written by hand, since the toolchain
@@ -4675,7 +4798,8 @@ later steps.
   and refused, with the reason, when the name is declared outside the
   workspace, when a use of it is, or when the document's package would
   no longer check as it did. Code actions are the edits the compiler's
-  messages spell out, and no others. The setting `target` (`OS/ARCH`,
+  messages spell out, and no others. A hover on a function ends with
+  the capabilities it uses (§8.3). The setting `target` (`OS/ARCH`,
   default `$DEOX_OS/$DEOX_ARCH`, else the host) is the platform
   packages are checked for (§8.5), as `-target` is for a build and for
   `deox doc`. Messages are read ahead of the handler, so a request
@@ -4893,7 +5017,15 @@ later steps.
   links with lld when lld is installed and the target's own `ld` is not.
   The triples are `x86_64-linux-gnu`, `aarch64-linux-gnu`,
   `riscv64-linux-gnu` (rv64gc, lp64d), `arm64-apple-macos`, `x86_64-apple-macos`,
-  `ARCH-unknown-openbsd|freebsd|netbsd` and `ARCH-w64-mingw32`.
+  `ARCH-unknown-openbsd|freebsd|netbsd`, `ARCH-w64-mingw32` and
+  `ARCH-linux-android29`. Android is built with the NDK's clang, from
+  `$ANDROID_NDK_HOME`, for API 29 (Android 10), the first with ELF
+  thread-local storage; the level is fixed (docs/mobile.md). Its
+  executables and shared libraries link liblog, which a panic's
+  message goes to as well as to standard error, and `deox test -target
+  android/ARCH` runs each test through adb on the device or emulator it
+  reaches, in a copy of the package's directory under
+  `/data/local/tmp`.
   Windows is built with mingw-w64, since the generated C is GNU C and
   Microsoft's compiler does not read it: on Windows `$CC`, else `gcc`,
   else `clang` from `PATH`, there being no `cc`; for Windows from
@@ -4952,6 +5084,7 @@ later steps.
   | `darwin/arm64` | natively | run in CI for a push to the `platforms` branch (last run green at commit 533bdca), failing the workflow when it fails: build, check, the tests of every standard package, the examples' selftests; the driver's and the backends' Go suites weekly, reporting without failing the workflow (docs/macos.md) |
   | `freebsd/amd64` | natively, in a virtual machine | run in CI weekly: build, check, hello and a hundred tasks run repeatedly, the standard library's tests; reports without failing the workflow, and has not passed yet (docs/freebsd.md) |
   | `windows/amd64` | natively (mingw-w64 gcc or clang), and from Linux (mingw-w64) | run in CI for a push to the `platforms` branch (last run green at commit 533bdca), failing the workflow when it fails, natively and cross-built on Linux then run on Windows: build, check, a panic's trace, the tests of every standard package, the examples' selftests; the driver's Go suite and the backends' programs weekly, reporting without failing the workflow (docs/windows.md) |
+  | `android/arm64`, `android/amd64` | from `linux/amd64` (the NDK's clang) | every example and a shared library built for both, and the tests of every standard package and the examples' selftests run in an x86-64 emulator, in CI; reports without failing the workflow (docs/mobile.md) |
   | `darwin/amd64` | not yet | type-checks, and its units compile to objects on a Mac; nothing is linked or run |
   | `linux-musl/arm64`, `linux-musl/riscv64` | from `linux/amd64` (zig cc, with the musl it carries) | cross-built and run under qemu by `TestCrossBuildRuns` where zig and qemu are installed, under both backends: sum's, pipe's and sim's selftests and a panic's trace; not in CI |
   | `freebsd/arm64`, `freebsd/riscv64`, `openbsd`, `netbsd`, `windows/arm64` | not yet | type-checks only (`deox check -target`); `TestCrossObjects` compiles their objects where clang has the system's headers (`-sysroot`), which CI does not |

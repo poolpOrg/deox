@@ -31,6 +31,7 @@
 // max and softmax take vector ones for f32 and f64, in kernels.dx.
 
 import "math"
+import "math/random"
 
 /// An n-dimensional array of numbers of type T.
 pub struct Tensor[T: numeric] {
@@ -81,6 +82,21 @@ pub fn zeros[T: numeric](shape: []size) -> Tensor[T] {
 /// A tensor of the given shape whose every element is one.
 pub fn ones[T: numeric](shape: []size) -> Tensor[T] {
     return full(shape, 1 as u8 as T)
+}
+
+/// A tensor of the given shape whose elements are drawn by rng from the
+/// standard normal distribution, mean 0 and deviation 1, in f64 and
+/// rounded to T: the same elements for the same seed.
+///
+/// Example:
+///     let mut rng = random.seed(7)
+///     let w = tensor.randn[f64]([2, 3], &rng)
+///     assert(w.shape_text() == "[2, 3]", "the shape")
+pub fn randn[T: numeric](shape: []size, rng: mut random.Rng) -> Tensor[T] {
+    let n = count(shape)
+    let mut elems = List[T].with_capacity(n)
+    for _ in 0..n { elems.push(rng.gaussian() as T) }
+    return Tensor[T]{ dims: to_list(shape), elems: elems }
 }
 
 /// The tensors joined along an axis. They have one rank, and equal

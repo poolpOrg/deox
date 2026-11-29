@@ -54,6 +54,9 @@ type Session struct {
 	lastLocs []loc
 
 	run *running // nil for a session that checks and does not run
+
+	noFast   bool // every input is compiled: the fast path is off
+	fastHits int  // the inputs the fast path answered
 }
 
 // decl is one declaration of an input.
@@ -70,8 +73,9 @@ type decl struct {
 type stmt struct {
 	input int
 	text  string
-	names []string // what its top-level lets declare
-	show  bool     // one expression, whose value is shown
+	names []string    // what its top-level lets declare
+	show  bool        // one expression, whose value is shown
+	fast  []fastValue // the values of its lets, when the evaluator computed them
 }
 
 // New starts a session whose imports resolve as a file of dir would.
@@ -141,7 +145,7 @@ func (s *Session) Type(src string) Reply {
 func (s *Session) Reset() {
 	s.Quit()
 	run := s.run
-	*s = Session{cfg: s.cfg, path: s.path, run: run}
+	*s = Session{cfg: s.cfg, path: s.path, run: run, noFast: s.noFast}
 }
 
 // parse reads an input: declarations ([]*decl) or statements (*stmt).
@@ -360,6 +364,10 @@ func (s *Session) addStmt(st *stmt) Reply {
 		return Reply{Errors: errs}
 	}
 	if s.run != nil {
+		if lines, ok := s.fast(st, info); ok {
+			s.stmts = append(s.stmts, st)
+			return Reply{Lines: lines}
+		}
 		lines, errs, kept := s.runInput(st, info)
 		if kept {
 			s.stmts = append(s.stmts, st)

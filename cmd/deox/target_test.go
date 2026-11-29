@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -61,6 +62,8 @@ func TestTriples(t *testing.T) {
 		"none/arm64":         {"aarch64-unknown-none", "aarch64-freestanding-none"},
 		"none/riscv64":       {"riscv64-unknown-none", "riscv64-freestanding-none"},
 		"wasi/wasm32":        {"wasm32-wasip1", "wasm32-wasi"},
+		"android/amd64":      {"x86_64-linux-android29", ""},
+		"android/arm64":      {"aarch64-linux-android29", ""},
 	}
 	for s, w := range want {
 		tg, err := target.Parse(s)
@@ -84,7 +87,7 @@ func TestTriples(t *testing.T) {
 	if tg, err := target.Parse("linux-gnu/arm64"); err != nil || tg.String() != "linux/arm64" {
 		t.Errorf("linux-gnu/arm64: %v %v", tg, err)
 	}
-	for _, bad := range []string{"", "linux", "linux/", "/arm64", "linux/arm64/v8", "plan9/amd64", "windows-msvc/amd64", "linux/386", "darwin-musl/arm64", "linux-/amd64", "linux-uclibc/amd64", "darwin/riscv64", "windows/riscv64", "wasi/riscv64", "linux/riscv32"} {
+	for _, bad := range []string{"", "linux", "linux/", "/arm64", "linux/arm64/v8", "plan9/amd64", "windows-msvc/amd64", "linux/386", "darwin-musl/arm64", "linux-/amd64", "linux-uclibc/amd64", "darwin/riscv64", "windows/riscv64", "wasi/riscv64", "linux/riscv32", "android/riscv64", "android/wasm32", "android-musl/arm64"} {
 		if tg, err := target.Parse(bad); err == nil {
 			t.Errorf("%q was accepted as %s", bad, tg)
 		}
@@ -96,6 +99,10 @@ func TestTriples(t *testing.T) {
 // its path is tested here by the command it would run, and no further.
 func TestSelectToolchain(t *testing.T) {
 	h := target.Host()
+	ndk := filepath.Join("/ndk", "toolchains", "llvm", "prebuilt", runtime.GOOS+"-x86_64", "bin", "clang")
+	if runtime.GOOS == "windows" {
+		ndk += ".exe"
+	}
 	type tc struct {
 		name    string
 		target  string
@@ -123,6 +130,11 @@ func TestSelectToolchain(t *testing.T) {
 		{name: "a sysroot is for clang", target: "darwin/arm64", sysroot: "/sdk", path: []string{"zig"}, kind: "clang", cc: "clang --target=arm64-apple-macos --sysroot=/sdk", ir: "clang --target=arm64-apple-macos --sysroot=/sdk"},
 		{name: "CC is a cross gcc", target: "linux-musl/amd64", env: map[string]string{"CC": "/opt/cross/bin/x86_64-linux-musl-gcc"}, path: []string{"zig", "ld.lld"}, kind: "cc", cc: "/opt/cross/bin/x86_64-linux-musl-gcc", ir: "clang --target=x86_64-linux-musl"},
 		{name: "CC is a clang", target: "darwin/amd64", env: map[string]string{"CC": "/usr/lib/llvm-18/bin/clang"}, path: []string{"zig", "ld64.lld"}, kind: "clang", cc: "/usr/lib/llvm-18/bin/clang --target=x86_64-apple-macos", ir: "/usr/lib/llvm-18/bin/clang --target=x86_64-apple-macos", link: "-fuse-ld=lld"},
+		// The NDK's clang, which zig does not replace; $CC still wins.
+		{name: "ndk", target: "android/arm64", env: map[string]string{"ANDROID_NDK_HOME": "/ndk"}, path: []string{"zig", "ld.lld"}, kind: "ndk", cc: ndk + " --target=aarch64-linux-android29", ir: ndk + " --target=aarch64-linux-android29"},
+		{name: "ndk with a sysroot", target: "android/amd64", sysroot: "/sr", env: map[string]string{"ANDROID_NDK_HOME": "/ndk"}, kind: "ndk", cc: ndk + " --target=x86_64-linux-android29 --sysroot=/sr", ir: ndk + " --target=x86_64-linux-android29 --sysroot=/sr"},
+		{name: "no ndk", target: "android/arm64", kind: "ndk", cc: " --target=aarch64-linux-android29", ir: " --target=aarch64-linux-android29"},
+		{name: "CC for android", target: "android/arm64", env: map[string]string{"ANDROID_NDK_HOME": "/ndk", "CC": "/opt/clang"}, kind: "clang", cc: "/opt/clang --target=aarch64-linux-android29", ir: "/opt/clang --target=aarch64-linux-android29"},
 		{name: "CC and a sysroot", target: "freebsd/amd64", sysroot: "/fb", env: map[string]string{"CC": "mycc"}, kind: "cc", cc: "mycc --sysroot=/fb", ir: "clang --target=x86_64-unknown-freebsd --sysroot=/fb"},
 	}
 	for _, c := range cases {
@@ -497,7 +509,7 @@ func TestTargetErrors(t *testing.T) {
 		{args: []string{"build", "-target", "linux/riscv32", "testdata/debug.dx"}, want: []string{`unknown architecture "riscv32"`, "riscv64"}},
 		{args: []string{"build", "-target", "linux", "testdata/debug.dx"}, want: []string{"is not OS/ARCH", "linux/arm64"}},
 		{args: []string{"check", "testdata/debug.dx"}, env: []string{"DEOX_ARCH=mips"}, want: []string{"DEOX_ARCH", `unknown architecture "mips"`}},
-		{args: []string{"test", "-target", f, "../../std/encoding/hex"}, want: []string{"deox test builds the tests and runs them", f, target.Host().String(), "deox check -target " + f}},
+		{args: []string{"test", "-target", f, "../../std/encoding/hex"}, want: []string{"deox test builds the tests and runs them", f, target.Host().String(), "android, through adb", "deox check -target " + f}},
 		{args: []string{"test", "-v", "-target=" + f, "../../std/encoding/hex"}, want: []string{"deox test builds the tests and runs them"}},
 		{args: []string{"test", "../../std/encoding/hex"}, env: []string{"DEOX_OS=openbsd"}, want: []string{"deox test builds the tests and runs them", "openbsd/"}},
 	}
@@ -664,7 +676,8 @@ func crossRunner(tg target.Target) string {
 // needs no sysroot to run it), and for linux/riscv64 and
 // linux-musl/riscv64 (docs/targets.md), under both backends.
 // The inline assembly of docs/asm.md runs here for the other
-// architecture, as TestPrograms runs it for this one.
+// architecture, as TestPrograms runs it for this one, and so does
+// ok/simd.dx (docs/simd.md).
 func TestCrossBuildRuns(t *testing.T) {
 	slow(t, "cross-builds for the other architecture and runs the result under qemu")
 	if target.Host().OS != "linux" {
@@ -714,11 +727,15 @@ func crossBuildRuns(t *testing.T, tg target.Target) {
 		t.Errorf("sum selftest for %s under %s: %v\n%s", tg, filepath.Base(runner), err, got)
 	}
 	// The same programs, built for this machine, say what the output must be.
-	for _, ex := range []string{"sum", "pipe", "sim", "debug", "inlineasm", "floatstructs", "tensorkernels"} {
+	for _, ex := range []string{"sum", "pipe", "sim", "debug", "inlineasm", "floatstructs", "tensorkernels", "simd"} {
 		src := "../../examples/" + ex + ".dx"
 		switch ex {
 		case "debug":
 			src = "testdata/debug.dx"
+		case "simd":
+			// docs/simd.md: NEON's vectors and RISC-V's lanes, under
+			// both backends.
+			src = "../../internal/checker/testdata/ok/simd.dx"
 		case "inlineasm":
 			// docs/asm.md: the other architecture's blocks.
 			src = "../../internal/cgen/testdata/inlineasm.dx"

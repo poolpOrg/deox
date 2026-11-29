@@ -1,9 +1,9 @@
 # A JavaScript FFI for the browser: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 to 5 of "How it
-would be built" are done, and their *Done* paragraphs say what was built
-and how it is tested; the rest is not decided. It is written to find out how a deoxlang program built for
-WebAssembly can call the page's JavaScript and be called by it, what
+Status: built. Every step of "How it would be built" is done, and its
+*Done* paragraph says what was built and how it is tested; the open
+questions at the end are still open. It was written to find out how a
+deoxlang program built for WebAssembly can call the page's JavaScript and be called by it, what
 each crossing of the boundary costs, how a JavaScript `Promise` meets
 the runtime's tasks, and how the boundary shows in capabilities
 (docs/capabilities.md).
@@ -449,6 +449,30 @@ Each step is one pull request, with its tests:
    (`--headless --dump-dom --virtual-time-budget`), with a CI job that
    installs it; `deox audit` lists JS imports. Tests: the page's final
    DOM against the expected one; audit's golden output.
+
+   *Done.* std/dom (std/dom/dom_wasi.dx) is written over std/js, with a
+   file of JavaScript, dom_wasi.js, for `frame` alone: `by_id`, `query`,
+   `create`, `body`, `Element`'s `text`, `set_text`, `attr`, `set_attr`,
+   `append`, `remove`, `events` and `value`, `location`, `storage` and
+   its `get`, `set` and `remove`, and `frame`, a `js.Promise[f64]` of the
+   next animation frame. It is charged `ffi` through `js.global`, as
+   the sketch says; whether it can be charged less is still the open
+   question below. Built for anything else the package is empty, and its
+   one native test only compiles it so. examples/web is a counter that
+   builds its page, fetches its greeting with std/web and counts the
+   clicks on its button; built for anything else, page.dx says how to
+   run it. `TestWebBrowser` (cmd/deox/browser_test.go) builds it with
+   deox web, serves it with a greeting beside it, and loads it with
+   `?arg=selftest`, under which it clicks its own button three times,
+   in a headless Chromium (`--headless --dump-dom
+   --virtual-time-budget`), whose final DOM it compares with the one
+   expected. The test takes the browser from `DEOX_BROWSER` or finds
+   one by its usual names, and skips without one; ci.yml's driver job
+   sets `DEOX_BROWSER` to the runner image's Google Chrome, which it
+   has preinstalled, so the job requires it. `deox audit` lists an
+   `extern "js"` declaration with the file the page loads it from
+   (caps.go), for the targets that build it; `TestAuditJS` checks a
+   page program's audit against testdata/audit/page.golden.
 
 ## Open questions
 

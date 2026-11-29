@@ -163,6 +163,10 @@ fn lane_functions() {
         roots = roots && root[i] == math.sqrt(sf[i] as f64) as f32
     }
     print(f"{s.sqrt()} {roots} {s.to_bits()} {Simd[f32, 4].from_bits(s.to_bits()) == s} {f32.to_bits(sf[2]) == (s.to_bits() as [4]u32)[2]}")
+    // The same 128 bits under other lanes, in little-endian order.
+    let bytes: Simd[u8, 16] = [1, 0, 0, 0, 2, 0, 0, 0, 0, 1, 0, 0, 0x78, 0x56, 0x34, 0x12]
+    let words = Simd[u32, 4].from_bits(bytes)
+    print(f"{words} {Simd[u8, 16].from_bits(words) == bytes} {Simd[u64, 2].from_bits(words)} {Simd[f32, 4].from_bits(Simd[i32, 4].splat(0x3f800000))}")
 
     let i: Simd[i16, 8] = [-5, 7, -32767, 3, 0, 1, -1, 100]
     let j = i.reverse()

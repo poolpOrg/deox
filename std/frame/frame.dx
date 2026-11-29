@@ -109,6 +109,9 @@ pub enum Error {
     Mistyped(why: string)
     /// An integer or decimal division by zero in column at row.
     Divide(column: string, row: size)
+    /// A text read as a frame is not one: why says where, and what to
+    /// change.
+    Unreadable(why: string)
 }
 
 /// What went wrong, and the edit that fixes it.
@@ -121,6 +124,7 @@ pub fn (e: Error) message() -> string {
         Overflow(column, row)   => f"frame: the value of column \"{column}\" at row {row} does not fit"
         Mistyped(why)           => f"frame: {why}"
         Divide(column, row)     => f"frame: division by zero in column \"{column}\" at row {row}; filter the zeros out first"
+        Unreadable(why)         => f"frame: {why}"
     }
 }
 

@@ -1240,6 +1240,12 @@ func TestPrograms(t *testing.T) {
 			wantOut: "21 2 43\n0 0 0 0\n3 3\n6 15\n45\n<-3><-3><0.25><4.5><300K>\n",
 		},
 		{
+			file:      "gradstale.dx",
+			wantOut:   "[3 3]\n",
+			wantExit:  -1,
+			wantPanic: "mul of a Var of a node rewind(mark) dropped: make it again after the rewind",
+		},
+		{
 			file:    "tensorkernels.dx",
 			wantOut: tensorKernelsWant,
 		},

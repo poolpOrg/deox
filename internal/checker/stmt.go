@@ -957,7 +957,12 @@ func (c *Checker) ifStmt(s *ast.IfStmt) {
 	defer c.leaveBorrowScope()
 	c.ifHeader(s)
 	saved := c.snapshot()
+	proven := c.fn.cpuProven
+	if s.Let == nil {
+		c.fn.cpuProven |= c.cpuProves(s.Cond)
+	}
 	c.block(s.Then, c.fn.scope)
+	c.fn.cpuProven = proven
 	c.popScope()
 	m1, t1 := c.fn.moved, c.fn.terminated
 	c.restore(saved)

@@ -1,0 +1,7 @@
+@build(os != "windows" && os != "none" && os != "wasi" && os != "android")
+
+// Where the system keeps temporary files when the environment does
+// not say.
+fn system_temp_dir() -> string {
+    return "/tmp"
+}
