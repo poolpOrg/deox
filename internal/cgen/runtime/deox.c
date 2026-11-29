@@ -774,7 +774,7 @@ void dx_eprint(dx_string s) {
 typedef struct dx_box_cache {
 	void *free[DX_BOX_STEPS];
 	char *bump, *end;
-	int64_t live;
+	_Alignas(8) int64_t live; /* aligned for a lock-free atomic on i386 too */
 	struct dx_box_cache *next;
 } dx_box_cache;
 
@@ -1264,7 +1264,7 @@ __attribute__((noinline, used)) int dx_stack_strip_c(uintptr_t sp) {
 }
 
 static inline void dx_cpu_relax(void) {
-#if defined(__x86_64__)
+#if defined(__x86_64__) || defined(__i386__)
 	__asm__ volatile("pause");
 #elif defined(__aarch64__)
 	__asm__ volatile("yield");
@@ -8199,7 +8199,7 @@ void dx_cov_flush(void) {
 		for (uint32_t i = 0; i < u->n; i++) {
 			const dx_cov_block *b = &u->blocks[i];
 			unsigned long long c = u->count
-				? (unsigned long long)__atomic_load_n(&((const uint64_t *)u->counters)[i], __ATOMIC_RELAXED)
+				? (unsigned long long)__atomic_load_n(&((const dx_u64_aligned *)u->counters)[i], __ATOMIC_RELAXED)
 				: (unsigned long long)((const unsigned char *)u->counters)[i];
 			fprintf(f, "%s:%u.%u,%u.%u %u %llu\n", u->files[b->file],
 				(unsigned)b->line0, (unsigned)b->col0, (unsigned)b->line1, (unsigned)b->col1, (unsigned)b->stmts, c);
@@ -8332,6 +8332,9 @@ static struct {
 #include <ucontext.h>
 #define DX_UC(uc, pc, sp, fp) (pc = (uintptr_t)(uc)->uc_mcontext.pc, sp = (uintptr_t)(uc)->uc_mcontext.sp, fp = (uintptr_t)(uc)->uc_mcontext.regs[29])
 #define DX_UC_LR(uc) ((uintptr_t)(uc)->uc_mcontext.regs[30])
+#elif defined(__linux__) && defined(__i386__)
+#include <ucontext.h>
+#define DX_UC(uc, pc, sp, fp) (pc = (uintptr_t)(uc)->uc_mcontext.gregs[REG_EIP], sp = (uintptr_t)(uc)->uc_mcontext.gregs[REG_ESP], fp = (uintptr_t)(uc)->uc_mcontext.gregs[REG_EBP])
 #elif defined(__linux__) && defined(__arm__)
 #include <ucontext.h>
 /* Thumb code's frame pointer is r7. */
@@ -9691,6 +9694,10 @@ static void dx_dump_parked(dx_task *t, dx_dump_task *d) {
 #elif defined(__arm__)
 	ret = (uintptr_t)t->ctx.lr;
 	fp = (uintptr_t)t->ctx.r4_r11[3]; /* r7 */
+#elif defined(__i386__)
+	ret = *(const uintptr_t *)sp;
+	fp = (uintptr_t)t->ctx.ebp;
+	sp += sizeof(uintptr_t);
 #else
 	ret = *(const uintptr_t *)sp;
 	fp = (uintptr_t)t->ctx.rbp;
