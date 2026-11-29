@@ -1017,7 +1017,7 @@ typedef struct dx_worker {
 	dx_task *current;
 	int id; /* the thread's number: its place in dx_stop.threads */
 	/* The proc this thread holds, or left when it entered foreign code;
-	 * NULL once it found that one taken (dx_proc_lost), until it is
+	 * NULL once it found that one taken (dx_proc_retake), until it is
 	 * given another. Only the thread itself reads it, and writes it but
 	 * for the monitor's gift to a spare. */
 	dx_proc *p;
@@ -2067,26 +2067,22 @@ static inline bool dx_proc_retake(dx_worker *w, uint32_t call) {
 	return false;
 }
 
-/* The task's thread lost its proc while the task was in foreign code,
- * and the task is back on its own stack: it goes to the global queue,
- * for a thread that has a proc, and this thread waits for one
- * (dx_schedule). Returns when the task runs again, on whatever thread. */
-static __attribute__((noinline)) void dx_proc_lost(dx_worker *w, dx_task *t) {
-	t->state = DX_RUNNABLE;
-	/* Told to the sanitizer as every switch is: without it, the thread's
-	 * loop finished a switch it had not been told had started. */
-	dx_asan_to_worker(t, false);
-	dx_ctx_switch(&t->ctx, &w->ctx);
-	dx_asan_in_task(t);
-}
+/* A task whose thread lost its proc while it was in foreign code goes
+ * on, on that thread and without a proc, until it parks or yields;
+ * only then does it go to a queue and the thread wait for a proc
+ * (dx_schedule). Requeueing it at once would move it to another thread
+ * between two foreign calls, and what C keeps per thread (OpenSSL's
+ * error queue, read by the call after the one that failed) would stay
+ * behind (SPEC §6). The proc meanwhile serves what waited for it. */
 
 /* Around a system call of the runtime's own that may block (a read or
  * write of a file, fsync, a write to a terminal or a pipe that is
  * full): to the monitor the same as a foreign call, without the change
  * of stack. Between the two the thread makes the call and reads errno,
  * nothing else; after dx_block_end the task may be on another thread,
- * so errno is read before it. Off a task, and under frames of C (a
- * callback), nothing moves. */
+ * so errno is read before it, though the task stays on the thread
+ * until it parks. Off a task, and under frames of C (a callback),
+ * nothing moves. */
 static inline uint32_t dx_block_begin(void) {
 	dx_worker *w = dx_cur_worker;
 	return w != NULL && w->current != NULL ? dx_proc_release(w) : 0;
@@ -2094,11 +2090,8 @@ static inline uint32_t dx_block_begin(void) {
 
 static __attribute__((noinline)) void dx_block_end(uint32_t call) {
 	if (call == 0) return;
-	dx_worker *w = dx_worker_now();
-	if (dx_proc_retake(w, call)) return;
-	dx_task *t = w->current;
-	if (t->callback > 0) return;
-	dx_proc_lost(w, t);
+	/* A proc that was taken is not waited for: see dx_proc_retake. */
+	(void)dx_proc_retake(dx_worker_now(), call);
 }
 
 /* The system calls made that way. Each returns what the call returned
@@ -2122,8 +2115,9 @@ static __attribute__((noinline)) ssize_t dx_block_write(int fd, const void *p, s
 /* The system stack is the worker thread's own: below the scheduler loop
  * suspended in dx_ctx_switch, or below the innermost callback when one is
  * in progress. The thread's proc is left for the monitor to take if the
- * call lasts; a call that returns to find it taken continues on another
- * thread. A call made from a callback has no proc to leave. */
+ * call lasts; a call that returns to find it taken goes on without
+ * one, on this thread, until the task parks. A call made from a
+ * callback has no proc to leave. */
 void dx_foreign_call(void (*fn)(void *), void *arg) {
 #ifdef DX_SIM
 	dx_sim_foreign(arg);
@@ -2147,7 +2141,7 @@ void dx_foreign_call(void (*fn)(void *), void *arg) {
 	t->task_sp = saved_sp;
 	t->task_fp = saved_fp;
 	/* A thread that left no proc (the first one, dx_host_loop) lost none. */
-	if (call != 0 && !dx_proc_retake(w, call) && t->callback == 0) dx_proc_lost(w, t);
+	if (call != 0) (void)dx_proc_retake(w, call);
 }
 
 #if defined(DX_LIB) && !defined(DX_SIM)
@@ -2632,7 +2626,7 @@ static void dx_schedule(void) {
 			 * another worker can take it. The next slot would run it
 			 * again at once. */
 			if (w->p == NULL) {
-				/* Back from foreign code to a proc that was taken. */
+				/* It ran on after its proc was taken in foreign code. */
 				dx_global_push(t);
 				break;
 			}
