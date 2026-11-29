@@ -61,6 +61,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -541,9 +542,10 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 	// it is optimised, so that a call from the IR into a bridge, a
 	// map's get or a string's hash, can be inlined as it is within the
 	// C backend's unit. Should clang not take the C so (flags of
-	// another compiler in $DEOX_CFLAGS), the unit is an object of its
-	// own, as before.
-	whole := ll != "" && !debug && len(units) == 1
+	// another compiler in $DEOX_CFLAGS), or should it be older than
+	// clang 17, which ignores the bitcode given an IR file, the unit is
+	// an object of its own, as before.
+	whole := ll != "" && !debug && len(units) == 1 && linksBitcode(tc)
 	wholeBC := ""
 	compileUnit := func(i int) {
 		u := units[i]
@@ -1094,6 +1096,34 @@ func unitBitcode(tc toolchain, flags []string, dir, cache, h, c string) string {
 	}
 	return bc
 }
+
+// linksBitcode reports whether the IR's clang links -mlink-bitcode-file
+// into a module it reads from an IR file: clang 17 does, 16 and earlier
+// ignore it and leave the unit's functions undefined. A version it does
+// not recognise is taken to.
+func linksBitcode(tc toolchain) bool {
+	out, err := exec.Command(tc.ir[0], append(append([]string{}, tc.ir[1:]...), "--version")...).Output()
+	if err != nil {
+		return true
+	}
+	return clangLinksBitcode(string(out))
+}
+
+// clangLinksBitcode reads clang's --version: LLVM 17, or Apple clang 16,
+// which is LLVM 17, or later.
+func clangLinksBitcode(version string) bool {
+	m := clangVersion.FindStringSubmatch(version)
+	if m == nil {
+		return true
+	}
+	major, _ := strconv.Atoi(m[2])
+	if m[1] != "" {
+		return major >= 16
+	}
+	return major >= 17
+}
+
+var clangVersion = regexp.MustCompile(`(Apple )?clang version (\d+)\.`)
 
 // compileJobs is how many compilers a build runs at once: -j, else
 // $DEOX_JOBS, else the number of processors.

@@ -235,7 +235,9 @@ jobs:
           # The LLVM half is the same programs under the LLVM backend,
           # compared with the C backend's, then the standard library's
           # tests and every example and tutorial program built by it.
-          # It needs clang 15 or later (ubuntu-24.04 has 18) and the
+          # It needs clang 17 or later (ubuntu-24.04 has 18), the first
+          # to link the C unit into the IR's module, as the driver does
+          # only then (15 and 16 compile it apart), and the
           # libraries the programs link, with a Vulkan driver for
           # std/gpu's tests, and none of the tools.
           - half: llvm
