@@ -46,6 +46,9 @@ BENCHES = {
     # A Lisp interpreter (examples/lisp.dx), deoxlang only: over counted
     # boxes and over arenas.
     "lisp": (["25"], True),
+    # docs/f16.md, step 6: a dot product stored in f16, bf16 and f32,
+    # computed in f32.
+    "dot": (["100000"], True),
 }
 # arena is a deoxlang version written over arenas (docs/arenas.md), in
 # bench/<name>/arena/ where there is one, built by the C backend; simd

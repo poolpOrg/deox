@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // browser is a Chromium for TestWebBrowser: DEOX_BROWSER, which a CI
@@ -63,8 +66,8 @@ func TestWebBrowser(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(site, "greeting.txt"), []byte("hello from the server\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// What the page asked for, and what Chromium logged, its console
-	// included: all a page that never ran leaves to go on.
+	// What the page asked for, and what it logged: all a page that
+	// never ran leaves to go on.
 	var mu sync.Mutex
 	var asked []string
 	files := http.FileServer(http.Dir(site))
@@ -76,26 +79,17 @@ func TestWebBrowser(t *testing.T) {
 		mu.Unlock()
 	}))
 	defer srv.Close()
-	cmd := exec.Command(chrome, "--headless", "--disable-gpu", "--no-sandbox", "--no-first-run",
-		"--user-data-dir="+filepath.Join(dir, "profile"), "--virtual-time-budget=20000",
-		"--enable-logging=stderr", "--v=0",
-		"--dump-dom", srv.URL+"/?arg=selftest")
-	var logged bytes.Buffer
-	cmd.Stderr = &logged
-	out, err := cmd.Output()
+	// Chromium runs the page under DevTools, and the test waits in real
+	// time for its status to say how the program ended: a virtual time
+	// budget may run out while the page waits on what it does not count.
+	dom, logged := drive(t, chrome, filepath.Join(dir, "profile"), srv.URL+"/?arg=selftest")
 	defer func() {
 		if t.Failed() {
 			mu.Lock()
 			defer mu.Unlock()
-			t.Logf("the page asked for:\n%s\nChromium logged:\n%s", strings.Join(asked, "\n"), logged.String())
+			t.Logf("the page asked for:\n%s\nthe page logged:\n%s", strings.Join(asked, "\n"), logged)
 		}
 	}()
-	// Chromium may exit nonzero after a dump it completed (a profile it
-	// could not write back, say): the DOM is what counts.
-	if len(out) == 0 {
-		t.Fatalf("%s printed no DOM: %v", chrome, err)
-	}
-	dom := string(out)
 	app := regexp.MustCompile(`<div id="app">.*?</div>`).FindString(dom)
 	want := `<div id="app"><h1>A counter</h1><p id="greeting">hello from the server</p><p id="count">3</p><button id="more">more</button></div>`
 	if app != want {
@@ -104,6 +98,130 @@ func TestWebBrowser(t *testing.T) {
 	if status := regexp.MustCompile(`<div id="status">[^<]*</div>`).FindString(dom); status != `<div id="status">exited with status 0</div>` {
 		t.Errorf("the page's status: %s\nthe whole DOM:\n%s", status, dom)
 	}
+}
+
+// drive opens url in a headless chrome over DevTools (a pipe), waits
+// up to a minute for the page's status to say how its program ended,
+// and returns the page's DOM then and what it logged: its console, its
+// exceptions and Chromium's own stderr.
+func drive(t *testing.T, chrome, profile, url string) (string, string) {
+	toChrome, in, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, fromChrome, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(chrome, "--headless", "--disable-gpu", "--no-sandbox", "--no-first-run",
+		"--user-data-dir="+profile, "--remote-debugging-pipe", "about:blank")
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	cmd.ExtraFiles = []*os.File{toChrome, fromChrome} // its fds 3 and 4
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	toChrome.Close()
+	fromChrome.Close()
+	defer func() {
+		in.Close()
+		cmd.Process.Kill()
+		cmd.Wait()
+		out.Close()
+	}()
+
+	var logged strings.Builder
+	r := bufio.NewReader(out)
+	id := 0
+	// call sends a command and reads up to its answer, keeping the
+	// console's lines and the exceptions it passes on the way.
+	call := func(session, method string, params any) (json.RawMessage, error) {
+		id++
+		msg := map[string]any{"id": id, "method": method, "params": params}
+		if session != "" {
+			msg["sessionId"] = session
+		}
+		b, _ := json.Marshal(msg)
+		if _, err := in.Write(append(b, 0)); err != nil {
+			return nil, err
+		}
+		for {
+			line, err := r.ReadBytes(0)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %v", method, err)
+			}
+			var m struct {
+				ID     int
+				Method string
+				Params struct {
+					Type             string
+					Args             []struct{ Value any }
+					ExceptionDetails struct {
+						Text      string
+						Exception struct{ Description string }
+					}
+				}
+				Result json.RawMessage
+				Error  *struct{ Message string }
+			}
+			if err := json.Unmarshal(line[:len(line)-1], &m); err != nil {
+				return nil, err
+			}
+			switch m.Method {
+			case "Runtime.consoleAPICalled":
+				fmt.Fprintf(&logged, "console.%s:", m.Params.Type)
+				for _, a := range m.Params.Args {
+					fmt.Fprintf(&logged, " %v", a.Value)
+				}
+				logged.WriteString("\n")
+			case "Runtime.exceptionThrown":
+				e := m.Params.ExceptionDetails
+				fmt.Fprintf(&logged, "thrown: %s %s\n", e.Text, e.Exception.Description)
+			}
+			if m.ID != id {
+				continue
+			}
+			if m.Error != nil {
+				return nil, fmt.Errorf("%s: %s", method, m.Error.Message)
+			}
+			return m.Result, nil
+		}
+	}
+	must := func(res json.RawMessage, err error) json.RawMessage {
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", chrome, err, stderr.String())
+		}
+		return res
+	}
+	var target struct{ TargetID string }
+	json.Unmarshal(must(call("", "Target.createTarget", map[string]any{"url": "about:blank"})), &target)
+	var attached struct{ SessionID string }
+	json.Unmarshal(must(call("", "Target.attachToTarget", map[string]any{"targetId": target.TargetID, "flatten": true})), &attached)
+	s := attached.SessionID
+	must(call(s, "Runtime.enable", map[string]any{}))
+	must(call(s, "Page.navigate", map[string]any{"url": url}))
+
+	// The DOM once the status no longer says "running…", or as it is
+	// when the minute is up. An evaluation in the context the navigation
+	// tore down fails, and is tried again.
+	eval := func(expr string) string {
+		res, err := call(s, "Runtime.evaluate", map[string]any{"expression": expr, "returnByValue": true})
+		var v struct{ Result struct{ Value any } }
+		if err == nil {
+			json.Unmarshal(res, &v)
+		}
+		dom, _ := v.Result.Value.(string)
+		return dom
+	}
+	const html = "document.documentElement.outerHTML"
+	dom := ""
+	for deadline := time.Now().Add(time.Minute); dom == "" && time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+		dom = eval(`location.href !== "about:blank" && document.getElementById("status")?.textContent.startsWith("running") === false ? ` + html + ` : ""`)
+	}
+	if dom == "" {
+		dom = eval(html)
+	}
+	return dom, logged.String() + "Chromium logged:\n" + stderr.String()
 }
 
 // statusOf keeps the status a handler answered with.

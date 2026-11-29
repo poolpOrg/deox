@@ -1913,9 +1913,13 @@ dx_scope *dx_scope_copy(dx_scope *s) {
 	return s;
 }
 
+/* A node that crosses may be dropped over there, and its drop drops its
+ * parent's count: the ancestors are shared too, up to one that is. */
 void dx_scope_share(dx_scope *s) {
-	dx_share(&s->hdr);
 	dx_share(&s->stop->hdr);
+	pthread_mutex_lock(&dx_scope_mu);
+	for (; s != NULL && !(s->hdr.flags & DX_SHARED); s = s->parent) dx_share(&s->hdr);
+	pthread_mutex_unlock(&dx_scope_mu);
 }
 
 void dx_scope_drop(dx_scope *s) {
