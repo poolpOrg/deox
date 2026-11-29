@@ -2533,7 +2533,8 @@ it: the process is ending (§7.6). <code>gpu.cpu()</code> is a device that runs 
 invocations one after another on the processor, the reference a GPU's
 results are compared with. The compiler writes a kernel's SPIR-V
 (internal/gpugen) for what docs/gpu.md's steps have reached: integers
-of 32 and 64 bits, bools, <code>f32</code> and <code>f64</code>, and control flow so far. On
+of 32 and 64 bits, bools, <code>f32</code> and <code>f64</code>, <code>Simd</code> and <code>Mask</code> of 2 and
+4 lanes of those, the atomics, and control flow so far. On
 a Vulkan device a kernel beyond them is an <code>Error</code> of <code>run</code> that says
 what it uses and which step brings it, and it runs on <code>gpu.cpu()</code>.</p>
 <p><strong>A kernel's floats keep §4.3 on a device</strong>, but for subnormals. <code>+ - *</code>

@@ -483,10 +483,41 @@ subnormals (<code>shaderDenormPreserveFloat32</code>) still needs
 <code>DenormPreserve</code> execution mode and <code>VK_KHR_shader_float_controls</code>
 enabled at the device, which no device of CI has to test it on.</p>
 </li>
-<li><strong>Atomics and vectors.</strong> <code>gpu.atomic_*</code> on <code>u32</code> and <code>i32</code>, and
+<li>
+<p><strong>Atomics and vectors.</strong> <code>gpu.atomic_*</code> on <code>u32</code> and <code>i32</code>, and
 <code>Simd</code> parameters and values as SPIR-V vectors. Test: a histogram
 of a million values against the CPU's; ok/simd.dx's operations in
-a kernel.</li>
+a kernel.</p>
+<p><em>Done.</em> An atomic is the device's own, <code>OpAtomicIAdd</code> to
+<code>OpAtomicXor</code>, <code>OpAtomicExchange</code>, <code>OpAtomicLoad</code> and <code>OpAtomicStore</code>,
+signed or unsigned for <code>min</code> and <code>max</code> as the buffer's element is, at
+device scope with no order: an invocation's other writes are its own
+elements, which no other reads in the dispatch. Its index is checked.
+A <code>Simd[T, N]</code> is a SPIR-V vector and a <code>Mask[T, N]</code> one of bools,
+for N of 2 and 4 and lanes of 32 and 64 bits, in a buffer at the
+stride C lays them out at and as a parameter at their size. An
+operation is written lane by lane through the scalar code and put
+back together, so that each lane keeps its check and its rounding
+(a vector's <code>/</code> is the software division of each lane); the
+operators, <code>splat</code>, <code>load</code> from a buffer, the comparisons into a
+<code>Mask</code>, <code>choose</code>, <code>any</code>, <code>all</code>, <code>count</code>, the masks' and the
+integers' bitwise operations, <code>reverse</code>, <code>shuffle</code>, a lane by index,
+<code>min</code> and <code>max</code> and the reductions with the C backend's order for a
+NaN and a zero's sign, <code>reduce_sum</code> of floats in its tree of
+adjacent pairs, <code>abs</code>, <code>sqrt</code>, <code>to_bits</code>, <code>from_bits</code>, the wrapping
+forms and the conversions of each lane. Not yet: three lanes, lanes
+of 8 and 16 bits, <code>fma</code> (Vulkan does not promise a fused one),
+<code>floor</code>, <code>ceil</code>, <code>trunc</code> and <code>round</code>, the saturating and checked
+forms, the shifts, <code>store</code>, <code>first</code>, <code>bits</code>, <code>reduce_sum</code> of 64-bit
+lanes and a <code>Mask</code> as a parameter, each refused on a device by what
+it is. Tested by vectors.dx in <code>TestPrograms</code>: a histogram of a
+million values into 97 bins, with an atomic minimum and maximum
+beside it, and nineteen of simd.dx's operations on <code>Simd[f32, 4]</code>
+over 300 pairs and a kernel of <code>Simd[f64, 2]</code> and <code>Simd[i64, 2]</code>,
+each on lavapipe and on <code>gpu.cpu()</code>, the same lane for lane. Found on
+the way: an early return after a failed check, out of a function
+that returns a vector, takes <code>OpConstantNull</code>, which any type has.</p>
+</li>
 <li><strong>Workgroups.</strong> Shared memory and barriers, as the second open
 question settles. Test: a reduction and a tiled matrix product
 against <code>gpu.cpu()</code>, and a benchmark of the product against the CPU
