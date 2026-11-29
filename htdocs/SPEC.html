@@ -931,8 +931,8 @@ written once and costs what the hand-written version costs. A bound may list
 alternatives, <code>fields[int | string | Encode]</code>, and <code>match type f.type</code>
 picks the arm a field takes, checked to cover them and compiled only for
 it. The marker <code>formattable</code> is what an f-string interpolates. A field
-may carry tags, <code>@tag("json", "id")</code>, which the compiler does not
-interpret: <code>f.tag("json")</code> is an <code>Option[string]</code> the build fixes, read
+may carry tags, <code>@tag("json", "id")</code>, and so may an enum's variant,
+which the compiler does not interpret: <code>f.tag("json")</code> is an <code>Option[string]</code> the build fixes, read
 by the library the key is for. A literal <code>T{ for f in fields[T] { ...;
 f: value } }</code> builds a <code>T</code> field by field, each field given one value
 in every round, which is checked once, in the body. It builds only a

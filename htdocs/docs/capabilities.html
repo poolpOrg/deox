@@ -34,10 +34,11 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>capabilities.md</b></nav>
 <main>
 <h1 id="capabilities-per-package-a-design-sketch"><a href="#capabilities-per-package-a-design-sketch">Capabilities per package: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. Steps 1 to 3 are done: <code>@builtin</code>
-is the standard library's alone, the checker records what each
-function uses, and <code>deox audit</code> reports it. Steps 4 to 7 are not
-built: there is no <code>allow</code> line, and nothing is enforced yet. It is
+<p>Status: built. Steps 1 to 7 of "How it would be built" are done, and
+their <em>Done</em> paragraphs say what was built and how it is tested:
+<code>@builtin</code> is the standard library's alone, the checker records what
+each function uses, <code>deox audit</code> reports it, and a manifest's <code>allow</code>
+lines are enforced. It is
 written to find out whether the checker can tell, from the source
 alone, what each dependency of a program can do to the world outside
 it, and refuse a build where a dependency can do more than its

@@ -34,9 +34,11 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>grpc.md</b></nav>
 <main>
 <h1 id="grpc-and-protobuf-a-design-sketch"><a href="#grpc-and-protobuf-a-design-sketch">gRPC and protobuf: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. Steps 1 and 2 of "How it would be
-built" are done, and their <em>Done</em> paragraphs say what was built and how
-it is tested. It is written to find out what deoxlang needs for gRPC
+<p>Status: built, but for <code>oneof</code> as an enum. Steps 1 to 7 of "How it
+would be built" are done, steps 3 to 7 in the deox-grpc module, and
+their <em>Done</em> paragraphs say what was built and how it is tested; step
+7's <code>oneof</code> as an enum waits for tags on enum variants, which is #442.
+It is written to find out what deoxlang needs for gRPC
 clients and servers that work with grpc-go, and where each piece
 belongs: in std or in a module of its own, as the PostgreSQL driver
 went (SPEC §8.2). QUIC and HTTP/3 are #66; a streaming HTTP body is
@@ -575,10 +577,55 @@ With the generated code, <code>scripts/interop.sh</code> passes all fourteen
 cases both ways against grpc-go v1.67.1. <code>oneof</code> stays a set of
 <code>Option</code> fields until variants take tags (step 7).</p>
 </li>
-<li><strong>The rest that servers expect.</strong> Deadlines from the task's
+<li>
+<p><strong>The rest that servers expect.</strong> Deadlines from the task's
 context once scopes carry them, gzip compression,
 <code>grpc.health.v1</code>, keepalive pings, and <code>oneof</code> as an enum once
-variants take tags.</li>
+variants take tags.</p>
+<p><em>Done,</em> in deox-grpc (the <code>deadlines</code>, <code>gzip</code>, <code>health</code> and
+<code>keepalive</code> branches), but for <code>oneof</code> as an enum. That one needs
+tags on variants, a language feature of its own, and is #442.</p>
+<ul>
+<li><strong>Deadlines.</strong> A client call takes the calling task's deadline,
+by the new <code>task.deadline()</code> (#443), when it is sooner than the
+options' timeout. A call made after that deadline is
+DEADLINE_EXCEEDED, and nothing is sent. A server runs each
+handler in a task scope whose context has the call's deadline and
+is cancelled when the client goes away. A sleeping handler,
+<code>task.check()</code>, and what the handler calls with <code>task.context()</code>
+then end with the call. For that, http2 now stops a streaming
+response's producer when its stream is reset (#448). A cancel
+that comes before the server's first message still reaches the
+handler only at its next send or receive: http2 does not tell a
+<code>StreamHandler</code> of a reset while there is no response yet.</li>
+<li><strong>gzip.</strong> A client always takes compressed replies, and
+<code>compression = "gzip"</code> compresses its messages. A server takes
+gzip, refuses any other encoding with UNIMPLEMENTED and what it
+offers, and compresses for a client that reads gzip when the
+handler calls <code>set_compression</code>. <code>send_compressed</code> decides it for
+one message, and <code>request_compressed()</code> and <code>Recv.compressed()</code>
+say how a message came. A compressed message is held to the limit
+once decompressed. grpc's four compression cases pass between the
+module's own client and server. grpc-go v1.67.1's interop client
+has none of them, and its programs register no compressor. So
+<code>scripts/interop.sh</code> builds a program of grpc-go's own test
+service and cases with gzip registered, and gzip passes both ways
+against it.</li>
+<li><strong>Health.</strong> <code>health</code> is generated from grpc-proto's
+<code>health.proto</code>, at the interop protos' revision. A <code>Checker</code>
+holds each service's status. <code>Check</code> answers it, or NOT_FOUND,
+and <code>Watch</code> follows it until the call ends, SERVICE_UNKNOWN
+included. <code>shutdown</code> sets every status NOT_SERVING. The interop
+server serves health, and the script checks it both ways against
+grpc-go's health server and client.</li>
+<li><strong>Keepalive.</strong> http2 has <code>ClientConn.ping</code>, and a server's
+<code>min_ping_interval</code> closes a client that pings sooner, past two
+strikes, with ENHANCE_YOUR_CALM. A deox-grpc client's
+<code>keepalive</code> pings every <code>time</code> and closes the connection when a
+PING goes unanswered for <code>timeout</code>. <code>h2c</code> and <code>h2</code> hold clients
+to grpc-go's five minutes.</li>
+</ul>
+</li>
 </ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>

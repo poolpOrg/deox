@@ -159,6 +159,7 @@ symbol.</p>
 <ul>
 <li><a href="#ClientConn.usable"><code>pub fn (cc: ClientConn) usable() -&gt; bool</code></a></li>
 <li><a href="#ClientConn.close"><code>pub fn (cc: ClientConn) close()</code></a></li>
+<li><a href="#ClientConn.ping"><code>pub fn (cc: ClientConn) ping(stop: chan ()) -&gt; Result[time.Duration, Error]</code></a></li>
 <li><a href="#ClientConn.send"><code>pub fn (cc: ClientConn) send(req: http.Request, stop: chan ()) -&gt; Result[http.Response, Error]</code></a></li>
 <li><a href="#ClientConn.open"><code>pub fn (cc: ClientConn) open(req: http.Request, stop: chan ()) -&gt; Result[(http.Response, Body), Error]</code></a></li>
 </ul>
@@ -215,7 +216,7 @@ the request may be sent again.</p>
 <pre>pub fn limits() -&gt; <a href="#Limits">Limits</a></pre>
 <p>The limits of server() and client(): 100 streams, header blocks of
 64 KiB, a window of 1 MiB, and in any ten seconds 200 resets, 1000
-control frames and 100 empty frames.</p>
+control frames and 100 empty frames; no least time between PINGs.</p>
 <h3 id="server"><a href="#server">fn server</a></h3>
 <pre>pub fn server() -&gt; <a href="#Server">Server</a></pre>
 <p>The settings serve uses: http.server() and limits().</p>
@@ -262,6 +263,13 @@ for one it does not define.</p>
     /// The most frames that carry nothing and end nothing taken in ten
     /// seconds.
     pub max_empty: int
+    /// A server&#39;s: the least time a client may leave between two PINGs
+    /// while the server has sent it nothing, as gRPC&#39;s keepalive
+    /// enforcement has it. A PING sooner is a strike, the server&#39;s
+    /// headers or data clear them, and past two strikes the connection
+    /// is closed with ENHANCE_YOUR_CALM, &#34;too many pings&#34;. Zero for no
+    /// limit but max_control&#39;s.
+    pub min_ping_interval: <a href="time.html#Duration">time.Duration</a>
 }</pre>
 <p>What a peer may make a connection hold, beyond what http&#39;s limits
 say of one message.</p>
@@ -388,6 +396,15 @@ connects again when the answer is no.</p>
 <pre>pub fn (cc: <a href="#ClientConn">ClientConn</a>) close()</pre>
 <p>Ends the connection once the requests in progress are done; new
 ones fail with Unprocessed.</p>
+</div>
+<h4 id="ClientConn.ping"><a href="#ClientConn.ping">fn (ClientConn) ping</a></h4>
+<div class="method">
+<pre>pub fn (cc: <a href="#ClientConn">ClientConn</a>) ping(stop: chan ()) -&gt; <a href="prelude.html#Result">Result</a>[<a href="time.html#Duration">time.Duration</a>, <a href="#Error">Error</a>]</pre>
+<p>Sends the server a PING and waits for its answer: the round trip,
+which says the connection is alive and how far away the server is,
+as gRPC&#39;s keepalive asks. When stop receives or closes first, http&#39;s
+Cancelled; on a connection that is over, Closed, or Unprocessed
+when the PING never went.</p>
 </div>
 <h4 id="ClientConn.send"><a href="#ClientConn.send">fn (ClientConn) send</a></h4>
 <div class="method">

@@ -34,7 +34,7 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>reflection.md</b></nav>
 <main>
 <h1 id="compile-time-reflection-a-design-sketch"><a href="#compile-time-reflection-a-design-sketch">Compile-time reflection: a design sketch</a></h1>
-<p>Status: a sketch, not a decision, whose steps are all in (below, "How
+<p>Status: built, whose steps are all in (below, "How
 it would be built"); what remains of constant evaluation is tracked by
 docs/consteval.md. It is written to
 find out how much of what macros are used for in other languages
@@ -192,6 +192,16 @@ sketch adds one attribute for that, and no others:</p>
 interpret tags: they are strings, read by the library they are for. A
 tag nothing reads is not an error, as in Go; a lint could list the
 keys that no imported package reads.</p>
+<p>An enum's variant carries tags too (#442), written the same way before
+it, so that a library can name each variant on its wire, as protobuf
+names each member of a oneof:</p>
+<pre class="code">enum Body {
+    @tag("proto", "4") Text(string)
+    @tag("proto", "5") Blob(bytes)
+}</pre>
+<p>A variant takes <code>@tag</code> and <code>@deprecated</code>, and no other attribute, and
+<code>v.tag("proto")</code> reads its tag in a variants loop, as <code>f.tag</code> does a
+field's.</p>
 <h2 id="building-values"><a href="#building-values">Building values</a></h2>
 <p>A decoder must make a <code>T</code>. Inside a function that reflects, a struct
 literal may be filled by a loop over fields:</p>
@@ -453,7 +463,11 @@ p: value } }</code> makes the variant through the literal of step 4: a
 variant without a payload is made by a loop of no rounds. <code>deox
 expand</code> writes <code>v.is(x)</code> and <code>p.get(x)</code> as matches, and the literal
 as the variant's constructor. <code>TestVariants</code> in the checker and
-<code>TestVariantsLoops</code> in cmd/deox hold it.</p>
+<code>TestVariantsLoops</code> in cmd/deox hold it. Later, for #442,
+<code>v.tag(KEY)</code> reads the tags of a variant, which carries them as a
+field does: an <code>Option[string]</code> the build fixes, and <code>v.tag(KEY) or
+FALLBACK</code> folded to one of the two, at run time, at build time and
+in <code>deox expand</code> alike (<code>TestVariantTagReads</code>, <code>TestVariantTagLoops</code>).</p>
 </li>
 <li>
 <p>**Typed <code>json.encode</code>/<code>json.decode</code> and <code>sql</code> row mapping** on top of

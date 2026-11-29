@@ -1,0 +1,398 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>YAML and TOML: a design sketch · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../for-you.html">Your job</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html" aria-current="page">Docs</a>
+    <a href="../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>config-formats.md</b></nav>
+<main>
+<h1 id="yaml-and-toml-a-design-sketch"><a href="#yaml-and-toml-a-design-sketch">YAML and TOML: a design sketch</a></h1>
+<p>Status: a sketch, not a decision. None of "How it would be built" is
+done. It says what <code>std/encoding/toml</code> and <code>std/encoding/yaml</code> read
+and write, which part of YAML that is and why, where an error points,
+and how <code>@tag("toml", ...)</code> and <code>@tag("yaml", ...)</code> name a struct's
+fields, before either is written.</p>
+<h2 id="why"><a href="#why">Why</a></h2>
+<p>The site's sysadmin section says it plainly: "Or you need YAML or
+TOML: there is no package for them yet." The files a sysadmin or a
+DevOps engineer lives in are YAML (Kubernetes manifests, Ansible
+playbooks, GitHub Actions, docker-compose, Prometheus rules) and TOML
+(Cargo.toml, pyproject.toml, Hugo, Netlify, the configuration of a
+tool that wants one). A script that reads a manifest, checks a policy
+or bumps a version needs to read them, and often to write them back.</p>
+<p><code>std/encoding/json</code> already shows the shape. It has a Value for text
+of any shape, typed decoding into a struct through <code>@tag("json", ...)</code>
+by code the compiler unrolls (docs/reflection.md), a parser that never
+panics on any input, and an encoder whose output is stable. The two
+new packages take that shape, with what each format adds.</p>
+<h2 id="how-other-languages-do-it"><a href="#how-other-languages-do-it">How other languages do it</a></h2>
+<ul>
+<li><strong>Go</strong>: <code>gopkg.in/yaml.v3</code> and <code>github.com/BurntSushi/toml</code> (or
+<code>pelletier/go-toml</code>), both by struct tags (<code>yaml:"name"</code>,
+<code>toml:"name"</code>) and reflection when the program runs. yaml.v3 also
+keeps a Node tree with comments, for tools that edit a file in place.</li>
+<li><strong>Rust</strong>: <code>serde</code> with <code>serde_yaml</code> and <code>toml</code>. The field names come
+from <code>#[serde(rename = "...")]</code>, the code from a derive macro.
+<code>toml_edit</code> keeps the layout and comments of a document it edits.</li>
+<li><strong>Python</strong>: <code>tomllib</code> reads TOML (3.11, in the standard library) and
+does not write it. PyYAML reads YAML 1.1 into dicts and lists, and
+its <code>load</code> with the default loader ran arbitrary constructors until
+<code>safe_load</code> became the advice.</li>
+<li><strong>The specifications</strong>: TOML 1.0 is short, and is meant to be
+implemented whole. YAML 1.2 is long. What trips people up lives in
+the parts a configuration file does not need: tags that build
+objects, YAML 1.1's <code>yes</code> and <code>no</code> and <code>on</code> as booleans (the
+"Norway problem", where the country code <code>NO</code> is read as false),
+<code>0755</code> as octal, complex keys, and anchors that grow a document
+exponentially.</li>
+</ul>
+<p>The lesson taken: typed decoding by tags, as everyone does it, with
+the code written by the compiler and not by reflection when the
+program runs. All of TOML. The part of YAML that configuration files
+use, read by the 1.2 core schema only, so that what a scalar means
+does not depend on a library's choice.</p>
+<h2 id="the-idea"><a href="#the-idea">The idea</a></h2>
+<pre class="code">import "encoding/toml"
+import "encoding/yaml"
+
+struct Server {
+    host: string
+    port: int
+    @tag("toml", "max-conns")
+    @tag("yaml", "maxConns")
+    max_conns: Option[int]
+}
+
+struct Config {
+    title: string
+    servers: List[Server]
+}
+
+let cfg = toml.decode[Config](os.read_file("app.toml")?)?
+let out = yaml.encode(cfg)
+
+let doc = yaml.parse(text)?               // a yaml.Value, any shape
+let image = doc.get("spec")?.get("image")?.as_string()</pre>
+<p>Each package has the same five pieces as <code>encoding/json</code>:</p>
+<ul>
+<li><code>parse(text) -&gt; Result[Value, Error]</code>: any document, as a Value.</li>
+<li><code>Value.encode() -&gt; string</code>: a Value as text that parses back to it.</li>
+<li><code>decode[T](text) -&gt; Result[T, Error]</code> and <code>from_value[T](v)</code>: a
+struct, field by field.</li>
+<li><code>encode(v) -&gt; string</code> and <code>encode_to(v, out)</code>: a struct as text.</li>
+<li><code>Encode</code> and <code>Decode</code> interfaces, for a nested type that reads and
+writes itself in one line each, as <code>encode_json</code> and <code>decode_json</code>
+do.</li>
+</ul>
+<h2 id="toml"><a href="#toml">TOML</a></h2>
+<p>All of TOML 1.0.0. Comments, bare and quoted and dotted keys, the
+four string forms, integers in decimal, hex, octal and binary with
+underscores, floats with <code>inf</code> and <code>nan</code>, booleans, the four date and
+time types, arrays, inline tables, <code>[table]</code> and <code>[[array of
+tables]]</code>. The rules the spec states are errors, and toml-test's
+invalid cases test them: a key defined twice, a table defined twice,
+a dotted key that extends an inline table, an integer outside i64, a
+date that does not exist, a control character in a string, text that
+is not UTF-8.</p>
+<pre class="code">/// One TOML value.
+pub enum Value {
+    String(string)
+    Integer(i64)
+    Float(f64)
+    Bool(bool)
+    Datetime(Datetime)
+    Array(List[Value])
+    Table(Table)
+}</pre>
+<p><strong>Tables keep the document's order.</strong> A <code>Table</code> is its keys in the
+order the document gives them, with a Map from key to position for
+lookups. json sorts an object's keys when it encodes, because a JSON
+object has no order and stable output matters more. A configuration
+file has an order its author chose, and a tool that reads one, changes
+a version and writes it back should not reorder it. Comments are still
+lost on the way through (see Open questions).</p>
+<p><strong>Dates and times.</strong> TOML has four kinds, and std/time has two types:
+<code>time.Date</code>, an instant shown at an offset, and <code>time.Day</code>, a date with
+no time. So:</p>
+<pre class="code">pub struct Datetime {
+    pub kind: Kind              // Offset, Local, LocalDate, LocalTime
+    pub date: time.Date         // offset is 0 unless kind is Offset
+}</pre>
+<p>A typed field of type <code>time.Date</code> takes an offset date-time, and one
+of type <code>time.Day</code> takes a local date. Any of the four goes into a
+field of type <code>toml.Datetime</code>. Fractional seconds beyond nanoseconds
+are truncated, as the spec allows. A Datetime encodes as the kind it
+is, so <code>1979-05-27</code> stays a date and does not become midnight UTC.</p>
+<p><strong>Numbers.</strong> An integer is an i64. One outside it is an error, which
+the spec requires. A typed field of type int or i64 takes an Integer,
+and one of type f64 takes a Float or an Integer (an Integer that an
+f64 holds exactly). A Float does not go into an int field.</p>
+<p><strong>Encoding</strong> writes a struct as a TOML document. Scalars and arrays of
+scalars come first, as <code>key = value</code> lines, because keys after a
+header belong to that header's table. Then each nested struct as a
+<code>[table]</code>, and each List of structs as <code>[[array of tables]]</code>, at any
+depth with dotted headers. An Option that is None is left out: TOML
+has no null. Strings are written basic, with escapes, unless a literal
+string needs none; keys are bare when they can be. The output parses
+back to the same Value, which a test checks for every valid toml-test
+case.</p>
+<h2 id="yaml"><a href="#yaml">YAML</a></h2>
+<p>YAML 1.2, the part configuration files are written in, read by the
+core schema:</p>
+<ul>
+<li><strong>Block collections:</strong> mappings (<code>key: value</code>) and sequences
+(<code>- item</code>), nested by indentation, including a sequence written at
+the indentation of the key that holds it.</li>
+<li><strong>Flow collections:</strong> <code>[a, b]</code> and <code>{a: 1, b: 2}</code>, nested.</li>
+<li><strong>Scalars:</strong> plain, single-quoted and double-quoted with their
+escapes, multi-line plain and quoted scalars folded as the spec
+folds them, and block scalars: literal <code>|</code> and folded <code>&gt;</code>, with the
+chomping indicators <code>-</code> and <code>+</code> and an explicit indentation
+indicator.</li>
+<li><strong>Comments,</strong> anywhere the spec allows them.</li>
+<li><strong>Documents:</strong> <code>---</code> and <code>...</code>. <code>parse</code> takes a text with one
+document and refuses more, and <code>parse_all</code> returns each of a
+stream's documents, as <code>kubectl apply -f</code> reads a file of many.</li>
+<li><strong>Anchors and aliases,</strong> as plain aliases only: <code>&amp;name</code> on a node and
+<code>*name</code> for a copy of it. The <code>&lt;&lt;</code> merge key is a YAML 1.1 type and
+is not supported, so <code>&lt;&lt;</code> is an ordinary key.</li>
+</ul>
+<p>What a plain scalar means is the core schema's, and only the core
+schema's: <code>null</code>, <code>Null</code>, <code>NULL</code>, <code>~</code> and nothing are null; <code>true</code> and
+<code>false</code> in those three spellings are booleans; integers are decimal,
+<code>0o</code> octal and <code>0x</code> hex; floats include <code>.inf</code>, <code>-.inf</code> and <code>.nan</code>.
+<code>0755</code> is the decimal integer 755, not an octal. Everything else is a
+string: <code>yes</code>, <code>no</code>, <code>on</code>, <code>off</code>, <code>NO</code>, <code>1_000</code>, <code>2026-11-29</code> (there
+is no timestamp type) and <code>12:30</code> (there is no sexagesimal). That
+reading is YAML 1.2's own, and it is what makes a country code safe
+to write bare. A version number is not: <code>1.10</code> is the float 1.1 by
+any schema, and is quoted to stay a string.</p>
+<p>Left out, each refused with an error that names it and its line:</p>
+<ul>
+<li><strong>Tags.</strong> <code>!!str</code>, <code>!!int</code>, <code>!!float</code>, <code>!!bool</code>, <code>!!null</code>, <code>!!seq</code>
+and <code>!!map</code>, the core schema's own, are taken and do what they say
+(<code>!!str 0755</code> is a string). Any other tag, <code>!Ref</code>, <code>!!binary</code>,
+<code>!!set</code>, a <code>%TAG</code> handle, is an error. A program that needs
+CloudFormation's <code>!Ref</code> reads it as a tag it does not know, which is
+the honest answer.</li>
+<li><strong>Complex keys.</strong> A key is a scalar. <code>? </code> explicit keys, and a
+sequence or a mapping used as a key, are errors.</li>
+<li><strong>Directives</strong> other than <code>%YAML 1.2</code> (and <code>%YAML 1.1</code>, read the same
+way, with its 1.1-only meanings not applied).</li>
+<li><strong>Duplicate keys.</strong> YAML 1.2 says a mapping's keys are unique. A key
+given twice is an error, not "the last one stands" as json's is,
+because in a hand-written configuration file a repeated key is a
+mistake to report.</li>
+</ul>
+<pre class="code">/// One YAML value, by the core schema.
+pub enum Value {
+    Null
+    Bool(bool)
+    Int(i64)
+    Float(f64)
+    String(string)
+    Seq(List[Value])
+    Map(Mapping)
+}</pre>
+<p>A <code>Mapping</code> keeps the document's order, as a TOML <code>Table</code> does. Its
+keys are strings: a scalar key is kept as its text after its quoting
+is undone, so <code>1:</code> and <code>"1":</code> are the same key. A key in a
+configuration file names something, and a program looks it up by
+name.</p>
+<p><strong>Aliases cost.</strong> Each alias is a copy, because a Value is a tree and
+not a graph. A document of aliases of aliases grows exponentially (the
+"billion laughs"), so the copies count against a limit: the Value a
+document produces may hold at most as many nodes as the text has
+bytes, plus a constant. Past that, parsing fails with an error that
+says so. An alias to an anchor not yet defined, or to one that
+encloses it, is an error.</p>
+<p><strong>Encoding</strong> writes block style: mappings as <code>key: value</code> in the
+Mapping's order (in declaration order for a struct), sequences as
+<code>- item</code>, with two spaces of indentation. A string is written plain
+only when both the 1.2 core schema and a 1.1 reader would read it
+back as the same string, and double-quoted otherwise. The output may
+go to a 1.1 reader such as PyYAML, so the strings yes, on and NO are
+quoted although 1.2 reads them as strings. So are the strings true,
+0x10 and 1.10, the empty string, and one with a leading space or a
+<code>: </code> inside.
+A string with newlines is a literal block scalar <code>|</code>. An Option that
+is None is left out, as in TOML. The output parses back to the same
+Value.</p>
+<h2 id="errors-and-where-they-point"><a href="#errors-and-where-they-point">Errors and where they point</a></h2>
+<p>Both packages report a position as a line and a column, counted from</p>
+<ol>
+<li>The column counts characters (code points), not bytes, because the
+reader is a person looking at the file in an editor. The byte offset
+is there too, for a tool:</li>
+</ol>
+<pre class="code">pub enum Error {
+    /// What is wrong, and where it was noticed.
+    Syntax(line: size, column: size, at: size, msg: string)
+    /// Nesting deeper than limit, at the collection that opens there.
+    TooDeep(line: size, column: size, at: size, limit: size)
+    /// The text parses and is not of the type decode wants: the path of
+    /// the member, "servers[1].port", and what is wrong with it.
+    Mismatch(path: string, msg: string)
+}</pre>
+<p><code>message()</code> gives one line: <code>toml: line 9, column 1: the key name is
+defined twice, first on line 3</code>, or <code>yaml: line 4, column 11:
+servers[1].port wants an integer, not the string "80a"</code>. A decode error carries the member's
+path and, when the Value came from text, the line it came from: each
+node remembers the position where it starts. That is one size per
+node, the cost of an error that leads to the line.</p>
+<p>Both parsers keep the promises json's does. Whatever the input, the
+result is a Value or an Error and never a panic. Nesting is refused
+past a depth limit, because a Value is dropped and copied by
+recursion. Time is linear in the text, with aliases bounded as above.
+Each has a fuzz target from the first commit.</p>
+<h2 id="field-names-tagtoml--and-tagyaml-"><a href="#field-names-tagtoml--and-tagyaml-">Field names: <code>@tag("toml", ...)</code> and <code>@tag("yaml", ...)</code></a></h2>
+<p>As with json:</p>
+<ul>
+<li>A field is the key its format's tag names, or the field's own name
+when it has none.</li>
+<li>A tag of <code>"-"</code> leaves the field out of both directions.</li>
+<li>Each format reads only its own tag. A struct read from TOML and
+written as YAML carries both, and <code>@tag("json", ...)</code> changes
+neither. Falling back from one format's tag to another's would make
+a field's name depend on which tags happen to be present.</li>
+<li>The types a field may have are json's list: int, i64, f64, bool,
+string, the format's Value, an Option or a List of one of them, or a
+type that encodes and decodes itself. TOML adds <code>toml.Datetime</code>,
+<code>time.Date</code> and <code>time.Day</code>.</li>
+<li>An Option field is None when its key is absent (and, in YAML, when
+it is null). Every other field's key must be there.</li>
+<li>Keys the struct has no field for are ignored, as json ignores them.
+A <code>strict</code> variant that refuses them is an open question.</li>
+</ul>
+<p>The nested-type interfaces mirror json's one line each:</p>
+<pre class="code">fn (s: Server) encode_toml(out: mut toml.Writer) { toml.encode_to(s, &amp;out) }
+fn Server.decode_toml(v: toml.Value) -&gt; Result[Server, toml.Error] { return toml.from_value(v) }</pre>
+<p>TOML's encoder takes a <code>Writer</code> and not a strbuf, because a nested
+table's text goes after its parent's scalars, under a header that
+names its path, and the Writer knows that path.</p>
+<h2 id="testing"><a href="#testing">Testing</a></h2>
+<ul>
+<li><strong>TOML: toml-test</strong> (github.com/toml-lang/toml-test, MIT). Its
+<code>valid/</code> cases are a <code>.toml</code> and a <code>.json</code> of the expected value,
+each scalar tagged with its type. Its <code>invalid/</code> cases must be
+refused. The cases are vendored under
+<code>std/encoding/toml/testdata/toml-test</code> at a pinned commit, with the
+licence, so the tests run with no network. A test walks them,
+compares each valid case's Value with its JSON through
+<code>encoding/json</code>, checks that each invalid case is an Error, and
+re-encodes each valid case and parses it again. TOML 1.0 is
+supported whole, so every case is expected to pass. The test runs
+the cases on toml-test's own list for 1.0.0, which leaves out those
+of 1.1's additions.</li>
+<li><strong>YAML: yaml-test-suite</strong> (github.com/yaml/yaml-test-suite, MIT).
+Each case has <code>in.yaml</code>, the expected events, <code>in.json</code> where the
+value has a JSON form, and an <code>error</code> mark. The vendored copy is
+pinned in the same way. A case is in the subset unless its tags or
+its text use what is left out (tags beyond the core schema, complex
+keys, <code>%TAG</code>, merge keys). The list of cases left out is a file in
+testdata, and each case on it names the rule that excludes it, so
+the subset's edge can be read and checked. A case in the subset must
+parse to its <code>in.json</code>, and an error case must be refused. A case
+left out must be refused, not misread: a parser that reads a tag it
+does not know as a plain string would be wrong silently.</li>
+<li><strong>Typed decoding:</strong> a struct per format for a Cargo.toml, a
+pyproject.toml, a Kubernetes Deployment and a GitHub Actions
+workflow, decoded and encoded back.</li>
+<li><strong>Fuzzing:</strong> <code>parse</code> never panics, and what <code>encode</code> writes parses
+back to the same Value.</li>
+</ul>
+<h2 id="alternatives-not-taken"><a href="#alternatives-not-taken">Alternatives not taken</a></h2>
+<ul>
+<li><strong>Binding a C library</strong> (libyaml, tomlc99 or toml++). That means a
+dependency to install on the machines scripts run on, an untyped C
+API to wrap, and C parsing text from anywhere. json is in deoxlang
+for the same reasons.</li>
+<li><strong>One Value for both formats.</strong> They differ where it matters: TOML
+has dates and no null, YAML has null and no dates, and the two
+number types differ. A shared Value would carry the union and
+invite reading a YAML date as TOML would. Two Values of the same
+shape keep the code that uses them alike.</li>
+<li><strong>A std/peg grammar.</strong> TOML could be one, and docs/parsers.md
+measured a PEG at 3.5 to 4.5 times json's hand-written parser.
+YAML's indentation is not context-free, so PEG suits it poorly.
+Hand-written parsers, as json's is, give the best errors, which
+matter most for a file a person edits.</li>
+<li><strong>All of YAML 1.2.</strong> Tags that build types, complex keys and
+<code>%TAG</code> handles are a large part of the spec, are rarely in
+configuration files, and are where YAML's surprises come from. They
+can be added later without changing what the subset reads, since
+each is an error today.</li>
+</ul>
+<h2 id="how-it-would-be-built"><a href="#how-it-would-be-built">How it would be built</a></h2>
+<ol>
+<li><strong>The sketch:</strong> this document.</li>
+<li>**<code>std/encoding/toml</code>:** parse, Value and its methods, encode,
+typed decode and encode, Datetime, the Writer, the vendored
+toml-test cases, a fuzz target.</li>
+<li>**<code>std/encoding/yaml</code>:** the subset above, parse and parse_all,
+Mapping, aliases with their limit, encode, typed decode and encode,
+the vendored yaml-test-suite cases with the list left out, a fuzz
+target.</li>
+<li><strong>On the site:</strong> the sysadmin and DevOps sections of
+htdocs/personas.html say what is there, with a snippet, and the
+"not yet a fit" line loses its YAML and TOML.</li>
+</ol>
+<h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
+<ul>
+<li><strong>Comments and layout.</strong> Neither Value keeps comments, so a tool
+that edits a file and writes it back loses them. yaml.v3's Node and
+<code>toml_edit</code> keep them, in a tree of the text and not of the value.
+That is a third package's worth of work, wanted by the "bump a
+version" script. Is it step 5, or a separate issue?</li>
+<li><strong>Unknown keys.</strong> json ignores them. For a configuration file, a
+misspelled key that is silently ignored is a known way for an
+option to never take effect. Should decode refuse them by default,
+with an option to ignore, or the other way round as json does?</li>
+<li><strong>YAML 1.1 files.</strong> Many files in the wild were written for 1.1
+readers. A GitHub Actions workflow's <code>on: push</code> has the key <code>on</code> by
+1.2, which is what GitHub means, and the key true by PyYAML, a 1.1
+reader. Is a <code>parse_1_1</code> that applies 1.1's booleans and octals
+worth its cost, or do the 1.2 reading and a note in the docs
+suffice?</li>
+<li><strong>None in YAML.</strong> Leaving a None field out keeps output short and
+matches TOML. Writing <code>key: null</code> keeps the key visible to a reader.
+Left out for now.</li>
+</ul>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>
