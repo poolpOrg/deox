@@ -150,7 +150,7 @@ fn transfer(p: mut Pair, n: size, size: size) {
     let mut client_done = Set[u64]()
     let mut answered = Set[u64]()
     let mut steps = 0
-    while client_done.len() < n && steps < 100000 {
+    while (client_done.len() < n || server_done.len() < n) && steps < 100000 {
         steps += 1
         let moved = p.exchange()
         for e in events(&p.s) {
@@ -268,7 +268,7 @@ fn (p: mut Pair) settle() {
     p.drop_server = 2
     p.run_until(both_established, 1000)
     assert(both_established(p), "the handshake completes after a loss")
-    assert(p.now >= limits().retransmit_after, f"after the timeout: {p.now}")
+    assert(p.s.stats.ptos > 0, f"after the probe timeout: {p.s.stats.ptos} probes")
 }
 
 @test fn streams_reset_and_stopped() {
@@ -322,7 +322,7 @@ fn (p: mut Pair) settle() {
     }
     assert(events(&p.s).contains(ConnEvent.Closed), "Closed")
     assert(p.c.open_stream(true) == Err(StreamError.Closed), "no stream on a closing connection")
-    p.now += 10 * limits().retransmit_after
+    p.now += 10 * 1000000000
     p.c.on_timeout(p.now)
     p.s.on_timeout(p.now)
     assert(p.c.is_closed() && p.s.is_closed(), "closed after the closing and draining periods")
@@ -514,8 +514,8 @@ fn closes(sl: Limits, frames: List[Frame], code: u64, what: string) {
     // The client's later datagrams are lost: the server's retransmissions
     // stay within three times the 1200 bytes it got.
     for k in 0..(10 as int) {
-        while let Some((_, _)) = p.s.poll_send(k * limits().retransmit_after) { }
-        p.s.on_timeout((k + 1) * limits().retransmit_after)
+        while let Some((_, _)) = p.s.poll_send(k * 1000000000) { }
+        p.s.on_timeout((k + 1) * 1000000000)
     }
     assert(p.s.bytes_sent > 0 && p.s.bytes_sent <= 3600, f"the server sent {p.s.bytes_sent} bytes")
     // A datagram under 1200 bytes does not start a connection.

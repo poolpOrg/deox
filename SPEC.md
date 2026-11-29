@@ -3486,7 +3486,8 @@ machine without I/O, internal until step 6's dial and listen: the
 handshake over CRYPTO frames, the packet number spaces and their ACKs,
 streams with their states and flow control, connection IDs, closing,
 draining, the idle timeout, stateless reset and key update, and limits
-on what a peer may make it hold, each refused with its code); `websocket` (RFC 6455 over a
+on what a peer may make it hold, each refused with its code; RFC 9002's
+loss detection, probe timeout and NewReno with pacing); `websocket` (RFC 6455 over a
 connection an http handler takes over, or one dialed: accept and
 upgrade with an Origin check and subprotocols, dial, a Conn that
 reads messages while any number of tasks write through its Sender,
