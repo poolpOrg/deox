@@ -226,6 +226,8 @@ static struct {
 	bool strict;       /* DEOX_SCHED_STRICT: a foreign call fails the run */
 	struct dx_sim_ffi { const void *fp; char *name; uint64_t n; } *ffi; /* the foreign code called, in the order first called */
 	int nffi;
+	uint64_t yields;  /* the yield points' stream */
+	double yield;     /* how often a yield point yields in this run */
 	int64_t lat_min, lat_max; /* the bounds of a latency, sim.Network.latency */
 	dx_task **runq;
 	int n, cap;
@@ -407,6 +409,11 @@ static void dx_sim_seed(void) {
 	dx_sim.entropy = dx_rt_splitmix(&state);
 	dx_sim.net = dx_rt_splitmix(&state);
 	dx_sim.faults = dx_rt_splitmix(&state);
+	dx_sim.yields = dx_rt_splitmix(&state);
+	/* The yield points (dx_sim_yield_point): none in a quarter of the
+	 * runs, and in the others one in fifty, ten or three yields. */
+	static const double yrates[4] = { 0, 0.02, 0.1, 0.3 };
+	dx_sim.yield = yrates[dx_sim_decide('p', 4, dx_rt_splitmix(&dx_sim.yields))];
 	const char *strict = getenv("DEOX_SCHED_STRICT");
 	dx_sim.strict = strict != NULL && strict[0] != 0 && strcmp(strict, "0") != 0;
 	/* buggify: off in a quarter of the runs, and else true at a rate
@@ -1770,8 +1777,27 @@ static dx_task *dx_task_new(void (*fn)(void *), void *arg, dx_size stack_size) {
 	return t;
 }
 
+#ifdef DX_SIM
+/* A yield point (docs/simulation.md, step 8): a lock, an unlock, a
+ * spawn and an atomic operation of the program's may let another task
+ * run, at the run's rate, decision y. Between parks two tasks of a
+ * parallel run can interleave at any of them, and so here. Not in C's
+ * frames (a foreign call, a callback), where a task cannot switch. */
+void dx_sim_yield_point(void) {
+	if (dx_sim.yield <= 0) return;
+	dx_worker *w = dx_cur_worker;
+	dx_task *t = w == NULL ? NULL : w->current;
+	if (t == NULL || t->callback > 0 || t->foreign > 0) return;
+	bool hit = (double)(dx_rt_splitmix(&dx_sim.yields) >> 11) * 0x1p-53 < dx_sim.yield;
+	if (dx_sim_decide('y', 2, hit ? 1 : 0) == 1) dx_yield();
+}
+#endif
+
 void dx_spawn(void (*fn)(void *), void *ctx) {
 	dx_ready(dx_task_new(fn, ctx, dx_sched.stack_size));
+#ifdef DX_SIM
+	dx_sim_yield_point();
+#endif
 }
 
 /* A task scope's node (deox.h). The links of the tree are under one
@@ -1914,6 +1940,9 @@ void dx_spawn_scoped(dx_task_closure f, dx_wg *running, dx_scope *scope) {
 	t->scope = dx_scope_copy(scope);
 	t->stop = scope->stop;
 	dx_ready(t);
+#ifdef DX_SIM
+	dx_sim_yield_point();
+#endif
 }
 
 dx_scope *dx_task_scope(void) {
@@ -7549,6 +7578,7 @@ void dx_mutex_init(dx_mutex *m) {
  * bound is a millisecond of real time, which a run that must repeat
  * cannot read. */
 void dx_mutex_lock(dx_mutex *m) {
+	dx_sim_yield_point();
 	if (m->state == 0) {
 		m->state = DX_MU_LOCKED;
 		return;
@@ -7563,11 +7593,12 @@ void dx_mutex_unlock(dx_mutex *m) {
 	dx_waiter *w = m->head;
 	if (w == NULL) {
 		m->state = 0;
-		return;
+	} else {
+		m->head = w->next;
+		if (m->tail == w) m->tail = NULL;
+		dx_ready(w->task);
 	}
-	m->head = w->next;
-	if (m->tail == w) m->tail = NULL;
-	dx_ready(w->task);
+	dx_sim_yield_point();
 }
 #else
 static inline bool dx_mu_cas(dx_mutex *m, int32_t *old, int32_t new) {

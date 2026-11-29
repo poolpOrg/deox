@@ -4351,7 +4351,10 @@ first line of output, does not need is removed, and the result is
 written to `testdata/sched/NAME/SEED` (`DEOX_SCHED_SAVE=0` writes
 nothing). Every later run of the tests replays those files first, a
 test's in the order of their seeds, and one that fails fails the
-test.
+test. A `sync` lock, an unlock, a spawn and an atomic operation are
+yield points under the simulator: at a rate the seed draws for the run
+each may let another task run, so that two tasks can interleave between
+two atomic operations as on several threads.
 
 `deox test -effects DIR` runs the tests under the sanitizer of the
 checked effects (§6.1), which checks at run time what the checker

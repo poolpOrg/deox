@@ -1,0 +1,25 @@
+// A lost update with no park in it (docs/simulation.md, step 8): two
+// tasks increment one AtomicInt by a load and a store, which is not one
+// atomic operation. On one worker of the hosted scheduler each runs to
+// its end and the test passes; under the simulator a yield point
+// between the load and the store lets the other in, and some seed
+// loses an increment.
+import "sync"
+
+fn bump(n: own sync.AtomicInt, wg: own sync.WaitGroup) {
+    for _ in 0..50 {
+        let v = n.load()
+        n.store(v + 1)
+    }
+    wg.done()
+}
+
+@test fn keeps_every_increment() {
+    let n = sync.atomic(0)
+    let wg = sync.wait_group()
+    wg.add(2)
+    spawn bump(n.copy(), wg.copy())
+    spawn bump(n.copy(), wg.copy())
+    wg.wait()
+    assert(n.load() == 100, f"two tasks of fifty increments left {n.load()}")
+}
